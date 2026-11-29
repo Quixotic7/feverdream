@@ -11,7 +11,7 @@ const join = (...parts) => { const out = new Uint8Array(parts.reduce((n, p) => n
 export class RemotePort {
   constructor(url) {
     this.url = url; this.onmessage = null; this.ops = null; this.seq = 0;
-    this.focus = { t: 0, c: 0, lc: 0, ls: -1 };
+    this.focus = { t: 0, c: 0 };
     this.waiting = [];                                  // what was asked before the engine said hello
     this.up = false; this.met = false;                  // connected now; has been connected at all
     this.text = new TextDecoder();
@@ -30,7 +30,7 @@ export class RemotePort {
     ws.onerror = () => {};
   }
   raw(bytes) { if (this.ws.readyState === 1 && this.ops) this.ws.send(bytes); else this.waiting.push(bytes); }
-  sendFocus() { const b = new Uint8Array(9), v = new DataView(b.buffer); b[0] = 2; v.setInt16(1, this.focus.t, true); v.setInt16(3, this.focus.c, true); v.setInt16(5, this.focus.lc, true); v.setInt16(7, this.focus.ls, true); this.raw(b); }
+  sendFocus() { const b = new Uint8Array(9), v = new DataView(b.buffer); b[0] = 2; v.setInt16(1, this.focus.t, true); v.setInt16(3, this.focus.c, true); v.setInt16(7, -1, true); this.raw(b); }
 
   // what the page posts to its engine
   postMessage(m) {
@@ -43,7 +43,6 @@ export class RemotePort {
       const later = () => { const b = new Uint8Array(33 + (blob ? blob.length : 0)); b[0] = 1; pack(new DataView(b.buffer), 1, this.ops[m.name], m.flags ?? 1, ++this.seq, m.k); if (blob) b.set(blob, 33); return b; };
       if (this.ops && this.ws.readyState === 1) this.ws.send(later()); else this.waiting.push(later);
     } else if (m.sel) { this.focus.t = m.sel.t; this.focus.c = m.sel.c; this.sendFocus(); }
-    else if (m.lock) { this.focus.lc = m.lock.c; this.focus.ls = m.lock.step; this.sendFocus(); }
     else if (m.want === "snapshot") this.raw(new Uint8Array([3]));
     else if (m.save) this.raw(join([4], ascii(String(m.save))));
     else if (m.load) { const why = ascii(String(m.why || "").slice(0, 60)), name = ascii(String(m.name || "").slice(0, 200)); this.raw(join([5, why.length], why, [name.length], name, new Uint8Array(m.load))); }
@@ -71,7 +70,8 @@ export class RemotePort {
       case 132: this.give(this.tele(b)); break;
       case 133: this.give({ refused: str(body) }); break;
       case 134: { const n = body[0]; this.give({ project: body.slice(1 + n), why: str(body.subarray(1, 1 + n)) }); break; }
-      case 135: { const wn = body[1], nn = body[2 + wn]; this.give({ loaded: body[0] === 1, why: str(body.subarray(2, 2 + wn)), name: str(body.subarray(3 + wn, 3 + wn + nn)) }); break; }
+      case 135: { const wn = body[1], nn = body[2 + wn]; this.give({ loaded: body[0] >= 1, lost: body[0] === 2, why: str(body.subarray(2, 2 + wn)), name: str(body.subarray(3 + wn, 3 + wn + nn)) }); break; }
+      case 136: this.give({ catalog: str(body) }); break;       // every kind of device there is: once, after hello
     }
   }
   // what moves, unpacked into what the browser engine's thread posts (serve.c, tele)
@@ -82,9 +82,7 @@ export class RemotePort {
     const state = f(176), insgr = f(4), cpu = f(1)[0], live = f(6), scope = f(512), mscope = f(512);
     const lanes = new Uint8Array(buf, at, 128); at += 128;
     const wave = new Uint8Array(buf, at, 132); at += 132;
-    const v = new DataView(buf), texts = [];
-    for (let i = 0; i < 11; i++) { const n = v.getUint16(at, true); texts.push(this.text.decode(new Uint8Array(buf, at + 2, n))); at += 2 + n; }
-    return { state, insgr, cpu: cpu < 0 ? 0 : cpu, live, scope, mscope, lanes, wave, params: texts[0], mix: texts[1], ins: texts.slice(2, 6), fx: texts.slice(6, 10), sound: texts[10],
+    return { state, insgr, cpu: cpu < 0 ? 0 : cpu, live, scope, mscope, lanes, wave,
       seq: new Uint8Array(8), tum: { sides: 5, spin: 0, grav: 0, bounce: 0, a: 0, balls: [] } };
   }
 }

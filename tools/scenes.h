@@ -9,6 +9,7 @@
 #ifndef FD_SCENES_H
 #define FD_SCENES_H
 
+#include <stdio.h>
 #include <string.h>
 
 #include "cmd.h"
@@ -95,12 +96,32 @@ static void scene_everything(void)
     w_lock(1, 0, 12, SY_CUT, 0.2f);
     for (t = 0; t < FD_NT; t++) {
         for (k = 0; k < FD_NINS; k++)                   /* a full chain of effects, every kind somewhere */
-            w_insadd(t, k, 1 + (t + k) % (IN_N - 1));
+            w_insadd(t, k, 1 + (t + k) % 5);            /* the five kinds there were when this was recorded */
         for (k = 0; k < 3; k++)
             w_set(t, DV_MIX, MX_S1 + k, 0.25f);
     }
     w_scene(0);                                         /* every track's first clip, from the next bar */
 }
+
+/* A project file as an earlier build saved it, opened and played: it must sound as it did then. The files are the
+ * "everything" scene's project in format 1 (tests/fixtures): as it was, and with two locks on kit steps, which
+ * format 1 kept by step and parameter alone. Their recordings were made by the build that wrote the files. */
+static void scene_file(const char *path)
+{
+    static char buf[1 << 20];
+    FILE *f = fopen(path, "rb");
+    const size_t n = f ? fread(buf, 1, sizeof buf, f) : 0;
+    const fd_cmd k = { FC_PROJECT_LOAD, FD_CF_CONT, 0, -1, -1, -1, -1, 0, 0, 0, 0 };
+    fd_reply r;
+    if (f)
+        fclose(f);
+    if (!n || !fd_cmd_apply(&k, buf, (int)n, &r))
+        fprintf(stderr, "scenes: %s could not be opened as a project\n", path);
+    q_play(1);                                          /* running, with nothing started: as the scene that made the file was */
+    w_scene(0);
+}
+static void scene_v1(void) { scene_file("tests/fixtures/everything.v1.json"); }
+static void scene_v1kit(void) { scene_file("tests/fixtures/kitlocks.v1.json"); }
 
 static void scene_stop(void)
 {
@@ -120,6 +141,8 @@ static const fd_scene FD_SCENES[] = {
     { "demo", scene_demo, 32.0, 0, 0 },                 /* 16 bars at 120 */
     { "everything", scene_everything, 15.0, 0, 0 },     /* 8 bars at 128 */
     { "tail", scene_everything, 14.0, scene_stop, 5.625 },  /* a bar's wait, two bars, then stopped */
+    { "v1", scene_v1, 15.0, 0, 0 },                     /* a format 1 project, opened */
+    { "v1kit", scene_v1kit, 8.0, 0, 0 },                /* and one with locks on kit steps */
 };
 #define FD_NSCENES ((int)(sizeof FD_SCENES / sizeof FD_SCENES[0]))
 

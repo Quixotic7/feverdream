@@ -272,7 +272,7 @@ float c_target_get(const fd_target *g)
     if (nh && g->trig)
         return trig_get(c_clip(), hs[0], g->p->id);
     if (nh) {
-        const fd_lock *l = m_lock_get(c_clip(), hs[0], g->p->id);
+        const fd_lock *l = m_lock_get(c_clip(), hs[0], m_src_inst(&P.t[g->track], P.t[g->track].pad_sel), g->p->id);
         if (l)
             return l->v;
     }
@@ -364,7 +364,7 @@ static void cb_put(fd_clip *c, int s, const cb_step *o)
     for (i = 0; i < o->n; i++)
         m_note_add(c, s, o->note[i].pitch, o->note[i].vel, o->note[i].len, o->note[i].micro);
     for (i = 0; i < o->nl; i++)
-        m_lock_set(c, s, o->lock[i].param, o->lock[i].v);
+        m_lock_set(c, s, o->lock[i].inst, o->lock[i].param, o->lock[i].v);
     grow(c, s);
 }
 
@@ -1060,7 +1060,7 @@ static void enc_turn(int i, int d)
         undo_once(g.trig ? "STEP VALUE" : "LOCK");
         for (k = 0; k < nh; k++) {
             if (g.trig) trig_set(c, hs[k], g.p->id, (int)lroundf(nv));
-            else if (!m_lock_set(c, hs[k], g.p->id, nv)) msg("NO ROOM", "FOR LOCKS");
+            else if (!m_lock_set(c, hs[k], m_src_inst(&P.t[g.track], P.t[g.track].pad_sel), g.p->id, nv)) msg("NO ROOM", "FOR LOCKS");
         }
     } else {
         if (g.dv == DV_SEQ && g.p->id >= CL_SPEED)
@@ -1521,6 +1521,8 @@ static void on_cc(int cc, int v)
     case CC_UNDO:
         if (down) {
             const char *w = c_shift() ? u_redo() : u_undo();
+            if (w && u_was_chain)                       /* a track's devices are as they were: nothing rings on from the ones that went */
+                x_insert_reset(u_was_track), d_all_off(u_was_track);
             if (w) msg(c_shift() ? "REDO" : "UNDO", w);
             else msg("NOTHING", c_shift() ? "TO REDO" : "TO UNDO");
             st_mark();

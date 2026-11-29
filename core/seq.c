@@ -448,7 +448,7 @@ static void do_step(int t)
     if (plays) {
         sched(t, p->clip, c, s, at, 0, !X[t].pre_valid);
         if (!m_step_notes(c, s, 0) && m_step_locks(c, s))
-            d_trigless(t, c, s);
+            d_trigless(t, c, s), x_locks(t, c, s);
     }
     if (X[t].skip == s)
         X[t].skip = -1;
@@ -537,6 +537,8 @@ static void fire(int64_t until)
                         E[j] = E[--ne];
                         j--;
                     }
+            if (e.clip >= 0)                            /* a trig: its locks on the track's effects hold from here */
+                x_locks(e.track, &P.t[e.track].clip[e.clip], e.step);
             d_note_on(e.track, e.pitch, e.vel, e.clip >= 0 ? &P.t[e.track].clip[e.clip] : 0, e.step, e.slide);
             push(0, e.tick + e.len, e.track, -1, 0, e.pitch, 0, 0, 0);
             again = 1;

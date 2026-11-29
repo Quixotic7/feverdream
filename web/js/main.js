@@ -5,7 +5,8 @@
 import { FONT5 } from "./font5.js";
 import { command, gesture, sender } from "./cmds.js";
 import { applyDelta, fromSnapshot } from "./model.js";
-import { derive, state as stateOf } from "./view.js";
+import { clipOf, derive, state as stateOf } from "./view.js";
+import { catalogFrom, find, locksOf, params, soundName } from "./devices.js";
 import { RemotePort, findEngine } from "./remote.js";
 
 let W = 640, H = 400, FW = 640, OX = 0;     // H and the full width in dots; W is the width of the part being drawn, which starts OX from the left
@@ -36,8 +37,11 @@ let S = null, names = [], par = new Map(), mix = new Map();
 let sel = { t: 0, c: 0 }, hits = [], clip = null, drag = null, mouse = { x: -1, y: -1 }, status = "", said = "";
 let scrollX = 0, barW = 0, shut = {}, lastPitch = 48, lockStep = -1, showMaster = false, flash = { text: "", until: 0 };
 let ins = [new Map(), new Map()], fx = [new Map(), new Map(), new Map(), new Map()], sound = ["", ""], kit = [];
-const ENGINES = ["SUB", "FM", "PLUCK"], NPRE = [4, 5, 5], INSERTS = ["NONE", "DRIVE", "CRUSH", "FILTER", "COMP", "EQ"], FXNAME = ["DELAY", "REVERB", "CHORUS", "MASTER"];
-const DRUMS = ["SYN KICK", "SYN SNARE", "SYN HAT", "SYN OPEN", "SYN CLAP", "SYN TOM", "SYN BELL", "SYN ZAP"], SENDS = { "SEND 1": "DELAY", "SEND 2": "REVERB", "SEND 3": "CHORUS" };
+// The lists of devices and their presets. These are what the page shows before the engine's catalog arrives; the
+// catalog (js/devices.js) then replaces them, so a device added to the engine is listed here without a line of this file.
+let CAT = null, ENGINES = ["SUB", "FM", "PLUCK"], NPRE = [4, 5, 5], INSERTS = ["NONE", "DRIVE", "CRUSH", "FILTER", "COMP", "EQ"], FXNAME = ["DELAY", "REVERB", "CHORUS", "MASTER"];
+let DRUMS = ["SYN KICK", "SYN SNARE", "SYN HAT", "SYN OPEN", "SYN CLAP", "SYN TOM", "SYN BELL", "SYN ZAP"];
+const SENDS = { "SEND 1": "DELAY", "SEND 2": "REVERB", "SEND 3": "CHORUS" };
 const NOTES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"], noteName = (n) => NOTES[n % 12] + (Math.floor(n / 12) - 1);
 const held = new Map();
 // how the user has the page laid out: kept in this browser
@@ -161,9 +165,9 @@ const utf8 = new TextDecoder();
 const gest = gesture();                                 // which clips the press or key in hand has already changed: the first change of each is a step for undo
 const send = (f, ...a) => {
   if (!node) return;
-  if (f === "w_lockstep") { node.port.postMessage({ lock: { c: a[0], step: a[1] } }); return; }     // only which step's values the engine shows: the lock itself rides in each command
+  if (f === "w_lockstep") return;                       // which step is chosen for locking is the page's own business: the lock rides in each command
   if (f === "w_mark") { gest.begin(); return; }
-  const m = command(f, a, { lock: { c: sel.c, step: lockStep }, sel });        // the call as a command (js/cmds.js): what it means is all in the record
+  const m = command(f, a, { lock: { c: sel.c, step: lockStep }, sel, inst: instOf });        // the call as a command (js/cmds.js): what it means is all in the record
   if (!m) return;
   const { t, c, dv, pad, a: ka, b, d, v } = m.k;
   node.port.postMessage({ name: m.name, k: { t, c, dv, pad, a: ka, b, d, v }, blob: m.blob, flags: gest.flags(m.name, m.k) }, m.blob ? [m.blob.buffer] : []);
@@ -180,13 +184,38 @@ function select(t, c) {
   sel = { t, c };
   node && node.port.postMessage({ sel });
 }
-function parse(s) {
-  const m = new Map();
-  for (const line of s.split("\n")) {
-    const p = line.split("|");
-    if (p.length >= 7) m.set(+p[0], { id: +p[0], label: p[1], v: +p[2], text: p[3].trim(), kind: +p[4], min: +p[5], max: +p[6], lock: +(p[7] || 0) });
-  }
-  return m;
+// ---------------------------------------------------------------- devices, from the page's own copy of the project
+const curPad = () => Math.max(0, Math.min(15, lastPitch - 36));         // the kit pad the page has chosen
+// the device a place on a track means: dv is the number the panels have always used for it (core.h's DV_*)
+function devAt(t, dv) {
+  if (!model) return null;
+  const T = model.tracks[t], L = T.devices, slot = { 4: 0, 5: 1, 10: 2, 11: 3 }[dv];
+  if (dv === 2) return T.type === 2 ? find(L, "pad", t === sel.t ? curPad() : T.pad) : find(L, "src");
+  if (dv === 3) return find(L, "mix");
+  if (dv === 1) return find(L, "seq");
+  if (slot !== undefined) return find(L, "ins", slot);
+  if (dv >= 6 && dv <= 9) return find(model.devices, "fx", dv - 6);
+  return null;
+}
+const instOf = (t, dv) => { const d = devAt(t, dv); return d ? d.id : 0; };       // its instance id: what a command names it by
+// The chosen track's devices as the panels read them (id to { label, v, text, lock, .. }), worded here from the
+// copy and the catalog. With a step chosen for locking, a value locked on it shows the lock's value.
+function fromModel() {
+  const T = model.tracks[sel.t], L = T.devices, q = clipOf(model, sel.t, sel.c), isKit = T.type === 2;
+  const lockAt = (d) => lockStep < 0 || !d ? null : (id) => { const l = q.locks.find((k) => k[0] === lockStep && k[1] === d.id && k[2] === id); return l ? l[3] : undefined; };
+  const src = devAt(sel.t, 2), one = (d) => d ? params(CAT, d, lockAt(d)) : new Map();
+  par = one(src); mix = params(CAT, find(L, "mix"));
+  ins = [0, 1, 2, 3].map((i) => one(find(L, "ins", i)));
+  fx = [0, 1, 2, 3].map((i) => params(CAT, find(model.devices, "fx", i)));
+  const rack = find(L, "src"), y = rack && CAT.byType.get(rack.type);
+  sound = T.type === 0 ? [y ? y.name : "", (CAT.presets[y ? y.kind : 0] || [])[rack.preset || 0] || ""] : [isKit ? "KIT" : "SAMPLER", soundName(CAT, isKit ? (find(L, "pad", 0) || {}).path : rack.path)];
+  kit = isKit ? Array.from({ length: 16 }, (_, i) => { const d = find(L, "pad", i) || {}; return { src: d.type === 22 ? 1 : 0, name: soundName(CAT, d.path) }; }) : [];
+}
+function gotCatalog(text) {
+  CAT = catalogFrom(text);
+  ENGINES = CAT.engines.filter((y) => y.kind >= 0 && y.name !== "SAMPLER").map((y) => y.name);
+  PRESETS = CAT.presets; NPRE = PRESETS.map((l) => l.length); DRUMS = CAT.drums;
+  INSERTS = ["NONE"]; for (const y of CAT.effects) INSERTS[y.kind] = y.name;
 }
 // a parameter's 0..1 back to what the core keeps: 0..1 for a continuous one, a whole number for the rest
 function setPar(dv, p, v) {
@@ -195,7 +224,7 @@ function setPar(dv, p, v) {
   send("w_set", sel.t, dv, p.id, p.kind === 0 ? v : Math.round(p.min + v * (p.max - p.min)));
 }
 function turn(dv, p, x, y, w, h, what) {    // drag up and down to turn it
-  const lk = lockStep >= 0 && dv === 2 && p.lock ? (p.lock === 2 ? ". Locked on step " : ". Drag to lock it on step ") + (lockStep + 1) : ". Drag up or down";
+  const lk = lockStep >= 0 && p.lock ? (p.lock === 2 ? ". Locked on step " : ". Drag to lock it on step ") + (lockStep + 1) : ". Drag up or down";
   return hit(x, y, w, h, { tip: (what || p.label) + " " + p.text + lk, start: () => p.v, drag: (d, v0) => setPar(dv, p, v0 - d.dy / 110) });
 }
 
@@ -246,6 +275,7 @@ async function run() {
         // the project: whole, as its file's text, then the pieces that change. The page changes it only by sending commands
         if (e.data.snapshot) model = fromSnapshot(utf8.decode(e.data.snapshot));
         if (e.data.delta && model && !applyDelta(model, JSON.parse(utf8.decode(e.data.delta)))) node.port.postMessage({ want: "snapshot" });
+        if (e.data.catalog) gotCatalog(e.data.catalog);     // every kind of device there is: once
         if (e.data.names) names = e.data.names;
         if (e.data.refused) say(String(e.data.refused).toUpperCase() + ".");       // the engine said no, and why
         if (e.data.project) gotProject(e.data.project, e.data.why);
@@ -254,7 +284,8 @@ async function run() {
           if (e.data.loaded) {
             arrClip.fill(-1); selArr = null; rollKey = -1; select(0, 0); fixPitch = true;
             if (!back) dropSamples();                   // another project: the sound files loaded into the last one do not belong to it
-            say(back ? "YOUR PROJECT IS BACK AS YOU LEFT IT. FILE HAS THE DEMO AND A NEW ONE." : "OPENED " + String(e.data.name || "").toUpperCase().slice(0, 40));
+            say(e.data.lost ? "OPENED, BUT IT HOLDS DEVICES THIS VERSION DOES NOT KNOW, AND NOT ALL COULD BE KEPT. SAVE IT UNDER ANOTHER NAME."
+              : back ? "YOUR PROJECT IS BACK AS YOU LEFT IT. FILE HAS THE DEMO AND A NEW ONE." : "OPENED " + String(e.data.name || "").toUpperCase().slice(0, 40));
           } else if (!back) say("THAT FILE IS NOT A FEVERDREAM PROJECT. NOTHING WAS CHANGED.");
         }
         if (e.data.keynames) { const [a, b] = e.data.keynames.split("\n"); NOTEN = a.split("|"); SCALEN = (b || "").split("|"); }
@@ -262,18 +293,15 @@ async function run() {
         if (e.data.trignames) { const [f, c] = e.data.trignames.split("\n"); FUNCS = f.split("|"); CONDS = (c || "").split("|"); }
         return;
       }      // the first message: only the names
-      if (!model) return;                                 // the project itself has not arrived yet
+      if (!model || !CAT) return;                         // the project itself, or the catalog of devices, has not arrived yet
       S = Object.assign(e.data, derive(model, sel.t, sel.c, e.data.lanes));      // the chosen clip, the session and the arrangement: from the page's own copy
-      S.state = stateOf(e.data.state, model);
+      S.state = stateOf(e.data.state, model, CAT);
       if (engine) S.seq = Uint8Array.from(model.tracks, (k) => k.seq);       // which sequencer plays a track is the project's; only a browser engine has a third of its own
       if (fixPitch) { fixPitch = false; lastPitch = tr(sel.t).type === 2 ? 36 : 48; }     // a project just arrived: the note a new step gets
       if (S.cnames && !edit) { const q = S.cnames.split("\n").map((l) => l.split("|")); cnames = q.slice(0, 8); snames = q[8] || []; }
       const nm = (S.names || "").split("\n");
       if (nm.length >= 8 && !edit) names = nm.slice(0, 8);
-      if (!drag) { par = parse(S.params); mix = parse(S.mix); ins = S.ins.map(parse); fx = S.fx.map(parse); }
-      const lines = S.sound.trim().split("\n");
-      sound = lines[0].split("|");
-      kit = lines.slice(1).map((l) => { const p = l.split("|"); return { src: +p[0], name: p[1] || "" }; });
+      if (!drag) fromModel();                             // the devices' values, worded here; a knob being dragged keeps the value the hand gave it
       const T0 = tr(sel.t);                             // a step of the chosen clip that sounds: the pictures' playheads start
       if (T0.clip === sel.c && T0.step !== lastStep) {
         lastStep = T0.step;
@@ -775,7 +803,7 @@ function drawArrange() {
 // ---------------------------------------------------------------- the browser: what can be loaded, down the left
 // Double-click a thing to load it on the chosen track, or drag it to a track. It folds to a rail, and its right edge
 // is a handle.
-const PRESETS = [["BASS", "LEAD", "PAD", "PLUCK"], ["E PIANO", "BELL", "FM BASS", "ORGAN", "BRASS"], ["NYLON", "STEEL", "HARP", "MUTED", "KOTO"]];     // as core/model.c names them
+let PRESETS = [["BASS", "LEAD", "PAD", "PLUCK"], ["E PIANO", "BELL", "FM BASS", "ORGAN", "BRASS"], ["NYLON", "STEEL", "HARP", "MUTED", "KOTO"]];     // until the catalog says
 let BWID = 0, bscroll = 0, bsel = "", carry = null;
 const bopen = { SOUNDS: true, INSTRUMENTS: true, "DRUM SYNTHS": false, SAMPLES: false, "AUDIO FX": true, SEQUENCERS: true };
 function browserItems() {
@@ -1216,6 +1244,30 @@ function drawSampler(x, y) {
   [[2, "TUNE"], [3, "ATTACK"], [4, "DECAY"], [5, "CUTOFF"], [6, "PAN"], [7, "LEVEL"]].forEach(([id, l], i) => knobCell(2, M(id), x + i * 40, y + 92, l));
 }
 
+// ---- a device with no picture of its own yet
+// The engine can hold a kind of device this page has never heard of: the catalog names it and lists its values, and
+// this panel is made from that list, a knob each. It is a stand-in, and says so, until a picture of the device is drawn.
+const plainW = (m) => Math.max(2, Math.ceil(m.size / 3)) * GW + 8;
+function drawPlain(x, y, dv, m) {
+  const list = [...m.values()], cols = Math.max(2, Math.ceil(list.length / 3));
+  list.forEach((p, i) => knobCell(dv, p, x + (i % cols) * GW, y + Math.floor(i / cols) * 38, p.label, GW));
+  text(x, y + Math.ceil(list.length / cols) * 38 + 2, "PLAIN PANEL", DIM);
+  hit(x, y + Math.ceil(list.length / cols) * 38, cols * GW, 10, { tip: "This device has no picture of its own yet. Its values are these knobs: drag one up or down" });
+}
+// The panel registry: a device's picture and width, by the name its type gives in the catalog ("panel"). A type with
+// none, or with one this page does not have, gets the plain panel.
+const PANELS = {
+  sub: { w: 706, draw: (x, y) => drawSub(x, y) }, fm: { w: 482, draw: (x, y) => drawFM(x, y) }, pluck: { w: 296, draw: (x, y) => drawPluck(x, y) },
+  sampler: { w: 250, draw: (x, y) => drawSampler(x, y) }, drum: { w: 262, draw: (x, y) => drawDrum(x, y) },
+  drive: { w: 112, draw: (x, y, dv, m) => drawDrive(x, y, dv, m) }, crush: { w: 112, draw: (x, y, dv, m) => drawCrush(x, y, dv, m) },
+  filter: { w: 122, draw: (x, y, dv, m) => drawFilterIns(x, y, dv, m) }, comp: { w: 132, draw: (x, y, dv, m) => drawComp(x, y, dv, m) },
+  eq: { w: 150, draw: (x, y, dv, m) => drawEq(x, y, dv, m) },
+};
+function panelOf(dev, m) {                             // { w, draw, name, plain } for a device of the project
+  const y = dev && CAT.byType.get(dev.type), own = y && PANELS[y.panel];
+  return own ? { ...own, name: y.name, plain: false } : { w: plainW(m), draw: drawPlain, name: y ? y.name : "UNKNOWN", plain: true };
+}
+
 // ---- the inserts
 function drawDrive(x, y, dv, m) {                     // what comes out for what goes in; the dot rides it as loud as the track
   const P = (i) => m.get(i), c = PAL[sel.t];
@@ -1399,22 +1451,25 @@ function drawStrip() {
   rect(0, y, W, 1, LINE);
   if (showMaster) { text(4, y + 11, "MASTER. THE TRACKS' SENDS RETURN HERE: DELAY, REVERB, CHORUS. CLICK A TRACK TO GO BACK."); return; }
   if (lockStep >= 0) {
+    const lost = model ? locksOf(CAT, model.tracks[sel.t], clipOf(model, sel.t, sel.c)).filter((l) => l.step === lockStep && !l.dev) : [];
     text(4, y + 5, "S" + (lockStep + 1) + " LOCK", c);
-    button(4, y + 15, 52, 11, "UNLOCK", false, { tip: "Take every lock off step " + (lockStep + 1), click: () => send("w_unlock", sel.t, -1) });
+    button(4, y + 15, 52, 11, "UNLOCK", false, { tip: "Take every lock off step " + (lockStep + 1) + (lost.length ? ", the " + lost.length + " on a device that is gone too" : ""), click: () => send("w_unlock", sel.t, -1) });
   } else { text(4, y + 5, "CLIP " + (sel.c + 1)); text(4, y + 16, kit ? (pads[row] && pads[row].name || PADS[row]).slice(0, 9) : "STEPS"); }
   if (S.seq[sel.t] === 2) { const m = "TUMBLE PLAYS THIS TRACK. THE CLIPS REST.", mx = x0 + ((16 * cw - 2 - tw(m)) >> 1); dith(x0, y + 3, 16 * cw - 2, 24, "d12"); rect(mx - 6, y + 9, tw(m) + 12, 11, PAPER); text(mx, y + 11, m); return; }
   for (let s = 0; s < 16; s++) {
-    const sx = x0 + s * cw, o = 4 + s * 4, dead = s >= len, on = !dead && (kit ? S.rows[row * 16 + s] : S.steps[o]), locks = dead ? 0 : S.steps[o + 3], me = lockStep === s;
+    const sx = x0 + s * cw, o = 4 + s * 4, dead = s >= len, on = !dead && (kit ? S.rows[row * 16 + s] : S.steps[o]), locks = dead ? 0 : S.steps[o + 3], me = lockStep === s, gone = dead ? 0 : S.unres[s];
     if (dead) { dith(sx, y + 3, cw - 2, 24, "d12"); continue; }
     const over = hit(sx, y + 3, cw - 2, 16, { tip: "Step " + (s + 1) + (on ? ", on" : ", off") + ". Click to turn it " + (on ? "off" : "on"),
       click: () => send("w_toggle", sel.t, sel.c, s, kit ? 36 + row : S.steps[o] ? S.steps[o + 1] : lastPitch) });
-    const overTab = hit(sx, y + 19, cw - 2, 8, { tip: me ? "Step " + (s + 1) + " is chosen: knobs lock on it. Click to let go" : "Choose step " + (s + 1) + " to lock knobs on it" + (locks ? ". It has " + locks + (locks > 1 ? " locks" : " lock") : ""),
+    const goneWords = gone ? ". " + gone + (gone > 1 ? " are" : " is") + " unresolved: " + (gone > 1 ? "their" : "its") + " device is gone. Undo brings it back" : "";
+    const overTab = hit(sx, y + 19, cw - 2, 8, { tip: (me ? "Step " + (s + 1) + " is chosen: knobs lock on it. Click to let go" : "Choose step " + (s + 1) + " to lock knobs on it" + (locks ? ". It has " + locks + (locks > 1 ? " locks" : " lock") : "")) + goneWords,
       click: () => { lockStep = me ? -1 : s; send("w_lockstep", sel.c, lockStep); } });
     const edge = me || over ? c : s === play ? INK : s % 4 ? LINE : GREY;
     if (on) fillr(sx, y + 3, cw - 2, 15, s === play ? INK : c); else box(sx, y + 3, cw - 2, 15, edge);
     text(sx + 3, y + 7, s + 1, on ? PAPER : s % 4 ? GREY : DIM);
     if (me) rect(sx, y + 20, cw - 2, 7, c);
-    else { box(sx, y + 20, cw - 2, 7, overTab ? c : LINE); if (locks) dith(sx + 1, y + 21, cw - 4, 5, "d50", c); }
+    else { box(sx, y + 20, cw - 2, 7, overTab ? c : LINE); if (locks > gone) dith(sx + 1, y + 21, cw - 4, 5, "d50", c); }
+    if (gone) { rect(sx + cw - 8, y + 21, 5, 5, me ? PAPER : REC); rect(sx + cw - 6, y + 22, 1, 2, me ? c : PAPER); rect(sx + cw - 6, y + 25, 1, 1, me ? c : PAPER); }     // a warning mark: a lock that has lost its device
   }
 }
 // The drum rack: a kit's instrument, standing on its own. Sixteen pads in a grid, the lowest at the bottom left as on
@@ -1459,7 +1514,8 @@ function drawBar() {
         hbtn(xr - 12, ty, 12, ">", { tip: "Next preset", click: () => send("w_engine", t, e, (T.preset + 1) % NPRE[e]) });
         hbtn(xr - 26, ty, 12, "<", { tip: "Previous preset", click: () => send("w_engine", t, e, (T.preset + NPRE[e] - 1) % NPRE[e]) });
       };
-      add("sound", 0, device(x, y, [706, 482, 296][e], h, "sound", (sound[0] || "") + "  " + (sound[1] || ""), [drawSub, drawFM, drawPluck][e], { tools, power: power(1, 2),
+      const sp = panelOf(devAt(t, 2), par);
+      add("sound", 0, device(x, y, sp.w, h, "sound", (sound[0] || "") + "  " + (sound[1] || ""), (bx, by) => sp.draw(bx, by, 2, par), { tools, power: power(1, 2),
         swap: () => ENGINES.map((nm, i) => ({ label: nm, on: e === i, tip: nm + ": the track's sound is replaced", pick: () => { send("w_engine", t, i, 0); say(name + " IS NOW " + nm + " " + PRESETS[i][0]); } })) }));
     } else {                                          // a sampler, or a kit's chosen pad: a sample or a drum synth
       const isKit = T.type === 2, pad = isKit ? Math.max(0, Math.min(15, lastPitch - 36)) : 0, k = kit[pad] || { src: 0, name: sound[1] || "" };
@@ -1472,14 +1528,16 @@ function drawBar() {
       };
       const title = (isKit ? "PAD " + (pad + 1) + "  " : "SAMPLER  ") + k.name.slice(0, 12);
       if (isKit) add("sound", 0, device(x, y, 170, h, "rack", "DRUM RACK", (bx, by) => drawRack(bx, by, t, pad, ox), { power: power(1, 2) }) - 5);     // the pad's device sits against it
-      add("sound", 0, device(x, y, drum ? 262 : 250, h, "sound", title, drum ? drawDrum : drawSampler, { tools, power: isKit ? null : power(1, 2),
+      const pp = panelOf(devAt(t, 2), par);
+      add("sound", 0, device(x, y, pp.w, h, "sound", title, (bx, by) => pp.draw(bx, by, 2, par), { tools, power: isKit ? null : power(1, 2),
         swap: !isKit ? null : () => [{ label: "DRUM SAMPLER", on: !drum, tip: "A sample on this pad", pick: () => send("w_padsrc", t, pad, 0, pad % 8) },
           { label: "DRUM SYNTH", on: drum, tip: "A drum synth on this pad: its pitch is its own, whatever the pad", pick: () => send("w_padsrc", t, pad, 1, pad % 8) }] }));
     }
     const n = T.ins.filter((k) => k).length;          // the effects, in the order the sound passes them
     for (let i = 0; i < n; i++) {
       const kind = T.ins[i], m = ins[i] || new Map(), dv = i < 2 ? 4 + i : 8 + i;
-      add("ins", i, device(x, y, [0, 112, 112, 122, 132, 150][kind], h, "ins" + i, INSERTS[kind], (bx, by) => [null, drawDrive, drawCrush, drawFilterIns, drawComp, drawEq][kind](bx, by, dv, m), { acc: i % 2 ? ACC.mix : ACC.fx, slot: i, power: power(2 + i, 4 << i),
+      const ip = panelOf(devAt(t, dv), m);
+      add("ins", i, device(x, y, ip.w, h, "ins" + i, ip.name, (bx, by) => ip.draw(bx, by, dv, m), { acc: i % 2 ? ACC.mix : ACC.fx, slot: i, power: power(2 + i, 4 << i),
         swap: () => [...INSERTS.slice(1).map((nm, k) => ({ label: nm, on: kind === k + 1, pick: () => send("w_insert", t, i, k + 1) })), { label: "NOTHING: TAKE IT OUT", pick: () => { send("w_insert", t, i, 0); seldev = ""; } }] }));
     }
     if (n < 4) {                                      // room for another: drop an effect here, or click for the list

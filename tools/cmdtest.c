@@ -77,6 +77,13 @@ static void session(void)
     cmd(FC_PARAM_SET, 0, -1, DV_DELAY, -1, FX_DL_FB, -1, 0, 0.44f, 0, 0, 0);   /* a return: the project's */
     cmd(FC_PARAM_SET, 0, -1, DV_INS1, -1, 0, -1, 0, 0.9f, 0, 0, 0);
     C(FC_PARAM_UNLOCK, 1, 0, SY_CUT, 4, 0, 0);
+    cmd(FC_PARAM_SET, 1, 0, DV_INS1, -1, 0, 7, 0, 0.21f, 0, 0, 0);             /* a lock on an effect's value, the effect named by its place */
+    cmd(FC_PARAM_SET, 1, 0, -1, -1, 1, 9, (int)P.t[1].id_ins[1], 0.5f, 0, 0, 0);    /* and one named by its id */
+    cmd(FC_PARAM_SET, 0, 0, -1, -1, SM_TUNE, 3, (int)P.t[0].slot[5].id, 0.6f, 0, 0, 0);     /* a lock on one pad of a kit */
+    cmd(FC_PARAM_SET, 2, -1, -1, -1, MX_PAN, -1, (int)P.t[2].id_mix, 0.3f, 0, 0, 0);        /* a value, its device named by id */
+    C(FC_PARAM_UNLOCK, 1, 0, 1, 9, (int)P.t[1].id_ins[1], 0);
+    C(FC_INSERT_SET, 6, -1, 0, IN_TREM, 0, 0);          /* another kind of effect in a place: another device */
+    C(FC_INSERT_MOVE, 6, -1, 0, 2, 0, 0);
     C(FC_ENGINE, 6, -1, EN_PLUCK, 1, 0, 0);
     C(FC_INSERT_MOVE, 2, -1, 0, 3, 0, 0);
     C(FC_INSERT_SET, 3, -1, 1, IN_NONE, 0, 0);

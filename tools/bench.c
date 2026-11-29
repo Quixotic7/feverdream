@@ -11,6 +11,14 @@
  *                 not yet): compare with and without to see what fading tails cost
  *   --core N      Linux only: stay on that processor core
  *
+ *   fd-bench --devices [--scale X]                     what one of each kind of device costs, and its cost class
+ *
+ *   A kind's cost is measured against the same session without it: an instrument holding eight notes, a kit's
+ *   sixteen pads all struck, four of an effect on a track that is sounding. --scale multiplies the times before
+ *   they are classed: run on a desk, 15 is about what the Move is slower by (docs/M0-AUDIT.md 11); run on the Move,
+ *   leave it at 1. Classes: light under 0.5% of a block for one, medium under 2%, heavy from there. The class each
+ *   kind carries in the registry (core/devices.c) is printed beside the one measured.
+ *
  * This measures the engine's arithmetic only. It runs at ordinary priority, so on a busy machine the longest block
  * includes whatever else the system did; the percentiles are the honest figures. The SPI transfer, the screen and
  * the control thread of the real host are not in it. */
@@ -108,15 +116,108 @@ static int one(const fd_scene *sc, double seconds, int ftz, int core)
     return 0;
 }
 
+/* ------------------------------------------------------------------ one of each kind of device */
+static double block_us(long blocks, void (*each)(long))
+{
+    float *us = malloc(sizeof(float) * (size_t)blocks);
+    double m;
+    long i, n = 0;
+    for (i = 0; i < blocks + 300; i++) {
+        double t0;
+        if (each)
+            each(i);
+        t0 = now_us();
+        w_render(128);
+        if (i >= 300)
+            us[n++] = (float)(now_us() - t0);
+    }
+    qsort(us, (size_t)n, sizeof(float), cmp);            /* the mean of the quicker four fifths: finer than the clock's own step, and */
+    for (i = 0, m = 0; i < n * 4 / 5; i++)              /* without the blocks the rest of the machine got in the way of */
+        m += (double)us[i];
+    m /= (double)(n * 4 / 5);
+    free(us);
+    return m;
+}
+static int g_t, g_n, g_base;                            /* which track is played, how many notes, from which pitch */
+static void strike(long i)                              /* the notes pressed again every 32 blocks, let go half way */
+{
+    int k;
+    if (i % 32 == 0 || i % 32 == 16)
+        for (k = 0; k < g_n; k++)
+            K(FC_PAD, g_t, -1, -1, g_base + (g_t == 0 ? k : k * 3), i % 32 ? 0 : 100, 0, 0);
+}
+static void session(int t, int n, int base)
+{
+    w_init();
+    w_new();
+    w_master(0.3f);
+    g_t = t, g_n = n, g_base = base;
+}
+static int devices(double scale)
+{
+    static const char *const CLASS[4] = { "none", "light", "medium", "heavy" };
+    const long blocks = 4000;
+    double quiet, chord;
+    int i, k, differ = 0;
+    session(1, 0, 48);
+    quiet = block_us(blocks, strike);                  /* an empty project: the returns and the master run all the time */
+    session(1, 4, 48);
+    chord = block_us(blocks, strike);                  /* a sub synth holding four notes: what an effect is given to work on */
+    printf("a block lasts %.0f us. Times are for one device, on this machine%s\n", BLOCK_US, scale != 1 ? ", then scaled" : "");
+    printf("%-13s %-10s %9s %9s %8s  %-7s %s\n", "device", "kind", "us", "scaled", "of block", "class", "registry");
+    for (i = 0; i < r_type_n(); i++) {
+        const fd_devtype *y = r_type_at(i);
+        double us = -1;
+        int cls;
+        if (y->category == CAT_INSTRUMENT && y->kind >= 0) {
+            session(1, 8, 48);
+            w_engine(1, y->kind, 0);
+            us = (block_us(blocks, strike) - quiet) / 8;
+        } else if (y->type == DT_SAMPLER) {
+            session(3, 8, 48);
+            us = (block_us(blocks, strike) - quiet) / 8;
+        } else if (y->category == CAT_PAD) {
+            session(0, 16, 36);
+            for (k = 0; k < 16; k++)
+                w_padsrc(0, k, y->type == DT_DRUM ? SRC_DRUM : SRC_SAMPLE, k % 8);
+            us = (block_us(blocks, strike) - quiet) / 16;
+        } else if (y->category == CAT_FX) {
+            session(1, 4, 48);
+            for (k = 0; k < FD_NINS; k++)
+                w_insadd(1, -1, y->kind);
+            us = (block_us(blocks, strike) - chord) / FD_NINS;
+        }
+        if (us < 0) {
+            printf("%-13s %-10s %9s %9s %8s  %-7s %s\n", y->dev->name, y->category == CAT_RETURN ? "return" : y->category == CAT_SEQ ? "sequencer" : "-", "-", "-", "-",
+                   "-", CLASS[y->cost & 3]);
+            continue;
+        }
+        us = us < 0 ? 0 : us;
+        cls = us * scale < BLOCK_US * 0.005 ? 1 : us * scale < BLOCK_US * 0.02 ? 2 : 3;
+        differ += cls != y->cost;
+        printf("%-13s %-10s %9.2f %9.1f %7.2f%%  %-7s %s%s\n", y->dev->name, y->category == CAT_FX ? "effect" : y->category == CAT_PAD ? "pad" : "instrument",
+               us, us * scale, us * scale / BLOCK_US * 100.0, CLASS[cls], CLASS[y->cost & 3], cls != y->cost ? "   <- differs" : "");
+    }
+    printf("an empty project costs %.2f us a block: the returns and the master, which always run\n", quiet);
+    if (differ)
+        printf("%d kinds are classed differently in the registry (core/devices.c)\n", differ);
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
     const fd_scene *sc = 0;
     double seconds = 30;
-    int ftz = 0, core = -1, i, worst = 0;
+    double scale = 1;
+    int ftz = 0, core = -1, i, worst = 0, devs = 0;
     char opts[128] = "";
     for (i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--ftz"))
             ftz = 1;
+        else if (!strcmp(argv[i], "--devices"))
+            devs = 1;
+        else if (!strcmp(argv[i], "--scale") && i + 1 < argc)
+            scale = atof(argv[++i]);
         else if (!strcmp(argv[i], "--seconds") && i + 1 < argc)
             seconds = atof(argv[++i]);
         else if (!strcmp(argv[i], "--core") && i + 1 < argc)
@@ -125,6 +226,11 @@ int main(int argc, char **argv)
             fprintf(stderr, "usage: fd-bench [SCENE] [--seconds N] [--ftz] [--core N]\n");
             return 2;
         }
+    }
+    if (devs) {
+        if (ftz)
+            flush_to_zero();
+        return devices(scale);
     }
     if (seconds < 2)
         seconds = 2;

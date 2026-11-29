@@ -99,7 +99,7 @@ enum { PL_TONE, PL_DAMP, PL_DECAY, PL_POS, PL_UNISON, PL_DETUNE, PL_RELEASE, PL_
 enum { SRC_SAMPLE, SRC_DRUM };
 enum { DR_WAVE, DR_PITCH, DR_SWEEP, DR_SWEEPT, DR_DECAY, DR_NOISE, DR_NDECAY, DR_NTONE, DR_DRIVE, DR_PAN, DR_LEVEL, DR_NP };
 /* effects: two inserts a track, each of a kind with up to four values; three returns and the master for the project */
-enum { IN_NONE, IN_DRIVE, IN_CRUSH, IN_FILTER, IN_COMP, IN_EQ, IN_N };
+enum { IN_NONE, IN_DRIVE, IN_CRUSH, IN_FILTER, IN_COMP, IN_EQ, IN_TREM, IN_N };
 enum { OFF_SEQ = 1, OFF_SOUND = 2, OFF_INS = 4 };
 #define FD_NINS 4
 #define FD_INSP 4
@@ -133,7 +133,10 @@ extern const char *const FD_LAYOUT_NAME[LY_N];
 typedef struct { uint8_t step; int8_t micro; uint8_t pitch, vel; uint16_t len; } fd_note;
 enum { TF_SLIDE = 1, TF_MUTE = 2 };
 typedef struct { uint8_t chance, cond, ratch, func; int8_t amt; uint8_t flags; } fd_trig;
-typedef struct { uint8_t step, param; float v; } fd_lock;
+/* A lock: on that step, that parameter of that device is this value. inst is the device's instance id (below), so
+ * a lock follows its device when the chain is reordered and is never pointed at another one. A lock whose device is
+ * gone is kept, plays nothing, and is shown as unresolved. */
+typedef struct { uint8_t step, param; uint32_t inst; float v; } fd_lock;
 /* A kit's lanes. A lane is one pad's row of a clip. Under the LANES sequencer a lane may keep its own length, rate
  * and direction, and then runs on its own playhead beside the clip's: 0 in a field means "the clip's". */
 #define FD_NLANE 16
@@ -163,11 +166,12 @@ typedef struct {
     fd_fn fn[FD_NFN];
 } fd_clip;
 
-typedef struct { char path[160]; float p[SM_NP]; uint8_t src; float d[DR_NP]; } fd_slot;
+typedef struct { char path[160]; float p[SM_NP]; uint8_t src; float d[DR_NP]; uint32_t id; } fd_slot;   /* id: a kit pad's device */
 
 /* the arrangement: a track's clips laid along a timeline counted in bars. An item is one of the track's clips, from
  * a bar, for a number of bars; the clip loops inside it. A track's items never overlap. */
 #define FD_NARR 64
+#define FD_ATTIC 4096
 typedef struct { uint16_t bar, len; uint8_t clip; } fd_arr;
 
 typedef struct {
@@ -188,6 +192,9 @@ typedef struct {
     fd_clip clip[FD_NC];
     uint8_t na;                 /* items in its arrangement */
     fd_arr arr[FD_NARR];
+    /* its devices' instance ids: the sequencer, the sound (a kit's is its rack; each pad's device has its own, in
+     * its slot), each effect, the mix. 0: not given yet (m_ids_fix), or no device there */
+    uint32_t id_seq, id_src, id_mix, id_ins[FD_NINS];
 } fd_track;
 
 typedef struct {
@@ -197,6 +204,10 @@ typedef struct {
     float fx[FX_NP];            /* the returns and the master, 0..1 or a choice's number */
     uint16_t loop_a, loop_n;    /* the arrangement's loop: its first bar and how many; 0 bars: no loop */
     char scene[FD_NC][12];      /* the scenes' names; empty: a scene goes by its number */
+    uint32_t next_id;           /* the next instance id: given once in a project, never again */
+    uint32_t id_fx[4];          /* the delay's, the reverb's, the chorus's, the master's */
+    uint16_t nattic;            /* devices of kinds this version does not know, kept as they were read so that */
+    char attic[FD_ATTIC];       /* saving does not lose them: each a byte of track, two of length, then its text */
     fd_track t[FD_NT];
 } fd_project;
 
@@ -214,6 +225,7 @@ void m_engine_set(fd_track *t, int engine, int preset);
 int m_drum_preset_n(void);
 const char *m_drum_preset_name(int i);
 void m_drum_preset(fd_slot *s, int i);                  /* makes the pad a drum synth with that sound */
+void m_pad_sample(fd_slot *s);                          /* makes the pad a drum sampler, with a sampler's first values, if it was not one */
 void m_insert_set(fd_track *t, int slot, int kind);     /* an insert's kind, with that kind's first values */
 int m_insert_n(const fd_track *t);                      /* how many effects the chain holds */
 int m_insert_add(fd_track *t, int at, int kind);        /* a new effect at that place; the later ones move up. -1: full */
@@ -231,9 +243,11 @@ int m_step_any(const fd_clip *c, int step);             /* notes, locks or a fun
 void m_step_clear(fd_clip *c, int step);
 int m_note_add(fd_clip *c, int step, int pitch, int vel, int len, int micro);   /* -1: full */
 void m_note_del(fd_clip *c, int idx);
-const fd_lock *m_lock_get(const fd_clip *c, int step, int param);
-int m_lock_set(fd_clip *c, int step, int param, float v);
-void m_lock_del(fd_clip *c, int step, int param);
+const fd_lock *m_lock_get(const fd_clip *c, int step, uint32_t inst, int param);
+int m_lock_set(fd_clip *c, int step, uint32_t inst, int param, float v);
+void m_lock_del(fd_clip *c, int step, uint32_t inst, int param);
+void m_ids_fix(fd_project *p);                          /* every device without an instance id is given one */
+uint32_t m_src_inst(const fd_track *t, int pad);        /* the device a note sounds: a kit's pad, else the track's sound */
 int m_clip_end(const fd_clip *c);                       /* the loop's last page */
 int m_fn_add(fd_clip *c, int kind);                     /* at the end of the chain, with its usual amount. -1: full */
 void m_fn_del(fd_clip *c, int i);
@@ -255,12 +269,49 @@ int m_scale_pitch(int degree);                          /* a scale degree from t
 int m_in_scale(int pitch);
 void m_note_name(int pitch, char out[8]);
 
-/* undo: a journal of clips as they were before an edit, each with a name for its message */
+/* undo: a journal of clips as they were before an edit, each with a name for its message; and of a track's chain
+ * of devices (its sequencer's kind, its instrument, its effects, their ids) as it was before one was added, taken
+ * out, swapped or moved */
 void u_push(const char *what, int t, int c);
+void u_push_chain(const char *what, int t);
+extern int u_was_chain, u_was_track;                    /* what the last u_undo or u_redo put back */
 const char *u_undo(void);                               /* the name of what was undone, or 0 */
 const char *u_redo(void);
 
 /* ------------------------------------------------------------------ devices */
+/* The registry: every kind of device there is (devices.c). A type id is given once and never reused: it is what a
+ * project file says a device is. */
+enum { CAT_SEQ, CAT_INSTRUMENT, CAT_PAD, CAT_FX, CAT_RETURN, CAT_MIX, CAT_N };
+enum { DT_STEP = 1, DT_LANES = 2, DT_SUB = 16, DT_FM = 17, DT_PLUCK = 18, DT_SAMPLER = 19, DT_KIT = 20, DT_PADSMP = 21,
+       DT_DRUM = 22, DT_DRIVE = 32, DT_CRUSH = 33, DT_FILTER = 34, DT_COMP = 35, DT_EQ = 36, DT_TREM = 37, DT_DELAY = 48,
+       DT_REVERB = 49, DT_CHORUS = 50, DT_MASTER = 51, DT_MIX = 64 };
+typedef struct {
+    uint16_t type;              /* DT_* */
+    uint8_t version;            /* of its parameters' meaning: a file says which it was written with */
+    uint8_t category;           /* CAT_* */
+    const fd_dev *dev;          /* its name, parameters and pages */
+    uint8_t ev_in, ev_out, audio_in, audio_out;         /* ports: events and stereo pairs */
+    uint8_t cost;               /* 0 none, 1 light, 2 medium, 3 heavy: from fd-bench --devices */
+    uint8_t voices;             /* the most it sounds at once */
+    uint8_t lock;               /* its lockable parameters can be locked on a step */
+    int8_t kind;                /* what the track holds for it: an engine (EN_*), an effect (IN_*), a sequencer (SQ_*) */
+    const char *panel;          /* the page's own picture of it; "": none drawn yet, so the page makes a plain one */
+} fd_devtype;
+int r_type_n(void);
+const fd_devtype *r_type_at(int i);
+const fd_devtype *r_type(int type);                     /* 0: this version does not know it */
+const fd_devtype *r_type_ins(int kind);                 /* an effect's (IN_*) */
+const fd_devtype *r_type_engine(int engine);
+/* An instance: one device in a project. This is a view of it, made on asking: where it sits and where its values
+ * are kept. p is its values by parameter id, or 0 when they are not plain numbers (the sequencer's). */
+enum { RL_SEQ, RL_SRC, RL_PAD, RL_INS, RL_MIX, RL_FX };
+typedef struct { uint32_t id; const fd_devtype *ty; uint8_t role, at, on; float *p; int np; } fd_inst;
+#define FD_NINST (4 + 16 + FD_NINS)
+int r_list(fd_project *p, int t, fd_inst *out, int max);        /* a track's, in the order the sound passes them; t -1: the returns and the master */
+int r_find(fd_project *p, int t, uint32_t id, fd_inst *out);    /* 1: found on that track (t -1: among the project's) */
+int r_dv(const fd_inst *in);                                    /* the DV_* that answers for it */
+char *r_catalog(size_t *n);                                     /* every type, as JSON text from malloc: what a client is sent once */
+
 const fd_dev *dev_of(int track, int dv);
 const fd_dev *dev_engine(int engine);
 const fd_dev *dev_insert(int kind);
@@ -319,6 +370,10 @@ void d_sample_set(int t, int slot, float *d, int n, float rate, const char *name
 void d_scope(int t, float out[FD_SCOPE]);
 float x_gain(void);
 void x_insert_reset(int t);
+/* locks on a track's effects: a trig's hold until the track's next trig, which puts the set values back unless it
+ * carries locks of its own */
+void x_locks(int t, const fd_clip *c, int step);
+void x_lock_clear(int t);
 float x_insert_gain(int t, int slot);                  /* what a compressor in that place is letting through now: 1 is all of it */
 
 /* ------------------------------------------------------------------ the sequencer */
@@ -386,6 +441,7 @@ int st_save(const fd_project *p);                       /* app.c calls these on 
 int st_load(fd_project *p);
 char *st_to_text(const fd_project *p, size_t *n);        /* the project as its file's text, from malloc */
 int st_from_text(fd_project *p, const char *s, size_t n);   /* 0: it was not a project, and p is untouched */
+int st_lost(void);                                      /* devices of kinds unknown here that the last read could not keep */
 int st_list_samples(char names[][160], int max);
 void st_mark(void);                                     /* the project changed: saved a few seconds later */
 int st_dirty(uint32_t now);

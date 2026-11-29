@@ -1,9 +1,9 @@
 /* SPDX-License-Identifier: MPL-2.0 */
 /* What a client is shown that is not the project itself (the project goes to it as its file's text and then as
  * deltas: cmd.h, store.c). Here are the things that move, which only the engine knows: the clock, playheads and
- * meters (w_state), scopes, the newest voice's envelope, a compressor's grip, a sample's outline; and, until devices
- * are instances a client can describe for itself (M2b), the chosen track's device values as words (w_params,
- * w_sound). The browser shim exports these to the page; a host with a socket sends them as telemetry. Whoever calls
+ * meters (w_state), scopes, the newest voice's envelope, a compressor's grip, a sample's outline; and the lists a
+ * client needs once (the commands, the catalog of devices, the names). Nothing here words the project: a client
+ * does that itself. The browser shim exports these to the page; a host with a socket sends them. Whoever calls
  * them holds the engine still meanwhile: each answers into a buffer of its own that the next call overwrites. */
 #include <math.h>
 #include <stdio.h>
@@ -18,18 +18,6 @@
 #define TS 20                   /* numbers a track in w_state */
 static float g_state[16 + FD_NT * TS];
 static char w_txt[2048];
-
-/* The step chosen for locking, or -1. While one is chosen, setting a sound parameter that can be locked writes a lock
- * on that step of that clip instead of moving the track's own value, and w_params shows the step's values. */
-static int g_lclip, g_lstep = -1;
-EXPORT void w_lockstep(int c, int step) { g_lclip = c & (FD_NC - 1), g_lstep = step; }
-
-static int lockable(int t, int dv, int id)
-{
-    const fd_dev *d = dev_of(t, dv);
-    const fd_param *p = d ? dev_param(d, id) : 0;
-    return dv == DV_SOUND && g_lstep >= 0 && p && (p->flags & PF_LOCK);
-}
 
 EXPORT float w_get(int t, int dv, int id) { return dev_get(t, dv, id); }
 
@@ -62,20 +50,26 @@ EXPORT float *w_state(void)
 
 
 
-/* a device's parameters as lines of "id|label|0..1|value unit|kind|min|max|lock" (lock: 0 cannot be locked, 1 can, 2 is locked on the chosen step): the page draws from these */
-EXPORT const char *w_params(int t, int dv)
+/* every kind of device there is, as JSON (registry.c): with it a client words and draws its devices' values itself */
+static char *g_cat;
+static size_t g_ncat;
+EXPORT const char *w_catalog(void)
 {
-    const fd_dev *d = dev_of(t, dv);
-    int i, at = 0;
+    if (!g_cat)
+        g_cat = r_catalog(&g_ncat);
+    return g_cat ? g_cat : "{}";
+}
+EXPORT int w_cataloglen(void) { w_catalog(); return (int)g_ncat; }
+/* one value of one kind of device as this core words it, "0..1|value unit": for checking that a client words it the same */
+EXPORT const char *w_partext(int type, int id, float v)
+{
+    const fd_devtype *y = r_type(type);
+    const fd_param *q = y ? dev_param(y->dev, id) : 0;
+    char num[24], unit[12], spoken[64];
     w_txt[0] = 0;
-    for (i = 0; d && i < d->npar && at < (int)sizeof w_txt - 80; i++) {
-        char num[24], unit[12], spoken[64];
-        const fd_lock *lk = lockable(t, dv, d->par[i].id) ? m_lock_get(&P.t[t].clip[g_lclip], g_lstep, d->par[i].id) : 0;
-        const float v = lk ? lk->v : dev_get(t, dv, d->par[i].id);
-        par_text(&d->par[i], v, num, unit, spoken);
-        at += snprintf(w_txt + at, sizeof w_txt - (size_t)at, "%d|%s|%.4f|%s %s|%d|%g|%g|%d\n", d->par[i].id, d->par[i].label,
-                       (double)par_norm(&d->par[i], v), num, unit, d->par[i].kind, (double)d->par[i].min, (double)d->par[i].max,
-                       lk ? 2 : (d->par[i].flags & PF_LOCK) ? 1 : 0);
+    if (q) {
+        par_text(q, v, num, unit, spoken);
+        snprintf(w_txt, sizeof w_txt, "%.4f|%s %s", (double)par_norm(q, v), num, unit);
     }
     return w_txt;
 }
@@ -97,24 +91,6 @@ EXPORT const char *w_trignames(void)
     }
     return w_txt;
 }
-/* a sample from the page: w_alloc a buffer, fill it, write the name at w_namebuf, then w_sample */
-/* what a track's sound is called, and for a kit each pad: "ENGINE|PRESET" then sixteen lines of "src|name" */
-EXPORT const char *w_sound(int t)
-{
-    const fd_track *k = &P.t[t];
-    int i, at;
-    if (k->type == TY_SYNTH)
-        at = snprintf(w_txt, sizeof w_txt, "%s|%s\n", FD_ENGINE_NAME[k->engine % EN_N], m_preset_name(k->engine, k->preset));
-    else
-        at = snprintf(w_txt, sizeof w_txt, "%s|%s\n", k->type == TY_KIT ? "KIT" : "SAMPLER", d_sample_name(t, 0));
-    for (i = 0; i < 16 && k->type == TY_KIT; i++) {
-        const int pre = !strncmp(k->slot[i].path, "drum:", 5) ? atoi(k->slot[i].path + 5) : 0;
-        at += snprintf(w_txt + at, sizeof w_txt - (size_t)at, "%d|%s\n", k->slot[i].src,
-                       k->slot[i].src == SRC_DRUM ? m_drum_preset_name(pre) : d_sample_name(t, i));
-    }
-    return w_txt;
-}
-
 /* for the pictures: a track's scope (FD_NT: the master's), the sub synth's newest voice, a sample's outline */
 static float g_scopebuf[FD_SCOPE], g_live[6];
 static uint8_t g_wave[4 + 128];

@@ -563,6 +563,7 @@ selecting clips, undo. No console errors.
    rightly the engine's to send. The device values are the project's, and the page should make them from its
    copy and a catalog of parameter descriptions. That is left for M2b, because M2b changes how a device's values
    are stored (by instance and parameter id), and writing the page's side twice would be waste.
+   (Done in M2b: section 14. So is item 3 below.)
 2. **Two clients on one engine** cannot be tried until there is a second transport (M2a).
 3. **A kit pad's values** are still set on the pad the engine has chosen, because that is the pad whose values the
    page is shown. The command can name the pad; the page will once it holds the project.
@@ -615,3 +616,100 @@ serves, closing and reopening the page, late blocks with a client connected, and
 - Tumble cannot be chosen when the engine is elsewhere: it still lives in the browser's audio thread (M2c).
 - A project opened over the socket is read inside the lock, which will make a gap in the sound. Opening stops
   playback anyway.
+
+## 14. M2b: devices as instances, and locks that name them (29 November 2026)
+
+Checked on the desk only. Nothing here was run on the Move; its host builds with it.
+
+**Done**
+
+1. **The registry** (`core/devices.c`, the table `TYPES`). One row a kind of device: a type id that is never
+   reused, a version, a category, its parameters and pages (today's tables, unchanged), ports, a cost class, how
+   many voices it sounds, whether its values can be locked, and the name of the page's picture of it. Twenty kinds:
+   two sequencers, five instruments (the drum rack is one, holding pads), two pad devices, six effects, three
+   returns, the master and the mix. The sound code was not rewritten: a row points at the tables and the track
+   fields that were already there.
+2. **Instances** (`core/registry.c`). Every device in a project has an instance id, given once and never again
+   in that project (`next_id`). A track keeps its devices' values where it always has; `r_list` and `r_find` give
+   a view of each: its id, its kind, where it sits, where its values are. A device that is moved keeps its id.
+   Another kind of device in the same place (another instrument, another effect, a pad swapped between sampler
+   and drum synth) is another device with a new id.
+3. **Locks name a device.** A lock is step, instance id, parameter id, value (`fd_lock`). A note takes the locks
+   of its own device only: on a kit, a lock on one pad no longer falls on every pad of the step. An effect's
+   values can be locked: a trig's locks hold until the track's next trig, which puts the set values back unless
+   it has locks of its own (`x_locks` in `core/fx.c`). A lock whose device is gone is kept, plays nothing, and is
+   shown as unresolved.
+4. **Commands name a device by its id** (`PARAM_SET`, `PARAM_UNLOCK`, field `d`). The older form, a place on the
+   track, still works. A kit pad's value goes to the pad that is named, not the pad the engine last chose.
+5. **Undo covers the chain.** Adding, taking out, swapping or moving an effect, changing a track's instrument or
+   sequencer are each a step for undo, which brings a device back with the id it had, so its locks mean something
+   again.
+6. **Project format 2** (`core/store.c`). A track's devices are a list, each with id, role, place, type, version,
+   on or off, and values by parameter id. A device of a kind this version does not know is kept as the text it
+   was read as and written back unchanged (up to 4 KB a project; past that the opener is told some were lost).
+   Format 1 is still read and turned into format 2 on the way in. The file is about half the size it was: a pad's
+   values for the kind of device it does not hold are no longer written.
+7. **The catalog** (`r_catalog`). The registry as JSON, sent to a client once: in the page's first message from
+   its audio thread, and as message 136 over the socket. With it and its own copy of the project the page words
+   every device's values itself (`web/js/devices.js`). The engine no longer sends any of that as text: the
+   socket's telemetry is a fixed 5.5 KB of numbers, down from that plus eleven texts.
+8. **The panel registry** (`PANELS` in `web/js/main.js`). A device's picture is found by the name its type gives.
+   A type with no picture gets a plain panel made from the catalog: a knob a value, marked PLAIN PANEL.
+9. **A device added with no page code**: TREMOLO, a sixth effect (rate, depth, stereo spread). It is a row in the
+   registry and fifteen lines in `core/fx.c`. The page lists it in the browser and in the effect menus, gives it
+   the plain panel, and its values can be locked, with nothing written for it in the page.
+10. **Cost classes** from `make bench-devices` (`fd-bench --devices --scale 15`): the time one device adds to a
+    block on this machine, multiplied by 15 (about what the Move was slower by in section 11), as a share of a
+    block. Light is under 0.5%, medium under 2%. FM and the equaliser are medium; every other instrument, pad
+    and effect is light. These are estimates of the Move, not measurements on it, and the three returns and the
+    master are not yet measured apart from each other.
+
+**Checked** (`make check`: 84 checks, none failing)
+
+- The recorded renders are unchanged (`make golden`), and two more were added: a format 1 project of the
+  "everything" scene, and the same with two locks on kit steps. Both files and both recordings were written by
+  the build before this one, so the check is that the new build plays an old project as the old build did.
+- Spec test 3 (`web/test.mjs`): a drum pad's pitch and a filter's cutoff locked on one step; the filter moved in
+  the chain; saved; opened in a fresh engine; the sound is the same, and taking either lock off changes it.
+- The filter taken out: its lock is reported unresolved and is still in the file. Undo: the filter is back with
+  its id, the lock resolves, the sound is as before. Redo takes it out again.
+- The page words 828 values of the 20 kinds of device exactly as the core's own `par_text` does.
+- A device of an unknown kind in a file is written back byte for byte, and a new device's id is past it.
+- Two clients on one engine: one moves an effect while the other turns that effect's knob by its id; the value
+  lands on the right device (`web/host-test.mjs`).
+- Adding a device while playing takes no new memory (the engine's memory does not grow).
+- In the browser, silently: TREMOLO added from the browser shows its plain panel; a step chosen and its rate knob
+  turned shows the lock; the effect deleted leaves a red mark on the step and the words "1 is unresolved: its
+  device is gone. Undo brings it back"; undo brings both back. The same page served by the desk host shows the
+  project and DESK ON.
+
+**Changed behaviour, on purpose**
+
+- On a kit, a lock belongs to one pad. A format 1 lock, which fell on every pad sounding on its step, becomes one
+  lock for each of those pads, so an old project sounds the same.
+- Changing a synth track's instrument leaves the locks made for the old one unresolved. Before, they stayed and
+  were read as whatever parameter of the new instrument had the same number.
+- A pad swapped from drum synth to sampler starts from a sampler's first values. Before, it took up whatever
+  sampler values the pad had last held, which were not visible anywhere.
+- `PAD_SOURCE` is refused on a track that is not a kit, and a sampler track's sound always goes in its one place.
+
+**Found on the way** (a fault from M1, which only a build with files has, so the desk checks never met it):
+`fd_cmd_apply` let go of its "a command is running" flag before it marked the project for saving, so on the Move
+and in the simulator every command would have told every client to take the whole project again. Fixed.
+
+**Not done**
+
+- **A device's sound state is still kept by track and place**, not by instance (`SYN[track]`, `INS[track][slot]`).
+  That is the second stage of 5.4. Until it is done the same device cannot sit twice on a track or on a pad and a
+  return, and moving an effect clears the chain's tails.
+- **The Move's own screen** still locks only the sound's values, and shows no effects (M6).
+- **Mix values and the returns cannot be locked.** The lock itself could hold them; nothing applies them yet.
+- **A lane that runs on its own playhead** applies effect locks by its own step numbers, so two lanes can undo
+  each other's. Effect locks on a kit are only dependable when its lanes follow the clip.
+- **The sample outline** a client is shown is still of the pad the engine last chose, so two clients looking at
+  different pads of one kit see the same outline.
+- **Unknown parameters of a known kind** in a file are dropped, not kept. Only whole devices of unknown kinds are.
+- **Taking a kit pad's device out or swapping it is not a step for undo.** The chain's undo does not hold pads,
+  because a pad's sound file is not the project's to bring back.
+- The plain panel is rows of knobs. That is against the rule that every device has its own picture; it is there
+  so that a new device can be played with the day it exists, and it says what it is.

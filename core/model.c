@@ -113,6 +113,8 @@ void m_engine_set(fd_track *t, int engine, int preset)
 {
     engine = engine < 0 || engine >= EN_N ? EN_SUB : engine;
     preset = (preset % m_preset_n(engine) + m_preset_n(engine)) % m_preset_n(engine);
+    if (engine != t->engine)
+        t->id_src = 0;                                  /* another instrument is another device: m_ids_fix gives it its id */
     t->engine = (uint8_t)engine, t->preset = (uint8_t)preset;
     memset(t->synth, 0, sizeof t->synth);
     if (engine == EN_FM) memcpy(t->synth, FM_INIT[preset], sizeof FM_INIT[0]);
@@ -124,14 +126,26 @@ const char *m_drum_preset_name(int i) { return DR_PRE[(i % NDRUM + NDRUM) % NDRU
 void m_drum_preset(fd_slot *s, int i)
 {
     i = (i % NDRUM + NDRUM) % NDRUM;
+    if (s->src != SRC_DRUM)
+        s->id = 0;                                      /* the pad holds another device now */
     s->src = SRC_DRUM;
     memcpy(s->d, DR_INIT[i], sizeof s->d);
     snprintf(s->path, sizeof s->path, "drum:%d", i);
+}
+static const float SM_DEF[SM_NP] = { 0, 1, 0.5f, 0, 1, 1, 0.5f, 0.8f, 0, 0 };
+void m_pad_sample(fd_slot *s)
+{
+    if (s->src == SRC_SAMPLE)
+        return;
+    s->src = SRC_SAMPLE, s->id = 0;                     /* another device: nothing of the drum synth's is left under it */
+    memcpy(s->p, SM_DEF, sizeof SM_DEF);
 }
 void m_insert_set(fd_track *t, int slot, int kind)
 {
     kind = kind < 0 || kind >= IN_N ? IN_NONE : kind;
     slot = slot < 0 ? 0 : slot >= FD_NINS ? FD_NINS - 1 : slot;
+    if (kind != t->ins[slot])
+        t->id_ins[slot] = 0;                            /* another kind of effect is another device */
     t->ins[slot] = (uint8_t)kind;
     memset(t->insp[slot], 0, sizeof t->insp[0]);
     dev_defaults(dev_insert(kind), t->insp[slot], FD_INSP);
@@ -147,7 +161,7 @@ int m_insert_n(const fd_track *t)
 static void ins_copy(fd_track *t, int to, int from)
 {
     const int bit = (t->off >> from) & OFF_INS ? 1 : 0;
-    t->ins[to] = t->ins[from];
+    t->ins[to] = t->ins[from], t->id_ins[to] = t->id_ins[from];
     memcpy(t->insp[to], t->insp[from], sizeof t->insp[0]);
     t->off = (uint8_t)((t->off & ~(OFF_INS << to)) | (bit ? OFF_INS << to : 0));
 }
@@ -161,7 +175,7 @@ void m_insert_pack(fd_track *t)
             n++;
         }
     for (i = n; i < FD_NINS; i++)
-        t->ins[i] = IN_NONE, t->off = (uint8_t)(t->off & ~(OFF_INS << i));
+        t->ins[i] = IN_NONE, t->id_ins[i] = 0, t->off = (uint8_t)(t->off & ~(OFF_INS << i));
 }
 int m_insert_add(fd_track *t, int at, int kind)
 {
@@ -174,6 +188,7 @@ int m_insert_add(fd_track *t, int at, int kind)
     for (i = n; i > at; i--)
         ins_copy(t, i, i - 1);
     t->off = (uint8_t)(t->off & ~(OFF_INS << at));
+    t->ins[at] = IN_NONE, t->id_ins[at] = 0;            /* a new device, whatever stood there */
     m_insert_set(t, at, kind);
     return at;
 }
@@ -188,11 +203,12 @@ void m_insert_move(fd_track *t, int from, int to)
 {
     const int n = m_insert_n(t);
     uint8_t kind;
+    uint32_t id;
     float par[FD_INSP];
     int off, i;
     if (from < 0 || from >= n || to < 0 || to >= n || from == to)
         return;
-    kind = t->ins[from], off = (t->off >> from) & OFF_INS;
+    kind = t->ins[from], id = t->id_ins[from], off = (t->off >> from) & OFF_INS;
     memcpy(par, t->insp[from], sizeof par);
     if (from < to)
         for (i = from; i < to; i++)
@@ -200,7 +216,7 @@ void m_insert_move(fd_track *t, int from, int to)
     else
         for (i = from; i > to; i--)
             ins_copy(t, i, i - 1);
-    t->ins[to] = kind;
+    t->ins[to] = kind, t->id_ins[to] = id;
     memcpy(t->insp[to], par, sizeof par);
     t->off = (uint8_t)((t->off & ~(OFF_INS << to)) | (off ? OFF_INS << to : 0));
 }
@@ -268,7 +284,6 @@ void m_fx_init(fd_project *p)
 
 void m_track_init(fd_track *t, int idx, int type)
 {
-    static const float SM_DEF[SM_NP] = { 0, 1, 0.5f, 0, 1, 1, 0.5f, 0.8f, 0, 0 };
     static const char *const SYN_NAME[4] = { "BASS", "LEAD", "PAD", "PLUCK" };
     int i;
     memset(t, 0, sizeof *t);
@@ -295,6 +310,30 @@ void m_track_init(fd_track *t, int idx, int type)
     t->clip[0].used = 1;
 }
 
+/* Instance ids. Whatever makes a device (a new project, an effect added, an instrument or a pad's device swapped)
+ * leaves its id at 0; this gives each such device the project's next id, always in the same order, so the same
+ * commands make the same ids. An id is never given twice in a project. */
+static uint32_t new_id(fd_project *p) { return p->next_id < 1 ? (p->next_id = 2, 1u) : p->next_id++; }
+void m_ids_fix(fd_project *p)
+{
+    int t, i;
+    for (t = 0; t < FD_NT; t++) {
+        fd_track *k = &p->t[t];
+        if (!k->id_seq) k->id_seq = new_id(p);
+        if (!k->id_src) k->id_src = new_id(p);
+        for (i = 0; i < 16 && k->type == TY_KIT; i++)
+            if (!k->slot[i].id) k->slot[i].id = new_id(p);
+        for (i = 0; i < FD_NINS; i++) {
+            if (k->ins[i] == IN_NONE) k->id_ins[i] = 0;
+            else if (!k->id_ins[i]) k->id_ins[i] = new_id(p);
+        }
+        if (!k->id_mix) k->id_mix = new_id(p);
+    }
+    for (i = 0; i < 4; i++)
+        if (!p->id_fx[i]) p->id_fx[i] = new_id(p);
+}
+uint32_t m_src_inst(const fd_track *t, int pad) { return t->type == TY_KIT ? t->slot[pad & 15].id : t->id_src; }
+
 void m_project_init(fd_project *p)
 {
     static const uint8_t TYPE[FD_NT] = { TY_KIT, TY_SYNTH, TY_SYNTH, TY_SAMPLER, TY_KIT, TY_SYNTH, TY_SYNTH, TY_SYNTH };
@@ -305,6 +344,8 @@ void m_project_init(fd_project *p)
     m_fx_init(p);
     for (i = 0; i < FD_NT; i++)
         m_track_init(&p->t[i], i, TYPE[i]);
+    p->next_id = 1;
+    m_ids_fix(p);
 }
 
 /* ------------------------------------------------------------------ steps */
@@ -373,34 +414,35 @@ int m_note_add(fd_clip *c, int step, int pitch, int vel, int len, int micro)
     return c->nn++;
 }
 
-const fd_lock *m_lock_get(const fd_clip *c, int step, int param)
+const fd_lock *m_lock_get(const fd_clip *c, int step, uint32_t inst, int param)
 {
     int i;
     for (i = 0; i < c->nl; i++)
-        if (c->l[i].step == step && c->l[i].param == param)
+        if (c->l[i].step == step && c->l[i].inst == inst && c->l[i].param == param)
             return &c->l[i];
     return 0;
 }
 
-int m_lock_set(fd_clip *c, int step, int param, float v)
+int m_lock_set(fd_clip *c, int step, uint32_t inst, int param, float v)
 {
-    fd_lock *l = (fd_lock *)m_lock_get(c, step, param);
+    fd_lock *l = (fd_lock *)m_lock_get(c, step, inst, param);
     if (!l) {
         if (c->nl >= FD_NL)
             return 0;
         l = &c->l[c->nl++];
-        l->step = (uint8_t)step, l->param = (uint8_t)param;
+        memset(l, 0, sizeof *l);                        /* no stray bytes: a clip is compared by its bytes for undo */
+        l->step = (uint8_t)step, l->param = (uint8_t)param, l->inst = inst;
     }
     l->v = v;
     c->used = 1;
     return 1;
 }
 
-void m_lock_del(fd_clip *c, int step, int param)
+void m_lock_del(fd_clip *c, int step, uint32_t inst, int param)
 {
     int i;
     for (i = c->nl - 1; i >= 0; i--)
-        if (c->l[i].step == step && c->l[i].param == param) {
+        if (c->l[i].step == step && c->l[i].inst == inst && c->l[i].param == param) {
             memmove(&c->l[i], &c->l[i + 1], (size_t)(c->nl - i - 1) * sizeof c->l[0]);
             c->nl--;
         }
@@ -536,11 +578,26 @@ void m_clip_double(fd_clip *c)
 
 /* ------------------------------------------------------------------ undo */
 #define NUNDO 12
-static struct { char what[24]; int8_t t, c; fd_clip snap; } U[NUNDO];
+/* a track's chain of devices: which they are, their values, their ids. A kit's pads are not in it. */
+typedef struct { uint8_t engine, preset, off, seq, ins[FD_NINS]; float insp[FD_NINS][FD_INSP], synth[SY_NP]; uint32_t id_seq, id_src, id_ins[FD_NINS]; } fd_chain;
+static struct { char what[24]; int8_t t, c; fd_clip snap; fd_chain chain; } U[NUNDO];       /* c -1: the chain, not a clip */
 static int u_n, u_r;
 static fd_clip u_tmp;
+int u_was_chain, u_was_track;
 
-void u_push(const char *what, int t, int c)
+static void chain_take(const fd_track *k, fd_chain *o)
+{
+    o->engine = k->engine, o->preset = k->preset, o->off = k->off, o->seq = k->seq, o->id_seq = k->id_seq, o->id_src = k->id_src;
+    memcpy(o->ins, k->ins, sizeof o->ins), memcpy(o->insp, k->insp, sizeof o->insp);
+    memcpy(o->synth, k->synth, sizeof o->synth), memcpy(o->id_ins, k->id_ins, sizeof o->id_ins);
+}
+static void chain_put(fd_track *k, const fd_chain *o)
+{
+    k->engine = o->engine, k->preset = o->preset, k->off = o->off, k->seq = o->seq, k->id_seq = o->id_seq, k->id_src = o->id_src;
+    memcpy(k->ins, o->ins, sizeof o->ins), memcpy(k->insp, o->insp, sizeof o->insp);
+    memcpy(k->synth, o->synth, sizeof o->synth), memcpy(k->id_ins, o->id_ins, sizeof o->id_ins);
+}
+static int u_room(const char *what, int t, int c)
 {
     if (u_n == NUNDO) {
         memmove(&U[0], &U[1], sizeof U[0] * (NUNDO - 1));
@@ -548,16 +605,33 @@ void u_push(const char *what, int t, int c)
     }
     snprintf(U[u_n].what, sizeof U[u_n].what, "%s", what);
     U[u_n].t = (int8_t)t, U[u_n].c = (int8_t)c;
-    U[u_n].snap = P.t[t].clip[c];
+    return u_n;
+}
+void u_push(const char *what, int t, int c)
+{
+    U[u_room(what, t, c)].snap = P.t[t].clip[c];
+    u_n++, u_r = 0;
+}
+void u_push_chain(const char *what, int t)
+{
+    chain_take(&P.t[t], &U[u_room(what, t, -1)].chain);
     u_n++, u_r = 0;
 }
 
 static const char *u_swap(int i)
 {
-    fd_clip *live = &P.t[U[i].t].clip[U[i].c];
-    u_tmp = *live;
-    *live = U[i].snap;
-    U[i].snap = u_tmp;
+    u_was_chain = U[i].c < 0, u_was_track = U[i].t;
+    if (U[i].c < 0) {
+        fd_chain now;
+        chain_take(&P.t[U[i].t], &now);
+        chain_put(&P.t[U[i].t], &U[i].chain);
+        U[i].chain = now;
+    } else {
+        fd_clip *live = &P.t[U[i].t].clip[U[i].c];
+        u_tmp = *live;
+        *live = U[i].snap;
+        U[i].snap = u_tmp;
+    }
     return U[i].what;
 }
 

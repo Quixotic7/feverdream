@@ -4,7 +4,9 @@
 // has always read (they were the engine's read-back calls: w_steps, w_roll, w_trigs and the rest), so that code did
 // not have to change when the page began to hold the project itself.
 
-const NS = 256, CHORD = 8, NLANE = 16, LANE_MAX = 64, DR_PITCH = 1, SM_TUNE = 2;
+import { find } from "./devices.js";
+
+const NS = 256, CHORD = 8, NLANE = 16, LANE_MAX = 64, DR_PITCH = 1, SM_TUNE = 2, DT_DRUM = 22;
 // a clip nothing has been put in: what the engine's own empty clip holds
 const EMPTY = { i: -1, name: "", speed: 5, feel: 0, dir: 0, pages: 1, la: 0, len: 16, notes: [], trigs: [], locks: [] };
 
@@ -23,6 +25,8 @@ export function derive(model, t, c, lanePlay) {
   steps[0] = len & 255; steps[1] = len >> 8; steps[2] = q.speed;
   for (let s = 0; s < n; s++) if (by[s].length) { steps[4 + s * 4] = by[s].length; steps[5 + s * 4] = by[s][0][2]; steps[6 + s * 4] = by[s][0][3]; }
   for (const l of q.locks) if (l[0] < n) steps[7 + l[0] * 4]++;
+  const ids = new Set(tr.devices.map((d) => d.id)), unres = new Uint8Array(n);     // a step's locks whose device is gone from the track
+  for (const l of q.locks) if (l[0] < n && !ids.has(l[1])) unres[l[0]]++;
 
   const rows = new Uint8Array(256);                     // a kit's lanes: pad by step, the first page, each the velocity there
   if (tr.type === 2)
@@ -43,14 +47,14 @@ export function derive(model, t, c, lanePlay) {
 
   const ql = q.lanes || [], lanes = new Uint8Array(NLANE * 8);      // a lane: length, speed and direction as they play, which are its own, its playhead, its pad
   for (let l = 0; l < NLANE; l++) {
-    const o = l * 8, ll = ql[l * 3] | 0, ls = ql[l * 3 + 1] | 0, ld = ql[l * 3 + 2] | 0, slot = tr.slots[l];
+    const o = l * 8, ll = ql[l * 3] | 0, ls = ql[l * 3 + 1] | 0, ld = ql[l * 3 + 2] | 0, pad = find(tr.devices, "pad", l), drum = !!pad && pad.type === DT_DRUM;
     lanes[o] = ll || Math.min(len, LANE_MAX);
     lanes[o + 1] = ls ? (ls - 1) & 7 : q.speed & 7;
     lanes[o + 2] = ld ? (ld - 1) % 4 : q.dir;
     lanes[o + 3] = (ll ? 1 : 0) | (ls ? 2 : 0) | (ld ? 4 : 0);
     lanes[o + 4] = lanePlay ? lanePlay[o + 4] : 0;
-    lanes[o + 5] = slot.src;
-    lanes[o + 6] = slot.src === 1 ? Math.floor(slot.d[DR_PITCH] + 0.5) : 64 + Math.floor((slot.p[SM_TUNE] - 0.5) * 48 + 0.5);
+    lanes[o + 5] = drum ? 1 : 0;                         // what its pad holds, and the pitch that plays: a drum synth's note, a sample's tuning
+    lanes[o + 6] = !pad ? 64 : drum ? Math.floor(pad.p[DR_PITCH] + 0.5) : 64 + Math.floor((pad.p[SM_TUNE] - 0.5) * 48 + 0.5);
   }
 
   let total = 8;                                        // every track's arrangement: how many items, then bar, bars (two bytes each) and clip
@@ -67,13 +71,14 @@ export function derive(model, t, c, lanePlay) {
   for (let i = 0; i < 8; i++) cnames += model.scenes[i] + "|";
   cnames += "\n";
 
-  return { steps, rows, roll, trigs, fns, lanes, arr, cnames, names: model.tracks.map((k) => k.name + "\n").join(""), at: t * 16 + c };
+  return { steps, unres, rows, roll, trigs, fns, lanes, arr, cnames, names: model.tracks.map((k) => k.name + "\n").join(""), at: t * 16 + c };
 }
 
 // The numbers the page reads the transport and the tracks from. What moves (the clock, playheads, meters) is the
 // engine's telemetry; what is the project's (tempo, key, each track's kind, mix and devices) is written over it from
-// the copy, so the page shows a change when it is told of it and not before.
-export function state(tele, model) {
+// the copy, so the page shows a change when it is told of it and not before. cat: the catalog (js/devices.js),
+// which says what kind of effect or instrument a device's type is.
+export function state(tele, model, cat) {
   const s = Float32Array.from(tele);
   s[1] = model.bpm; s[7] = model.master; s[10] = model.loopa; s[11] = model.loopn; s[13] = model.root; s[14] = model.scale;
   s[8] = (s[8] & ~4) | (model.metro ? 4 : 0);
@@ -81,9 +86,13 @@ export function state(tele, model) {
     const o = 16 + t * 20;
     let used = 0;
     for (const q of k.clips) if (q.notes.length || q.locks.length) used |= 1 << q.i;
-    s[o] = k.type; s[o + 5] = used; s[o + 6] = k.mute; s[o + 7] = k.level; s[o + 8] = k.engine; s[o + 9] = k.preset;
-    s[o + 10] = k.ins[0]; s[o + 11] = k.ins[1]; s[o + 12] = k.ins[2]; s[o + 13] = k.ins[3]; s[o + 14] = k.off; s[o + 15] = k.solo;
-    s[o + 16] = k.pan; s[o + 17] = k.send1; s[o + 18] = k.send2; s[o + 19] = k.send3;
+    const L = k.devices, mix = find(L, "mix"), src = find(L, "src"), seq = find(L, "seq"), kind = (d) => d && cat && cat.byType.get(d.type) ? cat.byType.get(d.type).kind : 0;
+    let off = (seq && !seq.on ? 1 : 0) | (src && !src.on ? 2 : 0);
+    s[o] = k.type; s[o + 5] = used; s[o + 6] = k.mute; s[o + 15] = k.solo;
+    s[o + 8] = k.type === 0 ? Math.max(0, kind(src)) : 0; s[o + 9] = (src && src.preset) || 0;
+    for (let i = 0; i < 4; i++) { const d = find(L, "ins", i); s[o + 10 + i] = kind(d); if (d && !d.on) off |= 4 << i; }
+    s[o + 14] = off;
+    if (mix) { s[o + 7] = mix.p[0]; s[o + 16] = mix.p[1]; s[o + 17] = mix.p[2]; s[o + 18] = mix.p[3]; s[o + 19] = mix.p[4]; }
   });
   return s;
 }

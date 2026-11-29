@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: MPL-2.0
 // The audio thread: Feverdream's core (fd.wasm, plat/web/web.c) rendering blocks of 128. The page sends commands as
-// { name, k, blob, flags } (js/cmds.js, core/cmd.def), its selection as { sel: { t, c } }, the step whose locks to
-// show as { lock: { c, step } }, and a track's sequencer as { seq: { t, type } };
+// { name, k, blob, flags } (js/cmds.js, core/cmd.def), its selection as { sel: { t, c } }, and a track's sequencer
+// as { seq: { t, type } }.
 // The project goes back to the page as { snapshot } (its file's text, whole) and then as { delta } (the pieces that
-// changed); about thirty times a second this also posts what moves: the clock, playheads, meters, scopes, and the
-// chosen track's device values as the engine words them. A command the engine refuses is posted back as
-// { refused: its reason }.
+// changed); about thirty times a second this also posts what moves: the clock, playheads, meters, scopes. Nothing
+// of the project is in that: the page words its devices' values itself, from its copy and the catalog it is sent
+// once. A command the engine refuses is posted back as { refused: its reason }.
 //
 // A track's sequencer is a device with a type: 0 STEP and 1 LANES play the track's clips (the core's sequencer),
 // 2 TUMBLE is here for now: notes dropped into a turning polygon, each sounding when it strikes a wall. It is not in
@@ -71,7 +71,6 @@ class Feverdream extends AudioWorkletProcessor {
       const d = e.data, x = this.x;
       if (d.sel) this.sel = d.sel;
       else if (d.k) this.cmd(d.name, d.k, d.blob, d.flags);
-      else if (d.lock) x.w_lockstep(d.lock.c, d.lock.step);
       else if (d.want === "snapshot") this.tell(true);
       else if (d.seq) {
         const { t, type } = d.seq;
@@ -83,15 +82,15 @@ class Feverdream extends AudioWorkletProcessor {
         const ptr = x.w_save(), n = x.w_savelen();
         if (ptr && n) this.port.postMessage({ project: new Uint8Array(x.memory.buffer, ptr, n).slice(), why: d.save });
       } else if (d.load) {                           // a project file from the page
-        const ok = this.cmd("PROJECT_LOAD", K(), d.load, 1, true) === 1;
+        const res = this.cmd("PROJECT_LOAD", K(), d.load, 1, true), ok = res >= 1;      // 2: opened, but some devices of unknown kinds could not be kept
         if (ok) this.fresh();
-        this.port.postMessage({ loaded: ok, name: d.name, why: d.why });
+        this.port.postMessage({ loaded: ok, lost: res === 2, name: d.name, why: d.why });
       } else if (d.fresh) this.fresh();
       else if (d.ball) this.tum[d.ball.t].add(d.ball.pitch);
       else if (d.tum) Object.assign(this.tum[d.tum.t], d.tum.set);
       else if (d.clear !== undefined) { this.tum[d.clear].silence((p) => this.pad(d.clear, p, 0)); this.tum[d.clear].balls = []; }
     };
-    this.port.postMessage({ trignames: this.str(this.x.w_trignames()), fninfo: this.str(this.x.w_fninfo()), keynames: this.str(this.x.w_keynames()) });
+    this.port.postMessage({ trignames: this.str(this.x.w_trignames()), fninfo: this.str(this.x.w_fninfo()), keynames: this.str(this.x.w_keynames()), catalog: this.str(this.x.w_catalog()) });
     this.tell(true);
   }
 
@@ -161,9 +160,8 @@ class Feverdream extends AudioWorkletProcessor {
       const state = this.state = new Float32Array(mem, x.w_state(), 176).slice();
       const T = this.tum[t];
       this.port.postMessage({ state, insgr: new Float32Array(mem, x.w_insgr(t), 4).slice(), cpu: this.cpu, lanes: new Uint8Array(mem, x.w_lanes(t, c), 128).slice(),
-        params: this.str(x.w_params(t, 2)), mix: this.str(x.w_params(t, 3)), seq: this.seq.slice(),
-        sound: this.str(x.w_sound(t)), scope: new Float32Array(mem, x.w_scope(t), 512).slice(), mscope: new Float32Array(mem, x.w_scope(8), 512).slice(),
-        live: new Float32Array(mem, x.w_live(t), 6).slice(), wave: new Uint8Array(mem, x.w_wave(t), 132).slice(), ins: [4, 5, 10, 11].map((dv) => this.str(x.w_params(t, dv))), fx: [6, 7, 8, 9].map((dv) => this.str(x.w_params(0, dv))),
+        seq: this.seq.slice(), scope: new Float32Array(mem, x.w_scope(t), 512).slice(), mscope: new Float32Array(mem, x.w_scope(8), 512).slice(),
+        live: new Float32Array(mem, x.w_live(t), 6).slice(), wave: new Uint8Array(mem, x.w_wave(t), 132).slice(),
         tum: { sides: T.sides, spin: T.spin, grav: T.grav, bounce: T.bounce, a: T.a, balls: T.balls.map((b) => [b.x, b.y, b.pitch, b.hit]) } });
     }
     return true;

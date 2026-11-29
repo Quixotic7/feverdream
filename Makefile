@@ -20,7 +20,7 @@ LIBS := -lm -lpthread $(if $(filter move,$(TARGET)),-lrt -static,)
 OBJ := $(addprefix $(B)/,$(notdir $(CORE_SRC:.c=.o) $(PLAT_SRC:.c=.o)))
 vpath %.c core plat/move plat/sim plat/net
 
-.PHONY: sim test move package clean web serve serve-lan web-test golden golden-update golden-wav bench bench-move cmd-test check host host-test
+.PHONY: sim test move package clean web serve serve-lan web-test golden golden-update golden-wav bench bench-devices bench-move cmd-test check host host-test
 sim:
 	$(MAKE) TARGET=sim build/sim/fd-sim
 
@@ -69,7 +69,7 @@ web-test: web
 
 # ---- the safety net (docs/M0-AUDIT.md, M0b): the engine as the page runs it, built for this machine and played
 # through the page's own calls. No browser, no sound card.
-ENGINE_SRC := plat/web/web.c core/cmd.c core/view.c core/demo.c core/model.c core/devices.c core/dsp.c core/synths.c core/fx.c core/seq.c core/store.c
+ENGINE_SRC := plat/web/web.c core/cmd.c core/view.c core/demo.c core/model.c core/devices.c core/registry.c core/dsp.c core/synths.c core/fx.c core/seq.c core/store.c
 TOOL_CC = $(CC) -O2 -std=gnu11 -Wall -Wextra -DFD_NO_FS -Icore -Itools
 
 build/tools/fd-golden: tools/golden.c tools/scenes.h $(ENGINE_SRC) $(wildcard core/*.h)
@@ -100,6 +100,9 @@ golden-wav: build/tools/fd-golden
 # how long each block of 128 frames takes to make, against the 2902 microseconds it lasts
 bench: build/tools/fd-bench
 	@build/tools/fd-bench
+# what one of each kind of device costs, scaled from this machine to about the Move's speed
+bench-devices: build/tools/fd-bench
+	@build/tools/fd-bench --devices --scale 15
 # the same for the Move (aarch64, static): copy build/move/fd-bench to the unit and run it there
 build/move/fd-bench: tools/bench.c tools/scenes.h $(ENGINE_SRC) $(wildcard core/*.h)
 	@mkdir -p build/move

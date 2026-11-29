@@ -1,7 +1,14 @@
 #define _GNU_SOURCE
-/* The project on disk: one plain JSON file, project.json, in the data folder (docs/ARCHITECTURE.md 5). Values are
- * kept by parameter id: an id missing from a file takes its default and an unknown one is ignored. Written under a
- * temporary name and moved into place. */
+/* The project on disk: one plain JSON file, project.json, in the data folder (docs/ARCHITECTURE.md 5). Written under
+ * a temporary name and moved into place.
+ *
+ * Format 2 ("feverdream":2, docs/M0-AUDIT.md 14). A track's devices are a list, each with its instance id, where it
+ * sits (role and place), its type and that type's version, whether it is on, and its values by parameter id: an id
+ * missing from a file takes its default, one this version does not know is dropped. A device whose type this
+ * version does not know is kept as the text it was read as and written back unchanged (the attic). A lock is
+ * [step, instance id, parameter id, value].
+ * Format 1 kept a track's devices as fixed fields and a lock as [step, parameter, value]; it is still read, and
+ * turned into format 2 on the way in (migrate_v1). */
 /* FD_NO_FS: built where there are no files (the page's WebAssembly): the folder, the sample list and the autosave are
  * left out. The project as text in memory (st_to_text, st_from_text) is in every build: it is what a client is sent. */
 #ifndef FD_NO_FS
@@ -34,8 +41,10 @@ void st_set_dir(const char *dir)
 void st_mark(void)
 {
     g_dirty = 1;
-    if (!fd_cmd_busy())                                 /* changed past the command layer: clients take it all again */
+    if (!fd_cmd_busy()) {                               /* changed past the command layer: clients take it all again */
+        m_ids_fix(&P);                                  /* and a device it made has no id yet */
         fd_touch_all();
+    }
 }
 
 int st_dirty(uint32_t now)                              /* 1: save now. Three seconds after the last change */
@@ -64,16 +73,60 @@ static void wstr(FILE *f, const char *s)
     fputc('"', f);
 }
 
+/* one device: {"id":..,"role":..,"at":..,"type":..,"ver":..,"on":..,"p":{"<parameter id>":value,..}} */
+static void write_dev(FILE *f, const fd_inst *in, const char *path, int preset)
+{
+    static const char *const ROLE[] = { "seq", "src", "pad", "ins", "mix", "fx" };
+    const fd_dev *d = in->ty->dev;
+    int j, first = 1;
+    fprintf(f, "{\"id\":%u,\"role\":\"%s\",\"at\":%d,\"type\":%d,\"ver\":%d,\"on\":%d", (unsigned)in->id, ROLE[in->role], in->at,
+            in->ty->type, in->ty->version, in->on);
+    if (preset >= 0)
+        fprintf(f, ",\"preset\":%d", preset);
+    if (path) {
+        fprintf(f, ",\"path\":");
+        wstr(f, path);
+    }
+    if (in->p && d->npar) {
+        fprintf(f, ",\"p\":{");
+        for (j = 0; j < d->npar; j++)
+            if (d->par[j].id < in->np)
+                fprintf(f, "%s\"%d\":%.4f", first ? "" : ",", d->par[j].id, (double)in->p[d->par[j].id]), first = 0;
+        fprintf(f, "}");
+    }
+    fprintf(f, "}");
+}
+/* what was kept of a track's devices this version does not know (t 255: the project's), each after a comma */
+static void write_attic(FILE *f, const fd_project *p, int t)
+{
+    int at = 0;
+    while (at + 3 <= p->nattic) {
+        const int who = (uint8_t)p->attic[at], len = (uint8_t)p->attic[at + 1] | (uint8_t)p->attic[at + 2] << 8;
+        if (at + 3 + len > p->nattic)
+            break;
+        if (who == t) {
+            fputc(',', f), fputc('\n', f);
+            fwrite(p->attic + at + 3, 1, (size_t)len, f);
+        }
+        at += 3 + len;
+    }
+}
+
 /* the project's own values: everything before its tracks, without the braces */
 static void write_head(FILE *f, const fd_project *p)
 {
+    fd_inst in[4];
+    const int n = r_list((fd_project *)p, -1, in, 4);
     int i;
-    fprintf(f, "\"feverdream\":1,\"name\":");
+    fprintf(f, "\"feverdream\":2,\"name\":");
     wstr(f, p->name);
-    fprintf(f, ",\"bpm\":%.2f,\"master\":%.4f,\"root\":%d,\"scale\":%d,\"metro\":%d,\"speech\":%d,\"loopa\":%d,\"loopn\":%d,\"fx\":[", (double)p->bpm,
-            (double)p->master, p->root, p->scale, p->metro, p->speech, p->loop_a, p->loop_n);
-    for (i = 0; i < FX_NP; i++)
-        fprintf(f, "%s%.4f", i ? "," : "", (double)p->fx[i]);
+    fprintf(f, ",\"bpm\":%.2f,\"master\":%.4f,\"root\":%d,\"scale\":%d,\"metro\":%d,\"speech\":%d,\"loopa\":%d,\"loopn\":%d,\"nextid\":%u,\n\"devices\":[", (double)p->bpm,
+            (double)p->master, p->root, p->scale, p->metro, p->speech, p->loop_a, p->loop_n, (unsigned)p->next_id);
+    for (i = 0; i < n; i++) {
+        fprintf(f, "%s\n", i ? "," : "");
+        write_dev(f, &in[i], 0, -1);
+    }
+    write_attic(f, p, 255);
     fprintf(f, "],\n\"scenes\":[");
     for (i = 0; i < FD_NC; i++) {
         fprintf(f, "%s", i ? "," : "");
@@ -83,45 +136,28 @@ static void write_head(FILE *f, const fd_project *p)
 }
 
 /* a track without its clips, without the braces */
-static void write_track(FILE *f, const fd_track *k)
+static void write_track(FILE *f, const fd_project *p, int t)
 {
+    const fd_track *k = &p->t[t];
+    fd_inst in[FD_NINST];
+    const int n = r_list((fd_project *)p, t, in, FD_NINST);
     int i;
-    {
-        fprintf(f, "\"type\":%d,\"name\":", k->type);
-        wstr(f, k->name);
-        fprintf(f, ",\"layout\":%d,\"oct\":%d,\"level\":%.4f,\"pan\":%.4f,\"send1\":%.4f,\"send2\":%.4f,\"send3\":%.4f,\"mute\":%d,\"solo\":%d,\"pad\":%d,\"clip\":%d,", k->layout,
-                k->oct, (double)k->level, (double)k->pan, (double)k->send[0], (double)k->send[1], (double)k->send[2], k->mute, k->solo, k->pad_sel, k->clip_sel);
-        fprintf(f, "\"arr\":[");                       /* the arrangement: bar, bars, clip for each item */
-        for (i = 0; i < k->na; i++)
-            fprintf(f, "%s%d,%d,%d", i ? "," : "", k->arr[i].bar, k->arr[i].len, k->arr[i].clip);
-        fprintf(f, "],");
-        fprintf(f, "\"seq\":%d,", k->seq);
-        fprintf(f, "\"engine\":%d,\"preset\":%d,\"off\":%d,\"ins\":[", k->engine, k->preset, k->off);
-        for (i = 0; i < FD_NINS; i++)
-            fprintf(f, "%s%d", i ? "," : "", k->ins[i]);
-        fprintf(f, "],\"insp\":[");
-        for (i = 0; i < FD_NINS * FD_INSP; i++)
-            fprintf(f, "%s%.4f", i ? "," : "", (double)k->insp[i / FD_INSP][i % FD_INSP]);
-        fprintf(f, "],");
-        fprintf(f, "\"deftrig\":[%d,%d,%d,%d,%d,%d],\"deflen\":%d,\n\"synth\":[", k->deftrig.chance, k->deftrig.cond,
-                k->deftrig.ratch, k->deftrig.func, k->deftrig.amt, k->deftrig.flags, k->deflen);
-        for (i = 0; i < SY_NP; i++)
-            fprintf(f, "%s%.4f", i ? "," : "", (double)k->synth[i]);
-        fprintf(f, "],\n\"slots\":[");
-        for (i = 0; i < 16; i++) {
-            int j;
-            fprintf(f, "%s{\"path\":", i ? "," : "");
-            wstr(f, k->slot[i].path);
-            fprintf(f, ",\"p\":[");
-            for (j = 0; j < SM_NP; j++)
-                fprintf(f, "%s%.4f", j ? "," : "", (double)k->slot[i].p[j]);
-            fprintf(f, "],\"src\":%d,\"d\":[", k->slot[i].src);
-            for (j = 0; j < DR_NP; j++)
-                fprintf(f, "%s%.4f", j ? "," : "", (double)k->slot[i].d[j]);
-            fprintf(f, "]}");
-        }
-        fprintf(f, "]");
+    fprintf(f, "\"type\":%d,\"name\":", k->type);
+    wstr(f, k->name);
+    fprintf(f, ",\"layout\":%d,\"oct\":%d,\"mute\":%d,\"solo\":%d,\"pad\":%d,\"clip\":%d,", k->layout, k->oct, k->mute, k->solo, k->pad_sel, k->clip_sel);
+    fprintf(f, "\"arr\":[");                           /* the arrangement: bar, bars, clip for each item */
+    for (i = 0; i < k->na; i++)
+        fprintf(f, "%s%d,%d,%d", i ? "," : "", k->arr[i].bar, k->arr[i].len, k->arr[i].clip);
+    fprintf(f, "],\"deftrig\":[%d,%d,%d,%d,%d,%d],\"deflen\":%d,\n\"devices\":[", k->deftrig.chance, k->deftrig.cond,
+            k->deftrig.ratch, k->deftrig.func, k->deftrig.amt, k->deftrig.flags, k->deflen);
+    for (i = 0; i < n; i++) {
+        const fd_inst *q = &in[i];
+        fprintf(f, "%s\n", i ? "," : "");
+        write_dev(f, q, q->role == RL_PAD ? k->slot[q->at].path : q->role == RL_SRC && k->type == TY_SAMPLER ? k->slot[0].path : 0,
+                  q->role == RL_SRC && k->type == TY_SYNTH ? k->preset : -1);
     }
+    write_attic(f, p, t);
+    fprintf(f, "]");
 }
 
 /* a clip, whole, with its place c */
@@ -163,7 +199,7 @@ static void write_clip(FILE *f, const fd_clip *q, int c)
                 }
                 fprintf(f, "],\"locks\":[");
                 for (i = 0; i < q->nl; i++)
-                    fprintf(f, "%s[%d,%d,%.4f]", i ? "," : "", q->l[i].step, q->l[i].param, (double)q->l[i].v);
+                    fprintf(f, "%s[%d,%u,%d,%.4f]", i ? "," : "", q->l[i].step, (unsigned)q->l[i].inst, q->l[i].param, (double)q->l[i].v);
                 fprintf(f, "]}");
             }
         }
@@ -179,7 +215,7 @@ static void write_json(FILE *f, const fd_project *p)
     for (t = 0; t < FD_NT; t++) {
         int first = 1;
         fprintf(f, "%s\n{", t ? "," : "");
-        write_track(f, &p->t[t]);
+        write_track(f, p, t);
         fprintf(f, ",\n\"clips\":[");
         for (c = 0; c < FD_NC; c++)
             if (p->t[t].clip[c].used) {
@@ -214,7 +250,7 @@ char *st_delta_text(const fd_project *p, const fd_dirty *d, uint32_t rev, size_t
         for (t = 0, any = 0; t < FD_NT; t++)
             if (d->track & (1u << t)) {
                 fprintf(f, "%s\n{\"t\":%d,", any++ ? "," : ",\n\"tracks\":[", t);
-                write_track(f, &p->t[t]);
+                write_track(f, p, t);
                 fprintf(f, "}");
             }
         if (any)
@@ -283,7 +319,7 @@ char *st_to_text(const fd_project *p, size_t *n)
 }
 
 /* ------------------------------------------------------------------ reading: a small JSON tree */
-typedef struct jn { char type; const char *key; int klen; const char *str; int slen; double num; struct jn *child, *next; } jn;
+typedef struct jn { char type; const char *key; int klen; const char *str; int slen; double num; struct jn *child, *next; const char *raw; int rawlen; } jn;
 static jn *g_pool;
 static int g_np, g_cap;
 static const char *g_p;
@@ -298,6 +334,7 @@ static jn *jval(void)
         return 0;
     memset(n, 0, sizeof *n);
     ws();
+    n->raw = g_p;
     if (*g_p == '{' || *g_p == '[') {
         const char close = *g_p == '{' ? '}' : ']';
         n->type = *g_p++;
@@ -345,6 +382,7 @@ static jn *jval(void)
         } else
             g_p = end;
     }
+    n->rawlen = (int)(g_p - n->raw);
     return n;
 }
 
@@ -387,12 +425,136 @@ static int jarr(const jn *a, double *out, int max)
     return n;
 }
 
+static uint32_t g_top;                                  /* the highest device id the read has met, known kind or not */
+static int g_lost;                                      /* devices of unknown kinds the last read had no room to keep */
+int st_lost(void) { return g_lost; }
+
+static void attic_add(fd_project *p, int t, const jn *d)
+{
+    const int len = d->rawlen;
+    if (len < 2 || len > 2000 || p->nattic + 3 + len > FD_ATTIC) {
+        g_lost++;
+        return;
+    }
+    p->attic[p->nattic] = (char)t, p->attic[p->nattic + 1] = (char)(len & 255), p->attic[p->nattic + 2] = (char)(len >> 8);
+    memcpy(p->attic + p->nattic + 3, d->raw, (size_t)len);
+    p->nattic = (uint16_t)(p->nattic + 3 + len);
+}
+
+/* a device's values from its "p": each by its parameter's id, kept inside what that parameter can be */
+static void read_values(const jn *d, const fd_devtype *ty, float *out, int cap)
+{
+    const jn *c;
+    for (c = jget(d, "p") ? jget(d, "p")->child : 0; c; c = c->next) {
+        const int id = c->klen > 0 && c->klen < 4 ? atoi(c->key) : -1;
+        const fd_param *q = id >= 0 ? dev_param(ty->dev, id) : 0;
+        float v = (float)c->num;
+        if (!q || id >= cap || c->type != 'n' || !(v == v))
+            continue;
+        if (q->kind == K_CONT)
+            v = v < 0 ? 0 : v > 1 ? 1 : v;
+        else
+            v = v < q->min ? q->min : v > q->max ? q->max : v;
+        out[id] = v;
+    }
+}
+
+/* a list of devices into track t (or, with t under 0, into the project: its returns and master) */
+static void read_devices(fd_project *p, int t, const jn *list)
+{
+    fd_track *k = t >= 0 ? &p->t[t] : 0;
+    const jn *d;
+    for (d = list ? list->child : 0; d; d = d->next) {
+        const fd_devtype *ty = r_type((int)jnum(d, "type", 0));
+        const uint32_t id = (uint32_t)jnum(d, "id", 0);
+        const int at = (int)jnum(d, "at", 0), on = jnum(d, "on", 1) != 0;
+        char role[8] = "";
+        if (d->type != '{')
+            continue;
+        g_top = id > g_top ? id : g_top;
+        jstr(d, "role", role, sizeof role);
+        if (!ty) {                                      /* a kind from a later version: kept as it is, played by nobody */
+            attic_add(p, t < 0 ? 255 : t, d);
+            continue;
+        }
+        if (!k) {
+            if (!strcmp(role, "fx") && ty->category == CAT_RETURN && at >= 0 && at < 4 && ty->type == DT_DELAY + at)
+                p->id_fx[at] = id, read_values(d, ty, p->fx, FX_NP);
+        } else if (!strcmp(role, "seq") && ty->category == CAT_SEQ) {
+            k->seq = (uint8_t)(ty->kind == SQ_LANES && k->type == TY_KIT ? SQ_LANES : SQ_STEP), k->id_seq = id;
+            k->off = (uint8_t)(on ? k->off & ~OFF_SEQ : k->off | OFF_SEQ);
+        } else if (!strcmp(role, "src") && ty->category == CAT_INSTRUMENT) {
+            if (k->type == TY_SYNTH && ty->kind >= 0) {
+                m_engine_set(k, ty->kind, (int)jnum(d, "preset", 0));
+                read_values(d, ty, k->synth, SY_NP);
+            } else if (k->type == TY_SAMPLER && ty->type == DT_SAMPLER) {
+                jstr(d, "path", k->slot[0].path, sizeof k->slot[0].path);
+                read_values(d, ty, k->slot[0].p, SM_NP);
+            } else if (!(k->type == TY_KIT && ty->type == DT_KIT))
+                continue;                               /* not an instrument this kind of track holds */
+            k->id_src = id;
+            k->off = (uint8_t)(on ? k->off & ~OFF_SOUND : k->off | OFF_SOUND);
+        } else if (!strcmp(role, "pad") && ty->category == CAT_PAD && k->type == TY_KIT && at >= 0 && at < 16) {
+            fd_slot *s = &k->slot[at];
+            s->src = (uint8_t)(ty->type == DT_DRUM ? SRC_DRUM : SRC_SAMPLE), s->id = id;
+            jstr(d, "path", s->path, sizeof s->path);
+            read_values(d, ty, s->src == SRC_DRUM ? s->d : s->p, s->src == SRC_DRUM ? DR_NP : SM_NP);
+        } else if (!strcmp(role, "ins") && ty->category == CAT_FX && at >= 0 && at < FD_NINS) {
+            m_insert_set(k, at, ty->kind);              /* its kind's first values, then the file's over them */
+            read_values(d, ty, k->insp[at], FD_INSP);
+            k->id_ins[at] = id;
+            k->off = (uint8_t)(on ? k->off & ~(OFF_INS << at) : k->off | (OFF_INS << at));
+        } else if (!strcmp(role, "mix") && ty->type == DT_MIX) {
+            read_values(d, ty, &k->level, MX_NP);
+            k->id_mix = id;
+        }
+    }
+}
+
+/* Format 1's locks named a step and a parameter and nothing else. On a synth or a sampler they meant the track's
+ * sound, and now say so. On a kit one lock fell on every pad sounding on its step, each reading the number as its own
+ * kind's parameter: it becomes a lock for each of those pads that has such a parameter. One with no pad to go to is
+ * kept, naming no device, which is how an unresolved lock is shown. */
+static void migrate_v1(fd_project *p)
+{
+    static fd_lock out[FD_NL];
+    int t, c, i, j, n;
+    for (t = 0; t < FD_NT; t++) {
+        fd_track *k = &p->t[t];
+        for (c = 0; c < FD_NC; c++) {
+            fd_clip *q = &k->clip[c];
+            if (!q->used || !q->nl)
+                continue;
+            if (k->type != TY_KIT) {
+                for (i = 0; i < q->nl; i++)
+                    q->l[i].inst = k->id_src;
+                continue;
+            }
+            for (i = 0, n = 0; i < q->nl; i++) {
+                uint16_t pads = 0;
+                int any = 0, pad;
+                for (j = 0; j < q->nn; j++)
+                    if (q->n[j].step == q->l[i].step && q->n[j].pitch >= 36 && q->n[j].pitch < 52)
+                        pads |= (uint16_t)(1u << (q->n[j].pitch - 36));
+                for (pad = 0; pad < 16; pad++)
+                    if (((pads >> pad) & 1u) && q->l[i].param < (k->slot[pad].src == SRC_DRUM ? DR_NP : SM_NP) && n < FD_NL)
+                        out[n] = q->l[i], out[n++].inst = k->slot[pad].id, any = 1;
+                if (!any && n < FD_NL)
+                    out[n] = q->l[i], out[n++].inst = 0;
+            }
+            memset(q->l, 0, sizeof q->l);
+            memcpy(q->l, out, sizeof(fd_lock) * (size_t)n);
+            q->nl = (uint16_t)n;
+        }
+    }
+}
+
 /* text: a project file's contents ended with a 0, from malloc; it is freed here. 0: not a project, and p is untouched */
 static int parse(fd_project *p, char *text, long sz)
 {
     const jn *root, *tk, *x, *y;
     double v[40];
-    int t = 0, i, n;
+    int t = 0, i, n, fmt;
     g_cap = (int)(sz / 2) + 64, g_np = 0;
     if (!(g_pool = malloc(sizeof(jn) * (size_t)g_cap))) {
         free(text);
@@ -400,11 +562,15 @@ static int parse(fd_project *p, char *text, long sz)
     }
     g_p = text;
     root = jval();
-    if (!root || root->type != '{' || jnum(root, "feverdream", 0) != 1) {
+    fmt = root && root->type == '{' ? (int)jnum(root, "feverdream", 0) : 0;
+    if (fmt != 1 && fmt != 2) {
         free(g_pool), free(text);
         return 0;
     }
+    g_lost = 0, g_top = 0;
     m_project_init(p);
+    memset(p->id_fx, 0, sizeof p->id_fx);                /* the file's own ids, or new ones when all is read */
+    p->next_id = (uint32_t)jnum(root, "nextid", 1);
     jstr(root, "name", p->name, sizeof p->name);
     p->bpm = (float)jnum(root, "bpm", 120), p->master = (float)jnum(root, "master", 0.8);
     p->root = (uint8_t)jnum(root, "root", 0) % 12, p->scale = (uint8_t)jnum(root, "scale", 1) % FD_NSCALE;
@@ -417,13 +583,14 @@ static int parse(fd_project *p, char *text, long sz)
                 p->scene[i][k] = x->str[k];
             p->scene[i][k] = 0;
         }
-    {
+    if (fmt == 1) {
         double fv[FX_NP];
         const int fn = jarr(jget(root, "fx"), fv, FX_NP);
         int fi;
         for (fi = 0; fi < fn; fi++)
             p->fx[fi] = (float)fv[fi];
-    }
+    } else
+        read_devices(p, -1, jget(root, "devices"));
     if (p->bpm < 40 || p->bpm > 240)
         p->bpm = 120;
     for (tk = jget(root, "tracks") ? jget(root, "tracks")->child : 0; tk && t < FD_NT; tk = tk->next, t++) {
@@ -433,23 +600,28 @@ static int parse(fd_project *p, char *text, long sz)
             k->clip[i].used = 0;
         jstr(tk, "name", k->name, sizeof k->name);
         k->layout = (uint8_t)jnum(tk, "layout", 0) % LY_N, k->oct = (int8_t)jnum(tk, "oct", 1);
-        k->level = (float)jnum(tk, "level", 0.72), k->pan = (float)jnum(tk, "pan", 0.5);
-        k->send[0] = (float)jnum(tk, "send1", 0), k->send[1] = (float)jnum(tk, "send2", 0), k->send[2] = (float)jnum(tk, "send3", 0);
+        if (fmt == 1) {
+            k->level = (float)jnum(tk, "level", 0.72), k->pan = (float)jnum(tk, "pan", 0.5);
+            k->send[0] = (float)jnum(tk, "send1", 0), k->send[1] = (float)jnum(tk, "send2", 0), k->send[2] = (float)jnum(tk, "send3", 0);
+        }
         k->mute = (uint8_t)jnum(tk, "mute", 0), k->solo = (uint8_t)jnum(tk, "solo", 0);
         k->pad_sel = (uint8_t)jnum(tk, "pad", 0) & 15, k->clip_sel = (uint8_t)jnum(tk, "clip", 0) % FD_NC;
         k->deflen = (uint16_t)jnum(tk, "deflen", FD_SUB);
         if (jarr(jget(tk, "deftrig"), v, 6) == 6)
             k->deftrig.chance = (uint8_t)v[0], k->deftrig.cond = (uint8_t)v[1], k->deftrig.ratch = (uint8_t)v[2],
             k->deftrig.func = (uint8_t)v[3], k->deftrig.amt = (int8_t)v[4], k->deftrig.flags = (uint8_t)v[5];
+        if (fmt == 1) {
         k->engine = (uint8_t)jnum(tk, "engine", EN_SUB) % EN_N, k->preset = (uint8_t)jnum(tk, "preset", k->preset);
         n = jarr(jget(tk, "ins"), v, FD_NINS);          /* two in an older project */
         for (i = 0; i < n && i < FD_NINS; i++)
-            k->ins[i] = (uint8_t)v[i] % IN_N;
+            k->ins[i] = (uint8_t)v[i] % 6;              /* the six kinds format 1 knew */
         n = jarr(jget(tk, "insp"), v, FD_NINS * FD_INSP);
         for (i = 0; i < n; i++)
             k->insp[i / FD_INSP][i % FD_INSP] = (float)v[i];
         k->off = (uint8_t)jnum(tk, "off", 0);
         k->seq = (uint8_t)jnum(tk, "seq", k->seq) % SQ_N;
+        } else
+            read_devices(p, t, jget(tk, "devices"));
         m_insert_pack(k);
         {
             double av[FD_NARR * 3];
@@ -459,10 +631,10 @@ static int parse(fd_project *p, char *text, long sz)
             for (ai = 0; ai + 2 < an; ai += 3)
                 m_arr_put(k, (int)av[ai], (int)av[ai + 1], (int)av[ai + 2]);
         }
-        n = jarr(jget(tk, "synth"), v, SY_NP);
+        n = fmt == 1 ? jarr(jget(tk, "synth"), v, SY_NP) : 0;
         for (i = 0; i < n; i++)
             k->synth[i] = (float)v[i];
-        for (x = jget(tk, "slots") ? jget(tk, "slots")->child : 0, i = 0; x && i < 16; x = x->next, i++) {
+        for (x = fmt == 1 && jget(tk, "slots") ? jget(tk, "slots")->child : 0, i = 0; x && i < 16; x = x->next, i++) {
             int j;
             jstr(x, "path", k->slot[i].path, sizeof k->slot[i].path);
             n = jarr(jget(x, "p"), v, SM_NP);
@@ -522,15 +694,30 @@ static int parse(fd_project *p, char *text, long sz)
                     g->chance = (uint8_t)v[1], g->cond = (uint8_t)v[2] % FD_NCOND, g->ratch = (uint8_t)(v[3] < 1 ? 1 : v[3]);
                     g->func = (uint8_t)v[4] % FN_N, g->amt = (int8_t)v[5], g->flags = (uint8_t)v[6];
                 }
-            for (y = jget(x, "locks") ? jget(x, "locks")->child : 0; y; y = y->next)
-                if (jarr(y, v, 3) == 3 && c->nl < FD_NL && v[0] >= 0 && v[0] < FD_NS && v[1] >= 0 && v[1] < FD_NPAR) {
-                    c->l[c->nl].step = (uint8_t)v[0], c->l[c->nl].param = (uint8_t)v[1], c->l[c->nl].v = (float)v[2];
+            for (y = jget(x, "locks") ? jget(x, "locks")->child : 0; y; y = y->next) {
+                const int ln = jarr(y, v, 4), pi = fmt == 1 ? 1 : 2;     /* format 1: step, parameter, value */
+                if (ln == (fmt == 1 ? 3 : 4) && c->nl < FD_NL && v[0] >= 0 && v[0] < FD_NS && v[pi] >= 0 && v[pi] < FD_NPAR) {
+                    c->l[c->nl].step = (uint8_t)v[0], c->l[c->nl].param = (uint8_t)v[pi], c->l[c->nl].v = (float)v[pi + 1];
+                    c->l[c->nl].inst = fmt == 1 || v[1] < 0 ? 0 : (uint32_t)v[1];
                     c->nl++;
                 }
+            }
         }
         if (!k->clip[k->clip_sel].used)
             k->clip[k->clip_sel].used = 1;
     }
+    {                                                   /* no id is ever given twice: the next one is past every one the file holds */
+        fd_inst in[FD_NINST];
+        uint32_t top = g_top;
+        for (t = -1; t < FD_NT; t++)
+            for (n = r_list(p, t, in, FD_NINST), i = 0; i < n; i++)
+                top = in[i].id > top ? in[i].id : top;
+        if (p->next_id <= top)
+            p->next_id = top + 1;
+    }
+    m_ids_fix(p);
+    if (fmt == 1)
+        migrate_v1(p);
     free(g_pool), free(text);
     g_pool = 0;
     return 1;

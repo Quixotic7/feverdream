@@ -59,4 +59,5 @@ void m_demo(void)
             note(2, c, 10, CH[(c + 1) % 3][k], 80, 4);
         }
     }
+    m_ids_fix(&P);                                      /* the instruments and drum synths put in above are new devices */
 }

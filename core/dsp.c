@@ -221,7 +221,7 @@ static void syn_on(int t, int pitch, int vel, const fd_clip *c, int step, int sl
     s->last_freq = f;
     if (c)
         for (i = 0; i < c->nl; i++)
-            if (c->l[i].step == step && c->l[i].param < SY_NP)
+            if (c->l[i].step == step && c->l[i].inst == P.t[t].id_src && c->l[i].param < SY_NP)
                 v->mask |= 1u << c->l[i].param, v->lv[c->l[i].param] = c->l[i].v;
 }
 
@@ -289,7 +289,7 @@ static void smp_on(int t, int pitch, int vel, const fd_clip *c, int step)
     memcpy(p, tr->slot[slot].p, sizeof p);
     if (c)
         for (i = 0; i < c->nl; i++)
-            if (c->l[i].step == step && c->l[i].param < SM_NP)
+            if (c->l[i].step == step && c->l[i].inst == m_src_inst(tr, slot) && c->l[i].param < SM_NP)
                 p[c->l[i].param] = c->l[i].v;
     for (k = 0; k < NMV; k++)                           /* a kit pad hit again: its last hit gives way */
         if (tr->type == TY_KIT && s->v[k].on && s->v[k].slot == slot && s->v[k].stage < 2)
@@ -358,6 +358,7 @@ void d_all_off(int t)
 {
     int k;
     e_all_off(t);
+    x_lock_clear(t);                                    /* nothing a step locked on its effects outlives the notes */
     for (k = 0; k < NSV; k++)
         if (SYN[t].v[k].on)
             SYN[t].v[k].gate = 0, SYN[t].v[k].astage = 2, SYN[t].v[k].fstage = 2;
@@ -373,7 +374,7 @@ void d_trigless(int t, const fd_clip *c, int step)
     if (P.t[t].type != TY_SYNTH || P.t[t].engine != EN_SUB)
         return;
     for (i = 0; i < c->nl; i++)
-        if (c->l[i].step == step && c->l[i].param < SY_NP)
+        if (c->l[i].step == step && c->l[i].inst == P.t[t].id_src && c->l[i].param < SY_NP)
             for (k = 0; k < NSV; k++)
                 if (SYN[t].v[k].on)
                     SYN[t].v[k].mask |= 1u << c->l[i].param, SYN[t].v[k].lv[c->l[i].param] = c->l[i].v;

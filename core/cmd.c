@@ -153,13 +153,17 @@ int fd_cmd_apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
     if (DEF[di].needs == NTC && (c < 0 || c >= FD_NC))
         return refuse(r, "No such clip");
     g_touched = 0;
-    g_busy = 1;
+    g_busy = 1;                                         /* until the change is marked for saving too: st_mark asks whether a command made it */
     i = apply(k, blob, nblob, r);
-    g_busy = 0;
     if (g_touched) {
+        const uint32_t next = P.next_id;
+        m_ids_fix(&P);                                  /* a device the command made has no id until now */
+        if (P.next_id != next)
+            g_dirty.project = 1;                        /* the next id to give is the project's own value */
         g_rev++;
         st_mark();                                      /* to be saved, where the platform saves */
     }
+    g_busy = 0;
     r->rev = g_rev;
     return i;
 }
@@ -261,14 +265,17 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
             return refuse(r, "That is not a Feverdream project. Nothing changed");
         fd_host_sounds();
         memset(g_markh, 0, sizeof g_markh);
-        r->result = 1;
+        r->result = st_lost() ? 2 : 1;                  /* 2: opened, but some devices of kinds unknown here could not be kept */
         touch_all();
         break;
     case FC_UNDO:
         r->result = (k->a ? u_redo() : u_undo()) != 0;
         memset(g_markh, 0, sizeof g_markh);
-        if (r->result)
+        if (r->result) {
+            if (u_was_chain)                            /* a track's devices are as they were: nothing rings on from the ones that went */
+                x_insert_reset(u_was_track), d_all_off(u_was_track);
             touch_all();
+        }
         break;
     case FC_UNDO_MARK:
         mark(t, c);
@@ -293,38 +300,57 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         break;
     case FC_PARAM_SET: {
         fd_track *tr = &P.t[t];
-        const fd_dev *dev = dev_of(t, k->dv);
-        const fd_param *p = dev ? dev_param(dev, k->a) : 0;
         const uint8_t pad0 = tr->pad_sel, clip0 = tr->clip_sel;
+        const fd_dev *dev;
+        const fd_param *p;
+        uint32_t inst = k->d > 0 ? (uint32_t)k->d : 0;
+        int dv = k->dv, pad = k->pad, ok = 1;
         float v = k->v;
-        if (!p)
-            return refuse(r, "No such value on that device");
-        if (!(v == v))
-            return refuse(r, "That is not a number");
-        if (p->kind == K_CONT)                          /* kept inside what the value can be, whoever sent it */
-            v = v < 0 ? 0 : v > 1 ? 1 : v;
-        else
-            v = v < p->min ? p->min : v > p->max ? p->max : v;
-        if (k->dv == DV_SOUND && c >= 0 && c < FD_NC && k->b >= 0 && k->b < FD_NS && (p->flags & PF_LOCK)) {
-            edit(k, t, c);                              /* a lock on that step, not the track's own value */
-            tr->clip[c].used = 1;
-            m_lock_set(&tr->clip[c], k->b, k->a, v);
-            break;
+        if (inst) {                                     /* the device named by its id: found wherever it now sits */
+            fd_inst in;
+            if (!r_find(&P, t, inst, &in) && !r_find(&P, -1, inst, &in))
+                return refuse(r, "That device is no longer there");
+            dv = r_dv(&in), pad = in.role == RL_PAD ? in.at : -1;
+            if (in.role == RL_SRC && tr->type == TY_KIT)
+                return refuse(r, "No such value on that device");
         }
-        if (k->pad >= 0)                                /* which pad and which clip it means: said, not remembered */
-            tr->pad_sel = (uint8_t)(k->pad & 15);
-        if (c >= 0 && c < FD_NC)
-            tr->clip_sel = (uint8_t)c;
-        if (k->dv == DV_SEQ && k->a >= CL_SPEED)
-            edit(k, t, tr->clip_sel), tr->clip[tr->clip_sel].used = 1;      /* the clip's own speed, feel, length, direction */
-        else if (k->dv >= DV_DELAY && k->dv <= DV_MASTER)
-            touch_project();                            /* the returns and the master are the project's */
-        else
-            touch_track(t);
-        if (k->dv == DV_PADS)
-            touch_project();                            /* the key lives on the pads' page */
-        dev_set(t, k->dv, k->a, v);
+        if (pad >= 0)                                   /* which pad it means: said, not remembered. Set before the device is looked up */
+            tr->pad_sel = (uint8_t)(pad & 15);
+        dev = dev_of(t, dv);
+        p = dev ? dev_param(dev, k->a) : 0;
+        if (!p)
+            ok = refuse(r, "No such value on that device");
+        else if (!(v == v))
+            ok = refuse(r, "That is not a number");
+        else {
+            if (p->kind == K_CONT)                      /* kept inside what the value can be, whoever sent it */
+                v = v < 0 ? 0 : v > 1 ? 1 : v;
+            else
+                v = v < p->min ? p->min : v > p->max ? p->max : v;
+            if (c >= 0 && c < FD_NC && k->b >= 0 && k->b < FD_NS && (p->flags & PF_LOCK) && (dv == DV_SOUND || DV_INS_SLOT(dv) >= 0)) {
+                if (!inst)                              /* a lock on that step, not the device's own value */
+                    inst = dv == DV_SOUND ? m_src_inst(tr, tr->pad_sel) : tr->id_ins[DV_INS_SLOT(dv)];
+                edit(k, t, c);
+                tr->clip[c].used = 1;
+                if (!m_lock_set(&tr->clip[c], k->b, inst, k->a, v))
+                    ok = refuse(r, "That clip has no room for another lock");
+            } else {
+                if (c >= 0 && c < FD_NC)                /* which clip it means */
+                    tr->clip_sel = (uint8_t)c;
+                if (dv == DV_SEQ && k->a >= CL_SPEED)
+                    edit(k, t, tr->clip_sel), tr->clip[tr->clip_sel].used = 1;      /* the clip's own speed, feel, length, direction */
+                else if (dv >= DV_DELAY && dv <= DV_MASTER)
+                    touch_project();                    /* the returns and the master are the project's */
+                else
+                    touch_track(t);
+                if (dv == DV_PADS)
+                    touch_project();                    /* the key lives on the pads' page */
+                dev_set(t, dv, k->a, v);
+            }
+        }
         tr->pad_sel = pad0, tr->clip_sel = clip0;
+        if (!ok)
+            return 0;
         break;
     }
     case FC_PARAM_UNLOCK: {
@@ -332,22 +358,24 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         if (k->b < 0 || k->b >= FD_NS)
             return refuse(r, "No such step");
         edit(k, t, c);
-        if (k->a >= 0)
-            m_lock_del(cl, k->b, k->a);
+        if (k->a >= 0)                                  /* one lock: its device named, or else the track's sound */
+            m_lock_del(cl, k->b, k->d > 0 ? (uint32_t)k->d : m_src_inst(&P.t[t], k->pad >= 0 ? k->pad : P.t[t].pad_sel), k->a);
         else
             for (i = cl->nl - 1; i >= 0; i--)
-                if (cl->l[i].step == k->b)
-                    m_lock_del(cl, k->b, cl->l[i].param);
+                if (cl->l[i].step == k->b && (k->d <= 0 || cl->l[i].inst == (uint32_t)k->d))
+                    m_lock_del(cl, k->b, cl->l[i].inst, cl->l[i].param);
         break;
     }
     case FC_ENGINE:
         if (P.t[t].type != TY_SYNTH)
             return refuse(r, "Only a synth track has engines");
         d_all_off(t);
+        u_push_chain("INSTRUMENT", t);
         m_engine_set(&P.t[t], k->a, k->b);
         touch_track(t);
         break;
     case FC_INSERT_SET:
+        u_push_chain("EFFECT", t);
         if (k->b <= IN_NONE)
             m_insert_del(&P.t[t], k->a);
         else if (k->a >= m_insert_n(&P.t[t]))
@@ -358,11 +386,13 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         touch_track(t);
         break;
     case FC_INSERT_ADD:
+        u_push_chain("EFFECT", t);
         r->result = m_insert_add(&P.t[t], k->a, k->b);
         x_insert_reset(t);
         touch_track(t);
         break;
     case FC_INSERT_MOVE:
+        u_push_chain("EFFECT ORDER", t);
         m_insert_move(&P.t[t], k->a, k->b);
         x_insert_reset(t);
         touch_track(t);
@@ -377,30 +407,39 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         touch_track(t);
         break;
     }
-    case FC_SEQ_TYPE:
-        P.t[t].seq = (uint8_t)(k->a == SQ_LANES ? SQ_LANES : SQ_STEP);
+    case FC_SEQ_TYPE: {
+        const int seq = k->a == SQ_LANES ? SQ_LANES : SQ_STEP;
+        if (seq != P.t[t].seq) {                        /* another sequencer is another device */
+            u_push_chain("SEQUENCER", t);
+            P.t[t].seq = (uint8_t)seq, P.t[t].id_seq = 0;
+        }
         touch_track(t);
         break;
+    }
     case FC_PAD_SOURCE: {
         fd_slot *s = &P.t[t].slot[k->a & 15];
+        if (P.t[t].type != TY_KIT)
+            return refuse(r, "Only a kit has pads to put a device on");
         if (k->b == SRC_DRUM)
             m_drum_preset(s, k->d);
         else {
-            s->src = SRC_SAMPLE;
+            m_pad_sample(s);
             d_sample_builtin(t, k->a & 15, k->a & 15);
         }
         touch_track(t);
         break;
     }
-    case FC_PAD_BUILTIN:
+    case FC_PAD_BUILTIN: {
+        const int slot = P.t[t].type == TY_KIT ? k->a & 15 : 0;     /* a sampler holds one sound */
         if (P.t[t].type == TY_SYNTH)
             return refuse(r, "A synth track has no pads");
-        P.t[t].slot[k->a & 15].src = SRC_SAMPLE;
-        d_sample_builtin(t, k->a & 15, k->b < 0 ? 0 : k->b > 16 ? 16 : k->b);
+        m_pad_sample(&P.t[t].slot[slot]);
+        d_sample_builtin(t, slot, k->b < 0 ? 0 : k->b > 16 ? 16 : k->b);
         touch_track(t);
         break;
+    }
     case FC_PAD_SAMPLE: {
-        const int frames = (nblob - 24) / 4;
+        const int frames = (nblob - 24) / 4, slot = P.t[t].type == TY_KIT ? k->a & 15 : 0;
         char name[24];
         float *pcm;
         if (P.t[t].type == TY_SYNTH)
@@ -410,7 +449,8 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         memcpy(name, blob, 24);
         name[23] = 0;
         memcpy(pcm, (const char *)blob + 24, sizeof(float) * (size_t)frames);
-        d_sample_set(t, k->a & 15, pcm, frames, FD_SR, name);       /* pcm is the sampler's now */
+        m_pad_sample(&P.t[t].slot[slot]);
+        d_sample_set(t, slot, pcm, frames, FD_SR, name);            /* pcm is the sampler's now */
         touch_track(t);
         break;
     }

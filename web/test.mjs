@@ -7,7 +7,8 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { CALLS, command, sender } from "./js/cmds.js";
 import { applyDelta, canon, fromSnapshot } from "./js/model.js";
-import { derive } from "./js/view.js";
+import { clipOf, derive, state as stateOf } from "./js/view.js";
+import { catalogFrom, find, locksOf, params, soundName, words } from "./js/devices.js";
 
 const wasm = new WebAssembly.Module(readFileSync(join(dirname(fileURLToPath(import.meta.url)), "fd.wasm")));
 const BAR = 689;                                        // blocks of 128 in a bar at 120 beats a minute, near enough
@@ -16,11 +17,18 @@ const ok = (name, pass, detail = "") => { console.log((pass ? "ok   " : "FAIL ")
 function engine() {
   const x = { ...new WebAssembly.Instance(wasm, {}).exports };     // a copy: the module's own list of calls cannot be added to
   x._initialize(); x.w_init();
-  const tx = sender(x), lock = { c: 0, step: -1 }, shown = x.w_lockstep;
+  const tx = sender(x), lock = { c: 0, step: -1 };
   x.last = null;                                        // the reply to the newest command: { ok, result, rev, err }
+  x.byId = false;                                       // true: a device is named by its instance id, as the page names it; false: by its place, as an older sender did
+  x.pad = 0;                                            // the kit pad the sender has chosen
+  x.str = (p) => { const u = new Uint8Array(x.memory.buffer); let s = ""; for (let i = p; u[i]; i++) s += String.fromCharCode(u[i]); return s; };
+  x.model = () => JSON.parse(x.text());
+  x.dev = (t, dv) => { const T = x.model().tracks[t], L = T.devices, slot = { 4: 0, 5: 1, 10: 2, 11: 3 }[dv];
+    return dv === 2 ? (T.type === 2 ? find(L, "pad", x.pad) : find(L, "src")) : dv === 3 ? find(L, "mix") : slot !== undefined ? find(L, "ins", slot) : dv >= 6 && dv <= 9 ? find(x.model().devices, "fx", dv - 6) : null; };
+  const inst = (t, dv) => { const d = x.byId ? x.dev(t, dv) : null; return d ? d.id : 0; };
   for (const name of Object.keys(CALLS))                // x.w_toggle(...) and the rest: each a command, as the page sends it
-    x[name] = (...a) => { const m = command(name, a, { lock }); if (!m) return 0; x.last = tx(m.name, m.k, m.blob); return name === "w_load" ? +x.last.ok : x.last.result; };
-  x.w_lockstep = (c, step) => { lock.c = c; lock.step = step; shown(c, step); };       // the page's own knowledge; the engine is only told what to show
+    x[name] = (...a) => { const m = command(name, a, { lock, inst }); if (!m) return 0; x.last = tx(m.name, m.k, m.blob); return name === "w_load" ? +x.last.ok : x.last.result; };
+  x.w_lockstep = (c, step) => { lock.c = c; lock.step = step; };       // the page's own knowledge: the step rides in each command
   x.state = () => new Float32Array(x.memory.buffer, x.w_state(), 176);
   x.track = (t, i) => x.state()[16 + t * 20 + i];
   x.play = (blocks, each) => {                          // returns { peak, rms, hot: the share of samples at the ceiling, nan }
@@ -33,6 +41,7 @@ function engine() {
     return { peak, rms: Math.sqrt(sum / n), hot: hot / n, nan };
   };
   x.text = () => Buffer.from(new Uint8Array(x.memory.buffer, x.w_save(), x.w_savelen())).toString("latin1");
+  x.cat = catalogFrom(x.str(x.w_catalog()));
   x.view = (t, c) => derive(JSON.parse(x.text()), t, c, null);      // a clip and the project's lists as the page sees them: from the project's text (js/view.js)
   x.load = (s) => x.w_load(new Uint8Array(Buffer.from(s, "latin1")));
   x.notes = (t, c) => { const a = x.view(t, c).roll, n = a[2] | a[3] << 8, o = []; for (let i = 0; i < n; i++) o.push({ s: a[4 + i * 4], p: a[5 + i * 4], v: a[6 + i * 4], l: a[7 + i * 4] }); return o; };
@@ -195,8 +204,8 @@ function engine() {
     trig: () => x.w_trig(T(), C(), S(), R(5), R(60) - 5), cliplen: () => x.w_cliplen(T(), C(), 1 + R(64)), clipop: () => x.w_clipop(T(), C(), R(2)),
     clipname: () => x.w_clipname(T(), C(), name()), clipcopy: () => x.w_clipcopy(T(), C(), T(), C()), lane: () => x.w_lane(R(2) ? 0 : 4, C(), R(16), R(5), R(70) - 2),
     fn: () => x.w_fn(T(), C(), R(6), R(6), R(9)), set: () => x.w_set(T(), R(12), R(14), R(2) ? Math.random() : R(9)),
-    lock: () => { x.w_lockstep(C(), S()); x.w_set(T(), 2, R(27), Math.random()); x.w_lockstep(0, -1); }, unlock: () => { x.w_lockstep(C(), S()); x.w_unlock(T(), R(2) ? R(27) : -1); x.w_lockstep(0, -1); },
-    engine: () => x.w_engine(T(), R(3), R(5)), insert: () => x.w_insert(T(), R(5), R(6)), insadd: () => x.w_insadd(T(), R(5) - 1, 1 + R(5)), insmove: () => x.w_insmove(T(), R(4), R(4)),
+    lock: () => { x.w_lockstep(C(), S()); x.byId = !!R(2); x.pad = R(16); x.w_set(T(), [2, 2, 4, 5, 10][R(5)], R(27), Math.random()); x.byId = false; x.w_lockstep(0, -1); }, unlock: () => { x.w_lockstep(C(), S()); x.w_unlock(T(), R(2) ? R(27) : -1); x.w_lockstep(0, -1); },
+    engine: () => x.w_engine(T(), R(3), R(5)), insert: () => x.w_insert(T(), R(5), R(7)), insadd: () => x.w_insadd(T(), R(5) - 1, 1 + R(6)), insmove: () => x.w_insmove(T(), R(4), R(4)),
     power: () => x.w_power(T(), R(6), R(2)), seqtype: () => x.w_seqtype(T(), R(2)), padsrc: () => x.w_padsrc(R(2) ? 0 : 4, R(16), R(2), R(8)), builtin: () => x.w_builtin(T(), R(16), R(17)),
     sample: () => x.w_sample(T(), R(16), pcm, name() || "TONE"), rename: () => x.w_rename(T(), name() || "X"), mute: () => x.w_mute(T(), R(2)), solo: () => x.w_solo(T(), R(2)),
     padsel: () => x.w_padsel(T(), R(16)), bpm: () => x.w_bpm(60 + R(120)), master: () => x.w_master(Math.random()), key: () => x.w_key(R(12), R(12)), metro: () => x.w_metro(R(2)),
@@ -224,6 +233,133 @@ function engine() {
   x.w_arrrec(1); x.w_launch(0, 0); x.play(BAR * 2 + 200); x.w_launch(0, 1); x.play(BAR * 2); x.w_arrrec(0);
   const d = delta(), had = d && applyDelta(model, d);
   ok("what the sequencer writes by itself reaches the copy too", had && canon(model) === canon(JSON.parse(x.text())) && model.tracks[0].arr.length >= 6, "arrangement of track 1: " + (model.tracks[0].arr || []).join(","));
+}
+
+// ---------------------------------------------------------------- devices as instances (docs/M0-AUDIT.md, M2b)
+const fixture = (name) => readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "tests", "fixtures", name), "latin1");
+// what one bar of track t sounds like, as three numbers: how loud, how bright (upward zero crossings), its peak
+function hear(x, t, bars = 1) {
+  let zc = 0, last = 0;
+  x.w_stopall(); x.w_play(0); x.solo(t); x.w_launch(t, 0);
+  const r = x.play(BAR * bars, (b, f) => { for (let i = 0; i < 128; i++) { if (last <= 0 && f[i] > 0) zc++; last = f[i]; } });
+  x.w_play(0); x.play(BAR);                             // and its tail, away
+  return { rms: r.rms, zc, peak: r.peak };
+}
+// the same sound twice: a drum's noise is never the same twice, so a little is allowed
+const near = (a, b) => Math.abs(a.rms - b.rms) <= 0.005 * Math.max(a.rms, b.rms) + 1e-7 && Math.abs(a.zc - b.zc) <= 0.01 * Math.max(a.zc, b.zc);
+const DT_DRUM = 22, DT_FILTER = 34, DR_PITCH = 1, DV_INS1 = 4, DV_INS2 = 5;
+
+{ // the catalog: every kind of device, and the page wording values as the core does
+  const x = engine(), cat = x.cat;
+  let bad = "", n = 0;
+  for (const y of cat.types) for (const q of y.params) {
+    const vals = q.kind === 0 ? [0, 0.1, 0.25, 0.5, 0.77, 1] : [q.min, q.min + 1, Math.round((q.min + q.max) / 2), q.max].filter((v) => v <= q.max);
+    for (const v of vals) {
+      const [nv, text] = x.str(x.w_partext(y.type, q.id, v)).split("|"), mine = words(cat, q, v), p = params(cat, { type: y.type, p: { [q.id]: v } }).get(q.id);
+      n++;
+      if (text.trim() !== mine || Math.abs(+nv - p.v) > 1e-3) bad = bad || y.name + " " + q.label + " at " + v + ": the core says '" + text.trim() + "' " + nv + ", the page '" + mine + "' " + p.v.toFixed(4);
+    }
+  }
+  ok("the page words every value of every device as the core does", !bad && n > 400, bad || n + " values of " + cat.types.length + " kinds of device");
+  const m = x.model(), ids = [];
+  for (const k of m.tracks) for (const d of k.devices) ids.push(d.id);
+  for (const d of m.devices) ids.push(d.id);
+  ok("every device has an id of its own", ids.length === new Set(ids).size && ids.every((i) => i > 0) && m.nextid > Math.max(...ids), ids.length + " devices, the next id " + m.nextid);
+}
+{ // spec test 3: a drum pad's pitch and a filter's cutoff locked on one step survive a reorder, a save and a reload
+  const x = engine();
+  x.byId = true;
+  x.w_new(); x.w_padsrc(0, 0, 1, 0); x.w_toggle(0, 0, 0, 36); x.w_toggle(0, 0, 8, 36);
+  x.w_insadd(0, -1, 3); x.w_insadd(0, -1, 1);          // a filter, then a drive
+  x.w_set(0, DV_INS1, 0, 0.3);                         // the filter nearly shut, so that a step which opens it is heard
+  const plain = hear(x, 0);
+  const pad = () => find(x.model().tracks[0].devices, "pad", 0), filt = () => x.model().tracks[0].devices.find((d) => d.type === DT_FILTER);
+  const padId = pad().id, filtId = filt().id;
+  x.pad = 0; x.w_lockstep(0, 0);
+  x.w_set(0, 2, DR_PITCH, 84);                         // the pad's pitch, four octaves up, on step 1
+  x.w_set(0, DV_INS1, 0, 0.92);                        // the filter wide open on step 1 only
+  x.w_lockstep(0, -1);
+  const locked = hear(x, 0), L0 = x.model().tracks[0].clips[0].locks;
+  x.w_insmove(0, 0, 1);                                // the filter goes after the drive
+  const moved = filt(), after = hear(x, 0), saved = x.text();
+  const y = engine(); y.byId = true; y.load(saved);
+  const again = hear(y, 0), L1 = y.model().tracks[0].clips[0].locks;
+  ok("a pad's pitch and an effect's value lock on one step, each by its device's id", L0.length === 2 && L0.some((l) => l[1] === padId && l[2] === DR_PITCH) && L0.some((l) => l[1] === filtId && l[2] === 0)
+    && locked.zc !== plain.zc, JSON.stringify(L0) + ", brightness " + plain.zc + " to " + locked.zc);
+  ok("an effect that is moved keeps its id and its lock", moved.id === filtId && moved.at === 1 && x.model().tracks[0].clips[0].locks.some((l) => l[1] === filtId), "the filter is device " + moved.id + " at place " + (moved.at + 1));
+  ok("saved and opened again, both locks still play", JSON.stringify(L1) === JSON.stringify(L0) && near(again, after), "level " + after.rms.toFixed(5) + " and " + again.rms.toFixed(5) + ", brightness " + after.zc + " and " + again.zc);
+  y.w_lockstep(0, 0); y.w_unlock(0, 0, filtId); y.w_lockstep(0, -1);
+  const noFilt = hear(y, 0);
+  y.w_lockstep(0, 0); y.pad = 0; y.w_unlock(0, DR_PITCH, padId); y.w_lockstep(0, -1);
+  const noLocks = hear(y, 0);
+  ok("each lock is heard: taking either off changes the sound", !near(noFilt, again) && !near(noLocks, noFilt) && y.model().tracks[0].clips[0].locks.length === 0,
+    "brightness " + again.zc + ", without the filter's " + noFilt.zc + ", without both " + noLocks.zc);
+
+  // the filter taken out: its lock is kept, unresolved; undo brings the device and the lock's meaning back
+  x.w_insert(0, 1, 0);
+  const T1 = x.model().tracks[0], lk1 = locksOf(x.cat, T1, clipOf(x.model(), 0, 0)), v1 = x.view(0, 0), gone = hear(x, 0);
+  ok("an effect taken out leaves its lock unresolved, and kept", !filt() && lk1.length === 2 && lk1.filter((l) => !l.dev).length === 1 && lk1.find((l) => !l.dev).inst === filtId && v1.unres[0] === 1 && v1.steps[4 + 3] === 2,
+    "locks on step 1: " + v1.steps[7] + ", unresolved: " + v1.unres[0]);
+  x.w_undo(0);
+  const T2 = x.model().tracks[0], lk2 = locksOf(x.cat, T2, clipOf(x.model(), 0, 0)), back = hear(x, 0);
+  ok("undo brings the effect back with its id, and its lock with it", !!filt() && filt().id === filtId && filt().at === 1 && lk2.every((l) => l.dev) && x.view(0, 0).unres[0] === 0 && near(back, after) && !near(gone, after),
+    "level " + after.rms.toFixed(5) + ", without the filter " + gone.rms.toFixed(5) + ", after undo " + back.rms.toFixed(5));
+  x.w_undo(1);
+  ok("redo takes it out again", !filt() && x.view(0, 0).unres[0] === 1);
+  x.w_undo(0);
+
+  // a device is named by its id, wherever it now sits; one that is gone is refused in words
+  x.w_set(0, DV_INS2, 1, 0.9);                         // the filter is at the second place now: its resonance
+  const byPlace = filt().p[1];
+  x.w_insmove(0, 1, 0);
+  const tx = sender(x), K = (d, a, v) => ({ t: 0, c: -1, dv: -1, pad: -1, a, b: -1, d, v });
+  const r1 = tx("PARAM_SET", K(filtId, 1, 0.33)), f1 = filt().p[1], r2 = tx("PARAM_SET", K(987654, 1, 0.5));
+  ok("a command names a device by its id, and a device that is gone is refused", Math.abs(byPlace - 0.9) < 1e-3 && r1.ok && Math.abs(f1 - 0.33) < 1e-3 && filt().at === 0 && !r2.ok && /no longer/i.test(r2.err), r2.err);
+  x.w_padsel(0, 9);                                    // the engine's own chosen pad is another one: the id still means pad 1
+  tx("PARAM_SET", K(padId, DR_PITCH, 50));
+  ok("a kit pad's value goes to the pad that was named, not the one last chosen", pad().p[DR_PITCH] === 50 && find(x.model().tracks[0].devices, "pad", 9).p[DR_PITCH] !== 50);
+}
+{ // a kind of device the page has no code for: listed by the catalog, worded by it, sounding
+  const x = engine(), trem = x.cat.effects.find((y) => y.name === "TREMOLO");
+  x.w_new(); x.w_toggle(1, 0, 0, 48); x.w_note(1, 0, 0, 48, 100, 16);
+  const before = hear(x, 1);
+  const mem0 = x.memory.buffer.byteLength;
+  x.w_launch(1, 0); x.play(40);
+  x.w_insadd(1, -1, trem ? trem.kind : -1);            // added while it plays
+  const grew = x.memory.buffer.byteLength - mem0, d = find(x.model().tracks[1].devices, "ins", 0), m = params(x.cat, d);
+  x.byId = true; x.w_set(1, DV_INS1, 1, 1); x.w_set(1, DV_INS1, 0, 0.9);
+  const withIt = hear(x, 1);
+  ok("a new kind of effect is in the catalog with no picture of its own", !!trem && trem.panel === "" && trem.params.length === 3 && trem.cat === "effect", trem ? trem.name + ", parameters " + trem.params.map((q) => q.label).join(" ") : "not there");
+  ok("its values are worded from the catalog alone, and it sounds", !!d && d.type === trem.type && m.size === 3 && /HZ$/.test(m.get(0).text) && /%$/.test(m.get(1).text) && m.get(0).lock === 1 && !near(before, withIt),
+    [...m.values()].map((p) => p.label + " " + p.text).join(", ") + "; level " + before.rms.toFixed(4) + " to " + withIt.rms.toFixed(4));
+  ok("adding a device while playing takes no new memory", grew === 0, grew + " bytes");
+  const st = stateOf(new Float32Array(176), x.model(), x.cat);
+  ok("the page reads a track's devices from its own copy", st[16 + 20 + 10] === trem.kind && st[16 + 20 + 8] === 0 && Math.abs(st[16 + 20 + 7] - 0.72) < 1e-3 && soundName(x.cat, "builtin:0") === "KICK");
+}
+{ // a project as the build before instance ids saved it (format 1) opens as format 2
+  const x = engine();
+  const okLoad = x.load(fixture("everything.v1.json")), m = x.model(), src1 = find(m.tracks[1].devices, "src"), L = m.tracks[1].clips[0].locks;
+  ok("a format 1 project opens, and its locks name their track's sound", okLoad === 1 && m.feverdream === 2 && L.length === 2 && L.every((l) => l[1] === src1.id && l[2] === 8) && m.tracks.every((k) => k.devices.filter((d) => d.role === "ins").length === 4),
+    "locks of track 2: " + JSON.stringify(L) + ", its sound is device " + src1.id);
+  const y = engine();
+  y.load(fixture("kitlocks.v1.json"));
+  const k0 = y.model().tracks[0], k4 = y.model().tracks[4], on = (k, step) => k.clips[0].notes.filter((n) => n[0] === step).map((n) => find(k.devices, "pad", n[2] - 36).id).sort();
+  const l0 = k0.clips[0].locks.filter((l) => l[0] === 2).map((l) => l[1]).sort(), l4 = k4.clips[0].locks.filter((l) => l[0] === 5).map((l) => l[1]).sort();
+  ok("a kit's format 1 lock becomes one for each pad that sounded on its step", l0.length === 2 && JSON.stringify(l0) === JSON.stringify(on(k0, 2)) && JSON.stringify(l4) === JSON.stringify(on(k4, 5)), "pads' devices " + l0.join(",") + " and " + l4.join(","));
+  const t1 = y.text(), z = engine(); z.load(t1);
+  ok("format 2 comes back exactly", z.text() === t1 && /"feverdream":2/.test(t1));
+}
+{ // a device of a kind this version does not know is kept as it was written, and saved again
+  const x = engine();
+  x.w_new();
+  const future = '{"id":9000,"role":"ins","at":2,"type":999,"ver":3,"on":1,"p":{"0":0.5,"7":12},"future":["of","a","later","version"]}';
+  const text = x.text().replace('"devices":[\n{"id":' + find(x.model().tracks[1].devices, "seq").id + ',', (s) => '"devices":[\n' + future + ',' + s.slice(12));
+  const opened = x.load(text), m = x.model(), kept = x.text().includes(future);
+  x.w_insadd(1, -1, 1);
+  const newId = find(x.model().tracks[1].devices, "ins", 0).id;
+  ok("a device of an unknown kind is kept as written and saved again", text.includes(future) && opened === 1 && kept && m.tracks[1].devices.some((d) => d.type === 999) && x.text().includes(future),
+    "it " + (kept ? "is" : "is not") + " in the saved project");
+  ok("no id is given twice: a new device's is past the unknown one's", newId > 9000, "the new effect is device " + newId);
 }
 console.log(failed ? failed + " FAILED" : "all passed");
 process.exit(failed ? 1 : 0);

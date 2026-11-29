@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 import { command } from "./js/cmds.js";
 import { applyDelta, canon, fromSnapshot } from "./js/model.js";
 import { RemotePort, findEngine } from "./js/remote.js";
+import { catalogFrom, find } from "./js/devices.js";
 
 const web = dirname(fileURLToPath(import.meta.url)), PORT = 7741, base = "http://127.0.0.1:" + PORT;
 let failed = 0;
@@ -30,6 +31,7 @@ function client() {
     if (d.snapshot) { c.model = fromSnapshot(utf8.decode(d.snapshot)); c.snaps = (c.snaps || 0) + 1; }
     if (d.delta && c.model) { c.deltas = (c.deltas || 0) + 1; if (!applyDelta(c.model, JSON.parse(utf8.decode(d.delta)))) c.port.postMessage({ want: "snapshot" }); }
     if (d.state) c.tele = d;
+    if (d.catalog) c.cat = catalogFrom(d.catalog);
     if (d.refused) c.refused.push(d.refused);
     if (d.project || d.loaded !== undefined) c.got.push(d);
   };
@@ -50,7 +52,7 @@ try {
   ok("two clients connect and are each sent the whole project", await until(() => A.model && B.model && A.tele && B.tele) && A.host === "desk" && canon(A.model) === canon(B.model), "tracks: " + (A.model ? A.model.tracks.length : 0));
 
   A.send("w_toggle", 3, 2, 5, 61);
-  await until(() => /5:61/.test(notesOf(B.model, 3, 2)));
+  await until(() => /5:61/.test(notesOf(B.model, 3, 2)) && /5:61/.test(notesOf(A.model, 3, 2)));
   ok("one client's change reaches the other as a delta", /5:61/.test(notesOf(A.model, 3, 2)) && /5:61/.test(notesOf(B.model, 3, 2)) && canon(A.model) === canon(B.model) && B.deltas >= 1 && B.snaps === 1, "track 4 clip 3: " + notesOf(B.model, 3, 2));
 
   B.send("w_rename", 3, "SHARED"); B.send("w_bpm", 137); A.send("w_mute", 5, 1);
@@ -62,8 +64,22 @@ try {
 
   A.port.postMessage({ sel: { t: 1, c: 0 } });
   await sleep(120);
-  const bass = A.tele.params.split("\n")[0].split("|")[1], kitB = B.tele.sound.split("\n")[0];
-  ok("each client is shown the track it chose", A.tele.sound.split("\n")[0] !== kitB && bass.length > 0, "A sees " + A.tele.sound.split("\n")[0] + ", B sees " + kitB);
+  // what moves is each client's own: the outline of the sound on the track it chose (a synth's has none of a kit pad's)
+  const frames = (c) => { const w = c.tele.wave; return w[0] | w[1] << 8 | w[2] << 16 | w[3] << 24; };
+  ok("each client is shown the track it chose", frames(A) !== frames(B) && A.tele.params === undefined && !!A.cat && A.cat.types.length > 15,
+    "A's outline has " + frames(A) + " frames, B's " + frames(B) + "; the catalog names " + (A.cat ? A.cat.types.length : 0) + " kinds of device");
+
+  { // one moves an effect while the other, who has not heard yet, turns its knob: the knob names the device, not the place
+    const ins = (m, at) => find(m.tracks[2].devices, "ins", at);
+    A.send("w_insadd", 2, -1, 1); A.send("w_insadd", 2, -1, 3);       // a drive, then a filter
+    await until(() => ins(B.model, 1) && ins(A.model, 1));
+    const filt = ins(B.model, 1).id;
+    A.send("w_insmove", 2, 1, 0);                        // the filter to the front
+    B.port.postMessage({ name: "PARAM_SET", k: { t: 2, c: -1, dv: -1, pad: -1, a: 0, b: -1, d: filt, v: 0.11 }, flags: 1 });
+    await until(() => ins(A.model, 0) && ins(A.model, 0).id === filt && Math.abs(ins(A.model, 0).p[0] - 0.11) < 1e-3 && canon(A.model) === canon(B.model));
+    ok("a knob turned by one client lands on the device another has just moved", ins(A.model, 0).id === filt && Math.abs(ins(A.model, 0).p[0] - 0.11) < 1e-3 && Math.abs(ins(A.model, 1).p[0] - 0.11) > 0.05 && canon(A.model) === canon(B.model),
+      "device " + filt + " is at place " + (ins(A.model, 0).id === filt ? 1 : 2) + ", its cutoff " + ins(A.model, 0).p[0]);
+  }
 
   A.send("w_scene", 1);
   ok("it plays, and says so", await until(() => A.tele.state[0] === 1 && B.tele.state[0] === 1), "bar " + (A.tele.state[2] + 1));
@@ -78,7 +94,7 @@ try {
   C.port.postMessage({ save: "file" });
   await until(() => C.got.length === 1);
   const file = C.got[0] && C.got[0].project ? utf8.decode(C.got[0].project) : "";
-  ok("the project comes back as a file when asked for", C.got[0] && C.got[0].why === "file" && JSON.parse(file || "{}").feverdream === 1 && canon(JSON.parse(file)) === canon(C.model), file.length + " bytes");
+  ok("the project comes back as a file when asked for", C.got[0] && C.got[0].why === "file" && JSON.parse(file || "{}").feverdream === 2 && canon(JSON.parse(file)) === canon(C.model), file.length + " bytes");
 
   const changed = new TextEncoder().encode(file.replace('"SHARED"', '"OPENED"'));
   C.port.postMessage({ load: changed, name: "song.json", why: "file" });
@@ -90,7 +106,7 @@ try {
 
   const pcm = new Float32Array(60000); for (let i = 0; i < pcm.length; i++) pcm[i] = Math.sin(i * 0.05) * 0.5;
   C.send("w_sample", 0, 7, pcm, "LONG TONE");
-  ok("a sound of 240 KB travels as one command", await until(() => C.model.tracks[0].slots[7].path === "page:LONG TONE"), C.model.tracks[0].slots[7].path);
+  ok("a sound of 240 KB travels as one command", await until(() => find(C.model.tracks[0].devices, "pad", 7).path === "page:LONG TONE"), find(C.model.tracks[0].devices, "pad", 7).path);
 
   { // rubbish must not take it down: junk message kinds, a short command, and a request that is not HTTP
     const ws = new WebSocket("ws://127.0.0.1:" + PORT + "/ws"); ws.binaryType = "arraybuffer";

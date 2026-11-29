@@ -14,6 +14,7 @@ make golden         # the engine's sound against the recording in tests/golden (
 make golden-wav     # the same three scenes as WAV files in build/golden, to listen to
 make bench          # how long each block of sound takes to make on this machine
 make cmd-test       # the command layer: replay, nothing hidden, refusals
+make bench-devices  # what one of each kind of device costs, scaled to about the Move's speed
 make host           # a headless engine on this machine behind a socket; the page at http://localhost:7740/ controls it
 make host-test      # that socket, checked with the page's own client code
 make check          # every check above, one after another
@@ -28,11 +29,12 @@ Address options: `?vol=0` starts silent; `?fresh` starts from the demo and keeps
 | Part | File | What it does |
 |---|---|---|
 | The engine | `web/fd.wasm`, from `core/*.c` and `plat/web/web.c` | The model, the sound and the sequencer. It imports nothing, so it runs inside the audio thread. |
+| The page's devices | `web/js/devices.js` | From the catalog and the page's own copy of the project: a device's name, its values in words, what a lock points at. A device the page has no picture for gets a plain panel of knobs. |
 | The command layer | `core/cmd.def`, `core/cmd.c` | Every change to the project is one of these commands: a 32-byte record, answered with the new revision or a refusal in words. |
 | The shim | `plat/web/web.c` | Takes a command record from the page (`w_cmd`), and holds what the page reads back to draw from (`w_state`, `w_steps` and the rest). |
 | The page's commands | `web/js/cmds.js` | Turns each thing the page does into a command record. The web checks send through the same table. |
 | The page's copy of the project | `web/js/model.js`, `web/js/view.js` | The project as the engine last described it: sent whole once, then kept by the pieces that change. The session, the clip editors and the arrange view are drawn from it. |
-| The audio thread | `web/js/worklet.js` | Runs the engine in blocks of 128, takes the page's commands between blocks, sends the project's changes, and about thirty times a second sends what moves: the clock, playheads, meters, scopes, and the chosen track's device values. The Tumble sequencer lives here. |
+| The audio thread | `web/js/worklet.js` | Runs the engine in blocks of 128, takes the page's commands between blocks, sends the project's changes and, once, the catalog of devices; about thirty times a second it sends what moves: the clock, playheads, meters, scopes. Nothing of the project is in that. The Tumble sequencer lives here. |
 | The page | `web/js/main.js` | One canvas, drawn whole every frame. Every control registers the rectangle it was drawn in, so the picture and the controls cannot disagree. |
 | The server | `web/server.mjs` | Static files; with `--lan`, HTTPS for the local network, because a browser only allows the audio thread on a secure page. |
 

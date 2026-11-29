@@ -8,11 +8,12 @@
 
 const F = (t = -1, c = -1, a = 0, b = 0, d = 0, v = 0, more) => ({ t, c, dv: -1, pad: -1, a, b, d, v, ...more });
 const ascii = (s, cap) => { const n = Math.min(s.length, cap), u = new Uint8Array(n); for (let i = 0; i < n; i++) u[i] = s.charCodeAt(i) & 127; return u; };
-const DV_SEQ = 1, DV_SOUND = 2;
+const DV_SEQ = 1, DV_SOUND = 2, LOCKABLE = new Set([2, 4, 5, 10, 11]);       // the sound and the four effects: what a step can lock
 let X = null;                                           // what the sender knows, while a call is being turned into a record
 
 // name the page uses: [the command, how its arguments fill the record]. x is what the page knows that the engine
-// must not be left to remember: the step chosen for locking (x.lock: { c, step }) and the chosen clip (x.sel).
+// must not be left to remember: the step chosen for locking (x.lock: { c, step }), the chosen clip (x.sel), and
+// which device a place on a track means now (x.inst(t, dv): its instance id, from the page's copy of the project).
 export const CALLS = {
   w_play: ["PLAY", (on) => F(-1, -1, on)],
   w_launch: ["LAUNCH", (t, c) => F(t, c)],
@@ -38,14 +39,16 @@ export const CALLS = {
   w_mute: ["TRACK_MUTE", (t, on) => F(t, -1, on)],
   w_solo: ["TRACK_SOLO", (t, on) => F(t, -1, on)],
   w_padsel: ["PAD_SELECT", (t, pad) => F(t, -1, pad)],
-  // a value of a device. With a step chosen for locking, a sound value that can be locked becomes a lock on that
-  // step; a clip's own values (the sequencer's speed, feel, length, direction) name the clip they mean
+  // a value of a device, which is named by its instance id when the sender knows it. With a step chosen for
+  // locking, a value of the sound or of an effect that can be locked becomes a lock on that step; a clip's own
+  // values (the sequencer's speed, feel, length, direction) name the clip they mean
   w_set: ["PARAM_SET", (t, dv, id, v) => {
-    const x = X, lock = x && x.lock && x.lock.step >= 0 ? x.lock : null;
+    const x = X, lock = x && x.lock && x.lock.step >= 0 && LOCKABLE.has(dv) ? x.lock : null;
     const c = lock ? lock.c : dv === DV_SEQ && x && x.sel && x.sel.t === t ? x.sel.c : -1;
-    return F(t, c, id, lock ? lock.step : -1, 0, v, { dv, lock: !!lock && dv === DV_SOUND });
+    return F(t, c, id, lock ? lock.step : -1, x && x.inst ? x.inst(t, dv) | 0 : 0, v, { dv, lock: !!lock });
   }],
-  w_unlock: ["PARAM_UNLOCK", (t, id, x = X) => x && x.lock && x.lock.step >= 0 ? F(t, x.lock.c, id, x.lock.step) : null],
+  // a lock off the chosen step: one (parameter id of device inst), or with id -1 every lock on the step
+  w_unlock: ["PARAM_UNLOCK", (t, id, inst = 0) => X && X.lock && X.lock.step >= 0 ? F(t, X.lock.c, id, X.lock.step, inst) : null],
   w_engine: ["ENGINE", (t, engine, preset) => F(t, -1, engine, preset)],
   w_insert: ["INSERT_SET", (t, slot, kind) => F(t, -1, slot, kind)],
   w_insadd: ["INSERT_ADD", (t, at, kind) => F(t, -1, at, kind)],

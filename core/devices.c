@@ -16,7 +16,7 @@ static const char *const DWAVES[] = { "SINE", "TRI", "SQUARE", "METAL" };
 static const char *const FTYPES[] = { "LOW", "BAND", "HIGH" };
 static const char *const DTIMES[] = { "1/32", "1/16T", "1/16", "1/8T", "1/8", "1/8D", "1/4", "1/4D", "1/2" };
 const char *const FD_ENGINE_NAME[EN_N] = { "SUB", "FM", "PLUCK" };
-const char *const FD_INSERT_NAME[IN_N] = { "NONE", "DRIVE", "CRUSH", "FILTER", "COMP", "EQ" };
+const char *const FD_INSERT_NAME[IN_N] = { "NONE", "DRIVE", "CRUSH", "FILTER", "COMP", "EQ", "TREMOLO" };
 #define L PF_LOCK
 
 static const fd_param SYN_PAR[SY_NP] = {
@@ -187,34 +187,40 @@ static const fd_dev MIX_DEV = { "MIX", "Mix", MIX_PAR, MX_NP, MIX_PAGE, 1, 0 };
 
 /* the effects: an insert's values are numbered from 0; the returns' and the master's are the project's (FX_*) */
 static const fd_param DRIVE_PAR[4] = {
-    { 0, "Drive", "DRIVE", K_CONT, 0, 100, 0.4f, CV_LIN, U_PCT, PIC_BAR, 0, 0 },
-    { 1, "Tone", "TONE", K_CONT, 400, 20000, 0.8f, CV_EXP, U_HZ, PIC_CUTOFF, 0, 0 },
-    { 2, "Mix", "MIX", K_CONT, 0, 100, 1, CV_LIN, U_PCT, PIC_OSCMIX, 0, 0 },
-    { 3, "Output Level", "LEVEL", K_CONT, 0, 100, 0.7f, CV_LIN, U_PCT, PIC_LEVEL, 0, 0 },
+    { 0, "Drive", "DRIVE", K_CONT, 0, 100, 0.4f, CV_LIN, U_PCT, PIC_BAR, L, 0 },
+    { 1, "Tone", "TONE", K_CONT, 400, 20000, 0.8f, CV_EXP, U_HZ, PIC_CUTOFF, L, 0 },
+    { 2, "Mix", "MIX", K_CONT, 0, 100, 1, CV_LIN, U_PCT, PIC_OSCMIX, L, 0 },
+    { 3, "Output Level", "LEVEL", K_CONT, 0, 100, 0.7f, CV_LIN, U_PCT, PIC_LEVEL, L, 0 },
 };
 static const fd_param CRUSH_PAR[3] = {
-    { 0, "Bit Reduction", "BITS", K_CONT, 0, 100, 0.5f, CV_LIN, U_PCT, PIC_BAR, 0, 0 },
-    { 1, "Rate Reduction", "RATE", K_CONT, 0, 100, 0.4f, CV_LIN, U_PCT, PIC_BAR, 0, 0 },
-    { 2, "Mix", "MIX", K_CONT, 0, 100, 1, CV_LIN, U_PCT, PIC_OSCMIX, 0, 0 },
+    { 0, "Bit Reduction", "BITS", K_CONT, 0, 100, 0.5f, CV_LIN, U_PCT, PIC_BAR, L, 0 },
+    { 1, "Rate Reduction", "RATE", K_CONT, 0, 100, 0.4f, CV_LIN, U_PCT, PIC_BAR, L, 0 },
+    { 2, "Mix", "MIX", K_CONT, 0, 100, 1, CV_LIN, U_PCT, PIC_OSCMIX, L, 0 },
 };
 static const fd_param FILT_PAR[3] = {
-    { 0, "Filter Frequency", "CUTOFF", K_CONT, 30, 18000, 0.6f, CV_EXP, U_HZ, PIC_CUTOFF, 0, 0 },
-    { 1, "Filter Resonance", "RESONANCE", K_CONT, 0, 100, 0.2f, CV_LIN, U_PCT, PIC_RES, 0, 0 },
-    { 2, "Filter Type", "TYPE", K_CHOICE, 0, 2, 0, 0, 0, PIC_BAR, 0, FTYPES },
+    { 0, "Filter Frequency", "CUTOFF", K_CONT, 30, 18000, 0.6f, CV_EXP, U_HZ, PIC_CUTOFF, L, 0 },
+    { 1, "Filter Resonance", "RESONANCE", K_CONT, 0, 100, 0.2f, CV_LIN, U_PCT, PIC_RES, L, 0 },
+    { 2, "Filter Type", "TYPE", K_CHOICE, 0, 2, 0, 0, 0, PIC_BAR, L, FTYPES },
 };
 /* the compressor: above the threshold the sound is held back by the ratio; GAIN makes up what that costs */
 static const fd_param COMP_PAR[4] = {
-    { 0, "Threshold", "THRESH", K_CONT, 0.004f, 1, 0.6f, CV_EXP, U_DB, PIC_BAR, 0, 0 },
-    { 1, "Ratio", "RATIO", K_INT, 1, 20, 4, 0, U_X, PIC_BAR, 0, 0 },
-    { 2, "Release", "RELEASE", K_CONT, 20, 1000, 0.4f, CV_EXP, U_MS, PIC_AR, 0, 0 },
-    { 3, "Makeup Gain", "GAIN", K_CONT, 1, 16, 0.15f, CV_EXP, U_DB, PIC_LEVEL, 0, 0 },
+    { 0, "Threshold", "THRESH", K_CONT, 0.004f, 1, 0.6f, CV_EXP, U_DB, PIC_BAR, L, 0 },
+    { 1, "Ratio", "RATIO", K_INT, 1, 20, 4, 0, U_X, PIC_BAR, L, 0 },
+    { 2, "Release", "RELEASE", K_CONT, 20, 1000, 0.4f, CV_EXP, U_MS, PIC_AR, L, 0 },
+    { 3, "Makeup Gain", "GAIN", K_CONT, 1, 16, 0.15f, CV_EXP, U_DB, PIC_LEVEL, L, 0 },
 };
 /* the equaliser: a shelf at each end and a bell between them that can be moved; each from 15 dB down to 15 up */
 static const fd_param EQ_PAR[4] = {
-    { 0, "Low Gain", "LOW", K_CONT, 0.1778f, 5.623f, 0.5f, CV_EXP, U_DB, PIC_BAR, 0, 0 },
-    { 1, "Mid Gain", "MID", K_CONT, 0.1778f, 5.623f, 0.5f, CV_EXP, U_DB, PIC_BAR, 0, 0 },
-    { 2, "Mid Frequency", "FREQ", K_CONT, 200, 6000, 0.5f, CV_EXP, U_HZ, PIC_CUTOFF, 0, 0 },
-    { 3, "High Gain", "HIGH", K_CONT, 0.1778f, 5.623f, 0.5f, CV_EXP, U_DB, PIC_BAR, 0, 0 },
+    { 0, "Low Gain", "LOW", K_CONT, 0.1778f, 5.623f, 0.5f, CV_EXP, U_DB, PIC_BAR, L, 0 },
+    { 1, "Mid Gain", "MID", K_CONT, 0.1778f, 5.623f, 0.5f, CV_EXP, U_DB, PIC_BAR, L, 0 },
+    { 2, "Mid Frequency", "FREQ", K_CONT, 200, 6000, 0.5f, CV_EXP, U_HZ, PIC_CUTOFF, L, 0 },
+    { 3, "High Gain", "HIGH", K_CONT, 0.1778f, 5.623f, 0.5f, CV_EXP, U_DB, PIC_BAR, L, 0 },
+};
+/* the tremolo: the level rises and falls; SPREAD sets the two sides against each other */
+static const fd_param TREM_PAR[3] = {
+    { 0, "Tremolo Rate", "RATE", K_CONT, 0.2f, 24, 0.5f, CV_EXP, U_HZ, PIC_LRATE, L, 0 },
+    { 1, "Tremolo Depth", "DEPTH", K_CONT, 0, 100, 0.6f, CV_LIN, U_PCT, PIC_BAR, L, 0 },
+    { 2, "Stereo Spread", "SPREAD", K_CONT, 0, 100, 0, CV_LIN, U_PCT, PIC_PAN, L, 0 },
 };
 static const fd_param DELAY_PAR[5] = {
     { FX_DL_TIME, "Delay Time", "TIME", K_CHOICE, 0, 8, 5, 0, 0, PIC_BAR, 0, DTIMES },
@@ -248,12 +254,68 @@ static const fd_dev INS_DEV[IN_N] = {
     { "FILTER", "Filter", FILT_PAR, 3, FX_PAGE, 1, 0 },
     { "COMP", "Compressor", COMP_PAR, 4, FX_PAGE, 1, 0 },
     { "EQ", "Equaliser", EQ_PAR, 4, FX_PAGE, 1, 0 },
+    { "TREMOLO", "Tremolo", TREM_PAR, 3, FX_PAGE, 1, 0 },
 };
 static const fd_dev DELAY_DEV = { "DELAY", "Delay", DELAY_PAR, 5, FX_PAGE, 1, 0 };
 static const fd_dev REVERB_DEV = { "REVERB", "Reverb", REVERB_PAR, 5, FX_PAGE, 1, 0 };
 static const fd_dev CHORUS_DEV = { "CHORUS", "Chorus", CHORUS_PAR, 3, FX_PAGE, 1, 0 };
 static const fd_dev MASTER_DEV = { "MASTER", "Master", MASTER_PAR, 2, FX_PAGE, 1, 0 };
 #undef L
+
+/* ------------------------------------------------------------------ the registry (core.h)
+ * One row a kind of device: type id, version, category, its table, ports (events in and out, stereo pairs in and
+ * out), cost class, voices, whether its values can be locked, what the track holds for it, the page's picture.
+ * A new device is a row here and its sound in dsp.c, synths.c or fx.c; the page lists it and gives it a plain panel
+ * until a picture of it is drawn.
+ * Cost classes are from `fd-bench --devices --scale 15` on the desk (docs/M0-AUDIT.md 14): an instrument's is for
+ * one voice. They are an estimate of the Move, not a measurement on it; the returns' are guesses, not yet measured
+ * apart from each other. */
+static const fd_dev STEP_DEV = { "STEP", "Step sequencer", SEQ_PAR, SQ_NP, SEQ_PAGE, 2, 0 };
+static const fd_dev LANES_DEV = { "LANES", "Lane sequencer", SEQ_PAR, SQ_NP, SEQ_PAGE, 2, 0 };
+static const fd_dev RACK_DEV = { "DRUM RACK", "Drum rack", 0, 0, FX_PAGE, 0, 0 };
+static const fd_dev PADSMP_DEV = { "DRUM SAMPLER", "Drum sampler", SMP_PAR, SM_NP, SMP_PAGE, 2, 1 };
+static const fd_devtype TYPES[] = {
+    { DT_STEP, 1, CAT_SEQ, &STEP_DEV, 0, 1, 0, 0, 1, 0, 0, SQ_STEP, "step" },
+    { DT_LANES, 1, CAT_SEQ, &LANES_DEV, 0, 1, 0, 0, 1, 0, 0, SQ_LANES, "lanes" },
+    { DT_SUB, 1, CAT_INSTRUMENT, &SYN_DEV, 1, 0, 0, 1, 1, 8, 1, EN_SUB, "sub" },
+    { DT_FM, 1, CAT_INSTRUMENT, &FM_DEV, 1, 0, 0, 1, 2, 8, 1, EN_FM, "fm" },
+    { DT_PLUCK, 1, CAT_INSTRUMENT, &PL_DEV, 1, 0, 0, 1, 1, 8, 1, EN_PLUCK, "pluck" },
+    { DT_SAMPLER, 1, CAT_INSTRUMENT, &SMP_DEV, 1, 0, 0, 1, 1, 8, 1, -1, "sampler" },
+    { DT_KIT, 1, CAT_INSTRUMENT, &RACK_DEV, 1, 0, 0, 1, 0, 0, 0, -1, "rack" },
+    { DT_PADSMP, 1, CAT_PAD, &PADSMP_DEV, 1, 0, 0, 1, 1, 1, 1, SRC_SAMPLE, "sampler" },
+    { DT_DRUM, 1, CAT_PAD, &DR_DEV, 1, 0, 0, 1, 1, 1, 1, SRC_DRUM, "drum" },
+    { DT_DRIVE, 1, CAT_FX, &INS_DEV[IN_DRIVE], 0, 0, 1, 1, 1, 0, 1, IN_DRIVE, "drive" },
+    { DT_CRUSH, 1, CAT_FX, &INS_DEV[IN_CRUSH], 0, 0, 1, 1, 1, 0, 1, IN_CRUSH, "crush" },
+    { DT_FILTER, 1, CAT_FX, &INS_DEV[IN_FILTER], 0, 0, 1, 1, 1, 0, 1, IN_FILTER, "filter" },
+    { DT_COMP, 1, CAT_FX, &INS_DEV[IN_COMP], 0, 0, 1, 1, 1, 0, 1, IN_COMP, "comp" },
+    { DT_EQ, 1, CAT_FX, &INS_DEV[IN_EQ], 0, 0, 1, 1, 2, 0, 1, IN_EQ, "eq" },
+    { DT_TREM, 1, CAT_FX, &INS_DEV[IN_TREM], 0, 0, 1, 1, 1, 0, 1, IN_TREM, "" },
+    { DT_DELAY, 1, CAT_RETURN, &DELAY_DEV, 0, 0, 1, 1, 1, 0, 0, 0, "delay" },
+    { DT_REVERB, 1, CAT_RETURN, &REVERB_DEV, 0, 0, 1, 1, 2, 0, 0, 1, "reverb" },
+    { DT_CHORUS, 1, CAT_RETURN, &CHORUS_DEV, 0, 0, 1, 1, 1, 0, 0, 2, "chorus" },
+    { DT_MASTER, 1, CAT_RETURN, &MASTER_DEV, 0, 0, 1, 1, 1, 0, 0, 3, "master" },
+    { DT_MIX, 1, CAT_MIX, &MIX_DEV, 0, 0, 1, 1, 0, 0, 0, -1, "mix" },
+};
+#define NTYPES ((int)(sizeof TYPES / sizeof TYPES[0]))
+int r_type_n(void) { return NTYPES; }
+const fd_devtype *r_type_at(int i) { return i >= 0 && i < NTYPES ? &TYPES[i] : 0; }
+const fd_devtype *r_type(int type)
+{
+    int i;
+    for (i = 0; i < NTYPES; i++)
+        if (TYPES[i].type == type)
+            return &TYPES[i];
+    return 0;
+}
+const fd_devtype *r_type_ins(int kind)
+{
+    int i;
+    for (i = 0; i < NTYPES; i++)
+        if (TYPES[i].category == CAT_FX && TYPES[i].kind == kind)
+            return &TYPES[i];
+    return 0;
+}
+const fd_devtype *r_type_engine(int engine) { return r_type(engine == EN_FM ? DT_FM : engine == EN_PLUCK ? DT_PLUCK : DT_SUB); }
 
 /* an engine's or an effect's first values, from its table: what m_engine_set and m_insert_set start from */
 void dev_defaults(const fd_dev *d, float *out, int cap)

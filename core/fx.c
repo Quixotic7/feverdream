@@ -18,6 +18,9 @@ static float expmap(float lo, float hi, float v) { return lo * powf(hi / lo, v <
 
 typedef struct { float ic1[2], ic2[2], hold[2], ph, lp[2], env, gain, bq[3][2][2]; } ins_t;
 static ins_t INS[FD_NT][FD_NINS];
+/* values held by locks: which of an effect's values (a bit each) and what they are held at */
+static float LKV[FD_NT][FD_NINS][FD_INSP];
+static uint8_t LKM[FD_NT][FD_NINS];
 static float g_bus[3][2][MAXN];
 static float g_dl[2][DLN], g_dlp[2], g_dtime;
 static int g_dw;
@@ -30,13 +33,31 @@ static float g_env, g_gain = 1;
 void x_init(void)
 {
     memset(INS, 0, sizeof INS);
+    memset(LKM, 0, sizeof LKM);
     memset(g_dl, 0, sizeof g_dl), memset(g_comb, 0, sizeof g_comb), memset(g_ap, 0, sizeof g_ap);
     memset(g_pre, 0, sizeof g_pre), memset(g_ch, 0, sizeof g_ch);
     g_dtime = 0, g_env = 0;
 }
 
 float x_gain(void) { return g_gain; }
-void x_insert_reset(int t) { memset(INS[t], 0, sizeof INS[t]); }      /* after the chain is reordered: no old tails */
+void x_insert_reset(int t) { memset(INS[t], 0, sizeof INS[t]), memset(LKM[t], 0, sizeof LKM[t]); }      /* after the chain is reordered: no old tails */
+void x_lock_clear(int t) { memset(LKM[t], 0, sizeof LKM[t]); }
+/* a trig on step `step` of clip c: what the last trig held is let go, and this step's locks on the track's effects
+ * are held from now. A lock finds its effect by its id, wherever in the chain it now sits. */
+void x_locks(int t, const fd_clip *c, int step)
+{
+    const fd_track *tr = &P.t[t];
+    int i, s;
+    memset(LKM[t], 0, sizeof LKM[t]);
+    for (i = 0; i < c->nl; i++) {
+        const fd_lock *k = &c->l[i];
+        if (k->step != step || k->param >= FD_INSP)
+            continue;
+        for (s = 0; s < FD_NINS; s++)
+            if (tr->ins[s] != IN_NONE && tr->id_ins[s] == k->inst)
+                LKM[t][s] |= (uint8_t)(1u << k->param), LKV[t][s][k->param] = k->v;
+    }
+}
 float x_insert_gain(int t, int slot) { return P.t[t].ins[slot & (FD_NINS - 1)] == IN_COMP ? INS[t][slot & (FD_NINS - 1)].gain : 1; }
 
 /* the equaliser's three filters (Robert Bristow-Johnson's forms), each as b0 b1 b2 a1 a2 with a0 divided out */
@@ -73,8 +94,13 @@ void x_insert(int t, float *l, float *r, int n)
     for (s = 0; s < FD_NINS; s++) {
         const float *p = tr->insp[s];
         ins_t *z = &INS[t][s];
-        float *ch[2];
+        float *ch[2], held[FD_INSP];
         ch[0] = l, ch[1] = r;
+        if (LKM[t][s]) {                                /* a step's locks hold some of its values */
+            for (i = 0; i < FD_INSP; i++)
+                held[i] = (LKM[t][s] >> i) & 1u ? LKV[t][s][i] : p[i];
+            p = held;
+        }
         if (tr->off & (OFF_INS << s))                   /* switched off: the sound passes */
             continue;
         switch (tr->ins[s]) {
@@ -150,6 +176,17 @@ void x_insert(int t, float *l, float *r, int n)
                         s1 = s2 = 0;
                     z->bq[b][c][0] = s1, z->bq[b][c][1] = s2;
                 }
+            break;
+        }
+        case IN_TREM: {                                 /* RATE, DEPTH, SPREAD: the right side up to half a turn behind the left */
+            const float inc = expmap(0.2f, 24.0f, p[0]) / FD_SR, depth = p[1] * 0.5f, spread = p[2] * 0.5f;
+            for (i = 0; i < n; i++) {
+                l[i] *= 1.0f - depth * (1.0f - cosf(2 * PI * z->ph));
+                r[i] *= 1.0f - depth * (1.0f - cosf(2 * PI * (z->ph + spread)));
+                z->ph += inc;
+                if (z->ph >= 1)
+                    z->ph -= 1;
+            }
             break;
         }
         default: break;

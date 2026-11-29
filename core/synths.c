@@ -76,7 +76,7 @@ void e_on(int t, int pitch, int vel, const fd_clip *c, int step)
     v->ienv = 1;
     if (c)
         for (i = 0; i < c->nl; i++)
-            if (c->l[i].step == step && c->l[i].param < SY_NP)
+            if (c->l[i].step == step && c->l[i].inst == tr->id_src && c->l[i].param < SY_NP)
                 v->mask |= 1u << c->l[i].param, v->lv[c->l[i].param] = c->l[i].v;
     if (v->kind == K_PLUCK) {                           /* the pluck: a burst of noise, as bright as TONE, picked at POS */
         const int k = (int)(v - EV[t]);
@@ -106,7 +106,7 @@ void e_drum(int t, int slot, int vel, const fd_clip *c, int step)
     memcpy(v->dp, P.t[t].slot[slot].d, sizeof v->dp);
     if (c)
         for (i = 0; i < c->nl; i++)
-            if (c->l[i].step == step && c->l[i].param < DR_NP)
+            if (c->l[i].step == step && c->l[i].inst == P.t[t].slot[slot].id && c->l[i].param < DR_NP)
                 v->dp[c->l[i].param] = c->l[i].v;
     v->gate = 0;                                        /* a drum is one shot: it is nobody's held note */
     v->vel = ((float)vel / 127.0f) * ((float)vel / 127.0f);
