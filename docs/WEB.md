@@ -1,0 +1,81 @@
+# Fever Dream in the browser
+
+The browser version is the product being designed first: a workstation in a page, laid out like Ableton Live, built
+on the same core as the Move build. The Move integration follows it. This note says what the page is, how it is
+built and what it does not do yet. How the Move is played is in [DESIGN.md](DESIGN.md).
+
+## Running it
+
+```bash
+make serve          # build web/fd.wasm, then serve the page at http://localhost:7730/
+make serve-lan      # the same, and to the local network over HTTPS on port 7731
+make web-test       # the engine tested through the calls the page makes; no browser, no sound
+```
+
+`make web` needs `emcc` (Emscripten) on the path. The page itself has no dependencies and no build step.
+
+Address options: `?vol=0` starts silent; `?fresh` starts from the demo and keeps nothing in the browser.
+
+## How it is built
+
+| Part | File | What it does |
+|---|---|---|
+| The engine | `web/fd.wasm`, from `core/*.c` and `plat/web/web.c` | The model, the sound and the sequencer. It imports nothing, so it runs inside the audio thread. |
+| The shim | `plat/web/web.c` | The calls the page makes (`w_...`), and the demo project. |
+| The audio thread | `web/js/worklet.js` | Runs the engine in blocks of 128, takes the page's commands between blocks, and about thirty times a second sends back what the page draws from. The Tumble sequencer lives here. |
+| The page | `web/js/main.js` | One canvas, drawn whole every frame. Every control registers the rectangle it was drawn in, so the picture and the controls cannot disagree. |
+| The server | `web/server.mjs` | Static files; with `--lan`, HTTPS for the local network, because a browser only allows the audio thread on a secure page. |
+
+The screen is drawn in chunky dots, two points a dot where there is room, and fills the window. The status line at
+the bottom says what is under the mouse and what just happened; it is mirrored to a live region for a screen reader.
+
+## What is there
+
+**Views.** Session (tracks, clips, scenes, mixer) and Arrange (the clips along a bar timeline, with a loop). While
+the arrange view is up the timeline plays; in the session view clips are launched by hand. EDIT has a switch that
+writes what the session plays onto the timeline, bar by bar, as it plays.
+
+**The lower part** has two tabs: the chosen track's devices, and the chosen clip's notes. The browser is down the
+left. The browser, the mixer and the lower part are resized by dragging their edges.
+
+**Devices** are separate things in a chain: a sequencer, an instrument, up to four effects, the mix. Each has fold,
+swap and power in its header. A device's kind is changed by swapping it or dragging another in from the browser,
+never by tabs inside it. Effects are reordered by dragging their headers.
+
+| Kind | Devices |
+|---|---|
+| Sequencers | STEP, LANES (a kit's lanes, each with its own length, rate and direction), TUMBLE (notes bouncing in a turning polygon) |
+| Instruments | SUB, FM, PLUCK; on a kit track a DRUM RACK of sixteen pads, each a drum sampler or a drum synth; on a sampler track a SAMPLER |
+| Effects | DRIVE, CRUSH, FILTER, COMP, EQ |
+| Returns and master | DELAY, REVERB, CHORUS, MASTER (drive and glue) |
+
+**The clip editor** is step based. Notes sit on steps; a note's length is whole steps. Under the notes are three
+lanes, each showing one thing about every step: velocity, chance, condition, ratchet, function or function amount.
+A kit under LANES opens as the lane editor instead. A clip also has a chain of live functions (quantize, strum,
+humanize, swing, transpose, velocity, length) that change its notes as they play and leave them as written.
+
+**Step locks.** In the devices tab the chosen clip's steps run under the devices. Choose a step's tab and every
+lockable control above writes its value on that step.
+
+**Files.** The project is kept in the browser a moment after every change, with the sound files loaded into it, and
+comes back on the next visit. FILE saves and opens the project as a file in the core's own format (the Move build
+reads the same file), and exports the song as a WAV.
+
+**On a phone held upright** the page has its own layout: the transport, a row of tracks, a row of the chosen
+track's clips, and four pages along the bottom: CLIPS (every clip, the scenes and the mixer), ARRANGE, SOUND (the
+devices, sixteen steps, and pads or the notes of the key to play) and NOTES (the clip editor).
+
+**Playing it.** The keys A to K, MIDI keyboards (under the MOVE button, where the browser has Web MIDI), record,
+a metronome, undo and redo for clip edits.
+
+## What is not there yet
+
+- The Move link. The page and the Move build share the core and the project file; they do not talk to each other.
+- A tablet layout of its own: a tablet gets the desk's layout, which works by touch. Touch plays one note at a
+  time, and the phone layout has no browser and no step-lock tabs.
+- Audio tracks, and automation beyond step locks.
+- Conditions, step functions and micro timing on a kit lane that runs on its own playhead. Chance and ratchet are
+  per step number and so shared by every lane.
+- Previewing a sound in the browser before loading it. A project file does not hold the sound files loaded from
+  disk, and the Tumble sequencer's notes are not saved.
+- More than sixteen pads a kit, and more than eight clips a track shown in the session (the core holds sixteen).

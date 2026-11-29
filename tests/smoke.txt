@@ -1,0 +1,101 @@
+# The main views, a shot each, and the first beat: steps, play, sound.
+expect mode=note
+expect trk=1
+shot 01-chain-rest
+cc 14 1                 # the wheel: the belt comes up
+wait 40
+shot 02-belt-moving
+wait 400
+shot 03-belt
+expect dev=3
+wait 1200
+shot 04-chain-mix
+cc 14 127
+wait 1300
+tap 3                   # press: into the kit
+wait 800
+shot 05-kit-main
+expect in=1
+note 0 127              # knob 1 touched
+wait 50
+shot 06-touch
+cc 71 10
+wait 50
+shot 07-turned
+note 0 0
+wait 1100
+cc 14 127               # the front item: the sample
+wait 800
+shot 08-sample
+tap 51                  # Back: the chain
+expect in=0
+# a beat on the kit: kick on 1 5 9 13
+step 1
+step 5
+step 9
+step 13
+expect nn=4
+pad 2 100               # the snare pad: selected
+wait 30
+pad 2 0
+step 5
+step 13
+expect nn=6
+shot 09-steps
+tap 85                  # Play
+expect play=1
+wait 700
+shot 10-playing
+peak 2000
+wait 1500
+tap 85
+expect play=0
+wait 600
+peak 1
+wait 400
+peak 0
+# track 2: the bass synth
+tap 42
+wait 400
+expect trk=2
+expect type=0
+shot 11-track2
+pad 1 100
+wait 200
+shot 12-pad-held
+pad 1 0
+wait 100
+peak 500
+step 1
+step 4
+step 7
+expect nn=3
+hold 4 400              # step 4 held: its card
+shot 13-step-card
+cc 79 5                 # Volume: velocity
+wait 50
+shot 14-velocity
+cc 14 1                 # the wheel: length
+wait 50
+shot 15-length
+note 19 0
+wait 1100
+tap 50                  # Session
+wait 100
+expect mode=session
+shot 16-session
+cc 49 127               # Shift held: its card
+wait 400
+shot 17-shift
+cc 49 0
+cc 60 127
+wait 50
+shot 18-copy
+cc 60 0
+tap 50
+tap 58                  # Loop Mode
+wait 1100
+expect loop=1
+shot 19-loop
+tap 58
+expect loop=0

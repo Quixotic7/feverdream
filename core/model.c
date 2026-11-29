@@ -1,0 +1,578 @@
+/* The project: tracks, clips, notes, locks, and the edits on them (docs/ARCHITECTURE.md 5). */
+#include <stdio.h>
+#include <string.h>
+
+#include "core.h"
+
+fd_project P;
+
+const int FD_SPEED_TICKS[FD_NSPEED] = { 18432, 9216, 4608, 2304, 1536, 1152, 768, 576 };
+const char *const FD_SPEED_NAME[FD_NSPEED] = { "1/16X", "1/8X", "1/4X", "1/2X", "3/4X", "1X", "3/2X", "2X" };
+const char *const FD_SPEED_SAY[FD_NSPEED] = { "one sixteenth", "one eighth", "one quarter", "one half",
+                                              "three quarters", "one times", "one and a half times", "two times" };
+const char *const FD_FUNC_NAME[FN_N] = { "NONE", "RESTART", "REVERSE", "FORWARD", "FLIP", "RANDOM", "RND FN", "LEAP",
+                                         "JUMP", "JUMP PG", "REPEAT" };
+const char *const FD_DIR_NAME[DIR_N] = { "FORWARD", "REVERSE", "PENDULUM", "RANDOM" };
+const char *const FD_TYPE_NAME[TY_N] = { "SYNTH", "SAMPLER", "KIT" };
+const char *const FD_LAYOUT_NAME[LY_N] = { "IN KEY", "CHROMATIC", "KEYBOARD" };
+const char *const FD_NOTE_NAME[12] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
+const char *const FD_SCALE_NAME[FD_NSCALE] = { "MAJOR", "MINOR", "DORIAN", "MIXOLYD", "LYDIAN", "PHRYGIAN", "LOCRIAN",
+                                               "HARM MIN", "MEL MIN", "MAJ PENT", "MIN PENT", "BLUES" };
+static const int8_t SCALE[FD_NSCALE][8] = {
+    { 0, 2, 4, 5, 7, 9, 11, -1 }, { 0, 2, 3, 5, 7, 8, 10, -1 }, { 0, 2, 3, 5, 7, 9, 10, -1 }, { 0, 2, 4, 5, 7, 9, 10, -1 },
+    { 0, 2, 4, 6, 7, 9, 11, -1 }, { 0, 1, 3, 5, 7, 8, 10, -1 }, { 0, 1, 3, 5, 6, 8, 10, -1 }, { 0, 2, 3, 5, 7, 8, 11, -1 },
+    { 0, 2, 3, 5, 7, 9, 11, -1 }, { 0, 2, 4, 7, 9, -1 }, { 0, 3, 5, 7, 10, -1 }, { 0, 3, 5, 6, 7, 10, -1 } };
+/* warm for 1-4, cool for 5-8 (docs/DESIGN.md 3.2): orange, amber, yellow, chartreuse; turquoise, sky, periwinkle, purple */
+const uint8_t FD_TRACK_COL[FD_NT] = { 3, 8, 40, 9, 15, 16, 21, 23 };
+const uint8_t FD_TRACK_DIM[FD_NT] = { 69, 79, 77, 81, 93, 95, 105, 109 };
+
+static int scale_n(void)
+{
+    int n = 0;
+    while (n < 8 && SCALE[P.scale % FD_NSCALE][n] >= 0)
+        n++;
+    return n;
+}
+
+int m_scale_pitch(int degree)
+{
+    const int n = scale_n();
+    int oct = degree / n, i = degree % n;
+    if (i < 0)
+        i += n, oct--;
+    return P.root + 12 * oct + SCALE[P.scale % FD_NSCALE][i];
+}
+
+int m_in_scale(int pitch)
+{
+    const int pc = ((pitch - P.root) % 12 + 12) % 12, n = scale_n();
+    int i;
+    for (i = 0; i < n; i++)
+        if (SCALE[P.scale % FD_NSCALE][i] == pc)
+            return 1;
+    return 0;
+}
+
+void m_note_name(int pitch, char out[8]) { snprintf(out, 8, "%s%d", FD_NOTE_NAME[pitch % 12], pitch / 12 - 2); }
+
+void m_trig_default(fd_trig *t)
+{
+    t->chance = 100, t->cond = 0, t->ratch = 1, t->func = FN_NONE, t->amt = 1, t->flags = 0;
+}
+
+void m_clip_init(fd_clip *c)
+{
+    int i;
+    memset(c, 0, sizeof *c);
+    c->speed = 5, c->pages = 1, c->len = 16;
+    for (i = 0; i < FD_NS; i++)
+        m_trig_default(&c->t[i]);
+}
+
+static const float SYN_INIT[4][SY_NP] = {
+    /* bass */ { 0, 1, -1, 0.12f, 0.35f, 0.5f, 0, 0, 0.38f, 0.25f, 0.72f, 0.5f, 0, 0.32f, 0.1f, 0.2f, 0, 0.4f, 0.7f, 0.18f, 0.6f, 0.7f, 0.4f, 0, 0, 0, 0.5f },
+    /* lead */ { 0, 0, 0, 0.2f, 0.5f, 0, 0, 0.1f, 0.6f, 0.3f, 0.65f, 0.5f, 0, 0.4f, 0.4f, 0.3f, 0, 0.45f, 0.8f, 0.3f, 0.6f, 0.65f, 0.55f, 0, 0.05f, 0, 0.5f },
+    /* pad */ { 0, 1, 0, 0.25f, 0.5f, 0.2f, 0, 0, 0.5f, 0.15f, 0.6f, 0.5f, 0.45f, 0.6f, 0.6f, 0.55f, 0.45f, 0.6f, 0.85f, 0.55f, 0.4f, 0.6f, 0.3f, 0, 0, 0.15f, 0.4f },
+    /* pluck */ { 1, 0, 1, 0.08f, 0.4f, 0, 0, 0, 0.45f, 0.35f, 0.8f, 0.6f, 0, 0.28f, 0, 0.25f, 0, 0.33f, 0, 0.3f, 0.7f, 0.7f, 0.4f, 0, 0, 0, 0.3f } };
+
+/* the starter presets, in the order of each engine's values (core.h FM_*, PL_*, DR_*) */
+static const char *const SUB_PRE[4] = { "BASS", "LEAD", "PAD", "PLUCK" };
+static const char *const FM_PRE[5] = { "E PIANO", "BELL", "FM BASS", "ORGAN", "BRASS" };
+static const float FM_INIT[5][FM_NP] = {
+    { 1, 0.5f, 0.42f, 0, 0.8f, 0.4f, 0.15f, 12, 0.3f, 0.6f, 0, 0.6f, 0, 0.35f, 0.7f, 0.7f, 0.5f, 0 },
+    { 7, 0.52f, 0.5f, 0, 0.6f, 0.62f, 0.3f, 3, 0.2f, 0.4f, 0, 0.72f, 0, 0.6f, 0.6f, 0.65f, 0.5f, 0 },
+    { 1, 0.5f, 0.6f, 0.3f, 0.9f, 0.3f, 0.1f, 0, 0.3f, 0.5f, 0, 0.42f, 0.6f, 0.15f, 0.6f, 0.75f, 0.5f, 0 },
+    { 2, 0.5f, 0.3f, 0.2f, 0, 0.3f, 1, 3, 0.15f, 0, 0.05f, 0.3f, 1, 0.12f, 0.2f, 0.62f, 0.55f, 0.2f },
+    { 1, 0.5f, 0.5f, 0.35f, 0.7f, 0.5f, 0.6f, 1, 0, 0.6f, 0.2f, 0.4f, 0.8f, 0.2f, 0.6f, 0.7f, 0.5f, 0.12f } };
+static const char *const PL_PRE[5] = { "NYLON", "STEEL", "HARP", "MUTED", "KOTO" };
+static const float PL_INIT[5][PL_NP] = {
+    { 0.5f, 0.55f, 0.5f, 0.3f, 0, 0.1f, 0.3f, 0, 0.7f, 0.75f },
+    { 0.85f, 0.85f, 0.65f, 0.15f, 0.3f, 0.08f, 0.35f, 0, 0.7f, 0.7f },
+    { 0.4f, 0.7f, 0.75f, 0.5f, 0, 0.1f, 0.6f, 0, 0.6f, 0.75f },
+    { 0.6f, 0.3f, 0.25f, 0.2f, 0, 0.1f, 0.1f, 0.2f, 0.7f, 0.8f },
+    { 0.9f, 0.75f, 0.45f, 0.08f, 0.5f, 0.15f, 0.3f, 0.3f, 0.7f, 0.7f } };
+#define NDRUM 8
+static const char *const DR_PRE[NDRUM] = { "SYN KICK", "SYN SNARE", "SYN HAT", "SYN OPEN", "SYN CLAP", "SYN TOM", "SYN BELL", "SYN ZAP" };
+static const float DR_INIT[NDRUM][DR_NP] = {
+    { 0, 36, 0.6f, 0.35f, 0.45f, 0.03f, 0.05f, 0.2f, 0.2f, 0.5f, 0.85f },
+    { 1, 50, 0.25f, 0.2f, 0.22f, 0.6f, 0.35f, 0.6f, 0.1f, 0.5f, 0.8f },
+    { 3, 96, 0, 0.1f, 0.08f, 0.7f, 0.12f, 0.95f, 0, 0.5f, 0.6f },
+    { 3, 96, 0, 0.1f, 0.4f, 0.7f, 0.5f, 0.95f, 0, 0.5f, 0.55f },
+    { 0, 60, 0, 0.1f, 0.02f, 1, 0.33f, 0.7f, 0.1f, 0.5f, 0.75f },
+    { 0, 45, 0.3f, 0.4f, 0.4f, 0.03f, 0.05f, 0.3f, 0.1f, 0.5f, 0.8f },
+    { 3, 67, 0, 0.1f, 0.4f, 0, 0.1f, 0.5f, 0, 0.5f, 0.6f },
+    { 0, 60, 1, 0.55f, 0.3f, 0, 0.1f, 0.5f, 0.3f, 0.5f, 0.7f } };
+
+int m_preset_n(int engine) { return engine == EN_SUB ? 4 : 5; }
+const char *m_preset_name(int engine, int i)
+{
+    i = (i % m_preset_n(engine) + m_preset_n(engine)) % m_preset_n(engine);
+    return engine == EN_FM ? FM_PRE[i] : engine == EN_PLUCK ? PL_PRE[i] : SUB_PRE[i];
+}
+void m_engine_set(fd_track *t, int engine, int preset)
+{
+    engine = engine < 0 || engine >= EN_N ? EN_SUB : engine;
+    preset = (preset % m_preset_n(engine) + m_preset_n(engine)) % m_preset_n(engine);
+    t->engine = (uint8_t)engine, t->preset = (uint8_t)preset;
+    memset(t->synth, 0, sizeof t->synth);
+    if (engine == EN_FM) memcpy(t->synth, FM_INIT[preset], sizeof FM_INIT[0]);
+    else if (engine == EN_PLUCK) memcpy(t->synth, PL_INIT[preset], sizeof PL_INIT[0]);
+    else memcpy(t->synth, SYN_INIT[preset], sizeof t->synth);
+}
+int m_drum_preset_n(void) { return NDRUM; }
+const char *m_drum_preset_name(int i) { return DR_PRE[(i % NDRUM + NDRUM) % NDRUM]; }
+void m_drum_preset(fd_slot *s, int i)
+{
+    i = (i % NDRUM + NDRUM) % NDRUM;
+    s->src = SRC_DRUM;
+    memcpy(s->d, DR_INIT[i], sizeof s->d);
+    snprintf(s->path, sizeof s->path, "drum:%d", i);
+}
+void m_insert_set(fd_track *t, int slot, int kind)
+{
+    kind = kind < 0 || kind >= IN_N ? IN_NONE : kind;
+    slot = slot < 0 ? 0 : slot >= FD_NINS ? FD_NINS - 1 : slot;
+    t->ins[slot] = (uint8_t)kind;
+    memset(t->insp[slot], 0, sizeof t->insp[0]);
+    dev_defaults(dev_insert(kind), t->insp[slot], FD_INSP);
+}
+/* the chain of effects: packed from the front, so a place in it is a place in the signal's path */
+int m_insert_n(const fd_track *t)
+{
+    int n = 0;
+    while (n < FD_NINS && t->ins[n] != IN_NONE)
+        n++;
+    return n;
+}
+static void ins_copy(fd_track *t, int to, int from)
+{
+    const int bit = (t->off >> from) & OFF_INS ? 1 : 0;
+    t->ins[to] = t->ins[from];
+    memcpy(t->insp[to], t->insp[from], sizeof t->insp[0]);
+    t->off = (uint8_t)((t->off & ~(OFF_INS << to)) | (bit ? OFF_INS << to : 0));
+}
+void m_insert_pack(fd_track *t)
+{
+    int i, n = 0;
+    for (i = 0; i < FD_NINS; i++)
+        if (t->ins[i] != IN_NONE) {
+            if (i != n)
+                ins_copy(t, n, i);
+            n++;
+        }
+    for (i = n; i < FD_NINS; i++)
+        t->ins[i] = IN_NONE, t->off = (uint8_t)(t->off & ~(OFF_INS << i));
+}
+int m_insert_add(fd_track *t, int at, int kind)
+{
+    int n, i;
+    m_insert_pack(t);
+    n = m_insert_n(t);
+    if (n >= FD_NINS || kind <= IN_NONE || kind >= IN_N)
+        return -1;
+    at = at < 0 || at > n ? n : at;
+    for (i = n; i > at; i--)
+        ins_copy(t, i, i - 1);
+    t->off = (uint8_t)(t->off & ~(OFF_INS << at));
+    m_insert_set(t, at, kind);
+    return at;
+}
+void m_insert_del(fd_track *t, int at)
+{
+    if (at < 0 || at >= FD_NINS)
+        return;
+    t->ins[at] = IN_NONE;
+    m_insert_pack(t);
+}
+void m_insert_move(fd_track *t, int from, int to)
+{
+    const int n = m_insert_n(t);
+    uint8_t kind;
+    float par[FD_INSP];
+    int off, i;
+    if (from < 0 || from >= n || to < 0 || to >= n || from == to)
+        return;
+    kind = t->ins[from], off = (t->off >> from) & OFF_INS;
+    memcpy(par, t->insp[from], sizeof par);
+    if (from < to)
+        for (i = from; i < to; i++)
+            ins_copy(t, i, i + 1);
+    else
+        for (i = from; i > to; i--)
+            ins_copy(t, i, i - 1);
+    t->ins[to] = kind;
+    memcpy(t->insp[to], par, sizeof par);
+    t->off = (uint8_t)((t->off & ~(OFF_INS << to)) | (off ? OFF_INS << to : 0));
+}
+/* ------------------------------------------------------------------ the arrangement */
+int m_arr_put(fd_track *t, int bar, int len, int clip);
+int m_arr_at(const fd_track *t, int bar)
+{
+    int i;
+    for (i = 0; i < t->na; i++)
+        if (bar >= t->arr[i].bar && bar < t->arr[i].bar + t->arr[i].len)
+            return i;
+    return -1;
+}
+void m_arr_del(fd_track *t, int idx)
+{
+    if (idx < 0 || idx >= t->na)
+        return;
+    memmove(&t->arr[idx], &t->arr[idx + 1], sizeof(fd_arr) * (size_t)(t->na - idx - 1));
+    t->na--;
+}
+void m_arr_clear(fd_track *t, int bar)
+{
+    const int i = m_arr_at(t, bar);
+    fd_arr a;
+    if (i < 0)
+        return;
+    a = t->arr[i];
+    m_arr_del(t, i);
+    if (bar > a.bar)
+        m_arr_put(t, a.bar, bar - a.bar, a.clip);
+    if (a.bar + a.len > bar + 1)
+        m_arr_put(t, bar + 1, a.bar + a.len - bar - 1, a.clip);
+}
+int m_arr_put(fd_track *t, int bar, int len, int clip)
+{
+    int i, end;
+    if (bar < 0 || bar > 9999 || len < 1 || clip < 0 || clip >= FD_NC)
+        return -1;
+    len = len > 999 ? 999 : len;
+    end = bar + len;
+    for (i = t->na - 1; i >= 0; i--) {                  /* what it covers gives way */
+        fd_arr *a = &t->arr[i];
+        const int ae = a->bar + a->len;
+        if (ae <= bar || a->bar >= end)
+            continue;
+        if (a->bar < bar)
+            a->len = (uint16_t)(bar - a->bar);          /* its start stays, cut where the new one begins */
+        else if (ae > end)
+            a->len = (uint16_t)(ae - end), a->bar = (uint16_t)end;
+        else
+            m_arr_del(t, i);
+    }
+    if (t->na >= FD_NARR)
+        return -1;
+    t->arr[t->na].bar = (uint16_t)bar, t->arr[t->na].len = (uint16_t)len, t->arr[t->na].clip = (uint8_t)clip;
+    return t->na++;
+}
+
+void m_fx_init(fd_project *p)
+{
+    int dv;
+    for (dv = DV_DELAY; dv <= DV_MASTER; dv++)
+        dev_defaults(dev_fx(dv), p->fx, FX_NP);
+}
+
+void m_track_init(fd_track *t, int idx, int type)
+{
+    static const float SM_DEF[SM_NP] = { 0, 1, 0.5f, 0, 1, 1, 0.5f, 0.8f, 0, 0 };
+    static const char *const SYN_NAME[4] = { "BASS", "LEAD", "PAD", "PLUCK" };
+    int i;
+    memset(t, 0, sizeof *t);
+    t->type = (uint8_t)type;
+    t->seq = type == TY_KIT ? SQ_LANES : SQ_STEP;      /* the same as STEP until a lane is given a length, rate or direction of its own */
+    t->level = 0.72f, t->pan = 0.5f, t->send[0] = t->send[1] = t->send[2] = 0;
+    t->layout = LY_INKEY;
+    t->oct = type == TY_SYNTH && idx % 4 == 1 ? 0 : 1;
+    memcpy(t->synth, SYN_INIT[idx % 4 == 1 ? 0 : idx % 4 == 2 ? 1 : idx % 4 == 3 ? 3 : 2], sizeof t->synth);
+    snprintf(t->name, sizeof t->name, "%s", type == TY_KIT ? "KIT" : type == TY_SAMPLER ? "KEYS"
+             : SYN_NAME[idx % 4 == 1 ? 0 : idx % 4 == 2 ? 1 : idx % 4 == 3 ? 3 : 2]);
+    t->preset = (uint8_t)(idx % 4 == 1 ? 0 : idx % 4 == 2 ? 1 : idx % 4 == 3 ? 3 : 2);
+    for (i = 0; i < 16; i++) {
+        memcpy(t->slot[i].p, SM_DEF, sizeof SM_DEF);
+        memcpy(t->slot[i].d, DR_INIT[i % NDRUM], sizeof t->slot[i].d);
+        snprintf(t->slot[i].path, sizeof t->slot[i].path, "builtin:%d", type == TY_KIT ? i : 16);
+        if (type == TY_SAMPLER)
+            t->slot[i].p[SM_MODE] = 1, t->slot[i].p[SM_DEC] = 0.6f;
+    }
+    m_trig_default(&t->deftrig);
+    t->deflen = FD_SUB;
+    for (i = 0; i < FD_NC; i++)
+        m_clip_init(&t->clip[i]);
+    t->clip[0].used = 1;
+}
+
+void m_project_init(fd_project *p)
+{
+    static const uint8_t TYPE[FD_NT] = { TY_KIT, TY_SYNTH, TY_SYNTH, TY_SAMPLER, TY_KIT, TY_SYNTH, TY_SYNTH, TY_SYNTH };
+    int i;
+    memset(p, 0, sizeof *p);
+    snprintf(p->name, sizeof p->name, "FEVERDREAM");
+    p->bpm = 120, p->master = 0.8f, p->root = 0, p->scale = 1, p->speech = SP_OFF;
+    m_fx_init(p);
+    for (i = 0; i < FD_NT; i++)
+        m_track_init(&p->t[i], i, TYPE[i]);
+}
+
+/* ------------------------------------------------------------------ steps */
+int m_step_notes(const fd_clip *c, int step, int idx[FD_CHORD])
+{
+    int i, n = 0;
+    for (i = 0; i < c->nn && n < FD_CHORD; i++)
+        if (c->n[i].step == step) {
+            if (idx)
+                idx[n] = i;
+            n++;
+        }
+    return n;
+}
+
+int m_step_locks(const fd_clip *c, int step)
+{
+    int i, n = 0;
+    for (i = 0; i < c->nl; i++)
+        n += c->l[i].step == step;
+    return n;
+}
+
+int m_step_any(const fd_clip *c, int step)
+{
+    return m_step_notes(c, step, 0) || m_step_locks(c, step) || c->t[step].func != FN_NONE;
+}
+
+void m_note_del(fd_clip *c, int idx)
+{
+    if (idx < 0 || idx >= c->nn)
+        return;
+    memmove(&c->n[idx], &c->n[idx + 1], (size_t)(c->nn - idx - 1) * sizeof c->n[0]);
+    c->nn--;
+}
+
+void m_step_clear(fd_clip *c, int step)
+{
+    int i;
+    for (i = c->nn - 1; i >= 0; i--)
+        if (c->n[i].step == step)
+            m_note_del(c, i);
+    for (i = c->nl - 1; i >= 0; i--)
+        if (c->l[i].step == step) {
+            memmove(&c->l[i], &c->l[i + 1], (size_t)(c->nl - i - 1) * sizeof c->l[0]);
+            c->nl--;
+        }
+    m_trig_default(&c->t[step]);
+}
+
+int m_note_add(fd_clip *c, int step, int pitch, int vel, int len, int micro)
+{
+    fd_note *n;
+    int i;
+    for (i = 0; i < c->nn; i++)
+        if (c->n[i].step == step && c->n[i].pitch == pitch) {       /* the same note again: its new velocity */
+            c->n[i].vel = (uint8_t)vel;
+            return i;
+        }
+    if (c->nn >= FD_NN || m_step_notes(c, step, 0) >= FD_CHORD)
+        return -1;
+    n = &c->n[c->nn];
+    n->step = (uint8_t)step, n->pitch = (uint8_t)pitch, n->vel = (uint8_t)(vel < 1 ? 1 : vel > 127 ? 127 : vel);
+    n->len = (uint16_t)(len < 1 ? 1 : len), n->micro = (int8_t)micro;
+    c->used = 1;
+    return c->nn++;
+}
+
+const fd_lock *m_lock_get(const fd_clip *c, int step, int param)
+{
+    int i;
+    for (i = 0; i < c->nl; i++)
+        if (c->l[i].step == step && c->l[i].param == param)
+            return &c->l[i];
+    return 0;
+}
+
+int m_lock_set(fd_clip *c, int step, int param, float v)
+{
+    fd_lock *l = (fd_lock *)m_lock_get(c, step, param);
+    if (!l) {
+        if (c->nl >= FD_NL)
+            return 0;
+        l = &c->l[c->nl++];
+        l->step = (uint8_t)step, l->param = (uint8_t)param;
+    }
+    l->v = v;
+    c->used = 1;
+    return 1;
+}
+
+void m_lock_del(fd_clip *c, int step, int param)
+{
+    int i;
+    for (i = c->nl - 1; i >= 0; i--)
+        if (c->l[i].step == step && c->l[i].param == param) {
+            memmove(&c->l[i], &c->l[i + 1], (size_t)(c->nl - i - 1) * sizeof c->l[0]);
+            c->nl--;
+        }
+}
+
+/* ------------------------------------------------------------------ pages and the loop */
+int m_clip_end(const fd_clip *c) { return c->la + (c->len + 15) / 16 - 1; }
+int m_clip_lastlen(const fd_clip *c) { return (c->len - 1) % 16 + 1; }
+
+/* ------------------------------------------------------------------ a clip's live functions
+ * what each does to a note as it is played, and how its amount is counted:
+ *   QUANTIZE  pulls a note's micro timing towards its step: 100 is on the step
+ *   STRUM     the notes of a chord one after another, low to high; under 0, high to low
+ *   HUMANIZE  each note a little late and a little louder or softer, by chance
+ *   SWING     every second step late: 100 is a triplet
+ *   TRANSPOSE semitones up or down (a kit is left alone: its pads are its notes)
+ *   VELOCITY  louder or softer, in percent
+ *   LENGTH    the note's length, in percent of what was written */
+const fd_fninfo FD_LF[LF_N] = {
+    { "NONE", "NONE", 0, 0, 0 }, { "QUANTIZE", "QUANT", 0, 100, 100 }, { "STRUM", "STRUM", -100, 100, 20 }, { "HUMANIZE", "HUMAN", 0, 100, 15 },
+    { "SWING", "SWING", 0, 100, 40 }, { "TRANSPOSE", "TRANSP", -24, 24, 12 }, { "VELOCITY", "VELO", -100, 100, -25 }, { "LENGTH", "LENGTH", 10, 400, 50 },
+};
+int m_fn_add(fd_clip *c, int kind)
+{
+    if (c->nf >= FD_NFN || kind <= LF_NONE || kind >= LF_N)
+        return -1;
+    c->fn[c->nf].kind = (uint8_t)kind, c->fn[c->nf].off = 0, c->fn[c->nf].amt = FD_LF[kind].def;
+    c->used = 1;
+    return c->nf++;
+}
+void m_fn_del(fd_clip *c, int i)
+{
+    if (i < 0 || i >= c->nf)
+        return;
+    memmove(&c->fn[i], &c->fn[i + 1], sizeof(fd_fn) * (size_t)(c->nf - i - 1));
+    c->nf--;
+}
+void m_fn_move(fd_clip *c, int from, int to)
+{
+    fd_fn f;
+    int i;
+    if (from < 0 || from >= c->nf || to < 0 || to >= c->nf || from == to)
+        return;
+    f = c->fn[from];
+    if (from < to)
+        for (i = from; i < to; i++)
+            c->fn[i] = c->fn[i + 1];
+    else
+        for (i = from; i > to; i--)
+            c->fn[i] = c->fn[i - 1];
+    c->fn[to] = f;
+}
+void m_fn_set(fd_clip *c, int i, int amt)
+{
+    const fd_fninfo *q;
+    if (i < 0 || i >= c->nf)
+        return;
+    q = &FD_LF[c->fn[i].kind % LF_N];
+    c->fn[i].amt = (int16_t)(amt < q->min ? q->min : amt > q->max ? q->max : amt);
+}
+
+/* ------------------------------------------------------------------ a kit's lanes */
+int m_lane_own(const fd_track *t, const fd_clip *c, int lane)
+{
+    const fd_lane *l = &c->lane[lane & (FD_NLANE - 1)];
+    return t->type == TY_KIT && t->seq == SQ_LANES && (l->len || l->speed || l->dir);
+}
+int m_lane_len(const fd_clip *c, int lane)
+{
+    const int n = c->lane[lane & (FD_NLANE - 1)].len;
+    return n ? n : c->len > FD_LANE_MAX ? FD_LANE_MAX : c->len;
+}
+int m_lane_speed(const fd_clip *c, int lane) { const int v = c->lane[lane & (FD_NLANE - 1)].speed; return v ? (v - 1) & 7 : c->speed & 7; }
+int m_lane_dir(const fd_clip *c, int lane) { const int v = c->lane[lane & (FD_NLANE - 1)].dir; return v ? (v - 1) % DIR_N : c->dir; }
+void m_lane_euclid(fd_clip *c, int lane, int hits, int vel, int notelen)
+{
+    const int len = m_lane_len(c, lane), pitch = 36 + (lane & (FD_NLANE - 1));
+    int i;
+    hits = hits < 0 ? 0 : hits > len ? len : hits;
+    for (i = c->nn - 1; i >= 0; i--)                    /* the lane's own steps are cleared; what lies past its length stays */
+        if (c->n[i].pitch == pitch && c->n[i].step < len)
+            m_note_del(c, i);
+    for (i = 0; i < len; i++)
+        if ((i * hits) % len < hits)
+            m_note_add(c, i, pitch, vel, notelen, 0);
+    c->used = 1;
+}
+
+void m_clip_fit(fd_clip *c)
+{
+    if (c->pages < m_clip_end(c) + 1)
+        c->pages = (uint16_t)(m_clip_end(c) + 1);
+}
+
+int m_page_has(const fd_clip *c, int page)
+{
+    int s;
+    for (s = page * 16; s < page * 16 + 16; s++)
+        if (m_step_any(c, s))
+            return 1;
+    return 0;
+}
+
+int m_clip_empty(const fd_clip *c) { return c->nn == 0 && c->nl == 0; }
+
+int m_dead(const fd_clip *c, int step) { return c->feel && step % 4 == 3; }
+
+/* the loop twice as long, what is in it copied after it (Shift + Step 15) */
+void m_clip_double(fd_clip *c)
+{
+    const int a = c->la * 16, n = c->len;
+    int i, nn = c->nn, nl = c->nl, s;
+    if (a + 2 * n > FD_NS)
+        return;
+    for (s = a + n; s < a + 2 * n; s++)
+        m_step_clear(c, s);
+    nn = c->nn, nl = c->nl;
+    for (i = 0; i < nn; i++)
+        if (c->n[i].step >= a && c->n[i].step < a + n && c->nn < FD_NN) {
+            c->n[c->nn] = c->n[i];
+            c->n[c->nn++].step = (uint8_t)(c->n[i].step + n);
+        }
+    for (i = 0; i < nl; i++)
+        if (c->l[i].step >= a && c->l[i].step < a + n && c->nl < FD_NL) {
+            c->l[c->nl] = c->l[i];
+            c->l[c->nl++].step = (uint8_t)(c->l[i].step + n);
+        }
+    for (s = a; s < a + n; s++)
+        c->t[s + n] = c->t[s];
+    c->len = (uint16_t)(2 * n);
+    m_clip_fit(c);
+}
+
+/* ------------------------------------------------------------------ undo */
+#define NUNDO 12
+static struct { char what[24]; int8_t t, c; fd_clip snap; } U[NUNDO];
+static int u_n, u_r;
+static fd_clip u_tmp;
+
+void u_push(const char *what, int t, int c)
+{
+    if (u_n == NUNDO) {
+        memmove(&U[0], &U[1], sizeof U[0] * (NUNDO - 1));
+        u_n--;
+    }
+    snprintf(U[u_n].what, sizeof U[u_n].what, "%s", what);
+    U[u_n].t = (int8_t)t, U[u_n].c = (int8_t)c;
+    U[u_n].snap = P.t[t].clip[c];
+    u_n++, u_r = 0;
+}
+
+static const char *u_swap(int i)
+{
+    fd_clip *live = &P.t[U[i].t].clip[U[i].c];
+    u_tmp = *live;
+    *live = U[i].snap;
+    U[i].snap = u_tmp;
+    return U[i].what;
+}
+
+const char *u_undo(void)
+{
+    if (!u_n)
+        return 0;
+    u_n--, u_r++;
+    return u_swap(u_n);
+}
+
+const char *u_redo(void)
+{
+    if (!u_r)
+        return 0;
+    u_r--;
+    return u_swap(u_n++);
+}

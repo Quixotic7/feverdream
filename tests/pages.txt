@@ -1,0 +1,99 @@
+# Loop Mode, as RemoteFM1's page edit (docs/DESIGN.md 7.4), speeds, feel, trim, double, undo.
+speech 1
+tap 42                  # track 2
+wait 350
+step 1
+expect len=16
+expect pages=1
+tap 63                  # Right: page 2, which the clip does not have yet
+expect spage=1
+said Page 2, new
+step 3                  # a step goes in: the page is real and the loop reaches it
+expect pages=2
+expect len=32
+tap 58                  # Loop Mode, latched
+expect loop=1
+cc 14 1                 # the wheel: a step a click
+expect len=33
+expect pages=3
+cc 49 127
+cc 14 1                 # Shift: a page
+cc 49 0
+expect len=49
+cc 14 127
+expect len=48
+pad 13 100              # lower rows: the last page ends after 5 steps (top of the two is 1-8)
+pad 13 0
+expect len=37
+note 20 100             # page 5 held ..
+wait 20
+note 22 100             # .. and page 7 pressed: the loop is pages 5 to 7
+note 22 0
+note 20 0
+expect la=4
+expect len=48
+expect pages=7
+expect spage=4
+step 2                  # a tap only shows
+expect spage=1
+expect la=4
+step 9                  # past the clip: shown, nothing added
+expect spage=8
+expect pages=7
+note 18 100             # a double click on page 3: that page alone
+note 18 0
+wait 60
+note 18 100
+note 18 0
+expect la=2
+expect len=16
+tap 56                  # Undo: the loop before
+expect la=4
+expect len=48
+pad 22 100              # the speeds row: 2X is its eighth pad; 1/2X its fourth
+pad 22 0
+expect speed=5
+pad 20 100
+pad 20 0
+expect speed=3
+pad 32 100              # the top row's last pad: triplet
+pad 32 0
+expect feel=1
+pad 31 100
+pad 31 0
+expect feel=0
+cc 51 127               # Back held + Loop: trim to the pages with steps (1 and 2)
+wait 20
+tap 58
+cc 51 0
+expect la=0
+expect len=32
+expect loop=1
+tap 51                  # Back leaves Loop Mode
+expect loop=0
+cc 49 127               # Shift + Step 15: double
+step 15
+cc 49 0
+expect len=64
+expect nn=4
+tap 56
+expect len=32
+expect nn=2
+# a later step sets the length by span, and toggles
+tap 62
+tap 62
+expect spage=0
+note 16 100
+wait 20
+note 19 100
+note 19 0
+wait 20
+shot 20-span
+note 16 0
+said Length: 4
+note 16 100
+wait 20
+note 19 100
+note 19 0
+note 16 0
+said Length: 1

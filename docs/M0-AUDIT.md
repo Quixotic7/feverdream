@@ -1,0 +1,458 @@
+# Feverdream M0: audit, architecture proposal and plan
+
+29 November 2026. Written against `feverdream-design/FEVERDREAM_Design_Spec_v0.1.md` (called "the spec" below).
+Status: a proposal. Nothing in sections 4 to 7 is built. No code was changed to write this.
+
+How to read the status words used throughout:
+
+| Word | Means |
+|---|---|
+| WORKS | Built, and passes an automated check (`make web-test`, 30 checks in Node, or `make test`, 5 simulator scripts) or was exercised by hand in the browser with the sound off. Nothing has been judged by ear. |
+| PARTIAL | Built, but short of what the spec asks. The gap is named. |
+| DESK ONLY | Works in the browser build and cannot work on the Move as built. |
+| ABSENT | Not built. |
+
+## 1. Summary
+
+1. There is one engine, in portable C (`core/`), and it already builds three ways: for the Move, for a headless
+   simulator, and as WebAssembly for the browser. That is the right base and nothing below asks for a rewrite of it.
+2. The browser version today **hosts** the engine (WebAssembly in the page's audio thread). The spec says the
+   browser **controls** an engine running on the Move. There is no network control layer at all: no server on the
+   Move, no protocol, no revisions. This is the largest gap.
+3. There are two separate ways of changing the project, and neither is a command layer: the Move's control code
+   (`core/ctl.c`, 46 direct writes to the model) and the browser shim (`plat/web/web.c`, 77 exported functions, 90
+   direct writes). The spec's invariant, that the web and the hardware use the same commands, is not met.
+4. Devices are not instances. A track is a fixed C struct with one slot of each kind; devices are addressed by
+   position; a parameter lock names only a parameter number of the track's sound. A lock on an effect, a mixer
+   value or a named drum pad cannot be expressed.
+5. The sound path is hard-wired: sound, then up to four effects, then fader, then three fixed returns. There is no
+   routing between tracks, no per-pad routing, no audio tracks, no audio input and no MIDI output.
+6. The sequencer is not a device with a contract. STEP and LANES are branches inside `core/seq.c`. The third,
+   TUMBLE, runs in the browser's JavaScript, is not saved, and could never run on the Move.
+7. The audio thread and the control thread share the model under one mutex. The spec forbids locks on the audio
+   thread. The mutex is held while the whole project (935 KB) is copied for each autosave.
+8. The Move build was last packaged on 25 November. Everything added since through the browser work (four-effect
+   chain, compressor, EQ, lanes, live functions, arrangement) has compiled for the simulator and never run on the
+   unit. **How much of the current engine one Move core can carry is unmeasured.**
+
+The existing `docs/ARCHITECTURE.md` (draft 6) already asks for most of what the spec asks: device instance ids,
+lock-free queues, a module interface, sequencers that write one event stream, a web process with a remote
+protocol. The code took shortcuts around it to get a playable browser build quickly. So the proposal below is
+mostly "build what both documents already agree on, in an order that keeps the browser build working".
+
+## 2. Repository map
+
+| Path | Lines | What it is | Status |
+|---|---|---|---|
+| `core/core.h` | 391 | The model, limits and every interface of the core | WORKS |
+| `core/model.c` | 578 | Clips, notes, locks, lanes, live functions, arrangement items, presets, undo (12 clip snapshots) | WORKS |
+| `core/seq.c` | 647 | Clock (1152 ticks a 16th), bar-quantized launch, per-track playheads, STEP and LANES, arrangement, a 256-event timed queue | WORKS |
+| `core/dsp.c` | 739 | SUB synth (8 voices a track), sampler and kit (12 voices), track mix, meters, scopes, sample loading | WORKS |
+| `core/synths.c` | 273 | FM, plucked string, drum synth (8 voices a track between them) | WORKS |
+| `core/fx.c` | 250 | Inserts (drive, crush, filter, compressor, EQ), returns (delay, reverb, chorus), master | WORKS |
+| `core/devices.c` | 523 | A parameter table and pages for each device: stable ids, range, curve, unit, lockable flag, words | WORKS |
+| `core/store.c` | 524 | Project as JSON, to a file or to memory; a tolerant reader | WORKS (round trip tested) |
+| `core/ctl.c`, `ui.c`, `leds.c`, `icons.c`, `gfx.c`, `say.c` | 3,600 | The Move's own interface: gestures, 128x64 screen, lights, screen-reader words | WORKS in the simulator for the earlier, smaller device model |
+| `core/app.c` | 223 | Joins the parts; the mutex; autosave | WORKS, with the lock problem above |
+| `plat/move/` | 529 | Standalone Schwung tool: owns the SPI link, one real-time audio thread on core 3, a root helper for real-time priority, a test hook over ssh | Last packaged 25 Nov; not run with the current core |
+| `plat/sim/` | 175 | Headless simulator driven by scripts of presses and turns | WORKS |
+| `plat/web/web.c` | 742 | The browser shim: 77 `w_...` functions and the demo project | WORKS, DESK ONLY |
+| `web/js/main.js` | 2,024 | The page: one canvas, redrawn each frame; session, arrange, browser, device chain, clip editor, mixer, phone layout | WORKS, DESK ONLY |
+| `web/js/worklet.js` | 147 | Runs the engine in the page's audio thread; holds TUMBLE | WORKS, DESK ONLY |
+| `web/server.mjs`, `build.mjs`, `test.mjs` | 223 | Node static server, Emscripten build, the 30 engine checks | WORKS (development tools, not for the Move) |
+| `tests/*.txt` | 5 scripts | Simulator scripts for the Move interface | WORKS |
+| `scripts/deploy.sh`, `package.sh`, `unit.sh`, `module/` | | Package and install on the Move through Schwung; start silent or at a given volume | Existed and was used on 24 to 25 Nov |
+| `docs/DESIGN.md`, `ARCHITECTURE.md`, `WEB.md`, `design/` | | The Move interface design (1,713 lines), the earlier architecture, the browser notes, the design site | DESIGN.md is current for the hardware; ARCHITECTURE.md says "nothing is built" and is out of date |
+
+Git: one repository, public remote. Almost all of the above is **untracked**: only the design documents are
+committed. A structural change with no commit to return to is a risk in itself (section 8).
+
+How the Move is taken over and given back (spec 12, "audit current takeover"): Feverdream is a Schwung standalone
+tool. Schwung's `launch-standalone.sh` stops Ableton's software, runs `module/standalone`, and starts Ableton's
+software again when the process exits. Feverdream opens the SPI device exclusively, so it cannot run beside Move.
+It changes no boot or system file. The only privileged piece is `feverdream-heal`, a setuid helper that gives one
+named thread of one named process real-time priority and does nothing else. Recovery is: leave from Setup, or kill
+the process over ssh, or power-cycle; in each case the stock software returns. The power-loss path has not been
+tested.
+
+## 3. What exists against the spec
+
+| Spec | Requirement | Status | Detail |
+|---|---|---|---|
+| 2 | Eight tracks | WORKS on the desk | `FD_NT 8`. On the Move: unmeasured |
+| 2, 4 | Track types incl. audio and MIDI | PARTIAL | Synth, sampler, kit. No audio track, no external MIDI track |
+| 2, 4 | Chain of enabled, swappable devices | PARTIAL | Fold, swap, power, reorder work in the page. Underneath it is fixed slots, not instances |
+| 4 | Device contract: type id, version, ports, instance id, typed parameters, cost | PARTIAL | Parameter tables are good and reusable. No type id, version, ports, instance id, cost, or module functions |
+| 6.1 | 16 pages x 16 steps | WORKS | 256 steps, 768 notes and 96 locks a clip |
+| 6.1 | Notes, length, velocity, ratchet, micro timing, slide | WORKS | Notes are events on steps with a micro offset |
+| 6.1 | Conditions, chance | WORKS | 44 conditions (ratios, fill, previous, neighbour, first) and a percent |
+| 6.1 | Directions, per-clip rate | WORKS | Forward, reverse, pendulum, random; 8 rates and a triplet feel |
+| 6.1 | Step maths (jump, skip, repeat, branch) | PARTIAL | Ten step functions with an amount. A loop guard of 64 steps a block exists. No conditional branch |
+| 6.1 | Creation tools (Euclid, rotate, randomize ...) | PARTIAL | Euclid exists for lanes only; clip double and clear. Rotate, shift, reverse, invert, density are absent |
+| 6.2 | Drum lanes with own length, rate, direction | PARTIAL | Works and stays in phase. Chance and ratchet are shared by step number; conditions, functions and micro timing are not followed on a lane with its own playhead. Length goes to 64, the spec says 16 |
+| 6.3 | Physics sequencer | DESK ONLY | TUMBLE is JavaScript in the page. Not saved, not deterministic, not in the engine |
+| 6.4 | Sequencer host lifecycle | ABSENT | No contract; see section 4.5 |
+| 7 | One shared lock system on any device parameter | PARTIAL | A lock is `{step, parameter number, value}` and reaches only the track's sound. No device or pad in the address |
+| 7 | Precedence, slide, copy and paste of locks | PARTIAL | Locks are absolute and per voice. Step copy carries them on the Move side. No stated precedence |
+| 8 | Drum Rack, 16 pads, sampler or synth each | PARTIAL | Works as a device with a pad grid. One bank. No choke groups, pad mute or solo, or velocity curve |
+| 8 | Per-pad routing to insert entry points and sends | ABSENT | Every pad enters before the first effect and shares the track's sends |
+| 9 | Typed routing, two returns, matrix view | ABSENT | Fixed path. Three fixed returns, not two swappable ones |
+| 10 | Tier A instruments | PARTIAL | Drum sampler, drum synth, sampler, drum rack exist. No MIDI output device, no loop player |
+| 10 | Initial effects | PARTIAL | Filter, EQ, drive, crush, compressor, chorus, delay, reverb exist. No pulse gate. Delay, reverb and chorus exist only as returns |
+| 11 | Web layout | WORKS, DESK ONLY | Session, arrange, browser, devices, clip editor, mixer, resizable. No routing view |
+| 11 | Per-sequencer clip editors | PARTIAL | Step grid and piano roll, lane editor, and the Tumble picture all exist, switched by `if`, not by a registry |
+| 12 | Engine on the Move at 44.1 kHz | PARTIAL | The host exists (blocks of 128 frames, 2.9 ms). Current core not run on it |
+| 12 | Web served from the Move, control API | ABSENT | |
+| 12 | Hardware modes | PARTIAL | Note and Session modes, a four-device chain, step edit, locks, mixer, in the simulator |
+| 13 | Real-time safety | PARTIAL | No allocation or file access on the audio thread. One mutex shared with control |
+| 13 | Resource meter and limits | PARTIAL | The page shows CPU of the browser's audio thread and a voice count. No budget, no refusal |
+| 14 | Versioned project, schema migration, unknown-device preservation | PARTIAL | One version number. Unknown fields are dropped, not kept. No ids. Loaded sample files are not in the project |
+| 14 | Commands, revisions, snapshots, deltas, reconnect | ABSENT | The page polls a 176-number state block and several byte tables 30 times a second |
+
+## 4. Conflicts
+
+**Between the code and the spec**
+
+1. *Where the engine runs.* Covered in the summary. Resolved by section 5.1.
+2. *Sequencing in browser JavaScript* (TUMBLE). Breaks the spec's critical invariant. Resolved by 5.5.
+3. *Three returns* (delay, reverb, chorus) against the spec's confirmed two. Decision 3 in section 6.
+4. *Four insert slots* against the spec's proposed two for the Move. Not a real conflict: make it a profile number.
+5. *One clip payload shared by STEP and LANES* against "each sequencer owns its clip data". Decision 5.
+6. *Hidden state in the shim.* `w_lockstep` sets "the step being locked" as a global that later `w_set` calls
+   depend on, and `w_mark` sets "the clip to snapshot". With two clients (web and hardware) these would collide.
+   Commands must carry everything they need.
+7. *The look.* The spec proposes a background colour for each zone (violet browser, amber clip editor, teal
+   devices). The page was restyled yesterday to your navy and neon reference. The spec marks its colours as
+   adjustable, so I have left the page alone. Decision 6.
+
+**Between the existing documents and the spec**
+
+1. `ARCHITECTURE.md` section 12 builds the hardware interface first and the web last. The spec reverses that. The
+   spec wins; the hardware interface that exists is kept compiling and tested but gets no new features until M6.
+2. `ARCHITECTURE.md` has seven track types and Lua-scripted sequencers. The spec has three track classes and does
+   not mention scripting. Neither blocks the other; scripting stays a later option the sequencer contract allows.
+3. `ARCHITECTURE.md` puts conditions and chance on the note; the code and the spec put them on the step (trig).
+   The code stays as it is.
+
+**Inside the code**
+
+1. `ctl.c` and `web.c` each implement the same edits (toggle a note, set a lock, launch) separately, with separate
+   undo handling. They will drift. Resolved by 5.2.
+2. The device ids are not contiguous (effects 3 and 4 were appended as ids 10 and 11), with macros to convert.
+   Goes away with instance ids.
+
+## 5. Proposed architecture
+
+```
+   browser page            Move surface             test scripts
+   (web/js)                (core/ctl.c)             (sim, Node)
+       |                        |                        |
+       | commands               | commands               | commands
+       v                        v                        v
+  +-----------------------------------------------------------------+
+  | transport: in-page (WASM)  |  WebSocket  |  direct call          |
+  +-----------------------------------------------------------------+
+  | core/cmd      the only code that changes the project; undo;     |
+  |               words for the screen reader; revision counter      |
+  +-----------------------------------------------------------------+
+  | core/model    project, tracks, clips, device instances, routes   |
+  | core/registry device types: parameters, ports, cost, functions   |
+  +-----------------------------------------------------------------+
+  |        plan: compiled off the audio thread, swapped at a block   |
+  +---------------------------+-------------------------------------+
+  | sequencer host            | graph: sources, inserts, pads,       |
+  | devices emit timed events | buses, master                        |
+  +---------------------------+-------------------------------------+
+  | plat/move (SPI, real time)   plat/web (WASM)   plat/sim (desk)   |
+  +-----------------------------------------------------------------+
+```
+
+### 5.1 One protocol, two transports
+
+The page talks to an `Engine` object with three operations: send a command, receive state, receive telemetry.
+Behind it is one of two transports carrying **the same bytes**:
+
+| Transport | Engine runs | Use |
+|---|---|---|
+| WebSocket to `feverdream-host` | on the Move (or a headless desk host) | the product |
+| Messages to the page's audio thread | in the browser, as WebAssembly | the desk harness the spec's section 3 allows; always labelled on screen as "ENGINE: THIS BROWSER" |
+
+Keeping the in-browser engine is the main way this plan preserves working functionality: every later milestone
+can be developed and tested on the desk, in Node, without the unit, and the page stays usable with no Move at all.
+The cost is discipline: no feature may exist in one transport only.
+
+Messages from the engine:
+
+| Message | Carries | Rate |
+|---|---|---|
+| `hello` | protocol version, the command table, the device catalog (every type's parameters, pages, ports, cost class, editor id), limits of this profile | once |
+| `snapshot` | the whole project in the project file's own format, and its revision | on connect, on load, on a revision gap |
+| `delta` | one changed object (a clip, a device instance, a track's mix, a route) in the same format, with the new revision | per command |
+| `ack` | the sender's sequence number, the revision, or an error with words | per command |
+| `telemetry` | binary: transport position, each track's playhead, meter and queued clip, live values of the device in focus, load and voice counts; scopes and waveforms on subscription | 20 to 30 a second |
+
+The page keeps no state of its own that matters: on reconnect it sends its last revision and gets a snapshot if it
+is behind. Two clients need no merging: the engine applies commands in the order they arrive and tells everyone.
+
+*Why object-sized deltas and not field-sized ones:* a clip is at most 7 KB, edits arrive at human speed, and
+re-sending the object reuses the project writer that already exists. Knob drags are the exception: they are
+coalesced by the sender and answered with a single value.
+
+### 5.2 The command layer
+
+A command is one fixed record, the same in C, in WebAssembly and on the wire:
+
+```c
+typedef struct {
+    uint16_t op;        /* from core/cmd.def: a stable number, never reused */
+    uint16_t flags;     /* starts or ends a gesture (undo grouping); may be coalesced */
+    uint32_t seq;       /* the sender's count, echoed in the ack */
+    uint32_t target;    /* an object id: track, clip, device instance, pad, route */
+    int32_t  a, b, c;   /* step, pitch, parameter id, index */
+    float    v;
+} fd_cmd;               /* a few ops carry a blob after it: a name, a project, a sample */
+```
+
+`core/cmd.def` is one table (name, argument meanings, undo scope, words). From it come the C dispatcher, the
+table sent in `hello`, the JavaScript encoder, and the documentation. `fd_cmd_apply()` becomes the only function
+that changes the project. Undo moves inside it, and so do the screen reader's words, which gives every change
+words by construction (your rule that every change is spoken).
+
+The 77 `w_...` functions map onto roughly 45 commands. The read-only ones (`w_state`, `w_steps`, `w_roll` ...) are
+replaced by snapshot, delta and telemetry.
+
+### 5.3 Ids
+
+Tracks, clips, device instances, pads and routes get a 32-bit id from a counter saved in the project. An id is
+given once and never reused. *Why not UUID strings as the spec's sketch suggests:* a fixed-size number can live in
+a lock and cross to the audio thread; uniqueness matters only inside one project. The project itself gets a random
+64-bit id. Locks, routes and the page's selection all name ids, never positions.
+
+### 5.4 Device registry and instances
+
+```c
+typedef struct fd_devtype {
+    uint16_t type_id;  uint8_t version, category;     /* SEQ, INSTRUMENT, AUDIO_FX, MIDI_FX, UTILITY */
+    const char *name, *say;
+    const fd_param *par; int npar;                     /* today's tables, unchanged */
+    const fd_page *page; int npage;
+    uint8_t ev_in, ev_out, audio_in, audio_out;        /* ports */
+    uint8_t cost_class, voices;  uint32_t state_bytes;
+    void (*init)(void *st, const float *p);
+    void (*event)(void *st, const fd_ev *e, const float *p);
+    void (*render)(void *st, const float *p, fd_buf *io, int n);
+    void (*reset)(void *st);                           /* bypass, swap: no hanging notes or tails */
+    const fd_seqops *seq;                              /* only for sequencers: 5.5 */
+    const char *editor;                                /* which clip editor or custom panel the page uses */
+} fd_devtype;
+
+typedef struct { uint32_t id; uint16_t type; uint8_t version, enabled; float p[FD_NPAR]; void *state; } fd_inst;
+```
+
+A track becomes typed slots holding instance ids: one sequencer, one source, N inserts, the mix. Slots, not a
+free graph, are what stop a sequencer landing after an audio effect; the free graph is between tracks (5.6).
+
+This is brought in without rewriting the sound code:
+
+1. First the registry describes the devices that exist and points at today's functions through small adapters.
+   Ids, locks, the catalog and the generic page panel can all be built on that.
+2. Then each device's per-track static state (`SYN[track]`, `EV[track][voice]`, `INS[track][slot]`) moves into its
+   instance's state block, one device at a time, each checked against a recorded render. That is what later lets
+   the same device sit on a pad, on a return, or twice on one track.
+
+A lock becomes `{step, instance id, parameter id, value}`. Old projects' locks are pointed at their track's source
+on load. A lock whose instance is gone is kept and shown as unresolved, never retargeted.
+
+Proposed precedence, lowest to highest: preset value, hand-set value, (later) automation, (later) modulation, lock.
+A lock is absolute. On a per-voice parameter it lasts for the voice it starts, as now. On a shared parameter (an
+effect, a send, a mix value) it holds until the track's next trig, which restores the set value unless it carries
+its own lock. That is Elektron's rule.
+
+The Drum Rack becomes a container: 16 pads a bank, each pad an instance (drum sampler or drum synth) with level,
+pan, choke group, an **entry point** and two send levels. The rack renders its pads into one stereo buffer per
+entry point (before insert 1, between, after the last) and adds to the send buses itself. The track's chain mixes
+each buffer in at its point. Different pads take different paths through the same effects with no extra effect
+instances, which is what the spec asks for first.
+
+### 5.5 Sequencer contract
+
+```c
+typedef struct fd_seqops {
+    uint16_t clip_schema;  uint32_t clip_bytes, run_bytes;
+    void (*clip_init)(void *clip);
+    void (*launch)(void *run, const void *clip, const fd_seqctx *x);         /* reset rules, seed */
+    void (*advance)(void *run, const void *clip, const fd_seqctx *x,
+                    int64_t t0, int64_t t1, fd_evsink *out);                 /* events with ticks in [t0, t1) */
+    int  (*edit)(void *clip, const fd_cmd *c);                               /* its own clip commands */
+    void (*save)(const void *clip, fd_writer *w);
+    int  (*load)(void *clip, fd_reader *r, int version);
+    int  (*convert)(uint16_t from_schema, const void *from, void *to, char *lost, int cap);   /* optional */
+    void (*view)(const void *run, const void *clip, fd_view *v);             /* playheads for the editor */
+} fd_seqops;
+```
+
+An event is `{tick, kind, instance id, a, b, value, length, flags}`: note on, note off, pad trigger, parameter,
+and a bounded set of transport actions. The queue and its `push()` in `seq.c` are already nearly this. The **host**
+owns note-offs: it records every note it delivered and ends them on stop, launch, mute, bypass and swap, so a
+sequencer cannot leave a note hanging whatever it does. The host also caps events per block per track.
+
+A clip becomes a common header (id, name, colour, launch settings, seed) and a payload tagged with a schema id.
+When a track's sequencer is swapped, payloads of other schemas stay in the clip, parked. Unknown schemas from a
+newer file are kept as opaque text and written back unchanged.
+
+- **STEP** is today's `do_step` and `sched` moved behind `advance`, unchanged in behaviour.
+- **LANES** is today's `lanes_run`, extended so a lane with its own playhead has its own conditions and chance.
+- **TUMBLE** is ported from JavaScript to C (about 40 lines of physics) with a seed and a fixed time step. It is
+  the first non-step device and the proof that the contract does not assume steps. Twelve bodies cost almost
+  nothing, so it runs inside `advance`; the contract also allows a sequencer to be filled ahead of time from
+  another thread for heavier simulations later.
+
+### 5.6 Routing
+
+Every track has four ports: events in, events out (after its sequencer), audio in, audio out. The project has
+ports for the master, Send A, Send B, and later audio input and MIDI out. A route is
+`{id, source port, destination port, gain, tap (pre or post fader)}`. Adding a route is a command that is refused,
+with words, if the types differ or it would close a loop. The valid graph is compiled on the control thread into a
+**plan**: the order to render tracks in, which buffers feed which, which instance pointers to call. The audio
+thread picks up a new plan at a block boundary and hands the old one back to be freed.
+
+The returns become two buses, each with one effect slot from the registry, so delay, reverb and chorus turn into
+ordinary effects that can also be inserts.
+
+### 5.7 Threads
+
+Proposed in two stages, because the second is only worth doing once the plan (5.6) exists:
+
+1. **With M1:** all changes go through `fd_cmd_apply`, still under today's mutex, with the two long holds removed
+   (the autosave copy becomes per-object and incremental).
+2. **With M3:** the audio thread reads only the plan, instance parameter blocks and immutable clip payloads. An
+   edit copies the one clip it touches (7 KB) on the control thread and swaps a pointer; notes and parameter
+   changes cross in a bounded queue. The mutex leaves the audio path.
+
+### 5.8 The page
+
+`main.js` stays a canvas drawn every frame; no framework is added. Three seams are cut into it:
+
+1. `engine.js`: the transport of 5.1. The page stops calling `w_...` functions.
+2. A panel registry keyed by device type. A type with no custom panel gets a generated one (its pages as rows of
+   knobs with its parameter pictures). Today's `drawSub`, `drawFM` and the rest become the custom panels. A new
+   device therefore works in the page on the day it exists and gets its own animated picture when one is drawn.
+3. An editor registry keyed by the sequencer's `editor` name, inside one shared editor shell.
+
+### 5.9 The Move host
+
+A low-priority thread in `feverdream-host` serves the page's files over HTTP and the protocol over a WebSocket
+(a small server written here: no third-party library, so no licence question). It only reads and writes the
+command and state queues; it never touches engine memory. The same code runs in a headless desk host
+(`plat/sim` plus the socket) so the protocol can be developed without the unit.
+
+## 6. Tradeoffs that need your decision
+
+| # | Decision | Options | My recommendation and why |
+|---|---|---|---|
+| 1 | The in-browser engine | Keep it as a labelled desk harness / remove it so there is only the Move's | **Keep.** It is the only place most work can be tested without the unit, and the spec allows it. The cost is that every feature must work over both transports |
+| 2 | When the Move starts hosting | Right after the protocol (M2a) / after devices and sequencers are restructured | **Right after.** It proves the central invariant early and gives the first real CPU numbers, which decide voice counts and effect limits for everything after. It is also the first step that needs your Move |
+| 3 | Returns | Two swappable buses as the spec confirms / keep three fixed | **Two.** The demo is re-voiced. An old project that uses the third send gets its chorus as an insert and a message saying so |
+| 4 | Web server on the Move | A thread in the host / a second process as `ARCHITECTURE.md` says | **A thread first.** One binary, one launch contract. Written so that moving it to a process later is mechanical. The cost: a crash in it stops the sound |
+| 5 | STEP and LANES clip data | Stay one shared payload / separate payloads with a converter | **Shared.** Swapping between them loses nothing today. Both declare the same schema; other sequencers get their own |
+| 6 | The look | Keep yesterday's navy and neon / adopt the spec's zone colours | **Keep**, and make the zone colours design tokens so they can be tried in one place |
+| 7 | Wire format | Fixed binary records from one table / JSON commands | **Binary records.** The same bytes in C, WebAssembly and the socket; no JSON parsing between a knob and the engine. The cost: unreadable in the browser's network tab, so the page gets a command log |
+
+## 7. Foundational changes, most important first
+
+1. **A command layer with revisions** (5.2). Everything else hangs from it: the network, two clients, undo, the
+   hardware port.
+2. **Ids and device instances** (5.3, 5.4). Without them locks, routing and the catalog cannot be right.
+3. **The engine hosted on the Move behind the protocol** (5.1, 5.9), with measurement built in.
+4. **The sequencer contract and TUMBLE in the engine** (5.5).
+5. **Pad routing, two buses, the routing graph and the plan** (5.4, 5.6).
+6. **The mutex off the audio thread** (5.7).
+7. **Project format 2**: ids, instances with type and version, parameters by id, payloads by schema, an asset
+   table, unknown data preserved. Format 1 stays readable for ever through one migration function.
+
+## 8. Plan
+
+Numbered after the spec's milestones. Complexity is relative size (S, M, L), not a promise of time. Every
+milestone keeps `make test` and `make web-test` passing and the page usable.
+
+| Step | Builds | Depends on | Size |
+|---|---|---|---|
+| M0b | Safety net: commit the tree; a recorded-render check; a block-time benchmark | your go-ahead to commit | S |
+| M1 | Commands, revisions, snapshot, delta, telemetry, `engine.js`; the page off the `w_...` calls | M0b | L |
+| M2a | The protocol over a socket: desk host, then the Move serving the page | M1; your Move | M |
+| M2b | Registry, instance ids, locks on any parameter, generated panels, project format 2 | M1 | L |
+| M2c | Sequencer contract; STEP and LANES behind it; TUMBLE in C; step tools (Euclid, rotate, shift, reverse, invert, density) | M2b | L |
+| M3a | Drum Rack as a container: pad instances, choke, entry points, pad sends | M2b | M |
+| M3b | Two buses, typed routes, validation, the plan, routing matrix in the page; mutex off the audio thread | M2b, M3a | L |
+| M4 | Audio tracks and a loop player, audio input, MIDI out track, pulse gate, delay and reverb as inserts, presets and kits as files, samples in the project | M3b | L |
+| M5 | Resource manager and meter, voice budget, stress and power-loss tests, a larger generative sequencer | M2a, M3b | M |
+| M6 | The Move's interface on commands and the registry: modes, pages from the catalog, pad banks | all above | L |
+
+**M0b. Safety net.**
+Acceptance: the tree is committed. `make golden` renders the demo for 16 bars and compares it with a stored
+recording within a small tolerance; it fails when I deliberately change a filter coefficient. `fd-bench` renders
+fixed worst-case sessions offline and prints the median, 99th percentile and longest block time.
+Hardware: `fd-bench` is built for the Move too and run over ssh, so there is a CPU figure before anything changes.
+
+**M1. Commands and state.**
+Acceptance: (1) the 30 web checks pass, rewritten to send commands; (2) a recorded command log replayed into a
+fresh engine produces a byte-identical project file; (3) discarding all page state and rebuilding it from a
+snapshot shows the same screen; (4) two clients on one engine see each other's edits; (5) the recorded render is
+unchanged; (6) no command depends on an earlier command's hidden state.
+Hardware: the snapshot and delta writers run on the control thread only. Telemetry is a fixed-size block filled on
+the audio thread with no allocation. The autosave no longer copies 935 KB under the lock.
+
+**M2a. The Move hosts.**
+Acceptance (spec tests 1 and 8): the page served from the Move plays the demo through the Move's output; closing
+the browser changes nothing; reopening shows the true state; with Wi-Fi off the Move keeps playing. A banner names
+which engine the page is connected to.
+Hardware: the server thread is kept off core 3. Measured and written down: late blocks over 30 minutes of the
+demo, with a client connected, and during a sample upload. Flush-to-zero for tiny floating-point values is set on
+the audio thread if it is not already. Open: which ports Schwung uses, and how the page is protected on a LAN
+(I propose a pairing code shown on the Move's screen).
+
+**M2b. Instances and locks.**
+Acceptance (spec test 3): lock a drum pad's pitch and a filter's cutoff on one step, reorder another effect, save,
+reload, and both locks still play. Removing the filter shows its lock as unresolved; undo brings both back. A
+device type added to the registry with no page code appears in the browser list and gets a working panel. A
+format 1 project loads and renders as before.
+Hardware: instance state comes from a fixed pool sized by the profile; nothing is allocated when a device is added
+while playing. Each type records a cost class from `fd-bench`.
+
+**M2c. Sequencers.**
+Acceptance (spec tests 2, 5, 6): swap STEP to TUMBLE and back with clips intact; kick 16 steps, hat 7 at double
+rate and snare 13 at half rate stay correct for 10 minutes of offline render, checked by counting onsets; random
+jump patterns and 100% ratchets never exceed the event cap or stall a block; stop, mute, swap and bypass each
+leave zero sounding voices. TUMBLE with a fixed seed renders the same twice.
+Hardware: a per-track cap on events a block; `advance` for every sequencer is bounded by construction.
+
+**M3a and M3b. Drum Rack routing and the graph.**
+Acceptance (spec tests 4, 7): kick before insert 1, snare between, hat after, clap to Send A; an offline render
+with a distortion on insert 1 and a filter on insert 2 shows each pad's signal took its own path and nothing is
+doubled (checked by nulling against a reference). A MIDI-to-audio route and a loop are refused with a sentence
+and the sound carries on. Route changes while playing do not click above a set threshold.
+Hardware: the plan swap is one pointer at a block boundary. The number of buffers is fixed by the profile.
+
+**M4, M5, M6** follow the spec's exits. M5 adopts the spec's proposed gate: 99th-percentile block time under 70%
+of 2.9 ms and no late blocks in a long run, on the Move, for a named set of sessions.
+
+## 9. Risks
+
+| Risk | Likelihood | Effect | What reduces it |
+|---|---|---|---|
+| One Move core cannot carry eight tracks of the current engine | Unknown | Limits on voices or effects; or tracks spread over cores | Measure in M0b and M2a, before the device work fixes the limits |
+| Nothing is committed | Certain today | A bad refactor cannot be undone | M0b, first |
+| Nothing has been heard | Certain today | Sound faults survive every numeric check | You listen at M0b; recorded renders catch later changes, not existing faults |
+| The page and the engine drift during the move to commands | Medium | Features that work in one transport only | The Node checks drive the engine only through commands from M1 on |
+| Network or server work disturbs the audio thread | Medium | Late blocks when a browser connects or uploads | Server off core 3; measured in M2a; a separate process remains possible |
+| Converting static per-track state to instances changes the sound | Medium | Subtle regressions | One device at a time against the recorded render |
+| The hardware interface rots while frozen | Medium | M6 is larger than planned | Its five simulator scripts stay in `make test` throughout |
+| Schwung or Move firmware changes the SPI or launch contract | Low | The host stops starting | The host is small and follows Schwung's published layout; recovery never depends on Feverdream |
+
+## 10. Open decisions carried from the spec
+
+Left open, not answered here: the number of Drum Rack banks and the 32-pad layout; whether a track may hold two
+sequencers; what a sequencer means on an audio track; what happens when a sequencer is swapped while playing (I
+propose: at the next bar, with all notes ended); polyphony and voice priorities; pre or post fader as the send
+default (I propose post); route locks; feedback loops; which third-party DSP to reuse and its licences; Live
+import and export; the repository's own licence.

@@ -1,0 +1,391 @@
+/* Feverdream's core, phase 1: the model, the parameter tables, the sound, the sequencer, the control layer, the
+ * screen, the lights and the words. Portable C, no operating system below app.c (docs/ARCHITECTURE.md 2).
+ *
+ * Two contexts (app.c): the audio thread runs q_process; the control thread runs everything else. One mutex with
+ * priority inheritance keeps them apart for now; nothing done under it allocates, logs or touches a file.
+ * ARCHITECTURE.md 3 asks for lock-free queues and a playable copy instead: that is still to do. */
+#ifndef FD_CORE_H
+#define FD_CORE_H
+
+#include <stdint.h>
+#include "gfx.h"
+
+#define FD_VERSION "0.1.0"
+#define FD_NT 8                 /* tracks */
+#define FD_NC 16                /* clips a track, which is also the scenes */
+#define FD_NPAGE 16             /* pages a clip, of 16 steps */
+#define FD_NS 256
+#define FD_NN 768               /* notes a clip */
+#define FD_NL 96                /* parameter locks a clip */
+#define FD_CHORD 8              /* notes a step */
+#define FD_SR 44100
+#define FD_STEP 1152            /* master ticks in a 16th note: every speed and the triplet feel divide it whole */
+#define FD_BAR (16 * FD_STEP)
+#define FD_SUB 24               /* a note's length is counted in 24ths of its clip's step */
+#define FD_MICRO 48             /* master ticks in one micro unit: 1/384 of a whole note */
+#define FD_HOLD_MS 300u         /* the hold window, and .. */
+#define FD_DOUBLE_MS 300u       /* .. the double-click window (docs/DESIGN.md 1.1): the only copies */
+
+/* ------------------------------------------------------------------ the surface (schwung docs/API.md) */
+enum { N_KNOB_TOUCH0 = 0, N_VOL_TOUCH = 8, N_JOG_TOUCH = 9, N_STEP0 = 16, N_PAD0 = 68 };
+enum { CC_JOG_CLICK = 3, CC_JOG = 14, CC_STEP_ICON0 = 16, CC_TRACK4 = 40, CC_TRACK1 = 43, CC_SHIFT = 49, CC_MODE = 50,
+       CC_BACK = 51, CC_CAPTURE = 52, CC_MINUS = 54, CC_PLUS = 55, CC_UNDO = 56, CC_LOOP = 58, CC_COPY = 60,
+       CC_LEFT = 62, CC_RIGHT = 63, CC_KNOB1 = 71, CC_VOLUME = 79, CC_PLAY = 85, CC_REC = 86, CC_MUTE = 88,
+       CC_SAMPLE = 118, CC_DELETE = 119 };
+/* the LED palette's entries used (schwung src/shared/constants.mjs) */
+enum { C_OFF = 0, C_DGREY = 124, C_GREY = 119, C_LGREY = 118, C_WHITE = 120, C_GREEN = 126, C_DGREEN = 85,
+       C_RED = 127, C_DRED = 65, C_BLUE = 125, C_DBLUE = 97, C_AMBER = 38, C_PINK = 25 };
+
+/* ------------------------------------------------------------------ parameters (ARCHITECTURE.md 4) */
+enum { K_CONT, K_INT, K_CHOICE, K_TOGGLE };
+enum { CV_LIN, CV_EXP, CV_BI, CV_GAIN };
+enum { U_NONE, U_HZ, U_MS, U_DB, U_PCT, U_SEMI, U_STEPS, U_CENT, U_BPM, U_LEN, U_MICRO, U_COND, U_PAN, U_X };
+/* each parameter's icon (core/icons.c, docs/DESIGN.md 3.1): what it does, drawn */
+enum { PIC_BAR, PIC_CUTOFF, PIC_RES, PIC_ENVAMT, PIC_KEYTRK, PIC_FA, PIC_FD, PIC_FS, PIC_FR, PIC_AA, PIC_AD, PIC_AS,
+       PIC_AR, PIC_WAVE1, PIC_WAVE2, PIC_LWAVE, PIC_OCT2, PIC_OCTAVE, PIC_DETUNE, PIC_OSCMIX, PIC_SUB, PIC_NOISE,
+       PIC_GLIDE, PIC_VEL, PIC_LEVEL, PIC_LRATE, PIC_LPITCH, PIC_LCUT, PIC_PW, PIC_START, PIC_SLEN, PIC_TUNE, PIC_PAN,
+       PIC_MODE, PIC_REV, PIC_LAYOUT, PIC_KEY, PIC_SCALE, PIC_MICRO, PIC_RATCH, PIC_CHANCE, PIC_COND, PIC_FUNC,
+       PIC_AMOUNT, PIC_LENGTH, PIC_SLIDE, PIC_SPEED, PIC_FEEL, PIC_LOOPLEN, PIC_DIR, PIC_MIXLEVEL, PIC_SEND1,
+       PIC_SEND2, PIC_SEND3, PIC_N };
+enum { PF_LOCK = 1 };
+
+typedef struct {
+    uint8_t id;                 /* stable: saved in projects and locks */
+    const char *name;           /* "Filter Frequency": what is said */
+    const char *label;          /* "CUTOFF": at most ten characters, one large line */
+    uint8_t kind;
+    float min, max, def;        /* K_CONT: the value is kept 0..1 and min..max is what it means; def is 0..1 */
+    uint8_t curve, unit, picto, flags;
+    const char *const *choices;
+} fd_param;
+
+typedef struct { const char *name; uint8_t n; uint8_t ids[8]; } fd_page;
+typedef struct {
+    const char *name;           /* "SUB" */
+    const char *say;            /* "Sub synth" */
+    const fd_param *par;
+    int npar;
+    const fd_page *page;
+    int npage;
+    int front;                  /* it has a front item before its pages */
+} fd_dev;
+
+enum { DV_PADS, DV_SEQ, DV_SOUND, DV_MIX, DV_N };
+/* past the chain the Move walks: a track's two insert effects, then the three returns and the master, which are the
+ * project's and answer for any track. The page shows these; the Move's screen does not yet. */
+enum { DV_INS1 = DV_N, DV_INS2, DV_DELAY, DV_REVERB, DV_CHORUS, DV_MASTER, DV_INS3, DV_INS4, DV_ALL };
+/* a track's effects are a chain of up to FD_NINS, kept packed from the front; these turn a device id into a place in
+ * it and back (-1: not an effect) */
+#define DV_INS_SLOT(dv) ((dv) == DV_INS1 ? 0 : (dv) == DV_INS2 ? 1 : (dv) == DV_INS3 ? 2 : (dv) == DV_INS4 ? 3 : -1)
+#define DV_OF_SLOT(s) ((s) < 2 ? DV_INS1 + (s) : DV_INS3 + (s) - 2)
+
+/* the temporary synth's parameters */
+enum { SY_WAVE1, SY_WAVE2, SY_OCT2, SY_DETUNE, SY_MIX, SY_SUB, SY_NOISE, SY_GLIDE, SY_CUT, SY_RES, SY_ENV, SY_KEY,
+       SY_FA, SY_FD, SY_FS, SY_FR, SY_AA, SY_AD, SY_AS, SY_AR, SY_VEL, SY_LEVEL, SY_LRATE, SY_LWAVE, SY_LPITCH,
+       SY_LCUT, SY_PW, SY_NP };
+/* the temporary sampler's, a set for each of its 16 pads */
+enum { SM_START, SM_LEN, SM_TUNE, SM_ATT, SM_DEC, SM_CUT, SM_PAN, SM_LEVEL, SM_MODE, SM_REV, SM_NP };
+enum { PD_LAYOUT, PD_ROOT, PD_SCALE, PD_OCT, PD_NP };
+enum { TG_MICRO, TG_RATCH, TG_CHANCE, TG_COND, TG_FUNC, TG_AMOUNT, TG_LENGTH, TG_SLIDE, CL_SPEED, CL_FEEL, CL_LEN,
+       CL_DIR, SQ_NP };
+enum { MX_LEVEL, MX_PAN, MX_S1, MX_S2, MX_S3, MX_NP };
+/* the starter sounds. A synth track's engine chooses which of these its values (fd_track.synth) mean */
+enum { EN_SUB, EN_FM, EN_PLUCK, EN_N };
+enum { FM_RATIO, FM_FINE, FM_INDEX, FM_FB, FM_IENV, FM_IDEC, FM_ISUS, FM_RATIO2, FM_INDEX2, FM_VELIDX, FM_AA, FM_AD, FM_AS,
+       FM_AR, FM_VEL, FM_LEVEL, FM_LRATE, FM_LPITCH, FM_NP };
+enum { PL_TONE, PL_DAMP, PL_DECAY, PL_POS, PL_UNISON, PL_DETUNE, PL_RELEASE, PL_DRIVE, PL_VEL, PL_LEVEL, PL_NP };
+/* a kit pad holds a sample or a drum synth; the drum synth's pitch is its own, whatever pad it is on */
+enum { SRC_SAMPLE, SRC_DRUM };
+enum { DR_WAVE, DR_PITCH, DR_SWEEP, DR_SWEEPT, DR_DECAY, DR_NOISE, DR_NDECAY, DR_NTONE, DR_DRIVE, DR_PAN, DR_LEVEL, DR_NP };
+/* effects: two inserts a track, each of a kind with up to four values; three returns and the master for the project */
+enum { IN_NONE, IN_DRIVE, IN_CRUSH, IN_FILTER, IN_COMP, IN_EQ, IN_N };
+enum { OFF_SEQ = 1, OFF_SOUND = 2, OFF_INS = 4 };
+#define FD_NINS 4
+#define FD_INSP 4
+enum { FX_DL_TIME, FX_DL_FB, FX_DL_TONE, FX_DL_WIDTH, FX_DL_LEVEL, FX_RV_SIZE, FX_RV_DECAY, FX_RV_DAMP, FX_RV_PRE,
+       FX_RV_LEVEL, FX_CH_RATE, FX_CH_DEPTH, FX_CH_LEVEL, FX_MS_DRIVE, FX_MS_GLUE, FX_NP };
+extern const char *const FD_ENGINE_NAME[EN_N];
+extern const char *const FD_INSERT_NAME[IN_N];
+#define FD_NPAR 32              /* the most parameters a sound has (the size of a voice's own copy) */
+
+enum { FN_NONE, FN_RESTART, FN_REVERSE, FN_FORWARD, FN_FLIP, FN_RANDOM, FN_RNDFN, FN_LEAP, FN_JUMP, FN_JUMPPG,
+       FN_REPEAT, FN_N };
+#define FD_NCOND 44             /* none, 1:2 .. 8:8, FILL, !FILL, PRE, !PRE, NEI, !NEI, 1ST, !1ST */
+enum { CD_FILL = 36, CD_NFILL, CD_PRE, CD_NPRE, CD_NEI, CD_NNEI, CD_1ST, CD_N1ST };
+enum { DIR_FWD, DIR_REV, DIR_PEND, DIR_RND, DIR_N };
+#define FD_NSPEED 8
+extern const int FD_SPEED_TICKS[FD_NSPEED];             /* master ticks a step at each speed */
+extern const char *const FD_SPEED_NAME[FD_NSPEED];
+extern const char *const FD_SPEED_SAY[FD_NSPEED];
+extern const char *const FD_FUNC_NAME[FN_N];
+extern const char *const FD_DIR_NAME[DIR_N];
+#define FD_NSCALE 12
+extern const char *const FD_SCALE_NAME[FD_NSCALE];
+extern const char *const FD_NOTE_NAME[12];
+
+/* ------------------------------------------------------------------ the model (ARCHITECTURE.md 5) */
+enum { TY_SYNTH, TY_SAMPLER, TY_KIT, TY_N };
+enum { LY_INKEY, LY_CHROM, LY_KEYS, LY_N };
+extern const char *const FD_TYPE_NAME[TY_N];
+extern const char *const FD_LAYOUT_NAME[LY_N];
+
+typedef struct { uint8_t step; int8_t micro; uint8_t pitch, vel; uint16_t len; } fd_note;
+enum { TF_SLIDE = 1, TF_MUTE = 2 };
+typedef struct { uint8_t chance, cond, ratch, func; int8_t amt; uint8_t flags; } fd_trig;
+typedef struct { uint8_t step, param; float v; } fd_lock;
+/* A kit's lanes. A lane is one pad's row of a clip. Under the LANES sequencer a lane may keep its own length, rate
+ * and direction, and then runs on its own playhead beside the clip's: 0 in a field means "the clip's". */
+#define FD_NLANE 16
+#define FD_LANE_MAX 64
+typedef struct { uint8_t len, speed, dir; } fd_lane;    /* len 1..FD_LANE_MAX; speed and dir are one more than the value */
+enum { SQ_STEP, SQ_LANES, SQ_N };
+/* A clip's live functions: a chain that changes its notes as they are played, in order, each by an amount. The notes
+ * stay as they were written; switch a function off or take it out and they play as written again. */
+#define FD_NFN 6
+enum { LF_NONE, LF_QUANT, LF_STRUM, LF_HUMAN, LF_SWING, LF_TRANS, LF_VEL, LF_LEN, LF_N };
+typedef struct { uint8_t kind, off; int16_t amt; } fd_fn;      /* off: it is switched off */
+typedef struct { const char *name, *label; int16_t min, max, def; } fd_fninfo;
+extern const fd_fninfo FD_LF[LF_N];
+
+typedef struct {
+    uint8_t used, speed, feel, dir;
+    uint16_t pages;             /* how many pages the clip has */
+    uint16_t la;                /* the loop's first page */
+    uint16_t len;               /* the loop's length in steps: its last page may be short */
+    uint16_t nn, nl;
+    fd_note n[FD_NN];
+    fd_trig t[FD_NS];
+    fd_lock l[FD_NL];
+    fd_lane lane[FD_NLANE];
+    char name[12];              /* what its maker called it; empty: it goes by its number */
+    uint8_t nf;                 /* live functions in its chain */
+    fd_fn fn[FD_NFN];
+} fd_clip;
+
+typedef struct { char path[160]; float p[SM_NP]; uint8_t src; float d[DR_NP]; } fd_slot;
+
+/* the arrangement: a track's clips laid along a timeline counted in bars. An item is one of the track's clips, from
+ * a bar, for a number of bars; the clip loops inside it. A track's items never overlap. */
+#define FD_NARR 64
+typedef struct { uint16_t bar, len; uint8_t clip; } fd_arr;
+
+typedef struct {
+    uint8_t type, layout, mute, solo, pad_sel, clip_sel;
+    uint8_t engine, preset;     /* a synth track's engine (EN_*) and the preset last loaded into it */
+    uint8_t ins[FD_NINS];       /* its insert effects (IN_*) */
+    uint8_t off;                /* devices switched off: OFF_SEQ, OFF_SOUND, and OFF_INS << the effect's place */
+    uint8_t seq;                /* its sequencer (SQ_*): LANES lets a kit's lanes go their own way */
+    float insp[FD_NINS][FD_INSP];
+    int8_t oct;
+    char name[12];
+    float level, pan;           /* 0..1 */
+    float send[3];              /* 0..1, to the three return buses (their effects are not built yet) */
+    float synth[SY_NP];
+    fd_slot slot[16];
+    fd_trig deftrig;            /* what a new step gets */
+    uint16_t deflen;
+    fd_clip clip[FD_NC];
+    uint8_t na;                 /* items in its arrangement */
+    fd_arr arr[FD_NARR];
+} fd_track;
+
+typedef struct {
+    char name[24];
+    float bpm, master;
+    uint8_t root, scale, metro, speech;
+    float fx[FX_NP];            /* the returns and the master, 0..1 or a choice's number */
+    uint16_t loop_a, loop_n;    /* the arrangement's loop: its first bar and how many; 0 bars: no loop */
+    char scene[FD_NC][12];      /* the scenes' names; empty: a scene goes by its number */
+    fd_track t[FD_NT];
+} fd_project;
+
+extern fd_project P;
+extern const uint8_t FD_TRACK_COL[FD_NT], FD_TRACK_DIM[FD_NT];
+
+void m_project_init(fd_project *p);
+void m_track_init(fd_track *t, int idx, int type);
+void m_clip_init(fd_clip *c);
+/* the starter presets. An engine's are counted and named; loading one sets the track's engine and all its values */
+int m_preset_n(int engine);
+const char *m_preset_name(int engine, int i);
+void m_engine_set(fd_track *t, int engine, int preset);
+int m_drum_preset_n(void);
+const char *m_drum_preset_name(int i);
+void m_drum_preset(fd_slot *s, int i);                  /* makes the pad a drum synth with that sound */
+void m_insert_set(fd_track *t, int slot, int kind);     /* an insert's kind, with that kind's first values */
+int m_insert_n(const fd_track *t);                      /* how many effects the chain holds */
+int m_insert_add(fd_track *t, int at, int kind);        /* a new effect at that place; the later ones move up. -1: full */
+void m_insert_del(fd_track *t, int at);
+void m_insert_move(fd_track *t, int from, int to);
+void m_insert_pack(fd_track *t);                        /* no gaps: after loading an older project */
+void m_fx_init(fd_project *p);
+int m_arr_at(const fd_track *t, int bar);               /* the item that covers a bar, or -1 */
+int m_arr_put(fd_track *t, int bar, int len, int clip); /* lays an item down, trimming what it covers. -1: full */
+void m_arr_del(fd_track *t, int idx);
+void m_arr_clear(fd_track *t, int bar);                 /* nothing lies on that bar: an item over it is cut round it */
+int m_step_notes(const fd_clip *c, int step, int idx[FD_CHORD]);
+int m_step_locks(const fd_clip *c, int step);
+int m_step_any(const fd_clip *c, int step);             /* notes, locks or a function on it */
+void m_step_clear(fd_clip *c, int step);
+int m_note_add(fd_clip *c, int step, int pitch, int vel, int len, int micro);   /* -1: full */
+void m_note_del(fd_clip *c, int idx);
+const fd_lock *m_lock_get(const fd_clip *c, int step, int param);
+int m_lock_set(fd_clip *c, int step, int param, float v);
+void m_lock_del(fd_clip *c, int step, int param);
+int m_clip_end(const fd_clip *c);                       /* the loop's last page */
+int m_fn_add(fd_clip *c, int kind);                     /* at the end of the chain, with its usual amount. -1: full */
+void m_fn_del(fd_clip *c, int i);
+void m_fn_move(fd_clip *c, int from, int to);
+void m_fn_set(fd_clip *c, int i, int amt);
+int m_lane_own(const fd_track *t, const fd_clip *c, int lane);      /* the lane runs on its own playhead */
+int m_lane_len(const fd_clip *c, int lane);
+int m_lane_speed(const fd_clip *c, int lane);
+int m_lane_dir(const fd_clip *c, int lane);
+void m_lane_euclid(fd_clip *c, int lane, int hits, int vel, int notelen);   /* the lane's steps, spread evenly */
+int m_clip_lastlen(const fd_clip *c);                   /* steps in that page */
+void m_clip_fit(fd_clip *c);
+int m_clip_empty(const fd_clip *c);
+int m_page_has(const fd_clip *c, int page);
+void m_clip_double(fd_clip *c);
+int m_dead(const fd_clip *c, int step);                 /* a triplet page's fourth steps */
+void m_trig_default(fd_trig *t);
+int m_scale_pitch(int degree);                          /* a scale degree from the project's root, 0 = the root in octave 0 */
+int m_in_scale(int pitch);
+void m_note_name(int pitch, char out[8]);
+
+/* undo: a journal of clips as they were before an edit, each with a name for its message */
+void u_push(const char *what, int t, int c);
+const char *u_undo(void);                               /* the name of what was undone, or 0 */
+const char *u_redo(void);
+
+/* ------------------------------------------------------------------ devices */
+const fd_dev *dev_of(int track, int dv);
+const fd_dev *dev_engine(int engine);
+const fd_dev *dev_insert(int kind);
+const fd_dev *dev_drum(void);
+const fd_dev *dev_fx(int dv);
+void dev_defaults(const fd_dev *d, float *out, int cap);
+const fd_param *dev_param(const fd_dev *d, int id);
+float dev_get(int track, int dv, int id);
+void dev_set(int track, int dv, int id, float v);
+/* a value as text: num is the number or word, unit what follows it small, spoken the whole of it in words */
+void par_text(const fd_param *p, float v, char *num, char *unit, char *spoken);
+float par_norm(const fd_param *p, float v);             /* 0..1, for a pictogram */
+float par_real(const fd_param *p, float v);             /* what a K_CONT value means */
+const char *fd_cond_name(int c, char buf[8]);
+
+/* ------------------------------------------------------------------ the sound */
+void d_init(void);
+void d_note_on(int t, int pitch, int vel, const fd_clip *c, int step, int slide);   /* c: locks of that step, or 0 */
+void d_note_off(int t, int pitch);
+void d_all_off(int t);
+void d_trigless(int t, const fd_clip *c, int step);
+void d_render(float *l, float *r, int n);
+void d_click(int accent);
+float d_live(int t, int id);                            /* a sound parameter as the newest voice has it, 0..1 */
+int d_env(int t, int amp, float *lvl);                  /* the newest voice's envelope: its stage (0 attack,
+                                                           1 decay and sustain, 2 release) and level, or -1 */
+float d_meter(int t);                                   /* FD_NT: the master */
+int d_voices(void);
+/* samples. The file is read by the caller's thread, outside the lock; d_sample_swap takes the lock itself */
+int d_sample_load(int t, int slot, const char *path);
+void d_sample_builtin(int t, int slot, int which);
+const char *d_sample_name(int t, int slot);
+int d_sample_frames(int t, int slot);
+float d_sample_peak(int t, int slot, int i, int n);     /* its waveform in n columns */
+#define FD_NBUILTIN 17
+extern const char *const FD_BUILTIN_NAME[FD_NBUILTIN];
+
+/* the starter engines past the sub synth and the sampler (synths.c): FM, the plucked string, a kit pad's drum synth */
+void e_init(void);
+void e_on(int t, int pitch, int vel, const fd_clip *c, int step);
+void e_drum(int t, int slot, int vel, const fd_clip *c, int step);
+void e_off(int t, int pitch);
+void e_all_off(int t);
+int e_render(int t, float *l, float *r, int n);         /* adds its voices; returns how many sound */
+/* the effects (fx.c). A block: x_begin, each track's x_insert and x_send, then x_mix adds the returns and the master */
+void x_init(void);
+void x_begin(int n);
+void x_insert(int t, float *l, float *r, int n);
+void x_send(int bus, const float *l, const float *r, float amount, int n);
+void x_mix(float *l, float *r, int n);
+/* a sample handed over already decoded (the page's files): d is the caller's malloc and becomes the sampler's */
+void d_sample_set(int t, int slot, float *d, int n, float rate, const char *name);
+/* what a picture of the sound is drawn from: a track's last FD_SCOPE samples (FD_NT: the master's), every second one
+ * kept, oldest first; and how hard the master's glue is holding, 1 for not at all */
+#define FD_SCOPE 512
+void d_scope(int t, float out[FD_SCOPE]);
+float x_gain(void);
+void x_insert_reset(int t);
+float x_insert_gain(int t, int slot);                  /* what a compressor in that place is letting through now: 1 is all of it */
+
+/* ------------------------------------------------------------------ the sequencer */
+typedef struct {
+    int8_t clip;                /* the clip this track plays, -1: none */
+    int8_t queued;              /* -1: nothing waits; -2: a stop; else a clip */
+    int64_t qtick;              /* when the queued thing happens */
+    int pos;                    /* the step the playhead is on, counted from the loop's start */
+    int dir, rep, reps, started;
+    int64_t next;               /* when its next step begins */
+    uint32_t cycle;
+    uint8_t passed;             /* the last step's condition passed */
+} fd_play;
+
+typedef struct {
+    int playing, rec, fill;
+    int arr, abar;              /* the arrangement plays (not the session's launches); the bar it is on */
+    int arec;                   /* what the session plays is being written into the arrangement, bar by bar */
+    int64_t tick;
+    double frac;
+    fd_play tr[FD_NT];
+    uint32_t rng;
+} fd_seq;
+extern fd_seq Q;
+
+void q_init(void);
+void q_play(int on);
+void q_retrigger(void);
+void q_launch(int t, int c, int now);                   /* c -1: stop the track */
+void q_arr_mode(int on);                                /* the arrangement drives the tracks, or the session does */
+void q_arr_seek(int bar);
+float q_arr_frac(void);
+void q_arr_rec(int on);                                 /* write what the session plays into the arrangement from the bar it is on */                                 /* how far through its bar the arrangement is, 0..1 */
+void q_process(float *l, float *r, int frames);
+int q_step(int t);                                      /* the playhead's step in its clip, or -1 */
+int q_lane_step(int t, int lane);                       /* a lane's own playhead, or the clip's when it has none */
+int q_page(int t);
+void q_pad(int t, int pitch, int vel);                  /* a pad: sounds, and is recorded while Record is on */
+void q_audition(int t, const fd_clip *c, int step);
+int q_step_ticks(const fd_clip *c, int step);
+int64_t q_quant(void);                                  /* the next launch point */
+
+/* ------------------------------------------------------------------ the words (docs/DESIGN.md 3.4) */
+enum { SP_OFF, SP_ON, SP_JOG };
+void say(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
+void say_view(void);                                    /* the page as it is now, whole */
+int say_take(char *out, int cap);                       /* for the platform: the next thing to speak; 0: none */
+
+/* ------------------------------------------------------------------ the control layer, the screen, the lights */
+void c_init(void);
+void c_midi(const uint8_t pkt[4]);
+void c_tick(uint32_t now);
+int c_leave(void);                                      /* the player asked for Move back */
+void c_describe(char *out, int cap);
+void ui_draw(gfx *s, uint32_t now);
+void ui_words(char *out, int cap);                      /* the page's words: every page has them */
+void leds_update(uint32_t now);
+void led_send(int is_cc, int n, int colour);            /* app.c: queued for the surface, only when it changes */
+void led_reset(void);
+
+/* ------------------------------------------------------------------ the store */
+void st_set_dir(const char *dir);
+int st_save(const fd_project *p);                       /* app.c calls these on a copy, outside the lock */
+int st_load(fd_project *p);
+int st_list_samples(char names[][160], int max);
+void st_mark(void);                                     /* the project changed: saved a few seconds later */
+int st_dirty(uint32_t now);
+
+void app_lock(void);
+void app_unlock(void);
+
+#endif

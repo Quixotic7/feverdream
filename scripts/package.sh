@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: MPL-2.0
+# dist/feverdream-module.tar.gz: one feverdream/ folder, as Schwung Manager expects (schwung docs/MODULES.md).
+set -euo pipefail
+DIR="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$DIR"
+for f in build/move/feverdream-host build/move/feverdream-heal; do
+    [[ -x "$f" ]] || { echo "ERROR: $f is missing: run make move" >&2; exit 1; }
+done
+rm -rf dist/feverdream
+mkdir -p dist/feverdream
+cp module/module.json module/standalone build/move/feverdream-host build/move/feverdream-heal THIRD_PARTY_LICENSES.md dist/feverdream/
+chmod 755 dist/feverdream/{standalone,feverdream-host,feverdream-heal}
+# COPYFILE_DISABLE: no macOS ._ files in the archive
+COPYFILE_DISABLE=1 tar -C dist -czf dist/feverdream-module.tar.gz feverdream
+ls -l dist/feverdream-module.tar.gz

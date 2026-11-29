@@ -1,0 +1,9 @@
+# After keep.txt: the project came back.
+tap 42
+wait 350
+expect nn=1
+expect nl=1
+expect len=17
+tap 43
+wait 350
+expect nn=2

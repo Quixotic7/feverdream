@@ -1,0 +1,153 @@
+// SPDX-License-Identifier: MPL-2.0
+// Tests the engine the page runs (web/fd.wasm) through the same calls the page makes: node web/test.mjs, or
+// make web-test. No browser and no sound: each test plays into memory and looks at what came out.
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const wasm = new WebAssembly.Module(readFileSync(join(dirname(fileURLToPath(import.meta.url)), "fd.wasm")));
+const BAR = 689;                                        // blocks of 128 in a bar at 120 beats a minute, near enough
+let failed = 0;
+const ok = (name, pass, detail = "") => { console.log((pass ? "ok   " : "FAIL ") + name + (detail ? "  " + detail : "")); if (!pass) failed++; };
+function engine() {
+  const x = { ...new WebAssembly.Instance(wasm, {}).exports };     // a copy: the module's own list of calls cannot be added to
+  x._initialize(); x.w_init();
+  x.state = () => new Float32Array(x.memory.buffer, x.w_state(), 176);
+  x.track = (t, i) => x.state()[16 + t * 20 + i];
+  x.play = (blocks, each) => {                          // returns { peak, rms, hot: the share of samples at the ceiling, nan }
+    let peak = 0, sum = 0, hot = 0, nan = 0, n = 0;
+    for (let b = 0; b < blocks; b++) {
+      const f = new Float32Array(x.memory.buffer, x.w_render(128), 256);
+      for (let i = 0; i < 256; i++, n++) { const v = f[i]; if (!(v === v)) nan++; const a = Math.abs(v); if (a > peak) peak = a; if (a > 0.95) hot++; sum += v * v; }
+      if (each) each(b, f);
+    }
+    return { peak, rms: Math.sqrt(sum / n), hot: hot / n, nan };
+  };
+  x.text = () => Buffer.from(new Uint8Array(x.memory.buffer, x.w_save(), x.w_savelen())).toString("latin1");
+  x.load = (s) => { const b = Buffer.from(s, "latin1"), p = x.w_alloc((b.length >> 2) + 2); new Uint8Array(x.memory.buffer, p, b.length).set(b); return x.w_load(p, b.length); };
+  x.notes = (t, c) => { const p = x.w_roll(t, c), h = new Uint8Array(x.memory.buffer, p, 4), n = h[2] | h[3] << 8, a = new Uint8Array(x.memory.buffer, p, 4 + n * 4), o = []; for (let i = 0; i < n; i++) o.push({ s: a[4 + i * 4], p: a[5 + i * 4], v: a[6 + i * 4], l: a[7 + i * 4] }); return o; };
+  x.solo = (t) => { for (let k = 0; k < 8; k++) x.w_mute(k, k === t ? 0 : 1); };
+  return x;
+}
+
+{ // the module needs nothing from outside: the audio thread gives it nothing
+  ok("the module imports nothing", WebAssembly.Module.imports(wasm).length === 0);
+}
+{ // the demo plays, stays in range and leaves headroom
+  const x = engine();
+  x.w_scene(1);
+  const r = x.play(BAR * 4);
+  ok("the demo's second scene sounds", r.peak > 0.2 && r.nan === 0, "peak " + r.peak.toFixed(3) + " rms " + r.rms.toFixed(3));
+  ok("the demo leaves headroom", r.hot < 0.002, (r.hot * 100).toFixed(3) + " percent of samples at the ceiling");
+}
+{ // every synth preset, every drum sound and every effect makes sound and no nonsense
+  const x = engine();
+  let quiet = [], bad = 0;
+  x.solo(1);
+  for (const [e, n] of [[0, 4], [1, 5], [2, 5]]) for (let p = 0; p < n; p++) {
+    x.w_engine(1, e, p); x.w_pad(1, 48, 100);            // a held note: a pad's slow attack needs the time
+    const r = x.play(300); bad += r.nan; if (r.peak < 0.01) quiet.push("engine " + e + " preset " + p);
+    x.w_pad(1, 48, 0); x.play(60);
+  }
+  x.solo(4);
+  for (let d = 0; d < 8; d++) { x.w_padsrc(4, 0, 1, d); x.w_pad(4, 36, 110); const r = x.play(120); x.w_pad(4, 36, 0); bad += r.nan; if (r.peak < 0.01) quiet.push("drum " + d); }
+  x.solo(1); x.w_engine(1, 0, 0);
+  for (let k = 1; k <= 5; k++) { x.w_insert(1, 0, k); x.w_launch(1, 0); const r = x.play(300); bad += r.nan; if (r.peak < 0.01) quiet.push("effect " + k); x.w_stopall(); x.play(40); }
+  ok("every preset, drum and effect sounds", quiet.length === 0 && bad === 0, quiet.join(", ") + (bad ? " NaN " + bad : ""));
+}
+{ // the chain of effects: add, order, move, take out, power
+  const x = engine(), ins = () => [10, 11, 12, 13].map((i) => x.track(2, i)).join("");
+  x.w_insadd(2, -1, 1); x.w_insadd(2, -1, 2); x.w_insadd(2, 0, 3);
+  ok("effects land where they are put", ins() === "3120", ins());
+  x.w_insmove(2, 0, 2);
+  ok("an effect moves along the chain", ins() === "1230", ins());
+  x.w_insert(2, 1, 0);
+  ok("taking one out closes the gap", ins() === "1300", ins());
+  for (let k = 0; k < 6; k++) x.w_insadd(2, -1, 4);
+  ok("a track holds four effects", ins() === "1344", ins());
+  x.solo(2); x.w_launch(2, 0);
+  const on = x.play(400).rms;
+  x.w_power(2, 1, 0);
+  const off = x.play(400).rms;
+  ok("an instrument switched off is silent", on > 0.005 && off < on * 0.05, on.toFixed(4) + " then " + off.toFixed(5));
+}
+{ // the arrangement follows its bars and its loop
+  const x = engine(), seen = [];
+  x.w_arrmode(1); x.w_play(1);
+  let last = -1;
+  x.play(BAR * 10, () => { const s = x.state(); if (s[9] !== last) { last = s[9]; seen.push(s[9] + ":" + [0, 1, 2].map((t) => x.track(t, 1)).join("")); } });
+  ok("the arrangement plays bar by bar and loops", seen.slice(0, 9).join(" ") === "0:0-1-1 1:0-1-1 2:000 3:000 4:111 5:111 6:111 7:111 4:111", seen.join(" "));
+  x.w_arrseek(9); x.play(20);
+  ok("the playhead moves on request", x.state()[9] === 9 && x.track(0, 1) === 2);
+}
+{ // a kit's lanes: their own length, rate and direction; hits spread evenly
+  const x = engine(), lane = (l) => new Uint8Array(x.memory.buffer, x.w_lanes(0, 0), 128)[l * 8 + 4] - 1, seen = [[], [], []];
+  x.w_lane(0, 0, 0, 0, 5); x.w_lane(0, 0, 0, 3, 2);
+  x.w_lane(0, 0, 1, 0, 7); x.w_lane(0, 0, 1, 1, 3);
+  x.w_lane(0, 0, 2, 2, 1);
+  ok("hits are spread evenly over a lane", x.notes(0, 0).filter((n) => n.p === 36 && n.s < 5).map((n) => n.s).sort().join() === "0,3");
+  x.w_launch(0, 0);
+  x.play(43 * 16, (b) => { if (b % 43 === 21) for (let l = 0; l < 3; l++) seen[l].push(lane(l)); });
+  ok("a lane of five steps goes round on its own", seen[0].slice(0, 11).join("") === "01234012340", seen[0].join(""));
+  ok("a lane at half the rate takes twice as long", seen[1].slice(0, 8).join("") === "00112233", seen[1].join(""));
+  ok("a lane runs backwards", seen[2].slice(0, 4).join() === "15,14,13,12", seen[2].join());
+}
+{ // live functions change what is heard and leave the notes alone
+  const tone = (setup) => { const x = engine(); x.solo(1); setup(x); x.w_launch(1, 0); let zc = 0, last = 0; const r = x.play(1033, (b, f) => { for (let i = 0; i < 128; i++) { if (last <= 0 && f[i] > 0) zc++; last = f[i]; } }); return { zc, peak: r.peak, notes: JSON.stringify(x.notes(1, 0)) }; };
+  const add = (kind, amt) => (x) => { const i = x.w_fn(1, 0, 0, 0, kind); x.w_fn(1, 0, 3, i, amt); };
+  const plain = tone(() => {}), up = tone(add(5, 12)), soft = tone(add(6, -60)), off = tone((x) => { const i = x.w_fn(1, 0, 0, 0, 5); x.w_fn(1, 0, 4, i, 0); });
+  ok("transpose an octave doubles the pitch", Math.abs(up.zc / plain.zc - 2) < 0.2, plain.zc + " to " + up.zc);
+  ok("velocity down is quieter", soft.peak < plain.peak * 0.8);
+  ok("a function switched off changes nothing", off.zc === plain.zc && off.peak === plain.peak);
+  ok("the notes stay as written", up.notes === plain.notes);
+}
+{ // the project as a file: out, in, the same; a file that is not a project changes nothing
+  const x = engine();
+  x.w_lane(0, 0, 0, 0, 5); x.w_fn(1, 0, 0, 0, 2); x.w_insadd(2, -1, 5); x.w_power(2, 2, 0); x.w_key(3, 1); x.w_arrput(3, 2, 4, 0);
+  const a = x.text();
+  x.w_new();
+  ok("a new project is empty", x.notes(0, 0).length === 0 && x.track(2, 10) === 0);
+  ok("a saved project opens", x.load(a) === 1);
+  ok("it comes back exactly", x.text() === a);
+  ok("a file that is not a project is refused", x.load("not a project at all") === 0 && x.text() === a);
+}
+{ // undo and redo, and a clip copied
+  const x = engine(), n = () => x.notes(0, 0).length, n0 = n();
+  x.w_mark(0, 0); x.w_toggle(0, 0, 1, 40);
+  const n1 = n(); x.w_undo(0); const n2 = n(); x.w_undo(1);
+  ok("undo takes a note back and redo returns it", n1 === n0 + 1 && n2 === n0 && n() === n1);
+  x.w_clipcopy(0, 0, 0, 5);
+  ok("a clip is copied to another slot", JSON.stringify(x.notes(0, 5)) === JSON.stringify(x.notes(0, 0)));
+}
+{ // the compressor holds a loud sound back; the equaliser at rest changes nothing
+  const run = (setup) => { const x = engine(); x.solo(1); setup(x); x.w_launch(1, 0); return x.play(900); };
+  const plain = run(() => {}), comp = run((x) => { x.w_insadd(1, -1, 4); x.w_set(1, 4, 0, 0.25); x.w_set(1, 4, 1, 20); x.w_set(1, 4, 3, 0); }), eq = run((x) => x.w_insadd(1, -1, 5));
+  ok("the compressor holds a loud sound back", comp.peak < plain.peak * 0.5, plain.peak.toFixed(3) + " to " + comp.peak.toFixed(3));
+  ok("the equaliser at rest changes nothing", Math.abs(eq.rms - plain.rms) < 1e-4);
+}
+{ // the metronome, and the song rendered from its first bar to its last with its tail dying away
+  const x = engine();
+  x.w_new(); x.w_play(1);
+  const quiet = x.play(BAR).peak;
+  x.w_metro(1);
+  ok("the metronome clicks", quiet === 0 && x.play(BAR).peak > 0.1);
+  const y = engine();
+  y.w_arrloop(0, 0); y.w_arrseek(0); y.w_arrmode(1); y.w_play(1);
+  const song = y.play(BAR * 12);
+  y.w_play(0);
+  let tail = 0; y.play(1034, (b, f) => { if (b > 980) for (let i = 0; i < 256; i++) tail = Math.max(tail, Math.abs(f[i])); });
+  ok("the whole arrangement renders and its tail dies away", song.peak > 0.3 && song.nan === 0 && tail < 1e-3, "peak " + song.peak.toFixed(3) + ", " + (song.hot * 100).toFixed(2) + " percent at the ceiling, tail " + tail.toFixed(5));
+}
+{ // the session written into the arrangement as it plays
+  const x = engine(), items = (t) => { const a = new Uint8Array(x.memory.buffer, x.w_arr(), x.w_arrlen()); let o = 0, out = []; for (let k = 0; k < 8; k++) { const n = a[o++]; for (let i = 0; i < n; i++, o += 5) if (k === t) out.push((a[o] | a[o + 1] << 8) + "+" + (a[o + 2] | a[o + 3] << 8) + ":" + a[o + 4]); } return out.sort((p, q) => parseInt(p) - parseInt(q)).join(" "); };
+  x.w_new(); x.w_toggle(0, 0, 0, 36); x.w_toggle(0, 1, 0, 38);
+  x.w_arrrec(1); x.w_launch(0, 0);
+  x.play(BAR * 2 + 200);                                // two bars and a little of clip 1
+  x.w_launch(0, 1);                                     // clip 2, from the next bar
+  x.play(BAR * 2);
+  x.w_launch(0, -1);
+  x.play(BAR * 2);
+  ok("the session is written into the arrangement", items(0) === "0+3:0 3+2:1", items(0));
+}
+console.log(failed ? failed + " FAILED" : "all passed");
+process.exit(failed ? 1 : 0);

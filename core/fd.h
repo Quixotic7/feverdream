@@ -1,0 +1,22 @@
+/* Feverdream's app, as a platform sees it. The platform (plat/move on the unit, plat/sim on a desk) owns the
+ * threads and the hardware.
+ *   the audio thread    fd_midi_in (each packet the surface sent), fd_audio (a block), fd_leds_take (LEDs to send)
+ *   the control thread  fd_ui_step (every 2 ms or so), fd_frame (the screen), fd_say_take (the voice) */
+#ifndef FD_H
+#define FD_H
+
+#include <stdint.h>
+
+void fd_init(const char *data_dir);                     /* 0: nothing is read or saved */
+void fd_shutdown(void);                                 /* everything changed written now */
+void fd_midi_in(const uint8_t pkt[4]);                  /* a USB-MIDI packet from the surface */
+void fd_audio(int16_t *stereo, int frames);             /* 44.1 kHz, interleaved */
+int fd_leds_take(uint8_t out[][4], int max);            /* packets for the surface; returns how many */
+int fd_ui_step(uint32_t now_ms);                        /* 1: the player asked to leave (back to Move) */
+int fd_frame(uint8_t packed[1024], uint32_t now_ms);    /* the screen now, packed for the panel; 1: it changed */
+int fd_say_take(char *out, int cap);                    /* the next words to speak; 0: none */
+void fd_describe(char *out, int cap);                   /* the state as a line of name=value words, for the checks */
+void fd_test_speech(int mode);                          /* for the checks: 0 off, 1 on, 2 jog */
+int fd_led(int is_cc, int n);                           /* the colour last sent to a control, for the checks */
+
+#endif

@@ -1,0 +1,57 @@
+/* The words (docs/DESIGN.md 3.4). Everything that is shown is also said here; the Speech setting decides what is
+ * let through to the platform's voice: Off nothing, On everything, Jog only while the wheel is touched. */
+#include <stdarg.h>
+#include <stdio.h>
+#include <string.h>
+
+#include "ctl.h"
+
+#define NSAY 6
+static char g_q[NSAY][160];
+static int g_n;
+
+void say(const char *fmt, ...)
+{
+    char b[160], *colon;
+    va_list ap;
+    int force = 0, i, key;
+    va_start(ap, fmt);
+    vsnprintf(b, sizeof b, fmt, ap);
+    va_end(ap);
+    if (b[0] == '!') {                                  /* a change of the Speech setting is said in every mode */
+        force = 1;
+        memmove(b, b + 1, strlen(b));
+    }
+    if (!force && (P.speech == SP_OFF || (P.speech == SP_JOG && !C.touch[N_JOG_TOUCH])))
+        return;
+    /* a new value of the same thing replaces the one still waiting: a turned knob never queues up */
+    colon = strchr(b, ':');
+    key = colon ? (int)(colon - b) : -1;
+    for (i = 0; i < g_n && key > 0; i++)
+        if (!strncmp(g_q[i], b, (size_t)key + 1)) {
+            snprintf(g_q[i], sizeof g_q[i], "%s", b);
+            return;
+        }
+    if (g_n == NSAY) {
+        memmove(g_q[0], g_q[1], sizeof g_q[0] * (NSAY - 1));
+        g_n--;
+    }
+    snprintf(g_q[g_n++], sizeof g_q[0], "%s", b);
+}
+
+void say_view(void)
+{
+    char b[160];
+    ui_words(b, sizeof b);
+    say("%s", b);
+}
+
+int say_take(char *out, int cap)
+{
+    if (!g_n)
+        return 0;
+    snprintf(out, (size_t)cap, "%s", g_q[0]);
+    memmove(g_q[0], g_q[1], sizeof g_q[0] * (NSAY - 1));
+    g_n--;
+    return 1;
+}

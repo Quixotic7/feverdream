@@ -1,0 +1,223 @@
+/* The app: the core's parts tied together and kept apart across the two threads (docs/ARCHITECTURE.md 3).
+ * For now one mutex with priority inheritance; see core.h. Files are only ever touched outside it. */
+#include <pthread.h>
+#include <stdio.h>
+#include <string.h>
+
+#include "ctl.h"
+#include "fd.h"
+
+#define RING 1024u
+typedef struct { uint8_t p[RING][4]; volatile uint32_t head, tail; } ring_t;
+static ring_t g_in, g_led;
+static pthread_mutex_t g_mu;
+static uint8_t g_lnote[128], g_lcc[128];
+static fd_project g_shadow;
+static gfx g_scr;
+static uint8_t g_prev[1024];
+static int g_have_prev;
+
+static int ring_push(ring_t *r, const uint8_t p[4])
+{
+    const uint32_t h = r->head, n = (h + 1) % RING;
+    if (n == __atomic_load_n(&r->tail, __ATOMIC_ACQUIRE))
+        return 0;
+    memcpy(r->p[h], p, 4);
+    __atomic_store_n(&r->head, n, __ATOMIC_RELEASE);
+    return 1;
+}
+
+static int ring_pop(ring_t *r, uint8_t p[4])
+{
+    const uint32_t t = r->tail;
+    if (t == __atomic_load_n(&r->head, __ATOMIC_ACQUIRE))
+        return 0;
+    memcpy(p, r->p[t], 4);
+    __atomic_store_n(&r->tail, (t + 1) % RING, __ATOMIC_RELEASE);
+    return 1;
+}
+
+void app_lock(void) { pthread_mutex_lock(&g_mu); }
+void app_unlock(void) { pthread_mutex_unlock(&g_mu); }
+
+void led_reset(void)
+{
+    memset(g_lnote, 0xFF, sizeof g_lnote);
+    memset(g_lcc, 0xFF, sizeof g_lcc);
+}
+
+void led_send(int is_cc, int n, int colour)
+{
+    uint8_t *cache = is_cc ? g_lcc : g_lnote;
+    const uint8_t p[4] = { (uint8_t)(is_cc ? 0x0B : 0x09), (uint8_t)(is_cc ? 0xB0 : 0x90), (uint8_t)n, (uint8_t)colour };
+    if (n < 0 || n > 127 || cache[n] == (uint8_t)colour)
+        return;
+    if (ring_push(&g_led, p))
+        cache[n] = (uint8_t)colour;
+}
+
+int fd_led(int is_cc, int n) { return is_cc ? g_lcc[n & 127] : g_lnote[n & 127]; }
+
+static void load_track(int t)
+{
+    int s;
+    for (s = 0; s < 16; s++) {
+        char path[160];
+        app_lock();
+        memcpy(path, P.t[t].slot[s].path, sizeof path);
+        app_unlock();
+        if (!d_sample_load(t, s, path))                 /* a file that is gone: the pad's own sound instead */
+            d_sample_builtin(t, s, P.t[t].type == TY_KIT ? s : 16);
+    }
+}
+
+void fd_init(const char *data_dir)
+{
+    pthread_mutexattr_t a;
+    int t;
+    pthread_mutexattr_init(&a);
+    pthread_mutexattr_setprotocol(&a, PTHREAD_PRIO_INHERIT);
+    pthread_mutex_init(&g_mu, &a);
+    st_set_dir(data_dir);
+    m_project_init(&P);
+    if (st_load(&g_shadow))
+        P = g_shadow;
+    d_init();
+    q_init();
+    c_init();
+    led_reset();
+    for (t = 0; t < FD_NT; t++) {
+        Q.tr[t].clip = (int8_t)(P.t[t].clip[P.t[t].clip_sel].used ? P.t[t].clip_sel : -1);
+        load_track(t);
+    }
+    C.load_all = 0;
+}
+
+void fd_shutdown(void)
+{
+    app_lock();
+    g_shadow = P;
+    app_unlock();
+    st_save(&g_shadow);
+}
+
+void fd_midi_in(const uint8_t pkt[4]) { ring_push(&g_in, pkt); }
+
+void fd_audio(int16_t *stereo, int frames)
+{
+    float l[128], r[128];
+    int i;
+    if (frames > 128)
+        frames = 128;
+    pthread_mutex_lock(&g_mu);
+    q_process(l, r, frames);
+    pthread_mutex_unlock(&g_mu);
+    for (i = 0; i < frames; i++) {
+        const float a = l[i] * 32767.0f, b = r[i] * 32767.0f;
+        stereo[i * 2] = (int16_t)(a > 32767 ? 32767 : a < -32767 ? -32767 : a);
+        stereo[i * 2 + 1] = (int16_t)(b > 32767 ? 32767 : b < -32767 ? -32767 : b);
+    }
+}
+
+int fd_leds_take(uint8_t out[][4], int max)
+{
+    int n = 0;
+    while (n < max && ring_pop(&g_led, out[n]))
+        n++;
+    return n;
+}
+
+/* The power button is a SysEx from the surface, F0 00 21 1D 01 01 3A <bits> <battery> 00 F7, sent on every change;
+ * bit 3 of <bits> is the button held. Every report must be answered with F0 00 21 1D 01 01 39 02 F7, as Move's own
+ * software does, or the surface goes quiet (movy-host's finding, by way of EvilGenius for Move). A press opens
+ * Setup, where Exit to Move is */
+void c_power(void);
+static void power_feed(const uint8_t p[4])
+{
+    static const int16_t WANT[4][4] = { { 0x04, 0xF0, 0x00, 0x21 }, { 0x04, 0x1D, 0x01, 0x01 }, { 0x04, 0x3A, -1, -1 },
+                                        { 0x06, 0x00, 0xF7, -1 } };
+    static const uint8_t ACK[3][4] = { { 0x04, 0xF0, 0x00, 0x21 }, { 0x04, 0x1D, 0x01, 0x01 }, { 0x07, 0x39, 0x02, 0xF7 } };
+    static int stage;
+    static uint8_t cmd[3], status;
+    int i;
+    for (i = 0; i < 4; i++) {
+        const int got = i == 0 ? p[0] & 0x0F : p[i];
+        if (WANT[stage][i] >= 0 && got != WANT[stage][i]) {
+            stage = 0;
+            return;
+        }
+    }
+    if (stage == 2)
+        memcpy(cmd, p + 1, 3);
+    if (++stage < 4)
+        return;
+    stage = 0;
+    for (i = 0; i < 3; i++)
+        ring_push(&g_led, ACK[i]);
+    if ((cmd[1] & 0x08) && !(status & 0x08))
+        c_power();
+    status = cmd[1];
+}
+
+int fd_ui_step(uint32_t now_ms)
+{
+    uint8_t p[4];
+    pthread_mutex_lock(&g_mu);
+    C.now = now_ms;
+    while (ring_pop(&g_in, p)) {
+        if ((p[0] >> 4) == 0 && ((p[0] & 0x0F) == 0x04 || (p[0] & 0x0F) == 0x06 || (p[0] & 0x0F) == 0x07))
+            power_feed(p);
+        c_midi(p);
+    }
+    c_tick(now_ms);
+    pthread_mutex_unlock(&g_mu);
+    if (C.load_req) {                                   /* files: outside the lock */
+        C.load_req = 0;
+        if (!d_sample_load(C.load_t, C.load_slot, C.load_path)) {
+            pthread_mutex_lock(&g_mu);
+            snprintf(C.toast[0], sizeof C.toast[0], "CANNOT READ");
+            snprintf(C.toast[1], sizeof C.toast[1], "SAMPLE");
+            C.toast_until = now_ms + 1200u;
+            pthread_mutex_unlock(&g_mu);
+            say("Cannot read sample");
+        }
+    }
+    if (C.load_all) {
+        const int t = C.load_all - 1;
+        C.load_all = 0;
+        if (t >= 0 && t < FD_NT)
+            load_track(t);
+    }
+    if (st_dirty(now_ms)) {
+        pthread_mutex_lock(&g_mu);
+        g_shadow = P;
+        pthread_mutex_unlock(&g_mu);
+        st_save(&g_shadow);
+    }
+    return c_leave();
+}
+
+int fd_frame(uint8_t packed[1024], uint32_t now_ms)
+{
+    int changed;
+    pthread_mutex_lock(&g_mu);
+    ui_draw(&g_scr, now_ms);
+    leds_update(now_ms);
+    pthread_mutex_unlock(&g_mu);
+    g_pack(&g_scr, packed);
+    changed = !g_have_prev || memcmp(packed, g_prev, 1024) != 0;
+    memcpy(g_prev, packed, 1024);
+    g_have_prev = 1;
+    return changed;
+}
+
+void fd_test_speech(int mode) { P.speech = (uint8_t)mode; }
+
+int fd_say_take(char *out, int cap) { return say_take(out, cap); }
+
+void fd_describe(char *out, int cap)
+{
+    pthread_mutex_lock(&g_mu);
+    c_describe(out, cap);
+    pthread_mutex_unlock(&g_mu);
+}

@@ -1557,7 +1557,8 @@ Decided:
   FUNCTION and DIRECTION signs in their own band, the playhead moving; RATCHET always one dot between strikes; SEND
   redrawn; KEY and SCALE fill a scale's black keys. The designer's readings: the value at 2x in a white strip
   rather than larger, so a word such as PENDULUM fits; the card's icon the page's icon with each dot doubled; the
-  slot sizes in the type table; the LED steps. Not yet built: the Phase 1 code still draws the earlier screens.
+  slot sizes in the type table; the LED steps. Built in Phase 1 the same day (`core/icons.c`, `core/ui.c`): the knob
+  lights use four grey steps for now, and CLIP's low glow on all eight knobs is not built yet.
 - **CLIP is RemoteFM4Move's session view; TRACK keeps the bars; every mix value shows its bar; no row of eight
   marks** (24 November 2026, the owner's, from the unit): the four-by-four grid of one track's clips did not match
   RemoteFM4Move and is replaced by its grid of eight tracks by the four scenes on the pads. TRACK shows the meters

@@ -1,0 +1,1761 @@
+/* The control layer: surface events in, edits of the model and the focus record out (docs/ARCHITECTURE.md 6). The
+ * gestures are those of docs/DESIGN.md; section numbers in the comments are that document's.
+ *
+ * The press rules (1.1) are kept in one place each: a control with a hold or a double click records its press
+ * (btn) and acts at its release, at the hold window's end (c_tick) or at its second press; a combination made
+ * while it is down counts at once and cancels its click (btn.used). */
+#include <math.h>
+#include <stdio.h>
+#include <string.h>
+
+#include "ctl.h"
+
+fd_ctl C;
+
+static fd_track *T(void) { return &P.t[C.trk]; }
+fd_clip *c_clip(void) { return &T()->clip[T()->clip_sel]; }
+int c_shift(void) { return C.shift.down || C.shift_latch || C.toggle.down; }
+int c_loop_mode(void) { return C.mode == MODE_NOTE && (C.loop_latch || (C.loop.down && !Q.fill)); }
+const char *const SP_NAME[SP_N] = { "CLIP", "TRACK", "LEVEL", "PAN", "SEND 1", "SEND 2", "SEND 3" };
+
+int c_chain_n(void) { return DV_N - DV_SEQ; }          /* PADS is not on the belt: Shift + Step 8 */
+
+static int clampi(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
+static float clampf(float v, float lo, float hi) { return v < lo ? lo : v > hi ? hi : v; }
+
+/* ------------------------------------------------------------------ what takes the screen for a second */
+static void toast(const char *a, const char *b)
+{
+    snprintf(C.toast[0], sizeof C.toast[0], "%s", a);
+    snprintf(C.toast[1], sizeof C.toast[1], "%s", b ? b : "");
+    C.toast_until = C.now + 1000u;
+}
+
+static void msg(const char *a, const char *b)            /* a message, shown and said */
+{
+    toast(a, b);
+    say("%s %s", a, b ? b : "");
+}
+
+static void pop_text(const char *label, const char *num, const char *unit, float v)
+{
+    C.pop = POP_TEXT;
+    snprintf(C.pop_label, sizeof C.pop_label, "%s", label);
+    snprintf(C.pop_num, sizeof C.pop_num, "%s", num);
+    snprintf(C.pop_unit, sizeof C.pop_unit, "%s", unit ? unit : "");
+    C.pop_v = v;
+    C.pop_until = C.now + 1000u;
+}
+
+static void undo_once(const char *what)
+{
+    if (!C.edit_open) {
+        u_push(what, C.trk, T()->clip_sel);
+        C.edit_open = 1;
+    }
+    st_mark();
+}
+
+static int dbl(int *last, uint32_t *t, int i)           /* the second press of a double click on i */
+{
+    if (*last == i && C.now - *t < FD_DOUBLE_MS) {
+        *last = -1;
+        return 1;
+    }
+    *last = i, *t = C.now;
+    return 0;
+}
+
+/* ------------------------------------------------------------------ the focus */
+/* The device the encoders and the pictograms belong to: the one under the wheel, at the chain as inside it. What the
+ * belt shows chosen is what the knobs turn. */
+static int cur_dv(void) { return C.trig_view ? DV_SEQ : C.pads_view ? DV_PADS : C.dev[C.trk]; }
+
+const fd_page *c_page(int *count)
+{
+    const int t = C.trk, dv = cur_dv();
+    const fd_dev *d = dev_of(t, dv);
+    int pg;
+    if (count)
+        *count = d->npage;
+    if (C.trig_view || C.pads_view || !C.indev[t])     /* at the chain: the chosen device's first page, its main one */
+        return &d->page[0];
+    pg = C.page[t][dv];
+    return pg < 0 ? 0 : &d->page[pg >= d->npage ? d->npage - 1 : pg];
+}
+
+int c_held_steps(int out[16])
+{
+    int i, n = 0;
+    if (C.mode != MODE_NOTE || c_loop_mode())
+        return 0;
+    for (i = 0; i < 16; i++)
+        if (C.step[i].down) {
+            if (out)
+                out[n] = C.spage[C.trk] * 16 + i;
+            n++;
+        }
+    return n;
+}
+
+static int held_page(void)                              /* Loop Mode: the page held, or -1 */
+{
+    int i;
+    if (!c_loop_mode())
+        return -1;
+    for (i = 0; i < 16; i++)
+        if (C.step[i].down && C.step[i].held)
+            return i;
+    return -1;
+}
+
+static void use_held(void)
+{
+    int i;
+    for (i = 0; i < 16; i++)
+        if (C.step[i].down)
+            C.step[i].held = C.step[i].used = 1;
+}
+
+int c_target(int i, fd_target *o)
+{
+    const int t = C.trk;
+    const fd_page *pg;
+    if (i < 0 || i > 7 || C.ov)
+        return 0;
+    if (C.mode == MODE_SESSION || C.mixer) {
+        if (C.spg == SP_CLIP)                           /* the clips: the knobs have no job */
+            return 0;
+        if (C.spg == SP_TRACK) {                        /* the selected track's strip: its MIX page */
+            if (i >= MX_NP)
+                return 0;
+            o->track = C.trk, o->dv = DV_MIX, o->d = dev_of(C.trk, DV_MIX), o->trig = 0, o->p = &o->d->par[i];
+            return 1;
+        }
+        o->track = i, o->dv = DV_MIX, o->d = dev_of(i, DV_MIX), o->trig = 0;   /* one value, a knob a track */
+        o->p = &o->d->par[MX_LEVEL + C.spg - SP_LEVEL];
+        return 1;
+    }
+    pg = c_page(0);
+    if (!pg || i >= pg->n)
+        return 0;
+    o->track = t, o->dv = cur_dv(), o->d = dev_of(t, o->dv), o->p = dev_param(o->d, pg->ids[i]), o->trig = 0;
+    if (!o->p)
+        return 0;
+    if (c_held_steps(0)) {                              /* a held step: its trig values, or a lock of the sound */
+        if (o->dv == DV_SEQ && o->p->id <= TG_SLIDE)
+            o->trig = 1;
+        else if (!(o->dv == DV_SOUND && (o->p->flags & PF_LOCK)))
+            return 0;
+    }
+    return 1;
+}
+
+/* ------------------------------------------------------------------ steps */
+static int kit_pitch(void) { return 36 + (T()->pad_sel & 15); }
+
+int c_step_on(int t, const fd_clip *c, int s)
+{
+    int idx[FD_CHORD], n = m_step_notes(c, s, idx), i;
+    if (P.t[t].type != TY_KIT)
+        return n > 0;
+    for (i = 0; i < n; i++)
+        if (c->n[idx[i]].pitch == 36 + (P.t[t].pad_sel & 15))
+            return 1;
+    return 0;
+}
+
+static int in_scope(const fd_note *n) { return T()->type != TY_KIT || n->pitch == kit_pitch(); }
+
+static void grow(fd_clip *c, int s)                     /* a step went in: the clip reaches it (7.4) */
+{
+    const int page = s / 16;
+    c->used = 1;
+    if (Q.tr[C.trk].clip < 0 && Q.tr[C.trk].queued < 0)     /* a step into a stopped track: its clip plays */
+        q_launch(C.trk, T()->clip_sel, 0);
+    if (page >= c->pages)
+        c->pages = (uint16_t)(page + 1);
+    if (page > m_clip_end(c))
+        c->len = (uint16_t)((page - c->la + 1) * 16);
+    if (page == C.spage[C.trk])
+        C.ghost = 0;
+}
+
+static void set_last(const fd_clip *c, int s)
+{
+    int idx[FD_CHORD], n = m_step_notes(c, s, idx), i, k = 0;
+    for (i = 0; i < n; i++)
+        if (in_scope(&c->n[idx[i]]))
+            C.last[C.trk][k] = c->n[idx[i]].pitch, C.lastv[C.trk][k] = c->n[idx[i]].vel, k++;
+    if (k)
+        C.nlast[C.trk] = (uint8_t)k;
+}
+
+static void last_default(void)
+{
+    const int t = C.trk;
+    if (T()->type == TY_KIT) {
+        C.last[t][0] = (uint8_t)kit_pitch(), C.lastv[t][0] = 100, C.nlast[t] = 1;
+    } else if (!C.nlast[t]) {
+        C.last[t][0] = (uint8_t)clampi(36 + 12 * T()->oct + m_scale_pitch(0) + 12, 0, 127);
+        C.lastv[t][0] = 100, C.nlast[t] = 1;
+    }
+}
+
+static void step_fill(fd_clip *c, int s, const uint8_t *pitch, const uint8_t *vel, int n)
+{
+    int i;
+    if (!m_step_notes(c, s, 0) && !m_step_locks(c, s))
+        c->t[s] = T()->deftrig;
+    for (i = 0; i < n; i++)
+        m_note_add(c, s, pitch[i], vel[i], T()->deflen, 0);
+    grow(c, s);
+}
+
+static void step_unfill(fd_clip *c, int s)              /* a click on a step with notes: cleared */
+{
+    int i;
+    if (T()->type != TY_KIT) {
+        m_step_clear(c, s);
+        return;
+    }
+    for (i = c->nn - 1; i >= 0; i--)
+        if (c->n[i].step == s && c->n[i].pitch == kit_pitch())
+            m_note_del(c, i);
+    if (!m_step_notes(c, s, 0))
+        m_step_clear(c, s);
+}
+
+static float trig_get(const fd_clip *c, int s, int id)
+{
+    int idx[FD_CHORD];
+    const int n = m_step_notes(c, s, idx);
+    const fd_trig *g = &c->t[s];
+    switch (id) {
+    case TG_MICRO: return n ? c->n[idx[0]].micro : 0;
+    case TG_RATCH: return g->ratch;
+    case TG_CHANCE: return g->chance;
+    case TG_COND: return g->cond;
+    case TG_FUNC: return g->func;
+    case TG_AMOUNT: return g->amt;
+    case TG_LENGTH: return n ? c->n[idx[0]].len : T()->deflen;
+    default: return (g->flags & TF_SLIDE) != 0;
+    }
+}
+
+static void trig_set(fd_clip *c, int s, int id, int v)
+{
+    fd_trig *g = &c->t[s];
+    int i;
+    switch (id) {
+    case TG_MICRO:
+    case TG_LENGTH:
+        for (i = 0; i < c->nn; i++)
+            if (c->n[i].step == s && in_scope(&c->n[i])) {
+                if (id == TG_MICRO) c->n[i].micro = (int8_t)v;
+                else c->n[i].len = (uint16_t)v;
+            }
+        break;
+    case TG_RATCH: g->ratch = (uint8_t)v; break;
+    case TG_CHANCE: g->chance = (uint8_t)v; break;
+    case TG_COND: g->cond = (uint8_t)v; break;
+    case TG_FUNC: g->func = (uint8_t)v; c->used = 1; break;
+    case TG_AMOUNT: g->amt = (int8_t)v; break;
+    default: g->flags = (uint8_t)(v ? g->flags | TF_SLIDE : g->flags & ~TF_SLIDE); break;
+    }
+}
+
+float c_target_get(const fd_target *g)
+{
+    int hs[16];
+    const int nh = c_held_steps(hs);
+    if (nh && g->trig)
+        return trig_get(c_clip(), hs[0], g->p->id);
+    if (nh) {
+        const fd_lock *l = m_lock_get(c_clip(), hs[0], g->p->id);
+        if (l)
+            return l->v;
+    }
+    return dev_get(g->track, g->dv, g->p->id);
+}
+
+/* the edits a held step takes from Volume, the wheel, Plus / Minus and Left / Right (7.2). what: 0 velocity,
+ * 1 length, 2 pitch, 3 micro */
+static void edit_steps(const int *hs, int nh, int what, int d)
+{
+    static const char *const NAME[4] = { "VELOCITY", "LENGTH", "NOTE", "MICRO" };
+    fd_clip *c = c_clip();
+    char num[16] = "-", unit[8] = "", nm[8];
+    float bar = 0;
+    int i, k, first = 1;
+    if (what == 2 && T()->type == TY_KIT)
+        return;
+    undo_once(NAME[what]);
+    for (k = 0; k < nh; k++)
+        for (i = 0; i < c->nn; i++) {
+            fd_note *n = &c->n[i];
+            if (n->step != hs[k] || !in_scope(n))
+                continue;
+            if (what == 0) n->vel = (uint8_t)clampi(n->vel + d, 1, 127);
+            else if (what == 1) n->len = (uint16_t)clampi(n->len + d, 3, 64 * FD_SUB);
+            else if (what == 2) n->pitch = (uint8_t)clampi(n->pitch + d, 0, 127);
+            else n->micro = (int8_t)clampi(n->micro + d, -23, 23);
+            if (!first)
+                continue;
+            first = 0;
+            if (what == 0) snprintf(num, sizeof num, "%d", n->vel), bar = (float)n->vel / 127.0f;
+            else if (what == 1) {
+                if (n->len % FD_SUB == 0) snprintf(num, sizeof num, "%d", n->len / FD_SUB);
+                else snprintf(num, sizeof num, "%.2f", (double)n->len / FD_SUB);
+                strcpy(unit, "STEPS"), bar = (float)n->len / (16.0f * FD_SUB);
+            } else if (what == 2) m_note_name(n->pitch, nm), snprintf(num, sizeof num, "%s", nm), bar = (float)n->pitch / 127.0f;
+            else snprintf(num, sizeof num, "%+d", n->micro), strcpy(unit, "/384"), bar = (float)(n->micro + 23) / 46.0f;
+        }
+    if (first)
+        return;
+    pop_text(NAME[what], num, unit, clampf(bar, 0, 1));
+    say("%s: %s %s", what == 0 ? "Velocity" : what == 1 ? "Length" : what == 2 ? "Note" : "Micro timing", num,
+        what == 1 ? "steps" : "");
+    if (nh)
+        set_last(c, hs[0]);
+}
+
+/* ------------------------------------------------------------------ the pads' notes (6.3) */
+int c_pad_pitch(int t, int pad)
+{
+    static const int8_t WHITE[8] = { 0, 2, 4, 5, 7, 9, 11, 12 }, BLACK[8] = { -1, 1, 3, -1, 6, 8, 10, -1 };
+    const fd_track *k = &P.t[t];
+    const int r = pad / 8, c = pad % 8;
+    int p;
+    if (k->type == TY_KIT)
+        return c < 4 ? 36 + r * 4 + c : 36 + (k->pad_sel & 15);
+    switch (k->layout) {
+    case LY_CHROM: p = 36 + 12 * k->oct + P.root + c + 5 * r; break;
+    case LY_KEYS:
+        if ((r & 1) && BLACK[c] < 0)
+            return -1;
+        p = 48 + 12 * k->oct + 12 * (r / 2) + ((r & 1) ? BLACK[c] : WHITE[c]);
+        break;
+    default: p = 36 + 12 * k->oct + m_scale_pitch(c + 3 * r); break;
+    }
+    return p < 0 || p > 127 ? -1 : p;
+}
+
+/* ------------------------------------------------------------------ the clipboard (7.7) */
+static void cb_take(const fd_clip *c, int s, cb_step *o)
+{
+    int i;
+    memset(o, 0, sizeof *o);
+    o->trig = c->t[s];
+    for (i = 0; i < c->nn && o->n < FD_CHORD; i++)
+        if (c->n[i].step == s)
+            o->note[o->n++] = c->n[i];
+    for (i = 0; i < c->nl && o->nl < 8; i++)
+        if (c->l[i].step == s)
+            o->lock[o->nl++] = c->l[i];
+    o->has = 1;
+}
+
+static void cb_put(fd_clip *c, int s, const cb_step *o)
+{
+    int i;
+    m_step_clear(c, s);
+    c->t[s] = o->trig;
+    for (i = 0; i < o->n; i++)
+        m_note_add(c, s, o->note[i].pitch, o->note[i].vel, o->note[i].len, o->note[i].micro);
+    for (i = 0; i < o->nl; i++)
+        m_lock_set(c, s, o->lock[i].param, o->lock[i].v);
+    grow(c, s);
+}
+
+static void cb_paste(int s)
+{
+    fd_clip *c = c_clip();
+    int i;
+    if (!C.cb_n)
+        return;
+    undo_once("PASTE");
+    for (i = 0; i < C.cb_n; i++)
+        if (s + C.cb[i].off < FD_NS && s + C.cb[i].off >= 0)
+            cb_put(c, s + C.cb[i].off, &C.cb[i]);
+    say("Step %d pasted", s % 16 + 1);
+    C.edit_open = 0;
+}
+
+static void marks_clear(void)
+{
+    memset(C.cb_mark, 0, sizeof C.cb_mark);
+    C.cb_armed = 0;
+}
+
+static void step_copy(int s)
+{
+    fd_clip *c = c_clip();
+    if (!m_step_any(c, s)) {                            /* an empty step: the clipboard pasted there */
+        cb_paste(s);
+        return;
+    }
+    if (!C.cb_hold) {                                   /* the first of this hold: a new group */
+        C.cb_n = 0;
+        marks_clear();
+        C.cb_hold = 1;
+    }
+    if (C.cb_n < 16) {
+        cb_take(c, s, &C.cb[C.cb_n]);
+        C.cb[C.cb_n].off = (int8_t)(C.cb_n ? s - C.cb_trk : 0);
+        if (!C.cb_n)
+            C.cb_trk = s;
+        C.cb_n++;
+        C.cb_mark[s / 32] |= 1u << (s % 32);
+        C.cb_clip = C.trk * FD_NC + T()->clip_sel;
+    }
+    say("Step %d copied", s % 16 + 1);
+}
+
+static void step_delete(int s)
+{
+    fd_clip *c = c_clip();
+    if (C.cb_cut) {                                     /* right after a cut: pasted here, over what was on it */
+        cb_paste(s);
+        C.cb_cut = 0;
+        return;
+    }
+    if (!m_step_any(c, s)) {
+        cb_paste(s);
+        return;
+    }
+    undo_once("CUT STEP");
+    marks_clear();
+    cb_take(c, s, &C.cb[0]);
+    C.cb[0].off = 0, C.cb_n = 1, C.cb_trk = s;
+    m_step_clear(c, s);
+    C.cb_cut = 1;
+    C.edit_open = 0;
+    say("Step %d cut", s % 16 + 1);
+}
+
+/* ------------------------------------------------------------------ overlays: lists the wheel walks */
+static const char *const SPEECH_NAME[3] = { "OFF", "ON", "JOG" };
+
+void c_ov_item(int i, char *out, int cap)
+{
+    const char *b;
+    switch (C.ov) {
+    case OV_SETUP:
+        if (i == 0) snprintf(out, (size_t)cap, "SPEECH %s", SPEECH_NAME[P.speech % 3]);
+        else snprintf(out, (size_t)cap, "EXIT TO MOVE");
+        break;
+    case OV_TYPE: snprintf(out, (size_t)cap, "%s", FD_TYPE_NAME[i % TY_N]); break;
+    case OV_BROWSE:
+        if (i < FD_NBUILTIN) snprintf(out, (size_t)cap, "%s", FD_BUILTIN_NAME[i]);
+        else {
+            b = strrchr(C.browse[i - FD_NBUILTIN], '/');
+            snprintf(out, (size_t)cap, "%s", b ? b + 1 : C.browse[i - FD_NBUILTIN]);
+            if (strrchr(out, '.'))
+                *strrchr(out, '.') = 0;
+        }
+        break;
+    default: out[0] = 0; break;
+    }
+}
+
+const char *c_ov_title(void)
+{
+    static const char *const N[] = { "", "SETUP", "TEMPO", "PAGES", "SAMPLE", "TRACK TYPE" };
+    return N[C.ov];
+}
+
+static void ov_say(void)
+{
+    char b[48];
+    c_ov_item(C.ov_sel, b, sizeof b);
+    say("%s", b);
+}
+
+static void ov_open(int ov)
+{
+    C.ov = ov, C.ov_sel = 0;
+    switch (ov) {
+    case OV_SETUP: C.ov_n = 2; break;
+    case OV_TYPE: C.ov_n = TY_N, C.ov_sel = T()->type; break;
+    case OV_BROWSE:
+        C.nbrowse = st_list_samples(C.browse, NBROWSE);
+        C.ov_n = FD_NBUILTIN + C.nbrowse;
+        break;
+    default: C.ov_n = 0; break;
+    }
+    say("%s", c_ov_title());
+    if (ov != OV_TEMPO)
+        ov_say();
+    else
+        say("Tempo: %.1f", (double)P.bpm);
+}
+
+static void ov_press(void)
+{
+    fd_track *t = T();
+    int i;
+    switch (C.ov) {
+    case OV_SETUP:
+        if (C.ov_sel == 0) {
+            P.speech = (uint8_t)((P.speech + 1) % 3);
+            say("!Speech %s", P.speech == SP_OFF ? "off" : P.speech == SP_ON ? "on" : "jog wheel");
+            st_mark();
+        } else
+            C.leave = 1;
+        return;
+    case OV_TYPE:
+        if (C.ov_sel != t->type) {
+            d_all_off(C.trk);
+            t->type = (uint8_t)C.ov_sel;
+            for (i = 0; i < 16; i++) {
+                snprintf(t->slot[i].path, sizeof t->slot[i].path, "builtin:%d", t->type == TY_KIT ? i : 16);
+                t->slot[i].p[SM_MODE] = t->type == TY_SAMPLER, t->slot[i].p[SM_DEC] = t->type == TY_SAMPLER ? 0.6f : 1;
+            }
+            snprintf(t->name, sizeof t->name, "%s", FD_TYPE_NAME[t->type]);
+            C.load_all = C.trk + 1;
+            C.indev[C.trk] = 0, C.nlast[C.trk] = 0;
+            memset(C.page[C.trk], 0, sizeof C.page[C.trk]);
+            st_mark();
+        }
+        C.ov = OV_NONE;
+        {
+            char a[12];
+            snprintf(a, sizeof a, "TRACK %d", C.trk + 1);
+            msg(a, FD_TYPE_NAME[t->type]);
+        }
+        return;
+    case OV_BROWSE:
+        C.load_req = 1, C.load_t = C.trk, C.load_slot = t->type == TY_KIT ? t->pad_sel & 15 : 0;
+        if (C.ov_sel < FD_NBUILTIN) snprintf(C.load_path, sizeof C.load_path, "builtin:%d", C.ov_sel);
+        else snprintf(C.load_path, sizeof C.load_path, "%s", C.browse[C.ov_sel - FD_NBUILTIN]);
+        {
+            char b[20];
+            c_ov_item(C.ov_sel, b, sizeof b);
+            msg("LOADED", b);
+        }
+        C.ov = OV_NONE;
+        st_mark();
+        return;
+    default:
+        C.ov = OV_NONE;
+        say_view();
+        return;
+    }
+}
+
+/* ------------------------------------------------------------------ the loop and its pages (7.4) */
+static void loop_text(const fd_clip *c, char *out, int cap)
+{
+    const int full = c->len / 16, rest = c->len % 16;
+    if (!full) snprintf(out, (size_t)cap, "%d STEP%s", rest, rest > 1 ? "S" : "");
+    else if (rest) snprintf(out, (size_t)cap, "%d PAGE%s + %d", full, full > 1 ? "S" : "", rest);
+    else snprintf(out, (size_t)cap, "%d PAGE%s", full, full > 1 ? "S" : "");
+}
+
+static void loop_pop(void)
+{
+    char b[20];
+    loop_text(c_clip(), b, sizeof b);
+    C.pop = POP_LOOP, C.pop_until = C.now + 1000u;
+    snprintf(C.pop_num, sizeof C.pop_num, "%s", b);
+    say("Loop: %s", b);
+}
+
+static void loop_set(int la, int len, const char *what)
+{
+    fd_clip *c = c_clip();
+    const int t = C.trk;
+    u_push(what, t, T()->clip_sel);
+    c->la = (uint16_t)la, c->len = (uint16_t)clampi(len, 1, (FD_NPAGE - la) * 16), c->used = 1;
+    m_clip_fit(c);
+    if (C.spage[t] < c->la || C.spage[t] > m_clip_end(c))
+        C.spage[t] = c->la;
+    C.ghost = 0;
+    st_mark();
+    loop_pop();
+}
+
+static void loop_trim(void)                             /* Back held + Loop: the pages with steps on them */
+{
+    const fd_clip *c = c_clip();
+    int a = -1, b = -1, p;
+    for (p = 0; p < FD_NPAGE; p++)
+        if (m_page_has(c, p)) {
+            if (a < 0)
+                a = p;
+            b = p;
+        }
+    if (a < 0) {
+        msg("NO STEPS", "TO TRIM TO");
+        return;
+    }
+    loop_set(a, (b - a + 1) * 16, "TRIM LOOP");
+}
+
+static void page_show(int p)
+{
+    const fd_clip *c = c_clip();
+    C.spage[C.trk] = clampi(p, 0, FD_NPAGE - 1);
+    say(C.spage[C.trk] >= c->pages ? "Page %d, new" : "Page %d", C.spage[C.trk] + 1);
+}
+
+static void page_copy(int from, int to)
+{
+    fd_clip *c = c_clip();
+    cb_step tmp;
+    int i;
+    u_push("COPY PAGE", C.trk, T()->clip_sel);
+    for (i = 0; i < 16; i++) {
+        cb_take(c, from * 16 + i, &tmp);
+        cb_put(c, to * 16 + i, &tmp);
+    }
+    if (to >= c->pages)
+        c->pages = (uint16_t)(to + 1);
+    st_mark();
+    say("Page %d pasted to page %d", from + 1, to + 1);
+}
+
+static void loop_step_down(int i)
+{
+    const fd_clip *c = c_clip();
+    btn *b = &C.step[i];
+    int j, other = -1;
+    C.loop.used = 1;
+    for (j = 0; j < 16; j++)
+        if (j != i && C.step[j].down)
+            other = j;
+    if (C.copy.down || C.del.down) {                    /* a clipboard of the pages' own */
+        if (m_page_has(c, i)) {
+            C.pcb_has = i + 1;
+            say("Page %d copied", i + 1);
+        } else if (C.pcb_has) {
+            page_copy(C.pcb_has - 1, i);
+            if (C.del.down) {
+                fd_clip *w = c_clip();
+                int s;
+                for (s = (C.pcb_has - 1) * 16; s < C.pcb_has * 16; s++)
+                    m_step_clear(w, s);
+                C.pcb_has = 0;
+            }
+        }
+        return;
+    }
+    if (other >= 0) {                                   /* a page held, another pressed: the loop is those and between */
+        const int a = other < i ? other : i;
+        C.step[other].used = C.step[other].held = 1;
+        loop_set(a, ((other < i ? i - other : other - i) + 1) * 16, "SET LOOP");
+        b->down = 1, b->used = 1, b->held = 1, b->t = C.now;
+        return;
+    }
+    if (dbl(&C.last_page_click, &C.t_page_click, i)) {  /* a double click: that page alone */
+        loop_set(i, 16, "LOOP PAGE");
+        C.spage[C.trk] = i;
+        b->down = 1, b->used = 1, b->t = C.now;
+        return;
+    }
+    b->down = 1, b->used = 0, b->held = 0, b->t = C.now;
+}
+
+static void loop_step_up(int i)
+{
+    fd_clip *c = c_clip();
+    btn *b = &C.step[i];
+    if (b->down && !b->used && !b->held) {              /* a tap: it only shows the page */
+        if (C.ghost && i == C.spage[C.trk] && i >= c->pages) {
+            u_push("NEW PAGES", C.trk, T()->clip_sel);
+            c->pages = (uint16_t)(i + 1), c->used = 1;
+            C.ghost = 0;
+            st_mark();
+            say("New pages: the clip reaches page %d", i + 1);
+        } else {
+            C.ghost = 0;
+            page_show(i);
+        }
+    }
+    b->down = b->held = b->used = 0;
+}
+
+static void loop_pad(int pad)
+{
+    fd_clip *c = c_clip();
+    const int r = pad / 8, col = pad % 8;
+    if (r <= 1) {                                       /* the two lower rows: the loop's last page's length */
+        const int k = (1 - r) * 8 + col + 1;
+        u_push("LOOP LENGTH", C.trk, T()->clip_sel);
+        c->len = (uint16_t)((m_clip_end(c) - c->la) * 16 + k), c->used = 1;
+        st_mark();
+        loop_pop();
+    } else if (r == 2) {                                /* the speeds */
+        c->speed = (uint8_t)col, c->used = 1;
+        st_mark();
+        pop_text("SPEED", FD_SPEED_NAME[col], "", (float)col / 7.0f);
+        say("Speed: %s", FD_SPEED_SAY[col]);
+    } else if (col >= 6) {                              /* the feel, under the right hand */
+        c->feel = (uint8_t)(col - 6), c->used = 1;
+        st_mark();
+        pop_text("FEEL", c->feel ? "TRIPLET" : "STRAIGHT", "", c->feel);
+        say("Feel: %s", c->feel ? "triplet" : "straight");
+    }
+}
+
+/* ------------------------------------------------------------------ steps in Note Mode (7.1, 7.2) */
+static void note_step_down(int i)
+{
+    fd_clip *c = c_clip();
+    const int t = C.trk, s = C.spage[t] * 16 + i;
+    btn *b = &C.step[i];
+    uint8_t pp[FD_CHORD], pv[FD_CHORD];
+    int j, np = 0, other = -1;
+    if (m_dead(c, s))
+        return;                                         /* a triplet page's fourth step: dark and dead */
+    if (C.copy.down) { step_copy(s); return; }
+    if (C.del.down) { step_delete(s); return; }
+    if (C.cb_armed) {                                   /* Copy let go after copying: pasted once, Move's way */
+        cb_paste(s);
+        marks_clear();
+        return;
+    }
+    for (j = 0; j < 32 && np < FD_CHORD; j++)
+        if (C.padpitch[j] >= 0 && C.padtrk[j] == t)
+            pp[np] = (uint8_t)C.padpitch[j], pv[np] = 100, np++;
+    for (j = 0; j < 16; j++)
+        if (j != i && C.step[j].down)
+            other = j;
+    if (np && other < 0) {                              /* pads, then a step: exactly the held notes */
+        undo_once("ENTER STEP");
+        C.edit_open = 0;
+        if (T()->type != TY_KIT)
+            step_unfill(c, s);
+        step_fill(c, s, pp, pv, np);
+        set_last(c, s);
+        say("Step %d on", i + 1);
+        b->down = 1, b->used = 1, b->held = 1, b->t = C.now;
+        return;
+    }
+    if (other >= 0 && other < i) {                      /* a later step: the held one's length, by span (7.2) */
+        const int h = C.spage[t] * 16 + other;
+        int span = 0, k, idx[FD_CHORD], n = m_step_notes(c, h, idx);
+        for (k = h; k <= s; k++)
+            span += !m_dead(c, k);
+        C.step[other].held = C.step[other].used = 1;
+        if (n) {
+            const int cur = c->n[idx[0]].len;
+            const int to = cur > (span - 1) * FD_SUB && cur <= span * FD_SUB ? FD_SUB : span * FD_SUB;
+            int hs[1];
+            hs[0] = h;
+            edit_steps(hs, 1, 1, to - cur);
+        }
+        return;
+    }
+    b->down = 1, b->used = 0, b->held = 0, b->t = C.now;
+}
+
+static void note_step_up(int i)
+{
+    fd_clip *c = c_clip();
+    const int t = C.trk, s = C.spage[t] * 16 + i;
+    btn *b = &C.step[i];
+    if (b->down && !b->used && !b->held) {              /* a quick click, at its release */
+        u_push(c_step_on(t, c, s) ? "CLEAR STEP" : "ADD STEP", t, T()->clip_sel);
+        if (c_step_on(t, c, s)) {
+            step_unfill(c, s);
+            say("Step %d off", i + 1);
+        } else {
+            last_default();
+            step_fill(c, s, C.last[t], C.lastv[t], C.nlast[t]);
+            say("Step %d on", i + 1);
+        }
+        st_mark();
+    }
+    b->down = b->held = b->used = 0;
+}
+
+/* ------------------------------------------------------------------ the Shift map (11) */
+static const uint8_t SHIFT_LIVE[16] = { 0, 1, 0, 1, 1, 1, 0, 1, 1, 0, 0, 1, 0, 1, 1, 1 };
+int c_shift_live(int i) { return SHIFT_LIVE[i] && !(i == 8 && T()->type == TY_KIT) && !(i == 7 && T()->type == TY_KIT); }
+
+static void shift_step(int i)
+{
+    fd_track *t = T();
+    fd_clip *c = c_clip();
+    int k;
+    if (!c_shift_live(i))
+        return;
+    switch (i) {
+    case 1: ov_open(OV_SETUP); break;
+    case 3: ov_open(OV_TYPE); break;
+    case 4:
+        if (C.ov == OV_TEMPO) {                         /* each further press is a tap of the tempo */
+            if (C.ntap && C.now - C.tap[(C.ntap - 1) & 3] > 2000u)
+                C.ntap = 0;
+            C.tap[C.ntap & 3] = C.now, C.ntap++;
+            if (C.ntap >= 2) {
+                const int n = C.ntap > 4 ? 4 : C.ntap;
+                const uint32_t span = C.now - C.tap[(C.ntap - n) & 3];
+                if (span > 0)
+                    P.bpm = clampf(60000.0f * (float)(n - 1) / (float)span, 40, 240);
+                say("Tempo: %.1f", (double)P.bpm);
+                st_mark();
+            }
+        } else
+            ov_open(OV_TEMPO), C.ntap = 0;
+        break;
+    case 5:
+        P.metro = !P.metro;
+        msg("METRONOME", P.metro ? "ON" : "OFF");
+        st_mark();
+        break;
+    case 7:                                             /* the pad layout's page, as a layer: again or Back closes */
+        C.pads_view = !C.pads_view, C.trig_view = 0;
+        say_view();
+        break;
+    case 11:
+        C.mixer = !C.mixer;
+        C.spg = SP_LEVEL;
+        say(C.mixer ? "Mixer" : "Mixer off");
+        break;
+    case 13:
+        for (k = 0; k < FD_NC; k++)
+            if (!t->clip[k].used)
+                break;
+        if (k == FD_NC) {
+            msg("NO EMPTY", "CLIP");
+            break;
+        }
+        t->clip_sel = (uint8_t)k, t->clip[k].used = 1;
+        t->clip[k].speed = c->speed;
+        q_launch(C.trk, k, 0);
+        C.spage[C.trk] = 0;
+        {
+            char a[12];
+            snprintf(a, sizeof a, "CLIP %d", k + 1);
+            msg("NEW", a);
+        }
+        st_mark();
+        break;
+    case 14:
+        if (c->la * 16 + 2 * c->len > FD_NS) {
+            msg("LOOP", "TOO LONG");
+            break;
+        }
+        u_push("DOUBLE LOOP", C.trk, t->clip_sel);
+        m_clip_double(c);
+        msg("LOOP", "DOUBLED");
+        st_mark();
+        break;
+    case 15:
+        u_push("QUANTIZE", C.trk, t->clip_sel);
+        for (k = 0; k < c->nn; k++)
+            c->n[k].micro = 0;
+        msg("CLIP", "QUANTIZED");
+        st_mark();
+        break;
+    default: break;
+    }
+}
+
+/* ------------------------------------------------------------------ tracks (4) */
+static void track_select(int t)
+{
+    C.trk = clampi(t, 0, FD_NT - 1);
+    C.bank = C.trk / 4;
+    C.indev[C.trk] = 0;                                 /* back at the chain, the wheel on the device last entered */
+    C.tpop_until = C.now + 1000u, C.tpop_trk = C.trk;   /* the track popup: number, type, preset */
+    C.trig_view = 0, C.pads_view = 0, C.ghost = 0, C.ov = OV_NONE;
+    if (C.spage[C.trk] >= c_clip()->pages)
+        C.spage[C.trk] = c_clip()->la;
+    say_view();
+}
+
+static void track_mute(int t, int solo)
+{
+    char a[12];
+    snprintf(a, sizeof a, "TRACK %d", t + 1);
+    if (solo) {
+        P.t[t].solo = !P.t[t].solo;
+        msg(a, P.t[t].solo ? "SOLO" : "SOLO OFF");
+    } else {
+        P.t[t].mute = !P.t[t].mute;
+        msg(a, P.t[t].mute ? "MUTED" : "UNMUTED");
+    }
+    st_mark();
+}
+
+static void level_pop(int t, int d)
+{
+    const fd_param *p = &dev_of(t, DV_MIX)->par[MX_LEVEL];
+    char num[16], unit[8], sp[64], lab[16];
+    P.t[t].level = clampf(P.t[t].level + (float)d * (c_shift() ? 0.0005f : 0.005f), 0, 1);
+    par_text(p, P.t[t].level, num, unit, sp);
+    snprintf(lab, sizeof lab, "TRACK %d", t + 1);
+    pop_text(lab, num, unit, P.t[t].level);
+    say("Track %d level: %s decibels", t + 1, num);
+    st_mark();
+}
+
+static int held_track(void)                             /* a track button held in Note Mode, or an odd step in Session */
+{
+    int i;
+    if (C.mode == MODE_NOTE) {
+        for (i = 0; i < 4; i++)
+            if (C.trkb[i].down)
+                return C.bank * 4 + i;
+    } else
+        for (i = 0; i < 16; i += 2)
+            if (C.step[i].down)
+                return i / 2;
+    return -1;
+}
+
+/* ------------------------------------------------------------------ Session Mode (8) */
+int c_scene_playing(int scene)
+{
+    int t, any = 0;
+    if (!Q.playing)
+        return 0;
+    for (t = 0; t < FD_NT; t++) {
+        if (Q.tr[t].clip == scene)
+            any = 1;
+        else if (Q.tr[t].clip >= 0)
+            return 0;
+    }
+    return any;
+}
+
+static void scene_launch(int sc)
+{
+    int t, any = 0;
+    for (t = 0; t < FD_NT; t++) {
+        const int used = P.t[t].clip[sc].used;
+        any |= used;
+        q_launch(t, used ? sc : -1, 0);
+        if (used)
+            P.t[t].clip_sel = (uint8_t)sc;
+    }
+    say(any ? "Scene %d queued" : "Scene %d: all clips stop", sc + 1);
+}
+
+static void session_pad(int pad, int vel)
+{
+    const int t = pad % 8, sc = C.scene_top + 3 - pad / 8;
+    fd_track *k = &P.t[t];
+    fd_clip *c = &k->clip[sc];
+    (void)vel;
+    if (C.copy.down) {
+        if (c->used) {
+            C.ccb_has = 1, C.ccb_t = t, C.ccb_c = sc;
+            say("Clip copied");
+        } else if (C.ccb_has) {
+            u_push("PASTE CLIP", t, sc);
+            *c = P.t[C.ccb_t].clip[C.ccb_c];
+            st_mark();
+            say("Clip pasted");
+        }
+        return;
+    }
+    if (C.del.down) {
+        if (c->used) {
+            u_push("DELETE CLIP", t, sc);
+            if (Q.tr[t].clip == sc)
+                q_launch(t, -1, 1);
+            m_clip_init(c);
+            st_mark();
+            msg("CLIP", "DELETED");
+        }
+        return;
+    }
+    k->clip_sel = (uint8_t)sc;
+    C.trk = t, C.bank = t / 4;
+    if (c_shift()) {
+        say("Track %d clip %d selected", t + 1, sc + 1);
+        return;
+    }
+    if (!c->used) {                                     /* an empty slot: selected, and the track stops */
+        q_launch(t, -1, 0);
+        say("Track %d stops", t + 1);
+        return;
+    }
+    if (dbl(&C.last_pad_click, &C.t_pad_click, pad)) {  /* the same thing sooner: launched now */
+        q_launch(t, sc, 1);
+        say("Clip %d now", sc + 1);
+    } else {
+        q_launch(t, sc, 0);
+        say(Q.playing ? "Clip %d queued" : "Clip %d", sc + 1);
+    }
+}
+
+static void session_step_down(int i)
+{
+    const int t = i / 2;
+    btn *b = &C.step[i];
+    if (i & 1) {                                        /* an even step: stop that track's clip */
+        if (Q.tr[t].clip >= 0 || Q.tr[t].queued >= 0) {
+            q_launch(t, -1, 0);
+            say("Track %d stops", t + 1);
+        }
+        return;
+    }
+    if (C.mute.down) {
+        track_mute(t, c_shift());
+        return;
+    }
+    if (dbl(&C.last_step_click, &C.t_step_click, i)) {  /* the same selection first: and open it */
+        C.mode = MODE_NOTE;
+        track_select(t);
+        return;
+    }
+    C.trk = t, C.bank = t / 4;
+    say("Track %d, %s", t + 1, P.t[t].name);
+    b->down = 1, b->used = 0, b->held = 0, b->t = C.now;
+}
+
+static void session_track_btn(int row)
+{
+    const int sc = C.scene_top + row;
+    int t;
+    if (C.copy.down || C.del.down)
+        return;
+    if (dbl(&C.last_trk_click, &C.t_trk_click, row)) {  /* a double click: every clip stops */
+        for (t = 0; t < FD_NT; t++)
+            q_launch(t, -1, 0);
+        msg("ALL CLIPS", "STOP");
+        return;
+    }
+    scene_launch(sc);
+}
+
+/* ------------------------------------------------------------------ encoders, Volume, the wheel */
+static float step_value(const fd_param *p, float cur, int d, int i)
+{
+    const int fine = c_shift();
+    int div, n;
+    if (p->kind == K_CONT)
+        return clampf(cur + (float)d * (fine ? 0.0005f : 0.005f), 0, 1);
+    div = p->kind == K_INT ? (p->max - p->min > 16 ? (fine ? 4 : 1) : 4) : 6;
+    C.acc[i] += d;
+    n = C.acc[i] / div;
+    C.acc[i] -= n * div;
+    return clampf(cur + (float)n, p->min, p->max);
+}
+
+static void enc_turn(int i, int d)
+{
+    fd_target g;
+    char num[16], unit[8], sp[64];
+    int hs[16], nh, k;
+    float cur, nv;
+    if (!c_target(i, &g))
+        return;
+    nh = c_held_steps(hs);
+    if (nh)
+        use_held();
+    cur = c_target_get(&g);
+    nv = step_value(g.p, cur, d, i);
+    C.pop = POP_ENC, C.pop_enc = i, C.pop_until = C.now + 1000u, C.pop_turn_until = C.now + 900u;
+    if (nv == cur)
+        return;
+    if (nh) {
+        fd_clip *c = c_clip();
+        undo_once(g.trig ? "STEP VALUE" : "LOCK");
+        for (k = 0; k < nh; k++) {
+            if (g.trig) trig_set(c, hs[k], g.p->id, (int)lroundf(nv));
+            else if (!m_lock_set(c, hs[k], g.p->id, nv)) msg("NO ROOM", "FOR LOCKS");
+        }
+    } else {
+        if (g.dv == DV_SEQ && g.p->id >= CL_SPEED)
+            undo_once("CLIP VALUE");
+        dev_set(g.track, g.dv, g.p->id, nv);
+        st_mark();
+    }
+    par_text(g.p, nv, num, unit, sp);
+    if (C.mode == MODE_SESSION || C.mixer)
+        say("Track %d %s", g.track + 1, sp);
+    else
+        say(nh && !g.trig ? "Lock, %s" : "%s", sp);
+}
+
+static void volume_turn(int d)
+{
+    int hs[16], nh = c_held_steps(hs), ht = held_track(), hp = held_page(), i;
+    char num[16];
+    if (nh) {
+        use_held();
+        edit_steps(hs, nh, 0, d);
+        return;
+    }
+    if (hp >= 0) {
+        for (i = 0; i < 16; i++)
+            hs[i] = hp * 16 + i;
+        edit_steps(hs, 16, 0, d);
+        return;
+    }
+    if (ht >= 0) {
+        if (C.mode == MODE_NOTE)
+            C.trkb[ht % 4].used = C.trkb[ht % 4].held = 1;
+        else
+            C.step[ht * 2].used = C.step[ht * 2].held = 1;
+        level_pop(ht, d);
+        return;
+    }
+    P.master = clampf(P.master + (float)d * 0.005f, 0, 1);
+    if (P.master < 0.0001f) snprintf(num, sizeof num, "-INF");
+    else snprintf(num, sizeof num, "%+.1f", 20.0 * log10((double)(P.master * 1.25f) * (double)(P.master * 1.25f)));
+    pop_text("MASTER", num, "DB", P.master);
+    say("Master: %s decibels", num);
+    st_mark();
+}
+
+static void wheel_turn(int d)
+{
+    const int t = C.trk;
+    int hs[16], nh, ht, hp, i;
+    if (C.ov == OV_TEMPO) {
+        P.bpm = clampf(P.bpm + (float)d * (C.shift.down ? 0.1f : 1.0f), 40, 240);
+        say("Tempo: %.1f", (double)P.bpm);
+        st_mark();
+        return;
+    }
+    if (C.ov) {
+        const int was = C.ov_sel;
+        C.ov_sel = clampi(C.ov_sel + d, 0, C.ov_n - 1);
+        if (was != C.ov_sel)
+            ov_say();
+        return;
+    }
+    nh = c_held_steps(hs);
+    if (nh) {                                           /* a step held: always its notes' length (7.2) */
+        use_held();
+        edit_steps(hs, nh, 1, d * (c_shift() ? FD_SUB : 2));
+        return;
+    }
+    hp = held_page();
+    if (hp >= 0) {
+        for (i = 0; i < 16; i++)
+            hs[i] = hp * 16 + i;
+        C.step[hp].used = 1;
+        edit_steps(hs, 16, 1, d * (c_shift() ? FD_SUB : 2));
+        return;
+    }
+    if (c_loop_mode()) {                                /* the loop's length: a step a click, Shift a page */
+        fd_clip *c = c_clip();
+        C.loop.used = 1;
+        undo_once("LOOP LENGTH");
+        c->len = (uint16_t)clampi(c->len + d * (c_shift() ? 16 : 1), 1, (FD_NPAGE - c->la) * 16);
+        c->used = 1;
+        m_clip_fit(c);
+        loop_pop();
+        return;
+    }
+    ht = held_track();
+    if (ht >= 0 && C.mode == MODE_NOTE) {               /* a track button held: its pan */
+        const fd_param *p = &dev_of(ht, DV_MIX)->par[MX_PAN];
+        char num[16], unit[8], sp[64], lab[16];
+        C.trkb[ht % 4].used = C.trkb[ht % 4].held = 1;
+        P.t[ht].pan = clampf(P.t[ht].pan + (float)d * 0.02f, 0, 1);
+        par_text(p, P.t[ht].pan, num, unit, sp);
+        snprintf(lab, sizeof lab, "PAN %d", ht + 1);
+        pop_text(lab, num, unit, P.t[ht].pan);
+        say("Track %d %s", ht + 1, sp);
+        st_mark();
+        return;
+    }
+    if (C.mode == MODE_SESSION || C.mixer) {            /* the mixer's pages: live as they reach the middle */
+        const int was = C.spg;
+        C.spg = clampi(C.spg + d, 0, SP_N - 1);
+        C.sbelt_until = C.now + 1100u;
+        if (was != C.spg) {
+            C.sbelt_off = (float)(22 * (C.spg - was));
+            say("%s", SP_NAME[C.spg]);
+        }
+        return;
+    }
+    if (C.trig_view || C.pads_view)
+        return;
+    if (!C.indev[t]) {                                  /* the chain: the belt comes up and moves a box */
+        const int was = C.dev[t];
+        C.dev[t] = clampi(C.dev[t] + d, DV_SEQ, DV_N - 1);
+        C.belt_until = C.now + 1100u;
+        if (was != C.dev[t]) {
+            C.belt_off = (float)(22 * (C.dev[t] - was));
+            say("%s", dev_of(t, C.dev[t])->say);
+        }
+    } else {                                            /* inside a device: its pages, with no wrap */
+        const fd_dev *dv = dev_of(t, C.dev[t]);
+        const int was = C.page[t][C.dev[t]];
+        C.page[t][C.dev[t]] = clampi(was + d, dv->front ? -1 : 0, dv->npage - 1);
+        if (was != C.page[t][C.dev[t]]) {
+            int k;
+            C.pname_until = C.now + 700u;
+            for (k = 0; k < 8; k++)                     /* a knob under the hand: show the page, then its card */
+                if (C.touch[k])
+                    C.pflash_until = C.now + 600u;
+            say_view();
+        }
+    }
+}
+
+static void wheel_press(void)
+{
+    const int t = C.trk;
+    if (C.ov) {
+        ov_press();
+        return;
+    }
+    if (c_held_steps(0)) {                              /* a step held: the encoders go to TRIG, and back (7.2) */
+        use_held();
+        if (!C.trig_view) {
+            C.trig_view = 1;
+            say("Trig page");
+        } else {
+            C.trig_view = 0;
+            say_view();
+        }
+        return;
+    }
+    if (C.mode == MODE_SESSION || C.mixer || c_loop_mode() || C.trig_view || C.pads_view)
+        return;
+    if (!C.indev[t]) {
+        C.indev[t] = 1;
+        C.pname_until = C.now + 700u;
+        C.belt_until = 0;
+        say_view();
+        return;
+    }
+    /* the front item: the sampler's sample. On a page a press does nothing: the wheel's turn already walks them */
+    if (C.page[t][C.dev[t]] < 0 && dev_of(t, C.dev[t])->front)
+        ov_open(OV_BROWSE);
+}
+
+static void back_click(void)
+{
+    const int t = C.trk;
+    if (C.ov) C.ov = OV_NONE;
+    else if (C.mixer) C.mixer = 0;
+    else if (C.trig_view) C.trig_view = 0;
+    else if (C.pads_view) C.pads_view = 0;
+    else if (C.loop_latch) C.loop_latch = 0;
+    else if (C.cb_armed || C.cb_mark[0] | C.cb_mark[1] | C.cb_mark[2] | C.cb_mark[3] | C.cb_mark[4] | C.cb_mark[5] | C.cb_mark[6] | C.cb_mark[7])
+        marks_clear();
+    else if (C.mode == MODE_NOTE && C.indev[t]) C.indev[t] = 0;
+    else return;
+    say_view();
+}
+
+static void home(void)
+{
+    C.ov = OV_NONE, C.mixer = 0, C.trig_view = 0, C.pads_view = 0, C.loop_latch = 0;
+    C.indev[C.trk] = 0;
+    marks_clear();
+    say_view();
+}
+
+static void arrows(int d)
+{
+    const int t = C.trk;
+    int hs[16], nh = c_held_steps(hs), hp = held_page(), i;
+    if (C.ov)
+        return;
+    if (nh) {                                           /* a step held: nudged */
+        use_held();
+        edit_steps(hs, nh, 3, d * (c_shift() ? 6 : 1));
+        return;
+    }
+    if (hp >= 0) {
+        for (i = 0; i < 16; i++)
+            hs[i] = hp * 16 + i;
+        C.step[hp].used = 1;
+        edit_steps(hs, 16, 3, d * (c_shift() ? 6 : 1));
+        return;
+    }
+    if (C.mode == MODE_SESSION) {
+        C.trk = clampi(C.trk + d, 0, FD_NT - 1), C.bank = C.trk / 4;
+        say("Track %d, %s", C.trk + 1, T()->name);
+        return;
+    }
+    if (C.back.down && d < 0) {
+        C.back.used = 1;
+        page_show(0);
+    } else if (c_shift())
+        page_show(d < 0 ? 0 : c_clip()->pages - 1);
+    else if (C.spage[t] + d >= 0 && C.spage[t] + d < FD_NPAGE)
+        page_show(C.spage[t] + d);
+    C.ghost = C.spage[t] >= c_clip()->pages;
+}
+
+static void plus_minus(int d)
+{
+    fd_track *t = T();
+    int hs[16], nh = c_held_steps(hs), hp = held_page(), i;
+    char num[16];
+    if (C.ov)
+        return;
+    if (nh) {
+        use_held();
+        edit_steps(hs, nh, 2, d * (c_shift() ? 12 : 1));
+        return;
+    }
+    if (hp >= 0) {
+        for (i = 0; i < 16; i++)
+            hs[i] = hp * 16 + i;
+        C.step[hp].used = 1;
+        edit_steps(hs, 16, 2, d * (c_shift() ? 12 : 1));
+        return;
+    }
+    if (C.mode == MODE_SESSION) {                       /* the scenes shown: Plus is up the list */
+        C.scene_top = clampi(C.scene_top - d * (c_shift() ? 4 : 1), 0, FD_NC - 4);
+        say("Scenes %d to %d", C.scene_top + 1, C.scene_top + 4);
+        return;
+    }
+    if (t->type == TY_KIT || c_loop_mode())
+        return;
+    t->oct = (int8_t)clampi(t->oct + d, -3, 4);
+    snprintf(num, sizeof num, "%+d", t->oct);
+    pop_text("OCTAVE", num, "", (float)(t->oct + 3) / 7.0f);
+    say("Octave %s", num);
+    st_mark();
+}
+
+/* ------------------------------------------------------------------ the pads */
+static void pad_down(int pad, int vel)
+{
+    const int t = C.trk;
+    fd_track *k = T();
+    int pitch, hs[16], nh, i;
+    if (C.ov)
+        return;
+    if (C.mode == MODE_SESSION) {
+        session_pad(pad, vel);
+        return;
+    }
+    if (c_loop_mode()) {
+        C.loop.used = 1;
+        loop_pad(pad);
+        return;
+    }
+    pitch = c_pad_pitch(t, pad);
+    if (pitch < 0)
+        return;
+    if (k->type == TY_KIT) {
+        if (pad % 8 < 4) {
+            if (k->pad_sel != (pad / 8) * 4 + pad % 8) {
+                k->pad_sel = (uint8_t)((pad / 8) * 4 + pad % 8);
+                say("%s", d_sample_name(t, k->pad_sel));
+            }
+        } else
+            vel = ((pad / 8) * 4 + pad % 8 - 4 + 1) * 8 - 1;    /* the right 16: 16 velocities of the selected pad */
+    }
+    if (C.del.down) {                                   /* Delete + a pad: that note out of the whole clip */
+        fd_clip *c = c_clip();
+        undo_once("DELETE NOTE");
+        C.edit_open = 0;
+        for (i = c->nn - 1; i >= 0; i--)
+            if (c->n[i].pitch == pitch)
+                m_note_del(c, i);
+        msg("NOTE", "DELETED");
+        return;
+    }
+    C.padpitch[pad] = (int8_t)pitch, C.padtrk[pad] = (uint8_t)t;
+    q_pad(t, pitch, vel);
+    nh = c_held_steps(hs);
+    if (nh) {                                           /* a step held: the note goes in, or comes out */
+        fd_clip *c = c_clip();
+        use_held();
+        undo_once("STEP NOTES");
+        for (i = 0; i < nh; i++) {
+            int idx[FD_CHORD], n = m_step_notes(c, hs[i], idx), j, found = -1;
+            for (j = 0; j < n; j++)
+                if (c->n[idx[j]].pitch == pitch)
+                    found = idx[j];
+            if (found >= 0)
+                m_note_del(c, found);
+            else {
+                const uint8_t pp = (uint8_t)pitch, pv = (uint8_t)vel;
+                step_fill(c, hs[i], &pp, &pv, 1);
+            }
+        }
+        set_last(c, hs[0]);
+        return;
+    }
+    /* the last notes: a chord is the pads down together */
+    {
+        int others = 0;
+        for (i = 0; i < 32; i++)
+            others += i != pad && C.padpitch[i] >= 0 && C.padtrk[i] == t;
+        if (!others)
+            C.nlast[t] = 0;
+        if (C.nlast[t] < FD_CHORD)
+            C.last[t][C.nlast[t]] = (uint8_t)pitch, C.lastv[t][C.nlast[t]] = (uint8_t)vel, C.nlast[t]++;
+    }
+}
+
+static void pad_up(int pad)
+{
+    if (C.padpitch[pad] >= 0) {
+        q_pad(C.padtrk[pad], C.padpitch[pad], 0);
+        C.padpitch[pad] = -1;
+    }
+}
+
+/* ------------------------------------------------------------------ buttons */
+static void press(btn *b) { b->down = 1, b->held = 0, b->used = 0, b->t = C.now; }
+
+static void track_btn(int row, int down)
+{
+    btn *b = &C.trkb[row];
+    const int t = C.bank * 4 + row;
+    if (C.ov)
+        return;
+    if (C.mode == MODE_SESSION) {
+        if (down)
+            session_track_btn(row);
+        return;
+    }
+    if (down) {
+        if (c_shift()) {                                /* Shift + track: the same row in the other bank */
+            C.bank ^= 1;
+            track_select(C.bank * 4 + row);
+            return;
+        }
+        if (C.mute.down) {
+            track_mute(t, C.shift.down);
+            return;
+        }
+        if (C.copy.down || C.del.down)
+            return;
+        press(b);
+        return;
+    }
+    if (b->down && !b->used && !b->held && t != C.trk)
+        track_select(t);
+    else if (b->down && !b->used && !b->held)
+        say_view();
+    b->down = b->held = b->used = 0;
+}
+
+static void on_cc(int cc, int v)
+{
+    const int down = v > 0;
+    const int rel = v < 64 ? v : v - 128;
+    if (cc != CC_MODE && C.toggle.down)
+        C.toggle.used = 1;
+    if (cc != CC_SHIFT && C.shift.down)
+        C.shift.used = 1;
+    if (cc >= CC_KNOB1 && cc < CC_KNOB1 + 8) { enc_turn(cc - CC_KNOB1, rel); return; }
+    if (cc == CC_VOLUME) { volume_turn(rel); return; }
+    if (cc == CC_JOG) { wheel_turn(rel); return; }
+    if (cc >= CC_TRACK4 && cc <= CC_TRACK1) { track_btn(CC_TRACK1 - cc, down); return; }
+    switch (cc) {
+    case CC_JOG_CLICK:
+        if (down)
+            wheel_press();
+        break;
+    case CC_SHIFT:
+        if (down) {
+            if (C.shift_latch) {
+                C.shift_latch = 0, C.shift.down = 1, C.shift.used = 1;
+                say("Shift off");
+            } else
+                press(&C.shift);
+        } else {
+            if (C.shift.down && !C.shift.used && !C.shift.held) {
+                if (C.now - C.shift_up < FD_DOUBLE_MS + FD_HOLD_MS) {   /* a double click: latched */
+                    C.shift_latch = 1;
+                    say("Shift latched");
+                }
+                C.shift_up = C.now;
+            }
+            C.shift.down = 0;
+        }
+        break;
+    case CC_MODE:
+        if (down)
+            press(&C.toggle);
+        else {
+            if (C.toggle.down && !C.toggle.used && !C.toggle.held) {    /* a quick click: the mode, at its release */
+                C.mode = C.mode == MODE_NOTE ? MODE_SESSION : MODE_NOTE;
+                C.ov = OV_NONE, C.mixer = 0, C.trig_view = 0, C.pads_view = 0, C.loop_latch = 0;
+                memset(C.step, 0, sizeof C.step);
+                say_view();
+            }
+            C.toggle.down = 0;
+        }
+        break;
+    case CC_BACK:
+        if (down)
+            press(&C.back);
+        else {
+            if (C.back.down && !C.back.used && !C.back.held)
+                back_click();
+            C.back.down = 0;
+        }
+        break;
+    case CC_PLAY:
+        if (!down)
+            break;
+        if (C.del.down) {                               /* Delete held + Play: the selected clip cleared */
+            const int used = c_clip()->used;
+            u_push("CLEAR CLIP", C.trk, T()->clip_sel);
+            m_clip_init(c_clip());
+            c_clip()->used = (uint8_t)used;
+            C.spage[C.trk] = 0;
+            msg("CLIP", "CLEARED");
+            st_mark();
+        } else if (C.shift.down || C.shift_latch || C.toggle.down) {
+            q_retrigger();
+            say("Retrigger");
+        } else {
+            /* Note Mode: the track in hand is heard, even if its clip was stopped in Session Mode */
+            if (!Q.playing && C.mode == MODE_NOTE && Q.tr[C.trk].clip < 0 && c_clip()->used)
+                q_launch(C.trk, T()->clip_sel, 0);
+            q_play(!Q.playing);
+            say(Q.playing ? "Playing" : "Stopped");
+        }
+        break;
+    case CC_REC:
+        if (down) {
+            Q.rec = !Q.rec;
+            say(Q.rec ? "Record on" : "Record off");
+        }
+        break;
+    case CC_UNDO:
+        if (down) {
+            const char *w = c_shift() ? u_redo() : u_undo();
+            if (w) msg(c_shift() ? "REDO" : "UNDO", w);
+            else msg("NOTHING", c_shift() ? "TO REDO" : "TO UNDO");
+            st_mark();
+        }
+        break;
+    case CC_LOOP:
+        if (C.mode != MODE_NOTE || C.ov)
+            break;
+        if (down) {
+            if (C.back.down) {
+                C.back.used = 1;
+                loop_trim();
+            } else if (C.shift.down || C.shift_latch || C.toggle.down) {    /* Shift + Loop, held: Fill */
+                Q.fill = 1;
+                C.loop.down = 1, C.loop.used = 1;
+                say("Fill");
+            } else {
+                press(&C.loop);
+                memset(C.step, 0, sizeof C.step);
+            }
+        } else {
+            if (Q.fill)
+                Q.fill = 0;
+            else if (C.loop.down && !C.loop.used && !C.loop.held) {
+                C.loop_latch = !C.loop_latch;
+                if (C.loop_latch) loop_pop();
+                else say("Loop off");
+            }
+            C.loop.down = 0;
+            if (!C.loop_latch)
+                memset(C.step, 0, sizeof C.step);
+        }
+        break;
+    case CC_MUTE:
+        if (down) {
+            int hs[16], nh = c_held_steps(hs), i;
+            press(&C.mute);
+            if (nh) {                                   /* a step held: muted, keeping what is on it */
+                fd_clip *c = c_clip();
+                use_held();
+                undo_once("MUTE STEP");
+                for (i = 0; i < nh; i++)
+                    c->t[hs[i]].flags ^= TF_MUTE;
+                say(c->t[hs[0]].flags & TF_MUTE ? "Step %d muted" : "Step %d unmuted", hs[0] % 16 + 1);
+            } else
+                say("Mute");
+        } else
+            C.mute.down = 0;
+        break;
+    case CC_COPY:
+        if (down) {
+            press(&C.copy);
+            C.cb_hold = 0;
+            say("Copy");
+        } else {
+            if (C.cb_hold && C.mode == MODE_NOTE)
+                C.cb_armed = 1;
+            C.copy.down = 0, C.cb_hold = 0;
+        }
+        break;
+    case CC_DELETE:
+        if (down) {
+            press(&C.del);
+            C.cb_cut = 0;
+            say("Delete");
+        } else
+            C.del.down = 0, C.cb_cut = 0;
+        break;
+    case CC_PLUS: if (down) plus_minus(1); break;
+    case CC_MINUS: if (down) plus_minus(-1); break;
+    case CC_LEFT: if (down) arrows(-1); break;
+    case CC_RIGHT: if (down) arrows(1); break;
+    default: break;
+    }
+}
+
+static void on_note(int n, int vel)
+{
+    if (C.toggle.down)
+        C.toggle.used = 1;
+    if (C.shift.down)
+        C.shift.used = 1;
+    if (n >= N_PAD0 && n < N_PAD0 + 32) {
+        if (vel) pad_down(n - N_PAD0, vel);
+        else pad_up(n - N_PAD0);
+        return;
+    }
+    if (n >= N_STEP0 && n < N_STEP0 + 16) {
+        const int i = n - N_STEP0;
+        if (C.ov && C.ov != OV_TEMPO)
+            return;
+        if (vel && c_shift()) { shift_step(i); return; }
+        if (C.ov)
+            return;
+        if (C.mode == MODE_SESSION) {
+            if (vel) session_step_down(i);
+            else C.step[i].down = 0;
+        } else if (c_loop_mode()) {
+            if (vel) loop_step_down(i);
+            else loop_step_up(i);
+        } else {
+            if (vel) note_step_down(i);
+            else note_step_up(i);
+        }
+        return;
+    }
+    if (n <= N_JOG_TOUCH) {                             /* a touch: it shows what it is at once */
+        C.touch[n] = vel > 0;
+        if (n < 8 && vel && (C.mode == MODE_SESSION || C.mixer) && C.spg == SP_CLIP) {
+            if (C.mode == MODE_SESSION && n < FD_NT && n != C.trk)   /* CLIP: a knob touched selects its track */
+                track_select(n);
+        } else if (n < 8 && vel) {
+            fd_target g;
+            if (c_target(n, &g)) {
+                char num[16], unit[8], sp[64];
+                C.pop = POP_ENC, C.pop_enc = n, C.pop_until = C.now + 1000u, C.pop_value_at = C.now + 600u;
+                par_text(g.p, c_target_get(&g), num, unit, sp);
+                if (C.mode == MODE_SESSION || C.mixer) say("Track %d %s", g.track + 1, sp);
+                else say("%s", sp);
+            }
+        } else if (n == N_VOL_TOUCH && vel)
+            volume_turn(0);
+        else if (n == N_JOG_TOUCH && vel)
+            say_view();
+    }
+}
+
+void c_midi(const uint8_t p[4])
+{
+    const int st = p[1] & 0xF0;
+    if (p[0] >> 4)
+        return;                                         /* cable 0 is the surface */
+    if (st == 0x90) on_note(p[2], p[3]);
+    else if (st == 0x80) on_note(p[2], 0);
+    else if (st == 0xB0) on_cc(p[2], p[3]);
+}
+
+static void hold_check(btn *b)
+{
+    if (b->down && !b->held && C.now - b->t >= FD_HOLD_MS)
+        b->held = 1;
+}
+
+void c_tick(uint32_t now)
+{
+    int i, any = 0;
+    C.now = now;
+    for (i = 0; i < 16; i++) {
+        btn *b = &C.step[i];
+        any |= b->down;
+        if (b->down && !b->held && now - b->t >= FD_HOLD_MS) {  /* the hold window ends: now it is held */
+            b->held = 1;
+            if (C.mode == MODE_NOTE && !c_loop_mode()) {
+                const fd_clip *c = c_clip();
+                const int s = C.spage[C.trk] * 16 + i;
+                if (!Q.playing && m_step_notes(c, s, 0))
+                    q_audition(C.trk, c, s);
+                if (m_step_notes(c, s, 0))
+                    set_last(c, s);
+                say_view();
+            }
+        }
+    }
+    for (i = 0; i < 4; i++) {
+        btn *b = &C.trkb[i];
+        if (b->down && !b->held && now - b->t >= FD_HOLD_MS) {
+            b->held = 1;
+            say("Track %d, %s", C.bank * 4 + i + 1, P.t[C.bank * 4 + i].name);
+        }
+    }
+    if (C.back.down && !C.back.held && !C.back.used && now - C.back.t >= FD_HOLD_MS) {
+        C.back.held = 1;
+        home();
+    }
+    if (C.shift.down && !C.shift.held && !C.shift.used && now - C.shift.t >= FD_HOLD_MS) {
+        C.shift.held = 1;
+        say("Shift");
+    }
+    if (C.toggle.down && !C.toggle.held && !C.toggle.used && now - C.toggle.t >= FD_HOLD_MS) {
+        C.toggle.held = 1;
+        say("Shift");
+    }
+    if (C.loop.down && !C.loop.held && !Q.fill && now - C.loop.t >= FD_HOLD_MS) {
+        C.loop.held = 1;
+        if (!C.loop.used)
+            loop_pop();
+    }
+    hold_check(&C.copy);
+    hold_check(&C.del);
+    hold_check(&C.mute);
+    for (i = 0; i < 10; i++)
+        any |= C.touch[i];
+    if (!any)
+        C.edit_open = 0;
+    for (i = 0; i < 8; i++)                             /* a touched knob keeps the screen */
+        if (C.touch[i] && C.pop == POP_ENC && C.pop_enc == i)
+            C.pop_until = now + 1000u;
+    if (C.touch[8] && C.pop == POP_TEXT)
+        C.pop_until = now + 600u;
+    if (C.pop && now >= C.pop_until)
+        C.pop = POP_NONE;
+    C.belt_off *= 0.72f;                                /* the belt's slide: a spring, home in under a fifth of a second */
+    C.sbelt_off *= 0.72f;
+}
+
+int c_leave(void) { return C.leave; }
+
+void c_power(void)                                      /* the power button: Setup, on Exit to Move */
+{
+    ov_open(OV_SETUP);
+    C.ov_sel = 1;
+    ov_say();
+}
+
+void c_init(void)
+{
+    int t;
+    memset(&C, 0, sizeof C);
+    memset(C.padpitch, -1, sizeof C.padpitch);
+    C.last_page_click = C.last_pad_click = C.last_trk_click = C.last_step_click = -1;
+    for (t = 0; t < FD_NT; t++)
+        C.dev[t] = DV_SOUND;
+    C.load_all = -1;
+}
+
+void c_describe(char *out, int cap)
+{
+    const fd_clip *c = c_clip();
+    snprintf(out, (size_t)cap,
+             "mode=%s trk=%d bank=%d dev=%d in=%d page=%d spage=%d play=%d rec=%d step=%d clip=%d pclip=%d loop=%d "
+             "ov=%d mixer=%d trig=%d shift=%d nn=%d nl=%d la=%d len=%d pages=%d speed=%d feel=%d bpm=%.1f voices=%d "
+             "type=%d oct=%d speech=%d toast=%s/%s",
+             C.mode == MODE_NOTE ? "note" : "session", C.trk + 1, C.bank, C.dev[C.trk], C.indev[C.trk],
+             C.page[C.trk][C.dev[C.trk]], C.spage[C.trk], Q.playing, Q.rec, q_step(C.trk), T()->clip_sel,
+             Q.tr[C.trk].clip, c_loop_mode(), C.ov, C.mixer, C.trig_view, c_shift(), c->nn, c->nl, c->la, c->len,
+             c->pages, c->speed, c->feel, (double)P.bpm, d_voices(), T()->type, T()->oct, P.speech,
+             C.now < C.toast_until ? C.toast[0] : "-", C.now < C.toast_until ? C.toast[1] : "-");
+}

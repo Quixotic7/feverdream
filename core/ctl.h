@@ -1,0 +1,89 @@
+/* The focus record (docs/ARCHITECTURE.md 6): where the player is and what is held. The control layer writes it; the
+ * screen, the lights and the words are functions of it and the model. */
+#ifndef FD_CTL_H
+#define FD_CTL_H
+
+#include "core.h"
+
+typedef struct { uint8_t down, held, used; uint32_t t; } btn;
+
+enum { MODE_NOTE, MODE_SESSION };
+enum { OV_NONE, OV_SETUP, OV_TEMPO, OV_BROWSE, OV_TYPE };
+enum { POP_NONE, POP_ENC, POP_TEXT, POP_LOOP };
+enum { SP_CLIP, SP_TRACK, SP_LEVEL, SP_PAN, SP_S1, SP_S2, SP_S3, SP_N };   /* Session Mode's belt, and the mixer's */
+extern const char *const SP_NAME[SP_N];
+#define NBROWSE 400
+
+typedef struct { uint8_t n, nl, has; fd_note note[FD_CHORD]; fd_trig trig; fd_lock lock[8]; int8_t off; } cb_step;
+
+typedef struct {
+    uint32_t now;
+    int mode, trk, bank;
+    int dev[FD_NT], indev[FD_NT], page[FD_NT][DV_N], spage[FD_NT];
+    int ghost;                          /* the page shown was reached with Right, past the clip's end */
+    btn shift, toggle, copy, del, mute, loop, back, undo, play, plus, minus, left, right, jogc, rec;
+    btn trkb[4], step[16];
+    int8_t padpitch[32];                /* what each pad is sounding, -1: nothing */
+    uint8_t padtrk[32];
+    int shift_latch, loop_latch, mixer;
+    uint32_t shift_up, plus_rep, minus_rep;
+    int trig_view, trig_ret_dev, trig_ret_in;
+    int pads_view;                                      /* Shift + Step 8: the pad layout's page, off the belt */
+    int touch[10];                      /* encoders 1-8, Volume, the wheel */
+    /* what has the screen for a second */
+    int pop, pop_enc;
+    uint32_t pop_until, pop_turn_until, pop_value_at;  /* pop_value_at: a touched knob's line turns to its value */
+    char pop_label[16], pop_num[16], pop_unit[8];
+    float pop_v;
+    char toast[2][20];
+    uint32_t toast_until, belt_until, sbelt_until, pname_until;
+    uint32_t pflash_until, tpop_until;                  /* the page flash under a touched knob; the track popup */
+    int tpop_trk;
+    float belt_off, sbelt_off;
+    int ov, ov_sel, ov_n;
+    int scene_top, spg;
+    /* the clipboards */
+    cb_step cb[16];
+    int cb_n, cb_hold, cb_cut, cb_armed, cb_trk, cb_clip;
+    uint32_t cb_mark[8];                /* the steps marked as copied, a bit a step */
+    int ccb_has, ccb_t, ccb_c;
+    int pcb_has;
+    /* the last notes: what a click on an empty step enters */
+    uint8_t last[FD_NT][FD_CHORD], lastv[FD_NT][FD_CHORD], nlast[FD_NT], chording[FD_NT];
+    int acc[10];
+    int last_page_click, last_pad_click, last_trk_click, last_step_click;
+    uint32_t t_page_click, t_pad_click, t_trk_click, t_step_click;
+    int leave, edit_open;
+    /* asked of app.c, which may touch files: a sample to load */
+    int load_req, load_t, load_slot, load_all;
+    char load_path[160];
+    char browse[NBROWSE][160];
+    int nbrowse;
+    uint32_t tap[4];
+    int ntap;
+} fd_ctl;
+
+extern fd_ctl C;
+
+typedef struct { int track, dv; const fd_dev *d; const fd_param *p; int trig; } fd_target;
+
+int c_shift(void);
+int c_target(int enc, fd_target *o);            /* what encoder enc does now; 0: nothing, it is dark */
+int c_held_steps(int out[16]);                  /* the steps held down, as steps of the clip */
+int c_loop_mode(void);
+int c_chain_n(void);
+const fd_page *c_page(int *count);              /* the device page the encoders show, or 0 */
+int c_pad_pitch(int t, int pad);                /* -1: a dead pad */
+int c_step_on(int t, const fd_clip *c, int s);
+fd_clip *c_clip(void);
+float c_target_get(const fd_target *g);
+int c_scene_playing(int scene);
+void c_ov_item(int i, char *out, int cap);
+const char *c_ov_title(void);
+int c_shift_live(int i);
+
+/* core/icons.c: a parameter's icon in any box, and on the knob card */
+void fd_icon(gfx *s, int kind, int x, int y, int w, int h, float v, float raw, float ph, int track);
+void fd_icon_big(gfx *s, int kind, float v, float raw, float ph, int track);
+
+#endif
