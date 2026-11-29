@@ -9,11 +9,32 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "cmd.h"
 #include "core.h"
 
 #define EXPORT __attribute__((used, visibility("default")))
 
+/* Every call below that changes something is now a command (core/cmd.h): these are the old names, kept while the page
+ * moves over to sending the records itself. They go on with whatever gesture the page began (w_mark keeps a clip for
+ * undo, as before), so the journal fills exactly as it did. */
+static int run(int op, int t, int c, int dv, int pad, int a, int b, int d, float v, const void *blob, int nblob)
+{
+    const fd_cmd k = { (uint16_t)op, FD_CF_CONT, 0, (int16_t)t, (int16_t)c, (int16_t)dv, (int16_t)pad, a, b, d, v };
+    fd_reply r;
+    fd_cmd_apply(&k, blob, nblob, &r);
+    return r.result;
+}
+#define RUN(op, t, c, a, b, d, v) run(op, t, c, -1, -1, a, b, d, v, 0, 0)
+
+/* a command as the record itself, with its blob if it has one: what the page and a network client send. The reply is
+ * kept where w_reply points until the next one */
+static fd_reply g_reply;
+EXPORT int w_cmd(const fd_cmd *k, const void *blob, int nblob) { return fd_cmd_apply(k, blob, nblob, &g_reply); }
+EXPORT const fd_reply *w_reply(void) { return &g_reply; }
+EXPORT unsigned w_rev(void) { return fd_rev(); }
+
 /* what the left-out parts of the core would have supplied */
+void fd_host_sounds(void);
 void app_lock(void) {}
 void app_unlock(void) {}
 void st_mark(void) {}
@@ -26,65 +47,9 @@ static float g_state[16 + FD_NT * TS];
 static uint8_t g_steps[4 + FD_NS * 4];
 static char w_txt[2048];
 
-static void note(int t, int c, int step, int pitch, int vel, int len)
-{
-    m_note_add(&P.t[t].clip[c], step, pitch, vel, len * FD_SUB, 0);
-}
-
-static void demo(void)
-{
-    static const uint8_t KICK[4] = { 0, 4, 8, 12 }, KICK2[5] = { 0, 3, 6, 10, 12 }, BASS[6] = { 0, 3, 6, 8, 11, 14 },
-                         BP[6] = { 36, 36, 39, 36, 43, 41 }, CH[3][3] = { { 60, 63, 67 }, { 56, 60, 63 }, { 58, 62, 65 } };
-    int i, k, c;
-    P.bpm = 120;
-    m_engine_set(&P.t[2], EN_FM, 0);                    /* keys: the FM electric piano */
-    m_engine_set(&P.t[5], EN_PLUCK, 0), snprintf(P.t[5].name, sizeof P.t[5].name, "STRING");
-    m_engine_set(&P.t[7], EN_FM, 1), snprintf(P.t[7].name, sizeof P.t[7].name, "BELL");
-    for (i = 0; i < 8; i++)                             /* the second kit: all drum synths */
-        m_drum_preset(&P.t[4].slot[i], i);
-    snprintf(P.t[4].name, sizeof P.t[4].name, "SYN KIT");
-    P.t[2].send[1] = 0.45f, P.t[2].send[2] = 0.3f, P.t[1].send[0] = 0.0f, P.t[0].send[1] = 0.12f;
-    snprintf(P.t[2].name, sizeof P.t[2].name, "KEYS");
-    snprintf(P.t[3].name, sizeof P.t[3].name, "SAMPLE");
-    snprintf(P.t[4].name, sizeof P.t[4].name, "PERC");
-    for (c = 0; c < 3; c++) {                           /* an arrangement to start from: the three scenes in turn, the parts entering one by one */
-        m_arr_put(&P.t[0], c * 4, 4, c);
-        if (c)
-            m_arr_put(&P.t[1], c * 4, 4, c);
-        m_arr_put(&P.t[2], c * 4 + (c ? 0 : 2), c ? 4 : 2, c);
-    }
-    m_arr_put(&P.t[1], 2, 2, 0);
-    P.loop_a = 4, P.loop_n = 4;
-    {                                                   /* names, so the first thing seen reads as a song */
-        static const char *const CN[3][3] = { { "BEAT A", "BEAT B", "BEAT FILL" }, { "SUB 1", "SUB 2", "SUB 3" }, { "CHORDS", "CHORDS 2", "STABS" } };
-        static const char *const SN[3] = { "INTRO", "VERSE", "CHORUS" };
-        for (c = 0; c < 3; c++) {
-            snprintf(P.scene[c], sizeof P.scene[c], "%s", SN[c]);
-            for (i = 0; i < 3; i++)
-                snprintf(P.t[i].clip[c].name, sizeof P.t[i].clip[c].name, "%s", CN[i][c]);
-        }
-    }
-    for (c = 0; c < 3; c++) {                           /* three scenes */
-        fd_clip *kit = &P.t[0].clip[c], *bass = &P.t[1].clip[c], *keys = &P.t[2].clip[c];
-        kit->used = bass->used = keys->used = 1;
-        for (i = 0; i < (c ? 5 : 4); i++)
-            note(0, c, c ? KICK2[i] : KICK[i], 36, 110, 1);
-        for (i = 4; i < 16; i += 8)
-            note(0, c, i, 37, 100, 1);                  /* snare */
-        for (i = c == 2 ? 0 : 2; i < 16; i += c == 2 ? 1 : 4)
-            note(0, c, i, 38, i % 4 == 2 ? 96 : 60, 1); /* hat */
-        for (i = 0; i < 6; i++)
-            note(1, c, BASS[i], BP[(i + c) % 6], 100, 2);
-        for (k = 0; k < 3; k++) {
-            note(2, c, 0, CH[c][k], 90, 5);
-            note(2, c, 10, CH[(c + 1) % 3][k], 80, 4);
-        }
-    }
-}
-
 /* every pad's sound, from what the project says it holds: one of the built-in samples, or a drum synth. A sample that
  * came from a file is not in the project, so its pad falls back to the built-in one */
-static void sounds(void)
+void fd_host_sounds(void)
 {
     int t, s;
     for (t = 0; t < FD_NT; t++) {
@@ -97,6 +62,9 @@ static void sounds(void)
             d_sample_builtin(t, s, which);
             if (P.t[t].slot[s].src == SRC_DRUM)         /* a drum synth pad keeps its preset's name */
                 memcpy(P.t[t].slot[s].path, keep, sizeof keep);
+            else if (keep[0] && strncmp(keep, "builtin:", 8))
+                memcpy(P.t[t].slot[s].path, keep, sizeof keep);     /* a sound this engine does not hold: the built-in one
+                                                                       plays, and the project goes on naming the missing one */
         }
         Q.tr[t].clip = -1, Q.tr[t].queued = -1;
     }
@@ -104,10 +72,10 @@ static void sounds(void)
 EXPORT void w_init(void)
 {
     m_project_init(&P);
-    demo();
+    m_demo();
     d_init();
     q_init();
-    sounds();
+    fd_host_sounds();
 }
 
 EXPORT float *w_render(int frames)
@@ -118,47 +86,18 @@ EXPORT float *w_render(int frames)
     return g_out;
 }
 
-EXPORT void w_play(int on)
-{
-    int t;
-    if (on && !Q.playing && !Q.arr)
-        for (t = 0; t < FD_NT; t++)                     /* a first Play starts what is chosen on each track */
-            if (Q.tr[t].clip < 0 && Q.tr[t].queued < 0 && P.t[t].clip[P.t[t].clip_sel].used && !m_clip_empty(&P.t[t].clip[P.t[t].clip_sel]))
-                Q.tr[t].clip = (int8_t)P.t[t].clip_sel;
-    q_play(on);
-}
+EXPORT void w_play(int on) { RUN(FC_PLAY, -1, -1, on, 0, 0, 0); }
 
-EXPORT void w_launch(int t, int c)
-{
-    if (t < 0 || t >= FD_NT || c >= FD_NC)
-        return;
-    if (c >= 0) {
-        P.t[t].clip_sel = (uint8_t)c;
-        P.t[t].clip[c].used = 1;
-    }
-    q_launch(t, c, !Q.playing);
-    if (c >= 0 && !Q.playing)
-        q_play(1);
-}
+EXPORT void w_launch(int t, int c) { RUN(FC_LAUNCH, t, c, 0, 0, 0, 0); }
 
-EXPORT void w_scene(int c)
-{
-    int t;
-    for (t = 0; t < FD_NT; t++)
-        w_launch(t, P.t[t].clip[c].used && !m_clip_empty(&P.t[t].clip[c]) ? c : -1);
-}
+EXPORT void w_scene(int c) { RUN(FC_SCENE, -1, -1, c, 0, 0, 0); }
 
-EXPORT void w_master(float v) { P.master = v < 0 ? 0 : v > 1 ? 1 : v; }
-EXPORT void w_bpm(float bpm) { P.bpm = bpm < 20 ? 20 : bpm > 300 ? 300 : bpm; }
-EXPORT void w_pad(int t, int pitch, int vel) { q_pad(t, pitch, vel); }
-EXPORT void w_padsel(int t, int pad) { P.t[t].pad_sel = (uint8_t)(pad & 15); }
-EXPORT void w_stopall(void)
-{
-    int t;
-    for (t = 0; t < FD_NT; t++)
-        q_launch(t, -1, 0);
-}
-EXPORT void w_mute(int t, int on) { P.t[t].mute = (uint8_t)on; }
+EXPORT void w_master(float v) { RUN(FC_MASTER, -1, -1, 0, 0, 0, v); }
+EXPORT void w_bpm(float bpm) { RUN(FC_TEMPO, -1, -1, 0, 0, 0, bpm); }
+EXPORT void w_pad(int t, int pitch, int vel) { RUN(FC_PAD, t, -1, pitch, vel, 0, 0); }
+EXPORT void w_padsel(int t, int pad) { RUN(FC_PAD_SELECT, t, -1, pad, 0, 0, 0); }
+EXPORT void w_stopall(void) { RUN(FC_STOP_ALL, -1, -1, 0, 0, 0, 0); }
+EXPORT void w_mute(int t, int on) { RUN(FC_TRACK_MUTE, t, -1, on, 0, 0, 0); }
 /* The step chosen for locking, or -1. While one is chosen, setting a sound parameter that can be locked writes a lock
  * on that step of that clip instead of moving the track's own value, and w_params shows the step's values. */
 static int g_lclip, g_lstep = -1;
@@ -171,44 +110,16 @@ static int lockable(int t, int dv, int id)
     return dv == DV_SOUND && g_lstep >= 0 && p && (p->flags & PF_LOCK);
 }
 
-EXPORT void w_set(int t, int dv, int id, float v)
-{
-    if (lockable(t, dv, id)) {
-        P.t[t].clip[g_lclip].used = 1;
-        m_lock_set(&P.t[t].clip[g_lclip], g_lstep, id, v);
-    } else
-        dev_set(t, dv, id, v);
-}
+EXPORT void w_set(int t, int dv, int id, float v) { run(FC_PARAM_SET, t, g_lstep >= 0 ? g_lclip : -1, dv, -1, id, g_lstep, 0, v, 0, 0); }
 EXPORT void w_unlock(int t, int id)                    /* take one lock off the chosen step; id -1: all of them */
 {
-    fd_clip *c = &P.t[t].clip[g_lclip];
-    int i;
-    if (g_lstep < 0)
-        return;
-    if (id >= 0)
-        m_lock_del(c, g_lstep, id);
-    else
-        for (i = c->nl - 1; i >= 0; i--)
-            if (c->l[i].step == g_lstep)
-                m_lock_del(c, g_lstep, c->l[i].param);
+    if (g_lstep >= 0)
+        RUN(FC_PARAM_UNLOCK, t, g_lclip, id, g_lstep, 0, 0);
 }
 EXPORT float w_get(int t, int dv, int id) { return dev_get(t, dv, id); }
 
 /* a step of a clip, on or off for one pitch */
-EXPORT void w_toggle(int t, int c, int step, int pitch)
-{
-    fd_clip *cl = &P.t[t].clip[c];
-    int idx[FD_CHORD], n = m_step_notes(cl, step, idx), i;
-    for (i = 0; i < n; i++)
-        if (cl->n[idx[i]].pitch == pitch) {
-            m_note_del(cl, idx[i]);
-            return;
-        }
-    cl->used = 1;
-    m_note_add(cl, step, pitch, 100, P.t[t].deflen, 0);
-    if (!Q.playing)
-        q_audition(t, cl, step);
-}
+EXPORT void w_toggle(int t, int c, int step, int pitch) { RUN(FC_NOTE_TOGGLE, t, c, step, pitch, 0, 0); }
 
 /* the transport and every track, as numbers the page reads back */
 EXPORT float *w_state(void)
@@ -279,37 +190,14 @@ EXPORT const char *w_params(int t, int dv)
 }
 
 /* the starter suite: a synth track's engine and preset, a track's inserts, a kit pad's source */
-EXPORT void w_engine(int t, int engine, int preset)
-{
-    if (P.t[t].type != TY_SYNTH)
-        return;
-    d_all_off(t);
-    m_engine_set(&P.t[t], engine, preset);
-}
+EXPORT void w_engine(int t, int engine, int preset) { RUN(FC_ENGINE, t, -1, engine, preset, 0, 0); }
 /* a track's chain of effects: swap the one at a place for another kind (0 takes it out), add one at a place, move one */
-EXPORT void w_insert(int t, int slot, int kind)
-{
-    if (kind <= IN_NONE)
-        m_insert_del(&P.t[t], slot);
-    else if (slot >= m_insert_n(&P.t[t]))
-        m_insert_add(&P.t[t], -1, kind);
-    else
-        m_insert_set(&P.t[t], slot, kind);
-    x_insert_reset(t);
-}
-EXPORT int w_insadd(int t, int at, int kind) { const int r = m_insert_add(&P.t[t], at, kind); x_insert_reset(t); return r; }
-EXPORT void w_insmove(int t, int from, int to) { m_insert_move(&P.t[t], from, to); x_insert_reset(t); }
+EXPORT void w_insert(int t, int slot, int kind) { RUN(FC_INSERT_SET, t, -1, slot, kind, 0, 0); }
+EXPORT int w_insadd(int t, int at, int kind) { return RUN(FC_INSERT_ADD, t, -1, at, kind, 0, 0); }
+EXPORT void w_insmove(int t, int from, int to) { RUN(FC_INSERT_MOVE, t, -1, from, to, 0, 0); }
 /* a device's power: which 0 the sequencer, 1 the sound, 2 and up the effects in order */
-EXPORT void w_power(int t, int which, int on)
-{
-    const int bit = which == 0 ? OFF_SEQ : which == 1 ? OFF_SOUND : OFF_INS << (which - 2);
-    if (which < 0 || which >= 2 + FD_NINS)
-        return;
-    P.t[t].off = (uint8_t)(on ? P.t[t].off & ~bit : P.t[t].off | bit);
-    if (!on && which < 2)
-        d_all_off(t);
-}
-EXPORT void w_solo(int t, int on) { P.t[t].solo = (uint8_t)(on != 0); }
+EXPORT void w_power(int t, int which, int on) { RUN(FC_DEVICE_POWER, t, -1, which, on, 0, 0); }
+EXPORT void w_solo(int t, int on) { RUN(FC_TRACK_SOLO, t, -1, on, 0, 0, 0); }
 /* every step's trig of a clip, six bytes a step: chance, condition, ratchet, function, amount + 128, flags */
 static uint8_t g_trigs[FD_NS * 6];
 EXPORT uint8_t *w_trigs(int t, int c)
@@ -323,20 +211,7 @@ EXPORT uint8_t *w_trigs(int t, int c)
     return g_trigs;
 }
 /* one field of one step's trig: 0 chance (1..100), 1 condition, 2 ratchet (1..8), 3 function, 4 amount (-32..32) */
-EXPORT void w_trig(int t, int c, int step, int field, int v)
-{
-    fd_clip *cl = &P.t[t & (FD_NT - 1)].clip[c & (FD_NC - 1)];
-    fd_trig *g = &cl->t[step & (FD_NS - 1)];
-    switch (field) {
-    case 0: g->chance = (uint8_t)(v < 1 ? 1 : v > 100 ? 100 : v); break;
-    case 1: g->cond = (uint8_t)(v < 0 ? 0 : v >= FD_NCOND ? FD_NCOND - 1 : v); break;
-    case 2: g->ratch = (uint8_t)(v < 1 ? 1 : v > 8 ? 8 : v); break;
-    case 3: g->func = (uint8_t)(v < 0 ? 0 : v >= FN_N ? FN_N - 1 : v); break;
-    case 4: g->amt = (int8_t)(v < -32 ? -32 : v > 32 ? 32 : v); break;
-    default: return;
-    }
-    cl->used = 1;
-}
+EXPORT void w_trig(int t, int c, int step, int field, int v) { RUN(FC_TRIG_SET, t, c, step, field, v, 0); }
 /* what the functions and the conditions are called: a line of each, the names parted by "|" */
 EXPORT const char *w_trignames(void)
 {
@@ -353,27 +228,21 @@ EXPORT const char *w_trignames(void)
     }
     return w_txt;
 }
-EXPORT void w_padsrc(int t, int pad, int src, int preset)
-{
-    fd_slot *s = &P.t[t].slot[pad & 15];
-    if (src == SRC_DRUM)
-        m_drum_preset(s, preset);
-    else {
-        s->src = SRC_SAMPLE;
-        d_sample_builtin(t, pad & 15, pad & 15);
-    }
-}
+EXPORT void w_padsrc(int t, int pad, int src, int preset) { RUN(FC_PAD_SOURCE, t, -1, pad, src, preset, 0); }
 /* a sample from the page: w_alloc a buffer, fill it, write the name at w_namebuf, then w_sample */
 static char g_name[24];
 EXPORT float *w_alloc(int frames) { return frames > 0 && frames <= FD_SR * 60 ? malloc(sizeof(float) * (size_t)(frames + 4)) : 0; }
 EXPORT char *w_namebuf(void) { return g_name; }
 EXPORT void w_sample(int t, int slot, float *d, int frames)
 {
-    g_name[sizeof g_name - 1] = 0;
-    if (d && frames >= 2 && P.t[t].type != TY_SYNTH)
-        d_sample_set(t, slot & 15, d, frames, FD_SR, g_name);
-    else
-        free(d);
+    char *blob = d && frames >= 2 ? malloc(24 + sizeof(float) * (size_t)frames) : 0;
+    if (blob) {                                         /* the command's blob: the name, then the frames */
+        memcpy(blob, g_name, 24);
+        memcpy(blob + 24, d, sizeof(float) * (size_t)frames);
+        run(FC_PAD_SAMPLE, t, -1, -1, -1, slot, 0, 0, 0, blob, 24 + (int)sizeof(float) * frames);
+    }
+    free(blob);
+    free(d);
 }
 /* what a track's sound is called, and for a kit each pad: "ENGINE|PRESET" then sixteen lines of "src|name" */
 EXPORT const char *w_sound(int t)
@@ -425,13 +294,7 @@ EXPORT const char *w_names(void)
 
 /* ------------------------------------------------------------------ for the page's clip editor, browser and names */
 /* a track's name, from w_namebuf: at most eleven characters */
-EXPORT void w_rename(int t)
-{
-    if (t < 0 || t >= FD_NT)
-        return;
-    g_name[sizeof P.t[t].name - 1] = 0;
-    snprintf(P.t[t].name, sizeof P.t[t].name, "%s", g_name);
-}
+EXPORT void w_rename(int t) { run(FC_TRACK_NAME, t, -1, -1, -1, 0, 0, 0, 0, g_name, (int)strnlen(g_name, sizeof g_name)); }
 
 /* every note of a clip: its length and speed, how many notes, then four bytes a note: step, pitch, velocity and its
  * length in steps */
@@ -451,36 +314,13 @@ EXPORT uint8_t *w_roll(int t, int c)
 
 /* a note of a clip, found by its step and pitch: a new velocity, a new length in steps, or both; under 0 leaves one
  * as it is. pitch under 0: every note on the step, which is how a velocity lane sets a step */
-EXPORT void w_note(int t, int c, int step, int pitch, int vel, int len)
-{
-    fd_clip *cl = &P.t[t & (FD_NT - 1)].clip[c & (FD_NC - 1)];
-    int idx[FD_CHORD], n = m_step_notes(cl, step, idx), i;
-    for (i = 0; i < n; i++)
-        if (pitch < 0 || cl->n[idx[i]].pitch == pitch) {
-            if (vel >= 0)
-                cl->n[idx[i]].vel = (uint8_t)(vel < 1 ? 1 : vel > 127 ? 127 : vel);
-            if (len >= 0)
-                cl->n[idx[i]].len = (uint16_t)((len < 1 ? 1 : len > FD_NS ? FD_NS : len) * FD_SUB);
-        }
-}
+EXPORT void w_note(int t, int c, int step, int pitch, int vel, int len) { RUN(FC_NOTE_SET, t, c, step, pitch, vel, (float)len); }
 
 /* a clip's length in steps: its pages grow to hold it, and notes past the end stay where they are, unheard */
-EXPORT void w_cliplen(int t, int c, int len)
-{
-    fd_clip *cl = &P.t[t & (FD_NT - 1)].clip[c & (FD_NC - 1)];
-    cl->len = (uint16_t)(len < 1 ? 1 : len > FD_NS ? FD_NS : len);
-    cl->used = 1;
-    m_clip_fit(cl);
-}
+EXPORT void w_cliplen(int t, int c, int len) { RUN(FC_CLIP_LEN, t, c, len, 0, 0, 0); }
 
 /* one of the built-in samples into a sampler or a kit's pad: 0 to 15 the kit's sounds, 16 the sampler's own */
-EXPORT void w_builtin(int t, int slot, int which)
-{
-    if (t < 0 || t >= FD_NT || P.t[t].type == TY_SYNTH)
-        return;
-    P.t[t].slot[slot & 15].src = SRC_SAMPLE;
-    d_sample_builtin(t, slot & 15, which < 0 ? 0 : which > 16 ? 16 : which);
-}
+EXPORT void w_builtin(int t, int slot, int which) { RUN(FC_PAD_BUILTIN, t, -1, slot, which, 0, 0); }
 
 /* ------------------------------------------------------------------ the arrangement, for the page's arrange view */
 /* every track's items: for each track how many, then five bytes an item: its bar (two), its bars (two), its clip */
@@ -505,25 +345,17 @@ EXPORT int w_arrlen(void)
         n += P.t[t].na * 5;
     return n;
 }
-EXPORT int w_arrput(int t, int bar, int len, int clip) { return t < 0 || t >= FD_NT ? -1 : m_arr_put(&P.t[t], bar, len, clip); }
-EXPORT void w_arrdel(int t, int bar) { if (t >= 0 && t < FD_NT) m_arr_del(&P.t[t], m_arr_at(&P.t[t], bar)); }
+EXPORT int w_arrput(int t, int bar, int len, int clip) { return RUN(FC_ARR_PUT, t, -1, bar, len, clip, 0); }
+EXPORT void w_arrdel(int t, int bar) { RUN(FC_ARR_DEL, t, -1, bar, 0, 0, 0); }
 /* move or resize the item that covers a bar: taken out, then laid down again at its new place */
-EXPORT void w_arrset(int t, int at, int bar, int len)
-{
-    int i, clip;
-    if (t < 0 || t >= FD_NT || (i = m_arr_at(&P.t[t], at)) < 0)
-        return;
-    clip = P.t[t].arr[i].clip;
-    m_arr_del(&P.t[t], i);
-    m_arr_put(&P.t[t], bar < 0 ? 0 : bar, len < 1 ? 1 : len, clip);
-}
-EXPORT void w_arrmode(int on) { q_arr_mode(on); }
-EXPORT void w_arrseek(int bar) { q_arr_seek(bar); }
-EXPORT void w_arrloop(int a, int n) { P.loop_a = (uint16_t)(a < 0 ? 0 : a), P.loop_n = (uint16_t)(n < 0 ? 0 : n > 999 ? 999 : n); }
+EXPORT void w_arrset(int t, int at, int bar, int len) { RUN(FC_ARR_MOVE, t, -1, at, bar, len, 0); }
+EXPORT void w_arrmode(int on) { RUN(FC_ARR_MODE, -1, -1, on, 0, 0, 0); }
+EXPORT void w_arrseek(int bar) { RUN(FC_ARR_SEEK, -1, -1, bar, 0, 0, 0); }
+EXPORT void w_arrloop(int a, int n) { RUN(FC_ARR_LOOP, -1, -1, a, n, 0, 0); }
 
 /* ------------------------------------------------------------------ a kit's lanes, for the page's lane editor */
 /* which sequencer plays a track: 0 STEP, 1 LANES (the page's third, TUMBLE, lives in its audio thread: the clips rest) */
-EXPORT void w_seqtype(int t, int type) { if (t >= 0 && t < FD_NT) P.t[t].seq = (uint8_t)(type == SQ_LANES ? SQ_LANES : SQ_STEP); }
+EXPORT void w_seqtype(int t, int type) { RUN(FC_SEQ_TYPE, t, -1, type, 0, 0, 0); }
 /* a clip's sixteen lanes, eight bytes each: its length, speed and direction as they play, whether each is its own
  * (bits 1, 2, 4), its playhead's step + 1 (0: not playing), what its pad holds (0 a sample, 1 a drum synth), and the
  * pitch its pad plays: a drum synth's own note, or a sample's tuning in semitones + 64 */
@@ -547,27 +379,7 @@ EXPORT uint8_t *w_lanes(int t, int c)
 }
 /* one thing about a lane: 0 its length (0: the clip's), 1 its speed (-1: the clip's), 2 its direction (-1: the clip's),
  * 3 its hits, spread evenly over its length, 4 the pitch its pad plays (a drum synth's note, a sample's semitones) */
-EXPORT void w_lane(int t, int c, int lane, int field, int v)
-{
-    fd_track *k = &P.t[t & (FD_NT - 1)];
-    fd_clip *cl = &k->clip[c & (FD_NC - 1)];
-    fd_lane *q = &cl->lane[lane & (FD_NLANE - 1)];
-    fd_slot *s = &k->slot[lane & (FD_NLANE - 1)];
-    switch (field) {
-    case 0: q->len = (uint8_t)(v < 0 ? 0 : v > FD_LANE_MAX ? FD_LANE_MAX : v); break;
-    case 1: q->speed = (uint8_t)(v < 0 || v >= FD_NSPEED ? 0 : v + 1); break;
-    case 2: q->dir = (uint8_t)(v < 0 || v >= DIR_N ? 0 : v + 1); break;
-    case 3: m_lane_euclid(cl, lane, v, 100, k->deflen); break;
-    case 4:
-        if (s->src == SRC_DRUM)
-            s->d[DR_PITCH] = (float)(v < 24 ? 24 : v > 108 ? 108 : v);
-        else
-            s->p[SM_TUNE] = 0.5f + (float)(v < -24 ? -24 : v > 24 ? 24 : v) / 48.0f;
-        return;
-    default: return;
-    }
-    cl->used = 1;
-}
+EXPORT void w_lane(int t, int c, int lane, int field, int v) { RUN(FC_LANE_SET, t, c, lane, field, v, 0); }
 
 /* ------------------------------------------------------------------ a clip's live functions, for the page */
 /* what there is to choose from: a line a kind, "NAME|LABEL|min|max" */
@@ -593,90 +405,32 @@ EXPORT uint8_t *w_fns(int t, int c)
 }
 /* change the chain: op 0 add a kind (v) at the end, 1 take out the one at i, 2 move i to v, 3 its amount, 4 its power,
  * 5 make it another kind, with that kind's usual amount */
-EXPORT int w_fn(int t, int c, int op, int i, int v)
-{
-    fd_clip *cl = &P.t[t & (FD_NT - 1)].clip[c & (FD_NC - 1)];
-    switch (op) {
-    case 0: return m_fn_add(cl, v);
-    case 1: m_fn_del(cl, i); break;
-    case 2: m_fn_move(cl, i, v); break;
-    case 3: m_fn_set(cl, i, v); break;
-    case 4: if (i >= 0 && i < cl->nf) cl->fn[i].off = (uint8_t)(v == 0); break;
-    case 5: if (i >= 0 && i < cl->nf && v > LF_NONE && v < LF_N) cl->fn[i].kind = (uint8_t)v, cl->fn[i].amt = FD_LF[v].def; break;
-    default: break;
-    }
-    return 0;
-}
+EXPORT int w_fn(int t, int c, int op, int i, int v) { return RUN(FC_FN, t, c, op, i, v, 0); }
 
 /* ------------------------------------------------------------------ the top bar: the project as a file, undo, record, the key */
-char *st_to_text(const fd_project *p, size_t *n);
-int st_from_text(fd_project *p, const char *s, size_t n);
 static char *g_save;
 static size_t g_saven;
-static void halt(void)
-{
-    int t;
-    q_play(0);
-    for (t = 0; t < FD_NT; t++)
-        d_all_off(t);
-    Q.abar = 0, Q.rec = 0, Q.arec = 0;
-}
 /* the project as its file's text: w_save then w_savelen bytes from the pointer it gave */
 EXPORT char *w_save(void) { free(g_save); g_saven = 0; g_save = st_to_text(&P, &g_saven); return g_save; }
 EXPORT int w_savelen(void) { return g_save ? (int)g_saven : 0; }
 /* a project file's text, in a buffer from w_alloc: 1 it is now the project, 0 it was not one and nothing changed */
 EXPORT int w_load(char *text, int n)
 {
-    int ok;
-    halt();
-    ok = st_from_text(&P, text, (size_t)(n < 0 ? 0 : n));
+    const int ok = run(FC_PROJECT_LOAD, -1, -1, -1, -1, 0, 0, 0, 0, text, n) == 1;
     free(text);
-    if (ok)
-        sounds();
     return ok;
 }
-EXPORT void w_new(void) { halt(); m_project_init(&P); sounds(); }
+EXPORT void w_new(void) { RUN(FC_PROJECT_NEW, -1, -1, 0, 0, 0, 0); }
 
 /* Undo is the core's: a clip as it was. w_mark is called before an edit begins (a press in the clip's part of the
  * page); it keeps the clip only if it has changed since the last time it was kept, so a press that changes nothing
  * leaves no step to undo. */
-static uint32_t g_markh[FD_NT][FD_NC];
-static uint32_t clip_hash(const fd_clip *c)
-{
-    const uint8_t *b = (const uint8_t *)c;
-    uint32_t h = 2166136261u;
-    size_t i;
-    for (i = 0; i < sizeof *c; i++)
-        h = (h ^ b[i]) * 16777619u;
-    return h ? h : 1;
-}
-EXPORT void w_mark(int t, int c)
-{
-    uint32_t h;
-    if (t < 0 || t >= FD_NT || c < 0 || c >= FD_NC)
-        return;
-    h = clip_hash(&P.t[t].clip[c]);
-    if (h != g_markh[t][c])
-        u_push("EDIT", t, c), g_markh[t][c] = h;
-}
-EXPORT int w_undo(int redo)
-{
-    const char *w = redo ? u_redo() : u_undo();
-    memset(g_markh, 0, sizeof g_markh);
-    return w != 0;
-}
+EXPORT void w_mark(int t, int c) { RUN(FC_UNDO_MARK, t, c, 0, 0, 0, 0); }
+EXPORT int w_undo(int redo) { return RUN(FC_UNDO, -1, -1, redo, 0, 0, 0); }
 /* the whole clip: 0 emptied, 1 doubled (its steps again after themselves) */
-EXPORT void w_clipop(int t, int c, int op)
-{
-    fd_clip *cl = &P.t[t & (FD_NT - 1)].clip[c & (FD_NC - 1)];
-    w_mark(t, c);
-    if (op == 0)
-        m_clip_init(cl);
-    else if (op == 1)
-        m_clip_double(cl);
-}
-EXPORT void w_rec(int on) { Q.rec = on != 0; }
-EXPORT void w_key(int root, int scale) { P.root = (uint8_t)((root % 12 + 12) % 12), P.scale = (uint8_t)((scale % FD_NSCALE + FD_NSCALE) % FD_NSCALE); }
+EXPORT void w_clipop(int t, int c, int op) { RUN(FC_CLIP_OP, t, c, op, 0, 0, 0); }
+EXPORT void w_rec(int on) { RUN(FC_RECORD, -1, -1, on, 0, 0, 0); }
+EXPORT void w_key(int root, int scale) { RUN(FC_KEY, -1, -1, root, scale, 0, 0); }
 EXPORT const char *w_keynames(void)
 {
     int i, at = 0;
@@ -690,8 +444,8 @@ EXPORT const char *w_keynames(void)
 EXPORT int w_seqof(int t) { return t >= 0 && t < FD_NT ? P.t[t].seq : 0; }
 
 /* the demo project again, and the metronome */
-EXPORT void w_demo(void) { halt(); m_project_init(&P); demo(); sounds(); }
-EXPORT void w_metro(int on) { P.metro = (uint8_t)(on != 0); }
+EXPORT void w_demo(void) { RUN(FC_PROJECT_DEMO, -1, -1, 0, 0, 0, 0); }
+EXPORT void w_metro(int on) { RUN(FC_METRONOME, -1, -1, on, 0, 0, 0); }
 
 /* what each of a track's compressors is letting through now, for their pictures: four numbers, 1 where there is none */
 static float g_insgr[FD_NINS];
@@ -704,18 +458,8 @@ EXPORT float *w_insgr(int t)
 }
 
 /* ------------------------------------------------------------------ names for clips and scenes; a clip copied */
-EXPORT void w_clipname(int t, int c)                    /* from w_namebuf: at most eleven characters; empty takes the name away */
-{
-    fd_clip *cl = &P.t[t & (FD_NT - 1)].clip[c & (FD_NC - 1)];
-    g_name[sizeof cl->name - 1] = 0;
-    snprintf(cl->name, sizeof cl->name, "%s", g_name);
-    cl->used = 1;
-}
-EXPORT void w_scenename(int c)
-{
-    g_name[sizeof P.scene[0] - 1] = 0;
-    snprintf(P.scene[c & (FD_NC - 1)], sizeof P.scene[0], "%s", g_name);
-}
+EXPORT void w_clipname(int t, int c) { run(FC_CLIP_NAME, t, c, -1, -1, 0, 0, 0, 0, g_name, (int)strnlen(g_name, sizeof g_name)); }
+EXPORT void w_scenename(int c) { run(FC_SCENE_NAME, -1, -1, -1, -1, c, 0, 0, 0, g_name, (int)strnlen(g_name, sizeof g_name)); }
 /* the names the page shows: eight lines of a track's first eight clips, then a line of the first eight scenes, each
  * name ended with "|" */
 EXPORT const char *w_cnames(void)
@@ -729,14 +473,7 @@ EXPORT const char *w_cnames(void)
     return w_txt;
 }
 /* one clip into another slot, which it replaces (kept for undo first) */
-EXPORT void w_clipcopy(int t0, int c0, int t1, int c1)
-{
-    if (t0 < 0 || t0 >= FD_NT || t1 < 0 || t1 >= FD_NT || c0 < 0 || c0 >= FD_NC || c1 < 0 || c1 >= FD_NC || (t0 == t1 && c0 == c1))
-        return;
-    w_mark(t1, c1);
-    P.t[t1].clip[c1] = P.t[t0].clip[c0];
-    P.t[t1].clip[c1].used = 1;
-}
+EXPORT void w_clipcopy(int t0, int c0, int t1, int c1) { RUN(FC_CLIP_COPY, t0, c0, t1, c1, 0, 0); }
 
 /* write what the session plays into the arrangement, from the bar the arrangement is on */
-EXPORT void w_arrrec(int on) { q_arr_rec(on); }
+EXPORT void w_arrrec(int on) { RUN(FC_ARR_REC, -1, -1, on, 0, 0, 0); }

@@ -1,0 +1,525 @@
+/* SPDX-License-Identifier: MPL-2.0 */
+/* The command layer (cmd.h, cmd.def, docs/M0-AUDIT.md 5.2): the one function through which the project is changed
+ * from outside the core. Each case below is what the browser shim's call of the same purpose used to do itself. */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "cmd.h"
+#include "core.h"
+
+void (*fd_cmd_tap)(const fd_cmd *c, const void *blob, int nblob);
+
+static const struct { uint16_t op; uint8_t needs; const char *name, *doc; } DEF[] = {
+#define FD_CMD(name, num, needs, doc) { num, needs, #name, doc },
+#include "cmd.def"
+#undef FD_CMD
+};
+#define NDEF ((int)(sizeof DEF / sizeof DEF[0]))
+
+static uint32_t g_rev;
+static fd_dirty g_dirty;
+static int g_touched;
+static uint32_t g_markh[FD_NT][FD_NC];          /* each clip as it was when last kept for undo: its hash */
+
+__attribute__((weak)) void fd_host_sounds(void) {}
+
+static int def_of(int op)
+{
+    int i;
+    for (i = 0; i < NDEF; i++)
+        if (DEF[i].op == op)
+            return i;
+    return -1;
+}
+const char *fd_cmd_name(int op) { const int i = def_of(op); return i < 0 ? 0 : DEF[i].name; }
+const char *fd_cmd_doc(int op) { const int i = def_of(op); return i < 0 ? 0 : DEF[i].doc; }
+uint32_t fd_rev(void) { return g_rev; }
+void fd_dirty_take(fd_dirty *out)
+{
+    *out = g_dirty;
+    memset(&g_dirty, 0, sizeof g_dirty);
+}
+
+static void touch_all(void) { g_dirty.all = 1, g_touched = 1; }
+static void touch_project(void) { g_dirty.project = 1, g_touched = 1; }
+static void touch_track(int t) { g_dirty.track |= (uint8_t)(1u << t), g_touched = 1; }
+static void touch_arr(int t) { g_dirty.arr |= (uint8_t)(1u << t), g_touched = 1; }
+static void touch_clip(int t, int c) { g_dirty.clip[t] |= (uint16_t)(1u << c), g_touched = 1; }
+
+/* Undo is a journal of clips as they were. A clip is kept only if it has changed since it was last kept, so a
+ * command that changes nothing leaves no step to undo. */
+static uint32_t clip_hash(const fd_clip *c)
+{
+    const uint8_t *b = (const uint8_t *)c;
+    uint32_t h = 2166136261u;
+    size_t i;
+    for (i = 0; i < sizeof *c; i++)
+        h = (h ^ b[i]) * 16777619u;
+    return h ? h : 1;
+}
+static void mark(int t, int c)
+{
+    const uint32_t h = clip_hash(&P.t[t].clip[c]);
+    if (h != g_markh[t][c])
+        u_push("EDIT", t, c), g_markh[t][c] = h;
+}
+/* a clip is about to be changed: kept for undo unless this goes on with a gesture already begun */
+static void edit(const fd_cmd *k, int t, int c)
+{
+    if (!(k->flags & FD_CF_CONT))
+        mark(t, c);
+    touch_clip(t, c);
+}
+
+static int refuse(fd_reply *r, const char *why)
+{
+    r->result = -1;
+    snprintf(r->err, sizeof r->err, "%s", why);
+    return 0;
+}
+
+/* a name from a blob: as much as fits, ended */
+static void name_from(char *out, size_t cap, const void *blob, int n)
+{
+    const size_t len = !blob || n <= 0 ? 0 : (size_t)n < cap - 1 ? (size_t)n : cap - 1;
+    if (len)
+        memcpy(out, blob, len);
+    out[len] = 0;
+}
+
+static void halt(void)
+{
+    int t;
+    q_play(0);
+    for (t = 0; t < FD_NT; t++)
+        d_all_off(t);
+    Q.abar = 0, Q.rec = 0, Q.arec = 0;
+}
+
+static void launch(int t, int c)
+{
+    if (c >= 0 && (P.t[t].clip_sel != c || !P.t[t].clip[c].used)) {
+        P.t[t].clip_sel = (uint8_t)c;
+        P.t[t].clip[c].used = 1;
+        touch_track(t), touch_clip(t, c);
+    }
+    q_launch(t, c, !Q.playing);
+    if (c >= 0 && !Q.playing)
+        q_play(1);
+}
+
+int fd_cmd_apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
+{
+    fd_reply none;
+    const int t = k->t, c = k->c, di = def_of(k->op);
+    int i;
+    if (!r)
+        r = &none;
+    memset(r, 0, sizeof *r);
+    r->seq = k->seq, r->rev = g_rev;
+    if (fd_cmd_tap)
+        fd_cmd_tap(k, blob, nblob);
+    if (di < 0)
+        return refuse(r, "No such command");
+    if (DEF[di].needs >= NT && (t < 0 || t >= FD_NT))
+        return refuse(r, "No such track");
+    if (DEF[di].needs == NTC && (c < 0 || c >= FD_NC))
+        return refuse(r, "No such clip");
+    g_touched = 0;
+
+    switch (k->op) {
+    case FC_NOP:
+        break;
+
+    /* ---------------------------------------------------------------- what plays */
+    case FC_PLAY:
+        if (k->a && !Q.playing && !Q.arr)
+            for (i = 0; i < FD_NT; i++) {               /* a first Play starts what is chosen on each track */
+                const fd_clip *cl = &P.t[i].clip[P.t[i].clip_sel];
+                if (Q.tr[i].clip < 0 && Q.tr[i].queued < 0 && cl->used && !m_clip_empty(cl))
+                    Q.tr[i].clip = (int8_t)P.t[i].clip_sel;
+            }
+        q_play(k->a != 0);
+        break;
+    case FC_LAUNCH:
+        if (c >= FD_NC)
+            return refuse(r, "No such clip");
+        launch(t, c < 0 ? -1 : c);
+        break;
+    case FC_SCENE:
+        if (k->a < 0 || k->a >= FD_NC)
+            return refuse(r, "No such scene");
+        for (i = 0; i < FD_NT; i++)
+            launch(i, P.t[i].clip[k->a].used && !m_clip_empty(&P.t[i].clip[k->a]) ? k->a : -1);
+        break;
+    case FC_STOP_ALL:
+        for (i = 0; i < FD_NT; i++)
+            q_launch(i, -1, 0);
+        break;
+    case FC_PAD:
+        q_pad(t, k->a, k->b);
+        if (Q.rec && Q.playing && Q.tr[t].clip >= 0)    /* it was written into the playing clip */
+            touch_clip(t, Q.tr[t].clip);
+        break;
+    case FC_RECORD:
+        Q.rec = k->a != 0;
+        break;
+    case FC_ARR_MODE:
+        q_arr_mode(k->a);
+        break;
+    case FC_ARR_SEEK:
+        q_arr_seek(k->a);
+        break;
+    case FC_ARR_REC:
+        q_arr_rec(k->a);
+        if (!k->a)                                      /* what it wrote while it was on */
+            for (i = 0; i < FD_NT; i++)
+                touch_arr(i);
+        break;
+
+    /* ---------------------------------------------------------------- the project */
+    case FC_TEMPO:
+        P.bpm = k->v < 20 ? 20 : k->v > 300 ? 300 : k->v;
+        touch_project();
+        break;
+    case FC_MASTER:
+        P.master = k->v < 0 ? 0 : k->v > 1 ? 1 : k->v;
+        touch_project();
+        break;
+    case FC_KEY:
+        P.root = (uint8_t)((k->a % 12 + 12) % 12), P.scale = (uint8_t)((k->b % FD_NSCALE + FD_NSCALE) % FD_NSCALE);
+        touch_project();
+        break;
+    case FC_METRONOME:
+        P.metro = (uint8_t)(k->a != 0);
+        touch_project();
+        break;
+    case FC_ARR_LOOP:
+        P.loop_a = (uint16_t)(k->a < 0 ? 0 : k->a), P.loop_n = (uint16_t)(k->b < 0 ? 0 : k->b > 999 ? 999 : k->b);
+        touch_project();
+        break;
+    case FC_SCENE_NAME:
+        if (k->a < 0 || k->a >= FD_NC)
+            return refuse(r, "No such scene");
+        name_from(P.scene[k->a], sizeof P.scene[0], blob, nblob);
+        touch_project();
+        break;
+    case FC_PROJECT_NEW:
+    case FC_PROJECT_DEMO:
+        halt();
+        m_project_init(&P);
+        if (k->op == FC_PROJECT_DEMO)
+            m_demo();
+        fd_host_sounds();
+        memset(g_markh, 0, sizeof g_markh);
+        touch_all();
+        break;
+    case FC_PROJECT_LOAD:
+        halt();
+        if (!blob || nblob < 2 || !st_from_text(&P, blob, (size_t)nblob))
+            return refuse(r, "That is not a Feverdream project. Nothing changed");
+        fd_host_sounds();
+        memset(g_markh, 0, sizeof g_markh);
+        r->result = 1;
+        touch_all();
+        break;
+    case FC_UNDO:
+        r->result = (k->a ? u_redo() : u_undo()) != 0;
+        memset(g_markh, 0, sizeof g_markh);
+        if (r->result)
+            touch_all();
+        break;
+    case FC_UNDO_MARK:
+        mark(t, c);
+        break;
+
+    /* ---------------------------------------------------------------- a track and its devices */
+    case FC_TRACK_NAME:
+        name_from(P.t[t].name, sizeof P.t[t].name, blob, nblob);
+        touch_track(t);
+        break;
+    case FC_TRACK_MUTE:
+        P.t[t].mute = (uint8_t)(k->a != 0);
+        touch_track(t);
+        break;
+    case FC_TRACK_SOLO:
+        P.t[t].solo = (uint8_t)(k->a != 0);
+        touch_track(t);
+        break;
+    case FC_PAD_SELECT:
+        P.t[t].pad_sel = (uint8_t)(k->a & 15);
+        touch_track(t);
+        break;
+    case FC_PARAM_SET: {
+        fd_track *tr = &P.t[t];
+        const fd_dev *dev = dev_of(t, k->dv);
+        const fd_param *p = dev ? dev_param(dev, k->a) : 0;
+        const uint8_t pad0 = tr->pad_sel, clip0 = tr->clip_sel;
+        if (!p)
+            return refuse(r, "No such value on that device");
+        if (k->dv == DV_SOUND && c >= 0 && c < FD_NC && k->b >= 0 && k->b < FD_NS && (p->flags & PF_LOCK)) {
+            edit(k, t, c);                              /* a lock on that step, not the track's own value */
+            tr->clip[c].used = 1;
+            m_lock_set(&tr->clip[c], k->b, k->a, k->v);
+            break;
+        }
+        if (k->pad >= 0)                                /* which pad and which clip it means: said, not remembered */
+            tr->pad_sel = (uint8_t)(k->pad & 15);
+        if (c >= 0 && c < FD_NC)
+            tr->clip_sel = (uint8_t)c;
+        if (k->dv == DV_SEQ && k->a >= CL_SPEED)
+            edit(k, t, tr->clip_sel);                   /* the clip's own speed, feel, length, direction */
+        else if (k->dv >= DV_DELAY && k->dv <= DV_MASTER)
+            touch_project();                            /* the returns and the master are the project's */
+        else
+            touch_track(t);
+        if (k->dv == DV_PADS)
+            touch_project();                            /* the key lives on the pads' page */
+        dev_set(t, k->dv, k->a, k->v);
+        tr->pad_sel = pad0, tr->clip_sel = clip0;
+        break;
+    }
+    case FC_PARAM_UNLOCK: {
+        fd_clip *cl = &P.t[t].clip[c];
+        if (k->b < 0 || k->b >= FD_NS)
+            return refuse(r, "No such step");
+        edit(k, t, c);
+        if (k->a >= 0)
+            m_lock_del(cl, k->b, k->a);
+        else
+            for (i = cl->nl - 1; i >= 0; i--)
+                if (cl->l[i].step == k->b)
+                    m_lock_del(cl, k->b, cl->l[i].param);
+        break;
+    }
+    case FC_ENGINE:
+        if (P.t[t].type != TY_SYNTH)
+            return refuse(r, "Only a synth track has engines");
+        d_all_off(t);
+        m_engine_set(&P.t[t], k->a, k->b);
+        touch_track(t);
+        break;
+    case FC_INSERT_SET:
+        if (k->b <= IN_NONE)
+            m_insert_del(&P.t[t], k->a);
+        else if (k->a >= m_insert_n(&P.t[t]))
+            m_insert_add(&P.t[t], -1, k->b);
+        else
+            m_insert_set(&P.t[t], k->a, k->b);
+        x_insert_reset(t);
+        touch_track(t);
+        break;
+    case FC_INSERT_ADD:
+        r->result = m_insert_add(&P.t[t], k->a, k->b);
+        x_insert_reset(t);
+        touch_track(t);
+        break;
+    case FC_INSERT_MOVE:
+        m_insert_move(&P.t[t], k->a, k->b);
+        x_insert_reset(t);
+        touch_track(t);
+        break;
+    case FC_DEVICE_POWER: {
+        const int bit = k->a == 0 ? OFF_SEQ : k->a == 1 ? OFF_SOUND : OFF_INS << (k->a - 2);
+        if (k->a < 0 || k->a >= 2 + FD_NINS)
+            return refuse(r, "No such device");
+        P.t[t].off = (uint8_t)(k->b ? P.t[t].off & ~bit : P.t[t].off | bit);
+        if (!k->b && k->a < 2)
+            d_all_off(t);
+        touch_track(t);
+        break;
+    }
+    case FC_SEQ_TYPE:
+        P.t[t].seq = (uint8_t)(k->a == SQ_LANES ? SQ_LANES : SQ_STEP);
+        touch_track(t);
+        break;
+    case FC_PAD_SOURCE: {
+        fd_slot *s = &P.t[t].slot[k->a & 15];
+        if (k->b == SRC_DRUM)
+            m_drum_preset(s, k->d);
+        else {
+            s->src = SRC_SAMPLE;
+            d_sample_builtin(t, k->a & 15, k->a & 15);
+        }
+        touch_track(t);
+        break;
+    }
+    case FC_PAD_BUILTIN:
+        if (P.t[t].type == TY_SYNTH)
+            return refuse(r, "A synth track has no pads");
+        P.t[t].slot[k->a & 15].src = SRC_SAMPLE;
+        d_sample_builtin(t, k->a & 15, k->b < 0 ? 0 : k->b > 16 ? 16 : k->b);
+        touch_track(t);
+        break;
+    case FC_PAD_SAMPLE: {
+        const int frames = (nblob - 24) / 4;
+        char name[24];
+        float *pcm;
+        if (P.t[t].type == TY_SYNTH)
+            return refuse(r, "A synth track has no pads");
+        if (!blob || frames < 2 || frames > FD_SR * 60 || !(pcm = malloc(sizeof(float) * (size_t)(frames + 4))))
+            return refuse(r, "That sound could not be taken in");
+        memcpy(name, blob, 24);
+        name[23] = 0;
+        memcpy(pcm, (const char *)blob + 24, sizeof(float) * (size_t)frames);
+        d_sample_set(t, k->a & 15, pcm, frames, FD_SR, name);       /* pcm is the sampler's now */
+        touch_track(t);
+        break;
+    }
+
+    /* ---------------------------------------------------------------- a clip */
+    case FC_NOTE_TOGGLE: {
+        fd_clip *cl = &P.t[t].clip[c];
+        int idx[FD_CHORD], n, gone = 0;
+        if (k->a < 0 || k->a >= FD_NS)
+            return refuse(r, "No such step");
+        edit(k, t, c);
+        n = m_step_notes(cl, k->a, idx);
+        for (i = 0; i < n && !gone; i++)
+            if (cl->n[idx[i]].pitch == k->b)
+                m_note_del(cl, idx[i]), gone = 1;
+        if (gone)
+            break;
+        cl->used = 1;
+        m_note_add(cl, k->a, k->b, 100, P.t[t].deflen, 0);
+        if (!Q.playing)
+            q_audition(t, cl, k->a);
+        break;
+    }
+    case FC_NOTE_SET: {
+        fd_clip *cl = &P.t[t].clip[c];
+        const int len = (int)k->v;
+        int idx[FD_CHORD], n;
+        if (k->a < 0 || k->a >= FD_NS)
+            return refuse(r, "No such step");
+        edit(k, t, c);
+        n = m_step_notes(cl, k->a, idx);
+        for (i = 0; i < n; i++)
+            if (k->b < 0 || cl->n[idx[i]].pitch == k->b) {
+                if (k->d >= 0)
+                    cl->n[idx[i]].vel = (uint8_t)(k->d < 1 ? 1 : k->d > 127 ? 127 : k->d);
+                if (len >= 0)
+                    cl->n[idx[i]].len = (uint16_t)((len < 1 ? 1 : len > FD_NS ? FD_NS : len) * FD_SUB);
+            }
+        break;
+    }
+    case FC_TRIG_SET: {
+        fd_clip *cl = &P.t[t].clip[c];
+        fd_trig *g = &cl->t[k->a & (FD_NS - 1)];
+        const int v = k->d;
+        if (k->a < 0 || k->a >= FD_NS || k->b < 0 || k->b > 4)
+            return refuse(r, "No such step or trig value");
+        edit(k, t, c);
+        switch (k->b) {
+        case 0: g->chance = (uint8_t)(v < 1 ? 1 : v > 100 ? 100 : v); break;
+        case 1: g->cond = (uint8_t)(v < 0 ? 0 : v >= FD_NCOND ? FD_NCOND - 1 : v); break;
+        case 2: g->ratch = (uint8_t)(v < 1 ? 1 : v > 8 ? 8 : v); break;
+        case 3: g->func = (uint8_t)(v < 0 ? 0 : v >= FN_N ? FN_N - 1 : v); break;
+        default: g->amt = (int8_t)(v < -32 ? -32 : v > 32 ? 32 : v); break;
+        }
+        cl->used = 1;
+        break;
+    }
+    case FC_CLIP_LEN: {
+        fd_clip *cl = &P.t[t].clip[c];
+        edit(k, t, c);
+        cl->len = (uint16_t)(k->a < 1 ? 1 : k->a > FD_NS ? FD_NS : k->a);
+        cl->used = 1;
+        m_clip_fit(cl);
+        break;
+    }
+    case FC_CLIP_OP:
+        mark(t, c);                                     /* always its own step for undo */
+        touch_clip(t, c);
+        if (k->a == 0)
+            m_clip_init(&P.t[t].clip[c]);
+        else if (k->a == 1)
+            m_clip_double(&P.t[t].clip[c]);
+        break;
+    case FC_CLIP_NAME:
+        edit(k, t, c);
+        name_from(P.t[t].clip[c].name, sizeof P.t[t].clip[c].name, blob, nblob);
+        P.t[t].clip[c].used = 1;
+        break;
+    case FC_CLIP_COPY:
+        if (k->a < 0 || k->a >= FD_NT || k->b < 0 || k->b >= FD_NC)
+            return refuse(r, "No such place to copy to");
+        if (k->a == t && k->b == c)
+            break;
+        mark(k->a, k->b);
+        touch_clip(k->a, k->b);
+        P.t[k->a].clip[k->b] = P.t[t].clip[c];
+        P.t[k->a].clip[k->b].used = 1;
+        break;
+    case FC_LANE_SET: {
+        fd_track *tr = &P.t[t];
+        fd_clip *cl = &tr->clip[c];
+        fd_lane *q = &cl->lane[k->a & (FD_NLANE - 1)];
+        fd_slot *s = &tr->slot[k->a & (FD_NLANE - 1)];
+        const int v = k->d;
+        if (k->a < 0 || k->a >= FD_NLANE || k->b < 0 || k->b > 4)
+            return refuse(r, "No such lane or lane value");
+        if (k->b == 4) {                                /* its pad's pitch: the pad's, so the track's */
+            if (s->src == SRC_DRUM)
+                s->d[DR_PITCH] = (float)(v < 24 ? 24 : v > 108 ? 108 : v);
+            else
+                s->p[SM_TUNE] = 0.5f + (float)(v < -24 ? -24 : v > 24 ? 24 : v) / 48.0f;
+            touch_track(t);
+            break;
+        }
+        edit(k, t, c);
+        switch (k->b) {
+        case 0: q->len = (uint8_t)(v < 0 ? 0 : v > FD_LANE_MAX ? FD_LANE_MAX : v); break;
+        case 1: q->speed = (uint8_t)(v < 0 || v >= FD_NSPEED ? 0 : v + 1); break;
+        case 2: q->dir = (uint8_t)(v < 0 || v >= DIR_N ? 0 : v + 1); break;
+        default: m_lane_euclid(cl, k->a, v, 100, tr->deflen); break;
+        }
+        cl->used = 1;
+        break;
+    }
+    case FC_FN: {
+        fd_clip *cl = &P.t[t].clip[c];
+        const int at = k->b, v = k->d;
+        edit(k, t, c);
+        switch (k->a) {
+        case 0: r->result = m_fn_add(cl, v); break;
+        case 1: m_fn_del(cl, at); break;
+        case 2: m_fn_move(cl, at, v); break;
+        case 3: m_fn_set(cl, at, v); break;
+        case 4: if (at >= 0 && at < cl->nf) cl->fn[at].off = (uint8_t)(v == 0); break;
+        case 5: if (at >= 0 && at < cl->nf && v > LF_NONE && v < LF_N) cl->fn[at].kind = (uint8_t)v, cl->fn[at].amt = FD_LF[v].def; break;
+        default: break;
+        }
+        break;
+    }
+
+    /* ---------------------------------------------------------------- the arrangement */
+    case FC_ARR_PUT:
+        r->result = m_arr_put(&P.t[t], k->a, k->b, k->d);
+        touch_arr(t);
+        break;
+    case FC_ARR_DEL:
+        m_arr_del(&P.t[t], m_arr_at(&P.t[t], k->a));
+        touch_arr(t);
+        break;
+    case FC_ARR_MOVE: {
+        const int at = m_arr_at(&P.t[t], k->a);
+        int clip;
+        if (at < 0)
+            break;
+        clip = P.t[t].arr[at].clip;
+        m_arr_del(&P.t[t], at);
+        m_arr_put(&P.t[t], k->b < 0 ? 0 : k->b, k->d < 1 ? 1 : k->d, clip);
+        touch_arr(t);
+        break;
+    }
+    default:
+        return refuse(r, "No such command");
+    }
+
+    if (g_touched)
+        g_rev++;
+    r->rev = g_rev;
+    return 1;
+}

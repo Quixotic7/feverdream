@@ -6,6 +6,8 @@
 #   make package    dist/feverdream-module.tar.gz, what Schwung Manager installs
 #   make golden     the engine's sound against the recording in tests/golden (make golden-update re-records)
 #   make bench      how long a block of sound takes here (make bench-move builds the same for the Move)
+#   make cmd-test   the command layer: replay, no hidden state, refusals
+#   make check      all of the checks above, one after another
 TARGET ?= sim
 B := build/$(TARGET)
 CC ?= cc
@@ -18,7 +20,7 @@ LIBS := -lm -lpthread $(if $(filter move,$(TARGET)),-lrt -static,)
 OBJ := $(addprefix $(B)/,$(notdir $(CORE_SRC:.c=.o) $(PLAT_SRC:.c=.o)))
 vpath %.c core plat/move plat/sim
 
-.PHONY: sim test move package clean web serve serve-lan web-test golden golden-update golden-wav bench bench-move
+.PHONY: sim test move package clean web serve serve-lan web-test golden golden-update golden-wav bench bench-move cmd-test check
 sim:
 	$(MAKE) TARGET=sim build/sim/fd-sim
 
@@ -67,7 +69,7 @@ web-test: web
 
 # ---- the safety net (docs/M0-AUDIT.md, M0b): the engine as the page runs it, built for this machine and played
 # through the page's own calls. No browser, no sound card.
-ENGINE_SRC := plat/web/web.c core/model.c core/devices.c core/dsp.c core/synths.c core/fx.c core/seq.c core/store.c
+ENGINE_SRC := plat/web/web.c core/cmd.c core/demo.c core/model.c core/devices.c core/dsp.c core/synths.c core/fx.c core/seq.c core/store.c
 TOOL_CC = $(CC) -O2 -std=gnu11 -Wall -Wextra -DFD_NO_FS -Icore -Itools
 
 build/tools/fd-golden: tools/golden.c tools/scenes.h $(ENGINE_SRC) $(wildcard core/*.h)
@@ -76,6 +78,13 @@ build/tools/fd-golden: tools/golden.c tools/scenes.h $(ENGINE_SRC) $(wildcard co
 build/tools/fd-bench: tools/bench.c tools/scenes.h $(ENGINE_SRC) $(wildcard core/*.h)
 	@mkdir -p build/tools
 	$(TOOL_CC) -o $@ tools/bench.c $(ENGINE_SRC) -lm
+
+build/tools/fd-cmdtest: tools/cmdtest.c tools/scenes.h $(ENGINE_SRC) $(wildcard core/*.h) core/cmd.def
+	@mkdir -p build/tools
+	$(TOOL_CC) -o $@ tools/cmdtest.c $(ENGINE_SRC) -lm
+# the command layer: replay gives the same project, no command leans on hidden state, refusals change nothing
+cmd-test: build/tools/fd-cmdtest
+	@build/tools/fd-cmdtest
 
 # the sound against its recording: fails when a window's level, peak or zero crossings have moved
 golden: build/tools/fd-golden
@@ -98,3 +107,6 @@ build/move/fd-bench: tools/bench.c tools/scenes.h $(ENGINE_SRC) $(wildcard core/
 bench-move:
 	docker build -q -t $(DOCKER_IMAGE) docker
 	docker run --rm -v "$(abspath .)":/w -w /w $(DOCKER_IMAGE) make CC=aarch64-linux-gnu-gcc build/move/fd-bench
+
+# everything that can be checked without a browser or the unit
+check: test web-test golden cmd-test

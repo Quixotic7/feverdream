@@ -116,7 +116,7 @@ static const fd_scene FD_SCENES[] = {
 };
 #define FD_NSCENES ((int)(sizeof FD_SCENES / sizeof FD_SCENES[0]))
 
-static const fd_scene *scene_named(const char *name)
+static inline const fd_scene *scene_named(const char *name)
 {
     int i;
     for (i = 0; i < FD_NSCENES; i++)

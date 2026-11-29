@@ -7,6 +7,7 @@
 #ifndef FD_CORE_H
 #define FD_CORE_H
 
+#include <stddef.h>
 #include <stdint.h>
 #include "gfx.h"
 
@@ -203,6 +204,7 @@ extern fd_project P;
 extern const uint8_t FD_TRACK_COL[FD_NT], FD_TRACK_DIM[FD_NT];
 
 void m_project_init(fd_project *p);
+void m_demo(void);                                      /* the demo project, into an empty one (demo.c) */
 void m_track_init(fd_track *t, int idx, int type);
 void m_clip_init(fd_clip *c);
 /* the starter presets. An engine's are counted and named; loading one sets the track's engine and all its values */
@@ -381,6 +383,8 @@ void led_reset(void);
 void st_set_dir(const char *dir);
 int st_save(const fd_project *p);                       /* app.c calls these on a copy, outside the lock */
 int st_load(fd_project *p);
+char *st_to_text(const fd_project *p, size_t *n);        /* the project as its file's text, from malloc */
+int st_from_text(fd_project *p, const char *s, size_t n);   /* 0: it was not a project, and p is untouched */
 int st_list_samples(char names[][160], int max);
 void st_mark(void);                                     /* the project changed: saved a few seconds later */
 int st_dirty(uint32_t now);

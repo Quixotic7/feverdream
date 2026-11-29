@@ -3,7 +3,7 @@
  * kept by parameter id: an id missing from a file takes its default and an unknown one is ignored. Written under a
  * temporary name and moved into place. */
 /* FD_NO_FS: built where there are no files (the page's WebAssembly): the folder, the sample list and the autosave are
- * left out, and the project is written to and read from memory instead (st_to_text, st_from_text). */
+ * left out. The project as text in memory (st_to_text, st_from_text) is in every build: it is what a client is sent. */
 #ifndef FD_NO_FS
 #include <dirent.h>
 #include <sys/stat.h>
@@ -173,7 +173,7 @@ int st_save(const fd_project *p)
         return 0;
     return rename(tmp, path) == 0;
 }
-#else
+#endif
 /* the project as the text of its file, from malloc; n: its length */
 char *st_to_text(const fd_project *p, size_t *n)
 {
@@ -188,7 +188,6 @@ char *st_to_text(const fd_project *p, size_t *n)
     }
     return b;
 }
-#endif
 
 /* ------------------------------------------------------------------ reading: a small JSON tree */
 typedef struct jn { char type; const char *key; int klen; const char *str; int slen; double num; struct jn *child, *next; } jn;
@@ -444,7 +443,6 @@ static int parse(fd_project *p, char *text, long sz)
     return 1;
 }
 
-#ifdef FD_NO_FS
 int st_from_text(fd_project *p, const char *s, size_t n)
 {
     char *text;
@@ -454,7 +452,7 @@ int st_from_text(fd_project *p, const char *s, size_t n)
     text[n] = 0;
     return parse(p, text, (long)n);
 }
-#else
+#ifndef FD_NO_FS
 int st_load(fd_project *p)
 {
     char path[340], *text;

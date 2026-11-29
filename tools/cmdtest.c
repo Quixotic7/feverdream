@@ -1,0 +1,269 @@
+/* SPDX-License-Identifier: MPL-2.0 */
+/* The command layer's own checks (docs/M0-AUDIT.md, M1): make cmd-test.
+ *
+ *   1. A session is built through the old calls and through raw records, and every command is written down as it
+ *      goes by. The project is then saved as text.
+ *   2. Replay: a fresh engine is given the written-down commands and nothing else. Its project must come out as
+ *      the same text, byte for byte, at the same revision.
+ *   3. Nothing hidden: before each command the project is saved, and after it. Then the engine is thrown back to
+ *      the saved "before" (by loading that text, which is all a client could ever hand over), the command is given
+ *      again, and the result must be the saved "after". A command that leaned on something outside the project,
+ *      such as a step chosen by an earlier call, fails here. Undo is left out: its journal is the engine's own.
+ *   4. Refusals change nothing and say why; the revision counts changes and only changes. */
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "cmd.h"
+#include "scenes.h"
+
+char *w_namebuf(void);
+void w_rename(int t);
+void w_clipname(int t, int c);
+void w_mark(int t, int c);
+int w_undo(int redo);
+
+static int failed;
+static void ok(const char *what, int pass, const char *more)
+{
+    printf("%s %s%s%s\n", pass ? "ok  " : "FAIL", what, more && more[0] ? "  " : "", more ? more : "");
+    failed += !pass;
+}
+
+/* ---- the log */
+#define NLOG 4096
+static struct { fd_cmd k; void *blob; int n; } L[NLOG];
+static int nl;
+static void rec(const fd_cmd *k, const void *blob, int n)
+{
+    if (nl >= NLOG)
+        return;
+    L[nl].k = *k, L[nl].n = blob ? n : 0, L[nl].blob = 0;
+    if (blob && n > 0) {
+        L[nl].blob = malloc((size_t)n);
+        memcpy(L[nl].blob, blob, (size_t)n);
+    }
+    nl++;
+}
+
+static int cmd(int op, int t, int c, int dv, int pad, int a, int b, int d, float v, const void *blob, int n, fd_reply *r)
+{
+    const fd_cmd k = { (uint16_t)op, 0, 7, (int16_t)t, (int16_t)c, (int16_t)dv, (int16_t)pad, a, b, d, v };
+    return fd_cmd_apply(&k, blob, n, r);
+}
+#define C(op, t, c, a, b, d, v) cmd(op, t, c, -1, -1, a, b, d, v, 0, 0, 0)
+
+static char *text(size_t *n) { return st_to_text(&P, n); }
+
+/* a session that reaches every command at least once */
+static void session(void)
+{
+    static char sample[24 + 4 * 2000];
+    float *pcm = (float *)(void *)(sample + 24);
+    int i;
+    scene_everything();                                 /* through the old calls: new project, notes, engines, effects, locks, a scene */
+    snprintf(w_namebuf(), 24, "LOW END");
+    w_rename(1);
+    snprintf(w_namebuf(), 24, "RISER");
+    w_clipname(2, 0);
+    w_mark(0, 0);
+    C(FC_KEY, -1, -1, 9, 3, 0, 0);
+    C(FC_TEMPO, -1, -1, 0, 0, 0, 97.5f);
+    C(FC_MASTER, -1, -1, 0, 0, 0, 0.62f);
+    C(FC_METRONOME, -1, -1, 1, 0, 0, 0);
+    C(FC_ARR_LOOP, -1, -1, 2, 6, 0, 0);
+    cmd(FC_SCENE_NAME, -1, -1, -1, -1, 0, 0, 0, 0, "DROP", 4, 0);
+    C(FC_TRACK_MUTE, 3, -1, 1, 0, 0, 0);
+    C(FC_TRACK_SOLO, 5, -1, 1, 0, 0, 0);
+    C(FC_PAD_SELECT, 0, -1, 6, 0, 0, 0);
+    cmd(FC_PARAM_SET, 0, -1, DV_SOUND, 9, SM_TUNE, -1, 0, 0.71f, 0, 0, 0);     /* a named pad, not the chosen one */
+    cmd(FC_PARAM_SET, 1, 0, DV_SOUND, -1, SY_RES, 7, 0, 0.83f, 0, 0, 0);       /* a lock: clip and step said in the command */
+    cmd(FC_PARAM_SET, 1, 0, DV_SOUND, -1, SY_CUT, 7, 0, 0.33f, 0, 0, 0);
+    cmd(FC_PARAM_SET, 1, 3, DV_SEQ, -1, CL_SPEED, -1, 0, 2, 0, 0, 0);          /* a clip that is not the chosen one */
+    cmd(FC_PARAM_SET, 2, -1, DV_MIX, -1, MX_PAN, -1, 0, 0.2f, 0, 0, 0);
+    cmd(FC_PARAM_SET, 0, -1, DV_DELAY, -1, FX_DL_FB, -1, 0, 0.44f, 0, 0, 0);   /* a return: the project's */
+    cmd(FC_PARAM_SET, 0, -1, DV_INS1, -1, 0, -1, 0, 0.9f, 0, 0, 0);
+    C(FC_PARAM_UNLOCK, 1, 0, SY_CUT, 4, 0, 0);
+    C(FC_ENGINE, 6, -1, EN_PLUCK, 1, 0, 0);
+    C(FC_INSERT_MOVE, 2, -1, 0, 3, 0, 0);
+    C(FC_INSERT_SET, 3, -1, 1, IN_NONE, 0, 0);
+    C(FC_INSERT_ADD, 3, -1, 0, IN_EQ, 0, 0);
+    C(FC_DEVICE_POWER, 5, -1, 3, 0, 0, 0);
+    C(FC_SEQ_TYPE, 4, -1, SQ_LANES, 0, 0, 0);
+    C(FC_PAD_SOURCE, 0, -1, 12, SRC_DRUM, 3, 0);
+    C(FC_PAD_BUILTIN, 3, -1, 0, 5, 0, 0);
+    snprintf(sample, 24, "SINE 440");
+    for (i = 0; i < 2000; i++)
+        pcm[i] = sinf((float)i * 0.0627f) * 0.5f;
+    cmd(FC_PAD_SAMPLE, 0, -1, -1, -1, 14, 0, 0, 0, sample, (int)sizeof sample, 0);
+    C(FC_NOTE_TOGGLE, 7, 2, 5, 67, 0, 0);
+    C(FC_NOTE_TOGGLE, 7, 2, 9, 70, 0, 0);
+    C(FC_NOTE_SET, 7, 2, 5, 67, 44, 6);
+    C(FC_NOTE_SET, 7, 2, 9, -1, 120, -1);
+    C(FC_TRIG_SET, 7, 2, 5, 0, 55, 0);
+    C(FC_TRIG_SET, 7, 2, 5, 1, 4, 0);
+    C(FC_TRIG_SET, 7, 2, 9, 3, FN_JUMP, 0);
+    C(FC_TRIG_SET, 7, 2, 9, 4, -3, 0);
+    C(FC_CLIP_LEN, 7, 2, 24, 0, 0, 0);
+    cmd(FC_CLIP_NAME, 7, 2, -1, -1, 0, 0, 0, 0, "BELLS", 5, 0);
+    C(FC_CLIP_COPY, 7, 2, 6, 4, 0, 0);
+    C(FC_CLIP_OP, 6, 4, 1, 0, 0, 0);
+    C(FC_CLIP_COPY, 0, 0, 0, 5, 0, 0);
+    C(FC_CLIP_OP, 0, 5, 0, 0, 0, 0);
+    C(FC_LANE_SET, 4, 0, 2, 0, 7, 0);
+    C(FC_LANE_SET, 4, 0, 2, 1, 5, 0);
+    C(FC_LANE_SET, 4, 0, 3, 2, DIR_REV, 0);
+    C(FC_LANE_SET, 4, 0, 5, 3, 5, 0);
+    C(FC_LANE_SET, 4, 0, 1, 4, 52, 0);
+    C(FC_FN, 1, 0, 0, 0, LF_SWING, 0);
+    C(FC_FN, 1, 0, 0, 0, LF_TRANS, 0);
+    C(FC_FN, 1, 0, 3, 1, 7, 0);
+    C(FC_FN, 1, 0, 4, 0, 0, 0);
+    C(FC_FN, 1, 0, 2, 1, 0, 0);
+    C(FC_FN, 1, 0, 5, 1, LF_VEL, 0);
+    C(FC_ARR_PUT, 0, -1, 0, 8, 0, 0);
+    C(FC_ARR_PUT, 1, -1, 2, 4, 0, 0);
+    C(FC_ARR_PUT, 0, -1, 4, 2, 5, 0);
+    C(FC_ARR_MOVE, 1, -1, 3, 8, 3, 0);
+    C(FC_ARR_DEL, 0, -1, 7, 0, 0, 0);
+    C(FC_LAUNCH, 7, 2, 0, 0, 0, 0);
+    C(FC_SCENE, -1, -1, 0, 0, 0, 0);
+    C(FC_PAD, 1, -1, 50, 100, 0, 0);
+    C(FC_PAD, 1, -1, 50, 0, 0, 0);
+    C(FC_RECORD, -1, -1, 0, 0, 0, 0);
+    C(FC_ARR_MODE, -1, -1, 0, 0, 0, 0);
+    C(FC_STOP_ALL, -1, -1, 0, 0, 0, 0);
+    C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+}
+
+int main(void)
+{
+    static uint8_t seen[FC_END];
+    char *a, *b, why[320];
+    size_t na = 0, nb = 0;
+    uint32_t rev_a;
+    fd_reply r;
+    int i, missing = 0, hidden = 0, checked = 0;
+
+    /* 1: the session, written down */
+    w_init();
+    fd_cmd_tap = rec;
+    session();
+    fd_cmd_tap = 0;
+    a = text(&na), rev_a = fd_rev();
+    for (i = 0; i < nl; i++)
+        seen[L[i].k.op] = 1;
+    why[0] = 0;
+    for (i = 0; i < FC_END; i++)
+        if (fd_cmd_name(i) && !seen[i] && i != FC_NOP && i != FC_PROJECT_DEMO && i != FC_PROJECT_LOAD && i != FC_UNDO && i != FC_ARR_SEEK && i != FC_ARR_REC)
+            missing++, snprintf(why + strlen(why), sizeof why - strlen(why), "%s ", fd_cmd_name(i));
+    snprintf(why + strlen(why), sizeof why - strlen(why), "%d commands, project %zu bytes, revision %u", nl, na, rev_a);
+    ok("the session reaches every command that changes the project", !missing && nl > 200, why);
+
+    /* 2: replay into a fresh engine */
+    {
+        const uint32_t rev0 = fd_rev();
+        fd_reply first;
+        w_init();
+        for (i = 0; i < nl; i++)
+            fd_cmd_apply(&L[i].k, L[i].blob, L[i].n, i ? 0 : &first);
+        b = text(&nb);
+        snprintf(why, sizeof why, "%zu and %zu bytes", na, nb);
+        ok("replaying the commands gives the same project, byte for byte", na == nb && !memcmp(a, b, na), why);
+        snprintf(why, sizeof why, "%u changes both times", fd_rev() - rev0);
+        ok("and the same number of revisions", fd_rev() - rev0 == rev_a && rev_a > 0, why);
+        free(b);
+    }
+
+    /* 3: nothing hidden. Each command again, from nothing but the saved project before it */
+    w_init();
+    why[0] = 0;
+    for (i = 0; i < nl; i++) {
+        char *before, *after, *again;
+        size_t n0 = 0, n1 = 0, n2 = 0;
+        if (L[i].k.op == FC_UNDO || L[i].k.op == FC_UNDO_MARK)
+            continue;
+        before = text(&n0);
+        fd_cmd_apply(&L[i].k, L[i].blob, L[i].n, 0);
+        after = text(&n1);
+        cmd(FC_PROJECT_LOAD, -1, -1, -1, -1, 0, 0, 0, 0, before, (int)n0, &r);
+        fd_cmd_apply(&L[i].k, L[i].blob, L[i].n, 0);
+        again = text(&n2);
+        checked++;
+        if (n1 != n2 || memcmp(after, again, n1)) {
+            if (!hidden++) {
+                size_t at = 0;
+                while (at < n1 && at < n2 && after[at] == again[at])
+                    at++;
+                snprintf(why, sizeof why, "first: command %d, %s; they part at byte %zu: \"%.40s\" against \"%.40s\"", i,
+                         fd_cmd_name(L[i].k.op), at, after + (at > 20 ? at - 20 : 0), again + (at > 20 ? at - 20 : 0));
+            }
+            cmd(FC_PROJECT_LOAD, -1, -1, -1, -1, 0, 0, 0, 0, after, (int)n1, &r);      /* carry on from the true state */
+        }
+        free(before), free(after), free(again);
+    }
+    if (!hidden)
+        snprintf(why, sizeof why, "%d commands, each from the saved project alone", checked);
+    ok("no command leans on anything outside the project", !hidden, why);
+
+    /* 4: refusals, and what the revision counts */
+    {
+        char *t0, *t1;
+        size_t n0 = 0, n1 = 0;
+        uint32_t rev;
+        int bad = 0;
+        fd_dirty dirt;
+        w_init();
+        t0 = text(&n0), rev = fd_rev();
+        bad += cmd(FC_NOTE_TOGGLE, 9, 0, -1, -1, 0, 60, 0, 0, 0, 0, &r) || !r.err[0];
+        bad += cmd(FC_NOTE_TOGGLE, 0, 99, -1, -1, 0, 60, 0, 0, 0, 0, &r) || !r.err[0];
+        bad += cmd(FC_NOTE_TOGGLE, 0, 0, -1, -1, 4000, 60, 0, 0, 0, 0, &r) || !r.err[0];
+        bad += cmd(FC_ENGINE, 0, -1, -1, -1, EN_FM, 0, 0, 0, 0, 0, &r) || !r.err[0];          /* track 1 is a kit */
+        bad += cmd(FC_PROJECT_LOAD, -1, -1, -1, -1, 0, 0, 0, 0, "{\"not\":\"a project\"}", 19, &r) || !r.err[0];
+        bad += cmd(999, 0, 0, -1, -1, 0, 0, 0, 0, 0, 0, &r) || !r.err[0];
+        bad += cmd(FC_PARAM_SET, 1, -1, DV_SOUND, -1, 200, -1, 0, 0.5f, 0, 0, &r) || !r.err[0];
+        t1 = text(&n1);
+        snprintf(why, sizeof why, "last reason: %s", r.err);
+        ok("a refused command changes nothing, keeps the revision and says why", !bad && fd_rev() == rev && n0 == n1 && !memcmp(t0, t1, n0), why);
+        free(t0), free(t1);
+
+        fd_dirty_take(&dirt);
+        rev = fd_rev();
+        C(FC_PLAY, -1, -1, 1, 0, 0, 0);
+        C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+        bad = fd_rev() != rev;
+        C(FC_NOTE_TOGGLE, 2, 3, 8, 64, 0, 0);
+        bad += fd_rev() != rev + 1;
+        C(FC_TRACK_MUTE, 5, -1, 1, 0, 0, 0);
+        C(FC_TEMPO, -1, -1, 0, 0, 0, 133);
+        C(FC_ARR_PUT, 6, -1, 0, 2, 0, 0);
+        bad += fd_rev() != rev + 4;
+        fd_dirty_take(&dirt);
+        snprintf(why, sizeof why, "clip %x track %x project %d arrangement %x all %d", dirt.clip[2], dirt.track, dirt.project, dirt.arr, dirt.all);
+        ok("the revision counts changes, and what changed is named", !bad && dirt.clip[2] == 1u << 3 && dirt.track == 1u << 5 && dirt.project == 1 && dirt.arr == 1u << 6 && !dirt.all, why);
+        fd_dirty_take(&dirt);
+        ok("asking what changed clears it", !dirt.track && !dirt.project && !dirt.clip[2] && !dirt.arr, "");
+    }
+
+    /* undo still works through commands, and tells the client to take everything again */
+    {
+        fd_dirty dirt;
+        char *t0, *t1, *t2;
+        size_t n0 = 0, n1 = 0, n2 = 0;
+        w_init();
+        t0 = text(&n0);
+        C(FC_NOTE_TOGGLE, 0, 0, 3, 40, 0, 0);           /* not a continuation: kept for undo by itself */
+        t1 = text(&n1);
+        fd_dirty_take(&dirt);
+        cmd(FC_UNDO, -1, -1, -1, -1, 0, 0, 0, 0, 0, 0, &r);
+        t2 = text(&n2);
+        fd_dirty_take(&dirt);
+        ok("a command that is not a continuation is its own step of undo", r.result == 1 && n1 != n0 && n2 == n0 && !memcmp(t0, t2, n0) && dirt.all, "");
+        free(t0), free(t1), free(t2);
+    }
+
+    free(a);
+    printf(failed ? "%d FAILED\n" : "all passed\n", failed);
+    return failed ? 1 : 0;
+}
