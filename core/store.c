@@ -31,7 +31,12 @@ void st_set_dir(const char *dir)
     mkdir(p, 0755);
 }
 
-void st_mark(void) { g_dirty = 1; }
+void st_mark(void)
+{
+    g_dirty = 1;
+    if (!fd_cmd_busy())                                 /* changed past the command layer: clients take it all again */
+        fd_touch_all();
+}
 
 int st_dirty(uint32_t now)                              /* 1: save now. Three seconds after the last change */
 {

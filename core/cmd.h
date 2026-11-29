@@ -56,6 +56,12 @@ void fd_dirty_take(fd_dirty *out);
  * malloc; n: its length. */
 char *fd_delta_text(size_t *n);
 
+/* The interim rule for code that still changes the project without a command (the Move's own controls, core/ctl.c):
+ * everything is marked as changed, so every client takes the whole project again. Such code already calls st_mark
+ * when it changes something; st_mark calls this unless a command is what is running. */
+void fd_touch_all(void);
+int fd_cmd_busy(void);
+
 /* For a test or a recorder: called with every command before it is looked at. 0: nobody listens. */
 extern void (*fd_cmd_tap)(const fd_cmd *c, const void *blob, int nblob);
 

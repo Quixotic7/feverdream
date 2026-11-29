@@ -14,11 +14,11 @@ CC ?= cc
 OPT ?= -O2 -g
 
 CORE_SRC := $(wildcard core/*.c)
-PLAT_SRC := $(if $(filter move,$(TARGET)),plat/move/plat_move.c,plat/sim/plat_sim.c)
+PLAT_SRC := $(if $(filter move,$(TARGET)),plat/move/plat_move.c plat/net/net.c plat/net/serve.c,plat/sim/plat_sim.c)
 BIN := $(if $(filter move,$(TARGET)),feverdream-host,fd-sim)
 LIBS := -lm -lpthread $(if $(filter move,$(TARGET)),-lrt -static,)
 OBJ := $(addprefix $(B)/,$(notdir $(CORE_SRC:.c=.o) $(PLAT_SRC:.c=.o)))
-vpath %.c core plat/move plat/sim
+vpath %.c core plat/move plat/sim plat/net
 
 .PHONY: sim test move package clean web serve serve-lan web-test golden golden-update golden-wav bench bench-move cmd-test check host host-test
 sim:
@@ -47,8 +47,8 @@ build/move/feverdream-heal: plat/move/heal.c | $(B)
 
 $(B):
 	mkdir -p $@
-$(B)/%.o: %.c $(wildcard core/*.h) Makefile | $(B)
-	$(CC) $(OPT) -std=gnu11 -Wall -Wextra -Icore -c $< -o $@
+$(B)/%.o: %.c $(wildcard core/*.h) $(wildcard plat/net/*.h) core/cmd.def Makefile | $(B)
+	$(CC) $(OPT) -std=gnu11 -Wall -Wextra -Icore -Iplat/net -c $< -o $@
 
 clean:
 	rm -rf build dist

@@ -21,6 +21,7 @@
  * project is copied under the lock and turned into text after it. */
 #define _GNU_SOURCE
 #include <pthread.h>
+#include <sched.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -37,7 +38,9 @@
 #define TICK_MS 33
 #define SLOW (512 * 1024)       /* a client this far behind is sent no telemetry until it catches up */
 
-typedef struct { int on, fresh; int16_t t, c, lc, ls; } client;
+#define NTXT 11
+#define TXT_CAP 2048
+typedef struct { int on, fresh, stale; int16_t t, c, lc, ls; char txt[NTXT][TXT_CAP]; uint16_t tn[NTXT]; } client;
 static client K[MAXC];
 static serve_host H;
 static pthread_t g_thread;
@@ -100,7 +103,7 @@ static void hello(int cl)
  * 176 numbers of state, 4 of the compressors' grip, the load, 6 of the newest voice, 512 of the track's scope, 512 of
  * the master's; then 128 bytes of lanes and 132 of the sample's outline; then eleven texts, each a 16-bit length and
  * its bytes: the sound's values, the mix's, the four effects', the three returns' and the master's, the sound's names. */
-static int tele(const client *k, uint8_t *out, int cap)
+static int tele(client *k, uint8_t *out, int cap, int words)
 {
     const int t = k->t, c = k->c;
     static const int DV[11] = { DV_SOUND, DV_MIX, DV_INS1, DV_INS2, DV_INS3, DV_INS4, DV_DELAY, DV_REVERB, DV_CHORUS, DV_MASTER, -1 };
@@ -118,14 +121,19 @@ static int tele(const client *k, uint8_t *out, int cap)
 #undef F
     memcpy(out + at, w_lanes(t, c), 128), at += 128;
     memcpy(out + at, w_wave(t), 132), at += 132;
-    for (i = 0; i < 11; i++) {
-        const char *s = DV[i] < 0 ? w_sound(t) : w_params(DV[i] >= DV_DELAY && DV[i] <= DV_MASTER ? 0 : t, DV[i]);
-        const size_t n = strlen(s);
-        if (at + 2 + (int)n > cap)
+    for (i = 0; i < NTXT; i++) {
+        if (words || k->stale) {                        /* the words are the slow part: made afresh every third time, kept between */
+            const char *s = DV[i] < 0 ? w_sound(t) : w_params(DV[i] >= DV_DELAY && DV[i] <= DV_MASTER ? 0 : t, DV[i]);
+            const size_t n = strlen(s);
+            k->tn[i] = (uint16_t)(n < TXT_CAP ? n : TXT_CAP - 1);
+            memcpy(k->txt[i], s, k->tn[i]);
+        }
+        if (at + 2 + k->tn[i] > cap)
             return 0;
-        out[at++] = (uint8_t)(n & 255), out[at++] = (uint8_t)(n >> 8);
-        memcpy(out + at, s, n), at += (int)n;
+        out[at++] = (uint8_t)(k->tn[i] & 255), out[at++] = (uint8_t)(k->tn[i] >> 8);
+        memcpy(out + at, k->txt[i], k->tn[i]), at += k->tn[i];
     }
+    k->stale = 0;
     return at;
 }
 
@@ -135,7 +143,7 @@ static void on_open(int cl)
     if (cl < 0 || cl >= MAXC)
         return;
     memset(&K[cl], 0, sizeof K[cl]);
-    K[cl].on = 1, K[cl].fresh = 1, K[cl].ls = -1;
+    K[cl].on = 1, K[cl].fresh = 1, K[cl].stale = 1, K[cl].ls = -1;
     g_nclients++;
 }
 static void on_close(int cl)
@@ -169,6 +177,7 @@ static void on_message(int cl, const uint8_t *d, int n)
             K[cl].c = (int16_t)(v[1] < 0 ? 0 : v[1] >= FD_NC ? FD_NC - 1 : v[1]);
             K[cl].lc = (int16_t)(v[2] < 0 ? 0 : v[2] >= FD_NC ? FD_NC - 1 : v[2]);
             K[cl].ls = (int16_t)(v[3] >= FD_NS ? -1 : v[3]);
+            K[cl].stale = 1;                            /* another track, clip or step: its words at once */
         }
         break;
     case 3:
@@ -217,7 +226,8 @@ static int on_about(char *out, int cap)
 /* thirty times a second: what changed to everyone, then what moves to each */
 static void tick(void)
 {
-    static uint8_t buf[16384];
+    static uint8_t buf[TXT_CAP * NTXT + 8192];
+    static unsigned count;
     char *delta;
     size_t dn = 0;
     int i, all;
@@ -238,16 +248,17 @@ static void tick(void)
             else
                 put(i, 131, delta, (int)dn);
         }
-    free(delta);
+    count++;
     for (i = 0; i < MAXC; i++)
         if (K[i].on && net_backlog(i) < SLOW) {
             int n;
             H.lock();
-            n = tele(&K[i], buf, sizeof buf);
+            n = tele(&K[i], buf, sizeof buf, (count + (unsigned)i) % 3 == 0 || delta != 0);
             H.unlock();
             if (n)
                 net_send(i, buf, n, 0, 0);
         }
+    free(delta);
 }
 
 static long now_ms(void)
@@ -261,7 +272,13 @@ static void *run(void *arg)
     long next = now_ms();
     (void)arg;
 #ifdef __linux__
-    pthread_setname_np(pthread_self(), "fd-serve");
+    {   /* on the Move the sound has core 3 to itself: this thread stays on the other three */
+        cpu_set_t set;
+        CPU_ZERO(&set);
+        CPU_SET(0, &set), CPU_SET(1, &set), CPU_SET(2, &set);
+        sched_setaffinity(0, sizeof set, &set);
+        pthread_setname_np(pthread_self(), "fd-serve");
+    }
 #endif
     while (g_run) {
         const long now = now_ms();

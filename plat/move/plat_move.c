@@ -30,6 +30,11 @@
 #include <unistd.h>
 
 #include "fd.h"
+#include "serve.h"
+
+void app_lock(void);
+void app_unlock(void);
+#define FD_PORT 7730            /* where the page and its socket are served on the local network */
 
 #define FD_DATA_DIR "/data/UserData/feverdream"
 
@@ -184,8 +189,14 @@ static void live_open(void)
 }
 
 /* ------------------------------------------------------------------ the audio thread --- */
+/* the share of a block's time the sound takes, over about the last second */
+static volatile float g_load;
+static float host_load(void) { return g_load; }
+
 static void *audio_main(void *arg)
 {
+    uint64_t busy = 0;
+    int nblocks = 0;
     int16_t buf[FRAMES * 2];
     uint8_t out[MIDI_OUT_MAX][4];
     cpu_set_t set;
@@ -232,7 +243,13 @@ static void *audio_main(void *arg)
                 fd_midi_in(e);
         }
         memset(in, 0, MIDI_IN_MAX * 8);                 /* the mailbox keeps its events until overwritten: its only reader clears it */
-        fd_audio(buf, FRAMES);
+        {
+            const uint64_t a = now_us();
+            fd_audio(buf, FRAMES);
+            busy += now_us() - a;
+            if (++nblocks == 344)
+                g_load = (float)((double)busy / (344.0 * 2902.0)), busy = 0, nblocks = 0;
+        }
         {
             int vol = g_test_vol, pk = g_peak;
             for (i = 0; i < FRAMES * 2; i++) {
@@ -422,6 +439,16 @@ int main(int argc, char **argv)
     /* again now the helper has lifted RLIMIT_MEMLOCK: as ableton the first try has no room */
     logf_("rt: memory %s", mlockall(MCL_CURRENT | MCL_FUTURE) == 0 ? "locked" : "NOT locked");
 
+    {   /* the page and its socket, to the local network: a thread of its own, kept off the sound's core (serve.c).
+         * There is no password yet: anyone on the network who finds the port can change the project */
+        static const serve_host H = { "move", app_lock, app_unlock, host_load };
+        char www[600];
+        snprintf(www, sizeof www, "%s/web", g_dir);
+        if (serve_start(&H, "0.0.0.0", FD_PORT, www))
+            logf_("web: the page is served on port %d from %s", FD_PORT, www);
+        else
+            logf_("web: cannot listen on port %d", FD_PORT);
+    }
     test_open();
     t0 = now_us();
     next = t0;
@@ -445,6 +472,7 @@ int main(int argc, char **argv)
             next = now_us();                            /* behind (a frame took long): no burst to catch up */
     }
     logf_("feverdream-host: closing (%s)", g_stop ? "stopped" : how == 2 ? "power off" : "the player left");
+    serve_stop();
     g_audio_stop = 1;
     pthread_join(audio, NULL);
     spi_close();

@@ -59,6 +59,13 @@ char *fd_delta_text(size_t *n)
 }
 
 static void touch_all(void) { g_dirty.all = 1, g_touched = 1; }
+static int g_busy;
+int fd_cmd_busy(void) { return g_busy; }
+void fd_touch_all(void)
+{
+    if (!g_dirty.all)
+        g_dirty.all = 1, g_rev++;
+}
 static void touch_project(void) { g_dirty.project = 1, g_touched = 1; }
 static void touch_track(int t) { g_dirty.track |= (uint8_t)(1u << t), g_touched = 1; }
 static void touch_arr(int t) { g_dirty.arr |= (uint8_t)(1u << t), g_touched = 1; }
@@ -114,6 +121,8 @@ static void halt(void)
     Q.abar = 0, Q.rec = 0, Q.arec = 0;
 }
 
+static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r);
+
 static void launch(int t, int c)
 {
     if (c >= 0 && (P.t[t].clip_sel != c || !P.t[t].clip[c].used)) {
@@ -144,7 +153,21 @@ int fd_cmd_apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
     if (DEF[di].needs == NTC && (c < 0 || c >= FD_NC))
         return refuse(r, "No such clip");
     g_touched = 0;
+    g_busy = 1;
+    i = apply(k, blob, nblob, r);
+    g_busy = 0;
+    if (g_touched) {
+        g_rev++;
+        st_mark();                                      /* to be saved, where the platform saves */
+    }
+    r->rev = g_rev;
+    return i;
+}
 
+static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
+{
+    const int t = k->t, c = k->c;
+    int i;
     switch (k->op) {
     case FC_NOP:
         break;
@@ -542,9 +565,5 @@ int fd_cmd_apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
     default:
         return refuse(r, "No such command");
     }
-
-    if (g_touched)
-        g_rev++;
-    r->rev = g_rev;
     return 1;
 }

@@ -492,8 +492,8 @@ the three scenes as WAV files into `build/golden`, which is the quickest way to 
 `make bench-move` builds it for the Move and `scripts/bench-move.sh` runs it there. A block lasts 2902
 microseconds; the figures are microseconds a block.
 
-On the Move, 29 November, 20 seconds a scene, with Ableton's own software still running (load 3.5 on four
-cores) and at ordinary priority:
+On the Move, 29 November, 20 seconds a scene, beside whatever the Move was running at the time (load 3.5 on
+four cores; I did not record what it was) and at ordinary priority:
 
 | Scene | Median | 99th percentile | Longest | Median as a share of a block | Blocks over 70% | Over 100% |
 |---|---|---|---|---|---|---|
@@ -507,7 +507,7 @@ times slower for this code.
 How to read it:
 
 - The median is the engine's own cost. The heaviest honest session takes about a quarter of one core.
-- The 99th percentile and the longest block include the Move's other software taking the processor away,
+- The 99th percentile and the longest block include whatever else was running taking the processor away,
   because the benchmark ran beside it at ordinary priority. On the Mac, where nothing competes, the 99th
   percentile is 1.4 times the median and the longest block about twice it; by that ratio the engine's own 99th
   percentile on the Move would be near 1050 microseconds, 36% of a block. That is an estimate, not a measurement.
@@ -570,3 +570,48 @@ selecting clips, undo. No console errors.
    changed. That is M6, with an interim rule for M2a: anything it does marks the whole project as changed.
 5. **The words** for each change are still made by the page; the command table has room for them but they are
    not there.
+
+## 13. M2a progress: the engine behind a socket (29 November 2026)
+
+**Done and checked on the desk**
+
+| Piece | Where | How it is checked |
+|---|---|---|
+| A small HTTP and WebSocket server, one thread, no library | `plat/net/net.c` | `make host-test` |
+| The protocol: commands in; the whole project, deltas, refusals and telemetry out; each client shown the track it chose | `plat/net/serve.c` | `make host-test` |
+| What a client is shown that is not the project, moved out of the browser shim so any host can serve it | `core/view.c` | every suite |
+| A headless engine for a desk, with the server the Move uses | `tools/host.c`, `make host` | `make host-test` |
+| The page's side: a port to an engine elsewhere, which the page uses exactly as it uses its own audio thread | `web/js/remote.js` | `make host-test`, and in the browser |
+| The page says which engine it is talking to, and holds changes while the engine is out of reach | `web/js/main.js` | in the browser against the desk host |
+
+`make host-test` uses the page's own client code against a running host: two clients see each other's changes as
+deltas; a refusal goes only to the one who asked; with every client gone it plays on and shows a new one where it
+has got to; a project is saved and opened over the socket; a 240 KB sound travels as one command; rubbish from a
+client or a stranger does not stop it.
+
+In the browser, with the page served by the desk host: it starts, says "THE ENGINE IS ON THE DESK HOST", plays
+when a clip is launched, shows "LOST" when the host is stopped and refuses changes with a sentence until it is
+back.
+
+**Built for the Move, not verified on it**
+
+The same server is wired into the Move's host (`plat/move/plat_move.c`): it serves the page from the module's
+`web` folder on port 7730 and reports how busy the sound is. Loading sounds after a whole new project is done by
+the control thread, outside the lock. Anything the Move's own controls change marks the whole project as changed,
+so clients take it again. It builds and is packaged, and the files were copied to the unit.
+
+It was started on the unit once, at 13:54, and that start was a mistake: another standalone tool
+(`remotefm1-host`) was running on the Move, and I had only checked that Feverdream itself was not. Feverdream
+opened the SPI device beside it, ran for about a second and left. The other tool kept running. `scripts/deploy.sh`
+now refuses to start Feverdream while another tool holds the device.
+
+So none of M2a's acceptance on the unit has been met yet: playing through the Move's output from a page it
+serves, closing and reopening the page, late blocks with a client connected, and Wi-Fi off.
+
+**Open**
+
+- The port has no password. Anyone on the local network who finds it can change the project. The desk host
+  listens to this machine only unless `--lan` is given; the Move has to listen to the network to be of any use.
+- Tumble cannot be chosen when the engine is elsewhere: it still lives in the browser's audio thread (M2c).
+- A project opened over the socket is read inside the lock, which will make a gap in the sound. Opening stops
+  playback anyway.

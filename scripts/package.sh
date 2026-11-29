@@ -11,6 +11,11 @@ rm -rf dist/feverdream
 mkdir -p dist/feverdream
 cp module/module.json module/standalone build/move/feverdream-host build/move/feverdream-heal THIRD_PARTY_LICENSES.md dist/feverdream/
 chmod 755 dist/feverdream/{standalone,feverdream-host,feverdream-heal}
+# the page the host serves: its files, and the engine as WebAssembly for the page's own WAV export, if it was built
+mkdir -p dist/feverdream/web/js
+cp web/index.html dist/feverdream/web/
+cp web/js/*.js dist/feverdream/web/js/
+[[ -f web/fd.wasm ]] && cp web/fd.wasm dist/feverdream/web/ || true
 # COPYFILE_DISABLE: no macOS ._ files in the archive
 COPYFILE_DISABLE=1 tar -C dist -czf dist/feverdream-module.tar.gz feverdream
 ls -l dist/feverdream-module.tar.gz

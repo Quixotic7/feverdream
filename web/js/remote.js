@@ -13,7 +13,7 @@ export class RemotePort {
     this.url = url; this.onmessage = null; this.ops = null; this.seq = 0;
     this.focus = { t: 0, c: 0, lc: 0, ls: -1 };
     this.waiting = [];                                  // what was asked before the engine said hello
-    this.up = false;
+    this.up = false; this.met = false;                  // connected now; has been connected at all
     this.text = new TextDecoder();
     this.open();
   }
@@ -34,6 +34,10 @@ export class RemotePort {
 
   // what the page posts to its engine
   postMessage(m) {
+    if (m.k && this.met && !this.up) {                  // the engine is out of reach: a change made now would land late, or not at all. It is not kept
+      this.give({ refused: "The engine is not connected. Nothing was changed" });
+      return;
+    }
     if (m.k) {                                          // a command: the record, then its blob. Its number comes from the engine's own list
       const blob = m.blob ? new Uint8Array(m.blob.buffer || m.blob, m.blob.byteOffset || 0, m.blob.byteLength) : null;
       const later = () => { const b = new Uint8Array(33 + (blob ? blob.length : 0)); b[0] = 1; pack(new DataView(b.buffer), 1, this.ops[m.name], m.flags ?? 1, ++this.seq, m.k); if (blob) b.set(blob, 33); return b; };
@@ -56,7 +60,7 @@ export class RemotePort {
     switch (b[0]) {
       case 129: {                                       // hello: who it is, and the lists of names
         const j = JSON.parse(str(body));
-        this.ops = opsFrom(j.cmds); this.up = true;
+        this.ops = opsFrom(j.cmds); this.up = true; this.met = true;
         this.give({ link: "up", host: j.host, trignames: j.trignames, fninfo: j.fninfo, keynames: j.keynames });
         this.sendFocus();
         for (const w of this.waiting.splice(0)) this.ws.send(typeof w === "function" ? w() : w);

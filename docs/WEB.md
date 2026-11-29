@@ -14,6 +14,8 @@ make golden         # the engine's sound against the recording in tests/golden (
 make golden-wav     # the same three scenes as WAV files in build/golden, to listen to
 make bench          # how long each block of sound takes to make on this machine
 make cmd-test       # the command layer: replay, nothing hidden, refusals
+make host           # a headless engine on this machine behind a socket; the page at http://localhost:7740/ controls it
+make host-test      # that socket, checked with the page's own client code
 make check          # every check above, one after another
 ```
 

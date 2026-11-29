@@ -2,8 +2,10 @@
  * For now one mutex with priority inheritance; see core.h. Files are only ever touched outside it. */
 #include <pthread.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
+#include "cmd.h"
 #include "ctl.h"
 #include "fd.h"
 
@@ -66,9 +68,28 @@ static void load_track(int t)
         app_lock();
         memcpy(path, P.t[t].slot[s].path, sizeof path);
         app_unlock();
-        if (!d_sample_load(t, s, path))                 /* a file that is gone: the pad's own sound instead */
+        if (!strncmp(path, "builtin:", 8)) {            /* one of the built-in sounds, by its number */
+            d_sample_builtin(t, s, atoi(path + 8));
+            continue;
+        }
+        if (!d_sample_load(t, s, path)) {               /* a file that is gone: the pad's own sound instead .. */
             d_sample_builtin(t, s, P.t[t].type == TY_KIT ? s : 16);
+            app_lock();                                 /* .. and the project goes on naming the missing one */
+            memcpy(P.t[t].slot[s].path, path, sizeof path);
+            app_unlock();
+        }
     }
+}
+
+/* A command replaced the whole project (cmd.h). It runs under the lock, where no file may be read: the tracks start
+ * from rest now, and the control thread puts a sound on every pad at its next step. */
+static volatile int g_reload;
+void fd_host_sounds(void)
+{
+    int t;
+    for (t = 0; t < FD_NT; t++)
+        Q.tr[t].clip = -1, Q.tr[t].queued = -1;
+    g_reload = 1;
 }
 
 void fd_init(const char *data_dir)
@@ -181,6 +202,12 @@ int fd_ui_step(uint32_t now_ms)
             pthread_mutex_unlock(&g_mu);
             say("Cannot read sample");
         }
+    }
+    if (g_reload) {
+        int t;
+        g_reload = 0;
+        for (t = 0; t < FD_NT; t++)
+            load_track(t);
     }
     if (C.load_all) {
         const int t = C.load_all - 1;

@@ -6,6 +6,7 @@ import { FONT5 } from "./font5.js";
 import { command, gesture, sender } from "./cmds.js";
 import { applyDelta, fromSnapshot } from "./model.js";
 import { derive, state as stateOf } from "./view.js";
+import { RemotePort, findEngine } from "./remote.js";
 
 let W = 640, H = 400, FW = 640, OX = 0;     // H and the full width in dots; W is the width of the part being drawn, which starts OX from the left
 // The look: a dark page, soft white type, thin lines, and a bright colour for each track and each kind of thing.
@@ -150,6 +151,11 @@ function button(x, y, w, h, label, on, o, c = INK) {
 }
 // commands that change nothing worth keeping: playing, choosing, listening
 const QUIET = new Set(["w_play", "w_pad", "w_padsel", "w_launch", "w_scene", "w_stopall", "w_arrseek", "w_arrmode", "w_mark", "w_lockstep", "w_rec"]);
+// Where the engine is. A page served by an engine's own host (the Move, or a headless one on a desk) controls that
+// engine over a socket; a page served as plain files runs the engine itself, in this browser. ?local forces the latter.
+let engine = null, link = "";                           // { host: "move" | "desk" } once the server has said so; "up" or "lost"
+if (!new URLSearchParams(location.search).has("local")) findEngine().then((e) => { engine = e; });
+const engineName = () => engine ? (engine.host === "move" ? "THE MOVE" : "THE DESK HOST") : "THIS BROWSER";
 let model = null;                                       // the page's own copy of the project (js/model.js)
 const utf8 = new TextDecoder();
 const gest = gesture();                                 // which clips the press or key in hand has already changed: the first change of each is a step for undo
@@ -216,18 +222,27 @@ function drawBoot() {
     text(ox + 64, oy + 160, msg);
     if (Math.floor(now / 500) % 2) rect(ox + 64 + tw(msg) + 6, oy + 160, 6, 7);
   }
-  text(ox + 12, oy + 184, "NOTHING IS INSTALLED. IT RUNS ON THIS COMPUTER.");
+  text(ox + 12, oy + 184, engine ? "THE ENGINE IS ON " + engineName() + ". THIS PAGE CONTROLS IT." : "NOTHING IS INSTALLED. IT RUNS ON THIS COMPUTER.");
 }
 async function run() {
   if (starting) return;
   starting = true; failed = "";
   try {
-    ac = new AudioContext({ sampleRate: 44100, latencyHint: "interactive" });
-    await ac.audioWorklet.addModule("./js/worklet.js");
-    const wasm = await (await fetch("./fd.wasm")).arrayBuffer();
-    node = new AudioWorkletNode(ac, "feverdream", { numberOfInputs: 0, outputChannelCount: [2], processorOptions: { wasm } });
+    if (engine) {                                       // the engine is elsewhere: no sound is made here, and its project is not this browser's to keep
+      KEEP = false;
+      node = { port: new RemotePort((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/ws") };
+    } else {
+      ac = new AudioContext({ sampleRate: 44100, latencyHint: "interactive" });
+      await ac.audioWorklet.addModule("./js/worklet.js");
+      const wasm = await (await fetch("./fd.wasm")).arrayBuffer();
+      node = new AudioWorkletNode(ac, "feverdream", { numberOfInputs: 0, outputChannelCount: [2], processorOptions: { wasm } });
+    }
     node.port.onmessage = (e) => {
       if (!e.data.state) {
+        if (e.data.link) {                              // the engine over the socket: found, or out of reach (it plays on by itself)
+          link = e.data.link;
+          say(link === "up" ? "CONNECTED TO THE ENGINE ON " + engineName() + ". THIS PAGE CONTROLS IT." : "LOST THE ENGINE ON " + engineName() + ". IT PLAYS ON BY ITSELF. LOOKING FOR IT.");
+        }
         // the project: whole, as its file's text, then the pieces that change. The page changes it only by sending commands
         if (e.data.snapshot) model = fromSnapshot(utf8.decode(e.data.snapshot));
         if (e.data.delta && model && !applyDelta(model, JSON.parse(utf8.decode(e.data.delta)))) node.port.postMessage({ want: "snapshot" });
@@ -250,6 +265,7 @@ async function run() {
       if (!model) return;                                 // the project itself has not arrived yet
       S = Object.assign(e.data, derive(model, sel.t, sel.c, e.data.lanes));      // the chosen clip, the session and the arrangement: from the page's own copy
       S.state = stateOf(e.data.state, model);
+      if (engine) S.seq = Uint8Array.from(model.tracks, (k) => k.seq);       // which sequencer plays a track is the project's; only a browser engine has a third of its own
       if (fixPitch) { fixPitch = false; lastPitch = tr(sel.t).type === 2 ? 36 : 48; }     // a project just arrived: the note a new step gets
       if (S.cnames && !edit) { const q = S.cnames.split("\n").map((l) => l.split("|")); cnames = q.slice(0, 8); snames = q[8] || []; }
       const nm = (S.names || "").split("\n");
@@ -265,8 +281,7 @@ async function run() {
         if (T0.step >= 0 && (T0.type === 2 ? S.rows[row * 16 + T0.step % 16] : S.steps[4 + T0.step * 4])) trig = performance.now();
       }
     };
-    node.connect(ac.destination);
-    await ac.resume();
+    if (ac) { node.connect(ac.destination); await ac.resume(); }
     if (KEEP) {                                         // the project this browser kept, and the sound files that were loaded into it
       const saved = await kvGet("project"), smp = await kvGet("samples");
       if (saved && saved.length > 2) {
@@ -280,7 +295,7 @@ async function run() {
       }
     }
     const vol = new URLSearchParams(location.search).get("vol");     // ?vol=0: start silent, for a quiet look
-    if (vol !== null) send("w_master", Math.max(0, Math.min(100, +vol || 0)) / 100);
+    if (vol !== null && !engine) send("w_master", Math.max(0, Math.min(100, +vol || 0)) / 100);
     select(0, 0);
     lastPitch = 36;                                     // track 1 is a kit
     view = "main";
@@ -296,7 +311,7 @@ const tr = (t) => { const o = 16 + t * 20, s = S.state; return { type: s[o], cli
 // ---------------------------------------------------------------- what this browser keeps, and what it hands out
 // The project is kept here a moment after every change, with the sound files loaded into it, so a reload carries on
 // where it was. ?fresh in the address starts from the demo and keeps nothing.
-const KEEP = !new URLSearchParams(location.search).has("fresh");
+let KEEP = !new URLSearchParams(location.search).has("fresh");
 let dbp = null, dirty = false, fixPitch = false;
 function db() {
   return dbp || (dbp = new Promise((ok, no) => {
@@ -454,7 +469,9 @@ function drawTop() {
     click: () => openMenu(384, 22, "THE SCALE", SCALEN.map((nm, i) => ({ label: nm, on: i === scale, pick: () => send("w_key", root, i) }))) });
   // from the right: the Move, the audio thread's load, the two views
   const xm = W - 50, xc = xm - 30, xs = xc - 26 - 94, cpu = Math.max(0, Math.min(1, S.cpu || 0));
-  button(xm, 5, 46, 13, midiN ? "MIDI " + midiN : "MOVE --", midiN > 0, { tip: midiN ? midiN + " MIDI input" + (midiN > 1 ? "s play" : " plays") + " the chosen track" : "No Move is linked. Click for MIDI keyboards",
+  if (engine) button(xm, 5, 46, 13, link === "up" ? (engine.host === "move" ? "MOVE ON" : "DESK ON") : "LOST", link === "up", { tip: link === "up" ? "The engine is on " + engineName().toLowerCase() + ". This page controls it; closing the page stops nothing" : "The engine is out of reach. It plays on by itself; the page is looking for it",
+    click: () => say(link === "up" ? "THE ENGINE IS ON " + engineName() + ". THIS PAGE CONTROLS IT. CLOSING THE PAGE STOPS NOTHING." : "THE ENGINE ON " + engineName() + " IS OUT OF REACH. IT PLAYS ON BY ITSELF.") });
+  else button(xm, 5, 46, 13, midiN ? "MIDI " + midiN : "MOVE --", midiN > 0, { tip: midiN ? midiN + " MIDI input" + (midiN > 1 ? "s play" : " plays") + " the chosen track" : "The engine is in this browser. Click for MIDI keyboards",
     click: () => openMenu(xm - 60, 22, "PLAYED FROM OUTSIDE", [{ label: "USE MIDI KEYBOARDS", on: midiN > 0, tip: "Let MIDI keyboards plugged into this computer play the chosen track", pick: midiOn },
       { label: "THE MOVE: NOT YET", tip: "Linking a Move comes after the web version", pick: () => say("NO MOVE IS LINKED. THAT COMES AFTER THE WEB VERSION.") }]) });
   hit(xc - 20, 5, 46, 13, { tip: "The audio thread is busy " + Math.round(cpu * 100) + " percent of the time. " + s[6] + (s[6] === 1 ? " voice sounds" : " voices sound") });
