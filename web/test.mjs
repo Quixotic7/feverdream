@@ -7,6 +7,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { CALLS, command, sender } from "./js/cmds.js";
 import { applyDelta, canon, fromSnapshot } from "./js/model.js";
+import { derive } from "./js/view.js";
 
 const wasm = new WebAssembly.Module(readFileSync(join(dirname(fileURLToPath(import.meta.url)), "fd.wasm")));
 const BAR = 689;                                        // blocks of 128 in a bar at 120 beats a minute, near enough
@@ -32,8 +33,9 @@ function engine() {
     return { peak, rms: Math.sqrt(sum / n), hot: hot / n, nan };
   };
   x.text = () => Buffer.from(new Uint8Array(x.memory.buffer, x.w_save(), x.w_savelen())).toString("latin1");
+  x.view = (t, c) => derive(JSON.parse(x.text()), t, c, null);      // a clip and the project's lists as the page sees them: from the project's text (js/view.js)
   x.load = (s) => x.w_load(new Uint8Array(Buffer.from(s, "latin1")));
-  x.notes = (t, c) => { const p = x.w_roll(t, c), h = new Uint8Array(x.memory.buffer, p, 4), n = h[2] | h[3] << 8, a = new Uint8Array(x.memory.buffer, p, 4 + n * 4), o = []; for (let i = 0; i < n; i++) o.push({ s: a[4 + i * 4], p: a[5 + i * 4], v: a[6 + i * 4], l: a[7 + i * 4] }); return o; };
+  x.notes = (t, c) => { const a = x.view(t, c).roll, n = a[2] | a[3] << 8, o = []; for (let i = 0; i < n; i++) o.push({ s: a[4 + i * 4], p: a[5 + i * 4], v: a[6 + i * 4], l: a[7 + i * 4] }); return o; };
   x.solo = (t) => { for (let k = 0; k < 8; k++) x.w_mute(k, k === t ? 0 : 1); };
   return x;
 }
@@ -147,7 +149,7 @@ function engine() {
   ok("the whole arrangement renders and its tail dies away", song.peak > 0.3 && song.nan === 0 && tail < 1e-3, "peak " + song.peak.toFixed(3) + ", " + (song.hot * 100).toFixed(2) + " percent at the ceiling, tail " + tail.toFixed(5));
 }
 { // the session written into the arrangement as it plays
-  const x = engine(), items = (t) => { const a = new Uint8Array(x.memory.buffer, x.w_arr(), x.w_arrlen()); let o = 0, out = []; for (let k = 0; k < 8; k++) { const n = a[o++]; for (let i = 0; i < n; i++, o += 5) if (k === t) out.push((a[o] | a[o + 1] << 8) + "+" + (a[o + 2] | a[o + 3] << 8) + ":" + a[o + 4]); } return out.sort((p, q) => parseInt(p) - parseInt(q)).join(" "); };
+  const x = engine(), items = (t) => { const a = x.view(0, 0).arr; let o = 0, out = []; for (let k = 0; k < 8; k++) { const n = a[o++]; for (let i = 0; i < n; i++, o += 5) if (k === t) out.push((a[o] | a[o + 1] << 8) + "+" + (a[o + 2] | a[o + 3] << 8) + ":" + a[o + 4]); } return out.sort((p, q) => parseInt(p) - parseInt(q)).join(" "); };
   x.w_new(); x.w_toggle(0, 0, 0, 36); x.w_toggle(0, 1, 0, 38);
   x.w_arrrec(1); x.w_launch(0, 0);
   x.play(BAR * 2 + 200);                                // two bars and a little of clip 1
@@ -169,11 +171,11 @@ function engine() {
   x.w_toggle(1, 0, 5, 50);
   ok("the revision rises with a change and not with playing", r1 === r0 && rev() === r0 + 1 && x.last.rev === r0 + 1, r0 + " " + r1 + " " + rev());
   x.w_lockstep(0, 5); x.w_set(1, 2, 8, 0.25); x.w_lockstep(0, -1);       // SY_CUT on step 5: the step rides in the command
-  const st = new Uint8Array(x.memory.buffer, x.w_steps(1, 0), 4 + 16 * 4), base = x.w_get(1, 2, 8);
+  const st = x.view(1, 0).steps, base = x.w_get(1, 2, 8);
   ok("a lock names its clip and step in the command itself", st[4 + 5 * 4 + 3] === 1 && Math.abs(base - 0.25) > 0.01, "locks on step 6: " + st[4 + 5 * 4 + 3] + ", the track's own value " + base.toFixed(2));
   const y = engine();
   y.w_rename(2, "ELECTRIC"); y.w_clipname(2, 1, "LIFT"); y.w_scenename(1, "RISE");
-  const names = (z) => { const u = new Uint8Array(z.memory.buffer); let q = "", i = z.w_cnames(); while (u[i]) q += String.fromCharCode(u[i++]); return q.split("\n"); };
+  const names = (z) => z.view(0, 0).cnames.split("\n");
   ok("names travel as a command's blob", names(y)[2].split("|")[1] === "LIFT" && names(y)[8].split("|")[1] === "RISE" && /"ELECTRIC"/.test(y.text()), names(y)[2] + " " + names(y)[8]);
   const pcm = new Float32Array(4000); for (let i = 0; i < pcm.length; i++) pcm[i] = Math.sin(i * 0.2) * 0.8;
   const z = engine();

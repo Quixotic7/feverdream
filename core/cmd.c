@@ -293,7 +293,7 @@ int fd_cmd_apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         if (c >= 0 && c < FD_NC)
             tr->clip_sel = (uint8_t)c;
         if (k->dv == DV_SEQ && k->a >= CL_SPEED)
-            edit(k, t, tr->clip_sel);                   /* the clip's own speed, feel, length, direction */
+            edit(k, t, tr->clip_sel), tr->clip[tr->clip_sel].used = 1;      /* the clip's own speed, feel, length, direction */
         else if (k->dv >= DV_DELAY && k->dv <= DV_MASTER)
             touch_project();                            /* the returns and the master are the project's */
         else
@@ -459,7 +459,7 @@ int fd_cmd_apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         if (k->a == 0)
             m_clip_init(&P.t[t].clip[c]);
         else if (k->a == 1)
-            m_clip_double(&P.t[t].clip[c]);
+            m_clip_double(&P.t[t].clip[c]), P.t[t].clip[c].used = 1;    /* a changed clip is the project's: it is saved */
         break;
     case FC_CLIP_NAME:
         edit(k, t, c);
@@ -506,6 +506,7 @@ int fd_cmd_apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         fd_clip *cl = &P.t[t].clip[c];
         const int at = k->b, v = k->d;
         edit(k, t, c);
+        cl->used = 1;
         switch (k->a) {
         case 0: r->result = m_fn_add(cl, v); break;
         case 1: m_fn_del(cl, at); break;

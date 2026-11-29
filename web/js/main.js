@@ -4,6 +4,8 @@
 // disagree. The sound, the sequencer and the project live in fd.wasm (js/worklet.js).
 import { FONT5 } from "./font5.js";
 import { command, gesture, sender } from "./cmds.js";
+import { applyDelta, fromSnapshot } from "./model.js";
+import { derive, state as stateOf } from "./view.js";
 
 let W = 640, H = 400, FW = 640, OX = 0;     // H and the full width in dots; W is the width of the part being drawn, which starts OX from the left
 // The look: a dark page, soft white type, thin lines, and a bright colour for each track and each kind of thing.
@@ -148,6 +150,8 @@ function button(x, y, w, h, label, on, o, c = INK) {
 }
 // commands that change nothing worth keeping: playing, choosing, listening
 const QUIET = new Set(["w_play", "w_pad", "w_padsel", "w_launch", "w_scene", "w_stopall", "w_arrseek", "w_arrmode", "w_mark", "w_lockstep", "w_rec"]);
+let model = null;                                       // the page's own copy of the project (js/model.js)
+const utf8 = new TextDecoder();
 const gest = gesture();                                 // which clips the press or key in hand has already changed: the first change of each is a step for undo
 const send = (f, ...a) => {
   if (!node) return;
@@ -224,6 +228,9 @@ async function run() {
     node = new AudioWorkletNode(ac, "feverdream", { numberOfInputs: 0, outputChannelCount: [2], processorOptions: { wasm } });
     node.port.onmessage = (e) => {
       if (!e.data.state) {
+        // the project: whole, as its file's text, then the pieces that change. The page changes it only by sending commands
+        if (e.data.snapshot) model = fromSnapshot(utf8.decode(e.data.snapshot));
+        if (e.data.delta && model && !applyDelta(model, JSON.parse(utf8.decode(e.data.delta)))) node.port.postMessage({ want: "snapshot" });
         if (e.data.names) names = e.data.names;
         if (e.data.refused) say(String(e.data.refused).toUpperCase() + ".");       // the engine said no, and why
         if (e.data.project) gotProject(e.data.project, e.data.why);
@@ -240,7 +247,9 @@ async function run() {
         if (e.data.trignames) { const [f, c] = e.data.trignames.split("\n"); FUNCS = f.split("|"); CONDS = (c || "").split("|"); }
         return;
       }      // the first message: only the names
-      S = e.data;
+      if (!model) return;                                 // the project itself has not arrived yet
+      S = Object.assign(e.data, derive(model, sel.t, sel.c, e.data.lanes));      // the chosen clip, the session and the arrangement: from the page's own copy
+      S.state = stateOf(e.data.state, model);
       if (fixPitch) { fixPitch = false; lastPitch = tr(sel.t).type === 2 ? 36 : 48; }     // a project just arrived: the note a new step gets
       if (S.cnames && !edit) { const q = S.cnames.split("\n").map((l) => l.split("|")); cnames = q.slice(0, 8); snames = q[8] || []; }
       const nm = (S.names || "").split("\n");
@@ -323,11 +332,11 @@ async function exportWav(bytes) {
     const tx = sender(x), run = (f, ...a) => { const m = command(f, a); return tx(m.name, m.k, m.blob); };       // a second engine, given the same commands
     if (!run("w_load", bytes).ok) throw new Error("THE PROJECT WOULD NOT LOAD");
     for (const q of userSamples.values()) run("w_sample", q.t, q.slot, new Float32Array(q.data), q.name);
-    const a = new Uint8Array(x.memory.buffer, x.w_arr(), x.w_arrlen());
-    let o = 0, end = 0;
-    for (let t = 0; t < 8; t++) { const n = a[o++]; for (let i = 0; i < n; i++, o += 5) end = Math.max(end, (a[o] | a[o + 1] << 8) + (a[o + 2] | a[o + 3] << 8)); }
-    const st = new Float32Array(x.memory.buffer, x.w_state(), 176), bpm = st[1] || 120, bars = end || 8;
-    if (st[7] < 0.05) run("w_master", 0.8);             // the volume was down for listening; the file is not silent for it
+    const proj = fromSnapshot(utf8.decode(bytes));
+    let end = 0;
+    for (const k of proj.tracks) for (let i = 0; i < k.arr.length; i += 3) end = Math.max(end, k.arr[i] + k.arr[i + 1]);
+    const bpm = proj.bpm || 120, bars = end || 8;
+    if (proj.master < 0.05) run("w_master", 0.8);             // the volume was down for listening; the file is not silent for it
     if (end) { run("w_arrloop", 0, 0); run("w_arrseek", 0); run("w_arrmode", 1); run("w_play", 1); }
     else { let any = false; for (let t = 0; t < 8; t++) { const c = tr(t).clip; if (c >= 0) { run("w_launch", t, c); any = true; } } if (!any) run("w_play", 1); }
     const main = Math.ceil(bars * 240 / bpm * 44100 / 128), total = main + Math.ceil(44100 * 3 / 128), L = new Float32Array(total * 128), R = new Float32Array(total * 128);

@@ -52,7 +52,6 @@ void say_view(void) {}
 static float g_out[256];        /* left then right, a block of 128 */
 #define TS 20                   /* numbers a track in w_state */
 static float g_state[16 + FD_NT * TS];
-static uint8_t g_steps[4 + FD_NS * 4];
 static char w_txt[2048];
 
 /* every pad's sound, from what the project says it holds: one of the built-in samples, or a drum synth. A sample that
@@ -138,30 +137,7 @@ EXPORT float *w_state(void)
     return g_state;
 }
 
-/* a clip's steps: its length, then for each step how many notes, the first one's pitch and velocity, how many locks */
-EXPORT uint8_t *w_steps(int t, int c)
-{
-    const fd_clip *cl = &P.t[t].clip[c];
-    int i, idx[FD_CHORD];
-    g_steps[0] = (uint8_t)(cl->len & 255), g_steps[1] = (uint8_t)(cl->len >> 8), g_steps[2] = cl->speed, g_steps[3] = 0;
-    for (i = 0; i < cl->len && i < FD_NS; i++) {
-        const int n = m_step_notes(cl, i, idx);
-        uint8_t *o = g_steps + 4 + i * 4;
-        o[0] = (uint8_t)n, o[1] = n ? cl->n[idx[0]].pitch : 0, o[2] = n ? cl->n[idx[0]].vel : 0, o[3] = (uint8_t)m_step_locks(cl, i);
-    }
-    return g_steps;
-}
 
-/* does this step of a clip hold this pitch? a row of the lane view */
-EXPORT int w_has(int t, int c, int step, int pitch)
-{
-    const fd_clip *cl = &P.t[t].clip[c];
-    int idx[FD_CHORD], n = m_step_notes(cl, step, idx), i;
-    for (i = 0; i < n; i++)
-        if (cl->n[idx[i]].pitch == pitch)
-            return cl->n[idx[i]].vel;
-    return 0;
-}
 
 /* a device's parameters as lines of "id|label|0..1|value unit|kind|min|max|lock" (lock: 0 cannot be locked, 1 can, 2 is locked on the chosen step): the page draws from these */
 EXPORT const char *w_params(int t, int dv)
@@ -181,21 +157,6 @@ EXPORT const char *w_params(int t, int dv)
     return w_txt;
 }
 
-/* the starter suite: a synth track's engine and preset, a track's inserts, a kit pad's source */
-/* a track's chain of effects: swap the one at a place for another kind (0 takes it out), add one at a place, move one */
-/* a device's power: which 0 the sequencer, 1 the sound, 2 and up the effects in order */
-/* every step's trig of a clip, six bytes a step: chance, condition, ratchet, function, amount + 128, flags */
-static uint8_t g_trigs[FD_NS * 6];
-EXPORT uint8_t *w_trigs(int t, int c)
-{
-    const fd_clip *cl = &P.t[t & (FD_NT - 1)].clip[c & (FD_NC - 1)];
-    int i;
-    for (i = 0; i < FD_NS; i++) {
-        uint8_t *o = g_trigs + i * 6;
-        o[0] = cl->t[i].chance, o[1] = cl->t[i].cond, o[2] = cl->t[i].ratch, o[3] = cl->t[i].func, o[4] = (uint8_t)(cl->t[i].amt + 128), o[5] = cl->t[i].flags;
-    }
-    return g_trigs;
-}
 /* one field of one step's trig: 0 chance (1..100), 1 condition, 2 ratchet (1..8), 3 function, 4 amount (-32..32) */
 /* what the functions and the conditions are called: a line of each, the names parted by "|" */
 EXPORT const char *w_trignames(void)
@@ -264,32 +225,10 @@ EXPORT const char *w_cmds(void)
     return w_txt;
 }
 
-EXPORT const char *w_names(void)
-{
-    int t, at = 0;
-    for (t = 0; t < FD_NT; t++)
-        at += snprintf(w_txt + at, sizeof w_txt - (size_t)at, "%s\n", P.t[t].name);
-    return w_txt;
-}
 
 /* ------------------------------------------------------------------ for the page's clip editor, browser and names */
 /* a track's name, from w_namebuf: at most eleven characters */
 
-/* every note of a clip: its length and speed, how many notes, then four bytes a note: step, pitch, velocity and its
- * length in steps */
-static uint8_t g_roll[4 + FD_NN * 4 + 4];
-EXPORT uint8_t *w_roll(int t, int c)
-{
-    const fd_clip *cl = &P.t[t & (FD_NT - 1)].clip[c & (FD_NC - 1)];
-    int i;
-    g_roll[0] = (uint8_t)(cl->len & 255), g_roll[1] = (uint8_t)(cl->len >> 8), g_roll[2] = (uint8_t)(cl->nn & 255), g_roll[3] = (uint8_t)(cl->nn >> 8);
-    for (i = 0; i < cl->nn && i < FD_NN; i++) {
-        const int len = (cl->n[i].len + FD_SUB - 1) / FD_SUB;
-        uint8_t *o = g_roll + 4 + i * 4;
-        o[0] = cl->n[i].step, o[1] = cl->n[i].pitch, o[2] = cl->n[i].vel, o[3] = (uint8_t)(len < 1 ? 1 : len > 255 ? 255 : len);
-    }
-    return g_roll;
-}
 
 /* a note of a clip, found by its step and pitch: a new velocity, a new length in steps, or both; under 0 leaves one
  * as it is. pitch under 0: every note on the step, which is how a velocity lane sets a step */
@@ -298,29 +237,6 @@ EXPORT uint8_t *w_roll(int t, int c)
 
 /* one of the built-in samples into a sampler or a kit's pad: 0 to 15 the kit's sounds, 16 the sampler's own */
 
-/* ------------------------------------------------------------------ the arrangement, for the page's arrange view */
-/* every track's items: for each track how many, then five bytes an item: its bar (two), its bars (two), its clip */
-static uint8_t g_arr[FD_NT * (1 + FD_NARR * 5)];
-EXPORT uint8_t *w_arr(void)
-{
-    int t, i, at = 0;
-    for (t = 0; t < FD_NT; t++) {
-        g_arr[at++] = P.t[t].na;
-        for (i = 0; i < P.t[t].na; i++) {
-            const fd_arr *a = &P.t[t].arr[i];
-            g_arr[at++] = (uint8_t)(a->bar & 255), g_arr[at++] = (uint8_t)(a->bar >> 8), g_arr[at++] = (uint8_t)(a->len & 255),
-            g_arr[at++] = (uint8_t)(a->len >> 8), g_arr[at++] = a->clip;
-        }
-    }
-    return g_arr;
-}
-EXPORT int w_arrlen(void)
-{
-    int t, n = FD_NT;
-    for (t = 0; t < FD_NT; t++)
-        n += P.t[t].na * 5;
-    return n;
-}
 /* move or resize the item that covers a bar: taken out, then laid down again at its new place */
 
 /* ------------------------------------------------------------------ a kit's lanes, for the page's lane editor */
@@ -357,19 +273,6 @@ EXPORT const char *w_fninfo(void)
     for (i = 0; i < LF_N; i++)
         at += snprintf(w_txt + at, sizeof w_txt - (size_t)at, "%s|%s|%d|%d\n", FD_LF[i].name, FD_LF[i].label, FD_LF[i].min, FD_LF[i].max);
     return w_txt;
-}
-/* a clip's chain: how many, then four bytes each: kind, switched off, amount (two bytes, signed) */
-static uint8_t g_fns[1 + FD_NFN * 4];
-EXPORT uint8_t *w_fns(int t, int c)
-{
-    const fd_clip *cl = &P.t[t & (FD_NT - 1)].clip[c & (FD_NC - 1)];
-    int i;
-    g_fns[0] = cl->nf;
-    for (i = 0; i < FD_NFN; i++) {
-        uint8_t *o = g_fns + 1 + i * 4;
-        o[0] = cl->fn[i].kind, o[1] = cl->fn[i].off, o[2] = (uint8_t)(cl->fn[i].amt & 255), o[3] = (uint8_t)((cl->fn[i].amt >> 8) & 255);
-    }
-    return g_fns;
 }
 /* change the chain: op 0 add a kind (v) at the end, 1 take out the one at i, 2 move i to v, 3 its amount, 4 its power,
  * 5 make it another kind, with that kind's usual amount */
@@ -410,19 +313,6 @@ EXPORT float *w_insgr(int t)
     return g_insgr;
 }
 
-/* ------------------------------------------------------------------ names for clips and scenes; a clip copied */
-/* the names the page shows: eight lines of a track's first eight clips, then a line of the first eight scenes, each
- * name ended with "|" */
-EXPORT const char *w_cnames(void)
-{
-    int t, c, at = 0;
-    for (t = 0; t <= FD_NT; t++) {
-        for (c = 0; c < 8; c++)
-            at += snprintf(w_txt + at, sizeof w_txt - (size_t)at, "%s|", t < FD_NT ? P.t[t].clip[c].name : P.scene[c]);
-        at += snprintf(w_txt + at, sizeof w_txt - (size_t)at, "\n");
-    }
-    return w_txt;
-}
 /* one clip into another slot, which it replaces (kept for undo first) */
 
 /* write what the session plays into the arrangement, from the bar the arrangement is on */

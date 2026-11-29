@@ -541,14 +541,28 @@ What the "nothing hidden" check found: loading a project forgot the name of a pa
 hold, replacing it with the built-in one. It now keeps the name and plays the built-in sound, which is the
 behaviour the design asks for when a file is missing.
 
+**The page holds the project (added the same day)**
+
+The page now keeps its own copy of the project. The audio thread sends it the whole project once, as its file's
+text, and after that only the pieces that changed; `web/js/view.js` makes what the drawing code reads (a clip's
+steps, notes, trigs, lanes and functions, the clip and scene names, the arrangement, each track's kind, mix and
+devices) out of that copy. Nine of the engine's read-back calls are gone from the shim.
+
+Before they were removed, `view.js` was compared with them over 6000 random commands: 8580 comparisons, byte for
+byte the same. That comparison found one more thing the engine held outside the project: a clip nothing had been
+put in could still be doubled, given a function or a direction, and the project file did not keep it. A command
+that changes a clip now marks it as the project's, so it is saved.
+
+Tried in the browser, silently: session, clip editor (lanes and piano roll), arrange view, adding a step,
+selecting clips, undo. No console errors.
+
 **Not done**
 
-1. **The page still draws from the engine's read-back calls** (`w_state`, `w_steps`, `w_params` and about twenty
-   more), polled thirty times a second inside the browser. The deltas exist and are tested, but the page does not
-   use them yet. Moving it over means the page holding the project (`model.js`), a catalog of device and
-   parameter descriptions sent once, value formatting in the page, and a small telemetry block for playheads,
-   meters and scopes. Only then can the read-back calls go, and only then is there something to send over a
-   socket to the Move.
+1. **The chosen track's device values still come from the engine as words** (`w_params`, `w_sound`), about
+   thirty times a second, with the sample outline, the scopes and the meters. Meters, scopes and playheads are
+   rightly the engine's to send. The device values are the project's, and the page should make them from its
+   copy and a catalog of parameter descriptions. That is left for M2b, because M2b changes how a device's values
+   are stored (by instance and parameter id), and writing the page's side twice would be waste.
 2. **Two clients on one engine** cannot be tried until there is a second transport (M2a).
 3. **A kit pad's values** are still set on the pad the engine has chosen, because that is the pad whose values the
    page is shown. The command can name the pad; the page will once it holds the project.

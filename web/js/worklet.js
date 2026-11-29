@@ -2,8 +2,10 @@
 // The audio thread: Feverdream's core (fd.wasm, plat/web/web.c) rendering blocks of 128. The page sends commands as
 // { name, k, blob, flags } (js/cmds.js, core/cmd.def), its selection as { sel: { t, c } }, the step whose locks to
 // show as { lock: { c, step } }, and a track's sequencer as { seq: { t, type } };
-// about thirty times a second this posts back what the page draws from. A command the engine refuses is posted back
-// as { refused: its reason }.
+// The project goes back to the page as { snapshot } (its file's text, whole) and then as { delta } (the pieces that
+// changed); about thirty times a second this also posts what moves: the clock, playheads, meters, scopes, and the
+// chosen track's device values as the engine words them. A command the engine refuses is posted back as
+// { refused: its reason }.
 //
 // A track's sequencer is a device with a type: 0 STEP and 1 LANES play the track's clips (the core's sequencer),
 // 2 TUMBLE is here for now: notes dropped into a turning polygon, each sounding when it strikes a wall. It is not in
@@ -70,6 +72,7 @@ class Feverdream extends AudioWorkletProcessor {
       if (d.sel) this.sel = d.sel;
       else if (d.k) this.cmd(d.name, d.k, d.blob, d.flags);
       else if (d.lock) x.w_lockstep(d.lock.c, d.lock.step);
+      else if (d.want === "snapshot") this.tell(true);
       else if (d.seq) {
         const { t, type } = d.seq;
         if (this.seq[t] === 2) this.tum[t].silence((p) => this.pad(t, p, 0));
@@ -88,7 +91,8 @@ class Feverdream extends AudioWorkletProcessor {
       else if (d.tum) Object.assign(this.tum[d.tum.t], d.tum.set);
       else if (d.clear !== undefined) { this.tum[d.clear].silence((p) => this.pad(d.clear, p, 0)); this.tum[d.clear].balls = []; }
     };
-    this.port.postMessage({ names: this.str(this.x.w_names()).trim().split("\n"), trignames: this.str(this.x.w_trignames()), fninfo: this.str(this.x.w_fninfo()), keynames: this.str(this.x.w_keynames()) });
+    this.port.postMessage({ trignames: this.str(this.x.w_trignames()), fninfo: this.str(this.x.w_fninfo()), keynames: this.str(this.x.w_keynames()) });
+    this.tell(true);
   }
 
   // A command into the engine: the 32 bytes of core/cmd.h's record (the layout js/cmds.js packs; an audio thread
@@ -107,6 +111,22 @@ class Feverdream extends AudioWorkletProcessor {
     return -1;
   }
   pad(t, pitch, vel) { this.cmd("PAD", K(t, -1, pitch, vel)); }
+
+  // The project to the page. The page holds its own copy (js/model.js): it is sent the whole project once, as its
+  // file's text, and after that only the pieces that changed (core/store.c's delta). When the engine says everything
+  // changed (a new, opened or undone project) the whole is sent again.
+  tell(whole) {
+    const x = this.x, dp = x.w_delta(), n = dp ? x.w_deltalen() : 0;
+    if (n && !whole) {
+      const d = new Uint8Array(x.memory.buffer, dp, n).slice();
+      if (n < 64 && String.fromCharCode(...d).includes('"all":1')) whole = true;
+      else this.port.postMessage({ delta: d }, [d.buffer]);
+    }
+    if (whole) {
+      const p = x.w_save(), s = new Uint8Array(x.memory.buffer, p, x.w_savelen()).slice();
+      this.port.postMessage({ snapshot: s }, [s.buffer]);
+    }
+  }
 
   fresh() {                               // a new or opened project: each track's sequencer as the core has it, no notes tumbling
     for (let t = 0; t < 8; t++) { this.seq[t] = this.x.w_seqof(t) === 1 ? 1 : 0; this.tum[t] = new Tumble(); }
@@ -135,18 +155,15 @@ class Feverdream extends AudioWorkletProcessor {
     if (++this.blocks >= 344) { this.cpu = this.busy / (344 * DT * 1000); this.busy = 0; this.blocks = 0; }
     if (++this.n >= 11) {                 // 11 blocks of 128 at 44.1 kHz: 32 ms
       this.n = 0;
-      const { t, c } = this.sel, mem = x.memory.buffer;
+      const { t, c } = this.sel;
+      this.tell(false);                   // what changed in the project since the last look (this may grow the memory: views are made after it)
+      const mem = x.memory.buffer;
       const state = this.state = new Float32Array(mem, x.w_state(), 176).slice();
-      const sp = x.w_steps(t, c), head = new Uint8Array(mem, sp, 4), len = head[0] | head[1] << 8;
-      const steps = new Uint8Array(mem, sp, 4 + len * 4).slice();
-      const rows = new Uint8Array(16 * 16);                 // a kit's lanes: pad by step, the first page
-      if (state[16 + t * 20] === 2)
-        for (let r = 0; r < 16; r++) for (let s = 0; s < 16 && s < len; s++) rows[r * 16 + s] = x.w_has(t, c, s, 36 + r);
       const T = this.tum[t];
-      const rp = x.w_roll(t, c), rh = new Uint8Array(mem, rp, 4), roll = new Uint8Array(mem, rp, 4 + (rh[2] | rh[3] << 8) * 4).slice();     // every note, for the clip editor
-      this.port.postMessage({ state, steps, rows, roll, at: t * 16 + c, cnames: this.str(x.w_cnames()), insgr: new Float32Array(mem, x.w_insgr(t), 4).slice(), cpu: this.cpu, fns: new Uint8Array(mem, x.w_fns(t, c), 25).slice(), lanes: new Uint8Array(mem, x.w_lanes(t, c), 128).slice(), arr: new Uint8Array(mem, x.w_arr(), x.w_arrlen()).slice(), names: this.str(x.w_names()), params: this.str(x.w_params(t, 2)), mix: this.str(x.w_params(t, 3)), seq: this.seq.slice(),
+      this.port.postMessage({ state, insgr: new Float32Array(mem, x.w_insgr(t), 4).slice(), cpu: this.cpu, lanes: new Uint8Array(mem, x.w_lanes(t, c), 128).slice(),
+        params: this.str(x.w_params(t, 2)), mix: this.str(x.w_params(t, 3)), seq: this.seq.slice(),
         sound: this.str(x.w_sound(t)), scope: new Float32Array(mem, x.w_scope(t), 512).slice(), mscope: new Float32Array(mem, x.w_scope(8), 512).slice(),
-        live: new Float32Array(mem, x.w_live(t), 6).slice(), wave: new Uint8Array(mem, x.w_wave(t), 132).slice(), ins: [4, 5, 10, 11].map((dv) => this.str(x.w_params(t, dv))), trigs: new Uint8Array(mem, x.w_trigs(t, c), Math.min(256, len) * 6).slice(), fx: [6, 7, 8, 9].map((dv) => this.str(x.w_params(0, dv))),
+        live: new Float32Array(mem, x.w_live(t), 6).slice(), wave: new Uint8Array(mem, x.w_wave(t), 132).slice(), ins: [4, 5, 10, 11].map((dv) => this.str(x.w_params(t, dv))), fx: [6, 7, 8, 9].map((dv) => this.str(x.w_params(0, dv))),
         tum: { sides: T.sides, spin: T.spin, grav: T.grav, bounce: T.bounce, a: T.a, balls: T.balls.map((b) => [b.x, b.y, b.pitch, b.hit]) } });
     }
     return true;
