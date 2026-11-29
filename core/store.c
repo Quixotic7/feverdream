@@ -12,6 +12,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "cmd.h"
 #include "core.h"
 
 #ifndef FD_NO_FS
@@ -58,10 +59,11 @@ static void wstr(FILE *f, const char *s)
     fputc('"', f);
 }
 
-static void write_json(FILE *f, const fd_project *p)
+/* the project's own values: everything before its tracks, without the braces */
+static void write_head(FILE *f, const fd_project *p)
 {
-    int t, c, i;
-    fprintf(f, "{\"feverdream\":1,\"name\":");
+    int i;
+    fprintf(f, "\"feverdream\":1,\"name\":");
     wstr(f, p->name);
     fprintf(f, ",\"bpm\":%.2f,\"master\":%.4f,\"root\":%d,\"scale\":%d,\"metro\":%d,\"speech\":%d,\"loopa\":%d,\"loopn\":%d,\"fx\":[", (double)p->bpm,
             (double)p->master, p->root, p->scale, p->metro, p->speech, p->loop_a, p->loop_n);
@@ -72,10 +74,15 @@ static void write_json(FILE *f, const fd_project *p)
         fprintf(f, "%s", i ? "," : "");
         wstr(f, p->scene[i]);
     }
-    fprintf(f, "],\n\"tracks\":[");
-    for (t = 0; t < FD_NT; t++) {
-        const fd_track *k = &p->t[t];
-        fprintf(f, "%s\n{\"type\":%d,\"name\":", t ? "," : "", k->type);
+    fprintf(f, "]");
+}
+
+/* a track without its clips, without the braces */
+static void write_track(FILE *f, const fd_track *k)
+{
+    int i;
+    {
+        fprintf(f, "\"type\":%d,\"name\":", k->type);
         wstr(f, k->name);
         fprintf(f, ",\"layout\":%d,\"oct\":%d,\"level\":%.4f,\"pan\":%.4f,\"send1\":%.4f,\"send2\":%.4f,\"send3\":%.4f,\"mute\":%d,\"solo\":%d,\"pad\":%d,\"clip\":%d,", k->layout,
                 k->oct, (double)k->level, (double)k->pan, (double)k->send[0], (double)k->send[1], (double)k->send[2], k->mute, k->solo, k->pad_sel, k->clip_sel);
@@ -108,15 +115,19 @@ static void write_json(FILE *f, const fd_project *p)
                 fprintf(f, "%s%.4f", j ? "," : "", (double)k->slot[i].d[j]);
             fprintf(f, "]}");
         }
-        fprintf(f, "],\n\"clips\":[");
+        fprintf(f, "]");
+    }
+}
+
+/* a clip, whole, with its place c */
+static void write_clip(FILE *f, const fd_clip *q, int c)
+{
+    int i;
+    {
         {
-            int first = 1;
-            for (c = 0; c < FD_NC; c++) {
-                const fd_clip *q = &k->clip[c];
+            {
                 int s, n = 0;
-                if (!q->used)
-                    continue;
-                fprintf(f, "%s\n{\"name\":", first ? "" : ",");
+                fprintf(f, "{\"name\":");
                 wstr(f, q->name);
                 fprintf(f, "%s\"i\":%d,\"speed\":%d,\"feel\":%d,\"dir\":%d,\"pages\":%d,\"la\":%d,\"len\":%d,", ",",
                         c, q->speed, q->feel, q->dir, q->pages, q->la, q->len);
@@ -136,7 +147,6 @@ static void write_json(FILE *f, const fd_project *p)
                     fprintf(f, "],");
                 }
                 fprintf(f, "\"notes\":[");
-                first = 0;
                 for (i = 0; i < q->nn; i++)
                     fprintf(f, "%s[%d,%d,%d,%d,%d]", i ? "," : "", q->n[i].step, q->n[i].micro, q->n[i].pitch, q->n[i].vel, q->n[i].len);
                 fprintf(f, "],\"trigs\":[");
@@ -152,9 +162,87 @@ static void write_json(FILE *f, const fd_project *p)
                 fprintf(f, "]}");
             }
         }
+    }
+}
+
+static void write_json(FILE *f, const fd_project *p)
+{
+    int t, c;
+    fprintf(f, "{");
+    write_head(f, p);
+    fprintf(f, ",\n\"tracks\":[");
+    for (t = 0; t < FD_NT; t++) {
+        int first = 1;
+        fprintf(f, "%s\n{", t ? "," : "");
+        write_track(f, &p->t[t]);
+        fprintf(f, ",\n\"clips\":[");
+        for (c = 0; c < FD_NC; c++)
+            if (p->t[t].clip[c].used) {
+                fprintf(f, "%s\n", first ? "" : ",");
+                write_clip(f, &p->t[t].clip[c], c);
+                first = 0;
+            }
         fprintf(f, "]}");
     }
     fprintf(f, "]}\n");
+}
+
+/* What changed, as text for a client that holds the project already (cmd.h's fd_dirty): the pieces named, each whole,
+ * in the file's own form. "project" is the project's own values; a track comes without its clips; a clip that is no
+ * longer used comes as gone. With all set there are no pieces: the client is to take the whole project again. */
+char *st_delta_text(const fd_project *p, const fd_dirty *d, uint32_t rev, size_t *n)
+{
+    char *b = 0;
+    FILE *f = open_memstream(&b, n);
+    int t, c, any;
+    if (!f)
+        return 0;
+    fprintf(f, "{\"delta\":1,\"rev\":%u", (unsigned)rev);
+    if (d->all)
+        fprintf(f, ",\"all\":1");
+    else {
+        if (d->project) {
+            fprintf(f, ",\n\"project\":{");
+            write_head(f, p);
+            fprintf(f, "}");
+        }
+        for (t = 0, any = 0; t < FD_NT; t++)
+            if (d->track & (1u << t)) {
+                fprintf(f, "%s\n{\"t\":%d,", any++ ? "," : ",\n\"tracks\":[", t);
+                write_track(f, &p->t[t]);
+                fprintf(f, "}");
+            }
+        if (any)
+            fprintf(f, "]");
+        for (t = 0, any = 0; t < FD_NT; t++)
+            if ((d->arr & (1u << t)) && !(d->track & (1u << t))) {
+                int i;
+                fprintf(f, "%s{\"t\":%d,\"arr\":[", any++ ? "," : ",\n\"arrs\":[", t);
+                for (i = 0; i < p->t[t].na; i++)
+                    fprintf(f, "%s%d,%d,%d", i ? "," : "", p->t[t].arr[i].bar, p->t[t].arr[i].len, p->t[t].arr[i].clip);
+                fprintf(f, "]}");
+            }
+        if (any)
+            fprintf(f, "]");
+        for (t = 0, any = 0; t < FD_NT; t++)
+            for (c = 0; c < FD_NC; c++)
+                if (d->clip[t] & (1u << c)) {
+                    fprintf(f, "%s\n{\"t\":%d,\"clip\":", any++ ? "," : ",\n\"clips\":[", t);
+                    if (p->t[t].clip[c].used)
+                        write_clip(f, &p->t[t].clip[c], c);
+                    else
+                        fprintf(f, "{\"i\":%d,\"gone\":1}", c);
+                    fprintf(f, "}");
+                }
+        if (any)
+            fprintf(f, "]");
+    }
+    fprintf(f, "}\n");
+    if (fclose(f) != 0) {
+        free(b);
+        return 0;
+    }
+    return b;
 }
 
 #ifndef FD_NO_FS

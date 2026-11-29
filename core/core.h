@@ -337,6 +337,7 @@ typedef struct {
     int playing, rec, fill;
     int arr, abar;              /* the arrangement plays (not the session's launches); the bar it is on */
     int arec;                   /* what the session plays is being written into the arrangement, bar by bar */
+    uint8_t touched_arr;        /* a bit a track: the sequencer itself changed its arrangement (cmd.c reports it) */
     int64_t tick;
     double frac;
     fd_play tr[FD_NT];

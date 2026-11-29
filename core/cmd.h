@@ -5,6 +5,7 @@
 #ifndef FD_CMD_H
 #define FD_CMD_H
 
+#include <stddef.h>
 #include <stdint.h>
 
 enum { N0, NT, NTC };
@@ -50,6 +51,10 @@ typedef struct {
     uint16_t clip[8];           /* a bit a clip, for each track */
 } fd_dirty;
 void fd_dirty_take(fd_dirty *out);
+
+/* What changed since it was last asked, as text a client applies to its copy (store.c): 0 when nothing did. From
+ * malloc; n: its length. */
+char *fd_delta_text(size_t *n);
 
 /* For a test or a recorder: called with every command before it is looked at. 0: nobody listens. */
 extern void (*fd_cmd_tap)(const fd_cmd *c, const void *blob, int nblob);

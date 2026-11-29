@@ -516,3 +516,43 @@ How to read it:
   is M2a's job, and it is the figure the 70% gate applies to.
 - Asking the processor to flush tiny numbers to zero made no clear difference on the Move; the tail scene costs
   the same either way.
+
+## 12. M1 progress: commands and state (29 November 2026)
+
+On the branch `engine-rework`. `make check` runs every suite named here.
+
+**Done**
+
+| Piece | Where | How it is checked |
+|---|---|---|
+| The command table: 46 commands, each a 32-byte record with a stable number | `core/cmd.def`, `core/cmd.h` | |
+| One function that changes the project, answering with the new revision or a refusal in words | `core/cmd.c` | `make cmd-test` |
+| A recorded session of 281 commands replays to the same project, byte for byte | `tools/cmdtest.c` | `make cmd-test` |
+| Nothing hidden: every command gives the same result when given again from nothing but the saved project before it | `tools/cmdtest.c` | `make cmd-test` |
+| The page, its audio thread, the WAV export and the web checks send commands; the shim's 48 old calls are gone | `web/js/cmds.js`, `plat/web/web.c` | `make web-test`, and by hand in the browser |
+| The lock step and the chosen clip ride in the command; names, project files and sounds travel as a command's blob | `web/js/cmds.js` | `make web-test` |
+| Undo by gesture: the first change a press or key makes to a clip is that clip's step for undo | `core/cmd.c`, `web/js/cmds.js` | both suites; undo and redo tried in the browser |
+| Values are kept inside their range by the command, whoever sent them | `core/cmd.c` | random commands in `make web-test` |
+| What changed: each command names the pieces it touched; the engine writes them as a delta in the file's own form | `core/cmd.c`, `core/store.c` | `make web-test` |
+| A client's copy of the project kept by deltas alone stays equal to the project over 1500 random commands | `web/js/model.js` | `make web-test`; fails when a command is made to forget what it changed |
+| The recorded render is unchanged throughout, and the project file is byte for byte what it was | | `make golden`, and a comparison with the earlier writer |
+
+What the "nothing hidden" check found: loading a project forgot the name of a pad's sound that the engine did not
+hold, replacing it with the built-in one. It now keeps the name and plays the built-in sound, which is the
+behaviour the design asks for when a file is missing.
+
+**Not done**
+
+1. **The page still draws from the engine's read-back calls** (`w_state`, `w_steps`, `w_params` and about twenty
+   more), polled thirty times a second inside the browser. The deltas exist and are tested, but the page does not
+   use them yet. Moving it over means the page holding the project (`model.js`), a catalog of device and
+   parameter descriptions sent once, value formatting in the page, and a small telemetry block for playheads,
+   meters and scopes. Only then can the read-back calls go, and only then is there something to send over a
+   socket to the Move.
+2. **Two clients on one engine** cannot be tried until there is a second transport (M2a).
+3. **A kit pad's values** are still set on the pad the engine has chosen, because that is the pad whose values the
+   page is shown. The command can name the pad; the page will once it holds the project.
+4. **The Move's own interface** (`core/ctl.c`) still changes the project directly and does not report what it
+   changed. That is M6, with an interim rule for M2a: anything it does marks the whole project as changed.
+5. **The words** for each change are still made by the page; the command table has room for them but they are
+   not there.

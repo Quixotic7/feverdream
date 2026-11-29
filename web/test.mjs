@@ -6,6 +6,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { CALLS, command, sender } from "./js/cmds.js";
+import { applyDelta, canon, fromSnapshot } from "./js/model.js";
 
 const wasm = new WebAssembly.Module(readFileSync(join(dirname(fileURLToPath(import.meta.url)), "fd.wasm")));
 const BAR = 689;                                        // blocks of 128 in a bar at 120 beats a minute, near enough
@@ -179,6 +180,48 @@ function engine() {
   z.w_new(); z.w_sample(0, 3, pcm, "TEST TONE"); z.w_toggle(0, 0, 0, 39); z.w_launch(0, 0);
   const heard = z.play(BAR);
   ok("a sound travels as a command's blob and plays", z.last.ok && /page:TEST TONE/.test(z.text()) && heard.peak > 0.05, "peak " + heard.peak.toFixed(3));
+}
+{ // a client's copy of the project, kept by deltas alone, stays the project
+  const x = engine();
+  const delta = () => { const p = x.w_delta(); return p ? JSON.parse(Buffer.from(new Uint8Array(x.memory.buffer, p, x.w_deltalen())).toString("latin1")) : null; };
+  let seed = 12345;
+  const R = (n) => { seed = (seed * 1664525 + 1013904223) >>> 0; return Math.floor(seed / 4294967296 * n); };
+  const T = () => R(8), C = () => R(6), S = () => R(20), name = () => ["", "A", "LOW END", "RISER 2", "ELEVENCHARS"][R(5)];
+  const pcm = new Float32Array(600).fill(0.25);
+  const OPS = {
+    toggle: () => x.w_toggle(T(), C(), S(), 36 + R(40)), note: () => x.w_note(T(), C(), S(), R(3) ? 36 + R(40) : -1, R(128), R(9) - 1),
+    trig: () => x.w_trig(T(), C(), S(), R(5), R(60) - 5), cliplen: () => x.w_cliplen(T(), C(), 1 + R(64)), clipop: () => x.w_clipop(T(), C(), R(2)),
+    clipname: () => x.w_clipname(T(), C(), name()), clipcopy: () => x.w_clipcopy(T(), C(), T(), C()), lane: () => x.w_lane(R(2) ? 0 : 4, C(), R(16), R(5), R(70) - 2),
+    fn: () => x.w_fn(T(), C(), R(6), R(6), R(9)), set: () => x.w_set(T(), R(12), R(14), R(2) ? Math.random() : R(9)),
+    lock: () => { x.w_lockstep(C(), S()); x.w_set(T(), 2, R(27), Math.random()); x.w_lockstep(0, -1); }, unlock: () => { x.w_lockstep(C(), S()); x.w_unlock(T(), R(2) ? R(27) : -1); x.w_lockstep(0, -1); },
+    engine: () => x.w_engine(T(), R(3), R(5)), insert: () => x.w_insert(T(), R(5), R(6)), insadd: () => x.w_insadd(T(), R(5) - 1, 1 + R(5)), insmove: () => x.w_insmove(T(), R(4), R(4)),
+    power: () => x.w_power(T(), R(6), R(2)), seqtype: () => x.w_seqtype(T(), R(2)), padsrc: () => x.w_padsrc(R(2) ? 0 : 4, R(16), R(2), R(8)), builtin: () => x.w_builtin(T(), R(16), R(17)),
+    sample: () => x.w_sample(T(), R(16), pcm, name() || "TONE"), rename: () => x.w_rename(T(), name() || "X"), mute: () => x.w_mute(T(), R(2)), solo: () => x.w_solo(T(), R(2)),
+    padsel: () => x.w_padsel(T(), R(16)), bpm: () => x.w_bpm(60 + R(120)), master: () => x.w_master(Math.random()), key: () => x.w_key(R(12), R(12)), metro: () => x.w_metro(R(2)),
+    arrloop: () => x.w_arrloop(R(8), R(9)), scenename: () => x.w_scenename(R(16), name()), arrput: () => x.w_arrput(T(), R(30), 1 + R(8), C()), arrdel: () => x.w_arrdel(T(), R(30)),
+    arrset: () => x.w_arrset(T(), R(30), R(30), 1 + R(8)), launch: () => x.w_launch(T(), R(7) - 1), scene: () => x.w_scene(C()), stopall: () => x.w_stopall(),
+    padrec: () => { x.w_rec(1); x.w_pad(T(), 48 + R(12), 100); x.play(40); x.w_pad(T(), 48, 0); x.w_rec(0); }, undo: () => x.w_undo(R(2)),
+    bad: () => { x.w_toggle(R(40), R(40), R(999), 60); x.w_load(new Uint8Array([123, 125])); }, demo: () => x.w_demo(), fresh: () => x.w_new(), reload: () => x.load(x.text()),
+  };
+  const names = Object.keys(OPS), rare = new Set(["demo", "fresh", "reload"]);
+  delta();
+  let model = fromSnapshot(x.text()), whole = 0, pieces = 0, wrong = "", revOff = 0;
+  for (let i = 0; i < 1500 && !wrong; i++) {
+    let op = names[R(names.length)];
+    if (rare.has(op) && R(12)) op = "toggle";
+    OPS[op]();
+    const d = delta();
+    if (d) {
+      if (d.rev !== x.w_rev()) revOff++;
+      if (applyDelta(model, d)) pieces++; else { model = fromSnapshot(x.text()); whole++; }
+    }
+    if ((i % 10 === 9 || rare.has(op)) && canon(model) !== canon(JSON.parse(x.text()))) wrong = "after " + op + ", command " + i;
+  }
+  ok("a client's copy kept by deltas alone stays the project", !wrong && !revOff && pieces > 800, wrong || pieces + " deltas applied, " + whole + " times told to take it all again");
+  x.w_new(); x.w_toggle(0, 0, 0, 36); x.w_toggle(0, 1, 0, 38); delta(); model = fromSnapshot(x.text());
+  x.w_arrrec(1); x.w_launch(0, 0); x.play(BAR * 2 + 200); x.w_launch(0, 1); x.play(BAR * 2); x.w_arrrec(0);
+  const d = delta(), had = d && applyDelta(model, d);
+  ok("what the sequencer writes by itself reaches the copy too", had && canon(model) === canon(JSON.parse(x.text())) && model.tracks[0].arr.length >= 6, "arrangement of track 1: " + (model.tracks[0].arr || []).join(","));
 }
 console.log(failed ? failed + " FAILED" : "all passed");
 process.exit(failed ? 1 : 0);

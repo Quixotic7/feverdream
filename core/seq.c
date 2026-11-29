@@ -121,6 +121,8 @@ static void arr_rec(void)
         fd_track *k = &P.t[t];
         const int clip = Q.tr[t].clip;
         int i;
+        if (m_arr_at(k, Q.abar) >= 0 || clip >= 0)
+            Q.touched_arr |= (uint8_t)(1u << t);
         m_arr_clear(k, Q.abar);
         if (clip < 0)
             continue;

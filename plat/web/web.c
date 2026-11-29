@@ -34,6 +34,12 @@ EXPORT void *w_blob(int n)
 EXPORT int w_cmd(const fd_cmd *k, const void *blob, int nblob) { return fd_cmd_apply(k, blob, nblob, &g_reply); }
 EXPORT const fd_reply *w_reply(void) { return &g_reply; }
 EXPORT unsigned w_rev(void) { return fd_rev(); }
+/* what changed since this was last asked, as text for a client's copy of the project (core/store.c): 0 when nothing
+ * did; else w_deltalen bytes from the pointer it gave */
+static char *g_delta;
+static size_t g_deltan;
+EXPORT char *w_delta(void) { free(g_delta); g_deltan = 0; g_delta = fd_delta_text(&g_deltan); return g_delta; }
+EXPORT int w_deltalen(void) { return g_delta ? (int)g_deltan : 0; }
 
 /* what the left-out parts of the core would have supplied */
 void fd_host_sounds(void);

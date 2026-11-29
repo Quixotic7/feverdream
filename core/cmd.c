@@ -8,6 +8,8 @@
 #include "cmd.h"
 #include "core.h"
 
+char *st_delta_text(const fd_project *p, const fd_dirty *d, uint32_t rev, size_t *n);      /* store.c */
+
 void (*fd_cmd_tap)(const fd_cmd *c, const void *blob, int nblob);
 
 static const struct { uint16_t op; uint8_t needs; const char *name, *doc; } DEF[] = {
@@ -37,8 +39,23 @@ const char *fd_cmd_doc(int op) { const int i = def_of(op); return i < 0 ? 0 : DE
 uint32_t fd_rev(void) { return g_rev; }
 void fd_dirty_take(fd_dirty *out)
 {
+    if (Q.touched_arr) {                                /* the sequencer wrote the session into the arrangement meanwhile */
+        g_dirty.arr |= Q.touched_arr, Q.touched_arr = 0;
+        g_rev++;
+    }
     *out = g_dirty;
     memset(&g_dirty, 0, sizeof g_dirty);
+}
+
+char *fd_delta_text(size_t *n)
+{
+    fd_dirty d;
+    int t, any;
+    fd_dirty_take(&d);
+    any = d.all || d.project || d.track || d.arr;
+    for (t = 0; t < FD_NT; t++)
+        any |= d.clip[t] != 0;
+    return any ? st_delta_text(&P, &d, g_rev, n) : 0;
 }
 
 static void touch_all(void) { g_dirty.all = 1, g_touched = 1; }
@@ -256,12 +273,19 @@ int fd_cmd_apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         const fd_dev *dev = dev_of(t, k->dv);
         const fd_param *p = dev ? dev_param(dev, k->a) : 0;
         const uint8_t pad0 = tr->pad_sel, clip0 = tr->clip_sel;
+        float v = k->v;
         if (!p)
             return refuse(r, "No such value on that device");
+        if (!(v == v))
+            return refuse(r, "That is not a number");
+        if (p->kind == K_CONT)                          /* kept inside what the value can be, whoever sent it */
+            v = v < 0 ? 0 : v > 1 ? 1 : v;
+        else
+            v = v < p->min ? p->min : v > p->max ? p->max : v;
         if (k->dv == DV_SOUND && c >= 0 && c < FD_NC && k->b >= 0 && k->b < FD_NS && (p->flags & PF_LOCK)) {
             edit(k, t, c);                              /* a lock on that step, not the track's own value */
             tr->clip[c].used = 1;
-            m_lock_set(&tr->clip[c], k->b, k->a, k->v);
+            m_lock_set(&tr->clip[c], k->b, k->a, v);
             break;
         }
         if (k->pad >= 0)                                /* which pad and which clip it means: said, not remembered */
@@ -276,7 +300,7 @@ int fd_cmd_apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
             touch_track(t);
         if (k->dv == DV_PADS)
             touch_project();                            /* the key lives on the pads' page */
-        dev_set(t, k->dv, k->a, k->v);
+        dev_set(t, k->dv, k->a, v);
         tr->pad_sel = pad0, tr->clip_sel = clip0;
         break;
     }
