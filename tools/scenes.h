@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MPL-2.0 */
 /* The sessions the safety net plays (docs/M0-AUDIT.md, M0b): the recorded-render check (tools/golden.c) and the
- * block-time benchmark (tools/bench.c) both render these, through the same calls the page makes (plat/web/web.c).
+ * block-time benchmark (tools/bench.c) both render these, by the commands the page sends (core/cmd.h).
  * A scene is built on a fresh engine, in a process of its own, so nothing rings on from the one before.
  *
  *   demo        the demo's arrangement, all twelve bars and four of tail: what a new visitor hears
@@ -11,27 +11,37 @@
 
 #include <string.h>
 
+#include "cmd.h"
 #include "core.h"
 
 void w_init(void);
 float *w_render(int frames);
-void w_play(int on);
-void w_scene(int c);
-void w_new(void);
-void w_demo(void);
-void w_bpm(float bpm);
-void w_master(float v);
-void w_toggle(int t, int c, int step, int pitch);
-void w_engine(int t, int engine, int preset);
-int w_insadd(int t, int at, int kind);
-void w_set(int t, int dv, int id, float v);
-void w_lockstep(int c, int step);
-void w_trig(int t, int c, int step, int field, int v);
-void w_padsrc(int t, int pad, int src, int preset);
-void w_arrmode(int on);
-void w_arrseek(int bar);
-void w_arrloop(int a, int n);
-void w_stopall(void);
+
+/* a command, going on with whatever came before it: none of these is a step for undo */
+static inline int K(int op, int t, int c, int dv, int a, int b, int d, float v)
+{
+    const fd_cmd k = { (uint16_t)op, FD_CF_CONT, 0, (int16_t)t, (int16_t)c, (int16_t)dv, -1, a, b, d, v };
+    fd_reply r;
+    fd_cmd_apply(&k, 0, 0, &r);
+    return r.result;
+}
+#define w_play(on) K(FC_PLAY, -1, -1, -1, on, 0, 0, 0)
+#define w_scene(c) K(FC_SCENE, -1, -1, -1, c, 0, 0, 0)
+#define w_new() K(FC_PROJECT_NEW, -1, -1, -1, 0, 0, 0, 0)
+#define w_demo() K(FC_PROJECT_DEMO, -1, -1, -1, 0, 0, 0, 0)
+#define w_bpm(v) K(FC_TEMPO, -1, -1, -1, 0, 0, 0, v)
+#define w_master(v) K(FC_MASTER, -1, -1, -1, 0, 0, 0, v)
+#define w_toggle(t, c, step, pitch) K(FC_NOTE_TOGGLE, t, c, -1, step, pitch, 0, 0)
+#define w_engine(t, engine, preset) K(FC_ENGINE, t, -1, -1, engine, preset, 0, 0)
+#define w_insadd(t, at, kind) K(FC_INSERT_ADD, t, -1, -1, at, kind, 0, 0)
+#define w_set(t, dv, id, v) K(FC_PARAM_SET, t, -1, dv, id, -1, 0, v)
+#define w_lock(t, c, step, id, v) K(FC_PARAM_SET, t, c, DV_SOUND, id, step, 0, v)
+#define w_trig(t, c, step, field, v) K(FC_TRIG_SET, t, c, -1, step, field, v, 0)
+#define w_padsrc(t, pad, src, preset) K(FC_PAD_SOURCE, t, -1, -1, pad, src, preset, 0)
+#define w_arrmode(on) K(FC_ARR_MODE, -1, -1, -1, on, 0, 0, 0)
+#define w_arrseek(bar) K(FC_ARR_SEEK, -1, -1, -1, bar, 0, 0, 0)
+#define w_arrloop(a, n) K(FC_ARR_LOOP, -1, -1, -1, a, n, 0, 0)
+#define w_stopall() K(FC_STOP_ALL, -1, -1, -1, 0, 0, 0, 0)
 
 static void scene_demo(void)
 {
@@ -81,11 +91,8 @@ static void scene_everything(void)
     w_trig(0, 0, 3, 2, 4);                              /* ratchets */
     w_trig(0, 0, 11, 2, 3);
     w_trig(4, 0, 7, 2, 2);
-    w_lockstep(0, 4);                                   /* two locks on the sub synth's filter */
-    w_set(1, DV_SOUND, SY_CUT, 0.9f);
-    w_lockstep(0, 12);
-    w_set(1, DV_SOUND, SY_CUT, 0.2f);
-    w_lockstep(0, -1);
+    w_lock(1, 0, 4, SY_CUT, 0.9f);                      /* two locks on the sub synth's filter */
+    w_lock(1, 0, 12, SY_CUT, 0.2f);
     for (t = 0; t < FD_NT; t++) {
         for (k = 0; k < FD_NINS; k++)                   /* a full chain of effects, every kind somewhere */
             w_insadd(t, k, 1 + (t + k) % (IN_N - 1));

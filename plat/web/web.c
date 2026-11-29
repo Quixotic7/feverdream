@@ -14,21 +14,23 @@
 
 #define EXPORT __attribute__((used, visibility("default")))
 
-/* Every call below that changes something is now a command (core/cmd.h): these are the old names, kept while the page
- * moves over to sending the records itself. They go on with whatever gesture the page began (w_mark keeps a clip for
- * undo, as before), so the journal fills exactly as it did. */
-static int run(int op, int t, int c, int dv, int pad, int a, int b, int d, float v, const void *blob, int nblob)
-{
-    const fd_cmd k = { (uint16_t)op, FD_CF_CONT, 0, (int16_t)t, (int16_t)c, (int16_t)dv, (int16_t)pad, a, b, d, v };
-    fd_reply r;
-    fd_cmd_apply(&k, blob, nblob, &r);
-    return r.result;
-}
-#define RUN(op, t, c, a, b, d, v) run(op, t, c, -1, -1, a, b, d, v, 0, 0)
-
-/* a command as the record itself, with its blob if it has one: what the page and a network client send. The reply is
- * kept where w_reply points until the next one */
+/* Everything that changes the project comes in as a command (core/cmd.h): the 32-byte record is written at w_cmdbuf,
+ * its blob if it has one at w_blob(n), then w_cmd. The reply is kept where w_reply points until the next one. What is
+ * left below is what the page reads back to draw from. */
+static fd_cmd g_cmd;
 static fd_reply g_reply;
+static void *g_blob;
+static int g_blobcap;
+EXPORT fd_cmd *w_cmdbuf(void) { return &g_cmd; }
+EXPORT void *w_blob(int n)
+{
+    if (n > g_blobcap) {
+        free(g_blob);
+        g_blob = malloc((size_t)n + 4);
+        g_blobcap = g_blob ? n : 0;
+    }
+    return g_blob;
+}
 EXPORT int w_cmd(const fd_cmd *k, const void *blob, int nblob) { return fd_cmd_apply(k, blob, nblob, &g_reply); }
 EXPORT const fd_reply *w_reply(void) { return &g_reply; }
 EXPORT unsigned w_rev(void) { return fd_rev(); }
@@ -86,18 +88,9 @@ EXPORT float *w_render(int frames)
     return g_out;
 }
 
-EXPORT void w_play(int on) { RUN(FC_PLAY, -1, -1, on, 0, 0, 0); }
 
-EXPORT void w_launch(int t, int c) { RUN(FC_LAUNCH, t, c, 0, 0, 0, 0); }
 
-EXPORT void w_scene(int c) { RUN(FC_SCENE, -1, -1, c, 0, 0, 0); }
 
-EXPORT void w_master(float v) { RUN(FC_MASTER, -1, -1, 0, 0, 0, v); }
-EXPORT void w_bpm(float bpm) { RUN(FC_TEMPO, -1, -1, 0, 0, 0, bpm); }
-EXPORT void w_pad(int t, int pitch, int vel) { RUN(FC_PAD, t, -1, pitch, vel, 0, 0); }
-EXPORT void w_padsel(int t, int pad) { RUN(FC_PAD_SELECT, t, -1, pad, 0, 0, 0); }
-EXPORT void w_stopall(void) { RUN(FC_STOP_ALL, -1, -1, 0, 0, 0, 0); }
-EXPORT void w_mute(int t, int on) { RUN(FC_TRACK_MUTE, t, -1, on, 0, 0, 0); }
 /* The step chosen for locking, or -1. While one is chosen, setting a sound parameter that can be locked writes a lock
  * on that step of that clip instead of moving the track's own value, and w_params shows the step's values. */
 static int g_lclip, g_lstep = -1;
@@ -110,16 +103,9 @@ static int lockable(int t, int dv, int id)
     return dv == DV_SOUND && g_lstep >= 0 && p && (p->flags & PF_LOCK);
 }
 
-EXPORT void w_set(int t, int dv, int id, float v) { run(FC_PARAM_SET, t, g_lstep >= 0 ? g_lclip : -1, dv, -1, id, g_lstep, 0, v, 0, 0); }
-EXPORT void w_unlock(int t, int id)                    /* take one lock off the chosen step; id -1: all of them */
-{
-    if (g_lstep >= 0)
-        RUN(FC_PARAM_UNLOCK, t, g_lclip, id, g_lstep, 0, 0);
-}
 EXPORT float w_get(int t, int dv, int id) { return dev_get(t, dv, id); }
 
 /* a step of a clip, on or off for one pitch */
-EXPORT void w_toggle(int t, int c, int step, int pitch) { RUN(FC_NOTE_TOGGLE, t, c, step, pitch, 0, 0); }
 
 /* the transport and every track, as numbers the page reads back */
 EXPORT float *w_state(void)
@@ -190,14 +176,8 @@ EXPORT const char *w_params(int t, int dv)
 }
 
 /* the starter suite: a synth track's engine and preset, a track's inserts, a kit pad's source */
-EXPORT void w_engine(int t, int engine, int preset) { RUN(FC_ENGINE, t, -1, engine, preset, 0, 0); }
 /* a track's chain of effects: swap the one at a place for another kind (0 takes it out), add one at a place, move one */
-EXPORT void w_insert(int t, int slot, int kind) { RUN(FC_INSERT_SET, t, -1, slot, kind, 0, 0); }
-EXPORT int w_insadd(int t, int at, int kind) { return RUN(FC_INSERT_ADD, t, -1, at, kind, 0, 0); }
-EXPORT void w_insmove(int t, int from, int to) { RUN(FC_INSERT_MOVE, t, -1, from, to, 0, 0); }
 /* a device's power: which 0 the sequencer, 1 the sound, 2 and up the effects in order */
-EXPORT void w_power(int t, int which, int on) { RUN(FC_DEVICE_POWER, t, -1, which, on, 0, 0); }
-EXPORT void w_solo(int t, int on) { RUN(FC_TRACK_SOLO, t, -1, on, 0, 0, 0); }
 /* every step's trig of a clip, six bytes a step: chance, condition, ratchet, function, amount + 128, flags */
 static uint8_t g_trigs[FD_NS * 6];
 EXPORT uint8_t *w_trigs(int t, int c)
@@ -211,7 +191,6 @@ EXPORT uint8_t *w_trigs(int t, int c)
     return g_trigs;
 }
 /* one field of one step's trig: 0 chance (1..100), 1 condition, 2 ratchet (1..8), 3 function, 4 amount (-32..32) */
-EXPORT void w_trig(int t, int c, int step, int field, int v) { RUN(FC_TRIG_SET, t, c, step, field, v, 0); }
 /* what the functions and the conditions are called: a line of each, the names parted by "|" */
 EXPORT const char *w_trignames(void)
 {
@@ -228,22 +207,7 @@ EXPORT const char *w_trignames(void)
     }
     return w_txt;
 }
-EXPORT void w_padsrc(int t, int pad, int src, int preset) { RUN(FC_PAD_SOURCE, t, -1, pad, src, preset, 0); }
 /* a sample from the page: w_alloc a buffer, fill it, write the name at w_namebuf, then w_sample */
-static char g_name[24];
-EXPORT float *w_alloc(int frames) { return frames > 0 && frames <= FD_SR * 60 ? malloc(sizeof(float) * (size_t)(frames + 4)) : 0; }
-EXPORT char *w_namebuf(void) { return g_name; }
-EXPORT void w_sample(int t, int slot, float *d, int frames)
-{
-    char *blob = d && frames >= 2 ? malloc(24 + sizeof(float) * (size_t)frames) : 0;
-    if (blob) {                                         /* the command's blob: the name, then the frames */
-        memcpy(blob, g_name, 24);
-        memcpy(blob + 24, d, sizeof(float) * (size_t)frames);
-        run(FC_PAD_SAMPLE, t, -1, -1, -1, slot, 0, 0, 0, blob, 24 + (int)sizeof(float) * frames);
-    }
-    free(blob);
-    free(d);
-}
 /* what a track's sound is called, and for a kit each pad: "ENGINE|PRESET" then sixteen lines of "src|name" */
 EXPORT const char *w_sound(int t)
 {
@@ -284,6 +248,16 @@ EXPORT uint8_t *w_wave(int t)
     return g_wave;
 }
 
+/* every command, a line each: "number|NAME" (core/cmd.def) */
+EXPORT const char *w_cmds(void)
+{
+    int i, at = 0;
+    for (i = 0; i < FC_END; i++)
+        if (fd_cmd_name(i))
+            at += snprintf(w_txt + at, sizeof w_txt - (size_t)at, "%d|%s\n", i, fd_cmd_name(i));
+    return w_txt;
+}
+
 EXPORT const char *w_names(void)
 {
     int t, at = 0;
@@ -294,7 +268,6 @@ EXPORT const char *w_names(void)
 
 /* ------------------------------------------------------------------ for the page's clip editor, browser and names */
 /* a track's name, from w_namebuf: at most eleven characters */
-EXPORT void w_rename(int t) { run(FC_TRACK_NAME, t, -1, -1, -1, 0, 0, 0, 0, g_name, (int)strnlen(g_name, sizeof g_name)); }
 
 /* every note of a clip: its length and speed, how many notes, then four bytes a note: step, pitch, velocity and its
  * length in steps */
@@ -314,13 +287,10 @@ EXPORT uint8_t *w_roll(int t, int c)
 
 /* a note of a clip, found by its step and pitch: a new velocity, a new length in steps, or both; under 0 leaves one
  * as it is. pitch under 0: every note on the step, which is how a velocity lane sets a step */
-EXPORT void w_note(int t, int c, int step, int pitch, int vel, int len) { RUN(FC_NOTE_SET, t, c, step, pitch, vel, (float)len); }
 
 /* a clip's length in steps: its pages grow to hold it, and notes past the end stay where they are, unheard */
-EXPORT void w_cliplen(int t, int c, int len) { RUN(FC_CLIP_LEN, t, c, len, 0, 0, 0); }
 
 /* one of the built-in samples into a sampler or a kit's pad: 0 to 15 the kit's sounds, 16 the sampler's own */
-EXPORT void w_builtin(int t, int slot, int which) { RUN(FC_PAD_BUILTIN, t, -1, slot, which, 0, 0); }
 
 /* ------------------------------------------------------------------ the arrangement, for the page's arrange view */
 /* every track's items: for each track how many, then five bytes an item: its bar (two), its bars (two), its clip */
@@ -345,17 +315,10 @@ EXPORT int w_arrlen(void)
         n += P.t[t].na * 5;
     return n;
 }
-EXPORT int w_arrput(int t, int bar, int len, int clip) { return RUN(FC_ARR_PUT, t, -1, bar, len, clip, 0); }
-EXPORT void w_arrdel(int t, int bar) { RUN(FC_ARR_DEL, t, -1, bar, 0, 0, 0); }
 /* move or resize the item that covers a bar: taken out, then laid down again at its new place */
-EXPORT void w_arrset(int t, int at, int bar, int len) { RUN(FC_ARR_MOVE, t, -1, at, bar, len, 0); }
-EXPORT void w_arrmode(int on) { RUN(FC_ARR_MODE, -1, -1, on, 0, 0, 0); }
-EXPORT void w_arrseek(int bar) { RUN(FC_ARR_SEEK, -1, -1, bar, 0, 0, 0); }
-EXPORT void w_arrloop(int a, int n) { RUN(FC_ARR_LOOP, -1, -1, a, n, 0, 0); }
 
 /* ------------------------------------------------------------------ a kit's lanes, for the page's lane editor */
 /* which sequencer plays a track: 0 STEP, 1 LANES (the page's third, TUMBLE, lives in its audio thread: the clips rest) */
-EXPORT void w_seqtype(int t, int type) { RUN(FC_SEQ_TYPE, t, -1, type, 0, 0, 0); }
 /* a clip's sixteen lanes, eight bytes each: its length, speed and direction as they play, whether each is its own
  * (bits 1, 2, 4), its playhead's step + 1 (0: not playing), what its pad holds (0 a sample, 1 a drum synth), and the
  * pitch its pad plays: a drum synth's own note, or a sample's tuning in semitones + 64 */
@@ -379,7 +342,6 @@ EXPORT uint8_t *w_lanes(int t, int c)
 }
 /* one thing about a lane: 0 its length (0: the clip's), 1 its speed (-1: the clip's), 2 its direction (-1: the clip's),
  * 3 its hits, spread evenly over its length, 4 the pitch its pad plays (a drum synth's note, a sample's semitones) */
-EXPORT void w_lane(int t, int c, int lane, int field, int v) { RUN(FC_LANE_SET, t, c, lane, field, v, 0); }
 
 /* ------------------------------------------------------------------ a clip's live functions, for the page */
 /* what there is to choose from: a line a kind, "NAME|LABEL|min|max" */
@@ -405,7 +367,6 @@ EXPORT uint8_t *w_fns(int t, int c)
 }
 /* change the chain: op 0 add a kind (v) at the end, 1 take out the one at i, 2 move i to v, 3 its amount, 4 its power,
  * 5 make it another kind, with that kind's usual amount */
-EXPORT int w_fn(int t, int c, int op, int i, int v) { return RUN(FC_FN, t, c, op, i, v, 0); }
 
 /* ------------------------------------------------------------------ the top bar: the project as a file, undo, record, the key */
 static char *g_save;
@@ -414,23 +375,11 @@ static size_t g_saven;
 EXPORT char *w_save(void) { free(g_save); g_saven = 0; g_save = st_to_text(&P, &g_saven); return g_save; }
 EXPORT int w_savelen(void) { return g_save ? (int)g_saven : 0; }
 /* a project file's text, in a buffer from w_alloc: 1 it is now the project, 0 it was not one and nothing changed */
-EXPORT int w_load(char *text, int n)
-{
-    const int ok = run(FC_PROJECT_LOAD, -1, -1, -1, -1, 0, 0, 0, 0, text, n) == 1;
-    free(text);
-    return ok;
-}
-EXPORT void w_new(void) { RUN(FC_PROJECT_NEW, -1, -1, 0, 0, 0, 0); }
 
 /* Undo is the core's: a clip as it was. w_mark is called before an edit begins (a press in the clip's part of the
  * page); it keeps the clip only if it has changed since the last time it was kept, so a press that changes nothing
  * leaves no step to undo. */
-EXPORT void w_mark(int t, int c) { RUN(FC_UNDO_MARK, t, c, 0, 0, 0, 0); }
-EXPORT int w_undo(int redo) { return RUN(FC_UNDO, -1, -1, redo, 0, 0, 0); }
 /* the whole clip: 0 emptied, 1 doubled (its steps again after themselves) */
-EXPORT void w_clipop(int t, int c, int op) { RUN(FC_CLIP_OP, t, c, op, 0, 0, 0); }
-EXPORT void w_rec(int on) { RUN(FC_RECORD, -1, -1, on, 0, 0, 0); }
-EXPORT void w_key(int root, int scale) { RUN(FC_KEY, -1, -1, root, scale, 0, 0); }
 EXPORT const char *w_keynames(void)
 {
     int i, at = 0;
@@ -444,8 +393,6 @@ EXPORT const char *w_keynames(void)
 EXPORT int w_seqof(int t) { return t >= 0 && t < FD_NT ? P.t[t].seq : 0; }
 
 /* the demo project again, and the metronome */
-EXPORT void w_demo(void) { RUN(FC_PROJECT_DEMO, -1, -1, 0, 0, 0, 0); }
-EXPORT void w_metro(int on) { RUN(FC_METRONOME, -1, -1, on, 0, 0, 0); }
 
 /* what each of a track's compressors is letting through now, for their pictures: four numbers, 1 where there is none */
 static float g_insgr[FD_NINS];
@@ -458,8 +405,6 @@ EXPORT float *w_insgr(int t)
 }
 
 /* ------------------------------------------------------------------ names for clips and scenes; a clip copied */
-EXPORT void w_clipname(int t, int c) { run(FC_CLIP_NAME, t, c, -1, -1, 0, 0, 0, 0, g_name, (int)strnlen(g_name, sizeof g_name)); }
-EXPORT void w_scenename(int c) { run(FC_SCENE_NAME, -1, -1, -1, -1, c, 0, 0, 0, g_name, (int)strnlen(g_name, sizeof g_name)); }
 /* the names the page shows: eight lines of a track's first eight clips, then a line of the first eight scenes, each
  * name ended with "|" */
 EXPORT const char *w_cnames(void)
@@ -473,7 +418,5 @@ EXPORT const char *w_cnames(void)
     return w_txt;
 }
 /* one clip into another slot, which it replaces (kept for undo first) */
-EXPORT void w_clipcopy(int t0, int c0, int t1, int c1) { RUN(FC_CLIP_COPY, t0, c0, t1, c1, 0, 0); }
 
 /* write what the session plays into the arrangement, from the bar the arrangement is on */
-EXPORT void w_arrrec(int on) { RUN(FC_ARR_REC, -1, -1, on, 0, 0, 0); }

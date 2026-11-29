@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: MPL-2.0
-// Tests the engine the page runs (web/fd.wasm) through the same calls the page makes: node web/test.mjs, or
+// Tests the engine the page runs (web/fd.wasm) by the commands the page sends, built by the page's own table
+// (js/cmds.js): node web/test.mjs, or
 // make web-test. No browser and no sound: each test plays into memory and looks at what came out.
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { CALLS, command, sender } from "./js/cmds.js";
 
 const wasm = new WebAssembly.Module(readFileSync(join(dirname(fileURLToPath(import.meta.url)), "fd.wasm")));
 const BAR = 689;                                        // blocks of 128 in a bar at 120 beats a minute, near enough
@@ -12,6 +14,11 @@ const ok = (name, pass, detail = "") => { console.log((pass ? "ok   " : "FAIL ")
 function engine() {
   const x = { ...new WebAssembly.Instance(wasm, {}).exports };     // a copy: the module's own list of calls cannot be added to
   x._initialize(); x.w_init();
+  const tx = sender(x), lock = { c: 0, step: -1 }, shown = x.w_lockstep;
+  x.last = null;                                        // the reply to the newest command: { ok, result, rev, err }
+  for (const name of Object.keys(CALLS))                // x.w_toggle(...) and the rest: each a command, as the page sends it
+    x[name] = (...a) => { const m = command(name, a, { lock }); if (!m) return 0; x.last = tx(m.name, m.k, m.blob); return name === "w_load" ? +x.last.ok : x.last.result; };
+  x.w_lockstep = (c, step) => { lock.c = c; lock.step = step; shown(c, step); };       // the page's own knowledge; the engine is only told what to show
   x.state = () => new Float32Array(x.memory.buffer, x.w_state(), 176);
   x.track = (t, i) => x.state()[16 + t * 20 + i];
   x.play = (blocks, each) => {                          // returns { peak, rms, hot: the share of samples at the ceiling, nan }
@@ -24,7 +31,7 @@ function engine() {
     return { peak, rms: Math.sqrt(sum / n), hot: hot / n, nan };
   };
   x.text = () => Buffer.from(new Uint8Array(x.memory.buffer, x.w_save(), x.w_savelen())).toString("latin1");
-  x.load = (s) => { const b = Buffer.from(s, "latin1"), p = x.w_alloc((b.length >> 2) + 2); new Uint8Array(x.memory.buffer, p, b.length).set(b); return x.w_load(p, b.length); };
+  x.load = (s) => x.w_load(new Uint8Array(Buffer.from(s, "latin1")));
   x.notes = (t, c) => { const p = x.w_roll(t, c), h = new Uint8Array(x.memory.buffer, p, 4), n = h[2] | h[3] << 8, a = new Uint8Array(x.memory.buffer, p, 4 + n * 4), o = []; for (let i = 0; i < n; i++) o.push({ s: a[4 + i * 4], p: a[5 + i * 4], v: a[6 + i * 4], l: a[7 + i * 4] }); return o; };
   x.solo = (t) => { for (let k = 0; k < 8; k++) x.w_mute(k, k === t ? 0 : 1); };
   return x;
@@ -148,6 +155,30 @@ function engine() {
   x.w_launch(0, -1);
   x.play(BAR * 2);
   ok("the session is written into the arrangement", items(0) === "0+3:0 3+2:1", items(0));
+}
+{ // the command layer as a client meets it
+  const x = engine(), rev = () => x.w_rev();
+  const r0 = rev(), t0 = x.text();
+  x.w_toggle(11, 0, 0, 60);
+  const bad = x.last;
+  x.w_toggle(0, 0, 9999, 60);
+  ok("a refused command says why and changes nothing", !bad.ok && /track/i.test(bad.err) && !x.last.ok && /step/i.test(x.last.err) && rev() === r0 && x.text() === t0, bad.err + " / " + x.last.err);
+  x.w_play(1); x.w_play(0);
+  const r1 = rev();
+  x.w_toggle(1, 0, 5, 50);
+  ok("the revision rises with a change and not with playing", r1 === r0 && rev() === r0 + 1 && x.last.rev === r0 + 1, r0 + " " + r1 + " " + rev());
+  x.w_lockstep(0, 5); x.w_set(1, 2, 8, 0.25); x.w_lockstep(0, -1);       // SY_CUT on step 5: the step rides in the command
+  const st = new Uint8Array(x.memory.buffer, x.w_steps(1, 0), 4 + 16 * 4), base = x.w_get(1, 2, 8);
+  ok("a lock names its clip and step in the command itself", st[4 + 5 * 4 + 3] === 1 && Math.abs(base - 0.25) > 0.01, "locks on step 6: " + st[4 + 5 * 4 + 3] + ", the track's own value " + base.toFixed(2));
+  const y = engine();
+  y.w_rename(2, "ELECTRIC"); y.w_clipname(2, 1, "LIFT"); y.w_scenename(1, "RISE");
+  const names = (z) => { const u = new Uint8Array(z.memory.buffer); let q = "", i = z.w_cnames(); while (u[i]) q += String.fromCharCode(u[i++]); return q.split("\n"); };
+  ok("names travel as a command's blob", names(y)[2].split("|")[1] === "LIFT" && names(y)[8].split("|")[1] === "RISE" && /"ELECTRIC"/.test(y.text()), names(y)[2] + " " + names(y)[8]);
+  const pcm = new Float32Array(4000); for (let i = 0; i < pcm.length; i++) pcm[i] = Math.sin(i * 0.2) * 0.8;
+  const z = engine();
+  z.w_new(); z.w_sample(0, 3, pcm, "TEST TONE"); z.w_toggle(0, 0, 0, 39); z.w_launch(0, 0);
+  const heard = z.play(BAR);
+  ok("a sound travels as a command's blob and plays", z.last.ok && /page:TEST TONE/.test(z.text()) && heard.peak > 0.05, "peak " + heard.peak.toFixed(3));
 }
 console.log(failed ? failed + " FAILED" : "all passed");
 process.exit(failed ? 1 : 0);

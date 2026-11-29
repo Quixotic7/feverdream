@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: MPL-2.0
 // The audio thread: Feverdream's core (fd.wasm, plat/web/web.c) rendering blocks of 128. The page sends commands as
-// { f: "w_...", a: [...] }, its selection as { sel: { t, c } }, a track's sequencer as { seq: { t, type } }, and a
-// decoded sound file as { sample: { t, slot, data, name } };
-// about thirty times a second this posts back what the page draws from.
+// { name, k, blob, flags } (js/cmds.js, core/cmd.def), its selection as { sel: { t, c } }, the step whose locks to
+// show as { lock: { c, step } }, and a track's sequencer as { seq: { t, type } };
+// about thirty times a second this posts back what the page draws from. A command the engine refuses is posted back
+// as { refused: its reason }.
 //
 // A track's sequencer is a device with a type: 0 STEP and 1 LANES play the track's clips (the core's sequencer),
 // 2 TUMBLE is here for now: notes dropped into a turning polygon, each sounding when it strikes a wall. It is not in
@@ -46,6 +47,8 @@ class Tumble {
   silence(off) { for (const b of this.balls) if (b.hit > 0) { b.hit = 0; off(b.pitch); } }
 }
 
+const K = (t = -1, c = -1, a = 0, b = 0, d = 0, v = 0) => ({ t, c, dv: -1, pad: -1, a, b, d, v });
+
 class Feverdream extends AudioWorkletProcessor {
   constructor(o) {
     super();
@@ -59,46 +62,51 @@ class Feverdream extends AudioWorkletProcessor {
     this.seq = new Uint8Array(8);
     this.tum = Array.from({ length: 8 }, () => new Tumble());
     for (let t = 0; t < 8; t++) if (new Float32Array(this.x.memory.buffer, this.x.w_state(), 176)[16 + t * 20] === 2) this.seq[t] = 1;
+    this.ops = {};                                      // the engine's own list of commands: name to number
+    for (const line of this.str(this.x.w_cmds()).split("\n")) { const [n, name] = line.split("|"); if (name) this.ops[name] = +n; }
+    this.cseq = 0;
     this.port.onmessage = (e) => {
       const d = e.data, x = this.x;
       if (d.sel) this.sel = d.sel;
+      else if (d.k) this.cmd(d.name, d.k, d.blob, d.flags);
+      else if (d.lock) x.w_lockstep(d.lock.c, d.lock.step);
       else if (d.seq) {
         const { t, type } = d.seq;
-        if (this.seq[t] === 2) this.tum[t].silence((p) => x.w_pad(t, p, 0));
+        if (this.seq[t] === 2) this.tum[t].silence((p) => this.pad(t, p, 0));
         this.seq[t] = type;
-        x.w_seqtype(t, type === 1 ? 1 : 0);          // LANES is the core's; under TUMBLE the clips rest
-        if (type === 2) x.w_launch(t, -1);            // the clips rest while the polygon plays
-      } else if (d.sample) {                         // a file the page decoded: into the core's own memory, then handed over
-        const { t, slot, data, name } = d.sample, ptr = x.w_alloc(data.length);
-        if (!ptr) return;
-        new Float32Array(x.memory.buffer, ptr, data.length).set(data);
-        const nb = new Uint8Array(x.memory.buffer, x.w_namebuf(), 24);
-        nb.fill(0);
-        for (let i = 0; i < 23 && i < name.length; i++) nb[i] = name.charCodeAt(i) & 127;
-        x.w_sample(t, slot, ptr, data.length);
-      } else if (d.rename) {                         // a track's new name: through the name buffer
-        const nb = new Uint8Array(x.memory.buffer, x.w_namebuf(), 24), name = d.rename.name;
-        nb.fill(0);
-        for (let i = 0; i < 11 && i < name.length; i++) nb[i] = name.charCodeAt(i) & 127;
-        if (d.rename.scene !== undefined) x.w_scenename(d.rename.scene); else if (d.rename.clip !== undefined) x.w_clipname(d.rename.t, d.rename.clip); else x.w_rename(d.rename.t);
+        this.cmd("SEQ_TYPE", K(t, -1, type === 1 ? 1 : 0));    // LANES is the core's; under TUMBLE the clips rest
+        if (type === 2) this.cmd("LAUNCH", K(t, -1));           // the clips rest while the polygon plays
       } else if (d.save) {                           // the project as its file's text, back to the page
         const ptr = x.w_save(), n = x.w_savelen();
         if (ptr && n) this.port.postMessage({ project: new Uint8Array(x.memory.buffer, ptr, n).slice(), why: d.save });
-      } else if (d.load) {                           // a project file from the page: into the core's memory, then read
-        const ptr = x.w_alloc((d.load.length >> 2) + 2);
-        if (!ptr) return;
-        new Uint8Array(x.memory.buffer, ptr, d.load.length).set(d.load);
-        const ok = x.w_load(ptr, d.load.length);
+      } else if (d.load) {                           // a project file from the page
+        const ok = this.cmd("PROJECT_LOAD", K(), d.load, 1, true) === 1;
         if (ok) this.fresh();
         this.port.postMessage({ loaded: ok, name: d.name, why: d.why });
       } else if (d.fresh) this.fresh();
       else if (d.ball) this.tum[d.ball.t].add(d.ball.pitch);
       else if (d.tum) Object.assign(this.tum[d.tum.t], d.tum.set);
-      else if (d.clear !== undefined) { this.tum[d.clear].silence((p) => x.w_pad(d.clear, p, 0)); this.tum[d.clear].balls = []; }
-      else if (typeof d.f === "string" && d.f.startsWith("w_") && typeof x[d.f] === "function") x[d.f](...d.a);
+      else if (d.clear !== undefined) { this.tum[d.clear].silence((p) => this.pad(d.clear, p, 0)); this.tum[d.clear].balls = []; }
     };
     this.port.postMessage({ names: this.str(this.x.w_names()).trim().split("\n"), trignames: this.str(this.x.w_trignames()), fninfo: this.str(this.x.w_fninfo()), keynames: this.str(this.x.w_keynames()) });
   }
+
+  // A command into the engine: the 32 bytes of core/cmd.h's record (the layout js/cmds.js packs; an audio thread
+  // cannot be relied on to import it), its blob if it has one, then w_cmd. Returns what the command gave back, or
+  // -1 when it was refused, which the page is told unless quiet.
+  cmd(name, k, blob, flags = 1, quiet = false) {
+    const x = this.x, n = blob ? blob.byteLength : 0, bp = n ? x.w_blob(n) : 0;       // may grow the memory: views are made after it
+    if (n && !bp) return -1;
+    if (n) new Uint8Array(x.memory.buffer, bp, n).set(blob);
+    const at = x.w_cmdbuf(), v = new DataView(x.memory.buffer);
+    v.setUint16(at, this.ops[name], true); v.setUint16(at + 2, flags, true); v.setUint32(at + 4, ++this.cseq >>> 0, true);
+    v.setInt16(at + 8, k.t, true); v.setInt16(at + 10, k.c, true); v.setInt16(at + 12, k.dv, true); v.setInt16(at + 14, k.pad, true);
+    v.setInt32(at + 16, k.a | 0, true); v.setInt32(at + 20, k.b | 0, true); v.setInt32(at + 24, k.d | 0, true); v.setFloat32(at + 28, k.v, true);
+    if (x.w_cmd(at, bp, n) === 1) return new DataView(x.memory.buffer).getInt32(x.w_reply() + 8, true);
+    if (!quiet) this.port.postMessage({ refused: this.str(x.w_reply() + 12), cmd: name });
+    return -1;
+  }
+  pad(t, pitch, vel) { this.cmd("PAD", K(t, -1, pitch, vel)); }
 
   fresh() {                               // a new or opened project: each track's sequencer as the core has it, no notes tumbling
     for (let t = 0; t < 8; t++) { this.seq[t] = this.x.w_seqof(t) === 1 ? 1 : 0; this.tum[t] = new Tumble(); }
@@ -116,8 +124,8 @@ class Feverdream extends AudioWorkletProcessor {
     const o = outputs[0], x = this.x, playing = this.state[0] > 0, began = Date.now();
     for (let t = 0; t < 8; t++) {
       if (this.seq[t] !== 2) continue;
-      if (playing && !(this.state[16 + t * 20 + 14] & 1)) this.tum[t].step((p, v) => x.w_pad(t, p, v), (p) => x.w_pad(t, p, 0));
-      else this.tum[t].silence((p) => x.w_pad(t, p, 0));
+      if (playing && !(this.state[16 + t * 20 + 14] & 1)) this.tum[t].step((p, v) => this.pad(t, p, v), (p) => this.pad(t, p, 0));
+      else this.tum[t].silence((p) => this.pad(t, p, 0));
     }
     const f = new Float32Array(x.memory.buffer, x.w_render(128), 256);
     o[0].set(f.subarray(0, 128));

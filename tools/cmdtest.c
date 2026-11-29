@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MPL-2.0 */
 /* The command layer's own checks (docs/M0-AUDIT.md, M1): make cmd-test.
  *
- *   1. A session is built through the old calls and through raw records, and every command is written down as it
+ *   1. A session is built, and every command is written down as it
  *      goes by. The project is then saved as text.
  *   2. Replay: a fresh engine is given the written-down commands and nothing else. Its project must come out as
  *      the same text, byte for byte, at the same revision.
@@ -17,12 +17,6 @@
 
 #include "cmd.h"
 #include "scenes.h"
-
-char *w_namebuf(void);
-void w_rename(int t);
-void w_clipname(int t, int c);
-void w_mark(int t, int c);
-int w_undo(int redo);
 
 static int failed;
 static void ok(const char *what, int pass, const char *more)
@@ -62,12 +56,10 @@ static void session(void)
     static char sample[24 + 4 * 2000];
     float *pcm = (float *)(void *)(sample + 24);
     int i;
-    scene_everything();                                 /* through the old calls: new project, notes, engines, effects, locks, a scene */
-    snprintf(w_namebuf(), 24, "LOW END");
-    w_rename(1);
-    snprintf(w_namebuf(), 24, "RISER");
-    w_clipname(2, 0);
-    w_mark(0, 0);
+    scene_everything();                                 /* a new project, notes, engines, effects, locks, a scene launched */
+    cmd(FC_TRACK_NAME, 1, -1, -1, -1, 0, 0, 0, 0, "LOW END", 7, 0);
+    cmd(FC_CLIP_NAME, 2, 0, -1, -1, 0, 0, 0, 0, "RISER", 5, 0);
+    C(FC_UNDO_MARK, 0, 0, 0, 0, 0, 0);
     C(FC_KEY, -1, -1, 9, 3, 0, 0);
     C(FC_TEMPO, -1, -1, 0, 0, 0, 97.5f);
     C(FC_MASTER, -1, -1, 0, 0, 0, 0.62f);

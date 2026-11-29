@@ -1,0 +1,138 @@
+// SPDX-License-Identifier: MPL-2.0
+// The page's calls as commands (core/cmd.def, core/cmd.h). The page still says send("w_toggle", t, c, step, pitch);
+// this turns that into the one record the engine takes, whoever carries it: the audio thread in this browser now, a
+// socket to the Move later. The web checks (web/test.mjs) send through the same table.
+//
+// A record's places: track t, clip c, device dv, kit pad, three whole numbers a, b, d and one number v. A place that
+// names nothing holds -1. A few commands also carry a blob of bytes: a name, a project's text, a sound.
+
+const F = (t = -1, c = -1, a = 0, b = 0, d = 0, v = 0, more) => ({ t, c, dv: -1, pad: -1, a, b, d, v, ...more });
+const ascii = (s, cap) => { const n = Math.min(s.length, cap), u = new Uint8Array(n); for (let i = 0; i < n; i++) u[i] = s.charCodeAt(i) & 127; return u; };
+const DV_SEQ = 1, DV_SOUND = 2;
+let X = null;                                           // what the sender knows, while a call is being turned into a record
+
+// name the page uses: [the command, how its arguments fill the record]. x is what the page knows that the engine
+// must not be left to remember: the step chosen for locking (x.lock: { c, step }) and the chosen clip (x.sel).
+export const CALLS = {
+  w_play: ["PLAY", (on) => F(-1, -1, on)],
+  w_launch: ["LAUNCH", (t, c) => F(t, c)],
+  w_scene: ["SCENE", (c) => F(-1, -1, c)],
+  w_stopall: ["STOP_ALL", () => F()],
+  w_pad: ["PAD", (t, pitch, vel) => F(t, -1, pitch, vel)],
+  w_rec: ["RECORD", (on) => F(-1, -1, on)],
+  w_arrmode: ["ARR_MODE", (on) => F(-1, -1, on)],
+  w_arrseek: ["ARR_SEEK", (bar) => F(-1, -1, bar)],
+  w_arrrec: ["ARR_REC", (on) => F(-1, -1, on)],
+  w_bpm: ["TEMPO", (v) => F(-1, -1, 0, 0, 0, v)],
+  w_master: ["MASTER", (v) => F(-1, -1, 0, 0, 0, v)],
+  w_key: ["KEY", (root, scale) => F(-1, -1, root, scale)],
+  w_metro: ["METRONOME", (on) => F(-1, -1, on)],
+  w_arrloop: ["ARR_LOOP", (a, n) => F(-1, -1, a, n)],
+  w_scenename: ["SCENE_NAME", (c, name) => F(-1, -1, c, 0, 0, 0, { blob: ascii(name, 11) })],
+  w_new: ["PROJECT_NEW", () => F()],
+  w_demo: ["PROJECT_DEMO", () => F()],
+  w_load: ["PROJECT_LOAD", (bytes) => F(-1, -1, 0, 0, 0, 0, { blob: bytes })],
+  w_undo: ["UNDO", (redo) => F(-1, -1, redo)],
+  w_mark: ["UNDO_MARK", (t, c) => F(t, c)],
+  w_rename: ["TRACK_NAME", (t, name) => F(t, -1, 0, 0, 0, 0, { blob: ascii(name, 11) })],
+  w_mute: ["TRACK_MUTE", (t, on) => F(t, -1, on)],
+  w_solo: ["TRACK_SOLO", (t, on) => F(t, -1, on)],
+  w_padsel: ["PAD_SELECT", (t, pad) => F(t, -1, pad)],
+  // a value of a device. With a step chosen for locking, a sound value that can be locked becomes a lock on that
+  // step; a clip's own values (the sequencer's speed, feel, length, direction) name the clip they mean
+  w_set: ["PARAM_SET", (t, dv, id, v) => {
+    const x = X, lock = x && x.lock && x.lock.step >= 0 ? x.lock : null;
+    const c = lock ? lock.c : dv === DV_SEQ && x && x.sel && x.sel.t === t ? x.sel.c : -1;
+    return F(t, c, id, lock ? lock.step : -1, 0, v, { dv, lock: !!lock && dv === DV_SOUND });
+  }],
+  w_unlock: ["PARAM_UNLOCK", (t, id, x = X) => x && x.lock && x.lock.step >= 0 ? F(t, x.lock.c, id, x.lock.step) : null],
+  w_engine: ["ENGINE", (t, engine, preset) => F(t, -1, engine, preset)],
+  w_insert: ["INSERT_SET", (t, slot, kind) => F(t, -1, slot, kind)],
+  w_insadd: ["INSERT_ADD", (t, at, kind) => F(t, -1, at, kind)],
+  w_insmove: ["INSERT_MOVE", (t, from, to) => F(t, -1, from, to)],
+  w_power: ["DEVICE_POWER", (t, which, on) => F(t, -1, which, on)],
+  w_seqtype: ["SEQ_TYPE", (t, type) => F(t, -1, type)],
+  w_padsrc: ["PAD_SOURCE", (t, pad, src, preset) => F(t, -1, pad, src, preset)],
+  w_builtin: ["PAD_BUILTIN", (t, slot, which) => F(t, -1, slot, which)],
+  // a sound into a pad: 24 bytes of name, then its frames as 32-bit floats
+  w_sample: ["PAD_SAMPLE", (t, slot, data, name) => {
+    const blob = new Uint8Array(24 + data.byteLength);
+    blob.set(ascii(name || "", 23));
+    blob.set(new Uint8Array(data.buffer, data.byteOffset, data.byteLength), 24);
+    return F(t, -1, slot, 0, 0, 0, { blob });
+  }],
+  w_toggle: ["NOTE_TOGGLE", (t, c, step, pitch) => F(t, c, step, pitch)],
+  w_note: ["NOTE_SET", (t, c, step, pitch, vel, len) => F(t, c, step, pitch, vel, len)],
+  w_trig: ["TRIG_SET", (t, c, step, field, v) => F(t, c, step, field, v)],
+  w_cliplen: ["CLIP_LEN", (t, c, len) => F(t, c, len)],
+  w_clipop: ["CLIP_OP", (t, c, op) => F(t, c, op)],
+  w_clipname: ["CLIP_NAME", (t, c, name) => F(t, c, 0, 0, 0, 0, { blob: ascii(name, 11) })],
+  w_clipcopy: ["CLIP_COPY", (t0, c0, t1, c1) => F(t0, c0, t1, c1)],
+  w_lane: ["LANE_SET", (t, c, lane, field, v) => F(t, c, lane, field, v)],
+  w_fn: ["FN", (t, c, op, i, v) => F(t, c, op, i, v)],
+  w_arrput: ["ARR_PUT", (t, bar, len, clip) => F(t, -1, bar, len, clip)],
+  w_arrdel: ["ARR_DEL", (t, bar) => F(t, -1, bar)],
+  w_arrset: ["ARR_MOVE", (t, at, bar, len) => F(t, -1, at, bar, len)],
+};
+
+// the commands that change a clip's own content: the first of a gesture is a step for undo, the rest go on with it
+const EDITS = new Set(["NOTE_TOGGLE", "NOTE_SET", "TRIG_SET", "CLIP_LEN", "CLIP_NAME", "LANE_SET", "FN", "PARAM_UNLOCK"]);
+export const FLAG_CONT = 1;
+
+// A sender's memory of the gesture in hand: which clips it has already changed. begin() at a press or a key.
+export function gesture() {
+  const seen = new Set();
+  return {
+    begin: () => seen.clear(),
+    // the flags for a record: it goes on with the gesture if this clip was already changed in it
+    flags: (name, k) => {
+      const clipEdit = EDITS.has(name) || (name === "PARAM_SET" && (k.lock || (k.dv === DV_SEQ && k.c >= 0)));
+      if (!clipEdit) return FLAG_CONT;
+      const key = k.t + ":" + k.c;
+      if (seen.has(key)) return FLAG_CONT;
+      seen.add(key);
+      return 0;
+    },
+  };
+}
+
+// what a call becomes: { name, k, blob } or null when there is nothing to send (an unlock with no step chosen)
+export function command(call, args, x) {
+  const def = CALLS[call];
+  if (!def) throw new Error("no command for " + call);
+  X = x || null;
+  const k = def[1](...args);
+  X = null;
+  return k ? { name: def[0], k, blob: k.blob || null } : null;
+}
+
+// the engine's own list (w_cmds: a line a command, "number|NAME"): name to number
+export function opsFrom(text) {
+  const ops = {};
+  for (const line of text.split("\n")) { const [n, name] = line.split("|"); if (name) ops[name] = +n; }
+  return ops;
+}
+
+// the 32 bytes of core/cmd.h's fd_cmd, little-endian, into a view at an offset
+export function pack(view, at, op, flags, seq, k) {
+  view.setUint16(at, op, true); view.setUint16(at + 2, flags, true); view.setUint32(at + 4, seq >>> 0, true);
+  view.setInt16(at + 8, k.t, true); view.setInt16(at + 10, k.c, true); view.setInt16(at + 12, k.dv, true); view.setInt16(at + 14, k.pad, true);
+  view.setInt32(at + 16, k.a | 0, true); view.setInt32(at + 20, k.b | 0, true); view.setInt32(at + 24, k.d | 0, true);
+  view.setFloat32(at + 28, k.v, true);
+}
+
+// A sender over one engine's exports (the audio thread's, or a check's): send(name, k, blob, flags) gives the
+// reply { ok, result, rev, err }.
+export function sender(x) {
+  const ops = opsFrom(cstr(x, x.w_cmds()));
+  let seq = 0;
+  return (name, k, blob, flags = FLAG_CONT) => {
+    const n = blob ? blob.byteLength : 0, bp = n ? x.w_blob(n) : 0;       // may grow the memory: views are made after it
+    if (n) new Uint8Array(x.memory.buffer, bp, n).set(blob);
+    const at = x.w_cmdbuf();
+    pack(new DataView(x.memory.buffer), at, ops[name], flags, ++seq, k);
+    const ok = x.w_cmd(at, bp, n) === 1, r = new DataView(x.memory.buffer, x.w_reply(), 76);
+    return { ok, rev: r.getUint32(4, true), result: r.getInt32(8, true), err: ok ? "" : cstr(x, x.w_reply() + 12) };
+  };
+}
+function cstr(x, p) { const u = new Uint8Array(x.memory.buffer); let s = ""; for (let i = p; u[i]; i++) s += String.fromCharCode(u[i]); return s; }

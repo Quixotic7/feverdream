@@ -13,6 +13,8 @@ make web-test       # the engine tested through the calls the page makes; no bro
 make golden         # the engine's sound against the recording in tests/golden (docs/M0-AUDIT.md 11)
 make golden-wav     # the same three scenes as WAV files in build/golden, to listen to
 make bench          # how long each block of sound takes to make on this machine
+make cmd-test       # the command layer: replay, nothing hidden, refusals
+make check          # every check above, one after another
 ```
 
 `make web` needs `emcc` (Emscripten) on the path. The page itself has no dependencies and no build step.
@@ -24,7 +26,9 @@ Address options: `?vol=0` starts silent; `?fresh` starts from the demo and keeps
 | Part | File | What it does |
 |---|---|---|
 | The engine | `web/fd.wasm`, from `core/*.c` and `plat/web/web.c` | The model, the sound and the sequencer. It imports nothing, so it runs inside the audio thread. |
-| The shim | `plat/web/web.c` | The calls the page makes (`w_...`), and the demo project. |
+| The command layer | `core/cmd.def`, `core/cmd.c` | Every change to the project is one of these commands: a 32-byte record, answered with the new revision or a refusal in words. |
+| The shim | `plat/web/web.c` | Takes a command record from the page (`w_cmd`), and holds what the page reads back to draw from (`w_state`, `w_steps` and the rest). |
+| The page's commands | `web/js/cmds.js` | Turns each thing the page does into a command record. The web checks send through the same table. |
 | The audio thread | `web/js/worklet.js` | Runs the engine in blocks of 128, takes the page's commands between blocks, and about thirty times a second sends back what the page draws from. The Tumble sequencer lives here. |
 | The page | `web/js/main.js` | One canvas, drawn whole every frame. Every control registers the rectangle it was drawn in, so the picture and the controls cannot disagree. |
 | The server | `web/server.mjs` | Static files; with `--lan`, HTTPS for the local network, because a browser only allows the audio thread on a secure page. |

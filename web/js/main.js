@@ -3,6 +3,7 @@
 // the window: each dot is two points across where there is room, and never fewer than 640 x 400 dots. Every control registers the rectangle it was drawn in (hit), so the picture and the controls cannot
 // disagree. The sound, the sequencer and the project live in fd.wasm (js/worklet.js).
 import { FONT5 } from "./font5.js";
+import { command, gesture, sender } from "./cmds.js";
 
 let W = 640, H = 400, FW = 640, OX = 0;     // H and the full width in dots; W is the width of the part being drawn, which starts OX from the left
 // The look: a dark page, soft white type, thin lines, and a bright colour for each track and each kind of thing.
@@ -147,9 +148,15 @@ function button(x, y, w, h, label, on, o, c = INK) {
 }
 // commands that change nothing worth keeping: playing, choosing, listening
 const QUIET = new Set(["w_play", "w_pad", "w_padsel", "w_launch", "w_scene", "w_stopall", "w_arrseek", "w_arrmode", "w_mark", "w_lockstep", "w_rec"]);
+const gest = gesture();                                 // which clips the press or key in hand has already changed: the first change of each is a step for undo
 const send = (f, ...a) => {
   if (!node) return;
-  node.port.postMessage({ f, a });
+  if (f === "w_lockstep") { node.port.postMessage({ lock: { c: a[0], step: a[1] } }); return; }     // only which step's values the engine shows: the lock itself rides in each command
+  if (f === "w_mark") { gest.begin(); return; }
+  const m = command(f, a, { lock: { c: sel.c, step: lockStep }, sel });        // the call as a command (js/cmds.js): what it means is all in the record
+  if (!m) return;
+  const { t, c, dv, pad, a: ka, b, d, v } = m.k;
+  node.port.postMessage({ name: m.name, k: { t, c, dv, pad, a: ka, b, d, v }, blob: m.blob, flags: gest.flags(m.name, m.k) }, m.blob ? [m.blob.buffer] : []);
   if (QUIET.has(f)) return;
   dirty = true;                                         // kept in this browser a moment later
   if (f === "w_builtin" || f === "w_padsrc") dropSample(a[0], a[1]);     // the pad holds something else now: its sound file is let go
@@ -218,6 +225,7 @@ async function run() {
     node.port.onmessage = (e) => {
       if (!e.data.state) {
         if (e.data.names) names = e.data.names;
+        if (e.data.refused) say(String(e.data.refused).toUpperCase() + ".");       // the engine said no, and why
         if (e.data.project) gotProject(e.data.project, e.data.why);
         if (e.data.loaded !== undefined) {
           const back = e.data.why === "restore";
@@ -258,7 +266,7 @@ async function run() {
         for (const q of smp || []) {
           userSamples.set(q.t + ":" + q.slot, q);
           const data = new Float32Array(q.data);
-          node.port.postMessage({ sample: { t: q.t, slot: q.slot, data, name: q.name } }, [data.buffer]);
+          send("w_sample", q.t, q.slot, data, q.name);
         }
       }
     }
@@ -312,28 +320,19 @@ async function exportWav(bytes) {
     say("RENDERING THE SONG...");
     const x = new WebAssembly.Instance(new WebAssembly.Module(await (await fetch("./fd.wasm")).arrayBuffer()), {}).exports;
     x._initialize(); x.w_init();
-    const ptr = x.w_alloc((bytes.length >> 2) + 2);
-    new Uint8Array(x.memory.buffer, ptr, bytes.length).set(bytes);
-    if (!x.w_load(ptr, bytes.length)) throw new Error("THE PROJECT WOULD NOT LOAD");
-    for (const q of userSamples.values()) {
-      const p2 = x.w_alloc(q.data.length);
-      if (!p2) continue;
-      new Float32Array(x.memory.buffer, p2, q.data.length).set(q.data);
-      const nb = new Uint8Array(x.memory.buffer, x.w_namebuf(), 24);
-      nb.fill(0);
-      for (let i = 0; i < 23 && i < q.name.length; i++) nb[i] = q.name.charCodeAt(i) & 127;
-      x.w_sample(q.t, q.slot, p2, q.data.length);
-    }
+    const tx = sender(x), run = (f, ...a) => { const m = command(f, a); return tx(m.name, m.k, m.blob); };       // a second engine, given the same commands
+    if (!run("w_load", bytes).ok) throw new Error("THE PROJECT WOULD NOT LOAD");
+    for (const q of userSamples.values()) run("w_sample", q.t, q.slot, new Float32Array(q.data), q.name);
     const a = new Uint8Array(x.memory.buffer, x.w_arr(), x.w_arrlen());
     let o = 0, end = 0;
     for (let t = 0; t < 8; t++) { const n = a[o++]; for (let i = 0; i < n; i++, o += 5) end = Math.max(end, (a[o] | a[o + 1] << 8) + (a[o + 2] | a[o + 3] << 8)); }
     const st = new Float32Array(x.memory.buffer, x.w_state(), 176), bpm = st[1] || 120, bars = end || 8;
-    if (st[7] < 0.05) x.w_master(0.8);                  // the volume was down for listening; the file is not silent for it
-    if (end) { x.w_arrloop(0, 0); x.w_arrseek(0); x.w_arrmode(1); x.w_play(1); }
-    else { let any = false; for (let t = 0; t < 8; t++) { const c = tr(t).clip; if (c >= 0) { x.w_launch(t, c); any = true; } } if (!any) x.w_play(1); }
+    if (st[7] < 0.05) run("w_master", 0.8);             // the volume was down for listening; the file is not silent for it
+    if (end) { run("w_arrloop", 0, 0); run("w_arrseek", 0); run("w_arrmode", 1); run("w_play", 1); }
+    else { let any = false; for (let t = 0; t < 8; t++) { const c = tr(t).clip; if (c >= 0) { run("w_launch", t, c); any = true; } } if (!any) run("w_play", 1); }
     const main = Math.ceil(bars * 240 / bpm * 44100 / 128), total = main + Math.ceil(44100 * 3 / 128), L = new Float32Array(total * 128), R = new Float32Array(total * 128);
     for (let i = 0; i < total; i++) {
-      if (i === main) x.w_play(0);                      // the last notes and the echoes ring out
+      if (i === main) run("w_play", 0);                 // the last notes and the echoes ring out
       const f = new Float32Array(x.memory.buffer, x.w_render(128), 256);
       L.set(f.subarray(0, 128), i * 128); R.set(f.subarray(128, 256), i * 128);
       if (i % 500 === 499) { say("RENDERING THE SONG... " + Math.round(i / total * 100) + " PERCENT"); await new Promise((r) => setTimeout(r, 0)); }
@@ -625,9 +624,9 @@ function renameEnd(ok) {
   if (!edit) return;
   const e = edit, t = e.t, name = nameIn.value.toUpperCase().replace(/[^ -~]/g, "").replace(/\|/g, "").trim().slice(0, 11);
   edit = null;
-  if (ok && e.scene !== undefined) { snames[e.scene] = name; node.port.postMessage({ rename: { scene: e.scene, name } }); dirty = true; say(name ? "SCENE " + (e.scene + 1) + " IS NOW " + name : "SCENE " + (e.scene + 1) + " HAS NO NAME"); }
-  else if (ok && e.clip !== undefined) { (cnames[t] = cnames[t] || [])[e.clip] = name; node.port.postMessage({ rename: { t, clip: e.clip, name } }); dirty = true; say(name ? "CLIP " + (e.clip + 1) + " OF " + (names[t] || "") + " IS NOW " + name : "THE CLIP HAS NO NAME"); }
-  else if (ok && name && name !== names[t]) { names[t] = name; node.port.postMessage({ rename: { t, name } }); dirty = true; say("TRACK " + (t + 1) + " IS NOW " + name); }
+  if (ok && e.scene !== undefined) { snames[e.scene] = name; send("w_scenename", e.scene, name); say(name ? "SCENE " + (e.scene + 1) + " IS NOW " + name : "SCENE " + (e.scene + 1) + " HAS NO NAME"); }
+  else if (ok && e.clip !== undefined) { (cnames[t] = cnames[t] || [])[e.clip] = name; send("w_clipname", t, e.clip, name); say(name ? "CLIP " + (e.clip + 1) + " OF " + (names[t] || "") + " IS NOW " + name : "THE CLIP HAS NO NAME"); }
+  else if (ok && name && name !== names[t]) { names[t] = name; send("w_rename", t, name); say("TRACK " + (t + 1) + " IS NOW " + name); }
   cv.focus();
 }
 function nameClip() { const t = sel.t, c = sel.c; if (!arrange && c < NROW) rename(t, Math.min(t * CW, W - 88), SY + HEAD + c * ROW + ((ROW - HEAD) >> 1), { clip: c }); else rename(t, 0, TABY + TABH + 2, { clip: c }); }
@@ -1911,6 +1910,7 @@ const under = (p, f) => [...hits].reverse().find((r) => f(r) && p.x >= r.x && p.
 let lastClick = { key: "", t: 0 };
 cv.addEventListener("pointerdown", (e) => {
   cv.focus();
+  gest.begin();
   const p = at(e);
   mouse = p;
   draw(now);                                            // so the press lands on what is there now, not on the last frame's picture
@@ -1977,7 +1977,7 @@ async function loadFile(file) {
     const slot = T.type === 2 ? Math.max(0, Math.min(15, lastPitch - 36)) : 0, name = file.name.replace(/\.[^.]+$/, "").toUpperCase().replace(/[^ -~]/g, "").slice(0, 23);
     userSamples.set(sel.t + ":" + slot, { t: sel.t, slot, name, data: data.slice() });
     keepSamples(); dirty = true;
-    node.port.postMessage({ sample: { t: sel.t, slot, data, name } }, [data.buffer]);
+    send("w_sample", sel.t, slot, data, name);
     say("LOADED " + name + (T.type === 2 ? " INTO PAD " + (slot + 1) : ""));
   } catch (err) { say("COULD NOT READ " + file.name.toUpperCase().slice(0, 40)); }
 }
@@ -1986,6 +1986,7 @@ addEventListener("dragover", (e) => e.preventDefault());
 addEventListener("drop", (e) => { e.preventDefault(); loadFile(e.dataTransfer.files[0]); });
 const KEYS = "awsedftgyhujk";
 addEventListener("keydown", (e) => {
+  gest.begin();
   if ((e.metaKey || e.ctrlKey) && S && view === "main") {       // Command or Control: undo, redo, save
     const k = e.key.toLowerCase();
     if (k === "z") { e.preventDefault(); send("w_undo", e.shiftKey ? 1 : 0); say(e.shiftKey ? "REDO" : "UNDO"); }
