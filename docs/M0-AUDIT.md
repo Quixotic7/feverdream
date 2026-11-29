@@ -33,7 +33,8 @@ How to read the status words used throughout:
    thread. The mutex is held while the whole project (935 KB) is copied for each autosave.
 8. The Move build was last packaged on 25 November. Everything added since through the browser work (four-effect
    chain, compressor, EQ, lanes, live functions, arrangement) has compiled for the simulator and never run on the
-   unit. **How much of the current engine one Move core can carry is unmeasured.**
+   unit as an instrument. How much of the current engine one Move core can carry was unmeasured when this was
+   written; section 11 has the first measurement.
 
 The existing `docs/ARCHITECTURE.md` (draft 6) already asks for most of what the spec asks: device instance ids,
 lock-free queues, a module interface, sequencers that write one event stream, a web process with a remote
@@ -456,3 +457,62 @@ sequencers; what a sequencer means on an audio track; what happens when a sequen
 propose: at the next bar, with all notes ended); polyphony and voice priorities; pre or post fader as the send
 default (I propose post); route locks; feedback loops; which third-party DSP to reuse and its licences; Live
 import and export; the repository's own licence.
+
+## 11. M0b results: the safety net (29 November 2026)
+
+Built on the branch `engine-rework`, on top of a commit of the whole tree as it stood.
+
+**The recorded-render check.** `make golden` plays three scenes through the engine, by the page's own calls, and
+compares each with a recording in `tests/golden`. A scene's recording is its outline: for every 2048 frames, the
+level of each side, the peak and the number of zero crossings. A window fails if a level is more than 0.05% off.
+
+| Scene | What it is |
+|---|---|
+| `demo` | The demo's arrangement: twelve bars, then four of tail |
+| `everything` | All eight tracks, every engine, four effects a track, all three sends, locks and ratchets |
+| `tail` | `everything` for two bars, then stopped: releases and effect tails |
+
+What was tried against it:
+
+| Change | Result |
+|---|---|
+| The same code built without optimisation | Passes, identical |
+| The same code built by the Move's compiler (gcc, aarch64 Linux) | Passes, at most 0.01% off: one recording serves both |
+| Insert filter's top frequency 18000 to 17000 Hz | Fails: 316 of 323 windows of `everything` |
+| Insert filter's resonance factor 1.94 to 1.90 | Fails: 197 of 323 windows |
+| Delay's tone range 18000 to 16000 Hz | Fails, in `tail` only: 53 of 301 windows |
+| Built with `-ffast-math` | Fails (up to 0.56% off). The recording stands for the ordinary build flags |
+
+Its limits: it compares outlines, not samples, so a change that keeps every window's level, peak and crossings
+would pass. It does not cover the Move's own interface (`make test` does) or the page. `make golden-wav` writes
+the three scenes as WAV files into `build/golden`, which is the quickest way to hear what the engine plays.
+`make golden-update` re-records, and is only for a change that was meant to change the sound.
+
+**The block-time benchmark.** `make bench` times every 128-frame block of the same scenes on this machine.
+`make bench-move` builds it for the Move and `scripts/bench-move.sh` runs it there. A block lasts 2902
+microseconds; the figures are microseconds a block.
+
+On the Move, 29 November, 20 seconds a scene, with Ableton's own software still running (load 3.5 on four
+cores) and at ordinary priority:
+
+| Scene | Median | 99th percentile | Longest | Median as a share of a block | Blocks over 70% | Over 100% |
+|---|---|---|---|---|---|---|
+| `demo` | 126 | 757 | 4310 | 4% | 4 of 6546 | 1 |
+| `everything` | 747 | 1590 | 2835 | 26% | 50 of 6546 | 0 |
+| `tail` | 321 | 1310 | 2427 | 11% | 9 of 4479 | 0 |
+
+On the development Mac the same scenes take 9, 49 and 27 microseconds at the median: the Move is about fifteen
+times slower for this code.
+
+How to read it:
+
+- The median is the engine's own cost. The heaviest honest session takes about a quarter of one core.
+- The 99th percentile and the longest block include the Move's other software taking the processor away,
+  because the benchmark ran beside it at ordinary priority. On the Mac, where nothing competes, the 99th
+  percentile is 1.4 times the median and the longest block about twice it; by that ratio the engine's own 99th
+  percentile on the Move would be near 1050 microseconds, 36% of a block. That is an estimate, not a measurement.
+- So eight tracks with four effects each fit in one core with room to spare, as far as the arithmetic goes. Not
+  yet measured: the real host at real-time priority on its own core, with the SPI transfer and the screen. That
+  is M2a's job, and it is the figure the 70% gate applies to.
+- Asking the processor to flush tiny numbers to zero made no clear difference on the Move; the tail scene costs
+  the same either way.

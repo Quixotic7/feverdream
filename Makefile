@@ -4,6 +4,8 @@
 #   make test       every script in tests/ through the simulator (pictures into build/shots)
 #   make move       build/move/feverdream-host and feverdream-heal for the Move (aarch64, in Docker)
 #   make package    dist/feverdream-module.tar.gz, what Schwung Manager installs
+#   make golden     the engine's sound against the recording in tests/golden (make golden-update re-records)
+#   make bench      how long a block of sound takes here (make bench-move builds the same for the Move)
 TARGET ?= sim
 B := build/$(TARGET)
 CC ?= cc
@@ -16,7 +18,7 @@ LIBS := -lm -lpthread $(if $(filter move,$(TARGET)),-lrt -static,)
 OBJ := $(addprefix $(B)/,$(notdir $(CORE_SRC:.c=.o) $(PLAT_SRC:.c=.o)))
 vpath %.c core plat/move plat/sim
 
-.PHONY: sim test move package clean web serve serve-lan web-test
+.PHONY: sim test move package clean web serve serve-lan web-test golden golden-update golden-wav bench bench-move
 sim:
 	$(MAKE) TARGET=sim build/sim/fd-sim
 
@@ -62,3 +64,37 @@ serve-lan: web
 # the engine the page runs, tested through the calls the page makes: no browser, no sound
 web-test: web
 	node web/test.mjs
+
+# ---- the safety net (docs/M0-AUDIT.md, M0b): the engine as the page runs it, built for this machine and played
+# through the page's own calls. No browser, no sound card.
+ENGINE_SRC := plat/web/web.c core/model.c core/devices.c core/dsp.c core/synths.c core/fx.c core/seq.c core/store.c
+TOOL_CC = $(CC) -O2 -std=gnu11 -Wall -Wextra -DFD_NO_FS -Icore -Itools
+
+build/tools/fd-golden: tools/golden.c tools/scenes.h $(ENGINE_SRC) $(wildcard core/*.h)
+	@mkdir -p build/tools
+	$(TOOL_CC) -o $@ tools/golden.c $(ENGINE_SRC) -lm
+build/tools/fd-bench: tools/bench.c tools/scenes.h $(ENGINE_SRC) $(wildcard core/*.h)
+	@mkdir -p build/tools
+	$(TOOL_CC) -o $@ tools/bench.c $(ENGINE_SRC) -lm
+
+# the sound against its recording: fails when a window's level, peak or zero crossings have moved
+golden: build/tools/fd-golden
+	@build/tools/fd-golden check tests/golden
+# only after a change that was MEANT to change the sound, and after listening to it (make golden-wav)
+golden-update: build/tools/fd-golden
+	@mkdir -p tests/golden
+	@build/tools/fd-golden write tests/golden
+golden-wav: build/tools/fd-golden
+	@mkdir -p build/golden
+	@build/tools/fd-golden wav build/golden
+
+# how long each block of 128 frames takes to make, against the 2902 microseconds it lasts
+bench: build/tools/fd-bench
+	@build/tools/fd-bench
+# the same for the Move (aarch64, static): copy build/move/fd-bench to the unit and run it there
+build/move/fd-bench: tools/bench.c tools/scenes.h $(ENGINE_SRC) $(wildcard core/*.h)
+	@mkdir -p build/move
+	$(TOOL_CC) -static -o $@ tools/bench.c $(ENGINE_SRC) -lm
+bench-move:
+	docker build -q -t $(DOCKER_IMAGE) docker
+	docker run --rm -v "$(abspath .)":/w -w /w $(DOCKER_IMAGE) make CC=aarch64-linux-gnu-gcc build/move/fd-bench

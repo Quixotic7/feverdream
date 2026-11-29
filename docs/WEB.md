@@ -10,6 +10,9 @@ built and what it does not do yet. How the Move is played is in [DESIGN.md](DESI
 make serve          # build web/fd.wasm, then serve the page at http://localhost:7730/
 make serve-lan      # the same, and to the local network over HTTPS on port 7731
 make web-test       # the engine tested through the calls the page makes; no browser, no sound
+make golden         # the engine's sound against the recording in tests/golden (docs/M0-AUDIT.md 11)
+make golden-wav     # the same three scenes as WAV files in build/golden, to listen to
+make bench          # how long each block of sound takes to make on this machine
 ```
 
 `make web` needs `emcc` (Emscripten) on the path. The page itself has no dependencies and no build step.
