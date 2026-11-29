@@ -1,0 +1,235 @@
+/* SPDX-License-Identifier: MPL-2.0 */
+/* What a client is shown that is not the project itself (the project goes to it as its file's text and then as
+ * deltas: cmd.h, store.c). Here are the things that move, which only the engine knows: the clock, playheads and
+ * meters (w_state), scopes, the newest voice's envelope, a compressor's grip, a sample's outline; and, until devices
+ * are instances a client can describe for itself (M2b), the chosen track's device values as words (w_params,
+ * w_sound). The browser shim exports these to the page; a host with a socket sends them as telemetry. Whoever calls
+ * them holds the engine still meanwhile: each answers into a buffer of its own that the next call overwrites. */
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "cmd.h"
+#include "core.h"
+#include "view.h"
+
+#define EXPORT FD_EXPORT
+#define TS 20                   /* numbers a track in w_state */
+static float g_state[16 + FD_NT * TS];
+static char w_txt[2048];
+
+/* The step chosen for locking, or -1. While one is chosen, setting a sound parameter that can be locked writes a lock
+ * on that step of that clip instead of moving the track's own value, and w_params shows the step's values. */
+static int g_lclip, g_lstep = -1;
+EXPORT void w_lockstep(int c, int step) { g_lclip = c & (FD_NC - 1), g_lstep = step; }
+
+static int lockable(int t, int dv, int id)
+{
+    const fd_dev *d = dev_of(t, dv);
+    const fd_param *p = d ? dev_param(d, id) : 0;
+    return dv == DV_SOUND && g_lstep >= 0 && p && (p->flags & PF_LOCK);
+}
+
+EXPORT float w_get(int t, int dv, int id) { return dev_get(t, dv, id); }
+
+/* a step of a clip, on or off for one pitch */
+
+/* the transport and every track, as numbers the page reads back */
+EXPORT float *w_state(void)
+{
+    float *s = g_state;
+    const int64_t tk = Q.tick < 0 ? 0 : Q.tick;        /* before the first step the clock is a tick short of zero */
+    int t, c;
+    s[0] = (float)Q.playing, s[1] = P.bpm, s[2] = (float)(tk / FD_BAR), s[3] = (float)(tk % FD_BAR / (4 * FD_STEP)),
+    s[4] = (float)(tk % (4 * FD_STEP) / FD_STEP), s[5] = d_meter(FD_NT), s[6] = (float)d_voices(), s[7] = P.master;
+    s[13] = P.root, s[14] = P.scale, s[15] = 0;
+    for (c = 0; c < 12; c++)                            /* which of the twelve notes the key holds */
+        s[15] += (float)(m_in_scale(60 + c) ? 1 << c : 0);
+    s[8] = (float)(Q.arr + 2 * Q.rec + 4 * (P.metro ? 1 : 0) + 8 * Q.arec), s[9] = (float)Q.abar, s[10] = P.loop_a, s[11] = P.loop_n, s[12] = q_arr_frac();
+    for (t = 0; t < FD_NT; t++) {
+        float *o = s + 16 + t * TS;
+        int used = 0;
+        for (c = 0; c < FD_NC; c++)
+            used |= (P.t[t].clip[c].used && !m_clip_empty(&P.t[t].clip[c])) << c;
+        o[0] = P.t[t].type, o[1] = Q.tr[t].clip, o[2] = Q.tr[t].queued, o[3] = (float)q_step(t), o[4] = d_meter(t),
+        o[5] = (float)used, o[6] = P.t[t].mute, o[7] = P.t[t].level, o[8] = P.t[t].engine, o[9] = P.t[t].preset,
+        o[10] = P.t[t].ins[0], o[11] = P.t[t].ins[1], o[12] = P.t[t].ins[2], o[13] = P.t[t].ins[3], o[14] = P.t[t].off, o[15] = P.t[t].solo,
+        o[16] = P.t[t].pan, o[17] = P.t[t].send[0], o[18] = P.t[t].send[1], o[19] = P.t[t].send[2];
+    }
+    return g_state;
+}
+
+
+
+/* a device's parameters as lines of "id|label|0..1|value unit|kind|min|max|lock" (lock: 0 cannot be locked, 1 can, 2 is locked on the chosen step): the page draws from these */
+EXPORT const char *w_params(int t, int dv)
+{
+    const fd_dev *d = dev_of(t, dv);
+    int i, at = 0;
+    w_txt[0] = 0;
+    for (i = 0; d && i < d->npar && at < (int)sizeof w_txt - 80; i++) {
+        char num[24], unit[12], spoken[64];
+        const fd_lock *lk = lockable(t, dv, d->par[i].id) ? m_lock_get(&P.t[t].clip[g_lclip], g_lstep, d->par[i].id) : 0;
+        const float v = lk ? lk->v : dev_get(t, dv, d->par[i].id);
+        par_text(&d->par[i], v, num, unit, spoken);
+        at += snprintf(w_txt + at, sizeof w_txt - (size_t)at, "%d|%s|%.4f|%s %s|%d|%g|%g|%d\n", d->par[i].id, d->par[i].label,
+                       (double)par_norm(&d->par[i], v), num, unit, d->par[i].kind, (double)d->par[i].min, (double)d->par[i].max,
+                       lk ? 2 : (d->par[i].flags & PF_LOCK) ? 1 : 0);
+    }
+    return w_txt;
+}
+
+/* one field of one step's trig: 0 chance (1..100), 1 condition, 2 ratchet (1..8), 3 function, 4 amount (-32..32) */
+/* what the functions and the conditions are called: a line of each, the names parted by "|" */
+EXPORT const char *w_trignames(void)
+{
+    const fd_dev *d = dev_of(0, DV_SEQ);
+    const fd_param *p = d ? dev_param(d, TG_COND) : 0;
+    int i, at = 0;
+    for (i = 0; i < FN_N; i++)
+        at += snprintf(w_txt + at, sizeof w_txt - (size_t)at, "%s%s", i ? "|" : "", FD_FUNC_NAME[i]);
+    at += snprintf(w_txt + at, sizeof w_txt - (size_t)at, "\n");
+    for (i = 0; i < FD_NCOND && p; i++) {
+        char num[24], unit[12], spoken[64];
+        par_text(p, (float)i, num, unit, spoken);
+        at += snprintf(w_txt + at, sizeof w_txt - (size_t)at, "%s%s", i ? "|" : "", num);
+    }
+    return w_txt;
+}
+/* a sample from the page: w_alloc a buffer, fill it, write the name at w_namebuf, then w_sample */
+/* what a track's sound is called, and for a kit each pad: "ENGINE|PRESET" then sixteen lines of "src|name" */
+EXPORT const char *w_sound(int t)
+{
+    const fd_track *k = &P.t[t];
+    int i, at;
+    if (k->type == TY_SYNTH)
+        at = snprintf(w_txt, sizeof w_txt, "%s|%s\n", FD_ENGINE_NAME[k->engine % EN_N], m_preset_name(k->engine, k->preset));
+    else
+        at = snprintf(w_txt, sizeof w_txt, "%s|%s\n", k->type == TY_KIT ? "KIT" : "SAMPLER", d_sample_name(t, 0));
+    for (i = 0; i < 16 && k->type == TY_KIT; i++) {
+        const int pre = !strncmp(k->slot[i].path, "drum:", 5) ? atoi(k->slot[i].path + 5) : 0;
+        at += snprintf(w_txt + at, sizeof w_txt - (size_t)at, "%d|%s\n", k->slot[i].src,
+                       k->slot[i].src == SRC_DRUM ? m_drum_preset_name(pre) : d_sample_name(t, i));
+    }
+    return w_txt;
+}
+
+/* for the pictures: a track's scope (FD_NT: the master's), the sub synth's newest voice, a sample's outline */
+static float g_scopebuf[FD_SCOPE], g_live[6];
+static uint8_t g_wave[4 + 128];
+EXPORT float *w_scope(int t) { d_scope(t < 0 || t > FD_NT ? FD_NT : t, g_scopebuf); return g_scopebuf; }
+EXPORT float *w_live(int t)
+{
+    float fl = 0, al = 0;
+    const int fs = d_env(t, 0, &fl), as = d_env(t, 1, &al);
+    g_live[0] = fs >= 0 ? d_live(t, SY_CUT) : 0, g_live[1] = (float)fs, g_live[2] = fl, g_live[3] = (float)as, g_live[4] = al, g_live[5] = x_gain();
+    return g_live;
+}
+EXPORT uint8_t *w_wave(int t)
+{
+    const int slot = P.t[t].type == TY_KIT ? P.t[t].pad_sel & 15 : 0, n = d_sample_frames(t, slot);
+    int i;
+    g_wave[0] = (uint8_t)n, g_wave[1] = (uint8_t)(n >> 8), g_wave[2] = (uint8_t)(n >> 16), g_wave[3] = (uint8_t)(n >> 24);
+    for (i = 0; i < 128; i++) {
+        const float pk = d_sample_peak(t, slot, i, 128);
+        g_wave[4 + i] = (uint8_t)(pk >= 1 ? 255 : pk * 255.0f);
+    }
+    return g_wave;
+}
+
+/* every command, a line each: "number|NAME" (core/cmd.def) */
+EXPORT const char *w_cmds(void)
+{
+    int i, at = 0;
+    for (i = 0; i < FC_END; i++)
+        if (fd_cmd_name(i))
+            at += snprintf(w_txt + at, sizeof w_txt - (size_t)at, "%d|%s\n", i, fd_cmd_name(i));
+    return w_txt;
+}
+
+
+/* ------------------------------------------------------------------ for the page's clip editor, browser and names */
+/* a track's name, from w_namebuf: at most eleven characters */
+
+
+/* a note of a clip, found by its step and pitch: a new velocity, a new length in steps, or both; under 0 leaves one
+ * as it is. pitch under 0: every note on the step, which is how a velocity lane sets a step */
+
+/* a clip's length in steps: its pages grow to hold it, and notes past the end stay where they are, unheard */
+
+/* one of the built-in samples into a sampler or a kit's pad: 0 to 15 the kit's sounds, 16 the sampler's own */
+
+/* move or resize the item that covers a bar: taken out, then laid down again at its new place */
+
+/* ------------------------------------------------------------------ a kit's lanes, for the page's lane editor */
+/* which sequencer plays a track: 0 STEP, 1 LANES (the page's third, TUMBLE, lives in its audio thread: the clips rest) */
+/* a clip's sixteen lanes, eight bytes each: its length, speed and direction as they play, whether each is its own
+ * (bits 1, 2, 4), its playhead's step + 1 (0: not playing), what its pad holds (0 a sample, 1 a drum synth), and the
+ * pitch its pad plays: a drum synth's own note, or a sample's tuning in semitones + 64 */
+static uint8_t g_lanes[FD_NLANE * 8];
+EXPORT uint8_t *w_lanes(int t, int c)
+{
+    const fd_track *k = &P.t[t & (FD_NT - 1)];
+    const fd_clip *cl = &k->clip[c & (FD_NC - 1)];
+    int l;
+    for (l = 0; l < FD_NLANE; l++) {
+        uint8_t *o = g_lanes + l * 8;
+        const fd_lane *q = &cl->lane[l];
+        const int step = Q.tr[t].clip == c ? q_lane_step(t, l) : -1;
+        o[0] = (uint8_t)m_lane_len(cl, l), o[1] = (uint8_t)m_lane_speed(cl, l), o[2] = (uint8_t)m_lane_dir(cl, l);
+        o[3] = (uint8_t)((q->len ? 1 : 0) | (q->speed ? 2 : 0) | (q->dir ? 4 : 0));
+        o[4] = (uint8_t)(step < 0 || step > 254 ? 0 : step + 1), o[5] = k->slot[l].src;
+        o[6] = k->slot[l].src == SRC_DRUM ? (uint8_t)(k->slot[l].d[DR_PITCH] + 0.5f) : (uint8_t)(64 + (int)floorf((k->slot[l].p[SM_TUNE] - 0.5f) * 48.0f + 0.5f));
+        o[7] = 0;
+    }
+    return g_lanes;
+}
+/* one thing about a lane: 0 its length (0: the clip's), 1 its speed (-1: the clip's), 2 its direction (-1: the clip's),
+ * 3 its hits, spread evenly over its length, 4 the pitch its pad plays (a drum synth's note, a sample's semitones) */
+
+/* ------------------------------------------------------------------ a clip's live functions, for the page */
+/* what there is to choose from: a line a kind, "NAME|LABEL|min|max" */
+EXPORT const char *w_fninfo(void)
+{
+    int i, at = 0;
+    for (i = 0; i < LF_N; i++)
+        at += snprintf(w_txt + at, sizeof w_txt - (size_t)at, "%s|%s|%d|%d\n", FD_LF[i].name, FD_LF[i].label, FD_LF[i].min, FD_LF[i].max);
+    return w_txt;
+}
+/* change the chain: op 0 add a kind (v) at the end, 1 take out the one at i, 2 move i to v, 3 its amount, 4 its power,
+ * 5 make it another kind, with that kind's usual amount */
+
+/* a project file's text, in a buffer from w_alloc: 1 it is now the project, 0 it was not one and nothing changed */
+
+/* Undo is the core's: a clip as it was. w_mark is called before an edit begins (a press in the clip's part of the
+ * page); it keeps the clip only if it has changed since the last time it was kept, so a press that changes nothing
+ * leaves no step to undo. */
+/* the whole clip: 0 emptied, 1 doubled (its steps again after themselves) */
+EXPORT const char *w_keynames(void)
+{
+    int i, at = 0;
+    for (i = 0; i < 12; i++)
+        at += snprintf(w_txt + at, sizeof w_txt - (size_t)at, "%s%s", i ? "|" : "", FD_NOTE_NAME[i]);
+    at += snprintf(w_txt + at, sizeof w_txt - (size_t)at, "\n");
+    for (i = 0; i < FD_NSCALE; i++)
+        at += snprintf(w_txt + at, sizeof w_txt - (size_t)at, "%s%s", i ? "|" : "", FD_SCALE_NAME[i]);
+    return w_txt;
+}
+EXPORT int w_seqof(int t) { return t >= 0 && t < FD_NT ? P.t[t].seq : 0; }
+
+/* the demo project again, and the metronome */
+
+/* what each of a track's compressors is letting through now, for their pictures: four numbers, 1 where there is none */
+static float g_insgr[FD_NINS];
+EXPORT float *w_insgr(int t)
+{
+    int i;
+    for (i = 0; i < FD_NINS; i++)
+        g_insgr[i] = x_insert_gain(t & (FD_NT - 1), i);
+    return g_insgr;
+}
+
+/* one clip into another slot, which it replaces (kept for undo first) */
+
+/* write what the session plays into the arrangement, from the bar the arrangement is on */

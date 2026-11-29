@@ -20,7 +20,7 @@ LIBS := -lm -lpthread $(if $(filter move,$(TARGET)),-lrt -static,)
 OBJ := $(addprefix $(B)/,$(notdir $(CORE_SRC:.c=.o) $(PLAT_SRC:.c=.o)))
 vpath %.c core plat/move plat/sim
 
-.PHONY: sim test move package clean web serve serve-lan web-test golden golden-update golden-wav bench bench-move cmd-test check
+.PHONY: sim test move package clean web serve serve-lan web-test golden golden-update golden-wav bench bench-move cmd-test check host host-test
 sim:
 	$(MAKE) TARGET=sim build/sim/fd-sim
 
@@ -69,7 +69,7 @@ web-test: web
 
 # ---- the safety net (docs/M0-AUDIT.md, M0b): the engine as the page runs it, built for this machine and played
 # through the page's own calls. No browser, no sound card.
-ENGINE_SRC := plat/web/web.c core/cmd.c core/demo.c core/model.c core/devices.c core/dsp.c core/synths.c core/fx.c core/seq.c core/store.c
+ENGINE_SRC := plat/web/web.c core/cmd.c core/view.c core/demo.c core/model.c core/devices.c core/dsp.c core/synths.c core/fx.c core/seq.c core/store.c
 TOOL_CC = $(CC) -O2 -std=gnu11 -Wall -Wextra -DFD_NO_FS -Icore -Itools
 
 build/tools/fd-golden: tools/golden.c tools/scenes.h $(ENGINE_SRC) $(wildcard core/*.h)
@@ -108,5 +108,17 @@ bench-move:
 	docker build -q -t $(DOCKER_IMAGE) docker
 	docker run --rm -v "$(abspath .)":/w -w /w $(DOCKER_IMAGE) make CC=aarch64-linux-gnu-gcc build/move/fd-bench
 
+# ---- the engine behind a socket (docs/M0-AUDIT.md 5.9, M2a): the same engine, headless, with the server the Move uses
+HOST_SRC := tools/host.c plat/net/net.c plat/net/serve.c
+build/tools/fd-host: $(HOST_SRC) plat/net/net.h plat/net/serve.h $(ENGINE_SRC) $(wildcard core/*.h) core/cmd.def
+	@mkdir -p build/tools
+	$(TOOL_CC) -Iplat/net -o $@ $(HOST_SRC) $(ENGINE_SRC) -lm -lpthread
+# a headless engine on this machine, with the page at http://localhost:7740/ (no sound: it is for the protocol)
+host: build/tools/fd-host web
+	build/tools/fd-host --www web
+# the socket checked with the page's own client code: two clients, a refusal, playing on alone, coming back
+host-test: build/tools/fd-host web
+	@node web/host-test.mjs
+
 # everything that can be checked without a browser or the unit
-check: test web-test golden cmd-test
+check: test web-test golden cmd-test host-test

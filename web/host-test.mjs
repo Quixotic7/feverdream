@@ -1,0 +1,112 @@
+// SPDX-License-Identifier: MPL-2.0
+// Checks the engine behind a socket (plat/net, tools/host.c) with the page's own client code (js/remote.js,
+// js/cmds.js, js/model.js): make host-test. It starts a headless engine on this machine, talks to it as two pages
+// would, drops them, comes back, and looks at what it is told. No browser and no sound.
+import { spawn } from "node:child_process";
+import { connect } from "node:net";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { command } from "./js/cmds.js";
+import { applyDelta, canon, fromSnapshot } from "./js/model.js";
+import { RemotePort, findEngine } from "./js/remote.js";
+
+const web = dirname(fileURLToPath(import.meta.url)), PORT = 7741, base = "http://127.0.0.1:" + PORT;
+let failed = 0;
+const ok = (name, pass, detail = "") => { console.log((pass ? "ok   " : "FAIL ") + name + (detail ? "  " + detail : "")); if (!pass) failed++; };
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const until = async (f, ms = 3000) => { const t = Date.now(); while (Date.now() - t < ms) { if (f()) return true; await sleep(15); } return false; };
+const utf8 = new TextDecoder();
+
+const host = spawn(join(web, "../build/tools/fd-host"), ["--port", String(PORT), "--www", web, "--seconds", "60"], { stdio: ["ignore", "pipe", "inherit"] });
+let alive = true;
+host.on("exit", () => { alive = false; });
+await new Promise((r) => host.stdout.once("data", r));
+
+// a page's worth of client: the port, its copy of the project, the newest of everything else
+function client() {
+  const c = { port: new RemotePort("ws://127.0.0.1:" + PORT + "/ws"), model: null, tele: null, refused: [], got: [], link: "" };
+  c.port.onmessage = ({ data: d }) => {
+    if (d.link) { c.link = d.link; c.host = d.host || c.host; }
+    if (d.snapshot) { c.model = fromSnapshot(utf8.decode(d.snapshot)); c.snaps = (c.snaps || 0) + 1; }
+    if (d.delta && c.model) { c.deltas = (c.deltas || 0) + 1; if (!applyDelta(c.model, JSON.parse(utf8.decode(d.delta)))) c.port.postMessage({ want: "snapshot" }); }
+    if (d.state) c.tele = d;
+    if (d.refused) c.refused.push(d.refused);
+    if (d.project || d.loaded !== undefined) c.got.push(d);
+  };
+  c.send = (f, ...a) => { const m = command(f, a, { lock: { c: 0, step: -1 } }); const { t, c: cc, dv, pad, a: ka, b, d, v } = m.k; c.port.postMessage({ name: m.name, k: { t, c: cc, dv, pad, a: ka, b, d, v }, blob: m.blob, flags: 1 }); };
+  c.close = () => { c.port.ws.onclose = null; c.port.ws.close(); };
+  return c;
+}
+const notesOf = (m, t, c) => ((m.tracks[t].clips.find((q) => q.i === c) || {}).notes || []).map((n) => n[0] + ":" + n[2]).join(" ");
+
+try {
+  { // the files and the question "is an engine serving this page?"
+    globalThis.location = { host: "127.0.0.1:" + PORT };
+    const page = await (await fetch(base + "/")).text(), js = await fetch(base + "/js/main.js"), who = await (await fetch(base + "/engine")).json();
+    const up = await fetch(base + "/../Makefile").then((r) => r.status, () => 0), none = (await fetch(base + "/nothing.here")).status;
+    ok("the host serves the page and says who it is", /Feverdream/i.test(page) && /javascript/.test(js.headers.get("content-type")) && who.host === "desk" && none === 404 && up !== 200, "engine: " + who.host + ", a missing file: " + none);
+  }
+  const A = client(), B = client();
+  ok("two clients connect and are each sent the whole project", await until(() => A.model && B.model && A.tele && B.tele) && A.host === "desk" && canon(A.model) === canon(B.model), "tracks: " + (A.model ? A.model.tracks.length : 0));
+
+  A.send("w_toggle", 3, 2, 5, 61);
+  await until(() => /5:61/.test(notesOf(B.model, 3, 2)));
+  ok("one client's change reaches the other as a delta", /5:61/.test(notesOf(A.model, 3, 2)) && /5:61/.test(notesOf(B.model, 3, 2)) && canon(A.model) === canon(B.model) && B.deltas >= 1 && B.snaps === 1, "track 4 clip 3: " + notesOf(B.model, 3, 2));
+
+  B.send("w_rename", 3, "SHARED"); B.send("w_bpm", 137); A.send("w_mute", 5, 1);
+  await until(() => A.model.tracks[3].name === "SHARED" && B.model.tracks[5].mute === 1 && A.model.bpm === 137);
+  ok("and the other way, piece by piece", A.model.tracks[3].name === "SHARED" && A.model.bpm === 137 && B.model.tracks[5].mute === 1 && canon(A.model) === canon(B.model));
+
+  A.send("w_toggle", 0, 0, 9999, 60);
+  ok("a refusal goes to the one who asked, with its reason", await until(() => A.refused.length === 1) && /step/i.test(A.refused[0]) && B.refused.length === 0, A.refused[0]);
+
+  A.port.postMessage({ sel: { t: 1, c: 0 } });
+  await sleep(120);
+  const bass = A.tele.params.split("\n")[0].split("|")[1], kitB = B.tele.sound.split("\n")[0];
+  ok("each client is shown the track it chose", A.tele.sound.split("\n")[0] !== kitB && bass.length > 0, "A sees " + A.tele.sound.split("\n")[0] + ", B sees " + kitB);
+
+  A.send("w_scene", 1);
+  ok("it plays, and says so", await until(() => A.tele.state[0] === 1 && B.tele.state[0] === 1), "bar " + (A.tele.state[2] + 1));
+  const rev = A.model.rev;
+  A.close(); B.close();
+  await sleep(2600);                                    // more than a bar at 137, with nobody connected
+  const C = client();
+  await until(() => C.model && C.tele);
+  ok("with every client gone it plays on, and a new one is shown where it has got to", C.tele.state[0] === 1 && C.tele.state[2] >= 1 && /5:61/.test(notesOf(C.model, 3, 2)) && C.model.tracks[3].name === "SHARED",
+    "now in bar " + (C.tele.state[2] + 1) + ", revision was " + rev);
+
+  C.port.postMessage({ save: "file" });
+  await until(() => C.got.length === 1);
+  const file = C.got[0] && C.got[0].project ? utf8.decode(C.got[0].project) : "";
+  ok("the project comes back as a file when asked for", C.got[0] && C.got[0].why === "file" && JSON.parse(file || "{}").feverdream === 1 && canon(JSON.parse(file)) === canon(C.model), file.length + " bytes");
+
+  const changed = new TextEncoder().encode(file.replace('"SHARED"', '"OPENED"'));
+  C.port.postMessage({ load: changed, name: "song.json", why: "file" });
+  await until(() => C.got.length === 2 && C.model.tracks[3].name === "OPENED");
+  ok("a project is opened from a file, and everyone is sent it whole", C.got[1] && C.got[1].loaded === true && C.got[1].name === "song.json" && C.model.tracks[3].name === "OPENED" && C.snaps >= 2);
+  C.port.postMessage({ load: new TextEncoder().encode("{}"), name: "bad.json", why: "file" });
+  await until(() => C.got.length === 3);
+  ok("a file that is not a project is refused and nothing changes", C.got[2] && C.got[2].loaded === false && C.model.tracks[3].name === "OPENED");
+
+  const pcm = new Float32Array(60000); for (let i = 0; i < pcm.length; i++) pcm[i] = Math.sin(i * 0.05) * 0.5;
+  C.send("w_sample", 0, 7, pcm, "LONG TONE");
+  ok("a sound of 240 KB travels as one command", await until(() => C.model.tracks[0].slots[7].path === "page:LONG TONE"), C.model.tracks[0].slots[7].path);
+
+  { // rubbish must not take it down: junk message kinds, a short command, and a request that is not HTTP
+    const ws = new WebSocket("ws://127.0.0.1:" + PORT + "/ws"); ws.binaryType = "arraybuffer";
+    await new Promise((r) => { ws.onopen = r; });
+    for (const junk of [[99, 1, 2, 3], [1, 0, 0], [2], [5], [5, 200, 1], [4]]) ws.send(new Uint8Array(junk));
+    ws.send("text, which it does not speak");
+    await new Promise((r) => { const s = connect(PORT, "127.0.0.1", () => { s.write(Buffer.from([0, 255, 1, 2, 13, 10, 13, 10])); setTimeout(() => { s.destroy(); r(); }, 150); }); });
+    await sleep(200);
+    C.send("w_solo", 2, 1);
+    ok("rubbish from a client or a stranger does not stop it", await until(() => C.model.tracks[2].solo === 1) && alive && (await findEngineAt()) === "desk");
+    ws.close();
+  }
+  C.close();
+} catch (e) { ok("the checks ran to the end", false, String(e && e.stack || e)); }
+async function findEngineAt() { const r = await fetch(base + "/engine"); return (await r.json()).host; }
+void findEngine;
+host.kill("SIGTERM");
+console.log(failed ? failed + " FAILED" : "all passed");
+process.exit(failed ? 1 : 0);
