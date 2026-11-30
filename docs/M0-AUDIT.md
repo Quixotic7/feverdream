@@ -2447,3 +2447,69 @@ may name the step (`fd_cmd_undo_name`); the name does not cross a wire.
   log. Schwung's voice is a program of its own (`schwung-tts`) reached through shared memory: a request block,
   and a ring of sound the asker mixes into its own output. Feverdream has to start it, ask it, and mix it. That
   needs a run on the unit that can be heard.
+
+## 34. M6, first part: the words are spoken on the Move (1 December 2026)
+
+Section 33 left the words made and only logged. They are spoken now, through Schwung's own voice.
+
+**How.** Schwung's screen reader is a program of its own, `schwung-tts`, that Schwung's shim starts and that
+leaves with its parent. Move's software, and the shim with it, is stopped while a standalone tool runs. So
+Feverdream does the shim's part (`plat/move/voice.c`): it makes the shared memory, starts the program as its
+child, writes what is to be said into the request block, and mixes the ring of sound the program fills into the
+Move's output, on the thread that makes the sound. This is RemoteFM1's `announce.c`, by the same owner, cut to
+what Feverdream needs. Feverdream links none of the speech program.
+
+**What decides when words come.** Feverdream's own Speech setting, as before: Off, On, Jog. In Jog mode words
+come only while the wheel is touched, and letting it go cuts them off at once. A change of the setting is said
+in every mode. Words wait a moment before they are spoken (Schwung's own Speak Delay: 50 ms on this unit), so a
+turned knob says its last value and several things at once are one utterance. A new utterance cuts the one
+still playing.
+
+**Schwung's own settings are left alone.** The voice, its speed, pitch and volume are the ones the player
+chose in Schwung, restated and never changed. One file needs care: asking the program to speak while Schwung's
+own screen reader is off makes it save that setting as on. The file is put back as it was once the program has
+acted, and again at the end.
+
+**A test's volume applies to the words too.** `scripts/deploy.sh --test 0` is silent, speech included; the
+words are still asked for and their sound still taken from the ring, so a silent run can check the whole path.
+
+**Small changes with it.** `fd_say_take` says when words are to be said whatever the setting;
+`fd_speech_open` says whether words may be said now; a page can set the Speech setting (`w_speech`).
+
+**Checked on the desk** (`make check`: 344 checks, none failing; the recorded sound unchanged)
+
+- `make voice-test`, 11 checks, against a stand-in for the speech program (`tools/faketts.c`) that keeps
+  Schwung's contract and makes a tone where that makes speech: the program started and waited for; nothing
+  sent while speech is closed; words held back and joined, the newest value only; their sound in the output at
+  its own level; one utterance cut by the next; closing speech cutting what plays; the setting's own change
+  said while closed; a silent test silent with the words still taken, and at 10 percent a tenth as loud;
+  stopping ending the program; Schwung's file as it was after each; a program that never answers never sent to.
+
+**Checked on the Move**
+
+- Silent: `make move-check`, **53 checks, none failing.** Two are new. The real program started and answered
+  with the player's own voice (eSpeak, volume 65, pitch 95; Schwung's own screen reader off). Two things said
+  on the unit were sent and acted on, 4.3 seconds of speech were taken into the output (loudest sample 13,295
+  of 32,767), and nothing was late. The engine's longest block in the run: 1229 microseconds of 2902.
+- At 10 percent of the output, `node web/move-voice.mjs`, run twice: seven utterances with Speech on (two
+  tracks, a knob touched and turned, the metronome on and off), all acted on, 11 seconds of speech, and no late
+  transfer but the one at the start. In Jog mode nothing was sent until the wheel was touched; 0.8 seconds were
+  heard while it was, and no frame in the 0.8 seconds after it was let go.
+- Schwung's `tts.json`, `shadow_config.json` and `screen_reader_state.txt` had the same checksums after the
+  runs as before them. With Feverdream stopped, Move's software came back and started its own speech program
+  again. The project was put back byte for byte.
+
+**Not checked**
+
+- **By ear.** Nobody listened. That the words are understandable, loud enough beside the instrument, and
+  cut where it feels right, is not known. Words in capitals (`METRONOME ON`) may be read oddly by the voice.
+- The Speech setting changed from the Move's own Setup, by a hand. It was set from a page here.
+- A Schwung whose own screen reader is on, or one that keeps its settings only in the older `tts.json`.
+- Speech while a full project plays: the runs spoke over silence. The speech program is kept off the sound's
+  core, and the block times above are from a run that also played, but the two were not measured together.
+
+**Not done**
+
+- What is said is what was written for the log: every view and change has words, but none of them has been
+  heard and edited for the ear.
+

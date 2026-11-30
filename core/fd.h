@@ -22,7 +22,8 @@ void fd_audio_in(const int16_t *stereo, int frames);    /* before fd_audio: the 
 int fd_leds_take(uint8_t out[][4], int max);            /* packets for the surface; returns how many */
 int fd_ui_step(uint32_t now_ms);                        /* 1: the player asked to leave (back to Move) */
 int fd_frame(uint8_t packed[1024], uint32_t now_ms);    /* the screen now, packed for the panel; 1: it changed */
-int fd_say_take(char *out, int cap);                    /* the next words to speak; 0: none */
+int fd_say_take(char *out, int cap);                    /* the next words to speak; 0: none, 2: to be said whatever the Speech setting (its own change) */
+int fd_speech_open(void);                               /* may words be spoken now: the Speech setting, and in its Jog mode the wheel touched */
 void fd_describe(char *out, int cap);                   /* the state as a line of name=value words, for the checks */
 void fd_test_speech(int mode);                          /* for the checks: 0 off, 1 on, 2 jog */
 int fd_led(int is_cc, int n);                           /* the colour last sent to a control, for the checks */

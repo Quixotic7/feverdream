@@ -432,6 +432,22 @@ ok("the audio thread's time on the server's jobs stays far inside a block, and n
   const down = await until(() => Math.abs(B.model.master - m0) < 0.0005, 4000);
   ok("a knob turned on the Move reaches a page as the project's own values, and nothing is late for either", up && down && B.snaps === snaps && B.deltas >= d1 + 2 && +state().late === late0,
     "the master volume " + m0.toFixed(4) + ", then " + m1.toFixed(4) + ", then " + B.model.master.toFixed(4) + "; " + (+state().late - late0) + " late transfers");
+  // ---- the words are spoken (docs/M0-AUDIT.md 34): Schwung's speech program, started by Feverdream, asked and mixed in. A silent test stays silent
+  const log = sh("cat /data/UserData/schwung/feverdream-host.log"), v0 = state(), speech0 = B.model.speech | 0;
+  ok("the Move starts Schwung's speech program, and it answers with the player's own settings", +v0.voice === 1 && /voice: .*schwung-tts started/.test(log) && /voice: ready: /.test(log),
+    (log.match(/voice: ready: .*/) || ["its log says nothing of a voice"])[0]);
+  B.send("w_speech", 1);                                // Speech: On
+  await until(() => (B.model.speech | 0) === 1);
+  press("cc 42 127", "cc 42 0");                        // the second track button: the track is said
+  await sleep(1500);
+  press("cc 43 127", "cc 43 0");                        // and the first again
+  await sleep(2500);
+  const v1 = state();
+  B.send("w_speech", speech0);
+  await until(() => (B.model.speech | 0) === speech0);
+  ok("words asked for on the Move are sent, acted on, and their sound taken into the output, with nothing late", +v1.said >= +v0.said + 2 && +v1.acked === +v1.said && +v1.spoken > +v0.spoken + 4000 && +v1.vpeak > 500 && +v1.late === +v0.late,
+    (+v1.said - +v0.said) + " utterances sent, " + (+v1.acked - +v0.acked) + " acted on; " + (+v1.spoken - +v0.spoken) + " frames of speech mixed (" + ((+v1.spoken - +v0.spoken) / 44100).toFixed(1) + " s), their loudest sample " + v1.vpeak
+    + " of 32767; the output at " + v1.vol + " percent; " + (+v1.late - +v0.late) + " late transfers");
 }
 B.send("w_scene", 1);
 await until(() => B.tele.state[0] === 1);

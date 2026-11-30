@@ -14,7 +14,7 @@ CC ?= cc
 OPT ?= -O2 -g
 
 CORE_SRC := $(wildcard core/*.c)
-PLAT_SRC := $(if $(filter move,$(TARGET)),plat/move/plat_move.c plat/net/net.c plat/net/serve.c,plat/sim/plat_sim.c)
+PLAT_SRC := $(if $(filter move,$(TARGET)),plat/move/plat_move.c plat/move/voice.c plat/net/net.c plat/net/serve.c,plat/sim/plat_sim.c)
 BIN := $(if $(filter move,$(TARGET)),feverdream-host,fd-sim)
 # The Move's program is linked the ordinary way, not as one self-contained file: it loads devices from outside as
 # libraries while it runs, and that is only safe against the Move's own C library (docs/M0-AUDIT.md 24, 25)
@@ -22,7 +22,7 @@ LIBS := -lm -lpthread $(if $(filter move,$(TARGET)),-lrt -ldl,)
 OBJ := $(addprefix $(B)/,$(notdir $(CORE_SRC:.c=.o) $(PLAT_SRC:.c=.o)))
 vpath %.c core plat/move plat/sim plat/net
 
-.PHONY: sim test move package clean web serve serve-lan web-test golden golden-update golden-wav bench bench-devices bench-move cmd-test seq-test audio-test rec-test route-test res-test power-test dev-test sounds-test check host host-test move-check
+.PHONY: sim test move package clean web serve serve-lan web-test golden golden-update golden-wav bench bench-devices bench-move cmd-test seq-test audio-test rec-test route-test res-test voice-test power-test dev-test sounds-test check host host-test move-check
 sim:
 	$(MAKE) TARGET=sim build/sim/fd-sim
 
@@ -123,6 +123,16 @@ build/tools/fd-restest: tools/restest.c tools/scenes.h $(ENGINE_SRC) $(wildcard 
 res-test: build/tools/fd-restest
 	@build/tools/fd-restest
 
+# the Move host's voice, against a stand-in for Schwung's speech program (docs/M0-AUDIT.md 34)
+build/tools/fd-faketts: tools/faketts.c plat/move/tts_shm.h
+	@mkdir -p build/tools
+	$(CC) -O2 -std=gnu11 -Wall -Wextra -Iplat/move -o $@ tools/faketts.c
+build/tools/fd-voicetest: tools/voicetest.c plat/move/voice.c plat/move/voice.h plat/move/tts_shm.h
+	@mkdir -p build/tools
+	$(CC) -O2 -std=gnu11 -Wall -Wextra -Iplat/move -o $@ tools/voicetest.c plat/move/voice.c
+voice-test: build/tools/fd-voicetest build/tools/fd-faketts
+	@build/tools/fd-voicetest build/tools/fd-faketts
+
 # does a project survive the power going: a file cut short, gone, spoiled; the program killed while it saves
 power-test: sim
 	@scripts/powerloss.sh
@@ -184,4 +194,4 @@ dev-test: build/tools/fd-devtest
 # a project's sounds: pointed at, stored, missing, found, cleaned, exported (docs/M0-AUDIT.md 21)
 sounds-test: web build/tools/fd-host
 	node web/sounds-test.mjs
-check: test web-test golden cmd-test seq-test audio-test rec-test route-test res-test power-test dev-test host-test sounds-test
+check: test web-test golden cmd-test seq-test audio-test rec-test route-test res-test voice-test power-test dev-test host-test sounds-test

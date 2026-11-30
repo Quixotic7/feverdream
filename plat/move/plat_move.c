@@ -29,6 +29,7 @@
 #include <time.h>
 #include <unistd.h>
 
+#include "voice.h"
 #include "fd.h"
 #include "cross.h"
 #include "serve.h"
@@ -98,6 +99,8 @@ static void logf_(const char *fmt, ...)
     fputc('\n', stderr);
     fflush(stderr);
 }
+
+static void voice_log(const char *line) { logf_("%s", line); }
 
 /* ------------------------------------------------------------------ SPI --- */
 static void spi_pump(void) { ioctl(g_fd, SPI_IOC(SPI_IOC_WAIT_SEND_SIZE), 0x300); }
@@ -285,6 +288,7 @@ static void *audio_main(void *arg)
                     buf[i] = (int16_t)(buf[i] * vol / 100);
             }
             g_peak = pk;
+            voice_mix(buf, FRAMES, vol);                /* the words, over the engine's sound and as loud as a test lets anything be */
         }
         if (fade < FADE_BLOCKS) {
             for (i = 0; i < FRAMES * 2; i++)
@@ -393,7 +397,15 @@ static void test_poll(uint32_t ms, int late)
             const unsigned now_worst = fd_cross_worst();
             if (now_worst > cross)
                 cross = now_worst;
-            { char res[200]; fd_res_line(res, sizeof res); fprintf(f, "ms=%u late=%d cross=%u blk=%u lateblk=%u lategap=%u vol=%d peak=%d %s %s\n", (unsigned)ms, late, cross, g_blk_us, g_late_blk, g_late_gap, g_test_vol, g_peak, res, line); }
+            {
+                char res[200];
+                uint32_t said, acked, mixed;
+                int ready, vpeak;
+                fd_res_line(res, sizeof res);
+                voice_stats(&ready, &said, &acked, &mixed, &vpeak);
+                fprintf(f, "ms=%u late=%d cross=%u blk=%u lateblk=%u lategap=%u vol=%d peak=%d voice=%d said=%u acked=%u spoken=%u vpeak=%d %s %s\n", (unsigned)ms, late, cross, g_blk_us, g_late_blk, g_late_gap,
+                        g_test_vol, g_peak, ready, (unsigned)said, (unsigned)acked, (unsigned)mixed, vpeak, res, line);
+            }
             g_peak = 0;
             fclose(f);
             rename("/dev/shm/fd-state.tmp", "/dev/shm/fd-state");
@@ -494,6 +506,10 @@ int main(int argc, char **argv)
             logf_("web: cannot listen on port %d", FD_PORT);
     }
     test_open();
+    {   /* the voice: Schwung's own, a program started here (voice.h). Without it the words are only logged */
+        static const voice_cfg V = { 0, 0, 0, voice_log };
+        voice_start(&V);
+    }
     t0 = now_us();
     next = t0;
     while (!g_stop) {
@@ -502,8 +518,15 @@ int main(int argc, char **argv)
         if ((how = fd_ui_step(ms)))
             break;
         test_poll(ms, g_late);
-        while (fd_say_take(words, sizeof words))    /* the voice: Schwung's screen reader is still to be wired; logged for now */
-            logf_("say: %s", words);
+        {   /* the voice (voice.h): the words go to Schwung's screen reader, and to the log */
+            int k;
+            voice_open(fd_speech_open());               /* first: a mode's change closes it, and is itself still said */
+            while ((k = fd_say_take(words, sizeof words))) {
+                logf_("say: %s", words);
+                voice_say(words, k == 2);
+            }
+            voice_tick();
+        }
         if (ms - last_frame >= 33u) {
             last_frame = ms;
             if (fd_frame(packed, ms))
@@ -519,6 +542,7 @@ int main(int argc, char **argv)
     serve_stop();
     g_audio_stop = 1;
     pthread_join(audio, NULL);
+    voice_stop();                                       /* its sidecar stopped, and Schwung's own file as it was */
     spi_close();
     fd_shutdown();
     if (how == 2 && !g_stop)

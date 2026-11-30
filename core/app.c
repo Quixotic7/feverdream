@@ -373,6 +373,7 @@ int fd_frame(uint8_t packed[1024], uint32_t now_ms)
 void fd_test_speech(int mode) { P.speech = (uint8_t)mode; }
 
 int fd_say_take(char *out, int cap) { return say_take(out, cap); }
+int fd_speech_open(void) { return say_open(); }
 
 void fd_describe(char *out, int cap)
 {

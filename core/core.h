@@ -612,7 +612,8 @@ int64_t q_quant(void);                                  /* the next launch point
 enum { SP_OFF, SP_ON, SP_JOG };
 void say(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 void say_view(void);                                    /* the page as it is now, whole */
-int say_take(char *out, int cap);                       /* for the platform: the next thing to speak; 0: none */
+int say_take(char *out, int cap);                       /* for the platform: the next thing to speak; 0: none, 2: said whatever the setting */
+int say_open(void);                                     /* may words be spoken now: the Speech setting, and in Jog mode the wheel touched */
 
 /* ------------------------------------------------------------------ the control layer, the screen, the lights */
 void c_init(void);
