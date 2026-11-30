@@ -2188,13 +2188,28 @@ hear the sound coming in. With these the last piece of M4 is in.
   FROM OUTSIDE: KEYS and INPUT), every track OFF, CHOSEN and OFF; the list of channels and the list of sides
   opened. No error in the console.
 
+**Checked on the Move** (1 December 2026, in the night; silent, the output at nothing, nobody at the unit; only
+its own software was running before, and it is running again; its project put back, byte for byte, and the test
+sounds and both examples taken off)
+
+- `make move-check`: 46 checks, none failing, at the first run. Five are new:
+  - A pad's preset made on the desk went onto a pad of another kit on the Move, value for value (section 30).
+  - The Move counts each pad's strikes: in four seconds of a scene the counts of pads 1, 2 and 3 moved and no
+    others (section 30).
+  - A note sent in as from outside played the chosen track: its level went from 0.0000 to 0.1556.
+  - **The Move let its input into a track**: that track's meter rose from 0.00000 to 0.00371 while it heard the
+    input (which read 0.00375) and fell back when the route was taken away. Nothing was recorded.
+  - A track's notes sent out of the USB port for four seconds while a scene played, and the input let in, made
+    nothing late. The engine's longest block was 1228 microseconds of 2902.
+- Nothing was plugged into the Move's USB port, so that the notes arrived anywhere is still not known.
+
 **Not checked**
 
 - **Any real MIDI device, in or out, anywhere.** No browser MIDI port and no USB device was there. In the
   browser the lists were opened and nothing chosen from them: choosing asks the browser for MIDI, or for the
   microphone, which the check cannot answer.
-- **The Move.** That its USB port's notes arrive as cable 2 in the page Feverdream reads, and leave by it, is
-  from Schwung's documents, not from a run. Not installed there.
+- That the Move's USB port's notes arrive as cable 2 in the page Feverdream reads, and leave by it, is from
+  Schwung's documents: the run above sent them with nothing plugged in to take them.
 - **A real input heard through a track**, and how late it is.
 - **By ear.**
 

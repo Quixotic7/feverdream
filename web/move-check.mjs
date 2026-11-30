@@ -339,6 +339,59 @@ ok("the audio thread's time on the server's jobs stays far inside a block, and n
   const s1 = state();
   ok("nothing was late while it recorded, landed and was put away", +s1.late - late0 <= 1, (+s1.late - late0) + " late; the engine's longest block since it started: " + s1.blk + " microseconds; the unit's input read level " + level.toFixed(4) + " (looked at, not recorded)");
 }
+// a pad's preset and the pads' strike counts on the unit (docs/M0-AUDIT.md 30)
+{
+  const pad = (t, i) => find(B.model.tracks[t].devices, "pad", i), bare = ({ id, role, at, ...d }) => d;
+  B.send("w_padsrc", 0, 3, 1, 2);                       // the first kit's pad 4 a drum synth
+  await until(() => pad(0, 3).type === 22);
+  const p = presetOf(B.model, 0, -1, B.cat, "move tom", 3);
+  B.send("w_presetload", 6, 9, p.text);                 // onto pad 10 of the kit the checks above made of track 7
+  const took = await until(() => pad(6, 9).type === 22 && canon(bare(pad(6, 9))) === canon(bare(pad(0, 3))));
+  ok("a pad's preset, sent from here, goes onto a pad of another kit on the Move", took && p.kind === "pad", p.name + " for " + p.device + ": pad 10 of track 7 holds " + B.cat.byType.get(pad(6, 9).type).name + " with the same values");
+  B.send("w_scene", 1);
+  await until(() => B.tele.state[0] === 1);
+  B.port.postMessage({ sel: { t: 0, c: 1 } });
+  await sleep(600);
+  const h0 = Array.from({ length: 16 }, (_, l) => B.tele.lanes[l * 8 + 7]);
+  await sleep(4200);
+  const h1 = Array.from({ length: 16 }, (_, l) => B.tele.lanes[l * 8 + 7]), moved = h1.map((n, l) => n !== h0[l] ? l + 1 : 0).filter(Boolean);
+  ok("the Move counts each pad's strikes as its kit plays", moved.length >= 2 && moved.length < 16, "in four seconds of the scene the counts of pads " + moved.join(", ") + " moved, and no others");
+}
+// routes to and from outside on the unit (docs/M0-AUDIT.md 31). Nothing is plugged into the Move's USB port: what can
+// be seen from here is that the routes are taken, that notes sent out make nothing late, that a note sent in plays,
+// and that the input let into a track shows on that track's meter. The output is at nothing, so nothing is heard.
+{
+  const late0 = +state().late, meter = (t) => B.tele.state[16 + t * 20 + 4];
+  B.send("w_route", 1 * 4 + 1, 35, 1, 3);               // the bass's notes out as MIDI on channel 3, while it plays
+  const outOn = await until(() => B.model.tracks[1].mo === 3);
+  await sleep(4000);
+  B.send("w_route", 1 * 4 + 1, 35, 0);
+  await until(() => !B.model.tracks[1].mo);
+  B.send("w_stopall"); B.send("w_play", 0);
+  await until(() => B.tele.state[0] === 0);
+  await sleep(2500);
+  const quiet = meter(2);
+  B.send("w_midiin", 2, 0x90, 60, 100);                 // a note from outside for the chosen track: the keys
+  let up = 0;
+  for (let i = 0; i < 20; i++) { up = Math.max(up, meter(2)); await sleep(40); }
+  B.send("w_midiin", 2, 0x80, 60, 0);
+  ok("a note sent in as from outside plays the chosen track on the Move", up > quiet + 0.005, "the keys' level went from " + quiet.toFixed(4) + " to " + up.toFixed(4));
+  await sleep(2500);
+  const before = meter(5);
+  B.send("w_route", 37, 5 * 4 + 2, 1, 0);               // track 6 hears the input
+  const hears = await until(() => B.model.tracks[5].ain === 1);
+  let lv = 0;
+  for (let i = 0; i < 40; i++) { lv = Math.max(lv, meter(5)); await sleep(50); }
+  const inLevel = B.tele.live[10];
+  B.send("w_route", 37, 5 * 4 + 2, 0);
+  await until(() => !B.model.tracks[5].ain);
+  await sleep(2500);
+  const after = meter(5);
+  ok("the Move lets its input into a track: the track's meter shows it, and stops when the route is taken away", hears && lv > before && lv > 0.0005 && after < lv * 0.2,
+    "track 6's level " + before.toFixed(5) + " before, up to " + lv.toFixed(5) + " while it heard the input (which read " + inLevel.toFixed(5) + "), " + after.toFixed(5) + " after; nothing was recorded and the output is at nothing");
+  const s1 = state();
+  ok("notes sent out of the USB port, and the input let in, made nothing late", outOn && +s1.late - late0 <= 1, (+s1.late - late0) + " late; the engine's longest block since it started: " + s1.blk + " microseconds");
+}
 B.send("w_scene", 1);
 await until(() => B.tele.state[0] === 1);
 B.send("w_stopall"); B.send("w_play", 0);
