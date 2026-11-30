@@ -2513,3 +2513,66 @@ words are still asked for and their sound still taken from the ring, so a silent
 - What is said is what was written for the log: every view and change has words, but none of them has been
   heard and edited for the ear.
 
+## 35. LOFI: an effect that spoils a sound eight ways (1 December 2026)
+
+Asked for by the owner while M6 was under way: an effect in the manner of Elektron's Degrader for the Tonverk
+(bit reduction, overdrive, sample rate reduction, drop-outs, ring modulation by a sine, random stutters and
+their length). This is Feverdream's own, written from that list of what it does. It is called LOFI here; the
+name is one word in `core/devices.c`.
+
+**What it is.** A track effect like the others (`core/fx.c`, `lofi_run`; a row in the registry), with eight
+values on one page, which is also the Move's eight knobs. The sound passes them in this order:
+
+| Value | Does |
+|---|---|
+| FREEZE | now and then plays the piece that just went by again, several times over; more often as it is turned up |
+| FRZ TIME | how long that piece is, by the clock: 1/64 to 1/4, triplets between, or RAND for a length by chance each time |
+| DRIVE | overdrive |
+| REDUX | keeps fewer samples, down to one in a hundred, and holds each |
+| BITS | 16 down to 1: fewer levels for the sound to be at |
+| MOD RATE, MOD DEPTH | multiplies the sound by a sine of 1 Hz to 4 kHz |
+| DROP | cuts holes in the sound, more and longer as it is turned up |
+
+Every value can be locked on a step, as any effect's can.
+
+**Choices made**
+
+- *At rest it is audible, mildly:* 10 bits, a little drive, some sample reduction; holes, sine and freeze at
+  nothing. With all at nothing and 16 bits it passes the sound exactly: no frame differs.
+- *One bit is a square, not silence.* Rounding to the nearest level made a quiet sound vanish below 4 bits or
+  so, which the first check showed. Each level is the middle of its step instead, and what is all but nothing
+  stays nothing so that silence does not hiss.
+- *Chance is the device's own, from a fixed beginning.* When a piece freezes, how often it repeats and where a
+  hole falls come from numbers it makes for itself, so the same project plays the same twice.
+- *A frozen piece begins and ends each turn at nothing* (32 frames), so the joins do not click. A hole closes and
+  opens over a millisecond and a half.
+- *Its state is large* (a second and a half of sound a side, 524 KB, for the piece to be taken from): it comes
+  from the pool, by a thread that may take the time, like a delay's.
+- *Its cost class is a guess:* medium, 2% of a block, the dear side. It is not measured on the Move.
+
+**In the page** it has a picture of its own (`drawLofi`), three wells to drag on and the eight values as knobs
+under them: the wave as it leaves (across for REDUX, up and down for BITS); the sine it is multiplied by (across
+for MOD RATE, up and down for MOD DEPTH); and a tape of what the device has just done, a block every tenth of a
+second, from the device's own meter: the sound passing, a hole, or a piece played again (across for FREEZE, up
+and down for DROP).
+
+**Checked on the desk** (`make check`: 353 checks, none failing; the recorded sound of seven scenes unchanged)
+
+- `make lofi-test`, 9 checks, a steady wave let into a track that holds one: nothing changed with all at
+  nothing; 4 bits leaves 7 values and 1 bit a square; REDUX at half holds a value 10 frames, at full 100;
+  DRIVE takes a sine's peak from 1.41 times its level to 1.02; a 200 Hz sine moves the wave's pitch to 200 Hz
+  below and above and leaves none where it was; DROP at half cut 6 holes in four seconds, silent 14% of the
+  time, at full 12 holes and 42%; FREEZE at full replays sixteenths 75% of the time and does so identically
+  twice; RAND gave pieces of 5 lengths; it is reckoned at 2%.
+- In a browser, silent, in a tab of my own: LOFI is in the list under AUDIO FX, a double click put it on a
+  track, the three pictures drew, dragging two of them moved the four values they say they move, and with the
+  clock running the tape showed holes and a frozen piece as the device reported them.
+
+**Not checked**
+
+- **By ear.** Whether it sounds good, whether the ranges are the useful ones, whether the holes and freezes
+  come too often or too seldom, is not known.
+- **On the Move.** Not installed; its cost there is not measured.
+- Its pictograms on the Move's screen are the plain ones the other effects have. They come with the belt work
+  (M6, stage 2), where an effect is first seen on that screen.
+

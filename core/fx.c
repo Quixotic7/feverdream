@@ -34,6 +34,15 @@ typedef struct { float ic1[2], ic2[2], hold[2], ph, lp[2], env, gain, bq[3][2][2
 typedef struct { float buf[2][CHN], ph; int w; } chor_t;
 typedef struct { float dl[2][DLN], lp[2], time; int w; } delay_t;
 typedef struct { float comb[2][NCOMB][CMAX], clp[2][NCOMB], ap[2][2][600], pre[PREN]; int ci[2][NCOMB], api[2][2], prew; } reverb_t;
+/* LOFI's: buf is the sound as it came in, written only while nothing is frozen, so that a frozen piece stays as it was */
+#define LFN 65536               /* a second and a half a side: a quarter note, down to 41 beats a minute */
+typedef struct {
+    float buf[2][LFN], hold[2], sph, mph, shut;         /* shut: how far a hole has closed the sound off, 0 not at all (so a fresh one is open) */
+    uint32_t rng;
+    int w;                      /* where the next frame goes in buf */
+    int fz_at, fz_len, fz_pos, fz_left;     /* frozen: the piece's first frame, its length, where in it we are, frames still to play of it */
+    int drop_left;              /* frames left of the hole we are in */
+} lofi_t;
 
 /* the equaliser's three filters (Robert Bristow-Johnson's forms), each as b0 b1 b2 a1 a2 with a0 divided out */
 static void bq_shelf(float f0, float db, int high, float *c)
@@ -176,6 +185,87 @@ static void gate_run(void *state, const float *p, const fd_fxctx *x, float *l, f
     }
 }
 static float gate_meter(const void *state) { return ((const ins_t *)state)->env; }
+
+/* LOFI: BITS, DRIVE, REDUX, DROP, MOD RATE, MOD DEPTH, FREEZE, FRZ TIME (devices.c). The sound passes them in this
+ * order: the freeze, the overdrive, fewer samples and fewer levels, the sine, the holes. What happens by chance (when
+ * a piece freezes and for how long, where a hole falls) comes from numbers the device makes for itself from a fixed
+ * beginning, so the same project plays the same twice */
+static float lofi_rand(lofi_t *z)
+{
+    if (!z->rng)
+        z->rng = 0x2545F491u;
+    z->rng ^= z->rng << 13, z->rng ^= z->rng >> 17, z->rng ^= z->rng << 5;
+    return (float)(z->rng >> 8) * (1.0f / 16777216.0f);
+}
+static void lofi_run(void *state, const float *p, const fd_fxctx *x, float *l, float *r, int n)
+{
+    static const float PIECE[8] = { 0, 1.0f / 16, 1.0f / 8, 1.0f / 6, 1.0f / 4, 1.0f / 3, 1.0f / 2, 1 };   /* FRZ TIME in quarter notes; 0: by chance */
+    lofi_t *z = state;
+    const int bits = 16 - (int)(p[0] + 0.5f), choice = (int)(p[7] + 0.5f) & 7;
+    /* fewer levels: each is the middle of its step, so that one bit is still a wave (two levels, a square) and not silence;
+     * what is all but nothing stays nothing, or silence would hiss */
+    const float q = bits >= 16 ? 0 : powf(2.0f, (float)(bits < 1 ? 1 : bits) - 1.0f);
+    const float g = 1.0f + p[1] * p[1] * 40.0f, norm = 1.0f / tanhf(g > 4 ? 4 : g), wet = p[1] * 8.0f > 1 ? 1 : p[1] * 8.0f;
+    const float step = expmap(1.0f, 0.01f, p[2]);
+    const float minc = expmap(1.0f, 4000.0f, p[4]) / FD_SR, depth = p[5];
+    const float dstart = p[3] * p[3] * 10.0f / FD_SR, dco = 1.0f - expf(-1.0f / (FD_SR * 0.0015f));
+    const float fstart = p[6] * p[6] * 5.0f / FD_SR, beat = 60.0f / (x->bpm > 20 ? x->bpm : 120.0f) * FD_SR;
+    int i;
+    for (i = 0; i < n; i++) {
+        float v[2], m = 1;
+        int c;
+        /* the freeze: now and then the piece that just went by is played again, several times over */
+        if (z->fz_left <= 0) {
+            z->buf[0][z->w] = l[i], z->buf[1][z->w] = r[i];
+            z->w = (z->w + 1) & (LFN - 1);
+            v[0] = l[i], v[1] = r[i];
+            if (fstart > 0 && lofi_rand(z) < fstart) {
+                const int k = choice ? choice : 1 + (int)(lofi_rand(z) * 6.999f);
+                int len = (int)(PIECE[k] * beat);
+                len = len < 64 ? 64 : len > LFN - 1 ? LFN - 1 : len;
+                z->fz_len = len, z->fz_at = (z->w - len) & (LFN - 1), z->fz_pos = 0;
+                z->fz_left = len * (2 + (int)(lofi_rand(z) * (1.0f + p[6] * 5.0f)));
+            }
+        } else {
+            const int at = (z->fz_at + z->fz_pos) & (LFN - 1), edge = z->fz_pos < z->fz_len - 1 - z->fz_pos ? z->fz_pos : z->fz_len - 1 - z->fz_pos;
+            const float fade = edge >= 32 ? 1.0f : (float)edge / 32.0f;    /* each turn of the piece begins and ends at nothing: no click where they join */
+            v[0] = z->buf[0][at] * fade, v[1] = z->buf[1][at] * fade;
+            if (++z->fz_pos >= z->fz_len)
+                z->fz_pos = 0;
+            z->fz_left--;
+        }
+        /* the overdrive */
+        if (wet > 0)
+            for (c = 0; c < 2; c++)
+                v[c] += (tanhf(v[c] * g) * norm - v[c]) * wet;
+        /* fewer samples, and fewer levels for each to be at */
+        z->sph += step;
+        if (z->sph >= 1) {
+            z->sph -= 1;
+            for (c = 0; c < 2; c++)
+                z->hold[c] = q <= 0 ? v[c] : fabsf(v[c]) < 0.002f ? 0 : (floorf(v[c] * q) + 0.5f) / q;
+        }
+        /* the sine it is multiplied by */
+        if (depth > 0) {
+            m = 1.0f - depth + depth * sinf(2 * PI * z->mph);
+            if ((z->mph += minc) >= 1)
+                z->mph -= 1;
+        }
+        /* the holes */
+        if (z->drop_left > 0)
+            z->drop_left--;
+        else if (dstart > 0 && lofi_rand(z) < dstart)
+            z->drop_left = (int)(FD_SR * (0.008f + lofi_rand(z) * (0.02f + 0.35f * p[3])));
+        z->shut += ((z->drop_left > 0 ? 1.0f : 0.0f) - z->shut) * dco;
+        l[i] = z->hold[0] * m * (1.0f - z->shut), r[i] = z->hold[1] * m * (1.0f - z->shut);
+    }
+}
+/* what it is doing now, for a picture of it: 0 in a hole, a half a frozen piece playing, 1 the sound passing */
+static float lofi_meter(const void *state)
+{
+    const lofi_t *z = state;
+    return z->shut > 0.5f && z->drop_left > 0 ? 0.0f : z->fz_left > 0 ? 0.5f : 1.0f;
+}
 /* The chorus: two taps a side that drift against each other, beside the sound itself. RATE, DEPTH, and how much of
  * them: on a track that is MIX, on a return its level, which has the returns' law */
 static void chorus_run(void *state, const float *p, const fd_fxctx *x, float *l, float *r, int n)
@@ -268,11 +358,11 @@ static void reverb_run(void *state, const float *f, const fd_fxctx *x, float *l,
 static const fd_fxclass C_DRIVE = { DT_DRIVE, sizeof(ins_t), drive_run, 0 }, C_CRUSH = { DT_CRUSH, sizeof(ins_t), crush_run, 0 };
 static const fd_fxclass C_FILTER = { DT_FILTER, sizeof(ins_t), filter_run, 0 }, C_COMP = { DT_COMP, sizeof(ins_t), comp_run, comp_meter };
 static const fd_fxclass C_EQ = { DT_EQ, sizeof(ins_t), eq_run, 0 }, C_TREM = { DT_TREM, sizeof(ins_t), trem_run, 0 };
-static const fd_fxclass C_GATE = { DT_GATE, sizeof(ins_t), gate_run, gate_meter };
+static const fd_fxclass C_GATE = { DT_GATE, sizeof(ins_t), gate_run, gate_meter }, C_LOFI = { DT_LOFI, sizeof(lofi_t), lofi_run, lofi_meter };
 /* the three large ones: each is one kind of effect whether it sits in a track's chain or on a return */
 static const fd_fxclass C_CHORUS = { DT_CHORUS, sizeof(chor_t), chorus_run, 0 }, C_DELAY = { DT_DELAY, sizeof(delay_t), delay_run, 0 };
 static const fd_fxclass C_REVERB = { DT_REVERB, sizeof(reverb_t), reverb_run, 0 };
-static const fd_fxclass *const BY_INS[IN_N] = { 0, &C_DRIVE, &C_CRUSH, &C_FILTER, &C_COMP, &C_EQ, &C_TREM, &C_CHORUS, &C_GATE, &C_DELAY, &C_REVERB };
+static const fd_fxclass *const BY_INS[IN_N] = { 0, &C_DRIVE, &C_CRUSH, &C_FILTER, &C_COMP, &C_EQ, &C_TREM, &C_CHORUS, &C_GATE, &C_DELAY, &C_REVERB, &C_LOFI };
 static const fd_fxclass *const BY_RET[3] = { &C_DELAY, &C_REVERB, &C_CHORUS };
 static const int RET_BASE[3] = { FX_DL_TIME, FX_RV_SIZE, FX_CH_RATE };       /* where each kind's values begin in the returns' row */
 
@@ -406,7 +496,7 @@ void x_init(void)
     memset(SLAB, 0, sizeof SLAB), memset(g_slab, 0, sizeof g_slab);
     memset(LKM, 0, sizeof LKM);
     g_env = 0;
-    pool_of(sizeof(delay_t)), pool_of(sizeof(reverb_t)), pool_of(sizeof(chor_t));
+    pool_of(sizeof(delay_t)), pool_of(sizeof(reverb_t)), pool_of(sizeof(chor_t)), pool_of(sizeof(lofi_t));
     pool_provide();
 }
 

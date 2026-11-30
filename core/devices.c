@@ -17,7 +17,7 @@ static const char *const DWAVES[] = { "SINE", "TRI", "SQUARE", "METAL" };
 static const char *const FTYPES[] = { "LOW", "BAND", "HIGH" };
 static const char *const DTIMES[] = { "1/32", "1/16T", "1/16", "1/8T", "1/8", "1/8D", "1/4", "1/4D", "1/2" };
 const char *const FD_ENGINE_NAME[EN_N] = { "SUB", "FM", "PLUCK" };
-const char *const FD_INSERT_NAME[IN_N] = { "NONE", "DRIVE", "CRUSH", "FILTER", "COMP", "EQ", "TREMOLO", "CHORUS", "GATE", "DELAY", "REVERB" };
+const char *const FD_INSERT_NAME[IN_N] = { "NONE", "DRIVE", "CRUSH", "FILTER", "COMP", "EQ", "TREMOLO", "CHORUS", "GATE", "DELAY", "REVERB", "LOFI" };
 static const char *const LMODES[] = { "REPITCH", "SLICE", "FREE" };
 static const char *const LGRIDS[] = { "1/4", "1/8", "1/16", "1/32" };
 static const char *const GRATES[] = { "1/4", "1/8", "1/8T", "1/16", "1/16T", "1/32" };
@@ -260,6 +260,23 @@ static const fd_param GATE_PAR[4] = {
     { 2, "Gate Width", "WIDTH", K_CONT, 5, 95, 0.5f, CV_LIN, U_PCT, PIC_PW, L, 0 },
     { 3, "Gate Smoothing", "SMOOTH", K_CONT, 0, 100, 0.15f, CV_LIN, U_PCT, PIC_AA, L, 0 },
 };
+/* LOFI: eight ways to spoil a sound, in the order it passes them. FREEZE repeats a piece of what just went by, now
+ * and then, FRZ TIME long by the clock; DRIVE overdrives; REDUX keeps fewer samples and BITS fewer levels; MOD RATE
+ * and MOD DEPTH multiply it by a sine; DROP cuts holes in it, more and longer as it is turned up. With all but BITS
+ * at nothing and BITS at 16 it changes nothing */
+static const char *const LOBITS[] = { "16", "15", "14", "13", "12", "11", "10", "9", "8", "7", "6", "5", "4", "3", "2", "1" };
+static const char *const LOTIMES[] = { "RAND", "1/64", "1/32", "1/16T", "1/16", "1/8T", "1/8", "1/4" };
+static const fd_param LOFI_PAR[8] = {
+    { 0, "Bit Depth", "BITS", K_CHOICE, 0, 15, 6, 0, 0, PIC_BAR, L, LOBITS },
+    { 1, "Overdrive", "DRIVE", K_CONT, 0, 100, 0.2f, CV_LIN, U_PCT, PIC_BAR, L, 0 },
+    { 2, "Sample Rate Reduction", "REDUX", K_CONT, 0, 100, 0.3f, CV_LIN, U_PCT, PIC_BAR, L, 0 },
+    { 3, "Drop-outs", "DROP", K_CONT, 0, 100, 0, CV_LIN, U_PCT, PIC_CHANCE, L, 0 },
+    { 4, "Modulation Rate", "MOD RATE", K_CONT, 1, 4000, 0.5f, CV_EXP, U_HZ, PIC_LRATE, L, 0 },
+    { 5, "Modulation Depth", "MOD DEPTH", K_CONT, 0, 100, 0, CV_LIN, U_PCT, PIC_BAR, L, 0 },
+    { 6, "Freeze", "FREEZE", K_CONT, 0, 100, 0, CV_LIN, U_PCT, PIC_CHANCE, L, 0 },
+    { 7, "Freeze Time", "FRZ TIME", K_CHOICE, 0, 7, 4, 0, 0, PIC_LENGTH, L, LOTIMES },
+};
+static const fd_page LOFI_PAGE[] = { { "MAIN", 8, { 0, 1, 2, 3, 4, 5, 6, 7 } } };
 /* the delay and the reverb in a track's own chain: the same two effects the returns hold, each with its own values
  * and its own sound. MIX is how much of the echoes, or of the room, is added to the sound itself */
 static const fd_param DELAYI_PAR[5] = {
@@ -313,6 +330,7 @@ static const fd_dev INS_DEV[IN_N] = {
     { "GATE", "Pulse gate", GATE_PAR, 4, FX_PAGE, 1, 0 },
     { "DELAY", "Delay", DELAYI_PAR, 5, FX_PAGE, 1, 0 },
     { "REVERB", "Reverb", REVERBI_PAR, 5, FX_PAGE, 1, 0 },
+    { "LOFI", "Lo-fi", LOFI_PAR, 8, LOFI_PAGE, 1, 0 },
 };
 #undef L
 #define L 0
@@ -368,6 +386,7 @@ static const fd_devtype TYPES[] = {
     { DT_GATE, 1, CAT_FX, &INS_DEV[IN_GATE], 0, 0, 1, 1, 1, 0, 1, IN_GATE, "gate", 0 },
     { DT_DELAY_INS, 1, CAT_FX, &INS_DEV[IN_DELAY], 0, 0, 1, 1, 1, 0, 1, IN_DELAY, "delayfx", 0 },
     { DT_REVERB_INS, 1, CAT_FX, &INS_DEV[IN_REVERB], 0, 0, 1, 1, 2, 0, 1, IN_REVERB, "reverbfx", 0 },
+    { DT_LOFI, 1, CAT_FX, &INS_DEV[IN_LOFI], 0, 0, 1, 1, 2, 0, 1, IN_LOFI, "lofi", 0 },      /* (its cost is a guess on the dear side: not yet measured on the Move) */
     { DT_DELAY, 1, CAT_RETURN, &DELAY_DEV, 0, 0, 1, 1, 1, 0, 0, 0, "delay", 0 },
     { DT_REVERB, 1, CAT_RETURN, &REVERB_DEV, 0, 0, 1, 1, 2, 0, 0, 1, "reverb", 0 },
     { DT_CHORUS, 1, CAT_RETURN, &CHORUS_DEV, 0, 0, 1, 1, 1, 0, 0, 2, "chorus", 0 },

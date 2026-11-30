@@ -1905,6 +1905,7 @@ const PANELS = {
   chorusfx: { w: 124, draw: (x, y, dv, m) => drawChorusFx(x, y, dv, m) },
   delayfx: { w: 198, draw: (x, y, dv, m) => drawDelay(x, y, dv, m, "MIX") }, reverbfx: { w: 198, draw: (x, y, dv, m) => drawReverb(x, y, dv, m, 0, "MIX") },
   loop: { w: 250, draw: (x, y, dv, m) => drawLoop(x, y, dv, m) }, gate: { w: 160, draw: (x, y, dv, m) => drawGate(x, y, dv, m) },
+  lofi: { w: 284, draw: (x, y, dv, m) => drawLofi(x, y, dv, m) },
 };
 function panelOf(dev, m) {                             // { w, draw, name, plain } for a device of the project
   const y = dev && CAT.byType.get(dev.type), own = y && PANELS[y.panel];
@@ -2079,6 +2080,43 @@ function drawGate(x, y, dv, m) {
   rect(x + 2, y + h, Math.round((w - 4) * open), 3, INK);
   pad2(x, y, w, h + 6, dv, P(2), P(1), "Pulse gate, " + P(0).text + " notes. Drag across for how much of each pulse is open, " + P(2).text + ", up and down for how far it shuts between them, " + P(1).text);
   [[0, "RATE"], [1, "DEPTH"], [2, "WIDTH"], [3, "SMOOTH"]].forEach(([id, l], i) => knobCell(dv, P(id), x + i * 38, y + 76, l));
+}
+// LOFI, three pictures to drag on: the wave as it leaves (driven, with fewer samples and fewer levels); the sine it is
+// multiplied by; and a tape of what the device has just done, a block every tenth of a second: the sound passing, a
+// hole, or a piece played again. The tape is the device's own word (its meter), not a guess at it.
+const lofiTape = new Map();
+function drawLofi(x, y, dv, m) {
+  const P = (i) => m.get(i), c = PAL[sel.t];
+  if (!P(7)) return;
+  const slot = { 4: 0, 5: 1, 10: 2, 11: 3 }[dv], st = S.insgr && S.insgr[slot] !== undefined ? S.insgr[slot] : 1;
+  const bits = 16 - val(P(0)), q = bits >= 16 ? 0 : Math.pow(2, bits - 1), n = Math.round(4 + 92 * Math.pow(1 - P(2).v, 2)), d = P(1).v, gn = 1 + d * d * 40, wet = Math.min(1, d * 8), ph = now / 2400;
+  const drive = (v) => v + (Math.tanh(v * gn) / Math.tanh(Math.min(gn, 4)) - v) * wet, crush = (v) => q <= 0 ? v : Math.abs(v) < 0.002 ? 0 : (Math.floor(v * q) + 0.5) / q;
+  well(x, y, 104, 60);
+  plot(x + 2, y + 2, 100, 56, (u) => Math.sin(TAU * (u * 1.5 + ph)) * 0.6, GREY);
+  plot(x + 2, y + 2, 100, 56, (u) => crush(drive(Math.sin(TAU * (Math.floor(u * n) / n * 1.5 + ph)) * 0.6)) * 0.95, c);
+  pad2(x, y, 104, 60, dv, P(2), P(0), "The wave as it leaves. Drag across to keep fewer samples, " + P(2).text + ", up and down for fewer bits, " + P(0).text + ". Drive " + P(1).text + " flattens its tops");
+  const dep = P(5).v, cyc = 1 + 5 * P(4).v, mp = now / 1000 * (0.4 + 3 * P(4).v), mod = (u) => 1 - dep + dep * Math.sin(TAU * (u * cyc + mp));
+  well(x + 108, y, 60, 60);
+  rect(x + 110, y + 30, 56, 1, GREY);
+  plot(x + 110, y + 2, 56, 56, (u) => -Math.abs(mod(u)) * 0.9, fade(c, 0.5));
+  plot(x + 110, y + 2, 56, 56, (u) => Math.abs(mod(u)) * 0.9, c);
+  pad2(x + 108, y, 60, 60, dv, P(4), P(5), "The sine the sound is multiplied by. Drag across for how fast, " + P(4).text + ", up and down for how much, " + P(5).text);
+  const key = sel.t + ":" + dv;
+  let h = lofiTape.get(key);
+  if (!h) lofiTape.set(key, h = { t: now, a: new Array(19).fill(1), low: 1 });
+  h.low = Math.min(h.low, st);                          // the least it was since the last block: a short hole is not missed
+  if (now - h.t >= 100) { h.a.push(h.low); h.a.shift(); h.t = now; h.low = 1; }
+  well(x + 172, y, 104, 60);
+  h.a.forEach((v, i) => {
+    const bx = x + 175 + i * 5, last = i === h.a.length - 1;
+    if (v < 0.25) rect(bx, y + 44, 4, 2, GREY);         // a hole: nothing there
+    else if (v < 0.75) { rect(bx, y + 18, 4, 28, fade(c, 0.5)); rect(bx, y + 18, 4, 2, INK); }      // a piece played again
+    else rect(bx, y + 18, 4, 28, c);
+    if (last) rect(bx, y + 50, 4, 2, INK);              // now
+  });
+  text(x + 176, y + 4, st < 0.25 ? "HOLE" : st < 0.75 ? "FROZEN" : "", INK);
+  pad2(x + 172, y, 104, 60, dv, P(6), P(3), "What it has just done: the sound passing, a hole, or a piece played again. Drag across for more freezes, " + P(6).text + ", up and down for more holes, " + P(3).text + ". A frozen piece is " + P(7).text + " long");
+  [[0, "BITS"], [1, "DRIVE"], [2, "REDUX"], [3, "DROP"], [4, "RATE"], [5, "DEPTH"], [6, "FRZ"], [7, "TIME"]].forEach(([id, l], i) => knobCell(dv, P(id), x + i * 34 + 2, y + 72, l, 34));
 }
 function drawChorusFx(x, y, dv, m) {                  // the chorus on a track: the same picture, its own three values
   const P = (i) => m.get(i), c = PAL[sel.t];

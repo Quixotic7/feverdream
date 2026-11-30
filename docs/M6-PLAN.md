@@ -63,6 +63,25 @@ Speech needs a run on the unit that can be heard, so it waits for your word.
 
 Each stage ends with its simulator script, its words, and a silent run on the unit.
 
+### Stage 2, as it will be built (notes from reading the code, 1 December 2026)
+
+Not started. The gestures are `DESIGN.md` section 6's; these are the decisions under them.
+
+- **The belt's boxes** are worked out from the project each time: SEQ, the sound, the track's effects in order,
+  a `+` while there is room for one more (four a track), MIX. Where the wheel stands is kept as the device it
+  stands on, and is put right when a page, or Undo, takes that device away.
+- **On the `+`** the eight knobs are dark and dead and the screen is a large plus. A press lists the effects by
+  name; a press on one adds it there. (`DESIGN.md` 3.5 has a belt of kinds before the list. With ten effects one
+  list is enough; the belt of kinds can come when there are too many to scroll.)
+- **On an effect:** a press enters it for its pages, as on any device. Shift + turn moves it along the chain.
+  Mute + press switches it off and on, its box struck through while off. Delete + press takes it out; Undo
+  brings it back. Shift + press lists REPLACE, SWITCH OFF / ON, REMOVE.
+- **A held step** locks the values of whichever device the wheel is on, an effect included.
+- **Every effect needs a box of its own** for the belt, 18 dots square: ten to draw, and one for a device from
+  outside.
+- **Refused by the budget:** `TOO MUCH` / `TAKE ONE OUT`, the sentence spoken.
+- **Checks:** a simulator script; the simulator gains a way to set a budget.
+
 ## Four things DESIGN.md does not settle
 
 **1. Where the returns' and master's effects are reached** (8.3 calls it open).
