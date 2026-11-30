@@ -82,6 +82,18 @@ The gestures are `DESIGN.md` section 6's; these are the decisions under them.
 - **Refused by the budget:** `TOO MUCH` / `TAKE ONE OUT`, the sentence spoken.
 - **Checks:** a simulator script; the simulator gains a way to set a budget.
 
+### Stage 5, as built (1 December 2026; `docs/M0-AUDIT.md` 42)
+
+- **A pad's own page** is the last page of a kit's sound, `PAD`, named with the pad's number: knob 1 its level,
+  2 its pan, 3 and 4 its sends to returns A and B, 5 where it joins the track's effects, 6 its choke group.
+  Strike a pad and the page is that pad's. Level and pan are the pad's device's own values and can be locked on
+  a held step; the other four are the pad's routing and cannot.
+- **Where it joins** goes no further than the effects there are, and says so.
+- **What a pad holds:** at the chain, Shift + a press on a kit's sound lists `SAMPLE` and the drum synth's
+  sounds, opened on what the pad holds. `SAMPLE` where a sample is leaves it alone.
+- **Not built:** a swap of what a pad holds cannot be undone, on the Move or in a page. The engine keeps no
+  step of undo for a pad's device; a sample swapped away is put back by loading it again.
+
 ## Four things DESIGN.md does not settle
 
 **1. Where the returns' and master's effects are reached** (8.3 calls it open).

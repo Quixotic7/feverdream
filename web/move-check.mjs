@@ -485,6 +485,21 @@ ok("the audio thread's time on the server's jobs stays far inside a block, and n
     ok("the sequencer is swapped for TUMBLE on the Move itself, a pad drops a note into it, and both are taken back", (s0 === 1 || s0 === 2) && tumbling && dropped && out && back && B.snaps === snaps && state().lateblk === lb,
       "track " + (t + 1) + (kit ? ", a kit," : "") + " had sequencer type " + s0 + "; Shift and a press, the wheel, a press: type 3 (TUMBLE); a pad: 1 note in the polygon; Delete and the pad: none; the list again: type " + seqOf() + "; " + (B.deltas - d4) + " small changes, no whole project, no late transfer");
   }
+  // ---- a kit pad's own page (docs/M0-AUDIT.md 42): the last page of the kit's sound; its send, which is the pad's routing, turned with the unit's own knob
+  {
+    const kit = B.model.tracks[t].type === 2, pad = +state().pad - 1, lb = state().lateblk, d5 = B.deltas;
+    const strip = () => find(B.model.tracks[t].devices, "strip", pad), sendA = () => (strip() ? +strip().p[2] : -1), f0 = sendA();
+    press("cc 3 127", "cc 3 0", ...Array(4).fill("cc 14 1"));          // a press: into the sound; the wheel to its last page, PAD
+    const there = await until(() => +state().in === 1 && +state().page === 2, 4000);
+    press("cc 73 4");                                   // its third knob, four clicks: the pad's send to return A
+    const moved = await until(() => Math.abs(sendA() - (f0 + 0.02)) < 0.001, 4000), f1 = sendA();
+    press("cc 73 124");
+    const back = await until(() => Math.abs(sendA() - f0) < 0.001, 4000);
+    press("cc 51 127", "cc 51 0");                      // Back: out to the chain
+    const out = await until(() => +state().in === 0, 4000);
+    ok("a kit pad's own page is reached on the Move, and its send turned there reaches a page as that pad's routing", kit && there && moved && back && out && B.snaps === snaps && state().lateblk === lb,
+      "track " + (t + 1) + (kit ? ", a kit" : ", NOT A KIT") + ", pad " + (pad + 1) + ": a press and the wheel reach the third page of its sound; knob 3 took the pad's send to return A from " + f0.toFixed(3) + " to " + f1.toFixed(3) + " and back to " + sendA().toFixed(3) + "; " + (B.deltas - d5) + " small changes, no whole project, no late transfer");
+  }
   // ---- the words are spoken (docs/M0-AUDIT.md 34): Schwung's speech program, started by Feverdream, asked and mixed in. A silent test stays silent
   const log = sh("cat /data/UserData/schwung/feverdream-host.log"), v0 = state(), speech0 = B.model.speech | 0;
   ok("the Move starts Schwung's speech program, and it answers with the player's own settings", +v0.voice === 1 && /voice: .*schwung-tts started/.test(log) && /voice: ready: /.test(log),

@@ -183,6 +183,18 @@ static void page_name(gfx *s, const char *text, int y)
     snprintf(b, sizeof b, "%s", text);
     g_text(s, 1, y, b, 1, 2);
 }
+/* a page's name. A kit pad's own page says which pad it is, since its eight knobs are that pad's and no other's */
+static const char *page_title(int t, const fd_dev *d, int pg)
+{
+    static char b[8] = "PAD ";
+    const int n = (P.t[t].pad_sel & 15) + 1;
+    if (pg < 0)
+        return d->name;
+    if (!c_pad_page(t))
+        return d->page[pg].name;
+    b[4] = n > 9 ? '1' : (char)('0' + n), b[5] = n > 9 ? (char)('0' + n - 10) : 0, b[6] = 0;
+    return b;
+}
 
 /* ------------------------------------------------------------------ device icons, 18 x 18, for the belt */
 static void ic_pads(gfx *s, int x, int y)
@@ -538,7 +550,7 @@ static void page_flash(gfx *s)
     const int pg = C.page[t][C.dev[t]];
     int i;
     marks(s, d->npage, pg, 1, d->front, 0);
-    page_name(s, pg < 0 ? d->name : d->page[pg].name, 20);
+    page_name(s, page_title(t, d, pg), 20);
     for (i = 0; i < d->npage && i < 9; i++) {
         if (i == pg) g_fill(s, 1 + i * 14, 42, 10, 10, 1);
         else g_rect(s, 1 + i * 14, 42, 10, 10, 1);
@@ -990,7 +1002,7 @@ static void draw_note(gfx *s)
         marks(s, d->npage, pg, 1, d->front, 0);
         if (!draw_scene(s, d, &d->page[pg]))
             icons8(s, 6, 19);
-        page_name(s, d->page[pg].name, IN_Y);
+        page_name(s, page_title(t, d, pg), IN_Y);
         corner(s);
         return;
     }
@@ -1153,6 +1165,9 @@ void ui_words(char *out, int cap)
         snprintf(out, (size_t)cap, "Track %d, %s, %s. %s%s", t + 1, k->name, FD_TYPE_NAME[k->type], d->say, c_dev_off(t, C.dev[t]) ? ", off" : "");
     else if (C.page[t][C.dev[t]] < 0)
         snprintf(out, (size_t)cap, "%s, sample, %s", d->say, d_sample_name(t, k->type == TY_KIT ? k->pad_sel & 15 : 0));
+    else if (c_pad_page(t))
+        snprintf(out, (size_t)cap, "Pad %d, %s. Its level, pan, sends, way in and choke group. Page %d of %d", (k->pad_sel & 15) + 1,
+                 c_pad_name(t, k->pad_sel), C.page[t][C.dev[t]] + 1, d->npage);
     else
         snprintf(out, (size_t)cap, "%s, %s, page %d of %d", d->say, d->page[C.page[t][C.dev[t]]].name,
                  C.page[t][C.dev[t]] + 1, d->npage);

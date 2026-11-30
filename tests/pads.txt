@@ -1,0 +1,104 @@
+# A kit pad's own page, and what the pad holds (docs/M6-PLAN.md stage 5; docs/M0-AUDIT.md 42): the pad's strip on the
+# last page of the kit's sound, each pad its own; where it joins the track's effects, no further than there are
+# effects; and the list of what a pad can hold.
+speech 1
+expect type=2
+expect dev=2
+tap 3                   # track 1, a kit, at its sound: a press goes in
+said Sample kit, MAIN, page 1 of 3
+cc 14 2                 # the wheel: past PLAY to the last page, PAD
+expect page=2
+said Pad 1, KICK. Its level, pan, sends, way in and choke group. Page 3 of 3
+wait 800
+shot 80-pad-page
+led cc 71 120           # six knobs lit, each as bright as its value: the level at 80 percent, white
+led cc 73 124           # a send at nothing, the dimmest
+led cc 77 0             # the last two have no job
+led cc 78 0
+cc 73 20                # knob 3: the pad's send to return A
+said Pad Send A: 10%
+expect strip=0/0/10/0
+cc 74 10                # knob 4: to return B
+cc 76 12                # knob 6: its choke group, six clicks a step
+said Choke Group: 2
+expect strip=2/0/10/5
+cc 75 6                 # knob 5: where it joins the effects. The track has none: it stays, and says why
+said The track has no effects to join after
+expect strip=2/0/10/5
+wait 1100
+shot 81-pad-set
+pad 2 100               # another pad struck: the page is that pad's now, with that pad's own routing
+pad 2 0
+said SNARE
+expect pad=2
+expect strip=0/0/0/0
+wait 800
+shot 82-pad-two
+cc 71 127               # knob 1: this pad's level, which is its device's own
+said Level: 80%
+hold 1 350              # a step held: the level and the pan can be locked on it
+cc 71 127
+said Lock, Level: 79%
+expect nl=1
+cc 73 5                 # the routing cannot: its knobs are dead while a step is held
+expect strip=0/0/0/0
+expect nl=1
+note 16 0
+tap 51                  # Back: out to the chain
+cc 14 1                 # the +
+tap 3
+tap 3                   # the first effect there is
+expect fx=1
+cc 14 127               # back to the sound
+said Sample kit
+wait 1200
+tap 3
+said Pad 2, SNARE. Its level, pan, sends, way in and choke group. Page 3 of 3
+cc 75 6                 # now there is an effect to join after
+said Enters The Effects: AFTER FX 1
+expect strip=0/1/0/0
+cc 75 6                 # and no further
+said That is past the last effect
+expect strip=0/1/0/0
+wait 1100
+shot 83-pad-enters
+tap 51
+wait 1200
+cc 49 127               # Shift + a press on a kit's sound: what the chosen pad can hold, opened on what it holds
+tap 3
+cc 49 0
+expect ov=10
+said SAMPLE
+shot 84-pad-source
+tap 3                   # SAMPLE where a sample is: left as it is
+expect ov=0
+expect src=0
+cc 49 127
+tap 3
+cc 49 0
+cc 14 2                 # the second of the drum synth's sounds
+said SYN SNARE
+tap 3
+expect ov=0
+expect src=1
+said PAD 2 SYN SNARE
+expect strip=0/1/0/0
+wait 1200
+shot 85-pad-drum
+tap 3                   # into the drum synth: its pages, and PAD the last, with the routing the pad had
+said Pad 2, SYN SNARE. Its level, pan, sends, way in and choke group. Page 3 of 3
+wait 800
+shot 86-drum-pad-page
+pad 1 100               # the first pad again: a sampler, and its routing as it was left
+pad 1 0
+said KICK
+expect src=0
+expect strip=2/0/10/5
+tap 51
+cc 49 127
+tap 3
+cc 49 0
+expect ov=10
+tap 51                  # Back: left as it is
+expect ov=0
+expect src=0

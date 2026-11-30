@@ -551,6 +551,37 @@ void fd_icon(gfx *s, int kind, int x, int y, int w, int h, float v, float raw, f
         g_fill(s, x + 1 + (int)(v * (float)(w - 4)), y, 2, h, 1);
         break;
     }
+    case PIC_ENTER: {                                   /* the track's way to the mix, a line, with its four places for an effect on it:
+                                                           one this pad passes is solid, one it goes round is outlined, a place with
+                                                           no effect in it is a dot. An arrow comes down where the pad joins: into
+                                                           the first effect it passes, or onto the bare line past the last */
+        const int n = m_insert_n(&P.t[track & (FD_NT - 1)]), u = (w - 6) / FD_NINS, bh = h >= 17 ? 6 : 4, by = y + h - 2 - bh;
+        const int e = ri < 0 ? 0 : ri > n ? n : ri, cx = x + 1 + e * u + (e < FD_NINS ? (u - 2) / 2 : 2), tip = by - 2;
+        g_hl(s, x, y + h - 1, w, 1);
+        for (i = 0; i < FD_NINS; i++) {
+            const int bx = x + 1 + i * u;
+            if (i >= n) g_fill(s, bx + (u - 2) / 2 - 1, by + bh / 2 - 1, 2, 2, 1);
+            else if (i >= e) g_fill(s, bx, by, u - 2, bh, 1);
+            else g_rect(s, bx, by, u - 2, bh, 1);
+        }
+        if (tip - 3 > y)
+            g_vl(s, cx, y, tip - 3 - y, 1);
+        g_hl(s, cx - 2, tip - 2, 5, 1), g_hl(s, cx - 1, tip - 1, 3, 1), g_set(s, cx, tip, 1);
+        break;
+    }
+    case PIC_CHOKE: {                                   /* a pad; in a choke group it is struck through, and the group's number stands beside it */
+        const int ps = h < 11 ? h - 2 : 9, px = x + 3, py = y + (h - ps) / 2;
+        g_rect(s, px, py, ps, ps, 1);
+        if (ri > 0) {
+            char num[2] = { (char)('0' + (ri > 9 ? 9 : ri)), 0 };
+            g_fill(s, px + 2, py + 2, ps - 4, ps - 4, 1);
+            g_line(s, px - 2, py + ps + 1, px + ps + 1, py - 2, 1);
+            g_line(s, px - 1, py + ps + 1, px + ps + 2, py - 2, 0);
+            g_text(s, x + w - 9, y + (h - 7) / 2, num, 1, 1);
+        } else
+            g_hl(s, x + w - 9, m, 5, 1);
+        break;
+    }
     case PIC_SEND1: case PIC_SEND2: case PIC_SEND3: {   /* a bar filled as far, flowing into the return's box, which has its letter */
         const int bw = 9, bh = 11, by = y + (h - bh) / 2, bx = x + w - bw, lw = w - bw - 5;
         const int th = h - 4 < 7 ? h - 4 : 7, ty = y + (h - th) / 2, fw = (int)(v * (float)(lw - 2));

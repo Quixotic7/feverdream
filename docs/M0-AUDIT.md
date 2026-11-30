@@ -2861,3 +2861,45 @@ the left end and at the right, and a drag inside the range still moves the rack.
 of the screen is one even block of the canvas (264 320 of 264 320), and a press lands where it is made.
 `make web-test` passes. The owner tried the rack after a reload: it holds still at its ends. **Not said: how the
 smoothed dots look on the owner's display.**
+
+## 42. M6, fifth part: a kit pad's own page on the Move (1 December 2026)
+
+Stage 5 of `docs/M6-PLAN.md`. A page has had a pad's routing since section 16: its choke group, where it joins
+the track's effects, its own sends. On the Move a pad had its sound's pages and nothing else.
+
+![A pad's page, and what a pad holds](img/m6-pads.png)
+
+**The page.** A kit's sound gains a last page, `PAD`, which is the chosen pad's strip: its level, its pan, its
+sends to returns A and B, where it joins the effects, its choke group, on knobs 1 to 6. The name line says which
+pad, `PAD 3`, since the six knobs are that pad's and no other's. Striking a pad chooses it, as before, and the
+page is then that pad's. This is the plan's "select, then turn": pad and knobs are both under the right hand, so
+holding one to turn the other was never possible.
+
+The page is made of two devices. Level and pan are the pad's sampler's or drum synth's own values, so they are
+live on the picture, and a held step locks them. The other four are the pad's routing, kept with the pad
+whatever it holds; they go to the engine as a page sends them, by the routing's own id (`PARAM_SET`), and no
+step can lock them: their knobs are dark and dead while a step is held.
+
+**Where it joins** is a choice of five in the engine, whatever the track holds. On the Move the knob goes no
+further than past the last effect there is, and says why it stopped: `The track has no effects to join after`,
+or `That is past the last effect`. Its picture is the track's way to the mix with its four places on it: an
+effect the pad passes solid, one it goes round outlined, an empty place a dot, and an arrow down where the pad
+joins. The choke group's picture is a pad, struck through when it is in a group, with the group's number.
+
+**What a pad holds.** At the chain, Shift + a press on a kit's sound lists `SAMPLE` and the drum synth's eight
+sounds, opened on what the pad holds (`PAD_SOURCE`). The same gesture lists the sequencers on SEQ and an
+effect's options on an effect. `SAMPLE` chosen where a sample is leaves the pad as it is. The pad's routing
+stays through a swap.
+
+**Found, and put right.** A pad chosen was said by its sample's name even when it held a drum synth; it is said
+by what it holds. A pad that held a sample and now holds a drum synth could be left on the sample's front
+item, which a drum synth has not got; it is put on the first page.
+
+**Found, and left.** A swap of what a pad holds cannot be undone, here or in a page: undo keeps a track's
+devices and a clip's notes, not a pad's device or its sound. A sample swapped away is not lost from the disk,
+and is put back by loading it again. Giving a pad's device a step of undo is engine work of its own.
+
+Checked on the desk: `tests/pads.txt`, 46 expectations (the page reached, each knob's value and words, the lit
+knobs, another pad's own routing, a lock of the level and none of a send, the way in held to the effects there
+are, the list and both swaps, the routing kept through them). `make check`: 357 ok, the recordings unchanged.
+The Move's package builds. `web/move-check.mjs` gains a check, its 57th. **Not checked: on the unit.**

@@ -192,8 +192,8 @@ static const fd_dev TUM_DEV = { "TUMBLE", "Tumble sequencer", TUM_PAR, TB_NP, TU
 static const char *const CHOKES[] = { "OFF", "1", "2", "3", "4", "5", "6", "7", "8" };
 static const char *const ENTRIES[] = { "BEFORE FX", "AFTER FX 1", "AFTER FX 2", "AFTER FX 3", "AFTER FX 4" };
 static const fd_param STRIP_PAR[PS_NP] = {
-    { PS_CHOKE, "Choke Group", "CHOKE", K_CHOICE, 0, 8, 0, 0, 0, PIC_BAR, 0, CHOKES },
-    { PS_ENTRY, "Enters The Effects", "ENTERS", K_CHOICE, 0, FD_NINS, 0, 0, 0, PIC_BAR, 0, ENTRIES },
+    { PS_CHOKE, "Choke Group", "CHOKE", K_CHOICE, 0, 8, 0, 0, 0, PIC_CHOKE, 0, CHOKES },
+    { PS_ENTRY, "Enters The Effects", "ENTERS", K_CHOICE, 0, FD_NINS, 0, 0, 0, PIC_ENTER, 0, ENTRIES },
     { PS_S1, "Pad Send A", "SEND A", K_CONT, 0, 100, 0, CV_LIN, U_PCT, PIC_SEND1, 0, 0 },
     { PS_S2, "Pad Send B", "SEND B", K_CONT, 0, 100, 0, CV_LIN, U_PCT, PIC_SEND2, 0, 0 },
 };
