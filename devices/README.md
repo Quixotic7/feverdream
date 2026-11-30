@@ -1,0 +1,52 @@
+# Devices made outside the engine
+
+Feverdream loads devices it was not built with. A device is one C file that needs nothing of the engine but
+[core/device.h](../core/device.h) and the C maths library. It is built by itself into a library, put in a folder,
+and loaded when Feverdream starts. From then on it is in every list a built-in device is in: the browser's list,
+a track's chain, the project file.
+
+**This is a first draft.** The interface is `FD_DEVICE_API 0` and will change. What works today:
+
+| | |
+|---|---|
+| Kinds of device | Effects. Instruments are next; a library that describes one is refused, in words. |
+| Where it runs | The Move and the desk host, as a native library. The page's own engine (in a browser, with no Move) does not load devices yet: that will be the same source built as WebAssembly. |
+| Its picture in the page | A plain panel: a knob for each value. A device cannot bring a picture of its own yet. |
+| Safety | None. A loaded device is machine code inside the engine. A faulty one can stall the sound or end the program. Load only what you trust. |
+
+## Writing one
+
+[wobble/wobble.c](wobble/wobble.c) is a whole device in sixty lines: a filter whose cutoff swings in time with
+the clock. It has three parts.
+
+1. **Its state**, a plain struct. All zeros must be a fresh one: the engine clears the memory and never calls a
+   constructor. It may be large (a delay line); the engine takes that memory on a thread that may take the time.
+2. **Its call**, `process`: `n` frames of left and right, changed where they lie. It is handed its state, its
+   values as a row of numbers, and a small context: the rate, the tempo, the clock in quarter notes. It is called
+   by the thread that makes the sound, so it takes no lock, takes no memory and reads no file.
+3. **Its description**, `fd_devdesc`: a `uid` that a project file will call it by (`yourname.thing`: small
+   letters, digits, dots and dashes), a name of at most twelve capitals, and its values. A value has an id (its
+   place in the row, 0 to 15, kept in project files: never renumber), a name that is spoken, a label of at most
+   ten capitals, a kind, what its range means, and what it starts at.
+
+The library gives one symbol, `fd_device(i)`: its devices by number, and 0 past the last. One library may hold
+several.
+
+A continuous value is always handed to `process` as 0..1; `min`, `max`, `curve` and `unit` say how it is shown
+and spoken. A whole number, a choice or a toggle is handed as the number itself.
+
+## Building and installing
+
+```bash
+devices/build.sh wobble          # build/devices/wobble.so, for this computer
+devices/build.sh wobble move     # and build/devices/move/wobble.so, for the Move
+```
+
+On the Move, copy the library into `/data/UserData/feverdream/devices/` and start Feverdream; its log says what
+was loaded, or why not. The desk host takes a folder: `build/tools/fd-host --devices build/devices`.
+
+## What a project keeps
+
+A project calls an outside device by its `uid`. Opened where that device is not installed, the project plays
+without it, keeps what it knew of it to the letter, and writes it back on saving: install the device, open the
+project again, and it is there with its values.

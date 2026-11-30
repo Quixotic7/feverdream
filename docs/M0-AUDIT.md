@@ -1593,3 +1593,71 @@ costs, and it is the owner's to weigh:
 - The interpreter was wasm3 (github.com/wasm3/wasm3, at its commit 28ecb9a, MIT licence), built from its source
   for the test only. It is not in this repository and not in Feverdream. The test was copied to the Move, run,
   and removed.
+
+## 25. Devices from outside the engine: effects, as native libraries (30 November 2026, by the Move's clock)
+
+The owner chose the format: one source for a device, built as a native library for the Move and as WebAssembly
+for the page (section 24 has the measurements that choice rests on). This is the first of it working: an effect
+that Feverdream was not built with, loaded when it starts, on a host that can load a library.
+
+**A device describes itself** (`core/device.h`, `fd_devdesc`): the name a project file will call it by (its
+`uid`, like `feverdream.wobble`), its name, the words said for it, and its values, each with what it is called,
+how its range is shown, and what it starts at. A library gives one symbol, `fd_device(i)`. The engine no longer
+needs a table of its own for such a device.
+
+**The registry takes devices while the engine starts** (`core/devices.c`, `r_register`). A registered device is a
+kind like any other: it is in the catalog a page is sent, in the browser's list, in a track's chain; its values
+are worded, locked and saved by the same code. Up to 24 of them. A description that will not do is refused, in
+words, and nothing is registered.
+
+**The loader** (`core/load.c`) opens every library in a folder, in the order of their names, and registers what
+each gives. On the Move the folder is `/data/UserData/feverdream/devices/`; the desk host takes
+`--devices FOLDER`. A library is never unloaded.
+
+**A project calls an outside device by its uid**, not by a number: a number is given when the device is
+registered and is good for that run only. Opened where the device is not installed, a project plays without it,
+keeps what it knew of it to the letter, and writes it back.
+
+**The Move's program is now linked the ordinary way**, not as one self-contained file: that is what loading a
+library safely needs (section 24).
+
+**For authors**: `devices/README.md`, `devices/build.sh`, and a whole example in sixty lines,
+`devices/wobble/wobble.c`: a low-pass filter whose cutoff swings in time with the clock.
+
+**Tradeoffs, as chosen and as taken**
+
+- *Nothing walls a device off.* It is machine code inside the engine. Only its description is checked.
+- *Devices live in one folder shared by every project*, not in a project's own folder: they are not the
+  project's. A project that needs one says so by its uid.
+- *A device from outside gets a plain panel* in the page: a knob for each value. It cannot bring a picture yet.
+- *Two authors' uids can still clash*, as two files of one name can. The first loaded wins; the second is refused
+  with words that say so.
+
+**Checked on the desk** (`make check`: 213 checks, none failing)
+
+- The recorded sound is unchanged.
+- `make dev-test` has six more (22 in all). The example is loaded from its library and is a kind of effect like
+  any other; a saw through it is at level 0.094 with it wide open and 0.019 nearly shut; handed the clock, it
+  showed itself open from 0.00 to 0.90 over two seconds, and that reached the engine; a project keeps it by its
+  uid and opens with it; the same project where that device is not installed opens without it, keeps its 132
+  bytes to the letter, and is stable when opened and saved again; five descriptions that will not do are each
+  refused in words; a device with 273 KB of state, six of it made, gets its memory like the engine's own.
+- `make host-test`: the desk host, started with the folder, sends a page a catalog with WOBBLE in it, and the page's
+  own code words its values: RATE 1/4, DEPTH 70 %, CUTOFF 5.75 KHZ, RESONANCE 40 %.
+- **In the browser**, controlling the desk host (which makes no sound): WOBBLE is in the list of effects, was
+  added to the bass's chain, and is drawn as a plain panel with its four values. No error in the console.
+- The author's script builds the example for this computer and for the Move.
+
+**Not checked**
+
+- **On the Move.** Its program links the ordinary way and the example is built for it. Neither has run there:
+  not Feverdream so linked, and not a device loaded into it.
+- **By ear.**
+
+**Not done**
+
+- **Instruments from outside**: the interface is there (section 23) but a track's values are still a synth's
+  twenty-seven, and presets are the engine's own tables.
+- **The page's own engine**: devices as WebAssembly, loaded beside the engine in the browser.
+- **A device's own picture** for the page.
+- Unloading, loading while it runs, a device made for an older draft.

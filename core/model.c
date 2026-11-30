@@ -143,7 +143,7 @@ void m_pad_sample(fd_slot *s)
 }
 void m_insert_set(fd_track *t, int slot, int kind)
 {
-    kind = kind < 0 || kind >= IN_N ? IN_NONE : kind;
+    kind = kind < 0 || !r_type_ins(kind) ? IN_NONE : kind;      /* a kind the engine has, its own or one from outside */
     slot = slot < 0 ? 0 : slot >= FD_NINS ? FD_NINS - 1 : slot;
     if (kind != t->ins[slot])
         t->id_ins[slot] = 0;                            /* another kind of effect is another device */
@@ -183,7 +183,7 @@ int m_insert_add(fd_track *t, int at, int kind)
     int n, i;
     m_insert_pack(t);
     n = m_insert_n(t);
-    if (n >= FD_NINS || kind <= IN_NONE || kind >= IN_N)
+    if (n >= FD_NINS || kind <= IN_NONE || !r_type_ins(kind))
         return -1;
     at = at < 0 || at > n ? n : at;
     for (i = n; i > at; i--)

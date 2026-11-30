@@ -61,6 +61,7 @@ static double now(void)
     return (double)t.tv_sec + (double)t.tv_nsec / 1e9;
 }
 
+static void say_line(const char *line) { fprintf(stderr, "%s\n", line); }
 int main(int argc, char **argv)
 {
     static const serve_host H = { "desk", load };
@@ -76,6 +77,7 @@ int main(int argc, char **argv)
     for (i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--port") && i + 1 < argc) port = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--www") && i + 1 < argc) www = argv[++i];
+        else if (!strcmp(argv[i], "--devices") && i + 1 < argc) fd_devices_load(argv[++i], say_line);     /* every library in that folder: devices from outside */
         else if (!strcmp(argv[i], "--data") && i + 1 < argc) so_set_dir(argv[++i]), w_load_hook = d_sample_load;     /* a project's folder: sounds sent up are stored in it, and read from it */
         else if (!strcmp(argv[i], "--lan")) addr = "0.0.0.0";
         else if (!strcmp(argv[i], "--seconds") && i + 1 < argc) until = atof(argv[++i]);

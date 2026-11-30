@@ -16,7 +16,9 @@ OPT ?= -O2 -g
 CORE_SRC := $(wildcard core/*.c)
 PLAT_SRC := $(if $(filter move,$(TARGET)),plat/move/plat_move.c plat/net/net.c plat/net/serve.c,plat/sim/plat_sim.c)
 BIN := $(if $(filter move,$(TARGET)),feverdream-host,fd-sim)
-LIBS := -lm -lpthread $(if $(filter move,$(TARGET)),-lrt -static,)
+# The Move's program is linked the ordinary way, not as one self-contained file: it loads devices from outside as
+# libraries while it runs, and that is only safe against the Move's own C library (docs/M0-AUDIT.md 24, 25)
+LIBS := -lm -lpthread $(if $(filter move,$(TARGET)),-lrt -ldl,)
 OBJ := $(addprefix $(B)/,$(notdir $(CORE_SRC:.c=.o) $(PLAT_SRC:.c=.o)))
 vpath %.c core plat/move plat/sim plat/net
 
@@ -126,7 +128,7 @@ bench-move:
 	docker run --rm -v "$(abspath .)":/w -w /w $(DOCKER_IMAGE) make CC=aarch64-linux-gnu-gcc build/move/fd-bench
 
 # ---- the engine behind a socket (docs/M0-AUDIT.md 5.9, M2a): the same engine, headless, with the server the Move uses
-HOST_SRC := tools/host.c plat/net/net.c plat/net/serve.c core/cross.c core/sounds.c
+HOST_SRC := tools/host.c plat/net/net.c plat/net/serve.c core/cross.c core/sounds.c core/load.c
 build/tools/fd-host: $(HOST_SRC) plat/net/net.h plat/net/serve.h $(ENGINE_SRC) $(wildcard core/*.h) core/cmd.def
 	@mkdir -p build/tools
 	$(TOOL_CC) -Iplat/net -o $@ $(HOST_SRC) $(ENGINE_SRC) -lm -lpthread
@@ -134,7 +136,7 @@ build/tools/fd-host: $(HOST_SRC) plat/net/net.h plat/net/serve.h $(ENGINE_SRC) $
 host: build/tools/fd-host web
 	build/tools/fd-host --www web
 # the socket checked with the page's own client code: two clients, a refusal, playing on alone, coming back
-host-test: build/tools/fd-host web
+host-test: build/tools/fd-host build/devices/wobble.so web
 	@node web/host-test.mjs
 
 # everything that can be checked without a browser or the unit
@@ -142,9 +144,13 @@ host-test: build/tools/fd-host web
 move-check:
 	node web/move-check.mjs
 
-build/tools/fd-devtest: tools/devtest.c tools/scenes.h $(ENGINE_SRC) $(wildcard core/*.h) core/cmd.def
+# an example of a device made outside the engine, as a library for this machine (devices/README.md)
+build/devices/wobble.so: devices/wobble/wobble.c core/device.h
+	@mkdir -p build/devices
+	$(CC) -O2 -std=gnu11 -Wall -Wextra -shared -fPIC -Icore -o $@ devices/wobble/wobble.c -lm
+build/tools/fd-devtest: tools/devtest.c tools/scenes.h $(ENGINE_SRC) core/load.c $(wildcard core/*.h) core/cmd.def build/devices/wobble.so
 	@mkdir -p build/tools
-	$(TOOL_CC) -o $@ tools/devtest.c $(ENGINE_SRC) -lm
+	$(TOOL_CC) -o $@ tools/devtest.c $(ENGINE_SRC) core/load.c -lm
 # devices with state of their own: moved, doubled, taken out, memory from another thread (docs/M0-AUDIT.md 22)
 dev-test: build/tools/fd-devtest
 	@build/tools/fd-devtest

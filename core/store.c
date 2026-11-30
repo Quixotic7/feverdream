@@ -90,6 +90,8 @@ static void write_dev(FILE *f, const fd_inst *in, const char *path, int preset)
     int j, first = 1;
     fprintf(f, "{\"id\":%u,\"role\":\"%s\",\"at\":%d,\"type\":%d,\"ver\":%d,\"on\":%d", (unsigned)in->id, ROLE[in->role], in->at,
             in->ty->type, in->ty->version, in->on);
+    if (r_uid(in->ty))                                  /* a device from outside: its number is this run's only; this is what it is called */
+        fprintf(f, ",\"uid\":\"%s\"", r_uid(in->ty));
     if (preset >= 0)
         fprintf(f, ",\"preset\":%d", preset);
     if (path) {
@@ -492,7 +494,8 @@ static void read_devices(fd_project *p, int t, const jn *list)
     fd_track *k = t >= 0 ? &p->t[t] : 0;
     const jn *d;
     for (d = list ? list->child : 0; d; d = d->next) {
-        const fd_devtype *ty = r_type((int)jnum(d, "type", 0));
+        char uid[40] = "";
+        const fd_devtype *ty = (jstr(d, "uid", uid, sizeof uid), uid[0]) ? r_type_uid(uid) : jnum(d, "type", 0) < 1000 ? r_type((int)jnum(d, "type", 0)) : 0;     /* one from outside is found by what it is called, or not at all */
         const uint32_t id = (uint32_t)jnum(d, "id", 0);
         const int at = (int)jnum(d, "at", 0), on = jnum(d, "on", 1) != 0;
         char role[8] = "";

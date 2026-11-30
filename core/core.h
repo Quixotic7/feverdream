@@ -365,6 +365,19 @@ const fd_devtype *r_type_at(int i);
 const fd_devtype *r_type(int type);                     /* 0: this version does not know it */
 const fd_devtype *r_type_ins(int kind);                 /* an effect's (IN_*) */
 const fd_devtype *r_type_engine(int engine);
+/* Devices from outside (docs/M0-AUDIT.md 25). A library's device is registered once, before any sound, and is then a
+ * kind like any other: listed, drawn, saved. Its number is given when it is registered and is good only for this run:
+ * a project file calls it by its uid. r_register gives 0 and says why when the description will not do. */
+struct fd_devdesc;
+struct fd_fxclass;
+#define FD_NEXT 24              /* the most kinds of device from outside */
+int r_register(const struct fd_devdesc *d, char *why, int cap);
+const fd_devtype *r_type_uid(const char *uid);          /* 0: no such device is loaded */
+const char *r_uid(const fd_devtype *y);                 /* 0: it is one of the engine's own */
+const struct fd_fxclass *r_fxclass(int kind);           /* the calls of an effect from outside, by its kind */
+/* every library in that folder loaded and its devices registered (load.c; hosts that can load one). Returns how many
+ * devices; each line of what happened is handed to log, when there is one */
+int fd_devices_load(const char *dir, void (*log)(const char *line));
 /* An instance: one device in a project. This is a view of it, made on asking: where it sits and where its values
  * are kept. p is its values by parameter id, or 0 when they are not plain numbers (the sequencer's). */
 enum { RL_SEQ, RL_SRC, RL_PAD, RL_INS, RL_MIX, RL_FX, RL_STRIP };
@@ -560,6 +573,8 @@ int fd_host_keep(const char *name, const float *pcm, int frames, char *ref, int 
 int fd_host_clean(char (*names)[64], int n);
 void so_set_dir(const char *dir);                       /* the project's folder: project.json and sounds/ */
 const char *so_dir(void);
+
+void fd_host_log(const char *line);                     /* a line for the host's log; the core's own does nothing */
 
 void app_lock(void);
 void app_unlock(void);

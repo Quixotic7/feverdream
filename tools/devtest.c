@@ -10,6 +10,8 @@
 #include <string.h>
 
 #include "scenes.h"
+#include "device.h"
+#include "view.h"
 
 static int failed;
 static void ok(const char *name, int pass, const char *detail)
@@ -91,6 +93,25 @@ static void delay_at(int t, int time, float fb, float mix)
     val(t, at, 0, (float)time, -1), val(t, at, 1, fb, -1), val(t, at, 3, 0, -1), val(t, at, 4, mix, -1);
 }
 
+/* a device described inside this program, to try what the engine says to descriptions that will not do, and a large one */
+typedef struct { float buf[70000]; int w; } big_t;
+static void big_run(void *state, const float *v, const fd_fxctx *x, float *l, float *r, int n)
+{
+    big_t *z = state;
+    int i;
+    (void)x;
+    for (i = 0; i < n; i++) {
+        const float was = z->buf[z->w];
+        z->buf[z->w] = l[i], z->w = (z->w + 1) % 70000;
+        l[i] += was * v[0], r[i] += was * v[0];
+    }
+}
+static const fd_fxclass BIG = { 0, sizeof(big_t), big_run, 0 };
+static const fd_valdesc BIGV[1] = { { 0, "Amount", "AMOUNT", FD_V_CONT, 0, 100, 0.5f, FD_C_LIN, FD_U_PCT, 0 } };
+static int g_loaded;
+static char g_log[600];
+static void logline(const char *s) { snprintf(g_log + strlen(g_log), sizeof g_log - strlen(g_log), "%s; ", s); }
+
 int main(void)
 {
     static float dry[44100 * 2];
@@ -98,6 +119,8 @@ int main(void)
     long on[16];
     float pk;
     int n, i, base;
+
+    g_loaded = fd_devices_load("build/devices", logline);      /* devices from outside: the example, built as a library by itself */
 
     /* ---- the sound alone, to compare with */
     fresh();
@@ -354,6 +377,101 @@ int main(void)
             ok("an instrument whose memory has not come is silent, and plays when it comes", first >= 1 && first < 5 && sounding == first && rounds >= 1 && rounds <= 5 && d_states() == 5 && !d_waiting() && all == 5, d);
         }
         (void)quiet, (void)loud;
+    }
+
+    /* ---- a device from outside the engine (docs/M0-AUDIT.md 25) */
+    {
+        const fd_devtype *w = r_type_uid("feverdream.wobble");
+        float lo, hi, open_lo = 9, open_hi = -9;
+        int at;
+        snprintf(d, sizeof d, "%d loaded: %s", g_loaded, g_log);
+        ok("the example device is loaded from its library and is a kind of effect like any other", g_loaded == 1 && w && !strcmp(w->dev->name, "WOBBLE") && w->dev->npar == 4 && w->category == CAT_FX && w->kind >= IN_N
+           && r_type_ins(w->kind) == w && r_type(w->type) == w && strstr(w_catalog(), "\"uid\":\"feverdream.wobble\"") && strstr(w_catalog(), "\"choices\":[\"1 BAR\""), d);
+        if (w) {
+            fresh();
+            C(FC_NOTE_TOGGLE, 0, 0, 0, HIT, 0, 0);      /* the kit rests; a saw on track 2 holds one long note */
+            C(FC_NOTE_TOGGLE, 1, 0, 0, 60, 0, 0), C(FC_NOTE_SET, 1, 0, 0, 60, 100, 16);
+            at = C(FC_INSERT_ADD, 1, -1, -1, w->kind, 0, 0);
+            val(1, at, 1, 0, -1), val(1, at, 2, 1, -1), val(1, at, 3, 0, -1);        /* no swing, wide open */
+            for (i = 0; i < 344 * 3; i++)
+                w_render(128);
+            K(FC_LAUNCH, 1, 0, -1, 0, 0, 0, 0);
+            nout = 0, rec(1.5);
+            hi = peak(22050, nout);
+            val(1, at, 2, 0.05f, -1);                   /* nearly shut */
+            nout = 0, rec(1.5);
+            lo = peak(22050, nout);
+            snprintf(d, sizeof d, "a saw through it: level %.4f wide open, %.4f nearly shut; %d effects hold state", hi, lo, x_states());
+            ok("it is handed the sound and changes it", at == 0 && hi > 0.02f && lo < hi * 0.25f && x_states() == base + 1, d);
+            val(1, at, 2, 0.9f, -1), val(1, at, 1, 1, -1), val(1, at, 0, 2, -1);     /* swinging all the way, once a quarter note */
+            for (i = 0; i < 344 * 2; i++) {
+                const float o = (w_render(128), x_insert_gain(1, at));
+                open_lo = o < open_lo ? o : open_lo, open_hi = o > open_hi ? o : open_hi;
+            }
+            snprintf(d, sizeof d, "over two seconds it showed itself open from %.2f to %.2f", open_lo, open_hi);
+            ok("it is handed the clock, and what it shows of itself reaches the engine", open_lo < 0.1f && open_hi > 0.85f, d);
+            {
+                static fd_project a, b;
+                size_t na = 0, nb = 0, nc = 0;
+                char *ta, *tb, *tc, *u;
+                a = P;
+                ta = st_to_text(&a, &na);
+                i = st_from_text(&b, ta, na);
+                tb = st_to_text(&b, &nb);
+                snprintf(d, sizeof d, "the file calls it by its uid: %s; opened, track 2's first effect is %s with CUTOFF %.2f", strstr(ta, "\"uid\":\"feverdream.wobble\"") ? "yes" : "NO",
+                         dev_insert(b.t[1].ins[0])->name, (double)b.t[1].insp[0][2]);
+                ok("a project keeps a device from outside by what it is called, and opens with it", i && strstr(ta, "\"uid\":\"feverdream.wobble\"") && na == nb && !memcmp(ta, tb, na) && b.t[1].ins[0] == w->kind
+                   && fabsf(b.t[1].insp[0][2] - 0.9f) < 1e-4f, d);
+                /* the same project where that device is not installed: it is kept as it was written, and written back */
+                for (u = ta; (u = strstr(u, "feverdream.wobble")); u += 17)
+                    memcpy(u, "nobody.elsewhere.", 17);
+                i = st_from_text(&b, ta, na);
+                tc = st_to_text(&b, &nc);
+                {
+                    static fd_project c2;
+                    static char obj[600];
+                    size_t nd = 0;
+                    char *td, *from = strstr(ta, "\"uid\":\"nobody.elsewhere.\""), *to;
+                    int kept, stable;
+                    while (from > ta && *from != '{')                           /* the device as the file wrote it: from its brace to the one that ends its values */
+                        from--;
+                    to = strstr(from, "}}");
+                    snprintf(obj, sizeof obj, "%.*s", to ? (int)(to + 2 - from) : 0, from);
+                    kept = obj[0] && strstr(tc, obj) != 0;
+                    st_from_text(&c2, tc, nc);
+                    td = st_to_text(&c2, &nd);
+                    stable = nd == nc && !memcmp(tc, td, nc);
+                    snprintf(d, sizeof d, "opened: %s; track 2 then has %d effects and the device kept aside; its %d bytes are in the file saved again, to the letter: %s; opened and saved once more the file is the same: %s",
+                             i ? "yes" : "no", m_insert_n(&b.t[1]), (int)strlen(obj), kept ? "yes" : "NO", stable ? "yes" : "NO");
+                    ok("a project whose device is not installed opens without it, keeps it, and saves it back untouched", i && m_insert_n(&b.t[1]) == 0 && b.nattic > 0 && !st_lost() && kept && stable, d);
+                    free(td);
+                }
+                free(ta), free(tb), free(tc);
+            }
+        }
+    }
+    {
+        char why[5][160];
+        const fd_devdesc good = { FD_DEVICE_API, "test.big", "BIG", "Big state", 2, 1, BIGV, &BIG, 0 };
+        fd_devdesc bad = good;
+        int r[5], kind, before;
+        bad.api = 99, r[0] = r_register(&bad, why[0], 160);
+        bad = good, bad.uid = "Has Capitals", r[1] = r_register(&bad, why[1], 160);
+        bad = good, bad.uid = "feverdream.wobble", r[2] = r_register(&bad, why[2], 160);
+        bad = good, bad.fx = 0, r[3] = r_register(&bad, why[3], 160);
+        bad = good, bad.nval = 17, r[4] = r_register(&bad, why[4], 160);
+        snprintf(d, sizeof d, "another draft: %s / %s / %s", why[0], why[2], why[4]);
+        ok("a description that will not do is refused, in words, and nothing is registered", !r[0] && !r[1] && !r[2] && !r[3] && !r[4] && !r_type_uid("test.big") && why[0][0] && why[1][0] && why[2][0] && why[3][0] && why[4][0], d);
+        i = r_register(&good, why[0], 160);
+        kind = r_type_uid("test.big") ? r_type_uid("test.big")->kind : 0;
+        fresh();
+        before = x_states();
+        for (n = 0; n < 6; n++)
+            C(FC_INSERT_ADD, n, -1, -1, kind, 0, 0);
+        go();
+        rec(0.5);
+        snprintf(d, sizeof d, "a device with %zu KB of state, six of it made: %d effects hold state (%d before), nothing waits, level %.3f", sizeof(big_t) / 1024, x_states(), before, peak(0, nout));
+        ok("a device from outside with a large state gets its memory like the engine's own", i && kind >= IN_N && x_states() == before + 6 && !x_waiting() && peak(0, nout) > 0.02f, d);
     }
 
     /* ---- every kind is in the registry with a state of a known size */

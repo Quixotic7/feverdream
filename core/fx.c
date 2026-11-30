@@ -350,7 +350,7 @@ static void plan(void)
     pool_wants_clear();
     for (t = 0; t < FD_NT; t++)
         for (s = 0; s < FD_NINS; s++)
-            changed |= place(&PLI[t][s], P.t[t].id_ins[s], BY_INS[P.t[t].ins[s] % IN_N]);
+            changed |= place(&PLI[t][s], P.t[t].id_ins[s], P.t[t].ins[s] < IN_N ? BY_INS[P.t[t].ins[s]] : r_fxclass(P.t[t].ins[s]));    /* one of the engine's own, or one from outside */
     for (s = 0; s < 2; s++)
         changed |= place(&PLR[s], P.id_fx[s], BY_RET[P.ret[s] % 3]);
     if (!changed)

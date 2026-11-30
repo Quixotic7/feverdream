@@ -25,6 +25,7 @@ static int g_touched;
 static uint32_t g_markh[FD_NT][FD_NC];          /* each clip as it was when last kept for undo: its hash */
 
 __attribute__((weak)) void fd_host_sounds(void) {}
+__attribute__((weak)) void fd_host_log(const char *line) { (void)line; }
 /* a host without files: a path is a path, nothing is stored, nothing is deleted (core.h; the real ones are core/sounds.c) */
 __attribute__((weak)) int fd_host_file(const char *ref, char *out, int cap)
 {

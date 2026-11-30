@@ -195,6 +195,7 @@ static void live_open(void)
 
 /* ------------------------------------------------------------------ the audio thread --- */
 /* the share of a block's time the sound takes, over about the last second */
+void fd_host_log(const char *line) { logf_("%s", line); }     /* the core's lines (a device loaded, or why not) into this host's log */
 static volatile float g_load;
 static float host_load(void) { return g_load; }
 

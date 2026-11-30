@@ -78,4 +78,38 @@ typedef struct fd_inclass {
     int (*peek)(const void *state, const fd_inctx *x, int what, float *out);
 } fd_inclass;
 
+/* ------------------------------------------------------------------ a device describes itself (docs/M0-AUDIT.md 25)
+ * A device made outside the engine is a library that gives one thing: fd_device(i), its devices by number, 0 past the
+ * last. Each is described here: what a project calls it, its name, its values and how each is shown, and its calls.
+ * The engine reads the description once, when the library is loaded, and from then on the device is in every list
+ * a built-in one is in. Everything a description points at must stay where it is for as long as the library is loaded. */
+enum { FD_V_CONT, FD_V_INT, FD_V_CHOICE, FD_V_TOGGLE };         /* a value's kind: a continuous one is kept 0..1; the rest are whole numbers min..max */
+enum { FD_C_LIN, FD_C_EXP, FD_C_BI, FD_C_GAIN };                /* how 0..1 is laid over min..max: evenly, by ratio, about the middle, as a fader */
+enum { FD_U_NONE, FD_U_HZ, FD_U_MS, FD_U_DB, FD_U_PCT, FD_U_SEMI };    /* what is written after it */
+
+typedef struct {
+    uint8_t id;                 /* its place in the row of values: 0..FD_NVAL-1 for an effect. It is what a project file keeps */
+    const char *name;           /* "Wobble Rate": what is said */
+    const char *label;          /* "RATE": at most ten capitals */
+    uint8_t kind;               /* FD_V_* */
+    float min, max;             /* what it means, shown and said; for a choice, 0 and the last choice's number */
+    float def;                  /* what a new one starts at: 0..1 for a continuous one, else the number itself */
+    uint8_t curve, unit;        /* FD_C_*, FD_U_* */
+    const char *const *choices; /* a choice's words, max + 1 of them */
+} fd_valdesc;
+
+typedef struct fd_devdesc {
+    uint32_t api;               /* FD_DEVICE_API: a library made for another draft is not loaded */
+    const char *uid;            /* "author.wobble": what a project file calls it. Small letters, digits, dot, dash; at most 31 */
+    const char *name;           /* "WOBBLE": at most twelve capitals */
+    const char *say;            /* "Wobble filter" */
+    uint8_t cost;               /* its author's word for it: 1 light, 2 medium, 3 heavy */
+    uint8_t nval;
+    const fd_valdesc *val;
+    const fd_fxclass *fx;       /* an effect's calls; or .. */
+    const fd_inclass *in;       /* .. an instrument's (not loaded yet) */
+} fd_devdesc;
+
+const fd_devdesc *fd_device(int i);
+
 #endif

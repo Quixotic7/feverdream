@@ -107,6 +107,11 @@ void fd_init(const char *data_dir)
     pthread_mutexattr_settype(&a, PTHREAD_MUTEX_RECURSIVE);
     pthread_mutex_init(&g_mu, &a);
     st_set_dir(data_dir);
+    if (data_dir && data_dir[0]) {                      /* devices from outside: every library in the data folder's devices/, before the project is read */
+        char dir[400];
+        snprintf(dir, sizeof dir, "%s/devices", data_dir);
+        fd_devices_load(dir, fd_host_log);
+    }
     m_project_init(&P);
     if (st_load(&g_shadow))
         P = g_shadow;

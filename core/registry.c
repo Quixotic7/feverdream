@@ -109,9 +109,11 @@ char *r_catalog(size_t *n)
     for (i = 0; i < r_type_n(); i++) {
         const fd_devtype *y = r_type_at(i);
         const fd_dev *d = y->dev;
-        fprintf(f, "%s\n{\"type\":%d,\"ver\":%d,\"cat\":\"%s\",\"name\":\"%s\",\"say\":\"%s\",\"panel\":\"%s\",\"lock\":%d,\"cost\":%d,\"voices\":%d,\"kind\":%d,"
-                "\"ports\":[%d,%d,%d,%d],\"params\":[", i ? "," : "", y->type, y->version, CATS[y->category % CAT_N], d->name, d->say, y->panel, y->lock,
-                y->cost, y->voices, y->kind, y->ev_in, y->ev_out, y->audio_in, y->audio_out);
+        fprintf(f, "%s\n{\"type\":%d,\"ver\":%d,\"cat\":\"%s\",\"name\":\"%s\",\"say\":\"%s\",\"panel\":\"%s\",\"lock\":%d,\"cost\":%d,\"voices\":%d,\"kind\":%d,",
+                i ? "," : "", y->type, y->version, CATS[y->category % CAT_N], d->name, d->say, y->panel, y->lock, y->cost, y->voices, y->kind);
+        if (r_uid(y))                                   /* it came from outside the engine */
+            fprintf(f, "\"uid\":\"%s\",", r_uid(y));
+        fprintf(f, "\"ports\":[%d,%d,%d,%d],\"params\":[", y->ev_in, y->ev_out, y->audio_in, y->audio_out);
         for (j = 0; j < d->npar; j++) {
             const fd_param *q = &d->par[j];
             fprintf(f, "%s\n {\"id\":%d,\"name\":\"%s\",\"label\":\"%s\",\"kind\":%d,\"min\":%g,\"max\":%g,\"def\":%g,\"curve\":%d,\"unit\":%d,\"pic\":%d,\"lock\":%d",

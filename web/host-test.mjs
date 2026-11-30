@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { command } from "./js/cmds.js";
 import { applyDelta, canon, fromSnapshot } from "./js/model.js";
 import { RemotePort, findEngine } from "./js/remote.js";
-import { catalogFrom, find } from "./js/devices.js";
+import { catalogFrom, find, params } from "./js/devices.js";
 
 const web = dirname(fileURLToPath(import.meta.url)), PORT = 7741, base = "http://127.0.0.1:" + PORT;
 let failed = 0;
@@ -18,7 +18,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const until = async (f, ms = 3000) => { const t = Date.now(); while (Date.now() - t < ms) { if (f()) return true; await sleep(15); } return false; };
 const utf8 = new TextDecoder();
 
-const host = spawn(join(web, "../build/tools/fd-host"), ["--port", String(PORT), "--www", web, "--seconds", "60"], { stdio: ["ignore", "pipe", "inherit"] });
+const host = spawn(join(web, "../build/tools/fd-host"), ["--port", String(PORT), "--www", web, "--seconds", "60", "--devices", join(web, "../build/devices")], { stdio: ["ignore", "pipe", "inherit"] });
 let alive = true;
 host.on("exit", () => { alive = false; });
 await new Promise((r) => host.stdout.once("data", r));
@@ -150,6 +150,15 @@ try {
       for (let t = 0; t < 8; t++) { C.send("w_insert", t, 1, 0); C.send("w_insert", t, 0, 0); }
       const back = await until(() => { fetch(base + "/engine").then((r) => r.json()).then((j) => { a = j; }); return a && a.states <= s0; }, 5000);
       ok("taken out again, their memory is given back", back, (a ? a.states : "?") + " effects hold state");
+    }
+    // a device from outside the engine, loaded by the host as a library when it started (docs/M0-AUDIT.md 25)
+    {
+      const y = C.cat.effects.find((e) => e.name === "WOBBLE"), row = y && C.cat.byType.get(y.type);
+      C.send("w_insadd", 6, -1, y ? y.kind : 0);
+      const there = await until(() => C.model.tracks[6].devices.some((d) => d.role === "ins" && d.uid === "feverdream.wobble"));
+      const dev = C.model.tracks[6].devices.find((d) => d.uid === "feverdream.wobble"), p = dev ? params(C.cat, dev) : new Map();
+      ok("a device loaded from a library is in the catalog a page is sent, goes into a chain, and is worded like any other", !!y && row.uid === "feverdream.wobble" && row.panel === "" && there && p.size === 4
+        && p.get(0).text.trim() === "1/4" && /HZ|K/.test(p.get(2).text), y ? "WOBBLE is kind " + y.kind + "; its values: " + [...p.values()].map((v) => v.label + " " + v.text.trim()).join(", ") : "not in the catalog");
     }
     // instruments are devices too: every synth swapped for another at once, while it plays (docs/M0-AUDIT.md 23)
     {
