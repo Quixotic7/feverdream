@@ -2808,3 +2808,25 @@ described in `core/ctl.c`.
 - A lane's hits spread evenly from the LANE page; EUCLID on the Tools belt does it for the chosen pad's row.
 - TUMBLE's four values have plain bars for pictures.
 
+## 40. From more hands on the page: the middle button, and a knob's words (1 December 2026)
+
+Three things the owner found using the page.
+
+- **A knob's value did not change in words until the knob was let go.** While anything was dragged the page did
+  not read the devices' values again from its copy of the project, so that a knob would stay where the hand put
+  it; the knob moved, and its words waited. It reads them at every tick now. A value being dragged stands where
+  the hand has put it at once, and its words are the engine's own, a tick later.
+- **Dragging the device rack with the middle button jumped about.** Not reproduced: a drag made of the browser's
+  own pointer events follows the pointer dot for dot. What a real mouse does and those events do not is roll
+  its wheel a little while its wheel is the button held down, and a roll moved the rack by itself, to be put
+  back by the next move of the pointer. While anything is dragged a roll of the wheel now does nothing. With
+  rolls put into such a drag the rack still follows dot for dot. **Whether this was the cause on the owner's
+  mouse is not known until it is tried there.**
+- **The clips could not be dragged with the middle button.** They scrolled by the wheel only. Everything that
+  scrolls now also drags: the clips, the arrangement, the browser's list, the device rack, the notes, the lanes.
+  The pointer shows a closed hand while a view is held.
+
+Checked in a browser, silent, in a tab of my own: a knob held half way through a drag reads its new value
+(the attack, 1 ms to 10 ms); the clips follow a middle-button drag; a wheel roll during a drag moves nothing and
+after it moves the view. `make web-test` passes.
+

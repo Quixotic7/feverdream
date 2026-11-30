@@ -257,9 +257,14 @@ function gotCatalog(text) {
   SEQ = []; for (const y of CAT.types) if (y.cat === "sequencer") SEQ[y.kind] = y.name;
 }
 // a parameter's 0..1 back to what the core keeps: 0..1 for a continuous one, a whole number for the rest
+// While a value is being dragged its knob stands where the hand has put it, at once; its words are the engine's own,
+// a moment later. inHand: the values the drag in hand has given, by device and id.
+const inHand = new Map();
+const mapOfDv = (dv) => dv === 1 ? seqPar : dv === 2 ? par : dv === 3 ? mix : dv === 4 || dv === 5 ? ins[dv - 4] : dv === 10 || dv === 11 ? ins[dv - 8] : dv >= 6 && dv <= 9 ? fx[dv - 6] : dv === 12 ? stripPar : null;
 function setPar(dv, p, v) {
   v = Math.max(0, Math.min(1, v));
   p.v = v;
+  if (drag) inHand.set(dv + ":" + p.id, { dv, id: p.id, v });
   send("w_set", sel.t, dv, p.id, p.kind === 0 ? v : Math.round(p.min + v * (p.max - p.min)));
 }
 function turn(dv, p, x, y, w, h, what) {    // drag up and down to turn it
@@ -383,7 +388,9 @@ async function run() {
       if (S.cnames && !edit) { const q = S.cnames.split("\n").map((l) => l.split("|")); cnames = q.slice(0, 8); snames = q[8] || []; }
       const nm = (S.names || "").split("\n");
       if (nm.length >= 8 && !edit) names = nm.slice(0, 8);
-      if (!drag) fromModel();                             // the devices' values, worded here; a knob being dragged keeps the value the hand gave it
+      fromModel();                                        // the devices' values, worded here from the page's copy of the project
+      if (!drag) inHand.clear();
+      for (const h of inHand.values()) { const m = mapOfDv(h.dv), q = m && m.get(h.id); if (q) q.v = h.v; }     // a knob being dragged stands where the hand put it
       if (now > 3000 && !drag) {                        // sounds the engine could not find: said once each time their number changes
         const ms = missingList(), n = ms.length;
         if (n !== missTold && !pendingKit && !kitBusy) { if (n && (missTold < 0 || n > missTold)) say(n + (n === 1 ? " SOUND IS MISSING: " : " SOUNDS ARE MISSING: ") + [...new Set(ms.map((r) => nameOf(r.ref)))].join(", ").slice(0, 60) + ". FILE > FIND MISSING SOUNDS."); missTold = n; }
@@ -1164,7 +1171,8 @@ function drawSession() {
   if (ROWS + (ROWS < MAXROW ? 1 : 0) > VIS) {           // more rows than fit: the wheel moves them, and a mark at the edge says where they stand
     const top = SY + HEAD, vh = VIS * ROW, total = ROWS + (ROWS < MAXROW ? 1 : 0), th = Math.max(8, Math.round(vh * VIS / total));
     rect(W - 4, top, 3, vh, WELL); rect(W - 4, top + Math.round(rowTop / (total - VIS) * (vh - th)), 3, th, ACC.browser);
-    hits.push({ x: OX, y: top, w: W, h: vh, wheel: (dx, dy) => { rowAcc += dy; const n = Math.trunc(rowAcc / ROW); if (n) { rowAcc -= n * ROW; rowTop += n; } } });
+    hits.push({ x: OX, y: top, w: W, h: vh, wheel: (dx, dy) => { rowAcc += dy; const n = Math.trunc(rowAcc / ROW); if (n) { rowAcc -= n * ROW; rowTop += n; } },
+      pan: { start: () => rowTop, drag: (d, v0) => { rowTop = Math.max(0, Math.min(total - VIS, v0 - Math.round(d.dy / ROW))); } } });
   }
   {   // at the foot of the scenes, level with the tracks' stops: stop every clip
     const y = STOPY, any = S.state.length > 16 && [0, 1, 2, 3, 4, 5, 6, 7].some((t) => tr(t).clip >= 0), sw = W - x - 4, label = sw >= 70 ? "STOP ALL" : sw >= 40 ? "ALL" : "";
@@ -2937,7 +2945,7 @@ cv.addEventListener("pointerdown", (e) => {
     if (!r) return;
     e.preventDefault();
     try { cv.setPointerCapture(e.pointerId); } catch {}
-    drag = { r: r.pan, p, v0: r.pan.start(), moved: false, cx: e.clientX, cy: e.clientY };
+    drag = { r: { cursor: "grabbing", ...r.pan }, p, v0: r.pan.start(), moved: false, cx: e.clientX, cy: e.clientY };     // (the pointer shows the view is held)
     return;
   }
   if (e.button > 0 || (e.ctrlKey && MAC)) return;       // the other button: its list opens on the browser's own event for it, below
@@ -2980,6 +2988,7 @@ cv.addEventListener("pointerup", () => release(false));
 cv.addEventListener("pointercancel", () => release(true));
 cv.addEventListener("pointerleave", () => { if (!drag) mouse = { x: -1, y: -1 }; });
 cv.addEventListener("wheel", (e) => {
+  if (drag) { e.preventDefault(); return; }             // a mouse's wheel is also its middle button: rolled a little while it is held, it must not fight the drag
   const r = under(at(e), (r) => r.wheel);
   if (!r) return;
   const unit = (e.deltaMode === 1 ? 32 : e.deltaMode === 2 ? 300 : 1) / 2;      // some mice count in lines, not points
