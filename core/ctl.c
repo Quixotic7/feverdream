@@ -20,7 +20,40 @@ int c_shift(void) { return C.shift.down || C.shift_latch || C.toggle.down; }
 int c_loop_mode(void) { return C.mode == MODE_NOTE && (C.loop_latch || (C.loop.down && !Q.fill)); }
 const char *const SP_NAME[SP_N] = { "CLIP", "TRACK", "LEVEL", "PAN", "SEND 1", "SEND 2", "SEND 3" };
 
-int c_chain_n(void) { return DV_N - DV_SEQ; }          /* PADS is not on the belt: Shift + Step 8 */
+/* The belt (6): what the wheel walks at the chain. It is worked out from the project each time, so an effect a page
+ * added is on it at once. PADS is not on it: Shift + Step 8 */
+int c_chain(int t, int out[NCHAIN])
+{
+    const int nfx = m_insert_n(&P.t[t]);
+    int n = 0, s;
+    out[n++] = DV_SEQ, out[n++] = DV_SOUND;
+    for (s = 0; s < nfx; s++)
+        out[n++] = DV_OF_SLOT(s);
+    if (nfx < FD_NINS)
+        out[n++] = DV_ADD;                              /* the +: while there is room for one more */
+    out[n++] = DV_MIX;
+    return n;
+}
+static const fd_dev ADD_DEV = { "ADD EFFECT", "Add an effect", 0, 0, 0, 0, 0 };
+const fd_dev *c_dev(int t) { return C.dev[t] == DV_ADD ? &ADD_DEV : dev_of(t, C.dev[t]); }
+int c_dev_off(int t, int dv)
+{
+    const int slot = DV_INS_SLOT(dv);
+    return (P.t[t].off & (dv == DV_SEQ ? OFF_SEQ : dv == DV_SOUND ? OFF_SOUND : slot >= 0 ? OFF_INS << slot : 0)) != 0;
+}
+/* The device the wheel stood on has gone (a page took it out, or Undo did): the wheel stands on what is there now,
+ * the box before MIX, which is the + or the last effect */
+static void chain_fix(void)
+{
+    int t;
+    for (t = 0; t < FD_NT; t++) {
+        int ch[NCHAIN], n = c_chain(t, ch), i, found = 0;
+        for (i = 0; i < n; i++)
+            found |= ch[i] == C.dev[t];
+        if (!found)
+            C.dev[t] = ch[n - 2], C.indev[t] = 0, C.page[t][C.dev[t]] = 0;
+    }
+}
 
 static int clampi(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
 static float clampf(float v, float lo, float hi) { return v < lo ? lo : v > hi ? hi : v; }
@@ -86,11 +119,18 @@ static int cmdq(int op, int t, int c, int dv, int a, int b, int d, float v, cons
     return 1;
 }
 /* a change to a clip: the one that begins a step for undo uses the step up */
+/* a change that was refused: shown for a second and said whole. The budget's refusal has words of its own for the
+ * screen (docs/M6-PLAN.md) */
+static void refused(void)
+{
+    if (!strncmp(R.err, "More than", 9)) toast("TOO MUCH", "TAKE ONE OUT");
+    else toast("NOT DONE", "");
+    say("%s", R.err);
+}
 static int clipx(int op, int t, int c, int a, int b, int d, float v)
 {
     if (!cmdq(op, t, c, -1, a, b, d, v, 0, 0)) {
-        toast("NOT DONE", "");
-        say("%s", R.err);
+        refused();
         return 0;
     }
     if (g_keep && g_keep_once)
@@ -107,10 +147,8 @@ static int cmd(int op, int t, int c, int a, int b, int d, float v)
     g_keep = 0;
     ok = cmdq(op, t, c, -1, a, b, d, v, 0, 0);
     g_keep = was;
-    if (!ok) {
-        toast("NOT DONE", "");
-        say("%s", R.err);
-    }
+    if (!ok)
+        refused();
     return ok;
 }
 /* a device's value. step < 0: the value itself; else its lock on that step of the chosen clip. Quiet: the caller says
@@ -144,10 +182,12 @@ static int cur_dv(void) { return C.trig_view ? DV_SEQ : C.pads_view ? DV_PADS : 
 const fd_page *c_page(int *count)
 {
     const int t = C.trk, dv = cur_dv();
-    const fd_dev *d = dev_of(t, dv);
+    const fd_dev *d = dv == DV_ADD ? c_dev(t) : dev_of(t, dv);
     int pg;
     if (count)
         *count = d->npage;
+    if (!d->npage)
+        return 0;                                       /* the +: it has no values, and the eight knobs are dark and dead */
     if (C.trig_view || C.pads_view || !C.indev[t])     /* at the chain: the chosen device's first page, its main one */
         return &d->page[0];
     pg = C.page[t][dv];
@@ -215,7 +255,7 @@ int c_target(int i, fd_target *o)
     if (c_held_steps(0)) {                              /* a held step: its trig values, or a lock of the sound */
         if (o->dv == DV_SEQ && o->p->id <= TG_SLIDE)
             o->trig = 1;
-        else if (!(o->dv == DV_SOUND && (o->p->flags & PF_LOCK)))
+        else if (!((o->dv == DV_SOUND || DV_INS_SLOT(o->dv) >= 0) && (o->p->flags & PF_LOCK)))
             return 0;
     }
     return 1;
@@ -333,7 +373,8 @@ float c_target_get(const fd_target *g)
     if (nh && g->trig)
         return trig_get(c_clip(), hs[0], g->p->id);
     if (nh) {
-        const fd_lock *l = m_lock_get(c_clip(), hs[0], m_src_inst(&P.t[g->track], P.t[g->track].pad_sel), g->p->id);
+        const int slot = DV_INS_SLOT(g->dv);           /* a lock is on a device: the track's sound, or the effect in that place */
+        const fd_lock *l = m_lock_get(c_clip(), hs[0], slot >= 0 ? P.t[g->track].id_ins[slot] : m_src_inst(&P.t[g->track], P.t[g->track].pad_sel), g->p->id);
         if (l)
             return l->v;
     }
@@ -529,6 +570,10 @@ void c_ov_item(int i, char *out, int cap)
         else snprintf(out, (size_t)cap, "EXIT TO MOVE");
         break;
     case OV_TYPE: snprintf(out, (size_t)cap, "%s", FD_TYPE_NAME[i % TY_N]); break;
+    case OV_FX: snprintf(out, (size_t)cap, "%s", dev_insert(C.fx_kind[i % 48])->name); break;
+    case OV_FXOPT:
+        snprintf(out, (size_t)cap, "%s", i == 0 ? "REPLACE" : i == 2 ? "REMOVE" : c_dev_off(C.trk, DV_OF_SLOT(C.fx_at)) ? "SWITCH ON" : "SWITCH OFF");
+        break;
     case OV_BROWSE:
         if (i < FD_NBUILTIN) snprintf(out, (size_t)cap, "%s", FD_BUILTIN_NAME[i]);
         else {
@@ -544,7 +589,9 @@ void c_ov_item(int i, char *out, int cap)
 
 const char *c_ov_title(void)
 {
-    static const char *const N[] = { "", "SETUP", "TEMPO", "PAGES", "SAMPLE", "TRACK TYPE" };
+    static const char *const N[] = { "", "SETUP", "TEMPO", "SAMPLE", "TRACK TYPE", "EFFECT", "" };
+    if (C.ov == OV_FXOPT)                               /* the effect's own name over what can be done with it */
+        return dev_insert(T()->ins[C.fx_at & (FD_NINS - 1)])->name;
     return N[C.ov];
 }
 
@@ -561,6 +608,17 @@ static void ov_open(int ov)
     switch (ov) {
     case OV_SETUP: C.ov_n = 2; break;
     case OV_TYPE: C.ov_n = TY_N, C.ov_sel = T()->type; break;
+    case OV_FX: {                                       /* every kind of effect there is, the engine's own and those from outside */
+        int k;
+        for (C.ov_n = 0, k = 1; k < 128 && C.ov_n < 48; k++)
+            if (r_type_ins(k)) {
+                if (C.fx_at >= 0 && T()->ins[C.fx_at] == k)
+                    C.ov_sel = C.ov_n;                  /* replacing: the list opens on the one that is there */
+                C.fx_kind[C.ov_n++] = (uint8_t)k;
+            }
+        break;
+    }
+    case OV_FXOPT: C.ov_n = 3; break;
     case OV_BROWSE:
         C.nbrowse = st_list_samples(C.browse, NBROWSE);
         C.ov_n = FD_NBUILTIN + C.nbrowse;
@@ -574,9 +632,36 @@ static void ov_open(int ov)
         say("Tempo: %.1f", (double)P.bpm);
 }
 
+/* a device of the chain switched off, or on again: Mute and a press of the wheel, or the effect's own list */
+static void device_power(int dv)
+{
+    const int t = C.trk, slot = DV_INS_SLOT(dv), off = c_dev_off(t, dv);
+    const char *name = dev_of(t, dv)->name;
+    if (dv != DV_SEQ && dv != DV_SOUND && slot < 0)
+        return;
+    if (cmd(FC_DEVICE_POWER, t, -1, dv == DV_SEQ ? 0 : dv == DV_SOUND ? 1 : 2 + slot, off, 0, 0))
+        msg(name, off ? "ON" : "OFF");
+}
+/* an effect taken out of the chain: Delete and a press of the wheel, or its own list. Undo brings it back */
+static void fx_remove(int slot)
+{
+    const int t = C.trk;
+    char name[16];
+    int s;
+    if (slot < 0 || slot >= m_insert_n(&P.t[t]))
+        return;
+    snprintf(name, sizeof name, "%s", dev_insert(P.t[t].ins[slot])->name);
+    if (!cmd(FC_INSERT_SET, t, -1, slot, IN_NONE, 0, 0))
+        return;
+    for (s = 0; s < FD_NINS; s++)                       /* the effects after it moved up a place: none keeps another's page */
+        C.page[t][DV_OF_SLOT(s)] = 0;
+    chain_fix();
+    msg(name, "REMOVED");
+}
+
 static void ov_press(void)
 {
-    fd_track *t = T();
+    const fd_track *t = T();
     switch (C.ov) {
     case OV_SETUP:
         if (C.ov_sel == 0) {
@@ -604,11 +689,36 @@ static void ov_press(void)
         if (cmdq(FC_PAD_FILE, C.trk, -1, -1, t->type == TY_KIT ? t->pad_sel & 15 : 0, 0, 0, 0, path, (int)strlen(path))) {
             c_ov_item(C.ov_sel, b, sizeof b);
             msg("LOADED", b);
-        } else {
-            toast("NOT DONE", "");
-            say("%s", R.err);
-        }
+        } else
+            refused();
         C.ov = OV_NONE;
+        return;
+    }
+    case OV_FX: {
+        const int kind = C.fx_kind[C.ov_sel % 48], at = C.fx_at;
+        const char *name = dev_insert(kind)->name;
+        C.ov = OV_NONE;
+        if (at < 0) {                                   /* a new one, after the others: the wheel stands on it */
+            if (!cmd(FC_INSERT_ADD, C.trk, -1, -1, kind, 0, 0))
+                return;
+            if (R.result < 0) {
+                msg("NO ROOM", "FOR EFFECTS");
+                return;
+            }
+            C.dev[C.trk] = DV_OF_SLOT(R.result), C.page[C.trk][C.dev[C.trk]] = 0;
+            msg(name, "ADDED");
+        } else if (kind != t->ins[at] && cmd(FC_INSERT_SET, C.trk, -1, at, kind, 0, 0)) {
+            C.page[C.trk][DV_OF_SLOT(at)] = 0;
+            msg(name, "IN ITS PLACE");
+        }
+        return;
+    }
+    case OV_FXOPT: {
+        const int at = C.fx_at, sel = C.ov_sel;
+        C.ov = OV_NONE;
+        if (sel == 0) ov_open(OV_FX);
+        else if (sel == 1) device_power(DV_OF_SLOT(at));
+        else fx_remove(at);
         return;
     }
     default:
@@ -1117,8 +1227,7 @@ static void enc_turn(int i, int d)
         if (g.dv == DV_SEQ && g.p->id >= CL_SPEED)
             keep_once("CLIP VALUE");
         if (!param(g.track, g.dv, g.p->id, nv, -1)) {
-            toast("NOT DONE", "");
-            say("%s", R.err);
+            refused();
             return;
         }
     }
@@ -1163,6 +1272,11 @@ static void wheel_turn(int d)
 {
     const int t = C.trk;
     int hs[16], nh, ht, hp, i;
+    C.toast_until = 0;                                  /* what the wheel shows now is not hidden behind the last thing's message, */
+    for (i = 0; i < 9 && !C.touch[i]; i++)
+        ;
+    if (i == 9 && C.pop != POP_LOOP)                    /* nor behind the card of a knob the hand has left */
+        C.pop = POP_NONE;
     if (C.ov == OV_TEMPO) {
         cmd(FC_TEMPO, -1, -1, 0, 0, 0, clampf(P.bpm + (float)d * (C.shift.down ? 0.1f : 1.0f), 40, 240));
         say("Tempo: %.1f", (double)P.bpm);
@@ -1222,15 +1336,32 @@ static void wheel_turn(int d)
     if (C.trig_view || C.pads_view)
         return;
     if (!C.indev[t]) {                                  /* the chain: the belt comes up and moves a box */
-        const int was = C.dev[t];
-        C.dev[t] = clampi(C.dev[t] + d, DV_SEQ, DV_N - 1);
+        int ch[NCHAIN], n = c_chain(t, ch), at = 1, to;
+        const int slot = DV_INS_SLOT(C.dev[t]);
+        for (i = 0; i < n; i++)
+            if (ch[i] == C.dev[t])
+                at = i;
         C.belt_until = C.now + 1100u;
-        if (was != C.dev[t]) {
-            C.belt_off = (float)(22 * (C.dev[t] - was));
-            say("%s", dev_of(t, C.dev[t])->say);
+        if (c_shift() && slot >= 0) {                   /* Shift: the effect itself moves along the chain, and the wheel with it */
+            const int nfx = m_insert_n(&P.t[t]);
+            to = clampi(slot + d, 0, nfx - 1);
+            if (to != slot && cmd(FC_INSERT_MOVE, t, -1, slot, to, 0, 0)) {
+                for (i = 0; i < FD_NINS; i++)
+                    C.page[t][DV_OF_SLOT(i)] = 0;
+                C.dev[t] = DV_OF_SLOT(to);
+                C.belt_off = (float)(22 * (to - slot));
+                say("%s, place %d of %d", c_dev(t)->say, to + 1, nfx);
+            }
+            return;
+        }
+        to = clampi(at + d, 0, n - 1);
+        C.dev[t] = ch[to];
+        if (to != at) {
+            C.belt_off = (float)(22 * (to - at));
+            say(c_dev_off(t, C.dev[t]) ? "%s, off" : "%s", c_dev(t)->say);
         }
     } else {                                            /* inside a device: its pages, with no wrap */
-        const fd_dev *dv = dev_of(t, C.dev[t]);
+        const fd_dev *dv = c_dev(t);
         const int was = C.page[t][C.dev[t]];
         C.page[t][C.dev[t]] = clampi(was + d, dv->front ? -1 : 0, dv->npage - 1);
         if (was != C.page[t][C.dev[t]]) {
@@ -1247,6 +1378,12 @@ static void wheel_turn(int d)
 static void wheel_press(void)
 {
     const int t = C.trk;
+    int k;
+    C.toast_until = 0;
+    for (k = 0; k < 9 && !C.touch[k]; k++)
+        ;
+    if (k == 9 && C.pop != POP_LOOP)
+        C.pop = POP_NONE;
     if (C.ov) {
         ov_press();
         return;
@@ -1265,14 +1402,34 @@ static void wheel_press(void)
     if (C.mode == MODE_SESSION || C.mixer || c_loop_mode() || C.trig_view || C.pads_view)
         return;
     if (!C.indev[t]) {
+        const int dv = C.dev[t], slot = DV_INS_SLOT(dv);
+        C.belt_until = 0;
+        if (dv == DV_ADD) {                             /* the +: the effects there are, to put one here */
+            C.fx_at = -1;
+            ov_open(OV_FX);
+            return;
+        }
+        if (C.mute.down) {                              /* Mute + a press: the device switched off, or on again */
+            C.mute.used = 1;
+            device_power(dv);
+            return;
+        }
+        if (C.del.down) {                               /* Delete + a press: the effect taken out */
+            fx_remove(slot);
+            return;
+        }
+        if (c_shift() && slot >= 0) {                   /* Shift + a press: what can be done with this effect */
+            C.fx_at = slot;
+            ov_open(OV_FXOPT);
+            return;
+        }
         C.indev[t] = 1;
         C.pname_until = C.now + 700u;
-        C.belt_until = 0;
         say_view();
         return;
     }
     /* the front item: the sampler's sample. On a page a press does nothing: the wheel's turn already walks them */
-    if (C.page[t][C.dev[t]] < 0 && dev_of(t, C.dev[t])->front)
+    if (C.page[t][C.dev[t]] < 0 && c_dev(t)->front)
         ov_open(OV_BROWSE);
 }
 
@@ -1692,6 +1849,7 @@ void c_midi(const uint8_t p[4])
 {
     const int st = p[1] & 0xF0;
     g_keep = 0;                                         /* a step for undo that was to begin and did not is not owed by the next thing pressed */
+    chain_fix();
     if (p[0] >> 4 == 2) {                               /* cable 2 is the USB port: a keyboard plugged into the Move plays the tracks that listen (docs/M0-AUDIT.md 31) */
         cmd(FC_MIDI_IN, C.trk, -1, p[1], p[2], p[3], 0);
         return;
@@ -1718,6 +1876,7 @@ void c_tick(uint32_t now)
     int i, any = 0;
     C.now = now;
     g_keep = 0;
+    chain_fix();
     for (i = 0; i < 16; i++) {
         btn *b = &C.step[i];
         any |= b->down;
@@ -1802,10 +1961,10 @@ void c_describe(char *out, int cap)
     snprintf(out, (size_t)cap,
              "mode=%s trk=%d bank=%d dev=%d in=%d page=%d spage=%d play=%d rec=%d step=%d clip=%d pclip=%d loop=%d "
              "ov=%d mixer=%d trig=%d shift=%d nn=%d nl=%d la=%d len=%d pages=%d speed=%d feel=%d bpm=%.1f voices=%d "
-             "type=%d oct=%d speech=%d toast=%s/%s",
+             "type=%d oct=%d speech=%d fx=%d off=%d toast=%s/%s",
              C.mode == MODE_NOTE ? "note" : "session", C.trk + 1, C.bank, C.dev[C.trk], C.indev[C.trk],
              C.page[C.trk][C.dev[C.trk]], C.spage[C.trk], Q.playing, Q.rec, q_step(C.trk), T()->clip_sel,
              Q.tr[C.trk].clip, c_loop_mode(), C.ov, C.mixer, C.trig_view, c_shift(), c->nn, c->nl, c->la, c->len,
-             c->pages, c->speed, c->feel, (double)P.bpm, d_voices(), T()->type, T()->oct, P.speech,
+             c->pages, c->speed, c->feel, (double)P.bpm, d_voices(), T()->type, T()->oct, P.speech, m_insert_n(T()), T()->off,
              C.now < C.toast_until ? C.toast[0] : "-", C.now < C.toast_until ? C.toast[1] : "-");
 }

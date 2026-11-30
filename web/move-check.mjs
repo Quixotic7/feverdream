@@ -432,6 +432,20 @@ ok("the audio thread's time on the server's jobs stays far inside a block, and n
   const down = await until(() => Math.abs(B.model.master - m0) < 0.0005, 4000);
   ok("a knob turned on the Move reaches a page as the project's own values, and nothing is late for either", up && down && B.snaps === snaps && B.deltas >= d1 + 2 && +state().late === late0,
     "the master volume " + m0.toFixed(4) + ", then " + m1.toFixed(4) + ", then " + B.model.master.toFixed(4) + "; " + (+state().late - late0) + " late transfers");
+  // ---- the belt (docs/M0-AUDIT.md 36): an effect added with the Move's own wheel, and taken out again with Delete and a press
+  {
+    const fx = () => B.model.tracks[t].devices.filter((q) => q.role === "ins").length, f0 = fx(), d2 = B.deltas, late1 = +state().lateblk;
+    const left = Array(8).fill("cc 14 127"), right = Array(2 + f0).fill("cc 14 1");      // the wheel to the far left (SEQ), then past the sound and the effects to the +
+    press(...left, ...right);
+    const onPlus = +state().dev === 12;
+    press("cc 3 127", "cc 3 0", "cc 3 127", "cc 3 0");  // a press: the list of effects; a press: the first of them
+    const added = await until(() => fx() === f0 + 1, 4000), name = added ? B.cat.byType.get(B.model.tracks[t].devices.filter((q) => q.role === "ins")[f0].type).name : "nothing";
+    press("cc 119 127", "cc 3 127", "cc 3 0", "cc 119 0");      // Delete + a press: out again
+    const gone = await until(() => fx() === f0, 4000);
+    press(...Array(8).fill("cc 14 127"), "cc 14 1");    // the wheel back on the sound
+    ok("an effect is added and taken out with the Move's own wheel, and a page sees each as its track alone", f0 < 4 && onPlus && added && gone && B.snaps === snaps && B.deltas >= d2 + 2 && +state().lateblk === late1,
+      "track " + (t + 1) + " had " + f0 + " effects; from the + a press and a press added " + name + "; Delete and a press took it out; " + (B.deltas - d2) + " small changes came and no whole project; no late transfer");
+  }
   // ---- the words are spoken (docs/M0-AUDIT.md 34): Schwung's speech program, started by Feverdream, asked and mixed in. A silent test stays silent
   const log = sh("cat /data/UserData/schwung/feverdream-host.log"), v0 = state(), speech0 = B.model.speech | 0;
   ok("the Move starts Schwung's speech program, and it answers with the player's own settings", +v0.voice === 1 && /voice: .*schwung-tts started/.test(log) && /voice: ready: /.test(log),

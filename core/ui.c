@@ -284,14 +284,96 @@ static void ic_send1(gfx *s, int x, int y) { ic_send(s, x, y, 1); }
 static void ic_send2(gfx *s, int x, int y) { ic_send(s, x, y, 2); }
 static void ic_send3(gfx *s, int x, int y) { ic_send(s, x, y, 3); }
 
+/* the effects' boxes: each is what the effect does to a wave, or to a level */
+static void ic_add(gfx *s, int x, int y)                /* the +: one more can go here */
+{
+    g_fill(s, x + 7, y + 2, 4, 14, 1);
+    g_fill(s, x + 2, y + 7, 14, 4, 1);
+}
+static void ic_drive(gfx *s, int x, int y)              /* a wave with its tops flattened */
+{
+    const int p[] = { x, y + 9, x + 2, y + 3, x + 7, y + 3, x + 9, y + 9, x + 11, y + 15, x + 15, y + 15, x + 17, y + 9 };
+    poly(s, p, 7);
+    g_hl(s, x + 2, y + 4, 6, 1), g_hl(s, x + 11, y + 14, 5, 1);
+}
+static void ic_crush(gfx *s, int x, int y)              /* a slope made of steps */
+{
+    const int p[] = { x, y + 15, x + 4, y + 15, x + 4, y + 11, x + 8, y + 11, x + 8, y + 7, x + 12, y + 7, x + 12, y + 3, x + 17, y + 3 };
+    poly(s, p, 8);
+}
+static void ic_filter(gfx *s, int x, int y)             /* what is let through: level, then a hump, then the fall */
+{
+    const int p[] = { x, y + 8, x + 8, y + 8, x + 11, y + 4, x + 13, y + 8, x + 17, y + 16 };
+    poly(s, p, 5);
+    g_dots(s, x, y + 16, 12, 2);
+}
+static void ic_comp(gfx *s, int x, int y)               /* what comes out for what goes in: bent over at the threshold */
+{
+    const int p[] = { x + 1, y + 16, x + 9, y + 8, x + 17, y + 5 };
+    poly(s, p, 3);
+    g_vl(s, x + 1, y + 1, 16, 1), g_hl(s, x + 1, y + 16, 16, 1);
+    g_dots(s, x + 9, y + 9, 2, 1);
+}
+static void ic_eq(gfx *s, int x, int y)                 /* three bands, up and down from the middle */
+{
+    g_hl(s, x, y + 9, 18, 1);
+    g_fill(s, x + 2, y + 4, 3, 5, 1), g_fill(s, x + 8, y + 10, 3, 5, 1), g_fill(s, x + 13, y + 2, 3, 7, 1);
+}
+static void ic_trem(gfx *s, int x, int y)               /* a level that rises and falls */
+{
+    static const int8_t H[9] = { 2, 5, 8, 5, 2, 5, 8, 5, 2 };
+    int i;
+    for (i = 0; i < 9; i++)
+        g_vl(s, x + 1 + i * 2, y + 9 - H[i], H[i] * 2, 1);
+}
+static void ic_chorus(gfx *s, int x, int y)             /* two waves a little apart */
+{
+    const int a[] = { x, y + 8, x + 4, y + 3, x + 9, y + 8, x + 13, y + 3, x + 17, y + 8 };
+    const int b[] = { x, y + 14, x + 4, y + 9, x + 9, y + 14, x + 13, y + 9, x + 17, y + 14 };
+    poly(s, a, 5), poly(s, b, 5);
+}
+static void ic_gate(gfx *s, int x, int y)               /* open, shut, open, shut */
+{
+    const int p[] = { x, y + 15, x + 2, y + 15, x + 2, y + 3, x + 7, y + 3, x + 7, y + 15, x + 11, y + 15, x + 11, y + 3, x + 16, y + 3, x + 16, y + 15, x + 17, y + 15 };
+    poly(s, p, 10);
+}
+static void ic_delay(gfx *s, int x, int y)              /* a sound and its echoes, each smaller */
+{
+    g_fill(s, x + 1, y + 2, 3, 14, 1), g_fill(s, x + 6, y + 7, 3, 9, 1), g_fill(s, x + 11, y + 11, 3, 5, 1), g_fill(s, x + 15, y + 14, 2, 2, 1);
+}
+static void ic_reverb(gfx *s, int x, int y)             /* a sound and the room dying away after it */
+{
+    int i;
+    g_fill(s, x + 1, y + 2, 2, 14, 1);
+    g_line(s, x + 3, y + 3, x + 17, y + 15, 1);
+    for (i = 0; i < 6; i++)
+        g_vl(s, x + 5 + i * 2, y + 6 + i * 2, 10 - i * 2, 1);
+}
+static void ic_lofi(gfx *s, int x, int y)               /* steps, with a piece missing */
+{
+    g_fill(s, x + 1, y + 11, 3, 3, 1), g_fill(s, x + 4, y + 7, 3, 3, 1), g_fill(s, x + 7, y + 3, 3, 3, 1);
+    g_fill(s, x + 13, y + 7, 3, 3, 1), g_fill(s, x + 16, y + 11, 2, 3, 1);
+    g_dots(s, x + 1, y + 16, 16, 2);
+}
+static void ic_plug(gfx *s, int x, int y)               /* a device made outside the engine: a plug */
+{
+    g_rect(s, x + 5, y + 6, 8, 8, 1);
+    g_vl(s, x + 7, y + 2, 4, 1), g_vl(s, x + 10, y + 2, 4, 1), g_vl(s, x + 8, y + 14, 3, 1), g_vl(s, x + 9, y + 14, 3, 1);
+}
+
 typedef void (*icon_fn)(gfx *, int, int);
 
 static icon_fn chain_icon(int t, int dv)
 {
+    static const icon_fn FX[IN_N] = { ic_plug, ic_drive, ic_crush, ic_filter, ic_comp, ic_eq, ic_trem, ic_chorus, ic_gate, ic_delay, ic_reverb, ic_lofi };
+    const int slot = DV_INS_SLOT(dv);
+    if (slot >= 0)
+        return P.t[t].ins[slot] < IN_N ? FX[P.t[t].ins[slot]] : ic_plug;
     switch (dv) {
     case DV_PADS: return ic_pads;
     case DV_SEQ: return ic_seq;
     case DV_SOUND: return P.t[t].type == TY_SYNTH ? ic_synth : P.t[t].type == TY_KIT ? ic_kit : ic_sampler;
+    case DV_ADD: return ic_add;
     default: return ic_mix;
     }
 }
@@ -308,8 +390,9 @@ static void big(gfx *s, icon_fn fn, int x, int y)       /* an icon at twice its 
                 g_fill(s, x + 2 * i, y + 2 * j, 2, 2, 1);
 }
 
-/* the belt (3.5): it has the whole screen while the wheel turns; the choice stays in the middle */
-static void belt(gfx *s, icon_fn *icons, int n, int sel, float off, const char *name)
+/* the belt (3.5): it has the whole screen while the wheel turns; the choice stays in the middle. A box whose device is
+ * switched off is struck through (struck: a mark a box, or 0) */
+static void belt(gfx *s, icon_fn *icons, int n, int sel, float off, const char *name, const uint8_t *struck)
 {
     const int o = (int)lroundf(off), moving = o > 1 || o < -1, x1 = GW;
     int i, x;
@@ -317,12 +400,17 @@ static void belt(gfx *s, icon_fn *icons, int n, int sel, float off, const char *
         const int d = i - sel;
         if (!moving && d == 0) {
             big(s, icons[i], 46, 1);
+            if (struck && struck[i])
+                g_line(s, 46, 36, 81, 1, 1), g_line(s, 47, 37, 82, 2, 1), g_line(s, 46, 35, 80, 1, 1);
             g_inv(s, 45, 0, 38, 38);
             continue;
         }
         x = moving ? 55 + d * 22 + o : 55 + d * 22 + (d > 0 ? 10 : -10);
-        if (x >= 0 && x + 17 <= x1 - 2)
+        if (x >= 0 && x + 17 <= x1 - 2) {
             icons[i](s, x, 20);
+            if (struck && struck[i])
+                g_line(s, x, 37, x + 17, 20, 1), g_line(s, x, 36, x + 16, 20, 1);
+        }
     }
     g_hl(s, 0, 38, x1, 1);
     for (x = -6; x < x1; x += 6) {
@@ -389,7 +477,7 @@ static int draw_enc(gfx *s)
 static void page_flash(gfx *s)
 {
     const int t = C.trk;
-    const fd_dev *d = dev_of(t, C.dev[t]);
+    const fd_dev *d = c_dev(t);
     const int pg = C.page[t][C.dev[t]];
     int i;
     marks(s, d->npage, pg, 1, d->front, 0);
@@ -729,7 +817,7 @@ static int draw_scene(gfx *s, const fd_dev *d, const fd_page *pg)
 static void draw_front(gfx *s)                          /* the sampler's front item: its sample */
 {
     const int t = C.trk, slot = P.t[t].type == TY_KIT ? P.t[t].pad_sel & 15 : 0;
-    const fd_dev *d = dev_of(t, C.dev[t]);
+    const fd_dev *d = c_dev(t);
     int i;
     marks(s, d->npage, -1, 1, 1, 0);
     for (i = 0; i < 124; i++) {
@@ -748,13 +836,17 @@ static const char *layout_name(int t)              /* what the pads are laid out
 static void draw_note(gfx *s)
 {
     const int t = C.trk;
-    const fd_dev *d = dev_of(t, C.dev[t]);
+    const fd_dev *d = c_dev(t);
     if (!C.trig_view && !C.indev[t] && C.now < C.belt_until) {
-        icon_fn ic[DV_N];                               /* MIX rides the belt as the last box, like the others; */
-        int i;                                          /* PADS is not on it (Shift + Step 8) */
-        for (i = DV_SEQ; i < DV_N; i++)
-            ic[i - DV_SEQ] = i == DV_MIX ? ic_mix : chain_icon(t, i);
-        belt(s, ic, DV_N - DV_SEQ, C.dev[t] - DV_SEQ, C.belt_off, d->name);
+        icon_fn ic[NCHAIN];                             /* every box rides the belt, MIX the last; PADS is not on it (Shift + Step 8) */
+        uint8_t struck[NCHAIN];
+        int ch[NCHAIN], n = c_chain(t, ch), i, sel = 1;
+        for (i = 0; i < n; i++) {
+            ic[i] = chain_icon(t, ch[i]), struck[i] = (uint8_t)c_dev_off(t, ch[i]);
+            if (ch[i] == C.dev[t])
+                sel = i;
+        }
+        belt(s, ic, n, sel, C.belt_off, d->name, struck);
         return;
     }
     if (held_step() >= 0 && (C.trig_view || !C.indev[t])) {   /* a step held: the icons shorter, the step card */
@@ -768,6 +860,8 @@ static void draw_note(gfx *s)
         page_name(s, layout_name(t), IN_Y);
         corner(s);
         return;
+    } else if (!C.indev[t] && C.dev[t] == DV_ADD) {     /* the +: nothing here yet to turn. A press lists the effects */
+        big(s, ic_add, 46, 8);
     } else if (!C.indev[t]) {                           /* the chain at rest: the main page as eight icons, no words;
                                                            the belt says which device, a touch what an icon is */
         icons8(s, 1, 23);
@@ -869,7 +963,7 @@ void ui_draw(gfx *s, uint32_t now)
     if (C.mode == MODE_SESSION || C.mixer) {
         if (C.now < C.sbelt_until) {
             icon_fn ic[SP_N] = { ic_clip, ic_track, ic_level, ic_pan, ic_send1, ic_send2, ic_send3 };
-            belt(s, ic, SP_N, C.spg, C.sbelt_off, SP_NAME[C.spg]);
+            belt(s, ic, SP_N, C.spg, C.sbelt_off, SP_NAME[C.spg], 0);
         } else {
             draw_session(s);
             corner(s);
@@ -884,7 +978,7 @@ void ui_words(char *out, int cap)
 {
     const int t = C.trk;
     const fd_track *k = &P.t[t];
-    const fd_dev *d = dev_of(t, C.dev[t]);
+    const fd_dev *d = c_dev(t);
     char b[48], f[48];
     int hs[16];
     if (C.ov == OV_TEMPO) { snprintf(out, (size_t)cap, "Tempo: %.1f", (double)P.bpm); return; }
@@ -914,7 +1008,7 @@ void ui_words(char *out, int cap)
     if (C.trig_view) { snprintf(out, (size_t)cap, "Track %d, %s, trig page", t + 1, k->name); return; }
     if (C.pads_view) { snprintf(out, (size_t)cap, "Track %d, pad layout, %s", t + 1, layout_name(t)); return; }
     if (!C.indev[t])
-        snprintf(out, (size_t)cap, "Track %d, %s, %s. %s", t + 1, k->name, FD_TYPE_NAME[k->type], d->say);
+        snprintf(out, (size_t)cap, "Track %d, %s, %s. %s%s", t + 1, k->name, FD_TYPE_NAME[k->type], d->say, c_dev_off(t, C.dev[t]) ? ", off" : "");
     else if (C.page[t][C.dev[t]] < 0)
         snprintf(out, (size_t)cap, "%s, sample, %s", d->say, d_sample_name(t, k->type == TY_KIT ? k->pad_sel & 15 : 0));
     else

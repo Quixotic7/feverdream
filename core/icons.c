@@ -367,6 +367,42 @@ void fd_icon(gfx *s, int kind, int x, int y, int w, int h, float v, float raw, f
             g_fill(s, x + off + i * (bw + 1), y + 3, bw, h - 6, 1);
         break;
     }
+    case PIC_BITS: case PIC_REDUX: case PIC_DRIVE: {    /* a wave as an effect leaves it: on fewer levels, each sample held for longer, or its tops flattened */
+        const int levels = 1 + (int)lroundf((1 - v) * 6), hold = 1 + (int)lroundf(v * (float)(w / 5));
+        const float gain = 1 + v * 9;
+        int prev = m;
+        for (i = 0; i < w; i++) {
+            const int k = kind == PIC_REDUX ? i - i % hold : i;
+            float a = sinf(6.2832f * 1.5f * (float)k / (float)(w - 1));
+            int yy;
+            if (kind == PIC_BITS && v > 0.02f)
+                a = (float)lroundf(a * (float)levels) / (float)levels;
+            if (kind == PIC_DRIVE)
+                a = tanhf(a * gain) / tanhf(gain);
+            yy = m - (int)lroundf(a * (float)(h / 2 - 1));
+            if (i) g_vl(s, x + i, yy < prev ? yy : prev, (yy < prev ? prev - yy : yy - prev) + 1, 1);
+            else g_set(s, x, yy, 1);
+            prev = yy;
+        }
+        break;
+    }
+    case PIC_HOLES: {                                   /* a sound with holes in it: more of them, and wider, as it is turned up */
+        static const uint8_t AT[5] = { 20, 58, 82, 39, 4 };     /* where each falls, in hundredths of the way across */
+        const int n = (int)lroundf(v * 5), gw = 2 + (int)(v * (float)w / 10);
+        g_fill(s, x, m - 1, w, 3, 1);
+        for (i = 0; i < n; i++)
+            g_fill(s, x + AT[i] * (w - gw) / 100, m - 1, gw, 3, 0);
+        break;
+    }
+    case PIC_REPEAT: {                                  /* five pieces of a sound; turned up, more of them are the first one over again */
+        static const int8_t PIECE[5] = { 8, 4, 10, 6, 3 };
+        const int n = (int)lroundf(v * 4), bw = (w - 4) / 5;
+        for (i = 0; i < 5; i++) {
+            const int hh = (i >= 1 && i <= n ? PIECE[0] : PIECE[i]) * (h - 2) / 10;
+            g_fill(s, x + i * (bw + 1), y + h - 1 - hh, bw, hh, 1);
+        }
+        break;
+    }
     case PIC_CHANCE: {                                  /* a die rolling, and the percentage beside it */
         static const uint8_t PIP[7][7] = { { 0 }, { 1, 4 }, { 2, 0, 8 }, { 3, 0, 4, 8 }, { 4, 0, 2, 6, 8 },
                                            { 5, 0, 2, 4, 6, 8 }, { 6, 0, 2, 3, 5, 6, 8 } };

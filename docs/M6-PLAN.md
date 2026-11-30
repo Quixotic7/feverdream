@@ -63,9 +63,9 @@ Speech needs a run on the unit that can be heard, so it waits for your word.
 
 Each stage ends with its simulator script, its words, and a silent run on the unit.
 
-### Stage 2, as it will be built (notes from reading the code, 1 December 2026)
+### Stage 2, as built (1 December 2026; `docs/M0-AUDIT.md` 36)
 
-Not started. The gestures are `DESIGN.md` section 6's; these are the decisions under them.
+The gestures are `DESIGN.md` section 6's; these are the decisions under them.
 
 - **The belt's boxes** are worked out from the project each time: SEQ, the sound, the track's effects in order,
   a `+` while there is room for one more (four a track), MIX. Where the wheel stands is kept as the device it

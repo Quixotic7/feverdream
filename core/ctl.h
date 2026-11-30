@@ -8,7 +8,10 @@
 typedef struct { uint8_t down, held, used; uint32_t t; } btn;
 
 enum { MODE_NOTE, MODE_SESSION };
-enum { OV_NONE, OV_SETUP, OV_TEMPO, OV_BROWSE, OV_TYPE };
+enum { OV_NONE, OV_SETUP, OV_TEMPO, OV_BROWSE, OV_TYPE, OV_FX, OV_FXOPT };
+/* on the belt, beside the DV_* that are devices: the + after a track's effects, where one more can go */
+#define DV_ADD DV_ALL
+#define NCHAIN (FD_NINS + 4)            /* the most boxes a track's belt has: SEQ, the sound, its effects, the +, MIX */
 enum { POP_NONE, POP_ENC, POP_TEXT, POP_LOOP };
 enum { SP_CLIP, SP_TRACK, SP_LEVEL, SP_PAN, SP_S1, SP_S2, SP_S3, SP_N };   /* Session Mode's belt, and the mixer's */
 extern const char *const SP_NAME[SP_N];
@@ -19,7 +22,7 @@ typedef struct { uint8_t n, nl, has; fd_note note[FD_CHORD]; fd_trig trig; fd_lo
 typedef struct {
     uint32_t now;
     int mode, trk, bank;
-    int dev[FD_NT], indev[FD_NT], page[FD_NT][DV_N], spage[FD_NT];
+    int dev[FD_NT], indev[FD_NT], page[FD_NT][DV_ALL + 1], spage[FD_NT];
     int ghost;                          /* the page shown was reached with Right, past the clip's end */
     btn shift, toggle, copy, del, mute, loop, back, undo, play, plus, minus, left, right, jogc, rec;
     btn trkb[4], step[16];
@@ -41,6 +44,8 @@ typedef struct {
     int tpop_trk;
     float belt_off, sbelt_off;
     int ov, ov_sel, ov_n;
+    int fx_at;                          /* the list of effects: the place the chosen one goes to in the chain; -1: a new one, at the end */
+    uint8_t fx_kind[48];                /* .. and the kinds it lists, in the registry's order */
     int scene_top, spg;
     /* the clipboards */
     cb_step cb[16];
@@ -69,7 +74,9 @@ int c_shift(void);
 int c_target(int enc, fd_target *o);            /* what encoder enc does now; 0: nothing, it is dark */
 int c_held_steps(int out[16]);                  /* the steps held down, as steps of the clip */
 int c_loop_mode(void);
-int c_chain_n(void);
+int c_chain(int t, int out[NCHAIN]);            /* the belt's boxes in the order the sound passes them: DV_*, and DV_ADD; how many */
+const fd_dev *c_dev(int t);                     /* what the wheel stands on in track t's chain (the +: a device with no values) */
+int c_dev_off(int t, int dv);                   /* 1: that device of the track is switched off */
 const fd_page *c_page(int *count);              /* the device page the encoders show, or 0 */
 int c_pad_pitch(int t, int pad);                /* -1: a dead pad */
 int c_step_on(int t, const fd_clip *c, int s);

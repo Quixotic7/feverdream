@@ -163,6 +163,8 @@ int main(int argc, char **argv)
                 fails++;
             } else if (!strcmp(a, "?"))
                 printf("changed %s\n", got);
+        } else if (!strcmp(cmd, "budget")) {            /* what this machine can play, as the Move sets it: tenths of a percent of a block; 0 none */
+            fd_budget(atoi(a));
         } else if (!strcmp(cmd, "led")) {
             fd_frame(screen, now);
             if (fd_led(!strcmp(a, "cc"), atoi(b)) != atoi(c)) {

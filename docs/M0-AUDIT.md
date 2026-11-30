@@ -2576,3 +2576,80 @@ and down for DROP).
 - Its pictograms on the Move's screen are the plain ones the other effects have. They come with the belt work
   (M6, stage 2), where an effect is first seen on that screen.
 
+## 36. M6, second part: a track's effects on the Move's belt (1 December 2026)
+
+Stage 2 of `docs/M6-PLAN.md`. Until now the Move's belt was SEQ, the sound and MIX, and a track's effects
+could only be reached from a page. The gestures are `DESIGN.md` section 6's.
+
+![The belt with effects](img/m6-belt.png)
+
+**What the Move can do now**
+
+| Gesture, at the chain | Does |
+|---|---|
+| Wheel | walks SEQ, the sound, the track's effects in order, a `+` while there is room (four a track), MIX |
+| Press on the `+` | lists the effects by name; a press on one adds it there and the wheel stands on it |
+| Press on an effect | enters it for its pages, as on any device |
+| Knobs on an effect | its main page, as on any device; on the `+` they are dark and dead |
+| A step held, a knob turned | locks that value of the effect on the step |
+| Shift + wheel | moves the effect along the chain, the wheel with it |
+| Mute + press | switches the device off, or on; its box is struck through while off. The sound and SEQ too |
+| Delete + press | takes the effect out; Undo brings it back |
+| Shift + press | the effect's own list: REPLACE, SWITCH OFF or ON, REMOVE |
+
+Every one is said: where the wheel stands (`Reverb`, `Filter, off`, `Add an effect`), what was done
+(`REVERB ADDED`, `FILTER OFF`, `LOFI IN ITS PLACE`, `LOFI REMOVED`), where a moved effect now is
+(`Filter, place 1 of 2`).
+
+**How**
+
+- *The belt is worked out from the project each time* (`c_chain`), so an effect a page adds is on it at once.
+  Where the wheel stands is kept as the device it stands on. When that device goes (a page took it out, or
+  Undo did), the wheel is put on the box before MIX.
+- *Each of these is a command a page already sends:* `INSERT_ADD`, `INSERT_SET`, `INSERT_MOVE`,
+  `DEVICE_POWER`, and `PARAM_SET` with a step for a lock. Nothing was added to the engine for the belt.
+- *A lock follows its device.* Moving an effect, or taking out the one before it, leaves its locks on it: they
+  name the device by its id.
+- *The budget's refusal* shows `TOO MUCH` / `TAKE ONE OUT` for a second and says the sentence.
+
+**Boxes and pictures drawn**
+
+- A box for the belt for each of the eleven effects (18 dots square), one for a device from outside (a plug),
+  and the `+`.
+- Five pictures for effects' values, where a plain bar stood: a wave on fewer levels (BITS), a wave with each
+  sample held (REDUX, the crusher's RATE), a wave with its tops flattened (DRIVE), a line with holes (DROP),
+  and pieces repeated (FREEZE).
+
+**Put right on the way**
+
+- *A message, or the card of a knob the hand had left, could cover what the wheel shows.* The belt after a
+  move showed `FILTER ADDED` for the rest of its second, and a list opened under `FILTER ON`. The wheel
+  clears both now. Seen in the simulator's screens, not on a unit.
+- *Two lists were said by the wrong names.* The track types were announced as `SAMPLE` and the sample list as
+  `PAGES`: the table of titles was one entry out. It was so before M6.
+
+**Checked on the desk** (`make check`: 354 checks, none failing; the recorded sound unchanged)
+
+- `tests/belt.txt`, 45 checks and 12 screens, all looked at: the `+` and its dead knobs; REVERB added from the
+  list; a value turned and one locked on a step; FILTER added, and moved before the reverb with Shift, the
+  reverb's lock still on the reverb; switched off and on with Mute, the box struck through; the effect's own
+  list; replaced by LOFI; entered for its page; taken out with Delete and brought back with Undo; refused by
+  a budget; and with four effects no `+`, MIX after the last.
+- The first script's wheel now passes the `+` on its way to MIX, and says so.
+
+**Not checked**
+
+- **On the Move.** Not installed. `make move-check` has one new check for it (54 in all): an effect added
+  with the unit's own wheel and taken out with Delete and a press, each reaching a page as its track alone.
+- **By a hand**, and by ear. Whether Shift + wheel and Mute + press sit well in the lap is for the unit.
+
+**Not done** (of `DESIGN.md` section 6)
+
+- Copy + press to copy a device; Move, Copy and Save Preset in the effect's list; an effect's own front item
+  with Load, Save and Init.
+- A belt of kinds before the list of effects. With eleven, one list is used.
+- Pictures for the rest of the effects' values: the compressor's, the equaliser's, the gate's, the delay's and
+  the reverb's are still plain bars. A device switched off looks the same at rest as one that is on; only the
+  belt and the words say it.
+- MIDI effects, macros and the rack's own item, which the engine does not have.
+

@@ -211,14 +211,14 @@ static const fd_dev MIX_DEV = { "MIX", "Mix", MIX_PAR, MX_NP, MIX_PAGE, 1, 0 };
 
 /* the effects: an insert's values are numbered from 0; the returns' and the master's are the project's (FX_*) */
 static const fd_param DRIVE_PAR[4] = {
-    { 0, "Drive", "DRIVE", K_CONT, 0, 100, 0.4f, CV_LIN, U_PCT, PIC_BAR, L, 0 },
+    { 0, "Drive", "DRIVE", K_CONT, 0, 100, 0.4f, CV_LIN, U_PCT, PIC_DRIVE, L, 0 },
     { 1, "Tone", "TONE", K_CONT, 400, 20000, 0.8f, CV_EXP, U_HZ, PIC_CUTOFF, L, 0 },
     { 2, "Mix", "MIX", K_CONT, 0, 100, 1, CV_LIN, U_PCT, PIC_OSCMIX, L, 0 },
     { 3, "Output Level", "LEVEL", K_CONT, 0, 100, 0.7f, CV_LIN, U_PCT, PIC_LEVEL, L, 0 },
 };
 static const fd_param CRUSH_PAR[3] = {
-    { 0, "Bit Reduction", "BITS", K_CONT, 0, 100, 0.5f, CV_LIN, U_PCT, PIC_BAR, L, 0 },
-    { 1, "Rate Reduction", "RATE", K_CONT, 0, 100, 0.4f, CV_LIN, U_PCT, PIC_BAR, L, 0 },
+    { 0, "Bit Reduction", "BITS", K_CONT, 0, 100, 0.5f, CV_LIN, U_PCT, PIC_BITS, L, 0 },
+    { 1, "Rate Reduction", "RATE", K_CONT, 0, 100, 0.4f, CV_LIN, U_PCT, PIC_REDUX, L, 0 },
     { 2, "Mix", "MIX", K_CONT, 0, 100, 1, CV_LIN, U_PCT, PIC_OSCMIX, L, 0 },
 };
 static const fd_param FILT_PAR[3] = {
@@ -267,13 +267,13 @@ static const fd_param GATE_PAR[4] = {
 static const char *const LOBITS[] = { "16", "15", "14", "13", "12", "11", "10", "9", "8", "7", "6", "5", "4", "3", "2", "1" };
 static const char *const LOTIMES[] = { "RAND", "1/64", "1/32", "1/16T", "1/16", "1/8T", "1/8", "1/4" };
 static const fd_param LOFI_PAR[8] = {
-    { 0, "Bit Depth", "BITS", K_CHOICE, 0, 15, 6, 0, 0, PIC_BAR, L, LOBITS },
-    { 1, "Overdrive", "DRIVE", K_CONT, 0, 100, 0.2f, CV_LIN, U_PCT, PIC_BAR, L, 0 },
-    { 2, "Sample Rate Reduction", "REDUX", K_CONT, 0, 100, 0.3f, CV_LIN, U_PCT, PIC_BAR, L, 0 },
-    { 3, "Drop-outs", "DROP", K_CONT, 0, 100, 0, CV_LIN, U_PCT, PIC_CHANCE, L, 0 },
+    { 0, "Bit Depth", "BITS", K_CHOICE, 0, 15, 6, 0, 0, PIC_BITS, L, LOBITS },
+    { 1, "Overdrive", "DRIVE", K_CONT, 0, 100, 0.2f, CV_LIN, U_PCT, PIC_DRIVE, L, 0 },
+    { 2, "Sample Rate Reduction", "REDUX", K_CONT, 0, 100, 0.3f, CV_LIN, U_PCT, PIC_REDUX, L, 0 },
+    { 3, "Drop-outs", "DROP", K_CONT, 0, 100, 0, CV_LIN, U_PCT, PIC_HOLES, L, 0 },
     { 4, "Modulation Rate", "MOD RATE", K_CONT, 1, 4000, 0.5f, CV_EXP, U_HZ, PIC_LRATE, L, 0 },
     { 5, "Modulation Depth", "MOD DEPTH", K_CONT, 0, 100, 0, CV_LIN, U_PCT, PIC_BAR, L, 0 },
-    { 6, "Freeze", "FREEZE", K_CONT, 0, 100, 0, CV_LIN, U_PCT, PIC_CHANCE, L, 0 },
+    { 6, "Freeze", "FREEZE", K_CONT, 0, 100, 0, CV_LIN, U_PCT, PIC_REPEAT, L, 0 },
     { 7, "Freeze Time", "FRZ TIME", K_CHOICE, 0, 7, 4, 0, 0, PIC_LENGTH, L, LOTIMES },
 };
 static const fd_page LOFI_PAGE[] = { { "MAIN", 8, { 0, 1, 2, 3, 4, 5, 6, 7 } } };

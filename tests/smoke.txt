@@ -2,14 +2,18 @@
 expect mode=note
 expect trk=1
 shot 01-chain-rest
-cc 14 1                 # the wheel: the belt comes up
+cc 14 1                 # the wheel: the belt comes up, and moves to the + after the kit, where an effect can go
 wait 40
 shot 02-belt-moving
 wait 400
 shot 03-belt
+expect dev=12
+cc 14 1                 # and on to MIX, the last box
+wait 400
 expect dev=3
 wait 1200
 shot 04-chain-mix
+cc 14 127
 cc 14 127
 wait 1300
 tap 3                   # press: into the kit
