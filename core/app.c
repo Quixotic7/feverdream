@@ -94,6 +94,8 @@ void fd_host_sounds(void)
     g_reload = 1;
 }
 
+void fd_host_track_sounds(int t) { C.load_all = t + 1; }   /* a kit was put on a track: the control thread reads its pads' sounds at its next step */
+
 void fd_init(const char *data_dir)
 {
     pthread_mutexattr_t a;

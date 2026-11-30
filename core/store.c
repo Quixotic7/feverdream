@@ -840,6 +840,74 @@ static int parse(fd_project *p, char *text, long sz)
     return 1;
 }
 
+/* ------------------------------------------------------------------ presets and kits (docs/M0-AUDIT.md 28)
+ * A preset is one device as a project file writes it, under a name; a kit is a kit track's pads, their routing and
+ * its effects, the same way. Neither is part of a project. They are read here, by whoever asked (never by the thread
+ * that makes the sound), into something a command can then put in place without reading anything. */
+static const jn *jopen(const char *s, size_t n, char **keep)
+{
+    char *text = malloc(n + 1);
+    *keep = text;
+    if (!text)
+        return 0;
+    memcpy(text, s, n), text[n] = 0;
+    g_cap = (int)(n / 2) + 64, g_np = 0;
+    if (!(g_pool = malloc(sizeof(jn) * (size_t)g_cap)))
+        return 0;
+    g_p = text;
+    return jval();
+}
+static void jdone(char *keep) { free(g_pool), g_pool = 0, free(keep); }
+static const fd_devtype *type_named(const jn *d, char *uid, int cap)
+{
+    uid[0] = 0;
+    jstr(d, "uid", uid, cap);
+    return uid[0] ? r_type_uid(uid) : jnum(d, "type", 0) < 1000 ? r_type((int)jnum(d, "type", 0)) : 0;
+}
+int st_preset_parse(const char *text, size_t n, const void **type, float *vals, int *preset, char *why, int cap)
+{
+    char *keep, uid[40];
+    const jn *root = jopen(text, n, &keep), *d = root && root->type == '{' && jnum(root, "feverdream-preset", 0) == 1 ? jget(root, "device") : 0;
+    const fd_devtype *ty = d && d->type == '{' ? type_named(d, uid, sizeof uid) : 0;
+    int ok = 0;
+    why[0] = 0;
+    if (!d || d->type != '{')
+        snprintf(why, (size_t)cap, "That is not a Feverdream preset");
+    else if (!ty)
+        snprintf(why, (size_t)cap, "That preset's device is not installed here: %.24s", uid[0] ? uid : "an unknown kind");
+    else if (!((ty->category == CAT_INSTRUMENT && ty->kind >= 0) || ty->category == CAT_FX || ty->category == CAT_RETURN))
+        snprintf(why, (size_t)cap, "Presets are for synths and effects: not for %.20s", ty->dev->name);
+    else {
+        memset(vals, 0, sizeof(float) * 32);
+        dev_defaults(ty->dev, vals, 32);                /* what the preset does not say stays as a new one has it */
+        read_values(d, ty, vals, 32);
+        *preset = (int)jnum(d, "preset", 0), *type = ty, ok = 1;
+    }
+    jdone(keep);
+    return ok;
+}
+int st_kit_parse(const char *text, size_t n, fd_project *p, int *left_out)
+{
+    char *keep, uid[40];
+    const jn *root = jopen(text, n, &keep), *list = root && root->type == '{' && jnum(root, "feverdream-kit", 0) == 1 ? jget(root, "devices") : 0, *d;
+    int left = 0;
+    if (!list) {
+        jdone(keep);
+        return 0;
+    }
+    m_project_init(p);
+    m_track_init(&p->t[0], 0, TY_KIT);
+    for (d = list->child; d; d = d->next)               /* its devices of kinds this engine has not: counted, and left out */
+        left += d->type == '{' && !type_named(d, uid, sizeof uid);
+    g_lost = 0, g_top = 0, g_fmt = 3, g_notes = 0;
+    read_devices(p, 0, list);
+    p->nattic = 0;
+    m_insert_pack(&p->t[0]);
+    *left_out = left;
+    jdone(keep);
+    return 1;
+}
+
 int st_from_text(fd_project *p, const char *s, size_t n)
 {
     char *text;

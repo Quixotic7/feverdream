@@ -9,7 +9,8 @@ import { clipOf, derive, state as stateOf } from "./view.js";
 import { catalogFrom, find, locksOf, params, soundName } from "./devices.js";
 import { RemotePort, findEngine } from "./remote.js";
 import { startEngine } from "./extdev.js";
-import { bundle, fileFor, isZip, nameOf, refsOf, unbundle, unusedOf, wavFloat } from "./bundle.js";
+import { bundle, fileFor, isZip, nameOf, refsOf, unbundle, unusedOf, wavFloat, wavRead } from "./bundle.js";
+import { kitOf, libraryFrom, libraryZip, merge, presetInfo, presetOf, tidy } from "./library.js";
 
 let W = 640, H = 400, FW = 640, OX = 0;     // H and the full width in dots; W is the width of the part being drawn, which starts OX from the left
 // The look (docs/DESIGN-LOOK.md): flat blocks of colour on dark panels. Every panel has an edge, a round corner and
@@ -381,7 +382,12 @@ async function run() {
       if (!drag) fromModel();                             // the devices' values, worded here; a knob being dragged keeps the value the hand gave it
       if (now > 3000 && !drag) {                        // sounds the engine could not find: said once each time their number changes
         const ms = missingList(), n = ms.length;
-        if (n !== missTold) { if (n && (missTold < 0 || n > missTold)) say(n + (n === 1 ? " SOUND IS MISSING: " : " SOUNDS ARE MISSING: ") + [...new Set(ms.map((r) => nameOf(r.ref)))].join(", ").slice(0, 60) + ". FILE > FIND MISSING SOUNDS."); missTold = n; }
+        if (n !== missTold && !pendingKit && !kitBusy) { if (n && (missTold < 0 || n > missTold)) say(n + (n === 1 ? " SOUND IS MISSING: " : " SOUNDS ARE MISSING: ") + [...new Set(ms.map((r) => nameOf(r.ref)))].join(", ").slice(0, 60) + ". FILE > FIND MISSING SOUNDS."); missTold = n; }
+      }
+      if (pendingKit) {                                 // a kit just loaded: once the engine has said which of its sounds it could not find, the kit's own copies go in
+        const k = pendingKit;
+        if (now > k.until) pendingKit = null;
+        else if (model.rev !== k.rev && ++k.seen >= 2) { pendingKit = null; feedKit(k.t, k.kit); }
       }
       if (pendingFit) {                                 // a built-in sound just put in an audio clip: now that its length is known, the clip is made to fit it
         const f = pendingFit;
@@ -407,6 +413,10 @@ async function run() {
           send("w_sample", q.t, q.slot, data, q.name);
         }
       }
+    }
+    if (!FRESH) {                                       // your presets and kits: this browser's, whichever project is open and wherever the engine is
+      const lib = await kvGet("library");
+      if (lib && Array.isArray(lib.presets) && Array.isArray(lib.kits)) { library = lib; bopen["YOUR PRESETS"] = lib.presets.length > 0; bopen["YOUR KITS"] = lib.kits.length > 0; }
     }
     const vol = new URLSearchParams(location.search).get("vol");     // ?vol=0: start silent, for a quiet look
     if (vol !== null && !engine) send("w_master", Math.max(0, Math.min(100, +vol || 0)) / 100);
@@ -439,7 +449,8 @@ function db() {
   }));
 }
 async function kvGet(k) { try { const d = await db(); return await new Promise((ok) => { const r = d.transaction("kv").objectStore("kv").get(k); r.onsuccess = () => ok(r.result); r.onerror = () => ok(undefined); }); } catch { return undefined; } }
-async function kvSet(k, v) { if (!KEEP) return; try { const d = await db(); d.transaction("kv", "readwrite").objectStore("kv").put(v, k); } catch {} }
+async function kvPut(k, v) { try { const d = await db(); d.transaction("kv", "readwrite").objectStore("kv").put(v, k); } catch {} }
+async function kvSet(k, v) { if (KEEP) await kvPut(k, v); }
 const userSamples = new Map();                          // "track:slot" -> { t, slot, name, data }: the sound files loaded into pads and samplers
 const keepSamples = () => kvSet("samples", [...userSamples.values()]);
 function dropSample(t, slot) { if (userSamples.delete(t + ":" + slot)) keepSamples(); }
@@ -506,6 +517,138 @@ async function findSounds(files) {
   say(n ? "FOUND " + n + (n === 1 ? " SOUND." : " SOUNDS.") + (left.size ? " STILL MISSING: " + [...left].join(", ").slice(0, 70) + "." : " NOTHING IS MISSING NOW.")
     : want.length ? "NONE OF THOSE FILES HAS THE NAME OF A MISSING SOUND. MISSING: " + [...left].join(", ").slice(0, 70) + "." : "NOTHING IS MISSING.");
 }
+// ---------------------------------------------------------------- your presets and kits (js/library.js, docs/M0-AUDIT.md 28)
+// A preset is one synth's or one effect's settings under a name; a kit is a Drum Rack whole. They are a person's own,
+// not a project's: this browser keeps them whichever project is open and wherever the engine runs, and they go into
+// a project by a command. EDIT saves one, the browser lists them, FILE hands the whole library out as one file.
+const FRESH = new URLSearchParams(location.search).has("fresh");       // a look that leaves no trace: nothing is read from this browser or kept in it
+let library = { presets: [], kits: [] }, pendingKit = null, kitBusy = false;
+const keepLibrary = () => { if (!FRESH) kvPut("library", library); };
+const trackName = (t) => names[t] || "TRACK " + (t + 1);
+const chosenEffect = () => seldev.startsWith("ins") && !showMaster ? +seldev.slice(3) : -1;
+function savePresetAsk() {                              // the chosen effect's, else the track's instrument's: its name is asked first
+  const t = sel.t, place = chosenEffect(), p = model && presetOf(model, t, place, CAT, "");
+  if (!p) return say(tr(t).type === 2 ? "CHOOSE ONE OF " + trackName(t) + "'S EFFECTS TO SAVE ITS PRESET. THE WHOLE RACK IS SAVED AS A KIT: EDIT > SAVE THE KIT."
+    : "CHOOSE ONE OF " + trackName(t) + "'S EFFECTS FIRST. A PRESET IS ONE SYNTH'S OR ONE EFFECT'S SETTINGS.");
+  rename(t, 0, TABY + TABH + 2, { save: place, def: place < 0 ? trackName(t) : p.device, what: p.device + " PRESET" });
+}
+function saveKitAsk() {
+  const t = sel.t;
+  if (tr(t).type !== 2) return say(trackName(t) + " IS NOT A KIT. A KIT IS A DRUM RACK: ITS SIXTEEN PADS AND ITS EFFECTS.");
+  rename(t, 0, TABY + TABH + 2, { save: "kit", def: trackName(t), what: "KIT" });
+}
+function savePreset(t, place, name) {
+  const p = presetOf(model, t, place, CAT, name);
+  if (!p) return say("THERE IS NOTHING THERE TO SAVE NOW.");
+  const had = library.presets.some((q) => q.name === p.name && q.device === p.device);
+  merge(library, { presets: [p], kits: [] }); keepLibrary();
+  bopen["YOUR PRESETS"] = true; bsel = p.device + " preset" + p.name;
+  say((had ? "REPLACED YOUR " : "SAVED YOUR ") + p.device + " PRESET " + p.name + ". IT IS IN THE BROWSER, UNDER YOUR PRESETS" + (FRESH ? ", UNTIL THIS PAGE IS CLOSED." : "."));
+}
+// A kit keeps what its pads point at. A sound only this page or the project's own folder holds would be lost with
+// the project, so a copy of it goes into the kit; a file somewhere else on the engine's computer is pointed at.
+async function saveKit(t, name) {
+  const k = kitOf(model, t, name), sounds = [];
+  if (!k) return say(trackName(t) + " IS NOT A KIT.");
+  let lost = 0;
+  for (const r of k.refs) {
+    const mine = userSamples.get(t + ":" + r.slot), held = /^(page|proj):/.test(r.ref);
+    if (missing(t, r.slot)) { lost++; continue; }
+    if (mine) { sounds.push({ slot: r.slot, name: mine.name, wav: wavFloat(new Float32Array(mine.data)) }); continue; }
+    if (!held) continue;                                // a file of the engine's computer: the kit points at it too
+    try {
+      const res = engine ? await fetch("./sound/" + t + "/" + r.slot, { cache: "no-store" }) : null;
+      if (res && res.ok) sounds.push({ slot: r.slot, name: nameOf(r.ref), wav: new Uint8Array(await res.arrayBuffer()) }); else lost++;
+    } catch { lost++; }
+  }
+  const kit = { name: k.name, text: k.text, sounds }, had = library.kits.some((q) => q.name === kit.name);
+  merge(library, { presets: [], kits: [kit] }); keepLibrary();
+  bopen["YOUR KITS"] = true; bsel = "your kit" + kit.name;
+  say((had ? "REPLACED YOUR KIT " : "SAVED YOUR KIT ") + kit.name + (sounds.length ? " WITH " + sounds.length + (sounds.length === 1 ? " SOUND" : " SOUNDS") + " OF ITS OWN" : "")
+    + (lost ? ". " + lost + (lost === 1 ? " OF ITS SOUNDS IS MISSING AND IS NOT IN IT." : " OF ITS SOUNDS ARE MISSING AND ARE NOT IN IT.") : ". IT IS IN THE BROWSER, UNDER YOUR KITS" + (FRESH ? ", UNTIL THIS PAGE IS CLOSED." : ".")));
+}
+// what a preset is for, as this engine knows it: the device installed here by that name, else what the preset said when it was saved
+function presetFor(p) {
+  const info = presetInfo(p.text), y = info && ((info.uid && CAT.types.find((q) => q.uid === info.uid)) || (!info.uid && CAT.byType.get(info.type)));
+  return y ? { device: y.name, kind: y.cat === "instrument" ? "instrument" : "effect", here: true } : { device: p.device || (info && info.uid) || "DEVICE", kind: p.kind || "effect", here: false };
+}
+function loadPreset(p, t) {
+  const T = tr(t), f = presetFor(p);
+  if (!f.here) return say("YOUR PRESET " + p.name + " IS FOR " + String(f.device).toUpperCase() + ", A DEVICE THAT IS NOT INSTALLED HERE.");
+  if (f.kind === "instrument") {
+    if (T.type !== 0) return say(trackName(t) + " IS NOT A SYNTH TRACK. " + f.device + " GOES ON A SYNTH TRACK.");
+    send("w_presetload", t, -1, p.text);
+    return say("LOADED YOUR PRESET " + p.name + " ON " + trackName(t) + ": " + f.device + ".");
+  }
+  let at = -1;                                          // into the chosen effect if it is that kind of effect; else one more at the end of the chain
+  if (t === sel.t && chosenEffect() >= 0) { const d = find(model.tracks[t].devices, "ins", chosenEffect()), y = d && CAT.byType.get(d.type); if (y && y.name === f.device) at = d.at; }
+  if (at < 0 && T.ins.indexOf(0) < 0) return say(trackName(t) + " HAS FOUR EFFECTS, WHICH IS ALL IT HOLDS. TAKE ONE OUT FIRST, OR CHOOSE ITS " + f.device + ".");
+  send("w_presetload", t, at, p.text);
+  say(at >= 0 ? "LOADED YOUR PRESET " + p.name + " INTO THE " + f.device + " OF " + trackName(t) + "." : "ADDED " + f.device + " TO " + trackName(t) + " WITH YOUR PRESET " + p.name + ".");
+}
+function loadKit(k, t) {
+  if (tr(t).type !== 2) return say(trackName(t) + " IS NOT A KIT. A KIT GOES ON A KIT TRACK.");
+  openMenu(Math.max(BWID + 4, mouse.x), mouse.y, "LOAD " + k.name + " ON " + trackName(t) + "?", [
+    { label: "YES. THIS CANNOT BE UNDONE", tip: "Its sixteen pads and its effects become those of " + k.name + ". Its clips, sequencer and mix are kept, and undo is emptied", pick: () => {
+      for (let s = 0; s < 16; s++) userSamples.delete(t + ":" + s);     // the sounds loaded into the pads it had are not this kit's
+      keepSamples();
+      send("w_kitload", t, k.text);
+      pendingKit = { t, kit: k, rev: model.rev, seen: 0, until: now + 4000 };
+      say("LOADED YOUR KIT " + k.name + " ON " + trackName(t) + ".");
+    } }, { label: "NO, KEEP ITS PADS", pick: () => {} }]);
+}
+// the kit's own sounds, each into the pad that names it and that the engine could not find a sound for
+async function feedKit(t, k) {
+  const pads = JSON.parse(k.text).devices.filter((d) => d.role === "pad");
+  let n = 0, bad = 0;
+  kitBusy = true;
+  try {
+    for (const s of k.sounds || []) {
+      const want = pads.find((d) => d.at === s.slot), have = find(model.tracks[t].devices, "pad", s.slot);
+      if (!want || !have || have.path !== want.path || !missing(t, s.slot)) continue;
+      try {
+        const raw = wavRead(s.wav), w = raw && raw.rate === 44100 ? raw : ac ? await decodeSound(s.wav.buffer.slice(s.wav.byteOffset, s.wav.byteOffset + s.wav.byteLength)) : raw;
+        if (w) { putSound(t, s.slot, w.data, s.name); n++; } else bad++;
+      } catch { bad++; }
+    }
+  } finally { kitBusy = false; }
+  if (n || bad) say("LOADED YOUR KIT " + k.name + " ON " + trackName(t) + " WITH " + n + (n === 1 ? " SOUND" : " SOUNDS") + " OF ITS OWN." + (bad ? " " + bad + " COULD NOT BE READ." : ""));
+}
+function forgetMenu(x) {
+  const ask = (what, name, go) => () => openMenu(x, 22, "FORGET " + name + "?", [{ label: "YES. THIS CANNOT BE UNDONE", tip: "Your " + what + " " + name + " is deleted from this browser. Projects that used it keep what they took from it",
+    pick: () => { go(); keepLibrary(); say("FORGOT YOUR " + what.toUpperCase() + " " + name + "."); } }, { label: "NO, KEEP IT", pick: () => {} }]);
+  const items = [...library.presets.map((p) => ({ label: p.name + "  " + (p.device || "PRESET"), tip: "Your preset " + p.name + ", for " + (p.device || "a device"), pick: ask("preset", p.name, () => { library.presets = library.presets.filter((q) => q !== p); }) })),
+    ...library.kits.map((k) => ({ label: k.name + "  KIT", tip: "Your kit " + k.name, pick: ask("kit", k.name, () => { library.kits = library.kits.filter((q) => q !== k); }) }))];
+  if (!items.length) return say("YOU HAVE NO PRESETS OR KITS YET. EDIT > SAVE AS A PRESET MAKES ONE.");
+  openMenu(x, 22, "FORGET WHICH?", items.slice(0, 24));
+}
+function exportLibrary() {
+  const np = library.presets.length, nk = library.kits.length;
+  if (!np && !nk) return say("YOU HAVE NO PRESETS OR KITS YET. EDIT > SAVE AS A PRESET MAKES ONE.");
+  const zip = libraryZip(library);
+  hand(new Blob([zip], { type: "application/zip" }), "feverdream-library.zip");
+  say("EXPORTED FEVERDREAM-LIBRARY.ZIP: " + np + (np === 1 ? " PRESET AND " : " PRESETS AND ") + nk + (nk === 1 ? " KIT, " : " KITS, ") + Math.max(1, Math.round(zip.length / 1024)) + " KB.");
+}
+// a library file, or one preset's own text, into the library. false: the bytes are neither
+async function importLibrary(bytes) {
+  const more = await libraryFrom(bytes);
+  if (!more) return false;
+  for (const p of more.presets) { const f = presetFor(p); if (f.here || !p.device) { p.device = f.device; p.kind = f.kind; } }
+  const np = more.presets.length, nk = more.kits.length;
+  merge(library, more); keepLibrary();
+  if (np) bopen["YOUR PRESETS"] = true;
+  if (nk) bopen["YOUR KITS"] = true;
+  say("TOOK IN " + np + (np === 1 ? " PRESET AND " : " PRESETS AND ") + nk + (nk === 1 ? " KIT." : " KITS.") + " THEY ARE IN THE BROWSER. ONE OF THE SAME NAME WAS REPLACED.");
+  return true;
+}
+const libPicker = document.createElement("input");
+libPicker.type = "file"; libPicker.accept = ".zip,.json,application/zip,application/json"; libPicker.style.display = "none";
+document.body.appendChild(libPicker);
+libPicker.addEventListener("change", async () => {
+  const f = libPicker.files[0];
+  libPicker.value = "";
+  if (f && !(await importLibrary(new Uint8Array(await f.arrayBuffer())))) say("THAT FILE HOLDS NO FEVERDREAM PRESETS OR KITS. NOTHING WAS CHANGED.");
+});
 function hand(blob, name) {                             // a file for the person to keep
   const a = document.createElement("a"), url = URL.createObjectURL(blob);
   a.href = url; a.download = name;
@@ -589,6 +732,8 @@ function fileMenu(x) {
       { label: "YES. THIS CANNOT BE UNDONE", tip: "Sounds stored with the project that nothing plays are deleted, and undo is emptied", pick: cleanSounds }, { label: "NO, KEEP THEM", pick: () => {} }]), 0) },
     { label: "EXPORT AS A WAV FILE", tip: "The song as a sound file: the arrangement, or eight bars of the session if the arrangement is empty", pick: () => node.port.postMessage({ save: "export" }) },
     { label: "LOAD A SOUND FILE", tip: "A sound file into the chosen sampler or pad", pick: () => picker.click() },
+    { label: "EXPORT YOUR PRESETS AND KITS" + (library.presets.length + library.kits.length ? "  " + (library.presets.length + library.kits.length) : ""), tip: "Every preset and kit you saved, as one zip file: for another browser or computer, or to keep", pick: exportLibrary },
+    { label: "TAKE IN PRESETS AND KITS", tip: "A file exported from here, or one preset's own file. What it holds joins your presets and kits", pick: () => libPicker.click() },
     { label: "LOAD A DEVICE", tip: "A device made outside Feverdream, as a .wasm file from this computer. It joins the list of effects until the page is closed. Load only what you trust", pick: () => devPicker.click() }]);
 }
 function editMenu(x) {
@@ -609,6 +754,9 @@ function editMenu(x) {
       for (let i = 1; i < 16 && k < 0; i++) if (!(T.used >> ((sel.c + i) % 16) & 1)) k = (sel.c + i) % 16;
       if (k < 0) return say("EVERY SLOT OF " + (names[sel.t] || "") + " IS FULL.");
       send("w_clipcopy", sel.t, sel.c, sel.t, k); say("COPIED TO CLIP " + (k + 1)); select(sel.t, k); } },
+    { label: "SAVE AS A PRESET", tip: "The settings of the chosen effect, or else of " + trackName(sel.t) + "'s synth, kept under a name as yours: in the browser for any project", pick: savePresetAsk },
+    { label: "SAVE THE KIT", tip: "A kit track's sixteen pads, each pad's routing and the track's effects, kept under a name as yours: in the browser for any project", pick: saveKitAsk },
+    { label: "FORGET A PRESET OR KIT", tip: "Delete one of the presets or kits you saved", pick: () => forgetMenu(x) },
     { label: "STEP TOOLS", tip: "Rotate, shift, reverse, invert, thin out, fill in, or spread hits evenly", pick: () => toolMenu(x) },
     { label: "KIND OF TRACK", tip: (names[sel.t] || "The chosen track") + " is " + KINDS[tr(sel.t).type][1] + ". Make it another kind: a synth, a sampler, a kit or an audio track", pick: () => setTimeout(() => kindMenu(sel.t, x, 22), 0) },
     { label: "EMPTY THE CLIP", tip: "Take every note out of the chosen clip", pick: () => { send("w_clipop", sel.t, sel.c, 0); say("EMPTIED CLIP " + (sel.c + 1) + " OF " + (names[sel.t] || "")); } },
@@ -697,9 +845,9 @@ projPicker.addEventListener("change", async () => {
   bundleIn = null;
   if (isZip(data)) {                                    // a project exported with its sounds: the folder, zipped
     try { bundleIn = await unbundle(data); } catch { bundleIn = null; }
-    if (!bundleIn) { say("THAT ZIP HOLDS NO FEVERDREAM PROJECT. NOTHING WAS CHANGED."); return; }
+    if (!bundleIn) { if (!(await importLibrary(data))) say("THAT ZIP HOLDS NO FEVERDREAM PROJECT. NOTHING WAS CHANGED."); return; }      // a library of presets and kits is taken in as one
     data = bundleIn.text.slice();
-  }
+  } else if (presetInfo(utf8.decode(data))) { await importLibrary(data); return; }       // one preset's own file
   node.port.postMessage({ load: data, name: f.name, why: "file" }, [data.buffer]);
 });
 const findPicker = document.createElement("input");
@@ -858,7 +1006,7 @@ function drawEdit() {                                   // a name being typed: o
   const t = edit.t, c = edit.scene !== undefined ? ACC.top : PAL[t], ex = edit.x, ey = edit.y, v = nameIn.value.toUpperCase();
   const a = nameIn.selectionStart == null ? v.length : nameIn.selectionStart, b = nameIn.selectionEnd == null ? a : nameIn.selectionEnd;
   rect(ex, ey, 87, HEAD - 1, PAPER); box(ex, ey, 87, HEAD - 1, c);
-  rect(ex + 2, ey + 2, 11, 9, c); text(ex + 5, ey + 3, (edit.scene !== undefined ? edit.scene : edit.clip !== undefined ? edit.clip : t) + 1, PAPER);
+  rect(ex + 2, ey + 2, 11, 9, c); text(ex + 5, ey + 3, edit.save !== undefined ? "+" : (edit.scene !== undefined ? edit.scene : edit.clip !== undefined ? edit.clip : t) + 1, PAPER);
   if (b > a) rect(ex + 16 + a * 6 - 1, ey + 2, (b - a) * 6 + 1, 9, c);
   text(ex + 16, ey + 3, v);
   if (b > a) text(ex + 16 + a * 6, ey + 3, v.slice(a, b), PAPER);
@@ -877,7 +1025,7 @@ const clipName = (t, c) => (cnames[t] && cnames[t][c]) || "CLIP " + (c + 1);
 function rename(t, x, y, what) {                        // x, y: where the name is, in the part right of the browser. what: { clip } or { scene } for one of those; else the track
   const r = cv.getBoundingClientRect(), k = r.width / cv.width;
   edit = { t, x, y, ...what };
-  nameIn.value = edit.scene !== undefined ? snames[edit.scene] || "" : edit.clip !== undefined ? (cnames[t] && cnames[t][edit.clip]) || "" : names[t] || "";
+  nameIn.value = edit.save !== undefined ? tidy(edit.def) : edit.scene !== undefined ? snames[edit.scene] || "" : edit.clip !== undefined ? (cnames[t] && cnames[t][edit.clip]) || "" : names[t] || "";
   nameIn.style.left = r.left + (BWID + x) * k + "px"; nameIn.style.top = r.top + y * k + "px";
   nameIn.focus(); nameIn.select();
 }
@@ -885,7 +1033,8 @@ function renameEnd(ok) {
   if (!edit) return;
   const e = edit, t = e.t, name = nameIn.value.toUpperCase().replace(/[^ -~]/g, "").replace(/\|/g, "").trim().slice(0, 11);
   edit = null;
-  if (ok && e.scene !== undefined) { snames[e.scene] = name; send("w_scenename", e.scene, name); say(name ? "SCENE " + (e.scene + 1) + " IS NOW " + name : "SCENE " + (e.scene + 1) + " HAS NO NAME"); }
+  if (e.save !== undefined) { if (ok) { if (e.save === "kit") saveKit(t, name); else savePreset(t, e.save, name); } }
+  else if (ok && e.scene !== undefined) { snames[e.scene] = name; send("w_scenename", e.scene, name); say(name ? "SCENE " + (e.scene + 1) + " IS NOW " + name : "SCENE " + (e.scene + 1) + " HAS NO NAME"); }
   else if (ok && e.clip !== undefined) { (cnames[t] = cnames[t] || [])[e.clip] = name; send("w_clipname", t, e.clip, name); say(name ? "CLIP " + (e.clip + 1) + " OF " + (names[t] || "") + " IS NOW " + name : "THE CLIP HAS NO NAME"); }
   else if (ok && name && name !== names[t]) { names[t] = name; send("w_rename", t, name); say("TRACK " + (t + 1) + " IS NOW " + name); }
   cv.focus();
@@ -1012,10 +1161,18 @@ function drawArrange() {
 // is a handle.
 let PRESETS = [["BASS", "LEAD", "PAD", "PLUCK"], ["E PIANO", "BELL", "FM BASS", "ORGAN", "BRASS"], ["NYLON", "STEEL", "HARP", "MUTED", "KOTO"]];     // until the catalog says
 let BWID = 0, bscroll = 0, bsel = "", carry = null;
-const bopen = { SOUNDS: true, INSTRUMENTS: true, "DRUM SYNTHS": false, SAMPLES: false, "AUDIO FX": true, SEQUENCERS: true };
+const bopen = { "YOUR PRESETS": false, "YOUR KITS": false, SOUNDS: true, INSTRUMENTS: true, "DRUM SYNTHS": false, SAMPLES: false, "AUDIO FX": true, SEQUENCERS: true };
 function browserItems() {
   const list = [], nm = (t) => names[t] || "TRACK " + (t + 1), pad = (t) => t === sel.t ? Math.max(0, Math.min(15, lastPitch - 36)) : 0;
   const sec = (name) => { list.push({ sec: name }); return bopen[name]; };
+  if (sec("YOUR PRESETS")) {                            // a person's own: what EDIT > SAVE AS A PRESET kept
+    if (!library.presets.length) list.push({ head: "EDIT > SAVE AS A PRESET" });
+    library.presets.forEach((p) => { const f = presetFor(p); list.push({ label: p.name, kind: f.device + " preset", icon: f.kind === "instrument" ? "keys" : "fx", load: (t) => loadPreset(p, t) }); });
+  }
+  if (sec("YOUR KITS")) {
+    if (!library.kits.length) list.push({ head: "EDIT > SAVE THE KIT" });
+    library.kits.forEach((k) => list.push({ label: k.name, kind: "your kit", icon: "drum", load: (t) => loadKit(k, t) }));
+  }
   if (sec("SOUNDS")) ENGINES.forEach((e, ei) => {
     list.push({ head: e });
     PRESETS[ei].forEach((label, pi) => list.push({ label, kind: e + " sound", load: (t) => {
@@ -1100,7 +1257,7 @@ function drawBrowser() {                                // returns its width
         drop: (t) => { if (t < 0) return; const at = t === sel.t ? insertAt() : -1, pr = t === sel.t && padRects.find((r) => mouse.x >= r.x && mouse.x < r.x + r.w && mouse.y >= r.y && mouse.y < r.y + r.h);
           if (pr) { lastPitch = 36 + pr.l; send("w_padsel", t, pr.l); }       /* let go over a pad of the drum rack: that pad takes it */ if (t !== sel.t) select(t, tr(t).clip >= 0 ? tr(t).clip : 0); it.load(t, at); } });
       if (me) fillr(6, y, bw - 11, RH - 1, c); else if (over) box(6, y, bw - 11, RH - 1, c);
-      icon(9, y + 1, { effect: "fx", sequencer: "steps", sample: "bars", instrument: "keys", "drum synth": "drum" }[it.kind] || (it.kind.startsWith("a sound") ? "folder" : "wave"), me ? PAPER : over ? c : fade(c, 0.75));
+      icon(9, y + 1, it.icon || { effect: "fx", sequencer: "steps", sample: "bars", instrument: "keys", "drum synth": "drum" }[it.kind] || (it.kind.startsWith("a sound") ? "folder" : "wave"), me ? PAPER : over ? c : fade(c, 0.75));
       text(19, y + 1, it.label.slice(0, Math.floor((bw - 26) / 6)), me ? PAPER : INK);
     }
   });
@@ -2237,7 +2394,7 @@ function drawStatus() {
   rect(0, H - STAT, W, 1, LINE);
   const inside = (r) => mouse.x >= r.x && mouse.x < r.x + r.w && mouse.y >= r.y && mouse.y < r.y + r.h;
   const over = [...hits].reverse().find((r) => r.tip && inside(r)), topHit = [...hits].reverse().find((r) => (r.click || r.drag || r.dbl) && inside(r));
-  status = edit ? "RENAMING TRACK " + (edit.t + 1) + ". RETURN KEEPS THE NAME, ESCAPE LEAVES IT AS IT WAS." : now < flash.until ? flash.text
+  status = edit && edit.save !== undefined ? "NAME YOUR " + edit.what + ". RETURN SAVES IT, ESCAPE DOES NOT." : edit ? "RENAMING TRACK " + (edit.t + 1) + ". RETURN KEEPS THE NAME, ESCAPE LEAVES IT AS IT WAS." : now < flash.until ? flash.text
     : drag && carry ? (carry.move != null ? "MOVING " + carry.label + ". LET GO WHERE IT SHOULD SIT IN THE CHAIN." : "CARRYING " + carry.label + ". LET GO OVER A TRACK" + (carry.kind === "effect" ? ", OR IN THE CHAIN OF DEVICES." : ".")) : over ? over.tip : "READY.";
   text(4, H - 10, status.slice(0, Math.floor((W - 8) / 6)));
   if (status !== said) { said = status; words.textContent = status; }
@@ -2384,8 +2541,8 @@ function draw(ts) {
     layout();
     g.save(); g.translate(OX, 0);
     if (arrange) drawArrange(); else drawSession();
-    drawEdit();
     drawBottom();
+    drawEdit();                                         // a name being typed lies over whatever it names, the lower part too
     g.restore();
     OX = 0; W = FW;
     drawMenu();

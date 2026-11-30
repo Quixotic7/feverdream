@@ -25,6 +25,7 @@ static int g_touched;
 static uint32_t g_markh[FD_NT][FD_NC];          /* each clip as it was when last kept for undo: its hash */
 
 __attribute__((weak)) void fd_host_sounds(void) {}
+__attribute__((weak)) void fd_host_track_sounds(int t) { (void)t; }
 __attribute__((weak)) void fd_host_log(const char *line) { (void)line; }
 /* a host without files: a path is a path, nothing is stored, nothing is deleted (core.h; the real ones are core/sounds.c) */
 __attribute__((weak)) int fd_host_file(const char *ref, char *out, int cap)
@@ -166,6 +167,13 @@ void fd_cmd_prepare(const fd_cmd *k, const void *blob, int nblob, fd_prep *p)
         }
     } else if (k->op == FC_SOUNDS_CLEAN)
         p->names = malloc((size_t)FD_NT * 16 * 64);
+    else if (k->op == FC_PRESET_LOAD) {                 /* its text read here: the change itself reads nothing */
+        if (!blob || nblob < 2 || !st_preset_parse(blob, (size_t)nblob, &p->ptype, p->pvals, &p->ppreset, p->why, sizeof p->why))
+            p->ptype = 0;
+    } else if (k->op == FC_KIT_LOAD) {
+        p->proj = malloc(sizeof(fd_project));
+        p->kit_ok = p->proj && blob && nblob >= 2 && st_kit_parse(blob, (size_t)nblob, p->proj, &p->kit_left);
+    }
 }
 void fd_cmd_finish(fd_prep *p)
 {
@@ -324,6 +332,80 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         r->result = 1 | (g_prep->lost ? 2 : 0) | g_prep->notes;     /* opened; and what could not be brought across as it was */
         touch_all();
         break;
+    case FC_PRESET_LOAD: {
+        const fd_devtype *ty = g_prep ? g_prep->ptype : 0;
+        const fd_param *par;
+        int a = k->a, n;
+        if (!ty)
+            return refuse(r, g_prep && g_prep->why[0] ? g_prep->why : "That is not a Feverdream preset");
+        par = ty->dev->par;
+        if (ty->category == CAT_RETURN) {               /* a return's or the master's: into whichever is of that kind */
+            if (ty->kind < 3 && P.ret[0] != ty->kind && P.ret[1] != ty->kind)
+                return refuse(r, "No return holds that effect: put it on a return first");
+            for (i = 0; i < ty->dev->npar; i++)
+                if (par[i].id < FX_NP)
+                    P.fx[par[i].id] = g_prep->pvals[par[i].id];
+            touch_project();
+            r->result = ty->kind;
+            break;
+        }
+        if (t < 0 || t >= FD_NT)
+            return refuse(r, "No such track");
+        if (ty->category == CAT_INSTRUMENT) {
+            if (P.t[t].type != TY_SYNTH)
+                return refuse(r, "A synth's preset goes on a synth track");
+            u_push_chain("PRESET", t);
+            if (ty->kind != P.t[t].engine)
+                d_all_off(t);                           /* another instrument: nothing of the old one is left ringing */
+            m_engine_set(&P.t[t], ty->kind, g_prep->ppreset);
+            for (i = 0; i < ty->dev->npar; i++)
+                if (par[i].id < SY_NP)
+                    P.t[t].synth[par[i].id] = g_prep->pvals[par[i].id];
+            touch_track(t);
+            r->result = -1;
+            break;
+        }
+        n = m_insert_n(&P.t[t]);
+        if ((a < 0 || a >= n) && n >= FD_NINS)
+            return refuse(r, "That track has four effects, which is all it holds");
+        u_push_chain("PRESET", t);
+        if (a < 0 || a >= n)                            /* past the last effect: one more, of the preset's kind */
+            a = m_insert_add(&P.t[t], -1, ty->kind);
+        else if (P.t[t].ins[a] != ty->kind)
+            m_insert_set(&P.t[t], a, ty->kind);         /* another kind of effect there: another device */
+        for (i = 0; i < ty->dev->npar; i++)
+            if (par[i].id < FD_INSP)
+                P.t[t].insp[a][par[i].id] = g_prep->pvals[par[i].id];
+        x_insert_reset(t);
+        touch_track(t);
+        r->result = a;
+        break;
+    }
+    case FC_KIT_LOAD: {
+        fd_track *tr = &P.t[t];
+        const fd_track *kit = g_prep && g_prep->kit_ok ? &g_prep->proj->t[0] : 0;
+        if (!kit)
+            return refuse(r, "That is not a Feverdream kit");
+        if (tr->type != TY_KIT)
+            return refuse(r, "A kit goes on a kit track");
+        q_hush(t);
+        for (i = 0; i < 16; i++) {
+            const uint32_t id = tr->slot[i].src == kit->slot[i].src ? tr->slot[i].id : 0, sid = tr->slot[i].sid;
+            tr->slot[i] = kit->slot[i];
+            tr->slot[i].id = id, tr->slot[i].sid = sid; /* the same kind of device on a pad keeps its id: a step's lock still finds it */
+        }
+        memcpy(tr->ins, kit->ins, sizeof tr->ins), memcpy(tr->insp, kit->insp, sizeof tr->insp);
+        memset(tr->id_ins, 0, sizeof tr->id_ins);       /* the kit's effects are new devices here */
+        tr->off = (uint8_t)((tr->off & (OFF_SEQ | OFF_SOUND)) | (kit->off & ~(OFF_SEQ | OFF_SOUND)));
+        x_insert_reset(t);
+        u_clear();                                      /* the journal's steps are of the devices the track had */
+        memset(g_markh[t], 0, sizeof g_markh[t]);
+        fd_host_track_sounds(t);                        /* a sound on each pad, from what the kit names */
+        q_restart(t);
+        touch_track(t);
+        r->result = g_prep->kit_left;
+        break;
+    }
     case FC_SOUNDS_CLEAN: {
         int n = 0, t2, s, c2;
         for (t2 = 0; t2 < FD_NT; t2++) {

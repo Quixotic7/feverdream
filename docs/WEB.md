@@ -98,6 +98,12 @@ the project's folder as a zip with every sound it plays inside, and OPEN takes t
 find is marked on its pad and counted in the status line; FIND MISSING SOUNDS takes sound files and puts each where
 a sound of its name is missing. CLEAN OUT UNUSED SOUNDS lets go of the sounds nothing plays.
 
+**Your presets and kits.** EDIT > SAVE AS A PRESET keeps the settings of the chosen effect, or else of the track's
+synth, under a name; SAVE THE KIT keeps a kit track's pads, their routing and its effects. They are yours, not the
+project's: the browser lists them first, under YOUR PRESETS and YOUR KITS, in whatever project is open. Double-click
+one or drag it to a track. A kit replaces the track's pads and cannot be undone, so it asks first. FILE > EXPORT
+YOUR PRESETS AND KITS makes one zip of them all, and TAKE IN PRESETS AND KITS reads one. EDIT > FORGET deletes one.
+
 **On a phone held upright** the page has its own layout: the transport, a row of tracks, a row of the chosen
 track's clips, and four pages along the bottom: CLIPS (every clip, the scenes and the mixer), ARRANGE, SOUND (the
 devices, sixteen steps, and pads or the notes of the key to play) and NOTES (the clip editor).

@@ -153,6 +153,15 @@ static void session(void)
     cmd(FC_PAD_SAMPLE, 7, -1, -1, -1, 9, 0, 0, 0, sample, (int)sizeof sample, 0);     /* a sound no clip plays .. */
     C(FC_SOUNDS_CLEAN, -1, -1, 0, 0, 0, 0);             /* .. is let go when the project is cleaned */
     C(FC_TRACK_TYPE, 6, -1, TY_KIT, 0, 0, 0);           /* and another a kit, with the starter sounds */
+    {                                                   /* a preset into a synth and one added as an effect; a kit onto the new kit track */
+        static const char PRE[] = "{\"feverdream-preset\":1,\"name\":\"A\",\"device\":{\"type\":17,\"ver\":1,\"p\":{\"2\":0.7000}}}";
+        static const char FXP[] = "{\"feverdream-preset\":1,\"name\":\"B\",\"device\":{\"type\":34,\"ver\":1,\"p\":{\"0\":0.3000}}}";
+        static const char KIT[] = "{\"feverdream-kit\":1,\"name\":\"K\",\"devices\":[{\"role\":\"pad\",\"at\":3,\"type\":22,\"ver\":1,\"on\":1,\"p\":{\"1\":40.0000}},"
+                                  "{\"role\":\"strip\",\"at\":3,\"type\":23,\"ver\":1,\"on\":1,\"p\":{\"0\":1}},{\"role\":\"ins\",\"at\":0,\"type\":33,\"ver\":1,\"on\":1,\"p\":{\"0\":0.5000}}]}";
+        cmd(FC_PRESET_LOAD, 2, -1, -1, -1, -1, 0, 0, 0, PRE, (int)sizeof PRE - 1, 0);
+        cmd(FC_PRESET_LOAD, 5, -1, -1, -1, -1, 0, 0, 0, FXP, (int)sizeof FXP - 1, 0);
+        cmd(FC_KIT_LOAD, 6, -1, -1, -1, 0, 0, 0, 0, KIT, (int)sizeof KIT - 1, 0);
+    }
     C(FC_ARR_PUT, 0, -1, 0, 8, 0, 0);
     C(FC_ARR_PUT, 1, -1, 2, 4, 0, 0);
     C(FC_ARR_PUT, 0, -1, 4, 2, 5, 0);

@@ -9,7 +9,7 @@ a track's chain, the project file.
 
 | | |
 |---|---|
-| Kinds of device | Effects and instruments. An instrument goes on a synth track, beside SUB, FM and PLUCK. It has one sound (no presets yet) and at most 27 values. |
+| Kinds of device | Effects and instruments. An instrument goes on a synth track, beside SUB, FM and PLUCK. It has one sound of its own and at most 27 values; a person's saved presets work with it as with any synth. |
 | Where it runs | Everywhere, from the one source. On the Move and the desk host it is a native library. In the page's own engine (a browser with no Move behind it) it is a WebAssembly module. |
 | Its picture in the page | A plain panel: a knob for each value. A device cannot bring a picture of its own yet. |
 | Safety | On the Move, none: a loaded device is machine code inside the engine, and a faulty one can stall the sound or end the program. In a browser a device has its own memory and cannot write over the engine's, but it can still make the sound stutter. Load only what you trust. |

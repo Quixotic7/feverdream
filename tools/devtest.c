@@ -134,6 +134,16 @@ static void big_run(void *state, const float *v, const fd_fxctx *x, float *l, fl
 }
 static const fd_fxclass BIG = { 0, sizeof(big_t), big_run, 0 };
 static const fd_valdesc BIGV[1] = { { 0, "Amount", "AMOUNT", FD_V_CONT, 0, 100, 0.5f, FD_C_LIN, FD_U_PCT, 0 } };
+/* a command that carries text: a preset's or a kit's. Returns what it gave, or -1000 with why in g_why */
+static char g_why[64];
+static int T(int op, int t, int a, const char *text)
+{
+    const fd_cmd k = { (uint16_t)op, 0, 0, (int16_t)t, -1, -1, -1, a, 0, 0, 0 };
+    fd_reply r;
+    const int done = fd_cmd_apply(&k, text, (int)strlen(text), &r);
+    snprintf(g_why, sizeof g_why, "%s", r.err);
+    return done ? r.result : -1000;
+}
 static int g_loaded;
 static char g_log[600];
 static void logline(const char *s) { snprintf(g_log + strlen(g_log), sizeof g_log - strlen(g_log), "%s; ", s); }
@@ -562,6 +572,80 @@ int main(void)
             snprintf(d, sizeof d, "after undo the track holds engine %d again, device %u; %d instruments hold state", P.t[1].engine, (unsigned)P.t[1].id_src, d_states());
             ok("undo puts the engine's own instrument back", P.t[1].engine == EN_SUB && P.t[1].id_src == was && d_states() == synths && !d_waiting(), d);
         }
+    }
+
+    /* ---- presets and kits (docs/M0-AUDIT.md 28) */
+    {
+        static const char SUBP[] = "{\"feverdream-preset\":1,\"name\":\"DARK\",\"device\":{\"type\":16,\"ver\":1,\"preset\":1,\"p\":{\"8\":0.2000,\"9\":0.7000}}}";
+        static const char FMP[] = "{\"feverdream-preset\":1,\"name\":\"GLASS\",\"device\":{\"type\":17,\"ver\":1,\"p\":{\"2\":0.9000}}}";
+        static const char PINGP[] = "{\"feverdream-preset\":1,\"name\":\"LONG\",\"device\":{\"type\":1001,\"uid\":\"feverdream.ping\",\"ver\":1,\"p\":{\"0\":0.9500,\"1\":0}}}";
+        static const char GONEP[] = "{\"feverdream-preset\":1,\"name\":\"X\",\"device\":{\"type\":1007,\"uid\":\"nobody.elsewhere\",\"ver\":1,\"p\":{\"0\":0.5}}}";
+        static const char DELP[] = "{\"feverdream-preset\":1,\"name\":\"SLAP\",\"device\":{\"type\":40,\"ver\":1,\"p\":{\"0\":2,\"1\":0.1000,\"4\":0.9000}}}";
+        static const char REVP[] = "{\"feverdream-preset\":1,\"name\":\"HALL\",\"device\":{\"type\":49,\"ver\":1,\"p\":{\"5\":0.9100,\"6\":0.8800}}}";
+        uint32_t was;
+        int r1, r2, r3, r4, r5, r6, r7;
+        fresh();
+        was = P.t[1].id_src;
+        r1 = T(FC_PRESET_LOAD, 1, -1, SUBP);
+        snprintf(d, sizeof d, "track 2 is SUB still (%s), the engine's preset %d under it, CUTOFF %.2f and RESONANCE %.2f; the same device %u", P.t[1].engine == EN_SUB ? "yes" : "NO", P.t[1].preset,
+                 (double)P.t[1].synth[SY_CUT], (double)P.t[1].synth[SY_RES], (unsigned)P.t[1].id_src);
+        ok("a synth's preset puts its values on the track's instrument", r1 == -1 && P.t[1].engine == EN_SUB && P.t[1].preset == 1 && fabsf(P.t[1].synth[SY_CUT] - 0.2f) < 1e-4f && fabsf(P.t[1].synth[SY_RES] - 0.7f) < 1e-4f
+           && P.t[1].id_src == was, d);
+        r2 = T(FC_PRESET_LOAD, 1, -1, FMP);
+        m_ids_fix(&P);
+        snprintf(d, sizeof d, "track 2 is %s now, INDEX %.2f, another device (%u)", FD_ENGINE_NAME[P.t[1].engine % EN_N], (double)P.t[1].synth[FM_INDEX], (unsigned)P.t[1].id_src);
+        ok("a preset of another instrument makes that the track's instrument", r2 == -1 && P.t[1].engine == EN_FM && fabsf(P.t[1].synth[FM_INDEX] - 0.9f) < 1e-4f && P.t[1].id_src != was, d);
+        C(FC_UNDO, -1, -1, 0, 0, 0, 0);
+        snprintf(d, sizeof d, "undone: %s with CUTOFF %.2f, device %u", FD_ENGINE_NAME[P.t[1].engine % EN_N], (double)P.t[1].synth[SY_CUT], (unsigned)P.t[1].id_src);
+        ok("loading a preset is a step of undo", P.t[1].engine == EN_SUB && fabsf(P.t[1].synth[SY_CUT] - 0.2f) < 1e-4f && P.t[1].id_src == was, d);
+        r3 = T(FC_PRESET_LOAD, 1, -1, PINGP);
+        snprintf(d, sizeof d, "track 2 holds %s with DECAY %.2f and PARTIAL %g", dev_engine(P.t[1].engine)->name, (double)P.t[1].synth[0], (double)P.t[1].synth[1]);
+        ok("an instrument from outside takes a preset, found by its uid", r3 == -1 && r_type_uid("feverdream.ping") && P.t[1].engine == r_type_uid("feverdream.ping")->kind && fabsf(P.t[1].synth[0] - 0.95f) < 1e-4f
+           && P.t[1].synth[1] == 0, d);
+        r4 = T(FC_PRESET_LOAD, 1, -1, GONEP);
+        snprintf(d, sizeof d, "%s", g_why);
+        ok("a preset for a device that is not installed is refused, and says which", r4 == -1000 && strstr(g_why, "nobody.elsewhere") && P.t[1].engine == r_type_uid("feverdream.ping")->kind, d);
+        r5 = T(FC_PRESET_LOAD, 2, -1, DELP);
+        r6 = T(FC_PRESET_LOAD, 2, 0, REVP);
+        snprintf(d, sizeof d, "an effect's preset was added at place %d (DELAY, TIME %g, MIX %.2f); a return's went into the reverb the project's return holds (SIZE %.2f, DECAY %.2f): %d", r5 + 1, (double)P.t[2].insp[0][0],
+                 (double)P.t[2].insp[0][4], (double)P.fx[FX_RV_SIZE], (double)P.fx[FX_RV_DECAY], r6);
+        ok("an effect's preset is added to a chain, and a return's goes into the return that holds it", r5 == 0 && P.t[2].ins[0] == IN_DELAY && P.t[2].insp[0][0] == 2 && fabsf(P.t[2].insp[0][4] - 0.9f) < 1e-4f && r6 == 1
+           && fabsf(P.fx[FX_RV_SIZE] - 0.91f) < 1e-4f && m_insert_n(&P.t[2]) == 1, d);
+        r7 = T(FC_PRESET_LOAD, 0, -1, SUBP);
+        snprintf(d, sizeof d, "%s", g_why);
+        r1 = T(FC_PRESET_LOAD, 1, -1, "{\"feverdream-kit\":1}");
+        snprintf(d + strlen(d), sizeof d - strlen(d), " / a kit's text as a preset: %s", g_why);
+        ok("a synth's preset on a kit track, and text that is no preset, are refused in words", r7 == -1000 && r1 == -1000, d);
+    }
+    {
+        static const char KIT[] = "{\"feverdream-kit\":1,\"name\":\"TEST KIT\",\"devices\":["
+            "{\"id\":900,\"role\":\"pad\",\"at\":0,\"type\":22,\"ver\":1,\"on\":1,\"p\":{\"1\":33.0000,\"4\":0.7500}},"
+            "{\"id\":901,\"role\":\"pad\",\"at\":1,\"type\":21,\"ver\":1,\"on\":1,\"path\":\"builtin:5\",\"p\":{\"2\":0.6100}},"
+            "{\"id\":902,\"role\":\"strip\",\"at\":1,\"type\":23,\"ver\":1,\"on\":1,\"p\":{\"0\":2,\"1\":1}},"
+            "{\"id\":903,\"role\":\"pad\",\"at\":2,\"type\":21,\"ver\":1,\"on\":1,\"path\":\"/nowhere/gone.wav\",\"p\":{}},"
+            "{\"id\":904,\"role\":\"ins\",\"at\":0,\"type\":40,\"ver\":1,\"on\":1,\"p\":{\"0\":4,\"4\":0.3000}},"
+            "{\"id\":905,\"role\":\"ins\",\"at\":1,\"type\":1009,\"uid\":\"nobody.elsewhere\",\"ver\":1,\"on\":1,\"p\":{}}]}";
+        uint32_t id0, id1, sid1;
+        int notes, left, bad1, bad2;
+        fresh();
+        C(FC_INSERT_ADD, 0, -1, -1, IN_EQ, 0, 0);
+        id0 = P.t[0].slot[0].id, id1 = P.t[0].slot[1].id, sid1 = P.t[0].slot[1].sid, notes = P.t[0].clip[0].nn;
+        left = T(FC_KIT_LOAD, 0, 0, KIT);
+        go();
+        rec(1);
+        snprintf(d, sizeof d, "pad 1 is a drum synth at pitch %g (a new device: %s), pad 2 a sampler of %s tuned %.2f (the same device: %s) in choke group %g entering after 1 effect, pad 3 names %s and is %s; its effect is %s;"
+                 " %d of the kit's devices is not installed and was left out; the clip's %d note is as it was; level %.3f", (double)P.t[0].slot[0].d[DR_PITCH], P.t[0].slot[0].id != id0 ? "yes" : "NO", d_sample_name(0, 1),
+                 (double)P.t[0].slot[1].p[SM_TUNE], P.t[0].slot[1].id == id1 ? "yes" : "NO", (double)P.t[0].slot[1].strip[PS_CHOKE], P.t[0].slot[2].path, (d_missing(0) >> 2) & 1 ? "marked missing" : "NOT marked",
+                 FD_INSERT_NAME[P.t[0].ins[0] % IN_N], left, P.t[0].clip[0].nn, peak(0, nout));
+        ok("a kit puts its pads, their routing and its effects on a kit track, and leaves the clips alone", left == 1 && P.t[0].slot[0].src == SRC_DRUM && P.t[0].slot[0].d[DR_PITCH] == 33 && P.t[0].slot[0].id != id0 && P.t[0].slot[0].id
+           && P.t[0].slot[1].src == SRC_SAMPLE && !strcmp(P.t[0].slot[1].path, "builtin:5") && fabsf(P.t[0].slot[1].p[SM_TUNE] - 0.61f) < 1e-4f && P.t[0].slot[1].id == id1 && P.t[0].slot[1].sid == sid1
+           && P.t[0].slot[1].strip[PS_CHOKE] == 2 && P.t[0].slot[1].strip[PS_ENTRY] == 1 && !strcmp(P.t[0].slot[2].path, "/nowhere/gone.wav") && ((d_missing(0) >> 2) & 1) && !((d_missing(0) >> 1) & 1)
+           && P.t[0].ins[0] == IN_DELAY && P.t[0].insp[0][0] == 4 && m_insert_n(&P.t[0]) == 1 && P.t[0].id_ins[0] && P.t[0].clip[0].nn == notes && notes == 1 && peak(0, nout) > 0.01f, d);
+        bad1 = T(FC_KIT_LOAD, 1, 0, KIT);
+        snprintf(d, sizeof d, "%s", g_why);
+        bad2 = T(FC_KIT_LOAD, 0, 0, "{\"feverdream-preset\":1}");
+        snprintf(d + strlen(d), sizeof d - strlen(d), " / %s", g_why);
+        ok("a kit on a track that is not a kit, and text that is no kit, are refused in words", bad1 == -1000 && bad2 == -1000 && P.t[0].ins[0] == IN_DELAY, d);
     }
 
     /* ---- every kind is in the registry with a state of a known size */

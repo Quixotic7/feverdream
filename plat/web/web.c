@@ -58,27 +58,33 @@ static float g_out[256];        /* left then right, a block of 128 */
 /* every pad's sound, from what the project says it holds: one of the built-in samples, or a drum synth. A sample that
  * came from a file is not in the project, so its pad falls back to the built-in one */
 int (*w_load_hook)(int t, int slot, const char *ref);   /* a host with files (tools/host.c) reads a sound's file through this; the page's engine has none */
+/* one track's sounds, from what the project says each of its places holds */
+void fd_host_track_sounds(int t)
+{
+    int s;
+    for (s = 0; s < 16; s++) {
+        char keep[160];
+        int which = P.t[t].type == TY_KIT ? s : 16;
+        memcpy(keep, P.t[t].slot[s].path, sizeof keep);
+        if (!strncmp(keep, "builtin:", 8))
+            which = atoi(keep + 8);
+        else if (w_load_hook && keep[0] && P.t[t].slot[s].src != SRC_DRUM && w_load_hook(t, s, keep))
+            continue;                                   /* its file was found and read */
+        d_sample_builtin(t, s, which);
+        if (P.t[t].slot[s].src == SRC_DRUM)             /* a drum synth pad keeps its preset's name */
+            memcpy(P.t[t].slot[s].path, keep, sizeof keep);
+        else if (keep[0] && strncmp(keep, "builtin:", 8)) {
+            memcpy(P.t[t].slot[s].path, keep, sizeof keep);     /* a sound this engine does not hold: the built-in one
+                                                                   plays, and the project goes on naming the missing one */
+            d_sample_missing(t, s, 1);
+        }
+    }
+}
 void fd_host_sounds(void)
 {
-    int t, s;
+    int t;
     for (t = 0; t < FD_NT; t++) {
-        for (s = 0; s < 16; s++) {
-            char keep[160];
-            int which = P.t[t].type == TY_KIT ? s : 16;
-            memcpy(keep, P.t[t].slot[s].path, sizeof keep);
-            if (!strncmp(keep, "builtin:", 8))
-                which = atoi(keep + 8);
-            else if (w_load_hook && keep[0] && P.t[t].slot[s].src != SRC_DRUM && w_load_hook(t, s, keep))
-                continue;                               /* its file was found and read */
-            d_sample_builtin(t, s, which);
-            if (P.t[t].slot[s].src == SRC_DRUM)         /* a drum synth pad keeps its preset's name */
-                memcpy(P.t[t].slot[s].path, keep, sizeof keep);
-            else if (keep[0] && strncmp(keep, "builtin:", 8)) {
-                memcpy(P.t[t].slot[s].path, keep, sizeof keep);     /* a sound this engine does not hold: the built-in one
-                                                                       plays, and the project goes on naming the missing one */
-                d_sample_missing(t, s, 1);
-            }
-        }
+        fd_host_track_sounds(t);
         Q.tr[t].clip = -1, Q.tr[t].queued = -1;
     }
 }

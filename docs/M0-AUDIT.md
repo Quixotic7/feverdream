@@ -1808,3 +1808,86 @@ and it is running again; its project put back, byte for byte, and both examples 
 - A device's own picture for the page.
 - The sampler, the Drum Rack and the loop player through the interface, so that a pad can hold a device from
   outside: that needs the interface for sound memory.
+
+## 28. Presets and kits (30 November 2026)
+
+A person can now keep a device's settings under a name and put them into any project. Two kinds of thing:
+
+- A **preset** is one synth's or one effect's values. It says which device it is for, by type, and by uid when
+  the device came from outside the engine.
+- A **kit** is a Drum Rack as one thing: its sixteen pads, each pad's routing and the track's effects. Its clips,
+  its sequencer and its mix are not part of it.
+
+Neither belongs to a project. They are the person's own.
+
+**How it is built**
+
+- Both are text. A device in a preset or a kit is written exactly as a project file writes it, so the engine
+  reads it with the code that opens projects, and devices it does not know are handled as they are there.
+  `{"feverdream-preset":1,"name":..,"device":{..}}` and `{"feverdream-kit":1,"name":..,"devices":[..]}`.
+- Two commands put them in: `PRESET_LOAD` and `KIT_LOAD` (core/cmd.def). The text is read on the thread that may
+  take the time, as a project's is. So the same text works in the page's engine, on the desk host and on the
+  Move, and any client that can send a command can load one.
+- A synth's preset makes its device the track's instrument and sets its values. An effect's goes into the effect
+  at a place, or is added past the last. A return's goes into whichever return holds that effect. Loading a
+  preset is a step of undo, but for a return's.
+- A kit replaces the pads, routing and effects of a kit track. A pad that holds the same kind of device as before
+  keeps its id, so a step's lock on it still finds it. **A kit cannot be undone**: the journal is emptied, as it
+  is when a track is made another kind.
+- A kit's sounds follow the rule for a project's (section 21). A pad that points at a file goes on pointing at
+  it. A sound that only the page or the project's own folder holds would be lost with the project, so the page
+  puts a copy in the kit, as a WAV beside its text. On loading, the engine says which pads it found no sound for,
+  and the page hands those the kit's copies.
+- The page makes the text from its own copy of the project (web/js/library.js) and keeps the library in the
+  browser, apart from the project: it is there whichever project is open and wherever the engine runs. EDIT has
+  SAVE AS A PRESET (the chosen effect, else the track's synth), SAVE THE KIT and FORGET A PRESET OR KIT. The
+  browser lists them first, under YOUR PRESETS and YOUR KITS: double-click or drag to a track. FILE hands the
+  whole library out as one zip (`presets/NAME.json`, `kits/NAME/kit.json`, `kits/NAME/sounds/..wav`) and takes
+  one in, or one preset's own file.
+
+**Tradeoffs taken**
+
+- *The library lives in the browser, not on the Move.* A Move with no page beside it cannot list or load a preset
+  yet. The commands are there for it; the folders and the Move's own screens are not.
+- *An effect's preset is added at the end of the chain*, or goes into the chosen effect if that is the same kind.
+  It cannot be dropped between two effects.
+- *A preset keeps values only*: no locks, no power switch. An instrument from outside now has presets this way,
+  though still none of its own.
+- *The page says "loaded" before the engine has answered*; a refusal follows it in the status line.
+
+**Checked on the desk** (`make check`: 252 checks, none failing)
+
+- The recorded sound is unchanged.
+- `make dev-test` has nine more. A synth's preset puts its values on the track's instrument and keeps the device;
+  a preset of another instrument makes that the track's instrument; one undo puts the old one back; PING, from
+  outside, takes a preset found by its uid; a preset for a device not installed is refused naming it; an effect's
+  preset is added and a return's goes into the return; a kit puts a drum synth, a tuned sampler pad with its
+  choke group and routing, and an effect on a kit track, leaves the clips alone, keeps the id of a pad whose
+  kind did not change, and marks a pad whose file is gone as missing; wrong tracks and wrong text are refused in
+  words.
+- `make web-test` has eleven more, by the page's own code: a preset and a kit made from the page's copy of the
+  project go into other tracks and the devices are the same, value for value; a kit names the sound only the page
+  holds, the engine marks that pad missing, and handed the kit's copy nothing is missing; the library goes out as
+  one file and comes back the same, a kit's sound with it, sample for sample.
+- **In the browser**, silent, the page's own engine: the bass's SUB saved as DEEP ONE and loaded on KEYS, which
+  was FM and became SUB with those values; the kit saved as HOUSE, a pad changed to a drum synth, the kit loaded
+  again after its question, and the pad held its sample again; a CHORUS saved as WIDE and added to another track
+  with its values. Each was said in the status line. No error in the console. The naming box, drawn in the lower
+  part, was hidden behind it: fixed (the same fault hid NAME THE CLIP in the arrangement).
+
+**Not checked**
+
+- **By ear.** Nothing here makes sound of its own, but nobody has listened.
+- **The Move.** Its engine has the two commands (the same code the desk checks ran), but they have not been sent
+  to the unit. Not installed there yet.
+- A kit with a sound file of the person's own, in a real browser: choosing a file cannot be done from the
+  checking browser. The parts are checked in Node.
+- EXPORT YOUR PRESETS AND KITS and TAKE IN clicked in a real browser: the first downloads a file.
+- A library kept across a visit: every look was with `?fresh`, which keeps nothing.
+- Safari and Firefox.
+
+**Not done**
+
+- Presets and kits on the Move's own storage, and a way to reach them from the Move's screen.
+- A save button on a device's own header, as Live has; saving a return's preset from the page.
+- Folders or tags in the library; more than twenty-four listed under FORGET.

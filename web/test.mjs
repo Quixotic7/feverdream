@@ -10,6 +10,8 @@ import { applyDelta, canon, fromSnapshot } from "./js/model.js";
 import { clipOf, derive, state as stateOf } from "./js/view.js";
 import { catalogFrom, find, locksOf, params, soundName, words } from "./js/devices.js";
 import { describe, openDevice, startEngine } from "./js/extdev.js";
+import { kitOf, libraryFrom, libraryZip, merge, presetInfo, presetOf } from "./js/library.js";
+import { wavFloat, wavRead } from "./js/bundle.js";
 
 const wasm = new WebAssembly.Module(readFileSync(join(dirname(fileURLToPath(import.meta.url)), "fd.wasm")));
 const BAR = 689;                                        // blocks of 128 in a bar at 120 beats a minute, near enough
@@ -584,6 +586,60 @@ const KICK = [0, 8], SNARE = [4, 12], HAT = [2, 6, 10, 14];
   for (let i = 0; i < 100; i++) { x.w_engine(1, 0, 0); x.w_render(128); x.w_engine(1, y.kind, 0); x.w_toggle(1, 1, 0, 60); x.w_launch(1, 1); x.w_render(128); x.w_render(128); }
   x.w_engine(1, 0, 0); x.w_insert(1, 0, 0); x.w_render(128);
   ok("swapped in and out a hundred times it leaves no state behind in its memory", e.live() === 0, e.live() + " states exist");
+}
+{ // presets and kits (docs/M0-AUDIT.md 28): made by the page from its own copy of the project (js/library.js), put in by a command
+  const x = engine(), cat = x.cat, M = () => x.model(), src = (t) => find(M().tracks[t].devices, "src"), ins = (t, at) => find(M().tracks[t].devices, "ins", at);
+  const synths = M().tracks.map((T, t) => T.type === 0 ? t : -1).filter((t) => t >= 0), a = synths[0], b = synths[1];
+  x.w_engine(a, 2, 2); x.w_set(a, 2, 3, 0.9125); x.w_set(a, 2, 5, 0.0625);        // PLUCK, its third sound, two values moved: track b holds another synth
+  const p = presetOf(M(), a, -1, cat, "my bass!"), was = src(b);
+  x.w_presetload(b, -1, p.text);
+  ok("a synth's preset, made from the page's copy, makes another track that synth with those values", x.last.ok && p.name === "MY BASS" && p.kind === "instrument" && src(b).type === src(a).type && canon(src(b).p) === canon(src(a).p) && src(b).preset === src(a).preset && src(b).type !== was.type,
+    p.name + ", for " + p.device + ": track " + (b + 1) + " was type " + was.type + " and is type " + src(b).type + " with the same " + Object.keys(src(b).p).length + " values");
+  x.w_undo(0);
+  ok("and one undo puts back the synth it had", canon(src(b).p) === canon(was.p) && src(b).type === was.type, "type " + src(b).type);
+  const kind = cat.effects.find((q) => q.name === "DELAY").kind;
+  x.w_insadd(a, -1, kind);
+  const d0 = ins(a, 0), ids = Object.keys(d0.p).map(Number);
+  x.w_set(a, 4, ids[1], 0.8125);
+  const e = presetOf(M(), a, 0, cat, "long echo");
+  x.w_presetload(b, -1, e.text);
+  const place = x.last.result, got = ins(b, place);
+  x.w_set(b, [4, 5, 10, 11][place], ids[1], 0.25);
+  x.w_presetload(b, place, e.text);
+  ok("an effect's preset is added to a chain, and goes into the effect that is there", e.kind === "effect" && e.device === "DELAY" && got && got.type === d0.type && canon(got.p) === canon(ins(a, 0).p) && canon(ins(b, place).p) === canon(ins(a, 0).p) && M().tracks[b].devices.filter((q) => q.role === "ins").length === place + 1,
+    e.name + ": added at place " + (place + 1) + " of track " + (b + 1) + ", then loaded again over a changed value: " + JSON.stringify(ins(b, place).p));
+  x.w_presetload(0, -1, p.text);
+  const no1 = !x.last.ok && x.last.err;
+  x.w_presetload(b, -1, "{\"feverdream-preset\":1,\"name\":\"X\",\"device\":{\"type\":1000,\"uid\":\"someone.else\",\"p\":{}}}");
+  ok("a synth's preset is refused on a kit, and one for a device not installed is refused by its name", !!no1 && !x.last.ok && /someone\.else/.test(x.last.err), JSON.stringify(no1) + "; " + JSON.stringify(x.last.err));
+  ok("a preset's text says what it is for without being loaded", presetInfo(p.text).type === src(a).type && presetInfo("{\"feverdream-kit\":1}") === null && presetInfo("nonsense") === null);
+
+  // a kit: the demo's rack with a drum synth on one pad, a sound of the page's own on another, a routing and an effect
+  const wave = new Float32Array(2000).map((_, i) => Math.sin(i / 9) * (1 - i / 2000)), k2 = synths[2];
+  x.w_padsrc(0, 3, 1, 2); x.w_sample(0, 5, wave, "MINE"); x.pad = 5; x.w_set(0, 2, 2, 0.875); x.pad = 0;
+  x.w_insadd(0, -1, kind);
+  const k = kitOf(M(), 0, "house kit");
+  x.w_tracktype(k2, 2);
+  x.w_toggle(k2, 0, 0, 36);
+  const padsOf = (t) => M().tracks[t].devices.filter((q) => q.role === "pad" || q.role === "strip" || q.role === "ins").map(({ id, ...q }) => q), before = M().tracks[k2];
+  x.w_kitload(k2, k.text);
+  x.play(4);
+  const after = M().tracks[k2], miss = x.track(k2, 19) | 0;
+  ok("a kit, made from the page's copy, makes another kit track that rack: pads, routing and effects", x.last.ok && x.last.result === 0 && k.name === "HOUSE KIT" && canon(padsOf(k2)) === canon(padsOf(0)) && canon(after.clips) === canon(before.clips) && canon(find(after.devices, "mix")) === canon(find(before.devices, "mix")),
+    padsOf(k2).length + " devices the same as track 1's; its clip and its mix are as they were");
+  ok("the kit names the sound only the page holds, and the engine says that pad's sound is missing", k.refs.length === 1 && k.refs[0].slot === 5 && k.refs[0].ref === "page:MINE" && miss === 1 << 5, "refs " + JSON.stringify(k.refs) + "; missing bits " + miss.toString(2));
+  x.w_sample(k2, 5, wave, "MINE"); x.play(2);
+  ok("handed the kit's own copy, nothing is missing", (x.track(k2, 19) | 0) === 0 && find(M().tracks[k2].devices, "pad", 5).path === "page:MINE");
+  x.w_kitload(a, k.text);
+  ok("a kit is refused on a synth track", !x.last.ok && /kit/i.test(x.last.err), JSON.stringify(x.last.err));
+
+  // the library as one file: out and back, sounds and all
+  const lib = { presets: [{ name: p.name, kind: p.kind, device: p.device, text: p.text }, { name: e.name, kind: e.kind, device: e.device, text: e.text }], kits: [{ name: k.name, text: k.text, sounds: [{ slot: 5, name: "MINE", wav: wavFloat(wave) }] }] };
+  const zip = libraryZip(lib), back = await libraryFrom(zip), snd = back && back.kits[0] && back.kits[0].sounds[0], heard = snd && wavRead(snd.wav);
+  ok("the library goes out as one file and comes back the same, a kit's sound with it", back && canon(back.presets) === canon(lib.presets) && back.kits[0].text === k.text && snd.slot === 5 && snd.name === "MINE" && heard.data.length === wave.length && heard.data.every((v, i) => v === wave[i]),
+    zip.length + " bytes: " + (back ? back.presets.length + " presets, " + back.kits.length + " kit with " + back.kits[0].sounds.length + " sound of " + (heard ? heard.data.length : 0) + " frames" : "not read"));
+  const one = await libraryFrom(new TextEncoder().encode(p.text)), mine = { presets: [...lib.presets], kits: [] }, n = merge(mine, { presets: [{ ...lib.presets[0], text: "changed" }], kits: lib.kits });
+  ok("one preset's own text is taken as a library of one; taking in a thing of the same name replaces it", one && one.presets.length === 1 && one.presets[0].name === "MY BASS" && (await libraryFrom(new TextEncoder().encode("{}"))) === null && n === 2 && mine.presets.length === 2 && mine.presets[0].text === "changed" && mine.kits.length === 1);
 }
 console.log(failed ? failed + " FAILED" : "all passed");
 process.exit(failed ? 1 : 0);

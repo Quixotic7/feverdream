@@ -51,6 +51,11 @@ typedef struct {
     char ref[96];               /* a sound the host stored with the project: what the project is to call it */
     char (*names)[64];          /* SOUNDS_CLEAN: room for the stored sounds the project still names, filled by the change itself */
     int nnames, names_ok;
+    /* PRESET_LOAD: the kind of device the preset is for, its values (by id), which preset of the engine's own it began as; or why it will not do */
+    const void *ptype;
+    float pvals[32];
+    int ppreset, kit_ok, kit_left;      /* KIT_LOAD: the kit is read into proj's first track; how many of its devices are not installed */
+    char why[64];
 } fd_prep;
 void fd_cmd_prepare(const fd_cmd *c, const void *blob, int nblob, fd_prep *p);
 int fd_cmd_apply2(const fd_cmd *c, const void *blob, int nblob, fd_prep *p, fd_reply *r);
@@ -76,6 +81,12 @@ char *fd_delta_text(size_t *n);
  * (store.c). The copy's keeper calls this, on its own thread */
 struct fd_project;
 char *st_delta_text(const struct fd_project *p, const fd_dirty *d, uint32_t rev, size_t *n);
+/* A preset's text read (store.c): the kind of device it is for (a void pointer to keep this header free of core.h), its
+ * values by id over that kind's first values, and the engine's own preset it names. 0, with why, when it will not do.
+ * And a kit's text read into the first track of a project of its own: 0 when it is not a kit. */
+int st_preset_parse(const char *text, size_t n, const void **type, float *vals, int *preset, char *why, int cap);
+int st_kit_parse(const char *text, size_t n, struct fd_project *into, int *left_out);
+void fd_host_track_sounds(int t);                       /* the platform's part: a track's pads were replaced, put a sound on each */
 
 /* The interim rule for code that still changes the project without a command (the Move's own controls, core/ctl.c):
  * everything is marked as changed, so every client takes the whole project again. Such code already calls st_mark

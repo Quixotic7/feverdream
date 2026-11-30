@@ -58,6 +58,10 @@ export const CALLS = {
   w_tracktype: ["TRACK_TYPE", (t, type) => F(t, -1, type)],
   w_clean: ["SOUNDS_CLEAN", () => F()],
   w_audioclip: ["AUDIO_CLIP", (t, c, part, slot, v) => F(t, c, part, slot, 0, v)],
+  // a preset into track t: a synth's makes it the track's instrument; an effect's goes into the effect at place at, or with at -1 is added
+  w_presetload: ["PRESET_LOAD", (t, at, text) => F(t, -1, at, 0, 0, 0, { blob: new TextEncoder().encode(text) })],
+  // a kit into kit track t: its pads, their routing and its effects
+  w_kitload: ["KIT_LOAD", (t, text) => F(t, -1, 0, 0, 0, 0, { blob: new TextEncoder().encode(text) })],
   w_padsrc: ["PAD_SOURCE", (t, pad, src, preset) => F(t, -1, pad, src, preset)],
   w_builtin: ["PAD_BUILTIN", (t, slot, which) => F(t, -1, slot, which)],
   // a sound into a pad: 24 bytes of name, then its frames as 32-bit floats
