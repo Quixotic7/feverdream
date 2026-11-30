@@ -7,7 +7,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const web = dirname(fileURLToPath(import.meta.url)), root = join(web, "..");
-const src = ["plat/web/web.c", "core/cmd.c", "core/view.c", "core/demo.c", "core/model.c", "core/devices.c", "core/registry.c", "core/dsp.c", "core/synths.c", "core/fx.c", "core/seq.c", "core/store.c"];
+const src = ["plat/web/web.c", "core/cmd.c", "core/view.c", "core/demo.c", "core/model.c", "core/devices.c", "core/registry.c", "core/dsp.c", "core/synths.c", "core/fx.c", "core/seq.c", "core/tumble.c", "core/store.c"];
 execFileSync("emcc", ["-O2", "--no-entry", "-sSTANDALONE_WASM=1", "-sINITIAL_MEMORY=67108864", "-DFD_NO_FS", "-Icore", ...src, "-o", "web/fd.wasm"],
   { cwd: root, stdio: "inherit" });
 

@@ -713,3 +713,86 @@ and in the simulator every command would have told every client to take the whol
   because a pad's sound file is not the project's to bring back.
 - The plain panel is rows of knobs. That is against the rule that every device has its own picture; it is there
   so that a new device can be played with the day it exists, and it says what it is.
+
+## 15. M2c: the sequencer contract, TUMBLE in the engine, the step tools (29 November 2026)
+
+Checked on the desk only. Nothing here was run on the Move; its host builds with it.
+
+**Done**
+
+1. **The contract** (`fd_seqops` in `core/core.h`). A sequencer is a device that turns a clip into notes: three
+   functions, `launch`, `advance` and `step`, named in its row of the registry. The host (`core/seq.c`) owns the
+   clock, launching, the queue of notes and every note's end. A sequencer only says which notes start, through
+   `q_emit`. This is smaller than the sketch in 5.5: a clip's payload is not yet tagged with a schema, and a
+   sequencer's editing, saving and loading are still the command layer's and the store's, not its own functions.
+2. **STEP and LANES are behind it.** They are the code that was there, called through the contract. The
+   recorded renders are unchanged.
+3. **TUMBLE is in the engine** (`core/tumble.c`). It was the page's own, in its audio thread, so it was not
+   saved and a Move would not have had it. Now:
+   - Its shape (sides, spin, gravity, bounce) is its device's four values, saved with the track.
+   - Which notes are in the polygon is the clip's, with a seed. A clip holds both its steps and its polygon, so
+     swapping a track's sequencer loses neither. Launching a clip on a TUMBLE track drops that clip's notes.
+   - It is deterministic: the same clip, shape and seed play the same notes at the same moments.
+   - Its picture (the angle and each note's place) goes out with what moves, 50 numbers.
+4. **What no sequencer can break** (the host's rules):
+   - A track's sequencer starts at most 96 notes in a block (`FD_EVCAP`). Past that, or past the queue of 1024,
+     a note is dropped whole and counted (`Q.dropped`): it never starts, so it never hangs.
+   - A track that is muted, out-soloed or whose instrument is off starts no notes at all, and the notes it holds
+     end when that happens (`q_hush`). The same when its sequencer is swapped or switched off.
+   - A call to `advance` is bounded: STEP moves at most 64 steps, a lane 64 of its own, TUMBLE twelve notes
+     against eight walls.
+5. **The step tools** (`m_tool`, command `STEP_TOOL`): euclid, rotate, shift, reverse, invert, density. With a
+   pitch they work on one row of notes (a kit's lane, over the lane's own length when it has one). Without, whole
+   steps move, their trigs and locks with them. Each is one step of undo. Density draws from the clip itself, so
+   replaying the commands gives the same clip.
+6. **The page**: TUMBLE's panel reads the engine's picture and turns its knobs through the device; the old
+   Tumble code is gone from the audio thread. An editor registry (`EDITORS` in `web/js/main.js`) finds a
+   sequencer's editor by the name its type gives, as panels are found; one with no editor gets the plain panel.
+   EDIT has a STEP TOOLS list, which works on the chosen pad's lane on a kit and on the whole clip elsewhere.
+
+**Checked** (`make check`: 108 checks, none failing; the new ones are `make seq-test`, `tools/seqtest.c`)
+
+- Spec test 2: STEP plays its 16 notes in four bars; swapped to TUMBLE the track plays only the polygon's
+  notes; swapped back, STEP plays its 16 again. The clips are the same to the byte throughout. Undoing both swaps
+  brings back the first sequencer as the same device.
+- Spec test 5: a kick lane of 16 steps, a hat of 7 at double rate and a snare of 13 at half rate, for ten minutes
+  of offline render: 1200, 5486 and 369 notes started, exactly the numbers their lengths and rates give, and
+  every one on its own step's tick.
+- Spec test 6: eight tracks at 300 beats a minute and double rate, eight notes a step, each ratcheted eight
+  times, a function on every step: the most one track started in a block was 64 (cap 96), 65 notes were
+  dropped at the queue, the longest block took 274 microseconds on this Mac, and ten seconds after stop no
+  voice sounded. That block time is this machine's; it says the work is bounded, not that the Move keeps up
+  with such a clip.
+- A track holding a chord, then stopped, muted, out-soloed, its sequencer swapped, or its instrument switched
+  off: no voice left and no note started in the six seconds after, each of the five ways. Heard again, it plays
+  from its clip's next notes.
+- TUMBLE with the same seed twice: the same 162 notes and the same sound, bit for bit. Another seed: different.
+- The tools: euclid 5 and 4 in 16; rotate with trigs and locks, and back; reverse twice; invert twice; shift
+  losing what passes the end; density thinning and filling; a kit lane of 7 worked over 7.
+- Over the socket: one client swaps a track to TUMBLE and drops a note in; its picture reaches that client and
+  the note is in the other client's copy of the project.
+- In the browser, silently: TUMBLE loaded on a track, three notes dropped in with the keys, the clip launched,
+  the polygon turning with the notes in it; STEP TOOLS on the kit rotating the kick's lane.
+
+**Changed behaviour, on purpose**
+
+- **Mute cuts notes.** A muted track used to play on unheard, holding voices. Now its notes end and none starts
+  until it is heard again, so unmuting in the middle of a long note gives silence until the next one.
+- **TUMBLE plays a clip.** It used to run whenever the transport ran, with the track's clips at rest, and to
+  forget its notes when the page closed. Now the notes are a clip's: launch the clip to hear them, stop the
+  track to stop them, and they are saved.
+- LANES is refused on a track that is not a kit, and an unknown sequencer number is refused.
+
+**Not done**
+
+- **TUMBLE's notes have no velocity, length or place of their own**: a note is a pitch. They are dropped from
+  fixed places.
+- **Recording into a TUMBLE clip** does nothing; the keys drop notes in instead.
+- **The Move's own screen and pads know nothing of TUMBLE or the step tools** (M6).
+- **Step tools in the page are a menu.** They act by one step or a fixed amount; there is no dialog for "rotate
+  by n" or "density n percent", though the command takes any amount.
+- **The clip tab under TUMBLE** shows a line of words, not an editor of its own.
+- **A sequencer's own clip commands, saving and view are not behind the contract** (see 1). TUMBLE's are in
+  `cmd.c` and `store.c` like everyone else's. A fourth sequencer would need a row, its three functions, and its
+  own lines in those two files.
+- **The cap and the queue are not tuned on the Move.** 96 and 1024 are sized from the desk storm above.

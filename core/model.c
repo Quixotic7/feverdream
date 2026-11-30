@@ -289,6 +289,7 @@ void m_track_init(fd_track *t, int idx, int type)
     memset(t, 0, sizeof *t);
     t->type = (uint8_t)type;
     t->seq = type == TY_KIT ? SQ_LANES : SQ_STEP;      /* the same as STEP until a lane is given a length, rate or direction of its own */
+    dev_defaults(dev_tumble(), t->seqp, TB_NP);         /* TUMBLE's shape, for when it is chosen */
     t->level = 0.72f, t->pan = 0.5f, t->send[0] = t->send[1] = t->send[2] = 0;
     t->layout = LY_INKEY;
     t->oct = type == TY_SYNTH && idx % 4 == 1 ? 0 : 1;
@@ -546,7 +547,100 @@ int m_page_has(const fd_clip *c, int page)
     return 0;
 }
 
-int m_clip_empty(const fd_clip *c) { return c->nn == 0 && c->nl == 0; }
+int m_clip_empty(const fd_clip *c) { return c->nn == 0 && c->nl == 0 && c->tn == 0; }
+
+/* ------------------------------------------------------------------ the step tools (core.h) */
+static uint32_t tool_hash(uint32_t x)
+{
+    x ^= x >> 16, x *= 0x7feb352du, x ^= x >> 15, x *= 0x846ca68bu, x ^= x >> 16;
+    return x;
+}
+int m_tool(const fd_track *k, fd_clip *c, int tool, int pitch, int amt, int vel, int notelen)
+{
+    const int lane = k->type == TY_KIT && pitch >= 36 && pitch < 36 + FD_NLANE && m_lane_own(k, c, pitch - 36);
+    const int a = lane ? 0 : c->la * 16, n = lane ? m_lane_len(c, pitch - 36) : c->len;     /* a lane with a length of its own is worked over that length */
+    int i, s;
+#define TO(st) (tool == TL_ROTATE ? a + ((((st) - a + amt) % n) + n) % n : tool == TL_SHIFT ? ((st) + amt >= a && (st) + amt < a + n ? (st) + amt : -1) : a + n - 1 - ((st) - a))
+#define MINE(q) ((q).step >= a && (q).step < a + n && (pitch < 0 || (q).pitch == pitch))
+    if (n < 1 || tool < 0 || tool >= TL_N)
+        return 0;
+    switch (tool) {
+    case TL_EUCLID:
+    case TL_INVERT:
+        if (pitch < 0 || pitch > 127)
+            return 0;
+        if (tool == TL_EUCLID) {
+            const int hits = amt < 0 ? 0 : amt > n ? n : amt;
+            for (i = c->nn - 1; i >= 0; i--)
+                if (MINE(c->n[i]))
+                    m_note_del(c, i);
+            for (i = 0; i < n; i++)
+                if ((i * hits) % n < hits && !m_dead(c, a + i))
+                    m_note_add(c, a + i, pitch, vel, notelen, 0);
+        } else
+            for (s = a; s < a + n; s++) {               /* a step that had the note loses it; one that had none gets it */
+                int had = 0;
+                for (i = c->nn - 1; i >= 0; i--)
+                    if (c->n[i].step == s && c->n[i].pitch == pitch)
+                        m_note_del(c, i), had = 1;
+                if (!had && !m_dead(c, s))
+                    m_note_add(c, s, pitch, vel, notelen, 0);
+            }
+        break;
+    case TL_ROTATE:
+    case TL_SHIFT:
+    case TL_REVERSE:
+        for (i = c->nn - 1; i >= 0; i--)
+            if (MINE(c->n[i])) {
+                const int to = TO(c->n[i].step);
+                if (to < 0) m_note_del(c, i);
+                else c->n[i].step = (uint8_t)to;
+            }
+        if (pitch < 0) {                                /* whole steps move: their trigs and locks with them */
+            static fd_trig tmp[FD_NS];
+            for (s = 0; s < n; s++)
+                m_trig_default(&tmp[s]);
+            for (s = a; s < a + n; s++)
+                if (TO(s) >= 0)
+                    tmp[TO(s) - a] = c->t[s];
+            memcpy(&c->t[a], tmp, sizeof(fd_trig) * (size_t)n);
+            for (i = c->nl - 1; i >= 0; i--)
+                if (c->l[i].step >= a && c->l[i].step < a + n) {
+                    const int to = TO(c->l[i].step);
+                    if (to < 0) {
+                        memmove(&c->l[i], &c->l[i + 1], (size_t)(c->nl - i - 1) * sizeof c->l[0]);
+                        c->nl--;
+                    } else
+                        c->l[i].step = (uint8_t)to;
+                }
+        }
+        break;
+    default: {                                          /* density: amt percent of the notes stay; past 100, empty steps fill */
+        const uint32_t salt = (uint32_t)c->nn * 2654435761u;       /* another draw each time, the same draw for the same clip */
+        if (amt < 100) {
+            for (i = c->nn - 1; i >= 0; i--)
+                if (MINE(c->n[i]) && (int)(tool_hash(salt ^ ((uint32_t)c->n[i].step << 8) ^ c->n[i].pitch) % 100u) >= (amt < 0 ? 0 : amt))
+                    m_note_del(c, i);
+        } else {
+            if (pitch < 0 || pitch > 127)
+                return 0;
+            for (s = a; s < a + n; s++)
+                if (!m_dead(c, s) && (int)(tool_hash(salt ^ ((uint32_t)s << 8) ^ (uint32_t)pitch) % 100u) < amt - 100) {
+                    int has = 0;
+                    for (i = 0; i < c->nn; i++)
+                        has |= c->n[i].step == s && c->n[i].pitch == pitch;
+                    if (!has)
+                        m_note_add(c, s, pitch, vel, notelen, 0);
+                }
+        }
+        break;
+    }
+    }
+#undef TO
+#undef MINE
+    c->used = 1;
+    return 1;
+}
 
 int m_dead(const fd_clip *c, int step) { return c->feel && step % 4 == 3; }
 
@@ -579,7 +673,7 @@ void m_clip_double(fd_clip *c)
 /* ------------------------------------------------------------------ undo */
 #define NUNDO 12
 /* a track's chain of devices: which they are, their values, their ids. A kit's pads are not in it. */
-typedef struct { uint8_t engine, preset, off, seq, ins[FD_NINS]; float insp[FD_NINS][FD_INSP], synth[SY_NP]; uint32_t id_seq, id_src, id_ins[FD_NINS]; } fd_chain;
+typedef struct { uint8_t engine, preset, off, seq, ins[FD_NINS]; float insp[FD_NINS][FD_INSP], synth[SY_NP], seqp[TB_NP]; uint32_t id_seq, id_src, id_ins[FD_NINS]; } fd_chain;
 static struct { char what[24]; int8_t t, c; fd_clip snap; fd_chain chain; } U[NUNDO];       /* c -1: the chain, not a clip */
 static int u_n, u_r;
 static fd_clip u_tmp;
@@ -590,12 +684,14 @@ static void chain_take(const fd_track *k, fd_chain *o)
     o->engine = k->engine, o->preset = k->preset, o->off = k->off, o->seq = k->seq, o->id_seq = k->id_seq, o->id_src = k->id_src;
     memcpy(o->ins, k->ins, sizeof o->ins), memcpy(o->insp, k->insp, sizeof o->insp);
     memcpy(o->synth, k->synth, sizeof o->synth), memcpy(o->id_ins, k->id_ins, sizeof o->id_ins);
+    memcpy(o->seqp, k->seqp, sizeof o->seqp);
 }
 static void chain_put(fd_track *k, const fd_chain *o)
 {
     k->engine = o->engine, k->preset = o->preset, k->off = o->off, k->seq = o->seq, k->id_seq = o->id_seq, k->id_src = o->id_src;
     memcpy(k->ins, o->ins, sizeof o->ins), memcpy(k->insp, o->insp, sizeof o->insp);
     memcpy(k->synth, o->synth, sizeof o->synth), memcpy(k->id_ins, o->id_ins, sizeof o->id_ins);
+    memcpy(k->seqp, o->seqp, sizeof o->seqp);
 }
 static int u_room(const char *what, int t, int c)
 {

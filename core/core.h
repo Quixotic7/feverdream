@@ -40,7 +40,7 @@ enum { C_OFF = 0, C_DGREY = 124, C_GREY = 119, C_LGREY = 118, C_WHITE = 120, C_G
 /* ------------------------------------------------------------------ parameters (ARCHITECTURE.md 4) */
 enum { K_CONT, K_INT, K_CHOICE, K_TOGGLE };
 enum { CV_LIN, CV_EXP, CV_BI, CV_GAIN };
-enum { U_NONE, U_HZ, U_MS, U_DB, U_PCT, U_SEMI, U_STEPS, U_CENT, U_BPM, U_LEN, U_MICRO, U_COND, U_PAN, U_X };
+enum { U_NONE, U_HZ, U_MS, U_DB, U_PCT, U_SEMI, U_STEPS, U_CENT, U_BPM, U_LEN, U_MICRO, U_COND, U_PAN, U_X, U_RPM, U_NUM };
 /* each parameter's icon (core/icons.c, docs/DESIGN.md 3.1): what it does, drawn */
 enum { PIC_BAR, PIC_CUTOFF, PIC_RES, PIC_ENVAMT, PIC_KEYTRK, PIC_FA, PIC_FD, PIC_FS, PIC_FR, PIC_AA, PIC_AD, PIC_AS,
        PIC_AR, PIC_WAVE1, PIC_WAVE2, PIC_LWAVE, PIC_OCT2, PIC_OCTAVE, PIC_DETUNE, PIC_OSCMIX, PIC_SUB, PIC_NOISE,
@@ -142,7 +142,12 @@ typedef struct { uint8_t step, param; uint32_t inst; float v; } fd_lock;
 #define FD_NLANE 16
 #define FD_LANE_MAX 64
 typedef struct { uint8_t len, speed, dir; } fd_lane;    /* len 1..FD_LANE_MAX; speed and dir are one more than the value */
-enum { SQ_STEP, SQ_LANES, SQ_N };
+enum { SQ_STEP, SQ_LANES, SQ_TUMBLE, SQ_N };
+/* TUMBLE: a clip's notes dropped into a turning polygon, each sounding when it strikes a wall. Its shape is the
+ * sequencer's own four values (a track's seqp); which notes are in it is the clip's (tn, tp). */
+enum { TB_SIDES, TB_SPIN, TB_GRAV, TB_BOUNCE, TB_NP };
+#define FD_NBALL 12
+#define FD_EVCAP 96             /* the most notes a track's sequencer may start in one block: the rest are dropped and counted */
 /* A clip's live functions: a chain that changes its notes as they are played, in order, each by an amount. The notes
  * stay as they were written; switch a function off or take it out and they play as written again. */
 #define FD_NFN 6
@@ -164,6 +169,10 @@ typedef struct {
     char name[12];              /* what its maker called it; empty: it goes by its number */
     uint8_t nf;                 /* live functions in its chain */
     fd_fn fn[FD_NFN];
+    /* what TUMBLE plays of this clip: the notes in the polygon, and a seed for how they are thrown in. It lies
+     * beside the steps, so swapping a track's sequencer loses neither */
+    uint8_t tn, tp[FD_NBALL];
+    uint16_t tseed;
 } fd_clip;
 
 typedef struct { char path[160]; float p[SM_NP]; uint8_t src; float d[DR_NP]; uint32_t id; } fd_slot;   /* id: a kit pad's device */
@@ -180,6 +189,7 @@ typedef struct {
     uint8_t ins[FD_NINS];       /* its insert effects (IN_*) */
     uint8_t off;                /* devices switched off: OFF_SEQ, OFF_SOUND, and OFF_INS << the effect's place */
     uint8_t seq;                /* its sequencer (SQ_*): LANES lets a kit's lanes go their own way */
+    float seqp[TB_NP];          /* that sequencer's own values, when it has any (TUMBLE's shape) */
     float insp[FD_NINS][FD_INSP];
     int8_t oct;
     char name[12];
@@ -261,6 +271,11 @@ void m_lane_euclid(fd_clip *c, int lane, int hits, int vel, int notelen);   /* t
 int m_clip_lastlen(const fd_clip *c);                   /* steps in that page */
 void m_clip_fit(fd_clip *c);
 int m_clip_empty(const fd_clip *c);
+/* the step tools: 0 euclid (amt hits), 1 rotate by amt steps, 2 shift by amt (what passes the end is lost), 3 reverse,
+ * 4 invert, 5 density (amt percent of what is there; over 100 fills). pitch: the notes it works on, -1 all of them,
+ * and then the steps' trigs and locks go with them. 0: that tool needs a pitch */
+enum { TL_EUCLID, TL_ROTATE, TL_SHIFT, TL_REVERSE, TL_INVERT, TL_DENSITY, TL_N };
+int m_tool(const fd_track *k, fd_clip *c, int tool, int pitch, int amt, int vel, int notelen);
 int m_page_has(const fd_clip *c, int page);
 void m_clip_double(fd_clip *c);
 int m_dead(const fd_clip *c, int step);                 /* a triplet page's fourth steps */
@@ -282,7 +297,7 @@ const char *u_redo(void);
 /* The registry: every kind of device there is (devices.c). A type id is given once and never reused: it is what a
  * project file says a device is. */
 enum { CAT_SEQ, CAT_INSTRUMENT, CAT_PAD, CAT_FX, CAT_RETURN, CAT_MIX, CAT_N };
-enum { DT_STEP = 1, DT_LANES = 2, DT_SUB = 16, DT_FM = 17, DT_PLUCK = 18, DT_SAMPLER = 19, DT_KIT = 20, DT_PADSMP = 21,
+enum { DT_STEP = 1, DT_LANES = 2, DT_TUMBLE = 3, DT_SUB = 16, DT_FM = 17, DT_PLUCK = 18, DT_SAMPLER = 19, DT_KIT = 20, DT_PADSMP = 21,
        DT_DRUM = 22, DT_DRIVE = 32, DT_CRUSH = 33, DT_FILTER = 34, DT_COMP = 35, DT_EQ = 36, DT_TREM = 37, DT_DELAY = 48,
        DT_REVERB = 49, DT_CHORUS = 50, DT_MASTER = 51, DT_MIX = 64 };
 typedef struct {
@@ -296,7 +311,23 @@ typedef struct {
     uint8_t lock;               /* its lockable parameters can be locked on a step */
     int8_t kind;                /* what the track holds for it: an engine (EN_*), an effect (IN_*), a sequencer (SQ_*) */
     const char *panel;          /* the page's own picture of it; "": none drawn yet, so the page makes a plain one */
+    const struct fd_seqops *seq;    /* a sequencer's: how the host runs it (below) */
 } fd_devtype;
+/* The sequencer contract (docs/M0-AUDIT.md 5.5, 15). A sequencer is a device that turns a clip into notes. The host
+ * (seq.c) owns the clock, the launching, the queue of notes and every note's end; a sequencer only says which notes
+ * start, through q_emit, when the host asks it to. So whatever a sequencer does, it cannot leave a note sounding,
+ * start more than FD_EVCAP notes in a block, or be heard while its track is muted or switched off.
+ *   launch   the track's clip (Q.tr[t].clip) starts at that tick: begin again from the start
+ *   advance  emit every note that starts before `until`; frames is how much sound that stretch is. It must come
+ *            back after a bounded amount of work whatever the clip holds
+ *   step     the step its playhead is on, for the page and the Move's lights; -1 when it has none */
+typedef struct fd_seqops {
+    void (*launch)(int t, int64_t at);
+    void (*advance)(int t, int64_t until, int frames);
+    int (*step)(int t);
+} fd_seqops;
+extern const fd_seqops Q_STEP, Q_LANES, Q_TUMBLE;
+const fd_devtype *r_type_seq(int kind);                 /* a sequencer's (SQ_*) */
 int r_type_n(void);
 const fd_devtype *r_type_at(int i);
 const fd_devtype *r_type(int type);                     /* 0: this version does not know it */
@@ -316,6 +347,7 @@ const fd_dev *dev_of(int track, int dv);
 const fd_dev *dev_engine(int engine);
 const fd_dev *dev_insert(int kind);
 const fd_dev *dev_drum(void);
+const fd_dev *dev_tumble(void);
 const fd_dev *dev_fx(int dv);
 void dev_defaults(const fd_dev *d, float *out, int cap);
 const fd_param *dev_param(const fd_dev *d, int id);
@@ -393,6 +425,8 @@ typedef struct {
     int arr, abar;              /* the arrangement plays (not the session's launches); the bar it is on */
     int arec;                   /* what the session plays is being written into the arrangement, bar by bar */
     uint8_t touched_arr;        /* a bit a track: the sequencer itself changed its arrangement (cmd.c reports it) */
+    uint32_t dropped;           /* notes a sequencer asked for past the cap, or past the queue: never started */
+    uint16_t peak_ev;           /* the most notes any one track's sequencer started in a block */
     int64_t tick;
     double frac;
     fd_play tr[FD_NT];
@@ -413,6 +447,13 @@ int q_step(int t);                                      /* the playhead's step i
 int q_lane_step(int t, int lane);                       /* a lane's own playhead, or the clip's when it has none */
 int q_page(int t);
 void q_pad(int t, int pitch, int vel);                  /* a pad: sounds, and is recorded while Record is on */
+/* a sequencer's way to start a note: at that tick, for len ticks. clip and step say whose locks it takes (-1: none) */
+void q_emit(int t, int64_t tick, int clip, int step, int pitch, int vel, int len, int slide);
+extern void (*q_tap)(int t, int pitch, int vel, int64_t tick);     /* for the checks: called as each sequenced note starts */
+void q_hush(int t);                                     /* the track's notes end now and none waits: after a mute, a swap, a switch off */
+void q_restart(int t);                                  /* its sequencer begins its clip again from now */
+int q_heard(int t);                                     /* its notes are to sound: not muted, not out-soloed, its instrument on */
+const float *q_tumble(int t);                           /* TUMBLE's picture: angle, how many, then x, y, pitch, sounding for each of FD_NBALL */
 void q_audition(int t, const fd_clip *c, int step);
 int q_step_ticks(const fd_clip *c, int step);
 int64_t q_quant(void);                                  /* the next launch point */

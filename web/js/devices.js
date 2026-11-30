@@ -9,7 +9,7 @@
 // place in the chain), "mix", and for the project "fx" (at 0 to 3: delay, reverb, chorus, master).
 
 const K_CONT = 0, K_CHOICE = 2, K_TOGGLE = 3, CV_EXP = 1, CV_GAIN = 3;
-const U_HZ = 1, U_MS = 2, U_DB = 3, U_PCT = 4, U_SEMI = 5, U_STEPS = 6, U_CENT = 7, U_LEN = 9, U_MICRO = 10, U_COND = 11, U_PAN = 12, U_X = 13;
+const U_HZ = 1, U_MS = 2, U_DB = 3, U_PCT = 4, U_SEMI = 5, U_STEPS = 6, U_CENT = 7, U_LEN = 9, U_MICRO = 10, U_COND = 11, U_PAN = 12, U_X = 13, U_RPM = 14, U_NUM = 15;
 const SUB = 24;                                         // a note's length is counted in 24ths of a step (core.h, FD_SUB)
 
 // the catalog from its text, with its types found by number and each type's parameters by id
@@ -53,6 +53,8 @@ export function words(cat, q, v) {
     case U_MICRO: return signed(i) + " /384";
     case U_COND: return (cat.conds || [])[i] || "NONE";
     case U_X: return i + " X";
+    case U_RPM: return signed(r) + " RPM";
+    case U_NUM: return fixed(r, 1);
     default: return q.kind !== K_CONT && q.min < 0 ? signed(i) : String(i);
   }
 }

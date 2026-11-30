@@ -39,7 +39,7 @@ int r_list(fd_project *p, int t, fd_inst *o, int max)
     if (t >= FD_NT)
         return 0;
     k = &p->t[t];
-    n = put(o, n, max, k->id_seq, r_type(k->seq == SQ_LANES ? DT_LANES : DT_STEP), RL_SEQ, 0, !(k->off & OFF_SEQ), 0, 0);
+    n = put(o, n, max, k->id_seq, r_type_seq(k->seq), RL_SEQ, 0, !(k->off & OFF_SEQ), k->seq == SQ_TUMBLE ? k->seqp : 0, k->seq == SQ_TUMBLE ? TB_NP : 0);
     if (k->type == TY_SYNTH)
         n = put(o, n, max, k->id_src, r_type_engine(k->engine), RL_SRC, 0, !(k->off & OFF_SOUND), k->synth, SY_NP);
     else if (k->type == TY_SAMPLER)

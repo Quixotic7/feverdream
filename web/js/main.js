@@ -36,7 +36,7 @@ let view = "boot", t0 = performance.now(), now = 0, ac = null, node = null, star
 let S = null, names = [], par = new Map(), mix = new Map();
 let sel = { t: 0, c: 0 }, hits = [], clip = null, drag = null, mouse = { x: -1, y: -1 }, status = "", said = "";
 let scrollX = 0, barW = 0, shut = {}, lastPitch = 48, lockStep = -1, showMaster = false, flash = { text: "", until: 0 };
-let ins = [new Map(), new Map()], fx = [new Map(), new Map(), new Map(), new Map()], sound = ["", ""], kit = [];
+let ins = [new Map(), new Map()], fx = [new Map(), new Map(), new Map(), new Map()], sound = ["", ""], kit = [], seqPar = new Map();
 // The lists of devices and their presets. These are what the page shows before the engine's catalog arrives; the
 // catalog (js/devices.js) then replaces them, so a device added to the engine is listed here without a line of this file.
 let CAT = null, ENGINES = ["SUB", "FM", "PLUCK"], NPRE = [4, 5, 5], INSERTS = ["NONE", "DRIVE", "CRUSH", "FILTER", "COMP", "EQ"], FXNAME = ["DELAY", "REVERB", "CHORUS", "MASTER"];
@@ -204,7 +204,7 @@ function fromModel() {
   const T = model.tracks[sel.t], L = T.devices, q = clipOf(model, sel.t, sel.c), isKit = T.type === 2;
   const lockAt = (d) => lockStep < 0 || !d ? null : (id) => { const l = q.locks.find((k) => k[0] === lockStep && k[1] === d.id && k[2] === id); return l ? l[3] : undefined; };
   const src = devAt(sel.t, 2), one = (d) => d ? params(CAT, d, lockAt(d)) : new Map();
-  par = one(src); mix = params(CAT, find(L, "mix"));
+  par = one(src); mix = params(CAT, find(L, "mix")); seqPar = params(CAT, find(L, "seq"));
   ins = [0, 1, 2, 3].map((i) => one(find(L, "ins", i)));
   fx = [0, 1, 2, 3].map((i) => params(CAT, find(model.devices, "fx", i)));
   const rack = find(L, "src"), y = rack && CAT.byType.get(rack.type);
@@ -216,6 +216,7 @@ function gotCatalog(text) {
   ENGINES = CAT.engines.filter((y) => y.kind >= 0 && y.name !== "SAMPLER").map((y) => y.name);
   PRESETS = CAT.presets; NPRE = PRESETS.map((l) => l.length); DRUMS = CAT.drums;
   INSERTS = ["NONE"]; for (const y of CAT.effects) INSERTS[y.kind] = y.name;
+  SEQ = []; for (const y of CAT.types) if (y.cat === "sequencer") SEQ[y.kind] = y.name;
 }
 // a parameter's 0..1 back to what the core keeps: 0..1 for a continuous one, a whole number for the rest
 function setPar(dv, p, v) {
@@ -296,7 +297,7 @@ async function run() {
       if (!model || !CAT) return;                         // the project itself, or the catalog of devices, has not arrived yet
       S = Object.assign(e.data, derive(model, sel.t, sel.c, e.data.lanes));      // the chosen clip, the session and the arrangement: from the page's own copy
       S.state = stateOf(e.data.state, model, CAT);
-      if (engine) S.seq = Uint8Array.from(model.tracks, (k) => k.seq);       // which sequencer plays a track is the project's; only a browser engine has a third of its own
+      S.seq = Uint8Array.from(model.tracks, (k) => { const d = find(k.devices, "seq"), y = d && CAT.byType.get(d.type); return y ? y.kind : 0; });     // which sequencer plays each track: the project's
       if (fixPitch) { fixPitch = false; lastPitch = tr(sel.t).type === 2 ? 36 : 48; }     // a project just arrived: the note a new step gets
       if (S.cnames && !edit) { const q = S.cnames.split("\n").map((l) => l.split("|")); cnames = q.slice(0, 8); snames = q[8] || []; }
       const nm = (S.names || "").split("\n");
@@ -401,8 +402,7 @@ async function exportWav(bytes) {
       wav.setInt16(44 + i * 4, Math.round(l * 32767), true); wav.setInt16(46 + i * 4, Math.round(r * 32767), true);
     }
     hand(new Blob([wav.buffer], { type: "audio/wav" }), "feverdream.wav");
-    const tum = S && [...S.seq].some((q) => q === 2);
-    say("EXPORTED " + (n / 44100).toFixed(1) + " SECONDS AS FEVERDREAM.WAV: " + (end ? end + " BARS OF THE ARRANGEMENT" : "8 BARS OF THE SESSION") + ", PEAK " + Math.round(peak * 100) + " PERCENT." + (tum ? " TUMBLE TRACKS ARE NOT IN IT." : ""));
+    say("EXPORTED " + (n / 44100).toFixed(1) + " SECONDS AS FEVERDREAM.WAV: " + (end ? end + " BARS OF THE ARRANGEMENT" : "8 BARS OF THE SESSION") + ", PEAK " + Math.round(peak * 100) + " PERCENT.");
   } catch (err) { say("COULD NOT EXPORT: " + String(err.message || err).toUpperCase().slice(0, 60)); }
 }
 // MIDI keyboards, where the browser has Web MIDI: they play the chosen track, as the computer's keys do
@@ -413,7 +413,7 @@ function onMidi(e) {
   if (st === 0x90 && d2 > 0) {
     lastPitch = d1; trig = now;
     if (tr(sel.t).type === 2 && d1 >= 36 && d1 < 52) send("w_padsel", sel.t, d1 - 36);
-    if (S.seq[sel.t] === 2) node.port.postMessage({ ball: { t: sel.t, pitch: d1 } }); else send("w_pad", sel.t, d1, d2);
+    if (S.seq[sel.t] === 2) dropNote(sel.t, d1); else send("w_pad", sel.t, d1, d2);
   } else if (st === 0x80 || (st === 0x90 && d2 === 0)) send("w_pad", sel.t, d1, 0);
 }
 async function midiOn() {
@@ -458,8 +458,27 @@ function editMenu(x) {
       for (let i = 1; i < 16 && k < 0; i++) if (!(T.used >> ((sel.c + i) % 16) & 1)) k = (sel.c + i) % 16;
       if (k < 0) return say("EVERY SLOT OF " + (names[sel.t] || "") + " IS FULL.");
       send("w_clipcopy", sel.t, sel.c, sel.t, k); say("COPIED TO CLIP " + (k + 1)); select(sel.t, k); } },
+    { label: "STEP TOOLS", tip: "Rotate, shift, reverse, invert, thin out, fill in, or spread hits evenly", pick: () => toolMenu(x) },
     { label: "EMPTY THE CLIP", tip: "Take every note out of the chosen clip", pick: () => { send("w_clipop", sel.t, sel.c, 0); say("EMPTIED CLIP " + (sel.c + 1) + " OF " + (names[sel.t] || "")); } },
     { label: "DOUBLE THE CLIP", tip: "The chosen clip's steps again after themselves", pick: () => { send("w_clipop", sel.t, sel.c, 1); say("DOUBLED CLIP " + (sel.c + 1) + " OF " + (names[sel.t] || "")); } }]);
+}
+// The step tools. On a kit they work on the chosen pad's lane; on any other track rotate, shift and reverse move
+// whole steps (their notes, trigs and locks), and the tools that need one row of notes work on the last note played.
+function toolMenu(x) {
+  const t = sel.t, c = sel.c, isKit = tr(t).type === 2, pitch = isKit ? 36 + curPad() : lastPitch, all = isKit ? pitch : -1;
+  const row = isKit ? ((kit[curPad()] && kit[curPad()].name) || PADS[curPad()]) : noteName(pitch), what = isKit ? row : "THE STEPS", where = " IN CLIP " + (c + 1) + " OF " + (names[t] || "");
+  const tool = (label, tip, id, p, amt, said) => ({ label, tip, pick: () => { send("w_tool", t, c, id, p, amt); say(said + where + "."); } });
+  if (S.seq[t] === 2) return say("TUMBLE PLAYS THIS TRACK. THE STEP TOOLS WORK ON A CLIP'S STEPS, WHICH REST.");
+  openMenu(x, 22, "STEP TOOLS: " + (isKit ? row : "CLIP " + (c + 1)), [
+    tool("ROTATE RIGHT", "Every step of " + what.toLowerCase() + " one later; the last comes round to the first", 1, all, 1, "ROTATED " + what + " ONE STEP RIGHT"),
+    tool("ROTATE LEFT", "Every step of " + what.toLowerCase() + " one earlier; the first goes round to the last", 1, all, -1, "ROTATED " + what + " ONE STEP LEFT"),
+    tool("SHIFT RIGHT", "Every step one later; what passes the end is lost", 2, all, 1, "SHIFTED " + what + " ONE STEP RIGHT"),
+    tool("SHIFT LEFT", "Every step one earlier; what passes the start is lost", 2, all, -1, "SHIFTED " + what + " ONE STEP LEFT"),
+    tool("REVERSE", "The loop turned round: its last step first", 3, all, 0, "REVERSED " + what),
+    tool("INVERT " + row, "Where " + row + " plays it rests, and where it rests it plays", 4, pitch, 0, "INVERTED " + row),
+    tool("THIN OUT " + row, "About half the notes of " + row + " are taken out", 5, pitch, 50, "THINNED OUT " + row),
+    tool("FILL IN " + row, "About half the empty steps get a note of " + row, 5, pitch, 150, "FILLED IN " + row),
+    ...[3, 4, 5, 7].map((n) => tool("SPREAD " + n + " " + row, n + " notes of " + row + " spread evenly over the loop, replacing the ones there", 0, pitch, n, "SPREAD " + n + " NOTES OF " + row + " EVENLY"))]);
 }
 function viewMenu(x) {
   openMenu(x, 22, "VIEW", [
@@ -997,7 +1016,7 @@ function moveDevice(from) {
   seldev = "ins" + to;
   say(INSERTS[T.ins[from]] + " IS NOW EFFECT " + (to + 1) + " OF " + (names[sel.t] || ""));
 }
-const setSeq = (t, type) => { node.port.postMessage({ seq: { t, type } }); dirty = true; };
+const setSeq = (t, type) => send("w_seqtype", t, type);
 const GW = 46;                                         // a knob's cell in a plain grid: seven letters and a gap
 function knobCell(dv, p, x, y, label, cw = 38) {
   if (!p) return;
@@ -1381,37 +1400,48 @@ function drawMaster(x, y) {                           // what leaves: the signal
   knobCell(9, P(13), x, y + 76, "DRIVE"); knobCell(9, P(14), x + 38, y + 76, "GLUE");
 }
 
-const SEQ = ["STEP", "LANES", "TUMBLE"], SEQW = [16 * 13, 54 + 16 * 13, 54 + 16 * 13];
+let SEQ = ["STEP", "LANES", "TUMBLE"];
+const dropNote = (t, pitch) => send("w_tumble", t, sel.c, 0, pitch, 0);       // a note into the chosen clip's polygon
 function tknob(x, y, label, v, shown, set) {            // a knob the page keeps: the tumble sequencer's
   const over = hit(x, y, 38, 34, { tip: label + " " + shown + ". Drag up or down", start: () => v, drag: (d, v0) => set(Math.max(0, Math.min(1, v0 - d.dy / 110))) });
   knob(x + 12, y, v, over ? PAL[sel.t] : INK);
   text(x + ((38 - tw(label)) >> 1), y + 16, label);
   text(x + ((38 - tw(shown)) >> 1), y + 25, shown);
 }
+// TUMBLE's editor: the polygon, the notes in it, and its shape. The notes are the chosen clip's; while that clip
+// plays they are drawn where the engine has them (S.tum), and at rest where they will be dropped from.
 function drawTumble(x, y) {
-  const T = S.tum, c = PAL[sel.t], cx = x + 56, cy = y + 56, r = 54, n = T.sides, t = sel.t;
-  const post = (set) => node.port.postMessage({ tum: { t, set } });
+  const c = PAL[sel.t], cx = x + 56, cy = y + 56, r = 54, t = sel.t, T = tr(t), q = clipOf(model, t, sel.c), notes = (q.tum || []).slice(1), seed = (q.tum || [0])[0];
+  const P = (i) => seqPar.get(i), n = P(0) ? Math.round(P(0).min + P(0).v * (P(0).max - P(0).min)) : 5, live = S.state[0] > 0 && T.clip === sel.c && S.tum[1] > 0;
+  const a0 = live ? S.tum[0] : 0;
   for (let i = 0; i < n; i++) {
-    const a = T.a + i * 2 * Math.PI / n, b = T.a + (i + 1) * 2 * Math.PI / n;
+    const a = a0 + i * 2 * Math.PI / n, b = a0 + (i + 1) * 2 * Math.PI / n;
     line(cx + r * Math.cos(a), cy + r * Math.sin(a), cx + r * Math.cos(b), cy + r * Math.sin(b));
   }
-  for (const [bx, by, , hitting] of T.balls) {
-    const k = hitting > 28 ? 3 : 2;
-    rect(Math.round(cx + bx * r) - k, Math.round(cy + by * r) - k, k * 2 + 1, k * 2 + 1, hitting ? c : INK);
-  }
-  if (!T.balls.length) { text(cx - 27, cy - 8, "PLAY A KEY"); text(cx - 33, cy + 2, "TO DROP A NOTE"); }
+  notes.forEach((pitch, k) => {
+    const bx = live ? S.tum[2 + k * 4] : (k % 3 - 1) * 0.2, by = live ? S.tum[3 + k * 4] : -0.2 + Math.floor(k / 3) * 0.14, ringing = live ? S.tum[5 + k * 4] : 0, d = ringing > 28 ? 3 : 2;
+    rect(Math.round(cx + bx * r) - d, Math.round(cy + by * r) - d, d * 2 + 1, d * 2 + 1, ringing ? c : INK);
+  });
+  hit(cx - r, cy - r, 2 * r, 2 * r, { tip: notes.length ? "The polygon holds " + notes.length + (notes.length > 1 ? " notes: " : " note: ") + notes.map(noteName).join(" ") + ". Each sounds when it strikes a wall. Play a key to drop another in"
+    : "The polygon is empty. Play a key to drop a note in" });
+  if (!notes.length) { text(cx - 27, cy - 8, "PLAY A KEY"); text(cx - 39, cy + 2, "TO DROP A NOTE"); }
   const kx = x + 122;
-  tknob(kx, y, "SIDES", (n - 3) / 5, String(n), (v) => post({ sides: 3 + Math.round(v * 5) }));
-  tknob(kx + 38, y, "SPIN", (T.spin + 0.5), (T.spin * 60).toFixed(0) + " RPM", (v) => post({ spin: Math.round((v - 0.5) * 100) / 100 }));
-  tknob(kx, y + 40, "GRAV", T.grav / 4, T.grav.toFixed(1), (v) => post({ grav: Math.round(v * 40) / 10 }));
-  tknob(kx + 38, y + 40, "BOUNCE", (T.bounce - 0.5) * 2, Math.round(T.bounce * 100) + " %", (v) => post({ bounce: 0.5 + Math.round(v * 50) / 100 }));
-  button(kx + 4, y + 84, 68, 13, "CLEAR " + T.balls.length, false, { tip: "Take every note out of the polygon", click: () => node.port.postMessage({ clear: t }) });
-  text(kx + 4, y + 104, S.state[0] > 0 ? "TURNING" : "PRESS PLAY", S.state[0] > 0 ? c : INK);
+  [[0, "SIDES"], [1, "SPIN"], [2, "GRAV"], [3, "BOUNCE"]].forEach(([id, l], i) => knobCell(1, P(id), kx + (i % 2) * 38, y + (i >> 1) * 40, l, 38));
+  tknob(kx + 76, y, "SEED", seed / 99, String(seed), (v) => send("w_tumble", t, sel.c, 3, 0, Math.round(v * 99)));
+  button(kx + 4, y + 84, 68, 13, "CLEAR " + notes.length, false, { tip: "Take every note out of this clip's polygon", click: () => { send("w_tumble", t, sel.c, 2, 0, 0); say("THE POLYGON OF CLIP " + (sel.c + 1) + " IS EMPTY."); } });
+  button(kx + 76, y + 84, 34, 13, "BACK", false, { tip: "Take the newest note out of the polygon", click: () => send("w_tumble", t, sel.c, 1, -1, 0) });
+  text(kx + 4, y + 104, live ? "TURNING" : T.clip === sel.c && S.state[0] > 0 ? "EMPTY" : "LAUNCH THE CLIP", live ? c : INK);
 }
-function drawSeq(x, y0) {
-  const type = S.seq[sel.t], y = y0;
-  if (type === 2) return drawTumble(x, y);
-  const T = tr(sel.t), kit = type === 1, c = PAL[sel.t], len = S.steps[0] | S.steps[1] << 8, play = T.clip === sel.c ? T.step : -1, CS = 13;
+// The editor registry: a sequencer's own picture, by the name its type gives in the catalog. One this page has no
+// editor for gets the plain panel, as a device with no picture does.
+const EDITORS = { step: { w: 16 * 13, draw: (x, y) => drawSteps(x, y, false) }, lanes: { w: 54 + 16 * 13, draw: (x, y) => drawSteps(x, y, true) }, tumble: { w: 122 + 3 * 38, draw: (x, y) => drawTumble(x, y) } };
+function editorOf(t) {
+  const d = devAt(t, 1), y = d && CAT.byType.get(d.type), own = y && EDITORS[y.panel];
+  return own ? { ...own, name: y.name } : { w: plainW(seqPar), draw: (x, yy) => drawPlain(x, yy, 1, seqPar), name: y ? y.name : "UNKNOWN" };
+}
+function drawSteps(x, y0, kit) {
+  const y = y0;
+  const T = tr(sel.t), c = PAL[sel.t], len = S.steps[0] | S.steps[1] << 8, play = T.clip === sel.c ? T.step : -1, CS = 13;
   if (kit) {
     for (let r = 0; r < 8; r++) {
       const ry = y + r * CS, name = (kitPads[r] && kitPads[r].name || PADS[r]).slice(0, 8);
@@ -1455,7 +1485,7 @@ function drawStrip() {
     text(4, y + 5, "S" + (lockStep + 1) + " LOCK", c);
     button(4, y + 15, 52, 11, "UNLOCK", false, { tip: "Take every lock off step " + (lockStep + 1) + (lost.length ? ", the " + lost.length + " on a device that is gone too" : ""), click: () => send("w_unlock", sel.t, -1) });
   } else { text(4, y + 5, "CLIP " + (sel.c + 1)); text(4, y + 16, kit ? (pads[row] && pads[row].name || PADS[row]).slice(0, 9) : "STEPS"); }
-  if (S.seq[sel.t] === 2) { const m = "TUMBLE PLAYS THIS TRACK. THE CLIPS REST.", mx = x0 + ((16 * cw - 2 - tw(m)) >> 1); dith(x0, y + 3, 16 * cw - 2, 24, "d12"); rect(mx - 6, y + 9, tw(m) + 12, 11, PAPER); text(mx, y + 11, m); return; }
+  if (S.seq[sel.t] === 2) { const m = "TUMBLE PLAYS THIS CLIP'S POLYGON. ITS STEPS REST.", mx = x0 + ((16 * cw - 2 - tw(m)) >> 1); dith(x0, y + 3, 16 * cw - 2, 24, "d12"); rect(mx - 6, y + 9, tw(m) + 12, 11, PAPER); text(mx, y + 11, m); return; }
   for (let s = 0; s < 16; s++) {
     const sx = x0 + s * cw, o = 4 + s * 4, dead = s >= len, on = !dead && (kit ? S.rows[row * 16 + s] : S.steps[o]), locks = dead ? 0 : S.steps[o + 3], me = lockStep === s, gone = dead ? 0 : S.unres[s];
     if (dead) { dith(sx, y + 3, cw - 2, 24, "d12"); continue; }
@@ -1507,7 +1537,8 @@ function drawBar() {
     [drawDelay, drawReverb, drawChorus, drawMaster].forEach((draw, i) => { x += 4 + device(x, y, [198, 198, 124, 186][i], h, "fx" + i, FXNAME[i], draw, { acc: [ACC.dev, ACC.mix, ACC.fx, ACC.top][i] }); });
   } else {
     const st = S.seq[t], power = (which, bit) => ({ on: !(T.off & bit), set: (on) => send("w_power", t, which, on ? 1 : 0) });
-    add("seq", 0, device(x, y, SEQW[st] + 8, h, "seq", "SEQ  " + SEQ[st], (bx, by) => drawSeq(bx, by), { acc: ACC.clip, power: power(0, 1),
+    const ed = editorOf(t);
+    add("seq", 0, device(x, y, ed.w + 8, h, "seq", "SEQ  " + ed.name, (bx, by) => ed.draw(bx, by), { acc: ACC.clip, power: power(0, 1),
       swap: () => SEQ.map((nm, i) => ({ label: nm, on: st === i, pick: () => { setSeq(t, i); say(name + " IS PLAYED BY " + nm); } })).filter((it, i) => i !== 1 || T.type === 2) }));
     if (T.type === 0) {                               // a synth: its presets on the header; its swap lists the other synths
       const e = T.engine, tools = (xr, ty) => {
@@ -1918,7 +1949,7 @@ function phoneClips(y0, y1) {                           // every track's clips i
 }
 function phoneSteps(y) {                                // the chosen clip's first sixteen steps, in two rows of eight
   const T = tr(sel.t), c = PAL[sel.t], len = S.steps[0] | S.steps[1] << 8, play = T.clip === sel.c ? T.step : -1, cw = Math.floor(W / 8), isKit = T.type === 2, row = Math.max(0, Math.min(15, lastPitch - 36));
-  if (S.seq[sel.t] === 2) { text(4, y + 14, "TUMBLE PLAYS THIS TRACK. THE CLIPS REST.", DIM); return; }
+  if (S.seq[sel.t] === 2) { text(4, y + 14, "TUMBLE PLAYS THIS CLIP'S POLYGON. ITS STEPS REST.", DIM); return; }
   for (let st = 0; st < 16; st++) {
     const x = (st % 8) * cw, yy = y + (st >> 3) * 20, o = 4 + st * 4, dead = st >= len, on = !dead && (isKit ? S.rows[row * 16 + st] : S.steps[o]);
     if (dead) { dith(x + 1, yy, cw - 2, 18, "d12"); continue; }
@@ -1935,7 +1966,7 @@ function phoneKeys(y, h) {                              // something to play the
     const i = r * cols + k, p = isKit ? 36 + i : notes[i], x = k * cw, yy = y0 + (rows - 1 - r) * ch;
     if (p === undefined) continue;
     const label = isKit ? ((kit[i] && kit[i].name) || PADS[i]) : noteName(p), down = lastPitch === p && now - trig < 120, home = !isKit && (p - (S.state[13] | 0)) % 12 === 0;
-    hit(x, yy, cw, ch, { tip: label + ". Press to play it", start: () => { lastPitch = p; trig = now; if (isKit) send("w_padsel", t, i); if (S.seq[t] === 2) node.port.postMessage({ ball: { t, pitch: p } }); else send("w_pad", t, p, 100); return 0; },
+    hit(x, yy, cw, ch, { tip: label + ". Press to play it", start: () => { lastPitch = p; trig = now; if (isKit) send("w_padsel", t, i); if (S.seq[t] === 2) dropNote(t, p); else send("w_pad", t, p, 100); return 0; },
       drag: () => {}, end: () => { if (S.seq[t] !== 2) send("w_pad", t, p, 0); } });
     if (down) fillr(x + 1, yy + 1, cw - 2, ch - 2, c); else { if (home) dith(x + 2, yy + 2, cw - 4, ch - 4, "d25", c); box(x + 1, yy + 1, cw - 2, ch - 2, lastPitch === p ? c : fade(c, 0.6)); }
     text(x + 4, yy + ((ch - 7) >> 1), label.slice(0, Math.floor((cw - 6) / 6)), down ? PAPER : INK);
@@ -2099,7 +2130,7 @@ addEventListener("keydown", (e) => {
   lastPitch = pitch;
   if (kit) send("w_padsel", sel.t, i);
   held.set(code, [sel.t, pitch]);
-  if (S.seq[sel.t] === 2) { node.port.postMessage({ ball: { t: sel.t, pitch } }); return; }     // into the polygon
+  if (S.seq[sel.t] === 2) { dropNote(sel.t, pitch); return; }     // into the polygon
   trig = now;
   send("w_pad", sel.t, pitch, 100);
 });

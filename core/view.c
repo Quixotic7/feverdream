@@ -193,6 +193,8 @@ EXPORT const char *w_keynames(void)
     return w_txt;
 }
 EXPORT int w_seqof(int t) { return t >= 0 && t < FD_NT ? P.t[t].seq : 0; }
+/* TUMBLE's picture for a track: the polygon's angle, how many notes, then x, y, pitch and whether it is sounding for each of twelve */
+EXPORT const float *w_tumble(int t) { return q_tumble(t & (FD_NT - 1)); }
 
 /* the demo project again, and the metronome */
 

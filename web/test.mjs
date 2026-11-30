@@ -206,7 +206,7 @@ function engine() {
     fn: () => x.w_fn(T(), C(), R(6), R(6), R(9)), set: () => x.w_set(T(), R(12), R(14), R(2) ? Math.random() : R(9)),
     lock: () => { x.w_lockstep(C(), S()); x.byId = !!R(2); x.pad = R(16); x.w_set(T(), [2, 2, 4, 5, 10][R(5)], R(27), Math.random()); x.byId = false; x.w_lockstep(0, -1); }, unlock: () => { x.w_lockstep(C(), S()); x.w_unlock(T(), R(2) ? R(27) : -1); x.w_lockstep(0, -1); },
     engine: () => x.w_engine(T(), R(3), R(5)), insert: () => x.w_insert(T(), R(5), R(7)), insadd: () => x.w_insadd(T(), R(5) - 1, 1 + R(6)), insmove: () => x.w_insmove(T(), R(4), R(4)),
-    power: () => x.w_power(T(), R(6), R(2)), seqtype: () => x.w_seqtype(T(), R(2)), padsrc: () => x.w_padsrc(R(2) ? 0 : 4, R(16), R(2), R(8)), builtin: () => x.w_builtin(T(), R(16), R(17)),
+    power: () => x.w_power(T(), R(6), R(2)), seqtype: () => x.w_seqtype(T(), R(3)), tumble: () => x.w_tumble(T(), C(), R(4), R(2) ? 40 + R(40) : -1, R(100)), tool: () => x.w_tool(T(), C(), R(6), R(3) ? 36 + R(40) : -1, R(9) - 3 + (R(4) ? 0 : 150)), padsrc: () => x.w_padsrc(R(2) ? 0 : 4, R(16), R(2), R(8)), builtin: () => x.w_builtin(T(), R(16), R(17)),
     sample: () => x.w_sample(T(), R(16), pcm, name() || "TONE"), rename: () => x.w_rename(T(), name() || "X"), mute: () => x.w_mute(T(), R(2)), solo: () => x.w_solo(T(), R(2)),
     padsel: () => x.w_padsel(T(), R(16)), bpm: () => x.w_bpm(60 + R(120)), master: () => x.w_master(Math.random()), key: () => x.w_key(R(12), R(12)), metro: () => x.w_metro(R(2)),
     arrloop: () => x.w_arrloop(R(8), R(9)), scenename: () => x.w_scenename(R(16), name()), arrput: () => x.w_arrput(T(), R(30), 1 + R(8), C()), arrdel: () => x.w_arrdel(T(), R(30)),

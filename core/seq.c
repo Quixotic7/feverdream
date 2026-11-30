@@ -1,14 +1,19 @@
 /* The clock, the clip launcher and the step sequencer (docs/ARCHITECTURE.md 8, docs/DESIGN.md 7). Runs on the audio
  * thread. Every track has a playhead of its own, moved a step at a time, so a step function on one track puts it
- * out of step with the others, which is what functions are for. */
+ * out of step with the others, which is what functions are for.
+ *
+ * This file is two things. First the host of every sequencer (core.h's contract): the clock, launching, the queue of
+ * notes, their ends, and the rules no sequencer can break (q_emit, fire, q_hush). Then two sequencers of its own,
+ * STEP and LANES, which play a clip's steps. A third, TUMBLE, is in tumble.c. */
 #include <string.h>
 
 #include "core.h"
 
 #define CHUNK 32                /* frames between looks at the clock: three quarters of a millisecond */
-#define NEV 256
+#define NEV 1024
 
 fd_seq Q;
+void (*q_tap)(int t, int pitch, int vel, int64_t tick);
 
 typedef struct { int64_t tick; int32_t len; int16_t step; int8_t type, track, clip; uint8_t pitch, vel, slide; } ev_t;
 static ev_t E[NEV];
@@ -19,6 +24,9 @@ static struct { int cur, dur, pre_valid, pre_plays, cdir, skip; int64_t cur_t; }
 static struct { int on, t, c, step; uint8_t pitch; int64_t tick; } R[8];
 /* a kit lane's own playhead (m_lane_own): where it is, which way it runs, when its next step begins, the step last played */
 static struct { int pos, dir, last; int64_t next; } LN[FD_NT][FD_NLANE];
+static const fd_seqops *OPS[SQ_N];                      /* each kind of sequencer's, from the registry */
+static uint16_t g_emit[FD_NT];                          /* notes each track's sequencer has started in the block being made */
+static const fd_seqops *seq_of(int t) { const fd_seqops *o = OPS[P.t[t].seq % SQ_N]; return o ? o : &Q_STEP; }
 
 static uint32_t rnd(void)
 {
@@ -48,6 +56,42 @@ static void push(int type, int64_t tick, int t, int clip, int step, int pitch, i
     e->pitch = (uint8_t)pitch, e->vel = (uint8_t)vel, e->len = len, e->slide = (uint8_t)slide;
 }
 
+/* A track's notes are to sound: it is not muted or out-soloed, and its instrument is on. A note that is not to
+ * sound is not started at all, so a quiet track costs nothing and holds no voices. */
+int q_heard(int t)
+{
+    int i, solo = 0;
+    for (i = 0; i < FD_NT; i++)
+        solo |= P.t[i].solo;
+    return !(P.t[t].off & OFF_SOUND) && !P.t[t].mute && (!solo || P.t[t].solo);
+}
+/* A sequencer starts a note. The host takes it only while the track's sequencer is on, under the block's cap and
+ * with room in the queue: past either, the note is dropped whole (it never starts, so it never hangs) and counted. */
+void q_emit(int t, int64_t tick, int clip, int step, int pitch, int vel, int len, int slide)
+{
+    if (P.t[t].off & OFF_SEQ)
+        return;
+    if (g_emit[t] >= FD_EVCAP || ne >= NEV - 1) {
+        Q.dropped++;
+        return;
+    }
+    if (++g_emit[t] > Q.peak_ev)
+        Q.peak_ev = g_emit[t];
+    push(1, tick, t, clip, step, pitch, vel, len, slide);
+}
+/* the track falls silent now: its sounding notes end and nothing of its waits to start or to end */
+void q_hush(int t)
+{
+    int i;
+    for (i = 0; i < ne; i++)
+        if (E[i].track == t)
+            E[i--] = E[--ne];
+    for (i = 0; i < 8; i++)
+        if (R[i].on && R[i].t == t)
+            R[i].on = 0;
+    d_all_off(t);
+}
+
 static void start_head(int t, int64_t at)
 {
     fd_play *p = &Q.tr[t];
@@ -65,6 +109,13 @@ static void start_head(int t, int64_t at)
             LN[t][l].next = at, LN[t][l].last = -1;
         }
     }
+    if (c && seq_of(t)->launch)
+        seq_of(t)->launch(t, at);
+}
+void q_restart(int t)
+{
+    if (Q.playing && Q.tr[t].clip >= 0)
+        start_head(t, Q.tick);
 }
 
 int q_lane_step(int t, int lane)
@@ -81,6 +132,8 @@ void q_init(void)
     memset(&Q, 0, sizeof Q);
     Q.rng = 4242;
     ne = 0;
+    for (t = 0; t < SQ_N; t++)
+        OPS[t] = r_type_seq(t)->seq;
     for (t = 0; t < FD_NT; t++) {
         Q.tr[t].clip = 0, Q.tr[t].queued = -1;
         start_head(t, 0);
@@ -221,8 +274,9 @@ int q_step(int t)
     const fd_play *p = &Q.tr[t];
     if (!Q.playing || p->clip < 0 || !p->started)
         return -1;
-    return X[t].cur;
+    return seq_of(t)->step ? seq_of(t)->step(t) : -1;
 }
+static int step_now(int t) { return X[t].cur; }
 
 int q_page(int t)
 {
@@ -362,7 +416,7 @@ static void sched(int t, int ci, const fd_clip *c, int s, int64_t at, int early,
         len = o.len;
         for (r = 0; r < ratch; r++) {
             const int rl = ratch > 1 && len > dur / ratch * 3 / 4 ? dur / ratch * 3 / 4 : len;
-            push(1, on + (int64_t)r * dur / ratch, t, ci, s, o.pitch, o.vel, rl < 12 ? 12 : rl, (g->flags & TF_SLIDE) != 0);
+            q_emit(t, on + (int64_t)r * dur / ratch, ci, s, o.pitch, o.vel, rl < 12 ? 12 : rl, (g->flags & TF_SLIDE) != 0);
         }
     }
 }
@@ -403,7 +457,7 @@ static void lanes_run(int t, int64_t until)
                     for (r = 0; r < ratch; r++) {
                         const int64_t on = LN[t][l].next + o.off + (int64_t)r * dur / ratch;
                         const int rl = ratch > 1 && nl > dur / ratch * 3 / 4 ? dur / ratch * 3 / 4 : nl;
-                        push(1, on < Q.tick ? Q.tick : on, t, p->clip, s, o.pitch, o.vel, rl < 12 ? 12 : rl, 0);
+                        q_emit(t, on < Q.tick ? Q.tick : on, p->clip, s, o.pitch, o.vel, rl < 12 ? 12 : rl, 0);
                     }
                 }
             }
@@ -508,6 +562,24 @@ static void do_step(int t)
     }
 }
 
+/* STEP and LANES as the host sees them. A call moves the playhead at most 64 steps, and a lane at most 64 of its
+ * own, however short the steps: the work is bounded whatever the clip holds. */
+static void step_advance(int t, int64_t until, int frames)
+{
+    int guard = 64;
+    (void)frames;
+    while (Q.tr[t].next < until && guard--)
+        do_step(t);
+}
+static void lanes_advance(int t, int64_t until, int frames)
+{
+    if (P.t[t].type == TY_KIT)
+        lanes_run(t, until);                            /* before the clip's own step moves its next on */
+    step_advance(t, until, frames);
+}
+const fd_seqops Q_STEP = { 0, step_advance, step_now };
+const fd_seqops Q_LANES = { 0, lanes_advance, step_now };
+
 static void fire(int64_t until)
 {
     int i, again = 1, guard = 8;
@@ -537,6 +609,10 @@ static void fire(int64_t until)
                         E[j] = E[--ne];
                         j--;
                     }
+            if (!q_heard(e.track))                      /* a muted or switched-off track: the note never starts */
+                continue;
+            if (q_tap)
+                q_tap(e.track, e.pitch, e.vel, e.tick);
             if (e.clip >= 0)                            /* a trig: its locks on the track's effects hold from here */
                 x_locks(e.track, &P.t[e.track].clip[e.clip], e.step);
             d_note_on(e.track, e.pitch, e.vel, e.clip >= 0 ? &P.t[e.track].clip[e.clip] : 0, e.step, e.slide);
@@ -549,6 +625,7 @@ static void fire(int64_t until)
 void q_process(float *l, float *r, int frames)
 {
     int done = 0;
+    memset(g_emit, 0, sizeof g_emit);
     while (done < frames) {
         const int n = frames - done < CHUNK ? frames - done : CHUNK;
         int64_t t1;
@@ -580,13 +657,8 @@ void q_process(float *l, float *r, int frames)
                     p->queued = -1;
                     start_head(t, p->qtick);
                 }
-                if (p->clip >= 0) {
-                    int guard = 64;
-                    if (P.t[t].type == TY_KIT && P.t[t].seq == SQ_LANES)
-                        lanes_run(t, t1);               /* before the clip's own step moves p->next on */
-                    while (p->next < t1 && guard--)
-                        do_step(t);
-                }
+                if (p->clip >= 0)
+                    seq_of(t)->advance(t, t1, n);
             }
             if (recbar)                                 /* after the launches that fell on this bar have happened */
                 Q.abar++, arr_rec(), g_anext += FD_BAR;
@@ -604,8 +676,9 @@ void q_pad(int t, int pitch, int vel)
     fd_play *p = &Q.tr[t];
     int k;
     if (vel) {
-        d_note_on(t, pitch, vel, 0, 0, 0);
-        if (Q.rec && Q.playing && p->clip >= 0 && p->started) {     /* recorded where it was played */
+        if (q_heard(t))
+            d_note_on(t, pitch, vel, 0, 0, 0);
+        if (Q.rec && Q.playing && p->clip >= 0 && p->started && P.t[t].seq != SQ_TUMBLE) {     /* recorded where it was played */
             fd_clip *c = &P.t[t].clip[p->clip];
             const int a = c->la * 16;
             int64_t off = Q.tick - X[t].cur_t;

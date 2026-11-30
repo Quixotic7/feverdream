@@ -83,6 +83,15 @@ try {
 
   A.send("w_scene", 1);
   ok("it plays, and says so", await until(() => A.tele.state[0] === 1 && B.tele.state[0] === 1), "bar " + (A.tele.state[2] + 1));
+  { // TUMBLE is the engine's now: a client far from it swaps a track to it, drops a note in, and watches it fall
+    A.send("w_seqtype", 1, 2); A.send("w_tumble", 1, 0, 0, 60, 0); A.send("w_launch", 1, 0);
+    await until(() => A.tele.tum && A.tele.tum[1] === 1);
+    const y0 = A.tele.tum[3];
+    await until(() => A.tele.tum[1] === 1 && A.tele.tum[3] !== y0);
+    const clip = B.model.tracks[1].clips.find((q) => q.i === 0) || {};
+    ok("TUMBLE runs in the engine: its notes are the project's, and its picture reaches a client", A.tele.tum[1] === 1 && A.tele.tum[4] === 60 && A.tele.tum[3] !== y0 && JSON.stringify(clip.tum) === "[0,60]",
+      "one note of pitch " + A.tele.tum[4] + ", fallen from " + y0.toFixed(3) + " to " + A.tele.tum[3].toFixed(3) + "; the other client's copy holds " + JSON.stringify(clip.tum));
+  }
   const rev = A.model.rev;
   A.close(); B.close();
   await sleep(2600);                                    // more than a bar at 137, with nobody connected

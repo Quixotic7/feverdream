@@ -21,6 +21,7 @@ uint8_t *w_lanes(int t, int c);         /* sixteen lanes of eight bytes */
 const char *w_fninfo(void);
 const char *w_keynames(void);
 int w_seqof(int t);
+const float *w_tumble(int t);           /* 2 + 12 * 4 numbers */
 float *w_insgr(int t);                  /* FD_NINS numbers */
 
 #endif

@@ -174,6 +174,15 @@ static const fd_page SEQ_PAGE[] = {
     { "CLIP", 4, { CL_SPEED, CL_FEEL, CL_LEN, CL_DIR } },
 };
 static const fd_dev SEQ_DEV = { "SEQ", "Sequencer", SEQ_PAR, SQ_NP, SEQ_PAGE, 2, 0 };
+/* TUMBLE's shape: how many walls, how fast it turns and which way, how hard things fall, how much a wall gives back */
+static const fd_param TUM_PAR[TB_NP] = {
+    { TB_SIDES, "Sides", "SIDES", K_INT, 3, 8, 5, 0, U_NONE, PIC_BAR, 0, 0 },
+    { TB_SPIN, "Spin", "SPIN", K_CONT, -30, 30, 0.62f, CV_BI, U_RPM, PIC_BAR, 0, 0 },
+    { TB_GRAV, "Gravity", "GRAVITY", K_CONT, 0, 4, 0.4f, CV_LIN, U_NUM, PIC_BAR, 0, 0 },
+    { TB_BOUNCE, "Bounce", "BOUNCE", K_CONT, 50, 100, 0.84f, CV_LIN, U_PCT, PIC_BAR, 0, 0 },
+};
+static const fd_page TUM_PAGE[] = { { "SHAPE", 4, { TB_SIDES, TB_SPIN, TB_GRAV, TB_BOUNCE } } };
+static const fd_dev TUM_DEV = { "TUMBLE", "Tumble sequencer", TUM_PAR, TB_NP, TUM_PAGE, 1, 0 };
 
 static const fd_param MIX_PAR[MX_NP] = {
     { MX_LEVEL, "Track Level", "LEVEL", K_CONT, 0, 1, 0.72f, CV_GAIN, U_DB, PIC_MIXLEVEL, 0, 0 },
@@ -275,26 +284,27 @@ static const fd_dev LANES_DEV = { "LANES", "Lane sequencer", SEQ_PAR, SQ_NP, SEQ
 static const fd_dev RACK_DEV = { "DRUM RACK", "Drum rack", 0, 0, FX_PAGE, 0, 0 };
 static const fd_dev PADSMP_DEV = { "DRUM SAMPLER", "Drum sampler", SMP_PAR, SM_NP, SMP_PAGE, 2, 1 };
 static const fd_devtype TYPES[] = {
-    { DT_STEP, 1, CAT_SEQ, &STEP_DEV, 0, 1, 0, 0, 1, 0, 0, SQ_STEP, "step" },
-    { DT_LANES, 1, CAT_SEQ, &LANES_DEV, 0, 1, 0, 0, 1, 0, 0, SQ_LANES, "lanes" },
-    { DT_SUB, 1, CAT_INSTRUMENT, &SYN_DEV, 1, 0, 0, 1, 1, 8, 1, EN_SUB, "sub" },
-    { DT_FM, 1, CAT_INSTRUMENT, &FM_DEV, 1, 0, 0, 1, 2, 8, 1, EN_FM, "fm" },
-    { DT_PLUCK, 1, CAT_INSTRUMENT, &PL_DEV, 1, 0, 0, 1, 1, 8, 1, EN_PLUCK, "pluck" },
-    { DT_SAMPLER, 1, CAT_INSTRUMENT, &SMP_DEV, 1, 0, 0, 1, 1, 8, 1, -1, "sampler" },
-    { DT_KIT, 1, CAT_INSTRUMENT, &RACK_DEV, 1, 0, 0, 1, 0, 0, 0, -1, "rack" },
-    { DT_PADSMP, 1, CAT_PAD, &PADSMP_DEV, 1, 0, 0, 1, 1, 1, 1, SRC_SAMPLE, "sampler" },
-    { DT_DRUM, 1, CAT_PAD, &DR_DEV, 1, 0, 0, 1, 1, 1, 1, SRC_DRUM, "drum" },
-    { DT_DRIVE, 1, CAT_FX, &INS_DEV[IN_DRIVE], 0, 0, 1, 1, 1, 0, 1, IN_DRIVE, "drive" },
-    { DT_CRUSH, 1, CAT_FX, &INS_DEV[IN_CRUSH], 0, 0, 1, 1, 1, 0, 1, IN_CRUSH, "crush" },
-    { DT_FILTER, 1, CAT_FX, &INS_DEV[IN_FILTER], 0, 0, 1, 1, 1, 0, 1, IN_FILTER, "filter" },
-    { DT_COMP, 1, CAT_FX, &INS_DEV[IN_COMP], 0, 0, 1, 1, 1, 0, 1, IN_COMP, "comp" },
-    { DT_EQ, 1, CAT_FX, &INS_DEV[IN_EQ], 0, 0, 1, 1, 2, 0, 1, IN_EQ, "eq" },
-    { DT_TREM, 1, CAT_FX, &INS_DEV[IN_TREM], 0, 0, 1, 1, 1, 0, 1, IN_TREM, "" },
-    { DT_DELAY, 1, CAT_RETURN, &DELAY_DEV, 0, 0, 1, 1, 1, 0, 0, 0, "delay" },
-    { DT_REVERB, 1, CAT_RETURN, &REVERB_DEV, 0, 0, 1, 1, 2, 0, 0, 1, "reverb" },
-    { DT_CHORUS, 1, CAT_RETURN, &CHORUS_DEV, 0, 0, 1, 1, 1, 0, 0, 2, "chorus" },
-    { DT_MASTER, 1, CAT_RETURN, &MASTER_DEV, 0, 0, 1, 1, 1, 0, 0, 3, "master" },
-    { DT_MIX, 1, CAT_MIX, &MIX_DEV, 0, 0, 1, 1, 0, 0, 0, -1, "mix" },
+    { DT_STEP, 1, CAT_SEQ, &STEP_DEV, 0, 1, 0, 0, 1, 0, 0, SQ_STEP, "step", &Q_STEP },
+    { DT_LANES, 1, CAT_SEQ, &LANES_DEV, 0, 1, 0, 0, 1, 0, 0, SQ_LANES, "lanes", &Q_LANES },
+    { DT_TUMBLE, 1, CAT_SEQ, &TUM_DEV, 0, 1, 0, 0, 1, 0, 0, SQ_TUMBLE, "tumble", &Q_TUMBLE },
+    { DT_SUB, 1, CAT_INSTRUMENT, &SYN_DEV, 1, 0, 0, 1, 1, 8, 1, EN_SUB, "sub", 0 },
+    { DT_FM, 1, CAT_INSTRUMENT, &FM_DEV, 1, 0, 0, 1, 2, 8, 1, EN_FM, "fm", 0 },
+    { DT_PLUCK, 1, CAT_INSTRUMENT, &PL_DEV, 1, 0, 0, 1, 1, 8, 1, EN_PLUCK, "pluck", 0 },
+    { DT_SAMPLER, 1, CAT_INSTRUMENT, &SMP_DEV, 1, 0, 0, 1, 1, 8, 1, -1, "sampler", 0 },
+    { DT_KIT, 1, CAT_INSTRUMENT, &RACK_DEV, 1, 0, 0, 1, 0, 0, 0, -1, "rack", 0 },
+    { DT_PADSMP, 1, CAT_PAD, &PADSMP_DEV, 1, 0, 0, 1, 1, 1, 1, SRC_SAMPLE, "sampler", 0 },
+    { DT_DRUM, 1, CAT_PAD, &DR_DEV, 1, 0, 0, 1, 1, 1, 1, SRC_DRUM, "drum", 0 },
+    { DT_DRIVE, 1, CAT_FX, &INS_DEV[IN_DRIVE], 0, 0, 1, 1, 1, 0, 1, IN_DRIVE, "drive", 0 },
+    { DT_CRUSH, 1, CAT_FX, &INS_DEV[IN_CRUSH], 0, 0, 1, 1, 1, 0, 1, IN_CRUSH, "crush", 0 },
+    { DT_FILTER, 1, CAT_FX, &INS_DEV[IN_FILTER], 0, 0, 1, 1, 1, 0, 1, IN_FILTER, "filter", 0 },
+    { DT_COMP, 1, CAT_FX, &INS_DEV[IN_COMP], 0, 0, 1, 1, 1, 0, 1, IN_COMP, "comp", 0 },
+    { DT_EQ, 1, CAT_FX, &INS_DEV[IN_EQ], 0, 0, 1, 1, 2, 0, 1, IN_EQ, "eq", 0 },
+    { DT_TREM, 1, CAT_FX, &INS_DEV[IN_TREM], 0, 0, 1, 1, 1, 0, 1, IN_TREM, "", 0 },
+    { DT_DELAY, 1, CAT_RETURN, &DELAY_DEV, 0, 0, 1, 1, 1, 0, 0, 0, "delay", 0 },
+    { DT_REVERB, 1, CAT_RETURN, &REVERB_DEV, 0, 0, 1, 1, 2, 0, 0, 1, "reverb", 0 },
+    { DT_CHORUS, 1, CAT_RETURN, &CHORUS_DEV, 0, 0, 1, 1, 1, 0, 0, 2, "chorus", 0 },
+    { DT_MASTER, 1, CAT_RETURN, &MASTER_DEV, 0, 0, 1, 1, 1, 0, 0, 3, "master", 0 },
+    { DT_MIX, 1, CAT_MIX, &MIX_DEV, 0, 0, 1, 1, 0, 0, 0, -1, "mix", 0 },
 };
 #define NTYPES ((int)(sizeof TYPES / sizeof TYPES[0]))
 int r_type_n(void) { return NTYPES; }
@@ -315,6 +325,15 @@ const fd_devtype *r_type_ins(int kind)
             return &TYPES[i];
     return 0;
 }
+const fd_devtype *r_type_seq(int kind)
+{
+    int i;
+    for (i = 0; i < NTYPES; i++)
+        if (TYPES[i].category == CAT_SEQ && TYPES[i].kind == kind)
+            return &TYPES[i];
+    return &TYPES[0];
+}
+const fd_dev *dev_tumble(void) { return &TUM_DEV; }
 const fd_devtype *r_type_engine(int engine) { return r_type(engine == EN_FM ? DT_FM : engine == EN_PLUCK ? DT_PLUCK : DT_SUB); }
 
 /* an engine's or an effect's first values, from its table: what m_engine_set and m_insert_set start from */
@@ -576,6 +595,14 @@ void par_text(const fd_param *p, float v, char *num, char *unit, char *spoken)
     case U_X:
         snprintf(num, 16, "%d", i), strcpy(unit, "X");
         snprintf(spoken, 64, "%s: %d", p->name, i);
+        break;
+    case U_RPM:
+        snprintf(num, 16, "%+.0f", r), strcpy(unit, "RPM");
+        snprintf(spoken, 64, r < 0 ? "%s: %.0f turns a minute, backwards" : "%s: %.0f turns a minute", p->name, r < 0 ? -r : r);
+        break;
+    case U_NUM:
+        snprintf(num, 16, "%.1f", r);
+        snprintf(spoken, 64, "%s: %.1f", p->name, r);
         break;
     default:
         snprintf(num, 16, p->kind == K_INT && p->min < 0 ? "%+d" : "%d", i);

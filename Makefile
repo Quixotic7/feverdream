@@ -20,7 +20,7 @@ LIBS := -lm -lpthread $(if $(filter move,$(TARGET)),-lrt -static,)
 OBJ := $(addprefix $(B)/,$(notdir $(CORE_SRC:.c=.o) $(PLAT_SRC:.c=.o)))
 vpath %.c core plat/move plat/sim plat/net
 
-.PHONY: sim test move package clean web serve serve-lan web-test golden golden-update golden-wav bench bench-devices bench-move cmd-test check host host-test
+.PHONY: sim test move package clean web serve serve-lan web-test golden golden-update golden-wav bench bench-devices bench-move cmd-test seq-test check host host-test
 sim:
 	$(MAKE) TARGET=sim build/sim/fd-sim
 
@@ -69,7 +69,7 @@ web-test: web
 
 # ---- the safety net (docs/M0-AUDIT.md, M0b): the engine as the page runs it, built for this machine and played
 # through the page's own calls. No browser, no sound card.
-ENGINE_SRC := plat/web/web.c core/cmd.c core/view.c core/demo.c core/model.c core/devices.c core/registry.c core/dsp.c core/synths.c core/fx.c core/seq.c core/store.c
+ENGINE_SRC := plat/web/web.c core/cmd.c core/view.c core/demo.c core/model.c core/devices.c core/registry.c core/dsp.c core/synths.c core/fx.c core/seq.c core/tumble.c core/store.c
 TOOL_CC = $(CC) -O2 -std=gnu11 -Wall -Wextra -DFD_NO_FS -Icore -Itools
 
 build/tools/fd-golden: tools/golden.c tools/scenes.h $(ENGINE_SRC) $(wildcard core/*.h)
@@ -85,6 +85,12 @@ build/tools/fd-cmdtest: tools/cmdtest.c tools/scenes.h $(ENGINE_SRC) $(wildcard 
 # the command layer: replay gives the same project, no command leans on hidden state, refusals change nothing
 cmd-test: build/tools/fd-cmdtest
 	@build/tools/fd-cmdtest
+build/tools/fd-seqtest: tools/seqtest.c tools/scenes.h $(ENGINE_SRC) $(wildcard core/*.h) core/cmd.def
+	@mkdir -p build/tools
+	$(TOOL_CC) -o $@ tools/seqtest.c $(ENGINE_SRC) -lm
+# the sequencers and their host: swapping, lanes of odd lengths for ten minutes, the event cap, silence, TUMBLE, the step tools
+seq-test: build/tools/fd-seqtest
+	@build/tools/fd-seqtest
 
 # the sound against its recording: fails when a window's level, peak or zero crossings have moved
 golden: build/tools/fd-golden
@@ -124,4 +130,4 @@ host-test: build/tools/fd-host web
 	@node web/host-test.mjs
 
 # everything that can be checked without a browser or the unit
-check: test web-test golden cmd-test host-test
+check: test web-test golden cmd-test seq-test host-test

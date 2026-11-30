@@ -287,11 +287,14 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         touch_track(t);
         break;
     case FC_TRACK_MUTE:
-        P.t[t].mute = (uint8_t)(k->a != 0);
-        touch_track(t);
-        break;
     case FC_TRACK_SOLO:
-        P.t[t].solo = (uint8_t)(k->a != 0);
+        if (k->op == FC_TRACK_MUTE)
+            P.t[t].mute = (uint8_t)(k->a != 0);
+        else
+            P.t[t].solo = (uint8_t)(k->a != 0);
+        for (i = 0; i < FD_NT; i++)                     /* whoever is not heard now holds no notes */
+            if (!q_heard(i))
+                q_hush(i);
         touch_track(t);
         break;
     case FC_PAD_SELECT:
@@ -316,6 +319,15 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         }
         if (pad >= 0)                                   /* which pad it means: said, not remembered. Set before the device is looked up */
             tr->pad_sel = (uint8_t)(pad & 15);
+        if (inst && dv == DV_SEQ && tr->seq == SQ_TUMBLE && tr->id_seq == inst) {    /* a sequencer with values of its own */
+            const fd_param *q = dev_param(dev_tumble(), k->a);
+            if (!q || !(v == v))
+                return refuse(r, "No such value on that device");
+            tr->seqp[q->id] = q->kind == K_CONT ? (v < 0 ? 0 : v > 1 ? 1 : v) : (v < q->min ? q->min : v > q->max ? q->max : v);
+            tr->pad_sel = pad0;
+            touch_track(t);
+            break;
+        }
         dev = dev_of(t, dv);
         p = dev ? dev_param(dev, k->a) : 0;
         if (!p)
@@ -403,15 +415,21 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
             return refuse(r, "No such device");
         P.t[t].off = (uint8_t)(k->b ? P.t[t].off & ~bit : P.t[t].off | bit);
         if (!k->b && k->a < 2)
-            d_all_off(t);
+            q_hush(t);                                  /* its notes end, and none it had waiting starts */
         touch_track(t);
         break;
     }
     case FC_SEQ_TYPE: {
-        const int seq = k->a == SQ_LANES ? SQ_LANES : SQ_STEP;
+        const int seq = k->a;
+        if (seq < 0 || seq >= SQ_N)
+            return refuse(r, "No such sequencer");
+        if (seq == SQ_LANES && P.t[t].type != TY_KIT)
+            return refuse(r, "LANES is a kit's sequencer");
         if (seq != P.t[t].seq) {                        /* another sequencer is another device */
             u_push_chain("SEQUENCER", t);
+            q_hush(t);                                  /* nothing of the old one rings on */
             P.t[t].seq = (uint8_t)seq, P.t[t].id_seq = 0;
+            q_restart(t);                               /* the new one takes up the playing clip from its start */
         }
         touch_track(t);
         break;
@@ -563,6 +581,41 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         default: m_lane_euclid(cl, k->a, v, 100, tr->deflen); break;
         }
         cl->used = 1;
+        break;
+    }
+    case FC_TUMBLE: {
+        fd_clip *cl = &P.t[t].clip[c];
+        if (k->a < 0 || k->a > 3)
+            return refuse(r, "No such thing to do to the polygon");
+        if (k->a == 0 && cl->tn >= FD_NBALL)
+            return refuse(r, "The polygon holds twelve notes, which is all it holds");
+        edit(k, t, c);
+        cl->used = 1;
+        if (k->a == 0)
+            cl->tp[cl->tn++] = (uint8_t)(k->b < 0 ? 0 : k->b > 127 ? 127 : k->b);
+        else if (k->a == 1) {
+            const int at = k->b < 0 ? cl->tn - 1 : k->b;
+            if (at >= 0 && at < cl->tn) {
+                memmove(&cl->tp[at], &cl->tp[at + 1], (size_t)(cl->tn - at - 1));
+                cl->tp[--cl->tn] = 0;
+            }
+        } else if (k->a == 2)
+            cl->tn = 0, memset(cl->tp, 0, sizeof cl->tp);
+        else
+            cl->tseed = (uint16_t)(k->d < 0 ? 0 : k->d > 65535 ? 65535 : k->d);
+        r->result = cl->tn;
+        break;
+    }
+    case FC_STEP_TOOL: {
+        fd_clip *cl = &P.t[t].clip[c];
+        if (k->a < 0 || k->a >= TL_N)
+            return refuse(r, "No such tool");
+        if (k->b > 127)
+            return refuse(r, "No such pitch");
+        if ((k->a == TL_EUCLID || k->a == TL_INVERT || (k->a == TL_DENSITY && k->d > 100)) && k->b < 0)
+            return refuse(r, "That tool works on one row of notes: say which pitch");
+        edit(k, t, c);
+        r->result = m_tool(&P.t[t], cl, k->a, k->b, k->d, 100, P.t[t].deflen);
         break;
     }
     case FC_FN: {

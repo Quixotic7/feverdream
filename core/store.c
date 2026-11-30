@@ -181,6 +181,12 @@ static void write_clip(FILE *f, const fd_clip *q, int c)
                         fprintf(f, "%s%d,%d,%d", i ? "," : "", q->lane[i].len, q->lane[i].speed, q->lane[i].dir);
                     fprintf(f, "],");
                 }
+                if (q->tn || q->tseed) {                /* what TUMBLE plays of it: its seed, then the notes in the polygon */
+                    fprintf(f, "\"tum\":[%d", q->tseed);
+                    for (i = 0; i < q->tn; i++)
+                        fprintf(f, ",%d", q->tp[i]);
+                    fprintf(f, "],");
+                }
                 if (q->nf) {                            /* its live functions: kind, off, amount each */
                     fprintf(f, "\"fns\":[");
                     for (i = 0; i < q->nf; i++)
@@ -481,7 +487,9 @@ static void read_devices(fd_project *p, int t, const jn *list)
             if (!strcmp(role, "fx") && ty->category == CAT_RETURN && at >= 0 && at < 4 && ty->type == DT_DELAY + at)
                 p->id_fx[at] = id, read_values(d, ty, p->fx, FX_NP);
         } else if (!strcmp(role, "seq") && ty->category == CAT_SEQ) {
-            k->seq = (uint8_t)(ty->kind == SQ_LANES && k->type == TY_KIT ? SQ_LANES : SQ_STEP), k->id_seq = id;
+            k->seq = (uint8_t)(ty->kind == SQ_LANES && k->type != TY_KIT ? SQ_STEP : ty->kind % SQ_N), k->id_seq = id;
+            if (k->seq == SQ_TUMBLE)
+                read_values(d, ty, k->seqp, TB_NP);
             k->off = (uint8_t)(on ? k->off & ~OFF_SEQ : k->off | OFF_SEQ);
         } else if (!strcmp(role, "src") && ty->category == CAT_INSTRUMENT) {
             if (k->type == TY_SYNTH && ty->kind >= 0) {
@@ -671,6 +679,15 @@ static int parse(fd_project *p, char *text, long sz)
                     q->speed = (uint8_t)(lv[li + 1] < 0 || lv[li + 1] > FD_NSPEED ? 0 : lv[li + 1]);
                     q->dir = (uint8_t)(lv[li + 2] < 0 || lv[li + 2] > DIR_N ? 0 : lv[li + 2]);
                 }
+            }
+            {
+                double tv[1 + FD_NBALL];
+                const int tc = jarr(jget(x, "tum"), tv, 1 + FD_NBALL);
+                int ti;
+                if (tc > 0)
+                    c->tseed = (uint16_t)(tv[0] < 0 ? 0 : tv[0] > 65535 ? 65535 : tv[0]);
+                for (ti = 1; ti < tc; ti++)
+                    c->tp[c->tn++] = (uint8_t)tv[ti] & 127;
             }
             {
                 double fv[FD_NFN * 3];

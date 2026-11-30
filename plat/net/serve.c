@@ -34,7 +34,7 @@
 #include "serve.h"
 #include "view.h"
 
-#define PROTO 2
+#define PROTO 3
 #define MAXC 12
 #define TICK_MS 33
 #define SLOW (512 * 1024)       /* a client this far behind is sent no telemetry until it catches up */
@@ -108,14 +108,14 @@ static void hello(int cl)
 
 /* What moves, for one client's chosen track and clip. After the type byte and three of padding, all little-endian:
  * 176 numbers of state, 4 of the compressors' grip, the load, 6 of the newest voice, 512 of the track's scope, 512 of
- * the master's; then 128 bytes of lanes and 132 of the sample's outline. Nothing of the project is in it: a client
+ * the master's, 50 of TUMBLE's picture; then 128 bytes of lanes and 132 of the sample's outline. Nothing of the project is in it: a client
  * words its devices' values itself, from its own copy and the catalog. */
 static int tele(client *k, uint8_t *out, int cap)
 {
     const int t = k->t, c = k->c;
     float load = H.load ? H.load() : -1;
     int at = 4;
-    if (cap < 4 + (int)sizeof(float) * (176 + FD_NINS + 1 + 6 + 2 * FD_SCOPE) + 128 + 132)
+    if (cap < 4 + (int)sizeof(float) * (176 + FD_NINS + 1 + 6 + 2 * FD_SCOPE + 50) + 128 + 132)
         return 0;
     out[0] = 132, out[1] = out[2] = out[3] = 0;
 #define F(src, n) memcpy(out + at, src, sizeof(float) * (n)), at += (int)sizeof(float) * (n)
@@ -125,6 +125,7 @@ static int tele(client *k, uint8_t *out, int cap)
     F(w_live(t), 6);
     F(w_scope(t), FD_SCOPE);
     F(w_scope(FD_NT), FD_SCOPE);
+    F(w_tumble(t), 2 + FD_NBALL * 4);
 #undef F
     memcpy(out + at, w_lanes(t, c), 128), at += 128;
     memcpy(out + at, w_wave(t), 132), at += 132;

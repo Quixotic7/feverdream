@@ -84,6 +84,19 @@ static void session(void)
     C(FC_PARAM_UNLOCK, 1, 0, 1, 9, (int)P.t[1].id_ins[1], 0);
     C(FC_INSERT_SET, 6, -1, 0, IN_TREM, 0, 0);          /* another kind of effect in a place: another device */
     C(FC_INSERT_MOVE, 6, -1, 0, 2, 0, 0);
+    C(FC_TUMBLE, 5, 0, 0, 60, 0, 0);                    /* what TUMBLE plays of a clip: three notes in, one out, a seed */
+    C(FC_TUMBLE, 5, 0, 0, 64, 0, 0);
+    C(FC_TUMBLE, 5, 0, 0, 67, 0, 0);
+    C(FC_TUMBLE, 5, 0, 1, 1, 0, 0);
+    C(FC_TUMBLE, 5, 0, 3, 0, 21, 0);
+    C(FC_SEQ_TYPE, 5, -1, SQ_TUMBLE, 0, 0, 0);          /* another sequencer on the track: another device */
+    cmd(FC_PARAM_SET, 5, -1, -1, -1, TB_SPIN, -1, (int)P.t[5].id_seq, 0.2f, 0, 0, 0);       /* its own value, by its id */
+    C(FC_STEP_TOOL, 1, 0, TL_ROTATE, -1, 2, 0);         /* the step tools: whole steps, then one row of notes */
+    C(FC_STEP_TOOL, 2, 0, TL_REVERSE, -1, 0, 0);
+    C(FC_STEP_TOOL, 0, 0, TL_EUCLID, 40, 5, 0);
+    C(FC_STEP_TOOL, 0, 0, TL_INVERT, 41, 0, 0);
+    C(FC_STEP_TOOL, 0, 0, TL_DENSITY, 41, 60, 0);
+    C(FC_STEP_TOOL, 3, 0, TL_SHIFT, -1, 3, 0);
     C(FC_ENGINE, 6, -1, EN_PLUCK, 1, 0, 0);
     C(FC_INSERT_MOVE, 2, -1, 0, 3, 0, 0);
     C(FC_INSERT_SET, 3, -1, 1, IN_NONE, 0, 0);

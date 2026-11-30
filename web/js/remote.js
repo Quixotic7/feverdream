@@ -46,11 +46,7 @@ export class RemotePort {
     else if (m.want === "snapshot") this.raw(new Uint8Array([3]));
     else if (m.save) this.raw(join([4], ascii(String(m.save))));
     else if (m.load) { const why = ascii(String(m.why || "").slice(0, 60)), name = ascii(String(m.name || "").slice(0, 200)); this.raw(join([5, why.length], why, [name.length], name, new Uint8Array(m.load))); }
-    else if (m.seq) {                                   // a track's sequencer: STEP and LANES are the engine's; TUMBLE still lives only in a browser's audio thread
-      if (m.seq.type === 2) this.give({ refused: "Tumble runs only when the engine is in this browser, for now" });
-      else this.postMessage({ name: "SEQ_TYPE", k: { t: m.seq.t, c: -1, dv: -1, pad: -1, a: m.seq.type, b: 0, d: 0, v: 0 } });
-    }
-    // fresh, ball, tum, clear: the browser engine's own affairs; nothing to say to this one
+    // fresh: the browser engine's own affair; nothing to say to this one
   }
 
   // what the engine sends
@@ -79,11 +75,10 @@ export class RemotePort {
     const buf = b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength);
     let at = 4;
     const f = (n) => { const a = new Float32Array(buf, at, n); at += n * 4; return a; };
-    const state = f(176), insgr = f(4), cpu = f(1)[0], live = f(6), scope = f(512), mscope = f(512);
+    const state = f(176), insgr = f(4), cpu = f(1)[0], live = f(6), scope = f(512), mscope = f(512), tum = f(50);
     const lanes = new Uint8Array(buf, at, 128); at += 128;
     const wave = new Uint8Array(buf, at, 132); at += 132;
-    return { state, insgr, cpu: cpu < 0 ? 0 : cpu, live, scope, mscope, lanes, wave,
-      seq: new Uint8Array(8), tum: { sides: 5, spin: 0, grav: 0, bounce: 0, a: 0, balls: [] } };
+    return { state, insgr, cpu: cpu < 0 ? 0 : cpu, live, scope, mscope, lanes, wave, tum };
   }
 }
 
