@@ -1648,10 +1648,24 @@ library safely needs (section 24).
   added to the bass's chain, and is drawn as a plain panel with its four values. No error in the console.
 - The author's script builds the example for this computer and for the Move.
 
+**Checked on the Move** (30 November 2026 by the Move's clock; silent, nobody at the unit; only its own software
+was running before, and it is running again; its project put back, byte for byte)
+
+- **Before it was started**, the Move's own loader was asked whether the newly linked program and the example
+  device find their libraries there: both do, needing only the Move's C and maths libraries.
+- **Feverdream linked the ordinary way runs on the Move.** Its log: `devices: wobble.so: WOBBLE
+  (feverdream.wobble) is loaded`.
+- `make move-check`: 29 checks, none failing. The three new ones: the Move loaded the example from its library
+  when it started, and it is in the catalog a page is sent; put into the bass's chain while a scene played it ran
+  in time with the clock (it showed itself open up to 0.80 and shut again, over three seconds) and nothing was
+  late; the project saved from the Move calls it by its uid, and opened again it is still in the chain.
+- **Nothing was late while it played** in 116 seconds. The engine's longest block was 1253 microseconds of 2902.
+  The one late transfer counted is the start-up gap of section 23, 3319 microseconds this time.
+- Afterwards the example device and the folder made for it were taken off the Move again, with the test sounds.
+
 **Not checked**
 
-- **On the Move.** Its program links the ordinary way and the example is built for it. Neither has run there:
-  not Feverdream so linked, and not a device loaded into it.
+- **A project naming a device that is not installed, on the Move** (checked on the desk).
 - **By ear.**
 
 **Not done**

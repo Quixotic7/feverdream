@@ -187,6 +187,36 @@ ok("the audio thread's time on the server's jobs stays far inside a block, and n
   for (let i = 0; i < 100; i++) { a = await about(); if (a.waiting === 0 && a.states === a0.states) break; await sleep(30); }
   ok("swapped back to SUB and FM, nothing waits and nothing is left over", a.waiting === 0 && a.states === a0.states, a.states + " devices hold state");
 }
+// A device from outside the engine, loaded on the unit as a library when Feverdream started (docs/M0-AUDIT.md 25).
+// It must have been copied there first: build/devices/move/wobble.so into /data/UserData/feverdream/devices/
+{
+  const y = B.cat.effects.find((e) => e.name === "WOBBLE"), row = y && B.cat.byType.get(y.type), late0 = +state().late;
+  const said = sh("grep devices: /data/UserData/schwung/feverdream-host.log || true").trim();
+  ok("the Move loaded the example device from its library when it started", !!y && row.uid === "feverdream.wobble" && /WOBBLE \(feverdream\.wobble\) is loaded/.test(said), said || "its log says nothing of devices");
+  if (y) {
+    B.send("w_scene", 1);
+    await until(() => B.tele.state[0] === 1);
+    B.send("w_insert", 1, 0, y.kind);
+    const there = await until(() => { const d = find(B.model.tracks[1].devices, "ins", 0); return !!d && d.uid === "feverdream.wobble"; });
+    B.port.postMessage({ sel: { t: 1, c: 1 } });
+    const open = [];
+    for (let i = 0; i < 60; i++) { open.push(B.tele.insgr[0]); await sleep(50); }
+    await sleep(5000);
+    const s1 = state();
+    ok("it runs in a track's chain on the Move, in time with the clock, and nothing is late", there && Math.min(...open) < 0.45 && Math.max(...open) > 0.7 && +s1.late - late0 <= 1 && +s1.voices > 0,
+      "it showed itself open from " + Math.min(...open).toFixed(2) + " to " + Math.max(...open).toFixed(2) + " over three seconds; " + (+s1.late - late0) + " late in eight; the engine's longest block since it started: " + s1.blk + " microseconds");
+    const n0 = got2.length; B.port.postMessage({ save: "file" });
+    await until(() => got2.length > n0, 8000);
+    const file = got2[got2.length - 1].project, text = utf8.decode(file);
+    B.port.postMessage({ load: file.slice(), name: "again", why: "open" });
+    const n1 = got2.length;
+    await until(() => got2.length > n1 && got2[got2.length - 1].loaded, 10000); await sleep(800);
+    const d2 = find(B.model.tracks[1].devices, "ins", 0);
+    ok("the project saved from the Move calls it by its uid, and opened again it is still in the chain", text.includes('"uid":"feverdream.wobble"') && !!d2 && d2.uid === "feverdream.wobble", "after opening, the bass's first effect is " + (d2 ? B.cat.byType.get(d2.type).name : "nothing"));
+    B.send("w_insert", 1, 0, 0);
+    await until(() => !B.model.tracks[1].devices.some((d) => d.uid === "feverdream.wobble"));
+  }
+}
 // a project's sounds on the unit: stored in the project's folder, handed out for an export, cleaned
 {
   const want = fileFor("KEEPME", KEEP), pad = (i) => find(B.model.tracks[0].devices, "pad", i).path, late0 = +state().late;
