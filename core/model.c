@@ -290,7 +290,7 @@ void m_track_init(fd_track *t, int idx, int type)
     t->type = (uint8_t)type;
     t->seq = type == TY_KIT ? SQ_LANES : SQ_STEP;      /* the same as STEP until a lane is given a length, rate or direction of its own */
     dev_defaults(dev_tumble(), t->seqp, TB_NP);         /* TUMBLE's shape, for when it is chosen */
-    t->level = 0.72f, t->pan = 0.5f, t->send[0] = t->send[1] = t->send[2] = 0;
+    t->level = 0.72f, t->pan = 0.5f, t->send[0] = t->send[1] = 0;
     t->layout = LY_INKEY;
     t->oct = type == TY_SYNTH && idx % 4 == 1 ? 0 : 1;
     memcpy(t->synth, SYN_INIT[idx % 4 == 1 ? 0 : idx % 4 == 2 ? 1 : idx % 4 == 3 ? 3 : 2], sizeof t->synth);
@@ -333,7 +333,36 @@ void m_ids_fix(fd_project *p)
         if (!k->id_mix) k->id_mix = new_id(p);
     }
     for (i = 0; i < 4; i++)
-        if (!p->id_fx[i]) p->id_fx[i] = new_id(p);
+        if (i != 2 && !p->id_fx[i]) p->id_fx[i] = new_id(p);       /* return A, return B, the master */
+}
+
+/* ------------------------------------------------------------------ routes (core.h) */
+const char *m_route_why(const fd_project *p, int from, int to)
+{
+    static char why[64];
+    const int ft = from / 4, fk = from % 4, tt = to / 4, tk = to % 4;
+    int t, guard;
+    if (from < 0 || from >= PT_MASTER || (fk != PT_EV_OUT && fk != PT_AU_OUT))
+        return "A route starts at a track's output: its notes or its sound";
+    if (to == PT_SEND_A || to == PT_SEND_B)
+        return "A return is fed by a track's send, not by a route";
+    if (to == PT_MASTER)
+        return fk == PT_AU_OUT ? 0 : "Notes cannot go to the master: it takes sound";
+    if (to < 0 || to > PT_SEND_B || (tk != PT_EV_IN && tk != PT_AU_IN))
+        return "A route ends at a track's input, or at the master";
+    if (fk == PT_EV_OUT && tk == PT_AU_IN)
+        return "A track's notes cannot go into a sound input";
+    if (fk == PT_AU_OUT && tk == PT_EV_IN)
+        return "A track's sound cannot go into a note input";
+    if (ft == tt)
+        return "A track cannot feed itself";
+    if (fk == PT_AU_OUT)                                /* sound: following where the far track's sound goes must never come back here */
+        for (t = tt, guard = FD_NT; guard-- && p->t[t].out_to; t = p->t[t].out_to - 1)
+            if (p->t[t].out_to - 1 == ft) {
+                snprintf(why, sizeof why, "That would make a loop: %.11s already feeds %.11s", p->t[tt].name, p->t[ft].name);
+                return why;
+            }
+    return 0;
 }
 uint32_t m_src_inst(const fd_track *t, int pad) { return t->type == TY_KIT ? t->slot[pad & 15].id : t->id_src; }
 
@@ -344,6 +373,7 @@ void m_project_init(fd_project *p)
     memset(p, 0, sizeof *p);
     snprintf(p->name, sizeof p->name, "FEVERDREAM");
     p->bpm = 120, p->master = 0.8f, p->root = 0, p->scale = 1, p->speech = SP_OFF;
+    p->ret[0] = 0, p->ret[1] = 1;                       /* return A the delay, return B the reverb */
     m_fx_init(p);
     for (i = 0; i < FD_NT; i++)
         m_track_init(&p->t[i], i, TYPE[i]);

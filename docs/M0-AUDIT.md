@@ -863,3 +863,70 @@ not about routing, and is left alone here.
 - **The Move's own screen and pads** know nothing of any of this (M6).
 - **More than sixteen pads**: one bank.
 - **A device's sound state is still kept by track and place** (the second stage of 5.4). M3b's graph needs it.
+
+## 17. M3b, first part: two returns, and routes between tracks (29 November 2026)
+
+Checked on the desk only. Nothing here was run on the Move; its host builds with it.
+
+**Done**
+
+1. **Two returns, each holding one effect.** Return A and return B each hold the delay, the reverb or the chorus,
+   never the same one twice (`RETURN_SET`; default A the delay, B the reverb). A track and a kit pad each have two
+   sends, A and B. The master is as it was.
+2. **The chorus is also an ordinary effect** for a track's chain (`IN_CHORUS`: rate, depth, mix), with its own
+   picture in the page. A return's chorus and a track's are the same code with their own state.
+3. **Project format 3.** A file from when there were three returns is still read. A track's send to the old
+   third return becomes a chorus of that track's own, last in its chain, with the return's rate and depth and a mix
+   that gives the same loudness. A track with four effects already has no room and loses it; so does a kit pad's
+   own third send. The opener is told which happened.
+4. **Routes between tracks** (`ROUTE`, between ports: a track's notes in, notes out, sound in, sound out; the
+   master).
+   - A track's sound goes to the master, or into another track's sound input, before that track's effects. One
+     place: making a route moves it, taking it away sends it back to the master. Its sends are as before.
+   - A track's notes can also play one other track's instrument. Only its own notes are sent on, so notes cannot
+     go round in a ring.
+   - Refused, in words: a route between kinds that differ (notes into sound, sound into notes), a track into
+     itself, a route to a return, and a sound route that would close a loop, naming the tracks.
+5. **The order tracks are made in follows the routes** (`order_make` in `core/dsp.c`): a track before the one it
+   feeds. A route changed while playing is let down over 128 samples where it is, moved, and let up again.
+   Everything is fixed in size: eight tracks, eight input buffers.
+6. **Mute and solo follow routes.** A muted track silences what passes through it. A soloed track is heard
+   through the track it feeds, without that track's own notes; soloing a track that others feed lets them be heard.
+7. **The page**: a ROUTES tab beside DEVICES and CLIP, a grid with a row a track: where its sound goes, and which
+   track's instrument its notes also play. The master view shows return A, return B and the master, each return
+   with a swap button. The mixer's rows are A, B and pan, each send named by what its return holds.
+
+**Checked** (`make check`: 125 checks, none failing)
+
+- The recorded renders. Four of the five scenes are unchanged against recordings made by the build before this
+  one (the "everything" scene and the format 1 fixtures, each now without sends to the third return, which the
+  earlier build was made to play the same way). A new fixture, a format 2 project whose tracks send only to the
+  third return, plays through the new build within 0.005 percent of how the earlier build played it: the
+  chorus as a track's own effect is the same sound as the chorus return was.
+- **The demo's recording was replaced on purpose.** Its keys sent to the chorus and to the reverb. Their chorus
+  is now on the track, so the reverb is sent the chorused keys, where before it was sent the plain ones. About
+  half its windows changed, by up to 5 percent in level. I have not listened to it.
+- Routes (`tools/seqtest.c`): the five refusals and their words; a tone routed into another track comes out at
+  that track's fader's level (0.81 of what it was, exactly), silent with that fader down, and as before when the
+  route is taken away; the biggest step between samples while a route changes is no bigger than while playing
+  steadily; solo and mute through a route; a track with its instrument off playing another track's sampler by
+  its notes, with no voice left when the route goes.
+- Returns: one swapped for the chorus and back; the same effect in both refused.
+- Files (`web/test.mjs`): the third return's sends becoming choruses with the right mix and place; a full chain
+  losing its chorus and saying so; routes and what the returns hold saved and opened; a loop and a doubled return
+  refused.
+- In the browser, silently: the routes grid, a route made, a loop refused with its sentence in the status line,
+  notes sent to another track, the two returns and the master.
+
+**Not done: the rest of M3b**
+
+- **The mutex is still on the audio thread.** The plan in 5.6 and 5.7 (the audio thread reading only a compiled
+  plan and immutable clips, edits crossing in a queue) is not built. What stands in for the plan is small: the
+  audio thread works out the order of eight tracks itself when a route has moved.
+- **A device's sound state is still by track and place.** So the two returns cannot hold the same effect, and no
+  effect that keeps a long memory (the delay, the reverb) can be put on a track.
+- **Routes are two choices a track**, not a free list of edges: one place for its sound, one other track for its
+  notes. There is no gain or pre/post choice on a route, no route from a track's sound before its fader, no
+  external MIDI or audio in or out, and no note filtering.
+- **Changing a route or a return is not a step for undo.**
+- **The Move's own screen** knows nothing of routes or returns (M6). Its mix page lists two sends now.

@@ -22,7 +22,10 @@ void m_demo(void)
     for (i = 0; i < 8; i++)                             /* the second kit: all drum synths */
         m_drum_preset(&P.t[4].slot[i], i);
     snprintf(P.t[4].name, sizeof P.t[4].name, "SYN KIT");
-    P.t[2].send[1] = 0.45f, P.t[2].send[2] = 0.3f, P.t[1].send[0] = 0.0f, P.t[0].send[1] = 0.12f;
+    P.t[2].send[1] = 0.45f, P.t[1].send[0] = 0.0f, P.t[0].send[1] = 0.12f;
+    i = m_insert_add(&P.t[2], -1, IN_CHORUS);           /* the keys' chorus: what their send to the third return was, as the track's own effect */
+    if (i >= 0)
+        P.t[2].insp[i][2] = 0.3f;
     snprintf(P.t[2].name, sizeof P.t[2].name, "KEYS");
     snprintf(P.t[3].name, sizeof P.t[3].name, "SAMPLE");
     snprintf(P.t[4].name, sizeof P.t[4].name, "PERC");

@@ -77,6 +77,10 @@ export const CALLS = {
   w_tumble: ["TUMBLE", (t, c, op, pitch, seed) => F(t, c, op, pitch, seed)],
   // a step tool over a clip: 0 euclid, 1 rotate, 2 shift, 3 reverse, 4 invert, 5 density; pitch -1 is every note
   w_tool: ["STEP_TOOL", (t, c, tool, pitch, amt) => F(t, c, tool, pitch, amt)],
+  // what a return holds: bus 0 is A, 1 is B; kind 0 the delay, 1 the reverb, 2 the chorus
+  w_return: ["RETURN_SET", (bus, kind) => F(-1, -1, bus, kind)],
+  // a route from one port to another, made or taken away. A track's ports: 4 * track + 0 notes in, 1 notes out, 2 sound in, 3 sound out; 32 the master
+  w_route: ["ROUTE", (from, to, on) => F(-1, -1, from, to, on)],
   w_arrput: ["ARR_PUT", (t, bar, len, clip) => F(t, -1, bar, len, clip)],
   w_arrdel: ["ARR_DEL", (t, bar) => F(t, -1, bar)],
   w_arrset: ["ARR_MOVE", (t, at, bar, len) => F(t, -1, at, bar, len)],

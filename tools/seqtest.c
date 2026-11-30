@@ -405,6 +405,147 @@ static void test_tools(void)
     ok("on a kit's lane the tools work over the lane's own length", !strcmp(a, "x..x.x.........") + !strncmp(a, "x..x.x..", 7) && !strncmp(b, ".x..x.x", 7) && b[7] == '.', why);
 }
 
+/* ------------------------------------------------------------------ routes between tracks (docs/M0-AUDIT.md, M3b) */
+static int route(int from, int to, int on, char *why)
+{
+    const fd_cmd k = { FC_ROUTE, 0, 0, -1, -1, -1, -1, from, to, on, 0 };
+    fd_reply r;
+    const int took = fd_cmd_apply(&k, 0, 0, &r);
+    if (why)
+        snprintf(why, 64, "%s", r.err);
+    return took;
+}
+#define AU_OUT(t) FD_PORT(t, PT_AU_OUT)
+#define AU_IN(t) FD_PORT(t, PT_AU_IN)
+#define EV_OUT(t) FD_PORT(t, PT_EV_OUT)
+#define EV_IN(t) FD_PORT(t, PT_EV_IN)
+/* plays for a while: the loudest sample, and the biggest step from one sample to the next */
+static float listen(double seconds, float *jump)
+{
+    static float last;
+    const long blocks = (long)(seconds * FD_SR / 128);
+    float pk = 0, j = 0;
+    long i;
+    int k;
+    for (i = 0; i < blocks; i++) {
+        const float *o = w_render(128);
+        for (k = 0; k < 128; k++) {
+            if (fabsf(o[k]) > pk) pk = fabsf(o[k]);
+            if (fabsf(o[k] - last) > j) j = fabsf(o[k] - last);
+            last = o[k];
+        }
+    }
+    if (jump)
+        *jump = j;
+    return pk;
+}
+static void sine_held(int t)                            /* a low sine on that track, held for the whole clip, playing */
+{
+    fresh();
+    C(FC_ENGINE, t, -1, EN_SUB, 2, 0, 0);
+    set(t, -1, DV_SOUND, SY_WAVE1, 3), set(t, -1, DV_SOUND, SY_WAVE2, 3), set(t, -1, DV_SOUND, SY_CUT, 1), set(t, -1, DV_SOUND, SY_ENV, 0.5f);
+    set(t, -1, DV_SOUND, SY_MIX, 0), set(t, -1, DV_SOUND, SY_DETUNE, 0), set(t, -1, DV_SOUND, SY_SUB, 0), set(t, -1, DV_SOUND, SY_NOISE, 0);     /* one oscillator: a steady level */
+    set(t, -1, DV_SOUND, SY_AA, 0), set(t, -1, DV_SOUND, SY_AS, 1), set(t, -1, DV_SOUND, SY_AR, 0.2f), set(t, -1, DV_SOUND, SY_LCUT, 0), set(t, -1, DV_SOUND, SY_LPITCH, 0);
+    C(FC_NOTE_TOGGLE, t, 0, 0, 45, 0, 0);
+    C(FC_NOTE_SET, t, 0, 0, 45, -1, 16);
+    settle();
+    C(FC_LAUNCH, t, 0, 0, 0, 0, 0);
+    C(FC_PLAY, -1, -1, 1, 0, 0, 0);
+    listen(2.0, 0);                                     /* a bar: from here every window measured is a whole bar or more */
+}
+static void test_routes(void)
+{
+    char w1[64], w2[64], w3[64], w4[64], w5[64], why[260];
+    float direct, through, shut, back, calm, jump, moved;
+    int ok1, ok2, ok3, ok4, ok5, v;
+
+    fresh();
+    ok1 = route(EV_OUT(1), AU_IN(2), 1, w1);            /* notes into a sound input */
+    ok2 = route(AU_OUT(1), EV_IN(2), 1, w2);            /* sound into a note input */
+    route(AU_OUT(1), AU_IN(2), 1, 0), route(AU_OUT(2), AU_IN(3), 1, 0);
+    ok3 = route(AU_OUT(3), AU_IN(1), 1, w3);            /* a loop of three */
+    ok4 = route(AU_OUT(4), AU_IN(4), 1, w4);            /* itself */
+    ok5 = route(AU_OUT(4), PT_SEND_A, 1, w5);           /* a return is not routed to */
+    snprintf(why, sizeof why, "'%s' / '%s' / '%s' / '%s' / '%s'", w1, w2, w3, w4, w5);
+    ok("a route of the wrong kind, a loop, a track into itself and a route to a return are each refused in words",
+       !ok1 && !ok2 && !ok3 && !ok4 && !ok5 && strstr(w1, "notes") && strstr(w2, "sound") && strstr(w3, "loop") && strstr(w4, "itself") && strstr(w5, "send")
+       && P.t[3].out_to == 0 && P.t[1].out_to == 3 && P.t[2].out_to == 4, why);
+
+    sine_held(1);
+    direct = listen(2.0, &calm);
+    route(AU_OUT(1), AU_IN(2), 1, 0);
+    moved = listen(0.25, &jump);                        /* the change itself, while it plays */
+    listen(1.75, 0);
+    through = listen(2.0, 0);
+    set(2, -1, DV_MIX, MX_LEVEL, 0);                    /* the track it passes through, pulled right down */
+    listen(0.5, 0);
+    shut = listen(1.5, 0);
+    set(2, -1, DV_MIX, MX_LEVEL, 0.72f);
+    route(AU_OUT(1), AU_IN(2), 0, 0);
+    listen(2.0, 0);
+    back = listen(2.0, 0);
+    snprintf(why, sizeof why, "peak to the master %.4f, through track 3 %.4f, with track 3 down %.6f, back at the master %.4f", direct, through, shut, back);
+    ok("a track's sound goes into another track, passes that track's fader, and comes back", direct > 0.02f && through > 0.02f && fabsf(through - direct * 0.81f) < direct * 0.02f && shut < 1e-5f
+       && fabsf(back - direct) < direct * 0.02f && moved > 0, why);
+    snprintf(why, sizeof why, "the biggest step between samples: %.5f while the route changed, %.5f playing steadily", jump, calm);
+    ok("changing a route while it plays does not click", jump < calm * 2.0f && calm > 0.0001f, why);
+
+    sine_held(1);                                       /* solo, with a route: the track soloed is heard through the one it feeds */
+    C(FC_NOTE_TOGGLE, 4, 0, 0, 36, 0, 0);
+    route(AU_OUT(1), AU_IN(2), 1, 0);
+    C(FC_TRACK_SOLO, 1, -1, 1, 0, 0, 0);
+    listen(0.3, 0);
+    through = listen(2.0, 0);
+    C(FC_TRACK_SOLO, 1, -1, 0, 0, 0, 0), C(FC_TRACK_SOLO, 5, -1, 1, 0, 0, 0);
+    listen(0.5, 0);
+    shut = listen(0.5, 0);
+    v = d_voices();
+    C(FC_TRACK_SOLO, 5, -1, 0, 0, 0, 0), C(FC_TRACK_MUTE, 2, -1, 1, 0, 0, 0);
+    listen(2.2, 0);
+    snprintf(why, sizeof why, "soloed: %.4f; another track soloed: %.6f, %d voices; the track it feeds muted: %.6f, %d voices", through, shut, v, listen(0.5, 0), d_voices());
+    ok("solo and mute follow a route: a soloed track is heard through the one it feeds, and muting that one silences it", through > 0.02f && shut < 1e-5f && v == 0 && listen(0.3, 0) < 1e-5f && d_voices() == 0, why);
+
+    sine_held(1);                                       /* notes sent on: track 2's clip plays track 4's sampler as well */
+    C(FC_DEVICE_POWER, 1, -1, 1, 0, 0, 0);              /* its own instrument off: it is only a sequencer now */
+    listen(0.5, 0);
+    shut = listen(0.5, 0);
+    ok1 = route(EV_OUT(1), EV_IN(3), 1, 0);
+    listen(2.1, 0);                                     /* to the clip's next note */
+    through = listen(2.0, 0);
+    v = d_voices();
+    route(EV_OUT(1), EV_IN(3), 0, 0);
+    listen(1.0, 0);
+    snprintf(why, sizeof why, "with its instrument off %.6f; its notes sent to the sampler %.4f, %d voices; the route taken away %.6f, %d voices", shut, through, v, listen(0.5, 0), d_voices());
+    ok("a track's notes play another track's instrument, and stop when the route goes", ok1 && shut < 1e-5f && through > 0.01f && v > 0 && listen(0.3, 0) < 1e-5f && d_voices() == 0, why);
+}
+
+/* ------------------------------------------------------------------ the two returns */
+static void test_returns(void)
+{
+    char why[200];
+    fd_reply r;
+    float dry, a, b, c;
+    int refused;
+    sine_held(1);
+    dry = listen(2.0, 0);
+    set(1, -1, DV_MIX, MX_S2, 0.9f);                    /* return B: the reverb */
+    listen(4.0, 0);
+    a = listen(2.0, 0);
+    {
+        const fd_cmd k = { FC_RETURN_SET, 0, 0, -1, -1, -1, -1, 1, 0, 0, 0 };       /* the delay, which return A holds */
+        refused = !fd_cmd_apply(&k, 0, 0, &r);
+    }
+    C(FC_RETURN_SET, -1, -1, 1, 2, 0, 0);               /* return B holds the chorus instead */
+    listen(4.0, 0);
+    b = listen(2.0, 0);
+    C(FC_RETURN_SET, -1, -1, 1, 1, 0, 0);
+    listen(4.0, 0);
+    c = listen(2.0, 0);
+    snprintf(why, sizeof why, "dry %.4f, with the reverb %.4f, the chorus in its place %.4f, the reverb again %.4f; '%s'", dry, a, b, c, r.err);
+    ok("a return's effect is swapped for another, and the two never hold the same", refused && strstr(r.err, "other return") && fabsf(a - dry) > 0.002f && fabsf(b - a) > 0.002f
+       && fabsf(b - dry) > 0.002f && fabsf(c - a) < a * 0.25f && P.ret[0] == 0 && P.ret[1] == 1, why);
+}
+
 int main(void)
 {
     test_swap();
@@ -413,6 +554,8 @@ int main(void)
     test_silence();
     test_tumble();
     test_tools();
+    test_routes();
+    test_returns();
     printf(failed ? "%d FAILED\n" : "all passed\n", failed);
     return failed ? 1 : 0;
 }

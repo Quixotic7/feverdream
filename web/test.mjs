@@ -76,6 +76,7 @@ function engine() {
 }
 { // the chain of effects: add, order, move, take out, power
   const x = engine(), ins = () => [10, 11, 12, 13].map((i) => x.track(2, i)).join("");
+  x.w_insert(2, 0, 0);                                   // the demo's keys have a chorus: out, for an empty chain to begin with
   x.w_insadd(2, -1, 1); x.w_insadd(2, -1, 2); x.w_insadd(2, 0, 3);
   ok("effects land where they are put", ins() === "3120", ins());
   x.w_insmove(2, 0, 2);
@@ -206,7 +207,7 @@ function engine() {
     fn: () => x.w_fn(T(), C(), R(6), R(6), R(9)), set: () => x.w_set(T(), R(12), R(14), R(2) ? Math.random() : R(9)),
     lock: () => { x.w_lockstep(C(), S()); x.byId = !!R(2); x.pad = R(16); x.w_set(T(), [2, 2, 4, 5, 10][R(5)], R(27), Math.random()); x.byId = false; x.w_lockstep(0, -1); }, unlock: () => { x.w_lockstep(C(), S()); x.w_unlock(T(), R(2) ? R(27) : -1); x.w_lockstep(0, -1); },
     engine: () => x.w_engine(T(), R(3), R(5)), insert: () => x.w_insert(T(), R(5), R(7)), insadd: () => x.w_insadd(T(), R(5) - 1, 1 + R(6)), insmove: () => x.w_insmove(T(), R(4), R(4)),
-    power: () => x.w_power(T(), R(6), R(2)), seqtype: () => x.w_seqtype(T(), R(3)), tumble: () => x.w_tumble(T(), C(), R(4), R(2) ? 40 + R(40) : -1, R(100)), tool: () => x.w_tool(T(), C(), R(6), R(3) ? 36 + R(40) : -1, R(9) - 3 + (R(4) ? 0 : 150)), padsrc: () => x.w_padsrc(R(2) ? 0 : 4, R(16), R(2), R(8)), builtin: () => x.w_builtin(T(), R(16), R(17)),
+    power: () => x.w_power(T(), R(6), R(2)), seqtype: () => x.w_seqtype(T(), R(3)), route: () => x.w_route(R(8) * 4 + (R(2) ? 3 : 1), R(4) ? R(8) * 4 + (R(2) ? 2 : 0) : 32, R(3) ? 1 : 0), ret: () => x.w_return(R(2), R(3)), tumble: () => x.w_tumble(T(), C(), R(4), R(2) ? 40 + R(40) : -1, R(100)), tool: () => x.w_tool(T(), C(), R(6), R(3) ? 36 + R(40) : -1, R(9) - 3 + (R(4) ? 0 : 150)), padsrc: () => x.w_padsrc(R(2) ? 0 : 4, R(16), R(2), R(8)), builtin: () => x.w_builtin(T(), R(16), R(17)),
     sample: () => x.w_sample(T(), R(16), pcm, name() || "TONE"), rename: () => x.w_rename(T(), name() || "X"), mute: () => x.w_mute(T(), R(2)), solo: () => x.w_solo(T(), R(2)),
     padsel: () => x.w_padsel(T(), R(16)), bpm: () => x.w_bpm(60 + R(120)), master: () => x.w_master(Math.random()), key: () => x.w_key(R(12), R(12)), metro: () => x.w_metro(R(2)),
     arrloop: () => x.w_arrloop(R(8), R(9)), scenename: () => x.w_scenename(R(16), name()), arrput: () => x.w_arrput(T(), R(30), 1 + R(8), C()), arrdel: () => x.w_arrdel(T(), R(30)),
@@ -339,7 +340,7 @@ const DT_DRUM = 22, DT_FILTER = 34, DR_PITCH = 1, DV_INS1 = 4, DV_INS2 = 5;
 { // a project as the build before instance ids saved it (format 1) opens as format 2
   const x = engine();
   const okLoad = x.load(fixture("everything.v1.json")), m = x.model(), src1 = find(m.tracks[1].devices, "src"), L = m.tracks[1].clips[0].locks;
-  ok("a format 1 project opens, and its locks name their track's sound", okLoad === 1 && m.feverdream === 2 && L.length === 2 && L.every((l) => l[1] === src1.id && l[2] === 8) && m.tracks.every((k) => k.devices.filter((d) => d.role === "ins").length === 4),
+  ok("a format 1 project opens, and its locks name their track's sound", okLoad === 1 && m.feverdream === 3 && L.length === 2 && L.every((l) => l[1] === src1.id && l[2] === 8) && m.tracks.every((k) => k.devices.filter((d) => d.role === "ins").length === 4),
     "locks of track 2: " + JSON.stringify(L) + ", its sound is device " + src1.id);
   const y = engine();
   y.load(fixture("kitlocks.v1.json"));
@@ -347,7 +348,7 @@ const DT_DRUM = 22, DT_FILTER = 34, DR_PITCH = 1, DV_INS1 = 4, DV_INS2 = 5;
   const l0 = k0.clips[0].locks.filter((l) => l[0] === 2).map((l) => l[1]).sort(), l4 = k4.clips[0].locks.filter((l) => l[0] === 5).map((l) => l[1]).sort();
   ok("a kit's format 1 lock becomes one for each pad that sounded on its step", l0.length === 2 && JSON.stringify(l0) === JSON.stringify(on(k0, 2)) && JSON.stringify(l4) === JSON.stringify(on(k4, 5)), "pads' devices " + l0.join(",") + " and " + l4.join(","));
   const t1 = y.text(), z = engine(); z.load(t1);
-  ok("format 2 comes back exactly", z.text() === t1 && /"feverdream":2/.test(t1));
+  ok("the format written now comes back exactly", z.text() === t1 && /"feverdream":3/.test(t1));
 }
 { // a device of a kind this version does not know is kept as it was written, and saved again
   const x = engine();
@@ -419,6 +420,32 @@ const KICK = [0, 8], SNARE = [4, 12], HAT = [2, 6, 10, 14];
   }
   const other = rack((x) => { x.hits(14, [0]); x.hits(0, [2]); x.strip(14, PS_CHOKE, 3); x.strip(0, PS_CHOKE, 5); }), free = both(0, 0);
   ok("pads of different groups leave each other alone", apart(other.out, free.out) / pk < 1e-6);
+}
+
+// ---------------------------------------------------------------- two returns, and routes (docs/M0-AUDIT.md, M3b)
+{ // a project from when there were three returns: a send to the third is a chorus of the track's own now
+  const x = engine();
+  x.load(fixture("chorus.v2.json"));
+  const res = x.last.result, m = x.model(), cho = (t) => m.tracks[t].devices.find((d) => d.role === "ins" && x.cat.byType.get(d.type).name === "CHORUS");
+  const rets = m.devices.filter((d) => d.role === "fx").map((d) => x.cat.byType.get(d.type).name).join(" ");
+  ok("a send to the old third return becomes a chorus on that track, as loud as it was", res === 5 && m.feverdream === 3 && rets === "DELAY REVERB MASTER" && !!cho(1) && Math.abs(cho(1).p[2] - 0.45) < 1e-3
+    && Math.abs(cho(1).p[1] - 0.7) < 1e-3 && !!cho(2) && cho(2).at === 1 && Math.abs(cho(2).p[2] - 0.2625) < 1e-3 && Object.keys(find(m.tracks[1].devices, "mix").p).length === 4,
+    "result " + res + "; the returns are " + rets + "; the bass's chorus mixes " + (cho(1) ? cho(1).p[2] : "nothing") + ", the keys' sits at place " + (cho(2) ? cho(2).at + 1 : 0));
+  const y = engine();
+  y.w_new(); for (let i = 0; i < 4; i++) y.w_insadd(1, -1, 1);
+  const full = y.text().replace('"feverdream":3', '"feverdream":2').replace(/("role":"mix","at":0,"type":64,"ver":1,"on":1,"p":\{[^}]*)\}/g, '$1,"4":0.5000}');
+  y.load(full);
+  ok("a track with no room for the chorus loses it, and the opener is told", y.last.ok && (y.last.result & 12) === 12 && y.model().tracks[1].devices.filter((d) => d.role === "ins").length === 4, "result " + y.last.result);
+}
+{ // routes and what the returns hold are the project's: saved, opened, and in a client's copy
+  const x = engine();
+  x.w_new(); x.w_route(1 * 4 + 3, 2 * 4 + 2, 1); x.w_route(5 * 4 + 1, 6 * 4 + 0, 1); x.w_return(1, 2);
+  const m = x.model(), y = engine(); y.load(x.text());
+  x.w_route(2 * 4 + 3, 1 * 4 + 2, 1);
+  const loop = x.last;
+  x.w_return(0, 2);
+  ok("routes and the returns are saved and come back", m.tracks[1].out === 3 && m.tracks[5].evto === 7 && x.cat.byType.get(find(m.devices, "fx", 1).type).name === "CHORUS" && y.text() === x.text()
+    && !loop.ok && /loop/.test(loop.err) && !x.last.ok && /other return/.test(x.last.err), loop.err + " / " + x.last.err);
 }
 console.log(failed ? failed + " FAILED" : "all passed");
 process.exit(failed ? 1 : 0);

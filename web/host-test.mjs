@@ -103,7 +103,7 @@ try {
   C.port.postMessage({ save: "file" });
   await until(() => C.got.length === 1);
   const file = C.got[0] && C.got[0].project ? utf8.decode(C.got[0].project) : "";
-  ok("the project comes back as a file when asked for", C.got[0] && C.got[0].why === "file" && JSON.parse(file || "{}").feverdream === 2 && canon(JSON.parse(file)) === canon(C.model), file.length + " bytes");
+  ok("the project comes back as a file when asked for", C.got[0] && C.got[0].why === "file" && JSON.parse(file || "{}").feverdream === 3 && canon(JSON.parse(file)) === canon(C.model), file.length + " bytes");
 
   const changed = new TextEncoder().encode(file.replace('"SHARED"', '"OPENED"'));
   C.port.postMessage({ load: changed, name: "song.json", why: "file" });

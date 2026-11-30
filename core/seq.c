@@ -58,12 +58,40 @@ static void push(int type, int64_t tick, int t, int clip, int step, int pitch, i
 
 /* A track's notes are to sound: it is not muted or out-soloed, and its instrument is on. A note that is not to
  * sound is not started at all, so a quiet track costs nothing and holds no voices. */
-int q_heard(int t)
+/* where a track's sound goes (another track, or -1 for the master) and where its notes go as well (or -1) */
+static int out_of(int t) { const int o = P.t[t].out_to; return o > 0 && o <= FD_NT && o - 1 != t ? o - 1 : -1; }
+static int ev_of(int t) { const int o = P.t[t].ev_to; return o > 0 && o <= FD_NT && o - 1 != t ? o - 1 : -1; }
+/* Mute and solo, with routes. A track's way out is itself and every track its sound passes through on the way to
+ * the master. It is shut if any of those is muted. With something soloed, a track is let by if it or anything on
+ * its way out is soloed (it is part of what was soloed), and its sound still passes, without its own notes, if a
+ * soloed track's sound comes through it. */
+static int gate(int t, int carry)
 {
-    int i, solo = 0;
+    int i, u, g, solo = 0, mine = 0;
+    for (u = t, g = FD_NT; u >= 0 && g--; u = out_of(u)) {
+        if (P.t[u].mute)
+            return 0;
+        mine |= P.t[u].solo;
+    }
     for (i = 0; i < FD_NT; i++)
         solo |= P.t[i].solo;
-    return !(P.t[t].off & OFF_SOUND) && !P.t[t].mute && (!solo || P.t[t].solo);
+    if (!solo || mine)
+        return 1;
+    for (i = 0; carry && i < FD_NT; i++)                /* a soloed track's sound comes through this one */
+        if (P.t[i].solo)
+            for (u = out_of(i), g = FD_NT; u >= 0 && g--; u = out_of(u))
+                if (u == t)
+                    return 1;
+    return 0;
+}
+int q_open(int t) { return gate(t, 1); }
+int q_heard(int t) { return !(P.t[t].off & OFF_SOUND) && gate(t, 0); }
+/* a note ends: on its own track, and on the track its notes are sent to as well */
+static void note_off(int t, int pitch)
+{
+    d_note_off(t, pitch);
+    if (ev_of(t) >= 0)
+        d_note_off(ev_of(t), pitch);
 }
 /* A sequencer starts a note. The host takes it only while the track's sequencer is on, under the block's cap and
  * with room in the queue: past either, the note is dropped whole (it never starts, so it never hangs) and counted. */
@@ -84,8 +112,11 @@ void q_hush(int t)
 {
     int i;
     for (i = 0; i < ne; i++)
-        if (E[i].track == t)
+        if (E[i].track == t) {
+            if (E[i].type == 0 && ev_of(t) >= 0)        /* a note of its own still sounding on the track its notes go to: ended there */
+                d_note_off(ev_of(t), E[i].pitch);
             E[i--] = E[--ne];
+        }
     for (i = 0; i < 8; i++)
         if (R[i].on && R[i].t == t)
             R[i].on = 0;
@@ -593,13 +624,13 @@ static void fire(int64_t until)
             E[i] = E[--ne];
             i--;
             if (e.type == 0) {
-                d_note_off(e.track, e.pitch);
+                note_off(e.track, e.pitch);
                 continue;
             }
             for (j = 0; j < ne; j++)                    /* the same note again: its old end is now */
                 if (E[j].type == 0 && E[j].track == e.track && E[j].pitch == e.pitch) {
                     if (!e.slide)
-                        d_note_off(e.track, e.pitch);
+                        note_off(e.track, e.pitch);
                     E[j] = E[--ne];
                     j--;
                 }
@@ -609,13 +640,22 @@ static void fire(int64_t until)
                         E[j] = E[--ne];
                         j--;
                     }
-            if (!q_heard(e.track))                      /* a muted or switched-off track: the note never starts */
-                continue;
-            if (q_tap)
-                q_tap(e.track, e.pitch, e.vel, e.tick);
-            if (e.clip >= 0)                            /* a trig: its locks on the track's effects hold from here */
-                x_locks(e.track, &P.t[e.track].clip[e.clip], e.step);
-            d_note_on(e.track, e.pitch, e.vel, e.clip >= 0 ? &P.t[e.track].clip[e.clip] : 0, e.step, e.slide);
+            {
+                /* the note on its own track, and on the track its notes are sent to as well. A muted or switched-off
+                 * track's note never starts; a track with its instrument off can still send its notes on */
+                const int own = q_heard(e.track), far = ev_of(e.track) >= 0 && gate(e.track, 0) && q_heard(ev_of(e.track));
+                if (!own && !far)
+                    continue;
+                if (q_tap)
+                    q_tap(e.track, e.pitch, e.vel, e.tick);
+                if (own) {
+                    if (e.clip >= 0)                    /* a trig: its locks on the track's effects hold from here */
+                        x_locks(e.track, &P.t[e.track].clip[e.clip], e.step);
+                    d_note_on(e.track, e.pitch, e.vel, e.clip >= 0 ? &P.t[e.track].clip[e.clip] : 0, e.step, e.slide);
+                }
+                if (far)
+                    d_note_on(ev_of(e.track), e.pitch, e.vel, 0, 0, 0);
+            }
             push(0, e.tick + e.len, e.track, -1, 0, e.pitch, 0, 0, 0);
             again = 1;
         }
@@ -678,6 +718,8 @@ void q_pad(int t, int pitch, int vel)
     if (vel) {
         if (q_heard(t))
             d_note_on(t, pitch, vel, 0, 0, 0);
+        if (ev_of(t) >= 0 && gate(t, 0) && q_heard(ev_of(t)))      /* its notes go to another track's instrument as well */
+            d_note_on(ev_of(t), pitch, vel, 0, 0, 0);
         if (Q.rec && Q.playing && p->clip >= 0 && p->started && P.t[t].seq != SQ_TUMBLE) {     /* recorded where it was played */
             fd_clip *c = &P.t[t].clip[p->clip];
             const int a = c->la * 16;
@@ -700,7 +742,7 @@ void q_pad(int t, int pitch, int vel)
         }
         return;
     }
-    d_note_off(t, pitch);
+    note_off(t, pitch);
     for (k = 0; k < 8; k++)
         if (R[k].on && R[k].t == t && R[k].pitch == pitch) {        /* let go: now its length is known */
             fd_clip *c = &P.t[t].clip[R[k].c];

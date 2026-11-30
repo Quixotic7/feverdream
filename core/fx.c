@@ -21,13 +21,15 @@ static ins_t INS[FD_NT][FD_NINS];
 /* values held by locks: which of an effect's values (a bit each) and what they are held at */
 static float LKV[FD_NT][FD_NINS][FD_INSP];
 static uint8_t LKM[FD_NT][FD_NINS];
-static float g_bus[3][2][MAXN];
+static float g_bus[2][2][MAXN];                         /* return A's and return B's */
 static float g_dl[2][DLN], g_dlp[2], g_dtime;
 static int g_dw;
 static float g_comb[2][NCOMB][CMAX], g_clp[2][NCOMB], g_ap[2][2][600], g_pre[PREN];
 static int g_ci[2][NCOMB], g_api[2][2], g_prew;
-static float g_ch[2][CHN], g_chph;
-static int g_chw;
+/* a chorus: its line of sound a side, where it writes, where its slow wave is. One is the return's; a track's
+ * effects each have their own */
+typedef struct { float buf[2][CHN], ph; int w; } chor_t;
+static chor_t g_chr, CHP[FD_NT][FD_NINS];
 static float g_env, g_gain = 1;
 
 void x_init(void)
@@ -35,12 +37,12 @@ void x_init(void)
     memset(INS, 0, sizeof INS);
     memset(LKM, 0, sizeof LKM);
     memset(g_dl, 0, sizeof g_dl), memset(g_comb, 0, sizeof g_comb), memset(g_ap, 0, sizeof g_ap);
-    memset(g_pre, 0, sizeof g_pre), memset(g_ch, 0, sizeof g_ch);
+    memset(g_pre, 0, sizeof g_pre), memset(&g_chr, 0, sizeof g_chr), memset(CHP, 0, sizeof CHP);
     g_dtime = 0, g_env = 0;
 }
 
 float x_gain(void) { return g_gain; }
-void x_insert_reset(int t) { memset(INS[t], 0, sizeof INS[t]), memset(LKM[t], 0, sizeof LKM[t]); }      /* after the chain is reordered: no old tails */
+void x_insert_reset(int t) { memset(INS[t], 0, sizeof INS[t]), memset(LKM[t], 0, sizeof LKM[t]), memset(CHP[t], 0, sizeof CHP[t]); }      /* after the chain is reordered: no old tails */
 void x_lock_clear(int t) { memset(LKM[t], 0, sizeof LKM[t]); }
 /* a trig on step `step` of clip c: what the last trig held is let go, and this step's locks on the track's effects
  * are held from now. A lock finds its effect by its id, wherever in the chain it now sits. */
@@ -95,6 +97,24 @@ void x_send(int bus, const float *l, const float *r, float amount, int n)
 }
 
 /* ------------------------------------------------------------------ a track's inserts */
+/* two taps a side that drift against each other, added to l and r. The sound it copies may be l and r themselves */
+static void chorus_run(chor_t *z, const float *il, const float *ir, float *l, float *r, float rate, float depth, float gain, int n)
+{
+    int i, c;
+    for (i = 0; i < n; i++) {
+        z->ph += rate / FD_SR;
+        if (z->ph >= 1) z->ph -= 1;
+        z->buf[0][z->w] = il[i], z->buf[1][z->w] = ir[i];
+        for (c = 0; c < 2; c++) {
+            const float d = 400.0f + depth * (1 + sinf(2 * PI * (z->ph + (float)c * 0.25f))), rp = (float)z->w - d + CHN;
+            const int i0 = (int)rp;
+            const float fr = rp - (float)i0, y = z->buf[c][i0 & (CHN - 1)] + (z->buf[c][(i0 + 1) & (CHN - 1)] - z->buf[c][i0 & (CHN - 1)]) * fr;
+            (c ? r : l)[i] += y * gain;
+        }
+        z->w = (z->w + 1) & (CHN - 1);
+    }
+}
+
 void x_insert(int t, float *l, float *r, int n)
 {
     int s;
@@ -192,6 +212,9 @@ void x_insert_one(int t, int s, float *l, float *r, int n)
                 }
             break;
         }
+        case IN_CHORUS:                                 /* RATE, DEPTH, MIX: the copies beside the sound itself */
+            chorus_run(&CHP[t][s], l, r, l, r, expmap(0.05f, 6, p[0]), p[1] * 300.0f, p[2] * p[2], n);
+            break;
         case IN_TREM: {                                 /* RATE, DEPTH, SPREAD: the right side up to half a turn behind the left */
             const float inc = expmap(0.2f, 24.0f, p[0]) / FD_SR, depth = p[1] * 0.5f, spread = p[2] * 0.5f;
             for (i = 0; i < n; i++) {
@@ -212,10 +235,11 @@ void x_insert_one(int t, int s, float *l, float *r, int n)
 static const float DL_STEPS[9] = { 0.5f, 2.0f / 3.0f, 1, 4.0f / 3.0f, 2, 3, 4, 6, 8 };       /* in 16th notes */
 static const int COMB[NCOMB] = { 1116, 1188, 1277, 1356, 1422, 1491, 1557, 1617 }, AP[2] = { 556, 441 };
 
-void x_mix(float *l, float *r, int n)
+/* The three effects a return can hold. Each takes the bus it is given and adds what it makes of it to l and r. */
+static void ret_delay(float (*bus)[MAXN], float *l, float *r, int n)
 {
     const float *f = P.fx;
-    int i, c, k;
+    int i;
     {                                                   /* the delay: one side feeds the other as WIDTH opens */
         const int ti = (int)f[FX_DL_TIME];
         const float want = DL_STEPS[ti < 0 ? 0 : ti > 8 ? 8 : ti] * 15.0f / P.bpm * FD_SR;
@@ -231,19 +255,24 @@ void x_mix(float *l, float *r, int n)
             i0 = (g_dw - (int)d + DLN) & (DLN - 1);
             a = g_dl[0][i0], b = g_dl[1][i0];
             g_dlp[0] += (a - g_dlp[0]) * tc, g_dlp[1] += (b - g_dlp[1]) * tc;
-            g_dl[0][g_dw] = g_bus[0][0][i] + (g_dlp[0] * (1 - w) + g_dlp[1] * w) * fb;
-            g_dl[1][g_dw] = g_bus[0][1][i] * (1 - w) + (g_dlp[1] * (1 - w) + g_dlp[0] * w) * fb;
+            g_dl[0][g_dw] = bus[0][i] + (g_dlp[0] * (1 - w) + g_dlp[1] * w) * fb;
+            g_dl[1][g_dw] = bus[1][i] * (1 - w) + (g_dlp[1] * (1 - w) + g_dlp[0] * w) * fb;
             g_dw = (g_dw + 1) & (DLN - 1);
             l[i] += a * lvl, r[i] += b * lvl;
         }
     }
+}
+static void ret_reverb(float (*bus)[MAXN], float *l, float *r, int n)
+{
+    const float *f = P.fx;
+    int i, c, k;
     {                                                   /* the reverb: eight combs a side into two all-passes */
         const float size = 0.6f + 0.9f * f[FX_RV_SIZE], fb = 0.72f + 0.265f * f[FX_RV_DECAY], damp = 0.05f + 0.8f * f[FX_RV_DAMP];
         const int pre = 1 + (int)(f[FX_RV_PRE] * (PREN - 2));
         const float lvl = f[FX_RV_LEVEL] * f[FX_RV_LEVEL] * 1.5625f * 0.12f;
         for (i = 0; i < n; i++) {
             const float in = g_pre[(g_prew - pre + PREN) % PREN];
-            g_pre[g_prew] = (g_bus[1][0][i] + g_bus[1][1][i]) * 0.5f;
+            g_pre[g_prew] = (bus[0][i] + bus[1][i]) * 0.5f;
             g_prew = (g_prew + 1) % PREN;
             for (c = 0; c < 2; c++) {
                 float out = 0;
@@ -268,20 +297,27 @@ void x_mix(float *l, float *r, int n)
             }
         }
     }
-    {                                                   /* the chorus: two taps that drift against each other */
-        const float rate = expmap(0.05f, 6, f[FX_CH_RATE]), depth = f[FX_CH_DEPTH] * 300.0f, lvl = f[FX_CH_LEVEL] * f[FX_CH_LEVEL] * 1.5625f;
-        for (i = 0; i < n; i++) {
-            g_chph += rate / FD_SR;
-            if (g_chph >= 1) g_chph -= 1;
-            g_ch[0][g_chw] = g_bus[2][0][i], g_ch[1][g_chw] = g_bus[2][1][i];
-            for (c = 0; c < 2; c++) {
-                const float d = 400.0f + depth * (1 + sinf(2 * PI * (g_chph + (float)c * 0.25f))), rp = (float)g_chw - d + CHN;
-                const int i0 = (int)rp;
-                const float fr = rp - (float)i0, y = g_ch[c][i0 & (CHN - 1)] + (g_ch[c][(i0 + 1) & (CHN - 1)] - g_ch[c][i0 & (CHN - 1)]) * fr;
-                (c ? r : l)[i] += y * lvl;
-            }
-            g_chw = (g_chw + 1) & (CHN - 1);
-        }
+}
+static void ret_chorus(float (*bus)[MAXN], float *l, float *r, int n)
+{
+    const float *f = P.fx;
+    chorus_run(&g_chr, bus[0], bus[1], l, r, expmap(0.05f, 6, f[FX_CH_RATE]), f[FX_CH_DEPTH] * 300.0f, f[FX_CH_LEVEL] * f[FX_CH_LEVEL] * 1.5625f, n);
+}
+void x_return_reset(int kind)
+{
+    if (kind == 0) memset(g_dl, 0, sizeof g_dl), g_dlp[0] = g_dlp[1] = 0;
+    else if (kind == 1) memset(g_comb, 0, sizeof g_comb), memset(g_ap, 0, sizeof g_ap), memset(g_pre, 0, sizeof g_pre), memset(g_clp, 0, sizeof g_clp);
+    else memset(&g_chr, 0, sizeof g_chr);
+}
+
+void x_mix(float *l, float *r, int n)
+{
+    const float *f = P.fx;
+    int i, bus;
+    for (bus = 0; bus < 2; bus++) {                     /* return A, then return B: whichever effect each holds */
+        if (P.ret[bus] == 0) ret_delay(g_bus[bus], l, r, n);
+        else if (P.ret[bus] == 1) ret_reverb(g_bus[bus], l, r, n);
+        else ret_chorus(g_bus[bus], l, r, n);
     }
     {                                                   /* the master: DRIVE into the ceiling, GLUE holding the peaks */
         const float drive = 1.0f + f[FX_MS_DRIVE] * f[FX_MS_DRIVE] * 8.0f, glue = f[FX_MS_GLUE];

@@ -97,7 +97,7 @@ static void scene_everything(void)
     for (t = 0; t < FD_NT; t++) {
         for (k = 0; k < FD_NINS; k++)                   /* a full chain of effects, every kind somewhere */
             w_insadd(t, k, 1 + (t + k) % 5);            /* the five kinds there were when this was recorded */
-        for (k = 0; k < 3; k++)
+        for (k = 0; k < 2; k++)                         /* both sends: to return A (the delay) and return B (the reverb) */
             w_set(t, DV_MIX, MX_S1 + k, 0.25f);
     }
     w_scene(0);                                         /* every track's first clip, from the next bar */
@@ -105,7 +105,8 @@ static void scene_everything(void)
 
 /* A project file as an earlier build saved it, opened and played: it must sound as it did then. The files are the
  * "everything" scene's project in format 1 (tests/fixtures): as it was, and with two locks on kit steps, which
- * format 1 kept by step and parameter alone. Their recordings were made by the build that wrote the files. */
+ * format 1 kept by step and parameter alone; both without sends to the third return, which is gone. Their recordings
+ * were made by a build from before the change each one guards. */
 static void scene_file(const char *path)
 {
     static char buf[1 << 20];
@@ -122,6 +123,10 @@ static void scene_file(const char *path)
 }
 static void scene_v1(void) { scene_file("tests/fixtures/everything.v1.json"); }
 static void scene_v1kit(void) { scene_file("tests/fixtures/kitlocks.v1.json"); }
+
+/* a format 2 project whose tracks send only to the third return, which was always the chorus: opened, each such send
+ * is a chorus of the track's own, and must sound as the return did */
+static void scene_v2chorus(void) { scene_file("tests/fixtures/chorus.v2.json"); }
 
 static void scene_stop(void)
 {
@@ -143,6 +148,7 @@ static const fd_scene FD_SCENES[] = {
     { "tail", scene_everything, 14.0, scene_stop, 5.625 },  /* a bar's wait, two bars, then stopped */
     { "v1", scene_v1, 15.0, 0, 0 },                     /* a format 1 project, opened */
     { "v1kit", scene_v1kit, 8.0, 0, 0 },                /* and one with locks on kit steps */
+    { "v2chorus", scene_v2chorus, 8.0, 0, 0 },          /* sends to the old third return, become choruses */
 };
 #define FD_NSCENES ((int)(sizeof FD_SCENES / sizeof FD_SCENES[0]))
 

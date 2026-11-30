@@ -31,9 +31,9 @@ class Feverdream extends AudioWorkletProcessor {
         const ptr = x.w_save(), n = x.w_savelen();
         if (ptr && n) this.port.postMessage({ project: new Uint8Array(x.memory.buffer, ptr, n).slice(), why: d.save });
       } else if (d.load) {                           // a project file from the page
-        const res = this.cmd("PROJECT_LOAD", K(), d.load, 1, true), ok = res >= 1;      // 2: opened, but some devices of unknown kinds could not be kept
+        const res = this.cmd("PROJECT_LOAD", K(), d.load, 1, true), ok = res >= 1;
         if (ok) this.fresh();
-        this.port.postMessage({ loaded: ok, lost: res === 2, name: d.name, why: d.why });
+        this.port.postMessage({ loaded: ok, notes: ok ? res : 0, name: d.name, why: d.why });     // notes: what could not be brought across as it was (core/cmd.def, PROJECT_LOAD)
       } else if (d.fresh) this.fresh();
     };
     this.port.postMessage({ trignames: this.str(this.x.w_trignames()), fninfo: this.str(this.x.w_fninfo()), keynames: this.str(this.x.w_keynames()), catalog: this.str(this.x.w_catalog()) });

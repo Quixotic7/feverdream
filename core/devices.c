@@ -16,7 +16,7 @@ static const char *const DWAVES[] = { "SINE", "TRI", "SQUARE", "METAL" };
 static const char *const FTYPES[] = { "LOW", "BAND", "HIGH" };
 static const char *const DTIMES[] = { "1/32", "1/16T", "1/16", "1/8T", "1/8", "1/8D", "1/4", "1/4D", "1/2" };
 const char *const FD_ENGINE_NAME[EN_N] = { "SUB", "FM", "PLUCK" };
-const char *const FD_INSERT_NAME[IN_N] = { "NONE", "DRIVE", "CRUSH", "FILTER", "COMP", "EQ", "TREMOLO" };
+const char *const FD_INSERT_NAME[IN_N] = { "NONE", "DRIVE", "CRUSH", "FILTER", "COMP", "EQ", "TREMOLO", "CHORUS" };
 #define L PF_LOCK
 
 static const fd_param SYN_PAR[SY_NP] = {
@@ -190,21 +190,19 @@ static const char *const ENTRIES[] = { "BEFORE FX", "AFTER FX 1", "AFTER FX 2", 
 static const fd_param STRIP_PAR[PS_NP] = {
     { PS_CHOKE, "Choke Group", "CHOKE", K_CHOICE, 0, 8, 0, 0, 0, PIC_BAR, 0, CHOKES },
     { PS_ENTRY, "Enters The Effects", "ENTERS", K_CHOICE, 0, FD_NINS, 0, 0, 0, PIC_BAR, 0, ENTRIES },
-    { PS_S1, "Pad Send 1", "SEND 1", K_CONT, 0, 100, 0, CV_LIN, U_PCT, PIC_SEND1, 0, 0 },
-    { PS_S2, "Pad Send 2", "SEND 2", K_CONT, 0, 100, 0, CV_LIN, U_PCT, PIC_SEND2, 0, 0 },
-    { PS_S3, "Pad Send 3", "SEND 3", K_CONT, 0, 100, 0, CV_LIN, U_PCT, PIC_SEND3, 0, 0 },
+    { PS_S1, "Pad Send A", "SEND A", K_CONT, 0, 100, 0, CV_LIN, U_PCT, PIC_SEND1, 0, 0 },
+    { PS_S2, "Pad Send B", "SEND B", K_CONT, 0, 100, 0, CV_LIN, U_PCT, PIC_SEND2, 0, 0 },
 };
-static const fd_page STRIP_PAGE[] = { { "PAD", 5, { PS_CHOKE, PS_ENTRY, PS_S1, PS_S2, PS_S3 } } };
+static const fd_page STRIP_PAGE[] = { { "PAD", 4, { PS_CHOKE, PS_ENTRY, PS_S1, PS_S2 } } };
 static const fd_dev STRIP_DEV = { "PAD", "Pad routing", STRIP_PAR, PS_NP, STRIP_PAGE, 1, 0 };
 
 static const fd_param MIX_PAR[MX_NP] = {
     { MX_LEVEL, "Track Level", "LEVEL", K_CONT, 0, 1, 0.72f, CV_GAIN, U_DB, PIC_MIXLEVEL, 0, 0 },
     { MX_PAN, "Pan", "PAN", K_CONT, -100, 100, 0.5f, CV_BI, U_PAN, PIC_PAN, 0, 0 },
-    { MX_S1, "Send 1", "SEND 1", K_CONT, 0, 100, 0, CV_LIN, U_PCT, PIC_SEND1, 0, 0 },
-    { MX_S2, "Send 2", "SEND 2", K_CONT, 0, 100, 0, CV_LIN, U_PCT, PIC_SEND2, 0, 0 },
-    { MX_S3, "Send 3", "SEND 3", K_CONT, 0, 100, 0, CV_LIN, U_PCT, PIC_SEND3, 0, 0 },
+    { MX_S1, "Send A", "SEND A", K_CONT, 0, 100, 0, CV_LIN, U_PCT, PIC_SEND1, 0, 0 },
+    { MX_S2, "Send B", "SEND B", K_CONT, 0, 100, 0, CV_LIN, U_PCT, PIC_SEND2, 0, 0 },
 };
-static const fd_page MIX_PAGE[] = { { "MIX", 5, { MX_LEVEL, MX_PAN, MX_S1, MX_S2, MX_S3 } } };
+static const fd_page MIX_PAGE[] = { { "MIX", 4, { MX_LEVEL, MX_PAN, MX_S1, MX_S2 } } };
 static const fd_dev MIX_DEV = { "MIX", "Mix", MIX_PAR, MX_NP, MIX_PAGE, 1, 0 };
 
 /* the effects: an insert's values are numbered from 0; the returns' and the master's are the project's (FX_*) */
@@ -244,6 +242,12 @@ static const fd_param TREM_PAR[3] = {
     { 1, "Tremolo Depth", "DEPTH", K_CONT, 0, 100, 0.6f, CV_LIN, U_PCT, PIC_BAR, L, 0 },
     { 2, "Stereo Spread", "SPREAD", K_CONT, 0, 100, 0, CV_LIN, U_PCT, PIC_PAN, L, 0 },
 };
+/* the chorus as a track's own effect: two copies drifting against the sound, mixed in beside it */
+static const fd_param CHOI_PAR[3] = {
+    { 0, "Chorus Rate", "RATE", K_CONT, 0.05f, 6, 0.3f, CV_EXP, U_HZ, PIC_LRATE, L, 0 },
+    { 1, "Chorus Depth", "DEPTH", K_CONT, 0, 100, 0.5f, CV_LIN, U_PCT, PIC_BAR, L, 0 },
+    { 2, "Chorus Mix", "MIX", K_CONT, 0, 100, 0.5f, CV_LIN, U_PCT, PIC_OSCMIX, L, 0 },
+};
 static const fd_param DELAY_PAR[5] = {
     { FX_DL_TIME, "Delay Time", "TIME", K_CHOICE, 0, 8, 5, 0, 0, PIC_BAR, 0, DTIMES },
     { FX_DL_FB, "Delay Feedback", "FEEDBACK", K_CONT, 0, 100, 0.45f, CV_LIN, U_PCT, PIC_BAR, 0, 0 },
@@ -277,6 +281,7 @@ static const fd_dev INS_DEV[IN_N] = {
     { "COMP", "Compressor", COMP_PAR, 4, FX_PAGE, 1, 0 },
     { "EQ", "Equaliser", EQ_PAR, 4, FX_PAGE, 1, 0 },
     { "TREMOLO", "Tremolo", TREM_PAR, 3, FX_PAGE, 1, 0 },
+    { "CHORUS", "Chorus", CHOI_PAR, 3, FX_PAGE, 1, 0 },
 };
 static const fd_dev DELAY_DEV = { "DELAY", "Delay", DELAY_PAR, 5, FX_PAGE, 1, 0 };
 static const fd_dev REVERB_DEV = { "REVERB", "Reverb", REVERB_PAR, 5, FX_PAGE, 1, 0 };
@@ -314,6 +319,7 @@ static const fd_devtype TYPES[] = {
     { DT_COMP, 1, CAT_FX, &INS_DEV[IN_COMP], 0, 0, 1, 1, 1, 0, 1, IN_COMP, "comp", 0 },
     { DT_EQ, 1, CAT_FX, &INS_DEV[IN_EQ], 0, 0, 1, 1, 2, 0, 1, IN_EQ, "eq", 0 },
     { DT_TREM, 1, CAT_FX, &INS_DEV[IN_TREM], 0, 0, 1, 1, 1, 0, 1, IN_TREM, "", 0 },
+    { DT_CHORUS_INS, 1, CAT_FX, &INS_DEV[IN_CHORUS], 0, 0, 1, 1, 1, 0, 1, IN_CHORUS, "chorusfx", 0 },
     { DT_DELAY, 1, CAT_RETURN, &DELAY_DEV, 0, 0, 1, 1, 1, 0, 0, 0, "delay", 0 },
     { DT_REVERB, 1, CAT_RETURN, &REVERB_DEV, 0, 0, 1, 1, 2, 0, 0, 1, "reverb", 0 },
     { DT_CHORUS, 1, CAT_RETURN, &CHORUS_DEV, 0, 0, 1, 1, 1, 0, 0, 2, "chorus", 0 },
@@ -419,7 +425,7 @@ float dev_get(int track, int dv, int id)
             return t->synth[id];
         return t->slot[slot_of(t)].src == SRC_DRUM && t->type == TY_KIT ? t->slot[slot_of(t)].d[id % DR_NP] : t->slot[slot_of(t)].p[id % SM_NP];
     case DV_MIX:
-        return id == MX_LEVEL ? t->level : id == MX_PAN ? t->pan : t->send[(id - MX_S1) % 3];
+        return id == MX_LEVEL ? t->level : id == MX_PAN ? t->pan : t->send[(id - MX_S1) & 1];
     case DV_INS1: case DV_INS2: case DV_INS3: case DV_INS4:
         return t->insp[DV_INS_SLOT(dv)][id & (FD_INSP - 1)];
     default:
@@ -467,7 +473,7 @@ void dev_set(int track, int dv, int id, float v)
     case DV_MIX:
         if (id == MX_LEVEL) t->level = v;
         else if (id == MX_PAN) t->pan = v;
-        else t->send[(id - MX_S1) % 3] = v;
+        else t->send[(id - MX_S1) & 1] = v;
         break;
     case DV_INS1: case DV_INS2: case DV_INS3: case DV_INS4:
         t->insp[DV_INS_SLOT(dv)][id & (FD_INSP - 1)] = v;

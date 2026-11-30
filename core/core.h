@@ -89,7 +89,7 @@ enum { SM_START, SM_LEN, SM_TUNE, SM_ATT, SM_DEC, SM_CUT, SM_PAN, SM_LEVEL, SM_M
 enum { PD_LAYOUT, PD_ROOT, PD_SCALE, PD_OCT, PD_NP };
 enum { TG_MICRO, TG_RATCH, TG_CHANCE, TG_COND, TG_FUNC, TG_AMOUNT, TG_LENGTH, TG_SLIDE, CL_SPEED, CL_FEEL, CL_LEN,
        CL_DIR, SQ_NP };
-enum { MX_LEVEL, MX_PAN, MX_S1, MX_S2, MX_S3, MX_NP };
+enum { MX_LEVEL, MX_PAN, MX_S1, MX_S2, MX_NP };      /* the two sends: to return A and to return B */
 /* the starter sounds. A synth track's engine chooses which of these its values (fd_track.synth) mean */
 enum { EN_SUB, EN_FM, EN_PLUCK, EN_N };
 enum { FM_RATIO, FM_FINE, FM_INDEX, FM_FB, FM_IENV, FM_IDEC, FM_ISUS, FM_RATIO2, FM_INDEX2, FM_VELIDX, FM_AA, FM_AD, FM_AS,
@@ -99,7 +99,7 @@ enum { PL_TONE, PL_DAMP, PL_DECAY, PL_POS, PL_UNISON, PL_DETUNE, PL_RELEASE, PL_
 enum { SRC_SAMPLE, SRC_DRUM };
 enum { DR_WAVE, DR_PITCH, DR_SWEEP, DR_SWEEPT, DR_DECAY, DR_NOISE, DR_NDECAY, DR_NTONE, DR_DRIVE, DR_PAN, DR_LEVEL, DR_NP };
 /* effects: two inserts a track, each of a kind with up to four values; three returns and the master for the project */
-enum { IN_NONE, IN_DRIVE, IN_CRUSH, IN_FILTER, IN_COMP, IN_EQ, IN_TREM, IN_N };
+enum { IN_NONE, IN_DRIVE, IN_CRUSH, IN_FILTER, IN_COMP, IN_EQ, IN_TREM, IN_CHORUS, IN_N };
 enum { OFF_SEQ = 1, OFF_SOUND = 2, OFF_INS = 4 };
 #define FD_NINS 4
 #define FD_INSP 4
@@ -177,8 +177,8 @@ typedef struct {
 
 /* A kit's pad as the rack routes it (docs/M0-AUDIT.md 16): its choke group (0: none; a pad that sounds silences the
  * others of its group), where its sound enters the track's effects (0: before them all; 1: after the first; a place
- * past the last effect is the dry way out), and what it sends to the three returns by itself. */
-enum { PS_CHOKE, PS_ENTRY, PS_S1, PS_S2, PS_S3, PS_NP };
+ * past the last effect is the dry way out), and what it sends to the two returns by itself. */
+enum { PS_CHOKE, PS_ENTRY, PS_S1, PS_S2, PS_NP };
 /* id: the device a kit pad holds (a sampler or a drum synth); sid: the pad's own routing, a device of its own kind */
 typedef struct { char path[160]; float p[SM_NP]; uint8_t src; float d[DR_NP]; uint32_t id; float strip[PS_NP]; uint32_t sid; } fd_slot;
 
@@ -199,7 +199,11 @@ typedef struct {
     int8_t oct;
     char name[12];
     float level, pan;           /* 0..1 */
-    float send[3];              /* 0..1, to the three return buses (their effects are not built yet) */
+    float send[2];              /* 0..1, to return A and return B */
+    /* Routes (docs/M0-AUDIT.md 17). Where the track's sound goes: 0 the master, else one more than the track whose
+     * sound input it feeds, before that track's effects. And where its notes also go: 0 nowhere else, else one more
+     * than the track whose instrument plays them too. Both are checked when set: no loops. */
+    uint8_t out_to, ev_to;
     float synth[SY_NP];
     fd_slot slot[16];
     fd_trig deftrig;            /* what a new step gets */
@@ -220,7 +224,8 @@ typedef struct {
     uint16_t loop_a, loop_n;    /* the arrangement's loop: its first bar and how many; 0 bars: no loop */
     char scene[FD_NC][12];      /* the scenes' names; empty: a scene goes by its number */
     uint32_t next_id;           /* the next instance id: given once in a project, never again */
-    uint32_t id_fx[4];          /* the delay's, the reverb's, the chorus's, the master's */
+    uint8_t ret[2];             /* what return A and return B hold: 0 the delay, 1 the reverb, 2 the chorus. Never the same twice */
+    uint32_t id_fx[4];          /* return A's device, return B's, a place no longer used, the master's */
     uint16_t nattic;            /* devices of kinds this version does not know, kept as they were read so that */
     char attic[FD_ATTIC];       /* saving does not lose them: each a byte of track, two of length, then its text */
     fd_track t[FD_NT];
@@ -276,6 +281,12 @@ void m_lane_euclid(fd_clip *c, int lane, int hits, int vel, int notelen);   /* t
 int m_clip_lastlen(const fd_clip *c);                   /* steps in that page */
 void m_clip_fit(fd_clip *c);
 int m_clip_empty(const fd_clip *c);
+/* Ports, for routes. A track has four: notes in, notes out, sound in, sound out. The project has the master and the
+ * two returns. A route goes from an output to an input of the same kind; m_route_why says in words why one may not
+ * be made, or gives 0 when it may. */
+enum { PT_EV_IN, PT_EV_OUT, PT_AU_IN, PT_AU_OUT, PT_MASTER = 4 * FD_NT, PT_SEND_A, PT_SEND_B };
+#define FD_PORT(t, k) ((t) * 4 + (k))
+const char *m_route_why(const fd_project *p, int from, int to);
 /* the step tools: 0 euclid (amt hits), 1 rotate by amt steps, 2 shift by amt (what passes the end is lost), 3 reverse,
  * 4 invert, 5 density (amt percent of what is there; over 100 fills). pitch: the notes it works on, -1 all of them,
  * and then the steps' trigs and locks go with them. 0: that tool needs a pitch */
@@ -303,7 +314,7 @@ const char *u_redo(void);
  * project file says a device is. */
 enum { CAT_SEQ, CAT_INSTRUMENT, CAT_PAD, CAT_FX, CAT_RETURN, CAT_MIX, CAT_STRIP, CAT_N };
 enum { DT_STEP = 1, DT_LANES = 2, DT_TUMBLE = 3, DT_SUB = 16, DT_FM = 17, DT_PLUCK = 18, DT_SAMPLER = 19, DT_KIT = 20, DT_PADSMP = 21,
-       DT_DRUM = 22, DT_PADSTRIP = 23, DT_DRIVE = 32, DT_CRUSH = 33, DT_FILTER = 34, DT_COMP = 35, DT_EQ = 36, DT_TREM = 37, DT_DELAY = 48,
+       DT_DRUM = 22, DT_PADSTRIP = 23, DT_DRIVE = 32, DT_CRUSH = 33, DT_FILTER = 34, DT_COMP = 35, DT_EQ = 36, DT_TREM = 37, DT_CHORUS_INS = 38, DT_DELAY = 48,
        DT_REVERB = 49, DT_CHORUS = 50, DT_MASTER = 51, DT_MIX = 64 };
 typedef struct {
     uint16_t type;              /* DT_* */
@@ -399,6 +410,7 @@ void x_begin(int n);
 void x_insert(int t, float *l, float *r, int n);
 void x_insert_one(int t, int s, float *l, float *r, int n);     /* the effect at one place of the chain */
 void x_send_gain(int bus, const float *l, const float *r, float gain, int n);
+void x_return_reset(int kind);                          /* a return's effect is put in fresh: nothing left ringing in it */
 /* a kit pad's voice, made: into the track's chain at the pad's entry point, and to the returns by the pad's own sends */
 void d_pad_out(int t, int slot, const float *l, const float *r, int n);
 void e_choke(int t, int group, int but);                /* the drum synths of that choke group fall silent, but that pad's */
@@ -463,6 +475,7 @@ extern void (*q_tap)(int t, int pitch, int vel, int64_t tick);     /* for the ch
 void q_hush(int t);                                     /* the track's notes end now and none waits: after a mute, a swap, a switch off */
 void q_restart(int t);                                  /* its sequencer begins its clip again from now */
 int q_heard(int t);                                     /* its notes are to sound: not muted, not out-soloed, its instrument on */
+int q_open(int t);                                      /* its sound passes: it and every track its sound goes through are unmuted, and solo lets it by */
 const float *q_tumble(int t);                           /* TUMBLE's picture: angle, how many, then x, y, pitch, sounding for each of FD_NBALL */
 void q_audition(int t, const fd_clip *c, int step);
 int q_step_ticks(const fd_clip *c, int step);
@@ -493,6 +506,7 @@ int st_load(fd_project *p);
 char *st_to_text(const fd_project *p, size_t *n);        /* the project as its file's text, from malloc */
 int st_from_text(fd_project *p, const char *s, size_t n);   /* 0: it was not a project, and p is untouched */
 int st_lost(void);                                      /* devices of kinds unknown here that the last read could not keep */
+int st_notes(void);                                     /* about the last read. 4: it had a third return, whose sends became a chorus on each track; 8: and not all of them could be kept */
 int st_list_samples(char names[][160], int max);
 void st_mark(void);                                     /* the project changed: saved a few seconds later */
 int st_dirty(uint32_t now);

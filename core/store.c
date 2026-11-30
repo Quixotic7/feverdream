@@ -8,7 +8,10 @@
  * version does not know is kept as the text it was read as and written back unchanged (the attic). A lock is
  * [step, instance id, parameter id, value].
  * Format 1 kept a track's devices as fixed fields and a lock as [step, parameter, value]; it is still read, and
- * turned into format 2 on the way in (migrate_v1). */
+ * turned into format 2 on the way in (migrate_v1).
+ * Format 3 ("feverdream":3, docs/M0-AUDIT.md 17) has two returns, each holding one effect, where formats 1 and 2 had
+ * three fixed ones; a track has two sends, and says where its sound and its notes go ("out", "evto"). An older file's
+ * third send becomes a chorus on that track (migrate_returns). */
 /* FD_NO_FS: built where there are no files (the page's WebAssembly): the folder, the sample list and the autosave are
  * left out. The project as text in memory (st_to_text, st_from_text) is in every build: it is what a client is sent. */
 #ifndef FD_NO_FS
@@ -118,7 +121,7 @@ static void write_head(FILE *f, const fd_project *p)
     fd_inst in[4];
     const int n = r_list((fd_project *)p, -1, in, 4);
     int i;
-    fprintf(f, "\"feverdream\":2,\"name\":");
+    fprintf(f, "\"feverdream\":3,\"name\":");
     wstr(f, p->name);
     fprintf(f, ",\"bpm\":%.2f,\"master\":%.4f,\"root\":%d,\"scale\":%d,\"metro\":%d,\"speech\":%d,\"loopa\":%d,\"loopn\":%d,\"nextid\":%u,\n\"devices\":[", (double)p->bpm,
             (double)p->master, p->root, p->scale, p->metro, p->speech, p->loop_a, p->loop_n, (unsigned)p->next_id);
@@ -144,7 +147,8 @@ static void write_track(FILE *f, const fd_project *p, int t)
     int i;
     fprintf(f, "\"type\":%d,\"name\":", k->type);
     wstr(f, k->name);
-    fprintf(f, ",\"layout\":%d,\"oct\":%d,\"mute\":%d,\"solo\":%d,\"pad\":%d,\"clip\":%d,", k->layout, k->oct, k->mute, k->solo, k->pad_sel, k->clip_sel);
+    fprintf(f, ",\"layout\":%d,\"oct\":%d,\"mute\":%d,\"solo\":%d,\"pad\":%d,\"clip\":%d,\"out\":%d,\"evto\":%d,", k->layout, k->oct, k->mute, k->solo, k->pad_sel, k->clip_sel,
+            k->out_to, k->ev_to);
     fprintf(f, "\"arr\":[");                           /* the arrangement: bar, bars, clip for each item */
     for (i = 0; i < k->na; i++)
         fprintf(f, "%s%d,%d,%d", i ? "," : "", k->arr[i].bar, k->arr[i].len, k->arr[i].clip);
@@ -432,6 +436,9 @@ static int jarr(const jn *a, double *out, int max)
 }
 
 static uint32_t g_top;                                  /* the highest device id the read has met, known kind or not */
+static int g_fmt, g_notes;                              /* the format of the file being read; what was changed on the way in (st_notes) */
+static float g_s3[FD_NT];                               /* an older file's sends to its third return, a track each */
+int st_notes(void) { return g_notes; }
 static int g_lost;                                      /* devices of unknown kinds the last read had no room to keep */
 int st_lost(void) { return g_lost; }
 
@@ -484,8 +491,19 @@ static void read_devices(fd_project *p, int t, const jn *list)
             continue;
         }
         if (!k) {
-            if (!strcmp(role, "fx") && ty->category == CAT_RETURN && at >= 0 && at < 4 && ty->type == DT_DELAY + at)
-                p->id_fx[at] = id, read_values(d, ty, p->fx, FX_NP);
+            if (strcmp(role, "fx") || ty->category != CAT_RETURN)
+                continue;
+            if (g_fmt < 3) {                            /* three fixed returns and the master, in that order: the first two are A and B */
+                if (at < 0 || at > 3 || ty->type != DT_DELAY + at)
+                    continue;
+                read_values(d, ty, p->fx, FX_NP);       /* the chorus's values too: its sends become choruses with them */
+                if (at != 2)
+                    p->id_fx[at] = id;
+            } else if ((at == 0 || at == 1) && ty->kind <= 2 && (at == 0 || p->ret[0] != ty->kind)) {
+                p->ret[at] = (uint8_t)ty->kind, p->id_fx[at] = id;
+                read_values(d, ty, p->fx, FX_NP);
+            } else if (at == 3 && ty->type == DT_MASTER)
+                p->id_fx[3] = id, read_values(d, ty, p->fx, FX_NP);
         } else if (!strcmp(role, "seq") && ty->category == CAT_SEQ) {
             k->seq = (uint8_t)(ty->kind == SQ_LANES && k->type != TY_KIT ? SQ_STEP : ty->kind % SQ_N), k->id_seq = id;
             if (k->seq == SQ_TUMBLE)
@@ -516,8 +534,11 @@ static void read_devices(fd_project *p, int t, const jn *list)
             k->id_ins[at] = id;
             k->off = (uint8_t)(on ? k->off & ~(OFF_INS << at) : k->off | (OFF_INS << at));
         } else if (!strcmp(role, "mix") && ty->type == DT_MIX) {
+            const jn *third = g_fmt < 3 ? jget(jget(d, "p"), "4") : 0;       /* an older file's send to the third return */
             read_values(d, ty, &k->level, MX_NP);
             k->id_mix = id;
+            if (third && third->type == 'n')
+                g_s3[t] = (float)third->num;
         }
     }
 }
@@ -560,6 +581,31 @@ static void migrate_v1(fd_project *p)
     }
 }
 
+/* Formats 1 and 2 had a third return, always the chorus. A track's send to it becomes a chorus of that track's own,
+ * last in its chain, as loud as the send and the return's level made it: the same sound, since the chorus only adds
+ * copies. A track with no room for another effect loses it, and so does a kit pad's own third send; the opener is told. */
+static void migrate_returns(fd_project *p)
+{
+    int t, i;
+    for (t = 0; t < FD_NT; t++) {
+        fd_track *k = &p->t[t];
+        if (g_s3[t] > 0.001f) {
+            const float mix = g_s3[t] * p->fx[FX_CH_LEVEL] * 1.25f;
+            const int at = m_insert_add(k, -1, IN_CHORUS);
+            g_notes |= 4;
+            if (at < 0)
+                g_notes |= 8;
+            else
+                k->insp[at][0] = p->fx[FX_CH_RATE], k->insp[at][1] = p->fx[FX_CH_DEPTH], k->insp[at][2] = mix > 1 ? 1 : mix;
+        }
+        for (i = 0; i < FD_NT && k->out_to; i++)        /* a route that would close a loop is dropped */
+            if (m_route_why(p, FD_PORT(t, PT_AU_OUT), FD_PORT(k->out_to - 1, PT_AU_IN))) {
+                k->out_to = 0;
+                break;
+            }
+    }
+}
+
 /* text: a project file's contents ended with a 0, from malloc; it is freed here. 0: not a project, and p is untouched */
 static int parse(fd_project *p, char *text, long sz)
 {
@@ -574,11 +620,12 @@ static int parse(fd_project *p, char *text, long sz)
     g_p = text;
     root = jval();
     fmt = root && root->type == '{' ? (int)jnum(root, "feverdream", 0) : 0;
-    if (fmt != 1 && fmt != 2) {
+    if (fmt < 1 || fmt > 3) {
         free(g_pool), free(text);
         return 0;
     }
-    g_lost = 0, g_top = 0;
+    g_lost = 0, g_top = 0, g_fmt = fmt, g_notes = 0;
+    memset(g_s3, 0, sizeof g_s3);
     m_project_init(p);
     memset(p->id_fx, 0, sizeof p->id_fx);                /* the file's own ids, or new ones when all is read */
     p->next_id = (uint32_t)jnum(root, "nextid", 1);
@@ -613,9 +660,11 @@ static int parse(fd_project *p, char *text, long sz)
         k->layout = (uint8_t)jnum(tk, "layout", 0) % LY_N, k->oct = (int8_t)jnum(tk, "oct", 1);
         if (fmt == 1) {
             k->level = (float)jnum(tk, "level", 0.72), k->pan = (float)jnum(tk, "pan", 0.5);
-            k->send[0] = (float)jnum(tk, "send1", 0), k->send[1] = (float)jnum(tk, "send2", 0), k->send[2] = (float)jnum(tk, "send3", 0);
+            k->send[0] = (float)jnum(tk, "send1", 0), k->send[1] = (float)jnum(tk, "send2", 0), g_s3[t] = (float)jnum(tk, "send3", 0);
         }
         k->mute = (uint8_t)jnum(tk, "mute", 0), k->solo = (uint8_t)jnum(tk, "solo", 0);
+        i = (int)jnum(tk, "out", 0), k->out_to = (uint8_t)(i > 0 && i <= FD_NT && i - 1 != t ? i : 0);
+        i = (int)jnum(tk, "evto", 0), k->ev_to = (uint8_t)(i > 0 && i <= FD_NT && i - 1 != t ? i : 0);
         k->pad_sel = (uint8_t)jnum(tk, "pad", 0) & 15, k->clip_sel = (uint8_t)jnum(tk, "clip", 0) % FD_NC;
         k->deflen = (uint16_t)jnum(tk, "deflen", FD_SUB);
         if (jarr(jget(tk, "deftrig"), v, 6) == 6)
@@ -734,6 +783,14 @@ static int parse(fd_project *p, char *text, long sz)
                 top = in[i].id > top ? in[i].id : top;
         if (p->next_id <= top)
             p->next_id = top + 1;
+    }
+    if (fmt < 3)
+        migrate_returns(p);
+    else {                                              /* a hand-made file: no loops, and the returns hold different things */
+        memset(g_s3, 0, sizeof g_s3);
+        migrate_returns(p);
+        if (p->ret[0] == p->ret[1])
+            p->ret[1] = (uint8_t)((p->ret[0] + 1) % 3), p->id_fx[1] = 0;
     }
     m_ids_fix(p);
     if (fmt == 1)

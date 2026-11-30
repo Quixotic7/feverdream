@@ -265,9 +265,23 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
             return refuse(r, "That is not a Feverdream project. Nothing changed");
         fd_host_sounds();
         memset(g_markh, 0, sizeof g_markh);
-        r->result = st_lost() ? 2 : 1;                  /* 2: opened, but some devices of kinds unknown here could not be kept */
+        r->result = 1 | (st_lost() ? 2 : 0) | st_notes();      /* opened; and what could not be brought across as it was */
         touch_all();
         break;
+    case FC_RETURN_SET: {
+        const int bus = k->a, kind = k->b;
+        if (bus < 0 || bus > 1 || kind < 0 || kind > 2)
+            return refuse(r, "No such return, or nothing of that kind to put in it");
+        if (P.ret[bus] == kind)
+            break;
+        if (P.ret[1 - bus] == kind)
+            return refuse(r, "The other return already holds that one");
+        P.ret[bus] = (uint8_t)kind, P.id_fx[bus] = 0;   /* another device, with its first values and nothing ringing in it */
+        dev_defaults(dev_fx(DV_DELAY + kind), P.fx, FX_NP);
+        x_return_reset(kind);
+        touch_project();
+        break;
+    }
     case FC_UNDO:
         r->result = (k->a ? u_redo() : u_undo()) != 0;
         memset(g_markh, 0, sizeof g_markh);
@@ -633,6 +647,23 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         case 5: if (at >= 0 && at < cl->nf && v > LF_NONE && v < LF_N) cl->fn[at].kind = (uint8_t)v, cl->fn[at].amt = FD_LF[v].def; break;
         default: break;
         }
+        break;
+    }
+
+    /* ---------------------------------------------------------------- routes between tracks */
+    case FC_ROUTE: {
+        const char *why = m_route_why(&P, k->a, k->b);
+        const int src = k->a / 4, notes = k->a % 4 == PT_EV_OUT, dst = k->b == PT_MASTER ? 0 : k->b / 4 + 1;
+        if (why)
+            return refuse(r, why);
+        if (notes) {
+            if (k->d && k->b == PT_MASTER)
+                return refuse(r, "Notes cannot go to the master: it takes sound");
+            q_hush(src);                                /* its sounding notes end where they are before they are sent somewhere else */
+            P.t[src].ev_to = (uint8_t)(k->d ? dst : P.t[src].ev_to == dst ? 0 : P.t[src].ev_to);
+        } else
+            P.t[src].out_to = (uint8_t)(k->d ? dst : P.t[src].out_to == dst ? 0 : P.t[src].out_to);
+        touch_track(src);
         break;
     }
 

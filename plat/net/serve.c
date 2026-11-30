@@ -15,7 +15,7 @@
  *     132  what moves, about thirty times a second: see tele() below
  *     133  a command was refused: why, in words
  *     134  the project as a file: a length byte and the word that asked for it, then the text
- *     135  a project was opened or not: 1 or 0 (2: opened, but devices of unknown kinds were lost), then the word and the name as they came
+ *     135  a project was opened or not: 0, or 1 and the bits PROJECT_LOAD gives (core/cmd.def); then the word and the name as they came
  *     136  the catalog: every kind of device there is, as JSON (core/registry.c). Sent once, after hello
  *
  * The engine is only touched between the host's lock and unlock, and for as short a time as can be managed: a whole
@@ -201,7 +201,7 @@ static void on_message(int cl, const uint8_t *d, int n)
         H.lock();
         ok = fd_cmd_apply(&k, d + at, n - at, &rp);
         H.unlock();
-        head[hn++] = 135, head[hn++] = (uint8_t)(ok && rp.result == 2 ? 2 : ok);
+        head[hn++] = 135, head[hn++] = (uint8_t)(ok ? rp.result & 255 : 0);      /* 1 opened, and the bits of core/cmd.def's PROJECT_LOAD */
         memcpy(head + hn, d + 1, (size_t)(1 + wn)), hn += 1 + wn;
         memcpy(head + hn, d + 2 + wn, (size_t)(1 + nn)), hn += 1 + nn;
         net_send(cl, head, hn, 0, 0);

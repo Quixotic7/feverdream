@@ -87,6 +87,11 @@ static void session(void)
     cmd(FC_PARAM_SET, 0, -1, -1, -1, PS_ENTRY, -1, (int)P.t[0].slot[2].sid, 2, 0, 0, 0);     /* a kit pad's routing: where it enters the effects, */
     cmd(FC_PARAM_SET, 0, -1, -1, -1, PS_CHOKE, -1, (int)P.t[0].slot[3].sid, 1, 0, 0, 0);     /* its choke group, */
     cmd(FC_PARAM_SET, 4, -1, -1, -1, PS_S2, -1, (int)P.t[4].slot[9].sid, 0.4f, 0, 0, 0);     /* its own send */
+    C(FC_ROUTE, -1, -1, FD_PORT(1, PT_AU_OUT), FD_PORT(2, PT_AU_IN), 1, 0);     /* routes: a track's sound into another, its notes to a third, */
+    C(FC_ROUTE, -1, -1, FD_PORT(5, PT_EV_OUT), FD_PORT(6, PT_EV_IN), 1, 0);
+    C(FC_ROUTE, -1, -1, FD_PORT(3, PT_AU_OUT), FD_PORT(2, PT_AU_IN), 1, 0);
+    C(FC_ROUTE, -1, -1, FD_PORT(3, PT_AU_OUT), FD_PORT(2, PT_AU_IN), 0, 0);     /* and one taken away again */
+    C(FC_RETURN_SET, -1, -1, 0, 2, 0, 0);               /* return A holds the chorus now */
     C(FC_TUMBLE, 5, 0, 0, 60, 0, 0);                    /* what TUMBLE plays of a clip: three notes in, one out, a seed */
     C(FC_TUMBLE, 5, 0, 0, 64, 0, 0);
     C(FC_TUMBLE, 5, 0, 0, 67, 0, 0);

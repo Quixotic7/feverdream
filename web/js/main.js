@@ -43,7 +43,8 @@ let ins = [new Map(), new Map()], fx = [new Map(), new Map(), new Map(), new Map
 // catalog (js/devices.js) then replaces them, so a device added to the engine is listed here without a line of this file.
 let CAT = null, ENGINES = ["SUB", "FM", "PLUCK"], NPRE = [4, 5, 5], INSERTS = ["NONE", "DRIVE", "CRUSH", "FILTER", "COMP", "EQ"], FXNAME = ["DELAY", "REVERB", "CHORUS", "MASTER"];
 let DRUMS = ["SYN KICK", "SYN SNARE", "SYN HAT", "SYN OPEN", "SYN CLAP", "SYN TOM", "SYN BELL", "SYN ZAP"];
-const SENDS = { "SEND 1": "DELAY", "SEND 2": "REVERB", "SEND 3": "CHORUS" };
+let ret = [0, 1];                                       // what return A and return B hold: 0 the delay, 1 the reverb, 2 the chorus
+const sendName = (label) => label === "SEND A" ? FXNAME[ret[0]] : label === "SEND B" ? FXNAME[ret[1]] : label;     // a send is called by what its return holds
 const NOTES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"], noteName = (n) => NOTES[n % 12] + (Math.floor(n / 12) - 1);
 const held = new Map();
 // how the user has the page laid out: kept in this browser
@@ -223,7 +224,7 @@ function devAt(t, dv) {
   if (dv === 1) return find(L, "seq");
   if (dv === 12) return T.type === 2 ? find(L, "strip", t === sel.t ? curPad() : T.pad) : null;      // a kit pad's routing: a number of the page's own, past the core's
   if (slot !== undefined) return find(L, "ins", slot);
-  if (dv >= 6 && dv <= 9) return find(model.devices, "fx", dv - 6);
+  if (dv >= 6 && dv <= 9) return (model.devices || []).find((d) => d.role === "fx" && CAT && CAT.byType.get(d.type) && CAT.byType.get(d.type).kind === dv - 6) || null;     // a return or the master, by what it is
   return null;
 }
 const instOf = (t, dv) => { const d = devAt(t, dv); return d ? d.id : 0; };       // its instance id: what a command names it by
@@ -235,11 +236,12 @@ function fromModel() {
   const src = devAt(sel.t, 2), one = (d) => d ? params(CAT, d, lockAt(d)) : new Map();
   par = one(src); mix = params(CAT, find(L, "mix")); seqPar = params(CAT, find(L, "seq")); stripPar = one(devAt(sel.t, 12));
   ins = [0, 1, 2, 3].map((i) => one(find(L, "ins", i)));
-  fx = [0, 1, 2, 3].map((i) => params(CAT, find(model.devices, "fx", i)));
+  fx = [new Map(), new Map(), new Map(), new Map()];    // by kind: the delay, the reverb, the chorus, the master; one a return does not hold has no values
+  for (const d of model.devices || []) { const y = CAT.byType.get(d.type); if (d.role === "fx" && y) { fx[y.kind] = params(CAT, d); if (d.at < 2) ret[d.at] = y.kind; } }
   const rack = find(L, "src"), y = rack && CAT.byType.get(rack.type);
   sound = T.type === 0 ? [y ? y.name : "", (CAT.presets[y ? y.kind : 0] || [])[rack.preset || 0] || ""] : [isKit ? "KIT" : "SAMPLER", soundName(CAT, isKit ? (find(L, "pad", 0) || {}).path : rack.path)];
   kit = isKit ? Array.from({ length: 16 }, (_, i) => { const d = find(L, "pad", i) || {}, s = (find(L, "strip", i) || {}).p || {};
-    return { src: d.type === 22 ? 1 : 0, name: soundName(CAT, d.path), choke: s[0] | 0, entry: s[1] | 0, sends: (s[2] > 0.001) + (s[3] > 0.001) + (s[4] > 0.001) }; }) : [];
+    return { src: d.type === 22 ? 1 : 0, name: soundName(CAT, d.path), choke: s[0] | 0, entry: s[1] | 0, sends: (s[2] > 0.001) + (s[3] > 0.001) }; }) : [];
 }
 function gotCatalog(text) {
   CAT = catalogFrom(text);
@@ -315,7 +317,10 @@ async function run() {
           if (e.data.loaded) {
             arrClip.fill(-1); selArr = null; rollKey = -1; select(0, 0); fixPitch = true;
             if (!back) dropSamples();                   // another project: the sound files loaded into the last one do not belong to it
-            say(e.data.lost ? "OPENED, BUT IT HOLDS DEVICES THIS VERSION DOES NOT KNOW, AND NOT ALL COULD BE KEPT. SAVE IT UNDER ANOTHER NAME."
+            const nb = e.data.notes | 0;                // what could not be brought across as it was
+            say(nb & 2 ? "OPENED, BUT IT HOLDS DEVICES THIS VERSION DOES NOT KNOW, AND NOT ALL COULD BE KEPT. SAVE IT UNDER ANOTHER NAME."
+              : nb & 8 ? "OPENED. ITS THIRD RETURN, THE CHORUS, IS GONE: TRACKS THAT SENT TO IT HAVE A CHORUS OF THEIR OWN NOW, BUT NOT EVERY ONE HAD ROOM."
+              : nb & 4 ? "OPENED. ITS THIRD RETURN, THE CHORUS, IS NOW A CHORUS ON EACH TRACK THAT SENT TO IT. IT SOUNDS THE SAME."
               : back ? "YOUR PROJECT IS BACK AS YOU LEFT IT. FILE HAS THE DEMO AND A NEW ONE." : "OPENED " + String(e.data.name || "").toUpperCase().slice(0, 40));
           } else if (!back) say("THAT FILE IS NOT A FEVERDREAM PROJECT. NOTHING WAS CHANGED.");
         }
@@ -516,6 +521,7 @@ function viewMenu(x) {
     { label: "BROWSER", on: !!ui.bopen, pick: () => { ui.bopen = !ui.bopen; keep(); } },
     { label: "DEVICES", on: ui.tab === 0 && !showMaster, pick: () => { ui.tab = 0; showMaster = false; keep(); } },
     { label: "CLIP NOTES", on: ui.tab === 1, pick: () => { ui.tab = 1; keep(); } },
+    { label: "ROUTES", on: ui.tab === 2, pick: () => { ui.tab = 2; showMaster = false; keep(); } },
     { label: "MASTER DEVICES", on: showMaster, pick: () => { showMaster = !showMaster; ui.tab = 0; scrollX = 0; } },
     { label: "THE USUAL SIZES", tip: "Put the browser, the mixer and the lower part back to their usual sizes", pick: () => { ui.mixH = null; ui.botH = 212; ui.bw = 150; keep(); } }]);
 }
@@ -646,11 +652,10 @@ function drawSession() {
           else rect(rx + 9, yy + 2, Math.round(v * (bw - 2)), 5, c);
         };
         const pn = Math.round((T.pan - 0.5) * 200), db = T.level > 0.002 ? (40 * Math.log10(T.level * 1.25)).toFixed(1) : "-INF";
-        row(0, "D", T.sends[0], name + " to the delay: " + Math.round(T.sends[0] * 100) + " percent", 2);
-        row(1, "R", T.sends[1], name + " to the reverb: " + Math.round(T.sends[1] * 100) + " percent", 3);
-        row(2, "C", T.sends[2], name + " to the chorus: " + Math.round(T.sends[2] * 100) + " percent", 4);
-        row(3, "P", T.pan, name + " pan: " + (pn ? Math.abs(pn) + (pn < 0 ? " left" : " right") : "centre"), 1, true);
-        if (fy + 49 <= fy + fh) text(rx, fy + 42, (db + (rw >= 46 ? " DB" : "")).slice(0, Math.floor(rw / 6)), DIM);
+        row(0, "A", T.sends[0], name + " to return A, the " + FXNAME[ret[0]].toLowerCase() + ": " + Math.round(T.sends[0] * 100) + " percent", 2);
+        row(1, "B", T.sends[1], name + " to return B, the " + FXNAME[ret[1]].toLowerCase() + ": " + Math.round(T.sends[1] * 100) + " percent", 3);
+        row(2, "P", T.pan, name + " pan: " + (pn ? Math.abs(pn) + (pn < 0 ? " left" : " right") : "centre"), 1, true);
+        if (fy + 39 <= fy + fh) text(rx, fy + 32, (db + (rw >= 46 ? " DB" : "")).slice(0, Math.floor(rw / 6)), DIM);
       } else text(fx0 + 22, fy + fh - 7, lv);
     } else {
       meter(x + 3, MIXY + 5, CW - 7, 7, T.meter * 1.4);
@@ -1304,7 +1309,7 @@ function drawPlain(x, y, dv, m) {
 // the right of it. Under it, the pad's choke group, and what the pad sends to the returns by itself.
 function drawPadStrip(x, y, dv, m) {
   const P = (i) => m.get(i), c = PAL[sel.t], t = sel.t;
-  if (!P(4)) return;
+  if (!P(3)) return;
   const fxn = [4, 5, 10, 11].map((d) => devAt(t, d)).filter(Boolean).map((d) => (CAT.byType.get(d.type) || { name: "?" }).name), n = fxn.length;
   const entry = Math.min(val(P(1)), n), setTo = (p, k) => setPar(dv, p, (k - p.min) / (p.max - p.min)), gw = Math.min(38, Math.floor(132 / (n + 0.6)));
   text(x, y, "ENTERS THE EFFECTS", DIM);
@@ -1321,7 +1326,7 @@ function drawPadStrip(x, y, dv, m) {
   for (let g = 0; g <= 8; g++)
     button(x + g * 13, y + 57, 12, 11, g ? String(g) : "-", val(P(0)) === g, { tip: g ? "Choke group " + g + (val(P(0)) === g ? ": this pad is in it" : "") + ". When a pad of a group sounds, the group's other pads fall silent" : "No choke group: nothing silences this pad",
       click: () => { setTo(P(0), g); say(g ? "PAD " + (curPad() + 1) + " IS IN CHOKE GROUP " + g + "." : "PAD " + (curPad() + 1) + " IS IN NO CHOKE GROUP."); } }, c);
-  [2, 3, 4].forEach((id, i) => knobCell(dv, P(id), x + i * 40, y + 76, SENDS[P(id).label] || P(id).label, 40));
+  [2, 3].forEach((id, i) => knobCell(dv, P(id), x + i * 40, y + 76, sendName(P(id).label), 40));
 }
 // The panel registry: a device's picture and width, by the name its type gives in the catalog ("panel"). A type with
 // none, or with one this page does not have, gets the plain panel.
@@ -1331,6 +1336,7 @@ const PANELS = {
   drive: { w: 112, draw: (x, y, dv, m) => drawDrive(x, y, dv, m) }, crush: { w: 112, draw: (x, y, dv, m) => drawCrush(x, y, dv, m) },
   filter: { w: 122, draw: (x, y, dv, m) => drawFilterIns(x, y, dv, m) }, comp: { w: 132, draw: (x, y, dv, m) => drawComp(x, y, dv, m) },
   eq: { w: 150, draw: (x, y, dv, m) => drawEq(x, y, dv, m) }, strip: { w: 142, draw: (x, y, dv, m) => drawPadStrip(x, y, dv, m) },
+  chorusfx: { w: 124, draw: (x, y, dv, m) => drawChorusFx(x, y, dv, m) },
 };
 function panelOf(dev, m) {                             // { w, draw, name, plain } for a device of the project
   const y = dev && CAT.byType.get(dev.type), own = y && PANELS[y.panel];
@@ -1438,6 +1444,16 @@ function drawChorus(x, y) {                           // two copies drifting aga
   pad2(x, y, 116, 64, 8, P(10), P(11), "Chorus. Drag across for rate " + P(10).text + ", up and down for depth " + P(11).text);
   [[10, "RATE"], [11, "DEPTH"], [12, "RETURN"]].forEach(([id, l], i) => knobCell(8, P(id), x + i * 38, y + 76, l));
 }
+function drawChorusFx(x, y, dv, m) {                  // the chorus on a track: the same picture, its own three values
+  const P = (i) => m.get(i), c = PAL[sel.t];
+  if (!P(2)) return;
+  const hz = 0.05 * Math.pow(120, P(0).v), d = P(1).v, ph = now / 1000 * hz * 2 * Math.PI, amt = 0.2 + P(2).v * 0.6;
+  rect(x, y + 32, 116, 1, GREY);
+  plot(x, y, 116, 64, (u) => Math.sin(u * 9 + Math.sin(ph) * d * 3) * amt);
+  plot(x, y, 116, 64, (u) => Math.sin(u * 9 + Math.sin(ph + 1.57) * d * 3 + 1) * amt, c);
+  pad2(x, y, 116, 64, dv, P(0), P(1), "Chorus. Drag across for rate " + P(0).text + ", up and down for depth " + P(1).text);
+  [[0, "RATE"], [1, "DEPTH"], [2, "MIX"]].forEach(([id, l], i) => knobCell(dv, P(id), x + i * 38, y + 76, l));
+}
 function drawMaster(x, y) {                           // what leaves: the signal, the line glue holds it to, and how hard it is holding
   const P = (i) => fx[3].get(i), c = PAL[sel.t];
   if (!P(14)) return;
@@ -1529,7 +1545,7 @@ function drawStrip() {
   const T = tr(sel.t), c = PAL[sel.t], len = S.steps[0] | S.steps[1] << 8, play = T.clip === sel.c ? T.step : -1, y = STRIPY, x0 = 62, cw = Math.max(24, Math.min(64, Math.floor((W - x0 - 2) / 16)));
   const pads = kitPads, kit = T.type === 2, row = Math.max(0, Math.min(15, lastPitch - 36));
   rect(0, y, W, 1, LINE);
-  if (showMaster) { text(4, y + 11, "MASTER. THE TRACKS' SENDS RETURN HERE: DELAY, REVERB, CHORUS. CLICK A TRACK TO GO BACK."); return; }
+  if (showMaster) { text(4, y + 11, "THE TWO RETURNS AND THE MASTER. SENDS A AND B COME BACK HERE. A RETURN'S SWAP BUTTON CHANGES WHAT IT HOLDS."); return; }
   if (lockStep >= 0) {
     const lost = model ? locksOf(CAT, model.tracks[sel.t], clipOf(model, sel.t, sel.c)).filter((l) => l.step === lockStep && !l.dev) : [];
     text(4, y + 5, "S" + (lockStep + 1) + " LOCK", c);
@@ -1588,7 +1604,12 @@ function drawBar() {
   devRects = [];
   const add = (kind, slot, w) => { devRects.push({ kind, slot, x: ox + x, w }); x += 4 + w; };
   if (showMaster) {                                   // the project's returns and master
-    [drawDelay, drawReverb, drawChorus, drawMaster].forEach((draw, i) => { x += 4 + device(x, y, [198, 198, 124, 186][i], h, "fx" + i, FXNAME[i], draw, { acc: [ACC.dev, ACC.mix, ACC.fx, ACC.top][i] }); });
+    ret.forEach((kind, b) => {                        // return A and return B: each holds one of the delay, the reverb and the chorus
+      x += 4 + device(x, y, [198, 198, 124][kind], h, "ret" + b, "RETURN " + "AB"[b] + "  " + FXNAME[kind], [drawDelay, drawReverb, drawChorus][kind], { acc: [ACC.dev, ACC.mix][b],
+        swap: () => FXNAME.slice(0, 3).map((nm, k2) => ({ label: nm, on: kind === k2, tip: ret[1 - b] === k2 ? nm + " is what the other return holds" : "Return " + "AB"[b] + " holds the " + nm.toLowerCase() + ", put in fresh",
+          pick: () => { send("w_return", b, k2); if (ret[1 - b] !== k2 && kind !== k2) say("RETURN " + "AB"[b] + " NOW HOLDS THE " + nm + "."); } })) });
+    });
+    x += 4 + device(x, y, 186, h, "fx3", "MASTER", drawMaster, { acc: ACC.top });
   } else {
     const st = S.seq[t], power = (which, bit) => ({ on: !(T.off & bit), set: (on) => send("w_power", t, which, on ? 1 : 0) });
     const ed = editorOf(t);
@@ -1638,7 +1659,7 @@ function drawBar() {
       [..."FX"].forEach((ch, i) => text(x + 12, y + 18 + i * 9, ch, over ? c : DIM));
       devRects.push({ kind: "add", slot: n, x: ox + x, w: 30 }); x += 34;
     }
-    add("mix", 0, device(x, y, 5 * GW + 8, h, "mix", "MIX", (bx, by) => { [...mix.values()].forEach((p, i) => knobCell(3, p, bx + i * GW, by, SENDS[p.label] || p.label, GW)); }, { acc: ACC.mix }));
+    add("mix", 0, device(x, y, 4 * GW + 8, h, "mix", "MIX", (bx, by) => { [...mix.values()].forEach((p, i) => knobCell(3, p, bx + i * GW, by, sendName(p.label), GW)); }, { acc: ACC.mix }));
     if (carry && drag && drag.moved && (carry.move != null || carry.kind === "effect")) {      // where the carried effect would land
       const at = insertAt(), next = devRects.find((d) => (d.kind === "ins" && d.slot >= at) || d.kind === "add" || d.kind === "mix");
       if (at >= 0 && next) rect(next.x - ox - 3, y, 2, h, c);
@@ -1657,6 +1678,39 @@ function drawBar() {
   }
   hits.push({ x: OX, y: BARY, w: W, h: STRIPY - BARY, wheel: (dx, dy) => { scrollX += Math.abs(dx) > Math.abs(dy) ? dx : dy; }, pan: { start: () => scrollX, drag: (d, v0) => { scrollX = v0 - d.dx; } } });
 }
+// ---------------------------------------------------------------- routes: where each track's sound and notes go
+// A grid, a row a track. On the left, where its sound goes: the master, or into another track before that track's
+// effects; one place, so a click moves it. On the right, which other track's instrument its notes play as well.
+// The engine checks every change (core/model.c, m_route_why) and refuses, in words, one that would make a loop.
+function drawRoutes() {
+  const y0 = TABY + TABH + 5, rh = Math.max(11, Math.min(16, Math.floor((H - STAT - y0 - 34) / 8))), cw = Math.max(16, Math.min(28, Math.floor((W - 96 - 30) / 17)));
+  const lx = 92, nx = lx + 9 * cw + 22, ty = (rh - 9) >> 1, port = (t, k2) => t * 4 + k2;
+  text(lx, y0, "ITS SOUND GOES TO", DIM); text(nx, y0, "ITS NOTES ALSO PLAY", DIM);
+  for (let d = 0; d <= 8; d++) text(lx + d * cw + (d ? ((cw - 8) >> 1) : 1), y0 + 10, d ? d : cw >= 22 ? "MST" : "M", d ? PAL[d - 1] : INK);
+  for (let d = 1; d <= 8; d++) text(nx + (d - 1) * cw + ((cw - 8) >> 1), y0 + 10, d, PAL[d - 1]);
+  for (let t = 0; t < 8; t++) {
+    const y = y0 + 21 + t * rh, k = model.tracks[t], name = names[t] || "TRACK " + (t + 1), c = PAL[t], out = k.out | 0, ev = k.evto | 0;
+    text(4, y + ty, (t + 1) + " " + name.slice(0, 11), t === sel.t ? INK : c);
+    for (let d = 0; d <= 8; d++) {
+      const cx = lx + d * cw, me = out === d, far = d ? names[d - 1] || "TRACK " + d : "";
+      if (d === t + 1) { fillr(cx, y, cw - 2, rh - 2, WELL); continue; }      // a track cannot feed itself
+      const over = hit(cx, y, cw - 2, rh - 2, { tip: me ? (d ? name + "'s sound goes into " + far + ", before " + far + "'s effects. Click to send it to the master instead" : name + "'s sound goes to the master")
+        : d ? "Send " + name + "'s sound into " + far + ", before " + far + "'s effects, instead of where it goes now" : "Send " + name + "'s sound to the master",
+        click: () => { if (d && me) { send("w_route", port(t, 3), port(d - 1, 2), 0); say(name + " GOES TO THE MASTER AGAIN."); } else if (!me) { send("w_route", port(t, 3), d ? port(d - 1, 2) : 32, 1); say(d ? name + "'S SOUND NOW GOES INTO " + far + "." : name + " GOES TO THE MASTER AGAIN."); } } });
+      fillr(cx, y, cw - 2, rh - 2, me ? c : over ? GREY : OFF);
+      if (over) box(cx, y, cw - 2, rh - 2, INK);
+    }
+    for (let d = 1; d <= 8; d++) {
+      const cx = nx + (d - 1) * cw, me = ev === d, far = names[d - 1] || "TRACK " + d;
+      if (d === t + 1) { fillr(cx, y, cw - 2, rh - 2, WELL); continue; }
+      const over = hit(cx, y, cw - 2, rh - 2, { tip: me ? name + "'s notes also play " + far + "'s instrument. Click to stop that" : "Let " + name + "'s notes play " + far + "'s instrument as well as its own",
+        click: () => { send("w_route", port(t, 1), port(d - 1, 0), me ? 0 : 1); say(me ? name + "'S NOTES NO LONGER PLAY " + far + "." : name + "'S NOTES NOW ALSO PLAY " + far + "."); } });
+      fillr(cx, y, cw - 2, rh - 2, me ? c : over ? GREY : OFF);
+      if (over) box(cx, y, cw - 2, rh - 2, INK);
+    }
+  }
+  text(4, y0 + 23 + 8 * rh, "A TRACK'S SOUND GOES TO ONE PLACE. A ROUTE THAT WOULD MAKE A LOOP IS REFUSED, AND SAYS WHY.", DIM);
+}
 // ---------------------------------------------------------------- the lower part: the devices, or the clip's notes
 // Its top row holds the two tabs and is the handle that sizes it.
 function drawBottom() {
@@ -1666,15 +1720,15 @@ function drawBottom() {
   dith(0, TABY + 1, W, TABH - 1, "d25");
   const over = hit(0, TABY, W, TABH, { tip: "Drag to resize this part. Double-click for its usual height", cursor: "ns-resize", start: () => H - STAT - TABY, drag: (d, v0) => { ui.botH = Math.max(60, v0 - d.dy); }, dbl: () => { ui.botH = 212; } });
   if (over || (drag && drag.r.cursor === "ns-resize" && drag.p.y >= TABY)) rect(0, TABY, W, 1, c);
-  ["DEVICES", "CLIP"].forEach((nm, i) => {
+  ["DEVICES", "CLIP", "ROUTES"].forEach((nm, i) => {
     rect(2 + i * 58, TABY + 1, 56, TABH - 1, PAPER);
-    button(2 + i * 58, TABY + 1, 56, TABH - 1, nm, ui.tab === i, { tip: [ui.tab === 0 ? "The chosen track's devices are shown" : "Show the chosen track's devices. Tab", ui.tab === 1 ? "The chosen clip's notes are shown" : "Show the chosen clip's notes. Tab"][i],
-      click: () => { ui.tab = i; } }, [ACC.dev, ACC.clip][i]);
+    button(2 + i * 58, TABY + 1, 56, TABH - 1, nm, ui.tab === i, { tip: [ui.tab === 0 ? "The chosen track's devices are shown" : "Show the chosen track's devices. Tab", ui.tab === 1 ? "The chosen clip's notes are shown" : "Show the chosen clip's notes. Tab",
+      ui.tab === 2 ? "Where each track's sound and notes go is shown" : "Show where each track's sound and notes go"][i], click: () => { ui.tab = i; } }, [ACC.dev, ACC.clip, ACC.mix][i]);
   });
-  box(0, TABY, W, H - STAT - TABY + 1, fade([ACC.dev, ACC.clip][ui.tab ? 1 : 0], 0.45));      // the part's own colour round it
+  box(0, TABY, W, H - STAT - TABY + 1, fade([ACC.dev, ACC.clip, ACC.mix][ui.tab] || ACC.dev, 0.45));      // the part's own colour round it
   rect(W - tw(what) - 10, TABY + 1, tw(what) + 8, TABH - 1, PAPER);
   text(W - tw(what) - 6, TABY + 3, what, c);
-  if (ui.tab === 0) { drawBar(); drawStrip(); } else { FG = GREY; drawClip(); FG = INK; }      // the editor's own lines are quiet; its notes carry the colour
+  if (ui.tab === 0) { drawBar(); drawStrip(); } else if (ui.tab === 2) drawRoutes(); else { FG = GREY; drawClip(); FG = INK; }      // the editor's own lines are quiet; its notes carry the colour
 }
 // A clip's live functions, in the clip editor's left column: a chain that changes the notes as they play, top to
 // bottom, while the notes stay as written. A row is a function: its power, its name (click for a list: move it, swap

@@ -66,7 +66,7 @@ export class RemotePort {
       case 132: this.give(this.tele(b)); break;
       case 133: this.give({ refused: str(body) }); break;
       case 134: { const n = body[0]; this.give({ project: body.slice(1 + n), why: str(body.subarray(1, 1 + n)) }); break; }
-      case 135: { const wn = body[1], nn = body[2 + wn]; this.give({ loaded: body[0] >= 1, lost: body[0] === 2, why: str(body.subarray(2, 2 + wn)), name: str(body.subarray(3 + wn, 3 + wn + nn)) }); break; }
+      case 135: { const wn = body[1], nn = body[2 + wn]; this.give({ loaded: body[0] >= 1, notes: body[0], why: str(body.subarray(2, 2 + wn)), name: str(body.subarray(3 + wn, 3 + wn + nn)) }); break; }
       case 136: this.give({ catalog: str(body) }); break;       // every kind of device there is: once, after hello
     }
   }

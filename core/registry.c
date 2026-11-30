@@ -18,6 +18,7 @@
 /* the mix's five values are five numbers side by side in a track: one row, read by parameter id */
 _Static_assert(offsetof(fd_track, pan) == offsetof(fd_track, level) + sizeof(float), "the mix's values are not side by side");
 _Static_assert(offsetof(fd_track, send) == offsetof(fd_track, level) + 2 * sizeof(float), "the mix's values are not side by side");
+_Static_assert(MX_NP == 4, "the mix is level, pan and two sends");
 
 static int put(fd_inst *o, int n, int max, uint32_t id, const fd_devtype *ty, int role, int at, int on, float *p, int np)
 {
@@ -31,10 +32,10 @@ int r_list(fd_project *p, int t, fd_inst *o, int max)
 {
     fd_track *k;
     int n = 0, i;
-    if (t < 0) {                                        /* the project's: three returns and the master, their values one row */
-        for (i = 0; i < 4; i++)
-            n = put(o, n, max, p->id_fx[i], r_type(DT_DELAY + i), RL_FX, i, 1, p->fx, FX_NP);
-        return n;
+    if (t < 0) {                                        /* the project's: what return A holds, what return B holds, the master; their values one row */
+        for (i = 0; i < 2; i++)
+            n = put(o, n, max, p->id_fx[i], r_type(DT_DELAY + p->ret[i] % 3), RL_FX, i, 1, p->fx, FX_NP);
+        return put(o, n, max, p->id_fx[3], r_type(DT_MASTER), RL_FX, 3, 1, p->fx, FX_NP);
     }
     if (t >= FD_NT)
         return 0;
@@ -80,7 +81,7 @@ int r_dv(const fd_inst *in)
     case RL_INS: return DV_OF_SLOT(in->at);
     case RL_MIX: return DV_MIX;
     case RL_STRIP: return -1;                           /* no place among the DV_*: it is reached by its id alone */
-    default: return DV_DELAY + in->at;
+    default: return DV_DELAY + in->ty->kind;        /* a return or the master, by what it is */
     }
 }
 

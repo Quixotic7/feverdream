@@ -247,7 +247,7 @@ void d_pad_out(int t, int slot, const float *l, const float *r, int n)
     int i, b;
     for (i = 0; i < n; i++)
         KB[at][0][i] += l[i], KB[at][1][i] += r[i];
-    for (b = 0; b < 3; b++)
+    for (b = 0; b < 2; b++)
         if (s->strip[PS_S1 + b] > 0.001f)
             x_send_gain(b, l, r, s->strip[PS_S1 + b] * s->strip[PS_S1 + b] * g_padgain[t], n);
 }
@@ -462,21 +462,49 @@ void d_scope(int t, float out[FD_SCOPE])
 int d_voices(void) { return g_voices; }
 void d_click(int accent) { g_click = 1300, g_click_acc = accent; }
 
+/* Routes between tracks (docs/M0-AUDIT.md 17). A track's sound goes to the master, or into another track's sound
+ * input, before that track's effects. What plays is g_out: where each track's sound is going now. When the project
+ * says somewhere else, the track's sound is first let down over ROUTE_FADE samples where it is, then moved, then
+ * let up again, so a route changed while playing does not click. The order the tracks are made in follows g_out:
+ * a track is made before the one it feeds. All of it is bounded: eight tracks, a fixed set of buffers. */
+#define ROUTE_FADE 128
+static float IN[FD_NT][2][MAXN], g_rf[FD_NT] = { 1, 1, 1, 1, 1, 1, 1, 1 };
+static uint8_t g_out[FD_NT], g_order[FD_NT] = { 0, 1, 2, 3, 4, 5, 6, 7 }, g_fed[FD_NT];
+static int want_out(int t) { const int o = P.t[t].out_to; return o > 0 && o <= FD_NT && o - 1 != t ? o : 0; }
+static void order_make(void)                            /* the deepest first: a track before whatever its sound passes through */
+{
+    int depth[FD_NT], t, u, g, d, n = 0;
+    for (t = 0; t < FD_NT; t++)
+        for (depth[t] = 0, u = t, g = FD_NT; g_out[u] && g--; u = g_out[u] - 1)
+            depth[t]++;
+    for (d = FD_NT; d >= 0; d--)
+        for (t = 0; t < FD_NT; t++)
+            if (depth[t] == d && n < FD_NT)
+                g_order[n++] = (uint8_t)t;
+}
+
 void d_render(float *l, float *r, int n)
 {
     float tl[MAXN], tr[MAXN];
-    int t, i, solo = 0;
+    int t, i, oi, moved = 0;
     if (n > MAXN)
         n = MAXN;
+    for (t = 0; t < FD_NT; t++)                         /* a track whose sound has been let all the way down goes its new way now */
+        if (g_out[t] != want_out(t) && g_rf[t] <= 0)
+            g_out[t] = (uint8_t)want_out(t), moved = 1;
+    if (moved)
+        order_make();
     for (t = 0; t < FD_NT; t++)
-        solo |= P.t[t].solo;
+        if (g_fed[t])
+            memset(IN[t], 0, sizeof IN[t]), g_fed[t] = 0;
     memset(l, 0, sizeof(float) * (size_t)n);
     memset(r, 0, sizeof(float) * (size_t)n);
     g_voices = 0;
     x_begin(n);
-    for (t = 0; t < FD_NT; t++) {
-        const fd_track *k = &P.t[t];
-        const int quiet = k->mute || (k->off & OFF_SOUND) || (solo && !k->solo);
+    for (oi = 0; oi < FD_NT; oi++) {
+        const fd_track *k = &P.t[t = g_order[oi]];
+        const int quiet = !q_open(t), leaving = g_out[t] != want_out(t);
+        float *const ol = g_out[t] ? IN[g_out[t] - 1][0] : l, *const orr = g_out[t] ? IN[g_out[t] - 1][1] : r;
         const float g = quiet ? 0 : (k->level * 1.25f) * (k->level * 1.25f);
         const float wl = g * cosf(k->pan * PI * 0.5f) * 1.414f, wr = g * sinf(k->pan * PI * 0.5f) * 1.414f;
         const float dl = (wl - g_gl[t]) / (float)n, dr = (wr - g_gr[t]) / (float)n;
@@ -492,6 +520,9 @@ void d_render(float *l, float *r, int n)
         else
             smp_render(t, tl, tr, n);
         g_voices += e_render(t, tl, tr, n);             /* FM, the string, a pad's drum synth */
+        if (g_fed[t])                                   /* what other tracks send into this one: in before its effects */
+            for (i = 0; i < n; i++)
+                tl[i] += IN[t][0][i], tr[i] += IN[t][1][i];
         if (k->type == TY_KIT) {                        /* the chain once, each entry point's pads let in at their place */
             int s;
             for (i = 0; i < n; i++)
@@ -509,12 +540,19 @@ void d_render(float *l, float *r, int n)
             if (m > pk)
                 pk = m;
             tl[i] = a, tr[i] = b;
-            l[i] += a;
-            r[i] += b;
+            if (!leaving && g_rf[t] >= 1)
+                ol[i] += a, orr[i] += b;
+            else {                                      /* on its way to another place, or just arrived: let down, or let up */
+                g_rf[t] += leaving ? -1.0f / ROUTE_FADE : 1.0f / ROUTE_FADE;
+                g_rf[t] = g_rf[t] < 0 ? 0 : g_rf[t] > 1 ? 1 : g_rf[t];
+                ol[i] += a * g_rf[t], orr[i] += b * g_rf[t];
+            }
         }
+        if (g_out[t])
+            g_fed[g_out[t] - 1] = 1;
         for (i = 0; i < n; i += 2)                      /* for the pictures: before the fader, so a quiet track still shows */
             g_scope[t][(g_sw + i / 2) & (FD_SCOPE - 1)] = g_gl[t] + g_gr[t] > 0.001f ? (tl[i] + tr[i]) / (g_gl[t] + g_gr[t]) : 0;
-        for (i = 0; i < 3; i++)                         /* after the fader, to the delay, the reverb, the chorus */
+        for (i = 0; i < 2; i++)                         /* after the fader, to return A and return B */
             x_send(i, tl, tr, k->send[i], n);
         g_meter[t] = pk > g_meter[t] ? pk : g_meter[t] * 0.985f;
     }
