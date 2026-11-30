@@ -151,12 +151,12 @@ ok("the audio thread's time on the server's jobs stays far inside a block, and n
   const t0 = Date.now();
   for (let t = 1; t < 7; t++) { B.send("w_insert", t, 0, delay.kind); B.send("w_insert", t, 1, reverb.kind); }
   const inModel = await until(() => [1, 2, 3, 4, 5, 6].every((t) => { const L = B.model.tracks[t].devices.filter((d) => d.role === "ins"); return L.length >= 2 && name(L[0]) === "DELAY" && name(L[1]) === "REVERB"; }), 8000);
-  const want = B.model.tracks.reduce((n, T) => n + T.devices.filter((d) => d.role === "ins").length, 0) + 2;
+  const want = B.model.tracks.reduce((n, T) => n + T.devices.filter((d) => d.role === "ins").length, 0) + 2 + B.model.tracks.filter((T) => T.type === 0).length;      // every effect, the two returns, and each synth
   let a = null;
   for (let i = 0; i < 100; i++) { a = await about(); if (a.waiting === 0 && a.states === want) break; await sleep(30); }
   const took = Date.now() - t0;
   ok("twelve large effects made at once on the Move, while it plays, all get their memory from another thread", inModel && a.waiting === 0 && a.states === want && took < 4000,
-    a.states + " effects hold state (" + a0.states + " before); " + took + " ms from the first command to the last one having its memory");
+    a.states + " devices hold state (" + a0.states + " before); " + took + " ms from the first command to the last one having its memory");
   await sleep(10000);
   const s1 = state(), load = B.tele.cpu;
   ok("with six delays and six reverbs in the tracks' chains and a scene playing, no transfer is late", +s1.late - late0 <= 1 && +s1.cross < 1500 && +s1.voices > 0,
@@ -164,7 +164,28 @@ ok("the audio thread's time on the server's jobs stays far inside a block, and n
   for (let t = 1; t < 7; t++) { B.send("w_insert", t, 1, 0); B.send("w_insert", t, 0, 0); }
   let b = null;
   for (let i = 0; i < 100; i++) { b = await about(); if (b.states <= a.states - 12) break; await sleep(30); }
-  ok("taken out again, their memory is given back", b.states === a.states - 12 && b.waiting === 0, b.states + " effects hold state");
+  ok("taken out again, their memory is given back", b.states === a.states - 12 && b.waiting === 0, b.states + " devices hold state");
+}
+// Instruments as devices, on the unit (docs/M0-AUDIT.md 23): every synth swapped for another at once while it plays
+{
+  const about = async () => (await fetch("http://" + HOST + "/engine")).json(), name = (d) => B.cat.byType.get(d.type).name, late0 = +state().late;
+  const synths = B.model.tracks.map((T, t) => T.type === 0 ? t : -1).filter((t) => t >= 0), ids = () => synths.map((t) => find(B.model.tracks[t].devices, "src").id).join(",");
+  B.send("w_scene", 1);
+  await until(() => B.tele.state[0] === 1);
+  const a0 = await about(), was = ids(), t0 = Date.now();
+  for (const t of synths) B.send("w_engine", t, 2, 0);
+  const swapped = await until(() => synths.every((t) => name(find(B.model.tracks[t].devices, "src")) === "PLUCK"), 8000);
+  let a = null;
+  for (let i = 0; i < 100; i++) { a = await about(); if (a.waiting === 0 && a.states === a0.states) break; await sleep(30); }
+  const took = Date.now() - t0;
+  await sleep(8000);
+  const s1 = state();
+  ok("every synth on the Move swapped for a string at once while it plays: each gets its memory from another thread, and it plays on", swapped && ids() !== was && a.waiting === 0 && a.states === a0.states && took < 4000
+    && +s1.voices > 0 && +s1.late - late0 <= 1, synths.length + " instruments, " + took + " ms; " + a.states + " devices hold state, as before; voices " + s1.voices + "; " + (+s1.late - late0) + " late in eight seconds");
+  for (const t of synths) B.send("w_engine", t, t % 2, 0);
+  await until(() => synths.every((t) => name(find(B.model.tracks[t].devices, "src")) !== "PLUCK"), 8000);
+  for (let i = 0; i < 100; i++) { a = await about(); if (a.waiting === 0 && a.states === a0.states) break; await sleep(30); }
+  ok("swapped back to SUB and FM, nothing waits and nothing is left over", a.waiting === 0 && a.states === a0.states, a.states + " devices hold state");
 }
 // a project's sounds on the unit: stored in the project's folder, handed out for an export, cleaned
 {

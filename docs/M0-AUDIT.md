@@ -1495,9 +1495,31 @@ track with no memory yet for its instrument is silent until it comes.
 - Cost on this machine, scaled: SUB, FM and PLUCK cost what they did.
 - **In the browser**, silent: the bass's clip launched, its pictures following the playing voice; no error.
 
+**Checked on the Move** (30 November 2026 by the Move's clock; silent, nobody at the unit; only its own software
+was running before, and it is running again; its project put back, byte for byte)
+
+- `make move-check`: 26 checks, none failing, run four times over two starts. The two new ones: every synth on
+  the unit swapped for a string at once while a scene played, each with its memory 83 to 128 ms after the first
+  command and the sound going on; swapped back, nothing waits and nothing is left over.
+- **Nothing was late while it played**: 205 seconds in the last start, through both uploads, the flood, the
+  project opened, twelve large effects and the instruments swapped. The engine's longest block in that time was
+  1290 microseconds of 2902.
+- **The heaviest scene costs what it did.** `fd-bench everything` on the unit, the engine before this change and
+  after, turn about, five times each: the middle block 787 microseconds before and 790 after on average (771 to
+  802, and 775 to 798); the 99th percentile 1448 before and 1490 after (1424 to 1480, and 1442 to 1571). Blocks
+  of several milliseconds turned up once or twice in both, old engine and new: the benchmark is an ordinary
+  process, put aside by a busy machine.
+- **One late transfer at every start, found and explained.** This build counts one late transfer in its first
+  ten seconds, with nothing connected, where earlier builds counted none. I added three readings to the Move's
+  test line to find it (`blk`, the longest the engine took over one block; `lateblk`, how many blocks had been
+  made when a transfer was last late; `lategap`, how long that gap was). It is the gap between the audio thread's
+  first and second transfers: 3352 microseconds, where the count begins at 3302. That is before the thread has
+  been given its priority (the helper does that a moment later) and before any sound. The engine's own longest
+  block at that point was 199 microseconds. It is a start-up gap fifty microseconds longer than it was, not a
+  late block of sound. The count is left honest: it still counts it.
+
 **Not checked**
 
-- **On the Move**: it compiles for it; not run there.
 - **By ear.**
 
 **Not done: what the modular format still needs**

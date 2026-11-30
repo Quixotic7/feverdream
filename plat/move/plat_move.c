@@ -67,6 +67,10 @@ static volatile sig_atomic_t g_stop;
 static volatile int g_audio_stop;
 static int g_audio_tid;
 static volatile int g_late;
+/* for finding why a transfer was late: the longest the engine took to make one block, how many blocks had been made
+ * when a transfer was last late and how long the gap was, and how long the engine took in the block before it */
+static volatile unsigned g_blk_us, g_late_blk, g_late_gap, g_late_made;
+static volatile unsigned g_nblk;
 static volatile int g_test_vol = 100;                   /* percent of the output: 100 unless the test hook is on (below) */
 static volatile int g_peak;                             /* the loudest sample before that, since the state was last written */
 static char g_dir[400];
@@ -223,7 +227,7 @@ static void *audio_main(void *arg)
         memset(g_map + OFF_OUT_MIDI, 0, MIDI_OUT_MAX * 4);
         t = now_us();
         if (last && t - last > 2902u + 400u)            /* a block is 2902 us */
-            late++;
+            late++, g_late_blk = g_nblk, g_late_gap = (unsigned)(t - last);
         last = t;
         if (t - report > 10000000u) {
             if (late)
@@ -246,8 +250,14 @@ static void *audio_main(void *arg)
         memset(in, 0, MIDI_IN_MAX * 8);                 /* the mailbox keeps its events until overwritten: its only reader clears it */
         {
             const uint64_t a = now_us();
+            unsigned took;
             fd_audio(buf, FRAMES);
-            busy += now_us() - a;
+            took = (unsigned)(now_us() - a);
+            busy += took;
+            g_nblk++;
+            g_late_made = g_late_blk + 1 == g_nblk ? took : g_late_made;      /* (the block made just after the late gap) */
+            if (took > g_blk_us)
+                g_blk_us = took;
             if (++nblocks == 344)
                 g_load = (float)((double)busy / (344.0 * 2902.0)), busy = 0, nblocks = 0;
         }
@@ -369,7 +379,7 @@ static void test_poll(uint32_t ms, int late)
             const unsigned now_worst = fd_cross_worst();
             if (now_worst > cross)
                 cross = now_worst;
-            fprintf(f, "ms=%u late=%d cross=%u vol=%d peak=%d %s\n", (unsigned)ms, late, cross, g_test_vol, g_peak, line);
+            fprintf(f, "ms=%u late=%d cross=%u blk=%u lateblk=%u lategap=%u vol=%d peak=%d %s\n", (unsigned)ms, late, cross, g_blk_us, g_late_blk, g_late_gap, g_test_vol, g_peak, line);
             g_peak = 0;
             fclose(f);
             rename("/dev/shm/fd-state.tmp", "/dev/shm/fd-state");
