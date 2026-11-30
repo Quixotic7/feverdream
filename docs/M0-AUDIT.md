@@ -2902,4 +2902,13 @@ and is put back by loading it again. Giving a pad's device a step of undo is eng
 Checked on the desk: `tests/pads.txt`, 46 expectations (the page reached, each knob's value and words, the lit
 knobs, another pad's own routing, a lock of the level and none of a send, the way in held to the effects there
 are, the list and both swaps, the routing kept through them). `make check`: 357 ok, the recordings unchanged.
-The Move's package builds. `web/move-check.mjs` gains a check, its 57th. **Not checked: on the unit.**
+The Move's package builds. `web/move-check.mjs` gains a check, its 57th.
+
+**On the Move** (1 December 2026, silent, `scripts/deploy.sh --test 0`): 57 of 57. The new one, with the unit's
+own controls through the test hook: on track 1, a kit, a press and the wheel reach the third page of the sound;
+knob 3 takes pad 1's send to return A from 0.000 to 0.020 and back; a page beside it is sent two small changes
+and no whole project; no transfer is late for it. Over the whole run one transfer was late, counted before the
+first check that watches for them began, as at each start; the longest block was 1227 microseconds of 2902. The
+unit was put back as it was: its project byte for byte, the test's sounds and devices taken away by name, its
+own software running, Schwung's three files unchanged. **Not checked: by ear or by hand on the unit, and what
+the two new pictures look like on its screen.**
