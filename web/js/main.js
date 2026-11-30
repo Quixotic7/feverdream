@@ -10,10 +10,12 @@ import { catalogFrom, find, locksOf, params, soundName } from "./devices.js";
 import { RemotePort, findEngine } from "./remote.js";
 
 let W = 640, H = 400, FW = 640, OX = 0;     // H and the full width in dots; W is the width of the part being drawn, which starts OX from the left
-// The look: a dark page, soft white type, thin lines, and a bright colour for each track and each kind of thing.
-const INK = "#eef1ff", PAPER = "#0b0d1e", REC = "#ff4d5e", LINE = "#262b49", GREY = "#454c7a", DIM = "#8f98c6";
-const PAL = ["#ff5d4d", "#ffa62b", "#8be04e", "#2fd5f2", "#b68cff", "#ff62b4", "#ffd52e", "#5a9dff"];
-const ACC = { top: "#ff8a1f", browser: "#ff4fd8", dev: "#2fd5f2", clip: "#ffa62b", fx: "#ff62b4", mix: "#b68cff", ok: "#4ee07a", warn: "#ffd52e" };
+// The look (docs/DESIGN-LOOK.md): flat blocks of colour on dark panels. Every panel has an edge, a round corner and
+// its name top left; a picture sits in a darker well; a thing that is off is a dark block, one that is on is a block
+// of its track's colour, and white says now: the playhead, the chosen thing, what is under the pointer.
+const INK = "#eae6d4", PAPER = "#0f1219", PANEL = "#1a1e2a", WELL = "#0b0d13", OFF = "#2c3242", REC = "#ef4b3f", LINE = "#2c3242", GREY = "#3a4256", DIM = "#9aa1b5";
+const PAL = ["#f07a28", "#f2d22e", "#4bd26b", "#2cc6d2", "#4c8df6", "#9b7bff", "#f25fa7", "#a8d24b"];
+const ACC = { top: "#f07a28", browser: "#2cc6d2", dev: "#2cc6d2", clip: "#f2d22e", fx: "#f07a28", mix: "#4bd26b", ok: "#4bd26b", warn: "#f2d22e" };
 let FG = INK;                                           // what a shape is drawn in when it names no colour: a device's own colour while its picture is drawn
 const fades = new Map();
 function fade(c, a) {                                   // a colour sunk towards the page: a of it, the rest page
@@ -79,6 +81,23 @@ function box(x, y, w, h, c = FG) {                     // an outline; one large 
   rect(x + r, y, w - 2 * r, 1, c); rect(x + r, y + h - 1, w - 2 * r, 1, c); rect(x, y + r, 1, h - 2 * r, c); rect(x + w - 1, y + r, 1, h - 2 * r, c);
 }
 function fillr(x, y, w, h, c = FG) { if (w < 5 || h < 5) rect(x, y, w, h, c); else { rect(x + 1, y, w - 2, h, c); rect(x, y + 1, w, h - 2, c); } }      // a filled shape, its corners off
+function slab(x, y, w, h, c = FG) {                    // a filled block with round corners: the shape of a panel
+  if (w < 7 || h < 7) return fillr(x, y, w, h, c);
+  rect(x + 2, y, w - 4, 1, c); rect(x + 1, y + 1, w - 2, 1, c); rect(x, y + 2, w, h - 4, c); rect(x + 1, y + h - 2, w - 2, 1, c); rect(x + 2, y + h - 1, w - 4, 1, c);
+}
+function rim(x, y, w, h, c = FG) {                     // that shape's edge
+  if (w < 7 || h < 7) return box(x, y, w, h, c);
+  rect(x + 2, y, w - 4, 1, c); rect(x + 2, y + h - 1, w - 4, 1, c); rect(x, y + 2, 1, h - 4, c); rect(x + w - 1, y + 2, 1, h - 4, c);
+  rect(x + 1, y + 1, 1, 1, c); rect(x + w - 2, y + 1, 1, 1, c); rect(x + 1, y + h - 2, 1, 1, c); rect(x + w - 2, y + h - 2, 1, 1, c);
+}
+function panel(x, y, w, h, edge = GREY, fill = PANEL) { slab(x, y, w, h, fill); rim(x, y, w, h, edge); }
+function well(x, y, w, h, edge = GREY) { fillr(x, y, w, h, WELL); box(x, y, w, h, edge); }     // where a picture or a readout sits
+// the strip of segments on a panel's name bar: lit, left to right, by how loud the sound passing is
+function chip(x, y, v) {
+  const lit = Math.round(Math.max(0, Math.min(1, v)) * 6);
+  fillr(x, y, 21, 9, WELL); box(x, y, 21, 9, GREY);
+  for (let i = 0; i < 6; i++) rect(x + 2 + i * 3, y + 2, 2, 5, i < lit ? [ACC.top, ACC.top, ACC.warn, ACC.warn, ACC.dev, ACC.dev][i] : OFF);
+}
 // small pictures, seven dots square: what kind of thing a row or a track is
 const ICONS = {
   wave: ["..#....", ".#.#...", ".#.#...", "#...#.#", "....#.#", "....#.#", ".....#."], keys: ["#######", "#.#.#.#", "#.#.#.#", "#.#.#.#", "#.....#", "#.#.#.#", "#######"],
@@ -91,9 +110,9 @@ function icon(x, y, name, c = FG) { const b = ICONS[name]; if (b) for (let j = 0
 // a meter: lit from one end, green, then yellow, then red at the far end
 function meter(x, y, w, h, v) {
   const up = h > w, n = Math.max(1, Math.floor(((up ? h : w) - 2) / 3)), lit = Math.round(Math.max(0, Math.min(1, v)) * n);
-  box(x, y, w, h, LINE);
+  rect(x, y, w, h, WELL);
   for (let i = 0; i < n; i++) {
-    const f = i / n, c = i >= lit ? LINE : f > 0.86 ? REC : f > 0.62 ? ACC.warn : ACC.ok;
+    const f = i / n, c = i >= lit ? OFF : f > 0.86 ? REC : f > 0.62 ? ACC.warn : ACC.ok;
     if (up) rect(x + 1, y + h - 3 - i * 3, w - 2, 2, c); else rect(x + 1 + i * 3, y + 1, 2, h - 2, c);
   }
 }
@@ -124,16 +143,24 @@ function line(x0, y0, x1, y1, c = FG) {
   }
 }
 function tri(x, y, c = FG) { rect(x, y, 1, 5, c); rect(x + 1, y + 1, 1, 3, c); rect(x + 2, y + 2, 2, 1, c); }
-function knob(x, y, v, c = INK) {                       // a ring: the whole turn dim, the part turned so far in colour, a pointer at the value
-  const hue = c !== INK ? c : FG !== INK ? FG : PAL[sel.t], cx = x + 6.5, cy = y + 6.5;
-  v = Math.max(0, Math.min(1, v));
-  for (let d = -135; d <= 135; d += 7.5) {
-    const a = d * Math.PI / 180, on = (d + 135) / 270 <= v + 0.001;
-    rect(Math.round(cx + 6 * Math.sin(a) - 0.5), Math.round(cy - 6 * Math.cos(a) - 0.5), 1, 1, on ? hue : GREY);
-    if (on) rect(Math.round(cx + 5 * Math.sin(a) - 0.5), Math.round(cy - 5 * Math.cos(a) - 0.5), 1, 1, hue);
+const knobs = new Map();                                // a knob at each of its 55 positions in each colour, drawn once
+function knob(x, y, v, c = INK) {                       // a dark body in a thick ring: the ring fills with colour as far as it is turned, and a pointer shows where
+  const hue = c !== INK ? c : FG !== INK ? FG : PAL[sel.t], q = Math.round(Math.max(0, Math.min(1, v)) * 54), key = hue + (c === INK ? "i" : "h") + q;
+  let a = knobs.get(key);
+  if (!a) {
+    a = document.createElement("canvas"); a.width = a.height = 13;
+    const k = a.getContext("2d"), put = (px, py, col) => { k.fillStyle = col; k.fillRect(px, py, 1, 1); };
+    for (let py = 0; py < 13; py++) for (let px = 0; px < 13; px++) {
+      const dx = px - 6, dy = py - 6, d = Math.hypot(dx, dy), deg = Math.atan2(dx, -dy) * 180 / Math.PI;      // 0 at the top, clockwise
+      if (d > 6.6) continue;
+      if (d < 4.4) put(px, py, OFF);
+      else if (deg >= -140 && deg <= 140) put(px, py, (deg + 135) / 270 <= q / 54 + 0.02 && q > 0 ? hue : GREY);     // the gap at the bottom is the ends of its turn
+    }
+    const ang = (-135 + 270 * q / 54) * Math.PI / 180;
+    for (let r = 1; r <= 4; r++) put(Math.round(6 + r * Math.sin(ang)), Math.round(6 - r * Math.cos(ang)), c === INK ? INK : hue);
+    knobs.set(key, a);
   }
-  const a = (-135 + 270 * v) * Math.PI / 180;
-  line(cx - 0.5 + 1.5 * Math.sin(a), cy - 0.5 - 1.5 * Math.cos(a), cx - 0.5 + 4 * Math.sin(a), cy - 0.5 - 4 * Math.cos(a), c === INK ? INK : hue);
+  g.drawImage(a, x, y);
 }
 
 // ---------------------------------------------------------------- controls
@@ -148,9 +175,10 @@ function hit(x, y, w, h, o) {
   return mx >= x && mx < x + w && mouse.y >= y && mouse.y < y + h;
 }
 function button(x, y, w, h, label, on, o, c = INK) {
-  const over = hit(x, y, w, h, o), hue = c === INK ? ACC.top : c;
-  if (on) fillr(x, y, w, h, hue); else box(x, y, w, h, over ? hue : GREY);
-  if (typeof label === "function") label(on ? PAPER : over ? hue : INK); else text(x + ((w - tw(label)) >> 1), y + ((h - 7) >> 1), label, on ? PAPER : over ? hue : INK);
+  const over = hit(x, y, w, h, o), hue = c === INK ? ACC.top : c, ink = on ? PAPER : c === INK ? INK : hue;
+  fillr(x, y, w, h, on ? hue : OFF);
+  if (over) box(x, y, w, h, INK);
+  if (typeof label === "function") label(ink); else text(x + ((w - tw(label)) >> 1), y + ((h - 7) >> 1), label, ink);
   return over;
 }
 // commands that change nothing worth keeping: playing, choosing, listening
@@ -494,14 +522,14 @@ function viewMenu(x) {
 function drawTop() {
   const s = S.state, playing = s[0] > 0, rec = (s[8] & 2) > 0, c = PAL[sel.t];
   [5, 11, 7, 13, 9].forEach((hh, i) => rect(3 + i * 2, 11 - (hh >> 1), 1, hh, ACC.top));     // the mark: a burst of sound
-  text(15, 8, "FEVERDREAM");
+  text(15, 8, "FEVER"); text(45, 8, "DREAM", ACC.top);
   [["FILE", fileMenu], ["EDIT", editMenu], ["VIEW", viewMenu]].forEach(([nm, open], i) => {
     const x = 76 + i * 30, over = hit(x, 5, 29, 13, { tip: nm + " menu", click: () => open(x) });
-    if (over) box(x, 5, 29, 13, c);
-    text(x + 3, 8, nm, over ? c : INK);
+    if (over) fillr(x, 5, 29, 13, OFF);
+    text(x + 3, 8, nm, over ? INK : DIM);
   });
   dith(167, 5, 1, 13, "hl");
-  button(172, 5, 18, 13, (cc) => tri(179, 9, playing ? cc : ACC.top), playing, { tip: "Play. Space", click: () => send("w_play", 1) });
+  button(172, 5, 18, 13, (cc) => tri(179, 9, cc), playing, { tip: "Play. Space", click: () => send("w_play", 1) }, ACC.ok);
   button(192, 5, 18, 13, (cc) => rect(198, 9, 5, 5, cc), false, { tip: arrange && !playing ? "Back to bar 1" : "Stop. Space", click: () => { if (arrange && !playing) send("w_arrseek", 0); else send("w_play", 0); } });
   button(212, 5, 18, 13, (cc) => { rect(219, 9, 3, 5, rec ? PAPER : REC); rect(218, 10, 5, 3, rec ? PAPER : REC); }, rec,
     { tip: rec ? "Recording: what you play on the keys is written into the chosen track's playing clip. Click to stop recording" : "Record: write what you play on the keys into the chosen track's playing clip", click: () => send("w_rec", rec ? 0 : 1) }, REC);
@@ -525,7 +553,7 @@ function drawTop() {
       { label: "THE MOVE: NOT YET", tip: "Linking a Move comes after the web version", pick: () => say("NO MOVE IS LINKED. THAT COMES AFTER THE WEB VERSION.") }]) });
   hit(xc - 20, 5, 46, 13, { tip: "The audio thread is busy " + Math.round(cpu * 100) + " percent of the time. " + s[6] + (s[6] === 1 ? " voice sounds" : " voices sound") });
   text(xc - 20, 8, "CPU", DIM);
-  box(xc, 7, 24, 9); dith(xc + 1, 8, Math.round(cpu * 22), 7, "d50", cpu > 0.8 ? REC : INK);
+  well(xc, 7, 24, 9); for (let i = 0; i < 7; i++) rect(xc + 2 + i * 3, 9, 2, 5, i < Math.round(cpu * 7) ? (cpu > 0.8 ? REC : ACC.ok) : OFF);
   ["SESSION", "ARRANGE"].forEach((nm, i) => button(xs + i * 47, 5, 46, 13, nm, arrange === !!i, { tip: arrange === !!i ? nm + " view is shown" : i ? "The arrange view: the clips along a timeline, which then plays" : "The session view: clips to launch by hand",
     click: () => setArrange(!!i) }, ACC.top));
   if (s[8] & 8) { rect(xs + 47 + 39, 7, 3, 5, REC); rect(xs + 47 + 38, 8, 5, 3, REC); }      // the session is being written into the arrangement
@@ -572,11 +600,10 @@ function drawSession() {
   for (let t = 0; t < 8; t++) {
     const x = t * CW, T = tr(t), c = PAL[t], isSel = t === sel.t, name = names[t] || "";
     hit(x, SY, CW, HEAD, { tip: "Track " + (t + 1) + " " + name + ". Double-click to rename it", click: () => select(t, T.clip >= 0 ? T.clip : sel.t === t ? sel.c : 0), dbl: () => rename(t, Math.min(t * CW, W - 88), SY) });
-    fillr(x + 1, SY + 1, CW - 3, HEAD - 2, isSel ? c : fade(c, 0.72));      // a track's header is its colour; the chosen one is brightest, with a line round it
-    if (isSel) box(x, SY, CW - 1, HEAD, INK);
-    text(x + 4, SY + 3, t + 1, PAPER);
-    text(x + 14, SY + 3, name.slice(0, Math.floor((CW - (CW >= 70 ? 30 : 18)) / 6)), PAPER);
-    if (CW >= 70) icon(x + CW - 13, SY + 3, T.type === 2 ? "grid" : T.type === 1 ? "bars" : T.engine === 1 ? "keys" : "wave", PAPER);
+    fillr(x + 1, SY + 1, CW - 3, HEAD - 2, isSel ? c : OFF);      // a track's header: a block of its colour when it is the chosen one, else a dark block with its name in its colour
+    text(x + 4, SY + 3, t + 1, isSel ? PAPER : c);
+    text(x + 14, SY + 3, name.slice(0, Math.floor((CW - (CW >= 70 ? 30 : 18)) / 6)), isSel ? PAPER : c);
+    if (CW >= 70) icon(x + CW - 13, SY + 3, T.type === 2 ? "grid" : T.type === 1 ? "bars" : T.engine === 1 ? "keys" : "wave", isSel ? PAPER : c);
     rect(x + CW - 1, SY + HEAD, 1, TABY - SY - HEAD, LINE);
     for (let k = 0; k < NROW; k++) {
       const y = SY + HEAD + k * ROW, used = T.used >> k & 1, on = T.clip === k, cue = T.queued === k, me = isSel && sel.c === k, lit = on || (cue && blink);
@@ -584,23 +611,20 @@ function drawSession() {
       const over = hit(x + 1, y, CW - 3, ROW - 1, { tip: used ? "Clip " + (k + 1) + " of " + name + (me ? ", chosen. Double-click for its notes" : ". Click to choose it; double-click for its notes")
         : "Empty slot" + (me ? ", chosen. Double-click to write notes in it" : ". Click to choose it; double-click to write notes in it"), click: () => select(t, k), dbl: () => { select(t, k); ui.tab = 1; } });
       if (used) {
-        const bw = Math.min(ROW + 1, 18), ink = lit ? PAPER : INK;
-        if (lit) fillr(x + 2, y + 1, CW - 5, ROW - 2, c); else box(x + 2, y + 1, CW - 5, ROW - 2, over ? c : fade(c, 0.5));
+        const bw = Math.min(ROW + 1, 18);
+        const ink = PAPER;                                // a clip is a block of its track's colour: bright while it plays, sunk while it waits
+        fillr(x + 2, y + 1, CW - 5, ROW - 2, lit ? c : fade(c, over ? 0.85 : 0.68));
         const ob = hit(x + 2, y + 1, bw, ROW - 2, { tip: on ? "Stop " + name + ": clip " + (k + 1) + " is playing" : "Play clip " + (k + 1) + " of " + name,
           click: () => { if (on) send("w_launch", t, -1); else { select(t, k); send("w_launch", t, k); } } });
-        if (ob) rect(x + 3, y + 2, bw - 1, ROW - 4, lit ? PAPER : c);
-        const ic = ob ? (lit ? c : PAPER) : lit ? PAPER : c, ix = x + 2 + ((bw - 4) >> 1), iy = y + ((ROW - 5) >> 1);
+        if (ob) rect(x + 3, y + 2, bw - 1, ROW - 4, PAPER);
+        const ic = ob ? c : PAPER, ix = x + 2 + ((bw - 4) >> 1), iy = y + ((ROW - 5) >> 1);
         if (on) rect(ix, iy, 5, 5, ic); else tri(ix, iy, ic);
-        if (lit) rect(x + 2 + bw, y + 2, 1, ROW - 4, fade(c, 0.6));
-        if (CW >= 86) for (let i = 0; i < 9; i++) rect(x + CW - 14 + (i % 3) * 3, y + ((ROW - 8) >> 1) + ((i / 3) | 0) * 3, 2, 2, lit ? PAPER : fade(c, 0.8));     // a clip of steps
+        if (CW >= 86) for (let i = 0; i < 9; i++) rect(x + CW - 14 + (i % 3) * 3, y + ((ROW - 8) >> 1) + ((i / 3) | 0) * 3, 2, 2, fade(PAPER, 0.45));     // a clip of steps
         const cn = cnames[t] && cnames[t][k];
         text(x + bw + 7, y + ty, String(cn ? cn : CW >= 66 ? "CLIP " + (k + 1) : k + 1).slice(0, Math.floor((CW - bw - 10 - (CW >= 86 ? 14 : 0)) / 6)), ink);
-      } else if (over) box(x + 2, y + 1, CW - 5, ROW - 2, c);
-      else text(x + ((CW - 6) >> 1), y + ty, "+", GREY);
-      if (me) {                                         // the chosen clip: a second line inside its edge
-        if (!lit) box(x + 2, y + 1, CW - 5, ROW - 2, c);
-        box(x + 3, y + 2, CW - 7, ROW - 4, lit ? PAPER : c);
-      }
+      } else { fillr(x + 2, y + 1, CW - 5, ROW - 2, over ? GREY : OFF); if (over) text(x + ((CW - 6) >> 1), y + ty, "+", INK); }      // an empty slot: a dark block
+      if (on && used) box(x + 2, y + 1, CW - 5, ROW - 2, INK);       // playing: a white edge
+      if (me) { box(x + 1, y, CW - 3, ROW, INK); box(x + 2, y + 1, CW - 5, ROW - 2, INK); }      // the chosen clip: a white edge two dots thick
     }
     rect(x, MIXY, CW, 1, LINE);
     if (tall) {                                         // room for a meter that stands up and a fader beside it
@@ -608,8 +632,8 @@ function drawSession() {
       meter(x + 4, fy, 8, fh, T.meter * 1.4);
       const overF = hit(fx0, fy, 20, fh, { tip: "Level of " + name + " " + lv + ". Drag up or down", start: () => T.level,
         drag: (d, v0) => send("w_set", t, 3, 0, Math.max(0, Math.min(1, v0 - d.dy / (fh - 4)))) });
-      rect(fx0 + 9, fy, 1, fh, GREY);
-      fillr(fx0 + 3, fy + fh - 5 - Math.round(T.level * (fh - 5)), 13, 5, overF ? INK : c);
+      rect(fx0 + 8, fy, 3, fh, WELL);                    // a fader: a light cap in a dark slot
+      fillr(fx0 + 3, fy + fh - 5 - Math.round(T.level * (fh - 5)), 13, 5, overF ? c : INK);
       const rx = x + 40, rw = CW - 44;                  // beside the fader: the three sends, the pan, the level in dB
       if (rw >= 22) {
         const row = (i, label, v, tip, id, mid) => {
@@ -617,9 +641,9 @@ function drawSession() {
           if (yy + 9 > fy + fh) return;
           const ob = hit(rx, yy, rw, 9, { tip: tip + ". Drag left or right", start: () => v, drag: (d, v0) => send("w_set", t, 3, id, Math.max(0, Math.min(1, v0 + d.dx / bw))) });
           text(rx, yy + 1, label, ob ? c : DIM);
-          box(rx + 8, yy + 1, bw, 7, ob ? c : GREY);
+          rect(rx + 8, yy + 1, bw, 7, ob ? GREY : WELL);
           if (mid) { rect(rx + 8 + (bw >> 1), yy + 2, 1, 5, GREY); rect(rx + 9 + Math.round(v * (bw - 4)), yy + 2, 2, 5, c); }
-          else dith(rx + 9, yy + 2, Math.round(v * (bw - 2)), 5, "d50", c);
+          else rect(rx + 9, yy + 2, Math.round(v * (bw - 2)), 5, c);
         };
         const pn = Math.round((T.pan - 0.5) * 200), db = T.level > 0.002 ? (40 * Math.log10(T.level * 1.25)).toFixed(1) : "-INF";
         row(0, "D", T.sends[0], name + " to the delay: " + Math.round(T.sends[0] * 100) + " percent", 2);
@@ -646,16 +670,16 @@ function drawSession() {
   for (let k = 0; k < NROW; k++) {
     const y = SY + HEAD + k * ROW;
     const over = hit(x + 1, y, W - x - 2, ROW - 1, { tip: "Launch scene " + (k + 1) + (snames[k] ? ", " + snames[k] : "") + ". Edit has a way to name it", click: () => send("w_scene", k) });
-    if (over) box(x + 2, y + 1, W - x - 4, ROW - 2, ACC.top);
-    tri(x + 8, y + ((ROW - 5) >> 1), over ? ACC.top : DIM); text(x + 16, y + ty, String(snames[k] || k + 1).slice(0, Math.floor((W - x - 18) / 6)), over ? ACC.top : INK);
+    fillr(x + 2, y + 1, W - x - 4, ROW - 2, over ? GREY : OFF);
+    tri(x + 8, y + ((ROW - 5) >> 1), over ? ACC.ok : DIM); text(x + 16, y + ty, String(snames[k] || k + 1).slice(0, Math.floor((W - x - 18) / 6)), snames[k] || over ? INK : DIM);
   }
   rect(x, MIXY, W - x, 1, LINE);
   if (tall) {
     const s = S.state, m = Math.round(Math.min(1, s[5] * 1.4) * (fh - 2)), vol = Math.round(s[7] * 100), fx0 = x + 16;
     meter(x + 4, fy, 8, fh, s[5] * 1.4);
     const overF = hit(fx0, fy, 20, fh, { tip: "Volume " + vol + ". Drag up or down", start: () => s[7], drag: (d, v0) => send("w_master", Math.max(0, Math.min(1, v0 - d.dy / (fh - 4)))) });
-    rect(fx0 + 9, fy, 1, fh, GREY);
-    rect(fx0 + 3, fy + fh - 4 - Math.round(s[7] * (fh - 4)), 13, 4, overF ? PAL[sel.t] : INK);
+    rect(fx0 + 8, fy, 3, fh, WELL);
+    fillr(fx0 + 3, fy + fh - 5 - Math.round(s[7] * (fh - 5)), 13, 5, overF ? PAL[sel.t] : INK);
     text(fx0 + 22, fy + fh - 7, vol);
   } else {
     const vol = Math.round(S.state[7] * 100) + "", mw = W - x - 6 - 28;      // a short mixer: the output's meter, and its volume as a number
@@ -714,7 +738,7 @@ nameIn.addEventListener("blur", () => renameEnd(true));
 // across an empty stretch to lay the track's chosen clip there (its C button chooses which); drag an item to move it
 // and its right edge to change its length; Delete takes the chosen one out. On the ruler a click moves the playhead
 // and a drag sets the loop. While this view is up the timeline plays, not the session's launches.
-const TLW = 108, BWD = 24, APAT = ["d25", "d50", "d75", "hl", "vl", "d12", "d25", "d50"], HEADC = "#ffb000";
+const TLW = 108, BWD = 24, APAT = ["d25", "d50", "d75", "hl", "vl", "d12", "d25", "d50"], HEADC = ACC.clip;
 let arrange = false, arrX = 0, selArr = null, ghost = null, ARH = 20, lastLoop = [0, 4];
 const arrClip = new Array(8).fill(-1);
 function setArrange(on) { arrange = on; selArr = null; if (on && S && (S.state[8] & 8)) send("w_arrrec", 0); send("w_arrmode", on ? 1 : 0); }     // the timeline cannot play and be written at once
@@ -883,11 +907,11 @@ function drawBrowser() {                                // returns its width
     return 14;
   }
   const bw = Math.max(96, Math.min(max, +ui.bw || 150)) & ~1, RH = 10;
+  panel(0, top + 1, bw - 2, bot - top - 2, GREY);       // the browser is a panel like any other
   const oc = hit(1, top + 1, 12, 10, { tip: "Fold the browser away", click: () => { ui.bopen = false; } });
-  box(1, top + 1, 12, 10, oc ? c : GREY); rect(4, top + 5, 6, 1, oc ? c : INK);
-  icon(17, top + 3, "folder", c); text(28, top + 3, "BROWSER", c);
-  rect(0, top + DH, bw - 1, 1, fade(c, 0.4));
-  rect(bw - 1, top, 1, bot - top, fade(c, 0.5));
+  fillr(3, top + 3, 10, 9, oc ? GREY : OFF); rect(5, top + 7, 6, 1, INK);
+  icon(17, top + 4, "folder", c); text(28, top + 4, "BROWSER", INK);
+
   const items = browserItems(), y0 = top + DH + 2, vh = bot - y0 - 2, total = items.length * RH;
   bscroll = Math.max(0, Math.min(Math.max(0, total - vh), bscroll));
   clip = { x: 0, y: y0, w: bw - 1, h: vh };
@@ -939,36 +963,36 @@ function drawMenu() {                                   // a list to choose from
   const c = PAL[sel.t], w = Math.max(tw(menu.title) + 8, ...menu.items.map((i) => tw(i.label) + 20)), h = 14 + menu.items.length * 11;
   const x = Math.max(2, Math.min(FW - w - 2, menu.x)), y = Math.max(SY, Math.min(H - STAT - h - 1, menu.y));
   hit(0, 0, FW, H, { tip: "Click away to shut the list", click: () => { menu = null; } });
-  fillr(x - 1, y - 1, w + 2, h + 2, PAPER); box(x - 1, y - 1, w + 2, h + 2, c); fillr(x, y, w, 11, c); text(x + 4, y + 2, menu.title, PAPER);
+  panel(x - 2, y - 2, w + 4, h + 4, c); fillr(x, y, w, 11, c); text(x + 4, y + 2, menu.title, PAPER);
   menu.items.forEach((it, i) => {
     const iy = y + 12 + i * 11, over = hit(x + 1, iy, w - 2, 11, { tip: it.tip || it.label + (it.on ? ", in use now" : ""), click: () => { menu = null; it.pick(); } });
-    if (over) fillr(x + 1, iy, w - 2, 11, c);
-    if (it.on) rect(x + 5, iy + 3, 5, 5, over ? PAPER : c);
-    text(x + 14, iy + 2, it.label, over ? PAPER : INK);
+    if (over) fillr(x + 1, iy, w - 2, 11, OFF);
+    if (it.on) rect(x + 5, iy + 3, 5, 5, c);
+    text(x + 14, iy + 2, it.label, over || it.on ? INK : DIM);
   });
 }
 function device(x, y, w, h, key, title, body, o = {}) {     // returns its width
   const c = PAL[sel.t], acc = o.acc || ACC.dev, closed = shut[key], on = !o.power || o.power.on, me = seldev === key && !showMaster, edge = me ? acc : fade(acc, 0.5);
   if (closed) {
-    box(x, y, 16, h, edge);
+    panel(x, y, 16, h, me ? acc : GREY);
     button(x + 2, y + 2, 12, 10, "+", false, { tip: "Open " + title, click: () => { shut[key] = false; } }, acc);
-    [...title].forEach((ch, i) => text(x + 5, y + 18 + i * 9, ch, on ? acc : GREY));
+    [...title].forEach((ch, i) => text(x + 5, y + 18 + i * 9, ch, on ? INK : DIM));
     return 16;
   }
-  box(x, y, w, h, edge);
-  if (me) box(x + 1, y + 1, w - 2, h - 2, fade(acc, 0.35));
-  rect(x + 1, y + DH, w - 2, 1, fade(acc, me ? 0.6 : 0.3));
+  panel(x, y, w, h, me ? acc : GREY);                   // every device is a panel; the chosen one's edge is its colour, twice
+  if (me) rim(x + 1, y + 1, w - 2, h - 2, acc);
   const grab = o.slot == null ? {} : { drag: () => { seldev = key; carry = { label: title, move: o.slot }; }, end: () => { carry = null; }, drop: () => moveDevice(o.slot) };
   hit(x + 14, y, w - 14, DH, { tip: title + (on ? "" : ", switched off") + (o.slot == null ? ". Click to choose it" : ". Click to choose it; drag it along the chain to move it; Delete takes it out"), click: () => { seldev = key; selArr = null; }, ...grab });
   const of = hit(x + 2, y + 1, 11, 10, { tip: "Fold " + title + " away", click: () => { shut[key] = true; } });
-  box(x + 2, y + 1, 11, 10, of ? acc : GREY); rect(x + 5, y + 5, 5, 1, of ? acc : INK);
-  icon(x + 17, y + 2, key === "seq" ? "steps" : key === "rack" ? "grid" : key === "mix" ? "bars" : key === "sound" ? (title.startsWith("PAD") ? "drum" : title.startsWith("SAMPLER") ? "bars" : title.startsWith("FM") ? "keys" : "wave") : "fx", on ? acc : GREY);
-  text(x + 28, y + 3, title.replace("  ", " > ") + (on ? "" : "  OFF"), on ? acc : GREY);
-  let xr = x + w - 2;
+  fillr(x + 3, y + 2, 10, 9, of ? GREY : OFF); rect(x + 5, y + 6, 6, 1, INK);
+  icon(x + 17, y + 3, key === "seq" ? "steps" : key === "rack" ? "grid" : key === "mix" ? "bars" : key === "sound" ? (title.startsWith("PAD") ? "drum" : title.startsWith("SAMPLER") ? "bars" : title.startsWith("FM") ? "keys" : "wave") : "fx", on ? acc : GREY);
+  text(x + 28, y + 3, title.replace("  ", " > ") + (on ? "" : "  OFF"), on ? INK : DIM);
+  let xr = x + w - 3;
+  if (w >= 112 + tw(title)) { xr -= 21; chip(xr, y + 2, on ? (showMaster ? S.state[5] * 1.4 : level()) : 0); xr -= 3; }     // the sound passing, when there is room beside the name
   if (o.power) {
     xr -= 12;
     const ov = hit(xr, y + 1, 12, 10, { tip: title + (on ? " is on. Click to switch it off" : " is off. Click to switch it on"), click: () => o.power.set(!on) });
-    powerIcon(xr + 3, y + 2, ov ? INK : on ? acc : GREY);
+    powerIcon(xr + 3, y + 2, ov ? INK : on ? ACC.ok : DIM);
     xr -= 2;
   }
   if (o.swap) {
@@ -986,7 +1010,7 @@ function device(x, y, w, h, key, title, body, o = {}) {     // returns its width
 }
 // the corner of the browser when it has room to spare: a low sun over a ridge and a plain
 function sunset(x, y, w, h) {
-  const cx = x + (w >> 1), r = Math.min(26, (w >> 1) - 6), hy = y + h - 22, cols = ["#ffd52e", "#ffb02e", "#ff8a3d", "#ff5f6e", "#ff4fb0", "#d94fe0"];
+  const cx = x + (w >> 1), r = Math.min(26, (w >> 1) - 6), hy = y + h - 22, cols = ["#f2d22e", "#f2b82c", "#f19a2a", "#f07a28", "#ef6233", "#ef4b3f"];
   for (let j = -r; j <= 0; j++) {                       // the sun: bands of colour, cut by the sky lower down
     const half = Math.round(Math.sqrt(r * r - j * j)), k = (j + r) / r;
     if (k > 0.45 && Math.floor((j + r) / 3) % 2 === 1 && k > 0.6) continue;
@@ -994,8 +1018,8 @@ function sunset(x, y, w, h) {
   }
   for (let i = 0; i < w; i++) {                         // the ridge
     const u = i / w, m = Math.round(9 * Math.abs(Math.sin(u * 9)) * (0.4 + 0.6 * Math.abs(Math.sin(u * 3.1 + 1))) + 2);
-    rect(x + i, hy - m, 1, m, "#241a4a");
-    rect(x + i, hy - m, 1, 1, "#6b4fd0");
+    rect(x + i, hy - m, 1, m, OFF);
+    rect(x + i, hy - m, 1, 1, GREY);
   }
   rect(x, hy, w, 1, ACC.browser);
   for (let k = 1; k < 5; k++) rect(x, hy + k * k + 1, w, 1, fade(ACC.browser, 0.75 - k * 0.12));      // the plain: lines closing on the horizon
@@ -1032,8 +1056,8 @@ function knobCell(dv, p, x, y, label, cw = 38) {
 function fader(dv, p, x, y, label) {
   if (!p) return;
   const over = turn(dv, p, x, y, 28, 58, p.label);
-  rect(x + 13, y, 1, 36);
-  rect(x + 10, y + 33 - Math.round(p.v * 33), 8, 3, over ? INK : PAL[sel.t]);
+  rect(x + 12, y, 3, 36, WELL);
+  fillr(x + 9, y + 32 - Math.round(p.v * 32), 9, 4, over ? PAL[sel.t] : INK);
   text(x + 12, y + 40, label);
   const v = p.text.split(" ")[0].slice(0, 4);
   text(x + ((28 - tw(v)) >> 1), y + 49, v);
@@ -1108,7 +1132,7 @@ function envPic(x, y, w, h, a, d, s, r, lv, dv, ps) {           // an envelope; 
 let DACC = INK;
 function section(x, y, w, title, col, h = 132) {
   FG = col || DACC;
-  box(x - 3, y - 3, w + 6, h + 4, fade(FG, 0.38));
+  fillr(x - 3, y - 3, w + 6, h + 4, fade(PAPER, 0.55)); box(x - 3, y - 3, w + 6, h + 4, fade(FG, 0.45));
   text(x, y, title, FG);
 }
 // a filter's response at u (0..1 across ten octaves) as a height 0..1
@@ -1477,9 +1501,8 @@ function drawSteps(x, y0, kit) {
       for (let s = 0; s < 16; s++) {
         const sx = x + 54 + s * CS, on = S.rows[r * 16 + s], dead = s >= LL, play = lp;
         const o2 = !dead && hit(sx, ry, CS - 1, CS - 1, { tip: name + " step " + (s + 1) + (on ? ", on" : ", off"), click: () => send("w_toggle", sel.t, sel.c, s, 36 + r) });
-        if (dead) dith(sx, ry, CS - 1, CS - 1, "d12");
-        else if (on) fillr(sx, ry, CS - 1, CS - 1, s === play ? INK : c);
-        else box(sx, ry, CS - 1, CS - 1, o2 ? c : s === play ? INK : s % 4 ? LINE : GREY);
+        if (dead) fillr(sx, ry, CS - 1, CS - 1, WELL);
+        else { fillr(sx, ry, CS - 1, CS - 1, on ? (s === play ? INK : c) : s === play ? DIM : s % 4 ? OFF : GREY); if (o2) box(sx, ry, CS - 1, CS - 1, INK); }
       }
     }
     text(x, y + 8 * CS + 6, "EACH LANE'S LENGTH AND RATE: THE CLIP TAB");
@@ -1489,8 +1512,9 @@ function drawSteps(x, y0, kit) {
     const sx = x + s * CS, o = 4 + s * 4, n = s < len ? S.steps[o] : 0, pitch = S.steps[o + 1], dead = s >= len;
     const over = !dead && hit(sx, y, CS - 1, 60, { tip: "Step " + (s + 1) + (n ? ", " + n + (n > 1 ? " notes" : " note") + ". Click to change it" : ", empty. Click to add the last note played"),
       click: () => send("w_toggle", sel.t, sel.c, s, n ? pitch : lastPitch) });
-    if (dead) { dith(sx, y, CS - 1, 60, "d12"); continue; }
-    box(sx, y, CS - 1, 60, over ? c : s === play ? INK : s % 4 ? LINE : GREY);
+    if (dead) { fillr(sx, y, CS - 1, 60, WELL); continue; }
+    fillr(sx, y, CS - 1, 60, s === play ? GREY : s % 4 ? WELL : fade(GREY, 0.5));       // a column a step: its note stands in it, taller for a higher one
+    if (over) box(sx, y, CS - 1, 60, INK);
     if (n) { const h = Math.max(4, Math.min(56, (pitch - 24) * 1)); rect(sx + 2, y + 58 - h, CS - 5, h, s === play ? INK : c); }
     if (n > 1) rect(sx + 2, y + 2, CS - 5, 2, c);
     text(sx + (s < 9 ? 3 : 0), y + 64, s + 1, s === play ? c : INK);
@@ -1520,11 +1544,11 @@ function drawStrip() {
     const goneWords = gone ? ". " + gone + (gone > 1 ? " are" : " is") + " unresolved: " + (gone > 1 ? "their" : "its") + " device is gone. Undo brings it back" : "";
     const overTab = hit(sx, y + 19, cw - 2, 8, { tip: (me ? "Step " + (s + 1) + " is chosen: knobs lock on it. Click to let go" : "Choose step " + (s + 1) + " to lock knobs on it" + (locks ? ". It has " + locks + (locks > 1 ? " locks" : " lock") : "")) + goneWords,
       click: () => { lockStep = me ? -1 : s; send("w_lockstep", sel.c, lockStep); } });
-    const edge = me || over ? c : s === play ? INK : s % 4 ? LINE : GREY;
-    if (on) fillr(sx, y + 3, cw - 2, 15, s === play ? INK : c); else box(sx, y + 3, cw - 2, 15, edge);
-    text(sx + 3, y + 7, s + 1, on ? PAPER : s % 4 ? GREY : DIM);
-    if (me) rect(sx, y + 20, cw - 2, 7, c);
-    else { box(sx, y + 20, cw - 2, 7, overTab ? c : LINE); if (locks > gone) dith(sx + 1, y + 21, cw - 4, 5, "d50", c); }
+    fillr(sx, y + 3, cw - 2, 15, on ? (s === play ? INK : c) : s === play ? DIM : s % 4 ? OFF : GREY);     // a block a step: its track's colour when on, white as the playhead passes
+    if (me || over) box(sx, y + 3, cw - 2, 15, INK);
+    text(sx + 3, y + 7, s + 1, on || s === play ? PAPER : s % 4 ? DIM : INK);
+    fillr(sx, y + 20, cw - 2, 7, me ? INK : overTab ? GREY : WELL);      // under it, the tab that chooses the step for locking
+    if (locks > gone) { const dx = sx + ((cw - 2) >> 1) - 2; rect(dx + 2, y + 21, 1, 5, me ? PAPER : INK); rect(dx + 1, y + 22, 3, 3, me ? PAPER : INK); rect(dx, y + 23, 5, 1, me ? PAPER : INK); }     // a lock: a white diamond
     if (gone) { rect(sx + cw - 8, y + 21, 5, 5, me ? PAPER : REC); rect(sx + cw - 6, y + 22, 1, 2, me ? c : PAPER); rect(sx + cw - 6, y + 25, 1, 1, me ? c : PAPER); }     // a warning mark: a lock that has lost its device
   }
 }
@@ -1542,17 +1566,17 @@ function drawRack(bx, by, t, cur, ox) {
     const over = hit(x, y, PW - 1, PH - 1, { tip: "Pad " + (l + 1) + ", " + noteName(36 + l) + ": " + name + ", a drum " + (k.src ? "synth" : "sampler") + routed + ". Press to hear it and choose it",
       start: () => { lastPitch = 36 + l; send("w_padsel", t, l); trig = now; send("w_pad", t, 36 + l, 100); return 0; }, drag: () => {}, end: () => send("w_pad", t, 36 + l, 0) });
     padRects.push({ l, x: ox + x, y, w: PW - 1, h: PH - 1 });
-    if (sounding) fillr(x, y, PW - 1, PH - 1, c); else box(x, y, PW - 1, PH - 1, me || over ? c : fade(FG, 0.55));
-    if (me && !sounding) box(x + 1, y + 1, PW - 3, PH - 3, c);
-    const ink = sounding ? PAPER : INK;
+    fillr(x, y, PW - 1, PH - 1, sounding ? INK : me ? c : fade(c, over ? 0.85 : 0.68));      // a pad: a block of the track's colour, bright when chosen, white as it sounds
+    if (me) { box(x, y, PW - 1, PH - 1, INK); box(x + 1, y + 1, PW - 3, PH - 3, INK); }
+    const ink = PAPER;
     const sp = name.indexOf(" ");                       // two words: one a line
     text(x + 3, y + 3, (sp > 0 ? name.slice(0, sp) : name).slice(0, 6), ink);
     if (sp > 0) text(x + 3, y + 11, name.slice(sp + 1).slice(0, 6), ink);
-    text(x + 3, y + PH - 10, k.src ? "SYN" : "SMP", sounding ? PAPER : DIM);
-    if (k.choke) text(x + PW - 9, y + PH - 10, k.choke, sounding ? PAPER : c);                 // its choke group
-    if (k.entry) rect(x + PW - 6, y + 3, 3, 3, sounding ? PAPER : c);                           // it does not take the whole chain
-    if (k.sends) rect(x + PW - 11, y + 3, 3, 3, sounding ? PAPER : DIM);                        // it sends by itself
-    if (carry && drag && drag.moved && (carry.kind === "drum synth" || carry.kind === "sample") && over) box(x - 1, y - 1, PW + 1, PH + 1, c);
+    text(x + 3, y + PH - 10, k.src ? "SYN" : "SMP", fade(PAPER, 0.6));
+    if (k.choke) text(x + PW - 9, y + PH - 10, k.choke, PAPER);                                 // its choke group
+    if (k.entry) rect(x + PW - 7, y + 3, 3, 3, PAPER);                                          // it does not take the whole chain
+    if (k.sends) { rect(x + PW - 12, y + 3, 3, 3, PAPER); rect(x + PW - 11, y + 4, 1, 1, c); }  // it sends by itself
+    if (carry && drag && drag.moved && (carry.kind === "drum synth" || carry.kind === "sample") && over) box(x - 1, y - 1, PW + 1, PH + 1, INK);
   }
   text(bx, by + 4 * PH + 3, "DROP A SOUND ON A PAD", DIM);
 }
@@ -1961,15 +1985,16 @@ function phoneClips(y0, y1) {                           // every track's clips i
       const y = y0 + k * rh, used = T.used >> k & 1, on = T.clip === k, cue = T.queued === k, me = sel.t === t && sel.c === k, lit = on || (cue && blink);
       hit(x, y, cw, rh, { tip: (used ? clipName(t, k) + " of " + (names[t] || "") : "Empty slot") + (me && used ? ", chosen. Tap again to " + (on ? "stop" : "play") + " it" : ". Tap to choose it"),
         click: () => { if (me && used) send("w_launch", t, on ? -1 : k); else select(t, k); } });
-      if (lit) fillr(x + 1, y + 1, cw - 2, rh - 2, c); else if (used) box(x + 1, y + 1, cw - 2, rh - 2, fade(c, 0.6)); else rect(x + (cw >> 1), y + (rh >> 1), 1, 1, GREY);
-      if (me) box(x, y, cw, rh, INK);
-      if (used) text(x + 3, y + 7, String((cnames[t] && cnames[t][k]) || k + 1).slice(0, Math.floor((cw - 4) / 6)), lit ? PAPER : INK);
+      fillr(x + 1, y + 1, cw - 2, rh - 2, used ? (lit ? c : fade(c, 0.68)) : OFF);       // a clip is a block of its track's colour; an empty slot a dark one
+      if (on && used) box(x + 1, y + 1, cw - 2, rh - 2, INK);
+      if (me) { box(x, y, cw, rh, INK); box(x + 1, y + 1, cw - 2, rh - 2, INK); }
+      if (used) text(x + 3, y + 7, String((cnames[t] && cnames[t][k]) || k + 1).slice(0, Math.floor((cw - 4) / 6)), PAPER);
     }
     if (mh < 30) continue;
     meter(x + 2, my, 7, mh, T.meter * 1.4);              // its strip: a meter, a fader, its mute
     const over = hit(x + 10, my, cw - 11, mh, { tip: "Level of " + (names[t] || "") + " " + Math.round(T.level * 100) + ". Drag up or down", start: () => T.level, drag: (d, v0) => send("w_set", t, 3, 0, Math.max(0, Math.min(1, v0 - d.dy / (mh - 5)))) });
-    rect(x + 10 + ((cw - 11) >> 1), my, 1, mh, GREY);
-    fillr(x + 11, my + mh - 5 - Math.round(T.level * (mh - 5)), cw - 13, 5, over ? INK : c);
+    rect(x + 9 + ((cw - 11) >> 1), my, 3, mh, WELL);
+    fillr(x + 11, my + mh - 5 - Math.round(T.level * (mh - 5)), cw - 13, 5, over ? c : INK);
     button(x + 1, y1 - 17, cw - 2, 15, String(t + 1), !T.mute, { tip: (names[t] || "") + (T.mute ? " is muted. Tap to unmute" : " is on. Tap to mute"), click: () => send("w_mute", t, T.mute ? 0 : 1) }, c);
   }
   const x = 8 * cw + 1;
@@ -1977,7 +2002,7 @@ function phoneClips(y0, y1) {                           // every track's clips i
   if (mh < 30) return;
   meter(x + 2, my, 7, mh, S.state[5] * 1.4);
   const ov = hit(x + 10, my, W - x - 11, mh, { tip: "Volume " + Math.round(S.state[7] * 100) + ". Drag up or down", start: () => S.state[7], drag: (d, v0) => send("w_master", Math.max(0, Math.min(1, v0 - d.dy / (mh - 5)))) });
-  rect(x + 10 + ((W - x - 11) >> 1), my, 1, mh, GREY);
+  rect(x + 9 + ((W - x - 11) >> 1), my, 3, mh, WELL);
   fillr(x + 11, my + mh - 5 - Math.round(S.state[7] * (mh - 5)), W - x - 13, 5, ov ? ACC.top : INK);
   button(x, y1 - 17, W - x - 1, 15, (cc) => rect(x + ((W - x - 6) >> 1), y1 - 12, 5, 5, cc), false, { tip: "Stop every clip", click: () => send("w_stopall") });
 }
@@ -1986,10 +2011,10 @@ function phoneSteps(y) {                                // the chosen clip's fir
   if (S.seq[sel.t] === 2) { text(4, y + 14, "TUMBLE PLAYS THIS CLIP'S POLYGON. ITS STEPS REST.", DIM); return; }
   for (let st = 0; st < 16; st++) {
     const x = (st % 8) * cw, yy = y + (st >> 3) * 20, o = 4 + st * 4, dead = st >= len, on = !dead && (isKit ? S.rows[row * 16 + st] : S.steps[o]);
-    if (dead) { dith(x + 1, yy, cw - 2, 18, "d12"); continue; }
+    if (dead) { fillr(x + 1, yy, cw - 2, 18, WELL); continue; }
     hit(x, yy, cw, 20, { tip: "Step " + (st + 1) + (on ? ", on" : ", off") + ". Tap to turn it " + (on ? "off" : "on"), click: () => send("w_toggle", sel.t, sel.c, st, isKit ? 36 + row : S.steps[o] ? S.steps[o + 1] : lastPitch) });
-    if (on) fillr(x + 1, yy, cw - 2, 18, st === play ? INK : c); else box(x + 1, yy, cw - 2, 18, st === play ? INK : st % 4 ? LINE : GREY);
-    text(x + 4, yy + 6, st + 1, on ? PAPER : st % 4 ? GREY : DIM);
+    fillr(x + 1, yy, cw - 2, 18, on ? (st === play ? INK : c) : st === play ? DIM : st % 4 ? OFF : GREY);
+    text(x + 4, yy + 6, st + 1, on || st === play ? PAPER : st % 4 ? DIM : INK);
   }
 }
 function phoneKeys(y, h) {                              // something to play the chosen track with: a kit's pads, or the notes of the key
