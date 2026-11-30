@@ -22,7 +22,7 @@ LIBS := -lm -lpthread $(if $(filter move,$(TARGET)),-lrt -ldl,)
 OBJ := $(addprefix $(B)/,$(notdir $(CORE_SRC:.c=.o) $(PLAT_SRC:.c=.o)))
 vpath %.c core plat/move plat/sim plat/net
 
-.PHONY: sim test move package clean web serve serve-lan web-test golden golden-update golden-wav bench bench-devices bench-move cmd-test seq-test audio-test rec-test route-test dev-test sounds-test check host host-test move-check
+.PHONY: sim test move package clean web serve serve-lan web-test golden golden-update golden-wav bench bench-devices bench-move cmd-test seq-test audio-test rec-test route-test res-test dev-test sounds-test check host host-test move-check
 sim:
 	$(MAKE) TARGET=sim build/sim/fd-sim
 
@@ -71,7 +71,7 @@ web-test: web
 
 # ---- the safety net (docs/M0-AUDIT.md, M0b): the engine as the page runs it, built for this machine and played
 # through the page's own calls. No browser, no sound card.
-ENGINE_SRC := plat/web/web.c core/cmd.c core/view.c core/demo.c core/model.c core/devices.c core/registry.c core/dsp.c core/synths.c core/fx.c core/pool.c core/seq.c core/tumble.c core/store.c core/rec.c
+ENGINE_SRC := plat/web/web.c core/cmd.c core/view.c core/demo.c core/model.c core/devices.c core/registry.c core/dsp.c core/synths.c core/fx.c core/pool.c core/seq.c core/tumble.c core/store.c core/rec.c core/meter.c
 # -ffp-contract=off: no fused multiply-adds, so the same arithmetic gives the same numbers however the compiler
 # arranges the code round it. Without it a change that only moved code could shift a recorded render by a hair.
 TOOL_CC = $(CC) -O2 -ffp-contract=off -std=gnu11 -Wall -Wextra -DFD_NO_FS -Icore -Itools
@@ -115,6 +115,13 @@ build/tools/fd-routetest: tools/routetest.c tools/scenes.h $(ENGINE_SRC) $(wildc
 	$(TOOL_CC) -o $@ tools/routetest.c $(ENGINE_SRC) -lm
 route-test: build/tools/fd-routetest
 	@build/tools/fd-routetest
+
+# what the engine costs: the meter's figures, the project's reckoned cost, the budget's refusals
+build/tools/fd-restest: tools/restest.c tools/scenes.h $(ENGINE_SRC) $(wildcard core/*.h) core/cmd.def
+	@mkdir -p build/tools
+	$(TOOL_CC) -o $@ tools/restest.c $(ENGINE_SRC) -lm
+res-test: build/tools/fd-restest
+	@build/tools/fd-restest
 
 # the sound against its recording: fails when a window's level, peak or zero crossings have moved
 golden: build/tools/fd-golden
@@ -173,4 +180,4 @@ dev-test: build/tools/fd-devtest
 # a project's sounds: pointed at, stored, missing, found, cleaned, exported (docs/M0-AUDIT.md 21)
 sounds-test: web build/tools/fd-host
 	node web/sounds-test.mjs
-check: test web-test golden cmd-test seq-test audio-test rec-test route-test dev-test host-test sounds-test
+check: test web-test golden cmd-test seq-test audio-test rec-test route-test res-test dev-test host-test sounds-test

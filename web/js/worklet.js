@@ -116,7 +116,7 @@ class Feverdream extends AudioWorkletProcessor {
       const state = this.state = new Float32Array(mem, x.w_state(), 176).slice();
       this.port.postMessage({ state, insgr: new Float32Array(mem, x.w_insgr(t), 4).slice(), cpu: this.cpu, lanes: new Uint8Array(mem, x.w_lanes(t, c), 128).slice(),
         tum: new Float32Array(mem, x.w_tumble(t), 50).slice(), scope: new Float32Array(mem, x.w_scope(t), 512).slice(), mscope: new Float32Array(mem, x.w_scope(8), 512).slice(),
-        live: new Float32Array(mem, x.w_live(t, c), 12).slice(), wave: new Uint8Array(mem, x.w_wave(t, c), 132).slice() });
+        live: new Float32Array(mem, x.w_live(t, c), 12).slice(), res: new Float32Array(mem, x.w_res(), 12).slice(), wave: new Uint8Array(mem, x.w_wave(t, c), 132).slice() });
     }
     return true;
   }

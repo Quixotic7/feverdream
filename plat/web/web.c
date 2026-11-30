@@ -248,6 +248,7 @@ EXPORT void w_init(void)
 {
     m_project_init(&P);
     m_demo();
+    rm_reset();
     if (rc_get()->state != RC_IDLE)                     /* an engine begun again in one process (the checks): a recording under way goes with the old one */
         free(rc_take());
     d_init();

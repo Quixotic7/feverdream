@@ -146,6 +146,15 @@ void fd_shutdown(void)
 
 void fd_midi_in(const uint8_t pkt[4]) { ring_push(&g_in, pkt); }
 
+void fd_block_time(unsigned us) { rm_block(us, 2902); }
+void fd_budget(int tenths) { rm_budget(tenths); }
+void fd_res_line(char *out, int cap)
+{
+    const fd_res *q = rm_peek();
+    snprintf(out, (size_t)cap, "p50=%.1f p99=%.1f w10=%.1f wever=%.1f over70=%u over100=%u win=%u vpk=%d mem=%.1f drop=%u cost=%d budget=%d", q->p50 * 100, q->p99 * 100, q->worst * 100,
+             q->worst_ever * 100, (unsigned)q->over70, (unsigned)q->over100, (unsigned)q->windows, q->voices_peak, q->mem_mb, (unsigned)q->dropped, q->cost, q->budget);
+}
+
 /* the notes that go out as MIDI, as the four bytes of a USB-MIDI packet: the kind of message, then its three bytes.
  * The host sets the cable. Called by the thread that makes the sound, which is the only one that touches the queue */
 int fd_midi_out_take(uint8_t out[][4], int max)

@@ -263,6 +263,7 @@ static void *audio_main(void *arg)
             fd_audio_in((const int16_t *)(const void *)(g_map + OFF_IN_AUDIO), FRAMES);     /* the line in or the microphone, for the recorder */
             fd_audio(buf, FRAMES);
             took = (unsigned)(now_us() - a);
+            fd_block_time(took);                        /* for the meter: the middle, the 99th of a hundred and the longest, ten seconds at a time */
             busy += took;
             g_nblk++;
             g_late_made = g_late_blk + 1 == g_nblk ? took : g_late_made;      /* (the block made just after the late gap) */
@@ -389,7 +390,7 @@ static void test_poll(uint32_t ms, int late)
             const unsigned now_worst = fd_cross_worst();
             if (now_worst > cross)
                 cross = now_worst;
-            fprintf(f, "ms=%u late=%d cross=%u blk=%u lateblk=%u lategap=%u vol=%d peak=%d %s\n", (unsigned)ms, late, cross, g_blk_us, g_late_blk, g_late_gap, g_test_vol, g_peak, line);
+            { char res[200]; fd_res_line(res, sizeof res); fprintf(f, "ms=%u late=%d cross=%u blk=%u lateblk=%u lategap=%u vol=%d peak=%d %s %s\n", (unsigned)ms, late, cross, g_blk_us, g_late_blk, g_late_gap, g_test_vol, g_peak, res, line); }
             g_peak = 0;
             fclose(f);
             rename("/dev/shm/fd-state.tmp", "/dev/shm/fd-state");
@@ -451,6 +452,7 @@ int main(int argc, char **argv)
     logf_("feverdream-host: SPI open, data %s", FD_DATA_DIR);
     live_open();
     fd_init(FD_DATA_DIR);
+    fd_budget(700);                                     /* what this machine can play: past 70% of a block, reckoned, a device is refused (docs/M0-AUDIT.md 32) */
     if (mlockall(MCL_CURRENT | MCL_FUTURE) != 0)
         logf_("rt: memory not locked (%s)", strerror(errno));
     if (pthread_create(&audio, NULL, audio_main, NULL) != 0) {

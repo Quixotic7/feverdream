@@ -110,6 +110,16 @@ static void edit(const fd_cmd *k, int t, int c)
     touch_clip(t, c);
 }
 
+/* Room for one more device (docs/M0-AUDIT.md 32)? add: what it would cost past what it takes the place of, in tenths
+ * of a percent of a block on the Move. Always yes on a host that set no budget */
+static int room(int add)
+{
+    const fd_res *q = rm_peek();
+    return q->budget <= 0 || add <= 0 || rm_cost(&P) + add <= q->budget;
+}
+static const char *const NO_ROOM = "More than the Move can play at once: take a device out first";
+static int cls(const fd_devtype *y) { return y ? rm_class_cost(y->cost, 0) : 0; }
+
 static int refuse(fd_reply *r, const char *why)
 {
     r->result = -1;
@@ -305,6 +315,7 @@ int fd_cmd_apply2(const fd_cmd *k, const void *blob, int nblob, fd_prep *prep, f
         if (P.next_id != next)
             g_dirty.project = 1;                        /* the next id to give is the project's own value */
         g_rev++;
+        rm_dirty();                                     /* what the project costs is reckoned again */
         st_mark();                                      /* to be saved, where the platform saves */
     }
     g_busy = 0;
@@ -454,6 +465,8 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         if (ty->category == CAT_INSTRUMENT) {
             if (P.t[t].type != TY_SYNTH)
                 return refuse(r, "A synth's preset goes on a synth track");
+            if (!room(cls(ty) - cls(r_type_engine(P.t[t].engine))))
+                return refuse(r, NO_ROOM);
             u_push_chain("PRESET", t);
             if (ty->kind != P.t[t].engine)
                 d_all_off(t);                           /* another instrument: nothing of the old one is left ringing */
@@ -468,6 +481,8 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         n = m_insert_n(&P.t[t]);
         if ((a < 0 || a >= n) && n >= FD_NINS)
             return refuse(r, "That track has four effects, which is all it holds");
+        if (!room(cls(ty) - (a >= 0 && a < n ? cls(r_type_ins(P.t[t].ins[a])) : 0)))
+            return refuse(r, NO_ROOM);
         u_push_chain("PRESET", t);
         if (a < 0 || a >= n)                            /* past the last effect: one more, of the preset's kind */
             a = m_insert_add(&P.t[t], -1, ty->kind);
@@ -536,6 +551,8 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
             break;
         if (P.ret[1 - bus] == kind)
             return refuse(r, "The other return already holds that one");
+        if (!room(cls(r_type(DT_DELAY + kind)) - cls(r_type(DT_DELAY + P.ret[bus]))))
+            return refuse(r, NO_ROOM);
         P.ret[bus] = (uint8_t)kind, P.id_fx[bus] = 0;   /* another device, with its first values and nothing ringing in it */
         dev_defaults(dev_fx(DV_DELAY + kind), P.fx, FX_NP);
         touch_project();
@@ -655,12 +672,16 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
     case FC_ENGINE:
         if (P.t[t].type != TY_SYNTH)
             return refuse(r, "Only a synth track has engines");
+        if (!room(cls(r_type_engine(k->a)) - cls(r_type_engine(P.t[t].engine))))
+            return refuse(r, NO_ROOM);
         d_all_off(t);
         u_push_chain("INSTRUMENT", t);
         m_engine_set(&P.t[t], k->a, k->b);
         touch_track(t);
         break;
     case FC_INSERT_SET:
+        if (k->b > IN_NONE && !room(cls(r_type_ins(k->b)) - (k->a >= 0 && k->a < m_insert_n(&P.t[t]) ? cls(r_type_ins(P.t[t].ins[k->a])) : 0)))
+            return refuse(r, NO_ROOM);
         u_push_chain("EFFECT", t);
         if (k->b <= IN_NONE)
             m_insert_del(&P.t[t], k->a);
@@ -672,6 +693,8 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         touch_track(t);
         break;
     case FC_INSERT_ADD:
+        if (!room(cls(r_type_ins(k->b))))
+            return refuse(r, NO_ROOM);
         u_push_chain("EFFECT", t);
         r->result = m_insert_add(&P.t[t], k->a, k->b);
         x_insert_reset(t);
@@ -687,6 +710,9 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         const int bit = k->a == 0 ? OFF_SEQ : k->a == 1 ? OFF_SOUND : OFF_INS << (k->a - 2);
         if (k->a < 0 || k->a >= 2 + FD_NINS)
             return refuse(r, "No such device");
+        if (k->b && (P.t[t].off & bit) && k->a >= 1     /* switched on again: it costs again */
+            && !room(k->a == 1 ? (P.t[t].type == TY_SYNTH ? cls(r_type_engine(P.t[t].engine)) : 5) : cls(r_type_ins(P.t[t].ins[k->a - 2]))))
+            return refuse(r, NO_ROOM);
         P.t[t].off = (uint8_t)(k->b ? P.t[t].off & ~bit : P.t[t].off | bit);
         if (!k->b && k->a < 2)
             q_hush(t);                                  /* its notes end, and none it had waiting starts */

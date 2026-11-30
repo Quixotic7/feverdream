@@ -442,6 +442,27 @@ void d_sample_missing(int t, int slot, int on);
 #define FD_NBUILTIN 17
 extern const char *const FD_BUILTIN_NAME[FD_NBUILTIN];
 
+/* what the engine costs (meter.c, docs/M0-AUDIT.md 32): measured block by block, and reckoned from the project */
+typedef struct {
+    float load, p50, p99, worst;        /* shares of a block's time over the last window of ten seconds: the mean, the middle, the 99th of a hundred, the longest */
+    float worst_ever;                   /* the longest since the engine began */
+    uint32_t over70, over100, blocks, windows;      /* blocks past 70% of their time and past all of it, of how many; windows measured */
+    int voices_peak;                    /* the most voices that sounded in the last window */
+    float mem_mb;                       /* the sound the tracks hold, in megabytes */
+    uint32_t dropped;                   /* notes dropped whole: past a track's cap, or past a queue */
+    int cost, budget;                   /* the project reckoned, and the most this host lets it be (0: no limit), in tenths of a percent of a block on the Move */
+} fd_res;
+const fd_res *rm_get(void);                             /* by the thread that makes the sound: the project's cost is reckoned afresh if it changed */
+const fd_res *rm_peek(void);                            /* by any thread: the figures as they stand */
+void rm_block(unsigned us, unsigned block_us);          /* the host, after each block it makes */
+void rm_budget(int tenths);                             /* the host, once: past this a device is refused. The Move's is FD_BUDGET_MOVE */
+int rm_cost(const fd_project *p);
+void rm_dirty(void);                                    /* the project changed: its cost is reckoned afresh when next asked for */
+void rm_reset(void);
+int rm_class_cost(int cls, int pad);                    /* what one device of that cost class adds; a kit's pad a quarter of it */
+#define FD_BUDGET_MOVE 700                              /* 70% of a block: the design's gate for the 99th percentile */
+long d_sample_bytes(void);                              /* the sound every track holds for itself, in bytes */
+
 /* the recorder (rec.c, docs/M0-AUDIT.md 29): sound written into an audio track's clip as it arrives */
 enum { RC_IDLE, RC_WAIT, RC_ON, RC_END, RC_TAIL, RC_DONE };     /* nothing; waiting for its bar; recording; ending at the coming bar; in its clip, its last frames still arriving; whole, to be put away */
 enum { RS_IN, RS_LEFT, RS_RIGHT, RS_MIX, RS_N };                /* the input, both sides as one; its left; its right; the engine's own mix before the master's level */

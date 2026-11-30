@@ -1196,6 +1196,16 @@ int d_sample_settle(int t, int slot, const float *lent, float *copy)
 
 const char *d_sample_name(int t, int slot) { return SAM[t][slot].d ? SAM[t][slot].name : "EMPTY"; }
 int d_sample_frames(int t, int slot) { return SAM[t][slot].n; }
+long d_sample_bytes(void)
+{
+    long n = 0;
+    int t, s;
+    for (t = 0; t < FD_NT; t++)
+        for (s = 0; s < 16; s++)
+            if (SAM[t][s].d && SAM[t][s].own)
+                n += (long)(SAM[t][s].n + 4) * (long)sizeof(float);
+    return n;
+}
 const float *d_sample_data(int t, int slot) { return SAM[t & (FD_NT - 1)][slot & 15].d; }
 double d_sample_secs(int t, int slot) { const sample_t *s = &SAM[t][slot & 15]; return s->d && s->rate > 0 ? (double)s->n / (double)s->rate : 0; }
 

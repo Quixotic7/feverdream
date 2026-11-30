@@ -851,6 +851,32 @@ async function midiOn() {
   } catch { say("MIDI WAS NOT ALLOWED."); }
 }
 
+// The meter (docs/M0-AUDIT.md 32): what the engine costs, measured where the engine can time its blocks, and what the
+// project is reckoned at against what a Move can play. It opens under CPU and shuts on a click anywhere.
+let showRes = false;
+function drawRes() {
+  if (!showRes || !S) return;
+  const r = S.res || new Float32Array(12), cpu = Math.max(0, Math.min(1, S.cpu || 0)), timed = r[2] > 0, pc = (v) => Math.round(v * 100) + " %", cost = r[10] / 10, budget = r[11] / 10;
+  const rows = [
+    ["BUSY", pc(timed ? r[0] : cpu), "The share of each block's time the sound takes, on average"],
+    ["99 OF 100 BLOCKS", timed ? "UNDER " + pc(r[2]) : "NOT TIMED HERE", timed ? "Ninety-nine blocks of a hundred took less than this share of their time, over the last ten seconds. The aim is under 70 percent" : "A browser's own engine cannot time its blocks finely. A Move or a desk host can"],
+    ["LONGEST BLOCK", timed ? pc(r[3]) + ", EVER " + pc(r[4]) : "NOT TIMED HERE", "The longest block of the last ten seconds, and the longest since the engine began"],
+    ["BLOCKS TOO LONG", timed ? String(r[6] | 0) : "-", "Blocks that took longer than they last, since the engine began: each is a click or a gap"],
+    ["VOICES", (S.state[6] | 0) + (r[7] > 0 ? ", MOST " + (r[7] | 0) : ""), "The notes sounding now, and the most that sounded at once lately"],
+    ["SOUND HELD", r[8].toFixed(1) + " MB", "The sound files and recordings the tracks hold in memory"],
+    ["NOTES DROPPED", String(r[9] | 0), "Notes that were not started because a track's cap or a queue was full"],
+    ["THE PROJECT", cost.toFixed(0) + " % OF A MOVE", "What this project's devices are reckoned to cost on a Move, at their dearest: a Move plays up to 70 percent"]];
+  const w = 214, h = 16 + rows.length * 11 + 13, x = Math.max(2, Math.min(FW - w - 2, FW - 250)), y = 22, over70 = cost > 70;
+  hit(0, 0, FW, H, { tip: "Click to shut the meter", click: () => { showRes = false; } });
+  panel(x - 2, y - 2, w + 4, h + 4, ACC.mix); fillr(x, y, w, 11, ACC.mix); text(x + 4, y + 2, "WHAT IT COSTS" + (engine ? " ON " + engineName() : " IN THIS BROWSER"), PAPER);
+  rows.forEach((q, i) => {
+    const ry = y + 13 + i * 11, ov = hit(x + 1, ry, w - 2, 11, { tip: q[2], click: () => { showRes = false; } });
+    if (ov) fillr(x + 1, ry, w - 2, 11, OFF);
+    text(x + 4, ry + 2, q[0], DIM); text(x + w - 4 - tw(q[1]), ry + 2, q[1], i === 7 && over70 ? ACC.warn : i === 3 && r[6] > 0 ? REC : INK);
+  });
+  const note = over70 ? "MORE THAN A MOVE CAN PLAY AT ONCE" : budget > 0 ? "A DEVICE PAST 70 % IS REFUSED HERE" : "NOTHING IS REFUSED HERE";
+  text(x + 4, y + 15 + rows.length * 11, note, over70 ? ACC.warn : DIM);
+}
 // The top bar: the menus, the transport with record, the tempo, where the music is, the key, then the two views,
 // how hard the audio thread is working, and the Move.
 let NOTEN = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"], SCALEN = ["MAJOR", "MINOR"];
@@ -960,8 +986,10 @@ function drawTop() {
   else button(xm, 5, 46, 13, midiN ? "MIDI " + midiN : "MOVE --", midiN > 0, { tip: midiN ? midiN + " MIDI input" + (midiN > 1 ? "s play" : " plays") + " the chosen track" : "The engine is in this browser. Click for MIDI keyboards",
     click: () => openMenu(xm - 60, 22, "PLAYED FROM OUTSIDE", [{ label: "USE MIDI KEYBOARDS", on: midiN > 0, tip: "Let MIDI keyboards plugged into this computer play the chosen track", pick: midiOn },
       { label: "THE MOVE: NOT YET", tip: "Linking a Move comes after the web version", pick: () => say("NO MOVE IS LINKED. THAT COMES AFTER THE WEB VERSION.") }]) });
-  hit(xc - 20, 5, 46, 13, { tip: "The audio thread is busy " + Math.round(cpu * 100) + " percent of the time. " + s[6] + (s[6] === 1 ? " voice sounds" : " voices sound") });
-  text(xc - 20, 8, "CPU", DIM);
+  const rs = S.res || [], dear = rs[10] > 700;         // the project reckoned at more than a Move can play
+  hit(xc - 20, 5, 46, 13, { tip: "The audio thread is busy " + Math.round(cpu * 100) + " percent of the time. " + s[6] + (s[6] === 1 ? " voice sounds" : " voices sound") + (dear ? ". This project is more than a Move can play" : "") + ". Click for the meter",
+    click: () => { showRes = !showRes; } });
+  text(xc - 20, 8, "CPU", dear ? ACC.warn : showRes ? INK : DIM);
   well(xc, 7, 24, 9); for (let i = 0; i < 7; i++) rect(xc + 2 + i * 3, 9, 2, 5, i < Math.round(cpu * 7) ? (cpu > 0.8 ? REC : ACC.ok) : OFF);
   ["SESSION", "ARRANGE"].forEach((nm, i) => button(xs + i * 47, 5, 46, 13, nm, arrange === !!i, { tip: arrange === !!i ? nm + " view is shown" : i ? "The arrange view: the clips along a timeline, which then plays" : "The session view: clips to launch by hand",
     click: () => setArrange(!!i) }, ACC.top));
@@ -2831,6 +2859,7 @@ function draw(ts) {
     drawEdit();                                         // a name being typed lies over whatever it names, the lower part too
     g.restore();
     OX = 0; W = FW;
+    drawRes();
     drawMenu();
     drawStatus();
   }

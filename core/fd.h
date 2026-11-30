@@ -11,6 +11,9 @@ void fd_init(const char *data_dir);                     /* 0: nothing is read or
 void fd_shutdown(void);                                 /* everything changed written now */
 void fd_midi_in(const uint8_t pkt[4]);                  /* a USB-MIDI packet from the surface */
 void fd_audio(int16_t *stereo, int frames);             /* 44.1 kHz, interleaved */
+void fd_budget(int tenths);                             /* once, after fd_init: the most a project may be reckoned at here, in tenths of a percent of a block on the Move */
+void fd_block_time(unsigned us);
+void fd_res_line(char *out, int cap);                   /* any thread: the meter's figures as words, for a host's log or test hook */                         /* the audio thread, after fd_audio: how long that block took to make, for the meter */
 int fd_midi_out_take(uint8_t out[][4], int max);        /* the audio thread, after fd_audio: notes for the host's MIDI output, as USB-MIDI packets with no cable set */
 void fd_audio_in(const int16_t *stereo, int frames);    /* before fd_audio: the input for that block, for the recorder. Not called: silence */
 int fd_leds_take(uint8_t out[][4], int max);            /* packets for the surface; returns how many */

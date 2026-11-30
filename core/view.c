@@ -114,6 +114,19 @@ EXPORT float *w_live(int t, int c)
     }
     return g_live;
 }
+/* What the engine costs, for a page's meter (core/meter.c): the mean share of a block, the middle, the 99th of a
+ * hundred and the longest of the last ten seconds, the longest ever, blocks past 70% and past all of their time, the
+ * most voices, the megabytes of sound held, notes dropped, and the project's reckoned cost against this host's budget
+ * (both in tenths of a percent of a block on the Move; a budget of 0: none is set). The shares are 0 on a host that
+ * cannot time its blocks, which a page's own engine cannot */
+static float g_res[12];
+EXPORT float *w_res(void)
+{
+    const fd_res *q = rm_get();
+    g_res[0] = q->load, g_res[1] = q->p50, g_res[2] = q->p99, g_res[3] = q->worst, g_res[4] = q->worst_ever, g_res[5] = (float)q->over70, g_res[6] = (float)q->over100;
+    g_res[7] = (float)(q->windows ? q->voices_peak : d_voices()), g_res[8] = q->mem_mb, g_res[9] = (float)q->dropped, g_res[10] = (float)q->cost, g_res[11] = (float)q->budget;
+    return g_res;
+}
 /* the outline of a sound: a kit's chosen pad's, a sampler's, or on an audio track the one clip c plays (nothing: empty) */
 EXPORT uint8_t *w_wave(int t, int c)
 {
@@ -134,14 +147,14 @@ EXPORT uint8_t *w_wave(int t, int c)
 
 /* What moves, for one chosen track and clip, as the block of bytes a host sends a client (plat/net/serve.c). After a
  * type byte (132) and three of padding, all little-endian: 176 numbers of state, 4 of the compressors' grip, the
- * load, 12 of the newest voice and the recorder, 512 of the track's scope, 512 of the master's, 50 of TUMBLE's picture; then 128 bytes
+ * load, 12 of the newest voice and the recorder, 12 of what the engine costs, 512 of the track's scope, 512 of the master's, 50 of TUMBLE's picture; then 128 bytes
  * of lanes and 132 of the sample's outline. Nothing of the project is in it. It is made by the thread that makes the
  * sound, which is the only one that may look: no memory is taken. Returns the bytes written, or 0 if out is too small. */
 int w_tele(int t, int c, float load, uint8_t *out, int cap)
 {
     int at = 4;
     t = t < 0 ? 0 : t >= FD_NT ? FD_NT - 1 : t, c = c < 0 ? 0 : c >= FD_NC ? FD_NC - 1 : c;
-    if (cap < 4 + (int)sizeof(float) * (176 + FD_NINS + 1 + 12 + 2 * FD_SCOPE + 2 + FD_NBALL * 4) + 128 + 132)
+    if (cap < 4 + (int)sizeof(float) * (176 + FD_NINS + 1 + 12 + 12 + 2 * FD_SCOPE + 2 + FD_NBALL * 4) + 128 + 132)
         return 0;
     out[0] = 132, out[1] = out[2] = out[3] = 0;
 #define F(src, n) memcpy(out + at, src, sizeof(float) * (n)), at += (int)sizeof(float) * (n)
@@ -149,6 +162,7 @@ int w_tele(int t, int c, float load, uint8_t *out, int cap)
     F(w_insgr(t), FD_NINS);
     F(&load, 1);
     F(w_live(t, c), 12);
+    F(w_res(), 12);
     F(w_scope(t), FD_SCOPE);
     F(w_scope(FD_NT), FD_SCOPE);
     F(w_tumble(t), 2 + FD_NBALL * 4);

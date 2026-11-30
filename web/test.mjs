@@ -774,5 +774,14 @@ const KICK = [0, 8], SNARE = [4, 12], HAT = [2, 6, 10, 14];
   x.w_tracktype(7, 3); x.w_route(7 * 4 + 1, 35, 1, 1);
   ok("an audio track's notes cannot go out: it has none", !x.last.ok && /no notes/.test(x.last.err), JSON.stringify(x.last.err));
 }
+{ // what the engine costs, as a page's meter is told it (docs/M0-AUDIT.md 32)
+  const x = engine(), res = () => new Float32Array(x.memory.buffer, x.w_res(), 12).slice();
+  x.w_new();
+  const r0 = res();
+  x.w_insadd(1, -1, x.cat.effects.find((q) => q.name === "REVERB").kind);
+  const r1 = res();
+  ok("a page is told what the project is reckoned at, and that its own engine sets no budget and cannot time its blocks", r0[10] > 30 && r1[10] - r0[10] === 20 && r1[11] === 0 && r1[2] === 0 && x.cat.effects.find((q) => q.name === "CHORUS").cost === 2,
+    "a new project " + (r0[10] / 10).toFixed(1) + " percent of a block on the Move; a reverb more: " + (r1[10] / 10).toFixed(1) + "; budget " + r1[11] + "; the 99th percentile reads " + r1[2]);
+}
 console.log(failed ? failed + " FAILED" : "all passed");
 process.exit(failed ? 1 : 0);

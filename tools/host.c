@@ -125,6 +125,7 @@ int main(int argc, char **argv)
                 g_worst = us;
             w_render(128);
             busy += now() - a;
+            rm_block((unsigned)((now() - a) * 1e6), (unsigned)(block * 1e6));     /* for the meter */
         }
         app_unlock();
         if (++n == 344)                                 /* about a second of blocks */
