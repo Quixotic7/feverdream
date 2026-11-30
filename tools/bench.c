@@ -204,8 +204,15 @@ static int devices(double scale)
             us = (block_us(blocks, strike) - quiet) / 16;
         } else if (y->category == CAT_FX) {
             session(1, 4, 48);
-            for (k = 0; k < FD_NINS; k++)
+            for (k = 0; k < FD_NINS; k++) {
                 w_insadd(1, -1, y->kind);
+                if (y->type == DT_LOFI) {               /* as it comes it does the least it can: timed with everything in it at work */
+                    static const float BUSY[8] = { 12, 1.0f, 0.5f, 0.3f, 0.6f, 1.0f, 0.5f, 0 };
+                    int id;
+                    for (id = 0; id < 8; id++)
+                        w_set(1, DV_OF_SLOT(k), id, BUSY[id]);
+                }
+            }
             us = (block_us(blocks, strike) - chord) / FD_NINS;
         }
         if (us < 0) {

@@ -2653,3 +2653,29 @@ Every one is said: where the wheel stands (`Reverb`, `Filter, off`, `Add an effe
   belt and the words say it.
 - MIDI effects, macros and the rack's own item, which the engine does not have.
 
+## 37. LOFI and the belt, on the Move (1 December 2026)
+
+Sections 35 and 36 were checked on the desk only. This is the unit: silent throughout, the project put back
+byte for byte afterwards, Schwung's three settings files with the checksums they had before.
+
+- `make move-check`: **54 checks, none failing.** One is new: with the unit's own wheel, from the `+`, a press
+  and a press added DRIVE to track 1, and Delete and a press took it out; a page saw each as that track alone
+  (two small changes, no whole project), and nothing was late. The engine's longest block in the run: 1223
+  microseconds of 2902.
+- `node web/move-lofi.mjs` (new): LOFI is in the Move's catalog with its eight values. Twenty-five of them
+  were taken, each with everything in it at work (4 bits, full drive, half the samples, holes, the sine at
+  full, freezes of a length by chance); the twenty-sixth was refused by the budget, in words. A scene played
+  through them for thirty seconds: the 99th block of a hundred 22.5% of a block at most, the longest 23.1%,
+  none past 70%, nothing late.
+- `fd-bench --devices` on the Move, beside its own software: **one LOFI with everything at work is 16.8
+  microseconds a block, 0.58%.** That is a medium device (half a percent to two), which is what the registry
+  had guessed; it is reckoned at 2%, as every medium one is. The benchmark now times it that way: as it comes
+  it does the least it can.
+
+**Not checked**
+
+- **By ear**, either of them.
+- **By a hand** on the unit: the belt's gestures were pressed through the test hook.
+- LOFI's picture on the Move's own screen, and the belt's boxes, on the real panel: they were looked at in the
+  simulator's screens only.
+

@@ -219,7 +219,7 @@ int main(void)
         c0 = rm_get()->cost;
         w_insadd(1, -1, IN_LOFI);
         c1 = rm_get()->cost;
-        snprintf(d, sizeof d, "a LOFI adds %.1f percent of a block on the Move to what a project is reckoned at (a guess on the dear side: it is not yet measured there)", (c1 - c0) / 10.0);
+        snprintf(d, sizeof d, "a LOFI adds %.1f percent of a block on the Move to what a project is reckoned at (measured there at 0.58 with everything in it at work: its class's upper edge is what is reckoned)", (c1 - c0) / 10.0);
         ok("it is reckoned in a project's cost as a medium device", c1 - c0 == 20, d);
     }
 
