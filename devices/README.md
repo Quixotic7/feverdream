@@ -9,15 +9,16 @@ a track's chain, the project file.
 
 | | |
 |---|---|
-| Kinds of device | Effects. Instruments are next; a library that describes one is refused, in words. |
+| Kinds of device | Effects and instruments. An instrument goes on a synth track, beside SUB, FM and PLUCK. It has one sound (no presets yet) and at most 27 values. |
 | Where it runs | Everywhere, from the one source. On the Move and the desk host it is a native library. In the page's own engine (a browser with no Move behind it) it is a WebAssembly module. |
 | Its picture in the page | A plain panel: a knob for each value. A device cannot bring a picture of its own yet. |
 | Safety | On the Move, none: a loaded device is machine code inside the engine, and a faulty one can stall the sound or end the program. In a browser a device has its own memory and cannot write over the engine's, but it can still make the sound stutter. Load only what you trust. |
 
 ## Writing one
 
-[wobble/wobble.c](wobble/wobble.c) is a whole device in sixty lines: a filter whose cutoff swings in time with
-the clock. It has three parts.
+There are two examples. [wobble/wobble.c](wobble/wobble.c) is an effect in sixty lines: a filter whose cutoff
+swings in time with the clock. [ping/ping.c](ping/ping.c) is an instrument in ninety: a struck tone, eight notes
+at once. An effect has three parts.
 
 1. **Its state**, a plain struct. All zeros must be a fresh one: the engine clears the memory and never calls a
    constructor. It may be large (a delay line); the engine takes that memory on a thread that may take the time.
@@ -28,6 +29,11 @@ the clock. It has three parts.
    letters, digits, dots and dashes), a name of at most twelve capitals, and its values. A value has an id (its
    place in the row, 0 to 15, kept in project files: never renumber), a name that is spoken, a label of at most
    ten capitals, a kind, what its range means, and what it starts at.
+
+An instrument has four calls where an effect has one: a note begins, a note ends, all notes end, and `render`,
+which adds `n` frames of its sound to what is there and says how many voices are sounding. A note comes with
+whatever a step locked on the instrument already found for it: a mask of which values, and what each is locked
+at. The note keeps those for as long as it sounds; see how `ping.c` does it in one line (`VAL`).
 
 The library gives one symbol, `fd_device(i)`: its devices by number, and 0 past the last. One library may hold
 several.

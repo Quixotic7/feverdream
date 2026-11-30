@@ -97,6 +97,9 @@ IMPORT(fd_ext_new) int fd_ext_new(int dev);                                     
 IMPORT(fd_ext_free) void fd_ext_free(int dev, int handle);
 IMPORT(fd_ext_fx) void fd_ext_fx(int dev, int handle, const float *v, float *l, float *r, int n, float bpm, double beats, int wet);
 IMPORT(fd_ext_meter) float fd_ext_meter(int dev, int handle);
+/* an instrument's: a note (op 1 begins, 0 ends, 2 all end), and n frames of its sound added to l and r */
+IMPORT(fd_ext_note) void fd_ext_note(int dev, int handle, int op, int pitch, int vel, int slide, unsigned lockmask, const float *lockv, const float *v);
+IMPORT(fd_ext_render) int fd_ext_render(int dev, int handle, const float *v, float *l, float *r, int n, float bpm, double beats);
 
 typedef struct { int handle; } ext_t;                   /* all zeros: no state made yet */
 static void ext_run(int dev, void *state, const float *v, const fd_fxctx *x, float *l, float *r, int n)
@@ -107,25 +110,53 @@ static void ext_run(int dev, void *state, const float *v, const fd_fxctx *x, flo
     fd_ext_fx(dev, z->handle, v, l, r, n, x->bpm, x->beats, x->wet_only);
 }
 static float ext_meter(int dev, const void *state) { const ext_t *z = state; return z->handle ? fd_ext_meter(dev, z->handle) : 1; }
+static void ext_on(int dev, void *state, const fd_inctx *x, const fd_noteon *q)
+{
+    ext_t *z = state;
+    if (!z->handle && !(z->handle = fd_ext_new(dev)))
+        return;
+    fd_ext_note(dev, z->handle, 1, q->pitch, q->vel, q->slide, q->lockmask, q->lockv, x->v);
+}
+static void ext_off(int dev, void *state, const fd_inctx *x, int pitch) { const ext_t *z = state; if (z->handle) fd_ext_note(dev, z->handle, 0, pitch, 0, 0, 0, x->v, x->v); }
+static void ext_alloff(int dev, void *state) { const ext_t *z = state; if (z->handle) fd_ext_note(dev, z->handle, 2, 0, 0, 0, 0, 0, 0); }
+static int ext_render(int dev, void *state, const fd_inctx *x, float *l, float *r, int n) { const ext_t *z = state; return z->handle ? fd_ext_render(dev, z->handle, x->v, l, r, n, x->bpm, x->beats) : 0; }
 /* a call is handed only its state, so each stand-in has calls of its own that know which device they stand for */
 #define ONE(i) static void run##i(void *s, const float *v, const fd_fxctx *x, float *l, float *r, int n) { ext_run(i, s, v, x, l, r, n); } \
-               static float meter##i(const void *s) { return ext_meter(i, s); }
+               static float meter##i(const void *s) { return ext_meter(i, s); } \
+               static void on##i(void *s, const fd_inctx *x, const fd_noteon *q) { ext_on(i, s, x, q); } \
+               static void off##i(void *s, const fd_inctx *x, int pitch) { ext_off(i, s, x, pitch); } \
+               static void alloff##i(void *s) { ext_alloff(i, s); } \
+               static int render##i(void *s, const fd_inctx *x, float *l, float *r, int n) { return ext_render(i, s, x, l, r, n); }
 ONE(0) ONE(1) ONE(2) ONE(3) ONE(4) ONE(5) ONE(6) ONE(7) ONE(8) ONE(9) ONE(10) ONE(11) ONE(12) ONE(13) ONE(14) ONE(15) ONE(16) ONE(17) ONE(18) ONE(19) ONE(20) ONE(21) ONE(22) ONE(23)
-#define TWO(i) { run##i, meter##i }
-static const struct { void (*run)(void *, const float *, const fd_fxctx *, float *, float *, int); float (*meter)(const void *); } CALLS[FD_NEXT] = {
+#define TWO(i) { run##i, meter##i, on##i, off##i, alloff##i, render##i }
+static const struct {
+    void (*run)(void *, const float *, const fd_fxctx *, float *, float *, int);
+    float (*meter)(const void *);
+    void (*on)(void *, const fd_inctx *, const fd_noteon *);
+    void (*off)(void *, const fd_inctx *, int);
+    void (*alloff)(void *);
+    int (*render)(void *, const fd_inctx *, float *, float *, int);
+} CALLS[FD_NEXT] = {
     TWO(0), TWO(1), TWO(2), TWO(3), TWO(4), TWO(5), TWO(6), TWO(7), TWO(8), TWO(9), TWO(10), TWO(11), TWO(12), TWO(13), TWO(14), TWO(15), TWO(16), TWO(17), TWO(18), TWO(19),
     TWO(20), TWO(21), TWO(22), TWO(23) };
+#define XNV 27                                          /* the most values a device from outside has: an instrument's */
 static fd_fxclass XCLS[FD_NEXT];
+static fd_inclass XIN[FD_NEXT];
 static fd_devdesc XDESC[FD_NEXT];
-static fd_valdesc XVAL[FD_NEXT][FD_NVAL];
-static const char *XCHOICE[FD_NEXT][FD_NVAL][32];
-static char XTEXT[FD_NEXT][2048];                       /* a description's own text, kept: everything above points into it */
+static fd_valdesc XVAL[FD_NEXT][XNV];
+static const char *XCHOICE[FD_NEXT][XNV][32];
+static char XTEXT[FD_NEXT][4096];                       /* a description's own text, kept: everything above points into it */
 static int g_next_ext;
 static char g_extwhy[160];
 static void ext_drop(const fd_fxclass *c, void *state)
 {
     if (c >= XCLS && c < XCLS + FD_NEXT && ((ext_t *)state)->handle)
         fd_ext_free((int)(c - XCLS), ((ext_t *)state)->handle);
+}
+static void ext_drop_in(const fd_inclass *c, void *state)
+{
+    if (c >= XIN && c < XIN + FD_NEXT && ((ext_t *)state)->handle)
+        fd_ext_free((int)(c - XIN), ((ext_t *)state)->handle);
 }
 /* the next field of a line, ended where its tab was; the line moves on past it */
 static char *field(char **at)
@@ -138,7 +169,8 @@ static char *field(char **at)
         *e = 0;
     return s;
 }
-/* A device from outside, described as text: a line "uid TAB name TAB say TAB cost TAB meter", then a line a value,
+/* A device from outside, described as text: a line "uid TAB name TAB say TAB cost TAB meter TAB what" (what: 0 an
+ * effect, 1 an instrument), then a line a value,
  * "id TAB name TAB label TAB kind TAB min TAB max TAB def TAB curve TAB unit TAB choice|choice|..". Returns the number
  * the page is to know it by in the four calls, or -1, and then w_ext_why says why. */
 EXPORT int w_ext_add(const char *text)
@@ -146,7 +178,7 @@ EXPORT int w_ext_add(const char *text)
     const int k = g_next_ext;
     fd_devdesc *d = &XDESC[k < FD_NEXT ? k : 0];
     char *line, *next;
-    int nv = 0, meter;
+    int nv = 0, meter, instrument;
     g_extwhy[0] = 0;
     if (k >= FD_NEXT || !text || strlen(text) >= sizeof XTEXT[0]) {
         snprintf(g_extwhy, sizeof g_extwhy, "no room for another device from outside, or its description is too long");
@@ -159,7 +191,8 @@ EXPORT int w_ext_add(const char *text)
     memset(d, 0, sizeof *d);
     d->api = FD_DEVICE_API;
     d->uid = field(&line), d->name = field(&line), d->say = field(&line), d->cost = (uint8_t)atoi(field(&line)), meter = atoi(field(&line));
-    for (line = next; line && *line && nv < FD_NVAL; line = next) {
+    instrument = atoi(field(&line));
+    for (line = next; line && *line && nv < XNV; line = next) {
         fd_valdesc *q = &XVAL[k][nv];
         char *ch;
         int nc = 0;
@@ -185,10 +218,12 @@ EXPORT int w_ext_add(const char *text)
         nv++;
     }
     XCLS[k].type = 0, XCLS[k].state_size = sizeof(ext_t), XCLS[k].process = CALLS[k].run, XCLS[k].meter = meter ? CALLS[k].meter : 0;
-    d->nval = (uint8_t)nv, d->val = XVAL[k], d->fx = &XCLS[k];
+    XIN[k].type = 0, XIN[k].state_size = sizeof(ext_t), XIN[k].note_on = CALLS[k].on, XIN[k].note_off = CALLS[k].off, XIN[k].all_off = CALLS[k].alloff, XIN[k].render = CALLS[k].render;
+    d->nval = (uint8_t)nv, d->val = XVAL[k];
+    if (instrument) d->in = &XIN[k]; else d->fx = &XCLS[k];
     if (!r_register(d, g_extwhy, sizeof g_extwhy))
         return -1;
-    x_drop_hook = ext_drop;
+    x_drop_hook = ext_drop, d_drop_hook = ext_drop_in;
     w_catalog_reset();
     return g_next_ext++;
 }

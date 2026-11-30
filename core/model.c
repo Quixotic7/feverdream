@@ -104,21 +104,22 @@ static const float DR_INIT[NDRUM][DR_NP] = {
     { 3, 67, 0, 0.1f, 0.4f, 0, 0.1f, 0.5f, 0, 0.5f, 0.6f },
     { 0, 60, 1, 0.55f, 0.3f, 0, 0.1f, 0.5f, 0.3f, 0.5f, 0.7f } };
 
-int m_preset_n(int engine) { return engine == EN_SUB ? 4 : 5; }
+int m_preset_n(int engine) { return engine >= EN_N ? 1 : engine == EN_SUB ? 4 : 5; }        /* an instrument from outside has the one sound its description gives */
 const char *m_preset_name(int engine, int i)
 {
     i = (i % m_preset_n(engine) + m_preset_n(engine)) % m_preset_n(engine);
-    return engine == EN_FM ? FM_PRE[i] : engine == EN_PLUCK ? PL_PRE[i] : SUB_PRE[i];
+    return engine >= EN_N ? "INIT" : engine == EN_FM ? FM_PRE[i] : engine == EN_PLUCK ? PL_PRE[i] : SUB_PRE[i];
 }
 void m_engine_set(fd_track *t, int engine, int preset)
 {
-    engine = engine < 0 || engine >= EN_N ? EN_SUB : engine;
+    engine = engine < 0 || (engine >= EN_N && !r_inclass(engine)) ? EN_SUB : engine;       /* one of the engine's own, or an instrument from outside */
     preset = (preset % m_preset_n(engine) + m_preset_n(engine)) % m_preset_n(engine);
     if (engine != t->engine)
         t->id_src = 0;                                  /* another instrument is another device: m_ids_fix gives it its id */
     t->engine = (uint8_t)engine, t->preset = (uint8_t)preset;
     memset(t->synth, 0, sizeof t->synth);
-    if (engine == EN_FM) memcpy(t->synth, FM_INIT[preset], sizeof FM_INIT[0]);
+    if (engine >= EN_N) dev_defaults(dev_engine(engine), t->synth, SY_NP);         /* what its own description says each value starts at */
+    else if (engine == EN_FM) memcpy(t->synth, FM_INIT[preset], sizeof FM_INIT[0]);
     else if (engine == EN_PLUCK) memcpy(t->synth, PL_INIT[preset], sizeof PL_INIT[0]);
     else memcpy(t->synth, SYN_INIT[preset], sizeof t->synth);
 }

@@ -51,7 +51,7 @@ function engine() {
 
 { // the module needs nothing from outside: the audio thread gives it nothing
   const takes = WebAssembly.Module.imports(wasm).map((i) => i.module + "." + i.name).sort().join(" ");
-  ok("the module takes nothing from outside but the four calls for devices from outside", takes === "env.fd_ext_free env.fd_ext_fx env.fd_ext_meter env.fd_ext_new", takes);
+  ok("the module takes nothing from outside but the six calls for devices from outside", takes === "env.fd_ext_free env.fd_ext_fx env.fd_ext_meter env.fd_ext_new env.fd_ext_note env.fd_ext_render", takes);
 }
 { // the demo plays, stays in range and leaves headroom
   const x = engine();
@@ -544,6 +544,46 @@ const KICK = [0, 8], SNARE = [4, 12], HAT = [2, 6, 10, 14];
   const made = late.e.add(bytes, "WOBBLE"), bad1 = late.e.add(readFileSync(join(here, "fd.wasm")), "THE ENGINE ITSELF"), bad2 = late.e.add(bytes, "WOBBLE AGAIN");
   ok("a device can be added while the engine runs; what is not a device, or is loaded already, is refused in words", made === 1 && late.x.cat().effects.length === n0 + 1 && bad1 === 0 && bad2 === 0 && late.e.refused.length === 2
     && /from outside/.test(late.e.refused[0]) && /already/.test(late.e.refused[1]), late.e.refused.join(" / "));
+}
+
+// ---------------------------------------------------------------- an instrument from outside, in the page's own engine (docs/M0-AUDIT.md 27)
+{
+  const here = dirname(fileURLToPath(import.meta.url)), bytes = readFileSync(join(here, "devices/ping.wasm")), wob = readFileSync(join(here, "devices/wobble.wasm"));
+  const d = openDevice(bytes).descs[0];
+  const e = startEngine(wasm, [{ name: "PING", bytes }, { name: "WOBBLE", bytes: wob }]), x = { ...e.x }, tx = sender(x);
+  for (const name of Object.keys(CALLS)) x[name] = (...a) => { const m = command(name, a, { lock: { c: 0, step: -1 }, inst: () => 0 }); x.last = tx(m.name, m.k, m.blob); return x.last.result; };
+  x.str = (p) => { const u = new Uint8Array(x.memory.buffer); let s = ""; for (let i = p; u[i]; i++) s += String.fromCharCode(u[i]); return s; };
+  x.model = () => JSON.parse(Buffer.from(new Uint8Array(x.memory.buffer, x.w_save(), x.w_savelen())).toString("latin1"));
+  const cat = catalogFrom(x.str(x.w_catalog())), y = cat.engines.find((q) => q.name === "PING"), row = y && cat.byType.get(y.type);
+  ok("an instrument's module describes itself, and loaded beside the engine it is an instrument a synth track can hold", d.isInstrument && d.uid === "feverdream.ping" && d.vals.length === 5 && d.on > 0 && d.render > 0
+    && e.loaded.length === 2 && e.refused.length === 0 && !!y && row.uid === "feverdream.ping" && row.cat === "instrument" && (cat.presets[y.kind] || []).join() === "INIT",
+    "loaded: " + e.loaded.map((q) => q.name).join(", ") + "; PING is engine " + (y ? y.kind : "?") + " with the presets " + JSON.stringify(y ? cat.presets[y.kind] : null));
+  const out = [], rec = (blocks) => { for (let b = 0; b < blocks; b++) { const f = new Float32Array(x.memory.buffer, x.w_render(128), 128); for (let i = 0; i < 128; i++) out.push(f[i]); } };
+  const peak = (a, b) => { let p = 0; for (let i = a; i < b && i < out.length; i++) p = Math.max(p, Math.abs(out[i])); return p; };
+  x.w_new(); x.w_master(0.5);
+  x.w_toggle(1, 0, 0, 57); x.w_note(1, 0, 0, 57, 100, 4);
+  x.w_engine(1, y.kind, 0);
+  const src = () => find(x.model().tracks[1].devices, "src");
+  tx("PARAM_SET", { t: 1, c: -1, dv: -1, pad: -1, a: 2, b: -1, d: src().id, v: 0 });
+  rec(344 * 3); out.length = 0;
+  x.w_launch(1, 0);
+  rec(655);
+  const ups = []; for (let i = 501; i < 12000; i++) if (out[i - 1] < 0 && out[i] >= 0) ups.push(i - out[i] / (out[i] - out[i - 1]));
+  const gaps = ups.slice(1).map((u, i) => u - ups[i]).sort((a, b) => a - b), per = gaps[gaps.length >> 1], early = peak(0, 4000), late = peak(16000, 20000), gone = peak(60000, 80000);
+  ok("it is handed notes across to its own memory and plays them in tune, dying away", Math.abs(per - 200.45) < 0.3 && early > 0.02 && late < early * 0.5 && late > early * 0.005 && gone < 0.0005 && src().uid === "feverdream.ping" && e.live() === 1,
+    "a wave every " + per.toFixed(2) + " frames (the A at 220 is 200.45); level " + early.toFixed(4) + " at the strike, " + late.toFixed(4) + " a third of a second on (as a native library on the desk: 0.1180 and 0.0032)");
+  x.w_toggle(1, 0, 8, 57); x.w_note(1, 0, 8, 57, 100, 4);
+  tx("PARAM_SET", { t: 1, c: 0, dv: -1, pad: -1, a: 4, b: 8, d: src().id, v: 0 });
+  rec(344 * 3); x.w_play(0); rec(344); out.length = 0;
+  x.w_launch(1, 0);
+  rec(655);
+  ok("a step's lock on one of its values crosses with the note", peak(0, 4000) > 0.02 && peak(44100, 48100) < 0.0005, "the first note at level " + peak(0, 4000).toFixed(4) + "; the second, whose step locks LEVEL at nothing, at " + peak(44100, 48100).toFixed(5));
+  x.w_insadd(1, -1, cat.effects.find((q) => q.name === "WOBBLE").kind);
+  out.length = 0; rec(344);
+  ok("an instrument and an effect from outside hold their states in one chain at once, and every sample made is a number", e.live() === 2 && out.every((v) => v === v && Math.abs(v) < 4), e.live() + " states of devices from outside exist; loudest sample " + peak(0, out.length).toFixed(4));
+  for (let i = 0; i < 100; i++) { x.w_engine(1, 0, 0); x.w_render(128); x.w_engine(1, y.kind, 0); x.w_toggle(1, 1, 0, 60); x.w_launch(1, 1); x.w_render(128); x.w_render(128); }
+  x.w_engine(1, 0, 0); x.w_insert(1, 0, 0); x.w_render(128);
+  ok("swapped in and out a hundred times it leaves no state behind in its memory", e.live() === 0, e.live() + " states exist");
 }
 console.log(failed ? failed + " FAILED" : "all passed");
 process.exit(failed ? 1 : 0);

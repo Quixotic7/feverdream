@@ -160,6 +160,17 @@ try {
       ok("a device loaded from a library is in the catalog a page is sent, goes into a chain, and is worded like any other", !!y && row.uid === "feverdream.wobble" && row.panel === "" && there && p.size === 4
         && p.get(0).text.trim() === "1/4" && /HZ|K/.test(p.get(2).text), y ? "WOBBLE is kind " + y.kind + "; its values: " + [...p.values()].map((v) => v.label + " " + v.text.trim()).join(", ") : "not in the catalog");
     }
+    // an instrument from outside, loaded by the host from its library
+    {
+      const y = C.cat.engines.find((e) => e.name === "PING");
+      C.send("w_engine", 5, y ? y.kind : 0, 0);
+      const there = await until(() => find(C.model.tracks[5].devices, "src").uid === "feverdream.ping");
+      const dev = find(C.model.tracks[5].devices, "src"), p = params(C.cat, dev);
+      ok("an instrument loaded from a library is in the catalog, goes onto a synth track, and is worded like any other", !!y && there && C.cat.byType.get(y.type).cat === "instrument" && (C.cat.presets[y.kind] || []).join() === "INIT" && p.size === 5
+        && /MS/.test(p.get(0).text) && p.get(1).text.trim() === "BELL", y ? "PING is engine " + y.kind + "; its values: " + [...p.values()].map((v) => v.label + " " + v.text.trim()).join(", ") : "not in the catalog");
+      C.send("w_engine", 5, 2, 0);
+      await until(() => !find(C.model.tracks[5].devices, "src").uid);
+    }
     // instruments are devices too: every synth swapped for another at once, while it plays (docs/M0-AUDIT.md 23)
     {
       const synths = C.model.tracks.map((T, t) => T.type === 0 ? t : -1).filter((t) => t >= 0), ids = () => synths.map((t) => find(C.model.tracks[t].devices, "src").id).join(","), was = ids(), t0 = Date.now();

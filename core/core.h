@@ -375,6 +375,10 @@ int r_register(const struct fd_devdesc *d, char *why, int cap);
 const fd_devtype *r_type_uid(const char *uid);          /* 0: no such device is loaded */
 const char *r_uid(const fd_devtype *y);                 /* 0: it is one of the engine's own */
 const struct fd_fxclass *r_fxclass(int kind);           /* the calls of an effect from outside, by its kind */
+struct fd_inclass;
+const struct fd_inclass *r_inclass(int engine);         /* the calls of an instrument from outside, by its engine's number; 0: none there */
+int r_engines(void);
+extern void (*d_drop_hook)(const struct fd_inclass *c, void *state);    /* 0, or: told of an instrument's state about to be let go */
 /* every library in that folder loaded and its devices registered (load.c; hosts that can load one). Returns how many
  * devices; each line of what happened is handed to log, when there is one */
 int fd_devices_load(const char *dir, void (*log)(const char *line));

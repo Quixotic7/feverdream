@@ -1739,3 +1739,61 @@ them), and the checks.
 - Instruments from outside, on either side.
 - A device's own picture for the page.
 - Keeping a loaded device, and a place a person's devices live in the browser.
+
+## 27. Instruments from outside the engine (30 November 2026)
+
+A library, or a WebAssembly module, may now describe an instrument as well as an effect. It is registered by the
+same code, and is then one more instrument a synth track can hold, beside SUB, FM and PLUCK.
+
+**What it took**
+
+- The registry gives an instrument from outside an engine's number past the engine's own three, and `ENGINE`
+  takes that number. Its values start where its description says. It has one sound, called INIT: presets of its
+  own are not there yet.
+- An instrument has room for 27 values (what a synth track holds), shown to the Move's screen eight to a page.
+- In the page's engine the bridge has two more calls, six in all: a note (begins, ends, all end) and a stretch of
+  sound. A note's values and its step's locks are copied into the device's memory with it; the sound it makes is
+  added to what is there.
+- `devices/ping/ping.c` is the second example, an instrument in ninety lines: a struck tone, a sine and one
+  partial above it dying away, eight notes at once.
+
+**Limits taken**
+
+- *Twenty-seven values*, and *no presets*.
+- *A plain panel* in the page, as for an effect from outside.
+- *In the page's engine an instrument from outside is not handed locks on a step with no note* (the built-in sub
+  synth is), *and shows nothing of its newest voice*: the two optional calls are not carried across the bridge.
+  As a native library it may have both.
+
+**Checked on the desk** (`make check`: 232 checks, none failing)
+
+- The recorded sound is unchanged.
+- `make dev-test` has five more (27 in all). PING is loaded from its library as a kind of instrument. Put on a
+  track it plays the A below middle C with **a wave every 200.45 frames, which is 220 Hz**, at level 0.1180 at
+  the strike and 0.0032 a third of a second on, and is silent after it is let go; it is another device than the
+  one the track had. A second note whose step locks LEVEL at nothing is silent. A project keeps it by its uid;
+  where it is not installed the track gets the engine's own SUB and the other is kept aside and still named in
+  the file. Undo puts the engine's own instrument back with its id.
+- `make web-test` has five more, **with the same figures in the page's engine: a wave every 200.45 frames,
+  0.1180 and 0.0032.** The step's lock crosses with the note; an instrument and an effect from outside hold
+  their states in one chain at once; swapped in and out a hundred times it leaves no state behind in its memory.
+  The engine's module takes the six calls and nothing else.
+- `make host-test`: the desk host loads both examples; a page is sent PING as an instrument with the one preset
+  INIT, and words its values: DECAY in milliseconds, PARTIAL BELL.
+- **In the browser**, silent, the page's own engine: PING is in the lists of sounds and of instruments; loaded on
+  the bass ("BASS IS NOW PING INIT") and the clip launched, it plays, drawn as a plain panel with its five
+  values. No error in the console. A narrow panel's header had its preset arrows over its name: fixed, and an
+  instrument with one sound shows no arrows.
+
+**Not checked**
+
+- **On the Move**: both examples are built for it; an instrument from outside has not run there.
+- **By ear.**
+- Safari and Firefox.
+
+**Not done**
+
+- Presets for an instrument from outside; more than 27 values.
+- A device's own picture for the page.
+- The sampler, the Drum Rack and the loop player through the interface, so that a pad can hold a device from
+  outside: that needs the interface for sound memory.

@@ -294,7 +294,8 @@ extern const fd_inclass E_FM, E_PLUCK;
  * come the track is silent. The Drum Rack, the sampler and the loop player are the engine's own and are not here. */
 typedef struct { uint32_t id; const fd_inclass *cls; void *st; } in_at;
 static in_at PLT[FD_NT];
-static const fd_inclass *class_of(const fd_track *k) { return k->type != TY_SYNTH ? 0 : k->engine == EN_FM ? &E_FM : k->engine == EN_PLUCK ? &E_PLUCK : &C_SUB; }
+static const fd_inclass *class_of(const fd_track *k) { return k->type != TY_SYNTH ? 0 : k->engine >= EN_N ? r_inclass(k->engine) : k->engine == EN_FM ? &E_FM : k->engine == EN_PLUCK ? &E_PLUCK : &C_SUB; }
+void (*d_drop_hook)(const fd_inclass *c, void *state);
 static in_at *inst(int t)
 {
     const fd_track *k = &P.t[t];
@@ -302,8 +303,11 @@ static in_at *inst(int t)
     in_at *q = &PLT[t];
     if (q->cls == c && q->id == k->id_src && (q->st || !c))
         return q;
-    if (q->st && (q->cls != c || q->id != k->id_src))  /* another device now: the one before gives its state back */
+    if (q->st && (q->cls != c || q->id != k->id_src)) { /* another device now: the one before gives its state back */
+        if (d_drop_hook)
+            d_drop_hook(q->cls, q->st);
         d_trash(q->st), q->st = 0;
+    }
     q->cls = c, q->id = k->id_src;
     if (c && !q->st)
         q->st = pool_take(pool_of(c->state_size));

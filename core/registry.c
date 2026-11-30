@@ -139,9 +139,9 @@ char *r_catalog(size_t *n)
         fprintf(f, "]}");
     }
     fprintf(f, "]");
-    for (i = 0; i < EN_N; i++) {                        /* each instrument's presets, by its engine's number */
+    for (i = 0; i < r_engines(); i++) {                 /* each instrument's presets, by its engine's number (a number that is no instrument's has none) */
         fprintf(f, "%s[", i ? "," : ",\n\"presets\":[");
-        for (j = 0; j < m_preset_n(i); j++)
+        for (j = 0; j < (i >= EN_N && !r_inclass(i) ? 0 : m_preset_n(i)); j++)
             fprintf(f, "%s\"%s\"", j ? "," : "", m_preset_name(i, j));
         fprintf(f, "]");
     }

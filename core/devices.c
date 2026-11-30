@@ -383,10 +383,12 @@ static const fd_devtype TYPES[] = {
 _Static_assert((int)FD_V_CONT == (int)K_CONT && (int)FD_V_TOGGLE == (int)K_TOGGLE && (int)FD_C_LIN == (int)CV_LIN && (int)FD_C_GAIN == (int)CV_GAIN && (int)FD_U_NONE == (int)U_NONE && (int)FD_U_SEMI == (int)U_SEMI, "device.h and core.h number a value's kind, curve and unit alike");
 static fd_devtype EXT[FD_NEXT];
 static fd_dev EXTDEV[FD_NEXT];
-static fd_param EXTPAR[FD_NEXT][FD_INSP];
-static fd_page EXTPAGE[FD_NEXT];
+static fd_param EXTPAR[FD_NEXT][SY_NP];                 /* an effect has up to FD_INSP values, an instrument up to SY_NP: the room a track has for them */
+static fd_page EXTPAGE[FD_NEXT][4];
 static char EXTUID[FD_NEXT][32];
 static const struct fd_fxclass *EXTFX[FD_NEXT];
+static const struct fd_inclass *EXTIN[FD_NEXT];
+_Static_assert(SY_NP <= 32 && FD_INSP <= SY_NP, "a page of eight values, four pages at most");
 static int g_next;
 
 static int refuse(char *why, int cap, const char *text)
@@ -410,16 +412,18 @@ int r_register(const fd_devdesc *d, char *why, int cap)
             return refuse(why, cap, "its uid may hold small letters, digits, dots and dashes only");
     if (r_type_uid(d->uid))
         return refuse(why, cap, "a device of that uid is loaded already");
-    if (d->in || !d->fx)
-        return refuse(why, cap, "only effects from outside are loaded yet");
-    if (!d->fx->process || d->fx->state_size < 1 || d->fx->state_size > 32u * 1024 * 1024)
+    if (!d->in == !d->fx)
+        return refuse(why, cap, "it must be an effect or an instrument, and not both");
+    if (d->fx && (!d->fx->process || d->fx->state_size < 1 || d->fx->state_size > 32u * 1024 * 1024))
         return refuse(why, cap, "an effect needs a process call and a state of 1 byte to 32 megabytes");
-    if (d->nval > FD_INSP || (d->nval && !d->val))
-        return refuse(why, cap, "an effect has at most sixteen values");
+    if (d->in && (!d->in->note_on || !d->in->note_off || !d->in->all_off || !d->in->render || d->in->state_size < 1 || d->in->state_size > 32u * 1024 * 1024))
+        return refuse(why, cap, "an instrument needs its four calls (note on, note off, all off, render) and a state of 1 byte to 32 megabytes");
+    if (d->nval > (d->in ? SY_NP : FD_INSP) || (d->nval && !d->val))
+        return refuse(why, cap, d->in ? "an instrument has at most twenty-seven values" : "an effect has at most sixteen values");
     for (i = 0; i < d->nval; i++) {
         const fd_valdesc *q = &d->val[i];
-        if (q->id >= FD_INSP || !q->name || !q->label || !q->label[0] || strlen(q->label) > 10 || q->kind > FD_V_TOGGLE || q->curve > FD_C_GAIN || q->unit > FD_U_SEMI)
-            return refuse(why, cap, "a value needs an id under sixteen, a name, a label of at most ten, and a kind, curve and unit the engine knows");
+        if (q->id >= (d->in ? SY_NP : FD_INSP) || !q->name || !q->label || !q->label[0] || strlen(q->label) > 10 || q->kind > FD_V_TOGGLE || q->curve > FD_C_GAIN || q->unit > FD_U_SEMI)
+            return refuse(why, cap, "a value needs an id inside the row, a name, a label of at most ten, and a kind, curve and unit the engine knows");
         if (!(q->max > q->min) || (q->kind == FD_V_CONT && (q->def < 0 || q->def > 1)) || (q->kind != FD_V_CONT && (q->def < q->min || q->def > q->max)))
             return refuse(why, cap, "a value's max must be above its min, and what it starts at must lie inside");
         if (q->kind == FD_V_CONT && q->curve == FD_C_EXP && !(q->min > 0))
@@ -434,16 +438,25 @@ int r_register(const fd_devdesc *d, char *why, int cap)
         const fd_valdesc *q = &d->val[i];
         const fd_param p = { q->id, q->name, q->label, q->kind, q->min, q->max, q->def, q->curve, q->unit, PIC_BAR, PF_LOCK, q->choices };
         EXTPAR[k][i] = p;
-        EXTPAGE[k].ids[i < 8 ? i : 7] = q->id;          /* (a page of the Move's screen shows eight; the page in a browser shows them all) */
+        EXTPAGE[k][i / 8].ids[i % 8] = q->id;           /* its values eight to a page, as the Move's screen shows them; the page in a browser shows them all */
+        EXTPAGE[k][i / 8].n = (uint8_t)(i % 8 + 1);
     }
-    EXTPAGE[k].name = "MAIN", EXTPAGE[k].n = (uint8_t)(d->nval < 8 ? d->nval : 8);
-    EXTDEV[k].name = d->name, EXTDEV[k].say = d->say, EXTDEV[k].par = EXTPAR[k], EXTDEV[k].npar = d->nval, EXTDEV[k].page = &EXTPAGE[k], EXTDEV[k].npage = 1, EXTDEV[k].front = 0;
+    {
+        static const char *const PAGE[4] = { "MAIN", "PAGE 2", "PAGE 3", "PAGE 4" };
+        for (i = 0; i < 4; i++)
+            EXTPAGE[k][i].name = PAGE[i];
+    }
+    EXTDEV[k].name = d->name, EXTDEV[k].say = d->say, EXTDEV[k].par = EXTPAR[k], EXTDEV[k].npar = d->nval, EXTDEV[k].page = EXTPAGE[k], EXTDEV[k].npage = d->nval ? (d->nval + 7) / 8 : 1, EXTDEV[k].front = 0;
     snprintf(EXTUID[k], sizeof EXTUID[k], "%s", d->uid);
-    EXTFX[k] = d->fx;
-    EXT[k].type = (uint16_t)(1000 + k), EXT[k].version = 1, EXT[k].category = CAT_FX, EXT[k].dev = &EXTDEV[k];
-    EXT[k].audio_in = EXT[k].audio_out = 1, EXT[k].cost = (uint8_t)(d->cost < 1 ? 1 : d->cost > 3 ? 3 : d->cost), EXT[k].lock = 1;
-    EXT[k].kind = (int8_t)(IN_N + k), EXT[k].panel = "", EXT[k].seq = 0;
-    pool_of(d->fx->state_size);                         /* where its state will come from, if it is a large one (fx.c) */
+    EXTFX[k] = d->fx, EXTIN[k] = d->in;
+    memset(&EXT[k], 0, sizeof EXT[k]);
+    EXT[k].type = (uint16_t)(1000 + k), EXT[k].version = 1, EXT[k].dev = &EXTDEV[k];
+    EXT[k].cost = (uint8_t)(d->cost < 1 ? 1 : d->cost > 3 ? 3 : d->cost), EXT[k].lock = 1, EXT[k].panel = "";
+    if (d->in)                                          /* an instrument: notes in, sound out; the number a synth track knows it by */
+        EXT[k].category = CAT_INSTRUMENT, EXT[k].ev_in = 1, EXT[k].audio_out = 1, EXT[k].voices = 8, EXT[k].kind = (int8_t)(EN_N + k);
+    else
+        EXT[k].category = CAT_FX, EXT[k].audio_in = EXT[k].audio_out = 1, EXT[k].kind = (int8_t)(IN_N + k);
+    pool_of(d->in ? d->in->state_size : d->fx->state_size);     /* where its state will come from (pool.c) */
     g_next++;
     return 1;
 }
@@ -457,6 +470,8 @@ const fd_devtype *r_type_uid(const char *uid)
 }
 const char *r_uid(const fd_devtype *y) { return y >= EXT && y < EXT + g_next ? EXTUID[y - EXT] : 0; }
 const struct fd_fxclass *r_fxclass(int kind) { return kind >= IN_N && kind < IN_N + g_next ? EXTFX[kind - IN_N] : 0; }
+const struct fd_inclass *r_inclass(int engine) { return engine >= EN_N && engine < EN_N + g_next ? EXTIN[engine - EN_N] : 0; }
+int r_engines(void) { return EN_N + g_next; }           /* one past the last number an instrument may have; not every number past the engine's own is one */
 
 int r_type_n(void) { return NTYPES + g_next; }
 const fd_devtype *r_type_at(int i) { return i >= 0 && i < NTYPES ? &TYPES[i] : i >= NTYPES && i < NTYPES + g_next ? &EXT[i - NTYPES] : 0; }
@@ -485,8 +500,10 @@ const fd_devtype *r_type_seq(int kind)
     return kind == SQ_AUDIO ? 0 : &TYPES[0];            /* an audio track has no sequencer device */
 }
 const fd_dev *dev_tumble(void) { return &TUM_DEV; }
+/* (an instrument from outside is in the same rows as an effect from outside: only some rows are instruments) */
+#define EXT_ENGINE(e) ((e) >= EN_N && (e) < EN_N + g_next && EXTIN[(e) - EN_N])
 const fd_dev *dev_loop(void) { return &LOOP_DEV; }
-const fd_devtype *r_type_engine(int engine) { return r_type(engine == EN_FM ? DT_FM : engine == EN_PLUCK ? DT_PLUCK : DT_SUB); }
+const fd_devtype *r_type_engine(int engine) { return EXT_ENGINE(engine) ? &EXT[engine - EN_N] : r_type(engine == EN_FM ? DT_FM : engine == EN_PLUCK ? DT_PLUCK : DT_SUB); }
 
 /* an engine's or an effect's first values, from its table: what m_engine_set and m_insert_set start from */
 void dev_defaults(const fd_dev *d, float *out, int cap)
@@ -496,7 +513,7 @@ void dev_defaults(const fd_dev *d, float *out, int cap)
         if (d->par[i].id < cap)
             out[d->par[i].id] = d->par[i].def;
 }
-const fd_dev *dev_engine(int engine) { return engine == EN_FM ? &FM_DEV : engine == EN_PLUCK ? &PL_DEV : &SYN_DEV; }
+const fd_dev *dev_engine(int engine) { return EXT_ENGINE(engine) ? &EXTDEV[engine - EN_N] : engine == EN_FM ? &FM_DEV : engine == EN_PLUCK ? &PL_DEV : &SYN_DEV; }
 const fd_dev *dev_insert(int kind) { return kind >= IN_N && kind < IN_N + g_next ? &EXTDEV[kind - IN_N] : &INS_DEV[kind < 0 || kind >= IN_N ? 0 : kind]; }
 const fd_dev *dev_drum(void) { return &DR_DEV; }
 const fd_dev *dev_fx(int dv) { return dv == DV_DELAY ? &DELAY_DEV : dv == DV_REVERB ? &REVERB_DEV : dv == DV_CHORUS ? &CHORUS_DEV : dv == DV_MASTER ? &MASTER_DEV : &NONE_DEV; }

@@ -136,7 +136,7 @@ build/tools/fd-host: $(HOST_SRC) plat/net/net.h plat/net/serve.h $(ENGINE_SRC) $
 host: build/tools/fd-host web
 	build/tools/fd-host --www web
 # the socket checked with the page's own client code: two clients, a refusal, playing on alone, coming back
-host-test: build/tools/fd-host build/devices/wobble.so web
+host-test: build/tools/fd-host build/devices/all web
 	@node web/host-test.mjs
 
 # everything that can be checked without a browser or the unit
@@ -145,10 +145,12 @@ move-check:
 	node web/move-check.mjs
 
 # an example of a device made outside the engine, as a library for this machine (devices/README.md)
-build/devices/wobble.so: devices/wobble/wobble.c core/device.h
+build/devices/wobble.so build/devices/ping.so: core/device.h $(wildcard devices/*/*.c)
 	@mkdir -p build/devices
-	$(CC) -O2 -std=gnu11 -Wall -Wextra -shared -fPIC -Icore -o $@ devices/wobble/wobble.c -lm
-build/tools/fd-devtest: tools/devtest.c tools/scenes.h $(ENGINE_SRC) core/load.c $(wildcard core/*.h) core/cmd.def build/devices/wobble.so
+	$(CC) -O2 -std=gnu11 -Wall -Wextra -shared -fPIC -Icore -o $@ devices/$(basename $(notdir $@))/$(basename $(notdir $@)).c -lm
+build/devices/all: build/devices/wobble.so build/devices/ping.so
+	@touch $@
+build/tools/fd-devtest: tools/devtest.c tools/scenes.h $(ENGINE_SRC) core/load.c $(wildcard core/*.h) core/cmd.def build/devices/all
 	@mkdir -p build/tools
 	$(TOOL_CC) -o $@ tools/devtest.c $(ENGINE_SRC) core/load.c -lm
 # devices with state of their own: moved, doubled, taken out, memory from another thread (docs/M0-AUDIT.md 22)

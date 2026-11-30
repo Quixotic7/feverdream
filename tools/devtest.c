@@ -52,6 +52,32 @@ static float peak(long a, long b)
             p = fabsf(OUT[i]);
     return p;
 }
+static int cmpd(const void *a, const void *b) { return *(const double *)a < *(const double *)b ? -1 : *(const double *)a > *(const double *)b; }
+/* the middle length of a wave, in frames: from one upward crossing of nothing to the next */
+static double period(long a, long b)
+{
+    static double d[20000];
+    double last = -1;
+    int n = 0;
+    long i;
+    for (i = a + 1; i < b && i < nout && n < 20000; i++)
+        if (OUT[i - 1] < 0 && OUT[i] >= 0) {
+            const double at = (double)i - (double)OUT[i] / (double)(OUT[i] - OUT[i - 1]);
+            if (last >= 0)
+                d[n++] = at - last;
+            last = at;
+        }
+    if (!n)
+        return 0;
+    qsort(d, (size_t)n, sizeof d[0], cmpd);
+    return d[n / 2];
+}
+/* a value of track t's instrument; step under 0: the value itself, else a lock on that step of clip 0 */
+static void ival(int t, int id, float v, int step)
+{
+    const fd_cmd k = { FC_PARAM_SET, 0, 0, (int16_t)t, (int16_t)(step < 0 ? -1 : 0), -1, -1, id, step < 0 ? -1 : step, (int32_t)P.t[t].id_src, v };
+    fd_cmd_apply(&k, 0, 0, 0);
+}
 static int onsets(long a, long b, float thr, int gap, long *out, int max)
 {
     long i, quiet = gap;
@@ -385,7 +411,7 @@ int main(void)
         float lo, hi, open_lo = 9, open_hi = -9;
         int at;
         snprintf(d, sizeof d, "%d loaded: %s", g_loaded, g_log);
-        ok("the example device is loaded from its library and is a kind of effect like any other", g_loaded == 1 && w && !strcmp(w->dev->name, "WOBBLE") && w->dev->npar == 4 && w->category == CAT_FX && w->kind >= IN_N
+        ok("the example device is loaded from its library and is a kind of effect like any other", g_loaded == 2 && w && !strcmp(w->dev->name, "WOBBLE") && w->dev->npar == 4 && w->category == CAT_FX && w->kind >= IN_N
            && r_type_ins(w->kind) == w && r_type(w->type) == w && strstr(w_catalog(), "\"uid\":\"feverdream.wobble\"") && strstr(w_catalog(), "\"choices\":[\"1 BAR\""), d);
         if (w) {
             fresh();
@@ -472,6 +498,70 @@ int main(void)
         rec(0.5);
         snprintf(d, sizeof d, "a device with %zu KB of state, six of it made: %d effects hold state (%d before), nothing waits, level %.3f", sizeof(big_t) / 1024, x_states(), before, peak(0, nout));
         ok("a device from outside with a large state gets its memory like the engine's own", i && kind >= IN_N && x_states() == before + 6 && !x_waiting() && peak(0, nout) > 0.02f, d);
+    }
+
+    /* ---- an instrument from outside the engine (docs/M0-AUDIT.md 27) */
+    {
+        const fd_devtype *p = r_type_uid("feverdream.ping");
+        snprintf(d, sizeof d, "PING is engine %d, with %d values on %d page; %d instruments may be chosen", p ? p->kind : -1, p ? p->dev->npar : 0, p ? p->dev->npage : 0, r_engines());
+        ok("the example instrument is loaded from its library and is a kind of instrument like any other", p && p->category == CAT_INSTRUMENT && p->kind >= EN_N && r_type_engine(p->kind) == p && p->dev->npar == 5
+           && r_inclass(p->kind) && !strcmp(m_preset_name(p->kind, 0), "INIT") && strstr(w_catalog(), "\"uid\":\"feverdream.ping\""), d);
+        if (p) {
+            const int synths = d_states();
+            uint32_t was;
+            float early, late, gone, second;
+            double per;
+            fresh();
+            C(FC_NOTE_TOGGLE, 0, 0, 0, HIT, 0, 0);      /* the kit rests */
+            C(FC_NOTE_TOGGLE, 1, 0, 0, 57, 0, 0), C(FC_NOTE_SET, 1, 0, 0, 57, 100, 4);         /* the A below middle C, held four steps */
+            was = P.t[1].id_src;
+            C(FC_ENGINE, 1, -1, p->kind, 0, 0, 0);
+            ival(1, 2, 0, -1);                          /* no partial: a plain sine, to count its waves */
+            for (i = 0; i < 344 * 3; i++)
+                w_render(128);
+            K(FC_LAUNCH, 1, 0, -1, 0, 0, 0, 0);
+            nout = 0, rec(1.9);
+            per = period(500, 12000), early = peak(0, 4000), late = peak(16000, 20000), gone = peak(60000, 80000);
+            snprintf(d, sizeof d, "a wave every %.2f frames (the A at 220 is 200.45); level %.4f at the strike, %.4f a third of a second on, %.5f after it was let go; the device was %u and is %u; %d instruments hold state",
+                     per, early, late, gone, (unsigned)was, (unsigned)P.t[1].id_src, d_states());
+            ok("it is handed notes and its values, and plays them in tune, dying away", fabs(per - 200.45) < 0.3 && early > 0.02f && late < early * 0.5f && late > early * 0.005f && gone < 0.0005f && P.t[1].id_src != was
+               && P.t[1].engine == p->kind && d_states() == synths, d);
+            C(FC_NOTE_TOGGLE, 1, 0, 8, 57, 0, 0), C(FC_NOTE_SET, 1, 0, 8, 57, 100, 4);         /* a second note, half way through the bar .. */
+            ival(1, 4, 0, 8);                           /* .. whose step locks LEVEL at nothing */
+            for (i = 0; i < 344 * 3; i++)
+                w_render(128);
+            K(FC_PLAY, -1, -1, -1, 0, 0, 0, 0);
+            for (i = 0; i < 344; i++)
+                w_render(128);
+            K(FC_LAUNCH, 1, 0, -1, 0, 0, 0, 0);
+            nout = 0, rec(1.9);
+            early = peak(0, 4000), second = peak(44100, 48100);
+            snprintf(d, sizeof d, "the first note at level %.4f; the second, whose step locks LEVEL at nothing, at %.5f", early, second);
+            ok("a step's lock on one of its values comes with the note", early > 0.02f && second < 0.0005f && P.t[1].clip[0].nl == 1, d);
+            {
+                static fd_project a, b;
+                size_t na = 0, nb = 0, nc = 0;
+                char *ta, *tb, *tc, *u;
+                a = P;
+                ta = st_to_text(&a, &na);
+                i = st_from_text(&b, ta, na);
+                tb = st_to_text(&b, &nb);
+                n = i && na == nb && !memcmp(ta, tb, na) && b.t[1].engine == p->kind && b.t[1].id_src == a.t[1].id_src && fabsf(b.t[1].synth[0] - 0.6f) < 1e-4f && b.t[1].synth[2] == 0;
+                for (u = ta; (u = strstr(u, "feverdream.ping")); u += 15)
+                    memcpy(u, "nobody.pingless", 15);
+                i = st_from_text(&b, ta, na);
+                tc = st_to_text(&b, &nc);
+                snprintf(d, sizeof d, "opened with it: the same file again, engine %d, DECAY %.2f; opened where it is not installed: track 2 has the engine's own SUB (%s), the device is kept aside (%d bytes) and still named in the file: %s",
+                         p->kind, 0.6, b.t[1].engine == EN_SUB ? "yes" : "NO", b.nattic, strstr(tc, "nobody.pingless") ? "yes" : "NO");
+                ok("a project keeps an instrument from outside by its uid; where it is not installed the track gets an instrument of the engine's own and the other is kept", n && i && b.t[1].engine == EN_SUB && b.nattic > 0
+                   && !st_lost() && strstr(tc, "\"uid\":\"nobody.pingless\""), d);
+                free(ta), free(tb), free(tc);
+            }
+            C(FC_UNDO, -1, -1, 0, 0, 0, 0), C(FC_UNDO, -1, -1, 0, 0, 0, 0), C(FC_UNDO, -1, -1, 0, 0, 0, 0), C(FC_UNDO, -1, -1, 0, 0, 0, 0);
+            w_render(128);
+            snprintf(d, sizeof d, "after undo the track holds engine %d again, device %u; %d instruments hold state", P.t[1].engine, (unsigned)P.t[1].id_src, d_states());
+            ok("undo puts the engine's own instrument back", P.t[1].engine == EN_SUB && P.t[1].id_src == was && d_states() == synths && !d_waiting(), d);
+        }
     }
 
     /* ---- every kind is in the registry with a state of a known size */

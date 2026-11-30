@@ -1857,12 +1857,12 @@ function drawBar() {
       swap: () => SEQ.map((nm, i) => ({ label: nm, on: st === i, pick: () => { setSeq(t, i); say(name + " IS PLAYED BY " + nm); } })).filter((it, i) => i !== 1 || T.type === 2) }));
     if (T.type === 3) ;                               // (its one device is drawn already)
     else if (T.type === 0) {                          // a synth: its presets on the header; its swap lists the other synths
-      const e = T.engine, tools = (xr, ty) => {
+      const e = T.engine, tools = (NPRE[e] || 1) < 2 ? null : (xr, ty) => {       // an instrument with one sound has no presets to step through
         hbtn(xr - 12, ty, 12, ">", { tip: "Next preset", click: () => send("w_engine", t, e, (T.preset + 1) % NPRE[e]) });
         hbtn(xr - 26, ty, 12, "<", { tip: "Previous preset", click: () => send("w_engine", t, e, (T.preset + NPRE[e] - 1) % NPRE[e]) });
       };
-      const sp = panelOf(devAt(t, 2), par);
-      add("sound", 0, device(x, y, sp.w, h, "sound", (sound[0] || "") + "  " + (sound[1] || ""), (bx, by) => sp.draw(bx, by, 2, par), { tools, power: power(1, 2),
+      const sp = panelOf(devAt(t, 2), par), stitle = (sound[0] || "") + "  " + (sound[1] || "");
+      add("sound", 0, device(x, y, Math.max(sp.w, tw(stitle) + (tools ? 96 : 68)), h, "sound", stitle, (bx, by) => sp.draw(bx, by, 2, par), { tools, power: power(1, 2),
         swap: () => ENGINES.map((nm, i) => ({ label: nm, on: e === i, tip: nm + ": the track's sound is replaced", pick: () => { send("w_engine", t, i, 0); say(name + " IS NOW " + nm + " " + PRESETS[i][0]); } })) }));
     } else {                                          // a sampler, or a kit's chosen pad: a sample or a drum synth
       const isKit = T.type === 2, pad = isKit ? Math.max(0, Math.min(15, lastPitch - 36)) : 0, k = kit[pad] || { src: 0, name: sound[1] || "" };
