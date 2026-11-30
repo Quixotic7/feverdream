@@ -447,5 +447,44 @@ const KICK = [0, 8], SNARE = [4, 12], HAT = [2, 6, 10, 14];
   ok("routes and the returns are saved and come back", m.tracks[1].out === 3 && m.tracks[5].evto === 7 && x.cat.byType.get(find(m.devices, "fx", 1).type).name === "CHORUS" && y.text() === x.text()
     && !loop.ok && /loop/.test(loop.err) && !x.last.ok && /other return/.test(x.last.err), loop.err + " / " + x.last.err);
 }
+
+// ---------------------------------------------------------------- audio tracks and the pulse gate (docs/M0-AUDIT.md 20)
+{ // by the page's own commands: a track made an audio track, a sound into it, a clip that plays it
+  const x = engine();
+  x.w_new(); x.w_master(0.5);
+  const before = x.model().tracks[3];
+  x.w_tracktype(3, 3);
+  const tone = new Float32Array(88200); for (let i = 0; i < tone.length; i++) tone[i] = 0.25 * Math.sin(2 * Math.PI * 441 * i / 44100);
+  x.w_sample(3, 5, tone, "TONE"); x.w_audioclip(3, 0, 0, 5, 0); x.w_audioclip(3, 0, 1, 0, 0.25); x.w_cliplen(3, 0, 16);
+  const m = x.model(), T = m.tracks[3], q = clipOf(m, 3, 0), src = find(T.devices, "src"), y = x.cat.byType.get(src.type);
+  ok("an audio track's one device is LOOP, and it has no sequencer", T.type === 3 && y.name === "LOOP" && y.panel === "loop" && !find(T.devices, "seq") && src.id !== find(before.devices, "src").id,
+    "devices: " + T.devices.map((d) => x.cat.byType.get(d.type).name).join(" "));
+  ok("its clip names the sound's place and the stretch, and the track lists its sounds", q.au && q.au[0] === 6 && Math.abs(q.au[1] - 0.25) < 1e-6 && q.au[2] === 1 && T.sounds.length === 16 && soundName(x.cat, T.sounds[5]) === "TONE",
+    "au " + JSON.stringify(q.au) + ", place 6 holds " + soundName(x.cat, T.sounds[5]));
+  const st = stateOf(x.state(), m, x.cat);
+  ok("the session shows the clip as holding something", (st[16 + 3 * 20 + 5] & 1) === 1 && st[16 + 3 * 20] === 3);
+  x.w_launch(3, 0); x.w_play(1);
+  const r = x.play(BAR), live = new Float32Array(x.memory.buffer, x.w_live(3, 0), 6).slice(), wave = new Uint8Array(x.memory.buffer, x.w_wave(3, 0), 132).slice();
+  ok("it sounds, and the page is told where it reads, how long the sound is and what it looks like", r.peak > 0.05 && r.nan === 0 && live[0] >= 0.25 && live[0] <= 1 && Math.abs(live[1] - 2) < 0.01 && live[2] === 0
+    && (wave[0] | wave[1] << 8 | wave[2] << 16) === 88200 && wave[40] > 50, "peak " + r.peak.toFixed(3) + ", reading at " + live[0].toFixed(3) + " of " + live[1].toFixed(2) + " s");
+  const p = params(x.cat, src);
+  ok("LOOP's values are worded from the catalog", p.get(0).text.trim() === "REPITCH" && p.get(2).label === "PITCH" && p.size === 6, [...p.values()].map((v) => v.label + " " + v.text.trim()).join(", "));
+  x.w_seqtype(3, 2);
+  ok("an audio track refuses a sequencer, in words", !x.last.ok && /no sequencer/.test(x.last.err), x.last.err);
+  const z = engine(); z.load(x.text());
+  ok("an audio track comes back from its file as it was saved", z.last.ok && z.text() === x.text());
+}
+{ // the pulse gate is in the catalog with a picture of its own, and gates
+  const x = engine();
+  x.w_new(); x.w_master(0.5);
+  for (let s = 0; s < 16; s += 4) x.w_toggle(1, 0, s, 48);
+  x.w_set(1, 2, 18, 1);                                 // the sub synth's sustain: a held note
+  const y = x.cat.effects.find((e) => e.name === "GATE");
+  x.w_launch(1, 0); x.w_play(1);
+  const dry = x.play(BAR).rms;
+  x.w_insadd(1, -1, y.kind);
+  const wet = x.play(BAR).rms, gr = new Float32Array(x.memory.buffer, x.w_insgr(1), 4)[0];
+  ok("GATE is an effect the page has a picture for, and it takes sound away in pulses", !!y && y.panel === "gate" && wet < dry * 0.9 && wet > dry * 0.3 && gr >= 0 && gr <= 1, "level " + dry.toFixed(4) + " without, " + wet.toFixed(4) + " with; open " + gr.toFixed(2) + " now");
+}
 console.log(failed ? failed + " FAILED" : "all passed");
 process.exit(failed ? 1 : 0);

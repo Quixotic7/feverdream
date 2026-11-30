@@ -99,7 +99,7 @@ enum { PL_TONE, PL_DAMP, PL_DECAY, PL_POS, PL_UNISON, PL_DETUNE, PL_RELEASE, PL_
 enum { SRC_SAMPLE, SRC_DRUM };
 enum { DR_WAVE, DR_PITCH, DR_SWEEP, DR_SWEEPT, DR_DECAY, DR_NOISE, DR_NDECAY, DR_NTONE, DR_DRIVE, DR_PAN, DR_LEVEL, DR_NP };
 /* effects: two inserts a track, each of a kind with up to four values; three returns and the master for the project */
-enum { IN_NONE, IN_DRIVE, IN_CRUSH, IN_FILTER, IN_COMP, IN_EQ, IN_TREM, IN_CHORUS, IN_N };
+enum { IN_NONE, IN_DRIVE, IN_CRUSH, IN_FILTER, IN_COMP, IN_EQ, IN_TREM, IN_CHORUS, IN_GATE, IN_N };
 enum { OFF_SEQ = 1, OFF_SOUND = 2, OFF_INS = 4 };
 #define FD_NINS 4
 #define FD_INSP 4
@@ -125,7 +125,14 @@ extern const char *const FD_SCALE_NAME[FD_NSCALE];
 extern const char *const FD_NOTE_NAME[12];
 
 /* ------------------------------------------------------------------ the model (ARCHITECTURE.md 5) */
-enum { TY_SYNTH, TY_SAMPLER, TY_KIT, TY_N };
+/* TY_AUDIO: an audio track (docs/M0-AUDIT.md 20). It has no notes and no sequencer of its own: its clips each hold
+ * a stretch of a sound, and its one source device, LOOP, plays the launched clip's in time with the clock. */
+enum { TY_SYNTH, TY_SAMPLER, TY_KIT, TY_AUDIO, TY_N };
+/* LOOP's values (kept where a synth's would be, fd_track.synth). MODE: 0 REPITCH, the stretch is played at whatever
+ * speed makes it last the clip's length, so its pitch follows the tempo; 1 SLICE, it is cut on a grid and each piece
+ * starts on its beat at its own pitch; 2 FREE, it starts with the clip and runs at its own speed */
+enum { LP_MODE, LP_GRID, LP_PITCH, LP_GATE, LP_REV, LP_LEVEL, LP_NP };
+enum { LM_REPITCH, LM_SLICE, LM_FREE, LM_N };
 enum { LY_INKEY, LY_CHROM, LY_KEYS, LY_N };
 extern const char *const FD_TYPE_NAME[TY_N];
 extern const char *const FD_LAYOUT_NAME[LY_N];
@@ -142,7 +149,7 @@ typedef struct { uint8_t step, param; uint32_t inst; float v; } fd_lock;
 #define FD_NLANE 16
 #define FD_LANE_MAX 64
 typedef struct { uint8_t len, speed, dir; } fd_lane;    /* len 1..FD_LANE_MAX; speed and dir are one more than the value */
-enum { SQ_STEP, SQ_LANES, SQ_TUMBLE, SQ_N };
+enum { SQ_STEP, SQ_LANES, SQ_TUMBLE, SQ_AUDIO, SQ_N };     /* SQ_AUDIO: an audio track's, which is the host itself driving LOOP; not a device */
 /* TUMBLE: a clip's notes dropped into a turning polygon, each sounding when it strikes a wall. Its shape is the
  * sequencer's own four values (a track's seqp); which notes are in it is the clip's (tn, tp). */
 enum { TB_SIDES, TB_SPIN, TB_GRAV, TB_BOUNCE, TB_NP };
@@ -173,6 +180,11 @@ typedef struct {
      * beside the steps, so swapping a track's sequencer loses neither */
     uint8_t tn, tp[FD_NBALL];
     uint16_t tseed;
+    /* what an audio track plays of this clip: one of the track's sixteen sounds (au: one more than its place, 0 none)
+     * and the stretch of it between two points, each 0..1 of the sound. The clip's loop length is how long that
+     * stretch lasts */
+    uint8_t au;
+    float as, ae;
 } fd_clip;
 
 /* A kit's pad as the rack routes it (docs/M0-AUDIT.md 16): its choke group (0: none; a pad that sounds silences the
@@ -246,6 +258,9 @@ int m_drum_preset_n(void);
 const char *m_drum_preset_name(int i);
 void m_drum_preset(fd_slot *s, int i);                  /* makes the pad a drum synth with that sound */
 void m_pad_sample(fd_slot *s);                          /* makes the pad a drum sampler, with a sampler's first values, if it was not one */
+/* A track becomes another kind (TY_*). Its clips, effects, mix and sounds are kept; its sequencer and its sound
+ * begin afresh, as new devices. 0: it was that kind already */
+int m_track_type(fd_track *t, int idx, int type);
 void m_insert_set(fd_track *t, int slot, int kind);     /* an insert's kind, with that kind's first values */
 int m_insert_n(const fd_track *t);                      /* how many effects the chain holds */
 int m_insert_add(fd_track *t, int at, int kind);        /* a new effect at that place; the later ones move up. -1: full */
@@ -305,6 +320,7 @@ void m_note_name(int pitch, char out[8]);
  * out, swapped or moved */
 void u_push(const char *what, int t, int c);
 void u_push_chain(const char *what, int t);
+void u_clear(void);                                     /* the journal is emptied */
 extern int u_was_chain, u_was_track;                    /* what the last u_undo or u_redo put back */
 const char *u_undo(void);                               /* the name of what was undone, or 0 */
 const char *u_redo(void);
@@ -314,7 +330,7 @@ const char *u_redo(void);
  * project file says a device is. */
 enum { CAT_SEQ, CAT_INSTRUMENT, CAT_PAD, CAT_FX, CAT_RETURN, CAT_MIX, CAT_STRIP, CAT_N };
 enum { DT_STEP = 1, DT_LANES = 2, DT_TUMBLE = 3, DT_SUB = 16, DT_FM = 17, DT_PLUCK = 18, DT_SAMPLER = 19, DT_KIT = 20, DT_PADSMP = 21,
-       DT_DRUM = 22, DT_PADSTRIP = 23, DT_DRIVE = 32, DT_CRUSH = 33, DT_FILTER = 34, DT_COMP = 35, DT_EQ = 36, DT_TREM = 37, DT_CHORUS_INS = 38, DT_DELAY = 48,
+       DT_DRUM = 22, DT_PADSTRIP = 23, DT_LOOP = 24, DT_DRIVE = 32, DT_CRUSH = 33, DT_FILTER = 34, DT_COMP = 35, DT_EQ = 36, DT_TREM = 37, DT_CHORUS_INS = 38, DT_GATE = 39, DT_DELAY = 48,
        DT_REVERB = 49, DT_CHORUS = 50, DT_MASTER = 51, DT_MIX = 64 };
 typedef struct {
     uint16_t type;              /* DT_* */
@@ -342,7 +358,7 @@ typedef struct fd_seqops {
     void (*advance)(int t, int64_t until, int frames);
     int (*step)(int t);
 } fd_seqops;
-extern const fd_seqops Q_STEP, Q_LANES, Q_TUMBLE;
+extern const fd_seqops Q_STEP, Q_LANES, Q_TUMBLE, Q_AUDIO;
 const fd_devtype *r_type_seq(int kind);                 /* a sequencer's (SQ_*) */
 int r_type_n(void);
 const fd_devtype *r_type_at(int i);
@@ -364,6 +380,7 @@ const fd_dev *dev_engine(int engine);
 const fd_dev *dev_insert(int kind);
 const fd_dev *dev_drum(void);
 const fd_dev *dev_tumble(void);
+const fd_dev *dev_loop(void);
 const fd_dev *dev_fx(int dv);
 void dev_defaults(const fd_dev *d, float *out, int cap);
 const fd_param *dev_param(const fd_dev *d, int id);
@@ -393,6 +410,7 @@ int d_sample_load(int t, int slot, const char *path);
 void d_sample_builtin(int t, int slot, int which);
 const char *d_sample_name(int t, int slot);
 int d_sample_frames(int t, int slot);
+double d_sample_secs(int t, int slot);                 /* how long it lasts at its own speed */
 float d_sample_peak(int t, int slot, int i, int n);     /* its waveform in n columns */
 #define FD_NBUILTIN 17
 extern const char *const FD_BUILTIN_NAME[FD_NBUILTIN];
@@ -421,6 +439,12 @@ void d_sample_set(int t, int slot, float *d, int n, float rate, const char *name
 /* A sound that a pad no longer holds is not freed where it is replaced, which may be the audio thread: it is put by,
  * and freed here, by a thread that may take the time. Safe to call from any thread but the audio thread. */
 void d_trash_empty(void);
+/* LOOP, an audio track's player (dsp.c). The host tells it, before each stretch of n frames, where the clock will be
+ * at the stretch's end, counted in ticks from the clip's launch; from that and the clip's length it works out where
+ * in the sound to be, so it cannot drift from the clock. c -1: nothing plays, and what sounds is let down. */
+void d_loop_drive(int t, int c, double end_ticks, double ticks_per_frame, int n);
+float d_loop_pos(int t);                                /* where it is reading, 0..1 of the sound; -1: silent */
+void x_clock(double beats);                             /* the clock at the block's start, in quarter notes, for effects that keep time */
 /* what a picture of the sound is drawn from: a track's last FD_SCOPE samples (FD_NT: the master's), every second one
  * kept, oldest first; and how hard the master's glue is holding, 1 for not at all */
 #define FD_SCOPE 512

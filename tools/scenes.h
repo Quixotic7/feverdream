@@ -9,6 +9,7 @@
 #ifndef FD_SCENES_H
 #define FD_SCENES_H
 
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -128,6 +129,44 @@ static void scene_v1kit(void) { scene_file("tests/fixtures/kitlocks.v1.json"); }
  * is a chorus of the track's own, and must sound as the return did */
 static void scene_v2chorus(void) { scene_file("tests/fixtures/chorus.v2.json"); }
 
+/* Three audio tracks, one in each of LOOP's ways of playing, and a pulse gate (docs/M0-AUDIT.md 20). The sound is made
+ * here: two seconds of four notes, each falling away, with a short burst at the front of each. At 100 beats a minute
+ * it is not at its own tempo, so REPITCH lowers it, SLICE leaves gaps and FREE runs out before the bar does. */
+static void scene_audio(void)
+{
+    enum { N = 88200 };
+    static char blob[24 + sizeof(float) * N];
+    static const float NOTE[4] = { 110, 165, 220, 147 };
+    float *pcm = (float *)(void *)(blob + 24);
+    int i, t;
+    for (i = 0; i < N; i++) {
+        const int at = i % 22050;
+        pcm[i] = 0.2f * sinf(6.2831853f * NOTE[i / 22050] * (float)i / FD_SR) * expf(-(float)at / 9000.0f)
+                 + (at < 400 ? 0.2f * sinf(6.2831853f * 1800.0f * (float)at / FD_SR) * expf(-(float)at / 90.0f) : 0);
+    }
+    snprintf(blob, 24, "FOUR NOTES");
+    w_new();
+    w_bpm(100);
+    w_master(0.4f);
+    for (t = 1; t <= 3; t++) {
+        const fd_cmd up = { FC_PAD_SAMPLE, FD_CF_CONT, 0, (int16_t)t, -1, -1, -1, 2, 0, 0, 0 };
+        K(FC_TRACK_TYPE, t, -1, -1, TY_AUDIO, 0, 0, 0);
+        fd_cmd_apply(&up, blob, (int)sizeof blob, 0);
+        K(FC_AUDIO_CLIP, t, 0, -1, 0, 2, 0, 0);
+        w_set(t, DV_SOUND, LP_MODE, (float)(t - 1));    /* REPITCH, SLICE, FREE */
+    }
+    K(FC_AUDIO_CLIP, 1, 0, -1, 2, 0, 0, 0.75f);         /* the first plays three of the four notes as its bar */
+    w_insadd(1, -1, IN_GATE);
+    w_set(2, DV_SOUND, LP_PITCH, 3);
+    w_set(2, DV_SOUND, LP_GATE, 0.6f);
+    w_set(2, DV_MIX, MX_PAN, 0.2f);
+    w_set(3, DV_SOUND, LP_REV, 1);
+    w_set(3, DV_MIX, MX_PAN, 0.8f);
+    w_set(3, DV_MIX, MX_S2, 0.3f);
+    w_play(1);
+    w_scene(0);
+}
+
 static void scene_stop(void)
 {
     w_stopall();
@@ -149,6 +188,7 @@ static const fd_scene FD_SCENES[] = {
     { "v1", scene_v1, 15.0, 0, 0 },                     /* a format 1 project, opened */
     { "v1kit", scene_v1kit, 8.0, 0, 0 },                /* and one with locks on kit steps */
     { "v2chorus", scene_v2chorus, 8.0, 0, 0 },          /* sends to the old third return, become choruses */
+    { "audio", scene_audio, 12.0, 0, 0 },               /* audio tracks: a bar's wait, then four bars at 100 */
 };
 #define FD_NSCENES ((int)(sizeof FD_SCENES / sizeof FD_SCENES[0]))
 

@@ -369,10 +369,183 @@ static void smp_off(int t, int pitch)
     }
 }
 
+/* ------------------------------------------------------------------ LOOP: an audio track's player
+ * A head reads one of the track's sounds along a stretch of it. Two heads: the one that plays, and the one before it
+ * on its way down, so that a seam, a new slice or a launch is a short crossing and never a step in the sound.
+ * Where to read is worked out afresh every stretch from the clock the host gives (d_loop_drive): REPITCH follows it
+ * frame by frame; SLICE and FREE start a head on each of their beats and let it run at the sound's own speed. */
+#define LP_UP 16                /* frames a head takes to come up: a third of a millisecond, so a drum's front is kept */
+#define LP_DOWN 96              /* .. and to go down: two milliseconds */
+#define LP_EDGE 64              /* frames over which a head is let down before an end it cannot read past */
+/* How a head that follows the clock (REPITCH) meets the end of its stretch:
+ *   SM_PAST  the sound goes on past the stretch: the head reads on into it while it goes down under the next one
+ *   SM_WRAP  there is nothing past it, and the end meets the start (a loop cut to loop): the head goes round, untouched
+ *   SM_EDGE  nothing past it and the two do not meet: the head is let down just before the end, so there is no click */
+enum { SM_PAST, SM_WRAP, SM_EDGE };
+typedef struct { int on, slot, rev, wait, hold, seam; double s, e, pos, inc, left; float g, dg; } lp_head;
+typedef struct {
+    lp_head h[2];
+    int clip, slot, armed, c, n;
+    double end, tpf, last;
+} lp_t;
+static lp_t LP[FD_NT];
+
+/* does the stretch's end meet its start? The step from its last frame to its first is no bigger than the steps the
+ * sound takes anyway on either side of the seam */
+static int lp_meets(const sample_t *q, double s, double e)
+{
+    const int a = (int)s, b = (int)e - 1;
+    float slope = 0;
+    int i;
+    if (a < 0 || b >= q->n || b - a < 80)
+        return 0;
+    for (i = 1; i <= 32; i++)
+        slope += fabsf(q->d[a + i] - q->d[a + i - 1]) + fabsf(q->d[b - i + 1] - q->d[b - i]);
+    return fabsf(q->d[a] - q->d[b]) <= 3.0f * slope / 64.0f + 1e-4f;
+}
+
+static void lp_down(lp_t *z)
+{
+    if (z->h[0].on && z->h[0].dg >= 0)
+        z->h[0].dg = -1.0f / LP_DOWN;
+    z->clip = -1;
+}
+
+static void lp_start(lp_t *z, int slot, double s, double e, int rev, double pos, double inc, double left, int wait)
+{
+    lp_head *h = &z->h[0];
+    if (h->on) {                                        /* what played goes down from the moment the new one comes up */
+        z->h[1] = *h;
+        if (z->h[1].dg >= 0)
+            z->h[1].dg = -1.0f / LP_DOWN, z->h[1].hold = wait;
+    }
+    memset(h, 0, sizeof *h);
+    h->on = 1, h->slot = slot, h->rev = rev, h->wait = wait, h->s = s, h->e = e, h->pos = pos, h->inc = inc, h->left = left;
+    h->dg = 1.0f / LP_UP;
+}
+
+void d_loop_drive(int t, int c, double end_ticks, double ticks_per_frame, int n)
+{
+    lp_t *z = &LP[t];
+    z->armed = 1, z->c = c, z->end = end_ticks, z->tpf = ticks_per_frame, z->n = n;
+}
+
+float d_loop_pos(int t)
+{
+    const lp_head *h = &LP[t].h[0];
+    const sample_t *sm = &SAM[t][h->slot & 15];
+    if (!h->on || h->dg < 0 || !sm->d || sm->n < 2)
+        return -1;
+    return (float)((h->rev ? h->e - 1 - h->pos : h->s + h->pos) / sm->n);
+}
+
+static void lp_render(int t, float *l, float *r, int n)
+{
+    lp_t *z = &LP[t];
+    const float *v = P.t[t].synth;
+    const float level = v[LP_LEVEL] * v[LP_LEVEL] * 1.5625f;
+    const fd_clip *c = z->armed && z->c >= 0 ? &P.t[t].clip[z->c] : 0;
+    const int slot = c ? c->au - 1 : -1;
+    const sample_t *sm = slot >= 0 && slot < 16 ? &SAM[t][slot] : 0;
+    int i, k;
+    if (sm && sm->d && sm->n > 16 && c->len > 0) {
+        const int mode = (int)(v[LP_MODE] + 0.5f) % LM_N, rev = v[LP_REV] > 0.5f;
+        const double a = c->as < 0 ? 0 : c->as > 0.999f ? 0.999f : c->as, b = c->ae <= a ? 1 : c->ae > 1 ? 1 : c->ae;
+        const double s = a * sm->n, e = b * sm->n, len = e - s > 8 ? e - s : 8;
+        const double loop = (double)c->len * FD_SPEED_TICKS[c->speed & 7];
+        const double t1 = z->end, t0 = t1 - z->n * z->tpf > 0 ? t1 - z->n * z->tpf : 0;
+        const double nat = (double)sm->rate / FD_SR * pow(2.0, (double)lroundf(v[LP_PITCH]) / 12.0);
+        const int fresh = z->clip != z->c || z->slot != slot || t1 < z->last;
+        lp_head *h = &z->h[0];
+        if (mode == LM_REPITCH) {                       /* the stretch lasts the clip's length, whatever that does to its pitch */
+            const double inc = len * z->tpf / loop, want = fmod(t0, loop) / loop * len;
+            if (fresh || !h->on || h->dg < 0 || h->rev != rev || h->left < 1e17 || h->s != s || h->e != e || fabs(h->pos - want) > 16) {
+                const double room = rev ? s : sm->n - e;        /* how much of the sound lies past the stretch, the way it is read */
+                lp_start(z, slot, s, e, rev, want, inc, 1e18, 0);
+                h->seam = room > LP_DOWN * inc + 4 ? SM_PAST : lp_meets(sm, s, e) ? SM_WRAP : SM_EDGE;
+            } else
+                h->inc = (want + inc * z->n - h->pos) / z->n;       /* on the clock again by the stretch's end: no drift */
+        } else {                                        /* a head on every beat of its grid; FREE's only beat is the clip's start */
+            const double st = mode == LM_FREE ? loop : FD_STEP * 4.0 / (double)(1 << ((int)(v[LP_GRID] + 0.5f) & 3));
+            const double gate = mode == LM_FREE ? 1 : 0.05 + 0.95 * (v[LP_GATE] < 0 ? 0 : v[LP_GATE] > 1 ? 1 : v[LP_GATE]);
+            double u = ceil(t0 / st - 1e-9);
+            if (h->on && h->dg >= 0 && (h->left > 1e17 || h->rev != rev))     /* REPITCH's head, or one read the other way: let down */
+                lp_down(z);
+            for (; u * st < t1; u += 1) {
+                const double at = fmod(u * st, loop) / loop * len;
+                int wait = (int)((u * st - t0) / z->tpf);
+                wait = wait < 0 ? 0 : wait >= z->n ? z->n - 1 : wait;
+                lp_start(z, slot, s, e, rev, at, nat, (mode == LM_FREE ? len : st / loop * len) * gate, wait);
+            }
+        }
+        z->clip = z->c, z->slot = slot, z->last = t1;
+    } else
+        lp_down(z);
+    z->armed = 0;
+    for (k = 0; k < 2; k++) {
+        lp_head *h = &z->h[k];
+        const sample_t *q = &SAM[t][h->slot & 15];
+        if (!h->on)
+            continue;
+        if (!q->d || q->n < 4) {
+            h->on = 0;
+            continue;
+        }
+        g_voices++;
+        for (i = 0; i < n; i++) {
+            const int lo = h->seam == SM_WRAP ? (int)h->s : 0, hi = h->seam == SM_WRAP ? (int)h->e - 1 : q->n - 1, span = hi - lo + 1;
+            double x;
+            float y, edge = 1;
+            int ix;
+            if (h->wait > 0) {
+                h->wait--;
+                continue;
+            }
+            if (h->seam == SM_WRAP && h->pos >= h->e - h->s)       /* round the seam: the end meets the start */
+                h->pos -= h->e - h->s;
+            x = h->rev ? h->e - 1 - h->pos : h->s + h->pos;
+            ix = (int)floor(x);
+            if (h->seam == SM_EDGE) {                   /* down to nothing by the last frame it can read */
+                edge = (float)((h->e - h->s - 1 - h->pos) / (h->inc > 0.01 ? h->inc : 0.01) / LP_EDGE);
+                edge = edge > 1 ? 1 : edge;
+            }
+            if (ix < lo || ix > hi || hi - lo < 4 || edge <= 0) {      /* past the sound's own end */
+                h->on = 0;
+                break;
+            }
+            {
+#define LPX(j) q->d[h->seam == SM_WRAP ? lo + ((j) - lo + span) % span : (j) < lo ? lo : (j) > hi ? hi : (j)]
+                const float f = (float)(x - ix), y0 = LPX(ix - 1), y1 = q->d[ix], y2 = LPX(ix + 1), y3 = LPX(ix + 2);
+#undef LPX
+                const float c1 = 0.5f * (y2 - y0), c2 = y0 - 2.5f * y1 + 2 * y2 - 0.5f * y3, c3 = 0.5f * (y3 - y0) + 1.5f * (y1 - y2);
+                y = ((c3 * f + c2) * f + c1) * f + y1;
+            }
+            if (h->hold > 0)
+                h->hold--;
+            else if (h->dg != 0) {
+                h->g += h->dg;
+                if (h->g >= 1)
+                    h->g = 1, h->dg = 0;
+                else if (h->g <= 0) {
+                    h->on = 0;
+                    break;
+                }
+            }
+            y *= h->g * level * edge;
+            l[i] += y, r[i] += y;
+            h->pos += h->inc, h->left -= h->inc;
+            if (h->left <= LP_DOWN * h->inc && h->dg >= 0)      /* its piece is nearly played: down before the next one's sound is reached */
+                h->dg = -1.0f / LP_DOWN;
+        }
+    }
+}
+
 /* ------------------------------------------------------------------ the calls */
 void d_note_on(int t, int pitch, int vel, const fd_clip *c, int step, int slide)
 {
     const fd_track *tr = &P.t[t];
+    if (tr->type == TY_AUDIO)                           /* no notes: its clips are sound already */
+        return;
     if (tr->type == TY_SYNTH) {
         if (tr->engine == EN_SUB) syn_on(t, pitch, vel, c, step, slide);
         else e_on(t, pitch, vel, c, step);
@@ -399,6 +572,7 @@ void d_all_off(int t)
 {
     int k;
     e_all_off(t);
+    lp_down(&LP[t]);
     x_lock_clear(t);                                    /* nothing a step locked on its effects outlives the notes */
     for (k = 0; k < NSV; k++)
         if (SYN[t].v[k].on)
@@ -517,6 +691,8 @@ void d_render(float *l, float *r, int n)
         }
         if (k->type == TY_SYNTH)
             syn_render(t, tl, tr, n);
+        else if (k->type == TY_AUDIO)
+            lp_render(t, tl, tr, n);
         else
             smp_render(t, tl, tr, n);
         g_voices += e_render(t, tl, tr, n);             /* FM, the string, a pad's drum synth */
@@ -680,6 +856,7 @@ void d_init(void)
 {
     memset(SYN, 0, sizeof SYN);
     memset(SMP, 0, sizeof SMP);
+    memset(LP, 0, sizeof LP);
     e_init();
     x_init();
     if (!BUILT[0].d)
@@ -692,6 +869,9 @@ static void smp_kill(int t, int slot)
     for (k = 0; k < NMV; k++)
         if (SMP[t].v[k].slot == slot)
             SMP[t].v[k].on = 0;
+    for (k = 0; k < 2; k++)                             /* LOOP's heads on it too */
+        if (LP[t].h[k].slot == slot)
+            LP[t].h[k].on = 0;
 }
 
 /* Sounds no pad holds any more. The audio thread may be the one that replaces a sound, and it must not free: it puts
@@ -843,6 +1023,7 @@ void d_sample_set(int t, int slot, float *d, int n, float rate, const char *name
 
 const char *d_sample_name(int t, int slot) { return SAM[t][slot].d ? SAM[t][slot].name : "EMPTY"; }
 int d_sample_frames(int t, int slot) { return SAM[t][slot].n; }
+double d_sample_secs(int t, int slot) { const sample_t *s = &SAM[t][slot & 15]; return s->d && s->rate > 0 ? (double)s->n / (double)s->rate : 0; }
 
 float d_sample_peak(int t, int slot, int i, int n)
 {

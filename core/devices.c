@@ -16,7 +16,10 @@ static const char *const DWAVES[] = { "SINE", "TRI", "SQUARE", "METAL" };
 static const char *const FTYPES[] = { "LOW", "BAND", "HIGH" };
 static const char *const DTIMES[] = { "1/32", "1/16T", "1/16", "1/8T", "1/8", "1/8D", "1/4", "1/4D", "1/2" };
 const char *const FD_ENGINE_NAME[EN_N] = { "SUB", "FM", "PLUCK" };
-const char *const FD_INSERT_NAME[IN_N] = { "NONE", "DRIVE", "CRUSH", "FILTER", "COMP", "EQ", "TREMOLO", "CHORUS" };
+const char *const FD_INSERT_NAME[IN_N] = { "NONE", "DRIVE", "CRUSH", "FILTER", "COMP", "EQ", "TREMOLO", "CHORUS", "GATE" };
+static const char *const LMODES[] = { "REPITCH", "SLICE", "FREE" };
+static const char *const LGRIDS[] = { "1/4", "1/8", "1/16", "1/32" };
+static const char *const GRATES[] = { "1/4", "1/8", "1/8T", "1/16", "1/16T", "1/32" };
 #define L PF_LOCK
 
 static const fd_param SYN_PAR[SY_NP] = {
@@ -248,6 +251,14 @@ static const fd_param CHOI_PAR[3] = {
     { 1, "Chorus Depth", "DEPTH", K_CONT, 0, 100, 0.5f, CV_LIN, U_PCT, PIC_BAR, L, 0 },
     { 2, "Chorus Mix", "MIX", K_CONT, 0, 100, 0.5f, CV_LIN, U_PCT, PIC_OSCMIX, L, 0 },
 };
+/* the pulse gate: the sound is let through in pulses in time with the clock. WIDTH is how much of each pulse is
+ * open, DEPTH how far it is shut between them, SMOOTH how soft the edges are */
+static const fd_param GATE_PAR[4] = {
+    { 0, "Gate Rate", "RATE", K_CHOICE, 0, 5, 3, 0, 0, PIC_LRATE, L, GRATES },
+    { 1, "Gate Depth", "DEPTH", K_CONT, 0, 100, 1.0f, CV_LIN, U_PCT, PIC_BAR, L, 0 },
+    { 2, "Gate Width", "WIDTH", K_CONT, 5, 95, 0.5f, CV_LIN, U_PCT, PIC_PW, L, 0 },
+    { 3, "Gate Smoothing", "SMOOTH", K_CONT, 0, 100, 0.15f, CV_LIN, U_PCT, PIC_AA, L, 0 },
+};
 static const fd_param DELAY_PAR[5] = {
     { FX_DL_TIME, "Delay Time", "TIME", K_CHOICE, 0, 8, 5, 0, 0, PIC_BAR, 0, DTIMES },
     { FX_DL_FB, "Delay Feedback", "FEEDBACK", K_CONT, 0, 100, 0.45f, CV_LIN, U_PCT, PIC_BAR, 0, 0 },
@@ -282,7 +293,21 @@ static const fd_dev INS_DEV[IN_N] = {
     { "EQ", "Equaliser", EQ_PAR, 4, FX_PAGE, 1, 0 },
     { "TREMOLO", "Tremolo", TREM_PAR, 3, FX_PAGE, 1, 0 },
     { "CHORUS", "Chorus", CHOI_PAR, 3, FX_PAGE, 1, 0 },
+    { "GATE", "Pulse gate", GATE_PAR, 4, FX_PAGE, 1, 0 },
 };
+#undef L
+#define L 0
+/* LOOP, an audio track's player. Which sound and which stretch of it is the clip's; how it is played is the track's */
+static const fd_param LOOP_PAR[LP_NP] = {
+    { LP_MODE, "Stretch Mode", "MODE", K_CHOICE, 0, LM_N - 1, 0, 0, 0, PIC_MODE, L, LMODES },
+    { LP_GRID, "Slice Grid", "GRID", K_CHOICE, 0, 3, 2, 0, 0, PIC_SPEED, L, LGRIDS },
+    { LP_PITCH, "Pitch", "PITCH", K_INT, -24, 24, 0, 0, U_SEMI, PIC_TUNE, L, 0 },
+    { LP_GATE, "Slice Length", "LENGTH", K_CONT, 5, 100, 1.0f, CV_LIN, U_PCT, PIC_SLEN, L, 0 },
+    { LP_REV, "Reverse", "REVERSE", K_TOGGLE, 0, 1, 0, 0, 0, PIC_REV, L, 0 },
+    { LP_LEVEL, "Level", "LEVEL", K_CONT, 0, 100, 0.8f, CV_LIN, U_PCT, PIC_LEVEL, L, 0 },
+};
+static const fd_page LOOP_PAGE[] = { { "MAIN", 6, { LP_MODE, LP_GRID, LP_PITCH, LP_GATE, LP_REV, LP_LEVEL } } };
+static const fd_dev LOOP_DEV = { "LOOP", "Loop player", LOOP_PAR, LP_NP, LOOP_PAGE, 1, 0 };
 static const fd_dev DELAY_DEV = { "DELAY", "Delay", DELAY_PAR, 5, FX_PAGE, 1, 0 };
 static const fd_dev REVERB_DEV = { "REVERB", "Reverb", REVERB_PAR, 5, FX_PAGE, 1, 0 };
 static const fd_dev CHORUS_DEV = { "CHORUS", "Chorus", CHORUS_PAR, 3, FX_PAGE, 1, 0 };
@@ -313,6 +338,7 @@ static const fd_devtype TYPES[] = {
     { DT_PADSMP, 1, CAT_PAD, &PADSMP_DEV, 1, 0, 0, 1, 1, 1, 1, SRC_SAMPLE, "sampler", 0 },
     { DT_DRUM, 1, CAT_PAD, &DR_DEV, 1, 0, 0, 1, 2, 1, 1, SRC_DRUM, "drum", 0 },
     { DT_PADSTRIP, 1, CAT_STRIP, &STRIP_DEV, 0, 0, 1, 1, 0, 0, 0, -1, "strip", 0 },
+    { DT_LOOP, 1, CAT_INSTRUMENT, &LOOP_DEV, 0, 0, 0, 1, 1, 1, 0, -2, "loop", 0 },
     { DT_DRIVE, 1, CAT_FX, &INS_DEV[IN_DRIVE], 0, 0, 1, 1, 2, 0, 1, IN_DRIVE, "drive", 0 },
     { DT_CRUSH, 1, CAT_FX, &INS_DEV[IN_CRUSH], 0, 0, 1, 1, 1, 0, 1, IN_CRUSH, "crush", 0 },
     { DT_FILTER, 1, CAT_FX, &INS_DEV[IN_FILTER], 0, 0, 1, 1, 1, 0, 1, IN_FILTER, "filter", 0 },
@@ -320,6 +346,7 @@ static const fd_devtype TYPES[] = {
     { DT_EQ, 1, CAT_FX, &INS_DEV[IN_EQ], 0, 0, 1, 1, 1, 0, 1, IN_EQ, "eq", 0 },
     { DT_TREM, 1, CAT_FX, &INS_DEV[IN_TREM], 0, 0, 1, 1, 1, 0, 1, IN_TREM, "", 0 },
     { DT_CHORUS_INS, 1, CAT_FX, &INS_DEV[IN_CHORUS], 0, 0, 1, 1, 1, 0, 1, IN_CHORUS, "chorusfx", 0 },
+    { DT_GATE, 1, CAT_FX, &INS_DEV[IN_GATE], 0, 0, 1, 1, 1, 0, 1, IN_GATE, "gate", 0 },
     { DT_DELAY, 1, CAT_RETURN, &DELAY_DEV, 0, 0, 1, 1, 1, 0, 0, 0, "delay", 0 },
     { DT_REVERB, 1, CAT_RETURN, &REVERB_DEV, 0, 0, 1, 1, 2, 0, 0, 1, "reverb", 0 },
     { DT_CHORUS, 1, CAT_RETURN, &CHORUS_DEV, 0, 0, 1, 1, 1, 0, 0, 2, "chorus", 0 },
@@ -351,9 +378,10 @@ const fd_devtype *r_type_seq(int kind)
     for (i = 0; i < NTYPES; i++)
         if (TYPES[i].category == CAT_SEQ && TYPES[i].kind == kind)
             return &TYPES[i];
-    return &TYPES[0];
+    return kind == SQ_AUDIO ? 0 : &TYPES[0];            /* an audio track has no sequencer device */
 }
 const fd_dev *dev_tumble(void) { return &TUM_DEV; }
+const fd_dev *dev_loop(void) { return &LOOP_DEV; }
 const fd_devtype *r_type_engine(int engine) { return r_type(engine == EN_FM ? DT_FM : engine == EN_PLUCK ? DT_PLUCK : DT_SUB); }
 
 /* an engine's or an effect's first values, from its table: what m_engine_set and m_insert_set start from */
@@ -380,6 +408,8 @@ const fd_dev *dev_of(int track, int dv)
             return dev_engine(P.t[track].engine);
         if (ty == TY_KIT)
             return P.t[track].slot[P.t[track].pad_sel & 15].src == SRC_DRUM ? &DR_DEV : &KIT_DEV;
+        if (ty == TY_AUDIO)
+            return &LOOP_DEV;
         return &SMP_DEV;
     case DV_MIX: return &MIX_DEV;
     case DV_INS1: case DV_INS2: case DV_INS3: case DV_INS4: return dev_insert(P.t[track].ins[DV_INS_SLOT(dv)]);
@@ -421,8 +451,8 @@ float dev_get(int track, int dv, int id)
         default: return c->dir;
         }
     case DV_SOUND:
-        if (t->type == TY_SYNTH)
-            return t->synth[id];
+        if (t->type == TY_SYNTH || t->type == TY_AUDIO)
+            return t->synth[id % SY_NP];
         return t->slot[slot_of(t)].src == SRC_DRUM && t->type == TY_KIT ? t->slot[slot_of(t)].d[id % DR_NP] : t->slot[slot_of(t)].p[id % SM_NP];
     case DV_MIX:
         return id == MX_LEVEL ? t->level : id == MX_PAN ? t->pan : t->send[(id - MX_S1) & 1];
@@ -466,7 +496,7 @@ void dev_set(int track, int dv, int id, float v)
         }
         break;
     case DV_SOUND:
-        if (t->type == TY_SYNTH) t->synth[id] = v;
+        if (t->type == TY_SYNTH || t->type == TY_AUDIO) t->synth[id % SY_NP] = v;
         else if (t->type == TY_KIT && t->slot[slot_of(t)].src == SRC_DRUM) t->slot[slot_of(t)].d[id % DR_NP] = v;
         else t->slot[slot_of(t)].p[id % SM_NP] = v;
         break;

@@ -1071,3 +1071,128 @@ other thread, not two, and that one holds it only for short, fixed work.
 - **Taking a sound in while the queue is full**, or with the audio thread stopped, is refused with "The engine is
   not answering"; a project being opened waits three seconds, then says it could not.
 - **By ear, and with Wi-Fi off**: still not checked on the unit.
+
+## 20. M4, first part: audio tracks, LOOP, and the pulse gate (29 November 2026)
+
+M4's row in section 8 is large. This is the part of it that needed nothing the engine does not have yet: a fourth
+kind of track whose clips are sound, a player for them, a way to turn a track into another kind, and one new
+effect. What M4 still owes is listed at the end.
+
+**An audio track** (`TY_AUDIO`). It has no notes and no sequencer device. Its chain is one source device, LOOP,
+then the same effects, mix, sends and routes as any track. It holds sixteen sounds, in the same sixteen places a
+kit's pads use, loaded and kept the same way. A clip of an audio track names one of those places and a stretch of
+the sound between two points; the clip's length in steps is how long that stretch lasts.
+
+**LOOP** (`core/dsp.c`, device type 24) plays the launched clip in one of three ways:
+
+| MODE | What it does | Its pitch |
+|---|---|---|
+| REPITCH | The stretch lasts exactly the clip's length, whatever the tempo | follows the tempo |
+| SLICE | The stretch is cut on a grid (1/4 to 1/32); each piece starts on its beat at the sound's own speed | its own, moved by PITCH |
+| FREE | The stretch starts with the clip and runs at its own speed, once each time round | its own, moved by PITCH |
+
+There is no time-stretch that keeps both tempo and pitch on sustained sound: the spec asks for that only "once
+benchmarked", and it is not built. SLICE is the cheap answer for drums and anything percussive.
+
+**How it stays in time.** LOOP keeps no clock of its own. Before each stretch of 32 frames the host tells it where
+the clock will be at the stretch's end, counted from the clip's launch, in ticks and the fraction of a tick
+(`d_loop_drive`). REPITCH works out where in the sound that is and bends its speed by a hair to land there; SLICE
+and FREE start a reading head at the frame their beat falls on. So a tempo change, an hour of playing or a
+relaunch cannot leave it out of step, and a muted or switched-off audio track costs nothing and comes back in at
+the clock's place.
+
+**Seams and clicks.** Two heads read at once at most: the one that plays and the one before it on its way down
+(2 ms down, a third of a millisecond up, so a drum's front is kept). At the end of a REPITCH stretch there are
+three cases, chosen when the head starts:
+
+1. The sound goes on past the stretch: the old head reads on into it while it goes down under the new one.
+2. Nothing lies past it and the end meets the start (a loop cut to loop): the head goes round untouched. No fade,
+   no dip.
+3. Nothing lies past it and the two do not meet: the head is let down over its last 64 frames, so there is no
+   click, at the cost of a dip a millisecond and a half long.
+
+**A track's kind** is now a command (`TRACK_TYPE`). The track keeps its clips, effects, mix and routes; its
+sequencer and its sound are new devices with new ids; a kit or a sampler gets the starter sounds. It cannot be
+undone, and it empties the undo journal, because the journal's steps name the devices the track had. The page asks
+once more before doing it. The Move's own type list goes through the same function.
+
+**The pulse gate** (GATE, device type 39): the sound is let through in pulses in time with the clock. RATE (1/4
+to 1/32, with triplets), DEPTH, WIDTH, SMOOTH; all four can be locked on a step. It reads the clock each stretch,
+so it cannot drift either.
+
+**The project file** stays format 3, with additions an older reader skips: a track of type 3 has `sounds`, its
+sixteen places' paths; a clip that holds sound has `au`: `[place + 1, start, end]`.
+
+**Commands added**: `TRACK_TYPE` 47, `AUDIO_CLIP` 59. `PAD_SAMPLE` and `PAD_BUILTIN` put a sound into an audio
+track's place. How long a clip should be for its sound is worked out by the client, which then sends `CLIP_LEN`:
+the engine's command does not look at the sound, so that a command still depends on nothing but the project.
+
+**The page.** EDIT > KIND OF TRACK, or the kind icon in a track's header where there is room. LOOP has a picture
+of its own: the clip's sound, the stretch lit, a tick where each slice begins, a white line where it is reading;
+drag the left half for the start, the right for the end. In REPITCH it says how many semitones the sound is being
+moved. The CLIP tab shows the same picture large, with the length (halve, double, FIT) and the beats under it. A
+sound file dropped on the page while an audio track is chosen goes into the chosen clip, and the clip is made the
+whole bars nearest the sound's length. GATE's picture is one quarter note of its pulses, dragged on for width and
+depth, with a bar for what it lets through now. Everything has words in the status line.
+
+**Tradeoffs taken, and why**
+
+- *Sounds live in the track's sixteen places, not in a pool of the project's.* Nothing new had to be built for
+  loading, keeping or sending a sound, and it works on the Move as it is. The cost: sixteen sounds a track, a
+  sound used on two tracks is held twice, and a clip cannot be copied to another audio track with its sound. A
+  project-wide pool belongs with "samples in the project", below.
+- *The whole sound is in memory, one channel, at most a minute.* The same limits the sampler has. Stereo sounds
+  and reading long sound from the card are not built.
+- *How LOOP plays is the track's, not the clip's.* MODE, GRID, PITCH, LENGTH, REVERSE and LEVEL are LOOP's own
+  values, so they get knobs, words and the catalog for nothing. Live keeps them with the clip. A drum loop and a
+  one-shot want different modes, so they want different tracks for now.
+- *SLICE cuts on the grid, not where the sound's own hits are.* Good for loops cut to the bar; a loose recording
+  needs its hits found, which is not built.
+
+**Checked on the desk** (`make check`: 164 checks, none failing)
+
+- `make audio-test`, new, 28 checks, each measured on what came out: REPITCH at the sound's own tempo gives a
+  wave every 100.000 frames where it was recorded at 100, and at 90 beats a minute one every 133.333; ten minutes
+  at 133.7 then a change to 71.3 leaves LOOP 0.00 frames from the clock; a loop cut to loop crosses its seam
+  with no step and no dip; one that is not is crossed with a largest step of 0.076 of the level, where a straight cut would be 1.84; SLICE
+  keeps the pitch at another tempo and starts every piece within 3 frames of its beat; FREE plays once and
+  waits; the stretch's two points; stopping, launching, muting and switching off without a click; scenes; the
+  file; a track's kind; the gate's 64 pulses in 8 seconds, each within 75 frames of its 16th (measured with a
+  100-frame rule), and its following a tempo change.
+- A fault put in on purpose (the sound's own speed off by 0.4 percent) fails both `audio-test` and `golden`.
+- `make golden` has a seventh scene, `audio`: three audio tracks, one in each mode, with a gate, a reverse and a
+  send. The six older recordings are untouched and still match.
+- `make cmd-test`: the session reaches the two new commands; replay is still byte for byte, and no command leans
+  on anything outside the project.
+- `make web-test`: by the page's own command table and its own copy of the project.
+- `fd-bench --devices`, on this machine scaled to about the Move's speed: LOOP in SLICE at 1/32 costs 0.19
+  percent of a block a track, GATE 0.24 percent: both light.
+- **In the browser**, silent, with nothing kept: a track made an audio track, a built-in sound and a made-up
+  four-second WAV put into a clip ("LOADED TEST LOOP INTO CLIP 1: 4.00 SECONDS, 2 BARS."), launched, shown in
+  the devices and in the clip tab, SLICE chosen, a GATE added. No error in the console.
+
+**Found on the way**: a scene, and the first press of play, took a clip with sound and no notes for an empty one
+and would not start it (`m_clip_empty`). The recorded scene found it; fixed, and checked.
+
+**Not checked**
+
+- **On the Move.** The build for it compiles and links; it has not been run there. Its cost classes are from the
+  desk, scaled.
+- **By ear.** Every check is a measurement.
+- **The Move's own screen and pads on an audio track.** It can make a track AUDIO from its type list, and the
+  pads then do nothing; there is no way there to put a sound into a clip. That is M6's.
+- **The page on a phone**, and keeping an audio track's sounds over a reload (the same code as a kit's sounds,
+  not tried for this).
+- **Dragging the stretch's ends with the mouse**: the commands are checked; the drag itself I did not do.
+
+**Not done: what M4 still owes**
+
+- **Audio input and recording** into a clip, on the page and from the Move's line in.
+- **A MIDI out track.**
+- **Delay and reverb as inserts.** They need a device's sound state kept by instance, not by track and place,
+  which M3b left undone. That is the next structural change, and it also lets a device sit twice and both
+  returns hold the same effect.
+- **Presets and kits as files, and samples in the project**: a sound named by what it is rather than where it
+  sits, missing files shown and found again, a kit saved with its sounds.
+- Time-stretch, stereo sounds, slices at the sound's own hits, locks on an audio track (it has no trigs to carry
+  them), mode by clip.

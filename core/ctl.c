@@ -494,7 +494,6 @@ static void ov_open(int ov)
 static void ov_press(void)
 {
     fd_track *t = T();
-    int i;
     switch (C.ov) {
     case OV_SETUP:
         if (C.ov_sel == 0) {
@@ -507,13 +506,11 @@ static void ov_press(void)
     case OV_TYPE:
         if (C.ov_sel != t->type) {
             d_all_off(C.trk);
-            t->type = (uint8_t)C.ov_sel;
-            for (i = 0; i < 16; i++) {
-                snprintf(t->slot[i].path, sizeof t->slot[i].path, "builtin:%d", t->type == TY_KIT ? i : 16);
-                t->slot[i].p[SM_MODE] = t->type == TY_SAMPLER, t->slot[i].p[SM_DEC] = t->type == TY_SAMPLER ? 0.6f : 1;
-            }
-            snprintf(t->name, sizeof t->name, "%s", FD_TYPE_NAME[t->type]);
-            C.load_all = C.trk + 1;
+            m_track_type(t, C.trk, C.ov_sel);
+            m_ids_fix(&P);
+            u_clear();
+            if (t->type == TY_KIT || t->type == TY_SAMPLER)
+                C.load_all = C.trk + 1;
             C.indev[C.trk] = 0, C.nlast[C.trk] = 0;
             memset(C.page[C.trk], 0, sizeof C.page[C.trk]);
             st_mark();

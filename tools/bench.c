@@ -176,6 +176,27 @@ static int devices(double scale)
         } else if (y->type == DT_SAMPLER) {
             session(3, 8, 48);
             us = (block_us(blocks, strike) - quiet) / 8;
+        } else if (y->type == DT_LOOP) {                /* every track an audio track, each a two-second sound cut into 32nds: two heads crossing most of the time */
+            const int n = 88200;
+            char *blob = calloc(1, 24 + sizeof(float) * (size_t)n);
+            float *pcm = (float *)(void *)(blob + 24);
+            uint32_t z = 12345;
+            session(1, 0, 48);
+            for (k = 0; k < n; k++)
+                z = z * 1664525u + 1013904223u, pcm[k] = ((float)(z >> 8) / 8388608.0f - 1.0f) * 0.2f;
+            snprintf(blob, 24, "NOISE");
+            for (k = 0; k < FD_NT; k++) {
+                const fd_cmd up = { FC_PAD_SAMPLE, FD_CF_CONT, 0, (int16_t)k, -1, -1, -1, 0, 0, 0, 0 };
+                K(FC_TRACK_TYPE, k, -1, -1, TY_AUDIO, 0, 0, 0);
+                fd_cmd_apply(&up, blob, 24 + (int)sizeof(float) * n, 0);
+                K(FC_AUDIO_CLIP, k, 0, -1, 0, 0, 0, 0);
+                K(FC_PARAM_SET, k, -1, -1, LP_MODE, -1, (int)P.t[k].id_src, LM_SLICE);
+                K(FC_PARAM_SET, k, -1, -1, LP_GRID, -1, (int)P.t[k].id_src, 3);
+                K(FC_LAUNCH, k, 0, -1, 0, 0, 0, 0);
+            }
+            free(blob);
+            w_play(1);
+            us = (block_us(blocks, 0) - quiet) / FD_NT;
         } else if (y->category == CAT_PAD) {
             session(0, 16, 36);
             for (k = 0; k < 16; k++)

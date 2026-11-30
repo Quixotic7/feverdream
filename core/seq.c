@@ -26,7 +26,13 @@ static struct { int on, t, c, step; uint8_t pitch; int64_t tick; } R[8];
 static struct { int pos, dir, last; int64_t next; } LN[FD_NT][FD_NLANE];
 static const fd_seqops *OPS[SQ_N];                      /* each kind of sequencer's, from the registry */
 static uint16_t g_emit[FD_NT];                          /* notes each track's sequencer has started in the block being made */
-static const fd_seqops *seq_of(int t) { const fd_seqops *o = OPS[P.t[t].seq % SQ_N]; return o ? o : &Q_STEP; }
+static const fd_seqops *seq_of(int t)
+{
+    const fd_seqops *o = OPS[P.t[t].seq % SQ_N];
+    if (P.t[t].type == TY_AUDIO)                        /* whatever its field says: an audio track is driven by the host */
+        return &Q_AUDIO;
+    return o && o != &Q_AUDIO ? o : &Q_STEP;
+}
 
 static uint32_t rnd(void)
 {
@@ -164,7 +170,7 @@ void q_init(void)
     Q.rng = 4242;
     ne = 0;
     for (t = 0; t < SQ_N; t++)
-        OPS[t] = r_type_seq(t)->seq;
+        OPS[t] = r_type_seq(t) ? r_type_seq(t)->seq : &Q_AUDIO;
     for (t = 0; t < FD_NT; t++) {
         Q.tr[t].clip = 0, Q.tr[t].queued = -1;
         start_head(t, 0);
@@ -608,6 +614,26 @@ static void lanes_advance(int t, int64_t until, int frames)
         lanes_run(t, until);                            /* before the clip's own step moves its next on */
     step_advance(t, until, frames);
 }
+/* An audio track. No notes: the host itself is its sequencer. For each stretch it tells LOOP where the clock will be
+ * at the stretch's end, counted from the clip's launch, and LOOP reads the clip's sound from there (dsp.c). Nothing
+ * is told while the track is switched off or not heard, and then LOOP lets its sound down. */
+static int64_t AU0[FD_NT];
+static void audio_launch(int t, int64_t at) { AU0[t] = at; }
+static void audio_advance(int t, int64_t until, int frames)
+{
+    fd_play *p = &Q.tr[t];
+    const fd_clip *c = &P.t[t].clip[p->clip];
+    const int64_t unit = FD_SPEED_TICKS[c->speed & 7], loop = (int64_t)c->len * unit;
+    const double end = (double)(until - AU0[t]) + Q.frac;
+    if (end <= 0 || loop <= 0)
+        return;
+    p->started = 1;
+    p->pos = (int)(((until - AU0[t]) % loop) / unit);
+    X[t].cur = c->la * 16 + p->pos;
+    if (!(P.t[t].off & OFF_SEQ) && q_heard(t))
+        d_loop_drive(t, p->clip, end, (double)P.bpm * (FD_STEP * 4) / 60.0 / FD_SR, frames);
+}
+const fd_seqops Q_AUDIO = { audio_launch, audio_advance, step_now };
 const fd_seqops Q_STEP = { 0, step_advance, step_now };
 const fd_seqops Q_LANES = { 0, lanes_advance, step_now };
 
@@ -670,6 +696,7 @@ void q_process(float *l, float *r, int frames)
         const int n = frames - done < CHUNK ? frames - done : CHUNK;
         int64_t t1;
         int t;
+        x_clock(((double)(Q.tick - g_origin) + Q.frac) / (FD_STEP * 4.0));
         Q.frac += (double)n * (double)P.bpm * (FD_STEP * 4) / 60.0 / FD_SR;
         t1 = Q.tick + (int64_t)Q.frac;
         Q.frac -= (double)(int64_t)Q.frac;
@@ -720,7 +747,7 @@ void q_pad(int t, int pitch, int vel)
             d_note_on(t, pitch, vel, 0, 0, 0);
         if (ev_of(t) >= 0 && gate(t, 0) && q_heard(ev_of(t)))      /* its notes go to another track's instrument as well */
             d_note_on(ev_of(t), pitch, vel, 0, 0, 0);
-        if (Q.rec && Q.playing && p->clip >= 0 && p->started && P.t[t].seq != SQ_TUMBLE) {     /* recorded where it was played */
+        if (Q.rec && Q.playing && p->clip >= 0 && p->started && P.t[t].seq != SQ_TUMBLE && P.t[t].type != TY_AUDIO) {     /* recorded where it was played */
             fd_clip *c = &P.t[t].clip[p->clip];
             const int a = c->la * 16;
             int64_t off = Q.tick - X[t].cur_t;

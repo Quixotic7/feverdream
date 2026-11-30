@@ -149,6 +149,12 @@ static void write_track(FILE *f, const fd_project *p, int t)
     wstr(f, k->name);
     fprintf(f, ",\"layout\":%d,\"oct\":%d,\"mute\":%d,\"solo\":%d,\"pad\":%d,\"clip\":%d,\"out\":%d,\"evto\":%d,", k->layout, k->oct, k->mute, k->solo, k->pad_sel, k->clip_sel,
             k->out_to, k->ev_to);
+    if (k->type == TY_AUDIO) {                          /* an audio track's sixteen sounds, by place: its clips name them so */
+        fprintf(f, "\"sounds\":[");
+        for (i = 0; i < 16; i++)
+            fprintf(f, "%s", i ? "," : ""), wstr(f, k->slot[i].path);
+        fprintf(f, "],");
+    }
     fprintf(f, "\"arr\":[");                           /* the arrangement: bar, bars, clip for each item */
     for (i = 0; i < k->na; i++)
         fprintf(f, "%s%d,%d,%d", i ? "," : "", k->arr[i].bar, k->arr[i].len, k->arr[i].clip);
@@ -185,6 +191,8 @@ static void write_clip(FILE *f, const fd_clip *q, int c)
                         fprintf(f, "%s%d,%d,%d", i ? "," : "", q->lane[i].len, q->lane[i].speed, q->lane[i].dir);
                     fprintf(f, "],");
                 }
+                if (q->au)                              /* what an audio track plays of it: the sound's place and one, and the stretch */
+                    fprintf(f, "\"au\":[%d,%.6g,%.6g],", q->au, (double)q->as, (double)q->ae);
                 if (q->tn || q->tseed) {                /* what TUMBLE plays of it: its seed, then the notes in the polygon */
                     fprintf(f, "\"tum\":[%d", q->tseed);
                     for (i = 0; i < q->tn; i++)
@@ -513,6 +521,8 @@ static void read_devices(fd_project *p, int t, const jn *list)
             if (k->type == TY_SYNTH && ty->kind >= 0) {
                 m_engine_set(k, ty->kind, (int)jnum(d, "preset", 0));
                 read_values(d, ty, k->synth, SY_NP);
+            } else if (k->type == TY_AUDIO && ty->type == DT_LOOP) {
+                read_values(d, ty, k->synth, LP_NP);
             } else if (k->type == TY_SAMPLER && ty->type == DT_SAMPLER) {
                 jstr(d, "path", k->slot[0].path, sizeof k->slot[0].path);
                 read_values(d, ty, k->slot[0].p, SM_NP);
@@ -663,6 +673,19 @@ static int parse(fd_project *p, char *text, long sz)
             k->send[0] = (float)jnum(tk, "send1", 0), k->send[1] = (float)jnum(tk, "send2", 0), g_s3[t] = (float)jnum(tk, "send3", 0);
         }
         k->mute = (uint8_t)jnum(tk, "mute", 0), k->solo = (uint8_t)jnum(tk, "solo", 0);
+        if (k->type == TY_AUDIO) {
+            const jn *sn = jget(tk, "sounds") ? jget(tk, "sounds")->child : 0;
+            int si, sk, sj;
+            for (si = 0; sn && si < 16; sn = sn->next, si++)
+                if (sn->type == 's') {
+                    for (sj = 0, sk = 0; sj < sn->slen && sk < (int)sizeof k->slot[si].path - 1; sj++) {
+                        if (sn->str[sj] == '\\' && sj + 1 < sn->slen)
+                            sj++;
+                        k->slot[si].path[sk++] = sn->str[sj];
+                    }
+                    k->slot[si].path[sk] = 0;
+                }
+        }
         i = (int)jnum(tk, "out", 0), k->out_to = (uint8_t)(i > 0 && i <= FD_NT && i - 1 != t ? i : 0);
         i = (int)jnum(tk, "evto", 0), k->ev_to = (uint8_t)(i > 0 && i <= FD_NT && i - 1 != t ? i : 0);
         k->pad_sel = (uint8_t)jnum(tk, "pad", 0) & 15, k->clip_sel = (uint8_t)jnum(tk, "clip", 0) % FD_NC;
@@ -730,6 +753,14 @@ static int parse(fd_project *p, char *text, long sz)
                     q->len = (uint8_t)(lv[li] < 0 || lv[li] > FD_LANE_MAX ? 0 : lv[li]);
                     q->speed = (uint8_t)(lv[li + 1] < 0 || lv[li + 1] > FD_NSPEED ? 0 : lv[li + 1]);
                     q->dir = (uint8_t)(lv[li + 2] < 0 || lv[li + 2] > DIR_N ? 0 : lv[li + 2]);
+                }
+            }
+            {
+                double av[3];
+                if (jarr(jget(x, "au"), av, 3) == 3) {
+                    c->au = (uint8_t)(av[0] < 0 || av[0] > 16 ? 0 : av[0]);
+                    c->as = (float)(av[1] < 0 ? 0 : av[1] > 0.999 ? 0.999 : av[1]);
+                    c->ae = (float)(av[2] <= c->as ? 1 : av[2] > 1 ? 1 : av[2]);
                 }
             }
             {

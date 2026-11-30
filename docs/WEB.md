@@ -16,6 +16,7 @@ make bench          # how long each block of sound takes to make on this machine
 make cmd-test       # the command layer: replay, nothing hidden, refusals
 make move-check     # the engine on the Move, over the network, once scripts/deploy.sh --test 0 has started it there
 make seq-test       # the sequencers and their host: swaps, lanes for ten minutes, the event cap, silence, TUMBLE, the step tools
+make audio-test     # audio tracks and the pulse gate: speed, beats, seams, drift from the clock
 make bench-devices  # what one of each kind of device costs, scaled to about the Move's speed
 make host           # a headless engine on this machine behind a socket; the page at http://localhost:7740/ controls it
 make host-test      # that socket, checked with the page's own client code
@@ -34,6 +35,7 @@ Address options: `?vol=0` starts silent; `?fresh` starts from the demo and keeps
 | The page's devices | `web/js/devices.js` | From the catalog and the page's own copy of the project: a device's name, its values in words, what a lock points at. A device the page has no picture for gets a plain panel of knobs. |
 | A kit pad's routing | `core/dsp.c` (`d_pad_out`), the PAD ROUTING panel | Each pad of a kit chooses where it enters the track's effects, a choke group, and sends of its own. The track's effects are shared, never copied. |
 | Routes and returns | `core/dsp.c` (`order_make`), `core/model.c` (`m_route_why`), the ROUTES tab | A track's sound goes to the master or into another track; its notes can play another track's instrument too. Two returns, A and B, each hold the delay, the reverb or the chorus. |
+| Audio tracks | `core/dsp.c` (LOOP: `lp_render`, `d_loop_drive`), `core/seq.c` (`Q_AUDIO`) | A track whose clips are sound. LOOP plays the launched clip's stretch in time with the clock: REPITCH, SLICE or FREE. The host tells it where the clock is; it keeps none of its own. |
 | The crossing | `core/cross.h`, `core/cross.c` | How the server reaches an engine on another thread: it hands the audio thread small jobs (a command, a copy of what changed, the numbers that move) to do before each block. No lock is shared. |
 | The command layer | `core/cmd.def`, `core/cmd.c` | Every change to the project is one of these commands: a 32-byte record, answered with the new revision or a refusal in words. |
 | The shim | `plat/web/web.c` | Takes a command record from the page (`w_cmd`), and holds what the page reads back to draw from (`w_state`, `w_steps` and the rest). |
@@ -62,14 +64,21 @@ never by tabs inside it. Effects are reordered by dragging their headers.
 | Kind | Devices |
 |---|---|
 | Sequencers | STEP, LANES (a kit's lanes, each with its own length, rate and direction), TUMBLE (notes bouncing in a turning polygon) |
-| Instruments | SUB, FM, PLUCK; on a kit track a DRUM RACK of sixteen pads, each a drum sampler or a drum synth; on a sampler track a SAMPLER |
-| Effects | DRIVE, CRUSH, FILTER, COMP, EQ |
+| Instruments | SUB, FM, PLUCK; on a kit track a DRUM RACK of sixteen pads, each a drum sampler or a drum synth; on a sampler track a SAMPLER; on an audio track LOOP |
+| Effects | DRIVE, CRUSH, FILTER, COMP, EQ, TREMOLO, CHORUS, GATE (a pulse gate, in time) |
 | Returns and master | DELAY, REVERB, CHORUS, MASTER (drive and glue) |
 
 **The clip editor** is step based. Notes sit on steps; a note's length is whole steps. Under the notes are three
 lanes, each showing one thing about every step: velocity, chance, condition, ratchet, function or function amount.
 A kit under LANES opens as the lane editor instead. A clip also has a chain of live functions (quantize, strum,
 humanize, swing, transpose, velocity, length) that change its notes as they play and leave them as written.
+
+**Audio tracks.** EDIT > KIND OF TRACK makes the chosen track a synth, a sampler, a kit or an audio track (its clips
+and effects are kept, its sound is replaced, and it cannot be undone). An audio track's clips hold sound: drop a
+sound file on the page, or load a sample from the browser, and it goes into the chosen clip, which is made the
+whole bars nearest its length. LOOP's MODE says how it follows the tempo: REPITCH (its pitch moves), SLICE (cut on
+a grid, each piece on its beat) or FREE (its own speed). The CLIP tab shows the sound large, with the stretch that
+plays and how long it lasts.
 
 **Step locks.** In the devices tab the chosen clip's steps run under the devices. Choose a step's tab and every
 lockable control above writes its value on that step.
@@ -90,7 +99,8 @@ a metronome, undo and redo for clip edits.
 - The Move link. The page and the Move build share the core and the project file; they do not talk to each other.
 - A tablet layout of its own: a tablet gets the desk's layout, which works by touch. Touch plays one note at a
   time, and the phone layout has no browser and no step-lock tabs.
-- Audio tracks, and automation beyond step locks.
+- Recording sound, audio input, time-stretch that keeps both tempo and pitch, stereo sounds, and sounds longer
+  than a minute. An audio track holds sixteen sounds. Automation beyond step locks.
 - Conditions, step functions and micro timing on a kit lane that runs on its own playhead. Chance and ratchet are
   per step number and so shared by every lane.
 - Previewing a sound in the browser before loading it. A project file does not hold the sound files loaded from

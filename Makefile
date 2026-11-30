@@ -20,7 +20,7 @@ LIBS := -lm -lpthread $(if $(filter move,$(TARGET)),-lrt -static,)
 OBJ := $(addprefix $(B)/,$(notdir $(CORE_SRC:.c=.o) $(PLAT_SRC:.c=.o)))
 vpath %.c core plat/move plat/sim plat/net
 
-.PHONY: sim test move package clean web serve serve-lan web-test golden golden-update golden-wav bench bench-devices bench-move cmd-test seq-test check host host-test move-check
+.PHONY: sim test move package clean web serve serve-lan web-test golden golden-update golden-wav bench bench-devices bench-move cmd-test seq-test audio-test check host host-test move-check
 sim:
 	$(MAKE) TARGET=sim build/sim/fd-sim
 
@@ -93,6 +93,12 @@ build/tools/fd-seqtest: tools/seqtest.c tools/scenes.h $(ENGINE_SRC) $(wildcard 
 # the sequencers and their host: swapping, lanes of odd lengths for ten minutes, the event cap, silence, TUMBLE, the step tools
 seq-test: build/tools/fd-seqtest
 	@build/tools/fd-seqtest
+build/tools/fd-audiotest: tools/audiotest.c tools/scenes.h $(ENGINE_SRC) $(wildcard core/*.h) core/cmd.def
+	@mkdir -p build/tools
+	$(TOOL_CC) -o $@ tools/audiotest.c $(ENGINE_SRC) -lm
+# audio tracks and the pulse gate: speed, beats, seams, drift from the clock, the project file (docs/M0-AUDIT.md 20)
+audio-test: build/tools/fd-audiotest
+	@build/tools/fd-audiotest
 
 # the sound against its recording: fails when a window's level, peak or zero crossings have moved
 golden: build/tools/fd-golden
@@ -136,4 +142,4 @@ host-test: build/tools/fd-host web
 move-check:
 	node web/move-check.mjs
 
-check: test web-test golden cmd-test seq-test host-test
+check: test web-test golden cmd-test seq-test audio-test host-test

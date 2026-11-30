@@ -1,0 +1,437 @@
+/* SPDX-License-Identifier: MPL-2.0 */
+/* Checks of audio tracks and the pulse gate (docs/M0-AUDIT.md 20). No sound card: every check plays into memory and
+ * measures what came out: how fast the sound was read, where its pieces began, how big the largest step between two
+ * frames was, whether the player is where the clock says. */
+#define _GNU_SOURCE
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "scenes.h"
+
+#define PI 3.14159265358979
+#define NSND 88200              /* the test sounds: two seconds, which is one bar at 120 */
+static int failed;
+static void ok(const char *name, int pass, const char *detail)
+{
+    printf("%s %s%s%s\n", pass ? "ok  " : "FAIL", name, detail && detail[0] ? "  " : "", detail ? detail : "");
+    failed += !pass;
+}
+static int C(int op, int t, int c, int a, int b, int d, float v)
+{
+    const fd_cmd k = { (uint16_t)op, 0, 0, (int16_t)t, (int16_t)c, -1, -1, a, b, d, v };
+    fd_reply r;
+    return fd_cmd_apply(&k, 0, 0, &r) ? r.result : -1000;
+}
+static char g_why[64];
+static int refused(int op, int t, int c, int a, int b, int d, float v)
+{
+    const fd_cmd k = { (uint16_t)op, 0, 0, (int16_t)t, (int16_t)c, -1, -1, a, b, d, v };
+    fd_reply r;
+    const int done = fd_cmd_apply(&k, 0, 0, &r);
+    snprintf(g_why, sizeof g_why, "%s", r.err);
+    return !done;
+}
+static int set(int t, uint32_t inst, int id, float v)
+{
+    const fd_cmd k = { FC_PARAM_SET, 0, 0, (int16_t)t, -1, -1, -1, id, -1, (int32_t)inst, v };
+    return fd_cmd_apply(&k, 0, 0, 0);
+}
+static void sound(int t, int slot, const float *pcm, int n, const char *name)
+{
+    char *blob = calloc(1, 24 + sizeof(float) * (size_t)n);
+    const fd_cmd k = { FC_PAD_SAMPLE, 0, 0, (int16_t)t, -1, -1, -1, slot, 0, 0, 0 };
+    snprintf(blob, 24, "%s", name);
+    memcpy(blob + 24, pcm, sizeof(float) * (size_t)n);
+    fd_cmd_apply(&k, blob, 24 + (int)sizeof(float) * n, 0);
+    free(blob);
+}
+
+/* what came out, left side */
+#define NOUT (44100 * 700)
+static float *OUT;
+static long nout;
+static void rec(double seconds)
+{
+    long blocks = (long)(seconds * FD_SR / 128 + 0.5), i;
+    int k;
+    for (i = 0; i < blocks && nout + 128 <= NOUT; i++) {
+        const float *o = w_render(128);
+        for (k = 0; k < 128; k++)
+            OUT[nout++] = o[k];                 /* the left side: the two sides lie one after the other */
+    }
+}
+static float peak(long a, long b)
+{
+    float p = 0;
+    long i;
+    for (i = a < 0 ? 0 : a; i < b && i < nout; i++)
+        if (fabsf(OUT[i]) > p)
+            p = fabsf(OUT[i]);
+    return p;
+}
+static float maxstep(long a, long b)
+{
+    float p = 0;
+    long i;
+    for (i = a < 1 ? 1 : a; i < b && i < nout; i++)
+        if (fabsf(OUT[i] - OUT[i - 1]) > p)
+            p = fabsf(OUT[i] - OUT[i - 1]);
+    return p;
+}
+static int cmpd(const void *a, const void *b) { return *(const double *)a < *(const double *)b ? -1 : *(const double *)a > *(const double *)b; }
+/* the middle length of a wave, in frames: from one upward crossing of nothing to the next */
+static double period(long a, long b)
+{
+    static double d[200000];
+    double last = -1;
+    int n = 0;
+    long i;
+    for (i = a + 1; i < b && i < nout && n < 200000; i++)
+        if (OUT[i - 1] < 0 && OUT[i] >= 0) {
+            const double at = (double)i - (double)OUT[i] / (double)(OUT[i] - OUT[i - 1]);
+            if (last >= 0)
+                d[n++] = at - last;
+            last = at;
+        }
+    if (!n)
+        return 0;
+    qsort(d, (size_t)n, sizeof d[0], cmpd);
+    return d[n / 2];
+}
+/* where sound begins after at least `gap` frames of quiet, from a on: up to max of them */
+static int onsets(long a, long b, float thr, int gap, long *out, int max)
+{
+    long i, quiet = gap;
+    int n = 0;
+    for (i = a; i < b && i < nout && n < max; i++) {
+        if (fabsf(OUT[i]) > thr) {
+            if (quiet >= gap)
+                out[n++] = i;
+            quiet = 0;
+        } else
+            quiet++;
+    }
+    return n;
+}
+
+static float SINE[NSND], ODD[NSND], TICKS[NSND];
+static void sounds(void)
+{
+    int i, k;
+    for (i = 0; i < NSND; i++) {
+        SINE[i] = 0.25f * (float)sin(2 * PI * 441.0 * i / FD_SR);       /* 882 whole waves: it loops without a seam */
+        ODD[i] = 0.25f * (float)sin(2 * PI * 440.3 * i / FD_SR + 1.0);  /* this one does not */
+    }
+    for (k = 0; k < 4; k++)                             /* a short burst on each quarter of the two seconds */
+        for (i = 0; i < 600; i++)
+            TICKS[k * 22050 + i] = 0.25f * (float)(sin(2 * PI * 2000.0 * i / FD_SR) * exp(-i / 120.0));
+}
+#define AT 3                    /* the track the checks make an audio track */
+static void fresh(float bpm)
+{
+    w_init();
+    C(FC_PROJECT_NEW, -1, -1, 0, 0, 0, 0);
+    C(FC_MASTER, -1, -1, 0, 0, 0, 0.5f);
+    C(FC_TEMPO, -1, -1, 0, 0, 0, bpm);
+    C(FC_TRACK_TYPE, AT, -1, TY_AUDIO, 0, 0, 0);
+    sound(AT, 0, SINE, NSND, "SINE");
+    sound(AT, 1, TICKS, NSND, "TICKS");
+    sound(AT, 2, ODD, NSND, "ODD");
+    C(FC_AUDIO_CLIP, AT, 0, 0, 0, 0, 0);
+    nout = 0;
+}
+static void go(void) { K(FC_LAUNCH, AT, 0, -1, 0, 0, 0, 0), w_play(1); }
+static uint32_t src(void) { return P.t[AT].id_src; }
+/* where LOOP should be reading by the clock, 0..1 of the sound, for a clip that began at tick t0 */
+static double want_pos(int64_t t0, int c)
+{
+    const fd_clip *q = &P.t[AT].clip[c];
+    const double loop = (double)q->len * FD_SPEED_TICKS[q->speed & 7];
+    return q->as + fmod((double)(Q.tick - t0) + Q.frac, loop) / loop * (q->ae - q->as);
+}
+
+int main(void)
+{
+    char d[200];
+    long on[64];
+    float amp;
+    int i, n;
+    OUT = malloc(sizeof(float) * NOUT);
+    sounds();
+
+    /* ---- REPITCH */
+    fresh(120);
+    go();
+    rec(8);
+    amp = peak(44100, 88200);
+    snprintf(d, sizeof d, "a wave every %.3f frames (100 as recorded), level %.3f", period(4410, nout), amp);
+    ok("REPITCH at the sound's own tempo plays it as recorded", fabs(period(4410, nout) - 100.0) < 0.02 && amp > 0.02f, d);
+    snprintf(d, sizeof d, "largest step %.4f of the level, a sine's own is 0.0628", maxstep(200, nout) / amp);
+    ok("and the seam of a loop cut to loop cannot be heard: no step there, no dip", maxstep(200, nout) / amp < 0.064f && peak(88200 - 50, 88200 + 50) > amp * 0.98f, d);
+
+    fresh(90);
+    go();
+    rec(8);
+    snprintf(d, sizeof d, "a wave every %.3f frames at 90, want 133.333", period(4410, nout));
+    ok("REPITCH at another tempo reads it slower by exactly that much", fabs(period(4410, nout) - 133.3333) < 0.03, d);
+
+    {
+        int64_t t0;
+        double worst = 0, e;
+        fresh(133.7f);
+        t0 = Q.tick;
+        go();
+        for (i = 0; i < 600; i++) {                     /* ten minutes of clock, looked at once a second */
+            int k;
+            for (k = 0; k < 345; k++)
+                w_render(128);
+            e = fabs((double)d_loop_pos(AT) - want_pos(t0, 0)) * NSND;
+            e = e > NSND / 2 ? NSND - e : e;
+            if (e > worst)
+                worst = e;
+        }
+        snprintf(d, sizeof d, "furthest from the clock in ten minutes at 133.7: %.2f frames", worst);
+        ok("LOOP does not drift from the clock", worst < 2.0, d);
+        C(FC_TEMPO, -1, -1, 0, 0, 0, 71.3f);            /* the tempo moved while it plays */
+        for (i = 0; i < 400; i++)
+            w_render(128);
+        e = fabs((double)d_loop_pos(AT) - want_pos(t0, 0)) * NSND;
+        e = e > NSND / 2 ? NSND - e : e;
+        snprintf(d, sizeof d, "%.2f frames off after the tempo went from 133.7 to 71.3", e);
+        ok("nor when the tempo changes under it", e < 2.0, d);
+    }
+
+    fresh(120);
+    C(FC_AUDIO_CLIP, AT, 0, 0, 2, 0, 0);                /* the sound that does not meet itself at the seam */
+    go();
+    rec(8);
+    amp = peak(44100, 88200);
+    snprintf(d, sizeof d, "largest step %.3f of the level; cut straight it would be %.2f", maxstep(200, nout) / amp,
+             fabs(sin(1.0) - sin(2 * PI * 440.3 * 2 + 1.0)));
+    ok("a seam that does not meet is crossed, not jumped", maxstep(200, nout) / amp < 0.2f, d);
+
+    /* ---- SLICE */
+    fresh(90);
+    set(AT, src(), LP_MODE, LM_SLICE);
+    set(AT, src(), LP_GRID, 2);
+    go();
+    rec(8);
+    snprintf(d, sizeof d, "a wave every %.3f frames at 90, the tempo it was not recorded at", period(4410, nout));
+    ok("SLICE keeps the sound's own pitch at another tempo", fabs(period(4410, nout) - 100.0) < 0.05, d);
+
+    fresh(90);
+    C(FC_AUDIO_CLIP, AT, 0, 0, 1, 0, 0);
+    set(AT, src(), LP_MODE, LM_SLICE);
+    set(AT, src(), LP_GRID, 0);
+    go();
+    rec(8);
+    n = onsets(0, nout, peak(0, nout) * 0.2f, 2000, on, 64);
+    {
+        long worst = 0;
+        for (i = 0; i < n; i++) {
+            const long e = labs(on[i] - (long)(i * 29400.0 + 0.5));
+            worst = e > worst ? e : worst;
+        }
+        for (i = 0; i < n && getenv("FD_DEBUG"); i++)
+            printf("  onset %d at %ld\n", i, on[i]);
+        snprintf(d, sizeof d, "%d bursts, the furthest %ld frames from its beat (a beat at 90 is 29400)", n, worst);
+        ok("SLICE starts each piece on its beat", n >= 11 && worst <= 40, d);
+    }
+    set(AT, src(), LP_PITCH, 12);
+    nout = 0;
+    rec(4);
+    {
+        long a[8];
+        const int m = onsets(0, nout, peak(0, nout) * 0.2f, 2000, a, 8);
+        snprintf(d, sizeof d, "a wave every %.2f frames inside a burst, an octave up of 22.05", m ? period(a[1], a[1] + 250) : 0);
+        ok("PITCH moves a slice's pitch and not its beat", m > 3 && fabs(period(a[1], a[1] + 250) - 11.025) < 0.4 && labs((a[2] - a[1]) - 29400) <= 40, d);
+    }
+
+    /* ---- FREE */
+    fresh(90);
+    set(AT, src(), LP_MODE, LM_FREE);
+    go();
+    rec(8);
+    {
+        const long bar = (long)(4 * 60.0 / 90 * FD_SR);  /* 117600 frames; the sound is 88200 */
+        snprintf(d, sizeof d, "a wave every %.3f frames; level %.4f after its end, %.4f once the clip comes round", period(4410, 80000),
+                 peak(89000, bar - 500), peak(bar + 500, bar + 5000));
+        ok("FREE plays the sound once at its own speed each time the clip comes round",
+           fabs(period(4410, 80000) - 100.0) < 0.02 && peak(89000, bar - 500) < 1e-4f && peak(bar + 500, bar + 5000) > 0.02f, d);
+    }
+
+    /* ---- the stretch */
+    fresh(120);
+    C(FC_AUDIO_CLIP, AT, 0, 0, 1, 0, 0);
+    C(FC_AUDIO_CLIP, AT, 0, 1, 0, 0, 0.5f);
+    C(FC_CLIP_LEN, AT, 0, 8, 0, 0, 0);                  /* its second half, as half a bar */
+    go();
+    rec(4);
+    n = onsets(0, nout, peak(0, nout) * 0.2f, 2000, on, 64);
+    snprintf(d, sizeof d, "%d bursts in four seconds, the first at %ld, the next %ld later", n, n ? on[0] : -1, n > 1 ? on[1] - on[0] : -1);
+    ok("a clip plays only the stretch between its two points", n == 8 && on[0] < 40 && labs(on[1] - on[0] - 22050) <= 40, d);
+    C(FC_AUDIO_CLIP, AT, 0, 1, 0, 0, 0.7f);
+    C(FC_UNDO, -1, -1, 0, 0, 0, 0);
+    snprintf(d, sizeof d, "moved to 0.7, undone: it starts at %.3f again", (double)P.t[AT].clip[0].as);
+    ok("moving the stretch is a step of undo", fabsf(P.t[AT].clip[0].as - 0.5f) < 1e-6f, d);
+    ok("the stretch's ends cannot cross", (C(FC_AUDIO_CLIP, AT, 0, 2, 0, 0, 0.2f), P.t[AT].clip[0].ae > P.t[AT].clip[0].as), "");
+
+    /* ---- silence without clicks */
+    fresh(120);
+    go();
+    rec(1.3);
+    amp = peak(22050, 44100);
+    {
+        long a = nout;
+        w_play(0);
+        rec(0.5);
+        snprintf(d, sizeof d, "silent %ld frames after the stop; largest step on the way %.3f of the level", ({ long j = nout; while (j > a && fabsf(OUT[j - 1]) < 1e-5f) j--; j - a; }), maxstep(a, nout) / amp);
+        ok("stopping lets the sound down in two milliseconds, without a click", peak(a + 400, nout) < 1e-5f && maxstep(a, nout) / amp < 0.09f, d);
+    }
+    fresh(120);
+    C(FC_AUDIO_CLIP, AT, 1, 0, 2, 0, 0);
+    go();
+    rec(1.0);
+    amp = peak(22050, 44100);
+    {
+        long a = nout;
+        K(FC_LAUNCH, AT, 1, -1, 0, 0, 0, 0);
+        rec(4);
+        snprintf(d, sizeof d, "largest step from the launch on %.3f of the level", maxstep(a, nout) / amp);
+        ok("another clip launched crosses over from the one playing", maxstep(a, nout) / amp < 0.2f && Q.tr[AT].clip == 1, d);
+    }
+    {
+        int64_t t0;
+        double e;
+        long a;
+        fresh(101);
+        t0 = Q.tick;
+        go();
+        rec(1.7);
+        a = nout;
+        C(FC_TRACK_MUTE, AT, -1, 1, 0, 0, 0);
+        rec(1.1);
+        snprintf(d, sizeof d, "level %.5f while muted; %d voices sounding", peak(a + 200, nout), d_voices());
+        ok("a muted audio track is silent and costs nothing", peak(a + 200, nout) < 1e-5f && d_voices() == 0, d);
+        C(FC_TRACK_MUTE, AT, -1, 0, 0, 0, 0);
+        rec(0.3);
+        e = fabs((double)d_loop_pos(AT) - want_pos(t0, 0)) * NSND;
+        snprintf(d, sizeof d, "%.2f frames from the clock", e);
+        ok("and heard again it comes in where the clock is", e < 2 && peak(nout - 4000, nout) > 0.02f, d);
+        C(FC_DEVICE_POWER, AT, -1, 1, 0, 0, 0);
+        a = nout;
+        rec(0.9);
+        snprintf(d, sizeof d, "level %.5f once let down", peak(a + 400, nout));
+        ok("LOOP switched off falls silent", peak(a + 400, nout) < 1e-5f, d);
+        C(FC_DEVICE_POWER, AT, -1, 1, 1, 0, 0);
+        rec(0.7);
+        e = fabs((double)d_loop_pos(AT) - want_pos(t0, 0)) * NSND;
+        snprintf(d, sizeof d, "%.2f frames from the clock", e);
+        ok("and switched on again comes in where the clock is", e < 2 && peak(nout - 4000, nout) > 0.02f, d);
+    }
+
+    /* ---- scenes */
+    fresh(120);
+    C(FC_SCENE, -1, -1, 0, 0, 0, 0);
+    w_play(1);
+    rec(1);
+    snprintf(d, sizeof d, "level %.3f; the track plays clip %d", peak(0, nout), Q.tr[AT].clip);
+    ok("a scene launches a clip that holds only sound", Q.tr[AT].clip == 0 && peak(0, nout) > 0.02f, d);
+
+    /* ---- the project file */
+    {
+        static fd_project a, b;
+        size_t na = 0, nb = 0;
+        char *ta, *tb;
+        int same;
+        fresh(120);
+        C(FC_AUDIO_CLIP, AT, 2, 0, 1, 0, 0);
+        C(FC_AUDIO_CLIP, AT, 2, 1, 0, 0, 0.125f);
+        C(FC_AUDIO_CLIP, AT, 2, 2, 0, 0, 0.625f);
+        set(AT, src(), LP_MODE, LM_SLICE);
+        set(AT, src(), LP_PITCH, -5);
+        K(FC_INSERT_ADD, AT, -1, -1, -1, IN_GATE, 0, 0);
+        a = P;
+        ta = st_to_text(&a, &na);
+        same = st_from_text(&b, ta, na);
+        tb = st_to_text(&b, &nb);
+        snprintf(d, sizeof d, "%zu bytes; clip 2: sound %d, %.3f to %.3f; LOOP %s, pitch %d; place 1 holds \"%s\"", na, b.t[AT].clip[2].au - 1,
+                 (double)b.t[AT].clip[2].as, (double)b.t[AT].clip[2].ae, (int)b.t[AT].synth[LP_MODE] == LM_SLICE ? "SLICE" : "?", (int)b.t[AT].synth[LP_PITCH], b.t[AT].slot[1].path);
+        ok("an audio track is saved and opened as it was", same && na == nb && !memcmp(ta, tb, na) && b.t[AT].type == TY_AUDIO && b.t[AT].clip[2].au == 2
+           && fabsf(b.t[AT].clip[2].as - 0.125f) < 1e-6f && fabsf(b.t[AT].clip[2].ae - 0.625f) < 1e-6f && (int)b.t[AT].synth[LP_MODE] == LM_SLICE
+           && (int)b.t[AT].synth[LP_PITCH] == -5 && !strcmp(b.t[AT].slot[1].path, "page:TICKS") && b.t[AT].ins[0] == IN_GATE && b.t[AT].id_seq == 0, d);
+        free(ta), free(tb);
+    }
+
+    /* ---- a track's kind */
+    {
+        uint32_t was, next;
+        int notes, fx;
+        w_init();
+        C(FC_PROJECT_DEMO, -1, -1, 0, 0, 0, 0);
+        notes = P.t[1].clip[0].nn, fx = P.t[1].ins[0], was = P.t[1].id_src, next = P.next_id;
+        C(FC_TRACK_TYPE, 1, -1, TY_AUDIO, 0, 0, 0);
+        snprintf(d, sizeof d, "%d notes and effect %d kept; its sound was device %u and is %u", P.t[1].clip[0].nn, P.t[1].ins[0], (unsigned)was, (unsigned)P.t[1].id_src);
+        ok("a track made an audio track keeps its clips, effects and mix, and gets a new device", P.t[1].type == TY_AUDIO && P.t[1].clip[0].nn == notes && notes > 0
+           && P.t[1].ins[0] == fx && P.t[1].id_src >= next && P.t[1].id_seq == 0, d);
+        ok("its notes cannot be sent on, and none can be sent to it", refused(FC_ROUTE, -1, -1, FD_PORT(1, PT_EV_OUT), FD_PORT(2, PT_EV_IN), 1, 0)
+           && refused(FC_ROUTE, -1, -1, FD_PORT(2, PT_EV_OUT), FD_PORT(1, PT_EV_IN), 1, 0), g_why);
+        ok("a clip of another kind of track holds no sound", refused(FC_AUDIO_CLIP, 2, 0, 0, 0, 0, 0), g_why);
+        C(FC_TRACK_TYPE, 1, -1, TY_SYNTH, 0, 0, 0);
+        K(FC_LAUNCH, 1, 0, -1, 0, 0, 0, 0), w_play(1);
+        nout = 0;
+        rec(2);
+        snprintf(d, sizeof d, "level %.3f with its %d notes", peak(0, nout), P.t[1].clip[0].nn);
+        ok("made a synth again it plays its notes", P.t[1].type == TY_SYNTH && P.t[1].seq == SQ_STEP && P.t[1].id_seq && peak(0, nout) > 0.01f, d);
+    }
+
+    /* ---- the pulse gate */
+    fresh(120);
+    {
+        long a;
+        float open, shut;
+        int k, edges = 0;
+        long first = -1, lastedge = 0, worst = 0;
+        K(FC_INSERT_ADD, AT, -1, -1, -1, IN_GATE, 0, 0);
+        set(AT, P.t[AT].id_ins[0], 0, 3);               /* 1/16 */
+        set(AT, P.t[AT].id_ins[0], 1, 1);
+        set(AT, P.t[AT].id_ins[0], 2, 0.5f);
+        set(AT, P.t[AT].id_ins[0], 3, 0);
+        go();
+        rec(8);
+        a = 0;
+        /* the level over each 100 frames (one wave): where it rises through half is a pulse opening */
+        for (k = 1; k * 100 + 100 < nout; k++) {
+            const float p0 = peak((k - 1) * 100, k * 100), p1 = peak(k * 100, k * 100 + 100);
+            if (p0 < 0.03f && p1 >= 0.03f) {
+                const long at = k * 100, e = labs(at - (long)(floor(at / 5512.5 + 0.5) * 5512.5));
+                edges++, worst = e > worst ? e : worst, lastedge = at;
+                if (first < 0)
+                    first = at;
+            }
+        }
+        open = peak(5512 + 600, 5512 + 2400), shut = peak(5512 + 3200, 5512 + 5300);
+        (void)a, (void)lastedge;
+        snprintf(d, sizeof d, "%d pulses in 8 seconds (64 wanted), the furthest %ld frames from its 16th; open %.3f, shut %.5f", edges, worst, open, shut);
+        ok("the pulse gate opens on every 16th, by the clock", edges >= 62 && edges <= 64 && worst <= 200 && open > 0.05f && shut < 0.002f, d);
+        C(FC_TEMPO, -1, -1, 0, 0, 0, 150);
+        nout = 0;
+        rec(4);
+        edges = 0;
+        for (k = 1; k * 100 + 100 < nout; k++)
+            if (peak((k - 1) * 100, k * 100) < 0.03f && peak(k * 100, k * 100 + 100) >= 0.03f)
+                edges++;
+        snprintf(d, sizeof d, "%d pulses in 4 seconds at 150 (40 wanted)", edges);
+        ok("and follows the tempo", edges >= 39 && edges <= 41, d);
+        set(AT, P.t[AT].id_ins[0], 1, 0);
+        nout = 0;
+        rec(2);
+        snprintf(d, sizeof d, "lowest level over a wave %.3f, highest %.3f", ({ float lo = 9; for (k = 100; k * 100 + 100 < nout; k++) { const float p = peak(k * 100, k * 100 + 100); lo = p < lo ? p : lo; } lo; }), peak(10000, nout));
+        ok("at no depth it lets everything through", ({ float lo = 9; for (k = 100; k * 100 + 100 < nout; k++) { const float p = peak(k * 100, k * 100 + 100); lo = p < lo ? p : lo; } lo; }) > peak(10000, nout) * 0.97f, d);
+    }
+
+    printf(failed ? "%d FAILED\n" : "all passed\n", failed);
+    return failed != 0;
+}

@@ -104,6 +104,7 @@ const ICONS = {
   wave: ["..#....", ".#.#...", ".#.#...", "#...#.#", "....#.#", "....#.#", ".....#."], keys: ["#######", "#.#.#.#", "#.#.#.#", "#.#.#.#", "#.....#", "#.#.#.#", "#######"],
   grid: ["##.##.#", "##.##.#", ".......", "##.##.#", "##.##.#", ".......", "##.##.#"], bars: ["...#...", "...#.#.", ".#.#.#.", ".#####.", ".#.#.#.", "...#.#.", "...#..."],
   fx: [".#####.", "#.....#", "#.###.#", "#.#.#.#", "#.###.#", "#.....#", ".#####."], steps: ["#.#.#.#", "#.#.#.#", ".......", "#...#..", "#...#..", ".......", "#.#...#"],
+  audio: ["...#...", ".#.#...", ".#.#.#.", "#######", ".#.#.#.", ".#.#...", "...#..."],
   metro: ["...#...", "..###..", "..#.#..", ".##.#..", ".#.###.", ".#...#.", "#######"],
   folder: [".##....", "#######", "#.....#", "#.....#", "#.....#", "#.....#", "#######"], drum: [".#####.", "#.....#", "#######", "#.#.#.#", "#.#.#.#", "#.....#", ".#####."],
 };
@@ -239,7 +240,8 @@ function fromModel() {
   fx = [new Map(), new Map(), new Map(), new Map()];    // by kind: the delay, the reverb, the chorus, the master; one a return does not hold has no values
   for (const d of model.devices || []) { const y = CAT.byType.get(d.type); if (d.role === "fx" && y) { fx[y.kind] = params(CAT, d); if (d.at < 2) ret[d.at] = y.kind; } }
   const rack = find(L, "src"), y = rack && CAT.byType.get(rack.type);
-  sound = T.type === 0 ? [y ? y.name : "", (CAT.presets[y ? y.kind : 0] || [])[rack.preset || 0] || ""] : [isKit ? "KIT" : "SAMPLER", soundName(CAT, isKit ? (find(L, "pad", 0) || {}).path : rack.path)];
+  sound = T.type === 0 ? [y ? y.name : "", (CAT.presets[y ? y.kind : 0] || [])[rack.preset || 0] || ""] : T.type === 3 ? ["LOOP", q.au ? soundName(CAT, (T.sounds || [])[q.au[0] - 1]) : "NO SOUND"]
+    : [isKit ? "KIT" : "SAMPLER", soundName(CAT, isKit ? (find(L, "pad", 0) || {}).path : rack.path)];
   kit = isKit ? Array.from({ length: 16 }, (_, i) => { const d = find(L, "pad", i) || {}, s = (find(L, "strip", i) || {}).p || {};
     return { src: d.type === 22 ? 1 : 0, name: soundName(CAT, d.path), choke: s[0] | 0, entry: s[1] | 0, sends: (s[2] > 0.001) + (s[3] > 0.001) }; }) : [];
 }
@@ -338,6 +340,11 @@ async function run() {
       const nm = (S.names || "").split("\n");
       if (nm.length >= 8 && !edit) names = nm.slice(0, 8);
       if (!drag) fromModel();                             // the devices' values, worded here; a knob being dragged keeps the value the hand gave it
+      if (pendingFit) {                                 // a built-in sound just put in an audio clip: now that its length is known, the clip is made to fit it
+        const f = pendingFit;
+        if (now > f.until) pendingFit = null;
+        else if (sel.t === f.t && sel.c === f.c && S.live[1] > 0 && clipOf(model, f.t, f.c).au) { pendingFit = null; send("w_cliplen", f.t, f.c, fitSteps(S.live[1])); }
+      }
       const T0 = tr(sel.t);                             // a step of the chosen clip that sounds: the pictures' playheads start
       if (T0.clip === sel.c && T0.step !== lastStep) {
         lastStep = T0.step;
@@ -494,6 +501,7 @@ function editMenu(x) {
       if (k < 0) return say("EVERY SLOT OF " + (names[sel.t] || "") + " IS FULL.");
       send("w_clipcopy", sel.t, sel.c, sel.t, k); say("COPIED TO CLIP " + (k + 1)); select(sel.t, k); } },
     { label: "STEP TOOLS", tip: "Rotate, shift, reverse, invert, thin out, fill in, or spread hits evenly", pick: () => toolMenu(x) },
+    { label: "KIND OF TRACK", tip: (names[sel.t] || "The chosen track") + " is " + KINDS[tr(sel.t).type][1] + ". Make it another kind: a synth, a sampler, a kit or an audio track", pick: () => setTimeout(() => kindMenu(sel.t, x, 22), 0) },
     { label: "EMPTY THE CLIP", tip: "Take every note out of the chosen clip", pick: () => { send("w_clipop", sel.t, sel.c, 0); say("EMPTIED CLIP " + (sel.c + 1) + " OF " + (names[sel.t] || "")); } },
     { label: "DOUBLE THE CLIP", tip: "The chosen clip's steps again after themselves", pick: () => { send("w_clipop", sel.t, sel.c, 1); say("DOUBLED CLIP " + (sel.c + 1) + " OF " + (names[sel.t] || "")); } }]);
 }
@@ -609,7 +617,11 @@ function drawSession() {
     fillr(x + 1, SY + 1, CW - 3, HEAD - 2, isSel ? c : OFF);      // a track's header: a block of its colour when it is the chosen one, else a dark block with its name in its colour
     text(x + 4, SY + 3, t + 1, isSel ? PAPER : c);
     text(x + 14, SY + 3, name.slice(0, Math.floor((CW - (CW >= 70 ? 30 : 18)) / 6)), isSel ? PAPER : c);
-    if (CW >= 70) icon(x + CW - 13, SY + 3, T.type === 2 ? "grid" : T.type === 1 ? "bars" : T.engine === 1 ? "keys" : "wave", isSel ? PAPER : c);
+    if (CW >= 70) {                                   // what kind of track it is; a click changes that
+      const ko = hit(x + CW - 16, SY + 1, 13, HEAD - 2, { tip: name + " is " + KINDS[T.type][1] + ". Click to make it another kind of track", click: () => kindMenu(t, Math.min(x, W - 150), SY + HEAD) });
+      if (ko) box(x + CW - 16, SY + 1, 13, HEAD - 2, isSel ? PAPER : c);
+      icon(x + CW - 13, SY + 3, T.type === 3 ? "audio" : T.type === 2 ? "grid" : T.type === 1 ? "bars" : T.engine === 1 ? "keys" : "wave", isSel ? PAPER : c);
+    }
     rect(x + CW - 1, SY + HEAD, 1, TABY - SY - HEAD, LINE);
     for (let k = 0; k < NROW; k++) {
       const y = SY + HEAD + k * ROW, used = T.used >> k & 1, on = T.clip === k, cue = T.queued === k, me = isSel && sel.c === k, lit = on || (cue && blink);
@@ -625,7 +637,8 @@ function drawSession() {
         if (ob) rect(x + 3, y + 2, bw - 1, ROW - 4, PAPER);
         const ic = ob ? c : PAPER, ix = x + 2 + ((bw - 4) >> 1), iy = y + ((ROW - 5) >> 1);
         if (on) rect(ix, iy, 5, 5, ic); else tri(ix, iy, ic);
-        if (CW >= 86) for (let i = 0; i < 9; i++) rect(x + CW - 14 + (i % 3) * 3, y + ((ROW - 8) >> 1) + ((i / 3) | 0) * 3, 2, 2, fade(PAPER, 0.45));     // a clip of steps
+        if (CW >= 86 && T.type === 3) [3, 7, 5, 8, 4].forEach((bh, i) => rect(x + CW - 15 + i * 2, y + ((ROW - bh) >> 1), 1, bh, fade(PAPER, 0.45)));     // a clip of sound
+        else if (CW >= 86) for (let i = 0; i < 9; i++) rect(x + CW - 14 + (i % 3) * 3, y + ((ROW - 8) >> 1) + ((i / 3) | 0) * 3, 2, 2, fade(PAPER, 0.45));     // a clip of steps
         const cn = cnames[t] && cnames[t][k];
         text(x + bw + 7, y + ty, String(cn ? cn : CW >= 66 ? "CLIP " + (k + 1) : k + 1).slice(0, Math.floor((CW - bw - 10 - (CW >= 86 ? 14 : 0)) / 6)), ink);
       } else { fillr(x + 2, y + 1, CW - 5, ROW - 2, over ? GREY : OFF); if (over) text(x + ((CW - 6) >> 1), y + ty, "+", INK); }      // an empty slot: a dark block
@@ -696,6 +709,31 @@ function drawSession() {
   const overM = hit(0, MIXY - 2, W, 5, { tip: "Drag to resize the mixer. Double-click to let it size itself", cursor: "ns-resize", start: () => MIXH, drag: (d, v0) => { ui.mixH = Math.max(44, v0 - d.dy); }, dbl: () => { ui.mixH = null; } });
   if (overM || (drag && drag.r.cursor === "ns-resize" && drag.p.y < TABY)) rect(0, MIXY, W, 1, PAL[sel.t]);
 }
+// A track's kind. Changing it keeps the track's clips, effects and mix and replaces its sequencer and its sound, and
+// cannot be undone, so the list asks once more before it is done.
+const KINDS = [["SYNTH", "a synth track: notes play an instrument"], ["SAMPLER", "a sampler track: notes play one sound across the keys"], ["KIT", "a kit: sixteen pads, each a drum"], ["AUDIO", "an audio track: its clips are sound, played in time"]];
+function kindMenu(t, x, y) {
+  const name = names[t] || "TRACK " + (t + 1), cur = tr(t).type;
+  openMenu(x, y, name + " IS A", KINDS.map(([label, what], k) => ({ label: label + (k === cur ? "  NOW" : ""), on: k === cur, tip: k === cur ? name + " is " + what : "Make " + name + " " + what + ". Its clips, effects and mix are kept; its sound is replaced",
+    pick: () => { if (k === cur) return; setTimeout(() => openMenu(x, y, "MAKE " + name + " " + ["A SYNTH TRACK", "A SAMPLER TRACK", "A KIT", "AN AUDIO TRACK"][k] + "?", [
+      { label: "YES. THIS CANNOT BE UNDONE", tip: "Its clips, effects and mix are kept. Its sequencer and its sound are replaced, and undo is emptied", pick: () => { send("w_tracktype", t, k); seldev = ""; say(name + " IS NOW " + what.split(":")[0].toUpperCase() + ". ITS CLIPS AND EFFECTS WERE KEPT."); } },
+      { label: "NO, LEAVE IT", tip: "Nothing changes", pick: () => {} }]), 0); } })));
+}
+// how many steps a sound of that many seconds lasts at this tempo: whole bars by halves and doubles, a quarter bar to sixteen
+function fitSteps(secs) {
+  const bars = secs * S.state[1] / 240;
+  let best = 0.25;
+  while (best < 16 && bars > best * 1.4142) best *= 2;
+  return best * 16;
+}
+// the place among an audio track's sixteen sounds that a new sound for clip c goes into: the clip's own if no other clip plays it, else a free one
+function audioPlace(t, c) {
+  const L = model.tracks[t].clips, mine = clipOf(model, t, c).au, used = new Set(L.filter((q) => q.au && q.i !== c).map((q) => q.au[0] - 1));
+  if (mine && !used.has(mine[0] - 1)) return mine[0] - 1;
+  for (let i = 0; i < 16; i++) if (!used.has(i)) return i;
+  return -1;
+}
+let pendingFit = null;                                  // a clip whose length waits to be fitted to its sound, once the engine has said how long that is
 function drawEdit() {                                   // a name being typed: over its track's header, wide enough for all of it
   if (!edit) return;
   const t = edit.t, c = edit.scene !== undefined ? ACC.top : PAL[t], ex = edit.x, ey = edit.y, v = nameIn.value.toUpperCase();
@@ -881,6 +919,12 @@ function browserItems() {
     } });
     PADS.forEach((label, i) => list.push({ label, kind: "sample", load: (t) => {
       const T = tr(t);
+      if (T.type === 3) {                               // an audio track: into the chosen clip
+        const c = t === sel.t ? sel.c : 0, at = audioPlace(t, c);
+        if (at < 0) return say(nm(t) + " HOLDS SIXTEEN SOUNDS, WHICH IS ALL IT CAN. EMPTY A CLIP FIRST.");
+        send("w_builtin", t, at, i); send("w_audioclip", t, c, 0, at, 0); select(t, c); pendingFit = { t, c, until: now + 2000 };
+        return say("LOADED " + label + " INTO CLIP " + (c + 1) + " OF " + nm(t));
+      }
       if (T.type === 0) return say(nm(t) + " IS A SYNTH. A SAMPLE GOES ON A SAMPLER OR A KIT'S PAD.");
       send("w_builtin", t, T.type === 2 ? pad(t) : 0, i); say("LOADED " + label + (T.type === 2 ? " ON PAD " + (pad(t) + 1) + " OF " : " ON ") + nm(t));
     } }));
@@ -890,6 +934,7 @@ function browserItems() {
     send("w_insadd", t, at, i + 1); say("ADDED " + label + " TO " + nm(t));
   } }));
   if (sec("SEQUENCERS")) SEQ.forEach((label, i) => list.push({ label, kind: "sequencer", load: (t) => {
+    if (tr(t).type === 3) return say(nm(t) + " IS AN AUDIO TRACK. ITS CLIPS ARE SOUND: IT HAS NO SEQUENCER.");
     if (i === 1 && tr(t).type !== 2) return say("LANES IS A KIT'S SEQUENCER. " + nm(t) + " IS NOT A KIT.");
     setSeq(t, i); say(nm(t) + " IS PLAYED BY " + label);
   } }));
@@ -1337,6 +1382,7 @@ const PANELS = {
   filter: { w: 122, draw: (x, y, dv, m) => drawFilterIns(x, y, dv, m) }, comp: { w: 132, draw: (x, y, dv, m) => drawComp(x, y, dv, m) },
   eq: { w: 150, draw: (x, y, dv, m) => drawEq(x, y, dv, m) }, strip: { w: 142, draw: (x, y, dv, m) => drawPadStrip(x, y, dv, m) },
   chorusfx: { w: 124, draw: (x, y, dv, m) => drawChorusFx(x, y, dv, m) },
+  loop: { w: 250, draw: (x, y, dv, m) => drawLoop(x, y, dv, m) }, gate: { w: 160, draw: (x, y, dv, m) => drawGate(x, y, dv, m) },
 };
 function panelOf(dev, m) {                             // { w, draw, name, plain } for a device of the project
   const y = dev && CAT.byType.get(dev.type), own = y && PANELS[y.panel];
@@ -1444,6 +1490,72 @@ function drawChorus(x, y) {                           // two copies drifting aga
   pad2(x, y, 116, 64, 8, P(10), P(11), "Chorus. Drag across for rate " + P(10).text + ", up and down for depth " + P(11).text);
   [[10, "RATE"], [11, "DEPTH"], [12, "RETURN"]].forEach(([id, l], i) => knobCell(8, P(id), x + i * 38, y + 76, l));
 }
+// ---- an audio track's player, and the picture of a clip's sound that it and the clip editor share
+// The outline of the chosen clip's sound, w dots wide: the stretch that plays is in the track's colour and the rest
+// grey; in SLICE mode a tick stands where each piece begins; a white line runs where LOOP is reading. The left half
+// drags the stretch's start, the right half its end.
+function soundPic(x, y, w, h, tall) {
+  const t = sel.t, c = sel.c, q = clipOf(model, t, c), au = q.au, col = PAL[t], wv = S.wave, mode = par.get(0) ? val(par.get(0)) : 0;
+  well(x - 1, y - 1, w + 2, h + 2);
+  if (!au) {
+    const m1 = "NO SOUND IN THIS CLIP", m2 = tall ? "DROP A SOUND FILE ON THE PAGE, OR CLICK HERE TO CHOOSE ONE" : "DROP A FILE OR PRESS LOAD";
+    text(x + ((w - tw(m1)) >> 1), y + (h >> 1) - 9, m1, INK); text(x + Math.max(2, (w - tw(m2)) >> 1), y + (h >> 1) + 2, m2.slice(0, Math.floor(w / 6)), DIM);
+    hit(x, y, w, h, { tip: "Clip " + (c + 1) + " holds no sound yet. Click to choose a sound file, or drop one on the page", click: () => picker.click() });
+    return;
+  }
+  const as = au[1], ae = au[2], xs = Math.round(as * (w - 1)), xe = Math.max(xs + 2, Math.round(ae * (w - 1)) + 1);
+  for (let i = 0; i < w; i++) { const bh = Math.max(1, Math.round(wv[4 + Math.floor(i * 128 / w)] / 255 * (h - 2))); rect(x + i, y + ((h - bh) >> 1), 1, bh, i >= xs && i < xe ? col : GREY); }
+  if (mode === 1 && par.get(1)) {                       // SLICE: where each piece begins
+    const per = [4, 2, 1, 0.5][val(par.get(1))] || 1, n = Math.max(1, Math.round(q.len / per));
+    if ((xe - xs) / n >= 3) for (let k = 0; k < n; k++) rect(x + xs + Math.round(k * (xe - xs) / n), y, 1, tall ? 6 : 4, INK);
+  }
+  rect(x + xs, y, 1, h, INK); rect(x + xs, y, 4, 3, INK);
+  rect(x + xe - 1, y, 1, h, INK); rect(x + xe - 4, y + h - 3, 4, 3, INK);
+  if (S.live[0] >= 0 && S.live[2] === c && S.state[0] > 0) rect(x + Math.round(S.live[0] * (w - 1)), y, 1, h, "#ffffff");
+  const mid = (xs + xe) >> 1, pc = (v) => Math.round(v * 100) + " percent";
+  hit(x, y, mid, h, { tip: "The stretch starts " + pc(as) + " of the way into the sound. Drag across to move where it starts", start: () => as, drag: (d, v0) => send("w_audioclip", t, c, 1, 0, Math.max(0, Math.min(ae - 0.005, v0 + d.dx / w))) });
+  hit(x + mid, y, w - mid, h, { tip: "The stretch ends " + pc(ae) + " of the way into the sound. Drag across to move where it ends", start: () => ae, drag: (d, v0) => send("w_audioclip", t, c, 2, 0, Math.max(as + 0.005, Math.min(1, v0 + d.dx / w))) });
+}
+// how far from its own speed REPITCH plays the chosen clip's stretch, in semitones; null when that is not known
+function loopShift() {
+  const q = clipOf(model, sel.t, sel.c), secs = S.live[1];
+  if (!q.au || !(secs > 0)) return null;
+  return 12 * Math.log2(secs * (q.au[2] - q.au[1]) / (q.len * 15 / S.state[1]));
+}
+function drawLoop(x, y, dv, m) {
+  const P = (i) => m.get(i);
+  if (!P(5)) return;
+  const mode = val(P(0)), sh = loopShift();
+  section(x, y, 242, ["REPITCH: AS LONG AS THE CLIP", "SLICE: EACH PIECE ON ITS BEAT", "FREE: AT ITS OWN SPEED"][mode] || "LOOP", ACC.dev);
+  soundPic(x, y + 12, 242, 54, false);
+  choice(x, y + 72, 150, dv, P(0), ["REPITCH", "SLICE", "FREE"]);
+  choice(x + 158, y + 72, 84, dv, P(4), ["FWD", "REV"]);
+  if (mode === 1) knobCell(dv, P(1), x, y + 92, "GRID"); else if (mode === 0) {                // REPITCH has no grid: say what it does to the pitch instead
+    const s = sh == null ? "" : Math.abs(sh) < 0.05 ? "OWN" : (sh > 0 ? "+" : "") + sh.toFixed(1);
+    if (sh != null) { const u = Math.abs(sh) < 0.05 ? "SPEED" : "SEMI"; text(x + ((40 - tw("PITCH")) >> 1), y + 96, "PITCH", DIM); text(x + ((40 - tw(s)) >> 1), y + 106, s, INK); text(x + ((40 - tw(u)) >> 1), y + 116, u, DIM); }
+    hit(x, y + 92, 40, 34, { tip: sh == null ? "Launch the clip to see how far from its own speed the sound is played" : Math.abs(sh) < 0.05 ? "The sound is played at its own speed and pitch" : "To last the clip's length the sound is played " + Math.abs(sh).toFixed(1) + " semitones " + (sh > 0 ? "up" : "down") + ". Change the clip's length, or choose SLICE to keep its pitch" });
+  }
+  if (mode !== 0) knobCell(dv, P(2), x + 40, y + 92, "PITCH");
+  if (mode === 1) knobCell(dv, P(3), x + 80, y + 92, "LENGTH");
+  knobCell(dv, P(5), x + 200, y + 92, "LEVEL");
+}
+// The pulse gate: one quarter note of its pulses. A block is as wide as the gate stays open and the gap after it as
+// low as it shuts; soft edges lean. The bar under it is what it lets through now.
+function drawGate(x, y, dv, m) {
+  const P = (i) => m.get(i), c = PAL[sel.t];
+  if (!P(3)) return;
+  const n = [1, 2, 3, 4, 6, 8][val(P(0))] || 4, depth = P(1).v, width = 0.05 + 0.9 * P(2).v, sm = P(3).v, slot = { 4: 0, 5: 1, 10: 2, 11: 3 }[dv], open = S.insgr ? Math.max(0, Math.min(1, S.insgr[slot])) : 1;
+  const w = 152, h = 58, pw = (w - 4) / n, low = Math.round((h - 6) * (1 - depth));
+  well(x, y, w, h + 6);
+  for (let k = 0; k < n; k++) {
+    const bx = x + 2 + Math.round(k * pw), ow = Math.max(1, Math.round(pw * width)), gw = Math.round((k + 1) * pw) - Math.round(k * pw) - ow, lean = Math.min(gw, Math.round(sm * gw * 0.8));
+    rect(bx, y + 3, ow, h - 6, c);
+    for (let i = 0; i < gw; i++) { const hh = i < lean ? Math.round(low + (h - 6 - low) * (1 - (i + 1) / (lean + 1))) : low; rect(bx + ow + i, y + h - 3 - Math.max(1, hh), 1, Math.max(1, hh), i < lean ? fade(c, 0.75) : hh > 1 ? fade(c, 0.5) : GREY); }
+  }
+  rect(x + 2, y + h, Math.round((w - 4) * open), 3, INK);
+  pad2(x, y, w, h + 6, dv, P(2), P(1), "Pulse gate, " + P(0).text + " notes. Drag across for how much of each pulse is open, " + P(2).text + ", up and down for how far it shuts between them, " + P(1).text);
+  [[0, "RATE"], [1, "DEPTH"], [2, "WIDTH"], [3, "SMOOTH"]].forEach(([id, l], i) => knobCell(dv, P(id), x + i * 38, y + 76, l));
+}
 function drawChorusFx(x, y, dv, m) {                  // the chorus on a track: the same picture, its own three values
   const P = (i) => m.get(i), c = PAL[sel.t];
   if (!P(2)) return;
@@ -1546,6 +1658,7 @@ function drawStrip() {
   const pads = kitPads, kit = T.type === 2, row = Math.max(0, Math.min(15, lastPitch - 36));
   rect(0, y, W, 1, LINE);
   if (showMaster) { text(4, y + 11, "THE TWO RETURNS AND THE MASTER. SENDS A AND B COME BACK HERE. A RETURN'S SWAP BUTTON CHANGES WHAT IT HOLDS."); return; }
+  if (T.type === 3) { text(4, y + 11, (W >= 640 ? "AN AUDIO TRACK. ITS CLIPS ARE SOUND: NO STEPS, NO NOTES. THE CLIP TAB SHOWS THE CHOSEN CLIP'S SOUND LARGE." : "AN AUDIO TRACK: ITS CLIPS ARE SOUND. NO STEPS, NO NOTES.").slice(0, Math.floor((W - 8) / 6)), DIM); return; }
   if (lockStep >= 0) {
     const lost = model ? locksOf(CAT, model.tracks[sel.t], clipOf(model, sel.t, sel.c)).filter((l) => l.step === lockStep && !l.dev) : [];
     text(4, y + 5, "S" + (lockStep + 1) + " LOCK", c);
@@ -1612,10 +1725,15 @@ function drawBar() {
     x += 4 + device(x, y, 186, h, "fx3", "MASTER", drawMaster, { acc: ACC.top });
   } else {
     const st = S.seq[t], power = (which, bit) => ({ on: !(T.off & bit), set: (on) => send("w_power", t, which, on ? 1 : 0) });
-    const ed = editorOf(t);
-    add("seq", 0, device(x, y, ed.w + 8, h, "seq", "SEQ  " + ed.name, (bx, by) => ed.draw(bx, by), { acc: ACC.clip, power: power(0, 1),
+    const ed = T.type === 3 ? null : editorOf(t);
+    if (T.type === 3) {                               // an audio track: no sequencer; LOOP plays the launched clip's sound
+      const lp = panelOf(devAt(t, 2), par);
+      add("sound", 0, device(x, y, lp.w, h, "sound", "LOOP  " + (sound[1] || "").slice(0, 20), (bx, by) => lp.draw(bx, by, 2, par), { power: power(1, 2),
+        tools: (xr, ty) => hbtn(xr - 30, ty, 30, "LOAD", { tip: "Load a sound file into clip " + (sel.c + 1) + ". Or drop one on the page", click: () => picker.click() }) }));
+    } else add("seq", 0, device(x, y, ed.w + 8, h, "seq", "SEQ  " + ed.name, (bx, by) => ed.draw(bx, by), { acc: ACC.clip, power: power(0, 1),
       swap: () => SEQ.map((nm, i) => ({ label: nm, on: st === i, pick: () => { setSeq(t, i); say(name + " IS PLAYED BY " + nm); } })).filter((it, i) => i !== 1 || T.type === 2) }));
-    if (T.type === 0) {                               // a synth: its presets on the header; its swap lists the other synths
+    if (T.type === 3) ;                               // (its one device is drawn already)
+    else if (T.type === 0) {                          // a synth: its presets on the header; its swap lists the other synths
       const e = T.engine, tools = (xr, ty) => {
         hbtn(xr - 12, ty, 12, ">", { tip: "Next preset", click: () => send("w_engine", t, e, (T.preset + 1) % NPRE[e]) });
         hbtn(xr - 26, ty, 12, "<", { tip: "Previous preset", click: () => send("w_engine", t, e, (T.preset + NPRE[e] - 1) % NPRE[e]) });
@@ -1722,7 +1840,7 @@ function drawBottom() {
   if (over || (drag && drag.r.cursor === "ns-resize" && drag.p.y >= TABY)) rect(0, TABY, W, 1, c);
   ["DEVICES", "CLIP", "ROUTES"].forEach((nm, i) => {
     rect(2 + i * 58, TABY + 1, 56, TABH - 1, PAPER);
-    button(2 + i * 58, TABY + 1, 56, TABH - 1, nm, ui.tab === i, { tip: [ui.tab === 0 ? "The chosen track's devices are shown" : "Show the chosen track's devices. Tab", ui.tab === 1 ? "The chosen clip's notes are shown" : "Show the chosen clip's notes. Tab",
+    button(2 + i * 58, TABY + 1, 56, TABH - 1, nm, ui.tab === i, { tip: [ui.tab === 0 ? "The chosen track's devices are shown" : "Show the chosen track's devices. Tab", ui.tab === 1 ? "The chosen clip is shown: its notes, or on an audio track its sound" : "Show the chosen clip: its notes, or on an audio track its sound. Tab",
       ui.tab === 2 ? "Where each track's sound and notes go is shown" : "Show where each track's sound and notes go"][i], click: () => { ui.tab = i; } }, [ACC.dev, ACC.clip, ACC.mix][i]);
   });
   box(0, TABY, W, H - STAT - TABY + 1, fade([ACC.dev, ACC.clip, ACC.mix][ui.tab] || ACC.dev, 0.45));      // the part's own colour round it
@@ -1768,7 +1886,42 @@ function drawFns(t, c, y, bottom, col, ox) {
 // empty place for a note and a note to take it out; drag a note sideways for its length. The lane underneath is each
 // step's velocity. The wheel or the middle button moves the view.
 let rollTop = 0, rollX = 0, rollKey = -1;
+// An audio track's clip: its sound large, the stretch of it that plays, and how long that stretch lasts.
+function drawAudioClip() {
+  const t = sel.t, c = sel.c, T = tr(t), col = PAL[t], y0 = BARY, y1 = BOT, name = names[t] || "", q = clipOf(model, t, c), len = q.len, on = T.clip === c, IW = 88;
+  FG = INK;
+  rect(IW - 1, y0, 1, y1 - y0, LINE);
+  rect(3, y0 + 4, IW - 8, 11, col); text(6, y0 + 6, (clipName(t, c) + " " + name).slice(0, 13), PAPER);
+  hit(3, y0 + 4, IW - 8, 11, { tip: clipName(t, c) + " of " + name + ". Double-click to name it", dbl: () => rename(t, 0, y0 + 3, { clip: c }) });
+  button(3, y0 + 19, 44, 13, (cc) => { if (on) rect(8, y0 + 23, 5, 5, cc); else tri(8, y0 + 23, cc); text(17, y0 + 22, on ? "STOP" : "PLAY", cc); }, on,
+    { tip: on ? "Stop " + name : "Play this clip", click: () => send("w_launch", t, on ? -1 : c) }, col);
+  const bars = len / 16, bt = (bars >= 1 ? (Number.isInteger(bars) ? bars : bars.toFixed(2)) + (bars === 1 ? " BAR" : " BARS") : len + " STEPS");
+  text(3, y0 + 38, "LASTS");
+  button(3, y0 + 48, 16, 13, "/2", false, { tip: "Half as long: " + Math.max(1, len >> 1) + " steps. In REPITCH the sound plays twice as fast", click: () => { send("w_cliplen", t, c, Math.max(1, len >> 1)); say("CLIP " + (c + 1) + " NOW LASTS " + Math.max(1, len >> 1) + " STEPS."); } });
+  button(21, y0 + 48, 30, 13, String(len), false, { tip: "The stretch lasts " + len + " steps, " + bt.toLowerCase() + ". Drag up or down", start: () => len, drag: (d, v0) => send("w_cliplen", t, c, Math.max(1, Math.min(256, v0 - Math.round(d.dy / 3)))) });
+  button(53, y0 + 48, 16, 13, "X2", false, { tip: "Twice as long: " + Math.min(256, len * 2) + " steps. In REPITCH the sound plays half as fast", click: () => { send("w_cliplen", t, c, Math.min(256, len * 2)); say("CLIP " + (c + 1) + " NOW LASTS " + Math.min(256, len * 2) + " STEPS."); } });
+  text(3, y0 + 65, bt, DIM);
+  if (y1 - y0 >= 96) {
+    const secs = S.live[1], fit = q.au && secs > 0 ? fitSteps(secs * (q.au[2] - q.au[1])) : 0;
+    button(3, y0 + 77, 66, 13, "FIT", false, { tip: fit ? "Set the length to the whole bars nearest the stretch's own length at this tempo: " + fit + " steps" : "Nothing to fit yet: the clip holds no sound",
+      click: () => { if (!fit) return say("NOTHING TO FIT: CLIP " + (c + 1) + " HOLDS NO SOUND."); send("w_cliplen", t, c, fit); say("CLIP " + (c + 1) + " NOW LASTS " + fit + " STEPS, THE NEAREST TO ITS SOUND'S OWN LENGTH."); } });
+  }
+  if (y1 - y0 >= 114 && q.au) button(3, y0 + 94, 66, 13, "NO SOUND", false, { tip: "Take the sound out of this clip. The sound itself stays in the track", click: () => { send("w_audioclip", t, c, 0, -1, 0); say("CLIP " + (c + 1) + " OF " + name + " HOLDS NO SOUND NOW."); } });
+  const gx = IW + 8, gw = W - gx - 8, gy = y0 + 16, gh = y1 - gy - 16, sh = loopShift(), mode = par.get(0) ? val(par.get(0)) : 0;
+  if (gw < 40 || gh < 20) return;
+  text(gx, y0 + 5, (sound[1] || "").slice(0, 24), col);
+  if (q.au && S.live[1] > 0) { const s = (S.live[1] * (q.au[2] - q.au[1])).toFixed(2) + " S OF " + S.live[1].toFixed(2); text(gx + gw - tw(s), y0 + 5, s, DIM); }
+  soundPic(gx, gy, gw, gh, true);
+  if (q.au) {                                           // under the picture: the clip's beats along the stretch, and what the mode does with it
+    const xs = Math.round(q.au[1] * (gw - 1)), xe = Math.round(q.au[2] * (gw - 1)) + 1;
+    if ((xe - xs) / (len / 4) >= 3) for (let s = 0; s <= len; s += 4) rect(gx + xs + Math.min(xe - xs - 1, Math.round(s / len * (xe - xs))), gy + gh + 2, 1, s % 16 === 0 ? 5 : 2, s % 16 === 0 ? INK : DIM);
+    const m = mode === 0 ? (sh == null ? "REPITCH" : Math.abs(sh) < 0.05 ? "REPITCH: AT ITS OWN SPEED AND PITCH" : "REPITCH: " + Math.abs(sh).toFixed(1) + " SEMITONES " + (sh > 0 ? "UP" : "DOWN") + " TO LAST " + bt)
+      : mode === 1 ? "SLICE: ITS OWN PITCH, EACH PIECE ON ITS BEAT" : "FREE: ITS OWN SPEED, FROM THE CLIP'S START";
+    text(gx, gy + gh + 8, m.slice(0, Math.floor(gw / 6)), DIM);
+  }
+}
 function drawClip() {
+  if (tr(sel.t).type === 3 && model) return drawAudioClip();
   const t = sel.t, c = sel.c, T = tr(t), col = PAL[t], isKit = T.type === 2, y0 = BARY, y1 = BOT, R = S.roll, name = names[t] || "", ox = OX;
   if (!R || S.at !== t * 16 + c) return;                // the audio thread has not answered for this clip yet
   const len = Math.max(1, R[0] | R[1] << 8), nn = R[2] | R[3] << 8, notes = [], play = T.clip === c ? T.step : -1, on = T.clip === c;
@@ -2202,6 +2355,15 @@ async function loadFile(file) {
   try {
     const buf = await ac.decodeAudioData(await file.arrayBuffer()), n = Math.min(buf.length, 44100 * 60), data = new Float32Array(n);
     for (let c = 0; c < buf.numberOfChannels; c++) { const d = buf.getChannelData(c); for (let i = 0; i < n; i++) data[i] += d[i] / buf.numberOfChannels; }
+    if (T.type === 3) {                                // an audio track: into the chosen clip, which is made as long as the sound
+      const t = sel.t, c = sel.c, at = audioPlace(t, c), nm2 = file.name.replace(/\.[^.]+$/, "").toUpperCase().replace(/[^ -~]/g, "").slice(0, 23), steps = fitSteps(n / 44100);
+      if (at < 0) { say((names[t] || "") + " HOLDS SIXTEEN SOUNDS, WHICH IS ALL IT CAN. EMPTY A CLIP FIRST."); return; }
+      userSamples.set(t + ":" + at, { t, slot: at, name: nm2, data: data.slice() });
+      keepSamples(); dirty = true;
+      send("w_sample", t, at, data, nm2); send("w_audioclip", t, c, 0, at, 0); send("w_cliplen", t, c, steps);
+      say("LOADED " + nm2 + " INTO CLIP " + (c + 1) + ": " + (n / 44100).toFixed(2) + " SECONDS, " + (steps >= 16 ? steps / 16 + (steps === 16 ? " BAR" : " BARS") : steps + " STEPS") + (buf.length > n ? ". ONLY ITS FIRST MINUTE WAS KEPT." : "."));
+      return;
+    }
     const slot = T.type === 2 ? Math.max(0, Math.min(15, lastPitch - 36)) : 0, name = file.name.replace(/\.[^.]+$/, "").toUpperCase().replace(/[^ -~]/g, "").slice(0, 23);
     userSamples.set(sel.t + ":" + slot, { t: sel.t, slot, name, data: data.slice() });
     keepSamples(); dirty = true;

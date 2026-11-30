@@ -85,7 +85,7 @@ export function state(tele, model, cat) {
   model.tracks.forEach((k, t) => {
     const o = 16 + t * 20;
     let used = 0;
-    for (const q of k.clips) if (q.notes.length || q.locks.length || (q.tum && q.tum.length > 1)) used |= 1 << q.i;
+    for (const q of k.clips) if (q.notes.length || q.locks.length || (q.tum && q.tum.length > 1) || q.au) used |= 1 << q.i;
     const L = k.devices, mix = find(L, "mix"), src = find(L, "src"), seq = find(L, "seq"), kind = (d) => d && cat && cat.byType.get(d.type) ? cat.byType.get(d.type).kind : 0;
     let off = (seq && !seq.on ? 1 : 0) | (src && !src.on ? 2 : 0);
     s[o] = k.type; s[o + 5] = used; s[o + 6] = k.mute; s[o + 15] = k.solo;

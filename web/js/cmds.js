@@ -55,6 +55,8 @@ export const CALLS = {
   w_insmove: ["INSERT_MOVE", (t, from, to) => F(t, -1, from, to)],
   w_power: ["DEVICE_POWER", (t, which, on) => F(t, -1, which, on)],
   w_seqtype: ["SEQ_TYPE", (t, type) => F(t, -1, type)],
+  w_tracktype: ["TRACK_TYPE", (t, type) => F(t, -1, type)],
+  w_audioclip: ["AUDIO_CLIP", (t, c, part, slot, v) => F(t, c, part, slot, 0, v)],
   w_padsrc: ["PAD_SOURCE", (t, pad, src, preset) => F(t, -1, pad, src, preset)],
   w_builtin: ["PAD_BUILTIN", (t, slot, which) => F(t, -1, slot, which)],
   // a sound into a pad: 24 bytes of name, then its frames as 32-bit floats
@@ -87,7 +89,7 @@ export const CALLS = {
 };
 
 // the commands that change a clip's own content: the first of a gesture is a step for undo, the rest go on with it
-const EDITS = new Set(["NOTE_TOGGLE", "NOTE_SET", "TRIG_SET", "CLIP_LEN", "CLIP_NAME", "LANE_SET", "FN", "PARAM_UNLOCK", "TUMBLE", "STEP_TOOL"]);
+const EDITS = new Set(["NOTE_TOGGLE", "NOTE_SET", "TRIG_SET", "CLIP_LEN", "CLIP_NAME", "LANE_SET", "FN", "PARAM_UNLOCK", "TUMBLE", "STEP_TOOL", "AUDIO_CLIP"]);
 export const FLAG_CONT = 1;
 
 // A sender's memory of the gesture in hand: which clips it has already changed. begin() at a press or a key.

@@ -42,6 +42,8 @@ void x_init(void)
 }
 
 float x_gain(void) { return g_gain; }
+static double g_beats;                                  /* the clock at this stretch's start, in quarter notes (the pulse gate keeps time by it) */
+void x_clock(double beats) { g_beats = beats; }
 void x_insert_reset(int t) { memset(INS[t], 0, sizeof INS[t]), memset(LKM[t], 0, sizeof LKM[t]), memset(CHP[t], 0, sizeof CHP[t]); }      /* after the chain is reordered: no old tails */
 void x_lock_clear(int t) { memset(LKM[t], 0, sizeof LKM[t]); }
 /* a trig on step `step` of clip c: what the last trig held is let go, and this step's locks on the track's effects
@@ -60,7 +62,11 @@ void x_locks(int t, const fd_clip *c, int step)
                 LKM[t][s] |= (uint8_t)(1u << k->param), LKV[t][s][k->param] = k->v;
     }
 }
-float x_insert_gain(int t, int slot) { return P.t[t].ins[slot & (FD_NINS - 1)] == IN_COMP ? INS[t][slot & (FD_NINS - 1)].gain : 1; }
+float x_insert_gain(int t, int slot)                    /* .. and what a pulse gate there is letting through */
+{
+    const int s = slot & (FD_NINS - 1), k = P.t[t].ins[s];
+    return k == IN_COMP ? INS[t][s].gain : k == IN_GATE ? INS[t][s].env : 1;
+}
 
 /* the equaliser's three filters (Robert Bristow-Johnson's forms), each as b0 b1 b2 a1 a2 with a0 divided out */
 static void bq_shelf(float f0, float db, int high, float *c)
@@ -215,6 +221,21 @@ void x_insert_one(int t, int s, float *l, float *r, int n)
         case IN_CHORUS:                                 /* RATE, DEPTH, MIX: the copies beside the sound itself */
             chorus_run(&CHP[t][s], l, r, l, r, expmap(0.05f, 6, p[0]), p[1] * 300.0f, p[2] * p[2], n);
             break;
+        case IN_GATE: {                                 /* RATE, DEPTH, WIDTH, SMOOTH: open for WIDTH of every pulse, by the clock */
+            static const float PER[6] = { 1, 2, 3, 4, 6, 8 };       /* pulses a quarter note */
+            const float per = PER[(int)(p[0] + 0.5f) % 6], depth = p[1], width = 0.05f + 0.9f * p[2];
+            const float co = 1.0f - expf(-1.0f / (FD_SR * (0.0003f + 0.03f * p[3] * p[3])));
+            const double inc = (double)P.bpm / 60.0 / FD_SR * per;
+            double ph = g_beats * per;
+            ph -= floor(ph);
+            for (i = 0; i < n; i++) {
+                z->env += ((ph < width ? 1.0f : 1.0f - depth) - z->env) * co;
+                l[i] *= z->env, r[i] *= z->env;
+                if ((ph += inc) >= 1)
+                    ph -= 1;
+            }
+            break;
+        }
         case IN_TREM: {                                 /* RATE, DEPTH, SPREAD: the right side up to half a turn behind the left */
             const float inc = expmap(0.2f, 24.0f, p[0]) / FD_SR, depth = p[1] * 0.5f, spread = p[2] * 0.5f;
             for (i = 0; i < n; i++) {

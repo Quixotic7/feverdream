@@ -473,8 +473,10 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
     }
     case FC_SEQ_TYPE: {
         const int seq = k->a;
-        if (seq < 0 || seq >= SQ_N)
+        if (seq < 0 || seq >= SQ_N || seq == SQ_AUDIO)
             return refuse(r, "No such sequencer");
+        if (P.t[t].type == TY_AUDIO)
+            return refuse(r, "An audio track has no sequencer: its clips are sound");
         if (seq == SQ_LANES && P.t[t].type != TY_KIT)
             return refuse(r, "LANES is a kit's sequencer");
         if (seq != P.t[t].seq) {                        /* another sequencer is another device */
@@ -499,8 +501,27 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         touch_track(t);
         break;
     }
+    case FC_TRACK_TYPE:
+        if (k->a < 0 || k->a >= TY_N)
+            return refuse(r, "No such kind of track");
+        if (k->a != P.t[t].type) {
+            q_hush(t);
+            m_track_type(&P.t[t], t, k->a);
+            for (i = 0; i < 16 && (k->a == TY_KIT || k->a == TY_SAMPLER); i++)
+                d_sample_builtin(t, i, k->a == TY_KIT ? i : 16);
+            if (k->a == TY_AUDIO)                       /* it has no notes to send anywhere, and none are sent to it */
+                P.t[t].ev_to = 0;
+            for (i = 0; i < FD_NT && k->a == TY_AUDIO; i++)
+                if (P.t[i].ev_to == t + 1)
+                    P.t[i].ev_to = 0, touch_track(i);
+            u_clear();                                  /* the journal's steps are of the devices it had */
+            memset(g_markh[t], 0, sizeof g_markh[t]);
+            q_restart(t);
+        }
+        touch_track(t);
+        break;
     case FC_PAD_BUILTIN: {
-        const int slot = P.t[t].type == TY_KIT ? k->a & 15 : 0;     /* a sampler holds one sound */
+        const int slot = P.t[t].type == TY_SAMPLER ? 0 : k->a & 15;     /* a sampler holds one sound */
         if (P.t[t].type == TY_SYNTH)
             return refuse(r, "A synth track has no pads");
         m_pad_sample(&P.t[t].slot[slot]);
@@ -509,7 +530,7 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         break;
     }
     case FC_PAD_SAMPLE: {
-        const int slot = P.t[t].type == TY_KIT ? k->a & 15 : 0;
+        const int slot = P.t[t].type == TY_SAMPLER ? 0 : k->a & 15;
         if (P.t[t].type == TY_SYNTH)
             return refuse(r, "A synth track has no pads");
         if (!g_prep || !g_prep->pcm)                    /* its memory was taken and filled before it came here */
@@ -580,6 +601,23 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         cl->len = (uint16_t)(k->a < 1 ? 1 : k->a > FD_NS ? FD_NS : k->a);
         cl->used = 1;
         m_clip_fit(cl);
+        break;
+    }
+    case FC_AUDIO_CLIP: {
+        fd_clip *cl = &P.t[t].clip[c];
+        if (P.t[t].type != TY_AUDIO)
+            return refuse(r, "Only an audio track's clips hold sound");
+        if (k->a < 0 || k->a > 2)
+            return refuse(r, "No such part of an audio clip");
+        if (k->a == 0 && k->b >= 16)
+            return refuse(r, "An audio track holds sixteen sounds");
+        edit(k, t, c);
+        if (k->a == 0)
+            cl->au = (uint8_t)(k->b < 0 ? 0 : k->b + 1), cl->as = 0, cl->ae = 1, cl->used = 1;
+        else if (k->a == 1)
+            cl->as = k->v < 0 ? 0 : k->v > cl->ae - 0.001f ? cl->ae - 0.001f : k->v;
+        else
+            cl->ae = k->v > 1 ? 1 : k->v < cl->as + 0.001f ? cl->as + 0.001f : k->v;
         break;
     }
     case FC_CLIP_OP:

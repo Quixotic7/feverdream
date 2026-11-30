@@ -142,6 +142,15 @@ static void session(void)
     C(FC_FN, 1, 0, 4, 0, 0, 0);
     C(FC_FN, 1, 0, 2, 1, 0, 0);
     C(FC_FN, 1, 0, 5, 1, LF_VEL, 0);
+    C(FC_TRACK_TYPE, 7, -1, TY_AUDIO, 0, 0, 0);         /* a track becomes an audio track: a sound into it, a clip that plays a stretch of it */
+    cmd(FC_PAD_SAMPLE, 7, -1, -1, -1, 3, 0, 0, 0, sample, (int)sizeof sample, 0);
+    C(FC_AUDIO_CLIP, 7, 1, 0, 3, 0, 0);
+    C(FC_AUDIO_CLIP, 7, 1, 1, 0, 0, 0.25f);
+    C(FC_AUDIO_CLIP, 7, 1, 2, 0, 0, 0.75f);
+    C(FC_CLIP_LEN, 7, 1, 32, 0, 0, 0);
+    cmd(FC_PARAM_SET, 7, -1, -1, -1, LP_MODE, -1, (int)P.t[7].id_src, LM_SLICE, 0, 0, 0);
+    C(FC_INSERT_ADD, 7, -1, -1, IN_GATE, 0, 0);
+    C(FC_TRACK_TYPE, 6, -1, TY_KIT, 0, 0, 0);           /* and another a kit, with the starter sounds */
     C(FC_ARR_PUT, 0, -1, 0, 8, 0, 0);
     C(FC_ARR_PUT, 1, -1, 2, 4, 0, 0);
     C(FC_ARR_PUT, 0, -1, 4, 2, 5, 0);

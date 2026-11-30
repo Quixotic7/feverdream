@@ -48,7 +48,8 @@ FD_CMD(DEVICE_POWER, 42, NT,  "a: 0 the sequencer, 1 the sound, 2 and up the eff
 FD_CMD(SEQ_TYPE,     43, NT,  "the track's sequencer. a: 0 STEP, 1 LANES (a kit's), 2 TUMBLE. Its notes end, and the new one begins the playing clip again. The clips keep what each sequencer plays of them. Kept for undo first")
 FD_CMD(PAD_SOURCE,   44, NT,  "what kit pad a holds. b: 0 a sample, 1 a drum synth with preset d")
 FD_CMD(PAD_BUILTIN,  45, NT,  "built-in sample b (0 to 16) into pad a")
-FD_CMD(PAD_SAMPLE,   46, NT,  "a sound into pad a. The blob is 24 bytes of name, then 32-bit float frames at 44.1 kHz")
+FD_CMD(PAD_SAMPLE,   46, NT,  "a sound into pad a (on an audio track: into place a of its sixteen sounds). The blob is 24 bytes of name, then 32-bit float frames at 44.1 kHz")
+FD_CMD(TRACK_TYPE,   47, NT,  "the track becomes a: 0 a synth, 1 a sampler, 2 a kit, 3 an audio track. Its clips, effects and mix are kept; its sequencer and its sound begin afresh as new devices; a kit and a sampler get the starter sounds. The undo journal is emptied: this cannot be undone")
 
 /* ---- a clip */
 FD_CMD(NOTE_TOGGLE,  48, NTC, "a: step, b: pitch. A note there is taken out; none there, one is put in")
@@ -61,6 +62,7 @@ FD_CMD(CLIP_COPY,    54, NTC, "clip c of track t into clip b of track a, which i
 FD_CMD(LANE_SET,     55, NTC, "lane a. b: 0 length, 1 speed, 2 direction, 3 hits spread evenly, 4 its pad's pitch. d: the value")
 FD_CMD(TUMBLE,       57, NTC, "what TUMBLE plays of the clip. a: 0 drop a note of pitch b in, 1 take out the one at place b (-1: the newest), 2 take them all out, 3 its seed becomes d (0 to 65535)")
 FD_CMD(STEP_TOOL,    58, NTC, "a tool over the clip's loop. a: 0 euclid (d hits), 1 rotate d steps, 2 shift d steps (what passes the end is lost), 3 reverse, 4 invert, 5 density (d percent of the notes stay; past 100 fills). b: the pitch it works on; -1: every note, and the steps' trigs and locks go with them")
+FD_CMD(AUDIO_CLIP,   59, NTC, "what an audio track plays of the clip. a: 0 the sound in place b of the track's sixteen (-1: none), the whole of it. 1: the stretch starts at v, 0 to 1 of the sound. 2: it ends at v. How long the stretch lasts is the clip's length (CLIP_LEN)")
 FD_CMD(FN,           56, NTC, "the clip's live functions. a: 0 add kind d, 1 take out b, 2 move b to d, 3 amount, 4 power, 5 another kind")
 
 /* ---- the arrangement */

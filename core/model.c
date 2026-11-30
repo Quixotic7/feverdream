@@ -13,7 +13,7 @@ const char *const FD_SPEED_SAY[FD_NSPEED] = { "one sixteenth", "one eighth", "on
 const char *const FD_FUNC_NAME[FN_N] = { "NONE", "RESTART", "REVERSE", "FORWARD", "FLIP", "RANDOM", "RND FN", "LEAP",
                                          "JUMP", "JUMP PG", "REPEAT" };
 const char *const FD_DIR_NAME[DIR_N] = { "FORWARD", "REVERSE", "PENDULUM", "RANDOM" };
-const char *const FD_TYPE_NAME[TY_N] = { "SYNTH", "SAMPLER", "KIT" };
+const char *const FD_TYPE_NAME[TY_N] = { "SYNTH", "SAMPLER", "KIT", "AUDIO" };
 const char *const FD_LAYOUT_NAME[LY_N] = { "IN KEY", "CHROMATIC", "KEYBOARD" };
 const char *const FD_NOTE_NAME[12] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
 const char *const FD_SCALE_NAME[FD_NSCALE] = { "MAJOR", "MINOR", "DORIAN", "MIXOLYD", "LYDIAN", "PHRYGIAN", "LOCRIAN",
@@ -65,6 +65,7 @@ void m_clip_init(fd_clip *c)
     int i;
     memset(c, 0, sizeof *c);
     c->speed = 5, c->pages = 1, c->len = 16;
+    c->ae = 1;
     for (i = 0; i < FD_NS; i++)
         m_trig_default(&c->t[i]);
 }
@@ -288,13 +289,15 @@ void m_track_init(fd_track *t, int idx, int type)
     int i;
     memset(t, 0, sizeof *t);
     t->type = (uint8_t)type;
-    t->seq = type == TY_KIT ? SQ_LANES : SQ_STEP;      /* the same as STEP until a lane is given a length, rate or direction of its own */
+    t->seq = type == TY_AUDIO ? SQ_AUDIO : type == TY_KIT ? SQ_LANES : SQ_STEP;     /* LANES is the same as STEP until a lane is given a length, rate or direction of its own */
     dev_defaults(dev_tumble(), t->seqp, TB_NP);         /* TUMBLE's shape, for when it is chosen */
     t->level = 0.72f, t->pan = 0.5f, t->send[0] = t->send[1] = 0;
     t->layout = LY_INKEY;
     t->oct = type == TY_SYNTH && idx % 4 == 1 ? 0 : 1;
     memcpy(t->synth, SYN_INIT[idx % 4 == 1 ? 0 : idx % 4 == 2 ? 1 : idx % 4 == 3 ? 3 : 2], sizeof t->synth);
-    snprintf(t->name, sizeof t->name, "%s", type == TY_KIT ? "KIT" : type == TY_SAMPLER ? "KEYS"
+    if (type == TY_AUDIO)
+        memset(t->synth, 0, sizeof t->synth), dev_defaults(dev_loop(), t->synth, SY_NP);
+    snprintf(t->name, sizeof t->name, "%s", type == TY_KIT ? "KIT" : type == TY_SAMPLER ? "KEYS" : type == TY_AUDIO ? "AUDIO"
              : SYN_NAME[idx % 4 == 1 ? 0 : idx % 4 == 2 ? 1 : idx % 4 == 3 ? 3 : 2]);
     t->preset = (uint8_t)(idx % 4 == 1 ? 0 : idx % 4 == 2 ? 1 : idx % 4 == 3 ? 3 : 2);
     for (i = 0; i < 16; i++) {
@@ -311,6 +314,29 @@ void m_track_init(fd_track *t, int idx, int type)
     t->clip[0].used = 1;
 }
 
+int m_track_type(fd_track *t, int idx, int type)
+{
+    int i;
+    (void)idx;
+    if (type < 0 || type >= TY_N || t->type == type)
+        return 0;
+    t->type = (uint8_t)type;
+    t->seq = type == TY_AUDIO ? SQ_AUDIO : type == TY_KIT ? SQ_LANES : SQ_STEP;
+    t->id_seq = t->id_src = 0;                          /* other devices than the ones it had: new ids (m_ids_fix) */
+    t->off &= (uint8_t)~(OFF_SEQ | OFF_SOUND);
+    if (type == TY_SYNTH)
+        m_engine_set(t, EN_SUB, 0);
+    else if (type == TY_AUDIO)
+        memset(t->synth, 0, sizeof t->synth), dev_defaults(dev_loop(), t->synth, SY_NP);
+    for (i = 0; i < 16 && (type == TY_KIT || type == TY_SAMPLER); i++) {       /* the starter sounds, as a new track of that kind has */
+        snprintf(t->slot[i].path, sizeof t->slot[i].path, "builtin:%d", type == TY_KIT ? i : 16);
+        t->slot[i].src = SRC_SAMPLE;
+        t->slot[i].p[SM_MODE] = type == TY_SAMPLER, t->slot[i].p[SM_DEC] = type == TY_SAMPLER ? 0.6f : 1;
+    }
+    snprintf(t->name, sizeof t->name, "%s", type == TY_SAMPLER ? "KEYS" : FD_TYPE_NAME[type]);
+    return 1;
+}
+
 /* Instance ids. Whatever makes a device (a new project, an effect added, an instrument or a pad's device swapped)
  * leaves its id at 0; this gives each such device the project's next id, always in the same order, so the same
  * commands make the same ids. An id is never given twice in a project. */
@@ -320,7 +346,9 @@ void m_ids_fix(fd_project *p)
     int t, i;
     for (t = 0; t < FD_NT; t++) {
         fd_track *k = &p->t[t];
-        if (!k->id_seq) k->id_seq = new_id(p);
+        if (k->type == TY_AUDIO) k->seq = SQ_AUDIO, k->id_seq = 0;      /* an audio track has no sequencer device */
+        else if (k->seq == SQ_AUDIO) k->seq = SQ_STEP;
+        if (!k->id_seq && k->type != TY_AUDIO) k->id_seq = new_id(p);
         if (!k->id_src) k->id_src = new_id(p);
         for (i = 0; i < 16 && k->type == TY_KIT; i++) {
             if (!k->slot[i].id) k->slot[i].id = new_id(p);
@@ -344,6 +372,8 @@ const char *m_route_why(const fd_project *p, int from, int to)
     int t, guard;
     if (from < 0 || from >= PT_MASTER || (fk != PT_EV_OUT && fk != PT_AU_OUT))
         return "A route starts at a track's output: its notes or its sound";
+    if (fk == PT_EV_OUT && p->t[ft].type == TY_AUDIO)
+        return "An audio track has no notes to send";
     if (to == PT_SEND_A || to == PT_SEND_B)
         return "A return is fed by a track's send, not by a route";
     if (to == PT_MASTER)
@@ -356,6 +386,8 @@ const char *m_route_why(const fd_project *p, int from, int to)
         return "A track's sound cannot go into a note input";
     if (ft == tt)
         return "A track cannot feed itself";
+    if (tk == PT_EV_IN && p->t[tt].type == TY_AUDIO)
+        return "An audio track plays sound, not notes";
     if (fk == PT_AU_OUT)                                /* sound: following where the far track's sound goes must never come back here */
         for (t = tt, guard = FD_NT; guard-- && p->t[t].out_to; t = p->t[t].out_to - 1)
             if (p->t[t].out_to - 1 == ft) {
@@ -579,7 +611,7 @@ int m_page_has(const fd_clip *c, int page)
     return 0;
 }
 
-int m_clip_empty(const fd_clip *c) { return c->nn == 0 && c->nl == 0 && c->tn == 0; }
+int m_clip_empty(const fd_clip *c) { return c->nn == 0 && c->nl == 0 && c->tn == 0 && c->au == 0; }     /* no notes, no locks, nothing in the polygon, no sound */
 
 /* ------------------------------------------------------------------ the step tools (core.h) */
 static uint32_t tool_hash(uint32_t x)
@@ -740,6 +772,7 @@ void u_push(const char *what, int t, int c)
     U[u_room(what, t, c)].snap = P.t[t].clip[c];
     u_n++, u_r = 0;
 }
+void u_clear(void) { u_n = u_r = 0; }
 void u_push_chain(const char *what, int t)
 {
     chain_take(&P.t[t], &U[u_room(what, t, -1)].chain);

@@ -95,17 +95,29 @@ EXPORT const char *w_trignames(void)
 static float g_scopebuf[FD_SCOPE], g_live[6];
 static uint8_t g_wave[4 + 128];
 EXPORT float *w_scope(int t) { d_scope(t < 0 || t > FD_NT ? FD_NT : t, g_scopebuf); return g_scopebuf; }
-EXPORT float *w_live(int t)
+/* On an audio track the first three are LOOP's instead: where it is reading (0..1 of the sound, -1 silent), how
+ * many seconds the sound of clip c lasts at its own speed, and which clip is the one sounding */
+EXPORT float *w_live(int t, int c)
 {
     float fl = 0, al = 0;
     const int fs = d_env(t, 0, &fl), as = d_env(t, 1, &al);
     g_live[0] = fs >= 0 ? d_live(t, SY_CUT) : 0, g_live[1] = (float)fs, g_live[2] = fl, g_live[3] = (float)as, g_live[4] = al, g_live[5] = x_gain();
+    if (P.t[t].type == TY_AUDIO) {
+        const int au = P.t[t].clip[c & (FD_NC - 1)].au;
+        g_live[0] = d_loop_pos(t), g_live[1] = au ? (float)d_sample_secs(t, au - 1) : 0, g_live[2] = (float)Q.tr[t].clip;
+    }
     return g_live;
 }
-EXPORT uint8_t *w_wave(int t)
+/* the outline of a sound: a kit's chosen pad's, a sampler's, or on an audio track the one clip c plays (nothing: empty) */
+EXPORT uint8_t *w_wave(int t, int c)
 {
-    const int slot = P.t[t].type == TY_KIT ? P.t[t].pad_sel & 15 : 0, n = d_sample_frames(t, slot);
+    const int au = P.t[t].type == TY_AUDIO ? P.t[t].clip[c & (FD_NC - 1)].au : 1;
+    const int slot = P.t[t].type == TY_KIT ? P.t[t].pad_sel & 15 : P.t[t].type == TY_AUDIO ? (au ? au - 1 : 0) : 0, n = au ? d_sample_frames(t, slot) : 0;
     int i;
+    if (!au) {
+        memset(g_wave, 0, sizeof g_wave);
+        return g_wave;
+    }
     g_wave[0] = (uint8_t)n, g_wave[1] = (uint8_t)(n >> 8), g_wave[2] = (uint8_t)(n >> 16), g_wave[3] = (uint8_t)(n >> 24);
     for (i = 0; i < 128; i++) {
         const float pk = d_sample_peak(t, slot, i, 128);
@@ -130,13 +142,13 @@ int w_tele(int t, int c, float load, uint8_t *out, int cap)
     F(w_state(), 176);
     F(w_insgr(t), FD_NINS);
     F(&load, 1);
-    F(w_live(t), 6);
+    F(w_live(t, c), 6);
     F(w_scope(t), FD_SCOPE);
     F(w_scope(FD_NT), FD_SCOPE);
     F(w_tumble(t), 2 + FD_NBALL * 4);
 #undef F
     memcpy(out + at, w_lanes(t, c), 128), at += 128;
-    memcpy(out + at, w_wave(t), 132), at += 132;
+    memcpy(out + at, w_wave(t, c), 132), at += 132;
     return at;
 }
 

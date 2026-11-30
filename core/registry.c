@@ -43,6 +43,8 @@ int r_list(fd_project *p, int t, fd_inst *o, int max)
     n = put(o, n, max, k->id_seq, r_type_seq(k->seq), RL_SEQ, 0, !(k->off & OFF_SEQ), k->seq == SQ_TUMBLE ? k->seqp : 0, k->seq == SQ_TUMBLE ? TB_NP : 0);
     if (k->type == TY_SYNTH)
         n = put(o, n, max, k->id_src, r_type_engine(k->engine), RL_SRC, 0, !(k->off & OFF_SOUND), k->synth, SY_NP);
+    else if (k->type == TY_AUDIO)
+        n = put(o, n, max, k->id_src, r_type(DT_LOOP), RL_SRC, 0, !(k->off & OFF_SOUND), k->synth, LP_NP);
     else if (k->type == TY_SAMPLER)
         n = put(o, n, max, k->id_src, r_type(DT_SAMPLER), RL_SRC, 0, !(k->off & OFF_SOUND), k->slot[0].p, SM_NP);
     else {
