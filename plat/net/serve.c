@@ -264,7 +264,8 @@ __attribute__((weak)) int fd_host_faults(void) { return 0; }     /* a host that 
 __attribute__((weak)) unsigned fd_host_worst(void) { return 0; }
 static int on_about(char *out, int cap)
 {
-    return snprintf(out, (size_t)cap, "{\"feverdream\":1,\"proto\":%d,\"host\":\"%s\",\"faults\":%d,\"worst_us\":%u}\n", PROTO, H.name, fd_host_faults(), fd_host_worst());
+    return snprintf(out, (size_t)cap, "{\"feverdream\":1,\"proto\":%d,\"host\":\"%s\",\"faults\":%d,\"worst_us\":%u,\"waiting\":%d,\"states\":%d}\n", PROTO, H.name, fd_host_faults(), fd_host_worst(),
+                    x_waiting(), x_states());       /* waiting: an effect's memory has not reached the audio thread yet */
 }
 
 /* thirty times a second: what changed to everyone, then what moves to each */
@@ -337,6 +338,7 @@ static void *run(void *arg)
         }
         net_poll((int)(next - now_ms() > 0 ? (next - now_ms() > 5 ? 5 : next - now_ms()) : 0));       /* never long asleep: refusals go back promptly */
         reap(0);
+        x_provide();                                    /* a large effect's memory, made ready here for the audio thread to take: never made there */
     }
     net_stop();
     return 0;

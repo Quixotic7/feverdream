@@ -138,6 +138,19 @@ try {
     C.send("w_toggle", 6, 4, 3, 70);
     ok("six hundred changes sent at once all arrive, in order", await until(() => Math.abs(find(C.model.tracks[1].devices, "mix").p[1] - 0.99) < 1e-3 && /3:70/.test(notesOf(C.model, 6, 4)), 8000) && before !== 0.99,
       "the pan ended at " + find(C.model.tracks[1].devices, "mix").p[1]);
+    // Large effects made while it plays: a delay's two megabytes are never taken by the audio thread. Another thread
+    // takes them and hands them over; the device lets the sound pass until they come (docs/M0-AUDIT.md 22).
+    {
+      const delay = C.cat.effects.find((e) => e.name === "DELAY"), reverb = C.cat.effects.find((e) => e.name === "REVERB"), s0 = (await (await fetch(base + "/engine")).json()).states, t0 = Date.now();
+      for (let t = 0; t < 8; t++) { C.send("w_insert", t, 0, delay.kind); C.send("w_insert", t, 1, reverb.kind); }
+      let seen = 0, a = null;
+      const came = await until(() => { fetch(base + "/engine").then((r) => r.json()).then((j) => { a = j; seen = Math.max(seen, j.waiting); }); return a && a.waiting === 0 && a.states >= 16 + 2; }, 5000), took = Date.now() - t0;
+      ok("sixteen large effects made at once while it plays all get their memory from another thread, soon", came && !!delay && !!reverb && a.faults === 0 && a.worst_us < 2902 && took < 3000,
+        (a ? a.states : "?") + " effects hold state (" + s0 + " before); it took " + took + " ms from the first command; the audio thread's longest turn on the server's jobs: " + (a ? a.worst_us : "?") + " microseconds");
+      for (let t = 0; t < 8; t++) { C.send("w_insert", t, 1, 0); C.send("w_insert", t, 0, 0); }
+      const back = await until(() => { fetch(base + "/engine").then((r) => r.json()).then((j) => { a = j; }); return a && a.states <= s0; }, 5000);
+      ok("taken out again, their memory is given back", back, (a ? a.states : "?") + " effects hold state");
+    }
     const about0 = await (await fetch(base + "/engine")).json();
     // the audio thread stops coming round for three seconds: the server must go on answering, and say so if asked too much
     host.kill("SIGUSR1");

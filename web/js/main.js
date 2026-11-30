@@ -1465,6 +1465,7 @@ const PANELS = {
   filter: { w: 122, draw: (x, y, dv, m) => drawFilterIns(x, y, dv, m) }, comp: { w: 132, draw: (x, y, dv, m) => drawComp(x, y, dv, m) },
   eq: { w: 150, draw: (x, y, dv, m) => drawEq(x, y, dv, m) }, strip: { w: 142, draw: (x, y, dv, m) => drawPadStrip(x, y, dv, m) },
   chorusfx: { w: 124, draw: (x, y, dv, m) => drawChorusFx(x, y, dv, m) },
+  delayfx: { w: 198, draw: (x, y, dv, m) => drawDelay(x, y, dv, m, "MIX") }, reverbfx: { w: 198, draw: (x, y, dv, m) => drawReverb(x, y, dv, m, 0, "MIX") },
   loop: { w: 250, draw: (x, y, dv, m) => drawLoop(x, y, dv, m) }, gate: { w: 160, draw: (x, y, dv, m) => drawGate(x, y, dv, m) },
 };
 function panelOf(dev, m) {                             // { w, draw, name, plain } for a device of the project
@@ -1535,8 +1536,10 @@ function drawEq(x, y, dv, m) {                        // what the three bands do
   [[0, "LOW"], [1, "MID"], [2, "FREQ"], [3, "HIGH"]].forEach(([id, l], i) => knobCell(dv, P(id), x + i * 35, y + 72, l, 35));
 }
 // ---- the returns and the master
-function drawDelay(x, y) {                            // the echoes: how far apart, how fast they fade, which side; the one sounding now is lit
-  const P = (i) => fx[0].get(i), c = PAL[sel.t];
+// The delay's picture is the same whether the delay is a return's or sits in a track's chain: it is drawn from whichever
+// device's values it is given (m), and its controls name that device (dv). So with the reverb's below.
+function drawDelay(x, y, dv = 6, m = fx[0], last = "RETURN") {       // the echoes: how far apart, how fast they fade, which side; the one sounding now is lit
+  const P = (i) => m.get(i), c = PAL[sel.t];
   if (!P(4)) return;
   const steps = [0.5, 2 / 3, 1, 4 / 3, 2, 3, 4, 6, 8][val(P(0))], gap = 8 + Math.round(steps * 5), fb = P(1).v * 0.95, wdt = P(3).v, tone = P(2).v;
   const beat = S.state[0] > 0 ? Math.floor(now / (steps * 15000 / S.state[1])) : -1, n = Math.floor(186 / gap);
@@ -1546,13 +1549,13 @@ function drawDelay(x, y) {                            // the echoes: how far apa
     const bx = x + k * gap, by = up ? y + 32 - hgt : y + 33;
     if (lit) rect(bx, by, 4, hgt, c); else if (dull > 0.6) rect(bx, by, 4, hgt); else dith(bx, by, 4, hgt, dull > 0.3 ? "d75" : "d50");
   }
-  pad2(x, y, 190, 64, 6, P(0), P(1), "Delay. Drag across for the time " + P(0).text + ", up and down for feedback " + P(1).text);
-  [[0, "TIME"], [1, "FEEDBK"], [2, "TONE"], [3, "WIDTH"], [4, "RETURN"]].forEach(([id, l], i) => knobCell(6, P(id), x + i * 38, y + 76, l));
+  pad2(x, y, 190, 64, dv, P(0), P(1), "Delay. Drag across for the time " + P(0).text + ", up and down for feedback " + P(1).text);
+  [[0, "TIME"], [1, "FEEDBK"], [2, "TONE"], [3, "WIDTH"], [4, last]].forEach(([id, l], i) => knobCell(dv, P(id), x + i * 38, y + 76, l));
 }
-function drawReverb(x, y) {                           // the room: more dots for a longer tail, wider for a bigger room, thinner at the top when damped
-  const P = (i) => fx[1].get(i), c = PAL[sel.t];
+function drawReverb(x, y, dv = 7, m = fx[1], o = 5, last = "RETURN") {      // the room: more dots for a longer tail, wider for a bigger room, thinner at the top when damped
+  const P = (i) => m.get(i - 5 + o), c = PAL[sel.t];
   if (!P(9)) return;
-  const size = P(5).v, dec = P(6).v, damp = P(7).v, pre = Math.round(P(8).v * 30), n = 50 + Math.round(dec * 170), tick = Math.floor(now / 130), loud = Math.min(1, S.state[5] * 2);
+  const size = P(5).v, dec = P(6).v, damp = P(7).v, pre = Math.round(P(8).v * 30), n = 50 + Math.round(dec * 170), tick = Math.floor(now / 130), loud = Math.min(1, (dv === 7 ? S.state[5] : tr(sel.t).meter) * 2);
   const rnd = (i) => fr(Math.sin(i * 127.1) * 43758.5453);
   rect(x + pre, y, 1, 64, GREY);
   for (let i = 0; i < n; i++) {
@@ -1560,8 +1563,8 @@ function drawReverb(x, y) {                           // the room: more dots for
     if (px > 188 || fr(rnd(i + tick) * 7) < 0.25) continue;                   // a quarter of them out at any moment: it shimmers
     rect(x + Math.round(px), y + Math.round(py), u < 0.25 ? 2 : 1, u < 0.25 ? 2 : 1, u < 0.1 + loud * 0.5 ? c : u > 0.7 ? GREY : INK);
   }
-  pad2(x, y, 190, 64, 7, P(6), P(5), "Reverb. Drag across for decay " + P(6).text + ", up and down for size " + P(5).text);
-  [[5, "SIZE"], [6, "DECAY"], [7, "DAMP"], [8, "PREDLY"], [9, "RETURN"]].forEach(([id, l], i) => knobCell(7, P(id), x + i * 38, y + 76, l));
+  pad2(x, y, 190, 64, dv, P(6), P(5), "Reverb. Drag across for decay " + P(6).text + ", up and down for size " + P(5).text);
+  [[5, "SIZE"], [6, "DECAY"], [7, "DAMP"], [8, "PREDLY"], [9, last]].forEach(([id, l], i) => knobCell(dv, P(id), x + i * 38, y + 76, l));
 }
 function drawChorus(x, y) {                           // two copies drifting against the straight line of the sound
   const P = (i) => fx[2].get(i), c = PAL[sel.t];

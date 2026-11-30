@@ -99,10 +99,10 @@ enum { PL_TONE, PL_DAMP, PL_DECAY, PL_POS, PL_UNISON, PL_DETUNE, PL_RELEASE, PL_
 enum { SRC_SAMPLE, SRC_DRUM };
 enum { DR_WAVE, DR_PITCH, DR_SWEEP, DR_SWEEPT, DR_DECAY, DR_NOISE, DR_NDECAY, DR_NTONE, DR_DRIVE, DR_PAN, DR_LEVEL, DR_NP };
 /* effects: two inserts a track, each of a kind with up to four values; three returns and the master for the project */
-enum { IN_NONE, IN_DRIVE, IN_CRUSH, IN_FILTER, IN_COMP, IN_EQ, IN_TREM, IN_CHORUS, IN_GATE, IN_N };
+enum { IN_NONE, IN_DRIVE, IN_CRUSH, IN_FILTER, IN_COMP, IN_EQ, IN_TREM, IN_CHORUS, IN_GATE, IN_DELAY, IN_REVERB, IN_N };
 enum { OFF_SEQ = 1, OFF_SOUND = 2, OFF_INS = 4 };
 #define FD_NINS 4
-#define FD_INSP 4
+#define FD_INSP 16              /* values an effect has room for: device.h, FD_NVAL */
 enum { FX_DL_TIME, FX_DL_FB, FX_DL_TONE, FX_DL_WIDTH, FX_DL_LEVEL, FX_RV_SIZE, FX_RV_DECAY, FX_RV_DAMP, FX_RV_PRE,
        FX_RV_LEVEL, FX_CH_RATE, FX_CH_DEPTH, FX_CH_LEVEL, FX_MS_DRIVE, FX_MS_GLUE, FX_NP };
 extern const char *const FD_ENGINE_NAME[EN_N];
@@ -330,7 +330,7 @@ const char *u_redo(void);
  * project file says a device is. */
 enum { CAT_SEQ, CAT_INSTRUMENT, CAT_PAD, CAT_FX, CAT_RETURN, CAT_MIX, CAT_STRIP, CAT_N };
 enum { DT_STEP = 1, DT_LANES = 2, DT_TUMBLE = 3, DT_SUB = 16, DT_FM = 17, DT_PLUCK = 18, DT_SAMPLER = 19, DT_KIT = 20, DT_PADSMP = 21,
-       DT_DRUM = 22, DT_PADSTRIP = 23, DT_LOOP = 24, DT_DRIVE = 32, DT_CRUSH = 33, DT_FILTER = 34, DT_COMP = 35, DT_EQ = 36, DT_TREM = 37, DT_CHORUS_INS = 38, DT_GATE = 39, DT_DELAY = 48,
+       DT_DRUM = 22, DT_PADSTRIP = 23, DT_LOOP = 24, DT_DRIVE = 32, DT_CRUSH = 33, DT_FILTER = 34, DT_COMP = 35, DT_EQ = 36, DT_TREM = 37, DT_CHORUS_INS = 38, DT_GATE = 39, DT_DELAY_INS = 40, DT_REVERB_INS = 41, DT_DELAY = 48,
        DT_REVERB = 49, DT_CHORUS = 50, DT_MASTER = 51, DT_MIX = 64 };
 typedef struct {
     uint16_t type;              /* DT_* */
@@ -430,7 +430,6 @@ void x_begin(int n);
 void x_insert(int t, float *l, float *r, int n);
 void x_insert_one(int t, int s, float *l, float *r, int n);     /* the effect at one place of the chain */
 void x_send_gain(int bus, const float *l, const float *r, float gain, int n);
-void x_return_reset(int kind);                          /* a return's effect is put in fresh: nothing left ringing in it */
 /* a kit pad's voice, made: into the track's chain at the pad's entry point, and to the returns by the pad's own sends */
 void d_pad_out(int t, int slot, const float *l, const float *r, int n);
 void e_choke(int t, int group, int but);                /* the drum synths of that choke group fall silent, but that pad's */
@@ -441,6 +440,13 @@ void d_sample_set(int t, int slot, float *d, int n, float rate, const char *name
 /* A sound that a pad no longer holds is not freed where it is replaced, which may be the audio thread: it is put by,
  * and freed here, by a thread that may take the time. Safe to call from any thread but the audio thread. */
 void d_trash_empty(void);
+void d_trash(void *p);                                  /* memory the thread that makes the sound lets go: put by for d_trash_empty */
+/* effects' states (fx.c): the large ones are made ready off the thread that makes the sound; where one thread does
+ * everything, x_settle gives every device its state at once */
+void x_provide(void);
+void x_settle(void);
+int x_waiting(void);
+int x_states(void);
 /* LOOP, an audio track's player (dsp.c). The host tells it, before each stretch of n frames, where the clock will be
  * at the stretch's end, counted in ticks from the clip's launch; from that and the clip's length it works out where
  * in the sound to be, so it cannot drift from the clock. c -1: nothing plays, and what sounds is let down. */

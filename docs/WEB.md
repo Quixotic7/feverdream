@@ -17,6 +17,7 @@ make cmd-test       # the command layer: replay, nothing hidden, refusals
 make move-check     # the engine on the Move, over the network, once scripts/deploy.sh --test 0 has started it there
 make seq-test       # the sequencers and their host: swaps, lanes for ten minutes, the event cap, silence, TUMBLE, the step tools
 make audio-test     # audio tracks and the pulse gate: speed, beats, seams, drift from the clock
+make dev-test       # devices with state of their own: moved, doubled, taken out, memory from another thread
 make sounds-test    # a project's sounds: pointed at, stored, missing, found, cleaned, exported
 make bench-devices  # what one of each kind of device costs, scaled to about the Move's speed
 make host           # a headless engine on this machine behind a socket; the page at http://localhost:7740/ controls it
@@ -37,6 +38,7 @@ Address options: `?vol=0` starts silent; `?fresh` starts from the demo and keeps
 | A kit pad's routing | `core/dsp.c` (`d_pad_out`), the PAD ROUTING panel | Each pad of a kit chooses where it enters the track's effects, a choke group, and sends of its own. The track's effects are shared, never copied. |
 | Routes and returns | `core/dsp.c` (`order_make`), `core/model.c` (`m_route_why`), the ROUTES tab | A track's sound goes to the master or into another track; its notes can play another track's instrument too. Two returns, A and B, each hold the delay, the reverb or the chorus. |
 | Audio tracks | `core/dsp.c` (LOOP: `lp_render`, `d_loop_drive`), `core/seq.c` (`Q_AUDIO`) | A track whose clips are sound. LOOP plays the launched clip's stretch in time with the clock: REPITCH, SLICE or FREE. The host tells it where the clock is; it keeps none of its own. |
+| Effects as devices | `core/device.h`, `core/fx.c` | Every effect is a block of state and one call, handed its values. Its state is the device's own, found by its id: moving it loses nothing, and the delay and the reverb work in a track's chain as well as on a return. |
 | A project's sounds | `core/sounds.c` (a host with files), `web/js/bundle.js` (the page) | A project points at its sounds. One with no source to point at is stored in the project's folder. The engine says which are missing; the page finds them again by name, cleans out the unused, and exports the folder as a zip with every sound inside. |
 | The crossing | `core/cross.h`, `core/cross.c` | How the server reaches an engine on another thread: it hands the audio thread small jobs (a command, a copy of what changed, the numbers that move) to do before each block. No lock is shared. |
 | The command layer | `core/cmd.def`, `core/cmd.c` | Every change to the project is one of these commands: a 32-byte record, answered with the new revision or a refusal in words. |
@@ -67,7 +69,7 @@ never by tabs inside it. Effects are reordered by dragging their headers.
 |---|---|
 | Sequencers | STEP, LANES (a kit's lanes, each with its own length, rate and direction), TUMBLE (notes bouncing in a turning polygon) |
 | Instruments | SUB, FM, PLUCK; on a kit track a DRUM RACK of sixteen pads, each a drum sampler or a drum synth; on a sampler track a SAMPLER; on an audio track LOOP |
-| Effects | DRIVE, CRUSH, FILTER, COMP, EQ, TREMOLO, CHORUS, GATE (a pulse gate, in time) |
+| Effects | DRIVE, CRUSH, FILTER, COMP, EQ, TREMOLO, CHORUS, GATE (a pulse gate, in time), DELAY, REVERB |
 | Returns and master | DELAY, REVERB, CHORUS, MASTER (drive and glue) |
 
 **The clip editor** is step based. Notes sit on steps; a note's length is whole steps. Under the notes are three

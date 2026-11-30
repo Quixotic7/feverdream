@@ -119,6 +119,7 @@ void fd_init(const char *data_dir)
         load_track(t);
     }
     C.load_all = 0;
+    x_settle();                                         /* before the sound starts: every effect of the saved project has its state */
 }
 
 void fd_shutdown(void)
@@ -227,6 +228,7 @@ int fd_ui_step(uint32_t now_ms)
             load_track(t);
     }
     d_trash_empty();                                    /* sounds that pads no longer hold: freed here, never where the sound is made */
+    x_provide();                                        /* a large effect's state, ready for the next one made */
     if (st_dirty(now_ms)) {
         pthread_mutex_lock(&g_mu);
         g_shadow = P;

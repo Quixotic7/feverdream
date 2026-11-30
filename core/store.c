@@ -704,9 +704,9 @@ static int parse(fd_project *p, char *text, long sz)
         n = jarr(jget(tk, "ins"), v, FD_NINS);          /* two in an older project */
         for (i = 0; i < n && i < FD_NINS; i++)
             k->ins[i] = (uint8_t)v[i] % 6;              /* the six kinds format 1 knew */
-        n = jarr(jget(tk, "insp"), v, FD_NINS * FD_INSP);
+        n = jarr(jget(tk, "insp"), v, FD_NINS * 4);     /* four values an effect, as format 1 wrote them */
         for (i = 0; i < n; i++)
-            k->insp[i / FD_INSP][i % FD_INSP] = (float)v[i];
+            k->insp[i / 4][i % 4] = (float)v[i];
         k->off = (uint8_t)jnum(tk, "off", 0);
         k->seq = (uint8_t)jnum(tk, "seq", k->seq) % SQ_N;
         } else

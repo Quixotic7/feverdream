@@ -16,7 +16,7 @@ static const char *const DWAVES[] = { "SINE", "TRI", "SQUARE", "METAL" };
 static const char *const FTYPES[] = { "LOW", "BAND", "HIGH" };
 static const char *const DTIMES[] = { "1/32", "1/16T", "1/16", "1/8T", "1/8", "1/8D", "1/4", "1/4D", "1/2" };
 const char *const FD_ENGINE_NAME[EN_N] = { "SUB", "FM", "PLUCK" };
-const char *const FD_INSERT_NAME[IN_N] = { "NONE", "DRIVE", "CRUSH", "FILTER", "COMP", "EQ", "TREMOLO", "CHORUS", "GATE" };
+const char *const FD_INSERT_NAME[IN_N] = { "NONE", "DRIVE", "CRUSH", "FILTER", "COMP", "EQ", "TREMOLO", "CHORUS", "GATE", "DELAY", "REVERB" };
 static const char *const LMODES[] = { "REPITCH", "SLICE", "FREE" };
 static const char *const LGRIDS[] = { "1/4", "1/8", "1/16", "1/32" };
 static const char *const GRATES[] = { "1/4", "1/8", "1/8T", "1/16", "1/16T", "1/32" };
@@ -259,6 +259,22 @@ static const fd_param GATE_PAR[4] = {
     { 2, "Gate Width", "WIDTH", K_CONT, 5, 95, 0.5f, CV_LIN, U_PCT, PIC_PW, L, 0 },
     { 3, "Gate Smoothing", "SMOOTH", K_CONT, 0, 100, 0.15f, CV_LIN, U_PCT, PIC_AA, L, 0 },
 };
+/* the delay and the reverb in a track's own chain: the same two effects the returns hold, each with its own values
+ * and its own sound. MIX is how much of the echoes, or of the room, is added to the sound itself */
+static const fd_param DELAYI_PAR[5] = {
+    { 0, "Delay Time", "TIME", K_CHOICE, 0, 8, 5, 0, 0, PIC_BAR, L, DTIMES },
+    { 1, "Delay Feedback", "FEEDBACK", K_CONT, 0, 100, 0.45f, CV_LIN, U_PCT, PIC_BAR, L, 0 },
+    { 2, "Delay Tone", "TONE", K_CONT, 300, 18000, 0.6f, CV_EXP, U_HZ, PIC_CUTOFF, L, 0 },
+    { 3, "Delay Width", "WIDTH", K_CONT, 0, 100, 0.7f, CV_LIN, U_PCT, PIC_PAN, L, 0 },
+    { 4, "Delay Mix", "MIX", K_CONT, 0, 100, 0.5f, CV_LIN, U_PCT, PIC_OSCMIX, L, 0 },
+};
+static const fd_param REVERBI_PAR[5] = {
+    { 0, "Reverb Size", "SIZE", K_CONT, 0, 100, 0.5f, CV_LIN, U_PCT, PIC_BAR, L, 0 },
+    { 1, "Reverb Decay", "DECAY", K_CONT, 0, 100, 0.6f, CV_LIN, U_PCT, PIC_AD, L, 0 },
+    { 2, "Reverb Damping", "DAMP", K_CONT, 0, 100, 0.5f, CV_LIN, U_PCT, PIC_CUTOFF, L, 0 },
+    { 3, "Reverb Predelay", "PREDELAY", K_CONT, 0, 200, 0.1f, CV_LIN, U_MS, PIC_BAR, L, 0 },
+    { 4, "Reverb Mix", "MIX", K_CONT, 0, 100, 0.5f, CV_LIN, U_PCT, PIC_OSCMIX, L, 0 },
+};
 static const fd_param DELAY_PAR[5] = {
     { FX_DL_TIME, "Delay Time", "TIME", K_CHOICE, 0, 8, 5, 0, 0, PIC_BAR, 0, DTIMES },
     { FX_DL_FB, "Delay Feedback", "FEEDBACK", K_CONT, 0, 100, 0.45f, CV_LIN, U_PCT, PIC_BAR, 0, 0 },
@@ -294,6 +310,8 @@ static const fd_dev INS_DEV[IN_N] = {
     { "TREMOLO", "Tremolo", TREM_PAR, 3, FX_PAGE, 1, 0 },
     { "CHORUS", "Chorus", CHOI_PAR, 3, FX_PAGE, 1, 0 },
     { "GATE", "Pulse gate", GATE_PAR, 4, FX_PAGE, 1, 0 },
+    { "DELAY", "Delay", DELAYI_PAR, 5, FX_PAGE, 1, 0 },
+    { "REVERB", "Reverb", REVERBI_PAR, 5, FX_PAGE, 1, 0 },
 };
 #undef L
 #define L 0
@@ -347,6 +365,8 @@ static const fd_devtype TYPES[] = {
     { DT_TREM, 1, CAT_FX, &INS_DEV[IN_TREM], 0, 0, 1, 1, 1, 0, 1, IN_TREM, "", 0 },
     { DT_CHORUS_INS, 1, CAT_FX, &INS_DEV[IN_CHORUS], 0, 0, 1, 1, 1, 0, 1, IN_CHORUS, "chorusfx", 0 },
     { DT_GATE, 1, CAT_FX, &INS_DEV[IN_GATE], 0, 0, 1, 1, 1, 0, 1, IN_GATE, "gate", 0 },
+    { DT_DELAY_INS, 1, CAT_FX, &INS_DEV[IN_DELAY], 0, 0, 1, 1, 1, 0, 1, IN_DELAY, "delayfx", 0 },
+    { DT_REVERB_INS, 1, CAT_FX, &INS_DEV[IN_REVERB], 0, 0, 1, 1, 2, 0, 1, IN_REVERB, "reverbfx", 0 },
     { DT_DELAY, 1, CAT_RETURN, &DELAY_DEV, 0, 0, 1, 1, 1, 0, 0, 0, "delay", 0 },
     { DT_REVERB, 1, CAT_RETURN, &REVERB_DEV, 0, 0, 1, 1, 2, 0, 0, 1, "reverb", 0 },
     { DT_CHORUS, 1, CAT_RETURN, &CHORUS_DEV, 0, 0, 1, 1, 1, 0, 0, 2, "chorus", 0 },

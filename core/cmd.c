@@ -174,6 +174,7 @@ void fd_cmd_finish(fd_prep *p)
     free(p->proj), free(p->pcm);                        /* what the command did not take */
     p->proj = 0, p->pcm = 0;
     d_trash_empty();                                    /* and the sounds it replaced */
+    x_provide();                                        /* and a large effect's state is made ready for the next one that wants it */
 }
 int fd_cmd_apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
 {
@@ -182,6 +183,7 @@ int fd_cmd_apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
     fd_cmd_prepare(k, blob, nblob, &p);
     i = fd_cmd_apply2(k, blob, nblob, &p, r);
     fd_cmd_finish(&p);
+    x_settle();                                         /* one thread does everything here: a device the command made has its state before the next sound */
     return i;
 }
 
@@ -353,7 +355,6 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
             return refuse(r, "The other return already holds that one");
         P.ret[bus] = (uint8_t)kind, P.id_fx[bus] = 0;   /* another device, with its first values and nothing ringing in it */
         dev_defaults(dev_fx(DV_DELAY + kind), P.fx, FX_NP);
-        x_return_reset(kind);
         touch_project();
         break;
     }

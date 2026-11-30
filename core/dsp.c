@@ -861,6 +861,7 @@ void d_init(void)
     memset(SMP, 0, sizeof SMP);
     memset(LP, 0, sizeof LP);
     memset(g_miss, 0, sizeof g_miss);
+    memset(g_gl, 0, sizeof g_gl), memset(g_gr, 0, sizeof g_gr), memset(g_meter, 0, sizeof g_meter);     /* the faders come up from nothing, as at the very first start: an engine begun again sounds as one begun once */
     e_init();
     x_init();
     if (!BUILT[0].d)
@@ -881,9 +882,9 @@ static void smp_kill(int t, int slot)
 /* Sounds no pad holds any more. The audio thread may be the one that replaces a sound, and it must not free: it puts
  * the old one here, and a thread that may take the time empties it (d_trash_empty). */
 #define NTRASH 64u
-static float *g_trash[NTRASH];
+static void *g_trash[NTRASH];
 static volatile uint32_t g_th, g_tt;
-static void trash(float *d)
+void d_trash(void *d)
 {
     const uint32_t h = g_th, n = (h + 1) % NTRASH;
     if (n == __atomic_load_n(&g_tt, __ATOMIC_ACQUIRE)) {        /* 63 replaced and none collected: let it go here, late or not */
@@ -918,7 +919,7 @@ void d_sample_builtin(int t, int slot, int which)
     d_sample_missing(t, slot, 0);
     snprintf(P.t[t].slot[slot].path, sizeof P.t[t].slot[slot].path, "builtin:%d", which);
     if (old.own)
-        trash(old.d);                                   /* inside the lock: one thread at a time puts a sound by */
+        d_trash(old.d);                                   /* inside the lock: one thread at a time puts a sound by */
     app_unlock();
 }
 
@@ -1008,7 +1009,7 @@ int d_sample_load(int t, int slot, const char *path)
     d_sample_missing(t, slot, 0);
     snprintf(P.t[t].slot[slot].path, sizeof P.t[t].slot[slot].path, "%s", path);
     if (old.own)
-        trash(old.d);                                   /* inside the lock: one thread at a time puts a sound by */
+        d_trash(old.d);                                   /* inside the lock: one thread at a time puts a sound by */
     app_unlock();
     return 1;
 }
@@ -1027,7 +1028,7 @@ void d_sample_set(int t, int slot, float *d, int n, float rate, const char *name
     P.t[t].slot[slot].src = SRC_SAMPLE;
     snprintf(P.t[t].slot[slot].path, sizeof P.t[t].slot[slot].path, "page:%s", name);
     if (old.own)
-        trash(old.d);                                   /* inside the lock: one thread at a time puts a sound by */
+        d_trash(old.d);                                   /* inside the lock: one thread at a time puts a sound by */
     app_unlock();
 }
 

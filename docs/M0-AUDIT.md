@@ -1322,3 +1322,104 @@ was running before, and it is running again)
   reads on its control thread, as it always has. The desk host is for checks.
 - **No password on the port**, still. `/sound` adds to what an unknown device on the network could ask for: the
   WAV files a project names.
+
+## 22. The device foundation, first part: effects with state of their own (29 November 2026)
+
+The owner asked for a modular device format: devices written by others, run inside Feverdream without building
+Feverdream again. That needs three things in order: every device run through one fixed set of calls and keeping
+its own state; a way for a device to carry its own description; and a loader. This is the first of the three, for
+effects. Nothing is loaded from outside yet.
+
+**The interface** is `core/device.h`, draft 0. A kind of effect is a size of state and a call:
+
+```c
+typedef struct fd_fxclass {
+    uint16_t type;                 /* its kind */
+    uint32_t state_size;           /* bytes of state one of it needs; all zeros is a fresh one */
+    void (*process)(void *state, const float *v, const fd_fxctx *x, float *l, float *r, int n);
+    float (*meter)(const void *state);      /* 0, or what it shows of itself */
+} fd_fxclass;
+```
+
+It is handed its state, its values as a row of numbers, and a small context (the rate, the tempo, the clock, and
+whether it sits on a return). It is told nothing of tracks, projects, files or threads. All ten built-in effects
+are written to it (`core/fx.c`), which is the test of it: the recorded sound did not move.
+
+**State belongs to the device.** It is found by the device's instance id, not by "track 3, place 2". The audio
+thread reads a plan: for each of the 34 places an effect can sit (four a track, and the two returns), which kind
+is there and where its state is. The plan is looked over at the start of every stretch, which is 34 comparisons
+when nothing has changed, and a device that is no longer anywhere gives its state back. So:
+
+- an effect moved in its chain keeps what was ringing in it (before, the whole track's effects were cleared);
+- two of a kind anywhere are two;
+- **the delay and the reverb work in a track's chain** (device types 40 and 41), as well as on a return. They are
+  the same two kinds of effect in both places: one piece of code each.
+
+**Memory.** A small state (a filter's, a compressor's: under 128 bytes) is kept ready for every place. A large
+one (a delay's 2.1 MB, a reverb's 210 KB, a chorus's 16 KB) is taken when the device is made, by a thread that
+may take the time (`x_provide`: the server's thread, the Move's control thread), and handed to the audio thread,
+which takes nothing and frees nothing. One of each large kind is always kept ready. Until its memory has come an
+effect lets the sound pass. Where one thread does everything (the page's engine, the checks) every device has its
+state before the next sound (`x_settle`).
+
+**A place holds sixteen values**, where it held four: a delay has five, and devices from outside will have more.
+A step can lock any of them.
+
+**Tradeoffs taken**
+
+- *Reserving nothing up front.* A delay for every place would be 68 MB that almost no project uses. The cost is
+  the moment of passing sound described above, and that nothing yet limits how many delays a project asks for:
+  thirty-two of them are 67 MB. The resource manager (M5) must count this.
+- *One interface for a return and an insert*, told apart by one flag, so there is one delay, not two. The cost: a
+  kind that sits in both places has two tables of values (its last value is RETURN in one and MIX in the other).
+- *The returns still keep their values by kind*, in one row. So the two returns still cannot hold the same
+  effect. Changing that reaches the page and the Move's screens, and is its own step.
+- *The master is not a device of this shape yet*, nor are the instruments or the sequencers.
+
+**Checked on the desk** (`make check`: 201 checks, none failing)
+
+- **The recorded sound is unchanged**: all seven scenes of `make golden`, the same to the last digit as before
+  the rewrite.
+- `make dev-test`, new, 13 checks, measured on the sound: a delay in a chain echoes 22050 frames after the
+  strike, a quarter note at 120; with its MIX at nothing a delay, and a reverb, leave the sound exactly as it
+  was, frame for frame; a reverb rings on; two delays in one chain give the strike, each one's echo and the echo
+  of the echo at 11025, 22050 and 33075 frames; an effect moved in its chain keeps its second echo at the same
+  level; one taken out gives its state back and undo brings a working one back; three hundred large effects put
+  in and taken out leave nothing behind; a step locks an effect's fifth value; a delay and a reverb are saved
+  and opened with all their values.
+- **Memory from another thread, by hand**: six delays made the way a host with two threads makes them. One had
+  memory at the first block and five waited; the sound passed meanwhile; all six had it after two turns of the
+  other thread.
+- **Memory from another thread, for real** (`make host-test`, the desk host): sixteen large effects made at once
+  while it played (eight delays and eight reverbs, 18 MB) all had their memory 33 ms after the first command. No
+  thread but the audio thread took the engine's lock, and its longest turn on the server's jobs before one block
+  was 71 microseconds. Taken out, their memory was given back.
+- Cost, on this machine scaled to about the Move's speed: a delay in a chain 0.24 percent of a block, light; a
+  reverb 1.04 percent, medium. An empty project costs what it did.
+- **In the browser**, silent, nothing kept: a DELAY and a REVERB added to the bass's chain from the list, each
+  with its own picture and five knobs. No error in the console.
+
+**Found on the way**
+
+- A fresh engine did not put its faders back to nothing, so the same thing played twice in one process differed
+  in its first 31 frames. Fixed (`d_init`); the recordings, each made by a process of its own, are as they were.
+- A note or a lock entered while nothing plays is sounded once, to be heard. If play is pressed in the same
+  instant, that sounding and the clip's first step can fall in either order, and a lock's hold can outlast the
+  first step. Not fixed: it needs the sounding ended when play begins.
+
+**Not checked**
+
+- **On the Move.** It compiles for it. The handing-over of memory has run with real threads only on the desk.
+- **By ear.**
+
+**Not done: what the modular format still needs**
+
+1. **Instruments and sequencers through an interface of the same kind**, with their state by device. The synths,
+   the sampler and the drum rack still keep their voices by track.
+2. **A device that carries its own description.** A kind's name, values and pages are tables inside the engine
+   (`core/devices.c`). A device from outside must bring them, and its picture for the page.
+3. **The loader**, and the choice it rests on: native code built for each platform, or WebAssembly everywhere
+   (not chosen yet: native is the fastest and is how Schwung's own modules are made, but a faulty device can stall
+   the engine and authors build it twice; WebAssembly is one file and cannot crash the engine, but the Move would
+   need a runtime for it, whose cost there is not measured).
+4. Both returns holding the same effect; the master as a device; a limit on memory asked for.

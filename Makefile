@@ -20,7 +20,7 @@ LIBS := -lm -lpthread $(if $(filter move,$(TARGET)),-lrt -static,)
 OBJ := $(addprefix $(B)/,$(notdir $(CORE_SRC:.c=.o) $(PLAT_SRC:.c=.o)))
 vpath %.c core plat/move plat/sim plat/net
 
-.PHONY: sim test move package clean web serve serve-lan web-test golden golden-update golden-wav bench bench-devices bench-move cmd-test seq-test audio-test sounds-test check host host-test move-check
+.PHONY: sim test move package clean web serve serve-lan web-test golden golden-update golden-wav bench bench-devices bench-move cmd-test seq-test audio-test dev-test sounds-test check host host-test move-check
 sim:
 	$(MAKE) TARGET=sim build/sim/fd-sim
 
@@ -142,7 +142,13 @@ host-test: build/tools/fd-host web
 move-check:
 	node web/move-check.mjs
 
+build/tools/fd-devtest: tools/devtest.c tools/scenes.h $(ENGINE_SRC) $(wildcard core/*.h) core/cmd.def
+	@mkdir -p build/tools
+	$(TOOL_CC) -o $@ tools/devtest.c $(ENGINE_SRC) -lm
+# devices with state of their own: moved, doubled, taken out, memory from another thread (docs/M0-AUDIT.md 22)
+dev-test: build/tools/fd-devtest
+	@build/tools/fd-devtest
 # a project's sounds: pointed at, stored, missing, found, cleaned, exported (docs/M0-AUDIT.md 21)
 sounds-test: web build/tools/fd-host
 	node web/sounds-test.mjs
-check: test web-test golden cmd-test seq-test audio-test host-test sounds-test
+check: test web-test golden cmd-test seq-test audio-test dev-test host-test sounds-test

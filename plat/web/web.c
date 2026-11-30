@@ -88,6 +88,7 @@ EXPORT void w_init(void)
     d_init();
     q_init();
     fd_host_sounds();
+    x_settle();
 }
 
 EXPORT float *w_render(int frames)
