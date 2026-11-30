@@ -40,4 +40,42 @@ typedef struct fd_fxclass {
     float (*meter)(const void *state);
 } fd_fxclass;
 
+/* ------------------------------------------------------------------ instruments (docs/M0-AUDIT.md 23)
+ * A kind of instrument is, like a kind of effect, a size of state and calls that are handed it. It is given notes
+ * and makes sound. The same rules hold: all zeros is a fresh one; the calls are made by the thread that makes the
+ * sound and take no lock, no memory and no file. */
+#define FD_NINSTV 32            /* the most values an instrument has */
+
+typedef struct {
+    float rate;                 /* frames a second */
+    float bpm;
+    double beats;               /* the clock, as for an effect */
+    const float *v;             /* its values, by id: FD_NINSTV of them */
+} fd_inctx;
+
+/* A note beginning. A step's locks on this instrument come with it: a bit a value in lockmask, and what each is locked
+ * at in lockv. The note keeps them for as long as it sounds; the values themselves are not changed. */
+typedef struct {
+    int pitch;                  /* 60 is middle C */
+    int vel;                    /* 1..127 */
+    int slide;                  /* it bends from the note sounding, with no new attack, where the instrument can */
+    uint32_t lockmask;
+    const float *lockv;
+} fd_noteon;
+
+typedef struct fd_inclass {
+    uint16_t type;
+    uint32_t state_size;
+    void (*note_on)(void *state, const fd_inctx *x, const fd_noteon *n);
+    void (*note_off)(void *state, const fd_inctx *x, int pitch);
+    void (*all_off)(void *state);                       /* every note let go; what sounds may ring out */
+    /* n frames added to l and r; returns how many voices are sounding */
+    int (*render)(void *state, const fd_inctx *x, float *l, float *r, int n);
+    /* 0, or: a step with locks and no note; the notes sounding take the values */
+    void (*lock)(void *state, uint32_t lockmask, const float *lockv);
+    /* 0, or: something of its newest voice, for a picture. what: 0 a value as that voice has it (id in *out going in),
+     * 1 its filter envelope, 2 its level envelope: the stage is returned (-1: nothing sounds) and the level put in *out */
+    int (*peek)(const void *state, const fd_inctx *x, int what, float *out);
+} fd_inclass;
+
 #endif

@@ -151,6 +151,16 @@ try {
       const back = await until(() => { fetch(base + "/engine").then((r) => r.json()).then((j) => { a = j; }); return a && a.states <= s0; }, 5000);
       ok("taken out again, their memory is given back", back, (a ? a.states : "?") + " effects hold state");
     }
+    // instruments are devices too: every synth swapped for another at once, while it plays (docs/M0-AUDIT.md 23)
+    {
+      const synths = C.model.tracks.map((T, t) => T.type === 0 ? t : -1).filter((t) => t >= 0), ids = () => synths.map((t) => find(C.model.tracks[t].devices, "src").id).join(","), was = ids(), t0 = Date.now();
+      const s0 = (await (await fetch(base + "/engine")).json()).states;
+      for (const t of synths) C.send("w_engine", t, 2, 0);
+      let a = null;
+      const came = await until(() => { fetch(base + "/engine").then((r) => r.json()).then((j) => { a = j; }); return a && a.waiting === 0 && a.states === s0 && synths.every((t) => C.cat.byType.get(find(C.model.tracks[t].devices, "src").type).name === "PLUCK"); }, 5000);
+      ok("every synth swapped for a string at once while it plays: each new instrument gets its memory from another thread", came && ids() !== was && a.faults === 0 && a.worst_us < 2902,
+        synths.length + " instruments, " + (Date.now() - t0) + " ms; " + (a ? a.states : "?") + " devices hold state, as before; faults " + (a ? a.faults : "?"));
+    }
     const about0 = await (await fetch(base + "/engine")).json();
     // the audio thread stops coming round for three seconds: the server must go on answering, and say so if asked too much
     host.kill("SIGUSR1");

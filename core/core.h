@@ -419,11 +419,8 @@ extern const char *const FD_BUILTIN_NAME[FD_NBUILTIN];
 
 /* the starter engines past the sub synth and the sampler (synths.c): FM, the plucked string, a kit pad's drum synth */
 void e_init(void);
-void e_on(int t, int pitch, int vel, const fd_clip *c, int step);
 void e_drum(int t, int slot, int vel, const fd_clip *c, int step);
-void e_off(int t, int pitch);
-void e_all_off(int t);
-int e_render(int t, float *l, float *r, int n);         /* adds its voices; returns how many sound */
+int e_render(int t, float *l, float *r, int n);         /* a rack's drum voices, each routed by itself; returns how many sound */
 /* the effects (fx.c). A block: x_begin, each track's x_insert and x_send, then x_mix adds the returns and the master */
 void x_init(void);
 void x_begin(int n);
@@ -446,6 +443,13 @@ void d_trash(void *p);                                  /* memory the thread tha
 void x_provide(void);
 void x_settle(void);
 int x_waiting(void);
+int d_states(void);
+int d_waiting(void);
+int d_plan(void);                                       /* every track's instrument brought up to the project; 1: one waits for its memory */
+int pool_of(size_t size);                               /* pool.c: blocks of memory made ready off the thread that makes the sound */
+void *pool_take(int pool);
+void pool_wants_clear(void);
+void pool_provide(void);
 int x_states(void);
 /* LOOP, an audio track's player (dsp.c). The host tells it, before each stretch of n frames, where the clock will be
  * at the stretch's end, counted in ticks from the clip's launch; from that and the clip's length it works out where

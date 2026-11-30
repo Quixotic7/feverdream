@@ -7,6 +7,7 @@
 #include <string.h>
 
 #include "core.h"
+#include "device.h"
 
 #define NSV 8                   /* synth voices a track */
 #define NMV 12                  /* sampler voices a track */
@@ -49,7 +50,6 @@ typedef struct {
 
 typedef struct { smp_voice v[NMV]; uint32_t age; } smp_t;
 
-static syn_t SYN[FD_NT];
 static smp_t SMP[FD_NT];
 static sample_t SAM[FD_NT][16];
 static sample_t BUILT[FD_NBUILTIN];
@@ -95,14 +95,16 @@ static float osc(int wave, float t, float dt, float pw)
 
 #define SP(i) ((v->mask >> (i)) & 1u ? v->lv[i] : base[i])
 
-static void syn_render(int t, float *l, float *r, int n)
+/* The sub synth, an instrument written to the device interface (device.h): its state is its eight voices and its
+ * LFO, handed to it with its values. */
+static int syn_run(void *state, const fd_inctx *x, float *l, float *r, int n)
 {
-    syn_t *s = &SYN[t];
-    const float *base = P.t[t].synth;
+    syn_t *s = state;
+    const float *base = x->v;
     const float lrate = expmap(0.05f, 30, base[SY_LRATE]);
     const int lwave = (int)base[SY_LWAVE];
     float lfo;
-    int k, i;
+    int k, i, live = 0;
     /* the LFO, one for the device, a value a block of n frames */
     s->lfo_ph += lrate * (float)n / FD_SR;
     if (s->lfo_ph >= 1) {
@@ -118,7 +120,7 @@ static void syn_render(int t, float *l, float *r, int n)
         int w1, w2, oct2;
         if (!v->on)
             continue;
-        g_voices++;
+        live++;
         w1 = (int)SP(SY_WAVE1), w2 = (int)SP(SY_WAVE2), oct2 = (int)SP(SY_OCT2);
         det = powf(2.0f, SP(SY_DETUNE) * 50.0f / 1200.0f);
         mix = SP(SY_MIX), sub = SP(SY_SUB), noise = SP(SY_NOISE);
@@ -184,12 +186,14 @@ static void syn_render(int t, float *l, float *r, int n)
         if (!(v->ic1 == v->ic1) || fabsf(v->ic1) > 100.0f)          /* a filter gone wrong: silence, never a bang */
             v->ic1 = v->ic2 = 0, v->on = 0;
     }
+    return live;
 }
 
-static void syn_on(int t, int pitch, int vel, const fd_clip *c, int step, int slide)
+static void syn_on(void *state, const fd_inctx *x, const fd_noteon *q)
 {
-    syn_t *s = &SYN[t];
+    syn_t *s = state;
     syn_voice *v = 0;
+    const int pitch = q->pitch, vel = q->vel, slide = q->slide;
     const float f = 440.0f * powf(2.0f, (float)(pitch - 69) / 12.0f);
     int k, i;
     if (slide) {                                        /* a slide: the newest voice bends to the note, no new attack */
@@ -198,7 +202,7 @@ static void syn_on(int t, int pitch, int vel, const fd_clip *c, int step, int sl
                 v = &s->v[k];
         if (v) {
             v->target = f, v->pitch = pitch, v->gate = 1;
-            if (P.t[t].synth[SY_GLIDE] < 0.3f && !((v->mask >> SY_GLIDE) & 1u))
+            if (x->v[SY_GLIDE] < 0.3f && !((v->mask >> SY_GLIDE) & 1u))
                 v->mask |= 1u << SY_GLIDE, v->lv[SY_GLIDE] = 0.6f;
             s->last_freq = f;
             return;
@@ -219,21 +223,129 @@ static void syn_on(int t, int pitch, int vel, const fd_clip *c, int step, int sl
     memset(v, 0, sizeof *v);
     v->on = 1, v->gate = 1, v->pitch = pitch, v->vel = (float)vel / 127.0f, v->age = ++s->age;
     v->target = f;
-    v->freq = P.t[t].synth[SY_GLIDE] > 0.001f && s->last_freq > 0 ? s->last_freq : f;
+    v->freq = x->v[SY_GLIDE] > 0.001f && s->last_freq > 0 ? s->last_freq : f;
     v->ph2 = 0.37f;
     s->last_freq = f;
-    if (c)
-        for (i = 0; i < c->nl; i++)
-            if (c->l[i].step == step && c->l[i].inst == P.t[t].id_src && c->l[i].param < SY_NP)
-                v->mask |= 1u << c->l[i].param, v->lv[c->l[i].param] = c->l[i].v;
+    v->mask = q->lockmask & ((1u << SY_NP) - 1);        /* the step's locks on it: this note's own values */
+    for (i = 0; i < SY_NP && v->mask; i++)
+        if ((v->mask >> i) & 1u)
+            v->lv[i] = q->lockv[i];
 }
 
-static void syn_off(int t, int pitch)
+static void syn_off(void *state, const fd_inctx *x, int pitch)
 {
+    syn_t *s = state;
+    int k;
+    (void)x;
+    for (k = 0; k < NSV; k++)
+        if (s->v[k].on && s->v[k].gate && s->v[k].pitch == pitch)
+            s->v[k].gate = 0, s->v[k].astage = 2, s->v[k].fstage = 2;
+}
+static void syn_all_off(void *state)
+{
+    syn_t *s = state;
     int k;
     for (k = 0; k < NSV; k++)
-        if (SYN[t].v[k].on && SYN[t].v[k].gate && SYN[t].v[k].pitch == pitch)
-            SYN[t].v[k].gate = 0, SYN[t].v[k].astage = 2, SYN[t].v[k].fstage = 2;
+        if (s->v[k].on)
+            s->v[k].gate = 0, s->v[k].astage = 2, s->v[k].fstage = 2;
+}
+/* a step that holds locks and no note: the sounding voices take the values */
+static void syn_lock(void *state, uint32_t mask, const float *lv)
+{
+    syn_t *s = state;
+    int k, i;
+    for (i = 0; i < SY_NP; i++)
+        if ((mask >> i) & 1u)
+            for (k = 0; k < NSV; k++)
+                if (s->v[k].on)
+                    s->v[k].mask |= 1u << i, s->v[k].lv[i] = lv[i];
+}
+static int syn_peek(const void *state, const fd_inctx *x, int what, float *out)
+{
+    const syn_t *s = state;
+    const syn_voice *best = 0;
+    int k;
+    for (k = 0; k < NSV; k++)
+        if (s->v[k].on && (!best || s->v[k].age > best->age))
+            best = &s->v[k];
+    if (what == 0) {                                    /* a value as the newest voice has it; *out comes in holding its id */
+        const int id = (int)*out;
+        if (id < 0 || id >= SY_NP)
+            return 0;
+        if (!best)
+            *out = x->v[id];
+        else if (id == SY_CUT)
+            *out = best->cut_live < 0 ? 0 : best->cut_live > 1 ? 1 : best->cut_live;
+        else
+            *out = (best->mask >> id) & 1u ? best->lv[id] : x->v[id];
+        return 1;
+    }
+    if (!best)
+        return -1;
+    *out = what == 2 ? best->aenv : best->fenv;
+    return what == 2 ? best->astage : best->fstage;
+}
+static const fd_inclass C_SUB = { DT_SUB, sizeof(syn_t), syn_on, syn_off, syn_all_off, syn_run, syn_lock, syn_peek };
+extern const fd_inclass E_FM, E_PLUCK;
+
+/* ------------------------------------------------------------------ a track's instrument
+ * A synth track holds one instrument, and its state is that device's own: it is found by the device's id, so another
+ * instrument put on the track is another state, taken from memory made ready by another thread (pool.c). Until it has
+ * come the track is silent. The Drum Rack, the sampler and the loop player are the engine's own and are not here. */
+typedef struct { uint32_t id; const fd_inclass *cls; void *st; } in_at;
+static in_at PLT[FD_NT];
+static const fd_inclass *class_of(const fd_track *k) { return k->type != TY_SYNTH ? 0 : k->engine == EN_FM ? &E_FM : k->engine == EN_PLUCK ? &E_PLUCK : &C_SUB; }
+static in_at *inst(int t)
+{
+    const fd_track *k = &P.t[t];
+    const fd_inclass *c = class_of(k);
+    in_at *q = &PLT[t];
+    if (q->cls == c && q->id == k->id_src && (q->st || !c))
+        return q;
+    if (q->st && (q->cls != c || q->id != k->id_src))  /* another device now: the one before gives its state back */
+        d_trash(q->st), q->st = 0;
+    q->cls = c, q->id = k->id_src;
+    if (c && !q->st)
+        q->st = pool_take(pool_of(c->state_size));
+    return q;
+}
+int d_plan(void)
+{
+    int t, waiting = 0;
+    for (t = 0; t < FD_NT; t++) {
+        const in_at *q = inst(t);
+        waiting |= q->cls && !q->st;
+    }
+    return waiting;
+}
+int d_states(void)                                      /* how many instruments hold state now */
+{
+    int t, n = 0;
+    for (t = 0; t < FD_NT; t++)
+        n += PLT[t].st != 0;
+    return n;
+}
+int d_waiting(void)                                     /* 1: an instrument's memory has not come yet. Only looks: any thread may ask */
+{
+    int t, w = 0;
+    for (t = 0; t < FD_NT; t++)
+        w |= PLT[t].cls && !PLT[t].st;
+    return w;
+}
+static fd_inctx ctx_of(int t)
+{
+    const fd_inctx x = { FD_SR, P.bpm, 0, P.t[t].synth };
+    return x;
+}
+/* a step's locks on one device: a bit a value, and what each is locked at */
+static uint32_t locks_of(const fd_clip *c, int step, uint32_t id, float *lv)
+{
+    uint32_t m = 0;
+    int i;
+    for (i = 0; c && i < c->nl; i++)
+        if (c->l[i].step == step && c->l[i].inst == id && c->l[i].param < FD_NINSTV)
+            m |= 1u << c->l[i].param, lv[c->l[i].param] = c->l[i].v;
+    return m;
 }
 
 /* ------------------------------------------------------------------ a kit's rack
@@ -550,8 +662,13 @@ void d_note_on(int t, int pitch, int vel, const fd_clip *c, int step, int slide)
     if (tr->type == TY_AUDIO)                           /* no notes: its clips are sound already */
         return;
     if (tr->type == TY_SYNTH) {
-        if (tr->engine == EN_SUB) syn_on(t, pitch, vel, c, step, slide);
-        else e_on(t, pitch, vel, c, step);
+        const in_at *q = inst(t);
+        if (q->st) {
+            float lv[FD_NINSTV];
+            const fd_noteon on = { pitch, vel, slide, locks_of(c, step, tr->id_src, lv), lv };
+            const fd_inctx x = ctx_of(t);
+            q->cls->note_on(q->st, &x, &on);
+        }
     } else if (tr->type == TY_KIT) {
         const int slot = (pitch - 36) & 15, group = (int)(tr->slot[slot].strip[PS_CHOKE] + 0.5f);
         if (group)                                      /* its choke group's other pads fall silent */
@@ -565,8 +682,10 @@ void d_note_on(int t, int pitch, int vel, const fd_clip *c, int step, int slide)
 void d_note_off(int t, int pitch)
 {
     if (P.t[t].type == TY_SYNTH) {
-        syn_off(t, pitch);
-        e_off(t, pitch);
+        const in_at *q = inst(t);
+        const fd_inctx x = ctx_of(t);
+        if (q->st)
+            q->cls->note_off(q->st, &x, pitch);
     } else
         smp_off(t, pitch);
 }
@@ -574,59 +693,44 @@ void d_note_off(int t, int pitch)
 void d_all_off(int t)
 {
     int k;
-    e_all_off(t);
+    if (PLT[t].st)                                      /* whatever instrument holds state for the track, even one about to give way */
+        PLT[t].cls->all_off(PLT[t].st);
     lp_down(&LP[t]);
     x_lock_clear(t);                                    /* nothing a step locked on its effects outlives the notes */
-    for (k = 0; k < NSV; k++)
-        if (SYN[t].v[k].on)
-            SYN[t].v[k].gate = 0, SYN[t].v[k].astage = 2, SYN[t].v[k].fstage = 2;
     for (k = 0; k < NMV; k++)
         if (SMP[t].v[k].on)
             SMP[t].v[k].gate = 0, SMP[t].v[k].stage = 2, SMP[t].v[k].mode = 0;
 }
 
-/* a step that holds locks and no note: the sounding voices take the values */
+/* a step that holds locks and no note: the sounding voices take the values, where the instrument can */
 void d_trigless(int t, const fd_clip *c, int step)
 {
-    int k, i;
-    if (P.t[t].type != TY_SYNTH || P.t[t].engine != EN_SUB)
+    const in_at *q = inst(t);
+    float lv[FD_NINSTV];
+    uint32_t m;
+    if (!q->st || !q->cls->lock)
         return;
-    for (i = 0; i < c->nl; i++)
-        if (c->l[i].step == step && c->l[i].inst == P.t[t].id_src && c->l[i].param < SY_NP)
-            for (k = 0; k < NSV; k++)
-                if (SYN[t].v[k].on)
-                    SYN[t].v[k].mask |= 1u << c->l[i].param, SYN[t].v[k].lv[c->l[i].param] = c->l[i].v;
+    if ((m = locks_of(c, step, P.t[t].id_src, lv)))
+        q->cls->lock(q->st, m, lv);
 }
 
 float d_live(int t, int id)
 {
-    const syn_voice *best = 0;
-    int k;
-    if (P.t[t].type != TY_SYNTH || P.t[t].engine != EN_SUB)      /* only the sub synth's voices are read back */
+    const in_at *q = inst(t);
+    const fd_inctx x = ctx_of(t);
+    float v = (float)id;
+    if (!q->st || !q->cls->peek || !q->cls->peek(q->st, &x, 0, &v))    /* only an instrument that shows its newest voice is read back */
         return dev_get(t, DV_SOUND, id);
-    for (k = 0; k < NSV; k++)
-        if (SYN[t].v[k].on && (!best || SYN[t].v[k].age > best->age))
-            best = &SYN[t].v[k];
-    if (!best)
-        return P.t[t].synth[id];
-    if (id == SY_CUT)
-        return best->cut_live < 0 ? 0 : best->cut_live > 1 ? 1 : best->cut_live;
-    return (best->mask >> id) & 1u ? best->lv[id] : P.t[t].synth[id];
+    return v;
 }
 
 int d_env(int t, int amp, float *lvl)
 {
-    const syn_voice *best = 0;
-    int k;
-    if (P.t[t].type != TY_SYNTH || P.t[t].engine != EN_SUB)
+    const in_at *q = inst(t);
+    const fd_inctx x = ctx_of(t);
+    if (!q->st || !q->cls->peek)
         return -1;
-    for (k = 0; k < NSV; k++)
-        if (SYN[t].v[k].on && (!best || SYN[t].v[k].age > best->age))
-            best = &SYN[t].v[k];
-    if (!best)
-        return -1;
-    *lvl = amp ? best->aenv : best->fenv;
-    return amp ? best->astage : best->fstage;
+    return q->cls->peek(q->st, &x, amp ? 2 : 1, lvl);
 }
 
 float d_meter(int t) { return g_meter[t]; }
@@ -692,13 +796,17 @@ void d_render(float *l, float *r, int n)
             memset(KB, 0, sizeof KB);
             g_padgain[t] = g;                           /* what a pad's own send is scaled by: the track's fader */
         }
-        if (k->type == TY_SYNTH)
-            syn_render(t, tl, tr, n);
-        else if (k->type == TY_AUDIO)
+        if (k->type == TY_SYNTH) {                      /* its instrument, handed its state and its values */
+            const in_at *q = inst(t);
+            const fd_inctx x = ctx_of(t);
+            if (q->st)
+                g_voices += q->cls->render(q->st, &x, tl, tr, n);
+        } else if (k->type == TY_AUDIO)
             lp_render(t, tl, tr, n);
         else
             smp_render(t, tl, tr, n);
-        g_voices += e_render(t, tl, tr, n);             /* FM, the string, a pad's drum synth */
+        if (k->type == TY_KIT)
+            g_voices += e_render(t, tl, tr, n);         /* its pads' drum synths */
         if (g_fed[t])                                   /* what other tracks send into this one: in before its effects */
             for (i = 0; i < n; i++)
                 tl[i] += IN[t][0][i], tr[i] += IN[t][1][i];
@@ -857,7 +965,13 @@ static void gen_all(void)
 
 void d_init(void)
 {
-    memset(SYN, 0, sizeof SYN);
+    {
+        int t;
+        for (t = 0; t < FD_NT; t++)                     /* not on the thread that makes the sound: an instrument's state is simply freed */
+            free(PLT[t].st);
+        memset(PLT, 0, sizeof PLT);
+        pool_of(sizeof(syn_t)), pool_of(E_FM.state_size), pool_of(E_PLUCK.state_size);
+    }
     memset(SMP, 0, sizeof SMP);
     memset(LP, 0, sizeof LP);
     memset(g_miss, 0, sizeof g_miss);

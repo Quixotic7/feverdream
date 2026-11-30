@@ -1440,3 +1440,70 @@ was running before, and it is running again; its project put back, byte for byte
    the engine and authors build it twice; WebAssembly is one file and cannot crash the engine, but the Move would
    need a runtime for it, whose cost there is not measured).
 4. Both returns holding the same effect; the master as a device; a limit on memory asked for.
+
+## 23. The device foundation, second part: the synths are devices (29 November 2026)
+
+**What changed.** The three synths (SUB, FM, PLUCK) are instruments written to the device interface. An instrument
+is, like an effect, a size of state and calls that are handed it (`core/device.h`):
+
+```c
+typedef struct fd_inclass {
+    uint16_t type;
+    uint32_t state_size;
+    void (*note_on)(void *state, const fd_inctx *x, const fd_noteon *n);
+    void (*note_off)(void *state, const fd_inctx *x, int pitch);
+    void (*all_off)(void *state);
+    int (*render)(void *state, const fd_inctx *x, float *l, float *r, int n);
+    void (*lock)(void *state, uint32_t lockmask, const float *lockv);          /* optional */
+    int (*peek)(const void *state, const fd_inctx *x, int what, float *out);   /* optional */
+} fd_inclass;
+```
+
+A note comes with the step's locks on that instrument already found for it, as a mask and a row of values: an
+instrument never looks at a clip. Its values come as a row of up to 32 numbers. It is told nothing of tracks.
+
+Each synth keeps its own voices in its own state, found by the device's id. Before, the sub synth's voices were a
+track's, and FM, the string and the drum synth shared one pool of eight voices a track.
+
+**Memory** is taken as for the large effects, and now through one small module both use (`core/pool.c`): blocks
+of a size, kept ready by threads that may take the time, taken by the audio thread with one atomic swap. A synth
+track with no memory yet for its instrument is silent until it comes.
+
+**Tradeoffs taken**
+
+- **The Drum Rack is still one instrument that owns all its voices** (twelve sampled, eight drum-synth), kept a
+  track each as before. Giving each pad voices of its own would change which notes are cut short in a busy kit,
+  and the recorded sound would move. The cost: a pad cannot hold a device from outside yet.
+- **The sampler, the rack and the loop player are still the engine's own**, not written to the interface. They
+  play the track's loaded sounds, which the engine holds and can replace at any moment. A device from outside that
+  plays samples needs a way to be handed sound memory safely; that interface is not designed.
+- **An instrument swapped for another loses what was ringing at once.** Before, the old voices rang on, read
+  through the new instrument's values, which was wrong.
+- **The random numbers the built-in synths use are still the engine's**, shared, in the order they always were.
+  That is what keeps the recordings the same. A device from outside brings its own.
+
+**Checked on the desk** (`make check`: 205 checks, none failing)
+
+- **The recorded sound is unchanged**: all seven scenes, to the same last digit.
+- `make dev-test` has three more (16 in all): a synth swapped for another is another device with its own voices,
+  and undo brings the first back with its id; instruments swapped three hundred times, and a track made a kit and
+  back, leave nothing behind; five instruments made at once the way a host with two threads makes them: one had
+  memory when its note was due and one voice sounded, all had it after one turn of the other thread, and when the
+  bar came round all five sounded.
+- **With real threads** (`make host-test`): every synth swapped for a string at once while it played; all five
+  had their memory in 31 ms; no thread but the audio thread took the engine's lock.
+- Cost on this machine, scaled: SUB, FM and PLUCK cost what they did.
+- **In the browser**, silent: the bass's clip launched, its pictures following the playing voice; no error.
+
+**Not checked**
+
+- **On the Move**: it compiles for it; not run there.
+- **By ear.**
+
+**Not done: what the modular format still needs**
+
+1. The sampler, the rack (with pads that hold any instrument) and the loop player through the interface, which
+   needs the interface for sound memory.
+2. Sequencers: they are behind a contract already (section 15), but it is the engine's own, not one a device
+   from outside could be written to.
+3. A device that carries its own description, then the loader and the choice it rests on.

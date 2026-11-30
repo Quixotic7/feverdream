@@ -267,6 +267,95 @@ int main(void)
         ok("a large effect whose memory has not come lets the sound pass, and takes its memory when it comes", first >= 1 && first < 6 && firstwait && through > 0.02f && rounds >= 1 && rounds <= 6 && x_states() == base + 6 && !x_waiting(), d);
     }
 
+    /* ---- instruments: a track's synth is a device with its own voices (docs/M0-AUDIT.md 23) */
+    {
+        const int synths = d_states();
+        uint32_t was, now;
+        float sub, fm, back;
+        int env_sub, env_fm, after;
+        float lvl = 0;
+        fresh();
+        C(FC_NOTE_TOGGLE, 0, 0, 0, HIT, 0, 0);          /* the kit rests: only the synth on track 2 is heard */
+        C(FC_NOTE_TOGGLE, 1, 0, 0, 48, 0, 0);
+        C(FC_NOTE_SET, 1, 0, 0, 48, 100, 8);
+        was = P.t[1].id_src;
+        K(FC_LAUNCH, 1, 0, -1, 0, 0, 0, 0);
+        for (i = 0; i < 344 * 3; i++)
+            w_render(128);
+        nout = 0, w_play(1);
+        rec(0.5);
+        sub = peak(0, nout), env_sub = d_env(1, 1, &lvl);
+        C(FC_ENGINE, 1, -1, EN_FM, 0, 0, 0);            /* another instrument on the track: another device */
+        now = P.t[1].id_src, after = d_states();
+        nout = 0;
+        rec(2.2);                                       /* the bar comes round: the new one plays the note */
+        fm = peak(44100 + 22050, nout), env_fm = d_env(1, 1, &lvl);
+        C(FC_UNDO, -1, -1, 0, 0, 0, 0);
+        nout = 0;
+        rec(2.2);
+        back = peak(44100 + 22050, nout);
+        snprintf(d, sizeof d, "level %.3f as SUB, %.3f as FM, %.3f after undo; the device was %u, then %u, then %u again; %d instruments hold state throughout; SUB shows its envelope (%d), FM none (%d)",
+                 sub, fm, back, (unsigned)was, (unsigned)now, (unsigned)P.t[1].id_src, after, env_sub, env_fm);
+        ok("a synth swapped for another is another device with its own voices, and undo brings the first back", sub > 0.01f && fm > 0.01f && back > 0.01f && now != was && P.t[1].id_src == was && P.t[1].engine == EN_SUB
+           && after == synths && d_states() == synths && env_sub >= 0 && env_fm == -1, d);
+    }
+    {
+        const int synths = (fresh(), d_states());
+        int kit, again;
+        for (i = 0; i < 300; i++) {
+            C(FC_ENGINE, 1 + i % 2, -1, i % 3, 0, 0, 0);
+            w_render(128);
+        }
+        C(FC_TRACK_TYPE, 1, -1, TY_KIT, 0, 0, 0);
+        w_render(128);
+        kit = d_states();
+        C(FC_TRACK_TYPE, 1, -1, TY_SYNTH, 0, 0, 0);
+        w_render(128);
+        again = d_states();
+        snprintf(d, sizeof d, "%d synth tracks in a new project; after three hundred swaps and a track made a kit, %d instruments hold state; made a synth again, %d", synths, kit, again);
+        ok("instruments swapped three hundred times, and a track made a kit and back, leave nothing behind", synths == 5 && kit == synths - 1 && again == synths && !d_waiting(), d);
+    }
+    {
+        fd_prep p;
+        fd_reply r;
+        int first, rounds = 0;
+        float quiet, loud;
+        fresh();
+        C(FC_NOTE_TOGGLE, 0, 0, 0, HIT, 0, 0);
+        for (i = 1; i < 8; i++)
+            if (P.t[i].type == TY_SYNTH)
+                C(FC_NOTE_TOGGLE, i, 0, 0, 55 + i, 0, 0), C(FC_NOTE_SET, i, 0, 0, 55 + i, 100, 16);
+        for (i = 0; i < 344 * 3; i++)
+            w_render(128);                              /* what entering the notes sounded has rung out; nothing plays yet */
+        for (i = 1; i < 8; i++)
+            if (P.t[i].type == TY_SYNTH)
+                K(FC_LAUNCH, i, 0, -1, 0, 0, 0, 0);     /* the first of these starts it playing: each track's one long note is due at once */
+        for (i = 1; i < 8; i++)                         /* every synth made a string in that same moment, as a host with two threads does it: no memory ready but the one spare */
+            if (P.t[i].type == TY_SYNTH) {
+                const fd_cmd k = { FC_ENGINE, 0, 0, (int16_t)i, -1, -1, -1, EN_PLUCK, 0, 0, 0 };
+                fd_cmd_prepare(&k, 0, 0, &p);
+                fd_cmd_apply2(&k, 0, 0, &p, &r);
+            }
+        for (i = 0; i < 40; i++)
+            w_render(128);                              /* a tenth of a second with no other thread at work */
+        first = d_states();
+        {
+            const int sounding = d_voices();
+            int all;
+            while (d_waiting() && rounds < 20) {
+                x_provide();
+                w_render(128);
+                rounds++;
+            }
+            nout = 0;
+            rec(2.2);                                   /* the bar comes round, and all five strings are plucked */
+            all = d_voices();
+            snprintf(d, sizeof d, "%d of the five had memory when their note was due, and %d voice sounded; all had it after %d turns of the other thread, and when the bar came round %d sounded", first, sounding, rounds, all);
+            ok("an instrument whose memory has not come is silent, and plays when it comes", first >= 1 && first < 5 && sounding == first && rounds >= 1 && rounds <= 5 && d_states() == 5 && !d_waiting() && all == 5, d);
+        }
+        (void)quiet, (void)loud;
+    }
+
     /* ---- every kind is in the registry with a state of a known size */
     {
         const fd_devtype *dl = r_type(DT_DELAY_INS), *rv = r_type(DT_REVERB_INS);

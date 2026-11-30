@@ -286,43 +286,25 @@ static fx_at PLI[FD_NT][FD_NINS], PLR[2];               /* the plan: what the th
 typedef union { uint8_t b[SMALL]; double align; } slab_t;
 static slab_t SLAB[NPLACE];
 static uint8_t g_slab[NPLACE];
-static const fd_fxclass *const LARGE[3] = { &C_DELAY, &C_REVERB, &C_CHORUS };
-static void *g_spare[3][NSPARE];                        /* large states made ready by x_provide, taken here */
-static int g_want[3];                                   /* how many devices of each large kind are waiting for one */
 static int g_waiting;
 _Static_assert(sizeof(ins_t) <= SMALL, "a small effect's state does not fit its place");
 
-static int large_of(const fd_fxclass *c)
-{
-    int i;
-    for (i = 0; i < 3; i++)
-        if (LARGE[i] == c)
-            return i;
-    return -1;
-}
+static int large(const fd_fxclass *c) { return c->state_size > SMALL; }
 static void *state_take(const fd_fxclass *c)
 {
-    const int b = large_of(c);
     int i;
-    if (b < 0) {
-        for (i = 0; i < NPLACE; i++)
-            if (!g_slab[i]) {
-                g_slab[i] = 1;
-                return SLAB[i].b;                       /* cleared when it was let go */
-            }
-        return 0;
-    }
-    for (i = 0; i < NSPARE; i++) {
-        void *p = __atomic_exchange_n(&g_spare[b][i], 0, __ATOMIC_ACQ_REL);
-        if (p)
-            return p;
-    }
-    g_want[b]++;
+    if (large(c))
+        return pool_take(pool_of(c->state_size));      /* made ready by another thread (pool.c); 0: not yet */
+    for (i = 0; i < NPLACE; i++)
+        if (!g_slab[i]) {
+            g_slab[i] = 1;
+            return SLAB[i].b;                           /* cleared when it was let go */
+        }
     return 0;
 }
 static void state_drop(const fx_at *q)
 {
-    if (large_of(q->cls) >= 0)
+    if (large(q->cls))
         d_trash(q->st);                                 /* freed by a thread that may take the time */
     else {
         const int i = (int)((slab_t *)q->st - SLAB);
@@ -365,7 +347,7 @@ static void plan(void)
 {
     int t, s, i, changed = 0;
     g_waiting = 0;
-    memset(g_want, 0, sizeof g_want);
+    pool_wants_clear();
     for (t = 0; t < FD_NT; t++)
         for (s = 0; s < FD_NINS; s++)
             changed |= place(&PLI[t][s], P.t[t].id_ins[s], BY_INS[P.t[t].ins[s] % IN_N]);
@@ -387,41 +369,20 @@ static void plan(void)
         }
     }
 }
-/* Large states made ready: one of each kind always, and as many more as devices are waiting for. Called by any thread
- * but the one that makes the sound; several may call it at once. */
-void x_provide(void)
-{
-    int b, i;
-    for (b = 0; b < 3; b++) {
-        int have = 0, need = 1 + __atomic_load_n(&g_want[b], __ATOMIC_RELAXED);
-        for (i = 0; i < NSPARE; i++)
-            have += __atomic_load_n(&g_spare[b][i], __ATOMIC_RELAXED) != 0;
-        for (i = 0; i < NSPARE && have < need; i++) {
-            void *expect = 0, *p;
-            if (__atomic_load_n(&g_spare[b][i], __ATOMIC_RELAXED))
-                continue;
-            if (!(p = malloc(LARGE[b]->state_size)))
-                return;
-            memset(p, 0, LARGE[b]->state_size);         /* fresh, and every page of it touched here, not where the sound is made */
-            if (__atomic_compare_exchange_n(&g_spare[b][i], &expect, p, 0, __ATOMIC_ACQ_REL, __ATOMIC_RELAXED))
-                have++;
-            else
-                free(p);
-        }
-    }
-}
+/* Large states made ready (pool.c). Called by any thread but the one that makes the sound. */
+void x_provide(void) { pool_provide(); }
 /* Where one thread does everything (the page's engine, the checks, a host before its sound starts): every device is
  * given its state now, so the next stretch of sound has them all. */
 void x_settle(void)
 {
     int i;
-    for (i = 0; i < NPLACE + 2; i++) {
+    for (i = 0; i < NPLACE + FD_NT + 2; i++) {
         plan();
-        if (!g_waiting)
+        if (!(g_waiting | d_plan()))
             break;
-        x_provide();
+        pool_provide();
     }
-    x_provide();
+    pool_provide();
 }
 
 /* values held by locks: which of an effect's values (a bit each) and what they are held at */
@@ -436,13 +397,14 @@ void x_init(void)
 {
     int i;
     for (i = 0; i < NPLACE; i++)                        /* not on the thread that makes the sound: the large ones are simply freed */
-        if (INST[i].id && large_of(INST[i].cls) >= 0)
+        if (INST[i].id && large(INST[i].cls))
             free(INST[i].st);
     memset(INST, 0, sizeof INST), memset(PLI, 0, sizeof PLI), memset(PLR, 0, sizeof PLR);
     memset(SLAB, 0, sizeof SLAB), memset(g_slab, 0, sizeof g_slab);
     memset(LKM, 0, sizeof LKM);
     g_env = 0;
-    x_provide();
+    pool_of(sizeof(delay_t)), pool_of(sizeof(reverb_t)), pool_of(sizeof(chor_t));
+    pool_provide();
 }
 
 float x_gain(void) { return g_gain; }

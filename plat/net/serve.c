@@ -265,7 +265,7 @@ __attribute__((weak)) unsigned fd_host_worst(void) { return 0; }
 static int on_about(char *out, int cap)
 {
     return snprintf(out, (size_t)cap, "{\"feverdream\":1,\"proto\":%d,\"host\":\"%s\",\"faults\":%d,\"worst_us\":%u,\"waiting\":%d,\"states\":%d}\n", PROTO, H.name, fd_host_faults(), fd_host_worst(),
-                    x_waiting(), x_states());       /* waiting: an effect's memory has not reached the audio thread yet */
+                    x_waiting() | d_waiting(), x_states() + d_states());       /* waiting: a device's memory has not reached the audio thread yet */
 }
 
 /* thirty times a second: what changed to everyone, then what moves to each */

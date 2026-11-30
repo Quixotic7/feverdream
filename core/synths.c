@@ -1,10 +1,13 @@
 /* The starter engines past the sub synth and the sampler (dsp.c): a two-modulator FM voice, a plucked string, and the
- * drum synth a kit pad can hold. Each reads its values from the tables in devices.c and takes a step's locks as the
- * voice's own copy, as the sub synth does. Nothing here allocates. */
+ * drum synth a kit pad can hold. FM and the string are instruments written to the device interface (device.h): each
+ * is a block of state holding its own eight voices, handed to it with its values; it knows nothing of tracks.
+ * The drum synth is the Drum Rack's, and its voices are still kept a track each (the rack is the engine's own).
+ * A voice takes a step's locks as its own copy of a value. Nothing here allocates. */
 #include <math.h>
 #include <string.h>
 
 #include "core.h"
+#include "device.h"
 
 #define NEV 8                   /* voices a track, shared by whatever the track's notes start here */
 #define PLN 2048                /* a string's delay line: the lowest note it holds in tune is 22 Hz */
@@ -22,9 +25,9 @@ typedef struct {
     float fade;                                         /* the drum, choked: what is left of it, falling; 0: not choked */
 } e_voice;
 
-static e_voice EV[FD_NT][NEV];
-static float PLK[FD_NT][NEV][2][PLN];
-static float g_lfo[FD_NT];
+typedef struct { e_voice v[NEV]; float lfo, lfo_ph; } ev_t;     /* FM's state: its voices and its vibrato; and the head of the string's and of a rack's drums */
+typedef struct { ev_t e; float line[NEV][2][PLN]; } pluck_t;    /* the string's: its voices, and two lines a voice */
+static ev_t DRUMS[FD_NT];                               /* the racks' drum voices */
 static uint32_t g_age, g_rng = 9001;
 
 static float frand(void)
@@ -35,30 +38,26 @@ static float frand(void)
 static float expmap(float lo, float hi, float v) { return lo * powf(hi / lo, v < 0 ? 0 : v > 1 ? 1 : v); }
 static float env_coef(float ms) { return 1.0f - expf(-3.0f / (ms * 0.001f * FD_SR)); }
 
-void e_init(void)
-{
-    memset(EV, 0, sizeof EV);
-    memset(PLK, 0, sizeof PLK);
-}
+void e_init(void) { memset(DRUMS, 0, sizeof DRUMS); }
 
-static e_voice *take(int t, int kind, int slot)
+static e_voice *take(ev_t *z, int kind, int slot)
 {
-    e_voice *v = 0;
+    e_voice *v = 0, *const EV = z->v;
     int k;
     for (k = 0; k < NEV && kind == K_DRUM; k++)         /* a pad struck again takes its own voice back */
-        if (EV[t][k].on && EV[t][k].kind == K_DRUM && EV[t][k].slot == slot)
-            v = &EV[t][k];
+        if (EV[k].on && EV[k].kind == K_DRUM && EV[k].slot == slot)
+            v = &EV[k];
     for (k = 0; k < NEV && !v; k++)
-        if (!EV[t][k].on)
-            v = &EV[t][k];
+        if (!EV[k].on)
+            v = &EV[k];
     if (!v)
         for (k = 0; k < NEV; k++)                       /* else one let go, else the oldest */
-            if (!EV[t][k].gate && (!v || EV[t][k].age < v->age))
-                v = &EV[t][k];
+            if (!EV[k].gate && (!v || EV[k].age < v->age))
+                v = &EV[k];
     if (!v)
-        for (v = &EV[t][0], k = 1; k < NEV; k++)
-            if (EV[t][k].age < v->age)
-                v = &EV[t][k];
+        for (v = &EV[0], k = 1; k < NEV; k++)
+            if (EV[k].age < v->age)
+                v = &EV[k];
     memset(v, 0, sizeof *v);
     v->on = 1, v->gate = 1, v->kind = kind, v->slot = slot, v->age = ++g_age;
     return v;
@@ -66,29 +65,37 @@ static e_voice *take(int t, int kind, int slot)
 
 #define SP(i) ((v->mask >> (i)) & 1u ? v->lv[i] : base[i])
 
-void e_on(int t, int pitch, int vel, const fd_clip *c, int step)
+/* a note begins on FM or on the string: a voice, with the step's locks as its own values */
+static e_voice *voice_on(ev_t *z, int kind, const fd_noteon *q)
 {
-    const fd_track *tr = &P.t[t];
-    const float *base = tr->synth;
-    e_voice *v = take(t, tr->engine == EN_PLUCK ? K_PLUCK : K_FM, 0);
+    e_voice *v = take(z, kind, 0);
     int i;
-    v->pitch = pitch, v->vel = (float)vel / 127.0f;
-    v->freq = 440.0f * powf(2.0f, (float)(pitch - 69) / 12.0f);
+    v->pitch = q->pitch, v->vel = (float)q->vel / 127.0f;
+    v->freq = 440.0f * powf(2.0f, (float)(q->pitch - 69) / 12.0f);
     v->ienv = 1;
-    if (c)
-        for (i = 0; i < c->nl; i++)
-            if (c->l[i].step == step && c->l[i].inst == tr->id_src && c->l[i].param < SY_NP)
-                v->mask |= 1u << c->l[i].param, v->lv[c->l[i].param] = c->l[i].v;
-    if (v->kind == K_PLUCK) {                           /* the pluck: a burst of noise, as bright as TONE, picked at POS */
-        const int k = (int)(v - EV[t]);
+    v->mask = q->lockmask;
+    for (i = 0; i < SY_NP && q->lockmask; i++)
+        if ((q->lockmask >> i) & 1u)
+            v->lv[i] = q->lockv[i];
+    return v;
+}
+static void fm_on(void *state, const fd_inctx *x, const fd_noteon *q) { (void)x; voice_on(state, K_FM, q); }
+static void pluck_on(void *state, const fd_inctx *x, const fd_noteon *q)
+{
+    pluck_t *z = state;
+    const float *base = x->v;
+    e_voice *v = voice_on(&z->e, K_PLUCK, q);
+    int i;
+    {                                                   /* the pluck: a burst of noise, as bright as TONE, picked at POS */
+        const int k = (int)(v - z->e.v);
         const float tone = 0.04f + 0.96f * SP(PL_TONE) * SP(PL_TONE), amp = 0.25f + 0.75f * v->vel * SP(PL_VEL) + 0.75f * (1 - SP(PL_VEL));
         int s;
         for (s = 0; s < 2; s++) {
             const float f = v->freq * (s ? powf(2.0f, SP(PL_DETUNE) * 40.0f / 1200.0f) : 1.0f);
             const int n = (int)(FD_SR / f) < PLN - 4 ? (int)(FD_SR / f) : PLN - 4;
             const int pos = (int)((0.04f + 0.46f * SP(PL_POS)) * (float)n);
-            float *b = PLK[t][k][s] + PLN - n, lp = 0;      /* just behind where the string starts writing */
-            memset(PLK[t][k][s], 0, sizeof(float) * PLN);
+            float *b = z->line[k][s] + PLN - n, lp = 0;     /* just behind where the string starts writing */
+            memset(z->line[k][s], 0, sizeof(float) * PLN);
             for (i = 0; i < n; i++) {
                 lp += (frand() - lp) * tone;
                 b[i] = lp * amp;
@@ -99,10 +106,9 @@ void e_on(int t, int pitch, int vel, const fd_clip *c, int step)
         v->wp = 0, v->peak = 1;
     }
 }
-
 void e_drum(int t, int slot, int vel, const fd_clip *c, int step)
 {
-    e_voice *v = take(t, K_DRUM, slot);
+    e_voice *v = take(&DRUMS[t], K_DRUM, slot);
     int i;
     memcpy(v->dp, P.t[t].slot[slot].d, sizeof v->dp);
     if (c)
@@ -115,31 +121,32 @@ void e_drum(int t, int slot, int vel, const fd_clip *c, int step)
     v->gl = cosf(v->dp[DR_PAN] * PI * 0.5f) * 1.414f, v->gr = sinf(v->dp[DR_PAN] * PI * 0.5f) * 1.414f;
 }
 
-void e_off(int t, int pitch)
+static void ev_off(void *state, const fd_inctx *x, int pitch)
 {
+    e_voice *const EV = ((ev_t *)state)->v;
     int k;
+    (void)x;
     for (k = 0; k < NEV; k++)
-        if (EV[t][k].on && EV[t][k].gate && EV[t][k].pitch == pitch)
-            EV[t][k].gate = 0, EV[t][k].stage = 2;
+        if (EV[k].on && EV[k].gate && EV[k].pitch == pitch)
+            EV[k].gate = 0, EV[k].stage = 2;
 }
-
-void e_all_off(int t)
+static void ev_all_off(void *state)
 {
+    e_voice *const EV = ((ev_t *)state)->v;
     int k;
     for (k = 0; k < NEV; k++)
-        if (EV[t][k].on && EV[t][k].kind != K_DRUM)
-            EV[t][k].gate = 0, EV[t][k].stage = 2;
+        if (EV[k].on)
+            EV[k].gate = 0, EV[k].stage = 2;
 }
 
 /* ------------------------------------------------------------------ FM: carrier, a modulator with feedback, a second above */
 static const float RATIO[13] = { 0.5f, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 14 };
 
-static void fm_render(int t, e_voice *v, float *l, float *r, int n)
+static void fm_render(const ev_t *z, const float *base, e_voice *v, float *l, float *r, int n)
 {
-    const float *base = P.t[t].synth;
     const int r1 = (int)SP(FM_RATIO), r2 = (int)SP(FM_RATIO2);
     const float fine = powf(2.0f, (SP(FM_FINE) * 2 - 1) * 50.0f / 1200.0f);
-    const float vib = powf(2.0f, g_lfo[t] * SP(FM_LPITCH) * SP(FM_LPITCH) * 0.5f);
+    const float vib = powf(2.0f, z->lfo * SP(FM_LPITCH) * SP(FM_LPITCH) * 0.5f);
     const float dc = v->freq * vib / FD_SR, dm = dc * RATIO[r1 < 0 ? 0 : r1 > 12 ? 12 : r1] * fine, dm2 = dc * RATIO[r2 < 0 ? 0 : r2 > 12 ? 12 : r2];
     const float idx = SP(FM_INDEX) * SP(FM_INDEX) * 9.0f * (1 - SP(FM_VELIDX) + SP(FM_VELIDX) * v->vel);
     const float idx2 = SP(FM_INDEX2) * SP(FM_INDEX2) * 6.0f, fb = SP(FM_FB) * 1.4f, ia = SP(FM_IENV), is = SP(FM_ISUS);
@@ -169,10 +176,9 @@ static void fm_render(int t, e_voice *v, float *l, float *r, int n)
 }
 
 /* ------------------------------------------------------------------ the plucked string, and a second beside it */
-static void pluck_render(int t, e_voice *v, float *l, float *r, int n)
+static void pluck_render(pluck_t *z, const float *base, e_voice *v, float *l, float *r, int n)
 {
-    const float *base = P.t[t].synth;
-    const int k = (int)(v - EV[t]);
+    const int k = (int)(v - z->e.v);
     const float c = 0.3f + 0.7f * SP(PL_DAMP), uni = SP(PL_UNISON), drive = 1.0f + SP(PL_DRIVE) * SP(PL_DRIVE) * 12.0f;
     const float t60 = v->gate ? expmap(0.15f, 14.0f, SP(PL_DECAY)) : expmap(0.03f, 3.0f, SP(PL_RELEASE));
     const float amp = SP(PL_LEVEL) * SP(PL_LEVEL) * 0.85f / (drive > 2 ? sqrtf(drive * 0.5f) : 1.0f);
@@ -181,7 +187,7 @@ static void pluck_render(int t, e_voice *v, float *l, float *r, int n)
     for (s = 0; s < 2; s++) {
         const float f = v->freq * (s ? powf(2.0f, SP(PL_DETUNE) * 40.0f / 1200.0f) : 1.0f);
         const float g = powf(10.0f, -3.0f / (t60 * f)), mixg = s ? uni : 1.0f;
-        float d = FD_SR / f - (1 - c) / c, *b = PLK[t][k][s];     /* less the loop filter's own delay, to stay in tune */
+        float d = FD_SR / f - (1 - c) / c, *b = z->line[k][s];     /* less the loop filter's own delay, to stay in tune */
         if (s && uni < 0.001f)
             break;
         if (d > PLN - 4) d = PLN - 4;
@@ -261,36 +267,51 @@ void e_choke(int t, int group, int but)
 {
     int k;
     for (k = 0; k < NEV; k++) {
-        e_voice *v = &EV[t][k];
+        e_voice *v = &DRUMS[t].v[k];
         if (v->on && v->kind == K_DRUM && v->slot != but && v->fade == 0 && (int)(P.t[t].slot[v->slot & 15].strip[PS_CHOKE] + 0.5f) == group)
             v->fade = 1;
     }
 }
 
+static int fm_run(void *state, const fd_inctx *x, float *l, float *r, int n)
+{
+    ev_t *z = state;
+    int k, live = 0;
+    z->lfo_ph += expmap(0.1f, 12, x->v[FM_LRATE]) * (float)n / FD_SR;      /* the vibrato, one for the instrument, a value a block */
+    if (z->lfo_ph >= 1) z->lfo_ph -= 1;
+    z->lfo = sinf(2 * PI * z->lfo_ph);
+    for (k = 0; k < NEV; k++)
+        if (z->v[k].on)
+            live++, fm_render(z, x->v, &z->v[k], l, r, n);
+    return live;
+}
+static int pluck_run(void *state, const fd_inctx *x, float *l, float *r, int n)
+{
+    pluck_t *z = state;
+    int k, live = 0;
+    for (k = 0; k < NEV; k++)
+        if (z->e.v[k].on)
+            live++, pluck_render(z, x->v, &z->e.v[k], l, r, n);
+    return live;
+}
+const fd_inclass E_FM = { DT_FM, sizeof(ev_t), fm_on, ev_off, ev_all_off, fm_run, 0, 0 };
+const fd_inclass E_PLUCK = { DT_PLUCK, sizeof(pluck_t), pluck_on, ev_off, ev_all_off, pluck_run, 0, 0 };
+
+/* a rack's drum voices, each made by itself for the rack to route (dsp.c, d_pad_out) */
 int e_render(int t, float *l, float *r, int n)
 {
-    const fd_track *tr = &P.t[t];
-    static float ph[FD_NT];
     int k, live = 0;
-    if (tr->type == TY_SYNTH && tr->engine == EN_FM) {  /* the vibrato, one for the track, a value a block */
-        ph[t] += expmap(0.1f, 12, tr->synth[FM_LRATE]) * (float)n / FD_SR;
-        if (ph[t] >= 1) ph[t] -= 1;
-        g_lfo[t] = sinf(2 * PI * ph[t]);
-    }
+    (void)l, (void)r;
     for (k = 0; k < NEV; k++) {
-        e_voice *v = &EV[t][k];
+        e_voice *v = &DRUMS[t].v[k];
+        static float one[2][64];
+        const int m = n > 64 ? 64 : n, slot = v->slot;
         if (!v->on)
             continue;
         live++;
-        if (v->kind == K_DRUM) {                        /* by itself, for the rack to route (dsp.c, d_pad_out) */
-            static float one[2][64];
-            const int m = n > 64 ? 64 : n, slot = v->slot;
-            memset(one[0], 0, sizeof(float) * (size_t)m), memset(one[1], 0, sizeof(float) * (size_t)m);
-            drum_render(v, one[0], one[1], m);
-            d_pad_out(t, slot, one[0], one[1], m);
-        }
-        else if (v->kind == K_PLUCK) pluck_render(t, v, l, r, n);
-        else fm_render(t, v, l, r, n);
+        memset(one[0], 0, sizeof(float) * (size_t)m), memset(one[1], 0, sizeof(float) * (size_t)m);
+        drum_render(v, one[0], one[1], m);
+        d_pad_out(t, slot, one[0], one[1], m);
     }
     return live;
 }
