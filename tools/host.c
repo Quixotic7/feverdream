@@ -25,6 +25,7 @@
 #include "serve.h"
 
 void w_init(void);
+extern int (*w_load_hook)(int t, int slot, const char *ref);
 float *w_render(int frames);
 
 static pthread_mutex_t g_mu;                            /* made in main, as the Move's host makes its own: the same thread may take it again */
@@ -75,6 +76,7 @@ int main(int argc, char **argv)
     for (i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--port") && i + 1 < argc) port = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--www") && i + 1 < argc) www = argv[++i];
+        else if (!strcmp(argv[i], "--data") && i + 1 < argc) so_set_dir(argv[++i]), w_load_hook = d_sample_load;     /* a project's folder: sounds sent up are stored in it, and read from it */
         else if (!strcmp(argv[i], "--lan")) addr = "0.0.0.0";
         else if (!strcmp(argv[i], "--seconds") && i + 1 < argc) until = atof(argv[++i]);
         else {

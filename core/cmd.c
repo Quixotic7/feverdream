@@ -25,6 +25,16 @@ static int g_touched;
 static uint32_t g_markh[FD_NT][FD_NC];          /* each clip as it was when last kept for undo: its hash */
 
 __attribute__((weak)) void fd_host_sounds(void) {}
+/* a host without files: a path is a path, nothing is stored, nothing is deleted (core.h; the real ones are core/sounds.c) */
+__attribute__((weak)) int fd_host_file(const char *ref, char *out, int cap)
+{
+    if (!ref || !ref[0] || !strncmp(ref, "builtin:", 8) || !strncmp(ref, "page:", 5) || !strncmp(ref, "proj:", 5) || !strncmp(ref, "drum:", 5))
+        return 0;
+    snprintf(out, (size_t)cap, "%s", ref);
+    return 1;
+}
+__attribute__((weak)) int fd_host_keep(const char *name, const float *pcm, int frames, char *ref, int cap) { (void)name, (void)pcm, (void)frames, (void)ref, (void)cap; return 0; }
+__attribute__((weak)) int fd_host_clean(char (*names)[64], int n) { (void)names, (void)n; return 0; }
 
 static int def_of(int op)
 {
@@ -150,11 +160,17 @@ void fd_cmd_prepare(const fd_cmd *k, const void *blob, int nblob, fd_prep *p)
             p->name[23] = 0;
             memcpy(p->pcm, (const char *)blob + 24, sizeof(float) * (size_t)frames);
             p->frames = frames;
+            if (!fd_host_keep(p->name, p->pcm, frames, p->ref, sizeof p->ref))      /* it has no source to point at: stored with the project, where the host has files */
+                p->ref[0] = 0;
         }
-    }
+    } else if (k->op == FC_SOUNDS_CLEAN)
+        p->names = malloc((size_t)FD_NT * 16 * 64);
 }
 void fd_cmd_finish(fd_prep *p)
 {
+    if (p->names && p->names_ok)                        /* the change was made: the stored files nothing names any more go */
+        fd_host_clean(p->names, p->nnames);
+    free(p->names), p->names = 0;
     free(p->proj), free(p->pcm);                        /* what the command did not take */
     p->proj = 0, p->pcm = 0;
     d_trash_empty();                                    /* and the sounds it replaced */
@@ -305,6 +321,28 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         r->result = 1 | (g_prep->lost ? 2 : 0) | g_prep->notes;     /* opened; and what could not be brought across as it was */
         touch_all();
         break;
+    case FC_SOUNDS_CLEAN: {
+        int n = 0, t2, s, c2;
+        for (t2 = 0; t2 < FD_NT; t2++) {
+            fd_track *tr = &P.t[t2];
+            for (s = 0; s < 16; s++) {
+                int used = tr->type == TY_KIT || (tr->type == TY_SAMPLER && s == 0);
+                for (c2 = 0; c2 < FD_NC && tr->type == TY_AUDIO && !used; c2++)
+                    used = tr->clip[c2].au == s + 1;
+                if (!used && strncmp(tr->slot[s].path, "builtin:", 8)) {
+                    d_sample_builtin(t2, s, 16);
+                    tr->slot[s].src = SRC_SAMPLE;
+                    n++, touch_track(t2);
+                } else if (used && !strncmp(tr->slot[s].path, "proj:", 5) && g_prep && g_prep->names && tr->slot[s].src == SRC_SAMPLE)
+                    snprintf(g_prep->names[g_prep->nnames++], 64, "%s", tr->slot[s].path + 5);
+            }
+        }
+        if (g_prep)
+            g_prep->names_ok = 1;
+        u_clear();                                      /* a step of undo could ask for a sound that is gone */
+        r->result = n;
+        break;
+    }
     case FC_RETURN_SET: {
         const int bus = k->a, kind = k->b;
         if (bus < 0 || bus > 1 || kind < 0 || kind > 2)
@@ -538,6 +576,8 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         m_pad_sample(&P.t[t].slot[slot]);
         d_sample_set(t, slot, g_prep->pcm, g_prep->frames, FD_SR, g_prep->name);
         g_prep->pcm = 0;                                /* it is the sampler's now */
+        if (g_prep->ref[0])                             /* the host stored it with the project: the project names that file */
+            snprintf(P.t[t].slot[slot].path, sizeof P.t[t].slot[slot].path, "%s", g_prep->ref);
         touch_track(t);
         break;
     }

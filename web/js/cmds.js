@@ -56,6 +56,7 @@ export const CALLS = {
   w_power: ["DEVICE_POWER", (t, which, on) => F(t, -1, which, on)],
   w_seqtype: ["SEQ_TYPE", (t, type) => F(t, -1, type)],
   w_tracktype: ["TRACK_TYPE", (t, type) => F(t, -1, type)],
+  w_clean: ["SOUNDS_CLEAN", () => F()],
   w_audioclip: ["AUDIO_CLIP", (t, c, part, slot, v) => F(t, c, part, slot, 0, v)],
   w_padsrc: ["PAD_SOURCE", (t, pad, src, preset) => F(t, -1, pad, src, preset)],
   w_builtin: ["PAD_BUILTIN", (t, slot, which) => F(t, -1, slot, which)],

@@ -75,8 +75,9 @@ static void load_track(int t)
         }
         if (!d_sample_load(t, s, path)) {               /* a file that is gone: the pad's own sound instead .. */
             d_sample_builtin(t, s, P.t[t].type == TY_KIT ? s : 16);
-            app_lock();                                 /* .. and the project goes on naming the missing one */
+            app_lock();                                 /* .. and the project goes on naming the missing one, and says it is missing */
             memcpy(P.t[t].slot[s].path, path, sizeof path);
+            d_sample_missing(t, s, path[0] && P.t[t].slot[s].src == SRC_SAMPLE);
             app_unlock();
         }
     }

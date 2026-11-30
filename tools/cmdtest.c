@@ -150,6 +150,8 @@ static void session(void)
     C(FC_CLIP_LEN, 7, 1, 32, 0, 0, 0);
     cmd(FC_PARAM_SET, 7, -1, -1, -1, LP_MODE, -1, (int)P.t[7].id_src, LM_SLICE, 0, 0, 0);
     C(FC_INSERT_ADD, 7, -1, -1, IN_GATE, 0, 0);
+    cmd(FC_PAD_SAMPLE, 7, -1, -1, -1, 9, 0, 0, 0, sample, (int)sizeof sample, 0);     /* a sound no clip plays .. */
+    C(FC_SOUNDS_CLEAN, -1, -1, 0, 0, 0, 0);             /* .. is let go when the project is cleaned */
     C(FC_TRACK_TYPE, 6, -1, TY_KIT, 0, 0, 0);           /* and another a kit, with the starter sounds */
     C(FC_ARR_PUT, 0, -1, 0, 8, 0, 0);
     C(FC_ARR_PUT, 1, -1, 2, 4, 0, 0);

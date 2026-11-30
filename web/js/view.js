@@ -92,7 +92,7 @@ export function state(tele, model, cat) {
     s[o + 8] = k.type === 0 ? Math.max(0, kind(src)) : 0; s[o + 9] = (src && src.preset) || 0;
     for (let i = 0; i < 4; i++) { const d = find(L, "ins", i); s[o + 10 + i] = kind(d); if (d && !d.on) off |= 4 << i; }
     s[o + 14] = off;
-    if (mix) { s[o + 7] = mix.p[0]; s[o + 16] = mix.p[1]; s[o + 17] = mix.p[2]; s[o + 18] = mix.p[3]; s[o + 19] = 0; }     // level, pan, the sends to return A and return B
+    if (mix) { s[o + 7] = mix.p[0]; s[o + 16] = mix.p[1]; s[o + 17] = mix.p[2]; s[o + 18] = mix.p[3]; }     // level, pan, the sends to return A and return B; the last of a track's numbers is the engine's own: which of its sounds are missing
   });
   return s;
 }

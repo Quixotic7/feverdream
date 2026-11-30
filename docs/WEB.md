@@ -17,6 +17,7 @@ make cmd-test       # the command layer: replay, nothing hidden, refusals
 make move-check     # the engine on the Move, over the network, once scripts/deploy.sh --test 0 has started it there
 make seq-test       # the sequencers and their host: swaps, lanes for ten minutes, the event cap, silence, TUMBLE, the step tools
 make audio-test     # audio tracks and the pulse gate: speed, beats, seams, drift from the clock
+make sounds-test    # a project's sounds: pointed at, stored, missing, found, cleaned, exported
 make bench-devices  # what one of each kind of device costs, scaled to about the Move's speed
 make host           # a headless engine on this machine behind a socket; the page at http://localhost:7740/ controls it
 make host-test      # that socket, checked with the page's own client code
@@ -36,6 +37,7 @@ Address options: `?vol=0` starts silent; `?fresh` starts from the demo and keeps
 | A kit pad's routing | `core/dsp.c` (`d_pad_out`), the PAD ROUTING panel | Each pad of a kit chooses where it enters the track's effects, a choke group, and sends of its own. The track's effects are shared, never copied. |
 | Routes and returns | `core/dsp.c` (`order_make`), `core/model.c` (`m_route_why`), the ROUTES tab | A track's sound goes to the master or into another track; its notes can play another track's instrument too. Two returns, A and B, each hold the delay, the reverb or the chorus. |
 | Audio tracks | `core/dsp.c` (LOOP: `lp_render`, `d_loop_drive`), `core/seq.c` (`Q_AUDIO`) | A track whose clips are sound. LOOP plays the launched clip's stretch in time with the clock: REPITCH, SLICE or FREE. The host tells it where the clock is; it keeps none of its own. |
+| A project's sounds | `core/sounds.c` (a host with files), `web/js/bundle.js` (the page) | A project points at its sounds. One with no source to point at is stored in the project's folder. The engine says which are missing; the page finds them again by name, cleans out the unused, and exports the folder as a zip with every sound inside. |
 | The crossing | `core/cross.h`, `core/cross.c` | How the server reaches an engine on another thread: it hands the audio thread small jobs (a command, a copy of what changed, the numbers that move) to do before each block. No lock is shared. |
 | The command layer | `core/cmd.def`, `core/cmd.c` | Every change to the project is one of these commands: a 32-byte record, answered with the new revision or a refusal in words. |
 | The shim | `plat/web/web.c` | Takes a command record from the page (`w_cmd`), and holds what the page reads back to draw from (`w_state`, `w_steps` and the rest). |
@@ -87,6 +89,11 @@ lockable control above writes its value on that step.
 comes back on the next visit. FILE saves and opens the project as a file in the core's own format (the Move build
 reads the same file), and exports the song as a WAV.
 
+**A project's sounds.** A saved project points at its sounds; they are not inside it. EXPORT WITH ITS SOUNDS makes
+the project's folder as a zip with every sound it plays inside, and OPEN takes that zip. A sound the engine cannot
+find is marked on its pad and counted in the status line; FIND MISSING SOUNDS takes sound files and puts each where
+a sound of its name is missing. CLEAN OUT UNUSED SOUNDS lets go of the sounds nothing plays.
+
 **On a phone held upright** the page has its own layout: the transport, a row of tracks, a row of the chosen
 track's clips, and four pages along the bottom: CLIPS (every clip, the scenes and the mixer), ARRANGE, SOUND (the
 devices, sixteen steps, and pads or the notes of the key to play) and NOTES (the clip editor).
@@ -103,6 +110,5 @@ a metronome, undo and redo for clip edits.
   than a minute. An audio track holds sixteen sounds. Automation beyond step locks.
 - Conditions, step functions and micro timing on a kit lane that runs on its own playhead. Chance and ratchet are
   per step number and so shared by every lane.
-- Previewing a sound in the browser before loading it. A project file does not hold the sound files loaded from
-  disk.
+- Previewing a sound in the browser before loading it. A list of projects. Kits and presets as files.
 - More than sixteen pads a kit, and more than eight clips a track shown in the session (the core holds sixteen).

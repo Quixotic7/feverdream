@@ -54,6 +54,9 @@ static smp_t SMP[FD_NT];
 static sample_t SAM[FD_NT][16];
 static sample_t BUILT[FD_NBUILTIN];
 static float g_meter[FD_NT + 1], g_gl[FD_NT], g_gr[FD_NT];
+static uint16_t g_miss[FD_NT];                          /* a bit a place: its sound could not be found, a starter sound stands in */
+int d_missing(int t) { return g_miss[t & (FD_NT - 1)]; }
+void d_sample_missing(int t, int slot, int on) { g_miss[t] = (uint16_t)(on ? g_miss[t] | 1u << (slot & 15) : g_miss[t] & ~(1u << (slot & 15))); }
 static int g_click, g_click_acc, g_voices;
 static float g_scope[FD_NT + 1][FD_SCOPE];
 static int g_sw;
@@ -857,6 +860,7 @@ void d_init(void)
     memset(SYN, 0, sizeof SYN);
     memset(SMP, 0, sizeof SMP);
     memset(LP, 0, sizeof LP);
+    memset(g_miss, 0, sizeof g_miss);
     e_init();
     x_init();
     if (!BUILT[0].d)
@@ -911,6 +915,7 @@ void d_sample_builtin(int t, int slot, int which)
     smp_kill(t, slot);
     SAM[t][slot] = BUILT[which];
     SAM[t][slot].own = 0;
+    d_sample_missing(t, slot, 0);
     snprintf(P.t[t].slot[slot].path, sizeof P.t[t].slot[slot].path, "builtin:%d", which);
     if (old.own)
         trash(old.d);                                   /* inside the lock: one thread at a time puts a sound by */
@@ -927,12 +932,13 @@ int d_sample_load(int t, int slot, const char *path)
     sample_t s, old;
     int fmt_tag = 0, ch = 0, bits = 0, rate = 0, have = 0;
     const char *base;
+    char file[520];
     if (!strncmp(path, "builtin:", 8)) {
         d_sample_builtin(t, slot, atoi(path + 8));
         return 1;
     }
     memset(&s, 0, sizeof s);
-    if (!(f = fopen(path, "rb")))
+    if (!fd_host_file(path, file, sizeof file) || !(f = fopen(file, "rb")))      /* the file its reference means, if this host has one */
         return 0;
     if (fread(h, 1, 12, f) != 12 || memcmp(h, "RIFF", 4) || memcmp(h + 8, "WAVE", 4)) {
         fclose(f);
@@ -993,10 +999,13 @@ int d_sample_load(int t, int slot, const char *path)
     snprintf(s.name, sizeof s.name, "%s", base ? base + 1 : path);
     if (strrchr(s.name, '.'))
         *strrchr(s.name, '.') = 0;
+    if (!strncmp(path, "proj:", 5) && strlen(s.name) > 9 && s.name[strlen(s.name) - 9] == '-')      /* a stored sound's name, without the mark of what it holds */
+        s.name[strlen(s.name) - 9] = 0;
     app_lock();
     old = SAM[t][slot];
     smp_kill(t, slot);
     SAM[t][slot] = s;
+    d_sample_missing(t, slot, 0);
     snprintf(P.t[t].slot[slot].path, sizeof P.t[t].slot[slot].path, "%s", path);
     if (old.own)
         trash(old.d);                                   /* inside the lock: one thread at a time puts a sound by */
@@ -1014,6 +1023,7 @@ void d_sample_set(int t, int slot, float *d, int n, float rate, const char *name
     old = SAM[t][slot];
     smp_kill(t, slot);
     SAM[t][slot] = s;
+    d_sample_missing(t, slot, 0);
     P.t[t].slot[slot].src = SRC_SAMPLE;
     snprintf(P.t[t].slot[slot].path, sizeof P.t[t].slot[slot].path, "page:%s", name);
     if (old.own)

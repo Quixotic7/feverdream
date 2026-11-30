@@ -20,7 +20,7 @@ LIBS := -lm -lpthread $(if $(filter move,$(TARGET)),-lrt -static,)
 OBJ := $(addprefix $(B)/,$(notdir $(CORE_SRC:.c=.o) $(PLAT_SRC:.c=.o)))
 vpath %.c core plat/move plat/sim plat/net
 
-.PHONY: sim test move package clean web serve serve-lan web-test golden golden-update golden-wav bench bench-devices bench-move cmd-test seq-test audio-test check host host-test move-check
+.PHONY: sim test move package clean web serve serve-lan web-test golden golden-update golden-wav bench bench-devices bench-move cmd-test seq-test audio-test sounds-test check host host-test move-check
 sim:
 	$(MAKE) TARGET=sim build/sim/fd-sim
 
@@ -126,7 +126,7 @@ bench-move:
 	docker run --rm -v "$(abspath .)":/w -w /w $(DOCKER_IMAGE) make CC=aarch64-linux-gnu-gcc build/move/fd-bench
 
 # ---- the engine behind a socket (docs/M0-AUDIT.md 5.9, M2a): the same engine, headless, with the server the Move uses
-HOST_SRC := tools/host.c plat/net/net.c plat/net/serve.c core/cross.c
+HOST_SRC := tools/host.c plat/net/net.c plat/net/serve.c core/cross.c core/sounds.c
 build/tools/fd-host: $(HOST_SRC) plat/net/net.h plat/net/serve.h $(ENGINE_SRC) $(wildcard core/*.h) core/cmd.def
 	@mkdir -p build/tools
 	$(TOOL_CC) -Iplat/net -o $@ $(HOST_SRC) $(ENGINE_SRC) -lm -lpthread
@@ -142,4 +142,7 @@ host-test: build/tools/fd-host web
 move-check:
 	node web/move-check.mjs
 
-check: test web-test golden cmd-test seq-test audio-test host-test
+# a project's sounds: pointed at, stored, missing, found, cleaned, exported (docs/M0-AUDIT.md 21)
+sounds-test: web build/tools/fd-host
+	node web/sounds-test.mjs
+check: test web-test golden cmd-test seq-test audio-test host-test sounds-test

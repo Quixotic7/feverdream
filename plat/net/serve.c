@@ -29,6 +29,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <time.h>
 
 #include "cmd.h"
@@ -341,9 +342,29 @@ static void *run(void *arg)
     return 0;
 }
 
+/* GET /sound/T/S: the file behind the sound in place S of track T, for a client that is bundling the project. Only a
+ * sound the project names, only a file that this host can find for it, and only if it is a WAV file by its name and
+ * by its first bytes: a project cannot be made to hand out any other file. */
+static int on_file(const char *path, char *out, int cap)
+{
+    int t = -1, s = -1;
+    uint8_t h[12];
+    const char *dot;
+    FILE *f;
+    if (!g_have || sscanf(path, "/sound/%d/%d", &t, &s) != 2 || t < 0 || t >= FD_NT || s < 0 || s >= 16)
+        return 0;
+    if (!fd_host_file(g_copy.t[t].slot[s].path, out, cap) || !(dot = strrchr(out, '.')) || strcasecmp(dot, ".wav"))
+        return 0;
+    if (!(f = fopen(out, "rb")))
+        return 0;
+    t = fread(h, 1, 12, f) == 12 && !memcmp(h, "RIFF", 4) && !memcmp(h + 8, "WAVE", 4);
+    fclose(f);
+    return t;
+}
+
 int serve_start(const serve_host *h, const char *addr, int port, const char *www)
 {
-    static const net_cb cb = { on_open, on_message, on_close, on_about };
+    static const net_cb cb = { on_open, on_message, on_close, on_about, on_file };
     H = *h;
     if (!net_start(addr, port, www, &cb))
         return 0;

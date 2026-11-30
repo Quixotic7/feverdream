@@ -412,6 +412,8 @@ const char *d_sample_name(int t, int slot);
 int d_sample_frames(int t, int slot);
 double d_sample_secs(int t, int slot);                 /* how long it lasts at its own speed */
 float d_sample_peak(int t, int slot, int i, int n);     /* its waveform in n columns */
+int d_missing(int t);                                   /* a bit a place: the sound the project names there could not be found, and a starter sound stands in */
+void d_sample_missing(int t, int slot, int on);
 #define FD_NBUILTIN 17
 extern const char *const FD_BUILTIN_NAME[FD_NBUILTIN];
 
@@ -537,6 +539,17 @@ int st_notes(void);                                     /* about the last read. 
 int st_list_samples(char names[][160], int max);
 void st_mark(void);                                     /* the project changed: saved a few seconds later */
 int st_dirty(uint32_t now);
+
+/* A host's part in a project's sounds (core/sounds.c, where the host has files; the core has versions of its own
+ * that do nothing, for where it has none). None is called by the thread that makes the sound.
+ *   fd_host_file   the file a sound's reference means; 0: none here (a starter sound, a page's, a way out of the folder)
+ *   fd_host_keep   a sound with no source of its own is stored with the project; ref: what the project calls it
+ *   fd_host_clean  the project's stored sounds that none of those names is are deleted; returns how many */
+int fd_host_file(const char *ref, char *out, int cap);
+int fd_host_keep(const char *name, const float *pcm, int frames, char *ref, int cap);
+int fd_host_clean(char (*names)[64], int n);
+void so_set_dir(const char *dir);                       /* the project's folder: project.json and sounds/ */
+const char *so_dir(void);
 
 void app_lock(void);
 void app_unlock(void);

@@ -26,7 +26,7 @@
 #include "core.h"
 
 #ifndef FD_NO_FS
-static char g_dir[300];
+static char g_dir[260];
 static uint32_t g_dirty_at;
 static int g_dirty;
 
@@ -37,8 +37,14 @@ void st_set_dir(const char *dir)
     if (!g_dir[0])
         return;
     mkdir(g_dir, 0755);
-    snprintf(p, sizeof p, "%s/samples", g_dir);
+    snprintf(p, sizeof p, "%s/samples", g_dir);         /* sounds to choose from: sources, pointed at, shared by every project */
     mkdir(p, 0755);
+    /* The project is a folder of its own, holding everything that is only its: project.json and sounds/
+     * (core/sounds.c). There is one project for now, so one folder; a list of projects is a folder each beside it. */
+    snprintf(p, sizeof p, "%s/projects", g_dir);
+    mkdir(p, 0755);
+    snprintf(p, sizeof p, "%s/projects/default", g_dir);
+    so_set_dir(p);
 }
 
 void st_mark(void)
@@ -307,11 +313,11 @@ char *st_delta_text(const fd_project *p, const fd_dirty *d, uint32_t rev, size_t
 #ifndef FD_NO_FS
 int st_save(const fd_project *p)
 {
-    char path[340], tmp[348];
+    char path[440], tmp[448];
     FILE *f;
     if (!g_dir[0])
         return 0;
-    snprintf(path, sizeof path, "%s/project.json", g_dir);
+    snprintf(path, sizeof path, "%s/project.json", so_dir());
     snprintf(tmp, sizeof tmp, "%s.tmp", path);
     if (!(f = fopen(tmp, "w")))
         return 0;
@@ -843,14 +849,17 @@ int st_from_text(fd_project *p, const char *s, size_t n)
 #ifndef FD_NO_FS
 int st_load(fd_project *p)
 {
-    char path[340], *text;
+    char path[440], *text;
     FILE *f;
     long sz;
     if (!g_dir[0])
         return 0;
-    snprintf(path, sizeof path, "%s/project.json", g_dir);
-    if (!(f = fopen(path, "rb")))
-        return 0;
+    snprintf(path, sizeof path, "%s/project.json", so_dir());
+    if (!(f = fopen(path, "rb"))) {                     /* from before a project had a folder: read where it was, and left there */
+        snprintf(path, sizeof path, "%s/project.json", g_dir);
+        if (!(f = fopen(path, "rb")))
+            return 0;
+    }
     fseek(f, 0, SEEK_END);
     sz = ftell(f);
     fseek(f, 0, SEEK_SET);

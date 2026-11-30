@@ -12,6 +12,8 @@ typedef struct {
     void (*close)(int client);
     /* GET /engine: fill out with a line of JSON saying what this host is; returns its length */
     int (*about)(char *out, int cap);
+    /* GET /sound/...: the file on this host that the path means, into out; 0: none. It is sent as it is */
+    int (*file)(const char *path, char *out, int cap);
 } net_cb;
 
 /* addr: "127.0.0.1" for this machine only, "0.0.0.0" for the local network. www: the folder served. 0: it could not

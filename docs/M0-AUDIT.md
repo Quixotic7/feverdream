@@ -1213,3 +1213,97 @@ stopped for two and a half minutes and running again after; its saved project pu
   sits, missing files shown and found again, a kit saved with its sounds.
 - Time-stretch, stereo sounds, slices at the sound's own hits, locks on an audio track (it has no trigs to carry
   them), mode by clip.
+
+## 21. M4, second part: a project's sounds, and the project as a folder (29 November 2026)
+
+The owner's rule, given on this day, in their words: "Samples in a project should point to their original source
+unless you modify them or record or resample, then samples should get bundled with the project. You should have an
+option to clean a project of unused samples, and also an export feature to export a project which bundles any
+externally referenced samples in the project." And: "projects should be a single folder with everything unique to
+the project inside it."
+
+**A project is a folder.** On a host with files it is `project.json` and `sounds/`, and nothing of the project is
+kept anywhere else. On the Move that folder is `/data/UserData/feverdream/projects/default/`: one project for now,
+so one folder; a list of projects will be a folder each beside it. The older single file,
+`/data/UserData/feverdream/project.json`, is read if the folder has none, and is left where it is.
+`/data/UserData/feverdream/samples/` stays what it was: sounds to choose from, shared, pointed at.
+
+**What a project says of a sound** is a reference, in a pad's path or an audio track's place:
+
+| Reference | What it is | Copied into the project? |
+|---|---|---|
+| `builtin:N` | one of the engine's starter sounds | no |
+| `/some/where/kick.wav` | a file elsewhere: the original | no: pointed at, never copied, never deleted |
+| `proj:NAME-1a2b3c4d.wav` | a file in the project's `sounds/` | it is the project's own |
+| `page:NAME` | held by a browser page (the page's engine has no files) | the page keeps it |
+
+**When a sound is stored with the project.** Only when it has no source to point at. Today that is one case: a
+sound sent up to a host from a page. The file that was dropped is on another computer, so the host stores it
+(`core/sounds.c`, `fd_host_keep`): one channel, 32-bit float, named for what it is called and for what it holds,
+so the same sound kept twice is one file. Recording, resampling and changing a sound do not exist yet; when they
+do, they store their result the same way. A file chosen on the Move itself is pointed at, as before.
+
+**In a browser** the rule cannot be kept to the letter: a page cannot open a file on your computer again by its
+path. So the page's own kept copy stands in for the original, and the project calls it `page:NAME`. A project
+saved from a browser therefore names sounds that only that browser holds; anywhere else they are missing until
+found, unless the project was exported with them.
+
+**Missing sounds.** The engine says, a bit a place, which sounds it could not find (the last of a track's twenty
+numbers in what moves). A starter sound plays there meanwhile and the project goes on naming the missing one. The
+page marks the pad, says how many are missing when a project opens, and FILE > FIND MISSING SOUNDS takes sound
+files and puts each into every place that misses a sound of its name.
+
+**Clean** (`SOUNDS_CLEAN`, 28; FILE > CLEAN OUT UNUSED SOUNDS). The places nothing plays are emptied: an audio
+track's that no clip names, a sampler's past its first, a synth track's all. Then the host deletes the files in
+`sounds/` that nothing names. A file the project only points at is never touched: the deleting looks in that one
+folder and nowhere else. It cannot be undone and empties the undo journal; the page asks first.
+
+**Export** (FILE > EXPORT WITH ITS SOUNDS). The project as its folder, zipped: `project.json` and, in `sounds/`,
+every sound it plays, whether it was stored or only pointed at, with the project pointing at those copies. A
+sound the page holds is written out; one the host holds as a file is asked of the host (`GET /sound/T/S`). A
+sound that cannot be had stays a pointer, and the export says which. FILE > OPEN takes that zip (written here, or
+by a computer's own compress) and puts the sounds back where the project names them. Plain SAVE is unchanged: the
+project's text alone, pointing at its sounds.
+
+**Checked on the desk** (`make check`: 186 checks, none failing)
+
+- `make sounds-test`, new, 22 checks. With the page's engine and the page's bundle code: a zip and a WAV go out
+  and come back the same; a project opened without its sounds says which are missing, still names them, and
+  takes one back; an export holds the project and exactly the sounds it plays; it opens as a project in a fresh
+  engine and, apart from where its sounds are, is the same project; cleaning empties the one unused place and
+  nothing else.
+- With the desk host and a project folder of its own: a sound sent up is stored, sample for sample, under the
+  name the page's code would give it; the same sound twice is one file; a project pointing at a file elsewhere
+  plays it and copies nothing; after the host is started again the stored sound is read from the folder; with
+  its file deleted it is missing, and sent again it is found; an unused stored file stays until the project is
+  cleaned, then goes, a named one stays, and the file elsewhere is never touched.
+- **The host hands out only sounds.** `/sound/T/S` gave the stored sound and the pointed-at one; it refused a
+  starter sound, `/etc/hosts`, a path leading out of the folder, a file of the page's, and a track that does not
+  exist. It gives a file only if the project names it, the host can find it, and it is a WAV by name and by its
+  first bytes.
+- The simulator's two keeping checks pass with the project in its folder.
+- **In the browser**, silent, nothing kept: a project naming a sound the page does not hold opened with the pad
+  marked and "1 SOUND IS MISSING: GONE. FILE > FIND MISSING SOUNDS." said; a file of the wrong name was refused
+  in words; the right one gave "FOUND 1 SOUND. NOTHING IS MISSING NOW."; a zip of the project's folder opened
+  with "OPENED WITH 1 SOUND FROM ITS OWN FOLDER." No error in the console.
+
+**Not checked**
+
+- **On the Move.** It compiles for it. It has not run there: the first run would read the project from the old
+  place and begin saving into the new folder.
+- **The export and the clean clicked in a real browser.** Their code is checked through Node; I did not press
+  EXPORT in the pane, because that downloads a file, nor CLEAN.
+- **By ear.**
+
+**Not done**
+
+- **A list of projects**: new, open and save-as by folder, on the Move and from a page. There is one folder.
+- **Kits and presets as files.** They will name their sounds by the same references.
+- **Pointing, from a page, at a file that is already on the Move.** The page cannot browse the Move's disk yet,
+  so from a page every sound is sent up and stored.
+- **Noticing that a pointed-at file has changed**, and finding a moved file by what it holds, not by its name.
+- **The Move's own screen** does not say a sound is missing, and has no clean or export.
+- **The desk host reads a sound's file on its audio thread** when a project is opened. The Move does not: it
+  reads on its control thread, as it always has. The desk host is for checks.
+- **No password on the port**, still. `/sound` adds to what an unknown device on the network could ask for: the
+  WAV files a project names.

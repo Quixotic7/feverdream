@@ -46,7 +46,12 @@ int fd_cmd_apply(const fd_cmd *c, const void *blob, int nblob, fd_reply *r);
  *   fd_cmd_finish   by the asker again: lets go of what the command did not take, and of the sounds it replaced
  * fd_cmd_apply is the three in a row, for where one thread does everything. */
 struct fd_project;
-typedef struct { struct fd_project *proj; int proj_ok, lost, notes; float *pcm; int frames; char name[24]; } fd_prep;
+typedef struct {
+    struct fd_project *proj; int proj_ok, lost, notes; float *pcm; int frames; char name[24];
+    char ref[96];               /* a sound the host stored with the project: what the project is to call it */
+    char (*names)[64];          /* SOUNDS_CLEAN: room for the stored sounds the project still names, filled by the change itself */
+    int nnames, names_ok;
+} fd_prep;
 void fd_cmd_prepare(const fd_cmd *c, const void *blob, int nblob, fd_prep *p);
 int fd_cmd_apply2(const fd_cmd *c, const void *blob, int nblob, fd_prep *p, fd_reply *r);
 void fd_cmd_finish(fd_prep *p);

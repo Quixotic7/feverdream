@@ -8,6 +8,7 @@ import { applyDelta, fromSnapshot } from "./model.js";
 import { clipOf, derive, state as stateOf } from "./view.js";
 import { catalogFrom, find, locksOf, params, soundName } from "./devices.js";
 import { RemotePort, findEngine } from "./remote.js";
+import { bundle, fileFor, isZip, nameOf, refsOf, unbundle, unusedOf, wavFloat } from "./bundle.js";
 
 let W = 640, H = 400, FW = 640, OX = 0;     // H and the full width in dots; W is the width of the part being drawn, which starts OX from the left
 // The look (docs/DESIGN-LOOK.md): flat blocks of colour on dark panels. Every panel has an edge, a round corner and
@@ -319,6 +320,8 @@ async function run() {
           if (e.data.loaded) {
             arrClip.fill(-1); selArr = null; rollKey = -1; select(0, 0); fixPitch = true;
             if (!back) dropSamples();                   // another project: the sound files loaded into the last one do not belong to it
+            missTold = -1;
+            if (!back && bundleIn) { const b = bundleIn; bundleIn = null; feedBundle(b); }       // one opened with its sounds: they go in now
             const nb = e.data.notes | 0;                // what could not be brought across as it was
             say(nb & 2 ? "OPENED, BUT IT HOLDS DEVICES THIS VERSION DOES NOT KNOW, AND NOT ALL COULD BE KEPT. SAVE IT UNDER ANOTHER NAME."
               : nb & 8 ? "OPENED. ITS THIRD RETURN, THE CHORUS, IS GONE: TRACKS THAT SENT TO IT HAVE A CHORUS OF THEIR OWN NOW, BUT NOT EVERY ONE HAD ROOM."
@@ -340,6 +343,10 @@ async function run() {
       const nm = (S.names || "").split("\n");
       if (nm.length >= 8 && !edit) names = nm.slice(0, 8);
       if (!drag) fromModel();                             // the devices' values, worded here; a knob being dragged keeps the value the hand gave it
+      if (now > 3000 && !drag) {                        // sounds the engine could not find: said once each time their number changes
+        const ms = missingList(), n = ms.length;
+        if (n !== missTold) { if (n && (missTold < 0 || n > missTold)) say(n + (n === 1 ? " SOUND IS MISSING: " : " SOUNDS ARE MISSING: ") + [...new Set(ms.map((r) => nameOf(r.ref)))].join(", ").slice(0, 60) + ". FILE > FIND MISSING SOUNDS."); missTold = n; }
+      }
       if (pendingFit) {                                 // a built-in sound just put in an audio clip: now that its length is known, the clip is made to fit it
         const f = pendingFit;
         if (now > f.until) pendingFit = null;
@@ -378,7 +385,13 @@ async function run() {
 
 // ---------------------------------------------------------------- the top bar
 const tr = (t) => { const o = 16 + t * 20, s = S.state; return { type: s[o], clip: s[o + 1], queued: s[o + 2], step: s[o + 3], meter: s[o + 4], used: s[o + 5], mute: s[o + 6], level: s[o + 7], engine: s[o + 8], preset: s[o + 9],
-  ins: [s[o + 10], s[o + 11], s[o + 12], s[o + 13]], off: s[o + 14], solo: s[o + 15], pan: s[o + 16], sends: [s[o + 17], s[o + 18], s[o + 19]] }; };
+  ins: [s[o + 10], s[o + 11], s[o + 12], s[o + 13]], off: s[o + 14], solo: s[o + 15], pan: s[o + 16], sends: [s[o + 17], s[o + 18]], miss: s[o + 19] | 0 }; };
+// ---------------------------------------------------------------- the project's sounds (docs/M0-AUDIT.md 21)
+// A project points at its sounds. The engine says which it could not find (a bit a place); a starter sound plays
+// there meanwhile, and the project goes on naming the one that is missing, so it can be found again.
+const missing = (t, slot) => (tr(t).miss >> slot & 1) === 1;
+function missingList() { return model ? refsOf(model).filter((r) => missing(r.t, r.slot)) : []; }
+let missTold = -1;
 // ---------------------------------------------------------------- what this browser keeps, and what it hands out
 // The project is kept here a moment after every change, with the sound files loaded into it, so a reload carries on
 // where it was. ?fresh in the address starts from the demo and keeps nothing.
@@ -399,8 +412,63 @@ setInterval(() => { if (KEEP && dirty && node && S && !drag) { dirty = false; no
 function gotProject(bytes, why) {
   if (why === "auto") { kvSet("project", bytes); return; }
   if (why === "export") { exportWav(bytes); return; }
+  if (why === "bundle") { exportBundle(bytes); return; }
   hand(new Blob([bytes], { type: "application/json" }), "feverdream-project.json");
-  say("SAVED AS FEVERDREAM-PROJECT.JSON, " + Math.round(bytes.length / 1024) + " KB. SOUNDS LOADED FROM FILES ARE NOT IN IT.");
+  say("SAVED AS FEVERDREAM-PROJECT.JSON, " + Math.round(bytes.length / 1024) + " KB. IT POINTS AT ITS SOUNDS. FILE > EXPORT WITH ITS SOUNDS PUTS THEM IN.");
+}
+// The project as one folder with every sound it plays inside it, zipped: something to give to another computer or
+// to keep. A sound this page holds is written out; one the engine's host holds as a file is asked of the host.
+async function exportBundle(bytes) {
+  try {
+    say("GATHERING THE PROJECT'S SOUNDS...");
+    const proj = fromSnapshot(utf8.decode(bytes)), got = new Map();
+    for (const r of refsOf(proj)) {
+      const key = r.t + ":" + r.slot, mine = userSamples.get(key);
+      if (mine && !missing(r.t, r.slot)) { const data = new Float32Array(mine.data); got.set(key, { file: fileFor(mine.name, data), bytes: wavFloat(data) }); continue; }
+      if (!engine || missing(r.t, r.slot)) continue;
+      const res = await fetch("./sound/" + r.t + "/" + r.slot, { cache: "no-store" });
+      if (res.ok) got.set(key, { file: r.ref.startsWith("proj:") ? r.ref.slice(5) : r.ref.replace(/^.*[\/\\]/, ""), bytes: new Uint8Array(await res.arrayBuffer()) });
+    }
+    const name = (proj.name || "feverdream-project").toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "") || "feverdream-project", b = bundle(bytes, got, name);
+    hand(new Blob([b.zip], { type: "application/zip" }), name + ".zip");
+    say("EXPORTED " + name.toUpperCase() + ".ZIP WITH " + b.kept + (b.kept === 1 ? " SOUND" : " SOUNDS") + " INSIDE, " + Math.round(b.zip.length / 1024) + " KB."
+      + (b.lost.length ? " " + b.lost.length + " COULD NOT BE HAD AND " + (b.lost.length === 1 ? "IS" : "ARE") + " STILL ONLY POINTED AT: " + b.lost.map((r) => nameOf(r.ref)).join(", ").slice(0, 60) + "." : ""));
+  } catch (err) { say("COULD NOT EXPORT: " + String(err.message || err).toUpperCase().slice(0, 60)); }
+}
+// the sounds of a bundle just opened, each into the places the project names it at
+let bundleIn = null;
+async function feedBundle(b) {
+  let n = 0, bad = 0;
+  for (const r of refsOf(b.model)) {
+    const bytes = r.ref.startsWith("proj:") ? b.sounds.get(r.ref.slice(5)) : null;
+    if (!bytes) continue;
+    try { const s = await decodeSound(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)); putSound(r.t, r.slot, s.data, nameOf(r.ref)); n++; } catch { bad++; }
+  }
+  say("OPENED WITH " + n + (n === 1 ? " SOUND" : " SOUNDS") + " FROM ITS OWN FOLDER." + (bad ? " " + bad + " COULD NOT BE READ." : ""));
+}
+// Unused sounds, let go. The engine empties the places nothing plays and its host deletes the stored files nothing
+// names; this page lets go of its own copies of them. A file the project only points at is never touched.
+function cleanSounds() {
+  const gone = unusedOf(model), stale = [...userSamples.values()].filter((q) => { const T = model.tracks[q.t]; return T.type === 0 || (T.type === 1 && q.slot > 0) || gone.some((r) => r.t === q.t && r.slot === q.slot); });
+  send("w_clean");
+  for (const q of stale) userSamples.delete(q.t + ":" + q.slot);
+  keepSamples(); dirty = true;
+  const n = Math.max(gone.length, stale.length);
+  say(n ? n + (n === 1 ? " SOUND THAT NOTHING PLAYED WAS LET GO." : " SOUNDS THAT NOTHING PLAYED WERE LET GO.") + (engine ? " THEIR STORED FILES ARE DELETED FROM THE PROJECT'S FOLDER ON " + engineName() + "." : "")
+    : "NOTHING TO CLEAN: EVERY SOUND THE PROJECT HOLDS IS PLAYED BY SOMETHING." + (engine ? " STORED FILES NOTHING NAMES WERE DELETED." : ""));
+}
+// Missing sounds, found again: sound files are chosen, and each goes into every place that misses a sound of its name.
+async function findSounds(files) {
+  const want = missingList();
+  let n = 0;
+  const left = new Set(want.map((r) => nameOf(r.ref)));
+  for (const f of files) {
+    const key = nameOf(f.name), places = want.filter((r) => nameOf(r.ref) === key);
+    if (!places.length) continue;
+    try { const s = await decodeSound(await f.arrayBuffer()); for (const r of places) { putSound(r.t, r.slot, s.data, key); n++; } left.delete(key); } catch {}
+  }
+  say(n ? "FOUND " + n + (n === 1 ? " SOUND." : " SOUNDS.") + (left.size ? " STILL MISSING: " + [...left].join(", ").slice(0, 70) + "." : " NOTHING IS MISSING NOW.")
+    : want.length ? "NONE OF THOSE FILES HAS THE NAME OF A MISSING SOUND. MISSING: " + [...left].join(", ").slice(0, 70) + "." : "NOTHING IS MISSING.");
 }
 function hand(blob, name) {                             // a file for the person to keep
   const a = document.createElement("a"), url = URL.createObjectURL(blob);
@@ -477,8 +545,13 @@ function fileMenu(x) {
       { label: "YES, START A NEW ONE", pick: () => { send("w_new"); node.port.postMessage({ fresh: true }); dropSamples(); select(0, 0); fixPitch = true; say("A NEW PROJECT"); } }, { label: "NO, KEEP IT", pick: () => {} }]) },
     { label: "THE DEMO PROJECT", tip: "The project this started with. This one is thrown away unless you saved it", pick: () => openMenu(x, 22, "THROW THIS PROJECT AWAY?", [
       { label: "YES, THE DEMO", pick: () => { send("w_demo"); node.port.postMessage({ fresh: true }); dropSamples(); select(0, 0); fixPitch = true; say("THE DEMO PROJECT"); } }, { label: "NO, KEEP IT", pick: () => {} }]) },
-    { label: "OPEN A PROJECT FILE", tip: "Open a project saved from here. It replaces this one", pick: () => projPicker.click() },
-    { label: "SAVE AS A FILE", tip: "Save the project as a file on this computer. Command S", pick: saveProject },
+    { label: "OPEN A PROJECT FILE", tip: "Open a project saved from here, or one exported with its sounds (a zip). It replaces this one", pick: () => projPicker.click() },
+    { label: "SAVE AS A FILE", tip: "Save the project as a file on this computer. It points at its sounds where they are; they are not in it. Command S", pick: saveProject },
+    { label: "EXPORT WITH ITS SOUNDS", tip: "The project as one folder, zipped, with every sound it plays copied inside: for another computer, or to keep", pick: () => node.port.postMessage({ save: "bundle" }) },
+    { label: "FIND MISSING SOUNDS" + (missingList().length ? "  " + missingList().length : ""), tip: missingList().length ? "Missing: " + [...new Set(missingList().map((r) => nameOf(r.ref)))].join(", ").slice(0, 90) + ". Choose their files, and each goes where a sound of its name is missing"
+      : "No sound is missing", pick: () => { if (missingList().length) findPicker.click(); else say("NOTHING IS MISSING."); } },
+    { label: "CLEAN OUT UNUSED SOUNDS", tip: "Let go of every sound the project holds that nothing plays. Sounds it only points at are not touched", pick: () => setTimeout(() => openMenu(x, 22, "LET GO OF UNUSED SOUNDS?", [
+      { label: "YES. THIS CANNOT BE UNDONE", tip: "Sounds stored with the project that nothing plays are deleted, and undo is emptied", pick: cleanSounds }, { label: "NO, KEEP THEM", pick: () => {} }]), 0) },
     { label: "EXPORT AS A WAV FILE", tip: "The song as a sound file: the arrangement, or eight bars of the session if the arrangement is empty", pick: () => node.port.postMessage({ save: "export" }) },
     { label: "LOAD A SOUND FILE", tip: "A sound file into the chosen sampler or pad", pick: () => picker.click() }]);
 }
@@ -577,16 +650,26 @@ function drawTop() {
 }
 // the project as a file: saved from the audio thread's copy, opened into it
 const projPicker = document.createElement("input");
-projPicker.type = "file"; projPicker.accept = ".json,application/json"; projPicker.style.display = "none";
+projPicker.type = "file"; projPicker.accept = ".json,.zip,application/json,application/zip"; projPicker.style.display = "none";
 document.body.appendChild(projPicker);
 function saveProject() { if (node) node.port.postMessage({ save: "file" }); }
 projPicker.addEventListener("change", async () => {
   const f = projPicker.files[0];
   projPicker.value = "";
   if (!f || !node) return;
-  const data = new Uint8Array(await f.arrayBuffer());
+  let data = new Uint8Array(await f.arrayBuffer());
+  bundleIn = null;
+  if (isZip(data)) {                                    // a project exported with its sounds: the folder, zipped
+    try { bundleIn = await unbundle(data); } catch { bundleIn = null; }
+    if (!bundleIn) { say("THAT ZIP HOLDS NO FEVERDREAM PROJECT. NOTHING WAS CHANGED."); return; }
+    data = bundleIn.text.slice();
+  }
   node.port.postMessage({ load: data, name: f.name, why: "file" }, [data.buffer]);
 });
+const findPicker = document.createElement("input");
+findPicker.type = "file"; findPicker.multiple = true; findPicker.accept = "audio/*,.wav,.aif,.aiff,.mp3,.flac,.ogg"; findPicker.style.display = "none";
+document.body.appendChild(findPicker);
+findPicker.addEventListener("change", () => { const fs = [...findPicker.files]; findPicker.value = ""; findSounds(fs); });
 
 // ---------------------------------------------------------------- the session: tracks, clips, scenes, mixer
 const HEAD = 14, NROW = 8, TABH = 12, STRIPH = 30, STAT = 14;
@@ -1692,7 +1775,7 @@ function drawRack(bx, by, t, cur, ox) {
     const x = bx + (l % 4) * PW, y = by + (3 - (l >> 2)) * PH, k = kit[l] || { src: 0, name: PADS[l] }, name = k.name || PADS[l], me = l === cur;
     const pos = L && T.clip === sel.c ? L[l * 8 + 4] - 1 : -1, sounding = (pos >= 0 && pos < 16 && S.rows[l * 16 + pos] > 0) || (me && now - trig < 90);
     const routed = (k.choke ? ", choke group " + k.choke : "") + (k.entry ? ", enters past " + (k.entry > 3 ? "every effect" : k.entry + (k.entry > 1 ? " effects" : " effect")) : "") + (k.sends ? ", with sends of its own" : "");
-    const over = hit(x, y, PW - 1, PH - 1, { tip: "Pad " + (l + 1) + ", " + noteName(36 + l) + ": " + name + ", a drum " + (k.src ? "synth" : "sampler") + routed + ". Press to hear it and choose it",
+    const over = hit(x, y, PW - 1, PH - 1, { tip: "Pad " + (l + 1) + ", " + noteName(36 + l) + ": " + name + ", a drum " + (k.src ? "synth" : "sampler") + (!k.src && missing(t, l) ? ". ITS SOUND IS MISSING, and a starter sound plays instead: load it again, or File > Find missing sounds" : "") + routed + ". Press to hear it and choose it",
       start: () => { lastPitch = 36 + l; send("w_padsel", t, l); trig = now; send("w_pad", t, 36 + l, 100); return 0; }, drag: () => {}, end: () => send("w_pad", t, 36 + l, 0) });
     padRects.push({ l, x: ox + x, y, w: PW - 1, h: PH - 1 });
     fillr(x, y, PW - 1, PH - 1, sounding ? INK : me ? c : fade(c, over ? 0.85 : 0.68));      // a pad: a block of the track's colour, bright when chosen, white as it sounds
@@ -1705,6 +1788,7 @@ function drawRack(bx, by, t, cur, ox) {
     if (k.choke) text(x + PW - 9, y + PH - 10, k.choke, PAPER);                                 // its choke group
     if (k.entry) rect(x + PW - 7, y + 3, 3, 3, PAPER);                                          // it does not take the whole chain
     if (k.sends) { rect(x + PW - 12, y + 3, 3, 3, PAPER); rect(x + PW - 11, y + 4, 1, 1, c); }  // it sends by itself
+    if (!k.src && missing(t, l)) { fillr(x + PW - 11, y + PH - 11, 9, 9, REC); text(x + PW - 9, y + PH - 10, "?", INK); }      // its sound is missing: a starter sound stands in
     if (carry && drag && drag.moved && (carry.kind === "drum synth" || carry.kind === "sample") && over) box(x - 1, y - 1, PW + 1, PH + 1, INK);
   }
   text(bx, by + 4 * PH + 3, "DROP A SOUND ON A PAD", DIM);
@@ -2348,13 +2432,24 @@ const picker = document.createElement("input");
 picker.type = "file"; picker.accept = "audio/*,.wav,.aif,.aiff,.mp3,.flac,.ogg"; picker.style.display = "none";
 document.body.appendChild(picker);
 const say = (text) => { flash = { text, until: now + 4000 }; };
+// a sound file's bytes as the engine takes them: one channel, at most a minute
+async function decodeSound(arrayBuffer) {
+  const buf = await ac.decodeAudioData(arrayBuffer), n = Math.min(buf.length, 44100 * 60), data = new Float32Array(n);
+  for (let c = 0; c < buf.numberOfChannels; c++) { const d = buf.getChannelData(c); for (let i = 0; i < n; i++) data[i] += d[i] / buf.numberOfChannels; }
+  return { data, length: buf.length };
+}
+// a sound into a place: this page keeps its copy, and the engine is sent it
+function putSound(t, slot, data, name) {
+  userSamples.set(t + ":" + slot, { t, slot, name, data: data.slice() });
+  keepSamples(); dirty = true;
+  send("w_sample", t, slot, data, name);
+}
 async function loadFile(file) {
   if (!S || !file) return;
   const T = tr(sel.t);
   if (T.type === 0) { say("CHOOSE A SAMPLER OR KIT TRACK FIRST: " + (names[sel.t] || "") + " IS A SYNTH."); return; }
   try {
-    const buf = await ac.decodeAudioData(await file.arrayBuffer()), n = Math.min(buf.length, 44100 * 60), data = new Float32Array(n);
-    for (let c = 0; c < buf.numberOfChannels; c++) { const d = buf.getChannelData(c); for (let i = 0; i < n; i++) data[i] += d[i] / buf.numberOfChannels; }
+    const buf = await decodeSound(await file.arrayBuffer()), n = buf.data.length, data = buf.data;
     if (T.type === 3) {                                // an audio track: into the chosen clip, which is made as long as the sound
       const t = sel.t, c = sel.c, at = audioPlace(t, c), nm2 = file.name.replace(/\.[^.]+$/, "").toUpperCase().replace(/[^ -~]/g, "").slice(0, 23), steps = fitSteps(n / 44100);
       if (at < 0) { say((names[t] || "") + " HOLDS SIXTEEN SOUNDS, WHICH IS ALL IT CAN. EMPTY A CLIP FIRST."); return; }

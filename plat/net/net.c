@@ -136,6 +136,7 @@ static const char *type_of(const char *path)
     if (!strcmp(e, ".html")) return "text/html; charset=utf-8";
     if (!strcmp(e, ".js") || !strcmp(e, ".mjs")) return "text/javascript; charset=utf-8";
     if (!strcmp(e, ".wasm")) return "application/wasm";
+    if (!strcasecmp(e, ".wav")) return "audio/wav";
     if (!strcmp(e, ".json")) return "application/json";
     if (!strcmp(e, ".css")) return "text/css";
     if (!strcmp(e, ".png")) return "image/png";
@@ -211,7 +212,13 @@ static void http(int i)
         reply(c, "400 Bad Request", "text/plain", "no\n", 3);
         return;
     }
-    snprintf(full, sizeof full, "%s%s", g_www, !strcmp(path, "/") ? "/index.html" : path);
+    if (!strncmp(path, "/sound/", 7)) {                 /* not of the folder served: a file the host itself names */
+        if (!g_cb.file || !g_cb.file(path, full, sizeof full)) {
+            reply(c, "404 Not Found", "text/plain", "not here\n", 9);
+            return;
+        }
+    } else
+        snprintf(full, sizeof full, "%s%s", g_www, !strcmp(path, "/") ? "/index.html" : path);
     {
         struct stat st;
         FILE *f = stat(full, &st) == 0 && S_ISREG(st.st_mode) && st.st_size < 32 * 1024 * 1024 ? fopen(full, "rb") : 0;
