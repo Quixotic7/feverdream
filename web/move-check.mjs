@@ -14,6 +14,7 @@ import { applyDelta, canon, fromSnapshot } from "./js/model.js";
 import { RemotePort } from "./js/remote.js";
 import { catalogFrom, find } from "./js/devices.js";
 import { bundle, fileFor, refsOf, unbundle, wavRead } from "./js/bundle.js";
+import { kitOf, presetOf } from "./js/library.js";
 const HOST = (process.env.MOVE_HOST || "move.local") + ":7730";
 const utf8 = new TextDecoder(), sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const until = async (f, ms = 6000) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { if (f()) return true; await sleep(30); } return false; };
@@ -277,6 +278,42 @@ ok("the audio thread's time on the server's jobs stays far inside a block, and n
   await sleep(4000);
   const sc = state();
   ok("none of that made a transfer late", +sc.late - late0 <= 1 && +sc.cross < 1500, (+sc.late - late0) + " late; the longest before any one block since it started: " + sc.cross + " microseconds");
+}
+// presets and kits on the unit (docs/M0-AUDIT.md 28): their text made here by the page's own code (web/js/library.js),
+// put into the Move's project by a command. It comes after the sounds: the kit's pad 12 plays the sound stored above.
+{
+  const src = (t) => find(B.model.tracks[t].devices, "src"), rack = (t) => B.model.tracks[t].devices.filter((d) => d.role === "pad" || d.role === "strip" || d.role === "ins").map(({ id, ...d }) => d);
+  B.send("w_scene", 1);
+  await until(() => B.tele.state[0] === 1);
+  await sleep(1500);
+  const pluck = B.cat.engines.find((e) => e.name === "PLUCK");
+  B.send("w_engine", 1, pluck.kind, 3);                 // the bass a PLUCK, so the preset is of another synth than track 3 holds (the checks above left both on SUB)
+  await until(() => src(1).type === pluck.type);
+  const late0 = +state().late, p = presetOf(B.model, 1, -1, B.cat, "move bass"), was = src(2);
+  B.send("w_presetload", 2, -1, p.text);
+  const took = await until(() => src(2).type === src(1).type && canon(src(2).p) === canon(src(1).p));
+  ok("a synth's preset, sent from here, makes another track on the Move that synth with those values", took && src(2).type !== was.type && src(2).id !== was.id,
+    p.name + ", for " + p.device + ": track 3 held " + B.cat.byType.get(was.type).name + " and holds " + B.cat.byType.get(src(2).type).name + " with the bass's " + Object.keys(src(2).p).length + " values");
+  B.send("w_undo", 0);
+  ok("and one undo on the Move puts back the synth it had, the same device", await until(() => src(2).type === was.type && src(2).id === was.id && canon(src(2).p) === canon(was.p)), "track 3 holds " + B.cat.byType.get(src(2).type).name + " again");
+  const nr = B.refused.length;
+  B.send("w_presetload", 2, -1, JSON.stringify({ "feverdream-preset": 1, name: "X", device: { type: 1000, uid: "nobody.elsewhere", p: {} } }));
+  ok("a preset for a device the Move does not have is refused by its name", await until(() => B.refused.length > nr) && /nobody\.elsewhere/.test(B.refused[B.refused.length - 1]), B.refused[B.refused.length - 1]);
+  // a kit: the first track's rack, with one pad pointed at a file that is not there
+  const k = kitOf(B.model, 0, "move kit"), kit = JSON.parse(k.text), gone = "/data/UserData/feverdream/nowhere/gone.wav";
+  kit.devices.find((d) => d.role === "pad" && d.at === 3).path = gone;
+  B.send("w_tracktype", 6, 2);
+  await until(() => B.model.tracks[6].type === 2);
+  B.send("w_kitload", 6, JSON.stringify(kit));
+  const want = canon(rack(0).map((d) => d.role === "pad" && d.at === 3 ? { ...d, path: gone } : d)), same = await until(() => canon(rack(6)) === want, 10000);
+  await until(() => (B.tele.state[16 + 6 * 20 + 19] | 0) === 1 << 3, 6000);
+  const miss = B.tele.state[16 + 6 * 20 + 19] | 0, r = await fetch("http://" + HOST + "/sound/6/11"), w = r.ok ? wavRead(new Uint8Array(await r.arrayBuffer())) : null;
+  ok("a kit, sent from here, makes another kit track on the Move that rack", same && k.refs.some((q) => q.slot === 11 && q.ref.startsWith("proj:KEEPME-")), rack(6).length + " devices as the first track's; the kit names " + k.refs.map((q) => q.ref).join(", "));
+  ok("the Move finds the kit's stored sound by itself, sample for sample, and marks the pad whose file is not there", miss === 1 << 3 && !!w && w.data.length === KEEP.length && w.data.every((v, i) => v === KEEP[i]),
+    "missing bits on the new kit " + miss.toString(2) + "; pad 12 hands back " + (w ? w.data.length : 0) + " frames");
+  await sleep(4000);
+  const s1 = state();
+  ok("none of that made a transfer late while the scene played", +s1.late - late0 <= 1 && +s1.voices > 0, (+s1.late - late0) + " late; voices " + s1.voices + "; the engine's longest block since it started: " + s1.blk + " microseconds");
 }
 B.send("w_scene", 1);
 await until(() => B.tele.state[0] === 1);

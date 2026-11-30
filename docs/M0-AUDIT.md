@@ -1875,11 +1875,28 @@ Neither belongs to a project. They are the person's own.
   with its values. Each was said in the status line. No error in the console. The naming box, drawn in the lower
   part, was hidden behind it: fixed (the same fault hid NAME THE CLIP in the arrangement).
 
+**Checked on the Move** (30 November 2026; silent, nobody at the unit; only its own software was running before,
+and it is running again; its project put back, byte for byte, and the test sounds and both examples taken off)
+
+- `make move-check`: 38 checks, none failing. Six are new, their text made on the desk by the page's own code and
+  sent to the unit while a scene played:
+  - A PLUCK preset made track 3, which held SUB, a PLUCK with the same ten values, as another device. One undo
+    put the SUB back, the same device.
+  - A preset for a device the Move does not have was refused by its name.
+  - A kit made of the first track's rack made another track that rack: 32 devices the same.
+  - **The Move found the kit's stored sound by itself**: the pad that names a sound in the project's folder
+    handed it back sample for sample, with nothing sent from the desk. A pad pointed at a file that is not there
+    was marked missing, and only that one.
+  - **Nothing was late** through any of it. The engine's longest block was 1343 microseconds of 2902. The one
+    late transfer counted in the whole run is the start-up gap of section 23.
+- The first run of these failed one check, and the fault was the check's: both tracks already held SUB, so the
+  preset rightly kept the device and there was no swap to see. The check now makes the source another synth.
+
 **Not checked**
 
 - **By ear.** Nothing here makes sound of its own, but nobody has listened.
-- **The Move.** Its engine has the two commands (the same code the desk checks ran), but they have not been sent
-  to the unit. Not installed there yet.
+- On the Move, a kit whose sound only a page holds: there the page must hand the sound over, and that path was
+  run only against the page's own engine in Node.
 - A kit with a sound file of the person's own, in a real browser: choosing a file cannot be done from the
   checking browser. The parts are checked in Node.
 - EXPORT YOUR PRESETS AND KITS and TAKE IN clicked in a real browser: the first downloads a file.
