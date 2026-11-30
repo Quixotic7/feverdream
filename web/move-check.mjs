@@ -13,10 +13,14 @@ import { command } from "./js/cmds.js";
 import { applyDelta, canon, fromSnapshot } from "./js/model.js";
 import { RemotePort } from "./js/remote.js";
 import { catalogFrom, find } from "./js/devices.js";
+import { bundle, fileFor, refsOf, unbundle, wavRead } from "./js/bundle.js";
 const HOST = (process.env.MOVE_HOST || "move.local") + ":7730";
 const utf8 = new TextDecoder(), sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const until = async (f, ms = 6000) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { if (f()) return true; await sleep(30); } return false; };
 const state = () => { const s = execFileSync("ssh", ["-o", "BatchMode=yes", "-o", "ConnectTimeout=8", "-o", "LogLevel=ERROR", "ableton@move.local", "cat /dev/shm/fd-state"]).toString(); return Object.fromEntries(s.trim().split(" ").map((p) => p.split("="))); };
+const sh = (cmd) => execFileSync("ssh", ["-o", "BatchMode=yes", "-o", "ConnectTimeout=8", "-o", "LogLevel=ERROR", "ableton@move.local", cmd]).toString();
+const FOLDER = "/data/UserData/feverdream/projects/default", stored = () => sh("ls " + FOLDER + "/sounds").trim().split(/\s+/).filter(Boolean);
+const KEEP = new Float32Array(26000); for (let i = 0; i < KEEP.length; i++) KEEP[i] = 0.25 * Math.sin(2 * Math.PI * 330 * i / 44100);
 let failed = 0;
 const ok = (name, pass, detail = "") => { console.log((pass ? "ok   " : "FAIL ") + name + (detail ? "  " + detail : "")); if (!pass) failed++; };
 function client() {
@@ -32,6 +36,21 @@ function client() {
   c.send = (f, ...a) => { const m = command(f, a, { lock: { c: 0, step: -1 } }); const { t, c: cc, dv, pad, a: ka, b, d, v } = m.k; c.port.postMessage({ name: m.name, k: { t, c: cc, dv, pad, a: ka, b, d, v }, blob: m.blob, flags: 1 }); };
   c.close = () => { c.port.ws.onclose = null; c.port.ws.close(); };
   return c;
+}
+if (process.argv[2] === "again") {                      // after Feverdream was stopped and started again on the unit: is the stored sound still found?
+  const R = client();
+  await until(() => R.model && R.tele && R.cat);
+  const pad = find(R.model.tracks[0].devices, "pad", 11), want = "proj:" + fileFor("KEEPME", KEEP);
+  R.send("w_padsel", 0, 11); R.port.postMessage({ sel: { t: 0, c: 0 } });
+  await until(() => R.model.tracks[0].pad === 11); await sleep(500);
+  const wv = R.tele.wave, frames = wv[0] | wv[1] << 8 | wv[2] << 16 | wv[3] << 24, miss = R.tele.state[16 + 19];
+  ok("started again, the Move reads the project from its folder and finds the sound stored in it", pad.path === want && frames === KEEP.length && (miss & 1 << 11) === 0 && stored().includes(want.slice(5)),
+    "pad 12 holds " + pad.path + ", " + frames + " frames; missing bits on the kit " + miss.toString(2) + "; the project is " + sh("ls -l " + FOLDER + "/project.json").trim().split(/\s+/).slice(4, 5) + " bytes in its folder");
+  const au = R.model.tracks[7];
+  ok("and the audio track's sound, sent up before, is there too", au.type === 3 && (au.sounds[0] || "").startsWith("proj:TONE-") && (R.tele.state[16 + 7 * 20 + 19] & 1) === 0, "place 1 holds " + au.sounds[0]);
+  R.close();
+  console.log(failed ? failed + " FAILED" : "all passed");
+  process.exit(failed ? 1 : 0);
 }
 const s0 = state();
 const A = client();
@@ -73,7 +92,7 @@ ok("with the page closed the Move plays on, and a new page is shown where it has
 const lateBefore = +state().late, tl0 = Date.now();
 const pcm = new Float32Array(60000); for (let i = 0; i < pcm.length; i++) pcm[i] = Math.sin(i * 0.05) * 0.5;
 B.send("w_sample", 0, 7, pcm, "LONG TONE");
-const up = await until(() => find(B.model.tracks[0].devices, "pad", 7).path === "page:LONG TONE", 15000);
+const up = await until(() => find(B.model.tracks[0].devices, "pad", 7).path.startsWith("proj:LONG_TONE-"), 15000);      // stored in the project's folder: it has no source on the unit
 const secs = +(process.argv[2] || 60);
 await sleep(secs * 1000);
 const sl = state(), took = (Date.now() - tl0) / 1000;
@@ -101,7 +120,7 @@ ok("the audio thread's time on the server's jobs stays far inside a block, and n
   const kind = await until(() => B.model.tracks[7].type === 3 && !!find(B.model.tracks[7].devices, "src") && name(find(B.model.tracks[7].devices, "src")) === "LOOP" && !find(B.model.tracks[7].devices, "seq"));
   const tone = new Float32Array(88200); for (let i = 0; i < tone.length; i++) tone[i] = 0.25 * Math.sin(2 * Math.PI * 441 * i / 44100);
   B.send("w_sample", 7, 0, tone, "TONE");
-  const up2 = await until(() => (B.model.tracks[7].sounds || [])[0] === "page:TONE", 15000);
+  const up2 = await until(() => ((B.model.tracks[7].sounds || [])[0] || "").startsWith("proj:TONE-"), 15000);
   const loop = find(B.model.tracks[7].devices, "src"), gate = B.cat.effects.find((e) => e.name === "GATE");
   B.send("w_audioclip", 7, 0, 0, 0, 0); B.send("w_cliplen", 7, 0, 16);
   B.port.postMessage({ name: "PARAM_SET", k: { t: 7, c: -1, dv: -1, pad: -1, a: 0, b: -1, d: loop.id, v: 1 }, flags: 1 });      // SLICE
@@ -121,6 +140,36 @@ ok("the audio thread's time on the server's jobs stays far inside a block, and n
   await sleep(8000);
   const sb = state();
   ok("no transfer is late while the audio track plays, and the server's jobs stay inside a block", +sb.late - late0 <= 1 && +sb.cross < 1500, (+sb.late - late0) + " late; the longest before any one block since it started: " + sb.cross + " microseconds");
+}
+// a project's sounds on the unit: stored in the project's folder, handed out for an export, cleaned
+{
+  const want = fileFor("KEEPME", KEEP), pad = (i) => find(B.model.tracks[0].devices, "pad", i).path, late0 = +state().late;
+  B.send("w_sample", 0, 11, KEEP, "KEEPME");
+  const up3 = await until(() => pad(11) === "proj:" + want, 15000), size = up3 ? +sh("ls -l " + FOLDER + "/sounds/" + want).trim().split(/\s+/)[4] : 0;
+  ok("a sound sent up is stored in the project's folder on the Move, under the name the page's own code gives it", up3 && size === 44 + 4 * KEEP.length && pad(7).startsWith("proj:LONG_TONE-") && (B.model.tracks[7].sounds[0] || "").startsWith("proj:TONE-"),
+    "pad 12 holds " + pad(11) + ", " + size + " bytes on the unit; sounds/ holds " + stored().join(", "));
+  const r = await fetch("http://" + HOST + "/sound/0/11"), body = new Uint8Array(await r.arrayBuffer()), w = r.ok ? wavRead(body) : null, no = (await fetch("http://" + HOST + "/sound/0/0")).status;
+  ok("the Move hands the stored sound back, sample for sample, and refuses a starter sound", r.status === 200 && !!w && w.data.length === KEEP.length && w.data.every((v, i) => v === KEEP[i]) && no === 404, "a stored sound " + r.status + ", a starter sound " + no);
+  const n0 = got2.length; B.port.postMessage({ save: "file" });
+  await until(() => got2.length > n0, 8000);
+  const text = utf8.decode(got2[got2.length - 1].project), have = new Map();
+  for (const q of refsOf(JSON.parse(text))) { const res = await fetch("http://" + HOST + "/sound/" + q.t + "/" + q.slot); if (res.ok) have.set(q.t + ":" + q.slot, { file: q.ref.slice(5), bytes: new Uint8Array(await res.arrayBuffer()) }); }
+  const bz = bundle(text, have, "from-the-move"), un = await unbundle(bz.zip);
+  ok("the project is exported from the Move as one folder with every sound it plays inside", bz.kept >= 3 && bz.lost.length === 0 && un.sounds.has(want) && un.sounds.size >= 3, bz.kept + " sounds, none left out; the zip is " + Math.round(bz.zip.length / 1024) + " KB: " + [...un.sounds.keys()].join(", "));
+  const DROP = KEEP.map((v) => -v), dropFile = fileFor("DROPME", DROP);
+  B.send("w_sample", 0, 12, DROP, "DROPME");
+  await until(() => pad(12) === "proj:" + dropFile, 15000);
+  B.send("w_builtin", 0, 12, 12);
+  await until(() => pad(12).startsWith("builtin:"));
+  const before = stored();
+  B.send("w_clean");
+  await sleep(1500);
+  const after = stored();
+  ok("cleaning on the Move deletes the stored sound nothing names, and keeps the ones that are named", before.includes(dropFile) && !after.includes(dropFile) && after.includes(want) && after.length === before.length - 1,
+    "sounds/ held " + before.length + " files, then " + after.length);
+  await sleep(4000);
+  const sc = state();
+  ok("none of that made a transfer late", +sc.late - late0 <= 1 && +sc.cross < 1500, (+sc.late - late0) + " late; the longest before any one block since it started: " + sc.cross + " microseconds");
 }
 B.send("w_scene", 1);
 await until(() => B.tele.state[0] === 1);

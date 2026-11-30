@@ -1287,10 +1287,25 @@ project's text alone, pointing at its sounds.
   in words; the right one gave "FOUND 1 SOUND. NOTHING IS MISSING NOW."; a zip of the project's folder opened
   with "OPENED WITH 1 SOUND FROM ITS OWN FOLDER." No error in the console.
 
+**Checked on the Move** (30 November 2026 by the Move's clock; silent, nobody at the unit; only its own software
+was running before, and it is running again)
+
+- `make move-check`: 21 checks, none failing, run twice. The five new ones: a sound sent up from a page is stored
+  in `projects/default/sounds/` on the unit under the name the page's own code gives it (104044 bytes for 26000
+  frames); the Move hands it back sample for sample and refuses a starter sound; the project is exported from the
+  Move with the page's bundle code as one folder with all three of its sounds inside (696 KB); cleaning deletes
+  the one stored file nothing names and keeps the three that are named; no transfer was late through any of it.
+- **Stopped and started again**, Feverdream read the project from its folder and found both stored sounds: the
+  kit pad's (26000 frames, not missing) and the audio track's.
+- **No late transfer** in 148 seconds; the longest the audio thread spent on the server's jobs before one block
+  was 1137 microseconds, a whole project replaced, as before.
+- The first run read the project from the old single file, as meant, and left that file as it was (the same
+  bytes before and after).
+- Afterwards the three test sounds were taken out of the folder and the owner's own project copied into
+  `projects/default/project.json`, so the folder now holds their project and no sounds.
+
 **Not checked**
 
-- **On the Move.** It compiles for it. It has not run there: the first run would read the project from the old
-  place and begin saving into the new folder.
 - **The export and the clean clicked in a real browser.** Their code is checked through Node; I did not press
   EXPORT in the pane, because that downloads a file, nor CLEAN.
 - **By ear.**
