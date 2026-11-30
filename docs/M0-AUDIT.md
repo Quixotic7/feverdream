@@ -2740,3 +2740,64 @@ values and it asked for the fifth. It went with SEND 3.
 - Pictures for the delay's, the reverb's and the master's values: plain bars still.
 - More than one effect on a return, which would be the engine's to add first.
 
+## 39. M6, fourth part: the sequencers and the tools on the Move (1 December 2026)
+
+Stage 4 of `docs/M6-PLAN.md`. The engine has had three sequencers and six step tools since section 15; the Move
+knew STEP only, and no tools.
+
+![The sequencers and the tools](img/m6-seqs.png)
+
+**Swapping the sequencer.** At the chain, Shift + a press on SEQ lists the sequencers the track can have, opened
+on the one it has: STEP and TUMBLE, and on a kit LANES between them. A press swaps it (`SEQ_TYPE`); Undo brings
+the old one back. The clip keeps what each sequencer plays of it, so nothing is lost by swapping. SEQ's box on
+the belt is the sequencer's own: steps, rows of different lengths, or a five-sided thing with notes in it.
+
+**LANES** is what a kit has from the start, which the Move had not been told: its box said `SEQ`. It says
+`LANES` now, and inside it, after TRIG and CLIP, is a page LANE: the length (1 to 64 steps), speed and
+direction of the chosen pad's lane, each beginning at `CLIP`, which is "as the clip has it". The steps past a
+lane's own end are dark and have no job.
+
+**TUMBLE**, as proposed in the plan and agreed:
+
+- A pad played is a note dropped into the polygon, and sounds as it is played. The polygon holds twelve; the
+  thirteenth is refused as `THE POLYGON` / `IS FULL`. A note dropped into a stopped track starts its clip, as a
+  step put in does.
+- Delete + a pad takes that pitch's notes out.
+- The sixteen steps are dark and have no job (R3), and no steps row is drawn.
+- With the wheel on it the screen is the polygon: turning, its notes moving, while the clock runs; standing
+  still with its notes in rows when it does not. Its four values are on the knobs: SIDES, SPIN, GRAVITY, BOUNCE.
+- A touch of the wheel says how many notes are in it, or that it is empty and how to fill it.
+
+**Tools** are on Shift + Step 13, whose printed star lights with Shift, as a belt (`DESIGN.md` 3.5): EUCLID,
+ROTATE, SHIFT, REVERSE, INVERT, DENSITY, a picture each. The wheel chooses; knob 1 is how much, lit where the
+tool has a how much and dark where it has none; a press does it, once, and the belt stays for another press;
+Back leaves. Each is one step for Undo, under the tool's name. On a kit a tool works on the chosen pad's row.
+On another track ROTATE, SHIFT, REVERSE and thinning work on every note, and EUCLID and INVERT, which need
+one row, take the note played last. Under TUMBLE they say `TOOLS WORK` / `ON STEPS`.
+
+**How.** `SEQ_TYPE`, `LANE_SET`, `TUMBLE`, `STEP_TOOL` and `PARAM_SET` by a device's id are the commands a
+page sends; nothing was added to the engine. A lane's three values are no device's, so the page LANE is
+described in `core/ctl.c`.
+
+**Checked on the desk** (`make check`: 356 checks, none failing; the recorded sound unchanged)
+
+- `tests/seqs.txt`, 35 checks and 10 screens, all looked at: the Tools belt with knob 1 lit and knob 2 dark;
+  EUCLID spreading four hits on a kit's row; ROTATE by three after its knob; REVERSE with knob 1 dark; Undo
+  naming the tool; the list of sequencers on a kit; the LANE page, a lane six steps long, the seventh step's
+  light off and its press doing nothing; a synth swapped to TUMBLE; three notes dropped in by pads; a step
+  doing nothing; SIDES turned; the polygon turning and sounding; a pitch taken out with Delete; its page; and
+  the tools refusing under TUMBLE.
+
+**Not checked**
+
+- **On the Move.** Not installed. `make move-check` has one new check for it (56 in all).
+- **By ear, and by a hand.** In particular whether a pad always dropping a note is right in play: there is no
+  way to try a note under TUMBLE without putting it in.
+
+**Not done**
+
+- `DESIGN.md`'s other tools (transpose, randomize, humanize, regrid, locks to automation, Bounce) and its other
+  generators (Turing, Chords, Random Walk): the engine does not have them. Capture of what a generator played.
+- A lane's hits spread evenly from the LANE page; EUCLID on the Tools belt does it for the chosen pad's row.
+- TUMBLE's four values have plain bars for pictures.
+

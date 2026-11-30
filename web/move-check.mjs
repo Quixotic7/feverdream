@@ -468,6 +468,23 @@ ok("the audio thread's time on the server's jobs stays far inside a block, and n
     ok("a return's value turned on the Move, from Session Mode's belt, reaches a page as the project's own", there && moved && back && B.snaps === snaps && B.deltas >= d3 + 2 && state().lateblk === lb && state().mode === "note",
       "in Session Mode, six clicks past CLIP is RETURN A; its second knob took the value from " + f0.toFixed(3) + " to " + f1.toFixed(3) + " and back to " + fb().toFixed(3) + "; " + (B.deltas - d3) + " small changes came and no whole project; no late transfer");
   }
+  // ---- the sequencers (docs/M0-AUDIT.md 39): swapped for TUMBLE with the unit's own wheel, a note dropped in with a pad, and both taken back
+  {
+    const seqOf = () => (B.model.tracks[t].devices.find((q) => q.role === "seq") || {}).type, s0 = seqOf(), kit = B.model.tracks[t].type === 2;
+    const balls = () => { const q = B.model.tracks[t].clips.find((x) => x.i === +state().clip); return q && q.tum ? q.tum.length - 1 : 0; };
+    const lb = state().lateblk, d4 = B.deltas;
+    const list = ["cc 49 127", "cc 3 127", "cc 3 0", "cc 49 0"];       // Shift + a press on SEQ: the sequencers
+    press(...Array(8).fill("cc 14 127"), ...list, "cc 14 2", "cc 3 127", "cc 3 0");    // the wheel to SEQ; the list; down to its last, TUMBLE; a press
+    const tumbling = await until(() => seqOf() === 3, 4000);
+    press("note 68 100", "note 68 0");                  // the first pad: a note dropped into the polygon
+    const dropped = await until(() => balls() === 1, 4000);
+    press("cc 119 127", "note 68 100", "note 68 0", "cc 119 0");       // Delete + that pad: out again
+    const out = await until(() => balls() === 0, 4000);
+    press(...list, "cc 14 127", "cc 14 127", ...(s0 === 2 ? ["cc 14 1"] : []), "cc 3 127", "cc 3 0", "cc 14 1");   // the list again; the one it had; a press; the wheel back on the sound
+    const back = await until(() => seqOf() === s0, 4000);
+    ok("the sequencer is swapped for TUMBLE on the Move itself, a pad drops a note into it, and both are taken back", (s0 === 1 || s0 === 2) && tumbling && dropped && out && back && B.snaps === snaps && state().lateblk === lb,
+      "track " + (t + 1) + (kit ? ", a kit," : "") + " had sequencer type " + s0 + "; Shift and a press, the wheel, a press: type 3 (TUMBLE); a pad: 1 note in the polygon; Delete and the pad: none; the list again: type " + seqOf() + "; " + (B.deltas - d4) + " small changes, no whole project, no late transfer");
+  }
   // ---- the words are spoken (docs/M0-AUDIT.md 34): Schwung's speech program, started by Feverdream, asked and mixed in. A silent test stays silent
   const log = sh("cat /data/UserData/schwung/feverdream-host.log"), v0 = state(), speech0 = B.model.speech | 0;
   ok("the Move starts Schwung's speech program, and it answers with the player's own settings", +v0.voice === 1 && /voice: .*schwung-tts started/.test(log) && /voice: ready: /.test(log),

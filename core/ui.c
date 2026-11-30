@@ -94,7 +94,7 @@ static void steps_row(gfx *s, int y)
         const int on = c_step_on(t, c, st), locks = m_step_locks(c, st);
         if (i % 4 == 0)
             g_hl(s, x + 1, y + 9, 5, 1);
-        if (m_dead(c, st))
+        if (c_step_dead(t, c, st))
             continue;
         if (!on && !locks && g->func == FN_NONE) {
             if (st >= a && st < a + c->len)
@@ -365,6 +365,59 @@ static void ic_plug(gfx *s, int x, int y)               /* a device made outside
     g_vl(s, x + 7, y + 2, 4, 1), g_vl(s, x + 10, y + 2, 4, 1), g_vl(s, x + 8, y + 14, 3, 1), g_vl(s, x + 9, y + 14, 3, 1);
 }
 
+/* the other two sequencers' boxes, and the tools' */
+static void ic_lanes(gfx *s, int x, int y)              /* rows of steps, each as long as it likes */
+{
+    static const int8_t LEN[4] = { 16, 9, 13, 6 };
+    int r, c;
+    for (r = 0; r < 4; r++)
+        for (c = 0; c * 4 < LEN[r]; c++)
+            g_fill(s, x + 1 + c * 4, y + 1 + r * 4, 3, 3, 1);
+}
+static void ic_tumble(gfx *s, int x, int y)             /* a five-sided thing with notes loose in it */
+{
+    const int p[] = { x + 9, y, x + 17, y + 6, x + 14, y + 16, x + 4, y + 16, x + 1, y + 6, x + 9, y };
+    poly(s, p, 6);
+    g_fill(s, x + 7, y + 6, 2, 2, 1), g_fill(s, x + 11, y + 10, 2, 2, 1), g_fill(s, x + 6, y + 12, 2, 2, 1);
+}
+static void ic_euclid(gfx *s, int x, int y)             /* hits spread evenly round a circle */
+{
+    g_circ(s, x + 9, y + 9, 7, 1);
+    g_fill(s, x + 8, y + 1, 3, 3, 1), g_fill(s, x + 14, y + 6, 3, 3, 1), g_fill(s, x + 12, y + 13, 3, 3, 1), g_fill(s, x + 4, y + 13, 3, 3, 1), g_fill(s, x + 1, y + 6, 3, 3, 1);
+}
+static void ic_rotate(gfx *s, int x, int y)             /* round, and in again at the other end */
+{
+    const int p[] = { x + 14, y + 5, x + 9, y + 2, x + 4, y + 5, x + 2, y + 10, x + 5, y + 15, x + 11, y + 16, x + 15, y + 12 };
+    poly(s, p, 7);
+    g_line(s, x + 15, y + 12, x + 11, y + 11, 1), g_line(s, x + 15, y + 12, x + 16, y + 8, 1);
+}
+static void ic_shift(gfx *s, int x, int y)              /* steps, and the way they are pushed */
+{
+    g_fill(s, x + 1, y + 11, 4, 5, 1), g_fill(s, x + 7, y + 11, 4, 5, 1), g_rect(s, x + 13, y + 11, 4, 5, 1);
+    g_hl(s, x + 2, y + 5, 13, 1), g_line(s, x + 11, y + 2, x + 15, y + 5, 1), g_line(s, x + 11, y + 8, x + 15, y + 5, 1);
+}
+static void ic_reverse(gfx *s, int x, int y)            /* played from the other end */
+{
+    g_fill(s, x + 1, y + 11, 4, 5, 1), g_rect(s, x + 7, y + 11, 4, 5, 1), g_fill(s, x + 13, y + 11, 4, 5, 1);
+    g_hl(s, x + 2, y + 5, 13, 1), g_line(s, x + 6, y + 2, x + 2, y + 5, 1), g_line(s, x + 6, y + 8, x + 2, y + 5, 1);
+}
+static void ic_invert(gfx *s, int x, int y)             /* what was on is off, what was off is on */
+{
+    int c;
+    for (c = 0; c < 4; c++) {
+        if (c & 1) g_rect(s, x + 1 + c * 4, y + 3, 3, 4, 1), g_fill(s, x + 1 + c * 4, y + 11, 3, 4, 1);
+        else g_fill(s, x + 1 + c * 4, y + 3, 3, 4, 1), g_rect(s, x + 1 + c * 4, y + 11, 3, 4, 1);
+    }
+}
+static void ic_density(gfx *s, int x, int y)            /* many, thinning to few */
+{
+    static const int8_t N[5] = { 5, 4, 3, 2, 1 };
+    int c, r;
+    for (c = 0; c < 5; c++)
+        for (r = 0; r < N[c]; r++)
+            g_fill(s, x + 1 + c * 3 + (c > 2 ? c - 2 : 0), y + 14 - r * 3, 2, 2, 1);
+}
+
 typedef void (*icon_fn)(gfx *, int, int);
 
 static icon_fn chain_icon(int t, int dv)
@@ -375,7 +428,7 @@ static icon_fn chain_icon(int t, int dv)
         return P.t[t].ins[slot] < IN_N ? FX[P.t[t].ins[slot]] : ic_plug;
     switch (dv) {
     case DV_PADS: return ic_pads;
-    case DV_SEQ: return ic_seq;
+    case DV_SEQ: return c_tumbling(t) ? ic_tumble : P.t[t].seq == SQ_LANES && P.t[t].type == TY_KIT ? ic_lanes : ic_seq;
     case DV_SOUND: return P.t[t].type == TY_SYNTH ? ic_synth : P.t[t].type == TY_KIT ? ic_kit : ic_sampler;
     case DV_ADD: return ic_add;
     default: return ic_mix;
@@ -862,6 +915,27 @@ static void draw_front(gfx *s)                          /* the sampler's front i
     corner(s);
 }
 
+/* TUMBLE (7.6): the polygon as it turns, and the notes in it. One that has just struck a wall is drawn larger. With
+ * the clock stopped the polygon stands still and its notes lie in rows, so that how many there are can be counted */
+static void draw_tumbler(gfx *s, int cx, int cy, int r)
+{
+    const int t = C.trk, raw = (int)lroundf(P.t[t].seqp[TB_SIDES]), sides = raw < 3 ? 3 : raw > 8 ? 8 : raw;
+    const fd_clip *c = c_clip();
+    const float *v = q_tumble(t);
+    const int live = v[1] > 0;
+    const float a0 = live ? v[0] : -1.5708f;
+    int i;
+    for (i = 0; i < sides; i++) {
+        const float a = a0 + (float)i * 6.2832f / (float)sides, b = a0 + (float)(i + 1) * 6.2832f / (float)sides;
+        g_line(s, cx + (int)lroundf((float)r * cosf(a)), cy + (int)lroundf((float)r * sinf(a)), cx + (int)lroundf((float)r * cosf(b)), cy + (int)lroundf((float)r * sinf(b)), 1);
+    }
+    for (i = 0; i < c->tn && i < FD_NBALL; i++) {
+        const float bx = live ? v[2 + i * 4] : ((float)(i % 4) - 1.5f) * 0.26f, by = live ? v[3 + i * 4] : -0.26f + (float)(i / 4) * 0.26f;
+        const int d = live && v[5 + i * 4] > 0 ? 2 : 1;
+        g_fill(s, cx + (int)lroundf(bx * (float)r) - d, cy + (int)lroundf(by * (float)r) - d, 2 * d + 1, 2 * d + 1, 1);
+    }
+}
+
 static const char *layout_name(int t)              /* what the pads are laid out as, in a word */
 {
     return P.t[t].type == TY_KIT ? "KIT" : FD_LAYOUT_NAME[P.t[t].layout % LY_N];
@@ -896,6 +970,15 @@ static void draw_note(gfx *s)
         return;
     } else if (!C.indev[t] && C.dev[t] == DV_ADD) {     /* the +: nothing here yet to turn. A press lists the effects */
         big(s, ic_add, 46, 8);
+    } else if (C.dev[t] == DV_SEQ && c_tumbling(t)) {   /* TUMBLE under the wheel: the polygon has the screen; inside it, with its page's name */
+        if (C.indev[t]) {
+            marks(s, d->npage, C.page[t][DV_SEQ], 1, d->front, 0);
+            draw_tumbler(s, 64, 26, 20);
+            page_name(s, d->page[0].name, IN_Y);
+        } else
+            draw_tumbler(s, 64, 31, 29);
+        corner(s);
+        return;
     } else if (!C.indev[t]) {                           /* the chain at rest: the main page as eight icons, no words;
                                                            the belt says which device, a touch what an icon is */
         icons8(s, 1, 23);
@@ -911,7 +994,8 @@ static void draw_note(gfx *s)
         corner(s);
         return;
     }
-    steps_row(s, 53);
+    if (!c_tumbling(t))                                 /* (under TUMBLE the steps have no job: none are drawn) */
+        steps_row(s, 53);
     corner(s);
 }
 
@@ -955,6 +1039,13 @@ void ui_draw(gfx *s, uint32_t now)
         snprintf(b, sizeof b, "%.1f", (double)P.bpm);
         big_value(s, b, "BPM", 126);
         touch_bar(s, (P.bpm - 40) / 200, -1, -1);
+        return;
+    }
+    if (C.ov == OV_TOOLS) {                             /* Tools is a belt (3.5): a picture a tool, the one in the middle named with how much */
+        static icon_fn ic[TOOL_N] = { ic_euclid, ic_rotate, ic_shift, ic_reverse, ic_invert, ic_density };
+        char b[24];
+        c_tool_text(C.ov_sel, b, sizeof b);
+        belt(s, ic, TOOL_N, C.ov_sel, C.tbelt_off, b, 0);
         return;
     }
     if (C.ov) {
@@ -1052,6 +1143,12 @@ void ui_words(char *out, int cap)
     }
     if (C.trig_view) { snprintf(out, (size_t)cap, "Track %d, %s, trig page", t + 1, k->name); return; }
     if (C.pads_view) { snprintf(out, (size_t)cap, "Track %d, pad layout, %s", t + 1, layout_name(t)); return; }
+    if (!C.indev[t] && C.dev[t] == DV_SEQ && c_tumbling(t)) {
+        const int n = c_clip()->tn;
+        if (n) snprintf(out, (size_t)cap, "Track %d, %s. Tumble sequencer, %d note%s in it%s", t + 1, k->name, n, n == 1 ? "" : "s", c_dev_off(t, DV_SEQ) ? ", off" : "");
+        else snprintf(out, (size_t)cap, "Track %d, %s. Tumble sequencer, empty. Play a pad to drop a note in", t + 1, k->name);
+        return;
+    }
     if (!C.indev[t])
         snprintf(out, (size_t)cap, "Track %d, %s, %s. %s%s", t + 1, k->name, FD_TYPE_NAME[k->type], d->say, c_dev_off(t, C.dev[t]) ? ", off" : "");
     else if (C.page[t][C.dev[t]] < 0)

@@ -8,7 +8,12 @@
 typedef struct { uint8_t down, held, used; uint32_t t; } btn;
 
 enum { MODE_NOTE, MODE_SESSION };
-enum { OV_NONE, OV_SETUP, OV_TEMPO, OV_BROWSE, OV_TYPE, OV_FX, OV_FXOPT, OV_RET };
+enum { OV_NONE, OV_SETUP, OV_TEMPO, OV_BROWSE, OV_TYPE, OV_FX, OV_FXOPT, OV_RET, OV_SEQ, OV_TOOLS };
+/* the Tools belt (Shift + Step 13): what the engine's step tools do to the clip's loop (cmd.def, STEP_TOOL) */
+enum { TOOL_EUCLID, TOOL_ROTATE, TOOL_SHIFT, TOOL_REVERSE, TOOL_INVERT, TOOL_DENSITY, TOOL_N };
+extern const char *const TOOL_NAME[TOOL_N];
+/* a lane's own values, shown as the last page of a kit's LANES sequencer: ids past the sequencer's own */
+enum { LN_LEN = SQ_NP, LN_SPEED, LN_DIR, LN_NP };
 /* on the belt, beside the DV_* that are devices: the + after a track's effects, where one more can go */
 #define DV_ADD DV_ALL
 #define NCHAIN (FD_NINS + 4)            /* the most boxes a track's belt has: SEQ, the sound, its effects, the +, MIX */
@@ -46,6 +51,8 @@ typedef struct {
     int tpop_trk;
     float belt_off, sbelt_off;
     int ov, ov_sel, ov_n;
+    int tool_amt[TOOL_N];               /* the Tools belt: each tool's amount, as its knob left it */
+    float tbelt_off;
     int fx_at;                          /* the list of effects: the place the chosen one goes to in the chain; -1: a new one, at the end */
     uint8_t fx_kind[48];                /* .. and the kinds it lists, in the registry's order */
     int scene_top, spg;
@@ -79,6 +86,10 @@ int c_loop_mode(void);
 int c_chain(int t, int out[NCHAIN]);            /* the belt's boxes in the order the sound passes them: DV_*, and DV_ADD; how many */
 const fd_dev *c_dev(int t);                     /* what the wheel stands on in track t's chain (the +: a device with no values) */
 int c_dev_off(int t, int dv);                   /* 1: that device of the track is switched off */
+int c_tumbling(int t);                          /* 1: the track's sequencer is TUMBLE: its steps have no job */
+int c_step_dead(int t, const fd_clip *c, int s);        /* 1: that step has no job: past a lane's own length, a triplet page's fourth, any step under TUMBLE */
+int c_tool_has_amount(int tool);
+void c_tool_text(int tool, char *out, int cap); /* the tool and its amount, for the belt's name line: at most ten characters */
 const fd_page *c_page(int *count);              /* the device page the encoders show, or 0 */
 int c_pad_pitch(int t, int pad);                /* -1: a dead pad */
 int c_step_on(int t, const fd_clip *c, int s);

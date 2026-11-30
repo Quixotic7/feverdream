@@ -36,7 +36,48 @@ int c_chain(int t, int out[NCHAIN])
     return n;
 }
 static const fd_dev ADD_DEV = { "ADD EFFECT", "Add an effect", 0, 0, 0, 0, 0 };
-const fd_dev *c_dev(int t) { return C.dev[t] == DV_ADD ? &ADD_DEV : dev_of(t, C.dev[t]); }
+
+/* A track's sequencer as the wheel finds it at SEQ. STEP's is the engine's own table: the steps' values and the
+ * clip's. TUMBLE's is its shape, four values that are the sequencer's own. A kit's LANES has STEP's pages and one
+ * more, LANE: the length, speed and direction of the chosen pad's lane, which are the clip's (cmd.def, LANE_SET). That
+ * page's values are described here, since they are no device's */
+int c_tumbling(int t) { return P.t[t].seq == SQ_TUMBLE && P.t[t].type != TY_AUDIO; }
+static int laning(int t) { return P.t[t].seq == SQ_LANES && P.t[t].type == TY_KIT; }
+static const fd_dev *lanes_dev(void)
+{
+    static fd_param par[LN_NP];
+    static fd_page page[3];
+    static fd_dev dev;
+    static char lens[FD_LANE_MAX + 1][6];
+    static const char *len_names[FD_LANE_MAX + 1], *speed_names[FD_NSPEED + 1], *dir_names[DIR_N + 1];
+    if (!dev.name) {
+        const fd_dev *step = dev_of(0, DV_SEQ);
+        int i;
+        memcpy(par, step->par, sizeof(fd_param) * SQ_NP);
+        for (i = 0; i <= FD_LANE_MAX; i++)
+            snprintf(lens[i], sizeof lens[i], i ? "%d" : "CLIP", i), len_names[i] = lens[i];
+        speed_names[0] = dir_names[0] = "CLIP";         /* the first choice of each: as the clip has it */
+        for (i = 0; i < FD_NSPEED; i++)
+            speed_names[i + 1] = FD_SPEED_NAME[i];
+        for (i = 0; i < DIR_N; i++)
+            dir_names[i + 1] = FD_DIR_NAME[i];
+        par[LN_LEN] = (fd_param){ LN_LEN, "Lane Length", "LANE LEN", K_CHOICE, 0, FD_LANE_MAX, 0, 0, 0, PIC_LOOPLEN, 0, len_names };
+        par[LN_SPEED] = (fd_param){ LN_SPEED, "Lane Speed", "LANE SPEED", K_CHOICE, 0, FD_NSPEED, 0, 0, 0, PIC_SPEED, 0, speed_names };
+        par[LN_DIR] = (fd_param){ LN_DIR, "Lane Direction", "LANE DIR", K_CHOICE, 0, DIR_N, 0, 0, 0, PIC_DIR, 0, dir_names };
+        page[0] = step->page[0], page[1] = step->page[1];
+        page[2] = (fd_page){ "LANE", 3, { LN_LEN, LN_SPEED, LN_DIR } };
+        dev = (fd_dev){ "LANES", "Lane sequencer", par, LN_NP, page, 3, 0 };
+    }
+    return &dev;
+}
+static const fd_dev *seq_dev(int t) { return c_tumbling(t) ? dev_tumble() : laning(t) ? lanes_dev() : dev_of(t, DV_SEQ); }
+const fd_dev *c_dev(int t) { return C.dev[t] == DV_ADD ? &ADD_DEV : C.dev[t] == DV_SEQ ? seq_dev(t) : dev_of(t, C.dev[t]); }
+/* a step with no job: dark, and dead to a press (R3) */
+int c_step_dead(int t, const fd_clip *c, int s)
+{
+    const int own = laning(t) ? c->lane[P.t[t].pad_sel & (FD_NLANE - 1)].len : 0;
+    return c_tumbling(t) || m_dead(c, s) || (own && s >= own);
+}
 int c_dev_off(int t, int dv)
 {
     const int slot = DV_INS_SLOT(dv);
@@ -183,7 +224,7 @@ static int cur_dv(void) { return C.trig_view ? DV_SEQ : C.pads_view ? DV_PADS : 
 const fd_page *c_page(int *count)
 {
     const int t = C.trk, dv = cur_dv();
-    const fd_dev *d = dv == DV_ADD ? c_dev(t) : dev_of(t, dv);
+    const fd_dev *d = dv == DV_ADD ? c_dev(t) : dv == DV_SEQ && !C.trig_view ? seq_dev(t) : dev_of(t, dv);
     int pg;
     if (count)
         *count = d->npage;
@@ -258,7 +299,7 @@ int c_target(int i, fd_target *o)
     pg = c_page(0);
     if (!pg || i >= pg->n)
         return 0;
-    o->track = t, o->dv = cur_dv(), o->d = dev_of(t, o->dv), o->p = dev_param(o->d, pg->ids[i]), o->trig = 0;
+    o->track = t, o->dv = cur_dv(), o->d = o->dv == DV_SEQ && !C.trig_view ? seq_dev(t) : dev_of(t, o->dv), o->p = dev_param(o->d, pg->ids[i]), o->trig = 0;
     if (!o->p)
         return 0;
     if (c_held_steps(0)) {                              /* a held step: its trig values, or a lock of the sound */
@@ -386,6 +427,12 @@ float c_target_get(const fd_target *g)
         const fd_lock *l = m_lock_get(c_clip(), hs[0], slot >= 0 ? P.t[g->track].id_ins[slot] : m_src_inst(&P.t[g->track], P.t[g->track].pad_sel), g->p->id);
         if (l)
             return l->v;
+    }
+    if (g->d == dev_tumble())                           /* TUMBLE's shape: the sequencer's own values */
+        return P.t[g->track].seqp[g->p->id % TB_NP];
+    if (g->dv == DV_SEQ && g->p->id >= LN_LEN) {        /* the chosen pad's lane: 0 is "as the clip has it" */
+        const fd_lane *l = &c_clip()->lane[P.t[g->track].pad_sel & (FD_NLANE - 1)];
+        return g->p->id == LN_LEN ? l->len : g->p->id == LN_SPEED ? l->speed : l->dir;
     }
     return dev_get(g->track, g->dv, g->p->id);
 }
@@ -569,6 +616,9 @@ static void step_delete(int s)
 
 /* ------------------------------------------------------------------ overlays: lists the wheel walks */
 static const char *const SPEECH_NAME[3] = { "OFF", "ON", "JOG" };
+static const char *const SEQ_NAME[SQ_N] = { "STEP", "LANES", "TUMBLE", "" };
+/* the i-th of the sequencers a track can have: a kit's are STEP, LANES, TUMBLE; any other's STEP and TUMBLE */
+static int seq_at(int i) { return T()->type == TY_KIT ? (i < 0 ? 0 : i > 2 ? 2 : i) : i > 0 ? SQ_TUMBLE : SQ_STEP; }
 
 void c_ov_item(int i, char *out, int cap)
 {
@@ -584,6 +634,8 @@ void c_ov_item(int i, char *out, int cap)
         snprintf(out, (size_t)cap, "%s", i == 0 ? "REPLACE" : i == 2 ? "REMOVE" : c_dev_off(C.trk, DV_OF_SLOT(C.fx_at)) ? "SWITCH ON" : "SWITCH OFF");
         break;
     case OV_RET: snprintf(out, (size_t)cap, "%s", RET_NAME[i % 3]); break;
+    case OV_SEQ: snprintf(out, (size_t)cap, "%s", SEQ_NAME[seq_at(i)]); break;
+    case OV_TOOLS: c_tool_text(i, out, cap); break;
     case OV_BROWSE:
         if (i < FD_NBUILTIN) snprintf(out, (size_t)cap, "%s", FD_BUILTIN_NAME[i]);
         else {
@@ -599,7 +651,7 @@ void c_ov_item(int i, char *out, int cap)
 
 const char *c_ov_title(void)
 {
-    static const char *const N[] = { "", "SETUP", "TEMPO", "SAMPLE", "TRACK TYPE", "EFFECT", "" };
+    static const char *const N[] = { "", "SETUP", "TEMPO", "SAMPLE", "TRACK TYPE", "EFFECT", "", "", "SEQUENCER", "TOOLS" };
     if (C.ov == OV_FXOPT)                               /* the effect's own name over what can be done with it */
         return dev_insert(T()->ins[C.fx_at & (FD_NINS - 1)])->name;
     if (C.ov == OV_RET)
@@ -632,6 +684,12 @@ static void ov_open(int ov)
     }
     case OV_FXOPT: C.ov_n = 3; break;
     case OV_RET: C.ov_n = 3, C.ov_sel = P.ret[C.fx_at & 1] % 3; break;      /* what a return can hold: it opens on what it holds */
+    case OV_SEQ:                                        /* the sequencers this track can have: LANES is a kit's. It opens on the one it has */
+        C.ov_n = T()->type == TY_KIT ? 3 : 2;
+        for (C.ov_sel = 0; C.ov_sel < C.ov_n - 1 && seq_at(C.ov_sel) != T()->seq; C.ov_sel++)
+            ;
+        break;
+    case OV_TOOLS: C.ov_n = TOOL_N; break;
     case OV_BROWSE:
         C.nbrowse = st_list_samples(C.browse, NBROWSE);
         C.ov_n = FD_NBUILTIN + C.nbrowse;
@@ -643,6 +701,44 @@ static void ov_open(int ov)
         ov_say();
     else
         say("Tempo: %.1f", (double)P.bpm);
+}
+
+/* ------------------------------------------------------------------ the sequencers, and the tools (7.6, 11) */
+const char *const TOOL_NAME[TOOL_N] = { "EUCLID", "ROTATE", "SHIFT", "REVERSE", "INVERT", "DENSITY" };
+static const int8_t TOOL_LO[TOOL_N] = { 1, -15, -15, 0, 0, 0 }, TOOL_HI[TOOL_N] = { 16, 15, 15, 0, 0, 100 }, TOOL_DEF[TOOL_N] = { 4, 1, 1, 0, 0, 50 };
+int c_tool_has_amount(int tool) { return tool >= 0 && tool < TOOL_N && TOOL_LO[tool] != TOOL_HI[tool]; }
+static int tool_amount(int tool) { return C.tool_amt[tool] ? C.tool_amt[tool] - 1000 : TOOL_DEF[tool]; }     /* (kept one thousand up: 0 is "not turned yet") */
+void c_tool_text(int tool, char *out, int cap)
+{
+    tool = tool < 0 ? 0 : tool >= TOOL_N ? TOOL_N - 1 : tool;
+    if (!c_tool_has_amount(tool)) snprintf(out, (size_t)cap, "%s", TOOL_NAME[tool]);
+    else if (tool == TOOL_ROTATE || tool == TOOL_SHIFT) snprintf(out, (size_t)cap, "%s %+d", TOOL_NAME[tool], tool_amount(tool));
+    else snprintf(out, (size_t)cap, "%s %d", TOOL_NAME[tool], tool_amount(tool));
+}
+/* The tool in the middle of the belt, done once to the chosen clip's loop. A kit's tools work on the chosen pad's row.
+ * On any other track ROTATE, SHIFT, REVERSE and thinning work on every note; EUCLID and INVERT need one row of notes,
+ * and take the note played last */
+static void tool_apply(int tool)
+{
+    const int t = C.trk, kit = T()->type == TY_KIT, row = tool == TOOL_EUCLID || tool == TOOL_INVERT;
+    const int pitch = kit ? kit_pitch() : row ? (C.nlast[t] ? C.last[t][0] : -1) : -1, amt = tool_amount(tool);
+    char what[24], nm[8] = "";
+    if (c_tumbling(t)) {
+        msg("TOOLS WORK", "ON STEPS");
+        return;
+    }
+    if (row && pitch < 0) {
+        msg("PLAY A NOTE", "FIRST");
+        return;
+    }
+    keep(TOOL_NAME[tool]);
+    if (!clip(FC_STEP_TOOL, tool, pitch, amt, 0))
+        return;
+    c_tool_text(tool, what, sizeof what);
+    if (pitch >= 0 && !kit)
+        m_note_name(pitch, nm);
+    toast(what, "DONE");
+    say("%s, done%s%s", what, nm[0] ? ", on " : kit ? ", on the chosen pad" : "", nm);
 }
 
 /* a device of the chain switched off, or on again: Mute and a press of the wheel, or the effect's own list */
@@ -726,6 +822,19 @@ static void ov_press(void)
         }
         return;
     }
+    case OV_SEQ: {
+        const int seq = seq_at(C.ov_sel);
+        C.ov = OV_NONE;
+        if (seq != t->seq && cmd(FC_SEQ_TYPE, C.trk, -1, seq, 0, 0, 0)) {
+            memset(C.page[C.trk], 0, sizeof C.page[C.trk]);
+            C.trig_view = 0;
+            msg(SEQ_NAME[seq], "SEQUENCER");
+        }
+        return;
+    }
+    case OV_TOOLS:                                      /* a press does it, and the belt stays for another */
+        tool_apply(C.ov_sel);
+        return;
     case OV_RET: {                                      /* the other return may hold it already: said, and nothing changes */
         const int bus = C.fx_at & 1, kind = C.ov_sel % 3;
         C.ov = OV_NONE;
@@ -903,8 +1012,8 @@ static void note_step_down(int i)
     btn *b = &C.step[i];
     uint8_t pp[FD_CHORD], pv[FD_CHORD];
     int j, np = 0, other = -1;
-    if (m_dead(c, s))
-        return;                                         /* a triplet page's fourth step: dark and dead */
+    if (c_step_dead(t, c, s))
+        return;                                         /* a triplet page's fourth step, one past a lane's end, any under TUMBLE: dark and dead */
     if (C.copy.down) { step_copy(s); return; }
     if (C.del.down) { step_delete(s); return; }
     if (C.cb_armed) {                                   /* Copy let go after copying: pasted once, Move's way */
@@ -966,7 +1075,7 @@ static void note_step_up(int i)
 }
 
 /* ------------------------------------------------------------------ the Shift map (11) */
-static const uint8_t SHIFT_LIVE[16] = { 0, 1, 0, 1, 1, 1, 0, 1, 1, 0, 0, 1, 0, 1, 1, 1 };
+static const uint8_t SHIFT_LIVE[16] = { 0, 1, 0, 1, 1, 1, 0, 1, 1, 0, 0, 1, 1, 1, 1, 1 };
 int c_shift_live(int i) { return SHIFT_LIVE[i] && !(i == 8 && T()->type == TY_KIT) && !(i == 7 && T()->type == TY_KIT); }
 
 static void shift_step(int i)
@@ -1001,6 +1110,9 @@ static void shift_step(int i)
     case 7:                                             /* the pad layout's page, as a layer: again or Back closes */
         C.pads_view = !C.pads_view, C.trig_view = 0;
         say_view();
+        break;
+    case 12:                                            /* Tools: a belt of them; the wheel chooses, knob 1 sets how much, a press does it */
+        ov_open(OV_TOOLS);
         break;
     case 11:
         C.mixer = !C.mixer;
@@ -1227,6 +1339,16 @@ static void enc_turn(int i, int d)
     char num[16], unit[8], sp[64];
     int hs[16], nh, k;
     float cur, nv;
+    if (C.ov == OV_TOOLS) {                             /* the Tools belt: knob 1 is how much the tool in the middle does; the rest have no job */
+        const int tool = C.ov_sel;
+        if (i == 0 && c_tool_has_amount(tool)) {
+            char b[24];
+            C.tool_amt[tool] = 1000 + clampi(C.tool_amt[tool] ? C.tool_amt[tool] - 1000 + d * (tool == TOOL_DENSITY ? 5 : 1) : TOOL_DEF[tool] + d * (tool == TOOL_DENSITY ? 5 : 1), TOOL_LO[tool], TOOL_HI[tool]);
+            c_tool_text(tool, b, sizeof b);
+            say("%s", b);
+        }
+        return;
+    }
     if (!c_target(i, &g))
         return;
     nh = c_held_steps(hs);
@@ -1243,6 +1365,15 @@ static void enc_turn(int i, int d)
             if (g.trig) trig_set(hs[k], g.p->id, (int)lroundf(nv));
             else if (!param(g.track, g.dv, g.p->id, nv, hs[k])) msg("NO ROOM", "FOR LOCKS");
         }
+    } else if (g.d == dev_tumble()) {                   /* the sequencer's own: named by the device, as a page names it */
+        if (!cmdq(FC_PARAM_SET, g.track, -1, -1, g.p->id, -1, (int)P.t[g.track].id_seq, nv, 0, 0)) {
+            refused();
+            return;
+        }
+    } else if (g.dv == DV_SEQ && g.p->id >= LN_LEN) {   /* a lane's: the first choice is "as the clip has it" */
+        const int pad = P.t[g.track].pad_sel & (FD_NLANE - 1), v = (int)lroundf(nv);
+        keep_once("LANE");
+        clip(FC_LANE_SET, pad, g.p->id - LN_LEN, g.p->id == LN_LEN ? v : v - 1, 0);
     } else {
         if (g.dv == DV_SEQ && g.p->id >= CL_SPEED)
             keep_once("CLIP VALUE");
@@ -1305,8 +1436,10 @@ static void wheel_turn(int d)
     if (C.ov) {
         const int was = C.ov_sel;
         C.ov_sel = clampi(C.ov_sel + d, 0, C.ov_n - 1);
-        if (was != C.ov_sel)
+        if (was != C.ov_sel) {
+            C.tbelt_off = (float)(22 * (C.ov_sel - was));
             ov_say();
+        }
         return;
     }
     nh = c_held_steps(hs);
@@ -1450,6 +1583,10 @@ static void wheel_press(void)
             ov_open(OV_FXOPT);
             return;
         }
+        if (c_shift() && dv == DV_SEQ && T()->type != TY_AUDIO) {   /* .. and on SEQ: the sequencers it can be swapped for */
+            ov_open(OV_SEQ);
+            return;
+        }
         C.indev[t] = 1;
         C.pname_until = C.now + 700u;
         say_view();
@@ -1577,6 +1714,17 @@ static void pad_down(int pad, int vel)
         } else
             vel = ((pad / 8) * 4 + pad % 8 - 4 + 1) * 8 - 1;    /* the right 16: 16 velocities of the selected pad */
     }
+    if (C.del.down && c_tumbling(t)) {                  /* Delete + a pad under TUMBLE: that pitch's notes out of the polygon */
+        const fd_clip *c = c_clip();
+        int gone = 0;
+        keep("TAKE NOTE OUT");
+        for (i = c->tn - 1; i >= 0; i--)
+            if (c->tp[i] == pitch)
+                gone += clip(FC_TUMBLE, 1, i, 0, 0);
+        if (gone) msg("NOTE", "TAKEN OUT");
+        else msg("NOT IN", "THE POLYGON");
+        return;
+    }
     if (C.del.down) {                                   /* Delete + a pad: that note out of the whole clip */
         keep("DELETE NOTE");
         clip(FC_NOTE_DEL, -1, pitch, 0, 0);
@@ -1585,6 +1733,21 @@ static void pad_down(int pad, int vel)
     }
     C.padpitch[pad] = (int8_t)pitch, C.padtrk[pad] = (uint8_t)t;
     cmd(FC_PAD, t, -1, pitch, vel, 0, 0);
+    if (c_tumbling(t)) {                                /* under TUMBLE a pad played is a note dropped into the polygon: it holds twelve */
+        char nm[8];
+        m_note_name(pitch, nm);
+        keep("DROP NOTE");
+        if (cmdq(FC_TUMBLE, t, T()->clip_sel, -1, 0, pitch, 0, 0, 0, 0)) {
+            g_keep = 0;
+            if (Q.tr[t].clip < 0 && Q.tr[t].queued < 0)        /* into a stopped track: its clip plays, as a step put in does */
+                cmd(FC_LAUNCH, t, T()->clip_sel, 2, 0, 0, 0);
+            say("%s dropped in, %d of 12", nm, c_clip()->tn);
+        } else {
+            g_keep = 0;
+            msg("THE POLYGON", "IS FULL");
+        }
+        return;
+    }
     nh = c_held_steps(hs);
     if (nh) {                                           /* a step held: the note goes in, or comes out */
         const fd_clip *c = c_clip();
@@ -1958,6 +2121,7 @@ void c_tick(uint32_t now)
         C.pop_until = now + 600u;
     if (C.pop && now >= C.pop_until)
         C.pop = POP_NONE;
+    C.tbelt_off *= 0.72f;
     C.belt_off *= 0.72f;                                /* the belt's slide: a spring, home in under a fifth of a second */
     C.sbelt_off *= 0.72f;
 }

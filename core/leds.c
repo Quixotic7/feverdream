@@ -95,7 +95,7 @@ static uint8_t step_led(int i, int blink, int fast)
     }
     {
         const int s = C.spage[t] * 16 + i, a = c->la * 16, in = s >= a && s < a + c->len;
-        if (m_dead(c, s))
+        if (c_step_dead(t, c, s))                       /* a step with no job is dark (R3) */
             return C_OFF;
         if (C.step[i].down)
             return C.step[i].held ? FD_TRACK_COL[t] : C_WHITE;
@@ -130,6 +130,10 @@ void leds_update(uint32_t now)
         static const uint8_t LV[4] = { C_DGREY, C_GREY, C_LGREY, C_WHITE };
         float v;
         int k;
+        if (C.ov == OV_TOOLS) {                         /* the Tools belt: knob 1 is how much, where the tool has a how much */
+            led_send(1, CC_KNOB1 + i, (uint8_t)(i == 0 && c_tool_has_amount(C.ov_sel) ? C_WHITE : C_OFF));
+            continue;
+        }
         if (!c_target(i, &g)) {
             led_send(1, CC_KNOB1 + i, C_OFF);
             continue;
