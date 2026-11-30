@@ -2261,8 +2261,10 @@ and power-loss tests, and a larger generative sequencer. This is the first three
   reach the disk (fsync) before anything is renamed. The file that was there is kept as `project.json.bak`,
   then the new one takes its name. Loading reads the file, and the one before it if the file is missing or will
   not parse, and the host's log says when that happened. A spoiled file is never put over a good backup.
-- Making a file reach the disk can hold a thread up. On the Move the thread that reads the pads now only makes
-  the copy; the server's thread writes it.
+- Making a file reach the disk can hold a thread up, and copying the project to save it was a megabyte copied
+  under the lock the sound's thread takes every block. On the Move neither happens on those threads now: the
+  server's thread, which already keeps its own copy of the project (brought across 64 KB a block), writes the
+  file from that copy. The thread that reads the pads only says that a save is due.
 - **What is plugged in.** The Move's surface says when a jack goes into its way out (controller 115) or its way
   in (114). The engine keeps both, a page is told them with the transport, and the page warns in plain words
   when a track is told to hear the input while the Move is on its own speaker with its own microphone beside it.
@@ -2306,3 +2308,45 @@ and power-loss tests, and a larger generative sequencer. This is the first three
   cannot time its blocks.
 - **In the browser**, silent, a tab of the check's own: CPU opens the meter, which reads BUSY 1%, NOT TIMED HERE
   twice, THE PROJECT 20% OF A MOVE, NOTHING IS REFUSED HERE. No error in the console.
+
+**Checked on the Move** (1 December 2026, in the night; silent, the output at nothing, nobody at the unit; only
+its own software was running before, and it is running again; its project put back, byte for byte, and every
+test file taken off)
+
+- **The long run** (`web/move-soak.mjs`). The demo with a reverb in every place until the budget refused one:
+  25 were taken, the 26th refused in words on the unit, the project reckoned at 69.8% of the budget's 70. It then
+  played for twenty minutes, 413,400 blocks:
+  - the 99th block of a hundred took **40.0%** of a block in every window of ten seconds (the gate is 70%);
+  - the middle block 35%; the longest block of the whole run **64.0%**; none past 70%, none past all of its time;
+  - **no transfer was late.**
+  So the reckoning is dear by about three quarters: 69.8 reckoned against 40.0 measured. It refuses earlier than
+  the Move needs, which is the safe way to be wrong.
+- `make move-check`: **49 checks, none failing**, on the last build. Three are new. The Move times its own
+  blocks and says what the project is reckoned at (the demo's second scene: the middle block 3.8%, the 99th 6.3
+  to 8.8%, reckoned at 21.6%). The Move saves a change by itself within seconds, keeps the file before it, and
+  nothing is late for it. The Move says what it knows of its jacks: its own speaker plays (from Schwung's note),
+  the way in not known.
+- **A long block, and what was done about it.** The first run of the build that made saves reach the disk had
+  one block of 2274 microseconds, 78.4% of its time: the longest seen on the unit in any run of these checks,
+  where 1221 to 1343 is usual. The save then still copied the whole project under the sound's lock. With the
+  save made from the server's own copy, two runs gave 1221 and 1332 microseconds (42.1% and 45.9%). That is one
+  run against two, so it is not shown that the copy was the cause; the copy is gone either way.
+- One of the three runs failed a check, and the fault was the check's company, not the engine: test sounds left
+  from the run before were still in the folder, and cleaning rightly deleted that leftover too. With the folder
+  cleared first, all 49 passed.
+
+**Not checked**
+
+- **By ear.**
+- **A real loss of power on the Move.**
+- The page's warning before a howl on a real Move, and whether the surface tells a program that has taken the
+  Move over when a jack goes in or out: nobody was there to move a plug. The log line and the page's bits say
+  what was known at the start only.
+- A project past the budget opened on the Move itself (the fitting is checked on the desk).
+- More voices than the scenes here use: the long run had seven at once, the benchmark thirty-six.
+
+**Not done** (of M5)
+
+- A cap on voices across tracks; a larger generative sequencer.
+- Guarding undo, redo and a track's change of kind against the budget.
+- Tightening the reckoning toward what was measured.

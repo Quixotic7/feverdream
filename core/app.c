@@ -141,21 +141,22 @@ void fd_init(const char *data_dir)
 }
 
 /* Saving reaches the disk before it is done (store.c), which can hold a thread up for a while: too long for the
- * thread that reads the pads. A host with another thread to spare says so (fd_save_elsewhere) and has that thread
- * call fd_save_pending now and then; the control thread then only makes the copy. Without one, it saves itself. */
+ * thread that reads the pads. And copying the project to save it, a megabyte under the lock the sound's thread
+ * takes every block, held that thread up for the better part of a millisecond (seen on the Move as its longest
+ * blocks, docs/M0-AUDIT.md 32). A host with another thread that already keeps its own copy of the project (the
+ * server's, brought across a little at a time) says so (fd_save_elsewhere) and has that thread call
+ * fd_save_pending with its copy now and then: the control thread then only says that a save is due. Without one,
+ * the control thread copies and saves itself, as the simulator does. */
 static volatile int g_save_else, g_save_want;
 static pthread_mutex_t g_smu = PTHREAD_MUTEX_INITIALIZER, g_wmu = PTHREAD_MUTEX_INITIALIZER;     /* the copy that waits; the file itself, which one thread writes at a time */
 void fd_save_elsewhere(void) { g_save_else = 1; }
-int fd_save_pending(void)
+int fd_save_pending(const void *project)
 {
-    static fd_project mine;
-    if (!g_save_want)
+    if (!g_save_want || !project)
         return 0;
+    g_save_want = 0;                                    /* a change after this asks again, three seconds on */
     pthread_mutex_lock(&g_wmu);
-    pthread_mutex_lock(&g_smu);
-    mine = g_shadow, g_save_want = 0;
-    pthread_mutex_unlock(&g_smu);
-    st_save(&mine);
+    st_save(project);
     pthread_mutex_unlock(&g_wmu);
     return 1;
 }
@@ -320,14 +321,12 @@ int fd_ui_step(uint32_t now_ms)
     d_trash_empty();                                    /* sounds that pads no longer hold: freed here, never where the sound is made */
     x_provide();                                        /* a large effect's state, ready for the next one made */
     if (st_dirty(now_ms)) {
-        pthread_mutex_lock(&g_smu);
-        pthread_mutex_lock(&g_mu);
-        g_shadow = P;
-        pthread_mutex_unlock(&g_mu);
         if (g_save_else)
-            g_save_want = 1;                            /* another thread writes it: this one goes back to the pads */
-        pthread_mutex_unlock(&g_smu);
-        if (!g_save_else) {
+            g_save_want = 1;                            /* another thread writes it, from its own copy: nothing is copied here */
+        else {
+            pthread_mutex_lock(&g_mu);
+            g_shadow = P;
+            pthread_mutex_unlock(&g_mu);
             pthread_mutex_lock(&g_wmu);
             st_save(&g_shadow);
             pthread_mutex_unlock(&g_wmu);

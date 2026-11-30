@@ -199,7 +199,9 @@ static void live_open(void)
 void fd_host_log(const char *line) { logf_("%s", line); }     /* the core's lines (a device loaded, or why not) into this host's log */
 static volatile float g_load;
 static float host_load(void) { return g_load; }
-static void host_idle(void) { fd_save_pending(); }      /* the server's thread writes the project: reaching the disk may take a while, and the thread that reads the pads must not wait for it */
+/* The server's thread writes the project, from its own copy of it: reaching the disk may take a while, and neither
+ * the thread that reads the pads nor the one that makes the sound waits for it or for a megabyte to be copied */
+static void host_idle(const void *project) { fd_save_pending(project); }
 
 static void *audio_main(void *arg)
 {
