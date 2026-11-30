@@ -2717,9 +2717,20 @@ values and it asked for the fifth. It went with SEND 3.
   knob's card; the list of three; REVERB refused because return B holds it; CHORUS put there; RETURN B; MASTER
   with its bar and what the wheel says; its drive.
 
+**Checked on the Move** (silent; the project put back byte for byte, Schwung's settings files as they were)
+
+- `make move-check`: **55 checks, none failing**, from a clean start. One is new: in Session Mode, six clicks
+  past CLIP, return A's second knob took its value from 0.450 to 0.470 and back; a page saw each as the
+  project's own values (two small changes, no whole project), and nothing was late. The engine's longest block
+  in the run: 1332 microseconds of 2902.
+- Two runs before that one failed a check each, and neither was the engine's fault. The new check turned a
+  stepped value three clicks, which is half a step: on the unit the knob and the page did what they should when
+  watched directly, and the check now turns a value that moves by the click. Then the rerun found the first
+  run's test sounds still in the project's folder, which the check of cleaning cannot have there. The check now
+  refuses to start on a folder that is not clean, and says what to take out.
+
 **Not checked**
 
-- **On the Move.** Not installed. `make move-check` has one new check for it (55 in all).
 - **By ear, and by a hand.**
 
 **Not done**

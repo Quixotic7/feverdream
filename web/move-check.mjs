@@ -54,6 +54,13 @@ if (process.argv[2] === "again") {                      // after Feverdream was 
   process.exit(failed ? 1 : 0);
 }
 const s0 = state();
+{ // a run before this one may have left its test sounds in the project's folder: with them there, the check of cleaning fails for no fault of the engine's
+  const left = stored();
+  if (left.length && process.argv[2] !== "again") {
+    console.log("STOPPED: the Move's project folder holds " + left.length + " sounds from an earlier run (" + left.join(", ") + "). Stop Feverdream there, take them out of " + FOLDER + "/sounds, start it again, and run this again.");
+    process.exit(2);
+  }
+}
 const A = client();
 ok("the Move's engine says hello and sends its whole project and its catalog", await until(() => A.model && A.tele && A.cat) && A.host === "move" && A.model.feverdream === 3 && A.cat.types.length > 20,
   "host " + A.host + ", format " + (A.model && A.model.feverdream) + ", " + (A.cat ? A.cat.types.length : 0) + " kinds of device, " + (A.model ? A.model.tracks.length : 0) + " tracks");
@@ -448,17 +455,18 @@ ok("the audio thread's time on the server's jobs stays far inside a block, and n
   }
   // ---- Session Mode's belt past the sends (docs/M0-AUDIT.md 38): a return's value turned on the unit is the project's, and a page is sent it as that
   {
-    const fxText = () => JSON.stringify(B.model.devices), f0 = fxText(), d3 = B.deltas, lb = state().lateblk;
+    const fb = () => +B.model.devices.find((q) => q.role === "fx" && q.at === 0).p[Object.keys(B.model.devices.find((q) => q.role === "fx" && q.at === 0).p)[1]];   // return A's second value
+    const f0 = fb(), d3 = B.deltas, lb = state().lateblk;
     press("cc 50 127", "cc 50 0");                      // Session Mode
     press(...Array(9).fill("cc 14 127"), ...Array(6).fill("cc 14 1"));        // the wheel to CLIP, then on to RETURN A
     const there = state().mode === "session";
-    press("cc 71 3");                                   // its first knob
-    const moved = await until(() => fxText() !== f0, 4000);
-    press("cc 71 125");
-    const back = await until(() => fxText() === f0, 4000);
+    press("cc 72 4");                                   // its second knob, four clicks: a value that moves by the click (its first moves by the step)
+    const moved = await until(() => Math.abs(fb() - f0 - 0.02) < 0.002, 4000), f1 = fb();
+    press("cc 72 124");
+    const back = await until(() => Math.abs(fb() - f0) < 0.002, 4000);
     press(...Array(9).fill("cc 14 127"), "cc 50 127", "cc 50 0");     // the wheel back on CLIP, and Note Mode again
     ok("a return's value turned on the Move, from Session Mode's belt, reaches a page as the project's own", there && moved && back && B.snaps === snaps && B.deltas >= d3 + 2 && state().lateblk === lb && state().mode === "note",
-      "in Session Mode, six clicks past CLIP is RETURN A; its first knob changed the project's devices and turned back they were as before; " + (B.deltas - d3) + " small changes came and no whole project; no late transfer");
+      "in Session Mode, six clicks past CLIP is RETURN A; its second knob took the value from " + f0.toFixed(3) + " to " + f1.toFixed(3) + " and back to " + fb().toFixed(3) + "; " + (B.deltas - d3) + " small changes came and no whole project; no late transfer");
   }
   // ---- the words are spoken (docs/M0-AUDIT.md 34): Schwung's speech program, started by Feverdream, asked and mixed in. A silent test stays silent
   const log = sh("cat /data/UserData/schwung/feverdream-host.log"), v0 = state(), speech0 = B.model.speech | 0;
