@@ -2990,5 +2990,16 @@ plays it (`PAD_FILE`, then `AUDIO_CLIP`); Undo gives the clip back what it playe
   begun and ended with the clock standing (8 steps for a second at 120), one held and let go, one dropped, one
   from a bar to a bar with its clip playing on, one ended by Back and kept; `UNDO RECORDING`.
 - `make check`: 358 ok, the recordings of the seven scenes unchanged. The Move's package builds.
-- `web/move-check.mjs` gains a check, its 58th. **Not checked: on the unit.** Nothing here has been heard, and
-  no real input has been recorded with the Move's own buttons.
+- `web/move-check.mjs` gains a check, its 58th.
+
+**On the Move** (1 December 2026, silent, `scripts/deploy.sh --test 0`): 58 of 58. The new one, with the unit's
+own buttons through the test hook, on track 8, which the checks before it had made an audio track: Shift and a
+track button chose it; Sampling opened the mode; a press of the wheel warned, `HOWL RISK`, the Move's own
+speaker being its way out, and let nothing through; the wheel chose the mix; a pad began a recording and the
+same pad ended it, from a bar to a bar, the clock running: clip 7 is 16 steps and plays a sound the Move
+stored in the project's folder itself. A page beside it was sent small changes and no whole project. No
+transfer was late in the whole run, the memory's taking included, and the longest block was 1228 microseconds
+of 2902. The unit was put back as it was: its project byte for byte, the test's sounds (both recordings among
+them) and devices taken away by name, its own software running, Schwung's three files unchanged. **Not
+checked: by ear or by hand. No real input has been recorded with the Move's own buttons, the input has not
+been heard through a track on the unit, and the second press past the warning has not been tried there.**
