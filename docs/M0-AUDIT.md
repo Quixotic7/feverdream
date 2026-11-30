@@ -1407,9 +1407,26 @@ A step can lock any of them.
   instant, that sounding and the clip's first step can fall in either order, and a lock's hold can outlast the
   first step. Not fixed: it needs the sounding ended when play begins.
 
+**Checked on the Move** (30 November 2026 by the Move's clock; silent, nobody at the unit; only its own software
+was running before, and it is running again; its project put back, byte for byte)
+
+- `make move-check`: 24 checks, none failing. The three new ones: twelve large effects (six delays and six
+  reverbs, 14 MB) made at once while a scene played all had their memory 142 ms after the first command, taken by
+  the Move's other threads; with all twelve in the tracks' chains and the scene playing for ten seconds no
+  transfer was late, at a load of 13 percent of a block; taken out, their memory was given back.
+- **No late transfer** in the whole run of 86 seconds. The audio thread's longest turn on the server's jobs
+  before one block: 1078 microseconds, a whole project replaced, as before.
+- **The heaviest scene costs what it did.** `fd-bench everything` on the unit, the engine from before this change
+  and the one after, turn about, twice each, under the same load: the middle block 784 and 783 microseconds
+  before, 798 and 788 after; the 99th percentile 1442 and 1461 before, 1496 and 1447 after. The difference is
+  inside what one run differs from the next.
+- One block of 11 milliseconds was seen in the first of five runs of that benchmark and in none after. The
+  benchmark runs as an ordinary process beside the Move's own software, whose load was higher this day (4.5 to
+  5.0, where it was 3.6 to 4.0 for section 18): it was put aside by the machine, and the engine run for real, at
+  its own priority, was late in nothing.
+
 **Not checked**
 
-- **On the Move.** It compiles for it. The handing-over of memory has run with real threads only on the desk.
 - **By ear.**
 
 **Not done: what the modular format still needs**

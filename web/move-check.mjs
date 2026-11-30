@@ -141,6 +141,31 @@ ok("the audio thread's time on the server's jobs stays far inside a block, and n
   const sb = state();
   ok("no transfer is late while the audio track plays, and the server's jobs stay inside a block", +sb.late - late0 <= 1 && +sb.cross < 1500, (+sb.late - late0) + " late; the longest before any one block since it started: " + sb.cross + " microseconds");
 }
+// Effects as devices, on the unit (docs/M0-AUDIT.md 22): twelve large effects made at once while it plays. The audio
+// thread takes no memory: the Move's other threads take it and hand it over.
+{
+  const delay = B.cat.effects.find((e) => e.name === "DELAY"), reverb = B.cat.effects.find((e) => e.name === "REVERB"), name = (d) => B.cat.byType.get(d.type).name;
+  const about = async () => (await fetch("http://" + HOST + "/engine")).json(), a0 = await about(), late0 = +state().late;
+  B.send("w_scene", 1);
+  await until(() => B.tele.state[0] === 1);
+  const t0 = Date.now();
+  for (let t = 1; t < 7; t++) { B.send("w_insert", t, 0, delay.kind); B.send("w_insert", t, 1, reverb.kind); }
+  const inModel = await until(() => [1, 2, 3, 4, 5, 6].every((t) => { const L = B.model.tracks[t].devices.filter((d) => d.role === "ins"); return L.length >= 2 && name(L[0]) === "DELAY" && name(L[1]) === "REVERB"; }), 8000);
+  const want = B.model.tracks.reduce((n, T) => n + T.devices.filter((d) => d.role === "ins").length, 0) + 2;
+  let a = null;
+  for (let i = 0; i < 100; i++) { a = await about(); if (a.waiting === 0 && a.states === want) break; await sleep(30); }
+  const took = Date.now() - t0;
+  ok("twelve large effects made at once on the Move, while it plays, all get their memory from another thread", inModel && a.waiting === 0 && a.states === want && took < 4000,
+    a.states + " effects hold state (" + a0.states + " before); " + took + " ms from the first command to the last one having its memory");
+  await sleep(10000);
+  const s1 = state(), load = B.tele.cpu;
+  ok("with six delays and six reverbs in the tracks' chains and a scene playing, no transfer is late", +s1.late - late0 <= 1 && +s1.cross < 1500 && +s1.voices > 0,
+    (+s1.late - late0) + " late in ten seconds; load " + (load * 100).toFixed(0) + " percent of a block; voices " + s1.voices + "; the audio thread's longest turn on the server's jobs since it started: " + s1.cross + " microseconds");
+  for (let t = 1; t < 7; t++) { B.send("w_insert", t, 1, 0); B.send("w_insert", t, 0, 0); }
+  let b = null;
+  for (let i = 0; i < 100; i++) { b = await about(); if (b.states <= a.states - 12) break; await sleep(30); }
+  ok("taken out again, their memory is given back", b.states === a.states - 12 && b.waiting === 0, b.states + " effects hold state");
+}
 // a project's sounds on the unit: stored in the project's folder, handed out for an export, cleaned
 {
   const want = fileFor("KEEPME", KEEP), pad = (i) => find(B.model.tracks[0].devices, "pad", i).path, late0 = +state().late;
