@@ -282,7 +282,11 @@ static void ic_send(gfx *s, int x, int y, int n)        /* a send: an arrow out,
 }
 static void ic_send1(gfx *s, int x, int y) { ic_send(s, x, y, 1); }
 static void ic_send2(gfx *s, int x, int y) { ic_send(s, x, y, 2); }
-static void ic_send3(gfx *s, int x, int y) { ic_send(s, x, y, 3); }
+static void ic_master(gfx *s, int x, int y)             /* everything, under its ceiling */
+{
+    g_hl(s, x, y + 2, 18, 1), g_hl(s, x, y + 3, 18, 1);
+    g_fill(s, x + 1, y + 8, 4, 9, 1), g_fill(s, x + 7, y + 5, 4, 12, 1), g_fill(s, x + 13, y + 10, 4, 7, 1);
+}
 
 /* the effects' boxes: each is what the effect does to a wave, or to a level */
 static void ic_add(gfx *s, int x, int y)                /* the +: one more can go here */
@@ -670,11 +674,41 @@ static void draw_clips(gfx *s)
 
 static int g_track_par = MX_LEVEL;                      /* TRACK: the value its bars show, the last knob touched */
 
+static void icons8(gfx *s, int y0, int rh);
+static void page_name(gfx *s, const char *text, int y);
+
+/* a return's page, or the master's: its values as their pictures, a knob each, and its name in the line. The master's
+ * also shows what the project costs (docs/M0-AUDIT.md 32): a bar a whole block wide, filled as far as the project is
+ * reckoned at, a post where this machine's budget stands, and a mark above for the 99th block of a hundred as timed */
+static void draw_bus(gfx *s)
+{
+    char name[12];
+    if (C.spg == SP_MASTER) {
+        const fd_res *q = rm_get();                   /* (under the lock the sound is made under: the cost is reckoned afresh if the project changed) */
+        const int cost = q->cost > 1000 ? 1000 : q->cost, lim = q->budget > 0 ? q->budget : FD_BUDGET_MOVE, p99 = (int)(q->p99 * 1000.0f);
+        icons8(s, 1, 15);
+        g_rect(s, 1, 24, 126, 9, 1);
+        g_fill(s, 3, 26, cost * 122 / 1000, 5, 1);
+        g_vl(s, 2 + lim * 122 / 1000, 21, 15, 1);
+        if (p99 > 0)
+            g_fill(s, 2 + (p99 > 1000 ? 1000 : p99) * 122 / 1000, 36, 2, 4, 1);
+        page_name(s, "MASTER", 48);
+        return;
+    }
+    icons8(s, 1, 19);
+    snprintf(name, sizeof name, "%c: %s", 'A' + C.spg - SP_RA, dev_fx(DV_DELAY + P.ret[C.spg - SP_RA] % 3)->name);
+    page_name(s, name, 48);
+}
+
 static void draw_session(gfx *s)
 {
     int t, i;
     if (C.spg == SP_CLIP) {
         draw_clips(s);
+        return;
+    }
+    if (C.spg >= SP_RA) {
+        draw_bus(s);
         return;
     }
 
@@ -962,7 +996,9 @@ void ui_draw(gfx *s, uint32_t now)
         }
     if (C.mode == MODE_SESSION || C.mixer) {
         if (C.now < C.sbelt_until) {
-            icon_fn ic[SP_N] = { ic_clip, ic_track, ic_level, ic_pan, ic_send1, ic_send2, ic_send3 };
+            static const icon_fn RET[3] = { ic_delay, ic_reverb, ic_chorus };       /* a return's box is the effect it holds */
+            icon_fn ic[SP_N] = { ic_clip, ic_track, ic_level, ic_pan, ic_send1, ic_send2, 0, 0, ic_master };
+            ic[SP_RA] = RET[P.ret[0] % 3], ic[SP_RB] = RET[P.ret[1] % 3];
             belt(s, ic, SP_N, C.spg, C.sbelt_off, SP_NAME[C.spg], 0);
         } else {
             draw_session(s);
@@ -985,6 +1021,15 @@ void ui_words(char *out, int cap)
     if (C.ov) {
         c_ov_item(C.ov_sel, b, sizeof b);
         snprintf(out, (size_t)cap, "%s, %s", c_ov_title(), b);
+        return;
+    }
+    if ((C.mode == MODE_SESSION || C.mixer) && (C.spg == SP_RA || C.spg == SP_RB)) {
+        snprintf(out, (size_t)cap, "Return %c, %s", 'A' + C.spg - SP_RA, dev_fx(DV_DELAY + P.ret[C.spg - SP_RA] % 3)->say);
+        return;
+    }
+    if ((C.mode == MODE_SESSION || C.mixer) && C.spg == SP_MASTER) {
+        const fd_res *q = rm_get();                   /* (under the lock the sound is made under: the cost is reckoned afresh if the project changed) */
+        snprintf(out, (size_t)cap, "Master. The project is reckoned at %d percent of a block. This machine's limit is %d", (q->cost + 5) / 10, (q->budget > 0 ? q->budget : FD_BUDGET_MOVE) / 10);
         return;
     }
     if (C.mode == MODE_SESSION) {

@@ -8,12 +8,14 @@
 typedef struct { uint8_t down, held, used; uint32_t t; } btn;
 
 enum { MODE_NOTE, MODE_SESSION };
-enum { OV_NONE, OV_SETUP, OV_TEMPO, OV_BROWSE, OV_TYPE, OV_FX, OV_FXOPT };
+enum { OV_NONE, OV_SETUP, OV_TEMPO, OV_BROWSE, OV_TYPE, OV_FX, OV_FXOPT, OV_RET };
 /* on the belt, beside the DV_* that are devices: the + after a track's effects, where one more can go */
 #define DV_ADD DV_ALL
 #define NCHAIN (FD_NINS + 4)            /* the most boxes a track's belt has: SEQ, the sound, its effects, the +, MIX */
 enum { POP_NONE, POP_ENC, POP_TEXT, POP_LOOP };
-enum { SP_CLIP, SP_TRACK, SP_LEVEL, SP_PAN, SP_S1, SP_S2, SP_S3, SP_N };   /* Session Mode's belt, and the mixer's */
+/* Session Mode's belt, and the mixer's: the clips, the chosen track's strip, a value of every track (its level, its pan,
+ * what it sends to return A and to return B), then the two returns' effects and the master, which are the project's */
+enum { SP_CLIP, SP_TRACK, SP_LEVEL, SP_PAN, SP_SA, SP_SB, SP_RA, SP_RB, SP_MASTER, SP_N };
 extern const char *const SP_NAME[SP_N];
 #define NBROWSE 400
 

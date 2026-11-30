@@ -18,7 +18,8 @@ static fd_track *T(void) { return &P.t[C.trk]; }
 fd_clip *c_clip(void) { return &T()->clip[T()->clip_sel]; }
 int c_shift(void) { return C.shift.down || C.shift_latch || C.toggle.down; }
 int c_loop_mode(void) { return C.mode == MODE_NOTE && (C.loop_latch || (C.loop.down && !Q.fill)); }
-const char *const SP_NAME[SP_N] = { "CLIP", "TRACK", "LEVEL", "PAN", "SEND 1", "SEND 2", "SEND 3" };
+const char *const SP_NAME[SP_N] = { "CLIP", "TRACK", "LEVEL", "PAN", "SEND A", "SEND B", "RETURN A", "RETURN B", "MASTER" };
+static const char *const RET_NAME[3] = { "DELAY", "REVERB", "CHORUS" };
 
 /* The belt (6): what the wheel walks at the chain. It is worked out from the project each time, so an effect a page
  * added is on it at once. PADS is not on it: Shift + Step 8 */
@@ -240,6 +241,14 @@ int c_target(int i, fd_target *o)
             if (i >= MX_NP)
                 return 0;
             o->track = C.trk, o->dv = DV_MIX, o->d = dev_of(C.trk, DV_MIX), o->trig = 0, o->p = &o->d->par[i];
+            return 1;
+        }
+        if (C.spg >= SP_RA) {                           /* a return's effect, or the master: its values, which are the project's */
+            const int dv = C.spg == SP_MASTER ? DV_MASTER : DV_DELAY + P.ret[C.spg - SP_RA] % 3;
+            const fd_dev *d = dev_fx(dv);
+            if (i >= d->npar)
+                return 0;
+            o->track = C.trk, o->dv = dv, o->d = d, o->trig = 0, o->p = &d->par[i];
             return 1;
         }
         o->track = i, o->dv = DV_MIX, o->d = dev_of(i, DV_MIX), o->trig = 0;   /* one value, a knob a track */
@@ -574,6 +583,7 @@ void c_ov_item(int i, char *out, int cap)
     case OV_FXOPT:
         snprintf(out, (size_t)cap, "%s", i == 0 ? "REPLACE" : i == 2 ? "REMOVE" : c_dev_off(C.trk, DV_OF_SLOT(C.fx_at)) ? "SWITCH ON" : "SWITCH OFF");
         break;
+    case OV_RET: snprintf(out, (size_t)cap, "%s", RET_NAME[i % 3]); break;
     case OV_BROWSE:
         if (i < FD_NBUILTIN) snprintf(out, (size_t)cap, "%s", FD_BUILTIN_NAME[i]);
         else {
@@ -592,6 +602,8 @@ const char *c_ov_title(void)
     static const char *const N[] = { "", "SETUP", "TEMPO", "SAMPLE", "TRACK TYPE", "EFFECT", "" };
     if (C.ov == OV_FXOPT)                               /* the effect's own name over what can be done with it */
         return dev_insert(T()->ins[C.fx_at & (FD_NINS - 1)])->name;
+    if (C.ov == OV_RET)
+        return SP_NAME[SP_RA + (C.fx_at & 1)];
     return N[C.ov];
 }
 
@@ -619,6 +631,7 @@ static void ov_open(int ov)
         break;
     }
     case OV_FXOPT: C.ov_n = 3; break;
+    case OV_RET: C.ov_n = 3, C.ov_sel = P.ret[C.fx_at & 1] % 3; break;      /* what a return can hold: it opens on what it holds */
     case OV_BROWSE:
         C.nbrowse = st_list_samples(C.browse, NBROWSE);
         C.ov_n = FD_NBUILTIN + C.nbrowse;
@@ -711,6 +724,13 @@ static void ov_press(void)
             C.page[C.trk][DV_OF_SLOT(at)] = 0;
             msg(name, "IN ITS PLACE");
         }
+        return;
+    }
+    case OV_RET: {                                      /* the other return may hold it already: said, and nothing changes */
+        const int bus = C.fx_at & 1, kind = C.ov_sel % 3;
+        C.ov = OV_NONE;
+        if (cmd(FC_RETURN_SET, -1, -1, bus, kind, 0, 0))
+            msg(SP_NAME[SP_RA + bus], RET_NAME[kind]);
         return;
     }
     case OV_FXOPT: {
@@ -1232,7 +1252,7 @@ static void enc_turn(int i, int d)
         }
     }
     par_text(g.p, nv, num, unit, sp);
-    if (C.mode == MODE_SESSION || C.mixer)
+    if (g.dv == DV_MIX && (C.mode == MODE_SESSION || C.mixer))
         say("Track %d %s", g.track + 1, sp);
     else
         say(nh && !g.trig ? "Lock, %s" : "%s", sp);
@@ -1329,7 +1349,8 @@ static void wheel_turn(int d)
         C.sbelt_until = C.now + 1100u;
         if (was != C.spg) {
             C.sbelt_off = (float)(22 * (C.spg - was));
-            say("%s", SP_NAME[C.spg]);
+            if (C.spg == SP_RA || C.spg == SP_RB) say("Return %c, %s", 'A' + C.spg - SP_RA, dev_fx(DV_DELAY + P.ret[C.spg - SP_RA] % 3)->say);
+            else say("%s", SP_NAME[C.spg]);
         }
         return;
     }
@@ -1397,6 +1418,12 @@ static void wheel_press(void)
             C.trig_view = 0;
             say_view();
         }
+        return;
+    }
+    if ((C.mode == MODE_SESSION || C.mixer) && (C.spg == SP_RA || C.spg == SP_RB)) {      /* a return: what it holds, to choose another */
+        C.sbelt_until = 0;
+        C.fx_at = C.spg - SP_RA;
+        ov_open(OV_RET);
         return;
     }
     if (C.mode == MODE_SESSION || C.mixer || c_loop_mode() || C.trig_view || C.pads_view)
@@ -1835,7 +1862,7 @@ static void on_note(int n, int vel)
                 char num[16], unit[8], sp[64];
                 C.pop = POP_ENC, C.pop_enc = n, C.pop_until = C.now + 1000u, C.pop_value_at = C.now + 600u;
                 par_text(g.p, c_target_get(&g), num, unit, sp);
-                if (C.mode == MODE_SESSION || C.mixer) say("Track %d %s", g.track + 1, sp);
+                if (g.dv == DV_MIX && (C.mode == MODE_SESSION || C.mixer)) say("Track %d %s", g.track + 1, sp);
                 else say("%s", sp);
             }
         } else if (n == N_VOL_TOUCH && vel)

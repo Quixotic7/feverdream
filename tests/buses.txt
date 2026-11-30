@@ -1,0 +1,60 @@
+# Session Mode's belt past the tracks' own values (docs/DESIGN.md 8.2, 8.3, docs/M0-AUDIT.md 38): what each track sends
+# to return A and to return B, the two returns' effects, and the master with what the project costs.
+speech 1
+tap 50                  # Session Mode
+expect mode=session
+cc 14 4                 # the wheel: CLIP, TRACK, LEVEL, PAN, then SEND A
+said SEND A
+wait 400
+shot 60-belt-send-a
+wait 1200
+changed ?
+cc 72 40                # knob 2: what track 2 sends to return A
+said Track 2 Send A
+changed track:2
+shot 61-send-a
+cc 14 1
+said SEND B
+cc 14 1                 # past the sends: return A, which holds the delay
+said Return A, Delay
+wait 400
+shot 62-belt-return-a
+wait 1200
+shot 63-return-a
+cc 71 30                # its first value: the project's own, not a track's
+said Delay Time
+changed project
+note 0 127              # the knob touched: its card
+wait 80
+shot 64-return-touch
+note 0 0
+wait 1200
+tap 3                   # a press: what the return can hold, opened on what it holds
+expect ov=7
+said RETURN A
+shot 65-return-list
+cc 14 1                 # REVERB: return B holds it, so it is refused in words
+tap 3
+expect ov=0
+said The other return already holds that one
+tap 3
+cc 14 2                 # CHORUS
+tap 3
+said RETURN A CHORUS
+wait 1300
+shot 66-return-a-chorus
+cc 14 1
+said Return B, Reverb
+cc 14 1                 # the master
+said MASTER
+wait 400
+shot 67-belt-master
+wait 1200
+shot 68-master
+note 9 127              # the wheel touched: where we are, said
+said Master. The project is reckoned at
+note 9 0
+cc 71 40                # its drive
+said Master Drive
+cc 14 1                 # the belt ends here: nothing more is said
+wait 3500

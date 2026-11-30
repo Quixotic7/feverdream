@@ -2679,3 +2679,53 @@ byte for byte afterwards, Schwung's three settings files with the checksums they
 - LOFI's picture on the Move's own screen, and the belt's boxes, on the real panel: they were looked at in the
   simulator's screens only.
 
+## 38. M6, third part: Session Mode's belt carries the sends, the returns and the master (1 December 2026)
+
+Stage 3 of `docs/M6-PLAN.md`. `DESIGN.md` 8.3 left open where the returns' and the master's effects are reached;
+the owner chose Session Mode's belt, after the sends.
+
+![Session Mode's belt](img/m6-buses.png)
+
+**What changed**
+
+- **The belt is now nine boxes:** CLIP, TRACK, LEVEL, PAN, SEND A, SEND B, RETURN A, RETURN B, MASTER. It was
+  seven and ended in SEND 1, 2 and 3, from when there were three returns. The mixer over Note Mode (Shift +
+  Step 12) is the same belt.
+- **SEND A and SEND B** are a knob a track, as LEVEL and PAN are. A send's picture names its return by letter.
+- **RETURN A and RETURN B:** as the box reaches the middle the knobs are that return's effect, the delay's five
+  values, the reverb's five or the chorus's three, and the screen is their pictures with the return's letter
+  and what it holds in the line (`A: DELAY`). A press lists what a return can hold, opened on what it holds; a
+  press on another puts it there. The other return may hold it already: that is refused in words.
+- **MASTER:** its drive and glue on the first two knobs, and what the project costs (section 32): a bar a whole
+  block wide, filled as far as the project is reckoned at, a post where this machine's budget stands, and a mark
+  for the 99th block of a hundred as timed. A touch of the wheel says it: `Master. The project is reckoned at 15
+  percent of a block. This machine's limit is 70`.
+- **Sixteen scenes** were reachable already: Plus and Minus move the four shown.
+
+**How it differs from `DESIGN.md` 8.3.** There a return is a chain of none to four effects, entered like a
+track's. In the engine a return holds one effect, of three kinds, and the two never hold the same. So a press
+on a return's box does not enter a chain: it lists the three. The values a return's effect has are the
+project's, one set a kind, so the delay keeps its values whichever return holds it.
+
+**Put right on the way.** The third send's page read a value past the end of the mix's table: there were four
+values and it asked for the fifth. It went with SEND 3.
+
+**Checked on the desk** (`make check`: 355 checks, none failing; the recorded sound unchanged)
+
+- `tests/buses.txt`, 19 checks and 9 screens, all looked at: SEND A on the belt and a track's send turned,
+  which marks that track alone; RETURN A with the delay's values and one turned, which marks the project; its
+  knob's card; the list of three; REVERB refused because return B holds it; CHORUS put there; RETURN B; MASTER
+  with its bar and what the wheel says; its drive.
+
+**Not checked**
+
+- **On the Move.** Not installed. `make move-check` has one new check for it (55 in all).
+- **By ear, and by a hand.**
+
+**Not done**
+
+- A return or the master switched off from the unit. The engine has no such switch for them.
+- Locks on a return's values (the engine does not apply them; section 14).
+- Pictures for the delay's, the reverb's and the master's values: plain bars still.
+- More than one effect on a return, which would be the engine's to add first.
+

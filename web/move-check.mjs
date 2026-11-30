@@ -446,6 +446,20 @@ ok("the audio thread's time on the server's jobs stays far inside a block, and n
     ok("an effect is added and taken out with the Move's own wheel, and a page sees each as its track alone", f0 < 4 && onPlus && added && gone && B.snaps === snaps && B.deltas >= d2 + 2 && +state().lateblk === late1,
       "track " + (t + 1) + " had " + f0 + " effects; from the + a press and a press added " + name + "; Delete and a press took it out; " + (B.deltas - d2) + " small changes came and no whole project; no late transfer");
   }
+  // ---- Session Mode's belt past the sends (docs/M0-AUDIT.md 38): a return's value turned on the unit is the project's, and a page is sent it as that
+  {
+    const fxText = () => JSON.stringify(B.model.devices), f0 = fxText(), d3 = B.deltas, lb = state().lateblk;
+    press("cc 50 127", "cc 50 0");                      // Session Mode
+    press(...Array(9).fill("cc 14 127"), ...Array(6).fill("cc 14 1"));        // the wheel to CLIP, then on to RETURN A
+    const there = state().mode === "session";
+    press("cc 71 3");                                   // its first knob
+    const moved = await until(() => fxText() !== f0, 4000);
+    press("cc 71 125");
+    const back = await until(() => fxText() === f0, 4000);
+    press(...Array(9).fill("cc 14 127"), "cc 50 127", "cc 50 0");     // the wheel back on CLIP, and Note Mode again
+    ok("a return's value turned on the Move, from Session Mode's belt, reaches a page as the project's own", there && moved && back && B.snaps === snaps && B.deltas >= d3 + 2 && state().lateblk === lb && state().mode === "note",
+      "in Session Mode, six clicks past CLIP is RETURN A; its first knob changed the project's devices and turned back they were as before; " + (B.deltas - d3) + " small changes came and no whole project; no late transfer");
+  }
   // ---- the words are spoken (docs/M0-AUDIT.md 34): Schwung's speech program, started by Feverdream, asked and mixed in. A silent test stays silent
   const log = sh("cat /data/UserData/schwung/feverdream-host.log"), v0 = state(), speech0 = B.model.speech | 0;
   ok("the Move starts Schwung's speech program, and it answers with the player's own settings", +v0.voice === 1 && /voice: .*schwung-tts started/.test(log) && /voice: ready: /.test(log),

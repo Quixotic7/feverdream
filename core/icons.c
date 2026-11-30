@@ -551,10 +551,10 @@ void fd_icon(gfx *s, int kind, int x, int y, int w, int h, float v, float raw, f
         g_fill(s, x + 1 + (int)(v * (float)(w - 4)), y, 2, h, 1);
         break;
     }
-    case PIC_SEND1: case PIC_SEND2: case PIC_SEND3: {   /* a bar filled as far, flowing into the bus's numbered box */
+    case PIC_SEND1: case PIC_SEND2: case PIC_SEND3: {   /* a bar filled as far, flowing into the return's box, which has its letter */
         const int bw = 9, bh = 11, by = y + (h - bh) / 2, bx = x + w - bw, lw = w - bw - 5;
         const int th = h - 4 < 7 ? h - 4 : 7, ty = y + (h - th) / 2, fw = (int)(v * (float)(lw - 2));
-        char n[2] = { (char)('1' + kind - PIC_SEND1), 0 };
+        char n[2] = { (char)('A' + kind - PIC_SEND1), 0 };
         int k;
         g_rect(s, bx, by, bw, bh, 1);
         g_text(s, bx + 2, by + 2, n, 1, 1);
