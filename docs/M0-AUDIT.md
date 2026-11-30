@@ -2830,3 +2830,34 @@ Checked in a browser, silent, in a tab of my own: a knob held half way through a
 (the attack, 1 ms to 10 ms); the clips follow a middle-button drag; a wheel roll during a drag moves nothing and
 after it moves the view. `make web-test` passes.
 
+
+## 41. The rack's jump, found: drawn past its end for a frame (1 December 2026)
+
+Section 40's guess was wrong. The owner said the rack still jumped, then that it jumped at the ends of its range.
+
+- **What a real drag sent.** A recorder put in the owner's page for one drag showed a clean one: one press of
+  the middle button, some 230 moves, one release; no roll of the wheel, no button let go, the canvas where it
+  was. So the wheel was never the cause, and the mouse was not at fault.
+- **The cause.** The rack laid its devices out from its place first and kept that place inside its range last.
+  A drag past an end sets the place past the end; the frame that followed drew the rack past its end and then
+  put the place right; the next frame with no move of the pointer in it drew the rack at its end. A move, and
+  it was drawn past the end again. So at either end the rack sprang out and back for as long as the drag went
+  on. The other views that scroll (the clips, the arrangement, the browser, the notes, the lanes) keep their
+  place inside its range before they draw, and did not do it.
+- **Why it was not found sooner.** My checks read the rack's place after the frame, where it had been put
+  right, and not the picture. A check has to look at what was drawn.
+- **The fix.** The rack's place is kept inside its range before anything is laid out from it, by the width it
+  had the frame before, and again after for a rack that has just changed.
+
+Found on the way, on the owner's display (one pixel a point, a window 1266 points wide): a dot was 1.98 pixels,
+which the browser made by drawing most columns two pixels wide and some one, so a picture that slid shook a
+little as its lines crossed the narrow columns; at 1.3 pixels a dot, much. Where a dot is not a whole number of
+the display's pixels the screen is now drawn at the next whole number and the browser smooths it down to size:
+every dot the same width, its edges a little soft. Where a dot is a whole number of pixels nothing is changed.
+
+Checked in a browser, silent, in a tab of my own: before the fix, a row of the rack's picture read differently
+on a frame with a move past the end than on the frame after it; after it, five frames in a row read the same at
+the left end and at the right, and a drag inside the range still moves the rack. With the smoothing, every dot
+of the screen is one even block of the canvas (264 320 of 264 320), and a press lands where it is made.
+`make web-test` passes. The owner tried the rack after a reload: it holds still at its ends. **Not said: how the
+smoothed dots look on the owner's display.**

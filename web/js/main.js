@@ -1273,7 +1273,7 @@ let edit = null;
 let cnames = [], snames = [], clipboard = null;          // what the clips and the scenes are called; the clip last copied
 const clipName = (t, c) => (cnames[t] && cnames[t][c]) || "CLIP " + (c + 1);
 function rename(t, x, y, what) {                        // x, y: where the name is, in the part right of the browser. what: { clip } or { scene } for one of those; else the track
-  const r = cv.getBoundingClientRect(), k = r.width / cv.width;
+  const r = cv.getBoundingClientRect(), k = r.width / FW;
   edit = { t, x, y, ...what };
   nameIn.value = edit.save !== undefined ? tidy(edit.def) : edit.scene !== undefined ? snames[edit.scene] || "" : edit.clip !== undefined ? (cnames[t] && cnames[t][edit.clip]) || "" : names[t] || "";
   nameIn.style.left = r.left + (BWID + x) * k + "px"; nameIn.style.top = r.top + y * k + "px";
@@ -2294,6 +2294,10 @@ function drawBar() {
   const t = sel.t, T = tr(t), y = BARY + 3, h = STRIPY - BARY - 14, name = names[t] || "", ox = OX, c = PAL[t];
   clip = { x: 0, y: BARY, w: W, h: STRIPY - BARY };
   g.save(); g.beginPath(); g.rect(0, BARY, W, STRIPY - BARY); g.clip();
+  // The rack's place is kept inside its range before anything is laid out from it, by last frame's width: a drag past
+  // an end sets it past the end, and a picture drawn from that stood past the end for one frame, then sprang back on
+  // the next frame that had no move in it (docs/M0-AUDIT.md 41). The same again below, for a rack that has just changed.
+  if (barW) scrollX = Math.max(0, Math.min(Math.max(0, barW - W), scrollX));
   let x = 4 - scrollX;
   devRects = [];
   const add = (kind, slot, w) => { devRects.push({ kind, slot, x: ox + x, w }); x += 4 + w; };
@@ -2894,6 +2898,7 @@ function draw(ts) {
   const boot = view === "boot" || !S;
   if (boot !== wasBoot) { wasBoot = boot; fit(); mouse = { x: -1, y: -1 }; }      // the screen's dots change size: where the mouse was means nothing now
   W = FW; OX = 0;
+  g.setTransform(SS, 0, 0, SS, 0, 0);                   // everything below is drawn in dots
   rect(0, 0, FW, H, PAPER);
   if (boot) drawBoot();
   else if (PHONE) { BWID = 0; drawPhone(); drawMenu(); drawStatus(); }
@@ -2916,6 +2921,7 @@ function draw(ts) {
 // The screen fills the window. A dot is two points across (three and up on a very tall window, so the screen never
 // passes 800 dots high); on a window too small for 640 x 412 dots at that size, the dots shrink until they fit. The
 // boot screen is a 320 x 200 picture with a border, so its dots are as large as the window allows.
+let SS = 1;                                             // the canvas's pixels a dot
 function fit() {
   const iw = innerWidth, ih = innerHeight, dpr = devicePixelRatio || 1, boot = view === "boot" || !S;
   PHONE = !boot && iw < 600 && ih > iw;                 // a phone held upright: its own layout, 260 dots across
@@ -2927,10 +2933,16 @@ function fit() {
   H = Math.max(boot ? 200 : PHONE ? 380 : 412, Math.floor(ih / k + 1e-6));
   if (!boot) H = Math.min(800, H);
   W = FW;
-  if (cv.width !== FW || cv.height !== H) { cv.width = FW; cv.height = H; g.imageSmoothingEnabled = false; }
+  // A dot that is not a whole number of the display's own pixels would come out uneven, one column wide and the next
+  // narrow, and a picture that slides (a view dragged along) shakes as its lines cross the narrow columns. There the
+  // screen is drawn with more pixels a dot than it is shown at, and the browser smooths it down: every dot the same.
+  const per = k * dpr, whole = Math.abs(per - Math.round(per)) < 1e-3;
+  SS = whole ? 1 : Math.ceil(per);
+  cv.style.imageRendering = whole ? "pixelated" : "auto";
+  if (cv.width !== FW * SS || cv.height !== H * SS) { cv.width = FW * SS; cv.height = H * SS; g.imageSmoothingEnabled = false; }
   cv.style.width = FW * k + "px"; cv.style.height = H * k + "px";
 }
-function at(e) { const r = cv.getBoundingClientRect(); return { x: Math.floor((e.clientX - r.left) * cv.width / r.width), y: Math.floor((e.clientY - r.top) * cv.height / r.height) }; }
+function at(e) { const r = cv.getBoundingClientRect(); return { x: Math.floor((e.clientX - r.left) * FW / r.width), y: Math.floor((e.clientY - r.top) * H / r.height) }; }
 const under = (p, f) => [...hits].reverse().find((r) => f(r) && p.x >= r.x && p.x < r.x + r.w && p.y >= r.y && p.y < r.y + r.h);
 let lastClick = { key: "", t: 0 };
 cv.addEventListener("pointerdown", (e) => {
