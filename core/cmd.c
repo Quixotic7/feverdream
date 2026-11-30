@@ -27,6 +27,7 @@ static uint32_t g_markh[FD_NT][FD_NC];          /* each clip as it was when last
 
 __attribute__((weak)) void fd_host_sounds(void) {}
 __attribute__((weak)) void fd_host_track_sounds(int t) { (void)t; }
+__attribute__((weak)) void fd_host_slot_sound(int t, int slot) { (void)t, (void)slot; }       /* one place's sound, from what the project now says it holds */
 __attribute__((weak)) void fd_host_log(const char *line) { (void)line; }
 /* a host without files: a path is a path, nothing is stored, nothing is deleted (core.h; the real ones are core/sounds.c) */
 __attribute__((weak)) int fd_host_file(const char *ref, char *out, int cap)
@@ -248,7 +249,7 @@ void fd_cmd_prepare(const fd_cmd *k, const void *blob, int nblob, fd_prep *p)
     } else if (k->op == FC_SOUNDS_CLEAN)
         p->names = malloc((size_t)FD_NT * 16 * 64);
     else if (k->op == FC_PRESET_LOAD) {                 /* its text read here: the change itself reads nothing */
-        if (!blob || nblob < 2 || !st_preset_parse(blob, (size_t)nblob, &p->ptype, p->pvals, &p->ppreset, p->why, sizeof p->why))
+        if (!blob || nblob < 2 || !st_preset_parse(blob, (size_t)nblob, &p->ptype, p->pvals, &p->ppreset, p->ppath, sizeof p->ppath, p->why, sizeof p->why))
             p->ptype = 0;
     } else if (k->op == FC_KIT_LOAD) {
         p->proj = malloc(sizeof(fd_project));
@@ -425,6 +426,28 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         }
         if (t < 0 || t >= FD_NT)
             return refuse(r, "No such track");
+        if (ty->category == CAT_PAD || ty->type == DT_SAMPLER) {    /* a kit's pad, or a sampler: the device, its values and the sound it names */
+            const int pad = ty->type == DT_SAMPLER ? 0 : a < 0 || a > 15 ? P.t[t].pad_sel & 15 : a;
+            fd_slot *s = &P.t[t].slot[pad];
+            if (ty->type == DT_SAMPLER ? P.t[t].type != TY_SAMPLER : P.t[t].type != TY_KIT)
+                return refuse(r, ty->type == DT_SAMPLER ? "A sampler's preset goes on a sampler track" : "A pad's preset goes on a kit's pad");
+            if (ty->type == DT_DRUM) {
+                if (s->src != SRC_DRUM)
+                    s->id = 0;                          /* the pad holds another device now */
+                s->src = SRC_DRUM;
+                memcpy(s->d, g_prep->pvals, sizeof s->d);
+            } else {
+                if (s->src != SRC_SAMPLE)
+                    s->id = 0;
+                s->src = SRC_SAMPLE;
+                memcpy(s->p, g_prep->pvals, sizeof s->p);
+            }
+            snprintf(s->path, sizeof s->path, "%s", g_prep->ppath);
+            fd_host_slot_sound(t, pad);                 /* its sound, from what it names: the host finds it, or marks it missing */
+            touch_track(t);
+            r->result = pad;
+            break;
+        }
         if (ty->category == CAT_INSTRUMENT) {
             if (P.t[t].type != TY_SYNTH)
                 return refuse(r, "A synth's preset goes on a synth track");

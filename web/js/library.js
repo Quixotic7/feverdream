@@ -16,18 +16,22 @@ const enc = new TextEncoder(), dec = new TextDecoder();
 export const tidy = (name) => String(name || "").toUpperCase().replace(/[^A-Z0-9 \-]/g, "").trim().slice(0, 11);
 const part = (d, keys) => { const o = {}; for (const k of keys) if (d[k] !== undefined) o[k] = d[k]; return o; };
 
-// The preset of a device of track t: place -1 its instrument (a synth track's), 0..3 the effect there. cat: the catalog.
-// Returns { name, kind: "instrument" or "effect", device: the kind's name, text } or null where there is nothing to save.
-export function presetOf(model, t, place, cat, name) {
-  const T = model.tracks[t], d = place < 0 ? (T.type === 0 ? T.devices.find((x) => x.role === "src") : null) : T.devices.find((x) => x.role === "ins" && x.at === place);
-  const y = d && cat.byType.get(d.type);
+// The preset of a device of track t: place -1 its instrument, 0..3 the effect there. A track's instrument is its synth,
+// its sampler, or on a kit the device on pad `pad` (a sampler pad or a drum synth); an audio track has none to save.
+// cat: the catalog. Returns { name, kind: "instrument", "sampler", "pad" or "effect", device: the kind's name, text,
+// slot and ref: the place and the name of the sound it plays, when that is not one of the engine's own } or null
+// where there is nothing to save. The sound itself is the caller's to gather.
+export function presetOf(model, t, place, cat, name, pad = 0) {
+  const T = model.tracks[t], src = () => T.type === 2 ? T.devices.find((x) => x.role === "pad" && x.at === pad) : T.type === 3 ? null : T.devices.find((x) => x.role === "src");
+  const d = place < 0 ? src() : T.devices.find((x) => x.role === "ins" && x.at === place), y = d && cat.byType.get(d.type);
   if (!d || !y) return null;
-  const nm = tidy(name) || y.name;
-  return { name: nm, kind: place < 0 ? "instrument" : "effect", device: y.name, text: JSON.stringify({ "feverdream-preset": 1, name: nm, device: part(d, ["type", "uid", "ver", "preset", "p"]) }) };
+  const nm = tidy(name) || y.name, kind = place >= 0 ? "effect" : T.type === 2 ? "pad" : T.type === 1 ? "sampler" : "instrument";
+  const ref = kind !== "effect" && kind !== "instrument" && d.path && !/^(builtin|drum):/.test(d.path) ? d.path : "";
+  return { name: nm, kind, device: y.name, slot: T.type === 2 ? pad : 0, ref, text: JSON.stringify({ "feverdream-preset": 1, name: nm, device: part(d, ["type", "uid", "ver", "preset", "path", "p"]) }) };
 }
-// what a preset's text says it is, without loading it: { name, type, uid } or null
+// what a preset's text says it is, without loading it: { name, type, uid, path: the sound it names, if it names one } or null
 export function presetInfo(text) {
-  try { const j = JSON.parse(text); return j && j["feverdream-preset"] === 1 && j.device ? { name: tidy(j.name), type: j.device.type, uid: j.device.uid || "" } : null; } catch { return null; }
+  try { const j = JSON.parse(text); return j && j["feverdream-preset"] === 1 && j.device ? { name: tidy(j.name), type: j.device.type, uid: j.device.uid || "", path: j.device.path || "" } : null; } catch { return null; }
 }
 // The kit of kit track t: { name, text, refs: the pads that play a sound which is not one of the engine's own, as { slot, ref } }.
 // The sounds themselves are the caller's to gather. null where the track is not a kit.
@@ -41,12 +45,17 @@ export function kitOf(model, t, name) {
 }
 
 // ---------------------------------------------------------------- the library as one file
-// lib: { presets: [{ name, kind, device, text }], kits: [{ name, text, sounds: [{ slot, name, wav }] }] }
-// The file is a zip: presets/NAME.json, and a folder a kit: kits/NAME/kit.json and kits/NAME/sounds/PAD-NAME.wav.
+// lib: { presets: [{ name, kind, device, text, sound: { name, wav } if it carries one }], kits: [{ name, text, sounds: [{ slot, name, wav }] }] }
+// The file is a zip: presets/NAME.json (and NAME.wav beside it, for a pad's or a sampler's preset that carries its
+// sound), and a folder a kit: kits/NAME/kit.json and kits/NAME/sounds/PAD-NAME.wav.
 const fileName = (s) => tidy(s).replace(/ /g, "_") || "UNNAMED";
 export function libraryZip(lib) {
   const files = [], seen = new Set(), unique = (base) => { let n = base, i = 2; while (seen.has(n)) n = base + "-" + i++; seen.add(n); return n; };
-  for (const p of lib.presets) files.push({ name: "presets/" + unique("p:" + fileName(p.name)).slice(2) + ".json", data: enc.encode(JSON.stringify({ kind: p.kind, of: p.device, preset: JSON.parse(p.text) })) });
+  for (const p of lib.presets) {
+    const base = "presets/" + unique("p:" + fileName(p.name)).slice(2);
+    if (p.sound) files.push({ name: base + ".wav", data: p.sound.wav });
+    files.push({ name: base + ".json", data: enc.encode(JSON.stringify({ kind: p.kind, of: p.device, preset: JSON.parse(p.text), ...(p.sound ? { sound: p.sound.name } : {}) })) });
+  }
   for (const k of lib.kits) {
     const dir = "kits/" + unique("k:" + fileName(k.name)).slice(2) + "/", sounds = {};
     for (const s of k.sounds || []) { const f = String(s.slot + 1).padStart(2, "0") + "-" + fileName(s.name) + ".wav"; sounds[s.slot] = { file: f, name: s.name }; files.push({ name: dir + "sounds/" + f, data: s.wav }); }
@@ -65,7 +74,10 @@ export async function libraryFrom(bytes) {
   const out = { presets: [], kits: [] };
   for (const [name, data] of all) {
     try {
-      if (/^presets\/[^/]+\.json$/.test(name)) { const j = JSON.parse(dec.decode(data)), info = presetInfo(JSON.stringify(j.preset)); if (info) out.presets.push({ name: info.name, kind: j.kind || "", device: j.of || "", text: JSON.stringify(j.preset) }); }
+      if (/^presets\/[^/]+\.json$/.test(name)) {
+        const j = JSON.parse(dec.decode(data)), info = presetInfo(JSON.stringify(j.preset)), wav = j.sound ? all.get(name.slice(0, -5) + ".wav") : null;
+        if (info) out.presets.push({ name: info.name, kind: j.kind || "", device: j.of || "", text: JSON.stringify(j.preset), ...(wav ? { sound: { name: j.sound, wav } } : {}) });
+      }
       else if (/^kits\/[^/]+\/kit\.json$/.test(name)) {
         const j = JSON.parse(dec.decode(data)), dir = name.slice(0, -8), sounds = [];
         if (!j.kit || j.kit["feverdream-kit"] !== 1) continue;

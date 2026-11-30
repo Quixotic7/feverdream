@@ -864,7 +864,7 @@ static const fd_devtype *type_named(const jn *d, char *uid, int cap)
     jstr(d, "uid", uid, cap);
     return uid[0] ? r_type_uid(uid) : jnum(d, "type", 0) < 1000 ? r_type((int)jnum(d, "type", 0)) : 0;
 }
-int st_preset_parse(const char *text, size_t n, const void **type, float *vals, int *preset, char *why, int cap)
+int st_preset_parse(const char *text, size_t n, const void **type, float *vals, int *preset, char *path, int pathcap, char *why, int cap)
 {
     char *keep, uid[40];
     const jn *root = jopen(text, n, &keep), *d = root && root->type == '{' && jnum(root, "feverdream-preset", 0) == 1 ? jget(root, "device") : 0;
@@ -875,12 +875,16 @@ int st_preset_parse(const char *text, size_t n, const void **type, float *vals, 
         snprintf(why, (size_t)cap, "That is not a Feverdream preset");
     else if (!ty)
         snprintf(why, (size_t)cap, "That preset's device is not installed here: %.24s", uid[0] ? uid : "an unknown kind");
-    else if (!((ty->category == CAT_INSTRUMENT && ty->kind >= 0) || ty->category == CAT_FX || ty->category == CAT_RETURN))
-        snprintf(why, (size_t)cap, "Presets are for synths and effects: not for %.20s", ty->dev->name);
+    else if (!((ty->category == CAT_INSTRUMENT && ty->kind >= 0) || ty->category == CAT_FX || ty->category == CAT_RETURN || ty->category == CAT_PAD || ty->type == DT_SAMPLER))
+        snprintf(why, (size_t)cap, "Presets are for synths, pads and effects: not for %.14s", ty->dev->name);
     else {
         memset(vals, 0, sizeof(float) * 32);
         dev_defaults(ty->dev, vals, 32);                /* what the preset does not say stays as a new one has it */
         read_values(d, ty, vals, 32);
+        if (path && pathcap > 0) {                      /* a pad's or a sampler's names the sound it plays */
+            path[0] = 0;
+            jstr(d, "path", path, (size_t)pathcap);
+        }
         *preset = (int)jnum(d, "preset", 0), *type = ty, ok = 1;
     }
     jdone(keep);

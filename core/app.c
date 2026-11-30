@@ -61,27 +61,34 @@ void led_send(int is_cc, int n, int colour)
 
 int fd_led(int is_cc, int n) { return is_cc ? g_lcc[n & 127] : g_lnote[n & 127]; }
 
+static void load_slot(int t, int s)
+{
+    char path[160];
+    app_lock();
+    memcpy(path, P.t[t].slot[s].path, sizeof path);
+    app_unlock();
+    if (!strncmp(path, "builtin:", 8)) {                /* one of the built-in sounds, by its number */
+        d_sample_builtin(t, s, atoi(path + 8));
+        return;
+    }
+    if (!d_sample_load(t, s, path)) {                   /* a file that is gone: the pad's own sound instead .. */
+        d_sample_builtin(t, s, P.t[t].type == TY_KIT ? s : 16);
+        app_lock();                                     /* .. and the project goes on naming the missing one, and says it is missing */
+        memcpy(P.t[t].slot[s].path, path, sizeof path);
+        d_sample_missing(t, s, path[0] && P.t[t].slot[s].src == SRC_SAMPLE);
+        app_unlock();
+    }
+}
 static void load_track(int t)
 {
     int s;
-    for (s = 0; s < 16; s++) {
-        char path[160];
-        app_lock();
-        memcpy(path, P.t[t].slot[s].path, sizeof path);
-        app_unlock();
-        if (!strncmp(path, "builtin:", 8)) {            /* one of the built-in sounds, by its number */
-            d_sample_builtin(t, s, atoi(path + 8));
-            continue;
-        }
-        if (!d_sample_load(t, s, path)) {               /* a file that is gone: the pad's own sound instead .. */
-            d_sample_builtin(t, s, P.t[t].type == TY_KIT ? s : 16);
-            app_lock();                                 /* .. and the project goes on naming the missing one, and says it is missing */
-            memcpy(P.t[t].slot[s].path, path, sizeof path);
-            d_sample_missing(t, s, path[0] && P.t[t].slot[s].src == SRC_SAMPLE);
-            app_unlock();
-        }
-    }
+    for (s = 0; s < 16; s++)
+        load_slot(t, s);
 }
+/* one place's sound is to be read again (a preset was put on a pad): a bit a place, set where the sound is made and
+ * taken by the control thread at its next step */
+static uint16_t g_want[FD_NT];
+void fd_host_slot_sound(int t, int slot) { __atomic_fetch_or(&g_want[t & (FD_NT - 1)], (uint16_t)(1u << (slot & 15)), __ATOMIC_RELEASE); }
 
 /* A command replaced the whole project (cmd.h). It runs under the lock, where no file may be read: the tracks start
  * from rest now, and the control thread puts a sound on every pad at its next step. */
@@ -241,6 +248,15 @@ int fd_ui_step(uint32_t now_ms)
         g_reload = 0;
         for (t = 0; t < FD_NT; t++)
             load_track(t);
+    }
+    {
+        int t, s;
+        for (t = 0; t < FD_NT; t++) {
+            const uint16_t w = __atomic_exchange_n(&g_want[t], 0, __ATOMIC_ACQUIRE);
+            for (s = 0; s < 16 && w; s++)
+                if (w >> s & 1)
+                    load_slot(t, s);
+        }
     }
     if (C.load_all) {
         const int t = C.load_all - 1;

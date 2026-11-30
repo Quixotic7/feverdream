@@ -2022,3 +2022,69 @@ and it is running again; its project put back, byte for byte, and the test sound
 - Listening through the track; a count-in; overdubbing; recording one track's sound alone.
 - The Move's own buttons.
 - Measuring the lateness of the Move's and a browser's input.
+
+## 30. From the first hands on the page (30 November 2026)
+
+The page was tried by its owner, and seven things came back. All are done here. Nothing in them changes the
+sound: the seven recordings are as they were.
+
+**The session**
+
+- **A stop row.** Under each track's clips is a stop button, and under the scenes one that stops every clip, as
+  Live has them. They left the mixer's row of buttons, which now holds mute, solo and arm.
+- **Play picks up what was playing.** PLAY used to start the chosen clip on every track that was silent, so a
+  stop and a play brought the first scene in. Now it starts the clock and nothing else: the clips that were
+  playing when it stopped play again, and a silent track stays silent. With nothing launched, Play runs the
+  clock in silence, as Live's does. The Move's own Play button was already so.
+- **A scene's button** flashes while its clips wait for their bar, and is lit while every track that has a clip
+  in its row plays that clip.
+- **A right-click** opens a list for the thing under it: a track's header (rename, kind of track, mute, solo,
+  stop), a scene (rename, launch), a clip (rename, play, copy, paste). Control-click does the same on a Mac.
+
+**Devices**
+
+- **The power is at the far right** of a device's header, the same place on every device, with the meter beside
+  it. They were the other way round.
+- **A kit's pads light when struck, whatever struck them.** The page used to work out a pad's strikes from the
+  step sequencer's rows, so TUMBLE, another track's notes and a keyboard lit nothing. The engine now counts each
+  pad's strikes (a byte a pad, in the numbers a page is sent already) and the page lights a pad when its count
+  moves.
+- **Presets for drums, and for a sampler.** A preset may now be a kit pad's device, a sampler pad or a drum
+  synth, or a sampler track's. `PRESET_LOAD` puts it on a pad (the one named, or the chosen one) and leaves the
+  pad's routing alone; the host then finds the sound it names, or marks it missing. A sound only the page holds
+  travels with the preset, as a kit's do.
+- **A right-click on a device's header** saves it: SAVE AS A PRESET on a synth, a sampler, a pad or an effect,
+  SAVE THE KIT on the Drum Rack. Under that the list holds your own presets that fit that device, and the swap
+  button's list holds them too, so the instrument on a pad or a track is swapped for one of yours from where it
+  sits.
+
+**Tradeoffs taken**
+
+- *A pad's or a sampler's preset is not a step of undo*, as swapping a pad's device is not.
+- *The scene's light is strict*: one track of its row playing another clip puts it out.
+- *A page used by its owner was reloaded by a check.* The checks now use a tab of their own.
+
+**Checked on the desk** (`make check`: 286 checks, none failing)
+
+- The recorded sound is unchanged.
+- `make dev-test` has two more: a drum synth's preset onto a named pad (another device, its choke group kept), a
+  sampler pad's onto the chosen pad (the same device, playing RIM tuned 0.58), one whose file is gone marked
+  missing; a sampler's preset onto a sampler track; each kind refused where it does not belong.
+- `make web-test` has seven more: a pad pressed is counted once, and two bars of TUMBLE on a kit move the counts
+  of the two pads it strikes and no others; one clip launched, then stop and play, plays that clip alone, and
+  after it is stopped, stop and play leaves every track silent with the clock running; pad and sampler presets
+  made by the page's code go onto other tracks value for value; a preset carries its sound out in the library
+  file and back.
+- **In the browser**, silent, a tab of the check's own: the stop row drawn under the clips and the scenes;
+  three scenes launched one after another, the last lit; a track stopped from its stop button, then Stop and
+  Play: the other two came back and it stayed silent; a track renamed and a scene renamed from a right-click;
+  the power at the far right of each header; a pad's preset saved from a right-click on its header, listed
+  under the next pad's right-click, and loaded onto that pad. No error in the console.
+
+**Not checked**
+
+- **By ear**, and by the owner's hands.
+- The scene's flash while it waits: the pictures the check takes are too slow to catch it.
+- Pads lighting under TUMBLE on the screen: the counts are checked, the drawing was not seen.
+- Control-click on a Mac, a touch screen (it has no right-click), Safari and Firefox.
+- The Move: its engine has the pad presets and the strike counts (the same code), not sent to the unit.

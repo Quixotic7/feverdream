@@ -647,6 +647,38 @@ int main(void)
         snprintf(d + strlen(d), sizeof d - strlen(d), " / %s", g_why);
         ok("a kit on a track that is not a kit, and text that is no kit, are refused in words", bad1 == -1000 && bad2 == -1000 && P.t[0].ins[0] == IN_DELAY, d);
     }
+    {   /* a pad's preset: a drum synth, a sampler pad with the sound it names, one whose sound is gone; and a sampler track's */
+        static const char DRUMP[] = "{\"feverdream-preset\":1,\"name\":\"LOW TOM\",\"device\":{\"type\":22,\"ver\":1,\"path\":\"drum:3\",\"p\":{\"1\":31.0000,\"4\":0.6600}}}";
+        static const char SMPP[] = "{\"feverdream-preset\":1,\"name\":\"TIGHT RIM\",\"device\":{\"type\":21,\"ver\":1,\"path\":\"builtin:5\",\"p\":{\"2\":0.5800,\"4\":0.2500}}}";
+        static const char GONEP[] = "{\"feverdream-preset\":1,\"name\":\"GONE\",\"device\":{\"type\":21,\"ver\":1,\"path\":\"/nowhere/gone.wav\",\"p\":{}}}";
+        static const char SAMP[] = "{\"feverdream-preset\":1,\"name\":\"S\",\"device\":{\"type\":19,\"ver\":1,\"path\":\"builtin:7\",\"p\":{\"2\":0.4200}}}";
+        uint32_t id2, id6, sid2;
+        int r1, r2, r3, r4, r5, r6;
+        float choke;
+        char w5[64];
+        fresh();
+        C(FC_PAD_SELECT, 0, -1, 6, 0, 0, 0);
+        { const fd_cmd k = { FC_PARAM_SET, 0, 0, 0, -1, -1, -1, PS_CHOKE, -1, (int32_t)P.t[0].slot[2].sid, 3 }; fd_cmd_apply(&k, 0, 0, 0); }
+        id2 = P.t[0].slot[2].id, id6 = P.t[0].slot[6].id, sid2 = P.t[0].slot[2].sid;
+        r1 = T(FC_PRESET_LOAD, 0, 2, DRUMP);            /* onto a named pad */
+        r2 = T(FC_PRESET_LOAD, 0, -1, SMPP);            /* onto the chosen pad */
+        r3 = T(FC_PRESET_LOAD, 0, 9, GONEP);
+        choke = P.t[0].slot[2].strip[PS_CHOKE];
+        snprintf(d, sizeof d, "pad 3 is a drum synth at pitch %g, decay %.2f (another device: %s; its routing kept: choke group %g); the chosen pad 7 plays %s tuned %.2f (the same device: %s); pad 10 names %s and is %s",
+                 (double)P.t[0].slot[2].d[DR_PITCH], (double)P.t[0].slot[2].d[DR_DECAY], P.t[0].slot[2].id != id2 ? "yes" : "NO", (double)choke, d_sample_name(0, 6), (double)P.t[0].slot[6].p[SM_TUNE],
+                 P.t[0].slot[6].id == id6 ? "yes" : "NO", P.t[0].slot[9].path, (d_missing(0) >> 9) & 1 ? "marked missing" : "NOT marked");
+        ok("a pad's preset puts its device, its values and its sound on a kit's pad, and leaves the pad's routing", r1 == 2 && r2 == 6 && r3 == 9 && P.t[0].slot[2].src == SRC_DRUM && P.t[0].slot[2].d[DR_PITCH] == 31
+           && fabsf(P.t[0].slot[2].d[DR_DECAY] - 0.66f) < 1e-4f && P.t[0].slot[2].id != id2 && P.t[0].slot[2].id && P.t[0].slot[2].sid == sid2 && choke == 3 && !strcmp(P.t[0].slot[6].path, "builtin:5")
+           && !strcmp(d_sample_name(0, 6), FD_BUILTIN_NAME[5]) && fabsf(P.t[0].slot[6].p[SM_TUNE] - 0.58f) < 1e-4f && P.t[0].slot[6].id == id6 && !strcmp(P.t[0].slot[9].path, "/nowhere/gone.wav")
+           && ((d_missing(0) >> 9) & 1) && !((d_missing(0) >> 6) & 1), d);
+        C(FC_TRACK_TYPE, 3, -1, TY_SAMPLER, 0, 0, 0);
+        r4 = T(FC_PRESET_LOAD, 3, -1, SAMP);
+        r5 = T(FC_PRESET_LOAD, 1, -1, DRUMP), snprintf(w5, sizeof w5, "%s", g_why);
+        r6 = T(FC_PRESET_LOAD, 0, -1, SAMP);
+        snprintf(d, sizeof d, "the sampler track plays %s tuned %.2f; a pad's preset on a synth track: %s; a sampler's on a kit: %s", d_sample_name(3, 0), (double)P.t[3].slot[0].p[SM_TUNE], w5, g_why);
+        ok("a sampler's preset goes on a sampler track, and each kind is refused where it does not belong", r4 == 0 && !strcmp(d_sample_name(3, 0), FD_BUILTIN_NAME[7]) && fabsf(P.t[3].slot[0].p[SM_TUNE] - 0.42f) < 1e-4f
+           && r5 == -1000 && r6 == -1000, d);
+    }
 
     /* ---- every kind is in the registry with a state of a known size */
     {

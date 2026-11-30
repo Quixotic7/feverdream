@@ -390,7 +390,7 @@ async function run() {
       if (pendingKit) {                                 // a kit just loaded: once the engine has said which of its sounds it could not find, the kit's own copies go in
         const k = pendingKit;
         if (now > k.until) pendingKit = null;
-        else if (model.rev !== k.rev && ++k.seen >= 2) { pendingKit = null; feedKit(k.t, k.kit); }
+        else if (model.rev !== k.rev && ++k.seen >= 2) { pendingKit = null; feedSounds(k); }
       }
       if (pendingFit) {                                 // a built-in sound just put in an audio clip: now that its length is known, the clip is made to fit it
         const f = pendingFit;
@@ -608,55 +608,72 @@ let library = { presets: [], kits: [] }, pendingKit = null, kitBusy = false;
 const keepLibrary = () => { if (!FRESH) kvPut("library", library); };
 const trackName = (t) => names[t] || "TRACK " + (t + 1);
 const chosenEffect = () => seldev.startsWith("ins") && !showMaster ? +seldev.slice(3) : -1;
-function savePresetAsk() {                              // the chosen effect's, else the track's instrument's: its name is asked first
-  const t = sel.t, place = chosenEffect(), p = model && presetOf(model, t, place, CAT, "");
-  if (!p) return say(tr(t).type === 2 ? "CHOOSE ONE OF " + trackName(t) + "'S EFFECTS TO SAVE ITS PRESET. THE WHOLE RACK IS SAVED AS A KIT: EDIT > SAVE THE KIT."
-    : "CHOOSE ONE OF " + trackName(t) + "'S EFFECTS FIRST. A PRESET IS ONE SYNTH'S OR ONE EFFECT'S SETTINGS.");
-  rename(t, 0, TABY + TABH + 2, { save: place, def: place < 0 ? trackName(t) : p.device, what: p.device + " PRESET" });
+// A preset's or a kit's sound. A sound only this page or the project's own folder holds would be lost with the
+// project, so a copy travels with the preset; a file somewhere else on the engine's computer is pointed at.
+// Gives { name, wav }, or "points" for a file that is pointed at, or null when the sound is missing or cannot be had.
+async function gatherSound(t, slot, ref) {
+  const mine = userSamples.get(t + ":" + slot);
+  if (missing(t, slot)) return null;
+  if (mine) return { name: mine.name, wav: wavFloat(new Float32Array(mine.data)) };
+  if (!/^(page|proj):/.test(ref)) return "points";
+  try {
+    const res = engine ? await fetch("./sound/" + t + "/" + slot, { cache: "no-store" }) : null;
+    return res && res.ok ? { name: nameOf(ref), wav: new Uint8Array(await res.arrayBuffer()) } : null;
+  } catch { return null; }
+}
+// The chosen effect's preset, else the track's instrument's: its synth, its sampler, or on a kit the chosen pad's
+// device. Its name is asked first. place: an effect's place, or -1 for the instrument
+function savePresetAsk(place = chosenEffect()) {
+  const t = sel.t, pad = curPad(), p = model && presetOf(model, t, place, CAT, "", pad);
+  if (!p) return say(tr(t).type === 3 ? "AN AUDIO TRACK'S PLAYER HAS NO PRESET TO SAVE. CHOOSE ONE OF ITS EFFECTS." : "THERE IS NOTHING THERE TO SAVE.");
+  rename(t, 0, TABY + TABH + 2, { save: place, pad, def: p.kind === "effect" ? p.device : p.kind === "pad" ? (kit[pad] && kit[pad].name) || p.device : trackName(t), what: p.device + " PRESET" });
 }
 function saveKitAsk() {
   const t = sel.t;
   if (tr(t).type !== 2) return say(trackName(t) + " IS NOT A KIT. A KIT IS A DRUM RACK: ITS SIXTEEN PADS AND ITS EFFECTS.");
   rename(t, 0, TABY + TABH + 2, { save: "kit", def: trackName(t), what: "KIT" });
 }
-function savePreset(t, place, name) {
-  const p = presetOf(model, t, place, CAT, name);
+async function savePreset(t, place, name, pad = 0) {
+  const p = presetOf(model, t, place, CAT, name, pad);
   if (!p) return say("THERE IS NOTHING THERE TO SAVE NOW.");
-  const had = library.presets.some((q) => q.name === p.name && q.device === p.device);
-  merge(library, { presets: [p], kits: [] }); keepLibrary();
-  bopen["YOUR PRESETS"] = true; bsel = p.device + " preset" + p.name;
-  say((had ? "REPLACED YOUR " : "SAVED YOUR ") + p.device + " PRESET " + p.name + ". IT IS IN THE BROWSER, UNDER YOUR PRESETS" + (FRESH ? ", UNTIL THIS PAGE IS CLOSED." : "."));
+  const entry = { name: p.name, kind: p.kind, device: p.device, text: p.text }, got = p.ref ? await gatherSound(t, p.slot, p.ref) : "points";
+  if (got && got.wav) entry.sound = got;
+  const had = library.presets.some((q) => q.name === entry.name && q.device === entry.device);
+  merge(library, { presets: [entry], kits: [] }); keepLibrary();
+  bopen["YOUR PRESETS"] = true; bsel = entry.device + " preset" + entry.name;
+  say((had ? "REPLACED YOUR " : "SAVED YOUR ") + entry.device + " PRESET " + entry.name + (entry.sound ? " WITH ITS SOUND" : "") + (got === null ? ". ITS SOUND IS MISSING AND IS NOT IN IT." : ". IT IS IN THE BROWSER, UNDER YOUR PRESETS" + (FRESH ? ", UNTIL THIS PAGE IS CLOSED." : ".")));
 }
-// A kit keeps what its pads point at. A sound only this page or the project's own folder holds would be lost with
-// the project, so a copy of it goes into the kit; a file somewhere else on the engine's computer is pointed at.
 async function saveKit(t, name) {
   const k = kitOf(model, t, name), sounds = [];
   if (!k) return say(trackName(t) + " IS NOT A KIT.");
   let lost = 0;
-  for (const r of k.refs) {
-    const mine = userSamples.get(t + ":" + r.slot), held = /^(page|proj):/.test(r.ref);
-    if (missing(t, r.slot)) { lost++; continue; }
-    if (mine) { sounds.push({ slot: r.slot, name: mine.name, wav: wavFloat(new Float32Array(mine.data)) }); continue; }
-    if (!held) continue;                                // a file of the engine's computer: the kit points at it too
-    try {
-      const res = engine ? await fetch("./sound/" + t + "/" + r.slot, { cache: "no-store" }) : null;
-      if (res && res.ok) sounds.push({ slot: r.slot, name: nameOf(r.ref), wav: new Uint8Array(await res.arrayBuffer()) }); else lost++;
-    } catch { lost++; }
-  }
-  const kit = { name: k.name, text: k.text, sounds }, had = library.kits.some((q) => q.name === kit.name);
-  merge(library, { presets: [], kits: [kit] }); keepLibrary();
-  bopen["YOUR KITS"] = true; bsel = "your kit" + kit.name;
-  say((had ? "REPLACED YOUR KIT " : "SAVED YOUR KIT ") + kit.name + (sounds.length ? " WITH " + sounds.length + (sounds.length === 1 ? " SOUND" : " SOUNDS") + " OF ITS OWN" : "")
+  for (const r of k.refs) { const got = await gatherSound(t, r.slot, r.ref); if (got && got.wav) sounds.push({ slot: r.slot, ...got }); else if (got === null) lost++; }
+  const one = { name: k.name, text: k.text, sounds }, had = library.kits.some((q) => q.name === one.name);
+  merge(library, { presets: [], kits: [one] }); keepLibrary();
+  bopen["YOUR KITS"] = true; bsel = "your kit" + one.name;
+  say((had ? "REPLACED YOUR KIT " : "SAVED YOUR KIT ") + one.name + (sounds.length ? " WITH " + sounds.length + (sounds.length === 1 ? " SOUND" : " SOUNDS") + " OF ITS OWN" : "")
     + (lost ? ". " + lost + (lost === 1 ? " OF ITS SOUNDS IS MISSING AND IS NOT IN IT." : " OF ITS SOUNDS ARE MISSING AND ARE NOT IN IT.") : ". IT IS IN THE BROWSER, UNDER YOUR KITS" + (FRESH ? ", UNTIL THIS PAGE IS CLOSED." : ".")));
 }
-// what a preset is for, as this engine knows it: the device installed here by that name, else what the preset said when it was saved
+// What a preset is for, as this engine knows it: the device installed here by that name, else what the preset said
+// when it was saved. kind: "instrument" (a synth), "sampler", "pad" (a kit pad's sampler or drum synth) or "effect"
 function presetFor(p) {
   const info = presetInfo(p.text), y = info && ((info.uid && CAT.types.find((q) => q.uid === info.uid)) || (!info.uid && CAT.byType.get(info.type)));
-  return y ? { device: y.name, kind: y.cat === "instrument" ? "instrument" : "effect", here: true } : { device: p.device || (info && info.uid) || "DEVICE", kind: p.kind || "effect", here: false };
+  return y ? { device: y.name, kind: y.cat === "pad" ? "pad" : y.cat !== "instrument" ? "effect" : y.type === 19 ? "sampler" : "instrument", here: true, path: info.path }
+    : { device: p.device || (info && info.uid) || "DEVICE", kind: p.kind || "effect", here: false, path: "" };
 }
+// the sound a preset carries, to be handed to the place it went to once the engine has said it could not find it
+const carried = (p, f, slot) => p.sound && f.path ? [{ slot, path: f.path, name: p.sound.name, wav: p.sound.wav }] : [];
 function loadPreset(p, t) {
   const T = tr(t), f = presetFor(p);
   if (!f.here) return say("YOUR PRESET " + p.name + " IS FOR " + String(f.device).toUpperCase() + ", A DEVICE THAT IS NOT INSTALLED HERE.");
+  if (f.kind === "pad" || f.kind === "sampler") {       // a kit's pad, or a sampler: the device, its values and its sound
+    const isPad = f.kind === "pad", slot = isPad ? (t === sel.t ? curPad() : 0) : 0;
+    if (T.type !== (isPad ? 2 : 1)) return say(trackName(t) + (isPad ? " IS NOT A KIT. A PAD'S PRESET GOES ON A KIT'S PAD." : " IS NOT A SAMPLER TRACK. A SAMPLER'S PRESET GOES ON ONE."));
+    userSamples.delete(t + ":" + slot); keepSamples();  // the sound that place had is not this preset's
+    send("w_presetload", t, isPad ? slot : -1, p.text);
+    pendingKit = { t, name: p.name, what: "PRESET", wants: carried(p, f, slot), rev: model.rev, seen: 0, until: now + 4000 };
+    return say("LOADED YOUR PRESET " + p.name + (isPad ? " ON PAD " + (slot + 1) + " OF " : " ON ") + trackName(t) + ".");
+  }
   if (f.kind === "instrument") {
     if (T.type !== 0) return say(trackName(t) + " IS NOT A SYNTH TRACK. " + f.device + " GOES ON A SYNTH TRACK.");
     send("w_presetload", t, -1, p.text);
@@ -672,29 +689,52 @@ function loadKit(k, t) {
   if (tr(t).type !== 2) return say(trackName(t) + " IS NOT A KIT. A KIT GOES ON A KIT TRACK.");
   openMenu(Math.max(BWID + 4, mouse.x), mouse.y, "LOAD " + k.name + " ON " + trackName(t) + "?", [
     { label: "YES. THIS CANNOT BE UNDONE", tip: "Its sixteen pads and its effects become those of " + k.name + ". Its clips, sequencer and mix are kept, and undo is emptied", pick: () => {
+      const pads = JSON.parse(k.text).devices.filter((d) => d.role === "pad");
       for (let s = 0; s < 16; s++) userSamples.delete(t + ":" + s);     // the sounds loaded into the pads it had are not this kit's
       keepSamples();
       send("w_kitload", t, k.text);
-      pendingKit = { t, kit: k, rev: model.rev, seen: 0, until: now + 4000 };
+      pendingKit = { t, name: k.name, what: "KIT", wants: (k.sounds || []).map((q) => ({ slot: q.slot, path: (pads.find((d) => d.at === q.slot) || {}).path, name: q.name, wav: q.wav })).filter((q) => q.path),
+        rev: model.rev, seen: 0, until: now + 4000 };
       say("LOADED YOUR KIT " + k.name + " ON " + trackName(t) + ".");
     } }, { label: "NO, KEEP ITS PADS", pick: () => {} }]);
 }
-// the kit's own sounds, each into the pad that names it and that the engine could not find a sound for
-async function feedKit(t, k) {
-  const pads = JSON.parse(k.text).devices.filter((d) => d.role === "pad");
+// A kit's or a preset's own sounds, each into the place that names it and that the engine could not find a sound for
+async function feedSounds(f) {
+  const t = f.t, L = model.tracks[t].devices, at = (slot) => model.tracks[t].type === 1 ? find(L, "src") : find(L, "pad", slot);
   let n = 0, bad = 0;
   kitBusy = true;
   try {
-    for (const s of k.sounds || []) {
-      const want = pads.find((d) => d.at === s.slot), have = find(model.tracks[t].devices, "pad", s.slot);
-      if (!want || !have || have.path !== want.path || !missing(t, s.slot)) continue;
+    for (const s of f.wants) {
+      const have = at(s.slot);
+      if (!have || have.path !== s.path || !missing(t, s.slot)) continue;
       try {
         const raw = wavRead(s.wav), w = raw && raw.rate === 44100 ? raw : ac ? await decodeSound(s.wav.buffer.slice(s.wav.byteOffset, s.wav.byteOffset + s.wav.byteLength)) : raw;
         if (w) { putSound(t, s.slot, w.data, s.name); n++; } else bad++;
       } catch { bad++; }
     }
   } finally { kitBusy = false; }
-  if (n || bad) say("LOADED YOUR KIT " + k.name + " ON " + trackName(t) + " WITH " + n + (n === 1 ? " SOUND" : " SOUNDS") + " OF ITS OWN." + (bad ? " " + bad + " COULD NOT BE READ." : ""));
+  if (n || bad) say("LOADED YOUR " + f.what + " " + f.name + " ON " + trackName(t) + " WITH " + (n === 1 && f.what === "PRESET" ? "ITS SOUND." : n + (n === 1 ? " SOUND" : " SOUNDS") + " OF ITS OWN.") + (bad ? " " + bad + " COULD NOT BE READ." : ""));
+}
+// Your presets and kits that could stand in a device's place: a list's rows. key: the device's place in the chain
+function presetsFor(key) {
+  const t = sel.t, T = tr(t);
+  if (!model || !CAT) return [];
+  if (key === "rack") return library.kits.map((k) => ({ label: "YOUR KIT  " + k.name, tip: "Your kit " + k.name + ": its pads and effects in place of these. It asks first", pick: () => setTimeout(() => loadKit(k, t), 0) }));
+  const want = key.startsWith("ins") ? "effect" : key !== "sound" ? "" : T.type === 2 ? "pad" : T.type === 1 ? "sampler" : T.type === 0 ? "instrument" : "";
+  if (!want) return [];
+  const here = want === "effect" ? find(model.tracks[t].devices, "ins", +key.slice(3)) : null, dev = here && CAT.byType.get(here.type) ? CAT.byType.get(here.type).name : "";
+  return library.presets.map((p) => [p, presetFor(p)]).filter(([, f]) => f.here && f.kind === want && (want !== "effect" || f.device === dev))
+    .map(([p, f]) => ({ label: "YOURS  " + p.name, tip: "Your preset " + p.name + ", for " + f.device + (want === "pad" ? ": onto pad " + (curPad() + 1) : want === "effect" ? ": into this effect" : ""), pick: () => { seldev = key; loadPreset(p, t); } }));
+}
+// What a right-click on a device's header opens: save what it holds as yours, and your own that could take its place
+function deviceMenu(key, title) {
+  const rack = key === "rack", can = rack || key.startsWith("ins") || (key === "sound" && tr(sel.t).type !== 3);
+  if (!can) return;
+  seldev = key;
+  openMenu(mouse.x, mouse.y, title.replace("  ", " > "), [
+    rack ? { label: "SAVE THE KIT", tip: "The sixteen pads, each pad's routing and the track's effects, kept under a name as yours: in the browser for any project", pick: saveKitAsk }
+      : { label: "SAVE AS A PRESET", tip: "The settings of " + title.replace("  ", " ") + (tr(sel.t).type === 2 && key === "sound" ? ", with the sound it plays," : "") + " kept under a name as yours: in the browser for any project", pick: () => savePresetAsk(key.startsWith("ins") ? +key.slice(3) : -1) },
+    ...presetsFor(key)]);
 }
 function forgetMenu(x) {
   const ask = (what, name, go) => () => openMenu(x, 22, "FORGET " + name + "?", [{ label: "YES. THIS CANNOT BE UNDONE", tip: "Your " + what + " " + name + " is deleted from this browser. Projects that used it keep what they took from it",
@@ -836,7 +876,7 @@ function editMenu(x) {
       for (let i = 1; i < 16 && k < 0; i++) if (!(T.used >> ((sel.c + i) % 16) & 1)) k = (sel.c + i) % 16;
       if (k < 0) return say("EVERY SLOT OF " + (names[sel.t] || "") + " IS FULL.");
       send("w_clipcopy", sel.t, sel.c, sel.t, k); say("COPIED TO CLIP " + (k + 1)); select(sel.t, k); } },
-    { label: "SAVE AS A PRESET", tip: "The settings of the chosen effect, or else of " + trackName(sel.t) + "'s synth, kept under a name as yours: in the browser for any project", pick: savePresetAsk },
+    { label: "SAVE AS A PRESET", tip: "The settings of the chosen effect, or else of " + trackName(sel.t) + "'s instrument (its synth, its sampler, or the chosen pad of its kit), kept under a name as yours. A right-click on a device does the same", pick: () => savePresetAsk() },
     { label: "SAVE THE KIT", tip: "A kit track's sixteen pads, each pad's routing and the track's effects, kept under a name as yours: in the browser for any project", pick: saveKitAsk },
     { label: "FORGET A PRESET OR KIT", tip: "Delete one of the presets or kits you saved", pick: () => forgetMenu(x) },
     { label: "STEP TOOLS", tip: "Rotate, shift, reverse, invert, thin out, fill in, or spread hits evenly", pick: () => toolMenu(x) },
@@ -1158,7 +1198,7 @@ function renameEnd(ok) {
   if (!edit) return;
   const e = edit, t = e.t, name = nameIn.value.toUpperCase().replace(/[^ -~]/g, "").replace(/\|/g, "").trim().slice(0, 11);
   edit = null;
-  if (e.save !== undefined) { if (ok) { if (e.save === "kit") saveKit(t, name); else savePreset(t, e.save, name); } }
+  if (e.save !== undefined) { if (ok) { if (e.save === "kit") saveKit(t, name); else savePreset(t, e.save, name, e.pad); } }
   else if (ok && e.scene !== undefined) { snames[e.scene] = name; send("w_scenename", e.scene, name); say(name ? "SCENE " + (e.scene + 1) + " IS NOW " + name : "SCENE " + (e.scene + 1) + " HAS NO NAME"); }
   else if (ok && e.clip !== undefined) { (cnames[t] = cnames[t] || [])[e.clip] = name; send("w_clipname", t, e.clip, name); say(name ? "CLIP " + (e.clip + 1) + " OF " + (names[t] || "") + " IS NOW " + name : "THE CLIP HAS NO NAME"); }
   else if (ok && name && name !== names[t]) { names[t] = name; send("w_rename", t, name); say("TRACK " + (t + 1) + " IS NOW " + name); }
@@ -1292,7 +1332,7 @@ function browserItems() {
   const sec = (name) => { list.push({ sec: name }); return bopen[name]; };
   if (sec("YOUR PRESETS")) {                            // a person's own: what EDIT > SAVE AS A PRESET kept
     if (!library.presets.length) list.push({ head: "EDIT > SAVE AS A PRESET" });
-    library.presets.forEach((p) => { const f = presetFor(p); list.push({ label: p.name, kind: f.device + " preset", icon: f.kind === "instrument" ? "keys" : "fx", load: (t) => loadPreset(p, t) }); });
+    library.presets.forEach((p) => { const f = presetFor(p); list.push({ label: p.name, kind: f.device + " preset", icon: f.kind === "instrument" ? "keys" : f.kind === "pad" ? "drum" : f.kind === "sampler" ? "bars" : "fx", load: (t) => loadPreset(p, t) }); });
   }
   if (sec("YOUR KITS")) {
     if (!library.kits.length) list.push({ head: "EDIT > SAVE THE KIT" });
@@ -1433,7 +1473,9 @@ function device(x, y, w, h, key, title, body, o = {}) {     // returns its width
   panel(x, y, w, h, me ? acc : GREY);                   // every device is a panel; the chosen one's edge is its colour, twice
   if (me) rim(x + 1, y + 1, w - 2, h - 2, acc);
   const grab = o.slot == null ? {} : { drag: () => { seldev = key; carry = { label: title, move: o.slot }; }, end: () => { carry = null; }, drop: () => moveDevice(o.slot) };
-  hit(x + 14, y, w - 14, DH, { tip: title + (on ? "" : ", switched off") + (o.slot == null ? ". Click to choose it" : ". Click to choose it; drag it along the chain to move it; Delete takes it out"), click: () => { seldev = key; selArr = null; }, ...grab });
+  const saves = key === "rack" || o.slot != null || (key === "sound" && tr(sel.t).type !== 3);       // it can be saved as yours: a right-click says how
+  hit(x + 14, y, w - 14, DH, { tip: title + (on ? "" : ", switched off") + (o.slot == null ? ". Click to choose it" : ". Click to choose it; drag it along the chain to move it; Delete takes it out") + (saves ? ". Right-click to save it as " + (key === "rack" ? "a kit" : "a preset") + " of yours, or load one" : ""),
+    click: () => { seldev = key; selArr = null; }, ...(saves ? { menu: () => deviceMenu(key, title) } : {}), ...grab });
   const of = hit(x + 2, y + 1, 11, 10, { tip: "Fold " + title + " away", click: () => { shut[key] = true; } });
   fillr(x + 3, y + 2, 10, 9, of ? GREY : OFF); rect(x + 5, y + 6, 6, 1, INK);
   icon(x + 17, y + 3, key === "seq" ? "steps" : key === "rack" ? "grid" : key === "mix" ? "bars" : key === "sound" ? (title.startsWith("PAD") ? "drum" : title.startsWith("SAMPLER") ? "bars" : title.startsWith("FM") ? "keys" : "wave") : "fx", on ? acc : GREY);
@@ -1448,7 +1490,7 @@ function device(x, y, w, h, key, title, body, o = {}) {     // returns its width
   if (w >= 112 + tw(title)) { xr -= 21; chip(xr, y + 2, on ? (showMaster ? S.state[5] * 1.4 : level()) : 0); xr -= 3; }     // beside it the sound passing, when there is room beside the name
   if (o.swap) {
     xr -= 12;
-    const sx = xr, ov = hit(xr, y + 1, 12, 10, { tip: "Swap " + title + " for something else", click: () => openMenu(OX + sx - 40, y + DH + 1, "SWAP FOR", o.swap()) });
+    const sx = xr, ov = hit(xr, y + 1, 12, 10, { tip: "Swap " + title + " for something else", click: () => openMenu(OX + sx - 40, y + DH + 1, "SWAP FOR", [...o.swap(), ...presetsFor(key)]) });
     swapIcon(xr + 2, y + 3, ov ? acc : INK);
     xr -= 2;
   }

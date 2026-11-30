@@ -702,5 +702,37 @@ const KICK = [0, 8], SNARE = [4, 12], HAT = [2, 6, 10, 14];
   ok("stopped and played again, the clips that were playing play, and the silent tracks stay silent", clips.join() === "-1,1,-1,-1,-1,-1,-1,-1" && after.every((c) => c === -1) && y.state()[0] === 1,
     "one clip launched, then stop and play: tracks play clips " + clips.join(" ") + "; that clip stopped, then stop and play: " + after.join(" ") + ", the clock running");
 }
+{ // a pad's preset and a sampler's, made by the page's own code (js/library.js) and put in by the command
+  const x = engine(), cat = x.cat, M = () => x.model(), pad = (t, i) => find(M().tracks[t].devices, "pad", i), bare = ({ id, role, at, ...d }) => d;
+  const wave = new Float32Array(1500).map((_, i) => Math.sin(i / 7) * (1 - i / 1500));
+  x.w_padsrc(0, 3, 1, 2); x.pad = 3; x.w_set(0, 2, 1, 44); x.pad = 0;       // pad 4 a drum synth, its pitch moved
+  x.w_sample(0, 5, wave, "MINE"); x.pad = 5; x.w_set(0, 2, 2, 0.875); x.pad = 0;      // pad 6 a sound only the page holds, tuned
+  const kt = M().tracks.findIndex((T, t) => t > 0 && T.type === 0);
+  x.w_tracktype(kt, 2);
+  const dp = presetOf(M(), 0, -1, cat, "low tom", 3), sp = presetOf(M(), 0, -1, cat, "my hit", 5), bp = presetOf(M(), 0, -1, cat, "", 0);
+  x.w_presetload(kt, 9, dp.text);
+  const r1 = x.last.result;
+  x.w_padsel(kt, 12); x.w_presetload(kt, -1, sp.text);
+  const r2 = x.last.result;
+  x.play(2);
+  const miss = x.track(kt, 19) | 0;
+  ok("a kit pad's preset, a drum synth's or a sampler pad's, goes onto a pad of another kit with its values", dp.kind === "pad" && dp.device === "DRUM" && dp.ref === "" && sp.kind === "pad" && sp.ref === "page:MINE" && sp.slot === 5 && bp.ref === ""
+    && r1 === 9 && r2 === 12 && canon(bare(pad(kt, 9))) === canon(bare(pad(0, 3))) && canon(bare(pad(kt, 12))) === canon(bare(pad(0, 5))) && miss === 1 << 12,
+    dp.name + " for " + dp.device + " onto pad 10; " + sp.name + " for " + sp.device + " onto the chosen pad 13, naming " + sp.ref + ": the engine marks that pad's sound missing (bits " + miss.toString(2) + ") until the page hands it over");
+  x.w_sample(kt, 12, wave, "MINE"); x.play(2);
+  ok("handed the preset's own copy of its sound, nothing is missing", (x.track(kt, 19) | 0) === 0);
+  const st = M().tracks.findIndex((T) => T.type === 1), s2 = M().tracks.findIndex((T, t) => T.type === 0);
+  x.w_set(st, 2, 2, 0.3125);
+  const mp = presetOf(M(), st, -1, cat, "sampler one");
+  x.w_tracktype(s2, 1); x.w_presetload(s2, -1, mp.text);
+  const srcOf = (t) => bare(find(M().tracks[t].devices, "src"));
+  ok("a sampler's preset goes onto another sampler track", mp.kind === "sampler" && x.last.ok && canon(srcOf(s2)) === canon(srcOf(st)), mp.name + " for " + mp.device + ": " + JSON.stringify(srcOf(s2)).slice(0, 90));
+  x.w_presetload(M().tracks.findIndex((T) => T.type === 0), -1, dp.text);
+  ok("a pad's preset is refused on a synth track", !x.last.ok && /kit/i.test(x.last.err), JSON.stringify(x.last.err));
+  const lib = { presets: [{ name: sp.name, kind: sp.kind, device: sp.device, text: sp.text, sound: { name: "MINE", wav: wavFloat(wave) } }, { name: dp.name, kind: dp.kind, device: dp.device, text: dp.text }], kits: [] };
+  const back = await libraryFrom(libraryZip(lib)), heard = back && back.presets[0].sound && wavRead(back.presets[0].sound.wav);
+  ok("a preset that carries its sound goes out in the library file and comes back with it", back && back.presets.length === 2 && back.presets[0].text === sp.text && back.presets[0].sound.name === "MINE" && heard.data.every((v, i) => v === wave[i]) && !back.presets[1].sound
+    && presetInfo(sp.text).path === "page:MINE", (heard ? heard.data.length : 0) + " frames of MINE beside " + (back ? back.presets[0].name : "?"));
+}
 console.log(failed ? failed + " FAILED" : "all passed");
 process.exit(failed ? 1 : 0);

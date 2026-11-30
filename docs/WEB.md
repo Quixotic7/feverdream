@@ -104,8 +104,13 @@ above the picture. While it plays, a recording begins at the next bar and ends a
 stopped, it begins and ends when you press. The browser asks once whether the page may hear the input, and the
 input is let go again when the recording ends. Nothing of the input is played back out.
 
-**Your presets and kits.** EDIT > SAVE AS A PRESET keeps the settings of the chosen effect, or else of the track's
-synth, under a name; SAVE THE KIT keeps a kit track's pads, their routing and its effects. They are yours, not the
+**Right-click.** A right-click on a track's header, a scene or a clip opens a list that begins with RENAME. On a
+device's header it begins with SAVE AS A PRESET (SAVE THE KIT on the Drum Rack) and then lists your own presets
+that fit that device. Under each track's clips is its stop button, and under the scenes STOP ALL. Play picks up
+the clips that were playing when it stopped, and no others.
+
+**Your presets and kits.** EDIT > SAVE AS A PRESET, or a right-click on a device, keeps the settings of an effect, a
+synth, a sampler or a kit's pad under a name; SAVE THE KIT keeps a kit track's pads, their routing and its effects. They are yours, not the
 project's: the browser lists them first, under YOUR PRESETS and YOUR KITS, in whatever project is open. Double-click
 one or drag it to a track. A kit replaces the track's pads and cannot be undone, so it asks first. FILE > EXPORT
 YOUR PRESETS AND KITS makes one zip of them all, and TAKE IN PRESETS AND KITS reads one. EDIT > FORGET deletes one.
