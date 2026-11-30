@@ -9,14 +9,14 @@ import { CALLS, command, sender } from "./js/cmds.js";
 import { applyDelta, canon, fromSnapshot } from "./js/model.js";
 import { clipOf, derive, state as stateOf } from "./js/view.js";
 import { catalogFrom, find, locksOf, params, soundName, words } from "./js/devices.js";
+import { describe, openDevice, startEngine } from "./js/extdev.js";
 
 const wasm = new WebAssembly.Module(readFileSync(join(dirname(fileURLToPath(import.meta.url)), "fd.wasm")));
 const BAR = 689;                                        // blocks of 128 in a bar at 120 beats a minute, near enough
 let failed = 0;
 const ok = (name, pass, detail = "") => { console.log((pass ? "ok   " : "FAIL ") + name + (detail ? "  " + detail : "")); if (!pass) failed++; };
 function engine() {
-  const x = { ...new WebAssembly.Instance(wasm, {}).exports };     // a copy: the module's own list of calls cannot be added to
-  x._initialize(); x.w_init();
+  const x = { ...startEngine(wasm).x };                 // a copy: the module's own list of calls cannot be added to
   const tx = sender(x), lock = { c: 0, step: -1 };
   x.last = null;                                        // the reply to the newest command: { ok, result, rev, err }
   x.byId = false;                                       // true: a device is named by its instance id, as the page names it; false: by its place, as an older sender did
@@ -50,7 +50,8 @@ function engine() {
 }
 
 { // the module needs nothing from outside: the audio thread gives it nothing
-  ok("the module imports nothing", WebAssembly.Module.imports(wasm).length === 0);
+  const takes = WebAssembly.Module.imports(wasm).map((i) => i.module + "." + i.name).sort().join(" ");
+  ok("the module takes nothing from outside but the four calls for devices from outside", takes === "env.fd_ext_free env.fd_ext_fx env.fd_ext_meter env.fd_ext_new", takes);
 }
 { // the demo plays, stays in range and leaves headroom
   const x = engine();
@@ -485,6 +486,64 @@ const KICK = [0, 8], SNARE = [4, 12], HAT = [2, 6, 10, 14];
   x.w_insadd(1, -1, y.kind);
   const wet = x.play(BAR).rms, gr = new Float32Array(x.memory.buffer, x.w_insgr(1), 4)[0];
   ok("GATE is an effect the page has a picture for, and it takes sound away in pulses", !!y && y.panel === "gate" && wet < dry * 0.9 && wet > dry * 0.3 && gr >= 0 && gr <= 1, "level " + dry.toFixed(4) + " without, " + wet.toFixed(4) + " with; open " + gr.toFixed(2) + " now");
+}
+
+// ---------------------------------------------------------------- devices from outside, in the page's own engine (docs/M0-AUDIT.md 26)
+{
+  const here = dirname(fileURLToPath(import.meta.url)), bytes = readFileSync(join(here, "devices/wobble.wasm"));
+  const dev = openDevice(bytes), d = dev.descs[0];
+  ok("a device's module describes itself, and the description is read out of its own memory", dev.descs.length === 1 && d.uid === "feverdream.wobble" && d.name === "WOBBLE" && d.say === "Wobble filter" && d.vals.length === 4
+    && d.vals[0].choices.join(" ") === "1 BAR 1/2 1/4 1/8 1/16" && d.vals[2].label === "CUTOFF" && d.vals[2].min === 60 && d.vals[2].max === 18000 && Math.abs(d.vals[2].def - 0.8) < 1e-6 && d.size === 20 && d.process > 0 && d.meter > 0
+    && WebAssembly.Module.imports(new WebAssembly.Module(bytes)).length === 0, d.name + " (" + d.uid + "), " + d.vals.length + " values, a state of " + d.size + " bytes; its module is " + bytes.length + " bytes and takes nothing from outside");
+  const mk = (devices) => {                             // an engine with those devices beside it, and the calls the checks use
+    const e = startEngine(wasm, devices), x = { ...e.x }, tx = sender(x);
+    for (const name of Object.keys(CALLS)) x[name] = (...a) => { const m = command(name, a, { lock: { c: 0, step: -1 }, inst: () => 0 }); x.last = tx(m.name, m.k, m.blob); return name === "w_load" ? +x.last.ok : x.last.result; };
+    x.str = (p) => { const u = new Uint8Array(x.memory.buffer); let s = ""; for (let i = p; u[i]; i++) s += String.fromCharCode(u[i]); return s; };
+    x.text = () => Buffer.from(new Uint8Array(x.memory.buffer, x.w_save(), x.w_savelen())).toString("latin1");
+    x.model = () => JSON.parse(x.text());
+    x.cat = () => catalogFrom(x.str(x.w_catalog()));
+    x.peak = (blocks) => { let p = 0; for (let b = 0; b < blocks; b++) { const f = new Float32Array(x.memory.buffer, x.w_render(128), 256); for (let i = 0; i < 256; i++) p = Math.max(p, Math.abs(f[i])); } return p; };
+    x.setIns = (t, at, id, v) => tx("PARAM_SET", { t, c: -1, dv: -1, pad: -1, a: id, b: -1, d: find(x.model().tracks[t].devices, "ins", at).id, v });
+    return { e, x };
+  };
+  const { e, x } = mk([{ name: "WOBBLE", bytes }]), cat = x.cat(), y = cat.effects.find((q) => q.name === "WOBBLE");
+  ok("loaded beside the engine it is a kind of effect like any other, with its uid", e.loaded.length === 1 && e.refused.length === 0 && !!y && cat.byType.get(y.type).uid === "feverdream.wobble" && cat.byType.get(y.type).params.length === 4,
+    "loaded: " + e.loaded.map((q) => q.name + " (" + q.uid + ")").join(", ") + "; kind " + (y ? y.kind : "?"));
+  x.w_new(); x.w_master(0.5);
+  x.w_toggle(1, 0, 0, 60); x.w_note(1, 0, 0, 60, 100, 16);
+  x.w_insadd(1, -1, y.kind);
+  x.setIns(1, 0, 1, 0); x.setIns(1, 0, 2, 1); x.setIns(1, 0, 3, 0);
+  x.peak(344 * 3);
+  x.w_launch(1, 0);
+  x.peak(172);
+  const open = x.peak(344);
+  x.setIns(1, 0, 2, 0.05);
+  x.peak(172);
+  const shut = x.peak(344);
+  ok("it is handed the sound across to its own memory and back, and changes it", open > 0.02 && shut < open * 0.25 && e.live() === 1, "a saw through it: level " + open.toFixed(4) + " wide open, " + shut.toFixed(4) + " nearly shut (as a native library on the desk: 0.0941 and 0.0191); "
+    + e.live() + " state of it exists");
+  x.setIns(1, 0, 2, 0.9); x.setIns(1, 0, 1, 1); x.setIns(1, 0, 0, 2);
+  let lo = 9, hi = -9;
+  for (let b = 0; b < 688; b++) { x.w_render(128); const g = new Float32Array(x.memory.buffer, x.w_insgr(1), 4)[0]; lo = Math.min(lo, g); hi = Math.max(hi, g); }
+  ok("it is handed the clock, and what it shows of itself comes back", lo < 0.1 && hi > 0.85, "over two seconds it showed itself open from " + lo.toFixed(2) + " to " + hi.toFixed(2));
+  const text = x.text(), bare = mk([]).x, again = mk([{ name: "WOBBLE", bytes }]).x;
+  bare.w_load(new Uint8Array(Buffer.from(text, "latin1"))); again.w_load(new Uint8Array(Buffer.from(text, "latin1")));
+  const kept = bare.text(), dv = find(again.model().tracks[1].devices, "ins", 0);
+  ok("a project keeps it by its uid: opened without the device it is kept aside, opened with it it is in the chain", text.includes('"uid":"feverdream.wobble"') && bare.last.ok && !bare.model().tracks[1].devices.some((q) => q.role === "ins" && q.at === 0 && bare.cat().byType.has(q.type))
+    && kept.includes('"uid":"feverdream.wobble"') && again.last.ok && !!dv && dv.uid === "feverdream.wobble" && Math.abs(dv.p[2] - 0.9) < 1e-3, "without it the file still names it: " + kept.includes('"uid":"feverdream.wobble"') + "; with it, CUTOFF is " + (dv ? dv.p[2] : "?"));
+  for (let i = 0; i < 300; i++) { x.w_insert(1, 0, 0); x.w_render(128); x.w_insadd(1, -1, y.kind); x.w_render(128); }
+  x.w_insert(1, 0, 0); x.w_render(128);
+  ok("three hundred of it put in and taken out leave no state behind in its memory", e.live() === 0, e.live() + " states exist");
+  // what the crossing costs: four of it in a chain against four of the engine's own filter, a note sounding
+  const cost = (kind) => { const q = mk([{ name: "WOBBLE", bytes }]).x; q.w_new(); q.w_master(0.5); q.w_toggle(1, 0, 0, 60); q.w_note(1, 0, 0, 60, 100, 16); for (let i = 0; i < 4; i++) q.w_insadd(1, -1, kind); q.w_launch(1, 0);
+    for (let b = 0; b < 2000; b++) q.w_render(128); const t0 = process.hrtime.bigint(); for (let b = 0; b < 8000; b++) q.w_render(128); return Number(process.hrtime.bigint() - t0) / 1000 / 8000; };
+  const none = cost(0), own = cost(cat.effects.find((q) => q.name === "FILTER").kind), out = cost(y.kind);
+  ok("a device from outside costs little more than one of the engine's own", (out - none) / 4 < 25, "a block with no effects " + none.toFixed(2) + " us; each built-in FILTER adds " + ((own - none) / 4).toFixed(2) + " us, each WOBBLE from outside " + ((out - none) / 4).toFixed(2)
+    + " us (it is called four times a block, and the sound is copied across and back each time)");
+  const late = mk([]), n0 = late.x.cat().effects.length;
+  const made = late.e.add(bytes, "WOBBLE"), bad1 = late.e.add(readFileSync(join(here, "fd.wasm")), "THE ENGINE ITSELF"), bad2 = late.e.add(bytes, "WOBBLE AGAIN");
+  ok("a device can be added while the engine runs; what is not a device, or is loaded already, is refused in words", made === 1 && late.x.cat().effects.length === n0 + 1 && bad1 === 0 && bad2 === 0 && late.e.refused.length === 2
+    && /from outside/.test(late.e.refused[0]) && /already/.test(late.e.refused[1]), late.e.refused.join(" / "));
 }
 console.log(failed ? failed + " FAILED" : "all passed");
 process.exit(failed ? 1 : 0);

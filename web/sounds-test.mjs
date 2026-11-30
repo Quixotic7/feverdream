@@ -13,6 +13,7 @@ import { CALLS, command, sender } from "./js/cmds.js";
 import { applyDelta, canon, fromSnapshot } from "./js/model.js";
 import { catalogFrom, find } from "./js/devices.js";
 import { RemotePort } from "./js/remote.js";
+import { startEngine } from "./js/extdev.js";
 import { bundle, fileFor, isZip, nameOf, refsOf, unbundle, unusedOf, unzip, wavFloat, wavRead, zipStore } from "./js/bundle.js";
 
 const web = dirname(fileURLToPath(import.meta.url)), utf8 = new TextDecoder(), sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -25,8 +26,7 @@ const TONE = tone(30000, 440), LOW = tone(20000, 110);
 // ---------------------------------------------------------------- the page's engine and the bundle code
 const wasm = new WebAssembly.Module(readFileSync(join(web, "fd.wasm")));
 function engine() {
-  const x = { ...new WebAssembly.Instance(wasm, {}).exports };
-  x._initialize(); x.w_init();
+  const x = { ...startEngine(wasm).x };
   const tx = sender(x);
   for (const name of Object.keys(CALLS)) x[name] = (...a) => { const m = command(name, a, { lock: { c: 0, step: -1 }, inst: () => 0 }); x.last = tx(m.name, m.k, m.blob); return name === "w_load" ? +x.last.ok : x.last.result; };
   x.text = () => Buffer.from(new Uint8Array(x.memory.buffer, x.w_save(), x.w_savelen())).toString("latin1");

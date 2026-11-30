@@ -10,9 +10,9 @@ a track's chain, the project file.
 | | |
 |---|---|
 | Kinds of device | Effects. Instruments are next; a library that describes one is refused, in words. |
-| Where it runs | The Move and the desk host, as a native library. The page's own engine (in a browser, with no Move) does not load devices yet: that will be the same source built as WebAssembly. |
+| Where it runs | Everywhere, from the one source. On the Move and the desk host it is a native library. In the page's own engine (a browser with no Move behind it) it is a WebAssembly module. |
 | Its picture in the page | A plain panel: a knob for each value. A device cannot bring a picture of its own yet. |
-| Safety | None. A loaded device is machine code inside the engine. A faulty one can stall the sound or end the program. Load only what you trust. |
+| Safety | On the Move, none: a loaded device is machine code inside the engine, and a faulty one can stall the sound or end the program. In a browser a device has its own memory and cannot write over the engine's, but it can still make the sound stutter. Load only what you trust. |
 
 ## Writing one
 
@@ -40,7 +40,11 @@ and spoken. A whole number, a choice or a toggle is handed as the number itself.
 ```bash
 devices/build.sh wobble          # build/devices/wobble.so, for this computer
 devices/build.sh wobble move     # and build/devices/move/wobble.so, for the Move
+devices/build.sh wobble wasm     # and build/devices/wasm/wobble.wasm, for the page's own engine
 ```
+
+In the page, FILE > LOAD A DEVICE takes the `.wasm`; it joins the list of effects until the page is closed. A
+device whose folder is in `devices/` is also built by `make web` and loaded by the page when it starts.
 
 On the Move, copy the library into `/data/UserData/feverdream/devices/` and start Feverdream; its log says what
 was loaded, or why not. The desk host takes a folder: `build/tools/fd-host --devices build/devices`.

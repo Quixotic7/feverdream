@@ -1675,3 +1675,67 @@ was running before, and it is running again; its project put back, byte for byte
 - **The page's own engine**: devices as WebAssembly, loaded beside the engine in the browser.
 - **A device's own picture** for the page.
 - Unloading, loading while it runs, a device made for an older draft.
+
+## 26. Devices from outside in the page's own engine: WebAssembly (30 November 2026, by the Move's clock)
+
+The other half of the chosen format. The same device source that is a native library on the Move is built as a
+WebAssembly module, and the page's own engine (a browser with no Move behind it) loads it beside itself.
+
+**How.** A device's module is whole in itself: its own memory, its own maths, nothing taken from outside. The
+engine cannot call into another module, so it holds a stand-in for each outside device, an effect whose whole
+state is a handle, and it now takes four calls from the page (`web/js/extdev.js`): make a state, let one go, run
+a stretch of sound, read what the device shows of itself. For each stretch the page copies the sound and the
+values into the device's memory, calls it, and copies the sound back. The device describes itself exactly as it
+does to the Move (`fd_devdesc`); the page reads that out of the module's memory and hands it to the engine as
+text (`w_ext_add`), and from there it is registered by the same code (section 25).
+
+**Where a device comes from.** The page's server lists what it has (`web/devices/index.json`, made by
+`web/build.mjs` from every `devices/NAME/NAME.c`), and those are loaded when the page starts. FILE > LOAD A DEVICE
+takes a `.wasm` from this computer while the page runs; it lasts until the page is closed. With the engine on the
+Move or the desk host none of this is used: that engine loads its own devices as libraries.
+
+**What changed underneath.** The engine's module took nothing from outside; it now takes those four calls, and
+nothing else (a check says so). So everything that starts an engine supplies them through one function,
+`startEngine`: the audio thread, the WAV export's second engine (which gets the same devices, so an export holds
+them), and the checks.
+
+**Tradeoffs**
+
+- *A copy for every stretch of sound.* Measured below: small.
+- *In a browser a device is walled off.* Its memory is its own, so a faulty one cannot write over the engine's.
+  It can still take too long and make the sound stutter.
+- *The audio thread's code now imports a module* (`extdev.js`), where it used to stand alone because I did not
+  trust every browser to allow that. It works in the Chromium this was tried in. **Not tried in Safari or
+  Firefox.**
+- *A device loaded from a file is not kept* over a reload, and a project that uses one will find it missing
+  until it is loaded again. Keeping it belongs with a proper place for a person's devices.
+
+**Checked on the desk** (`make check`: 221 checks, none failing)
+
+- The recorded sound is unchanged.
+- `make web-test` has eight more. The description is read out of the module's own memory: WOBBLE, its four
+  values, its choices, a state of 20 bytes, in a module of 14760 bytes that takes nothing from outside. Loaded
+  beside the engine it is a kind of effect with its uid. **A saw through it is at level 0.0941 wide open and
+  0.0190 nearly shut: as a native library on the desk it was 0.0941 and 0.0191.** It follows the clock (open from
+  0.00 to 0.90 over two seconds). A project keeps it by its uid: opened in an engine without the device it is
+  kept aside and still named in the file; opened with it, it is in the chain with its values. Three hundred put
+  in and taken out leave no state behind in the device's memory. A device added while the engine runs joins the
+  catalog; the engine's own module offered as a device, and the same device twice, are refused in words.
+- **Cost**, in Node on this machine: a block with no effects takes 10.2 microseconds; each built-in FILTER adds
+  0.86, each WOBBLE from outside 1.76. It is called four times a block and the sound is copied across and back
+  each time.
+- **In the browser**, silent, nothing kept, the page's own engine: WOBBLE is in the list of effects; added to the
+  bass's chain and the clip launched, it plays with the device in the chain; the picker refused the same device
+  again and a file that is not WebAssembly, each in words. No error in the console.
+
+**Not checked**
+
+- Safari and Firefox; a phone.
+- By ear.
+- Many outside devices at once in a browser, and one with a large state.
+
+**Not done**
+
+- Instruments from outside, on either side.
+- A device's own picture for the page.
+- Keeping a loaded device, and a place a person's devices live in the browser.

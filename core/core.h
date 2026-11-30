@@ -456,6 +456,7 @@ void d_trash(void *p);                                  /* memory the thread tha
 void x_provide(void);
 void x_settle(void);
 int x_waiting(void);
+extern void (*x_drop_hook)(const struct fd_fxclass *c, void *state);
 int d_states(void);
 int d_waiting(void);
 int d_plan(void);                                       /* every track's instrument brought up to the project; 1: one waits for its memory */

@@ -43,12 +43,12 @@ int fd_devices_load(const char *dir, void (*log)(const char *line))
         int k;
         snprintf(path, sizeof path, "%s/%s", dir, names[i]);
         if (!(h = dlopen(path, RTLD_NOW | RTLD_LOCAL))) {
-            snprintf(line, sizeof line, "devices: %s could not be loaded: %.200s", names[i], dlerror());
+            snprintf(line, sizeof line, "devices: %.100s could not be loaded: %.200s", names[i], dlerror());
             if (log) log(line);
             continue;
         }
         if (!(get = (const fd_devdesc *(*)(int))dlsym(h, "fd_device"))) {
-            snprintf(line, sizeof line, "devices: %s gives no fd_device: it is not a Feverdream device", names[i]);
+            snprintf(line, sizeof line, "devices: %.100s gives no fd_device: it is not a Feverdream device", names[i]);
             if (log) log(line);
             dlclose(h);
             continue;
@@ -56,9 +56,9 @@ int fd_devices_load(const char *dir, void (*log)(const char *line))
         for (k = 0; k < FD_NEXT && (q = get(k)); k++) {
             char why[160];
             if (r_register(q, why, sizeof why))
-                made++, snprintf(line, sizeof line, "devices: %s: %s (%s) is loaded", names[i], q->name, q->uid);
+                made++, snprintf(line, sizeof line, "devices: %.100s: %.12s (%.31s) is loaded", names[i], q->name, q->uid);
             else
-                snprintf(line, sizeof line, "devices: %s: device %d is not loaded: %s", names[i], k, why);
+                snprintf(line, sizeof line, "devices: %.100s: device %d is not loaded: %.160s", names[i], k, why);
             if (log) log(line);
         }
     }

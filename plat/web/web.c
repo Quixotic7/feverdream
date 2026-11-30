@@ -11,6 +11,7 @@
 
 #include "cmd.h"
 #include "core.h"
+#include "device.h"
 #include "view.h"
 
 #define EXPORT __attribute__((used, visibility("default")))
@@ -81,6 +82,122 @@ void fd_host_sounds(void)
         Q.tr[t].clip = -1, Q.tr[t].queued = -1;
     }
 }
+/* ------------------------------------------------------------------ devices from outside, in the page's engine
+ * (docs/M0-AUDIT.md 26). In a browser a device from outside is a WebAssembly module of its own, with its own memory:
+ * it cannot be linked into this one. So this engine holds a stand-in for each: an effect whose whole state is a
+ * handle, and whose call asks the page to run the real one. The page supplies four calls (web/js/extdev.js); they are
+ * the only things this module takes from outside. The page reads a device's description out of the device's module
+ * and hands it here as text, w_ext_add, and from then on the device is registered like any other (devices.c).
+ *
+ * Built for anything but a browser (the checks' tools, the desk host) there is no page: the four calls are not there
+ * and w_ext_add refuses. Those hosts load a device as a native library instead (core/load.c). */
+#ifdef __EMSCRIPTEN__
+#define IMPORT(name) __attribute__((import_module("env"), import_name(#name)))
+IMPORT(fd_ext_new) int fd_ext_new(int dev);                                             /* a fresh state of that device, in its own memory: its handle */
+IMPORT(fd_ext_free) void fd_ext_free(int dev, int handle);
+IMPORT(fd_ext_fx) void fd_ext_fx(int dev, int handle, const float *v, float *l, float *r, int n, float bpm, double beats, int wet);
+IMPORT(fd_ext_meter) float fd_ext_meter(int dev, int handle);
+
+typedef struct { int handle; } ext_t;                   /* all zeros: no state made yet */
+static void ext_run(int dev, void *state, const float *v, const fd_fxctx *x, float *l, float *r, int n)
+{
+    ext_t *z = state;
+    if (!z->handle && !(z->handle = fd_ext_new(dev)))
+        return;                                         /* the page could not make one: the sound passes */
+    fd_ext_fx(dev, z->handle, v, l, r, n, x->bpm, x->beats, x->wet_only);
+}
+static float ext_meter(int dev, const void *state) { const ext_t *z = state; return z->handle ? fd_ext_meter(dev, z->handle) : 1; }
+/* a call is handed only its state, so each stand-in has calls of its own that know which device they stand for */
+#define ONE(i) static void run##i(void *s, const float *v, const fd_fxctx *x, float *l, float *r, int n) { ext_run(i, s, v, x, l, r, n); } \
+               static float meter##i(const void *s) { return ext_meter(i, s); }
+ONE(0) ONE(1) ONE(2) ONE(3) ONE(4) ONE(5) ONE(6) ONE(7) ONE(8) ONE(9) ONE(10) ONE(11) ONE(12) ONE(13) ONE(14) ONE(15) ONE(16) ONE(17) ONE(18) ONE(19) ONE(20) ONE(21) ONE(22) ONE(23)
+#define TWO(i) { run##i, meter##i }
+static const struct { void (*run)(void *, const float *, const fd_fxctx *, float *, float *, int); float (*meter)(const void *); } CALLS[FD_NEXT] = {
+    TWO(0), TWO(1), TWO(2), TWO(3), TWO(4), TWO(5), TWO(6), TWO(7), TWO(8), TWO(9), TWO(10), TWO(11), TWO(12), TWO(13), TWO(14), TWO(15), TWO(16), TWO(17), TWO(18), TWO(19),
+    TWO(20), TWO(21), TWO(22), TWO(23) };
+static fd_fxclass XCLS[FD_NEXT];
+static fd_devdesc XDESC[FD_NEXT];
+static fd_valdesc XVAL[FD_NEXT][FD_NVAL];
+static const char *XCHOICE[FD_NEXT][FD_NVAL][32];
+static char XTEXT[FD_NEXT][2048];                       /* a description's own text, kept: everything above points into it */
+static int g_next_ext;
+static char g_extwhy[160];
+static void ext_drop(const fd_fxclass *c, void *state)
+{
+    if (c >= XCLS && c < XCLS + FD_NEXT && ((ext_t *)state)->handle)
+        fd_ext_free((int)(c - XCLS), ((ext_t *)state)->handle);
+}
+/* the next field of a line, ended where its tab was; the line moves on past it */
+static char *field(char **at)
+{
+    char *s = *at, *e = s;
+    while (*e && *e != '\t' && *e != '\n')
+        e++;
+    *at = *e == '\t' ? e + 1 : e;
+    if (*e == '\t')
+        *e = 0;
+    return s;
+}
+/* A device from outside, described as text: a line "uid TAB name TAB say TAB cost TAB meter", then a line a value,
+ * "id TAB name TAB label TAB kind TAB min TAB max TAB def TAB curve TAB unit TAB choice|choice|..". Returns the number
+ * the page is to know it by in the four calls, or -1, and then w_ext_why says why. */
+EXPORT int w_ext_add(const char *text)
+{
+    const int k = g_next_ext;
+    fd_devdesc *d = &XDESC[k < FD_NEXT ? k : 0];
+    char *line, *next;
+    int nv = 0, meter;
+    g_extwhy[0] = 0;
+    if (k >= FD_NEXT || !text || strlen(text) >= sizeof XTEXT[0]) {
+        snprintf(g_extwhy, sizeof g_extwhy, "no room for another device from outside, or its description is too long");
+        return -1;
+    }
+    snprintf(XTEXT[k], sizeof XTEXT[k], "%s", text);
+    line = XTEXT[k];
+    next = strchr(line, '\n');
+    if (next) *next++ = 0;
+    memset(d, 0, sizeof *d);
+    d->api = FD_DEVICE_API;
+    d->uid = field(&line), d->name = field(&line), d->say = field(&line), d->cost = (uint8_t)atoi(field(&line)), meter = atoi(field(&line));
+    for (line = next; line && *line && nv < FD_NVAL; line = next) {
+        fd_valdesc *q = &XVAL[k][nv];
+        char *ch;
+        int nc = 0;
+        next = strchr(line, '\n');
+        if (next) *next++ = 0;
+        memset(q, 0, sizeof *q);
+        q->id = (uint8_t)atoi(field(&line)), q->name = field(&line), q->label = field(&line), q->kind = (uint8_t)atoi(field(&line));
+        q->min = (float)atof(field(&line)), q->max = (float)atof(field(&line)), q->def = (float)atof(field(&line));
+        q->curve = (uint8_t)atoi(field(&line)), q->unit = (uint8_t)atoi(field(&line));
+        for (ch = field(&line); q->kind == FD_V_CHOICE && ch && *ch && nc < 32; nc++) {       /* a choice's words, parted by bars */
+            char *bar = strchr(ch, '|');
+            XCHOICE[k][nv][nc] = ch;
+            if (bar) *bar = 0;
+            ch = bar ? bar + 1 : 0;
+        }
+        if (q->kind == FD_V_CHOICE) {
+            if (nc != (int)q->max + 1) {
+                snprintf(g_extwhy, sizeof g_extwhy, "a choice needs a word for each of its numbers");
+                return -1;
+            }
+            q->choices = XCHOICE[k][nv];
+        }
+        nv++;
+    }
+    XCLS[k].type = 0, XCLS[k].state_size = sizeof(ext_t), XCLS[k].process = CALLS[k].run, XCLS[k].meter = meter ? CALLS[k].meter : 0;
+    d->nval = (uint8_t)nv, d->val = XVAL[k], d->fx = &XCLS[k];
+    if (!r_register(d, g_extwhy, sizeof g_extwhy))
+        return -1;
+    x_drop_hook = ext_drop;
+    w_catalog_reset();
+    return g_next_ext++;
+}
+EXPORT const char *w_ext_why(void) { return g_extwhy; }
+#else
+int w_ext_add(const char *text) { (void)text; return -1; }
+const char *w_ext_why(void) { return "this engine is not in a browser: it loads a device as a native library"; }
+#endif
+
 EXPORT void w_init(void)
 {
     m_project_init(&P);

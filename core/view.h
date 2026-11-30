@@ -11,6 +11,7 @@ float w_get(int t, int dv, int id);
 float *w_state(void);                   /* 176 numbers: the transport, then twenty a track */
 const char *w_catalog(void);            /* every kind of device, as JSON */
 int w_cataloglen(void);
+void w_catalog_reset(void);
 const char *w_partext(int type, int id, float v);
 const char *w_trignames(void);
 float *w_scope(int t);                  /* FD_SCOPE samples; track FD_NT is the master */

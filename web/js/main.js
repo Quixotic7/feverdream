@@ -8,6 +8,7 @@ import { applyDelta, fromSnapshot } from "./model.js";
 import { clipOf, derive, state as stateOf } from "./view.js";
 import { catalogFrom, find, locksOf, params, soundName } from "./devices.js";
 import { RemotePort, findEngine } from "./remote.js";
+import { startEngine } from "./extdev.js";
 import { bundle, fileFor, isZip, nameOf, refsOf, unbundle, unusedOf, wavFloat } from "./bundle.js";
 
 let W = 640, H = 400, FW = 640, OX = 0;     // H and the full width in dots; W is the width of the part being drawn, which starts OX from the left
@@ -264,6 +265,35 @@ function turn(dv, p, x, y, w, h, what) {    // drag up and down to turn it
   return hit(x, y, w, h, { tip: (what || p.label) + " " + p.text + lk, start: () => p.v, drag: (d, v0) => setPar(dv, p, v0 - d.dy / 110) });
 }
 
+// ---------------------------------------------------------------- devices from outside (docs/M0-AUDIT.md 26)
+// The page's own engine loads a device as a WebAssembly module. The server lists the ones it has in devices/index.json;
+// FILE > LOAD A DEVICE takes one from this computer. With the engine on the Move or the desk host this is not used:
+// that engine loads its devices itself, as native libraries.
+let extDevices = [];
+async function findDevices() {
+  const out = [];
+  try {
+    const list = await (await fetch("./devices/index.json", { cache: "no-store" })).json();
+    for (const name of Array.isArray(list) ? list : []) {
+      const r = await fetch("./devices/" + encodeURIComponent(name), { cache: "no-store" });
+      if (r.ok) out.push({ name: String(name).replace(/\.wasm$/, "").toUpperCase(), bytes: await r.arrayBuffer() });
+    }
+  } catch {}
+  return out;
+}
+const devPicker = document.createElement("input");
+devPicker.type = "file"; devPicker.accept = ".wasm,application/wasm"; devPicker.style.display = "none";
+document.body.appendChild(devPicker);
+devPicker.addEventListener("change", async () => {
+  const f = devPicker.files[0];
+  devPicker.value = "";
+  if (!f || !node) return;
+  if (engine) return say("THE ENGINE IS ON " + engineName() + ", WHICH LOADS ITS OWN DEVICES FROM ITS DEVICES FOLDER. NOTHING WAS LOADED HERE.");
+  const bytes = await f.arrayBuffer(), name = f.name.replace(/\.wasm$/i, "").toUpperCase().slice(0, 24);
+  extDevices.push({ name, bytes: bytes.slice(0) });
+  node.port.postMessage({ device: bytes, name });
+});
+
 // ---------------------------------------------------------------- boot
 const BOOT = ["**** FEVERDREAM GROOVE SYSTEM V0.1 ****", "8 TRACKS. 44100 HZ. ONE INK.", "", "READY.", 'LOAD "FEVERDREAM",8,1', "", "SEARCHING FOR FEVERDREAM",
   "LOADING", "SUB. SAMPLER. KIT. STEPS. CLIPS.", "READY."];
@@ -300,7 +330,8 @@ async function run() {
       ac = new AudioContext({ sampleRate: 44100, latencyHint: "interactive" });
       await ac.audioWorklet.addModule("./js/worklet.js");
       const wasm = await (await fetch("./fd.wasm")).arrayBuffer();
-      node = new AudioWorkletNode(ac, "feverdream", { numberOfInputs: 0, outputChannelCount: [2], processorOptions: { wasm } });
+      extDevices = await findDevices();                 // devices from outside, as WebAssembly modules: loaded beside the engine (js/extdev.js)
+      node = new AudioWorkletNode(ac, "feverdream", { numberOfInputs: 0, outputChannelCount: [2], processorOptions: { wasm, devices: extDevices } });
     }
     node.port.onmessage = (e) => {
       if (!e.data.state) {
@@ -311,7 +342,12 @@ async function run() {
         // the project: whole, as its file's text, then the pieces that change. The page changes it only by sending commands
         if (e.data.snapshot) model = fromSnapshot(utf8.decode(e.data.snapshot));
         if (e.data.delta && model && !applyDelta(model, JSON.parse(utf8.decode(e.data.delta)))) node.port.postMessage({ want: "snapshot" });
-        if (e.data.catalog) gotCatalog(e.data.catalog);     // every kind of device there is: once
+        if (e.data.catalog) gotCatalog(e.data.catalog);     // every kind of device there is: once, and again when a device from outside is added
+        if (e.data.devices) {                               // devices from outside: what was loaded beside the engine, and what was refused and why
+          const dv = e.data.devices;
+          if (dv.refused.length) say(String(dv.refused[0]).toUpperCase().slice(0, 150) + ".");
+          else if (dv.added) say("LOADED " + dv.loaded.map((q) => q.name).join(", ") + ". " + (dv.added === 1 ? "IT IS" : "THEY ARE") + " IN THE LIST OF EFFECTS.");
+        }
         if (e.data.names) names = e.data.names;
         if (e.data.refused) say(String(e.data.refused).toUpperCase() + ".");       // the engine said no, and why
         if (e.data.project) gotProject(e.data.project, e.data.why);
@@ -481,8 +517,7 @@ function hand(blob, name) {                             // a file for the person
 async function exportWav(bytes) {
   try {
     say("RENDERING THE SONG...");
-    const x = new WebAssembly.Instance(new WebAssembly.Module(await (await fetch("./fd.wasm")).arrayBuffer()), {}).exports;
-    x._initialize(); x.w_init();
+    const x = startEngine(new WebAssembly.Module(await (await fetch("./fd.wasm")).arrayBuffer()), extDevices).x;      // with the same devices from outside as the engine that plays
     const tx = sender(x), run = (f, ...a) => { const m = command(f, a); return tx(m.name, m.k, m.blob); };       // a second engine, given the same commands
     if (!run("w_load", bytes).ok) throw new Error("THE PROJECT WOULD NOT LOAD");
     for (const q of userSamples.values()) run("w_sample", q.t, q.slot, new Float32Array(q.data), q.name);
@@ -553,7 +588,8 @@ function fileMenu(x) {
     { label: "CLEAN OUT UNUSED SOUNDS", tip: "Let go of every sound the project holds that nothing plays. Sounds it only points at are not touched", pick: () => setTimeout(() => openMenu(x, 22, "LET GO OF UNUSED SOUNDS?", [
       { label: "YES. THIS CANNOT BE UNDONE", tip: "Sounds stored with the project that nothing plays are deleted, and undo is emptied", pick: cleanSounds }, { label: "NO, KEEP THEM", pick: () => {} }]), 0) },
     { label: "EXPORT AS A WAV FILE", tip: "The song as a sound file: the arrangement, or eight bars of the session if the arrangement is empty", pick: () => node.port.postMessage({ save: "export" }) },
-    { label: "LOAD A SOUND FILE", tip: "A sound file into the chosen sampler or pad", pick: () => picker.click() }]);
+    { label: "LOAD A SOUND FILE", tip: "A sound file into the chosen sampler or pad", pick: () => picker.click() },
+    { label: "LOAD A DEVICE", tip: "A device made outside Feverdream, as a .wasm file from this computer. It joins the list of effects until the page is closed. Load only what you trust", pick: () => devPicker.click() }]);
 }
 function editMenu(x) {
   openMenu(x, 22, "EDIT", [

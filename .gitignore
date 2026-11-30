@@ -6,3 +6,4 @@ build/
 dist/
 web/.cert/
 web/fd.wasm
+web/devices/

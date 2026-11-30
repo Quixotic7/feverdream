@@ -302,8 +302,11 @@ static void *state_take(const fd_fxclass *c)
         }
     return 0;
 }
+void (*x_drop_hook)(const struct fd_fxclass *c, void *state);     /* 0, or: told of a state about to be let go (the page's bridge to a device from outside) */
 static void state_drop(const fx_at *q)
 {
+    if (x_drop_hook)
+        x_drop_hook(q->cls, q->st);
     if (large(q->cls))
         d_trash(q->st);                                 /* freed by a thread that may take the time */
     else {

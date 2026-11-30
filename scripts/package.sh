@@ -16,6 +16,8 @@ mkdir -p dist/feverdream/web/js
 cp web/index.html dist/feverdream/web/
 cp web/js/*.js dist/feverdream/web/js/
 [[ -f web/fd.wasm ]] && cp web/fd.wasm dist/feverdream/web/ || true
+# devices from outside as WebAssembly, for that same engine of the page's own
+[[ -d web/devices ]] && cp -R web/devices dist/feverdream/web/ || true
 # COPYFILE_DISABLE: no macOS ._ files in the archive
 COPYFILE_DISABLE=1 tar -C dist -czf dist/feverdream-module.tar.gz feverdream
 ls -l dist/feverdream-module.tar.gz

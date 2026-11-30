@@ -5,6 +5,8 @@
 // changed); about thirty times a second this also posts what moves: the clock, playheads, meters, scopes. Nothing
 // of the project is in that: the page words its devices' values itself, from its copy and the catalog it is sent
 // once. A command the engine refuses is posted back as { refused: its reason }.
+import { startEngine } from "./extdev.js";
+
 const DT = 128 / 44100;                 // a block in seconds
 
 const K = (t = -1, c = -1, a = 0, b = 0, d = 0, v = 0) => ({ t, c, dv: -1, pad: -1, a, b, d, v });
@@ -12,9 +14,9 @@ const K = (t = -1, c = -1, a = 0, b = 0, d = 0, v = 0) => ({ t, c, dv: -1, pad: 
 class Feverdream extends AudioWorkletProcessor {
   constructor(o) {
     super();
-    this.x = new WebAssembly.Instance(new WebAssembly.Module(o.processorOptions.wasm), {}).exports;
-    this.x._initialize();
-    this.x.w_init();
+    // the engine, the four calls it takes for devices from outside, and each device module the page found (js/extdev.js)
+    this.ext = startEngine(new WebAssembly.Module(o.processorOptions.wasm), o.processorOptions.devices || []);
+    this.x = this.ext.x;
     this.sel = { t: 0, c: 0 };
     this.n = 0;
     this.state = new Float32Array(176);
@@ -35,8 +37,13 @@ class Feverdream extends AudioWorkletProcessor {
         if (ok) this.fresh();
         this.port.postMessage({ loaded: ok, notes: ok ? res : 0, name: d.name, why: d.why });     // notes: what could not be brought across as it was (core/cmd.def, PROJECT_LOAD)
       } else if (d.fresh) this.fresh();
+      else if (d.device) {                           // another device from outside, while it runs: registered, and the catalog sent again
+        const n0 = this.ext.refused.length, made = this.ext.add(d.device, d.name || "the device");
+        this.port.postMessage({ catalog: this.str(x.w_catalog()), devices: { loaded: this.ext.loaded.slice(-made || this.ext.loaded.length), refused: this.ext.refused.slice(n0), added: made } });
+      }
     };
-    this.port.postMessage({ trignames: this.str(this.x.w_trignames()), fninfo: this.str(this.x.w_fninfo()), keynames: this.str(this.x.w_keynames()), catalog: this.str(this.x.w_catalog()) });
+    this.port.postMessage({ trignames: this.str(this.x.w_trignames()), fninfo: this.str(this.x.w_fninfo()), keynames: this.str(this.x.w_keynames()), catalog: this.str(this.x.w_catalog()),
+      devices: { loaded: this.ext.loaded, refused: this.ext.refused, added: 0 } });
     this.tell(true);
   }
 

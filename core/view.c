@@ -60,6 +60,7 @@ EXPORT const char *w_catalog(void)
     return g_cat ? g_cat : "{}";
 }
 EXPORT int w_cataloglen(void) { w_catalog(); return (int)g_ncat; }
+void w_catalog_reset(void) { free(g_cat), g_cat = 0, g_ncat = 0; }      /* a kind of device was registered: the catalog is made afresh when next asked for */
 /* one value of one kind of device as this core words it, "0..1|value unit": for checking that a client words it the same */
 EXPORT const char *w_partext(int type, int id, float v)
 {
