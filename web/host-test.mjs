@@ -131,6 +131,28 @@ try {
     ok("rubbish from a client or a stranger does not stop it", await until(() => C.model.tracks[2].solo === 1) && alive && (await findEngineAt()) === "desk");
     ws.close();
   }
+  { // the server and the audio thread share no lock: neither can hold the other up (docs/M0-AUDIT.md 19)
+    // a flood: 600 changes at once, then a whole project opened, while it plays
+    const before = find(C.model.tracks[1].devices, "mix").p[1];
+    for (let i = 0; i < 600; i++) C.send("w_set", 1, 3, 1, (i % 100) / 100);
+    C.send("w_toggle", 6, 4, 3, 70);
+    ok("six hundred changes sent at once all arrive, in order", await until(() => Math.abs(find(C.model.tracks[1].devices, "mix").p[1] - 0.99) < 1e-3 && /3:70/.test(notesOf(C.model, 6, 4)), 8000) && before !== 0.99,
+      "the pan ended at " + find(C.model.tracks[1].devices, "mix").p[1]);
+    const about0 = await (await fetch(base + "/engine")).json();
+    // the audio thread stops coming round for three seconds: the server must go on answering, and say so if asked too much
+    host.kill("SIGUSR1");
+    await sleep(300);
+    const t0 = Date.now(), who = await (await fetch(base + "/engine")).json(), page = (await fetch(base + "/js/main.js")).status, took = Date.now() - t0;
+    C.send("w_rename", 4, "WAITED");
+    await sleep(500);
+    const still = C.model.tracks[4].name;
+    ok("with the audio thread stuck the server goes on serving, and what was asked is done when it comes back",
+      who.host === "desk" && page === 200 && took < 1000 && still !== "WAITED" && await until(() => C.model.tracks[4].name === "WAITED", 6000),
+      "it answered in " + took + " ms while stuck; the name was '" + still + "' then, '" + C.model.tracks[4].name + "' after");
+    const about = await (await fetch(base + "/engine")).json();
+    ok("no thread but the audio thread took the engine's lock, and its jobs fitted in a block", about.faults === 0 && about.worst_us < 2902 && about0.worst_us >= 0,
+      about.faults + " faults; the longest the audio thread spent on the server's jobs before one block: " + about.worst_us + " microseconds");
+  }
   C.close();
 } catch (e) { ok("the checks ran to the end", false, String(e && e.stack || e)); }
 async function findEngineAt() { const r = await fetch(base + "/engine"); return (await r.json()).host; }

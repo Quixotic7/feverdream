@@ -22,6 +22,7 @@ const char *w_fninfo(void);
 const char *w_keynames(void);
 int w_seqof(int t);
 const float *w_tumble(int t);           /* 2 + 12 * 4 numbers */
+int w_tele(int t, int c, float load, uint8_t *out, int cap);    /* all of the above for one track and clip, as bytes */
 float *w_insgr(int t);                  /* FD_NINS numbers */
 
 #endif

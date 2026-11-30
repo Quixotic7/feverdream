@@ -1008,3 +1008,66 @@ Move's own software came back by itself. The Move was frozen for about two minut
 **Left on the Move**: the build of this commit, in its module folder. Started from the Tools menu it serves the
 page on port 7730 to the local network with no password. The project saved there is the one from before the
 checks (the checks' own was replaced by the copy kept first).
+
+## 19. The server off the audio thread's lock: the crossing (30 November 2026, by the Move's clock)
+
+The rest of M3b's threads work, in part. Checked on the desk and on the Move.
+
+**What changed**
+
+Before, three threads took one lock: the one that makes the sound, the Move's own control thread, and the server.
+The server held it to apply a command, to copy the whole project, to write a delta's text and to read what moves.
+Section 18's freeze was that lock taken twice.
+
+Now the server takes no lock the audio thread takes and never touches the engine. It hands the audio thread
+**jobs** (`core/cross.h`, `core/cross.c`), and the audio thread does the jobs waiting, in order, before it makes
+each block (`fd_cross_run`):
+
+- **A command.** Whatever of it takes time or memory is done by the server first (`fd_cmd_prepare`): a project's
+  text is parsed into a project of its own, a sound's memory is taken and filled. The audio thread only makes the
+  change (`fd_cmd_apply2`). A sound that a pad no longer holds is put by and freed later, off the audio thread.
+- **A copy.** The server keeps its own copy of the project. Thirty times a second a job copies into it the pieces
+  that changed since the last one, and says which. The text for clients (the whole project, a delta, a saved file)
+  is written by the server, from its copy.
+- **What moves.** The audio thread fills a block of numbers for each client (`w_tele`). No other thread looks at
+  the sequencer, the meters or a sound's memory.
+
+What the audio thread does for jobs in one block is bounded: 16 commands, 64 KB copied, 4 blocks of numbers. A
+long copy carries on over the next blocks and what is behind it waits, so a copy is always of one moment.
+Commands cross without waiting for each one's answer; a refusal is sent to its client when it comes back.
+
+`fd_cmd_apply`, for where one thread does everything (the page's audio thread, the checks), is the same three
+steps in a row: there is one path, not two.
+
+**What did not change: the Move's own control thread.** The pads, the screen and the lights (`ctl.c`, `ui.c`)
+still read and change the engine directly, under the old lock, which the audio thread still takes with them. That
+goes when the Move's interface works by commands (M6). So on the Move the audio thread now shares a lock with one
+other thread, not two, and that one holds it only for short, fixed work.
+
+**Checked on the desk** (`make check`: 128 checks, none failing)
+
+- All the socket checks as before.
+- Six hundred changes sent at once all arrive, in order.
+- The desk host's audio thread made to stop for three seconds: the server goes on answering (5 ms for a
+  request), and what was asked of the engine meanwhile is done when it comes back.
+- The desk host counts every taking of the engine's lock by a thread that is not the audio thread: none.
+
+**Checked on the Move** (`make move-check`: 13 checks, none failing; silent, nobody at the unit)
+
+- Everything of section 18 again, through the crossing.
+- Six hundred changes at once, then the project saved from the unit and opened on it again, while it plays.
+- **No late transfer** in any run: 91 seconds and 46 seconds of playing with a page connected, through a 240 KB
+  upload, the flood and the project opened.
+- **The longest the audio thread spent on the server's jobs before any one block: 1081 microseconds**, of a
+  block's 2902. That was a whole project being replaced (the demo loaded, or a file opened): a megabyte set or
+  copied in one go, by a command that stops the sound anyway. Everything else stayed far under it.
+
+**Not done**
+
+- The Move's control thread, as above.
+- **A whole project replaced still costs about a millisecond in one block.** It could be spread over several.
+- **The plan** of 5.6 (a compiled order of work the audio thread only reads) and clips as things that are swapped
+  whole rather than edited in place: not built. The audio thread still owns and edits the one project.
+- **Taking a sound in while the queue is full**, or with the audio thread stopped, is refused with "The engine is
+  not answering"; a project being opened waits three seconds, then says it could not.
+- **By ear, and with Wi-Fi off**: still not checked on the unit.

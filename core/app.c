@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include "cmd.h"
+#include "cross.h"
 #include "ctl.h"
 #include "fd.h"
 
@@ -135,7 +136,11 @@ void fd_audio(int16_t *stereo, int frames)
     int i;
     if (frames > 128)
         frames = 128;
+    /* The lock is now between this thread and the Move's own control thread only (the pads, the screen, the lights:
+     * ctl.c, until it too works by commands). The server never takes it: what it wants is done here, before the
+     * block, a bounded amount at a time (cross.h). */
     pthread_mutex_lock(&g_mu);
+    fd_cross_run();
     q_process(l, r, frames);
     pthread_mutex_unlock(&g_mu);
     for (i = 0; i < frames; i++) {
@@ -220,6 +225,7 @@ int fd_ui_step(uint32_t now_ms)
         if (t >= 0 && t < FD_NT)
             load_track(t);
     }
+    d_trash_empty();                                    /* sounds that pads no longer hold: freed here, never where the sound is made */
     if (st_dirty(now_ms)) {
         pthread_mutex_lock(&g_mu);
         g_shadow = P;

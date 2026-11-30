@@ -216,7 +216,7 @@ typedef struct {
     uint32_t id_seq, id_src, id_mix, id_ins[FD_NINS];
 } fd_track;
 
-typedef struct {
+typedef struct fd_project {
     char name[24];
     float bpm, master;
     uint8_t root, scale, metro, speech;
@@ -418,6 +418,9 @@ void x_send(int bus, const float *l, const float *r, float amount, int n);
 void x_mix(float *l, float *r, int n);
 /* a sample handed over already decoded (the page's files): d is the caller's malloc and becomes the sampler's */
 void d_sample_set(int t, int slot, float *d, int n, float rate, const char *name);
+/* A sound that a pad no longer holds is not freed where it is replaced, which may be the audio thread: it is put by,
+ * and freed here, by a thread that may take the time. Safe to call from any thread but the audio thread. */
+void d_trash_empty(void);
 /* what a picture of the sound is drawn from: a track's last FD_SCOPE samples (FD_NT: the master's), every second one
  * kept, oldest first; and how hard the master's glue is holding, 1 for not at all */
 #define FD_SCOPE 512

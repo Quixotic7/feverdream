@@ -122,6 +122,7 @@ static void halt(void)
 }
 
 static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r);
+static fd_prep *g_prep;                                 /* what was made ready for the command being applied */
 
 static void launch(int t, int c)
 {
@@ -135,7 +136,40 @@ static void launch(int t, int c)
         q_play(1);
 }
 
+void fd_cmd_prepare(const fd_cmd *k, const void *blob, int nblob, fd_prep *p)
+{
+    memset(p, 0, sizeof *p);
+    if (k->op == FC_PROJECT_LOAD) {                     /* the text into a project of its own: a megabyte, and the parsing */
+        p->proj = malloc(sizeof(fd_project));
+        p->proj_ok = p->proj && blob && nblob >= 2 && st_from_text(p->proj, blob, (size_t)nblob);
+        p->lost = p->proj_ok ? st_lost() : 0, p->notes = p->proj_ok ? st_notes() : 0;
+    } else if (k->op == FC_PAD_SAMPLE) {                /* the sound into memory of its own */
+        const int frames = (nblob - 24) / 4;
+        if (blob && frames >= 2 && frames <= FD_SR * 60 && (p->pcm = malloc(sizeof(float) * (size_t)(frames + 4)))) {
+            memcpy(p->name, blob, 24);
+            p->name[23] = 0;
+            memcpy(p->pcm, (const char *)blob + 24, sizeof(float) * (size_t)frames);
+            p->frames = frames;
+        }
+    }
+}
+void fd_cmd_finish(fd_prep *p)
+{
+    free(p->proj), free(p->pcm);                        /* what the command did not take */
+    p->proj = 0, p->pcm = 0;
+    d_trash_empty();                                    /* and the sounds it replaced */
+}
 int fd_cmd_apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
+{
+    fd_prep p;
+    int i;
+    fd_cmd_prepare(k, blob, nblob, &p);
+    i = fd_cmd_apply2(k, blob, nblob, &p, r);
+    fd_cmd_finish(&p);
+    return i;
+}
+
+int fd_cmd_apply2(const fd_cmd *k, const void *blob, int nblob, fd_prep *prep, fd_reply *r)
 {
     fd_reply none;
     const int t = k->t, c = k->c, di = def_of(k->op);
@@ -154,7 +188,9 @@ int fd_cmd_apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         return refuse(r, "No such clip");
     g_touched = 0;
     g_busy = 1;                                         /* until the change is marked for saving too: st_mark asks whether a command made it */
+    g_prep = prep;
     i = apply(k, blob, nblob, r);
+    g_prep = 0;
     if (g_touched) {
         const uint32_t next = P.next_id;
         m_ids_fix(&P);                                  /* a device the command made has no id until now */
@@ -261,11 +297,12 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         break;
     case FC_PROJECT_LOAD:
         halt();
-        if (!blob || nblob < 2 || !st_from_text(&P, blob, (size_t)nblob))
+        if (!g_prep || !g_prep->proj_ok)                /* it was parsed before it came here: all that is left is to take it */
             return refuse(r, "That is not a Feverdream project. Nothing changed");
+        P = *g_prep->proj;
         fd_host_sounds();
         memset(g_markh, 0, sizeof g_markh);
-        r->result = 1 | (st_lost() ? 2 : 0) | st_notes();      /* opened; and what could not be brought across as it was */
+        r->result = 1 | (g_prep->lost ? 2 : 0) | g_prep->notes;     /* opened; and what could not be brought across as it was */
         touch_all();
         break;
     case FC_RETURN_SET: {
@@ -472,18 +509,14 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         break;
     }
     case FC_PAD_SAMPLE: {
-        const int frames = (nblob - 24) / 4, slot = P.t[t].type == TY_KIT ? k->a & 15 : 0;
-        char name[24];
-        float *pcm;
+        const int slot = P.t[t].type == TY_KIT ? k->a & 15 : 0;
         if (P.t[t].type == TY_SYNTH)
             return refuse(r, "A synth track has no pads");
-        if (!blob || frames < 2 || frames > FD_SR * 60 || !(pcm = malloc(sizeof(float) * (size_t)(frames + 4))))
+        if (!g_prep || !g_prep->pcm)                    /* its memory was taken and filled before it came here */
             return refuse(r, "That sound could not be taken in");
-        memcpy(name, blob, 24);
-        name[23] = 0;
-        memcpy(pcm, (const char *)blob + 24, sizeof(float) * (size_t)frames);
         m_pad_sample(&P.t[t].slot[slot]);
-        d_sample_set(t, slot, pcm, frames, FD_SR, name);            /* pcm is the sampler's now */
+        d_sample_set(t, slot, g_prep->pcm, g_prep->frames, FD_SR, g_prep->name);
+        g_prep->pcm = 0;                                /* it is the sampler's now */
         touch_track(t);
         break;
     }

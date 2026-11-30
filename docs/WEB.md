@@ -34,6 +34,7 @@ Address options: `?vol=0` starts silent; `?fresh` starts from the demo and keeps
 | The page's devices | `web/js/devices.js` | From the catalog and the page's own copy of the project: a device's name, its values in words, what a lock points at. A device the page has no picture for gets a plain panel of knobs. |
 | A kit pad's routing | `core/dsp.c` (`d_pad_out`), the PAD ROUTING panel | Each pad of a kit chooses where it enters the track's effects, a choke group, and sends of its own. The track's effects are shared, never copied. |
 | Routes and returns | `core/dsp.c` (`order_make`), `core/model.c` (`m_route_why`), the ROUTES tab | A track's sound goes to the master or into another track; its notes can play another track's instrument too. Two returns, A and B, each hold the delay, the reverb or the chorus. |
+| The crossing | `core/cross.h`, `core/cross.c` | How the server reaches an engine on another thread: it hands the audio thread small jobs (a command, a copy of what changed, the numbers that move) to do before each block. No lock is shared. |
 | The command layer | `core/cmd.def`, `core/cmd.c` | Every change to the project is one of these commands: a 32-byte record, answered with the new revision or a refusal in words. |
 | The shim | `plat/web/web.c` | Takes a command record from the page (`w_cmd`), and holds what the page reads back to draw from (`w_state`, `w_steps` and the rest). |
 | The page's commands | `web/js/cmds.js` | Turns each thing the page does into a command record. The web checks send through the same table. |

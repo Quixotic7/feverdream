@@ -5,10 +5,10 @@
 #ifndef FD_SERVE_H
 #define FD_SERVE_H
 
+/* The host must call fd_cross_run() (core/cross.h) on its audio thread before it makes each block: that is the only
+ * way this server reaches the engine. It takes no lock the audio thread takes, and never touches the engine itself. */
 typedef struct {
     const char *name;           /* "move", "desk": what the page shows as the engine it is talking to */
-    void (*lock)(void);         /* the engine is held still between these: nothing else changes or plays it */
-    void (*unlock)(void);
     float (*load)(void);        /* the share of a block's time the sound takes, 0..1, or under 0 if unknown */
 } serve_host;
 

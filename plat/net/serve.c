@@ -12,14 +12,17 @@
  *     129  hello: a line of JSON (the host's name, the protocol's number, the lists of names the page needs)
  *     130  the whole project: its revision (four bytes), then its file's text
  *     131  what changed: a delta's text (core/store.c)
- *     132  what moves, about thirty times a second: see tele() below
+ *     132  what moves, about thirty times a second: see w_tele in core/view.c
  *     133  a command was refused: why, in words
  *     134  the project as a file: a length byte and the word that asked for it, then the text
  *     135  a project was opened or not: 0, or 1 and the bits PROJECT_LOAD gives (core/cmd.def); then the word and the name as they came
  *     136  the catalog: every kind of device there is, as JSON (core/registry.c). Sent once, after hello
  *
- * The engine is only touched between the host's lock and unlock, and for as short a time as can be managed: a whole
- * project is copied under the lock and turned into text after it. */
+ * This thread never touches the engine and takes no lock the audio thread takes (core/cross.h). It keeps a copy of
+ * the project of its own. A command goes across to the audio thread as a job; thirty times a second another job
+ * brings what changed into the copy, and the text clients are sent is written from the copy, here. What moves is
+ * filled in by the audio thread, a block of numbers a client. If the audio thread stops coming round, this thread
+ * says so to its clients and goes on serving: it cannot be made to wait for ever. */
 #define _GNU_SOURCE
 #include <pthread.h>
 #include <sched.h>
@@ -30,6 +33,7 @@
 
 #include "cmd.h"
 #include "core.h"
+#include "cross.h"
 #include "net.h"
 #include "serve.h"
 #include "view.h"
@@ -44,7 +48,17 @@ static client K[MAXC];
 static serve_host H;
 static pthread_t g_thread;
 static volatile int g_run, g_nclients;
-static fd_project g_copy;       /* the project, copied under the lock, turned into text outside it */
+static fd_project g_copy;       /* this thread's own copy of the project: what clients are sent is written from it */
+static uint32_t g_copyrev;      /* the revision it stands at */
+static int g_have;              /* it has been filled once */
+static fd_job g_sync;           /* the job that brings what changed into it; one at a time */
+static int g_syncing;
+
+/* commands on their way across: each with the client that sent it, to be told if it was refused */
+#define NCJ 64
+typedef struct { fd_job j; int used, cl; uint8_t small[64]; } cjob;
+static cjob CJ[NCJ];
+static int g_cjn;               /* how many are out */
 
 static void put(int cl, int type, const void *data, int n)
 {
@@ -52,16 +66,15 @@ static void put(int cl, int type, const void *data, int n)
     net_send(cl, &h, 1, data, n);
 }
 
-/* the whole project to one client: copied now, sent as text */
+/* the whole project to one client, as text, from this thread's copy */
 static void whole(int cl)
 {
     char *text;
     size_t n = 0;
     uint8_t head[5] = { 130 };
-    uint32_t rev;
-    H.lock();
-    g_copy = P, rev = fd_rev();
-    H.unlock();
+    const uint32_t rev = g_copyrev;
+    if (!g_have)
+        return;                                         /* the copy is still on its way: the client is sent it when it is here */
     memcpy(head + 1, &rev, 4);
     if ((text = st_to_text(&g_copy, &n)))
         net_send(cl, head, 5, (const uint8_t *)text, (int)n);
@@ -84,8 +97,7 @@ static void hello(int cl)
 {
     static char j[8192];
     int at;
-    H.lock();
-    at = snprintf(j, sizeof j, "{\"feverdream\":1,\"proto\":%d,\"host\":\"%s\",\"rev\":%u,\"trignames\":\"", PROTO, H.name, (unsigned)fd_rev());
+    at = snprintf(j, sizeof j, "{\"feverdream\":1,\"proto\":%d,\"host\":\"%s\",\"rev\":%u,\"trignames\":\"", PROTO, H.name, (unsigned)g_copyrev);      /* the lists below are fixed tables: nothing of the engine's is read */
     at = addstr(j, at, sizeof j, w_trignames());
     at += snprintf(j + at, sizeof j - (size_t)at, "\",\"fninfo\":\"");
     at = addstr(j, at, sizeof j, w_fninfo());
@@ -94,7 +106,6 @@ static void hello(int cl)
     at += snprintf(j + at, sizeof j - (size_t)at, "\",\"cmds\":\"");
     at = addstr(j, at, sizeof j, w_cmds());
     at += snprintf(j + at, sizeof j - (size_t)at, "\"}");
-    H.unlock();
     put(cl, 129, j, at);
     {                                                   /* the catalog is the same for the life of the engine: made once */
         static char *cat;
@@ -106,30 +117,68 @@ static void hello(int cl)
     }
 }
 
-/* What moves, for one client's chosen track and clip. After the type byte and three of padding, all little-endian:
- * 176 numbers of state, 4 of the compressors' grip, the load, 6 of the newest voice, 512 of the track's scope, 512 of
- * the master's, 50 of TUMBLE's picture; then 128 bytes of lanes and 132 of the sample's outline. Nothing of the project is in it: a client
- * words its devices' values itself, from its own copy and the catalog. */
-static int tele(client *k, uint8_t *out, int cap)
+/* ------------------------------------------------------------------ across to the audio thread
+ * Commands go across without waiting for each one: a gesture sends many, and a block comes round only every 2.9 ms.
+ * reap() collects the ones that are done and tells a client whose command was refused. */
+static void reap(int wait_ms)
 {
-    const int t = k->t, c = k->c;
-    float load = H.load ? H.load() : -1;
-    int at = 4;
-    if (cap < 4 + (int)sizeof(float) * (176 + FD_NINS + 1 + 6 + 2 * FD_SCOPE + 50) + 128 + 132)
-        return 0;
-    out[0] = 132, out[1] = out[2] = out[3] = 0;
-#define F(src, n) memcpy(out + at, src, sizeof(float) * (n)), at += (int)sizeof(float) * (n)
-    F(w_state(), 176);
-    F(w_insgr(t), FD_NINS);
-    F(&load, 1);
-    F(w_live(t), 6);
-    F(w_scope(t), FD_SCOPE);
-    F(w_scope(FD_NT), FD_SCOPE);
-    F(w_tumble(t), 2 + FD_NBALL * 4);
-#undef F
-    memcpy(out + at, w_lanes(t, c), 128), at += 128;
-    memcpy(out + at, w_wave(t), 132), at += 132;
-    return at;
+    int i;
+    for (i = 0; i < NCJ && g_cjn; i++) {
+        cjob *q = &CJ[i];
+        if (!q->used || (!q->j.done && !(wait_ms && fd_wait(&q->j, wait_ms))))
+            continue;
+        if (!q->j.ok && q->cl >= 0 && q->cl < MAXC && K[q->cl].on)
+            put(q->cl, 133, q->j.reply.err, (int)strlen(q->j.reply.err));
+        fd_cmd_finish(&q->j.prep);
+        q->used = 0, g_cjn--;
+    }
+}
+static void refuse_cl(int cl, const char *why) { put(cl, 133, why, (int)strlen(why)); }
+/* a command from a client, on its way. What of it takes time or memory is done here first */
+static void send_cmd(int cl, const fd_cmd *k, const uint8_t *blob, int nblob)
+{
+    cjob *q = 0;
+    int i;
+    if (g_cjn >= NCJ)
+        reap(60);                                       /* all out: wait for the oldest to come back */
+    for (i = 0; i < NCJ && !q; i++)
+        if (!CJ[i].used)
+            q = &CJ[i];
+    if (!q) {
+        refuse_cl(cl, "The engine is not answering. Nothing was changed");
+        return;
+    }
+    memset(&q->j, 0, sizeof q->j);
+    q->j.kind = XJ_CMD, q->j.cmd = *k, q->cl = cl;
+    fd_cmd_prepare(k, blob, nblob, &q->j.prep);         /* a sound or a project is taken out of the message now: the message does not last */
+    if (nblob > 0 && nblob <= (int)sizeof q->small) {   /* a name: kept beside the job until the job is done */
+        memcpy(q->small, blob, (size_t)nblob);
+        q->j.blob = q->small, q->j.nblob = nblob;
+    }
+    if (!fd_post(&q->j)) {
+        fd_cmd_finish(&q->j.prep);
+        refuse_cl(cl, "The engine is not answering. Nothing was changed");
+        return;
+    }
+    q->used = 1, g_cjn++;
+}
+/* brings what changed into this thread's copy. Returns 1 when a copy has just come across (its job is in g_sync) */
+static int sync_copy(int wait_ms)
+{
+    if (!g_syncing) {
+        memset(&g_sync, 0, sizeof g_sync);
+        g_sync.kind = XJ_SYNC, g_sync.into = &g_copy, g_sync.full = !g_have;
+        if (!fd_post(&g_sync))
+            return 0;
+        g_syncing = 1;
+    }
+    if (!fd_wait(&g_sync, wait_ms))
+        return 0;                                       /* still going over, or the audio thread is not coming round: try again next time */
+    g_syncing = 0;
+    g_copyrev = g_sync.rev;
+    if (g_sync.full)
+        g_have = 1;
+    return 1;
 }
 
 /* ------------------------------------------------------------------ what the server calls */
@@ -154,14 +203,8 @@ static void on_message(int cl, const uint8_t *d, int n)
     case 1:
         if (n >= 1 + (int)sizeof(fd_cmd)) {
             fd_cmd k;
-            fd_reply r;
-            int ok;
             memcpy(&k, d + 1, sizeof k);
-            H.lock();
-            ok = fd_cmd_apply(&k, n > 1 + (int)sizeof k ? d + 1 + sizeof k : 0, n - 1 - (int)sizeof k, &r);
-            H.unlock();
-            if (!ok)
-                put(cl, 133, r.err, (int)strlen(r.err));
+            send_cmd(cl, &k, n > 1 + (int)sizeof k ? d + 1 + sizeof k : 0, n - 1 - (int)sizeof k);
         }
         break;
     case 2:
@@ -178,15 +221,16 @@ static void on_message(int cl, const uint8_t *d, int n)
     case 4: {
         uint8_t head[66] = { 134 };
         const int wn = n - 1 > 63 ? 63 : n - 1;
-        char *text;
+        char *text = 0;
         size_t tn = 0;
         head[1] = (uint8_t)wn;
         memcpy(head + 2, d + 1, (size_t)wn);
-        H.lock();
-        g_copy = P;
-        H.unlock();
-        if ((text = st_to_text(&g_copy, &tn)))
+        reap(100);                                      /* what this client has just sent is in the file it asks for */
+        sync_copy(300);
+        if (g_have && (text = st_to_text(&g_copy, &tn)))
             net_send(cl, head, 2 + wn, (const uint8_t *)text, (int)tn);
+        else
+            refuse_cl(cl, "The engine is not answering. The project could not be read");
         free(text);
         break;
     }
@@ -194,14 +238,18 @@ static void on_message(int cl, const uint8_t *d, int n)
         const int wn = n > 1 ? d[1] : 0, nn = n > 2 + wn ? d[2 + wn] : 0, at = 3 + wn + nn;
         const fd_cmd k = { FC_PROJECT_LOAD, FD_CF_CONT, 0, -1, -1, -1, -1, 0, 0, 0, 0 };
         uint8_t head[1 + 1 + 1 + 255 + 1 + 255];
-        fd_reply rp;
+        static fd_job lj;                               /* one project opened at a time: this thread waits for it */
         int ok = 0, hn = 0;
         if (at > n)
             break;
-        H.lock();
-        ok = fd_cmd_apply(&k, d + at, n - at, &rp);
-        H.unlock();
-        head[hn++] = 135, head[hn++] = (uint8_t)(ok ? rp.result & 255 : 0);      /* 1 opened, and the bits of core/cmd.def's PROJECT_LOAD */
+        reap(100);
+        memset(&lj, 0, sizeof lj);
+        lj.kind = XJ_CMD, lj.cmd = k;
+        fd_cmd_prepare(&k, d + at, n - at, &lj.prep);   /* the text is parsed here, into a project of its own */
+        ok = fd_post(&lj) && fd_wait(&lj, 3000) && lj.ok;
+        if (lj.done || !ok)
+            fd_cmd_finish(&lj.prep);                    /* (a job still out there keeps what it was given: better a megabyte lost than freed under it) */
+        head[hn++] = 135, head[hn++] = (uint8_t)(ok ? lj.reply.result & 255 : 0);      /* 1 opened, and the bits of core/cmd.def's PROJECT_LOAD */
         memcpy(head + hn, d + 1, (size_t)(1 + wn)), hn += 1 + wn;
         memcpy(head + hn, d + 2 + wn, (size_t)(1 + nn)), hn += 1 + nn;
         net_send(cl, head, hn, 0, 0);
@@ -211,45 +259,54 @@ static void on_message(int cl, const uint8_t *d, int n)
         break;
     }
 }
+__attribute__((weak)) int fd_host_faults(void) { return 0; }     /* a host that counts them supplies its own (tools/host.c) */
+__attribute__((weak)) unsigned fd_host_worst(void) { return 0; }
 static int on_about(char *out, int cap)
 {
-    return snprintf(out, (size_t)cap, "{\"feverdream\":1,\"proto\":%d,\"host\":\"%s\"}\n", PROTO, H.name);
+    return snprintf(out, (size_t)cap, "{\"feverdream\":1,\"proto\":%d,\"host\":\"%s\",\"faults\":%d,\"worst_us\":%u}\n", PROTO, H.name, fd_host_faults(), fd_host_worst());
 }
 
 /* thirty times a second: what changed to everyone, then what moves to each */
 static void tick(void)
 {
-    static uint8_t buf[8192];                           /* one client's telemetry: about 5 KB */
-    char *delta;
+    static uint8_t buf[MAXC][8192];                     /* a client's telemetry: about 5 KB each */
+    static fd_job tj[MAXC];
+    char *delta = 0;
     size_t dn = 0;
-    int i, all;
+    int i, all = 0, last = -1;
+    reap(0);
+    if (sync_copy(g_have ? 20 : 250) && g_sync.any) {   /* what changed is in the copy now: its text is written here, from the copy */
+        all = g_sync.dirty.all;
+        if (!all)
+            delta = st_delta_text(&g_copy, &g_sync.dirty, g_sync.rev, &dn);
+    }
     for (i = 0; i < MAXC; i++)
-        if (K[i].on && K[i].fresh) {
+        if (K[i].on && K[i].fresh && g_have) {
             K[i].fresh = 0;
             hello(i);
             whole(i);
-        }
-    H.lock();
-    delta = fd_delta_text(&dn);
-    H.unlock();
-    all = delta && dn < 64 && strstr(delta, "\"all\":1");
-    for (i = 0; i < MAXC && delta; i++)
-        if (K[i].on) {
+        } else if (K[i].on && !K[i].fresh) {
             if (all)
                 whole(i);
-            else
+            else if (delta)
                 put(i, 131, delta, (int)dn);
         }
-    for (i = 0; i < MAXC; i++)
-        if (K[i].on && net_backlog(i) < SLOW) {
-            int n;
-            H.lock();
-            n = tele(&K[i], buf, sizeof buf);
-            H.unlock();
-            if (n)
-                net_send(i, buf, n, 0, 0);
-        }
     free(delta);
+    for (i = 0; i < MAXC; i++)                          /* what moves: a job a client, all handed over, then waited for together */
+        if (K[i].on && !K[i].fresh && net_backlog(i) < SLOW && (tj[i].done || !tj[i].out)) {
+            memset(&tj[i], 0, sizeof tj[i]);
+            tj[i].kind = XJ_TELE, tj[i].t = K[i].t, tj[i].c = K[i].c, tj[i].load = H.load ? H.load() : -1, tj[i].out = buf[i], tj[i].cap = (int)sizeof buf[i];
+            if (fd_post(&tj[i]))
+                last = i;
+            else
+                tj[i].out = 0;
+        }
+    if (last >= 0 && fd_wait(&tj[last], 20))
+        for (i = 0; i < MAXC; i++)
+            if (K[i].on && tj[i].out && tj[i].done && tj[i].n) {
+                net_send(i, buf[i], tj[i].n, 0, 0);
+                tj[i].n = 0;
+            }
 }
 
 static long now_ms(void)
@@ -277,7 +334,8 @@ static void *run(void *arg)
             tick();
             next = now + TICK_MS;
         }
-        net_poll((int)(next - now_ms() > 0 ? next - now_ms() : 0));
+        net_poll((int)(next - now_ms() > 0 ? (next - now_ms() > 5 ? 5 : next - now_ms()) : 0));       /* never long asleep: refusals go back promptly */
+        reap(0);
     }
     net_stop();
     return 0;

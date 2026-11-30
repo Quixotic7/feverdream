@@ -39,6 +39,18 @@ typedef struct {
 /* blob: the bytes a few commands carry (a name, a project, a sound), or 0. r may be 0. Returns 1 if it was done */
 int fd_cmd_apply(const fd_cmd *c, const void *blob, int nblob, fd_reply *r);
 
+/* A command in three steps, for a host where the thread that asks is not the one that makes the sound (cross.h).
+ *   fd_cmd_prepare  by the asker: whatever of the command takes time or memory. A project's text is parsed into a
+ *                   project of its own; a sound's memory is taken and filled
+ *   fd_cmd_apply2   by the audio thread: the change itself. It allocates nothing, frees nothing, reads no file
+ *   fd_cmd_finish   by the asker again: lets go of what the command did not take, and of the sounds it replaced
+ * fd_cmd_apply is the three in a row, for where one thread does everything. */
+struct fd_project;
+typedef struct { struct fd_project *proj; int proj_ok, lost, notes; float *pcm; int frames; char name[24]; } fd_prep;
+void fd_cmd_prepare(const fd_cmd *c, const void *blob, int nblob, fd_prep *p);
+int fd_cmd_apply2(const fd_cmd *c, const void *blob, int nblob, fd_prep *p, fd_reply *r);
+void fd_cmd_finish(fd_prep *p);
+
 /* The project's revision: it goes up by one with every command that changed the project. */
 uint32_t fd_rev(void);
 
@@ -55,6 +67,10 @@ void fd_dirty_take(fd_dirty *out);
 /* What changed since it was last asked, as text a client applies to its copy (store.c): 0 when nothing did. From
  * malloc; n: its length. */
 char *fd_delta_text(size_t *n);
+/* the same text for a copy of the project kept elsewhere: what changed in it, by the dirty marks and the revision given
+ * (store.c). The copy's keeper calls this, on its own thread */
+struct fd_project;
+char *st_delta_text(const struct fd_project *p, const fd_dirty *d, uint32_t rev, size_t *n);
 
 /* The interim rule for code that still changes the project without a command (the Move's own controls, core/ctl.c):
  * everything is marked as changed, so every client takes the whole project again. Such code already calls st_mark

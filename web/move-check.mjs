@@ -79,6 +79,23 @@ await sleep(secs * 1000);
 const sl = state(), took = (Date.now() - tl0) / 1000;
 ok("a 240 KB sound goes up to the Move as one command", up);
 ok("late transfers with a page connected, playing, through that upload", +sl.late - lateBefore <= 2, (+sl.late - lateBefore) + " late in " + took.toFixed(0) + " s (" + sl.late + " since it started, " + s0.late + " of them before this check began); load now " + (B.tele.cpu * 100).toFixed(0) + " percent");
+// everything at once, while it plays: six hundred changes, then the whole project saved from the unit and opened on it again
+const got2 = []; const keep = B.port.onmessage;
+B.port.onmessage = (e) => { if (e.data.project || e.data.loaded !== undefined) got2.push(e.data); keep(e); };
+for (let i = 0; i < 600; i++) B.send("w_set", 1, 3, 1, (i % 100) / 100);
+const flood = await until(() => Math.abs(find(B.model.tracks[1].devices, "mix").p[1] - 0.99) < 1e-3, 10000);
+B.port.postMessage({ save: "file" });
+await until(() => got2.length === 1, 8000);
+const file = got2[0] && got2[0].project;
+if (file) B.port.postMessage({ load: file.slice(), name: "again", why: "open" });
+const opened = await until(() => got2.length === 2 && got2[1].loaded, 10000);
+await sleep(3000);
+const sx = state();
+ok("six hundred changes at once, then the project saved from the unit and opened on it again", flood && !!file && opened, "the file was " + (file ? file.length : 0) + " bytes");
+ok("the audio thread's time on the server's jobs stays far inside a block, and no transfer is late", +sx.cross < 1500 && +sx.late - lateBefore <= 2,
+  "the longest before any one block since it started: " + sx.cross + " microseconds of 2902; late transfers: " + (+sx.late - lateBefore));
+B.send("w_scene", 1);
+await until(() => B.tele.state[0] === 1);
 B.send("w_stopall"); B.send("w_play", 0);
 await until(() => B.tele.state[0] === 0);
 await sleep(3000);

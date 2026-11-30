@@ -21,23 +21,37 @@
 #include <unistd.h>
 
 #include "core.h"
+#include "cross.h"
 #include "serve.h"
 
 void w_init(void);
 float *w_render(int frames);
 
 static pthread_mutex_t g_mu;                            /* made in main, as the Move's host makes its own: the same thread may take it again */
+static pthread_t g_audio;                               /* the thread that makes the sound: here, the main one */
 static volatile sig_atomic_t g_stop;
 static volatile float g_load;
+static volatile int g_faults;                           /* times the engine's lock was taken by a thread that is not the audio thread */
+static volatile unsigned g_worst;                       /* the longest the audio thread spent on other threads' jobs before a block, in microseconds */
 
-/* The one lock between the thread that makes the sound and the thread that serves the page: the core's own
- * (app_lock), exactly as on the Move, so that a fault in how the core takes it shows up here, at the desk. */
-void app_lock(void) { pthread_mutex_lock(&g_mu); }
+/* The engine's own lock (app_lock), a real one as on the Move. Here only the audio thread has any business taking
+ * it: the server reaches the engine through the crossing alone (core/cross.h). Any other thread taking it is a
+ * fault of the kind that froze the Move, counted here and shown at /engine, where the checks look. */
+void app_lock(void)
+{
+    if (!pthread_equal(pthread_self(), g_audio))
+        g_faults++;
+    pthread_mutex_lock(&g_mu);
+}
 void app_unlock(void) { pthread_mutex_unlock(&g_mu); }
-static void lock(void) { app_lock(); }
-static void unlock(void) { app_unlock(); }
+int fd_host_faults(void) { return g_faults; }
+unsigned fd_host_worst(void) { return g_worst; }
 static float load(void) { return g_load; }
 static void on_signal(int s) { (void)s; g_stop = 1; }
+/* for the checks: on SIGUSR1 the audio thread stops coming round for three seconds, as a stuck one would. The server
+ * must go on answering meanwhile, and what was asked of the engine must be done when it comes back */
+static volatile sig_atomic_t g_stall;
+static void on_stall(int s) { (void)s; g_stall = 1; }
 
 static double now(void)
 {
@@ -48,7 +62,7 @@ static double now(void)
 
 int main(int argc, char **argv)
 {
-    static const serve_host H = { "desk", lock, unlock, load };
+    static const serve_host H = { "desk", load };
     const char *www = "web", *addr = "127.0.0.1";
     const double block = 128.0 / FD_SR;
     double next, busy = 0, until = 0;
@@ -57,6 +71,7 @@ int main(int argc, char **argv)
     pthread_mutexattr_init(&ma);
     pthread_mutexattr_settype(&ma, PTHREAD_MUTEX_RECURSIVE);
     pthread_mutex_init(&g_mu, &ma);
+    g_audio = pthread_self();
     for (i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--port") && i + 1 < argc) port = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--www") && i + 1 < argc) www = argv[++i];
@@ -70,6 +85,7 @@ int main(int argc, char **argv)
     signal(SIGINT, on_signal);
     signal(SIGTERM, on_signal);
     signal(SIGPIPE, SIG_IGN);
+    signal(SIGUSR1, on_stall);
     w_init();
     if (!serve_start(&H, addr, port, www)) {
         fprintf(stderr, "fd-host: cannot listen on %s:%d\n", addr, port);
@@ -82,19 +98,31 @@ int main(int argc, char **argv)
         until += next;
     while (!g_stop && (until <= 0 || now() < until)) {  /* a block of sound every 2.9 ms, made and thrown away */
         const double t0 = now();
+        if (g_stall) {
+            const struct timespec three = { 3, 0 };
+            g_stall = 0;
+            nanosleep(&three, 0);
+            next = now();
+            continue;
+        }
         if (t0 < next) {
             const double wait = next - t0;
             struct timespec ts = { (time_t)wait, (long)((wait - (double)(time_t)wait) * 1e9) };
             nanosleep(&ts, 0);
             continue;
         }
-        lock();
+        app_lock();
         {
             const double a = now();
+            unsigned us;
+            fd_cross_run();                             /* what the server has asked for, before the block is made */
+            us = fd_cross_worst();
+            if (us > g_worst)
+                g_worst = us;
             w_render(128);
             busy += now() - a;
         }
-        unlock();
+        app_unlock();
         if (++n == 344)                                 /* about a second of blocks */
             g_load = (float)(busy / (344 * block)), busy = 0, n = 0;
         next += block;

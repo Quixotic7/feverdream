@@ -694,6 +694,33 @@ static void smp_kill(int t, int slot)
             SMP[t].v[k].on = 0;
 }
 
+/* Sounds no pad holds any more. The audio thread may be the one that replaces a sound, and it must not free: it puts
+ * the old one here, and a thread that may take the time empties it (d_trash_empty). */
+#define NTRASH 64u
+static float *g_trash[NTRASH];
+static volatile uint32_t g_th, g_tt;
+static void trash(float *d)
+{
+    const uint32_t h = g_th, n = (h + 1) % NTRASH;
+    if (n == __atomic_load_n(&g_tt, __ATOMIC_ACQUIRE)) {        /* 63 replaced and none collected: let it go here, late or not */
+        free(d);
+        return;
+    }
+    g_trash[h] = d;
+    __atomic_store_n(&g_th, n, __ATOMIC_RELEASE);
+}
+void d_trash_empty(void)
+{
+    static volatile int busy;                           /* one thread empties at a time; another finds it busy and leaves it */
+    if (__atomic_exchange_n(&busy, 1, __ATOMIC_ACQUIRE))
+        return;
+    while (g_tt != __atomic_load_n(&g_th, __ATOMIC_ACQUIRE)) {
+        free(g_trash[g_tt]);
+        __atomic_store_n(&g_tt, (g_tt + 1) % NTRASH, __ATOMIC_RELEASE);
+    }
+    __atomic_store_n(&busy, 0, __ATOMIC_RELEASE);
+}
+
 void d_sample_builtin(int t, int slot, int which)
 {
     sample_t old;
@@ -705,9 +732,9 @@ void d_sample_builtin(int t, int slot, int which)
     SAM[t][slot] = BUILT[which];
     SAM[t][slot].own = 0;
     snprintf(P.t[t].slot[slot].path, sizeof P.t[t].slot[slot].path, "builtin:%d", which);
-    app_unlock();
     if (old.own)
-        free(old.d);
+        trash(old.d);                                   /* inside the lock: one thread at a time puts a sound by */
+    app_unlock();
 }
 
 static uint32_t rd32(const uint8_t *p) { return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
@@ -791,9 +818,9 @@ int d_sample_load(int t, int slot, const char *path)
     smp_kill(t, slot);
     SAM[t][slot] = s;
     snprintf(P.t[t].slot[slot].path, sizeof P.t[t].slot[slot].path, "%s", path);
-    app_unlock();
     if (old.own)
-        free(old.d);
+        trash(old.d);                                   /* inside the lock: one thread at a time puts a sound by */
+    app_unlock();
     return 1;
 }
 
@@ -809,9 +836,9 @@ void d_sample_set(int t, int slot, float *d, int n, float rate, const char *name
     SAM[t][slot] = s;
     P.t[t].slot[slot].src = SRC_SAMPLE;
     snprintf(P.t[t].slot[slot].path, sizeof P.t[t].slot[slot].path, "page:%s", name);
-    app_unlock();
     if (old.own)
-        free(old.d);
+        trash(old.d);                                   /* inside the lock: one thread at a time puts a sound by */
+    app_unlock();
 }
 
 const char *d_sample_name(int t, int slot) { return SAM[t][slot].d ? SAM[t][slot].name : "EMPTY"; }

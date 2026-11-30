@@ -30,6 +30,7 @@
 #include <unistd.h>
 
 #include "fd.h"
+#include "cross.h"
 #include "serve.h"
 
 void app_lock(void);
@@ -364,7 +365,11 @@ static void test_poll(uint32_t ms, int late)
         last = ms;
         fd_describe(line, sizeof line);
         if ((f = fopen("/dev/shm/fd-state.tmp", "w"))) {
-            fprintf(f, "ms=%u late=%d vol=%d peak=%d %s\n", (unsigned)ms, late, g_test_vol, g_peak, line);
+            static unsigned cross;                      /* the longest the audio thread has spent on the server's jobs before one block, since it started, in microseconds */
+            const unsigned now_worst = fd_cross_worst();
+            if (now_worst > cross)
+                cross = now_worst;
+            fprintf(f, "ms=%u late=%d cross=%u vol=%d peak=%d %s\n", (unsigned)ms, late, cross, g_test_vol, g_peak, line);
             g_peak = 0;
             fclose(f);
             rename("/dev/shm/fd-state.tmp", "/dev/shm/fd-state");
@@ -441,7 +446,7 @@ int main(int argc, char **argv)
 
     {   /* the page and its socket, to the local network: a thread of its own, kept off the sound's core (serve.c).
          * There is no password yet: anyone on the network who finds the port can change the project */
-        static const serve_host H = { "move", app_lock, app_unlock, host_load };
+        static const serve_host H = { "move", host_load };
         char www[600];
         snprintf(www, sizeof www, "%s/web", g_dir);
         if (serve_start(&H, "0.0.0.0", FD_PORT, www))
