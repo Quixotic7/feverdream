@@ -124,6 +124,10 @@ void fd_init(const char *data_dir)
     m_project_init(&P);
     if (st_load(&g_shadow))
         P = g_shadow;
+    if (rm_park(&P))                                    /* a project made where there was more room: its dearest effects are switched off, and stay in it */
+        fd_host_log("project: more than the Move can play at once, so effects were switched off until it fits");
+    if (st_loaded_from() == 1)                          /* the power went mid-save, or the file was spoiled: said, not hidden */
+        fd_host_log("project: its file would not open, so the one kept from the save before it was opened");
     d_init();
     q_init();
     c_init();
@@ -136,12 +140,37 @@ void fd_init(const char *data_dir)
     x_settle();                                         /* before the sound starts: every effect of the saved project has its state */
 }
 
+/* Saving reaches the disk before it is done (store.c), which can hold a thread up for a while: too long for the
+ * thread that reads the pads. A host with another thread to spare says so (fd_save_elsewhere) and has that thread
+ * call fd_save_pending now and then; the control thread then only makes the copy. Without one, it saves itself. */
+static volatile int g_save_else, g_save_want;
+static pthread_mutex_t g_smu = PTHREAD_MUTEX_INITIALIZER, g_wmu = PTHREAD_MUTEX_INITIALIZER;     /* the copy that waits; the file itself, which one thread writes at a time */
+void fd_save_elsewhere(void) { g_save_else = 1; }
+int fd_save_pending(void)
+{
+    static fd_project mine;
+    if (!g_save_want)
+        return 0;
+    pthread_mutex_lock(&g_wmu);
+    pthread_mutex_lock(&g_smu);
+    mine = g_shadow, g_save_want = 0;
+    pthread_mutex_unlock(&g_smu);
+    st_save(&mine);
+    pthread_mutex_unlock(&g_wmu);
+    return 1;
+}
+
 void fd_shutdown(void)
 {
+    pthread_mutex_lock(&g_wmu);
+    pthread_mutex_lock(&g_smu);
     app_lock();
     g_shadow = P;
     app_unlock();
-    st_save(&g_shadow);
+    g_save_want = 0;
+    st_save(&g_shadow);                                 /* the last save is made here, whoever saves the rest: nothing is left waiting */
+    pthread_mutex_unlock(&g_smu);
+    pthread_mutex_unlock(&g_wmu);
 }
 
 void fd_midi_in(const uint8_t pkt[4]) { ring_push(&g_in, pkt); }
@@ -290,10 +319,18 @@ int fd_ui_step(uint32_t now_ms)
     d_trash_empty();                                    /* sounds that pads no longer hold: freed here, never where the sound is made */
     x_provide();                                        /* a large effect's state, ready for the next one made */
     if (st_dirty(now_ms)) {
+        pthread_mutex_lock(&g_smu);
         pthread_mutex_lock(&g_mu);
         g_shadow = P;
         pthread_mutex_unlock(&g_mu);
-        st_save(&g_shadow);
+        if (g_save_else)
+            g_save_want = 1;                            /* another thread writes it: this one goes back to the pads */
+        pthread_mutex_unlock(&g_smu);
+        if (!g_save_else) {
+            pthread_mutex_lock(&g_wmu);
+            st_save(&g_shadow);
+            pthread_mutex_unlock(&g_wmu);
+        }
     }
     return c_leave();
 }

@@ -124,6 +124,36 @@ int main(void)
         }
     }
 
+    /* ---- a project made where there was more room, opened where there is a budget */
+    {
+        char *text;
+        size_t n;
+        int t, s, on = 0, there = 0, res;
+        fd_reply r;
+        w_init();
+        w_new();
+        rm_budget(0);
+        for (t = 0; t < FD_NT; t++)
+            for (s = 0; s < 4; s++)
+                C(FC_INSERT_ADD, t, -1, -1, IN_REVERB, 0, 0);
+        text = st_to_text(&P, &n);                      /* thirty-two reverbs: 79.4% */
+        w_init();
+        w_new();
+        rm_budget(FD_BUDGET_MOVE);
+        {
+            const fd_cmd k = { FC_PROJECT_LOAD, 0, 0, -1, -1, -1, -1, 0, 0, 0, 0 };
+            res = fd_cmd_apply(&k, text, (int)n, &r) ? r.result : -1000;
+        }
+        for (t = 0; t < FD_NT; t++)
+            for (s = 0; s < 4; s++)
+                there += P.t[t].ins[s] == IN_REVERB, on += P.t[t].ins[s] == IN_REVERB && !(P.t[t].off & (OFF_INS << s));
+        snprintf(d, sizeof d, "opened with result %d (16: effects were switched off); all %d reverbs are still in it, %d switched on; it is reckoned at %.1f%% of the budget's 70.0%%; the first tracks keep theirs: %s",
+                 res, there, on, rm_get()->cost / 10.0, !(P.t[0].off & (OFF_INS * 15)) ? "yes" : "NO");
+        ok("a project past the budget opens whole, with its last effects switched off until it fits", res != -1000 && (res & 16) && there == 32 && on < 32 && on >= 20 && rm_get()->cost <= 700 && rm_get()->cost > 680
+           && !(P.t[0].off & (OFF_INS * 15)), d);
+        free(text);
+    }
+
     printf(failed ? "%d FAILED\n" : "all passed\n", failed);
     return failed != 0;
 }

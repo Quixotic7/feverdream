@@ -363,7 +363,8 @@ async function run() {
             missTold = -1;
             if (!back && bundleIn) { const b = bundleIn; bundleIn = null; feedBundle(b); }       // one opened with its sounds: they go in now
             const nb = e.data.notes | 0;                // what could not be brought across as it was
-            say(nb & 2 ? "OPENED, BUT IT HOLDS DEVICES THIS VERSION DOES NOT KNOW, AND NOT ALL COULD BE KEPT. SAVE IT UNDER ANOTHER NAME."
+            say(nb & 16 ? "OPENED. IT IS MORE THAN " + (engine ? engineName() : "THIS ENGINE") + " CAN PLAY AT ONCE, SO SOME OF ITS EFFECTS ARE SWITCHED OFF. THEY ARE STILL IN IT: TAKE SOMETHING OUT AND SWITCH THEM ON AGAIN."
+              : nb & 2 ? "OPENED, BUT IT HOLDS DEVICES THIS VERSION DOES NOT KNOW, AND NOT ALL COULD BE KEPT. SAVE IT UNDER ANOTHER NAME."
               : nb & 8 ? "OPENED. ITS THIRD RETURN, THE CHORUS, IS GONE: TRACKS THAT SENT TO IT HAVE A CHORUS OF THEIR OWN NOW, BUT NOT EVERY ONE HAD ROOM."
               : nb & 4 ? "OPENED. ITS THIRD RETURN, THE CHORUS, IS NOW A CHORUS ON EACH TRACK THAT SENT TO IT. IT SOUNDS THE SAME."
               : back ? "YOUR PROJECT IS BACK AS YOU LEFT IT. FILE HAS THE DEMO AND A NEW ONE." : "OPENED " + String(e.data.name || "").toUpperCase().slice(0, 40));

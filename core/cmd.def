@@ -28,7 +28,7 @@ FD_CMD(ARR_LOOP,     20, N0,  "a: the loop's first bar, b: how many bars; 0 bars
 FD_CMD(SCENE_NAME,   21, N0,  "a: scene; the blob is its name, at most eleven characters")
 FD_CMD(PROJECT_NEW,  22, N0,  "an empty project")
 FD_CMD(PROJECT_DEMO, 23, N0,  "the demo project")
-FD_CMD(PROJECT_LOAD, 24, N0,  "the blob is a project file's text. Refused, and nothing changes, if it is not one. Result: 1 opened; add 2 when devices of kinds unknown here could not all be kept, 4 when it had a third return, whose sends are now a chorus on each track, 8 when not all of those could be kept")
+FD_CMD(PROJECT_LOAD, 24, N0,  "the blob is a project file's text. Refused, and nothing changes, if it is not one. Result: 1 opened; add 2 when devices of kinds unknown here could not all be kept, 4 when it had a third return, whose sends are now a chorus on each track, 8 when not all of those could be kept, 16 when it was more than this host can play at once and effects were switched off until it fits (they stay in the project)")
 FD_CMD(UNDO,         25, N0,  "a: 0 undo, 1 redo. A step is a clip as it was, or a track's chain of devices as it was. The journal is the engine's own: it is not part of the project")
 FD_CMD(UNDO_MARK,    26, NTC, "keep clip c of track t as it is now, for undo, if it changed since it was last kept")
 

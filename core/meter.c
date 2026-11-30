@@ -103,3 +103,20 @@ void rm_reset(void)
 }
 /* what a device of a kind would add, in the same tenths: for a command that is about to add one */
 int rm_class_cost(int cls, int pad) { return pad ? (CLASS[cls & 3] + 3) / 4 : CLASS[cls & 3]; }
+
+/* A project that came whole from somewhere else (opened, or a kit put on a track) may be past this host's budget.
+ * Nothing of it is thrown away: its effects are switched off, the last track's last effect first, until it fits.
+ * They stay in the project with their values and can be switched on again when there is room. Returns how many were
+ * switched off; 0 where no budget is set or it fits */
+int rm_park(fd_project *p)
+{
+    int t, s, n = 0;
+    if (g_budget <= 0)
+        return 0;
+    for (t = FD_NT - 1; t >= 0 && rm_cost(p) > g_budget; t--)
+        for (s = FD_NINS - 1; s >= 0 && rm_cost(p) > g_budget; s--)
+            if (p->t[t].ins[s] != IN_NONE && !(p->t[t].off & (OFF_INS << s)))
+                p->t[t].off |= (uint8_t)(OFF_INS << s), n++;
+    g_stale = 1;
+    return n;
+}

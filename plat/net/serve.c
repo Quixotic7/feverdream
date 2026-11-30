@@ -364,6 +364,8 @@ static void *run(void *arg)
         reap(0);
         x_provide();                                    /* a large effect's memory, made ready here for the audio thread to take: never made there */
         rec_settle();
+        if (H.idle)
+            H.idle();
     }
     net_stop();
     return 0;

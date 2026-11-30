@@ -10,6 +10,7 @@
 typedef struct {
     const char *name;           /* "move", "desk": what the page shows as the engine it is talking to */
     float (*load)(void);        /* the share of a block's time the sound takes, 0..1, or under 0 if unknown */
+    void (*idle)(void);         /* 0, or: called by the server's thread every few milliseconds, for work that may take a while (the Move saves its project here) */
 } serve_host;
 
 /* addr "127.0.0.1": this machine only; "0.0.0.0": the local network. 0: could not listen. Starts its own thread. */

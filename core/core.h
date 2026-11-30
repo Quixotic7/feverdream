@@ -459,6 +459,7 @@ void rm_budget(int tenths);                             /* the host, once: past 
 int rm_cost(const fd_project *p);
 void rm_dirty(void);                                    /* the project changed: its cost is reckoned afresh when next asked for */
 void rm_reset(void);
+int rm_park(fd_project *p);                             /* past the budget: effects switched off, last first, until it fits. Returns how many */
 int rm_class_cost(int cls, int pad);                    /* what one device of that cost class adds; a kit's pad a quarter of it */
 #define FD_BUDGET_MOVE 700                              /* 70% of a block: the design's gate for the 99th percentile */
 long d_sample_bytes(void);                              /* the sound every track holds for itself, in bytes */
@@ -625,6 +626,7 @@ void led_reset(void);
 void st_set_dir(const char *dir);
 int st_save(const fd_project *p);                       /* app.c calls these on a copy, outside the lock */
 int st_load(fd_project *p);
+int st_loaded_from(void);                               /* after st_load: 0 the project's own file, 1 the one kept from the save before, 2 the old place, -1 none */
 char *st_to_text(const fd_project *p, size_t *n);        /* the project as its file's text, from malloc */
 int st_from_text(fd_project *p, const char *s, size_t n);   /* 0: it was not a project, and p is untouched */
 int st_lost(void);                                      /* devices of kinds unknown here that the last read could not keep */

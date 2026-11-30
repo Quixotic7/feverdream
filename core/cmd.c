@@ -419,6 +419,8 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         fd_host_sounds();
         memset(g_markh, 0, sizeof g_markh);
         r->result = 1 | (g_prep->lost ? 2 : 0) | g_prep->notes;     /* opened; and what could not be brought across as it was */
+        if (rm_park(&P))                                /* more than this host can play: its dearest effects are switched off, not lost */
+            r->result |= 16;
         touch_all();
         break;
     case FC_PRESET_LOAD: {
@@ -517,6 +519,8 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         memset(g_markh[t], 0, sizeof g_markh[t]);
         fd_host_track_sounds(t);                        /* a sound on each pad, from what the kit names */
         q_restart(t);
+        if (rm_park(&P))                                /* the kit made the project more than this host can play: effects are switched off until it fits */
+            touch_all();
         touch_track(t);
         r->result = g_prep->kit_left;
         break;

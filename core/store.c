@@ -16,7 +16,9 @@
  * left out. The project as text in memory (st_to_text, st_from_text) is in every build: it is what a client is sent. */
 #ifndef FD_NO_FS
 #include <dirent.h>
+#include <fcntl.h>
 #include <sys/stat.h>
+#include <unistd.h>
 #endif
 #include <stdio.h>
 #include <stdlib.h>
@@ -315,20 +317,40 @@ char *st_delta_text(const fd_project *p, const fd_dirty *d, uint32_t rev, size_t
 }
 
 #ifndef FD_NO_FS
+/* The project to its file, so that losing power at any moment leaves a project that opens (docs/M0-AUDIT.md 32).
+ * It is written beside the file and made to reach the disk before anything is renamed; the file that was there is
+ * kept as project.json.bak, and only then does the new one take its name. Whatever the moment, one of the two is
+ * whole: st_load reads the file, and the one before it if the file is missing or will not parse. */
+static int g_file_ok;                   /* the project's own file is whole: it was read, or written, in this run */
 int st_save(const fd_project *p)
 {
-    char path[440], tmp[448];
+    char path[440], tmp[448], bak[448];
     FILE *f;
+    int dir;
     if (!g_dir[0])
         return 0;
     snprintf(path, sizeof path, "%s/project.json", so_dir());
     snprintf(tmp, sizeof tmp, "%s.tmp", path);
+    snprintf(bak, sizeof bak, "%s.bak", path);
     if (!(f = fopen(tmp, "w")))
         return 0;
     write_json(f, p);
+    if (fflush(f) != 0 || fsync(fileno(f)) != 0) {      /* on the disk, not only handed to the system */
+        fclose(f);
+        return 0;
+    }
     if (fclose(f) != 0)
         return 0;
-    return rename(tmp, path) == 0;
+    if (g_file_ok)
+        rename(path, bak);                              /* the one before, if it is known to be whole: a spoiled file is not put over a good one */
+    if (rename(tmp, path) != 0)
+        return 0;
+    g_file_ok = 1;
+    if ((dir = open(so_dir(), O_RDONLY)) >= 0) {        /* and the two new names with it */
+        fsync(dir);
+        close(dir);
+    }
+    return 1;
 }
 #endif
 /* the project as the text of its file, from malloc; n: its length */
@@ -927,19 +949,36 @@ int st_from_text(fd_project *p, const char *s, size_t n)
     return parse(p, text, (long)n);
 }
 #ifndef FD_NO_FS
+static int load_file(fd_project *p, const char *path);
+/* which file the project came from at the last st_load: 0 its own, 1 the one kept from the save before (its own was
+ * missing or would not parse), 2 the place it was kept before a project had a folder, -1 none */
+static int g_from = -1;
+int st_loaded_from(void) { return g_from; }
 int st_load(fd_project *p)
 {
-    char path[440], *text;
-    FILE *f;
-    long sz;
+    char path[448];
+    g_from = -1;
     if (!g_dir[0])
         return 0;
     snprintf(path, sizeof path, "%s/project.json", so_dir());
-    if (!(f = fopen(path, "rb"))) {                     /* from before a project had a folder: read where it was, and left there */
-        snprintf(path, sizeof path, "%s/project.json", g_dir);
-        if (!(f = fopen(path, "rb")))
-            return 0;
-    }
+    g_file_ok = 0;
+    if (load_file(p, path))
+        return g_file_ok = 1, g_from = 0, 1;
+    snprintf(path, sizeof path, "%s/project.json.bak", so_dir());      /* the save before: the power went, or the file was spoiled */
+    if (load_file(p, path))
+        return g_from = 1, 1;
+    snprintf(path, sizeof path, "%s/project.json", g_dir);              /* from before a project had a folder: read where it was, and left there */
+    if (load_file(p, path))
+        return g_from = 2, 1;
+    return 0;
+}
+static int load_file(fd_project *p, const char *path)
+{
+    char *text;
+    FILE *f;
+    long sz;
+    if (!(f = fopen(path, "rb")))
+        return 0;
     fseek(f, 0, SEEK_END);
     sz = ftell(f);
     fseek(f, 0, SEEK_SET);

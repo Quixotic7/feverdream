@@ -2218,3 +2218,85 @@ sounds and both examples taken off)
 - Controllers, pitch bend and clock; choosing among several MIDI ports.
 - Reading which input is plugged on the Move, to warn before a howl.
 - The Move's own screens for any of this.
+
+## 32. M5, first part: what the engine costs, a budget, and the power going (1 December 2026, in the night)
+
+M4 is done (section 31 was its last piece). M5 in the plan is a resource manager and meter, a voice budget, stress
+and power-loss tests, and a larger generative sequencer. This is the first three, measured on the Move.
+
+**Measured on the Move first**
+
+- `scripts/bench-move.sh`, twenty seconds a scene, beside the Move's own software at ordinary priority:
+
+  | Scene | Middle block | 99th of a hundred | Longest | 99th as a share of a block | Past 70% |
+  |---|---|---|---|---|---|
+  | demo | 133 us | 577 us | 999 us | 19.9% | 0 |
+  | everything | 788 us | 1458 us | 1886 us | 50.2% | 0 |
+  | tail | 267 us | 1385 us | 1680 us | 47.7% | 0 |
+  | audio | 88 us | 491 us | 906 us | 16.9% | 0 |
+
+  The heaviest honest scene is inside the design's gate (the 99th under 70%) with room to spare.
+- `fd-bench --devices` on the Move itself, one of each kind. An empty project costs 71 us a block (2.4%). The
+  dearest light device is FM holding eight notes, 0.46% of a block; the dearest medium one is the reverb as an
+  insert, 1.31%. A sampled pad struck every time is 0.10%, a drum synth 0.57%. The chorus as an insert measured
+  0.52%, which is medium: the registry had it light, and now has it medium. Every other class stood.
+
+**What was built**
+
+- **A meter** (`core/meter.c`). The host says how long each block took. Over windows of ten seconds the engine
+  keeps the middle block, the 99th of a hundred and the longest, each as a share of a block, with the longest
+  ever, the blocks past 70% and past all of their time, the most voices, the megabytes of sound held and the
+  notes dropped. It costs one count a block and takes no memory. A page is sent it with what moves; CPU in the
+  top bar opens it. A browser's own engine cannot time its blocks finely, and says so there.
+- **A project's reckoned cost.** The cost classes of the devices it has switched on, added up, in tenths of a
+  percent of a block on the Move: a light device 0.5, a medium one 2.0, a heavy one 4.0, a kit's pad a quarter of
+  its class (it costs only while it sounds), and 3.0 for what always runs. Each class is reckoned at its upper
+  edge, so the sum errs on the dear side.
+- **A budget.** A host may set one. The Move's is 70.0. A command that would add a device past it (an effect
+  added or swapped for a dearer one, an instrument swapped, a return changed, a device switched on again, a
+  preset that adds one) is refused in words: "More than the Move can play at once: take a device out first". A
+  refused command changes nothing. The page's own engine and the desk host set none: they take everything, and
+  the meter says when a project is more than a Move can play.
+- **Saving that survives the power going** (`core/store.c`). The project is written beside its file and made to
+  reach the disk (fsync) before anything is renamed. The file that was there is kept as `project.json.bak`,
+  then the new one takes its name. Loading reads the file, and the one before it if the file is missing or will
+  not parse, and the host's log says when that happened. A spoiled file is never put over a good backup.
+- Making a file reach the disk can hold a thread up. On the Move the thread that reads the pads now only makes
+  the copy; the server's thread writes it.
+
+**Tradeoffs taken**
+
+- *The reckoning is a sum of classes, not a measurement of this project.* It is dear on purpose. On the unit the
+  fullest project the budget took was reckoned at 69.8% and measured far under (below), so the budget refuses
+  earlier than the Move strictly needs. Tightening it wants more runs than one night's.
+- *What comes whole is not refused, it is fitted.* A project opened, or a kit put on a track, may be more than
+  the host can play. Nothing of it is thrown away: its effects are switched off, the last track's last effect
+  first, until it fits, and the page (or the Move's log) says so. They stay in the project with their values.
+  Undo, redo and a track made another kind are not looked at: the meter says when the project is past the budget.
+- *No voice budget across tracks.* Each instrument already has its own cap and takes the oldest voice. Measured,
+  thirty-six voices at once (the `everything` scene) fit; a cap across tracks is not needed yet and not built.
+- *One backup.* Two saves spoiled in a row would lose the project. The second is made to reach the disk before
+  the first is renamed, so that would take a fault in the storage, not a loss of power.
+- *What a real loss of power does on the Move's own storage was not tried.* It would mean cutting the power to
+  the unit. The checks cut the file short, take it away, spoil it, and kill the program outright.
+
+**Checked on the desk** (`make check`: 322 checks, none failing)
+
+- The recorded sound of the seven scenes is unchanged.
+- `make res-test` is new, 8 checks. A window of made-up block times gives the figures expected of it: the middle
+  at 17.5%, the 99th at 52.5%, the longest at 86.2%, five past 70%. A project is reckoned from its devices (a
+  reverb adds 2.0, a filter 0.5, a switched-off one nothing); the `everything` scene is reckoned at 45.2%, and
+  measured on the Move its 99th percentile was 50.2% beside the Move's own software. With the Move's budget, 27
+  reverbs are taken one after another and the next is refused in words; eight more are all refused and the
+  project's file and revision do not move; taking one out or switching one off makes room. With no budget all 32
+  are taken and the project is reckoned at 79.4%. That project opened where the budget is set comes whole, all
+  32 reverbs still in it and 27 of them switched on, reckoned at 69.4%, the first tracks' effects untouched.
+- `make power-test` is new, 6 checks, by the simulator, which saves through the same code as the Move. A save
+  keeps the file before it. The file cut to 700 bytes: the one from the save before opens, with everything the
+  earlier check expects of it, and the next save puts a whole file back. The file gone: the same. Both spoiled:
+  a new project, no crash. Killed outright at forty moments while editing and saving: a whole project was there
+  every time.
+- `make web-test` has one more: a page is told the project's cost, that its engine sets no budget, and that it
+  cannot time its blocks.
+- **In the browser**, silent, a tab of the check's own: CPU opens the meter, which reads BUSY 1%, NOT TIMED HERE
+  twice, THE PROJECT 20% OF A MOVE, NOTHING IS REFUSED HERE. No error in the console.

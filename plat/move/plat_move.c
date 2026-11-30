@@ -199,6 +199,7 @@ static void live_open(void)
 void fd_host_log(const char *line) { logf_("%s", line); }     /* the core's lines (a device loaded, or why not) into this host's log */
 static volatile float g_load;
 static float host_load(void) { return g_load; }
+static void host_idle(void) { fd_save_pending(); }      /* the server's thread writes the project: reaching the disk may take a while, and the thread that reads the pads must not wait for it */
 
 static void *audio_main(void *arg)
 {
@@ -468,11 +469,13 @@ int main(int argc, char **argv)
 
     {   /* the page and its socket, to the local network: a thread of its own, kept off the sound's core (serve.c).
          * There is no password yet: anyone on the network who finds the port can change the project */
-        static const serve_host H = { "move", host_load };
+        static const serve_host H = { "move", host_load, host_idle };
         char www[600];
         snprintf(www, sizeof www, "%s/web", g_dir);
-        if (serve_start(&H, "0.0.0.0", FD_PORT, www))
+        if (serve_start(&H, "0.0.0.0", FD_PORT, www)) {
             logf_("web: the page is served on port %d from %s", FD_PORT, www);
+            fd_save_elsewhere();                        /* that thread now writes the project to its file (host_idle) */
+        }
         else
             logf_("web: cannot listen on port %d", FD_PORT);
     }
