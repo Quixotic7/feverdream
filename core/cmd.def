@@ -12,6 +12,7 @@ FD_CMD(PLAY,         1,  N0,  "a: 1 play, 0 stop. Play picks up the clips that w
 FD_CMD(LAUNCH,       2,  NT,  "launch clip c of track t at the next bar; c -1 stops the track. Makes c the track's chosen clip")
 FD_CMD(SCENE,        3,  N0,  "a: launch that scene on every track; a track with nothing there stops")
 FD_CMD(STOP_ALL,     4,  N0,  "every track stops at the next bar")
+FD_CMD(MIDI_IN,      10, N0,  "a note from outside the engine, as a host's MIDI input gives it. a: its first byte (0x90 on, 0x80 off, with its channel), b: pitch, d: velocity. t: the track the host's player has chosen, or -1. Played by every track that listens for its channel, and by the chosen track if that listens for nothing in particular. Recorded while Record is on")
 FD_CMD(PAD,          5,  NT,  "play a note on track t. a: pitch, b: velocity, 0 ends it. Recorded while Record is on")
 FD_CMD(RECORD,       6,  N0,  "a: 1 notes played are written into the playing clips")
 FD_CMD(ARR_MODE,     7,  N0,  "a: 1 the arrangement drives the tracks, 0 the session does")
@@ -75,4 +76,4 @@ FD_CMD(ARR_DEL,      65, NT,  "take out the item that covers bar a")
 FD_CMD(ARR_MOVE,     66, NT,  "the item that covers bar a now starts at bar b and lasts d bars")
 
 /* ---- routes between tracks */
-FD_CMD(ROUTE,        72, N0,  "a route from port a to port b; d: 1 make it, 0 take it away. A track's ports are 4 * track + 0 notes in, 1 notes out, 2 sound in, 3 sound out; 32 is the master. A track's sound goes to one place: making a route moves it there, taking it away sends it to the master. Refused in words when the kinds differ or it would make a loop")
+FD_CMD(ROUTE,        72, N0,  "a route from port a to port b; d: 1 make it, 0 take it away. A track's ports are 4 * track + 0 notes in, 1 notes out, 2 sound in, 3 sound out; 32 is the master. A track's sound goes to one place: making a route moves it there, taking it away sends it to the master. Three ports lie outside the engine (docs/M0-AUDIT.md 31): 35 notes out as MIDI (from a track's notes out; v: the channel, 1 to 16), 36 notes in (to a track's notes in; v: the channel it listens for always, 0 for every channel; taken away, the track plays outside notes only while it is the chosen one), 37 sound in (to a track's sound in, before its effects, to be heard through them; v: 0 both sides, 1 the left, 2 the right). Refused in words when the kinds differ or it would make a loop")

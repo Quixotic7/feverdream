@@ -188,7 +188,7 @@ function button(x, y, w, h, label, on, o, c = INK) {
   return over;
 }
 // commands that change nothing worth keeping: playing, choosing, listening
-const QUIET = new Set(["w_play", "w_pad", "w_padsel", "w_launch", "w_scene", "w_stopall", "w_arrseek", "w_arrmode", "w_mark", "w_lockstep", "w_rec", "w_audiorec"]);
+const QUIET = new Set(["w_play", "w_pad", "w_padsel", "w_launch", "w_scene", "w_stopall", "w_arrseek", "w_arrmode", "w_mark", "w_lockstep", "w_rec", "w_audiorec", "w_midiin"]);
 // Where the engine is. A page served by an engine's own host (the Move, or a headless one on a desk) controls that
 // engine over a socket; a page served as plain files runs the engine itself, in this browser. ?local forces the latter.
 let engine = null, link = "";                           // { host: "move" | "desk" } once the server has said so; "up" or "lost"
@@ -350,6 +350,7 @@ async function run() {
           if (dv.refused.length) say(String(dv.refused[0]).toUpperCase().slice(0, 150) + ".");
           else if (dv.added) say("LOADED " + dv.loaded.map((q) => q.name).join(", ") + ". " + (dv.added === 1 ? "IT IS" : "THEY ARE") + " IN THE LIST OF EFFECTS.");
         }
+        if (e.data.midi) midiSend(e.data.midi, e.data.at);  // notes on their way out as MIDI
         if (e.data.sound) gotSound(e.data.sound);           // a place's sound out of the engine: what was just recorded, for this page to keep
         if (e.data.names) names = e.data.names;
         if (e.data.refused) say(String(e.data.refused).toUpperCase() + ".");       // the engine said no, and why
@@ -386,6 +387,7 @@ async function run() {
         const ms = missingList(), n = ms.length;
         if (n !== missTold && !pendingKit && !kitBusy) { if (n && (missTold < 0 || n > missTold)) say(n + (n === 1 ? " SOUND IS MISSING: " : " SOUNDS ARE MISSING: ") + [...new Set(ms.map((r) => nameOf(r.ref)))].join(", ").slice(0, 60) + ". FILE > FIND MISSING SOUNDS."); missTold = n; }
       }
+      inputWatch();                                     // the input is let go once no track hears it
       padWatch();                                       // a kit's pads struck since the last look, whatever struck them
       recWatch();                                       // a recording that began or ended since the last look
       if (pendingKit) {                                 // a kit just loaded: once the engine has said which of its sounds it could not find, the kit's own copies go in
@@ -583,7 +585,7 @@ function recFromMenu(x, y) {
 function recWatch() {
   const st = recState();
   if (st >= 1 && st <= 3 && !recSeen) { const t = S.live[7] | 0, c = S.live[8] | 0; recSeen = { t, c, was: JSON.stringify(clipOf(model, t, c).au || null) }; }
-  if (st === 0 && mic) micClose();
+  if (st === 0 && mic && !(model && model.tracks.some((k) => k.ain))) micClose();     // unless a track is hearing it
   if (st !== 0 || !recSeen) return;
   const { t, c, was } = recSeen, q = clipOf(model, t, c), au = q.au;
   recSeen = null;
@@ -820,12 +822,25 @@ let midi = null, midiN = 0;
 function onMidi(e) {
   const st = e.data[0] & 0xf0, d1 = e.data[1], d2 = e.data[2];
   if (!S || view !== "main" || edit) return;
+  // The engine decides which tracks play it (the ROUTES tab: the chosen track, and any track that listens for its
+  // channel). Under TUMBLE the chosen track takes a key as a note thrown in, not played: it is left out of the count
+  const chosen = S.seq[sel.t] === 2 ? -1 : sel.t;
   if (st === 0x90 && d2 > 0) {
     lastPitch = d1; trig = now;
     if (tr(sel.t).type === 2 && d1 >= 36 && d1 < 52) send("w_padsel", sel.t, d1 - 36);
-    if (S.seq[sel.t] === 2) dropNote(sel.t, d1); else send("w_pad", sel.t, d1, d2);
-  } else if (st === 0x80 || (st === 0x90 && d2 === 0)) send("w_pad", sel.t, d1, 0);
+    if (S.seq[sel.t] === 2) dropNote(sel.t, d1);
+    send("w_midiin", chosen, e.data[0], d1, d2);
+  } else if (st === 0x80 || (st === 0x90 && d2 === 0)) send("w_midiin", chosen, 0x80 | (e.data[0] & 15), d1, 0);
 }
+// Notes on their way out of the engine, to every MIDI output this browser has. Each carries the frame of its block:
+// it is sent to sound when that frame is heard, not when the message happened to arrive here.
+function midiSend(q, at) {
+  if (!midi || !ac) return;
+  let base = performance.now();
+  try { const ts = ac.getOutputTimestamp(); base = ts.performanceTime + (at - ts.contextTime) * 1000; } catch { base += (at - ac.currentTime) * 1000 + (ac.outputLatency || 0) * 1000; }
+  for (let i = 0; i + 3 < q.length; i += 4) for (const out of midi.outputs.values()) { try { out.send([q[i + 1], q[i + 2], q[i + 3]], Math.max(performance.now(), base + q[i] / 44.1)); } catch {} }
+}
+const midiOuts = () => (midi ? [...midi.outputs.values()].length : 0);
 async function midiOn() {
   if (!navigator.requestMIDIAccess) { say("THIS BROWSER HAS NO WEB MIDI. CHROME AND EDGE DO."); return; }
   try {
@@ -1154,7 +1169,8 @@ function trackMenu(t) {
     { label: "KIND OF TRACK", tip: name + " is " + KINDS[T.type][1] + ". Make it another kind: a synth, a sampler, a kit or an audio track", pick: () => setTimeout(() => kindMenu(t, x - BWID, y), 0) },
     { label: T.mute ? "UNMUTE" : "MUTE", tip: T.mute ? "Let " + name + " be heard again" : "Silence " + name, pick: () => send("w_mute", t, T.mute ? 0 : 1) },
     { label: T.solo ? "END THE SOLO" : "SOLO", tip: T.solo ? "Let the other tracks back in" : "Hear " + name + " alone", pick: () => send("w_solo", t, T.solo ? 0 : 1) },
-    { label: "STOP ITS CLIP", tip: "Stop " + name, pick: () => send("w_launch", t, -1) }]);
+    { label: "STOP ITS CLIP", tip: "Stop " + name, pick: () => send("w_launch", t, -1) },
+    { label: "ROUTES: IN AND OUT", tip: "Where " + name + "'s sound and notes go, whether its notes go out as MIDI, which keys from outside it plays, and whether it hears the input", pick: () => { select(t, tr(t).clip >= 0 ? tr(t).clip : 0); ui.tab = 2; keep(); } }]);
 }
 function sceneMenu(k) {
   openMenu(mouse.x, mouse.y, "SCENE " + (k + 1) + (snames[k] ? " " + snames[k] : ""), [
@@ -2290,34 +2306,84 @@ function drawBar() {
 // A grid, a row a track. On the left, where its sound goes: the master, or into another track before that track's
 // effects; one place, so a click moves it. On the right, which other track's instrument its notes play as well.
 // The engine checks every change (core/model.c, m_route_why) and refuses, in words, one that would make a loop.
+// The routes (docs/M0-AUDIT.md 17, 31). A row a track. Where its sound goes and which tracks its notes also play,
+// as before; then the three ends outside the engine: its notes out as MIDI, which keys from outside it plays, and
+// whether it hears the sound coming in.
+const MIDI_IN_WORD = (mi) => mi === 17 ? "ALL" : mi ? "CH " + mi : "CHOSEN", AIN_WORD = ["OFF", "BOTH", "LEFT", "RIGHT"];
+function routeOutMenu(t, x, y) {                         // a track's notes out as MIDI: not, or on a channel
+  const name = trackName(t), mo = model.tracks[t].mo | 0;
+  openMenu(x, y, name + "'S NOTES GO OUT", [{ label: "NOT AS MIDI", on: !mo, tip: name + "'s notes stay inside Feverdream", pick: () => { send("w_route", t * 4 + 1, 35, 0); say(name + "'S NOTES NO LONGER GO OUT AS MIDI."); } },
+    ...Array.from({ length: 16 }, (_, i) => ({ label: "MIDI CHANNEL " + (i + 1), on: mo === i + 1, tip: name + "'s notes also go out as MIDI on channel " + (i + 1) + ", whether or not its own instrument is on", pick: () => {
+      send("w_route", t * 4 + 1, 35, 1, i + 1);
+      if (engine) return say(name + "'S NOTES NOW GO OUT OF " + engineName() + "'S MIDI PORT ON CHANNEL " + (i + 1) + ".");
+      const told = () => say(name + "'S NOTES NOW GO OUT ON CHANNEL " + (i + 1) + (midiOuts() ? ", TO " + midiOuts() + " MIDI OUTPUT" + (midiOuts() > 1 ? "S." : ".") : ". THIS BROWSER SHOWS NO MIDI OUTPUT YET: PLUG ONE IN."));
+      if (midi) told(); else midiOn().then(told);      // the browser asks once whether the page may use MIDI
+    } }))]);
+}
+function routeKeysMenu(t, x, y) {                        // which notes from outside a track plays
+  const name = trackName(t), mi = model.tracks[t].mi | 0;
+  openMenu(x, y, name + " PLAYS KEYS FROM OUTSIDE", [{ label: "WHILE IT IS THE CHOSEN TRACK", on: !mi, tip: "A MIDI keyboard plays " + name + " while it is the chosen track, as every track does unless told otherwise", pick: () => { send("w_route", 36, t * 4, 0); say(name + " PLAYS OUTSIDE KEYS ONLY WHILE IT IS CHOSEN."); } },
+    { label: "ALWAYS, EVERY CHANNEL", on: mi === 17, tip: name + " plays every note that comes in, chosen or not", pick: () => { send("w_route", 36, t * 4, 1, 0); say(name + " NOW PLAYS EVERY NOTE THAT COMES IN."); if (!midi && !engine) midiOn(); } },
+    ...Array.from({ length: 16 }, (_, i) => ({ label: "ALWAYS, CHANNEL " + (i + 1), on: mi === i + 1, tip: name + " plays the notes that come in on MIDI channel " + (i + 1) + ", chosen or not", pick: () => { send("w_route", 36, t * 4, 1, i + 1); say(name + " NOW PLAYS THE NOTES THAT COME IN ON CHANNEL " + (i + 1) + "."); if (!midi && !engine) midiOn(); } }))]);
+}
+function routeInMenu(t, x, y) {                          // the sound coming in, heard through a track
+  const name = trackName(t), ain = model.tracks[t].ain | 0, how = ["both sides", "its left side, as both", "its right side, as both"];
+  const hear = (side) => async () => {
+    if (!engine && !(await micOpen())) return;          // this computer's input: the browser asks the first time
+    send("w_route", 37, t * 4 + 2, 1, side);
+    say(name + " NOW HEARS THE INPUT, THROUGH ITS EFFECTS. USE HEADPHONES: A SPEAKER NEAR A MICROPHONE HOWLS." + (engine ? " THE INPUT IS " + engineName() + "'S OWN." : ""));
+  };
+  openMenu(x, y, name + " HEARS THE INPUT", [{ label: "NOT AT ALL", on: !ain, tip: "The sound coming in is not let into " + name, pick: () => { send("w_route", 37, t * 4 + 2, 0); say(name + " NO LONGER HEARS THE INPUT."); } },
+    ...how.map((w, i) => ({ label: ["BOTH SIDES", "THE LEFT SIDE", "THE RIGHT SIDE"][i], on: ain === i + 1, tip: "Let the sound coming in, " + w + ", into " + name + " before its effects, to be heard through them. Use headphones: a speaker near a microphone howls", pick: hear(i) }))]);
+}
+// the input stays open while a track hears it; with nothing hearing it and nothing recording it, it is let go
+function inputWatch() {
+  if (engine || !model) return;
+  const hears = model.tracks.some((k) => k.ain);
+  if (!hears && mic && recState() === 0) micClose();
+}
 function drawRoutes() {
-  const y0 = TABY + TABH + 5, rh = Math.max(11, Math.min(16, Math.floor((H - STAT - y0 - 34) / 8))), cw = Math.max(16, Math.min(28, Math.floor((W - 96 - 30) / 17)));
-  const lx = 92, nx = lx + 9 * cw + 22, ty = (rh - 9) >> 1, port = (t, k2) => t * 4 + k2;
-  text(lx, y0, "ITS SOUND GOES TO", DIM); text(nx, y0, "ITS NOTES ALSO PLAY", DIM);
+  const y0 = TABY + TABH + 5, rh = Math.max(11, Math.min(16, Math.floor((H - STAT - y0 - 34) / 8))), wide = 44, cw = Math.max(14, Math.min(28, Math.floor((W - 96 - 44 - 3 * (wide + 2)) / 17)));
+  const lx = 92, nx = lx + 9 * cw + 12, ox2 = nx + 8 * cw + 2, kx = ox2 + wide + 12, ix = kx + wide + 2, ty = (rh - 9) >> 1, port = (t, k2) => t * 4 + k2;
+  text(lx, y0, "ITS SOUND GOES TO", DIM); text(nx, y0, "ITS NOTES ALSO PLAY", DIM); text(kx, y0, "FROM OUTSIDE", DIM);
   for (let d = 0; d <= 8; d++) text(lx + d * cw + (d ? ((cw - 8) >> 1) : 1), y0 + 10, d ? d : cw >= 22 ? "MST" : "M", d ? PAL[d - 1] : INK);
   for (let d = 1; d <= 8; d++) text(nx + (d - 1) * cw + ((cw - 8) >> 1), y0 + 10, d, PAL[d - 1]);
+  text(ox2 + 2, y0 + 10, "MIDI OUT", INK); text(kx + 2, y0 + 10, "KEYS", INK); text(ix + 2, y0 + 10, "INPUT", INK);
+  const cell = (cx, y, w, label, lit, c, o) => {
+    const over = hit(cx, y, w - 2, rh - 2, o);
+    fillr(cx, y, w - 2, rh - 2, lit ? c : over ? GREY : OFF);
+    if (over) box(cx, y, w - 2, rh - 2, INK);
+    if (label) text(cx + 3, y + ty, label.slice(0, Math.floor((w - 6) / 6)), lit ? PAPER : over ? INK : DIM);
+  };
   for (let t = 0; t < 8; t++) {
-    const y = y0 + 21 + t * rh, k = model.tracks[t], name = names[t] || "TRACK " + (t + 1), c = PAL[t], out = k.out | 0, ev = k.evto | 0;
+    const y = y0 + 21 + t * rh, k = model.tracks[t], name = names[t] || "TRACK " + (t + 1), c = PAL[t], out = k.out | 0, ev = k.evto | 0, audio = k.type === 3, mo = k.mo | 0, mi = k.mi | 0, ain = k.ain | 0;
     text(4, y + ty, (t + 1) + " " + name.slice(0, 11), t === sel.t ? INK : c);
     for (let d = 0; d <= 8; d++) {
       const cx = lx + d * cw, me = out === d, far = d ? names[d - 1] || "TRACK " + d : "";
       if (d === t + 1) { fillr(cx, y, cw - 2, rh - 2, WELL); continue; }      // a track cannot feed itself
-      const over = hit(cx, y, cw - 2, rh - 2, { tip: me ? (d ? name + "'s sound goes into " + far + ", before " + far + "'s effects. Click to send it to the master instead" : name + "'s sound goes to the master")
+      cell(cx, y, cw, "", me, c, { tip: me ? (d ? name + "'s sound goes into " + far + ", before " + far + "'s effects. Click to send it to the master instead" : name + "'s sound goes to the master")
         : d ? "Send " + name + "'s sound into " + far + ", before " + far + "'s effects, instead of where it goes now" : "Send " + name + "'s sound to the master",
-        click: () => { if (d && me) { send("w_route", port(t, 3), port(d - 1, 2), 0); say(name + " GOES TO THE MASTER AGAIN."); } else if (!me) { send("w_route", port(t, 3), d ? port(d - 1, 2) : 32, 1); say(d ? name + "'S SOUND NOW GOES INTO " + far + "." : name + " GOES TO THE MASTER AGAIN."); } } });
-      fillr(cx, y, cw - 2, rh - 2, me ? c : over ? GREY : OFF);
-      if (over) box(cx, y, cw - 2, rh - 2, INK);
+        click: () => { if (d && me) { send("w_route", port(t, 3), port(d - 1, 2), 0); say(name + " GOES TO THE MASTER AGAIN."); } else if (!me) { send("w_route", port(t, 3), d ? port(d - 1, 2) : 32, 1); say(d ? name + "'S SOUND NOW GOES INTO " + far + "." : name + " GOES TO THE MASTER."); } } });
     }
     for (let d = 1; d <= 8; d++) {
       const cx = nx + (d - 1) * cw, me = ev === d, far = names[d - 1] || "TRACK " + d;
-      if (d === t + 1) { fillr(cx, y, cw - 2, rh - 2, WELL); continue; }
-      const over = hit(cx, y, cw - 2, rh - 2, { tip: me ? name + "'s notes also play " + far + "'s instrument. Click to stop that" : "Let " + name + "'s notes play " + far + "'s instrument as well as its own",
+      if (d === t + 1 || audio) { fillr(cx, y, cw - 2, rh - 2, WELL); continue; }      // itself; or an audio track, which has no notes
+      cell(cx, y, cw, "", me, c, { tip: me ? name + "'s notes also play " + far + "'s instrument. Click to stop that" : "Let " + name + "'s notes play " + far + "'s instrument as well as its own",
         click: () => { send("w_route", port(t, 1), port(d - 1, 0), me ? 0 : 1); say(me ? name + "'S NOTES NO LONGER PLAY " + far + "." : name + "'S NOTES NOW ALSO PLAY " + far + "."); } });
-      fillr(cx, y, cw - 2, rh - 2, me ? c : over ? GREY : OFF);
-      if (over) box(cx, y, cw - 2, rh - 2, INK);
     }
+    if (audio) { fillr(ox2, y, wide - 2, rh - 2, WELL); fillr(kx, y, wide - 2, rh - 2, WELL); }
+    else {
+      cell(ox2, y, wide, mo ? "CH " + mo : "OFF", mo > 0, c, { tip: mo ? name + "'s notes also go out as MIDI on channel " + mo + ". Click to change that" : "Send " + name + "'s notes out as MIDI too: to a synth or a computer outside. Click to choose a channel",
+        click: () => routeOutMenu(t, OX + ox2, y + rh) });
+      cell(kx, y, wide, MIDI_IN_WORD(mi), mi > 0, c, { tip: mi ? name + " always plays the notes that come in from outside" + (mi === 17 ? "" : " on channel " + mi) + ". Click to change that" : "A keyboard from outside plays " + name + " while it is the chosen track. Click to make it listen always, on a channel or on all",
+        click: () => routeKeysMenu(t, OX + kx, y + rh) });
+    }
+    cell(ix, y, wide, AIN_WORD[ain] || "OFF", ain > 0, c, { tip: ain ? name + " hears the sound coming in (" + AIN_WORD[ain].toLowerCase() + "), through its effects. Click to change that" : "Let " + name + " hear the sound coming in, through its effects. Use headphones: a speaker near a microphone howls",
+      click: () => routeInMenu(t, OX + ix - 40, y + rh) });
   }
-  text(4, y0 + 23 + 8 * rh, "A TRACK'S SOUND GOES TO ONE PLACE. A ROUTE THAT WOULD MAKE A LOOP IS REFUSED, AND SAYS WHY.", DIM);
+  const hint = !engine && model.tracks.some((k) => k.ain) && !mic ? "A TRACK IS SET TO HEAR THE INPUT, BUT THIS PAGE HAS NOT BEEN LET TO HEAR IT YET: CLICK ITS INPUT AND CHOOSE AGAIN."
+    : "A TRACK'S SOUND GOES TO ONE PLACE. A ROUTE THAT WOULD MAKE A LOOP IS REFUSED, AND SAYS WHY.";
+  text(4, y0 + 23 + 8 * rh, hint.slice(0, Math.floor((W - 8) / 6)), DIM);
 }
 // ---------------------------------------------------------------- the lower part: the devices, or the clip's notes
 // Its top row holds the two tabs and is the handle that sizes it.

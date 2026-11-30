@@ -169,5 +169,6 @@ void rc_tap(const float *l, const float *r, int n)
     }
 }
 
+int rc_in(const float **l, const float **r) { *l = g_cl, *r = g_cr; return g_cl != 0; }
 /* the block is made: its input is not the next block's */
 void rc_block_end(void) { g_inl = g_inr = 0; }

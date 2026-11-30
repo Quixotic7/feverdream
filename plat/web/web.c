@@ -270,6 +270,19 @@ EXPORT float *w_render(int frames)
     q_process(g_out, g_out + 128, frames);
     return g_out;
 }
+/* The notes that go out as MIDI (core/seq.c): after a block, w_midioutn says how many there are and w_midiout where
+ * they lie, four numbers each: the frame of that block, then the three bytes. Asking takes them */
+static fd_mev g_mo[64];
+static uint16_t g_mow[64 * 4];
+EXPORT int w_midioutn(void)
+{
+    const int n = q_midi_out_take(g_mo, 64);
+    int i;
+    for (i = 0; i < n; i++)
+        g_mow[i * 4] = g_mo[i].frame, g_mow[i * 4 + 1] = g_mo[i].st, g_mow[i * 4 + 2] = g_mo[i].d1, g_mow[i * 4 + 3] = g_mo[i].d2;
+    return n;
+}
+EXPORT const uint16_t *w_midiout(void) { return g_mow; }
 /* a recording that waits to be put away is put away: the page asks between blocks. 1: there was one */
 EXPORT int w_rec_settle(void) { return fd_rec_settle(); }
 /* a place's sound, for a page that keeps its own copy of what was recorded: w_soundlen frames from the pointer */

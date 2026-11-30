@@ -92,12 +92,51 @@ static int gate(int t, int carry)
 }
 int q_open(int t) { return gate(t, 1); }
 int q_heard(int t) { return !(P.t[t].off & OFF_SOUND) && gate(t, 0); }
-/* a note ends: on its own track, and on the track its notes are sent to as well */
+/* Notes out of the engine as MIDI (docs/M0-AUDIT.md 31): a queue the host empties after every block. A note that
+ * begins is refused when the queue is three quarters full; a note that ends is taken until it is quite full, so
+ * that under a flood a note is dropped whole rather than left sounding on someone's synth. */
+#define NMO 192
+static fd_mev MO[NMO];
+static int nmo, g_at;                   /* how many wait; the frame of the block the stretch being made begins at */
+static void mo_put(int st, int d1, int d2, int must)
+{
+    if (nmo >= (must ? NMO : NMO * 3 / 4)) {
+        Q.dropped++;
+        return;
+    }
+    MO[nmo].frame = (uint16_t)g_at, MO[nmo].st = (uint8_t)st, MO[nmo].d1 = (uint8_t)(d1 & 127), MO[nmo].d2 = (uint8_t)(d2 & 127);
+    nmo++;
+}
+/* a note of track t goes out, or ends (vel 0), if its notes go out at all */
+static void mo_note(int t, int pitch, int vel)
+{
+    const int ch = P.t[t].mo;
+    if (ch >= 1 && ch <= 16)
+        mo_put((vel ? 0x90 : 0x80) | (ch - 1), pitch, vel, !vel);
+}
+/* every note of track t out there ends: the ones the sequencer knows of one by one, and then the message that ends
+ * all notes on its channel, for the ones a hand is holding */
+static void mo_hush(int t)
+{
+    const int ch = P.t[t].mo;
+    if (ch >= 1 && ch <= 16)
+        mo_put(0xB0 | (ch - 1), 123, 0, 1);
+}
+int q_midi_out_take(fd_mev *out, int max)
+{
+    const int n = nmo < max ? nmo : max < 0 ? 0 : max;
+    memcpy(out, MO, sizeof(fd_mev) * (size_t)n);
+    memmove(MO, MO + n, sizeof(fd_mev) * (size_t)(nmo - n));
+    nmo -= n;
+    return n;
+}
+/* a note ends: on its own track, on the track its notes are sent to as well, and out as MIDI if they go out */
 static void note_off(int t, int pitch)
 {
     d_note_off(t, pitch);
     if (ev_of(t) >= 0)
         d_note_off(ev_of(t), pitch);
+    mo_note(t, pitch, 0);
 }
 /* A sequencer starts a note. The host takes it only while the track's sequencer is on, under the block's cap and
  * with room in the queue: past either, the note is dropped whole (it never starts, so it never hangs) and counted. */
@@ -121,8 +160,11 @@ void q_hush(int t)
         if (E[i].track == t) {
             if (E[i].type == 0 && ev_of(t) >= 0)        /* a note of its own still sounding on the track its notes go to: ended there */
                 d_note_off(ev_of(t), E[i].pitch);
+            if (E[i].type == 0)
+                mo_note(t, E[i].pitch, 0);              /* and out there, if its notes go out */
             E[i--] = E[--ne];
         }
+    mo_hush(t);
     for (i = 0; i < 8; i++)
         if (R[i].on && R[i].t == t)
             R[i].on = 0;
@@ -179,9 +221,14 @@ void q_init(void)
 
 static void silence(void)
 {
-    int t;
+    int t, i;
     for (t = 0; t < FD_NT; t++)
         d_all_off(t);
+    for (i = 0; i < ne; i++)                            /* the notes that went out as MIDI end out there too */
+        if (E[i].type == 0)
+            mo_note(E[i].track, E[i].pitch, 0);
+    for (t = 0; t < FD_NT; t++)
+        mo_hush(t);
     ne = 0;
     memset(R, 0, sizeof R);
 }
@@ -670,7 +717,8 @@ static void fire(int64_t until)
                 /* the note on its own track, and on the track its notes are sent to as well. A muted or switched-off
                  * track's note never starts; a track with its instrument off can still send its notes on */
                 const int own = q_heard(e.track), far = ev_of(e.track) >= 0 && gate(e.track, 0) && q_heard(ev_of(e.track));
-                if (!own && !far)
+                const int out = P.t[e.track].mo && gate(e.track, 0);      /* and out as MIDI, whether or not its own instrument is on */
+                if (!own && !far && !out)
                     continue;
                 if (q_tap)
                     q_tap(e.track, e.pitch, e.vel, e.tick);
@@ -681,6 +729,8 @@ static void fire(int64_t until)
                 }
                 if (far)
                     d_note_on(ev_of(e.track), e.pitch, e.vel, 0, 0, 0);
+                if (out)
+                    mo_note(e.track, e.pitch, e.vel ? e.vel : 1);
             }
             push(0, e.tick + e.len, e.track, -1, 0, e.pitch, 0, 0, 0);
             again = 1;
@@ -700,6 +750,7 @@ void q_process(float *l, float *r, int frames)
         Q.frac += (double)n * (double)P.bpm * (FD_STEP * 4) / 60.0 / FD_SR;
         t1 = Q.tick + (int64_t)Q.frac;
         Q.frac -= (double)(int64_t)Q.frac;
+        g_at = done;
         rc_step(t1, done);                              /* a recording begins or lands on its bar, before the clips launched on that bar */
         if (Q.playing) {
             if (P.metro) {
@@ -737,6 +788,7 @@ void q_process(float *l, float *r, int frames)
         done += n;
     }
     rc_block_end();
+    g_at = 0;                                           /* what a command starts between blocks falls on the next block's first frame */
 }
 
 /* ------------------------------------------------------------------ the pads */
@@ -749,6 +801,8 @@ void q_pad(int t, int pitch, int vel)
             d_note_on(t, pitch, vel, 0, 0, 0);
         if (ev_of(t) >= 0 && gate(t, 0) && q_heard(ev_of(t)))      /* its notes go to another track's instrument as well */
             d_note_on(ev_of(t), pitch, vel, 0, 0, 0);
+        if (P.t[t].mo && gate(t, 0))                    /* and out as MIDI: what is played on a track goes where its notes go */
+            mo_note(t, pitch, vel);
         if (Q.rec && Q.playing && p->clip >= 0 && p->started && P.t[t].seq != SQ_TUMBLE && P.t[t].type != TY_AUDIO) {     /* recorded where it was played */
             fd_clip *c = &P.t[t].clip[p->clip];
             const int a = c->la * 16;
@@ -792,4 +846,22 @@ void q_audition(int t, const fd_clip *c, int step)
     for (i = 0; i < c->nn; i++)
         if (c->n[i].step == step)
             push(1, Q.tick, t, (int)(c - P.t[t].clip), step, c->n[i].pitch, c->n[i].vel, c->n[i].len * unit, 0);
+}
+
+/* A note from outside the engine (a keyboard on the host's MIDI input). chosen: the track the host's player has
+ * chosen, or -1. A track takes it if it listens for that channel, or for every channel, or if it is the chosen one
+ * and listens for nothing in particular. An audio track has no notes to play */
+void q_midi_in(int chosen, int st, int d1, int d2)
+{
+    const int kind = st & 0xF0, ch = (st & 15) + 1, vel = kind == 0x90 ? d2 & 127 : 0;
+    int t;
+    if (kind != 0x90 && kind != 0x80)
+        return;
+    for (t = 0; t < FD_NT; t++) {
+        const int mi = P.t[t].mi;
+        if (P.t[t].type == TY_AUDIO)
+            continue;
+        if (mi == 0 ? t == chosen : mi == 17 || mi == ch)
+            q_pad(t, d1 & 127, vel);
+    }
 }

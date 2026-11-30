@@ -22,7 +22,7 @@ LIBS := -lm -lpthread $(if $(filter move,$(TARGET)),-lrt -ldl,)
 OBJ := $(addprefix $(B)/,$(notdir $(CORE_SRC:.c=.o) $(PLAT_SRC:.c=.o)))
 vpath %.c core plat/move plat/sim plat/net
 
-.PHONY: sim test move package clean web serve serve-lan web-test golden golden-update golden-wav bench bench-devices bench-move cmd-test seq-test audio-test rec-test dev-test sounds-test check host host-test move-check
+.PHONY: sim test move package clean web serve serve-lan web-test golden golden-update golden-wav bench bench-devices bench-move cmd-test seq-test audio-test rec-test route-test dev-test sounds-test check host host-test move-check
 sim:
 	$(MAKE) TARGET=sim build/sim/fd-sim
 
@@ -109,6 +109,13 @@ build/tools/fd-rectest: tools/rectest.c tools/scenes.h $(ENGINE_SRC) $(wildcard 
 rec-test: build/tools/fd-rectest
 	@build/tools/fd-rectest
 
+# routes to and from outside: notes out as MIDI, notes in, the input into a track
+build/tools/fd-routetest: tools/routetest.c tools/scenes.h $(ENGINE_SRC) $(wildcard core/*.h) core/cmd.def
+	@mkdir -p build/tools
+	$(TOOL_CC) -o $@ tools/routetest.c $(ENGINE_SRC) -lm
+route-test: build/tools/fd-routetest
+	@build/tools/fd-routetest
+
 # the sound against its recording: fails when a window's level, peak or zero crossings have moved
 golden: build/tools/fd-golden
 	@build/tools/fd-golden check tests/golden
@@ -166,4 +173,4 @@ dev-test: build/tools/fd-devtest
 # a project's sounds: pointed at, stored, missing, found, cleaned, exported (docs/M0-AUDIT.md 21)
 sounds-test: web build/tools/fd-host
 	node web/sounds-test.mjs
-check: test web-test golden cmd-test seq-test audio-test rec-test dev-test host-test sounds-test
+check: test web-test golden cmd-test seq-test audio-test rec-test route-test dev-test host-test sounds-test

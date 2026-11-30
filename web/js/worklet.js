@@ -102,6 +102,8 @@ class Feverdream extends AudioWorkletProcessor {
     const f = new Float32Array(x.memory.buffer, x.w_render(128), 256);
     o[0].set(f.subarray(0, 128));
     if (o[1]) o[1].set(f.subarray(128, 256));
+    const nm = x.w_midioutn();              // notes on their way out as MIDI: to the page, which has the ports, with the time this block begins
+    if (nm) { const q = new Uint16Array(x.memory.buffer, x.w_midiout(), nm * 4).slice(); this.port.postMessage({ midi: q, at: currentTime }, [q.buffer]); }
     // how busy this thread is: the clock here is coarse (a millisecond), so it is summed over about a second of blocks
     this.busy += Date.now() - began;
     if (++this.blocks >= 344) { this.cpu = this.busy / (344 * DT * 1000); this.busy = 0; this.blocks = 0; }

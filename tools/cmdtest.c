@@ -162,6 +162,11 @@ static void session(void)
         cmd(FC_PRESET_LOAD, 5, -1, -1, -1, -1, 0, 0, 0, FXP, (int)sizeof FXP - 1, 0);
         cmd(FC_KIT_LOAD, 6, -1, -1, -1, 0, 0, 0, 0, KIT, (int)sizeof KIT - 1, 0);
     }
+    C(FC_ROUTE, -1, -1, FD_PORT(2, PT_EV_OUT), PT_MIDI_OUT, 1, 6);    /* the ends outside: a track's notes out as MIDI on a channel, */
+    C(FC_ROUTE, -1, -1, PT_MIDI_IN, FD_PORT(4, PT_EV_IN), 1, 0);      /* a track that plays every note that comes in, */
+    C(FC_ROUTE, -1, -1, PT_AUDIO_IN, FD_PORT(7, PT_AU_IN), 1, 1);     /* and one that hears the input's left side */
+    C(FC_MIDI_IN, 2, -1, 0x93, 61, 90, 0);              /* a note from outside, and its end */
+    C(FC_MIDI_IN, 2, -1, 0x83, 61, 0, 0);
     C(FC_AUDIO_REC, 7, 4, 1, RS_MIX, 0, 0);             /* a recording begun and dropped: what one records comes by the clock, not by a command, so none is kept here */
     C(FC_AUDIO_REC, 7, 4, 2, 0, 0, 0);
     fd_rec_settle();                                    /* the host's part: its memory let go */

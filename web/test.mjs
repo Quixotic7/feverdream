@@ -734,5 +734,45 @@ const KICK = [0, 8], SNARE = [4, 12], HAT = [2, 6, 10, 14];
   ok("a preset that carries its sound goes out in the library file and comes back with it", back && back.presets.length === 2 && back.presets[0].text === sp.text && back.presets[0].sound.name === "MINE" && heard.data.every((v, i) => v === wave[i]) && !back.presets[1].sound
     && presetInfo(sp.text).path === "page:MINE", (heard ? heard.data.length : 0) + " frames of MINE beside " + (back ? back.presets[0].name : "?"));
 }
+{ // routes to and from outside (docs/M0-AUDIT.md 31), by the page's own commands and the calls its audio thread makes
+  const x = engine(), M = () => x.model(), out = [];
+  const take = (block) => { const n = x.w_midioutn(), q = new Uint16Array(x.memory.buffer, x.w_midiout(), n * 4); for (let i = 0; i < n; i++) out.push({ at: block * 128 + q[i * 4], st: q[i * 4 + 1], d1: q[i * 4 + 2], d2: q[i * 4 + 3] }); };
+  let blk = 0;
+  const run = (blocks, feed) => { for (let b = 0; b < blocks; b++, blk++) { if (feed) { const g = new Float32Array(x.memory.buffer, x.w_in(), 256); for (let i = 0; i < 128; i++) { g[i] = feed(blk * 128 + i); g[128 + i] = 0; } } take(blk); x.w_render(128); take(blk); } };
+  x.w_new(); x.w_master(0.8);
+  x.w_toggle(1, 0, 0, 50); x.w_toggle(1, 0, 8, 53);
+  run(700);                                             // the notes just entered were sounded: let them ring out
+  x.w_route(1 * 4 + 1, 35, 1, 4);
+  out.length = 0;
+  x.w_launch(1, 0);
+  const b0 = blk;
+  run(BAR);
+  const ons = out.filter((e) => e.st === 0x93), offs = out.filter((e) => e.st === 0x83), t1 = M().tracks[1];
+  ok("a track's notes go out as MIDI on its channel, in the frames the clock puts them", t1.mo === 4 && ons.length === 2 && offs.length === 2 && ons[0].d1 === 50 && ons[1].d1 === 53 && Math.abs(ons[1].at - ons[0].at - 44100) <= 32 && Math.abs(ons[0].at - b0 * 128) <= 32 && out.length === 4,
+    "the project says channel " + t1.mo + "; two notes out on it, " + (ons.length > 1 ? ons[1].at - ons[0].at : 0) + " frames apart (half a bar is 44100), each ended");
+  x.w_play(0); run(4);
+  ok("stopping ends what is out there", out.some((e) => e.st === 0xB3 && e.d1 === 123), "the message that ends every note on channel 4 was sent");
+  out.length = 0;
+  x.w_route(36, 3 * 4, 1, 9); x.w_route(3 * 4 + 1, 35, 1, 2);      // track 4 listens for channel 9 always, and sends on channel 2: so it can be seen to play
+  x.w_midiin(1, 0x98, 64, 90); run(2);
+  x.w_midiin(1, 0x88, 64, 0); run(2);
+  x.w_midiin(-1, 0x91, 65, 90); run(2);
+  ok("a note that comes in is played by the chosen track and by a track that listens for its channel", out.filter((e) => e.st === 0x93 && e.d1 === 64).length === 1 && out.filter((e) => e.st === 0x91 && e.d1 === 64).length === 1 && out.filter((e) => e.st === 0x81).length === 1
+    && !out.some((e) => e.d1 === 65) && M().tracks[3].mi === 9, "channel 9 with track 2 chosen: out again on channel 4 (track 2) and channel 2 (track 4); channel 2 with nothing chosen: nobody");
+  // the input into a track
+  const wave = (i) => 0.25 * Math.sin(i / 13);
+  let pk0 = 0, pk1 = 0, pk2 = 0;
+  const peak = (blocks) => { let p = 0; for (let b = 0; b < blocks; b++, blk++) { const g = new Float32Array(x.memory.buffer, x.w_in(), 256); for (let i = 0; i < 128; i++) { g[i] = wave(blk * 128 + i); g[128 + i] = 0; } const f = new Float32Array(x.memory.buffer, x.w_render(128), 256); for (let i = 0; i < 256; i++) p = Math.max(p, Math.abs(f[i])); } return p; };
+  peak(900);                                            // the notes just played ring out first
+  pk0 = peak(40);
+  x.w_route(37, 5 * 4 + 2, 1, 1);                         // track 6 hears the input's left side
+  peak(20); pk1 = peak(40);
+  x.w_route(37, 5 * 4 + 2, 0);
+  peak(20); pk2 = peak(40);
+  ok("the input is heard only through a track told to hear it", pk0 < 1e-5 && Math.abs(pk1 - 0.2996) < 0.005 && pk2 < 1e-5 && (M().tracks[5].ain | 0) === 0,
+    "level out " + pk0.toFixed(5) + " with no route, " + pk1.toFixed(4) + " heard through track 6 (the wave of 0.25 at the fader's 0.81 is 0.2025, which the way out bends to 0.2996), " + pk2.toFixed(5) + " with the route taken away");
+  x.w_tracktype(7, 3); x.w_route(7 * 4 + 1, 35, 1, 1);
+  ok("an audio track's notes cannot go out: it has none", !x.last.ok && /no notes/.test(x.last.err), JSON.stringify(x.last.err));
+}
 console.log(failed ? failed + " FAILED" : "all passed");
 process.exit(failed ? 1 : 0);

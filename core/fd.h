@@ -11,6 +11,7 @@ void fd_init(const char *data_dir);                     /* 0: nothing is read or
 void fd_shutdown(void);                                 /* everything changed written now */
 void fd_midi_in(const uint8_t pkt[4]);                  /* a USB-MIDI packet from the surface */
 void fd_audio(int16_t *stereo, int frames);             /* 44.1 kHz, interleaved */
+int fd_midi_out_take(uint8_t out[][4], int max);        /* the audio thread, after fd_audio: notes for the host's MIDI output, as USB-MIDI packets with no cable set */
 void fd_audio_in(const int16_t *stereo, int frames);    /* before fd_audio: the input for that block, for the recorder. Not called: silence */
 int fd_leds_take(uint8_t out[][4], int max);            /* packets for the surface; returns how many */
 int fd_ui_step(uint32_t now_ms);                        /* 1: the player asked to leave (back to Move) */

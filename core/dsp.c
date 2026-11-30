@@ -820,6 +820,14 @@ void d_render(float *l, float *r, int n)
         if (g_fed[t])                                   /* what other tracks send into this one: in before its effects */
             for (i = 0; i < n; i++)
                 tl[i] += IN[t][0][i], tr[i] += IN[t][1][i];
+        if (k->ain) {                                   /* the sound coming in from outside, let into this track the same way: to be heard through its effects */
+            const float *il, *ir;
+            if (rc_in(&il, &ir)) {
+                const float *a = k->ain == 3 ? ir : il, *b = k->ain == 2 ? il : ir;
+                for (i = 0; i < n; i++)
+                    tl[i] += a[i], tr[i] += b[i];
+            }
+        }
         if (k->type == TY_KIT) {                        /* the chain once, each entry point's pads let in at their place */
             int s;
             for (i = 0; i < n; i++)

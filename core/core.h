@@ -216,6 +216,11 @@ typedef struct {
      * sound input it feeds, before that track's effects. And where its notes also go: 0 nowhere else, else one more
      * than the track whose instrument plays them too. Both are checked when set: no loops. */
     uint8_t out_to, ev_to;
+    /* Routes to and from outside the engine (docs/M0-AUDIT.md 31). mo: its notes also go out as MIDI, on that
+     * channel (1..16); 0: they do not. mi: which notes from outside it plays: 0 those meant for the chosen track,
+     * while it is the chosen one; 1..16 that channel's, always; 17 every channel's, always. ain: the sound coming
+     * in from outside is let into it, before its effects: 0 not, 1 both sides, 2 the left as both, 3 the right */
+    uint8_t mo, mi, ain;
     float synth[SY_NP];
     fd_slot slot[16];
     fd_trig deftrig;            /* what a new step gets */
@@ -299,7 +304,8 @@ int m_clip_empty(const fd_clip *c);
 /* Ports, for routes. A track has four: notes in, notes out, sound in, sound out. The project has the master and the
  * two returns. A route goes from an output to an input of the same kind; m_route_why says in words why one may not
  * be made, or gives 0 when it may. */
-enum { PT_EV_IN, PT_EV_OUT, PT_AU_IN, PT_AU_OUT, PT_MASTER = 4 * FD_NT, PT_SEND_A, PT_SEND_B };
+enum { PT_EV_IN, PT_EV_OUT, PT_AU_IN, PT_AU_OUT, PT_MASTER = 4 * FD_NT, PT_SEND_A, PT_SEND_B,
+       PT_MIDI_OUT, PT_MIDI_IN, PT_AUDIO_IN };          /* the three ends outside the engine: notes out, notes in, sound in */
 #define FD_PORT(t, k) ((t) * 4 + (k))
 const char *m_route_why(const fd_project *p, int from, int to);
 /* the step tools: 0 euclid (amt hits), 1 rotate by amt steps, 2 shift by amt (what passes the end is lost), 3 reverse,
@@ -459,6 +465,12 @@ int rc_internal(void);                                  /* 1 while the recorder 
 void rc_step(int64_t t1, int at);                       /* seq.c: before each stretch of frames */
 void rc_tap(const float *l, const float *r, int n);     /* dsp.c: the mix of each stretch */
 void rc_block_end(void);
+int rc_in(const float **l, const float **r);            /* the input for the stretch being made: 0 when the host gave none */
+/* Notes on their way out of the engine (seq.c): a note of a track whose notes go out as MIDI, with the frame of the
+ * block it falls in. The host takes them after each block and sends them where it can */
+typedef struct { uint16_t frame; uint8_t st, d1, d2; } fd_mev;
+int q_midi_out_take(fd_mev *out, int max);              /* up to max of them, oldest first; what is left waits for the next call */
+void q_midi_in(int chosen, int st, int d1, int d2);     /* a note from outside: played by the tracks that listen for it (fd_track.mi) */
 
 /* the starter engines past the sub synth and the sampler (synths.c): FM, the plucked string, a kit pad's drum synth */
 void e_init(void);

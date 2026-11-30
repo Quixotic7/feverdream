@@ -371,6 +371,16 @@ const char *m_route_why(const fd_project *p, int from, int to)
     static char why[64];
     const int ft = from / 4, fk = from % 4, tt = to / 4, tk = to % 4;
     int t, guard;
+    if (from == PT_MIDI_IN || from == PT_AUDIO_IN) {    /* from outside the engine: notes into a track's notes, sound into a track's sound */
+        if (to < 0 || to >= PT_MASTER || tk != (from == PT_MIDI_IN ? PT_EV_IN : PT_AU_IN))
+            return from == PT_MIDI_IN ? "Notes from outside go into a track's notes" : "Sound from outside goes into a track's sound";
+        return from == PT_MIDI_IN && p->t[tt].type == TY_AUDIO ? "An audio track plays sound, not notes" : 0;
+    }
+    if (to == PT_MIDI_OUT) {                            /* out of the engine: a track's notes */
+        if (from < 0 || from >= PT_MASTER || fk != PT_EV_OUT)
+            return "Only a track's notes go out as MIDI";
+        return p->t[ft].type == TY_AUDIO ? "An audio track has no notes to send" : 0;
+    }
     if (from < 0 || from >= PT_MASTER || (fk != PT_EV_OUT && fk != PT_AU_OUT))
         return "A route starts at a track's output: its notes or its sound";
     if (fk == PT_EV_OUT && p->t[ft].type == TY_AUDIO)

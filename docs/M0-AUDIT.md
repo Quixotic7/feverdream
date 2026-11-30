@@ -2110,3 +2110,96 @@ Checked in the browser, silent, a tab of the check's own: eight rows with ADD un
 meters on a tall and on a short window; rows added one at a time to sixteen, growing shorter and the mixer giving
 way; with a mixer of fixed height the rows scrolled and the first went out of sight. No error in the console.
 Not seen in the last version: the wheel moving the rows, and the mark at the edge.
+
+## 31. Routes to and from outside: MIDI out, MIDI in, and the input into a track (30 November 2026)
+
+A track's notes and sound could already be routed to another track (section 17, the ROUTES tab). The same model
+now has three ends outside the engine, so any track can send its notes out as MIDI, take notes from outside, and
+hear the sound coming in. With these the last piece of M4 is in.
+
+**What it does**
+
+- **MIDI out.** Any track's notes can also go out as MIDI, on a channel of its own choosing: what its sequencer
+  plays and what is played on it by hand. There is no separate kind of track for it: a synth track with its
+  instrument switched off and its notes sent out is a track that only plays something outside.
+- **MIDI in.** A note from outside is played by the chosen track, as before, and now by every track that has
+  been told to listen always: for one channel, or for all. What a track plays goes on wherever its notes go.
+- **The input into a track.** The sound coming in can be let into a track before its effects, both sides or one
+  side as both, and is then heard through that track: its effects, its fader, its sends. **It is off until it is
+  switched on**, a track at a time, and the page says to use headphones when it is.
+- **Between tracks**, as before: a track's sound into another track, and its notes to another track's instrument.
+
+**How it is built**
+
+- Three ports were added to the route command's list: 35 notes out, 36 notes in, 37 sound in. `ROUTE` makes and
+  takes away routes to them like any other, with a channel or a side in its number, and refuses in words what
+  cannot be (an audio track has no notes). A track keeps them as three small numbers, saved in the project only
+  where there are any, so a project without them is the file it always was.
+- Notes out are a queue in the sequencer (`core/seq.c`), filled wherever a note is started or ended for the
+  track's own instrument, each with the frame of its block. The host empties it after every block. A note that
+  begins is refused when the queue is three quarters full and one that ends is taken until it is quite full, so
+  a flood drops notes whole. Stopping, muting, moving to another channel and taking the route away end what
+  sounds out there: each known note, then the message that ends all notes on the channel.
+- Notes in are a command, `MIDI_IN`, carrying the note and which track the host's player has chosen. The engine
+  decides who plays it, so the same routes work whether the keys are plugged into the browser or the Move.
+- The page sends notes out through the browser's MIDI outputs, each timed to when its frame is heard. The Move
+  sends them from its USB port (cable 2 of the shared page) in the room the lights leave, and takes notes from
+  that port.
+- The page opens the computer's input when a track is told to hear it, keeps it while one does, and lets it go
+  when none does and nothing is recording.
+
+**Tradeoffs taken**
+
+- *Notes only.* No controllers, pitch bend, program changes or clock go out or come in yet.
+- *One MIDI output, all of them.* The page sends to every output the browser shows; the Move to its one port. A
+  track cannot choose among several.
+- *What comes in is passed on* where a track's notes go, out as MIDI too. A device that echoes what it is sent
+  would make a loop; that is the ordinary MIDI thru hazard and is left to the person.
+- *Hearing the input in a browser is late*, by the browser's way in and out: tens of milliseconds. It is for
+  hearing an effect on what is played, not for tight playing. On the Move it is two blocks and the converters.
+- *The engine cannot tell a microphone from a line.* The Move's surface says which is plugged (its mic-in
+  detect); nothing reads that yet, so the only guard against a howl is that the route is off until asked for.
+- *On a mute or solo, a track that only sends has its sounding notes cut*, as its notes to another track were.
+
+**Checked on the desk** (`make check`: 308 checks, none failing)
+
+- The recorded sound of the seven scenes is unchanged.
+- `make route-test` is new: 17 checks.
+  - Two bars of a clip send 8 notes on the track's channel and end each; the furthest is 14 frames from its
+    quarter note (the engine looks at its clock every 32). Nothing goes out on another channel.
+  - Stopping sends the message that ends every note. A muted track sends nothing; one with its instrument off
+    sends its notes while the engine itself is silent. Moved to another channel while playing, the old channel
+    is ended and the new one plays; taken away, nothing more goes out.
+  - A note from outside plays the chosen track and goes on out of that track's channel. A track that listens
+    for a channel plays it whether chosen or not; one that listens for all plays all; the chosen track alone
+    plays other channels; an audio track plays none.
+  - **The input comes out through the track that hears it at exactly that track's fader**: 0.8099 of the input
+    against a fader of 0.8100, the furthest frame 3e-05 off, for both sides, the left and the right. With no
+    route, and with the track muted, nothing of it comes out. A drive on the track changes it.
+  - Four refusals in words. With no routes the project file is the same 11545 bytes as before; with them they
+    are saved and read back. A track made an audio track lets go of its notes' routes.
+  - 300 notes with nobody taking them: 144 beginnings and 48 endings kept of room for 192, the rest counted.
+- `make web-test` has five more, by the page's own commands and the calls its audio thread makes: notes out on
+  the channel the project names, 44096 frames apart for half a bar; the end-all message on stopping; a note in
+  played by the chosen track and by a listener; the input heard only through a track told to hear it.
+- `make cmd-test`: the three routes and a note from outside are in the session, which replays to the same
+  project.
+- **In the browser**, silent, a tab of the check's own: the ROUTES tab drawn with its new columns (MIDI OUT, and
+  FROM OUTSIDE: KEYS and INPUT), every track OFF, CHOSEN and OFF; the list of channels and the list of sides
+  opened. No error in the console.
+
+**Not checked**
+
+- **Any real MIDI device, in or out, anywhere.** No browser MIDI port and no USB device was there. In the
+  browser the lists were opened and nothing chosen from them: choosing asks the browser for MIDI, or for the
+  microphone, which the check cannot answer.
+- **The Move.** That its USB port's notes arrive as cable 2 in the page Feverdream reads, and leave by it, is
+  from Schwung's documents, not from a run. Not installed there.
+- **A real input heard through a track**, and how late it is.
+- **By ear.**
+
+**Not done**
+
+- Controllers, pitch bend and clock; choosing among several MIDI ports.
+- Reading which input is plugged on the Move, to warn before a howl.
+- The Move's own screens for any of this.

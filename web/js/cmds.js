@@ -89,7 +89,10 @@ export const CALLS = {
   // what a return holds: bus 0 is A, 1 is B; kind 0 the delay, 1 the reverb, 2 the chorus
   w_return: ["RETURN_SET", (bus, kind) => F(-1, -1, bus, kind)],
   // a route from one port to another, made or taken away. A track's ports: 4 * track + 0 notes in, 1 notes out, 2 sound in, 3 sound out; 32 the master
-  w_route: ["ROUTE", (from, to, on) => F(-1, -1, from, to, on)],
+  // Three more ports lie outside the engine: 35 notes out as MIDI (n: the channel), 36 notes in (n: the channel listened for, 0 all), 37 sound in (n: 0 both sides, 1 left, 2 right)
+  w_route: ["ROUTE", (from, to, on, n = 0) => F(-1, -1, from, to, on, n)],
+  // a note from outside (a MIDI keyboard): its first byte, its pitch and velocity; t the chosen track, or -1
+  w_midiin: ["MIDI_IN", (t, st, pitch, vel) => F(t, -1, st, pitch, vel)],
   w_arrput: ["ARR_PUT", (t, bar, len, clip) => F(t, -1, bar, len, clip)],
   w_arrdel: ["ARR_DEL", (t, bar) => F(t, -1, bar)],
   w_arrset: ["ARR_MOVE", (t, at, bar, len) => F(t, -1, at, bar, len)],

@@ -146,6 +146,20 @@ void fd_shutdown(void)
 
 void fd_midi_in(const uint8_t pkt[4]) { ring_push(&g_in, pkt); }
 
+/* the notes that go out as MIDI, as the four bytes of a USB-MIDI packet: the kind of message, then its three bytes.
+ * The host sets the cable. Called by the thread that makes the sound, which is the only one that touches the queue */
+int fd_midi_out_take(uint8_t out[][4], int max)
+{
+    fd_mev ev[32];
+    int n, i;
+    pthread_mutex_lock(&g_mu);                          /* the control thread puts a played note in the same queue, under this lock */
+    n = q_midi_out_take(ev, max < 32 ? max : 32);
+    pthread_mutex_unlock(&g_mu);
+    for (i = 0; i < n; i++)
+        out[i][0] = (uint8_t)(ev[i].st >> 4), out[i][1] = ev[i].st, out[i][2] = ev[i].d1, out[i][3] = ev[i].d2;
+    return n;
+}
+
 /* the input for the block fd_audio is about to make: frames of both sides, as the converter gives them */
 void fd_audio_in(const int16_t *stereo, int frames)
 {

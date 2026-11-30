@@ -1650,6 +1650,10 @@ static void on_note(int n, int vel)
 void c_midi(const uint8_t p[4])
 {
     const int st = p[1] & 0xF0;
+    if (p[0] >> 4 == 2) {                               /* cable 2 is the USB port: a keyboard plugged into the Move plays the tracks that listen (docs/M0-AUDIT.md 31) */
+        q_midi_in(C.trk, p[1], p[2], p[3]);
+        return;
+    }
     if (p[0] >> 4)
         return;                                         /* cable 0 is the surface */
     if (st == 0x90) on_note(p[2], p[3]);

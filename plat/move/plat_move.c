@@ -219,7 +219,14 @@ static void *audio_main(void *arg)
     rc = pthread_setschedparam(pthread_self(), SCHED_FIFO, &sp);
     logf_("audio: tid %d, SCHED_FIFO 70 %s", g_audio_tid, rc == 0 ? "ok" : "refused (the helper will try)");
     while (!g_audio_stop) {
-        const int nout = fd_leds_take(out, MIDI_OUT_MAX);
+        int nout = fd_leds_take(out, MIDI_OUT_MAX);
+        {   /* after the lights, in the room that is left: the notes that go out of the USB port. Cable 2 is that port */
+            const int m = fd_midi_out_take(out + nout, MIDI_OUT_MAX - nout);
+            int q;
+            for (q = 0; q < m; q++)
+                out[nout + q][0] |= 0x20;
+            nout += m;
+        }
         uint8_t *in = g_map + OFF_IN_MIDI;
         int16_t *dst = (int16_t *)(void *)(g_map + OFF_OUT_AUDIO);
         uint64_t t;

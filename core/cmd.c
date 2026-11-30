@@ -339,6 +339,9 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         for (i = 0; i < FD_NT; i++)
             q_launch(i, -1, 0);
         break;
+    case FC_MIDI_IN:                                    /* a note from outside: to whichever tracks listen for it */
+        q_midi_in(t, k->a, k->b, k->d);
+        break;
     case FC_PAD:
         q_pad(t, k->a, k->b);
         if (Q.rec && Q.playing && Q.tr[t].clip >= 0)    /* it was written into the playing clip */
@@ -729,7 +732,7 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
             for (i = 0; i < 16 && (k->a == TY_KIT || k->a == TY_SAMPLER); i++)
                 d_sample_builtin(t, i, k->a == TY_KIT ? i : 16);
             if (k->a == TY_AUDIO)                       /* it has no notes to send anywhere, and none are sent to it */
-                P.t[t].ev_to = 0;
+                P.t[t].ev_to = 0, P.t[t].mo = 0, P.t[t].mi = 0;
             for (i = 0; i < FD_NT && k->a == TY_AUDIO; i++)
                 if (P.t[i].ev_to == t + 1)
                     P.t[i].ev_to = 0, touch_track(i);
@@ -1004,8 +1007,25 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
     case FC_ROUTE: {
         const char *why = m_route_why(&P, k->a, k->b);
         const int src = k->a / 4, notes = k->a % 4 == PT_EV_OUT, dst = k->b == PT_MASTER ? 0 : k->b / 4 + 1;
+        const int n = (int)(k->v + 0.5f);               /* which channel, or which side */
         if (why)
             return refuse(r, why);
+        if (k->a == PT_MIDI_IN) {                       /* which notes from outside a track plays: a channel's, every channel's, or (off) the chosen track's while it is chosen */
+            P.t[k->b / 4].mi = (uint8_t)(!k->d ? 0 : n >= 1 && n <= 16 ? n : 17);
+            touch_track(k->b / 4);
+            break;
+        }
+        if (k->a == PT_AUDIO_IN) {                      /* the sound from outside into a track: both sides, the left, the right */
+            P.t[k->b / 4].ain = (uint8_t)(!k->d ? 0 : n >= 1 && n <= 2 ? n + 1 : 1);
+            touch_track(k->b / 4);
+            break;
+        }
+        if (k->b == PT_MIDI_OUT) {                      /* a track's notes out as MIDI, on a channel */
+            q_hush(src);                                /* what sounds out there ends on the channel it began on */
+            P.t[src].mo = (uint8_t)(!k->d ? 0 : n >= 1 && n <= 16 ? n : 1);
+            touch_track(src);
+            break;
+        }
         if (notes) {
             if (k->d && k->b == PT_MASTER)
                 return refuse(r, "Notes cannot go to the master: it takes sound");

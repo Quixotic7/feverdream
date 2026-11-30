@@ -98,6 +98,12 @@ the project's folder as a zip with every sound it plays inside, and OPEN takes t
 find is marked on its pad and counted in the status line; FIND MISSING SOUNDS takes sound files and puts each where
 a sound of its name is missing. CLEAN OUT UNUSED SOUNDS lets go of the sounds nothing plays.
 
+**Routes.** The ROUTES tab has a row for each track (a right-click on a track's header opens it). Where its sound
+goes: the master or another track. Which other tracks its notes also play. MIDI OUT: its notes sent out as MIDI
+on a channel, through the browser's MIDI outputs or the Move's USB port. KEYS: whether a keyboard from outside
+plays it only while it is the chosen track, or always, on one channel or all. INPUT: whether it hears the sound
+coming in, through its effects. Use headphones for that: a speaker near a microphone howls.
+
 **Recording sound.** On an audio track, REC in the CLIP tab (or the record button, or R) records into the chosen
 clip: the input, one side of it, or THE MIX, which is what Feverdream itself plays. Choose which from the button
 above the picture. While it plays, a recording begins at the next bar and ends at a bar, and the clip plays on;
