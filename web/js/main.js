@@ -54,10 +54,11 @@ const held = new Map();
 const ui = { bw: 150, bopen: true, mixH: null, botH: 212, tab: 0, lanes: [0, 1, 2], ptab: 0 };
 const LANES = ["VELOCITY", "CHANCE", "CONDITION", "RATCHET", "FUNCTION", "FN AMOUNT"];
 let FUNCS = [], CONDS = [];
-try { Object.assign(ui, JSON.parse(localStorage.getItem("fd.ui") || "{}")); } catch {}
+const FRESH = new URLSearchParams(location.search).has("fresh");       // a look that leaves no trace: nothing is read from this browser or kept in it, the layout included
+if (!FRESH) try { Object.assign(ui, JSON.parse(localStorage.getItem("fd.ui") || "{}")); } catch {}
 if (!Array.isArray(ui.lanes) || ui.lanes.length !== 3) ui.lanes = [0, 1, 2];
 let kept = "";
-const keep = () => { const j = JSON.stringify(ui); if (j === kept) return; kept = j; try { localStorage.setItem("fd.ui", j); } catch {} };
+const keep = () => { const j = JSON.stringify(ui); if (j === kept || FRESH) return; kept = j; try { localStorage.setItem("fd.ui", j); } catch {} };
 
 // ---------------------------------------------------------------- drawing
 const atlas = new Map(), pats = new Map();
@@ -603,7 +604,6 @@ function gotSound(q) {
 // A preset is one synth's or one effect's settings under a name; a kit is a Drum Rack whole. They are a person's own,
 // not a project's: this browser keeps them whichever project is open and wherever the engine runs, and they go into
 // a project by a command. EDIT saves one, the browser lists them, FILE hands the whole library out as one file.
-const FRESH = new URLSearchParams(location.search).has("fresh");       // a look that leaves no trace: nothing is read from this browser or kept in it
 let library = { presets: [], kits: [] }, pendingKit = null, kitBusy = false;
 const keepLibrary = () => { if (!FRESH) kvPut("library", library); };
 const trackName = (t) => names[t] || "TRACK " + (t + 1);
@@ -865,8 +865,8 @@ function editMenu(x) {
     { label: "RECORD SESSION TO ARRANGE", on: (S.state[8] & 8) > 0, tip: "While this is on and the session plays, what each track plays is written onto the arrangement's timeline, bar by bar, from where its playhead is",
       pick: () => { const on = (S.state[8] & 8) > 0; if (!on && arrange) setArrange(false); send("w_arrrec", on ? 0 : 1); say(on ? "THE SESSION IS NO LONGER WRITTEN TO THE ARRANGEMENT." : "WHAT THE SESSION PLAYS IS NOW WRITTEN TO THE ARRANGEMENT, FROM BAR " + (S.state[9] + 1) + "."); } },
     { label: "NAME THE CLIP", tip: "Give the chosen clip a name of up to eleven letters", pick: nameClip },
-    { label: "NAME A SCENE", tip: "Give a scene a name", pick: () => openMenu(x, 22, "WHICH SCENE?", Array.from({ length: 8 }, (_, k) => ({ label: "SCENE " + (k + 1) + (snames[k] ? "  " + snames[k] : ""),
-      pick: () => { if (arrange) setArrange(false); rename(0, Math.max(0, W - 88), SY + HEAD + k * ROW + ((ROW - HEAD) >> 1), { scene: k }); } }))) },
+    { label: "NAME A SCENE", tip: "Give a scene a name", pick: () => openMenu(x, 22, "WHICH SCENE?", Array.from({ length: ROWS }, (_, k) => ({ label: "SCENE " + (k + 1) + (snames[k] ? "  " + snames[k] : ""),
+      pick: () => nameScene(k) }))) },
     { label: "COPY THE CLIP", tip: "Remember the chosen clip, to paste it into another slot", pick: () => { clipboard = { t: sel.t, c: sel.c }; say("COPIED " + clipName(sel.t, sel.c) + " OF " + (names[sel.t] || "") + ". CHOOSE A SLOT, THEN PASTE."); } },
     { label: "PASTE INTO THIS SLOT", tip: "Put the copied clip in the chosen slot, replacing what is there", pick: () => {
       if (!clipboard) return say("NOTHING IS COPIED YET. CHOOSE A CLIP AND COPY IT FIRST.");
@@ -979,7 +979,19 @@ document.body.appendChild(findPicker);
 findPicker.addEventListener("change", () => { const fs = [...findPicker.files]; findPicker.value = ""; findSounds(fs); });
 
 // ---------------------------------------------------------------- the session: tracks, clips, scenes, mixer
-const HEAD = 14, NROW = 8, NGRID = NROW + 1, TABH = 12, STRIPH = 30, STAT = 14;     // eight rows of clips, and under them a row that stops: a track's clip, or in the scenes' column every clip
+const HEAD = 14, NROW = 8, MAXROW = 16, NGRID = NROW + 2, TABH = 12, STRIPH = 30, STAT = 14;     // at least eight rows of clips, a slot under them that adds a row, and at the foot the row that stops
+// The rows of clips. A project has sixteen to a track; the page shows eight, more when asked (the slot under the last
+// scene) and always enough for every clip that holds something and for the chosen one. When they do not all fit
+// they scroll, and the row that stops stays where it is: at the foot of the columns, just above the meters.
+let ROWS = NROW, VIS = NROW, rowTop = 0, STOPY = 0, rowSeen = -1, rowAcc = 0;
+const rowY = (k) => SY + HEAD + (k - rowTop) * ROW;
+const rowShown = (k) => k >= rowTop && k < rowTop + VIS;
+function rowsWanted() {
+  let n = Math.max(NROW, ui.rows | 0, sel.c + 1);
+  if (S) for (let t = 0; t < 8; t++) { const u = tr(t).used; if (u) n = Math.max(n, 32 - Math.clz32(u)); }
+  return Math.min(MAXROW, n);
+}
+function showRow(k) { if (k < rowTop) rowTop = k; else if (k >= rowTop + VIS) rowTop = k - VIS + 1; rowTop = Math.max(0, rowTop); }
 let SY = 24, BOT = 0;                                     // where the tracks begin under the top bar; where the lower part ends
 let CW = 68, SCW = 96, ROW = 13, MIXH = 44, MIXY = 0, TABY = 0, BARY = 0, STRIPY = 0;
 // Where things go in the part right of the browser, W wide. From the bottom: the status line, then the lower part
@@ -992,9 +1004,16 @@ function layout() {
   STRIPY = ui.tab === 0 ? bottom - STRIPH : bottom;
   BOT = bottom;
   const area = TABY - top;
-  MIXH = Math.max(44, Math.min(area - NGRID * 13, ui.mixH == null ? (area >= NGRID * 16 + 96 ? Math.max(96, area - NGRID * 26) : 44) : +ui.mixH || 44));
-  ROW = Math.max(13, Math.min(26, Math.floor((area - MIXH) / NGRID)));
+  ROWS = rowsWanted();
+  const slots = ROWS + (ROWS < MAXROW ? 1 : 0), need = slots + 1;       // the rows, the slot that adds one, and the row that stops
+  // a mixer left to size itself gives way to the rows: it is tall while every row has room to be tall, and short before any row must scroll
+  MIXH = Math.max(44, Math.min(area - NGRID * 13, ui.mixH == null ? (area >= need * 16 + 96 ? Math.max(96, area - need * 26) : 44) : +ui.mixH || 44));
+  ROW = Math.max(13, Math.min(26, Math.floor((area - MIXH) / (slots + 1))));
   MIXY = TABY - MIXH;
+  STOPY = MIXY - ROW;                                   // the stop row: always the last thing above the meters
+  VIS = Math.max(1, Math.floor((STOPY - top) / ROW));
+  if (rowSeen !== sel.t * 16 + sel.c) { rowSeen = sel.t * 16 + sel.c; showRow(sel.c); }      // the chosen clip is brought into view once, when it is chosen
+  rowTop = Math.max(0, Math.min(Math.max(0, slots - VIS), rowTop));
   SCW = W >= 640 ? 96 : 60;
   CW = Math.max(54, Math.min(150, Math.floor((W - SCW) / 8)));
 }
@@ -1014,8 +1033,8 @@ function drawSession() {
       icon(x + CW - 13, SY + 3, T.type === 3 ? "audio" : T.type === 2 ? "grid" : T.type === 1 ? "bars" : T.engine === 1 ? "keys" : "wave", isSel ? PAPER : c);
     }
     rect(x + CW - 1, SY + HEAD, 1, TABY - SY - HEAD, LINE);
-    for (let k = 0; k < NROW; k++) {
-      const y = SY + HEAD + k * ROW, used = T.used >> k & 1, on = T.clip === k, cue = T.queued === k, me = isSel && sel.c === k, lit = on || (cue && blink);
+    for (let k = rowTop; k < Math.min(ROWS, rowTop + VIS); k++) {
+      const y = rowY(k), used = T.used >> k & 1, on = T.clip === k, cue = T.queued === k, me = isSel && sel.c === k, lit = on || (cue && blink);
       // the clip itself chooses it, to edit; its button on the left plays or stops it
       const over = hit(x + 1, y, CW - 3, ROW - 1, { tip: used ? "Clip " + (k + 1) + " of " + name + (me ? ", chosen. Double-click for its notes" : ". Click to choose it; double-click for its notes")
         : "Empty slot" + (me ? ", chosen. Double-click to write notes in it" : ". Click to choose it; double-click to write notes in it"), click: () => select(t, k), dbl: () => { select(t, k); ui.tab = 1; },
@@ -1038,7 +1057,7 @@ function drawSession() {
       if (me) { box(x + 1, y, CW - 3, ROW, INK); box(x + 2, y + 1, CW - 5, ROW - 2, INK); }      // the chosen clip: a white edge two dots thick
     }
     {   // under the clips: the track's stop. Lit while one of its clips plays; it blinks while the stop waits for its bar
-      const y = SY + HEAD + NROW * ROW, going = T.clip >= 0, wait = T.queued === -2;
+      const y = STOPY, going = T.clip >= 0, wait = T.queued === -2;
       const over = hit(x + 1, y, CW - 3, ROW - 1, { tip: going ? "Stop " + name + (S.state[0] > 0 ? " at the next bar" : ": it will not start with the others") : name + " plays no clip", click: () => send("w_launch", t, -1) });
       fillr(x + 2, y + 1, CW - 5, ROW - 2, over ? GREY : WELL);
       rect(x + ((CW - 6) >> 1), y + ((ROW - 5) >> 1), 5, 5, wait ? (blink ? c : GREY) : going ? (over ? INK : c) : GREY);
@@ -1082,8 +1101,8 @@ function drawSession() {
   button(wide ? x + 40 : x + 2, SY + 1, wide ? W - x - 42 : W - x - 4, 11, "MASTER", showMaster, { tip: showMaster ? "The returns and the master are shown below. Click a track to leave" : "Show the delay, reverb, chorus and master below",
     click: () => { showMaster = !showMaster; scrollX = 0; ui.tab = 0; } });
   rect(x, SY + HEAD - 1, W - x, 1, LINE);
-  for (let k = 0; k < NROW; k++) {
-    const y = SY + HEAD + k * ROW;
+  for (let k = rowTop; k < Math.min(ROWS, rowTop + VIS); k++) {
+    const y = rowY(k);
     const over = hit(x + 1, y, W - x - 2, ROW - 1, { tip: "Launch scene " + (k + 1) + (snames[k] ? ", " + snames[k] : "") + ". Right-click to name it", click: () => send("w_scene", k), menu: () => sceneMenu(k) });
     // a scene waits for its bar while any track has its clip queued: it flashes. It is lit while every track that has a clip in its row plays that clip
     const rows = [0, 1, 2, 3, 4, 5, 6, 7].map(tr), cue = rows.some((T) => T.queued === k), mine = rows.filter((T) => T.used >> k & 1), lit = cue ? blink : mine.length > 0 && mine.every((T) => T.clip === k);
@@ -1091,8 +1110,20 @@ function drawSession() {
     if (lit && !cue) box(x + 2, y + 1, W - x - 4, ROW - 2, INK);
     tri(x + 8, y + ((ROW - 5) >> 1), lit ? PAPER : over ? ACC.ok : DIM); text(x + 16, y + ty, String(snames[k] || k + 1).slice(0, Math.floor((W - x - 18) / 6)), lit ? PAPER : snames[k] || over ? INK : DIM);
   }
-  {   // under the scenes: stop every clip
-    const y = SY + HEAD + NROW * ROW, any = S.state.length > 16 && [0, 1, 2, 3, 4, 5, 6, 7].some((t) => tr(t).clip >= 0), sw = W - x - 4, label = sw >= 70 ? "STOP ALL" : sw >= 40 ? "ALL" : "";
+  if (ROWS < MAXROW && rowShown(ROWS)) {                // under the last scene: one more row of clips
+    const y = rowY(ROWS), sw = W - x - 4, label = sw >= 40 ? "ADD" : "";
+    const over = hit(x + 1, y, W - x - 2, ROW - 1, { tip: "Add a row of clips: scene " + (ROWS + 1) + ". There is room for " + MAXROW + ". A right-click on a scene takes empty rows away again",
+      click: () => { ui.rows = ROWS + 1; keep(); rowTop = MAXROW; say("ROW " + (ROWS + 1) + " ADDED" + (ROWS + 1 === MAXROW ? ", THE LAST THERE IS ROOM FOR." : ".")); } });
+    box(x + 2, y + 1, sw, ROW - 2, over ? INK : GREY);
+    text(x + 8, y + ty, "+", over ? INK : DIM); if (label) text(x + 18, y + ty, label, over ? INK : DIM);
+  }
+  if (ROWS + (ROWS < MAXROW ? 1 : 0) > VIS) {           // more rows than fit: the wheel moves them, and a mark at the edge says where they stand
+    const top = SY + HEAD, vh = VIS * ROW, total = ROWS + (ROWS < MAXROW ? 1 : 0), th = Math.max(8, Math.round(vh * VIS / total));
+    rect(W - 4, top, 3, vh, WELL); rect(W - 4, top + Math.round(rowTop / (total - VIS) * (vh - th)), 3, th, ACC.browser);
+    hits.push({ x: OX, y: top, w: W, h: vh, wheel: (dx, dy) => { rowAcc += dy; const n = Math.trunc(rowAcc / ROW); if (n) { rowAcc -= n * ROW; rowTop += n; } } });
+  }
+  {   // at the foot of the scenes, level with the tracks' stops: stop every clip
+    const y = STOPY, any = S.state.length > 16 && [0, 1, 2, 3, 4, 5, 6, 7].some((t) => tr(t).clip >= 0), sw = W - x - 4, label = sw >= 70 ? "STOP ALL" : sw >= 40 ? "ALL" : "";
     const over = hit(x + 1, y, W - x - 2, ROW - 1, { tip: any ? "Stop every clip" + (S.state[0] > 0 ? " at the next bar" : ": none will start with Play") : "No clip is playing", click: () => send("w_stopall") });
     fillr(x + 2, y + 1, sw, ROW - 2, over ? GREY : WELL);
     rect(x + 8, y + ((ROW - 5) >> 1), 5, 5, any ? (over ? INK : ACC.ok) : GREY);
@@ -1127,8 +1158,9 @@ function trackMenu(t) {
 }
 function sceneMenu(k) {
   openMenu(mouse.x, mouse.y, "SCENE " + (k + 1) + (snames[k] ? " " + snames[k] : ""), [
-    { label: "RENAME", tip: "Give scene " + (k + 1) + " a name of up to eleven letters", pick: () => rename(0, Math.max(0, W - 88), SY + HEAD + k * ROW + ((ROW - HEAD) >> 1), { scene: k }) },
-    { label: "LAUNCH", tip: "Play this row of clips on every track", pick: () => send("w_scene", k) }]);
+    { label: "RENAME", tip: "Give scene " + (k + 1) + " a name of up to eleven letters", pick: () => nameScene(k) },
+    { label: "LAUNCH", tip: "Play this row of clips on every track", pick: () => send("w_scene", k) },
+    ...(ROWS > NROW ? [{ label: "TAKE EMPTY ROWS AWAY", tip: "Show eight rows again, or as many as hold a clip. Nothing is deleted: a row is only hidden", pick: () => { ui.rows = NROW; keep(); if (sel.c >= NROW) select(sel.t, 0); rowTop = 0; say("THE EMPTY ROWS AT THE END ARE PUT AWAY."); } }] : [])]);
 }
 function clipMenu(t, k) {
   const used = tr(t).used >> k & 1, on = tr(t).clip === k;
@@ -1204,7 +1236,8 @@ function renameEnd(ok) {
   else if (ok && name && name !== names[t]) { names[t] = name; send("w_rename", t, name); say("TRACK " + (t + 1) + " IS NOW " + name); }
   cv.focus();
 }
-function nameClip() { const t = sel.t, c = sel.c; if (!arrange && c < NROW) rename(t, Math.min(t * CW, W - 88), SY + HEAD + c * ROW + ((ROW - HEAD) >> 1), { clip: c }); else rename(t, 0, TABY + TABH + 2, { clip: c }); }
+function nameScene(k) { if (arrange) setArrange(false); showRow(k); rename(0, Math.max(0, W - 88), rowY(k) + ((ROW - HEAD) >> 1), { scene: k }); }
+function nameClip() { const t = sel.t, c = sel.c; if (!arrange && rowShown(c)) rename(t, Math.min(t * CW, W - 88), rowY(c) + ((ROW - HEAD) >> 1), { clip: c }); else rename(t, 0, TABY + TABH + 2, { clip: c }); }
 nameIn.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.key === "Enter") renameEnd(true); else if (e.key === "Escape") renameEnd(false); });
 nameIn.addEventListener("keyup", (e) => e.stopPropagation());
 nameIn.addEventListener("blur", () => renameEnd(true));
@@ -1262,7 +1295,7 @@ function drawArrange() {
     text(16, y + ty, name.slice(0, 6), isSel ? PAPER : INK);
     const by = y + ((AR - 11) >> 1), put = (x, w, label, on, o) => { rect(x, by, w, 11, PAPER); button(x, by, w, 11, label, on, o, c); };
     put(56, 22, "C" + (bc + 1), false, { tip: name + " lays down clip " + (bc + 1) + " when you drag along its row. Click to choose another",
-      click: () => openMenu(ox + 56, by + 12, "LAY DOWN", Array.from({ length: 8 }, (_, k) => ({ label: "CLIP " + (k + 1) + (T.used >> k & 1 ? "" : "  EMPTY"), on: k === bc, pick: () => { arrClip[t] = k; } }))) });
+      click: () => openMenu(ox + 56, by + 12, "LAY DOWN", Array.from({ length: ROWS }, (_, k) => ({ label: "CLIP " + (k + 1) + (T.used >> k & 1 ? "" : "  EMPTY"), on: k === bc, pick: () => { arrClip[t] = k; } }))) });
     put(80, 12, "M", !!T.mute, { tip: name + (T.mute ? " is muted. Click to unmute" : ". Click to mute"), click: () => send("w_mute", t, T.mute ? 0 : 1) });
     put(93, 12, "S", !!T.solo, { tip: name + (T.solo ? " is soloed. Click to let the others back in" : ". Click to hear it alone"), click: () => send("w_solo", t, T.solo ? 0 : 1) });
     rect(0, y + AR - 1, W, 1, t === 7 ? INK : GREY);

@@ -106,7 +106,8 @@ input is let go again when the recording ends. Nothing of the input is played ba
 
 **Right-click.** A right-click on a track's header, a scene or a clip opens a list that begins with RENAME. On a
 device's header it begins with SAVE AS A PRESET (SAVE THE KIT on the Drum Rack) and then lists your own presets
-that fit that device. Under each track's clips is its stop button, and under the scenes STOP ALL. Play picks up
+that fit that device. At the foot of each track's column, just above its meter, is its stop button, and at the foot of the scenes STOP
+ALL. Under the last scene, ADD shows one more row of clips, up to sixteen; when they do not all fit they scroll. Play picks up
 the clips that were playing when it stopped, and no others.
 
 **Your presets and kits.** EDIT > SAVE AS A PRESET, or a right-click on a device, keeps the settings of an effect, a

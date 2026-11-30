@@ -2088,3 +2088,25 @@ sound: the seven recordings are as they were.
 - Pads lighting under TUMBLE on the screen: the counts are checked, the drawing was not seen.
 - Control-click on a Mac, a touch screen (it has no right-click), Safari and Firefox.
 - The Move: its engine has the pad presets and the strike counts (the same code), not sent to the unit.
+
+**More from the same hands, the same day: the rows**
+
+- **The stop row is fixed just above the meters**, whatever the window's height, with STOP ALL level with it at
+  the foot of the scenes. It used to sit under the eighth row and float there on a tall window.
+- **ADD, under the last scene, adds a row of clips**, up to the sixteen a track has room for. The page shows
+  eight, more when asked, and always enough for every clip that holds something and for the chosen one. A
+  right-click on a scene takes the empty rows away again. Nothing in the project changes: a row is shown or not.
+- **When the rows do not all fit they scroll** (the wheel, with a mark at the right edge), and the stop row stays
+  where it is. Before that the rows grow shorter, down to thirteen dots, and a mixer left to size itself gives
+  them its height.
+- How many rows are shown is the page's own setting, kept with the rest of its layout in the browser, not in the
+  project: another browser shows eight again, plus whatever rows hold clips.
+- **A look with `?fresh` no longer reads or writes the layout the browser keeps.** It read and wrote it until
+  now, so the checks' looks had changed the owner's stored layout: ten rows shown, and THE MIX as what REC
+  records. Both are harmless and two clicks to undo (right-click a scene; the FROM button), and were left for
+  the owner to undo: changing stored data from a check was, rightly, not allowed.
+
+Checked in the browser, silent, a tab of the check's own: eight rows with ADD under them and the stops against the
+meters on a tall and on a short window; rows added one at a time to sixteen, growing shorter and the mixer giving
+way; with a mixer of fixed height the rows scrolled and the first went out of sight. No error in the console.
+Not seen in the last version: the wheel moving the rows, and the mark at the edge.
