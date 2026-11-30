@@ -2788,9 +2788,16 @@ described in `core/ctl.c`.
   doing nothing; SIDES turned; the polygon turning and sounding; a pitch taken out with Delete; its page; and
   the tools refusing under TUMBLE.
 
+**Checked on the Move** (silent; the project put back byte for byte, Schwung's settings files as they were)
+
+- `make move-check`: **56 checks, none failing**, at the first run. One is new: on track 1, a kit with LANES,
+  Shift and a press on SEQ, the wheel and a press made its sequencer TUMBLE; the first pad dropped one note
+  into the polygon; Delete and that pad took it out; the list again put LANES back. A page saw each as a small
+  change (four in all, no whole project), and nothing was late. The engine's longest block in the run: 1247
+  microseconds of 2902.
+
 **Not checked**
 
-- **On the Move.** Not installed. `make move-check` has one new check for it (56 in all).
 - **By ear, and by a hand.** In particular whether a pad always dropping a note is right in play: there is no
   way to try a note under TUMBLE without putting it in.
 
