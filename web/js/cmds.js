@@ -62,6 +62,8 @@ export const CALLS = {
   w_presetload: ["PRESET_LOAD", (t, at, text) => F(t, -1, at, 0, 0, 0, { blob: new TextEncoder().encode(text) })],
   // a kit into kit track t: its pads, their routing and its effects
   w_kitload: ["KIT_LOAD", (t, text) => F(t, -1, 0, 0, 0, 0, { blob: new TextEncoder().encode(text) })],
+  // a recording into clip c of audio track t: op 1 begin (from: 0 the input, 1 its left, 2 its right, 3 the engine's own mix; late: how many frames late the input arrives), 0 end, 2 drop
+  w_audiorec: ["AUDIO_REC", (t, c, op, from = 0, late = 0) => F(t, c, op, from, late)],
   w_padsrc: ["PAD_SOURCE", (t, pad, src, preset) => F(t, -1, pad, src, preset)],
   w_builtin: ["PAD_BUILTIN", (t, slot, which) => F(t, -1, slot, which)],
   // a sound into a pad: 24 bytes of name, then its frames as 32-bit floats

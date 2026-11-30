@@ -243,19 +243,33 @@ EXPORT void w_init(void)
 {
     m_project_init(&P);
     m_demo();
+    if (rc_get()->state != RC_IDLE)                     /* an engine begun again in one process (the checks): a recording under way goes with the old one */
+        free(rc_take());
     d_init();
     q_init();
     fd_host_sounds();
     x_settle();
 }
 
+/* The input, for the recorder (core/rec.c): w_in gives room for a block of it, the left side's 128 frames and then
+ * the right's, to be filled before the w_render it belongs to. A block nobody filled is silence */
+static float g_in[256];
+static int g_in_ok;
+EXPORT float *w_in(void) { g_in_ok = 1; return g_in; }
 EXPORT float *w_render(int frames)
 {
     if (frames > 128)
         frames = 128;
+    if (g_in_ok)
+        rc_input(g_in, g_in + 128), g_in_ok = 0;
     q_process(g_out, g_out + 128, frames);
     return g_out;
 }
+/* a recording that waits to be put away is put away: the page asks between blocks. 1: there was one */
+EXPORT int w_rec_settle(void) { return fd_rec_settle(); }
+/* a place's sound, for a page that keeps its own copy of what was recorded: w_soundlen frames from the pointer */
+EXPORT const float *w_sound(int t, int slot) { return d_sample_data(t, slot); }
+EXPORT int w_soundlen(int t, int slot) { return d_sample_frames(t & (FD_NT - 1), slot & 15); }
 
 
 

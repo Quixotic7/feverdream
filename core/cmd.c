@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MPL-2.0 */
 /* The command layer (cmd.h, cmd.def, docs/M0-AUDIT.md 5.2): the one function through which the project is changed
  * from outside the core. Each case below is what the browser shim's call of the same purpose used to do itself. */
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -131,10 +132,72 @@ static void halt(void)
     for (t = 0; t < FD_NT; t++)
         d_all_off(t);
     Q.abar = 0, Q.rec = 0, Q.arec = 0;
+    rc_drop();                                          /* a recording under way is not this project's any more */
 }
 
 static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r);
 static fd_prep *g_prep;                                 /* what was made ready for the command being applied */
+
+/* A recording waits to be put away: the host gives the settle (AUDIO_REC, a 3) from a thread that may take the time */
+int fd_rec_waiting(void) { return rc_get()->state == RC_DONE; }
+/* for where one thread does everything: the settle, if one is due. 1: it was given */
+int fd_rec_settle(void)
+{
+    fd_cmd k;
+    if (!fd_rec_waiting())
+        return 0;
+    memset(&k, 0, sizeof k);
+    k.op = FC_AUDIO_REC, k.flags = FD_CF_CONT, k.t = (int16_t)rc_get()->t, k.c = (int16_t)rc_get()->c, k.dv = -1, k.pad = -1, k.a = 3;
+    fd_cmd_apply(&k, 0, 0, 0);
+    return 1;
+}
+/* The land: what was recorded becomes the clip's sound, where it lies, and the clip is made as long as it. A
+ * recording that ran from bar to bar is exactly its bars. One that ended where it was told is the nearest whole
+ * number of steps: ended early, the rest of its last step is silence; ended late, what lies past the last step is
+ * still in the sound, past where the clip plays. The clip begins the input's lateness into the sound. Returns its
+ * steps, or 0 */
+static int rec_land(void)
+{
+    const fd_rec *q = rc_get();
+    const int t = q->t, c = q->c, lat = q->lat;
+    const double spf = FD_SR * 60.0 / ((double)P.bpm * 4.0);
+    fd_clip *cl = &P.t[t].clip[c];
+    int steps, body, n;
+    if (P.t[t].type != TY_AUDIO || q->n < 64) {         /* the track is something else by now, or next to nothing was recorded */
+        rc_landed(0);
+        return 0;
+    }
+    if (q->end >= 0) {
+        steps = (int)((q->end - q->start) / FD_STEP), body = q->n;
+        steps = steps < 16 ? 16 : steps > FD_NS ? FD_NS : steps;
+    } else {
+        steps = (int)floor((double)q->n / spf + 0.5);
+        steps = steps < 1 ? 1 : steps > FD_NS ? FD_NS : steps;
+        body = (int)ceil((double)steps * spf);
+    }
+    if (lat + body > q->cap)
+        body = q->cap - lat;
+    n = lat + (body > q->n ? body : q->n);
+    n = n > q->cap ? q->cap : n;
+    mark(t, c);
+    touch_clip(t, c), touch_track(t);
+    m_pad_sample(&P.t[t].slot[q->slot]);
+    d_sample_lend(t, q->slot, q->buf, n, q->name);
+    cl->au = (uint8_t)(q->slot + 1), cl->as = (float)((double)lat / n), cl->ae = (float)((double)(lat + body) / n);
+    cl->ae = cl->ae > 1 ? 1 : cl->ae;
+    cl->len = (uint16_t)steps, cl->speed = 5, cl->used = 1;
+    m_clip_fit(cl);
+    if (P.t[t].clip_sel != c)
+        P.t[t].clip_sel = (uint8_t)c;
+    if (Q.playing) {
+        if (q->end >= 0)                                /* from the very bar it ended on: the stretch being made holds it */
+            Q.tr[t].queued = (int8_t)c, Q.tr[t].qtick = q->end;
+        else
+            q_launch(t, c, 0);
+    }
+    rc_landed(n);
+    return steps;
+}
 
 static void launch(int t, int c)
 {
@@ -163,6 +226,23 @@ void fd_cmd_prepare(const fd_cmd *k, const void *blob, int nblob, fd_prep *p)
             memcpy(p->pcm, (const char *)blob + 24, sizeof(float) * (size_t)frames);
             p->frames = frames;
             if (!fd_host_keep(p->name, p->pcm, frames, p->ref, sizeof p->ref))      /* it has no source to point at: stored with the project, where the host has files */
+                p->ref[0] = 0;
+        }
+    } else if (k->op == FC_AUDIO_REC && k->a == 1) {    /* a recording begun: the most it can hold, silent. Where memory is locked (the Move) every page of it is there once it is taken, here, not found missing while it records */
+        const int cap = FD_SR * 60;
+        if ((p->pcm = malloc(sizeof(float) * (size_t)(cap + 4)))) {
+            memset(p->pcm, 0, sizeof(float) * (size_t)(cap + 4));
+            p->frames = cap;
+        }
+    } else if (k->op == FC_AUDIO_REC && k->a == 3) {    /* a recording put away: a copy just its size, stored where the host has files */
+        const fd_rec *q = rc_get();                     /* it is whole, and nothing of it changes until this command has been */
+        const int n = q->sound_n;
+        if (q->state == RC_DONE && !q->dead && n > 1 && n <= q->cap && (p->pcm = malloc(sizeof(float) * (size_t)(n + 4)))) {
+            memcpy(p->pcm, q->buf, sizeof(float) * (size_t)n);
+            memset(p->pcm + n, 0, sizeof(float) * 4);
+            p->frames = n;
+            snprintf(p->name, sizeof p->name, "%s", q->name);
+            if (!fd_host_keep(p->name, p->pcm, n, p->ref, sizeof p->ref))
                 p->ref[0] = 0;
         }
     } else if (k->op == FC_SOUNDS_CLEAN)
@@ -742,6 +822,64 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
             cl->as = k->v < 0 ? 0 : k->v > cl->ae - 0.001f ? cl->ae - 0.001f : k->v;
         else
             cl->ae = k->v > 1 ? 1 : k->v < cl->as + 0.001f ? cl->as + 0.001f : k->v;
+        break;
+    }
+    case FC_AUDIO_REC: {
+        const fd_rec *q = rc_get();
+        if (k->a == 1) {                                /* begin */
+            int used = 0, slot = -1;
+            if (t < 0 || t >= FD_NT || c < 0 || c >= FD_NC)
+                return refuse(r, "No such clip");
+            if (P.t[t].type != TY_AUDIO)
+                return refuse(r, "Only an audio track's clips are recorded into");
+            if (k->b < 0 || k->b >= RS_N)
+                return refuse(r, "No such thing to record from");
+            if (q->state != RC_IDLE)
+                return refuse(r, q->state == RC_TAIL || q->state == RC_DONE ? "The last recording is still being put away" : "A recording is under way already: end it first");
+            for (i = 0; i < FD_NC; i++)                 /* a place no clip plays: what a clip plays is never recorded over, so undo has something to go back to */
+                if (P.t[t].clip[i].au)
+                    used |= 1 << (P.t[t].clip[i].au - 1);
+            for (i = 0; i < 16 && slot < 0; i++)
+                if (!(used >> i & 1))
+                    slot = i;
+            if (slot < 0)
+                return refuse(r, "That track's sixteen sounds are all played by clips: empty a clip first");
+            if (!g_prep || !g_prep->pcm || !rc_start(t, c, slot, k->b, k->d, g_prep->pcm, g_prep->frames))
+                return refuse(r, "There was no memory to record into");
+            g_prep->pcm = 0;                            /* the recorder's now */
+            r->result = slot;
+        } else if (k->a == 0) {                         /* end */
+            const int how = rc_stop();
+            if (!how)
+                return refuse(r, "Nothing is being recorded");
+            r->result = how == 2 ? rec_land() : 0;
+        } else if (k->a == 2) {                         /* drop */
+            if (q->state != RC_WAIT && q->state != RC_ON && q->state != RC_END)
+                return refuse(r, q->state == RC_IDLE ? "Nothing is being recorded" : "It is recorded already: undo takes it out of its clip");
+            rc_drop();
+        } else if (k->a == 4) {                         /* the land */
+            if (!rc_internal())
+                return refuse(r, "Only the engine lands a recording");
+            r->result = rec_land();
+        } else if (k->a == 3) {                         /* the settle */
+            const int rt = q->t, slot = q->slot, dead = q->dead;
+            float *lent;
+            int how;
+            if (q->state != RC_DONE)
+                return refuse(r, "No recording waits to be put away");
+            lent = rc_take();
+            how = d_sample_settle(rt, slot, lent, !dead && g_prep ? g_prep->pcm : 0);     /* 2: the place still plays the long memory and there is no copy: the sampler keeps it */
+            if (how == 1) {
+                g_prep->pcm = 0;                        /* the sampler's now */
+                if (g_prep->ref[0])                     /* stored with the project: the project names that file */
+                    snprintf(P.t[rt].slot[slot].path, sizeof P.t[rt].slot[slot].path, "%s", g_prep->ref);
+                touch_track(rt);
+            }
+            if (how != 2)
+                d_trash(lent);                          /* nothing reads it any more */
+            r->result = how;
+        } else
+            return refuse(r, "No such thing to do with a recording");
         break;
     }
     case FC_CLIP_OP:

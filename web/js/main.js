@@ -187,7 +187,7 @@ function button(x, y, w, h, label, on, o, c = INK) {
   return over;
 }
 // commands that change nothing worth keeping: playing, choosing, listening
-const QUIET = new Set(["w_play", "w_pad", "w_padsel", "w_launch", "w_scene", "w_stopall", "w_arrseek", "w_arrmode", "w_mark", "w_lockstep", "w_rec"]);
+const QUIET = new Set(["w_play", "w_pad", "w_padsel", "w_launch", "w_scene", "w_stopall", "w_arrseek", "w_arrmode", "w_mark", "w_lockstep", "w_rec", "w_audiorec"]);
 // Where the engine is. A page served by an engine's own host (the Move, or a headless one on a desk) controls that
 // engine over a socket; a page served as plain files runs the engine itself, in this browser. ?local forces the latter.
 let engine = null, link = "";                           // { host: "move" | "desk" } once the server has said so; "up" or "lost"
@@ -332,7 +332,7 @@ async function run() {
       await ac.audioWorklet.addModule("./js/worklet.js");
       const wasm = await (await fetch("./fd.wasm")).arrayBuffer();
       extDevices = await findDevices();                 // devices from outside, as WebAssembly modules: loaded beside the engine (js/extdev.js)
-      node = new AudioWorkletNode(ac, "feverdream", { numberOfInputs: 0, outputChannelCount: [2], processorOptions: { wasm, devices: extDevices } });
+      node = new AudioWorkletNode(ac, "feverdream", { numberOfInputs: 1, outputChannelCount: [2], processorOptions: { wasm, devices: extDevices } });
     }
     node.port.onmessage = (e) => {
       if (!e.data.state) {
@@ -349,6 +349,7 @@ async function run() {
           if (dv.refused.length) say(String(dv.refused[0]).toUpperCase().slice(0, 150) + ".");
           else if (dv.added) say("LOADED " + dv.loaded.map((q) => q.name).join(", ") + ". " + (dv.added === 1 ? "IT IS" : "THEY ARE") + " IN THE LIST OF EFFECTS.");
         }
+        if (e.data.sound) gotSound(e.data.sound);           // a place's sound out of the engine: what was just recorded, for this page to keep
         if (e.data.names) names = e.data.names;
         if (e.data.refused) say(String(e.data.refused).toUpperCase() + ".");       // the engine said no, and why
         if (e.data.project) gotProject(e.data.project, e.data.why);
@@ -384,6 +385,7 @@ async function run() {
         const ms = missingList(), n = ms.length;
         if (n !== missTold && !pendingKit && !kitBusy) { if (n && (missTold < 0 || n > missTold)) say(n + (n === 1 ? " SOUND IS MISSING: " : " SOUNDS ARE MISSING: ") + [...new Set(ms.map((r) => nameOf(r.ref)))].join(", ").slice(0, 60) + ". FILE > FIND MISSING SOUNDS."); missTold = n; }
       }
+      recWatch();                                       // a recording that began or ended since the last look
       if (pendingKit) {                                 // a kit just loaded: once the engine has said which of its sounds it could not find, the kit's own copies go in
         const k = pendingKit;
         if (now > k.until) pendingKit = null;
@@ -516,6 +518,85 @@ async function findSounds(files) {
   }
   say(n ? "FOUND " + n + (n === 1 ? " SOUND." : " SOUNDS.") + (left.size ? " STILL MISSING: " + [...left].join(", ").slice(0, 70) + "." : " NOTHING IS MISSING NOW.")
     : want.length ? "NONE OF THOSE FILES HAS THE NAME OF A MISSING SOUND. MISSING: " + [...left].join(", ").slice(0, 70) + "." : "NOTHING IS MISSING.");
+}
+// ---------------------------------------------------------------- recording sound (docs/M0-AUDIT.md 29)
+// Into the chosen clip of an audio track: the input, or what Feverdream itself plays. The engine does the recording
+// (core/rec.c) and says how it stands thirty times a second (S.live[6..11]); this page asks it to begin and end,
+// opens this computer's input when that is what is recorded, and keeps its own copy of the result.
+const REC_FROM = ["THE INPUT", "THE INPUT'S LEFT", "THE INPUT'S RIGHT", "THE MIX"];
+const REC_TIP = ["The input, both sides as one", "The input's left side alone: a guitar or a microphone plugged into one side", "The input's right side alone", "Resample: what Feverdream itself plays, every track together, as it stands before the master's level"];
+let mic = null, recSeen = null;
+const recState = () => (S && S.live && S.live.length > 6 ? S.live[6] | 0 : 0);      // 0 nothing, 1 waiting for its bar, 2 recording, 3 ending at the bar, 4 and 5 being put away
+const recOn = () => recState() >= 1 && recState() <= 3;
+const recHere = (t, c) => recState() > 0 && (S.live[7] | 0) === t && (S.live[8] | 0) === c;
+const recFrom = () => Math.max(0, Math.min(3, ui.recFrom | 0));
+const recTip = () => recState() === 1 ? "Waiting for the next bar to record. Click to call it off" : recOn() ? "Recording sound into clip " + ((S.live[8] | 0) + 1) + " of " + trackName(S.live[7] | 0) + ". Click to end it" + (S.state[0] > 0 ? " at the coming bar" : "")
+  : "Record " + REC_FROM[recFrom()].toLowerCase() + " into clip " + (sel.c + 1) + " of " + trackName(sel.t) + (S.state[0] > 0 ? ", from the next bar" : ", from now") + ". R";
+function recPress() {                                   // the record button: sound on an audio track, the keys' notes on any other
+  if (S && tr(sel.t).type === 3 || recOn()) audioRec();
+  else send("w_rec", (S.state[8] & 2) > 0 ? 0 : 1);
+}
+// this computer's input, opened when a recording of it begins and let go when it ends: the browser asks the first time
+async function micOpen() {
+  if (mic) return true;
+  if (!ac || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { say("THIS BROWSER GIVES A PAGE NO INPUT. THE MIX CAN STILL BE RECORDED."); return false; }
+  try {
+    say("THE BROWSER IS ASKING WHETHER THIS PAGE MAY HEAR THE INPUT.");
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+    const src = ac.createMediaStreamSource(stream), set = stream.getAudioTracks()[0] && stream.getAudioTracks()[0].getSettings ? stream.getAudioTracks()[0].getSettings() : {};
+    src.connect(node);                                  // into the engine only: it is not played back out
+    // how late the input is against what is heard: the way out, the way in, and the block being made. The browser's own figures; nobody has measured them here
+    mic = { stream, src, late: Math.max(0, Math.min(22050, Math.round(((ac.outputLatency || 0) + (ac.baseLatency || 0) + (set.latency || 0)) * 44100))) };
+    return true;
+  } catch { say("THE INPUT WAS NOT ALLOWED, OR THERE IS NONE. NOTHING IS RECORDED."); return false; }
+}
+function micClose() {
+  if (!mic) return;
+  try { mic.src.disconnect(); for (const k of mic.stream.getTracks()) k.stop(); } catch {}
+  mic = null;
+}
+async function audioRec() {
+  const st = recState(), t = sel.t, c = sel.c, playing = S.state[0] > 0;
+  if (st >= 1 && st <= 3) {
+    send("w_audiorec", S.live[7] | 0, S.live[8] | 0, 0);
+    return say(st === 1 ? "NOT RECORDING AFTER ALL." : playing ? "THE RECORDING ENDS AT THE COMING BAR, AND ITS CLIP PLAYS ON." : "THE RECORDING HAS ENDED.");
+  }
+  if (st >= 4) return say("THE LAST RECORDING IS STILL BEING PUT AWAY. TRY AGAIN IN A MOMENT.");
+  if (tr(t).type !== 3) return say(trackName(t) + " IS NOT AN AUDIO TRACK. SOUND IS RECORDED INTO AN AUDIO TRACK'S CLIP.");
+  const from = recFrom();
+  let late = 0;
+  if (from < 3 && !engine) {                            // the input is this computer's
+    if (!(await micOpen())) return;
+    late = mic.late;
+  }
+  send("w_audiorec", t, c, 1, from, late);
+  say("RECORDING " + REC_FROM[from] + " INTO CLIP " + (c + 1) + " OF " + trackName(t) + (playing ? " FROM THE NEXT BAR. PRESS RECORD AGAIN TO END AT A BAR." : ". PRESS RECORD AGAIN TO END.")
+    + (from < 3 && engine ? " THE INPUT IS " + engineName() + "'S OWN." : ""));
+}
+function recFromMenu(x, y) {
+  openMenu(x, y, "RECORD FROM", REC_FROM.map((label, i) => ({ label, on: recFrom() === i, tip: REC_TIP[i], pick: () => { ui.recFrom = i; keep(); say("RECORDING WILL BE FROM " + label + "."); } })));
+}
+// What the engine says of its recorder, looked at each time it says it: a recording that has ended is told, the input
+// let go, and with the engine in this page its sound fetched, since nothing else holds it
+function recWatch() {
+  const st = recState();
+  if (st >= 1 && st <= 3 && !recSeen) { const t = S.live[7] | 0, c = S.live[8] | 0; recSeen = { t, c, was: JSON.stringify(clipOf(model, t, c).au || null) }; }
+  if (st === 0 && mic) micClose();
+  if (st !== 0 || !recSeen) return;
+  const { t, c, was } = recSeen, q = clipOf(model, t, c), au = q.au;
+  recSeen = null;
+  if (!au || JSON.stringify(au) === was) return say("NOTHING WAS RECORDED.");
+  const bars = q.len / 16;
+  say("RECORDED " + (bars >= 1 && Number.isInteger(bars) ? bars + (bars === 1 ? " BAR" : " BARS") : q.len + (q.len === 1 ? " STEP" : " STEPS")) + " INTO CLIP " + (c + 1) + " OF " + trackName(t)
+    + (engine ? ". IT IS STORED IN THE PROJECT'S FOLDER ON " + engineName() + "." : ". EDIT > UNDO TAKES IT OUT AGAIN."));
+  dirty = true;
+  if (!engine) node.port.postMessage({ sound: { t, slot: au[0] - 1 } });
+}
+function gotSound(q) {
+  if (!q.data || q.data.length < 2 || !model) return;
+  const ref = (model.tracks[q.t].sounds || [])[q.slot] || "";
+  userSamples.set(q.t + ":" + q.slot, { t: q.t, slot: q.slot, name: nameOf(ref) || "REC", data: q.data });
+  keepSamples(); dirty = true;
 }
 // ---------------------------------------------------------------- your presets and kits (js/library.js, docs/M0-AUDIT.md 28)
 // A preset is one synth's or one effect's settings under a name; a kit is a Drum Rack whole. They are a person's own,
@@ -802,8 +883,9 @@ function drawTop() {
   dith(167, 5, 1, 13, "hl");
   button(172, 5, 18, 13, (cc) => tri(179, 9, cc), playing, { tip: "Play. Space", click: () => send("w_play", 1) }, ACC.ok);
   button(192, 5, 18, 13, (cc) => rect(198, 9, 5, 5, cc), false, { tip: arrange && !playing ? "Back to bar 1" : "Stop. Space", click: () => { if (arrange && !playing) send("w_arrseek", 0); else send("w_play", 0); } });
-  button(212, 5, 18, 13, (cc) => { rect(219, 9, 3, 5, rec ? PAPER : REC); rect(218, 10, 5, 3, rec ? PAPER : REC); }, rec,
-    { tip: rec ? "Recording: what you play on the keys is written into the chosen track's playing clip. Click to stop recording" : "Record: write what you play on the keys into the chosen track's playing clip", click: () => send("w_rec", rec ? 0 : 1) }, REC);
+  const ar = tr(sel.t).type === 3, lit = ar ? recOn() && (recState() !== 2 || Math.floor(now / 300) % 2 === 0) : rec;       // on an audio track it records sound
+  button(212, 5, 18, 13, (cc) => { rect(219, 9, 3, 5, lit ? PAPER : REC); rect(218, 10, 5, 3, lit ? PAPER : REC); }, lit,
+    { tip: ar ? recTip() : rec ? "Recording: what you play on the keys is written into the chosen track's playing clip. Click to stop recording" : "Record: write what you play on the keys into the chosen track's playing clip", click: recPress }, REC);
   const bpm = s[1].toFixed(1);
   button(236, 5, 46, 13, bpm, false, { tip: "Tempo " + bpm + " beats a minute. Drag up or down", start: () => s[1], drag: (d, v0) => send("w_bpm", Math.round((v0 - d.dy / 3) * 2) / 2) });
   const metro = (s[8] & 4) > 0;
@@ -1777,7 +1859,7 @@ function soundPic(x, y, w, h, tall) {
   const t = sel.t, c = sel.c, q = clipOf(model, t, c), au = q.au, col = PAL[t], wv = S.wave, mode = par.get(0) ? val(par.get(0)) : 0;
   well(x - 1, y - 1, w + 2, h + 2);
   if (!au) {
-    const m1 = "NO SOUND IN THIS CLIP", m2 = tall ? "DROP A SOUND FILE ON THE PAGE, OR CLICK HERE TO CHOOSE ONE" : "DROP A FILE OR PRESS LOAD";
+    const m1 = recHere(t, c) && recOn() ? (recState() === 1 ? "WAITING FOR THE BAR" : "RECORDING") : "NO SOUND IN THIS CLIP", m2 = recHere(t, c) && recOn() ? "PRESS REC AGAIN TO END" : tall ? "PRESS REC, DROP A SOUND FILE ON THE PAGE, OR CLICK HERE TO CHOOSE ONE" : "DROP A FILE OR PRESS LOAD";
     text(x + ((w - tw(m1)) >> 1), y + (h >> 1) - 9, m1, INK); text(x + Math.max(2, (w - tw(m2)) >> 1), y + (h >> 1) + 2, m2.slice(0, Math.floor(w / 6)), DIM);
     hit(x, y, w, h, { tip: "Clip " + (c + 1) + " holds no sound yet. Click to choose a sound file, or drop one on the page", click: () => picker.click() });
     return;
@@ -2175,6 +2257,8 @@ function drawAudioClip() {
   hit(3, y0 + 4, IW - 8, 11, { tip: clipName(t, c) + " of " + name + ". Double-click to name it", dbl: () => rename(t, 0, y0 + 3, { clip: c }) });
   button(3, y0 + 19, 44, 13, (cc) => { if (on) rect(8, y0 + 23, 5, 5, cc); else tri(8, y0 + 23, cc); text(17, y0 + 22, on ? "STOP" : "PLAY", cc); }, on,
     { tip: on ? "Stop " + name : "Play this clip", click: () => send("w_launch", t, on ? -1 : c) }, col);
+  const here = recHere(t, c), rst = here ? recState() : 0, rlit = rst === 2 ? Math.floor(now / 300) % 2 === 0 : rst === 1 || rst === 3;
+  button(49, y0 + 19, 31, 13, (cc) => { rect(54, y0 + 23, 3, 5, rlit ? PAPER : REC); rect(53, y0 + 24, 5, 3, rlit ? PAPER : REC); text(61, y0 + 22, "REC", cc); }, rlit, { tip: recTip(), click: audioRec }, REC);
   const bars = len / 16, bt = (bars >= 1 ? (Number.isInteger(bars) ? bars : bars.toFixed(2)) + (bars === 1 ? " BAR" : " BARS") : len + " STEPS");
   text(3, y0 + 38, "LASTS");
   button(3, y0 + 48, 16, 13, "/2", false, { tip: "Half as long: " + Math.max(1, len >> 1) + " steps. In REPITCH the sound plays twice as fast", click: () => { send("w_cliplen", t, c, Math.max(1, len >> 1)); say("CLIP " + (c + 1) + " NOW LASTS " + Math.max(1, len >> 1) + " STEPS."); } });
@@ -2189,8 +2273,16 @@ function drawAudioClip() {
   if (y1 - y0 >= 114 && q.au) button(3, y0 + 94, 66, 13, "NO SOUND", false, { tip: "Take the sound out of this clip. The sound itself stays in the track", click: () => { send("w_audioclip", t, c, 0, -1, 0); say("CLIP " + (c + 1) + " OF " + name + " HOLDS NO SOUND NOW."); } });
   const gx = IW + 8, gw = W - gx - 8, gy = y0 + 16, gh = y1 - gy - 16, sh = loopShift(), mode = par.get(0) ? val(par.get(0)) : 0;
   if (gw < 40 || gh < 20) return;
-  text(gx, y0 + 5, (sound[1] || "").slice(0, 24), col);
-  if (q.au && S.live[1] > 0) { const s = (S.live[1] * (q.au[2] - q.au[1])).toFixed(2) + " S OF " + S.live[1].toFixed(2); text(gx + gw - tw(s), y0 + 5, s, DIM); }
+  if (here && rst >= 1 && rst <= 3) {                   // while it records: how it stands, and the input's level when that is what is heard
+    const m = rst === 1 ? "WAITING FOR THE BAR" : "RECORDING " + S.live[9].toFixed(1) + " S" + (rst === 3 ? ", TO THE BAR" : "");
+    text(gx, y0 + 5, m, REC);
+    if ((S.live[11] | 0) < 3) { const lx = gx + tw(m) + 8, lw = Math.min(60, gw - tw(m) - 100), lv = Math.min(1, Math.sqrt(Math.max(0, S.live[10]))); if (lw > 12) { rect(lx, y0 + 6, lw, 5, OFF); rect(lx, y0 + 6, Math.round(lv * lw), 5, lv > 0.97 ? REC : ACC.ok); } }
+  } else text(gx, y0 + 5, (sound[1] || "").slice(0, 24), col);
+  if (q.au && S.live[1] > 0 && !(here && rst)) { const s = (S.live[1] * (q.au[2] - q.au[1])).toFixed(2) + " S OF " + S.live[1].toFixed(2); text(gx + gw - tw(s), y0 + 5, s, DIM); }
+  else if (!q.au || (here && rst)) {                    // nothing here yet, or being recorded: what a recording is made from
+    const fl = "FROM " + REC_FROM[recFrom()], fw = tw(fl) + 8;
+    if (gw > fw + 150) button(gx + gw - fw, y0 + 2, fw, 11, fl, false, { tip: "What REC records: " + REC_TIP[recFrom()].toLowerCase() + ". Click to choose", click: () => recFromMenu(BWID + gx + gw - fw, y0 + 14) }, col);
+  }
   soundPic(gx, gy, gw, gh, true);
   if (q.au) {                                           // under the picture: the clip's beats along the stretch, and what the mode does with it
     const xs = Math.round(q.au[1] * (gw - 1)), xe = Math.round(q.au[2] * (gw - 1)) + 1;
@@ -2424,7 +2516,7 @@ function drawPhone() {
   // the transport
   button(2, 2, 24, 16, (cc) => tri(12, 8, playing ? cc : ACC.top), playing, { tip: playing ? "Playing. Tap to stop" : "Play", click: () => send("w_play", playing ? 0 : 1) });
   button(28, 2, 24, 16, (cc) => rect(38, 8, 5, 5, cc), false, { tip: arrange && !playing ? "Back to bar 1" : "Stop", click: () => { if (arrange && !playing) send("w_arrseek", 0); else send("w_play", 0); } });
-  button(54, 2, 24, 16, (cc) => { rect(65, 7, 3, 5, rec ? PAPER : REC); rect(64, 8, 5, 3, rec ? PAPER : REC); }, rec, { tip: rec ? "Recording what the pads play into the playing clip. Tap to stop recording" : "Record what the pads play into the playing clip", click: () => send("w_rec", rec ? 0 : 1) }, REC);
+  button(54, 2, 24, 16, (cc) => { rect(65, 7, 3, 5, rec ? PAPER : REC); rect(64, 8, 5, 3, rec ? PAPER : REC); }, rec || recOn(), { tip: tr(sel.t).type === 3 ? recTip() : rec ? "Recording what the pads play into the playing clip. Tap to stop recording" : "Record what the pads play into the playing clip", click: recPress }, REC);
   const bpm = s[1].toFixed(0);
   button(82, 2, 34, 16, bpm, false, { tip: "Tempo " + bpm + ". Drag up or down", start: () => s[1], drag: (d, v0) => send("w_bpm", Math.round(v0 - d.dy / 3)) });
   text(122, 7, arrange ? (s[9] + 1) + "." + (Math.floor(s[12] * 4) + 1) : playing ? (s[2] + 1) + "." + (s[3] + 1) + "." + (s[4] + 1) : "1.1.1");
@@ -2679,6 +2771,7 @@ addEventListener("keydown", (e) => {
   if (!S) return;
   if (showMaster && e.key !== " ") return;
   if (e.key === " ") { e.preventDefault(); send("w_play", S.state[0] > 0 ? 0 : 1); return; }
+  if ((e.key === "r" || e.key === "R") && !e.metaKey && !e.ctrlKey && !e.altKey && (tr(sel.t).type === 3 || recOn())) { e.preventDefault(); audioRec(); return; }      // on an audio track R records sound into the chosen clip
   if (e.key === "Escape") { menu = null; return; }
   if ((e.key === "Delete" || e.key === "Backspace") && arrange && selArr) { e.preventDefault(); send("w_arrdel", selArr.t, selArr.bar); selArr = null; return; }
   if ((e.key === "Delete" || e.key === "Backspace") && seldev && ui.tab === 0 && !showMaster) {      // the chosen device, if it is an effect

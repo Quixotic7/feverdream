@@ -162,6 +162,9 @@ static void session(void)
         cmd(FC_PRESET_LOAD, 5, -1, -1, -1, -1, 0, 0, 0, FXP, (int)sizeof FXP - 1, 0);
         cmd(FC_KIT_LOAD, 6, -1, -1, -1, 0, 0, 0, 0, KIT, (int)sizeof KIT - 1, 0);
     }
+    C(FC_AUDIO_REC, 7, 4, 1, RS_MIX, 0, 0);             /* a recording begun and dropped: what one records comes by the clock, not by a command, so none is kept here */
+    C(FC_AUDIO_REC, 7, 4, 2, 0, 0, 0);
+    fd_rec_settle();                                    /* the host's part: its memory let go */
     C(FC_ARR_PUT, 0, -1, 0, 8, 0, 0);
     C(FC_ARR_PUT, 1, -1, 2, 4, 0, 0);
     C(FC_ARR_PUT, 0, -1, 4, 2, 5, 0);

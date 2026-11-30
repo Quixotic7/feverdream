@@ -37,7 +37,11 @@ class Feverdream extends AudioWorkletProcessor {
         if (ok) this.fresh();
         this.port.postMessage({ loaded: ok, notes: ok ? res : 0, name: d.name, why: d.why });     // notes: what could not be brought across as it was (core/cmd.def, PROJECT_LOAD)
       } else if (d.fresh) this.fresh();
-      else if (d.device) {                           // another device from outside, while it runs: registered, and the catalog sent again
+      else if (d.sound) {                            // a place's sound, for the page to keep its own copy of: what was just recorded
+        const p = x.w_sound(d.sound.t, d.sound.slot), n = p ? x.w_soundlen(d.sound.t, d.sound.slot) : 0;
+        const data = n ? new Float32Array(x.memory.buffer, p, n).slice() : new Float32Array(0);
+        this.port.postMessage({ sound: { ...d.sound, data } }, [data.buffer]);
+      } else if (d.device) {                           // another device from outside, while it runs: registered, and the catalog sent again
         const n0 = this.ext.refused.length, made = this.ext.add(d.device, d.name || "the device");
         this.port.postMessage({ catalog: this.str(x.w_catalog()), devices: { loaded: this.ext.loaded.slice(-made || this.ext.loaded.length), refused: this.ext.refused.slice(n0), added: made } });
       }
@@ -89,8 +93,12 @@ class Feverdream extends AudioWorkletProcessor {
     return s;
   }
 
-  process(_, outputs) {
-    const o = outputs[0], x = this.x, began = Date.now();
+  process(inputs, outputs) {
+    const o = outputs[0], x = this.x, began = Date.now(), inp = inputs[0];
+    if (inp && inp[0] && inp[0].length >= 128) {      // the input, when the page has connected one: for the recorder. One side alone is both sides
+      const g = new Float32Array(x.memory.buffer, x.w_in(), 256);
+      g.set(inp[0].subarray(0, 128)); g.set((inp[1] || inp[0]).subarray(0, 128), 128);
+    }
     const f = new Float32Array(x.memory.buffer, x.w_render(128), 256);
     o[0].set(f.subarray(0, 128));
     if (o[1]) o[1].set(f.subarray(128, 256));
@@ -100,12 +108,13 @@ class Feverdream extends AudioWorkletProcessor {
     if (++this.n >= 11) {                 // 11 blocks of 128 at 44.1 kHz: 32 ms
       this.n = 0;
       const { t, c } = this.sel;
+      x.w_rec_settle();                   // a recording that has ended is put away here: there is no other thread in a page's engine
       this.tell(false);                   // what changed in the project since the last look (this may grow the memory: views are made after it)
       const mem = x.memory.buffer;
       const state = this.state = new Float32Array(mem, x.w_state(), 176).slice();
       this.port.postMessage({ state, insgr: new Float32Array(mem, x.w_insgr(t), 4).slice(), cpu: this.cpu, lanes: new Uint8Array(mem, x.w_lanes(t, c), 128).slice(),
         tum: new Float32Array(mem, x.w_tumble(t), 50).slice(), scope: new Float32Array(mem, x.w_scope(t), 512).slice(), mscope: new Float32Array(mem, x.w_scope(8), 512).slice(),
-        live: new Float32Array(mem, x.w_live(t, c), 6).slice(), wave: new Uint8Array(mem, x.w_wave(t, c), 132).slice() });
+        live: new Float32Array(mem, x.w_live(t, c), 12).slice(), wave: new Uint8Array(mem, x.w_wave(t, c), 132).slice() });
     }
     return true;
   }

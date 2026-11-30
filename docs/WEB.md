@@ -98,6 +98,12 @@ the project's folder as a zip with every sound it plays inside, and OPEN takes t
 find is marked on its pad and counted in the status line; FIND MISSING SOUNDS takes sound files and puts each where
 a sound of its name is missing. CLEAN OUT UNUSED SOUNDS lets go of the sounds nothing plays.
 
+**Recording sound.** On an audio track, REC in the CLIP tab (or the record button, or R) records into the chosen
+clip: the input, one side of it, or THE MIX, which is what Feverdream itself plays. Choose which from the button
+above the picture. While it plays, a recording begins at the next bar and ends at a bar, and the clip plays on;
+stopped, it begins and ends when you press. The browser asks once whether the page may hear the input, and the
+input is let go again when the recording ends. Nothing of the input is played back out.
+
 **Your presets and kits.** EDIT > SAVE AS A PRESET keeps the settings of the chosen effect, or else of the track's
 synth, under a name; SAVE THE KIT keeps a kit track's pads, their routing and its effects. They are yours, not the
 project's: the browser lists them first, under YOUR PRESETS and YOUR KITS, in whatever project is open. Double-click

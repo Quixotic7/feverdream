@@ -315,6 +315,30 @@ ok("the audio thread's time on the server's jobs stays far inside a block, and n
   const s1 = state();
   ok("none of that made a transfer late while the scene played", +s1.late - late0 <= 1 && +s1.voices > 0, (+s1.late - late0) + " late; voices " + s1.voices + "; the engine's longest block since it started: " + s1.blk + " microseconds");
 }
+// recording on the unit (docs/M0-AUDIT.md 29): the Move's own mix, from one bar to the next, into a clip of the audio
+// track; stored in the project's folder by the Move itself. The input is only looked at: nothing of the room is recorded.
+{
+  const clip = () => B.model.tracks[7].clips.find((q) => q.i === 5), before = stored();
+  B.send("w_scene", 1);
+  await until(() => B.tele.state[0] === 1);
+  await sleep(1500);
+  const late0 = +state().late, level = B.tele.live[10];
+  B.send("w_audiorec", 7, 5, 1, 3, 0);
+  const began = await until(() => B.tele.live[6] === 2, 5000);
+  await sleep(700);
+  const secs = B.tele.live[9];
+  B.send("w_audiorec", 7, 5, 0);
+  const ended = await until(() => B.tele.live[6] === 0 && clip() && clip().au, 8000);
+  await sleep(1200);
+  const q = clip(), slot = q && q.au ? q.au[0] - 1 : -1, ref = slot >= 0 ? B.model.tracks[7].sounds[slot] || "" : "", made = stored().filter((f) => !before.includes(f));
+  const r = slot >= 0 ? await fetch("http://" + HOST + "/sound/7/" + slot) : null, w = r && r.ok ? wavRead(new Uint8Array(await r.arrayBuffer())) : null, pk = w ? w.data.reduce((m, v) => Math.max(m, Math.abs(v)), 0) : 0;
+  ok("the Move records its own mix from a bar to a bar into a clip, which plays on", began && ended && q.len === 16 && B.tele.state[16 + 7 * 20 + 1] === 5 && !!w && Math.abs(w.data.length - 88200) < 33 && pk > 0.01,
+    "recording for " + secs.toFixed(2) + " s when asked to end; " + (w ? w.data.length : 0) + " frames (a bar is 88200), loudest " + pk.toFixed(3) + "; the clip is " + (q ? q.len : 0) + " steps and the track plays clip " + (B.tele.state[16 + 7 * 20 + 1] + 1));
+  ok("and stores it in the project's folder by itself", ref.startsWith("proj:REC_") && made.length === 1 && made[0] === ref.slice(5), "the project calls it " + ref + "; new in sounds/: " + made.join(", "));
+  await sleep(4000);
+  const s1 = state();
+  ok("nothing was late while it recorded, landed and was put away", +s1.late - late0 <= 1, (+s1.late - late0) + " late; the engine's longest block since it started: " + s1.blk + " microseconds; the unit's input read level " + level.toFixed(4) + " (looked at, not recorded)");
+}
 B.send("w_scene", 1);
 await until(() => B.tele.state[0] === 1);
 B.send("w_stopall"); B.send("w_play", 0);

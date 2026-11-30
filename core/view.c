@@ -93,7 +93,7 @@ EXPORT const char *w_trignames(void)
     return w_txt;
 }
 /* for the pictures: a track's scope (FD_NT: the master's), the sub synth's newest voice, a sample's outline */
-static float g_scopebuf[FD_SCOPE], g_live[6];
+static float g_scopebuf[FD_SCOPE], g_live[12];
 static uint8_t g_wave[4 + 128];
 EXPORT float *w_scope(int t) { d_scope(t < 0 || t > FD_NT ? FD_NT : t, g_scopebuf); return g_scopebuf; }
 /* On an audio track the first three are LOOP's instead: where it is reading (0..1 of the sound, -1 silent), how
@@ -106,6 +106,11 @@ EXPORT float *w_live(int t, int c)
     if (P.t[t].type == TY_AUDIO) {
         const int au = P.t[t].clip[c & (FD_NC - 1)].au;
         g_live[0] = d_loop_pos(t), g_live[1] = au ? (float)d_sample_secs(t, au - 1) : 0, g_live[2] = (float)Q.tr[t].clip;
+    }
+    {   /* the recorder, whatever is chosen: its state (rec.c: 0 nothing, 1 waiting for its bar, 2 recording, 3 ending at the bar, 4 and 5 being put away),
+         * the track and clip it records into, the seconds so far, the input's level, what it records from */
+        const fd_rec *q = rc_get();
+        g_live[6] = (float)q->state, g_live[7] = (float)q->t, g_live[8] = (float)q->c, g_live[9] = (float)q->n / FD_SR, g_live[10] = rc_in_peak(), g_live[11] = (float)q->src;
     }
     return g_live;
 }
@@ -129,21 +134,21 @@ EXPORT uint8_t *w_wave(int t, int c)
 
 /* What moves, for one chosen track and clip, as the block of bytes a host sends a client (plat/net/serve.c). After a
  * type byte (132) and three of padding, all little-endian: 176 numbers of state, 4 of the compressors' grip, the
- * load, 6 of the newest voice, 512 of the track's scope, 512 of the master's, 50 of TUMBLE's picture; then 128 bytes
+ * load, 12 of the newest voice and the recorder, 512 of the track's scope, 512 of the master's, 50 of TUMBLE's picture; then 128 bytes
  * of lanes and 132 of the sample's outline. Nothing of the project is in it. It is made by the thread that makes the
  * sound, which is the only one that may look: no memory is taken. Returns the bytes written, or 0 if out is too small. */
 int w_tele(int t, int c, float load, uint8_t *out, int cap)
 {
     int at = 4;
     t = t < 0 ? 0 : t >= FD_NT ? FD_NT - 1 : t, c = c < 0 ? 0 : c >= FD_NC ? FD_NC - 1 : c;
-    if (cap < 4 + (int)sizeof(float) * (176 + FD_NINS + 1 + 6 + 2 * FD_SCOPE + 2 + FD_NBALL * 4) + 128 + 132)
+    if (cap < 4 + (int)sizeof(float) * (176 + FD_NINS + 1 + 12 + 2 * FD_SCOPE + 2 + FD_NBALL * 4) + 128 + 132)
         return 0;
     out[0] = 132, out[1] = out[2] = out[3] = 0;
 #define F(src, n) memcpy(out + at, src, sizeof(float) * (n)), at += (int)sizeof(float) * (n)
     F(w_state(), 176);
     F(w_insgr(t), FD_NINS);
     F(&load, 1);
-    F(w_live(t, c), 6);
+    F(w_live(t, c), 12);
     F(w_scope(t), FD_SCOPE);
     F(w_scope(FD_NT), FD_SCOPE);
     F(w_tumble(t), 2 + FD_NBALL * 4);

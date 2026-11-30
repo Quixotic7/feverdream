@@ -163,6 +163,30 @@ static void send_cmd(int cl, const fd_cmd *k, const uint8_t *blob, int nblob)
     }
     q->used = 1, g_cjn++;
 }
+/* A recording that has ended waits to be put away (core/rec.c): its copy is made and stored here, on this thread,
+ * and the command that hands it over crosses like any other. One at a time */
+static void rec_settle(void)
+{
+    static fd_job j;
+    static int out;
+    if (out) {
+        if (!j.done)
+            return;
+        fd_cmd_finish(&j.prep);
+        out = 0;
+    }
+    if (!fd_rec_waiting())
+        return;
+    memset(&j, 0, sizeof j);
+    j.kind = XJ_CMD;
+    j.cmd.op = FC_AUDIO_REC, j.cmd.flags = FD_CF_CONT, j.cmd.t = j.cmd.c = 0, j.cmd.dv = j.cmd.pad = -1, j.cmd.a = 3;
+    fd_cmd_prepare(&j.cmd, 0, 0, &j.prep);
+    if (!fd_post(&j)) {
+        fd_cmd_finish(&j.prep);
+        return;
+    }
+    out = 1;
+}
 /* brings what changed into this thread's copy. Returns 1 when a copy has just come across (its job is in g_sync) */
 static int sync_copy(int wait_ms)
 {
@@ -339,6 +363,7 @@ static void *run(void *arg)
         net_poll((int)(next - now_ms() > 0 ? (next - now_ms() > 5 ? 5 : next - now_ms()) : 0));       /* never long asleep: refusals go back promptly */
         reap(0);
         x_provide();                                    /* a large effect's memory, made ready here for the audio thread to take: never made there */
+        rec_settle();
     }
     net_stop();
     return 0;

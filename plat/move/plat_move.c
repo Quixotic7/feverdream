@@ -52,6 +52,7 @@ void app_unlock(void);
 #define OFF_OUT_AUDIO 256
 #define OUT_DISP_CHUNK 172
 #define OFF_IN_MIDI 2048
+#define OFF_IN_AUDIO (2048 + 256)      /* the converter's input: 128 frames of both sides, as the output is laid out */
 #define OFF_IN_DISP_STAT (2048 + 248)
 #define MIDI_IN_MAX 31
 #define MIDI_OUT_MAX 20
@@ -252,6 +253,7 @@ static void *audio_main(void *arg)
         {
             const uint64_t a = now_us();
             unsigned took;
+            fd_audio_in((const int16_t *)(const void *)(g_map + OFF_IN_AUDIO), FRAMES);     /* the line in or the microphone, for the recorder */
             fd_audio(buf, FRAMES);
             took = (unsigned)(now_us() - a);
             busy += took;

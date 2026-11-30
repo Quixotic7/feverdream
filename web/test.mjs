@@ -641,5 +641,45 @@ const KICK = [0, 8], SNARE = [4, 12], HAT = [2, 6, 10, 14];
   const one = await libraryFrom(new TextEncoder().encode(p.text)), mine = { presets: [...lib.presets], kits: [] }, n = merge(mine, { presets: [{ ...lib.presets[0], text: "changed" }], kits: lib.kits });
   ok("one preset's own text is taken as a library of one; taking in a thing of the same name replaces it", one && one.presets.length === 1 && one.presets[0].name === "MY BASS" && (await libraryFrom(new TextEncoder().encode("{}"))) === null && n === 2 && mine.presets.length === 2 && mine.presets[0].text === "changed" && mine.kits.length === 1);
 }
+{ // recording sound (docs/M0-AUDIT.md 29), by the page's own commands and the calls its audio thread makes
+  const x = engine(), live = () => new Float32Array(x.memory.buffer, x.w_live(7, 0), 12), clip = () => x.model().tracks[7].clips.find((q) => q.i === 0);
+  const sound = (slot) => new Float32Array(x.memory.buffer, x.w_sound(7, slot), x.w_soundlen(7, slot)).slice();
+  x.w_tracktype(7, 3);
+  x.w_scene(1); x.play(40);
+  const slot = x.w_audiorec(7, 0, 1, 3, 0), waiting = live()[6];
+  let n = 0;
+  while (live()[6] === 1 && n++ < 800) x.play(1);
+  const began = live()[6];
+  x.play(200);
+  const secs = live()[9];
+  x.w_audiorec(7, 0, 0);
+  const ending = live()[6];
+  n = 0;
+  while (live()[6] === 3 && n++ < 800) x.play(1);
+  const q = clip(), snd = sound(slot), pk = snd.reduce((m, v) => Math.max(m, Math.abs(v)), 0), playing = x.track(7, 1);
+  ok("the mix is recorded from one bar to the next into an audio track's clip, which plays on", slot === 0 && waiting === 1 && began === 2 && ending === 3 && Math.abs(snd.length - 88200) < 33 && pk > 0.02 && q && q.au && q.au[0] === 1 && q.len === 16 && playing === 0,
+    "waited for the bar, recorded " + secs.toFixed(2) + " s when asked to end, ended at the bar: " + snd.length + " frames (a bar is 88200), loudest " + pk.toFixed(3) + "; the clip is " + (q ? q.len : 0) + " steps and plays");
+  const before = x.model().tracks[7].sounds[0], did = x.w_rec_settle(), after = sound(slot);
+  ok("put away between blocks, as the page's audio thread does, it is the same sound and the recorder is free", did === 1 && x.w_rec_settle() === 0 && live()[6] === 0 && before === "page:REC 1" && after.length === snd.length && after.every((v, i) => v === snd[i]),
+    "the project calls it " + before + "; " + after.length + " frames after");
+  // the input: a block of it handed over before each block made, as the worklet hands it
+  x.w_play(0); x.play(20);
+  const wave = (i) => Math.fround(0.5 * Math.sin(i / 11)), fed = [];
+  let at = 0;
+  const feed = (blocks) => { for (let b = 0; b < blocks; b++) { const g = new Float32Array(x.memory.buffer, x.w_in(), 256); for (let i = 0; i < 128; i++) { g[i] = wave(at + i); g[128 + i] = 0; } at += 128; x.w_render(128); } };
+  feed(4);
+  const s2 = x.w_audiorec(7, 1, 1, 1, 0), a0 = at;
+  feed(100);
+  const level = live()[10];
+  const steps = x.w_audiorec(7, 1, 0);
+  const got = sound(s2), q2 = x.model().tracks[7].clips.find((k) => k.i === 1);
+  let bad = 0;
+  for (let i = 0; i < 12800; i++) if (got[i] !== wave(a0 + i)) bad++;
+  ok("the input's left side, handed over a block at a time, is recorded as it was given", s2 === 1 && steps === 2 && bad === 0 && got.length === 12800 && Math.abs(level - 0.5) < 0.02 && q2 && q2.au[0] === 2 && q2.len === 2 && x.track(7, 1) !== 1,
+    "12800 frames in, " + got.length + " in the sound, " + bad + " differ; the input's level read " + level.toFixed(3) + " (the wave is 0.5); a clip of " + steps + " steps, not launched: the clock stands");
+  x.w_rec_settle();
+  x.w_audiorec(1, 0, 1, 0, 0);
+  ok("a synth track's clip is not recorded into", !x.last.ok && /audio track/.test(x.last.err), JSON.stringify(x.last.err));
+}
 console.log(failed ? failed + " FAILED" : "all passed");
 process.exit(failed ? 1 : 0);

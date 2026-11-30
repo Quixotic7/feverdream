@@ -1,0 +1,173 @@
+/* SPDX-License-Identifier: MPL-2.0 */
+/* The recorder (docs/M0-AUDIT.md 29): sound written into an audio track's clip as it arrives.
+ *
+ * What it writes is one of four things: the input the host hands over (both sides as one, the left alone, the right
+ * alone), or the engine's own mix as it stands before the master's level (resampling). One recording at a time, one
+ * channel, into memory that was taken and cleared before the recording began (core/cmd.c, AUDIO_REC): this file runs
+ * on the thread that makes the sound, and takes no memory, lets none go, and touches no file.
+ *
+ * While the clock runs a recording begins on a bar and ends on a bar, and its clip plays on from that very bar: the
+ * sound is handed to the sampler where it lies, and the clip is launched, by the thread that makes the sound, in the
+ * stretch of frames the bar falls in (the land, a command this file gives itself). While the clock stands it begins
+ * and ends when it is told.
+ *
+ * What comes in through a converter is late by the time it gets here. The asker says by how many frames (lat): the
+ * recording runs that much past its end, and its clip begins that far into the sound.
+ *
+ * Afterwards a thread that may take the time puts the recording away (the settle, again a command): a copy just its
+ * size, stored where the host has files, takes the place of the long memory it was recorded in. Until then that
+ * memory is the recorder's, lent to the sampler, and nobody else lets it go. */
+#include <string.h>
+
+#include "cmd.h"
+#include "core.h"
+
+static fd_rec R;
+static const float *g_inl, *g_inr;      /* the host's input for the block being made; 0: none */
+static const float *g_cl, *g_cr;        /* the same, for the stretch being made */
+static float g_peak;
+static int g_count, g_landing;
+static int64_t g_max;                   /* the tick a recording on the bar is ended at whatever is asked: sixteen bars */
+static int g_tail;                      /* the frame the recording runs on to after its land */
+
+const fd_rec *rc_get(void) { return &R; }
+int rc_internal(void) { return g_landing; }
+float rc_in_peak(void) { return g_peak; }
+void rc_input(const float *l, const float *r) { g_inl = l, g_inr = r ? r : l; }
+
+/* a recording begun (the command): buf is cap frames, cleared, and the recorder's from here. 0: one is going already */
+int rc_start(int t, int c, int slot, int src, int lat, float *buf, int cap)
+{
+    if (R.state != RC_IDLE || !buf || cap < 1024)
+        return 0;
+    memset(&R, 0, sizeof R);
+    R.t = t, R.c = c, R.slot = slot, R.src = src, R.buf = buf, R.cap = cap;
+    R.lat = src == RS_MIX || lat < 0 ? 0 : lat > FD_SR / 2 ? FD_SR / 2 : lat;
+    R.end = -1;
+    g_count = g_count % 99 + 1;
+    R.name[0] = 'R', R.name[1] = 'E', R.name[2] = 'C', R.name[3] = ' ';
+    R.name[4] = (char)(g_count >= 10 ? '0' + g_count / 10 : '0' + g_count), R.name[5] = (char)(g_count >= 10 ? '0' + g_count % 10 : 0), R.name[6] = 0;
+    R.quant = Q.playing != 0;
+    R.start = q_quant();                /* the next bar; the one the clock is on, if it is on one */
+    R.state = R.quant ? RC_WAIT : RC_ON;
+    return 1;
+}
+
+/* asked to end. 0: nothing is being recorded. 1: it ends at the coming bar. 2: it is to be landed now, by the asker.
+ * 3: it had not begun, and is dropped */
+int rc_stop(void)
+{
+    if (R.state == RC_WAIT) {
+        rc_drop();
+        return 3;
+    }
+    if (R.state != RC_ON && R.state != RC_END)
+        return 0;
+    if (R.quant && Q.playing) {
+        const int64_t bars = (Q.tick - R.start) / FD_BAR + 1;
+        R.end = R.start + bars * FD_BAR, R.state = RC_END;
+        return 1;
+    }
+    R.end = -1;
+    return 2;
+}
+
+/* Let go of whatever is being recorded: nothing of it reaches the project. The memory is still the recorder's, and
+ * the settle lets it go */
+void rc_drop(void)
+{
+    if (R.state == RC_IDLE)
+        return;
+    R.dead = 1, R.sound_n = 0, R.state = RC_DONE;
+}
+
+/* the land has put the recording in its clip (sound_n frames of it, the latency's tail among them), or found it
+ * could not (0) */
+void rc_landed(int sound_n)
+{
+    if (sound_n <= 0) {
+        rc_drop();
+        return;
+    }
+    R.sound_n = sound_n;
+    g_tail = R.n + R.lat > R.cap ? R.cap : R.n + R.lat;
+    R.state = g_tail > R.n ? RC_TAIL : RC_DONE;
+}
+
+/* the settle: the long memory, which is the caller's to let go, and the recorder is free for the next */
+float *rc_take(void)
+{
+    float *b = R.buf;
+    memset(&R, 0, sizeof R);
+    return b;
+}
+
+static void land(int64_t at)
+{
+    fd_cmd k;
+    memset(&k, 0, sizeof k);
+    k.op = FC_AUDIO_REC, k.t = (int16_t)R.t, k.c = (int16_t)R.c, k.dv = -1, k.pad = -1, k.a = 4;
+    R.end = at;
+    g_landing = 1;
+    fd_cmd_apply2(&k, 0, 0, 0, 0);
+    g_landing = 0;
+    if (R.state == RC_ON || R.state == RC_END)          /* it was refused: nothing is left recording for ever */
+        rc_drop();
+}
+
+/* Before each stretch of frames is made (seq.c): t1 is the tick the stretch ends at, at how far into the block it
+ * begins. A recording that waits for its bar begins in the stretch the bar falls in, and one that ends on a bar
+ * lands in the stretch that bar falls in, before the clips launched on that bar begin */
+void rc_step(int64_t t1, int at)
+{
+    g_cl = g_inl ? g_inl + at : 0, g_cr = g_inr ? g_inr + at : 0;
+    switch (R.state) {
+    case RC_WAIT:
+        if (!Q.playing)
+            rc_drop();                                  /* the clock was stopped before its bar came */
+        else if (R.start < t1)
+            R.state = RC_ON, g_max = R.start + (int64_t)(FD_NS / 16) * FD_BAR;
+        break;
+    case RC_ON:
+    case RC_END:
+        if (R.n + 64 > R.cap || (R.quant && !Q.playing))    /* the memory is full, or the clock was stopped under it: it ends here */
+            land(-1);
+        else if (R.state == RC_END && R.end < t1)
+            land(R.end);
+        else if (R.quant && g_max < t1)
+            land(g_max);
+        break;
+    default:
+        break;
+    }
+}
+
+/* After the mix of a stretch is made, before the master's level (dsp.c): n frames of it. The input's level is
+ * always measured, so a page can show it before anything is recorded */
+void rc_tap(const float *l, const float *r, int n)
+{
+    const float *a = R.src == RS_MIX ? l : R.src == RS_RIGHT ? g_cr : g_cl, *b = R.src == RS_MIX ? r : R.src == RS_LEFT ? g_cl : g_cr;
+    int i;
+    if (g_cl) {
+        float pk = g_peak * 0.996f;
+        for (i = 0; i < n; i++) {
+            const float x = g_cl[i] < 0 ? -g_cl[i] : g_cl[i], y = g_cr[i] < 0 ? -g_cr[i] : g_cr[i];
+            if (x > pk) pk = x;
+            if (y > pk) pk = y;
+        }
+        g_peak = pk;
+    } else
+        g_peak = 0;
+    if (R.state == RC_ON || R.state == RC_END || R.state == RC_TAIL) {
+        const int to = R.state == RC_TAIL ? g_tail : R.cap, m = R.n + n > to ? to - R.n : n;
+        if (a && b)
+            for (i = 0; i < m; i++)
+                R.buf[R.n + i] = (a[i] + b[i]) * 0.5f;
+        R.n += m > 0 ? m : 0;                           /* with no input handed over it is silence: the memory was cleared */
+        if (R.state == RC_TAIL && R.n >= g_tail)
+            R.state = RC_DONE;
+    }
+}
+
+/* the block is made: its input is not the next block's */
+void rc_block_end(void) { g_inl = g_inr = 0; }

@@ -92,6 +92,10 @@ void fd_host_track_sounds(int t);                       /* the platform's part: 
  * everything is marked as changed, so every client takes the whole project again. Such code already calls st_mark
  * when it changes something; st_mark calls this unless a command is what is running. */
 void fd_touch_all(void);
+/* A recording (rec.c) waits to be put away: the host gives AUDIO_REC's settle from a thread that may take the time.
+ * fd_rec_settle does it where one thread does everything, and says whether there was one */
+int fd_rec_waiting(void);
+int fd_rec_settle(void);
 int fd_cmd_busy(void);
 
 /* For a test or a recorder: called with every command before it is looked at. 0: nobody listens. */

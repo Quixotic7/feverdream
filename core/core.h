@@ -427,12 +427,37 @@ int d_sample_load(int t, int slot, const char *path);
 void d_sample_builtin(int t, int slot, int which);
 const char *d_sample_name(int t, int slot);
 int d_sample_frames(int t, int slot);
+const float *d_sample_data(int t, int slot);            /* its frames, one channel: for a page that keeps a copy of what was recorded */
 double d_sample_secs(int t, int slot);                 /* how long it lasts at its own speed */
 float d_sample_peak(int t, int slot, int i, int n);     /* its waveform in n columns */
 int d_missing(int t);                                   /* a bit a place: the sound the project names there could not be found, and a starter sound stands in */
 void d_sample_missing(int t, int slot, int on);
 #define FD_NBUILTIN 17
 extern const char *const FD_BUILTIN_NAME[FD_NBUILTIN];
+
+/* the recorder (rec.c, docs/M0-AUDIT.md 29): sound written into an audio track's clip as it arrives */
+enum { RC_IDLE, RC_WAIT, RC_ON, RC_END, RC_TAIL, RC_DONE };     /* nothing; waiting for its bar; recording; ending at the coming bar; in its clip, its last frames still arriving; whole, to be put away */
+enum { RS_IN, RS_LEFT, RS_RIGHT, RS_MIX, RS_N };                /* the input, both sides as one; its left; its right; the engine's own mix before the master's level */
+typedef struct {
+    volatile int state;
+    int t, c, slot, src, lat, quant, dead;
+    int cap, n, sound_n;        /* frames: its memory; written so far; the sound as its clip holds it */
+    int64_t start, end;         /* the bars it began and ended on, in ticks; end -1: it ended where it was told */
+    float *buf;
+    char name[24];
+} fd_rec;
+const fd_rec *rc_get(void);
+void rc_input(const float *l, const float *r);          /* the host: the input for the block about to be made, as long as the block. Not given: silence */
+float rc_in_peak(void);
+int rc_start(int t, int c, int slot, int src, int lat, float *buf, int cap);
+int rc_stop(void);
+void rc_drop(void);
+void rc_landed(int sound_n);
+float *rc_take(void);
+int rc_internal(void);                                  /* 1 while the recorder itself is giving its land command */
+void rc_step(int64_t t1, int at);                       /* seq.c: before each stretch of frames */
+void rc_tap(const float *l, const float *r, int n);     /* dsp.c: the mix of each stretch */
+void rc_block_end(void);
 
 /* the starter engines past the sub synth and the sampler (synths.c): FM, the plucked string, a kit pad's drum synth */
 void e_init(void);
@@ -451,6 +476,12 @@ void x_send(int bus, const float *l, const float *r, float amount, int n);
 void x_mix(float *l, float *r, int n);
 /* a sample handed over already decoded (the page's files): d is the caller's malloc and becomes the sampler's */
 void d_sample_set(int t, int slot, float *d, int n, float rate, const char *name);
+/* a recording into its place (rec.c): the memory stays the recorder's, lent, and replacing the sound does not let
+ * it go. d_sample_settle ends the loan, if the place still holds it: with a copy to take its place (1: the lent
+ * memory is free to go), or with none (2: the sampler keeps the lent memory for its own). 0: the place holds
+ * something else by now */
+void d_sample_lend(int t, int slot, float *d, int n, const char *name);
+int d_sample_settle(int t, int slot, const float *lent, float *copy);
 /* A sound that a pad no longer holds is not freed where it is replaced, which may be the audio thread: it is put by,
  * and freed here, by a thread that may take the time. Safe to call from any thread but the audio thread. */
 void d_trash_empty(void);

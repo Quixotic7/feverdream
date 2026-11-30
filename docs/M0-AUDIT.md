@@ -1908,3 +1908,104 @@ and it is running again; its project put back, byte for byte, and the test sound
 - Presets and kits on the Move's own storage, and a way to reach them from the Move's screen.
 - A save button on a device's own header, as Live has; saving a return's preset from the page.
 - Folders or tags in the library; more than twenty-four listed under FORGET.
+
+## 29. Recording sound (30 November 2026)
+
+An audio track's clip can now be recorded into: from the input, or from the engine's own mix (resampling). This is
+the first sound the project makes for itself, so it is the first real use of the rule of section 21: a recording
+has no source to point at, and is stored with the project.
+
+**What it does**
+
+- It records one of four things into the chosen clip of an audio track: the input with both sides as one, the
+  input's left alone, its right alone, or the mix as it stands before the master's level. One channel, like every
+  sound here.
+- **While the clock runs it begins on the next bar and ends on a bar, and the clip plays on from that very bar.**
+  While the clock stands it begins and ends when it is told, and the clip is made the nearest whole number of
+  steps long.
+- It ends by itself after sixteen bars (as long as a clip is) or a minute (as long as a sound is).
+- An input arrives late, by the way out and the way in. The asker says by how many frames; the recording runs
+  that much past its end and the clip begins that far into the sound.
+- It takes a place among the track's sixteen sounds that no clip plays, never one a clip plays, so one undo puts
+  the clip back as it was. The sound itself stays until the project is cleaned.
+
+**How it is built** (`core/rec.c`, and AUDIO_REC in `core/cmd.def`)
+
+- The recorder runs on the thread that makes the sound and takes no memory there. Beginning a recording is a
+  command; its memory, a minute of it, is taken by the thread that asks.
+- **The land.** When the bar comes, the thread that makes the sound hands the memory to the sampler where it lies
+  and launches the clip, in the same stretch of 32 frames the bar falls in. That is a command the engine gives
+  itself, so the change is kept for undo, counted as a revision and sent to every client like any other. It is
+  the second thing the clock writes into the project (the first is the session written into the arrangement).
+- **The settle.** Afterwards a thread that may take the time makes a copy just the recording's size, stores it
+  (`fd_host_keep`, the project's folder), and a second command swaps it for the long memory. The player reads on
+  across the swap: the frames are the same. Until then the long memory is the recorder's, lent to the sampler,
+  and nobody else lets it go.
+- The host hands the input over before each block: the page's audio thread from the browser, the Move from the
+  converter's place in the shared page (128 frames at 2304, beside the output's at 256).
+- The page opens the computer's input when a recording of it begins and lets it go when it ends, so the
+  browser's microphone sign is lit only while recording. With its own engine the page then fetches the sound out
+  of the engine and keeps it with the project's other sounds.
+
+**Tradeoffs taken**
+
+- *No listening to the input through the track.* The Move has a speaker and a microphone side by side, and a
+  page has no way to know what is plugged in. Monitoring, with a clear switch, is its own step.
+- *One channel.* The sampler holds one; a stereo recording is its two sides as one, or one side.
+- *One recording at a time*, and a clip's old sound is not overdubbed: a recording replaces what the clip plays.
+- *The input's lateness is a figure nobody has measured.* The page uses the browser's own (output latency, base
+  latency, the input's latency). The Move's is taken as nothing. A recording made against the metronome will sit
+  late by whatever the true figure is, until it is measured with a cable from out to in.
+- *The engine's timing is in stretches of 32 frames* (0.7 ms), for recording as for everything it plays: a
+  recording begins up to 32 frames before its bar's exact frame, as a note on that bar does.
+- *In a page's own engine there is one thread.* Taking the minute of memory and, afterwards, copying the
+  recording happen between blocks on the thread that makes the sound. Taking it measured 0.04 ms on the desk
+  (the system hands over silent memory without touching it); the copy is not measured.
+- *The Move's own buttons do not record sound yet.* A page beside the Move does. The buttons come with the
+  Move's screens (M6).
+
+**Checked on the desk** (`make check`: 277 checks, none failing)
+
+- The recorded sound of the seven scenes is unchanged.
+- `make rec-test` is new: 21 checks.
+  - **A bar of the mix is recorded frame for frame.** The check undoes the master's level and ceiling on what was
+    played and compares: of 88192 frames none differs, the furthest by 1.5e-08. It began at frame 88192, where
+    the bar is at 88200 and the engine looks every 32. Its clip was playing at step 0 on the bar it ended on.
+  - Put away, it is the same sound in memory its own size, and the player went on reading: from 0.0013 of the
+    sound to 0.1507 over the swap.
+  - Heard alone, the clip plays 0.9995 of the recording at its track's fader. One undo takes it out of its clip.
+  - **The input is recorded exactly as it was given**, both sides as one, the left alone and the right alone:
+    22016 frames, none different. Ended by hand it is made 4 steps long, the rest silence.
+  - An input said to be 441 frames late is recorded 441 frames past its end, and its clip begins at frame 441.0.
+  - The clock stopped before the bar: nothing is recorded. Stopped under a recording: it ends there, 8 steps for
+    44160 frames, playing [0, 0.9986] of the sound.
+  - After sixteen bars it ends by itself (564480 frames at 300, 256 steps); after a minute its memory is full
+    (2646000 frames).
+  - Six refusals in words. A recording takes the one place no clip plays; dropped, its clip is as it was. A new
+    project under a recording, and over one that has just landed, lets the memory go once.
+- `make web-test` has four more, by the page's own commands and the calls its audio thread makes: the mix from
+  bar to bar (88192 frames), put away between blocks, the input's left side handed over a block at a time and
+  recorded exactly, and a refusal.
+- `make cmd-test`: a recording begun and dropped is in the session. What a recording holds comes by the clock,
+  not by a command, so a replay of commands cannot make one: it is left out of that check, as writing the session
+  into the arrangement is.
+- **In the browser**, silent, the page's own engine: a track made an audio track; THE MIX chosen from the list
+  above the picture; a scene launched; REC pressed ("RECORDING THE MIX INTO CLIP 1 OF AUDIO FROM THE NEXT BAR"),
+  the panel showing RECORDING and its seconds; REC again; "RECORDED 2 BARS INTO CLIP 1 OF AUDIO", the sound REC 1
+  drawn, 4.00 seconds, the clip playing with its playhead and the track's meter moving. No error in the console.
+
+**Not checked**
+
+- **By ear.**
+- **A real input, anywhere.** The browser's question about the microphone cannot be answered from the checking
+  browser, so opening the input, its lateness figure and letting it go were never run. Every input here was a
+  wave made by the check.
+- **The Move**: its engine reads the converter's input and has the command; not sent to the unit yet.
+- The page keeping a recording across a reload (every look was with `?fresh`).
+- Safari and Firefox.
+
+**Not done**
+
+- Listening through the track; a count-in; overdubbing; recording one track's sound alone.
+- The Move's own buttons.
+- Measuring the lateness of the Move's and a browser's input.

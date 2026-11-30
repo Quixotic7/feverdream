@@ -700,6 +700,7 @@ void q_process(float *l, float *r, int frames)
         Q.frac += (double)n * (double)P.bpm * (FD_STEP * 4) / 60.0 / FD_SR;
         t1 = Q.tick + (int64_t)Q.frac;
         Q.frac -= (double)(int64_t)Q.frac;
+        rc_step(t1, done);                              /* a recording begins or lands on its bar, before the clips launched on that bar */
         if (Q.playing) {
             if (P.metro) {
                 const int64_t b0 = (Q.tick - g_origin + FD_STEP * 4 - 1) / (FD_STEP * 4);
@@ -735,6 +736,7 @@ void q_process(float *l, float *r, int frames)
         Q.tick = t1;
         done += n;
     }
+    rc_block_end();
 }
 
 /* ------------------------------------------------------------------ the pads */

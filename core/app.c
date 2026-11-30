@@ -139,6 +139,20 @@ void fd_shutdown(void)
 
 void fd_midi_in(const uint8_t pkt[4]) { ring_push(&g_in, pkt); }
 
+/* the input for the block fd_audio is about to make: frames of both sides, as the converter gives them */
+void fd_audio_in(const int16_t *stereo, int frames)
+{
+    static float il[128], ir[128];
+    int i;
+    if (frames > 128)
+        frames = 128;
+    for (i = 0; i < frames; i++)
+        il[i] = (float)stereo[i * 2] / 32768.0f, ir[i] = (float)stereo[i * 2 + 1] / 32768.0f;
+    for (; i < 128; i++)
+        il[i] = ir[i] = 0;
+    rc_input(il, ir);
+}
+
 void fd_audio(int16_t *stereo, int frames)
 {
     float l[128], r[128];

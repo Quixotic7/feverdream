@@ -848,6 +848,7 @@ void d_render(float *l, float *r, int n)
         g_meter[t] = pk > g_meter[t] ? pk : g_meter[t] * 0.985f;
     }
     x_mix(l, r, n);
+    rc_tap(l, r, n);                                    /* the recorder: the mix as it stands before the master's level, and the input */
     {
         const float mg = (P.master * 1.25f) * (P.master * 1.25f);
         float pk = 0;
@@ -1150,8 +1151,38 @@ void d_sample_set(int t, int slot, float *d, int n, float rate, const char *name
     app_unlock();
 }
 
+void d_sample_lend(int t, int slot, float *d, int n, const char *name)
+{
+    sample_t s, old;
+    memset(&s, 0, sizeof s);
+    s.d = d, s.n = n, s.rate = FD_SR, s.own = 0;        /* not the sampler's to let go */
+    snprintf(s.name, sizeof s.name, "%s", name);
+    app_lock();
+    old = SAM[t][slot];
+    smp_kill(t, slot);
+    SAM[t][slot] = s;
+    d_sample_missing(t, slot, 0);
+    P.t[t].slot[slot].src = SRC_SAMPLE;
+    snprintf(P.t[t].slot[slot].path, sizeof P.t[t].slot[slot].path, "page:%s", name);
+    if (old.own)
+        d_trash(old.d);
+    app_unlock();
+}
+int d_sample_settle(int t, int slot, const float *lent, float *copy)
+{
+    sample_t *s = &SAM[t & (FD_NT - 1)][slot & 15];
+    if (!lent || s->d != lent)
+        return 0;
+    s->own = 1;
+    if (!copy)
+        return 2;
+    s->d = copy;                                        /* the same sound, frame for frame: what is reading it reads on */
+    return 1;
+}
+
 const char *d_sample_name(int t, int slot) { return SAM[t][slot].d ? SAM[t][slot].name : "EMPTY"; }
 int d_sample_frames(int t, int slot) { return SAM[t][slot].n; }
+const float *d_sample_data(int t, int slot) { return SAM[t & (FD_NT - 1)][slot & 15].d; }
 double d_sample_secs(int t, int slot) { const sample_t *s = &SAM[t][slot & 15]; return s->d && s->rate > 0 ? (double)s->n / (double)s->rate : 0; }
 
 float d_sample_peak(int t, int slot, int i, int n)
