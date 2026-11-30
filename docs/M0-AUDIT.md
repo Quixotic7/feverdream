@@ -2263,6 +2263,12 @@ and power-loss tests, and a larger generative sequencer. This is the first three
   not parse, and the host's log says when that happened. A spoiled file is never put over a good backup.
 - Making a file reach the disk can hold a thread up. On the Move the thread that reads the pads now only makes
   the copy; the server's thread writes it.
+- **What is plugged in.** The Move's surface says when a jack goes into its way out (controller 115) or its way
+  in (114). The engine keeps both, a page is told them with the transport, and the page warns in plain words
+  when a track is told to hear the input while the Move is on its own speaker with its own microphone beside it.
+  It warns and does not refuse: whether the surface says these things to a program that has taken the Move over
+  has not been seen yet, and a guard that might never open would be worse than none. Before the surface speaks,
+  the way out is taken from the note Schwung keeps of it; the way in is not known.
 
 **Tradeoffs taken**
 

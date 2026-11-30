@@ -34,7 +34,8 @@ EXPORT float *w_state(void)
     s[13] = P.root, s[14] = P.scale, s[15] = 0;
     for (c = 0; c < 12; c++)                            /* which of the twelve notes the key holds */
         s[15] += (float)(m_in_scale(60 + c) ? 1 << c : 0);
-    s[8] = (float)(Q.arr + 2 * Q.rec + 4 * (P.metro ? 1 : 0) + 8 * Q.arec), s[9] = (float)Q.abar, s[10] = P.loop_a, s[11] = P.loop_n, s[12] = q_arr_frac();
+    /* .. and what the host knows of its jacks: 16 it knows its way out, 32 that is its own speaker; 64 it knows its way in, 128 that is its own microphone */
+    s[8] = (float)(Q.arr + 2 * Q.rec + 4 * (P.metro ? 1 : 0) + 8 * Q.arec + (rc_jack(0) >= 0 ? 16 : 0) + (rc_jack(0) == 0 ? 32 : 0) + (rc_jack(1) >= 0 ? 64 : 0) + (rc_jack(1) == 0 ? 128 : 0)), s[9] = (float)Q.abar, s[10] = P.loop_a, s[11] = P.loop_n, s[12] = q_arr_frac();
     for (t = 0; t < FD_NT; t++) {
         float *o = s + 16 + t * TS;
         int used = 0;

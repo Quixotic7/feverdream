@@ -392,6 +392,28 @@ ok("the audio thread's time on the server's jobs stays far inside a block, and n
   const s1 = state();
   ok("notes sent out of the USB port, and the input let in, made nothing late", outOn && +s1.late - late0 <= 1, (+s1.late - late0) + " late; the engine's longest block since it started: " + s1.blk + " microseconds");
 }
+// what the engine costs, and saving, on the unit (docs/M0-AUDIT.md 32)
+{
+  B.send("w_scene", 1);
+  await until(() => B.tele.state[0] === 1);
+  await sleep(11000);                                   // a whole window of the meter
+  const r = B.tele.res, st0 = state();
+  ok("the Move times its own blocks and says what the project is reckoned at", r[2] > 0 && r[2] < 0.7 && r[1] > 0 && r[1] <= r[2] && r[3] >= r[2] - 0.02 && r[10] > 30 && r[11] === 700,
+    "a scene playing: the middle block " + (r[1] * 100).toFixed(1) + "% of its time, the 99th of a hundred " + (r[2] * 100).toFixed(1) + "%, the longest of ten seconds " + (r[3] * 100).toFixed(1) + "%; the project reckoned at " + (r[10] / 10).toFixed(1) + "% of a budget of " + (r[11] / 10).toFixed(0));
+  const stamp = () => sh("stat -c %Y " + FOLDER + "/project.json 2>/dev/null || echo 0").trim();
+  const t0 = stamp(), bpm0 = B.model.bpm;
+  B.send("w_bpm", bpm0 + 1);
+  await until(() => B.model.bpm === bpm0 + 1);
+  const saved = await until(() => stamp() !== t0, 9000);     // three seconds after the change, by the server's thread
+  await sleep(600);
+  const onDisk = JSON.parse(sh("cat " + FOLDER + "/project.json")), files = sh("ls " + FOLDER).trim().split(/\s+/), st1 = state();
+  B.send("w_bpm", bpm0);
+  await until(() => B.model.bpm === bpm0);
+  ok("the Move saves a change by itself, keeps the file before it, and nothing is late for it", saved && onDisk.bpm === bpm0 + 1 && files.includes("project.json.bak") && !files.includes("project.json.tmp") && +st1.late === +st0.late,
+    "the tempo changed from here was in the project's file within seconds (" + onDisk.bpm + "); the folder holds " + files.join(", ") + "; " + (+st1.late - +st0.late) + " late transfers through the save");
+  const said = sh("grep jacks: /data/UserData/schwung/feverdream-host.log || true").trim();
+  ok("the Move says what it knows of its jacks", /jacks: the way out is/.test(said) && (B.tele.state[8] & 16) > 0 === /speaker|a jack/.test(said), said + "; a page is told: " + ((B.tele.state[8] & 16) ? ((B.tele.state[8] & 32) ? "its own speaker plays" : "a jack is in") : "not known") + ", " + ((B.tele.state[8] & 64) ? ((B.tele.state[8] & 128) ? "its own microphone listens" : "a line is plugged") : "the way in not known"));
+}
 B.send("w_scene", 1);
 await until(() => B.tele.state[0] === 1);
 B.send("w_stopall"); B.send("w_play", 0);

@@ -13,6 +13,7 @@ void fd_midi_in(const uint8_t pkt[4]);                  /* a USB-MIDI packet fro
 void fd_audio(int16_t *stereo, int frames);             /* 44.1 kHz, interleaved */
 void fd_save_elsewhere(void);                           /* once: the host has another thread that will save. That thread then calls fd_save_pending now and then */
 int fd_save_pending(void);                              /* by that thread: the project written to its file, if a copy waits. 1: it was */
+void fd_jack(int which, int v);                         /* what the host knows of its jacks before the surface says: which 0 the way out (1 a jack is in), 1 the way in (1 a line); -1 not known */
 void fd_budget(int tenths);                             /* once, after fd_init: the most a project may be reckoned at here, in tenths of a percent of a block on the Move */
 void fd_block_time(unsigned us);
 void fd_res_line(char *out, int cap);                   /* any thread: the meter's figures as words, for a host's log or test hook */                         /* the audio thread, after fd_audio: how long that block took to make, for the meter */

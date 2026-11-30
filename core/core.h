@@ -487,7 +487,9 @@ int rc_internal(void);                                  /* 1 while the recorder 
 void rc_step(int64_t t1, int at);                       /* seq.c: before each stretch of frames */
 void rc_tap(const float *l, const float *r, int n);     /* dsp.c: the mix of each stretch */
 void rc_block_end(void);
-int rc_in(const float **l, const float **r);            /* the input for the stretch being made: 0 when the host gave none */
+int rc_in(const float **l, const float **r);
+void rc_jack_set(int which, int v);                     /* the host: which 0 the way out (1 a jack is in, 0 its own speaker), 1 the way in (1 a line, 0 its own microphone); v -1 not known */
+int rc_jack(int which);            /* the input for the stretch being made: 0 when the host gave none */
 /* Notes on their way out of the engine (seq.c): a note of a track whose notes go out as MIDI, with the frame of the
  * block it falls in. The host takes them after each block and sends them where it can */
 typedef struct { uint16_t frame; uint8_t st, d1, d2; } fd_mev;

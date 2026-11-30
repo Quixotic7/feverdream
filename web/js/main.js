@@ -2360,7 +2360,9 @@ function routeInMenu(t, x, y) {                          // the sound coming in,
   const hear = (side) => async () => {
     if (!engine && !(await micOpen())) return;          // this computer's input: the browser asks the first time
     send("w_route", 37, t * 4 + 2, 1, side);
-    say(name + " NOW HEARS THE INPUT, THROUGH ITS EFFECTS. USE HEADPHONES: A SPEAKER NEAR A MICROPHONE HOWLS." + (engine ? " THE INPUT IS " + engineName() + "'S OWN." : ""));
+    const j = S.state[8] | 0, speaker = (j & 32) > 0, micro = (j & 128) > 0 || !(j & 64);      // what the engine's host knows of its jacks: its own speaker plays; its own microphone listens, or it cannot tell
+    say(engine && speaker && micro ? name + " NOW HEARS THE INPUT. " + engineName() + " IS ON ITS OWN SPEAKER, AND ITS MICROPHONE IS RIGHT BESIDE IT: IT WILL HOWL UNLESS ITS VOLUME IS LOW. PLUG IN HEADPHONES OR A LINE."
+      : name + " NOW HEARS THE INPUT, THROUGH ITS EFFECTS. USE HEADPHONES: A SPEAKER NEAR A MICROPHONE HOWLS." + (engine ? " THE INPUT IS " + engineName() + "'S OWN." : ""));
   };
   openMenu(x, y, name + " HEARS THE INPUT", [{ label: "NOT AT ALL", on: !ain, tip: "The sound coming in is not let into " + name, pick: () => { send("w_route", 37, t * 4 + 2, 0); say(name + " NO LONGER HEARS THE INPUT."); } },
     ...how.map((w, i) => ({ label: ["BOTH SIDES", "THE LEFT SIDE", "THE RIGHT SIDE"][i], on: ain === i + 1, tip: "Let the sound coming in, " + w + ", into " + name + " before its effects, to be heard through them. Use headphones: a speaker near a microphone howls", pick: hear(i) }))]);

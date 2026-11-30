@@ -1656,6 +1656,10 @@ void c_midi(const uint8_t p[4])
     }
     if (p[0] >> 4)
         return;                                         /* cable 0 is the surface */
+    if (st == 0xB0 && (p[2] == 114 || p[2] == 115)) {   /* its jacks: 115 the way out (0: the speaker plays), 114 the way in (0: the microphone listens) */
+        rc_jack_set(p[2] == 114, p[3] != 0);
+        return;
+    }
     if (st == 0x90) on_note(p[2], p[3]);
     else if (st == 0x80) on_note(p[2], 0);
     else if (st == 0xB0) on_cc(p[2], p[3]);

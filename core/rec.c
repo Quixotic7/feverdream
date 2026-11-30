@@ -169,6 +169,12 @@ void rc_tap(const float *l, const float *r, int n)
     }
 }
 
+/* What is plugged in, as far as the host can tell (the Move's surface says: docs/M0-AUDIT.md 32). which 0: the way
+ * out, 1 a jack is in, 0 the machine's own speaker plays. which 1: the way in, 1 a line is plugged, 0 the machine's own
+ * microphone listens. -1: not known. A speaker beside a microphone howls when the input is let into a track */
+static int g_jack[2] = { -1, -1 };
+void rc_jack_set(int which, int v) { g_jack[which & 1] = v < 0 ? -1 : v != 0; }
+int rc_jack(int which) { return g_jack[which & 1]; }
 int rc_in(const float **l, const float **r) { *l = g_cl, *r = g_cr; return g_cl != 0; }
 /* the block is made: its input is not the next block's */
 void rc_block_end(void) { g_inl = g_inr = 0; }

@@ -177,6 +177,7 @@ void fd_midi_in(const uint8_t pkt[4]) { ring_push(&g_in, pkt); }
 
 void fd_block_time(unsigned us) { rm_block(us, 2902); }
 void fd_budget(int tenths) { rm_budget(tenths); }
+void fd_jack(int which, int v) { rc_jack_set(which, v); }
 void fd_res_line(char *out, int cap)
 {
     const fd_res *q = rm_peek();

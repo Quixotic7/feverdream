@@ -453,6 +453,18 @@ int main(int argc, char **argv)
     logf_("feverdream-host: SPI open, data %s", FD_DATA_DIR);
     live_open();
     fd_init(FD_DATA_DIR);
+    {   /* The way out as Schwung last saw it (it keeps the surface's word in a file: 0 the speaker, else a jack). The
+         * surface only speaks again when a jack goes in or out, so without this the first word could be long in coming */
+        FILE *jf = fopen("/data/UserData/schwung/jack_state", "r");
+        int v = -1;
+        if (jf) {
+            if (fscanf(jf, "%d", &v) != 1)
+                v = -1;
+            fclose(jf);
+        }
+        fd_jack(0, v < 0 ? -1 : v != 0);
+        logf_("jacks: the way out is %s (from Schwung's note of it); the way in is not known until a plug moves", v < 0 ? "not known" : v ? "a jack" : "the Move's own speaker");
+    }
     fd_budget(700);                                     /* what this machine can play: past 70% of a block, reckoned, a device is refused (docs/M0-AUDIT.md 32) */
     if (mlockall(MCL_CURRENT | MCL_FUTURE) != 0)
         logf_("rt: memory not locked (%s)", strerror(errno));
