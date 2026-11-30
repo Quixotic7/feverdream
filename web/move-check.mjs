@@ -94,6 +94,34 @@ const sx = state();
 ok("six hundred changes at once, then the project saved from the unit and opened on it again", flood && !!file && opened, "the file was " + (file ? file.length : 0) + " bytes");
 ok("the audio thread's time on the server's jobs stays far inside a block, and no transfer is late", +sx.cross < 1500 && +sx.late - lateBefore <= 2,
   "the longest before any one block since it started: " + sx.cross + " microseconds of 2902; late transfers: " + (+sx.late - lateBefore));
+// an audio track on the unit: a track made one, a two-second sound sent up, cut into slices, through a pulse gate
+{
+  const late0 = +state().late, name = (d) => B.cat.byType.get(d.type).name;
+  B.send("w_tracktype", 7, 3);
+  const kind = await until(() => B.model.tracks[7].type === 3 && !!find(B.model.tracks[7].devices, "src") && name(find(B.model.tracks[7].devices, "src")) === "LOOP" && !find(B.model.tracks[7].devices, "seq"));
+  const tone = new Float32Array(88200); for (let i = 0; i < tone.length; i++) tone[i] = 0.25 * Math.sin(2 * Math.PI * 441 * i / 44100);
+  B.send("w_sample", 7, 0, tone, "TONE");
+  const up2 = await until(() => (B.model.tracks[7].sounds || [])[0] === "page:TONE", 15000);
+  const loop = find(B.model.tracks[7].devices, "src"), gate = B.cat.effects.find((e) => e.name === "GATE");
+  B.send("w_audioclip", 7, 0, 0, 0, 0); B.send("w_cliplen", 7, 0, 16);
+  B.port.postMessage({ name: "PARAM_SET", k: { t: 7, c: -1, dv: -1, pad: -1, a: 0, b: -1, d: loop.id, v: 1 }, flags: 1 });      // SLICE
+  B.send("w_insadd", 7, -1, gate.kind);
+  const made = await until(() => { const q = B.model.tracks[7].clips.find((x) => x.i === 0); return q && q.au && q.au[0] === 1 && q.len === 16 && B.model.tracks[7].devices.some((d) => d.role === "ins" && name(d) === "GATE") && find(B.model.tracks[7].devices, "src").p[0] === 1; });
+  ok("a track is made an audio track on the unit, a 350 KB sound goes up into it, and a clip plays it in slices through a gate", kind && up2 && made, "its devices: " + B.model.tracks[7].devices.map(name).join(" "));
+  const slot = (B.model.tracks[7].devices.find((d) => d.role === "ins" && name(d) === "GATE") || { at: 0 }).at;
+  B.port.postMessage({ sel: { t: 7, c: 0 } });
+  B.send("w_launch", 7, 0); B.send("w_play", 1);
+  await until(() => B.tele.state[0] === 1 && B.tele.live[0] >= 0, 8000);
+  const pos = [], open = []; let meter = 0, secs = 0;
+  for (let i = 0; i < 60; i++) { pos.push(B.tele.live[0]); open.push(B.tele.insgr[slot]); meter = Math.max(meter, B.tele.state[16 + 7 * 20 + 4]); secs = B.tele.live[1]; await sleep(50); }
+  const heard = pos.filter((v) => v >= 0), sa = state();
+  ok("LOOP plays on the Move: it reads through the sound, the gate opens and shuts, the track has level", heard.length > 40 && Math.max(...heard) - Math.min(...heard) > 0.3 && Math.max(...heard) <= 1 && Math.abs(secs - 2) < 0.01
+    && Math.min(...open) < 0.3 && Math.max(...open) > 0.7 && meter > 0.001 && +sa.voices > 0,
+    "read from " + Math.min(...heard).toFixed(2) + " to " + Math.max(...heard).toFixed(2) + " of a " + secs.toFixed(2) + " s sound; the gate from " + Math.min(...open).toFixed(2) + " to " + Math.max(...open).toFixed(2) + "; level " + meter.toFixed(3) + "; the unit says voices=" + sa.voices);
+  await sleep(8000);
+  const sb = state();
+  ok("no transfer is late while the audio track plays, and the server's jobs stay inside a block", +sb.late - late0 <= 1 && +sb.cross < 1500, (+sb.late - late0) + " late; the longest before any one block since it started: " + sb.cross + " microseconds");
+}
 B.send("w_scene", 1);
 await until(() => B.tele.state[0] === 1);
 B.send("w_stopall"); B.send("w_play", 0);

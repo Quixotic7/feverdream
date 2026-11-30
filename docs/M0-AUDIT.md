@@ -1174,13 +1174,30 @@ depth, with a bar for what it lets through now. Everything has words in the stat
 **Found on the way**: a scene, and the first press of play, took a clip with sound and no notes for an empty one
 and would not start it (`m_clip_empty`). The recorded scene found it; fixed, and checked.
 
+**Checked on the Move** (30 November 2026 by the Move's clock; silent, nobody at the unit, its own software
+stopped for two and a half minutes and running again after; its saved project put back, byte for byte)
+
+- `make move-check`: 16 checks, none failing. The three new ones: a track made an audio track from a page, a
+  350 KB sound sent up into it, a clip playing it in SLICE through a GATE; LOOP read from 0.00 to 0.97 of the
+  2.00 s sound, the gate went from 0.00 to 1.00, the track had level and the unit counted its voice.
+- **No late transfer** in 141 seconds, through both uploads, the flood and the project opened. The longest the
+  audio thread spent on the server's jobs before one block: 1098 microseconds, as before (a whole project
+  replaced).
+- `fd-bench --devices` on the unit, beside the Move's own software: LOOP 5.0 microseconds a track (0.17 percent
+  of a block), GATE 2.2 (0.07 percent). Both light, as the registry says.
+- `fd-bench audio` there (the recorded scene, three audio tracks): a block takes 86 microseconds at the middle,
+  466 at the 99th percentile, 1011 at the longest, of 2902. The heaviest scene is where it was: 777 and 1401.
+- The Move's own controls on the audio track, pressed through the test hook: chosen with Shift and a track
+  button, pads, steps, a knob, the wheel, play and stop. Nothing broke; its screen shows LOOP's six values with
+  their pictures; pads make no sound. **One wart:** a step button still writes a note into an audio track's clip.
+  The note is never played, but it should not be there. M6's.
+
 **Not checked**
 
-- **On the Move.** The build for it compiles and links; it has not been run there. Its cost classes are from the
-  desk, scaled.
 - **By ear.** Every check is a measurement.
-- **The Move's own screen and pads on an audio track.** It can make a track AUDIO from its type list, and the
-  pads then do nothing; there is no way there to put a sound into a clip. That is M6's.
+- **Putting a sound into a clip from the Move itself.** There is no way there yet. That is M6's.
+- **An audio track's sounds after the Move restarts.** A sound sent up from a page is not kept on the unit, so the
+  clip would come back with a starter sound in its place: this is "samples in the project", below.
 - **The page on a phone**, and keeping an audio track's sounds over a reload (the same code as a kit's sounds,
   not tried for this).
 - **Dragging the stretch's ends with the mouse**: the commands are checked; the drag itself I did not do.
