@@ -320,13 +320,7 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         break;
 
     /* ---------------------------------------------------------------- what plays */
-    case FC_PLAY:
-        if (k->a && !Q.playing && !Q.arr)
-            for (i = 0; i < FD_NT; i++) {               /* a first Play starts what is chosen on each track */
-                const fd_clip *cl = &P.t[i].clip[P.t[i].clip_sel];
-                if (Q.tr[i].clip < 0 && Q.tr[i].queued < 0 && cl->used && !m_clip_empty(cl))
-                    Q.tr[i].clip = (int8_t)P.t[i].clip_sel;
-            }
+    case FC_PLAY:                                       /* Play picks up the clips that were playing when it stopped, and no others: a track that was silent stays silent */
         q_play(k->a != 0);
         break;
     case FC_LAUNCH:

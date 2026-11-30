@@ -681,5 +681,26 @@ const KICK = [0, 8], SNARE = [4, 12], HAT = [2, 6, 10, 14];
   x.w_audiorec(1, 0, 1, 0, 0);
   ok("a synth track's clip is not recorded into", !x.last.ok && /audio track/.test(x.last.err), JSON.stringify(x.last.err));
 }
+{ // a kit's pads are counted as they are struck, whatever strikes them: what the page lights its pads by
+  const x = engine(), hits = (t) => { const L = new Uint8Array(x.memory.buffer, x.w_lanes(t, 0), 128); return Array.from({ length: 16 }, (_, l) => L[l * 8 + 7]); };
+  x.w_new();
+  const h0 = hits(0);
+  x.w_pad(0, 38, 100); x.play(4);
+  const h1 = hits(0);
+  x.w_seqtype(0, 2); x.w_tumble(0, 0, 0, 36, 0); x.w_tumble(0, 0, 0, 41, 0);     // TUMBLE plays the kit: two notes thrown in
+  x.w_launch(0, 0); x.play(BAR * 2);
+  const h2 = hits(0), moved = h2.map((n, l) => n !== h1[l] ? l : -1).filter((l) => l >= 0);
+  ok("a pad pressed is counted once, and under TUMBLE the pads it strikes are counted and no others", h1[2] === ((h0[2] + 1) & 255) && h1.every((n, l) => l === 2 || n === h0[l]) && moved.join() === "0,5",
+    "pad 3 pressed: its count went from " + h0[2] + " to " + h1[2] + "; two bars of TUMBLE with notes for pads 1 and 6: the counts that moved are of pads " + moved.map((l) => l + 1).join(" and ") + " (" + (h2[0] - h1[0]) + " and " + (h2[5] - h1[5]) + " strikes)");
+  // Play picks up what was playing, and nothing else
+  const y = engine();
+  y.w_launch(1, 1); y.play(60);
+  y.w_play(0); y.play(20); y.w_play(1); y.play(60);
+  const clips = Array.from({ length: 8 }, (_, t) => y.track(t, 1));
+  y.w_launch(1, -1); y.play(BAR + 40); y.w_play(0); y.play(10); y.w_play(1); y.play(40);
+  const after = Array.from({ length: 8 }, (_, t) => y.track(t, 1));
+  ok("stopped and played again, the clips that were playing play, and the silent tracks stay silent", clips.join() === "-1,1,-1,-1,-1,-1,-1,-1" && after.every((c) => c === -1) && y.state()[0] === 1,
+    "one clip launched, then stop and play: tracks play clips " + clips.join(" ") + "; that clip stopped, then stop and play: " + after.join(" ") + ", the clock running");
+}
 console.log(failed ? failed + " FAILED" : "all passed");
 process.exit(failed ? 1 : 0);

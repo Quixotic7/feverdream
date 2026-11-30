@@ -385,6 +385,7 @@ async function run() {
         const ms = missingList(), n = ms.length;
         if (n !== missTold && !pendingKit && !kitBusy) { if (n && (missTold < 0 || n > missTold)) say(n + (n === 1 ? " SOUND IS MISSING: " : " SOUNDS ARE MISSING: ") + [...new Set(ms.map((r) => nameOf(r.ref)))].join(", ").slice(0, 60) + ". FILE > FIND MISSING SOUNDS."); missTold = n; }
       }
+      padWatch();                                       // a kit's pads struck since the last look, whatever struck them
       recWatch();                                       // a recording that began or ended since the last look
       if (pendingKit) {                                 // a kit just loaded: once the engine has said which of its sounds it could not find, the kit's own copies go in
         const k = pendingKit;
@@ -938,21 +939,21 @@ document.body.appendChild(findPicker);
 findPicker.addEventListener("change", () => { const fs = [...findPicker.files]; findPicker.value = ""; findSounds(fs); });
 
 // ---------------------------------------------------------------- the session: tracks, clips, scenes, mixer
-const HEAD = 14, NROW = 8, TABH = 12, STRIPH = 30, STAT = 14;
+const HEAD = 14, NROW = 8, NGRID = NROW + 1, TABH = 12, STRIPH = 30, STAT = 14;     // eight rows of clips, and under them a row that stops: a track's clip, or in the scenes' column every clip
 let SY = 24, BOT = 0;                                     // where the tracks begin under the top bar; where the lower part ends
 let CW = 68, SCW = 96, ROW = 13, MIXH = 44, MIXY = 0, TABY = 0, BARY = 0, STRIPY = 0;
 // Where things go in the part right of the browser, W wide. From the bottom: the status line, then the lower part
 // (devices or the clip editor) under its tab row, whose height is the user's (ui.botH); above it the mixer, whose
 // height is the user's too (ui.mixH) or, left alone, whatever the clips do not need; the clips take the rest.
 function layout() {
-  const bottom = H - STAT, top = SY + HEAD, maxBot = bottom - top - NROW * 13 - 44;
+  const bottom = H - STAT, top = SY + HEAD, maxBot = bottom - top - NGRID * 13 - 44;
   const botH = Math.max(Math.min(100, maxBot), Math.min(maxBot, +ui.botH || 212));
   TABY = bottom - botH; BARY = TABY + TABH;
   STRIPY = ui.tab === 0 ? bottom - STRIPH : bottom;
   BOT = bottom;
   const area = TABY - top;
-  MIXH = Math.max(44, Math.min(area - NROW * 13, ui.mixH == null ? (area >= NROW * 16 + 96 ? Math.max(96, area - NROW * 26) : 44) : +ui.mixH || 44));
-  ROW = Math.max(13, Math.min(26, Math.floor((area - MIXH) / NROW)));
+  MIXH = Math.max(44, Math.min(area - NGRID * 13, ui.mixH == null ? (area >= NGRID * 16 + 96 ? Math.max(96, area - NGRID * 26) : 44) : +ui.mixH || 44));
+  ROW = Math.max(13, Math.min(26, Math.floor((area - MIXH) / NGRID)));
   MIXY = TABY - MIXH;
   SCW = W >= 640 ? 96 : 60;
   CW = Math.max(54, Math.min(150, Math.floor((W - SCW) / 8)));
@@ -962,7 +963,8 @@ function drawSession() {
   const fy = MIXY + 7, fh = by - 8 - fy;              // a tall mixer's meter and fader
   for (let t = 0; t < 8; t++) {
     const x = t * CW, T = tr(t), c = PAL[t], isSel = t === sel.t, name = names[t] || "";
-    hit(x, SY, CW, HEAD, { tip: "Track " + (t + 1) + " " + name + ". Double-click to rename it", click: () => select(t, T.clip >= 0 ? T.clip : sel.t === t ? sel.c : 0), dbl: () => rename(t, Math.min(t * CW, W - 88), SY) });
+    hit(x, SY, CW, HEAD, { tip: "Track " + (t + 1) + " " + name + ". Double-click to rename it; right-click for more", click: () => select(t, T.clip >= 0 ? T.clip : sel.t === t ? sel.c : 0), dbl: () => rename(t, Math.min(t * CW, W - 88), SY),
+      menu: () => trackMenu(t) });
     fillr(x + 1, SY + 1, CW - 3, HEAD - 2, isSel ? c : OFF);      // a track's header: a block of its colour when it is the chosen one, else a dark block with its name in its colour
     text(x + 4, SY + 3, t + 1, isSel ? PAPER : c);
     text(x + 14, SY + 3, name.slice(0, Math.floor((CW - (CW >= 70 ? 30 : 18)) / 6)), isSel ? PAPER : c);
@@ -976,7 +978,8 @@ function drawSession() {
       const y = SY + HEAD + k * ROW, used = T.used >> k & 1, on = T.clip === k, cue = T.queued === k, me = isSel && sel.c === k, lit = on || (cue && blink);
       // the clip itself chooses it, to edit; its button on the left plays or stops it
       const over = hit(x + 1, y, CW - 3, ROW - 1, { tip: used ? "Clip " + (k + 1) + " of " + name + (me ? ", chosen. Double-click for its notes" : ". Click to choose it; double-click for its notes")
-        : "Empty slot" + (me ? ", chosen. Double-click to write notes in it" : ". Click to choose it; double-click to write notes in it"), click: () => select(t, k), dbl: () => { select(t, k); ui.tab = 1; } });
+        : "Empty slot" + (me ? ", chosen. Double-click to write notes in it" : ". Click to choose it; double-click to write notes in it"), click: () => select(t, k), dbl: () => { select(t, k); ui.tab = 1; },
+        menu: () => clipMenu(t, k) });
       if (used) {
         const bw = Math.min(ROW + 1, 18);
         const ink = PAPER;                                // a clip is a block of its track's colour: bright while it plays, sunk while it waits
@@ -993,6 +996,12 @@ function drawSession() {
       } else { fillr(x + 2, y + 1, CW - 5, ROW - 2, over ? GREY : OFF); if (over) text(x + ((CW - 6) >> 1), y + ty, "+", INK); }      // an empty slot: a dark block
       if (on && used) box(x + 2, y + 1, CW - 5, ROW - 2, INK);       // playing: a white edge
       if (me) { box(x + 1, y, CW - 3, ROW, INK); box(x + 2, y + 1, CW - 5, ROW - 2, INK); }      // the chosen clip: a white edge two dots thick
+    }
+    {   // under the clips: the track's stop. Lit while one of its clips plays; it blinks while the stop waits for its bar
+      const y = SY + HEAD + NROW * ROW, going = T.clip >= 0, wait = T.queued === -2;
+      const over = hit(x + 1, y, CW - 3, ROW - 1, { tip: going ? "Stop " + name + (S.state[0] > 0 ? " at the next bar" : ": it will not start with the others") : name + " plays no clip", click: () => send("w_launch", t, -1) });
+      fillr(x + 2, y + 1, CW - 5, ROW - 2, over ? GREY : WELL);
+      rect(x + ((CW - 6) >> 1), y + ((ROW - 5) >> 1), 5, 5, wait ? (blink ? c : GREY) : going ? (over ? INK : c) : GREY);
     }
     rect(x, MIXY, CW, 1, LINE);
     if (tall) {                                         // room for a meter that stands up and a fader beside it
@@ -1022,12 +1031,11 @@ function drawSession() {
     } else {
       meter(x + 3, MIXY + 5, CW - 7, 7, T.meter * 1.4);
     }
-    const nb = CW >= 72 ? 4 : 3, bq = Math.min(18, Math.floor((CW - 6 - (nb - 1) * 2) / nb)), bx2 = (i) => x + 3 + i * (bq + 2), armed = t === sel.t, recOn = (S.state[8] & 2) > 0;
+    const nb = 3, bq = Math.min(18, Math.floor((CW - 6 - (nb - 1) * 2) / nb)), bx2 = (i) => x + 3 + i * (bq + 2), armed = t === sel.t, recOn = (S.state[8] & 2) > 0;
     button(bx2(0), by, bq, 13, String(t + 1), !T.mute, { tip: name + (T.mute ? " is muted. Click to unmute" : " is on. Click to mute"), click: () => send("w_mute", t, T.mute ? 0 : 1) }, c);
     button(bx2(1), by, bq, 13, "S", !!T.solo, { tip: name + (T.solo ? " is soloed. Click to let the others back in" : ". Click to hear it alone"), click: () => send("w_solo", t, T.solo ? 0 : 1) }, c);
-    if (nb === 4) button(bx2(2), by, bq, 13, (cc) => { rect(bx2(2) + ((bq - 3) >> 1), by + 4, 3, 5, cc); rect(bx2(2) + ((bq - 5) >> 1), by + 5, 5, 3, cc); }, armed,
+    button(bx2(2), by, bq, 13, (cc) => { rect(bx2(2) + ((bq - 3) >> 1), by + 4, 3, 5, cc); rect(bx2(2) + ((bq - 5) >> 1), by + 5, 5, 3, cc); }, armed,
       { tip: armed ? name + " is armed: the keys play it, and record writes to it" : "Arm " + name + ": the keys play it, and record writes to it", click: () => select(t, T.clip >= 0 ? T.clip : sel.t === t ? sel.c : 0) }, armed && recOn ? REC : c);
-    button(bx2(nb - 1), by, bq, 13, (cc) => rect(bx2(nb - 1) + ((bq - 5) >> 1), by + 4, 5, 5, cc), false, { tip: "Stop " + name, click: () => send("w_launch", t, -1) });
   }
   const x = 8 * CW, wide = W - x >= 90;
   if (wide) text(x + 4, SY + 3, "SCENE");
@@ -1036,9 +1044,19 @@ function drawSession() {
   rect(x, SY + HEAD - 1, W - x, 1, LINE);
   for (let k = 0; k < NROW; k++) {
     const y = SY + HEAD + k * ROW;
-    const over = hit(x + 1, y, W - x - 2, ROW - 1, { tip: "Launch scene " + (k + 1) + (snames[k] ? ", " + snames[k] : "") + ". Edit has a way to name it", click: () => send("w_scene", k) });
-    fillr(x + 2, y + 1, W - x - 4, ROW - 2, over ? GREY : OFF);
-    tri(x + 8, y + ((ROW - 5) >> 1), over ? ACC.ok : DIM); text(x + 16, y + ty, String(snames[k] || k + 1).slice(0, Math.floor((W - x - 18) / 6)), snames[k] || over ? INK : DIM);
+    const over = hit(x + 1, y, W - x - 2, ROW - 1, { tip: "Launch scene " + (k + 1) + (snames[k] ? ", " + snames[k] : "") + ". Right-click to name it", click: () => send("w_scene", k), menu: () => sceneMenu(k) });
+    // a scene waits for its bar while any track has its clip queued: it flashes. It is lit while every track that has a clip in its row plays that clip
+    const rows = [0, 1, 2, 3, 4, 5, 6, 7].map(tr), cue = rows.some((T) => T.queued === k), mine = rows.filter((T) => T.used >> k & 1), lit = cue ? blink : mine.length > 0 && mine.every((T) => T.clip === k);
+    fillr(x + 2, y + 1, W - x - 4, ROW - 2, lit ? ACC.ok : over ? GREY : OFF);
+    if (lit && !cue) box(x + 2, y + 1, W - x - 4, ROW - 2, INK);
+    tri(x + 8, y + ((ROW - 5) >> 1), lit ? PAPER : over ? ACC.ok : DIM); text(x + 16, y + ty, String(snames[k] || k + 1).slice(0, Math.floor((W - x - 18) / 6)), lit ? PAPER : snames[k] || over ? INK : DIM);
+  }
+  {   // under the scenes: stop every clip
+    const y = SY + HEAD + NROW * ROW, any = S.state.length > 16 && [0, 1, 2, 3, 4, 5, 6, 7].some((t) => tr(t).clip >= 0), sw = W - x - 4, label = sw >= 70 ? "STOP ALL" : sw >= 40 ? "ALL" : "";
+    const over = hit(x + 1, y, W - x - 2, ROW - 1, { tip: any ? "Stop every clip" + (S.state[0] > 0 ? " at the next bar" : ": none will start with Play") : "No clip is playing", click: () => send("w_stopall") });
+    fillr(x + 2, y + 1, sw, ROW - 2, over ? GREY : WELL);
+    rect(x + 8, y + ((ROW - 5) >> 1), 5, 5, any ? (over ? INK : ACC.ok) : GREY);
+    if (label) text(x + 18, y + ty, label, over ? INK : any ? INK : DIM);
   }
   rect(x, MIXY, W - x, 1, LINE);
   if (tall) {
@@ -1053,10 +1071,35 @@ function drawSession() {
     meter(x + 3, MIXY + 5, mw, 7, S.state[5] * 1.4);
     button(W - 28, MIXY + 3, 25, 11, vol, false, { tip: "Volume " + vol + ". Drag up or down", start: () => S.state[7], drag: (d, v0) => send("w_master", Math.max(0, Math.min(1, v0 - d.dy / 100))) });
   }
-  button(x + 3, by, Math.min(W - x - 6, 90), 13, "STOP ALL", false, { tip: "Stop every clip", click: () => send("w_stopall") });
   // the line between the clips and the mixer is a handle
   const overM = hit(0, MIXY - 2, W, 5, { tip: "Drag to resize the mixer. Double-click to let it size itself", cursor: "ns-resize", start: () => MIXH, drag: (d, v0) => { ui.mixH = Math.max(44, v0 - d.dy); }, dbl: () => { ui.mixH = null; } });
   if (overM || (drag && drag.r.cursor === "ns-resize" && drag.p.y < TABY)) rect(0, MIXY, W, 1, PAL[sel.t]);
+}
+// What a right-click opens: on a track's header, a scene, a clip. Each begins with its name
+function trackMenu(t) {
+  const T = tr(t), name = trackName(t), x = mouse.x, y = mouse.y;
+  openMenu(x, y, "TRACK " + (t + 1) + " " + name, [
+    { label: "RENAME", tip: "Give " + name + " a name of up to eleven letters", pick: () => { if (arrange) setArrange(false); rename(t, Math.min(t * CW, W - 88), SY); } },
+    { label: "KIND OF TRACK", tip: name + " is " + KINDS[T.type][1] + ". Make it another kind: a synth, a sampler, a kit or an audio track", pick: () => setTimeout(() => kindMenu(t, x - BWID, y), 0) },
+    { label: T.mute ? "UNMUTE" : "MUTE", tip: T.mute ? "Let " + name + " be heard again" : "Silence " + name, pick: () => send("w_mute", t, T.mute ? 0 : 1) },
+    { label: T.solo ? "END THE SOLO" : "SOLO", tip: T.solo ? "Let the other tracks back in" : "Hear " + name + " alone", pick: () => send("w_solo", t, T.solo ? 0 : 1) },
+    { label: "STOP ITS CLIP", tip: "Stop " + name, pick: () => send("w_launch", t, -1) }]);
+}
+function sceneMenu(k) {
+  openMenu(mouse.x, mouse.y, "SCENE " + (k + 1) + (snames[k] ? " " + snames[k] : ""), [
+    { label: "RENAME", tip: "Give scene " + (k + 1) + " a name of up to eleven letters", pick: () => rename(0, Math.max(0, W - 88), SY + HEAD + k * ROW + ((ROW - HEAD) >> 1), { scene: k }) },
+    { label: "LAUNCH", tip: "Play this row of clips on every track", pick: () => send("w_scene", k) }]);
+}
+function clipMenu(t, k) {
+  const used = tr(t).used >> k & 1, on = tr(t).clip === k;
+  select(t, k);
+  openMenu(mouse.x, mouse.y, "CLIP " + (k + 1) + " OF " + trackName(t), [
+    { label: "RENAME", tip: "Give this clip a name of up to eleven letters", pick: nameClip },
+    { label: on ? "STOP" : "PLAY", tip: on ? "Stop " + trackName(t) : used ? "Play this clip" : "Play this empty slot: the track falls silent", pick: () => send("w_launch", t, on ? -1 : k) },
+    { label: "COPY", tip: "Remember this clip, to paste it into another slot", pick: () => { clipboard = { t, c: k }; say("COPIED " + clipName(t, k) + " OF " + trackName(t) + ". CHOOSE A SLOT, THEN PASTE."); } },
+    { label: "PASTE HERE", tip: clipboard ? "Put the copied clip in this slot, replacing what is there" : "Nothing is copied yet", pick: () => {
+      if (!clipboard) return say("NOTHING IS COPIED YET. COPY A CLIP FIRST.");
+      send("w_clipcopy", clipboard.t, clipboard.c, t, k); say("PASTED INTO CLIP " + (k + 1) + " OF " + trackName(t)); } }]);
 }
 // A track's kind. Changing it keeps the track's clips, effects and mix and replaces its sequencer and its sound, and
 // cannot be undone, so the list asks once more before it is done.
@@ -1396,13 +1439,13 @@ function device(x, y, w, h, key, title, body, o = {}) {     // returns its width
   icon(x + 17, y + 3, key === "seq" ? "steps" : key === "rack" ? "grid" : key === "mix" ? "bars" : key === "sound" ? (title.startsWith("PAD") ? "drum" : title.startsWith("SAMPLER") ? "bars" : title.startsWith("FM") ? "keys" : "wave") : "fx", on ? acc : GREY);
   text(x + 28, y + 3, title.replace("  ", " > ") + (on ? "" : "  OFF"), on ? INK : DIM);
   let xr = x + w - 3;
-  if (w >= 112 + tw(title)) { xr -= 21; chip(xr, y + 2, on ? (showMaster ? S.state[5] * 1.4 : level()) : 0); xr -= 3; }     // the sound passing, when there is room beside the name
-  if (o.power) {
+  if (o.power) {                                        // at the far right, the same place on every device: its power
     xr -= 12;
     const ov = hit(xr, y + 1, 12, 10, { tip: title + (on ? " is on. Click to switch it off" : " is off. Click to switch it on"), click: () => o.power.set(!on) });
     powerIcon(xr + 3, y + 2, ov ? INK : on ? ACC.ok : DIM);
     xr -= 2;
   }
+  if (w >= 112 + tw(title)) { xr -= 21; chip(xr, y + 2, on ? (showMaster ? S.state[5] * 1.4 : level()) : 0); xr -= 3; }     // beside it the sound passing, when there is room beside the name
   if (o.swap) {
     xr -= 12;
     const sx = xr, ov = hit(xr, y + 1, 12, 10, { tip: "Swap " + title + " for something else", click: () => openMenu(OX + sx - 40, y + DH + 1, "SWAP FOR", o.swap()) });
@@ -2045,13 +2088,23 @@ function drawStrip() {
 // The drum rack: a kit's instrument, standing on its own. Sixteen pads in a grid, the lowest at the bottom left as on
 // the Move; each holds a drum sampler or a drum synth. Press a pad to hear it and choose it: its device is shown beside
 // the rack, where it is swapped and shaped. A drum or a sample dragged from the browser onto a pad lands on that pad.
+// A kit's pads light as they sound. The engine counts each pad's strikes (S.lanes, the last of a lane's eight numbers),
+// so it does not matter what played the pad: its sequencer, TUMBLE, another track's notes, a MIDI keyboard.
+let padSeen = { t: -1, n: new Uint8Array(16) }, padAt = new Float64Array(16);
+function padWatch() {
+  const L = S.lanes;
+  if (!L || L.length < 128) return;
+  const fresh = padSeen.t !== sel.t;                    // another track chosen: its counts are where it stands, not strikes
+  for (let l = 0; l < 16; l++) { const n = L[l * 8 + 7]; if (!fresh && n !== padSeen.n[l]) padAt[l] = performance.now(); padSeen.n[l] = n; }
+  if (fresh) { padSeen.t = sel.t; padAt.fill(0); }
+}
 let padRects = [];
 function drawRack(bx, by, t, cur, ox) {
   const T = tr(t), c = PAL[t], PW = 40, PH = 30, L = S.lanes;
   padRects = [];
   for (let l = 0; l < 16; l++) {
     const x = bx + (l % 4) * PW, y = by + (3 - (l >> 2)) * PH, k = kit[l] || { src: 0, name: PADS[l] }, name = k.name || PADS[l], me = l === cur;
-    const pos = L && T.clip === sel.c ? L[l * 8 + 4] - 1 : -1, sounding = (pos >= 0 && pos < 16 && S.rows[l * 16 + pos] > 0) || (me && now - trig < 90);
+    const pos = L && T.clip === sel.c ? L[l * 8 + 4] - 1 : -1, sounding = tr(t).type === 2 && performance.now() - padAt[l] < 110;
     const routed = (k.choke ? ", choke group " + k.choke : "") + (k.entry ? ", enters past " + (k.entry > 3 ? "every effect" : k.entry + (k.entry > 1 ? " effects" : " effect")) : "") + (k.sends ? ", with sends of its own" : "");
     const over = hit(x, y, PW - 1, PH - 1, { tip: "Pad " + (l + 1) + ", " + noteName(36 + l) + ": " + name + ", a drum " + (k.src ? "synth" : "sampler") + (!k.src && missing(t, l) ? ". ITS SOUND IS MISSING, and a starter sound plays instead: load it again, or File > Find missing sounds" : "") + routed + ". Press to hear it and choose it",
       start: () => { lastPitch = 36 + l; send("w_padsel", t, l); trig = now; send("w_pad", t, 36 + l, 100); return 0; }, drag: () => {}, end: () => send("w_pad", t, 36 + l, 0) });
@@ -2676,7 +2729,7 @@ cv.addEventListener("pointerdown", (e) => {
     drag = { r: r.pan, p, v0: r.pan.start(), moved: false, cx: e.clientX, cy: e.clientY };
     return;
   }
-  if (e.button > 0) return;
+  if (e.button > 0 || (e.ctrlKey && MAC)) return;       // the other button: its list opens on the browser's own event for it, below
   const r = under(p, (r) => r.click || r.drag || r.dbl);
   if (!r) return;
   try { cv.setPointerCapture(e.pointerId); } catch {}
@@ -2703,6 +2756,15 @@ function release(cancelled) {                           // a click, a second cli
   if (r.end) r.end();
   keep();
 }
+const MAC = /Mac|iPhone|iPad/.test(navigator.platform || "");
+cv.addEventListener("contextmenu", (e) => {             // a right-click: the list of what can be done with the thing under it, if it has one
+  e.preventDefault();
+  if (!S || view !== "main" || edit) return;
+  mouse = at(e);
+  draw(now);
+  const r = under(mouse, (r) => r.menu || r.click || r.dbl);     // the thing on top there: something lying over a header keeps its list from opening through it
+  if (r && r.menu) { menu = null; r.menu(mouse); }
+});
 cv.addEventListener("pointerup", () => release(false));
 cv.addEventListener("pointercancel", () => release(true));
 cv.addEventListener("pointerleave", () => { if (!drag) mouse = { x: -1, y: -1 }; });

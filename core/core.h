@@ -422,6 +422,7 @@ int d_env(int t, int amp, float *lvl);                  /* the newest voice's en
                                                            1 decay and sustain, 2 release) and level, or -1 */
 float d_meter(int t);                                   /* FD_NT: the master */
 int d_voices(void);
+int d_pad_hits(int t, int slot);                        /* how many times that pad of a kit has been struck, counted round in a byte */
 /* samples. The file is read by the caller's thread, outside the lock; d_sample_swap takes the lock itself */
 int d_sample_load(int t, int slot, const char *path);
 void d_sample_builtin(int t, int slot, int which);

@@ -660,6 +660,11 @@ static void lp_render(int t, float *l, float *r, int n)
 }
 
 /* ------------------------------------------------------------------ the calls */
+/* How many times each pad of a kit has been struck, counted round in a byte: for a picture that lights a pad as it
+ * sounds, whatever played it (a sequencer, TUMBLE, another track's notes, the keys) */
+static uint8_t g_hits[FD_NT][16];
+int d_pad_hits(int t, int slot) { return g_hits[t & (FD_NT - 1)][slot & 15]; }
+
 void d_note_on(int t, int pitch, int vel, const fd_clip *c, int step, int slide)
 {
     const fd_track *tr = &P.t[t];
@@ -675,6 +680,7 @@ void d_note_on(int t, int pitch, int vel, const fd_clip *c, int step, int slide)
         }
     } else if (tr->type == TY_KIT) {
         const int slot = (pitch - 36) & 15, group = (int)(tr->slot[slot].strip[PS_CHOKE] + 0.5f);
+        g_hits[t][slot]++;
         if (group)                                      /* its choke group's other pads fall silent */
             smp_choke(t, group, slot), e_choke(t, group, slot);
         if (tr->slot[slot].src == SRC_DRUM) e_drum(t, slot, vel, c, step);

@@ -186,7 +186,7 @@ EXPORT const char *w_cmds(void)
 /* which sequencer plays a track: 0 STEP, 1 LANES (the page's third, TUMBLE, lives in its audio thread: the clips rest) */
 /* a clip's sixteen lanes, eight bytes each: its length, speed and direction as they play, whether each is its own
  * (bits 1, 2, 4), its playhead's step + 1 (0: not playing), what its pad holds (0 a sample, 1 a drum synth), and the
- * pitch its pad plays: a drum synth's own note, or a sample's tuning in semitones + 64 */
+ * pitch its pad plays: a drum synth's own note, or a sample's tuning in semitones + 64, and a count of its pad's strikes */
 static uint8_t g_lanes[FD_NLANE * 8];
 EXPORT uint8_t *w_lanes(int t, int c)
 {
@@ -201,7 +201,7 @@ EXPORT uint8_t *w_lanes(int t, int c)
         o[3] = (uint8_t)((q->len ? 1 : 0) | (q->speed ? 2 : 0) | (q->dir ? 4 : 0));
         o[4] = (uint8_t)(step < 0 || step > 254 ? 0 : step + 1), o[5] = k->slot[l].src;
         o[6] = k->slot[l].src == SRC_DRUM ? (uint8_t)(k->slot[l].d[DR_PITCH] + 0.5f) : (uint8_t)(64 + (int)floorf((k->slot[l].p[SM_TUNE] - 0.5f) * 48.0f + 0.5f));
-        o[7] = 0;
+        o[7] = (uint8_t)d_pad_hits(t, l);               /* how many times its pad has been struck: a page lights the pad when this moves */
     }
     return g_lanes;
 }
