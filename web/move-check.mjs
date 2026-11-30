@@ -500,6 +500,38 @@ ok("the audio thread's time on the server's jobs stays far inside a block, and n
     ok("a kit pad's own page is reached on the Move, and its send turned there reaches a page as that pad's routing", kit && there && moved && back && out && B.snaps === snaps && state().lateblk === lb,
       "track " + (t + 1) + (kit ? ", a kit" : ", NOT A KIT") + ", pad " + (pad + 1) + ": a press and the wheel reach the third page of its sound; knob 3 took the pad's send to return A from " + f0.toFixed(3) + " to " + f1.toFixed(3) + " and back to " + sendA().toFixed(3) + "; " + (B.deltas - d5) + " small changes, no whole project, no late transfer");
   }
+  // ---- Sampling Mode (docs/M0-AUDIT.md 43): on the audio track the checks above made of track 8, with the unit's own buttons: the howl's warning,
+  //      the mix recorded into a clip from a pad's press to another's, the recording stored by the Move itself. The input is never let through
+  {
+    const T8 = 7, CL = 6, pad = "note " + (68 + 2 * 8 + 2);            // clip 7: the third pad of the second row from the top
+    const clip7 = () => B.model.tracks[T8].clips.find((q) => q.i === CL), before = stored(), lb = state().lateblk, d6 = B.deltas, snaps6 = B.snaps;
+    press("cc 49 127", "cc 40 127", "cc 40 0", "cc 49 0");            // Shift + the fourth track button: the same row of the other bank, track 8
+    const on8 = await until(() => +state().trk === 8 && +state().type === 3, 4000);
+    press("cc 118 127", "cc 118 0");                    // Sampling
+    const inMode = await until(() => +state().samp === 1, 4000);
+    press("cc 3 127", "cc 3 0");                        // a press of the wheel, to hear the input: beside its own speaker the Move only warns
+    await sleep(500);
+    const warned = state().toast.startsWith("HOWL"), heard = +state().ain !== 0;
+    if (heard) press("cc 3 127", "cc 3 0");            // (a jack was in its way out, so it was let through: taken away again at once)
+    const quiet = await until(() => +state().ain === 0, 4000);
+    press("cc 14 1", "cc 14 1", "cc 14 1");             // the wheel: past the two sides to the mix
+    const mix = await until(() => +state().rfrom === 3, 4000);
+    press(pad + " 100", pad + " 0");                    // the pad: it records (at the next bar, if the clock runs)
+    const began = await until(() => +state().rst === 2, 6000);
+    await sleep(800);
+    press(pad + " 100", pad + " 0");                    // and again: it ends (at the coming bar, if the clock runs)
+    const ended = await until(() => +state().rst === 0 && clip7() && clip7().au, 9000);
+    await sleep(1500);
+    const q = clip7(), slot = q && q.au ? q.au[0] - 1 : -1, ref = slot >= 0 ? B.model.tracks[T8].sounds[slot] || "" : "", made = stored().filter((f) => !before.includes(f));
+    press("cc 118 127", "cc 118 0");                    // Sampling again: out
+    const left = await until(() => +state().samp === 0, 4000);
+    press("cc 49 127", "cc 43 127", "cc 43 0", "cc 49 0");            // and the first track again
+    const home = await until(() => +state().trk === 1, 4000);
+    ok("Sampling Mode on the Move records the mix into an audio track's clip with a pad, warns of a howl before the input is heard, and the Move stores the recording",
+      on8 && inMode && (warned || heard) && quiet && mix && began && ended && !!q && q.len >= 1 && ref.startsWith("proj:REC_") && made.length === 1 && left && home && B.snaps === snaps6 && state().lateblk === lb,
+      "track 8, an audio track; a press of the wheel " + (warned ? "warned (HOWL RISK) and let nothing through" : heard ? "let the input through, a jack being in the way out, and it was taken away at once" : "DID NOTHING") + "; the wheel chose the mix; a pad began a recording and a pad ended it: clip 7 is "
+      + (q ? q.len : 0) + " steps and plays " + ref + "; new in sounds/: " + made.join(", ") + "; " + (B.deltas - d6) + " small changes, no whole project; no late transfer; the longest block since it started: " + state().blk + " microseconds");
+  }
   // ---- the words are spoken (docs/M0-AUDIT.md 34): Schwung's speech program, started by Feverdream, asked and mixed in. A silent test stays silent
   const log = sh("cat /data/UserData/schwung/feverdream-host.log"), v0 = state(), speech0 = B.model.speech | 0;
   ok("the Move starts Schwung's speech program, and it answers with the player's own settings", +v0.voice === 1 && /voice: .*schwung-tts started/.test(log) && /voice: ready: /.test(log),

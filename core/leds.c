@@ -15,6 +15,17 @@ static uint8_t pad_led(int pad, int blink)
     int pitch, hs[16], nh, idx[FD_CHORD], n, i;
     if (C.ov)
         return C_OFF;
+    if (C.sampling) {                                   /* Sampling Mode: the left sixteen are the track's clips, pink: each can take a
+                                                           recording. The chosen one is white; the one being recorded into is red,
+                                                           pulsing while it waits for its bar. The right sixteen have no job */
+        const int sc = c_samp_clip(pad);
+        const fd_rec *q = rc_get();
+        if (sc < 0)
+            return C_OFF;
+        if (c_rec_busy() && q->t == t && q->c == sc)
+            return q->state == RC_WAIT ? (blink ? C_RED : C_DRED) : C_RED;
+        return sc == k->clip_sel ? C_WHITE : C_PINK;
+    }
     if (C.mode == MODE_SESSION) {
         const int tt = col, sc = C.scene_top + 3 - r;
         const fd_play *p = &Q.tr[tt];
@@ -71,7 +82,7 @@ static uint8_t step_led(int i, int blink, int fast)
     const int t = C.trk;
     const fd_clip *c = c_clip();
     (void)fast;
-    if (C.ov)
+    if (C.ov || C.sampling)
         return C_OFF;
     if (C.mode == MODE_SESSION) {
         const int tt = i / 2;
@@ -168,7 +179,8 @@ void leds_update(uint32_t now)
     led_send(1, CC_MODE, white(C.mode == MODE_SESSION || C.toggle.down));
     led_send(1, CC_BACK, (uint8_t)(C.ov || C.mixer || C.trig_view || C.pads_view || C.loop_latch || (C.mode == MODE_NOTE && C.indev[t]) ? 64 : 6));
     led_send(1, CC_CAPTURE, 0);
-    led_send(1, CC_SAMPLE, C_OFF);
+    /* Sampling: lit while its mode is up, red while a recording runs; dim on an audio track, where it has a job (R4) */
+    led_send(1, CC_SAMPLE, (uint8_t)(c_rec_busy() ? C_RED : C.sampling ? C_WHITE : P.t[t].type == TY_AUDIO ? C_DGREY : C_OFF));
     led_send(1, CC_MUTE, white(C.mute.down || P.t[t].mute));
     led_send(1, CC_COPY, white(C.copy.down || (C.cb_armed && blink)));
     led_send(1, CC_DELETE, white(C.del.down));

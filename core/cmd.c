@@ -196,7 +196,12 @@ static int rec_land(void)
         body = q->cap - lat;
     n = lat + (body > q->n ? body : q->n);
     n = n > q->cap ? q->cap : n;
-    mark(t, c);
+    {
+        const char *const was = g_name;                 /* (the Move's screen names what an undo undid) */
+        g_name = "RECORDING";
+        mark(t, c);
+        g_name = was;
+    }
     touch_clip(t, c), touch_track(t);
     m_pad_sample(&P.t[t].slot[q->slot]);
     d_sample_lend(t, q->slot, q->buf, n, q->name);

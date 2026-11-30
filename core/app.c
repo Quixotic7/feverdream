@@ -333,6 +333,28 @@ int fd_ui_step(uint32_t now_ms)
                 }
         }
     }
+    if (C.rec_ask) {                                    /* a recording asked for with the pads (core/ctl.c, Sampling Mode). Its memory,
+                                                           a minute of it, is taken and made silent here, outside the lock the sound
+                                                           is made under; only the command itself is given under it */
+        fd_cmd k;
+        fd_prep p;
+        fd_reply r;
+        int ok;
+        memset(&k, 0, sizeof k), memset(&r, 0, sizeof r);
+        k.op = FC_AUDIO_REC, k.flags = FD_CF_CONT, k.t = (int16_t)C.rec_t, k.c = (int16_t)C.rec_c, k.dv = -1, k.pad = -1, k.a = 1, k.b = C.rec_ask - 1;
+        fd_cmd_prepare(&k, 0, 0, &p);
+        pthread_mutex_lock(&g_mu);
+        ok = fd_cmd_apply2(&k, 0, 0, &p, &r);
+        C.rec_ask = 0;
+        c_rec_asked(ok, r.err);
+        pthread_mutex_unlock(&g_mu);
+        fd_cmd_finish(&p);
+    }
+    if (!g_save_else && fd_rec_waiting()) {             /* with no server beside it (the simulator), a recording that has ended is put away here */
+        pthread_mutex_lock(&g_mu);
+        fd_rec_settle();
+        pthread_mutex_unlock(&g_mu);
+    }
     if (C.load_all) {
         const int t = C.load_all - 1;
         C.load_all = 0;

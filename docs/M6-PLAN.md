@@ -94,6 +94,24 @@ The gestures are `DESIGN.md` section 6's; these are the decisions under them.
 - **Not built:** a swap of what a pad holds cannot be undone, on the Move or in a page. The engine keeps no
   step of undo for a pad's device; a sample swapped away is put back by loading it again.
 
+### Stage 6, as built (1 December 2026; `docs/M0-AUDIT.md` 43)
+
+- **Sampling Mode** is on an audio track only: the engine records into an audio track's clip and nowhere else.
+  On any other track the button says so and does nothing.
+- **In it** the left sixteen pads are the track's sixteen clips, the first at the top left, pink; the chosen one
+  white; the one being recorded into red. A pad records into its clip; any pad ends it; a pad held past the
+  hold window ends it when let go. The wheel chooses what is recorded: the input, its left, its right, the mix.
+  Delete + a pad drops a recording. Sampling or Back leaves, ending a recording and keeping it. The steps, the
+  knobs and the right sixteen pads have no job there and are dark.
+- **The input heard:** a press of the wheel lets the input into the track, or takes it away. With the Move's
+  own speaker playing and no line known to be plugged in, the first press only warns (`HOWL RISK`), and a
+  second within four seconds does it.
+- **An audio track outside the mode:** its steps and its pads have no job and are dark. Its sound, LOOP, has a
+  front item as the sampler has: the sound the chosen clip plays. A press opens the browser, and the sound
+  chosen goes into that clip.
+- **Not built, of `DESIGN.md` 10:** a kit pad or a sampler taking a recording; gain; a threshold; a set number
+  of bars; Grab; Bounce; the trim card; a single track or a send as what is recorded.
+
 ## Four things DESIGN.md does not settle
 
 **1. Where the returns' and master's effects are reached** (8.3 calls it open).

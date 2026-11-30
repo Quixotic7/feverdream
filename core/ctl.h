@@ -70,6 +70,12 @@ typedef struct {
     uint32_t t_page_click, t_pad_click, t_trk_click, t_step_click;
     int leave, edit_open;
     int load_all;                       /* asked of app.c, which may touch files: a track's sounds read again; one more than the track */
+    /* Sampling Mode (docs/DESIGN.md 10, docs/M0-AUDIT.md 43) */
+    int sampling, rec_src;              /* the layer is up; what it records from, RS_* */
+    int rec_ask, rec_t, rec_c;          /* asked of app.c, which may take the time: a recording begun. One more than its source; the track and the clip */
+    int rec_seen, rec_wt, rec_wc, rec_au;       /* a recording seen under way: where, and what its clip played before */
+    int rec_pad;                        /* the pad that began the recording, while it is still down; -1 */
+    uint32_t rec_pad_t, howl_until;     /* when that pad went down; until when a second press lets the input be heard beside the speaker */
     char browse[NBROWSE][160];
     int nbrowse;
     uint32_t tap[4];
@@ -84,6 +90,10 @@ int c_shift(void);
 int c_target(int enc, fd_target *o);            /* what encoder enc does now; 0: nothing, it is dark */
 int c_held_steps(int out[16]);                  /* the steps held down, as steps of the clip */
 int c_loop_mode(void);
+extern const char *const REC_NAME[RS_N];        /* what a recording is made from, for the name line */
+int c_samp_clip(int pad);                       /* Sampling Mode: the clip a pad records into; -1: a pad with no job */
+int c_rec_busy(void);                           /* a recording is waiting for its bar, under way, or ending at the coming bar */
+void c_rec_asked(int ok, const char *err);      /* app.c: the recording asked for was begun, or refused in those words */
 int c_pad_page(int t);                          /* is the page shown the chosen kit pad's own, PAD? */
 const char *c_pad_name(int t, int pad);         /* what a kit's pad holds, by name: its sample, or its drum synth's sound */
 int c_chain(int t, int out[NCHAIN]);            /* the belt's boxes in the order the sound passes them: DV_*, and DV_ADD; how many */

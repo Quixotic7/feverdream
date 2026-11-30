@@ -2912,3 +2912,83 @@ first check that watches for them began, as at each start; the longest block was
 unit was put back as it was: its project byte for byte, the test's sounds and devices taken away by name, its
 own software running, Schwung's three files unchanged. **Not checked: by ear or by hand on the unit, and what
 the two new pictures look like on its screen.**
+
+## 43. M6, sixth part: sound in, on the Move (1 December 2026)
+
+Stage 6 of `docs/M6-PLAN.md`. The engine has recorded sound since section 29 and let the input into a track
+since section 31, both from a page. The Move's own buttons did neither, and on an audio track a step wrote a
+note that nothing played.
+
+![An audio track, and Sampling Mode](img/m6-sampling.png)
+
+**What the engine has decides what the mode is.** `DESIGN.md` 10 has every kind of track take a sample. The
+engine records into an audio track's clip and nowhere else (section 29), so Sampling Mode is an audio track's.
+On any other track the button says `AUDIO` / `TRACK ONLY`, with the sentence, and does nothing. A kit pad or a
+sampler taking a recording is engine work first.
+
+**Sampling Mode** (the Sampling button). A layer in the sense of R3: it takes the pads, the steps and the eight
+knobs, and what has no job in it is dark and dead.
+
+- The left sixteen pads are the track's sixteen clips, the first at the top left as Session Mode has its
+  scenes. Pink: it can take a recording. White: the chosen clip. Red: the clip being recorded into, pulsing
+  while it waits for its bar.
+- A press on a pad chooses its clip and records into it (`AUDIO_REC`): at once while the clock stands, from the
+  next bar while it runs. Any pad ends it, at once or at the coming bar. A pad held past the hold window ends
+  it when let go (`DESIGN.md` 1.1). Delete + a pad drops it, and nothing of it is kept.
+- The wheel chooses what is recorded: the input with both sides as one, its left, its right, or the mix. Not
+  while a recording runs.
+- Sampling again, Back, the mode button, or another track that is no audio track leaves the mode. A recording
+  under way is ended and kept, not dropped.
+- When a recording is over the screen says `RECORDED` and how long, in bars or steps, and the sentence is
+  spoken, whoever began it: a page's recording is told on the unit as well. Undo is named for it:
+  `UNDO RECORDING`.
+- The screen is a tape recorder: two reels that turn while a recording runs, the sixteen clips as the pads lie
+  (one that holds sound solid, the chosen one framed, the one being recorded into blinking), a speaker while
+  the track hears the input, the level of what would be recorded, and in the name line what it is recorded
+  from, `WAIT`, or the seconds recorded.
+
+**The input heard, and the howl.** A press of the wheel in the mode lets the input into the track before its
+effects (`ROUTE`, section 31), or takes it away; the side is the one chosen to record. The Move has a speaker
+beside a microphone. Where the surface (or Schwung's note of it) says the Move's own speaker is playing, and a
+line is not known to be plugged into the way in, the first press only warns, `HOWL RISK` / `PRESS AGAIN`, with
+the sentence spoken, and nothing changes; a second press within four seconds does it. It warns and does not
+refuse, for section 32's reason: what is plugged in may be more than the surface has said. Where the way out
+is not known at all there is no warning.
+
+**The recording's memory is not taken under the sound's lock.** Beginning a recording takes a minute of memory
+and makes it silent: ten megabytes written. The Move's controls give their commands under the lock the sound
+is made under (section 33), where that would hold up blocks. So the pad only asks; the control thread takes
+and clears the memory after it has let the lock go, and gives the command under the lock afterwards
+(`core/app.c`). In the simulator, which has no server beside it, the same step puts a finished recording away.
+
+**An audio track outside the mode.** It has no notes: its steps and its pads are dark and dead, and its screen
+has no row of steps. Its sound on the belt is LOOP, which gains a front item as the sampler has: the sound the
+chosen clip plays, as its waveform and its name, or `NO SOUND`. A press there opens the browser. The sound
+chosen goes into a place of the track's sixteen that no clip plays, as a recording does, and the chosen clip
+plays it (`PAD_FILE`, then `AUDIO_CLIP`); Undo gives the clip back what it played, `UNDO CLIP SOUND`.
+
+**Tradeoffs taken**
+
+- *An audio track only*, as above.
+- *Not built, of `DESIGN.md` 10:* gain, a threshold, a set number of bars, Grab (Shift + Sampling says
+  `GRAB` / `NOT YET`), Bounce, the trim card, a single track or a send as what is recorded. Each wants something
+  of the engine first.
+- *The input's lateness on the Move is still taken as nothing* (section 29): a recording of the input made
+  against the metronome sits late by a figure nobody has measured.
+- *The warning needs the surface's word.* With the way out not known there is none; with it known wrongly the
+  warning is wrong the same way.
+- *An audio track's belt still has SEQ on it*, with a step sequencer's pages, though it has no steps. The clip's
+  page there (its length, its speed) is an audio clip's too, so it was left; the TRIG page has no job.
+- *A hold-to-record with the clock running ends at the coming bar*, not at the release, as every recording
+  under the clock does.
+
+**Checked on the desk**
+
+- `tests/sampling.txt`, 66 expectations: the refusal on a synth track; an audio track's dark steps and pads; the
+  front item, the browser, a sound into the clip and its undo; the mode's lights (pink, white, red, the
+  button); the wheel's four choices; the warning, the second press, and no warning with a jack in; a recording
+  begun and ended with the clock standing (8 steps for a second at 120), one held and let go, one dropped, one
+  from a bar to a bar with its clip playing on, one ended by Back and kept; `UNDO RECORDING`.
+- `make check`: 358 ok, the recordings of the seven scenes unchanged. The Move's package builds.
+- `web/move-check.mjs` gains a check, its 58th. **Not checked: on the unit.** Nothing here has been heard, and
+  no real input has been recorded with the Move's own buttons.

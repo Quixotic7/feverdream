@@ -180,7 +180,7 @@ static void icons8(gfx *s, int y0, int rh)
 static void page_name(gfx *s, const char *text, int y)
 {
     char b[11];
-    snprintf(b, sizeof b, "%s", text);
+    snprintf(b, sizeof b, "%.10s", text);
     g_text(s, 1, y, b, 1, 2);
 }
 /* a page's name. A kit pad's own page says which pad it is, since its eight knobs are that pad's and no other's */
@@ -913,18 +913,78 @@ static int draw_scene(gfx *s, const fd_dev *d, const fd_page *pg)
     return 0;
 }
 
-static void draw_front(gfx *s)                          /* the sampler's front item: its sample */
+static void draw_front(gfx *s)                          /* the sampler's front item: its sample. An audio track's: the sound its chosen clip plays */
 {
-    const int t = C.trk, slot = P.t[t].type == TY_KIT ? P.t[t].pad_sel & 15 : 0;
+    const int t = C.trk, audio = P.t[t].type == TY_AUDIO, slot = audio ? c_clip()->au - 1 : P.t[t].type == TY_KIT ? P.t[t].pad_sel & 15 : 0;
     const fd_dev *d = c_dev(t);
     int i;
     marks(s, d->npage, -1, 1, 1, 0);
+    if (slot < 0) {                                     /* a clip that plays nothing yet: a flat line, and the words for it */
+        g_hl(s, 2, 25, 124, 1);
+        page_name(s, "NO SOUND", IN_Y);
+        corner(s);
+        return;
+    }
     for (i = 0; i < 124; i++) {
         const int h = (int)(d_sample_peak(t, slot, i, 124) * 18);
         g_vl(s, 2 + i, 25 - h, h * 2 + 1, 1);
     }
     page_name(s, d_sample_name(t, slot), IN_Y);
     corner(s);
+}
+
+/* Sampling Mode (10): a tape recorder. Its two reels turn while a recording runs. Beside them the track's sixteen
+ * clips as the pads lie: one that holds sound is solid, the chosen one has a frame round it, the one being recorded
+ * into (or waiting for its bar to be) blinks. A speaker stands at the right while the track hears the input. Under them the level of what would be
+ * recorded, and in the name line what it is recorded from, or how far a recording has got */
+static void reel(gfx *s, int cx, int cy, int r, float ph)
+{
+    int i, a;
+    for (a = 0; a < 64; a++) {                          /* its rim */
+        const float w = (float)a * 6.2831853f / 64.0f;
+        g_set(s, cx + (int)lroundf(cosf(w) * (float)r), cy + (int)lroundf(sinf(w) * (float)r), 1);
+    }
+    for (i = 0; i < 3; i++) {                           /* three spokes, which is what is seen to turn */
+        const float w = ph * 6.2831853f + (float)i * 2.0943951f;
+        g_line(s, cx, cy, cx + (int)lroundf(cosf(w) * (float)(r - 2)), cy + (int)lroundf(sinf(w) * (float)(r - 2)), 1);
+    }
+    g_fill(s, cx - 1, cy - 1, 3, 3, 1);
+}
+static void draw_sampling(gfx *s)
+{
+    const int t = C.trk, blink = (int)((C.now / 250u) & 1u);
+    const fd_rec *q = rc_get();
+    const int busy = c_rec_busy(), mine = busy && q->t == t, turning = q->state == RC_ON || q->state == RC_END;
+    const float ph = turning ? (float)(C.now % 1500u) / 1500.0f : 0.08f;
+    const float lv = C.rec_src == RS_MIX ? d_meter(FD_NT) : rc_in_peak();
+    char b[16];
+    int i;
+    reel(s, 14, 16, 12, ph), reel(s, 44, 16, 12, ph + 0.17f);
+    g_hl(s, 14, 3, 31, 1);                              /* the tape between them */
+    for (i = 0; i < FD_NC; i++) {
+        const int x = 64 + (i % 4) * 9, y = 2 + (i / 4) * 7, has = P.t[t].clip[i].au != 0;
+        if (mine && q->c == i) {
+            if (blink) g_fill(s, x, y, 7, 5, 1);
+            else g_rect(s, x, y, 7, 5, 1);
+        } else if (has) g_fill(s, x, y, 7, 5, 1);
+        else g_rect(s, x, y, 7, 5, 1);
+        if (i == P.t[t].clip_sel && !(mine && q->c == i))
+            g_rect(s, x - 1, y - 1, 9, 7, 1);
+    }
+    if (P.t[t].ain) {                                   /* the track hears the input: a speaker, sounding */
+        g_fill(s, 106, 11, 4, 8, 1);
+        g_line(s, 110, 11, 115, 6, 1), g_line(s, 110, 18, 115, 23, 1), g_vl(s, 115, 6, 18, 1);
+        g_vl(s, 119, 10, 10, 1), g_vl(s, 123, 7, 16, 1);
+    }
+    g_rect(s, 1, 34, 126, 8, 1);                        /* the level of what would be recorded */
+    g_fill(s, 3, 36, (int)((lv > 1 ? 1 : lv < 0 ? 0 : lv) * 122), 4, 1);
+    if (!busy)
+        snprintf(b, sizeof b, "%s", REC_NAME[C.rec_src % RS_N]);
+    else if (q->state == RC_WAIT)
+        snprintf(b, sizeof b, "WAIT");
+    else
+        snprintf(b, sizeof b, "REC %d.%d", q->n / FD_SR, (q->n * 10 / FD_SR) % 10);
+    page_name(s, b, IN_Y);
 }
 
 /* TUMBLE (7.6): the polygon as it turns, and the notes in it. One that has just struck a wall is drawn larger. With
@@ -1006,7 +1066,7 @@ static void draw_note(gfx *s)
         corner(s);
         return;
     }
-    if (!c_tumbling(t))                                 /* (under TUMBLE the steps have no job: none are drawn) */
+    if (!c_tumbling(t) && P.t[t].type != TY_AUDIO)      /* (under TUMBLE, and on an audio track, the steps have no job: none are drawn) */
         steps_row(s, 53);
     corner(s);
 }
@@ -1083,6 +1143,11 @@ void ui_draw(gfx *s, uint32_t now)
         touch_bar(s, C.pop_v, -1, -1);
         return;
     }
+    if (C.sampling) {                                   /* Sampling Mode has the screen (under a message and the volume's card) */
+        draw_sampling(s);
+        corner(s);
+        return;
+    }
     if (C.pop == POP_LOOP || (C.mode == MODE_NOTE && (C.loop_latch || (C.loop.down && C.loop.held && !Q.fill)))) {
         draw_loop(s);
         corner(s);
@@ -1126,6 +1191,16 @@ void ui_words(char *out, int cap)
         snprintf(out, (size_t)cap, "%s, %s", c_ov_title(), b);
         return;
     }
+    if (C.sampling) {
+        static const char *const FROM[RS_N] = { "the input", "the input's left side", "the input's right side", "the mix" };
+        const fd_rec *q = rc_get();
+        if (c_rec_busy())
+            snprintf(out, (size_t)cap, "Sampling. Recording %s into clip %d. Press a pad to end it", FROM[q->src % RS_N], q->c + 1);
+        else
+            snprintf(out, (size_t)cap, "Sampling, %s%s. Track %d, %s, clip %d. Press a pad to record into its clip", FROM[C.rec_src % RS_N],
+                     k->ain ? ", heard through the track" : "", t + 1, k->name, k->clip_sel + 1);
+        return;
+    }
     if ((C.mode == MODE_SESSION || C.mixer) && (C.spg == SP_RA || C.spg == SP_RB)) {
         snprintf(out, (size_t)cap, "Return %c, %s", 'A' + C.spg - SP_RA, dev_fx(DV_DELAY + P.ret[C.spg - SP_RA] % 3)->say);
         return;
@@ -1163,6 +1238,8 @@ void ui_words(char *out, int cap)
     }
     if (!C.indev[t])
         snprintf(out, (size_t)cap, "Track %d, %s, %s. %s%s", t + 1, k->name, FD_TYPE_NAME[k->type], d->say, c_dev_off(t, C.dev[t]) ? ", off" : "");
+    else if (C.page[t][C.dev[t]] < 0 && k->type == TY_AUDIO)
+        snprintf(out, (size_t)cap, "%s, clip %d's sound, %s. Press to choose one", d->say, k->clip_sel + 1, c_clip()->au ? d_sample_name(t, c_clip()->au - 1) : "none");
     else if (C.page[t][C.dev[t]] < 0)
         snprintf(out, (size_t)cap, "%s, sample, %s", d->say, d_sample_name(t, k->type == TY_KIT ? k->pad_sel & 15 : 0));
     else if (c_pad_page(t))

@@ -99,7 +99,16 @@ static const fd_dev *kit_dev(int t)
     }
     return &dev[drum];
 }
-static const fd_dev *sound_dev(int t) { return P.t[t].type == TY_KIT ? kit_dev(t) : dev_of(t, DV_SOUND); }
+/* An audio track's sound as the wheel finds it: LOOP, with a front item as the sampler has, which is the sound the
+ * chosen clip plays. A press there opens the browser, and the sound chosen goes into that clip */
+static const fd_dev *loop_dev(int t)
+{
+    static fd_dev dev;
+    if (!dev.name)
+        dev = *dev_of(t, DV_SOUND), dev.front = 1;
+    return &dev;
+}
+static const fd_dev *sound_dev(int t) { return P.t[t].type == TY_KIT ? kit_dev(t) : P.t[t].type == TY_AUDIO ? loop_dev(t) : dev_of(t, DV_SOUND); }
 int c_pad_page(int t) { return P.t[t].type == TY_KIT && C.dev[t] == DV_SOUND && C.indev[t] && !C.trig_view && !C.pads_view && C.page[t][DV_SOUND] >= kit_dev(t)->npage - 1; }
 const char *c_pad_name(int t, int pad)
 {
@@ -111,6 +120,8 @@ const fd_dev *c_dev(int t) { return C.dev[t] == DV_ADD ? &ADD_DEV : C.dev[t] == 
 int c_step_dead(int t, const fd_clip *c, int s)
 {
     const int own = laning(t) ? c->lane[P.t[t].pad_sel & (FD_NLANE - 1)].len : 0;
+    if (P.t[t].type == TY_AUDIO)                        /* an audio track's clips are sound: it has no steps */
+        return 1;
     return c_tumbling(t) || m_dead(c, s) || (own && s >= own);
 }
 int c_dev_off(int t, int dv)
@@ -310,7 +321,7 @@ int c_target(int i, fd_target *o)
 {
     const int t = C.trk;
     const fd_page *pg;
-    if (i < 0 || i > 7 || C.ov)
+    if (i < 0 || i > 7 || C.ov || C.sampling)           /* (Sampling Mode takes the eight knobs and has no job for them: R3) */
         return 0;
     if (C.mode == MODE_SESSION || C.mixer) {
         if (C.spg == SP_CLIP)                           /* the clips: the knobs have no job */
@@ -540,6 +551,8 @@ int c_pad_pitch(int t, int pad)
     const fd_track *k = &P.t[t];
     const int r = pad / 8, c = pad % 8;
     int p;
+    if (k->type == TY_AUDIO)                            /* .. and no notes: its pads have no job until Sampling Mode gives them one */
+        return -1;
     if (k->type == TY_KIT)
         return c < 4 ? 36 + r * 4 + c : 36 + (k->pad_sel & 15);
     switch (k->layout) {
@@ -843,6 +856,31 @@ static void ov_press(void)
         char path[160], b[20];
         if (C.ov_sel < FD_NBUILTIN) snprintf(path, sizeof path, "builtin:%d", C.ov_sel);
         else snprintf(path, sizeof path, "%s", C.browse[C.ov_sel - FD_NBUILTIN]);
+        if (t->type == TY_AUDIO) {                      /* into a place of the track's sixteen that no clip plays, as a recording
+                                                           goes; then the chosen clip plays it. Undo gives the clip back what it played */
+            int used = 0, place = -1, i;
+            c_ov_item(C.ov_sel, b, sizeof b);
+            for (i = 0; i < FD_NC; i++)
+                if (t->clip[i].au)
+                    used |= 1 << (t->clip[i].au - 1);
+            for (i = 0; i < 16 && place < 0; i++)
+                if (!(used >> i & 1))
+                    place = i;
+            C.ov = OV_NONE;
+            if (place < 0) {
+                toast("NOT DONE", "");
+                say("Every sound of that track is played by a clip: empty one first");
+                return;
+            }
+            if (!cmdq(FC_PAD_FILE, C.trk, -1, -1, place, 0, 0, 0, path, (int)strlen(path))) {
+                refused();
+                return;
+            }
+            keep("CLIP SOUND");
+            if (clip(FC_AUDIO_CLIP, 0, place, 0, 0))
+                msg("LOADED", b);
+            return;
+        }
         if (cmdq(FC_PAD_FILE, C.trk, -1, -1, t->type == TY_KIT ? t->pad_sel & 15 : 0, 0, 0, 0, path, (int)strlen(path))) {
             c_ov_item(C.ov_sel, b, sizeof b);
             msg("LOADED", b);
@@ -1381,6 +1419,161 @@ static void session_track_btn(int row)
 }
 
 /* ------------------------------------------------------------------ encoders, Volume, the wheel */
+/* ------------------------------------------------------------------ Sampling Mode (10; docs/M0-AUDIT.md 43) */
+/* A layer over an audio track (R3: it takes the pads, the steps and the knobs, and what has no job is dark and dead).
+ * The left sixteen pads are the track's sixteen clips, the first at the top left as Session Mode has its scenes: a
+ * press records into that clip, and any pad ends it; a pad held past the hold window ends it when let go (1.1). The
+ * wheel chooses what is recorded. A press of it lets the input be heard through the track, or stops that. Sampling or
+ * Back leaves, ending a recording under way and keeping it. Delete + a pad drops one, and nothing of it is kept.
+ * The engine records into an audio track's clip and nowhere else, so that is all this mode does yet. */
+const char *const REC_NAME[RS_N] = { "INPUT", "LEFT", "RIGHT", "THE MIX" };
+static const char *const REC_SAY[RS_N] = { "the input", "the input's left side", "the input's right side", "the mix" };
+int c_rec_busy(void) { const int st = rc_get()->state; return st == RC_WAIT || st == RC_ON || st == RC_END; }
+int c_samp_clip(int pad) { return pad % 8 < 4 ? (3 - pad / 8) * 4 + pad % 8 : -1; }
+
+static void rec_end(void)
+{
+    const fd_rec *q = rc_get();
+    const int waiting = q->state == RC_WAIT;
+    if (cmd(FC_AUDIO_REC, q->t, q->c, 0, 0, 0, 0))
+        say(waiting ? "Not recording after all" : Q.playing ? "The recording ends at the coming bar" : "The recording has ended");
+}
+static void sampling_leave(void)
+{
+    if (c_rec_busy())
+        rec_end();
+    C.sampling = 0, C.rec_pad = -1, C.howl_until = 0;
+    say_view();
+}
+static void sampling_toggle(void)
+{
+    if (C.sampling) {
+        sampling_leave();
+        return;
+    }
+    if (T()->type != TY_AUDIO) {
+        toast("AUDIO", "TRACK ONLY");
+        say("Sound is recorded into an audio track's clip. Track %d is not an audio track", C.trk + 1);
+        return;
+    }
+    C.ov = OV_NONE, C.mixer = 0, C.trig_view = 0, C.pads_view = 0, C.loop_latch = 0, C.mode = MODE_NOTE;
+    memset(C.step, 0, sizeof C.step);
+    C.sampling = 1, C.rec_pad = -1, C.howl_until = 0;
+    C.toast_until = 0, C.pop = POP_NONE;                /* (its screen is not hidden behind the last thing's message) */
+    say_view();
+}
+/* app.c has begun the recording a pad asked for, or the engine refused it */
+void c_rec_asked(int ok, const char *err)
+{
+    if (!ok) {
+        C.rec_pad = -1;
+        toast("NOT DONE", "");
+        say("%s", err && err[0] ? err : "The recording could not be begun");
+        return;
+    }
+    say(Q.playing ? "Recording %s into clip %d from the next bar" : "Recording %s into clip %d", REC_SAY[C.rec_src % RS_N], C.rec_c + 1);
+}
+static void sampling_pad(int pad)
+{
+    const int c = c_samp_clip(pad);
+    const fd_rec *q = rc_get();
+    if (C.del.down) {                                   /* Delete + a pad: the recording under way is dropped */
+        if (c_rec_busy() && cmd(FC_AUDIO_REC, q->t, q->c, 2, 0, 0, 0)) {
+            C.rec_seen = 0;
+            msg("RECORDING", "DROPPED");
+        }
+        return;
+    }
+    if (c_rec_busy()) {                                 /* any pad ends it */
+        rec_end();
+        return;
+    }
+    if (c < 0 || C.rec_ask)
+        return;
+    if (q->state != RC_IDLE) {
+        toast("WAIT", "");
+        say("The last recording is still being put away");
+        return;
+    }
+    cmd(FC_LAUNCH, C.trk, c, 4, 0, 0, 0);               /* the clip is chosen, and nothing launched */
+    C.rec_ask = 1 + C.rec_src, C.rec_t = C.trk, C.rec_c = c, C.rec_pad = pad, C.rec_pad_t = C.now;
+}
+static void sampling_pad_up(int pad)
+{
+    if (pad != C.rec_pad)
+        return;
+    C.rec_pad = -1;
+    if (C.now - C.rec_pad_t >= FD_HOLD_MS && c_rec_busy())      /* held past the window: it ends when let go */
+        rec_end();
+}
+static int rec_side(void) { return C.rec_src == RS_LEFT ? 1 : C.rec_src == RS_RIGHT ? 2 : 0; }
+static void sampling_turn(int d)
+{
+    const int was = C.rec_src;
+    if (c_rec_busy()) {
+        say("A recording is under way: what it is made from stays");
+        return;
+    }
+    C.rec_src = clampi(C.rec_src + d, 0, RS_N - 1);
+    if (was == C.rec_src)
+        return;
+    C.howl_until = 0;
+    if (T()->ain && C.rec_src != RS_MIX)                /* the track hears the input: it hears the side now chosen */
+        cmd(FC_ROUTE, -1, -1, PT_AUDIO_IN, 4 * C.trk + PT_AU_IN, 1, (float)rec_side());
+    say("Record from %s", REC_SAY[C.rec_src]);
+}
+/* The input heard through the track. A speaker beside a microphone howls: where the Move's own speaker is playing and
+ * a line is not known to be plugged in, the first press only warns, and a second within four seconds does it. It
+ * warns and does not refuse: what is plugged in may be more than the surface has said (docs/M0-AUDIT.md 32) */
+static void sampling_hear(void)
+{
+    const int t = C.trk;
+    if (T()->ain) {
+        if (cmd(FC_ROUTE, -1, -1, PT_AUDIO_IN, 4 * t + PT_AU_IN, 0, 0))
+            msg("INPUT", "NOT HEARD");
+        return;
+    }
+    if (C.rec_src == RS_MIX) {
+        toast("THE MIX", "IS HEARD");
+        say("The mix is heard already. Choose the input with the wheel to hear it through this track");
+        return;
+    }
+    if (rc_jack(0) == 0 && rc_jack(1) != 1 && C.now >= C.howl_until) {
+        C.howl_until = C.now + 4000u;
+        toast("HOWL RISK", "PRESS AGAIN");
+        say("The Move's own speaker is playing beside its microphone, and hearing the input can howl. Turn the volume down or plug headphones in. Press again to hear it anyway");
+        return;
+    }
+    C.howl_until = 0;
+    if (cmd(FC_ROUTE, -1, -1, PT_AUDIO_IN, 4 * t + PT_AU_IN, 1, (float)rec_side()))
+        msg("INPUT", "HEARD");
+}
+/* a recording seen under way, by whoever began it: when it is over, what came of it is shown and said */
+static void rec_watch(void)
+{
+    const fd_rec *q = rc_get();
+    const fd_clip *cl;
+    char b[20];
+    if (c_rec_busy()) {
+        if (!C.rec_seen)
+            C.rec_seen = 1, C.rec_wt = q->t & (FD_NT - 1), C.rec_wc = q->c & (FD_NC - 1), C.rec_au = P.t[C.rec_wt].clip[C.rec_wc].au;
+        return;
+    }
+    if (!C.rec_seen)
+        return;
+    C.rec_seen = 0;
+    cl = &P.t[C.rec_wt].clip[C.rec_wc];
+    if (!cl->au || cl->au == C.rec_au) {
+        msg("NOTHING", "RECORDED");
+        return;
+    }
+    if (cl->len % 16 == 0) snprintf(b, sizeof b, "%d BAR%s", cl->len / 16, cl->len == 16 ? "" : "S");
+    else snprintf(b, sizeof b, "%d STEP%s", cl->len, cl->len == 1 ? "" : "S");
+    toast("RECORDED", b);
+    if (cl->len % 16 == 0) say("Recorded %d bar%s into clip %d of track %d", cl->len / 16, cl->len == 16 ? "" : "s", C.rec_wc + 1, C.rec_wt + 1);
+    else say("Recorded %d step%s into clip %d of track %d", cl->len, cl->len == 1 ? "" : "s", C.rec_wc + 1, C.rec_wt + 1);
+}
+
 static float step_value(const fd_param *p, float cur, int d, int i)
 {
     const int fine = c_shift();
@@ -1498,6 +1691,10 @@ static void wheel_turn(int d)
         ;
     if (i == 9 && C.pop != POP_LOOP)                    /* nor behind the card of a knob the hand has left */
         C.pop = POP_NONE;
+    if (C.sampling && !C.ov) {
+        sampling_turn(d);
+        return;
+    }
     if (C.ov == OV_TEMPO) {
         cmd(FC_TEMPO, -1, -1, 0, 0, 0, clampf(P.bpm + (float)d * (C.shift.down ? 0.1f : 1.0f), 40, 240));
         say("Tempo: %.1f", (double)P.bpm);
@@ -1612,6 +1809,10 @@ static void wheel_press(void)
         ov_press();
         return;
     }
+    if (C.sampling) {
+        sampling_hear();
+        return;
+    }
     if (c_held_steps(0)) {                              /* a step held: the encoders go to TRIG, and back (7.2) */
         use_held();
         if (!C.trig_view) {
@@ -1675,6 +1876,7 @@ static void back_click(void)
 {
     const int t = C.trk;
     if (C.ov) C.ov = OV_NONE;
+    else if (C.sampling) { sampling_leave(); return; }
     else if (C.mixer) C.mixer = 0;
     else if (C.trig_view) C.trig_view = 0;
     else if (C.pads_view) C.pads_view = 0;
@@ -1690,6 +1892,8 @@ static void home(void)
 {
     C.ov = OV_NONE, C.mixer = 0, C.trig_view = 0, C.pads_view = 0, C.loop_latch = 0;
     C.indev[C.trk] = 0;
+    if (C.sampling)
+        sampling_leave();
     marks_clear();
     say_view();
 }
@@ -1938,6 +2142,11 @@ static void on_cc(int cc, int v)
             press(&C.toggle);
         else {
             if (C.toggle.down && !C.toggle.used && !C.toggle.held) {    /* a quick click: the mode, at its release */
+                if (C.sampling) {                       /* out of Sampling Mode first, its recording ended and kept */
+                    if (c_rec_busy())
+                        rec_end();
+                    C.sampling = 0, C.rec_pad = -1;
+                }
                 C.mode = C.mode == MODE_NOTE ? MODE_SESSION : MODE_NOTE;
                 C.ov = OV_NONE, C.mixer = 0, C.trig_view = 0, C.pads_view = 0, C.loop_latch = 0;
                 memset(C.step, 0, sizeof C.step);
@@ -2050,6 +2259,15 @@ static void on_cc(int cc, int v)
         } else
             C.del.down = 0, C.cb_cut = 0;
         break;
+    case CC_SAMPLE:
+        if (!down)
+            break;
+        if (c_shift()) {                                /* Shift + Sampling is Grab (10), which the engine has not got */
+            toast("GRAB", "NOT YET");
+            say("Grab is not built yet");
+        } else
+            sampling_toggle();
+        break;
     case CC_PLUS: if (down) plus_minus(1); break;
     case CC_MINUS: if (down) plus_minus(-1); break;
     case CC_LEFT: if (down) arrows(-1); break;
@@ -2065,12 +2283,17 @@ static void on_note(int n, int vel)
     if (C.shift.down)
         C.shift.used = 1;
     if (n >= N_PAD0 && n < N_PAD0 + 32) {
-        if (vel) pad_down(n - N_PAD0, vel);
+        if (C.sampling && !C.ov) {
+            if (vel) sampling_pad(n - N_PAD0);
+            else sampling_pad_up(n - N_PAD0);
+        } else if (vel) pad_down(n - N_PAD0, vel);
         else pad_up(n - N_PAD0);
         return;
     }
     if (n >= N_STEP0 && n < N_STEP0 + 16) {
         const int i = n - N_STEP0;
+        if (C.sampling && !C.ov)                        /* the steps have no job there */
+            return;
         if (C.ov && C.ov != OV_TEMPO)
             return;
         if (vel && c_shift()) { shift_step(i); return; }
@@ -2141,6 +2364,9 @@ void c_tick(uint32_t now)
     C.now = now;
     g_keep = 0;
     chain_fix();
+    rec_watch();
+    if (C.sampling && T()->type != TY_AUDIO)            /* the track chosen now is no audio track, or a page made this one something else */
+        sampling_leave();
     for (i = 0; i < 16; i++) {
         btn *b = &C.step[i];
         any |= b->down;
@@ -2218,6 +2444,7 @@ void c_init(void)
     for (t = 0; t < FD_NT; t++)
         C.dev[t] = DV_SOUND;
     C.load_all = -1;
+    C.rec_pad = -1;
 }
 
 void c_describe(char *out, int cap)
@@ -2226,13 +2453,13 @@ void c_describe(char *out, int cap)
     snprintf(out, (size_t)cap,
              "mode=%s trk=%d bank=%d dev=%d in=%d page=%d spage=%d play=%d rec=%d step=%d clip=%d pclip=%d loop=%d "
              "ov=%d mixer=%d trig=%d shift=%d nn=%d nl=%d la=%d len=%d pages=%d speed=%d feel=%d bpm=%.1f voices=%d "
-             "type=%d oct=%d speech=%d fx=%d off=%d pad=%d src=%d strip=%d/%d/%d/%d toast=%s/%s",
+             "type=%d oct=%d speech=%d fx=%d off=%d pad=%d src=%d strip=%d/%d/%d/%d samp=%d rst=%d rfrom=%d ain=%d au=%d toast=%s/%s",
              C.mode == MODE_NOTE ? "note" : "session", C.trk + 1, C.bank, C.dev[C.trk], C.indev[C.trk],
              C.page[C.trk][C.dev[C.trk]], C.spage[C.trk], Q.playing, Q.rec, q_step(C.trk), T()->clip_sel,
              Q.tr[C.trk].clip, c_loop_mode(), C.ov, C.mixer, C.trig_view, c_shift(), c->nn, c->nl, c->la, c->len,
              c->pages, c->speed, c->feel, (double)P.bpm, d_voices(), T()->type, T()->oct, P.speech, m_insert_n(T()), T()->off,
              (T()->pad_sel & 15) + 1, T()->slot[T()->pad_sel & 15].src, (int)lroundf(T()->slot[T()->pad_sel & 15].strip[PS_CHOKE]),
              (int)lroundf(T()->slot[T()->pad_sel & 15].strip[PS_ENTRY]), (int)lroundf(T()->slot[T()->pad_sel & 15].strip[PS_S1] * 100),
-             (int)lroundf(T()->slot[T()->pad_sel & 15].strip[PS_S2] * 100),
+             (int)lroundf(T()->slot[T()->pad_sel & 15].strip[PS_S2] * 100), C.sampling, rc_get()->state, C.rec_src, T()->ain, c->au,
              C.now < C.toast_until ? C.toast[0] : "-", C.now < C.toast_until ? C.toast[1] : "-");
 }
