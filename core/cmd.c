@@ -843,7 +843,7 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
                 if (!(used >> i & 1))
                     slot = i;
             if (slot < 0)
-                return refuse(r, "That track's sixteen sounds are all played by clips: empty a clip first");
+                return refuse(r, "Every sound of that track is played by a clip: empty one first");
             if (!g_prep || !g_prep->pcm || !rc_start(t, c, slot, k->b, k->d, g_prep->pcm, g_prep->frames))
                 return refuse(r, "There was no memory to record into");
             g_prep->pcm = 0;                            /* the recorder's now */

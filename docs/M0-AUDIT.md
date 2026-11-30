@@ -1994,13 +1994,26 @@ has no source to point at, and is stored with the project.
   the panel showing RECORDING and its seconds; REC again; "RECORDED 2 BARS INTO CLIP 1 OF AUDIO", the sound REC 1
   drawn, 4.00 seconds, the clip playing with its playhead and the track's meter moving. No error in the console.
 
+**Checked on the Move** (30 November 2026; silent, nobody at the unit; only its own software was running before,
+and it is running again; its project put back, byte for byte, and the test sounds and both examples taken off)
+
+- `make move-check`: 41 checks, none failing, at the first run. The three new ones, with a scene playing:
+  - **The Move recorded its own mix from a bar to a bar**: 88192 frames, the same count as on the desk, loudest
+    0.763, into a clip of 16 steps that the track was playing straight after.
+  - **It stored the recording in the project's folder by itself**, as `REC_1-751ff92c.wav`, and the project
+    named that file. The check fetched it back from the Move to count its frames.
+  - **Nothing was late** while it recorded, landed and was put away. The engine's longest block was 1242
+    microseconds of 2902. The one late transfer of the run is the start-up gap of section 23.
+- The Move's input was looked at and not recorded: its level read 0.0041, which is something small and real at
+  the converter's place in the shared page, not the zeros of a wrong place. Nothing of the room was kept.
+- A refusal's words ran past the 63 letters a reply holds (the compiler for the Move said so); shortened.
+
 **Not checked**
 
 - **By ear.**
 - **A real input, anywhere.** The browser's question about the microphone cannot be answered from the checking
-  browser, so opening the input, its lateness figure and letting it go were never run. Every input here was a
-  wave made by the check.
-- **The Move**: its engine reads the converter's input and has the command; not sent to the unit yet.
+  browser, so opening the input, its lateness figure and letting it go were never run. On the desk every input
+  was a wave made by the check; on the Move the input was only measured.
 - The page keeping a recording across a reload (every look was with `?fresh`).
 - Safari and Firefox.
 
