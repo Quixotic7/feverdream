@@ -125,12 +125,29 @@ static void session(void)
     C(FC_TRIG_SET, 7, 2, 5, 1, 4, 0);
     C(FC_TRIG_SET, 7, 2, 9, 3, FN_JUMP, 0);
     C(FC_TRIG_SET, 7, 2, 9, 4, -3, 0);
+    C(FC_NOTE_PUT, 7, 2, 12, 62, 90, 36);              /* what the Move's controls send (docs/M0-AUDIT.md 33): notes put in, changed and taken out .. */
+    C(FC_NOTE_PUT, 7, 2, 12, 65, 70, 0);
+    C(FC_NOTE_PUT, 7, 2, 13, 60, 100, 0);
+    C(FC_NOTE_EDIT, 7, 2, 12, 62, 3, -7);
+    C(FC_NOTE_EDIT, 7, 2, 12, 65, 2, 69);
+    C(FC_NOTE_DEL, 7, 2, 13, -1, 0, 0);
+    C(FC_TRIG_SET, 7, 2, 12, 5, 1, 0);
+    C(FC_TRIG_SET, 7, 2, 12, 6, 1, 0);
+    C(FC_NOTE_PUT, 7, 2, 14, 55, 100, 0);
+    C(FC_STEP_CLEAR, 7, 2, 14, 0, 0, 0);                /* .. a step emptied .. */
+    C(FC_CLIP_SPAN, 7, 2, 1, 40, 5, 0);                 /* .. and where the clip loops */
     C(FC_CLIP_LEN, 7, 2, 24, 0, 0, 0);
     cmd(FC_CLIP_NAME, 7, 2, -1, -1, 0, 0, 0, 0, "BELLS", 5, 0);
     C(FC_CLIP_COPY, 7, 2, 6, 4, 0, 0);
     C(FC_CLIP_OP, 6, 4, 1, 0, 0, 0);
     C(FC_CLIP_COPY, 0, 0, 0, 5, 0, 0);
     C(FC_CLIP_OP, 0, 5, 0, 0, 0, 0);
+    C(FC_CLIP_COPY, 7, 2, 6, 5, 0, 0);
+    C(FC_CLIP_OP, 6, 5, 2, 0, 0, 0);
+    C(FC_CLIP_COPY, 7, 2, 6, 6, 0, 0);
+    C(FC_CLIP_OP, 6, 6, 3, 0, 0, 0);
+    cmd(FC_PAD_FILE, 3, -1, -1, -1, 2, 0, 0, 0, "builtin:7", 9, 0);
+    C(FC_SPEECH, -1, -1, 2, 0, 0, 0);
     C(FC_LANE_SET, 4, 0, 2, 0, 7, 0);
     C(FC_LANE_SET, 4, 0, 2, 1, 5, 0);
     C(FC_LANE_SET, 4, 0, 3, 2, DIR_REV, 0);
@@ -176,6 +193,12 @@ static void session(void)
     C(FC_ARR_MOVE, 1, -1, 3, 8, 3, 0);
     C(FC_ARR_DEL, 0, -1, 7, 0, 0, 0);
     C(FC_LAUNCH, 7, 2, 0, 0, 0, 0);
+    C(FC_LAUNCH, 6, 4, 4, 0, 0, 0);
+    C(FC_LAUNCH, 6, 5, 2, 0, 0, 0);
+    C(FC_FILL, -1, -1, 1, 0, 0, 0);
+    C(FC_AUDITION, 7, 2, 12, 0, 0, 0);
+    C(FC_FILL, -1, -1, 0, 0, 0, 0);
+    C(FC_PLAY, -1, -1, 2, 0, 0, 0);
     C(FC_SCENE, -1, -1, 0, 0, 0, 0);
     C(FC_PAD, 1, -1, 50, 100, 0, 0);
     C(FC_PAD, 1, -1, 50, 0, 0, 0);
@@ -309,6 +332,103 @@ int main(void)
         fd_dirty_take(&dirt);
         ok("a command that is not a continuation is its own step of undo", r.result == 1 && n1 != n0 && n2 == n0 && !memcmp(t0, t2, n0) && dirt.all, "");
         free(t0), free(t1), free(t2);
+    }
+
+    /* ---- the commands the Move's own controls send (docs/M0-AUDIT.md 33): a clip's notes, steps and loop, each change by itself */
+    {
+        const fd_clip *cl = &P.t[1].clip[0];
+        char d[400];
+        int i, bad = 0, full;
+        uint32_t rev;
+        w_init();
+        w_new();
+        cmd(FC_PARAM_SET, 1, -1, DV_SEQ, -1, TG_CHANCE, -1, 0, 40, 0, 0, 0);    /* the track's own trig values: what a new step gets */
+        C(FC_NOTE_PUT, 1, 0, 4, 60, 90, 36);
+        bad += !(cl->nn == 1 && cl->n[0].step == 4 && cl->n[0].pitch == 60 && cl->n[0].vel == 90 && cl->n[0].len == 36 && cl->t[4].chance == 40 && cl->used);
+        C(FC_TRIG_SET, 1, 0, 4, 0, 77, 0);
+        C(FC_NOTE_PUT, 1, 0, 4, 60, 50, 99);            /* there already: its velocity, and nothing else */
+        C(FC_NOTE_PUT, 1, 0, 4, 64, 80, 0);             /* a second note: the track's own length, and the step's trig left alone */
+        snprintf(d, sizeof d, "step 5 holds %d notes: pitch %d velocity %d length %d, and pitch %d length %d (the track's own is %d); its chance %d", cl->nn, cl->n[0].pitch, cl->n[0].vel, cl->n[0].len,
+                 cl->n[1].pitch, cl->n[1].len, P.t[1].deflen, cl->t[4].chance);
+        ok("a note put in takes the step's place, a new step the track's own trig values, and one there already only a new velocity",
+           !bad && cl->nn == 2 && cl->n[0].vel == 50 && cl->n[0].len == 36 && cl->n[1].len == P.t[1].deflen && cl->t[4].chance == 77, d);
+        C(FC_NOTE_EDIT, 1, 0, 4, 60, 0, 111);
+        C(FC_NOTE_EDIT, 1, 0, 4, 60, 1, 60);
+        C(FC_NOTE_EDIT, 1, 0, 4, 60, 3, -40);           /* past what it can be: held at the edge */
+        C(FC_NOTE_EDIT, 1, 0, 4, 60, 2, 72);
+        rev = fd_rev();
+        bad = cmd(FC_NOTE_EDIT, 1, 0, -1, -1, 4, 60, 0, 10, 0, 0, &r) || !r.err[0] || fd_rev() != rev;        /* it is pitch 72 now: no such note */
+        snprintf(d, sizeof d, "velocity %d, length %d, off its step by %d, pitch %d; the note it was is not there: %s", cl->n[0].vel, cl->n[0].len, cl->n[0].micro, cl->n[0].pitch, r.err);
+        ok("a note's velocity, length, timing and pitch are each changed by themselves", !bad && cl->n[0].vel == 111 && cl->n[0].len == 60 && cl->n[0].micro == -23 && cl->n[0].pitch == 72, d);
+        C(FC_TRIG_SET, 1, 0, 4, 5, 1, 0);
+        C(FC_TRIG_SET, 1, 0, 4, 6, 1, 0);
+        bad = cl->t[4].flags != (TF_SLIDE | TF_MUTE);
+        C(FC_TRIG_SET, 1, 0, 4, 5, 0, 0);
+        bad += cl->t[4].flags != TF_MUTE;
+        C(FC_NOTE_DEL, 1, 0, 4, 64, 0, 0);
+        bad += cl->nn != 1 || cl->t[4].chance != 77;    /* the step's trig stays */
+        C(FC_NOTE_PUT, 1, 0, 9, 72, 100, 0);
+        C(FC_NOTE_PUT, 1, 0, 9, 50, 100, 0);
+        C(FC_NOTE_DEL, 1, 0, -1, 72, 0, 0);             /* that pitch out of the whole clip */
+        bad += cl->nn != 1 || cl->n[0].pitch != 50;
+        C(FC_NOTE_PUT, 1, 0, 4, 61, 100, 0);
+        C(FC_STEP_CLEAR, 1, 0, 4, 0, 0, 0);
+        snprintf(d, sizeof d, "after it step 5 has %d notes, chance %d, flags %d; the clip has %d note left", m_step_notes(cl, 4, 0), cl->t[4].chance, cl->t[4].flags, cl->nn);
+        ok("slide and mute are a step's own; a note taken out leaves its step's values; a step cleared is as a new one", !bad && !m_step_notes(cl, 4, 0) && cl->t[4].chance == 100 && !cl->t[4].flags && cl->nn == 1, d);
+        for (full = 0, i = 0; i < FD_CHORD + 1; i++)
+            full += cmd(FC_NOTE_PUT, 1, 0, -1, -1, 2, 40 + i, 100, 0, 0, 0, &r);
+        snprintf(d, sizeof d, "%d notes went onto one step; the next: %s", full, r.err);
+        ok("a step that is full refuses another note, in words", full == FD_CHORD && r.err[0] && m_step_notes(cl, 2, 0) == FD_CHORD, d);
+        C(FC_CLIP_SPAN, 1, 0, 2, 20, -1, 0);
+        bad = !(cl->la == 2 && cl->len == 20 && cl->pages == 4);
+        C(FC_CLIP_SPAN, 1, 0, -1, -1, 9, 0);
+        bad += !(cl->la == 2 && cl->len == 20 && cl->pages == 9);
+        C(FC_CLIP_SPAN, 1, 0, 15, 100, -1, 0);          /* the last page: one page is all the loop can be */
+        snprintf(d, sizeof d, "from page 3 for 20 steps the clip has 4 pages; told to have 9 it has 9; a loop from the last page for 100 steps is %d steps from page %d", cl->len, cl->la + 1);
+        ok("a clip's loop and reach are set together, and the clip always reaches its loop's end", !bad && cl->la == 15 && cl->len == 16 && cl->pages == 16, d);
+        C(FC_NOTE_PUT, 1, 0, 3, 55, 100, 0);
+        C(FC_NOTE_EDIT, 1, 0, 3, 55, 3, 11);
+        C(FC_CLIP_OP, 1, 0, 2, 0, 0, 0);
+        for (bad = 0, i = 0; i < cl->nn; i++)
+            bad += cl->n[i].micro != 0;
+        fd_cmd_undo_name("CLEAR CLIP");                 /* the name a sender in the same program gives the step: the Move's screen says what an undo undid */
+        C(FC_CLIP_OP, 1, 0, 3, 0, 0, 0);
+        bad += cl->nn != 0 || !cl->used;
+        cmd(FC_UNDO, -1, -1, -1, -1, 0, 0, 0, 0, 0, 0, &r);
+        snprintf(d, sizeof d, "quantized: no note off its step; emptied: no notes, and still a clip; undone (\"%s\"): %d notes again", u_was_what, cl->nn);
+        ok("a clip is quantized, or emptied and kept; the step for undo goes by the name its sender gave", !bad && r.result == 1 && cl->nn == FD_CHORD + 2 && !strcmp(u_was_what, "CLEAR CLIP"), d);
+    }
+    /* ---- launching as the Move's pads do: the clock left alone, or a clip only chosen */
+    {
+        char d[300];
+        int bad = 0;
+        uint32_t rev;
+        w_init();
+        w_new();
+        C(FC_NOTE_PUT, 2, 3, 0, 60, 100, 0);
+        C(FC_LAUNCH, 2, 3, 4, 0, 0, 0);
+        bad += !(P.t[2].clip_sel == 3 && !Q.playing && Q.tr[2].clip < 0 && Q.tr[2].queued < 0);
+        C(FC_LAUNCH, 2, 3, 2, 0, 0, 0);
+        bad += !(!Q.playing && (Q.tr[2].queued == 3 || Q.tr[2].clip == 3));
+        rev = fd_rev();
+        C(FC_FILL, -1, -1, 1, 0, 0, 0);
+        bad += !Q.fill;
+        C(FC_FILL, -1, -1, 0, 0, 0, 0);
+        C(FC_AUDITION, 2, 3, 0, 0, 0, 0);
+        C(FC_PLAY, -1, -1, 2, 0, 0, 0);
+        bad += Q.fill || fd_rev() != rev;               /* none of these is a change to the project */
+        C(FC_LAUNCH, 2, 3, 0, 0, 0, 0);
+        snprintf(d, sizeof d, "chosen only: clip %d chosen, nothing queued; launched with the clock left alone: it waits, the clock stopped; launched as a page does: the clock %s", P.t[2].clip_sel + 1, Q.playing ? "runs" : "is STOPPED");
+        ok("a clip can be chosen without launching, and launched without starting the clock", !bad && Q.playing, d);
+        C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+        C(FC_SPEECH, -1, -1, 2, 0, 0, 0);
+        bad = P.speech != 2;
+        cmd(FC_PAD_FILE, 2, -1, -1, -1, 0, 0, 0, 0, "builtin:3", 9, &r);
+        bad += !r.err[0];                               /* track 3 is a synth */
+        C(FC_TRACK_TYPE, 2, -1, TY_KIT, 0, 0, 0);
+        cmd(FC_PAD_FILE, 2, -1, -1, -1, 5, 0, 0, 0, "builtin:3", 9, &r);
+        snprintf(d, sizeof d, "speech mode %d; a synth track: %s; a kit's pad 6 now names \"%s\"", P.speech, "A synth track has no pads", P.t[2].slot[5].path);
+        ok("what is spoken is the project's; a pad is told its sound by name, for the host to read", !bad && !r.err[0] && !strcmp(P.t[2].slot[5].path, "builtin:3") && P.t[2].slot[5].src == SRC_SAMPLE, d);
     }
 
     free(a);

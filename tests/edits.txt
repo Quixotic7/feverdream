@@ -1,0 +1,332 @@
+# Every kind of change the Move's controls make to the project, one after another (docs/M0-AUDIT.md 33). The controls
+# make each by a command; this is what they were checked against when they stopped writing the project themselves:
+# the states printed here and the project saved at the end were the same before and after.
+speech 1
+# a kit: steps on and off, a pad chosen, pads then a step, a note put on a held step and taken off it
+step 1
+step 5
+step 5
+expect nn=1
+pad 2 100
+pad 2 0
+step 3
+pad 3 100
+step 7
+pad 3 0
+hold 3 350
+pad 1 100
+pad 1 0
+note 18 0
+hold 3 350
+pad 1 100
+pad 1 0
+note 18 0
+pad 7 100               # the right sixteen: a velocity of the chosen pad
+pad 7 0
+step 9
+state kit
+# a synth: a chord entered from held pads, the last notes on a click, a held step's velocity, length, pitch and octave
+tap 42
+wait 350
+pad 1 100
+pad 3 100
+step 2
+pad 1 0
+pad 3 0
+step 6
+step 11
+hold 2 350
+cc 79 5
+cc 14 3
+tap 55
+cc 49 127
+tap 55
+cc 49 0
+tap 54
+note 17 0
+wait 400
+state held
+# the TRIG page on a held step: all eight values
+hold 2 350
+tap 3
+cc 71 3
+cc 72 8
+cc 73 100
+cc 74 8
+cc 75 8
+cc 76 2
+cc 77 5
+cc 78 6
+note 17 0
+tap 51
+wait 400
+state trig
+# locks of the sound on a held step, and a step muted
+hold 6 350
+cc 72 10
+cc 73 5
+note 21 0
+wait 400
+expect nl=2
+hold 6 350
+tap 88
+note 21 0
+wait 400
+# the sound's own values, and the track's own trig values with no step held
+cc 71 9
+cc 74 120
+wait 400
+# Copy: two steps as a group, pasted on an empty one; Copy let go, then one paste; Delete: a cut, and its paste
+cc 60 127
+step 2
+step 6
+step 12
+cc 60 0
+wait 100
+step 14
+cc 119 127
+step 2
+step 9
+cc 119 0
+wait 100
+state copies
+# Delete and a pad: that note out of the whole clip
+cc 119 127
+pad 3 100
+pad 3 0
+cc 119 0
+state delnote
+# Undo three times, Redo once
+tap 56
+tap 56
+tap 56
+cc 49 127
+tap 56
+cc 49 0
+state undone
+# Loop Mode: the last page's length, speed, feel, the wheel, two pages held, a page copied and a page moved
+tap 63
+step 4
+tap 58
+pad 13 100
+pad 13 0
+pad 20 100
+pad 20 0
+pad 32 100
+pad 32 0
+pad 31 100
+pad 31 0
+cc 14 2
+cc 49 127
+cc 14 1
+cc 49 0
+cc 60 127
+step 1
+step 5
+cc 60 0
+cc 119 127
+step 2
+step 6
+cc 119 0
+note 16 100
+wait 20
+note 19 100
+note 19 0
+note 16 0
+note 17 100
+note 17 0
+wait 60
+note 17 100
+note 17 0
+tap 58
+wait 400
+state loop
+# a page past the clip's end, made real from Loop Mode
+cc 49 127
+tap 63
+cc 49 0
+tap 63
+tap 58
+step 8
+step 8
+tap 58
+wait 300
+state pages
+# the Shift map: a new clip, the loop doubled, the clip quantized, the metronome, the tempo by wheel and by taps
+cc 49 127
+step 14
+cc 49 0
+step 3
+step 8
+cc 49 127
+step 15
+cc 49 0
+cc 49 127
+step 16
+cc 49 0
+cc 49 127
+step 6
+cc 49 0
+cc 49 127
+step 5
+cc 49 0
+cc 14 5
+cc 49 127
+cc 14 3
+step 5
+wait 400
+step 5
+wait 400
+step 5
+cc 49 0
+tap 3
+wait 300
+state shiftmap
+# the octave, the master volume, a held track button with Volume and the wheel: its level and its pan
+tap 55
+tap 55
+tap 54
+cc 79 3
+cc 43 127
+wait 350
+cc 79 5
+cc 14 3
+cc 43 0
+wait 1200
+# a track muted and heard again
+cc 88 127
+tap 43
+cc 88 0
+cc 88 127
+tap 43
+cc 88 0
+# Delete and Play: the chosen clip emptied, and still a clip
+cc 119 127
+tap 85
+cc 119 0
+state cleared
+tap 56
+# track 3: another type, twice, and a built-in sound into its pad
+tap 41
+wait 350
+cc 49 127
+step 4
+cc 49 0
+cc 14 1
+tap 3
+wait 1200
+cc 49 127
+step 4
+cc 49 0
+cc 14 1
+tap 3
+wait 1200
+state typed
+step 1
+step 4
+tap 3                   # into the kit; the wheel back to its front item, the sound; a press lists the sounds
+wait 800
+cc 14 127
+wait 800
+tap 3
+cc 14 3
+tap 3
+said LOADED
+wait 1300
+tap 51
+state loaded
+# Session Mode: launch, select only, an empty slot, a double click, copy, delete, stop, a scene, stop all, the mix pages
+tap 50
+pad 26 100
+pad 26 0
+tap 85
+wait 600
+cc 49 127
+pad 18 100
+pad 18 0
+cc 49 0
+pad 10 100
+pad 10 0
+wait 2100
+pad 26 100
+pad 26 0
+wait 50
+pad 26 100
+pad 26 0
+cc 60 127
+pad 26 100
+pad 26 0
+pad 2 100
+pad 2 0
+cc 60 0
+pad 2 100
+pad 2 0
+wait 2100
+cc 119 127
+pad 2 100
+pad 2 0
+cc 119 0
+step 4
+tap 43
+wait 2100
+cc 88 127
+step 5
+cc 88 0
+cc 14 1
+cc 14 1
+wait 1200
+cc 71 127
+cc 72 5
+cc 14 1
+wait 300
+cc 73 5
+cc 14 1
+wait 300
+cc 74 9
+cc 14 1
+wait 300
+cc 75 9
+cc 14 127
+cc 14 127
+cc 14 127
+cc 14 127
+cc 14 127
+cc 14 1
+wait 1200
+cc 71 6
+cc 72 6
+cc 73 6
+cc 74 6
+tap 43
+wait 50
+tap 43
+wait 2200
+state session
+# recording a played note, Fill held, a retrigger, then stop
+tap 50
+tap 43
+wait 350
+tap 86
+pad 1 100
+wait 200
+pad 1 0
+wait 700
+tap 86
+cc 49 127
+cc 58 127
+wait 200
+cc 58 0
+tap 85
+cc 49 0
+wait 300
+tap 85
+expect play=0
+state recorded
+# Setup: Speech to the next of its three
+cc 49 127
+step 2
+cc 49 0
+tap 3
+tap 51
+state end
+wait 3500

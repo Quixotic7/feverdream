@@ -54,9 +54,7 @@ typedef struct {
     int last_page_click, last_pad_click, last_trk_click, last_step_click;
     uint32_t t_page_click, t_pad_click, t_trk_click, t_step_click;
     int leave, edit_open;
-    /* asked of app.c, which may touch files: a sample to load */
-    int load_req, load_t, load_slot, load_all;
-    char load_path[160];
+    int load_all;                       /* asked of app.c, which may touch files: a track's sounds read again; one more than the track */
     char browse[NBROWSE][160];
     int nbrowse;
     uint32_t tap[4];

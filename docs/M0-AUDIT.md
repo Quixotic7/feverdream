@@ -2350,3 +2350,92 @@ test file taken off)
 - A cap on voices across tracks; a larger generative sequencer.
 - Guarding undo, redo and a track's change of kind against the budget.
 - Tightening the reckoning toward what was measured.
+
+## 33. M6, first part: the Move's own controls send commands (1 December 2026)
+
+M6 is the Move's interface on commands and the registry. `docs/M6-PLAN.md` is the proposal for the whole of it:
+what the Move cannot reach today, the stages, and four layout questions `DESIGN.md` leaves open. This section is
+its first stage, which changes nothing a player sees.
+
+**What was wrong.** `core/ctl.c` wrote the project itself, in 38 places, and called the model, the sequencer and
+the sound directly. So a page beside the Move was told "everything changed" after every press (section 12, item
+4), nothing the Move did could be refused, and there were two ways into the project.
+
+**What it does now.** `ctl.c` reads the project and the sequencer and writes neither. Every change is the record
+a page sends for the same change, made through `fd_ctl_cmd` (`core/app.c`).
+
+**The tradeoff: the lock stays.** The Move's control thread and the audio thread share one lock, and the audio
+thread holds it for the whole block. Two ways were open:
+
+- *Keep the lock; the control thread applies its commands under it.* Taken. The change is made at once, nothing
+  else is changing the project meanwhile, and the screen goes on reading the project as it did. What a command
+  leaves to be freed waits until the lock is given back, so no memory is freed and no file touched while the
+  sound waits.
+- *Drop the lock; the screen draws from a copy of its own, kept up by deltas as a page's is.* Not taken. It costs
+  about a megabyte and a rewrite of the screen and light code, and is worth that only if a measurement shows the
+  lock making a block late. None has: every figure in section 32 was measured with this lock in place.
+
+**Commands added**, because the Move's edits are finer than the page's were. A page can send them too.
+
+| Command | Does |
+|---|---|
+| `NOTE_PUT` | a note onto a step with its velocity and length; a new step takes the track's own trig values |
+| `NOTE_DEL` | notes out, by step, by pitch, or a pitch out of the whole clip |
+| `NOTE_EDIT` | one note's velocity, length, pitch or timing |
+| `STEP_CLEAR` | a step emptied: notes, locks, trig values |
+| `CLIP_SPAN` | the loop's first page, its length, and how many pages the clip has |
+| `PAD_FILE` | a pad told its sound by name; the host reads it |
+| `FILL`, `AUDITION`, `SPEECH` | Fill held; a step sounded once; what a host with a voice says |
+
+Widened: `LAUNCH` (at once; the clock left as it is; only chosen), `PLAY` (2: retrigger), `TRIG_SET` (slide,
+mute), `CLIP_OP` (quantize; emptied and kept).
+
+**Undo.** One journal, the engine's. The first command of a gesture keeps the clip, the rest go on from it
+(`FD_CF_CONT`), as the page's do. The Move's screen says what an undo undid, so a sender in the same program
+may name the step (`fd_cmd_undo_name`); the name does not cross a wire.
+
+**What a player could notice.** Little, and none of it layout:
+
+- A refused change says why, aloud, and the screen shows `NOT DONE`. Before, a ninth note on a step was
+  dropped in silence.
+- A sound loaded into a pad that held a drum synth makes it a sample pad. Before, the sound was read and the
+  pad went on playing the drum synth.
+- A file that cannot be read leaves the pad its own sound and marks it missing. Before, the pad was left as it
+  was. `CANNOT READ SAMPLE` is shown either way.
+- Muting a track ends its held notes at once.
+- A change that changes nothing no longer takes a place in the undo journal.
+
+**Checked on the desk** (`make check`: 333 checks, none failing; the recorded sound of seven scenes unchanged)
+
+- **Old against new.** The simulator was built from the commit before and from this one. `tests/edits.txt`, some
+  330 lines that make every kind of change the controls can make, was run on both: every line printed was the
+  same, and the project each saved was the same 21,418 bytes. The five scripts that were there before gave the
+  same 25 screens, the same printed lines and the same five saved projects.
+- The script made the controls send every command they can send, 515 in all, none refused. One is not reached:
+  a note from a keyboard on the Move's USB port, which the simulator cannot send.
+- `tests/changes.txt`, 15 checks: a step, a held step's velocity and chance mark that one clip; a knob marks
+  its track; the master volume and the metronome mark the project; selecting a track, playing a pad and
+  Play mark nothing; Undo marks everything, as it does from a page.
+- `make cmd-test`, 8 new checks of the new commands, and they are in the session that is replayed byte for
+  byte.
+- The Move's package builds.
+
+**Not checked**
+
+- **On the Move.** Not installed. `make move-check` has two new checks for it (51 in all): a step clicked and
+  a knob turned on the unit reach a page as one small change each, with nothing late.
+- **By ear.**
+
+**Found, and left as it was**
+
+- **Solo cannot be reached from the Move.** In Note Mode, Shift with a track button switches bank before Mute
+  is looked at. In Session Mode, Shift with a step is the Shift map. It was so before this change.
+- Launching a clip on the Move does not start the clock; from a page it does. `DESIGN.md` 8.1 marks the pad as
+  Move's own behaviour, and Move starts. Kept as it was, to change nothing in this stage.
+
+**Not done** (of this stage)
+
+- **The words are still not spoken on the unit.** They are made for every view and change and written to the
+  log. Schwung's voice is a program of its own (`schwung-tts`) reached through shared memory: a request block,
+  and a ring of sound the asker mixes into its own output. Feverdream has to start it, ask it, and mix it. That
+  needs a run on the unit that can be heard.

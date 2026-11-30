@@ -753,6 +753,7 @@ static struct { char what[24]; int8_t t, c; fd_clip snap; fd_chain chain; } U[NU
 static int u_n, u_r;
 static fd_clip u_tmp;
 int u_was_chain, u_was_track;
+const char *u_was_what = "";                           /* what the last undo or redo was of, by the name it was kept under */
 
 static void chain_take(const fd_track *k, fd_chain *o)
 {
@@ -784,6 +785,13 @@ void u_push(const char *what, int t, int c)
     u_n++, u_r = 0;
 }
 void u_clear(void) { u_n = u_r = 0; }
+/* the newest step, if it is of that clip, goes by another name: a later change found the clip as that step kept it,
+ * so it is the later change the step will undo */
+void u_rename(const char *what, int t, int c)
+{
+    if (u_n && U[u_n - 1].t == t && U[u_n - 1].c == c)
+        snprintf(U[u_n - 1].what, sizeof U[u_n - 1].what, "%s", what);
+}
 void u_push_chain(const char *what, int t)
 {
     chain_take(&P.t[t], &U[u_room(what, t, -1)].chain);
@@ -793,6 +801,7 @@ void u_push_chain(const char *what, int t)
 static const char *u_swap(int i)
 {
     u_was_chain = U[i].c < 0, u_was_track = U[i].t;
+    u_was_what = U[i].what;
     if (U[i].c < 0) {
         fd_chain now;
         chain_take(&P.t[U[i].t], &now);

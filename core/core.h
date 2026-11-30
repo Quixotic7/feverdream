@@ -326,9 +326,11 @@ void m_note_name(int pitch, char out[8]);
  * out, swapped or moved */
 void u_push(const char *what, int t, int c);
 void u_push_chain(const char *what, int t);
+void u_rename(const char *what, int t, int c);          /* the newest step, if it is of that clip, is called that from now on */
 void u_clear(void);                                     /* the journal is emptied */
 extern int u_was_chain, u_was_track;                    /* what the last u_undo or u_redo put back */
 const char *u_undo(void);                               /* the name of what was undone, or 0 */
+extern const char *u_was_what;                          /* the name the last undone or redone step was kept under */
 const char *u_redo(void);
 
 /* ------------------------------------------------------------------ devices */

@@ -23,6 +23,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "cmd.h"
 #include "fd.h"
 
 static uint32_t now;
@@ -141,6 +142,27 @@ int main(int argc, char **argv)
                 fails++;
             }
             said[0] = 0;
+        } else if (!strcmp(cmd, "changed")) {           /* what a page would be sent again since this was last asked: - (nothing), all, project, track:N, arr:N, clip:N.M, with commas between */
+            fd_dirty q;
+            char got[400] = "";
+            int t, k, n = 0;
+            fd_dirty_take(&q);
+            if (q.all) n += snprintf(got + n, sizeof got - (size_t)n, "all,");
+            if (q.project) n += snprintf(got + n, sizeof got - (size_t)n, "project,");
+            for (t = 0; t < 8; t++)
+                if (q.track >> t & 1) n += snprintf(got + n, sizeof got - (size_t)n, "track:%d,", t + 1);
+            for (t = 0; t < 8; t++)
+                if (q.arr >> t & 1) n += snprintf(got + n, sizeof got - (size_t)n, "arr:%d,", t + 1);
+            for (t = 0; t < 8; t++)
+                for (k = 0; k < 16 && n < 380; k++)
+                    if (q.clip[t] >> k & 1) n += snprintf(got + n, sizeof got - (size_t)n, "clip:%d.%d,", t + 1, k + 1);
+            if (n) got[n - 1] = 0;
+            else strcpy(got, "-");
+            if (strcmp(a, "?") && strcmp(a, got)) {
+                printf("FAIL line %d: changed %s, expected %s\n", ln, got, a);
+                fails++;
+            } else if (!strcmp(a, "?"))
+                printf("changed %s\n", got);
         } else if (!strcmp(cmd, "led")) {
             fd_frame(screen, now);
             if (fd_led(!strcmp(a, "cc"), atoi(b)) != atoi(c)) {

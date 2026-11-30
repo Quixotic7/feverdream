@@ -96,11 +96,17 @@ static uint32_t clip_hash(const fd_clip *c)
         h = (h ^ b[i]) * 16777619u;
     return h ? h : 1;
 }
+/* what the next step kept for undo is called, where the sender has a name for it (the Move's screen says what an
+ * undo undid). It is the sender's own, not the command's: it does not cross a wire, and it lasts one command */
+static const char *g_what, *g_name;
+void fd_cmd_undo_name(const char *what) { g_what = what; }
 static void mark(int t, int c)
 {
     const uint32_t h = clip_hash(&P.t[t].clip[c]);
     if (h != g_markh[t][c])
-        u_push("EDIT", t, c), g_markh[t][c] = h;
+        u_push(g_name ? g_name : "EDIT", t, c), g_markh[t][c] = h;
+    else if (g_name)
+        u_rename(g_name, t, c);
 }
 /* a clip is about to be changed: kept for undo unless this goes on with a gesture already begun */
 static void edit(const fd_cmd *k, int t, int c)
@@ -210,14 +216,14 @@ static int rec_land(void)
     return steps;
 }
 
-static void launch(int t, int c)
+static void launch(int t, int c, int now)
 {
     if (c >= 0 && (P.t[t].clip_sel != c || !P.t[t].clip[c].used)) {
         P.t[t].clip_sel = (uint8_t)c;
         P.t[t].clip[c].used = 1;
         touch_track(t), touch_clip(t, c);
     }
-    q_launch(t, c, !Q.playing);
+    q_launch(t, c, now || !Q.playing);
     if (c >= 0 && !Q.playing)
         q_play(1);
 }
@@ -292,6 +298,8 @@ int fd_cmd_apply2(const fd_cmd *k, const void *blob, int nblob, fd_prep *prep, f
     fd_reply none;
     const int t = k->t, c = k->c, di = def_of(k->op);
     int i;
+    const char *const what = g_what;
+    g_what = 0;
     if (!r)
         r = &none;
     memset(r, 0, sizeof *r);
@@ -306,9 +314,9 @@ int fd_cmd_apply2(const fd_cmd *k, const void *blob, int nblob, fd_prep *prep, f
         return refuse(r, "No such clip");
     g_touched = 0;
     g_busy = 1;                                         /* until the change is marked for saving too: st_mark asks whether a command made it */
-    g_prep = prep;
+    g_prep = prep, g_name = what;
     i = apply(k, blob, nblob, r);
-    g_prep = 0;
+    g_prep = 0, g_name = 0;
     if (g_touched) {
         const uint32_t next = P.next_id;
         m_ids_fix(&P);                                  /* a device the command made has no id until now */
@@ -333,18 +341,28 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
 
     /* ---------------------------------------------------------------- what plays */
     case FC_PLAY:                                       /* Play picks up the clips that were playing when it stopped, and no others: a track that was silent stays silent */
-        q_play(k->a != 0);
+        if (k->a == 2)
+            q_retrigger();
+        else
+            q_play(k->a != 0);
         break;
     case FC_LAUNCH:
         if (c >= FD_NC)
             return refuse(r, "No such clip");
-        launch(t, c < 0 ? -1 : c);
+        if (k->a & 6) {                                 /* the clock left as it is, or the clip only chosen: nothing is made a clip by it */
+            if (c >= 0 && P.t[t].clip_sel != c)
+                P.t[t].clip_sel = (uint8_t)c, touch_track(t);
+            if (!(k->a & 4))
+                q_launch(t, c < 0 ? -1 : c, k->a & 1);
+            break;
+        }
+        launch(t, c < 0 ? -1 : c, k->a & 1);
         break;
     case FC_SCENE:
         if (k->a < 0 || k->a >= FD_NC)
             return refuse(r, "No such scene");
         for (i = 0; i < FD_NT; i++)
-            launch(i, P.t[i].clip[k->a].used && !m_clip_empty(&P.t[i].clip[k->a]) ? k->a : -1);
+            launch(i, P.t[i].clip[k->a].used && !m_clip_empty(&P.t[i].clip[k->a]) ? k->a : -1, 0);
         break;
     case FC_STOP_ALL:
         for (i = 0; i < FD_NT; i++)
@@ -360,6 +378,14 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         break;
     case FC_RECORD:
         Q.rec = k->a != 0;
+        break;
+    case FC_FILL:
+        Q.fill = k->a != 0;
+        break;
+    case FC_AUDITION:
+        if (k->a < 0 || k->a >= FD_NS)
+            return refuse(r, "No such step");
+        q_audition(t, &P.t[t].clip[c], k->a);
         break;
     case FC_ARR_MODE:
         q_arr_mode(k->a);
@@ -389,6 +415,10 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         break;
     case FC_METRONOME:
         P.metro = (uint8_t)(k->a != 0);
+        touch_project();
+        break;
+    case FC_SPEECH:
+        P.speech = (uint8_t)(k->a < 0 ? 0 : k->a > 2 ? 2 : k->a);
         touch_project();
         break;
     case FC_ARR_LOOP:
@@ -796,6 +826,19 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         break;
     }
 
+    case FC_PAD_FILE: {
+        const int slot = P.t[t].type == TY_SAMPLER ? 0 : k->a & 15;
+        if (P.t[t].type == TY_SYNTH)
+            return refuse(r, "A synth track has no pads");
+        if (!blob || nblob < 1 || nblob >= (int)sizeof P.t[t].slot[slot].path)
+            return refuse(r, "That is not a sound's name");
+        m_pad_sample(&P.t[t].slot[slot]);
+        name_from(P.t[t].slot[slot].path, sizeof P.t[t].slot[slot].path, blob, nblob);
+        touch_track(t);
+        fd_host_slot_sound(t, slot);                    /* its sound, from what it names: the host finds it, or marks it missing */
+        break;
+    }
+
     /* ---------------------------------------------------------------- a clip */
     case FC_NOTE_TOGGLE: {
         fd_clip *cl = &P.t[t].clip[c];
@@ -836,7 +879,7 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         fd_clip *cl = &P.t[t].clip[c];
         fd_trig *g = &cl->t[k->a & (FD_NS - 1)];
         const int v = k->d;
-        if (k->a < 0 || k->a >= FD_NS || k->b < 0 || k->b > 4)
+        if (k->a < 0 || k->a >= FD_NS || k->b < 0 || k->b > 6)
             return refuse(r, "No such step or trig value");
         edit(k, t, c);
         switch (k->b) {
@@ -844,9 +887,81 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         case 1: g->cond = (uint8_t)(v < 0 ? 0 : v >= FD_NCOND ? FD_NCOND - 1 : v); break;
         case 2: g->ratch = (uint8_t)(v < 1 ? 1 : v > 8 ? 8 : v); break;
         case 3: g->func = (uint8_t)(v < 0 ? 0 : v >= FN_N ? FN_N - 1 : v); break;
+        case 5: g->flags = (uint8_t)(v ? g->flags | TF_SLIDE : g->flags & ~TF_SLIDE); break;
+        case 6: g->flags = (uint8_t)(v ? g->flags | TF_MUTE : g->flags & ~TF_MUTE); break;
         default: g->amt = (int8_t)(v < -32 ? -32 : v > 32 ? 32 : v); break;
         }
         cl->used = 1;
+        break;
+    }
+    case FC_NOTE_PUT: {
+        fd_clip *cl = &P.t[t].clip[c];
+        const int len = (int)k->v, there = k->a >= 0 && k->a < FD_NS ? m_step_notes(cl, k->a, 0) : 0;
+        int has = 0;
+        if (k->a < 0 || k->a >= FD_NS || k->b < 0 || k->b > 127)
+            return refuse(r, "No such step or pitch");
+        for (i = 0; i < cl->nn; i++)
+            has |= cl->n[i].step == k->a && cl->n[i].pitch == k->b;
+        if (!has && (cl->nn >= FD_NN || there >= FD_CHORD))
+            return refuse(r, "That step holds all the notes it can");
+        edit(k, t, c);
+        if (!there && !m_step_locks(cl, k->a))
+            cl->t[k->a] = P.t[t].deftrig;
+        m_note_add(cl, k->a, k->b, k->d < 1 ? 1 : k->d > 127 ? 127 : k->d, len > 0 ? len : P.t[t].deflen, 0);
+        cl->used = 1;
+        break;
+    }
+    case FC_NOTE_DEL: {
+        fd_clip *cl = &P.t[t].clip[c];
+        if (k->a >= FD_NS)
+            return refuse(r, "No such step");
+        edit(k, t, c);
+        for (i = cl->nn - 1; i >= 0; i--)
+            if ((k->a < 0 || cl->n[i].step == k->a) && (k->b < 0 || cl->n[i].pitch == k->b))
+                m_note_del(cl, i);
+        break;
+    }
+    case FC_NOTE_EDIT: {
+        fd_clip *cl = &P.t[t].clip[c];
+        const int v = (int)(k->v < 0 ? k->v - 0.5f : k->v + 0.5f);
+        fd_note *n = 0;
+        if (!(k->v == k->v))
+            return refuse(r, "That is not a number");
+        for (i = 0; i < cl->nn && !n; i++)              /* the first of that pitch on that step: there is one, but for two notes moved onto each other */
+            if (cl->n[i].step == k->a && cl->n[i].pitch == k->b)
+                n = &cl->n[i];
+        if (!n || k->d < 0 || k->d > 3)
+            return refuse(r, "No such note, or no such value of a note");
+        edit(k, t, c);
+        switch (k->d) {
+        case 0: n->vel = (uint8_t)(v < 1 ? 1 : v > 127 ? 127 : v); break;
+        case 1: n->len = (uint16_t)(v < 1 ? 1 : v > FD_NS * FD_SUB ? FD_NS * FD_SUB : v); break;
+        case 2: n->pitch = (uint8_t)(v < 0 ? 0 : v > 127 ? 127 : v); break;
+        default: n->micro = (int8_t)(v < -23 ? -23 : v > 23 ? 23 : v); break;
+        }
+        break;
+    }
+    case FC_STEP_CLEAR:
+        if (k->a < 0 || k->a >= FD_NS)
+            return refuse(r, "No such step");
+        edit(k, t, c);
+        m_step_clear(&P.t[t].clip[c], k->a);
+        break;
+    case FC_CLIP_SPAN: {
+        fd_clip *cl = &P.t[t].clip[c];
+        int top;
+        edit(k, t, c);
+        if (k->a >= 0)
+            cl->la = (uint16_t)(k->a >= FD_NPAGE ? FD_NPAGE - 1 : k->a);
+        top = (FD_NPAGE - cl->la) * 16;
+        if (k->b >= 0)
+            cl->len = (uint16_t)(k->b < 1 ? 1 : k->b);
+        if (cl->len > top)
+            cl->len = (uint16_t)top;
+        if (k->d >= 0)
+            cl->pages = (uint16_t)(k->d < 1 ? 1 : k->d > FD_NPAGE ? FD_NPAGE : k->d);
+        cl->used = 1;
+        m_clip_fit(cl);
         break;
     }
     case FC_CLIP_LEN: {
@@ -939,6 +1054,14 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
             m_clip_init(&P.t[t].clip[c]);
         else if (k->a == 1)
             m_clip_double(&P.t[t].clip[c]), P.t[t].clip[c].used = 1;    /* a changed clip is the project's: it is saved */
+        else if (k->a == 2)
+            for (i = 0; i < P.t[t].clip[c].nn; i++)
+                P.t[t].clip[c].n[i].micro = 0;
+        else if (k->a == 3) {
+            const uint8_t used = P.t[t].clip[c].used;
+            m_clip_init(&P.t[t].clip[c]);
+            P.t[t].clip[c].used = used;
+        }
         break;
     case FC_CLIP_NAME:
         edit(k, t, c);

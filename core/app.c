@@ -61,7 +61,7 @@ void led_send(int is_cc, int n, int colour)
 
 int fd_led(int is_cc, int n) { return is_cc ? g_lcc[n & 127] : g_lnote[n & 127]; }
 
-static void load_slot(int t, int s)
+static int load_slot(int t, int s)                      /* 0: its file could not be read */
 {
     char path[160];
     app_lock();
@@ -69,7 +69,7 @@ static void load_slot(int t, int s)
     app_unlock();
     if (!strncmp(path, "builtin:", 8)) {                /* one of the built-in sounds, by its number */
         d_sample_builtin(t, s, atoi(path + 8));
-        return;
+        return 1;
     }
     if (!d_sample_load(t, s, path)) {                   /* a file that is gone: the pad's own sound instead .. */
         d_sample_builtin(t, s, P.t[t].type == TY_KIT ? s : 16);
@@ -77,7 +77,31 @@ static void load_slot(int t, int s)
         memcpy(P.t[t].slot[s].path, path, sizeof path);
         d_sample_missing(t, s, path[0] && P.t[t].slot[s].src == SRC_SAMPLE);
         app_unlock();
+        return 0;
     }
+    return 1;
+}
+
+/* The Move's own controls change the project by commands, as a page does (docs/M0-AUDIT.md 33). ctl.c sends them
+ * from inside fd_ui_step, which holds the lock the sound is made under, so the change is made at once and nothing
+ * else is changing the project meanwhile. What a command leaves to be let go of waits until the lock is given back:
+ * memory is never freed, nor a file touched, while the sound waits. */
+#define NDONE 8
+static fd_prep g_done[NDONE];
+static int g_ndone;
+int fd_ctl_cmd(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
+{
+    fd_prep p;
+    int ok;
+    fd_cmd_prepare(k, blob, nblob, &p);
+    ok = fd_cmd_apply2(k, blob, nblob, &p, r);
+    if (p.names || p.proj || p.pcm) {
+        if (g_ndone < NDONE)
+            g_done[g_ndone++] = p;
+        else
+            fd_cmd_finish(&p);
+    }
+    return ok;
 }
 static void load_track(int t)
 {
@@ -220,9 +244,9 @@ void fd_audio(int16_t *stereo, int frames)
     int i;
     if (frames > 128)
         frames = 128;
-    /* The lock is now between this thread and the Move's own control thread only (the pads, the screen, the lights:
-     * ctl.c, until it too works by commands). The server never takes it: what it wants is done here, before the
-     * block, a bounded amount at a time (cross.h). */
+    /* The lock is between this thread and the Move's own control thread only (the pads, the screen, the lights).
+     * That thread changes the project by commands too, made under this lock (fd_ctl_cmd), and reads it to draw. The
+     * server never takes it: what it wants is done here, before the block, a bounded amount at a time (cross.h). */
     pthread_mutex_lock(&g_mu);
     fd_cross_run();
     q_process(l, r, frames);
@@ -286,17 +310,8 @@ int fd_ui_step(uint32_t now_ms)
     }
     c_tick(now_ms);
     pthread_mutex_unlock(&g_mu);
-    if (C.load_req) {                                   /* files: outside the lock */
-        C.load_req = 0;
-        if (!d_sample_load(C.load_t, C.load_slot, C.load_path)) {
-            pthread_mutex_lock(&g_mu);
-            snprintf(C.toast[0], sizeof C.toast[0], "CANNOT READ");
-            snprintf(C.toast[1], sizeof C.toast[1], "SAMPLE");
-            C.toast_until = now_ms + 1200u;
-            pthread_mutex_unlock(&g_mu);
-            say("Cannot read sample");
-        }
-    }
+    while (g_ndone)                                     /* what the controls' commands left: let go of here, outside the lock */
+        fd_cmd_finish(&g_done[--g_ndone]);
     if (g_reload) {
         int t;
         g_reload = 0;
@@ -308,8 +323,14 @@ int fd_ui_step(uint32_t now_ms)
         for (t = 0; t < FD_NT; t++) {
             const uint16_t w = __atomic_exchange_n(&g_want[t], 0, __ATOMIC_ACQUIRE);
             for (s = 0; s < 16 && w; s++)
-                if (w >> s & 1)
-                    load_slot(t, s);
+                if (w >> s & 1 && !load_slot(t, s)) {   /* a sound a command named that cannot be read: said, here on the unit too */
+                    pthread_mutex_lock(&g_mu);
+                    snprintf(C.toast[0], sizeof C.toast[0], "CANNOT READ");
+                    snprintf(C.toast[1], sizeof C.toast[1], "SAMPLE");
+                    C.toast_until = now_ms + 1200u;
+                    pthread_mutex_unlock(&g_mu);
+                    say("Cannot read sample");
+                }
         }
     }
     if (C.load_all) {

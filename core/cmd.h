@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MPL-2.0 */
 /* The command layer (docs/M0-AUDIT.md 5.2). fd_cmd_apply is the one way the project is changed from outside the
- * core: the page, a network client, a test and, in time, the Move's own controls all send these records. A command
+ * core: the page, a network client, a test and the Move's own controls all send these records. A command
  * carries everything it needs; none depends on one sent before it, except through the project itself. */
 #ifndef FD_CMD_H
 #define FD_CMD_H
@@ -35,6 +35,10 @@ typedef struct {
     int32_t result;             /* what the command gives back, where it gives something; -1 with err set: refused */
     char err[64];               /* why it was refused, in words; empty: it was done */
 } fd_reply;
+
+/* what the next clip kept for undo is to be called, by a sender in the same program that has a name for it; it
+ * lasts one command */
+void fd_cmd_undo_name(const char *what);
 
 /* blob: the bytes a few commands carry (a name, a project, a sound), or 0. r may be 0. Returns 1 if it was done */
 int fd_cmd_apply(const fd_cmd *c, const void *blob, int nblob, fd_reply *r);

@@ -414,6 +414,25 @@ ok("the audio thread's time on the server's jobs stays far inside a block, and n
   const said = sh("grep jacks: /data/UserData/schwung/feverdream-host.log || true").trim();
   ok("the Move says what it knows of its jacks", /jacks: the way out is/.test(said) && (B.tele.state[8] & 16) > 0 === /speaker|a jack/.test(said), said + "; a page is told: " + ((B.tele.state[8] & 16) ? ((B.tele.state[8] & 32) ? "its own speaker plays" : "a jack is in") : "not known") + ", " + ((B.tele.state[8] & 64) ? ((B.tele.state[8] & 128) ? "its own microphone listens" : "a line is plugged") : "the way in not known"));
 }
+{ // ---- the Move's own controls change the project by commands (docs/M0-AUDIT.md 33): a page beside it is sent each change by itself, never the whole project
+  const press = (...lines) => sh(lines.map((l) => "echo '" + l + "' > /dev/shm/fd-cmd").join("; sleep 0.08; "));     // the test hook: a control of the surface, as its MIDI
+  const s0 = state(), t = +s0.trk - 1, ci = +s0.clip, late0 = +s0.late;
+  const count = () => { const c = B.model.tracks[t].clips.find((q) => q.i === ci); return c ? c.notes.length : 0; };
+  const n0 = count(), snaps = B.snaps, deltas = B.deltas || 0;
+  press("note 31 100", "note 31 0");                    // the sixteenth step button, clicked: a step goes in, or comes out
+  const went = await until(() => count() !== n0, 4000), n1 = count();
+  press("note 31 100", "note 31 0");                    // and again: as it was
+  const back = await until(() => count() === n0, 4000);
+  ok("a step clicked on the Move itself reaches a page as that one clip, and clicked again is as it was", s0.mode === "note" && went && back && B.snaps === snaps && B.deltas >= deltas + 2,
+    "track " + (t + 1) + " clip " + (ci + 1) + ": " + n0 + " notes, then " + n1 + ", then " + count() + "; " + (B.deltas - deltas) + " small changes came and " + (B.snaps - snaps) + " whole projects");
+  const m0 = B.model.master, d1 = B.deltas;
+  press("cc 79 2");                                     // the Volume knob, two clicks up: the master volume
+  const up = await until(() => B.model.master > m0 + 0.005, 4000), m1 = B.model.master;
+  press("cc 79 126");
+  const down = await until(() => Math.abs(B.model.master - m0) < 0.0005, 4000);
+  ok("a knob turned on the Move reaches a page as the project's own values, and nothing is late for either", up && down && B.snaps === snaps && B.deltas >= d1 + 2 && +state().late === late0,
+    "the master volume " + m0.toFixed(4) + ", then " + m1.toFixed(4) + ", then " + B.model.master.toFixed(4) + "; " + (+state().late - late0) + " late transfers");
+}
 B.send("w_scene", 1);
 await until(() => B.tele.state[0] === 1);
 B.send("w_stopall"); B.send("w_play", 0);
