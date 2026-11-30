@@ -2420,11 +2420,19 @@ may name the step (`fd_cmd_undo_name`); the name does not cross a wire.
   byte.
 - The Move's package builds.
 
+**Checked on the Move** (silent; the project put back byte for byte afterwards)
+
+- `make move-check`: **51 checks, none failing.** Two are new. A step clicked on the unit reached a page as
+  that one clip (11 notes, 12, 11 again: two small changes and no whole project). The Volume knob turned on the
+  unit reached a page as the project's own values (0.80, 0.81, 0.80). Nothing was late for either.
+- The engine's longest block in the run was 1216 microseconds of 2902 (41.9%), where it was before. The one
+  late transfer counted is the start-up gap of section 23.
+- The controls there were pressed through the test hook, not by a hand.
+
 **Not checked**
 
-- **On the Move.** Not installed. `make move-check` has two new checks for it (51 in all): a step clicked and
-  a knob turned on the unit reach a page as one small change each, with nothing late.
-- **By ear.**
+- **By ear**, and by a hand on the unit.
+- A note from a keyboard on the Move's USB port, now a command too.
 
 **Found, and left as it was**
 
