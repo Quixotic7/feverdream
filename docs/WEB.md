@@ -14,6 +14,7 @@ make golden         # the engine's sound against the recording in tests/golden (
 make golden-wav     # the same three scenes as WAV files in build/golden, to listen to
 make bench          # how long each block of sound takes to make on this machine
 make cmd-test       # the command layer: replay, nothing hidden, refusals
+make move-check     # the engine on the Move, over the network, once scripts/deploy.sh --test 0 has started it there
 make seq-test       # the sequencers and their host: swaps, lanes for ten minutes, the event cap, silence, TUMBLE, the step tools
 make bench-devices  # what one of each kind of device costs, scaled to about the Move's speed
 make host           # a headless engine on this machine behind a socket; the page at http://localhost:7740/ controls it

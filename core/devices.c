@@ -294,9 +294,9 @@ static const fd_dev MASTER_DEV = { "MASTER", "Master", MASTER_PAR, 2, FX_PAGE, 1
  * out), cost class, voices, whether its values can be locked, what the track holds for it, the page's picture.
  * A new device is a row here and its sound in dsp.c, synths.c or fx.c; the page lists it and gives it a plain panel
  * until a picture of it is drawn.
- * Cost classes are from `fd-bench --devices --scale 15` on the desk (docs/M0-AUDIT.md 14): an instrument's is for
- * one voice. They are an estimate of the Move, not a measurement on it; the returns' are guesses, not yet measured
- * apart from each other. */
+ * Cost classes are from `fd-bench --devices` run on the Move itself on 29 November 2026 (docs/M0-AUDIT.md 18), with
+ * the Move's own software running beside it: an instrument's is for one voice. Light is under half a percent of a
+ * block for one, medium under two. The returns' are guesses: they are not yet measured apart from each other. */
 static const fd_dev STEP_DEV = { "STEP", "Step sequencer", SEQ_PAR, SQ_NP, SEQ_PAGE, 2, 0 };
 static const fd_dev LANES_DEV = { "LANES", "Lane sequencer", SEQ_PAR, SQ_NP, SEQ_PAGE, 2, 0 };
 static const fd_dev RACK_DEV = { "DRUM RACK", "Drum rack", 0, 0, FX_PAGE, 0, 0 };
@@ -306,18 +306,18 @@ static const fd_devtype TYPES[] = {
     { DT_LANES, 1, CAT_SEQ, &LANES_DEV, 0, 1, 0, 0, 1, 0, 0, SQ_LANES, "lanes", &Q_LANES },
     { DT_TUMBLE, 1, CAT_SEQ, &TUM_DEV, 0, 1, 0, 0, 1, 0, 0, SQ_TUMBLE, "tumble", &Q_TUMBLE },
     { DT_SUB, 1, CAT_INSTRUMENT, &SYN_DEV, 1, 0, 0, 1, 1, 8, 1, EN_SUB, "sub", 0 },
-    { DT_FM, 1, CAT_INSTRUMENT, &FM_DEV, 1, 0, 0, 1, 2, 8, 1, EN_FM, "fm", 0 },
+    { DT_FM, 1, CAT_INSTRUMENT, &FM_DEV, 1, 0, 0, 1, 1, 8, 1, EN_FM, "fm", 0 },
     { DT_PLUCK, 1, CAT_INSTRUMENT, &PL_DEV, 1, 0, 0, 1, 1, 8, 1, EN_PLUCK, "pluck", 0 },
     { DT_SAMPLER, 1, CAT_INSTRUMENT, &SMP_DEV, 1, 0, 0, 1, 1, 8, 1, -1, "sampler", 0 },
     { DT_KIT, 1, CAT_INSTRUMENT, &RACK_DEV, 1, 0, 0, 1, 0, 0, 0, -1, "rack", 0 },
     { DT_PADSMP, 1, CAT_PAD, &PADSMP_DEV, 1, 0, 0, 1, 1, 1, 1, SRC_SAMPLE, "sampler", 0 },
-    { DT_DRUM, 1, CAT_PAD, &DR_DEV, 1, 0, 0, 1, 1, 1, 1, SRC_DRUM, "drum", 0 },
+    { DT_DRUM, 1, CAT_PAD, &DR_DEV, 1, 0, 0, 1, 2, 1, 1, SRC_DRUM, "drum", 0 },
     { DT_PADSTRIP, 1, CAT_STRIP, &STRIP_DEV, 0, 0, 1, 1, 0, 0, 0, -1, "strip", 0 },
-    { DT_DRIVE, 1, CAT_FX, &INS_DEV[IN_DRIVE], 0, 0, 1, 1, 1, 0, 1, IN_DRIVE, "drive", 0 },
+    { DT_DRIVE, 1, CAT_FX, &INS_DEV[IN_DRIVE], 0, 0, 1, 1, 2, 0, 1, IN_DRIVE, "drive", 0 },
     { DT_CRUSH, 1, CAT_FX, &INS_DEV[IN_CRUSH], 0, 0, 1, 1, 1, 0, 1, IN_CRUSH, "crush", 0 },
     { DT_FILTER, 1, CAT_FX, &INS_DEV[IN_FILTER], 0, 0, 1, 1, 1, 0, 1, IN_FILTER, "filter", 0 },
     { DT_COMP, 1, CAT_FX, &INS_DEV[IN_COMP], 0, 0, 1, 1, 1, 0, 1, IN_COMP, "comp", 0 },
-    { DT_EQ, 1, CAT_FX, &INS_DEV[IN_EQ], 0, 0, 1, 1, 2, 0, 1, IN_EQ, "eq", 0 },
+    { DT_EQ, 1, CAT_FX, &INS_DEV[IN_EQ], 0, 0, 1, 1, 1, 0, 1, IN_EQ, "eq", 0 },
     { DT_TREM, 1, CAT_FX, &INS_DEV[IN_TREM], 0, 0, 1, 1, 1, 0, 1, IN_TREM, "", 0 },
     { DT_CHORUS_INS, 1, CAT_FX, &INS_DEV[IN_CHORUS], 0, 0, 1, 1, 1, 0, 1, IN_CHORUS, "chorusfx", 0 },
     { DT_DELAY, 1, CAT_RETURN, &DELAY_DEV, 0, 0, 1, 1, 1, 0, 0, 0, "delay", 0 },

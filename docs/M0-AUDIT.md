@@ -606,7 +606,7 @@ It was started on the unit once, at 13:54, and that start was a mistake: another
 opened the SPI device beside it, ran for about a second and left. The other tool kept running. `scripts/deploy.sh`
 now refuses to start Feverdream while another tool holds the device.
 
-So none of M2a's acceptance on the unit has been met yet: playing through the Move's output from a page it
+(Since met, short of hearing it and of Wi-Fi off: section 18.) So none of M2a's acceptance on the unit had been met at that point: playing through the Move's output from a page it
 serves, closing and reopening the page, late blocks with a client connected, and Wi-Fi off.
 
 **Open**
@@ -930,3 +930,81 @@ Checked on the desk only. Nothing here was run on the Move; its host builds with
   external MIDI or audio in or out, and no note filtering.
 - **Changing a route or a return is not a step for undo.**
 - **The Move's own screen** knows nothing of routes or returns (M6). Its mix page lists two sends now.
+
+## 18. On the Move: what M2a to M3b do on the unit (30 November 2026, by the Move's clock)
+
+The first time any of this ran on the Move. Feverdream was started there silent (`scripts/deploy.sh --test 0`:
+its output at 0 percent), with nothing else holding the surface, and driven over the network with the page's own
+client code (`web/move-check.mjs`, `make move-check`). Nobody was at the unit: nothing was heard by ear, and its
+pads, screen and lights were not looked at.
+
+**A fault found, and fixed**
+
+The first run froze the Move's Feverdream. A sound sent up from a page is a command; a command is applied under
+the engine's lock; putting a sound in a pad (`d_sample_set`, `d_sample_builtin`) takes that lock for itself; the
+lock was a plain one, so the second taking never came back. The server's thread stopped there holding it, and the
+audio thread and the control thread waited on it for ever. `TERM` could not end it; it was ended outright, and the
+Move's own software came back by itself. The Move was frozen for about two minutes, silent.
+
+- Fixed in `core/app.c`: the lock may be taken again by the thread that holds it.
+- Why the desk never saw it: the desk host's lock and the core's own were two different things, the core's doing
+  nothing. They are one now (`tools/host.c` supplies the core's lock, as the Move's host does), and with the plain
+  lock put back the desk check hangs exactly as the Move did. `web/host-test.mjs` now fails after 100 seconds
+  instead of hanging.
+- What is still wrong there, known: a sound is copied (240 KB) while the lock is held, so the audio thread can be
+  kept waiting for that long. No late transfer came of it in these runs. Taking the lock off the audio thread is
+  the unbuilt part of M3b.
+
+**Checked on the unit, after the fix** (all eleven checks of `web/move-check.mjs`)
+
+- The Move serves the page and says who it is: `GET /engine` answers `"host":"move"`. The page in the browser
+  says THE ENGINE IS ON THE MOVE and shows MOVE ON and the Move's own project.
+- The project arrives whole (format 3; the project saved on the unit was format 1 and was taken in as it
+  opened), with the catalog of 23 kinds of device.
+- A change made from the desk reaches the Move and comes back as a delta; a refusal comes back in words.
+- A scene launched from the desk plays on the Move: the unit's own state says playing, with level on its own
+  output (before the test's 0 percent) and voices sounding. This is M2a's "the page served from the Move plays
+  through the Move's output", short of anyone hearing it.
+- What moves arrives 32 times a second.
+- The newer commands all take on the unit: a lock on an effect, a pad's routing, a route between tracks, TUMBLE,
+  a step tool.
+- With the page closed the Move plays on (it said so itself, with no page open), and a new page is shown the
+  bar it has got to and the same project.
+- A 240 KB sound goes up as one command.
+- Stopped from the desk, no voice is left sounding.
+
+**Measured on the unit**
+
+- Late transfers: none in 180 seconds of playing the demo's second scene with a page connected and through the
+  upload. None in the 84 minutes the second run stayed up (most of it idle, no page connected). One, at start-up,
+  in the first run. The 30 minutes of playing with a client that section 9 asks for was not done.
+- The audio thread's own load, as the host measures it: 4 to 5 percent of a block, playing the demo.
+- `fd-bench` on the unit, beside the Move's own software (load average 2.5):
+
+  | Scene | Median | 99th percentile | Longest | Over a block |
+  |---|---|---|---|---|
+  | demo | 112 us | 503 us (17%) | 743 us | 0 |
+  | everything | 770 us | 1409 us (49%) | 2963 us | 1 of 3790 |
+  | tail | 284 us | 1231 us (42%) | 1802 us | 0 |
+
+  With tiny numbers flushed to zero the longest block of "everything" was 1658 us and none ran over. Against
+  section 11 (median 747, 99th percentile 1590) the heaviest scene costs the same as before the registry,
+  instances, routing and the rack were built.
+- What one device costs, on the unit (`fd-bench --devices`), which is where the registry's cost classes now come
+  from. In microseconds a block: the drum synth 16.5 and the drive 16.6 (medium, both for their `tanh`); FM 13.0
+  a voice, the chorus 12.9, the equaliser 8.4, the compressor 7.2, the tremolo 6.2, the sub synth 5.8 a voice, the
+  filter 5.4, the sampler 5.4, the string 5.0, a drum sampler 3.0, the crusher 1.5. An empty project costs 68.5:
+  the two returns and the master. The desk figures times fifteen had the drive and the drum synth too cheap.
+
+**Not checked on the unit**
+
+- **By ear.** Every run was silent.
+- **With Wi-Fi off.** It cannot be tried from the other end of the Wi-Fi.
+- **The Move's own pads, screen and lights** with any of the new work, and a page and the pads changing the
+  project at once.
+- **Thirty minutes of playing** with a client connected.
+- **Starting it from the Move's Tools menu**: it was started over ssh, through the same launcher.
+
+**Left on the Move**: the build of this commit, in its module folder. Started from the Tools menu it serves the
+page on port 7730 to the local network with no password. The project saved there is the one from before the
+checks (the checks' own was replaced by the copy kept first).

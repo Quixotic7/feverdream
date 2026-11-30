@@ -20,7 +20,7 @@ LIBS := -lm -lpthread $(if $(filter move,$(TARGET)),-lrt -static,)
 OBJ := $(addprefix $(B)/,$(notdir $(CORE_SRC:.c=.o) $(PLAT_SRC:.c=.o)))
 vpath %.c core plat/move plat/sim plat/net
 
-.PHONY: sim test move package clean web serve serve-lan web-test golden golden-update golden-wav bench bench-devices bench-move cmd-test seq-test check host host-test
+.PHONY: sim test move package clean web serve serve-lan web-test golden golden-update golden-wav bench bench-devices bench-move cmd-test seq-test check host host-test move-check
 sim:
 	$(MAKE) TARGET=sim build/sim/fd-sim
 
@@ -132,4 +132,8 @@ host-test: build/tools/fd-host web
 	@node web/host-test.mjs
 
 # everything that can be checked without a browser or the unit
+# the engine ON THE MOVE, over the network, after `scripts/deploy.sh --test 0` has started it there silent
+move-check:
+	node web/move-check.mjs
+
 check: test web-test golden cmd-test seq-test host-test

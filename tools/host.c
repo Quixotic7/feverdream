@@ -26,12 +26,16 @@
 void w_init(void);
 float *w_render(int frames);
 
-static pthread_mutex_t g_mu = PTHREAD_MUTEX_INITIALIZER;
+static pthread_mutex_t g_mu;                            /* made in main, as the Move's host makes its own: the same thread may take it again */
 static volatile sig_atomic_t g_stop;
 static volatile float g_load;
 
-static void lock(void) { pthread_mutex_lock(&g_mu); }
-static void unlock(void) { pthread_mutex_unlock(&g_mu); }
+/* The one lock between the thread that makes the sound and the thread that serves the page: the core's own
+ * (app_lock), exactly as on the Move, so that a fault in how the core takes it shows up here, at the desk. */
+void app_lock(void) { pthread_mutex_lock(&g_mu); }
+void app_unlock(void) { pthread_mutex_unlock(&g_mu); }
+static void lock(void) { app_lock(); }
+static void unlock(void) { app_unlock(); }
 static float load(void) { return g_load; }
 static void on_signal(int s) { (void)s; g_stop = 1; }
 
@@ -49,6 +53,10 @@ int main(int argc, char **argv)
     const double block = 128.0 / FD_SR;
     double next, busy = 0, until = 0;
     int port = 7740, i, n = 0;
+    pthread_mutexattr_t ma;
+    pthread_mutexattr_init(&ma);
+    pthread_mutexattr_settype(&ma, PTHREAD_MUTEX_RECURSIVE);
+    pthread_mutex_init(&g_mu, &ma);
     for (i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--port") && i + 1 < argc) port = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--www") && i + 1 < argc) www = argv[++i];

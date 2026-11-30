@@ -44,8 +44,10 @@ EXPORT int w_deltalen(void) { return g_delta ? (int)g_deltan : 0; }
 
 /* what the left-out parts of the core would have supplied */
 void fd_host_sounds(void);
-void app_lock(void) {}
-void app_unlock(void) {}
+/* the core's lock: nothing where one thread does everything (the page's audio thread, the checks); a host with a
+ * second thread supplies its own (tools/host.c), as the Move's does (core/app.c) */
+__attribute__((weak)) void app_lock(void) {}
+__attribute__((weak)) void app_unlock(void) {}
 void st_mark(void) {}
 void say(const char *fmt, ...) { (void)fmt; }
 void say_view(void) {}

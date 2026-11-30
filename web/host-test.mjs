@@ -41,6 +41,9 @@ function client() {
 }
 const notesOf = (m, t, c) => ((m.tracks[t].clips.find((q) => q.i === c) || {}).notes || []).map((n) => n[0] + ":" + n[2]).join(" ");
 
+// A host that stops answering must fail these checks, not hang them: it did once, when a command took the engine's
+// lock twice (the Move froze the same way).
+setTimeout(() => { console.log("FAIL the checks hung: the host stopped answering"); try { host.kill("SIGKILL"); } catch {} process.exit(1); }, 100000).unref();
 try {
   { // the files and the question "is an engine serving this page?"
     globalThis.location = { host: "127.0.0.1:" + PORT };

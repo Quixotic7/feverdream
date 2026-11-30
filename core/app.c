@@ -98,6 +98,11 @@ void fd_init(const char *data_dir)
     int t;
     pthread_mutexattr_init(&a);
     pthread_mutexattr_setprotocol(&a, PTHREAD_PRIO_INHERIT);
+    /* The same thread may take it again. A command is applied under the lock (plat/net/serve.c), and some commands
+     * call what takes the lock for itself (a sound put into a pad: d_sample_set, d_sample_builtin). With a plain
+     * mutex that second taking never returned, and the audio thread waited on it for ever: found on the Move on
+     * 29 November 2026, the first time a sound was sent up from a page. */
+    pthread_mutexattr_settype(&a, PTHREAD_MUTEX_RECURSIVE);
     pthread_mutex_init(&g_mu, &a);
     st_set_dir(data_dir);
     m_project_init(&P);
