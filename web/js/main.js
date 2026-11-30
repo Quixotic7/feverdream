@@ -36,7 +36,7 @@ let view = "boot", t0 = performance.now(), now = 0, ac = null, node = null, star
 let S = null, names = [], par = new Map(), mix = new Map();
 let sel = { t: 0, c: 0 }, hits = [], clip = null, drag = null, mouse = { x: -1, y: -1 }, status = "", said = "";
 let scrollX = 0, barW = 0, shut = {}, lastPitch = 48, lockStep = -1, showMaster = false, flash = { text: "", until: 0 };
-let ins = [new Map(), new Map()], fx = [new Map(), new Map(), new Map(), new Map()], sound = ["", ""], kit = [], seqPar = new Map();
+let ins = [new Map(), new Map()], fx = [new Map(), new Map(), new Map(), new Map()], sound = ["", ""], kit = [], seqPar = new Map(), stripPar = new Map();
 // The lists of devices and their presets. These are what the page shows before the engine's catalog arrives; the
 // catalog (js/devices.js) then replaces them, so a device added to the engine is listed here without a line of this file.
 let CAT = null, ENGINES = ["SUB", "FM", "PLUCK"], NPRE = [4, 5, 5], INSERTS = ["NONE", "DRIVE", "CRUSH", "FILTER", "COMP", "EQ"], FXNAME = ["DELAY", "REVERB", "CHORUS", "MASTER"];
@@ -193,6 +193,7 @@ function devAt(t, dv) {
   if (dv === 2) return T.type === 2 ? find(L, "pad", t === sel.t ? curPad() : T.pad) : find(L, "src");
   if (dv === 3) return find(L, "mix");
   if (dv === 1) return find(L, "seq");
+  if (dv === 12) return T.type === 2 ? find(L, "strip", t === sel.t ? curPad() : T.pad) : null;      // a kit pad's routing: a number of the page's own, past the core's
   if (slot !== undefined) return find(L, "ins", slot);
   if (dv >= 6 && dv <= 9) return find(model.devices, "fx", dv - 6);
   return null;
@@ -204,12 +205,13 @@ function fromModel() {
   const T = model.tracks[sel.t], L = T.devices, q = clipOf(model, sel.t, sel.c), isKit = T.type === 2;
   const lockAt = (d) => lockStep < 0 || !d ? null : (id) => { const l = q.locks.find((k) => k[0] === lockStep && k[1] === d.id && k[2] === id); return l ? l[3] : undefined; };
   const src = devAt(sel.t, 2), one = (d) => d ? params(CAT, d, lockAt(d)) : new Map();
-  par = one(src); mix = params(CAT, find(L, "mix")); seqPar = params(CAT, find(L, "seq"));
+  par = one(src); mix = params(CAT, find(L, "mix")); seqPar = params(CAT, find(L, "seq")); stripPar = one(devAt(sel.t, 12));
   ins = [0, 1, 2, 3].map((i) => one(find(L, "ins", i)));
   fx = [0, 1, 2, 3].map((i) => params(CAT, find(model.devices, "fx", i)));
   const rack = find(L, "src"), y = rack && CAT.byType.get(rack.type);
   sound = T.type === 0 ? [y ? y.name : "", (CAT.presets[y ? y.kind : 0] || [])[rack.preset || 0] || ""] : [isKit ? "KIT" : "SAMPLER", soundName(CAT, isKit ? (find(L, "pad", 0) || {}).path : rack.path)];
-  kit = isKit ? Array.from({ length: 16 }, (_, i) => { const d = find(L, "pad", i) || {}; return { src: d.type === 22 ? 1 : 0, name: soundName(CAT, d.path) }; }) : [];
+  kit = isKit ? Array.from({ length: 16 }, (_, i) => { const d = find(L, "pad", i) || {}, s = (find(L, "strip", i) || {}).p || {};
+    return { src: d.type === 22 ? 1 : 0, name: soundName(CAT, d.path), choke: s[0] | 0, entry: s[1] | 0, sends: (s[2] > 0.001) + (s[3] > 0.001) + (s[4] > 0.001) }; }) : [];
 }
 function gotCatalog(text) {
   CAT = catalogFrom(text);
@@ -1273,6 +1275,30 @@ function drawPlain(x, y, dv, m) {
   text(x, y + Math.ceil(list.length / cols) * 38 + 2, "PLAIN PANEL", DIM);
   hit(x, y + Math.ceil(list.length / cols) * 38, cols * GW, 10, { tip: "This device has no picture of its own yet. Its values are these knobs: drag one up or down" });
 }
+// A kit pad's routing (docs/M0-AUDIT.md 16). The picture is the track's chain of effects, left to right, with a
+// node before each effect and one past the last: the pad's sound comes in at the bright node and passes what lies to
+// the right of it. Under it, the pad's choke group, and what the pad sends to the returns by itself.
+function drawPadStrip(x, y, dv, m) {
+  const P = (i) => m.get(i), c = PAL[sel.t], t = sel.t;
+  if (!P(4)) return;
+  const fxn = [4, 5, 10, 11].map((d) => devAt(t, d)).filter(Boolean).map((d) => (CAT.byType.get(d.type) || { name: "?" }).name), n = fxn.length;
+  const entry = Math.min(val(P(1)), n), setTo = (p, k) => setPar(dv, p, (k - p.min) / (p.max - p.min)), gw = Math.min(38, Math.floor(132 / (n + 0.6)));
+  text(x, y, "ENTERS THE EFFECTS", DIM);
+  for (let e = 0; e <= n; e++) {
+    const nx = x + e * gw, ny = y + 20, me = e === entry;
+    const where = n === 0 ? "nothing: the track has no effects, so the pad goes straight to the mix" : e === n ? "past " + fxn[n - 1] + ": it passes no effect and stays dry, whatever is added later" : "before " + fxn[e];
+    const over = hit(nx - 5, ny - 10, Math.min(gw - 2, 20), 22, { tip: "Pad " + (curPad() + 1) + " enters " + where + (me ? ". It does now" : ". Click to send it in here"), click: () => { setTo(P(1), e === n ? P(1).max : e); say("PAD " + (curPad() + 1) + " NOW ENTERS " + where.toUpperCase().split(":")[0] + "."); } });
+    if (e < n) { rect(nx + 7, ny + 3, gw - 7, 1, e >= entry ? c : GREY); text(nx + 9, ny - 8, fxn[e].slice(0, Math.max(2, Math.floor((gw - 9) / 6))), e >= entry ? INK : GREY); }
+    else { rect(nx + 7, ny + 3, 8, 1, c); tri(nx + 15, ny + 1, c); text(nx + 21, ny, "MIX", INK); }
+    if (me) fillr(nx, ny, 7, 7, c); else box(nx, ny, 7, 7, over ? c : GREY);
+  }
+  text(x, y + 32, n === 0 ? "NO EFFECTS YET" : entry === n ? "DRY: PAST THEM ALL" : "BEFORE " + fxn[entry], c);
+  text(x, y + 48, "CHOKE", DIM);
+  for (let g = 0; g <= 8; g++)
+    button(x + g * 13, y + 57, 12, 11, g ? String(g) : "-", val(P(0)) === g, { tip: g ? "Choke group " + g + (val(P(0)) === g ? ": this pad is in it" : "") + ". When a pad of a group sounds, the group's other pads fall silent" : "No choke group: nothing silences this pad",
+      click: () => { setTo(P(0), g); say(g ? "PAD " + (curPad() + 1) + " IS IN CHOKE GROUP " + g + "." : "PAD " + (curPad() + 1) + " IS IN NO CHOKE GROUP."); } }, c);
+  [2, 3, 4].forEach((id, i) => knobCell(dv, P(id), x + i * 40, y + 76, SENDS[P(id).label] || P(id).label, 40));
+}
 // The panel registry: a device's picture and width, by the name its type gives in the catalog ("panel"). A type with
 // none, or with one this page does not have, gets the plain panel.
 const PANELS = {
@@ -1280,7 +1306,7 @@ const PANELS = {
   sampler: { w: 250, draw: (x, y) => drawSampler(x, y) }, drum: { w: 262, draw: (x, y) => drawDrum(x, y) },
   drive: { w: 112, draw: (x, y, dv, m) => drawDrive(x, y, dv, m) }, crush: { w: 112, draw: (x, y, dv, m) => drawCrush(x, y, dv, m) },
   filter: { w: 122, draw: (x, y, dv, m) => drawFilterIns(x, y, dv, m) }, comp: { w: 132, draw: (x, y, dv, m) => drawComp(x, y, dv, m) },
-  eq: { w: 150, draw: (x, y, dv, m) => drawEq(x, y, dv, m) },
+  eq: { w: 150, draw: (x, y, dv, m) => drawEq(x, y, dv, m) }, strip: { w: 142, draw: (x, y, dv, m) => drawPadStrip(x, y, dv, m) },
 };
 function panelOf(dev, m) {                             // { w, draw, name, plain } for a device of the project
   const y = dev && CAT.byType.get(dev.type), own = y && PANELS[y.panel];
@@ -1512,7 +1538,8 @@ function drawRack(bx, by, t, cur, ox) {
   for (let l = 0; l < 16; l++) {
     const x = bx + (l % 4) * PW, y = by + (3 - (l >> 2)) * PH, k = kit[l] || { src: 0, name: PADS[l] }, name = k.name || PADS[l], me = l === cur;
     const pos = L && T.clip === sel.c ? L[l * 8 + 4] - 1 : -1, sounding = (pos >= 0 && pos < 16 && S.rows[l * 16 + pos] > 0) || (me && now - trig < 90);
-    const over = hit(x, y, PW - 1, PH - 1, { tip: "Pad " + (l + 1) + ", " + noteName(36 + l) + ": " + name + ", a drum " + (k.src ? "synth" : "sampler") + ". Press to hear it and choose it",
+    const routed = (k.choke ? ", choke group " + k.choke : "") + (k.entry ? ", enters past " + (k.entry > 3 ? "every effect" : k.entry + (k.entry > 1 ? " effects" : " effect")) : "") + (k.sends ? ", with sends of its own" : "");
+    const over = hit(x, y, PW - 1, PH - 1, { tip: "Pad " + (l + 1) + ", " + noteName(36 + l) + ": " + name + ", a drum " + (k.src ? "synth" : "sampler") + routed + ". Press to hear it and choose it",
       start: () => { lastPitch = 36 + l; send("w_padsel", t, l); trig = now; send("w_pad", t, 36 + l, 100); return 0; }, drag: () => {}, end: () => send("w_pad", t, 36 + l, 0) });
     padRects.push({ l, x: ox + x, y, w: PW - 1, h: PH - 1 });
     if (sounding) fillr(x, y, PW - 1, PH - 1, c); else box(x, y, PW - 1, PH - 1, me || over ? c : fade(FG, 0.55));
@@ -1522,6 +1549,9 @@ function drawRack(bx, by, t, cur, ox) {
     text(x + 3, y + 3, (sp > 0 ? name.slice(0, sp) : name).slice(0, 6), ink);
     if (sp > 0) text(x + 3, y + 11, name.slice(sp + 1).slice(0, 6), ink);
     text(x + 3, y + PH - 10, k.src ? "SYN" : "SMP", sounding ? PAPER : DIM);
+    if (k.choke) text(x + PW - 9, y + PH - 10, k.choke, sounding ? PAPER : c);                 // its choke group
+    if (k.entry) rect(x + PW - 6, y + 3, 3, 3, sounding ? PAPER : c);                           // it does not take the whole chain
+    if (k.sends) rect(x + PW - 11, y + 3, 3, 3, sounding ? PAPER : DIM);                        // it sends by itself
     if (carry && drag && drag.moved && (carry.kind === "drum synth" || carry.kind === "sample") && over) box(x - 1, y - 1, PW + 1, PH + 1, c);
   }
   text(bx, by + 4 * PH + 3, "DROP A SOUND ON A PAD", DIM);
@@ -1563,6 +1593,10 @@ function drawBar() {
       add("sound", 0, device(x, y, pp.w, h, "sound", title, (bx, by) => pp.draw(bx, by, 2, par), { tools, power: isKit ? null : power(1, 2),
         swap: !isKit ? null : () => [{ label: "DRUM SAMPLER", on: !drum, tip: "A sample on this pad", pick: () => send("w_padsrc", t, pad, 0, pad % 8) },
           { label: "DRUM SYNTH", on: drum, tip: "A drum synth on this pad: its pitch is its own, whatever the pad", pick: () => send("w_padsrc", t, pad, 1, pad % 8) }] }));
+      if (isKit) {                                    // the pad's own routing, whatever it holds
+        const rp = panelOf(devAt(t, 12), stripPar);
+        add("sound", 0, device(x, y, rp.w, h, "strip", "PAD " + (pad + 1) + "  ROUTING", (bx, by) => rp.draw(bx, by, 12, stripPar), { acc: ACC.mix }));
+      }
     }
     const n = T.ins.filter((k) => k).length;          // the effects, in the order the sound passes them
     for (let i = 0; i < n; i++) {

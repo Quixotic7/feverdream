@@ -19,6 +19,7 @@ typedef struct {
     int wp;                                             /* the string: where it writes */
     float lp[2], peak;
     float t, ph, mph[6], nlp, dp[DR_NP], gl, gr;        /* the drum: its clock, phases, noise filter, values, pan */
+    float fade;                                         /* the drum, choked: what is left of it, falling; 0: not choked */
 } e_voice;
 
 static e_voice EV[FD_NT][NEV];
@@ -243,11 +244,27 @@ static void drum_render(e_voice *v, float *l, float *r, int n)
         if (drive > 1.01f)
             x = tanhf(x * drive) / tanhf(drive > 3 ? 3 : drive);
         x *= amp;
+        if (v->fade > 0) {                              /* choked: gone in a few milliseconds, without a click */
+            x *= v->fade;
+            v->fade *= 0.996f;
+        }
         l[i] += x * v->gl, r[i] += x * v->gr;
         v->t += 1.0f / FD_SR;
     }
+    if (v->fade > 0 && v->fade < 0.001f)
+        v->on = 0;
     if (ea < 0.0005f && (en < 0.0005f || nz < 0.001f))
         v->on = 0;
+}
+
+void e_choke(int t, int group, int but)
+{
+    int k;
+    for (k = 0; k < NEV; k++) {
+        e_voice *v = &EV[t][k];
+        if (v->on && v->kind == K_DRUM && v->slot != but && v->fade == 0 && (int)(P.t[t].slot[v->slot & 15].strip[PS_CHOKE] + 0.5f) == group)
+            v->fade = 1;
+    }
 }
 
 int e_render(int t, float *l, float *r, int n)
@@ -265,7 +282,13 @@ int e_render(int t, float *l, float *r, int n)
         if (!v->on)
             continue;
         live++;
-        if (v->kind == K_DRUM) drum_render(v, l, r, n);
+        if (v->kind == K_DRUM) {                        /* by itself, for the rack to route (dsp.c, d_pad_out) */
+            static float one[2][64];
+            const int m = n > 64 ? 64 : n, slot = v->slot;
+            memset(one[0], 0, sizeof(float) * (size_t)m), memset(one[1], 0, sizeof(float) * (size_t)m);
+            drum_render(v, one[0], one[1], m);
+            d_pad_out(t, slot, one[0], one[1], m);
+        }
         else if (v->kind == K_PLUCK) pluck_render(t, v, l, r, n);
         else fm_render(t, v, l, r, n);
     }

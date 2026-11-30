@@ -175,7 +175,12 @@ typedef struct {
     uint16_t tseed;
 } fd_clip;
 
-typedef struct { char path[160]; float p[SM_NP]; uint8_t src; float d[DR_NP]; uint32_t id; } fd_slot;   /* id: a kit pad's device */
+/* A kit's pad as the rack routes it (docs/M0-AUDIT.md 16): its choke group (0: none; a pad that sounds silences the
+ * others of its group), where its sound enters the track's effects (0: before them all; 1: after the first; a place
+ * past the last effect is the dry way out), and what it sends to the three returns by itself. */
+enum { PS_CHOKE, PS_ENTRY, PS_S1, PS_S2, PS_S3, PS_NP };
+/* id: the device a kit pad holds (a sampler or a drum synth); sid: the pad's own routing, a device of its own kind */
+typedef struct { char path[160]; float p[SM_NP]; uint8_t src; float d[DR_NP]; uint32_t id; float strip[PS_NP]; uint32_t sid; } fd_slot;
 
 /* the arrangement: a track's clips laid along a timeline counted in bars. An item is one of the track's clips, from
  * a bar, for a number of bars; the clip loops inside it. A track's items never overlap. */
@@ -296,9 +301,9 @@ const char *u_redo(void);
 /* ------------------------------------------------------------------ devices */
 /* The registry: every kind of device there is (devices.c). A type id is given once and never reused: it is what a
  * project file says a device is. */
-enum { CAT_SEQ, CAT_INSTRUMENT, CAT_PAD, CAT_FX, CAT_RETURN, CAT_MIX, CAT_N };
+enum { CAT_SEQ, CAT_INSTRUMENT, CAT_PAD, CAT_FX, CAT_RETURN, CAT_MIX, CAT_STRIP, CAT_N };
 enum { DT_STEP = 1, DT_LANES = 2, DT_TUMBLE = 3, DT_SUB = 16, DT_FM = 17, DT_PLUCK = 18, DT_SAMPLER = 19, DT_KIT = 20, DT_PADSMP = 21,
-       DT_DRUM = 22, DT_DRIVE = 32, DT_CRUSH = 33, DT_FILTER = 34, DT_COMP = 35, DT_EQ = 36, DT_TREM = 37, DT_DELAY = 48,
+       DT_DRUM = 22, DT_PADSTRIP = 23, DT_DRIVE = 32, DT_CRUSH = 33, DT_FILTER = 34, DT_COMP = 35, DT_EQ = 36, DT_TREM = 37, DT_DELAY = 48,
        DT_REVERB = 49, DT_CHORUS = 50, DT_MASTER = 51, DT_MIX = 64 };
 typedef struct {
     uint16_t type;              /* DT_* */
@@ -335,9 +340,9 @@ const fd_devtype *r_type_ins(int kind);                 /* an effect's (IN_*) */
 const fd_devtype *r_type_engine(int engine);
 /* An instance: one device in a project. This is a view of it, made on asking: where it sits and where its values
  * are kept. p is its values by parameter id, or 0 when they are not plain numbers (the sequencer's). */
-enum { RL_SEQ, RL_SRC, RL_PAD, RL_INS, RL_MIX, RL_FX };
+enum { RL_SEQ, RL_SRC, RL_PAD, RL_INS, RL_MIX, RL_FX, RL_STRIP };
 typedef struct { uint32_t id; const fd_devtype *ty; uint8_t role, at, on; float *p; int np; } fd_inst;
-#define FD_NINST (4 + 16 + FD_NINS)
+#define FD_NINST (4 + 32 + FD_NINS)
 int r_list(fd_project *p, int t, fd_inst *out, int max);        /* a track's, in the order the sound passes them; t -1: the returns and the master */
 int r_find(fd_project *p, int t, uint32_t id, fd_inst *out);    /* 1: found on that track (t -1: among the project's) */
 int r_dv(const fd_inst *in);                                    /* the DV_* that answers for it */
@@ -392,6 +397,11 @@ int e_render(int t, float *l, float *r, int n);         /* adds its voices; retu
 void x_init(void);
 void x_begin(int n);
 void x_insert(int t, float *l, float *r, int n);
+void x_insert_one(int t, int s, float *l, float *r, int n);     /* the effect at one place of the chain */
+void x_send_gain(int bus, const float *l, const float *r, float gain, int n);
+/* a kit pad's voice, made: into the track's chain at the pad's entry point, and to the returns by the pad's own sends */
+void d_pad_out(int t, int slot, const float *l, const float *r, int n);
+void e_choke(int t, int group, int but);                /* the drum synths of that choke group fall silent, but that pad's */
 void x_send(int bus, const float *l, const float *r, float amount, int n);
 void x_mix(float *l, float *r, int n);
 /* a sample handed over already decoded (the page's files): d is the caller's malloc and becomes the sampler's */

@@ -796,3 +796,70 @@ Checked on the desk only. Nothing here was run on the Move; its host builds with
   `cmd.c` and `store.c` like everyone else's. A fourth sequencer would need a row, its three functions, and its
   own lines in those two files.
 - **The cap and the queue are not tuned on the Move.** 96 and 1024 are sized from the desk storm above.
+
+## 16. M3a: the Drum Rack routes its pads (29 November 2026)
+
+Checked on the desk only. Nothing here was run on the Move; its host builds with it.
+
+**Done**
+
+1. **A pad's routing is a device of its own** (type `DT_PADSTRIP`, role `strip`, one a pad, beside the sampler or
+   drum synth the pad holds). Five values: its choke group, where it enters the track's effects, and three sends
+   of its own. It has an instance id, is in the catalog, is saved in the project's device list, and is set by
+   `PARAM_SET` with that id like any device. Swapping what a pad holds leaves its routing alone.
+2. **Entry points** (`d_pad_out` and `d_render` in `core/dsp.c`). A kit's voices are each made by themselves and
+   added to the buffer of their pad's entry point. The track's chain runs once and lets each buffer in at its
+   place: before the first effect, after the first, and so on; the last place passes every effect. Pads share the
+   track's effects with no effect made twice, and no pad is heard twice. The spec names three places because it
+   has two effects a track; here a track has up to four, so there are five.
+3. **A pad's own sends.** Taken after the pad's level and pan, before any effect, and scaled by the track's
+   fader, so pulling the track down or muting it takes its pads' sends with it. The track's own sends still
+   carry the whole track as before.
+4. **Choke groups**, eight of them. A pad that sounds lets go of the group's other pads within a few
+   milliseconds, without a click, whether they hold samples or drum synths.
+5. **The page**: beside the pad's device, a PAD ROUTING panel. Its picture is the track's chain with a node
+   before each effect and one past the last; the bright node is where the pad comes in. Under it the choke group
+   and the pad's three sends. A pad in the rack shows its choke group's number and a mark when it does not take
+   the whole chain or sends by itself; the words for each pad say the same.
+
+**Checked** (`make check`: 116 checks, none failing)
+
+- Spec test 4, by nulling (`web/test.mjs`). A drive then a filter on the track; the kick enters before the drive,
+  the snare between the two, the hat past both. That render is compared, sample by sample, with the sum of three
+  others, each one pad alone through exactly the effects its path should pass: the kick through both, the snare
+  through the filter only, the hat through none. They differ by 0.0000 percent of the peak. Against every pad
+  through the whole chain the routed render differs by 70 percent, so the check can tell.
+- A pad's send: before the first echo the output is the same as without the send; after it, the echoes are
+  there. With the track's fader down, nothing comes out at all.
+- Choke: 40 ms after the second pad of a group sounds, 0.03 percent of a sampled pad is left and none of a drum
+  synth; without the group, more than half is still there. Pads of different groups leave each other alone.
+- A pad's routing survives saving and opening. A project saved before pads had routing opens with every pad on
+  the whole chain.
+- The recorded renders (`make golden`) are unchanged in their arithmetic: see below.
+- In the browser, silently: the snare sent in after the drive and put in a choke group, the hat sent past both
+  effects with a send of its own; the panel, the rack's marks and the words follow.
+
+**The recorded renders, and a change to how the checks are built**
+
+Moving the kit's voices through `d_pad_out` changed no arithmetic, but it changed where the compiler chose to
+fuse a multiply and an add, and one window of one render moved by 0.053 percent, over the 0.05 percent limit.
+The check tools are now built with `-ffp-contract=off`, which forbids that fusing, so the same arithmetic gives
+the same numbers however the code round it is arranged. Built that way, the code before this change and the code
+after it give the same renders to the last digit recorded. The five references were re-recorded from the code
+*before* this change, built that way. The Move's build and the page's are not affected.
+
+**Found on the way**: the way out of the engine always bends the sound a little (`1.5x - 0.5x^3` after the
+ceiling), even when it is nowhere near the ceiling. So no two loud sounds sum exactly, which is why the nulling
+check plays very quietly. Whether that curve should be there below the ceiling is a question about the sound,
+not about routing, and is left alone here.
+
+**Not done**
+
+- **Pad mute and solo**, a pad level and pan apart from its instrument's, a velocity curve, a pad's name and
+  colour: the spec lists them; a pad's level and pan are still its sampler's or drum synth's own.
+- **Send A and B.** There are three returns today, so a pad has three sends. M3b makes it two.
+- **Pre-fader pad sends.** A pad's send is after the pad's level, and that is the only choice.
+- **Routing cannot be locked on a step**, and changing it is not a step for undo.
+- **The Move's own screen and pads** know nothing of any of this (M6).
+- **More than sixteen pads**: one bank.
+- **A device's sound state is still kept by track and place** (the second stage of 5.4). M3b's graph needs it.

@@ -322,8 +322,10 @@ void m_ids_fix(fd_project *p)
         fd_track *k = &p->t[t];
         if (!k->id_seq) k->id_seq = new_id(p);
         if (!k->id_src) k->id_src = new_id(p);
-        for (i = 0; i < 16 && k->type == TY_KIT; i++)
+        for (i = 0; i < 16 && k->type == TY_KIT; i++) {
             if (!k->slot[i].id) k->slot[i].id = new_id(p);
+            if (!k->slot[i].sid) k->slot[i].sid = new_id(p);
+        }
         for (i = 0; i < FD_NINS; i++) {
             if (k->ins[i] == IN_NONE) k->id_ins[i] = 0;
             else if (!k->id_ins[i]) k->id_ins[i] = new_id(p);

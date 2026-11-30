@@ -84,6 +84,9 @@ static void session(void)
     C(FC_PARAM_UNLOCK, 1, 0, 1, 9, (int)P.t[1].id_ins[1], 0);
     C(FC_INSERT_SET, 6, -1, 0, IN_TREM, 0, 0);          /* another kind of effect in a place: another device */
     C(FC_INSERT_MOVE, 6, -1, 0, 2, 0, 0);
+    cmd(FC_PARAM_SET, 0, -1, -1, -1, PS_ENTRY, -1, (int)P.t[0].slot[2].sid, 2, 0, 0, 0);     /* a kit pad's routing: where it enters the effects, */
+    cmd(FC_PARAM_SET, 0, -1, -1, -1, PS_CHOKE, -1, (int)P.t[0].slot[3].sid, 1, 0, 0, 0);     /* its choke group, */
+    cmd(FC_PARAM_SET, 4, -1, -1, -1, PS_S2, -1, (int)P.t[4].slot[9].sid, 0.4f, 0, 0, 0);     /* its own send */
     C(FC_TUMBLE, 5, 0, 0, 60, 0, 0);                    /* what TUMBLE plays of a clip: three notes in, one out, a seed */
     C(FC_TUMBLE, 5, 0, 0, 64, 0, 0);
     C(FC_TUMBLE, 5, 0, 0, 67, 0, 0);

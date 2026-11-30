@@ -76,6 +76,14 @@ static void bq_peak(float f0, float db, float q, float *c)
 
 void x_begin(int n) { memset(g_bus, 0, sizeof g_bus); (void)n; }
 
+void x_send_gain(int bus, const float *l, const float *r, float gain, int n)
+{
+    int i;
+    if (gain < 0.000001f)
+        return;
+    for (i = 0; i < n; i++)
+        g_bus[bus][0][i] += l[i] * gain, g_bus[bus][1][i] += r[i] * gain;
+}
 void x_send(int bus, const float *l, const float *r, float amount, int n)
 {
     const float g = amount * amount;
@@ -89,9 +97,15 @@ void x_send(int bus, const float *l, const float *r, float amount, int n)
 /* ------------------------------------------------------------------ a track's inserts */
 void x_insert(int t, float *l, float *r, int n)
 {
+    int s;
+    for (s = 0; s < FD_NINS; s++)
+        x_insert_one(t, s, l, r, n);
+}
+void x_insert_one(int t, int s, float *l, float *r, int n)
+{
     const fd_track *tr = &P.t[t];
-    int s, i, c;
-    for (s = 0; s < FD_NINS; s++) {
+    int i, c;
+    {
         const float *p = tr->insp[s];
         ins_t *z = &INS[t][s];
         float *ch[2], held[FD_INSP];
@@ -102,7 +116,7 @@ void x_insert(int t, float *l, float *r, int n)
             p = held;
         }
         if (tr->off & (OFF_INS << s))                   /* switched off: the sound passes */
-            continue;
+            return;
         switch (tr->ins[s]) {
         case IN_DRIVE: {                                /* DRIVE, TONE, MIX, LEVEL */
             const float g = 1.0f + p[0] * p[0] * 40.0f, norm = 1.0f / tanhf(g > 4 ? 4 : g);

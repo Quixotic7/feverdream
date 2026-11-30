@@ -184,6 +184,19 @@ static const fd_param TUM_PAR[TB_NP] = {
 static const fd_page TUM_PAGE[] = { { "SHAPE", 4, { TB_SIDES, TB_SPIN, TB_GRAV, TB_BOUNCE } } };
 static const fd_dev TUM_DEV = { "TUMBLE", "Tumble sequencer", TUM_PAR, TB_NP, TUM_PAGE, 1, 0 };
 
+/* a kit pad's routing: its choke group, where it enters the track's effects, its own sends */
+static const char *const CHOKES[] = { "OFF", "1", "2", "3", "4", "5", "6", "7", "8" };
+static const char *const ENTRIES[] = { "BEFORE FX", "AFTER FX 1", "AFTER FX 2", "AFTER FX 3", "AFTER FX 4" };
+static const fd_param STRIP_PAR[PS_NP] = {
+    { PS_CHOKE, "Choke Group", "CHOKE", K_CHOICE, 0, 8, 0, 0, 0, PIC_BAR, 0, CHOKES },
+    { PS_ENTRY, "Enters The Effects", "ENTERS", K_CHOICE, 0, FD_NINS, 0, 0, 0, PIC_BAR, 0, ENTRIES },
+    { PS_S1, "Pad Send 1", "SEND 1", K_CONT, 0, 100, 0, CV_LIN, U_PCT, PIC_SEND1, 0, 0 },
+    { PS_S2, "Pad Send 2", "SEND 2", K_CONT, 0, 100, 0, CV_LIN, U_PCT, PIC_SEND2, 0, 0 },
+    { PS_S3, "Pad Send 3", "SEND 3", K_CONT, 0, 100, 0, CV_LIN, U_PCT, PIC_SEND3, 0, 0 },
+};
+static const fd_page STRIP_PAGE[] = { { "PAD", 5, { PS_CHOKE, PS_ENTRY, PS_S1, PS_S2, PS_S3 } } };
+static const fd_dev STRIP_DEV = { "PAD", "Pad routing", STRIP_PAR, PS_NP, STRIP_PAGE, 1, 0 };
+
 static const fd_param MIX_PAR[MX_NP] = {
     { MX_LEVEL, "Track Level", "LEVEL", K_CONT, 0, 1, 0.72f, CV_GAIN, U_DB, PIC_MIXLEVEL, 0, 0 },
     { MX_PAN, "Pan", "PAN", K_CONT, -100, 100, 0.5f, CV_BI, U_PAN, PIC_PAN, 0, 0 },
@@ -294,6 +307,7 @@ static const fd_devtype TYPES[] = {
     { DT_KIT, 1, CAT_INSTRUMENT, &RACK_DEV, 1, 0, 0, 1, 0, 0, 0, -1, "rack", 0 },
     { DT_PADSMP, 1, CAT_PAD, &PADSMP_DEV, 1, 0, 0, 1, 1, 1, 1, SRC_SAMPLE, "sampler", 0 },
     { DT_DRUM, 1, CAT_PAD, &DR_DEV, 1, 0, 0, 1, 1, 1, 1, SRC_DRUM, "drum", 0 },
+    { DT_PADSTRIP, 1, CAT_STRIP, &STRIP_DEV, 0, 0, 1, 1, 0, 0, 0, -1, "strip", 0 },
     { DT_DRIVE, 1, CAT_FX, &INS_DEV[IN_DRIVE], 0, 0, 1, 1, 1, 0, 1, IN_DRIVE, "drive", 0 },
     { DT_CRUSH, 1, CAT_FX, &INS_DEV[IN_CRUSH], 0, 0, 1, 1, 1, 0, 1, IN_CRUSH, "crush", 0 },
     { DT_FILTER, 1, CAT_FX, &INS_DEV[IN_FILTER], 0, 0, 1, 1, 1, 0, 1, IN_FILTER, "filter", 0 },

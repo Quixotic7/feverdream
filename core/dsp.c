@@ -233,16 +233,42 @@ static void syn_off(int t, int pitch)
             SYN[t].v[k].gate = 0, SYN[t].v[k].astage = 2, SYN[t].v[k].fstage = 2;
 }
 
+/* ------------------------------------------------------------------ a kit's rack
+ * A kit's pads do not all take the same way through the track's effects. Each voice of a kit is made by itself and
+ * handed to d_pad_out, which adds it to the buffer of its pad's entry point: KB[0] goes in before the first effect,
+ * KB[1] after it, and so on; KB[FD_NINS] passes them all. d_render runs the chain once, letting each buffer in at
+ * its place, so pads share the track's effects without one more effect being made, and no pad is heard twice.
+ * A pad's own sends leave here too: after the pad's level and pan, and scaled by the track's fader, before any effect. */
+static float KB[FD_NINS + 1][2][MAXN], g_one[2][MAXN], g_padgain[FD_NT];
+void d_pad_out(int t, int slot, const float *l, const float *r, int n)
+{
+    const fd_slot *s = &P.t[t].slot[slot & 15];
+    const int e = (int)(s->strip[PS_ENTRY] + 0.5f), at = e < 0 ? 0 : e > FD_NINS ? FD_NINS : e;
+    int i, b;
+    for (i = 0; i < n; i++)
+        KB[at][0][i] += l[i], KB[at][1][i] += r[i];
+    for (b = 0; b < 3; b++)
+        if (s->strip[PS_S1 + b] > 0.001f)
+            x_send_gain(b, l, r, s->strip[PS_S1 + b] * s->strip[PS_S1 + b] * g_padgain[t], n);
+}
+/* a pad of a choke group sounds: the sampled voices of the group's other pads let go at once */
+static void smp_choke(int t, int group, int but);
+
 /* ------------------------------------------------------------------ the sampler */
 static void smp_render(int t, float *l, float *r, int n)
 {
     smp_t *s = &SMP[t];
+    const int kit = P.t[t].type == TY_KIT;
     int k, i;
     for (k = 0; k < NMV; k++) {
         smp_voice *v = &s->v[k];
         const sample_t *sm;
         if (!v->on)
             continue;
+        if (kit) {                                      /* a kit's voice by itself, for the rack to route */
+            memset(g_one[0], 0, sizeof(float) * (size_t)n), memset(g_one[1], 0, sizeof(float) * (size_t)n);
+            l = g_one[0], r = g_one[1];
+        }
         sm = &SAM[t][v->slot];
         if (!sm->d || sm->n < 2) {
             v->on = 0;
@@ -272,6 +298,17 @@ static void smp_render(int t, float *l, float *r, int n)
         }
         if (v->stage > 0 && v->env < 0.0004f)
             v->on = 0;
+        if (kit)
+            d_pad_out(t, v->slot, g_one[0], g_one[1], n);
+    }
+}
+static void smp_choke(int t, int group, int but)
+{
+    int k;
+    for (k = 0; k < NMV; k++) {
+        smp_voice *v = &SMP[t].v[k];
+        if (v->on && v->slot != but && (int)(P.t[t].slot[v->slot & 15].strip[PS_CHOKE] + 0.5f) == group)
+            v->stage = 2, v->mode = 0, v->gate = 0;     /* gone in a few milliseconds, without a click */
     }
 }
 
@@ -339,9 +376,13 @@ void d_note_on(int t, int pitch, int vel, const fd_clip *c, int step, int slide)
     if (tr->type == TY_SYNTH) {
         if (tr->engine == EN_SUB) syn_on(t, pitch, vel, c, step, slide);
         else e_on(t, pitch, vel, c, step);
-    } else if (tr->type == TY_KIT && tr->slot[(pitch - 36) & 15].src == SRC_DRUM)
-        e_drum(t, (pitch - 36) & 15, vel, c, step);
-    else
+    } else if (tr->type == TY_KIT) {
+        const int slot = (pitch - 36) & 15, group = (int)(tr->slot[slot].strip[PS_CHOKE] + 0.5f);
+        if (group)                                      /* its choke group's other pads fall silent */
+            smp_choke(t, group, slot), e_choke(t, group, slot);
+        if (tr->slot[slot].src == SRC_DRUM) e_drum(t, slot, vel, c, step);
+        else smp_on(t, pitch, vel, c, step);
+    } else
         smp_on(t, pitch, vel, c, step);
 }
 
@@ -442,12 +483,26 @@ void d_render(float *l, float *r, int n)
         float pk = 0;
         memset(tl, 0, sizeof(float) * (size_t)n);
         memset(tr, 0, sizeof(float) * (size_t)n);
+        if (k->type == TY_KIT) {
+            memset(KB, 0, sizeof KB);
+            g_padgain[t] = g;                           /* what a pad's own send is scaled by: the track's fader */
+        }
         if (k->type == TY_SYNTH)
             syn_render(t, tl, tr, n);
         else
             smp_render(t, tl, tr, n);
         g_voices += e_render(t, tl, tr, n);             /* FM, the string, a pad's drum synth */
-        x_insert(t, tl, tr, n);
+        if (k->type == TY_KIT) {                        /* the chain once, each entry point's pads let in at their place */
+            int s;
+            for (i = 0; i < n; i++)
+                tl[i] += KB[0][0][i], tr[i] += KB[0][1][i];
+            for (s = 0; s < FD_NINS; s++) {
+                x_insert_one(t, s, tl, tr, n);
+                for (i = 0; i < n; i++)
+                    tl[i] += KB[s + 1][0][i], tr[i] += KB[s + 1][1][i];
+            }
+        } else
+            x_insert(t, tl, tr, n);
         for (i = 0; i < n; i++) {
             const float a = tl[i] * (g_gl[t] += dl), b = tr[i] * (g_gr[t] += dr);
             const float m = fabsf(a) > fabsf(b) ? fabsf(a) : fabsf(b);

@@ -70,7 +70,9 @@ web-test: web
 # ---- the safety net (docs/M0-AUDIT.md, M0b): the engine as the page runs it, built for this machine and played
 # through the page's own calls. No browser, no sound card.
 ENGINE_SRC := plat/web/web.c core/cmd.c core/view.c core/demo.c core/model.c core/devices.c core/registry.c core/dsp.c core/synths.c core/fx.c core/seq.c core/tumble.c core/store.c
-TOOL_CC = $(CC) -O2 -std=gnu11 -Wall -Wextra -DFD_NO_FS -Icore -Itools
+# -ffp-contract=off: no fused multiply-adds, so the same arithmetic gives the same numbers however the compiler
+# arranges the code round it. Without it a change that only moved code could shift a recorded render by a hair.
+TOOL_CC = $(CC) -O2 -ffp-contract=off -std=gnu11 -Wall -Wextra -DFD_NO_FS -Icore -Itools
 
 build/tools/fd-golden: tools/golden.c tools/scenes.h $(ENGINE_SRC) $(wildcard core/*.h)
 	@mkdir -p build/tools

@@ -316,18 +316,19 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
             dv = r_dv(&in), pad = in.role == RL_PAD ? in.at : -1;
             if (in.role == RL_SRC && tr->type == TY_KIT)
                 return refuse(r, "No such value on that device");
+            if (in.role == RL_STRIP || (in.role == RL_SEQ && in.p)) {       /* a device that keeps its values itself: a pad's routing, TUMBLE's shape */
+                const fd_param *q = dev_param(in.ty->dev, k->a);
+                if (!q || q->id >= in.np)
+                    return refuse(r, "No such value on that device");
+                if (!(v == v))
+                    return refuse(r, "That is not a number");
+                in.p[q->id] = q->kind == K_CONT ? (v < 0 ? 0 : v > 1 ? 1 : v) : (float)(int)((v < q->min ? q->min : v > q->max ? q->max : v) + 0.5f);
+                touch_track(t);
+                break;
+            }
         }
         if (pad >= 0)                                   /* which pad it means: said, not remembered. Set before the device is looked up */
             tr->pad_sel = (uint8_t)(pad & 15);
-        if (inst && dv == DV_SEQ && tr->seq == SQ_TUMBLE && tr->id_seq == inst) {    /* a sequencer with values of its own */
-            const fd_param *q = dev_param(dev_tumble(), k->a);
-            if (!q || !(v == v))
-                return refuse(r, "No such value on that device");
-            tr->seqp[q->id] = q->kind == K_CONT ? (v < 0 ? 0 : v > 1 ? 1 : v) : (v < q->min ? q->min : v > q->max ? q->max : v);
-            tr->pad_sel = pad0;
-            touch_track(t);
-            break;
-        }
         dev = dev_of(t, dv);
         p = dev ? dev_param(dev, k->a) : 0;
         if (!p)

@@ -24,7 +24,7 @@ function engine() {
   x.str = (p) => { const u = new Uint8Array(x.memory.buffer); let s = ""; for (let i = p; u[i]; i++) s += String.fromCharCode(u[i]); return s; };
   x.model = () => JSON.parse(x.text());
   x.dev = (t, dv) => { const T = x.model().tracks[t], L = T.devices, slot = { 4: 0, 5: 1, 10: 2, 11: 3 }[dv];
-    return dv === 2 ? (T.type === 2 ? find(L, "pad", x.pad) : find(L, "src")) : dv === 3 ? find(L, "mix") : slot !== undefined ? find(L, "ins", slot) : dv >= 6 && dv <= 9 ? find(x.model().devices, "fx", dv - 6) : null; };
+    return dv === 12 ? find(L, "strip", x.pad) : dv === 2 ? (T.type === 2 ? find(L, "pad", x.pad) : find(L, "src")) : dv === 3 ? find(L, "mix") : slot !== undefined ? find(L, "ins", slot) : dv >= 6 && dv <= 9 ? find(x.model().devices, "fx", dv - 6) : null; };
   const inst = (t, dv) => { const d = x.byId ? x.dev(t, dv) : null; return d ? d.id : 0; };
   for (const name of Object.keys(CALLS))                // x.w_toggle(...) and the rest: each a command, as the page sends it
     x[name] = (...a) => { const m = command(name, a, { lock, inst }); if (!m) return 0; x.last = tx(m.name, m.k, m.blob); return name === "w_load" ? +x.last.ok : x.last.result; };
@@ -360,6 +360,65 @@ const DT_DRUM = 22, DT_FILTER = 34, DR_PITCH = 1, DV_INS1 = 4, DV_INS2 = 5;
   ok("a device of an unknown kind is kept as written and saved again", text.includes(future) && opened === 1 && kept && m.tracks[1].devices.some((d) => d.type === 999) && x.text().includes(future),
     "it " + (kept ? "is" : "is not") + " in the saved project");
   ok("no id is given twice: a new device's is past the unknown one's", newId > 9000, "the new effect is device " + newId);
+}
+
+// ---------------------------------------------------------------- the drum rack routes its pads (docs/M0-AUDIT.md, M3a)
+const PS_CHOKE = 0, PS_ENTRY = 1, PS_S1 = 2, DV_STRIP = 12, DRIVE = 1, FILTER = 3;
+// a kit playing, built by f, and what it sounds like for so many blocks: the left side, sample by sample
+function rack(f, blocks = BAR) {
+  const x = engine(), out = new Float32Array(blocks * 128);
+  x.byId = true;
+  x.w_new(); x.w_master(0.02);                          // very quiet: the way out has a soft ceiling, which bends loud sounds a little, and these sums must be exact
+  x.w_play(1);                                          // running, with nothing launched: a note put in now is not sounded to be heard
+  x.strip = (pad, id, v) => { x.pad = pad; x.w_set(0, DV_STRIP, id, v); };
+  x.hits = (pad, steps) => steps.forEach((s) => x.w_toggle(0, 0, s, 36 + pad));
+  f(x);
+  x.w_launch(0, 0);
+  x.play(blocks, (b, buf) => out.set(buf.subarray(0, 128), b * 128));
+  return { x, out };
+}
+const peakOf = (a, from = 0, to = a.length) => { let m = 0; for (let i = from; i < to; i++) m = Math.max(m, Math.abs(a[i])); return m; };
+const apart = (a, b, from = 0, to = a.length) => { let m = 0; for (let i = from; i < to; i++) m = Math.max(m, Math.abs(a[i] - b[i])); return m; };
+const KICK = [0, 8], SNARE = [4, 12], HAT = [2, 6, 10, 14];
+{ // spec test 4: the kick before the first effect, the snare between the two, the hat past both; nothing twice
+  const fx = (x) => { x.w_insadd(0, -1, DRIVE); x.w_insadd(0, -1, FILTER); x.w_set(0, 4, 0, 0.9); x.w_set(0, 5, 0, 0.35); };
+  const all = rack((x) => { fx(x); x.hits(0, KICK); x.hits(1, SNARE); x.hits(2, HAT); x.strip(1, PS_ENTRY, 1); x.strip(2, PS_ENTRY, 4); });
+  const flat = rack((x) => { fx(x); x.hits(0, KICK); x.hits(1, SNARE); x.hits(2, HAT); });
+  // each pad alone, through exactly the effects its path should have passed
+  const kick = rack((x) => { fx(x); x.hits(0, KICK); });
+  const snare = rack((x) => { x.w_insadd(0, -1, FILTER); x.w_set(0, 4, 0, 0.35); x.hits(1, SNARE); });
+  const hat = rack((x) => { x.hits(2, HAT); });
+  const sum = all.out.map((_, i) => kick.out[i] + snare.out[i] + hat.out[i]), pk = peakOf(all.out);
+  const off = apart(all.out, sum) / pk, moved = apart(all.out, flat.out) / pk;
+  ok("each pad takes its own way through the track's effects, and nothing is heard twice", pk > 1e-5 && off < 1e-4 && moved > 0.02,
+    "against each pad alone on its own path, summed: " + (off * 100).toFixed(4) + " percent of the peak apart; against every pad through the whole chain: " + (moved * 100).toFixed(1) + " percent");
+  const m = all.x.model(), s1 = find(m.tracks[0].devices, "strip", 1), s2 = find(m.tracks[0].devices, "strip", 2), y = engine();
+  y.load(all.x.text());
+  ok("a pad's routing is a device of its own, saved with the project", s1.p[PS_ENTRY] === 1 && s2.p[PS_ENTRY] === 4 && find(y.model().tracks[0].devices, "strip", 2).p[PS_ENTRY] === 4 && y.text() === all.x.text()
+    && params(all.x.cat, s2).get(PS_ENTRY).text === "AFTER FX 4", "the hat's routing is device " + s2.id + ": " + [...params(all.x.cat, s2).values()].map((p) => p.label + " " + p.text).join(", "));
+  const older = all.x.text().replace(/,\n\{"id":\d+,"role":"strip"[^\n]*\}/g, ""), z = engine();
+  ok("a project from before pads had routing opens, each pad on the whole chain", !/"strip"/.test(older) && z.load(older) === 1 && z.model().tracks[0].devices.filter((d) => d.role === "strip").length === 16
+    && find(z.model().tracks[0].devices, "strip", 2).p[PS_ENTRY] === 0);
+}
+{ // a pad's own send: the dry sound is as it was, and the return is added; it follows the track's fader
+  const wet = rack((x) => { x.hits(4, [0]); x.strip(4, PS_S1, 0.8); }, BAR * 2), dry = rack((x) => { x.hits(4, [0]); }, BAR * 2);
+  const gone = rack((x) => { x.hits(4, [0]); x.strip(4, PS_S1, 0.8); x.w_set(0, 3, 0, 0); }, BAR * 2);
+  const first = 100 * 128, pk = peakOf(dry.out), early = apart(wet.out, dry.out, 0, first) / pk, late = apart(wet.out, dry.out, first) / pk;
+  ok("a pad sends to a return by itself: its dry sound unchanged, the echoes added", pk > 1e-5 && early < 1e-5 && late > 0.01,
+    "before the first echo " + (early * 100).toFixed(5) + " percent apart, after it " + (late * 100).toFixed(1) + " percent");
+  ok("and the pad's send follows the track's fader", peakOf(gone.out) < pk * 1e-6, "with the track's fader down the whole output peaks at " + peakOf(gone.out).toExponential(1));
+}
+{ // choke groups: a pad that sounds silences the others of its group, sampled or synthesised
+  const after = 100 * 128, to = 170 * 128;              // from 40 ms after the second hit, which falls at a quarter of a second
+  const both = (choke, synth) => rack((x) => { if (synth) { x.w_padsrc(0, 14, 1, 0); x.pad = 14; x.w_set(0, 2, 4, 0.9); } x.hits(14, [0]); x.hits(0, [2]); if (choke) { x.strip(14, PS_CHOKE, 3); x.strip(0, PS_CHOKE, 3); } });
+  const alone = rack((x) => { x.hits(0, [2]); }), pk = peakOf(alone.out);
+  for (const synth of [0, 1]) {
+    const cut = both(1, synth), ring = both(0, synth), left = apart(cut.out, alone.out, after, to) / pk, was = apart(ring.out, alone.out, after, to) / pk;
+    ok("a pad silences " + (synth ? "a drum synth" : "a sampled pad") + " of its choke group", pk > 1e-5 && left < 0.01 && was > 0.05,
+      "40 ms after the second pad: " + (left * 100).toFixed(2) + " percent of the first is left; without the group " + (was * 100).toFixed(0) + " percent");
+  }
+  const other = rack((x) => { x.hits(14, [0]); x.hits(0, [2]); x.strip(14, PS_CHOKE, 3); x.strip(0, PS_CHOKE, 5); }), free = both(0, 0);
+  ok("pads of different groups leave each other alone", apart(other.out, free.out) / pk < 1e-6);
 }
 console.log(failed ? failed + " FAILED" : "all passed");
 process.exit(failed ? 1 : 0);

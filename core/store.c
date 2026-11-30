@@ -76,7 +76,7 @@ static void wstr(FILE *f, const char *s)
 /* one device: {"id":..,"role":..,"at":..,"type":..,"ver":..,"on":..,"p":{"<parameter id>":value,..}} */
 static void write_dev(FILE *f, const fd_inst *in, const char *path, int preset)
 {
-    static const char *const ROLE[] = { "seq", "src", "pad", "ins", "mix", "fx" };
+    static const char *const ROLE[] = { "seq", "src", "pad", "ins", "mix", "fx", "strip" };
     const fd_dev *d = in->ty->dev;
     int j, first = 1;
     fprintf(f, "{\"id\":%u,\"role\":\"%s\",\"at\":%d,\"type\":%d,\"ver\":%d,\"on\":%d", (unsigned)in->id, ROLE[in->role], in->at,
@@ -507,6 +507,9 @@ static void read_devices(fd_project *p, int t, const jn *list)
             s->src = (uint8_t)(ty->type == DT_DRUM ? SRC_DRUM : SRC_SAMPLE), s->id = id;
             jstr(d, "path", s->path, sizeof s->path);
             read_values(d, ty, s->src == SRC_DRUM ? s->d : s->p, s->src == SRC_DRUM ? DR_NP : SM_NP);
+        } else if (!strcmp(role, "strip") && ty->type == DT_PADSTRIP && k->type == TY_KIT && at >= 0 && at < 16) {
+            k->slot[at].sid = id;
+            read_values(d, ty, k->slot[at].strip, PS_NP);
         } else if (!strcmp(role, "ins") && ty->category == CAT_FX && at >= 0 && at < FD_NINS) {
             m_insert_set(k, at, ty->kind);              /* its kind's first values, then the file's over them */
             read_values(d, ty, k->insp[at], FD_INSP);

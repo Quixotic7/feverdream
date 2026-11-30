@@ -49,6 +49,7 @@ int r_list(fd_project *p, int t, fd_inst *o, int max)
         for (i = 0; i < 16; i++) {
             const int drum = k->slot[i].src == SRC_DRUM;
             n = put(o, n, max, k->slot[i].id, r_type(drum ? DT_DRUM : DT_PADSMP), RL_PAD, i, 1, drum ? k->slot[i].d : k->slot[i].p, drum ? DR_NP : SM_NP);
+            n = put(o, n, max, k->slot[i].sid, r_type(DT_PADSTRIP), RL_STRIP, i, 1, k->slot[i].strip, PS_NP);      /* the pad's routing: its own, whatever it holds */
         }
     }
     for (i = 0; i < FD_NINS; i++)
@@ -78,6 +79,7 @@ int r_dv(const fd_inst *in)
     case RL_SRC: case RL_PAD: return DV_SOUND;
     case RL_INS: return DV_OF_SLOT(in->at);
     case RL_MIX: return DV_MIX;
+    case RL_STRIP: return -1;                           /* no place among the DV_*: it is reached by its id alone */
     default: return DV_DELAY + in->at;
     }
 }
@@ -94,7 +96,7 @@ static void names(FILE *f, const char *key, const char *const *list, int n)
 
 char *r_catalog(size_t *n)
 {
-    static const char *const CATS[CAT_N] = { "sequencer", "instrument", "pad", "effect", "return", "mix" };
+    static const char *const CATS[CAT_N] = { "sequencer", "instrument", "pad", "effect", "return", "mix", "strip" };
     char *b = 0;
     FILE *f = open_memstream(&b, n);
     int i, j, k;
