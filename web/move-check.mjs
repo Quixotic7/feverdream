@@ -217,6 +217,37 @@ ok("the audio thread's time on the server's jobs stays far inside a block, and n
     await until(() => !B.model.tracks[1].devices.some((d) => d.uid === "feverdream.wobble"));
   }
 }
+// An instrument from outside the engine, loaded on the unit as a library (docs/M0-AUDIT.md 27).
+// It must have been copied there first: build/devices/move/ping.so into /data/UserData/feverdream/devices/
+{
+  const y = B.cat.engines.find((e) => e.name === "PING"), late0 = +state().late, name = (d) => B.cat.byType.get(d.type).name;
+  const said = sh("grep devices: /data/UserData/schwung/feverdream-host.log || true").trim();
+  ok("the Move loaded the example instrument from its library when it started", !!y && B.cat.byType.get(y.type).uid === "feverdream.ping" && /PING \(feverdream\.ping\) is loaded/.test(said), said.split("\n").join(" / ") || "its log says nothing of devices");
+  if (y) {
+    B.send("w_scene", 1);
+    await until(() => B.tele.state[0] === 1);
+    const was = find(B.model.tracks[1].devices, "src").id;
+    B.send("w_engine", 1, y.kind, 0);
+    const there = await until(() => find(B.model.tracks[1].devices, "src").uid === "feverdream.ping");
+    B.port.postMessage({ sel: { t: 1, c: 1 } });
+    let meter = 0;
+    for (let i = 0; i < 80; i++) { meter = Math.max(meter, B.tele.state[16 + 1 * 20 + 4]); await sleep(50); }
+    await sleep(4000);
+    const s1 = state();
+    ok("the bass plays it on the Move while the scene runs, and nothing is late", there && find(B.model.tracks[1].devices, "src").id !== was && meter > 0.001 && +s1.voices > 0 && +s1.late - late0 <= 1,
+      "the bass's level through it reached " + meter.toFixed(3) + "; voices " + s1.voices + "; " + (+s1.late - late0) + " late in eight seconds; the engine's longest block since it started: " + s1.blk + " microseconds");
+    const n0 = got2.length; B.port.postMessage({ save: "file" });
+    await until(() => got2.length > n0, 8000);
+    const file = got2[got2.length - 1].project, text = utf8.decode(file);
+    B.port.postMessage({ load: file.slice(), name: "again", why: "open" });
+    const n1 = got2.length;
+    await until(() => got2.length > n1 && got2[got2.length - 1].loaded, 10000); await sleep(800);
+    const d2 = find(B.model.tracks[1].devices, "src");
+    ok("the project saved from the Move calls it by its uid, and opened again the bass still holds it", text.includes('"uid":"feverdream.ping"') && d2.uid === "feverdream.ping", "after opening, the bass's instrument is " + name(d2));
+    B.send("w_engine", 1, 0, 0);
+    await until(() => !find(B.model.tracks[1].devices, "src").uid);
+  }
+}
 // a project's sounds on the unit: stored in the project's folder, handed out for an export, cleaned
 {
   const want = fileFor("KEEPME", KEEP), pad = (i) => find(B.model.tracks[0].devices, "pad", i).path, late0 = +state().late;

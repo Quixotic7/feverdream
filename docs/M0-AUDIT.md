@@ -1785,9 +1785,20 @@ same code, and is then one more instrument a synth track can hold, beside SUB, F
   values. No error in the console. A narrow panel's header had its preset arrows over its name: fixed, and an
   instrument with one sound shows no arrows.
 
+**Checked on the Move** (30 November 2026; silent, nobody at the unit; only its own software was running before,
+and it is running again; its project put back, byte for byte, and both examples taken off again)
+
+- Its log at the start: `devices: ping.so: PING (feverdream.ping) is loaded` and the same for WOBBLE.
+- `make move-check`: 32 checks, none failing. The three new ones: the Move loaded the example instrument from its
+  library; put on the bass while a scene played it sounded (the bass's level through it reached 0.293, six voices
+  on the unit) and nothing was late; the project saved from the Move calls it by its uid, and opened again the
+  bass still holds it.
+- **Nothing was late while it played** in 120 seconds, with an instrument and an effect from outside both used.
+  The engine's longest block was 1216 microseconds of 2902. The one late transfer counted is the start-up gap of
+  section 23.
+
 **Not checked**
 
-- **On the Move**: both examples are built for it; an instrument from outside has not run there.
 - **By ear.**
 - Safari and Firefox.
 
