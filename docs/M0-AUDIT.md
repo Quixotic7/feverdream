@@ -1529,3 +1529,67 @@ was running before, and it is running again; its project put back, byte for byte
 2. Sequencers: they are behind a contract already (section 15), but it is the engine's own, not one a device
    from outside could be written to.
 3. A device that carries its own description, then the loader and the choice it rests on.
+
+## 24. How to load a device from outside: both ways measured (30 November 2026, by the Move's clock)
+
+The question the loader rests on: native code built for each platform, or WebAssembly everywhere. Both were tried
+on the Move with a throwaway test, not with Feverdream. The test is in `tools/loadspike/`: three devices written
+against `core/device.h` and the C maths library and nothing else of the engine (which is what an outside author
+would have), and a program that runs each of them a block of 128 frames at a time and times every block.
+
+| Test device | What it loads the machine with |
+|---|---|
+| DRIVE | a maths call for every sample (`tanhf`), then two filters |
+| DELAY | a second of delay a side, feedback, a filter: memory |
+| SYNTH | eight voices of a saw through a filter with an envelope |
+
+**On the Move** (beside its own software, load 3.5 to 4.5; the middle of 6000 blocks; a block of sound is 2902
+microseconds)
+
+| | DRIVE | DELAY | SYNTH, 8 voices |
+|---|---|---|---|
+| Built into the program | 27.5 us | 1.7 us | 22.7 us |
+| A native library, loaded while it runs | 27.5 us | 1.7 us | 22.7 us |
+| WebAssembly, run by an interpreter (wasm3) | 201 us | 36.4 us | 351 us |
+| The interpreter against native | 7.3 times | 21.5 times | 15.5 times |
+| The interpreter, of one block | 6.9 % | 1.3 % | 12.1 % |
+
+All three ways gave the same sound (the same running sum of samples, to the sixth digit).
+
+**What this says**
+
+- **A native library costs nothing.** Loaded while the program runs, a device is exactly as fast as one built in.
+  Loading took 0.3 ms.
+- **An interpreter costs too much on the Move.** One small eight-voice instrument took 12 percent of a block, and
+  one effect 7 percent. The heaviest scene the engine plays today is forty devices at half a block.
+- **The worry about the Move build was unfounded, with one caution.** Feverdream on the Move is linked as one
+  self-contained program. Such a program did load the library and run it. But the linker warns that this leans on
+  the Move's own C library being the version the program was built with, and it is not (2.36 against the Move's
+  2.35): it worked here, and is not something to rely on. The safe form is the program linked the ordinary way,
+  and that works too: a test program linked so ran on the Move, and Feverdream itself links so and asks for
+  nothing newer than the C library of version 2.34. **Feverdream linked that way has not been run on the Move.**
+- **In a browser WebAssembly is not interpreted.** The same module under Node's engine, which is Chrome's, took
+  2.3, 1.3 and 3.2 microseconds a block on this machine, counting the filling-in of the block, where the same
+  devices built into a native program took 1.1, 0.5 and 4.3. So in the page a device as WebAssembly costs about
+  what a built-in one does.
+
+**Where that points.** One source for a device, built twice by one script: a native library for the Move, a
+WebAssembly module for the page. The engine on each side hands it the same calls (`core/device.h`). What that
+costs, and it is the owner's to weigh:
+
+- A device made for the Move is real machine code inside the engine. A faulty one can stall or crash it; nothing
+  walls it off. WebAssembly would wall it off, at seven to twenty times the cost.
+- An author needs the cross compiler for the Move as well as one for WebAssembly. The test devices built with the
+  same image Feverdream and Schwung use, and the library asks for nothing newer than the C library of 2.27.
+- WebAssembly turned into machine code ahead of time (not by an interpreter) would be near native speed and still
+  walled off. It needs a much larger runtime in the engine, or a compile step on someone's computer that the Move
+  cannot do itself. Not measured.
+
+**Not measured**
+
+- A runtime that compiles ahead of time, as above.
+- Feverdream itself linked the ordinary way and run on the Move; a device loaded into the real engine on either
+  side; many devices at once.
+- The interpreter was wasm3 (github.com/wasm3/wasm3, at its commit 28ecb9a, MIT licence), built from its source
+  for the test only. It is not in this repository and not in Feverdream. The test was copied to the Move, run,
+  and removed.
