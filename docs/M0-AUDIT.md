@@ -3839,3 +3839,18 @@ one's (its README, "Listening on the page", and `listen.c`), in code of Feverdre
 - `make check`: 401 ok, the recordings unchanged. The Move's package builds.
 - **Not checked: by ear, anywhere (every run was at no volume); on the Move, where the page is plain http and
   the network is Wi-Fi; a long listen; two listeners; a phone.**
+
+**Checked on the Move, 1 December** (the owner's go-ahead; commit 87be326 installed and started there; their
+project and settings copied off first to `build/m6/movebak-20261201-listen/`; Schwung's three files the same
+after as before):
+
+- A client on this computer listened through the Move's own host over Wi-Fi for four seconds, asking the
+  Move to be quiet meanwhile, and struck one note on a kit and one on a synth to have something to hear:
+  200 pieces arrived of the 200 due, in order and whole; the loudest sample 16,764 of 32,767; the longest wait
+  between two pieces 36 ms, none over 60; no block the host could not hand over, of 1,619; no thread but the
+  audio thread took the engine's lock. The host said one listener and itself quiet while it lasted, and
+  neither after.
+- The Move's log has one line, `audio: 1 late transfer(s) in the last 10 s`, written after this start. Whether
+  it was the start itself or the listening is not known.
+- **Not done there: the page's own LISTEN, by hand and by ear** (the page there is plain http, so the store
+  runs on the page's thread). That is the owner's to try.
