@@ -145,11 +145,15 @@ static const fd_param SMP_PAR[SM_NP] = {
     { SM_LEND, "Loop End", "LOOP END", K_CONT, 0, 100, 1, CV_LIN, U_PCT, PIC_LOOPB, L, 0 },
     { SM_FILT, "Filter", "FILTER", K_CHOICE, 0, 3, 0, 0, 0, PIC_FTYPE, 0, SFILT },
     { SM_RES, "Filter Resonance", "RESONANCE", K_CONT, 0, 100, 0, CV_LIN, U_PCT, PIC_RES, L, 0 },
+    { SM_FIN, "Fade In", "FADE IN", K_CONT, 1, 4000, 0, CV_EXP, U_MS, PIC_FADEIN, L, 0 },
+    { SM_FOUT, "Fade Out", "FADE OUT", K_CONT, 1, 4000, 0, CV_EXP, U_MS, PIC_FADEOUT, L, 0 },
 };
 static const fd_page SMP_PAGE[] = {
-    { "MAIN", 8, { SM_START, SM_END, SM_TUNE, SM_ATT, SM_DEC, SM_CUT, SM_PAN, SM_LEVEL } },
+    /* as 1-SHOT has them. In CLASSIC the fourth and fifth knobs of MAIN are the attack and the decay, and the first two
+     * of SHAPE: the Move's own controls change them over with the mode (core/ctl.c, smp_pages) */
+    { "MAIN", 8, { SM_START, SM_END, SM_TUNE, SM_FIN, SM_FOUT, SM_CUT, SM_PAN, SM_LEVEL } },
     { "PLAY", 5, { SM_MODE, SM_REV, SM_LOOP, SM_LSTART, SM_LEND } },
-    { "SHAPE", 7, { SM_ATT, SM_DEC, SM_SUS, SM_REL, SM_FILT, SM_CUT, SM_RES } },
+    { "SHAPE", 7, { SM_FIN, SM_FOUT, SM_SUS, SM_REL, SM_FILT, SM_CUT, SM_RES } },
 };
 static const fd_dev SMP_DEV = { "SAMPLER", "Sampler", SMP_PAR, SM_NP, SMP_PAGE, 3, 1 };
 static const fd_dev KIT_DEV = { "KIT", "Sample kit", SMP_PAR, SM_NP, SMP_PAGE, 3, 1 };
@@ -205,8 +209,9 @@ static const fd_param STRIP_PAR[PS_NP] = {
     { PS_ENTRY, "Enters The Effects", "ENTERS", K_CHOICE, 0, FD_NINS, 0, 0, 0, PIC_ENTER, 0, ENTRIES },
     { PS_S1, "Pad Send A", "SEND A", K_CONT, 0, 100, 0, CV_LIN, U_PCT, PIC_SEND1, 0, 0 },
     { PS_S2, "Pad Send B", "SEND B", K_CONT, 0, 100, 0, CV_LIN, U_PCT, PIC_SEND2, 0, 0 },
+    { PS_FX, "Effects Send", "FX SEND", K_CONT, 0, 100, 1, CV_LIN, U_PCT, PIC_PADFX, 0, 0 },
 };
-static const fd_page STRIP_PAGE[] = { { "PAD", 4, { PS_CHOKE, PS_ENTRY, PS_S1, PS_S2 } } };
+static const fd_page STRIP_PAGE[] = { { "PAD", 5, { PS_CHOKE, PS_ENTRY, PS_S1, PS_S2, PS_FX } } };
 static const fd_dev STRIP_DEV = { "PAD", "Pad routing", STRIP_PAR, PS_NP, STRIP_PAGE, 1, 0 };
 
 static const fd_param MIX_PAR[MX_NP] = {
@@ -379,9 +384,9 @@ static const fd_devtype TYPES[] = {
     { DT_SUB, 1, CAT_INSTRUMENT, &SYN_DEV, 1, 0, 0, 1, 1, 8, 1, EN_SUB, "sub", 0 },
     { DT_FM, 1, CAT_INSTRUMENT, &FM_DEV, 1, 0, 0, 1, 1, 8, 1, EN_FM, "fm", 0 },
     { DT_PLUCK, 1, CAT_INSTRUMENT, &PL_DEV, 1, 0, 0, 1, 1, 8, 1, EN_PLUCK, "pluck", 0 },
-    { DT_SAMPLER, 2, CAT_INSTRUMENT, &SMP_DEV, 1, 0, 0, 1, 1, 8, 1, -1, "sampler", 0 },
+    { DT_SAMPLER, 3, CAT_INSTRUMENT, &SMP_DEV, 1, 0, 0, 1, 1, 8, 1, -1, "sampler", 0 },
     { DT_KIT, 1, CAT_INSTRUMENT, &RACK_DEV, 1, 0, 0, 1, 0, 0, 0, -1, "rack", 0 },
-    { DT_PADSMP, 2, CAT_PAD, &PADSMP_DEV, 1, 0, 0, 1, 1, 1, 1, SRC_SAMPLE, "sampler", 0 },
+    { DT_PADSMP, 3, CAT_PAD, &PADSMP_DEV, 1, 0, 0, 1, 1, 1, 1, SRC_SAMPLE, "sampler", 0 },
     { DT_DRUM, 1, CAT_PAD, &DR_DEV, 1, 0, 0, 1, 2, 1, 1, SRC_DRUM, "drum", 0 },
     { DT_PADSTRIP, 1, CAT_STRIP, &STRIP_DEV, 0, 0, 1, 1, 0, 0, 0, -1, "strip", 0 },
     { DT_LOOP, 1, CAT_INSTRUMENT, &LOOP_DEV, 0, 0, 0, 1, 1, 1, 0, -2, "loop", 0 },

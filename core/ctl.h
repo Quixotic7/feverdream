@@ -136,6 +136,9 @@ int c_browse_kind(int row);                     /* a row of the sound browser: 0
 int c_step_on(int t, const fd_clip *c, int s);
 fd_clip *c_clip(void);
 float c_target_get(const fd_target *g);
+/* A value that does nothing as things stand (docs/M0-AUDIT.md 70): a filter's frequency with no filter chosen, a loop's
+ * end with the loop off, an envelope's part in 1-SHOT. 0, or a word or two for the screen; *why (if given): a sentence to say */
+const char *c_idle(const fd_target *g, const char **why);
 int c_scene_playing(int scene);
 void c_ov_item(int i, char *out, int cap);
 const char *c_ov_title(void);

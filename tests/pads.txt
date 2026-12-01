@@ -11,10 +11,10 @@ expect page=3
 said Pad 1, KICK. Its level, pan, sends, way in and choke group. Page 4 of 4
 wait 800
 shot 80-pad-page
-led cc 71 120           # six knobs lit, each as bright as its value: the level at 80 percent, white
+led cc 71 120           # seven knobs lit, each as bright as its value: the level at 80 percent, white
 led cc 73 124           # a send at nothing, the dimmest
-led cc 77 0             # the last two have no job
-led cc 78 0
+led cc 77 124           # how much of it goes into the effects: at its dimmest, for the track has none
+led cc 78 0             # the last has no job
 cc 73 20                # knob 3: the pad's send to return A
 said Pad Send A: 10%
 expect strip=0/0/10/0

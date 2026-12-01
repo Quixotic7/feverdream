@@ -136,21 +136,35 @@ void m_drum_preset(fd_slot *s, int i)
     memcpy(s->d, DR_INIT[i], sizeof s->d);
     snprintf(s->path, sizeof s->path, "drum:%d", i);
 }
-static const float SM_DEF[SM_NP] = { 0, 1, 0.5f, 0, 1, 1, 0.5f, 0.8f, 0, 0, 1, 0.3f, 0, 0, 1, 0, 0 };
+static const float SM_DEF[SM_NP] = { 0, 1, 0.5f, 0, 1, 1, 0.5f, 0.8f, 0, 0, 1, 0.3f, 0, 0, 1, 0, 0, 0, 0 };
 /* A sampler's values as a file of version 1 has them, made what they mean now, so that it sounds as it did: its
  * second value was a length, of what was left after the start; its filter was there whenever its frequency was
  * turned down; and its second mode held at full while the note was down and fell away by its decay when let go */
-void m_sampler_old(float *p)
+void m_sampler_old(float *p, int ver)
 {
-    p[SM_END] = p[SM_START] + p[SM_END] * (1 - p[SM_START]);
-    p[SM_FILT] = p[SM_CUT] > 0.995f ? 0 : 1, p[SM_RES] = 0;
-    p[SM_SUS] = 1, p[SM_REL] = p[SM_MODE] > 0.5f ? p[SM_DEC] : SM_DEF[SM_REL];
-    p[SM_LOOP] = 0, p[SM_LSTART] = 0, p[SM_LEND] = 1;
+    if (ver < 2) {
+        p[SM_END] = p[SM_START] + p[SM_END] * (1 - p[SM_START]);
+        p[SM_FILT] = p[SM_CUT] > 0.995f ? 0 : 1, p[SM_RES] = 0;
+        p[SM_SUS] = 1, p[SM_REL] = p[SM_MODE] > 0.5f ? p[SM_DEC] : SM_DEF[SM_REL];
+        p[SM_LOOP] = 0, p[SM_LSTART] = 0, p[SM_LEND] = 1;
+    }
+    /* Until version 3 a sound that played out had an attack and a decay; now it has a fade in and a fade out, and the
+     * envelope is CLASSIC's (docs/M0-AUDIT.md 70). One with a decay becomes CLASSIC with no sustain and a release as
+     * long as its decay: it falls away at the one rate whether the note is held or let go, which is what it did. One
+     * with none stays as it is, its attack its fade in: the same rise */
+    p[SM_FIN] = 0, p[SM_FOUT] = 0;
+    if (p[SM_MODE] < 0.5f) {
+        if (p[SM_DEC] <= 0.995f) p[SM_MODE] = 1, p[SM_SUS] = 0, p[SM_REL] = p[SM_DEC];
+        else p[SM_FIN] = p[SM_ATT];
+    }
 }
+/* a pad's routing as a new pad has it: no choke group, into the effects before the first, nothing to the returns, all of it into the effects */
+void m_strip_new(float *strip) { memset(strip, 0, sizeof(float) * PS_NP), strip[PS_FX] = 1; }
 int m_pad_empty(const fd_slot *s) { return s->src == SRC_SAMPLE && !s->path[0]; }
 void m_pad_clear(fd_slot *s)
 {
     memset(s, 0, sizeof *s);
+    m_strip_new(s->strip);
     s->src = SRC_SAMPLE;
     memcpy(s->p, SM_DEF, sizeof SM_DEF);
     memcpy(s->d, DR_INIT[0], sizeof s->d);
@@ -325,6 +339,7 @@ void m_track_init(fd_track *t, int idx, int type)
     t->preset = (uint8_t)(idx % 4 == 1 ? 0 : idx % 4 == 2 ? 1 : idx % 4 == 3 ? 3 : 2);
     for (i = 0; i < FD_NPAD; i++) {
         memcpy(t->slot[i].p, SM_DEF, sizeof SM_DEF);
+        m_strip_new(t->slot[i].strip);
         memcpy(t->slot[i].d, DR_INIT[i % NDRUM], sizeof t->slot[i].d);
         if (i < 16)                                     /* a kit's first bank has the starter sounds; its second is empty until something is put there */
             snprintf(t->slot[i].path, sizeof t->slot[i].path, "builtin:%d", type == TY_KIT ? i : 16);
@@ -357,7 +372,7 @@ int m_track_type(fd_track *t, int idx, int type)
         memset(t->synth, 0, sizeof t->synth), dev_defaults(dev_loop(), t->synth, SY_NP);
     for (i = 0; i < FD_NPAD && (type == TY_KIT || type == TY_SAMPLER); i++) {  /* the starter sounds, as a new track of that kind has; a kit's second bank empty */
         if (i < 16) snprintf(t->slot[i].path, sizeof t->slot[i].path, "builtin:%d", type == TY_KIT ? i : 16);
-        else t->slot[i].path[0] = 0, t->slot[i].id = t->slot[i].sid = 0, memset(t->slot[i].strip, 0, sizeof t->slot[i].strip);
+        else t->slot[i].path[0] = 0, t->slot[i].id = t->slot[i].sid = 0, m_strip_new(t->slot[i].strip);
         t->slot[i].src = SRC_SAMPLE;
         t->slot[i].p[SM_MODE] = type == TY_SAMPLER, t->slot[i].p[SM_DEC] = type == TY_SAMPLER ? 0.6f : 1, t->slot[i].p[SM_REL] = type == TY_SAMPLER ? 0.6f : SM_DEF[SM_REL];
     }

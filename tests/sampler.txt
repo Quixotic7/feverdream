@@ -15,8 +15,30 @@ wait 200
 shot j1-touch-end
 note 1 0
 wait 900
+cc 74 30                # knob 4, in 1-SHOT: its fade in
+said Fade In
+cc 75 40                # knob 5: its fade out
+said Fade Out
+hold 1 350              # a step held: the start, the end and the fades are each locked on it
+cc 71 4
+said Lock, Sample Start
+cc 75 4
+said Lock, Fade Out
+note 16 0
+wait 300
+expect nl=2
+note 5 127              # the filter's frequency under the hand with no filter chosen: it says so, and its cap is hollow
+said Filter Frequency: 20.00 kilohertz. The filter is off
+wait 200
+shot j1b-idle-cutoff
+note 5 0
+wait 900
 cc 14 1                 # PLAY
 said Sample kit, PLAY, page 2 of 4
+note 2 127              # the loop, in 1-SHOT: it does nothing there, and says so
+said Loop: off. The loop is for Classic mode
+note 2 0
+wait 900
 cc 71 6                 # its mode: CLASSIC, which sounds while the note is held
 said Play Mode: CLASSIC
 cc 73 6                 # the loop, on
@@ -32,7 +54,10 @@ wait 200
 shot j3-touch-loop
 note 2 0
 wait 900
-cc 14 1                 # SHAPE
+cc 14 127               # back to MAIN: in CLASSIC its fourth and fifth knobs are the envelope's attack and decay
+cc 74 10
+said Attack
+cc 14 2                 # SHAPE
 said Sample kit, SHAPE, page 3 of 4
 cc 73 100               # the sustain, down
 said Sustain: 86%
@@ -53,5 +78,8 @@ wait 200
 shot j5-touch-filter
 note 4 0
 wait 900
-cc 14 1                 # and the pad's own page is the last, as it was
+cc 14 1                 # and the pad's own page is the last, as it was: with one knob more, how much of the pad goes into the effects
 said Page 4 of 4
+note 6 127
+said Effects Send: 100%. The track has no effects
+note 6 0

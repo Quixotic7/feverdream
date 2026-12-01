@@ -104,6 +104,14 @@ int main(void)
     a = peak(0.05, 0.1), b = peak(0.4, 0.45), c = peak(0.6, 0.8);
     snprintf(d, sizeof d, "let go after 10 ms: %.4f early, %.4f at 0.4 s, %.6f after its half second", (double)a, (double)b, (double)c);
     ok("1-SHOT plays the sound out, whatever the hand does, and ends with it", a > 0.01f && b > a * 0.9f && c < 1e-5f, d);
+    V()[SM_FIN] = 0.6f, V()[SM_FOUT] = 0.6f;            /* its own two values: a fade in, and a fade out over the last of it (145 ms each) */
+    play(0.01, 0.8);
+    b = peak(0.0, 0.01), c = peak(0.2, 0.3), e = peak(0.46, 0.5);
+    V()[SM_ATT] = 0.9f, V()[SM_DEC] = 0.1f, V()[SM_SUS] = 0, V()[SM_FIN] = 0, V()[SM_FOUT] = 0;     /* .. and the envelope's are not its */
+    play(0.01, 0.8);
+    snprintf(d, sizeof d, "faded: %.4f in its first 10 ms, %.4f in the middle, %.4f in its last 40 ms; with the envelope's values set instead: %.4f at 0.4 s", (double)b, (double)c, (double)e, (double)peak(0.4, 0.45));
+    ok("1-SHOT has a fade in and a fade out of its own, and the envelope's attack, decay and sustain do nothing to it", b < a * 0.3f && c > a * 0.95f && e < a * 0.3f && peak(0.4, 0.45) > a * 0.9f, d);
+    V()[SM_ATT] = 0, V()[SM_DEC] = 1, V()[SM_SUS] = 1;
     V()[SM_MODE] = 1, V()[SM_REL] = 0;
     play(0.2, 0.8);
     a = peak(0.1, 0.19), b = peak(0.26, 0.4);
@@ -199,7 +207,7 @@ int main(void)
         okp = text && st_kit_parse(text, n, &q, &left);
         snprintf(d, sizeof d, "as written now: end %.3f, sustain %.3f, loop %g", (double)q.t[0].slot[0].p[SM_END], (double)q.t[0].slot[0].p[SM_SUS], (double)q.t[0].slot[0].p[SM_LOOP]);
         ok("a kit written now is read back value for value", okp && q.t[0].slot[0].p[SM_END] == 0.5f && q.t[0].slot[0].p[SM_SUS] == 0.3f && q.t[0].slot[0].p[SM_LOOP] == 1, d);
-        for (at = text; text && (at = strstr(at, "\"type\":21,\"ver\":2")); at++)        /* the same text, as the first version of the sampler wrote it */
+        for (at = text; text && (at = strstr(at, "\"type\":21,\"ver\":3")); at++)        /* the same text, as the first version of the sampler wrote it */
             at[16] = '1';
         okp = text && st_kit_parse(text, n, &q, &left);
         {
@@ -211,6 +219,54 @@ int main(void)
                && u[SM_END] == 1 && u[SM_FILT] == 0, d);
         }
         free(text);
+    }
+    /* .. and one that played out with an attack and a decay, which are the envelope's now */
+    {
+        static fd_project q;
+        static float one[44100], two[44100];
+        char *text, *at;
+        size_t n = 0;
+        int left = -1, okp;
+        long k, same = 1;
+        fresh(TONE, "TONE");
+        V()[SM_ATT] = 0.3f, V()[SM_DEC] = 0.4f;         /* pad 1: a rise and a fall, played out */
+        P.t[0].slot[1].p[SM_ATT] = 0.3f;                /* pad 2: a rise only */
+        text = st_kit_text(&P, 0, "OLD", &n);
+        for (at = text; text && (at = strstr(at, "\"type\":21,\"ver\":3")); at++)
+            at[16] = '2';
+        okp = text && st_kit_parse(text, n, &q, &left);
+        {
+            const float *o = q.t[0].slot[0].p, *u = q.t[0].slot[1].p;
+            snprintf(d, sizeof d, "with a decay: mode %g, sustain %g, decay %.2f, release %.2f, attack %.2f; with none: mode %g, fade in %.2f", (double)o[SM_MODE], (double)o[SM_SUS], (double)o[SM_DEC],
+                     (double)o[SM_REL], (double)o[SM_ATT], (double)u[SM_MODE], (double)u[SM_FIN]);
+            ok("a sound that played out with a decay is read as CLASSIC with no sustain and that release; one with only an attack keeps it as its fade in",
+               okp && o[SM_MODE] == 1 && o[SM_SUS] == 0 && o[SM_DEC] == 0.4f && o[SM_REL] == 0.4f && o[SM_ATT] == 0.3f && u[SM_MODE] == 0 && u[SM_FIN] == 0.3f, d);
+            memcpy(V(), o, sizeof(float) * SM_NP);
+            V()[SM_ATT] = 0;                            /* (with a slow attack a note let go while it still rises now begins to fall from there: see section 70) */
+        }
+        play(0.01, 0.9);                                /* (once for nothing: a new project's master comes up over its first frames) */
+        play(0.01, 0.9), memcpy(one, OUT, sizeof one);  /* let go at once, or held throughout: the same sound, frame for frame, as when it played out */
+        play(0.85, 0.9), memcpy(two, OUT, sizeof two);
+        for (k = 0; k < 44100 * 8 / 10; k++)
+            same &= one[k] == two[k];
+        snprintf(d, sizeof d, "let go after 10 ms and held 850 ms: %s; %.4f at its loudest, %.5f after 0.6 s", same ? "the same frames" : "DIFFERENT", (double)peak(0, 0.3), (double)peak(0.6, 0.8));
+        ok("and falls away at the one rate whether the note is held or let go, as it did", same && peak(0, 0.3) > 0.01f, d);
+        free(text);
+    }
+    /* a pad's send into the track's effects */
+    {
+        float full, none, half, dry;
+        fresh(TONE, "TONE");
+        play(0.01, 0.3), dry = peak(0.05, 0.25);
+        C(FC_INSERT_SET, 0, -1, 0, IN_FILTER, 0, 0);    /* a filter on the track, shut down far below the tone */
+        P.t[0].insp[0][0] = 0.05f, P.t[0].insp[0][1] = 0;
+        play(0.01, 0.3), full = peak(0.05, 0.25);
+        P.t[0].slot[0].strip[PS_FX] = 0;
+        play(0.01, 0.3), none = peak(0.05, 0.25);
+        P.t[0].slot[0].strip[PS_FX] = 0.5f;
+        play(0.01, 0.3), half = peak(0.05, 0.25);
+        snprintf(d, sizeof d, "the tone with no effect %.4f; through a filter shut below it: all of it sent %.4f, none %.4f, half %.4f", (double)dry, (double)full, (double)none, (double)half);
+        ok("a pad sends as much of itself into the track's effects as it is set to, and the rest goes past them", full < dry * 0.2f && fabsf(none - dry) < dry * 0.02f && fabsf(half - dry * 0.5f) < dry * 0.12f, d);
     }
     printf(failed ? "%d FAILED\n" : "all passed\n", failed);
     return failed ? 1 : 0;

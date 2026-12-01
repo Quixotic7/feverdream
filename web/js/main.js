@@ -354,9 +354,9 @@ function setPar(dv, p, v) {
   if (drag) inHand.set(dv + ":" + p.id, { dv, id: p.id, v });
   send("w_set", sel.t, dv, p.id, p.kind === 0 ? v : Math.round(p.min + v * (p.max - p.min)));
 }
-function turn(dv, p, x, y, w, h, what) {    // drag up and down to turn it
+function turn(dv, p, x, y, w, h, what, idle) {    // drag up and down to turn it. idle: why it does nothing as things stand, if it does nothing
   const lk = lockStep >= 0 && p.lock ? (p.lock === 2 ? ". Locked on step " : ". Drag to lock it on step ") + (lockStep + 1) : ". Drag up or down";
-  return hit(x, y, w, h, { tip: (what || p.label) + " " + p.text + lk, start: () => p.v, drag: (d, v0) => setPar(dv, p, v0 - d.dy / 110) });
+  return hit(x, y, w, h, { tip: (what || p.label) + " " + p.text + (idle ? ". It does nothing now: " + idle : "") + lk, start: () => p.v, drag: (d, v0) => setPar(dv, p, v0 - d.dy / 110) });
 }
 
 // ---------------------------------------------------------------- devices from outside (docs/M0-AUDIT.md 26)
@@ -2508,13 +2508,13 @@ function moveDevice(from) {
 }
 const setSeq = (t, type) => send("w_seqtype", t, type);
 const GW = 46;                                         // a knob's cell in a plain grid: seven letters and a gap
-function knobCell(dv, p, x, y, label, cw = 38) {
+function knobCell(dv, p, x, y, label, cw = 38, idle = "") {      // idle: why it does nothing as things stand (it is drawn grey, and can still be turned)
   if (!p) return;
-  const over = turn(dv, p, x, y, cw, 34, label === p.label ? "" : p.label), n = cw >= GW ? 7 : cw < 36 ? 5 : 6;
-  knob(x + ((cw - 14) >> 1), y, p.v, over || (drag && drag.id === dv + ":" + p.id) ? PAL[sel.t] : INK);
+  const over = turn(dv, p, x, y, cw, 34, label === p.label ? "" : p.label, idle), n = cw >= 52 ? 8 : cw >= GW ? 7 : cw < 36 ? 5 : 6;
+  knob(x + ((cw - 14) >> 1), y, p.v, idle ? GREY : over || (drag && drag.id === dv + ":" + p.id) ? PAL[sel.t] : INK);
   const l = (label || p.label).slice(0, n), v = (cw < 36 ? p.text.replace(" DB", "").replace(" ", "") : p.text).slice(0, n);
-  text(x + ((cw - tw(l)) >> 1), y + 16, l);
-  text(x + ((cw - tw(v)) >> 1), y + 25, v, p.lock === 2 ? PAL[sel.t] : INK);
+  text(x + ((cw - tw(l)) >> 1), y + 16, l, idle ? GREY : INK);
+  text(x + ((cw - tw(v)) >> 1), y + 25, v, idle ? GREY : p.lock === 2 ? PAL[sel.t] : INK);
   if (p.lock === 2) rect(x + ((cw - 14) >> 1) + 16, y, 4, 4, PAL[sel.t]);    // locked on the chosen step
 }
 function fader(dv, p, x, y, label) {
@@ -2749,51 +2749,67 @@ function waveWin(a, b) {                                // .. set, and the engin
   node && node.port.postMessage({ sel: { ...sel, wa: wz.a, wb: wz.b > wz.a && (wz.a > 0 || wz.b < 1) ? wz.b : 0 } });
 }
 function drawSampler(x, y) {
-  const M = (i) => par.get(i), c = PAL[sel.t], w = 362, h = 54, py = y + 12, wv = S.wave, ax = x + OX;
-  if (!M(16)) return;
+  const M = (i) => par.get(i), c = PAL[sel.t], CW = 58, wx = x + CW + 6, w = 362 - CW - 6, h = 54, py = y + 12, wv = S.wave, ax = wx + OX, LC = ACC.clip;
+  if (!M(18)) return;
   const key = sel.t + ":" + (tr(sel.t).type === 2 ? curPad() : 0);
   if (wz.key !== key) { wz.key = key; waveWin(0, 1); }  // another sound: the whole of it
-  section(x, y, w, "SAMPLE", ACC.dev);
+  const classic = val(M(8)) === 1, loopOn = val(M(12)) === 1, loop = classic && loopOn, rev = val(M(9)) === 1, filt = val(M(15));
+  // the column at the left: how it plays, and under that which way, and whether it goes round
+  text(x, y, "MODE", ACC.dev);
+  [["1-SHOT", "1-Shot: the sound plays out once, whatever the hand does. Its own knobs are a fade in and a fade out"], ["CLASSIC", "Classic: the sound lasts while the note is held. Its own knobs are an envelope: attack, decay, sustain, release. It can loop"]]
+    .forEach(([wd, tip], i) => button(x, y + 12 + i * 15, CW, 13, wd, val(M(8)) === i, { tip: tip + (val(M(8)) === i ? ". Chosen" : ". Click to choose it"), click: () => setPar(2, M(8), i) }, c));
+  button(x, y + 46, CW, 13, "REVERSE", rev, { tip: rev ? "It plays backwards, from its end to its start. Click for forwards" : "Reverse: play the sound backwards, from its end to its start", click: () => setPar(2, M(9), rev ? 0 : 1) }, c);
+  button(x, y + 61, CW, 13, "LOOP", loopOn, { tip: classic ? (loopOn ? "The loop is on: while a note is held the sound goes round between the loop's two ends, which stand over the picture. Click to switch it off"
+    : "Loop: while a note is held, the sound goes round between two places you set. Click to switch it on") : "Loop is for CLASSIC, where the sound lasts as long as the note is held. In 1-SHOT the sound plays out once" + (loopOn ? ": it is switched on, and waits" : ""),
+    click: () => setPar(2, M(12), loopOn ? 0 : 1) }, classic ? LC : GREY);
+  section(wx, y, w, "SAMPLE", ACC.dev, 72);
   const zw = wz.b - wz.a, X = (v) => Math.round((v - wz.a) / zw * (w - 1)), near = (v) => v >= wz.a - 1e-6 && v <= wz.b + 1e-6;
-  const st = M(0).v, en = Math.max(st, M(1).v), classic = val(M(8)) === 1, loop = classic && val(M(12)) === 1, rev = val(M(9)) === 1;
-  const ls = st + M(13).v * (en - st), le = st + M(14).v * (en - st), LC = ACC.clip;
+  const st = M(0).v, en = Math.max(st, M(1).v), ls = st + M(13).v * (en - st), le = st + M(14).v * (en - st);
   for (let i = 0; i < w; i++) {
     const u = wz.a + i / (w - 1) * zw, bh = Math.max(1, Math.round(wv[4 + Math.min(127, Math.floor(i * 128 / w))] / 255 * (h - 2)));
-    rect(x + i, py + ((h - bh) >> 1), 1, bh, u >= st && u <= en ? FG : GREY);
+    rect(wx + i, py + ((h - bh) >> 1), 1, bh, u >= st && u <= en ? FG : GREY);
   }
   if (zw < 0.999) {                                     // drawn in close: where the stretch shown lies in the whole sound, along the bottom
-    rect(x, py + h + 2, w, 1, GREY); rect(x + Math.round(wz.a * (w - 1)), py + h + 1, Math.max(2, Math.round(zw * (w - 1))), 3, c);
+    rect(wx, py + h + 2, w, 1, GREY); rect(wx + Math.round(wz.a * (w - 1)), py + h + 1, Math.max(2, Math.round(zw * (w - 1))), 3, c);
   }
-  if (near(st)) { rect(x + X(st), py, 1, h, c); rect(x + X(st), py + h - 4, 5, 4, c); }
-  if (near(en)) { rect(x + X(en), py, 1, h, c); rect(x + X(en) - 4, py + h - 4, 5, 4, c); }
+  if (near(st)) { rect(wx + X(st), py, 1, h, c); rect(wx + X(st), py + h - 4, 5, 4, c); }
+  if (near(en)) { rect(wx + X(en), py, 1, h, c); rect(wx + X(en) - 4, py + h - 4, 5, 4, c); }
   if (loop) {                                           // the loop: a bar over the part that goes round, a flag at each of its ends
     const a2 = Math.max(0, X(ls)), b2 = Math.min(w - 1, X(le));
-    if (b2 > a2) rect(x + a2, py - 2, b2 - a2 + 1, 2, LC);
-    if (near(ls)) { rect(x + X(ls), py - 2, 1, h + 2, LC); rect(x + X(ls), py - 2, 5, 5, LC); }
-    if (near(le)) { rect(x + X(le), py - 2, 1, h + 2, LC); rect(x + X(le) - 4, py - 2, 5, 5, LC); }
+    if (b2 > a2) rect(wx + a2, py - 2, b2 - a2 + 1, 2, LC);
+    if (near(ls)) { rect(wx + X(ls), py - 2, 1, h + 2, LC); rect(wx + X(ls), py - 2, 5, 5, LC); }
+    if (near(le)) { rect(wx + X(le), py - 2, 1, h + 2, LC); rect(wx + X(le) - 4, py - 2, 5, 5, LC); }
   }
-  const frames = wv[0] | wv[1] << 8 | wv[2] << 16 | wv[3] << 24, dur = frames / 44.1 * (en - st) / Math.pow(2, (M(2).v * 48 - 24) / 12), age = (now - trig) / Math.max(30, dur);
-  if (age >= 0 && age < 1 && !loop) { const at = rev ? en - age * (en - st) : st + age * (en - st); if (near(at)) rect(x + X(at), py, 1, h, INK); }
+  const frames = wv[0] | wv[1] << 8 | wv[2] << 16 | wv[3] << 24, secs = frames / 44100 * (en - st) / Math.pow(2, (M(2).v * 48 - 24) / 12), age = (now - trig) / Math.max(30, secs * 1000);
+  if (!classic && secs > 0) {                           // played out: the slopes it comes in and goes out by, as far along as each lasts
+    const ms = (p) => p.v < 0.001 ? 0 : Math.pow(4000, p.v) / 1000, fi = Math.min(1, ms(M(17)) / secs) * (en - st), fo = Math.min(1, ms(M(18)) / secs) * (en - st);
+    const slope = (u0, u1, up) => { const x0 = Math.max(0, X(u0)), x1 = Math.min(w - 1, X(u1)); for (let k = x0; k <= x1; k++) { const f = x1 > x0 ? (k - X(u0)) / (X(u1) - X(u0)) : 1; rect(wx + k, py + Math.round((up ? 1 - f : f) * (h - 1)), 1, 1, INK); } };
+    if (fi > 0) slope(rev ? en - fi : st, rev ? en : st + fi, !rev);
+    if (fo > 0) slope(rev ? st : en - fo, rev ? st + fo : en, rev);
+  }
+  if (age >= 0 && age < 1 && !loop) { const at = rev ? en - age * (en - st) : st + age * (en - st); if (near(at)) rect(wx + X(at), py, 1, h, INK); }
   // the picture itself: up and down for how close, sideways to move along
-  hit(x, py - 2, w, h + 2, { tip: "The sound, " + (zw < 0.999 ? "drawn in close: " + Math.round(zw * 100) + " percent of it shows" : "whole") + ". Drag up to look closer and down to draw back; drag sideways to move along it. Double-click for the whole of it again. The lit part is what plays",
+  hit(wx, py - 2, w, h + 2, { tip: "The sound, " + (zw < 0.999 ? "drawn in close: " + Math.round(zw * 100) + " percent of it shows" : "whole") + ". Drag up to look closer and down to draw back; drag sideways to move along it. Double-click for the whole of it again. The lit part is what plays",
     cursor: "move", start: (p0) => ({ a: wz.a, wd: wz.b - wz.a, u: Math.max(0, Math.min(1, (p0.x - ax) / w)) }),
-    drag: (d, s0) => { const wd = Math.max(0.002, Math.min(1, s0.wd * Math.exp(d.dy * 0.02))); waveWin(s0.a + s0.u * s0.wd - s0.u * wd - d.dx / w * wd, s0.a + s0.u * s0.wd - s0.u * wd - d.dx / w * wd + wd); },
+    drag: (d, s0) => { const wd = Math.max(0.002, Math.min(1, s0.wd * Math.exp(d.dy * 0.02))), a0 = s0.a + s0.u * s0.wd - s0.u * wd - d.dx / w * wd; waveWin(a0, a0 + wd); },
     dbl: () => waveWin(0, 1) });
-  // its two ends, and the loop's: each dragged where it stands
-  const grab1 = (v, y0, hh, tip, get, put) => near(v) && hit(x + X(v) - 3, y0, 7, hh, { tip, cursor: "ew-resize", start: get, drag: (d, v0) => put(v0 + d.dx / (w - 1) * zw) });
-  grab1(st, py + 12, h - 12, "Start " + M(0).text + ": where in the sound it begins. Drag it", () => M(0).v, (v) => setPar(2, M(0), Math.min(v, M(1).v - 0.002)));
-  grab1(en, py + 12, h - 12, "End " + M(1).text + ": where in the sound it stops. Drag it", () => M(1).v, (v) => setPar(2, M(1), Math.max(v, M(0).v + 0.002)));
+  // its two ends, and the loop's: each dragged where it stands (with a step chosen for locks, the lock is that step's)
+  const lockTip = (p) => lockStep >= 0 ? (p.lock === 2 ? ". Locked on step " : ". Drag to lock it on step ") + (lockStep + 1) : ". Drag it";
+  const grab1 = (v, y0, hh, tip, get, put) => near(v) && hit(wx + X(v) - 3, y0, 7, hh, { tip, cursor: "ew-resize", start: get, drag: (d, v0) => put(v0 + d.dx / (w - 1) * zw) });
+  grab1(st, py + 12, h - 12, "Start " + M(0).text + ": where in the sound it begins" + lockTip(M(0)), () => M(0).v, (v) => setPar(2, M(0), Math.min(v, M(1).v - 0.002)));
+  grab1(en, py + 12, h - 12, "End " + M(1).text + ": where in the sound it stops" + lockTip(M(1)), () => M(1).v, (v) => setPar(2, M(1), Math.max(v, M(0).v + 0.002)));
   if (loop && en - st > 0.001) {
-    grab1(ls, py - 2, 14, "Loop start " + M(13).text + ", a place between the start and the end. Drag it", () => st + M(13).v * (en - st), (v) => setPar(2, M(13), Math.min((v - st) / (en - st), M(14).v - 0.005)));
-    grab1(le, py - 2, 14, "Loop end " + M(14).text + ", a place between the start and the end. Drag it", () => st + M(14).v * (en - st), (v) => setPar(2, M(14), Math.max((v - st) / (en - st), M(13).v + 0.005)));
+    grab1(ls, py - 2, 14, "Loop start " + M(13).text + ", a place between the start and the end" + lockTip(M(13)), () => st + M(13).v * (en - st), (v) => setPar(2, M(13), Math.min((v - st) / (en - st), M(14).v - 0.005)));
+    grab1(le, py - 2, 14, "Loop end " + M(14).text + ", a place between the start and the end" + lockTip(M(14)), () => st + M(14).v * (en - st), (v) => setPar(2, M(14), Math.max((v - st) / (en - st), M(13).v + 0.005)));
   }
-  choice(x, y + 74, 92, 2, M(8), ["1-SHOT", "CLASSIC"]);
-  choice(x + 96, y + 74, 104, 2, M(9), ["FORWARD", "REVERSE"]);
-  button(x + 204, y + 74, 44, 11, "LOOP", val(M(12)) === 1, { tip: classic ? (val(M(12)) === 1 ? "The loop is on: while a note is held the sound goes round between the loop's two ends. Click to switch it off"
-    : "Loop: while a note is held, the sound goes round between two places you set. Click to switch it on") : "Loop is for CLASSIC, where the sound lasts as long as the note is held. In 1-SHOT the sound plays out once" + (val(M(12)) === 1 ? ": it is switched on, and waits" : ""),
-    click: () => setPar(2, M(12), val(M(12)) === 1 ? 0 : 1) }, classic ? LC : GREY);
-  choice(x + 252, y + 74, 110, 2, M(15), ["OFF", "LP", "HP", "BP"]);
-  [[2, "TUNE"], [3, "ATTACK"], [4, "DECAY"], [10, "SUS"], [11, "REL"], [5, "CUTOFF"], [16, "RES"], [6, "PAN"], [7, "LEVEL"]].forEach(([id, l], i) => knobCell(2, M(id), x + i * 40, y + 92, l));
+  text(wx, y + 77, "FILTER", filt ? INK : DIM);
+  choice(wx + 40, y + 75, 124, 2, M(15), ["OFF", "LOW", "HIGH", "BAND"]);
+  // the knobs: the tuning, then the mode's own, then the filter's (grey while there is none), then where and how loud
+  const noF = filt ? "" : "the filter is off";
+  knobCell(2, M(2), x, y + 92, "TUNE");
+  if (classic) [[3, "ATTACK"], [4, "DECAY"], [10, "SUS"], [11, "REL"]].forEach(([id, l], i) => knobCell(2, M(id), x + 40 + i * 40, y + 92, l));
+  else [[17, "FADE IN"], [18, "FADE OUT"]].forEach(([id, l], i) => knobCell(2, M(id), x + 42 + i * 54, y + 92, l, 52));
+  [[5, "CUTOFF", noF], [16, "RES", noF], [6, "PAN", ""], [7, "LEVEL", ""]].forEach(([id, l, idle], i) => knobCell(2, M(id), x + 200 + i * 40, y + 92, l, 38, idle));
 }
 
 // ---- a device with no picture of its own yet
@@ -2829,6 +2845,7 @@ function drawPadStrip(x, y, dv, m) {
     button(x + g * 13, y + 57, 12, 11, g ? String(g) : "-", val(P(0)) === g, { tip: g ? "Choke group " + g + (val(P(0)) === g ? ": this pad is in it" : "") + ". When a pad of a group sounds, the group's other pads fall silent" : "No choke group: nothing silences this pad",
       click: () => { setTo(P(0), g); say(g ? "PAD " + (curPad() + 1) + " IS IN CHOKE GROUP " + g + "." : "PAD " + (curPad() + 1) + " IS IN NO CHOKE GROUP."); } }, c);
   [2, 3].forEach((id, i) => knobCell(dv, P(id), x + i * 40, y + 76, sendName(P(id).label), 40));
+  if (P(4)) knobCell(dv, P(4), x + 84, y + 76, "FX SEND", 46, n === 0 ? "the track has no effects" : entry === n ? "the pad goes past the effects" : "");      // how much of it goes into the effects where it enters; the rest goes past them
 }
 // The panel registry: a device's picture and width, by the name its type gives in the catalog ("panel"). A type with
 // none, or with one this page does not have, gets the plain panel.
@@ -3340,7 +3357,7 @@ function drawBar() {
         help: "A kit's pads, in two banks of sixteen; the tiles at the left show each bank and which of its pads hold a sound. Press a pad to hear it and choose it: what it holds is shown beside the rack. Drag a pad onto another to move it there (the two change places if that one holds a sound); hold it over the other bank's tile to reach that bank. Hold Alt while dragging to copy it. Delete empties the chosen pad. A sound dragged from the browser onto a pad lands on that pad" }) - 5);
       const pp = hollow ? { w: 178, draw: (bx, by) => drawHollow(bx, by, t, pad) } : panelOf(devAt(t, 2), par);
       add("sound", 0, device(x, y, pp.w, h, "sound", title, (bx, by) => pp.draw(bx, by, 2, par), { tools, power: isKit ? null : power(1, 2), glue: isKit ? (hollow ? 1 : 3) : 0, help: hollow ? "An empty pad. Drop a sound on it from the browser, carry another pad to it, press LOAD for a sound file, or put a drum synth on it"
-        : pp.draw === PANELS.sampler.draw ? "A sampler. The picture is its sound: the lit part plays, from its start to its end, and each end is dragged where it stands. Drag the picture up to look closer, down to draw back, sideways to move along; double-click for the whole. 1-SHOT plays the sound out; CLASSIC sounds while the note is held, with a sustain and a release, and can LOOP between two places of its own. The filter is off until a kind is chosen" : "",
+        : pp.draw === PANELS.sampler.draw ? "A sampler. The picture is its sound: the lit part plays, from its start to its end, and each end is dragged where it stands. Drag the picture up to look closer, down to draw back, sideways to move along; double-click for the whole. 1-SHOT plays the sound out, with a fade in and a fade out; CLASSIC sounds while the note is held, with an envelope, and can LOOP between two places of its own. The filter is off until a kind is chosen, and its knobs are grey till then. Choose a step for locks, and the start, the end, the loop's ends and the fades can each be locked on it" : "",
         swap: !isKit ? null : () => [{ label: "DRUM SAMPLER", on: !drum, tip: "A sample on this pad", pick: () => send("w_padsrc", t, pad, 0, pad % 8) },
           { label: "DRUM SYNTH", on: drum, tip: "A drum synth on this pad: its pitch is its own, whatever the pad", pick: () => send("w_padsrc", t, pad, 1, pad % 8) }] }));
       if (isKit && !hollow) {                         // the pad's own routing, whatever it holds

@@ -210,6 +210,10 @@ void leds_update(uint32_t now)
             led_send(1, CC_KNOB1 + i, C_OFF);
             continue;
         }
+        if (c_idle(&g, 0)) {                            /* a knob that does nothing as things stand: lit, at its dimmest */
+            led_send(1, CC_KNOB1 + i, LV[0]);
+            continue;
+        }
         v = par_norm(g.p, c_target_get(&g));
         if (g.dv == DV_SOUND && !c_held_steps(0) && !C.touch[i])   /* as the sound has it: modulation pulses it */
             v = par_norm(g.p, d_live(g.track, g.p->id));

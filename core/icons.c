@@ -329,6 +329,25 @@ void fd_icon(gfx *s, int kind, int x, int y, int w, int h, float v, float raw, f
         }
         break;
     }
+    case PIC_FADEIN: case PIC_FADEOUT: {                /* a sample, and the slope it comes in by or goes out by: longer, the longer the fade */
+        const int len = 2 + (int)(v * (float)(w - 6)), in = kind == PIC_FADEIN;
+        sample_shape(s, x, y, w, h);
+        for (i = 0; i < len; i++) {                     /* what the fade takes away, from the top and the bottom */
+            const int cut = (h / 2) * (len - i) / len, cx = in ? x + i : x + w - 1 - i;
+            g_fill(s, cx, y, 1, cut, 0);
+            g_fill(s, cx, y + h - cut, 1, cut, 0);
+        }
+        g_line(s, in ? x : x + w - 1, m, in ? x + len : x + w - 1 - len, y, 1);
+        break;
+    }
+    case PIC_PADFX: {                                   /* a pad's sound: so much into the box of effects, the rest past it */
+        const int bx = x + w / 2 - 2, lv = (int)(v * (float)(h - 6));
+        g_rect(s, bx, y + 1, 10, h - 2, 1);
+        g_fill(s, bx + 2, y + h - 3 - lv, 6, lv, 1);
+        arrow(s, x + 1, m, bx - 1, 2);
+        g_dots(s, x + 1, y + h - 1, w - 2, 2);
+        break;
+    }
     case PIC_LOOPON: {                                  /* a loop: round and back in; solid when it is on */
         const int cx = x + w / 2, bw = w > 22 ? 20 : w - 2, bx = cx - bw / 2;
         g_rect(s, bx, y + 2, bw, h - 4, 1);

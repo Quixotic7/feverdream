@@ -48,7 +48,7 @@ enum { PIC_BAR, PIC_CUTOFF, PIC_RES, PIC_ENVAMT, PIC_KEYTRK, PIC_FA, PIC_FD, PIC
        PIC_MODE, PIC_REV, PIC_LAYOUT, PIC_KEY, PIC_SCALE, PIC_MICRO, PIC_RATCH, PIC_CHANCE, PIC_COND, PIC_FUNC,
        PIC_AMOUNT, PIC_LENGTH, PIC_SLIDE, PIC_SPEED, PIC_FEEL, PIC_LOOPLEN, PIC_DIR, PIC_MIXLEVEL, PIC_SEND1,
        PIC_SEND2, PIC_SEND3, PIC_BITS, PIC_REDUX, PIC_DRIVE, PIC_HOLES, PIC_REPEAT, PIC_ENTER, PIC_CHOKE,
-       PIC_RT_OUT, PIC_RT_NOTES, PIC_RT_MOUT, PIC_RT_MIN, PIC_RT_IN, PIC_KITLAY, PIC_LOOPON, PIC_LOOPA, PIC_LOOPB, PIC_FTYPE, PIC_N };
+       PIC_RT_OUT, PIC_RT_NOTES, PIC_RT_MOUT, PIC_RT_MIN, PIC_RT_IN, PIC_KITLAY, PIC_LOOPON, PIC_LOOPA, PIC_LOOPB, PIC_FTYPE, PIC_FADEIN, PIC_FADEOUT, PIC_PADFX, PIC_N };
 enum { PF_LOCK = 1 };
 
 typedef struct {
@@ -90,8 +90,8 @@ enum { SY_WAVE1, SY_WAVE2, SY_OCT2, SY_DETUNE, SY_MIX, SY_SUB, SY_NOISE, SY_GLID
  * (1-SHOT), 1 sounds while the note is held (CLASSIC), with a sustain and a release and, switched on, the loop.
  * SM_FILT: 0 no filter, then low-pass, high-pass, band-pass. (Until version 2 the second value was a length.) */
 enum { SM_START, SM_END, SM_TUNE, SM_ATT, SM_DEC, SM_CUT, SM_PAN, SM_LEVEL, SM_MODE, SM_REV, SM_SUS, SM_REL, SM_LOOP, SM_LSTART, SM_LEND,
-       SM_FILT, SM_RES, SM_NP };
-void m_sampler_old(float *p);                           /* model.c: a sampler's values as version 1 wrote them, made what they mean now */
+       SM_FILT, SM_RES, SM_FIN, SM_FOUT, SM_NP };       /* (each mode has its own: 1-SHOT a fade in and a fade out, CLASSIC the envelope's four) */
+void m_sampler_old(float *p, int ver);                  /* model.c: a sampler's values as an earlier version wrote them, made what they mean now */
 enum { PD_LAYOUT, PD_ROOT, PD_SCALE, PD_OCT, PD_NP };
 enum { TG_MICRO, TG_RATCH, TG_CHANCE, TG_COND, TG_FUNC, TG_AMOUNT, TG_LENGTH, TG_SLIDE, CL_SPEED, CL_FEEL, CL_LEN,
        CL_DIR, SQ_NP };
@@ -202,7 +202,7 @@ typedef struct {
 /* A kit's pad as the rack routes it (docs/M0-AUDIT.md 16): its choke group (0: none; a pad that sounds silences the
  * others of its group), where its sound enters the track's effects (0: before them all; 1: after the first; a place
  * past the last effect is the dry way out), and what it sends to the two returns by itself. */
-enum { PS_CHOKE, PS_ENTRY, PS_S1, PS_S2, PS_NP };
+enum { PS_CHOKE, PS_ENTRY, PS_S1, PS_S2, PS_FX, PS_NP };       /* PS_FX: how much of the pad goes into the effects where it enters them; the rest goes past them all */
 /* id: the device a kit pad holds (a sampler or a drum synth); sid: the pad's own routing, a device of its own kind */
 typedef struct { char path[160]; float p[SM_NP]; uint8_t src; float d[DR_NP]; uint32_t id; float strip[PS_NP]; uint32_t sid; } fd_slot;
 
@@ -279,6 +279,7 @@ void m_engine_set(fd_track *t, int engine, int preset);
 int m_drum_preset_n(void);
 const char *m_drum_preset_name(int i);
 void m_drum_preset(fd_slot *s, int i);                  /* makes the pad a drum synth with that sound */
+void m_strip_new(float *strip);                         /* a pad's routing as a new pad has it */
 void m_pad_clear(fd_slot *s);                           /* the pad holds nothing: a sampler with no sound, a new one's values, no routing, no ids */
 int m_pad_empty(const fd_slot *s);                      /* 1: a kit's pad that holds nothing: a sampler with no sound named */
 int m_pad_listed(const fd_track *t, int pad);           /* 1: that pad is among the track's devices: any of the first bank, and one of the second that holds something */

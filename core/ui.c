@@ -913,7 +913,7 @@ static int dv_block(const fd_dev *d, int picto)
         return dv_par(d, PIC_LRATE) && (dv_par(d, PIC_LPITCH) || dv_par(d, PIC_LCUT)) ? BL_LFO : BL_NONE;
     case PIC_MIXLEVEL: case PIC_SEND1: case PIC_SEND2: case PIC_PAN:
         return dv_par(d, PIC_MIXLEVEL) ? BL_MIX : BL_NONE;
-    case PIC_START: case PIC_SLEN: case PIC_LOOPA: case PIC_LOOPB:
+    case PIC_START: case PIC_SLEN: case PIC_LOOPA: case PIC_LOOPB: case PIC_FADEIN: case PIC_FADEOUT:
         return dv_par(d, PIC_START) ? BL_SAMPLE : BL_NONE;
     default:
         return BL_NONE;
@@ -1107,6 +1107,11 @@ static void sc_sample(gfx *s, int x, int y, int w, int h, const fd_target *g)
         g_hl(s, x + la, y, lb - la + 1, 1);
         g_vl(s, x + la, y, 4, 1), g_vl(s, x + lb, y, 4, 1);
     }
+    if (dv_par(g->d, PIC_FADEIN) && dv_raw(g, PIC_MODE, 0) < 0.5f) {       /* played out: the slopes it comes in and goes out by, a line each */
+        const int fi = (int)(dv_set(g, PIC_FADEIN, 0) * 18), fo = (int)(dv_set(g, PIC_FADEOUT, 0) * 18);
+        if (fi > 0) g_line(s, x + a, y + h - 1, x + a + fi, y, 1);
+        if (fo > 0) g_line(s, x + b - fo, y, x + b, y + h - 1, 1);
+    }
     for (i = 0; i < w; i++) {
         const int pk = (int)(d_sample_peak(t, slot, i, w) * (float)(h / 2 - 2));
         if (i >= a && i <= b) g_vl(s, x + i, mid - pk, pk * 2 + 1, 1);
@@ -1220,6 +1225,12 @@ static void dv_strip(gfx *s)
         if (g.p->curve == CV_BI || g.p->unit == U_PAN || (g.p->kind == K_INT && g.p->min < 0 && g.p->max > 0))
             g_hl(s, cx - 3, 52, 7, 1);
         cap = 43 + 14 - (int)lroundf(dv_clamp(par_norm(g.p, c_target_get(&g)), 0, 1) * 14);
+        if (c_idle(&g, 0)) {                            /* a knob that does nothing as things stand: its cap hollow, a dot at each corner */
+            g_fill(s, cx - 4, cap, 9, 5, 0);
+            g_dots(s, cx - 4, cap, 9, 2), g_dots(s, cx - 4, cap + 4, 9, 2);
+            g_set(s, cx - 4, cap + 2, 1), g_set(s, cx + 4, cap + 2, 1);
+            continue;
+        }
         g_fill(s, cx - 4, cap, 9, 5, 1);
         g_hl(s, cx - 3, cap + 2, 7, 0);
     }
@@ -1330,6 +1341,11 @@ static int dv_focus(gfx *s)
         dv_arc(s, 24, 32, 16, v, g.p->curve == CV_BI || g.p->unit == U_PAN);
         dv_value(s, 48, 0, 17, 78, num, unit);
         dv_bar(s, 48, 37, 76, 9, g.p, v, raw);
+    }
+    {   /* a knob that does nothing as things stand: why, under its bar */
+        const char *idle = c_idle(&g, 0);
+        if (idle)
+            g_tiny(s, 126 - g_tinyw(idle, 1), 49, idle, 1, 1);
     }
     for (i = 0; i < 8; i++) {
         const int dx = 12 + i * 13 + (i >= 4 ? 4 : 0);

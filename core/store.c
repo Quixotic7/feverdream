@@ -605,8 +605,8 @@ static void read_values(const jn *d, const fd_devtype *ty, float *out, int cap)
             v = v < q->min ? q->min : v > q->max ? q->max : v;
         out[id] = v;
     }
-    if ((ty->type == DT_SAMPLER || ty->type == DT_PADSMP) && cap >= SM_NP && jnum(d, "ver", 1) < 2)
-        m_sampler_old(out);                             /* a sampler as version 1 wrote it (docs/M0-AUDIT.md 69): it sounds as it did */
+    if ((ty->type == DT_SAMPLER || ty->type == DT_PADSMP) && cap >= SM_NP && jnum(d, "ver", 1) < 3)
+        m_sampler_old(out, (int)jnum(d, "ver", 1));     /* a sampler as an earlier version wrote it (docs/M0-AUDIT.md 69, 70): it sounds as it did */
 }
 
 /* a list of devices into track t (or, with t under 0, into the project: its returns and master) */
@@ -859,7 +859,7 @@ static int parse(fd_project *p, char *text, long sz)
             n = jarr(jget(x, "p"), v, SM_NP);
             for (j = 0; j < n; j++)
                 k->slot[i].p[j] = (float)v[j];
-            m_sampler_old(k->slot[i].p);                /* (a file of the first format is older than the sampler's second version) */
+            m_sampler_old(k->slot[i].p, 1);             /* (a file of the first format is older than the sampler's second version) */
             k->slot[i].src = (uint8_t)jnum(x, "src", SRC_SAMPLE) & 1;
             n = jarr(jget(x, "d"), v, DR_NP);
             for (j = 0; j < n; j++)
@@ -1604,9 +1604,12 @@ char *st_movekit_text(const char *abl, size_t n, const char *name, int (*find)(c
         gate = !strcmp(word, "A-S-R");                  /* sounding while held; else it plays out: held a while, then falling away */
         dec = (jnum(par, "Voice_Envelope_Decay", 10) + (gate ? 0 : jnum(par, "Voice_Envelope_Hold", 0))) * 1000;
         s->p[SM_DEC] = dec >= 8000 ? 1 : mk_exp(dec, 5, 8000);
-        s->p[SM_MODE] = (float)gate;                    /* held: CLASSIC, at full while the note is down, falling away by its decay when let go */
-        if (gate)
-            s->p[SM_SUS] = 1, s->p[SM_REL] = mk_exp(dec, 5, 8000);
+        /* Held: CLASSIC, at full while the note is down, falling away by its decay when let go. Played out with a decay:
+         * CLASSIC too, with no sustain and a release as long as the decay, so that it falls away at the one rate whatever
+         * the hand does. Played out whole: 1-SHOT, its attack its fade in */
+        if (gate) s->p[SM_MODE] = 1, s->p[SM_SUS] = 1, s->p[SM_REL] = mk_exp(dec, 5, 8000);
+        else if (dec < 8000) s->p[SM_MODE] = 1, s->p[SM_SUS] = 0, s->p[SM_REL] = s->p[SM_DEC];
+        else s->p[SM_MODE] = 0, s->p[SM_FIN] = s->p[SM_ATT];
         word[0] = 0, jstr(par, "Voice_Filter_Type", word, sizeof word);
         v = jnum(par, "Voice_Filter_Frequency", 22000);
         s->p[SM_FILT] = (float)(!jtrue(par, "Voice_Filter_On") ? 0 : !strncmp(word, "Lowpass", 7) ? (v < 20000 ? 1 : 0) : !strcmp(word, "Highpass") ? (v > 40 ? 2 : 0) : 0);

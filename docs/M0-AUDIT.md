@@ -4444,3 +4444,72 @@ release; a high-pass filter and a filter's resonance are carried.
   nearer to the Move's with what is now carried.
 - On the Move. A sampler track (the same code as a pad's). A page that controls the Move, by hand.
 - The cost of the ringing filter on the Move with many pads sounding (a few multiplications a frame a voice).
+
+## 70. The sampler's modes have their own knobs; idle knobs are grey; a pad's send into the effects (1 December 2026)
+
+The owner, of section 69's sampler: "I'd do a column with the modes on the left side of the waveform. The
+parameters for each mode should be different. Classic has an envelope, 1-shot should have fade in/fade out. The
+start/end loop start/loop end, fade in, fade out should all be step lockable parameters. If a feature like the
+filter is disabled, the knobs should also be greyed out or something. Also it would be nice if you could set a
+send level to the track FX per drum pad, not just route pass it."
+
+**What was built**
+
+- **Each mode has its own values.** 1-SHOT has a **fade in** and a **fade out** (`SM_FIN`, `SM_FOUT`: the
+  fade out is over the last of what plays, by its place in the sound, so it ends at nothing whatever the
+  tuning). CLASSIC has the envelope: attack, decay, sustain, release. The envelope does nothing to 1-SHOT and
+  the fades nothing to CLASSIC.
+- **The page**: a column at the left of the picture with the two modes, REVERSE and LOOP; the picture; the
+  filter's kind under it; then the knobs: the tuning, **the mode's own** (two fades, or the envelope's four),
+  the filter's two, pan and level. In 1-SHOT the fades are drawn on the picture as slopes, as far along as each
+  lasts.
+- **On the Move** the knobs follow the mode too (`smp_pages` in `core/ctl.c`): the fourth and fifth knobs of
+  MAIN, and the first two of SHAPE, are the fades in 1-SHOT and the attack and decay in CLASSIC. Everything
+  else keeps its knob.
+- **A value that does nothing as things stand is grey** (`c_idle`): the filter's frequency and resonance with
+  no filter chosen; the loop and its two ends in 1-SHOT, and the ends with the loop off; the sustain and the
+  release in 1-SHOT. On the page its knob and words are grey and its tip says why; it can still be turned. On
+  the Move its fader's cap is hollow, its light is at its dimmest, a touch shows why under the value (FILTER
+  OFF) and **says why** ("Filter Frequency: 20.00 kilohertz. The filter is off").
+- **Locks.** The start, the end, the loop's two ends and the two fades can each be locked on a step: they are
+  the device's own values and were made lockable with it. On the page, with a step chosen for locks, dragging
+  an end of the picture locks it on that step, as turning a knob does; on the Move, a step held and the knob
+  turned.
+- **A pad's send into the track's effects** (`PS_FX`, on the pad's routing): how much of the pad goes into
+  the effects where it enters them; **the rest goes past them all**. At all of it (as every pad was) nothing
+  is changed. It is a knob on the page's routing panel and the seventh on the Move's PAD page, grey where the
+  track has no effects or the pad already goes past them.
+
+**Older samplers still sound as they did** (versions 1 and 2 to 3). A sound that played out with a decay is
+read as CLASSIC with no sustain and a release as long as its decay: it falls away at the one rate whether the
+note is held or let go, which is what it did, frame for frame. One with only an attack stays 1-SHOT, its
+attack its fade in (the same rise). The Move's own kits are read the same way.
+
+**Tradeoffs**
+
+- **A split, not a send beside the dry sound**: what is sent into the effects is taken from what goes past
+  them. With all of it sent a pad is as it was; a send that left the dry sound whole would double anything
+  the effects let through unchanged.
+- **Drum sounds that had a decay are shown as CLASSIC now**, most of the Move's own kits among them. They
+  sound the same; the name is the cost of the modes having their own values.
+- **One case is not the same**: a sound that had both a slow attack and a decay, with its note let go while
+  it was still rising, now begins to fall from there. Before, it rose to the top first.
+- A grey knob can still be turned, so that a value can be set before its feature is switched on.
+- The fade out is a straight slope; the fade in is the attack's own curve.
+
+**Checked**
+
+- `make smp-test`, 20 checks now: a fade in and a fade out measured, and the envelope's values doing nothing
+  to 1-SHOT; versions 1 and 2 read (decay to CLASSIC, attack to fade in); the migrated sound the same frames
+  whether let go at once or held; a pad's send at all, none and half through a filter shut below the tone.
+- `make check`: 433, none failing; the recorded sound unchanged. In it `tests/sampler.txt`: the mode's knobs
+  on MAIN in both modes, locks of the start and of the fade out on a held step, the idle filter frequency and
+  the idle loop said with why, the pad's send said with why.
+- In a browser at no volume: the column, both modes' knobs, the fades turned and drawn, the filter's knobs
+  grey and then lit, the pad's send grey on a track with no effects. Pictures of the Move's pages looked at
+  (`docs/img/m6-sampler-modes.png`).
+
+**Not checked**
+
+- By ear, anything. On the Move. A lock made by dragging an end of the picture on the page (the knobs' own
+  way of locking is what it uses). The pad's send with effects on the track, in a browser.

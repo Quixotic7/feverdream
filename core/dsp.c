@@ -49,6 +49,7 @@ typedef struct {
     double pos, inc;
     float env, ca, cd, lp1, lp2, lpc, vel, gl, gr;
     float sus, cs, cr, fg, fk;                          /* held (CLASSIC): the level it settles at and how fast, how fast it falls when let go; the filter's two numbers */
+    float fo;                                           /* played out (1-SHOT): how many frames of what comes out its end is faded over; 0: none */
 } smp_voice;
 
 typedef struct { smp_voice v[NMV]; uint32_t age; } smp_t;
@@ -366,9 +367,16 @@ void d_pad_out(int t, int slot, const float *l, const float *r, int n)
 {
     const fd_slot *s = &P.t[t].slot[slot & (FD_NPAD - 1)];
     const int e = (int)(s->strip[PS_ENTRY] + 0.5f), at = e < 0 ? 0 : e > FD_NINS ? FD_NINS : e;
+    const float fx = s->strip[PS_FX];
     int i, b;
-    for (i = 0; i < n; i++)
-        KB[at][0][i] += l[i], KB[at][1][i] += r[i];
+    if (fx >= 0.999f || at == FD_NINS)                  /* all of it in where it enters (or it enters nowhere: dry) */
+        for (i = 0; i < n; i++)
+            KB[at][0][i] += l[i], KB[at][1][i] += r[i];
+    else                                                /* so much of it into the effects, and the rest past them all */
+        for (i = 0; i < n; i++) {
+            KB[at][0][i] += l[i] * fx, KB[at][1][i] += r[i] * fx;
+            KB[FD_NINS][0][i] += l[i] * (1 - fx), KB[FD_NINS][1][i] += r[i] * (1 - fx);
+        }
     for (b = 0; b < 2; b++)
         if (s->strip[PS_S1 + b] > 0.001f)
             x_send_gain(b, l, r, s->strip[PS_S1 + b] * s->strip[PS_S1 + b] * g_padgain[t], n);
@@ -431,8 +439,12 @@ static void smp_render(int t, float *l, float *r, int n)
             if (v->stage == 0) { v->env += (1.2f - v->env) * v->ca; if (v->env >= 1) v->env = 1, v->stage = 1; }
             else if (v->stage == 1) {
                 if (v->mode) v->env += (v->sus - v->env) * v->cs;
-                else if (v->cd > 0) v->env -= v->env * v->cd;
             } else v->env -= v->env * (v->mode ? v->cr : 0.004f);
+            if (v->fo > 0) {                            /* 1-SHOT's fade out: down to nothing over the last of what it plays */
+                const double left = (v->rev ? v->pos - v->start : v->end - 1 - v->pos) / v->inc;
+                if (left < v->fo)
+                    x *= left > 0 ? (float)(left / v->fo) : 0;
+            }
             if (!v->ftype) {                            /* none, or a low-pass with no resonance: two plain stages, as it always was */
                 v->lp1 += (x - v->lp1) * v->lpc;
                 v->lp2 += (v->lp1 - v->lp2) * v->lpc;
@@ -499,8 +511,12 @@ static void smp_on(int t, int pitch, int vel, const fd_clip *c, int step)
     v->inc = (double)(sm->rate / FD_SR) * pow(2.0, ((double)p[SM_TUNE] * 48.0 - 24.0) / 12.0)
              * (tr->type == TY_KIT ? 1.0 : pow(2.0, (double)(pitch - 60) / 12.0));
     v->mode = p[SM_MODE] > 0.5f;
-    v->ca = p[SM_ATT] < 0.001f ? 1.0f : env_coef(expmap(1, 4000, p[SM_ATT]));
-    v->cd = p[SM_DEC] > 0.995f && !v->mode ? 0 : env_coef(expmap(5, 8000, p[SM_DEC]));
+    if (v->mode)                                        /* CLASSIC: the envelope's attack. 1-SHOT: its fade in, the same rise, and its fade out */
+        v->ca = p[SM_ATT] < 0.001f ? 1.0f : env_coef(expmap(1, 4000, p[SM_ATT]));
+    else {
+        v->ca = p[SM_FIN] < 0.001f ? 1.0f : env_coef(expmap(1, 4000, p[SM_FIN]));
+        v->fo = p[SM_FOUT] < 0.001f ? 0 : expmap(1, 4000, p[SM_FOUT]) * 0.001f * FD_SR;
+    }
     v->sus = p[SM_SUS], v->cs = env_coef(expmap(5, 8000, p[SM_DEC])), v->cr = env_coef(expmap(5, 8000, p[SM_REL]));
     {                                                   /* the loop, in CLASSIC only: a sound that plays out has no use for one */
         const int span = v->end - v->start, ls = v->start + (int)(p[SM_LSTART] * (float)span), le = v->start + (int)(p[SM_LEND] * (float)span);
