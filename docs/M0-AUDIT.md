@@ -4239,3 +4239,48 @@ version 2, a page of its own outside the repository) and asked for it in place o
 - The screen as the Move serves it (an engine elsewhere: its words while linking), in a browser.
 - The starting sound, by ear: every look was at no volume.
 - Safari and Firefox; a phone; a slow computer.
+
+## 67. The boot screen's words (1 December 2026)
+
+The owner gave new words for the page's boot screen: twenty-seven lines, from "DISK IMAGE DETECTED.... OK"
+through a warning that "THE MOVE CORE HAS BECOME SELF-AWARE", a heading ("**** FEVER DREAM RESEARCH TERMINAL
+V0.1 ****") and what is being made ready, to "THE MACHINE IS DREAMING. YOU MAY BEGIN."
+
+**What was built**
+
+- **The words are the owner's, as given** (`BOOT_TEXT` in `web/js/main.js`), in place of the mockup's seven
+  lines and its fixed heading.
+- **A terminal that prints and scrolls.** Twenty-seven lines do not fit over the name, so the part of the
+  screen above it prints a line at a time and scrolls. Fourteen lines show where there is room, which is what
+  is left from the heading on: once the last line is out, the heading is at the top. A line that waits on
+  something ("CHECKING TENTACLE ARRAY.............") gets its answer a moment later; a mark blinks where the
+  next letter will be.
+- **Timed to the picture behind them.** The tentacles are checked as they rise; the warning comes as the
+  creature takes shape; "SIGNAL ACQUIRED." as its third eye opens; the heading as that eye fills the screen,
+  with the name landing under it at the mockup's own moment. RUN is there 6.5 seconds in, where it was 4.5.
+  A click or Return still runs at any moment, and then every line is there at once.
+- The three lines of the heading are set in the middle, as the heading was; the three of the warning are in
+  orange.
+
+**Tradeoffs**
+
+- **One phrase follows where the engine is.** The heading says "LOCAL ENGINE LINKED"; on a page that controls
+  the Move it says "MOVE ENGINE LINKED" (a desk host: "DESK ENGINE"), since the line under the screen says
+  where the engine is and the two would disagree. The rest is said as given whatever the page is joined to:
+  a page with no Move still links with the Move core.
+- **The orange of the warning and the middle of the heading are choices made here**, not asked for.
+- On a window too small for fourteen lines the heading scrolls away with the rest; lines too long for it lose
+  dots, or the heading its stars, or go on to a second line.
+
+**Checked**
+
+- In a browser at no volume, held at frames 46, 100, 126 and 215: the first lines with an answer still to
+  come; the warning in orange over the creature; the heading with FEVER landed; the finished screen, heading
+  at the top, every line inside the screen. Return at frame 60: every line at once, the orange line of
+  starting, then the page. A window of 420 x 300: lines made to fit.
+- The checks were not run again: none of them draws the page, and nothing else changed.
+
+**Not checked**
+
+- A page that controls the Move ("MOVE ENGINE LINKED"), in a browser. The pace of it, watched in real time
+  from start to end: every look was at a held frame.

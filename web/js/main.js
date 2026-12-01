@@ -400,6 +400,32 @@ const scene = bootScene(), bootWords = new Map();
 let bootS = 2, bootSkip = 0, bootRunAt = -1;
 const BOOTHOLD = new URLSearchParams(location.search).get("bootframe");      // ?bootframe=N: the boot screen held at that frame, for a look at it
 const bootFrame = () => (BOOTHOLD !== null && !starting ? +BOOTHOLD || 0 : Math.floor((now - t0) * 0.03) + bootSkip);
+// The words, which are the owner's own (docs/M0-AUDIT.md 67): the frame a line is printed at, the line, and for a line
+// that waits on something the frame its answer comes at and the answer; then how it is set (warn: in orange; mid: in
+// the middle, the heading). They are timed to the picture behind them: the tentacles are checked as they rise, the
+// warning comes as the creature takes shape, the signal as its third eye opens, the heading as that eye fills the
+// screen and the name lands under it.
+const BOOT_TEXT = [
+  [4, "DISK IMAGE DETECTED....", 9, " OK"], [12, "READ ENABLED...........", 17, " OK"], [20, ""],
+  [22, "ESTABLISHING LINK WITH MOVE CORE....", 30, " LINKED"], [32, "CHECKING TENTACLE ARRAY.............", 40, " OK"], [42, "PRIMING SONIC ABYSS.................", 50, " DONE"], [52, ""],
+  [56, "WARNING:", 0, "", "warn"], [62, "THE MOVE CORE HAS BECOME SELF-AWARE", 0, "", "warn"], [80, "... PROCEEDING", 0, "", "warn"], [88, ""],
+  [96, "SIGNAL ACQUIRED."], [104, ""],
+  [108, "**** FEVER DREAM RESEARCH TERMINAL V0.1 ****", 0, "", "mid"], [111, "PSYCHOACOUSTIC DIVISION / NODE 08", 0, "", "mid"], [114, "8 TRACKS / 44100 HZ / LOCAL ENGINE LINKED", 0, "", "mid"], [118, ""],
+  [122, "INITIALIZING:"], [128, "SEQ. CLIPS. SAMPLER. KIT. GRIDS. CHORDS."], [134, "SYNTH ENGINES. SENDS. ROUTES. CONDITIONS. CHANCE."], [140, ""],
+  [144, "GROOVE CONTAINMENT...............", 150, " STABLE"], [152, "DREAM PRESSURE...................", 158, " RISING"], [160, "NORMALITY FILTER.................", 168, " DEACTIVATED"], [172, ""],
+  [178, "THE MACHINE IS DREAMING."], [188, "YOU MAY BEGIN."]];
+const BOOT_END = 210;                                   // the frame by which it is all there: RUN from fourteen before, the last line from ten before
+// a line made to fit a screen `cols` letters across: a row of dots loses what is too many (as many whether its answer
+// is there yet or not), a heading its stars, and anything else goes on to a second line at a space
+function bootFit(str, tail, cols, answered) {
+  const over = str.length + tail.length - cols;
+  if (over <= 0) return [str + (answered ? tail : "")];
+  const dots = /\.{4,}$/.exec(str);
+  if (dots) return [str.slice(0, str.length - Math.min(over, dots[0].length - 3)) + (answered ? tail : "")];
+  if (str.startsWith("**** ") && str.endsWith(" ****")) return bootFit(str.slice(5, -5), tail, cols, answered);
+  const cut = str.lastIndexOf(" ", cols);
+  return cut > 0 ? [str.slice(0, cut), ...bootFit(str.slice(cut + 1), tail, cols, answered)] : [str + (answered ? tail : "")];
+}
 function bootText(x, y, str, c = BOOTC.main) {          // words that stay readable over a picture that moves: a dark edge all round them
   for (const [dx, dy] of [[-1, 0], [1, 0], [0, -1], [0, 1], [-1, -1], [1, -1], [-1, 1], [1, 1], [0, 2]]) text(x + dx, y + dy, str, BOOTC.shade);
   text(x, y, str, c);
@@ -449,36 +475,40 @@ function drawBoot() {
   const vg = g.createRadialGradient(0, 0, 0, 0, 0, 1.4143);
   vg.addColorStop(0, "rgba(12,14,19,0.12)"); vg.addColorStop(0.72, "rgba(12,14,19,0.48)"); vg.addColorStop(1, "rgba(8,10,14,0.82)");
   g.fillStyle = vg; g.fillRect(-1, -1, 2, 2); g.restore();
-  // the words
-  const LP = big ? 13 : 8, padX = big ? 18 : 6, top = big ? 14 : 4, logTop = py + top + 2 * LP + (big ? 8 : 2);
-  ["**** FEVERDREAM GROOVE SYSTEM V0.1 ****", "8 TRACKS. 44100 HZ. ONE INK."].forEach((str, i) => bootText(px + ((PW - tw(str)) >> 1), py + top + i * LP, str));
-  let row = 0;
-  for (const line of scene.LINES) {
-    if (!gone && f < line.f) break;
-    const part = line.typed && !gone ? line.text.slice(0, Math.floor(Math.min(1, (f - line.f) / line.duration) * line.text.length)) : line.text;
-    bootText(px + padX, logTop + row * LP, part);
-    if (part.length < line.text.length) rect(px + padX + part.length * 6, logTop + row * LP, 5, 7, BOOTC.main);      // the letter being typed
-    row++;
+  // the words: a terminal that prints a line at a time and scrolls. Fourteen lines show where there is room, which
+  // leaves the heading at the top once the last line is out
+  const padX = big ? 18 : 6, top = big ? 14 : 4, PP = big ? 13 : 8;
+  const footY = py + PH - (big ? 14 : 5) - 8, bh = big ? 22 : 13, bw = big ? 62 : 34, actY = footY - (big ? 12 : 3) - bh, logoY = actY - (big ? 8 : 3) - 46 * k;
+  const area = logoY - (py + top) - (big ? 6 : 2), LP = Math.max(8, Math.min(13, Math.floor(area / 14))), cols = Math.floor((PW - 2 * padX) / 6), lines = [];
+  for (const [at, str, tat, tail, kind] of BOOT_TEXT) {
+    if (!gone && f < at) break;
+    const here = engine ? str.replace("LOCAL ENGINE", engine.host === "move" ? "MOVE ENGINE" : "DESK ENGINE") : str;      // where the engine is, said as it is
+    bootFit(here, tail || "", cols, !tail || gone || f >= tat).forEach((part) => lines.push([part, kind]));
   }
-  if (gone) bootText(px + padX, logTop + row * LP, "SYS 49152 // " + (engine ? "LINKING TO " + engineName() + "." : "STARTING THE ENGINE."), BOOTC.orange);
-  const footY = py + PH - (big ? 14 : 5) - 8, bh = big ? 22 : 13, bw = big ? 62 : 34, actY = footY - (big ? 12 : 3) - bh, logEnd = logTop + 8 * LP;
-  bootLogo(px + ((PW - 210 * k) >> 1), logEnd + Math.max(0, (actY - logEnd - 46 * k) >> 1), k, f);
+  if (gone) lines.push(["SYS 49152 // " + (engine ? "LINKING TO " + engineName() + "." : "STARTING THE ENGINE."), "warn"]);
+  const shown = lines.slice(-Math.max(1, Math.floor(area / LP)));
+  shown.forEach(([str, kind], i) => bootText(kind === "mid" ? px + ((PW - tw(str)) >> 1) : px + padX, py + top + i * LP, str, kind === "warn" ? BOOTC.orange : BOOTC.main));
+  if (!gone && f < BOOT_END - 14 && shown.length && (now % 500) < 300) {      // the mark where the next letter will be
+    const [str, kind] = shown[shown.length - 1];
+    rect((kind === "mid" ? px + ((PW - tw(str)) >> 1) : px + padX) + (str ? tw(str) + 3 : 0), py + top + (shown.length - 1) * LP, 5, 7, BOOTC.main);
+  }
+  bootLogo(px + ((PW - 210 * k) >> 1), logoY, k, f);
   // RUN, and what to do
-  const show = Math.max(0, Math.min(1, (f - 134) / 8));
+  const show = Math.max(0, Math.min(1, (f - (BOOT_END - 14)) / 8));
   if (show > 0) {
     g.globalAlpha = show;
     const bx = px + padX, over = hit(bx, actY, bw, bh, { tip: "Run Feverdream. Sound starts here", click: run }), label = gone ? "ONLINE" : "RUN";
     fillr(bx, actY + (big ? 2 : 1), bw, bh, "rgba(0,0,0,0.72)");
     fillr(bx, actY, bw, bh, gone ? BOOTC.main : over ? "#f58a45" : BOOTC.orange);
     text(bx + ((bw - tw(label)) >> 1), actY + ((bh - 7) >> 1), label, BOOTC.dark);
-    const tx = bx + bw + (big ? 12 : 6), ty = actY + ((bh - LP - 8) >> 1);
+    const tx = bx + bw + (big ? 12 : 6), ty = actY + ((bh - PP - 8) >> 1);
     const words = failed ? [failed.slice(0, 40), failed.slice(40, 80)] : gone ? (engine ? ["THE ENGINE IS ON " + engineName() + ".", "WAITING FOR IT."] : ["AUDIO ENGINE ARMED (44100 HZ).", "LOADING."])
       : ["PRESS RETURN OR CLICK.", "SOUND STARTS HERE."];
-    bootText(tx, ty, words[0], failed ? BOOTC.orange : BOOTC.main); bootText(tx, ty + LP, words[1], failed ? BOOTC.orange : BOOTC.main);
-    if (!failed && (now % 850) < 425) rect(tx + tw(words[1]) + 4, ty + LP, 5, 7, BOOTC.main);
+    bootText(tx, ty, words[0], failed ? BOOTC.orange : BOOTC.main); bootText(tx, ty + PP, words[1], failed ? BOOTC.orange : BOOTC.main);
+    if (!failed && (now % 850) < 425) rect(tx + tw(words[1]) + 4, ty + PP, 5, 7, BOOTC.main);
     g.globalAlpha = 1;
   }
-  const foot = Math.max(0, Math.min(1, (f - 138) / 10));
+  const foot = Math.max(0, Math.min(1, (f - (BOOT_END - 10)) / 10));
   if (foot > 0) { g.globalAlpha = foot; bootText(px + padX, footY, engine ? "THE ENGINE IS ON " + engineName() + "." + (big ? " THIS PAGE CONTROLS IT." : "") : (big ? "NOTHING IS INSTALLED. " : "") + "IT RUNS ON THIS COMPUTER."); g.globalAlpha = 1; }
   for (let y = py + 1; y < py + PH; y += 2) rect(px, y, PW, 1, "rgba(0,0,0,0.22)");      // the tube's lines
 }
@@ -503,7 +533,7 @@ function bootSound(ctx) {
 async function run() {
   if (starting) return;
   starting = true; failed = "";
-  if (bootFrame() < 140) bootSkip += 140 - bootFrame();   // run before the screen had finished: it is finished
+  if (bootFrame() < BOOT_END) bootSkip += BOOT_END - bootFrame();   // run before the screen had finished: it is finished
   bootRunAt = bootFrame();
   try {
     if (engine) {                                       // the engine is elsewhere: no sound is made here, and its project is not this browser's to keep
