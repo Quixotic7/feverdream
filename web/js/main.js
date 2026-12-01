@@ -133,6 +133,22 @@ function meter(x, y, w, h, v) {
     if (up) rect(x + 1, y + h - 3 - i * 3, w - 2, 2, c); else rect(x + 1 + i * 3, y + 1, 2, h - 2, c);
   }
 }
+// A mixer's meter (docs/M0-AUDIT.md 53): in decibels, from 48 under full level to 6 over it. Its highest reading is
+// held as a line for a second and a half and then falls; and a light at its end goes red when the level has been over
+// 0 dB, and stays red until it is clicked.
+const mixM = {};
+function mixMeter(x, y, w, h, key, v, name) {
+  const up = h > w, db = v > 0.000001 ? 20 * Math.log10(v) : -120, f = Math.max(0, Math.min(1, (db + 48) / 54)), t = performance.now();
+  const q = mixM[key] || (mixM[key] = { pk: 0, db: -120, at: 0, clip: false });
+  if (f >= q.pk) { q.pk = f; q.db = db; q.at = t; } else if (t - q.at > 1500) { q.pk = Math.max(f, q.pk - 0.012); q.db = q.pk * 54 - 48; }
+  if (v > 1) q.clip = true;
+  const mx = x, my = up ? y + 4 : y, mw = up ? w : w - 5, mh = up ? h - 4 : h;
+  meter(mx, my, mw, mh, f);
+  if (q.pk > 0.02) { const c = q.pk > 0.889 ? REC : INK; if (up) rect(mx + 1, my + mh - 2 - Math.round(q.pk * (mh - 3)), mw - 2, 1, c); else rect(mx + 1 + Math.round(q.pk * (mw - 3)), my + 1, 1, mh - 2, c); }
+  const ov = hit(x, y, w, h, { tip: name + (q.db > -47 ? " has peaked at " + (q.db > 0 ? "+" : "") + q.db.toFixed(1) + " dB" : " is silent") + (q.clip ? ". IT HAS BEEN OVER 0 DB: turn it down. Click to clear the warning" : ". The light at its end goes red if it passes 0 dB"),
+    click: () => { q.clip = false; q.pk = 0; q.db = -120; } });
+  if (up) rect(x, y, w, 3, q.clip ? REC : ov ? GREY : OFF); else rect(x + w - 4, y, 4, h, q.clip ? REC : ov ? GREY : OFF);
+}
 // the dithers: one dot of the 640 x 400 screen each, anchored to the screen so neighbours line up
 const DITH = { d12: [4, 2, [[0, 0]]], d25: [2, 2, [[0, 0]]], d50: [2, 2, [[0, 0], [1, 1]]], d75: [2, 2, [[0, 0], [1, 1], [1, 0]]], hl: [1, 2, [[0, 0]]], vl: [2, 1, [[0, 0]]] };
 const TINT = { d12: 0.1, d25: 0.2, d50: 0.42, d75: 0.66 };
@@ -1261,7 +1277,7 @@ function drawSession() {
     rect(x, MIXY, CW, 1, LINE);
     if (tall) {                                         // room for a meter that stands up and a fader beside it
       const m = Math.round(Math.min(1, T.meter * 1.4) * (fh - 2)), lv = Math.round(T.level * 100), fx0 = x + 16;
-      meter(x + 4, fy, 8, fh, T.meter * 1.4);
+      mixMeter(x + 4, fy, 8, fh, t, T.meter, name);
       const overF = hit(fx0, fy, 20, fh, { tip: "Level of " + name + " " + lv + ". Drag up or down", start: () => T.level,
         drag: (d, v0) => send("w_set", t, 3, 0, Math.max(0, Math.min(1, v0 - d.dy / (fh - 4)))) });
       rect(fx0 + 8, fy, 3, fh, WELL);                    // a fader: a light cap in a dark slot
@@ -1284,7 +1300,7 @@ function drawSession() {
         if (fy + 39 <= fy + fh) text(rx, fy + 32, (db + (rw >= 46 ? " DB" : "")).slice(0, Math.floor(rw / 6)), DIM);
       } else text(fx0 + 22, fy + fh - 7, lv);
     } else {
-      meter(x + 3, MIXY + 5, CW - 7, 7, T.meter * 1.4);
+      mixMeter(x + 3, MIXY + 5, CW - 7, 7, t, T.meter, name);
     }
     const nb = 3, bq = Math.min(18, Math.floor((CW - 6 - (nb - 1) * 2) / nb)), bx2 = (i) => x + 3 + i * (bq + 2), armed = t === sel.t, recOn = (S.state[8] & 2) > 0;
     button(bx2(0), by, bq, 13, String(t + 1), !T.mute, { tip: name + (T.mute ? " is muted. Click to unmute" : " is on. Click to mute"), click: () => send("w_mute", t, T.mute ? 0 : 1) }, c);
@@ -1329,14 +1345,14 @@ function drawSession() {
   rect(x, MIXY, W - x, 1, LINE);
   if (tall) {
     const s = S.state, m = Math.round(Math.min(1, s[5] * 1.4) * (fh - 2)), vol = Math.round(s[7] * 100), fx0 = x + 16;
-    meter(x + 4, fy, 8, fh, s[5] * 1.4);
+    mixMeter(x + 4, fy, 8, fh, "m", s[5], "The master");
     const overF = hit(fx0, fy, 20, fh, { tip: "Volume " + vol + ". Drag up or down", start: () => s[7], drag: (d, v0) => send("w_master", Math.max(0, Math.min(1, v0 - d.dy / (fh - 4)))) });
     rect(fx0 + 8, fy, 3, fh, WELL);
     fillr(fx0 + 3, fy + fh - 5 - Math.round(s[7] * (fh - 5)), 13, 5, overF ? PAL[sel.t] : INK);
     text(fx0 + 22, fy + fh - 7, vol);
   } else {
     const vol = Math.round(S.state[7] * 100) + "", mw = W - x - 6 - 28;      // a short mixer: the output's meter, and its volume as a number
-    meter(x + 3, MIXY + 5, mw, 7, S.state[5] * 1.4);
+    mixMeter(x + 3, MIXY + 5, mw, 7, "m", S.state[5], "The master");
     button(W - 28, MIXY + 3, 25, 11, vol, false, { tip: "Volume " + vol + ". Drag up or down", start: () => S.state[7], drag: (d, v0) => send("w_master", Math.max(0, Math.min(1, v0 - d.dy / 100))) });
   }
   // the line between the clips and the mixer is a handle

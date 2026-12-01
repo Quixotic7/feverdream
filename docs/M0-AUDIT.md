@@ -3553,3 +3553,28 @@ The owner asked for a way to bake a generative sequencer out to steps: TUMBLE, s
   (20 notes), shown by the step views as bar 1 of 2.
 - `make check`: 391 ok, the recordings unchanged (TUMBLE's scene among them).
 - **Not checked: TUMBLE baked from the page by hand; on the Move, where its cost is not known; by ear.**
+
+## 53. An Info box, and meters that hold their peak (1 December 2026)
+
+Two things the owner asked for while trying the page.
+
+- **The Info box**, as Live's Info View (`drawInfo`, `web/js/main.js`). A `?` at the left of the status line
+  opens and shuts a frame at the lower left, under the browser and as tall as the devices. It says in full
+  what the thing under the pointer is and does: the same words the status line has always had room for one
+  line of. A device's own explanation is its `help`, shown there while the pointer is on the device and on
+  nothing of its own, and is no longer written on the device: the STEP and LANES panels, the Drum Rack and
+  an empty pad lost their instruction lines. It is open the first time; the choice is kept in the browser.
+- **The mixer's meters** (`mixMeter`). In decibels now, from 48 under full level to 6 over. The highest
+  reading is held as a line for a second and a half and then falls. A light at the meter's end goes red when
+  the level has been over 0 dB and stays red until the meter is clicked; the tip gives the peak in decibels.
+  The master's meter read the sound after the soft ceiling, which never lets more than full level through, so
+  it could not have shown an over: it reads what arrives at the ceiling now (`core/dsp.c`). The sound is
+  unchanged.
+
+**Tradeoff.** A track's over is read by the page from the meter it is sent, which falls slowly (half in about
+130 ms): an over shorter than the gap between two readings can be missed. The engine keeps no count of overs.
+
+**Checked**: in a browser, a page of my own, silent: the Info box with a step's words and with the LANES
+device's help; the meters with the demo's first scene playing, a held peak above the level. `make golden`,
+`make audio-test`, `make web-test`: unchanged, passing. **Not checked: a level over 0 dB lighting the light
+(nothing in the demo is that loud), the short mixer's sideways meter, by the owner's eye.**

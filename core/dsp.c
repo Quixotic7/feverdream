@@ -874,13 +874,15 @@ void d_render(float *l, float *r, int n)
                 a += c, b += c;
                 g_click--;
             }
+            /* the master's meter reads what arrives at the way out, so that more than the ceiling lets through is seen
+             * as that: over 1 is over 0 dB, and is being bent or cut (docs/M0-AUDIT.md 53) */
+            if (fabsf(a) > pk) pk = fabsf(a);
+            if (fabsf(b) > pk) pk = fabsf(b);
             /* the way out: a soft ceiling. The limiter the design asks for is still to do */
             a = a > 1 ? 1 : a < -1 ? -1 : a;
             b = b > 1 ? 1 : b < -1 ? -1 : b;
             a = 1.5f * a - 0.5f * a * a * a;
             b = 1.5f * b - 0.5f * b * b * b;
-            if (fabsf(a) > pk) pk = fabsf(a);
-            if (fabsf(b) > pk) pk = fabsf(b);
             l[i] = a, r[i] = b;
         }
         g_meter[FD_NT] = pk > g_meter[FD_NT] ? pk : g_meter[FD_NT] * 0.985f;
