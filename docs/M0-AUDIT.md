@@ -3350,3 +3350,57 @@ later, bright again at its next; Setup and Session Mode back on the palette, and
 The simulator has `rgb` beside `led`. `make check`: 376 ok, the recordings unchanged. The Move's package builds.
 **Not checked: on the unit.** Whether a third reads as dim enough there, and whether six packets a pad keeps up
 when a busy kit lights many at once, are for the unit to say.
+
+## 49. From the owner's hands, second round: what is chosen, in step; and four smaller things (1 December 2026)
+
+Five things the owner found with the unit and the page side by side.
+
+**1. What is chosen was each side's own.** A pad chosen in the page was chosen on the Move, but not the other
+way; a track or a device chosen on one was not chosen on the other. The owner: "Select a track or device in the
+DAW, it should update and be selected on my Move. Select a device or track on the Move, it should be selected
+in the DAW."
+
+- **The choice is the project's now**, as a kit's chosen pad and a track's chosen clip already were: the chosen
+  track (`trk` in the project's file) and each track's chosen device (`dev`: 0 the sequencer, 1 the sound, 2 to
+  5 the effect in that place, 6 MIX). Two commands set them, `TRACK_CHOOSE` and `DEVICE_CHOOSE`. So a choice
+  reaches every client as any change does, and is there when the project is opened again.
+- **Whichever side moved since the two last agreed wins.** The Move's controls and the page each remember what
+  was last agreed. A move of their own is sent; another's is taken up. The Move's commands are applied at once,
+  so it cannot mistake its own for another's. A page's take a moment to come back in its copy of the project,
+  and until one has (or a second and a half have passed) the page does not take the old value for somebody
+  else's choice. Without that a page chose a track and sprang back: found with two pages on one engine.
+- **On the unit** a track chosen elsewhere is shown and said as its own track button would; a device chosen
+  elsewhere brings the belt up on that box and says it. The `+` on the belt is the unit's alone. A device in a
+  place that holds no effect is left unchosen.
+- **In the page** a kit's rack, its pad's device and the pad's routing are all "the sound" to the Move. The
+  returns' and the master's devices are the page's own view.
+- **A fault found on the way.** The two commands were written above the last line of `core/cmd.def`, and the
+  count of commands is one more than the last line's number. They were past the count, so the list of commands
+  a host gives a page left them out and no page could send them. They are the last lines now.
+
+**2. A kit's chosen pad did not flash when it sounded** (section 48 kept it white, as RemoteFM1's kit does). It
+is white at rest and its track's colour, bright, for the 150 milliseconds after it is struck.
+
+**3. An envelope's card showed an envelope the sound did not have.** A knob of an envelope shows the whole
+envelope with its own part drawn heavy; the other three parts were a fixed shape. They are the device's own
+values now, read from the same device (`env_said`, `core/ui.c`): the filter's four or the amplifier's four.
+
+**4. Session Mode on the Move lit slots that hold nothing.** Opening a project marks each track's chosen clip
+as in use, and the Move lit every slot in use; the page shows a clip only where there is something in it. The
+Move asks the page's question now (`c_clip_has`): notes, locks, a polygon's notes or a sound. An empty slot is
+dark, cannot be copied or deleted, and pressed it is chosen and its track stops.
+
+**5. Its name in Schwung's list of tools** is `Fever Dream`.
+
+**Checked on the desk**
+
+- `tests/chosen.txt`, 22 expectations, with the simulator acting as a page beside the unit (`page track`,
+  `page device`, `page pad`): the unit's track, wheel and pad are sent; a page's track (and one in the other
+  bank), device and pad are taken up; an effect's place with no effect is left; the `+` sends nothing.
+- **Two pages of my own on the desk host**, in a browser: a track chosen in one was chosen in the other, with
+  its devices shown; a third client's choice of a device, of a track and of a kit's pad was taken up by a page.
+- `tests/kitpads.txt` has the chosen pad's flash. An envelope's card was drawn with two different envelopes
+  set and differs as they do.
+- `make check`: 377 ok, the recordings unchanged. `make cmd-test` sends both new commands. The Move's package
+  builds. `web/move-check.mjs` gains a check, its 62nd.
+- **Not checked: on the unit, and by the owner's eye.**

@@ -69,6 +69,8 @@ static void session(void)
     C(FC_TRACK_MUTE, 3, -1, 1, 0, 0, 0);
     C(FC_TRACK_SOLO, 5, -1, 1, 0, 0, 0);
     C(FC_PAD_SELECT, 0, -1, 6, 0, 0, 0);
+    C(FC_TRACK_CHOOSE, -1, -1, 3, 0, 0, 0);             /* what is chosen: a track, and a device of a track (docs/M0-AUDIT.md 49) */
+    C(FC_DEVICE_CHOOSE, 3, -1, 6, 0, 0, 0);
     cmd(FC_PARAM_SET, 0, -1, DV_SOUND, 9, SM_TUNE, -1, 0, 0.71f, 0, 0, 0);     /* a named pad, not the chosen one */
     cmd(FC_PARAM_SET, 1, 0, DV_SOUND, -1, SY_RES, 7, 0, 0.83f, 0, 0, 0);       /* a lock: clip and step said in the command */
     cmd(FC_PARAM_SET, 1, 0, DV_SOUND, -1, SY_CUT, 7, 0, 0.33f, 0, 0, 0);

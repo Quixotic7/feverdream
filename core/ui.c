@@ -159,6 +159,25 @@ static float picto_live(const fd_target *g, int i, float v)   /* as the sound is
                ? par_norm(g->p, d_live(g->track, g->p->id)) : v;
 }
 
+/* An envelope's icon shows all four parts. The knob's own part is its value; the other three are read here from the
+ * same device: the values whose pictures are the same envelope's (the filter's four, or the amplifier's four) */
+static void env_said(const fd_target *g)
+{
+    const int base = g->p->picto >= PIC_FA && g->p->picto <= PIC_FR ? PIC_FA : g->p->picto >= PIC_AA && g->p->picto <= PIC_AR ? PIC_AA : -1;
+    int i;
+    fd_icon_env(-1, 0);
+    if (base < 0)
+        return;
+    for (i = 0; i < g->d->npar; i++) {
+        const fd_param *q = &g->d->par[i];
+        if (q->picto >= base && q->picto < base + 4 && q != g->p) {
+            fd_target o = *g;
+            o.p = q;
+            fd_icon_env(q->picto - base, par_norm(q, c_target_get(&o)));
+        }
+    }
+}
+
 /* the page's eight icons, two rows of four as the knobs lie, each 30 wide and rh high, the first row at y0 */
 static void icons8(gfx *s, int y0, int rh)
 {
@@ -171,8 +190,10 @@ static void icons8(gfx *s, int y0, int rh)
             continue;
         raw = c_target_get(&g);
         v = par_norm(g.p, raw);
+        env_said(&g);
         fd_icon(s, g.p->picto, (i % 4) * 32 + 1, y0 + (i / 4) * (rh + 2), 30, rh, picto_live(&g, i, v), raw, ph,
                 g.track);
+        fd_icon_env(-1, 0);
     }
 }
 
@@ -532,7 +553,9 @@ static int draw_enc(gfx *s)
     par_text(g.p, v, num, unit, sp);
     snprintf(lab, sizeof lab, "%s", g.p->label);        /* NAME: 2x, 10 characters */
     g_text(s, 1, 1, lab, 1, 2);
+    env_said(&g);
     fd_icon_big(s, g.p->picto, par_norm(g.p, v), v, anim_ph(), g.track);   /* ICON: the page's, each dot doubled */
+    fd_icon_env(-1, 0);
     snprintf(val, sizeof val, "%s%s%s", num, unit[0] ? " " : "", unit);     /* VALUE: 10 characters with its unit */
     if (g_textw(val, 2) > 124)
         snprintf(val, sizeof val, "%s%s", num, unit);
@@ -718,7 +741,7 @@ static void draw_clips(gfx *s)
     for (r = 0; r < 4; r++)
         for (c = 0; c < FD_NT; c++) {
             const int sc = C.scene_top + r, x = c * 16 + 1, y = 4 + r * 15;
-            const int playing = Q.playing && Q.tr[c].clip == sc && P.t[c].clip[sc].used, queued = Q.tr[c].queued == sc;
+            const int playing = Q.playing && Q.tr[c].clip == sc && c_clip_has(c, sc), queued = Q.tr[c].queued == sc;
             const int stopping = playing && Q.tr[c].queued == -2;
             if (sc >= FD_NC)
                 continue;
@@ -730,7 +753,7 @@ static void draw_clips(gfx *s)
             } else if (queued && !bl) {
                 g_rect(s, x, y, 14, 13, 1);
                 g_rect(s, x + 2, y + 2, 10, 9, 1);
-            } else if (P.t[c].clip[sc].used || queued || playing)
+            } else if (c_clip_has(c, sc) || queued || playing)
                 g_rect(s, x, y, 14, 13, 1);
             else
                 g_fill(s, x + 6, y + 5, 2, 2, 1);
@@ -794,7 +817,7 @@ static void draw_session(gfx *s)
     for (i = 0; i < FD_NC; i++) {                       /* the sixteen scenes; the four on the pads underlined */
         int any = 0;
         for (t = 0; t < FD_NT; t++)
-            any |= P.t[t].clip[i].used;
+            any |= c_clip_has(t, i);
         if (c_scene_playing(i)) g_fill(s, i * 8 + 1, 52, 5, 5, 1);
         else if (any) g_rect(s, i * 8 + 1, 52, 5, 5, 1);
         else g_set(s, i * 8 + 3, 54, 1);

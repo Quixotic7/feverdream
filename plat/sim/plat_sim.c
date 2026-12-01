@@ -171,6 +171,11 @@ int main(int argc, char **argv)
                 printf("FAIL line %d: led %s %s is %d, expected %s\n", ln, a, b, fd_led(!strcmp(a, "cc"), atoi(b)), c);
                 fails++;
             }
+        } else if (!strcmp(cmd, "page")) {              /* what a page beside the unit would do: page track N | page device T CODE | page pad T N (all from 1, CODE from 0) */
+            if (!strcmp(a, "track")) fd_test_cmd(73, -1, -1, atoi(b) - 1, 0);
+            else if (!strcmp(a, "device")) fd_test_cmd(74, atoi(b) - 1, -1, atoi(c), 0);
+            else if (!strcmp(a, "pad")) fd_test_cmd(35, atoi(b) - 1, -1, atoi(c) - 1, 0);
+            run(40);
         } else if (!strcmp(cmd, "rgb")) {               /* a light given an exact colour: rgb note 68 RRGGBB (in sixteens) */
             const int want = 0x1000000 | (int)strtol(c, 0, 16);
             fd_frame(screen, now);

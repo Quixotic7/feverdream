@@ -48,11 +48,24 @@ static void lp(gfx *s, int x, int y, int w, int h, float corner, float peak, int
 }
 
 /* an envelope, the part this knob sets three dots thick; a filter's shaded under its line, an amp's bare */
+/* An envelope's picture is of the whole envelope, with the part the knob turns drawn heavy. The other parts are the
+ * device's own values, when whoever draws has said them (fd_icon_env): before, they were a fixed shape, and the card
+ * showed an envelope the sound did not have. A part nobody has said keeps the fixed shape (a sampler has no sustain) */
+static float g_env[4];
+static unsigned char g_env_on[4];
+void fd_icon_env(int part, float v)
+{
+    if (part < 0) memset(g_env_on, 0, sizeof g_env_on);
+    else if (part < 4) g_env[part] = clampf01(v), g_env_on[part] = 1;
+}
 static void adsr(gfx *s, int x, int y, int w, int h, int part, float v, int filt)
 {
     float val[4] = { 0.25f, 0.4f, 0.55f, 0.4f };
     float px[5], py[5], seg = (float)(w - 4) / 4.0f;
     int i, j, k;
+    for (k = 0; k < 4; k++)
+        if (g_env_on[k])
+            val[k] = g_env[k];
     val[part] = v;
     px[0] = (float)x, py[0] = (float)(y + h - 1);
     px[1] = (float)x + 1 + val[0] * seg, py[1] = (float)y;

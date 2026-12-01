@@ -633,6 +633,19 @@ int fd_frame(uint8_t packed[1024], uint32_t now_ms)
 }
 
 void fd_test_speech(int mode) { P.speech = (uint8_t)mode; }
+/* for the checks: a command as another client would give it (a page beside the unit) */
+int fd_test_cmd(int op, int t, int c, int a, int b)
+{
+    fd_cmd k;
+    fd_reply r;
+    int ok;
+    memset(&k, 0, sizeof k);
+    k.op = (uint16_t)op, k.t = (int16_t)t, k.c = (int16_t)c, k.dv = -1, k.pad = -1, k.a = a, k.b = b;
+    pthread_mutex_lock(&g_mu);
+    ok = fd_cmd_apply(&k, 0, 0, &r);
+    pthread_mutex_unlock(&g_mu);
+    return ok;
+}
 
 int fd_say_take(char *out, int cap) { return say_take(out, cap); }
 int fd_speech_open(void) { return say_open(); }

@@ -18,6 +18,9 @@ fd_ctl C;
 static fd_track *T(void) { return &P.t[C.trk]; }
 fd_clip *c_clip(void) { return &T()->clip[T()->clip_sel]; }
 int c_shift(void) { return C.shift.down || C.shift_latch || C.toggle.down; }
+/* Does that slot hold a clip? One with something in it: notes, locks, a polygon's notes or a sound. A slot only marked
+ * as in use (it was chosen once, or emptied) is an empty slot, as the page shows it (docs/M0-AUDIT.md 49) */
+int c_clip_has(int t, int c) { return P.t[t].clip[c].used && !m_clip_empty(&P.t[t].clip[c]); }
 int c_loop_mode(void) { return C.mode == MODE_NOTE && (C.loop_latch || (C.loop.down && !Q.fill)); }
 const char *const SP_NAME[SP_N] = { "CLIP", "TRACK", "LEVEL", "PAN", "SEND A", "SEND B", "RETURN A", "RETURN B", "MASTER" };
 static const char *const RET_NAME[3] = { "DELAY", "REVERB", "CHORUS" };
@@ -198,6 +201,51 @@ static void chain_fix(void)
 
 static int clampi(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
 static float clampf(float v, float lo, float hi) { return v < lo ? lo : v > hi ? hi : v; }
+
+/* ------------------------------------------------------------------ what is chosen, in step with every client */
+/* The chosen track and each track's chosen device are the project's (docs/M0-AUDIT.md 49): a page shows what the unit
+ * has chosen and the unit what a page has. Whichever side moved since the two last agreed wins: the unit's own move
+ * is sent as a command; another's is taken up here. The + on the belt is the unit's alone and is not sent. */
+static int dev_code(int dv) { return dv == DV_SEQ ? 0 : dv == DV_SOUND ? 1 : DV_INS_SLOT(dv) >= 0 ? 2 + DV_INS_SLOT(dv) : dv == DV_MIX ? 6 : -1; }
+static int code_dev(int t, int code)
+{
+    return code == 0 ? DV_SEQ : code == 1 ? DV_SOUND : code >= 2 && code <= 5 ? (code - 2 < m_insert_n(&P.t[t]) ? DV_OF_SLOT(code - 2) : -1) : code == 6 ? DV_MIX : -1;
+}
+static void track_select(int t);
+static int cmd(int op, int t, int c, int a, int b, int d, float v);
+static void sel_sync(void)
+{
+    int t, code;
+    if (!C.syn_on) {                                    /* at the start the project's choice stands */
+        C.syn_on = 1, C.syn_trk = C.trk;
+        for (t = 0; t < FD_NT; t++)
+            C.syn_dev[t] = dev_code(C.dev[t]);
+    }
+    if (C.trk != C.syn_trk) {
+        cmd(FC_TRACK_CHOOSE, -1, -1, C.trk, 0, 0, 0);
+        C.syn_trk = C.trk;
+    } else if (P.trk != C.syn_trk && P.trk < FD_NT) {
+        C.syn_trk = P.trk;
+        if (!C.sampling && !C.ov)                       /* (a layer that has the surface is left where it is; it follows when it is left) */
+            track_select(P.trk);
+        else
+            C.trk = P.trk, C.bank = C.trk / 4;
+    }
+    t = C.trk, code = dev_code(C.dev[t]);
+    if (code >= 0 && code != C.syn_dev[t]) {
+        cmd(FC_DEVICE_CHOOSE, t, -1, code, 0, 0, 0);
+        C.syn_dev[t] = code;
+    } else if (P.t[t].dev_sel != C.syn_dev[t]) {
+        const int dv = code_dev(t, P.t[t].dev_sel);
+        C.syn_dev[t] = P.t[t].dev_sel;
+        if (dv >= 0 && dv != C.dev[t]) {
+            C.dev[t] = dv;
+            if (C.mode == MODE_NOTE && !C.indev[t] && !C.ov && !C.sampling)
+                C.belt_until = C.now + 900u, C.belt_off = 0;   /* the belt comes up on the box now chosen, and it is said */
+            say("%s", c_dev(t)->say);
+        }
+    }
+}
 
 /* ------------------------------------------------------------------ what takes the screen for a second */
 static void toast(const char *a, const char *b)
@@ -973,6 +1021,7 @@ void c_proj_done(int what, int ok, const char *text)
         for (t = 0; t < FD_NT; t++)
             C.dev[t] = DV_SOUND;
         C.scene_top = 0;
+        C.syn_on = 0, C.trk = 0, C.bank = 0;             /* (the project opened says what is chosen in it) */
     }
     proj_show(text, b, sizeof b);
     msg(DONE[what % 5], b);
@@ -1421,7 +1470,6 @@ int c_shift_live(int i) { return SHIFT_LIVE[i] && !(i == 8 && T()->type == TY_KI
 
 static void shift_step(int i)
 {
-    const fd_track *t = T();
     const fd_clip *c = c_clip();
     int k;
     if (!c_shift_live(i))
@@ -1462,7 +1510,7 @@ static void shift_step(int i)
         break;
     case 13:
         for (k = 0; k < FD_NC; k++)
-            if (!t->clip[k].used)
+            if (!c_clip_has(C.trk, k))
                 break;
         if (k == FD_NC) {
             msg("NO EMPTY", "CLIP");
@@ -1568,7 +1616,7 @@ static void scene_launch(int sc)
 {
     int t, any = 0;
     for (t = 0; t < FD_NT; t++) {
-        const int used = P.t[t].clip[sc].used;
+        const int used = c_clip_has(t, sc);
         any |= used;
         cmd(FC_LAUNCH, t, used ? sc : -1, 2, 0, 0, 0);  /* a clip launched is the track's chosen one */
     }
@@ -1578,10 +1626,9 @@ static void scene_launch(int sc)
 static void session_pad(int pad, int vel)
 {
     const int t = pad % 8, sc = C.scene_top + 3 - pad / 8;
-    const fd_clip *c = &P.t[t].clip[sc];
     (void)vel;
     if (C.copy.down) {
-        if (c->used) {
+        if (c_clip_has(t, sc)) {
             C.ccb_has = 1, C.ccb_t = t, C.ccb_c = sc;
             say("Clip copied");
         } else if (C.ccb_has) {
@@ -1592,7 +1639,7 @@ static void session_pad(int pad, int vel)
         return;
     }
     if (C.del.down) {
-        if (c->used) {
+        if (c_clip_has(t, sc)) {
             if (Q.tr[t].clip == sc)
                 cmd(FC_LAUNCH, t, -1, 3, 0, 0, 0);
             keep("DELETE CLIP");
@@ -1607,7 +1654,7 @@ static void session_pad(int pad, int vel)
         say("Track %d clip %d selected", t + 1, sc + 1);
         return;
     }
-    if (!c->used) {                                     /* an empty slot: selected, and the track stops */
+    if (!c_clip_has(t, sc)) {                           /* an empty slot: selected, and the track stops */
         cmd(FC_LAUNCH, t, sc, 4, 0, 0, 0);
         cmd(FC_LAUNCH, t, -1, 2, 0, 0, 0);
         say("Track %d stops", t + 1);
@@ -2450,7 +2497,7 @@ static void on_cc(int cc, int v)
             say("Retrigger");
         } else {
             /* Note Mode: the track in hand is heard, even if its clip was stopped in Session Mode */
-            if (!Q.playing && C.mode == MODE_NOTE && Q.tr[C.trk].clip < 0 && c_clip()->used)
+            if (!Q.playing && C.mode == MODE_NOTE && Q.tr[C.trk].clip < 0 && c_clip_has(C.trk, T()->clip_sel))
                 cmd(FC_LAUNCH, C.trk, T()->clip_sel, 2, 0, 0, 0);
             cmd(FC_PLAY, -1, -1, !Q.playing, 0, 0, 0);
             say(Q.playing ? "Playing" : "Stopped");
@@ -2637,6 +2684,7 @@ void c_tick(uint32_t now)
     C.now = now;
     g_keep = 0;
     chain_fix();
+    sel_sync();
     rec_watch();
     if (C.sampling && T()->type != TY_AUDIO)            /* the track chosen now is no audio track, or a page made this one something else */
         sampling_leave();

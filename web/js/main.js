@@ -188,7 +188,7 @@ function button(x, y, w, h, label, on, o, c = INK) {
   return over;
 }
 // commands that change nothing worth keeping: playing, choosing, listening
-const QUIET = new Set(["w_play", "w_pad", "w_padsel", "w_launch", "w_scene", "w_stopall", "w_arrseek", "w_arrmode", "w_mark", "w_lockstep", "w_rec", "w_audiorec", "w_midiin"]);
+const QUIET = new Set(["w_play", "w_pad", "w_padsel", "w_launch", "w_scene", "w_stopall", "w_arrseek", "w_arrmode", "w_mark", "w_lockstep", "w_rec", "w_audiorec", "w_midiin", "w_tracksel", "w_devsel"]);
 // Where the engine is. A page served by an engine's own host (the Move, or a headless one on a desk) controls that
 // engine over a socket; a page served as plain files runs the engine itself, in this browser. ?local forces the latter.
 let engine = null, link = "";                           // { host: "move" | "desk" } once the server has said so; "up" or "lost"
@@ -211,12 +211,51 @@ const send = (f, ...a) => {
 };
 function select(t, c) {
   const kit = S && tr(t).type === 2;
-  if (t !== sel.t || !S) lastPitch = kit ? 36 : 48;      // the note a new step gets: the first pad, or C3
+  if (t !== sel.t || !S) lastPitch = kit ? 36 + (model && model.tracks[t] ? model.tracks[t].pad | 0 : 0) : 48;      // the note a new step gets: the kit's chosen pad, or C3
   if (t !== sel.t || c !== sel.c) { lockStep = -1; send("w_lockstep", c, -1); }
   showMaster = false;
   if (t !== sel.t) seldev = "";
   sel = { t, c };
   node && node.port.postMessage({ sel });
+}
+// ---------------------------------------------------------------- what is chosen, in step with everyone else
+// The chosen track, each track's chosen device and a kit's chosen pad are the project's (docs/M0-AUDIT.md 49): choose
+// one here and the Move's own controls and any other page show it; choose one there and this page does. Whichever
+// side moved since the two last agreed wins. This page's own move is sent; another's is taken up. A project that has
+// just arrived says what is chosen in it. The returns' and the master's devices are this page's own view.
+let syn = null;
+const devCode = (key) => key === "seq" ? 0 : key === "sound" || key === "rack" || key === "strip" ? 1 : key.startsWith("ins") ? 2 + +key.slice(3) : key === "mix" ? 6 : -1;
+function devKey(t, code) {
+  const T = model.tracks[t];
+  if (code === 0) return T.type === 3 ? "" : "seq";
+  if (code === 1) return T.type === 2 && (seldev === "rack" || seldev === "strip") ? seldev : "sound";
+  if (code >= 2 && code <= 5) return T.devices.some((d) => d.role === "ins" && d.at === code - 2) ? "ins" + (code - 2) : "";
+  return code === 6 ? "mix" : "";
+}
+function selSync() {
+  if (!model || !S) return;
+  if (!syn || syn.of !== model) syn = { of: model, t: sel.t, tw: 0, dev: {}, dw: {}, pad: {}, pw: {} };
+  // A choice made here is sent, and takes a moment to come back in the page's copy of the project. Until it has (or a
+  // second and a half have gone by), what the copy says is the old choice, not somebody else's new one: it is not taken up
+  const at = performance.now(), mine = (until) => at < until;
+  const mt = model.trk | 0;
+  if (sel.t !== syn.t) { send("w_tracksel", sel.t); syn.t = sel.t; syn.tw = at + 1500; }
+  else if (mt === syn.t) syn.tw = 0;
+  else if (!mine(syn.tw) && mt < model.tracks.length) { syn.t = mt; select(mt, tr(mt).clip >= 0 ? tr(mt).clip : model.tracks[mt].clip | 0); }
+  const t = sel.t, T = model.tracks[t];
+  if (!showMaster) {
+    const md = T.dev === undefined ? 1 : T.dev | 0, code = devCode(seldev);
+    if (code >= 0 && code !== syn.dev[t]) { send("w_devsel", t, code); syn.dev[t] = code; syn.dw[t] = at + 1500; }
+    else if (md === syn.dev[t]) syn.dw[t] = 0;
+    else if (!mine(syn.dw[t] || 0)) { syn.dev[t] = md; const key = devKey(t, md); if (key && devCode(seldev) !== md) seldev = key; }
+  }
+  if (T.type === 2) {
+    const mp = T.pad | 0, lp = curPad();
+    if (syn.pad[t] === undefined) { syn.pad[t] = mp; if (lp !== mp) lastPitch = 36 + mp; }
+    else if (lp !== syn.pad[t]) { send("w_padsel", t, lp); syn.pad[t] = lp; syn.pw[t] = at + 1500; }
+    else if (mp === syn.pad[t]) syn.pw[t] = 0;
+    else if (!mine(syn.pw[t] || 0)) { syn.pad[t] = mp; lastPitch = 36 + mp; }
+  }
 }
 // ---------------------------------------------------------------- devices, from the page's own copy of the project
 const curPad = () => Math.max(0, Math.min(15, lastPitch - 36));         // the kit pad the page has chosen
@@ -384,10 +423,11 @@ async function run() {
       S = Object.assign(e.data, derive(model, sel.t, sel.c, e.data.lanes));      // the chosen clip, the session and the arrangement: from the page's own copy
       S.state = stateOf(e.data.state, model, CAT);
       S.seq = Uint8Array.from(model.tracks, (k) => { const d = find(k.devices, "seq"), y = d && CAT.byType.get(d.type); return y ? y.kind : 0; });     // which sequencer plays each track: the project's
-      if (fixPitch) { fixPitch = false; lastPitch = tr(sel.t).type === 2 ? 36 : 48; }     // a project just arrived: the note a new step gets
+      if (fixPitch) { fixPitch = false; lastPitch = tr(sel.t).type === 2 ? 36 + (model.tracks[sel.t].pad | 0) : 48; }     // a project just arrived: the note a new step gets
       if (S.cnames && !edit) { const q = S.cnames.split("\n").map((l) => l.split("|")); cnames = q.slice(0, 8); snames = q[8] || []; }
       const nm = (S.names || "").split("\n");
       if (nm.length >= 8 && !edit) names = nm.slice(0, 8);
+      selSync();                                          // what is chosen, in step with the engine's other clients and the Move's own controls
       fromModel();                                        // the devices' values, worded here from the page's copy of the project
       if (!drag) inHand.clear();
       for (const h of inHand.values()) { const m = mapOfDv(h.dv), q = m && m.get(h.id); if (q) q.v = h.v; }     // a knob being dragged stands where the hand put it

@@ -292,6 +292,7 @@ void m_track_init(fd_track *t, int idx, int type)
     int i;
     memset(t, 0, sizeof *t);
     t->type = (uint8_t)type;
+    t->dev_sel = 1;
     t->seq = type == TY_AUDIO ? SQ_AUDIO : type == TY_KIT ? SQ_LANES : SQ_STEP;     /* LANES is the same as STEP until a lane is given a length, rate or direction of its own */
     dev_defaults(dev_tumble(), t->seqp, TB_NP);         /* TUMBLE's shape, for when it is chosen */
     t->level = 0.72f, t->pan = 0.5f, t->send[0] = t->send[1] = 0;

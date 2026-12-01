@@ -40,6 +40,8 @@ export const CALLS = {
   w_mute: ["TRACK_MUTE", (t, on) => F(t, -1, on)],
   w_solo: ["TRACK_SOLO", (t, on) => F(t, -1, on)],
   w_padsel: ["PAD_SELECT", (t, pad) => F(t, -1, pad)],
+  w_tracksel: ["TRACK_CHOOSE", (t) => F(-1, -1, t)],     // the chosen track, and a track's chosen device: every client and the Move follow them
+  w_devsel: ["DEVICE_CHOOSE", (t, code) => F(t, -1, code)],
   // a value of a device, which is named by its instance id when the sender knows it. With a step chosen for
   // locking, a value of the sound or of an effect that can be locked becomes a lock on that step; a clip's own
   // values (the sequencer's speed, feel, length, direction) name the clip they mean

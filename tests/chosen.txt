@@ -1,0 +1,49 @@
+# What is chosen, in step between the unit and a page beside it (docs/M0-AUDIT.md 49): the track, a track's device and
+# a kit's pad. "page ..." is what a page would do; "changed" is what a page would be sent.
+speech 1
+changed -
+tap 42                  # the unit chooses track 2: a page is sent it
+expect trk=2
+changed project
+page track 4            # a page chooses track 4: the unit shows it, and says it
+expect trk=4
+said Track 4
+page track 7            # one in the other bank: the unit's bank follows
+expect trk=7
+expect bank=1
+page track 1
+expect trk=1
+expect bank=0
+wait 1300
+changed project         # (the page's own choices of track, sent to every client)
+cc 14 127               # the unit's wheel to SEQ: a page is sent track 1's chosen device
+expect dev=1
+changed track:1
+page device 1 6         # a page chooses track 1's MIX: the unit's wheel stands on it
+expect dev=3
+said Mix
+page device 1 1         # and its sound
+expect dev=2
+page device 1 3         # an effect in a place that has none: left where it is
+expect dev=2
+changed track:1         # (the page's own choices of device)
+cc 14 1                 # the + is the unit's alone: nothing is sent for it
+expect dev=12
+changed -
+tap 3                   # an effect put there
+tap 3
+expect fx=1
+expect dev=4
+wait 1300
+page device 1 1         # a page chooses the sound: the wheel leaves the effect
+expect dev=2
+page device 1 2         # and the effect, now that there is one
+expect dev=4
+pad 3 100               # the unit chooses pad 3: a page is sent it
+pad 3 0
+expect pad=3
+page pad 1 6            # a page chooses pad 6: the unit's chosen pad is 6, and white
+expect pad=6
+wait 400
+rgb note 77 FFFFFF
+rgb note 70 4F2206

@@ -164,8 +164,8 @@ static void write_head(FILE *f, const fd_project *p)
     int i;
     fprintf(f, "\"feverdream\":3,\"name\":");
     wstr(f, p->name);
-    fprintf(f, ",\"bpm\":%.2f,\"master\":%.4f,\"root\":%d,\"scale\":%d,\"metro\":%d,\"speech\":%d,\"loopa\":%d,\"loopn\":%d,\"nextid\":%u,\n\"devices\":[", (double)p->bpm,
-            (double)p->master, p->root, p->scale, p->metro, p->speech, p->loop_a, p->loop_n, (unsigned)p->next_id);
+    fprintf(f, ",\"bpm\":%.2f,\"master\":%.4f,\"root\":%d,\"scale\":%d,\"metro\":%d,\"speech\":%d,\"trk\":%d,\"loopa\":%d,\"loopn\":%d,\"nextid\":%u,\n\"devices\":[", (double)p->bpm,
+            (double)p->master, p->root, p->scale, p->metro, p->speech, p->trk, p->loop_a, p->loop_n, (unsigned)p->next_id);
     for (i = 0; i < n; i++) {
         fprintf(f, "%s\n", i ? "," : "");
         write_dev(f, &in[i], 0, -1);
@@ -188,7 +188,7 @@ static void write_track(FILE *f, const fd_project *p, int t)
     int i;
     fprintf(f, "\"type\":%d,\"name\":", k->type);
     wstr(f, k->name);
-    fprintf(f, ",\"layout\":%d,\"oct\":%d,\"mute\":%d,\"solo\":%d,\"pad\":%d,\"clip\":%d,\"out\":%d,\"evto\":%d,", k->layout, k->oct, k->mute, k->solo, k->pad_sel, k->clip_sel,
+    fprintf(f, ",\"layout\":%d,\"oct\":%d,\"mute\":%d,\"solo\":%d,\"pad\":%d,\"clip\":%d,\"dev\":%d,\"out\":%d,\"evto\":%d,", k->layout, k->oct, k->mute, k->solo, k->pad_sel, k->clip_sel, k->dev_sel,
             k->out_to, k->ev_to);
     if (k->mo || k->mi || k->ain)                       /* its routes to and from outside, where it has any: a file without them is as it always was */
         fprintf(f, "\"mo\":%d,\"mi\":%d,\"ain\":%d,", k->mo, k->mi, k->ain);
@@ -766,6 +766,7 @@ static int parse(fd_project *p, char *text, long sz)
     p->bpm = (float)jnum(root, "bpm", 120), p->master = (float)jnum(root, "master", 0.8);
     p->root = (uint8_t)jnum(root, "root", 0) % 12, p->scale = (uint8_t)jnum(root, "scale", 1) % FD_NSCALE;
     p->metro = (uint8_t)jnum(root, "metro", 0), p->speech = (uint8_t)jnum(root, "speech", 0) % 3;
+    p->trk = (uint8_t)jnum(root, "trk", 0) % FD_NT;
     p->loop_a = (uint16_t)jnum(root, "loopa", 0), p->loop_n = (uint16_t)jnum(root, "loopn", 0);
     for (x = jget(root, "scenes") ? jget(root, "scenes")->child : 0, i = 0; x && i < FD_NC; x = x->next, i++)
         if (x->type == 's') {
@@ -815,6 +816,7 @@ static int parse(fd_project *p, char *text, long sz)
         i = (int)jnum(tk, "mi", 0), k->mi = (uint8_t)(i >= 1 && i <= 17 && k->type != TY_AUDIO ? i : 0);
         i = (int)jnum(tk, "ain", 0), k->ain = (uint8_t)(i >= 1 && i <= 3 ? i : 0);
         k->pad_sel = (uint8_t)jnum(tk, "pad", 0) & 15, k->clip_sel = (uint8_t)jnum(tk, "clip", 0) % FD_NC;
+        k->dev_sel = (uint8_t)jnum(tk, "dev", 1) % 7;
         k->deflen = (uint16_t)jnum(tk, "deflen", FD_SUB);
         if (jarr(jget(tk, "deftrig"), v, 6) == 6)
             k->deftrig.chance = (uint8_t)v[0], k->deftrig.cond = (uint8_t)v[1], k->deftrig.ratch = (uint8_t)v[2],

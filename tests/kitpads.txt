@@ -11,9 +11,11 @@ step 5
 pad 2 100               # another pad pressed: white while it is held
 rgb note 69 FFFFFF
 pad 2 0
-rgb note 69 FFFFFF      # and it is the chosen one now
+rgb note 69 FF6E14      # let go, it is still sounding: its track's colour, bright
 wait 400
+rgb note 69 FFFFFF      # and it is the chosen one now: white at rest
 rgb note 68 4F2206      # pad 1 is not, and has stopped sounding: dim
+step 3                  # the chosen pad on step 3
 hold 1 350              # a step held: the pads on it are white
 rgb note 68 FFFFFF
 note 16 0
@@ -23,7 +25,9 @@ tap 85                  # Play: pad 1 is struck by the sequencer at once
 rgb note 68 FF6E14      # bright, in the track's colour, while it sounds
 wait 250
 rgb note 68 4F2206      # and dim again between its hits
-wait 190                # step 5 comes round
+rgb note 69 FF6E14      # step 3: the chosen pad sounds, and flashes its colour
+wait 230                # step 5 comes round
+rgb note 69 FFFFFF      # white again
 rgb note 68 FF6E14
 tap 85
 wait 300

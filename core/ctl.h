@@ -80,6 +80,7 @@ typedef struct {
     int lib_kit, lib_place;             /* the list shown: kits, or presets; and the place a preset goes to: under 0 the instrument, else the effect there */
     int lib_ask, lib_t;                 /* asked of app.c: LIB_*, for that track */
     char lib_sub[48], lib_name[24];     /* .. the folder under the data folder, and the name (a new one's: what it begins with) */
+    int syn_trk, syn_dev[FD_NT], syn_on;        /* the chosen track and each track's chosen device as last agreed with the project (sel_sync) */
     int proj_ask;                       /* asked of app.c: PROJ_* */
     char proj_name[64];                 /* .. the project's folder */
     int sure;                           /* what a second press would do: 1 + the list's item; 0 nothing */
@@ -101,6 +102,7 @@ extern fd_ctl C;
 typedef struct { int track, dv; const fd_dev *d; const fd_param *p; int trig; } fd_target;
 
 int c_shift(void);
+int c_clip_has(int t, int c);                   /* 1: that slot holds a clip with something in it */
 int c_target(int enc, fd_target *o);            /* what encoder enc does now; 0: nothing, it is dark */
 int c_held_steps(int out[16]);                  /* the steps held down, as steps of the clip */
 int c_loop_mode(void);
@@ -132,5 +134,6 @@ int c_shift_live(int i);
 /* core/icons.c: a parameter's icon in any box, and on the knob card */
 void fd_icon(gfx *s, int kind, int x, int y, int w, int h, float v, float raw, float ph, int track);
 void fd_icon_big(gfx *s, int kind, float v, float raw, float ph, int track);
+void fd_icon_env(int part, float v);            /* before an envelope's icon is drawn: one of its four parts as the device has it, 0..1; part under 0: none said */
 
 #endif

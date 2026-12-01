@@ -29,7 +29,7 @@ static uint8_t pad_led(int pad, int blink)
     if (C.mode == MODE_SESSION) {
         const int tt = col, sc = C.scene_top + 3 - r;
         const fd_play *p = &Q.tr[tt];
-        const int used = P.t[tt].clip[sc].used;
+        const int used = c_clip_has(tt, sc);
         if (C.ccb_has && C.ccb_t == tt && C.ccb_c == sc && C.copy.down)
             return blink ? C_WHITE : FD_TRACK_COL[tt];
         if (Q.playing && p->queued == sc)
@@ -78,8 +78,9 @@ static uint8_t pad_led(int pad, int blink)
 }
 
 /* A kit's pads in Note Mode, in exact colours (docs/M0-AUDIT.md 48; the rule is RemoteFM1 for Move's kit's): a pad that
- * holds a sound is its track's colour, dim; while it sounds, whatever struck it, bright; the chosen pad is white; a
- * pad held is white; a pad with no sound is dark. The right sixteen are the chosen pad at sixteen strengths: white,
+ * holds a sound is its track's colour, dim; while it sounds, whatever struck it, bright; the chosen pad is white, and
+ * flashes its track's colour as it sounds (the owner's: with no flash it could not be seen to play); a pad held is
+ * white; a pad with no sound is dark. The right sixteen are the chosen pad at sixteen strengths: white,
  * brighter the harder. 0: the pads are something else now, and the palette lights them */
 #define GLOW_MS 150u
 static int g_glow_t = -1;
@@ -113,10 +114,14 @@ static int kit_pad_rgb(int pad, uint32_t now, int rgb[3])
         return 0;
     if (col < 4) {
         const int l = r * 4 + col, empty = k->slot[l].src == SRC_SAMPLE && d_sample_frames(t, l) < 2;
-        if (C.padpitch[pad] >= 0 || l == (k->pad_sel & 15))
+        const int glow = g_glow[l] && now - g_glow[l] < GLOW_MS;
+        if (C.padpitch[pad] >= 0)
             white = 255;
-        else if (!empty)
-            f = g_glow[l] && now - g_glow[l] < GLOW_MS ? 256 : 80;
+        else if (l == (k->pad_sel & 15)) {              /* the chosen pad: white, and its track's colour for the moment it sounds */
+            if (glow) f = 256;
+            else white = 255;
+        } else if (!empty)
+            f = glow ? 256 : 80;
         if (c_held_steps(hs)) {                         /* a held step shows the pads on it in white */
             n = m_step_notes(c_clip(), hs[0], idx);
             for (i = 0; i < n; i++)
@@ -139,7 +144,7 @@ static uint8_t step_led(int i, int blink, int fast)
     if (C.mode == MODE_SESSION) {
         const int tt = i / 2;
         if (i & 1)
-            return Q.tr[tt].clip >= 0 && P.t[tt].clip[Q.tr[tt].clip].used ? C_GREY : C_OFF;
+            return Q.tr[tt].clip >= 0 && c_clip_has(tt, Q.tr[tt].clip) ? C_GREY : C_OFF;
         if (C.step[i].down)
             return C_WHITE;
         return P.t[tt].solo ? C_BLUE : tt == t ? C_WHITE : P.t[tt].mute ? FD_TRACK_DIM[tt] : FD_TRACK_COL[tt];
@@ -219,7 +224,7 @@ void leds_update(uint32_t now)
             const int sc = C.scene_top + i;
             int tt, any = 0;
             for (tt = 0; tt < FD_NT; tt++)
-                any |= P.t[tt].clip[sc].used;
+                any |= c_clip_has(tt, sc);
             v = c_scene_playing(sc) ? C_GREEN : any ? C_GREY : C_OFF;
         } else {
             const int bank = shift ? !C.bank : C.bank, tt = bank * 4 + i;     /* Shift held: the other bank's colours */

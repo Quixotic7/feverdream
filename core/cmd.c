@@ -634,6 +634,18 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         P.t[t].pad_sel = (uint8_t)(k->a & 15);
         touch_track(t);
         break;
+    case FC_TRACK_CHOOSE:
+        if (k->a < 0 || k->a >= FD_NT)
+            return refuse(r, "No such track");
+        P.trk = (uint8_t)k->a;
+        touch_project();
+        break;
+    case FC_DEVICE_CHOOSE:
+        if (k->a < 0 || k->a > 6)
+            return refuse(r, "No such device");
+        P.t[t].dev_sel = (uint8_t)k->a;
+        touch_track(t);
+        break;
     case FC_PARAM_SET: {
         fd_track *tr = &P.t[t];
         const uint8_t pad0 = tr->pad_sel, clip0 = tr->clip_sel;

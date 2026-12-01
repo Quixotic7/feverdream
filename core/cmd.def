@@ -86,3 +86,7 @@ FD_CMD(ARR_MOVE,     66, NT,  "the item that covers bar a now starts at bar b an
 
 /* ---- routes between tracks */
 FD_CMD(ROUTE,        72, N0,  "a route from port a to port b; d: 1 make it, 0 take it away. A track's ports are 4 * track + 0 notes in, 1 notes out, 2 sound in, 3 sound out; 32 is the master. A track's sound goes to one place: making a route moves it there, taking it away sends it to the master. Three ports lie outside the engine (docs/M0-AUDIT.md 31): 35 notes out as MIDI (from a track's notes out; v: the channel, 1 to 16), 36 notes in (to a track's notes in; v: the channel it listens for always, 0 for every channel; taken away, the track plays outside notes only while it is the chosen one), 37 sound in (to a track's sound in, before its effects, to be heard through them; v: 0 both sides, 1 the left, 2 the right). Refused in words when the kinds differ or it would make a loop")
+
+/* ---- what is chosen: one choice, which every client and the Move's own controls follow (docs/M0-AUDIT.md 49) */
+FD_CMD(TRACK_CHOOSE, 73, N0,  "a: the chosen track, 0 to 7")
+FD_CMD(DEVICE_CHOOSE, 74, NT, "a: the chosen device of track t: 0 its sequencer, 1 its sound, 2 to 5 the effect in that place, 6 MIX")

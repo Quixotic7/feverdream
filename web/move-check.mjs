@@ -594,6 +594,33 @@ ok("the audio thread's time on the server's jobs stays far inside a block, and n
       "track " + (t + 1) + ": the wheel to MIX, a press, its second page; knob 2 made its notes also play track " + e1 + " (the unit said its routes were " + onUnit + "), and turned back they play no other: " + evto() + "; "
       + (B.deltas - d8) + " small changes, no whole project, no late transfer");
   }
+  // ---- what is chosen, in step (docs/M0-AUDIT.md 49): the unit's track button, wheel and pad reach a page; a page's choices move the unit
+  {
+    const lb = state().lateblk, trk = () => B.model.trk | 0, dev = (k) => B.model.tracks[k].dev | 0;
+    press("cc 42 127", "cc 42 0");                      // the second track button
+    const a1 = await until(() => trk() === 1 && +state().trk === 2, 4000);
+    B.send("w_tracksel", 0);                            // a page chooses the first track: the unit shows it
+    const a2 = await until(() => +state().trk === 1, 4000);
+    B.send("w_tracksel", 5);                            // .. and one in the other bank
+    const a3 = await until(() => +state().trk === 6 && +state().bank === 1, 4000);
+    B.send("w_tracksel", 0);
+    const a4 = await until(() => +state().trk === 1 && +state().bank === 0, 4000);
+    press(...Array(8).fill("cc 14 127"));               // the unit's wheel to the first box, SEQ
+    const b1 = await until(() => dev(0) === 0, 4000);
+    B.send("w_devsel", 0, 6);                           // a page chooses MIX: the wheel stands on it
+    const b2 = await until(() => +state().dev === 3, 4000);
+    B.send("w_devsel", 0, 1);                           // and the sound
+    const b3 = await until(() => +state().dev === 2 && dev(0) === 1, 4000);
+    const p0 = +state().pad;
+    B.send("w_padsel", 0, p0 === 9 ? 3 : 8);            // a page chooses another pad of the kit: it is the unit's chosen pad
+    const c1 = await until(() => +state().pad === (p0 === 9 ? 4 : 9), 4000);
+    const padNote = 68 + Math.floor((p0 - 1) / 4) * 8 + (p0 - 1) % 4;      // (a kit's pads are the left four of each row of eight)
+    press("note " + padNote + " 100", "note " + padNote + " 0");      // the unit's own pad, as it was: a page is sent it
+    const c2 = await until(() => (B.model.tracks[0].pad | 0) === p0 - 1 && +state().pad === p0, 4000);
+    ok("the chosen track, device and pad are in step between the Move and a page, both ways", a1 && a2 && a3 && a4 && b1 && b2 && b3 && c1 && c2 && state().lateblk === lb,
+      "the unit's second track button: a page is told track 2; a page chose track 1, then 6 (the unit's bank followed), then 1; the unit's wheel to SEQ: a page is told; a page chose MIX and then the sound: the wheel stood on each; "
+      + "a page chose another pad and the unit's own pad chose the first again: " + (c1 && c2 ? "each followed the other" : "NOT FOLLOWED") + "; no late transfer");
+  }
   // ---- the words are spoken (docs/M0-AUDIT.md 34): Schwung's speech program, started by Feverdream, asked and mixed in. A silent test stays silent
   const log = sh("cat /data/UserData/schwung/feverdream-host.log"), v0 = state(), speech0 = B.model.speech | 0;
   ok("the Move starts Schwung's speech program, and it answers with the player's own settings", +v0.voice === 1 && /voice: .*schwung-tts started/.test(log) && /voice: ready: /.test(log),

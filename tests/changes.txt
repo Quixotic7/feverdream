@@ -13,9 +13,9 @@ tap 51
 changed clip:1.1
 cc 71 9                 # a knob at the chain: the sound's own value
 changed track:1
-tap 42
+tap 42                  # another track chosen: the chosen track is the project's, so that a page follows (docs/M0-AUDIT.md 49)
 wait 350
-changed -
+changed project
 step 2
 hold 2 350
 cc 72 10                # a lock on a step of track 2

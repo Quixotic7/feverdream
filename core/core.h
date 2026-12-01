@@ -203,6 +203,7 @@ typedef struct { uint16_t bar, len; uint8_t clip; } fd_arr;
 
 typedef struct {
     uint8_t type, layout, mute, solo, pad_sel, clip_sel;
+    uint8_t dev_sel;            /* its chosen device: 0 the sequencer, 1 the sound, 2..5 the effect in that place, 6 MIX */
     uint8_t engine, preset;     /* a synth track's engine (EN_*) and the preset last loaded into it */
     uint8_t ins[FD_NINS];       /* its insert effects (IN_*) */
     uint8_t off;                /* devices switched off: OFF_SEQ, OFF_SOUND, and OFF_INS << the effect's place */
@@ -238,6 +239,7 @@ typedef struct fd_project {
     char name[24];
     float bpm, master;
     uint8_t root, scale, metro, speech;
+    uint8_t trk;                /* the chosen track: the one every client and the Move's own controls show (docs/M0-AUDIT.md 49) */
     float fx[FX_NP];            /* the returns and the master, 0..1 or a choice's number */
     uint16_t loop_a, loop_n;    /* the arrangement's loop: its first bar and how many; 0 bars: no loop */
     char scene[FD_NC][12];      /* the scenes' names; empty: a scene goes by its number */
