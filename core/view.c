@@ -43,8 +43,8 @@ EXPORT float *w_state(void)
             used |= (P.t[t].clip[c].used && !m_clip_empty(&P.t[t].clip[c])) << c;
         o[0] = P.t[t].type, o[1] = Q.tr[t].clip, o[2] = Q.tr[t].queued, o[3] = (float)q_step(t), o[4] = d_meter(t),
         o[5] = (float)used, o[6] = P.t[t].mute, o[7] = P.t[t].level, o[8] = P.t[t].engine, o[9] = P.t[t].preset,
-        o[10] = P.t[t].ins[0], o[11] = P.t[t].ins[1], o[12] = P.t[t].ins[2], o[13] = P.t[t].ins[3], o[14] = P.t[t].off, o[15] = P.t[t].solo,
-        o[16] = P.t[t].pan, o[17] = P.t[t].send[0], o[18] = P.t[t].send[1], o[19] = (float)d_missing(t);       /* a bit a place: its sound is missing */
+        o[10] = P.t[t].ins[0], o[11] = P.t[t].ins[1], o[12] = P.t[t].ins[2], o[13] = P.t[t].ins[3], o[14] = P.t[t].off, o[15] = (float)(P.t[t].solo + 2 * (int)(d_missing(t) >> 16)),
+        o[16] = P.t[t].pan, o[17] = P.t[t].send[0], o[18] = P.t[t].send[1], o[19] = (float)(d_missing(t) & 0xFFFF);       /* a bit a place: its sound is missing */
     }
     return g_state;
 }
@@ -132,7 +132,7 @@ EXPORT float *w_res(void)
 EXPORT uint8_t *w_wave(int t, int c)
 {
     const int au = P.t[t].type == TY_AUDIO ? P.t[t].clip[c & (FD_NC - 1)].au : 1;
-    const int slot = P.t[t].type == TY_KIT ? P.t[t].pad_sel & 15 : P.t[t].type == TY_AUDIO ? (au ? au - 1 : 0) : 0, n = au ? d_sample_frames(t, slot) : 0;
+    const int slot = P.t[t].type == TY_KIT ? P.t[t].pad_sel & (FD_NPAD - 1) : P.t[t].type == TY_AUDIO ? (au ? au - 1 : 0) : 0, n = au ? d_sample_frames(t, slot) : 0;
     int i;
     if (!au) {
         memset(g_wave, 0, sizeof g_wave);
@@ -155,7 +155,7 @@ int w_tele(int t, int c, float load, uint8_t *out, int cap)
 {
     int at = 4;
     t = t < 0 ? 0 : t >= FD_NT ? FD_NT - 1 : t, c = c < 0 ? 0 : c >= FD_NC ? FD_NC - 1 : c;
-    if (cap < 4 + (int)sizeof(float) * (176 + FD_NINS + 1 + 12 + 12 + 2 * FD_SCOPE + 2 + FD_NBALL * 4) + 128 + 132)
+    if (cap < 4 + (int)sizeof(float) * (176 + FD_NINS + 1 + 12 + 12 + 2 * FD_SCOPE + 2 + FD_NBALL * 4) + FD_NLANE * 8 + 132)
         return 0;
     out[0] = 132, out[1] = out[2] = out[3] = 0;
 #define F(src, n) memcpy(out + at, src, sizeof(float) * (n)), at += (int)sizeof(float) * (n)
@@ -168,7 +168,7 @@ int w_tele(int t, int c, float load, uint8_t *out, int cap)
     F(w_scope(FD_NT), FD_SCOPE);
     F(w_tumble(t), 2 + FD_NBALL * 4);
 #undef F
-    memcpy(out + at, w_lanes(t, c), 128), at += 128;
+    memcpy(out + at, w_lanes(t, c), FD_NLANE * 8), at += FD_NLANE * 8;
     memcpy(out + at, w_wave(t, c), 132), at += 132;
     return at;
 }

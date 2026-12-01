@@ -49,8 +49,10 @@ int r_list(fd_project *p, int t, fd_inst *o, int max)
         n = put(o, n, max, k->id_src, r_type(DT_SAMPLER), RL_SRC, 0, !(k->off & OFF_SOUND), k->slot[0].p, SM_NP);
     else {
         n = put(o, n, max, k->id_src, r_type(DT_KIT), RL_SRC, 0, !(k->off & OFF_SOUND), 0, 0);
-        for (i = 0; i < 16; i++) {
+        for (i = 0; i < FD_NPAD; i++) {
             const int drum = k->slot[i].src == SRC_DRUM;
+            if (!m_pad_listed(k, i))
+                continue;
             n = put(o, n, max, k->slot[i].id, r_type(drum ? DT_DRUM : DT_PADSMP), RL_PAD, i, 1, drum ? k->slot[i].d : k->slot[i].p, drum ? DR_NP : SM_NP);
             n = put(o, n, max, k->slot[i].sid, r_type(DT_PADSTRIP), RL_STRIP, i, 1, k->slot[i].strip, PS_NP);      /* the pad's routing: its own, whatever it holds */
         }

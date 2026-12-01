@@ -482,7 +482,7 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         if (t < 0 || t >= FD_NT)
             return refuse(r, "No such track");
         if (ty->category == CAT_PAD || ty->type == DT_SAMPLER) {    /* a kit's pad, or a sampler: the device, its values and the sound it names */
-            const int pad = ty->type == DT_SAMPLER ? 0 : a < 0 || a > 15 ? P.t[t].pad_sel & 15 : a;
+            const int pad = ty->type == DT_SAMPLER ? 0 : a < 0 || a >= FD_NPAD ? P.t[t].pad_sel & (FD_NPAD - 1) : a;
             fd_slot *s = &P.t[t].slot[pad];
             if (ty->type == DT_SAMPLER ? P.t[t].type != TY_SAMPLER : P.t[t].type != TY_KIT)
                 return refuse(r, ty->type == DT_SAMPLER ? "A sampler's preset goes on a sampler track" : "A pad's preset goes on a kit's pad");
@@ -631,7 +631,7 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         touch_track(t);
         break;
     case FC_PAD_SELECT:
-        P.t[t].pad_sel = (uint8_t)(k->a & 15);
+        P.t[t].pad_sel = (uint8_t)(k->a & (FD_NPAD - 1));
         touch_track(t);
         break;
     case FC_TRACK_CHOOSE:
@@ -673,7 +673,7 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
             }
         }
         if (pad >= 0)                                   /* which pad it means: said, not remembered. Set before the device is looked up */
-            tr->pad_sel = (uint8_t)(pad & 15);
+            tr->pad_sel = (uint8_t)(pad & (FD_NPAD - 1));
         dev = dev_of(t, dv);
         p = dev ? dev_param(dev, k->a) : 0;
         if (!p)
@@ -792,14 +792,14 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         break;
     }
     case FC_PAD_SOURCE: {
-        fd_slot *s = &P.t[t].slot[k->a & 15];
+        fd_slot *s = &P.t[t].slot[k->a & (FD_NPAD - 1)];
         if (P.t[t].type != TY_KIT)
             return refuse(r, "Only a kit has pads to put a device on");
         if (k->b == SRC_DRUM)
             m_drum_preset(s, k->d);
         else {
             m_pad_sample(s);
-            d_sample_builtin(t, k->a & 15, k->a & 15);
+            d_sample_builtin(t, k->a & (FD_NPAD - 1), k->a & 15);
         }
         touch_track(t);
         break;
@@ -810,8 +810,10 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         if (k->a != P.t[t].type) {
             q_hush(t);
             m_track_type(&P.t[t], t, k->a);
-            for (i = 0; i < 16 && (k->a == TY_KIT || k->a == TY_SAMPLER); i++)
-                d_sample_builtin(t, i, k->a == TY_KIT ? i : 16);
+            for (i = 0; i < FD_NPAD && (k->a == TY_KIT || k->a == TY_SAMPLER); i++) {
+                if (i < 16) d_sample_builtin(t, i, k->a == TY_KIT ? i : 16);
+                else d_sample_none(t, i);
+            }
             if (k->a == TY_AUDIO)                       /* it has no notes to send anywhere, and none are sent to it */
                 P.t[t].ev_to = 0, P.t[t].mo = 0, P.t[t].mi = 0;
             for (i = 0; i < FD_NT && k->a == TY_AUDIO; i++)
@@ -824,7 +826,7 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         touch_track(t);
         break;
     case FC_PAD_BUILTIN: {
-        const int slot = P.t[t].type == TY_SAMPLER ? 0 : k->a & 15;     /* a sampler holds one sound */
+        const int slot = P.t[t].type == TY_SAMPLER ? 0 : k->a & (P.t[t].type == TY_KIT ? FD_NPAD - 1 : 15);     /* a sampler holds one sound */
         if (P.t[t].type == TY_SYNTH)
             return refuse(r, "A synth track has no pads");
         m_pad_sample(&P.t[t].slot[slot]);
@@ -833,7 +835,7 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         break;
     }
     case FC_PAD_SAMPLE: {
-        const int slot = P.t[t].type == TY_SAMPLER ? 0 : k->a & 15;
+        const int slot = P.t[t].type == TY_SAMPLER ? 0 : k->a & (P.t[t].type == TY_KIT ? FD_NPAD - 1 : 15);
         if (P.t[t].type == TY_SYNTH)
             return refuse(r, "A synth track has no pads");
         if (!g_prep || !g_prep->pcm)                    /* its memory was taken and filled before it came here */
@@ -848,7 +850,7 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
     }
 
     case FC_PAD_FILE: {
-        const int slot = P.t[t].type == TY_SAMPLER ? 0 : k->a & 15;
+        const int slot = P.t[t].type == TY_SAMPLER ? 0 : k->a & (P.t[t].type == TY_KIT ? FD_NPAD - 1 : 15);
         if (P.t[t].type == TY_SYNTH)
             return refuse(r, "A synth track has no pads");
         if (!blob || nblob < 1 || nblob >= (int)sizeof P.t[t].slot[slot].path)

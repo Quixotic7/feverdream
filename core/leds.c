@@ -117,7 +117,7 @@ static int kit_pad_rgb(int pad, uint32_t now, int rgb[3])
         const int glow = g_glow[l] && now - g_glow[l] < GLOW_MS;
         if (C.padpitch[pad] >= 0)
             white = 255;
-        else if (l == (k->pad_sel & 15)) {              /* the chosen pad: white, and its track's colour for the moment it sounds */
+        else if (l == (k->pad_sel & (FD_NPAD - 1))) {              /* the chosen pad: white, and its track's colour for the moment it sounds */
             if (glow) f = 256;
             else white = 255;
         } else if (!empty)

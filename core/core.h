@@ -147,7 +147,8 @@ typedef struct { uint8_t chance, cond, ratch, func; int8_t amt; uint8_t flags; }
 typedef struct { uint8_t step, param; uint32_t inst; float v; } fd_lock;
 /* A kit's lanes. A lane is one pad's row of a clip. Under the LANES sequencer a lane may keep its own length, rate
  * and direction, and then runs on its own playhead beside the clip's: 0 in a field means "the clip's". */
-#define FD_NLANE 16
+#define FD_NPAD 32              /* a kit's pads: two banks of sixteen (docs/M0-AUDIT.md 50). The first is notes 36 to 51, the second 52 to 67 */
+#define FD_NLANE FD_NPAD        /* a lane a pad */
 #define FD_LANE_MAX 64
 typedef struct { uint8_t len, speed, dir; } fd_lane;    /* len 1..FD_LANE_MAX; speed and dir are one more than the value */
 enum { SQ_STEP, SQ_LANES, SQ_TUMBLE, SQ_AUDIO, SQ_N };     /* SQ_AUDIO: an audio track's, which is the host itself driving LOOP; not a device */
@@ -224,7 +225,7 @@ typedef struct {
      * in from outside is let into it, before its effects: 0 not, 1 both sides, 2 the left as both, 3 the right */
     uint8_t mo, mi, ain;
     float synth[SY_NP];
-    fd_slot slot[16];
+    fd_slot slot[FD_NPAD];      /* a kit's pads; a sampler's one sound; an audio track's sixteen sounds */
     fd_trig deftrig;            /* what a new step gets */
     uint16_t deflen;
     fd_clip clip[FD_NC];
@@ -266,6 +267,8 @@ void m_engine_set(fd_track *t, int engine, int preset);
 int m_drum_preset_n(void);
 const char *m_drum_preset_name(int i);
 void m_drum_preset(fd_slot *s, int i);                  /* makes the pad a drum synth with that sound */
+int m_pad_empty(const fd_slot *s);                      /* 1: a kit's pad that holds nothing: a sampler with no sound named */
+int m_pad_listed(const fd_track *t, int pad);           /* 1: that pad is among the track's devices: any of the first bank, and one of the second that holds something */
 void m_pad_sample(fd_slot *s);                          /* makes the pad a drum sampler, with a sampler's first values, if it was not one */
 /* A track becomes another kind (TY_*). Its clips, effects, mix and sounds are kept; its sequencer and its sound
  * begin afresh, as new devices. 0: it was that kind already */
@@ -398,7 +401,7 @@ int fd_devices_load(const char *dir, void (*log)(const char *line));
  * are kept. p is its values by parameter id, or 0 when they are not plain numbers (the sequencer's). */
 enum { RL_SEQ, RL_SRC, RL_PAD, RL_INS, RL_MIX, RL_FX, RL_STRIP };
 typedef struct { uint32_t id; const fd_devtype *ty; uint8_t role, at, on; float *p; int np; } fd_inst;
-#define FD_NINST (4 + 32 + FD_NINS)
+#define FD_NINST (4 + 2 * FD_NPAD + FD_NINS)
 int r_list(fd_project *p, int t, fd_inst *out, int max);        /* a track's, in the order the sound passes them; t -1: the returns and the master */
 int r_find(fd_project *p, int t, uint32_t id, fd_inst *out);    /* 1: found on that track (t -1: among the project's) */
 int r_dv(const fd_inst *in);                                    /* the DV_* that answers for it */
@@ -438,12 +441,14 @@ int d_pad_hits(int t, int slot);                        /* how many times that p
 /* samples. The file is read by the caller's thread, outside the lock; d_sample_swap takes the lock itself */
 int d_sample_load(int t, int slot, const char *path);
 void d_sample_builtin(int t, int slot, int which);
+void d_sample_none(int t, int slot);                    /* nothing in that place: a kit's empty pad */
+int d_sample_rate(int t, int slot);
 const char *d_sample_name(int t, int slot);
 int d_sample_frames(int t, int slot);
 const float *d_sample_data(int t, int slot);            /* its frames, one channel: for a page that keeps a copy of what was recorded */
 double d_sample_secs(int t, int slot);                 /* how long it lasts at its own speed */
 float d_sample_peak(int t, int slot, int i, int n);     /* its waveform in n columns */
-int d_missing(int t);                                   /* a bit a place: the sound the project names there could not be found, and a starter sound stands in */
+uint32_t d_missing(int t);                                   /* a bit a place: the sound the project names there could not be found, and a starter sound stands in */
 void d_sample_missing(int t, int slot, int on);
 #define FD_NBUILTIN 17
 extern const char *const FD_BUILTIN_NAME[FD_NBUILTIN];

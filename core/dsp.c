@@ -51,12 +51,12 @@ typedef struct {
 typedef struct { smp_voice v[NMV]; uint32_t age; } smp_t;
 
 static smp_t SMP[FD_NT];
-static sample_t SAM[FD_NT][16];
+static sample_t SAM[FD_NT][FD_NPAD];
 static sample_t BUILT[FD_NBUILTIN];
 static float g_meter[FD_NT + 1], g_gl[FD_NT], g_gr[FD_NT];
-static uint16_t g_miss[FD_NT];                          /* a bit a place: its sound could not be found, a starter sound stands in */
-int d_missing(int t) { return g_miss[t & (FD_NT - 1)]; }
-void d_sample_missing(int t, int slot, int on) { g_miss[t] = (uint16_t)(on ? g_miss[t] | 1u << (slot & 15) : g_miss[t] & ~(1u << (slot & 15))); }
+static uint32_t g_miss[FD_NT];                          /* a bit a place: its sound could not be found, a starter sound stands in */
+uint32_t d_missing(int t) { return g_miss[t & (FD_NT - 1)]; }
+void d_sample_missing(int t, int slot, int on) { g_miss[t] = on ? g_miss[t] | 1u << (slot & (FD_NPAD - 1)) : g_miss[t] & ~(1u << (slot & (FD_NPAD - 1))); }
 static int g_click, g_click_acc, g_voices;
 static float g_scope[FD_NT + 1][FD_SCOPE];
 static int g_sw;
@@ -361,7 +361,7 @@ static uint32_t locks_of(const fd_clip *c, int step, uint32_t id, float *lv)
 static float KB[FD_NINS + 1][2][MAXN], g_one[2][MAXN], g_padgain[FD_NT];
 void d_pad_out(int t, int slot, const float *l, const float *r, int n)
 {
-    const fd_slot *s = &P.t[t].slot[slot & 15];
+    const fd_slot *s = &P.t[t].slot[slot & (FD_NPAD - 1)];
     const int e = (int)(s->strip[PS_ENTRY] + 0.5f), at = e < 0 ? 0 : e > FD_NINS ? FD_NINS : e;
     int i, b;
     for (i = 0; i < n; i++)
@@ -426,7 +426,7 @@ static void smp_choke(int t, int group, int but)
     int k;
     for (k = 0; k < NMV; k++) {
         smp_voice *v = &SMP[t].v[k];
-        if (v->on && v->slot != but && (int)(P.t[t].slot[v->slot & 15].strip[PS_CHOKE] + 0.5f) == group)
+        if (v->on && v->slot != but && (int)(P.t[t].slot[v->slot & (FD_NPAD - 1)].strip[PS_CHOKE] + 0.5f) == group)
             v->stage = 2, v->mode = 0, v->gate = 0;     /* gone in a few milliseconds, without a click */
     }
 }
@@ -435,7 +435,7 @@ static void smp_on(int t, int pitch, int vel, const fd_clip *c, int step)
 {
     const fd_track *tr = &P.t[t];
     smp_t *s = &SMP[t];
-    const int slot = tr->type == TY_KIT ? (pitch - 36) & 15 : 0;
+    const int slot = tr->type == TY_KIT ? (pitch - 36) & (FD_NPAD - 1) : 0;
     const sample_t *sm = &SAM[t][slot];
     smp_voice *v = 0;
     float p[SM_NP];
@@ -552,7 +552,7 @@ void d_loop_drive(int t, int c, double end_ticks, double ticks_per_frame, int n)
 float d_loop_pos(int t)
 {
     const lp_head *h = &LP[t].h[0];
-    const sample_t *sm = &SAM[t][h->slot & 15];
+    const sample_t *sm = &SAM[t][h->slot & (FD_NPAD - 1)];
     if (!h->on || h->dg < 0 || !sm->d || sm->n < 2)
         return -1;
     return (float)((h->rev ? h->e - 1 - h->pos : h->s + h->pos) / sm->n);
@@ -565,7 +565,7 @@ static void lp_render(int t, float *l, float *r, int n)
     const float level = v[LP_LEVEL] * v[LP_LEVEL] * 1.5625f;
     const fd_clip *c = z->armed && z->c >= 0 ? &P.t[t].clip[z->c] : 0;
     const int slot = c ? c->au - 1 : -1;
-    const sample_t *sm = slot >= 0 && slot < 16 ? &SAM[t][slot] : 0;
+    const sample_t *sm = slot >= 0 && slot < FD_NPAD ? &SAM[t][slot] : 0;
     int i, k;
     if (sm && sm->d && sm->n > 16 && c->len > 0) {
         const int mode = (int)(v[LP_MODE] + 0.5f) % LM_N, rev = v[LP_REV] > 0.5f;
@@ -603,7 +603,7 @@ static void lp_render(int t, float *l, float *r, int n)
     z->armed = 0;
     for (k = 0; k < 2; k++) {
         lp_head *h = &z->h[k];
-        const sample_t *q = &SAM[t][h->slot & 15];
+        const sample_t *q = &SAM[t][h->slot & (FD_NPAD - 1)];
         if (!h->on)
             continue;
         if (!q->d || q->n < 4) {
@@ -662,8 +662,8 @@ static void lp_render(int t, float *l, float *r, int n)
 /* ------------------------------------------------------------------ the calls */
 /* How many times each pad of a kit has been struck, counted round in a byte: for a picture that lights a pad as it
  * sounds, whatever played it (a sequencer, TUMBLE, another track's notes, the keys) */
-static uint8_t g_hits[FD_NT][16];
-int d_pad_hits(int t, int slot) { return g_hits[t & (FD_NT - 1)][slot & 15]; }
+static uint8_t g_hits[FD_NT][FD_NPAD];
+int d_pad_hits(int t, int slot) { return g_hits[t & (FD_NT - 1)][slot & (FD_NPAD - 1)]; }
 
 void d_note_on(int t, int pitch, int vel, const fd_clip *c, int step, int slide)
 {
@@ -679,7 +679,7 @@ void d_note_on(int t, int pitch, int vel, const fd_clip *c, int step, int slide)
             q->cls->note_on(q->st, &x, &on);
         }
     } else if (tr->type == TY_KIT) {
-        const int slot = (pitch - 36) & 15, group = (int)(tr->slot[slot].strip[PS_CHOKE] + 0.5f);
+        const int slot = (pitch - 36) & (FD_NPAD - 1), group = (int)(tr->slot[slot].strip[PS_CHOKE] + 0.5f);
         g_hits[t][slot]++;
         if (group)                                      /* its choke group's other pads fall silent */
             smp_choke(t, group, slot), e_choke(t, group, slot);
@@ -1039,6 +1039,19 @@ void d_trash_empty(void)
     __atomic_store_n(&busy, 0, __ATOMIC_RELEASE);
 }
 
+/* a place with no sound in it: a kit's empty pad (docs/M0-AUDIT.md 50). What it held is let go as any other is */
+void d_sample_none(int t, int slot)
+{
+    sample_t old;
+    app_lock();
+    old = SAM[t][slot];
+    smp_kill(t, slot);
+    memset(&SAM[t][slot], 0, sizeof SAM[t][slot]);
+    d_sample_missing(t, slot, 0);
+    if (old.own)
+        d_trash(old.d);
+    app_unlock();
+}
 void d_sample_builtin(int t, int slot, int which)
 {
     sample_t old;
@@ -1184,7 +1197,7 @@ void d_sample_lend(int t, int slot, float *d, int n, const char *name)
 }
 int d_sample_settle(int t, int slot, const float *lent, float *copy)
 {
-    sample_t *s = &SAM[t & (FD_NT - 1)][slot & 15];
+    sample_t *s = &SAM[t & (FD_NT - 1)][slot & (FD_NPAD - 1)];
     if (!lent || s->d != lent)
         return 0;
     s->own = 1;
@@ -1201,13 +1214,14 @@ long d_sample_bytes(void)
     long n = 0;
     int t, s;
     for (t = 0; t < FD_NT; t++)
-        for (s = 0; s < 16; s++)
+        for (s = 0; s < FD_NPAD; s++)
             if (SAM[t][s].d && SAM[t][s].own)
                 n += (long)(SAM[t][s].n + 4) * (long)sizeof(float);
     return n;
 }
-const float *d_sample_data(int t, int slot) { return SAM[t & (FD_NT - 1)][slot & 15].d; }
-double d_sample_secs(int t, int slot) { const sample_t *s = &SAM[t][slot & 15]; return s->d && s->rate > 0 ? (double)s->n / (double)s->rate : 0; }
+const float *d_sample_data(int t, int slot) { return SAM[t & (FD_NT - 1)][slot & (FD_NPAD - 1)].d; }
+double d_sample_secs(int t, int slot) { const sample_t *s = &SAM[t][slot & (FD_NPAD - 1)]; return s->d && s->rate > 0 ? (double)s->n / (double)s->rate : 0; }
+int d_sample_rate(int t, int slot) { return SAM[t & (FD_NT - 1)][slot & (FD_NPAD - 1)].rate; }
 
 float d_sample_peak(int t, int slot, int i, int n)
 {

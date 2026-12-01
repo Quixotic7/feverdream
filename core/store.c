@@ -653,12 +653,12 @@ static void read_devices(fd_project *p, int t, const jn *list)
                 continue;                               /* not an instrument this kind of track holds */
             k->id_src = id;
             k->off = (uint8_t)(on ? k->off & ~OFF_SOUND : k->off | OFF_SOUND);
-        } else if (!strcmp(role, "pad") && ty->category == CAT_PAD && k->type == TY_KIT && at >= 0 && at < 16) {
+        } else if (!strcmp(role, "pad") && ty->category == CAT_PAD && k->type == TY_KIT && at >= 0 && at < FD_NPAD) {
             fd_slot *s = &k->slot[at];
             s->src = (uint8_t)(ty->type == DT_DRUM ? SRC_DRUM : SRC_SAMPLE), s->id = id;
             jstr(d, "path", s->path, sizeof s->path);
             read_values(d, ty, s->src == SRC_DRUM ? s->d : s->p, s->src == SRC_DRUM ? DR_NP : SM_NP);
-        } else if (!strcmp(role, "strip") && ty->type == DT_PADSTRIP && k->type == TY_KIT && at >= 0 && at < 16) {
+        } else if (!strcmp(role, "strip") && ty->type == DT_PADSTRIP && k->type == TY_KIT && at >= 0 && at < FD_NPAD) {
             k->slot[at].sid = id;
             read_values(d, ty, k->slot[at].strip, PS_NP);
         } else if (!strcmp(role, "ins") && ty->category == CAT_FX && at >= 0 && at < FD_NINS) {
@@ -815,7 +815,7 @@ static int parse(fd_project *p, char *text, long sz)
         i = (int)jnum(tk, "mo", 0), k->mo = (uint8_t)(i >= 1 && i <= 16 && k->type != TY_AUDIO ? i : 0);
         i = (int)jnum(tk, "mi", 0), k->mi = (uint8_t)(i >= 1 && i <= 17 && k->type != TY_AUDIO ? i : 0);
         i = (int)jnum(tk, "ain", 0), k->ain = (uint8_t)(i >= 1 && i <= 3 ? i : 0);
-        k->pad_sel = (uint8_t)jnum(tk, "pad", 0) & 15, k->clip_sel = (uint8_t)jnum(tk, "clip", 0) % FD_NC;
+        k->pad_sel = (uint8_t)jnum(tk, "pad", 0) & (FD_NPAD - 1), k->clip_sel = (uint8_t)jnum(tk, "clip", 0) % FD_NC;
         k->dev_sel = (uint8_t)jnum(tk, "dev", 1) % 7;
         k->deflen = (uint16_t)jnum(tk, "deflen", FD_SUB);
         if (jarr(jget(tk, "deftrig"), v, 6) == 6)

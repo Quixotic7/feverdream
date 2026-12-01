@@ -87,7 +87,7 @@ static const fd_dev *kit_dev(int t)
     static fd_param par[2][16];
     static fd_page page[2][4];
     static fd_dev dev[2];
-    const int drum = P.t[t].slot[P.t[t].pad_sel & 15].src == SRC_DRUM;
+    const int drum = P.t[t].slot[P.t[t].pad_sel & (FD_NPAD - 1)].src == SRC_DRUM;
     if (!dev[drum].name) {
         const fd_dev *src = dev_of(t, DV_SOUND), *strip = r_type(DT_PADSTRIP)->dev;
         int i, n = src->npar;
@@ -463,7 +463,7 @@ int c_target(int i, fd_target *o)
 }
 
 /* ------------------------------------------------------------------ steps */
-static int kit_pitch(void) { return 36 + (T()->pad_sel & 15); }
+static int kit_pitch(void) { return 36 + (T()->pad_sel & (FD_NPAD - 1)); }
 
 int c_step_on(int t, const fd_clip *c, int s)
 {
@@ -471,7 +471,7 @@ int c_step_on(int t, const fd_clip *c, int s)
     if (P.t[t].type != TY_KIT)
         return n > 0;
     for (i = 0; i < n; i++)
-        if (c->n[idx[i]].pitch == 36 + (P.t[t].pad_sel & 15))
+        if (c->n[idx[i]].pitch == 36 + (P.t[t].pad_sel & (FD_NPAD - 1)))
             return 1;
     return 0;
 }
@@ -572,7 +572,7 @@ float c_target_get(const fd_target *g)
     int hs[16];
     const int nh = c_held_steps(hs);
     if (g->dv == DV_STRIP)
-        return P.t[g->track].slot[P.t[g->track].pad_sel & 15].strip[(g->p->id - KP) % PS_NP];
+        return P.t[g->track].slot[P.t[g->track].pad_sel & (FD_NPAD - 1)].strip[(g->p->id - KP) % PS_NP];
     if (g->dv == DV_ROUTE)
         return route_get(g->track, g->p->id);
     if (nh && g->trig)
@@ -657,7 +657,7 @@ int c_pad_pitch(int t, int pad)
     if (k->type == TY_AUDIO)                            /* .. and no notes: its pads have no job until Sampling Mode gives them one */
         return -1;
     if (k->type == TY_KIT)
-        return c < 4 ? 36 + r * 4 + c : 36 + (k->pad_sel & 15);
+        return c < 4 ? 36 + r * 4 + c : 36 + (k->pad_sel & (FD_NPAD - 1));
     switch (k->layout) {
     case LY_CHROM: p = 36 + 12 * k->oct + P.root + c + 5 * r; break;
     case LY_KEYS:
@@ -889,7 +889,7 @@ static void ov_open(int ov)
         break;
     case OV_TOOLS: C.ov_n = TOOL_N; break;
     case OV_SRC: {                                      /* what the chosen pad can hold: a sample, or one of the drum synth's sounds. It opens on what it holds */
-        const fd_slot *sl = &T()->slot[T()->pad_sel & 15];
+        const fd_slot *sl = &T()->slot[T()->pad_sel & (FD_NPAD - 1)];
         C.ov_n = 1 + m_drum_preset_n();
         C.ov_sel = sl->src == SRC_DRUM ? 1 + clampi(!strncmp(sl->path, "drum:", 5) ? atoi(sl->path + 5) : 0, 0, m_drum_preset_n() - 1) : 0;
         break;
@@ -1137,7 +1137,7 @@ static void ov_press(void)
                 msg("LOADED", b);
             return;
         }
-        if (cmdq(FC_PAD_FILE, C.trk, -1, -1, t->type == TY_KIT ? t->pad_sel & 15 : 0, 0, 0, 0, path, (int)strlen(path))) {
+        if (cmdq(FC_PAD_FILE, C.trk, -1, -1, t->type == TY_KIT ? t->pad_sel & (FD_NPAD - 1) : 0, 0, 0, 0, path, (int)strlen(path))) {
             c_ov_item(C.ov_sel, b, sizeof b);
             msg("LOADED", b);
         } else
@@ -1165,7 +1165,7 @@ static void ov_press(void)
         return;
     }
     case OV_SRC: {                                      /* a sample where a sample is: left as it is, its sound kept */
-        const int pad = t->pad_sel & 15, sel = C.ov_sel, was = t->slot[pad].src == SRC_DRUM;
+        const int pad = t->pad_sel & (FD_NPAD - 1), sel = C.ov_sel, was = t->slot[pad].src == SRC_DRUM;
         char b[12];
         C.ov = OV_NONE;
         snprintf(b, sizeof b, "PAD %d", pad + 1);
@@ -1944,7 +1944,7 @@ static void enc_turn(int i, int d)
         if (g.p->id == RT_IN)
             C.howl_until = 0;
     } else if (g.dv == DV_STRIP) {                      /* the chosen pad's routing: named by its own id, as a page names it */
-        if (!cmdq(FC_PARAM_SET, g.track, -1, -1, g.p->id - KP, -1, (int)P.t[g.track].slot[P.t[g.track].pad_sel & 15].sid, nv, 0, 0)) {
+        if (!cmdq(FC_PARAM_SET, g.track, -1, -1, g.p->id - KP, -1, (int)P.t[g.track].slot[P.t[g.track].pad_sel & (FD_NPAD - 1)].sid, nv, 0, 0)) {
             refused();
             return;
         }
@@ -2779,9 +2779,9 @@ void c_describe(char *out, int cap)
              C.page[C.trk][C.dev[C.trk]], C.spage[C.trk], Q.playing, Q.rec, q_step(C.trk), T()->clip_sel,
              Q.tr[C.trk].clip, c_loop_mode(), C.ov, C.mixer, C.trig_view, c_shift(), c->nn, c->nl, c->la, c->len,
              c->pages, c->speed, c->feel, (double)P.bpm, d_voices(), T()->type, T()->oct, P.speech, m_insert_n(T()), T()->off,
-             (T()->pad_sel & 15) + 1, T()->slot[T()->pad_sel & 15].src, (int)lroundf(T()->slot[T()->pad_sel & 15].strip[PS_CHOKE]),
-             (int)lroundf(T()->slot[T()->pad_sel & 15].strip[PS_ENTRY]), (int)lroundf(T()->slot[T()->pad_sel & 15].strip[PS_S1] * 100),
-             (int)lroundf(T()->slot[T()->pad_sel & 15].strip[PS_S2] * 100), C.sampling, rc_get()->state, C.rec_src, T()->ain, c->au, C.ov ? C.ov_n : 0, T()->engine, st_project_name(),
+             (T()->pad_sel & (FD_NPAD - 1)) + 1, T()->slot[T()->pad_sel & (FD_NPAD - 1)].src, (int)lroundf(T()->slot[T()->pad_sel & (FD_NPAD - 1)].strip[PS_CHOKE]),
+             (int)lroundf(T()->slot[T()->pad_sel & (FD_NPAD - 1)].strip[PS_ENTRY]), (int)lroundf(T()->slot[T()->pad_sel & (FD_NPAD - 1)].strip[PS_S1] * 100),
+             (int)lroundf(T()->slot[T()->pad_sel & (FD_NPAD - 1)].strip[PS_S2] * 100), C.sampling, rc_get()->state, C.rec_src, T()->ain, c->au, C.ov ? C.ov_n : 0, T()->engine, st_project_name(),
              T()->out_to, T()->ev_to, T()->mo, T()->mi, T()->ain,
              C.now < C.toast_until ? C.toast[0] : "-", C.now < C.toast_until ? C.toast[1] : "-");
 }

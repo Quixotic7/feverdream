@@ -547,7 +547,7 @@ const fd_dev *dev_of(int track, int dv)
         if (ty == TY_SYNTH)
             return dev_engine(P.t[track].engine);
         if (ty == TY_KIT)
-            return P.t[track].slot[P.t[track].pad_sel & 15].src == SRC_DRUM ? &DR_DEV : &KIT_DEV;
+            return P.t[track].slot[P.t[track].pad_sel & (FD_NPAD - 1)].src == SRC_DRUM ? &DR_DEV : &KIT_DEV;
         if (ty == TY_AUDIO)
             return &LOOP_DEV;
         return &SMP_DEV;
@@ -566,7 +566,7 @@ const fd_param *dev_param(const fd_dev *d, int id)
     return 0;
 }
 
-static int slot_of(const fd_track *t) { return t->type == TY_KIT ? t->pad_sel & 15 : 0; }
+static int slot_of(const fd_track *t) { return t->type == TY_KIT ? t->pad_sel & (FD_NPAD - 1) : 0; }
 
 float dev_get(int track, int dv, int id)
 {

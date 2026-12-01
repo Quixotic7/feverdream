@@ -268,7 +268,7 @@ void e_choke(int t, int group, int but)
     int k;
     for (k = 0; k < NEV; k++) {
         e_voice *v = &DRUMS[t].v[k];
-        if (v->on && v->kind == K_DRUM && v->slot != but && v->fade == 0 && (int)(P.t[t].slot[v->slot & 15].strip[PS_CHOKE] + 0.5f) == group)
+        if (v->on && v->kind == K_DRUM && v->slot != but && v->fade == 0 && (int)(P.t[t].slot[v->slot & (FD_NPAD - 1)].strip[PS_CHOKE] + 0.5f) == group)
             v->fade = 1;
     }
 }

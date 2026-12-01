@@ -208,7 +208,7 @@ static void page_name(gfx *s, const char *text, int y)
 static const char *page_title(int t, const fd_dev *d, int pg)
 {
     static char b[8] = "PAD ";
-    const int n = (P.t[t].pad_sel & 15) + 1;
+    const int n = (P.t[t].pad_sel & (FD_NPAD - 1)) + 1;
     if (pg < 0)
         return d->name;
     if (!c_pad_page(t))
@@ -938,7 +938,7 @@ static int draw_scene(gfx *s, const fd_dev *d, const fd_page *pg)
 
 static void draw_front(gfx *s)                          /* the sampler's front item: its sample. An audio track's: the sound its chosen clip plays */
 {
-    const int t = C.trk, audio = P.t[t].type == TY_AUDIO, slot = audio ? c_clip()->au - 1 : P.t[t].type == TY_KIT ? P.t[t].pad_sel & 15 : 0;
+    const int t = C.trk, audio = P.t[t].type == TY_AUDIO, slot = audio ? c_clip()->au - 1 : P.t[t].type == TY_KIT ? P.t[t].pad_sel & (FD_NPAD - 1) : 0;
     const fd_dev *d = c_dev(t);
     int i;
     marks(s, d->npage, -1, 1, 1, 0);
@@ -1264,9 +1264,9 @@ void ui_words(char *out, int cap)
     else if (C.page[t][C.dev[t]] < 0 && k->type == TY_AUDIO)
         snprintf(out, (size_t)cap, "%s, clip %d's sound, %s. Press to choose one", d->say, k->clip_sel + 1, c_clip()->au ? d_sample_name(t, c_clip()->au - 1) : "none");
     else if (C.page[t][C.dev[t]] < 0)
-        snprintf(out, (size_t)cap, "%s, sample, %s", d->say, d_sample_name(t, k->type == TY_KIT ? k->pad_sel & 15 : 0));
+        snprintf(out, (size_t)cap, "%s, sample, %s", d->say, d_sample_name(t, k->type == TY_KIT ? k->pad_sel & (FD_NPAD - 1) : 0));
     else if (c_pad_page(t))
-        snprintf(out, (size_t)cap, "Pad %d, %s. Its level, pan, sends, way in and choke group. Page %d of %d", (k->pad_sel & 15) + 1,
+        snprintf(out, (size_t)cap, "Pad %d, %s. Its level, pan, sends, way in and choke group. Page %d of %d", (k->pad_sel & (FD_NPAD - 1)) + 1,
                  c_pad_name(t, k->pad_sel), C.page[t][C.dev[t]] + 1, d->npage);
     else
         snprintf(out, (size_t)cap, "%s, %s, page %d of %d", d->say, d->page[C.page[t][C.dev[t]]].name,

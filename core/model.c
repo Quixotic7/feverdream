@@ -137,6 +137,8 @@ void m_drum_preset(fd_slot *s, int i)
     snprintf(s->path, sizeof s->path, "drum:%d", i);
 }
 static const float SM_DEF[SM_NP] = { 0, 1, 0.5f, 0, 1, 1, 0.5f, 0.8f, 0, 0 };
+int m_pad_empty(const fd_slot *s) { return s->src == SRC_SAMPLE && !s->path[0]; }
+int m_pad_listed(const fd_track *t, int pad) { return pad < 16 || !m_pad_empty(&t->slot[pad & (FD_NPAD - 1)]); }
 void m_pad_sample(fd_slot *s)
 {
     if (s->src == SRC_SAMPLE)
@@ -304,10 +306,11 @@ void m_track_init(fd_track *t, int idx, int type)
     snprintf(t->name, sizeof t->name, "%s", type == TY_KIT ? "KIT" : type == TY_SAMPLER ? "KEYS" : type == TY_AUDIO ? "AUDIO"
              : SYN_NAME[idx % 4 == 1 ? 0 : idx % 4 == 2 ? 1 : idx % 4 == 3 ? 3 : 2]);
     t->preset = (uint8_t)(idx % 4 == 1 ? 0 : idx % 4 == 2 ? 1 : idx % 4 == 3 ? 3 : 2);
-    for (i = 0; i < 16; i++) {
+    for (i = 0; i < FD_NPAD; i++) {
         memcpy(t->slot[i].p, SM_DEF, sizeof SM_DEF);
         memcpy(t->slot[i].d, DR_INIT[i % NDRUM], sizeof t->slot[i].d);
-        snprintf(t->slot[i].path, sizeof t->slot[i].path, "builtin:%d", type == TY_KIT ? i : 16);
+        if (i < 16)                                     /* a kit's first bank has the starter sounds; its second is empty until something is put there */
+            snprintf(t->slot[i].path, sizeof t->slot[i].path, "builtin:%d", type == TY_KIT ? i : 16);
         if (type == TY_SAMPLER)
             t->slot[i].p[SM_MODE] = 1, t->slot[i].p[SM_DEC] = 0.6f;
     }
@@ -332,8 +335,9 @@ int m_track_type(fd_track *t, int idx, int type)
         m_engine_set(t, EN_SUB, 0);
     else if (type == TY_AUDIO)
         memset(t->synth, 0, sizeof t->synth), dev_defaults(dev_loop(), t->synth, SY_NP);
-    for (i = 0; i < 16 && (type == TY_KIT || type == TY_SAMPLER); i++) {       /* the starter sounds, as a new track of that kind has */
-        snprintf(t->slot[i].path, sizeof t->slot[i].path, "builtin:%d", type == TY_KIT ? i : 16);
+    for (i = 0; i < FD_NPAD && (type == TY_KIT || type == TY_SAMPLER); i++) {  /* the starter sounds, as a new track of that kind has; a kit's second bank empty */
+        if (i < 16) snprintf(t->slot[i].path, sizeof t->slot[i].path, "builtin:%d", type == TY_KIT ? i : 16);
+        else t->slot[i].path[0] = 0, t->slot[i].id = t->slot[i].sid = 0, memset(t->slot[i].strip, 0, sizeof t->slot[i].strip);
         t->slot[i].src = SRC_SAMPLE;
         t->slot[i].p[SM_MODE] = type == TY_SAMPLER, t->slot[i].p[SM_DEC] = type == TY_SAMPLER ? 0.6f : 1;
     }
@@ -354,7 +358,9 @@ void m_ids_fix(fd_project *p)
         else if (k->seq == SQ_AUDIO) k->seq = SQ_STEP;
         if (!k->id_seq && k->type != TY_AUDIO) k->id_seq = new_id(p);
         if (!k->id_src) k->id_src = new_id(p);
-        for (i = 0; i < 16 && k->type == TY_KIT; i++) {
+        for (i = 0; i < FD_NPAD && k->type == TY_KIT; i++) {
+            if (!m_pad_listed(k, i))                    /* an empty pad of the second bank is no device, and has no id */
+                continue;
             if (!k->slot[i].id) k->slot[i].id = new_id(p);
             if (!k->slot[i].sid) k->slot[i].sid = new_id(p);
         }
@@ -410,7 +416,7 @@ const char *m_route_why(const fd_project *p, int from, int to)
             }
     return 0;
 }
-uint32_t m_src_inst(const fd_track *t, int pad) { return t->type == TY_KIT ? t->slot[pad & 15].id : t->id_src; }
+uint32_t m_src_inst(const fd_track *t, int pad) { return t->type == TY_KIT ? t->slot[pad & (FD_NPAD - 1)].id : t->id_src; }
 
 void m_project_init(fd_project *p)
 {

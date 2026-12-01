@@ -94,12 +94,16 @@ static int load_slot(int t, int s)                      /* 0: its file could not
     app_lock();
     memcpy(path, P.t[t].slot[s].path, sizeof path);
     app_unlock();
+    if (!path[0] && P.t[t].type == TY_KIT) {            /* a kit's pad that holds nothing: no sound, and nothing missing */
+        d_sample_none(t, s);
+        return 1;
+    }
     if (!strncmp(path, "builtin:", 8)) {                /* one of the built-in sounds, by its number */
         d_sample_builtin(t, s, atoi(path + 8));
         return 1;
     }
     if (!d_sample_load(t, s, path)) {                   /* a file that is gone: the pad's own sound instead .. */
-        d_sample_builtin(t, s, P.t[t].type == TY_KIT ? s : 16);
+        d_sample_builtin(t, s, P.t[t].type == TY_KIT ? s & 15 : 16);
         app_lock();                                     /* .. and the project goes on naming the missing one, and says it is missing */
         memcpy(P.t[t].slot[s].path, path, sizeof path);
         d_sample_missing(t, s, path[0] && P.t[t].slot[s].src == SRC_SAMPLE);
@@ -133,13 +137,13 @@ int fd_ctl_cmd(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
 static void load_track(int t)
 {
     int s;
-    for (s = 0; s < 16; s++)
+    for (s = 0; s < FD_NPAD; s++)
         load_slot(t, s);
 }
 /* one place's sound is to be read again (a preset was put on a pad): a bit a place, set where the sound is made and
  * taken by the control thread at its next step */
-static uint16_t g_want[FD_NT];
-void fd_host_slot_sound(int t, int slot) { __atomic_fetch_or(&g_want[t & (FD_NT - 1)], (uint16_t)(1u << (slot & 15)), __ATOMIC_RELEASE); }
+static uint32_t g_want[FD_NT];
+void fd_host_slot_sound(int t, int slot) { __atomic_fetch_or(&g_want[t & (FD_NT - 1)], 1u << (slot & (FD_NPAD - 1)), __ATOMIC_RELEASE); }
 
 /* A command replaced the whole project (cmd.h). It runs under the lock, where no file may be read: the tracks start
  * from rest now, and the control thread puts a sound on every pad at its next step. */
@@ -460,7 +464,7 @@ static void lib_step(void)
 {
     const int what = C.lib_ask, t = C.lib_t & (FD_NT - 1), place = C.lib_place;
     const int kit = what == LIB_SAVE_KIT || what == LIB_LOAD_KIT || what == LIB_FORGET_KIT;
-    char sub[64], ksub[96], name[32], sdir[520], why[96] = "", refs[16][64];
+    char sub[64], ksub[96], name[32], sdir[520], why[96] = "", refs[FD_NPAD][64];
     char *text = 0;
     size_t n = 0;
     int ok = 0, nrefs = 0, i;
@@ -484,8 +488,8 @@ static void lib_step(void)
         if (!ok)
             break;
         pthread_mutex_lock(&g_mu);
-        text = kit ? st_kit_text(&P, t, name, &n) : st_preset_text(&P, t, place, P.t[t].pad_sel & 15, name, &n);
-        for (i = 0; i < 16 && kit; i++)                 /* the sounds the project stores for this kit's pads */
+        text = kit ? st_kit_text(&P, t, name, &n) : st_preset_text(&P, t, place, P.t[t].pad_sel & (FD_NPAD - 1), name, &n);
+        for (i = 0; i < FD_NPAD && kit; i++)            /* the sounds the project stores for this kit's pads */
             if (P.t[t].slot[i].src == SRC_SAMPLE && !strncmp(P.t[t].slot[i].path, "proj:", 5) && strlen(P.t[t].slot[i].path) < 64)
                 snprintf(refs[nrefs++], 64, "%s", P.t[t].slot[i].path);
         pthread_mutex_unlock(&g_mu);
@@ -553,8 +557,8 @@ int fd_ui_step(uint32_t now_ms)
     {
         int t, s;
         for (t = 0; t < FD_NT; t++) {
-            const uint16_t w = __atomic_exchange_n(&g_want[t], 0, __ATOMIC_ACQUIRE);
-            for (s = 0; s < 16 && w; s++)
+            const uint32_t w = __atomic_exchange_n(&g_want[t], 0, __ATOMIC_ACQUIRE);
+            for (s = 0; s < FD_NPAD && w; s++)
                 if (w >> s & 1 && !load_slot(t, s)) {   /* a sound a command named that cannot be read: said, here on the unit too */
                     pthread_mutex_lock(&g_mu);
                     snprintf(C.toast[0], sizeof C.toast[0], "CANNOT READ");

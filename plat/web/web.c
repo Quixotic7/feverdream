@@ -62,8 +62,12 @@ int (*w_load_hook)(int t, int slot, const char *ref);   /* a host with files (to
 static void slot_sound(int t, int s)
 {
     char keep[160];
-    int which = P.t[t].type == TY_KIT ? s : 16;
+    int which = P.t[t].type == TY_KIT ? s & 15 : 16;
     memcpy(keep, P.t[t].slot[s].path, sizeof keep);
+    if (!keep[0] && P.t[t].type == TY_KIT && P.t[t].slot[s].src != SRC_DRUM) {      /* a kit's pad that holds nothing */
+        d_sample_none(t, s);
+        return;
+    }
     if (!strncmp(keep, "builtin:", 8))
         which = atoi(keep + 8);
     else if (w_load_hook && keep[0] && P.t[t].slot[s].src != SRC_DRUM && w_load_hook(t, s, keep))
@@ -78,11 +82,11 @@ static void slot_sound(int t, int s)
     }
 }
 /* one place's sound again: a preset was put on a pad */
-void fd_host_slot_sound(int t, int slot) { slot_sound(t, slot & 15); }
+void fd_host_slot_sound(int t, int slot) { slot_sound(t, slot & (FD_NPAD - 1)); }
 void fd_host_track_sounds(int t)
 {
     int s;
-    for (s = 0; s < 16; s++)
+    for (s = 0; s < FD_NPAD; s++)
         slot_sound(t, s);
 }
 void fd_host_sounds(void)
@@ -288,7 +292,7 @@ EXPORT const uint16_t *w_midiout(void) { return g_mow; }
 EXPORT int w_rec_settle(void) { return fd_rec_settle(); }
 /* a place's sound, for a page that keeps its own copy of what was recorded: w_soundlen frames from the pointer */
 EXPORT const float *w_sound(int t, int slot) { return d_sample_data(t, slot); }
-EXPORT int w_soundlen(int t, int slot) { return d_sample_frames(t & (FD_NT - 1), slot & 15); }
+EXPORT int w_soundlen(int t, int slot) { return d_sample_frames(t & (FD_NT - 1), slot & (FD_NPAD - 1)); }
 
 
 

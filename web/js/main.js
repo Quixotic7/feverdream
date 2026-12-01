@@ -485,7 +485,7 @@ async function run() {
 
 // ---------------------------------------------------------------- the top bar
 const tr = (t) => { const o = 16 + t * 20, s = S.state; return { type: s[o], clip: s[o + 1], queued: s[o + 2], step: s[o + 3], meter: s[o + 4], used: s[o + 5], mute: s[o + 6], level: s[o + 7], engine: s[o + 8], preset: s[o + 9],
-  ins: [s[o + 10], s[o + 11], s[o + 12], s[o + 13]], off: s[o + 14], solo: s[o + 15], pan: s[o + 16], sends: [s[o + 17], s[o + 18]], miss: s[o + 19] | 0 }; };
+  ins: [s[o + 10], s[o + 11], s[o + 12], s[o + 13]], off: s[o + 14], solo: s[o + 15] & 1, pan: s[o + 16], sends: [s[o + 17], s[o + 18]], miss: ((s[o + 19] | 0) | ((s[o + 15] >> 1) << 16)) >>> 0 }; };     // (a missing sound: a bit a place, the second sixteen above the solo flag)
 // ---------------------------------------------------------------- the project's sounds (docs/M0-AUDIT.md 21)
 // A project points at its sounds. The engine says which it could not find (a bit a place); a starter sound plays
 // there meanwhile, and the project goes on naming the one that is missing, so it can be found again.
