@@ -3578,3 +3578,14 @@ Two things the owner asked for while trying the page.
 device's help; the meters with the demo's first scene playing, a held peak above the level. `make golden`,
 `make audio-test`, `make web-test`: unchanged, passing. **Not checked: a level over 0 dB lighting the light
 (nothing in the demo is that loud), the short mixer's sideways meter, by the owner's eye.**
+
+## 54. The step tools in the clip editor (1 December 2026)
+
+The owner asked for the step tools, a list under the Edit menu, to be a thing switched on inside the clip
+editor. The editor's left column has a TOOLS switch beside LENGTH: on, the column shows the tools as buttons
+(rotate and shift each way, reverse, invert, thin out, fill in, spread 3, 4, 5 or 7) and Bake to steps, in
+place of the clip's live functions; off, the functions are back. The Edit menu's entry opens the Clip tab
+with the tools shown. On a kit they work on the chosen pad's lane, as before. The choice is kept in the
+browser. **Checked** in a browser, a page of my own: the column drawn with the tools, a tool's words in the
+Info box. **Not checked: each tool pressed from there (they send what the list sent), and a column too short
+for all six rows, which leaves the last ones out.**

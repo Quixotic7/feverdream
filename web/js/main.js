@@ -1048,7 +1048,7 @@ function editMenu(x) {
     { label: "SAVE AS A PRESET", tip: "The settings of the chosen effect, or else of " + trackName(sel.t) + "'s instrument (its synth, its sampler, or the chosen pad of its kit), kept under a name as yours. A right-click on a device does the same", pick: () => savePresetAsk() },
     { label: "SAVE THE KIT", tip: "A kit track's sixteen pads, each pad's routing and the track's effects, kept under a name as yours: in the browser for any project", pick: saveKitAsk },
     { label: "FORGET A PRESET OR KIT", tip: "Delete one of the presets or kits you saved", pick: () => forgetMenu(x) },
-    { label: "STEP TOOLS", tip: "Rotate, shift, reverse, invert, thin out, fill in, or spread hits evenly", pick: () => toolMenu(x) },
+    { label: "STEP TOOLS", tip: "Rotate, shift, reverse, invert, thin out, fill in, or spread hits evenly: in the clip's editor, where they stay at hand", pick: () => { ui.tab = 1; ui.ctab = 1; keep(); say("THE STEP TOOLS ARE IN THE CLIP TAB, AT ITS LEFT."); } },
     { label: "BAKE TO STEPS", tip: "What " + trackName(sel.t) + "'s sequencer plays of the chosen clip, written out as plain steps over a number of bars", pick: () => setTimeout(() => bakeMenu(x, 22), 0) },
     { label: "KIND OF TRACK", tip: (names[sel.t] || "The chosen track") + " is " + KINDS[tr(sel.t).type][1] + ". Make it another kind: a synth, a sampler, a kit or an audio track", pick: () => setTimeout(() => kindMenu(sel.t, x, 22), 0) },
     { label: "EMPTY THE CLIP", tip: "Take every note out of the chosen clip", pick: () => { send("w_clipop", sel.t, sel.c, 0); say("EMPTIED CLIP " + (sel.c + 1) + " OF " + (names[sel.t] || "")); } },
@@ -1056,21 +1056,26 @@ function editMenu(x) {
 }
 // The step tools. On a kit they work on the chosen pad's lane; on any other track rotate, shift and reverse move
 // whole steps (their notes, trigs and locks), and the tools that need one row of notes work on the last note played.
-function toolMenu(x) {
-  const t = sel.t, c = sel.c, isKit = tr(t).type === 2, pitch = isKit ? 36 + curPad() : lastPitch, all = isKit ? pitch : -1;
-  const row = isKit ? padLabel(curPad()) : noteName(pitch), what = isKit ? row : "THE STEPS", where = " IN CLIP " + (c + 1) + " OF " + (names[t] || "");
-  const tool = (label, tip, id, p, amt, said) => ({ label, tip, pick: () => { send("w_tool", t, c, id, p, amt); say(said + where + "."); } });
-  if (S.seq[t] === 2) return say("TUMBLE PLAYS THIS TRACK. THE STEP TOOLS WORK ON A CLIP'S STEPS, WHICH REST.");
-  openMenu(x, 22, "STEP TOOLS: " + (isKit ? row : "CLIP " + (c + 1)), [
-    tool("ROTATE RIGHT", "Every step of " + what.toLowerCase() + " one later; the last comes round to the first", 1, all, 1, "ROTATED " + what + " ONE STEP RIGHT"),
-    tool("ROTATE LEFT", "Every step of " + what.toLowerCase() + " one earlier; the first goes round to the last", 1, all, -1, "ROTATED " + what + " ONE STEP LEFT"),
-    tool("SHIFT RIGHT", "Every step one later; what passes the end is lost", 2, all, 1, "SHIFTED " + what + " ONE STEP RIGHT"),
-    tool("SHIFT LEFT", "Every step one earlier; what passes the start is lost", 2, all, -1, "SHIFTED " + what + " ONE STEP LEFT"),
-    tool("REVERSE", "The loop turned round: its last step first", 3, all, 0, "REVERSED " + what),
-    tool("INVERT " + row, "Where " + row + " plays it rests, and where it rests it plays", 4, pitch, 0, "INVERTED " + row),
-    tool("THIN OUT " + row, "About half the notes of " + row + " are taken out", 5, pitch, 50, "THINNED OUT " + row),
-    tool("FILL IN " + row, "About half the empty steps get a note of " + row, 5, pitch, 150, "FILLED IN " + row),
-    ...[3, 4, 5, 7].map((n) => tool("SPREAD " + n + " " + row, n + " notes of " + row + " spread evenly over the loop, replacing the ones there", 0, pitch, n, "SPREAD " + n + " NOTES OF " + row + " EVENLY"))]);
+// .. in the clip editor's left column, switched on by its TOOLS button (docs/M0-AUDIT.md 54): they stay at hand
+// there, where the notes they change are seen changing.
+function drawTools(t, c, ya, yb) {
+  const isKit = tr(t).type === 2, pitch = isKit ? 36 + curPad() : lastPitch, all = isKit ? pitch : -1;
+  const row = isKit ? padLabel(curPad()) : noteName(pitch), what = isKit ? row : "THE STEPS", lw = what.toLowerCase(), where = " IN CLIP " + (c + 1) + " OF " + (names[t] || "");
+  let y = ya;
+  const B = (x, w, label, tip, id, p, amt, said) => { if (y + 10 <= yb) button(x, y, w, 10, label, false, { tip, click: () => { send("w_tool", t, c, id, p, amt); say(said + where + "."); } }); };
+  if (S.seq[t] !== 2) {
+    B(3, 40, "ROT <", "Rotate left: every step of " + lw + " one earlier; the first goes round to the last", 1, all, -1, "ROTATED " + what + " ONE STEP LEFT");
+    B(45, 40, "ROT >", "Rotate right: every step of " + lw + " one later; the last comes round to the first", 1, all, 1, "ROTATED " + what + " ONE STEP RIGHT"); y += 11;
+    B(3, 40, "SHIFT<", "Shift left: every step one earlier; what passes the start is lost", 2, all, -1, "SHIFTED " + what + " ONE STEP LEFT");
+    B(45, 40, "SHIFT>", "Shift right: every step one later; what passes the end is lost", 2, all, 1, "SHIFTED " + what + " ONE STEP RIGHT"); y += 11;
+    B(3, 45, "REVERSE", "Reverse: the loop turned round, its last step first", 3, all, 0, "REVERSED " + what);
+    B(49, 36, "INVERT", "Invert " + row + ": where it plays it rests, and where it rests it plays", 4, pitch, 0, "INVERTED " + row); y += 11;
+    B(3, 40, "THIN", "Thin out " + row + ": about half its notes are taken out", 5, pitch, 50, "THINNED OUT " + row);
+    B(45, 40, "FILL", "Fill in " + row + ": about half the empty steps get a note of it", 5, pitch, 150, "FILLED IN " + row); y += 11;
+    if (y + 10 <= yb) text(3, y + 2, "SPREAD", DIM);
+    [3, 4, 5, 7].forEach((n, i) => B(42 + i * 11, 10, String(n), "Spread " + n + ": " + n + " notes of " + row + " spread evenly over the loop, replacing the ones there", 0, pitch, n, "SPREAD " + n + " NOTES OF " + row + " EVENLY")); y += 11;
+  } else { wrapWords("TUMBLE PLAYS THIS TRACK: ITS STEPS REST. BAKE WRITES WHAT IT PLAYS AS STEPS.", 13).forEach((l) => { if (y + 9 <= yb - 11) { text(3, y, l, DIM); y += 9; } }); y += 2; }
+  if (y + 10 <= yb) { const by = y; button(3, y, 82, 10, "BAKE TO STEPS", false, { tip: "Bake: what " + (SEQ[S.seq[t]] || "STEP") + " plays of this clip, written out as plain steps over a number of bars", click: () => bakeMenu(OX + 3, by + 12) }); }
 }
 // Baking (docs/M0-AUDIT.md 52): what the track's sequencer plays of the chosen clip over a number of bars, written into
 // the clip as plain steps. TUMBLE's polygon, a kit's lanes that drift against each other, a step's chance, its
@@ -2821,7 +2826,9 @@ function drawClip() {
   button(18, y0 + 48, 36, 13, String(len), false, { tip: "Length " + len + " steps. Drag up or down", start: () => len, drag: (d, v0) => send("w_cliplen", t, c, Math.max(1, Math.min(256, v0 - Math.round(d.dy / 3)))) });
   button(56, y0 + 48, 13, 13, "+", false, { tip: "A page longer: 16 steps", click: () => send("w_cliplen", t, c, Math.min(256, len + 16)) });
   const room = y1 - Math.max(1, Math.min(3, Math.floor((y1 - y0 - 65) / 22))) * 22 - y0;      // what the lanes leave of this column
-  drawFns(t, c, y0 + 66, y0 + room - 2, col, ox);
+  button(47, y0 + 36, 38, 11, "TOOLS", ui.ctab === 1, { tip: ui.ctab === 1 ? "The step tools are shown. Click for the clip's live functions again" : "Show the step tools here: rotate, shift, reverse, invert, thin out, fill in, spread, and bake to steps",
+    click: () => { ui.ctab = ui.ctab === 1 ? 0 : 1; keep(); } }, col);
+  if (ui.ctab === 1) drawTools(t, c, y0 + 66, y0 + room - 2); else drawFns(t, c, y0 + 66, y0 + room - 2, col, ox);
   if (isKit && S.seq[t] === 1 && S.lanes && W >= 400) return drawLaneEd(t, c, y0, y1, IW, notes, col, ox);      // a kit under LANES: each lane its own
   // the grid
   const KW = isKit ? 58 : 30, RH = isKit ? 10 : 8, RUL = 9, LH = 22, nl = Math.max(1, Math.min(3, Math.floor((y1 - y0 - RUL - 56) / LH))), VH = nl * LH, gx = IW + KW, gy = y0 + RUL, vy = y1 - VH;
