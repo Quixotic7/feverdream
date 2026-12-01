@@ -45,6 +45,7 @@ export class RemotePort {
     } else if (m.sel) { this.focus.t = m.sel.t; this.focus.c = m.sel.c; this.sendFocus(); }
     else if (m.want === "snapshot") this.raw(new Uint8Array([3]));
     else if (m.save) this.raw(join([4], ascii(String(m.save))));
+    else if (m.listen) { if (this.ws.readyState === 1 && this.ops) this.ws.send(new Uint8Array([6, m.listen.on ? 1 : 0, m.listen.spk ? 1 : 0])); }      // let me hear what the host plays (said again each second while listening)
     else if (m.load) { const why = ascii(String(m.why || "").slice(0, 60)), name = ascii(String(m.name || "").slice(0, 200)); this.raw(join([5, why.length], why, [name.length], name, new Uint8Array(m.load))); }
     // fresh: the browser engine's own affair; nothing to say to this one
   }
@@ -68,6 +69,11 @@ export class RemotePort {
       case 134: { const n = body[0]; this.give({ project: body.slice(1 + n), why: str(body.subarray(1, 1 + n)) }); break; }
       case 135: { const wn = body[1], nn = body[2 + wn]; this.give({ loaded: body[0] >= 1, notes: body[0], why: str(body.subarray(2, 2 + wn)), name: str(body.subarray(3 + wn, 3 + wn + nn)) }); break; }
       case 136: this.give({ catalog: str(body) }); break;       // every kind of device there is: once, after hello
+      case 137: {                                       // sound: a piece's number, its frames, its rate, then two 16-bit channels
+        const v = new DataView(b.buffer, b.byteOffset + 1, 10), frames = v.getUint16(4, true), at = b.byteOffset + 11;
+        if (b.byteLength >= 11 + frames * 4) this.give({ sound: new Int16Array(b.buffer.slice(at, at + frames * 4)), seq: v.getUint32(0, true), rate: v.getUint32(6, true) });
+        break;
+      }
     }
   }
   // what moves, unpacked into what the browser engine's thread posts (serve.c, tele)

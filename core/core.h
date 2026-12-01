@@ -662,6 +662,11 @@ int st_from_text(fd_project *p, const char *s, size_t n);   /* 0: it was not a p
 int st_lost(void);                                      /* devices of kinds unknown here that the last read could not keep */
 int st_notes(void);                                     /* about the last read. 4: it had a third return, whose sends became a chorus on each track; 8: and not all of them could be kept */
 int st_list_samples(char names[][160], int max);
+/* listen.c: the host's whole output, for pages that ask to hear it (docs/M0-AUDIT.md 59) */
+void fd_listen_tap(int16_t *stereo, int frames);        /* the audio thread: the block as it goes out; silenced for the host while a listener asks */
+void fd_listen_set(int listeners, int mute);            /* the server's thread */
+int fd_listen_read(int16_t *dst, int frames);           /* .. that many frames of it, or 0 when fewer wait */
+void fd_listen_stats(uint32_t *tapped, uint32_t *dropped, int *on, int *mute);
 /* sounds.c, on a host with files: the two sample libraries (docs/M0-AUDIT.md 58), read only */
 int so_lib_sound(const char *name);
 int so_lib_path(int place, const char *rel, char *out, int cap);

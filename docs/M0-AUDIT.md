@@ -3786,3 +3786,56 @@ three files the same after as before):
   each refused. No thread but the audio thread took the engine's lock.
 - **Not done there: a sound loaded onto a pad on the Move itself** (it would have changed the owner's
   project), **and the browser used by hand in a page on the Move.**
+
+## 59. Listening: the host's sound heard on its page (1 December 2026)
+
+The owner asked for what RemoteFM1 for Move has: the Move's audio streamed to the browser. The design is that
+one's (its README, "Listening on the page", and `listen.c`), in code of Feverdream's own.
+
+**What was built**
+
+- **A tap on the way out** (`core/listen.c`). The thread that makes the sound hands each finished block, as
+  it goes to the host's own output (on the Move: after the level, the effects, the master and the screen
+  reader's words), to `fd_listen_tap`. While a page listens the block is copied into a ring of 16,384 frames
+  that only this thread writes and only the server's thread reads, whole blocks or none; with nobody
+  listening it costs the reading of one number. No lock.
+- **The host is quiet while a page listens**, let down and up over 256 frames, unless a listener asks it to
+  play on. It is quiet if any listener wants it quiet.
+- **On the socket** (`plat/net/serve.c`): a page says "let me hear" (message 6, with whether the host plays
+  on), and says it again every second; the host sends the sound in pieces of 882 frames, twenty milliseconds
+  (message 137: the piece's number, its frames, the rate, two 16-bit channels). A listener with more than
+  48 KB unread is sent nothing until it has caught up. **One not heard from for three seconds is let go**, so a
+  page frozen in the background cannot leave the host silent. `GET /engine` says how many listen, whether the
+  host is quiet, and how many blocks were handed over and how many could not be.
+- **The page** (`web/js/main.js`): a LISTEN button in the top bar when the engine is elsewhere, and SPK beside
+  it while listening (the host plays on too; kept in the browser). The sound is played through a store that
+  rides out the network (`ListenStore`): 150 ms kept back before it starts, 50 ms more after each time it runs
+  dry, to half a second, a little less again after twenty calm seconds; a fiftieth faster when too much has
+  gathered, a jump when far too much; brought to the computer's own rate. It runs off the page's thread where
+  the browser allows (a secure page: localhost), and on the page's thread where it does not (the Move's own
+  plain `http` page). Hiding or leaving the page ends the listening. The button's light is green while it
+  plays and amber while it waits or has just run dry; its tip gives the milliseconds in store.
+- The desk host, which has no sound card, feeds the same tap, so its engine can be heard on its page too.
+
+**Tradeoffs taken**
+
+- **About a quarter of a second from the host to the ear**: for listening, not for playing in time.
+- **On the Move's own page the store runs on the page's thread**, which also draws the page: a busy page may
+  make it run dry more often than a secure page would.
+- **Sound is sent as it is, not packed**: about 176 KB a second to each listener.
+- **Any page on the port can listen**, and, listening, makes the Move quiet: the port has no password.
+- **A test run of the Move at no volume streams no sound**: the tap is after the test's own level.
+
+**Checked on the desk**
+
+- `make host-test`, two new checks: a client that asks is sent 99 pieces in two seconds (100 are due), in
+  order, each 882 frames, with a struck drum in them (its loudest sample 19,284 of 32,767), none unhanded, the
+  host saying one listener and itself quiet; a listener that asks the host to play on leaves it not quiet;
+  one that stops saying so is let go after three seconds and is sent nothing more.
+- **In a browser, a page of my own on the desk host, at no volume**: LISTEN switched on with the first scene
+  playing: 155 ms in store, nothing unhanded; it ended by itself when the tab was hidden. The other way of
+  running the store (`?sp`): listening, SPK (the host no longer quiet), and off (no listener), each as the host
+  then said.
+- `make check`: 401 ok, the recordings unchanged. The Move's package builds.
+- **Not checked: by ear, anywhere (every run was at no volume); on the Move, where the page is plain http and
+  the network is Wi-Fi; a long listen; two listeners; a phone.**

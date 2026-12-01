@@ -123,7 +123,16 @@ int main(int argc, char **argv)
             us = fd_cross_worst();
             if (us > g_worst)
                 g_worst = us;
-            w_render(128);
+            {   /* no sound card here, but a page can listen (docs/M0-AUDIT.md 59): the block as a host with one would play it */
+                const float *f = w_render(128);
+                int16_t pcm[256];
+                int k;
+                for (k = 0; k < 128; k++) {
+                    const float l = f[k] * 32767.0f, r = f[128 + k] * 32767.0f;
+                    pcm[2 * k] = (int16_t)(l > 32767 ? 32767 : l < -32767 ? -32767 : l), pcm[2 * k + 1] = (int16_t)(r > 32767 ? 32767 : r < -32767 ? -32767 : r);
+                }
+                fd_listen_tap(pcm, 128);
+            }
             busy += now() - a;
             rm_block((unsigned)((now() - a) * 1e6), (unsigned)(block * 1e6));     /* for the meter */
         }

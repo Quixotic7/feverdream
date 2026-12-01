@@ -196,6 +196,33 @@ try {
     ok("no thread but the audio thread took the engine's lock, and its jobs fitted in a block", about.faults === 0 && about.worst_us < 2902 && about0.worst_us >= 0,
       about.faults + " faults; the longest the audio thread spent on the server's jobs before one block: " + about.worst_us + " microseconds");
   }
+  {   // listening (docs/M0-AUDIT.md 59): the host's sound sent to a page that asks, and the host told to be quiet meanwhile
+    const got = [], was = C.port.onmessage, engineSays = async () => (await fetch(base + "/engine")).json();
+    C.port.onmessage = (e) => { if (e.data.sound) got.push(e.data); else was(e); };
+    C.send("w_new");                                    // a project whose first track is a kit with its starter sounds
+    await sleep(400);
+    const before = await engineSays();
+    C.port.postMessage({ listen: { on: true, spk: false } });
+    await sleep(500);
+    C.send("w_master", 0.8); C.send("w_pad", 0, 36, 120);
+    await sleep(500); C.port.postMessage({ listen: { on: true, spk: false } });
+    await sleep(1000);
+    const during = await engineSays(), n = got.length, loud = got.some((p) => p.sound.some((v) => Math.abs(v) > 300));
+    let inOrder = true;
+    got.forEach((p, i) => { if (p.seq !== got[0].seq + i || p.sound.length !== 1764 || p.rate !== 44100) inOrder = false; });
+    ok("a page that asks is sent the host's sound: twenty milliseconds a piece, in order, none missing, and the sound is in it",
+      before.listen === 0 && during.listen === 1 && during.quiet === 1 && n >= 85 && n <= 110 && inOrder && loud && during.unheard === before.unheard,
+      n + " pieces in two seconds (100 are due), each " + (got[0] ? got[0].sound.length / 2 : 0) + " frames; the host says " + during.listen + " listening and itself quiet: " + during.quiet + "; blocks it could not hand over: " + (during.unheard - before.unheard) + "; in order " + inOrder + "; its loudest sample " + got.reduce((m, p) => Math.max(m, p.sound.reduce((q, v) => Math.max(q, Math.abs(v)), 0)), 0) + "; before: " + before.listen);
+    C.port.postMessage({ listen: { on: true, spk: true } });
+    await sleep(300);
+    const spk = await engineSays();
+    await sleep(3400);                                  // .. and then says nothing more: a page gone quiet is let go
+    const gone = await engineSays(), n2 = got.length;
+    await sleep(400);
+    ok("a listener that wants the host to play on leaves it playing; one not heard from for three seconds is let go, and the sending stops",
+      spk.listen === 1 && spk.quiet === 0 && gone.listen === 0 && gone.quiet === 0 && got.length === n2, "playing on too: quiet " + spk.quiet + "; after three seconds of silence from the page: " + gone.listen + " listening, " + (got.length - n2) + " pieces more");
+    C.port.onmessage = was;
+  }
   C.close();
 } catch (e) { ok("the checks ran to the end", false, String(e && e.stack || e)); }
 async function findEngineAt() { const r = await fetch(base + "/engine"); return (await r.json()).host; }

@@ -418,9 +418,11 @@ async function run() {
       node = new AudioWorkletNode(ac, "feverdream", { numberOfInputs: 1, outputChannelCount: [2], processorOptions: { wasm, devices: extDevices } });
     }
     node.port.onmessage = (e) => {
+      if (e.data.sound) return listenGot(e.data);       // the host's sound, for a page that listens
       if (!e.data.state) {
         if (e.data.link) {                              // the engine over the socket: found, or out of reach (it plays on by itself)
           link = e.data.link;
+          if (link === "up" && lis.want) listenTell();  // found again: it is told again that this page listens
           say(link === "up" ? "CONNECTED TO THE ENGINE ON " + engineName() + ". THIS PAGE CONTROLS IT." : "LOST THE ENGINE ON " + engineName() + ". IT PLAYS ON BY ITSELF. LOOKING FOR IT.");
         }
         // the project: whole, as its file's text, then the pieces that change. The page changes it only by sending commands
@@ -1137,6 +1139,13 @@ function drawTop() {
     click: () => openMenu(384, 22, "THE SCALE", SCALEN.map((nm, i) => ({ label: nm, on: i === scale, pick: () => send("w_key", root, i) }))) });
   // from the right: the Move, the audio thread's load, the two views
   const xm = W - 50, xc = xm - 30, xs = xc - 26 - 94, cpu = Math.max(0, Math.min(1, S.cpu || 0));
+  if (engine) {                                         // left of the views: hear the engine's host on this page
+    const on = lis.want, dry = on && performance.now() - lis.dryAt < 5000, st = lis.said, lx = xs - 78;
+    button(lx, 5, 50, 13, (cc) => { rect(lx + 4, 9, 5, 5, !on ? cc : lis.state === "on" && !dry ? ACC.ok : ACC.warn); text(lx + 12, 8, "LISTEN", cc); }, on,
+      { tip: on ? "Listening to " + engineName().toLowerCase() + " here" + (st ? ": " + st.ms + " milliseconds in store" + (st.dry ? ", run dry " + st.dry + (st.dry === 1 ? " time" : " times") : "") : ", waiting for its sound") + ". Click to stop, and give it its own sound back"
+        : "Hear " + engineName().toLowerCase() + "'s sound on this computer. About a quarter of a second behind: for listening, not for playing in time. It is quiet itself meanwhile, unless SPK is on", click: () => { if (lis.want) listenStop(); else listenStart(); } }, ACC.browser);
+    if (on) button(lx + 52, 5, 24, 13, "SPK", listenSpk(), { tip: listenSpk() ? engineName() + " plays on too while this page listens. Click to make it quiet" : engineName() + " is quiet while this page listens. Click to let it play on too", click: () => { ui.spk = !listenSpk(); keep(); listenTell(); say(listenSpk() ? engineName() + " PLAYS ON TOO." : engineName() + " IS QUIET WHILE THIS PAGE LISTENS."); } }, ACC.browser);
+  }
   if (engine) button(xm, 5, 46, 13, link === "up" ? (engine.host === "move" ? "MOVE ON" : "DESK ON") : "LOST", link === "up", { tip: link === "up" ? "The engine is on " + engineName().toLowerCase() + ". This page controls it; closing the page stops nothing" : "The engine is out of reach. It plays on by itself; the page is looking for it",
     click: () => say(link === "up" ? "THE ENGINE IS ON " + engineName() + ". THIS PAGE CONTROLS IT. CLOSING THE PAGE STOPS NOTHING." : "THE ENGINE ON " + engineName() + " IS OUT OF REACH. IT PLAYS ON BY ITSELF.") });
   else button(xm, 5, 46, 13, midiN ? "MIDI " + midiN : "MOVE --", midiN > 0, { tip: midiN ? midiN + " MIDI input" + (midiN > 1 ? "s play" : " plays") + " the chosen track" : "The engine is in this browser. Click for MIDI keyboards",
@@ -1572,6 +1581,96 @@ function drawArrange() {
   g.restore(); clip = null;
   hits.push({ x: ox + gx, y: SY, w: gw, h: TABY - SY, wheel: (dx, dy) => { arrX += Math.abs(dx) > Math.abs(dy) ? dx : dy; }, pan: { start: () => arrX, drag: (d, v0) => { arrX = v0 - d.dx; } } });
 }
+
+// ---------------------------------------------------------------- listening: the host's sound, heard on this page
+// (docs/M0-AUDIT.md 59; the design is RemoteFM1 for Move's). The engine's host sends what it plays, twenty
+// milliseconds a piece; this plays it through a small store of sound that rides out the network's unevenness: a
+// little is kept back before playing begins, more after each time it runs dry, and it is played a touch faster when
+// too much has gathered. The host itself is quiet meanwhile, unless SPK asks it to play on. Leaving the page, or
+// hiding it, ends the listening, so the host is never left silent by a page nobody is looking at.
+class ListenStore {
+  constructor(outRate) {
+    this.N = 65536; this.buf = new Float32Array(this.N * 2);      // a second and a half, two channels
+    this.step = 44100 / outRate; this.least = 6615; this.most = 22050;      // kept back: 150 ms, to 500 ms
+    this.dry = 0; this.skips = 0; this.taken = 0;
+    this.clear();
+  }
+  clear() { this.w = 0; this.r = 0; this.going = false; this.back = this.least; this.calm = 0; }
+  put(pcm) {                                            // two 16-bit channels, one after the other
+    const n = pcm.length >> 1, m = this.N - 1;
+    if (this.w + n - this.r > this.N - 8) { this.r = this.w + n - this.back; this.skips++; }      // nowhere to put it: the oldest is let go
+    for (let i = 0; i < n; i++) { const o = ((this.w + i) & m) * 2; this.buf[o] = pcm[2 * i] / 32768; this.buf[o + 1] = pcm[2 * i + 1] / 32768; }
+    this.w += n; this.taken += n;
+  }
+  take(L, R) {
+    const n = L.length, m = this.N - 1, b = this.buf;
+    if (this.w - this.r > this.back + 17640) { this.r = this.w - this.back; this.skips++; }      // far too much has gathered: jump to where it should be
+    const step = this.w - this.r > this.back + 2646 ? this.step * 1.02 : this.step;            // somewhat too much: a fiftieth faster
+    for (let i = 0; i < n; i++) {
+      const have = this.w - this.r;
+      if (!this.going && have >= this.back) this.going = true;
+      if (this.going && have < 2) { this.going = false; this.dry++; this.calm = 0; this.back = Math.min(this.most, this.back + 2205); }     // ran dry: more is kept back from now on
+      if (!this.going) { L[i] = 0; R[i] = 0; continue; }
+      const k = Math.floor(this.r), f = this.r - k, a = (k & m) * 2, c = ((k + 1) & m) * 2;
+      L[i] = b[a] + (b[c] - b[a]) * f; R[i] = b[a + 1] + (b[c + 1] - b[a + 1]) * f;
+      this.r += step;
+    }
+    this.calm += n * this.step;
+    if (this.calm > 20 * 44100 && this.back > this.least) { this.back = Math.max(this.least, this.back - 882); this.calm = 0; }       // twenty seconds without running dry: a little less
+  }
+  said() { return { ms: Math.round((this.w - this.r) / 44.1), back: Math.round(this.back / 44.1), dry: this.dry, skips: this.skips, taken: this.taken, going: this.going }; }
+}
+const lis = { want: false, state: "off", ctx: null, node: null, store: null, gain: null, hb: 0, said: null, dryAt: 0, seq: -1, gaps: 0, pieces: 0 };
+const listenSpk = () => ui.spk === true;
+function listenTell() { if (node && node.port && engine) node.port.postMessage({ listen: { on: lis.want, spk: listenSpk() } }); }
+async function listenStart() {                          // from a click: a browser lets sound begin only from one
+  if (!engine) return say("THE ENGINE IS IN THIS BROWSER: ITS SOUND IS HERE ALREADY.");
+  if (link !== "up") return say("THE ENGINE ON " + engineName() + " IS OUT OF REACH. THERE IS NOTHING TO HEAR.");
+  try {
+    if (!lis.ctx) {
+      lis.ctx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: "interactive" });
+      lis.gain = lis.ctx.createGain(); lis.gain.connect(lis.ctx.destination);
+      const asked = new URLSearchParams(location.search).get("vol");     // ?vol=N: a page asked to be that loud listens that loud
+      lis.gain.gain.value = asked !== null ? Math.pow(Math.max(0, Math.min(100, +asked || 0)) / 100, 2) : 1;
+      if (window.isSecureContext && lis.ctx.audioWorklet && !new URLSearchParams(location.search).has("sp")) {      // off the page's own thread where the browser allows it (?sp: the other way, for a check)
+        const src = ListenStore.toString() + '\nregisterProcessor("fd-listen", class extends AudioWorkletProcessor {\n constructor() { super(); this.s = new ListenStore(sampleRate); this.t = 0; this.port.onmessage = (e) => { if (e.data === "clear") this.s.clear(); else this.s.put(new Int16Array(e.data)); }; }\n process(_, o) { this.s.take(o[0][0], o[0][1] || o[0][0]); if ((this.t += o[0][0].length) >= sampleRate / 4) { this.t = 0; this.port.postMessage(this.s.said()); } return true; }\n});';
+        const url = URL.createObjectURL(new Blob([src], { type: "application/javascript" }));
+        await lis.ctx.audioWorklet.addModule(url); URL.revokeObjectURL(url);
+        lis.node = new AudioWorkletNode(lis.ctx, "fd-listen", { numberOfInputs: 0, outputChannelCount: [2] });
+        lis.node.port.onmessage = (e) => listenSaid(e.data);
+      } else {                                          // a plain http page (the Move's own) is given no worklet: the same store, on this thread
+        lis.store = new ListenStore(lis.ctx.sampleRate);
+        lis.node = lis.ctx.createScriptProcessor(2048, 0, 2);
+        let t = 0;
+        lis.node.onaudioprocess = (e) => { const o = e.outputBuffer; lis.store.take(o.getChannelData(0), o.getChannelData(1)); if ((t += o.length) >= lis.ctx.sampleRate / 4) { t = 0; listenSaid(lis.store.said()); } };
+      }
+      lis.node.connect(lis.gain);
+    }
+    await lis.ctx.resume();
+  } catch { lis.state = "off"; return say("THIS BROWSER WOULD NOT START THE SOUND. NOTHING IS HEARD HERE."); }
+  if (lis.store) lis.store.clear(); else lis.node.port.postMessage("clear");
+  lis.want = true; lis.state = "wait"; lis.seq = -1; lis.said = null;
+  listenTell();
+  clearInterval(lis.hb); lis.hb = setInterval(listenTell, 1000);     // said again each second: a page that has stopped saying so is let go by the host
+  say("LISTENING TO " + engineName() + " HERE. " + (listenSpk() ? "IT PLAYS ON TOO." : "IT IS QUIET ITSELF MEANWHILE: SPK LETS IT PLAY ON TOO."));
+}
+function listenStop(why) {
+  if (!lis.want) return;
+  lis.want = false; lis.state = "off";
+  clearInterval(lis.hb);
+  listenTell();
+  if (lis.ctx) lis.ctx.suspend().catch(() => {});
+  if (why !== "quiet") say("NO LONGER LISTENING HERE. " + engineName() + " HAS ITS OWN SOUND BACK.");
+}
+function listenGot(d) {                                 // a piece of the host's sound
+  if (!lis.want || !lis.node) return;
+  if (lis.seq >= 0 && d.seq !== ((lis.seq + 1) >>> 0)) lis.gaps++;
+  lis.seq = d.seq; lis.pieces++;
+  if (lis.store) lis.store.put(d.sound); else lis.node.port.postMessage(d.sound.buffer, [d.sound.buffer]);
+}
+function listenSaid(s) { if (lis.said && s.dry > lis.said.dry) lis.dryAt = performance.now(); lis.said = s; if (lis.want) lis.state = s.going ? "on" : "wait"; }
+document.addEventListener("visibilitychange", () => { if (document.hidden && lis.want) listenStop("quiet"); });
+addEventListener("pagehide", () => { if (lis.want) listenStop("quiet"); });
 
 // ---------------------------------------------------------------- the browser: what can be loaded, down the left
 // Double-click a thing to load it on the chosen track, or drag it to a track. It folds to a rail, and its right edge

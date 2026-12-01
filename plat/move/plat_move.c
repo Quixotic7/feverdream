@@ -290,6 +290,7 @@ static void *audio_main(void *arg)
             g_peak = pk;
             voice_mix(buf, FRAMES, vol);                /* the words, over the engine's sound and as loud as a test lets anything be */
         }
+        fd_listen_tap(buf, FRAMES);                     /* what a page listening hears: the block as the Move plays it. While one asks, the Move itself is quiet */
         if (fade < FADE_BLOCKS) {
             for (i = 0; i < FRAMES * 2; i++)
                 dst[i] = (int16_t)(buf[i] * fade / FADE_BLOCKS);

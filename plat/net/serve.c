@@ -7,6 +7,8 @@
  *     3  send me the whole project again
  *     4  the project as a file, please: the rest is a word saying why, given back with it
  *     5  open this project: a length byte and a word saying why, a length byte and the file's name, then its text
+ *     6  let me hear what the host plays: a byte, 1 yes or 0 no; a byte, 1 the host plays on too. Said again every second
+ *        while it listens: a listener not heard from for three seconds is let go (docs/M0-AUDIT.md 59)
  *
  *   to a client
  *     129  hello: a line of JSON (the host's name, the protocol's number, the lists of names the page needs)
@@ -17,6 +19,8 @@
  *     134  the project as a file: a length byte and the word that asked for it, then the text
  *     135  a project was opened or not: 0, or 1 and the bits PROJECT_LOAD gives (core/cmd.def); then the word and the name as they came
  *     136  the catalog: every kind of device there is, as JSON (core/registry.c). Sent once, after hello
+ *     137  sound: the number of this piece (four bytes), its frames (two), 44100 (four), then that many frames of two
+ *          16-bit channels, least significant byte first. Twenty milliseconds a piece, to those that asked (6)
  *
  * This thread never touches the engine and takes no lock the audio thread takes (core/cross.h). It keeps a copy of
  * the project of its own. A command goes across to the audio thread as a job; thirty times a second another job
@@ -46,7 +50,7 @@
 #define TICK_MS 33
 #define SLOW (512 * 1024)       /* a client this far behind is sent no telemetry until it catches up */
 
-typedef struct { int on, fresh; int16_t t, c; } client;
+typedef struct { int on, fresh; int16_t t, c; int listen, spk; long heard; uint32_t lseq; } client;     /* listen: it hears the host's output; spk: and wants the host to go on playing; heard: when it last said so */
 static client K[MAXC];
 static serve_host H;
 static pthread_t g_thread;
@@ -217,10 +221,54 @@ static void on_open(int cl)
     K[cl].on = 1, K[cl].fresh = 1;
     g_nclients++;
 }
+static long now_ms(void);
+/* who listens, told to the tap: any listener, and whether any of them wants the host itself quiet */
+static void listen_count(void)
+{
+    int i, n = 0, quiet = 0;
+    for (i = 0; i < MAXC; i++)
+        if (K[i].on && K[i].listen)
+            n++, quiet |= !K[i].spk;
+    fd_listen_set(n, quiet);
+}
+/* the sound that has gathered, a piece of twenty milliseconds at a time, to each listener that is keeping up. A
+ * listener far behind is sent nothing until it has caught up; one not heard from for three seconds is let go, so a
+ * page frozen in the background cannot leave the host silent. */
+#define LISTEN_FRAMES 882
+static void listen_pump(void)
+{
+    static uint8_t msg[10 + LISTEN_FRAMES * 4];
+    const long now = now_ms();
+    int i, any = 0, gone = 0;
+    for (i = 0; i < MAXC; i++)
+        if (K[i].on && K[i].listen) {
+            if (now - K[i].heard > 3000)
+                K[i].listen = 0, gone = 1;
+            else
+                any = 1;
+        }
+    if (gone)
+        listen_count();
+    while (any && fd_listen_read((int16_t *)(void *)(msg + 10), LISTEN_FRAMES)) {
+        const uint16_t fr = LISTEN_FRAMES;
+        const uint32_t rate = 44100;
+        memcpy(msg + 4, &fr, 2), memcpy(msg + 6, &rate, 4);
+        for (i = 0; i < MAXC; i++)
+            if (K[i].on && K[i].listen && net_backlog(i) < 48 * 1024) {
+                const uint32_t seq = K[i].lseq++;
+                memcpy(msg, &seq, 4);
+                put(i, 137, msg, (int)sizeof msg);
+            }
+    }
+}
 static void on_close(int cl)
 {
-    if (cl >= 0 && cl < MAXC && K[cl].on)
-        K[cl].on = 0, g_nclients--;
+    if (cl >= 0 && cl < MAXC && K[cl].on) {
+        const int was = K[cl].listen;
+        K[cl].on = 0, K[cl].listen = 0, g_nclients--;
+        if (was)
+            listen_count();
+    }
 }
 static void on_message(int cl, const uint8_t *d, int n)
 {
@@ -244,6 +292,16 @@ static void on_message(int cl, const uint8_t *d, int n)
         break;
     case 3:
         whole(cl);
+        break;
+    case 6:
+        if (n >= 3) {
+            const int on = d[1] != 0, spk = d[2] != 0, changed = on != K[cl].listen || spk != K[cl].spk;
+            if (on && !K[cl].listen)
+                K[cl].lseq = 0;
+            K[cl].listen = on, K[cl].spk = spk, K[cl].heard = now_ms();
+            if (changed)
+                listen_count();
+        }
         break;
     case 4: {
         uint8_t head[66] = { 134 };
@@ -290,8 +348,15 @@ __attribute__((weak)) int fd_host_faults(void) { return 0; }     /* a host that 
 __attribute__((weak)) unsigned fd_host_worst(void) { return 0; }
 static int on_about(char *out, int cap)
 {
-    return snprintf(out, (size_t)cap, "{\"feverdream\":1,\"proto\":%d,\"host\":\"%s\",\"faults\":%d,\"worst_us\":%u,\"waiting\":%d,\"states\":%d}\n", PROTO, H.name, fd_host_faults(), fd_host_worst(),
-                    x_waiting() | d_waiting(), x_states() + d_states());       /* waiting: a device's memory has not reached the audio thread yet */
+    uint32_t tapped, lost;
+    int on, quiet, i, n = 0;
+    fd_listen_stats(&tapped, &lost, &on, &quiet);
+    for (i = 0; i < MAXC; i++)
+        n += K[i].on && K[i].listen;
+    /* waiting: a device's memory has not reached the audio thread yet. listen: pages hearing the host; quiet: the host silent for them;
+     * heard and unheard: blocks of sound handed to them, and blocks they were too far behind to be handed */
+    return snprintf(out, (size_t)cap, "{\"feverdream\":1,\"proto\":%d,\"host\":\"%s\",\"faults\":%d,\"worst_us\":%u,\"waiting\":%d,\"states\":%d,\"listen\":%d,\"quiet\":%d,\"heard\":%u,\"unheard\":%u}\n",
+                    PROTO, H.name, fd_host_faults(), fd_host_worst(), x_waiting() | d_waiting(), x_states() + d_states(), n, on && quiet, tapped, lost);
 }
 
 /* thirty times a second: what changed to everyone, then what moves to each */
@@ -364,6 +429,7 @@ static void *run(void *arg)
         }
         net_poll((int)(next - now_ms() > 0 ? (next - now_ms() > 5 ? 5 : next - now_ms()) : 0));       /* never long asleep: refusals go back promptly */
         reap(0);
+        listen_pump();
         x_provide();                                    /* a large effect's memory, made ready here for the audio thread to take: never made there */
         rec_settle();
         if (H.idle)
