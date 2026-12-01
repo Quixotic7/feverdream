@@ -3302,3 +3302,51 @@ recording into a kit pad or a sampler, Grab and Bounce, undo for a pad's device 
 Overview on the pads, and everything the plan left out from the start (macros, MIDI effects, chords,
 automation recording). Nothing in M6 has been tried by ear or by hand on the unit by me: every check on the
 Move was silent, through its test hook.
+
+## 48. From the owner's hands on the Move: a kit's pads, lit (1 December 2026)
+
+The first two things the owner found, running it on the unit: a kit's pads did not light as they were triggered,
+and the chosen pad's colour was not obvious. The owner pointed at the kit in RemoteFM1 for Move as the one to
+learn from.
+
+**What that kit does** (its `docs/design/KIT-SPEC.md`, "the pads' lights", and `rfmv_kit_leds`): a pad with a
+sound is its colour, dim; bright while it sounds, for 150 milliseconds after its note; the chosen pad white; a
+pad held white; an empty pad dark. Dim is a third of bright. It can be a third because it gives each light an
+exact colour, as red, green and blue, by the surface's own message.
+
+**Why Feverdream's were hard to read.** It lit pads from the surface's palette of 128 colours: the chosen pad
+the track's colour, the others the palette's dimmer one of that hue. On the unit those two are close. And
+nothing lit a pad when it sounded, though the engine has counted each pad's strikes for the page since
+section 28.
+
+**What changed**
+
+- **Exact colours** (`led_rgb`, `core/app.c`): `F0 00 21 1D 01 01 3B <0 a note's light, 0x10 a controller's>
+  <number> <red, green, blue: each its low seven bits, then its high bit> F7`, the message RemoteFM1 for Move
+  sends. Sixteen bytes, six packets, queued whole or not at all. What is taken for a transfer never cuts a
+  message of several packets in two. The palette still lights everything else, and a pad goes from one to the
+  other as the view changes.
+- **A kit's pads in Note Mode** (`core/leds.c`): a pad that holds a sound is the track's colour at 80 parts of
+  256; bright, at the track's full colour, for 150 milliseconds after it is struck, by the sequencer, a pad, a
+  key or another track's notes (`d_pad_hits`); the chosen pad white; a pad held white; a pad on a held step
+  white; a sampler pad with no sound dark. The right sixteen, which are the chosen pad at sixteen strengths,
+  are white from dim to bright, the harder the brighter.
+- A track's colour is kept as red, green and blue beside its palette number (`FD_TRACK_RGB`).
+
+**Tradeoffs taken**
+
+- *The chosen pad stays white while it sounds*, as in RemoteFM1's kit: its hits are seen on the sixteen steps
+  below, which are its own. If that is missed on the pad, white could give way to the track's colour for the
+  150 milliseconds.
+- *One colour a kit, not one a row.* RemoteFM1's four rows are four tracks, each with its colour. A Feverdream
+  kit is one track, and a pad's colour says whose it is.
+- *Only a kit's pads are exact so far.* The steps, the session's clips and a synth's pads are still the
+  palette's.
+
+**Checked on the desk**: `tests/kitpads.txt`, 19 expectations, in exact colours: the chosen pad white and the
+others the track's orange at a third; the right sixteen from `242424` to `BABABA`; a pad held white, and chosen
+when let go; a pad on a held step white; with the clock running, pad 1 bright at its hit, dim 250 milliseconds
+later, bright again at its next; Setup and Session Mode back on the palette, and the kit's colours again after.
+The simulator has `rgb` beside `led`. `make check`: 376 ok, the recordings unchanged. The Move's package builds.
+**Not checked: on the unit.** Whether a third reads as dim enough there, and whether six packets a pad keeps up
+when a busy kit lights many at once, are for the unit to say.

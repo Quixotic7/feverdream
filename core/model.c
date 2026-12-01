@@ -25,6 +25,8 @@ static const int8_t SCALE[FD_NSCALE][8] = {
 /* warm for 1-4, cool for 5-8 (docs/DESIGN.md 3.2): orange, amber, yellow, chartreuse; turquoise, sky, periwinkle, purple */
 const uint8_t FD_TRACK_COL[FD_NT] = { 3, 8, 40, 9, 15, 16, 21, 23 };
 const uint8_t FD_TRACK_DIM[FD_NT] = { 69, 79, 77, 81, 93, 95, 105, 109 };
+const uint8_t FD_TRACK_RGB[FD_NT][3] = { { 255, 110, 20 }, { 255, 170, 0 }, { 255, 230, 30 }, { 150, 235, 40 },
+                                         { 30, 220, 190 }, { 60, 170, 255 }, { 130, 130, 255 }, { 180, 90, 255 } };
 
 static int scale_n(void)
 {

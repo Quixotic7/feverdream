@@ -1,0 +1,40 @@
+# A kit's pads, lit (docs/M0-AUDIT.md 48; the rule is RemoteFM1 for Move's kit's): the chosen pad white, the others
+# their track's colour and dim, a pad bright while it sounds whatever struck it, a pad held white; the right sixteen
+# white, brighter the harder. Exact colours, as red, green and blue in sixteens.
+rgb note 68 FFFFFF      # track 1, a kit: pad 1 is the chosen one, white
+rgb note 69 4F2206      # the others: the track's orange at a third of its brightness
+rgb note 95 4F2206      # (the sixteenth, top of the left four columns)
+rgb note 72 242424      # the right sixteen: the softest
+rgb note 99 BABABA      # .. to the hardest
+step 1                  # the chosen pad on steps 1 and 5
+step 5
+pad 2 100               # another pad pressed: white while it is held
+rgb note 69 FFFFFF
+pad 2 0
+rgb note 69 FFFFFF      # and it is the chosen one now
+wait 400
+rgb note 68 4F2206      # pad 1 is not, and has stopped sounding: dim
+hold 1 350              # a step held: the pads on it are white
+rgb note 68 FFFFFF
+note 16 0
+wait 200
+rgb note 68 4F2206
+tap 85                  # Play: pad 1 is struck by the sequencer at once
+rgb note 68 FF6E14      # bright, in the track's colour, while it sounds
+wait 250
+rgb note 68 4F2206      # and dim again between its hits
+wait 190                # step 5 comes round
+rgb note 68 FF6E14
+tap 85
+wait 300
+rgb note 68 4F2206
+cc 49 127               # Setup has the pads: dark, the palette's way
+step 2
+cc 49 0
+led note 68 0
+tap 51
+rgb note 68 4F2206      # and back
+tap 50                  # Session Mode: the pads are clips, in the palette's colours
+led note 92 120
+tap 50
+rgb note 68 4F2206

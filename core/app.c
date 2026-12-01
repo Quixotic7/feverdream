@@ -14,7 +14,9 @@
 typedef struct { uint8_t p[RING][4]; volatile uint32_t head, tail; } ring_t;
 static ring_t g_in, g_led;
 static pthread_mutex_t g_mu;
-static uint8_t g_lnote[128], g_lcc[128];
+/* what each light was last sent: a colour of the surface's own palette (0..127), or 0x1000000 + an exact colour as
+ * red, green and blue (led_rgb) */
+static uint32_t g_lnote[128], g_lcc[128];
 static fd_project g_shadow;
 static gfx g_scr;
 static uint8_t g_prev[1024];
@@ -51,15 +53,40 @@ void led_reset(void)
 
 void led_send(int is_cc, int n, int colour)
 {
-    uint8_t *cache = is_cc ? g_lcc : g_lnote;
+    uint32_t *cache = is_cc ? g_lcc : g_lnote;
     const uint8_t p[4] = { (uint8_t)(is_cc ? 0x0B : 0x09), (uint8_t)(is_cc ? 0xB0 : 0x90), (uint8_t)n, (uint8_t)colour };
     if (n < 0 || n > 127 || cache[n] == (uint8_t)colour)
         return;
     if (ring_push(&g_led, p))
         cache[n] = (uint8_t)colour;
 }
+/* An exact colour for a light, each of red, green and blue 0..255, where the palette's nearest is not near enough: a
+ * pad at rest a third as bright as when it sounds (docs/M0-AUDIT.md 48). The surface's own message for it,
+ * F0 00 21 1D 01 01 3B <0 a note's light, 0x10 a controller's> <number> <red, green and blue, each its low seven bits
+ * then its high bit> F7, as RemoteFM1 for Move sends it: sixteen bytes, six packets. Queued whole or not at all, and
+ * asked for again at the next frame if there was no room */
+void led_rgb(int is_cc, int n, int r, int g, int b)
+{
+    uint32_t *cache = is_cc ? g_lcc : g_lnote;
+    const uint32_t v = 0x1000000u | (uint32_t)(r & 255) << 16 | (uint32_t)(g & 255) << 8 | (uint32_t)(b & 255);
+    const uint8_t s[16] = { 0xF0, 0x00, 0x21, 0x1D, 0x01, 0x01, 0x3B, (uint8_t)(is_cc ? 0x10 : 0x00), (uint8_t)n, (uint8_t)(r & 0x7F), (uint8_t)((r & 255) >> 7),
+                            (uint8_t)(g & 0x7F), (uint8_t)((g & 255) >> 7), (uint8_t)(b & 0x7F), (uint8_t)((b & 255) >> 7), 0xF7 };
+    const uint32_t room = (__atomic_load_n(&g_led.tail, __ATOMIC_ACQUIRE) + RING - g_led.head - 1u) % RING;
+    int i;
+    if (n < 0 || n > 127 || cache[n] == v || room < 6u)
+        return;
+    for (i = 0; i < 5; i++) {
+        const uint8_t p[4] = { 0x04, s[i * 3], s[i * 3 + 1], s[i * 3 + 2] };
+        ring_push(&g_led, p);
+    }
+    {
+        const uint8_t p[4] = { 0x05, 0xF7, 0, 0 };
+        ring_push(&g_led, p);
+    }
+    cache[n] = v;
+}
 
-int fd_led(int is_cc, int n) { return is_cc ? g_lcc[n & 127] : g_lnote[n & 127]; }
+int fd_led(int is_cc, int n) { return (int)(is_cc ? g_lcc[n & 127] : g_lnote[n & 127]); }
 
 static int load_slot(int t, int s)                      /* 0: its file could not be read */
 {
@@ -278,11 +305,28 @@ void fd_audio(int16_t *stereo, int frames)
     }
 }
 
+/* What is queued for the surface, as many as there is room for. A message of several packets (an exact colour, the
+ * answer to the power button) goes in one transfer or waits for the next: it is not cut in two */
 int fd_leds_take(uint8_t out[][4], int max)
 {
     int n = 0;
-    while (n < max && ring_pop(&g_led, out[n]))
-        n++;
+    for (;;) {
+        const uint32_t t = g_led.tail, h = __atomic_load_n(&g_led.head, __ATOMIC_ACQUIRE);
+        int len = 1;
+        if (t == h || n >= max)
+            break;
+        if ((g_led.p[t][0] & 0x0F) == 0x04 && g_led.p[t][1] == 0xF0) {         /* a long message begins: how many packets to its end */
+            uint32_t q = t;
+            while (q != h && (g_led.p[q][0] & 0x0F) == 0x04 && len < 12)
+                q = (q + 1) % RING, len++;
+            if (q == h)                                 /* (its end is not queued yet) */
+                break;
+        }
+        if (n + len > max && n > 0)
+            break;
+        while (len-- > 0 && n < max && ring_pop(&g_led, out[n]))
+            n++;
+    }
     return n;
 }
 

@@ -251,6 +251,7 @@ typedef struct fd_project {
 
 extern fd_project P;
 extern const uint8_t FD_TRACK_COL[FD_NT], FD_TRACK_DIM[FD_NT];
+extern const uint8_t FD_TRACK_RGB[FD_NT][3];            /* each track's colour as red, green and blue, for a light given an exact colour */
 
 void m_project_init(fd_project *p);
 void m_demo(void);                                      /* the demo project, into an empty one (demo.c) */
@@ -625,6 +626,7 @@ void c_describe(char *out, int cap);
 void ui_draw(gfx *s, uint32_t now);
 void ui_words(char *out, int cap);                      /* the page's words: every page has them */
 void leds_update(uint32_t now);
+void led_rgb(int is_cc, int n, int r, int g, int b);    /* app.c: an exact colour for a light, each part 0..255 */
 void led_send(int is_cc, int n, int colour);            /* app.c: queued for the surface, only when it changes */
 void led_reset(void);
 

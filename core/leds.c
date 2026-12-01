@@ -77,6 +77,58 @@ static uint8_t pad_led(int pad, int blink)
     return m_in_scale(pitch) ? C_LGREY : C_DGREY;
 }
 
+/* A kit's pads in Note Mode, in exact colours (docs/M0-AUDIT.md 48; the rule is RemoteFM1 for Move's kit's): a pad that
+ * holds a sound is its track's colour, dim; while it sounds, whatever struck it, bright; the chosen pad is white; a
+ * pad held is white; a pad with no sound is dark. The right sixteen are the chosen pad at sixteen strengths: white,
+ * brighter the harder. 0: the pads are something else now, and the palette lights them */
+#define GLOW_MS 150u
+static int g_glow_t = -1;
+static uint8_t g_glow_n[16];
+static uint32_t g_glow[16];
+static void kit_glow(uint32_t now)
+{
+    const int t = C.trk;
+    int l;
+    if (P.t[t].type != TY_KIT) {
+        g_glow_t = -1;
+        return;
+    }
+    for (l = 0; l < 16; l++) {
+        const uint8_t n = (uint8_t)d_pad_hits(t, l);
+        if (g_glow_t == t && n != g_glow_n[l])
+            g_glow[l] = now ? now : 1;
+        else if (g_glow_t != t)
+            g_glow[l] = 0;
+        g_glow_n[l] = n;
+    }
+    g_glow_t = t;
+}
+static int kit_pad_rgb(int pad, uint32_t now, int rgb[3])
+{
+    const int t = C.trk, r = pad / 8, col = pad % 8;
+    const fd_track *k = &P.t[t];
+    const uint8_t *c = FD_TRACK_RGB[t];
+    int f = 0, white = 0, hs[16], idx[FD_CHORD], n, i;
+    if (C.ov || C.sampling || C.mode != MODE_NOTE || c_loop_mode() || k->type != TY_KIT)
+        return 0;
+    if (col < 4) {
+        const int l = r * 4 + col, empty = k->slot[l].src == SRC_SAMPLE && d_sample_frames(t, l) < 2;
+        if (C.padpitch[pad] >= 0 || l == (k->pad_sel & 15))
+            white = 255;
+        else if (!empty)
+            f = g_glow[l] && now - g_glow[l] < GLOW_MS ? 256 : 80;
+        if (c_held_steps(hs)) {                         /* a held step shows the pads on it in white */
+            n = m_step_notes(c_clip(), hs[0], idx);
+            for (i = 0; i < n; i++)
+                if (c_clip()->n[idx[i]].pitch == 36 + l)
+                    white = 255;
+        }
+    } else
+        white = C.padpitch[pad] >= 0 ? 255 : 36 + (r * 4 + col - 4) * 10;
+    rgb[0] = white ? white : c[0] * f / 256, rgb[1] = white ? white : c[1] * f / 256, rgb[2] = white ? white : c[2] * f / 256;
+    return 1;
+}
+
 static uint8_t step_led(int i, int blink, int fast)
 {
     const int t = C.trk;
@@ -130,8 +182,12 @@ void leds_update(uint32_t now)
     const int shift = c_shift() && !(C.toggle.down && !C.toggle.held && !C.toggle.used);
     fd_target g;
     int i;
-    for (i = 0; i < 32; i++)
-        led_send(0, N_PAD0 + i, pad_led(i, blink));
+    kit_glow(now);
+    for (i = 0; i < 32; i++) {
+        int rgb[3];
+        if (kit_pad_rgb(i, now, rgb)) led_rgb(0, N_PAD0 + i, rgb[0], rgb[1], rgb[2]);
+        else led_send(0, N_PAD0 + i, pad_led(i, blink));
+    }
     for (i = 0; i < 16; i++) {
         led_send(0, N_STEP0 + i, step_led(i, blink, fast));
         /* the icon under a step: lit when the step is a function (R6) */

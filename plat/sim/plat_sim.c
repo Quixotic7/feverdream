@@ -171,6 +171,15 @@ int main(int argc, char **argv)
                 printf("FAIL line %d: led %s %s is %d, expected %s\n", ln, a, b, fd_led(!strcmp(a, "cc"), atoi(b)), c);
                 fails++;
             }
+        } else if (!strcmp(cmd, "rgb")) {               /* a light given an exact colour: rgb note 68 RRGGBB (in sixteens) */
+            const int want = 0x1000000 | (int)strtol(c, 0, 16);
+            fd_frame(screen, now);
+            if (fd_led(!strcmp(a, "cc"), atoi(b)) != want) {
+                const int got = fd_led(!strcmp(a, "cc"), atoi(b));
+                if (got & 0x1000000) printf("FAIL line %d: rgb %s %s is %06X, expected %s\n", ln, a, b, got & 0xFFFFFF, c);
+                else printf("FAIL line %d: rgb %s %s is the palette's %d, expected the exact colour %s\n", ln, a, b, got, c);
+                fails++;
+            }
         } else if (!strcmp(cmd, "peak")) {
             if ((atoi(a) == 0 && peak > 0) || peak < atoi(a)) {
                 printf("FAIL line %d: peak %ld, expected %s\n", ln, peak, atoi(a) ? "at least that" : "silence");
