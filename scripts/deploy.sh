@@ -23,7 +23,8 @@ if [[ "${1:-}" == --launch || "${1:-}" == --test ]] && [[ "${FD_FORCE:-}" != 1 ]
     fi
 fi
 $SSH "$HOST" 'P=$(pidof feverdream-host); if [ -n "$P" ]; then kill -TERM $P; n=0; while [ $n -lt 40 ] && pidof feverdream-host >/dev/null; do sleep 0.25; n=$((n+1)); done; sleep 8; echo "deploy: stopped the running one"; fi; mkdir -p '"$DEST"
-for f in feverdream-host feverdream-heal standalone module.json THIRD_PARTY_LICENSES.md; do
+for f in feverdream-host feverdream-heal standalone module.json THIRD_PARTY_LICENSES.md intro.fdl; do
+    [[ -f "$DIR/dist/feverdream/$f" ]] || continue
     scp -q -o BatchMode=yes -o LogLevel=ERROR "$DIR/dist/feverdream/$f" "$HOST:$DEST/.$f.new"
     $SSH "$HOST" "mv '$DEST/.$f.new' '$DEST/$f'"
 done

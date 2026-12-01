@@ -506,6 +506,13 @@ int main(int argc, char **argv)
         else
             logf_("web: cannot listen on port %d", FD_PORT);
     }
+    {   /* the picture at launch (docs/M0-AUDIT.md 65): the logo's frames, beside the program. No test shows it */
+        char intro[600];
+        int n;
+        snprintf(intro, sizeof intro, "%s/intro.fdl", g_dir);
+        if (access("/dev/shm/fd-test", F_OK) != 0 && (n = fd_intro_file(intro)))
+            logf_("intro: %d frames from %s", n, intro);
+    }
     test_open();
     {   /* the voice: Schwung's own, a program started here (voice.h). Without it the words are only logged */
         static const voice_cfg V = { 0, 0, 0, voice_log };

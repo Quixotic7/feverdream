@@ -540,6 +540,57 @@ static void lib_step(void)
     pthread_mutex_unlock(&g_mu);
 }
 
+/* ------------------------------------------------------------------ the picture at launch (docs/M0-AUDIT.md 65)
+ * The owner's animated logo: frames of the screen's own size, a bit a dot (tools/intro.py makes the file), shown one
+ * after another from the first frame the host asks for until they run out. It is a picture and no more: the engine
+ * runs under it and every control does what it does, and the first thing pressed, turned or touched ends it. A file
+ * that is not there, or is no such file, shows nothing. Everything here is the control thread's. */
+static uint8_t *g_intro;                                /* the frames, 1024 bytes each: 64 rows of 16, the leftmost dot the top bit */
+static int g_intro_n, g_intro_ms, g_intro_on;           /* on: 1 waiting for the first frame to be asked for, 2 showing */
+static uint32_t g_intro_t0;
+int fd_intro_file(const char *path)
+{
+    uint8_t h[16], *b = 0;
+    FILE *f = fopen(path, "rb");
+    int n = 0, ms = 0, ok = 0;
+    if (!f)
+        return 0;
+    if (fread(h, 1, 16, f) == 16 && !memcmp(h, "FDINTRO1", 8) && (h[8] | h[9] << 8) == GW && (h[10] | h[11] << 8) == GH) {
+        n = h[12] | h[13] << 8, ms = h[14] | h[15] << 8;
+        ok = n > 0 && n <= 3000 && ms >= 10 && ms <= 1000 && (b = malloc((size_t)n * 1024)) && fread(b, 1024, (size_t)n, f) == (size_t)n;
+    }
+    fclose(f);
+    if (!ok) {
+        free(b);
+        return 0;
+    }
+    pthread_mutex_lock(&g_mu);
+    free(g_intro);
+    g_intro = b, g_intro_n = n, g_intro_ms = ms, g_intro_on = 1;
+    pthread_mutex_unlock(&g_mu);
+    return n;
+}
+int fd_intro_showing(void) { return g_intro_on != 0; }
+/* the frame for now onto the screen; 0: the picture is over */
+static int intro_draw(gfx *s, uint32_t now)
+{
+    const uint8_t *fr;
+    uint32_t f;
+    int x, y;
+    if (g_intro_on == 1)
+        g_intro_on = 2, g_intro_t0 = now;
+    f = (now - g_intro_t0) / (uint32_t)g_intro_ms;
+    if (f >= (uint32_t)g_intro_n) {
+        g_intro_on = 0;
+        return 0;
+    }
+    fr = g_intro + (size_t)f * 1024;
+    for (y = 0; y < GH; y++)
+        for (x = 0; x < GW; x++)
+            s->p[y][x] = (uint8_t)(fr[y * 16 + (x >> 3)] >> (7 - (x & 7)) & 1);
+    return 1;
+}
+
 int fd_ui_step(uint32_t now_ms)
 {
     uint8_t p[4];
@@ -548,10 +599,14 @@ int fd_ui_step(uint32_t now_ms)
     while (ring_pop(&g_in, p)) {
         if ((p[0] >> 4) == 0 && ((p[0] & 0x0F) == 0x04 || (p[0] & 0x0F) == 0x06 || (p[0] & 0x0F) == 0x07))
             power_feed(p);
+        if (g_intro_on && ((p[1] & 0xF0) == 0x90 || (p[1] & 0xF0) == 0xB0) && p[3] > 0)
+            g_intro_on = 0;                             /* anything pressed, turned or touched: the picture at launch is over (and the press does what it does) */
         c_midi(p);
     }
     c_tick(now_ms);
     pthread_mutex_unlock(&g_mu);
+    if (!g_intro_on && g_intro)                         /* its frames are let go of, outside the lock */
+        free(g_intro), g_intro = 0;
     while (g_ndone)                                     /* what the controls' commands left: let go of here, outside the lock */
         fd_cmd_finish(&g_done[--g_ndone]);
     if (g_reload) {
@@ -632,7 +687,8 @@ int fd_frame(uint8_t packed[1024], uint32_t now_ms)
 {
     int changed;
     pthread_mutex_lock(&g_mu);
-    ui_draw(&g_scr, now_ms);
+    if (!g_intro_on || !intro_draw(&g_scr, now_ms))
+        ui_draw(&g_scr, now_ms);
     leds_update(now_ms);
     pthread_mutex_unlock(&g_mu);
     g_pack(&g_scr, packed);

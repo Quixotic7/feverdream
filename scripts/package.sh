@@ -11,6 +11,8 @@ rm -rf dist/feverdream
 mkdir -p dist/feverdream
 cp module/module.json module/standalone build/move/feverdream-host build/move/feverdream-heal THIRD_PARTY_LICENSES.md dist/feverdream/
 chmod 755 dist/feverdream/{standalone,feverdream-host,feverdream-heal}
+# the picture shown at launch (tools/intro.py makes it from a sheet of frames)
+[[ -f module/intro.fdl ]] && cp module/intro.fdl dist/feverdream/ || true
 # the page the host serves: its files, and the engine as WebAssembly for the page's own WAV export, if it was built
 mkdir -p dist/feverdream/web/js
 cp web/index.html dist/feverdream/web/

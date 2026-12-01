@@ -4122,3 +4122,46 @@ well" by ear and that the "browser on the Move works well" by hand.)
 - A page served by the host loading a Move kit was checked through the socket, not walked in a browser.
 - Two things read at one instant (a kit from a page and one from the Move's screen) share the reader's one
   store of nodes, as presets and kits did before this section: unlikely, and not guarded.
+
+## 65. The picture at launch (1 December 2026)
+
+The owner made an animated logo, a sheet of 320 frames each the Move's screen (128 x 64, black and white), and
+asked for it "to be shown on the Move's screen when you initially launch the Fever Dream app".
+
+**What was built**
+
+- **`tools/intro.py`** makes the sheet into the file the host plays, `module/intro.fdl`: a short head (its
+  size, how many frames, milliseconds a frame) and every frame a bit a dot, 327,696 bytes. Thirty frames a
+  second, which is how often the Move's screen is drawn: 10.6 seconds. Only Python is needed. The sheet itself
+  is the owner's and stays outside the repository; the file made from it is in it, and in the package.
+- **The engine** (`core/app.c`, `fd_intro_file`) shows the frames one after another from the first frame the
+  host asks for, in place of the screen's own drawing, and goes back to that when they run out.
+- **It is a picture and no more.** The engine runs under it: the lights, the page, the voice and every control
+  are as always. **The first thing pressed, turned or touched ends it, and does what it does** (a pad sounds,
+  Play plays). A control let go of does not end it.
+- The Move's host reads the file from beside its program at each start. With no such file, or one that is not
+  such a file, nothing is shown and the host starts as before. A test run on the unit (`deploy.sh --test`) does
+  not show it, so the unit's checks see the screen they expect.
+
+**Tradeoffs**
+
+- **Ten and a half seconds is long for something seen at every launch.** That is why any control ends it and
+  nothing waits for it. Shortening it is a matter of the sheet, or of the frames a second given to the tool.
+- **Kept as it is, not packed**: 328 kB in the repository and about 100 kB more in the package. Packed against
+  the frame before it would be about half that, for a reader of its own in the engine.
+- **A message that takes the whole screen** (a sample that cannot be read, say) is under the picture while it
+  shows. It is still spoken.
+- Nothing is said for it: it is a picture at the start, and the voice says what it said before.
+
+**Checked**
+
+- `make check`: 410 checks, none failing; the recorded sound unchanged. New: `tests/intro.txt` in the
+  simulator: the picture starts dark, shows the board, the creature, the swirl and the name at their times
+  (pictures looked at: the right way up, the name readable), is over by itself after 10.6 seconds, is ended by
+  a pad pressed (which is chosen as it would be) and by the wheel turned, and not by a control let go of.
+- The frames in the file are, bit for bit, those of a second reading of the sheet.
+
+**Not checked**
+
+- **On the Move.** How it looks on the panel, whether thirty a second is kept there, and whether something the
+  surface sends by itself at the start ends it early.
