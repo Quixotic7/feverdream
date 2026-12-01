@@ -1620,7 +1620,7 @@ function dropTrack() {                                  // the track under the m
   return x < 8 * CW ? Math.floor(x / CW) : -1;
 }
 function drawBrowser() {                                // returns its width
-  const top = SY, bot = H - STAT, max = Math.max(96, Math.min(260, FW - 492)), c = ACC.browser;
+  const top = SY, bot = infoOn() ? infoTop() : H - STAT, max = Math.max(96, Math.min(260, FW - 492)), c = ACC.browser;
   if (!ui.bopen) {                                      // folded: a rail
     const over = hit(0, top, 14, bot - top, { tip: "Open the browser", click: () => { ui.bopen = true; } });
     rect(13, top, 1, bot - top, fade(c, 0.5));
@@ -1726,6 +1726,7 @@ function device(x, y, w, h, key, title, body, o = {}) {     // returns its width
     xr -= 2;
   }
   if (o.tools) o.tools(xr, y + 1);
+  if (o.help) hit(x + 1, y + DH, w - 2, h - DH - 1, { tip: title.replace("  ", " > ") + ". " + o.help });      // what it has to explain: the Info box's, not written on it
   FG = DACC = acc;                                      // its picture is drawn in its own colour
   body(x + 4, y + DH + 4);
   FG = INK;
@@ -2327,10 +2328,12 @@ function drawTumble(x, y) {
 }
 // The editor registry: a sequencer's own picture, by the name its type gives in the catalog. One this page has no
 // editor for gets the plain panel, as a device with no picture does.
-const EDITORS = { step: { w: 16 * 13, draw: (x, y) => drawSteps(x, y, false) }, lanes: { w: 54 + 16 * 13, draw: (x, y) => drawSteps(x, y, true) }, tumble: { w: 122 + 3 * 38, draw: (x, y) => drawTumble(x, y) } };
+const EDITORS = { step: { w: 16 * 13, draw: (x, y) => drawSteps(x, y, false), help: "One bar of the chosen clip, a column a step. A bar standing in a column is a note there: the taller, the higher its pitch. A mark on top of it: more than one note, a chord. Click a step to put in the last note played, or to take its notes out. A clip longer than a bar is shown a bar at a time; the step strip below has the way to the other bars. The Clip tab has every note" },
+  lanes: { w: 54 + 16 * 13, draw: (x, y) => drawSteps(x, y, true), help: "A kit's lanes: a row a pad, a block a step, eight pads at a time (the eight the chosen pad is among). Click a block to switch the pad on or off there; click a pad's name to hear it and choose it. Each lane can have a length, a rate and a direction of its own, set in the Clip tab, and then drifts against the others. A clip longer than a bar is shown a bar at a time" },
+  tumble: { w: 122 + 3 * 38, draw: (x, y) => drawTumble(x, y), help: "TUMBLE drops the clip's notes into a turning polygon. Each falls, bounces off the walls, and sounds when it strikes one: the harder, the louder. The same notes, shape and seed play the same every time. Bake to steps, in its swap list, writes what it plays into the clip as plain steps" } };
 function editorOf(t) {
   const d = devAt(t, 1), y = d && CAT.byType.get(d.type), own = y && EDITORS[y.panel];
-  return own ? { ...own, name: y.name } : { w: plainW(seqPar), draw: (x, yy) => drawPlain(x, yy, 1, seqPar), name: y ? y.name : "UNKNOWN" };
+  return own ? { ...own, name: y.name } : { w: plainW(seqPar), draw: (x, yy) => drawPlain(x, yy, 1, seqPar), name: y ? y.name : "UNKNOWN", help: "" };
 }
 // Which bar of the chosen clip the step views show (docs/M0-AUDIT.md 51). They show sixteen steps, and a clip may be
 // sixteen bars: while the clip plays they follow its playhead, until a bar is asked for by hand; choosing a clip, or
@@ -2360,7 +2363,7 @@ function drawSteps(x, y0, kit) {
         else { fillr(sx, ry, CS - 1, CS - 1, on ? (s === play ? INK : c) : s === play ? DIM : k % 4 ? OFF : GREY); if (o2) box(sx, ry, CS - 1, CS - 1, INK); }
       }
     }
-    text(x, y + 8 * CS + 6, pages > 1 ? "BAR " + (pg + 1) + " OF " + pages + ". LANES' LENGTHS: THE CLIP TAB" : "EACH LANE'S LENGTH AND RATE: THE CLIP TAB");
+    if (pages > 1) text(x, y + 8 * CS + 6, "BAR " + (pg + 1) + " OF " + pages, DIM);
     return;
   }
   for (let k = 0; k < 16; k++) {
@@ -2374,8 +2377,7 @@ function drawSteps(x, y0, kit) {
     if (n > 1) rect(sx + 2, y + 2, CS - 5, 2, c);
     text(sx + (k < 9 ? 3 : 0), y + 64, k + 1, s === play ? c : INK);
   }
-  text(x, y + 80, pages > 1 ? "BAR " + (pg + 1) + " OF " + pages + ". TALLER IS HIGHER." : "A BAR IS A NOTE: TALLER IS HIGHER.");
-  text(x, y + 90, "A MARK ON TOP: A CHORD.");
+  if (pages > 1) text(x, y + 80, "BAR " + (pg + 1) + " OF " + pages, DIM);
 }
 // the chosen clip's steps, always under the devices: click one to turn it on or off; click its tab to choose it,
 // and every knob above then locks its value on that step
@@ -2498,12 +2500,10 @@ function drawRack(bx, by, t, cur, ox) {
     if (carry && carry.pad === l && carrying) dith(x, y, PW - 1, PH - 1, "d25", PANEL);       // it is on its way somewhere
     if (aim) box(x - 1, y - 1, PW + 1, PH + 1, INK);
   }
-  text(bx, by + 4 * PH + 3, reach && carry.pad != null ? (altHeld ? "LET GO: A COPY LANDS THERE" : "LET GO: MOVE. ALT: COPY") : "DRAG A PAD: MOVE. ALT: COPY", DIM);
 }
 function drawHollow(bx, by, t, pad) {                   // the device of a pad that holds nothing: how to give it something
   text(bx + 4, by + 6, "THIS PAD HOLDS NOTHING.", DIM);
-  text(bx + 4, by + 22, "DROP A SOUND ON IT,", DIM); text(bx + 4, by + 32, "CARRY A PAD TO IT,", DIM); text(bx + 4, by + 42, "OR PRESS LOAD.", DIM);
-  button(bx + 4, by + 60, 76, 12, "DRUM SYNTH", false, { tip: "Put a drum synth on pad " + (pad + 1), click: () => { send("w_padsrc", t, pad, 1, pad % 8); say("PAD " + (pad + 1) + " HOLDS A DRUM SYNTH."); } });
+  button(bx + 4, by + 22, 76, 12, "DRUM SYNTH", false, { tip: "Put a drum synth on pad " + (pad + 1), click: () => { send("w_padsrc", t, pad, 1, pad % 8); say("PAD " + (pad + 1) + " HOLDS A DRUM SYNTH."); } });
 }
 function drawBar() {
   const t = sel.t, T = tr(t), y = BARY + 3, h = STRIPY - BARY - 14, name = names[t] || "", ox = OX, c = PAL[t];
@@ -2530,7 +2530,7 @@ function drawBar() {
       const lp = panelOf(devAt(t, 2), par);
       add("sound", 0, device(x, y, lp.w, h, "sound", "LOOP  " + (sound[1] || "").slice(0, 20), (bx, by) => lp.draw(bx, by, 2, par), { power: power(1, 2),
         tools: (xr, ty) => hbtn(xr - 30, ty, 30, "LOAD", { tip: "Load a sound file into clip " + (sel.c + 1) + ". Or drop one on the page", click: () => picker.click() }) }));
-    } else add("seq", 0, device(x, y, ed.w + 8, h, "seq", "SEQ  " + ed.name, (bx, by) => ed.draw(bx, by), { acc: ACC.clip, power: power(0, 1),
+    } else add("seq", 0, device(x, y, ed.w + 8, h, "seq", "SEQ  " + ed.name, (bx, by) => ed.draw(bx, by), { acc: ACC.clip, power: power(0, 1), help: ed.help,
       swap: () => [...SEQ.map((nm, i) => ({ label: nm, on: st === i, pick: () => { setSeq(t, i); say(name + " IS PLAYED BY " + nm); } })).filter((it, i) => i !== 1 || T.type === 2),
         { label: "BAKE TO STEPS", tip: "What " + SEQ[st] + " plays of the chosen clip, written out as plain steps over a number of bars", pick: () => setTimeout(() => bakeMenu(Math.max(4, mouse.x - 40), mouse.y), 0) }] }));
     if (T.type === 3) ;                               // (its one device is drawn already)
@@ -2554,9 +2554,10 @@ function drawBar() {
       const hollow = isKit && !!k.empty, title = (isKit ? "PAD " + (pad + 1) + "  " : "SAMPLER  ") + (hollow ? "EMPTY" : k.name.slice(0, 12));
       // The rack and what its chosen pad holds are one thing, drawn glued as Live draws them: the sides that meet are
       // square and share one line, the outer corners round (docs/M0-AUDIT.md 50).
-      if (isKit) add("sound", 0, device(x, y, 194, h, "rack", "DRUM RACK", (bx, by) => drawRack(bx, by, t, pad, ox), { power: power(1, 2), glue: 2 }) - 5);
+      if (isKit) add("sound", 0, device(x, y, 194, h, "rack", "DRUM RACK", (bx, by) => drawRack(bx, by, t, pad, ox), { power: power(1, 2), glue: 2,
+        help: "A kit's pads, in two banks of sixteen; the tiles at the left show each bank and which of its pads hold a sound. Press a pad to hear it and choose it: what it holds is shown beside the rack. Drag a pad onto another to move it there (the two change places if that one holds a sound); hold it over the other bank's tile to reach that bank. Hold Alt while dragging to copy it. Delete empties the chosen pad. A sound dragged from the browser onto a pad lands on that pad" }) - 5);
       const pp = hollow ? { w: 178, draw: (bx, by) => drawHollow(bx, by, t, pad) } : panelOf(devAt(t, 2), par);
-      add("sound", 0, device(x, y, pp.w, h, "sound", title, (bx, by) => pp.draw(bx, by, 2, par), { tools, power: isKit ? null : power(1, 2), glue: isKit ? (hollow ? 1 : 3) : 0,
+      add("sound", 0, device(x, y, pp.w, h, "sound", title, (bx, by) => pp.draw(bx, by, 2, par), { tools, power: isKit ? null : power(1, 2), glue: isKit ? (hollow ? 1 : 3) : 0, help: hollow ? "An empty pad. Drop a sound on it from the browser, carry another pad to it, press LOAD for a sound file, or put a drum synth on it" : "",
         swap: !isKit ? null : () => [{ label: "DRUM SAMPLER", on: !drum, tip: "A sample on this pad", pick: () => send("w_padsrc", t, pad, 0, pad % 8) },
           { label: "DRUM SYNTH", on: drum, tip: "A drum synth on this pad: its pitch is its own, whatever the pad", pick: () => send("w_padsrc", t, pad, 1, pad % 8) }] }));
       if (isKit && !hollow) {                         // the pad's own routing, whatever it holds
@@ -2976,6 +2977,37 @@ function drawLaneEd(t, c, y0, y1, IW, notes, col, ox) {
   hits.push({ x: ox + gx, y: y0, w: W - gx, h: y1 - y0, wheel: (dx, dy, e) => { if (e.shiftKey || Math.abs(dx) > Math.abs(dy)) laneX += (dx || dy) / W16; else rollTop += dy / RH; },
     pan: { start: () => [laneX, rollTop], drag: (d, v0) => { laneX = v0[0] - d.dx / W16; rollTop = v0[1] - d.dy / RH; } } });
 }
+// The Info box (docs/M0-AUDIT.md 53): as Live's Info View, a frame at the lower left, as tall as the devices, that
+// says in full what the thing under the pointer is and does. The ? at the left of the status line opens and shuts it.
+// What a device has to explain is said here (its `help`), not written on the device.
+const infoOn = () => ui.info !== false && !PHONE;
+const infoTop = () => (TABY > SY + 40 && TABY < H - STAT - 40 ? TABY : H - STAT - 212);
+let infoText = "";
+function wrapWords(str, cols) {
+  const out = [];
+  for (const para of String(str).split("\n")) {
+    let ln = "";
+    for (const w of para.split(" ")) {
+      if (ln && ln.length + 1 + w.length > cols) { out.push(ln); ln = w; } else ln = ln ? ln + " " + w : w;
+      while (ln.length > cols) { out.push(ln.slice(0, cols)); ln = ln.slice(cols); }
+    }
+    out.push(ln);
+  }
+  return out;
+}
+function drawInfo(tip) {
+  if (!infoOn()) return;
+  const y = infoTop(), h = H - STAT - y, w = BWID, c = ACC.browser, inside = mouse.x >= 0 && mouse.x < w && mouse.y >= y && mouse.y < y + h;
+  panel(0, y + 1, w - 2, h - 2, GREY);
+  const oc = hit(1, y + 1, 12, 10, { tip: "Shut the Info box. The ? at the lower left opens it again", click: () => { ui.info = false; keep(); } });
+  fillr(3, y + 3, 10, 9, oc ? GREY : OFF); rect(5, y + 7, 6, 1, INK);
+  text(17, y + 4, "?", c); text(28, y + 4, "INFO", INK);
+  if (tip && !inside) infoText = tip;
+  const words = (infoText || "Point at anything to read what it is and what it does.\nThis box shuts with the ? at the lower left.").toUpperCase();
+  const cut = words.search(/[.:] /), head = cut > 0 && cut < 60 ? words.slice(0, cut + 1) : "", rest = head ? words.slice(cut + 2) : words, cols = Math.max(8, Math.floor((w - 12) / 6));
+  const hl = head ? wrapWords(head, cols) : [], rl = wrapWords(rest, cols), room = Math.floor((h - 22) / 9);
+  [...hl.map((l) => [l, INK]), ...(head ? [["", INK]] : []), ...rl.map((l) => [l, DIM])].slice(0, room).forEach(([l, col], i) => text(6, y + 18 + i * 9, l, col));
+}
 function drawStatus() {
   rect(0, H - STAT, W, 1, LINE);
   const inside = (r) => mouse.x >= r.x && mouse.x < r.x + r.w && mouse.y >= r.y && mouse.y < r.y + r.h;
@@ -2983,8 +3015,13 @@ function drawStatus() {
   status = edit && edit.save !== undefined ? "NAME YOUR " + edit.what + ". RETURN SAVES IT, ESCAPE DOES NOT." : edit ? "RENAMING TRACK " + (edit.t + 1) + ". RETURN KEEPS THE NAME, ESCAPE LEAVES IT AS IT WAS." : now < flash.until ? flash.text
     : drag && carry && carry.pad != null ? "CARRYING PAD " + (carry.pad + 1) + " " + carry.label + ". LET GO ON ANOTHER PAD TO MOVE IT THERE; THE TWO CHANGE PLACES IF THAT ONE HOLDS A SOUND. HOLD ALT TO COPY IT."
     : drag && carry ? (carry.move != null ? "MOVING " + carry.label + ". LET GO WHERE IT SHOULD SIT IN THE CHAIN." : "CARRYING " + carry.label + ". LET GO OVER A TRACK" + (carry.kind === "effect" ? ", OR IN THE CHAIN OF DEVICES." : ".")) : over ? over.tip : "READY.";
-  text(4, H - 10, status.slice(0, Math.floor((W - 8) / 6)));
+  {                                                     // at the lower left: the Info box's switch
+    const on = infoOn(), ov = !PHONE && hit(1, H - STAT + 1, 13, STAT - 2, { tip: on ? "Shut the Info box" : "Open the Info box: what the thing under the pointer is and does, in full", click: () => { ui.info = !on; keep(); } });
+    if (!PHONE) { fillr(2, H - STAT + 2, 12, STAT - 3, on ? ACC.browser : ov ? GREY : OFF); text(5, H - 10, "?", on ? PAPER : INK); }
+  }
+  text(PHONE ? 4 : 18, H - 10, status.slice(0, Math.floor((W - (PHONE ? 8 : 22)) / 6)));
   if (status !== said) { said = status; words.textContent = status; }
+  drawInfo(over && !(drag && carry) ? over.tip : null);
   const cur = drag && drag.r.cursor ? drag.r.cursor : !drag && topHit && topHit.cursor ? topHit.cursor : "default";
   if (cv.style.cursor !== cur) cv.style.cursor = cur;
   if (carry && drag && drag.moved) {                    // a thing from the browser on its way to a track
@@ -3127,6 +3164,7 @@ function draw(ts) {
   else {
     drawTop();
     BWID = drawBrowser();
+    if (infoOn()) BWID = Math.max(BWID, 150);           // the Info box needs its width though the browser is folded
     OX = BWID; W = FW - BWID;                           // the rest is drawn from the browser's edge
     layout();
     g.save(); g.translate(OX, 0);
