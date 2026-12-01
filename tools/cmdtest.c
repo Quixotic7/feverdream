@@ -134,6 +134,8 @@ static void session(void)
     C(FC_NOTE_PUT, 7, 2, 12, 62, 90, 36);              /* what the Move's controls send (docs/M0-AUDIT.md 33): notes put in, changed and taken out .. */
     C(FC_NOTE_PUT, 7, 2, 12, 65, 70, 0);
     C(FC_NOTE_PUT, 7, 2, 13, 60, 100, 0);
+    C(FC_NOTE_MOVE, 7, 2, 13, 60, 14 * 24 + 12, 64);    /* .. and what an editor's hand does: a note to another place and pitch, and its start pulled back */
+    C(FC_NOTE_EDIT, 7, 2, 14, 64, 4, 14 * 24);
     C(FC_NOTE_EDIT, 7, 2, 12, 62, 3, -7);
     C(FC_NOTE_EDIT, 7, 2, 12, 65, 2, 69);
     C(FC_NOTE_DEL, 7, 2, 13, -1, 0, 0);

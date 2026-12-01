@@ -87,6 +87,9 @@ export const CALLS = {
   w_clipname: ["CLIP_NAME", (t, c, name) => F(t, c, 0, 0, 0, 0, { blob: ascii(name, 11) })],
   w_clipcopy: ["CLIP_COPY", (t0, c0, t1, c1) => F(t0, c0, t1, c1)],
   w_lane: ["LANE_SET", (t, c, lane, field, v) => F(t, c, lane, field, v)],
+  w_noteput: ["NOTE_PUT", (t, c, step, pitch, vel, len) => F(t, c, step, pitch, vel, len)],      // len in parts of a step, 24 a step; 0: the track's own
+  w_noteedit: ["NOTE_EDIT", (t, c, step, pitch, which, v) => F(t, c, step, pitch, which, v)],     // which: 0 velocity, 1 length in parts, 2 pitch, 3 offset, 4 start in parts
+  w_notemove: ["NOTE_MOVE", (t, c, step, pitch, pos, to) => F(t, c, step, pitch, pos, to)],      // pos in parts of a step from the clip's start; to: its pitch
   w_notedel: ["NOTE_DEL", (t, c, step, pitch) => F(t, c, step, pitch)],     // notes out: step -1 every step, pitch -1 every pitch
   w_fn: ["FN", (t, c, op, i, v) => F(t, c, op, i, v)],
   // what TUMBLE plays of a clip: op 0 drop a note of that pitch in, 1 take one out, 2 take all out, 3 its seed
@@ -107,7 +110,7 @@ export const CALLS = {
 };
 
 // the commands that change a clip's own content: the first of a gesture is a step for undo, the rest go on with it
-const EDITS = new Set(["NOTE_TOGGLE", "NOTE_SET", "TRIG_SET", "CLIP_LEN", "CLIP_NAME", "LANE_SET", "FN", "PARAM_UNLOCK", "TUMBLE", "STEP_TOOL", "AUDIO_CLIP"]);
+const EDITS = new Set(["NOTE_PUT", "NOTE_EDIT", "NOTE_MOVE", "NOTE_DEL", "BAKE", "NOTE_TOGGLE", "NOTE_SET", "TRIG_SET", "CLIP_LEN", "CLIP_NAME", "LANE_SET", "FN", "PARAM_UNLOCK", "TUMBLE", "STEP_TOOL", "AUDIO_CLIP"]);
 export const FLAG_CONT = 1;
 
 // A sender's memory of the gesture in hand: which clips it has already changed. begin() at a press or a key.

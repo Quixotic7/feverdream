@@ -987,8 +987,27 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         for (i = 0; i < cl->nn && !n; i++)              /* the first of that pitch on that step: there is one, but for two notes moved onto each other */
             if (cl->n[i].step == k->a && cl->n[i].pitch == k->b)
                 n = &cl->n[i];
-        if (!n || k->d < 0 || k->d > 3)
+        if (!n || k->d < 0 || k->d > 4)
             return refuse(r, "No such note, or no such value of a note");
+        if (k->d == 4) {                                /* where it starts, its end staying where it is (docs/M0-AUDIT.md 56) */
+            const int end = n->step * FD_SUB + n->micro + n->len, pos = v < 0 ? 0 : v, ns = (pos + 6) / FD_SUB;
+            if (pos >= end)
+                return refuse(r, "A note starts before it ends");
+            if (ns >= FD_NS)
+                return refuse(r, "No such step");
+            if (ns != n->step) {
+                for (i = 0; i < cl->nn; i++)
+                    if (&cl->n[i] != n && cl->n[i].step == ns && cl->n[i].pitch == n->pitch)
+                        return refuse(r, "A note of that pitch is on that step already");
+                if (m_step_notes(cl, ns, 0) >= FD_CHORD)
+                    return refuse(r, "That step holds all the notes it can");
+            }
+            edit(k, t, c);
+            if (ns != n->step && !m_step_notes(cl, ns, 0) && !m_step_locks(cl, ns))
+                cl->t[ns] = cl->t[n->step];
+            n->step = (uint8_t)ns, n->micro = (int8_t)(pos - ns * FD_SUB), n->len = (uint16_t)(end - pos);
+            break;
+        }
         edit(k, t, c);
         switch (k->d) {
         case 0: n->vel = (uint8_t)(v < 1 ? 1 : v > 127 ? 127 : v); break;
@@ -996,6 +1015,32 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         case 2: n->pitch = (uint8_t)(v < 0 ? 0 : v > 127 ? 127 : v); break;
         default: n->micro = (int8_t)(v < -23 ? -23 : v > 23 ? 23 : v); break;
         }
+        break;
+    }
+    case FC_NOTE_MOVE: {                                /* (docs/M0-AUDIT.md 56) */
+        fd_clip *cl = &P.t[t].clip[c];
+        const int pos = k->d < 0 ? 0 : k->d, ns = (pos + 6) / FD_SUB, np = (int)(k->v + 0.5f);
+        fd_note *n = 0;
+        if (!(k->v == k->v))
+            return refuse(r, "That is not a number");
+        for (i = 0; i < cl->nn && !n; i++)
+            if (cl->n[i].step == k->a && cl->n[i].pitch == k->b)
+                n = &cl->n[i];
+        if (!n)
+            return refuse(r, "No such note");
+        if (ns >= FD_NS || np < 0 || np > 127)
+            return refuse(r, "No such step or pitch");
+        if (ns != n->step || np != n->pitch) {
+            for (i = 0; i < cl->nn; i++)
+                if (&cl->n[i] != n && cl->n[i].step == ns && cl->n[i].pitch == np)
+                    return refuse(r, "A note of that pitch is on that step already");
+            if (ns != n->step && m_step_notes(cl, ns, 0) >= FD_CHORD)
+                return refuse(r, "That step holds all the notes it can");
+        }
+        edit(k, t, c);
+        if (ns != n->step && !m_step_notes(cl, ns, 0) && !m_step_locks(cl, ns))
+            cl->t[ns] = cl->t[n->step];                 /* the step's own values go with a note to a step that had nothing */
+        n->step = (uint8_t)ns, n->micro = (int8_t)(pos - ns * FD_SUB), n->pitch = (uint8_t)np;
         break;
     }
     case FC_STEP_CLEAR:

@@ -3611,3 +3611,52 @@ or put it back to its defaults.
 to 12 steps; SNARE cleared from the list (2 notes out); KICK reset (16 again, its 4 hits back).
 `make web-test`, `make host-test`: passing. **Not checked: the rack's pads lighting, by eye; undo of the list's
 entries.**
+
+## 56. The note editor: a note taken hold of (1 December 2026)
+
+The owner asked for the Clip tab's notes to work as a piano roll does: a note dragged to another step or
+pitch, a press and release that does not delete it, its length changed by dragging either end, a grid finer
+than a step, the sequencer's rate chosen, and timing off the grid shown and kept.
+
+**What was there already, in the engine.** A note has always had how far off its step it starts (23 parts of
+24 either way) and a length in 24ths of a step, and a note played while recording is written with both. A
+clip has always had eight rates. The page showed none of it: it drew every note on its step, whole steps
+long, and a click on a note took it out.
+
+**What was built**
+
+- **`NOTE_MOVE`** (`core/cmd.def`, the last line): a note goes to another place and pitch with its velocity
+  and length. The place is counted in 24ths of a step from the clip's start, so a move can be off the grid.
+  And **`NOTE_EDIT`'s fifth value**: where a note starts, its end staying. Both refuse a place where a note of
+  that pitch already is. A note that starts within a quarter of a step before a step is that step's note,
+  early; any later and it is the step's it starts in, late.
+- **The editor** (`drawClip`, `web/js/main.js`). Notes are drawn where they start and as long as they are. A
+  press and release on a note chooses it (a white edge). Dragged by its body it moves along the steps and up
+  and down the pitches, keeping how far off the grid it was; dragged by its end it is longer or shorter;
+  dragged by its start, its start moves and its end stays. It is drawn where it would land and lands when it
+  is let go: one command, one step of undo. A double-click or Delete takes the chosen note out. A click on
+  nothing puts a note there, as before.
+- **A grid**: sixteenths, thirty-seconds, or off (a 24th of a step), on a button beside the length.
+- **The clip's rate** on a button beside PLAY: 1/16x to 2x, the engine's eight. Sixteen steps are still a page.
+
+**Tradeoffs taken**
+
+- **The finest timing is a 24th of a step**, about 5 ms at 120: what the engine keeps. With the grid off,
+  that is the grid.
+- **Two notes of one pitch cannot be on one step**, however far apart inside it: the engine names a note by
+  its step and pitch.
+- **A note cannot start more than 23 parts before its step**, so one moved to the very start of the clip
+  starts on it.
+- **The kit's lane editor is as it was**: a block a step, on or off.
+
+**Checked**
+
+- `make seq-test`, four new checks: a note moved keeps its velocity and length; a move onto another note is
+  refused; a start pulled back leaves the end; a thirty-second long, and a little early of its step.
+- **In a browser, a page of my own, silent**, on the demo's bass clip: a press and release left the note; a
+  drag took it two steps on and two semitones up; an end dragged made a note three steps from two; with the
+  grid at thirty-seconds a note was put half a step in, half a step long, and moved half a step; Delete and a
+  double-click each took a note out; the rate set to 1/2x.
+- `make check`: 395 ok, the recordings unchanged.
+- **Not checked: a recording played off the grid seen in the editor; a drag of a note's start; the grid off;
+  a kit's notes under STEP; a real mouse in the owner's hand.**

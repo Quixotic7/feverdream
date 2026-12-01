@@ -2808,12 +2808,16 @@ function drawAudioClip() {
     text(gx, gy + gh + 8, m.slice(0, Math.floor(gw / 6)), DIM);
   }
 }
+const SPEEDS = ["1/16X", "1/8X", "1/4X", "1/2X", "3/4X", "1X", "3/2X", "2X"], STEPLEN = ["a whole note", "a half note", "a quarter note", "an eighth note", "an eighth-note triplet", "a sixteenth note", "a sixteenth-note triplet", "a thirty-second note"];
+let selNote = null, noteHand = null;                    // the chosen note { t, c, s, p }; a note being moved or stretched, drawn where it would land
 function drawClip() {
   if (tr(sel.t).type === 3 && model) return drawAudioClip();
   const t = sel.t, c = sel.c, T = tr(t), col = PAL[t], isKit = T.type === 2, y0 = BARY, y1 = BOT, R = S.roll, name = names[t] || "", ox = OX;
   if (!R || S.at !== t * 16 + c) return;                // the audio thread has not answered for this clip yet
   const len = Math.max(1, R[0] | R[1] << 8), nn = R[2] | R[3] << 8, notes = [], play = T.clip === c ? T.step : -1, on = T.clip === c;
-  for (let i = 0; i < nn; i++) { const o = 4 + i * 4; notes.push({ s: R[o], p: R[o + 1], v: R[o + 2], l: R[o + 3] }); }
+  // each note as the project has it: its step, how far off the step it starts (m, in 24ths of a step), its length in
+  // 24ths (lu) and, for what counts in whole steps, in steps (l)
+  for (const q of clipOf(model, t, c).notes) notes.push({ s: q[0], m: q[1], p: q[2], v: q[3], lu: q[4], l: Math.max(1, Math.min(255, Math.floor((q[4] + 23) / 24))) });
   // what the clip is, on the left
   const IW = 88, pages = Math.ceil(len / 16);
   rect(IW - 1, y0, 1, y1 - y0, LINE);
@@ -2821,6 +2825,14 @@ function drawClip() {
   hit(3, y0 + 4, IW - 8, 11, { tip: clipName(t, c) + " of " + name + ". Double-click to name it", dbl: () => rename(t, 0, y0 + 3, { clip: c }) });
   button(3, y0 + 19, 44, 13, (cc) => { if (on) rect(8, y0 + 23, 5, 5, cc); else tri(8, y0 + 23, cc); text(17, y0 + 22, on ? "STOP" : "PLAY", cc); }, on,
     { tip: on ? "Stop " + name : "Play this clip", click: () => send("w_launch", t, on ? -1 : c) }, col);
+  {   // the clip's rate: how long a step lasts, against a sixteenth (docs/M0-AUDIT.md 56)
+    const sp = S.steps[2] & 7, nm = SPEEDS[sp];
+    button(49, y0 + 19, 36, 13, nm, sp !== 5, { tip: "Rate " + nm.toLowerCase() + ": a step of this clip lasts " + STEPLEN[sp] + ". Sixteen steps are still a page. Click to choose",
+      click: () => openMenu(ox + 49, y0 + 33, "RATE", SPEEDS.map((w, k) => ({ label: w, on: k === sp, tip: "A step lasts " + STEPLEN[k], pick: () => { send("w_set", t, 1, 8, k); say(clipName(t, c) + " OF " + name + " PLAYS AT " + w + ": A STEP LASTS " + STEPLEN[k].toUpperCase() + "."); } }))) }, col);
+    const gr = Math.max(0, Math.min(2, ui.grid | 0));
+    button(71, y0 + 48, 15, 13, ["16", "32", "--"][gr], gr > 0, { tip: "Grid: " + ["sixteenths. Notes are put in, moved and made longer a step at a time", "thirty-seconds. Notes are put in, moved and made longer half a step at a time", "off. Notes are moved and made longer freely, a twenty-fourth of a step at a time"][gr] + ". Click for the next",
+      click: () => { ui.grid = (gr + 1) % 3; keep(); say("GRID: " + ["SIXTEENTHS", "THIRTY-SECONDS", "OFF"][ui.grid] + "."); } }, col);
+  }
   text(3, y0 + 38, "LENGTH");
   button(3, y0 + 48, 13, 13, "-", false, { tip: "A page shorter: 16 steps", click: () => send("w_cliplen", t, c, Math.max(1, len - 16)) });
   button(18, y0 + 48, 36, 13, String(len), false, { tip: "Length " + len + " steps. Drag up or down", start: () => len, drag: (d, v0) => send("w_cliplen", t, c, Math.max(1, Math.min(256, v0 - Math.round(d.dy / 3)))) });
@@ -2862,24 +2874,73 @@ function drawClip() {
       if (!(S.state[15] >> pc & 1)) dith(gx + 1, y, gwid - 1, RH - 1, "d12");     // a note outside the key
     }
   }
-  for (const n of notes) {                              // the notes
-    const r = rowOf(n.p) - top, a = Math.max(n.s, sx), b = Math.min(n.s + n.l, sx + cols);
-    if (r < 0 || r >= vis || b <= a) continue;
-    const x = gx + (a - sx) * cw, w = (b - a) * cw, y = gy + r * RH;
-    fillr(x + 1, y, w - 1, RH - 1, play >= n.s && play < n.s + n.l ? INK : col);
-    if (n.v < 80 && w > 5) dith(x + 2, y + 1, w - 3, RH - 3, "d50", PAPER);      // a soft note is lighter
+  // The notes, each where it starts and as long as it is, to a twenty-fourth of a step (docs/M0-AUDIT.md 56). A note
+  // is taken hold of: by its body, to move it along the steps and up and down the pitches; by either end, to make it
+  // longer or shorter. It is drawn where it would land, and lands when it is let go. A press and release chooses it;
+  // a double-click or Delete takes it out. A click on nothing puts a note there.
+  const SNAP = [24, 12, 1][Math.max(0, Math.min(2, ui.grid | 0))], posOf = (n) => n.s * 24 + n.m, xOf = (u) => gx + (u / 24 - sx) * cw;
+  const hand = noteHand && noteHand.t === t && noteHand.c === c ? noteHand : null, chosen = selNote && selNote.t === t && selNote.c === c ? selNote : null;
+  g.save(); g.beginPath(); g.rect(gx, gy - 1, gwid + 1, ghei + 2); g.clip();
+  for (const n of notes) {
+    const held = hand && hand.s === n.s && hand.p === n.p, u = held ? hand.u : posOf(n), lu = held ? hand.lu : n.lu, r = rowOf(held ? hand.pitch : n.p) - top;
+    const xa = Math.round(xOf(u)), xb = Math.max(xa + 3, Math.round(xOf(u + lu)));
+    if (r < 0 || r >= vis || xb <= gx || xa >= gx + gwid) continue;
+    const y = gy + r * RH, w = xb - xa;
+    rect(xa + 1, y, w - 1, RH - 1, held ? INK : play >= n.s && play < n.s + n.l ? INK : col);
+    if (n.v < 80 && w > 5 && !held) dith(xa + 2, y + 1, w - 3, RH - 3, "d50", PAPER);      // a soft note is lighter
+    if (chosen && chosen.s === n.s && chosen.p === n.p && !held) box(xa, y - 1, w + 1, RH + 1, INK);      // the chosen one
   }
-  const cell = (p) => {
-    const s = sx + Math.floor((p.x - ox - gx) / cw), pitch = pitchOf(top + Math.floor((p.y - gy) / RH));
-    return { s, pitch, n: notes.find((n) => n.p === pitch && n.s <= s && s < n.s + n.l) };
+  g.restore();
+  const noteAt = (px, py) => {                          // the note under a point, and its ends
+    const lx = px - ox, pitch = pitchOf(top + Math.floor((py - gy) / RH));
+    let best = null;
+    for (const n of notes) { if (n.p !== pitch) continue; const xa = Math.round(xOf(posOf(n))), xb = Math.max(xa + 3, Math.round(xOf(posOf(n) + n.lu))); if (lx >= xa && lx < xb + 1) best = { n, xa, xb }; }
+    return best;
   };
-  const mx = mouse.x - ox, inG = mx >= gx && mx < gx + gwid && mouse.y >= gy && mouse.y < gy + ghei, q = inG ? cell(mouse) : null;
-  const qn = q && (isKit ? padLabel(q.pitch - 36) : noteName(q.pitch));
-  hit(gx, gy, gwid, ghei, { tip: q ? qn + ", step " + (q.s + 1) + (q.n ? ", a note " + q.n.l + (q.n.l > 1 ? " steps" : " step") + " long. Click to take it out; drag sideways for its length" : ", empty. Click to put a note here") : "",
-    start: (p) => cell(p),
-    click: (p) => { const k = cell(p); lastPitch = k.pitch; if (isKit) send("w_padsel", t, k.pitch - 36); send("w_toggle", t, c, k.n ? k.n.s : k.s, k.pitch); },
-    drag: (d, k) => { if (k.n) send("w_note", t, c, k.n.s, k.pitch, -1, Math.max(1, Math.min(len - k.n.s, k.n.l + Math.round(d.dx / cw)))); } });
-  if (q && !drag) box(gx + (q.s - sx) * cw, gy + (rowOf(q.pitch) - top) * RH - 1, cw + 1, RH + 1, col);
+  const zoneOf = (h, lx) => { const w = h.xb - h.xa; return lx >= h.xb - (w >= 6 ? 3 : 1) ? 2 : w >= 9 && lx < h.xa + 3 ? 1 : 0; };      // 2: its end; 1: its start; 0: its body
+  const unitAt = (px) => Math.max(0, Math.floor(((px - ox - gx) / cw + sx) * 24)), pitchAt = (py) => pitchOf(Math.max(0, Math.min(rows - 1, top + Math.floor((py - gy) / RH))));
+  const putAt = (p) => {                                // a note where there is none
+    const u = Math.floor(unitAt(p.x) / SNAP) * SNAP, st = Math.floor(u / 24), m = u - st * 24, pitch = pitchAt(p.y), there = notes.find((n) => n.s === st && n.p === pitch);
+    if (st >= len) return;
+    lastPitch = pitch; if (isKit) send("w_padsel", t, pitch - 36);
+    if (there) { selNote = { t, c, s: st, p: pitch }; return say("THAT STEP HAS A NOTE OF THAT PITCH ALREADY: IT IS CHOSEN."); }
+    if (SNAP === 24) send("w_toggle", t, c, st, pitch);
+    else { send("w_noteput", t, c, st, pitch, 100, SNAP === 12 ? 12 : 0); if (m) send("w_noteedit", t, c, st, pitch, 3, m); }
+    selNote = { t, c, s: st, p: pitch };
+  };
+  const mx = mouse.x - ox, inG = mx >= gx && mx < gx + gwid && mouse.y >= gy && mouse.y < gy + ghei, hov = inG && !drag ? noteAt(mouse.x, mouse.y) : null, hz = hov ? zoneOf(hov, mx) : 0;
+  const qp = inG ? pitchAt(mouse.y) : 0, qn = inG ? (isKit ? padLabel(qp - 36) : noteName(qp)) : "", qs = inG ? Math.floor(unitAt(mouse.x) / 24) : 0;
+  const parts = (v) => (v % 24 ? (v / 24).toFixed(2).replace(/0$/, "") : String(v / 24)) + (v === 24 ? " step" : " steps");
+  hit(gx, gy, gwid, ghei, { cursor: hov ? (hz ? "ew-resize" : "move") : "default",
+    tip: !inG ? "" : hov ? qn + ", step " + (hov.n.s + 1) + ": a note " + parts(hov.n.lu) + " long, velocity " + hov.n.v + (hov.n.m ? ", " + Math.abs(hov.n.m) + " twenty-fourths of a step " + (hov.n.m < 0 ? "early" : "late") : "")
+        + (hz === 2 ? ". Drag its end to make it longer or shorter" : hz === 1 ? ". Drag its start: its end stays" : ". Drag it to another step or pitch; drag an end for its length; double-click or Delete takes it out")
+      : qn + ", step " + (qs + 1) + ", empty. Click to put a note here",
+    start: (p) => {
+      const h = noteAt(p.x, p.y);
+      if (!h) return {};
+      selNote = { t, c, s: h.n.s, p: h.n.p }; lastPitch = h.n.p; if (isKit) send("w_padsel", t, h.n.p - 36);
+      return { n: h.n, zone: zoneOf(h, p.x - ox), u0: posOf(h.n), row0: rowOf(h.n.p) };
+    },
+    drag: (d, k) => {
+      if (!k.n) return;
+      const raw = d.dx / cw * 24, end0 = k.u0 + k.n.lu, lim = len * 24;
+      let u = k.u0, lu = k.n.lu, pitch = k.n.p;
+      if (k.zone === 2) lu = Math.max(SNAP === 1 ? 1 : 3, Math.min(lim, Math.round((end0 + raw) / SNAP) * SNAP) - k.u0);       // its end, to the grid
+      else if (k.zone === 1) { u = Math.max(0, Math.min(end0 - (SNAP === 1 ? 1 : 3), Math.round((k.u0 + raw) / SNAP) * SNAP)); lu = end0 - u; }      // its start; the end stays
+      else { u = Math.max(0, Math.min(lim - 1, k.u0 + Math.round(raw / SNAP) * SNAP)); pitch = pitchOf(Math.max(0, Math.min(rows - 1, k.row0 + Math.round(d.dy / RH)))); }     // the whole note, keeping how far off the grid it is
+      noteHand = { t, c, s: k.n.s, p: k.n.p, u, lu, pitch, zone: k.zone, u0: k.u0, lu0: k.n.lu };
+    },
+    drop: () => {                                       // let go: it lands
+      const h = noteHand;
+      if (!h || h.t !== t || h.c !== c) return;
+      if (h.zone === 2) { if (h.lu !== h.lu0) send("w_noteedit", t, c, h.s, h.p, 1, h.lu); }
+      else if (h.zone === 1) { if (h.u !== h.u0) { send("w_noteedit", t, c, h.s, h.p, 4, h.u); selNote = { t, c, s: Math.floor((h.u + 6) / 24), p: h.p }; } }
+      else if (h.u !== h.u0 || h.pitch !== h.p) { send("w_notemove", t, c, h.s, h.p, h.u, h.pitch); selNote = { t, c, s: Math.floor((h.u + 6) / 24), p: h.pitch }; lastPitch = h.pitch; if (isKit) send("w_padsel", t, h.pitch - 36); }
+    },
+    end: () => { noteHand = null; },
+    click: (p) => { if (!noteAt(p.x, p.y)) putAt(p); },  // a note pressed and let go is chosen, not taken out
+    dbl: (p) => { const h = noteAt(p.x, p.y); if (h) { send("w_toggle", t, c, h.n.s, h.n.p); selNote = null; } else putAt(p); } });
+  if (inG && !hov && !drag) { const u = Math.floor(unitAt(mouse.x) / SNAP) * SNAP; box(Math.round(xOf(u)), gy + (rowOf(qp) - top) * RH - 1, Math.max(4, Math.round(cw * (SNAP === 1 ? 24 : SNAP) / 24)) + 1, RH + 1, col); }
   const has = new Array(cols).fill(0);
   for (const n of notes) if (n.s >= sx && n.s < sx + cols) has[n.s - sx] = Math.max(has[n.s - sx], n.v);
   drawStepLanes({ t, c, col, IW, vy, nl, LH, ox, n: cols, cw, x0: gx, left: gx, play: play - sx, step: (i) => sx + i, vel: (i) => has[i], pitch: -1 });
@@ -3372,6 +3433,12 @@ addEventListener("keydown", (e) => {
   if ((e.key === "r" || e.key === "R") && !e.metaKey && !e.ctrlKey && !e.altKey && (tr(sel.t).type === 3 || recOn())) { e.preventDefault(); audioRec(); return; }      // on an audio track R records sound into the chosen clip
   if (e.key === "Escape") { menu = null; return; }
   if ((e.key === "Delete" || e.key === "Backspace") && arrange && selArr) { e.preventDefault(); send("w_arrdel", selArr.t, selArr.bar); selArr = null; return; }
+  if ((e.key === "Delete" || e.key === "Backspace") && ui.tab === 1 && selNote && selNote.t === sel.t && selNote.c === sel.c && model) {      // the chosen note
+    e.preventDefault();
+    if (clipOf(model, sel.t, sel.c).notes.some((q) => q[0] === selNote.s && q[2] === selNote.p)) send("w_toggle", sel.t, sel.c, selNote.s, selNote.p);
+    selNote = null;
+    return;
+  }
   if ((e.key === "Delete" || e.key === "Backspace") && seldev && ui.tab === 0 && !showMaster) {      // the chosen device, if it is an effect
     e.preventDefault();
     if (tr(sel.t).type === 2 && (seldev === "rack" || seldev === "sound")) { padEmpty(sel.t, curPad()); return; }      // a kit's chosen pad, as in Live's Drum Rack

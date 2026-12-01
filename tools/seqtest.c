@@ -633,8 +633,45 @@ static void test_bake(void)
     ok("nothing to bake is refused", C(FC_BAKE, 3, 5, 4, 0, 0, 0) == -1000 || P.t[3].clip[5].nn == 0, "");
 }
 
+/* ------------------------------------------------------------------ a note in an editor's hand (docs/M0-AUDIT.md 56) */
+static const fd_note *note_at(int t, int c, int step, int pitch)
+{
+    const fd_clip *cl = &P.t[t].clip[c];
+    int i;
+    for (i = 0; i < cl->nn; i++)
+        if (cl->n[i].step == step && cl->n[i].pitch == pitch)
+            return &cl->n[i];
+    return 0;
+}
+static void test_hand(void)
+{
+    char why[200];
+    const fd_note *n;
+    int r1, r2, r3;
+    fresh();
+    C(FC_NOTE_PUT, 1, 0, 4, 60, 100, 24);
+    C(FC_NOTE_PUT, 1, 0, 8, 60, 90, 24);
+    C(FC_PARAM_SET, 1, 0, 0, 0, 0, 0);
+    r1 = C(FC_NOTE_MOVE, 1, 0, 4, 60, 6 * 24 + 12, 62);     /* half a step into step 7, two semitones up */
+    n = note_at(1, 0, 6, 62);
+    snprintf(why, sizeof why, "the note is %s; off its step by %d of 24, velocity %d, length %d; the clip holds %d notes", n ? "on step 7 at pitch 62" : "not there", n ? n->micro : 0, n ? n->vel : 0, n ? n->len : 0, P.t[1].clip[0].nn);
+    ok("a note moved goes to its new step, offset and pitch with its velocity and length", r1 != -1000 && n && n->micro == 12 && n->vel == 100 && n->len == 24 && !note_at(1, 0, 4, 60) && P.t[1].clip[0].nn == 2, why);
+    r2 = C(FC_NOTE_MOVE, 1, 0, 6, 62, 8 * 24, 60);          /* onto the other note: refused, and nothing moved */
+    ok("a note is not moved onto another of its pitch on a step", r2 == -1000 && note_at(1, 0, 6, 62) && note_at(1, 0, 8, 60), "");
+    r3 = C(FC_NOTE_EDIT, 1, 0, 6, 62, 4, 5 * 24);           /* its start pulled back to step 6: its end stays */
+    n = note_at(1, 0, 5, 62);
+    snprintf(why, sizeof why, "it starts on step 6 now, %d parts long (it ended 180 parts in, and still does: %d)", n ? n->len : 0, n ? n->step * 24 + n->micro + n->len : 0);
+    ok("a note's start pulled back leaves its end where it was", r3 != -1000 && n && n->micro == 0 && n->len == 60, why);
+    C(FC_NOTE_EDIT, 1, 0, 5, 62, 1, 12);                    /* a thirty-second note long */
+    C(FC_NOTE_MOVE, 1, 0, 5, 62, 5 * 24 - 4, 62);           /* a little early of step 6: still step 6's note */
+    n = note_at(1, 0, 5, 62);
+    snprintf(why, sizeof why, "length %d parts; moved 4 parts early it is step 6's note still, off by %d", n ? n->len : 0, n ? n->micro : 0);
+    ok("a note can be a thirty-second long, and a little early of its step", n && n->len == 12 && n->micro == -4, why);
+}
+
 int main(void)
 {
+    test_hand();
     test_bake();
     test_swap();
     test_lanes();
