@@ -3770,3 +3770,19 @@ firmware may bring.
   computer. A preview obeys `?vol` now, whatever engine the page controls.
 - **Not checked: on the Move, with its real libraries (it has not been installed there); a library file
   dragged to a track; a file into an audio clip; names with letters outside ASCII.**
+
+**Checked on the Move, 1 December** (the owner's go-ahead; this build, commit 23f0f23, installed and started
+there; their project and settings copied off first to `build/m6/movebak-20261201-install/`, and Schwung's
+three files the same after as before):
+
+- Through the Move's own host, from this computer: My Samples lists 49 sound files in 17 folders (0.9 s for
+  all of it), the Move Library 1,391 in 26 folders (1.5 s): 1,022 WAV and 369 AIFF. The longest path is 97
+  letters, none is 160 or more, none has a letter outside ASCII.
+- All 49 of the owner's files and a spread of 61 of the factory's (43 WAV, 18 AIFF) were fetched whole and
+  read by the page's own reader: every one.
+- Sixteen of the factory's AIFF files, fetched the same way, were loaded onto pads by the desk host's engine:
+  every one read, none named missing.
+- Seven askings for what must not be given (above a library, the engine's own settings, a third place):
+  each refused. No thread but the audio thread took the engine's lock.
+- **Not done there: a sound loaded onto a pad on the Move itself** (it would have changed the owner's
+  project), **and the browser used by hand in a page on the Move.**
