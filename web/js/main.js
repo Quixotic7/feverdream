@@ -1151,7 +1151,8 @@ function drawTop() {
   if (engine) {                                         // left of the views: hear the engine's host on this page
     const on = lis.want, dry = on && performance.now() - lis.dryAt < 5000, st = lis.said, lx = xs - 78;
     button(lx, 5, 50, 13, (cc) => { rect(lx + 4, 9, 5, 5, !on ? cc : lis.state === "on" && !dry ? ACC.ok : ACC.warn); text(lx + 12, 8, "LISTEN", cc); }, on,
-      { tip: on ? "Listening to " + engineName().toLowerCase() + " here" + (st ? ": " + st.ms + " milliseconds in store" + (st.dry ? ", run dry " + st.dry + (st.dry === 1 ? " time" : " times") : "") : ", waiting for its sound") + ". Click to stop, and give it its own sound back"
+      { tip: on ? "Listening to " + engineName().toLowerCase() + " here" + (lis.state === "on" ? "" : ": WAITING, nothing is heard now") + ". Pieces arriving: " + lis.rate + " a second (50 are due)" + (st ? "; " + st.ms + " milliseconds in store; run dry " + st.dry + (st.dry === 1 ? " time" : " times") : "; the player has not reported yet")
+          + "; this browser's sound is " + (lis.ctx ? lis.ctx.state : "not started") + (lis.asks || lis.wakes ? "; put right by itself " + (lis.asks + lis.wakes) + (lis.asks + lis.wakes === 1 ? " time" : " times") + ", the last because " + lis.why.toLowerCase() : "") + ". Click to stop, and give it its own sound back"
         : "Hear " + engineName().toLowerCase() + "'s sound on this computer. About a quarter of a second behind: for listening, not for playing in time. It is quiet itself meanwhile, unless SPK is on", click: () => { if (lis.want) listenStop(); else listenStart(); } }, ACC.browser);
     if (on) button(lx + 52, 5, 24, 13, "SPK", listenSpk(), { tip: listenSpk() ? engineName() + " plays on too while this page listens. Click to make it quiet" : engineName() + " is quiet while this page listens. Click to let it play on too", click: () => { ui.spk = !listenSpk(); keep(); listenTell(); say(listenSpk() ? engineName() + " PLAYS ON TOO." : engineName() + " IS QUIET WHILE THIS PAGE LISTENS."); } }, ACC.browser);
   }
@@ -1629,9 +1630,52 @@ class ListenStore {
   }
   said() { return { ms: Math.round((this.w - this.r) / 44.1), back: Math.round(this.back / 44.1), dry: this.dry, skips: this.skips, taken: this.taken, going: this.going }; }
 }
-const lis = { want: false, state: "off", ctx: null, node: null, store: null, gain: null, hb: 0, said: null, dryAt: 0, seq: -1, gaps: 0, pieces: 0 };
+const lis = { want: false, state: "off", ctx: null, node: null, store: null, gain: null, hb: 0, said: null, dryAt: 0, seq: -1, gaps: 0, pieces: 0,
+  gotAt: 0, saidAt: 0, rate: 0, was: 0, asks: 0, wakes: 0, why: "" };      // when a piece last came, when the player last reported; pieces a second; what the watch has had to do
 const listenSpk = () => ui.spk === true;
 function listenTell() { if (node && node.port && engine) node.port.postMessage({ listen: { on: lis.want, spk: listenSpk() } }); }
+// The player that plays the store: off the page's thread where the browser allows it, else on it. Made again by the
+// watch if it has stopped reporting.
+async function listenPlayer() {
+  if (lis.node) { try { lis.node.disconnect(); } catch {} lis.node.onaudioprocess = null; lis.node = null; lis.store = null; }
+  if (window.isSecureContext && lis.ctx.audioWorklet && !new URLSearchParams(location.search).has("sp")) {      // (?sp: the other way, for a check)
+    if (!lis.module) {
+      const src = ListenStore.toString() + '\nregisterProcessor("fd-listen", class extends AudioWorkletProcessor {\n constructor() { super(); this.s = new ListenStore(sampleRate); this.t = 0; this.port.onmessage = (e) => { if (e.data === "clear") this.s.clear(); else this.s.put(new Int16Array(e.data)); }; }\n process(_, o) { this.s.take(o[0][0], o[0][1] || o[0][0]); if ((this.t += o[0][0].length) >= sampleRate / 4) { this.t = 0; this.port.postMessage(this.s.said()); } return true; }\n});';
+      const url = URL.createObjectURL(new Blob([src], { type: "application/javascript" }));
+      await lis.ctx.audioWorklet.addModule(url); URL.revokeObjectURL(url);
+      lis.module = true;
+    }
+    lis.node = new AudioWorkletNode(lis.ctx, "fd-listen", { numberOfInputs: 0, outputChannelCount: [2] });
+    lis.node.port.onmessage = (e) => listenSaid(e.data);
+  } else {                                              // a plain http page (the Move's own) is given no worklet: the same store, on this thread
+    lis.store = new ListenStore(lis.ctx.sampleRate);
+    lis.node = lis.ctx.createScriptProcessor(2048, 0, 2);
+    let t = 0;
+    const store = lis.store;
+    lis.node.onaudioprocess = (e) => { const o = e.outputBuffer; store.take(o.getChannelData(0), o.getChannelData(1)); if ((t += o.length) >= lis.ctx.sampleRate / 4) { t = 0; listenSaid(store.said()); } };
+  }
+  lis.node.connect(lis.gain);
+  lis.saidAt = performance.now();
+}
+// Once a second while listening (docs/M0-AUDIT.md 61): the host is told again that this page listens, and each link of
+// the chain is looked at, because any of them can stop while the button still says LISTEN. The browser's own sound
+// paused: it is woken. The player gone quiet: it is made again. No piece from the host for two seconds: the light
+// says so; for five: the asking is begun afresh. What was done is counted, and the button's tip says where it stands.
+function listenWatch() {
+  if (!lis.want) return;
+  const t = performance.now(), up = link === "up";
+  lis.rate = lis.pieces - lis.was; lis.was = lis.pieces;
+  listenTell();
+  if (lis.ctx && lis.ctx.state !== "running") { lis.wakes++; lis.why = "THE BROWSER HAD PAUSED ITS SOUND"; lis.ctx.resume().catch(() => {}); }
+  else if (lis.ctx && t - lis.saidAt > 2500) { lis.wakes++; lis.why = "THE PLAYER HAD STOPPED"; listenPlayer().catch(() => {}); }
+  if (up && t - lis.gotAt > 5000 && t - lis.askedAt > 5000) {     // nothing is arriving: stop asking, and ask afresh
+    lis.asks++; lis.askedAt = t; lis.why = "NO SOUND WAS ARRIVING FROM " + engineName();
+    node.port.postMessage({ listen: { on: false, spk: listenSpk() } });
+    setTimeout(() => { if (lis.want) { if (lis.store) lis.store.clear(); else if (lis.node) lis.node.port.postMessage("clear"); listenTell(); } }, 150);
+    say("NO SOUND WAS ARRIVING FROM " + engineName() + ". ASKING FOR IT AGAIN.");
+  }
+  lis.state = !up || t - lis.gotAt > 2000 || (lis.ctx && lis.ctx.state !== "running") ? "wait" : lis.said && lis.said.going ? "on" : "wait";
+}
 async function listenStart() {                          // from a click: a browser lets sound begin only from one
   if (!engine) return say("THE ENGINE IS IN THIS BROWSER: ITS SOUND IS HERE ALREADY.");
   if (link !== "up") return say("THE ENGINE ON " + engineName() + " IS OUT OF REACH. THERE IS NOTHING TO HEAR.");
@@ -1641,26 +1685,14 @@ async function listenStart() {                          // from a click: a brows
       lis.gain = lis.ctx.createGain(); lis.gain.connect(lis.ctx.destination);
       const asked = new URLSearchParams(location.search).get("vol");     // ?vol=N: a page asked to be that loud listens that loud
       lis.gain.gain.value = asked !== null ? Math.pow(Math.max(0, Math.min(100, +asked || 0)) / 100, 2) : 1;
-      if (window.isSecureContext && lis.ctx.audioWorklet && !new URLSearchParams(location.search).has("sp")) {      // off the page's own thread where the browser allows it (?sp: the other way, for a check)
-        const src = ListenStore.toString() + '\nregisterProcessor("fd-listen", class extends AudioWorkletProcessor {\n constructor() { super(); this.s = new ListenStore(sampleRate); this.t = 0; this.port.onmessage = (e) => { if (e.data === "clear") this.s.clear(); else this.s.put(new Int16Array(e.data)); }; }\n process(_, o) { this.s.take(o[0][0], o[0][1] || o[0][0]); if ((this.t += o[0][0].length) >= sampleRate / 4) { this.t = 0; this.port.postMessage(this.s.said()); } return true; }\n});';
-        const url = URL.createObjectURL(new Blob([src], { type: "application/javascript" }));
-        await lis.ctx.audioWorklet.addModule(url); URL.revokeObjectURL(url);
-        lis.node = new AudioWorkletNode(lis.ctx, "fd-listen", { numberOfInputs: 0, outputChannelCount: [2] });
-        lis.node.port.onmessage = (e) => listenSaid(e.data);
-      } else {                                          // a plain http page (the Move's own) is given no worklet: the same store, on this thread
-        lis.store = new ListenStore(lis.ctx.sampleRate);
-        lis.node = lis.ctx.createScriptProcessor(2048, 0, 2);
-        let t = 0;
-        lis.node.onaudioprocess = (e) => { const o = e.outputBuffer; lis.store.take(o.getChannelData(0), o.getChannelData(1)); if ((t += o.length) >= lis.ctx.sampleRate / 4) { t = 0; listenSaid(lis.store.said()); } };
-      }
-      lis.node.connect(lis.gain);
+      await listenPlayer();
     }
     await lis.ctx.resume();
   } catch { lis.state = "off"; return say("THIS BROWSER WOULD NOT START THE SOUND. NOTHING IS HEARD HERE."); }
   if (lis.store) lis.store.clear(); else lis.node.port.postMessage("clear");
-  lis.want = true; lis.state = "wait"; lis.seq = -1; lis.said = null;
+  lis.want = true; lis.state = "wait"; lis.seq = -1; lis.said = null; lis.gotAt = lis.saidAt = lis.askedAt = performance.now(); lis.was = lis.pieces; lis.rate = 0;
   listenTell();
-  clearInterval(lis.hb); lis.hb = setInterval(listenTell, 1000);     // said again each second: a page that has stopped saying so is let go by the host
+  clearInterval(lis.hb); lis.hb = setInterval(listenWatch, 1000);    // said again each second: a page that has stopped saying so is let go by the host. And the chain is looked at
   say("LISTENING TO " + engineName() + " HERE. " + (listenSpk() ? "IT PLAYS ON TOO." : "IT IS QUIET ITSELF MEANWHILE: SPK LETS IT PLAY ON TOO."));
 }
 function listenStop(why) {
@@ -1674,10 +1706,10 @@ function listenStop(why) {
 function listenGot(d) {                                 // a piece of the host's sound
   if (!lis.want || !lis.node) return;
   if (lis.seq >= 0 && d.seq !== ((lis.seq + 1) >>> 0)) lis.gaps++;
-  lis.seq = d.seq; lis.pieces++;
+  lis.seq = d.seq; lis.pieces++; lis.gotAt = performance.now();
   if (lis.store) lis.store.put(d.sound); else lis.node.port.postMessage(d.sound.buffer, [d.sound.buffer]);
 }
-function listenSaid(s) { if (lis.said && s.dry > lis.said.dry) lis.dryAt = performance.now(); lis.said = s; if (lis.want) lis.state = s.going ? "on" : "wait"; }
+function listenSaid(s) { if (lis.said && s.dry > lis.said.dry) lis.dryAt = performance.now(); lis.said = s; lis.saidAt = performance.now(); if (lis.want && performance.now() - lis.gotAt < 2000) lis.state = s.going ? "on" : "wait"; }
 document.addEventListener("visibilitychange", () => { if (document.hidden && lis.want) listenStop("quiet"); });
 addEventListener("pagehide", () => { if (lis.want) listenStop("quiet"); });
 

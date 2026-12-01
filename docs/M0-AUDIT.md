@@ -3867,3 +3867,32 @@ every dot across the browser's edge at thirteen heights and down the mixer's han
 width everywhere, where it had holes), and the edge still drags. At a fixed place the pointer never flickered
 before or after: if the owner sees it change with the mouse held still, this was not the cause. **Not checked:
 by the owner's hand.**
+
+## 61. Listening that says when it is not: a watch on every link (1 December 2026)
+
+The owner, after listening on the Move had worked by ear: "the audio streaming to browser is not working when
+I click on pads. But it did then work again after clicking listen again. I guess it got disconnected but still
+showed I was in the listen mode."
+
+**What is not known: which link stopped.** Switching LISTEN off and on does three things at once (the host is
+asked afresh, the store is emptied, the browser's own sound is paused and woken), so that it cured it does not
+say which was needed. Two things were found that would look like this: the button's light was set by the
+player's last report and never looked at whether pieces were still arriving; and a browser that pauses its own
+sound (an output device changed, say) stops the player without the page being told.
+
+**What was built** (`listenWatch`, `web/js/main.js`), once a second while listening:
+
+- the host is told again that this page listens (as before);
+- the browser's own sound not running: it is woken;
+- the player not reporting for two and a half seconds: it is made again;
+- no piece from the host for two seconds: the light goes amber and the tip says nothing is heard; for five:
+  the asking is stopped and begun afresh, and the page says so;
+- the button's tip gives the pieces arriving a second (50 are due), the milliseconds in store, how often it
+  has run dry, the state of the browser's sound, and how often the watch has had to put something right, and
+  why the last time.
+
+**Checked** in a browser, a page of my own on the desk host, at no volume: the tip's numbers while listening
+(50 pieces a second, 138 ms in store, the browser's sound running); the desk host stopped and started again
+under the listening page: the page was listening again by itself within seconds (49 a second, run dry once).
+**Not checked: the fault the owner saw, which I could not make happen; the waking of a paused browser's
+sound; on the Move.** If it happens again, the tip of the LISTEN button says which link it was.
