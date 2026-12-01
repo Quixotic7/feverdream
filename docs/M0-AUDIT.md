@@ -3963,3 +3963,9 @@ browser that pad's.
 - `make check`: 402 ok, the recordings unchanged. The Move's package builds.
 - **Not checked: on the Move, with its real libraries and the owner's hands; a preview by ear; the slide and
   the running name seen moving; a long file's wait.**
+
+**Installed on the Move, 1 December** (the owner's go-ahead; commit 905be19; their project and settings copied
+off first to `build/m6/movebak-20261201-browser/`; Schwung's three files the same after as before). It runs,
+serves the new page and lists the Move's library. The browser was not worked on the unit by me: resting on a
+row changes the pad, and the pads are the owner's. The log's one `late transfer` line is there again straight
+after this start, with nobody listening: it is the start's own, not the listening's (section 59 left that open).
