@@ -4021,3 +4021,13 @@ Move itself serves.
   (0.45 s) and loaded onto the kit's chosen pad, the rack and the pad's device taking its name and wave.
 - `make check`: 402 ok, the recordings unchanged. The Move's package builds.
 - **Not checked: against the Move itself (it needs this build installed); in the owner's own browser.**
+
+**Checked against the Move, 1 December** (the owner's go-ahead; commit 86e4f01 installed and started there;
+their project and settings copied off first to `build/m6/movebak-20261201-far/`; Schwung's three files the same
+after as before). The Move gives `http://localhost:7730` leave to read a library and gives another site none.
+In a browser, a page of my own from the page server on this computer, its engine in the browser, at no volume:
+SAMPLES showed the Move's two places; the Move's library was walked to `Drums/Kick` (its real files, WAV and
+AIFF, with the marks to narrow by either); `Kick 030` was fetched and drawn in the player (3.76 s) and, at a
+double-click, fetched and put on the kit's chosen pad, the rack, the lanes and the pad's device taking its
+name. Nothing on the Move was changed by it: the sound went into the browser's engine. **Not checked: an AIFF
+of the Move's loaded this way (the desk stand-in's was); by the owner's hand.**
