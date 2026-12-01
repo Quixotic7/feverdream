@@ -3077,4 +3077,23 @@ one is.
   and not twice; a kit forgotten with its sound and its folder.
 - `tests/pads.txt` follows `PAD SOURCE` one step further in. `make check`: 368 ok, the recordings unchanged.
   The Move's package builds.
-- `web/move-check.mjs` gains a check, its 59th. **Not checked: on the unit.**
+- `web/move-check.mjs` gains a check, its 59th.
+
+**On the Move** (1 December 2026, silent, `scripts/deploy.sh --test 0`): 59 of 59. RemoteFM1 was running on the
+unit and holding its surface; the owner said to close it, and it was asked to stop (it catches that signal),
+was gone in 750 milliseconds, and the Move's own software came back before anything of Feverdream's was
+started. The new check, with the unit's own buttons through the test hook:
+
+- Track 1's kit was kept as `KIT 1`: `kits/KIT_1/kit.json` on the Move's disk, and beside it **the two sounds
+  the project stored for that kit's pads**, which earlier checks had sent up from the desk. That is the first
+  time a kit's stored sounds were copied by the unit itself.
+- A pad's send was turned; the kit loaded again, asked twice, put it back as a page beside the unit saw it.
+- The kit was forgotten, asked twice, and its folder was gone.
+- Track 2's synth, a PLUCK by then, was kept as `PLUCK 1` (`presets/PLUCK/PLUCK_1.json`) and forgotten.
+- No transfer was late for any of it. One was counted in the whole run, at the start as before; the longest
+  block was 1241 microseconds of 2902.
+
+The unit was put back as it was: its project byte for byte, the test's sounds and devices taken away by name,
+the library's two empty folders taken away, its own software running, Schwung's three files unchanged.
+RemoteFM1 was left closed. **Not checked: by hand. A preset loaded on the unit was not checked there (the
+simulator's script does it); nor a kit taken into another project on the unit.**
