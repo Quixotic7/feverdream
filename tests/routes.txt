@@ -1,0 +1,86 @@
+# Routes, on the Move (docs/DESIGN.md 6, docs/M0-AUDIT.md 47): the second page of MIX. Where a track's sound goes,
+# which track its notes also play, MIDI out and in, and the input, each on a knob; what the engine would refuse is
+# stepped over, and said when there is nothing further that way.
+speech 1
+tap 42                  # track 2, a synth
+cc 14 2                 # the wheel: past the + to MIX
+expect dev=3
+tap 3                   # into it
+said Mix, MIX, page 1 of 2
+cc 14 1                 # its second page
+said Mix, ROUTES, page 2 of 2
+expect rt=0/0/0/0/0
+led cc 71 124           # five knobs lit, dim: nothing is routed
+led cc 75 124
+led cc 76 0             # the other three have no job
+wait 1600
+shot c0-routes
+cc 71 6                 # knob 1: where its sound goes
+said Sound Goes To: TRACK 1
+expect rt=1/0/0/0/0
+cc 71 6                 # the next would be itself: stepped over
+said Sound Goes To: TRACK 3
+expect rt=3/0/0/0/0
+cc 71 122               # back, over itself again
+cc 71 122
+said Sound Goes To: MASTER
+expect rt=0/0/0/0/0
+cc 72 18                # knob 2: its notes also play another track's instrument
+said Notes Also Play: TRACK 3
+expect rt=0/3/0/0/0
+cc 72 110               # and none again
+said Notes Also Play: NONE
+expect rt=0/0/0/0/0
+cc 72 18
+cc 73 18                # knob 3: its notes out as MIDI, on a channel
+said Notes Out As MIDI: CH 3
+expect rt=0/3/3/0/0
+cc 74 6                 # knob 4: which notes from outside it plays: a channel's, always
+said Plays Notes From Outside: CH 1
+expect rt=0/3/3/1/0
+cc 74 122               # or the chosen track's while it is the chosen one
+said Plays Notes From Outside: CHOSEN
+expect rt=0/3/3/0/0
+cc 115 0                # the Move says its own speaker plays
+cc 75 6                 # knob 5: the input: first the warning, and nothing changes
+said hearing the input can howl
+expect rt=0/3/3/0/0
+shot c1-howl
+cc 75 6                 # turned again within four seconds: let in
+said Hears The Input: BOTH
+expect rt=0/3/3/0/1
+cc 75 12                # one side
+said Hears The Input: RIGHT
+expect rt=0/3/3/0/3
+wait 1300
+shot c2-routes-set
+tap 51
+tap 43                  # track 1, the kit: its sound into track 2
+cc 14 2
+tap 3
+cc 14 1
+cc 71 12
+said Sound Goes To: TRACK 2
+expect rt=2/0/0/0/0
+tap 51
+tap 42                  # track 2 again: its sound into track 1 would be a loop, and is stepped over
+tap 3
+cc 71 6
+said Sound Goes To: TRACK 3
+expect rt=3/3/3/0/3
+tap 51
+cc 49 127               # Shift + the fourth track button: track 8
+tap 40
+cc 49 0
+expect trk=8
+cc 14 2
+tap 3
+cc 14 1
+cc 71 42                # its sound up the list to track 7
+said Sound Goes To: TRACK 7
+expect rt=7/0/0/0/0
+cc 71 6                 # the next is itself and there is nothing past it: said, and nothing changes
+said A track cannot feed itself
+expect rt=7/0/0/0/0
+tap 56                  # (a route is no step of undo: the page's routes are not either)
+expect rt=7/0/0/0/0

@@ -20,6 +20,7 @@ extern const char *const TOOL_NAME[TOOL_N];
 enum { LN_LEN = SQ_NP, LN_SPEED, LN_DIR, LN_NP };
 /* on the belt, beside the DV_* that are devices: the + after a track's effects, where one more can go */
 #define DV_ADD DV_ALL
+#define DV_ROUTE (DV_ALL + 2)           /* a knob's target only: one of the track's routes (docs/M0-AUDIT.md 47) */
 #define DV_STRIP (DV_ALL + 1)           /* a knob's target only: the chosen kit pad's routing (its sends, its way in, its choke group) */
 #define NCHAIN (FD_NINS + 4)            /* the most boxes a track's belt has: SEQ, the sound, its effects, the +, MIX */
 enum { POP_NONE, POP_ENC, POP_TEXT, POP_LOOP };

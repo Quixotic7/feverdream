@@ -551,6 +551,56 @@ void fd_icon(gfx *s, int kind, int x, int y, int w, int h, float v, float raw, f
         g_fill(s, x + 1 + (int)(v * (float)(w - 4)), y, 2, h, 1);
         break;
     }
+    /* The routes (docs/M0-AUDIT.md 47). What travels is at one end: a wave for sound, a note for notes. Where it goes
+     * to or comes from is at the other: a square with a track's number or M for the master; a round plug for MIDI,
+     * its pins in it while it is in use; a jack for the sound coming in. The arrow between is there when the route is */
+    case PIC_RT_OUT: case PIC_RT_NOTES: {
+        const int bw = 9, bh = 11, bx = x + w - bw - 1, by = y + (h - bh) / 2;
+        char n[2] = { ri <= 0 ? (kind == PIC_RT_OUT ? 'M' : '-') : (char)('0' + (ri > 9 ? 9 : ri)), 0 };
+        if (kind == PIC_RT_OUT)
+            g_line(s, x, m, x + 2, m - 3, 1), g_line(s, x + 2, m - 3, x + 5, m + 3, 1), g_line(s, x + 5, m + 3, x + 7, m, 1);
+        else
+            g_fill(s, x + 1, m + 1, 4, 3, 1), g_vl(s, x + 4, m - 5, 7, 1), g_hl(s, x + 4, m - 5, 3, 1);
+        if (ri > 0 || kind == PIC_RT_OUT)
+            arrow(s, x + 10, m, bx - 2, 2);
+        g_rect(s, bx, by, bw, bh, 1);
+        g_text(s, bx + 2, by + 2, n, 1, 1);
+        break;
+    }
+    case PIC_RT_MOUT: case PIC_RT_MIN: {
+        const int out = kind == PIC_RT_MOUT, r = 5, cx = out ? x + w - r - 2 : x + r + 1, nx = out ? x + 1 : x + w - 8;
+        const int on = out ? ri > 0 : 1;
+        for (i = 0; i < 40; i++) {                      /* the plug's rim */
+            const float a = (float)i * 6.2831853f / 40.0f;
+            g_set(s, cx + (int)lroundf(cosf(a) * (float)r), m + (int)lroundf(sinf(a) * (float)r), 1);
+        }
+        if (out ? ri > 0 : ri > 0)                      /* its pins: a channel is set */
+            g_set(s, cx - 3, m + 1, 1), g_set(s, cx - 2, m + 3, 1), g_set(s, cx, m + 4, 1), g_set(s, cx + 2, m + 3, 1), g_set(s, cx + 3, m + 1, 1);
+        g_fill(s, nx, m + 1, 4, 3, 1), g_vl(s, nx + 3, m - 5, 7, 1), g_hl(s, nx + 3, m - 5, 3, 1);
+        if (on) {
+            if (out) arrow(s, x + 10, m, cx - r - 2, 2);
+            else if (ri > 0) arrow(s, cx + r + 2, m, nx - 2, 2);
+            else {                                      /* played from outside only while it is the chosen track: a broken arrow */
+                for (i = cx + r + 2; i < nx - 4; i += 3)
+                    g_set(s, i, m, 1);
+                head_tri(s, nx - 2, m, 1, 2);
+            }
+        }
+        break;
+    }
+    case PIC_RT_IN: {                                   /* the jack the sound comes in by, an arrow, the track's sound; L or R over the arrow for one side */
+        g_fill(s, x, m - 2, 6, 5, 1), g_fill(s, x + 6, m - 1, 3, 3, 1), g_hl(s, x + 9, m, 2, 1);
+        g_line(s, x + w - 9, m, x + w - 7, m - 3, 1), g_line(s, x + w - 7, m - 3, x + w - 4, m + 3, 1), g_line(s, x + w - 4, m + 3, x + w - 2, m, 1);
+        if (ri > 0) {
+            arrow(s, x + 13, m, x + w - 11, 2);
+            if (ri > 1) {
+                char n[2] = { ri == 2 ? 'L' : 'R', 0 };
+                if (h >= 17)
+                    g_text(s, x + 13, y, n, 1, 1);
+            }
+        }
+        break;
+    }
     case PIC_ENTER: {                                   /* the track's way to the mix, a line, with its four places for an effect on it:
                                                            one this pad passes is solid, one it goes round is outlined, a place with
                                                            no effect in it is a dot. An arrow comes down where the pad joins: into

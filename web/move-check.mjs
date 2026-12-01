@@ -579,6 +579,21 @@ ok("the audio thread's time on the server's jobs stays far inside a block, and n
       + "; forgotten, asked twice. Track 2's synth was kept as " + pname + " (" + afterPreset + ") and forgotten. What is left of the library's folders: " + (afterAll || "nothing") + " (before: " + (before || "nothing") + "); "
       + (B.deltas - d7) + " changes sent to a page; no late transfer");
   }
+  // ---- routes (docs/M0-AUDIT.md 47): the second page of MIX, with the unit's own wheel and knobs: the track's notes also play another track, and are taken back
+  {
+    const lb = state().lateblk, d8 = B.deltas, evto = () => B.model.tracks[t].evto | 0, e0 = evto();
+    press(...Array(8).fill("cc 14 1"), "cc 3 127", "cc 3 0", "cc 14 1");      // the wheel to the end of the belt, MIX; a press: into it; its second page, ROUTES
+    const there = await until(() => +state().dev === 3 && +state().in === 1 && +state().page === 1, 4000);
+    press("cc 72 6");                                   // its second knob, a step: the track's notes also play the next track that can take them (itself is stepped over)
+    const made = await until(() => evto() !== e0 && evto() !== t + 1, 4000), e1 = evto(), onUnit = state().rt;
+    press(...Array(4).fill("cc 72 122"));              // and back down to none
+    const taken = await until(() => evto() === 0, 4000);
+    press("cc 51 127", "cc 51 0", ...Array(8).fill("cc 14 127"), "cc 14 1");   // Back; the wheel back on the sound
+    const home = await until(() => +state().dev === 2 && +state().in === 0, 4000);
+    ok("a route is made and taken away on the Move's own ROUTES page, and reaches a page as the track's own", e0 === 0 && there && made && e1 > 0 && taken && home && B.snaps === snaps && state().lateblk === lb,
+      "track " + (t + 1) + ": the wheel to MIX, a press, its second page; knob 2 made its notes also play track " + e1 + " (the unit said its routes were " + onUnit + "), and turned back they play no other: " + evto() + "; "
+      + (B.deltas - d8) + " small changes, no whole project, no late transfer");
+  }
   // ---- the words are spoken (docs/M0-AUDIT.md 34): Schwung's speech program, started by Feverdream, asked and mixed in. A silent test stays silent
   const log = sh("cat /data/UserData/schwung/feverdream-host.log"), v0 = state(), speech0 = B.model.speech | 0;
   ok("the Move starts Schwung's speech program, and it answers with the player's own settings", +v0.voice === 1 && /voice: .*schwung-tts started/.test(log) && /voice: ready: /.test(log),

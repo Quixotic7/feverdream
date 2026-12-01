@@ -144,6 +144,22 @@ Presets and kits. Projects are the second half, below.
 - **Not built:** Move's Set Overview on the 32 pads, with colours; a name of one's own; a project's level;
   export. A page beside the Move sees the project change but cannot list or switch projects itself.
 
+### Stage 8, as built (1 December 2026; `docs/M0-AUDIT.md` 47)
+
+- **Where:** MIX on the belt has a second page, `ROUTES`. `DESIGN.md` 6 put the output and the input on MIX's
+  seventh and eighth knobs; there are five routes, so they have a page.
+- **Its knobs:** 1 where the track's sound goes (the master, or into another track before its effects); 2 which
+  other track its notes also play; 3 the MIDI channel its notes go out on; 4 which notes from outside it plays
+  (the chosen track's, a channel's, every channel's); 5 whether it hears the sound coming in, and which side.
+  An audio track, which has no notes, has the first and the last.
+- **What the engine would refuse is stepped over:** the track itself, a loop. When there is nothing further
+  that way the knob says the engine's own sentence.
+- **The input beside the Move's own speaker** is warned of first, as in Sampling Mode; a second turn does it.
+- **Not built:** a route is no step of undo, here or in a page.
+
+This is the last of the eight stages. What `DESIGN.md` has and M6 did not build is listed under each stage's
+"Not built", and below.
+
 ## Four things DESIGN.md does not settle
 
 **1. Where the returns' and master's effects are reached** (8.3 calls it open).

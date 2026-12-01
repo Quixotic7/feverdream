@@ -109,13 +109,64 @@ static const fd_dev *loop_dev(int t)
     return &dev;
 }
 static const fd_dev *sound_dev(int t) { return P.t[t].type == TY_KIT ? kit_dev(t) : P.t[t].type == TY_AUDIO ? loop_dev(t) : dev_of(t, DV_SOUND); }
+
+/* MIX as the wheel finds it: the strip's own page, and one more, ROUTES (docs/DESIGN.md 6 puts the track's output and
+ * input on MIX; docs/M0-AUDIT.md 47). Where the track's sound goes, which other track its notes also play, the MIDI
+ * channel its notes go out on, which notes from outside it plays, and whether it hears the sound coming in. They are
+ * no device's values: each is a route, made and taken away by ROUTE. Numbered from RT here; their knobs' target is
+ * DV_ROUTE. An audio track has no notes, so its page has the two that are sound */
+enum { RT = 40, RT_OUT = RT, RT_NOTES, RT_MOUT, RT_MIN, RT_IN, RT_N = 5 };
+static const fd_dev *mix_dev(int t)
+{
+    static const char *const TO[FD_NT + 1] = { "MASTER", "TRACK 1", "TRACK 2", "TRACK 3", "TRACK 4", "TRACK 5", "TRACK 6", "TRACK 7", "TRACK 8" };
+    static const char *const ALSO[FD_NT + 1] = { "NONE", "TRACK 1", "TRACK 2", "TRACK 3", "TRACK 4", "TRACK 5", "TRACK 6", "TRACK 7", "TRACK 8" };
+    static const char *const CH[18] = { "OFF", "CH 1", "CH 2", "CH 3", "CH 4", "CH 5", "CH 6", "CH 7", "CH 8", "CH 9", "CH 10", "CH 11", "CH 12", "CH 13", "CH 14", "CH 15", "CH 16", "ALL" };
+    static const char *const CHIN[18] = { "CHOSEN", "CH 1", "CH 2", "CH 3", "CH 4", "CH 5", "CH 6", "CH 7", "CH 8", "CH 9", "CH 10", "CH 11", "CH 12", "CH 13", "CH 14", "CH 15", "CH 16", "ALL" };
+    static const char *const SIDE[4] = { "OFF", "BOTH", "LEFT", "RIGHT" };
+    static fd_param par[MX_NP + RT_N];
+    static fd_page page[2][2];
+    static fd_dev dev[2];
+    const int audio = P.t[t].type == TY_AUDIO;
+    if (!dev[audio].name) {
+        const fd_dev *src = dev_of(t, DV_MIX);
+        memcpy(par, src->par, sizeof(fd_param) * MX_NP);
+        par[MX_NP + 0] = (fd_param){ RT_OUT, "Sound Goes To", "OUTPUT", K_CHOICE, 0, FD_NT, 0, 0, 0, PIC_RT_OUT, 0, TO };
+        par[MX_NP + 1] = (fd_param){ RT_NOTES, "Notes Also Play", "NOTES TO", K_CHOICE, 0, FD_NT, 0, 0, 0, PIC_RT_NOTES, 0, ALSO };
+        par[MX_NP + 2] = (fd_param){ RT_MOUT, "Notes Out As MIDI", "MIDI OUT", K_CHOICE, 0, 16, 0, 0, 0, PIC_RT_MOUT, 0, CH };
+        par[MX_NP + 3] = (fd_param){ RT_MIN, "Plays Notes From Outside", "MIDI IN", K_CHOICE, 0, 17, 0, 0, 0, PIC_RT_MIN, 0, CHIN };
+        par[MX_NP + 4] = (fd_param){ RT_IN, "Hears The Input", "INPUT", K_CHOICE, 0, 3, 0, 0, 0, PIC_RT_IN, 0, SIDE };
+        page[audio][0] = src->page[0];
+        page[audio][1] = audio ? (fd_page){ "ROUTES", 2, { RT_OUT, RT_IN } } : (fd_page){ "ROUTES", 5, { RT_OUT, RT_NOTES, RT_MOUT, RT_MIN, RT_IN } };
+        dev[audio] = *src;
+        dev[audio].par = par, dev[audio].npar = MX_NP + RT_N, dev[audio].page = page[audio], dev[audio].npage = 2;
+    }
+    return &dev[audio];
+}
+static float route_get(int t, int id)
+{
+    const fd_track *k = &P.t[t];
+    return id == RT_OUT ? k->out_to : id == RT_NOTES ? k->ev_to : id == RT_MOUT ? k->mo : id == RT_MIN ? k->mi : k->ain;
+}
+/* the ROUTE command for one of them at a value: its two ports, whether it is made, and its channel or side */
+static void route_ports(int t, int id, int v, int *a, int *b, int *make, float *n)
+{
+    const fd_track *k = &P.t[t];
+    *n = 0;
+    switch (id) {
+    case RT_OUT: *a = 4 * t + PT_AU_OUT, *b = v ? 4 * (v - 1) + PT_AU_IN : PT_MASTER, *make = 1; break;
+    case RT_NOTES: *a = 4 * t + PT_EV_OUT, *b = 4 * ((v ? v : k->ev_to ? k->ev_to : 1) - 1) + PT_EV_IN, *make = v != 0; break;
+    case RT_MOUT: *a = 4 * t + PT_EV_OUT, *b = PT_MIDI_OUT, *make = v != 0, *n = (float)v; break;
+    case RT_MIN: *a = PT_MIDI_IN, *b = 4 * t + PT_EV_IN, *make = v != 0, *n = (float)(v > 16 ? 0 : v); break;
+    default: *a = PT_AUDIO_IN, *b = 4 * t + PT_AU_IN, *make = v != 0, *n = (float)(v > 0 ? v - 1 : 0); break;
+    }
+}
 int c_pad_page(int t) { return P.t[t].type == TY_KIT && C.dev[t] == DV_SOUND && C.indev[t] && !C.trig_view && !C.pads_view && C.page[t][DV_SOUND] >= kit_dev(t)->npage - 1; }
 const char *c_pad_name(int t, int pad)
 {
     const fd_slot *s = &P.t[t].slot[pad & 15];
     return s->src == SRC_DRUM ? m_drum_preset_name(!strncmp(s->path, "drum:", 5) ? atoi(s->path + 5) : 0) : d_sample_name(t, pad & 15);
 }
-const fd_dev *c_dev(int t) { return C.dev[t] == DV_ADD ? &ADD_DEV : C.dev[t] == DV_SEQ ? seq_dev(t) : C.dev[t] == DV_SOUND ? sound_dev(t) : dev_of(t, C.dev[t]); }
+const fd_dev *c_dev(int t) { return C.dev[t] == DV_ADD ? &ADD_DEV : C.dev[t] == DV_SEQ ? seq_dev(t) : C.dev[t] == DV_SOUND ? sound_dev(t) : C.dev[t] == DV_MIX ? mix_dev(t) : dev_of(t, C.dev[t]); }
 /* a step with no job: dark, and dead to a press (R3) */
 int c_step_dead(int t, const fd_clip *c, int s)
 {
@@ -272,7 +323,7 @@ static int cur_dv(void) { return C.trig_view ? DV_SEQ : C.pads_view ? DV_PADS : 
 const fd_page *c_page(int *count)
 {
     const int t = C.trk, dv = cur_dv();
-    const fd_dev *d = dv == DV_ADD ? c_dev(t) : dv == DV_SEQ && !C.trig_view ? seq_dev(t) : dv == DV_SOUND ? sound_dev(t) : dev_of(t, dv);
+    const fd_dev *d = dv == DV_ADD ? c_dev(t) : dv == DV_SEQ && !C.trig_view ? seq_dev(t) : dv == DV_SOUND ? sound_dev(t) : dv == DV_MIX ? mix_dev(t) : dev_of(t, dv);
     int pg;
     if (count)
         *count = d->npage;
@@ -347,9 +398,11 @@ int c_target(int i, fd_target *o)
     pg = c_page(0);
     if (!pg || i >= pg->n)
         return 0;
-    o->track = t, o->dv = cur_dv(), o->d = o->dv == DV_SEQ && !C.trig_view ? seq_dev(t) : o->dv == DV_SOUND ? sound_dev(t) : dev_of(t, o->dv), o->p = dev_param(o->d, pg->ids[i]), o->trig = 0;
+    o->track = t, o->dv = cur_dv(), o->d = o->dv == DV_SEQ && !C.trig_view ? seq_dev(t) : o->dv == DV_SOUND ? sound_dev(t) : o->dv == DV_MIX ? mix_dev(t) : dev_of(t, o->dv), o->p = dev_param(o->d, pg->ids[i]), o->trig = 0;
     if (!o->p)
         return 0;
+    if (o->dv == DV_MIX && o->p->id >= RT)              /* a route: no device's value, and no step can lock it */
+        o->dv = DV_ROUTE;
     if (o->dv == DV_SOUND && o->p->id >= KP)            /* the pad's routing: not the sound's, and no step can lock it */
         o->dv = DV_STRIP;
     if (c_held_steps(0)) {                              /* a held step: its trig values, or a lock of the sound */
@@ -472,6 +525,8 @@ float c_target_get(const fd_target *g)
     const int nh = c_held_steps(hs);
     if (g->dv == DV_STRIP)
         return P.t[g->track].slot[P.t[g->track].pad_sel & 15].strip[(g->p->id - KP) % PS_NP];
+    if (g->dv == DV_ROUTE)
+        return route_get(g->track, g->p->id);
     if (nh && g->trig)
         return trig_get(c_clip(), hs[0], g->p->id);
     if (nh) {
@@ -1810,6 +1865,37 @@ static void enc_turn(int i, int d)
             if (g.trig) trig_set(hs[k], g.p->id, (int)lroundf(nv));
             else if (!param(g.track, g.dv, g.p->id, nv, hs[k])) msg("NO ROOM", "FOR LOCKS");
         }
+    } else if (g.dv == DV_ROUTE) {
+        /* A route. The knob steps over what the engine would refuse (the track itself, a loop, the wrong kind) to the
+         * next thing it would take, and says why only when there is nothing further that way. Letting the input in
+         * beside the Move's own speaker is warned of first, as in Sampling Mode: the next turn within four seconds does it */
+        const int t = g.track, dir = nv > cur ? 1 : -1;
+        const char *why = 0;
+        int v, a = 0, b = 0, make = 0, done = 0;
+        float n = 0;
+        for (v = (int)lroundf(nv); v >= g.p->min && v <= g.p->max; v += dir) {
+            route_ports(t, g.p->id, v, &a, &b, &make, &n);
+            if (!(why = m_route_why(&P, a, b)))
+                break;
+        }
+        if (why) {
+            toast("NOT DONE", "");
+            say("%s", why);
+            return;
+        }
+        if (g.p->id == RT_IN && v > 0 && cur == 0 && rc_jack(0) == 0 && rc_jack(1) != 1 && C.now >= C.howl_until) {
+            C.howl_until = C.now + 4000u;
+            toast("HOWL RISK", "TURN AGAIN");
+            say("The Move's own speaker is playing beside its microphone, and hearing the input can howl. Turn the volume down or plug headphones in. Turn again to hear it anyway");
+            return;
+        }
+        done = cmd(FC_ROUTE, -1, -1, a, b, make, n);
+        if (!done)
+            return;
+        nv = (float)v;
+        C.toast_until = 0;                              /* (the warning, if it was up, has been answered) */
+        if (g.p->id == RT_IN)
+            C.howl_until = 0;
     } else if (g.dv == DV_STRIP) {                      /* the chosen pad's routing: named by its own id, as a page names it */
         if (!cmdq(FC_PARAM_SET, g.track, -1, -1, g.p->id - KP, -1, (int)P.t[g.track].slot[P.t[g.track].pad_sel & 15].sid, nv, 0, 0)) {
             refused();
@@ -2640,7 +2726,7 @@ void c_describe(char *out, int cap)
     snprintf(out, (size_t)cap,
              "mode=%s trk=%d bank=%d dev=%d in=%d page=%d spage=%d play=%d rec=%d step=%d clip=%d pclip=%d loop=%d "
              "ov=%d mixer=%d trig=%d shift=%d nn=%d nl=%d la=%d len=%d pages=%d speed=%d feel=%d bpm=%.1f voices=%d "
-             "type=%d oct=%d speech=%d fx=%d off=%d pad=%d src=%d strip=%d/%d/%d/%d samp=%d rst=%d rfrom=%d ain=%d au=%d ovn=%d eng=%d proj=%s toast=%s/%s",
+             "type=%d oct=%d speech=%d fx=%d off=%d pad=%d src=%d strip=%d/%d/%d/%d samp=%d rst=%d rfrom=%d ain=%d au=%d ovn=%d eng=%d proj=%s rt=%d/%d/%d/%d/%d toast=%s/%s",
              C.mode == MODE_NOTE ? "note" : "session", C.trk + 1, C.bank, C.dev[C.trk], C.indev[C.trk],
              C.page[C.trk][C.dev[C.trk]], C.spage[C.trk], Q.playing, Q.rec, q_step(C.trk), T()->clip_sel,
              Q.tr[C.trk].clip, c_loop_mode(), C.ov, C.mixer, C.trig_view, c_shift(), c->nn, c->nl, c->la, c->len,
@@ -2648,5 +2734,6 @@ void c_describe(char *out, int cap)
              (T()->pad_sel & 15) + 1, T()->slot[T()->pad_sel & 15].src, (int)lroundf(T()->slot[T()->pad_sel & 15].strip[PS_CHOKE]),
              (int)lroundf(T()->slot[T()->pad_sel & 15].strip[PS_ENTRY]), (int)lroundf(T()->slot[T()->pad_sel & 15].strip[PS_S1] * 100),
              (int)lroundf(T()->slot[T()->pad_sel & 15].strip[PS_S2] * 100), C.sampling, rc_get()->state, C.rec_src, T()->ain, c->au, C.ov ? C.ov_n : 0, T()->engine, st_project_name(),
+             T()->out_to, T()->ev_to, T()->mo, T()->mi, T()->ain,
              C.now < C.toast_until ? C.toast[0] : "-", C.now < C.toast_until ? C.toast[1] : "-");
 }

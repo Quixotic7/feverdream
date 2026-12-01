@@ -3221,3 +3221,67 @@ leaves it 2. `tests/projects.txt` goes on being spoken to through a new project 
 `make check`: 374 ok, the recordings unchanged. The Move's package builds. **Not checked: on the unit.** A run
 there will write `settings.json` into the Move's data folder, a file it has not had; the check's clearing up
 has to take it away again.
+
+## 47. M6, eighth part: routes on the Move (1 December 2026)
+
+Stage 8 of `docs/M6-PLAN.md`, and its last. The engine has had routes between tracks since section 17 and
+routes to and from outside since section 31, set from a page's ROUTES tab. The Move's own controls had none.
+
+![The ROUTES page, unrouted and routed](img/m6-routes.png)
+
+**Where.** `DESIGN.md` 6 puts a track's output and input on MIX. MIX on the belt gains a second page, `ROUTES`:
+a press on MIX enters it, the wheel turns to the page. Five routes on five knobs; an audio track, which has no
+notes, has two.
+
+| Knob | Is | Its choices |
+|---|---|---|
+| 1 `OUTPUT` | where the track's sound goes | `MASTER`, or into a track before that track's effects |
+| 2 `NOTES TO` | which other track's instrument its notes also play | `NONE`, a track |
+| 3 `MIDI OUT` | its notes out of the Move as MIDI | `OFF`, a channel 1 to 16 |
+| 4 `MIDI IN` | which notes from outside it plays | `CHOSEN` (those meant for the chosen track, while it is), a channel always, `ALL` |
+| 5 `INPUT` | the sound coming in, heard through the track | `OFF`, `BOTH`, `LEFT`, `RIGHT` |
+
+**They are no device's values.** Each is made and taken away by `ROUTE`, the command a page sends. On the Move
+they are numbered apart from MIX's own values and their knobs have a target of their own (`DV_ROUTE`), as a
+pad's routing has, so a held step cannot lock one.
+
+**What the engine would refuse is stepped over.** A track cannot feed itself, and a route that would make a
+loop is refused (`m_route_why`). A knob that stopped dead at the first refusal could not reach what lies past
+it, so a turn goes on to the next choice the engine would take. When there is none further that way, nothing
+changes and the engine's own sentence is said: `A track cannot feed itself`.
+
+**The input beside the speaker.** Turning `INPUT` on where the Move's own speaker is playing and no line is
+known to be plugged in warns first, `HOWL RISK` / `TURN AGAIN`, and a second turn within four seconds does it:
+section 43's guard, on a knob.
+
+**The pictures.** What travels is at one end, a wave for sound and a note for notes. Where it goes to or comes
+from is at the other: a square with a track's number, or `M`; a round plug for MIDI, with its pins while a
+channel is set; a jack for the sound coming in, with `L` or `R` over the arrow for one side. The arrow is there
+when the route is. Notes played from outside only while the track is chosen have a broken arrow.
+
+**Tradeoffs taken**
+
+- *A route is no step of undo*, here as in a page: the engine keeps none for one.
+- *Tracks are named by number in the choices*, `TRACK 3`, not by their names: the names are the project's and
+  change, and a choice's words are fixed.
+- *MIDI in and out are the Move's USB port*, as section 31 has them. Which port is not a choice.
+- *Returns are not routes.* What a track sends to A and B is on MIX's first page, and in Session Mode.
+
+**Checked on the desk**
+
+- `tests/routes.txt`, 39 expectations: the page and its lit knobs; the sound into track 1, then past itself to
+  track 3, and back over itself to the master; notes to a track and to none; MIDI out on a channel; MIDI in on
+  a channel and back to the chosen; the input warned of, then let in, then one side; the kit's sound into
+  track 2, after which track 2's sound into the kit would be a loop and is stepped over; on track 8 the knob
+  at track 7 has only itself above it, and says so; Undo leaves a route as it is.
+- `make check`: 375 ok, the recordings unchanged. The Move's package builds.
+- `web/move-check.mjs` gains a check, its 61st. **Not checked: on the unit.**
+
+**M6, as it stands.** All eight stages of `docs/M6-PLAN.md` are built: the controls on commands, speech, the
+belt with effects, Session's belt with the returns and the master, the sequencers and the tools, a pad's own
+page, sound in, keeping (presets, kits and projects), and routes. What `DESIGN.md` has and the Move still has
+not is listed under each stage's "Not built" in the plan: among them a name of one's own (there is no keyboard),
+recording into a kit pad or a sampler, Grab and Bounce, undo for a pad's device and for a route, Move's Set
+Overview on the pads, and everything the plan left out from the start (macros, MIDI effects, chords,
+automation recording). Nothing in M6 has been tried by ear or by hand on the unit by me: every check on the
+Move was silent, through its test hook.
