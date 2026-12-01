@@ -3660,3 +3660,55 @@ long, and a click on a note took it out.
 - `make check`: 395 ok, the recordings unchanged.
 - **Not checked: a recording played off the grid seen in the editor; a drag of a note's start; the grid off;
   a kit's notes under STEP; a real mouse in the owner's hand.**
+
+## 57. The browser in two columns, with marks to narrow by and a player (1 December 2026)
+
+The owner asked for the browser to be split as Live's is: the kinds of thing on the left, the things on the
+right with ways to filter them, and, for a sample, a small player with its wave under the list and a switch to
+turn previewing on and off. They also asked for the Move's own samples and their User Library to be listed, and
+for the Move's own browsing to be RemoteFM1's: those two are not in this section (see "Left for the next").
+
+**What was built** (`web/js/main.js`)
+
+- **Two columns.** Down the left: PRESETS and KITS (the person's own), SOUNDS, INSTRUMENTS, DRUM SYNTHS,
+  SAMPLES, AUDIO FX, SEQUENCERS. On the right, the things of the chosen kind. The folding list is gone. The
+  browser is wider (244 dots unless dragged, 190 to 330), and the kind shown is kept in the browser.
+- **A box to find by name**: click it and type; it narrows the list as the letters go in, an X clears it,
+  Escape clears it and leaves. It stays as the kind is changed.
+- **Marks to narrow by**, as rows of small switches, shown only where a kind has more than one: what device a
+  thing is for (a sound's synth, a preset's device) and what sort it is (a sound: bass, lead, pad, pluck, keys,
+  bell, brass; a sample or a drum synth: kick, snare, clap, hat, tom, cymbal, perc; an effect: dirt, tone,
+  dynamics, movement, space; a preset: instrument, effect, pad, sampler). The sort is also written at the
+  right of each row where there is room. The sorts are worked out from the names by tables in the page.
+- **A player** under the list when the chosen thing can be heard: its wave, its length, a button to play and
+  stop, and the place the playing has reached. Three kinds can be heard: a starter sample as it is, a drum
+  synth struck once, and a synth's sound playing one note (C3 for half a second). A second engine in the page,
+  away from the speakers, makes the sound the first time (`hearPcm`); it is kept after that.
+- **PREVIEW**, a switch at the browser's head: on, a thing is heard when it is chosen; off, only when its
+  player's button is pressed. Kept in the browser. On by default.
+- A preview is played through the page's own way out at the master's level, so a page started silent
+  (`?vol=0`) previews silent.
+
+**Tradeoffs taken**
+
+- **A preview is heard on this computer**, also when the page controls an engine on the Move: the page plays
+  it, not the engine. Hearing it from the Move needs either a command for it or the Move's sound streamed to
+  the page (the owner has asked for that too).
+- **A preview plays whether or not the clock runs.** The owner's rule, a preview only while playback is
+  stopped, was given for the Move's own browsing, and is left for it.
+- **The sorts are a table of names**: a thing whose name the table does not know has no sort (an effect is
+  OTHER). A device from outside brings no sort of its own yet.
+- **Effects, sequencers, a person's presets and kits have no player.**
+
+**Left for the next**
+
+- The Move's stock samples and the User Library in the SAMPLES list (the host has to list and serve those
+  folders, read only, on a port with no password), with their previews.
+- The Move's own browsing as RemoteFM1's, a preview only while playback is stopped.
+- The Move's sound streamed to the page.
+
+**Checked** in a browser, a page of my own, silent: the two columns; SAMPLES narrowed to KICK (two) and found
+by `TOM` (three); a sample, a drum synth and a synth's sound each chosen and drawn in the player with its
+length (0.35 s, 1.22 s, 0.50 s); the PREVIEW switch's words both ways. `make web-test`, `make host-test`:
+passing. **Not checked: any preview by ear (every one was played at a master of nothing); a thing dragged
+from the new list to a track or a pad; the browser dragged wider; a person's presets and kits in their kinds.**

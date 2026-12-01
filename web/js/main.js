@@ -770,7 +770,7 @@ async function savePreset(t, place, name, pad = 0) {
   if (got && got.wav) entry.sound = got;
   const had = library.presets.some((q) => q.name === entry.name && q.device === entry.device);
   merge(library, { presets: [entry], kits: [] }); keepLibrary();
-  bopen["YOUR PRESETS"] = true; bsel = entry.device + " preset" + entry.name;
+  browseTo("PRESETS"); bsel = entry.device + " preset" + entry.name;
   say((had ? "REPLACED YOUR " : "SAVED YOUR ") + entry.device + " PRESET " + entry.name + (entry.sound ? " WITH ITS SOUND" : "") + (got === null ? ". ITS SOUND IS MISSING AND IS NOT IN IT." : ". IT IS IN THE BROWSER, UNDER YOUR PRESETS" + (FRESH ? ", UNTIL THIS PAGE IS CLOSED." : ".")));
 }
 async function saveKit(t, name) {
@@ -780,7 +780,7 @@ async function saveKit(t, name) {
   for (const r of k.refs) { const got = await gatherSound(t, r.slot, r.ref); if (got && got.wav) sounds.push({ slot: r.slot, ...got }); else if (got === null) lost++; }
   const one = { name: k.name, text: k.text, sounds }, had = library.kits.some((q) => q.name === one.name);
   merge(library, { presets: [], kits: [one] }); keepLibrary();
-  bopen["YOUR KITS"] = true; bsel = "your kit" + one.name;
+  browseTo("KITS"); bsel = "your kit" + one.name;
   say((had ? "REPLACED YOUR KIT " : "SAVED YOUR KIT ") + one.name + (sounds.length ? " WITH " + sounds.length + (sounds.length === 1 ? " SOUND" : " SOUNDS") + " OF ITS OWN" : "")
     + (lost ? ". " + lost + (lost === 1 ? " OF ITS SOUNDS IS MISSING AND IS NOT IN IT." : " OF ITS SOUNDS ARE MISSING AND ARE NOT IN IT.") : ". IT IS IN THE BROWSER, UNDER YOUR KITS" + (FRESH ? ", UNTIL THIS PAGE IS CLOSED." : ".")));
 }
@@ -1577,40 +1577,62 @@ function drawArrange() {
 // Double-click a thing to load it on the chosen track, or drag it to a track. It folds to a rail, and its right edge
 // is a handle.
 let PRESETS = [["BASS", "LEAD", "PAD", "PLUCK"], ["E PIANO", "BELL", "FM BASS", "ORGAN", "BRASS"], ["NYLON", "STEEL", "HARP", "MUTED", "KOTO"]];     // until the catalog says
-let BWID = 0, bscroll = 0, bsel = "", carry = null;
-const bopen = { "YOUR PRESETS": false, "YOUR KITS": false, SOUNDS: true, INSTRUMENTS: true, "DRUM SYNTHS": false, SAMPLES: false, "AUDIO FX": true, SEQUENCERS: true };
-function browserItems() {
+let BWID = 0, bscroll = 0, bsel = "", carry = null, bseen = false;
+// the box that finds a thing by name: a field of the page's own, out of sight, that takes the typing
+const findIn = document.createElement("input");
+findIn.type = "text"; findIn.maxLength = 20; findIn.spellcheck = false; findIn.autocapitalize = "characters";
+findIn.setAttribute("aria-label", "Find in the browser");
+findIn.style.cssText = "position:absolute;left:0;top:0;width:120px;height:20px;border:0;padding:0;opacity:0;pointer-events:none;font-size:16px";
+document.body.appendChild(findIn);
+findIn.addEventListener("input", () => { bfind = findIn.value.toUpperCase().replace(/[^ -~]/g, ""); bscroll = 0; });
+findIn.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.key === "Escape") { bfind = ""; findIn.value = ""; findIn.blur(); } else if (e.key === "Enter") findIn.blur(); });
+findIn.addEventListener("keyup", (e) => e.stopPropagation());
+findIn.addEventListener("focus", () => { bfocus = true; });
+findIn.addEventListener("blur", () => { bfocus = false; });
+function findFocus() { const r = cv.getBoundingClientRect(); findIn.style.left = r.left + 90 + "px"; findIn.style.top = r.top + 40 + "px"; findIn.value = bfind; findIn.focus(); }
+const bopen = {};                                       // (what the folding list kept; the kinds are a column now)
+// The browser in two columns, as Live's (docs/M0-AUDIT.md 57): the kinds of thing down the left, the things of the
+// chosen kind on the right, under a box to find one by name and the marks to narrow them by: what device a thing is
+// for, and what sort of sound it is. A thing that can be heard has a small player under the list.
+const BCATS = [["PRESETS", "keys", "Your presets: what Save as a preset kept"], ["KITS", "drum", "Your kits: what Save the kit kept"], ["SOUNDS", "wave", "The synths' sounds"],
+  ["INSTRUMENTS", "keys", "The synths themselves"], ["DRUM SYNTHS", "drum", "Drum synths, for a kit's pads"], ["SAMPLES", "bars", "Samples, for a sampler, a kit's pad or an audio clip"],
+  ["AUDIO FX", "fx", "Effects, for a track's chain"], ["SEQUENCERS", "steps", "What plays a track's clips"]];
+const SOUND_TAG = { BASS: "BASS", "FM BASS": "BASS", LEAD: "LEAD", PAD: "PAD", PLUCK: "PLUCK", NYLON: "PLUCK", STEEL: "PLUCK", HARP: "PLUCK", MUTED: "PLUCK", KOTO: "PLUCK", "E PIANO": "KEYS", ORGAN: "KEYS", BELL: "BELL", BRASS: "BRASS" };
+const FX_TAG = { DRIVE: "DIRT", CRUSH: "DIRT", LOFI: "DIRT", FILTER: "TONE", EQ: "TONE", COMP: "DYNAMICS", GATE: "DYNAMICS", TREMOLO: "MOVEMENT", CHORUS: "MOVEMENT", WOBBLE: "MOVEMENT", DELAY: "SPACE", REVERB: "SPACE" };
+const drumTag = (n) => /KICK/.test(n) ? "KICK" : /SNARE|RIM/.test(n) ? "SNARE" : /CLAP|SNAP/.test(n) ? "CLAP" : /HAT|OPEN/.test(n) ? "HAT" : /TOM/.test(n) ? "TOM" : /CRASH|RIDE/.test(n) ? "CYMBAL" : "PERC";
+let bcat = "SOUNDS", bfind = "", bfocus = false;
+const bfilt = {};                                       // by kind: { dev, tag }, each "" for all
+function browseTo(cat) { if (bcat !== cat) { bcat = cat; bscroll = 0; } ui.bcat = cat; }
+function browserItems(cat) {
   const list = [], nm = (t) => names[t] || "TRACK " + (t + 1), pad = (t) => t === sel.t ? Math.max(0, Math.min(NPAD - 1, lastPitch - 36)) : 0;
-  const sec = (name) => { list.push({ sec: name }); return bopen[name]; };
-  if (sec("YOUR PRESETS")) {                            // a person's own: what EDIT > SAVE AS A PRESET kept
-    if (!library.presets.length) list.push({ head: "EDIT > SAVE AS A PRESET" });
-    library.presets.forEach((p) => { const f = presetFor(p); list.push({ label: p.name, kind: f.device + " preset", icon: f.kind === "instrument" ? "keys" : f.kind === "pad" ? "drum" : f.kind === "sampler" ? "bars" : "fx", load: (t) => loadPreset(p, t) }); });
+  if (cat === "PRESETS") {                              // a person's own: what EDIT > SAVE AS A PRESET kept
+    if (!library.presets.length) list.push({ head: "NONE YET.", head2: "EDIT > SAVE AS A PRESET" });
+    library.presets.forEach((p) => { const f = presetFor(p); list.push({ label: p.name, kind: f.device + " preset", dev: f.device, tag: f.kind.toUpperCase(), icon: f.kind === "instrument" ? "keys" : f.kind === "pad" ? "drum" : f.kind === "sampler" ? "bars" : "fx", load: (t) => loadPreset(p, t) }); });
   }
-  if (sec("YOUR KITS")) {
-    if (!library.kits.length) list.push({ head: "EDIT > SAVE THE KIT" });
+  if (cat === "KITS") {
+    if (!library.kits.length) list.push({ head: "NONE YET.", head2: "EDIT > SAVE THE KIT" });
     library.kits.forEach((k) => list.push({ label: k.name, kind: "your kit", icon: "drum", load: (t) => loadKit(k, t) }));
   }
-  if (sec("SOUNDS")) ENGINES.forEach((e, ei) => {
-    list.push({ head: e });
-    PRESETS[ei].forEach((label, pi) => list.push({ label, kind: e + " sound", load: (t) => {
+  if (cat === "SOUNDS") ENGINES.forEach((e, ei) => {
+    PRESETS[ei].forEach((label, pi) => list.push({ label, kind: e + " sound", dev: e, tag: SOUND_TAG[label] || "", hear: { sound: [ei, pi] }, load: (t) => {
       if (tr(t).type !== 0) return say(nm(t) + " IS NOT A SYNTH TRACK. A SOUND GOES ON A SYNTH TRACK.");
       send("w_engine", t, ei, pi); say("LOADED " + label + " ON " + nm(t));
     } }));
   });
-  if (sec("INSTRUMENTS")) ENGINES.forEach((label, ei) => list.push({ label, kind: "instrument", load: (t) => {
+  if (cat === "INSTRUMENTS") ENGINES.forEach((label, ei) => list.push({ label, kind: "instrument", hear: { sound: [ei, 0] }, load: (t) => {
     if (tr(t).type !== 0) return say(nm(t) + " IS NOT A SYNTH TRACK. AN INSTRUMENT GOES ON A SYNTH TRACK.");
     send("w_engine", t, ei, 0); say(nm(t) + " IS NOW " + label + " " + PRESETS[ei][0]);
   } }));
-  if (sec("DRUM SYNTHS")) DRUMS.forEach((label, i) => list.push({ label, kind: "drum synth", load: (t) => {
+  if (cat === "DRUM SYNTHS") DRUMS.forEach((label, i) => list.push({ label, kind: "drum synth", tag: drumTag(label), hear: { drum: i }, load: (t) => {
     if (tr(t).type !== 2) return say(nm(t) + " IS NOT A KIT. A DRUM SYNTH GOES ON A KIT'S PAD.");
     send("w_padsrc", t, pad(t), 1, i); say("LOADED " + label + " ON PAD " + (pad(t) + 1) + " OF " + nm(t));
   } }));
-  if (sec("SAMPLES")) {
-    list.push({ label: "LOAD A FILE", kind: "a sound file from this computer", load: (t) => {
+  if (cat === "SAMPLES") {
+    list.push({ label: "LOAD A FILE", kind: "a sound file from this computer", pin: true, load: (t) => {
       if (tr(t).type === 0) return say(nm(t) + " IS A SYNTH. A SAMPLE GOES ON A SAMPLER OR A KIT'S PAD.");
       picker.click();
     } });
-    PADS.forEach((label, i) => list.push({ label, kind: "sample", load: (t) => {
+    PADS.forEach((label, i) => list.push({ label, kind: "sample", dev: "STARTER", tag: drumTag(label), hear: { builtin: i }, load: (t) => {
       const T = tr(t);
       if (T.type === 3) {                               // an audio track: into the chosen clip
         const c = t === sel.t ? sel.c : 0, at = audioPlace(t, c);
@@ -1622,16 +1644,99 @@ function browserItems() {
       send("w_builtin", t, T.type === 2 ? pad(t) : 0, i); say("LOADED " + label + (T.type === 2 ? " ON PAD " + (pad(t) + 1) + " OF " : " ON ") + nm(t));
     } }));
   }
-  if (sec("AUDIO FX")) INSERTS.slice(1).forEach((label, i) => list.push({ label, kind: "effect", load: (t, at = -1) => {
+  if (cat === "AUDIO FX") INSERTS.slice(1).forEach((label, i) => list.push({ label, kind: "effect", tag: FX_TAG[label] || "OTHER", load: (t, at = -1) => {
     if (tr(t).ins.indexOf(0) < 0) return say(nm(t) + " HAS FOUR EFFECTS, WHICH IS ALL IT HOLDS. TAKE ONE OUT FIRST.");
     send("w_insadd", t, at, i + 1); say("ADDED " + label + " TO " + nm(t));
   } }));
-  if (sec("SEQUENCERS")) SEQ.forEach((label, i) => list.push({ label, kind: "sequencer", load: (t) => {
+  if (cat === "SEQUENCERS") SEQ.forEach((label, i) => list.push({ label, kind: "sequencer", load: (t) => {
     if (tr(t).type === 3) return say(nm(t) + " IS AN AUDIO TRACK. ITS CLIPS ARE SOUND: IT HAS NO SEQUENCER.");
     if (i === 1 && tr(t).type !== 2) return say("LANES IS A KIT'S SEQUENCER. " + nm(t) + " IS NOT A KIT.");
     setSeq(t, i); say(nm(t) + " IS PLAYED BY " + label);
   } }));
   return list;
+}
+// ---- hearing a thing before it is loaded (docs/M0-AUDIT.md 57). A second engine, beside the one that plays and
+// away from the speakers, makes the sound: a starter sample as it is, a drum synth struck once, a synth's sound
+// playing one note. It is kept, drawn as a wave, and played through the page's own way out at the master's level.
+const heard = new Map();                                // by a thing's key: Float32Array, one channel, 44100 a second
+let hearEng = null, hearSrc = null, hearing = { key: "", label: "", pcm: null, t0: 0, busy: false, out: null, ow: 0 };
+async function hearEngine() {
+  if (!hearEng) hearEng = (async () => {
+    const x = startEngine(new WebAssembly.Module(await (await fetch("./fd.wasm")).arrayBuffer()), extDevices).x, tx = sender(x);
+    return { x, run: (f, ...a) => { const m = command(f, a); return tx(m.name, m.k, m.blob); } };
+  })();
+  return hearEng;
+}
+async function hearPcm(key, h) {
+  if (heard.has(key)) return heard.get(key);
+  const { x, run } = await hearEngine();
+  let pcm;
+  if (h.builtin !== undefined) {
+    run("w_builtin", 0, 0, h.builtin);
+    pcm = new Float32Array(x.memory.buffer, x.w_sound(0, 0), x.w_soundlen(0, 0)).slice();
+  } else {
+    const t = h.drum !== undefined ? 0 : 1, pitch = h.drum !== undefined ? 37 : 48, hold = h.drum !== undefined ? 30 : 170, total = h.drum !== undefined ? 420 : 620;     // in blocks of 128
+    if (h.drum !== undefined) run("w_padsrc", 0, 1, 1, h.drum); else run("w_engine", 1, h.sound[0], h.sound[1]);
+    for (let i = 0; i < 40; i++) x.w_render(128);       // what rang before is let die away
+    pcm = new Float32Array(total * 128);
+    run("w_pad", t, pitch, 100);
+    for (let i = 0; i < total; i++) {
+      if (i === hold) run("w_pad", t, pitch, 0);
+      const f = new Float32Array(x.memory.buffer, x.w_render(128), 256);
+      for (let k = 0; k < 128; k++) pcm[i * 128 + k] = (f[k] + f[128 + k]) * 0.5;
+    }
+    let n = pcm.length;
+    while (n > 4410 && Math.abs(pcm[n - 1]) < 2e-4) n--;
+    pcm = pcm.slice(0, n);
+  }
+  heard.set(key, pcm);
+  return pcm;
+}
+function hearStop() { if (hearSrc) { try { hearSrc.stop(); } catch {} hearSrc = null; } }
+function hearPlay() {
+  const pcm = hearing.pcm;
+  if (!pcm || !pcm.length) return;
+  hearStop();
+  try {
+    const a = ac || (hearing.ac = hearing.ac || new AudioContext({ sampleRate: 44100 }));
+    const buf = a.createBuffer(1, pcm.length, 44100), src = a.createBufferSource(), gn = a.createGain(), m = S ? S.state[7] : 0.8;
+    buf.copyToChannel(pcm, 0);
+    gn.gain.value = Math.min(1, m * 1.25 * m * 1.25);    // the master's level: a page started silent previews silent
+    src.buffer = buf; src.connect(gn); gn.connect(a.destination);
+    src.onended = () => { if (hearSrc === src) hearSrc = null; };
+    src.start(); hearSrc = src; hearing.t0 = performance.now();
+  } catch { hearSrc = null; }
+}
+async function hearChoose(it, play) {                   // a thing chosen in the browser: its sound made ready, and played if asked
+  const key = it.kind + it.label;
+  if (!it.hear) { if (hearing.key !== key) { hearStop(); hearing = { ...hearing, key, label: it.label, pcm: null, busy: false, out: null }; } return; }
+  if (hearing.key !== key) { hearStop(); hearing = { ...hearing, key, label: it.label, pcm: heard.get(key) || null, busy: !heard.has(key), out: null }; }
+  try { const pcm = await hearPcm(key, it.hear); if (hearing.key === key) { hearing.pcm = pcm; hearing.busy = false; hearing.out = null; if (play) hearPlay(); } }
+  catch { if (hearing.key === key) { hearing.busy = false; say("THAT SOUND COULD NOT BE MADE READY TO HEAR."); } }
+}
+function drawHear(x, y, w, h, c) {                      // the player: the thing's wave, where the playing is, and its buttons
+  const pcm = hearing.pcm, ww = w - 4, wh = h - 16, wy = y + 13, playing = !!hearSrc, secs = pcm ? pcm.length / 44100 : 0;
+  rect(x, y, w, 1, GREY);
+  const ob = hit(x + 2, y + 2, 11, 10, { tip: playing ? "Stop " + hearing.label : "Hear " + hearing.label, click: () => { if (hearSrc) hearStop(); else hearPlay(); } });
+  fillr(x + 2, y + 2, 11, 10, ob ? c : OFF);
+  if (playing) rect(x + 5, y + 5, 5, 5, ob ? PAPER : c); else tri(x + 6, y + 5, ob ? PAPER : c);
+  text(x + 16, y + 4, hearing.label.slice(0, Math.max(1, Math.floor((w - 60) / 6))), INK);
+  if (pcm) { const s = secs.toFixed(secs < 10 ? 2 : 1) + "S"; text(x + w - 2 - tw(s), y + 4, s, DIM); }
+  rect(x + 2, wy, ww, wh, WELL);
+  if (hearing.busy || !pcm) { text(x + 6, wy + ((wh - 7) >> 1), hearing.busy ? "..." : "", DIM); return; }
+  if (!hearing.out || hearing.ow !== ww) {              // its outline, a dot wide at a time: the loudest and the quietest there
+    const out = new Float32Array(ww * 2), per = pcm.length / ww;
+    for (let i = 0; i < ww; i++) { let lo = 0, hi = 0; const a = Math.floor(i * per), b = Math.max(a + 1, Math.floor((i + 1) * per)), st = Math.max(1, Math.floor((b - a) / 64));
+      for (let k = a; k < b && k < pcm.length; k += st) { const v = pcm[k]; if (v < lo) lo = v; if (v > hi) hi = v; }
+      out[i * 2] = lo; out[i * 2 + 1] = hi; }
+    let pk = 0.05; for (let i = 0; i < out.length; i++) pk = Math.max(pk, Math.abs(out[i]));
+    for (let i = 0; i < out.length; i++) out[i] /= pk;
+    hearing.out = out; hearing.ow = ww;
+  }
+  const mid = wy + (wh >> 1), half = (wh >> 1) - 1, at = playing ? Math.min(1, (performance.now() - hearing.t0) / 1000 / Math.max(0.01, secs)) : -1;
+  for (let i = 0; i < ww; i++) { const a = Math.round(hearing.out[i * 2 + 1] * half), b = Math.round(-hearing.out[i * 2] * half); rect(x + 2 + i, mid - a, 1, Math.max(1, a + b), at >= 0 && i / ww <= at ? INK : c); }
+  if (at >= 0) rect(x + 2 + Math.round(at * (ww - 1)), wy, 1, wh, INK);
+  hit(x + 2, wy, ww, wh, { tip: hearing.label + ": " + secs.toFixed(2) + " seconds. Click to hear it" + (ui.hear === false ? "" : "; it is also heard when it is chosen"), click: () => hearPlay() });
 }
 function dropTrack() {                                  // the track under the mouse, for a thing being carried; -1: nowhere
   const x = mouse.x - BWID;
@@ -1641,7 +1746,7 @@ function dropTrack() {                                  // the track under the m
   return x < 8 * CW ? Math.floor(x / CW) : -1;
 }
 function drawBrowser() {                                // returns its width
-  const top = SY, bot = infoOn() ? infoTop() : H - STAT, max = Math.max(96, Math.min(260, FW - 492)), c = ACC.browser;
+  const top = SY, bot = infoOn() ? infoTop() : H - STAT, max = Math.max(190, Math.min(330, FW - 450)), c = ACC.browser;
   if (!ui.bopen) {                                      // folded: a rail
     const over = hit(0, top, 14, bot - top, { tip: "Open the browser", click: () => { ui.bopen = true; } });
     rect(13, top, 1, bot - top, fade(c, 0.5));
@@ -1649,40 +1754,86 @@ function drawBrowser() {                                // returns its width
     [..."BROWSER"].forEach((ch, i) => text(4, top + 18 + i * 9, ch, c));
     return 14;
   }
-  const bw = Math.max(96, Math.min(max, +ui.bw || 150)) & ~1, RH = 10;
+  const bw = Math.max(190, Math.min(max, +ui.bw2 || 244)) & ~1, RH = 10, LW = 82;
   panel(0, top + 1, bw - 2, bot - top - 2, GREY);       // the browser is a panel like any other
   const oc = hit(1, top + 1, 12, 10, { tip: "Fold the browser away", click: () => { ui.bopen = false; } });
   fillr(3, top + 3, 10, 9, oc ? GREY : OFF); rect(5, top + 7, 6, 1, INK);
   icon(17, top + 4, "folder", c); text(28, top + 4, "BROWSER", INK);
-
-  const items = browserItems(), y0 = top + DH + 2, vh = bot - y0 - 2, total = items.length * RH;
-  bscroll = Math.max(0, Math.min(Math.max(0, total - vh), bscroll));
-  clip = { x: 0, y: y0, w: bw - 1, h: vh };
-  g.save(); g.beginPath(); g.rect(0, y0, bw - 1, vh); g.clip();
-  items.forEach((it, i) => {
-    const y = y0 + i * RH - Math.round(bscroll);
-    if (y + RH < y0 || y > y0 + vh) return;
-    if (it.sec) {
-      const open = bopen[it.sec], over = hit(0, y, bw - 5, RH, { tip: it.sec + (open ? ", open. Click to fold it" : ", folded. Click to open it"), click: () => { bopen[it.sec] = !open; } });
-      text(3, y + 1, open ? "-" : "+", over ? c : INK); text(11, y + 1, it.sec, over ? c : INK);
-      rect(15 + tw(it.sec), y + 4, bw - 24 - tw(it.sec), 1, GREY);
-    } else if (it.head) text(11, y + 1, it.head, DIM);
-    else {
-      const key = it.kind + it.label, me = bsel === key;
-      const over = hit(0, y, bw - 5, RH, { tip: it.label + ", " + it.kind + ". Double-click to load it on " + (names[sel.t] || "") + ", or drag it to a track" + (it.kind === "effect" ? " or into the chain of devices" : ""),
-        click: () => { bsel = key; }, dbl: () => { bsel = key; it.load(sel.t); }, drag: () => { bsel = key; carry = it; }, end: () => { carry = null; },
-        drop: (t) => { if (t < 0) return; const at = t === sel.t ? insertAt() : -1, pr = t === sel.t && padRects.find((r) => mouse.x >= r.x && mouse.x < r.x + r.w && mouse.y >= r.y && mouse.y < r.y + r.h);
-          if (pr) { lastPitch = 36 + pr.l; send("w_padsel", t, pr.l); }       /* let go over a pad of the drum rack: that pad takes it */ if (t !== sel.t) select(t, tr(t).clip >= 0 ? tr(t).clip : 0); it.load(t, at); } });
-      if (me) fillr(6, y, bw - 11, RH - 1, c); else if (over) box(6, y, bw - 11, RH - 1, c);
-      icon(9, y + 1, it.icon || { effect: "fx", sequencer: "steps", sample: "bars", instrument: "keys", "drum synth": "drum" }[it.kind] || (it.kind.startsWith("a sound") ? "folder" : "wave"), me ? PAPER : over ? c : fade(c, 0.75));
-      text(19, y + 1, it.label.slice(0, Math.floor((bw - 26) / 6)), me ? PAPER : INK);
+  {   // at its head, on the right: whether a thing chosen is heard at once
+    const on = ui.hear !== false, bx = bw - 50;
+    const ov = hit(bx, top + 2, 44, 10, { tip: on ? "Preview is on: a sound, a drum or a sample is heard when it is chosen. Click to switch that off" : "Preview is off: a thing chosen is not heard until its player's button is pressed. Click to switch it on",
+      click: () => { ui.hear = !on; keep(); if (on) hearStop(); say(on ? "PREVIEW IS OFF." : "PREVIEW IS ON: A THING CHOSEN IS HEARD."); } });
+    fillr(bx, top + 2, 44, 10, on ? c : OFF); if (ov && !on) box(bx, top + 2, 44, 10, c);
+    text(bx + 1, top + 4, "PREVIEW", on ? PAPER : DIM);
+  }
+  if (ui.bcat && BCATS.some((k) => k[0] === ui.bcat) && !bseen) { bcat = ui.bcat; } bseen = true;
+  const y0 = top + DH + 2, vh = bot - y0 - 2, rx = LW + 3, rw = bw - rx - 5;
+  // the kinds, down the left
+  BCATS.forEach(([name, ic, what], i) => {
+    const y = y0 + i * (RH + 1), me = bcat === name, n = name === "PRESETS" ? library.presets.length : name === "KITS" ? library.kits.length : -1;
+    if (y + RH > bot - 2) return;
+    const over = hit(2, y, LW - 3, RH, { tip: what + (n >= 0 ? ": " + n : "") + (me ? ". Shown on the right" : ". Click to show them"), click: () => { browseTo(name); keep(); } });
+    if (me) fillr(3, y, LW - 5, RH - 1, c); else if (over) box(3, y, LW - 5, RH - 1, c);
+    icon(6, y + 1, ic, me ? PAPER : over ? c : fade(c, 0.75));
+    text(16, y + 1, name, me ? PAPER : n === 0 ? DIM : INK);
+  });
+  rect(LW, y0, 1, vh, GREY);
+  // on the right: a box to find a thing by name
+  let y = y0;
+  {
+    const ov = hit(rx, y, rw, 11, { tip: bfind ? "Showing the " + bcat.toLowerCase() + " with " + bfind + " in their name. Click to type; the X clears it" : "Find one of the " + bcat.toLowerCase() + " by name. Click and type", click: () => findFocus() });
+    rect(rx, y, rw, 11, WELL); box(rx, y, rw, 11, bfocus ? c : ov ? INK : GREY);
+    const shown = bfind.slice(-Math.max(1, Math.floor((rw - 24) / 6)));
+    if (bfind || bfocus) { text(rx + 3, y + 2, shown, INK); if (bfocus && Math.floor(now / 400) % 2 === 0) rect(rx + 3 + tw(shown) + 2, y + 2, 1, 7, INK); }
+    else text(rx + 3, y + 2, "FIND", DIM);
+    if (bfind) { const ox2 = hit(rx + rw - 11, y, 11, 11, { tip: "Show them all again", click: () => { bfind = ""; findIn.value = ""; bscroll = 0; } }); text(rx + rw - 8, y + 2, "X", ox2 ? c : INK); }
+    y += 13;
+  }
+  const all = browserItems(bcat), f = bfilt[bcat] || (bfilt[bcat] = { dev: "", tag: "" });
+  // .. and the marks that narrow them: a row for what device a thing is for, a row for what sort it is
+  for (const fld of ["dev", "tag"]) {
+    const vals = [...new Set(all.map((it) => it[fld]).filter(Boolean))];
+    if (vals.length < 2) { f[fld] = ""; continue; }
+    if (f[fld] && !vals.includes(f[fld])) f[fld] = "";
+    let cx = rx;
+    for (const v of ["", ...vals]) {
+      const word = v || "ALL", cwid = tw(word) + 6, on = f[fld] === v;
+      if (cx + cwid > rx + rw && cx > rx) { cx = rx; y += 10; }
+      const ov = hit(cx, y, cwid, 9, { tip: v ? "Show only " + (fld === "dev" ? "what is for " + v : "the " + v.toLowerCase() + " ones") + (on ? ". Shown now: click for all" : "") : "Show every " + (fld === "dev" ? "device's" : "sort"), click: () => { f[fld] = on ? "" : v; bscroll = 0; } });
+      fillr(cx, y, cwid, 9, on ? c : OFF); if (ov && !on) box(cx, y, cwid, 9, c);
+      text(cx + 3, y + 1, word, on ? PAPER : v ? INK : DIM);
+      cx += cwid + 2;
     }
+    y += 11;
+  }
+  const items = all.filter((it) => it.head || it.pin || ((!f.dev || it.dev === f.dev) && (!f.tag || it.tag === f.tag) && (!bfind || it.label.includes(bfind))));
+  const chosen = items.find((it) => !it.head && it.kind + it.label === bsel), ph = chosen && chosen.hear ? 50 : 0;
+  const ly = y + 1, lh = bot - ly - 2 - ph, total = items.length * RH;
+  bscroll = Math.max(0, Math.min(Math.max(0, total - lh), bscroll));
+  clip = { x: rx, y: ly, w: rw + 2, h: lh };
+  g.save(); g.beginPath(); g.rect(rx, ly, rw + 2, lh); g.clip();
+  items.forEach((it, i) => {
+    const iy = ly + i * RH - Math.round(bscroll);
+    if (iy + RH < ly || iy > ly + lh) return;
+    if (it.head) { text(rx + 3, iy + 1, it.head, DIM); if (it.head2) text(rx + 3, iy + 1 + RH, it.head2, DIM); return; }
+    const key = it.kind + it.label, me = bsel === key;
+    const over = hit(rx, iy, rw - 2, RH, { tip: it.label + ", " + it.kind + (it.tag ? ", " + it.tag.toLowerCase() : "") + ". Double-click to load it on " + (names[sel.t] || "") + ", or drag it to a track" + (it.kind === "effect" ? " or into the chain of devices" : "") + (it.hear ? ". Its player is under the list" : ""),
+      click: () => { bsel = key; hearChoose(it, ui.hear !== false); }, dbl: () => { bsel = key; it.load(sel.t); }, drag: () => { bsel = key; carry = it; }, end: () => { carry = null; },
+      drop: (t) => { if (t < 0) return; const at = t === sel.t ? insertAt() : -1, pr = t === sel.t && padRects.find((r) => mouse.x >= r.x && mouse.x < r.x + r.w && mouse.y >= r.y && mouse.y < r.y + r.h);
+        if (pr) { lastPitch = 36 + pr.l; send("w_padsel", t, pr.l); }       /* let go over a pad of the drum rack: that pad takes it */ if (t !== sel.t) select(t, tr(t).clip >= 0 ? tr(t).clip : 0); it.load(t, at); } });
+    if (me) fillr(rx, iy, rw - 3, RH - 1, c); else if (over) box(rx, iy, rw - 3, RH - 1, c);
+    icon(rx + 3, iy + 1, it.icon || { effect: "fx", sequencer: "steps", sample: "bars", instrument: "keys", "drum synth": "drum" }[it.kind] || (it.kind.startsWith("a sound") ? "folder" : "wave"), me ? PAPER : over ? c : fade(c, 0.75));
+    const room = Math.floor((rw - 18) / 6), tagw = it.tag && room - it.label.length > it.tag.length + 1 ? it.tag : "";
+    text(rx + 13, iy + 1, it.label.slice(0, room), me ? PAPER : INK);
+    if (tagw) text(rx + rw - 5 - tw(tagw), iy + 1, tagw, me ? PAPER : DIM);      // what sort it is, at the right when there is room
   });
   g.restore(); clip = null;
-  if (total > vh) { const th = Math.max(8, Math.round(vh * vh / total)); rect(bw - 4, y0 + Math.round(bscroll / (total - vh) * (vh - th)), 2, th, fade(c, 0.7)); }
-  else if (vh - total > 78 && bw >= 110) sunset(4, bot - 74, bw - 10, 70);
-  hits.push({ x: 0, y: y0, w: bw - 4, h: vh, wheel: (dx, dy) => { bscroll += dy; }, pan: { start: () => bscroll, drag: (d, v0) => { bscroll = v0 - d.dy; } } });
-  const overS = hit(bw - 3, top, 6, bot - top, { tip: "Drag to resize the browser", cursor: "ew-resize", start: () => bw, drag: (d, v0) => { ui.bw = Math.max(96, Math.min(max, v0 + d.dx)); } });
+  if (!items.some((it) => !it.head && !it.pin) && all.some((it) => !it.head)) text(rx + 3, ly + (items.length ? RH + 2 : 2), "NONE LIKE THAT.", DIM);
+  if (total > lh) { const th = Math.max(8, Math.round(lh * lh / total)); rect(bw - 5, ly + Math.round(bscroll / (total - lh) * (lh - th)), 2, th, fade(c, 0.7)); }
+  else if (lh - total > 78 && rw >= 100 && !ph) sunset(rx + 2, bot - 74, rw - 6, 70);
+  hits.push({ x: rx, y: ly, w: rw, h: lh, wheel: (dx, dy) => { bscroll += dy; }, pan: { start: () => bscroll, drag: (d, v0) => { bscroll = v0 - d.dy; } } });
+  if (ph) drawHear(rx, bot - 2 - ph, rw + 1, ph, c);
+  const overS = hit(bw - 3, top, 6, bot - top, { tip: "Drag to resize the browser", cursor: "ew-resize", start: () => bw, drag: (d, v0) => { ui.bw2 = Math.max(190, Math.min(max, v0 + d.dx)); } });
   if (overS || (drag && drag.r.cursor === "ew-resize")) rect(bw - 1, top, 1, bot - top, c);
   return bw;
 }
