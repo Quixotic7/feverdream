@@ -28,10 +28,10 @@ export function derive(model, t, c, lanePlay) {
   const ids = new Set(tr.devices.map((d) => d.id)), unres = new Uint8Array(n);     // a step's locks whose device is gone from the track
   for (const l of q.locks) if (l[0] < n && !ids.has(l[1])) unres[l[0]]++;
 
-  const rows = new Uint8Array(256);                     // a kit's lanes: pad by step, the first page, each the velocity there
+  const rows = new Uint8Array(512);                     // a kit's lanes: pad by step, the first page, each the velocity there
   if (tr.type === 2)
     for (let s = 0; s < 16 && s < n; s++)
-      for (const nt of by[s]) { const r = nt[2] - 36; if (r >= 0 && r < 16 && !rows[r * 16 + s]) rows[r * 16 + s] = nt[3]; }
+      for (const nt of by[s]) { const r = nt[2] - 36; if (r >= 0 && r < 32 && !rows[r * 16 + s]) rows[r * 16 + s] = nt[3]; }
 
   const nn = q.notes.length, roll = new Uint8Array(4 + nn * 4);     // every note: step, pitch, velocity, length in steps
   roll[0] = len & 255; roll[1] = len >> 8; roll[2] = nn & 255; roll[3] = nn >> 8;

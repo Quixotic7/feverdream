@@ -48,7 +48,7 @@ enum { PIC_BAR, PIC_CUTOFF, PIC_RES, PIC_ENVAMT, PIC_KEYTRK, PIC_FA, PIC_FD, PIC
        PIC_MODE, PIC_REV, PIC_LAYOUT, PIC_KEY, PIC_SCALE, PIC_MICRO, PIC_RATCH, PIC_CHANCE, PIC_COND, PIC_FUNC,
        PIC_AMOUNT, PIC_LENGTH, PIC_SLIDE, PIC_SPEED, PIC_FEEL, PIC_LOOPLEN, PIC_DIR, PIC_MIXLEVEL, PIC_SEND1,
        PIC_SEND2, PIC_SEND3, PIC_BITS, PIC_REDUX, PIC_DRIVE, PIC_HOLES, PIC_REPEAT, PIC_ENTER, PIC_CHOKE,
-       PIC_RT_OUT, PIC_RT_NOTES, PIC_RT_MOUT, PIC_RT_MIN, PIC_RT_IN, PIC_N };
+       PIC_RT_OUT, PIC_RT_NOTES, PIC_RT_MOUT, PIC_RT_MIN, PIC_RT_IN, PIC_KITLAY, PIC_N };
 enum { PF_LOCK = 1 };
 
 typedef struct {
@@ -135,6 +135,11 @@ enum { TY_SYNTH, TY_SAMPLER, TY_KIT, TY_AUDIO, TY_N };
 enum { LP_MODE, LP_GRID, LP_PITCH, LP_GATE, LP_REV, LP_LEVEL, LP_NP };
 enum { LM_REPITCH, LM_SLICE, LM_FREE, LM_N };
 enum { LY_INKEY, LY_CHROM, LY_KEYS, LY_N };
+/* A kit's pads have two layouts of their own, kept in the same place (docs/M0-AUDIT.md 50): the left sixteen the shown
+ * bank's pads and the right sixteen the chosen pad at sixteen strengths; or all thirty-two the kit's pads, bank 1 on
+ * the left and bank 2 on the right. */
+enum { LK_VEL, LK_BOTH, LK_N };
+#define m_kit_both(k) ((k)->type == TY_KIT && (k)->layout == LK_BOTH)
 extern const char *const FD_TYPE_NAME[TY_N];
 extern const char *const FD_LAYOUT_NAME[LY_N];
 

@@ -10,7 +10,7 @@
 static const char *const WAVES[] = { "SAW", "SQUARE", "TRI", "SINE" };
 static const char *const LWAVES[] = { "SINE", "TRI", "SQUARE", "RANDOM" };
 static const char *const MODES[] = { "ONE SHOT", "GATE" };
-static const char *const KITLAY[] = { "KIT" };
+static const char *const KITLAY[LK_N] = { "16 PADS", "32 PADS" };
 static const char *const FEELS[] = { "STRAIGHT", "TRIPLET" };
 static const char *const RATIOS[] = { "0.5", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "12", "14" };
 static const char *const DWAVES[] = { "SINE", "TRI", "SQUARE", "METAL" };
@@ -152,7 +152,7 @@ static const fd_param PAD_PAR[PD_NP] = {
     { PD_OCT, "Octave", "OCTAVE", K_INT, -3, 4, 0, 0, U_NONE, PIC_OCTAVE, 0, 0 },
 };
 static const fd_param KITPAD_PAR[1] = {
-    { PD_LAYOUT, "Pad Layout", "LAYOUT", K_CHOICE, 0, 0, 0, 0, 0, PIC_LAYOUT, 0, KITLAY },
+    { PD_LAYOUT, "Pad Layout", "LAYOUT", K_CHOICE, 0, LK_N - 1, 0, 0, 0, PIC_KITLAY, 0, KITLAY },
 };
 static const fd_page PAD_PAGE[] = { { "LAYOUT", 4, { PD_LAYOUT, PD_ROOT, PD_SCALE, PD_OCT } } };
 static const fd_page KITPAD_PAGE[] = { { "LAYOUT", 1, { PD_LAYOUT } } };
@@ -574,7 +574,7 @@ float dev_get(int track, int dv, int id)
     const fd_clip *c = &t->clip[t->clip_sel];
     switch (dv) {
     case DV_PADS:
-        return id == PD_LAYOUT ? (t->type == TY_KIT ? 0 : t->layout) : id == PD_ROOT ? P.root : id == PD_SCALE ? P.scale : t->oct;
+        return id == PD_LAYOUT ? (t->type == TY_KIT ? m_kit_both(t) : t->layout) : id == PD_ROOT ? P.root : id == PD_SCALE ? P.scale : t->oct;
     case DV_SEQ:
         switch (id) {
         case TG_MICRO: return 0;
@@ -610,7 +610,7 @@ void dev_set(int track, int dv, int id, float v)
     const int i = (int)lroundf(v);
     switch (dv) {
     case DV_PADS:
-        if (id == PD_LAYOUT) { if (t->type != TY_KIT) t->layout = (uint8_t)i; }
+        if (id == PD_LAYOUT) t->layout = (uint8_t)(t->type == TY_KIT ? i == LK_BOTH : i);
         else if (id == PD_ROOT) P.root = (uint8_t)i;
         else if (id == PD_SCALE) P.scale = (uint8_t)i;
         else t->oct = (int8_t)i;

@@ -3404,3 +3404,67 @@ dark, cannot be copied or deleted, and pressed it is chosen and its track stops.
 - `make check`: 377 ok, the recordings unchanged. `make cmd-test` sends both new commands. The Move's package
   builds. `web/move-check.mjs` gains a check, its 62nd.
 - **Not checked: on the unit, and by the owner's eye.**
+
+## 50. The Drum Rack, dialled in: two banks, empty pads, pads moved by hand (1 December 2026)
+
+The owner asked for the Drum Rack to work as Ableton Live's does: banks at the left, pads that start empty, a
+pad dragged to another to move or swap it, Alt to copy, Delete to empty, and the rack drawn glued to what its
+pad holds. They chose **two banks, 32 pads** (Live has eight banks; sixteen pads were too few), the Move's Plus
+and Minus to go between the banks, and a layout on the Move in which both halves of the pads are the kit's.
+
+**What was built**
+
+- **Thirty-two pads** (`FD_NPAD`, `core/core.h`), notes 36 to 67. A new kit has its sixteen starter sounds in
+  bank 1 and bank 2 empty. A pad that holds nothing is a sampler with no sound named (`m_pad_empty`). An empty
+  pad of bank 2 is not in the project's list of devices (`m_pad_listed`), so a kit made before this has the
+  same devices, the same ids, the same file and the same reckoned cost as it had. Bank 1's pads are always
+  listed, empty or not.
+- **Three commands** (`core/cmd.def`, the last lines): `PAD_CLEAR`, `PAD_SWAP`, `PAD_COPY`. A swap exchanges
+  two pads whole (what each holds, its settings, its routing, its ids, its loaded sound); a copy makes the
+  target a second pad like the first, with ids of its own. The clip's notes stay on their pitches, as in Live:
+  a pad moved is played by whatever notes are at its new place.
+- **The page's rack** (`drawRack`, `web/js/main.js`). Two bank tiles at the left, the lower notes below, each a
+  small picture of its sixteen pads: which hold a sound, which is chosen, which is sounding. A click shows a
+  bank. An empty pad is dark with its note's name. A pad dragged onto another changes places with it (so onto
+  an empty pad it has moved); held over the other bank's tile for a third of a second, that bank's pads come
+  up under it; with Alt held it is copied instead, and the tag under the pointer gains a `+`. Delete, with the
+  rack or the pad's device chosen, empties the chosen pad. The computer's keys play the bank shown. The sounds
+  a page keeps for pads follow a swap, a copy and an emptying.
+- **Glued** (`gluedPanel`). The rack, the chosen pad's device and that pad's routing are one run: the sides
+  that meet are square and share one line, the outer corners round. An empty pad's device says how to fill it
+  and offers a drum synth.
+- **The rest of the page for 32**: the step strip, the LANES panel (the eight lanes the chosen pad is among),
+  the note editor's rows, the lane editor, the pads struck, a kit's loading.
+- **The Move.** Plus and Minus go between the banks: the chosen pad goes to the same place in the other bank,
+  and the left sixteen pads show the chosen pad's bank. So the bank is not a thing of its own to keep in step:
+  it follows from the chosen pad, which the page and the unit already share (section 49). Plus is lit when
+  there is a bank above, Minus when there is one below. The pads' own page (Shift + step 8), dead for a kit
+  until now, has the kit's two layouts on knob 1: `16 PADS` (the bank shown, and the chosen pad at sixteen
+  strengths on the right, as before) and `32 PADS` (bank 1 on the left, bank 2 on the right). The layout is
+  kept with the track in the project. An empty pad is dark, and chosen it is white; its name is said as empty.
+
+**Tradeoffs taken**
+
+- **Emptying, swapping and copying a pad are no step of undo**, as a pad's source, a kit's loading and a
+  route are not. The page says so where it loses something (a copy over a sound, an emptying).
+- **Memory.** A project in memory grew from 996,388 to 1,037,348 bytes (4.1 percent) for the second bank.
+- **The bank is the chosen pad's.** Looking at the other bank on the unit chooses a pad there. On the page a
+  bank can be looked at without choosing anything; the next pad chosen anywhere brings its bank back.
+- **In `32 PADS` there are no strength pads**: a pad plays as hard as it is struck.
+- **A track changed to a kit, or from one, starts with the first layout** of its new kind, since the two
+  kinds' layouts share one number.
+- **Not built**: a pad's own mute and solo (the M and S on a filled pad in Live). They need the engine.
+
+**Checked on the desk**
+
+- `tests/banks.txt`, 36 expectations in the simulator: Plus and Minus and their lights, the chosen pad's place
+  kept across banks, no third bank, an empty pad dark and a chosen empty pad white in exact colours, the
+  layout page's words, both layouts' pads and lights, a step entered for a pad of bank 2.
+- `make dev-test` (6 checks of the pads' listing), `make cmd-test` (sends the three commands).
+- **In a browser, a page of my own, silent**: a pad dragged onto another (the two changed places, and the
+  words said so); a pad carried over the other bank's tile and let go on an empty pad there; Alt-drag made a
+  copy; Delete emptied the chosen pad; a drum synth put on an empty pad; a key played the bank shown; the
+  glued corners looked at enlarged.
+- `make check`: 384 ok, the recordings unchanged.
+- **Not checked: on the unit; a sound file of the page's own moved between pads and the page reloaded; a kit
+  saved with pads in bank 2 and loaded again from the page's library; by the owner's hand and eye.**

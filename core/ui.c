@@ -1033,7 +1033,7 @@ static void draw_tumbler(gfx *s, int cx, int cy, int r)
 
 static const char *layout_name(int t)              /* what the pads are laid out as, in a word */
 {
-    return P.t[t].type == TY_KIT ? "KIT" : FD_LAYOUT_NAME[P.t[t].layout % LY_N];
+    return P.t[t].type == TY_KIT ? (m_kit_both(&P.t[t]) ? "32 PADS" : "16 PADS") : FD_LAYOUT_NAME[P.t[t].layout % LY_N];
 }
 
 static void draw_note(gfx *s)
@@ -1252,6 +1252,10 @@ void ui_words(char *out, int cap)
         return;
     }
     if (C.trig_view) { snprintf(out, (size_t)cap, "Track %d, %s, trig page", t + 1, k->name); return; }
+    if (C.pads_view && k->type == TY_KIT) {
+        snprintf(out, (size_t)cap, "Track %d, pad layout, %s", t + 1, m_kit_both(k) ? "32 pads: bank 1 on the left, bank 2 on the right" : "16 pads on the left, and the chosen pad at 16 strengths on the right");
+        return;
+    }
     if (C.pads_view) { snprintf(out, (size_t)cap, "Track %d, pad layout, %s", t + 1, layout_name(t)); return; }
     if (!C.indev[t] && C.dev[t] == DV_SEQ && c_tumbling(t)) {
         const int n = c_clip()->tn;

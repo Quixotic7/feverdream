@@ -361,6 +361,21 @@ void fd_icon(gfx *s, int kind, int x, int y, int w, int h, float v, float raw, f
             }
         break;
     }
+    case PIC_KITLAY: {                                  /* a kit's pads: sixteen and the chosen one at sixteen strengths, or all thirty-two */
+        const int cw = (w - 3) / 8 < 2 ? 2 : (w - 3) / 8, rh = h / 4 < 2 ? 2 : h / 4;
+        int r, c;
+        for (r = 0; r < 4; r++)
+            for (c = 0; c < 8; c++) {
+                const int xx = x + c * cw + (c >= 4 ? 3 : 0), yy = y + r * rh, k = (3 - r) * 4 + (c - 4);
+                if (c < 4 || ri == LK_BOTH)
+                    g_fill(s, xx, yy, cw - 1, rh - 1, 1);
+                else {                                  /* a strength: a bar the taller the harder */
+                    const int bh = 1 + k * (rh - 2) / 15;
+                    g_fill(s, xx, yy + rh - 1 - bh, cw - 1, bh, 1);
+                }
+            }
+        break;
+    }
     case PIC_KEY: case PIC_SCALE: {
         uint8_t on[12];
         for (i = 0; i < 12; i++)

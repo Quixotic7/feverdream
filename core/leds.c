@@ -62,12 +62,12 @@ static uint8_t pad_led(int pad, int blink)
     if (nh) {                                           /* a held step shows its notes in white */
         n = m_step_notes(c, hs[0], idx);
         for (i = 0; i < n; i++)
-            if (c->n[idx[i]].pitch == pitch && (k->type != TY_KIT || col < 4))
+            if (c->n[idx[i]].pitch == pitch && (k->type != TY_KIT || col < 4 || m_kit_both(k)))
                 return C_WHITE;
     }
     if (k->type == TY_KIT) {
-        if (col < 4)
-            return (r * 4 + col) == k->pad_sel ? FD_TRACK_COL[t] : FD_TRACK_DIM[t];
+        if (col < 4 || m_kit_both(k))
+            return pitch - 36 == k->pad_sel ? FD_TRACK_COL[t] : FD_TRACK_DIM[t];
         return (r * 4 + col - 4) >= 12 ? C_LGREY : C_GREY;
     }
     if (((pitch - P.root) % 12 + 12) % 12 == 0)
@@ -84,8 +84,8 @@ static uint8_t pad_led(int pad, int blink)
  * brighter the harder. 0: the pads are something else now, and the palette lights them */
 #define GLOW_MS 150u
 static int g_glow_t = -1;
-static uint8_t g_glow_n[16];
-static uint32_t g_glow[16];
+static uint8_t g_glow_n[FD_NPAD];
+static uint32_t g_glow[FD_NPAD];
 static void kit_glow(uint32_t now)
 {
     const int t = C.trk;
@@ -94,7 +94,7 @@ static void kit_glow(uint32_t now)
         g_glow_t = -1;
         return;
     }
-    for (l = 0; l < 16; l++) {
+    for (l = 0; l < FD_NPAD; l++) {
         const uint8_t n = (uint8_t)d_pad_hits(t, l);
         if (g_glow_t == t && n != g_glow_n[l])
             g_glow[l] = now ? now : 1;
@@ -112,8 +112,8 @@ static int kit_pad_rgb(int pad, uint32_t now, int rgb[3])
     int f = 0, white = 0, hs[16], idx[FD_CHORD], n, i;
     if (C.ov || C.sampling || C.mode != MODE_NOTE || c_loop_mode() || k->type != TY_KIT)
         return 0;
-    if (col < 4) {
-        const int l = r * 4 + col, empty = k->slot[l].src == SRC_SAMPLE && d_sample_frames(t, l) < 2;
+    if (col < 4 || m_kit_both(k)) {                     /* a pad of the kit: the shown bank's on the left, or, with both shown, bank 2's on the right */
+        const int l = c_pad_pitch(t, pad) - 36, empty = k->slot[l].src == SRC_SAMPLE && d_sample_frames(t, l) < 2;
         const int glow = g_glow[l] && now - g_glow[l] < GLOW_MS;
         if (C.padpitch[pad] >= 0)
             white = 255;
@@ -248,9 +248,10 @@ void leds_update(uint32_t now)
     led_send(1, CC_UNDO, 16);
     led_send(1, CC_LOOP, (uint8_t)(C.mode != MODE_NOTE ? 0 : Q.fill ? (fast ? 124 : 16) : C.loop_latch ? 124 : C.loop.down ? 64 : 16));
     {
-        const int kit = P.t[t].type == TY_KIT && C.mode == MODE_NOTE && !c_held_steps(0);
-        led_send(1, CC_PLUS, (uint8_t)(kit ? 0 : 16));
-        led_send(1, CC_MINUS, (uint8_t)(kit ? 0 : 16));
+        const int kit = P.t[t].type == TY_KIT && C.mode == MODE_NOTE && !c_held_steps(0), b2 = (P.t[t].pad_sel & 16) != 0;
+        const int banks = kit && !c_loop_mode() && !C.sampling && !C.ov;       /* a kit's two banks: lit toward the one there is to go to */
+        led_send(1, CC_PLUS, (uint8_t)(kit ? (banks && !b2 ? 16 : 0) : 16));
+        led_send(1, CC_MINUS, (uint8_t)(kit ? (banks && b2 ? 16 : 0) : 16));
     }
     led_send(1, CC_LEFT, (uint8_t)(C.mode == MODE_SESSION ? (t > 0 ? 16 : 0) : C.spage[t] > 0 ? 16 : 0));
     led_send(1, CC_RIGHT, (uint8_t)(C.mode == MODE_SESSION ? (t < FD_NT - 1 ? 16 : 0) : C.spage[t] < FD_NPAGE - 1 ? 16 : 0));

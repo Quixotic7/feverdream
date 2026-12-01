@@ -166,8 +166,10 @@ static void route_ports(int t, int id, int v, int *a, int *b, int *make, float *
 int c_pad_page(int t) { return P.t[t].type == TY_KIT && C.dev[t] == DV_SOUND && C.indev[t] && !C.trig_view && !C.pads_view && C.page[t][DV_SOUND] >= kit_dev(t)->npage - 1; }
 const char *c_pad_name(int t, int pad)
 {
-    const fd_slot *s = &P.t[t].slot[pad & 15];
-    return s->src == SRC_DRUM ? m_drum_preset_name(!strncmp(s->path, "drum:", 5) ? atoi(s->path + 5) : 0) : d_sample_name(t, pad & 15);
+    const fd_slot *s = &P.t[t].slot[pad & (FD_NPAD - 1)];
+    if (P.t[t].type == TY_KIT && m_pad_empty(s))        /* a pad that holds nothing (docs/M0-AUDIT.md 50) */
+        return "EMPTY";
+    return s->src == SRC_DRUM ? m_drum_preset_name(!strncmp(s->path, "drum:", 5) ? atoi(s->path + 5) : 0) : d_sample_name(t, pad & (FD_NPAD - 1));
 }
 const fd_dev *c_dev(int t) { return C.dev[t] == DV_ADD ? &ADD_DEV : C.dev[t] == DV_SEQ ? seq_dev(t) : C.dev[t] == DV_SOUND ? sound_dev(t) : C.dev[t] == DV_MIX ? mix_dev(t) : dev_of(t, C.dev[t]); }
 /* a step with no job: dark, and dead to a press (R3) */
@@ -656,8 +658,11 @@ int c_pad_pitch(int t, int pad)
     int p;
     if (k->type == TY_AUDIO)                            /* .. and no notes: its pads have no job until Sampling Mode gives them one */
         return -1;
-    if (k->type == TY_KIT)
-        return c < 4 ? 36 + r * 4 + c : 36 + (k->pad_sel & (FD_NPAD - 1));
+    if (k->type == TY_KIT) {                            /* (docs/M0-AUDIT.md 50) */
+        if (m_kit_both(k))                              /* every pad a pad: bank 1 on the left, bank 2 on the right */
+            return 36 + (c < 4 ? 0 : 16) + r * 4 + (c & 3);
+        return c < 4 ? 36 + (k->pad_sel & 16) + r * 4 + c : 36 + (k->pad_sel & (FD_NPAD - 1));     /* the chosen pad's bank, and that pad at sixteen strengths */
+    }
     switch (k->layout) {
     case LY_CHROM: p = 36 + 12 * k->oct + P.root + c + 5 * r; break;
     case LY_KEYS:
@@ -1466,7 +1471,7 @@ static void note_step_up(int i)
 
 /* ------------------------------------------------------------------ the Shift map (11) */
 static const uint8_t SHIFT_LIVE[16] = { 0, 1, 0, 1, 1, 1, 0, 1, 1, 0, 0, 1, 1, 1, 1, 1 };
-int c_shift_live(int i) { return SHIFT_LIVE[i] && !(i == 8 && T()->type == TY_KIT) && !(i == 7 && T()->type == TY_KIT); }
+int c_shift_live(int i) { return SHIFT_LIVE[i] && !(i == 8 && T()->type == TY_KIT); }
 
 static void shift_step(int i)
 {
@@ -2275,6 +2280,19 @@ static void plus_minus(int d)
         say("Scenes %d to %d", C.scene_top + 1, C.scene_top + 4);
         return;
     }
+    if (t->type == TY_KIT && !c_loop_mode() && !C.sampling) {      /* a kit: Plus and Minus are its two banks. The chosen pad goes to the same
+                                                           place in the other bank, so the left sixteen, the page's rack and the
+                                                           words all follow from one thing (docs/M0-AUDIT.md 50) */
+        const int pad = t->pad_sel & (FD_NPAD - 1), to = d > 0 ? pad | 16 : pad & 15;
+        if (to == pad) {
+            msg(d > 0 ? "BANK 2" : "BANK 1", d > 0 ? "THE LAST" : "THE FIRST");
+            return;
+        }
+        cmd(FC_PAD_SELECT, C.trk, -1, to, 0, 0, 0);
+        pop_text("BANK", to & 16 ? "2" : "1", "", to & 16 ? 1.0f : 0.0f);
+        say("Bank %d, pads %d to %d. Pad %d, %s", (to >> 4) + 1, (to & 16) + 1, (to & 16) + 16, to + 1, c_pad_name(C.trk, to));
+        return;
+    }
     if (t->type == TY_KIT || c_loop_mode())
         return;
     param(C.trk, DV_PADS, PD_OCT, (float)clampi(t->oct + d, -3, 4), -1);
@@ -2304,10 +2322,11 @@ static void pad_down(int pad, int vel)
     if (pitch < 0)
         return;
     if (k->type == TY_KIT) {
-        if (pad % 8 < 4) {
-            if (k->pad_sel != (pad / 8) * 4 + pad % 8) {
-                cmd(FC_PAD_SELECT, t, -1, (pad / 8) * 4 + pad % 8, 0, 0, 0);
-                say("%s", c_pad_name(t, k->pad_sel));
+        if (pad % 8 < 4 || m_kit_both(k)) {
+            if (k->pad_sel != pitch - 36) {
+                cmd(FC_PAD_SELECT, t, -1, pitch - 36, 0, 0, 0);
+                if (m_pad_empty(&k->slot[k->pad_sel & (FD_NPAD - 1)])) say("Pad %d, empty", (k->pad_sel & (FD_NPAD - 1)) + 1);
+                else say("%s", c_pad_name(t, k->pad_sel));
             }
         } else
             vel = ((pad / 8) * 4 + pad % 8 - 4 + 1) * 8 - 1;    /* the right 16: 16 velocities of the selected pad */
@@ -2774,12 +2793,12 @@ void c_describe(char *out, int cap)
     snprintf(out, (size_t)cap,
              "mode=%s trk=%d bank=%d dev=%d in=%d page=%d spage=%d play=%d rec=%d step=%d clip=%d pclip=%d loop=%d "
              "ov=%d mixer=%d trig=%d shift=%d nn=%d nl=%d la=%d len=%d pages=%d speed=%d feel=%d bpm=%.1f voices=%d "
-             "type=%d oct=%d speech=%d fx=%d off=%d pad=%d src=%d strip=%d/%d/%d/%d samp=%d rst=%d rfrom=%d ain=%d au=%d ovn=%d eng=%d proj=%s rt=%d/%d/%d/%d/%d toast=%s/%s",
+             "type=%d oct=%d speech=%d fx=%d off=%d pad=%d lay=%d src=%d strip=%d/%d/%d/%d samp=%d rst=%d rfrom=%d ain=%d au=%d ovn=%d eng=%d proj=%s rt=%d/%d/%d/%d/%d toast=%s/%s",
              C.mode == MODE_NOTE ? "note" : "session", C.trk + 1, C.bank, C.dev[C.trk], C.indev[C.trk],
              C.page[C.trk][C.dev[C.trk]], C.spage[C.trk], Q.playing, Q.rec, q_step(C.trk), T()->clip_sel,
              Q.tr[C.trk].clip, c_loop_mode(), C.ov, C.mixer, C.trig_view, c_shift(), c->nn, c->nl, c->la, c->len,
              c->pages, c->speed, c->feel, (double)P.bpm, d_voices(), T()->type, T()->oct, P.speech, m_insert_n(T()), T()->off,
-             (T()->pad_sel & (FD_NPAD - 1)) + 1, T()->slot[T()->pad_sel & (FD_NPAD - 1)].src, (int)lroundf(T()->slot[T()->pad_sel & (FD_NPAD - 1)].strip[PS_CHOKE]),
+             (T()->pad_sel & (FD_NPAD - 1)) + 1, T()->layout, T()->slot[T()->pad_sel & (FD_NPAD - 1)].src, (int)lroundf(T()->slot[T()->pad_sel & (FD_NPAD - 1)].strip[PS_CHOKE]),
              (int)lroundf(T()->slot[T()->pad_sel & (FD_NPAD - 1)].strip[PS_ENTRY]), (int)lroundf(T()->slot[T()->pad_sel & (FD_NPAD - 1)].strip[PS_S1] * 100),
              (int)lroundf(T()->slot[T()->pad_sel & (FD_NPAD - 1)].strip[PS_S2] * 100), C.sampling, rc_get()->state, C.rec_src, T()->ain, c->au, C.ov ? C.ov_n : 0, T()->engine, st_project_name(),
              T()->out_to, T()->ev_to, T()->mo, T()->mi, T()->ain,

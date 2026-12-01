@@ -1,0 +1,68 @@
+# A kit's two banks of sixteen pads, and its two pad layouts (docs/M0-AUDIT.md 50). Plus and Minus go between the
+# banks: the chosen pad goes to the same place in the other one, and the left sixteen show its bank. The second layout
+# makes all thirty-two pads the kit's: bank 1 on the left, bank 2 on the right.
+speech 1
+expect type=2
+expect pad=1
+expect lay=0
+led cc 55 16            # Plus is lit: there is a bank above. Minus is dark: there is none below
+led cc 54 0
+rgb note 68 FFFFFF      # pad 1, the chosen one: white
+rgb note 69 4F2206      # pad 2 holds a sound: its track's colour, dim
+tap 55                  # Plus: bank 2. The chosen pad is the same place there
+expect pad=17
+said Bank 2, pads 17 to 32. Pad 17, EMPTY
+led cc 55 0
+led cc 54 16
+wait 400
+rgb note 68 FFFFFF      # pad 17, chosen: white, though it holds nothing
+rgb note 69 000000      # pad 18 holds nothing: dark
+rgb note 99 BABABA      # the right sixteen are still the chosen pad's strengths
+shot 97-bank-two
+pad 10 100              # a pad of this bank struck (second row, second column): pad 22 is chosen
+pad 10 0
+expect pad=22
+tap 55                  # Plus again: there is no third bank
+expect pad=22
+tap 54                  # Minus: bank 1, the same place
+expect pad=6
+said Bank 1, pads 1 to 16. Pad 6, RIM
+wait 400
+rgb note 77 FFFFFF
+rgb note 68 4F2206
+cc 49 127               # Shift + step 8: the pads' own page, where their layout is
+step 8
+cc 49 0
+said Track 1, pad layout, 16 pads on the left, and the chosen pad at 16 strengths on the right
+cc 71 6                 # knob 1: the other layout
+expect lay=1
+said Pad Layout: 32 PADS
+wait 800
+shot 98-layout-32
+tap 51                  # Back: the pads
+rgb note 77 FFFFFF      # the left sixteen are bank 1: pad 6 is still the chosen one
+rgb note 72 000000      # the right sixteen are bank 2 now, and empty: dark
+pad 5 100               # the first pad of the right half: pad 17
+pad 5 0
+expect pad=17
+wait 400
+rgb note 72 FFFFFF      # chosen: white
+rgb note 77 4F2206      # pad 6 is not the chosen one any more: dim
+rgb note 68 4F2206
+step 3                  # a step for it: pad 17's note, the E above the first bank
+expect nn=1
+pad 32 100              # the last pad of all, top right
+pad 32 0
+expect pad=32
+tap 54                  # Minus in this layout: the chosen pad still goes to the other bank
+expect pad=16
+wait 400
+rgb note 95 FFFFFF
+cc 49 127               # and the first layout again
+step 8
+cc 49 0
+cc 71 122
+expect lay=0
+said Pad Layout: 16 PADS
+tap 51
+rgb note 72 242424      # the right sixteen are strengths again
