@@ -174,16 +174,29 @@ void fd_init(const char *data_dir)
 static volatile int g_save_else, g_save_want;
 static pthread_mutex_t g_smu = PTHREAD_MUTEX_INITIALIZER, g_wmu = PTHREAD_MUTEX_INITIALIZER;     /* the copy that waits; the file itself, which one thread writes at a time */
 void fd_save_elsewhere(void) { g_save_else = 1; }
-int fd_save_pending(const void *project)
+/* Another project has just been opened (proj_step below): the other thread's copy is still the project that was
+ * left, and written now it would go into the folder of the one opened. Nothing is saved from a copy until that copy
+ * is at least as new as the opening (g_hold_rev, the engine's revision after it). Both are set, and looked at, under
+ * the lock the file is written under, so a save that was already waiting for that lock sees them too. */
+static volatile int g_hold;
+static volatile uint32_t g_hold_rev;
+int fd_save_pending_at(const void *project, uint32_t rev)
 {
+    int saved = 0;
     if (!g_save_want || !project)
         return 0;
-    g_save_want = 0;                                    /* a change after this asks again, three seconds on */
     pthread_mutex_lock(&g_wmu);
-    st_save(project);
+    if (g_hold && (int32_t)(rev - g_hold_rev) >= 0)
+        g_hold = 0;
+    if (!g_hold) {
+        g_save_want = 0;                                /* a change after this asks again, three seconds on */
+        st_save(project);
+        saved = 1;
+    }
     pthread_mutex_unlock(&g_wmu);
-    return 1;
+    return saved;
 }
+int fd_save_pending(const void *project) { return fd_save_pending_at(project, g_hold_rev - 1); }     /* (a host that does not say how new its copy is saves nothing after an opening) */
 
 void fd_shutdown(void)
 {
@@ -296,6 +309,105 @@ static void power_feed(const uint8_t p[4])
     if ((cmd[1] & 0x08) && !(status & 0x08))
         c_power();
     status = cmd[1];
+}
+
+/* What the controls asked of the projects (core/ctl.c, C.proj_ask; docs/M0-AUDIT.md 45). A project is a folder. To open
+ * another: its file is read and made a project here, outside every lock, and nothing more happens unless it is one.
+ * Then, with the file's lock held throughout, so that no other thread writes meanwhile: the project being left is
+ * saved whole into its own folder; the host is pointed at the other folder; and the project is put in by a command
+ * under the sound's lock. If the engine refuses it the host is pointed back. A new project is the same with the
+ * engine's own empty one. A copy saves the open project and copies its folder; forgetting takes a folder away, never
+ * the open one's. Nothing of this happens while a recording is under way or waiting to be put away. */
+static void proj_step(void)
+{
+    const int what = C.proj_ask;
+    char name[64], was[64], why[96] = "";
+    char *text = 0;
+    size_t n = 0;
+    int ok = 0;
+    if (!what)
+        return;
+    snprintf(name, sizeof name, "%s", C.proj_name), snprintf(was, sizeof was, "%s", st_project_name());
+    if (what == PROJ_NEW || what == PROJ_COPY) {
+        if (!st_project_free("PROJECT", name, sizeof name))
+            snprintf(why, sizeof why, "There is no room for another project");
+    }
+    if (!why[0] && (what == PROJ_OPEN || what == PROJ_NEW)) {
+        fd_cmd k;
+        fd_prep p;
+        fd_reply r;
+        memset(&k, 0, sizeof k), memset(&r, 0, sizeof r), memset(&p, 0, sizeof p);
+        k.op = (uint16_t)(what == PROJ_NEW ? FC_PROJECT_NEW : FC_PROJECT_LOAD), k.t = k.c = k.dv = k.pad = -1;
+        if (what == PROJ_OPEN && !(text = st_project_text(name, &n)))
+            snprintf(why, sizeof why, "That project's file could not be read");
+        else {
+            fd_cmd_prepare(&k, text, (int)n, &p);
+            if (what == PROJ_OPEN && !p.proj_ok)
+                snprintf(why, sizeof why, "That is not a Feverdream project. Nothing changed");
+            else {
+                int busy;
+                pthread_mutex_lock(&g_wmu);
+                pthread_mutex_lock(&g_mu);
+                busy = rc_get()->state != RC_IDLE;
+                if (!busy)
+                    g_shadow = P;
+                pthread_mutex_unlock(&g_mu);
+                if (busy)
+                    snprintf(why, sizeof why, "A recording is under way: end it first");
+                else if (!st_save(&g_shadow))
+                    snprintf(why, sizeof why, "This project could not be saved, so it was not left");
+                else {
+                    g_save_want = 0;
+                    if (g_save_else)
+                        g_hold = 1, g_hold_rev = fd_rev() + 1;
+                    st_project_open(name, what == PROJ_OPEN);
+                    pthread_mutex_lock(&g_mu);
+                    {
+                        const int speech = P.speech;    /* how the unit speaks is the person's, not the project's: it goes with them into the one opened */
+                        ok = fd_cmd_apply2(&k, text, (int)n, &p, &r);
+                        if (ok && P.speech != speech) {
+                            fd_cmd k2;
+                            memset(&k2, 0, sizeof k2);
+                            k2.op = FC_SPEECH, k2.flags = FD_CF_CONT, k2.t = k2.c = k2.dv = k2.pad = -1, k2.a = speech;
+                            fd_cmd_apply(&k2, 0, 0, 0);
+                        }
+                    }
+                    g_hold_rev = fd_rev();
+                    pthread_mutex_unlock(&g_mu);
+                    if (!ok) {                          /* (the engine takes a project it has read; but if it did not, nothing has moved) */
+                        st_project_open(was, 1);
+                        g_hold = 0;
+                        snprintf(why, sizeof why, "%s", r.err);
+                    }
+                }
+                pthread_mutex_unlock(&g_wmu);
+            }
+            fd_cmd_finish(&p);
+        }
+    } else if (!why[0] && what == PROJ_COPY) {
+        int busy;
+        pthread_mutex_lock(&g_wmu);
+        pthread_mutex_lock(&g_mu);
+        busy = rc_get()->state != RC_IDLE;
+        if (!busy)
+            g_shadow = P;
+        pthread_mutex_unlock(&g_mu);
+        ok = !busy && st_save(&g_shadow) && st_project_copy(name);
+        pthread_mutex_unlock(&g_wmu);
+        if (!ok)
+            snprintf(why, sizeof why, busy ? "A recording is under way: end it first" : "The copy could not be written");
+    } else if (!why[0]) {
+        pthread_mutex_lock(&g_wmu);
+        ok = st_project_remove(name);
+        pthread_mutex_unlock(&g_wmu);
+        if (!ok)
+            snprintf(why, sizeof why, !strcmp(name, was) ? "The open project cannot be forgotten" : "It could not be taken away");
+    }
+    free(text);
+    pthread_mutex_lock(&g_mu);
+    C.proj_ask = PROJ_NONE;
+    c_proj_done(what, ok, ok ? name : why);
+    pthread_mutex_unlock(&g_mu);
 }
 
 /* What the controls asked of the person's own presets and kits (core/ctl.c, C.lib_ask). Files are read and written
@@ -429,6 +541,7 @@ int fd_ui_step(uint32_t now_ms)
         fd_cmd_finish(&p);
     }
     lib_step();
+    proj_step();
     if (!g_save_else && fd_rec_waiting()) {             /* with no server beside it (the simulator), a recording that has ended is put away here */
         pthread_mutex_lock(&g_mu);
         fd_rec_settle();

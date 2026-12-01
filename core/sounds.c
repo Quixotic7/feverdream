@@ -93,18 +93,16 @@ int so_copy_out(const char *ref, const char *todir)
     snprintf(to, sizeof to, "%s/%s", todir, ref + 5);
     return stat(to, &st) == 0 || copy_file(from, to);
 }
-/* .. and a kit put into a project brings them: every sound of that folder the project has not got is copied into the
- * project's sounds/. A stored sound is named for what it holds, so one of that name there is that sound. How many came */
-int so_copy_in(const char *fromdir)
+int so_copy_file(const char *from, const char *to) { return copy_file(from, to); }
+/* every sound of one folder that another has not got, copied there. A stored sound is named for what it holds, so one
+ * of that name there is that sound. How many came */
+int so_copy_wavs(const char *fromdir, const char *todir)
 {
     DIR *d = opendir(fromdir);
     struct dirent *e;
     int n = 0;
-    if (!d || !g_pdir[0]) {
-        if (d)
-            closedir(d);
+    if (!d)
         return 0;
-    }
     while ((e = readdir(d))) {
         char from[500], to[500];
         struct stat st;
@@ -112,12 +110,21 @@ int so_copy_in(const char *fromdir)
         if (!plain(e->d_name) || !dot || strcmp(dot, ".wav"))
             continue;
         snprintf(from, sizeof from, "%.400s/%.63s", fromdir, e->d_name);
-        snprintf(to, sizeof to, "%.400s/sounds/%.63s", g_pdir, e->d_name);
+        snprintf(to, sizeof to, "%.400s/%.63s", todir, e->d_name);
         if (stat(to, &st) != 0 && copy_file(from, to))
             n++;
     }
     closedir(d);
     return n;
+}
+/* .. and a kit put into a project brings them: into the open project's sounds/ */
+int so_copy_in(const char *fromdir)
+{
+    char to[480];
+    if (!g_pdir[0])
+        return 0;
+    snprintf(to, sizeof to, "%.400s/sounds", g_pdir);
+    return so_copy_wavs(fromdir, to);
 }
 
 static void w32(uint8_t *p, uint32_t v) { p[0] = (uint8_t)v, p[1] = (uint8_t)(v >> 8), p[2] = (uint8_t)(v >> 16), p[3] = (uint8_t)(v >> 24); }

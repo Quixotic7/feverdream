@@ -112,6 +112,48 @@ int main(void)
     snprintf(d, sizeof d, "the kits listed: %d, %s; forgotten: its text, its sound and its folder gone: %s", listed, listed ? names[0] : "", size_of(file) < 0 && st_lib_list("kits", 1, names, 8) == 0 ? "yes" : "NO");
     ok("a kit is listed by its folder, and forgotten with its sounds", listed == 1 && !strcmp(names[0], "HOUSE 1") && r1 && size_of(file) < 0 && st_lib_list("kits", 1, names, 8) == 0, d);
     free(text);
+
+    /* the projects (docs/M0-AUDIT.md 45): a folder each; a copy with its sounds; the open one noted and never forgotten */
+    {
+        static fd_project q;
+        char pn[64], mark[300], open1[64], open2[64], open3[64], at2[420];
+        FILE *f;
+        int copied, refused, bad, gone, left;
+        st_project_open("default", 0);
+        st_save(&P);
+        r1 = fd_host_keep("SNAP", tone, 2000, ref, sizeof ref);
+        r2 = st_project_free("PROJECT", pn, sizeof pn);
+        copied = st_project_copy(pn);
+        listed = st_project_list(names, 8);
+        text = st_project_text(pn, &n);
+        snprintf(a, sizeof a, "%s/projects/%s/sounds/%s", dir, pn, ref + 5);
+        snprintf(b, sizeof b, "%s/projects/default/sounds/%s", dir, ref + 5);
+        snprintf(d, sizeof d, "the name made ready: %s; the projects listed: %d, %s and %s (a folder with no project in it is not one); the copy's file reads as a project: %s; its stored sound came too: %ld bytes of %ld",
+                 pn, listed, listed > 0 ? names[0] : "", listed > 1 ? names[1] : "", text && st_from_text(&q, text, n) ? "yes" : "NO", size_of(a), size_of(b));
+        ok("a copy of the open project is a project of its own, with the sounds it stores", r1 && r2 && !strcmp(pn, "PROJECT_1") && copied && listed == 2 && !strcmp(names[0], "default") && !strcmp(names[1], "PROJECT_1")
+           && text && st_from_text(&q, text, n) && size_of(a) == size_of(b) && size_of(a) > 8000, d);
+        free(text);
+        refused = !st_project_remove("default");
+        bad = !st_project_named("..") && !st_project_named("a/b") && !st_project_named("") && !st_project_named(".open") && !st_project_remove("../presets") && !st_project_open("../elsewhere", 0) && !st_project_text("../../x", &n);
+        snprintf(d, sizeof d, "forgetting the open one: %s; names that lead elsewhere (.., a/b, .open, ../presets): %s; the open one is still %s", refused ? "refused" : "DONE", bad ? "refused" : "TAKEN", st_project_name());
+        ok("the open project is never forgotten, and a name cannot lead out of the projects' folder", refused && bad && !strcmp(st_project_name(), "default") && size_of(b) > 8000, d);
+        st_project_open(pn, 1);
+        snprintf(open1, sizeof open1, "%s", st_project_name());
+        snprintf(mark, sizeof mark, "%s/projects/.open", dir);
+        st_set_dir(dir);                                /* as at the next start */
+        snprintf(open2, sizeof open2, "%s", st_project_name()), snprintf(at2, sizeof at2, "%s", so_dir());
+        gone = st_project_remove("default");
+        left = st_project_list(names, 8);
+        if ((f = fopen(mark, "w"))) {                   /* the note names a folder that is not there */
+            fprintf(f, "NOT_THERE\n");
+            fclose(f);
+        }
+        st_set_dir(dir);
+        snprintf(open3, sizeof open3, "%s", st_project_name());
+        snprintf(d, sizeof d, "opened: %s; started again, the open one is %s, its folder %s; the one left behind forgotten: %s, %d listed; with the note naming a folder that is gone, the open one is %s",
+                 open1, open2, at2, gone ? "yes" : "NO", left, open3);
+        ok("the project that was open is the one opened at the next start, and a note that names nothing falls back to the first", !strcmp(open1, pn) && !strcmp(open2, pn) && gone && left == 1 && !strcmp(open3, "default"), d);
+    }
     printf(failed ? "%d FAILED\n" : "all passed\n", failed);
     return failed != 0;
 }

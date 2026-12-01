@@ -23,6 +23,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 
 #include "cmd.h"
 #include "core.h"
@@ -31,6 +32,20 @@
 static char g_dir[260];
 static uint32_t g_dirty_at;
 static int g_dirty;
+
+static char g_open[64] = "default";                     /* the open project's folder under projects/ */
+const char *st_project_name(void) { return g_open; }
+/* a project's folder is named with letters, figures, the underscore and the dash and nothing else: no way up or out */
+int st_project_named(const char *name)
+{
+    int i;
+    if (!name || !name[0] || strlen(name) > 40)
+        return 0;
+    for (i = 0; name[i]; i++)
+        if (!((name[i] >= 'A' && name[i] <= 'Z') || (name[i] >= 'a' && name[i] <= 'z') || (name[i] >= '0' && name[i] <= '9') || name[i] == '_' || name[i] == '-'))
+            return 0;
+    return 1;
+}
 
 void st_set_dir(const char *dir)
 {
@@ -42,10 +57,26 @@ void st_set_dir(const char *dir)
     snprintf(p, sizeof p, "%s/samples", g_dir);         /* sounds to choose from: sources, pointed at, shared by every project */
     mkdir(p, 0755);
     /* The project is a folder of its own, holding everything that is only its: project.json and sounds/
-     * (core/sounds.c). There is one project for now, so one folder; a list of projects is a folder each beside it. */
+     * (core/sounds.c). A list of projects is a folder each beside it (docs/M0-AUDIT.md 45). The one that was open
+     * is named in projects/.open; without that file, or with its folder gone, it is "default". */
     snprintf(p, sizeof p, "%s/projects", g_dir);
     mkdir(p, 0755);
-    snprintf(p, sizeof p, "%s/projects/default", g_dir);
+    {
+        char name[64] = "";
+        struct stat st;
+        FILE *f;
+        snprintf(p, sizeof p, "%s/projects/.open", g_dir);
+        if ((f = fopen(p, "r"))) {
+            if (fgets(name, sizeof name, f))
+                name[strcspn(name, "\r\n")] = 0;
+            fclose(f);
+        }
+        snprintf(p, sizeof p, "%s/projects/%s", g_dir, name);
+        if (!st_project_named(name) || stat(p, &st) != 0 || !S_ISDIR(st.st_mode))
+            snprintf(name, sizeof name, "default");
+        snprintf(g_open, sizeof g_open, "%s", name);
+    }
+    snprintf(p, sizeof p, "%s/projects/%s", g_dir, g_open);
     so_set_dir(p);
 }
 
@@ -1053,6 +1084,7 @@ static int load_file(fd_project *p, const char *path)
 
 /* ------------------------------------------------------------------ the samples to choose from */
 static int cmp(const void *a, const void *b) { return strcmp((const char *)a, (const char *)b); }
+static int cmp_nocase(const void *a, const void *b) { const int c = strcasecmp((const char *)a, (const char *)b); return c ? c : strcmp((const char *)a, (const char *)b); }
 
 static int scan(const char *dir, char names[][160], int n, int max, int depth)
 {
@@ -1247,6 +1279,142 @@ int st_lib_remove(const char *sub, const char *name, int kit)
         unlink(path);
         return rmdir(kd) == 0;
     }
+}
+
+/* ------------------------------------------------------------------ the projects (docs/M0-AUDIT.md 45)
+ * A folder each under <data>/projects, holding project.json and sounds/. These read and write folders only; whoever
+ * calls them sees that nothing is being saved meanwhile (core/app.c). */
+/* the folders that hold a project, and the open one whether it has been saved yet or not, in order */
+int st_project_list(char names[][160], int max)
+{
+    char dir[340], p[600];
+    DIR *d;
+    struct dirent *e;
+    int n = 0, i, open = 0;
+    if (!g_dir[0])
+        return 0;
+    snprintf(dir, sizeof dir, "%s/projects", g_dir);
+    if ((d = opendir(dir))) {
+        while ((e = readdir(d)) && n < max - 1) {
+            struct stat st;
+            if (!st_project_named(e->d_name))
+                continue;
+            snprintf(p, sizeof p, "%s/%.40s/project.json", dir, e->d_name);     /* (a name a project can have is at most forty long) */
+            if (stat(p, &st) != 0 && strcmp(e->d_name, g_open))
+                continue;
+            snprintf(names[n++], 160, "%.40s", e->d_name);
+        }
+        closedir(d);
+    }
+    for (i = 0; i < n; i++)
+        open |= !strcmp(names[i], g_open);
+    if (!open && n < max)
+        snprintf(names[n++], 160, "%s", g_open);
+    qsort(names, (size_t)n, 160, cmp_nocase);
+    return n;
+}
+/* a folder no project has yet: BASE_1, BASE_2, and so on */
+int st_project_free(const char *base, char *out, int cap)
+{
+    char p[600];
+    struct stat st;
+    int i;
+    for (i = 1; g_dir[0] && i < 1000; i++) {
+        snprintf(out, (size_t)cap, "%.20s_%d", base, i);
+        snprintf(p, sizeof p, "%s/projects/%s", g_dir, out);
+        if (st_project_named(out) && stat(p, &st) != 0)
+            return 1;
+    }
+    return 0;
+}
+/* The host is pointed at a project's folder, made if need be, and the folder is noted as the open one. whole: its file
+ * is known to be a whole project (it has just been read), so the next save keeps it as the one before */
+int st_project_open(const char *name, int whole)
+{
+    char p[600], tmp[620];
+    FILE *f;
+    if (!g_dir[0] || !st_project_named(name))
+        return 0;
+    snprintf(p, sizeof p, "%s/projects/%s", g_dir, name);
+    so_set_dir(p);
+    snprintf(g_open, sizeof g_open, "%s", name);
+    g_file_ok = whole;
+    snprintf(p, sizeof p, "%s/projects/.open", g_dir);
+    snprintf(tmp, sizeof tmp, "%s.tmp", p);
+    if ((f = fopen(tmp, "w"))) {
+        const int ok = fprintf(f, "%s\n", name) > 0 && fflush(f) == 0 && fsync(fileno(f)) == 0;
+        if (fclose(f) == 0 && ok)
+            rename(tmp, p);
+        else
+            unlink(tmp);
+    }
+    return 1;
+}
+/* a project's file as text, from malloc; 0: there is none to read */
+char *st_project_text(const char *name, size_t *n)
+{
+    char p[600], *b;
+    FILE *f;
+    long sz;
+    if (!g_dir[0] || !st_project_named(name))
+        return 0;
+    snprintf(p, sizeof p, "%s/projects/%s/project.json", g_dir, name);
+    if (!(f = fopen(p, "r")))
+        return 0;
+    fseek(f, 0, SEEK_END), sz = ftell(f), fseek(f, 0, SEEK_SET);
+    if (sz < 2 || sz > 16 * 1024 * 1024 || !(b = malloc((size_t)sz + 1))) {
+        fclose(f);
+        return 0;
+    }
+    *n = fread(b, 1, (size_t)sz, f), b[*n] = 0;
+    fclose(f);
+    return b;
+}
+/* the open project's folder copied into a new one: its file and its stored sounds. It must have been saved first */
+int st_project_copy(const char *to)
+{
+    char a[700], b[700];
+    if (!g_dir[0] || !st_project_named(to) || !strcmp(to, g_open))
+        return 0;
+    snprintf(b, sizeof b, "%s/projects/%s", g_dir, to);
+    if (mkdir(b, 0755) != 0)
+        return 0;
+    snprintf(a, sizeof a, "%s/project.json", so_dir());
+    snprintf(b, sizeof b, "%s/projects/%s/project.json", g_dir, to);
+    if (!so_copy_file(a, b))
+        return 0;
+    snprintf(a, sizeof a, "%s/sounds", so_dir());
+    snprintf(b, sizeof b, "%s/projects/%s/sounds", g_dir, to);
+    mkdir(b, 0755);
+    so_copy_wavs(a, b);
+    return 1;
+}
+/* a project forgotten: its file, the one before it, its stored sounds and its folder. Never the open one */
+int st_project_remove(const char *name)
+{
+    char dir[600], p[700];
+    DIR *d;
+    struct dirent *e;
+    if (!g_dir[0] || !st_project_named(name) || !strcmp(name, g_open))
+        return 0;
+    snprintf(dir, sizeof dir, "%s/projects/%s", g_dir, name);
+    snprintf(p, sizeof p, "%s/sounds", dir);
+    if ((d = opendir(p))) {
+        while ((e = readdir(d))) {
+            const char *dot = strrchr(e->d_name, '.');
+            if (e->d_name[0] != '.' && dot && !strcmp(dot, ".wav") && strlen(e->d_name) < 64) {
+                snprintf(p, sizeof p, "%s/sounds/%s", dir, e->d_name);
+                unlink(p);
+            }
+        }
+        closedir(d);
+        snprintf(p, sizeof p, "%s/sounds", dir);
+        rmdir(p);
+    }
+    snprintf(p, sizeof p, "%s/project.json", dir), unlink(p);
+    snprintf(p, sizeof p, "%s/project.json.bak", dir), unlink(p);
+    snprintf(p, sizeof p, "%s/project.json.tmp", dir), unlink(p);
+    return rmdir(dir) == 0;
 }
 
 int st_list_samples(char names[][160], int max)

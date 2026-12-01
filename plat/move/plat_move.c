@@ -204,7 +204,7 @@ static volatile float g_load;
 static float host_load(void) { return g_load; }
 /* The server's thread writes the project, from its own copy of it: reaching the disk may take a while, and neither
  * the thread that reads the pads nor the one that makes the sound waits for it or for a megabyte to be copied */
-static void host_idle(const void *project) { fd_save_pending(project); }
+static void host_idle(const void *project, uint32_t rev) { fd_save_pending_at(project, rev); }
 
 static void *audio_main(void *arg)
 {

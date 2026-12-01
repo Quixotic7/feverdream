@@ -648,6 +648,17 @@ char *st_lib_read(const char *sub, const char *name, size_t *n);
 int st_lib_remove(const char *sub, const char *name, int kit);
 int so_copy_out(const char *ref, const char *todir);
 int so_copy_in(const char *fromdir);
+int so_copy_file(const char *from, const char *to);
+int so_copy_wavs(const char *fromdir, const char *todir);
+/* the projects (core/store.c): a folder each under the data folder's projects/, by the folder's name */
+const char *st_project_name(void);                      /* the open one's */
+int st_project_named(const char *name);                 /* 1: that is a name a project's folder can have */
+int st_project_list(char names[][160], int max);
+int st_project_free(const char *base, char *out, int cap);
+int st_project_open(const char *name, int whole);
+char *st_project_text(const char *name, size_t *n);
+int st_project_copy(const char *to);
+int st_project_remove(const char *name);
 void st_mark(void);                                     /* the project changed: saved a few seconds later */
 int st_dirty(uint32_t now);
 

@@ -3097,3 +3097,85 @@ The unit was put back as it was: its project byte for byte, the test's sounds an
 the library's two empty folders taken away, its own software running, Schwung's three files unchanged.
 RemoteFM1 was left closed. **Not checked: by hand. A preset loaded on the unit was not checked there (the
 simulator's script does it); nor a kit taken into another project on the unit.**
+
+## 45. M6, seventh part, second half: projects on the Move (1 December 2026)
+
+The second half of stage 7 of `docs/M6-PLAN.md`. Section 21 made a project a folder and left one of them.
+There can now be as many as the disk holds.
+
+![The projects, and forgetting one](img/m6-projects.png)
+
+**On disk.** A folder each under the data folder's `projects/`, holding `project.json` and `sounds/`, as
+`default` always did. A one-line file, `projects/.open`, names the open one; at the start that is the project
+read, and with the file missing, or naming a folder that is gone, it is `default`. A unit that has never
+switched has no such file and starts exactly as before. A folder's name is letters, figures, the underscore
+and the dash; nothing else is taken as a project's name, so none leads out of `projects/`.
+
+**Opening another** (`core/app.c`, `proj_step`). In this order, and the order is the point:
+
+1. The other project's file is read and made a project, outside every lock. If it is not one, nothing more
+   happens.
+2. With the file's lock held from here to the end: the project being left is copied and saved whole into its
+   own folder. If that fails, it is not left.
+3. The host is pointed at the other folder and the note of the open one is written.
+4. The project is put in by `PROJECT_LOAD`, under the sound's lock, as a page's opening does it. The sounds
+   follow, each project's stored sounds being in its own folder.
+5. If the engine refuses, the host is pointed back.
+
+`NEW` is the same with the engine's own empty project. Nothing of it happens while a recording is under way or
+waiting to be put away.
+
+**The fault this had to be built against.** On the Move two threads save: the control thread says a save is
+due, and the server's thread writes the file from its own copy of the project, brought across a little at a
+time (section 32). Just after another project is opened that copy is still the project that was left. Written
+then, it would go into the folder of the one just opened, over that project's file. So an opening sets a hold:
+nothing is saved from a copy until the copy is at least as new as the opening, by the engine's revision, which
+the server's thread now passes with its copy (`fd_save_pending_at`). The hold is set and looked at under the
+file's own lock, so a save that was already waiting for that lock when the opening began sees it too.
+
+**On the unit** (`DESIGN.md` 5.1 is Move's Set Overview on the pads; this is a first cut on the wheel):
+
+- Setup, on Shift + Step 2, gains `PROJECTS` after its two entries.
+- The list is the projects by name, a space where the folder has an underscore, then `NEW` and `SAVE COPY`. It
+  opens on the open one, and the voice says so: `DEFAULT, open`.
+- A press on a project opens it: `OPENED` / its name. On the open one: `ALREADY` / `OPEN`. Nothing is asked,
+  since the one being left is saved first.
+- `NEW` makes `PROJECT 1` (the first number not taken) and opens it, empty.
+- `SAVE COPY` saves the open project and copies its folder, its stored sounds too, as `PROJECT 2`, and stays
+  in the one it was in: `COPY KEPT`.
+- Delete + a press forgets the project under the wheel: `FORGET IT?` / `PRESS: YES`, with the sentence, and a
+  second press within four seconds takes its file, the one before it, its sounds and its folder. On the open
+  one it says that it cannot be.
+- The controls start afresh in a project opened: the wheel on the sound, no page turned, no mode left on.
+- **How the unit speaks goes with the person.** Speech is kept in the project's file, so a new project came up
+  silent. An opening now carries the mode across.
+
+The second line of the asked-twice messages was `PRESS AGAIN`, eleven characters, which the screen drew small.
+It is `PRESS: YES` now, in the four places it is used (the howl, a kit, forgetting a preset or a kit, forgetting
+a project).
+
+**Tradeoffs taken**
+
+- *A megabyte is copied under the sound's lock at an opening*, to save the project being left. That is the
+  hitch section 32 took out of ordinary saving. An opening stops the sound anyway.
+- *The folder the host points at is changed while other threads may be reading its name*: a sound being
+  fetched by a page, or put away, in that instant could look in the wrong folder and not find it. An opening is
+  refused while a recording is about; nothing guards a page's upload.
+- *A copy is of what is saved.* It is saved first, so that is the project as it stands.
+- *No name of one's own*, no colours, no pads: the list on the wheel.
+- *A page cannot list or switch projects.* It sees the whole project change when the unit switches.
+
+**Checked on the desk**
+
+- `tests/projects.txt` and `tests/projects2.txt`, 43 expectations, the second run on the first's data folder:
+  the list and what the voice says of the open one; a new project, empty; steps put in it; the open one
+  pressed; the first opened again with what it held; a copy kept; the open one not forgotten; another
+  forgotten on the second press; the copy opened, holding what the first held, and a step added to it alone.
+  Started again, Feverdream is in the copy with that step, and the first project still holds what it held.
+- `make lib-test` has three more, 12 in all: a copy is a project of its own with its stored sound; the open
+  one is never forgotten and `..`, `a/b`, `.open` and `../presets` are no project's name; the project that was
+  open is the one opened at the next start, and a note naming a folder that is gone falls back to `default`.
+- `make check`: 373 ok, the recordings unchanged. The Move's package builds.
+- `web/move-check.mjs` gains a check, its 60th, and it is the one that matters: on the unit the two threads
+  are real. It gives each project a tempo of its own and reads both files seconds after each opening.
+  **Not checked: on the unit.** The desk has one saving thread, so the hold has not been tried by anything yet.

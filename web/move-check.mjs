@@ -602,6 +602,42 @@ B.send("w_stopall"); B.send("w_play", 0);
 await until(() => B.tele.state[0] === 0);
 await sleep(3000);
 ok("stopped from here, the Move falls silent", +state().play === 0 && +state().voices === 0, "voices " + state().voices);
+// ---- projects (docs/M0-AUDIT.md 45), last of all, since a project opened is a whole project sent: with the unit's own buttons a new project is
+//      made and opened, changed, the first opened again, and the new one forgotten. Each project's file must hold its own tempo and never the
+//      other's: the Move saves from two threads, and one of them holds a copy of the project that was left.
+{
+  const ROOT = "/data/UserData/feverdream/projects", press = (...lines) => sh(lines.map((l) => "echo '" + l + "' > /dev/shm/fd-cmd").join("; sleep 0.08; "));
+  const toastNow = () => { const m = sh("cat /dev/shm/fd-state").match(/toast=(.*?)(?= [a-z0-9]+=|\s*$)/s); return m ? m[1].trim() : ""; };
+  const toastIs = (w) => until(() => toastNow().startsWith(w), 6000);
+  const onDisk = (name) => { try { return JSON.parse(sh("cat " + ROOT + "/" + name + "/project.json")).bpm; } catch { return -1; } };
+  const setup = ["cc 49 127", "note 17 100", "note 17 0", "cc 49 0", "cc 14 2", "cc 3 127", "cc 3 0"];      // Shift + Step 2: Setup; down to PROJECTS; a press: the list
+  const click = ["cc 3 127", "cc 3 0"], lb = state().lateblk, was = state().proj;
+  B.send("w_bpm", 137);                                 // the project there is: its tempo, to know it by
+  await until(() => B.model.bpm === 137);
+  const kept = await until(() => onDisk("default") === 137, 9000);
+  press(...setup, "cc 14 1", ...click);                 // the list stands on the open one; NEW is next; a press
+  const made = await toastIs("NEW"), pname = (toastNow().split("/")[1] || "").trim().replace(/ /g, "_");
+  const inNew = await until(() => state().proj === pname && B.model.bpm === 120, 6000);
+  await sleep(1400);
+  B.send("w_bpm", 99);                                  // the new one's tempo
+  await until(() => B.model.bpm === 99);
+  const keptNew = await until(() => onDisk(pname) === 99, 12000);
+  await sleep(4000);                                    // long enough for a save from the copy that was left, if one were to come
+  const apart1 = onDisk("default") === 137 && onDisk(pname) === 99;
+  press(...setup, "cc 14 127", ...click);               // the list stands on the new one; the first is above it; a press
+  const opened = await toastIs("OPENED"), backHome = await until(() => state().proj === "default" && B.model.bpm === 137, 6000);
+  await sleep(5000);
+  const apart2 = onDisk("default") === 137 && onDisk(pname) === 99;
+  press(...setup, "cc 14 1", "cc 119 127", ...click);   // the list; down to the new one; Delete + a press: forget it? asked
+  const asked = await toastIs("FORGET");
+  press(...click, "cc 119 0");                          // again: gone
+  const forgot = await toastIs("FORGOTTEN"), left = sh("ls -a " + ROOT).trim().split(/\s+/).filter((f) => f !== "." && f !== "..").join(" ");
+  ok("the Move makes a project, opens it and the first again, and forgets it, with its own buttons; each project's file holds its own and never the other's",
+    was === "default" && kept && made && pname.startsWith("PROJECT_") && inNew && keptNew && apart1 && opened && backHome && apart2 && asked && forgot && !left.includes(pname) && state().lateblk === lb,
+    "the first project's tempo set to 137 and saved; NEW made " + pname + " and opened it, empty, at 120; its tempo set to 99 and saved; seconds later the files held " + (apart1 ? "137 and 99" : "NOT 137 AND 99")
+    + "; the first opened again at " + B.model.bpm + "; seconds later the files held " + (apart2 ? "137 and 99" : "default " + onDisk("default") + ", " + pname + " " + onDisk(pname)) + "; forgotten, asked twice; the projects' folder holds: " + left
+    + "; no late transfer");
+}
 B.close();
 console.log(failed ? failed + " FAILED" : "all passed");
 process.exit(failed ? 1 : 0);

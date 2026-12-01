@@ -1,0 +1,102 @@
+# Projects, on the Move (docs/DESIGN.md 5.1, docs/M0-AUDIT.md 45): the list, a new one, the first one opened again as
+# it was left, a copy kept, one forgotten, and the open one that cannot be. tests/projects2.txt carries on from here.
+speech 1
+step 1                  # a step in the project there is, which is "default"
+expect nn=1
+expect proj=default
+cc 49 127               # Shift + Step 2: Setup
+step 2
+cc 49 0
+cc 14 2                 # down to PROJECTS
+said PROJECTS
+tap 3                   # the list: the projects, then NEW and SAVE COPY. It opens on the open one, and says so
+expect ov=13
+expect ovn=3
+said DEFAULT, open
+shot b0-projects
+cc 14 1                 # NEW
+said NEW
+tap 3
+wait 200
+said NEW PROJECT 1
+expect proj=PROJECT_1
+expect nn=0             # an empty project
+expect ov=0
+wait 1300
+step 3
+step 5
+expect nn=2
+cc 49 127
+step 2
+cc 49 0
+cc 14 2
+tap 3
+expect ovn=4
+said PROJECT 1, open
+tap 3                   # a press on the open one: it is open already
+said ALREADY OPEN
+expect proj=PROJECT_1
+wait 1300
+cc 49 127
+step 2
+cc 49 0
+cc 14 2
+tap 3
+cc 14 127               # up to the first one
+said DEFAULT
+tap 3                   # opened: the one being left is saved first, and this one is as it was left
+wait 200
+said OPENED DEFAULT
+expect proj=default
+expect nn=1
+wait 1300
+cc 49 127
+step 2
+cc 49 0
+cc 14 2
+tap 3
+cc 14 3                 # past PROJECT 1 and NEW to SAVE COPY
+said SAVE COPY
+tap 3                   # a copy is kept beside it, and this one stays open
+wait 200
+said COPY KEPT PROJECT 2
+expect proj=default
+wait 1300
+cc 49 127
+step 2
+cc 49 0
+cc 14 2
+tap 3
+expect ovn=5
+cc 119 127              # Delete + a press on the open one: it cannot be forgotten
+tap 3
+said DEFAULT is the open project and cannot be forgotten
+expect ov=13
+wait 1300
+cc 14 1                 # the next: PROJECT 1
+tap 3                   # forget it? asked
+said Forget the project PROJECT 1 for good
+expect ov=13
+shot b1-forget
+tap 3                   # again: gone
+cc 119 0
+wait 200
+said FORGOTTEN PROJECT 1
+expect proj=default
+wait 1300
+cc 49 127
+step 2
+cc 49 0
+cc 14 2
+tap 3
+expect ovn=4            # default, PROJECT 2, NEW, SAVE COPY
+cc 14 1                 # PROJECT 2, the copy
+said PROJECT 2
+tap 3
+wait 200
+said OPENED PROJECT 2
+expect proj=PROJECT_2
+expect nn=1             # the copy holds what default held
+step 9                  # a step more, in the copy only
+expect nn=2
+wait 3500               # (long enough for it to be saved by itself)

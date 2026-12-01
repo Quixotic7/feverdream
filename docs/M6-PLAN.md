@@ -130,21 +130,19 @@ Presets and kits. Projects are the second half, below.
   preset's name and its changed mark; a sampler's or a single pad's preset; a rack; a bus chain; the Move's
   library and a page's are two libraries.
 
-### Stage 7, second half: projects. Proposed, not built
+### Stage 7, second half, as built: projects (1 December 2026; `docs/M0-AUDIT.md` 45)
 
-One project lives in `projects/default` today. More than one changes how the host stores things, so it is put
-here before it is built.
-
-- **On disk:** a folder a project under `projects/`, as section 21 of the audit laid out. A small file beside
-  them says which is open.
-- **Switching** is: save the open one, point the host at the other folder, read its file, give it to the engine
-  as `PROJECT_LOAD`. The sounds follow, since each project's stored sounds are in its own folder. The Move's
-  server saves from its own thread, so the folder may only change while that thread is not writing.
-- **On the unit:** `DESIGN.md` 5.1 is Move's Set Overview on the 32 pads. Proposed for a first cut: a list on the
-  wheel, reached from Setup: the projects by name, `NEW` and `SAVE A COPY`. Names made ready (`PROJECT 2`).
-  Delete + a press forgets one, asked twice, never the open one.
-- **Risk:** this is the first thing that can lose a project. Nothing is deleted without two presses; a switch
-  saves first; and the check on the unit must put every folder back.
+- **On disk:** a folder a project under `projects/`, each with its `project.json` and its `sounds/`. A note,
+  `projects/.open`, names the open one; Feverdream starts in it.
+- **On the unit:** Setup (Shift + Step 2) has `PROJECTS`: the projects by name, then `NEW` and `SAVE COPY`. The
+  list opens on the open one, and the voice says which that is.
+- **A press on a project opens it.** The one being left is saved first, so nothing is asked. `NEW` makes an
+  empty one, `PROJECT 1`, and opens it. `SAVE COPY` keeps a copy of the open one beside it, sounds and all,
+  and stays where it is.
+- **Delete + a press** forgets a project, asked twice, with the sounds it stores. Never the open one.
+- **Speech** goes with the person into whatever project is opened.
+- **Not built:** Move's Set Overview on the 32 pads, with colours; a name of one's own; a project's level;
+  export. A page beside the Move sees the project change but cannot list or switch projects itself.
 
 ## Four things DESIGN.md does not settle
 

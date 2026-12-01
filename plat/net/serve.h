@@ -10,7 +10,7 @@
 typedef struct {
     const char *name;           /* "move", "desk": what the page shows as the engine it is talking to */
     float (*load)(void);        /* the share of a block's time the sound takes, 0..1, or under 0 if unknown */
-    void (*idle)(const void *project);  /* 0, or: called by the server's thread every few milliseconds, for work that may take a while. project: this thread's own
+    void (*idle)(const void *project, uint32_t rev);  /* 0, or: called by the server's thread every few milliseconds, for work that may take a while. project: this thread's own
                                            copy of the project (an fd_project), current to within a tick, or 0 before it has one. The Move saves from it */
 } serve_host;
 

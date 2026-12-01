@@ -674,6 +674,13 @@ static const char *const SEQ_NAME[SQ_N] = { "STEP", "LANES", "TUMBLE", "" };
 /* the i-th of the sequencers a track can have: a kit's are STEP, LANES, TUMBLE; any other's STEP and TUMBLE */
 static int seq_at(int i) { return T()->type == TY_KIT ? (i < 0 ? 0 : i > 2 ? 2 : i) : i > 0 ? SQ_TUMBLE : SQ_STEP; }
 
+static void proj_show(const char *folder, char *out, int cap)
+{
+    int i;
+    snprintf(out, (size_t)cap, "%s", folder);
+    for (i = 0; out[i]; i++)
+        out[i] = out[i] == '_' ? ' ' : out[i] >= 'a' && out[i] <= 'z' ? (char)(out[i] - 32) : out[i];
+}
 /* A device's sheet (6.8), as far as it is built: what can be kept of the device under the wheel, and brought back */
 enum { SH_SRC, SH_LOADP, SH_SAVEP, SH_LOADK, SH_SAVEK, SH_N };
 /* (the sheet's own words, 6.8: Load, Save As. Each fits the list's line at its full size) */
@@ -685,7 +692,12 @@ void c_ov_item(int i, char *out, int cap)
     switch (C.ov) {
     case OV_SETUP:
         if (i == 0) snprintf(out, (size_t)cap, "SPEECH %s", SPEECH_NAME[P.speech % 3]);
-        else snprintf(out, (size_t)cap, "EXIT TO MOVE");
+        else if (i == 1) snprintf(out, (size_t)cap, "EXIT TO MOVE");
+        else snprintf(out, (size_t)cap, "PROJECTS");
+        break;
+    case OV_PROJ:                                       /* the projects by their folders' names, a space where the folder has an underscore; then what makes one */
+        if (i < C.nbrowse) proj_show(C.browse[i % NBROWSE], out, cap);
+        else snprintf(out, (size_t)cap, "%s", i == C.nbrowse ? "NEW" : "SAVE COPY");
         break;
     case OV_TYPE: snprintf(out, (size_t)cap, "%s", FD_TYPE_NAME[i % TY_N]); break;
     case OV_FX: snprintf(out, (size_t)cap, "%s", dev_insert(C.fx_kind[i % 48])->name); break;
@@ -713,7 +725,7 @@ void c_ov_item(int i, char *out, int cap)
 
 const char *c_ov_title(void)
 {
-    static const char *const N[] = { "", "SETUP", "TEMPO", "SAMPLE", "TRACK TYPE", "EFFECT", "", "", "SEQUENCER", "TOOLS", "PAD SOURCE", "", "" };
+    static const char *const N[] = { "", "SETUP", "TEMPO", "SAMPLE", "TRACK TYPE", "EFFECT", "", "", "SEQUENCER", "TOOLS", "PAD SOURCE", "", "", "PROJECTS" };
     if (C.ov == OV_SHEET)                               /* the device's own name over what can be done with it */
         return c_dev(C.trk)->name;
     if (C.ov == OV_LIB)
@@ -729,14 +741,23 @@ static void ov_say(void)
 {
     char b[48];
     c_ov_item(C.ov_sel, b, sizeof b);
-    say("%s", b);
+    if (C.ov == OV_PROJ && C.ov_sel < C.nbrowse && !strcmp(C.browse[C.ov_sel % NBROWSE], st_project_name()))
+        say("%s, open", b);                             /* the list does not mark the open one: the voice says which it is */
+    else
+        say("%s", b);
 }
 
 static void ov_open(int ov)
 {
     C.ov = ov, C.ov_sel = 0;
     switch (ov) {
-    case OV_SETUP: C.ov_n = 2; break;
+    case OV_SETUP: C.ov_n = 3; break;
+    case OV_PROJ:                                       /* the projects there are, then NEW and SAVE COPY. It opens on the open one */
+        C.nbrowse = st_project_list(C.browse, NBROWSE - 2);
+        C.ov_n = C.nbrowse + 2, C.sure = 0;
+        for (C.ov_sel = 0; C.ov_sel < C.nbrowse - 1 && strcmp(C.browse[C.ov_sel], st_project_name()); C.ov_sel++)
+            ;
+        break;
     case OV_TYPE: C.ov_n = TY_N, C.ov_sel = T()->type; break;
     case OV_FX: {                                       /* every kind of effect there is, the engine's own and those from outside */
         int k;
@@ -877,6 +898,30 @@ static void lib_save(int kit, int place)                 /* under a name made re
     snprintf(C.lib_name, sizeof C.lib_name, "%.8s", kit ? "KIT" : place < 0 ? dev_of(C.trk, DV_SOUND)->name : dev_insert(T()->ins[place & (FD_NINS - 1)])->name);
     C.lib_ask = kit ? LIB_SAVE_KIT : LIB_SAVE_PRESET, C.lib_t = C.trk;
 }
+/* app.c has done what was asked of the projects. One opened is another project altogether: the controls stand where a
+ * new one's would, and whatever was half done in the one that was left is let go */
+void c_proj_done(int what, int ok, const char *text)
+{
+    static const char *const DONE[] = { "", "OPENED", "NEW", "COPY KEPT", "FORGOTTEN" };
+    char b[48];
+    if (!ok) {
+        toast("NOT DONE", "");
+        say("%s", text && text[0] ? text : "That could not be done");
+        return;
+    }
+    if (what == PROJ_OPEN || what == PROJ_NEW) {
+        int t;
+        C.sampling = 0, C.rec_seen = 0, C.rec_pad = -1, C.mixer = 0, C.trig_view = 0, C.pads_view = 0, C.loop_latch = 0, C.ov = OV_NONE;
+        C.cb_n = 0, C.cb_armed = 0, C.ccb_has = 0, C.pcb_has = 0, C.edit_open = 0;
+        memset(C.cb_mark, 0, sizeof C.cb_mark), memset(C.step, 0, sizeof C.step), memset(C.spage, 0, sizeof C.spage);
+        memset(C.page, 0, sizeof C.page), memset(C.indev, 0, sizeof C.indev);
+        for (t = 0; t < FD_NT; t++)
+            C.dev[t] = DV_SOUND;
+        C.scene_top = 0;
+    }
+    proj_show(text, b, sizeof b);
+    msg(DONE[what % 5], b);
+}
 void c_lib_done(int what, int ok, const char *text)
 {
     static const char *const DONE[] = { "", "SAVED", "LOADED", "KIT SAVED", "KIT LOADED", "FORGOTTEN", "FORGOTTEN" };
@@ -895,7 +940,52 @@ static void ov_press(void)
 {
     const fd_track *t = T();
     switch (C.ov) {
+    case OV_PROJ: {
+        /* A press on a project opens it: the one being left is saved first, so nothing is asked. NEW makes an empty one
+         * and opens it; SAVE COPY keeps a copy of the open one beside it and stays. Delete + a press forgets the one
+         * under the wheel, asked twice, and never the open one. None of it while a recording is under way */
+        const int i = C.ov_sel, forget = C.del.down != 0;
+        char b[48];
+        if (rc_get()->state != RC_IDLE) {
+            toast("NOT DONE", "");
+            say("A recording is under way: end it first");
+            return;
+        }
+        if (i >= C.nbrowse) {
+            if (forget)
+                return;
+            C.proj_ask = i == C.nbrowse ? PROJ_NEW : PROJ_COPY, C.proj_name[0] = 0;
+            C.ov = OV_NONE;
+            return;
+        }
+        proj_show(C.browse[i], b, sizeof b);
+        if (!strcmp(C.browse[i], st_project_name())) {
+            if (forget) {
+                toast("IT IS OPEN", "");
+                say("%s is the open project and cannot be forgotten. Open another first", b);
+            } else {
+                C.ov = OV_NONE;
+                msg("ALREADY", "OPEN");
+            }
+            return;
+        }
+        if (forget && !(C.sure == 1 + i && C.now < C.sure_until)) {
+            C.sure = 1 + i, C.sure_until = C.now + 4000u;
+            toast("FORGET IT?", "PRESS: YES");
+            say("Forget the project %s for good, with the sounds it stores? Press again", b);
+            return;
+        }
+        C.sure = 0;
+        snprintf(C.proj_name, sizeof C.proj_name, "%s", C.browse[i]);
+        C.proj_ask = forget ? PROJ_FORGET : PROJ_OPEN;
+        C.ov = OV_NONE;
+        return;
+    }
     case OV_SETUP:
+        if (C.ov_sel == 2) {
+            ov_open(OV_PROJ);
+            return;
+        }
         if (C.ov_sel == 0) {
             cmd(FC_SPEECH, -1, -1, (P.speech + 1) % 3, 0, 0, 0);
             say("!Speech %s", P.speech == SP_OFF ? "off" : P.speech == SP_ON ? "on" : "jog wheel");
@@ -1031,10 +1121,10 @@ static void ov_press(void)
         if ((forget || C.lib_kit) && !(C.sure == code && C.now < C.sure_until)) {
             C.sure = code, C.sure_until = C.now + 4000u;
             if (forget) {
-                toast("FORGET IT?", "PRESS AGAIN");
+                toast("FORGET IT?", "PRESS: YES");
                 say("Forget %s for good? Press again", C.browse[C.ov_sel % NBROWSE]);
             } else {
-                toast("NO UNDO", "PRESS AGAIN");
+                toast("NO UNDO", "PRESS: YES");
                 say("Loading a kit replaces this track's pads and effects and cannot be undone. Press again to load %s", C.browse[C.ov_sel % NBROWSE]);
             }
             return;
@@ -1637,7 +1727,7 @@ static void sampling_hear(void)
     }
     if (rc_jack(0) == 0 && rc_jack(1) != 1 && C.now >= C.howl_until) {
         C.howl_until = C.now + 4000u;
-        toast("HOWL RISK", "PRESS AGAIN");
+        toast("HOWL RISK", "PRESS: YES");
         say("The Move's own speaker is playing beside its microphone, and hearing the input can howl. Turn the volume down or plug headphones in. Press again to hear it anyway");
         return;
     }
@@ -2550,13 +2640,13 @@ void c_describe(char *out, int cap)
     snprintf(out, (size_t)cap,
              "mode=%s trk=%d bank=%d dev=%d in=%d page=%d spage=%d play=%d rec=%d step=%d clip=%d pclip=%d loop=%d "
              "ov=%d mixer=%d trig=%d shift=%d nn=%d nl=%d la=%d len=%d pages=%d speed=%d feel=%d bpm=%.1f voices=%d "
-             "type=%d oct=%d speech=%d fx=%d off=%d pad=%d src=%d strip=%d/%d/%d/%d samp=%d rst=%d rfrom=%d ain=%d au=%d ovn=%d eng=%d toast=%s/%s",
+             "type=%d oct=%d speech=%d fx=%d off=%d pad=%d src=%d strip=%d/%d/%d/%d samp=%d rst=%d rfrom=%d ain=%d au=%d ovn=%d eng=%d proj=%s toast=%s/%s",
              C.mode == MODE_NOTE ? "note" : "session", C.trk + 1, C.bank, C.dev[C.trk], C.indev[C.trk],
              C.page[C.trk][C.dev[C.trk]], C.spage[C.trk], Q.playing, Q.rec, q_step(C.trk), T()->clip_sel,
              Q.tr[C.trk].clip, c_loop_mode(), C.ov, C.mixer, C.trig_view, c_shift(), c->nn, c->nl, c->la, c->len,
              c->pages, c->speed, c->feel, (double)P.bpm, d_voices(), T()->type, T()->oct, P.speech, m_insert_n(T()), T()->off,
              (T()->pad_sel & 15) + 1, T()->slot[T()->pad_sel & 15].src, (int)lroundf(T()->slot[T()->pad_sel & 15].strip[PS_CHOKE]),
              (int)lroundf(T()->slot[T()->pad_sel & 15].strip[PS_ENTRY]), (int)lroundf(T()->slot[T()->pad_sel & 15].strip[PS_S1] * 100),
-             (int)lroundf(T()->slot[T()->pad_sel & 15].strip[PS_S2] * 100), C.sampling, rc_get()->state, C.rec_src, T()->ain, c->au, C.ov ? C.ov_n : 0, T()->engine,
+             (int)lroundf(T()->slot[T()->pad_sel & 15].strip[PS_S2] * 100), C.sampling, rc_get()->state, C.rec_src, T()->ain, c->au, C.ov ? C.ov_n : 0, T()->engine, st_project_name(),
              C.now < C.toast_until ? C.toast[0] : "-", C.now < C.toast_until ? C.toast[1] : "-");
 }

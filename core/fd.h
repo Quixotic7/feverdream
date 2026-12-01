@@ -12,6 +12,7 @@ void fd_shutdown(void);                                 /* everything changed wr
 void fd_midi_in(const uint8_t pkt[4]);                  /* a USB-MIDI packet from the surface */
 void fd_audio(int16_t *stereo, int frames);             /* 44.1 kHz, interleaved */
 void fd_save_elsewhere(void);                           /* once: the host has another thread that will save. That thread then calls fd_save_pending now and then */
+int fd_save_pending_at(const void *project, uint32_t rev);     /* .. and with that copy's revision: after another project is opened, nothing is written from a copy older than the opening */
 int fd_save_pending(const void *project);               /* by that thread, with its own current copy of the project (an fd_project; 0: it has none yet): written to its file if a save is due. 1: it was */
 void fd_jack(int which, int v);                         /* what the host knows of its jacks before the surface says: which 0 the way out (1 a jack is in), 1 the way in (1 a line); -1 not known */
 void fd_budget(int tenths);                             /* once, after fd_init: the most a project may be reckoned at here, in tenths of a percent of a block on the Move */
