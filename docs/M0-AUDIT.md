@@ -3969,3 +3969,55 @@ off first to `build/m6/movebak-20261201-browser/`; Schwung's three files the sam
 serves the new page and lists the Move's library. The browser was not worked on the unit by me: resting on a
 row changes the pad, and the pads are the owner's. The log's one `late transfer` line is there again straight
 after this start, with nobody listening: it is the start's own, not the listening's (section 59 left that open).
+
+**Section 60 again: it was the tab row** (1 December). The owner, after the handles were widened: "still
+glitchy moving over resizable panel edges, it flashes on/off between normal pointer and the pointer that shows
+you can resize." What section 60 put right was real but was not this. Read at a fixed place, on frames and on
+real mouse moves, the pointer's shape never changed; read at every dot along each edge, the mixer's and the
+browser's were one unbroken run. The bottom part's handle was the whole row of its tabs: twelve dots tall,
+with the tabs and the label lying on it, so the pointer was a resizing one in the two-dot gaps between the tabs
+and everywhere beside them, and flashed as the hand went along the row to press a tab. Its handle is the line
+along the part's top now, four dots tall. **Checked** in a browser, a page of my own: along the tab row the
+pointer is the plain one at every dot; along the line above it, the resizing one at every dot right of the
+browser. **Not checked: by the owner's hand, again.** I had tested section 60 only where I had guessed the
+fault to be.
+
+## 63. The Move's samples from a page whose engine is in the browser (1 December 2026)
+
+The owner, of the page run from a computer (`localhost:7730`, its engine in the browser): "I would also expect
+to be able to browse and load samples from the Move's files." Section 58 gave the libraries only to a page the
+Move itself serves.
+
+**What was built**
+
+- **A host lets a page of the same computer read its libraries** (`plat/net/net.c`): an answer to `/lib/...`
+  or `/libfile/...` carries leave for the asking page to read it when that page comes from `http://localhost`
+  or `http://127.0.0.1`, at any port. No other page is given leave, and nothing else of the host is opened:
+  not the engine's own line, not the page, not the socket.
+- **The page** looks for libraries on its own host if that is an engine's, and otherwise on the Move
+  (`move.local:7730`, or `?move=name:port`). SAMPLES then has MY SAMPLES and MOVE LIBRARY as before. A file
+  chosen is fetched and heard; loaded, it is fetched and **put into this page's engine**, as a file of this
+  computer's is (the engine being in the browser, it cannot point at a file on the Move). The page keeps it,
+  as it keeps any sound it loads.
+- **The page reads AIFF when the browser does not** (`decodeSound`): a sound file loaded from this computer or
+  the Move that the browser will not decode is read by the page itself and brought to the engine's rate.
+
+**Tradeoffs taken**
+
+- **Any page served from this computer can read the Move's sounds** through this computer's browser, not only
+  Feverdream's. A page from anywhere else cannot.
+- **A sound loaded this way is a copy in the page**, not a pointer at its file: a project made in the browser
+  and later opened on the Move will name it missing until it is loaded there.
+- **The Move is looked for by name** (`move.local`); if it is not on the network the two places are simply
+  absent, after a wait of four seconds that nothing is held up by.
+
+**Checked on the desk**
+
+- `make sounds-test`, one new check: leave to read is given to `http://localhost:7730` and
+  `http://127.0.0.1:8080`, and not to another site, a site whose name merely begins with `localhost`, an
+  `https` page, or for the engine's own line.
+- **In a browser, a page of my own from the page server, its engine in the browser, with a desk host standing
+  in for the Move**: the two places; the far library walked to `Drums/Kick`; its AIFF heard in the player
+  (0.45 s) and loaded onto the kit's chosen pad, the rack and the pad's device taking its name and wave.
+- `make check`: 402 ok, the recordings unchanged. The Move's package builds.
+- **Not checked: against the Move itself (it needs this build installed); in the owner's own browser.**

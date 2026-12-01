@@ -31,6 +31,7 @@
 
 typedef struct {
     int fd, ws, dying;                  /* dying: close once the queue out is empty */
+    char cors[80];                      /* the page elsewhere that this answer may be read by: one on this very computer, asking for a library (http) */
     uint8_t *in, *out, *msg;            /* bytes read and not yet used; bytes to write; a message being put together */
     size_t nin, cin, nout, cout, sent, nmsg, cmsg;
 } conn;
@@ -121,8 +122,9 @@ static int queue(conn *c, const void *data, size_t n)
 }
 static void reply(conn *c, const char *status, const char *type, const void *body, size_t n)
 {
-    char h[256];
-    const int hn = snprintf(h, sizeof h, "HTTP/1.1 %s\r\nContent-Type: %s\r\nContent-Length: %zu\r\nCache-Control: no-cache\r\nConnection: close\r\n\r\n", status, type, n);
+    char h[400];
+    const int hn = snprintf(h, sizeof h, "HTTP/1.1 %s\r\nContent-Type: %s\r\nContent-Length: %zu\r\nCache-Control: no-cache\r\n%s%s%sConnection: close\r\n\r\n", status, type, n,
+                            c->cors[0] ? "Access-Control-Allow-Origin: " : "", c->cors, c->cors[0] ? "\r\nVary: Origin\r\n" : "");
     queue(c, h, (size_t)hn);
     if (n)
         queue(c, body, n);
@@ -211,6 +213,16 @@ static void http(int i)
     if (strstr(path, "..") || strchr(path, '\\') || path[0] != '/') {
         reply(c, "400 Bad Request", "text/plain", "no\n", 3);
         return;
+    }
+    /* The sample libraries may be read by a page that this host did not serve, if that page comes from the computer
+     * its browser runs on (docs/M0-AUDIT.md 63): Feverdream's own page run from a desk, wanting the Move's sounds.
+     * Any other page is told nothing more than before, and its browser keeps the answer from it. */
+    c->cors[0] = 0;
+    if (!strncmp(path, "/lib/", 5) || !strncmp(path, "/libfile/", 9)) {
+        const char *o = header(req, "Origin");
+        const size_t on = o ? strcspn(o, "\r\n ") : 0;
+        if (o && on < sizeof c->cors && (!strncmp(o, "http://localhost", 16) || !strncmp(o, "http://127.0.0.1", 16)) && (on == 16 || o[16] == ':'))
+            memcpy(c->cors, o, on), c->cors[on] = 0;
     }
     if (!strncmp(path, "/lib/", 5)) {                   /* a listing the host makes up */
         char *body = g_cb.made ? g_cb.made(path) : 0;

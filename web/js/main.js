@@ -228,7 +228,7 @@ const QUIET = new Set(["w_play", "w_pad", "w_padsel", "w_launch", "w_scene", "w_
 // Where the engine is. A page served by an engine's own host (the Move, or a headless one on a desk) controls that
 // engine over a socket; a page served as plain files runs the engine itself, in this browser. ?local forces the latter.
 let engine = null, link = "";                           // { host: "move" | "desk" } once the server has said so; "up" or "lost"
-if (!new URLSearchParams(location.search).has("local")) findEngine().then((e) => { engine = e; if (e) libProbe(); });
+if (!new URLSearchParams(location.search).has("local")) findEngine().then((e) => { engine = e; libProbe(!e); });
 const engineName = () => engine ? (engine.host === "move" ? "THE MOVE" : "THE DESK HOST") : "THIS BROWSER";
 let model = null;                                       // the page's own copy of the project (js/model.js)
 const utf8 = new TextDecoder();
@@ -1748,14 +1748,33 @@ let bcat = "SOUNDS", bfind = "", bfocus = false;
 const LIBS = [{ name: "STARTER", has: true }, { name: "MY SAMPLES", has: false }, { name: "MOVE LIBRARY", has: false }];
 let bplace = 0;
 const bpath = ["", "", ""], libCache = new Map(), enc = (rel) => rel.split("/").map(encodeURIComponent).join("/");
-async function libProbe() {
-  for (const p of [0, 1]) try { const r = await fetch("./lib/" + p, { cache: "no-store" }); if (r.ok) { libCache.set(p + ":", await r.json()); LIBS[p + 1].has = true; } } catch {}
+// Where the libraries are (docs/M0-AUDIT.md 63): this page's own host when that is an engine's; else the Move on the
+// network (move.local, or ?move=name:port), which lets a page of this computer read them. From there a file cannot be
+// pointed at, the engine being in this browser: it is fetched and put into this page's engine, as a file of this
+// computer's is.
+const MOVE_AT = "http://" + (new URLSearchParams(location.search).get("move") || "move.local:7730");
+let libBase = ".", libFar = false;
+const libWhere = () => (libFar ? "the Move at " + MOVE_AT.slice(7) : engineName().toLowerCase());
+async function libProbe(far) {
+  libBase = far ? MOVE_AT : "."; libFar = far;
+  for (const p of [0, 1]) try { const r = await fetch(libBase + "/lib/" + p, { cache: "no-store", signal: AbortSignal.timeout(4000) }); if (r.ok) { libCache.set(p + ":", await r.json()); LIBS[p + 1].has = true; } } catch {}
+}
+async function loadFar(t, url, file, label) {           // a file of the Move's, from a page whose engine is here: fetched, then loaded as this computer's own would be
+  if (tr(t).type === 0) return say((names[t] || "") + " IS A SYNTH. A SAMPLE GOES ON A SAMPLER OR A KIT'S PAD.");
+  say("FETCHING " + label + " FROM THE MOVE...");
+  try {
+    const r = await fetch(url, { cache: "no-store" });
+    if (!r.ok) throw new Error("not there");
+    const ab = await r.arrayBuffer();
+    if (t !== sel.t) select(t, tr(t).clip >= 0 ? tr(t).clip : 0);
+    await loadFile({ name: file, arrayBuffer: async () => ab });
+  } catch { say("COULD NOT FETCH " + label + " FROM THE MOVE."); }
 }
 function libList(place, rel) {                          // a folder's listing, asked for once; null while it is on its way
   const key = place + ":" + rel;
   if (!libCache.has(key)) {
     libCache.set(key, null);
-    fetch("./lib/" + place + (rel ? "/" + enc(rel) : ""), { cache: "no-store" }).then((r) => (r.ok ? r.json() : Promise.reject())).then((j) => libCache.set(key, j)).catch(() => libCache.set(key, { dirs: [], files: [], bad: true }));
+    fetch(libBase + "/lib/" + place + (rel ? "/" + enc(rel) : ""), { cache: "no-store" }).then((r) => (r.ok ? r.json() : Promise.reject())).then((j) => libCache.set(key, j)).catch(() => libCache.set(key, { dirs: [], files: [], bad: true }));
   }
   return libCache.get(key);
 }
@@ -1845,7 +1864,8 @@ function browserItems(cat) {
     else {
       L.dirs.forEach((d) => list.push({ label: d.toUpperCase(), kind: "folder", icon: "folder", enter: rel ? rel + "/" + d : d }));
       L.files.forEach((f) => { const label = f.replace(/\.[^.]+$/, "").toUpperCase(), r2 = rel ? rel + "/" + f : f;
-        list.push({ label, kind: "sample", tag: f.slice(f.lastIndexOf(".") + 1).toUpperCase(), hear: { url: "./libfile/" + place + "/" + enc(r2) }, load: (t) => loadHostFile(t, L.dir + "/" + f, label) }); });
+        const url = libBase + "/libfile/" + place + "/" + enc(r2);
+        list.push({ label, kind: "sample", tag: f.slice(f.lastIndexOf(".") + 1).toUpperCase(), hear: { url }, load: (t) => (libFar ? loadFar(t, url, f, label) : loadHostFile(t, L.dir + "/" + f, label)) }); });
       if (!L.dirs.length && !L.files.length) list.push({ head: L.bad ? "COULD NOT BE READ." : "NOTHING HERE." });
     }
   } else if (cat === "SAMPLES") {
@@ -2025,7 +2045,7 @@ function drawBrowser() {                                // returns its width
       if (!L.has) return;
       const cwid = tw(L.name) + 6, on = bplace === i;
       if (cx + cwid > rx + rw && cx > rx) { cx = rx; y += 10; }
-      const ov = hit(cx, y, cwid, 9, { tip: i === 0 ? "The engine's own starter sounds" : i === 1 ? "Your samples on " + engineName().toLowerCase() + ": its User Library" : "The Move's factory sounds, as they are on its disk", click: () => { bplace = i; bscroll = 0; } });
+      const ov = hit(cx, y, cwid, 9, { tip: i === 0 ? "The engine's own starter sounds" : i === 1 ? "Your samples on " + libWhere() + ": its User Library" + (libFar ? ". One loaded is fetched, and kept by this page" : "") : "The Move's factory sounds, from " + libWhere() + (libFar ? ". One loaded is fetched, and kept by this page" : ""), click: () => { bplace = i; bscroll = 0; } });
       fillr(cx, y, cwid, 9, on ? c : OFF); if (ov && !on) box(cx, y, cwid, 9, c);
       text(cx + 3, y + 1, L.name, on ? PAPER : INK);
       cx += cwid + 2;
@@ -3110,8 +3130,10 @@ function drawBottom() {
   kitPads = kit;
   rect(0, TABY, W, 1, LINE);
   dith(0, TABY + 1, W, TABH - 1, "d25");
-  const over = hit(0, TABY, W, TABH, { tip: "Drag to resize this part. Double-click for its usual height", cursor: "ns-resize", start: () => H - STAT - TABY, drag: (d, v0) => { ui.botH = Math.max(60, v0 - d.dy); }, dbl: () => { ui.botH = 212; } });
-  if (over || (drag && drag.r.cursor === "ns-resize" && drag.p.y >= TABY)) rect(0, TABY, W, 1, c);
+  // Its handle is the line along its top, four dots tall, and no more (docs/M0-AUDIT.md 60): it was the whole row of
+  // tabs, so the pointer became a resizing one in every gap between and beside the tabs, and flashed as it crossed them.
+  const over = grip(0, TABY - 3, W, 4, { tip: "Drag to resize this part. Double-click for its usual height", cursor: "ns-resize", start: () => H - STAT - TABY, drag: (d, v0) => { ui.botH = Math.max(60, v0 - d.dy); }, dbl: () => { ui.botH = 212; } });
+  if (over || (drag && drag.r.cursor === "ns-resize" && drag.p.y >= TABY - 3)) rect(0, TABY, W, 1, c);
   ["DEVICES", "CLIP", "ROUTES"].forEach((nm, i) => {
     rect(2 + i * 58, TABY + 1, 56, TABH - 1, PAPER);
     button(2 + i * 58, TABY + 1, 56, TABH - 1, nm, ui.tab === i, { tip: [ui.tab === 0 ? "The chosen track's devices are shown" : "Show the chosen track's devices. Tab", ui.tab === 1 ? "The chosen clip is shown: its notes, or on an audio track its sound" : "Show the chosen clip: its notes, or on an audio track its sound. Tab",
@@ -3776,7 +3798,16 @@ document.body.appendChild(picker);
 const say = (text) => { flash = { text, until: now + 4000 }; };
 // a sound file's bytes as the engine takes them: one channel, at most a minute
 async function decodeSound(arrayBuffer) {
-  const buf = await ac.decodeAudioData(arrayBuffer), n = Math.min(buf.length, 44100 * 60), data = new Float32Array(n);
+  let buf = null;
+  try { buf = await ac.decodeAudioData(arrayBuffer.slice(0)); } catch {}
+  if (!buf) {                                           // a kind this browser does not read (an AIFF, in most): read here, and brought to the engine's rate
+    const pcm = pcmOf(arrayBuffer);
+    if (!pcm) throw new Error("not a sound");
+    const k = (pcm.rate || 44100) / 44100, n = Math.min(Math.floor(pcm.length / k), 44100 * 60), data = new Float32Array(n);
+    for (let i = 0; i < n; i++) { const x = i * k, a = Math.floor(x), f = x - a; data[i] = pcm[a] + ((a + 1 < pcm.length ? pcm[a + 1] : pcm[a]) - pcm[a]) * f; }
+    return { data, length: Math.floor(pcm.length / k) };
+  }
+  const n = Math.min(buf.length, 44100 * 60), data = new Float32Array(n);
   for (let c = 0; c < buf.numberOfChannels; c++) { const d = buf.getChannelData(c); for (let i = 0; i < n; i++) data[i] += d[i] / buf.numberOfChannels; }
   return { data, length: buf.length };
 }

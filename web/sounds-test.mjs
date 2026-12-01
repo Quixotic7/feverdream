@@ -211,6 +211,12 @@ try {
     const out = [];
     for (const u of ["/lib/2", "/lib/0/..", "/lib/0/%2e%2e", "/lib/0/..%2Fsecret.txt", "/lib/1/Drums/%2e%2e/%2e%2e", "/libfile/0/%2e%2e/secret.txt", "/libfile/1/Drums/notes.txt", "/libfile/0/.hidden.wav", "/lib/0/%00"]) out.push((await get(u)).code);
     ok("nothing outside a library, nothing hidden and nothing that is not a sound is listed or handed out", out.every((c) => c === 404 || c === 400), "answers: " + out.join(" "));
+    // a page that this host did not serve may read a library only if it comes from the computer its browser is on (docs/M0-AUDIT.md 63)
+    const acao = async (u, origin) => (await fetch(base + u, { headers: { Origin: origin } })).headers.get("access-control-allow-origin");
+    const may = [await acao("/lib/1", "http://localhost:7730"), await acao("/libfile/1/Drums/Kick/Kick%20808.aif", "http://127.0.0.1:8080")];
+    const mayNot = [await acao("/lib/1", "http://example.com"), await acao("/lib/1", "http://localhost.example.com"), await acao("/lib/1", "https://localhost:7730"), await acao("/engine", "http://localhost:7730")];
+    ok("a library is readable by a page from the same computer served elsewhere, and by no other page; nothing else of the host is",
+      may[0] === "http://localhost:7730" && may[1] === "http://127.0.0.1:8080" && mayNot.every((v) => v === null), "allowed: " + may.join(", ") + "; the rest: " + mayNot.join(", "));
     const file = await get("/libfile/1/Drums/Kick/Kick%20808.aif");
     ok("a sound file of a library is handed out whole, to be heard before it is loaded", file.code === 200 && file.body.byteLength === aiff(LOW).length, file.body ? file.body.byteLength + " bytes" : "none");
     // loaded onto pads by their paths on the host: the project points at them, and the engine reads AIFF as it reads WAV
