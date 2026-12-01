@@ -24,7 +24,7 @@ int fd_leds_take(uint8_t out[][4], int max);            /* packets for the surfa
 int fd_ui_step(uint32_t now_ms);                        /* 1: the player asked to leave (back to Move) */
 int fd_frame(uint8_t packed[1024], uint32_t now_ms);    /* the screen now, packed for the panel; 1: it changed */
 int fd_intro_file(const char *path);                    /* the picture shown at launch, from its file (module/intro.fdl): how many frames it has; 0: none, and nothing is shown */
-int fd_intro_showing(void);                             /* 1: that picture is on the screen now */
+int fd_intro_showing(void);                             /* that picture now: 0 gone, 1 or 2 on the screen, 3 dissolving */
 int fd_say_take(char *out, int cap);                    /* the next words to speak; 0: none, 2: to be said whatever the Speech setting (its own change) */
 int fd_speech_open(void);                               /* may words be spoken now: the Speech setting, and in its Jog mode the wheel touched */
 void fd_describe(char *out, int cap);                   /* the state as a line of name=value words, for the checks */

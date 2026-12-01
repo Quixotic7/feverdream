@@ -542,12 +542,17 @@ static void lib_step(void)
 
 /* ------------------------------------------------------------------ the picture at launch (docs/M0-AUDIT.md 65)
  * The owner's animated logo: frames of the screen's own size, a bit a dot (tools/intro.py makes the file), shown one
- * after another from the first frame the host asks for until they run out. It is a picture and no more: the engine
- * runs under it and every control does what it does, and the first thing pressed, turned or touched ends it. A file
- * that is not there, or is no such file, shows nothing. Everything here is the control thread's. */
+ * after another from the first frame the host asks for. The engine, the lights and the voice run under it. The first
+ * thing pressed, turned or touched closes it AND IS CONSUMED: it does nothing else, nor does what is done with the
+ * controls until the picture is quite gone, nor the letting go of anything pressed meanwhile. Closing, by a control
+ * or by running out, it dissolves into the screen under it the way the logo itself moves: its rows torn sideways,
+ * further and further, and its dots thinned out in a dither, band by band. A file that is not there, or is no such
+ * file, shows nothing. Everything here is the control thread's. */
+#define INTRO_GONE_MS 800u                              /* how long the dissolving takes */
 static uint8_t *g_intro;                                /* the frames, 1024 bytes each: 64 rows of 16, the leftmost dot the top bit */
-static int g_intro_n, g_intro_ms, g_intro_on;           /* on: 1 waiting for the first frame to be asked for, 2 showing */
-static uint32_t g_intro_t0;
+static int g_intro_n, g_intro_ms, g_intro_on;           /* on: 1 waiting for the first frame to be asked for, 2 showing, 3 dissolving */
+static uint32_t g_intro_t0, g_intro_d0;                 /* when it began, and when its dissolving did */
+static uint8_t g_ate[2][16];                            /* the notes and the controllers pressed while it showed: their letting go is consumed too */
 int fd_intro_file(const char *path)
 {
     uint8_t h[16], *b = 0;
@@ -570,24 +575,91 @@ int fd_intro_file(const char *path)
     pthread_mutex_unlock(&g_mu);
     return n;
 }
-int fd_intro_showing(void) { return g_intro_on != 0; }
-/* the frame for now onto the screen; 0: the picture is over */
+int fd_intro_showing(void) { return g_intro_on; }
+/* A packet from the surface while the picture is there, or one that lets go of what was pressed while it was. 1: it is
+ * consumed, and the controls never see it */
+static int intro_eats(const uint8_t *p, uint32_t now)
+{
+    const int st = p[1] & 0xF0, n = p[2] & 127, k = st == 0xB0;
+    const int down = (st == 0x90 || st == 0xB0) && p[3] > 0, up = st == 0x80 || ((st == 0x90 || st == 0xB0) && p[3] == 0);
+    uint8_t *bit = &g_ate[k][n >> 3];
+    const uint8_t m = (uint8_t)(1u << (n & 7));
+    if (st < 0x80 || st > 0xE0 || st == 0xC0)           /* not a control's: the power button's own messages, and such */
+        return 0;
+    if (g_intro_on) {
+        if (down) {
+            *bit |= m;
+            if (g_intro_on < 3) {                       /* the first: the picture closes */
+                if (g_intro_on == 1)
+                    g_intro_t0 = now;
+                g_intro_on = 3, g_intro_d0 = now;
+                say("Fever Dream");
+            }
+        } else if (up)
+            *bit &= (uint8_t)~m;
+        return 1;
+    }
+    if (st == 0xA0 || st == 0xD0)                       /* the pressure of a pad that was pressed under the picture */
+        return st == 0xA0 && (g_ate[0][n >> 3] & m) != 0;
+    if ((st != 0x80 && st != 0x90 && st != 0xB0) || !(*bit & m))
+        return 0;
+    *bit &= (uint8_t)~m;                                /* its letting go is consumed; pressed or turned again, it is itself again */
+    return up;
+}
+static uint32_t intro_hash(uint32_t a)
+{
+    a ^= a >> 16, a *= 0x7feb352dU, a ^= a >> 15, a *= 0x846ca68bU, a ^= a >> 16;
+    return a;
+}
+/* The frame for now onto the screen: whole while it shows; dissolving, over what the screen itself has drawn (s holds
+ * that already). 0: nothing of the picture is left */
 static int intro_draw(gfx *s, uint32_t now)
 {
+    static const uint8_t BAYER[8][8] = {
+        { 0, 32, 8, 40, 2, 34, 10, 42 }, { 48, 16, 56, 24, 50, 18, 58, 26 }, { 12, 44, 4, 36, 14, 46, 6, 38 }, { 60, 28, 52, 20, 62, 30, 54, 22 },
+        { 3, 35, 11, 43, 1, 33, 9, 41 }, { 51, 19, 59, 27, 49, 17, 57, 25 }, { 15, 47, 7, 39, 13, 45, 5, 37 }, { 63, 31, 55, 23, 61, 29, 53, 21 } };
     const uint8_t *fr;
-    uint32_t f;
+    uint32_t f, gone;
     int x, y;
     if (g_intro_on == 1)
         g_intro_on = 2, g_intro_t0 = now;
     f = (now - g_intro_t0) / (uint32_t)g_intro_ms;
-    if (f >= (uint32_t)g_intro_n) {
+    if (f >= (uint32_t)g_intro_n) {                     /* run out: its last frame dissolves */
+        f = (uint32_t)g_intro_n - 1;
+        if (g_intro_on == 2)
+            g_intro_on = 3, g_intro_d0 = now;
+    }
+    fr = g_intro + (size_t)f * 1024;
+    if (g_intro_on == 2) {
+        for (y = 0; y < GH; y++)
+            for (x = 0; x < GW; x++)
+                s->p[y][x] = (uint8_t)(fr[y * 16 + (x >> 3)] >> (7 - (x & 7)) & 1);
+        return 1;
+    }
+    gone = now - g_intro_d0;
+    if (gone >= INTRO_GONE_MS) {
         g_intro_on = 0;
         return 0;
     }
-    fr = g_intro + (size_t)f * 1024;
-    for (y = 0; y < GH; y++)
-        for (x = 0; x < GW; x++)
-            s->p[y][x] = (uint8_t)(fr[y * 16 + (x >> 3)] >> (7 - (x & 7)) & 1);
+    {
+        const float p = (float)gone / (float)INTRO_GONE_MS;
+        const uint32_t beat = gone / 66u;               /* the tears jump every other frame, as the logo's own do */
+        for (y = 0; y < GH; y++) {
+            const uint32_t band = (uint32_t)y / 3u, r = intro_hash(band * 131u + beat * 7919u + 1u), when = intro_hash(band * 977u + 13u) & 255u;
+            const int far = (r >> 8 & 3u) == 0;         /* one band in four is torn far, the rest a little */
+            const int dx = (int)(((float)(int)(r & 255u) - 128.0f) / 128.0f * p * (far ? 48.0f : 10.0f));
+            float q = p * 1.5f - (float)when / 255.0f * 0.5f;      /* the bands go at different moments, all of them by the end */
+            int thr;
+            q = q < 0 ? 0 : q > 1 ? 1 : q;
+            thr = (int)(q * 64.0f + 0.5f);
+            for (x = 0; x < GW; x++) {
+                const int sx = x - dx;
+                if (BAYER[y & 7][x & 7] < thr)          /* this dot of the picture is gone: the screen's own shows */
+                    continue;
+                s->p[y][x] = (uint8_t)(sx >= 0 && sx < GW ? fr[y * 16 + (sx >> 3)] >> (7 - (sx & 7)) & 1 : 0);
+            }
+        }
+    }
     return 1;
 }
 
@@ -599,8 +671,8 @@ int fd_ui_step(uint32_t now_ms)
     while (ring_pop(&g_in, p)) {
         if ((p[0] >> 4) == 0 && ((p[0] & 0x0F) == 0x04 || (p[0] & 0x0F) == 0x06 || (p[0] & 0x0F) == 0x07))
             power_feed(p);
-        if (g_intro_on && ((p[1] & 0xF0) == 0x90 || (p[1] & 0xF0) == 0xB0) && p[3] > 0)
-            g_intro_on = 0;                             /* anything pressed, turned or touched: the picture at launch is over (and the press does what it does) */
+        if (intro_eats(p, now_ms))                      /* the picture at launch is there: what is done with the controls closes it, and is consumed */
+            continue;
         c_midi(p);
     }
     c_tick(now_ms);
@@ -687,8 +759,10 @@ int fd_frame(uint8_t packed[1024], uint32_t now_ms)
 {
     int changed;
     pthread_mutex_lock(&g_mu);
-    if (!g_intro_on || !intro_draw(&g_scr, now_ms))
+    if (g_intro_on != 1 && g_intro_on != 2)
         ui_draw(&g_scr, now_ms);
+    if (g_intro_on)                                     /* the picture at launch: whole, or dissolving over what was just drawn */
+        intro_draw(&g_scr, now_ms);
     leds_update(now_ms);
     pthread_mutex_unlock(&g_mu);
     g_pack(&g_scr, packed);

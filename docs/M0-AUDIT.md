@@ -4136,29 +4136,44 @@ asked for it "to be shown on the Move's screen when you initially launch the Fev
   is the owner's and stays outside the repository; the file made from it is in it, and in the package.
 - **The engine** (`core/app.c`, `fd_intro_file`) shows the frames one after another from the first frame the
   host asks for, in place of the screen's own drawing, and goes back to that when they run out.
-- **It is a picture and no more.** The engine runs under it: the lights, the page, the voice and every control
-  are as always. **The first thing pressed, turned or touched ends it, and does what it does** (a pad sounds,
-  Play plays). A control let go of does not end it.
+- **The first thing pressed, turned or touched closes it and is consumed.** The owner, of a first version in
+  which the press also did what it does: "your first interaction with the move while the logo is [showing]
+  should get consumed, not do whatever it would normally do, and then close the intro logo." So that press
+  does nothing else; nor does anything done with the controls until the picture is quite gone; nor the
+  letting go, afterwards, of anything pressed meanwhile (a button's quick click fires on its release). A
+  control let go of does not close it. The engine, the lights, the page and the voice run under it as always,
+  and the power button is never consumed. The voice says "Fever Dream" as it closes by a control, so that a
+  press that did nothing is not a silence.
+- **Closing, it dissolves into the screen under it**, by a control or by running out ("it should dissolve away
+  in an animation style that fits with the logo"). Over 0.8 seconds, in the logo's own two manners: its rows
+  are torn sideways in bands of three, one band in four far and the rest a little, further as it goes and
+  jumping every other frame as the name's own tears do; and its dots are thinned out in an ordered dither, the
+  bands going at different moments, the screen's own drawing showing where a dot has gone. The logo goes on
+  moving under this.
 - The Move's host reads the file from beside its program at each start. With no such file, or one that is not
   such a file, nothing is shown and the host starts as before. A test run on the unit (`deploy.sh --test`) does
   not show it, so the unit's checks see the screen they expect.
 
 **Tradeoffs**
 
-- **Ten and a half seconds is long for something seen at every launch.** That is why any control ends it and
-  nothing waits for it. Shortening it is a matter of the sheet, or of the frames a second given to the tool.
+- **Ten and a half seconds is long for something seen at every launch.** That is why any control closes it and
+  nothing in the engine waits for it.
+- **A press under the picture is lost on purpose**, a second one within the 0.8 seconds of dissolving too. Shortening it is a matter of the sheet, or of the frames a second given to the tool.
 - **Kept as it is, not packed**: 328 kB in the repository and about 100 kB more in the package. Packed against
   the frame before it would be about half that, for a reader of its own in the engine.
 - **A message that takes the whole screen** (a sample that cannot be read, say) is under the picture while it
   shows. It is still spoken.
-- Nothing is said for it: it is a picture at the start, and the voice says what it said before.
+- Left alone, nothing is said for it: it is a picture at the start.
 
 **Checked**
 
 - `make check`: 410 checks, none failing; the recorded sound unchanged. New: `tests/intro.txt` in the
   simulator: the picture starts dark, shows the board, the creature, the swirl and the name at their times
-  (pictures looked at: the right way up, the name readable), is over by itself after 10.6 seconds, is ended by
-  a pad pressed (which is chosen as it would be) and by the wheel turned, and not by a control let go of.
+  (pictures looked at: the right way up, the name readable); run out, its last frame dissolves and is gone 0.8
+  seconds later; Play pressed under it closes it, says "Fever Dream" and does not play; let go of while it
+  dissolves, and a pad pressed while it dissolves and let go of after, do nothing; then Play plays and the pad
+  is chosen as always; a control let go of does not close it, and the wheel turned closes it and opens
+  nothing. Three pictures of the dissolving looked at: torn rows, thinning dots, the track's screen through.
 - The frames in the file are, bit for bit, those of a second reading of the sheet.
 
 **Not checked**

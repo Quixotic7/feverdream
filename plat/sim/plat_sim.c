@@ -119,7 +119,7 @@ int main(int argc, char **argv)
         else if (!strcmp(cmd, "pad")) { midi(atoi(b) ? 0x90 : 0x80, 67 + atoi(a), atoi(b)); run(2); }
         else if (!strcmp(cmd, "speech")) fd_test_speech(atoi(a));
         else if (!strcmp(cmd, "intro")) {               /* the picture at launch, from its file, starting now; "intro on|off": is it showing? */
-            if (!strcmp(a, "on") || !strcmp(a, "off")) { if (fd_intro_showing() != !strcmp(a, "on")) { printf("FAIL line %d: the picture at launch is %sshowing\n", ln, fd_intro_showing() ? "" : "not "); fails++; } }
+            if (!strcmp(a, "on") || !strcmp(a, "off")) { if ((fd_intro_showing() != 0) != !strcmp(a, "on")) { printf("FAIL line %d: the picture at launch is %sshowing\n", ln, fd_intro_showing() ? "" : "not "); fails++; } }
             else if (!fd_intro_file(a)) { printf("FAIL line %d: no picture in %s\n", ln, a); fails++; }
         }
         else if (!strcmp(cmd, "shot")) printf("shot %-18s %5d dots lit, %u ms\n", a, shot(argv[2], a), (unsigned)now);
