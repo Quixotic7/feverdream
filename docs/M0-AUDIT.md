@@ -4180,3 +4180,62 @@ asked for it "to be shown on the Move's screen when you initially launch the Fev
 
 - **On the Move.** How it looks on the panel, whether thirty a second is kept there, and whether something the
   surface sends by itself at the start ends it early.
+
+## 66. The page's boot screen, after the owner's mockup (1 December 2026)
+
+The owner made a mockup of the screen a browser sees before the sound starts ("Fever Dream terminal boot",
+version 2, a page of its own outside the repository) and asked for it in place of the page's boot screen.
+
+**What was built**
+
+- **The moving picture** (`web/js/boot.js`): the mockup's own drawing code, taken as it was written. A one-bit
+  picture 256 dots across, dithered: dark tentacles rise and lift monitors with eyes in them, carry them into
+  the face of a great creature, whose third eye opens and turns into a spiral that goes on turning; a band of
+  torn rows travels down it. Thirty frames a second.
+- **The screen round it** (`drawBoot` in `web/js/main.js`), laid out as the mockup lays it: a grey frame, the
+  dark screen, the picture darker towards its edges, the tube's lines over everything. The two lines of the
+  heading; the lines of a home computer starting, at the mockup's moments, the LOAD line typed a letter at a
+  time; the name in the mockup's square letters, FEVER then DREAM falling into place with a dithered trail,
+  dust and sparks, the screen shuddering as each lands; then RUN, what to do and a blinking mark, and the line
+  that says where the engine is. A picture dot is two of the page's dots across, which gives the mockup's
+  proportions; the words are in the page's own letters, with a dark edge so they read over the picture.
+- **A click anywhere, or Return, runs it at any moment**, as before; run early, the screen is at once as it is
+  when finished. Run, the button reads ONLINE, a line in orange says `SYS 49152` and what is happening, and
+  the spiral turns faster until the page is there.
+- **The sound of starting**, as the mockup has it (a low note falling, six square notes running up): only
+  where the engine is in the page, and as loud as the page was asked to be (`?vol=0`: none).
+- **`?bootframe=N`** holds the screen at one frame, for looking at it.
+- A window too small for all that (under 544 x 352 points) gets the same screen with picture dots of one page
+  dot, and a shorter last line.
+
+**Tradeoffs**
+
+- **What was the mockup's own page is left out**: its strip of buttons for trying things (replay, the torn
+  band and the tube's lines on and off, four colour themes) and the name of the stage. The screen has the
+  mockup's first theme, the band and the lines.
+- **Words changed where the mockup's would not be true.** Run, the mockup says "MOVE LINK ESTABLISHED" and
+  "WAITING FOR ABLETON MOVE" whatever the page is joined to; the page says what it is doing: starting its own
+  engine, or linking to the Move or the desk host. The last line says where the engine is, as it did.
+- **The words are not the mockup's typeface** (Courier there): they are the page's own letters, as everywhere
+  in the page.
+- **It takes four and a half seconds to reach RUN**, where the old screen took under two. Nothing waits for
+  it: Return or a click runs at once.
+- **A page that controls an engine elsewhere makes no starting sound**: it has no sound of its own to make
+  until it is asked to listen.
+- `web/js/boot.js` is a thousand lines not written here and kept as they were, for the next version of the
+  mockup to replace them whole.
+
+**Checked**
+
+- In a browser at no volume, the screen held at frames 30, 70, 100, 124 and 150 and looked at beside the
+  mockup: the monitors lifted, the change, the creature with its eyes, FEVER landed with its dust and the
+  screen moved, and the finished screen. RUN clicked: the button, the orange line and the words while it
+  starts, then the page. A window of 420 x 300: everything inside the screen.
+- The picture takes 3 ms a frame on this desk, 10 at the most (of 33).
+- `make check`: 410, none failing (none of them draws the page).
+
+**Not checked**
+
+- The screen as the Move serves it (an engine elsewhere: its words while linking), in a browser.
+- The starting sound, by ear: every look was at no volume.
+- Safari and Firefox; a phone; a slow computer.

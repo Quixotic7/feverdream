@@ -10,6 +10,7 @@ import { catalogFrom, find, locksOf, params, soundName } from "./devices.js";
 import { RemotePort, findEngine } from "./remote.js";
 import { startEngine } from "./extdev.js";
 import { bundle, fileFor, isZip, nameOf, refsOf, unbundle, unusedOf, wavFloat, wavRead } from "./bundle.js";
+import { bootScene } from "./boot.js";
 import { kitOf, libraryFrom, libraryZip, merge, presetInfo, presetOf, tidy } from "./library.js";
 
 let W = 640, H = 400, FW = 640, OX = 0;     // H and the full width in dots; W is the width of the part being drawn, which starts OX from the left
@@ -388,39 +389,129 @@ devPicker.addEventListener("change", async () => {
 });
 
 // ---------------------------------------------------------------- boot
-const BOOT = ["**** FEVERDREAM GROOVE SYSTEM V0.1 ****", "8 TRACKS. 44100 HZ. ONE INK.", "", "READY.", 'LOAD "FEVERDREAM",8,1', "", "SEARCHING FOR FEVERDREAM",
-  "LOADING", "SUB. SAMPLER. KIT. STEPS. CLIPS.", "READY."];
-function drawBoot() {
-  // a 320 x 200 picture in the middle, as that computer had; the border takes the rest, and fit() makes the dots as
-  // large as the window allows
-  const ox = (FW - 320) >> 1, oy = (H - 200) >> 1, msg = starting ? "LOADING" : "SOUND STARTS HERE.";
-  dith(0, 0, FW, H, "d50");
-  hit(0, 0, FW, H, { tip: "Run Feverdream. Sound starts here", click: run });      // anywhere starts it, not only the button
-  rect(ox, oy, 320, 200, PAPER);
-  const n = Math.min(BOOT.length, Math.floor((now - t0) / 160));
-  for (let i = 0; i < n; i++) text(ox + (i < 2 ? (320 - tw(BOOT[i])) >> 1 : 12), oy + 8 + i * 9, BOOT[i]);
-  if (n < BOOT.length) return;
-  text(ox + 28, oy + 106, "FEVER", INK, 4);
-  text(ox + 28 + 6 * 24, oy + 106, "DREAM", PAL[Math.floor(now / 400) % 4], 4);
-  dith(ox + 28 + 6 * 24, oy + 106, 5 * 24, 32, "d50", PAPER);
-  button(ox + 12, oy + 150, 44, 18, "RUN", true, { tip: "Run Feverdream. Sound starts here", click: run });
-  if (failed) { text(ox + 64, oy + 151, failed.slice(0, 40)); text(ox + 64, oy + 160, failed.slice(40, 80)); }
-  else {
-    text(ox + 64, oy + 151, "PRESS RETURN OR CLICK.");
-    text(ox + 64, oy + 160, msg);
-    if (Math.floor(now / 500) % 2) rect(ox + 64 + tw(msg) + 6, oy + 160, 6, 7);
+// The screen before the sound starts (docs/M0-AUDIT.md 66), after the owner's mockup of it: a grey frame round a dark
+// screen, on which a one-bit picture moves (js/boot.js: tentacles lift monitors, a creature, its third eye, a spiral)
+// under the words of a home computer starting up. The words come line by line, the name falls into place a word at a
+// time and shakes the screen as it lands, and then RUN is there. A click anywhere, or Return, starts it at any moment.
+// The picture's dots are bootS of the page's dots across (2, or 1 on a window too small for that); the words are in
+// the page's own letters. A frame is a thirtieth of a second.
+const BOOTC = { bezel: "#6b6b6b", main: "#e8e4d5", gold: "#9e8f38", orange: "#e86f24", dark: "#0c0e13", shade: "#05060a", off: [12, 14, 19], on: [105, 105, 100] };
+const scene = bootScene(), bootWords = new Map();
+let bootS = 2, bootSkip = 0, bootRunAt = -1;
+const BOOTHOLD = new URLSearchParams(location.search).get("bootframe");      // ?bootframe=N: the boot screen held at that frame, for a look at it
+const bootFrame = () => (BOOTHOLD !== null && !starting ? +BOOTHOLD || 0 : Math.floor((now - t0) * 0.03) + bootSkip);
+function bootText(x, y, str, c = BOOTC.main) {          // words that stay readable over a picture that moves: a dark edge all round them
+  for (const [dx, dy] of [[-1, 0], [1, 0], [0, -1], [0, 1], [-1, -1], [1, -1], [-1, 1], [1, 1], [0, 2]]) text(x + dx, y + dy, str, BOOTC.shade);
+  text(x, y, str, c);
+}
+function bootWord(word, c) {                            // a word of the name in its own square letters, 18 x 20 each, drawn once
+  let w = bootWords.get(word + c);
+  if (!w) {
+    w = document.createElement("canvas"); w.width = word.length * 20 - 2; w.height = 20;
+    const x = w.getContext("2d"); x.fillStyle = c;
+    [...word].forEach((ch, i) => scene.FONT[ch].forEach((row, r) => { for (let k = 0; k < 18; k++) if (row[k] === "1") x.fillRect(i * 20 + k, r, 1, 1); }));
+    bootWords.set(word + c, w);
   }
-  text(ox + 12, oy + 184, engine ? "THE ENGINE IS ON " + engineName() + ". THIS PAGE CONTROLS IT." : "NOTHING IS INSTALLED. IT RUNS ON THIS COMPUTER.");
+  return w;
+}
+// the name: each word falls from above the logo's own strip, a dithered trail over it, lands with a line of dust and
+// sparks thrown either way, and bounces twice
+function bootLogo(lx, ly, k, f) {
+  const dot = (x, y, c) => { if (x >= 0 && x < 210 && y >= 0 && y < 46) rect(lx + x * k, ly + y * k, k, k, c); };
+  g.save(); g.beginPath(); g.rect(lx, ly, 210 * k, 46 * k); g.clip();
+  for (const [word, x0, start, land, c, seed] of [["FEVER", 3, 114, 123, BOOTC.main, 901], ["DREAM", 109, 122, 131, BOOTC.gold, 907]]) {
+    if (f < start) continue;
+    const y = Math.round(scene.cargoY(f, start, land, -26, 20)), dt = f - land;
+    if (f < land) [...word].forEach((ch, i) => { for (let trail = 1; trail < 8; trail++) for (let c2 = 0; c2 < 18; c2++) if (scene.FONT[ch][0][c2] === "1" && ((x0 + i * 20 + c2 + y - trail) & 1) === 0) dot(x0 + i * 20 + c2, y - trail, c); });
+    g.drawImage(bootWord(word, c), lx + x0 * k, ly + y * k, 98 * k, 20 * k);
+    if (dt < 0 || dt > 16) continue;
+    if (dt <= 2) for (let x = x0 - 2; x < x0 + 100; x += 2) dot(x, 41, c);
+    for (let i = 0; i < 28; i++) {
+      const side = i & 1 ? 1 : -1, ox = x0 + scene.hash(i, 1, seed) * 98, vx = side * (1.2 + scene.hash(i, 2, seed) * 3.8), vy = -0.5 - scene.hash(i, 3, seed) * 1.6;
+      if (scene.hash(i, dt, seed) < 1 - dt / 16 + 0.25) dot(Math.round(ox + vx * dt), Math.round(40 + vy * dt + 0.19 * dt * dt), c);
+    }
+  }
+  g.restore();
+}
+function drawBoot() {
+  const k = bootS, big = k === 2, f = bootFrame(), bz = 8 * k, gone = starting;
+  const PW = scene.BW * k, BH = Math.max(big ? 150 : 160, Math.min(180, Math.floor((H - 2 * bz) / k))), PH = BH * k;
+  let px = (FW - PW) >> 1, py = (H - PH) >> 1;
+  rect(0, 0, FW, H, BOOTC.bezel); rect(0, 0, FW, 1, "#8a8a8a"); rect(0, H - 1, FW, 1, "#474747");
+  hit(0, 0, FW, H, { tip: "Run Feverdream. Sound starts here", click: run });      // anywhere starts it, not only the button
+  for (const [land, dir] of [[123, 1], [131, -1]]) {    // the screen shudders as each word of the name lands
+    const dt = f - land;
+    if (dt >= 0 && dt < 7) { py += (dt % 2 ? -1 : 1) * (dt < 3 ? (big ? 3 : 2) : 1); px += dir * (dt % 2 ? -1 : 1); }
+  }
+  const boost = bootRunAt >= 0 ? Math.max(0.25, Math.min(1, 1 - (f - bootRunAt) / 90)) : 0;      // once run, the spiral turns faster for a while
+  g.drawImage(scene.background(f, boost, BH, BOOTC.off, BOOTC.on), px, py, PW, PH);
+  g.save(); g.beginPath(); g.rect(px, py, PW, PH); g.clip(); g.translate(px + PW / 2, py + PH / 2); g.scale(PW / 2, PH / 2);      // darker towards the edges, so the words read
+  const vg = g.createRadialGradient(0, 0, 0, 0, 0, 1.4143);
+  vg.addColorStop(0, "rgba(12,14,19,0.12)"); vg.addColorStop(0.72, "rgba(12,14,19,0.48)"); vg.addColorStop(1, "rgba(8,10,14,0.82)");
+  g.fillStyle = vg; g.fillRect(-1, -1, 2, 2); g.restore();
+  // the words
+  const LP = big ? 13 : 8, padX = big ? 18 : 6, top = big ? 14 : 4, logTop = py + top + 2 * LP + (big ? 8 : 2);
+  ["**** FEVERDREAM GROOVE SYSTEM V0.1 ****", "8 TRACKS. 44100 HZ. ONE INK."].forEach((str, i) => bootText(px + ((PW - tw(str)) >> 1), py + top + i * LP, str));
+  let row = 0;
+  for (const line of scene.LINES) {
+    if (!gone && f < line.f) break;
+    const part = line.typed && !gone ? line.text.slice(0, Math.floor(Math.min(1, (f - line.f) / line.duration) * line.text.length)) : line.text;
+    bootText(px + padX, logTop + row * LP, part);
+    if (part.length < line.text.length) rect(px + padX + part.length * 6, logTop + row * LP, 5, 7, BOOTC.main);      // the letter being typed
+    row++;
+  }
+  if (gone) bootText(px + padX, logTop + row * LP, "SYS 49152 // " + (engine ? "LINKING TO " + engineName() + "." : "STARTING THE ENGINE."), BOOTC.orange);
+  const footY = py + PH - (big ? 14 : 5) - 8, bh = big ? 22 : 13, bw = big ? 62 : 34, actY = footY - (big ? 12 : 3) - bh, logEnd = logTop + 8 * LP;
+  bootLogo(px + ((PW - 210 * k) >> 1), logEnd + Math.max(0, (actY - logEnd - 46 * k) >> 1), k, f);
+  // RUN, and what to do
+  const show = Math.max(0, Math.min(1, (f - 134) / 8));
+  if (show > 0) {
+    g.globalAlpha = show;
+    const bx = px + padX, over = hit(bx, actY, bw, bh, { tip: "Run Feverdream. Sound starts here", click: run }), label = gone ? "ONLINE" : "RUN";
+    fillr(bx, actY + (big ? 2 : 1), bw, bh, "rgba(0,0,0,0.72)");
+    fillr(bx, actY, bw, bh, gone ? BOOTC.main : over ? "#f58a45" : BOOTC.orange);
+    text(bx + ((bw - tw(label)) >> 1), actY + ((bh - 7) >> 1), label, BOOTC.dark);
+    const tx = bx + bw + (big ? 12 : 6), ty = actY + ((bh - LP - 8) >> 1);
+    const words = failed ? [failed.slice(0, 40), failed.slice(40, 80)] : gone ? (engine ? ["THE ENGINE IS ON " + engineName() + ".", "WAITING FOR IT."] : ["AUDIO ENGINE ARMED (44100 HZ).", "LOADING."])
+      : ["PRESS RETURN OR CLICK.", "SOUND STARTS HERE."];
+    bootText(tx, ty, words[0], failed ? BOOTC.orange : BOOTC.main); bootText(tx, ty + LP, words[1], failed ? BOOTC.orange : BOOTC.main);
+    if (!failed && (now % 850) < 425) rect(tx + tw(words[1]) + 4, ty + LP, 5, 7, BOOTC.main);
+    g.globalAlpha = 1;
+  }
+  const foot = Math.max(0, Math.min(1, (f - 138) / 10));
+  if (foot > 0) { g.globalAlpha = foot; bootText(px + padX, footY, engine ? "THE ENGINE IS ON " + engineName() + "." + (big ? " THIS PAGE CONTROLS IT." : "") : (big ? "NOTHING IS INSTALLED. " : "") + "IT RUNS ON THIS COMPUTER."); g.globalAlpha = 1; }
+  for (let y = py + 1; y < py + PH; y += 2) rect(px, y, PW, 1, "rgba(0,0,0,0.22)");      // the tube's lines
+}
+// The sound of it starting, as the mockup has it: a low note falling and six square notes running up. Only where the
+// engine is in this page (elsewhere this page makes no sound), and as loud as the page was asked to be (?vol).
+function bootSound(ctx) {
+  const asked = new URLSearchParams(location.search).get("vol"), level = asked === null ? 1 : Math.max(0, Math.min(100, +asked || 0)) / 100;
+  if (level <= 0) return;
+  try {
+    const t = ctx.currentTime, sub = ctx.createOscillator(), sg = ctx.createGain();
+    sub.type = "triangle"; sub.frequency.setValueAtTime(55, t); sub.frequency.exponentialRampToValueAtTime(36.71, t + 0.9);
+    sg.gain.setValueAtTime(0.001, t); sg.gain.linearRampToValueAtTime(0.24 * level, t + 0.06); sg.gain.exponentialRampToValueAtTime(0.001, t + 1.25);
+    sub.connect(sg).connect(ctx.destination); sub.start(t); sub.stop(t + 1.3);
+    [220, 261.63, 329.63, 440, 523.25, 659.25].forEach((hz, i) => {
+      const o = ctx.createOscillator(), og = ctx.createGain(), at = t + i * 0.055;
+      o.type = "square"; o.frequency.setValueAtTime(hz, at);
+      og.gain.setValueAtTime(0.001, at); og.gain.linearRampToValueAtTime(0.075 * level, at + 0.01); og.gain.exponentialRampToValueAtTime(0.001, at + 0.22);
+      o.connect(og).connect(ctx.destination); o.start(at); o.stop(at + 0.24);
+    });
+  } catch {}
 }
 async function run() {
   if (starting) return;
   starting = true; failed = "";
+  if (bootFrame() < 140) bootSkip += 140 - bootFrame();   // run before the screen had finished: it is finished
+  bootRunAt = bootFrame();
   try {
     if (engine) {                                       // the engine is elsewhere: no sound is made here, and its project is not this browser's to keep
       KEEP = false;
       node = { port: new RemotePort((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/ws") };
     } else {
       ac = new AudioContext({ sampleRate: 44100, latencyHint: "interactive" });
+      bootSound(ac);
       await ac.audioWorklet.addModule("./js/worklet.js");
       const wasm = await (await fetch("./fd.wasm")).arrayBuffer();
       extDevices = await findDevices();                 // devices from outside, as WebAssembly modules: loaded beside the engine (js/extdev.js)
@@ -530,7 +621,7 @@ async function run() {
     view = "main";
   } catch (err) {
     failed = "COULD NOT START: " + String(err.message || err).slice(0, 60);
-    starting = false;
+    starting = false; bootRunAt = -1;
   }
 }
 
@@ -3883,17 +3974,19 @@ function draw(ts) {
 }
 // The screen fills the window. A dot is two points across (three and up on a very tall window, so the screen never
 // passes 800 dots high); on a window too small for 640 x 412 dots at that size, the dots shrink until they fit. The
-// boot screen is a 320 x 200 picture with a border, so its dots are as large as the window allows.
+// boot screen is a picture 512 dots across with a frame round it (256 on a small window), so its dots are as large
+// as the window allows.
 let SS = 1;                                             // the canvas's pixels a dot
 function fit() {
   const iw = innerWidth, ih = innerHeight, dpr = devicePixelRatio || 1, boot = view === "boot" || !S;
   PHONE = !boot && iw < 600 && ih > iw;                 // a phone held upright: its own layout, 260 dots across
   SY = PHONE ? 56 : 24;
-  let k = boot ? Math.min(iw / 352, ih / 224) : PHONE ? Math.max(1, Math.min(2, iw / 260)) : Math.min(Math.max(2, Math.ceil(ih / 800)), iw / 640, ih / 412);
+  bootS = iw >= 544 && ih >= 352 ? 2 : 1;               // the boot picture's dots: two of the page's across, where the window has room
+  let k = boot ? (bootS === 2 ? Math.min(iw / 544, ih / 352) : Math.min(iw / 272, ih / 176)) : PHONE ? Math.max(1, Math.min(2, iw / 260)) : Math.min(Math.max(2, Math.ceil(ih / 800)), iw / 640, ih / 412);
   const snap = Math.floor(k * dpr + 1e-6) / dpr;        // whole dots of the display itself, while that keeps them big
   if (snap >= 1.5) k = snap;
-  FW = Math.max(boot ? 320 : PHONE ? 240 : 640, Math.floor(iw / k + 1e-6));
-  H = Math.max(boot ? 200 : PHONE ? 380 : 412, Math.floor(ih / k + 1e-6));
+  FW = Math.max(boot ? 272 * bootS : PHONE ? 240 : 640, Math.floor(iw / k + 1e-6));
+  H = Math.max(boot ? 176 * bootS : PHONE ? 380 : 412, Math.floor(ih / k + 1e-6));
   if (!boot) H = Math.min(800, H);
   W = FW;
   // A dot that is not a whole number of the display's own pixels would come out uneven, one column wide and the next
