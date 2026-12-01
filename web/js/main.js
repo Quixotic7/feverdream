@@ -459,6 +459,7 @@ async function run() {
       }
       inputWatch();                                     // the input is let go once no track hears it
       padWatch();                                       // a kit's pads struck since the last look, whatever struck them
+      newWatch();                                       // a new clip being recorded: a bar more, or its end
       recWatch();                                       // a recording that began or ended since the last look
       if (pendingKit) {                                 // a kit just loaded: once the engine has said which of its sounds it could not find, the kit's own copies go in
         const k = pendingKit;
@@ -474,7 +475,7 @@ async function run() {
       if (T0.clip === sel.c && T0.step !== lastStep) {
         lastStep = T0.step;
         const row = Math.max(0, Math.min(NPAD - 1, lastPitch - 36));
-        if (T0.step >= 0 && (T0.type === 2 ? S.rows[row * 16 + T0.step % 16] : S.steps[4 + T0.step * 4])) trig = performance.now();
+        if (T0.step >= 0 && (T0.type === 2 ? padAt16(row, T0.step) : S.steps[4 + T0.step * 4])) trig = performance.now();
       }
     };
     if (ac) { node.connect(ac.destination); await ac.resume(); }
@@ -646,6 +647,46 @@ async function audioRec() {
   send("w_audiorec", t, c, 1, from, late);
   say("RECORDING " + REC_FROM[from] + " INTO CLIP " + (c + 1) + " OF " + trackName(t) + (playing ? " FROM THE NEXT BAR. PRESS RECORD AGAIN TO END AT A BAR." : ". PRESS RECORD AGAIN TO END.")
     + (from < 3 && engine ? " THE INPUT IS " + engineName() + "'S OWN." : ""));
+}
+// A new clip, recorded (docs/M0-AUDIT.md 51). An armed track's empty slots carry a record button, as Live's do. On
+// an audio track it begins the recording of sound that the record button begins, into that slot. On any other it
+// launches the empty clip and switches record on: what is played is written into it, and the clip grows a bar at a
+// time for as long as the recording goes on, one bar always ready ahead of the playhead. Ended, the clip is cut to
+// the bar it had reached, and plays on.
+let recNew = null;                                      // { t, c, seen, at, step, grew }: the clip of notes being recorded
+const recSlot = (t, k) => (recNew && recNew.t === t && recNew.c === k) || (tr(t).type === 3 && recHere(t, k) && recOn());
+function recordClip(t, k) {
+  const T = tr(t);
+  if (recNew) recordEnd();
+  select(t, k);
+  if (T.type === 3) return audioRec();
+  if (S.seq[t] === 2) return say(trackName(t) + " IS PLAYED BY TUMBLE, WHICH HAS NO STEPS TO RECORD INTO. SWAP ITS SEQUENCER FOR STEP" + (T.type === 2 ? " OR LANES" : "") + " FIRST.");
+  recNew = { t, c: k, seen: false, at: performance.now(), step: -1, grew: 0 };
+  send("w_cliplen", t, k, 16);
+  send("w_launch", t, k); send("w_rec", 1);
+  say("RECORDING A NEW CLIP IN SLOT " + (k + 1) + " OF " + trackName(t) + (S.state[0] > 0 ? ", FROM THE NEXT BAR" : "") + ". PLAY: IT GROWS A BAR AT A TIME. CLICK ITS BUTTON, OR RECORD, TO END.");
+}
+function recordEnd(why) {                               // cut to the bar reached; the clip plays on
+  const q = recNew;
+  if (!q) return;
+  recNew = null;
+  if ((S.state[8] & 2) > 0) send("w_rec", 0);
+  const cl = clipOf(model, q.t, q.c), bars = Math.max(1, Math.floor(Math.max(0, q.step) / 16) + 1), n = cl.notes.length;
+  if (cl.len !== bars * 16) send("w_cliplen", q.t, q.c, bars * 16);
+  say(!q.seen ? "THE RECORDING NEVER BEGAN." : n ? "RECORDED " + bars + (bars === 1 ? " BAR" : " BARS") + ", " + n + (n === 1 ? " NOTE" : " NOTES") + ", INTO CLIP " + (q.c + 1) + " OF " + trackName(q.t) + (why ? ". " + why : ". IT PLAYS ON.")
+    : "NOTHING WAS PLAYED: SLOT " + (q.c + 1) + " OF " + trackName(q.t) + " IS STILL EMPTY.");
+}
+function newWatch() {                                   // each look at what the engine is doing
+  const q = recNew;
+  if (!q || !model) return;
+  const T = tr(q.t), on = T.clip === q.c, rec = (S.state[8] & 2) > 0, playing = S.state[0] > 0, t = performance.now();
+  if (on && playing && T.step >= 0) { q.seen = true; q.step = Math.max(q.step, T.step); }
+  if (q.seen && !playing) return recordEnd("THE CLOCK STOPPED.");
+  if (q.seen && !rec) return recordEnd();
+  if (q.seen && !on) return recordEnd("ANOTHER CLIP PLAYS NOW.");
+  if (!q.seen && t - q.at > 8000 && T.queued !== q.c) return recordEnd();
+  const len = clipOf(model, q.t, q.c).len;
+  if (on && T.step >= len - 16 && len < 256 && t - q.grew > 400) { q.grew = t; send("w_cliplen", q.t, q.c, len + 16); }      // the last bar there is: one more
 }
 function recFromMenu(x, y) {
   openMenu(x, y, "RECORD FROM", REC_FROM.map((label, i) => ({ label, on: recFrom() === i, tip: REC_TIP[i], pick: () => { ui.recFrom = i; keep(); say("RECORDING WILL BE FROM " + label + "."); } })));
@@ -1152,7 +1193,15 @@ function drawSession() {
       const over = hit(x + 1, y, CW - 3, ROW - 1, { tip: used ? "Clip " + (k + 1) + " of " + name + (me ? ", chosen. Double-click for its notes" : ". Click to choose it; double-click for its notes")
         : "Empty slot" + (me ? ", chosen. Double-click to write notes in it" : ". Click to choose it; double-click to write notes in it"), click: () => select(t, k), dbl: () => { select(t, k); ui.tab = 1; },
         menu: () => clipMenu(t, k) });
-      if (used) {
+      if (recSlot(t, k)) {                              // being recorded into: red, pulsing; its button ends the recording
+        const bw = Math.min(ROW + 1, 18), ix = x + 2 + ((bw - 4) >> 1), iy = y + ((ROW - 5) >> 1), note = T.type !== 3, bars = note && recNew.step >= 0 ? Math.floor(recNew.step / 16) + 1 : 0;
+        fillr(x + 2, y + 1, CW - 5, ROW - 2, blink ? REC : fade(REC, 0.6));
+        const ob = hit(x + 2, y + 1, bw, ROW - 2, { tip: "Recording into clip " + (k + 1) + " of " + name + ". Click to end the recording" + (note ? ": the clip is cut to the bar it has reached, and plays on" : ""),
+          click: () => { if (note) recordEnd(); else audioRec(); } });
+        if (ob) rect(x + 3, y + 2, bw - 1, ROW - 4, PAPER);
+        rect(ix, iy, 5, 5, ob ? REC : PAPER);
+        text(x + bw + 7, y + ty, (CW >= 66 ? "REC" : "") + (bars ? " " + bars : ""), PAPER);
+      } else if (used) {
         const bw = Math.min(ROW + 1, 18);
         const ink = PAPER;                                // a clip is a block of its track's colour: bright while it plays, sunk while it waits
         fillr(x + 2, y + 1, CW - 5, ROW - 2, lit ? c : fade(c, over ? 0.85 : 0.68));
@@ -1165,7 +1214,17 @@ function drawSession() {
         else if (CW >= 86) for (let i = 0; i < 9; i++) rect(x + CW - 14 + (i % 3) * 3, y + ((ROW - 8) >> 1) + ((i / 3) | 0) * 3, 2, 2, fade(PAPER, 0.45));     // a clip of steps
         const cn = cnames[t] && cnames[t][k];
         text(x + bw + 7, y + ty, String(cn ? cn : CW >= 66 ? "CLIP " + (k + 1) : k + 1).slice(0, Math.floor((CW - bw - 10 - (CW >= 86 ? 14 : 0)) / 6)), ink);
-      } else { fillr(x + 2, y + 1, CW - 5, ROW - 2, over ? GREY : OFF); if (over) text(x + ((CW - 6) >> 1), y + ty, "+", INK); }      // an empty slot: a dark block
+      } else {                                          // an empty slot: a dark block. On the armed track it has a record button, as Live's has
+        fillr(x + 2, y + 1, CW - 5, ROW - 2, over ? GREY : OFF);
+        if (isSel) {
+          const bw = Math.min(ROW + 1, 18), ix = x + 2 + ((bw - 4) >> 1), iy = y + ((ROW - 5) >> 1);
+          const ob = hit(x + 2, y + 1, bw, ROW - 2, { tip: T.type === 3 ? "Record sound into this slot of " + name + ": " + REC_FROM[recFrom()].toLowerCase() + (S.state[0] > 0 ? ", from the next bar" : "")
+            : "Record a new clip here: " + name + " plays this slot and what you play is written into it, a bar longer for every bar you play. Click again to end", click: () => recordClip(t, k) });
+          if (ob) rect(x + 3, y + 2, bw - 1, ROW - 4, REC);
+          rect(ix + 1, iy, 3, 5, ob ? PAPER : REC); rect(ix, iy + 1, 5, 3, ob ? PAPER : REC);     // a round dot
+        }
+        if (over && !isSel) text(x + ((CW - 6) >> 1), y + ty, "+", INK);
+      }
       if (on && used) box(x + 2, y + 1, CW - 5, ROW - 2, INK);       // playing: a white edge
       if (me) { box(x + 1, y, CW - 3, ROW, INK); box(x + 2, y + 1, CW - 5, ROW - 2, INK); }      // the chosen clip: a white edge two dots thick
     }
@@ -2249,9 +2308,20 @@ function editorOf(t) {
   const d = devAt(t, 1), y = d && CAT.byType.get(d.type), own = y && EDITORS[y.panel];
   return own ? { ...own, name: y.name } : { w: plainW(seqPar), draw: (x, yy) => drawPlain(x, yy, 1, seqPar), name: y ? y.name : "UNKNOWN" };
 }
+// Which bar of the chosen clip the step views show (docs/M0-AUDIT.md 51). They show sixteen steps, and a clip may be
+// sixteen bars: while the clip plays they follow its playhead, until a bar is asked for by hand; choosing a clip, or
+// a click on the bar's number, follows again.
+let stepPg = 0, pgKey = -1, pgFollow = true;
+function stepPage(len, play) {
+  const pages = Math.max(1, Math.ceil(len / 16));
+  if (pgKey !== S.at) { pgKey = S.at; stepPg = 0; pgFollow = true; }
+  if (pgFollow && play >= 0 && pages > 1) stepPg = Math.floor(play / 16);
+  return (stepPg = Math.max(0, Math.min(pages - 1, stepPg)));
+}
+const padAt16 = (row, st) => (S.grid && S.grid.length > st * 32 + row ? S.grid[st * 32 + row] : st < 16 ? S.rows[row * 16 + st] : 0);      // a kit pad's note on a step of any bar
 function drawSteps(x, y0, kit) {
   const y = y0;
-  const T = tr(sel.t), c = PAL[sel.t], len = S.steps[0] | S.steps[1] << 8, play = T.clip === sel.c ? T.step : -1, CS = 13;
+  const T = tr(sel.t), c = PAL[sel.t], len = S.steps[0] | S.steps[1] << 8, play = T.clip === sel.c ? T.step : -1, CS = 13, pg = stepPage(len, play), p0 = pg * 16, pages = Math.ceil(len / 16);
   if (kit) {
     const r0 = curPad() & ~7;                           // the eight lanes the chosen pad is among
     for (let r = r0; r < r0 + 8; r++) {
@@ -2259,28 +2329,28 @@ function drawSteps(x, y0, kit) {
       const over = hit(x, ry, 52, CS - 1, { tip: name + ". Click to hear it and choose it", click: () => { lastPitch = 36 + r; trig = now; send("w_padsel", sel.t, r); send("w_pad", sel.t, 36 + r, 100); } });
       text(x, ry + 3, name, over || lastPitch === 36 + r ? c : INK);
       const LL = S.lanes ? S.lanes[r * 8] : len, lp = S.lanes && T.clip === sel.c ? S.lanes[r * 8 + 4] - 1 : play;
-      for (let s = 0; s < 16; s++) {
-        const sx = x + 54 + s * CS, on = S.rows[r * 16 + s], dead = s >= LL, play = lp;
+      for (let k = 0; k < 16; k++) {
+        const s = p0 + k, sx = x + 54 + k * CS, on = padAt16(r, s), dead = s >= LL, play = lp;
         const o2 = !dead && hit(sx, ry, CS - 1, CS - 1, { tip: name + " step " + (s + 1) + (on ? ", on" : ", off"), click: () => send("w_toggle", sel.t, sel.c, s, 36 + r) });
         if (dead) fillr(sx, ry, CS - 1, CS - 1, WELL);
-        else { fillr(sx, ry, CS - 1, CS - 1, on ? (s === play ? INK : c) : s === play ? DIM : s % 4 ? OFF : GREY); if (o2) box(sx, ry, CS - 1, CS - 1, INK); }
+        else { fillr(sx, ry, CS - 1, CS - 1, on ? (s === play ? INK : c) : s === play ? DIM : k % 4 ? OFF : GREY); if (o2) box(sx, ry, CS - 1, CS - 1, INK); }
       }
     }
-    text(x, y + 8 * CS + 6, "EACH LANE'S LENGTH AND RATE: THE CLIP TAB");
+    text(x, y + 8 * CS + 6, pages > 1 ? "BAR " + (pg + 1) + " OF " + pages + ". LANES' LENGTHS: THE CLIP TAB" : "EACH LANE'S LENGTH AND RATE: THE CLIP TAB");
     return;
   }
-  for (let s = 0; s < 16; s++) {
-    const sx = x + s * CS, o = 4 + s * 4, n = s < len ? S.steps[o] : 0, pitch = S.steps[o + 1], dead = s >= len;
+  for (let k = 0; k < 16; k++) {
+    const s = p0 + k, sx = x + k * CS, o = 4 + s * 4, n = s < len ? S.steps[o] : 0, pitch = S.steps[o + 1], dead = s >= len;
     const over = !dead && hit(sx, y, CS - 1, 60, { tip: "Step " + (s + 1) + (n ? ", " + n + (n > 1 ? " notes" : " note") + ". Click to change it" : ", empty. Click to add the last note played"),
       click: () => send("w_toggle", sel.t, sel.c, s, n ? pitch : lastPitch) });
     if (dead) { fillr(sx, y, CS - 1, 60, WELL); continue; }
-    fillr(sx, y, CS - 1, 60, s === play ? GREY : s % 4 ? WELL : fade(GREY, 0.5));       // a column a step: its note stands in it, taller for a higher one
+    fillr(sx, y, CS - 1, 60, s === play ? GREY : k % 4 ? WELL : fade(GREY, 0.5));       // a column a step: its note stands in it, taller for a higher one
     if (over) box(sx, y, CS - 1, 60, INK);
     if (n) { const h = Math.max(4, Math.min(56, (pitch - 24) * 1)); rect(sx + 2, y + 58 - h, CS - 5, h, s === play ? INK : c); }
     if (n > 1) rect(sx + 2, y + 2, CS - 5, 2, c);
-    text(sx + (s < 9 ? 3 : 0), y + 64, s + 1, s === play ? c : INK);
+    text(sx + (k < 9 ? 3 : 0), y + 64, k + 1, s === play ? c : INK);
   }
-  text(x, y + 80, "A BAR IS A NOTE: TALLER IS HIGHER.");
+  text(x, y + 80, pages > 1 ? "BAR " + (pg + 1) + " OF " + pages + ". TALLER IS HIGHER." : "A BAR IS A NOTE: TALLER IS HIGHER.");
   text(x, y + 90, "A MARK ON TOP: A CHORD.");
 }
 // the chosen clip's steps, always under the devices: click one to turn it on or off; click its tab to choose it,
@@ -2288,7 +2358,7 @@ function drawSteps(x, y0, kit) {
 let kitPads = [];
 function drawStrip() {
   const T = tr(sel.t), c = PAL[sel.t], len = S.steps[0] | S.steps[1] << 8, play = T.clip === sel.c ? T.step : -1, y = STRIPY, x0 = 62, cw = Math.max(24, Math.min(64, Math.floor((W - x0 - 2) / 16)));
-  const pads = kitPads, kit = T.type === 2, row = Math.max(0, Math.min(NPAD - 1, lastPitch - 36));
+  const pads = kitPads, kit = T.type === 2, row = Math.max(0, Math.min(NPAD - 1, lastPitch - 36)), pg = stepPage(len, play), p0 = pg * 16, pages = Math.ceil(len / 16);
   rect(0, y, W, 1, LINE);
   if (showMaster) { text(4, y + 11, "THE TWO RETURNS AND THE MASTER. SENDS A AND B COME BACK HERE. A RETURN'S SWAP BUTTON CHANGES WHAT IT HOLDS."); return; }
   if (T.type === 3) { text(4, y + 11, (W >= 640 ? "AN AUDIO TRACK. ITS CLIPS ARE SOUND: NO STEPS, NO NOTES. THE CLIP TAB SHOWS THE CHOSEN CLIP'S SOUND LARGE." : "AN AUDIO TRACK: ITS CLIPS ARE SOUND. NO STEPS, NO NOTES.").slice(0, Math.floor((W - 8) / 6)), DIM); return; }
@@ -2296,19 +2366,26 @@ function drawStrip() {
     const lost = model ? locksOf(CAT, model.tracks[sel.t], clipOf(model, sel.t, sel.c)).filter((l) => l.step === lockStep && !l.dev) : [];
     text(4, y + 5, "S" + (lockStep + 1) + " LOCK", c);
     button(4, y + 15, 52, 11, "UNLOCK", false, { tip: "Take every lock off step " + (lockStep + 1) + (lost.length ? ", the " + lost.length + " on a device that is gone too" : ""), click: () => send("w_unlock", sel.t, -1) });
+  } else if (pages > 1) {                               // a clip longer than a bar: which bar the steps are, and the way to the others
+    text(4, y + 5, "CLIP " + (sel.c + 1));
+    const go = (d) => { stepPg = Math.max(0, Math.min(pages - 1, pg + d)); pgFollow = false; }, lab = (pg + 1) + "/" + pages;
+    hbtn(4, y + 15, 11, "<", { tip: "The bar before. The steps stop following the playhead", click: () => go(-1) });
+    hbtn(45, y + 15, 11, ">", { tip: "The next bar. The steps stop following the playhead", click: () => go(1) });
+    const ov = hit(16, y + 15, 28, 11, { tip: "Bar " + (pg + 1) + " of " + pages + " is shown" + (pgFollow ? ", following the playhead. Click to stay on this bar" : ". Click to follow the playhead again"), click: () => { pgFollow = !pgFollow; } });
+    text(16 + ((28 - tw(lab)) >> 1), y + 17, lab, ov ? INK : pgFollow ? c : DIM);
   } else { text(4, y + 5, "CLIP " + (sel.c + 1)); text(4, y + 16, kit ? padLabel(row).slice(0, 9) : "STEPS"); }
   if (S.seq[sel.t] === 2) { const m = "TUMBLE PLAYS THIS CLIP'S POLYGON. ITS STEPS REST.", mx = x0 + ((16 * cw - 2 - tw(m)) >> 1); dith(x0, y + 3, 16 * cw - 2, 24, "d12"); rect(mx - 6, y + 9, tw(m) + 12, 11, PAPER); text(mx, y + 11, m); return; }
-  for (let s = 0; s < 16; s++) {
-    const sx = x0 + s * cw, o = 4 + s * 4, dead = s >= len, on = !dead && (kit ? S.rows[row * 16 + s] : S.steps[o]), locks = dead ? 0 : S.steps[o + 3], me = lockStep === s, gone = dead ? 0 : S.unres[s];
+  for (let k = 0; k < 16; k++) {
+    const s = p0 + k, sx = x0 + k * cw, o = 4 + s * 4, dead = s >= len, on = !dead && (kit ? padAt16(row, s) : S.steps[o]), locks = dead ? 0 : S.steps[o + 3], me = lockStep === s, gone = dead ? 0 : S.unres[s];
     if (dead) { dith(sx, y + 3, cw - 2, 24, "d12"); continue; }
     const over = hit(sx, y + 3, cw - 2, 16, { tip: "Step " + (s + 1) + (on ? ", on" : ", off") + ". Click to turn it " + (on ? "off" : "on"),
       click: () => send("w_toggle", sel.t, sel.c, s, kit ? 36 + row : S.steps[o] ? S.steps[o + 1] : lastPitch) });
     const goneWords = gone ? ". " + gone + (gone > 1 ? " are" : " is") + " unresolved: " + (gone > 1 ? "their" : "its") + " device is gone. Undo brings it back" : "";
     const overTab = hit(sx, y + 19, cw - 2, 8, { tip: (me ? "Step " + (s + 1) + " is chosen: knobs lock on it. Click to let go" : "Choose step " + (s + 1) + " to lock knobs on it" + (locks ? ". It has " + locks + (locks > 1 ? " locks" : " lock") : "")) + goneWords,
       click: () => { lockStep = me ? -1 : s; send("w_lockstep", sel.c, lockStep); } });
-    fillr(sx, y + 3, cw - 2, 15, on ? (s === play ? INK : c) : s === play ? DIM : s % 4 ? OFF : GREY);     // a block a step: its track's colour when on, white as the playhead passes
+    fillr(sx, y + 3, cw - 2, 15, on ? (s === play ? INK : c) : s === play ? DIM : k % 4 ? OFF : GREY);     // a block a step: its track's colour when on, white as the playhead passes
     if (me || over) box(sx, y + 3, cw - 2, 15, INK);
-    text(sx + 3, y + 7, s + 1, on || s === play ? PAPER : s % 4 ? DIM : INK);
+    text(sx + 3, y + 7, k + 1, on || s === play ? PAPER : k % 4 ? DIM : INK);
     fillr(sx, y + 20, cw - 2, 7, me ? INK : overTab ? GREY : WELL);      // under it, the tab that chooses the step for locking
     if (locks > gone) { const dx = sx + ((cw - 2) >> 1) - 2; rect(dx + 2, y + 21, 1, 5, me ? PAPER : INK); rect(dx + 1, y + 22, 3, 3, me ? PAPER : INK); rect(dx, y + 23, 5, 1, me ? PAPER : INK); }     // a lock: a white diamond
     if (gone) { rect(sx + cw - 8, y + 21, 5, 5, me ? PAPER : REC); rect(sx + cw - 6, y + 22, 1, 2, me ? c : PAPER); rect(sx + cw - 6, y + 25, 1, 1, me ? c : PAPER); }     // a warning mark: a lock that has lost its device

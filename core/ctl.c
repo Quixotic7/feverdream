@@ -2406,6 +2406,7 @@ static void pad_up(int pad)
 }
 
 /* ------------------------------------------------------------------ buttons */
+static int rec_takes(int t) { return P.t[t].type != TY_AUDIO && !c_tumbling(t); }       /* a track whose clips take notes played */
 static void press(btn *b) { b->down = 1, b->held = 0, b->used = 0, b->t = C.now; }
 
 static void track_btn(int row, int down)
@@ -2516,7 +2517,8 @@ static void on_cc(int cc, int v)
             say("Retrigger");
         } else {
             /* Note Mode: the track in hand is heard, even if its clip was stopped in Session Mode */
-            if (!Q.playing && C.mode == MODE_NOTE && Q.tr[C.trk].clip < 0 && c_clip_has(C.trk, T()->clip_sel))
+            /* .. and with record on, an empty clip too: it is about to be played into (docs/M0-AUDIT.md 51) */
+            if (!Q.playing && C.mode == MODE_NOTE && Q.tr[C.trk].clip < 0 && (c_clip_has(C.trk, T()->clip_sel) || (Q.rec && rec_takes(C.trk))))
                 cmd(FC_LAUNCH, C.trk, T()->clip_sel, 2, 0, 0, 0);
             cmd(FC_PLAY, -1, -1, !Q.playing, 0, 0, 0);
             say(Q.playing ? "Playing" : "Stopped");
@@ -2525,7 +2527,13 @@ static void on_cc(int cc, int v)
     case CC_REC:
         if (down) {
             cmd(FC_RECORD, -1, -1, !Q.rec, 0, 0, 0);
-            say(Q.rec ? "Record on" : "Record off");
+            /* Record on while the clock runs and the track in hand plays nothing: its chosen clip starts at the bar, to
+             * be played into. Before this there was no way to record into an empty clip (docs/M0-AUDIT.md 51) */
+            if (Q.rec && Q.playing && C.mode == MODE_NOTE && Q.tr[C.trk].clip < 0 && Q.tr[C.trk].queued < 0 && rec_takes(C.trk)) {
+                cmd(FC_LAUNCH, C.trk, T()->clip_sel, 0, 0, 0, 0);
+                say("Record on. Clip %d from the next bar", T()->clip_sel + 1);
+            } else
+                say(Q.rec ? "Record on" : "Record off");
         }
         break;
     case CC_UNDO:

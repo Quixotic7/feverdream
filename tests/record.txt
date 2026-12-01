@@ -1,0 +1,53 @@
+# Recording into an empty clip on the unit (docs/M0-AUDIT.md 51). Before this, Play started the chosen clip only if it
+# held something and Record started nothing, so notes played over an empty clip were written nowhere.
+speech 1
+tap 40                  # track 4, a sampler: its clips are empty
+expect trk=4
+expect nn=0
+tap 86                  # Record on, the clock stopped
+said Record on
+expect rec=1
+tap 85                  # Play: the chosen clip starts though it is empty, to be played into
+expect play=1
+expect pclip=0
+wait 300
+pad 1 100               # a note played
+wait 120
+pad 1 0
+wait 200
+expect nn=1             # .. is in the clip
+tap 86
+said Record off
+tap 85
+expect play=0
+tap 41                  # track 3, with clips of its own
+tap 50                  # Session Mode: an empty slot of track 3 chosen, which stops the track
+pad 3 100
+pad 3 0
+tap 50
+expect trk=3
+expect nn=0
+expect pclip=-1
+tap 85                  # the clock runs, and track 3 plays nothing
+expect play=1
+expect pclip=-1
+tap 86                  # Record on: its chosen clip starts at the bar
+said Record on. Clip 4 from the next bar
+wait 2100
+expect pclip=3
+pad 1 100
+wait 120
+pad 1 0
+wait 200
+expect nn=1
+tap 86
+tap 85
+tap 43                  # track 1 with nothing recording: Play starts no empty clip
+tap 50
+pad 1 100
+pad 1 0
+tap 50
+expect nn=0
+tap 85
+expect pclip=-1
+tap 85

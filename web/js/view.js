@@ -33,6 +33,10 @@ export function derive(model, t, c, lanePlay) {
     for (let s = 0; s < 16 && s < n; s++)
       for (const nt of by[s]) { const r = nt[2] - 36; if (r >= 0 && r < 32 && !rows[r * 16 + s]) rows[r * 16 + s] = nt[3]; }
 
+  const grid = new Uint8Array(tr.type === 2 ? n * 32 : 0);      // .. and every page of them: step by pad (docs/M0-AUDIT.md 51)
+  for (let s = 0; s < n && tr.type === 2; s++)
+    for (const nt of by[s]) { const r = nt[2] - 36; if (r >= 0 && r < 32 && !grid[s * 32 + r]) grid[s * 32 + r] = nt[3]; }
+
   const nn = q.notes.length, roll = new Uint8Array(4 + nn * 4);     // every note: step, pitch, velocity, length in steps
   roll[0] = len & 255; roll[1] = len >> 8; roll[2] = nn & 255; roll[3] = nn >> 8;
   q.notes.forEach((nt, i) => { const o = 4 + i * 4, l = Math.floor((nt[4] + 23) / 24); roll[o] = nt[0]; roll[o + 1] = nt[2]; roll[o + 2] = nt[3]; roll[o + 3] = l < 1 ? 1 : l > 255 ? 255 : l; });
@@ -71,7 +75,7 @@ export function derive(model, t, c, lanePlay) {
   for (let i = 0; i < 8; i++) cnames += model.scenes[i] + "|";
   cnames += "\n";
 
-  return { steps, unres, rows, roll, trigs, fns, lanes, arr, cnames, names: model.tracks.map((k) => k.name + "\n").join(""), at: t * 16 + c };
+  return { steps, unres, rows, grid, roll, trigs, fns, lanes, arr, cnames, names: model.tracks.map((k) => k.name + "\n").join(""), at: t * 16 + c };
 }
 
 // The numbers the page reads the transport and the tracks from. What moves (the clock, playheads, meters) is the

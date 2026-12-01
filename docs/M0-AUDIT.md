@@ -3468,3 +3468,43 @@ and Minus to go between the banks, and a layout on the Move in which both halves
 - `make check`: 384 ok, the recordings unchanged.
 - **Not checked: on the unit; a sound file of the page's own moved between pads and the page reloaded; a kit
   saved with pads in bank 2 and loaded again from the page's library; by the owner's hand and eye.**
+
+## 51. A clip recorded where there was none; the step views page (1 December 2026)
+
+The owner found no way to record a clip, and pointed at Live: an armed track's empty slots carry a record
+button, and a click on one records a new clip there.
+
+**What was there.** The record button wrote played notes into the chosen track's *playing* clip, and on an
+audio track recorded sound into the chosen clip. An empty slot could not be made to play, so nothing could be
+recorded into one. On the Move it was the same: Play started the chosen clip only if it held something.
+
+**What was built**
+
+- **The page.** The armed track is the chosen one, as before. Its empty slots carry a round record button.
+  On an audio track it begins the recording of sound the record button begins, into that slot. On any other
+  it launches the empty clip and switches record on (`recordClip`, `web/js/main.js`): what is played is
+  written into it, and the clip grows a bar at a time while the recording goes on, one bar always ready ahead
+  of the playhead, to sixteen bars. The slot is red and pulses, with the bars so far. Its button, the record
+  button, the clock stopping or another clip of the track starting ends it: the clip is cut to the bar it had
+  reached and plays on. Under TUMBLE, which has no steps, it says so and records nothing.
+- **No new command.** The page sends `CLIP_LEN`, `LAUNCH` and `RECORD`, and watches the playhead it is sent.
+  The tradeoff: the growing is the page's, so a page that is not being sent the playhead in time (a hidden
+  tab) lets the clip loop at the length it has, and the Move's own controls do not grow a clip.
+- **The Move.** With record on, Play starts the chosen clip though it is empty; and Record switched on while
+  the clock runs and the track in hand plays nothing starts its chosen clip at the next bar, and says so. The
+  clip keeps its length there.
+- **The step views page.** The LANES and STEP panels and the step strip showed a clip's first sixteen steps
+  only, so most of a recorded clip was out of sight (the owner's report: a kit's recording "not seen" under
+  LANES. One bar recorded did show; the bars after it did not, under either sequencer). They show one bar of
+  the clip now, follow the playhead while the clip plays, and the strip has the bar's number with a way to the
+  others; a bar asked for by hand stays until the number is clicked or another clip is chosen.
+
+**Checked on the desk**
+
+- `tests/record.txt`, 17 expectations in the simulator: record then Play into an empty clip and a note played
+  is in it; record switched on while the clock runs starts the chosen clip at the bar; with record off, Play
+  starts no empty clip.
+- **In a browser, a page of my own, silent**: a new clip recorded on the sampler track (4 bars, 13 notes, cut
+  to the bar reached, playing on) and on the kit under LANES (3 bars, the panel and the strip on bar 3 of 3).
+- **Not checked: an audio track's slot button with a real input (it calls what the record button calls); on
+  the unit; a recording ended by the clock stopping or by another clip; by the owner's hand.**
