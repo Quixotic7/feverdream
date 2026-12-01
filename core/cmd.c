@@ -1079,7 +1079,7 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         for (i = 0; i < n; i++)
             wrote += ev[i].tick < (int64_t)bars * FD_BAR;
         if (!wrote)
-            return refuse(r, "Its sequencer plays nothing of this clip in that time: there is nothing to bake");
+            return refuse(r, "Its sequencer plays nothing of this clip: nothing to bake");
         if (!g_name)
             g_name = "BAKE";
         if (was == SQ_TUMBLE) {                         /* the steps are what plays from now on (as FC_SEQ_TYPE) */

@@ -3712,3 +3712,61 @@ by `TOM` (three); a sample, a drum synth and a synth's sound each chosen and dra
 length (0.35 s, 1.22 s, 0.50 s); the PREVIEW switch's words both ways. `make web-test`, `make host-test`:
 passing. **Not checked: any preview by ear (every one was played at a master of nothing); a thing dragged
 from the new list to a track or a pad; the browser dragged wider; a person's presets and kits in their kinds.**
+
+## 58. The Move's own samples and the User Library, in the page's browser (1 December 2026)
+
+The second part of what section 57 left: the owner's "there are a lot of samples that already come with the
+Move as well as a User Library of samples. I'd like to be able to browse all these."
+
+**What is on the unit** (looked at, read only, 1 December): the factory library `/data/CoreLibrary/Samples`
+holds 1,022 WAV and 369 AIFF files in Chords, Drums, FX, Loops, Notes, Stabs, Texture and Vocals; the User
+Library `/data/UserData/UserLibrary/Samples` holds 51 WAV files in three folders. No FLAC on this unit, so no
+decoder from outside was needed: RemoteFM1's notes speak of FLAC in the factory library, which a later
+firmware may bring.
+
+**What was built**
+
+- **The engine reads AIFF** (`load_aiff`, `core/dsp.c`): PCM of 8 to 32 bits, AIFF-C with no compression, with
+  its bytes the other way round (`sowt`) or as 32-bit float; any channels folded to one, a minute at most, as
+  a WAV is.
+- **A host lists its two libraries and hands their files out, read only** (`core/sounds.c`, `plat/net/`):
+  `GET /lib/P/folders` is a folder's listing (its folders, and the sound files the engine reads, by name);
+  `GET /libfile/P/folders/name` is a file itself. P is 0 for the person's own samples and 1 for the Move's.
+  Elsewhere than the Move the two folders are named by `FD_SAMPLES` and `FD_CORELIB`, or there are none. A
+  path asked for is taken apart: a part that is hidden, `.` or `..` is refused, and what the whole comes to on
+  the disk must lie inside the library. Nothing is written.
+- **The page's SAMPLES** has places where the engine's host has libraries: STARTER, MY SAMPLES, MOVE LIBRARY.
+  A library is walked folder by folder, with the way back at the top and the folder's path above the list;
+  the find box narrows the folder shown. A file chosen is fetched and drawn in the player (the page reads WAV
+  and AIFF itself: a browser does not read AIFF everywhere), and heard if PREVIEW is on. Loaded, by a
+  double-click or a drag, it goes onto the chosen pad, a sampler, or an audio track's chosen clip **by its
+  path on the host**: the project points at the file where it is, as its rule for a sound says.
+- **A fault found on the way**: the host kept only 64 letters of a name sent beside a command, so a file's
+  path longer than that never arrived. It keeps 200; a pad keeps 159.
+
+**Tradeoffs taken**
+
+- **The port has no password** (a known limit), and now anyone on the local network who finds it can list
+  and fetch the sounds of these two folders. Only sounds, only those folders, only reading.
+- **A path of 160 letters or more cannot be kept by a project**: the page says so and does not load it.
+- **The find box looks in the folder shown**, not below it: a library is not indexed.
+- **A file is heard on this computer**, fetched whole (its first thirty seconds are drawn and played).
+- **The Move's own browser still lists WAV files only**, flat: its turn is next (RemoteFM1's browser).
+
+**Checked on the desk**
+
+- `make sounds-test`, four new checks against the desk host with two libraries made for it: a folder's
+  listing; nine askings for what must not be given (above a library, encoded dots, a hidden file, a file
+  that is not a sound, a third place) each refused; a file handed out whole; five files loaded onto pads by
+  path (an AIFF, a 24-bit AIFF of two channels, a `sowt` AIFF-C, a WAV, and a text file named `.aif`, which
+  is named missing).
+- **In a browser, a page of my own on the desk host**: the three places; the Move's library walked to
+  `Drums/Kick`, its AIFF drawn in the player and loaded onto the kit's chosen pad (the rack, the lanes and
+  the pad's device took its name and its wave); a 24-bit WAV of two channels and one at 48,000 a second drawn
+  with the right lengths.
+- `make check`: 399 ok, the recordings unchanged. The Move's package builds.
+- **A slip of mine while checking**: the page asked to be silent (`?vol=0`) was controlling the desk host,
+  whose own level was up, and a preview followed that level: three short previews may have sounded from this
+  computer. A preview obeys `?vol` now, whatever engine the page controls.
+- **Not checked: on the Move, with its real libraries (it has not been installed there); a library file
+  dragged to a track; a file into an audio clip; names with letters outside ASCII.**

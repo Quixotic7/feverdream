@@ -87,6 +87,7 @@ export const CALLS = {
   w_clipname: ["CLIP_NAME", (t, c, name) => F(t, c, 0, 0, 0, 0, { blob: ascii(name, 11) })],
   w_clipcopy: ["CLIP_COPY", (t0, c0, t1, c1) => F(t0, c0, t1, c1)],
   w_lane: ["LANE_SET", (t, c, lane, field, v) => F(t, c, lane, field, v)],
+  w_padfile: ["PAD_FILE", (t, pad, path) => F(t, -1, pad, 0, 0, 0, { blob: new TextEncoder().encode(path) })],     // a file on the engine's own host, by its path there
   w_noteput: ["NOTE_PUT", (t, c, step, pitch, vel, len) => F(t, c, step, pitch, vel, len)],      // len in parts of a step, 24 a step; 0: the track's own
   w_noteedit: ["NOTE_EDIT", (t, c, step, pitch, which, v) => F(t, c, step, pitch, which, v)],     // which: 0 velocity, 1 length in parts, 2 pitch, 3 offset, 4 start in parts
   w_notemove: ["NOTE_MOVE", (t, c, step, pitch, pos, to) => F(t, c, step, pitch, pos, to)],      // pos in parts of a step from the clip's start; to: its pitch

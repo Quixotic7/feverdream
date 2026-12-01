@@ -662,6 +662,10 @@ int st_from_text(fd_project *p, const char *s, size_t n);   /* 0: it was not a p
 int st_lost(void);                                      /* devices of kinds unknown here that the last read could not keep */
 int st_notes(void);                                     /* about the last read. 4: it had a third return, whose sends became a chorus on each track; 8: and not all of them could be kept */
 int st_list_samples(char names[][160], int max);
+/* sounds.c, on a host with files: the two sample libraries (docs/M0-AUDIT.md 58), read only */
+int so_lib_sound(const char *name);
+int so_lib_path(int place, const char *rel, char *out, int cap);
+char *so_lib_list(int place, const char *rel);
 char *st_preset_text(const fd_project *p, int t, int place, int pad, const char *name, size_t *n);   /* one device as a preset's text, from malloc; place under 0: the instrument */
 char *st_kit_text(const fd_project *p, int t, const char *name, size_t *n);
 /* the person's own presets and kits on this host's disk (core/store.c): sub is a folder under the data folder */

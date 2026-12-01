@@ -164,7 +164,7 @@ static const char *header(const char *req, const char *name)
 static void http(int i)
 {
     conn *c = &C[i];
-    char *req = (char *)c->in, *end, path[256], full[800];
+    char *req = (char *)c->in, *end, path[1024], full[1600];
     const char *key, *up;
     if (c->nin < 4 || !(end = memmem(c->in, c->nin, "\r\n\r\n", 4))) {
         if (c->nin > HDR_MAX)
@@ -172,7 +172,7 @@ static void http(int i)
         return;
     }
     end[2] = 0;                                         /* the header block as one string */
-    if (sscanf(req, "GET %255s", path) != 1) {
+    if (sscanf(req, "GET %1023s", path) != 1) {
         reply(c, "405 Method Not Allowed", "text/plain", "GET only\n", 9);
         return;
     }
@@ -212,7 +212,16 @@ static void http(int i)
         reply(c, "400 Bad Request", "text/plain", "no\n", 3);
         return;
     }
-    if (!strncmp(path, "/sound/", 7)) {                 /* not of the folder served: a file the host itself names */
+    if (!strncmp(path, "/lib/", 5)) {                   /* a listing the host makes up */
+        char *body = g_cb.made ? g_cb.made(path) : 0;
+        if (body)
+            reply(c, "200 OK", "application/json", body, strlen(body));
+        else
+            reply(c, "404 Not Found", "text/plain", "not here\n", 9);
+        free(body);
+        return;
+    }
+    if (!strncmp(path, "/sound/", 7) || !strncmp(path, "/libfile/", 9)) {      /* not of the folder served: a file the host itself names */
         if (!g_cb.file || !g_cb.file(path, full, sizeof full)) {
             reply(c, "404 Not Found", "text/plain", "not here\n", 9);
             return;

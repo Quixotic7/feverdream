@@ -18,6 +18,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -200,4 +201,129 @@ int fd_host_clean(char (*names)[64], int n)
     }
     closedir(d);
     return gone;
+}
+
+/* ------------------------------------------------------------------ the sample libraries a host has
+ * (docs/M0-AUDIT.md 58). Two places, each a folder of folders and sound files, read only: 0 the person's own (on the
+ * Move its User Library's Samples), 1 the Move's factory sounds. A host elsewhere names them by FD_SAMPLES and
+ * FD_CORELIB, or has none. A page is given listings and the files themselves, for hearing one before it is loaded;
+ * nothing here writes, and nothing outside the two folders is ever named: a path asked for is taken apart, its parts
+ * checked, and what it comes to on the disk must lie inside the place. */
+static const char *lib_root(int place)
+{
+    static char root[2][400];
+    static int got;
+    if (!got) {
+        const char *a = getenv("FD_SAMPLES"), *b = getenv("FD_CORELIB");
+        char *r;
+        got = 1;
+        if ((r = realpath(a && a[0] ? a : "/data/UserData/UserLibrary/Samples", 0)))
+            snprintf(root[0], sizeof root[0], "%s", r), free(r);
+        if ((r = realpath(b && b[0] ? b : "/data/CoreLibrary/Samples", 0)))
+            snprintf(root[1], sizeof root[1], "%s", r), free(r);
+    }
+    return place >= 0 && place < 2 && root[place][0] ? root[place] : 0;
+}
+int so_lib_sound(const char *name)                      /* by its name, a sound file this engine reads */
+{
+    const char *dot = strrchr(name, '.');
+    return dot && (!strcasecmp(dot, ".wav") || !strcasecmp(dot, ".aif") || !strcasecmp(dot, ".aiff") || !strcasecmp(dot, ".aifc"));
+}
+/* rel: folders and a name with '/' between, "" the place itself. 1: out is that path, and it lies inside the place */
+int so_lib_path(int place, const char *rel, char *out, int cap)
+{
+    const char *root = lib_root(place), *p = rel ? rel : "";
+    char full[1300], *real;
+    size_t rn;
+    int ok;
+    if (!root || strlen(p) > 800 || p[0] == '/')
+        return 0;
+    while (*p) {                                        /* each part: not hidden, not "." or "..", nothing but a name */
+        const size_t n = strcspn(p, "/");
+        size_t k;
+        if (n == 0 || p[0] == '.' || n > 255)
+            return 0;
+        for (k = 0; k < n; k++)
+            if ((unsigned char)p[k] < 32 || p[k] == '\\')
+                return 0;
+        p += n;
+        if (*p == '/')
+            p++;
+    }
+    snprintf(full, sizeof full, "%s%s%s", root, rel && rel[0] ? "/" : "", rel ? rel : "");
+    if (!(real = realpath(full, 0)))
+        return 0;
+    rn = strlen(root);
+    ok = !strncmp(real, root, rn) && (real[rn] == 0 || real[rn] == '/') && (int)strlen(real) < cap;
+    if (ok)
+        snprintf(out, (size_t)cap, "%s", real);
+    free(real);
+    return ok;
+}
+static int lib_cmp(const void *a, const void *b) { return strcasecmp(*(char *const *)a, *(char *const *)b); }
+static void lib_json(char **o, size_t *n, size_t *cap, const char *s, int quote)
+{
+    const size_t need = strlen(s) * 6 + 4;
+    if (*n + need > *cap) {
+        char *g = realloc(*o, *cap = (*n + need) * 2);
+        if (!g)
+            return;
+        *o = g;
+    }
+    if (!quote) {
+        *n += (size_t)sprintf(*o + *n, "%s", s);
+        return;
+    }
+    (*o)[(*n)++] = '"';
+    for (; *s; s++) {
+        const unsigned char ch = (unsigned char)*s;
+        if (ch == '"' || ch == '\\') (*o)[(*n)++] = '\\', (*o)[(*n)++] = (char)ch;
+        else if (ch < 32) *n += (size_t)sprintf(*o + *n, "\\u%04x", ch);
+        else (*o)[(*n)++] = (char)ch;
+    }
+    (*o)[(*n)++] = '"', (*o)[*n] = 0;
+}
+/* a folder of a place as a line of JSON: {"place","path","dir":the folder on this host,"dirs":[names],"files":[names]}:
+ * folders that are not hidden, and the sound files this engine reads; each by name, A to Z. malloc'd; 0: no such */
+char *so_lib_list(int place, const char *rel)
+{
+    char dir[1300], *names[2][1000], *o;
+    size_t n = 0, cap = 4096;
+    int cnt[2] = { 0, 0 }, k, i;
+    struct dirent *e;
+    DIR *d;
+    if (!so_lib_path(place, rel, dir, (int)sizeof dir) || !(d = opendir(dir)))
+        return 0;
+    while ((e = readdir(d))) {
+        char p[1600];
+        struct stat st;
+        if (e->d_name[0] == '.' || strlen(e->d_name) > 255)
+            continue;
+        snprintf(p, sizeof p, "%s/%s", dir, e->d_name);
+        if (stat(p, &st) != 0)
+            continue;
+        k = S_ISDIR(st.st_mode) ? 0 : S_ISREG(st.st_mode) && so_lib_sound(e->d_name) ? 1 : -1;
+        if (k >= 0 && cnt[k] < 1000)
+            names[k][cnt[k]++] = strdup(e->d_name);
+    }
+    closedir(d);
+    if (!(o = malloc(cap)))
+        return 0;
+    n = (size_t)sprintf(o, "{\"place\":%d,\"path\":", place);
+    lib_json(&o, &n, &cap, rel ? rel : "", 1);
+    lib_json(&o, &n, &cap, ",\"dir\":", 0);
+    lib_json(&o, &n, &cap, dir, 1);
+    for (k = 0; k < 2; k++) {
+        qsort(names[k], (size_t)cnt[k], sizeof names[k][0], lib_cmp);
+        lib_json(&o, &n, &cap, k ? ",\"files\":[" : ",\"dirs\":[", 0);
+        for (i = 0; i < cnt[k]; i++) {
+            if (i)
+                lib_json(&o, &n, &cap, ",", 0);
+            lib_json(&o, &n, &cap, names[k][i], 1);
+            free(names[k][i]);
+        }
+        lib_json(&o, &n, &cap, "]", 0);
+    }
+    lib_json(&o, &n, &cap, "}", 0);
+    return o;
 }

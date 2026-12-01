@@ -1121,7 +1121,87 @@ void d_sample_builtin(int t, int slot, int which)
 
 static uint32_t rd32(const uint8_t *p) { return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
 
-/* a WAV file: PCM 8, 16, 24 or 32 bits or 32-bit float, any channels, folded to one. At most a minute is kept */
+/* An AIFF file, as the Move's own library has beside its WAVs (docs/M0-AUDIT.md 58): PCM 8 to 32 bits, most
+ * significant byte first; AIFF-C with no compression, or "sowt" (16 bits, least significant first), or 32-bit float.
+ * f stands just past the twelve bytes of its head. 1: s holds it, folded to one channel, at most a minute */
+static uint32_t be32(const uint8_t *p) { return (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | (uint32_t)p[3]; }
+static int load_aiff(FILE *f, int aifc, sample_t *s)
+{
+    uint8_t ck[8], comm[26];
+    long ssnd = -1, i;
+    uint32_t ssnd_n = 0;
+    int ch = 0, bits = 0, have = 0, little = 0, isfloat = 0, bps, c;
+    double rate = 0;
+    long frames = 0;
+    uint8_t *raw;
+    while (fread(ck, 1, 8, f) == 8) {
+        const uint32_t sz = be32(ck + 4);
+        if (!memcmp(ck, "COMM", 4)) {
+            const size_t n = sz < sizeof comm ? sz : sizeof comm;
+            uint64_t mant = 0;
+            int e, k;
+            if (n < 18 || fread(comm, 1, n, f) != n)
+                return 0;
+            ch = comm[0] << 8 | comm[1], frames = (long)be32(comm + 2), bits = comm[6] << 8 | comm[7];
+            e = ((comm[8] & 0x7F) << 8 | comm[9]) - 16383 - 63;       /* the rate: a ten-byte number of its own kind */
+            for (k = 0; k < 8; k++)
+                mant = mant << 8 | comm[10 + k];
+            rate = ldexp((double)mant, e);
+            if (aifc && n >= 22) {
+                little = !memcmp(comm + 18, "sowt", 4);
+                isfloat = !memcmp(comm + 18, "fl32", 4) || !memcmp(comm + 18, "FL32", 4);
+                if (!little && !isfloat && memcmp(comm + 18, "NONE", 4) && memcmp(comm + 18, "twos", 4))
+                    return 0;                           /* packed some way this does not read */
+            }
+            fseek(f, (long)(sz - n) + (long)(sz & 1), SEEK_CUR);
+            have = 1;
+        } else if (!memcmp(ck, "SSND", 4)) {
+            uint8_t off[8];
+            if (sz < 8 || fread(off, 1, 8, f) != 8)
+                return 0;
+            ssnd = ftell(f) + (long)be32(off), ssnd_n = sz - 8 - be32(off);
+            fseek(f, (long)(sz - 8) + (long)(sz & 1), SEEK_CUR);
+        } else
+            fseek(f, (long)sz + (long)(sz & 1), SEEK_CUR);
+        if (have && ssnd >= 0)
+            break;
+    }
+    bps = (bits + 7) / 8;
+    if (!have || ssnd < 0 || ch < 1 || ch > 8 || bps < 1 || bps > 4 || rate < 1000 || rate > 400000 || (isfloat && bps != 4))
+        return 0;
+    if (frames > (long)(ssnd_n / (uint32_t)(ch * bps)))
+        frames = (long)(ssnd_n / (uint32_t)(ch * bps));
+    if (frames > (long)rate * 60)
+        frames = (long)rate * 60;
+    if (frames < 2 || fseek(f, ssnd, SEEK_SET) != 0)
+        return 0;
+    raw = malloc((size_t)frames * (size_t)(ch * bps));
+    s->d = calloc((size_t)frames + 4, sizeof(float));
+    if (!raw || !s->d) {
+        free(raw), free(s->d), s->d = 0;
+        return 0;
+    }
+    frames = (long)fread(raw, (size_t)(ch * bps), (size_t)frames, f);
+    for (i = 0; i < frames; i++) {
+        float x = 0;
+        for (c = 0; c < ch; c++) {
+            const uint8_t *q = raw + (i * ch + c) * bps;
+            uint8_t b[4] = { 0, 0, 0, 0 };
+            int k;
+            for (k = 0; k < bps; k++)                   /* into the most significant bytes, most significant first */
+                b[k] = little ? q[bps - 1 - k] : q[k];
+            if (isfloat) { const uint32_t u = be32(b); float fv; memcpy(&fv, &u, 4); x += fv; }
+            else x += (float)(int32_t)be32(b) / 2147483648.0f;
+        }
+        s->d[i] = x / (float)ch;
+    }
+    free(raw);
+    s->n = (int)frames, s->rate = (float)rate, s->own = 1;
+    return frames >= 2;
+}
+
+/* a WAV file: PCM 8, 16, 24 or 32 bits or 32-bit float, any channels, folded to one. At most a minute is kept. Or
+ * an AIFF file (above) */
 int d_sample_load(int t, int slot, const char *path)
 {
     FILE *f;
@@ -1137,11 +1217,20 @@ int d_sample_load(int t, int slot, const char *path)
     memset(&s, 0, sizeof s);
     if (!fd_host_file(path, file, sizeof file) || !(f = fopen(file, "rb")))      /* the file its reference means, if this host has one */
         return 0;
-    if (fread(h, 1, 12, f) != 12 || memcmp(h, "RIFF", 4) || memcmp(h + 8, "WAVE", 4)) {
+    if (fread(h, 1, 12, f) != 12) {
         fclose(f);
         return 0;
     }
-    while (fread(ck, 1, 8, f) == 8) {
+    if (!memcmp(h, "FORM", 4) && (!memcmp(h + 8, "AIFF", 4) || !memcmp(h + 8, "AIFC", 4))) {
+        if (!load_aiff(f, h[11] == 'C', &s))
+            free(s.d), s.d = 0;
+        memset(h, 0, sizeof h);                         /* (the loop below is the WAV's: it finds nothing more here) */
+        fseek(f, 0, SEEK_END);
+    } else if (memcmp(h, "RIFF", 4) || memcmp(h + 8, "WAVE", 4)) {
+        fclose(f);
+        return 0;
+    }
+    while (!s.d && fread(ck, 1, 8, f) == 8) {
         const uint32_t sz = rd32(ck + 4);
         if (!memcmp(ck, "fmt ", 4)) {
             const size_t n = sz < sizeof fmt ? sz : sizeof fmt;

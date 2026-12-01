@@ -86,9 +86,30 @@ rmSync(DIR, { recursive: true, force: true });
 mkdirSync(EXT, { recursive: true });
 writeFileSync(join(EXT, "Outside Kick.wav"), wavFloat(LOW));     // a sound that lives somewhere else: the project is to point at it
 const folder = join(DIR, "project");
+// two sample libraries for the host to list (docs/M0-AUDIT.md 58): a person's own, and one laid out as the Move's is
+const LIBM = join(DIR, "mine"), LIBC = join(DIR, "corelib");
+function aiff(a, { bits = 16, ch = 1, sowt = false } = {}) {       // an AIFF file of those samples
+  const bps = bits / 8, data = Buffer.alloc(a.length * ch * bps);
+  for (let i = 0; i < a.length; i++) for (let c = 0; c < ch; c++) {
+    const o = (i * ch + c) * bps, v = Math.round(a[i] * (bits === 16 ? 32767 : 8388607));
+    if (bits === 16) { if (sowt) data.writeInt16LE(v, o); else data.writeInt16BE(v, o); } else data.writeIntBE(v, o, 3);
+  }
+  const comm = Buffer.alloc(sowt ? 24 : 18);
+  comm.writeInt16BE(ch, 0); comm.writeUInt32BE(a.length, 2); comm.writeInt16BE(bits, 6);
+  comm.writeUInt16BE(16383 + 15, 8); comm.writeUInt32BE(44100 * 65536, 10); comm.writeUInt32BE(0, 14);     // 44100, as the ten-byte number AIFF keeps
+  if (sowt) comm.write("sowt", 18, "latin1");
+  const h4 = (id, n) => { const b = Buffer.alloc(8); b.write(id, 0, "latin1"); b.writeUInt32BE(n, 4); return b; };
+  const body = Buffer.concat([Buffer.from(sowt ? "AIFC" : "AIFF", "latin1"), h4("COMM", comm.length), comm, h4("SSND", data.length + 8), Buffer.alloc(8), data]);
+  return Buffer.concat([h4("FORM", body.length), body]);
+}
+mkdirSync(join(LIBM, "My Kicks"), { recursive: true }); mkdirSync(join(LIBC, "Drums", "Kick"), { recursive: true }); mkdirSync(join(LIBC, "Loops"), { recursive: true });
+writeFileSync(join(LIBM, "My Kicks", "Kick (dry).wav"), wavFloat(LOW)); writeFileSync(join(LIBM, "Loose.wav"), wavFloat(TONE)); writeFileSync(join(LIBM, ".hidden.wav"), wavFloat(TONE));
+writeFileSync(join(LIBC, "Drums", "Kick", "Kick 808.aif"), aiff(LOW)); writeFileSync(join(LIBC, "Drums", "Kick", "Wide 24.aif"), aiff(TONE, { bits: 24, ch: 2 }));
+writeFileSync(join(LIBC, "Loops", "Loop.aifc"), aiff(TONE, { sowt: true })); writeFileSync(join(LIBC, "Loops", "Not A Sound.aif"), "words, not sound"); writeFileSync(join(LIBC, "Drums", "notes.txt"), "x");
+writeFileSync(join(DIR, "secret.txt"), "outside both libraries");
 let host = null;
 async function start() {
-  host = spawn(join(web, "../build/tools/fd-host"), ["--port", String(PORT), "--www", web, "--seconds", "60", "--data", folder], { stdio: ["ignore", "pipe", "inherit"] });
+  host = spawn(join(web, "../build/tools/fd-host"), ["--port", String(PORT), "--www", web, "--seconds", "60", "--data", folder], { stdio: ["ignore", "pipe", "inherit"], env: { ...process.env, FD_SAMPLES: LIBM, FD_CORELIB: LIBC } });
   for (let i = 0; i < 100; i++) { try { if ((await fetch(base + "/engine")).ok) return; } catch {} await sleep(50); }
   throw new Error("the desk host did not start");
 }
@@ -180,6 +201,28 @@ try {
   const cleaned = await until(() => stored().length === 1, 4000);
   ok("a stored sound nothing names stays until the project is cleaned, then goes; one that is named stays; one only pointed at is never touched",
     two === 2 && kept === 2 && cleaned && stored()[0] === want && existsSync(ext) && C.refused.length === 0, "sounds/ held " + two + ", then " + kept + " with one unused, then " + stored().length + " after cleaning; the file elsewhere is " + (existsSync(ext) ? "still there" : "GONE"));
+  // ---- the host's two sample libraries (docs/M0-AUDIT.md 58): listed, handed out to be heard, and loaded by path
+  {
+    const get = async (u) => { const r = await fetch(base + u); return { code: r.status, body: r.ok ? await r.arrayBuffer() : null }; }, json = (g) => JSON.parse(utf8.decode(g.body));
+    const mine = json(await get("/lib/0")), kick = json(await get("/lib/1/Drums/Kick")), drums = json(await get("/lib/1/Drums")), sub = json(await get("/lib/0/My%20Kicks"));
+    ok("a library's folder is listed: its folders and the sound files in it by name, nothing hidden and nothing that is not a sound",
+      mine.dirs.join() === "My Kicks" && mine.files.join() === "Loose.wav" && sub.files.join() === "Kick (dry).wav" && drums.dirs.join() === "Kick" && drums.files.length === 0 && kick.files.join() === "Kick 808.aif,Wide 24.aif",
+      "mine: " + JSON.stringify([mine.dirs, mine.files]) + "; the Move's Drums/Kick: " + kick.files.join(", "));
+    const out = [];
+    for (const u of ["/lib/2", "/lib/0/..", "/lib/0/%2e%2e", "/lib/0/..%2Fsecret.txt", "/lib/1/Drums/%2e%2e/%2e%2e", "/libfile/0/%2e%2e/secret.txt", "/libfile/1/Drums/notes.txt", "/libfile/0/.hidden.wav", "/lib/0/%00"]) out.push((await get(u)).code);
+    ok("nothing outside a library, nothing hidden and nothing that is not a sound is listed or handed out", out.every((c) => c === 404 || c === 400), "answers: " + out.join(" "));
+    const file = await get("/libfile/1/Drums/Kick/Kick%20808.aif");
+    ok("a sound file of a library is handed out whole, to be heard before it is loaded", file.code === 200 && file.body.byteLength === aiff(LOW).length, file.body ? file.body.byteLength + " bytes" : "none");
+    // loaded onto pads by their paths on the host: the project points at them, and the engine reads AIFF as it reads WAV
+    const paths = [kick.dir + "/Kick 808.aif", kick.dir + "/Wide 24.aif", join(LIBC, "Loops", "Loop.aifc"), sub.dir + "/Kick (dry).wav", join(LIBC, "Loops", "Not A Sound.aif")];
+    paths.forEach((p, i) => C.send("w_padfile", 0, 10 + i, p));
+    const there = await until(() => paths.every((p, i) => C.pad(0, 10 + i).endsWith(p.slice(p.lastIndexOf("/")))), 6000);
+    await sleep(600);
+    const miss = C.miss(0) >> 10 & 31, frames = [];
+    for (let i = 0; i < 5; i++) { const r = await fetch(base + "/sound/0/" + (10 + i)); frames.push(r.status); }
+    ok("a library's sounds load onto pads by their paths: an AIFF, a 24-bit AIFF of two channels, an AIFF-C the other way round and a WAV; a file that only says it is one is named missing",
+      there && miss === 16 && C.refused.length === 0, "the pads' paths set: " + there + "; missing among the five: bits " + miss.toString(2).padStart(5, "0") + " (the last is the one that is not a sound)");
+  }
   const about = await (await fetch(base + "/engine")).json();
   ok("no thread but the audio thread took the engine's lock through all of that", about.faults === 0, about.faults + " faults");
   C.close();

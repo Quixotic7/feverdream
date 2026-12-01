@@ -219,7 +219,7 @@ const QUIET = new Set(["w_play", "w_pad", "w_padsel", "w_launch", "w_scene", "w_
 // Where the engine is. A page served by an engine's own host (the Move, or a headless one on a desk) controls that
 // engine over a socket; a page served as plain files runs the engine itself, in this browser. ?local forces the latter.
 let engine = null, link = "";                           // { host: "move" | "desk" } once the server has said so; "up" or "lost"
-if (!new URLSearchParams(location.search).has("local")) findEngine().then((e) => { engine = e; });
+if (!new URLSearchParams(location.search).has("local")) findEngine().then((e) => { engine = e; if (e) libProbe(); });
 const engineName = () => engine ? (engine.host === "move" ? "THE MOVE" : "THE DESK HOST") : "THIS BROWSER";
 let model = null;                                       // the page's own copy of the project (js/model.js)
 const utf8 = new TextDecoder();
@@ -234,7 +234,7 @@ const send = (f, ...a) => {
   node.port.postMessage({ name: m.name, k: { t, c, dv, pad, a: ka, b, d, v }, blob: m.blob, flags: gest.flags(m.name, m.k) }, m.blob ? [m.blob.buffer] : []);
   if (QUIET.has(f)) return;
   dirty = true;                                         // kept in this browser a moment later
-  if (f === "w_builtin" || f === "w_padsrc" || f === "w_padclear") dropSample(a[0], a[1]);     // the pad holds something else now: its sound file is let go
+  if (f === "w_builtin" || f === "w_padsrc" || f === "w_padclear" || f === "w_padfile") dropSample(a[0], a[1]);     // the pad holds something else now: its sound file is let go
   if (f === "w_padswap" || f === "w_padcopy") {         // a pad moved or copied: the sound file this page keeps for it goes too
     const ka = a[0] + ":" + a[1], kb = a[0] + ":" + a[2], qa = userSamples.get(ka), qb = userSamples.get(kb);
     if (qa || qb) {
@@ -1601,6 +1601,77 @@ const SOUND_TAG = { BASS: "BASS", "FM BASS": "BASS", LEAD: "LEAD", PAD: "PAD", P
 const FX_TAG = { DRIVE: "DIRT", CRUSH: "DIRT", LOFI: "DIRT", FILTER: "TONE", EQ: "TONE", COMP: "DYNAMICS", GATE: "DYNAMICS", TREMOLO: "MOVEMENT", CHORUS: "MOVEMENT", WOBBLE: "MOVEMENT", DELAY: "SPACE", REVERB: "SPACE" };
 const drumTag = (n) => /KICK/.test(n) ? "KICK" : /SNARE|RIM/.test(n) ? "SNARE" : /CLAP|SNAP/.test(n) ? "CLAP" : /HAT|OPEN/.test(n) ? "HAT" : /TOM/.test(n) ? "TOM" : /CRASH|RIDE/.test(n) ? "CYMBAL" : "PERC";
 let bcat = "SOUNDS", bfind = "", bfocus = false;
+// The sample libraries of the engine's host (docs/M0-AUDIT.md 58): the person's own samples and the Move's factory
+// ones, where the page controls an engine that has them. The host lists a folder (GET lib/P/...) and hands out a
+// file to be heard (GET libfile/P/...); it writes nothing and names nothing outside the two. A sample is loaded by
+// its path on that host: the project points at the file where it is.
+const LIBS = [{ name: "STARTER", has: true }, { name: "MY SAMPLES", has: false }, { name: "MOVE LIBRARY", has: false }];
+let bplace = 0;
+const bpath = ["", "", ""], libCache = new Map(), enc = (rel) => rel.split("/").map(encodeURIComponent).join("/");
+async function libProbe() {
+  for (const p of [0, 1]) try { const r = await fetch("./lib/" + p, { cache: "no-store" }); if (r.ok) { libCache.set(p + ":", await r.json()); LIBS[p + 1].has = true; } } catch {}
+}
+function libList(place, rel) {                          // a folder's listing, asked for once; null while it is on its way
+  const key = place + ":" + rel;
+  if (!libCache.has(key)) {
+    libCache.set(key, null);
+    fetch("./lib/" + place + (rel ? "/" + enc(rel) : ""), { cache: "no-store" }).then((r) => (r.ok ? r.json() : Promise.reject())).then((j) => libCache.set(key, j)).catch(() => libCache.set(key, { dirs: [], files: [], bad: true }));
+  }
+  return libCache.get(key);
+}
+function loadHostFile(t, path, label) {                     // a file of the host's onto a track: a kit's chosen pad, a sampler, or an audio track's chosen clip
+  const T = tr(t), nm = names[t] || "TRACK " + (t + 1);
+  if (T.type === 0) return say(nm + " IS A SYNTH. A SAMPLE GOES ON A SAMPLER OR A KIT'S PAD.");
+  if (path.length >= 160) return say("THAT FILE'S PATH IS " + path.length + " LETTERS LONG, AND A PROJECT KEEPS 159 AT THE MOST. MOVE OR RENAME IT.");
+  if (T.type === 3) {
+    const c = t === sel.t ? sel.c : 0, at = audioPlace(t, c);
+    if (at < 0) return say(nm + " HOLDS SIXTEEN SOUNDS, WHICH IS ALL IT CAN. EMPTY A CLIP FIRST.");
+    send("w_padfile", t, at, path); send("w_audioclip", t, c, 0, at, 0); select(t, c); pendingFit = { t, c, until: now + 2000 };
+    return say("LOADED " + label + " INTO CLIP " + (c + 1) + " OF " + nm);
+  }
+  const slot = T.type === 2 ? (t === sel.t ? curPad() : 0) : 0;
+  send("w_padfile", t, slot, path);
+  say("LOADED " + label + (T.type === 2 ? " ON PAD " + (slot + 1) + " OF " : " ON ") + nm);
+}
+// a sound file's samples, for hearing it: a WAV or an AIFF, folded to one channel, its first thirty seconds
+function pcmOf(ab) {
+  const v = new DataView(ab), id = (o) => String.fromCharCode(v.getUint8(o), v.getUint8(o + 1), v.getUint8(o + 2), v.getUint8(o + 3));
+  if (ab.byteLength < 44) return null;
+  let ch = 0, bits = 0, rate = 0, at = -1, bytes = 0, little = true, float = false;
+  if (id(0) === "RIFF" && id(8) === "WAVE") {
+    for (let o = 12; o + 8 <= ab.byteLength;) {
+      const k = id(o), n = v.getUint32(o + 4, true);
+      if (k === "fmt ") { let tag = v.getUint16(o + 8, true); ch = v.getUint16(o + 10, true); rate = v.getUint32(o + 12, true); bits = v.getUint16(o + 22, true); if (tag === 0xFFFE && n >= 26) tag = v.getUint16(o + 32, true); float = tag === 3; if (tag !== 1 && tag !== 3) return null; }
+      else if (k === "data") { at = o + 8; bytes = Math.min(n, ab.byteLength - at); break; }
+      o += 8 + n + (n & 1);
+    }
+  } else if (id(0) === "FORM" && (id(8) === "AIFF" || id(8) === "AIFC")) {
+    little = false;
+    for (let o = 12; o + 8 <= ab.byteLength;) {
+      const k = id(o), n = v.getUint32(o + 4);
+      if (k === "COMM") {
+        ch = v.getUint16(o + 8); bits = v.getUint16(o + 14);
+        const e = (v.getUint16(o + 16) & 0x7FFF) - 16383 - 63; rate = (v.getUint32(o + 18) * 4294967296 + v.getUint32(o + 22)) * Math.pow(2, e);
+        if (id(8) === "AIFC" && n >= 22) { const cmp = id(o + 26); little = cmp === "sowt"; float = cmp === "fl32" || cmp === "FL32"; if (!little && !float && cmp !== "NONE" && cmp !== "twos") return null; }
+      } else if (k === "SSND") { const off = v.getUint32(o + 8); at = o + 16 + off; bytes = Math.min(n - 8 - off, ab.byteLength - at); }
+      o += 8 + n + (n & 1);
+    }
+  } else return null;
+  const bps = (bits + 7) >> 3;
+  if (at < 0 || ch < 1 || ch > 8 || bps < 1 || bps > 4 || rate < 1000 || (float && bps !== 4)) return null;
+  const frames = Math.min(Math.floor(bytes / (ch * bps)), Math.floor(rate * 30)), pcm = new Float32Array(frames);
+  for (let i = 0; i < frames; i++) {
+    let x = 0;
+    for (let c = 0; c < ch; c++) {
+      const o = at + (i * ch + c) * bps;
+      x += float ? v.getFloat32(o, little) : bps === 1 ? (little ? (v.getUint8(o) - 128) / 128 : v.getInt8(o) / 128) : bps === 2 ? v.getInt16(o, little) / 32768
+        : bps === 3 ? (little ? (v.getUint8(o) | v.getUint8(o + 1) << 8 | v.getInt8(o + 2) << 16) : (v.getInt8(o) << 16 | v.getUint8(o + 1) << 8 | v.getUint8(o + 2))) / 8388608 : v.getInt32(o, little) / 2147483648;
+    }
+    pcm[i] = x / ch;
+  }
+  pcm.rate = rate;
+  return pcm;
+}
 const bfilt = {};                                       // by kind: { dev, tag }, each "" for all
 function browseTo(cat) { if (bcat !== cat) { bcat = cat; bscroll = 0; } ui.bcat = cat; }
 function browserItems(cat) {
@@ -1627,7 +1698,17 @@ function browserItems(cat) {
     if (tr(t).type !== 2) return say(nm(t) + " IS NOT A KIT. A DRUM SYNTH GOES ON A KIT'S PAD.");
     send("w_padsrc", t, pad(t), 1, i); say("LOADED " + label + " ON PAD " + (pad(t) + 1) + " OF " + nm(t));
   } }));
-  if (cat === "SAMPLES") {
+  if (cat === "SAMPLES" && bplace > 0 && LIBS[bplace].has) {      // a folder of one of the host's libraries
+    const place = bplace - 1, rel = bpath[bplace], L = libList(place, rel);
+    if (rel) list.push({ label: "..", kind: "the folder above", icon: "folder", pin: true, enter: rel.includes("/") ? rel.slice(0, rel.lastIndexOf("/")) : "" });
+    if (!L) list.push({ head: "READING..." });
+    else {
+      L.dirs.forEach((d) => list.push({ label: d.toUpperCase(), kind: "folder", icon: "folder", enter: rel ? rel + "/" + d : d }));
+      L.files.forEach((f) => { const label = f.replace(/\.[^.]+$/, "").toUpperCase(), r2 = rel ? rel + "/" + f : f;
+        list.push({ label, kind: "sample", tag: f.slice(f.lastIndexOf(".") + 1).toUpperCase(), hear: { url: "./libfile/" + place + "/" + enc(r2) }, load: (t) => loadHostFile(t, L.dir + "/" + f, label) }); });
+      if (!L.dirs.length && !L.files.length) list.push({ head: L.bad ? "COULD NOT BE READ." : "NOTHING HERE." });
+    }
+  } else if (cat === "SAMPLES") {
     list.push({ label: "LOAD A FILE", kind: "a sound file from this computer", pin: true, load: (t) => {
       if (tr(t).type === 0) return say(nm(t) + " IS A SYNTH. A SAMPLE GOES ON A SAMPLER OR A KIT'S PAD.");
       picker.click();
@@ -1669,8 +1750,15 @@ async function hearEngine() {
 }
 async function hearPcm(key, h) {
   if (heard.has(key)) return heard.get(key);
-  const { x, run } = await hearEngine();
   let pcm;
+  if (h.url) {                                          // a file of the host's: fetched, and read here
+    const r = await fetch(h.url, { cache: "no-store" });
+    if (!r.ok || !(pcm = pcmOf(await r.arrayBuffer()))) throw new Error("not a sound this page reads");
+    if (heard.size > 24) heard.delete(heard.keys().next().value);
+    heard.set(key, pcm);
+    return pcm;
+  }
+  const { x, run } = await hearEngine();
   if (h.builtin !== undefined) {
     run("w_builtin", 0, 0, h.builtin);
     pcm = new Float32Array(x.memory.buffer, x.w_sound(0, 0), x.w_soundlen(0, 0)).slice();
@@ -1699,23 +1787,24 @@ function hearPlay() {
   hearStop();
   try {
     const a = ac || (hearing.ac = hearing.ac || new AudioContext({ sampleRate: 44100 }));
-    const buf = a.createBuffer(1, pcm.length, 44100), src = a.createBufferSource(), gn = a.createGain(), m = S ? S.state[7] : 0.8;
+    const buf = a.createBuffer(1, pcm.length, pcm.rate || 44100), src = a.createBufferSource(), gn = a.createGain(), m = S ? S.state[7] : 0.8;
     buf.copyToChannel(pcm, 0);
-    gn.gain.value = Math.min(1, m * 1.25 * m * 1.25);    // the master's level: a page started silent previews silent
+    const asked = new URLSearchParams(location.search).get("vol");       // ?vol=N: a page asked to be that loud previews that loud, whatever engine it controls
+    gn.gain.value = asked !== null ? Math.pow(Math.max(0, Math.min(100, +asked || 0)) / 100 * 1.25, 2) : Math.min(1, m * 1.25 * m * 1.25);      // else the master's level
     src.buffer = buf; src.connect(gn); gn.connect(a.destination);
     src.onended = () => { if (hearSrc === src) hearSrc = null; };
     src.start(); hearSrc = src; hearing.t0 = performance.now();
   } catch { hearSrc = null; }
 }
 async function hearChoose(it, play) {                   // a thing chosen in the browser: its sound made ready, and played if asked
-  const key = it.kind + it.label;
+  const key = it.hear && it.hear.url ? it.hear.url : it.kind + it.label;
   if (!it.hear) { if (hearing.key !== key) { hearStop(); hearing = { ...hearing, key, label: it.label, pcm: null, busy: false, out: null }; } return; }
   if (hearing.key !== key) { hearStop(); hearing = { ...hearing, key, label: it.label, pcm: heard.get(key) || null, busy: !heard.has(key), out: null }; }
   try { const pcm = await hearPcm(key, it.hear); if (hearing.key === key) { hearing.pcm = pcm; hearing.busy = false; hearing.out = null; if (play) hearPlay(); } }
   catch { if (hearing.key === key) { hearing.busy = false; say("THAT SOUND COULD NOT BE MADE READY TO HEAR."); } }
 }
 function drawHear(x, y, w, h, c) {                      // the player: the thing's wave, where the playing is, and its buttons
-  const pcm = hearing.pcm, ww = w - 4, wh = h - 16, wy = y + 13, playing = !!hearSrc, secs = pcm ? pcm.length / 44100 : 0;
+  const pcm = hearing.pcm, ww = w - 4, wh = h - 16, wy = y + 13, playing = !!hearSrc, secs = pcm ? pcm.length / (pcm.rate || 44100) : 0;
   rect(x, y, w, 1, GREY);
   const ob = hit(x + 2, y + 2, 11, 10, { tip: playing ? "Stop " + hearing.label : "Hear " + hearing.label, click: () => { if (hearSrc) hearStop(); else hearPlay(); } });
   fillr(x + 2, y + 2, 11, 10, ob ? c : OFF);
@@ -1789,6 +1878,21 @@ function drawBrowser() {                                // returns its width
     if (bfind) { const ox2 = hit(rx + rw - 11, y, 11, 11, { tip: "Show them all again", click: () => { bfind = ""; findIn.value = ""; bscroll = 0; } }); text(rx + rw - 8, y + 2, "X", ox2 ? c : INK); }
     y += 13;
   }
+  if (bcat === "SAMPLES" && (LIBS[1].has || LIBS[2].has)) {      // where the samples are: the engine's starter sounds, or one of its host's libraries
+    let cx = rx;
+    if (!LIBS[bplace].has) bplace = 0;
+    LIBS.forEach((L, i) => {
+      if (!L.has) return;
+      const cwid = tw(L.name) + 6, on = bplace === i;
+      if (cx + cwid > rx + rw && cx > rx) { cx = rx; y += 10; }
+      const ov = hit(cx, y, cwid, 9, { tip: i === 0 ? "The engine's own starter sounds" : i === 1 ? "Your samples on " + engineName().toLowerCase() + ": its User Library" : "The Move's factory sounds, as they are on its disk", click: () => { bplace = i; bscroll = 0; } });
+      fillr(cx, y, cwid, 9, on ? c : OFF); if (ov && !on) box(cx, y, cwid, 9, c);
+      text(cx + 3, y + 1, L.name, on ? PAPER : INK);
+      cx += cwid + 2;
+    });
+    y += 11;
+    if (bplace > 0) { const where = "/" + bpath[bplace].toUpperCase(), room = Math.floor(rw / 6); text(rx + 1, y, where.length > room ? "<" + where.slice(-(room - 1)) : where, DIM); y += 10; }
+  }
   const all = browserItems(bcat), f = bfilt[bcat] || (bfilt[bcat] = { dev: "", tag: "" });
   // .. and the marks that narrow them: a row for what device a thing is for, a row for what sort it is
   for (const fld of ["dev", "tag"]) {
@@ -1817,7 +1921,8 @@ function drawBrowser() {                                // returns its width
     if (iy + RH < ly || iy > ly + lh) return;
     if (it.head) { text(rx + 3, iy + 1, it.head, DIM); if (it.head2) text(rx + 3, iy + 1 + RH, it.head2, DIM); return; }
     const key = it.kind + it.label, me = bsel === key;
-    const over = hit(rx, iy, rw - 2, RH, { tip: it.label + ", " + it.kind + (it.tag ? ", " + it.tag.toLowerCase() : "") + ". Double-click to load it on " + (names[sel.t] || "") + ", or drag it to a track" + (it.kind === "effect" ? " or into the chain of devices" : "") + (it.hear ? ". Its player is under the list" : ""),
+    const over = it.enter !== undefined ? hit(rx, iy, rw - 2, RH, { tip: it.label === ".." ? "Back to the folder above" : it.label + ", a folder. Click to open it", click: () => { bpath[bplace] = it.enter; bscroll = 0; } })
+      : hit(rx, iy, rw - 2, RH, { tip: it.label + ", " + it.kind + (it.tag ? ", " + it.tag.toLowerCase() : "") + ". Double-click to load it on " + (names[sel.t] || "") + ", or drag it to a track" + (it.kind === "effect" ? " or into the chain of devices" : "") + (it.hear ? ". Its player is under the list" : ""),
       click: () => { bsel = key; hearChoose(it, ui.hear !== false); }, dbl: () => { bsel = key; it.load(sel.t); }, drag: () => { bsel = key; carry = it; }, end: () => { carry = null; },
       drop: (t) => { if (t < 0) return; const at = t === sel.t ? insertAt() : -1, pr = t === sel.t && padRects.find((r) => mouse.x >= r.x && mouse.x < r.x + r.w && mouse.y >= r.y && mouse.y < r.y + r.h);
         if (pr) { lastPitch = 36 + pr.l; send("w_padsel", t, pr.l); }       /* let go over a pad of the drum rack: that pad takes it */ if (t !== sel.t) select(t, tr(t).clip >= 0 ? tr(t).clip : 0); it.load(t, at); } });

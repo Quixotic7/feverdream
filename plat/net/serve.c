@@ -24,12 +24,14 @@
  * filled in by the audio thread, a block of numbers a client. If the audio thread stops coming round, this thread
  * says so to its clients and goes on serving: it cannot be made to wait for ever. */
 #define _GNU_SOURCE
+#include <ctype.h>
 #include <pthread.h>
 #include <sched.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+#include <sys/stat.h>
 #include <time.h>
 
 #include "cmd.h"
@@ -57,7 +59,7 @@ static int g_syncing;
 
 /* commands on their way across: each with the client that sent it, to be told if it was refused */
 #define NCJ 64
-typedef struct { fd_job j; int used, cl; uint8_t small[64]; } cjob;
+typedef struct { fd_job j; int used, cl; uint8_t small[200]; } cjob;     /* (a name, or a file's path: a pad keeps 159 letters of one) */
 static cjob CJ[NCJ];
 static int g_cjn;               /* how many are out */
 
@@ -374,12 +376,48 @@ static void *run(void *arg)
 /* GET /sound/T/S: the file behind the sound in place S of track T, for a client that is bundling the project. Only a
  * sound the project names, only a file that this host can find for it, and only if it is a WAV file by its name and
  * by its first bytes: a project cannot be made to hand out any other file. */
+/* GET /lib/P/folders and GET /libfile/P/folders/name (docs/M0-AUDIT.md 58): place P of the host's two sample
+ * libraries, the rest of the path with its %XX undone. The listing of a folder; and a sound file itself, for a page to
+ * play before it is loaded. so_lib_path keeps both inside the place. */
+static int lib_ask(const char *path, const char *lead, int *place, char *rel, int cap)
+{
+    const size_t ln = strlen(lead);
+    const char *p = path + ln;
+    int n = 0;
+    if (strncmp(path, lead, ln) || p[0] < '0' || p[0] > '1' || (p[1] != '/' && p[1] != 0))
+        return 0;
+    *place = p[0] - '0';
+    for (p += p[1] ? 2 : 1; *p && n < cap - 1; p++) {
+        if (*p == '%') {
+            unsigned v;
+            if (!isxdigit((unsigned char)p[1]) || !isxdigit((unsigned char)p[2]) || sscanf(p + 1, "%2x", &v) != 1 || v < 32)
+                return 0;
+            rel[n++] = (char)v, p += 2;
+        } else
+            rel[n++] = *p;
+    }
+    while (n > 0 && rel[n - 1] == '/')
+        n--;
+    rel[n] = 0;
+    return *p == 0;
+}
+static char *on_made(const char *path)
+{
+    char rel[900];
+    int place;
+    return lib_ask(path, "/lib/", &place, rel, (int)sizeof rel) ? so_lib_list(place, rel) : 0;
+}
 static int on_file(const char *path, char *out, int cap)
 {
     int t = -1, s = -1;
     uint8_t h[12];
     const char *dot;
     FILE *f;
+    if (!strncmp(path, "/libfile/", 9)) {
+        char rel[900];
+        struct stat st;
+        return lib_ask(path, "/libfile/", &t, rel, (int)sizeof rel) && so_lib_sound(rel) && so_lib_path(t, rel, out, cap) && stat(out, &st) == 0 && S_ISREG(st.st_mode);
+    }
     if (!g_have || sscanf(path, "/sound/%d/%d", &t, &s) != 2 || t < 0 || t >= FD_NT || s < 0 || s >= 16)
         return 0;
     if (!fd_host_file(g_copy.t[t].slot[s].path, out, cap) || !(dot = strrchr(out, '.')) || strcasecmp(dot, ".wav"))
@@ -393,7 +431,7 @@ static int on_file(const char *path, char *out, int cap)
 
 int serve_start(const serve_host *h, const char *addr, int port, const char *www)
 {
-    static const net_cb cb = { on_open, on_message, on_close, on_about, on_file };
+    static const net_cb cb = { on_open, on_message, on_close, on_about, on_file, on_made };
     H = *h;
     if (!net_start(addr, port, www, &cb))
         return 0;
