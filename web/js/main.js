@@ -207,6 +207,15 @@ function hit(x, y, w, h, o) {
   const mx = mouse.x - OX;
   return mx >= x && mx < x + w && mouse.y >= y && mouse.y < y + h;
 }
+// A handle that resizes a part of the page (docs/M0-AUDIT.md 60). It is a hit like any other, but it lies over
+// everything drawn in the frame, whatever was drawn after it: a handle that other things covered in part was a few
+// dots wide in places, and the pointer flickered between its two shapes as the hand crossed in and out.
+let grips = [];
+function grip(x, y, w, h, o) {
+  grips.push({ ...o, x: x + OX, y, w, h });
+  const mx = mouse.x - OX;
+  return mx >= x && mx < x + w && mouse.y >= y && mouse.y < y + h;
+}
 function button(x, y, w, h, label, on, o, c = INK) {
   const over = hit(x, y, w, h, o), hue = c === INK ? ACC.top : c, ink = on ? PAPER : c === INK ? INK : hue;
   fillr(x, y, w, h, on ? hue : OFF);
@@ -1370,7 +1379,7 @@ function drawSession() {
     button(W - 28, MIXY + 3, 25, 11, vol, false, { tip: "Volume " + vol + ". Drag up or down", start: () => S.state[7], drag: (d, v0) => send("w_master", Math.max(0, Math.min(1, v0 - d.dy / 100))) });
   }
   // the line between the clips and the mixer is a handle
-  const overM = hit(0, MIXY - 2, W, 5, { tip: "Drag to resize the mixer. Double-click to let it size itself", cursor: "ns-resize", start: () => MIXH, drag: (d, v0) => { ui.mixH = Math.max(44, v0 - d.dy); }, dbl: () => { ui.mixH = null; } });
+  const overM = grip(0, MIXY - 3, W, 7, { tip: "Drag to resize the mixer. Double-click to let it size itself", cursor: "ns-resize", start: () => MIXH, drag: (d, v0) => { ui.mixH = Math.max(44, v0 - d.dy); }, dbl: () => { ui.mixH = null; } });
   if (overM || (drag && drag.r.cursor === "ns-resize" && drag.p.y < TABY)) rect(0, MIXY, W, 1, PAL[sel.t]);
 }
 // What a right-click opens: on a track's header, a scene, a clip. Each begins with its name
@@ -2037,7 +2046,7 @@ function drawBrowser() {                                // returns its width
   else if (lh - total > 78 && rw >= 100 && !ph) sunset(rx + 2, bot - 74, rw - 6, 70);
   hits.push({ x: rx, y: ly, w: rw, h: lh, wheel: (dx, dy) => { bscroll += dy; }, pan: { start: () => bscroll, drag: (d, v0) => { bscroll = v0 - d.dy; } } });
   if (ph) drawHear(rx, bot - 2 - ph, rw + 1, ph, c);
-  const overS = hit(bw - 3, top, 6, bot - top, { tip: "Drag to resize the browser", cursor: "ew-resize", start: () => bw, drag: (d, v0) => { ui.bw2 = Math.max(190, Math.min(max, v0 + d.dx)); } });
+  const overS = grip(bw - 4, top, 8, bot - top, { tip: "Drag to resize the browser", cursor: "ew-resize", start: () => bw, drag: (d, v0) => { ui.bw2 = Math.max(190, Math.min(max, v0 + d.dx)); } });
   if (overS || (drag && drag.r.cursor === "ew-resize")) rect(bw - 1, top, 1, bot - top, c);
   return bw;
 }
@@ -3611,7 +3620,7 @@ function frame(ts) {
 }
 function draw(ts) {
   now = ts;
-  hits = [];
+  hits = []; grips = [];
   const boot = view === "boot" || !S;
   if (boot !== wasBoot) { wasBoot = boot; fit(); mouse = { x: -1, y: -1 }; }      // the screen's dots change size: where the mouse was means nothing now
   W = FW; OX = 0;
@@ -3632,6 +3641,7 @@ function draw(ts) {
     g.restore();
     OX = 0; W = FW;
     drawRes();
+    hits.push(...grips);                                // the handles, over all of it; a list that is open, over them
     drawMenu();
     drawStatus();
   }

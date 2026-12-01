@@ -3854,3 +3854,16 @@ after as before):
   it was the start itself or the listening is not known.
 - **Not done there: the page's own LISTEN, by hand and by ear** (the page there is plain http, so the store
   runs on the page's thread). That is the owner's to try.
+
+## 60. The pointer over a resize handle (1 December 2026)
+
+The owner: "when you hover over a resizable panel the mouse pointer change is quite glitchy, toggling on and
+off". A handle was a hit like any other, so whatever was drawn after it covered part of it: the browser's edge
+was three dots wide beside the clip slots and six elsewhere, and the mixer's handle five dots tall. A hand
+crossing in and out of so thin a strip flips the pointer. The handles are a kind of their own now (`grip`,
+`web/js/main.js`), laid over everything drawn in the frame; the browser's edge is eight dots wide at every
+height and the mixer's seven tall. **Checked** in a browser, a page of my own: the pointer's shape read at
+every dot across the browser's edge at thirteen heights and down the mixer's handle at three places (the same
+width everywhere, where it had holes), and the edge still drags. At a fixed place the pointer never flickered
+before or after: if the owner sees it change with the mouse held still, this was not the cause. **Not checked:
+by the owner's hand.**
