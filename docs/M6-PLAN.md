@@ -112,6 +112,40 @@ The gestures are `DESIGN.md` section 6's; these are the decisions under them.
 - **Not built, of `DESIGN.md` 10:** a kit pad or a sampler taking a recording; gain; a threshold; a set number
   of bars; Grab; Bounce; the trim card; a single track or a send as what is recorded.
 
+### Stage 7, first half, as built (1 December 2026; `docs/M0-AUDIT.md` 44)
+
+Presets and kits. Projects are the second half, below.
+
+- **Where they are kept:** on the Move's own disk, belonging to no project: `presets/<DEVICE>/<NAME>.json` and
+  `kits/<NAME>/kit.json` under the data folder, each the preset's or the kit's own text.
+- **The sheet:** at the chain, Shift + a press on a synth's sound lists `LOAD` and `SAVE AS`. On a kit's sound it
+  lists `PAD SOURCE`, `LOAD KIT`, `SAVE KIT`. On an effect the two join its options, after `REMOVE`.
+- **Save** makes the name itself, the device's and a number (`SUB 1`), as Move does. There is no keyboard yet.
+- **Load** lists the presets of the device the wheel is on. A press loads; Undo brings back what was there. A
+  kit's loading cannot be undone, so the first press only says so and a second does it.
+- **Delete + a press** in the list forgets the one under the wheel, asked twice.
+- **A kit's sounds:** one the project stores for a pad is copied beside the kit when it is kept, and into
+  whatever project the kit is loaded in.
+- **Not built:** a name of one's own; Save over the one it came from, Init, Revert; the front item with the
+  preset's name and its changed mark; a sampler's or a single pad's preset; a rack; a bus chain; the Move's
+  library and a page's are two libraries.
+
+### Stage 7, second half: projects. Proposed, not built
+
+One project lives in `projects/default` today. More than one changes how the host stores things, so it is put
+here before it is built.
+
+- **On disk:** a folder a project under `projects/`, as section 21 of the audit laid out. A small file beside
+  them says which is open.
+- **Switching** is: save the open one, point the host at the other folder, read its file, give it to the engine
+  as `PROJECT_LOAD`. The sounds follow, since each project's stored sounds are in its own folder. The Move's
+  server saves from its own thread, so the folder may only change while that thread is not writing.
+- **On the unit:** `DESIGN.md` 5.1 is Move's Set Overview on the 32 pads. Proposed for a first cut: a list on the
+  wheel, reached from Setup: the projects by name, `NEW` and `SAVE A COPY`. Names made ready (`PROJECT 2`).
+  Delete + a press forgets one, asked twice, never the open one.
+- **Risk:** this is the first thing that can lose a project. Nothing is deleted without two presses; a switch
+  saves first; and the check on the unit must put every folder back.
+
 ## Four things DESIGN.md does not settle
 
 **1. Where the returns' and master's effects are reached** (8.3 calls it open).

@@ -22,7 +22,7 @@ LIBS := -lm -lpthread $(if $(filter move,$(TARGET)),-lrt -ldl,)
 OBJ := $(addprefix $(B)/,$(notdir $(CORE_SRC:.c=.o) $(PLAT_SRC:.c=.o)))
 vpath %.c core plat/move plat/sim plat/net
 
-.PHONY: sim test move package clean web serve serve-lan web-test golden golden-update golden-wav bench bench-devices bench-move cmd-test seq-test audio-test rec-test route-test res-test lofi-test voice-test power-test dev-test sounds-test check host host-test move-check
+.PHONY: sim test move package clean web serve serve-lan web-test golden golden-update golden-wav bench bench-devices bench-move cmd-test seq-test audio-test rec-test route-test res-test lofi-test voice-test power-test dev-test sounds-test lib-test check host host-test move-check
 sim:
 	$(MAKE) TARGET=sim build/sim/fd-sim
 
@@ -201,4 +201,10 @@ dev-test: build/tools/fd-devtest
 # a project's sounds: pointed at, stored, missing, found, cleaned, exported (docs/M0-AUDIT.md 21)
 sounds-test: web build/tools/fd-host
 	node web/sounds-test.mjs
-check: test web-test golden cmd-test seq-test audio-test rec-test route-test res-test lofi-test voice-test power-test dev-test host-test sounds-test
+# the person's own presets and kits on a host's disk (docs/M0-AUDIT.md 44): the whole core, with files, and no surface
+build/tools/fd-libtest: tools/libtest.c $(CORE_SRC) $(wildcard core/*.h) core/cmd.def
+	@mkdir -p build/tools
+	$(CC) -O2 -std=gnu11 -Wall -Wextra -Icore -Itools -o $@ tools/libtest.c $(CORE_SRC) -lm -lpthread
+lib-test: build/tools/fd-libtest
+	@build/tools/fd-libtest
+check: test web-test golden cmd-test seq-test audio-test rec-test route-test res-test lofi-test voice-test power-test dev-test host-test sounds-test lib-test

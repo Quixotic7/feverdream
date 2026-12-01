@@ -532,6 +532,53 @@ ok("the audio thread's time on the server's jobs stays far inside a block, and n
       "track 8, an audio track; a press of the wheel " + (warned ? "warned (HOWL RISK) and let nothing through" : heard ? "let the input through, a jack being in the way out, and it was taken away at once" : "DID NOTHING") + "; the wheel chose the mix; a pad began a recording and a pad ended it: clip 7 is "
       + (q ? q.len : 0) + " steps and plays " + ref + "; new in sounds/: " + made.join(", ") + "; " + (B.deltas - d6) + " small changes, no whole project; no late transfer; the longest block since it started: " + state().blk + " microseconds");
   }
+  // ---- keeping (docs/M0-AUDIT.md 44): the kit of track 1 kept on the Move's own disk with the unit's buttons, changed, loaded again, and forgotten;
+  //      then a synth's preset kept and forgotten. Whatever it writes it takes away again
+  {
+    const DATA = "/data/UserData/feverdream", lsr = () => sh("cd " + DATA + " && ls -R kits presets 2>/dev/null || true").trim().replace(/\s+/g, " ");
+    const sheet = ["cc 49 127", "cc 3 127", "cc 3 0", "cc 49 0"], click = ["cc 3 127", "cc 3 0"], lb = state().lateblk, d7 = B.deltas;
+    const pad = +state().pad - 1, strip = () => find(B.model.tracks[t].devices, "strip", pad), sendA = () => (strip() ? +strip().p[2] : -1), f0 = sendA();
+    // (a message has spaces in it, and the state line is cut at spaces: it is read whole here, up to the next thing the line says)
+    const toastNow = () => { const m = sh("cat /dev/shm/fd-state").match(/toast=(.*?)(?= [a-z0-9]+=|\s*$)/s); return m ? m[1].trim() : ""; };
+    const toastIs = (w) => until(() => toastNow().startsWith(w), 5000);
+    const before = lsr();
+    press(...sheet, "cc 14 2", ...click);               // Shift + a press on the kit's sound: its sheet; down to SAVE KIT; a press
+    const saved = await toastIs("KIT SAVED"), kname = (toastNow().split("/")[1] || "").trim(), afterSave = lsr();
+    await sleep(1400);
+    press(...click, ...Array(4).fill("cc 14 1"), "cc 73 4", "cc 51 127", "cc 51 0");     // into the sound, to PAD; the pad's send to A turned; Back
+    const changed = await until(() => Math.abs(sendA() - (f0 + 0.02)) < 0.001, 4000);
+    press(...sheet, "cc 14 1", ...click);               // the sheet; LOAD KIT; a press: the list of kits
+    const listed = await until(() => +state().ov === 12 && +state().ovn >= 1, 4000);
+    press(...click);                                    // a press on the kit: it cannot be undone, so it only says so
+    const asked = await toastIs("NO UNDO");
+    press(...click);                                    // again: loaded
+    const loaded = await toastIs("KIT LOADED"), back = await until(() => Math.abs(sendA() - f0) < 0.001, 4000);
+    await sleep(1400);
+    press(...sheet, "cc 14 1", ...click, "cc 119 127", ...click);     // the list again; Delete + a press: forget it? asked
+    const asked2 = await toastIs("FORGET");
+    press(...click, "cc 119 0");                        // again: gone
+    const forgot = await toastIs("FORGOTTEN"), afterForget = lsr();
+    await sleep(1400);
+    press("cc 42 127", "cc 42 0");                      // the second track, a synth
+    const on2 = await until(() => +state().trk === 2 && +state().type === 0, 4000);
+    press(...sheet, "cc 14 1", ...click);               // its sheet; SAVE PRESET; a press
+    const psaved = await toastIs("SAVED"), pname = (toastNow().split("/")[1] || "").trim(), afterPreset = lsr();
+    await sleep(1400);
+    press(...sheet, ...click, "cc 119 127", ...click);  // its sheet; LOAD PRESET: the list; Delete + a press
+    const pasked = await toastIs("FORGET");
+    press(...click, "cc 119 0");
+    const pforgot = await toastIs("FORGOTTEN"), afterAll = lsr();
+    await sleep(1400);
+    press("cc 43 127", "cc 43 0");                      // and the first track again
+    const home = await until(() => +state().trk === 1, 4000);
+    const kfile = kname.replace(/ /g, "_"), pfile = pname.replace(/ /g, "_");
+    ok("the Move keeps a kit and a synth's preset on its own disk with its own buttons, loads the kit again, and forgets both",
+      saved && kname.startsWith("KIT ") && afterSave.includes(kfile) && afterSave.includes("kit.json") && changed && listed && asked && loaded && back && asked2 && forgot && !afterForget.includes(kfile)
+      && on2 && psaved && pname.length > 2 && afterPreset.includes(pfile + ".json") && pasked && pforgot && !afterAll.includes(pfile + ".json") && home && state().lateblk === lb,
+      "track 1's kit was kept as " + kname + " (the Move's disk then held: " + afterSave + "); its pad's send was turned from " + f0.toFixed(3) + " and loading the kit, asked twice, put it back to " + sendA().toFixed(3)
+      + "; forgotten, asked twice. Track 2's synth was kept as " + pname + " (" + afterPreset + ") and forgotten. What is left of the library's folders: " + (afterAll || "nothing") + " (before: " + (before || "nothing") + "); "
+      + (B.deltas - d7) + " changes sent to a page; no late transfer");
+  }
   // ---- the words are spoken (docs/M0-AUDIT.md 34): Schwung's speech program, started by Feverdream, asked and mixed in. A silent test stays silent
   const log = sh("cat /data/UserData/schwung/feverdream-host.log"), v0 = state(), speech0 = B.model.speech | 0;
   ok("the Move starts Schwung's speech program, and it answers with the player's own settings", +v0.voice === 1 && /voice: .*schwung-tts started/.test(log) && /voice: ready: /.test(log),

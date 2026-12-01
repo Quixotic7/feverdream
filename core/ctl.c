@@ -674,6 +674,11 @@ static const char *const SEQ_NAME[SQ_N] = { "STEP", "LANES", "TUMBLE", "" };
 /* the i-th of the sequencers a track can have: a kit's are STEP, LANES, TUMBLE; any other's STEP and TUMBLE */
 static int seq_at(int i) { return T()->type == TY_KIT ? (i < 0 ? 0 : i > 2 ? 2 : i) : i > 0 ? SQ_TUMBLE : SQ_STEP; }
 
+/* A device's sheet (6.8), as far as it is built: what can be kept of the device under the wheel, and brought back */
+enum { SH_SRC, SH_LOADP, SH_SAVEP, SH_LOADK, SH_SAVEK, SH_N };
+/* (the sheet's own words, 6.8: Load, Save As. Each fits the list's line at its full size) */
+static const char *const SH_NAME[SH_N] = { "PAD SOURCE", "LOAD", "SAVE AS", "LOAD KIT", "SAVE KIT" };
+
 void c_ov_item(int i, char *out, int cap)
 {
     const char *b;
@@ -685,11 +690,13 @@ void c_ov_item(int i, char *out, int cap)
     case OV_TYPE: snprintf(out, (size_t)cap, "%s", FD_TYPE_NAME[i % TY_N]); break;
     case OV_FX: snprintf(out, (size_t)cap, "%s", dev_insert(C.fx_kind[i % 48])->name); break;
     case OV_FXOPT:
-        snprintf(out, (size_t)cap, "%s", i == 0 ? "REPLACE" : i == 2 ? "REMOVE" : c_dev_off(C.trk, DV_OF_SLOT(C.fx_at)) ? "SWITCH ON" : "SWITCH OFF");
+        snprintf(out, (size_t)cap, "%s", i == 0 ? "REPLACE" : i == 2 ? "REMOVE" : i == 3 ? SH_NAME[SH_LOADP] : i == 4 ? SH_NAME[SH_SAVEP] : c_dev_off(C.trk, DV_OF_SLOT(C.fx_at)) ? "SWITCH ON" : "SWITCH OFF");
         break;
     case OV_RET: snprintf(out, (size_t)cap, "%s", RET_NAME[i % 3]); break;
     case OV_SEQ: snprintf(out, (size_t)cap, "%s", SEQ_NAME[seq_at(i)]); break;
     case OV_SRC: snprintf(out, (size_t)cap, "%s", i ? m_drum_preset_name(i - 1) : "SAMPLE"); break;
+    case OV_SHEET: snprintf(out, (size_t)cap, "%s", SH_NAME[C.sheet[i % 6] % SH_N]); break;
+    case OV_LIB: snprintf(out, (size_t)cap, "%s", C.browse[i % NBROWSE]); break;
     case OV_TOOLS: c_tool_text(i, out, cap); break;
     case OV_BROWSE:
         if (i < FD_NBUILTIN) snprintf(out, (size_t)cap, "%s", FD_BUILTIN_NAME[i]);
@@ -706,7 +713,11 @@ void c_ov_item(int i, char *out, int cap)
 
 const char *c_ov_title(void)
 {
-    static const char *const N[] = { "", "SETUP", "TEMPO", "SAMPLE", "TRACK TYPE", "EFFECT", "", "", "SEQUENCER", "TOOLS", "PAD SOURCE" };
+    static const char *const N[] = { "", "SETUP", "TEMPO", "SAMPLE", "TRACK TYPE", "EFFECT", "", "", "SEQUENCER", "TOOLS", "PAD SOURCE", "", "" };
+    if (C.ov == OV_SHEET)                               /* the device's own name over what can be done with it */
+        return c_dev(C.trk)->name;
+    if (C.ov == OV_LIB)
+        return C.lib_kit ? "KITS" : "PRESETS";
     if (C.ov == OV_FXOPT)                               /* the effect's own name over what can be done with it */
         return dev_insert(T()->ins[C.fx_at & (FD_NINS - 1)])->name;
     if (C.ov == OV_RET)
@@ -737,7 +748,15 @@ static void ov_open(int ov)
             }
         break;
     }
-    case OV_FXOPT: C.ov_n = 3; break;
+    case OV_FXOPT: C.ov_n = 5; break;                   /* .. and its presets: loaded, saved */
+    case OV_SHEET:                                      /* a synth's presets; a kit's pad and the kit itself */
+        C.ov_n = 0;
+        if (T()->type == TY_SYNTH)
+            C.sheet[C.ov_n++] = SH_LOADP, C.sheet[C.ov_n++] = SH_SAVEP;
+        else if (T()->type == TY_KIT)
+            C.sheet[C.ov_n++] = SH_SRC, C.sheet[C.ov_n++] = SH_LOADK, C.sheet[C.ov_n++] = SH_SAVEK;
+        break;
+    case OV_LIB: C.ov_n = C.nbrowse; break;             /* (lib_open has read the folder) */
     case OV_RET: C.ov_n = 3, C.ov_sel = P.ret[C.fx_at & 1] % 3; break;      /* what a return can hold: it opens on what it holds */
     case OV_SEQ:                                        /* the sequencers this track can have: LANES is a kit's. It opens on the one it has */
         C.ov_n = T()->type == TY_KIT ? 3 : 2;
@@ -827,6 +846,49 @@ static void fx_remove(int slot)
         C.page[t][DV_OF_SLOT(s)] = 0;
     chain_fix();
     msg(name, "REMOVED");
+}
+
+/* The person's own presets and kits (docs/M0-AUDIT.md 44). They are files, and no file is read or written under the
+ * lock these controls work under: the list is read here as the sample browser's is, a folder's names only; the saving,
+ * the loading and the forgetting are asked of app.c (C.lib_ask), which says what came of it (c_lib_done). A preset is
+ * kept by its device's kind, so the list for a device shows the presets that fit it. */
+static void lib_folder(int kit, int place)
+{
+    if (kit) snprintf(C.lib_sub, sizeof C.lib_sub, "kits");
+    else snprintf(C.lib_sub, sizeof C.lib_sub, "presets/%.30s", place < 0 ? dev_of(C.trk, DV_SOUND)->name : dev_insert(T()->ins[place & (FD_NINS - 1)])->name);
+}
+static void lib_open(int kit, int place)
+{
+    C.lib_kit = kit, C.lib_place = place, C.sure = 0;
+    lib_folder(kit, place);
+    C.nbrowse = st_lib_list(C.lib_sub, kit, C.browse, NBROWSE);
+    if (!C.nbrowse) {
+        toast(kit ? "NO KITS" : "NO PRESETS", "SAVE ONE");
+        if (kit) say("There are no kits of yours yet. Save Kit, in the same list, keeps this one");
+        else say("There are no presets of yours for %s yet. Save As, in the same list, keeps this one", place < 0 ? dev_of(C.trk, DV_SOUND)->say : dev_insert(T()->ins[place & (FD_NINS - 1)])->say);
+        return;
+    }
+    ov_open(OV_LIB);
+}
+static void lib_save(int kit, int place)                 /* under a name made ready, as Move makes one: what it is, and a number */
+{
+    C.lib_kit = kit, C.lib_place = place;
+    lib_folder(kit, place);
+    snprintf(C.lib_name, sizeof C.lib_name, "%.8s", kit ? "KIT" : place < 0 ? dev_of(C.trk, DV_SOUND)->name : dev_insert(T()->ins[place & (FD_NINS - 1)])->name);
+    C.lib_ask = kit ? LIB_SAVE_KIT : LIB_SAVE_PRESET, C.lib_t = C.trk;
+}
+void c_lib_done(int what, int ok, const char *text)
+{
+    static const char *const DONE[] = { "", "SAVED", "LOADED", "KIT SAVED", "KIT LOADED", "FORGOTTEN", "FORGOTTEN" };
+    if (ok) {
+        msg(DONE[what % 7], text);
+        if (what == LIB_LOAD_PRESET && C.lib_place < 0)
+            C.page[C.lib_t & (FD_NT - 1)][DV_SOUND] = 0;
+        return;
+    }
+    if (!strncmp(text, "More than", 9)) toast("TOO MUCH", "TAKE ONE OUT");
+    else toast("NOT DONE", "");
+    say("%s", text && text[0] ? text : "That could not be done");
 }
 
 static void ov_press(void)
@@ -946,7 +1008,42 @@ static void ov_press(void)
         C.ov = OV_NONE;
         if (sel == 0) ov_open(OV_FX);
         else if (sel == 1) device_power(DV_OF_SLOT(at));
-        else fx_remove(at);
+        else if (sel == 2) fx_remove(at);
+        else if (sel == 3) lib_open(0, at);
+        else lib_save(0, at);
+        return;
+    }
+    case OV_SHEET: {
+        const int what = C.sheet[C.ov_sel % 6];
+        C.ov = OV_NONE;
+        if (what == SH_SRC) ov_open(OV_SRC);
+        else if (what == SH_LOADP) lib_open(0, -1);
+        else if (what == SH_SAVEP) lib_save(0, -1);
+        else if (what == SH_LOADK) lib_open(1, -1);
+        else lib_save(1, -1);
+        return;
+    }
+    case OV_LIB: {
+        /* A press loads. A preset's loading is a step of undo. A kit's is not, so the first press on a kit only says
+         * so and a second within four seconds does it. Delete + a press forgets the one under the wheel, asked twice
+         * the same way: its file is gone for good */
+        const int forget = C.del.down != 0, code = 1 + C.ov_sel + (forget ? 1000 : 0);
+        if ((forget || C.lib_kit) && !(C.sure == code && C.now < C.sure_until)) {
+            C.sure = code, C.sure_until = C.now + 4000u;
+            if (forget) {
+                toast("FORGET IT?", "PRESS AGAIN");
+                say("Forget %s for good? Press again", C.browse[C.ov_sel % NBROWSE]);
+            } else {
+                toast("NO UNDO", "PRESS AGAIN");
+                say("Loading a kit replaces this track's pads and effects and cannot be undone. Press again to load %s", C.browse[C.ov_sel % NBROWSE]);
+            }
+            return;
+        }
+        C.sure = 0;
+        snprintf(C.lib_name, sizeof C.lib_name, "%s", C.browse[C.ov_sel % NBROWSE]);
+        C.lib_ask = forget ? (C.lib_kit ? LIB_FORGET_KIT : LIB_FORGET_PRESET) : C.lib_kit ? LIB_LOAD_KIT : LIB_LOAD_PRESET;
+        C.lib_t = C.trk;
+        C.ov = OV_NONE;
         return;
     }
     default:
@@ -1858,8 +1955,8 @@ static void wheel_press(void)
             ov_open(OV_SEQ);
             return;
         }
-        if (c_shift() && dv == DV_SOUND && T()->type == TY_KIT) {   /* .. and on a kit's sound: what the chosen pad can hold */
-            ov_open(OV_SRC);
+        if (c_shift() && dv == DV_SOUND && (T()->type == TY_KIT || T()->type == TY_SYNTH)) {    /* .. and on a sound: its sheet. A synth's presets; a kit's, with what the chosen pad can hold */
+            ov_open(OV_SHEET);
             return;
         }
         C.indev[t] = 1;
@@ -2453,13 +2550,13 @@ void c_describe(char *out, int cap)
     snprintf(out, (size_t)cap,
              "mode=%s trk=%d bank=%d dev=%d in=%d page=%d spage=%d play=%d rec=%d step=%d clip=%d pclip=%d loop=%d "
              "ov=%d mixer=%d trig=%d shift=%d nn=%d nl=%d la=%d len=%d pages=%d speed=%d feel=%d bpm=%.1f voices=%d "
-             "type=%d oct=%d speech=%d fx=%d off=%d pad=%d src=%d strip=%d/%d/%d/%d samp=%d rst=%d rfrom=%d ain=%d au=%d toast=%s/%s",
+             "type=%d oct=%d speech=%d fx=%d off=%d pad=%d src=%d strip=%d/%d/%d/%d samp=%d rst=%d rfrom=%d ain=%d au=%d ovn=%d eng=%d toast=%s/%s",
              C.mode == MODE_NOTE ? "note" : "session", C.trk + 1, C.bank, C.dev[C.trk], C.indev[C.trk],
              C.page[C.trk][C.dev[C.trk]], C.spage[C.trk], Q.playing, Q.rec, q_step(C.trk), T()->clip_sel,
              Q.tr[C.trk].clip, c_loop_mode(), C.ov, C.mixer, C.trig_view, c_shift(), c->nn, c->nl, c->la, c->len,
              c->pages, c->speed, c->feel, (double)P.bpm, d_voices(), T()->type, T()->oct, P.speech, m_insert_n(T()), T()->off,
              (T()->pad_sel & 15) + 1, T()->slot[T()->pad_sel & 15].src, (int)lroundf(T()->slot[T()->pad_sel & 15].strip[PS_CHOKE]),
              (int)lroundf(T()->slot[T()->pad_sel & 15].strip[PS_ENTRY]), (int)lroundf(T()->slot[T()->pad_sel & 15].strip[PS_S1] * 100),
-             (int)lroundf(T()->slot[T()->pad_sel & 15].strip[PS_S2] * 100), C.sampling, rc_get()->state, C.rec_src, T()->ain, c->au,
+             (int)lroundf(T()->slot[T()->pad_sel & 15].strip[PS_S2] * 100), C.sampling, rc_get()->state, C.rec_src, T()->ain, c->au, C.ov ? C.ov_n : 0, T()->engine,
              C.now < C.toast_until ? C.toast[0] : "-", C.now < C.toast_until ? C.toast[1] : "-");
 }

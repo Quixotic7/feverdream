@@ -55,6 +55,71 @@ int fd_host_file(const char *ref, char *out, int cap)
     return 1;
 }
 
+/* a file copied, whole, under a temporary name first. 0: it could not be */
+static int copy_file(const char *from, const char *to)
+{
+    char tmp[520], buf[16384];
+    FILE *a = fopen(from, "rb"), *b;
+    size_t n;
+    int ok = 1;
+    if (!a)
+        return 0;
+    snprintf(tmp, sizeof tmp, "%s.tmp", to);
+    if (!(b = fopen(tmp, "wb"))) {
+        fclose(a);
+        return 0;
+    }
+    while ((n = fread(buf, 1, sizeof buf, a)) > 0)
+        ok &= fwrite(buf, 1, n, b) == n;
+    ok &= !ferror(a);
+    fclose(a);
+    ok &= fclose(b) == 0;
+    if (!ok || rename(tmp, to) != 0) {
+        unlink(tmp);
+        return 0;
+    }
+    return 1;
+}
+/* A kit kept in the library takes the sounds it would otherwise lose with it (docs/M0-AUDIT.md 44): one the project
+ * stores (proj:NAME) is copied into the kit's own sounds/ folder. 1: it is there now */
+int so_copy_out(const char *ref, const char *todir)
+{
+    char from[500], to[500];
+    struct stat st;
+    if (!ref || strncmp(ref, "proj:", 5) || !g_pdir[0] || !plain(ref + 5))
+        return 0;
+    snprintf(from, sizeof from, "%s/sounds/%s", g_pdir, ref + 5);
+    mkdir(todir, 0755);
+    snprintf(to, sizeof to, "%s/%s", todir, ref + 5);
+    return stat(to, &st) == 0 || copy_file(from, to);
+}
+/* .. and a kit put into a project brings them: every sound of that folder the project has not got is copied into the
+ * project's sounds/. A stored sound is named for what it holds, so one of that name there is that sound. How many came */
+int so_copy_in(const char *fromdir)
+{
+    DIR *d = opendir(fromdir);
+    struct dirent *e;
+    int n = 0;
+    if (!d || !g_pdir[0]) {
+        if (d)
+            closedir(d);
+        return 0;
+    }
+    while ((e = readdir(d))) {
+        char from[500], to[500];
+        struct stat st;
+        const char *dot = strrchr(e->d_name, '.');
+        if (!plain(e->d_name) || !dot || strcmp(dot, ".wav"))
+            continue;
+        snprintf(from, sizeof from, "%.400s/%.63s", fromdir, e->d_name);
+        snprintf(to, sizeof to, "%.400s/sounds/%.63s", g_pdir, e->d_name);
+        if (stat(to, &st) != 0 && copy_file(from, to))
+            n++;
+    }
+    closedir(d);
+    return n;
+}
+
 static void w32(uint8_t *p, uint32_t v) { p[0] = (uint8_t)v, p[1] = (uint8_t)(v >> 8), p[2] = (uint8_t)(v >> 16), p[3] = (uint8_t)(v >> 24); }
 
 /* A sound with no source of its own is stored in the project: one channel, 32-bit float, 44.1 kHz. Its file is named

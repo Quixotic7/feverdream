@@ -298,6 +298,84 @@ static void power_feed(const uint8_t p[4])
     status = cmd[1];
 }
 
+/* What the controls asked of the person's own presets and kits (core/ctl.c, C.lib_ask). Files are read and written
+ * here, outside the lock the sound is made under, and so is a preset's or a kit's text read; only the project is
+ * looked at, and the command given, under it. A kit takes the sounds the project stores for it along, and brings them
+ * back into whatever project it is loaded in (docs/M0-AUDIT.md 44). */
+static void lib_step(void)
+{
+    const int what = C.lib_ask, t = C.lib_t & (FD_NT - 1), place = C.lib_place;
+    const int kit = what == LIB_SAVE_KIT || what == LIB_LOAD_KIT || what == LIB_FORGET_KIT;
+    char sub[64], ksub[96], name[32], sdir[520], why[96] = "", refs[16][64];
+    char *text = 0;
+    size_t n = 0;
+    int ok = 0, nrefs = 0, i;
+    if (!what)
+        return;
+    snprintf(sub, sizeof sub, "%s", C.lib_sub), snprintf(name, sizeof name, "%s", C.lib_name);
+    if (what == LIB_SAVE_PRESET || what == LIB_SAVE_KIT) {
+        char base[24];
+        snprintf(base, sizeof base, "%.23s", name);
+        ok = st_lib_free(sub, kit, base, name, sizeof name);
+        if (!ok)
+            snprintf(why, sizeof why, "There is no room for another name");
+    }
+    snprintf(ksub, sizeof ksub, "kits/%.30s", name);
+    if (!st_lib_dir(ksub, sdir, (int)sizeof sdir - 8))
+        sdir[0] = 0;
+    strcat(sdir, "/sounds");
+    switch (what) {
+    case LIB_SAVE_PRESET:
+    case LIB_SAVE_KIT:
+        if (!ok)
+            break;
+        pthread_mutex_lock(&g_mu);
+        text = kit ? st_kit_text(&P, t, name, &n) : st_preset_text(&P, t, place, P.t[t].pad_sel & 15, name, &n);
+        for (i = 0; i < 16 && kit; i++)                 /* the sounds the project stores for this kit's pads */
+            if (P.t[t].slot[i].src == SRC_SAMPLE && !strncmp(P.t[t].slot[i].path, "proj:", 5) && strlen(P.t[t].slot[i].path) < 64)
+                snprintf(refs[nrefs++], 64, "%s", P.t[t].slot[i].path);
+        pthread_mutex_unlock(&g_mu);
+        ok = text && st_lib_write(kit ? ksub : sub, kit ? "kit" : name, text, n);
+        for (i = 0; i < nrefs && ok; i++)
+            so_copy_out(refs[i], sdir);
+        if (!ok)
+            snprintf(why, sizeof why, text ? "It could not be written" : "There is nothing here to save");
+        break;
+    case LIB_LOAD_PRESET:
+    case LIB_LOAD_KIT:
+        if (kit)
+            so_copy_in(sdir);
+        text = st_lib_read(kit ? ksub : sub, kit ? "kit" : name, &n);
+        if (!text)
+            snprintf(why, sizeof why, "Its file could not be read");
+        else {
+            fd_cmd k;
+            fd_prep p;
+            fd_reply r;
+            memset(&k, 0, sizeof k), memset(&r, 0, sizeof r);
+            k.op = (uint16_t)(kit ? FC_KIT_LOAD : FC_PRESET_LOAD), k.t = (int16_t)t, k.c = -1, k.dv = -1, k.pad = -1, k.a = place;
+            fd_cmd_prepare(&k, text, (int)n, &p);
+            pthread_mutex_lock(&g_mu);
+            ok = fd_cmd_apply2(&k, text, (int)n, &p, &r);
+            pthread_mutex_unlock(&g_mu);
+            fd_cmd_finish(&p);
+            if (!ok)
+                snprintf(why, sizeof why, "%s", r.err);
+        }
+        break;
+    default:
+        ok = st_lib_remove(kit ? "kits" : sub, name, kit);
+        if (!ok)
+            snprintf(why, sizeof why, "It could not be taken away");
+        break;
+    }
+    free(text);
+    pthread_mutex_lock(&g_mu);
+    C.lib_ask = LIB_NONE;
+    c_lib_done(what, ok, ok ? name : why);
+    pthread_mutex_unlock(&g_mu);
+}
+
 int fd_ui_step(uint32_t now_ms)
 {
     uint8_t p[4];
@@ -350,6 +428,7 @@ int fd_ui_step(uint32_t now_ms)
         pthread_mutex_unlock(&g_mu);
         fd_cmd_finish(&p);
     }
+    lib_step();
     if (!g_save_else && fd_rec_waiting()) {             /* with no server beside it (the simulator), a recording that has ended is put away here */
         pthread_mutex_lock(&g_mu);
         fd_rec_settle();

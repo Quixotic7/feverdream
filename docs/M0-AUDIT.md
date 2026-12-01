@@ -3003,3 +3003,78 @@ of 2902. The unit was put back as it was: its project byte for byte, the test's 
 them) and devices taken away by name, its own software running, Schwung's three files unchanged. **Not
 checked: by ear or by hand. No real input has been recorded with the Move's own buttons, the input has not
 been heard through a track on the unit, and the second press past the warning has not been tried there.**
+
+## 44. M6, seventh part: presets and kits on the Move (1 December 2026)
+
+Stage 7 of `docs/M6-PLAN.md`, its first half. Section 28 gave the engine presets and kits and left them in the
+browser: "A Move with no page beside it cannot list or load a preset yet. The commands are there for it; the
+folders and the Move's own screens are not." These are the folders and the screens. Projects are the second
+half, proposed in the plan and not built.
+
+![The sheet, the list, and a kit's question](img/m6-keeping.png)
+
+**The engine writes what it reads.** Until now only the page made a preset's or a kit's text, from its own copy
+of the project. The core does it too (`st_preset_text`, `st_kit_text`, `core/store.c`), with the code that
+writes a device into a project's file. So the text is the same text, and `PRESET_LOAD` and `KIT_LOAD` read it
+as they read a page's.
+
+**Where they are kept.** Under the host's data folder, belonging to no project:
+`presets/<DEVICE>/<NAME>.json`, a preset's own text, which a page takes in as it is; and
+`kits/<NAME>/kit.json`, a kit's own text, with `sounds/` beside it. A preset is filed by its device's kind, so
+the list for a device is the presets that fit it. In a file's name a space is an underscore, and nothing but
+letters, figures, the underscore and the dash is let into one: a name cannot lead out of its folder.
+
+**A kit's sounds** follow section 21's rule as a page's kits do. A pad that points at a file goes on pointing
+at it. A sound the project stores (`proj:NAME`) would be lost to any other project, so it is copied beside the
+kit when the kit is kept, and copied into the open project's `sounds/` before the kit is loaded there. A stored
+sound's file is named for what it holds, so one of that name already there is that sound.
+
+**No file under the sound's lock.** The controls ask (`C.lib_ask`), and the control thread does it after it has
+let the lock go (`core/app.c`, `lib_step`): the folder read for a free name, the file written or read, the
+text read into a preset or a kit. Only the project is looked at, and the command given, under the lock. The
+list itself is a folder's names read where the sample browser reads its own, which is under the lock, as that
+one is.
+
+**On the unit** (`DESIGN.md` 6.8, as far as it goes):
+
+- At the chain, Shift + a press on a synth's sound opens its sheet: `LOAD`, `SAVE AS`. On a kit's sound:
+  `PAD SOURCE` (stage 5's list, now a step further in), `LOAD KIT`, `SAVE KIT`. On an effect the two join its
+  options after `REMOVE`.
+- `SAVE AS` and `SAVE KIT` make the name themselves, as Move does: the device's name, or `KIT`, and the first
+  number not taken. `SAVED` / `SUB 1`.
+- `LOAD` lists the presets of that device. A press loads one (`PRESET_LOAD`), which is a step of undo:
+  `UNDO PRESET`. With none to list it says so, and how one is made.
+- `LOAD KIT` lists the kits. A kit's loading empties the undo journal (section 28), so the first press only
+  says `NO UNDO` / `PRESS AGAIN`, with the sentence, and a second within four seconds loads it.
+- Delete + a press in either list forgets the one under the wheel: `FORGET IT?` / `PRESS AGAIN`, then gone, a
+  kit with its sounds.
+- The words on the sheet are the design's own, `LOAD` and `SAVE AS`. `LOAD PRESET` is eleven characters and the
+  list's line holds ten at its full size.
+
+**Tradeoffs taken**
+
+- *No name of one's own.* There is no keyboard on the unit yet (`DESIGN.md` 5.1 means Move's wheel keyboard).
+- *Of the sheet's five entries, two.* Save over the preset it came from, Init and Revert want the device to know
+  which preset it came from, which nothing records yet. So there is no front item with the preset's name either.
+- *A synth's list is its own kind's.* A preset of another synth would make that the track's instrument, which
+  the command does; the list does not offer it.
+- *No preset of a sampler or of one pad*, which carry a sound; no rack; no bus chain.
+- *Two libraries.* A page keeps its own in the browser; the Move's is on the Move. A preset's file from the
+  Move goes into a page by FILE > TAKE IN. A kit's does not yet: the page takes kits in a zip.
+- *A list reads its folder under the lock*, as the sample browser does. With hundreds of presets of one device
+  that would want moving.
+
+**Checked on the desk**
+
+- `tests/keeping.txt`, 47 expectations: a synth's sheet; no presets yet, said; a value turned, saved as
+  `SUB 1`, turned further, the preset loaded and the value back, Undo and it is as before the load; an effect's
+  preset the same way, into the effect that is there; a kit kept, its pad's choke group changed, the kit loaded
+  on the second press and the group back; the kit forgotten on the second press; no kits, said.
+- `make lib-test` is new, 9 checks, the whole core with files and no surface: a synth's preset and a kit as
+  the core writes them are read back value for value; an audio track has none; a name made ready, a file
+  written, listed, read back the same, the next name, forgotten; `presets/../../elsewhere` and a preset called
+  `../../evil` stay inside the folder; a stored sound copied beside a kit, brought into another project once
+  and not twice; a kit forgotten with its sound and its folder.
+- `tests/pads.txt` follows `PAD SOURCE` one step further in. `make check`: 368 ok, the recordings unchanged.
+  The Move's package builds.
+- `web/move-check.mjs` gains a check, its 59th. **Not checked: on the unit.**

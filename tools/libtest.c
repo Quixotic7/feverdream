@@ -1,0 +1,117 @@
+/* SPDX-License-Identifier: MPL-2.0 */
+/* Checks of the person's own presets and kits on a host's disk (docs/M0-AUDIT.md 44): the text the engine writes of a
+ * device and of a kit is text it reads; a name made ready, a file written, listed, read and taken away; a kit's stored
+ * sounds going with it out of one project and into another; and a name that cannot lead out of its folder.
+ * Everything is written under build/, in a folder made for this run. */
+#define _GNU_SOURCE
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+#include "cmd.h"
+#include "core.h"
+#include "fd.h"
+
+static int failed;
+static void ok(const char *name, int pass, const char *detail)
+{
+    printf("%s %s%s%s\n", pass ? "ok  " : "FAIL", name, detail && detail[0] ? "  " : "", detail ? detail : "");
+    failed += !pass;
+}
+static long size_of(const char *path)
+{
+    struct stat st;
+    return stat(path, &st) == 0 ? (long)st.st_size : -1;
+}
+
+int main(void)
+{
+    static char names[8][160];
+    static float tone[2000];
+    char dir[200] = "build/libtest-XXXXXX", d[600], name[32], name2[32], a[420], b[420], kitsounds[420], ref[80], file[420];
+    char *text, *back;
+    size_t n = 0, m = 0;
+    int i, r1, r2, r3, listed, synth = -1, kit = -1;
+    mkdir("build", 0755);
+    if (!mkdtemp(dir)) {
+        printf("FAIL no folder to work in\n");
+        return 1;
+    }
+    fd_init(dir);                                       /* a new project, in a data folder of its own */
+    for (i = 0; i < FD_NT; i++) {
+        if (P.t[i].type == TY_SYNTH && synth < 0) synth = i;
+        if (P.t[i].type == TY_KIT && kit < 0) kit = i;
+    }
+
+    /* the text of a device and of a kit */
+    {
+        const void *ty = 0;
+        static float vals[32];
+        static fd_project q;
+        char path[160], why[96];
+        int preset = 0, left = -1, okp, okk;
+        P.t[synth].synth[SY_CUT] = 0.3125f;
+        text = st_preset_text(&P, synth, -1, 0, "DEEP ONE", &n);
+        okp = text && st_preset_parse(text, n, &ty, vals, &preset, path, sizeof path, why, sizeof why);
+        snprintf(d, sizeof d, "%d bytes; read back: %s, its filter at %.4f (set to 0.3125)%s%s", (int)n, okp ? ((const fd_devtype *)ty)->dev->name : "NOT READ", (double)vals[SY_CUT], okp ? "" : ": ", okp ? "" : why);
+        ok("a synth's preset as the Move writes it is a preset the engine reads, value for value", okp && ((const fd_devtype *)ty)->dev == dev_engine(P.t[synth].engine) && vals[SY_CUT] == 0.3125f, d);
+        free(text);
+        P.t[kit].slot[3].strip[PS_CHOKE] = 5;
+        text = st_kit_text(&P, kit, "HOUSE", &n);
+        okk = text && st_kit_parse(text, n, &q, &left);
+        snprintf(d, sizeof d, "%d bytes; read back: %s, %d of its devices left out, pad 4 in choke group %g (set to 5), pad 1 holds %s", (int)n, okk ? "a kit" : "NOT READ", left, (double)q.t[0].slot[3].strip[PS_CHOKE],
+                 q.t[0].slot[0].path);
+        ok("a kit as the Move writes it is a kit the engine reads: its pads, their routing", okk && left == 0 && q.t[0].slot[3].strip[PS_CHOKE] == 5 && !strcmp(q.t[0].slot[0].path, P.t[kit].slot[0].path), d);
+        ok("a synth track has no kit to write, and an audio track no preset", !st_kit_text(&P, synth, "X", &m) && (P.t[synth].type = TY_AUDIO, !st_preset_text(&P, synth, -1, 0, "X", &m)), "");
+        P.t[synth].type = TY_SYNTH;
+    }
+
+    /* a file of the library */
+    r1 = st_lib_free("presets/SUB", 0, "SUB", name, sizeof name);
+    r2 = st_lib_write("presets/SUB", name, text, n);
+    listed = st_lib_list("presets/SUB", 0, names, 8);
+    back = st_lib_read("presets/SUB", name, &m);
+    r3 = st_lib_free("presets/SUB", 0, "SUB", name2, sizeof name2);
+    st_lib_dir("presets/SUB", a, sizeof a);
+    snprintf(d, sizeof d, "the first name made ready: %s; written to %s/SUB_1.json; the folder lists %d: %s; read back %d bytes of %d, the same: %s; the next name: %s", name, a, listed, listed ? names[0] : "",
+             (int)m, (int)n, back && m == n && !memcmp(back, text, n) ? "yes" : "NO", name2);
+    ok("a name is made ready, the file written, listed and read back as it was", r1 && r2 && listed == 1 && !strcmp(names[0], "SUB 1") && back && m == n && !memcmp(back, text, n) && r3 && !strcmp(name2, "SUB 2"), d);
+    free(back);
+    r1 = st_lib_remove("presets/SUB", name, 0);
+    ok("forgotten, it is gone from the folder", r1 && st_lib_list("presets/SUB", 0, names, 8) == 0, "");
+
+    /* a name cannot lead out of the library */
+    st_lib_dir("presets/../../elsewhere", a, sizeof a);
+    r1 = st_lib_write("presets/../..", "../../evil", text, n);
+    snprintf(b, sizeof b, "%s/presets/evil.json", dir);
+    snprintf(d, sizeof d, "presets/../../elsewhere is taken as %s; a preset named ../../evil under presets/../.. was written as %s", a, size_of(b) > 0 ? b : "SOMETHING ELSE");
+    ok("a name that points out of its folder is kept inside it", !strstr(a, "..") && r1 && size_of(b) > 0, d);
+
+    /* a kit's stored sounds: out of the project with the kit, and into another */
+    for (i = 0; i < 2000; i++)
+        tone[i] = 0.25f * (float)((i % 100) < 50 ? 1 : -1);
+    r1 = fd_host_keep("CLAP", tone, 2000, ref, sizeof ref);
+    snprintf(P.t[kit].slot[2].path, sizeof P.t[kit].slot[2].path, "%s", ref);
+    st_lib_dir("kits/HOUSE 1", a, sizeof a);
+    snprintf(kitsounds, sizeof kitsounds, "%s/sounds", a);
+    r2 = st_lib_write("kits/HOUSE 1", "kit", text, n) && so_copy_out(ref, kitsounds);
+    snprintf(file, sizeof file, "%s/%s", kitsounds, ref + 5);
+    snprintf(d, sizeof d, "the project calls it %s; beside the kit: %s, %ld bytes", ref, file, size_of(file));
+    ok("a sound the project stores for a kit's pad is copied beside the kit when the kit is kept", r1 && r2 && !strncmp(ref, "proj:", 5) && size_of(file) > 8000, d);
+    snprintf(b, sizeof b, "%s/projects/another", dir);
+    so_set_dir(b);                                      /* another project: it has no such sound */
+    r1 = fd_host_file(ref, a, sizeof a) && size_of(a) < 0;
+    r2 = so_copy_in(kitsounds);
+    r3 = so_copy_in(kitsounds);
+    snprintf(d, sizeof d, "in another project the sound was missing; loading the kit brought %d (a second time %d); it is at %s, %ld bytes, as beside the kit (%ld)", r2, r3, a, size_of(a), size_of(file));
+    ok("and comes into whatever project the kit is loaded in, once", r1 && r2 == 1 && r3 == 0 && size_of(a) == size_of(file) && size_of(a) > 8000, d);
+    listed = st_lib_list("kits", 1, names, 8);
+    r1 = st_lib_remove("kits", "HOUSE 1", 1);
+    snprintf(d, sizeof d, "the kits listed: %d, %s; forgotten: its text, its sound and its folder gone: %s", listed, listed ? names[0] : "", size_of(file) < 0 && st_lib_list("kits", 1, names, 8) == 0 ? "yes" : "NO");
+    ok("a kit is listed by its folder, and forgotten with its sounds", listed == 1 && !strcmp(names[0], "HOUSE 1") && r1 && size_of(file) < 0 && st_lib_list("kits", 1, names, 8) == 0, d);
+    free(text);
+    printf(failed ? "%d FAILED\n" : "all passed\n", failed);
+    return failed != 0;
+}

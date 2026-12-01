@@ -637,6 +637,17 @@ int st_from_text(fd_project *p, const char *s, size_t n);   /* 0: it was not a p
 int st_lost(void);                                      /* devices of kinds unknown here that the last read could not keep */
 int st_notes(void);                                     /* about the last read. 4: it had a third return, whose sends became a chorus on each track; 8: and not all of them could be kept */
 int st_list_samples(char names[][160], int max);
+char *st_preset_text(const fd_project *p, int t, int place, int pad, const char *name, size_t *n);   /* one device as a preset's text, from malloc; place under 0: the instrument */
+char *st_kit_text(const fd_project *p, int t, const char *name, size_t *n);
+/* the person's own presets and kits on this host's disk (core/store.c): sub is a folder under the data folder */
+int st_lib_dir(const char *sub, char *out, int cap);
+int st_lib_list(const char *sub, int dirs, char names[][160], int max);
+int st_lib_free(const char *sub, int dirs, const char *base, char *out, int cap);
+int st_lib_write(const char *sub, const char *name, const char *text, size_t n);
+char *st_lib_read(const char *sub, const char *name, size_t *n);
+int st_lib_remove(const char *sub, const char *name, int kit);
+int so_copy_out(const char *ref, const char *todir);
+int so_copy_in(const char *fromdir);
 void st_mark(void);                                     /* the project changed: saved a few seconds later */
 int st_dirty(uint32_t now);
 

@@ -8,7 +8,9 @@
 typedef struct { uint8_t down, held, used; uint32_t t; } btn;
 
 enum { MODE_NOTE, MODE_SESSION };
-enum { OV_NONE, OV_SETUP, OV_TEMPO, OV_BROWSE, OV_TYPE, OV_FX, OV_FXOPT, OV_RET, OV_SEQ, OV_TOOLS, OV_SRC };
+enum { OV_NONE, OV_SETUP, OV_TEMPO, OV_BROWSE, OV_TYPE, OV_FX, OV_FXOPT, OV_RET, OV_SEQ, OV_TOOLS, OV_SRC, OV_SHEET, OV_LIB };
+/* what the controls ask of app.c about the person's own presets and kits, which are files (docs/M0-AUDIT.md 44) */
+enum { LIB_NONE, LIB_SAVE_PRESET, LIB_LOAD_PRESET, LIB_SAVE_KIT, LIB_LOAD_KIT, LIB_FORGET_PRESET, LIB_FORGET_KIT };
 /* the Tools belt (Shift + Step 13): what the engine's step tools do to the clip's loop (cmd.def, STEP_TOOL) */
 enum { TOOL_EUCLID, TOOL_ROTATE, TOOL_SHIFT, TOOL_REVERSE, TOOL_INVERT, TOOL_DENSITY, TOOL_N };
 extern const char *const TOOL_NAME[TOOL_N];
@@ -70,6 +72,13 @@ typedef struct {
     uint32_t t_page_click, t_pad_click, t_trk_click, t_step_click;
     int leave, edit_open;
     int load_all;                       /* asked of app.c, which may touch files: a track's sounds read again; one more than the track */
+    /* keeping (docs/DESIGN.md 6.8, docs/M0-AUDIT.md 44) */
+    uint8_t sheet[6];                   /* what a device's sheet lists, SH_* */
+    int lib_kit, lib_place;             /* the list shown: kits, or presets; and the place a preset goes to: under 0 the instrument, else the effect there */
+    int lib_ask, lib_t;                 /* asked of app.c: LIB_*, for that track */
+    char lib_sub[48], lib_name[24];     /* .. the folder under the data folder, and the name (a new one's: what it begins with) */
+    int sure;                           /* what a second press would do: 1 + the list's item; 0 nothing */
+    uint32_t sure_until;
     /* Sampling Mode (docs/DESIGN.md 10, docs/M0-AUDIT.md 43) */
     int sampling, rec_src;              /* the layer is up; what it records from, RS_* */
     int rec_ask, rec_t, rec_c;          /* asked of app.c, which may take the time: a recording begun. One more than its source; the track and the clip */
@@ -94,6 +103,7 @@ extern const char *const REC_NAME[RS_N];        /* what a recording is made from
 int c_samp_clip(int pad);                       /* Sampling Mode: the clip a pad records into; -1: a pad with no job */
 int c_rec_busy(void);                           /* a recording is waiting for its bar, under way, or ending at the coming bar */
 void c_rec_asked(int ok, const char *err);      /* app.c: the recording asked for was begun, or refused in those words */
+void c_lib_done(int what, int ok, const char *text);    /* app.c: what was asked of the library is done (text: its name), or was not (text: why) */
 int c_pad_page(int t);                          /* is the page shown the chosen kit pad's own, PAD? */
 const char *c_pad_name(int t, int pad);         /* what a kit's pad holds, by name: its sample, or its drum synth's sound */
 int c_chain(int t, int out[NCHAIN]);            /* the belt's boxes in the order the sound passes them: DV_*, and DV_ADD; how many */

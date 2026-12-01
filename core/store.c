@@ -368,6 +368,65 @@ char *st_to_text(const fd_project *p, size_t *n)
     return b;
 }
 
+/* A preset's text (docs/M0-AUDIT.md 28): one device of track t, written as the project's file writes it, under a
+ * name. place under 0: the track's instrument (a synth's, a sampler's, or on a kit the device on pad `pad`); else the
+ * effect at that place. From malloc. 0: there is nothing there to save */
+char *st_preset_text(const fd_project *p, int t, int place, int pad, const char *name, size_t *n)
+{
+    const fd_track *k = &p->t[t];
+    fd_inst in[FD_NINST];
+    const int cnt = r_list((fd_project *)p, t, in, FD_NINST);
+    char *b = 0;
+    FILE *f;
+    int i;
+    for (i = 0; i < cnt; i++) {
+        const fd_inst *q = &in[i];
+        if (place >= 0 ? q->role == RL_INS && q->at == place : k->type == TY_KIT ? q->role == RL_PAD && q->at == pad : q->role == RL_SRC && k->type != TY_AUDIO)
+            break;
+    }
+    if (i == cnt || !(f = open_memstream(&b, n)))
+        return 0;
+    fprintf(f, "{\"feverdream-preset\":1,\"name\":");
+    wstr(f, name);
+    fprintf(f, ",\"device\":");
+    write_dev(f, &in[i], in[i].role == RL_PAD ? k->slot[in[i].at].path : in[i].role == RL_SRC && k->type == TY_SAMPLER ? k->slot[0].path : 0,
+              in[i].role == RL_SRC && k->type == TY_SYNTH ? k->preset : -1);
+    fprintf(f, "}");
+    if (fclose(f) != 0) {
+        free(b);
+        return 0;
+    }
+    return b;
+}
+/* A kit's text: kit track t's sixteen pads, each pad's routing and the track's effects. 0: it is no kit track */
+char *st_kit_text(const fd_project *p, int t, const char *name, size_t *n)
+{
+    const fd_track *k = &p->t[t];
+    fd_inst in[FD_NINST];
+    const int cnt = r_list((fd_project *)p, t, in, FD_NINST);
+    char *b = 0;
+    FILE *f;
+    int i, first = 1;
+    if (k->type != TY_KIT || !(f = open_memstream(&b, n)))
+        return 0;
+    fprintf(f, "{\"feverdream-kit\":1,\"name\":");
+    wstr(f, name);
+    fprintf(f, ",\"devices\":[");
+    for (i = 0; i < cnt; i++) {
+        const fd_inst *q = &in[i];
+        if (q->role != RL_PAD && q->role != RL_STRIP && q->role != RL_INS)
+            continue;
+        fprintf(f, "%s\n", first ? "" : ","), first = 0;
+        write_dev(f, q, q->role == RL_PAD ? k->slot[q->at].path : 0, -1);
+    }
+    fprintf(f, "]}");
+    if (fclose(f) != 0) {
+        free(b);
+        return 0;
+    }
+    return b;
+}
+
 /* ------------------------------------------------------------------ reading: a small JSON tree */
 typedef struct jn { char type; const char *key; int klen; const char *str; int slen; double num; struct jn *child, *next; const char *raw; int rawlen; } jn;
 static jn *g_pool;
@@ -1021,6 +1080,173 @@ static int scan(const char *dir, char names[][160], int n, int max, int depth)
     }
     closedir(d);
     return n;
+}
+
+/* ------------------------------------------------------------------ the person's own presets and kits, on this host's disk
+ * (docs/M0-AUDIT.md 44). They belong to no project. A preset is <data>/presets/<DEVICE>/<NAME>.json: the preset's own
+ * text, which a page takes in as it is. A kit is <data>/kits/<NAME>/kit.json, the kit's own text, with the sounds it
+ * would otherwise lose in sounds/ beside it. In a file's name a space is an underscore; nothing but letters, figures,
+ * the underscore and the dash is let into one, so no name leads out of its folder. */
+static void lib_file(char *out, int cap, const char *name)
+{
+    int n = 0;
+    for (; *name && n < cap - 1; name++) {
+        const char c = *name;
+        if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-')
+            out[n++] = c;
+        else if (c == ' ' || c == '_')
+            out[n++] = '_';
+    }
+    out[n] = 0;
+}
+/* <data>/<sub>, every part of sub made a file's name; 0: there is no data folder */
+int st_lib_dir(const char *sub, char *out, int cap)
+{
+    char part[48];
+    int n;
+    if (!g_dir[0])
+        return 0;
+    n = snprintf(out, (size_t)cap, "%s", g_dir);
+    while (sub && *sub && n < cap - 50) {
+        const char *sl = strchr(sub, '/');
+        char raw[48];
+        snprintf(raw, sizeof raw, "%.*s", (int)(sl ? sl - sub : (long)strlen(sub)), sub);
+        lib_file(part, sizeof part, raw);
+        if (part[0])
+            n += snprintf(out + n, (size_t)(cap - n), "/%s", part);
+        sub = sl ? sl + 1 : 0;
+    }
+    return 1;
+}
+static void lib_mkdirs(char *path)                      /* every folder on the way to it */
+{
+    char *p;
+    for (p = path + 1; *p; p++)
+        if (*p == '/') {
+            *p = 0, mkdir(path, 0755), *p = '/';
+        }
+    mkdir(path, 0755);
+}
+/* what is in <data>/<sub>: its .json files (dirs 0) or its folders (dirs 1), by name without the ending, a space where
+ * the file has an underscore, in order */
+int st_lib_list(const char *sub, int dirs, char names[][160], int max)
+{
+    char dir[400], p[600];
+    DIR *d;
+    struct dirent *e;
+    int n = 0, i;
+    if (!st_lib_dir(sub, dir, sizeof dir) || !(d = opendir(dir)))
+        return 0;
+    while ((e = readdir(d)) && n < max) {
+        struct stat st;
+        const char *dot = strrchr(e->d_name, '.');
+        if (e->d_name[0] == '.' || strlen(e->d_name) > 60)
+            continue;
+        snprintf(p, sizeof p, "%s/%s", dir, e->d_name);
+        if (stat(p, &st) != 0 || (dirs ? !S_ISDIR(st.st_mode) : !(S_ISREG(st.st_mode) && dot && !strcmp(dot, ".json"))))
+            continue;
+        snprintf(names[n], 160, "%.*s", dirs ? 60 : (int)(dot - e->d_name), e->d_name);
+        for (i = 0; names[n][i]; i++)
+            if (names[n][i] == '_')
+                names[n][i] = ' ';
+        n++;
+    }
+    closedir(d);
+    qsort(names, (size_t)n, 160, cmp);
+    return n;
+}
+/* a name nothing there has yet: BASE 1, BASE 2, and so on. 0: none of the first 999 is free */
+int st_lib_free(const char *sub, int dirs, const char *base, char *out, int cap)
+{
+    char dir[400], p[600], f[48], b[24];
+    struct stat st;
+    int i;
+    snprintf(b, sizeof b, "%.8s", base);
+    if (!st_lib_dir(sub, dir, sizeof dir))
+        return 0;
+    for (i = 1; i < 1000; i++) {
+        snprintf(out, (size_t)cap, "%s %d", b, i);
+        lib_file(f, sizeof f, out);
+        snprintf(p, sizeof p, "%s/%s%s", dir, f, dirs ? "" : ".json");
+        if (stat(p, &st) != 0)
+            return 1;
+    }
+    return 0;
+}
+int st_lib_write(const char *sub, const char *name, const char *text, size_t n)
+{
+    char dir[400], f[48], path[600], tmp[620];
+    FILE *o;
+    lib_file(f, sizeof f, name);
+    if (!f[0] || !st_lib_dir(sub, dir, sizeof dir))
+        return 0;
+    lib_mkdirs(dir);
+    snprintf(path, sizeof path, "%s/%s.json", dir, f);
+    snprintf(tmp, sizeof tmp, "%s.tmp", path);
+    if (!(o = fopen(tmp, "w")))
+        return 0;
+    if (fwrite(text, 1, n, o) != n || fflush(o) != 0 || fsync(fileno(o)) != 0) {
+        fclose(o), unlink(tmp);
+        return 0;
+    }
+    if (fclose(o) != 0 || rename(tmp, path) != 0) {
+        unlink(tmp);
+        return 0;
+    }
+    return 1;
+}
+char *st_lib_read(const char *sub, const char *name, size_t *n)
+{
+    char dir[400], f[48], path[600], *b;
+    FILE *o;
+    long sz;
+    lib_file(f, sizeof f, name);
+    if (!f[0] || !st_lib_dir(sub, dir, sizeof dir))
+        return 0;
+    snprintf(path, sizeof path, "%s/%s.json", dir, f);
+    if (!(o = fopen(path, "r")))
+        return 0;
+    fseek(o, 0, SEEK_END), sz = ftell(o), fseek(o, 0, SEEK_SET);
+    if (sz < 2 || sz > 4 * 1024 * 1024 || !(b = malloc((size_t)sz + 1))) {
+        fclose(o);
+        return 0;
+    }
+    *n = fread(b, 1, (size_t)sz, o), b[*n] = 0;
+    fclose(o);
+    return b;
+}
+/* one preset's file taken away; or with kit 1 a kit's folder: its text, the sounds beside it, and the folder */
+int st_lib_remove(const char *sub, const char *name, int kit)
+{
+    char dir[400], f[48], path[600];
+    lib_file(f, sizeof f, name);
+    if (!f[0] || !st_lib_dir(sub, dir, sizeof dir))
+        return 0;
+    if (!kit) {
+        snprintf(path, sizeof path, "%s/%s.json", dir, f);
+        return unlink(path) == 0;
+    }
+    {
+        char kd[460], sd[480];
+        DIR *d;
+        struct dirent *e;
+        snprintf(kd, sizeof kd, "%s/%s", dir, f);
+        snprintf(sd, sizeof sd, "%s/sounds", kd);
+        if ((d = opendir(sd))) {
+            while ((e = readdir(d))) {
+                const char *dot = strrchr(e->d_name, '.');
+                if (e->d_name[0] != '.' && dot && !strcmp(dot, ".wav") && strlen(e->d_name) < 64) {
+                    snprintf(path, sizeof path, "%s/%s", sd, e->d_name);
+                    unlink(path);
+                }
+            }
+            closedir(d);
+            rmdir(sd);
+        }
+        snprintf(path, sizeof path, "%s/kit.json", kd);
+        unlink(path);
+        return rmdir(kd) == 0;
+    }
 }
 
 int st_list_samples(char names[][160], int max)

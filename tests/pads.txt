@@ -64,9 +64,11 @@ wait 1100
 shot 83-pad-enters
 tap 51
 wait 1200
-cc 49 127               # Shift + a press on a kit's sound: what the chosen pad can hold, opened on what it holds
+cc 49 127               # Shift + a press on a kit's sound: its sheet, PAD SOURCE first
 tap 3
 cc 49 0
+expect ov=11
+tap 3                   # what the chosen pad can hold, opened on what it holds
 expect ov=10
 said SAMPLE
 shot 84-pad-source
@@ -76,6 +78,7 @@ expect src=0
 cc 49 127
 tap 3
 cc 49 0
+tap 3
 cc 14 2                 # the second of the drum synth's sounds
 said SYN SNARE
 tap 3
@@ -98,6 +101,7 @@ tap 51
 cc 49 127
 tap 3
 cc 49 0
+tap 3
 expect ov=10
 tap 51                  # Back: left as it is
 expect ov=0
