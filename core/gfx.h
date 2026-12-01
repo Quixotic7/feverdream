@@ -29,6 +29,11 @@ int g_textw(const char *t, int k);
 void g_textc(gfx *s, int xc, int y, const char *t, int v, int k);
 /* a line that must fit w dots: the size k if it fits, else the next smaller */
 void g_fit(gfx *s, int x, int y, int w, const char *t, int v, int k);
+/* the small face, 3 x 5 (docs/M0-AUDIT.md 68): the device page's header and marks; returns the x after it */
+int g_tiny(gfx *s, int x, int y, const char *t, int v, int k);
+int g_tinyw(const char *t, int k);
+void g_shade(gfx *s, int x, int y, float level);            /* a dot of a tint, 0..1 */
+void g_dash(gfx *s, int x0, int y0, int x1, int y1, int on, int off, int v);
 void g_pack(const gfx *s, uint8_t out[1024]);               /* for the panel: 8 pages x 128 columns, bit 0 the top */
 
 #endif

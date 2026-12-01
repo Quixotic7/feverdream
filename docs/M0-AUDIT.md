@@ -4284,3 +4284,80 @@ V0.1 ****") and what is being made ready, to "THE MACHINE IS DREAMING. YOU MAY B
 
 - A page that controls the Move ("MOVE ENGINE LINKED"), in a browser. The pace of it, watched in real time
   from start to end: every look was at a held frame.
+
+## 68. The device page on the Move, after the owner's mockup (1 December 2026)
+
+The owner made a mockup of how a device should be drawn on the Move's screen (a page of its own outside the
+repository: four layouts, six ways to draw the knobs, and a view for a touched knob) and asked for it in place
+of the pages there were. The mockup opens on its first layout, "split stage", with the first knob style, a
+fader with a slit cap: that pair is what was built.
+
+**What was built** (`core/ui.c`, `core/gfx.c`; pictures in `docs/img/m6-device-pages.png`)
+
+- **The page**: a header eight dots high (the device, the page, a block a page with the shown one solid; a
+  dotted line under it); a picture of what the page's values do, 31 dots high; and **the eight knobs as
+  faders**, a column a knob as the knobs lie: a dotted rail, a cap with a slit where the value is, a tick at
+  the middle of one that goes both ways, a dotted line between the two fours. A knob with no job has no rail.
+- **The pictures**, drawn as the mockup draws them: the two oscillators, sub and noise as the one wave they
+  make, moving and tinted; a filter as bars two dots wide; an envelope as a line with a hollow square at each
+  corner, the newest note's place riding it; the LFO's wave moving; a track's strip as two pillars and what
+  it sends. Added here in the same manner: a sample's wave, solid where it is played and dotted where it is
+  not; and beside an envelope, the level it rises to.
+- **A picture belongs to values, not to a device.** It is made from a device's values by what they are (their
+  pictograms): any device with a pair of oscillators, a filter with its resonance, three or more of an
+  envelope's four parts, an LFO that is sent somewhere, a sample's start, or a mix strip gets that picture. A
+  page shows the pictures two or more of its knobs belong to, the first two as the knobs lie, side by side;
+  one alone has the width. So SUB's FILTER page is the filter and its envelope as the mockup has it, FM's AMP
+  page is its envelope and its vibrato, and the FILTER effect is a filter. **A page with no such picture shows
+  its eight pictograms**, as before, in the new frame.
+- **A knob touched or turned has the whole screen**: its name on a banner with which knob it is (K1 to K8);
+  the picture it belongs to, with its own part marked (an envelope's corner gets a broken line to the floor;
+  with the envelope's amount under the hand the filter is drawn where the envelope takes it, and a broken
+  line stands where the knob has it; a wave under the hand is drawn thick); its value large; a bar of how far
+  along it is (a box a choice for four or fewer, from the middle for one that goes both ways); and the eight
+  knobs as marks, its own solid. A value with no such picture has its own pictogram large beside its value;
+  one with no pictogram, the mockup's arc.
+- **At the chain and inside a device.** At the chain the wheel goes from device to device, so the header
+  names the device alone and its marks are the chain's boxes, small. Inside, it is the mockup's header.
+- **The steps are on the sequencer's page only**, as the mockup says: there they lie along the bottom where
+  another device has its knobs. A device's page no longer has the row of steps under it at the chain.
+- **A second face**, 3 x 5 (`g_tiny`), the mockup's, with a dozen marks added for what values hold; a dot of
+  a tint in the mockup's seven patterns (`g_shade`); a line of dashes (`g_dash`).
+
+**Tradeoffs**
+
+- **This goes back on two things the owner said of an earlier mockup** (24 November, recorded in
+  `docs/DESIGN.md` 3.1): that small text is hard to read on that panel, and that a knob touched over
+  pictograms should not take the whole screen. The new mockup is the owner's own and later, and has both: a
+  small face in the header and the banner, and a full-screen view at a touch. It was followed. **Whether the
+  small face reads on the panel itself is not known here**; everything it says is also spoken.
+- **A device's pages are as they were.** The mockup lays SUB out in four full pages (it joins AMP and LFO,
+  moves pulse width to the oscillators, and has a fourth of glide, velocity, level, a drive and the track's
+  mix). SUB keeps its five (MAIN, OSC, FILTER, AMP, LFO): the knobs under the hand stay where they were, and
+  a synth's page cannot hold the track's mix without a new kind of page. The drive is not a value SUB has.
+- **Left out of the mockup**: its other three layouts (the filter that shows left and right apart needs a
+  value no device has), its other five knob styles, its page of the track's mix inside a synth.
+- **An envelope's times are drawn by their root**, as the page before drew them and not as the mockup does:
+  with the engine's times, short ones would be a few dots.
+- **The mark in the corner** (recording, Shift held, a fill) is where it was, over the picture's right end and
+  the top of the eighth knob.
+- The sequencer's page and a page with no picture are pictograms in the new frame, not new pictures. The page
+  of a held step, the pad layouts, TUMBLE, Session Mode and the cards for tempo and volume are as they were.
+- `docs/DESIGN.md` 3.1 still describes the pages there were: this section is the record of the change.
+
+**Checked**
+
+- In the simulator, pictures looked at beside the mockup: SUB at the chain and its five pages; WAVE 1, the
+  envelope's amount, the filter's decay, the LFO's rate and GLIDE under the hand; a reverb (pictograms) and
+  its decay under the hand; a kit's sample, its PLAY page and its pad's page; a track's MIX page; the
+  sequencer's page with its steps. `tests/devpage.txt` walks them in `make check`, with what the controls do
+  under them checked as it was.
+- `make check`: 411 checks, none failing; the recorded sound unchanged.
+
+**Not checked**
+
+- **On the Move's panel, anything**: whether the small face and the two-dot bars read at that size, how the
+  moving pictures look at thirty frames a second, what drawing them costs there.
+- FM's and PLUCK's pages, an audio track's, a sampler track's, the returns' and the master's: drawn by the
+  same code, not looked at.
+- The mark in the corner over the new page.

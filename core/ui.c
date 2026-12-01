@@ -543,28 +543,8 @@ static void level_meter(gfx *s, int t, float v)        /* a track's meter, live,
     g_hl(s, x - 2, y + h - 2 - (int)(v * (float)(h - 3)) + 2, 14, 0);
 }
 
-static int draw_enc(gfx *s)
-{
-    fd_target g;
-    char num[16], unit[8], sp[64], val[16], lab[11];
-    float v;
-    if (!c_target(C.pop_enc, &g))
-        return 0;
-    v = c_target_get(&g);
-    par_text(g.p, v, num, unit, sp);
-    snprintf(lab, sizeof lab, "%s", g.p->label);        /* NAME: 2x, 10 characters */
-    g_text(s, 1, 1, lab, 1, 2);
-    env_said(&g);
-    fd_icon_big(s, g.p->picto, par_norm(g.p, v), v, anim_ph(), g.track);   /* ICON: the page's, each dot doubled */
-    fd_icon_env(-1, 0);
-    snprintf(val, sizeof val, "%s%s%s", num, unit[0] ? " " : "", unit);     /* VALUE: 10 characters with its unit */
-    if (g_textw(val, 2) > 124)
-        snprintf(val, sizeof val, "%s%s", num, unit);
-    val[10] = 0;
-    g_fill(s, 0, 48, GW, 16, 1);
-    g_text(s, 2, 49, val, 0, 2);
-    return 1;
-}
+static int dv_focus(gfx *s);                            /* a knob touched or turned: the device page's own card (below) */
+static int draw_enc(gfx *s) { return dv_focus(s); }
 
 /* the page turned while a knob is touched: its marks, its name and its place, for 0.6 s; then the card again */
 static void page_flash(gfx *s)
@@ -892,108 +872,465 @@ static void draw_session(gfx *s)
  * eight pictograms. */
 #define IN_Y 48                                         /* the name line, inside a device */
 
-static float page_val(int id, float dflt)               /* a value of the page shown, 0..1, as the knobs have it now */
-{
-    const fd_page *pg = c_page(0);
-    fd_target g;
-    int i;
-    for (i = 0; pg && i < pg->n; i++)
-        if (pg->ids[i] == id && c_target(i, &g))
-            return par_norm(g.p, c_target_get(&g));
-    return dflt;
-}
+/* ------------------------------------------------------------------ the device page (docs/M0-AUDIT.md 68)
+ * After the owner's mockup of it ("split stage"): a header eight dots high in the small face (the device, the page, a
+ * block a page); a picture of what the page's values do, 31 dots high; and the eight knobs as faders, a column a knob
+ * as the knobs lie. A touched knob has the whole screen: its name on a banner, the picture with its own part marked,
+ * its value large, and which of the eight it is. The pictures are made from a device's values by what those values
+ * are (their pictograms), so any device with a pair of oscillators, a filter, an envelope, an LFO, a sample or a mix
+ * strip gets the picture of it; a page with none of them shows its eight pictograms. */
+enum { BL_NONE, BL_OSC, BL_FILTER, BL_FENV, BL_AENV, BL_LFO, BL_MIX, BL_SAMPLE };
+#define TAU 6.2831853f
 
-static float page_live(int id, float dflt)              /* the same, as the sound is using it now: modulation and
-                                                           locks move it, but never while its knob is touched */
+static const fd_param *dv_par(const fd_dev *d, int picto)   /* the device's value with that pictogram, or 0 */
 {
-    const fd_page *pg = c_page(0);
-    fd_target g;
     int i;
-    for (i = 0; pg && i < pg->n; i++)
-        if (pg->ids[i] == id && c_target(i, &g)) {
-            if (g.dv != DV_SOUND || c_held_steps(0) || (C.pop == POP_ENC && C.pop_enc == i))
-                return par_norm(g.p, c_target_get(&g));
-            return par_norm(g.p, d_live(g.track, g.p->id));
-        }
-    return dflt;
+    for (i = 0; i < d->npar; i++)
+        if (d->par[i].picto == picto)
+            return &d->par[i];
+    return 0;
 }
-
-/* an envelope in a box of w x h dots: attack, decay and release take up to a quarter of the width each */
-static void env_shape(gfx *s, int x, int y, int w, int h, float a, float d, float su, float r, int amp)
+static int dv_count(const fd_dev *d, int a, int b)
 {
-    const int hold = w / 6, seg = (w - 6 - hold) / 3, base = y + h - 1;   /* the times by their root: short ones show */
-    const int x1 = x + 2 + (int)(sqrtf(a) * (float)seg), x2 = x1 + 2 + (int)(sqrtf(d) * (float)seg), x3 = x2 + hold,
-              x4 = x3 + 2 + (int)(sqrtf(r) * (float)seg), ys = y + (int)((1 - su) * (float)(h - 1));
-    int k;
-    for (k = 0; k < 2; k++) {                           /* two dots thick */
-        g_line(s, x, base - k, x1, y - k + 1, 1);
-        g_line(s, x1, y - k + 1, x2, ys - k + 1 > base ? base : ys - k + 1, 1);
-        g_hl(s, x2, (ys + 1 > base ? base : ys + 1) - k, x3 - x2 + 1, 1);
-        g_line(s, x3, (ys + 1 > base ? base : ys + 1) - k, x4, base - k, 1);
+    int i, n = 0;
+    for (i = 0; i < d->npar; i++)
+        n += d->par[i].picto >= a && d->par[i].picto <= b;
+    return n;
+}
+/* the picture a value belongs to in its device, if the device has enough of that picture's values to draw it */
+static int dv_block(const fd_dev *d, int picto)
+{
+    switch (picto) {
+    case PIC_WAVE1: case PIC_WAVE2: case PIC_OCT2: case PIC_DETUNE: case PIC_OSCMIX: case PIC_SUB: case PIC_NOISE: case PIC_PW:
+        return dv_par(d, PIC_WAVE1) && dv_par(d, PIC_WAVE2) ? BL_OSC : BL_NONE;
+    case PIC_CUTOFF: case PIC_RES: case PIC_ENVAMT: case PIC_KEYTRK:
+        return dv_par(d, PIC_CUTOFF) && dv_par(d, PIC_RES) ? BL_FILTER : BL_NONE;
+    case PIC_FA: case PIC_FD: case PIC_FS: case PIC_FR:
+        return dv_count(d, PIC_FA, PIC_FR) >= 3 ? BL_FENV : BL_NONE;
+    case PIC_AA: case PIC_AD: case PIC_AS: case PIC_AR:
+        return dv_count(d, PIC_AA, PIC_AR) >= 3 ? BL_AENV : BL_NONE;
+    case PIC_LRATE: case PIC_LWAVE: case PIC_LPITCH: case PIC_LCUT:
+        return dv_par(d, PIC_LRATE) && (dv_par(d, PIC_LPITCH) || dv_par(d, PIC_LCUT)) ? BL_LFO : BL_NONE;
+    case PIC_MIXLEVEL: case PIC_SEND1: case PIC_SEND2: case PIC_PAN:
+        return dv_par(d, PIC_MIXLEVEL) ? BL_MIX : BL_NONE;
+    case PIC_START: case PIC_SLEN:
+        return dv_par(d, PIC_START) ? BL_SAMPLE : BL_NONE;
+    default:
+        return BL_NONE;
     }
-    g_dots(s, x, base + 2, w, 3);
-    {                                                   /* the newest note's place on it, riding the line */
+}
+/* A value of the target's device by its pictogram, whether its page is shown or not. raw: as its knob has it, in its
+ * own numbers. set: the same, 0..1. val: 0..1 as the sound is using it now (modulation and locks move it), where that
+ * is known and its knob is not under the hand */
+static float dv_raw(const fd_target *g, int picto, float dflt)
+{
+    fd_target o = *g;
+    if (!(o.p = dv_par(g->d, picto)))
+        return dflt;
+    return c_target_get(&o);
+}
+static float dv_set(const fd_target *g, int picto, float dflt)
+{
+    const fd_param *q = dv_par(g->d, picto);
+    return q ? par_norm(q, dv_raw(g, picto, 0)) : dflt;
+}
+static float dv_val(const fd_target *g, int picto, float dflt)
+{
+    const fd_param *q = dv_par(g->d, picto);
+    fd_target hand;
+    if (!q)
+        return dflt;
+    if (g->dv != DV_SOUND || c_held_steps(0) || (C.pop == POP_ENC && c_target(C.pop_enc, &hand) && hand.p == q))
+        return par_norm(q, dv_raw(g, picto, 0));
+    return par_norm(q, d_live(g->track, q->id));
+}
+static float dv_clamp(float v, float lo, float hi) { return v < lo ? lo : v > hi ? hi : v; }
+static float dv_phase(void) { return (float)(C.now % 400000u) * 0.03f; }      /* the time the pictures move by, in frames */
+
+/* one oscillator's wave at a place in its turn: saw, square, triangle, sine, as the device numbers them */
+static float dv_wave(int kind, float t, float pw)
+{
+    t -= floorf(t);
+    if (kind == 0) return 1 - 2 * t;
+    if (kind == 1) return t < pw ? 1.0f : -1.0f;
+    if (kind == 2) return 1 - 4 * fabsf(t - 0.5f);
+    return sinf(t * TAU);
+}
+/* the two oscillators, the sub and the noise as the one wave they make, moving, tinted towards its middle line */
+static void sc_osc(gfx *s, int x, int y, int w, int h, const fd_target *g, int bold)
+{
+    const int w1 = (int)lroundf(dv_raw(g, PIC_WAVE1, 0)) & 3, w2 = (int)lroundf(dv_raw(g, PIC_WAVE2, 0)) & 3, mid = y + h / 2;
+    const float f2 = powf(2.0f, dv_raw(g, PIC_OCT2, 0) * 0.5f) + dv_val(g, PIC_DETUNE, 0) * 0.14f, mix = dv_val(g, PIC_OSCMIX, 0.3f);
+    const float sub = dv_val(g, PIC_SUB, 0), noise = dv_val(g, PIC_NOISE, 0), pw = 0.08f + dv_val(g, PIC_PW, 0.5f) * 0.84f, ph = dv_phase();
+    int i, prev = mid, fy;
+    for (i = 0; i < w; i += 4)
+        g_set(s, x + i, mid, 1);
+    for (i = 0; i < w; i++) {
+        const float t = (float)i / (float)w * 2.0f + ph * 0.025f;
+        float nz = sinf((float)i * 12.9898f + ph * 3.1f) * 43758.5453f, v;
+        int py, lo, hi, span;
+        nz = (nz - (float)(int)nz) * noise * 0.65f;
+        v = dv_clamp((dv_wave(w1, t, pw) * (1 - mix) + dv_wave(w2, t * f2, pw) * mix) * 0.65f + sinf(t * TAU * 0.5f) * sub * 0.55f + nz, -1, 1);
+        py = (int)lroundf((float)mid - v * (float)h * 0.44f);
+        if (i) {
+            g_line(s, x + i - 1, prev, x + i, py, 1);
+            if (bold)
+                g_line(s, x + i - 1, prev + 1, x + i, py + 1, 1);
+        }
+        lo = py < mid ? py : mid, hi = py < mid ? mid : py, span = hi - lo > 1 ? hi - lo : 1;
+        for (fy = lo + 1; fy < hi; fy++)
+            g_shade(s, x + i, fy, 0.56f * (1 - (float)abs(fy - py) / (float)span * 0.72f));
+        prev = py;
+    }
+}
+/* A low-pass filter as bars two dots wide: level up to the corner, a peak as tall as the resonance, then the fall.
+ * With the envelope's amount under the hand it is drawn where the envelope takes it, and a broken line stands where
+ * the knob itself has the corner */
+static void sc_filter(gfx *s, int x, int y, int w, int h, const fd_target *g, int envtouch)
+{
+    const float set = dv_set(g, PIC_CUTOFF, 0.5f), res = dv_val(g, PIC_RES, 0), env = dv_set(g, PIC_ENVAMT, 0.5f) * 2 - 1;
+    const float cut = envtouch ? dv_clamp(set + env * 0.55f, 0, 1) : dv_val(g, PIC_CUTOFF, 0.5f), cx = (float)x + 6 + cut * (float)(w - 14);
+    const int base = y + h - 2, maxh = h - 4, n = (w - 2) / 3;
+    int b, fy;
+    for (b = 0; b < n; b++) {
+        const int bx = x + 1 + b * 3;
+        const float c = (float)bx + 1.0f, pk = res * 0.96f * expf(-powf((c - cx + 1.5f) / 4.2f, 2.0f));
+        const int bh = (int)lroundf(dv_clamp(0.54f / (1 + expf((c - cx) / ((float)w * 0.085f) * 2.5f)) + pk * 0.52f, 0, 1) * (float)maxh);
+        if (bh <= 1) g_set(s, bx, base, 1);
+        else g_fill(s, bx, base - bh, 2, bh + 1, 1);
+    }
+    if (envtouch) {
+        const int rx = (int)lroundf((float)x + 6 + set * (float)(w - 14));
+        for (fy = base; fy >= y + 1; fy--)
+            if ((base - fy) % 4 < 2)
+                g_set(s, rx, fy, !g_get(s, rx, fy));
+    }
+}
+/* An envelope as a line with a hollow square at each of its corners. first: its attack's pictogram (PIC_FA or
+ * PIC_AA). active: the part under the hand (0 attack .. 3 release), which gets a broken line down to the floor; or
+ * -1. The newest note's place rides the line */
+static void sc_env(gfx *s, int x, int y, int w, int h, const fd_target *g, int first, int active)
+{
+    const float a = dv_val(g, first, 0), d = dv_val(g, first + 1, 0.3f), su = dv_val(g, first + 2, 0.5f), r = dv_val(g, first + 3, 0.3f);
+    const int base = y + h - 3, top = y + 3, span = w - 6;
+    int px[5], py[5], k;
+    px[0] = x + 3, py[0] = base;
+    px[1] = px[0] + (int)lroundf(sqrtf(a) * (float)span * 0.28f), py[1] = top;      /* the times by their root: short ones show */
+    k = (int)lroundf(sqrtf(d) * (float)span * 0.28f), px[2] = px[1] + (k > 1 ? k : 1), py[2] = (int)lroundf((float)base - su * (float)(base - top));
+    k = (int)lroundf((float)span * 0.18f), px[3] = px[2] + (k > 5 ? k : 5), py[3] = py[2];
+    k = (int)lroundf(sqrtf(r) * (float)span * 0.26f), px[4] = px[3] + (k > 2 ? k : 2), py[4] = base;
+    if (px[4] > x + w - 2)
+        px[4] = x + w - 2;
+    if (active >= 0 && active <= 3) {
+        const int nd = active == 0 ? 1 : active == 3 ? 3 : 2;
+        if (py[nd] + 2 <= base)
+            g_dash(s, px[nd], base, px[nd], py[nd] + 2, 2, 2, 1);
+    }
+    for (k = 0; k < 4; k++)
+        g_line(s, px[k], py[k], px[k + 1], py[k + 1], 1);
+    for (k = 0; k < 4; k++) {
+        g_rect(s, px[k] - 1, py[k] - 1, 3, 3, 1);
+        g_set(s, px[k], py[k], 0);
+    }
+    if (g->dv == DV_SOUND) {                            /* where the newest note is on it */
         float l, f;
-        int px, py;
-        const int st = d_env(C.trk, amp, &l);
+        int mx, my;
+        const int st = d_env(g->track, first == PIC_AA, &l);
         if (st < 0 || (st == 2 && l < 0.01f))
             return;
-        l = l < 0 ? 0 : l > 1 ? 1 : l;
-        if (st == 0) f = l, px = x + (int)(f * (float)(x1 - x));
+        l = dv_clamp(l, 0, 1);
+        if (st == 0) mx = px[0] + (int)(l * (float)(px[1] - px[0]));
         else if (st == 1) {
             f = su < 0.99f ? (1 - l) / (1 - su) : 1;
-            px = f > 0.97f ? x2 + hold / 2 : x1 + (int)((f < 0 ? 0 : f) * (float)(x2 - x1));
+            mx = f > 0.97f ? (px[2] + px[3]) / 2 : px[1] + (int)(dv_clamp(f, 0, 1) * (float)(px[2] - px[1]));
         } else {
             f = su > 0.01f ? 1 - l / su : 1;
-            px = x3 + (int)((f < 0 ? 0 : f > 1 ? 1 : f) * (float)(x4 - x3));
+            mx = px[3] + (int)(dv_clamp(f, 0, 1) * (float)(px[4] - px[3]));
         }
-        py = base - (int)(l * (float)(h - 1));
-        g_fill(s, px - 2, py - 2, 5, 5, 0);
-        g_rect(s, px - 2, py - 2, 5, 5, 1);
+        my = base - (int)(l * (float)(base - top));
+        g_fill(s, mx - 2, my - 2, 5, 5, 0);
+        g_rect(s, mx - 2, my - 2, 5, 5, 1);
     }
 }
-
-/* a low-pass filter as spaced bars over ten octaves: the corner at the cutoff, the peak as tall as the resonance */
-static void filter_bars(gfx *s, int x, int y, int w, int h, float cut, float res, float set, float env)
+/* the LFO's wave, moving: as many turns as its rate, as tall as the more it is sent to */
+static void sc_lfo(gfx *s, int x, int y, int w, int h, const fd_target *g)
 {
-    const int n = w / 3;
-    const float q = 0.7f + res * 9.0f;
-    int k;
-    for (k = 0; k < n; k++) {
-        const float r = powf(2.0f, ((float)k / (float)(n - 1) - cut) * 10.0f);
-        const float m = 1.0f / sqrtf((1 - r * r) * (1 - r * r) + (r / q) * (r / q));
-        float db = 20.0f * log10f(m < 0.0001f ? 0.0001f : m);
-        int bh;
-        db = db < -30 ? -30 : db > 18 ? 18 : db;
-        bh = 1 + (int)((db + 30) / 48 * (float)(h - 1));
-        g_fill(s, x + k * 3, y + h - bh, 2, bh, 1);
-    }
-    g_vl(s, x + (int)(set * (float)(n - 1)) * 3, y - 3, 2, 1);   /* where the knob has the corner: a fixed tick */
-    if (env > 0.02f || env < -0.02f) {                  /* where the envelope takes it, as a dot above */
-        float c2 = set + env * 0.76f;                    /* seven octaves of the 9.2 drawn */
-        c2 = c2 < 0 ? 0 : c2 > 1 ? 1 : c2;
-        g_fill(s, x + (int)(c2 * (float)(n - 1)) * 3, y - 6, 2, 2, 1);
+    const int shape = dv_par(g->d, PIC_LWAVE) ? (int)lroundf(dv_raw(g, PIC_LWAVE, 0)) & 3 : 0, mid = y + h / 2;
+    const float rate = dv_val(g, PIC_LRATE, 0.4f), to = dv_val(g, PIC_LPITCH, 0) > dv_val(g, PIC_LCUT, 0) ? dv_val(g, PIC_LPITCH, 0) : dv_val(g, PIC_LCUT, 0);
+    const float depth = to > 0.25f ? to : 0.25f, ph = dv_phase();
+    int i, prev = mid;
+    for (i = 0; i < w; i++) {
+        const float t = (float)i / (float)w * (1.2f + rate * 3.5f) + ph * (0.015f + rate * 0.045f), fr = t - floorf(t);
+        const float v = shape == 0 ? sinf(t * TAU) : shape == 1 ? 1 - 4 * fabsf(fr - 0.5f) : shape == 2 ? (fr < 0.5f ? 1.0f : -1.0f) : sinf(floorf(t * 2) * 91.7f) * 0.9f;
+        const int py = (int)lroundf((float)mid - v * (float)h * 0.42f * depth);
+        if (i)
+            g_line(s, x + i - 1, prev, x + i, py, 1);
+        prev = py;
     }
 }
-
-static int draw_scene(gfx *s, const fd_dev *d, const fd_page *pg)
+/* a track's strip: two pillars, left and right, as loud as its level and as its pan leans; then what it sends: echoes
+ * for the first send, a cloud dying away for the second */
+static void sc_mix(gfx *s, int x, int y, int w, int h, const fd_target *g)
 {
-    if (strcmp(d->name, "SUB"))
+    const float vol = dv_set(g, PIC_MIXLEVEL, 0.7f), pan = dv_set(g, PIC_PAN, 0.5f), s1 = dv_set(g, PIC_SEND1, 0), s2 = dv_set(g, PIC_SEND2, 0);
+    const int bh = h - 4, lw = w * 42 / 100, fx = x + lw + 4, fw = w - lw - 6, base = y + h - 2;
+    const float ll = dv_clamp(vol * (1.2f - pan * 0.6f), 0, 1), rl = dv_clamp(vol * (0.6f + pan * 0.6f), 0, 1);
+    int k, i, j;
+    g_rect(s, x + 4, y + 2, 10, bh, 1);
+    g_fill(s, x + 6, y + 2 + (int)lroundf((1 - ll) * (float)(bh - 4)), 6, (int)lroundf(ll * (float)(bh - 4)), 1);
+    g_rect(s, x + 18, y + 2, 10, bh, 1);
+    g_fill(s, x + 20, y + 2 + (int)lroundf((1 - rl) * (float)(bh - 4)), 6, (int)lroundf(rl * (float)(bh - 4)), 1);
+    g_fill(s, x + 3 + (int)lroundf(pan * 24), y, 3, 2, 1);
+    g_hl(s, fx, base, fw, 1);
+    for (k = 0; k < 5; k++) {
+        const int th = (int)lroundf(s1 * (float)(h - 6) * powf(0.72f, (float)k));
+        if (th > 0)
+            g_fill(s, fx + 3 + k * (fw / 6 > 5 ? fw / 6 : 5), base - th, 2, th, 1);
+    }
+    if (s2 > 0.03f)
+        for (i = 0; i < fw; i++) {
+            const float e = expf(-(float)i / ((float)fw * (0.25f + s2 * 0.85f))) * s2;
+            for (j = 0; j < (int)lroundf(e * (float)(h - 5)); j++)
+                g_shade(s, fx + i, base - j - 1, e * 0.75f);
+        }
+}
+/* the sample: its wave whole, solid where it is played from its start for its length, dotted where it is not */
+static void sc_sample(gfx *s, int x, int y, int w, int h, const fd_target *g)
+{
+    const int t = g->track, slot = P.t[t].type == TY_KIT ? P.t[t].pad_sel & (FD_NPAD - 1) : 0, mid = y + h / 2;
+    const float st = dv_val(g, PIC_START, 0), ln = dv_val(g, PIC_SLEN, 1);
+    const int a = (int)(st * (float)(w - 2)), b = a + (int)(ln * (float)(w - 1 - a));
+    int i;
+    for (i = 0; i < w; i++) {
+        const int pk = (int)(d_sample_peak(t, slot, i, w) * (float)(h / 2 - 2));
+        if (i >= a && i <= b) g_vl(s, x + i, mid - pk, pk * 2 + 1, 1);
+        else if ((i & 1) == 0) g_set(s, x + i, mid - pk, 1), g_set(s, x + i, mid + pk, 1);
+    }
+    g_dash(s, x + a, y, x + a, y + h - 1, 2, 2, 1);
+    g_dash(s, x + b, y, x + b, y + h - 1, 1, 2, 1);
+}
+/* one picture in its box. hand: the pictogram of the value under the hand, or -1 */
+static void sc_block(gfx *s, int b, int x, int y, int w, int h, const fd_target *g, int hand)
+{
+    switch (b) {
+    case BL_OSC: sc_osc(s, x, y, w, h, g, hand == PIC_WAVE1 || hand == PIC_WAVE2 || hand == PIC_PW); break;
+    case BL_FILTER: sc_filter(s, x, y, w, h, g, hand == PIC_ENVAMT); break;
+    case BL_FENV: sc_env(s, x, y, w, h, g, PIC_FA, hand >= PIC_FA && hand <= PIC_FR ? hand - PIC_FA : -1); break;
+    case BL_AENV: sc_env(s, x, y, w, h, g, PIC_AA, hand >= PIC_AA && hand <= PIC_AR ? hand - PIC_AA : -1); break;
+    case BL_LFO: sc_lfo(s, x, y, w, h, g); break;
+    case BL_MIX: sc_mix(s, x, y, w, h, g); break;
+    case BL_SAMPLE: sc_sample(s, x, y, w, h, g); break;
+    default: break;
+    }
+}
+/* The page's picture, from y 9 to 40: the pictures two or more of its knobs belong to, the first two of them as the
+ * knobs lie; one alone has the width. 0: the page has none, and its pictograms are drawn instead */
+static int dv_hero(gfx *s)
+{
+    fd_target g, base;
+    int bl[2] = { 0, 0 }, cnt[8] = { 0 }, n = 0, i, have = 0, level = 0;
+    for (i = 0; i < 8; i++)
+        if (c_target(i, &g) && !g.trig) {
+            if (!have)
+                base = g, have = 1;
+            cnt[dv_block(g.d, g.p->picto)]++;
+            level |= g.p->picto == PIC_LEVEL;
+        }
+    for (i = 0; i < 8 && n < 2; i++)
+        if (c_target(i, &g) && !g.trig) {
+            const int b = dv_block(g.d, g.p->picto);
+            if (b && cnt[b] >= 2 && b != bl[0])
+                bl[n++] = b;
+        }
+    if (!n)
         return 0;
-    if (!strcmp(pg->name, "FILTER")) {
-        filter_bars(s, 1, 10, 62, 33, page_live(SY_CUT, 0.5f), page_live(SY_RES, 0), page_val(SY_CUT, 0.5f),
-                    page_live(SY_ENV, 0.5f) * 2 - 1);
-        env_shape(s, 68, 9, 58, 32, page_live(SY_FA, 0), page_live(SY_FD, 0.3f), page_live(SY_FS, 0.5f), page_live(SY_FR, 0.3f), 0);
-        return 1;
+    if (n == 2) {
+        sc_block(s, bl[0], 2, 9, 60, 31, &base, -1);
+        g_vl(s, 64, 10, 29, 1);
+        sc_block(s, bl[1], 66, 9, 60, 31, &base, -1);
+    } else if (bl[0] == BL_AENV && level) {             /* an envelope and the level it rises to: a pillar beside it */
+        const int lv = (int)lroundf(dv_val(&base, PIC_LEVEL, 0.8f) * 27);
+        sc_block(s, bl[0], 2, 9, 104, 31, &base, -1);
+        g_rect(s, 113, 9, 12, 31, 1);
+        g_fill(s, 115, 38 - lv, 8, lv, 1);
+    } else
+        sc_block(s, bl[0], 2, 9, 124, 31, &base, -1);
+    return 1;
+}
+/* the header: the device, the page, and a block a page at the right, the shown one solid; a dotted line under it.
+ * A device with a front item (a sampler's sample) has a block for that first, marked with a dot */
+static void dv_header(gfx *s, const fd_dev *d, const char *page, int cur)
+{
+    const int n = d->npage + (d->front ? 1 : 0), x0 = 128 - n * 7;
+    char tag[16], pn[12];
+    int i, x, room;
+    snprintf(tag, sizeof tag, "%.13s", d->name);
+    if (!page) {                                        /* at the chain: the wheel goes from device to device, so the marks are
+                                                           the chain's boxes, small, and the page has no name */
+        int ch[NCHAIN];
+        const int nc = c_chain(C.trk, ch);
+        g_tiny(s, 1, 1, tag, 1, 1);
+        for (i = 0; i < nc; i++) {
+            const int bx = 127 - (nc - i) * 5;
+            if (ch[i] == C.dev[C.trk]) g_fill(s, bx, 1, 3, 5, 1);
+            else g_fill(s, bx, 3, 3, 1, 1);
+        }
+        for (x = 0; x < GW; x += 2)
+            g_set(s, x, 7, 1);
+        return;
     }
-    if (!strcmp(pg->name, "AMP")) {
-        const int lv = (int)(page_live(SY_LEVEL, 0.8f) * 32);
-        env_shape(s, 2, 9, 100, 32, page_live(SY_AA, 0), page_live(SY_AD, 0.3f), page_live(SY_AS, 0.5f), page_live(SY_AR, 0.3f), 1);
-        g_rect(s, 112, 8, 12, 35, 1);
-        g_fill(s, 114, 41 - lv, 8, lv, 1);
-        return 1;
+    room = (x0 - 4 - g_tinyw(tag, 1) - 5) / 4;
+    snprintf(pn, sizeof pn, "%.*s", room < 0 ? 0 : room > 10 ? 10 : room, page);
+    x = g_tiny(s, 1, 1, tag, 1, 1);
+    if (pn[0]) {
+        g_set(s, x, 2, 1), g_set(s, x, 4, 1);
+        g_tiny(s, x + 3, 1, pn, 1, 1);
     }
-    return 0;
+    for (i = 0; i < n; i++) {
+        const int bx = x0 + i * 7, pg = i - (d->front ? 1 : 0);
+        if (pg == cur) g_fill(s, bx, 1, 5, 5, 1);
+        else g_rect(s, bx, 1, 5, 5, 1);
+        if (pg < 0)
+            g_set(s, bx + 2, 3, pg != cur);
+    }
+    for (x = 0; x < GW; x += 2)
+        g_set(s, x, 7, 1);
+}
+/* the eight knobs as faders, a column a knob, from y 43 to 61: a dotted rail, a cap with a slit across it where the
+ * value is, a tick at the middle of one that goes both ways. A knob with no job has no rail */
+static void dv_strip(gfx *s)
+{
+    int i, y;
+    for (i = 0; i < 8; i++) {
+        const int cx = i * 16 + (i >= 4 ? 1 : 0) + 7;
+        fd_target g;
+        int cap;
+        if (!c_target(i, &g))
+            continue;
+        for (y = 44; y < 61; y += 2)
+            g_set(s, cx, y, 1);
+        g_hl(s, cx - 1, 43, 3, 1);
+        g_hl(s, cx - 1, 61, 3, 1);
+        if (g.p->curve == CV_BI || g.p->unit == U_PAN || (g.p->kind == K_INT && g.p->min < 0 && g.p->max > 0))
+            g_hl(s, cx - 3, 52, 7, 1);
+        cap = 43 + 14 - (int)lroundf(dv_clamp(par_norm(g.p, c_target_get(&g)), 0, 1) * 14);
+        g_fill(s, cx - 4, cap, 9, 5, 1);
+        g_hl(s, cx - 3, cap + 2, 7, 0);
+    }
+    for (y = 44; y <= 60; y += 3)
+        g_set(s, 64, y, 1);
+}
+static void steps_row(gfx *s, int y);
+/* The page whole. steps: the sequencer's page has the steps along the bottom where another device has its knobs */
+static void dv_page(gfx *s, int t, const fd_dev *d, int steps)
+{
+    const fd_page *pg = c_page(0);
+    const int idx = pg ? (int)(pg - d->page) : 0;
+    dv_header(s, d, !C.indev[t] && !C.trig_view ? 0 : pg && idx >= 0 && idx < d->npage ? page_title(t, d, idx) : "", idx);
+    if (steps || !dv_hero(s))
+        icons8(s, 9, 14);
+    if (steps) steps_row(s, 53);
+    else dv_strip(s);
+}
+/* a value in the small face at twice its size, ending at `right` if right > 0, else beginning at x: whole if it fits
+ * `room` dots, else its number large with its unit under it, else small */
+static void dv_value(gfx *s, int x, int right, int y, int room, const char *num, const char *unit)
+{
+    char b[28];
+    snprintf(b, sizeof b, "%s%s", num, unit);
+    if (g_tinyw(b, 2) <= room)
+        g_tiny(s, right > 0 ? right - g_tinyw(b, 2) : x, y, b, 1, 2);
+    else if (unit[0] && g_tinyw(num, 2) <= room) {
+        g_tiny(s, right > 0 ? right - g_tinyw(num, 2) : x, y, num, 1, 2);
+        g_tiny(s, right > 0 ? right - g_tinyw(unit, 1) : x, y + 12, unit, 1, 1);
+    } else
+        g_tiny(s, right > 0 ? right - g_tinyw(b, 1) : x, y + 3, b, 1, 1);
+}
+/* how far a value is along its way, as a bar: a box a choice for one of four or fewer, from the middle for one that
+ * goes both ways */
+static void dv_bar(gfx *s, int x, int y, int w, int h, const fd_param *p, float v, float raw)
+{
+    const int n = p->kind == K_TOGGLE ? 2 : p->kind == K_CHOICE ? (int)p->max + 1 : 0;
+    int i;
+    if (n >= 2 && n <= 4) {
+        const int seg = (w - (n - 1) * 3) / n;
+        for (i = 0; i < n; i++) {
+            if (i == (int)lroundf(raw)) g_fill(s, x + i * (seg + 3), y, seg, h, 1);
+            else g_rect(s, x + i * (seg + 3), y, seg, h, 1);
+        }
+        return;
+    }
+    g_rect(s, x, y, w, h, 1);
+    if (p->curve == CV_BI || p->unit == U_PAN || (p->kind == K_INT && p->min < 0 && p->max > 0)) {
+        const int mid = x + w / 2, dx = (int)lroundf((v - 0.5f) * (float)(w - 4));
+        g_vl(s, mid, y - 1, h + 2, 1);
+        if (dx > 0) g_fill(s, mid, y + 2, dx, h - 4, 1);
+        else if (dx < 0) g_fill(s, mid + dx, y + 2, -dx, h - 4, 1);
+    } else
+        g_fill(s, x + 2, y + 2, (int)lroundf(v * (float)(w - 4)), h - 4, 1);
+}
+/* a knob as an arc, for a value that has no picture of its own: a dotted track, the part turned solid, a hand */
+static void dv_arc(gfx *s, int cx, int cy, int r, float v, int both)
+{
+    const float a0 = TAU * 0.375f, sweep = TAU * 0.75f, lo = both ? (v < 0.5f ? v : 0.5f) : 0, hi = both ? (v > 0.5f ? v : 0.5f) : v;
+    int i;
+    for (i = 0; i <= 56; i++) {
+        const float f = (float)i / 56.0f, a = a0 + f * sweep;
+        if ((i & 3) == 0)
+            g_set(s, cx + (int)lroundf(cosf(a) * (float)r), cy + (int)lroundf(sinf(a) * (float)r), 1);
+        if (f >= lo && f <= hi) {
+            g_set(s, cx + (int)lroundf(cosf(a) * (float)r), cy + (int)lroundf(sinf(a) * (float)r), 1);
+            g_set(s, cx + (int)lroundf(cosf(a) * (float)(r - 1)), cy + (int)lroundf(sinf(a) * (float)(r - 1)), 1);
+        }
+    }
+    g_line(s, cx, cy, cx + (int)lroundf(cosf(a0 + v * sweep) * (float)(r - 2)), cy + (int)lroundf(sinf(a0 + v * sweep) * (float)(r - 2)), 1);
+}
+/* A knob touched or turned: the whole screen is its. Its name on a banner with which knob it is; the picture it
+ * belongs to with its own part marked, its value large beside it and a bar of how far along it is; or, for a value
+ * with no such picture, its own pictogram large (an arc where it has none); and the eight knobs as marks, its own solid */
+static int dv_focus(gfx *s)
+{
+    fd_target g;
+    char num[16], unit[8], sp[64], kt[4];
+    float raw, v;
+    int i, b;
+    if (!c_target(C.pop_enc, &g))
+        return 0;
+    raw = c_target_get(&g), v = dv_clamp(par_norm(g.p, raw), 0, 1);
+    par_text(g.p, raw, num, unit, sp);
+    g_fill(s, 0, 0, GW, 9, 1);
+    g_tiny(s, 3, 2, g.p->label, 0, 1);
+    snprintf(kt, sizeof kt, "K%d", (C.pop_enc & 7) + 1);
+    g_tiny(s, GW - g_tinyw(kt, 1) - 3, 2, kt, 0, 1);
+    b = g.trig ? BL_NONE : dv_block(g.d, g.p->picto);
+    if (b) {
+        sc_block(s, b, 2, 12, b == BL_OSC || b == BL_LFO ? 72 : 74, 39, &g, g.p->picto);
+        dv_value(s, 0, 126, 18, 46, num, unit);
+        dv_bar(s, 80, 38, 46, 8, g.p, v, raw);
+    } else if (g.p->picto != PIC_BAR) {                 /* its own pictogram, each dot doubled */
+        static gfx tmp;
+        int x, y;
+        g_clear(&tmp);
+        env_said(&g);
+        fd_icon(&tmp, g.p->picto, 0, 0, 30, 15, picto_live(&g, C.pop_enc, v), raw, anim_ph(), g.track);
+        fd_icon_env(-1, 0);
+        for (y = 0; y < 16; y++)
+            for (x = 0; x < 31; x++)
+                if (g_get(&tmp, x, y))
+                    g_fill(s, 2 + 2 * x, 16 + 2 * y, 2, 2, 1);
+        dv_value(s, 68, 0, 17, 58, num, unit);
+        dv_bar(s, 68, 37, 58, 9, g.p, v, raw);
+    } else {
+        dv_arc(s, 24, 32, 16, v, g.p->curve == CV_BI || g.p->unit == U_PAN);
+        dv_value(s, 48, 0, 17, 78, num, unit);
+        dv_bar(s, 48, 37, 76, 9, g.p, v, raw);
+    }
+    for (i = 0; i < 8; i++) {
+        const int dx = 12 + i * 13 + (i >= 4 ? 4 : 0);
+        if (i == (C.pop_enc & 7)) g_fill(s, dx, 57, 8, 4, 1);
+        else g_hl(s, dx + 1, 59, 6, 1);
+    }
+    return 1;
 }
 
 static void draw_front(gfx *s)                          /* the sampler's front item: its sample. An audio track's: the sound its chosen clip plays */
@@ -1134,18 +1471,13 @@ static void draw_note(gfx *s)
             draw_tumbler(s, 64, 31, 29);
         corner(s);
         return;
-    } else if (!C.indev[t]) {                           /* the chain at rest: the main page as eight icons, no words;
-                                                           the belt says which device, a touch what an icon is */
-        icons8(s, 1, 23);
-    } else if (C.page[t][C.dev[t]] < 0) {
+    } else if (C.indev[t] && C.page[t][C.dev[t]] < 0) {
         draw_front(s);
         return;
-    } else {
-        const int pg = C.page[t][C.dev[t]];             /* inside a device: the page has the screen, no steps row */
-        marks(s, d->npage, pg, 1, d->front, 0);
-        if (!draw_scene(s, d, &d->page[pg]))
-            icons8(s, 6, 19);
-        page_name(s, page_title(t, d, pg), IN_Y);
+    } else {                                            /* a device, at the chain (its main page) or inside it (the page turned
+                                                           to): the page has the screen (section 68). Only the sequencer's has
+                                                           the steps along its bottom */
+        dv_page(s, t, d, C.dev[t] == DV_SEQ && !c_tumbling(t) && P.t[t].type != TY_AUDIO);
         corner(s);
         return;
     }
