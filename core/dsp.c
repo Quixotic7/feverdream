@@ -1052,6 +1052,54 @@ void d_sample_none(int t, int slot)
         d_trash(old.d);
     app_unlock();
 }
+/* two places of a track change sounds: a kit's pads swapped */
+void d_sample_swap(int t, int a, int b)
+{
+    sample_t x;
+    uint8_t h;
+    const uint32_t ma = g_miss[t] >> a & 1u, mb = g_miss[t] >> b & 1u;
+    app_lock();
+    smp_kill(t, a), smp_kill(t, b);
+    x = SAM[t][a], SAM[t][a] = SAM[t][b], SAM[t][b] = x;
+    h = g_hits[t][a], g_hits[t][a] = g_hits[t][b], g_hits[t][b] = h;
+    d_sample_missing(t, a, (int)mb), d_sample_missing(t, b, (int)ma);
+    app_unlock();
+}
+/* A copy of a place's sound for another place. A sound that is the sampler's own to let go is copied whole, into
+ * memory the asker took (d_sample_dup, on a thread that may take the time); one that is not (a built-in sound) is
+ * simply pointed at again. */
+float *d_sample_dup(int t, int slot, int *frames)
+{
+    const sample_t *s = &SAM[t & (FD_NT - 1)][slot & (FD_NPAD - 1)];
+    float *d;
+    *frames = 0;
+    if (!s->d || !s->own || s->n < 1 || !(d = malloc(sizeof(float) * (size_t)(s->n + 4))))
+        return 0;
+    memcpy(d, s->d, sizeof(float) * (size_t)s->n);
+    memset(d + s->n, 0, sizeof(float) * 4);
+    *frames = s->n;
+    return d;
+}
+void d_sample_copy(int t, int a, int b, float *dup, int frames)
+{
+    sample_t old;
+    app_lock();
+    old = SAM[t][b];
+    smp_kill(t, b);
+    SAM[t][b] = SAM[t][a];
+    if (SAM[t][a].own && dup && frames == SAM[t][a].n)
+        SAM[t][b].d = dup;                              /* its own copy */
+    else {
+        if (SAM[t][a].own)                              /* no copy came for a sound that needed one: the pad is silent, not sharing */
+            memset(&SAM[t][b], 0, sizeof SAM[t][b]);
+        if (dup)
+            d_trash(dup);
+    }
+    d_sample_missing(t, b, (int)(g_miss[t] >> a & 1u));
+    if (old.own)
+        d_trash(old.d);
+    app_unlock();
+}
 void d_sample_builtin(int t, int slot, int which)
 {
     sample_t old;

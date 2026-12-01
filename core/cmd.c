@@ -267,6 +267,9 @@ void fd_cmd_prepare(const fd_cmd *k, const void *blob, int nblob, fd_prep *p)
             if (!fd_host_keep(p->name, p->pcm, n, p->ref, sizeof p->ref))
                 p->ref[0] = 0;
         }
+    } else if (k->op == FC_PAD_COPY) {                  /* the copy of the pad's sound, where it has one of its own */
+        if (k->t >= 0 && k->t < FD_NT && k->a >= 0 && k->a < FD_NPAD)
+            p->pcm = d_sample_dup(k->t, k->a, &p->frames);
     } else if (k->op == FC_SOUNDS_CLEAN)
         p->names = malloc((size_t)FD_NT * 16 * 64);
     else if (k->op == FC_PRESET_LOAD) {                 /* its text read here: the change itself reads nothing */
@@ -634,6 +637,37 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         P.t[t].pad_sel = (uint8_t)(k->a & (FD_NPAD - 1));
         touch_track(t);
         break;
+    case FC_PAD_CLEAR:
+    case FC_PAD_SWAP:
+    case FC_PAD_COPY: {
+        fd_track *tr = &P.t[t];
+        const int a = k->a, b = k->b;
+        if (tr->type != TY_KIT)
+            return refuse(r, "Only a kit has pads");
+        if (a < 0 || a >= FD_NPAD || (k->op != FC_PAD_CLEAR && (b < 0 || b >= FD_NPAD)))
+            return refuse(r, "No such pad");
+        if (k->op != FC_PAD_CLEAR && a == b)
+            break;
+        q_hush(t);                                      /* nothing of what the pads held is left sounding under what they hold now */
+        if (k->op == FC_PAD_CLEAR) {
+            m_pad_clear(&tr->slot[a]);
+            d_sample_none(t, a);
+        } else if (k->op == FC_PAD_SWAP) {
+            const fd_slot x = tr->slot[a];
+            tr->slot[a] = tr->slot[b], tr->slot[b] = x;
+            d_sample_swap(t, a, b);
+        } else {
+            if (m_pad_empty(&tr->slot[a]))
+                return refuse(r, "That pad holds nothing to copy");
+            tr->slot[b] = tr->slot[a];
+            tr->slot[b].id = tr->slot[b].sid = 0;       /* devices of its own: m_ids_fix gives them their ids */
+            d_sample_copy(t, a, b, g_prep ? g_prep->pcm : 0, g_prep ? g_prep->frames : 0);
+            if (g_prep)
+                g_prep->pcm = 0;                        /* (the sampler's now, or let go there) */
+        }
+        touch_track(t);
+        break;
+    }
     case FC_TRACK_CHOOSE:
         if (k->a < 0 || k->a >= FD_NT)
             return refuse(r, "No such track");

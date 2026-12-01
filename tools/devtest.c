@@ -687,6 +687,59 @@ int main(void)
         ok("the delay and the reverb are kinds of effect in the registry", dl && rv && dl->dev->npar == 5 && rv->dev->npar == 5 && dl->kind == IN_DELAY && rv->kind == IN_REVERB && FD_INSP >= 16, d);
     }
 
+    {   /* a kit's pads as things to move about, and its second bank (docs/M0-AUDIT.md 50) */
+        static fd_project q;
+        fd_inst in[FD_NINST];
+        char p0[64], p1[64], n0[24], n1[24], *text;
+        size_t tn = 0;
+        uint32_t id0, id1;
+        float quiet, moved, copied, cleared;
+        int listed0, listed1, listed2, f20, bad, back;
+        fresh();
+        w_play(0);
+        rec(1.5);
+        snprintf(p0, sizeof p0, "%s", P.t[0].slot[0].path), snprintf(p1, sizeof p1, "%s", P.t[0].slot[1].path);
+        snprintf(n0, sizeof n0, "%s", d_sample_name(0, 0)), snprintf(n1, sizeof n1, "%s", d_sample_name(0, 1));
+        id0 = P.t[0].slot[0].id, id1 = P.t[0].slot[1].id;
+        listed0 = r_list(&P, 0, in, FD_NINST);
+        nout = 0, C(FC_PAD, 0, -1, 56, 100, 0, 0), rec(0.4), quiet = peak(0, nout), C(FC_PAD, 0, -1, 56, 0, 0, 0);
+        snprintf(d, sizeof d, "a new kit lists %d devices; its second bank is empty: pad 21 (note 56) struck sounds %.4f", listed0, quiet);
+        ok("a kit's second bank is there, empty and silent, and is no device until something is put on it", m_pad_empty(&P.t[0].slot[20]) && !m_pad_listed(&P.t[0], 20) && m_pad_listed(&P.t[0], 3) && quiet == 0, d);
+        C(FC_PAD_SWAP, 0, -1, 0, 1, 0, 0);
+        snprintf(d, sizeof d, "pad 1 held %s (%s), pad 2 %s (%s); swapped: pad 1 holds %s, pad 2 %s; each device kept its id: %s", p0, n0, p1, n1, P.t[0].slot[0].path, P.t[0].slot[1].path,
+                 P.t[0].slot[0].id == id1 && P.t[0].slot[1].id == id0 ? "yes" : "NO");
+        ok("two pads swapped change what they hold, sound and all, and each device keeps its id", !strcmp(P.t[0].slot[0].path, p1) && !strcmp(P.t[0].slot[1].path, p0) && P.t[0].slot[0].id == id1 && P.t[0].slot[1].id == id0
+           && !strcmp(d_sample_name(0, 0), n1) && !strcmp(d_sample_name(0, 1), n0), d);
+        C(FC_PAD_SWAP, 0, -1, 1, 20, 0, 0);             /* into the second bank: moved, since the pad there was empty */
+        listed1 = r_list(&P, 0, in, FD_NINST), f20 = d_sample_frames(0, 20);
+        rec(0.5);
+        nout = 0, C(FC_PAD, 0, -1, 37, 100, 0, 0), rec(0.4), quiet = peak(0, nout), C(FC_PAD, 0, -1, 37, 0, 0, 0);
+        rec(0.5);
+        nout = 0, C(FC_PAD, 0, -1, 56, 100, 0, 0), rec(0.4), moved = peak(0, nout), C(FC_PAD, 0, -1, 56, 0, 0, 0);
+        snprintf(d, sizeof d, "pad 2 swapped with pad 21: pad 21 holds %s, %d frames, the device %u it was; pad 2 is empty; the kit lists %d devices (2 more); note 37 sounds %.4f and note 56 %.4f",
+                 P.t[0].slot[20].path, f20, (unsigned)P.t[0].slot[20].id, listed1, quiet, moved);
+        ok("a pad swapped with an empty one has moved, into the second bank too, and plays there", !strcmp(P.t[0].slot[20].path, p0) && P.t[0].slot[20].id == id0 && m_pad_empty(&P.t[0].slot[1]) && listed1 == listed0 + 2
+           && f20 > 0 && quiet == 0 && moved > 0.01f, d);
+        C(FC_PAD_COPY, 0, -1, 20, 3, 0, 0);
+        rec(0.5);
+        nout = 0, C(FC_PAD, 0, -1, 39, 100, 0, 0), rec(0.4), copied = peak(0, nout), C(FC_PAD, 0, -1, 39, 0, 0, 0);
+        bad = C(FC_PAD_COPY, 0, -1, 1, 5, 0, 0);
+        snprintf(d, sizeof d, "pad 21 copied onto pad 4: it holds %s, %d frames, as a device of its own (%u, the other %u), and sounds %.4f; a copy of the empty pad 2: %s", P.t[0].slot[3].path,
+                 d_sample_frames(0, 3), (unsigned)P.t[0].slot[3].id, (unsigned)P.t[0].slot[20].id, copied, bad == -1000 ? "refused" : "TAKEN");
+        ok("a pad copied is a second device with the same sound and values; an empty pad is not copied", !strcmp(P.t[0].slot[3].path, p0) && d_sample_frames(0, 3) == f20 && P.t[0].slot[3].id && P.t[0].slot[3].id != P.t[0].slot[20].id
+           && P.t[0].slot[3].sid != P.t[0].slot[20].sid && copied > 0.01f && bad == -1000, d);
+        text = st_to_text(&P, &tn);
+        back = text && st_from_text(&q, text, tn);
+        snprintf(d, sizeof d, "written and read back (%d bytes): pad 21 holds %s, pad 2 %s, pad 4 %s", (int)tn, q.t[0].slot[20].path, q.t[0].slot[1].path[0] ? q.t[0].slot[1].path : "nothing", q.t[0].slot[3].path);
+        ok("the project's file keeps a pad of the second bank and a pad emptied in the first", back && !strcmp(q.t[0].slot[20].path, p0) && m_pad_empty(&q.t[0].slot[1]) && !strcmp(q.t[0].slot[3].path, p0) && m_pad_empty(&q.t[0].slot[21]), d);
+        free(text);
+        C(FC_PAD_CLEAR, 0, -1, 20, 0, 0, 0);
+        listed2 = r_list(&P, 0, in, FD_NINST);
+        rec(0.5);
+        nout = 0, C(FC_PAD, 0, -1, 56, 100, 0, 0), rec(0.4), cleared = peak(0, nout), C(FC_PAD, 0, -1, 56, 0, 0, 0);
+        snprintf(d, sizeof d, "pad 21 cleared: empty, no device (the kit lists %d again), and note 56 sounds %.4f; a pad on a synth track: %s", listed2, cleared, C(FC_PAD_CLEAR, 1, -1, 0, 0, 0, 0) == -1000 ? "refused" : "TAKEN");
+        ok("a pad cleared holds nothing and plays nothing", m_pad_empty(&P.t[0].slot[20]) && listed2 == listed0 && cleared == 0 && C(FC_PAD_SWAP, 1, -1, 0, 1, 0, 0) == -1000, d);
+    }
     printf(failed ? "%d FAILED\n" : "all passed\n", failed);
     return failed != 0;
 }

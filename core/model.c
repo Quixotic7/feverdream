@@ -138,6 +138,13 @@ void m_drum_preset(fd_slot *s, int i)
 }
 static const float SM_DEF[SM_NP] = { 0, 1, 0.5f, 0, 1, 1, 0.5f, 0.8f, 0, 0 };
 int m_pad_empty(const fd_slot *s) { return s->src == SRC_SAMPLE && !s->path[0]; }
+void m_pad_clear(fd_slot *s)
+{
+    memset(s, 0, sizeof *s);
+    s->src = SRC_SAMPLE;
+    memcpy(s->p, SM_DEF, sizeof SM_DEF);
+    memcpy(s->d, DR_INIT[0], sizeof s->d);
+}
 int m_pad_listed(const fd_track *t, int pad) { return pad < 16 || !m_pad_empty(&t->slot[pad & (FD_NPAD - 1)]); }
 void m_pad_sample(fd_slot *s)
 {

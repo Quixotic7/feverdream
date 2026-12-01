@@ -267,6 +267,7 @@ void m_engine_set(fd_track *t, int engine, int preset);
 int m_drum_preset_n(void);
 const char *m_drum_preset_name(int i);
 void m_drum_preset(fd_slot *s, int i);                  /* makes the pad a drum synth with that sound */
+void m_pad_clear(fd_slot *s);                           /* the pad holds nothing: a sampler with no sound, a new one's values, no routing, no ids */
 int m_pad_empty(const fd_slot *s);                      /* 1: a kit's pad that holds nothing: a sampler with no sound named */
 int m_pad_listed(const fd_track *t, int pad);           /* 1: that pad is among the track's devices: any of the first bank, and one of the second that holds something */
 void m_pad_sample(fd_slot *s);                          /* makes the pad a drum sampler, with a sampler's first values, if it was not one */
@@ -441,7 +442,10 @@ int d_pad_hits(int t, int slot);                        /* how many times that p
 /* samples. The file is read by the caller's thread, outside the lock; d_sample_swap takes the lock itself */
 int d_sample_load(int t, int slot, const char *path);
 void d_sample_builtin(int t, int slot, int which);
-void d_sample_none(int t, int slot);                    /* nothing in that place: a kit's empty pad */
+void d_sample_none(int t, int slot);
+void d_sample_swap(int t, int a, int b);                /* two places of a track change sounds */
+float *d_sample_dup(int t, int slot, int *frames);      /* a place's own sound copied into new memory, from malloc; 0: it has none of its own to copy */
+void d_sample_copy(int t, int a, int b, float *dup, int frames);        /* place b sounds as place a does; dup: the copy d_sample_dup made, which becomes b's own */                    /* nothing in that place: a kit's empty pad */
 int d_sample_rate(int t, int slot);
 const char *d_sample_name(int t, int slot);
 int d_sample_frames(int t, int slot);

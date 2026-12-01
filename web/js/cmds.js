@@ -40,6 +40,9 @@ export const CALLS = {
   w_mute: ["TRACK_MUTE", (t, on) => F(t, -1, on)],
   w_solo: ["TRACK_SOLO", (t, on) => F(t, -1, on)],
   w_padsel: ["PAD_SELECT", (t, pad) => F(t, -1, pad)],
+  w_padclear: ["PAD_CLEAR", (t, pad) => F(t, -1, pad)],          // a kit's pads moved about, as a Drum Rack's are: emptied, swapped (or moved, onto an empty one), copied
+  w_padswap: ["PAD_SWAP", (t, a, b) => F(t, -1, a, b)],
+  w_padcopy: ["PAD_COPY", (t, from, to) => F(t, -1, from, to)],
   w_tracksel: ["TRACK_CHOOSE", (t) => F(-1, -1, t)],     // the chosen track, and a track's chosen device: every client and the Move follow them
   w_devsel: ["DEVICE_CHOOSE", (t, code) => F(t, -1, code)],
   // a value of a device, which is named by its instance id when the sender knows it. With a step chosen for
