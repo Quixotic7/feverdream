@@ -20,6 +20,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 #endif
+#include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -188,6 +189,10 @@ static void write_track(FILE *f, const fd_project *p, int t)
     int i;
     fprintf(f, "\"type\":%d,\"name\":", k->type);
     wstr(f, k->name);
+    if (k->dname[0]) {                                  /* (a file without it is as it always was) */
+        fprintf(f, ",\"dname\":");
+        wstr(f, k->dname);
+    }
     fprintf(f, ",\"layout\":%d,\"oct\":%d,\"mute\":%d,\"solo\":%d,\"pad\":%d,\"clip\":%d,\"dev\":%d,\"out\":%d,\"evto\":%d,", k->layout, k->oct, k->mute, k->solo, k->pad_sel, k->clip_sel, k->dev_sel,
             k->out_to, k->ev_to);
     if (k->mo || k->mi || k->ain)                       /* its routes to and from outside, where it has any: a file without them is as it always was */
@@ -791,6 +796,7 @@ static int parse(fd_project *p, char *text, long sz)
         for (i = 0; i < FD_NC; i++)
             k->clip[i].used = 0;
         jstr(tk, "name", k->name, sizeof k->name);
+        jstr(tk, "dname", k->dname, sizeof k->dname);
         k->layout = (uint8_t)jnum(tk, "layout", 0) % LY_N, k->oct = (int8_t)jnum(tk, "oct", 1);
         if (fmt == 1) {
             k->level = (float)jnum(tk, "level", 0.72), k->pan = (float)jnum(tk, "pan", 0.5);
@@ -1009,6 +1015,16 @@ int st_preset_parse(const char *text, size_t n, const void **type, float *vals, 
     jdone(keep);
     return ok;
 }
+void st_text_name(const char *text, size_t n, char *out, int cap)
+{
+    char *keep;
+    const jn *root = jopen(text, n, &keep);
+    out[0] = 0;
+    if (root && root->type == '{')
+        jstr(root, "name", out, cap);
+    jdone(keep);
+}
+
 int st_kit_parse(const char *text, size_t n, fd_project *p, int *left_out)
 {
     char *keep, uid[40];
@@ -1478,3 +1494,138 @@ int st_list_samples(char names[][160], int max)
     return n;
 }
 #endif
+
+/* ------------------------------------------------------------------ the Move's own kits (docs/M0-AUDIT.md 64)
+ * Move comes with kits of its own: each a file among its Track Presets, a drum rack of sixteen pads, a pad a sample of
+ * its factory library with a few values. One is read here and written as a kit of this engine's, the way st_kit_text
+ * writes one, so that it loads as any kit does (FC_KIT_LOAD) and nothing of the Move's is copied or changed: a pad
+ * names the sample where it lies. What a pad of this engine has is taken over: the sample, where it starts and how
+ * much of it plays, its tuning, its attack and its decay, whether it plays out or only while held, a lowpass filter's
+ * frequency, its place between left and right, how loud it is beside the kit's other pads, and its choke group. What
+ * this engine has nothing for is left out: the pad's own effect (stretch, punch, FM and the rest), a filter that is
+ * no lowpass, what velocity does, and the rack's own effects and its reverb. */
+extern double log(double), log10(double), pow(double, double);     /* (math.h itself has a function called jn, this file's name for a node) */
+static int jtrue(const jn *o, const char *key)
+{
+    const jn *c = jget(o, key);
+    return c && c->raw && c->raw[0] == 't';
+}
+static const jn *mk_rack(const jn *n, int depth)        /* the drum rack of a preset: itself, or a device in one of its chains */
+{
+    char kind[24] = "";
+    const jn *ch, *c, *d, *dv, *got;
+    if (!n || n->type != '{' || depth > 3)
+        return 0;
+    jstr(n, "kind", kind, sizeof kind);
+    if (!strcmp(kind, "drumRack"))
+        return n;
+    ch = jget(n, "chains");
+    for (c = ch ? ch->child : 0; c; c = c->next)
+        for (dv = jget(c, "devices"), d = dv ? dv->child : 0; d; d = d->next)
+            if ((got = mk_rack(d, depth + 1)))
+                return got;
+    return 0;
+}
+/* a value between lo and hi as the place it has on a knob that runs between them by ratio */
+static float mk_exp(double v, double lo, double hi)
+{
+    v = v < lo ? lo : v > hi ? hi : v;
+    return (float)(log(v / lo) / log(hi / lo));
+}
+static float mk_01(double v) { return (float)(v < 0 ? 0 : v > 1 ? 1 : v); }
+/* "ableton:/packs/abl-core-library/Samples/Drums/Kick/Kick%20808.wav": what follows Samples/, its %XX undone */
+static int mk_rel(const char *uri, char *rel, int cap)
+{
+    static const char LEAD[] = "ableton:/packs/abl-core-library/Samples/";
+    const char *p = uri + sizeof LEAD - 1;
+    int n = 0;
+    if (strncmp(uri, LEAD, sizeof LEAD - 1))
+        return 0;
+    for (; *p && n < cap - 1; p++) {
+        if (*p == '%') {
+            unsigned v;
+            if (!isxdigit((unsigned char)p[1]) || !isxdigit((unsigned char)p[2]) || sscanf(p + 1, "%2x", &v) != 1 || v < 32)
+                return 0;
+            rel[n++] = (char)v, p += 2;
+        } else
+            rel[n++] = *p;
+    }
+    rel[n] = 0;
+    return n > 0 && !*p;
+}
+/* find: where a sample of the Move's library lies on this host, from its folders and name under Samples (1: out is
+ * its path). left: the pads of it that could not be taken (no such sample here, or no pad of sixteen) */
+char *st_movekit_text(const char *abl, size_t n, const char *name, int (*find)(const char *rel, char *out, int cap), size_t *out_n, int *left_out)
+{
+    char *keep, *text = 0;
+    const jn *root = jopen(abl, n, &keep), *rack = mk_rack(root, 0), *chains = rack ? jget(rack, "chains") : 0, *c;
+    fd_project *p = chains ? malloc(sizeof *p) : 0;
+    double db[16], top = -1000;
+    size_t none;
+    int has[16] = { 0 }, i, left = 0, got = 0;
+    if (!out_n)
+        out_n = &none;
+    if (!p) {
+        jdone(keep);
+        return 0;
+    }
+    m_project_init(p);
+    m_track_init(&p->t[0], 0, TY_KIT);
+    for (i = 0; i < FD_NPAD; i++)
+        m_pad_clear(&p->t[0].slot[i]);
+    for (c = chains->child; c; c = c->next) {
+        const jn *zone = jget(c, "drumZoneSettings"), *devs = jget(c, "devices"), *d = devs ? devs->child : 0, *par = d ? jget(d, "parameters") : 0, *mix = jget(c, "mixer");
+        const int pad = (int)jnum(zone, "receivingNote", -1) - 36;
+        char kind[24] = "", uri[700] = "", rel[700], path[1300], word[24] = "";
+        double v, dec;
+        fd_slot *s;
+        int gate, choke;
+        if (!d)                                         /* a pad with nothing on it */
+            continue;
+        jstr(d, "kind", kind, sizeof kind);
+        jstr(jget(d, "deviceData"), "sampleUri", uri, sizeof uri);
+        if (pad < 0 || pad >= 16 || strcmp(kind, "drumCell") || !par || !mk_rel(uri, rel, sizeof rel) || !find(rel, path, (int)sizeof path)
+            || strlen(path) >= sizeof s->path) {
+            left++;
+            continue;
+        }
+        s = &p->t[0].slot[pad];
+        snprintf(s->path, sizeof s->path, "%s", path);
+        s->p[SM_START] = mk_01(jnum(par, "Voice_PlaybackStart", 0));
+        s->p[SM_LEN] = mk_01(jnum(par, "Voice_PlaybackLength", 1));
+        v = jnum(par, "Voice_Transpose", 0) + jnum(par, "Voice_Detune", 0);
+        s->p[SM_TUNE] = mk_01((v + 24) / 48);
+        v = jnum(par, "Voice_Envelope_Attack", 0) * 1000;
+        s->p[SM_ATT] = v <= 1 ? 0 : mk_exp(v, 1, 4000);
+        jstr(par, "Voice_Envelope_Mode", word, sizeof word);
+        gate = !strcmp(word, "A-S-R");                  /* sounding while held; else it plays out: held a while, then falling away */
+        dec = (jnum(par, "Voice_Envelope_Decay", 10) + (gate ? 0 : jnum(par, "Voice_Envelope_Hold", 0))) * 1000;
+        s->p[SM_DEC] = dec >= 8000 ? 1 : mk_exp(dec, 5, 8000);
+        s->p[SM_MODE] = (float)gate;
+        word[0] = 0, jstr(par, "Voice_Filter_Type", word, sizeof word);
+        v = jtrue(par, "Voice_Filter_On") && !strncmp(word, "Lowpass", 7) ? jnum(par, "Voice_Filter_Frequency", 22000) : 22000;
+        s->p[SM_CUT] = v >= 20000 ? 1 : mk_exp(v, 60, 20000);
+        s->p[SM_PAN] = mk_01((jnum(par, "Pan", 0) + jnum(mix, "pan", 0) + 1) / 2);
+        v = jnum(par, "Voice_Gain", 1);
+        db[pad] = jnum(par, "Volume", 0) + jnum(mix, "volume", 0) + 20 * log10(v < 0.001 ? 0.001 : v);
+        has[pad] = 1, got++;
+        if (db[pad] > top)
+            top = db[pad];
+        choke = (int)jnum(zone, "chokeGroup", 0);
+        s->strip[PS_CHOKE] = (float)(choke < 0 ? 0 : choke > 8 ? 8 : choke);
+    }
+    for (i = 0; i < 16; i++)                            /* the loudest pad at nine tenths, the others as far under it as they were: a pad's level is squared */
+        if (has[i]) {
+            const double l = 0.9 * pow(10, (db[i] - top) / 40);
+            p->t[0].slot[i].p[SM_LEVEL] = (float)(l < 0.05 ? 0.05 : l);
+        }
+    jdone(keep);
+    if (got) {
+        m_ids_fix(p);
+        text = st_kit_text(p, 0, name, out_n);
+    }
+    free(p);
+    if (left_out)
+        *left_out = left;
+    return text;
+}

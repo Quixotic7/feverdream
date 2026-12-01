@@ -211,23 +211,31 @@ int fd_host_clean(char (*names)[64], int n)
  * checked, and what it comes to on the disk must lie inside the place. */
 static const char *lib_root(int place)
 {
-    static char root[2][400];
+    static char root[3][400];
     static int got;
     if (!got) {
-        const char *a = getenv("FD_SAMPLES"), *b = getenv("FD_CORELIB");
+        const char *a = getenv("FD_SAMPLES"), *b = getenv("FD_CORELIB"), *k = getenv("FD_COREKITS");
         char *r;
         got = 1;
         if ((r = realpath(a && a[0] ? a : "/data/UserData/UserLibrary/Samples", 0)))
             snprintf(root[0], sizeof root[0], "%s", r), free(r);
         if ((r = realpath(b && b[0] ? b : "/data/CoreLibrary/Samples", 0)))
             snprintf(root[1], sizeof root[1], "%s", r), free(r);
+        if ((r = realpath(k && k[0] ? k : "/data/CoreLibrary/Track Presets/Drums", 0)))       /* the third: the Move's own kits (section 64) */
+            snprintf(root[2], sizeof root[2], "%s", r), free(r);
     }
-    return place >= 0 && place < 2 && root[place][0] ? root[place] : 0;
+    return place >= 0 && place < 3 && root[place][0] ? root[place] : 0;
 }
 int so_lib_sound(const char *name)                      /* by its name, a sound file this engine reads */
 {
     const char *dot = strrchr(name, '.');
     return dot && (!strcasecmp(dot, ".wav") || !strcasecmp(dot, ".aif") || !strcasecmp(dot, ".aiff") || !strcasecmp(dot, ".aifc"));
+}
+/* what a place lists besides its folders: the sound files this engine reads; in the place of the Move's kits, its kits */
+static int lib_wants(int place, const char *name)
+{
+    const char *dot = strrchr(name, '.');
+    return place == 2 ? dot && !strcasecmp(dot, ".json") : so_lib_sound(name);
 }
 /* rel: folders and a name with '/' between, "" the place itself. 1: out is that path, and it lies inside the place */
 int so_lib_path(int place, const char *rel, char *out, int cap)
@@ -302,7 +310,7 @@ char *so_lib_list(int place, const char *rel)
         snprintf(p, sizeof p, "%s/%s", dir, e->d_name);
         if (stat(p, &st) != 0)
             continue;
-        k = S_ISDIR(st.st_mode) ? 0 : S_ISREG(st.st_mode) && so_lib_sound(e->d_name) ? 1 : -1;
+        k = S_ISDIR(st.st_mode) ? 0 : S_ISREG(st.st_mode) && lib_wants(place, e->d_name) ? 1 : -1;
         if (k >= 0 && cnt[k] < 1000)
             names[k][cnt[k]++] = strdup(e->d_name);
     }
@@ -349,7 +357,7 @@ int so_lib_dir(int place, const char *rel, char names[][160], uint8_t *kind, int
             if (e->d_name[0] == '.' || strlen(e->d_name) >= 160)
                 continue;
             snprintf(p, sizeof p, "%s/%s", dir, e->d_name);
-            if (stat(p, &st) != 0 || (i == 0 ? !S_ISDIR(st.st_mode) : !(S_ISREG(st.st_mode) && so_lib_sound(e->d_name))))
+            if (stat(p, &st) != 0 || (i == 0 ? !S_ISDIR(st.st_mode) : !(S_ISREG(st.st_mode) && lib_wants(place, e->d_name))))
                 continue;
             snprintf(names[n], 160, "%s", e->d_name), kind[n++] = (uint8_t)(i + 1);
         }
@@ -373,4 +381,39 @@ int so_lib_where(int place, const char *path, char *rel, int cap, char *name, in
     snprintf(rel, (size_t)cap, "%.*s", cut ? (int)(cut - in) : 0, in);
     snprintf(name, (size_t)ncap, "%s", cut ? cut + 1 : in);
     return name[0] != 0;
+}
+
+/* One of the Move's own kits (docs/M0-AUDIT.md 64), read from its place among them and written as a kit of this
+ * engine's (store.c, st_movekit_text): its pads name the samples of the Move's library where they lie on this host. */
+/* rel: the kit's folder and file among the Move's kits ("Electronic/808 Kit.json"). name: what it is called here: its
+ * file's name without the word Kit, in capitals. The text from malloc; 0: there is no such kit */
+static int kit_find(const char *rel, char *out, int cap) { return so_lib_path(1, rel, out, cap); }
+char *so_movekit_read(const char *rel, char *name, int ncap, size_t *out_n, int *left)
+{
+    char path[1300], base[64], *abl, *text;
+    const char *dot = rel ? strrchr(rel, '.') : 0, *cut = rel ? strrchr(rel, '/') : 0;
+    FILE *f;
+    long sz;
+    int i, k = 0;
+    if (!dot || strcasecmp(dot, ".json") || !so_lib_path(2, rel, path, sizeof path) || !(f = fopen(path, "rb")))
+        return 0;
+    fseek(f, 0, SEEK_END), sz = ftell(f), fseek(f, 0, SEEK_SET);
+    if (sz < 2 || sz > 1024 * 1024 || !(abl = malloc((size_t)sz + 1))) {
+        fclose(f);
+        return 0;
+    }
+    sz = (long)fread(abl, 1, (size_t)sz, f), abl[sz] = 0;
+    fclose(f);
+    snprintf(base, sizeof base, "%.*s", (int)(dot - (cut ? cut + 1 : rel)), cut ? cut + 1 : rel);
+    for (i = 0; base[i] && k < ncap - 1; i++) {         /* "BADSISTA Kit 1": BADSISTA 1 */
+        if (!strncasecmp(base + i, " Kit", 4) && (base[i + 4] == 0 || base[i + 4] == ' ')) {
+            i += 3;
+            continue;
+        }
+        name[k++] = (char)toupper((unsigned char)base[i]);
+    }
+    name[k] = 0;
+    text = st_movekit_text(abl, (size_t)sz, name, kit_find, out_n, left);
+    free(abl);
+    return text;
 }

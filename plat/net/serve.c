@@ -443,14 +443,15 @@ static void *run(void *arg)
  * sound the project names, only a file that this host can find for it, and only if it is a WAV file by its name and
  * by its first bytes: a project cannot be made to hand out any other file. */
 /* GET /lib/P/folders and GET /libfile/P/folders/name (docs/M0-AUDIT.md 58): place P of the host's two sample
- * libraries, the rest of the path with its %XX undone. The listing of a folder; and a sound file itself, for a page to
+ * libraries (0, 1) or of the Move's own kits (2: listed, and one read as a kit by GET /lib/kit/2/folder/name; its
+ * file is never handed out as it is), the rest of the path with its %XX undone. The listing of a folder; and a sound file itself, for a page to
  * play before it is loaded. so_lib_path keeps both inside the place. */
 static int lib_ask(const char *path, const char *lead, int *place, char *rel, int cap)
 {
     const size_t ln = strlen(lead);
     const char *p = path + ln;
     int n = 0;
-    if (strncmp(path, lead, ln) || p[0] < '0' || p[0] > '1' || (p[1] != '/' && p[1] != 0))
+    if (strncmp(path, lead, ln) || p[0] < '0' || p[0] > '2' || (p[1] != '/' && p[1] != 0))
         return 0;
     *place = p[0] - '0';
     for (p += p[1] ? 2 : 1; *p && n < cap - 1; p++) {
@@ -471,6 +472,10 @@ static char *on_made(const char *path)
 {
     char rel[900];
     int place;
+    if (!strncmp(path, "/lib/kit/", 9)) {               /* one of the Move's own kits, as a kit of this engine's (docs/M0-AUDIT.md 64) */
+        char name[40];
+        return lib_ask(path, "/lib/kit/", &place, rel, (int)sizeof rel) && place == 2 ? so_movekit_read(rel, name, (int)sizeof name, 0, 0) : 0;
+    }
     return lib_ask(path, "/lib/", &place, rel, (int)sizeof rel) ? so_lib_list(place, rel) : 0;
 }
 static int on_file(const char *path, char *out, int cap)

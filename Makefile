@@ -29,7 +29,7 @@ sim:
 test: sim
 	@mkdir -p build/shots
 	@fail=0; for t in tests/*.txt; do echo "== $$t"; case $$t in *keep2*|*projects2*) ;; *) rm -rf build/data;; esac; \
-	    FD_DATA=build/data FD_SAMPLES=tests/lib/mine FD_CORELIB=tests/lib/core build/sim/fd-sim $$t build/shots || fail=1; done; exit $$fail
+	    FD_DATA=build/data FD_SAMPLES=tests/lib/mine FD_CORELIB=tests/lib/core FD_COREKITS=tests/lib/kits build/sim/fd-sim $$t build/shots || fail=1; done; exit $$fail
 
 # the Move: the cross compiler from Schwung's own build image (debian bookworm, gcc-aarch64-linux-gnu), linked static
 DOCKER_IMAGE ?= feverdream-move-build
@@ -206,5 +206,5 @@ build/tools/fd-libtest: tools/libtest.c $(CORE_SRC) $(wildcard core/*.h) core/cm
 	@mkdir -p build/tools
 	$(CC) -O2 -std=gnu11 -Wall -Wextra -Icore -Itools -o $@ tools/libtest.c $(CORE_SRC) -lm -lpthread
 lib-test: build/tools/fd-libtest
-	@build/tools/fd-libtest
+	@FD_SAMPLES=tests/lib/mine FD_CORELIB=tests/lib/core FD_COREKITS=tests/lib/kits build/tools/fd-libtest
 check: test web-test golden cmd-test seq-test audio-test rec-test route-test res-test lofi-test voice-test power-test dev-test host-test sounds-test lib-test

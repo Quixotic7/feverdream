@@ -106,6 +106,7 @@ static void session(void)
     cmd(FC_PARAM_SET, 5, -1, -1, -1, TB_SPIN, -1, (int)P.t[5].id_seq, 0.2f, 0, 0, 0);       /* its own value, by its id */
     C(FC_STEP_TOOL, 1, 0, TL_ROTATE, -1, 2, 0);         /* the step tools: whole steps, then one row of notes */
     C(FC_STEP_TOOL, 2, 0, TL_REVERSE, -1, 0, 0);
+    cmd(FC_DEVICE_NAME, 0, -1, -1, -1, 0, 0, 0, 0, "MY KIT", 6, 0);       /* the rack on track 1 called by a name of its own */
     C(FC_BAKE, 2, 0, 2, 0, 0, 0);                       /* what its sequencer plays of the clip over two bars, as plain steps */
     C(FC_STEP_TOOL, 0, 0, TL_EUCLID, 40, 5, 0);
     C(FC_STEP_TOOL, 0, 0, TL_INVERT, 41, 0, 0);

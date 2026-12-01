@@ -135,6 +135,21 @@ cc 49 127
 tap 3
 cc 49 0
 cc 14 1
-tap 3                   # LOAD KIT: there are none now
-said There are no kits of yours yet
+tap 3                   # LOAD KIT: none of the person's now; the Move's own kits come after them (docs/M0-AUDIT.md 64)
+expect ov=12
+said DESK 808, a Move kit
+shot a4-move-kit
+cc 119 127              # Delete + a press: one of the Move's is not forgotten
+tap 3
+cc 119 0
+said one of the Move's own kits
+expect ov=12
+tap 3                   # a press: asked first, as any kit
+said cannot be undone. Press again to load DESK 808
+tap 3                   # again: read from the Move's file, and loaded
+said KIT LOADED DESK 808
 expect ov=0
+wait 300
+expect snd=Kick_808     # pad 1 plays the Move's sample, where it lies
+expect strip=0/0/0/0
+wait 1300

@@ -87,7 +87,7 @@ mkdirSync(EXT, { recursive: true });
 writeFileSync(join(EXT, "Outside Kick.wav"), wavFloat(LOW));     // a sound that lives somewhere else: the project is to point at it
 const folder = join(DIR, "project");
 // two sample libraries for the host to list (docs/M0-AUDIT.md 58): a person's own, and one laid out as the Move's is
-const LIBM = join(DIR, "mine"), LIBC = join(DIR, "corelib");
+const LIBM = join(DIR, "mine"), LIBC = join(DIR, "corelib"), LIBK = join(DIR, "corekits");
 function aiff(a, { bits = 16, ch = 1, sowt = false } = {}) {       // an AIFF file of those samples
   const bps = bits / 8, data = Buffer.alloc(a.length * ch * bps);
   for (let i = 0; i < a.length; i++) for (let c = 0; c < ch; c++) {
@@ -107,9 +107,19 @@ writeFileSync(join(LIBM, "My Kicks", "Kick (dry).wav"), wavFloat(LOW)); writeFil
 writeFileSync(join(LIBC, "Drums", "Kick", "Kick 808.aif"), aiff(LOW)); writeFileSync(join(LIBC, "Drums", "Kick", "Wide 24.aif"), aiff(TONE, { bits: 24, ch: 2 }));
 writeFileSync(join(LIBC, "Loops", "Loop.aifc"), aiff(TONE, { sowt: true })); writeFileSync(join(LIBC, "Loops", "Not A Sound.aif"), "words, not sound"); writeFileSync(join(LIBC, "Drums", "notes.txt"), "x");
 writeFileSync(join(DIR, "secret.txt"), "outside both libraries");
+// one of the Move's own kits, as the Move writes them (docs/M0-AUDIT.md 64): two pads on samples of its library, one on a sample that is not there
+{
+  const cell = (file, par) => ({ kind: "drumCell", parameters: { Volume: 0, Voice_Gain: 1, Voice_Envelope_Mode: "A-H-D", Voice_Envelope_Decay: 10, Voice_Filter_On: true, Voice_Filter_Type: "Lowpass", Voice_Filter_Frequency: 22000, ...par },
+    deviceData: { sampleUri: "ableton:/packs/abl-core-library/Samples/" + file.split("/").map(encodeURIComponent).join("/") } });
+  const chain = (note, dev, choke) => ({ devices: [dev], mixer: { pan: 0, volume: 0 }, drumZoneSettings: { receivingNote: note, sendingNote: 60, chokeGroup: choke } });
+  const rack = { kind: "drumRack", chains: [chain(36, cell("Drums/Kick/Kick 808.aif", { Volume: -12 }), null), chain(38, cell("Drums/Kick/Wide 24.aif", { Voice_Transpose: 12 }), 2), chain(40, cell("Drums/Hat/Gone.wav", {}), null)] };
+  mkdirSync(join(LIBK, "Desk"), { recursive: true });
+  writeFileSync(join(LIBK, "Desk", "Small Kit.json"), JSON.stringify({ kind: "instrumentRack", name: "Small Kit", chains: [{ devices: [rack, { kind: "saturator" }] }] }));
+  writeFileSync(join(LIBK, "Desk", "No Kit Here.json"), JSON.stringify({ kind: "instrumentRack", chains: [{ devices: [{ kind: "drift" }] }] }));
+}
 let host = null;
 async function start() {
-  host = spawn(join(web, "../build/tools/fd-host"), ["--port", String(PORT), "--www", web, "--seconds", "60", "--data", folder], { stdio: ["ignore", "pipe", "inherit"], env: { ...process.env, FD_SAMPLES: LIBM, FD_CORELIB: LIBC } });
+  host = spawn(join(web, "../build/tools/fd-host"), ["--port", String(PORT), "--www", web, "--seconds", "60", "--data", folder], { stdio: ["ignore", "pipe", "inherit"], env: { ...process.env, FD_SAMPLES: LIBM, FD_CORELIB: LIBC, FD_COREKITS: LIBK } });
   for (let i = 0; i < 100; i++) { try { if ((await fetch(base + "/engine")).ok) return; } catch {} await sleep(50); }
   throw new Error("the desk host did not start");
 }
@@ -209,7 +219,7 @@ try {
       mine.dirs.join() === "My Kicks" && mine.files.join() === "Loose.wav" && sub.files.join() === "Kick (dry).wav" && drums.dirs.join() === "Kick" && drums.files.length === 0 && kick.files.join() === "Kick 808.aif,Wide 24.aif",
       "mine: " + JSON.stringify([mine.dirs, mine.files]) + "; the Move's Drums/Kick: " + kick.files.join(", "));
     const out = [];
-    for (const u of ["/lib/2", "/lib/0/..", "/lib/0/%2e%2e", "/lib/0/..%2Fsecret.txt", "/lib/1/Drums/%2e%2e/%2e%2e", "/libfile/0/%2e%2e/secret.txt", "/libfile/1/Drums/notes.txt", "/libfile/0/.hidden.wav", "/lib/0/%00"]) out.push((await get(u)).code);
+    for (const u of ["/lib/3", "/lib/0/..", "/lib/0/%2e%2e", "/lib/0/..%2Fsecret.txt", "/lib/1/Drums/%2e%2e/%2e%2e", "/libfile/0/%2e%2e/secret.txt", "/libfile/1/Drums/notes.txt", "/libfile/0/.hidden.wav", "/lib/0/%00"]) out.push((await get(u)).code);
     ok("nothing outside a library, nothing hidden and nothing that is not a sound is listed or handed out", out.every((c) => c === 404 || c === 400), "answers: " + out.join(" "));
     // a page that this host did not serve may read a library only if it comes from the computer its browser is on (docs/M0-AUDIT.md 63)
     const acao = async (u, origin) => (await fetch(base + u, { headers: { Origin: origin } })).headers.get("access-control-allow-origin");
@@ -228,6 +238,23 @@ try {
     for (let i = 0; i < 5; i++) { const r = await fetch(base + "/sound/0/" + (10 + i)); frames.push(r.status); }
     ok("a library's sounds load onto pads by their paths: an AIFF, a 24-bit AIFF of two channels, an AIFF-C the other way round and a WAV; a file that only says it is one is named missing",
       there && miss === 16 && C.refused.length === 0, "the pads' paths set: " + there + "; missing among the five: bits " + miss.toString(2).padStart(5, "0") + " (the last is the one that is not a sound)");
+  }
+  // ---- the Move's own kits (docs/M0-AUDIT.md 64): listed, and one handed out as a kit of this engine's
+  {
+    const get = async (u) => { const r = await fetch(base + u); return { code: r.status, text: r.ok ? await r.text() : "" }; };
+    const list = JSON.parse((await get("/lib/2/Desk")).text), got = await get("/lib/kit/2/Desk/Small%20Kit.json"), kit = got.code === 200 ? JSON.parse(got.text) : { devices: [] };
+    const pads = kit.devices.filter((d) => d.role === "pad" && d.path), strip = kit.devices.find((d) => d.role === "strip" && d.at === 2);
+    ok("the Move's kits are listed, and one is handed out as a kit of this engine's: its pads on the library's samples by their paths, quieter pads under the loudest, a tuning, a choke group",
+      list.files.join() === "No Kit Here.json,Small Kit.json" && kit["feverdream-kit"] === 1 && kit.name === "SMALL" && pads.length === 2 && pads[0].at === 0 && pads[0].path === join(LIBC, "Drums", "Kick", "Kick 808.aif") && pads[1].at === 2
+      && Math.abs(pads[1].p["7"] - 0.9) < 0.001 && Math.abs(pads[0].p["7"] - 0.9 * Math.pow(10, -12 / 40)) < 0.001 && Math.abs(pads[1].p["2"] - 0.75) < 0.001 && strip && strip.p["0"] === 2,
+      "listed: " + list.files.join(", ") + "; " + kit.name + " has " + pads.length + " pads with a sound (a third names a sample that is not there); levels " + pads.map((d) => d.p["7"]).join(" and "));
+    const no = [];
+    for (const u of ["/lib/kit/2/Desk/No%20Kit%20Here.json", "/lib/kit/2/Desk/Nothing.json", "/lib/kit/2/..%2Fsecret.txt", "/lib/kit/2/%2e%2e/corelib/Drums/notes.txt", "/lib/kit/1/Drums/Kick/Kick%20808.aif", "/lib/kit/2/Desk", "/libfile/2/Desk/Small%20Kit.json"]) no.push((await get(u)).code);
+    ok("a file that holds no drum rack is no kit, nothing outside the kits is read as one, and a kit's own file is never handed out as it is", no.every((c) => c === 404 || c === 400), "answers: " + no.join(" "));
+    C.send("w_kitload", 0, got.text);
+    const on = await until(() => C.pad(0, 0) === join(LIBC, "Drums", "Kick", "Kick 808.aif") && C.pad(0, 2) === join(LIBC, "Drums", "Kick", "Wide 24.aif") && C.model.tracks[0].dname === "SMALL", 6000);
+    await sleep(600);
+    ok("loaded as any kit is, its pads have their sounds and the rack is called what the kit is", on && (C.miss(0) & 5) === 0 && C.refused.length === 0, "pad 1 holds " + C.pad(0, 0) + "; the rack is called " + C.model.tracks[0].dname + "; missing bits " + C.miss(0).toString(2));
   }
   const about = await (await fetch(base + "/engine")).json();
   ok("no thread but the audio thread took the engine's lock through all of that", about.faults === 0, about.faults + " faults");

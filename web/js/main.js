@@ -521,7 +521,7 @@ async function run() {
     }
     if (!FRESH) {                                       // your presets and kits: this browser's, whichever project is open and wherever the engine is
       const lib = await kvGet("library");
-      if (lib && Array.isArray(lib.presets) && Array.isArray(lib.kits)) { library = lib; bopen["YOUR PRESETS"] = lib.presets.length > 0; bopen["YOUR KITS"] = lib.kits.length > 0; }
+      if (lib && Array.isArray(lib.presets) && Array.isArray(lib.kits)) { library = lib; marks(); userTags(); bopen["YOUR PRESETS"] = lib.presets.length > 0; bopen["YOUR KITS"] = lib.kits.length > 0; }
     }
     const vol = new URLSearchParams(location.search).get("vol");     // ?vol=0: start silent, for a quiet look
     if (vol !== null && !engine) send("w_master", Math.max(0, Math.min(100, +vol || 0)) / 100);
@@ -767,12 +767,13 @@ async function gatherSound(t, slot, ref) {
 function savePresetAsk(place = chosenEffect()) {
   const t = sel.t, pad = curPad(), p = model && presetOf(model, t, place, CAT, "", pad);
   if (!p) return say(tr(t).type === 3 ? "AN AUDIO TRACK'S PLAYER HAS NO PRESET TO SAVE. CHOOSE ONE OF ITS EFFECTS." : "THERE IS NOTHING THERE TO SAVE.");
-  rename(t, 0, TABY + TABH + 2, { save: place, pad, def: p.kind === "effect" ? p.device : p.kind === "pad" ? (kit[pad] && kit[pad].name) || p.device : trackName(t), what: p.device + " PRESET" });
+  const base = p.kind === "effect" ? p.device : p.kind === "pad" ? (kit[pad] && kit[pad].name) || p.device : devName(t) || trackName(t);
+  rename(t, 0, TABY + TABH + 2, { save: place, pad, def: freeName(base, library.presets.filter((q) => q.device === p.device).map((q) => q.name)), what: p.device + " PRESET" });
 }
 function saveKitAsk() {
   const t = sel.t;
   if (tr(t).type !== 2) return say(trackName(t) + " IS NOT A KIT. A KIT IS A DRUM RACK: ITS PADS AND ITS EFFECTS.");
-  rename(t, 0, TABY + TABH + 2, { save: "kit", def: trackName(t), what: "KIT" });
+  rename(t, 0, TABY + TABH + 2, { save: "kit", def: freeName(devName(t) || trackName(t), library.kits.map((q) => q.name)), what: "KIT" });
 }
 async function savePreset(t, place, name, pad = 0) {
   const p = presetOf(model, t, place, CAT, name, pad);
@@ -781,6 +782,7 @@ async function savePreset(t, place, name, pad = 0) {
   if (got && got.wav) entry.sound = got;
   const had = library.presets.some((q) => q.name === entry.name && q.device === entry.device);
   merge(library, { presets: [entry], kits: [] }); keepLibrary();
+  if (p.kind === "instrument" || p.kind === "sampler") send("w_devname", t, entry.name);      // the instrument is called what it was saved as
   browseTo("PRESETS"); bsel = entry.device + " preset" + entry.name;
   say((had ? "REPLACED YOUR " : "SAVED YOUR ") + entry.device + " PRESET " + entry.name + (entry.sound ? " WITH ITS SOUND" : "") + (got === null ? ". ITS SOUND IS MISSING AND IS NOT IN IT." : ". IT IS IN THE BROWSER, UNDER YOUR PRESETS" + (FRESH ? ", UNTIL THIS PAGE IS CLOSED." : ".")));
 }
@@ -791,6 +793,7 @@ async function saveKit(t, name) {
   for (const r of k.refs) { const got = await gatherSound(t, r.slot, r.ref); if (got && got.wav) sounds.push({ slot: r.slot, ...got }); else if (got === null) lost++; }
   const one = { name: k.name, text: k.text, sounds }, had = library.kits.some((q) => q.name === one.name);
   merge(library, { presets: [], kits: [one] }); keepLibrary();
+  send("w_devname", t, one.name);                       // the rack is called what it was saved as
   browseTo("KITS"); bsel = "your kit" + one.name;
   say((had ? "REPLACED YOUR KIT " : "SAVED YOUR KIT ") + one.name + (sounds.length ? " WITH " + sounds.length + (sounds.length === 1 ? " SOUND" : " SOUNDS") + " OF ITS OWN" : "")
     + (lost ? ". " + lost + (lost === 1 ? " OF ITS SOUNDS IS MISSING AND IS NOT IN IT." : " OF ITS SOUNDS ARE MISSING AND ARE NOT IN IT.") : ". IT IS IN THE BROWSER, UNDER YOUR KITS" + (FRESH ? ", UNTIL THIS PAGE IS CLOSED." : ".")));
@@ -826,17 +829,18 @@ function loadPreset(p, t) {
   send("w_presetload", t, at, p.text);
   say(at >= 0 ? "LOADED YOUR PRESET " + p.name + " INTO THE " + f.device + " OF " + trackName(t) + "." : "ADDED " + f.device + " TO " + trackName(t) + " WITH YOUR PRESET " + p.name + ".");
 }
-function loadKit(k, t) {
+function loadKit(k, t, at) {
   if (tr(t).type !== 2) return say(trackName(t) + " IS NOT A KIT. A KIT GOES ON A KIT TRACK.");
-  openMenu(Math.max(BWID + 4, mouse.x), mouse.y, "LOAD " + k.name + " ON " + trackName(t) + "?", [
+  const whose = k.move ? "THE MOVE'S" : "YOUR";
+  openMenu(Math.max(BWID + 4, (at || mouse).x), (at || mouse).y, "LOAD " + k.name + " ON " + trackName(t) + "?", [
     { label: "YES. THIS CANNOT BE UNDONE", tip: "Its pads and its effects become those of " + k.name + ". Its clips, sequencer and mix are kept, and undo is emptied", pick: () => {
       const pads = JSON.parse(k.text).devices.filter((d) => d.role === "pad");
       for (let s = 0; s < NPAD; s++) userSamples.delete(t + ":" + s);     // the sounds loaded into the pads it had are not this kit's
       keepSamples();
       send("w_kitload", t, k.text);
-      pendingKit = { t, name: k.name, what: "KIT", wants: (k.sounds || []).map((q) => ({ slot: q.slot, path: (pads.find((d) => d.at === q.slot) || {}).path, name: q.name, wav: q.wav })).filter((q) => q.path),
+      pendingKit = { t, name: k.name, what: "KIT", whose, wants: (k.sounds || []).map((q) => ({ slot: q.slot, path: (pads.find((d) => d.at === q.slot) || {}).path, name: q.name, wav: q.wav })).filter((q) => q.path),
         rev: model.rev, seen: 0, until: now + 4000 };
-      say("LOADED YOUR KIT " + k.name + " ON " + trackName(t) + ".");
+      say("LOADED " + whose + " KIT " + k.name + " ON " + trackName(t) + ".");
     } }, { label: "NO, KEEP ITS PADS", pick: () => {} }]);
 }
 // A kit's or a preset's own sounds, each into the place that names it and that the engine could not find a sound for
@@ -854,7 +858,7 @@ async function feedSounds(f) {
       } catch { bad++; }
     }
   } finally { kitBusy = false; }
-  if (n || bad) say("LOADED YOUR " + f.what + " " + f.name + " ON " + trackName(t) + " WITH " + (n === 1 && f.what === "PRESET" ? "ITS SOUND." : n + (n === 1 ? " SOUND" : " SOUNDS") + " OF ITS OWN.") + (bad ? " " + bad + " COULD NOT BE READ." : ""));
+  if (n || bad) say("LOADED " + (f.whose || "YOUR") + " " + f.what + " " + f.name + " ON " + trackName(t) + " WITH " + (n === 1 && f.what === "PRESET" ? "ITS SOUND." : n + (n === 1 ? " SOUND" : " SOUNDS") + " OF ITS OWN.") + (bad ? " " + bad + " COULD NOT BE READ." : ""));
 }
 // Your presets and kits that could stand in a device's place: a list's rows. key: the device's place in the chain
 function presetsFor(key) {
@@ -868,11 +872,18 @@ function presetsFor(key) {
     .map(([p, f]) => ({ label: "YOURS  " + p.name, tip: "Your preset " + p.name + ", for " + f.device + (want === "pad" ? ": onto pad " + (curPad() + 1) : want === "effect" ? ": into this effect" : ""), pick: () => { seldev = key; loadPreset(p, t); } }));
 }
 // What a right-click on a device's header opens: save what it holds as yours, and your own that could take its place
+// what a track's instrument holds is called, where it has a name of its own: a kit's, or a preset's
+const devName = (t) => (model && model.tracks[t] && model.tracks[t].dname) || "";
+function devRename(t, what) {
+  rename(t, 0, TABY + TABH + 2, { save: "ask", def: devName(t) || trackName(t), what, ask: (name) => { send("w_devname", t, name); say(name ? "IT IS CALLED " + name + " NOW." : "IT HAS NO NAME OF ITS OWN NOW."); } });
+}
 function deviceMenu(key, title) {
   const rack = key === "rack", can = rack || key.startsWith("ins") || (key === "sound" && tr(sel.t).type !== 3);
   if (!can) return;
   seldev = key;
+  const named = rack || (key === "sound" && tr(sel.t).type !== 2);       // the rack, a synth, a sampler: what it holds has a name
   openMenu(mouse.x, mouse.y, title.replace("  ", " > "), [
+    ...(named ? [{ label: "RENAME", tip: rack ? "Give this Drum Rack a name of its own: it is kept with the project, and is the name it is saved as a kit under" : "Give what " + trackName(sel.t) + "'s instrument holds a name of its own, kept with the project", pick: () => setTimeout(() => devRename(sel.t, rack ? "DRUM RACK" : "INSTRUMENT"), 0) }] : []),
     rack ? { label: "SAVE THE KIT", tip: "The sixteen pads, each pad's routing and the track's effects, kept under a name as yours: in the browser for any project", pick: saveKitAsk }
       : { label: "SAVE AS A PRESET", tip: "The settings of " + title.replace("  ", " ") + (tr(sel.t).type === 2 && key === "sound" ? ", with the sound it plays," : "") + " kept under a name as yours: in the browser for any project", pick: () => savePresetAsk(key.startsWith("ins") ? +key.slice(3) : -1) },
     ...presetsFor(key)]);
@@ -1468,7 +1479,7 @@ function renameEnd(ok) {
   if (!edit) return;
   const e = edit, t = e.t, name = nameIn.value.toUpperCase().replace(/[^ -~]/g, "").replace(/\|/g, "").trim().slice(0, 11);
   edit = null;
-  if (e.save !== undefined) { if (ok) { if (e.save === "kit") saveKit(t, name); else savePreset(t, e.save, name, e.pad); } }
+  if (e.save !== undefined) { if (ok) { if (e.ask) e.ask(name); else if (e.save === "kit") saveKit(t, name); else savePreset(t, e.save, name, e.pad); } }
   else if (ok && e.scene !== undefined) { snames[e.scene] = name; send("w_scenename", e.scene, name); say(name ? "SCENE " + (e.scene + 1) + " IS NOW " + name : "SCENE " + (e.scene + 1) + " HAS NO NAME"); }
   else if (ok && e.clip !== undefined) { (cnames[t] = cnames[t] || [])[e.clip] = name; send("w_clipname", t, e.clip, name); say(name ? "CLIP " + (e.clip + 1) + " OF " + (names[t] || "") + " IS NOW " + name : "THE CLIP HAS NO NAME"); }
   else if (ok && name && name !== names[t]) { names[t] = name; send("w_rename", t, name); say("TRACK " + (t + 1) + " IS NOW " + name); }
@@ -1736,11 +1747,93 @@ const bopen = {};                                       // (what the folding lis
 // for, and what sort of sound it is. A thing that can be heard has a small player under the list.
 const BCATS = [["PRESETS", "keys", "Your presets: what Save as a preset kept"], ["KITS", "drum", "Your kits: what Save the kit kept"], ["SOUNDS", "wave", "The synths' sounds"],
   ["INSTRUMENTS", "keys", "The synths themselves"], ["DRUM SYNTHS", "drum", "Drum synths, for a kit's pads"], ["SAMPLES", "bars", "Samples, for a sampler, a kit's pad or an audio clip"],
-  ["AUDIO FX", "fx", "Effects, for a track's chain"], ["SEQUENCERS", "steps", "What plays a track's clips"]];
+  ["AUDIO FX", "fx", "Effects, for a track's chain"], ["SEQUENCERS", "steps", "What plays a track's clips"], ["TAGS", "", "Your own tags for samples: made, renamed and forgotten here"]];
 const SOUND_TAG = { BASS: "BASS", "FM BASS": "BASS", LEAD: "LEAD", PAD: "PAD", PLUCK: "PLUCK", NYLON: "PLUCK", STEEL: "PLUCK", HARP: "PLUCK", MUTED: "PLUCK", KOTO: "PLUCK", "E PIANO": "KEYS", ORGAN: "KEYS", BELL: "BELL", BRASS: "BRASS" };
 const FX_TAG = { DRIVE: "DIRT", CRUSH: "DIRT", LOFI: "DIRT", FILTER: "TONE", EQ: "TONE", COMP: "DYNAMICS", GATE: "DYNAMICS", TREMOLO: "MOVEMENT", CHORUS: "MOVEMENT", WOBBLE: "MOVEMENT", DELAY: "SPACE", REVERB: "SPACE" };
 const drumTag = (n) => /KICK/.test(n) ? "KICK" : /SNARE|RIM/.test(n) ? "SNARE" : /CLAP|SNAP/.test(n) ? "CLAP" : /HAT|OPEN/.test(n) ? "HAT" : /TOM/.test(n) ? "TOM" : /CRASH|RIDE/.test(n) ? "CYMBAL" : "PERC";
 let bcat = "SOUNDS", bfind = "", bfocus = false;
+// Marks (docs/M0-AUDIT.md 64): the stars, none to five, and the tags a person gives a sample. Kept in this browser
+// with their presets and kits. A mark remembers what its sample is called and where it is, so that every marked
+// sample can be listed whatever folder is open.
+const marks = () => library.marks || (library.marks = {}), userTags = () => library.tags || (library.tags = []);
+const markOf = (key) => marks()[key] || { r: 0, t: [] };
+function markSet(it, change) {
+  const was = markOf(it.mk), m = { r: was.r | 0, t: [...(was.t || [])], name: it.label, ref: it.ref };
+  change(m);
+  if (!m.r && !m.t.length) delete marks()[it.mk]; else marks()[it.mk] = m;
+  keepLibrary();
+}
+function star(x, y, col) { rect(x + 2, y, 1, 5, col); rect(x, y + 2, 5, 1, col); rect(x + 1, y + 1, 3, 3, col); }      // a small star: five dots across
+function tagNew(then) {                                 // a tag of your own, named in the field every name is typed in
+  rename(sel.t, 0, TABY + TABH + 2, { save: "ask", def: "", what: "TAG", ask: (name) => {
+    if (!name) return say("A TAG NEEDS A NAME.");
+    if (!userTags().includes(name)) userTags().push(name);
+    keepLibrary();
+    if (then) then(name);
+    say("YOUR TAG " + name + (then ? " IS ON IT." : " IS MADE. GIVE IT TO A SAMPLE FROM THE SAMPLE'S PLAYER, OR BY A RIGHT-CLICK ON IT."));
+  } });
+}
+function tagMenu(it) {
+  const has = (tg) => markOf(it.mk).t.includes(tg);
+  openMenu(mouse.x, mouse.y, "TAGS OF " + it.label, [...userTags().map((tg) => ({ label: tg, on: has(tg), tip: has(tg) ? "Take your tag " + tg + " off " + it.label : "Put your tag " + tg + " on " + it.label,
+    pick: () => markSet(it, (m) => { const i = m.t.indexOf(tg); if (i >= 0) m.t.splice(i, 1); else m.t.push(tg); }) })),
+    { label: "NEW TAG...", tip: "Make a tag of your own and put it on " + it.label, pick: () => setTimeout(() => tagNew((name) => markSet(it, (m) => { if (!m.t.includes(name)) m.t.push(name); })), 0) }]);
+}
+function sampleMenu(it) {
+  const r = markOf(it.mk).r;
+  openMenu(mouse.x, mouse.y, it.label, [{ label: "LOAD ON " + trackName(sel.t), tip: "As a double-click does", pick: () => it.load(sel.t) },
+    ...[5, 4, 3, 2, 1, 0].map((n) => ({ label: n ? n + (n > 1 ? " STARS" : " STAR") : "NO STARS", on: r === n, tip: n ? "Give " + it.label + " " + n + (n > 1 ? " stars" : " star") : "Take its stars away", pick: () => markSet(it, (m) => { m.r = n; }) })),
+    { label: "TAGS...", tip: "Put your own tags on " + it.label + ", or take them off", pick: () => setTimeout(() => tagMenu(it), 0) }]);
+}
+// a sample as a row of the browser, from what it is: a starter sound, or a file in a library
+function sampleItem(label, ref, tag) {
+  const it = ref.builtin !== undefined
+    ? { label, kind: "sample", dev: "STARTER", tag, mk: "builtin:" + ref.builtin, ref, hear: { builtin: ref.builtin }, load: (t) => loadStarter(t, ref.builtin, label) }
+    : { label, kind: "sample", tag, mk: "lib:" + ref.place + ":" + ref.rel, ref, hear: { url: libBase + "/libfile/" + ref.place + "/" + enc(ref.rel) },
+      load: (t) => (libFar ? loadFar(t, libBase + "/libfile/" + ref.place + "/" + enc(ref.rel), ref.file, label) : loadHostFile(t, ref.path, label)) };
+  it.menu = () => sampleMenu(it);
+  return it;
+}
+function markedItems(f) {                               // every marked sample that the chosen stars and tag let through
+  const mine = userTags().includes(f.tag);
+  return Object.values(marks()).filter((m) => m.ref && (m.r | 0) >= (f.stars | 0) && (!mine || (m.t || []).includes(f.tag))).map((m) => sampleItem(m.name, m.ref, "")).sort((a, b) => markOf(b.mk).r - markOf(a.mk).r || (a.label < b.label ? -1 : 1));
+}
+function loadStarter(t, i, label) {                     // a starter sound onto a track: a kit's chosen pad, a sampler, or an audio track's chosen clip
+  const T = tr(t), nm = names[t] || "TRACK " + (t + 1), pad = t === sel.t ? curPad() : 0;
+  if (T.type === 3) {
+    const c = t === sel.t ? sel.c : 0, at = audioPlace(t, c);
+    if (at < 0) return say(nm + " HOLDS SIXTEEN SOUNDS, WHICH IS ALL IT CAN. EMPTY A CLIP FIRST.");
+    send("w_builtin", t, at, i); send("w_audioclip", t, c, 0, at, 0); select(t, c); pendingFit = { t, c, until: now + 2000 };
+    return say("LOADED " + label + " INTO CLIP " + (c + 1) + " OF " + nm);
+  }
+  if (T.type === 0) return say(nm + " IS A SYNTH. A SAMPLE GOES ON A SAMPLER OR A KIT'S PAD.");
+  send("w_builtin", t, T.type === 2 ? pad : 0, i); say("LOADED " + label + (T.type === 2 ? " ON PAD " + (pad + 1) + " OF " : " ON ") + nm);
+}
+// A name that nothing in the list has yet: the one asked for, or it with the next number after it
+function freeName(base, taken) {
+  const b = tidy(base) || "MINE";
+  if (!taken.includes(b)) return b;
+  for (let n = 2; n < 1000; n++) { const s2 = b.slice(0, 11 - String(n).length - 1).trim() + " " + n; if (!taken.includes(s2)) return s2; }
+  return b;
+}
+// One of your presets or kits, by a right-click on it in the browser: loaded, given another name, copied, forgotten
+function keptMenu(kind, one) {
+  const list = kind === "kit" ? library.kits : library.presets, same = (q) => q !== one && (kind === "kit" || q.device === one.device), what = kind === "kit" ? "KIT" : (one.device || "") + " PRESET";
+  const named = (q, name) => { q.name = name; try { const j = JSON.parse(q.text); j.name = name; q.text = JSON.stringify(j); } catch {} };
+  openMenu(mouse.x, mouse.y, "YOUR " + what + " " + one.name, [
+    { label: "LOAD ON " + trackName(sel.t), tip: "As a double-click does", pick: () => setTimeout(() => (kind === "kit" ? loadKit(one, sel.t) : loadPreset(one, sel.t)), 0) },
+    { label: "RENAME", tip: "Give your " + what.toLowerCase() + " " + one.name + " another name", pick: () => setTimeout(() => rename(sel.t, 0, TABY + TABH + 2, { save: "ask", def: one.name, what: what, ask: (name) => {
+      if (!name || name === one.name) return;
+      if (list.some((q) => same(q) && q.name === name)) return say("YOU HAVE A " + what + " CALLED " + name + " ALREADY. IT KEEPS ITS NAME, AND SO DOES THIS ONE.");
+      const was = one.name; named(one, name); keepLibrary(); bsel = (kind === "kit" ? "your kit" : one.device + " preset") + name;
+      say("YOUR " + what + " " + was + " IS NOW " + name + ".");
+    } }), 0) },
+    { label: "MAKE A COPY", tip: "A second one like it, under the next free name", pick: () => { const copy = JSON.parse(JSON.stringify({ ...one, sound: undefined, sounds: undefined })); if (one.sound) copy.sound = one.sound; if (one.sounds) copy.sounds = one.sounds;
+      named(copy, freeName(one.name, list.filter((q) => kind === "kit" || q.device === one.device).map((q) => q.name))); list.push(copy); keepLibrary(); say("COPIED YOUR " + what + " " + one.name + " AS " + copy.name + "."); } },
+    { label: "FORGET", tip: "Delete your " + what.toLowerCase() + " " + one.name + " from this browser. Projects that used it keep what they took from it", pick: () => setTimeout(() => openMenu(mouse.x, mouse.y, "FORGET " + one.name + "?", [
+      { label: "YES. THIS CANNOT BE UNDONE", pick: () => { if (kind === "kit") library.kits = library.kits.filter((q) => q !== one); else library.presets = library.presets.filter((q) => q !== one); keepLibrary(); say("FORGOT YOUR " + what + " " + one.name + "."); } },
+      { label: "NO, KEEP IT", pick: () => {} }]), 0) }]);
+}
 // The sample libraries of the engine's host (docs/M0-AUDIT.md 58): the person's own samples and the Move's factory
 // ones, where the page controls an engine that has them. The host lists a folder (GET lib/P/...) and hands out a
 // file to be heard (GET libfile/P/...); it writes nothing and names nothing outside the two. A sample is loaded by
@@ -1758,6 +1851,43 @@ const libWhere = () => (libFar ? "the Move at " + MOVE_AT.slice(7) : engineName(
 async function libProbe(far) {
   libBase = far ? MOVE_AT : "."; libFar = far;
   for (const p of [0, 1]) try { const r = await fetch(libBase + "/lib/" + p, { cache: "no-store", signal: AbortSignal.timeout(4000) }); if (r.ok) { libCache.set(p + ":", await r.json()); LIBS[p + 1].has = true; } } catch {}
+  try { const r = await fetch(libBase + "/lib/2", { cache: "no-store", signal: AbortSignal.timeout(4000) }); if (r.ok) { const j = await r.json(); libCache.set("2:", j); moveKits = j.dirs.length + j.files.length > 0; } } catch {}
+}
+// The Move's own kits (docs/M0-AUDIT.md 64): the engine's host lists them (place 2 of its libraries) and hands one
+// out written as a kit of Feverdream's, each pad naming one of the Move's samples where it lies. Where the engine is
+// in this page and the Move is across the network, the kit's samples are fetched and kept by the page, as one sample
+// loaded from there is.
+let moveKits = false, kplace = 0;
+const kitLabel = (file) => file.replace(/\.json$/i, "").replace(/ Kit(?= |$)/i, "").toUpperCase();
+function moveKitRows() {
+  const top = libList(2, ""), rows = [];
+  if (!top) return [{ head: "READING THE MOVE'S KITS..." }];
+  for (const dir of top.dirs) {
+    const L = libList(2, dir);
+    if (!L) { rows.push({ head: "READING " + dir.toUpperCase() + "..." }); continue; }
+    L.files.forEach((f) => { const rel = dir + "/" + f, label = kitLabel(f); rows.push({ label, kind: "Move kit", tag: dir.toUpperCase(), icon: "drum", load: (t) => loadMoveKit(rel, label, t),
+      menu: () => openMenu(mouse.x, mouse.y, "THE MOVE'S KIT " + label, [{ label: "LOAD ON " + trackName(sel.t), tip: "As a double-click does", pick: () => setTimeout(() => loadMoveKit(rel, label, sel.t), 0) }]) }); });
+  }
+  if (!rows.length) rows.push({ head: "NONE FOUND." });
+  return rows;
+}
+async function loadMoveKit(rel, label, t) {
+  if (tr(t).type !== 2) return say(trackName(t) + " IS NOT A KIT. A KIT GOES ON A KIT TRACK.");
+  const at = { x: mouse.x, y: mouse.y };
+  try {
+    const r = await fetch(libBase + "/lib/kit/2/" + enc(rel), { cache: "no-store" });
+    if (!r.ok) throw new Error("not there");
+    const text = await r.text(), j = JSON.parse(text), k = { name: j.name || label, text, sounds: [], move: true };
+    if (libFar) {                                       // the engine is in this page: the kit's samples are fetched from the Move
+      const root = (libCache.get("1:") || {}).dir || "", pads = j.devices.filter((d) => d.role === "pad" && d.path && root && d.path.startsWith(root + "/"));
+      say("FETCHING THE " + pads.length + " SOUNDS OF " + k.name + " FROM THE MOVE...");
+      await Promise.all(pads.map(async (d) => {
+        try { const q = await fetch(libBase + "/libfile/1/" + enc(d.path.slice(root.length + 1)), { cache: "no-store" });
+          if (q.ok) k.sounds.push({ slot: d.at, name: d.path.slice(d.path.lastIndexOf("/") + 1).replace(/\.[^.]+$/, "").toUpperCase().replace(/[^ -~]/g, "").slice(0, 23), wav: new Uint8Array(await q.arrayBuffer()) }); } catch {}
+      }));
+    }
+    loadKit(k, t, at);
+  } catch { say("COULD NOT READ THE MOVE'S KIT " + label + "."); }
 }
 async function loadFar(t, url, file, label) {           // a file of the Move's, from a page whose engine is here: fetched, then loaded as this computer's own would be
   if (tr(t).type === 0) return say((names[t] || "") + " IS A SYNTH. A SAMPLE GOES ON A SAMPLER OR A KIT'S PAD.");
@@ -1837,11 +1967,12 @@ function browserItems(cat) {
   const list = [], nm = (t) => names[t] || "TRACK " + (t + 1), pad = (t) => t === sel.t ? Math.max(0, Math.min(NPAD - 1, lastPitch - 36)) : 0;
   if (cat === "PRESETS") {                              // a person's own: what EDIT > SAVE AS A PRESET kept
     if (!library.presets.length) list.push({ head: "NONE YET.", head2: "EDIT > SAVE AS A PRESET" });
-    library.presets.forEach((p) => { const f = presetFor(p); list.push({ label: p.name, kind: f.device + " preset", dev: f.device, tag: f.kind.toUpperCase(), icon: f.kind === "instrument" ? "keys" : f.kind === "pad" ? "drum" : f.kind === "sampler" ? "bars" : "fx", load: (t) => loadPreset(p, t) }); });
+    library.presets.forEach((p) => { const f = presetFor(p); list.push({ label: p.name, kind: f.device + " preset", dev: f.device, tag: f.kind.toUpperCase(), icon: f.kind === "instrument" ? "keys" : f.kind === "pad" ? "drum" : f.kind === "sampler" ? "bars" : "fx", load: (t) => loadPreset(p, t), menu: () => keptMenu("preset", p) }); });
   }
-  if (cat === "KITS") {
+  if (cat === "KITS" && moveKits && kplace === 1) list.push(...moveKitRows());
+  else if (cat === "KITS") {
     if (!library.kits.length) list.push({ head: "NONE YET.", head2: "EDIT > SAVE THE KIT" });
-    library.kits.forEach((k) => list.push({ label: k.name, kind: "your kit", icon: "drum", load: (t) => loadKit(k, t) }));
+    library.kits.forEach((k) => list.push({ label: k.name, kind: "your kit", icon: "drum", load: (t) => loadKit(k, t), menu: () => keptMenu("kit", k) }));
   }
   if (cat === "SOUNDS") ENGINES.forEach((e, ei) => {
     PRESETS[ei].forEach((label, pi) => list.push({ label, kind: e + " sound", dev: e, tag: SOUND_TAG[label] || "", hear: { sound: [ei, pi] }, load: (t) => {
@@ -1863,9 +1994,8 @@ function browserItems(cat) {
     if (!L) list.push({ head: "READING..." });
     else {
       L.dirs.forEach((d) => list.push({ label: d.toUpperCase(), kind: "folder", icon: "folder", enter: rel ? rel + "/" + d : d }));
-      L.files.forEach((f) => { const label = f.replace(/\.[^.]+$/, "").toUpperCase(), r2 = rel ? rel + "/" + f : f;
-        const url = libBase + "/libfile/" + place + "/" + enc(r2);
-        list.push({ label, kind: "sample", tag: f.slice(f.lastIndexOf(".") + 1).toUpperCase(), hear: { url }, load: (t) => (libFar ? loadFar(t, url, f, label) : loadHostFile(t, L.dir + "/" + f, label)) }); });
+      L.files.forEach((f) => { const label = f.replace(/\.[^.]+$/, "").toUpperCase(), r2 = rel ? rel + "/" + f : f, guess = drumTag(label);
+        list.push(sampleItem(label, { place, rel: r2, path: L.dir + "/" + f, file: f }, guess === "PERC" && !/PERC|SHAKER|CLAVE|COWBELL|CONGA|BONGO|TAMB|WOOD|BELL/.test(label) ? "" : guess)); });
       if (!L.dirs.length && !L.files.length) list.push({ head: L.bad ? "COULD NOT BE READ." : "NOTHING HERE." });
     }
   } else if (cat === "SAMPLES") {
@@ -1873,22 +2003,26 @@ function browserItems(cat) {
       if (tr(t).type === 0) return say(nm(t) + " IS A SYNTH. A SAMPLE GOES ON A SAMPLER OR A KIT'S PAD.");
       picker.click();
     } });
-    PADS.forEach((label, i) => list.push({ label, kind: "sample", dev: "STARTER", tag: drumTag(label), hear: { builtin: i }, load: (t) => {
-      const T = tr(t);
-      if (T.type === 3) {                               // an audio track: into the chosen clip
-        const c = t === sel.t ? sel.c : 0, at = audioPlace(t, c);
-        if (at < 0) return say(nm(t) + " HOLDS SIXTEEN SOUNDS, WHICH IS ALL IT CAN. EMPTY A CLIP FIRST.");
-        send("w_builtin", t, at, i); send("w_audioclip", t, c, 0, at, 0); select(t, c); pendingFit = { t, c, until: now + 2000 };
-        return say("LOADED " + label + " INTO CLIP " + (c + 1) + " OF " + nm(t));
-      }
-      if (T.type === 0) return say(nm(t) + " IS A SYNTH. A SAMPLE GOES ON A SAMPLER OR A KIT'S PAD.");
-      send("w_builtin", t, T.type === 2 ? pad(t) : 0, i); say("LOADED " + label + (T.type === 2 ? " ON PAD " + (pad(t) + 1) + " OF " : " ON ") + nm(t));
-    } }));
+    PADS.forEach((label, i) => list.push(sampleItem(label, { builtin: i }, drumTag(label))));
   }
   if (cat === "AUDIO FX") INSERTS.slice(1).forEach((label, i) => list.push({ label, kind: "effect", tag: FX_TAG[label] || "OTHER", load: (t, at = -1) => {
     if (tr(t).ins.indexOf(0) < 0) return say(nm(t) + " HAS FOUR EFFECTS, WHICH IS ALL IT HOLDS. TAKE ONE OUT FIRST.");
     send("w_insadd", t, at, i + 1); say("ADDED " + label + " TO " + nm(t));
   } }));
+  if (cat === "TAGS") {                                 // your own tags: made, renamed and forgotten here
+    list.push({ label: "+ NEW TAG", kind: "tag", pin: true, tip: "Make a tag of your own, to put on samples", act: () => tagNew() });
+    if (!userTags().length) list.push({ head: "NONE YET. A TAG IS PUT ON A", head2: "SAMPLE FROM ITS PLAYER." });
+    userTags().forEach((tg) => { const n = Object.values(marks()).filter((m) => (m.t || []).includes(tg)).length; list.push({ label: tg, kind: "tag", right: n, tip: "Your tag " + tg + ", on " + n + (n === 1 ? " sample" : " samples") + ". Click to see them; right-click to rename or forget it",
+      act: () => { browseTo("SAMPLES"); (bfilt.SAMPLES || (bfilt.SAMPLES = { dev: "", tag: "", stars: 0 })).tag = tg; bscroll = 0; },
+      menu: () => openMenu(mouse.x, mouse.y, "YOUR TAG " + tg, [
+        { label: "RENAME", tip: "Call it something else, on every sample that carries it", pick: () => setTimeout(() => rename(sel.t, 0, TABY + TABH + 2, { save: "ask", def: tg, what: "TAG", ask: (name) => {
+          if (!name || name === tg) return;
+          if (userTags().includes(name)) return say("YOU HAVE A TAG CALLED " + name + " ALREADY.");
+          library.tags = userTags().map((q) => (q === tg ? name : q)); for (const m of Object.values(marks())) m.t = (m.t || []).map((q) => (q === tg ? name : q)); keepLibrary(); say("YOUR TAG " + tg + " IS NOW " + name + ".");
+        } }), 0) },
+        { label: "FORGET", tip: "Delete the tag, and take it off the " + n + (n === 1 ? " sample" : " samples") + " that carry it", pick: () => { library.tags = userTags().filter((q) => q !== tg);
+          for (const [k, m] of Object.entries(marks())) { m.t = (m.t || []).filter((q) => q !== tg); if (!m.r && !m.t.length) delete marks()[k]; } keepLibrary(); say("FORGOT YOUR TAG " + tg + "."); } }]) }); });
+  }
   if (cat === "SEQUENCERS") SEQ.forEach((label, i) => list.push({ label, kind: "sequencer", load: (t) => {
     if (tr(t).type === 3) return say(nm(t) + " IS AN AUDIO TRACK. ITS CLIPS ARE SOUND: IT HAS NO SEQUENCER.");
     if (i === 1 && tr(t).type !== 2) return say("LANES IS A KIT'S SEQUENCER. " + nm(t) + " IS NOT A KIT.");
@@ -1963,8 +2097,19 @@ async function hearChoose(it, play) {                   // a thing chosen in the
   try { const pcm = await hearPcm(key, it.hear); if (hearing.key === key) { hearing.pcm = pcm; hearing.busy = false; hearing.out = null; if (play) hearPlay(); } }
   catch { if (hearing.key === key) { hearing.busy = false; say("THAT SOUND COULD NOT BE MADE READY TO HEAR."); } }
 }
-function drawHear(x, y, w, h, c) {                      // the player: the thing's wave, where the playing is, and its buttons
-  const pcm = hearing.pcm, ww = w - 4, wh = h - 16, wy = y + 13, playing = !!hearSrc, secs = pcm ? pcm.length / (pcm.rate || 44100) : 0;
+function drawHear(x, y, w, h, c, it) {                  // the player: the thing's wave, where the playing is, and its buttons; a sample's stars and tags
+  const mk = it && it.mk ? markOf(it.mk) : null, top2 = mk ? 12 : 0;
+  const pcm = hearing.pcm, ww = w - 4, wh = h - 16 - top2, wy = y + 13 + top2, playing = !!hearSrc, secs = pcm ? pcm.length / (pcm.rate || 44100) : 0;
+  if (mk) {                                             // under its name: five stars to click, and its tags
+    for (let n = 1; n <= 5; n++) {
+      const sx = x + 2 + (n - 1) * 9, ov = hit(sx, y + 13, 9, 10, { tip: mk.r === n ? "It has " + n + (n > 1 ? " stars" : " star") + ". Click to take them away" : "Give " + it.label + " " + n + (n > 1 ? " stars" : " star"), click: () => markSet(it, (m) => { m.r = m.r === n ? 0 : n; }) });
+      star(sx + 2, y + 15, n <= mk.r ? ACC.top : ov ? INK : GREY);
+    }
+    const tx = x + 52, words = mk.t.join(" "), room = Math.max(0, Math.floor((w - 52 - 34) / 6));
+    text(tx, y + 15, words.slice(0, room), ACC.clip);
+    const ob = hit(x + w - 31, y + 13, 29, 10, { tip: "Put your own tags on " + it.label + ", or take them off", click: () => tagMenu(it) });
+    rim(x + w - 31, y + 13, 29, 10, ob ? ACC.clip : GREY); text(x + w - 28, y + 15, "#TAG", ob ? ACC.clip : INK);
+  }
   rect(x, y, w, 1, GREY);
   const ob = hit(x + 2, y + 2, 11, 10, { tip: playing ? "Stop " + hearing.label : "Hear " + hearing.label, click: () => { if (hearSrc) hearStop(); else hearPlay(); } });
   fillr(x + 2, y + 2, 11, 10, ob ? c : OFF);
@@ -2019,11 +2164,12 @@ function drawBrowser() {                                // returns its width
   const y0 = top + DH + 2, vh = bot - y0 - 2, rx = LW + 3, rw = bw - rx - 5;
   // the kinds, down the left
   BCATS.forEach(([name, ic, what], i) => {
-    const y = y0 + i * (RH + 1), me = bcat === name, n = name === "PRESETS" ? library.presets.length : name === "KITS" ? library.kits.length : -1;
+    const y = y0 + i * (RH + 1) + (name === "TAGS" ? 6 : 0), me = bcat === name, n = name === "PRESETS" ? library.presets.length : name === "KITS" ? library.kits.length : name === "TAGS" ? userTags().length : -1;
     if (y + RH > bot - 2) return;
     const over = hit(2, y, LW - 3, RH, { tip: what + (n >= 0 ? ": " + n : "") + (me ? ". Shown on the right" : ". Click to show them"), click: () => { browseTo(name); keep(); } });
     if (me) fillr(3, y, LW - 5, RH - 1, c); else if (over) box(3, y, LW - 5, RH - 1, c);
-    icon(6, y + 1, ic, me ? PAPER : over ? c : fade(c, 0.75));
+    if (name === "TAGS") { rect(4, y - 4, LW - 8, 1, GREY); text(7, y + 1, "#", me ? PAPER : ACC.clip); }
+    else icon(6, y + 1, ic, me ? PAPER : over ? c : fade(c, 0.75));
     text(16, y + 1, name, me ? PAPER : n === 0 ? DIM : INK);
   });
   rect(LW, y0, 1, vh, GREY);
@@ -2038,40 +2184,69 @@ function drawBrowser() {                                // returns its width
     if (bfind) { const ox2 = hit(rx + rw - 11, y, 11, 11, { tip: "Show them all again", click: () => { bfind = ""; findIn.value = ""; bscroll = 0; } }); text(rx + rw - 8, y + 2, "X", ox2 ? c : INK); }
     y += 13;
   }
-  if (bcat === "SAMPLES" && (LIBS[1].has || LIBS[2].has)) {      // where the samples are: the engine's starter sounds, or one of its host's libraries
+  // The rows that narrow the list (docs/M0-AUDIT.md 64), each kind drawn its own way so that one is not taken for
+  // another: where things are from, and what device they are for, as boxes joined in a strip, in the browser's colour;
+  // under a line, what sort a thing is and the tags a person has given it, as separate rounded marks in yellow after a
+  // #; and the stars, in orange after a star.
+  const TAGC = ACC.clip, STARC = ACC.top;
+  const strip = (opts, cur, pick, tipOf) => {
     let cx = rx;
-    if (!LIBS[bplace].has) bplace = 0;
-    LIBS.forEach((L, i) => {
-      if (!L.has) return;
-      const cwid = tw(L.name) + 6, on = bplace === i;
-      if (cx + cwid > rx + rw && cx > rx) { cx = rx; y += 10; }
-      const ov = hit(cx, y, cwid, 9, { tip: i === 0 ? "The engine's own starter sounds" : i === 1 ? "Your samples on " + libWhere() + ": its User Library" + (libFar ? ". One loaded is fetched, and kept by this page" : "") : "The Move's factory sounds, from " + libWhere() + (libFar ? ". One loaded is fetched, and kept by this page" : ""), click: () => { bplace = i; bscroll = 0; } });
-      fillr(cx, y, cwid, 9, on ? c : OFF); if (ov && !on) box(cx, y, cwid, 9, c);
-      text(cx + 3, y + 1, L.name, on ? PAPER : INK);
-      cx += cwid + 2;
+    opts.forEach(([val, word]) => {
+      const cwid = tw(word) + 8, on = cur === val;
+      if (cx + cwid > rx + rw && cx > rx) { cx = rx; y += 11; }
+      const ov = hit(cx, y, cwid, 10, { tip: tipOf(val, on), click: () => pick(val, on) });
+      rect(cx, y, cwid, 10, on ? c : OFF); if (!on) box(cx, y, cwid, 10, ov ? c : GREY);
+      text(cx + 4, y + 2, word, on ? PAPER : ov ? c : INK);
+      cx += cwid - 1;
+    });
+    y += 12;
+  };
+  const marksRow = (lead, col, opts, cur, pick, tipOf) => {
+    let cx = rx + 9;
+    lead(rx, y + 1, col);
+    opts.forEach(([val, word, mine]) => {
+      const cwid = tw(word) + 7, on = cur === val;
+      if (cx + cwid > rx + rw && cx > rx + 9) { cx = rx + 9; y += 11; }
+      const ov = hit(cx, y, cwid, 9, { tip: tipOf(val, on, mine), click: () => pick(val, on) });
+      if (on) fillr(cx, y, cwid, 9, col); else rim(cx, y, cwid, 9, ov ? col : mine ? fade(col, 0.7) : GREY);
+      text(cx + 4, y + 1, word, on ? PAPER : ov || mine ? col : INK);
+      cx += cwid + 3;
     });
     y += 11;
+  };
+  if (bcat === "SAMPLES" && (LIBS[1].has || LIBS[2].has)) {      // where the samples are: the engine's starter sounds, or one of its host's libraries
+    if (!LIBS[bplace].has) bplace = 0;
+    strip(LIBS.map((L, i) => [i, L.name]).filter(([i]) => LIBS[i].has), bplace, (i) => { bplace = i; bscroll = 0; },
+      (i) => (i === 0 ? "The engine's own starter sounds" : i === 1 ? "Your samples on " + libWhere() + ": its User Library" + (libFar ? ". One loaded is fetched, and kept by this page" : "") : "The Move's factory sounds, from " + libWhere() + (libFar ? ". One loaded is fetched, and kept by this page" : "")));
     if (bplace > 0) { const where = "/" + bpath[bplace].toUpperCase(), room = Math.floor(rw / 6); text(rx + 1, y, where.length > room ? "<" + where.slice(-(room - 1)) : where, DIM); y += 10; }
   }
-  const all = browserItems(bcat), f = bfilt[bcat] || (bfilt[bcat] = { dev: "", tag: "" });
-  // .. and the marks that narrow them: a row for what device a thing is for, a row for what sort it is
-  for (const fld of ["dev", "tag"]) {
-    const vals = [...new Set(all.map((it) => it[fld]).filter(Boolean))];
-    if (vals.length < 2) { f[fld] = ""; continue; }
-    if (f[fld] && !vals.includes(f[fld])) f[fld] = "";
-    let cx = rx;
-    for (const v of ["", ...vals]) {
-      const word = v || "ALL", cwid = tw(word) + 6, on = f[fld] === v;
-      if (cx + cwid > rx + rw && cx > rx) { cx = rx; y += 10; }
-      const ov = hit(cx, y, cwid, 9, { tip: v ? "Show only " + (fld === "dev" ? "what is for " + v : "the " + v.toLowerCase() + " ones") + (on ? ". Shown now: click for all" : "") : "Show every " + (fld === "dev" ? "device's" : "sort"), click: () => { f[fld] = on ? "" : v; bscroll = 0; } });
-      fillr(cx, y, cwid, 9, on ? c : OFF); if (ov && !on) box(cx, y, cwid, 9, c);
-      text(cx + 3, y + 1, word, on ? PAPER : v ? INK : DIM);
-      cx += cwid + 2;
+  if (bcat === "KITS" && moveKits)                    // whose kits: the ones you saved, or the ones the Move comes with
+    strip([[0, "YOURS"], [1, "MOVE KITS"]], kplace, (i) => { kplace = i; bscroll = 0; }, (i) => (i ? "The kits the Move comes with, from " + libWhere() + ": each pad plays one of the Move's own samples" + (libFar ? ". One loaded has its samples fetched, and kept by this page" : "") : "The kits you saved"));
+  const all = browserItems(bcat), f = bfilt[bcat] || (bfilt[bcat] = { dev: "", tag: "", stars: 0 }), marked = all.some((it) => it.mk), mine = marked ? userTags() : [];
+  {
+    const vals = [...new Set(all.map((it) => it.dev).filter(Boolean))];
+    if (vals.length < 2) f.dev = "";
+    else {
+      if (f.dev && !vals.includes(f.dev)) f.dev = "";
+      strip([["", "ALL"], ...vals.map((v) => [v, v])], f.dev, (v, on) => { f.dev = on ? "" : v; bscroll = 0; }, (v, on) => (v ? "Show only what is for " + v + (on ? ". Shown now: click for all" : "") : "Show every device's"));
     }
-    y += 11;
   }
-  const items = all.filter((it) => it.head || it.pin || ((!f.dev || it.dev === f.dev) && (!f.tag || it.tag === f.tag) && (!bfind || it.label.includes(bfind))));
-  const chosen = items.find((it) => !it.head && it.kind + it.label === bsel), ph = chosen && chosen.hear ? 50 : 0;
+  {
+    const sorts = [...new Set(all.map((it) => it.tag).filter(Boolean))], vals = [...sorts.map((v) => [v, v, false]), ...mine.filter((v) => !sorts.includes(v)).map((v) => [v, v, true])];
+    if (f.tag && !vals.some(([v]) => v === f.tag)) f.tag = "";
+    if (vals.length > 1 || mine.length) {
+      rect(rx, y, rw, 1, GREY); y += 3;                 // a line between where things are from and what they are
+      marksRow((x, yy, col) => text(x, yy, "#", col), TAGC, [["", "ALL", false], ...vals], f.tag, (v, on) => { f.tag = on ? "" : v; bscroll = 0; },
+        (v, on, own) => (v ? (own ? "Your tag " + v + ": show the samples that carry it, from every place" : "Show only the " + v.toLowerCase() + " ones") + (on ? ". Shown now: click for all" : "") : "Show every sort"));
+    }
+    if (marked) marksRow((x, yy, col) => star(x + 1, yy + 1, col), STARC, [[0, "ANY", false], ...[1, 2, 3, 4, 5].map((n) => [n, n < 5 ? n + "+" : "5", false])], f.stars | 0, (v) => { f.stars = v; bscroll = 0; },
+      (v) => (v ? "Show only the samples you gave " + v + (v < 5 ? " stars or more" : " stars") + ", from every place" : "Stars do not narrow the list"));
+  }
+  // with a tag of your own or stars chosen, the list is every sample you have marked that fits, wherever it is
+  const yours = marked && ((f.stars | 0) > 0 || mine.includes(f.tag));
+  const pool = yours ? [{ head: "MARKED, FROM EVERY PLACE:" }, ...markedItems(f)] : all;
+  const items = pool.filter((it) => it.head || it.pin || ((!f.dev || it.dev === f.dev) && (yours || !f.tag || it.tag === f.tag) && (!bfind || it.label.includes(bfind))));
+  const chosen = items.find((it) => !it.head && it.kind + it.label === bsel), ph = chosen && chosen.hear ? (chosen.mk ? 62 : 50) : 0;
   const ly = y + 1, lh = bot - ly - 2 - ph, total = items.length * RH;
   bscroll = Math.max(0, Math.min(Math.max(0, total - lh), bscroll));
   clip = { x: rx, y: ly, w: rw + 2, h: lh };
@@ -2080,24 +2255,30 @@ function drawBrowser() {                                // returns its width
     const iy = ly + i * RH - Math.round(bscroll);
     if (iy + RH < ly || iy > ly + lh) return;
     if (it.head) { text(rx + 3, iy + 1, it.head, DIM); if (it.head2) text(rx + 3, iy + 1 + RH, it.head2, DIM); return; }
-    const key = it.kind + it.label, me = bsel === key;
+    const key = it.kind + it.label, me = bsel === key, mk = it.mk ? markOf(it.mk) : null;
     const over = it.enter !== undefined ? hit(rx, iy, rw - 2, RH, { tip: it.label === ".." ? "Back to the folder above" : it.label + ", a folder. Click to open it", click: () => { bpath[bplace] = it.enter; bscroll = 0; } })
-      : hit(rx, iy, rw - 2, RH, { tip: it.label + ", " + it.kind + (it.tag ? ", " + it.tag.toLowerCase() : "") + ". Double-click to load it on " + (names[sel.t] || "") + ", or drag it to a track" + (it.kind === "effect" ? " or into the chain of devices" : "") + (it.hear ? ". Its player is under the list" : ""),
-      click: () => { bsel = key; hearChoose(it, ui.hear !== false); }, dbl: () => { bsel = key; it.load(sel.t); }, drag: () => { bsel = key; carry = it; }, end: () => { carry = null; },
+      : it.act ? hit(rx, iy, rw - 2, RH, { tip: it.tip || it.label, click: () => { bsel = key; it.act(); }, ...(it.menu ? { menu: () => { bsel = key; it.menu(); } } : {}) })
+      : hit(rx, iy, rw - 2, RH, { tip: it.label + ", " + it.kind + (it.tag ? ", " + it.tag.toLowerCase() : "") + (mk && mk.r ? ", " + mk.r + (mk.r > 1 ? " stars" : " star") : "") + (mk && mk.t.length ? ", tagged " + mk.t.join(", ") : "")
+        + ". Double-click to load it on " + (names[sel.t] || "") + ", or drag it to a track" + (it.kind === "effect" ? " or into the chain of devices" : "") + (it.hear ? ". Its player is under the list" : "") + (it.menu ? ". Right-click for more" : ""),
+      click: () => { bsel = key; hearChoose(it, ui.hear !== false); }, dbl: () => { bsel = key; it.load(sel.t); }, drag: () => { bsel = key; carry = it; }, end: () => { carry = null; }, ...(it.menu ? { menu: () => { bsel = key; it.menu(); } } : {}),
       drop: (t) => { if (t < 0) return; const at = t === sel.t ? insertAt() : -1, pr = t === sel.t && padRects.find((r) => mouse.x >= r.x && mouse.x < r.x + r.w && mouse.y >= r.y && mouse.y < r.y + r.h);
         if (pr) { lastPitch = 36 + pr.l; send("w_padsel", t, pr.l); }       /* let go over a pad of the drum rack: that pad takes it */ if (t !== sel.t) select(t, tr(t).clip >= 0 ? tr(t).clip : 0); it.load(t, at); } });
     if (me) fillr(rx, iy, rw - 3, RH - 1, c); else if (over) box(rx, iy, rw - 3, RH - 1, c);
-    icon(rx + 3, iy + 1, it.icon || { effect: "fx", sequencer: "steps", sample: "bars", instrument: "keys", "drum synth": "drum" }[it.kind] || (it.kind.startsWith("a sound") ? "folder" : "wave"), me ? PAPER : over ? c : fade(c, 0.75));
-    const room = Math.floor((rw - 18) / 6), tagw = it.tag && room - it.label.length > it.tag.length + 1 ? it.tag : "";
-    text(rx + 13, iy + 1, it.label.slice(0, room), me ? PAPER : INK);
+    if (it.kind === "tag") text(rx + 4, iy + 1, "#", me ? PAPER : TAGC);
+    else icon(rx + 3, iy + 1, it.icon || { effect: "fx", sequencer: "steps", sample: "bars", instrument: "keys", "drum synth": "drum" }[it.kind] || (it.kind.startsWith("a sound") ? "folder" : "wave"), me ? PAPER : over ? c : fade(c, 0.75));
+    const room = Math.floor((rw - 18) / 6), right = it.right !== undefined ? String(it.right) : mk && mk.r ? "" : it.tag || "", tagw = right && room - it.label.length > right.length + 1 ? right : "";
+    text(rx + 13, iy + 1, it.label.slice(0, mk && mk.r ? Math.max(4, room - 6) : room), me ? PAPER : INK);
     if (tagw) text(rx + rw - 5 - tw(tagw), iy + 1, tagw, me ? PAPER : DIM);      // what sort it is, at the right when there is room
+    if (mk && mk.r) for (let k = 0; k < mk.r; k++) star(rx + rw - 9 - k * 6, iy + 2, me ? PAPER : STARC);      // .. or the stars it was given
+    if (mk && mk.t.length) rect(rx + 1, iy + 3, 1, 3, me ? PAPER : TAGC);      // a mark at its left: it carries a tag of yours
   });
   g.restore(); clip = null;
-  if (!items.some((it) => !it.head && !it.pin) && all.some((it) => !it.head)) text(rx + 3, ly + (items.length ? RH + 2 : 2), "NONE LIKE THAT.", DIM);
+  if (!items.some((it) => !it.head && !it.pin) && pool.some((it) => !it.head)) text(rx + 3, ly + (items.length ? RH + 2 : 2), "NONE LIKE THAT.", DIM);
+  else if (yours && items.length < 2) text(rx + 3, ly + RH + 2, "NONE YET.", DIM);
   if (total > lh) { const th = Math.max(8, Math.round(lh * lh / total)); rect(bw - 5, ly + Math.round(bscroll / (total - lh) * (lh - th)), 2, th, fade(c, 0.7)); }
   else if (lh - total > 78 && rw >= 100 && !ph) sunset(rx + 2, bot - 74, rw - 6, 70);
   hits.push({ x: rx, y: ly, w: rw, h: lh, wheel: (dx, dy) => { bscroll += dy; }, pan: { start: () => bscroll, drag: (d, v0) => { bscroll = v0 - d.dy; } } });
-  if (ph) drawHear(rx, bot - 2 - ph, rw + 1, ph, c);
+  if (ph) drawHear(rx, bot - 2 - ph, rw + 1, ph, c, chosen);
   const overS = grip(bw - 4, top, 8, bot - top, { tip: "Drag to resize the browser", cursor: "ew-resize", start: () => bw, drag: (d, v0) => { ui.bw2 = Math.max(190, Math.min(max, v0 + d.dx)); } });
   if (overS || (drag && drag.r.cursor === "ew-resize")) rect(bw - 1, top, 1, bot - top, c);
   return bw;
@@ -2976,7 +3157,7 @@ function drawBar() {
         hbtn(xr - 12, ty, 12, ">", { tip: "Next preset", click: () => send("w_engine", t, e, (T.preset + 1) % NPRE[e]) });
         hbtn(xr - 26, ty, 12, "<", { tip: "Previous preset", click: () => send("w_engine", t, e, (T.preset + NPRE[e] - 1) % NPRE[e]) });
       };
-      const sp = panelOf(devAt(t, 2), par), stitle = (sound[0] || "") + "  " + (sound[1] || "");
+      const sp = panelOf(devAt(t, 2), par), stitle = (sound[0] || "") + "  " + (devName(t) || sound[1] || "");
       add("sound", 0, device(x, y, Math.max(sp.w, tw(stitle) + (tools ? 96 : 68)), h, "sound", stitle, (bx, by) => sp.draw(bx, by, 2, par), { tools, power: power(1, 2),
         swap: () => ENGINES.map((nm, i) => ({ label: nm, on: e === i, tip: nm + ": the track's sound is replaced", pick: () => { send("w_engine", t, i, 0); say(name + " IS NOW " + nm + " " + PRESETS[i][0]); } })) }));
     } else {                                          // a sampler, or a kit's chosen pad: a sample or a drum synth
@@ -2991,7 +3172,7 @@ function drawBar() {
       const hollow = isKit && !!k.empty, title = (isKit ? "PAD " + (pad + 1) + "  " : "SAMPLER  ") + (hollow ? "EMPTY" : k.name.slice(0, 12));
       // The rack and what its chosen pad holds are one thing, drawn glued as Live draws them: the sides that meet are
       // square and share one line, the outer corners round (docs/M0-AUDIT.md 50).
-      if (isKit) add("sound", 0, device(x, y, 194, h, "rack", "DRUM RACK", (bx, by) => drawRack(bx, by, t, pad, ox), { power: power(1, 2), glue: 2,
+      if (isKit) add("sound", 0, device(x, y, 194, h, "rack", "DRUM RACK" + (devName(t) ? "  " + devName(t) : ""), (bx, by) => drawRack(bx, by, t, pad, ox), { power: power(1, 2), glue: 2,
         help: "A kit's pads, in two banks of sixteen; the tiles at the left show each bank and which of its pads hold a sound. Press a pad to hear it and choose it: what it holds is shown beside the rack. Drag a pad onto another to move it there (the two change places if that one holds a sound); hold it over the other bank's tile to reach that bank. Hold Alt while dragging to copy it. Delete empties the chosen pad. A sound dragged from the browser onto a pad lands on that pad" }) - 5);
       const pp = hollow ? { w: 178, draw: (bx, by) => drawHollow(bx, by, t, pad) } : panelOf(devAt(t, 2), par);
       add("sound", 0, device(x, y, pp.w, h, "sound", title, (bx, by) => pp.draw(bx, by, 2, par), { tools, power: isKit ? null : power(1, 2), glue: isKit ? (hollow ? 1 : 3) : 0, help: hollow ? "An empty pad. Drop a sound on it from the browser, carry another pad to it, press LOAD for a sound file, or put a drum synth on it" : "",

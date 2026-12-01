@@ -1,0 +1,254 @@
+{
+ "$schema": "http://tech.ableton.com/schema/song/1.4.4/devicePreset.json",
+ "kind": "instrumentRack",
+ "name": "Desk 808 Kit",
+ "parameters": {
+  "Enabled": true
+ },
+ "chains": [
+  {
+   "name": "",
+   "color": 0,
+   "devices": [
+    {
+     "presetUri": null,
+     "kind": "drumRack",
+     "name": "Desk 808 Kit",
+     "parameters": {
+      "Enabled": true
+     },
+     "chains": [
+      {
+       "name": "",
+       "color": 0,
+       "devices": [
+        {
+         "presetUri": null,
+         "kind": "drumCell",
+         "name": "",
+         "parameters": {
+          "Enabled": true,
+          "Pan": 0.0,
+          "Voice_Detune": 0.5,
+          "Voice_Envelope_Attack": 0.0001,
+          "Voice_Envelope_Decay": 0.2,
+          "Voice_Envelope_Hold": 0.05,
+          "Voice_Envelope_Mode": "A-H-D",
+          "Voice_Filter_Frequency": 2000.0,
+          "Voice_Filter_On": true,
+          "Voice_Filter_Type": "Lowpass",
+          "Voice_Gain": 1.0,
+          "Voice_PlaybackLength": 0.5,
+          "Voice_PlaybackStart": 0.1,
+          "Voice_Transpose": -2,
+          "Volume": -6.0
+         },
+         "deviceData": {
+          "sampleUri": "ableton:/packs/abl-core-library/Samples/Drums/Kick/Kick%20808.aif"
+         }
+        }
+       ],
+       "mixer": {
+        "pan": 0.0,
+        "solo-cue": false,
+        "speakerOn": true,
+        "volume": 0.0,
+        "sends": [
+         {
+          "isEnabled": true,
+          "amount": -70.0
+         }
+        ]
+       },
+       "drumZoneSettings": {
+        "receivingNote": 36,
+        "sendingNote": 60,
+        "chokeGroup": null
+       }
+      },
+      {
+       "name": "",
+       "color": 0,
+       "devices": [
+        {
+         "presetUri": null,
+         "kind": "drumCell",
+         "name": "",
+         "parameters": {
+          "Enabled": true,
+          "Pan": 0.2,
+          "Voice_Detune": 0.0,
+          "Voice_Envelope_Attack": 0.0001,
+          "Voice_Envelope_Decay": 0.3,
+          "Voice_Envelope_Hold": 0.001,
+          "Voice_Envelope_Mode": "A-S-R",
+          "Voice_Filter_Frequency": 500.0,
+          "Voice_Filter_On": true,
+          "Voice_Filter_Type": "Highpass",
+          "Voice_Gain": 1.0,
+          "Voice_PlaybackLength": 1.0,
+          "Voice_PlaybackStart": 0.0,
+          "Voice_Transpose": 0,
+          "Volume": -12.0
+         },
+         "deviceData": {
+          "sampleUri": "ableton:/packs/abl-core-library/Samples/Drums/Snare/Snare%20Tight.aif"
+         }
+        }
+       ],
+       "mixer": {
+        "pan": -0.5,
+        "solo-cue": false,
+        "speakerOn": true,
+        "volume": 0.0,
+        "sends": [
+         {
+          "isEnabled": true,
+          "amount": -70.0
+         }
+        ]
+       },
+       "drumZoneSettings": {
+        "receivingNote": 37,
+        "sendingNote": 60,
+        "chokeGroup": 1
+       }
+      },
+      {
+       "name": "",
+       "color": 0,
+       "devices": [
+        {
+         "presetUri": null,
+         "kind": "drumCell",
+         "name": "",
+         "parameters": {
+          "Enabled": true,
+          "Pan": 0.0,
+          "Voice_Detune": 0.0,
+          "Voice_Envelope_Attack": 0.0001,
+          "Voice_Envelope_Decay": 10.0,
+          "Voice_Envelope_Hold": 0.001,
+          "Voice_Envelope_Mode": "A-H-D",
+          "Voice_Filter_Frequency": 22000.0,
+          "Voice_Filter_On": true,
+          "Voice_Filter_Type": "Lowpass",
+          "Voice_Gain": 2.0,
+          "Voice_PlaybackLength": 1.0,
+          "Voice_PlaybackStart": 0.0,
+          "Voice_Transpose": 0,
+          "Volume": 0.0
+         },
+         "deviceData": {
+          "sampleUri": "ableton:/packs/abl-core-library/Samples/Drums/Kick/Kick%20Round.wav"
+         }
+        }
+       ],
+       "mixer": {
+        "pan": 0.0,
+        "solo-cue": false,
+        "speakerOn": true,
+        "volume": 0.0,
+        "sends": [
+         {
+          "isEnabled": true,
+          "amount": -70.0
+         }
+        ]
+       },
+       "drumZoneSettings": {
+        "receivingNote": 38,
+        "sendingNote": 60,
+        "chokeGroup": null
+       }
+      },
+      {
+       "name": "",
+       "color": 0,
+       "devices": [
+        {
+         "presetUri": null,
+         "kind": "drumCell",
+         "name": "",
+         "parameters": {
+          "Enabled": true,
+          "Pan": 0.0,
+          "Voice_Detune": 0.0,
+          "Voice_Envelope_Attack": 0.0001,
+          "Voice_Envelope_Decay": 10.0,
+          "Voice_Envelope_Hold": 0.001,
+          "Voice_Envelope_Mode": "A-H-D",
+          "Voice_Filter_Frequency": 22000.0,
+          "Voice_Filter_On": true,
+          "Voice_Filter_Type": "Lowpass",
+          "Voice_Gain": 1.0,
+          "Voice_PlaybackLength": 1.0,
+          "Voice_PlaybackStart": 0.0,
+          "Voice_Transpose": 0,
+          "Volume": 0.0
+         },
+         "deviceData": {
+          "sampleUri": "ableton:/packs/abl-core-library/Samples/Drums/Hat/None%20There.wav"
+         }
+        }
+       ],
+       "mixer": {
+        "pan": 0.0,
+        "solo-cue": false,
+        "speakerOn": true,
+        "volume": 0.0,
+        "sends": [
+         {
+          "isEnabled": true,
+          "amount": -70.0
+         }
+        ]
+       },
+       "drumZoneSettings": {
+        "receivingNote": 39,
+        "sendingNote": 60,
+        "chokeGroup": null
+       }
+      },
+      {
+       "name": "",
+       "color": 0,
+       "devices": [],
+       "mixer": {
+        "pan": 0.0,
+        "solo-cue": false,
+        "speakerOn": true,
+        "volume": 0.0,
+        "sends": [
+         {
+          "isEnabled": true,
+          "amount": -70.0
+         }
+        ]
+       },
+       "drumZoneSettings": {
+        "receivingNote": 40,
+        "sendingNote": 60,
+        "chokeGroup": null
+       }
+      }
+     ],
+     "returnChains": []
+    },
+    {
+     "presetUri": null,
+     "kind": "saturator",
+     "name": "",
+     "parameters": {
+      "Enabled": true
+     }
+    }
+   ],
+   "mixer": {
+    "pan": 0.0,
+    "volume": 0.0,
+    "sends": []
+   }
+  }
+ ]
+}

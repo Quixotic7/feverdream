@@ -59,6 +59,7 @@ typedef struct {
     const void *ptype;
     float pvals[32];
     char ppath[160];            /* .. and, of a pad's or a sampler's preset, the sound it names */
+    char pname[12];             /* PRESET_LOAD, KIT_LOAD: what the text calls itself */
     int ppreset, kit_ok, kit_left;      /* KIT_LOAD: the kit is read into proj's first track; how many of its devices are not installed */
     char why[64];
 } fd_prep;

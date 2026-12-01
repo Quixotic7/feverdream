@@ -501,9 +501,15 @@ static void lib_step(void)
         break;
     case LIB_LOAD_PRESET:
     case LIB_LOAD_KIT:
-        if (kit)
-            so_copy_in(sdir);
-        text = st_lib_read(kit ? ksub : sub, kit ? "kit" : name, &n);
+        if (kit && C.lib_rel[0]) {                      /* one of the Move's own kits: read from the Move's file, as a kit (docs/M0-AUDIT.md 64) */
+            char rel[160], called[24];
+            snprintf(rel, sizeof rel, "%s", C.lib_rel);
+            text = so_movekit_read(rel, called, sizeof called, &n, 0);
+        } else {
+            if (kit)
+                so_copy_in(sdir);
+            text = st_lib_read(kit ? ksub : sub, kit ? "kit" : name, &n);
+        }
         if (!text)
             snprintf(why, sizeof why, "Its file could not be read");
         else {

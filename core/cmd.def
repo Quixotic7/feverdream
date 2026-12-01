@@ -101,3 +101,6 @@ FD_CMD(BAKE,         78, NTC, "what track t's sequencer plays of clip c over a b
 
 /* ---- a note taken hold of in an editor (docs/M0-AUDIT.md 56) */
 FD_CMD(NOTE_MOVE,    79, NTC, "the note at step a, pitch b goes elsewhere, with its velocity and length. d: where it starts, in parts of a step from the clip's first step, twenty-four to a step (it belongs to the step it starts in, or to the next one when it starts within a quarter of a step before it). v: its pitch. Refused where a note of that pitch is on that step already, or the step holds all it can. A step with nothing on it takes the trig values of the step the note left")
+
+/* ---- what a track's instrument holds, by a name of its own (docs/M0-AUDIT.md 64) */
+FD_CMD(DEVICE_NAME,  80, NT,  "the blob is the name of what track t's instrument holds: the kit a Drum Rack is, a synth's or a sampler's preset. At most eleven characters; no blob: it has none. A kit or a preset loaded gives its own name; one of the engine's own sounds chosen, or another kind of track, takes it away")

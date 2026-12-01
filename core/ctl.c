@@ -6,9 +6,11 @@
  * (btn) and acts at its release, at the hold window's end (c_tick) or at its second press; a combination made
  * while it is down counts at once and cancels its click (btn.used). */
 #include <math.h>
+#include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 
 #include "cmd.h"
 #include "ctl.h"
@@ -796,6 +798,21 @@ enum { SH_SRC, SH_LOADP, SH_SAVEP, SH_LOADK, SH_SAVEK, SH_N };
 /* (the sheet's own words, 6.8: Load, Save As. Each fits the list's line at its full size) */
 static const char *const SH_NAME[SH_N] = { "PAD SOURCE", "LOAD", "SAVE AS", "LOAD KIT", "SAVE KIT" };
 
+/* what one of the Move's kits is called here, from its row ("Electronic/BADSISTA Kit 1.json": BADSISTA 1) */
+static void movekit_name(const char *rel, char *out, int cap)
+{
+    const char *cut = strrchr(rel, '/'), *b = cut ? cut + 1 : rel, *dot = strrchr(b, '.');
+    const int len = dot ? (int)(dot - b) : (int)strlen(b);
+    int i, k = 0;
+    for (i = 0; i < len && k < cap - 1; i++) {
+        if (!strncasecmp(b + i, " Kit", 4) && (i + 4 == len || b[i + 4] == ' ')) {
+            i += 3;
+            continue;
+        }
+        out[k++] = (char)toupper((unsigned char)b[i]);
+    }
+    out[k] = 0;
+}
 void c_ov_item(int i, char *out, int cap)
 {
     const char *b;
@@ -818,7 +835,10 @@ void c_ov_item(int i, char *out, int cap)
     case OV_SEQ: snprintf(out, (size_t)cap, "%s", SEQ_NAME[seq_at(i)]); break;
     case OV_SRC: snprintf(out, (size_t)cap, "%s", i ? m_drum_preset_name(i - 1) : "SAMPLE"); break;
     case OV_SHEET: snprintf(out, (size_t)cap, "%s", SH_NAME[C.sheet[i % 6] % SH_N]); break;
-    case OV_LIB: snprintf(out, (size_t)cap, "%s", C.browse[i % NBROWSE]); break;
+    case OV_LIB:
+        if (C.lib_kit && i >= C.lib_mine) movekit_name(C.browse[i % NBROWSE], out, cap);
+        else snprintf(out, (size_t)cap, "%s", C.browse[i % NBROWSE]);
+        break;
     case OV_TOOLS: c_tool_text(i, out, cap); break;
     case OV_BROWSE:                                     /* a row: a sound's name is its file's, without the ending */
         (void)b;
@@ -850,6 +870,8 @@ static void ov_say(void)
     c_ov_item(C.ov_sel, b, sizeof b);
     if (C.ov == OV_BROWSE)
         br_say();
+    else if (C.ov == OV_LIB && C.lib_kit && C.ov_sel >= C.lib_mine)
+        say("%s, a Move kit", b);                       /* one of the Move's own, after the person's */
     else if (C.ov == OV_PROJ && C.ov_sel < C.nbrowse && !strcmp(C.browse[C.ov_sel % NBROWSE], st_project_name()))
         say("%s, open", b);                             /* the list does not mark the open one: the voice says which it is */
     else
@@ -1198,11 +1220,36 @@ static void lib_folder(int kit, int place)
     if (kit) snprintf(C.lib_sub, sizeof C.lib_sub, "kits");
     else snprintf(C.lib_sub, sizeof C.lib_sub, "presets/%.30s", place < 0 ? dev_of(C.trk, DV_SOUND)->name : dev_insert(T()->ins[place & (FD_NINS - 1)])->name);
 }
+/* The Move's own kits (docs/M0-AUDIT.md 64), listed after the person's: a row is the kit's folder and file among
+ * them ("Electronic/808 Kit.json"), folder by folder, each A to Z. n: the rows there are already; how many there are now */
+static int lib_movekits(int n)
+{
+    static char dirs[8][160];
+    static uint8_t kd[8], kf[NBROWSE];
+    const int nd = so_lib_dir(2, "", dirs, kd, 8);
+    int i, j;
+    for (i = 0; i < nd && n < NBROWSE; i++) {
+        int got, keep = 0;
+        if (kd[i] != 1)
+            continue;
+        got = so_lib_dir(2, dirs[i], C.browse + n, kf, NBROWSE - n);
+        for (j = 0; j < got; j++)
+            if (kf[j] == 2 && strlen(dirs[i]) + strlen(C.browse[n + j]) < 150) {
+                char rel[160];
+                snprintf(rel, sizeof rel, "%s/%s", dirs[i], C.browse[n + j]);
+                snprintf(C.browse[n + keep++], 160, "%s", rel);
+            }
+        n += keep;
+    }
+    return n;
+}
 static void lib_open(int kit, int place)
 {
-    C.lib_kit = kit, C.lib_place = place, C.sure = 0;
+    C.lib_kit = kit, C.lib_place = place, C.sure = 0, C.lib_rel[0] = 0;
     lib_folder(kit, place);
-    C.nbrowse = st_lib_list(C.lib_sub, kit, C.browse, NBROWSE);
+    C.nbrowse = C.lib_mine = st_lib_list(C.lib_sub, kit, C.browse, NBROWSE);
+    if (kit)
+        C.nbrowse = lib_movekits(C.nbrowse);
     if (!C.nbrowse) {
         toast(kit ? "NO KITS" : "NO PRESETS", "SAVE ONE");
         if (kit) say("There are no kits of yours yet. Save Kit, in the same list, keeps this one");
@@ -1443,7 +1490,14 @@ static void ov_press(void)
         /* A press loads. A preset's loading is a step of undo. A kit's is not, so the first press on a kit only says
          * so and a second within four seconds does it. Delete + a press forgets the one under the wheel, asked twice
          * the same way: its file is gone for good */
-        const int forget = C.del.down != 0, code = 1 + C.ov_sel + (forget ? 1000 : 0);
+        const int forget = C.del.down != 0, code = 1 + C.ov_sel + (forget ? 1000 : 0), moves = C.lib_kit && C.ov_sel >= C.lib_mine;
+        char shown[48];
+        c_ov_item(C.ov_sel, shown, sizeof shown);
+        if (forget && moves) {                          /* one of the Move's own: nothing of the Move's is taken away */
+            toast("THE MOVE'S", "IT STAYS");
+            say("%s is one of the Move's own kits. It cannot be forgotten", shown);
+            return;
+        }
         if ((forget || C.lib_kit) && !(C.sure == code && C.now < C.sure_until)) {
             C.sure = code, C.sure_until = C.now + 4000u;
             if (forget) {
@@ -1451,12 +1505,13 @@ static void ov_press(void)
                 say("Forget %s for good? Press again", C.browse[C.ov_sel % NBROWSE]);
             } else {
                 toast("NO UNDO", "PRESS: YES");
-                say("Loading a kit replaces this track's pads and effects and cannot be undone. Press again to load %s", C.browse[C.ov_sel % NBROWSE]);
+                say("Loading a kit replaces this track's pads and effects and cannot be undone. Press again to load %s", shown);
             }
             return;
         }
         C.sure = 0;
-        snprintf(C.lib_name, sizeof C.lib_name, "%s", C.browse[C.ov_sel % NBROWSE]);
+        snprintf(C.lib_name, sizeof C.lib_name, "%.23s", moves ? shown : C.browse[C.ov_sel % NBROWSE]);
+        snprintf(C.lib_rel, sizeof C.lib_rel, "%s", moves ? C.browse[C.ov_sel % NBROWSE] : "");
         C.lib_ask = forget ? (C.lib_kit ? LIB_FORGET_KIT : LIB_FORGET_PRESET) : C.lib_kit ? LIB_LOAD_KIT : LIB_LOAD_PRESET;
         C.lib_t = C.trk;
         C.ov = OV_NONE;

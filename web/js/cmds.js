@@ -37,6 +37,7 @@ export const CALLS = {
   w_undo: ["UNDO", (redo) => F(-1, -1, redo)],
   w_mark: ["UNDO_MARK", (t, c) => F(t, c)],
   w_rename: ["TRACK_NAME", (t, name) => F(t, -1, 0, 0, 0, 0, { blob: ascii(name, 11) })],
+  w_devname: ["DEVICE_NAME", (t, name) => F(t, -1, 0, 0, 0, 0, name ? { blob: ascii(name, 11) } : {})],      // what the track's instrument holds, by a name of its own
   w_mute: ["TRACK_MUTE", (t, on) => F(t, -1, on)],
   w_solo: ["TRACK_SOLO", (t, on) => F(t, -1, on)],
   w_padsel: ["PAD_SELECT", (t, pad) => F(t, -1, pad)],

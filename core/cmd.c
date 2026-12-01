@@ -275,9 +275,13 @@ void fd_cmd_prepare(const fd_cmd *k, const void *blob, int nblob, fd_prep *p)
     else if (k->op == FC_PRESET_LOAD) {                 /* its text read here: the change itself reads nothing */
         if (!blob || nblob < 2 || !st_preset_parse(blob, (size_t)nblob, &p->ptype, p->pvals, &p->ppreset, p->ppath, sizeof p->ppath, p->why, sizeof p->why))
             p->ptype = 0;
+        else
+            st_text_name(blob, (size_t)nblob, p->pname, sizeof p->pname);
     } else if (k->op == FC_KIT_LOAD) {
         p->proj = malloc(sizeof(fd_project));
         p->kit_ok = p->proj && blob && nblob >= 2 && st_kit_parse(blob, (size_t)nblob, p->proj, &p->kit_left);
+        if (p->kit_ok)
+            st_text_name(blob, (size_t)nblob, p->pname, sizeof p->pname);
     }
 }
 void fd_cmd_finish(fd_prep *p)
@@ -501,6 +505,8 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
                 memcpy(s->p, g_prep->pvals, sizeof s->p);
             }
             snprintf(s->path, sizeof s->path, "%s", g_prep->ppath);
+            if (ty->type == DT_SAMPLER)
+                snprintf(P.t[t].dname, sizeof P.t[t].dname, "%s", g_prep->pname);     /* a sampler track goes by its preset's name */
             fd_host_slot_sound(t, pad);                 /* its sound, from what it names: the host finds it, or marks it missing */
             touch_track(t);
             r->result = pad;
@@ -518,6 +524,7 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
             for (i = 0; i < ty->dev->npar; i++)
                 if (par[i].id < SY_NP)
                     P.t[t].synth[par[i].id] = g_prep->pvals[par[i].id];
+            snprintf(P.t[t].dname, sizeof P.t[t].dname, "%s", g_prep->pname);     /* the synth goes by its preset's name */
             touch_track(t);
             r->result = -1;
             break;
@@ -548,7 +555,8 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         if (tr->type != TY_KIT)
             return refuse(r, "A kit goes on a kit track");
         q_hush(t);
-        for (i = 0; i < 16; i++) {
+        snprintf(tr->dname, sizeof tr->dname, "%s", g_prep->pname);       /* the rack is called what its kit is (docs/M0-AUDIT.md 64) */
+        for (i = 0; i < FD_NPAD; i++) {                 /* both banks: a kit's second was left behind until now (section 64) */
             const uint32_t id = tr->slot[i].src == kit->slot[i].src ? tr->slot[i].id : 0, sid = tr->slot[i].sid;
             tr->slot[i] = kit->slot[i];
             tr->slot[i].id = id, tr->slot[i].sid = sid; /* the same kind of device on a pad keeps its id: a step's lock still finds it */
@@ -620,6 +628,15 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
     /* ---------------------------------------------------------------- a track and its devices */
     case FC_TRACK_NAME:
         name_from(P.t[t].name, sizeof P.t[t].name, blob, nblob);
+        touch_track(t);
+        break;
+    case FC_DEVICE_NAME:                                /* (docs/M0-AUDIT.md 64) */
+        if (P.t[t].type == TY_AUDIO)
+            return refuse(r, "An audio track's player has no name of its own");
+        if (blob && nblob > 0)
+            name_from(P.t[t].dname, sizeof P.t[t].dname, blob, nblob);
+        else
+            P.t[t].dname[0] = 0;
         touch_track(t);
         break;
     case FC_TRACK_MUTE:
@@ -766,6 +783,7 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         d_all_off(t);
         u_push_chain("INSTRUMENT", t);
         m_engine_set(&P.t[t], k->a, k->b);
+        P.t[t].dname[0] = 0;                            /* one of the engine's own sounds: it goes by that sound's name */
         touch_track(t);
         break;
     case FC_INSERT_SET:

@@ -218,6 +218,8 @@ typedef struct {
     float insp[FD_NINS][FD_INSP];
     int8_t oct;
     char name[12];
+    char dname[12];             /* what its instrument holds is called, where that has a name of its own (docs/M0-AUDIT.md 64): the kit
+                                   a Drum Rack was loaded or saved as, a synth's preset of a person's own. Empty: none */
     float level, pan;           /* 0..1 */
     float send[2];              /* 0..1, to return A and return B */
     /* Routes (docs/M0-AUDIT.md 17). Where the track's sound goes: 0 the master, else one more than the track whose
@@ -668,6 +670,9 @@ void fd_listen_set(int listeners, int mute);            /* the server's thread *
 int fd_listen_read(int16_t *dst, int frames);           /* .. that many frames of it, or 0 when fewer wait */
 void fd_listen_stats(uint32_t *tapped, uint32_t *dropped, int *on, int *mute);
 /* sounds.c, on a host with files: the two sample libraries (docs/M0-AUDIT.md 58), read only */
+char *st_movekit_text(const char *abl, size_t n, const char *name, int (*find)(const char *rel, char *out, int cap), size_t *out_n, int *left);     /* store.c: one of the Move's own kits, as a kit's text (section 64) */
+char *so_movekit_read(const char *rel, char *name, int ncap, size_t *out_n, int *left);           /* sounds.c: .. read from its place among the Move's kits, by folder and name */
+void st_text_name(const char *text, size_t n, char *out, int cap);      /* store.c: the name a preset's or a kit's text gives itself */
 int so_lib_sound(const char *name);
 int so_lib_path(int place, const char *rel, char *out, int cap);
 char *so_lib_list(int place, const char *rel);

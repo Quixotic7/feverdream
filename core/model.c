@@ -336,6 +336,7 @@ int m_track_type(fd_track *t, int idx, int type)
         return 0;
     if (type == TY_KIT || t->type == TY_KIT)
         t->layout = 0;                                  /* a kit's pad layouts are its own: neither kind keeps the other's */
+    t->dname[0] = 0;                                    /* another instrument: what the last one held has no name here */
     t->type = (uint8_t)type;
     t->seq = type == TY_AUDIO ? SQ_AUDIO : type == TY_KIT ? SQ_LANES : SQ_STEP;
     t->id_seq = t->id_src = 0;                          /* other devices than the ones it had: new ids (m_ids_fix) */

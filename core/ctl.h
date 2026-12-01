@@ -78,6 +78,8 @@ typedef struct {
     /* keeping (docs/DESIGN.md 6.8, docs/M0-AUDIT.md 44) */
     uint8_t sheet[6];                   /* what a device's sheet lists, SH_* */
     int lib_kit, lib_place;             /* the list shown: kits, or presets; and the place a preset goes to: under 0 the instrument, else the effect there */
+    int lib_mine;                       /* .. of the kits listed, how many are the person's own: the rows after them are the Move's (docs/M0-AUDIT.md 64) */
+    char lib_rel[160];                  /* .. and, asked to load one of the Move's: its folder and file among them; "" for one of the person's */
     int lib_ask, lib_t;                 /* asked of app.c: LIB_*, for that track */
     char lib_sub[48], lib_name[24];     /* .. the folder under the data folder, and the name (a new one's: what it begins with) */
     int syn_trk, syn_dev[FD_NT], syn_on;        /* the chosen track and each track's chosen device as last agreed with the project (sel_sync) */

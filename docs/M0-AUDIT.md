@@ -4031,3 +4031,94 @@ AIFF, with the marks to narrow by either); `Kick 030` was fetched and drawn in t
 double-click, fetched and put on the kit's chosen pad, the rack, the lanes and the pad's device taking its
 name. Nothing on the Move was changed by it: the sound went into the browser's engine. **Not checked: an AIFF
 of the Move's loaded this way (the desk stand-in's was); by the owner's hand.**
+
+## 64. Marks on samples, names for what is kept, and the Move's own kits (1 December 2026)
+
+The owner, of the page's browser: "Can you make the filter tags more visually different and separated from the
+library filter? I'd also like the ability to tag and rate (0-5 stars) samples as well as create my own tags.
+Maybe add a tag editor selection on the left side. Also for saving kits or presets you should be able to save
+multiple presets and rename them. And you should be able to rename the kit device and presets. This system
+needs some work." And then: "the Move itself comes with a bunch of assembled kits, it would be cool to have
+kits already created from these." (The owner also said, of sections 59 and 62, that the sound stream "works
+well" by ear and that the "browser on the Move works well" by hand.)
+
+**What was built**
+
+- **The rows that narrow the list are three kinds, drawn three ways.** Where things are from (STARTER, MY
+  SAMPLES, MOVE LIBRARY; YOURS, MOVE KITS) and what device they are for: boxes joined in a strip, in the
+  browser's colour. Under a line, what sort a thing is and the tags a person made: separate rounded marks in
+  yellow after a `#`. Stars: in orange after a star (`ANY 1+ 2+ 3+ 4+ 5`).
+- **Stars and tags on samples.** A sample's player has five stars to click (the same star again takes them
+  off) and its tags with a `#TAG` button; a right-click on a sample has the same. Marks are kept by what the
+  sample is (a starter sound, or a library file by its place and path), in the browser's kept library beside
+  the presets and kits. A tag of your own or a number of stars chosen shows **every marked sample that fits,
+  from every place**; a row shows its stars, and a small mark if it carries a tag.
+- **A tag editor at the left**, TAGS, under a line: `+ NEW TAG`, and each tag with how many samples carry it;
+  a click shows them, a right-click renames or forgets it (asked first).
+- **Presets and kits kept by you**: saving offers the next free name (`BASS`, `BASS 2`), so several of one
+  device are kept without one replacing another; a right-click on one has LOAD, RENAME, MAKE A COPY and FORGET
+  (asked first). A name another of the same kind has is refused, in words.
+- **A name for what a track's instrument holds** (`dname` in a track, eleven letters, kept in the project;
+  `DEVICE_NAME`, command 80): a Drum Rack, a synth and a sampler are renamed from their header's right-click
+  list. A kit or a preset loaded gives it its name, and one saved is called what it was saved as; choosing one
+  of the engine's own sounds or another kind of track clears it. The rack's title reads `DRUM RACK  NAME`.
+- **A kit's second bank is loaded with it.** `KIT_LOAD` copied sixteen pads: the second bank of a kit saved
+  since section 48 was left behind. It copies all thirty-two now.
+- **The Move's own kits** (80 of them: 12 acoustic, 23 electronic, 45 hybrid). Each is a file among the Move's
+  Track Presets: a drum rack of sixteen pads, a pad one sample of the factory library with a few values. A host
+  reads one and writes it as a kit of this engine's (`st_movekit_text` in `core/store.c`, the file found by
+  `so_movekit_read` in `core/sounds.c`), which loads as any kit does. **Nothing of the Move's is copied,
+  changed or put in this repository**: a pad names the sample where it lies, and the kit is made from the
+  Move's own file each time it is asked for. Taken over: the sample, where it starts and how much of it plays,
+  tuning, attack, decay (with the hold before it), whether it plays out or only while held, a lowpass
+  filter's frequency, left and right, the choke group, and how loud each pad is beside the others (the loudest
+  at nine tenths, the rest as many decibels under it as they were: a pad's level here is squared).
+  - On the page, KITS has `YOURS | MOVE KITS` when the host has them, the kits marked ACOUSTIC, ELECTRONIC or
+    HYBRID so the `#` row narrows them. `GET /lib/2/...` lists them and `GET /lib/kit/2/folder/name` hands one
+    out as a kit; a kit's own file is never handed out as it is. A page whose engine is in the browser fetches
+    the kit's sixteen samples from the Move and keeps them, as it does one sample (section 63).
+  - On the Move, the kit list (Shift + a press on a kit's sound, LOAD KIT) shows the Move's kits after the
+    person's own, folder by folder. One is said as "808, a Move kit", is loaded on a second press as any kit,
+    and cannot be forgotten.
+
+**Tradeoffs**
+
+- **Marks live in one browser at one address.** Stars and tags are kept where the page keeps its presets: a
+  page from the Move and a page from the desk do not share them, and the Move's own screen knows nothing of
+  them. Sharing them means keeping them on the host, which is a decision of its own.
+- **What a Move kit loses.** This engine has nothing for a pad's own effect (stretch, punch, FM, sub and the
+  rest: every pad of the Move's has one switched on), for a highpass or peak filter (111 pads of 1,280), for
+  what velocity does to loudness, for the rack's saturator or filter (80 kits) and its reverb or delay with
+  each pad's send. A tuning beyond two octaves is held at two. So a kit sounds like its samples balanced as
+  the Move balanced them, not like the Move's kit exactly. Pads that sound only while held (233) need notes
+  with a length: a one-step note is short.
+- **Read at the time, not kept.** A kit of the Move's is not a file of Feverdream's until it is saved as one.
+  It costs a read of some 60 kB and a parse at each loading (on the Move, off the audio thread).
+- **A rack's or an instrument's name is no step of undo**, and undoing a change of preset does not put the
+  older name back. Effects have no names of their own.
+- **The Move's own screen does not show a rack's name yet**, and has no stars or tags.
+- **`log`, `log10` and `pow` are declared by hand in `core/store.c`**: `math.h` has a function called `jn`,
+  which is that file's name for a node of its reader.
+
+**Checked**
+
+- `make check`: 409 checks, none failing; the recorded sound unchanged. New among them: a kit in the Move's
+  shape (made for the checks, in `tests/lib/kits`) listed, read and its values compared (`make lib-test`);
+  the host's routes for it, their refusals, and the kit loaded with its sounds found and the rack named
+  (`make sounds-test`); the Move's list in the simulator: the kit said, not forgotten, asked first, loaded
+  (`tests/keeping.txt`); `DEVICE_NAME` in the command check.
+- **All 80 of the Move's kits**, copied from the unit to a desk and never into the repository, read through a
+  desk host against a stand-in library holding the Move's 2,782 file names: 80 kits, 1,280 pads, none left
+  out, no two of one name; 233 held pads and 188 in choke groups, as the files have them.
+- In a browser, at no volume: the rack renamed; kits saved as DUSTY and DUSTY 2, one renamed, one loaded and
+  the rack taking its name; presets saved as BASS and BASS 2; a star rating and a tag made and shown; the
+  small kit loaded from a host across the network with its three sounds fetched.
+
+**Not checked**
+
+- **On the Move, nothing of this section.** The kits have not been listed or loaded on the unit, by the page
+  or by its screen, and **no kit of the Move's has been heard**: how close one sounds to the Move's own is
+  unknown. The levels in particular are reckoned, not listened to.
+- A page served by the host loading a Move kit was checked through the socket, not walked in a browser.
+- Two things read at one instant (a kit from a page and one from the Move's screen) share the reader's one
+  store of nodes, as presets and kits did before this section: unlikely, and not guarded.
