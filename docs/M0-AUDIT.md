@@ -3275,7 +3275,24 @@ when the route is. Notes played from outside only while the track is chosen have
   track 2, after which track 2's sound into the kit would be a loop and is stepped over; on track 8 the knob
   at track 7 has only itself above it, and says so; Undo leaves a route as it is.
 - `make check`: 375 ok, the recordings unchanged. The Move's package builds.
-- `web/move-check.mjs` gains a check, its 61st. **Not checked: on the unit.**
+- `web/move-check.mjs` gains a check, its 61st.
+
+**On the Move** (1 December 2026, silent, `scripts/deploy.sh --test 0`): 61 of 61.
+
+- The new check, with the unit's own wheel and knob through the test hook: on track 1 the wheel went to MIX, a
+  press entered it, the wheel turned to ROUTES; knob 2 made the track's notes also play track 2 (itself stepped
+  over; the unit's state read `0/2/0/0/0`), and turned back they played no other. A page beside it was sent two
+  small changes and no whole project. No transfer was late for it.
+- **Section 46's setting on the unit.** The Move had no `settings.json`. Two seconds after the start it held
+  `{"feverdream-settings":1,"speech":0}`: the mode the project's file named, kept as the host's own. Through
+  the run the speech check set the mode and put it back, and the file ended as it began.
+- One transfer was late in the whole run, at the start as before; the longest block was 1215 microseconds of
+  2902.
+
+The unit was put back as it was: its project byte for byte, the test's sounds and devices taken away by name,
+the settings file, the note of the open project and the library's empty folders taken away, its own software
+running, Schwung's three files unchanged. **Not checked: by hand; the other four routes on the unit (the desk's
+script does them); the speech mode kept across a restart on the unit (the desk's check does it).**
 
 **M6, as it stands.** All eight stages of `docs/M6-PLAN.md` are built: the controls on commands, speech, the
 belt with effects, Session's belt with the returns and the master, the sequencers and the tools, a pad's own
