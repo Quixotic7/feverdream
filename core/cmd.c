@@ -437,11 +437,14 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         touch_project();
         break;
     case FC_PROJECT_NEW:
-    case FC_PROJECT_DEMO:
+    case FC_PROJECT_DEMO: {
+        const uint8_t speech = P.speech;                /* how the host speaks is the host's, whatever project is open (docs/M0-AUDIT.md 46) */
         halt();
         m_project_init(&P);
         if (k->op == FC_PROJECT_DEMO)
             m_demo();
+        P.speech = speech;
+    }
         fd_host_sounds();
         memset(g_markh, 0, sizeof g_markh);
         touch_all();
@@ -450,6 +453,7 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         halt();
         if (!g_prep || !g_prep->proj_ok)                /* it was parsed before it came here: all that is left is to take it */
             return refuse(r, "That is not a Feverdream project. Nothing changed");
+        g_prep->proj->speech = P.speech;                /* (a project's file may name a speech mode, from before it was the host's: it is not taken) */
         P = *g_prep->proj;
         fd_host_sounds();
         memset(g_markh, 0, sizeof g_markh);

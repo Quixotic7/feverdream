@@ -35,7 +35,7 @@ FD_CMD(UNDO,         25, N0,  "a: 0 undo, 1 redo. A step is a clip as it was, or
 FD_CMD(UNDO_MARK,    26, NTC, "keep clip c of track t as it is now, for undo, if it changed since it was last kept")
 
 FD_CMD(SOUNDS_CLEAN, 28, N0,  "the sounds nothing plays are let go: an audio track's places no clip names, a sampler's places past its first and a synth track's all get the starter sound. The host then deletes the files stored with the project that nothing names; a file the project only points at is never touched. The undo journal is emptied. Result: how many places were emptied")
-FD_CMD(SPEECH,       29, N0,  "what a host with a voice says. a: 0 nothing, 1 everything, 2 only while its wheel is touched")
+FD_CMD(SPEECH,       29, N0,  "what a host with a voice says. a: 0 nothing, 1 everything, 2 only while its wheel is touched. It is the host's own setting, not the project's (docs/M0-AUDIT.md 46): a project opened, or a new one, leaves it as it is, and a host with files keeps it beside its projects")
 FD_CMD(RETURN_SET,   27, N0,  "what a return holds. a: 0 return A, 1 return B. b: 0 the delay, 1 the reverb, 2 the chorus. Refused if the other return holds it. It is put in fresh, with its first values")
 
 /* ---- a track and its devices */

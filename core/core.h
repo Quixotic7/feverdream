@@ -650,6 +650,8 @@ int so_copy_out(const char *ref, const char *todir);
 int so_copy_in(const char *fromdir);
 int so_copy_file(const char *from, const char *to);
 int so_copy_wavs(const char *fromdir, const char *todir);
+int st_setting_speech(void);                            /* the host's own speech mode as it is kept, 0 to 2; -1: not kept yet */
+int st_setting_speech_keep(int mode);
 /* the projects (core/store.c): a folder each under the data folder's projects/, by the folder's name */
 const char *st_project_name(void);                      /* the open one's */
 int st_project_named(const char *name);                 /* 1: that is a name a project's folder can have */

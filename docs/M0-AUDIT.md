@@ -3196,3 +3196,28 @@ The unit was put back as it was: its project byte for byte, the test's sounds an
 the note of the open project and the library's empty folders taken away, its own software running, Schwung's
 three files unchanged. **Not checked: by hand; `SAVE COPY` on the unit (the desk's checks do it); a power cut
 in the middle of an opening.**
+
+## 46. Speech is the host's own setting, not a project's (1 December 2026)
+
+The owner's word, on reading section 45: how the unit speaks "should be a global non project setting". It was
+kept in the project's file, which is why a new project came up silent, and section 45 only carried the mode
+across at an opening.
+
+- **Where it is kept.** `<data>/settings.json`, beside the projects: `{"feverdream-settings":1,"speech":N}`.
+  The control thread writes it whenever the mode changes, whoever changed it (the unit's Setup, or a page's
+  command), where files may be written.
+- **A project leaves it alone.** `PROJECT_NEW`, `PROJECT_DEMO` and `PROJECT_LOAD` keep the mode that is set. A
+  project's file may still name one, from before; it is not taken. The command is the same `SPEECH`, and its
+  description says whose it is.
+- **Coming across from before.** Until the setting has been kept once, the mode at the start is what the
+  project's file says, as it always was, and that is then kept. So a person's mode is not lost by this change.
+- **What is left as it was.** The project's text still has the field, since that is how a page beside a host
+  is told the mode. It says the host's mode at the time, and is not read back.
+- Section 45's carrying of the mode across an opening is taken out again: it is not needed.
+
+Checked on the desk: `make lib-test` has one more, 13 in all: with nothing kept the setting reads as not kept;
+kept as 2 it reads 2; with the mode at 2, a new project leaves it 2, and a project opened whose file says 0
+leaves it 2. `tests/projects.txt` goes on being spoken to through a new project and the first opened again.
+`make check`: 374 ok, the recordings unchanged. The Move's package builds. **Not checked: on the unit.** A run
+there will write `settings.json` into the Move's data folder, a file it has not had; the check's clearing up
+has to take it away again.

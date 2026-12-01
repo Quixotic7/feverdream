@@ -140,7 +140,7 @@ Presets and kits. Projects are the second half, below.
   empty one, `PROJECT 1`, and opens it. `SAVE COPY` keeps a copy of the open one beside it, sounds and all,
   and stays where it is.
 - **Delete + a press** forgets a project, asked twice, with the sounds it stores. Never the open one.
-- **Speech** goes with the person into whatever project is opened.
+- **Speech** is the unit's own setting and no project's (`docs/M0-AUDIT.md` 46).
 - **Not built:** Move's Set Overview on the 32 pads, with colours; a name of one's own; a project's level;
   export. A page beside the Move sees the project change but cannot list or switch projects itself.
 

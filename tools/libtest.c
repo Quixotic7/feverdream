@@ -154,6 +154,35 @@ int main(void)
                  open1, open2, at2, gone ? "yes" : "NO", left, open3);
         ok("the project that was open is the one opened at the next start, and a note that names nothing falls back to the first", !strcmp(open1, pn) && !strcmp(open2, pn) && gone && left == 1 && !strcmp(open3, "default"), d);
     }
+
+    /* how the host speaks is its own, and no project's (docs/M0-AUDIT.md 46) */
+    {
+        fd_cmd k;
+        fd_reply r;
+        size_t tn = 0;
+        char *quiet;
+        int none, kept, afternew, afterload, loaded;
+        st_set_dir(dir);
+        snprintf(a, sizeof a, "%s/settings.json", dir);
+        unlink(a);
+        none = st_setting_speech();
+        kept = st_setting_speech_keep(2) && st_setting_speech() == 2;
+        P.speech = 0;
+        quiet = st_to_text(&P, &tn);                    /* a project whose file says: no speech */
+        memset(&k, 0, sizeof k);
+        k.op = FC_SPEECH, k.t = k.c = k.dv = k.pad = -1, k.a = 2;
+        fd_cmd_apply(&k, 0, 0, &r);
+        k.op = FC_PROJECT_NEW, k.a = 0;
+        fd_cmd_apply(&k, 0, 0, &r);
+        afternew = P.speech;
+        k.op = FC_PROJECT_LOAD;
+        loaded = fd_cmd_apply(&k, quiet, (int)tn, &r);
+        afterload = P.speech;
+        snprintf(d, sizeof d, "before it is kept: %d; kept as 2 and read back: %s; set to 2, then a new project: %d; then a project opened whose file says 0 (%s): %d", none, kept ? "2" : "NOT", afternew,
+                 loaded ? "opened" : "NOT OPENED", afterload);
+        ok("the speech mode is kept in the host's own file, and a new project or one opened leaves it as it is", none == -1 && kept && afternew == 2 && loaded && afterload == 2, d);
+        free(quiet);
+    }
     printf(failed ? "%d FAILED\n" : "all passed\n", failed);
     return failed != 0;
 }

@@ -127,6 +127,7 @@ void fd_host_sounds(void)
 
 void fd_host_track_sounds(int t) { C.load_all = t + 1; }   /* a kit was put on a track: the control thread reads its pads' sounds at its next step */
 
+static int g_speech_kept = -1;                          /* the speech mode as the host's settings file has it; -1: not kept yet */
 void fd_init(const char *data_dir)
 {
     pthread_mutexattr_t a;
@@ -148,6 +149,12 @@ void fd_init(const char *data_dir)
     m_project_init(&P);
     if (st_load(&g_shadow))
         P = g_shadow;
+    {   /* How the host speaks is its own setting. Until it has been kept once, it is what the project's file says, as it
+         * always was, and that is kept at the first step: so a person's mode comes across from before this */
+        const int mode = st_setting_speech();
+        if (mode >= 0)
+            P.speech = (uint8_t)mode, g_speech_kept = mode;
+    }
     if (rm_park(&P))                                    /* a project made where there was more room: its dearest effects are switched off, and stay in it */
         fd_host_log("project: more than the Move can play at once, so effects were switched off until it fits");
     if (st_loaded_from() == 1)                          /* the power went mid-save, or the file was spoiled: said, not hidden */
@@ -362,16 +369,7 @@ static void proj_step(void)
                         g_hold = 1, g_hold_rev = fd_rev() + 1;
                     st_project_open(name, what == PROJ_OPEN);
                     pthread_mutex_lock(&g_mu);
-                    {
-                        const int speech = P.speech;    /* how the unit speaks is the person's, not the project's: it goes with them into the one opened */
-                        ok = fd_cmd_apply2(&k, text, (int)n, &p, &r);
-                        if (ok && P.speech != speech) {
-                            fd_cmd k2;
-                            memset(&k2, 0, sizeof k2);
-                            k2.op = FC_SPEECH, k2.flags = FD_CF_CONT, k2.t = k2.c = k2.dv = k2.pad = -1, k2.a = speech;
-                            fd_cmd_apply(&k2, 0, 0, 0);
-                        }
-                    }
+                    ok = fd_cmd_apply2(&k, text, (int)n, &p, &r);
                     g_hold_rev = fd_rev();
                     pthread_mutex_unlock(&g_mu);
                     if (!ok) {                          /* (the engine takes a project it has read; but if it did not, nothing has moved) */
@@ -542,6 +540,12 @@ int fd_ui_step(uint32_t now_ms)
     }
     lib_step();
     proj_step();
+    if (g_speech_kept != P.speech) {                    /* how it speaks is the host's own and no project's (docs/M0-AUDIT.md 46): kept in a file of
+                                                           its own when it changes, whoever changed it, here where files may be written */
+        const int mode = P.speech;
+        st_setting_speech_keep(mode);                   /* (a host with no data folder keeps nothing, and is not asked again each step) */
+        g_speech_kept = mode;
+    }
     if (!g_save_else && fd_rec_waiting()) {             /* with no server beside it (the simulator), a recording that has ended is put away here */
         pthread_mutex_lock(&g_mu);
         fd_rec_settle();

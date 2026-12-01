@@ -1281,6 +1281,52 @@ int st_lib_remove(const char *sub, const char *name, int kit)
     }
 }
 
+/* ------------------------------------------------------------------ the host's own settings (docs/M0-AUDIT.md 46)
+ * What is the person's on this machine and no project's: so far, how it speaks. <data>/settings.json. -1: not kept yet */
+int st_setting_speech(void)
+{
+    char p[340], *text, *keep;
+    const jn *root;
+    FILE *f;
+    long sz;
+    int v = -1;
+    if (!g_dir[0])
+        return -1;
+    snprintf(p, sizeof p, "%s/settings.json", g_dir);
+    if (!(f = fopen(p, "r")))
+        return -1;
+    fseek(f, 0, SEEK_END), sz = ftell(f), fseek(f, 0, SEEK_SET);
+    if (sz < 2 || sz > 65536 || !(text = malloc((size_t)sz + 1))) {
+        fclose(f);
+        return -1;
+    }
+    sz = (long)fread(text, 1, (size_t)sz, f), text[sz] = 0;
+    fclose(f);
+    if ((root = jopen(text, (size_t)sz, &keep)) && root->type == '{' && jnum(root, "feverdream-settings", 0) == 1)
+        v = (int)jnum(root, "speech", -1);
+    jdone(keep);
+    free(text);
+    return v < 0 || v > 2 ? -1 : v;
+}
+int st_setting_speech_keep(int mode)
+{
+    char p[340], tmp[360];
+    FILE *f;
+    int ok;
+    if (!g_dir[0])
+        return 0;
+    snprintf(p, sizeof p, "%s/settings.json", g_dir);
+    snprintf(tmp, sizeof tmp, "%s.tmp", p);
+    if (!(f = fopen(tmp, "w")))
+        return 0;
+    ok = fprintf(f, "{\"feverdream-settings\":1,\"speech\":%d}\n", mode < 0 ? 0 : mode > 2 ? 2 : mode) > 0 && fflush(f) == 0 && fsync(fileno(f)) == 0;
+    if (fclose(f) != 0 || !ok || rename(tmp, p) != 0) {
+        unlink(tmp);
+        return 0;
+    }
+    return 1;
+}
+
 /* ------------------------------------------------------------------ the projects (docs/M0-AUDIT.md 45)
  * A folder each under <data>/projects, holding project.json and sounds/. These read and write folders only; whoever
  * calls them sees that nothing is being saved meanwhile (core/app.c). */
