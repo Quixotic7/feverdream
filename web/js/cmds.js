@@ -87,6 +87,7 @@ export const CALLS = {
   w_clipname: ["CLIP_NAME", (t, c, name) => F(t, c, 0, 0, 0, 0, { blob: ascii(name, 11) })],
   w_clipcopy: ["CLIP_COPY", (t0, c0, t1, c1) => F(t0, c0, t1, c1)],
   w_lane: ["LANE_SET", (t, c, lane, field, v) => F(t, c, lane, field, v)],
+  w_notedel: ["NOTE_DEL", (t, c, step, pitch) => F(t, c, step, pitch)],     // notes out: step -1 every step, pitch -1 every pitch
   w_fn: ["FN", (t, c, op, i, v) => F(t, c, op, i, v)],
   // what TUMBLE plays of a clip: op 0 drop a note of that pitch in, 1 take one out, 2 take all out, 3 its seed
   w_tumble: ["TUMBLE", (t, c, op, pitch, seed) => F(t, c, op, pitch, seed)],

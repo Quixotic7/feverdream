@@ -6,13 +6,13 @@
 
 import { find } from "./devices.js";
 
-const NS = 256, CHORD = 8, NLANE = 16, LANE_MAX = 64, DR_PITCH = 1, SM_TUNE = 2, DT_DRUM = 22;
+const NS = 256, CHORD = 8, NLANE = 32, LANE_MAX = 64, DR_PITCH = 1, SM_TUNE = 2, DT_DRUM = 22;
 // a clip nothing has been put in: what the engine's own empty clip holds
 const EMPTY = { i: -1, name: "", speed: 5, feel: 0, dir: 0, pages: 1, la: 0, len: 16, notes: [], trigs: [], locks: [] };
 
 export const clipOf = (model, t, c) => model.tracks[t].clips.find((q) => q.i === c) || EMPTY;
 
-// Everything about clip c of track t, and the project's lists. lanePlay: the engine's sixteen lanes of eight bytes,
+// Everything about clip c of track t, and the project's lists. lanePlay: the engine's thirty-two lanes of eight bytes,
 // of which only each lane's playhead (the fifth byte) is taken; without it no lane is shown as playing.
 export function derive(model, t, c, lanePlay) {
   const tr = model.tracks[t], q = clipOf(model, t, c), len = q.len, n = Math.min(len, NS);
@@ -56,7 +56,8 @@ export function derive(model, t, c, lanePlay) {
     lanes[o + 1] = ls ? (ls - 1) & 7 : q.speed & 7;
     lanes[o + 2] = ld ? (ld - 1) % 4 : q.dir;
     lanes[o + 3] = (ll ? 1 : 0) | (ls ? 2 : 0) | (ld ? 4 : 0);
-    lanes[o + 4] = lanePlay ? lanePlay[o + 4] : 0;
+    lanes[o + 4] = lanePlay && lanePlay.length > o + 7 ? lanePlay[o + 4] : 0;
+    lanes[o + 7] = lanePlay && lanePlay.length > o + 7 ? lanePlay[o + 7] : 0;      // how often its pad has been struck: the engine's count, for the rack's lights
     lanes[o + 5] = drum ? 1 : 0;                         // what its pad holds, and the pitch that plays: a drum synth's note, a sample's tuning
     lanes[o + 6] = !pad ? 64 : drum ? Math.floor(pad.p[DR_PITCH] + 0.5) : 64 + Math.floor((pad.p[SM_TUNE] - 0.5) * 48 + 0.5);
   }

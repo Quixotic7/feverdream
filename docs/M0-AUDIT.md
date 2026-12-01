@@ -3589,3 +3589,25 @@ with the tools shown. On a kit they work on the chosen pad's lane, as before. Th
 browser. **Checked** in a browser, a page of my own: the column drawn with the tools, a tool's words in the
 Info box. **Not checked: each tool pressed from there (they send what the list sent), and a column too short
 for all six rows, which leaves the last ones out.**
+
+## 55. A lane's end dragged, a lane's right-click list; and a fault of section 50 found (1 December 2026)
+
+The owner asked, of the lane editor: drag at a lane's end to set its length, and a right-click to clear a lane
+or put it back to its defaults.
+
+- **The end of a lane is a handle** (`drawLaneEd`, `web/js/main.js`): the line where the lane's own steps end
+  is taken hold of within three dots either side and dragged along, a step at a time, 1 to 64. A double-click
+  gives it the clip's length again. The LEN cell is still dragged up and down.
+- **A lane's right-click list**, on its name, its cells, its steps and its end: clear the lane (its notes out
+  of the clip, `NOTE_DEL`, which the page had no sender for), reset to defaults (its length, rate and
+  direction the clip's again), or both. Each is one step of undo.
+- **A fault found on the way, mine, from section 50.** The page keeps a copy of a kit's lanes made from the
+  project (`web/js/view.js`), and it still made sixteen while everything read thirty-two. The lane editor's
+  grid was blank and its words said "step NaN", and the Drum Rack's pads did not light as they sounded: that
+  copy also left out the engine's count of a pad's strikes, which the lights are read from. Both are put
+  right. Section 50's check of the page did not open the lane editor, and no check draws it.
+
+**Checked** in a browser, a page of my own, silent: the lane editor's grid drawn; KICK's end dragged from 16
+to 12 steps; SNARE cleared from the list (2 notes out); KICK reset (16 again, its 4 hits back).
+`make web-test`, `make host-test`: passing. **Not checked: the rack's pads lighting, by eye; undo of the list's
+entries.**

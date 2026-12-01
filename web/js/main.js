@@ -2944,6 +2944,18 @@ function drawStepLanes(G) {
 const RATES = ["1/1", "1/2", "1/4", "1/8", "1/8T", "1/16", "1/16T", "1/32"], RT16 = [16, 8, 4, 2, 4 / 3, 1, 2 / 3, 0.5];
 const DIRS = [">", "<", "<>", "?"], DIRN = ["FORWARD", "REVERSE", "THERE AND BACK", "RANDOM"];
 let laneX = 0;                                          // how far along the view starts, in sixteenths
+// A lane's right-click list (docs/M0-AUDIT.md 55): its notes out, or its length, rate and direction the clip's again.
+function laneMenu(t, c, l) {
+  const label = padLabel(l), q = S.lanes ? S.lanes[l * 8 + 3] : 0, n = clipOf(model, t, c).notes.filter((k) => k[2] === 36 + l).length;
+  lastPitch = 36 + l; send("w_padsel", t, l);
+  openMenu(mouse.x, mouse.y, "LANE " + (l + 1) + "  " + label, [
+    { label: "CLEAR THE LANE", tip: n ? "Take " + label + "'s " + n + (n === 1 ? " note" : " notes") + " out of this clip. Its length, rate and direction stay" : label + " has no notes in this clip",
+      pick: () => { if (!n) return say(label + " HAS NO NOTES IN THIS CLIP."); send("w_notedel", t, c, -1, 36 + l); say("CLEARED " + label + ": " + n + (n === 1 ? " NOTE" : " NOTES") + " OUT OF CLIP " + (c + 1) + "."); } },
+    { label: "RESET TO DEFAULTS", tip: q ? label + "'s length, rate and direction become the clip's again. Its notes stay" : label + " already follows the clip",
+      pick: () => { if (!q) return say(label + " ALREADY FOLLOWS THE CLIP."); send("w_lane", t, c, l, 0, 0); send("w_lane", t, c, l, 1, -1); send("w_lane", t, c, l, 2, -1); say(label + " FOLLOWS THE CLIP AGAIN: ITS LENGTH, RATE AND DIRECTION."); } },
+    { label: "CLEAR AND RESET", tip: "Both: " + label + "'s notes out, and its length, rate and direction the clip's again",
+      pick: () => { send("w_notedel", t, c, -1, 36 + l); send("w_lane", t, c, l, 0, 0); send("w_lane", t, c, l, 1, -1); send("w_lane", t, c, l, 2, -1); say(label + " IS CLEARED AND FOLLOWS THE CLIP AGAIN."); } }]);
+}
 function drawLaneEd(t, c, y0, y1, IW, notes, col, ox) {
   const L = S.lanes, KW = 150, RH = 12, RUL = 9, LH = 22, nl = Math.max(1, Math.min(3, Math.floor((y1 - y0 - RUL - 56) / LH))), vy = y1 - nl * LH, gx = IW + KW, gy = y0 + RUL, gw = W - gx - 8;
   const vis = Math.max(1, Math.min(16, Math.floor((vy - gy - 1) / RH))), W16 = Math.max(6, Math.min(14, Math.floor(gw / 32))), cur = Math.max(0, Math.min(NPAD - 1, lastPitch - 36));
@@ -2958,10 +2970,10 @@ function drawLaneEd(t, c, y0, y1, IW, notes, col, ox) {
   rect(gx - 1, y0, 1, vy - y0, LINE);
   for (let i = 0; i < vis; i++) {                       // each lane's own things, beside its name
     const l = top + i, q = lane(l), y = gy + i * RH, label = padLabel(l), me = l === cur, cnt = notes.filter((n) => n.p === 36 + l && n.s < q.len).length;
-    const overN = hit(IW, y, 50, RH, { tip: label + ", pad " + noteName(36 + l) + ". Press to hear it and choose its lane", start: () => { lastPitch = 36 + l; send("w_padsel", t, l); trig = now; send("w_pad", t, 36 + l, 100); return 0; }, drag: () => {}, end: () => send("w_pad", t, 36 + l, 0) });
+    const overN = hit(IW, y, 50, RH, { tip: label + ", pad " + noteName(36 + l) + ". Press to hear it and choose its lane", start: () => { lastPitch = 36 + l; send("w_padsel", t, l); trig = now; send("w_pad", t, 36 + l, 100); return 0; }, drag: () => {}, end: () => send("w_pad", t, 36 + l, 0), menu: () => laneMenu(t, c, l) });
     if (me) rect(IW, y, 2, RH - 1, col);
     text(IW + 4, y + 2, label.slice(0, 7), overN || me ? col : INK);
-    const cell = (x, w, word, on, o) => button(IW + x, y, w, RH - 1, word, on, o, col);
+    const cell = (x, w, word, on, o) => button(IW + x, y, w, RH - 1, word, on, { ...o, menu: () => laneMenu(t, c, l) }, col);
     cell(52, 22, String(q.len), !!(q.own & 1), { tip: label + " is " + q.len + " steps long" + (q.own & 1 ? ", its own length" : ", the clip's") + ". Drag up or down; double-click for the clip's length",
       start: () => q.len, drag: (d, v0) => send("w_lane", t, c, l, 0, Math.max(1, Math.min(64, v0 - Math.round(d.dy / 4)))), dbl: () => send("w_lane", t, c, l, 0, 0) });
     const ry = y, rateList = () => [...RATES.map((nm, k) => ({ label: nm, on: !!(q.own & 2) && q.sp === k, tip: "A step of " + label + " lasts " + nm, pick: () => send("w_lane", t, c, l, 1, k) })),
@@ -2987,9 +2999,16 @@ function drawLaneEd(t, c, y0, y1, IW, notes, col, ox) {
       else if (on) fillr(x + 1, y + 1, cw - 1, RH - 3, lit ? INK : col);
       else box(x + 1, y + 1, cw - 1, RH - 3, k === hk ? col : lit ? INK : st % 4 ? LINE : GREY);
     }
-    rect(gx + q.len * cw - sx, y, 1, RH - 1, q.own ? col : GREY);     // where the lane's own steps end
-    hit(gx, y, gw, RH, { tip: hk < 0 ? "" : label + ", step " + (hk % q.len + 1) + " of " + q.len + (has(l, hk % q.len) ? ", on" : ", off") + (hk >= q.len ? ". This is the lane coming round again" : "") + ". Click to turn it " + (has(l, hk % q.len) ? "off" : "on"),
+    hit(gx, y, gw, RH, { menu: () => laneMenu(t, c, l), tip: hk < 0 ? "" : label + ", step " + (hk % q.len + 1) + " of " + q.len + (has(l, hk % q.len) ? ", on" : ", off") + (hk >= q.len ? ". This is the lane coming round again" : "") + ". Click to turn it " + (has(l, hk % q.len) ? "off" : "on"),
       click: (p) => { const k = kAt(p.x); if (k < 0) return; lastPitch = 36 + l; send("w_padsel", t, l); send("w_toggle", t, c, k % q.len, 36 + l); } });
+    {   // where the lane's own steps end: a handle, dragged along to make the lane longer or shorter
+      const ex = gx + q.len * cw - sx, grab = drag && drag.r.lane === l;
+      const oe = ex >= gx - 3 && hit(ex - 3, y, 7, RH, { lane: l, cursor: "ew-resize", menu: () => laneMenu(t, c, l),
+        tip: label + " is " + q.len + (q.len === 1 ? " step" : " steps") + " long" + (q.own & 1 ? ", its own length" : ", the clip's") + ". Drag its end along to make it longer or shorter, to 64 steps. Double-click for the clip's length",
+        start: () => q.len, drag: (d, v0) => send("w_lane", t, c, l, 0, Math.max(1, Math.min(64, v0 + Math.round(d.dx / cw)))), dbl: () => send("w_lane", t, c, l, 0, 0) });
+      rect(ex, y, 1, RH - 1, q.own ? col : GREY);
+      if (oe || grab) rect(ex - 1, y, 3, RH - 1, INK);
+    }
   }
   g.restore(); clip = null;
   if (vis < 16) { const th = Math.max(6, Math.round(vis * RH * vis / 16)); rect(W - 5, gy + Math.round(top / (16 - vis) * (vis * RH - th)), 3, th, GREY);
