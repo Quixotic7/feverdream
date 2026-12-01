@@ -3178,4 +3178,21 @@ a project).
 - `make check`: 373 ok, the recordings unchanged. The Move's package builds.
 - `web/move-check.mjs` gains a check, its 60th, and it is the one that matters: on the unit the two threads
   are real. It gives each project a tempo of its own and reads both files seconds after each opening.
-  **Not checked: on the unit.** The desk has one saving thread, so the hold has not been tried by anything yet.
+
+
+**On the Move** (1 December 2026, silent, `scripts/deploy.sh --test 0`): 60 of 60. The new one, with the unit's
+own buttons through the test hook and a page beside it:
+
+- The first project's tempo was set to 137 and its file held 137.
+- `NEW` made `PROJECT_1` and opened it, empty, at 120; the page was sent the whole new project. Its tempo was
+  set to 99, and its file held 99.
+- **Seconds later the two files held 137 and 99.** The first was opened again, at 137, and seconds after that
+  they still held 137 and 99. So with both threads saving, neither project's file took the other's.
+- The new one was forgotten, asked twice; the projects' folder held `default` and the note of the open one.
+- No transfer was late for it. One was counted in the whole run, at the start as before; the longest block was
+  1224 microseconds of 2902.
+
+The unit was put back as it was: its project byte for byte, the test's sounds and devices taken away by name,
+the note of the open project and the library's empty folders taken away, its own software running, Schwung's
+three files unchanged. **Not checked: by hand; `SAVE COPY` on the unit (the desk's checks do it); a power cut
+in the middle of an opening.**
