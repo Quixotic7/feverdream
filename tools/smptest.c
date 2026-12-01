@@ -1,0 +1,217 @@
+/* SPDX-License-Identifier: MPL-2.0 */
+/* Checks of the sampler (docs/M0-AUDIT.md 69): where it starts and ends, its two modes, its loop, its filter, played
+ * backwards, and that a sampler written before all that is read as it sounded. No sound card: a pad of a kit is
+ * struck, what comes out is kept in memory, and that is measured. */
+#define _GNU_SOURCE
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "scenes.h"
+
+#define PI 3.14159265358979
+#define NS 22050                /* the test sounds: half a second */
+static int failed;
+static void ok(const char *name, int pass, const char *detail)
+{
+    printf("%s %s%s%s\n", pass ? "ok  " : "FAIL", name, detail && detail[0] ? "  " : "", detail ? detail : "");
+    failed += !pass;
+}
+static int C(int op, int t, int c, int a, int b, int d, float v)
+{
+    const fd_cmd k = { (uint16_t)op, 0, 0, (int16_t)t, (int16_t)c, -1, -1, a, b, d, v };
+    fd_reply r;
+    return fd_cmd_apply(&k, 0, 0, &r) ? r.result : -1000;
+}
+static void sound(const float *pcm, int n, const char *name)
+{
+    char *blob = calloc(1, 24 + sizeof(float) * (size_t)n);
+    const fd_cmd k = { FC_PAD_SAMPLE, 0, 0, 0, -1, -1, -1, 0, 0, 0, 0 };
+    snprintf(blob, 24, "%s", name);
+    memcpy(blob + 24, pcm, sizeof(float) * (size_t)n);
+    fd_cmd_apply(&k, blob, 24 + (int)sizeof(float) * n, 0);
+    free(blob);
+}
+#define NOUT (44100 * 4)
+static float OUT[NOUT];
+static long nout;
+static void rec(double seconds)
+{
+    long blocks = (long)(seconds * FD_SR / 128 + 0.5), i;
+    int k;
+    for (i = 0; i < blocks && nout + 128 <= NOUT; i++) {
+        const float *o = w_render(128);
+        for (k = 0; k < 128; k++)
+            OUT[nout++] = o[k];
+    }
+}
+static float peak(double a, double b)       /* the loudest frame between two times, in seconds */
+{
+    long i, ia = (long)(a * FD_SR), ib = (long)(b * FD_SR);
+    float p = 0;
+    for (i = ia < 0 ? 0 : ia; i < ib && i < nout; i++)
+        if (fabsf(OUT[i]) > p)
+            p = fabsf(OUT[i]);
+    return p;
+}
+static float step(double a, double b)       /* the largest step between two frames */
+{
+    long i, ia = (long)(a * FD_SR), ib = (long)(b * FD_SR);
+    float p = 0;
+    for (i = ia < 1 ? 1 : ia; i < ib && i < nout; i++)
+        if (fabsf(OUT[i] - OUT[i - 1]) > p)
+            p = fabsf(OUT[i] - OUT[i - 1]);
+    return p;
+}
+static float *V(void) { return P.t[0].slot[0].p; }      /* pad 1's values, set where they lie: a note reads them as it starts */
+/* a new project, the sound on pad 1, every value as a new pad has it; then the note struck, held for `held` seconds and
+ * what comes out kept for `all` */
+static void fresh(const float *pcm, const char *name)
+{
+    w_init();
+    C(FC_PROJECT_NEW, -1, -1, 0, 0, 0, 0);
+    C(FC_MASTER, -1, -1, 0, 0, 0, 0.5f);
+    sound(pcm, NS, name);
+}
+static void play(double held, double all)
+{
+    nout = 0;
+    d_note_on(0, 36, 100, 0, 0, 0);
+    rec(held);
+    d_note_off(0, 36);
+    rec(all - held);
+}
+static float hz(float f) { return (float)(log(f / 60.0) / log(20000.0 / 60.0)); }       /* a frequency as the filter's knob has it */
+
+static float TONE[NS], RISE[NS], LOW[NS], HIGH[NS], MID[NS];
+int main(void)
+{
+    char d[400];
+    float a, b, c, e;
+    int i;
+    for (i = 0; i < NS; i++) {
+        TONE[i] = 0.5f * (float)sin(2 * PI * 441.0 * i / FD_SR);
+        RISE[i] = TONE[i] * (float)i / NS;              /* quiet at its start, loud at its end */
+        LOW[i] = 0.5f * (float)sin(2 * PI * 100.0 * i / FD_SR);
+        MID[i] = 0.5f * (float)sin(2 * PI * 1000.0 * i / FD_SR);
+        HIGH[i] = 0.5f * (float)sin(2 * PI * 5000.0 * i / FD_SR);
+    }
+
+    /* the two modes */
+    fresh(TONE, "TONE");
+    play(0.01, 0.8);
+    a = peak(0.05, 0.1), b = peak(0.4, 0.45), c = peak(0.6, 0.8);
+    snprintf(d, sizeof d, "let go after 10 ms: %.4f early, %.4f at 0.4 s, %.6f after its half second", (double)a, (double)b, (double)c);
+    ok("1-SHOT plays the sound out, whatever the hand does, and ends with it", a > 0.01f && b > a * 0.9f && c < 1e-5f, d);
+    V()[SM_MODE] = 1, V()[SM_REL] = 0;
+    play(0.2, 0.8);
+    a = peak(0.1, 0.19), b = peak(0.26, 0.4);
+    snprintf(d, sizeof d, "held 0.2 s: %.4f while held, %.6f from 60 ms after it was let go", (double)a, (double)b);
+    ok("CLASSIC sounds while the note is held and falls away by its release when let go", a > 0.01f && b < a * 0.01f, d);
+    V()[SM_SUS] = 0.5f, V()[SM_DEC] = 0.2f;
+    play(0.4, 0.5);
+    b = peak(0.3, 0.39);
+    snprintf(d, sizeof d, "at full %.4f; settled at %.4f with a sustain of half", (double)a, (double)b);
+    ok("and settles at its sustain after its decay", fabsf(b / a - 0.5f) < 0.03f, d);
+    V()[SM_SUS] = 1;
+    play(0.7, 0.8);
+    c = peak(0.55, 0.7);
+    snprintf(d, sizeof d, "held past the sound's end with no loop: %.6f", (double)c);
+    ok("held past the end of the sound with no loop, it is silent", c < 1e-5f, d);
+
+    /* the start and the end */
+    fresh(TONE, "TONE");
+    V()[SM_START] = 0.5f, V()[SM_END] = 0.75f;
+    play(0.01, 0.5);
+    a = peak(0.02, 0.1), b = peak(0.16, 0.5);
+    snprintf(d, sizeof d, "from half to three quarters of half a second: %.4f in its first tenth, %.6f after 0.16 s", (double)a, (double)b);
+    ok("it plays from its start to its end, each a place in the sound", a > 0.01f && b < 1e-5f, d);
+    V()[SM_START] = 0.75f, V()[SM_END] = 0.25f;
+    play(0.01, 0.3);
+    ok("an end before the start plays next to nothing, and nothing breaks", peak(0.01, 0.3) < 1e-5f, "");
+
+    /* the loop */
+    fresh(TONE, "TONE");
+    V()[SM_MODE] = 1, V()[SM_REL] = 0, V()[SM_LOOP] = 1, V()[SM_LSTART] = 0.25f, V()[SM_LEND] = 0.5f + 0.0113f;     /* a loop that does not come round to where it began */
+    play(1.5, 1.7);
+    a = peak(0.1, 0.2), b = peak(1.2, 1.45), c = step(0.05, 1.45) / a, e = peak(1.58, 1.7);
+    snprintf(d, sizeof d, "half a second of sound held 1.5 s: %.4f early, %.4f at 1.2 s; the largest step %.3f of its height (a clean wave of this pitch: 0.063); %.6f after it was let go",
+             (double)a, (double)b, (double)c, (double)e);
+    ok("the loop goes round for as long as the note is held, its seam faded, and stops when let go", b > a * 0.9f && c < 0.09f && e < a * 0.01f, d);
+    V()[SM_START] = 0.2f, V()[SM_END] = 0.6f, V()[SM_LSTART] = 0, V()[SM_LEND] = 1;      /* the loop's ends are places between the start and the end */
+    play(1.0, 1.1);
+    b = peak(0.8, 0.95);
+    snprintf(d, sizeof d, "the whole of a start-to-end stretch looped: %.4f at 0.8 s", (double)b);
+    ok("the loop's ends are measured between the start and the end", b > a * 0.9f, d);
+    V()[SM_MODE] = 0;
+    play(1.0, 1.1);
+    ok("1-SHOT has no loop: it plays out and ends", peak(0.3, 1.0) < 1e-5f, "");
+    V()[SM_MODE] = 1, V()[SM_REV] = 1;
+    play(1.0, 1.1);
+    b = peak(0.8, 0.95), c = step(0.05, 0.95) / a;
+    snprintf(d, sizeof d, "backwards: %.4f at 0.8 s, the largest step %.3f", (double)b, (double)c);
+    ok("played backwards the loop goes round the other way, its seam faded", b > a * 0.9f && c < 0.09f, d);
+
+    /* backwards */
+    fresh(RISE, "RISE");
+    play(0.01, 0.6);
+    a = peak(0.0, 0.05), b = peak(0.42, 0.48);
+    V()[SM_REV] = 1;
+    play(0.01, 0.6);
+    c = peak(0.0, 0.05), e = peak(0.42, 0.48);
+    snprintf(d, sizeof d, "a sound that grows: forwards %.4f then %.4f; backwards %.4f then %.4f", (double)a, (double)b, (double)c, (double)e);
+    ok("REVERSE plays the sound from its end to its start", b > a * 4 && c > e * 4, d);
+
+    /* the filter */
+    {
+        float off[3], lp[3], hp[3], bp[3], ring;
+        const float *snd[3] = { LOW, MID, HIGH };
+        const char *nm[3] = { "LOW", "MID", "HIGH" };
+        for (i = 0; i < 3; i++) {
+            fresh(snd[i], nm[i]);
+            V()[SM_CUT] = hz(1000);                     /* a frequency set, and no filter: nothing is filtered */
+            play(0.01, 0.4), off[i] = peak(0.1, 0.3);
+            V()[SM_FILT] = 1, V()[SM_RES] = 0.3f, play(0.01, 0.4), lp[i] = peak(0.1, 0.3);
+            V()[SM_FILT] = 2, play(0.01, 0.4), hp[i] = peak(0.1, 0.3);
+            V()[SM_FILT] = 3, play(0.01, 0.4), bp[i] = peak(0.1, 0.3);
+        }
+        fresh(MID, "MID");
+        V()[SM_CUT] = hz(1000), V()[SM_FILT] = 1, V()[SM_RES] = 0.9f, play(0.01, 0.4), ring = peak(0.1, 0.3);
+        snprintf(d, sizeof d, "at 1 kHz, of 100 Hz / 1 kHz / 5 kHz: no filter %.3f %.3f %.3f; low-pass %.3f %.3f %.3f; high-pass %.3f %.3f %.3f; band-pass %.3f %.3f %.3f; a low-pass ringing hard at its own note %.3f",
+                 (double)off[0], (double)off[1], (double)off[2], (double)lp[0], (double)lp[1], (double)lp[2], (double)hp[0], (double)hp[1], (double)hp[2], (double)bp[0], (double)bp[1],
+                 (double)bp[2], (double)ring);
+        ok("with no filter chosen its frequency does nothing", fabsf(off[0] - off[2]) < off[0] * 0.02f && fabsf(off[0] - off[1]) < off[0] * 0.02f, d);
+        ok("the low-pass lets the lows through, the high-pass the highs, the band-pass what lies at its frequency",
+           lp[0] > off[0] * 0.9f && lp[2] < off[2] * 0.1f && hp[2] > off[2] * 0.9f && hp[0] < off[0] * 0.05f && bp[1] > bp[0] * 3 && bp[1] > bp[2] * 3, "");
+        ok("and its resonance lifts what lies at its frequency", ring > off[1] * 2, "");
+    }
+
+    /* a sampler written before this, read as it sounded */
+    {
+        static fd_project q;
+        char *text, *at;
+        size_t n = 0;
+        int left = -1, okp;
+        fresh(TONE, "TONE");
+        V()[SM_START] = 0.2f, V()[1] = 0.5f, V()[SM_CUT] = 0.5f, V()[SM_MODE] = 1, V()[SM_DEC] = 0.4f, V()[SM_SUS] = 0.3f, V()[SM_REL] = 0.9f, V()[SM_LOOP] = 1;
+        text = st_kit_text(&P, 0, "OLD", &n);
+        okp = text && st_kit_parse(text, n, &q, &left);
+        snprintf(d, sizeof d, "as written now: end %.3f, sustain %.3f, loop %g", (double)q.t[0].slot[0].p[SM_END], (double)q.t[0].slot[0].p[SM_SUS], (double)q.t[0].slot[0].p[SM_LOOP]);
+        ok("a kit written now is read back value for value", okp && q.t[0].slot[0].p[SM_END] == 0.5f && q.t[0].slot[0].p[SM_SUS] == 0.3f && q.t[0].slot[0].p[SM_LOOP] == 1, d);
+        for (at = text; text && (at = strstr(at, "\"type\":21,\"ver\":2")); at++)        /* the same text, as the first version of the sampler wrote it */
+            at[16] = '1';
+        okp = text && st_kit_parse(text, n, &q, &left);
+        {
+            const float *o = q.t[0].slot[0].p, *u = q.t[0].slot[1].p;
+            snprintf(d, sizeof d, "a start of 0.2 and a length of 0.5: end %.3f; a frequency turned down: filter %g; its second mode with a decay of 0.4: sustain %g, release %.3f; loop %g. An untouched pad: end %g, filter %g",
+                     (double)o[SM_END], (double)o[SM_FILT], (double)o[SM_SUS], (double)o[SM_REL], (double)o[SM_LOOP], (double)u[SM_END], (double)u[SM_FILT]);
+            ok("a sampler written before this is read so that it sounds as it did: its length an end, its filter on if it was turned down, its second mode a held note",
+               okp && fabsf(o[SM_END] - 0.6f) < 1e-5f && o[SM_FILT] == 1 && o[SM_RES] == 0 && o[SM_SUS] == 1 && fabsf(o[SM_REL] - 0.4f) < 1e-6f && o[SM_LOOP] == 0 && o[SM_LEND] == 1
+               && u[SM_END] == 1 && u[SM_FILT] == 0, d);
+        }
+        free(text);
+    }
+    printf(failed ? "%d FAILED\n" : "all passed\n", failed);
+    return failed ? 1 : 0;
+}

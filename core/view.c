@@ -128,7 +128,20 @@ EXPORT float *w_res(void)
     g_res[7] = (float)(q->windows ? q->voices_peak : d_voices()), g_res[8] = q->mem_mb, g_res[9] = (float)q->dropped, g_res[10] = (float)q->cost, g_res[11] = (float)q->budget;
     return g_res;
 }
-/* the outline of a sound: a kit's chosen pad's, a sampler's, or on an audio track the one clip c plays (nothing: empty) */
+/* The outline of a sound: a kit's chosen pad's, a sampler's, or on an audio track the one clip c plays (nothing:
+ * empty). w_wave_in: of the stretch of it between two places, each 0..32767 of the sound, for a picture that has been
+ * drawn in close (docs/M0-AUDIT.md 69); a stretch that is none (the end not after the start) is the whole sound */
+static float g_w0 = 0, g_w1 = 1;
+EXPORT uint8_t *w_wave(int t, int c);
+EXPORT uint8_t *w_wave_in(int t, int c, int from, int to)
+{
+    uint8_t *o;
+    if (to > from && from >= 0)
+        g_w0 = (float)from / 32767.0f, g_w1 = (float)(to > 32767 ? 32767 : to) / 32767.0f;
+    o = w_wave(t, c);
+    g_w0 = 0, g_w1 = 1;
+    return o;
+}
 EXPORT uint8_t *w_wave(int t, int c)
 {
     const int au = P.t[t].type == TY_AUDIO ? P.t[t].clip[c & (FD_NC - 1)].au : 1;
@@ -140,7 +153,7 @@ EXPORT uint8_t *w_wave(int t, int c)
     }
     g_wave[0] = (uint8_t)n, g_wave[1] = (uint8_t)(n >> 8), g_wave[2] = (uint8_t)(n >> 16), g_wave[3] = (uint8_t)(n >> 24);
     for (i = 0; i < 128; i++) {
-        const float pk = d_sample_peak(t, slot, i, 128);
+        const float pk = d_sample_peak_in(t, slot, i, 128, g_w0, g_w1);
         g_wave[4 + i] = (uint8_t)(pk >= 1 ? 255 : pk * 255.0f);
     }
     return g_wave;
@@ -151,7 +164,7 @@ EXPORT uint8_t *w_wave(int t, int c)
  * load, 12 of the newest voice and the recorder, 12 of what the engine costs, 512 of the track's scope, 512 of the master's, 50 of TUMBLE's picture; then 128 bytes
  * of lanes and 132 of the sample's outline. Nothing of the project is in it. It is made by the thread that makes the
  * sound, which is the only one that may look: no memory is taken. Returns the bytes written, or 0 if out is too small. */
-int w_tele(int t, int c, float load, uint8_t *out, int cap)
+int w_tele(int t, int c, int from, int to, float load, uint8_t *out, int cap)
 {
     int at = 4;
     t = t < 0 ? 0 : t >= FD_NT ? FD_NT - 1 : t, c = c < 0 ? 0 : c >= FD_NC ? FD_NC - 1 : c;
@@ -169,7 +182,7 @@ int w_tele(int t, int c, float load, uint8_t *out, int cap)
     F(w_tumble(t), 2 + FD_NBALL * 4);
 #undef F
     memcpy(out + at, w_lanes(t, c), FD_NLANE * 8), at += FD_NLANE * 8;
-    memcpy(out + at, w_wave(t, c), 132), at += 132;
+    memcpy(out + at, w_wave_in(t, c, from, to), 132), at += 132;
     return at;
 }
 

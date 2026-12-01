@@ -262,7 +262,7 @@ function select(t, c) {
   showMaster = false;
   if (t !== sel.t) seldev = "";
   sel = { t, c };
-  node && node.port.postMessage({ sel });
+  node && node.port.postMessage({ sel: { ...sel, wa: wz.a, wb: wz.a > 0 || wz.b < 1 ? wz.b : 0 } });
 }
 // ---------------------------------------------------------------- what is chosen, in step with everyone else
 // The chosen track, each track's chosen device and a kit's chosen pad are the project's (docs/M0-AUDIT.md 49): choose
@@ -2712,7 +2712,7 @@ function drawPluck(x, y) {
 
 function drawDrum(x, y) {
   const D = (i) => par.get(i), c = PAL[sel.t];
-  if (!D(10)) return;
+  if (!D(10) || D(11)) return;                          // (a sampler's values, still there for a moment after the pad is given a drum synth)
   section(x, y, 170, "SHAPE", ACC.dev, 92);           // the hit over time: the tone's body, the noise over it, the pitch's fall above
   const w = 170, h = 76, py = y + 12, hh = h - 22, ta = 0.03 + D(4).v * 0.6, tn = 0.02 + D(6).v * 0.6, ts = 0.01 + D(3).v * 0.4, lvl = D(10).v, nz = D(5).v, sw = D(2).v;
   area(x, py + h - hh, w, hh, (u) => Math.exp(-u / ta) * lvl);
@@ -2735,22 +2735,65 @@ function drawDrum(x, y) {
   [[7, "N TONE"], [8, "DRIVE"], [9, "PAN"]].forEach(([id, l], i) => knobCell(2, D(id), x + i * 44, y + 98, l));
 }
 
+// The sampler (docs/M0-AUDIT.md 69). Its picture is the sound's outline: the part that plays is lit, from its start
+// to its end; where it loops, the loop's two ends stand over it. The picture can be drawn in close: dragged up it
+// shows less of the sound, larger, and down more of it; dragged sideways it moves along the sound. The two ends, and
+// the loop's two, are each dragged where they stand. Under it: how it plays (out, or while held), which way, whether
+// it loops, its filter; then its knobs.
+const wz = { key: "", a: 0, b: 1 };                     // the stretch of the sound the picture shows, each end 0..1 of it
+function waveWin(a, b) {                                // .. set, and the engine told, which sends the outline of that stretch
+  const wd = Math.max(0.002, Math.min(1, b - a));
+  a = Math.max(0, Math.min(1 - wd, a));
+  if (Math.abs(a - wz.a) < 1e-6 && Math.abs(a + wd - wz.b) < 1e-6) return;
+  wz.a = a; wz.b = a + wd;
+  node && node.port.postMessage({ sel: { ...sel, wa: wz.a, wb: wz.b > wz.a && (wz.a > 0 || wz.b < 1) ? wz.b : 0 } });
+}
 function drawSampler(x, y) {
-  const M = (i) => par.get(i), c = PAL[sel.t], w = 242, h = 54, py = y + 12, wv = S.wave;
-  if (!M(9) || M(10)) return;
-  section(x, y, w, "SAMPLE", ACC.dev);                // its outline; the part that plays is lit, and a line runs through it when it sounds
-  const st = M(0).v, xs = Math.round(st * (w - 2)), xe = Math.min(w, xs + Math.max(2, Math.round(M(1).v * (w - xs)))), rev = M(9).v > 0.5;
-  for (let i = 0; i < w; i++) { const bh = Math.max(1, Math.round(wv[4 + Math.floor(i * 128 / w)] / 255 * (h - 2))); rect(x + i, py + ((h - bh) >> 1), 1, bh, i >= xs && i < xe ? FG : GREY); }
-  rect(x + xs, py, 1, h, c); rect(x + xs, py, 4, 3, c);
-  rect(x + xe - 1, py, 1, h, c); rect(x + xe - 4, py + h - 3, 4, 3, c);
-  const frames = wv[0] | wv[1] << 8 | wv[2] << 16 | wv[3] << 24, dur = frames / 44.1 * (xe - xs) / w / Math.pow(2, (M(2).v * 48 - 24) / 12), age = (now - trig) / Math.max(30, dur);
-  if (age >= 0 && age < 1) rect(x + Math.round(rev ? xe - 1 - age * (xe - xs) : xs + age * (xe - xs)), py, 1, h, INK);
-  const mid = (xs + xe) >> 1;
-  hit(x, py, mid, h, { tip: "Start " + M(0).text + ". Drag across to move where it starts", start: () => M(0).v, drag: (d, v0) => setPar(2, M(0), v0 + d.dx / w) });
-  hit(x + mid, py, w - mid, h, { tip: "Length " + M(1).text + ". Drag across to move where it ends", start: () => M(1).v, drag: (d, v0) => setPar(2, M(1), v0 + d.dx / Math.max(8, w - xs)) });
-  choice(x, y + 72, 100, 2, M(8), ["1 SHOT", "GATE"]);
-  choice(x + 108, y + 72, 112, 2, M(9), ["FORWARD", "REVERSE"]);
-  [[2, "TUNE"], [3, "ATTACK"], [4, "DECAY"], [5, "CUTOFF"], [6, "PAN"], [7, "LEVEL"]].forEach(([id, l], i) => knobCell(2, M(id), x + i * 40, y + 92, l));
+  const M = (i) => par.get(i), c = PAL[sel.t], w = 362, h = 54, py = y + 12, wv = S.wave, ax = x + OX;
+  if (!M(16)) return;
+  const key = sel.t + ":" + (tr(sel.t).type === 2 ? curPad() : 0);
+  if (wz.key !== key) { wz.key = key; waveWin(0, 1); }  // another sound: the whole of it
+  section(x, y, w, "SAMPLE", ACC.dev);
+  const zw = wz.b - wz.a, X = (v) => Math.round((v - wz.a) / zw * (w - 1)), near = (v) => v >= wz.a - 1e-6 && v <= wz.b + 1e-6;
+  const st = M(0).v, en = Math.max(st, M(1).v), classic = val(M(8)) === 1, loop = classic && val(M(12)) === 1, rev = val(M(9)) === 1;
+  const ls = st + M(13).v * (en - st), le = st + M(14).v * (en - st), LC = ACC.clip;
+  for (let i = 0; i < w; i++) {
+    const u = wz.a + i / (w - 1) * zw, bh = Math.max(1, Math.round(wv[4 + Math.min(127, Math.floor(i * 128 / w))] / 255 * (h - 2)));
+    rect(x + i, py + ((h - bh) >> 1), 1, bh, u >= st && u <= en ? FG : GREY);
+  }
+  if (zw < 0.999) {                                     // drawn in close: where the stretch shown lies in the whole sound, along the bottom
+    rect(x, py + h + 2, w, 1, GREY); rect(x + Math.round(wz.a * (w - 1)), py + h + 1, Math.max(2, Math.round(zw * (w - 1))), 3, c);
+  }
+  if (near(st)) { rect(x + X(st), py, 1, h, c); rect(x + X(st), py + h - 4, 5, 4, c); }
+  if (near(en)) { rect(x + X(en), py, 1, h, c); rect(x + X(en) - 4, py + h - 4, 5, 4, c); }
+  if (loop) {                                           // the loop: a bar over the part that goes round, a flag at each of its ends
+    const a2 = Math.max(0, X(ls)), b2 = Math.min(w - 1, X(le));
+    if (b2 > a2) rect(x + a2, py - 2, b2 - a2 + 1, 2, LC);
+    if (near(ls)) { rect(x + X(ls), py - 2, 1, h + 2, LC); rect(x + X(ls), py - 2, 5, 5, LC); }
+    if (near(le)) { rect(x + X(le), py - 2, 1, h + 2, LC); rect(x + X(le) - 4, py - 2, 5, 5, LC); }
+  }
+  const frames = wv[0] | wv[1] << 8 | wv[2] << 16 | wv[3] << 24, dur = frames / 44.1 * (en - st) / Math.pow(2, (M(2).v * 48 - 24) / 12), age = (now - trig) / Math.max(30, dur);
+  if (age >= 0 && age < 1 && !loop) { const at = rev ? en - age * (en - st) : st + age * (en - st); if (near(at)) rect(x + X(at), py, 1, h, INK); }
+  // the picture itself: up and down for how close, sideways to move along
+  hit(x, py - 2, w, h + 2, { tip: "The sound, " + (zw < 0.999 ? "drawn in close: " + Math.round(zw * 100) + " percent of it shows" : "whole") + ". Drag up to look closer and down to draw back; drag sideways to move along it. Double-click for the whole of it again. The lit part is what plays",
+    cursor: "move", start: (p0) => ({ a: wz.a, wd: wz.b - wz.a, u: Math.max(0, Math.min(1, (p0.x - ax) / w)) }),
+    drag: (d, s0) => { const wd = Math.max(0.002, Math.min(1, s0.wd * Math.exp(d.dy * 0.02))); waveWin(s0.a + s0.u * s0.wd - s0.u * wd - d.dx / w * wd, s0.a + s0.u * s0.wd - s0.u * wd - d.dx / w * wd + wd); },
+    dbl: () => waveWin(0, 1) });
+  // its two ends, and the loop's: each dragged where it stands
+  const grab1 = (v, y0, hh, tip, get, put) => near(v) && hit(x + X(v) - 3, y0, 7, hh, { tip, cursor: "ew-resize", start: get, drag: (d, v0) => put(v0 + d.dx / (w - 1) * zw) });
+  grab1(st, py + 12, h - 12, "Start " + M(0).text + ": where in the sound it begins. Drag it", () => M(0).v, (v) => setPar(2, M(0), Math.min(v, M(1).v - 0.002)));
+  grab1(en, py + 12, h - 12, "End " + M(1).text + ": where in the sound it stops. Drag it", () => M(1).v, (v) => setPar(2, M(1), Math.max(v, M(0).v + 0.002)));
+  if (loop && en - st > 0.001) {
+    grab1(ls, py - 2, 14, "Loop start " + M(13).text + ", a place between the start and the end. Drag it", () => st + M(13).v * (en - st), (v) => setPar(2, M(13), Math.min((v - st) / (en - st), M(14).v - 0.005)));
+    grab1(le, py - 2, 14, "Loop end " + M(14).text + ", a place between the start and the end. Drag it", () => st + M(14).v * (en - st), (v) => setPar(2, M(14), Math.max((v - st) / (en - st), M(13).v + 0.005)));
+  }
+  choice(x, y + 74, 92, 2, M(8), ["1-SHOT", "CLASSIC"]);
+  choice(x + 96, y + 74, 104, 2, M(9), ["FORWARD", "REVERSE"]);
+  button(x + 204, y + 74, 44, 11, "LOOP", val(M(12)) === 1, { tip: classic ? (val(M(12)) === 1 ? "The loop is on: while a note is held the sound goes round between the loop's two ends. Click to switch it off"
+    : "Loop: while a note is held, the sound goes round between two places you set. Click to switch it on") : "Loop is for CLASSIC, where the sound lasts as long as the note is held. In 1-SHOT the sound plays out once" + (val(M(12)) === 1 ? ": it is switched on, and waits" : ""),
+    click: () => setPar(2, M(12), val(M(12)) === 1 ? 0 : 1) }, classic ? LC : GREY);
+  choice(x + 252, y + 74, 110, 2, M(15), ["OFF", "LP", "HP", "BP"]);
+  [[2, "TUNE"], [3, "ATTACK"], [4, "DECAY"], [10, "SUS"], [11, "REL"], [5, "CUTOFF"], [16, "RES"], [6, "PAN"], [7, "LEVEL"]].forEach(([id, l], i) => knobCell(2, M(id), x + i * 40, y + 92, l));
 }
 
 // ---- a device with no picture of its own yet
@@ -2791,7 +2834,7 @@ function drawPadStrip(x, y, dv, m) {
 // none, or with one this page does not have, gets the plain panel.
 const PANELS = {
   sub: { w: 706, draw: (x, y) => drawSub(x, y) }, fm: { w: 482, draw: (x, y) => drawFM(x, y) }, pluck: { w: 296, draw: (x, y) => drawPluck(x, y) },
-  sampler: { w: 250, draw: (x, y) => drawSampler(x, y) }, drum: { w: 262, draw: (x, y) => drawDrum(x, y) },
+  sampler: { w: 370, draw: (x, y) => drawSampler(x, y) }, drum: { w: 262, draw: (x, y) => drawDrum(x, y) },
   drive: { w: 112, draw: (x, y, dv, m) => drawDrive(x, y, dv, m) }, crush: { w: 112, draw: (x, y, dv, m) => drawCrush(x, y, dv, m) },
   filter: { w: 122, draw: (x, y, dv, m) => drawFilterIns(x, y, dv, m) }, comp: { w: 132, draw: (x, y, dv, m) => drawComp(x, y, dv, m) },
   eq: { w: 150, draw: (x, y, dv, m) => drawEq(x, y, dv, m) }, strip: { w: 142, draw: (x, y, dv, m) => drawPadStrip(x, y, dv, m) },
@@ -3296,7 +3339,8 @@ function drawBar() {
       if (isKit) add("sound", 0, device(x, y, 194, h, "rack", "DRUM RACK" + (devName(t) ? "  " + devName(t) : ""), (bx, by) => drawRack(bx, by, t, pad, ox), { power: power(1, 2), glue: 2,
         help: "A kit's pads, in two banks of sixteen; the tiles at the left show each bank and which of its pads hold a sound. Press a pad to hear it and choose it: what it holds is shown beside the rack. Drag a pad onto another to move it there (the two change places if that one holds a sound); hold it over the other bank's tile to reach that bank. Hold Alt while dragging to copy it. Delete empties the chosen pad. A sound dragged from the browser onto a pad lands on that pad" }) - 5);
       const pp = hollow ? { w: 178, draw: (bx, by) => drawHollow(bx, by, t, pad) } : panelOf(devAt(t, 2), par);
-      add("sound", 0, device(x, y, pp.w, h, "sound", title, (bx, by) => pp.draw(bx, by, 2, par), { tools, power: isKit ? null : power(1, 2), glue: isKit ? (hollow ? 1 : 3) : 0, help: hollow ? "An empty pad. Drop a sound on it from the browser, carry another pad to it, press LOAD for a sound file, or put a drum synth on it" : "",
+      add("sound", 0, device(x, y, pp.w, h, "sound", title, (bx, by) => pp.draw(bx, by, 2, par), { tools, power: isKit ? null : power(1, 2), glue: isKit ? (hollow ? 1 : 3) : 0, help: hollow ? "An empty pad. Drop a sound on it from the browser, carry another pad to it, press LOAD for a sound file, or put a drum synth on it"
+        : pp.draw === PANELS.sampler.draw ? "A sampler. The picture is its sound: the lit part plays, from its start to its end, and each end is dragged where it stands. Drag the picture up to look closer, down to draw back, sideways to move along; double-click for the whole. 1-SHOT plays the sound out; CLASSIC sounds while the note is held, with a sustain and a release, and can LOOP between two places of its own. The filter is off until a kind is chosen" : "",
         swap: !isKit ? null : () => [{ label: "DRUM SAMPLER", on: !drum, tip: "A sample on this pad", pick: () => send("w_padsrc", t, pad, 0, pad % 8) },
           { label: "DRUM SYNTH", on: drum, tip: "A drum synth on this pad: its pitch is its own, whatever the pad", pick: () => send("w_padsrc", t, pad, 1, pad % 8) }] }));
       if (isKit && !hollow) {                         // the pad's own routing, whatever it holds

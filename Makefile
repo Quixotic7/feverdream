@@ -101,6 +101,12 @@ build/tools/fd-audiotest: tools/audiotest.c tools/scenes.h $(ENGINE_SRC) $(wildc
 # audio tracks and the pulse gate: speed, beats, seams, drift from the clock, the project file (docs/M0-AUDIT.md 20)
 audio-test: build/tools/fd-audiotest
 	@build/tools/fd-audiotest
+build/tools/fd-smptest: tools/smptest.c tools/scenes.h $(ENGINE_SRC) $(wildcard core/*.h) core/cmd.def
+	@mkdir -p build/tools
+	$(TOOL_CC) -o $@ tools/smptest.c $(ENGINE_SRC) -lm
+# the sampler: its start and end, its modes, its loop, its filter, backwards, and an older one read as it sounded (docs/M0-AUDIT.md 69)
+smp-test: build/tools/fd-smptest
+	@build/tools/fd-smptest
 
 # the recorder: what is recorded against what went in and what came out, frame for frame
 build/tools/fd-rectest: tools/rectest.c tools/scenes.h $(ENGINE_SRC) $(wildcard core/*.h) core/cmd.def
@@ -207,4 +213,4 @@ build/tools/fd-libtest: tools/libtest.c $(CORE_SRC) $(wildcard core/*.h) core/cm
 	$(CC) -O2 -std=gnu11 -Wall -Wextra -Icore -Itools -o $@ tools/libtest.c $(CORE_SRC) -lm -lpthread
 lib-test: build/tools/fd-libtest
 	@FD_SAMPLES=tests/lib/mine FD_CORELIB=tests/lib/core FD_COREKITS=tests/lib/kits build/tools/fd-libtest
-check: test web-test golden cmd-test seq-test audio-test rec-test route-test res-test lofi-test voice-test power-test dev-test host-test sounds-test lib-test
+check: test web-test golden cmd-test seq-test audio-test smp-test rec-test route-test res-test lofi-test voice-test power-test dev-test host-test sounds-test lib-test

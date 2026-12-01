@@ -83,7 +83,7 @@ note 0 0
 wait 900
 tap 3                   # into it, and on to the pad's own page: no picture for it, so its pictograms
 wait 1200
-cc 14 2
+cc 14 3
 wait 900
 shot i5-kit-pad
 note 0 127              # a choice of more than four: a bar, not boxes

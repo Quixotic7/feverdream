@@ -223,6 +223,21 @@ try {
       spk.listen === 1 && spk.quiet === 0 && gone.listen === 0 && gone.quiet === 0 && got.length === n2, "playing on too: quiet " + spk.quiet + "; after three seconds of silence from the page: " + gone.listen + " listening, " + (got.length - n2) + " pieces more");
     C.port.onmessage = was;
   }
+  // ---- a sample's outline, the whole of it or a stretch a page has drawn in close (docs/M0-AUDIT.md 69)
+  {
+    C.send("w_new");
+    await sleep(600);
+    C.port.postMessage({ sel: { t: 0, c: 0 } });        // pad 1 of a new kit: a kick, loud at its start and dying away
+    await sleep(300);
+    const whole = [...C.tele.wave.slice(4)];
+    C.port.postMessage({ sel: { t: 0, c: 0, wa: 0.5, wb: 0.75 } });
+    const got = await until(() => C.tele.wave[4] < whole[0] * 0.8, 3000), part = [...C.tele.wave.slice(4)];
+    C.port.postMessage({ sel: { t: 0, c: 0 } });
+    const back = await until(() => C.tele.wave[4] === whole[0], 3000);
+    ok("a page is sent the outline of the stretch of a sample it asks for, and the whole again when it asks for none",
+      got && back && Math.abs(part[0] - whole[64]) <= Math.max(6, whole[64] * 0.25) && C.tele.wave.slice(0, 4).join() === new Uint8Array(new Uint32Array([frames(C)]).buffer).join(),
+      "the whole begins at " + whole[0] + " of 255 and is " + whole[64] + " at its middle; the stretch from its middle begins at " + part[0]);
+  }
   C.close();
 } catch (e) { ok("the checks ran to the end", false, String(e && e.stack || e)); }
 async function findEngineAt() { const r = await fetch(base + "/engine"); return (await r.json()).host; }

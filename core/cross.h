@@ -46,6 +46,7 @@ typedef struct fd_job {
     /* XJ_TELE */
     int t, c, cap, n;           /* which track and clip; how big out is; how much was written */
     float load;
+    int wa, wb;                 /* .. and the stretch of the sample's outline wanted, each end 0..32767 of the sound; none (wb not past wa): the whole */
     uint8_t *out;
 } fd_job;
 

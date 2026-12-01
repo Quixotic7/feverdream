@@ -136,7 +136,17 @@ void m_drum_preset(fd_slot *s, int i)
     memcpy(s->d, DR_INIT[i], sizeof s->d);
     snprintf(s->path, sizeof s->path, "drum:%d", i);
 }
-static const float SM_DEF[SM_NP] = { 0, 1, 0.5f, 0, 1, 1, 0.5f, 0.8f, 0, 0 };
+static const float SM_DEF[SM_NP] = { 0, 1, 0.5f, 0, 1, 1, 0.5f, 0.8f, 0, 0, 1, 0.3f, 0, 0, 1, 0, 0 };
+/* A sampler's values as a file of version 1 has them, made what they mean now, so that it sounds as it did: its
+ * second value was a length, of what was left after the start; its filter was there whenever its frequency was
+ * turned down; and its second mode held at full while the note was down and fell away by its decay when let go */
+void m_sampler_old(float *p)
+{
+    p[SM_END] = p[SM_START] + p[SM_END] * (1 - p[SM_START]);
+    p[SM_FILT] = p[SM_CUT] > 0.995f ? 0 : 1, p[SM_RES] = 0;
+    p[SM_SUS] = 1, p[SM_REL] = p[SM_MODE] > 0.5f ? p[SM_DEC] : SM_DEF[SM_REL];
+    p[SM_LOOP] = 0, p[SM_LSTART] = 0, p[SM_LEND] = 1;
+}
 int m_pad_empty(const fd_slot *s) { return s->src == SRC_SAMPLE && !s->path[0]; }
 void m_pad_clear(fd_slot *s)
 {
@@ -319,7 +329,7 @@ void m_track_init(fd_track *t, int idx, int type)
         if (i < 16)                                     /* a kit's first bank has the starter sounds; its second is empty until something is put there */
             snprintf(t->slot[i].path, sizeof t->slot[i].path, "builtin:%d", type == TY_KIT ? i : 16);
         if (type == TY_SAMPLER)
-            t->slot[i].p[SM_MODE] = 1, t->slot[i].p[SM_DEC] = 0.6f;
+            t->slot[i].p[SM_MODE] = 1, t->slot[i].p[SM_DEC] = 0.6f, t->slot[i].p[SM_REL] = 0.6f;
     }
     m_trig_default(&t->deftrig);
     t->deflen = FD_SUB;
@@ -349,7 +359,7 @@ int m_track_type(fd_track *t, int idx, int type)
         if (i < 16) snprintf(t->slot[i].path, sizeof t->slot[i].path, "builtin:%d", type == TY_KIT ? i : 16);
         else t->slot[i].path[0] = 0, t->slot[i].id = t->slot[i].sid = 0, memset(t->slot[i].strip, 0, sizeof t->slot[i].strip);
         t->slot[i].src = SRC_SAMPLE;
-        t->slot[i].p[SM_MODE] = type == TY_SAMPLER, t->slot[i].p[SM_DEC] = type == TY_SAMPLER ? 0.6f : 1;
+        t->slot[i].p[SM_MODE] = type == TY_SAMPLER, t->slot[i].p[SM_DEC] = type == TY_SAMPLER ? 0.6f : 1, t->slot[i].p[SM_REL] = type == TY_SAMPLER ? 0.6f : SM_DEF[SM_REL];
     }
     snprintf(t->name, sizeof t->name, "%s", type == TY_SAMPLER ? "KEYS" : FD_TYPE_NAME[type]);
     return 1;

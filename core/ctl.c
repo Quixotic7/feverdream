@@ -86,21 +86,29 @@ static const fd_dev *seq_dev(int t) { return c_tumbling(t) ? dev_tumble() : lani
 #define KP 32
 static const fd_dev *kit_dev(int t)
 {
-    static fd_param par[2][16];
+    static fd_param par[2][28];                         /* the device's own values (a sampler has 17) and the routing's four */
     static fd_page page[2][4];
     static fd_dev dev[2];
     const int drum = P.t[t].slot[P.t[t].pad_sel & (FD_NPAD - 1)].src == SRC_DRUM;
     if (!dev[drum].name) {
         const fd_dev *src = dev_of(t, DV_SOUND), *strip = r_type(DT_PADSTRIP)->dev;
-        int i, n = src->npar;
+        int i, n = src->npar > 24 ? 24 : src->npar;
         memcpy(par[drum], src->par, sizeof(fd_param) * (size_t)n);
-        for (i = 0; i < strip->npar && n < 16; i++, n++)
+        for (i = 0; i < strip->npar && n < 28; i++, n++)
             par[drum][n] = strip->par[i], par[drum][n].id = KP + strip->par[i].id;
         for (i = 0; i < src->npage && i < 3; i++)
             page[drum][i] = src->page[i];
         page[drum][i] = (fd_page){ "PAD", 6, { drum ? DR_LEVEL : SM_LEVEL, drum ? DR_PAN : SM_PAN, KP + PS_S1, KP + PS_S2, KP + PS_ENTRY, KP + PS_CHOKE } };
         dev[drum] = *src;
         dev[drum].par = par[drum], dev[drum].npar = n, dev[drum].page = page[drum], dev[drum].npage = i + 1;
+    }
+    {   /* A sampler has a page more than a drum synth (docs/M0-AUDIT.md 69). When the pad chosen holds the other kind,
+         * the page shown stays the pad's own if it was that, and is never one the device has not */
+        static uint8_t was[FD_NT];
+        const int n = dev[drum].npage;
+        if (was[t] && was[t] != n && (C.page[t][DV_SOUND] == was[t] - 1 || C.page[t][DV_SOUND] > n - 1))
+            C.page[t][DV_SOUND] = n - 1;
+        was[t] = (uint8_t)n;
     }
     return &dev[drum];
 }

@@ -50,7 +50,7 @@
 #define TICK_MS 33
 #define SLOW (512 * 1024)       /* a client this far behind is sent no telemetry until it catches up */
 
-typedef struct { int on, fresh; int16_t t, c; int listen, spk; long heard; uint32_t lseq; } client;     /* listen: it hears the host's output; spk: and wants the host to go on playing; heard: when it last said so */
+typedef struct { int on, fresh; int16_t t, c, wa, wb; int listen, spk; long heard; uint32_t lseq; } client;     /* listen: it hears the host's output; spk: and wants the host to go on playing; heard: when it last said so */
 static client K[MAXC];
 static serve_host H;
 static pthread_t g_thread;
@@ -288,6 +288,7 @@ static void on_message(int cl, const uint8_t *d, int n)
             memcpy(v, d + 1, 8);
             K[cl].t = (int16_t)(v[0] < 0 ? 0 : v[0] >= FD_NT ? FD_NT - 1 : v[0]);
             K[cl].c = (int16_t)(v[1] < 0 ? 0 : v[1] >= FD_NC ? FD_NC - 1 : v[1]);
+            K[cl].wa = v[2], K[cl].wb = v[3];           /* the stretch of the sample's outline it is looking at (a page that sends none: the whole) */
         }
         break;
     case 3:
@@ -388,7 +389,7 @@ static void tick(void)
     for (i = 0; i < MAXC; i++)                          /* what moves: a job a client, all handed over, then waited for together */
         if (K[i].on && !K[i].fresh && net_backlog(i) < SLOW && (tj[i].done || !tj[i].out)) {
             memset(&tj[i], 0, sizeof tj[i]);
-            tj[i].kind = XJ_TELE, tj[i].t = K[i].t, tj[i].c = K[i].c, tj[i].load = H.load ? H.load() : -1, tj[i].out = buf[i], tj[i].cap = (int)sizeof buf[i];
+            tj[i].kind = XJ_TELE, tj[i].t = K[i].t, tj[i].c = K[i].c, tj[i].wa = K[i].wa, tj[i].wb = K[i].wb, tj[i].load = H.load ? H.load() : -1, tj[i].out = buf[i], tj[i].cap = (int)sizeof buf[i];
             if (fd_post(&tj[i]))
                 last = i;
             else

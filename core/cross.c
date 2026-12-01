@@ -116,7 +116,7 @@ void fd_cross_run(void)
         } else if (j->kind == XJ_TELE) {
             if (tele++ >= XB_TELE)
                 break;
-            j->n = w_tele(j->t, j->c, j->load, j->out, j->cap);
+            j->n = w_tele(j->t, j->c, j->wa, j->wb, j->load, j->out, j->cap);
         } else if (!sync_step(j, &left))
             break;                                      /* the rest of the copy next block; what is behind it waits */
         __atomic_store_n(&j->done, 1, __ATOMIC_RELEASE);

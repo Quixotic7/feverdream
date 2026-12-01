@@ -81,13 +81,13 @@ int main(void)
         snprintf(d, sizeof d, "its folder lists: %s; read: %s, called %s, %d of its pads left out (one names a sample that is not there)", list ? list : "NOTHING", okk ? "a kit" : "NOT A KIT", kname, left);
         ok("a kit of the Move's is listed, and read as a kit under its own name", list && strstr(list, "\"Desk 808 Kit.json\"") && okk && kleft == 0 && left == 1 && !strcmp(kname, "DESK 808"), d);
         snprintf(d, sizeof d, "pad 1: %s, start %.3f length %.3f tune %.5f decay %.4f cutoff %.4f level %.4f; pad 2: %s, mode %g, cutoff %g, pan %.3f, choke %g, level %.4f; pad 3: level %.3f, decay %g; pad 4 %s, pad 17 %s",
-                 s[0].path, (double)s[0].p[SM_START], (double)s[0].p[SM_LEN], (double)s[0].p[SM_TUNE], (double)s[0].p[SM_DEC], (double)s[0].p[SM_CUT], (double)s[0].p[SM_LEVEL], s[1].path, (double)s[1].p[SM_MODE],
+                 s[0].path, (double)s[0].p[SM_START], (double)s[0].p[SM_END], (double)s[0].p[SM_TUNE], (double)s[0].p[SM_DEC], (double)s[0].p[SM_CUT], (double)s[0].p[SM_LEVEL], s[1].path, (double)s[1].p[SM_MODE],
                  (double)s[1].p[SM_CUT], (double)s[1].p[SM_PAN], (double)s[1].strip[PS_CHOKE], (double)s[1].p[SM_LEVEL], (double)s[2].p[SM_LEVEL], (double)s[2].p[SM_DEC], m_pad_empty(&s[3]) ? "empty" : "NOT EMPTY",
                  m_pad_empty(&s[16]) ? "empty" : "NOT EMPTY");
 #define NEAR(a, b) (fabs((double)(a) - (b)) < 0.002)
         ok("its pads name the Move's samples where they lie, with the values a pad here has",
-           okk && strstr(s[0].path, "/Drums/Kick/Kick 808.aif") && NEAR(s[0].p[SM_START], 0.1) && NEAR(s[0].p[SM_LEN], 0.5) && NEAR(s[0].p[SM_TUNE], 0.46875) && NEAR(s[0].p[SM_DEC], 0.5302) && NEAR(s[0].p[SM_CUT], 0.6036)
-           && NEAR(s[0].p[SM_LEVEL], 0.4505) && strstr(s[1].path, "/Drums/Snare/Snare Tight.aif") && s[1].p[SM_MODE] == 1 && s[1].p[SM_CUT] == 1 && NEAR(s[1].p[SM_PAN], 0.35) && s[1].strip[PS_CHOKE] == 1
+           okk && strstr(s[0].path, "/Drums/Kick/Kick 808.aif") && NEAR(s[0].p[SM_START], 0.1) && NEAR(s[0].p[SM_END], 0.55) && s[0].p[SM_FILT] == 1 && NEAR(s[0].p[SM_TUNE], 0.46875) && NEAR(s[0].p[SM_DEC], 0.5302) && NEAR(s[0].p[SM_CUT], 0.6036)
+           && NEAR(s[0].p[SM_LEVEL], 0.4505) && strstr(s[1].path, "/Drums/Snare/Snare Tight.aif") && s[1].p[SM_MODE] == 1 && s[1].p[SM_FILT] == 2 && NEAR(s[1].p[SM_CUT], 0.365) && s[1].p[SM_SUS] == 1 && NEAR(s[1].p[SM_REL], 0.5549) && NEAR(s[1].p[SM_PAN], 0.35) && s[1].strip[PS_CHOKE] == 1
            && NEAR(s[1].p[SM_LEVEL], 0.319) && NEAR(s[2].p[SM_LEVEL], 0.9) && s[2].p[SM_DEC] == 1 && m_pad_empty(&s[3]) && m_pad_empty(&s[16]), d);
         ok("nothing outside the Move's kits is read as one, and a kit's own file is no sound to hand out",
            !so_movekit_read("../core/Drums/Kick/Kick 808.aif", kname, sizeof kname, &kn, &left) && !so_movekit_read("../../../web/boot.json", kname, sizeof kname, &kn, &left) && !so_movekit_read("Electronic", kname, sizeof kname, &kn, &left)

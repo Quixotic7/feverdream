@@ -605,6 +605,8 @@ static void read_values(const jn *d, const fd_devtype *ty, float *out, int cap)
             v = v < q->min ? q->min : v > q->max ? q->max : v;
         out[id] = v;
     }
+    if ((ty->type == DT_SAMPLER || ty->type == DT_PADSMP) && cap >= SM_NP && jnum(d, "ver", 1) < 2)
+        m_sampler_old(out);                             /* a sampler as version 1 wrote it (docs/M0-AUDIT.md 69): it sounds as it did */
 }
 
 /* a list of devices into track t (or, with t under 0, into the project: its returns and master) */
@@ -857,6 +859,7 @@ static int parse(fd_project *p, char *text, long sz)
             n = jarr(jget(x, "p"), v, SM_NP);
             for (j = 0; j < n; j++)
                 k->slot[i].p[j] = (float)v[j];
+            m_sampler_old(k->slot[i].p);                /* (a file of the first format is older than the sampler's second version) */
             k->slot[i].src = (uint8_t)jnum(x, "src", SRC_SAMPLE) & 1;
             n = jarr(jget(x, "d"), v, DR_NP);
             for (j = 0; j < n; j++)
@@ -1501,9 +1504,9 @@ int st_list_samples(char names[][160], int max)
  * writes one, so that it loads as any kit does (FC_KIT_LOAD) and nothing of the Move's is copied or changed: a pad
  * names the sample where it lies. What a pad of this engine has is taken over: the sample, where it starts and how
  * much of it plays, its tuning, its attack and its decay, whether it plays out or only while held, a lowpass filter's
- * frequency, its place between left and right, how loud it is beside the kit's other pads, and its choke group. What
- * this engine has nothing for is left out: the pad's own effect (stretch, punch, FM and the rest), a filter that is
- * no lowpass, what velocity does, and the rack's own effects and its reverb. */
+ * or a high-pass filter's frequency and how much it rings, its place between left and right, how loud it is beside the
+ * kit's other pads, and its choke group. What this engine has nothing for is left out: the pad's own effect (stretch,
+ * punch, FM and the rest), a peak filter, what velocity does, and the rack's own effects and its reverb. */
 extern double log(double), log10(double), pow(double, double);     /* (math.h itself has a function called jn, this file's name for a node) */
 static int jtrue(const jn *o, const char *key)
 {
@@ -1592,7 +1595,7 @@ char *st_movekit_text(const char *abl, size_t n, const char *name, int (*find)(c
         s = &p->t[0].slot[pad];
         snprintf(s->path, sizeof s->path, "%s", path);
         s->p[SM_START] = mk_01(jnum(par, "Voice_PlaybackStart", 0));
-        s->p[SM_LEN] = mk_01(jnum(par, "Voice_PlaybackLength", 1));
+        s->p[SM_END] = mk_01(s->p[SM_START] + jnum(par, "Voice_PlaybackLength", 1) * (1 - s->p[SM_START]));     /* its length is of what is left after the start */
         v = jnum(par, "Voice_Transpose", 0) + jnum(par, "Voice_Detune", 0);
         s->p[SM_TUNE] = mk_01((v + 24) / 48);
         v = jnum(par, "Voice_Envelope_Attack", 0) * 1000;
@@ -1601,10 +1604,14 @@ char *st_movekit_text(const char *abl, size_t n, const char *name, int (*find)(c
         gate = !strcmp(word, "A-S-R");                  /* sounding while held; else it plays out: held a while, then falling away */
         dec = (jnum(par, "Voice_Envelope_Decay", 10) + (gate ? 0 : jnum(par, "Voice_Envelope_Hold", 0))) * 1000;
         s->p[SM_DEC] = dec >= 8000 ? 1 : mk_exp(dec, 5, 8000);
-        s->p[SM_MODE] = (float)gate;
+        s->p[SM_MODE] = (float)gate;                    /* held: CLASSIC, at full while the note is down, falling away by its decay when let go */
+        if (gate)
+            s->p[SM_SUS] = 1, s->p[SM_REL] = mk_exp(dec, 5, 8000);
         word[0] = 0, jstr(par, "Voice_Filter_Type", word, sizeof word);
-        v = jtrue(par, "Voice_Filter_On") && !strncmp(word, "Lowpass", 7) ? jnum(par, "Voice_Filter_Frequency", 22000) : 22000;
+        v = jnum(par, "Voice_Filter_Frequency", 22000);
+        s->p[SM_FILT] = (float)(!jtrue(par, "Voice_Filter_On") ? 0 : !strncmp(word, "Lowpass", 7) ? (v < 20000 ? 1 : 0) : !strcmp(word, "Highpass") ? (v > 40 ? 2 : 0) : 0);
         s->p[SM_CUT] = v >= 20000 ? 1 : mk_exp(v, 60, 20000);
+        s->p[SM_RES] = s->p[SM_FILT] > 0 ? mk_01(jnum(par, "Voice_Filter_Resonance", 0)) : 0;
         s->p[SM_PAN] = mk_01((jnum(par, "Pan", 0) + jnum(mix, "pan", 0) + 1) / 2);
         v = jnum(par, "Voice_Gain", 1);
         db[pad] = jnum(par, "Volume", 0) + jnum(mix, "volume", 0) + 20 * log10(v < 0.001 ? 0.001 : v);

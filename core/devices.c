@@ -9,7 +9,8 @@
 
 static const char *const WAVES[] = { "SAW", "SQUARE", "TRI", "SINE" };
 static const char *const LWAVES[] = { "SINE", "TRI", "SQUARE", "RANDOM" };
-static const char *const MODES[] = { "ONE SHOT", "GATE" };
+static const char *const MODES[] = { "1-SHOT", "CLASSIC" };
+static const char *const SFILT[] = { "OFF", "LOWPASS", "HIGHPASS", "BANDPASS" };
 static const char *const KITLAY[LK_N] = { "16 PADS", "32 PADS" };
 static const char *const FEELS[] = { "STRAIGHT", "TRIPLET" };
 static const char *const RATIOS[] = { "0.5", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "12", "14" };
@@ -128,7 +129,7 @@ static const fd_dev DR_DEV = { "DRUM", "Drum synth", DR_PAR, DR_NP, DR_PAGE, 2, 
 
 static const fd_param SMP_PAR[SM_NP] = {
     { SM_START, "Sample Start", "START", K_CONT, 0, 100, 0, CV_LIN, U_PCT, PIC_START, L, 0 },
-    { SM_LEN, "Sample Length", "LENGTH", K_CONT, 0, 100, 1, CV_LIN, U_PCT, PIC_SLEN, L, 0 },
+    { SM_END, "Sample End", "END", K_CONT, 0, 100, 1, CV_LIN, U_PCT, PIC_SLEN, L, 0 },
     { SM_TUNE, "Tune", "TUNE", K_CONT, -24, 24, 0.5f, CV_BI, U_SEMI, PIC_TUNE, L, 0 },
     { SM_ATT, "Attack", "ATTACK", K_CONT, 1, 4000, 0, CV_EXP, U_MS, PIC_AA, L, 0 },
     { SM_DEC, "Decay", "DECAY", K_CONT, 5, 8000, 1, CV_EXP, U_MS, PIC_AD, L, 0 },
@@ -137,13 +138,21 @@ static const fd_param SMP_PAR[SM_NP] = {
     { SM_LEVEL, "Level", "LEVEL", K_CONT, 0, 100, 0.8f, CV_LIN, U_PCT, PIC_LEVEL, L, 0 },
     { SM_MODE, "Play Mode", "MODE", K_CHOICE, 0, 1, 0, 0, 0, PIC_MODE, 0, MODES },
     { SM_REV, "Reverse", "REVERSE", K_TOGGLE, 0, 1, 0, 0, 0, PIC_REV, L, 0 },
+    { SM_SUS, "Sustain", "SUSTAIN", K_CONT, 0, 100, 1, CV_LIN, U_PCT, PIC_AS, L, 0 },
+    { SM_REL, "Release", "RELEASE", K_CONT, 5, 8000, 0.3f, CV_EXP, U_MS, PIC_AR, L, 0 },
+    { SM_LOOP, "Loop", "LOOP", K_TOGGLE, 0, 1, 0, 0, 0, PIC_LOOPON, 0, 0 },
+    { SM_LSTART, "Loop Start", "LOOP START", K_CONT, 0, 100, 0, CV_LIN, U_PCT, PIC_LOOPA, L, 0 },
+    { SM_LEND, "Loop End", "LOOP END", K_CONT, 0, 100, 1, CV_LIN, U_PCT, PIC_LOOPB, L, 0 },
+    { SM_FILT, "Filter", "FILTER", K_CHOICE, 0, 3, 0, 0, 0, PIC_FTYPE, 0, SFILT },
+    { SM_RES, "Filter Resonance", "RESONANCE", K_CONT, 0, 100, 0, CV_LIN, U_PCT, PIC_RES, L, 0 },
 };
 static const fd_page SMP_PAGE[] = {
-    { "MAIN", 8, { SM_START, SM_LEN, SM_TUNE, SM_ATT, SM_DEC, SM_CUT, SM_PAN, SM_LEVEL } },
-    { "PLAY", 2, { SM_MODE, SM_REV } },
+    { "MAIN", 8, { SM_START, SM_END, SM_TUNE, SM_ATT, SM_DEC, SM_CUT, SM_PAN, SM_LEVEL } },
+    { "PLAY", 5, { SM_MODE, SM_REV, SM_LOOP, SM_LSTART, SM_LEND } },
+    { "SHAPE", 7, { SM_ATT, SM_DEC, SM_SUS, SM_REL, SM_FILT, SM_CUT, SM_RES } },
 };
-static const fd_dev SMP_DEV = { "SAMPLER", "Sampler", SMP_PAR, SM_NP, SMP_PAGE, 2, 1 };
-static const fd_dev KIT_DEV = { "KIT", "Sample kit", SMP_PAR, SM_NP, SMP_PAGE, 2, 1 };
+static const fd_dev SMP_DEV = { "SAMPLER", "Sampler", SMP_PAR, SM_NP, SMP_PAGE, 3, 1 };
+static const fd_dev KIT_DEV = { "KIT", "Sample kit", SMP_PAR, SM_NP, SMP_PAGE, 3, 1 };
 
 static const fd_param PAD_PAR[PD_NP] = {
     { PD_LAYOUT, "Pad Layout", "LAYOUT", K_CHOICE, 0, LY_N - 1, 0, 0, 0, PIC_LAYOUT, 0, FD_LAYOUT_NAME },
@@ -362,7 +371,7 @@ static const fd_dev MASTER_DEV = { "MASTER", "Master", MASTER_PAR, 2, FX_PAGE, 1
 static const fd_dev STEP_DEV = { "STEP", "Step sequencer", SEQ_PAR, SQ_NP, SEQ_PAGE, 2, 0 };
 static const fd_dev LANES_DEV = { "LANES", "Lane sequencer", SEQ_PAR, SQ_NP, SEQ_PAGE, 2, 0 };
 static const fd_dev RACK_DEV = { "DRUM RACK", "Drum rack", 0, 0, FX_PAGE, 0, 0 };
-static const fd_dev PADSMP_DEV = { "DRUM SAMPLER", "Drum sampler", SMP_PAR, SM_NP, SMP_PAGE, 2, 1 };
+static const fd_dev PADSMP_DEV = { "DRUM SAMPLER", "Drum sampler", SMP_PAR, SM_NP, SMP_PAGE, 3, 1 };
 static const fd_devtype TYPES[] = {
     { DT_STEP, 1, CAT_SEQ, &STEP_DEV, 0, 1, 0, 0, 1, 0, 0, SQ_STEP, "step", &Q_STEP },
     { DT_LANES, 1, CAT_SEQ, &LANES_DEV, 0, 1, 0, 0, 1, 0, 0, SQ_LANES, "lanes", &Q_LANES },
@@ -370,9 +379,9 @@ static const fd_devtype TYPES[] = {
     { DT_SUB, 1, CAT_INSTRUMENT, &SYN_DEV, 1, 0, 0, 1, 1, 8, 1, EN_SUB, "sub", 0 },
     { DT_FM, 1, CAT_INSTRUMENT, &FM_DEV, 1, 0, 0, 1, 1, 8, 1, EN_FM, "fm", 0 },
     { DT_PLUCK, 1, CAT_INSTRUMENT, &PL_DEV, 1, 0, 0, 1, 1, 8, 1, EN_PLUCK, "pluck", 0 },
-    { DT_SAMPLER, 1, CAT_INSTRUMENT, &SMP_DEV, 1, 0, 0, 1, 1, 8, 1, -1, "sampler", 0 },
+    { DT_SAMPLER, 2, CAT_INSTRUMENT, &SMP_DEV, 1, 0, 0, 1, 1, 8, 1, -1, "sampler", 0 },
     { DT_KIT, 1, CAT_INSTRUMENT, &RACK_DEV, 1, 0, 0, 1, 0, 0, 0, -1, "rack", 0 },
-    { DT_PADSMP, 1, CAT_PAD, &PADSMP_DEV, 1, 0, 0, 1, 1, 1, 1, SRC_SAMPLE, "sampler", 0 },
+    { DT_PADSMP, 2, CAT_PAD, &PADSMP_DEV, 1, 0, 0, 1, 1, 1, 1, SRC_SAMPLE, "sampler", 0 },
     { DT_DRUM, 1, CAT_PAD, &DR_DEV, 1, 0, 0, 1, 2, 1, 1, SRC_DRUM, "drum", 0 },
     { DT_PADSTRIP, 1, CAT_STRIP, &STRIP_DEV, 0, 0, 1, 1, 0, 0, 0, -1, "strip", 0 },
     { DT_LOOP, 1, CAT_INSTRUMENT, &LOOP_DEV, 0, 0, 0, 1, 1, 1, 0, -2, "loop", 0 },

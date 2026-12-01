@@ -43,9 +43,12 @@ typedef struct { float *d; int n, own; float rate; char name[24]; } sample_t;
 
 typedef struct {
     int on, gate, slot, pitch, stage, start, end, rev, mode;
+    int loop, ls, le, xf, xa, xb, round, ftype;         /* its loop: on, its two ends in frames, how many frames the seam is faded over, whether there
+                                                           is sound to fade with before its start and after its end; has it been round yet; its filter's kind */
     uint32_t age;
     double pos, inc;
     float env, ca, cd, lp1, lp2, lpc, vel, gl, gr;
+    float sus, cs, cr, fg, fk;                          /* held (CLASSIC): the level it settles at and how fast, how fast it falls when let go; the filter's two numbers */
 } smp_voice;
 
 typedef struct { smp_voice v[NMV]; uint32_t age; } smp_t;
@@ -405,13 +408,41 @@ static void smp_render(int t, float *l, float *r, int n)
                 const float fr = (float)(v->pos - ip);
                 x = sm->d[ip] + (sm->d[ip + 1] - sm->d[ip]) * fr;
             }
+            if (v->loop && v->xf) {                     /* near the loop's seam the sound is faded into what it meets on the other side of it */
+                const double far = v->rev ? v->pos - v->ls : v->le - v->pos, near = v->rev ? v->le - v->pos : v->pos - v->ls;
+                const int out = v->rev ? v->xb : v->xa;  /* is there sound past the end it is leaving by, to fade with? */
+                double q = -1;
+                float f = 0;
+                if (out && far >= 0 && far < v->xf)     /* leaving: more and more of the sound a loop's length back (played backwards: on) */
+                    q = v->rev ? v->pos + (v->le - v->ls) : v->pos - (v->le - v->ls), f = 1 - (float)far / (float)v->xf;
+                else if (!out && v->round && near >= 0 && near < v->xf)      /* .. or, where there is none, just come round: less and less of the sound it left */
+                    q = v->rev ? v->pos - (v->le - v->ls) : v->pos + (v->le - v->ls), f = 1 - (float)near / (float)v->xf;
+                if (q >= 0 && q < sm->n - 1) {
+                    const int iq = (int)q;
+                    const float y = sm->d[iq] + (sm->d[iq + 1] - sm->d[iq]) * (float)(q - iq);
+                    x += (y - x) * f;
+                }
+            }
             v->pos += v->rev ? -v->inc : v->inc;
+            if (v->loop) {                              /* round the loop, for as long as it sounds */
+                if (!v->rev && v->pos >= v->le) v->pos -= v->le - v->ls, v->round = 1;
+                else if (v->rev && v->pos < v->ls) v->pos += v->le - v->ls, v->round = 1;
+            }
             if (v->stage == 0) { v->env += (1.2f - v->env) * v->ca; if (v->env >= 1) v->env = 1, v->stage = 1; }
-            else if (v->stage == 1) { if (v->cd > 0 && !v->mode) v->env -= v->env * v->cd; }
-            else v->env -= v->env * (v->mode ? v->cd : 0.004f);
-            v->lp1 += (x - v->lp1) * v->lpc;
-            v->lp2 += (v->lp1 - v->lp2) * v->lpc;
-            x = v->lp2 * v->env * v->vel;
+            else if (v->stage == 1) {
+                if (v->mode) v->env += (v->sus - v->env) * v->cs;
+                else if (v->cd > 0) v->env -= v->env * v->cd;
+            } else v->env -= v->env * (v->mode ? v->cr : 0.004f);
+            if (!v->ftype) {                            /* none, or a low-pass with no resonance: two plain stages, as it always was */
+                v->lp1 += (x - v->lp1) * v->lpc;
+                v->lp2 += (v->lp1 - v->lp2) * v->lpc;
+                x = v->lp2 * v->env * v->vel;
+            } else {                                    /* one that can ring, and pass the highs or a band (a state variable filter) */
+                const float a1 = 1.0f / (1.0f + v->fg * (v->fg + v->fk)), a2 = v->fg * a1, a3 = v->fg * a2;
+                const float v3 = x - v->lp2, v1 = a1 * v->lp1 + a2 * v3, v2 = v->lp2 + a2 * v->lp1 + a3 * v3;
+                v->lp1 = 2 * v1 - v->lp1, v->lp2 = 2 * v2 - v->lp2;
+                x = (v->ftype == 1 ? v2 : v->ftype == 2 ? x - v->fk * v1 - v2 : v1) * v->env * v->vel;
+            }
             l[i] += x * v->gl;
             r[i] += x * v->gr;
         }
@@ -460,7 +491,7 @@ static void smp_on(int t, int pitch, int vel, const fd_clip *c, int step)
     memset(v, 0, sizeof *v);
     v->on = 1, v->gate = 1, v->slot = slot, v->pitch = pitch, v->age = ++s->age;
     v->start = (int)(p[SM_START] * (float)(sm->n - 2));
-    v->end = v->start + (int)(p[SM_LEN] * (float)(sm->n - v->start));
+    v->end = (int)(p[SM_END] * (float)sm->n);
     if (v->end > sm->n) v->end = sm->n;
     if (v->end < v->start + 2) v->end = v->start + 2 > sm->n ? sm->n : v->start + 2;
     v->rev = p[SM_REV] > 0.5f;
@@ -470,7 +501,28 @@ static void smp_on(int t, int pitch, int vel, const fd_clip *c, int step)
     v->mode = p[SM_MODE] > 0.5f;
     v->ca = p[SM_ATT] < 0.001f ? 1.0f : env_coef(expmap(1, 4000, p[SM_ATT]));
     v->cd = p[SM_DEC] > 0.995f && !v->mode ? 0 : env_coef(expmap(5, 8000, p[SM_DEC]));
-    v->lpc = p[SM_CUT] > 0.995f ? 1.0f : 1.0f - expf(-2 * PI * expmap(60, 20000, p[SM_CUT]) / FD_SR);
+    v->sus = p[SM_SUS], v->cs = env_coef(expmap(5, 8000, p[SM_DEC])), v->cr = env_coef(expmap(5, 8000, p[SM_REL]));
+    {                                                   /* the loop, in CLASSIC only: a sound that plays out has no use for one */
+        const int span = v->end - v->start, ls = v->start + (int)(p[SM_LSTART] * (float)span), le = v->start + (int)(p[SM_LEND] * (float)span);
+        if (v->mode && p[SM_LOOP] > 0.5f && le - ls >= 16) {
+            const int fade = (int)(sm->rate * 0.008f);
+            v->loop = 1, v->ls = ls, v->le = le > v->end - 1 ? v->end - 1 : le;
+            v->xf = (v->le - v->ls) / 4 < fade ? (v->le - v->ls) / 4 : fade;
+            v->xa = v->ls - v->xf >= 0, v->xb = v->le + v->xf + 1 < sm->n;
+            if (!v->xa && !v->xb)
+                v->xf = 0;
+        }
+    }
+    {                                                   /* the filter: none; a low-pass that does not ring, as two plain stages; or one that can */
+        const int kind = (int)(p[SM_FILT] + 0.5f);
+        v->lpc = 1.0f;
+        if (kind == 1 && p[SM_RES] < 0.005f)
+            v->lpc = p[SM_CUT] > 0.995f ? 1.0f : 1.0f - expf(-2 * PI * expmap(60, 20000, p[SM_CUT]) / FD_SR);
+        else if (kind >= 1 && kind <= 3) {
+            const float hz = expmap(60, 20000, p[SM_CUT]);
+            v->ftype = kind, v->fg = tanf(PI * (hz > 0.45f * FD_SR ? 0.45f * FD_SR : hz) / FD_SR), v->fk = 2.0f - 1.9f * p[SM_RES];
+        }
+    }
     v->vel = ((float)vel / 127.0f) * ((float)vel / 127.0f) * p[SM_LEVEL] * p[SM_LEVEL] * 0.9f;
     v->gl = cosf(p[SM_PAN] * PI * 0.5f) * 1.414f, v->gr = sinf(p[SM_PAN] * PI * 0.5f) * 1.414f;
 }
@@ -1362,14 +1414,22 @@ const float *d_sample_data(int t, int slot) { return SAM[t & (FD_NT - 1)][slot &
 double d_sample_secs(int t, int slot) { const sample_t *s = &SAM[t][slot & (FD_NPAD - 1)]; return s->d && s->rate > 0 ? (double)s->n / (double)s->rate : 0; }
 int d_sample_rate(int t, int slot) { return SAM[t & (FD_NT - 1)][slot & (FD_NPAD - 1)].rate; }
 
-float d_sample_peak(int t, int slot, int i, int n)
+float d_sample_peak(int t, int slot, int i, int n) { return d_sample_peak_in(t, slot, i, n, 0, 1); }
+/* .. or of the stretch of it between two places, 0..1: for a picture that looks at a part of the sound closely */
+float d_sample_peak_in(int t, int slot, int i, int n, float from, float to)
 {
     const sample_t *s = &SAM[t][slot];
     float pk = 0;
-    int a, b, k, stp;
+    int a, b, k, stp, f0, f1;
     if (!s->d || n < 1)
         return 0;
-    a = (int)((int64_t)s->n * i / n), b = (int)((int64_t)s->n * (i + 1) / n);
+    from = from < 0 ? 0 : from > 1 ? 1 : from, to = to < from ? from : to > 1 ? 1 : to;
+    f0 = (int)(from * (float)s->n), f1 = (int)(to * (float)s->n);
+    if (f1 - f0 < n)                                    /* closer than a frame a column: as close as that, and no closer */
+        f1 = f0 + n > s->n ? s->n : f0 + n, f0 = f1 - n < 0 ? 0 : f1 - n;
+    a = f0 + (int)((int64_t)(f1 - f0) * i / n), b = f0 + (int)((int64_t)(f1 - f0) * (i + 1) / n);
+    if (b > s->n)
+        b = s->n;
     stp = (b - a) / 64 + 1;
     for (k = a; k < b; k += stp)
         if (fabsf(s->d[k]) > pk)

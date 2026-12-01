@@ -48,7 +48,7 @@ enum { PIC_BAR, PIC_CUTOFF, PIC_RES, PIC_ENVAMT, PIC_KEYTRK, PIC_FA, PIC_FD, PIC
        PIC_MODE, PIC_REV, PIC_LAYOUT, PIC_KEY, PIC_SCALE, PIC_MICRO, PIC_RATCH, PIC_CHANCE, PIC_COND, PIC_FUNC,
        PIC_AMOUNT, PIC_LENGTH, PIC_SLIDE, PIC_SPEED, PIC_FEEL, PIC_LOOPLEN, PIC_DIR, PIC_MIXLEVEL, PIC_SEND1,
        PIC_SEND2, PIC_SEND3, PIC_BITS, PIC_REDUX, PIC_DRIVE, PIC_HOLES, PIC_REPEAT, PIC_ENTER, PIC_CHOKE,
-       PIC_RT_OUT, PIC_RT_NOTES, PIC_RT_MOUT, PIC_RT_MIN, PIC_RT_IN, PIC_KITLAY, PIC_N };
+       PIC_RT_OUT, PIC_RT_NOTES, PIC_RT_MOUT, PIC_RT_MIN, PIC_RT_IN, PIC_KITLAY, PIC_LOOPON, PIC_LOOPA, PIC_LOOPB, PIC_FTYPE, PIC_N };
 enum { PF_LOCK = 1 };
 
 typedef struct {
@@ -85,8 +85,13 @@ enum { DV_INS1 = DV_N, DV_INS2, DV_DELAY, DV_REVERB, DV_CHORUS, DV_MASTER, DV_IN
 enum { SY_WAVE1, SY_WAVE2, SY_OCT2, SY_DETUNE, SY_MIX, SY_SUB, SY_NOISE, SY_GLIDE, SY_CUT, SY_RES, SY_ENV, SY_KEY,
        SY_FA, SY_FD, SY_FS, SY_FR, SY_AA, SY_AD, SY_AS, SY_AR, SY_VEL, SY_LEVEL, SY_LRATE, SY_LWAVE, SY_LPITCH,
        SY_LCUT, SY_PW, SY_NP };
-/* the temporary sampler's, a set for each of its 16 pads */
-enum { SM_START, SM_LEN, SM_TUNE, SM_ATT, SM_DEC, SM_CUT, SM_PAN, SM_LEVEL, SM_MODE, SM_REV, SM_NP };
+/* The sampler's, a set for each of a kit's pads (docs/M0-AUDIT.md 69). Where it starts and where it ends are each a
+ * place in the sound, 0..1; the loop's two ends are places between those two. Its mode: 0 plays the sound out
+ * (1-SHOT), 1 sounds while the note is held (CLASSIC), with a sustain and a release and, switched on, the loop.
+ * SM_FILT: 0 no filter, then low-pass, high-pass, band-pass. (Until version 2 the second value was a length.) */
+enum { SM_START, SM_END, SM_TUNE, SM_ATT, SM_DEC, SM_CUT, SM_PAN, SM_LEVEL, SM_MODE, SM_REV, SM_SUS, SM_REL, SM_LOOP, SM_LSTART, SM_LEND,
+       SM_FILT, SM_RES, SM_NP };
+void m_sampler_old(float *p);                           /* model.c: a sampler's values as version 1 wrote them, made what they mean now */
 enum { PD_LAYOUT, PD_ROOT, PD_SCALE, PD_OCT, PD_NP };
 enum { TG_MICRO, TG_RATCH, TG_CHANCE, TG_COND, TG_FUNC, TG_AMOUNT, TG_LENGTH, TG_SLIDE, CL_SPEED, CL_FEEL, CL_LEN,
        CL_DIR, SQ_NP };
@@ -465,6 +470,7 @@ int d_sample_frames(int t, int slot);
 const float *d_sample_data(int t, int slot);            /* its frames, one channel: for a page that keeps a copy of what was recorded */
 double d_sample_secs(int t, int slot);                 /* how long it lasts at its own speed */
 float d_sample_peak(int t, int slot, int i, int n);     /* its waveform in n columns */
+float d_sample_peak_in(int t, int slot, int i, int n, float from, float to);    /* .. of the stretch between two places in it, 0..1 */
 uint32_t d_missing(int t);                                   /* a bit a place: the sound the project names there could not be found, and a starter sound stands in */
 void d_sample_missing(int t, int slot, int on);
 #define FD_NBUILTIN 17

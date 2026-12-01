@@ -4361,3 +4361,86 @@ fader with a slit cap: that pair is what was built.
 - FM's and PLUCK's pages, an audio track's, a sampler track's, the returns' and the master's: drawn by the
   same code, not looked at.
 - The mark in the corner over the new page.
+
+## 69. The sampler: its ends, its modes, its loop, its filter (1 December 2026)
+
+The owner: "I'd like to improve the drum sampler, it should have similarities and inspiration to Ableton Live's
+drum sampler with different modes like Classic and 1-shot, an optional filter. I would also like to be able to
+individually adjust the start and end position, not start and length like ableton. I would then like to also
+have a loop feature you can turn on which then lets you adjust the start loop and end loop positions. Those
+should be a percentage between the main start and end. Also within the browser you should be able to click
+inside waveform and drag up/down to zoom in/out and drag left/right to pan. And you should also be able to
+click and drag the start and end points as well as the loop points. The sampler should also have a feature to
+be able to reverse the sample."
+
+The sampler is one device in three places: a kit's pad, a sampler track, and the Move's pages of either. All
+three have what follows.
+
+**What was built**
+
+- **A start and an end, each a place in the sound** (`SM_START`, `SM_END`): the second value was a length.
+- **Two modes.** `1-SHOT` plays the sound out whatever the hand does, with its attack and its decay, as it
+  did. `CLASSIC` sounds while the note is held: attack, decay to a **sustain**, and a **release** when let go.
+- **A loop**, for CLASSIC: switched on, the sound goes round between the loop's two ends for as long as it
+  sounds. **Each end is a place between the start and the end**, so moving the start or the end takes the loop
+  with it. The seam is faded over eight milliseconds (a quarter of the loop if that is less) into the sound on
+  the other side of it, so a loop that does not meet makes no click. 1-SHOT has no loop: it would never end.
+- **A filter that is not there until a kind is chosen**: off, low-pass, high-pass or band-pass, with a
+  frequency and a resonance (a state variable filter). A low-pass with no resonance is the two plain stages
+  the sampler always had.
+- **Backwards** was there (REVERSE) and stays; a loop goes round the other way, its seam faded the same.
+- **The page's panel** (`drawSampler`): the sound's outline with the part that plays lit. **Dragged up it is
+  drawn closer, down further off; dragged sideways it moves along the sound**; a double click shows the whole
+  again; a bar under it shows where the stretch shown lies. The start and the end are each dragged where they
+  stand, and so are the loop's two ends, which stand over the outline with a bar between them. Under it: the
+  mode, the direction, LOOP, the filter's kind, and nine knobs. What to do with it is in the Info box.
+- **An outline drawn close needs more of the sound than 128 columns of the whole.** A page tells its engine
+  the stretch it is looking at (with the track and clip it looks at, in the same message, two numbers that were
+  spare), and the outline sent is of that stretch: in the page's own engine, and across the socket to a host.
+- **On the Move**, three pages where there were two: MAIN (start, end, tune, attack, decay, frequency, pan,
+  level: the knobs where they were), PLAY (mode, backwards, loop, its start, its end), SHAPE (attack, decay,
+  sustain, release, the filter's kind, frequency, resonance). The new device page (section 68) draws them: the
+  sound with the loop's ends over it, the envelope, the filter. Four pictograms for the new values.
+
+**A sampler written before this sounds as it did** (`m_sampler_old`, on reading a device whose file says
+version 1; the sampler's types say 2 now). Its length becomes an end; its filter is on if its frequency was
+turned down; its second mode (GATE, at full while held, falling by its decay when let go) is CLASSIC with a
+full sustain and that release. This holds for projects, kits and presets, the page's kept ones too. The
+recorded sound of the seven scenes is unchanged.
+
+**The Move's own kits** (section 64) carry more for it: a pad that sounds only while held is CLASSIC with its
+release; a high-pass filter and a filter's resonance are carried.
+
+**Tradeoffs**
+
+- **The filter's frequency does nothing until a kind is chosen**, on the page and on the Move's MAIN page
+  alike. That is what "optional" was taken to mean; a knob that seems dead is its cost.
+- **A step's lock on the old length** is read as a lock on the end. With a start of nothing they are the same;
+  with a start further in, that step plays a little longer than it did.
+- **The loop is for CLASSIC only.** Switched on in 1-SHOT it waits, and the page says so.
+- **The Move's kit pad page moved**: it is the fourth of four on a sampler pad (the third of three on a drum
+  synth, where it was), and stays shown when the pad chosen holds the other kind.
+- **One outline window an engine**, in the page's own; a host keeps one a page.
+- Zooming is by the page asking again: the outline lags the hand by a thirtieth of a second or so.
+- A kit pad's device had room for sixteen values; the sampler has seventeen and the routing four. It has room
+  for twenty-eight now (it would have written past its end).
+
+**Checked**
+
+- `make smp-test` (new, 16 checks, sound measured in memory): both modes, the sustain, the start and end, an
+  end before the start, the loop held three times the sound's length with the largest step at its seam no
+  larger than the wave's own, the loop's ends measured between start and end, no loop in 1-SHOT, backwards with
+  and without a loop, the three filters each against a low, a middle and a high tone, resonance, no filtering
+  with none chosen, a kit written now read back, and one written as version 1 read as it sounded.
+- `make check`: 429, none failing; the recorded sound unchanged. In it: the Move's three pages walked
+  (`tests/sampler.txt`), the outline of a stretch asked of a host and the whole again (`make host-test`).
+- In a browser at no volume: CLASSIC, LOOP and the low-pass chosen; the start, the end and both of the loop's
+  ends dragged; the outline dragged up (drawn close, in more detail) and sideways. Pictures of the Move's pages
+  looked at (`docs/img/m6-sampler-pages.png`).
+
+**Not checked**
+
+- **By ear, anything**: how the loop's seam, the filters and the release sound; whether the Move's kits sound
+  nearer to the Move's with what is now carried.
+- On the Move. A sampler track (the same code as a pad's). A page that controls the Move, by hand.
+- The cost of the ringing filter on the Move with many pads sounding (a few multiplications a frame a voice).

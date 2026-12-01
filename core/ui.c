@@ -913,7 +913,7 @@ static int dv_block(const fd_dev *d, int picto)
         return dv_par(d, PIC_LRATE) && (dv_par(d, PIC_LPITCH) || dv_par(d, PIC_LCUT)) ? BL_LFO : BL_NONE;
     case PIC_MIXLEVEL: case PIC_SEND1: case PIC_SEND2: case PIC_PAN:
         return dv_par(d, PIC_MIXLEVEL) ? BL_MIX : BL_NONE;
-    case PIC_START: case PIC_SLEN:
+    case PIC_START: case PIC_SLEN: case PIC_LOOPA: case PIC_LOOPB:
         return dv_par(d, PIC_START) ? BL_SAMPLE : BL_NONE;
     default:
         return BL_NONE;
@@ -1094,13 +1094,19 @@ static void sc_mix(gfx *s, int x, int y, int w, int h, const fd_target *g)
                 g_shade(s, fx + i, base - j - 1, e * 0.75f);
         }
 }
-/* the sample: its wave whole, solid where it is played from its start for its length, dotted where it is not */
+/* the sample: its wave whole, solid where it is played from its start to its end, dotted where it is not; and, where
+ * it loops, the loop's two ends as brackets under a line */
 static void sc_sample(gfx *s, int x, int y, int w, int h, const fd_target *g)
 {
     const int t = g->track, slot = P.t[t].type == TY_KIT ? P.t[t].pad_sel & (FD_NPAD - 1) : 0, mid = y + h / 2;
-    const float st = dv_val(g, PIC_START, 0), ln = dv_val(g, PIC_SLEN, 1);
-    const int a = (int)(st * (float)(w - 2)), b = a + (int)(ln * (float)(w - 1 - a));
+    const float st = dv_val(g, PIC_START, 0), en = dv_val(g, PIC_SLEN, 1);
+    const int a = (int)(st * (float)(w - 2)), b = (int)(en * (float)(w - 1)) > a + 1 ? (int)(en * (float)(w - 1)) : a + 1;
     int i;
+    if (dv_par(g->d, PIC_LOOPON) && dv_raw(g, PIC_LOOPON, 0) > 0.5f && dv_raw(g, PIC_MODE, 0) > 0.5f) {
+        const int la = a + (int)(dv_set(g, PIC_LOOPA, 0) * (float)(b - a)), lb = a + (int)(dv_set(g, PIC_LOOPB, 1) * (float)(b - a));
+        g_hl(s, x + la, y, lb - la + 1, 1);
+        g_vl(s, x + la, y, 4, 1), g_vl(s, x + lb, y, 4, 1);
+    }
     for (i = 0; i < w; i++) {
         const int pk = (int)(d_sample_peak(t, slot, i, w) * (float)(h / 2 - 2));
         if (i >= a && i <= b) g_vl(s, x + i, mid - pk, pk * 2 + 1, 1);

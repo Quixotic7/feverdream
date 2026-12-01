@@ -329,6 +329,35 @@ void fd_icon(gfx *s, int kind, int x, int y, int w, int h, float v, float raw, f
         }
         break;
     }
+    case PIC_LOOPON: {                                  /* a loop: round and back in; solid when it is on */
+        const int cx = x + w / 2, bw = w > 22 ? 20 : w - 2, bx = cx - bw / 2;
+        g_rect(s, bx, y + 2, bw, h - 4, 1);
+        g_fill(s, bx + bw / 2 - 2, y + 1, 5, 3, 0);
+        arrow(s, bx + bw / 2 - 3, y + 2, bx + bw / 2 + 3, 2);
+        if (ri)
+            g_fill(s, bx + 3, y + 5, bw - 6, h - 10, 1);
+        break;
+    }
+    case PIC_LOOPA: case PIC_LOOPB: {                   /* a sample, and one end of its loop: a bracket that opens towards the loop */
+        const int at = x + 1 + (int)(v * (float)(w - 3));
+        sample_shape(s, x, y, w, h);
+        g_fill(s, at - 1, y, 3, h, 0);
+        g_vl(s, at, y, h, 1);
+        g_hl(s, kind == PIC_LOOPA ? at : at - 3, y, 4, 1);
+        g_hl(s, kind == PIC_LOOPA ? at : at - 3, y + h - 1, 4, 1);
+        break;
+    }
+    case PIC_FTYPE:                                     /* the filter's kind: nothing let through differently, the lows, the highs, a band */
+        if (ri == 0) g_hl(s, x + 1, m, w - 2, 1), g_dots(s, x + 1, m + 3, w - 2, 3);
+        else if (ri == 1) lp(s, x, y, w, h, 0.55f, 0.2f, 1);
+        else if (ri == 2) {
+            g_line(s, x + 1, y + h - 2, x + w / 2 - 2, y + 3, 1), g_line(s, x + 1, y + h - 3, x + w / 2 - 2, y + 2, 1);
+            g_fill(s, x + w / 2 - 2, y + 2, w / 2, 2, 1);
+        } else {
+            g_line(s, x + 1, y + h - 2, x + w / 2, y + 2, 1), g_line(s, x + w / 2, y + 2, x + w - 2, y + h - 2, 1);
+            g_line(s, x + 2, y + h - 2, x + w / 2, y + 3, 1), g_line(s, x + w / 2, y + 3, x + w - 3, y + h - 2, 1);
+        }
+        break;
     case PIC_TUNE: {                                    /* a ruler of semitones, the middle tall, the pitch marked */
         const int px = x + (int)(v * (float)(w - 5));
         for (i = 0; i < w; i += 2)
