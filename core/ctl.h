@@ -93,6 +93,13 @@ typedef struct {
     uint32_t rec_pad_t, howl_until;     /* when that pad went down; until when a second press lets the input be heard beside the speaker */
     char browse[NBROWSE][160];
     int nbrowse;
+    /* the sound browser (docs/M0-AUDIT.md 62). Where it is: place -1 the top, 0 the starter sounds, 1 the person's own
+     * samples, 2 the Move's library, and rel the folder inside that; what kind each row is (BR_*); the pad or sampler
+     * it loads onto (slot -1: an audio track, loaded only by a press) and what that held when the browser opened;
+     * the row whose sound the pad holds now; and the times things are due: land, the wheel came to rest on a sound;
+     * strike, the sound is to be heard once (the clock stopped); off, that note ends; moved, the list last moved */
+    struct { int place, t, slot, changed, loaded, dir; char rel[400], was[160]; uint8_t kind[NBROWSE]; int8_t root[3];
+             uint32_t land, strike, off, moved; int note_t, note_p, struck; } br;
     uint32_t tap[4];
     int ntap;
 } fd_ctl;
@@ -123,6 +130,7 @@ int c_tool_has_amount(int tool);
 void c_tool_text(int tool, char *out, int cap); /* the tool and its amount, for the belt's name line: at most ten characters */
 const fd_page *c_page(int *count);              /* the device page the encoders show, or 0 */
 int c_pad_pitch(int t, int pad);                /* -1: a dead pad */
+int c_browse_kind(int row);                     /* a row of the sound browser: 0 Back, 1 a folder, 2 a sound; -1 none */
 int c_step_on(int t, const fd_clip *c, int s);
 fd_clip *c_clip(void);
 float c_target_get(const fd_target *g);

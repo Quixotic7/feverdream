@@ -29,7 +29,7 @@ sim:
 test: sim
 	@mkdir -p build/shots
 	@fail=0; for t in tests/*.txt; do echo "== $$t"; case $$t in *keep2*|*projects2*) ;; *) rm -rf build/data;; esac; \
-	    FD_DATA=build/data build/sim/fd-sim $$t build/shots || fail=1; done; exit $$fail
+	    FD_DATA=build/data FD_SAMPLES=tests/lib/mine FD_CORELIB=tests/lib/core build/sim/fd-sim $$t build/shots || fail=1; done; exit $$fail
 
 # the Move: the cross compiler from Schwung's own build image (debian bookworm, gcc-aarch64-linux-gnu), linked static
 DOCKER_IMAGE ?= feverdream-move-build

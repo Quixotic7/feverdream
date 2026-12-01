@@ -3896,3 +3896,70 @@ sound (an output device changed, say) stops the player without the page being to
 under the listening page: the page was listening again by itself within seconds (49 a second, run dry once).
 **Not checked: the fault the owner saw, which I could not make happen; the waking of a paused browser's
 sound; on the Move.** If it happens again, the tip of the LISTEN button says which link it was.
+
+## 62. The Move's own sound browser, after RemoteFM1's (1 December 2026)
+
+The owner: "When browsing on the Move, I implemented a very nice sound browsing feature in RemoteFM1 which we
+should reuse. Browsing on the move should also follow a rule of only playing an audio preview when playback is
+stopped." What was there was one flat list: the seventeen starter sounds, then every WAV found under two
+folders, by path; a press loaded one.
+
+**What RemoteFM1's is** (its KIT-SPEC, read 1 December): places at the top; a folder walked a row at a time
+with Back as its first row; three rows on the screen, the chosen one fixed in the middle with a picture at its
+left and no row inverted; a turn slides the rows under the picture; a long chosen name runs along; a sound is
+put on the pad as the wheel rests on it; a press keeps it and leaves; a pad pressed while browsing makes the
+browser that pad's.
+
+**What was built** (`core/ctl.c`, the `br_` functions; `draw_browse`, `core/ui.c`)
+
+- **Places**: STARTER (the engine's own seventeen), USER LIB (the User Library's Samples) and MOVE LIB (the
+  Move's factory sounds), the last two where the host has them; spoken by their whole names. Folders and
+  sounds are read a folder at a time (`so_lib_dir`): folders first, then WAV and AIFF files, each A to Z.
+- **It opens on the sound the pad holds**: its place, its folder, its row.
+- **The screen**: three rows, the chosen one in the middle; at its left Back's triangle, a folder's triangle,
+  or a sound's own small wave once the pad holds it. Rows not chosen show nine letters. The chosen name, if
+  longer, stands a second, runs along at 25 dots a second, stands a second, and starts again. A turn slides
+  the rows a place in a tenth of a second.
+- **A sound is the pad's 120 ms after the wheel rests on it** (or when a folder is entered and it rests on
+  the first). So it is heard as the pad is heard: played by the sequencer while the clock runs.
+- **A preview only while playback is stopped**: then, and only then, the browser strikes the pad once when
+  the sound has been put on it. While the clock runs it strikes nothing.
+- **A press** on a sound keeps it and leaves (and loads it there and then if the wheel had not yet rested);
+  on a folder goes in; on Back goes up.
+- **The Back button** goes up a folder, then to the places, then leaves, **and gives the pad back what it
+  held** when the browser was opened.
+- **A pad of the kit pressed while browsing** plays, and the browser becomes that pad's, on its sound; what
+  the first pad took, it keeps.
+- A sampler track is browsed the same way. An audio track's clip takes a sound only at a press, as before.
+- Every row is spoken as it is landed on: a sound by name, a folder as a folder, Back as Back.
+
+**Where it leaves RemoteFM1's, and why**
+
+- **Back, from the top, gives the pad its sound back.** RemoteFM1 keeps the sound and relies on undo, one step
+  for the whole browse. Here a pad's sound is no step of undo, so the way out is the way back.
+- **A preview at all.** RemoteFM1 ended with none ("nothing plays by itself"); the owner's rule for Feverdream
+  is one while stopped.
+- **No index of the Move's library**: RemoteFM1 walks all of it once on a thread of its own. Here a folder is
+  read when it is entered, on the control thread; the fullest on the owner's Move holds 192 rows.
+
+**Tradeoffs taken**
+
+- **A sound landed on is loaded**, so resting on a row changes the project (it is saved pointing at that
+  file) until Back gives the first one back. A long file is read whole (a minute at most) on the control
+  thread, which draws the screen: the screen waits that long.
+- **A folder shows 399 rows at the most**; a path of 160 letters or more is refused in words.
+- **A pad that holds a drum synth has no sound browser**, as before: its list is its own.
+
+**Checked on the desk**
+
+- `tests/browse.txt`, 33 expectations in the simulator, against two small libraries in `tests/lib` (WAV and
+  AIFF): the browser opens on the pad's sound; a turn lands, and 120 ms later the pad holds the sound and it
+  was struck once; Back twice gives the pad its first sound back; the places, a folder in a folder, an AIFF
+  read; a press keeps; opened again it stands on that sound in its folder; a press before the wheel has
+  rested; with the clock running a sound landed on is the pad's and nothing is struck; another pad pressed
+  takes the browser; a long name. `tests/edits.txt` and `tests/sampling.txt`, which used the old list, pass
+  as they are.
+- Its six screens looked at (docs/img/m6-browse.png).
+- `make check`: 402 ok, the recordings unchanged. The Move's package builds.
+- **Not checked: on the Move, with its real libraries and the owner's hands; a preview by ear; the slide and
+  the running name seen moving; a long file's wait.**

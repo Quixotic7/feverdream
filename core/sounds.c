@@ -327,3 +327,50 @@ char *so_lib_list(int place, const char *rel)
     lib_json(&o, &n, &cap, "}", 0);
     return o;
 }
+
+/* .. and for a host's own controls (docs/M0-AUDIT.md 62): a folder of a place as rows, its folders first and then its
+ * sound files, each A to Z. kind: 1 a folder, 2 a sound. How many rows there are, at most max */
+static int dir_cmp(const void *a, const void *b) { return strcasecmp((const char *)a, (const char *)b); }
+int so_lib_dir(int place, const char *rel, char names[][160], uint8_t *kind, int max)
+{
+    char dir[1300];
+    struct dirent *e;
+    int n = 0, nd, i;
+    DIR *d;
+    if (max < 1 || !so_lib_path(place, rel, dir, (int)sizeof dir))
+        return 0;
+    for (i = 0; i < 2; i++) {                           /* the folders, then the sounds */
+        const int from = n;
+        if (!(d = opendir(dir)))
+            return n;
+        while ((e = readdir(d)) && n < max) {
+            char p[1600];
+            struct stat st;
+            if (e->d_name[0] == '.' || strlen(e->d_name) >= 160)
+                continue;
+            snprintf(p, sizeof p, "%s/%s", dir, e->d_name);
+            if (stat(p, &st) != 0 || (i == 0 ? !S_ISDIR(st.st_mode) : !(S_ISREG(st.st_mode) && so_lib_sound(e->d_name))))
+                continue;
+            snprintf(names[n], 160, "%s", e->d_name), kind[n++] = (uint8_t)(i + 1);
+        }
+        closedir(d);
+        qsort(names[from], (size_t)(n - from), 160, dir_cmp);
+    }
+    (void)nd;
+    return n;
+}
+/* where in a place a file is: 1 with its folder in rel and its own name in name, when path lies inside that place */
+int so_lib_where(int place, const char *path, char *rel, int cap, char *name, int ncap)
+{
+    const char *root = lib_root(place), *in, *cut;
+    size_t rn;
+    if (!root || !path)
+        return 0;
+    rn = strlen(root);
+    if (strncmp(path, root, rn) || path[rn] != '/')
+        return 0;
+    in = path + rn + 1, cut = strrchr(in, '/');
+    snprintf(rel, (size_t)cap, "%.*s", cut ? (int)(cut - in) : 0, in);
+    snprintf(name, (size_t)ncap, "%s", cut ? cut + 1 : in);
+    return name[0] != 0;
+}

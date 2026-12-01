@@ -1,0 +1,91 @@
+# The sound browser (docs/M0-AUDIT.md 62; after RemoteFM1 for Move's). Places at the top, folders walked one at a
+# time, a sound put on the pad as the wheel rests on it and heard once only while the clock is stopped; a press keeps
+# it, and Back, from the top, gives the pad back what it held. The libraries are the two small ones in tests/lib.
+speech 1
+expect type=2
+expect snd=KICK
+tap 3                   # into the kit's sound
+wait 800
+cc 14 127               # the wheel back to its front item: the sound the chosen pad holds
+wait 800
+tap 3                   # a press: the browser, on the pad's own sound among the starter sounds
+expect ov=3
+said Sounds for the pad
+expect osel=1           # (the row after Back)
+wait 300
+shot a0-browse-open
+cc 14 1                 # a turn: SNARE
+said SNARE
+expect snd=KICK         # not yet: the wheel has only just come to rest
+wait 400
+expect snd=SNARE        # .. now it is the pad's
+expect prev=1           # and it was heard once: the clock is stopped
+shot a1-browse-landed
+tap 51                  # Back: up, to the places
+said Starter sounds
+expect osel=0
+tap 51                  # Back at the top: out, and the pad has what it had
+said LEFT AS IT WAS
+expect ov=0
+wait 200
+expect snd=KICK
+wait 1300
+tap 3                   # again, and up to the places
+tap 51
+cc 14 2                 # the Move's library
+said Move library, the Move's own sounds
+wait 300
+shot a2-browse-places
+tap 3                   # into it: Back, then its folders
+said Drums, folder
+tap 3
+said Kick, folder
+tap 3                   # Kick: it rests on the first sound, which is the pad's in a moment
+said Kick 808
+wait 400
+expect snd=Kick_808     # an AIFF, read
+expect prev=2
+shot a3-browse-kick
+cc 14 1
+said Kick Round
+wait 400
+expect snd=Kick_Round
+expect prev=3
+tap 3                   # a press keeps it and leaves
+said LOADED Kick Round
+expect ov=0
+expect snd=Kick_Round
+wait 1300
+tap 3                   # opened again it stands on that sound, in its folder
+expect ov=3
+said Kick Round
+expect osel=2
+cc 14 127               # up to Kick 808, and a press before the wheel has rested: loaded at the press
+tap 3
+said LOADED Kick 808
+expect snd=Kick_808
+wait 1300
+tap 85                  # the clock runs: a sound landed on is the pad's, and nothing is struck for it
+tap 3
+cc 14 1
+wait 400
+expect snd=Kick_Round
+expect prev=3           # (as it was: Kick 808 was kept by a press before it was struck, and the clock runs now)
+tap 85
+pad 2 100               # another pad of the kit pressed: the browser is that pad's, on its sound
+pad 2 0
+said SNARE
+expect pad=2
+expect osel=2
+tap 51                  # the places; then a long name, which runs along when it is the chosen one
+cc 14 2
+tap 3                   # the Move's library
+cc 14 1                 # Loops
+tap 3
+said Guitar Electric Chords Underwater 135 bpm
+wait 300
+shot a4-browse-long
+wait 2500
+shot a5-browse-long-run
+tap 50                  # Session Mode leaves the browser, keeping what the pad took
+expect ov=0

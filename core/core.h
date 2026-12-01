@@ -671,6 +671,8 @@ void fd_listen_stats(uint32_t *tapped, uint32_t *dropped, int *on, int *mute);
 int so_lib_sound(const char *name);
 int so_lib_path(int place, const char *rel, char *out, int cap);
 char *so_lib_list(int place, const char *rel);
+int so_lib_dir(int place, const char *rel, char names[][160], uint8_t *kind, int max);
+int so_lib_where(int place, const char *path, char *rel, int cap, char *name, int ncap);
 char *st_preset_text(const fd_project *p, int t, int place, int pad, const char *name, size_t *n);   /* one device as a preset's text, from malloc; place under 0: the instrument */
 char *st_kit_text(const fd_project *p, int t, const char *name, size_t *n);
 /* the person's own presets and kits on this host's disk (core/store.c): sub is a folder under the data folder */

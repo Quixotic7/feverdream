@@ -1,6 +1,7 @@
 /* The screen (docs/DESIGN.md 3.1, docs/ARCHITECTURE.md 7): drawn from scratch every frame from the focus record
  * and the model. Pictures at rest, words on touch; one thing, full screen; three sizes of type and no fourth
  * line. Every view here has its words in ui_words: nothing is shown that cannot be said. */
+#include <ctype.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -708,6 +709,65 @@ static void draw_mod(gfx *s, int which)                 /* Copy, Delete, Mute: a
     }
 }
 
+/* The sound browser (docs/M0-AUDIT.md 62), as RemoteFM1 for Move draws its own: three rows, the chosen one fixed in
+ * the middle with a picture at its left (Back a triangle pointing left, a folder one pointing right, a sound its
+ * own small wave once the pad holds it), the rows above and below words only, nothing inverted. A turn slides the
+ * rows a place under the picture in a tenth of a second. A chosen name too long for its nine letters stands a second,
+ * runs along to its end, stands a second, and starts again. */
+static void draw_browse(gfx *s)
+{
+    char b[48], up[48];
+    const uint32_t since = C.now - C.br.moved;
+    const int slide = C.br.dir && since < 100u ? C.br.dir * (int)(20u * (100u - since) * (100u - since) / 10000u) : 0;
+    int i, k2;
+    for (i = -2; i <= 2; i++) {
+        const int k = C.ov_sel + i, y = 24 + i * 20 + slide;
+        int x = 22;
+        if (k < 0 || k >= C.ov_n || y < -14 || y > GH)
+            continue;
+        c_ov_item(k, b, sizeof b);
+        for (k2 = 0; b[k2] && k2 < 47; k2++)
+            up[k2] = (char)toupper((unsigned char)b[k2]);
+        up[k2] = 0;
+        if (i == 0 && !slide) {                         /* the chosen one, at rest: all of its name, in time */
+            const int w = g_textw(up, 2), over = w - (GW - 22);
+            if (over > 0) {
+                const uint32_t run = (uint32_t)over * 40u, t = since % (2000u + run);     /* 25 dots a second */
+                x -= t < 1000u ? 0 : t < 1000u + run ? (int)((t - 1000u) / 40u) : over;
+            }
+            g_text(s, x, y, up, 1, 2);
+        } else {
+            up[9] = 0;
+            g_text(s, x, y, up, 1, 2);
+        }
+    }
+    g_fill(s, 0, 20, 21, 22, 0);                        /* the picture's place, clear of the names that ran under it */
+    {
+        const int kind = c_browse_kind(C.ov_sel), cy = 31;
+        if (kind == 0 || kind == 1) {                   /* Back, or a folder: a filled triangle */
+            for (i = 0; i < 7; i++)
+                g_vl(s, kind == 0 ? 6 + i : 14 - i, cy - i, 2 * i + 1, 1);
+        } else if (kind == 2) {                         /* a sound: its wave when the pad holds it, bars of no sound's until then */
+            const int t = C.br.t, slot = C.br.slot, n = slot >= 0 && C.br.loaded == C.ov_sel ? d_sample_frames(t, slot) : 0;
+            const float *d = n > 1 ? d_sample_data(t, slot) : 0;
+            float pk = 0.02f, col[16];
+            for (i = 0; i < 16; i++) {
+                float m = 0;
+                int a = d ? (int)((long)i * n / 16) : 0, e = d ? (int)((long)(i + 1) * n / 16) : 0, st = e - a > 64 ? (e - a) / 64 : 1, q;
+                for (q = a; d && q < e; q += st)
+                    m = fabsf(d[q]) > m ? fabsf(d[q]) : m;
+                col[i] = d ? m : (float)((i * 5 + 3) % 7) / 9.0f + 0.15f;
+                pk = col[i] > pk ? col[i] : pk;
+            }
+            for (i = 0; i < 16; i++) {
+                const int h = 1 + (int)(col[i] / pk * 8.0f);
+                if (d) g_vl(s, 2 + i, cy - h, 2 * h, 1);
+                else if (i % 2 == 0) g_vl(s, 2 + i, cy - h / 2, h, 1);
+            }
+        }
+    }
+}
+
 static void draw_list(gfx *s)
 {
     char b[48];
@@ -1144,7 +1204,8 @@ void ui_draw(gfx *s, uint32_t now)
         return;
     }
     if (C.ov) {
-        draw_list(s);
+        if (C.ov == OV_BROWSE) draw_browse(s);
+        else draw_list(s);
         return;
     }
     if (C.now < C.tpop_until) {                         /* a track chosen: the popup, for a second */

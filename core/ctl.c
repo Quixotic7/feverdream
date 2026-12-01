@@ -215,6 +215,8 @@ static int code_dev(int t, int code)
 }
 static void track_select(int t);
 static int cmd(int op, int t, int c, int a, int b, int d, float v);
+enum { BR_BACK, BR_DIR, BR_SOUND };                     /* a row of the sound browser (below) */
+static void br_say(void);
 static void sel_sync(void)
 {
     int t, code;
@@ -818,14 +820,11 @@ void c_ov_item(int i, char *out, int cap)
     case OV_SHEET: snprintf(out, (size_t)cap, "%s", SH_NAME[C.sheet[i % 6] % SH_N]); break;
     case OV_LIB: snprintf(out, (size_t)cap, "%s", C.browse[i % NBROWSE]); break;
     case OV_TOOLS: c_tool_text(i, out, cap); break;
-    case OV_BROWSE:
-        if (i < FD_NBUILTIN) snprintf(out, (size_t)cap, "%s", FD_BUILTIN_NAME[i]);
-        else {
-            b = strrchr(C.browse[i - FD_NBUILTIN], '/');
-            snprintf(out, (size_t)cap, "%s", b ? b + 1 : C.browse[i - FD_NBUILTIN]);
-            if (strrchr(out, '.'))
-                *strrchr(out, '.') = 0;
-        }
+    case OV_BROWSE:                                     /* a row: a sound's name is its file's, without the ending */
+        (void)b;
+        snprintf(out, (size_t)cap, "%s", C.browse[i % NBROWSE]);
+        if (C.br.kind[i % NBROWSE] == BR_SOUND && C.br.place > 0 && strrchr(out, '.'))
+            *strrchr(out, '.') = 0;
         break;
     default: out[0] = 0; break;
     }
@@ -849,11 +848,223 @@ static void ov_say(void)
 {
     char b[48];
     c_ov_item(C.ov_sel, b, sizeof b);
-    if (C.ov == OV_PROJ && C.ov_sel < C.nbrowse && !strcmp(C.browse[C.ov_sel % NBROWSE], st_project_name()))
+    if (C.ov == OV_BROWSE)
+        br_say();
+    else if (C.ov == OV_PROJ && C.ov_sel < C.nbrowse && !strcmp(C.browse[C.ov_sel % NBROWSE], st_project_name()))
         say("%s, open", b);                             /* the list does not mark the open one: the voice says which it is */
     else
         say("%s", b);
 }
+
+/* ------------------------------------------------------------------ the sound browser (docs/M0-AUDIT.md 62)
+ * After RemoteFM1 for Move's: places at the top (the starter sounds, the person's own samples, the Move's library),
+ * folders walked one at a time with Back as a folder's first row, three rows on the screen with the chosen one in
+ * the middle. A sound is put on the pad as the wheel rests on it, so it is heard as the pad is: by the sequencer
+ * while the clock runs, and struck once by the browser itself only while the clock is stopped (the owner's rule: a
+ * preview only when playback is stopped). A press keeps it and leaves. The Back button goes up a folder, then to
+ * the top, then leaves and gives the pad back what it held: there is no undo for a pad's sound here, which is how
+ * RemoteFM1 gives it back. */
+static void br_fill(void)
+{
+    char tmp[1300];
+    int n = 0, i;
+    if (C.br.place < 0) {                               /* the top: the places this host has */
+        snprintf(C.browse[n], 160, "STARTER"), C.br.kind[n] = BR_DIR, C.br.root[n++] = 0;      /* (names of nine letters or fewer: a row not chosen shows no more) */
+        if (so_lib_path(0, "", tmp, (int)sizeof tmp))
+            snprintf(C.browse[n], 160, "USER LIB"), C.br.kind[n] = BR_DIR, C.br.root[n++] = 1;
+        if (so_lib_path(1, "", tmp, (int)sizeof tmp))
+            snprintf(C.browse[n], 160, "MOVE LIB"), C.br.kind[n] = BR_DIR, C.br.root[n++] = 2;
+    } else {
+        snprintf(C.browse[n], 160, "BACK"), C.br.kind[n++] = BR_BACK;
+        if (C.br.place == 0)
+            for (i = 0; i < FD_NBUILTIN && n < NBROWSE; i++)
+                snprintf(C.browse[n], 160, "%s", FD_BUILTIN_NAME[i]), C.br.kind[n++] = BR_SOUND;
+        else
+            n += so_lib_dir(C.br.place - 1, C.br.rel, C.browse + n, C.br.kind + n, NBROWSE - n);
+    }
+    C.nbrowse = C.ov_n = n;
+    C.ov_sel = clampi(C.ov_sel, 0, n - 1);
+    C.br.loaded = -1, C.br.land = 0, C.br.moved = C.now, C.br.dir = 0;
+}
+/* what a row's sound is called by the project: a starter sound, or a file's path on this host. 0: none */
+static int br_path(int row, char *out, int cap)
+{
+    char rel[600];
+    if (row < 0 || row >= C.ov_n || C.br.kind[row] != BR_SOUND)
+        return 0;
+    if (C.br.place == 0)
+        return snprintf(out, (size_t)cap, "builtin:%d", row - 1) > 0;
+    snprintf(rel, sizeof rel, "%s%s%s", C.br.rel, C.br.rel[0] ? "/" : "", C.browse[row]);
+    return so_lib_path(C.br.place - 1, rel, out, cap);
+}
+static void br_say(void)
+{
+    char b[48];
+    c_ov_item(C.ov_sel, b, sizeof b);
+    static const char *const PLACE[3] = { "Starter sounds", "User library, your own samples", "Move library, the Move's own sounds" };
+    if (C.br.kind[C.ov_sel] == BR_BACK) say("Back");
+    else if (C.br.place < 0) say("%s", PLACE[C.br.root[C.ov_sel % 3] % 3]);     /* a place: its whole name, which the screen has no room for */
+    else if (C.br.kind[C.ov_sel] == BR_DIR) say("%s, folder", b);
+    else say("%s", b);
+}
+/* the list on the sound a pad holds: its place, its folder and its row. Nowhere to be found: where the browser was */
+static void br_seek(const char *path)
+{
+    char rel[400], name[160];
+    int p, i;
+    if (path && !strncmp(path, "builtin:", 8)) {
+        C.br.place = 0, C.br.rel[0] = 0, C.ov_sel = 1 + clampi(atoi(path + 8), 0, FD_NBUILTIN - 1);
+        br_fill();
+        C.br.loaded = C.ov_sel;
+        return;
+    }
+    for (p = 0; p < 2 && path && path[0]; p++)
+        if (so_lib_where(p, path, rel, (int)sizeof rel, name, (int)sizeof name)) {
+            C.br.place = p + 1;
+            snprintf(C.br.rel, sizeof C.br.rel, "%s", rel);
+            C.ov_sel = 0;
+            br_fill();
+            for (i = 0; i < C.ov_n; i++)
+                if (C.br.kind[i] == BR_SOUND && !strcmp(C.browse[i], name))
+                    C.ov_sel = C.br.loaded = i;
+            return;
+        }
+    C.ov_sel = 0;
+    br_fill();
+    if (C.br.place >= 0 && C.ov_n > 1)                  /* a folder: the row after Back */
+        C.ov_sel = 1;
+}
+static void br_open(void)
+{
+    const fd_track *t = T();
+    C.br.t = C.trk, C.br.slot = t->type == TY_KIT ? t->pad_sel & (FD_NPAD - 1) : t->type == TY_SAMPLER ? 0 : -1;
+    C.br.changed = 0, C.br.strike = 0;
+    snprintf(C.br.was, sizeof C.br.was, "%s", C.br.slot >= 0 ? t->slot[C.br.slot].path : "");
+    br_seek(C.br.slot >= 0 ? C.br.was : 0);
+}
+/* the row's sound onto the pad; heard once, if the clock is stopped */
+static int br_load(int row)
+{
+    char path[1300];
+    if (C.br.slot < 0 || !br_path(row, path, (int)sizeof path))
+        return 0;
+    if (strlen(path) >= sizeof P.t[0].slot[0].path) {
+        toast("PATH", "TOO LONG");
+        say("That file's path is too long for a project to keep");
+        return 0;
+    }
+    if (!cmdq(FC_PAD_FILE, C.br.t, -1, -1, C.br.slot, 0, 0, 0, path, (int)strlen(path))) {
+        refused();
+        return 0;
+    }
+    C.br.loaded = row, C.br.changed = 1;
+    C.br.strike = Q.playing ? 0 : C.now + 60u;          /* (after the control thread's next step has read the file) */
+    return 1;
+}
+static void br_enter(int row)
+{
+    if (C.br.place < 0)
+        C.br.place = C.br.root[row % 3], C.br.rel[0] = 0;
+    else {
+        const size_t n = strlen(C.br.rel);
+        snprintf(C.br.rel + n, sizeof C.br.rel - n, "%s%s", n ? "/" : "", C.browse[row]);
+    }
+    C.ov_sel = 0;
+    br_fill();
+    if (C.ov_n > 1)
+        C.ov_sel = 1;
+    if (C.br.kind[C.ov_sel] == BR_SOUND && C.br.slot >= 0)      /* it rests on a sound: that one is the pad's in a moment, as a turn would make it */
+        C.br.land = C.now;
+    say("%s", C.br.place == 0 ? "Starter sounds" : C.br.rel[0] ? (strrchr(C.br.rel, '/') ? strrchr(C.br.rel, '/') + 1 : C.br.rel) : C.br.place == 1 ? "User library" : "Move library");
+    br_say();
+}
+/* a folder up; from a place's own top, the places. 0: it was at the top already */
+static int br_up(void)
+{
+    char from[160];
+    int i;
+    if (C.br.place < 0)
+        return 0;
+    if (C.br.rel[0]) {
+        char *cut = strrchr(C.br.rel, '/');
+        snprintf(from, sizeof from, "%s", cut ? cut + 1 : C.br.rel);
+        if (cut) *cut = 0;
+        else C.br.rel[0] = 0;
+        C.ov_sel = 0;
+        br_fill();
+        for (i = 0; i < C.ov_n; i++)                    /* on the folder it came out of */
+            if (C.br.kind[i] == BR_DIR && !strcmp(C.browse[i], from))
+                C.ov_sel = i;
+    } else {
+        const int was = C.br.place;
+        C.br.place = -1, C.ov_sel = 0;
+        br_fill();
+        for (i = 0; i < C.ov_n; i++)
+            if (C.br.root[i] == was)
+                C.ov_sel = i;
+    }
+    br_say();
+    return 1;
+}
+/* the Back button: up, and from the top out, the pad given back what it held */
+static void br_back(void)
+{
+    if (br_up())
+        return;
+    C.ov = OV_NONE;
+    if (C.br.changed && C.br.slot >= 0) {
+        if (C.br.was[0])
+            cmdq(FC_PAD_FILE, C.br.t, -1, -1, C.br.slot, 0, 0, 0, C.br.was, (int)strlen(C.br.was));
+        else if (P.t[C.br.t].type == TY_KIT)
+            cmd(FC_PAD_CLEAR, C.br.t, -1, C.br.slot, 0, 0, 0);
+        C.br.changed = 0;
+        msg("LEFT AS", "IT WAS");
+    } else
+        say_view();
+}
+/* the wheel moved the list: where it rests is loaded a moment later */
+static void br_moved(int d)
+{
+    C.br.moved = C.now, C.br.dir = d > 0 ? 1 : -1;
+    C.br.land = C.br.kind[C.ov_sel] == BR_SOUND && C.br.slot >= 0 && C.ov_sel != C.br.loaded ? C.now : 0;
+    C.br.strike = 0;
+}
+/* another pad of the kit pressed while browsing: the browser is that pad's now, and what the first took is kept */
+static void br_target(int slot)
+{
+    if (slot == C.br.slot || C.br.t != C.trk)
+        return;
+    C.br.slot = slot, C.br.changed = 0, C.br.strike = 0;
+    snprintf(C.br.was, sizeof C.br.was, "%s", P.t[C.br.t].slot[slot].path);
+    br_seek(C.br.was);
+}
+static void br_tick(void)
+{
+    if (C.br.off && C.now >= C.br.off) {                /* the note the browser struck ends, whatever has happened since */
+        cmd(FC_PAD, C.br.note_t, -1, C.br.note_p, 0, 0, 0);
+        C.br.off = 0;
+    }
+    if (C.ov != OV_BROWSE) {
+        C.br.land = C.br.strike = 0;
+        return;
+    }
+    if (C.br.land && C.now - C.br.land >= 120u) {
+        C.br.land = 0;
+        br_load(C.ov_sel);
+    }
+    if (C.br.strike && C.now >= C.br.strike) {
+        C.br.strike = 0;
+        if (!Q.playing && C.br.slot >= 0) {             /* heard once: the clock is stopped, so nothing else will play it */
+            if (C.br.off)
+                cmd(FC_PAD, C.br.note_t, -1, C.br.note_p, 0, 0, 0);
+            C.br.note_t = C.br.t, C.br.note_p = P.t[C.br.t].type == TY_KIT ? 36 + C.br.slot : 60;
+            C.br.struck++;
+            cmd(FC_PAD, C.br.note_t, -1, C.br.note_p, 100, 0, 0);
+            C.br.off = C.now + 350u;
+        }
+    }
+}
+int c_browse_kind(int row) { return row >= 0 && row < C.ov_n ? C.br.kind[row] : -1; }
 
 static void ov_open(int ov)
 {
@@ -900,9 +1111,10 @@ static void ov_open(int ov)
         break;
     }
     case OV_BROWSE:
-        C.nbrowse = st_list_samples(C.browse, NBROWSE);
-        C.ov_n = FD_NBUILTIN + C.nbrowse;
-        break;
+        br_open();
+        say("%s", T()->type == TY_KIT ? "Sounds for the pad" : T()->type == TY_AUDIO ? "Sounds for the clip" : "Sounds");
+        br_say();
+        return;
     default: C.ov_n = 0; break;
     }
     say("%s", c_ov_title());
@@ -1113,10 +1325,15 @@ static void ov_press(void)
             msg(a, FD_TYPE_NAME[t->type]);
         }
         return;
-    case OV_BROWSE: {                                   /* the pad names the sound; the host reads it, and says so if it cannot */
-        char path[160], b[20];
-        if (C.ov_sel < FD_NBUILTIN) snprintf(path, sizeof path, "builtin:%d", C.ov_sel);
-        else snprintf(path, sizeof path, "%s", C.browse[C.ov_sel - FD_NBUILTIN]);
+    case OV_BROWSE: {                                   /* Back, a folder, or a sound: kept on the pad, which names it; the host reads it */
+        char path[1300], b[20];
+        if (C.br.kind[C.ov_sel] == BR_BACK) { br_up(); return; }
+        if (C.br.kind[C.ov_sel] == BR_DIR) { br_enter(C.ov_sel); return; }
+        if (!br_path(C.ov_sel, path, (int)sizeof path) || strlen(path) >= sizeof t->slot[0].path) {
+            toast("NOT DONE", "");
+            say("That sound's file could not be named: its path is too long, or it is gone");
+            return;
+        }
         if (t->type == TY_AUDIO) {                      /* into a place of the track's sixteen that no clip plays, as a recording
                                                            goes; then the chosen clip plays it. Undo gives the clip back what it played */
             int used = 0, place = -1, i;
@@ -1142,11 +1359,11 @@ static void ov_press(void)
                 msg("LOADED", b);
             return;
         }
-        if (cmdq(FC_PAD_FILE, C.trk, -1, -1, t->type == TY_KIT ? t->pad_sel & (FD_NPAD - 1) : 0, 0, 0, 0, path, (int)strlen(path))) {
+        if (C.br.loaded == C.ov_sel || br_load(C.ov_sel)) {     /* (it is there already, unless the press came before the wheel had rested) */
             c_ov_item(C.ov_sel, b, sizeof b);
+            C.br.strike = 0;
             msg("LOADED", b);
-        } else
-            refused();
+        }
         C.ov = OV_NONE;
         return;
     }
@@ -2030,6 +2247,8 @@ static void wheel_turn(int d)
         C.ov_sel = clampi(C.ov_sel + d, 0, C.ov_n - 1);
         if (was != C.ov_sel) {
             C.tbelt_off = (float)(22 * (C.ov_sel - was));
+            if (C.ov == OV_BROWSE)
+                br_moved(C.ov_sel - was);
             ov_say();
         }
         return;
@@ -2200,6 +2419,7 @@ static void wheel_press(void)
 static void back_click(void)
 {
     const int t = C.trk;
+    if (C.ov == OV_BROWSE) { br_back(); return; }
     if (C.ov) C.ov = OV_NONE;
     else if (C.sampling) { sampling_leave(); return; }
     else if (C.mixer) C.mixer = 0;
@@ -2307,7 +2527,7 @@ static void pad_down(int pad, int vel)
     const int t = C.trk;
     const fd_track *k = T();
     int pitch, hs[16], nh, i;
-    if (C.ov)
+    if (C.ov && !(C.ov == OV_BROWSE && k->type == TY_KIT && C.mode == MODE_NOTE))      /* (a kit's pads stay pads while its sounds are browsed) */
         return;
     if (C.mode == MODE_SESSION) {
         session_pad(pad, vel);
@@ -2327,6 +2547,8 @@ static void pad_down(int pad, int vel)
                 cmd(FC_PAD_SELECT, t, -1, pitch - 36, 0, 0, 0);
                 if (m_pad_empty(&k->slot[k->pad_sel & (FD_NPAD - 1)])) say("Pad %d, empty", (k->pad_sel & (FD_NPAD - 1)) + 1);
                 else say("%s", c_pad_name(t, k->pad_sel));
+                if (C.ov == OV_BROWSE)
+                    br_target(k->pad_sel & (FD_NPAD - 1));
             }
         } else
             vel = ((pad / 8) * 4 + pad % 8 - 4 + 1) * 8 - 1;    /* the right 16: 16 velocities of the selected pad */
@@ -2713,6 +2935,7 @@ void c_tick(uint32_t now)
     chain_fix();
     sel_sync();
     rec_watch();
+    br_tick();
     if (C.sampling && T()->type != TY_AUDIO)            /* the track chosen now is no audio track, or a page made this one something else */
         sampling_leave();
     for (i = 0; i < 16; i++) {
@@ -2798,15 +3021,23 @@ void c_init(void)
 void c_describe(char *out, int cap)
 {
     const fd_clip *c = c_clip();
+    char snd[40];                                       /* what the chosen pad (or the sampler) holds, by name, as one word */
+    int i;
+    snprintf(snd, sizeof snd, "%s", T()->type == TY_KIT || T()->type == TY_SAMPLER ? c_pad_name(C.trk, T()->type == TY_KIT ? T()->pad_sel : 0) : "-");
+    for (i = 0; snd[i]; i++)
+        if (snd[i] == ' ')
+            snd[i] = '_';
+    if (!snd[0])
+        snprintf(snd, sizeof snd, "-");
     snprintf(out, (size_t)cap,
              "mode=%s trk=%d bank=%d dev=%d in=%d page=%d spage=%d play=%d rec=%d step=%d clip=%d pclip=%d loop=%d "
              "ov=%d mixer=%d trig=%d shift=%d nn=%d nl=%d la=%d len=%d pages=%d speed=%d feel=%d bpm=%.1f voices=%d "
-             "type=%d oct=%d speech=%d fx=%d off=%d pad=%d lay=%d src=%d strip=%d/%d/%d/%d samp=%d rst=%d rfrom=%d ain=%d au=%d ovn=%d eng=%d proj=%s rt=%d/%d/%d/%d/%d toast=%s/%s",
+             "type=%d oct=%d speech=%d fx=%d off=%d pad=%d lay=%d snd=%s osel=%d prev=%d src=%d strip=%d/%d/%d/%d samp=%d rst=%d rfrom=%d ain=%d au=%d ovn=%d eng=%d proj=%s rt=%d/%d/%d/%d/%d toast=%s/%s",
              C.mode == MODE_NOTE ? "note" : "session", C.trk + 1, C.bank, C.dev[C.trk], C.indev[C.trk],
              C.page[C.trk][C.dev[C.trk]], C.spage[C.trk], Q.playing, Q.rec, q_step(C.trk), T()->clip_sel,
              Q.tr[C.trk].clip, c_loop_mode(), C.ov, C.mixer, C.trig_view, c_shift(), c->nn, c->nl, c->la, c->len,
              c->pages, c->speed, c->feel, (double)P.bpm, d_voices(), T()->type, T()->oct, P.speech, m_insert_n(T()), T()->off,
-             (T()->pad_sel & (FD_NPAD - 1)) + 1, T()->layout, T()->slot[T()->pad_sel & (FD_NPAD - 1)].src, (int)lroundf(T()->slot[T()->pad_sel & (FD_NPAD - 1)].strip[PS_CHOKE]),
+             (T()->pad_sel & (FD_NPAD - 1)) + 1, T()->layout, snd, C.ov ? C.ov_sel : -1, C.br.struck, T()->slot[T()->pad_sel & (FD_NPAD - 1)].src, (int)lroundf(T()->slot[T()->pad_sel & (FD_NPAD - 1)].strip[PS_CHOKE]),
              (int)lroundf(T()->slot[T()->pad_sel & (FD_NPAD - 1)].strip[PS_ENTRY]), (int)lroundf(T()->slot[T()->pad_sel & (FD_NPAD - 1)].strip[PS_S1] * 100),
              (int)lroundf(T()->slot[T()->pad_sel & (FD_NPAD - 1)].strip[PS_S2] * 100), C.sampling, rc_get()->state, C.rec_src, T()->ain, c->au, C.ov ? C.ov_n : 0, T()->engine, st_project_name(),
              T()->out_to, T()->ev_to, T()->mo, T()->mi, T()->ain,
