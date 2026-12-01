@@ -460,6 +460,7 @@ async function run() {
       inputWatch();                                     // the input is let go once no track hears it
       padWatch();                                       // a kit's pads struck since the last look, whatever struck them
       newWatch();                                       // a new clip being recorded: a bar more, or its end
+      bakeWatch();
       recWatch();                                       // a recording that began or ended since the last look
       if (pendingKit) {                                 // a kit just loaded: once the engine has said which of its sounds it could not find, the kit's own copies go in
         const k = pendingKit;
@@ -1032,6 +1033,7 @@ function editMenu(x) {
     { label: "SAVE THE KIT", tip: "A kit track's sixteen pads, each pad's routing and the track's effects, kept under a name as yours: in the browser for any project", pick: saveKitAsk },
     { label: "FORGET A PRESET OR KIT", tip: "Delete one of the presets or kits you saved", pick: () => forgetMenu(x) },
     { label: "STEP TOOLS", tip: "Rotate, shift, reverse, invert, thin out, fill in, or spread hits evenly", pick: () => toolMenu(x) },
+    { label: "BAKE TO STEPS", tip: "What " + trackName(sel.t) + "'s sequencer plays of the chosen clip, written out as plain steps over a number of bars", pick: () => setTimeout(() => bakeMenu(x, 22), 0) },
     { label: "KIND OF TRACK", tip: (names[sel.t] || "The chosen track") + " is " + KINDS[tr(sel.t).type][1] + ". Make it another kind: a synth, a sampler, a kit or an audio track", pick: () => setTimeout(() => kindMenu(sel.t, x, 22), 0) },
     { label: "EMPTY THE CLIP", tip: "Take every note out of the chosen clip", pick: () => { send("w_clipop", sel.t, sel.c, 0); say("EMPTIED CLIP " + (sel.c + 1) + " OF " + (names[sel.t] || "")); } },
     { label: "DOUBLE THE CLIP", tip: "The chosen clip's steps again after themselves", pick: () => { send("w_clipop", sel.t, sel.c, 1); say("DOUBLED CLIP " + (sel.c + 1) + " OF " + (names[sel.t] || "")); } }]);
@@ -1053,6 +1055,28 @@ function toolMenu(x) {
     tool("THIN OUT " + row, "About half the notes of " + row + " are taken out", 5, pitch, 50, "THINNED OUT " + row),
     tool("FILL IN " + row, "About half the empty steps get a note of " + row, 5, pitch, 150, "FILLED IN " + row),
     ...[3, 4, 5, 7].map((n) => tool("SPREAD " + n + " " + row, n + " notes of " + row + " spread evenly over the loop, replacing the ones there", 0, pitch, n, "SPREAD " + n + " NOTES OF " + row + " EVENLY"))]);
+}
+// Baking (docs/M0-AUDIT.md 52): what the track's sequencer plays of the chosen clip over a number of bars, written into
+// the clip as plain steps. TUMBLE's polygon, a kit's lanes that drift against each other, a step's chance, its
+// ratchets and conditions, the clip's live functions: all played once, without sound, and kept as notes.
+let baked = null;                                       // { t, c, bars, was, rev, at }: a bake sent, to be told of
+function bakeMenu(x, y) {
+  const t = sel.t, c = sel.c, T = tr(t), sq = SEQ[S.seq[t]] || "STEP";
+  if (T.type === 3) return say(trackName(t) + " IS AN AUDIO TRACK: ITS CLIPS ARE SOUND. THERE ARE NO NOTES TO BAKE.");
+  openMenu(x, y, "BAKE CLIP " + (c + 1) + ": WHAT " + sq + " PLAYS", [1, 2, 4, 8, 16].map((bars) => ({ label: bars + (bars === 1 ? " BAR" : " BARS"),
+    tip: "What " + sq + " plays of clip " + (c + 1) + " over " + bars + (bars === 1 ? " bar" : " bars") + " at this tempo becomes the clip's own notes, " + bars * 16 + " steps long"
+      + (S.seq[t] === 2 ? ". " + trackName(t) + "'s sequencer becomes STEP, which plays them; the polygon is kept, and undo twice takes it all back" : ". Chance, ratchets, conditions and live functions are played into the notes and taken off the clip"),
+    pick: () => { baked = { t, c, bars, was: S.seq[t], rev: model.rev, at: performance.now() }; send("w_bake", t, c, bars); } })));
+}
+function bakeWatch() {                                  // the bake has arrived, or was refused (the engine's own words are said then)
+  const q = baked;
+  if (!q || !model) return;
+  if (model.rev === q.rev) { if (performance.now() - q.at > 3000) baked = null; return; }
+  baked = null;
+  const cl = clipOf(model, q.t, q.c), n = cl.notes.length;
+  if (cl.len !== q.bars * 16) return;
+  say("BAKED " + q.bars + (q.bars === 1 ? " BAR" : " BARS") + " OF " + (SEQ[q.was] || "STEP") + " INTO CLIP " + (q.c + 1) + " OF " + trackName(q.t) + ": " + n + (n === 1 ? " NOTE" : " NOTES") + ", AS PLAIN STEPS."
+    + (q.was === 2 ? " ITS SEQUENCER IS STEP NOW. UNDO TWICE TAKES IT BACK." : ""));
 }
 function viewMenu(x) {
   openMenu(x, 22, "VIEW", [
@@ -2507,7 +2531,8 @@ function drawBar() {
       add("sound", 0, device(x, y, lp.w, h, "sound", "LOOP  " + (sound[1] || "").slice(0, 20), (bx, by) => lp.draw(bx, by, 2, par), { power: power(1, 2),
         tools: (xr, ty) => hbtn(xr - 30, ty, 30, "LOAD", { tip: "Load a sound file into clip " + (sel.c + 1) + ". Or drop one on the page", click: () => picker.click() }) }));
     } else add("seq", 0, device(x, y, ed.w + 8, h, "seq", "SEQ  " + ed.name, (bx, by) => ed.draw(bx, by), { acc: ACC.clip, power: power(0, 1),
-      swap: () => SEQ.map((nm, i) => ({ label: nm, on: st === i, pick: () => { setSeq(t, i); say(name + " IS PLAYED BY " + nm); } })).filter((it, i) => i !== 1 || T.type === 2) }));
+      swap: () => [...SEQ.map((nm, i) => ({ label: nm, on: st === i, pick: () => { setSeq(t, i); say(name + " IS PLAYED BY " + nm); } })).filter((it, i) => i !== 1 || T.type === 2),
+        { label: "BAKE TO STEPS", tip: "What " + SEQ[st] + " plays of the chosen clip, written out as plain steps over a number of bars", pick: () => setTimeout(() => bakeMenu(Math.max(4, mouse.x - 40), mouse.y), 0) }] }));
     if (T.type === 3) ;                               // (its one device is drawn already)
     else if (T.type === 0) {                          // a synth: its presets on the header; its swap lists the other synths
       const e = T.engine, tools = (NPRE[e] || 1) < 2 ? null : (xr, ty) => {       // an instrument with one sound has no presets to step through

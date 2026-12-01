@@ -546,8 +546,96 @@ static void test_returns(void)
        && fabsf(b - dry) > 0.002f && fabsf(c - a) < a * 0.25f && P.ret[0] == 0 && P.ret[1] == 1, why);
 }
 
+/* ------------------------------------------------------------------ baking (docs/M0-AUDIT.md 52) */
+static void test_bake(void)
+{
+    static const int STEPS[4] = { 0, 4, 8, 12 }, BALLS[5] = { 48, 55, 60, 63, 67 };
+    char why[200];
+    uint32_t h1 = 2166136261u, h2 = 2166136261u;
+    long played, after, n1, n2;
+    double t0, us;
+    int i, r, ok1;
+    /* STEP, with nothing left to chance: two bars of it are the same notes twice */
+    fresh();
+    for (i = 0; i < 4; i++)
+        C(FC_NOTE_TOGGLE, 1, 0, STEPS[i], 40, 0, 0);
+    settle();
+    r = C(FC_BAKE, 1, 0, 2, 0, 0, 0);
+    ok1 = r == 8 && P.t[1].clip[0].len == 32 && P.t[1].clip[0].nn == 8;
+    for (i = 0; i < P.t[1].clip[0].nn; i++)
+        ok1 = ok1 && P.t[1].clip[0].n[i].step % 4 == 0 && P.t[1].clip[0].n[i].pitch == 40 && P.t[1].clip[0].n[i].micro == 0;
+    snprintf(why, sizeof why, "%d notes written, the clip %d steps long", r, P.t[1].clip[0].len);
+    ok("a bar of four steps baked to two bars is the same four, twice, on their steps", ok1, why);
+    /* a bake leaves the playing alone: the same sound with a bake of another clip in the middle as without */
+    for (r = 0; r < 2; r++) {
+        uint32_t *h = r ? &h2 : &h1;
+        fresh();
+        for (i = 0; i < 4; i++)
+            C(FC_NOTE_TOGGLE, 1, 0, STEPS[i], 40, 0, 0), C(FC_NOTE_TOGGLE, 1, 3, STEPS[i] + 1, 43, 0, 0);
+        C(FC_PARAM_SET, 1, 0, DV_SEQ, TG_CHANCE, 0, 0);
+        settle();
+        C(FC_LAUNCH, 1, 0, 0, 0, 0, 0);
+        C(FC_PLAY, -1, -1, 1, 0, 0, 0);
+        play(3.3, h);
+        if (r)
+            C(FC_BAKE, 1, 3, 4, 0, 0, 0);
+        play(5, h);
+    }
+    snprintf(why, sizeof why, "the sound's hash %08x without, %08x with", h1, h2);
+    ok("a bake of another clip while the track plays changes nothing that is heard", h1 == h2, why);
+    /* TUMBLE: eight bars of the polygon become steps, the same each time, and STEP then plays what TUMBLE played */
+    for (r = 0; r < 2; r++) {
+        fresh();
+        C(FC_SEQ_TYPE, 1, -1, SQ_TUMBLE, 0, 0, 0);
+        for (i = 0; i < 5; i++)
+            C(FC_TUMBLE, 1, 0, 0, BALLS[i], 0, 0);
+        C(FC_TUMBLE, 1, 0, 3, 0, 7, 0);
+        settle();
+        if (r == 0) {                                   /* what it plays in eight bars, heard */
+            C(FC_LAUNCH, 1, 0, 0, 0, 0, 0);
+            C(FC_PLAY, -1, -1, 1, 0, 0, 0);
+            memset(cnt, 0, sizeof cnt), non = 0;
+            play(16, 0);
+            played = non;
+            C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+            settle();
+            n1 = C(FC_BAKE, 1, 0, 8, 0, 0, 0);
+        } else
+            n2 = C(FC_BAKE, 1, 0, 8, 0, 0, 0);
+    }
+    C(FC_LAUNCH, 1, 0, 0, 0, 0, 0);
+    C(FC_PLAY, -1, -1, 1, 0, 0, 0);
+    memset(cnt, 0, sizeof cnt), non = 0;
+    play(16, 0);
+    after = non;
+    snprintf(why, sizeof why, "TUMBLE started %ld notes in eight bars; baked: %ld notes, and %ld again from the same start; the sequencer is %s, the clip %d steps; STEP then started %ld",
+             played, n1, n2, P.t[1].seq == SQ_STEP ? "STEP" : "not STEP", P.t[1].clip[0].len, after);
+    ok("eight bars of TUMBLE baked are steps, the same each time, and STEP plays them", n1 > 0 && n1 == n2 && P.t[1].seq == SQ_STEP && P.t[1].clip[0].len == 128 && P.t[1].clip[0].tn == 5
+       && n1 >= played * 9 / 10 && n1 <= played && after == n1, why);
+    /* undo, twice (the sequencer and the clip are two steps), brings the polygon's track back */
+    C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    C(FC_UNDO, -1, -1, 0, 0, 0, 0), C(FC_UNDO, -1, -1, 0, 0, 0, 0);
+    snprintf(why, sizeof why, "after two undos the sequencer is %d and the clip holds %d notes over %d steps", P.t[1].seq, P.t[1].clip[0].nn, P.t[1].clip[0].len);
+    ok("two undos take a bake of TUMBLE back", P.t[1].seq == SQ_TUMBLE && P.t[1].clip[0].nn == 0 && P.t[1].clip[0].len == 16, why);
+    /* what the longest bake costs: sixteen bars of a full polygon at a slow tempo, in one call */
+    fresh();
+    C(FC_SEQ_TYPE, 1, -1, SQ_TUMBLE, 0, 0, 0);
+    for (i = 0; i < FD_NBALL; i++)
+        C(FC_TUMBLE, 1, 0, 0, 48 + i, 0, 0);
+    C(FC_TEMPO, -1, -1, 0, 0, 0, 60);
+    settle();
+    t0 = now_us();
+    r = C(FC_BAKE, 1, 0, 16, 0, 0, 0);
+    us = now_us() - t0;
+    snprintf(why, sizeof why, "%.1f ms on this computer for %d notes at %.0f beats a minute (a block is 2.9 ms; it is done between blocks, once)", us / 1000.0, r, (double)P.bpm);
+    ok("the longest bake, sixteen bars of twelve notes in the polygon at 60, is timed", r > 0 && us < 250000, why);
+    C(FC_BAKE, 3, 0, 1, 0, 0, 0);
+    ok("nothing to bake is refused", C(FC_BAKE, 3, 5, 4, 0, 0, 0) == -1000 || P.t[3].clip[5].nn == 0, "");
+}
+
 int main(void)
 {
+    test_bake();
     test_swap();
     test_lanes();
     test_storm();

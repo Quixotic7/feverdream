@@ -26,6 +26,9 @@ static struct { int on, t, c, step; uint8_t pitch; int64_t tick; } R[8];
 static struct { int pos, dir, last; int64_t next; } LN[FD_NT][FD_NLANE];
 static const fd_seqops *OPS[SQ_N];                      /* each kind of sequencer's, from the registry */
 static uint16_t g_emit[FD_NT];                          /* notes each track's sequencer has started in the block being made */
+/* a bake in hand (q_bake): that track's notes are caught here instead of started, and nothing of its sound is touched */
+static struct { int on, t, n, cap; fd_bk *out; } g_bake;
+#define BAKING(t) (g_bake.on && g_bake.t == (t))
 static const fd_seqops *seq_of(int t)
 {
     const fd_seqops *o = OPS[P.t[t].seq % SQ_N];
@@ -142,6 +145,13 @@ static void note_off(int t, int pitch)
  * with room in the queue: past either, the note is dropped whole (it never starts, so it never hangs) and counted. */
 void q_emit(int t, int64_t tick, int clip, int step, int pitch, int vel, int len, int slide)
 {
+    if (BAKING(t)) {
+        if (g_bake.n < g_bake.cap) {
+            fd_bk *e = &g_bake.out[g_bake.n++];
+            e->tick = tick, e->len = len, e->pitch = (uint8_t)pitch, e->vel = (uint8_t)vel;
+        }
+        return;
+    }
     if (P.t[t].off & OFF_SEQ)
         return;
     if (g_emit[t] >= FD_EVCAP || ne >= NEV - 1) {
@@ -468,7 +478,7 @@ static void sched(int t, int ci, const fd_clip *c, int s, int64_t at, int early,
     const int dur = q_step_ticks(c, s), unit = FD_SPEED_TICKS[c->speed & 7] / FD_SUB;
     const int ratch = g->ratch < 1 ? 1 : g->ratch;
     int i, r;
-    if (P.t[t].off & OFF_SEQ)                           /* the track's sequencer is switched off: its clips run on, unheard */
+    if ((P.t[t].off & OFF_SEQ) && !BAKING(t))           /* the track's sequencer is switched off: its clips run on, unheard */
         return;
     for (i = 0; i < c->nn; i++) {
         const fd_note *n = &c->n[i];
@@ -526,7 +536,7 @@ static void lanes_run(int t, int64_t until)
             if (s >= len || s < 0)
                 s = LN[t][l].pos = 0;
             g = &c->t[s];
-            if (!(P.t[t].off & OFF_SEQ) && (g->chance >= 100 || (int)(rnd() % 100u) < g->chance)) {
+            if ((!(P.t[t].off & OFF_SEQ) || BAKING(t)) && (g->chance >= 100 || (int)(rnd() % 100u) < g->chance)) {
                 const int ratch = g->ratch < 1 ? 1 : g->ratch;
                 for (i = 0; i < c->nn; i++) {
                     const fd_note *n = &c->n[i];
@@ -585,7 +595,7 @@ static void do_step(int t)
     plays = X[t].pre_valid ? X[t].pre_plays : passes(t, g);
     if (plays) {
         sched(t, p->clip, c, s, at, 0, !X[t].pre_valid);
-        if (!m_step_notes(c, s, 0) && m_step_locks(c, s))
+        if (!m_step_notes(c, s, 0) && m_step_locks(c, s) && !BAKING(t))
             d_trigless(t, c, s), x_locks(t, c, s);
     }
     if (X[t].skip == s)
@@ -789,6 +799,41 @@ void q_process(float *l, float *r, int frames)
     }
     rc_block_end();
     g_at = 0;                                           /* what a command starts between blocks falls on the next block's first frame */
+}
+
+/* ------------------------------------------------------------------ baking (core.h) */
+int q_bake(int t, int ci, int bars, fd_bk *out, int cap)
+{
+    const fd_play p0 = Q.tr[t];
+    const int64_t tick0 = Q.tick, end = (int64_t)bars * FD_BAR;
+    const uint32_t rng0 = Q.rng;
+    const uint16_t emit0 = g_emit[t];
+    const __typeof__(X[0]) x0 = X[t];
+    __typeof__(LN[0][0]) ln0[FD_NLANE];
+    int64_t tick = 0;
+    double frac = 0;
+    if (t < 0 || t >= FD_NT || ci < 0 || ci >= FD_NC || bars < 1 || P.t[t].type == TY_AUDIO)
+        return 0;
+    memcpy(ln0, LN[t], sizeof ln0);
+    q_tumble_keep(t, 0);
+    g_bake.on = 1, g_bake.t = t, g_bake.n = 0, g_bake.cap = cap, g_bake.out = out;
+    Q.tick = 0;
+    Q.tr[t].clip = (int8_t)ci, Q.tr[t].queued = -1;
+    start_head(t, 0);
+    while (tick < end) {                                /* the clock's own arithmetic (q_process), with nothing made to sound */
+        int64_t t1;
+        frac += (double)CHUNK * (double)P.bpm * (FD_STEP * 4) / 60.0 / FD_SR;
+        t1 = tick + (int64_t)frac;
+        frac -= (double)(int64_t)frac;
+        Q.tick = tick;
+        seq_of(t)->advance(t, t1, CHUNK);
+        tick = t1;
+    }
+    g_bake.on = 0;
+    Q.tr[t] = p0, Q.tick = tick0, Q.rng = rng0, g_emit[t] = emit0, X[t] = x0;
+    memcpy(LN[t], ln0, sizeof ln0);
+    q_tumble_keep(t, 1);
+    return g_bake.n;
 }
 
 /* ------------------------------------------------------------------ the pads */

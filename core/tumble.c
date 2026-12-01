@@ -70,6 +70,7 @@ static void advance(int t, int64_t until, int frames)
     const float inner = cosf(PI / (float)sides);
     /* a note sounds for 40 of the polygon's steps, in the clock's ticks at this tempo */
     const int len = (int)(40.0 * STEP_FRAMES * (double)P.bpm * (FD_STEP * 4) / 60.0 / FD_SR);
+    float wx[8], wy[8];
     int i, j;
     follow(t, c);
     TB[t].acc += frames;
@@ -78,6 +79,10 @@ static void advance(int t, int64_t until, int frames)
         TB[t].a += w * DT;
         if (TB[t].a > 2 * PI) TB[t].a -= 2 * PI;
         else if (TB[t].a < -2 * PI) TB[t].a += 2 * PI;
+        for (i = 0; i < sides; i++) {                   /* the walls' inward normals, once a step: the same for every note */
+            const float m = TB[t].a + ((float)i + 0.5f) * 2 * PI / (float)sides;
+            wx[i] = -cosf(m), wy[i] = -sinf(m);
+        }
         for (j = 0; j < TB[t].n; j++) {
             ball *b = &TB[t].b[j];
             float sp;
@@ -86,7 +91,7 @@ static void advance(int t, int64_t until, int frames)
             if (b->ring > 0) b->ring--;
             if (b->wait > 0) b->wait--;
             for (i = 0; i < sides; i++) {
-                const float m = TB[t].a + ((float)i + 0.5f) * 2 * PI / (float)sides, nx = -cosf(m), ny = -sinf(m);     /* the wall's inward normal */
+                const float nx = wx[i], ny = wy[i];
                 const float d = b->x * nx + b->y * ny + inner;                                                          /* how far inside it */
                 float rv;
                 if (d >= RADIUS)
@@ -112,6 +117,12 @@ static void advance(int t, int64_t until, int frames)
 }
 
 static int step(int t) { (void)t; return -1; }          /* it has no steps: its picture is q_tumble */
+void q_tumble_keep(int t, int put)
+{
+    static __typeof__(TB[0]) kept;
+    if (put) TB[t] = kept;
+    else kept = TB[t];
+}
 
 const fd_seqops Q_TUMBLE = { launch, advance, step };
 

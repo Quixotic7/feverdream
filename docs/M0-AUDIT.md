@@ -3508,3 +3508,48 @@ recorded into one. On the Move it was the same: Play started the chosen clip onl
   to the bar reached, playing on) and on the kit under LANES (3 bars, the panel and the strip on bar 3 of 3).
 - **Not checked: an audio track's slot button with a real input (it calls what the record button calls); on
   the unit; a recording ended by the clock stopping or by another clip; by the owner's hand.**
+
+## 52. Baking: what a sequencer plays, written out as steps (1 December 2026)
+
+The owner asked for a way to bake a generative sequencer out to steps: TUMBLE, say, over eight bars.
+
+**What was built**
+
+- **A command, `BAKE`** (`core/cmd.def`, the last line): what track t's sequencer plays of clip c over 1 to 16
+  bars becomes the clip's own notes. The engine runs the sequencer over the clip with no sound and no clock
+  (`q_bake`, `core/seq.c`): the same code that plays, with the notes it would start caught instead, at the
+  project's tempo. They are written as sixteenth steps with each note's own timing inside its step and its
+  length. Chance, ratchets, conditions, step functions and the clip's live functions are played into the
+  notes and taken off the clip, so nothing is played twice; a kit's lanes follow the clip again. Under TUMBLE
+  the track's sequencer becomes STEP, which plays the result; the polygon is kept in the clip.
+- **The playing is left as it was.** The track's playhead, its lanes, its polygon and the chance's own number
+  are put aside and brought back.
+- **The page**: Edit > Bake to steps, and the same in the sequencer device's swap list: 1, 2, 4, 8 or 16 bars.
+  It says how many notes were written.
+- **TUMBLE costs less**: a wall's direction was worked out for every note on every step of the polygon; it is
+  worked out once a step now, the same numbers. Playing it live is cheaper by the same amount.
+
+**Tradeoffs taken**
+
+- **It is done at once, on the thread that makes the sound.** The sequencers keep their state per track, not
+  per run, so a bake cannot be worked out beside the sound. The longest there is (sixteen bars of a full
+  polygon at 60 beats a minute) took 2.0 ms on this computer, and a block is 2.9 ms. **On the Move it is not
+  measured**, and that longest one may make a few blocks late, once, when the bake is asked for. A bake of
+  STEP or LANES is a few hundredths of that.
+- **Undo is two steps under TUMBLE**: the sequencer and the clip are kept separately.
+- **A clip's locks are left on their steps**, and are right for its first pass only if it was baked from
+  steps of the same speed.
+- **Two notes of one pitch that fall on one step are one note**, and a step holds eight notes.
+- **No way to it on the Move's own controls yet.**
+
+**Checked on the desk** (`make seq-test`, six new checks)
+
+- A bar of four steps baked to two bars is the same four, twice, on their steps.
+- A bake of another clip while the track plays: the sound's hash is the same with it as without.
+- Eight bars of TUMBLE: 89 notes heard, 89 baked, 89 again from the same start; the sequencer is STEP, the
+  clip 128 steps, the polygon still there; STEP then starts 89 notes in eight bars. Two undos take it back.
+- The longest bake timed (above). A clip that plays nothing is refused in words.
+- **In a browser, a page of my own, silent**: the kit's clip under LANES baked to two bars from the Edit menu
+  (20 notes), shown by the step views as bar 1 of 2.
+- `make check`: 391 ok, the recordings unchanged (TUMBLE's scene among them).
+- **Not checked: TUMBLE baked from the page by hand; on the Move, where its cost is not known; by ear.**

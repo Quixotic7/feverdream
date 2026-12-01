@@ -1021,6 +1021,50 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         m_clip_fit(cl);
         break;
     }
+    case FC_BAKE: {                                     /* (docs/M0-AUDIT.md 52) */
+        static fd_bk ev[2048];
+        fd_clip *cl = &P.t[t].clip[c];
+        const int bars = k->a, steps = bars * 16, was = P.t[t].seq;
+        int n, wrote = 0;
+        if (P.t[t].type == TY_AUDIO)
+            return refuse(r, "An audio track's clips are sound: there are no notes to bake");
+        if (bars < 1 || steps > FD_NS)
+            return refuse(r, "A clip is baked to 1 to 16 bars");
+        n = q_bake(t, c, bars, ev, (int)(sizeof ev / sizeof ev[0]));
+        for (i = 0; i < n; i++)
+            wrote += ev[i].tick < (int64_t)bars * FD_BAR;
+        if (!wrote)
+            return refuse(r, "Its sequencer plays nothing of this clip in that time: there is nothing to bake");
+        if (!g_name)
+            g_name = "BAKE";
+        if (was == SQ_TUMBLE) {                         /* the steps are what plays from now on (as FC_SEQ_TYPE) */
+            u_push_chain("BAKE", t);
+            q_hush(t);
+            P.t[t].seq = SQ_STEP, P.t[t].id_seq = 0;
+            touch_track(t);
+        }
+        edit(k, t, c);
+        cl->nn = 0, cl->nf = 0, cl->speed = 5, cl->feel = 0, cl->dir = DIR_FWD, cl->la = 0, cl->len = (uint16_t)steps, cl->used = 1;
+        for (i = 0; i < FD_NS; i++)
+            m_trig_default(&cl->t[i]);
+        memset(cl->lane, 0, sizeof cl->lane);
+        for (i = 0, wrote = 0; i < n; i++) {
+            const int64_t tk = ev[i].tick < 0 ? 0 : ev[i].tick;
+            int s = (int)((tk + FD_STEP / 2) / FD_STEP), micro, len = ev[i].len / (FD_STEP / FD_SUB);
+            if (tk >= (int64_t)bars * FD_BAR)
+                continue;
+            if (s >= steps)                             /* just before the end: the last step, late, not the first of a bar that is not there */
+                s = steps - 1;
+            micro = (int)((tk - (int64_t)s * FD_STEP) / FD_MICRO);
+            micro = micro < -23 ? -23 : micro > 23 ? 23 : micro;
+            wrote += m_note_add(cl, s, ev[i].pitch, ev[i].vel, len < 1 ? 1 : len > 65535 ? 65535 : len, micro) >= 0;
+        }
+        m_clip_fit(cl);
+        if (Q.tr[t].clip == c || was == SQ_TUMBLE)
+            q_restart(t);                               /* what plays it takes it up from its start */
+        r->result = cl->nn;                             /* (two that fell on one step at one pitch are one note) */
+        break;
+    }
     case FC_CLIP_LEN: {
         fd_clip *cl = &P.t[t].clip[c];
         edit(k, t, c);

@@ -380,6 +380,12 @@ typedef struct fd_seqops {
     int (*step)(int t);
 } fd_seqops;
 extern const fd_seqops Q_STEP, Q_LANES, Q_TUMBLE, Q_AUDIO;
+/* Baking (docs/M0-AUDIT.md 52): a track's sequencer run over clip c for that many bars with no sound and no clock,
+ * and every note it would have started given back: when, counted in ticks from the clip's launch, and for how long.
+ * The playing is left exactly as it was. The audio thread's, like everything of the sequencer's. */
+typedef struct { int64_t tick; int32_t len; uint8_t pitch, vel; } fd_bk;
+int q_bake(int t, int c, int bars, fd_bk *out, int cap);
+void q_tumble_keep(int t, int put);                     /* tumble.c: track t's polygon put aside (0) and brought back (1) */
 const fd_devtype *r_type_seq(int kind);                 /* a sequencer's (SQ_*) */
 int r_type_n(void);
 const fd_devtype *r_type_at(int i);
