@@ -79,7 +79,7 @@ note 1 0
 said Tone: 16.45 kilohertz
 tap 43                  # track 1, the kit
 tap 3                   # into its sound, to the PAD page
-cc 14 3                 # past PLAY and SHAPE to the pad's own page
+cc 14 5                 # past PLAY, SHAPE, FX and LFO to the pad's own page
 cc 76 12                # pad 1's choke group: 2
 expect strip=2/0/0/0
 tap 51

@@ -56,6 +56,17 @@ typedef struct {
     uint32_t mask;
     float p[SM_NP], hit, velt, glt, grt;
     double key;                                         /* how far the note it was played at moves its pitch: 1 on a kit's pad */
+    /* its effect, its LFO and its pitch envelope (docs/M0-AUDIT.md 79) */
+    int fx;                                             /* the kind (SFX_*), kept inside what there is */
+    long t;                                             /* frames since the note began */
+    double life;                                        /* played out with the LOOP effect: frames it has left; 0: it ends where its sound does */
+    double gb[2];                                       /* STRETCH: where each of its two grains began reading */
+    float gph, glen;                                    /* .. how far through the first grain is (the second is half a grain on), and a grain's frames */
+    float pun, punc;                                    /* PUNCH: how much louder it is now, and what is left of that a frame later */
+    float shc, shr, shv, shq;                           /* 8-BIT: its clock, the clock's step, the frame it holds, and how many levels a side */
+    float fph, fdp;                                     /* FM, RING MOD, SUB OSC: its oscillator's place in its turn, and the step */
+    float fol, nlp, nlc;                                /* SUB OSC, NOISE: how loud the sound is now; the noise's filter and how far it lets through */
+    float lph, lrnd;                                    /* the LFO: its place in its turn, and the level RANDOM holds */
 } smp_voice;
 
 typedef struct { smp_voice v[NMV]; uint32_t age; } smp_t;
@@ -390,6 +401,7 @@ void d_pad_out(int t, int slot, const float *l, const float *r, int n)
 /* a pad of a choke group sounds: the sampled voices of the group's other pads let go at once */
 static void smp_choke(int t, int group, int but);
 static void smp_set(smp_voice *v, const sample_t *sm, const float *p, int first);
+static void smp_filt(smp_voice *v, int kind, float cut, float res);
 
 /* ------------------------------------------------------------------ the sampler */
 static void smp_render(int t, float *l, float *r, int n)
@@ -400,6 +412,7 @@ static void smp_render(int t, float *l, float *r, int n)
     for (k = 0; k < NMV; k++) {
         smp_voice *v = &s->v[k];
         const sample_t *sm;
+        double adv, gstep = 0;                          /* how far its reading place goes a frame over this stretch; under STRETCH, how far a grain's does */
         if (!v->on)
             continue;
         if (kit) {                                      /* a kit's voice by itself, for the rack to route */
@@ -422,17 +435,67 @@ static void smp_render(int t, float *l, float *r, int n)
             if (turned)
                 smp_set(v, sm, p, 0);
         }
+        adv = v->inc;
+        {                                               /* what moves it over this stretch: the pitch envelope, the effect's own, and the LFO */
+            const float *q = v->p;
+            const int lfo = q[SM_LVOL] > 0.001f || q[SM_LPITCH] > 0.001f || q[SM_LPAN] > 0.001f || q[SM_LFILT] > 0.001f;
+            float st = 0;                               /* semitones its pitch is moved by */
+            if (q[SM_PENV] < 0.499f || q[SM_PENV] > 0.501f)
+                st += (q[SM_PENV] * 96.0f - 48.0f) * expf(-(float)v->t / (expmap(5, 5000, q[SM_PDEC]) * 0.001f * FD_SR));
+            if (v->fx == SFX_PITCH)                     /* a: from two octaves under to two over; b: how long it takes to come home, 5 ms to 2 s */
+                st += (v->p[SM_FXA] * 48.0f - 24.0f) * expf(-(float)v->t / (expmap(5, 2000, v->p[SM_FXB]) * 0.001f * FD_SR));
+            if (lfo) {
+                const int wave = (int)(q[SM_LWAVE] + 0.5f);
+                const float ph = v->lph;
+                float lf = wave == 1 ? (ph < 0.5f ? ph * 4 - 1 : 3 - ph * 4) : wave == 2 ? 1 - ph * 2 : wave == 3 ? (ph < 0.5f ? 1.0f : -1.0f)
+                           : wave == 4 ? v->lrnd : sinf(2 * PI * ph), pan;
+                if (wave == 4 && v->t == 0)
+                    lf = v->lrnd = frand();
+                v->lph += expmap(0.1f, 30, q[SM_LRATE]) * (float)n / FD_SR;
+                if (v->lph >= 1)
+                    v->lph -= floorf(v->lph), v->lrnd = frand();
+                st += lf * q[SM_LPITCH] * q[SM_LPITCH] * 12.0f;
+                v->velt = v->hit * q[SM_LEVEL] * q[SM_LEVEL] * 0.9f * (1.0f - q[SM_LVOL] * (0.5f - 0.5f * lf));
+                pan = q[SM_PAN] + lf * q[SM_LPAN] * 0.5f, pan = pan < 0 ? 0 : pan > 1 ? 1 : pan;
+                v->glt = cosf(pan * PI * 0.5f) * 1.414f, v->grt = sinf(pan * PI * 0.5f) * 1.414f;
+                if (q[SM_LFILT] > 0.001f) {
+                    const float cut = q[SM_CUT] + lf * q[SM_LFILT] * 0.35f;
+                    smp_filt(v, (int)(q[SM_FILT] + 0.5f), cut < 0 ? 0 : cut > 1 ? 1 : cut, q[SM_RES]);
+                }
+            }
+            if (st != 0)
+                adv *= pow(2.0, (double)st / 12.0);
+            if (v->fx == SFX_STRETCH)                   /* the reading place goes slower; the grains read at the sound's own speed */
+                gstep = adv, adv /= 1.0 + (double)(v->p[SM_FXA] * v->p[SM_FXA]) * 7.0;
+        }
         for (i = 0; i < n; i++) {
             const int ip = (int)v->pos;
             float x;
             v->vel += (v->velt - v->vel) * 0.004f, v->gl += (v->glt - v->gl) * 0.004f, v->gr += (v->grt - v->gr) * 0.004f;
-            if (ip < v->start || ip >= v->end - 1) {
+            if (ip < v->start || ip >= v->end - 1 || (v->life > 0 && (v->life -= 1) <= 0)) {
                 v->on = 0;
                 break;
             }
-            {
+            if (v->fx != SFX_STRETCH) {
                 const float fr = (float)(v->pos - ip);
                 x = sm->d[ip] + (sm->d[ip + 1] - sm->d[ip]) * fr;
+            } else {                                    /* two grains, half a grain apart, each rising and falling as the other falls and rises */
+                int gi;
+                x = 0;
+                for (gi = 0; gi < 2; gi++) {
+                    float ph = v->gph + 0.5f * (float)gi;
+                    double rd;
+                    int ir;
+                    if (ph >= 1)
+                        ph -= 1;
+                    if (ph < 1.0f / v->glen)            /* a grain begins: from the reading place as it is now */
+                        v->gb[gi] = v->pos;
+                    rd = v->gb[gi] + (v->rev ? -1.0 : 1.0) * (double)(ph * v->glen) * gstep;
+                    rd = rd < 0 ? 0 : rd > sm->n - 2 ? sm->n - 2 : rd, ir = (int)rd;
+                    x += (sm->d[ir] + (sm->d[ir + 1] - sm->d[ir]) * (float)(rd - ir)) * (1.0f - fabsf(2 * ph - 1));
+                }
+                if ((v->gph += 1.0f / v->glen) >= 1)
+                    v->gph -= 1;
             }
             if (v->loop && v->xf) {                     /* near the loop's seam the sound is faded into what it meets on the other side of it */
                 const double far = v->rev ? v->pos - v->ls : v->le - v->pos, near = v->rev ? v->le - v->pos : v->pos - v->ls;
@@ -449,7 +512,37 @@ static void smp_render(int t, float *l, float *r, int n)
                     x += (y - x) * f;
                 }
             }
-            v->pos += v->rev ? -v->inc : v->inc;
+            if (v->fx == SFX_FM) {                      /* a sine bends the speed it is read at */
+                const double bent = adv * (1.0 + (double)(v->p[SM_FXA] * v->p[SM_FXA] * 0.95f * sinf(2 * PI * v->fph)));
+                v->pos += v->rev ? -bent : bent;
+                if ((v->fph += v->fdp) >= 1) v->fph -= 1;
+            } else
+                v->pos += v->rev ? -adv : adv;
+            v->t++;
+            switch (v->fx) {                            /* what its effect does to the sound itself, before its filter and its envelope */
+            case SFX_PUNCH: x *= 1.0f + v->pun, v->pun *= v->punc; break;
+            case SFX_8BIT:
+                if ((v->shc += v->shr) >= 1)
+                    v->shc -= 1, v->shv = floorf(x * v->shq + 0.5f) / v->shq;
+                x = v->shv;
+                break;
+            case SFX_RING:
+                x *= 1.0f - v->p[SM_FXA] + v->p[SM_FXA] * sinf(2 * PI * v->fph);
+                if ((v->fph += v->fdp) >= 1) v->fph -= 1;
+                break;
+            case SFX_SUB:
+            case SFX_NOISE: {
+                const float ax = fabsf(x);
+                v->fol = ax > v->fol ? ax : v->fol * 0.9995f;           /* how loud the sound is: up at once, down over some thirty milliseconds */
+                if (v->fx == SFX_SUB) {
+                    x += sinf(2 * PI * v->fph) * v->fol * v->p[SM_FXA] * v->p[SM_FXA] * 2.0f;
+                    if ((v->fph += v->fdp) >= 1) v->fph -= 1;
+                } else
+                    v->nlp += (frand() - v->nlp) * v->nlc, x += v->nlp * v->fol * v->p[SM_FXA] * v->p[SM_FXA] * 1.5f;
+                break;
+            }
+            default: break;
+            }
             if (v->loop) {                              /* round the loop, for as long as it sounds */
                 if (!v->rev && v->pos >= v->le) v->pos -= v->le - v->ls, v->round = 1;
                 else if (v->rev && v->pos < v->ls) v->pos += v->le - v->ls, v->round = 1;
@@ -459,7 +552,7 @@ static void smp_render(int t, float *l, float *r, int n)
                 if (v->mode) v->env += (v->sus - v->env) * v->cs;
             } else v->env -= v->env * (v->mode ? v->cr : 0.004f);
             if (v->fo > 0) {                            /* 1-SHOT's fade out: down to nothing over the last of what it plays */
-                const double left = (v->rev ? v->pos - v->start : v->end - 1 - v->pos) / v->inc;
+                const double left = v->life > 0 ? v->life : (v->rev ? v->pos - v->start : v->end - 1 - v->pos) / adv;
                 if (left < v->fo)
                     x *= left > 0 ? (float)(left / v->fo) : 0;
             }
@@ -510,6 +603,32 @@ static int smp_zero(const sample_t *sm, int at)
     }
     return at;
 }
+/* the filter: none; a low-pass that does not ring, as two plain stages; or one that can */
+static void smp_filt(smp_voice *v, int kind, float cut, float res)
+{
+    v->lpc = 1.0f, v->ftype = 0;
+    if (kind == 1 && res < 0.005f)
+        v->lpc = cut > 0.995f ? 1.0f : 1.0f - expf(-2 * PI * expmap(60, 20000, cut) / FD_SR);
+    else if (kind >= 1 && kind <= 3) {
+        const float hz = expmap(60, 20000, cut);
+        v->ftype = kind, v->fg = tanf(PI * (hz > 0.45f * FD_SR ? 0.45f * FD_SR : hz) / FD_SR), v->fk = 2.0f - 1.9f * res;
+    }
+}
+/* a loop between two places of the sound, its seam faded; under a sound the reading place is brought round into it */
+static void smp_loop(smp_voice *v, const sample_t *sm, int ls, int le, int first)
+{
+    const int fade = (int)(sm->rate * 0.008f);
+    v->loop = 1, v->ls = ls, v->le = le;
+    v->xf = (v->le - v->ls) / 4 < fade ? (v->le - v->ls) / 4 : fade;
+    v->xa = v->ls - v->xf >= 0, v->xb = v->le + v->xf + 1 < sm->n;
+    if (!v->xa && !v->xb)
+        v->xf = 0;
+    if (!first && v->le - v->ls >= 16) {                /* the loop moved off the place the sound is at: that place is brought round into it */
+        const double len = v->le - v->ls;
+        if (!v->rev && v->pos >= v->le) v->pos = v->ls + fmod(v->pos - v->ls, len), v->round = 1;
+        else if (v->rev && v->pos < v->ls) v->pos = v->le - 1 - fmod(v->ls - v->pos, len), v->round = 1;
+    }
+}
 /* A voice takes its sound's values: when its note starts (first), and again at any stretch where one of them is no
  * longer what it was set from. Its mode and its direction stay the note's: those are not changed under a sound. */
 static void smp_set(smp_voice *v, const sample_t *sm, const float *p, int first)
@@ -555,31 +674,49 @@ static void smp_set(smp_voice *v, const sample_t *sm, const float *p, int first)
         if (snap && ls > ns) ls = smp_zero(sm, ls);     /* (an end of the loop at the sound's own start or end is there already) */
         if (snap && le < ne - 1) le = smp_zero(sm, le);
         v->loop = 0, v->xf = 0;
-        if (v->mode && p[SM_LOOP] > 0.5f && le - ls >= 16) {
-            const int fade = (int)(sm->rate * 0.008f);
-            v->loop = 1, v->ls = ls, v->le = le > ne - 1 ? ne - 1 : le;
-            v->xf = (v->le - v->ls) / 4 < fade ? (v->le - v->ls) / 4 : fade;
-            v->xa = v->ls - v->xf >= 0, v->xb = v->le + v->xf + 1 < sm->n;
-            if (!v->xa && !v->xb)
-                v->xf = 0;
-            if (!first && v->le - v->ls >= 16) {        /* the loop moved off the place the sound is at: that place is brought round into it */
-                const double len = v->le - v->ls;
-                if (!v->rev && v->pos >= v->le) v->pos = v->ls + fmod(v->pos - v->ls, len), v->round = 1;
-                else if (v->rev && v->pos < v->ls) v->pos = v->le - 1 - fmod(v->ls - v->pos, len), v->round = 1;
-            }
-        }
+        if (v->mode && p[SM_LOOP] > 0.5f && le - ls >= 16)
+            smp_loop(v, sm, ls, le > ne - 1 ? ne - 1 : le, first);
     }
-    {                                                   /* the filter: none; a low-pass that does not ring, as two plain stages; or one that can */
-        const int kind = (int)(p[SM_FILT] + 0.5f), was = v->ftype;
-        v->lpc = 1.0f, v->ftype = 0;
-        if (kind == 1 && p[SM_RES] < 0.005f)
-            v->lpc = p[SM_CUT] > 0.995f ? 1.0f : 1.0f - expf(-2 * PI * expmap(60, 20000, p[SM_CUT]) / FD_SR);
-        else if (kind >= 1 && kind <= 3) {
-            const float hz = expmap(60, 20000, p[SM_CUT]);
-            v->ftype = kind, v->fg = tanf(PI * (hz > 0.45f * FD_SR ? 0.45f * FD_SR : hz) / FD_SR), v->fk = 2.0f - 1.9f * p[SM_RES];
-        }
+    {
+        const int was = v->ftype;
+        smp_filt(v, (int)(p[SM_FILT] + 0.5f), p[SM_CUT], p[SM_RES]);
         if (!first && !was != !v->ftype)                /* one kind of filter's memory means nothing to the other */
             v->lp1 = v->lp2 = 0;
+    }
+    {                                                   /* its effect: what the kind makes of its two values (docs/M0-AUDIT.md 79) */
+        const int fx = (int)(p[SM_FX] + 0.5f), was = v->fx;
+        const float a = p[SM_FXA], b = p[SM_FXB];
+        v->fx = fx < 0 || fx >= SFX_N ? SFX_OFF : fx;
+        if (v->fx != was)                               /* another kind: nothing of the last one's is left in it */
+            v->shc = 1, v->fph = 0, v->fol = 0, v->nlp = 0, v->pun = 0, v->gph = 0, v->gb[0] = v->gb[1] = v->pos;
+        switch (v->fx) {
+        case SFX_STRETCH:                               /* a: one to eight times as long, at the same pitch; b: a grain of 5 to 200 ms */
+            v->glen = expmap(5, 200, b) * 0.001f * FD_SR;
+            break;
+        case SFX_LOOP: {                                /* a: where a short loop begins, along the sound; b: its length, 4 to 500 ms. It goes round for as long as the sound would have lasted */
+            const int span = ne - ns, len = (int)(expmap(4, 500, b) * 0.001f * sm->rate);
+            const int ls = ns + (int)(a * 0.9f * (float)span), le = ls + (len < 16 ? 16 : len);
+            if ((le > ne - 1 ? ne - 1 : le) - ls >= 16) {
+                smp_loop(v, sm, ls, le > ne - 1 ? ne - 1 : le, first);
+                if (!v->mode && v->life <= 0)
+                    v->life = (double)span / v->inc - (double)v->t < 1 ? 1 : (double)span / v->inc - (double)v->t;
+            }
+            break;
+        }
+        case SFX_PUNCH:                                 /* a: how much louder its front is (to four times); b: how long that takes to fall away, 5 to 300 ms */
+            if (first)
+                v->pun = a * a * 3.0f;
+            v->punc = expf(-1.0f / (expmap(5, 300, b) * 0.001f * FD_SR));
+            break;
+        case SFX_8BIT:                                  /* a: how few frames a second it is read at (to 400); b: how few levels, from eight bits to two */
+            v->shr = expmap(400, FD_SR, 1 - a) / FD_SR, v->shq = powf(2.0f, 7.0f - b * 6.0f);
+            break;
+        case SFX_FM: v->fdp = expmap(1, 4000, b) / FD_SR; break;            /* a: how far a sine bends its pitch; b: the sine's frequency */
+        case SFX_RING: v->fdp = expmap(20, 5000, b) / FD_SR; break;         /* a: how much of it is the sound times a sine; b: the sine's frequency */
+        case SFX_SUB: v->fdp = expmap(30, 200, b) / FD_SR; break;           /* a: how much of a low sine goes with it, as loud as the sound is; b: 30 to 200 Hz */
+        case SFX_NOISE: v->nlc = 1.0f - expf(-2 * PI * expmap(300, 18000, b) / FD_SR); break;    /* a: how much noise goes with it; b: how bright the noise is */
+        default: break;
+        }
     }
 }
 static void smp_on(int t, int pitch, int vel, const fd_clip *c, int step)
@@ -614,6 +751,7 @@ static void smp_on(int t, int pitch, int vel, const fd_clip *c, int step)
     v->rev = p[SM_REV] > 0.5f, v->mode = p[SM_MODE] > 0.5f;
     v->key = tr->type == TY_KIT ? 1.0 : pow(2.0, (double)(pitch - 60) / 12.0);
     v->hit = ((float)vel / 127.0f) * ((float)vel / 127.0f);
+    v->shc = 1;                                         /* (8-BIT takes its first frame at once) */
     smp_set(v, sm, p, 1);
 }
 

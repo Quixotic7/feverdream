@@ -64,6 +64,41 @@ static float step(double a, double b)       /* the largest step between two fram
             p = fabsf(OUT[i] - OUT[i - 1]);
     return p;
 }
+static float bin(double hz, double a, double b)        /* how much of one frequency there is between two times: a steady sine of that frequency gives its peak */
+{
+    long i, ia = (long)(a * FD_SR), ib = (long)(b * FD_SR);
+    double re = 0, im = 0;
+    for (i = ia; i < ib && i < nout; i++)
+        re += OUT[i] * cos(2 * PI * hz * i / FD_SR), im += OUT[i] * sin(2 * PI * hz * i / FD_SR);
+    return ib > ia ? (float)(2 * sqrt(re * re + im * im) / (double)(ib - ia)) : 0;
+}
+static int cross(double a, double b)         /* how often the sound comes up through nothing between two times */
+{
+    long i, ia = (long)(a * FD_SR), ib = (long)(b * FD_SR);
+    int n = 0;
+    for (i = ia < 1 ? 1 : ia; i < ib && i < nout; i++)
+        n += OUT[i - 1] <= 0 && OUT[i] > 0;
+    return n;
+}
+static int moves(double a, double b)         /* how many frames differ from the one before */
+{
+    long i, ia = (long)(a * FD_SR), ib = (long)(b * FD_SR);
+    int n = 0;
+    for (i = ia < 1 ? 1 : ia; i < ib && i < nout; i++)
+        n += OUT[i] != OUT[i - 1];
+    return n;
+}
+static float sway(double a, double b)        /* the loudest hundredth of a second between two times, over the quietest */
+{
+    float lo = 1e9f, hi = 0;
+    double t;
+    for (t = a; t + 0.01 <= b; t += 0.01) {
+        const float p = peak(t, t + 0.01);
+        if (p < lo) lo = p;
+        if (p > hi) hi = p;
+    }
+    return lo > 0 ? hi / lo : 1e9f;
+}
 static float *V(void) { return P.t[0].slot[0].p; }      /* pad 1's values, set where they lie: a note reads them as it starts */
 /* a new project, the sound on pad 1, every value as a new pad has it; then the note struck, held for `held` seconds and
  * what comes out kept for `all` */
@@ -429,6 +464,100 @@ int main(void)
         play(0.01, 0.3), back = peak(0.05, 0.25);
         snprintf(d, sizeof d, "pad 2 soloed: pad 1 %.6f; pad 1 soloed too: %.4f; the project read back with both soloed: %s; pad 1 moved to pad 6, its solo with it: %s; no solo left: %.4f; a synth track asked: %d", (double)over, (double)alone, okp ? "yes" : "no", moved ? "yes" : "no", (double)back, C(FC_PAD_MUTE, 1, -1, 0, 1, 0, 0));
         ok("with a pad soloed only the soloed pads play; it is kept in the project, goes with its pad, and only a kit has it", over < 1e-6f && fabsf(alone - heard) < heard * 0.02f && okp && moved && fabsf(back - heard) < heard * 0.02f && C(FC_PAD_MUTE, 1, -1, 0, 1, 0, 0) == -1000, d);
+    }
+    /* the sampler's effect, its LFO and its pitch envelope (docs/M0-AUDIT.md 79) */
+    {
+        float plain, tone, x, y, z;
+        int n0, n1, n2, okp;
+        fresh(TONE, "TONE");
+        play(0.01, 0.8), plain = peak(0.2, 0.3), tone = bin(441, 0.1, 0.4), n0 = cross(0.2, 0.3);
+
+        V()[SM_FX] = SFX_PUNCH, V()[SM_FXA] = 1, V()[SM_FXB] = 0.3f;
+        play(0.01, 0.8), x = peak(0, 0.005), y = peak(0.3, 0.4);
+        snprintf(d, sizeof d, "plain %.4f; with PUNCH full, over 17 ms: %.4f in its first 5 ms, %.4f at 0.3 s", (double)plain, (double)x, (double)y);
+        ok("PUNCH makes the front of the sound louder and leaves the rest as it was", x > plain * 2.5f && fabsf(y - plain) < plain * 0.02f, d);
+
+        V()[SM_FX] = SFX_8BIT, V()[SM_FXA] = 1, V()[SM_FXB] = 1;
+        play(0.01, 0.8), n1 = moves(0.1, 0.2), x = peak(0.1, 0.3);
+        V()[SM_FX] = SFX_OFF;
+        play(0.01, 0.8), n2 = moves(0.1, 0.2);
+        snprintf(d, sizeof d, "frames that differ from the one before in a tenth of a second: %d plain, %d read at 400 a second in two bits; its peak then %.4f", n2, n1, (double)x);
+        ok("8-BIT holds each frame it reads and keeps few levels", n2 > 4000 && n1 > 8 && n1 < 60 && x > plain * 0.5f, d);
+
+        V()[SM_FX] = SFX_RING, V()[SM_FXA] = 1, V()[SM_FXB] = (float)(log(50.0) / log(250.0));       /* times a sine of 1 kHz */
+        play(0.01, 0.8), x = bin(441, 0.1, 0.4), y = bin(1441, 0.1, 0.4);
+        snprintf(d, sizeof d, "a tone of 441 Hz: %.4f of it plain; times a sine of 1 kHz: %.4f at 441 Hz, %.4f at 1441 Hz", (double)tone, (double)x, (double)y);
+        ok("RING MOD moves the sound to either side of its sine's frequency", x < tone * 0.05f && y > tone * 0.4f, d);
+
+        V()[SM_FX] = SFX_SUB, V()[SM_FXA] = 0.7f, V()[SM_FXB] = (float)(log(50.0 / 30.0) / log(200.0 / 30.0));
+        play(0.01, 0.8), x = bin(50, 0.1, 0.4), y = bin(441, 0.1, 0.4), z = peak(0.6, 0.8);
+        snprintf(d, sizeof d, "a sub of 50 Hz at 0.7: %.4f at 50 Hz, the tone still %.4f; after the sound has ended %.6f", (double)x, (double)y, (double)z);
+        ok("SUB OSC puts a low sine under the sound, for as long as the sound lasts", x > tone * 0.5f && fabsf(y - tone) < tone * 0.1f && z < 1e-5f, d);
+
+        V()[SM_FX] = SFX_NOISE, V()[SM_FXA] = 1, V()[SM_FXB] = 1;
+        play(0.01, 0.8), x = bin(3000, 0.1, 0.4) + bin(5200, 0.1, 0.4) + bin(7700, 0.1, 0.4), z = peak(0.6, 0.8);
+        V()[SM_FX] = SFX_OFF;
+        play(0.01, 0.8), y = bin(3000, 0.1, 0.4) + bin(5200, 0.1, 0.4) + bin(7700, 0.1, 0.4);
+        snprintf(d, sizeof d, "at 3, 5.2 and 7.7 kHz together: %.6f plain, %.6f with NOISE full and bright; after the sound has ended %.6f", (double)y, (double)x, (double)z);
+        ok("NOISE puts noise with the sound, and none after it", x > y * 20 && x > 0.001f && z < 1e-5f, d);
+
+        V()[SM_FX] = SFX_FM, V()[SM_FXA] = 1, V()[SM_FXB] = (float)(log(100.0) / log(4000.0));
+        play(0.01, 0.8), x = bin(441, 0.1, 0.3);
+        snprintf(d, sizeof d, "the tone at 441 Hz: %.4f plain, %.4f with its pitch bent by a sine of 100 Hz", (double)tone, (double)x);
+        ok("FM bends the pitch with a sine, and the tone is spread", x < tone * 0.7f, d);
+
+        V()[SM_FX] = SFX_PITCH, V()[SM_FXA] = 1, V()[SM_FXB] = (float)(log(10.0) / log(400.0));      /* from two octaves up, home in 50 ms */
+        play(0.01, 0.8), n1 = cross(0, 0.01), n2 = cross(0.2, 0.21);
+        V()[SM_FX] = SFX_OFF, V()[SM_PENV] = 0.75f, V()[SM_PDEC] = (float)(log(10.0) / log(1000.0)); /* the same from the envelope of its own */
+        play(0.01, 0.8), okp = cross(0, 0.01);
+        snprintf(d, sizeof d, "times it comes up through nothing in 10 ms: %d plain at 0.2 s; PITCH ENV from two octaves up: %d at its start, %d at 0.2 s; the pitch envelope of its own: %d at its start", n0 / 10, n1, n2, okp);
+        ok("PITCH ENV, and the sampler's own pitch envelope, begin the note off its pitch and bring it home", n1 >= 12 && n2 >= 4 && n2 <= 5 && okp >= 12, d);
+        V()[SM_PENV] = 0.5f;
+
+        V()[SM_FX] = SFX_STRETCH, V()[SM_FXA] = 0.5f, V()[SM_FXB] = 0.5f;       /* 2.75 times as long */
+        play(0.01, 2.0), x = peak(1.0, 1.2), y = peak(1.6, 2.0), n1 = cross(0.5, 0.6);
+        snprintf(d, sizeof d, "half a second of tone made 2.75 times as long: %.4f at 1.1 s, %.6f after 1.6 s; it comes up through nothing %d times in a tenth of a second, %d plain", (double)x, (double)y, n1, n0);
+        ok("STRETCH makes the sound longer and keeps its pitch", x > plain * 0.5f && y < 1e-5f && abs(n1 - n0) <= n0 / 8, d);
+
+        fresh(RISE, "RISE");
+        play(0.01, 0.8), x = peak(0.4, 0.45);
+        V()[SM_FX] = SFX_LOOP, V()[SM_FXA] = 0.2f, V()[SM_FXB] = 0.3f;
+        play(0.01, 0.8), y = peak(0.4, 0.45), z = peak(0.55, 0.8);
+        snprintf(d, sizeof d, "a sound that grows, at 0.4 s: %.4f plain, %.4f going round a short loop near its start; after its half second %.6f", (double)x, (double)y, (double)z);
+        ok("LOOP goes round a short stretch of the sound for as long as the sound would have lasted, and ends", y > 0.001f && y < x * 0.5f && z < 1e-5f, d);
+
+        fresh(TONE, "TONE");                            /* the LFO: at 10 Hz */
+        V()[SM_LRATE] = (float)(log(100.0) / log(300.0)), V()[SM_LVOL] = 1;
+        play(0.01, 0.8), x = sway(0.05, 0.45);
+        V()[SM_LVOL] = 0, V()[SM_LPITCH] = 1;
+        play(0.01, 0.8), n1 = cross(0.02, 0.03), n2 = cross(0.07, 0.08);
+        V()[SM_LPITCH] = 0, V()[SM_FILT] = 1, V()[SM_CUT] = hz(441), V()[SM_LFILT] = 1;
+        play(0.01, 0.8), y = sway(0.05, 0.45);
+        V()[SM_LFILT] = 0;
+        play(0.01, 0.8), z = sway(0.05, 0.45);
+        snprintf(d, sizeof d, "the loudest hundredth of a second over the quietest: %.1f with the LFO on the level, %.2f on a low-pass at the tone, %.2f on nothing; on the pitch it comes up through nothing %d times in 10 ms a quarter of the way round and %d three quarters", (double)x, (double)y, (double)z, n1, n2);
+        ok("the LFO moves the level, the pitch and the filter, each by its own amount, and nothing when they are at nothing", x > 5 && n1 > n2 + 2 && y > 1.5f && z < 1.05f, d);
+
+        fresh(TONE, "TONE");                            /* the kind of effect is a step's to lock */
+        {
+            fd_clip *k = &P.t[0].clip[0];
+            static fd_project q;
+            const fd_lock lk = { 0, SM_FX, m_src_inst(&P.t[0], 0), SFX_PUNCH };
+            char *text;
+            size_t n = 0;
+            int left = -1;
+            V()[SM_FXA] = 1, V()[SM_FXB] = 0.3f;
+            okp = C(FC_PARAM_SET, 0, 0, SM_FX, 0, (int)m_src_inst(&P.t[0], 0), SFX_RING) >= 0 && k->nl == 1 && (int)k->l[0].v == SFX_RING;     /* as a page sends it: step 0 of clip 0 */
+            k->l[0] = lk, k->nl = 1;
+            nout = 0, d_note_on(0, 36, 100, k, 0, 0), rec(0.7), x = peak(0, 0.005);        /* (played out before the next, so that the two are not heard together) */
+            nout = 0, d_note_on(0, 36, 100, k, 1, 0), rec(0.3), y = peak(0, 0.005);
+            V()[SM_FX] = SFX_SUB;
+            text = st_kit_text(&P, 0, "FX", &n);
+            okp = okp && text && st_kit_parse(text, n, &q, &left) && q.t[0].slot[0].p[SM_FX] == SFX_SUB && q.t[0].slot[0].p[SM_FXA] == 1;
+            free(text);
+            snprintf(d, sizeof d, "the first 5 ms of a note whose step locks the effect to PUNCH: %.4f; of the next step's, with none: %.4f; a lock of the kind taken as a command, and the kind kept in a saved kit: %s", (double)x, (double)y, okp ? "yes" : "no");
+            ok("which effect a note has can be locked on its step, and the effect is kept with the kit", x > y * 2.5f && okp, d);
+        }
     }
     printf(failed ? "%d FAILED\n" : "all passed\n", failed);
     return failed ? 1 : 0;

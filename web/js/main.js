@@ -2574,9 +2574,9 @@ function fitv(s, w) {                                  // a value in the room it
   if (tw(num + unit) < w) return num + unit;
   return unit && tw(num + unit[0]) < w ? num + unit[0] : fitw(num, w);
 }
-function knobCell(dv, p, x, y, label, cw = 38, idle = "", n = 13) {
+function knobCell(dv, p, x, y, label, cw = 38, idle = "", n = 13, what = "") {      // what: its name in the Info box, where that is not the engine's
   if (!p) return;
-  const over = turn(dv, p, x, y, cw, n + 21, label === p.label ? "" : p.label, idle), kx = x + ((cw - n) >> 1);
+  const over = turn(dv, p, x, y, cw, n + 21, what || (label === p.label ? "" : p.label), idle), kx = x + ((cw - n) >> 1);
   const l = fitw(label || p.label, cw - 2), v = fitv(cw < 36 ? p.text.replace(" DB", "") : p.text, cw - 2);
   text(x + ((cw - tw(l)) >> 1), y, l, idle ? GREY : over ? INK : DIM);
   knob(kx, y + 10, p.v, idle ? GREY : over || (drag && drag.id === dv + ":" + p.id) ? PAL[sel.t] : INK, n);
@@ -2814,6 +2814,80 @@ function waveWin(a, b) {                                // .. set, and the engin
   wz.a = a; wz.b = a + wd;
   node && node.port.postMessage({ sel: { ...sel, wa: wz.a, wb: wz.b > wz.a && (wz.a > 0 || wz.b < 1) ? wz.b : 0 } });
 }
+// The sampler's second face and its effect (docs/M0-AUDIT.md 79). CONTROLS, where SAMPLE shows the sound: the filter's
+// shape, the LFO, and the pitch envelope, each a picture with its values as numbers under it. The effect has a box of
+// its own at the right: its kind, a picture of what that kind does to a sound, and its two knobs, named by the kind.
+let smpTab = 0;                                         // 0 SAMPLE, 1 CONTROLS: the page's own, the same for every sampler
+const SFX = [["OFF", "A", "B", "No effect"],
+  ["STRETCH", "FACTOR", "GRAIN", "Stretch: the sound made up to eight times as long at the same pitch, out of grains. FACTOR is how many times as long; GRAIN is a grain's length, 5 to 200 milliseconds"],
+  ["LOOP", "OFFSET", "LENGTH", "Loop: a short stretch of the sound goes round and round for as long as the sound would have lasted. OFFSET is where along the sound it begins; LENGTH is how long it is, 4 to 500 milliseconds"],
+  ["PITCH ENV", "AMOUNT", "DECAY", "Pitch envelope: the note begins off its pitch and comes home. AMOUNT is from two octaves under to two over, nothing in the middle; DECAY is how long it takes, 5 milliseconds to 2 seconds"],
+  ["PUNCH", "AMOUNT", "TIME", "Punch: the front of the sound made louder. AMOUNT is how much, to four times; TIME is how long that takes to fall away, 5 to 300 milliseconds"],
+  ["8-BIT", "RATE", "BITS", "8-Bit: the sound read at fewer frames a second and kept in fewer levels. RATE turned up reads fewer frames, down to 400 a second; BITS turned up keeps fewer levels, from eight bits down to two"],
+  ["FM", "AMOUNT", "FREQ", "FM: a sine bends the pitch the sound is read at. AMOUNT is how far; FREQ is the sine's frequency, 1 Hz to 4 kHz"],
+  ["RING MOD", "AMOUNT", "FREQ", "Ring mod: the sound times a sine, which moves it to either side of the sine's frequency. AMOUNT is how much of it; FREQ is 20 Hz to 5 kHz"],
+  ["SUB OSC", "AMOUNT", "FREQ", "Sub osc: a low sine under the sound, as loud as the sound is at each moment. AMOUNT is how much; FREQ is 30 to 200 Hz"],
+  ["NOISE", "AMOUNT", "COLOR", "Noise: noise with the sound, as loud as the sound is at each moment. AMOUNT is how much; COLOR is how bright the noise is"]];
+const LFOW = ["SINE", "TRIANGLE", "SAW", "SQUARE", "RANDOM"];
+function curve(x, y, w, h, fn, c = FG) {                // a line: fn(u) is -1..1 about the middle
+  let py = null;
+  for (let i = 0; i < w; i++) { const q = y + Math.round((1 - Math.max(-1, Math.min(1, fn(i / (w - 1))))) / 2 * (h - 1)); if (py === null) py = q; rect(x + i, Math.min(py, q), 1, Math.abs(py - q) + 1, c); py = q; }
+}
+function numCell(dv, p, x, y, w, label, col, idle = "", what = "") {      // a value as a number under its name, dragged up and down
+  if (!p) return;
+  const over = turn(dv, p, x, y, w, 17, what || (label === p.label ? "" : p.label), idle), v = fitv(p.text, w - 1);
+  text(x, y, fitw(label, w - 1), idle ? GREY : over ? INK : DIM); text(x, y + 9, v, idle ? GREY : p.lock === 2 ? INK : col);
+  if (over) rect(x, y + 17, tw(v), 1, INK);
+}
+function drawSmpControls(M, x, y, w) {
+  const c = PAL[sel.t], top = y + 13, py = y + 23, ph = 34, ny = y + 60, filt = val(M(15)), noF = filt ? "" : "the filter is off", ox = OX;      // (ox: where the rack stands now, for a list opened later)
+  // the filter: its shape, as its kind, frequency and resonance make it
+  text(x, top, "FILTER", filt ? INK : DIM);
+  fillr(x, py, 80, ph, WELL);
+  if (filt) area(x, py, 80, ph, (u) => resp(u, M(5).v, M(16).v, filt === 2 ? 2 : filt === 3 ? 1 : 0), c); else rect(x, py + (ph >> 1), 80, 1, GREY);
+  hit(x, py, 80, ph, { tip: filt ? "The filter's shape: " + M(15).text + " at " + M(5).text + ", resonance " + M(16).text + ". Its kind is chosen under this box" : "The filter is off: choose a kind under this box" });
+  numCell(2, M(5), x, ny, 46, "FREQ", c, noF, "FILTER FREQ"); numCell(2, M(16), x + 50, ny, 30, "RES", c, noF, "FILTER RES");
+  // the LFO: its wave, its rate, and how far it moves each of four things
+  const lx = x + 86, wave = val(M(24)), moving = [25, 26, 27, 28].some((id) => M(id).v > 0.001), noL = moving ? "" : "the LFO moves nothing yet: turn up one of its four amounts";
+  const shape = (u) => { const ph2 = (u * 2) % 1; return wave === 1 ? (ph2 < 0.5 ? ph2 * 4 - 1 : 3 - ph2 * 4) : wave === 2 ? 1 - ph2 * 2 : wave === 3 ? (ph2 < 0.5 ? 1 : -1) : wave === 4 ? [0.3, -0.7, 0.8, -0.2, 0.5, -0.9, 0.1, 0.6][Math.floor(u * 8) % 8] : Math.sin(ph2 * 2 * Math.PI); };
+  text(lx, top, "LFO", moving ? INK : DIM);
+  fillr(lx, py, 46, ph, WELL); curve(lx + 2, py + 4, 42, ph - 8, (u) => shape(u) * 0.9, moving ? c : GREY);
+  hit(lx, py, 46, ph, { tip: "The LFO's wave, " + LFOW[wave] + ", at " + M(23).text + ". It begins afresh with each note" + (moving ? "" : ". It moves nothing yet: turn up one of its four amounts") });
+  button(lx + 50, py, 78, 11, LFOW[wave], false, { tip: "The LFO's wave: " + LFOW[wave] + ". Click to choose another",
+    click: () => openMenu(lx + 50 + ox, py + 12, "LFO WAVE", LFOW.map((nm, i) => ({ label: nm, on: i === wave, pick: () => { setPar(2, M(24), i / 4); say("LFO WAVE " + nm + "."); } }))) }, c);
+  numCell(2, M(23), lx + 50, py + 16, 78, "RATE", c, noL);
+  [[25, "LEVEL"], [26, "PITCH"], [27, "PAN"], [28, "FILTER"]].forEach(([id, l], i) => numCell(2, M(id), lx + i * 32, ny, 31, l, c, id === 28 && !filt ? "the filter is off" : ""));
+  // the pitch envelope: where the note's pitch begins, and how long it takes to come home
+  const px = x + 218, amt = M(29).v * 2 - 1, tau = 0.005 * Math.pow(1000, M(30).v), noP = Math.abs(amt) < 0.002 ? "the pitch envelope's amount is at nothing" : "";
+  text(px, top, "PITCH ENV", noP ? DIM : INK);
+  fillr(px, py, 80, ph, WELL); rect(px, py + (ph >> 1), 80, 1, GREY);
+  if (!noP) curve(px, py + 2, 80, ph - 4, (u) => amt * Math.exp(-u / tau), c);
+  hit(px, py, 80, ph, { tip: noP ? "The pitch envelope is at nothing: the note begins at its own pitch. Turn AMOUNT to begin it above or below" : "The pitch envelope: the note begins " + M(29).text + " off its pitch and comes home over " + M(30).text + ". The picture is the first second" });
+  numCell(2, M(29), px, ny, 40, "AMOUNT", c, "", "PITCH ENV AMOUNT"); numCell(2, M(30), px + 42, ny, 38, "DECAY", c, noP, "PITCH ENV DECAY");
+}
+function drawSmpFx(M, x, y) {
+  const c = PAL[sel.t], kind = Math.max(0, Math.min(SFX.length - 1, val(M(20)))), K = SFX[kind], a = M(21).v, b = M(22).v, w = 82, py = y + 30, ph = 62, TAU = 2 * Math.PI, ox = OX;
+  section(x, y, w, "FX", ACC.dev);
+  const over = button(x, y + 12, w, 13, K[0], kind > 0, { tip: (kind ? K[3] : "The sampler's own effect: none chosen") + ". Click to choose" + (lockStep >= 0 ? ": with step " + (lockStep + 1) + " chosen, the kind is locked on that step" : " another. A step can lock which effect its note has"),
+    click: () => openMenu(x + ox, y + 26, "FX", SFX.map((q, i) => ({ label: q[0], on: i === kind, tip: q[3], pick: () => { setPar(2, M(20), i / (SFX.length - 1)); say("FX " + q[0] + (lockStep >= 0 ? " ON STEP " + (lockStep + 1) + "." : ".")); } }))) }, c);
+  if (M(20).lock === 2) rect(x + w - 6, y + 14, 4, 4, over ? INK : PAPER);      // locked on the chosen step
+  fillr(x, py, w, ph, WELL);
+  const noise = (u) => { const s = Math.sin(u * 9173.13) * 43758.5453; return (s - Math.floor(s)) * 2 - 1; };
+  const pic = [(u) => 0,
+    (u) => Math.sin(TAU * 9 * u) * Math.exp(-u * 7 / (1 + a * a * 7)),
+    (u) => { const L = 0.06 + b * 0.3, q = a * 0.6 + (u % L); return Math.sin(TAU * 7 * q) * (0.25 + q * 0.9); },
+    (u) => { const t2 = 0.03 + b * 0.5; return Math.sin(TAU * (5 * u + (a * 2 - 1) * 9 * t2 * (1 - Math.exp(-u / t2)))) * 0.85; },
+    (u) => Math.sin(TAU * 9 * u) * (0.3 + a * 0.7 * Math.exp(-u / (0.02 + b * 0.3))),
+    (u) => { const n = 64 - a * 56, lv = 1 + (1 - b) * 7; return Math.round(Math.sin(TAU * 3 * Math.floor(u * n) / n) * lv) / lv * 0.85; },
+    (u) => Math.sin(TAU * (5 * u + a * 1.2 * Math.sin(TAU * u * (2 + b * 12)))) * 0.85,
+    (u) => Math.sin(TAU * 5 * u) * (1 - a + a * Math.sin(TAU * u * (3 + b * 22))) * 0.85,
+    (u) => 0.35 * Math.sin(TAU * 12 * u) + a * 0.6 * Math.sin(TAU * u * (1 + b * 3)),
+    (u) => 0.45 * Math.sin(TAU * 6 * u) + a * 0.5 * noise(Math.floor(u * (16 + b * 66)))][kind];
+  if (kind) curve(x + 2, py + 4, w - 4, ph - 8, pic, c); else rect(x + 2, py + (ph >> 1), w - 4, 1, GREY);
+  hit(x, py, w, ph, { tip: kind ? K[3] : "No effect is chosen. Click the name over this picture to choose one" });
+  const idle = kind ? "" : "no effect is chosen";
+  knobCell(2, M(21), x, y + 98, K[1], 40, idle, 13, kind ? K[0] + " " + K[1] : ""); knobCell(2, M(22), x + 42, y + 98, K[2], 40, idle, 13, kind ? K[0] + " " + K[2] : "");
+}
 function drawSampler(x, y) {
   const M = (i) => par.get(i), c = PAL[sel.t], CW = 58, wx = x + CW + 6, w = 362 - CW - 6, h = 44, py = y + 12, wv = S.wave, ax = wx + OX, LC = ACC.clip;
   if (!M(18)) return;
@@ -2830,7 +2904,16 @@ function drawSampler(x, y) {
     click: () => setPar(2, M(12), loopOn ? 0 : 1) }, classic ? LC : GREY);
   if (M(19)) { const snap = val(M(19)) === 1; button(x, y + 76, CW, 13, "SNAP", snap, { tip: snap ? "Snap is on: the start, the end and the loop's ends are each played from the nearest place where the sound comes up through nothing, so none of them clicks. Click to switch it off"
     : "Snap: play the start, the end and the loop's ends from the nearest place where the sound crosses nothing (within 23 milliseconds), so that none of them clicks. Click to switch it on", click: () => setPar(2, M(19), snap ? 0 : 1) }, c); }
-  section(wx, y, w, "SAMPLE", ACC.dev, 78);
+  const more = !!M(30), ctl = more && smpTab === 1;      // (an engine from before the effect has neither the second face nor the effect's box)
+  section(wx, y, w, more ? "" : "SAMPLE", ACC.dev, 78);
+  if (more) {
+    [["SAMPLE", "The sound itself: its start, its end and its loop"], ["CONTROLS", "The filter's shape, the LFO and the pitch envelope"]].forEach(([wd, tip], i) =>
+      button(wx + i * 64, y - 1, 62, 11, wd, smpTab === i, { tip: tip + (smpTab === i ? ". Shown" : ". Click to show it"), click: () => { smpTab = i; say("SAMPLER " + wd + "."); } }, ACC.dev));
+    drawSmpFx(M, x + 376, y);
+    FG = ACC.dev;
+  }
+  if (ctl) drawSmpControls(M, wx, y, w);
+  else {
   const zw = wz.b - wz.a, X = (v) => Math.round((v - wz.a) / zw * (w - 1)), near = (v) => v >= wz.a - 1e-6 && v <= wz.b + 1e-6;
   const st = M(0).v, en = Math.max(st, M(1).v), ls = st + M(13).v * (en - st), le = st + M(14).v * (en - st);
   for (let i = 0; i < w; i++) {
@@ -2881,6 +2964,7 @@ function drawSampler(x, y) {
   num(1, M(1), "END", c, "End " + M(1).text + ": where in the sound it stops", (v) => setPar(2, M(1), Math.max(v, M(0).v + 0.002)));
   num(2, M(13), "LOOP START", loop ? LC : GREY, "Loop start " + M(13).text + ", a place between the start and the end" + (loop ? "" : ". The loop is off"), (v) => setPar(2, M(13), Math.min(v, M(14).v - 0.005)));
   num(3, M(14), "LOOP END", loop ? LC : GREY, "Loop end " + M(14).text + ", a place between the start and the end" + (loop ? "" : ". The loop is off"), (v) => setPar(2, M(14), Math.max(v, M(13).v + 0.005)));
+  }
   text(wx, y + 85, "FILTER", filt ? INK : DIM);
   choice(wx + 40, y + 83, 124, 2, M(15), ["OFF", "LOW", "HIGH", "BAND"]);
   // the knobs: the tuning, then the mode's own, then the filter's (grey while there is none), then where and how loud
@@ -2930,7 +3014,7 @@ function drawPadStrip(x, y, dv, m) {
 // none, or with one this page does not have, gets the plain panel.
 const PANELS = {
   sub: { w: 706, draw: (x, y) => drawSub(x, y) }, fm: { w: 482, draw: (x, y) => drawFM(x, y) }, pluck: { w: 296, draw: (x, y) => drawPluck(x, y) },
-  sampler: { w: 370, draw: (x, y) => drawSampler(x, y) }, drum: { w: 262, draw: (x, y) => drawDrum(x, y) },
+  sampler: { w: 466, draw: (x, y) => drawSampler(x, y) }, drum: { w: 262, draw: (x, y) => drawDrum(x, y) },
   drive: { w: 112, draw: (x, y, dv, m) => drawDrive(x, y, dv, m) }, crush: { w: 112, draw: (x, y, dv, m) => drawCrush(x, y, dv, m) },
   filter: { w: 122, draw: (x, y, dv, m) => drawFilterIns(x, y, dv, m) }, comp: { w: 132, draw: (x, y, dv, m) => drawComp(x, y, dv, m) },
   eq: { w: 150, draw: (x, y, dv, m) => drawEq(x, y, dv, m) }, strip: { w: 142, draw: (x, y, dv, m) => drawPadStrip(x, y, dv, m) },
@@ -3443,7 +3527,7 @@ function drawBarIn() {
         help: "A kit's pads, in two banks of sixteen; the tiles at the left show each bank and which of its pads hold a sound. Press a pad to hear it and choose it: what it holds is shown beside the rack. Drag a pad onto another to move it there (the two change places if that one holds a sound); hold it over the other bank's tile to reach that bank. Hold Alt while dragging to copy it. Delete empties the chosen pad. A sound dragged from the browser onto a pad lands on that pad" }) - 5);
       const pp = hollow ? { w: 178, draw: (bx, by) => drawHollow(bx, by, t, pad) } : panelOf(devAt(t, 2), par);
       add("sound", 0, device(x, y, pp.w, h, "sound", title, (bx, by) => pp.draw(bx, by, 2, par), { tools, power: isKit ? null : power(1, 2), glue: isKit ? (hollow ? 1 : 3) : 0, help: hollow ? "An empty pad. Drop a sound on it from the browser, carry another pad to it, press LOAD for a sound file, or put a drum synth on it"
-        : pp.draw === PANELS.sampler.draw ? "A sampler. The picture is its sound: the lit part plays, from its start to its end, and each end is dragged where it stands, or its number under the picture is dragged up and down. Drag the picture up to look closer, down to draw back, sideways to move along; double-click for the whole. 1-SHOT plays the sound out, with a fade in and a fade out; CLASSIC sounds while the note is held, with an envelope, and can LOOP between two places of its own. SNAP plays each of those places from the nearest point where the sound crosses nothing. The filter is off until a kind is chosen, and its knobs are grey till then. Choose a step for locks, and the start, the end, the loop's ends and the fades can each be locked on it" : "",
+        : pp.draw === PANELS.sampler.draw ? "A sampler. The picture is its sound: the lit part plays, from its start to its end, and each end is dragged where it stands, or its number under the picture is dragged up and down. Drag the picture up to look closer, down to draw back, sideways to move along; double-click for the whole. 1-SHOT plays the sound out, with a fade in and a fade out; CLASSIC sounds while the note is held, with an envelope, and can LOOP between two places of its own. SNAP plays each of those places from the nearest point where the sound crosses nothing. The filter is off until a kind is chosen, and its knobs are grey till then. CONTROLS, beside SAMPLE, shows the filter's shape, an LFO, which moves the level, the pitch, the pan or the filter once one of its amounts is turned up, and a pitch envelope; their numbers are dragged up and down. FX at the right is the sampler's own effect: click its name to choose one of nine, and its two knobs are named for the kind. Choose a step for locks, and the start, the end, the loop's ends, the fades and the kind of effect can each be locked on it" : "",
         swap: !isKit ? null : () => [{ label: "DRUM SAMPLER", on: !drum, tip: "A sample on this pad", pick: () => send("w_padsrc", t, pad, 0, pad % 8) },
           { label: "DRUM SYNTH", on: drum, tip: "A drum synth on this pad: its pitch is its own, whatever the pad", pick: () => send("w_padsrc", t, pad, 1, pad % 8) }] }));
       if (isKit && !hollow) {                         // the pad's own routing, whatever it holds

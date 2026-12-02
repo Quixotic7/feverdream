@@ -11,6 +11,13 @@ static const char *const WAVES[] = { "SAW", "SQUARE", "TRI", "SINE" };
 static const char *const LWAVES[] = { "SINE", "TRI", "SQUARE", "RANDOM" };
 static const char *const MODES[] = { "1-SHOT", "CLASSIC" };
 static const char *const SFILT[] = { "OFF", "LOWPASS", "HIGHPASS", "BANDPASS" };
+static const char *const SFX[] = { "OFF", "STRETCH", "LOOP", "PITCH ENV", "PUNCH", "8-BIT", "FM", "RING MOD", "SUB OSC", "NOISE" };
+static const char *const SLFO[] = { "SINE", "TRIANGLE", "SAW", "SQUARE", "RANDOM" };
+const char *const FD_SFX_AB[SFX_N][4] = {               /* an effect's two values, kind by kind: as drawn, then as said */
+    { "FX A", "FX B", "Effect A", "Effect B" }, { "FACTOR", "GRAIN", "Stretch Factor", "Stretch Grain" }, { "OFFSET", "LENGTH", "Loop Offset", "Loop Length" },
+    { "AMOUNT", "DECAY", "Pitch Amount", "Pitch Decay" }, { "AMOUNT", "TIME", "Punch Amount", "Punch Time" }, { "RATE", "BITS", "8-Bit Rate", "8-Bit Depth" },
+    { "AMOUNT", "FREQ", "FM Amount", "FM Frequency" }, { "AMOUNT", "FREQ", "Ring Mod Amount", "Ring Mod Frequency" }, { "AMOUNT", "FREQ", "Sub Amount", "Sub Frequency" },
+    { "AMOUNT", "COLOR", "Noise Amount", "Noise Color" } };
 static const char *const KITLAY[LK_N] = { "16 PADS", "32 PADS" };
 static const char *const FEELS[] = { "STRAIGHT", "TRIPLET" };
 static const char *const RATIOS[] = { "0.5", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "12", "14" };
@@ -148,6 +155,17 @@ static const fd_param SMP_PAR[SM_NP] = {
     { SM_FIN, "Fade In", "FADE IN", K_CONT, 1, 4000, 0, CV_EXP, U_MS, PIC_FADEIN, L, 0 },
     { SM_FOUT, "Fade Out", "FADE OUT", K_CONT, 1, 4000, 0, CV_EXP, U_MS, PIC_FADEOUT, L, 0 },
     { SM_SNAP, "Snap", "SNAP", K_TOGGLE, 0, 1, 0, 0, 0, PIC_SNAP, 0, 0 },      /* its start, its end and the loop's ends moved to where the sound crosses nothing (docs/M0-AUDIT.md 73) */
+    { SM_FX, "Effect", "FX", K_CHOICE, 0, SFX_N - 1, 0, 0, 0, PIC_MODE, L, SFX },     /* a step can lock which effect its note has (docs/M0-AUDIT.md 79) */
+    { SM_FXA, "Effect A", "FX A", K_CONT, 0, 100, 0.5f, CV_LIN, U_PCT, PIC_AMOUNT, L, 0 },
+    { SM_FXB, "Effect B", "FX B", K_CONT, 0, 100, 0.5f, CV_LIN, U_PCT, PIC_BAR, L, 0 },
+    { SM_LRATE, "LFO Rate", "LFO RATE", K_CONT, 0.1f, 30, 0.403677f, CV_EXP, U_HZ, PIC_LRATE, L, 0 },
+    { SM_LWAVE, "LFO Wave", "LFO WAVE", K_CHOICE, 0, 4, 0, 0, 0, PIC_LWAVE, 0, SLFO },
+    { SM_LVOL, "LFO to Level", "LFO LEVEL", K_CONT, 0, 100, 0, CV_LIN, U_PCT, PIC_LEVEL, L, 0 },
+    { SM_LPITCH, "LFO to Pitch", "LFO PITCH", K_CONT, 0, 100, 0, CV_LIN, U_PCT, PIC_LPITCH, L, 0 },
+    { SM_LPAN, "LFO to Pan", "LFO PAN", K_CONT, 0, 100, 0, CV_LIN, U_PCT, PIC_PAN, L, 0 },
+    { SM_LFILT, "LFO to Filter", "LFO FILTER", K_CONT, 0, 100, 0, CV_LIN, U_PCT, PIC_LCUT, L, 0 },
+    { SM_PENV, "Pitch Envelope", "P ENV", K_CONT, -48, 48, 0.5f, CV_BI, U_SEMI, PIC_TUNE, L, 0 },
+    { SM_PDEC, "Pitch Envelope Decay", "P DECAY", K_CONT, 5, 5000, 0.534026f, CV_EXP, U_MS, PIC_FD, L, 0 },
 };
 static const fd_page SMP_PAGE[] = {
     /* as 1-SHOT has them. In CLASSIC the fourth and fifth knobs of MAIN are the attack and the decay, and the first two
@@ -155,9 +173,11 @@ static const fd_page SMP_PAGE[] = {
     { "MAIN", 8, { SM_START, SM_END, SM_TUNE, SM_FIN, SM_FOUT, SM_CUT, SM_PAN, SM_LEVEL } },
     { "PLAY", 8, { SM_MODE, SM_REV, SM_LOOP, SM_START, SM_END, SM_LSTART, SM_LEND, SM_SNAP } },       /* the start, the end and the loop's two ends, on the one page */
     { "SHAPE", 7, { SM_FIN, SM_FOUT, SM_SUS, SM_REL, SM_FILT, SM_CUT, SM_RES } },
+    { "FX", 5, { SM_FX, SM_FXA, SM_FXB, SM_PENV, SM_PDEC } },
+    { "LFO", 6, { SM_LRATE, SM_LWAVE, SM_LVOL, SM_LPITCH, SM_LPAN, SM_LFILT } },
 };
-static const fd_dev SMP_DEV = { "SAMPLER", "Sampler", SMP_PAR, SM_NP, SMP_PAGE, 3, 1 };
-static const fd_dev KIT_DEV = { "KIT", "Sample kit", SMP_PAR, SM_NP, SMP_PAGE, 3, 1 };
+static const fd_dev SMP_DEV = { "SAMPLER", "Sampler", SMP_PAR, SM_NP, SMP_PAGE, 5, 1 };
+static const fd_dev KIT_DEV = { "KIT", "Sample kit", SMP_PAR, SM_NP, SMP_PAGE, 5, 1 };
 
 static const fd_param PAD_PAR[PD_NP] = {
     { PD_LAYOUT, "Pad Layout", "LAYOUT", K_CHOICE, 0, LY_N - 1, 0, 0, 0, PIC_LAYOUT, 0, FD_LAYOUT_NAME },
@@ -377,7 +397,7 @@ static const fd_dev MASTER_DEV = { "MASTER", "Master", MASTER_PAR, 2, FX_PAGE, 1
 static const fd_dev STEP_DEV = { "STEP", "Step sequencer", SEQ_PAR, SQ_NP, SEQ_PAGE, 2, 0 };
 static const fd_dev LANES_DEV = { "LANES", "Lane sequencer", SEQ_PAR, SQ_NP, SEQ_PAGE, 2, 0 };
 static const fd_dev RACK_DEV = { "DRUM RACK", "Drum rack", 0, 0, FX_PAGE, 0, 0 };
-static const fd_dev PADSMP_DEV = { "DRUM SAMPLER", "Drum sampler", SMP_PAR, SM_NP, SMP_PAGE, 3, 1 };
+static const fd_dev PADSMP_DEV = { "DRUM SAMPLER", "Drum sampler", SMP_PAR, SM_NP, SMP_PAGE, 5, 1 };
 static const fd_devtype TYPES[] = {
     { DT_STEP, 1, CAT_SEQ, &STEP_DEV, 0, 1, 0, 0, 1, 0, 0, SQ_STEP, "step", &Q_STEP },
     { DT_LANES, 1, CAT_SEQ, &LANES_DEV, 0, 1, 0, 0, 1, 0, 0, SQ_LANES, "lanes", &Q_LANES },

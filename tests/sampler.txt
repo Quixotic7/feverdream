@@ -1,9 +1,9 @@
-# The sampler's three pages on the Move (docs/M0-AUDIT.md 69): MAIN with its start and its end, each a place in the
+# The sampler's pages on the Move (docs/M0-AUDIT.md 69, 79): MAIN with its start and its end, each a place in the
 # sound; PLAY with its mode, backwards, and the loop and its two ends; SHAPE with its envelope and its filter. The
 # sound itself is checked by tools/smptest.c; here, that every value is under a knob, said, and drawn.
 speech 1
 tap 3                   # the kit's sound, pad 1: MAIN
-said Sample kit, MAIN, page 1 of 4
+said Sample kit, MAIN, page 1 of 6
 cc 72 100               # knob 2: the end, brought back
 said Sample End: 86%
 cc 71 20                # knob 1: the start, on
@@ -34,7 +34,7 @@ shot j1b-idle-cutoff
 note 5 0
 wait 900
 cc 14 1                 # PLAY
-said Sample kit, PLAY, page 2 of 4
+said Sample kit, PLAY, page 2 of 6
 note 2 127              # the loop, in 1-SHOT: it does nothing there, and says so
 said Loop: off. The loop is for Classic mode
 note 2 0
@@ -68,7 +68,7 @@ cc 14 127               # back to MAIN: in CLASSIC its fourth and fifth knobs ar
 cc 74 10
 said Attack
 cc 14 2                 # SHAPE
-said Sample kit, SHAPE, page 3 of 4
+said Sample kit, SHAPE, page 3 of 6
 cc 73 100               # the sustain, down
 said Sustain: 86%
 cc 75 6                 # the filter: none until a kind is chosen
@@ -88,8 +88,34 @@ wait 200
 shot j5-touch-filter
 note 4 0
 wait 900
+cc 14 1                 # FX (docs/M0-AUDIT.md 79): the sampler's own effect, its two values named for the kind, and the pitch envelope
+said Sample kit, FX, page 4 of 6
+cc 71 6                 # knob 1: the kind, six clicks a step
+said Effect: STRETCH
+cc 72 10                # knob 2 is that kind's first value, under that kind's name
+said Stretch Factor
+cc 71 6
+said Effect: LOOP
+cc 73 10                # and knob 3 its second
+said Loop Length
+cc 74 10                # the pitch envelope: where the note's pitch begins
+said Pitch Envelope
+cc 75 10
+said Pitch Envelope Decay
+wait 1300
+shot j6-smp-fx
+cc 14 1                 # LFO: its rate, its wave, and how far it moves the level, the pitch, the pan and the filter
+said Sample kit, LFO, page 5 of 6
+cc 72 6
+said LFO Wave: TRIANGLE
+cc 73 20
+said LFO to Level
+cc 76 20
+said LFO to Filter
+wait 1300
+shot j7-smp-lfo
 cc 14 1                 # and the pad's own page is the last, as it was: with one knob more, how much of the pad goes into the effects
-said Page 4 of 4
+said Page 6 of 6
 note 6 127
 said Effects Send: 100%. The track has no effects
 note 6 0

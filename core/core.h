@@ -90,7 +90,13 @@ enum { SY_WAVE1, SY_WAVE2, SY_OCT2, SY_DETUNE, SY_MIX, SY_SUB, SY_NOISE, SY_GLID
  * (1-SHOT), 1 sounds while the note is held (CLASSIC), with a sustain and a release and, switched on, the loop.
  * SM_FILT: 0 no filter, then low-pass, high-pass, band-pass. (Until version 2 the second value was a length.) */
 enum { SM_START, SM_END, SM_TUNE, SM_ATT, SM_DEC, SM_CUT, SM_PAN, SM_LEVEL, SM_MODE, SM_REV, SM_SUS, SM_REL, SM_LOOP, SM_LSTART, SM_LEND,
-       SM_FILT, SM_RES, SM_FIN, SM_FOUT, SM_SNAP, SM_NP };       /* (each mode has its own: 1-SHOT a fade in and a fade out, CLASSIC the envelope's four) */
+       SM_FILT, SM_RES, SM_FIN, SM_FOUT, SM_SNAP,                /* (each mode has its own: 1-SHOT a fade in and a fade out, CLASSIC the envelope's four) */
+       /* (docs/M0-AUDIT.md 79) one effect of its own, of a kind (SFX_*) with two values whose meaning is the kind's; an LFO,
+        * begun afresh by each note, and how far it moves the level, the pitch, the place between the sides and the
+        * filter; and a fall of the pitch at the note's start: how far from, and how long it takes */
+       SM_FX, SM_FXA, SM_FXB, SM_LRATE, SM_LWAVE, SM_LVOL, SM_LPITCH, SM_LPAN, SM_LFILT, SM_PENV, SM_PDEC, SM_NP };
+enum { SFX_OFF, SFX_STRETCH, SFX_LOOP, SFX_PITCH, SFX_PUNCH, SFX_8BIT, SFX_FM, SFX_RING, SFX_SUB, SFX_NOISE, SFX_N };
+extern const char *const FD_SFX_AB[SFX_N][4];           /* what an effect's two values are called, kind by kind (devices.c) */
 void m_sampler_old(float *p, int ver);                  /* model.c: a sampler's values as an earlier version wrote them, made what they mean now */
 enum { PD_LAYOUT, PD_ROOT, PD_SCALE, PD_OCT, PD_NP };
 enum { TG_MICRO, TG_RATCH, TG_CHANCE, TG_COND, TG_FUNC, TG_AMOUNT, TG_LENGTH, TG_SLIDE, CL_SPEED, CL_FEEL, CL_LEN,

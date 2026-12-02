@@ -4915,3 +4915,85 @@ the choice.
 - Seen in the page on the sub synth's knobs, enlarged. Not seen: every device's knobs one by one; a knob greyed
   as idle; the phone's layout.
 
+
+## 79. The sampler's own effect, its LFO and its pitch envelope (1 December 2026)
+
+Told, with pictures of Live's Drum Sampler and of Simpler's Controls tab: "Ableton has another Drum sampler
+which has a section with various effects you can apply. I think we should add this to our drum sampler, and
+the FX type should be step lockable", and "Ableton's simpler also has this second tab for controls which Is
+nice in that it shows the filter settings, has a LFO you can turn on, and a pitch envelope".
+
+**What was built**
+
+- Eleven values more on the sampler (`SM_FX` to `SM_PDEC` in `core/core.h`; rows in `core/devices.c`), which
+  now has 31 of the 32 a device may have. A project from before reads as it did: the new values take their
+  defaults, which change nothing (`make golden`: as recorded).
+- **The effect** (`SM_FX`, `SM_FXA`, `SM_FXB`): one of nine kinds, or none, worked out in the voice itself
+  (`smp_set` and `smp_render` in `core/dsp.c`), so each note has its own. The kind is a choice a step can lock;
+  its two values can be locked too. The kinds are the ones in the picture of Live's list:
+
+  | Kind | First value | Second value |
+  |---|---|---|
+  | STRETCH | FACTOR: up to eight times as long, at the same pitch (two grains, overlapped) | GRAIN: 5 to 200 ms |
+  | LOOP | OFFSET: where along the sound a short loop begins | LENGTH: 4 to 500 ms |
+  | PITCH ENV | AMOUNT: from two octaves under to two over | DECAY: 5 ms to 2 s |
+  | PUNCH | AMOUNT: the front up to four times as loud | TIME: 5 to 300 ms |
+  | 8-BIT | RATE: frames read a second, down to 400 | BITS: from eight bits down to two |
+  | FM | AMOUNT: how far a sine bends the pitch | FREQ: 1 Hz to 4 kHz |
+  | RING MOD | AMOUNT: how much of the sound times a sine | FREQ: 20 Hz to 5 kHz |
+  | SUB OSC | AMOUNT: a low sine as loud as the sound is | FREQ: 30 to 200 Hz |
+  | NOISE | AMOUNT: noise as loud as the sound is | COLOR: how bright |
+
+- **The LFO** (`SM_LRATE`, `SM_LWAVE`, and four amounts): 0.1 to 30 Hz; sine, triangle, saw, square or random;
+  it begins afresh with each note and moves the level, the pitch (up to an octave), the pan and the filter's
+  frequency, each by its own amount.
+- **The pitch envelope** (`SM_PENV`, `SM_PDEC`): the note begins up to four octaves off its pitch and comes
+  home over 5 ms to 5 s.
+- **The page** (`drawSmpControls`, `drawSmpFx` in `web/js/main.js`): SAMPLE and CONTROLS over the sampler's
+  picture. CONTROLS shows the filter's shape, the LFO's wave and the pitch envelope's curve, each with its
+  values as numbers under it, dragged up and down. A box FX at the right has the kind (a list), a picture of
+  what that kind does to a sound, and two knobs named for the kind. With a step chosen, picking a kind locks it
+  on that step, and a mark shows on the name. The panel is 96 dots wider.
+- **The Move**: two pages more on the sampler, FX (the kind, its two values, the pitch envelope's two) and LFO
+  (six values), between SHAPE and the pad's own page, which stays the last: a kit's sampler pad has six pages
+  now where it had four. The effect's two knobs are drawn and said under their kind's names ("Stretch Factor",
+  "Loop Length").
+
+**Choices of mine, to be told otherwise**
+
+- The names of the two knobs, beyond Stretch's FACTOR and GRAIN which the picture shows, are from memory of
+  Live and from what each value does; they were not checked against Live.
+- The two values are shared by all kinds: changing the kind keeps where the knobs stand. Live keeps a pair for
+  each kind.
+- The LFO has no switch. It is on when one of its four amounts is above nothing, which costs no value; there is
+  room for one value more on the sampler and a switch would take it.
+- The pitch envelope is an amount and a decay, not Simpler's four-stage envelope.
+- Every amount is shown as a percentage, also where a truer unit exists (the stretch's factor, the frequencies).
+- On the Move the new values use pictures that were there already; none was drawn for them.
+- The pad's own page staying last puts it five turns of the wheel from MAIN rather than three.
+- LOOP in 1-SHOT lasts as long as the sound would have lasted, then ends.
+
+**Checked**
+
+- `make smp-test`: eleven checks more, one for each kind, one for the LFO and one that a step's lock of the
+  kind is heard on that step only and that the effect is kept with the kit. They measure the sound: PUNCH
+  0.3252 in the first 5 ms against 0.0846 plain; RING MOD of a 441 Hz tone by 1 kHz leaves 0.0004 at 441 Hz
+  and 0.0424 at 1441 Hz; STRETCH makes half a second 2.75 times as long and comes up through nothing 41 times
+  in a tenth of a second against 44 plain; SUB OSC and NOISE are silent once the sound has ended.
+- `make check`: all passed, 433 checks. `tests/sampler.txt` turns to the FX and the LFO pages on the simulated
+  Move and hears their names said; `tests/pads.txt` and `tests/keeping.txt` reach the pad's page two turns
+  further on.
+- In the page, silent, in a tab of its own: the list of kinds; PUNCH, 8-BIT and STRETCH chosen, each with its
+  picture and its knobs' names; 8-BIT locked on step 5, the mark shown, and OFF again with the step let go;
+  the CONTROLS tab with a low-pass drawn, the LFO's wave changed to square, the LFO's level and the pitch
+  envelope's amount dragged.
+- The two new pages as the simulated Move draws them (`build/shots/j6-smp-fx.pgm`, `j7-smp-lfo.pgm`): two
+  labels were cut off at eight letters and were shortened to P ENV and P DECAY.
+
+**Not checked**
+
+- By ear: none of it was listened to. Whether the kinds sound like Live's was not compared, and STRETCH with
+  two grains will not be as smooth as Live's.
+- What the engine's load is with many notes each stretching: not measured.
+- A sampler track that is not a kit, in the page and on the Move, beyond the tests' own.
+- On the Move itself: not installed.

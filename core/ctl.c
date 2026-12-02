@@ -91,26 +91,33 @@ static void smp_pages(fd_page *pg, int classic)
     pg[0].ids[3] = pg[2].ids[0] = (uint8_t)(classic ? SM_ATT : SM_FIN);
     pg[0].ids[4] = pg[2].ids[1] = (uint8_t)(classic ? SM_DEC : SM_FOUT);
 }
+/* .. and its effect's two knobs are called what the kind of effect makes of them (docs/M0-AUDIT.md 79). par: a copy */
+static void smp_fx_names(fd_param *par, const float *p)
+{
+    const int kind = (int)(p[SM_FX] + 0.5f), k = kind < 0 || kind >= SFX_N ? 0 : kind;
+    par[SM_FXA].label = FD_SFX_AB[k][0], par[SM_FXA].name = FD_SFX_AB[k][2];
+    par[SM_FXB].label = FD_SFX_AB[k][1], par[SM_FXB].name = FD_SFX_AB[k][3];
+}
 static const fd_dev *kit_dev(int t)
 {
-    static fd_param par[2][28];                         /* the device's own values (a sampler has 17) and the routing's four */
-    static fd_page page[2][4];
+    static fd_param par[2][40];                         /* the device's own values (a sampler has 31) and the routing's five */
+    static fd_page page[2][6];
     static fd_dev dev[2];
     const int drum = P.t[t].slot[P.t[t].pad_sel & (FD_NPAD - 1)].src == SRC_DRUM;
     if (!dev[drum].name) {
         const fd_dev *src = dev_of(t, DV_SOUND), *strip = r_type(DT_PADSTRIP)->dev;
-        int i, n = src->npar > 24 ? 24 : src->npar;
+        int i, n = src->npar > KP ? KP : src->npar;
         memcpy(par[drum], src->par, sizeof(fd_param) * (size_t)n);
-        for (i = 0; i < strip->npar && n < 28; i++, n++)
+        for (i = 0; i < strip->npar && n < 40; i++, n++)
             par[drum][n] = strip->par[i], par[drum][n].id = KP + strip->par[i].id;
-        for (i = 0; i < src->npage && i < 3; i++)
+        for (i = 0; i < src->npage && i < 5; i++)
             page[drum][i] = src->page[i];
         page[drum][i] = (fd_page){ "PAD", 7, { drum ? DR_LEVEL : SM_LEVEL, drum ? DR_PAN : SM_PAN, KP + PS_S1, KP + PS_S2, KP + PS_ENTRY, KP + PS_CHOKE, KP + PS_FX } };
         dev[drum] = *src;
         dev[drum].par = par[drum], dev[drum].npar = n, dev[drum].page = page[drum], dev[drum].npage = i + 1;
     }
     if (!drum)
-        smp_pages(page[0], P.t[t].slot[P.t[t].pad_sel & (FD_NPAD - 1)].p[SM_MODE] > 0.5f);
+        smp_pages(page[0], P.t[t].slot[P.t[t].pad_sel & (FD_NPAD - 1)].p[SM_MODE] > 0.5f), smp_fx_names(par[0], P.t[t].slot[P.t[t].pad_sel & (FD_NPAD - 1)].p);
     {   /* A sampler has a page more than a drum synth (docs/M0-AUDIT.md 69). When the pad chosen holds the other kind,
          * the page shown stays the pad's own if it was that, and is never one the device has not */
         static uint8_t was[FD_NT];
@@ -133,16 +140,17 @@ static const fd_dev *loop_dev(int t)
 /* a sampler track's sound as the wheel finds it: the sampler, its knobs as its mode has them */
 static const fd_dev *smp_dev(int t)
 {
-    static fd_page page[3];
+    static fd_page page[5];
+    static fd_param par[SM_NP];
     static fd_dev dev;
     const fd_dev *src = dev_of(t, DV_SOUND);
-    if (!dev.name && src->npage == 3) {
-        memcpy(page, src->page, sizeof page);
-        dev = *src, dev.page = page;
+    if (!dev.name && src->npage == 5 && src->npar == SM_NP) {
+        memcpy(page, src->page, sizeof page), memcpy(par, src->par, sizeof par);
+        dev = *src, dev.page = page, dev.par = par;
     }
     if (!dev.name)
         return src;
-    smp_pages(page, P.t[t].slot[0].p[SM_MODE] > 0.5f);
+    smp_pages(page, P.t[t].slot[0].p[SM_MODE] > 0.5f), smp_fx_names(par, P.t[t].slot[0].p);
     return &dev;
 }
 static const fd_dev *sound_dev(int t) { return P.t[t].type == TY_KIT ? kit_dev(t) : P.t[t].type == TY_AUDIO ? loop_dev(t) : P.t[t].type == TY_SAMPLER ? smp_dev(t) : dev_of(t, DV_SOUND); }
