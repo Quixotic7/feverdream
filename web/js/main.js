@@ -408,10 +408,8 @@ function setPar(dv, p, v) {
 }
 function turn(dv, p, x, y, w, h, what, idle) {    // drag up and down to turn it. idle: why it does nothing as things stand, if it does nothing
   const lk = lockStep >= 0 && p.lock ? (p.lock === 2 ? ". Locked on step " : ". Drag to lock it on step ") + (lockStep + 1) : ". Drag up or down";
-  if (mapping && lockStep < 0) return mapTurn(dv, p, x, y, w, h, what || p.label);
-  const hb = heldBy(dv, p);
-  if (hb >= 0) return hit(x, y, w, h, { tip: (what || p.label) + " " + p.text + ". " + macName(hb) + " holds it: turn that macro to move it. To turn it by hand, switch the mapping off or take it away, in the list the macro's name opens",
-    click: () => say(macName(hb) + " HOLDS " + (what || p.label) + ": TURN THE MACRO.") });
+  const cl = claimed(dv, p, x, y, w, h, what || p.label);
+  if (cl) return cl.over;
   return hit(x, y, w, h, { tip: (what || p.label) + " " + p.text + (idle ? ". It does nothing now: " + idle : "") + lk, start: () => p.v, drag: (d, v0) => setPar(dv, p, v0 - d.dy / 110) });
 }
 
@@ -423,7 +421,7 @@ function turn(dv, p, x, y, w, h, what, idle) {    // drag up and down to turn it
 // A mapping as the project keeps it: [device's id, value's id, layer, source, flags (1 off, 2 both ways), a, b].
 const ML_RND = 0, ML_EXP = 1, ML_MAC = 2, MP_VEL = 240, MP_TIME = 241, LATE_MS = 40;
 const SRCC = ["#f07a28", "#f25fa7", "#9b7bff", "#a8d24b"], MACC = "#a8d24b", XSN = ["VELOCITY", "PITCH BEND", "MOD WHEEL", "AFTERTOUCH"], LAYN = ["RANDOM", "EXPRESSION", "MACRO"];
-const SBW = 17, EXW = 96, RNW = 172, RNC = 84, MCW = 40, MAPW = 282, macW = (n) => (n >> 1) * MCW + 10;
+const SBW = 17, EXW = 96, RNW = 172, RNC = 84, MCW = 40, MAPW = 290, macW = (n) => (n >> 1) * MCW + 10;
 const MAPDV = [2, 12, 4, 5, 10, 11, 3];                 // the places a kit's macro reaches: the pad, its routing, the effects, the mix
 let mapping = null;                                     // the source being mapped: { layer, src, t }
 const biWant = new Map();                               // a random source asked to reach both ways before anything follows it
@@ -478,12 +476,47 @@ function mapHit(x, y, w, h, inst, param, nm, delta, far = pc, more = "") {
       say(sn + " TO " + nm + (off ? " IS ON AGAIN." : " IS SWITCHED OFF: IT IS KEPT, AND DOES NOTHING."));
     } });
 }
-function mapTurn(dv, p, x, y, w, h, nm) {               // a knob or a number, while a source is being mapped
+// A value that is not the hand's to turn as things stand: a source is being mapped, so a press gives the value to
+// the source; or a macro holds it. Every control that turns a value asks here first, the ones with a drag of their
+// own too (a sample's points, a handle on a picture). null: it is free. delta: how far a drag is, where not a knob's.
+function claimed(dv, p, x, y, w, h, nm, delta) {
+  if (!p) return null;
+  if (mapping && lockStep < 0) return { over: mapTurn(dv, p, x, y, w, h, nm, delta) };
+  const hb = heldBy(dv, p);
+  if (hb < 0) return null;
+  return { over: hit(x, y, w, h, { tip: nm + " " + p.text + ". " + macName(hb) + " holds it: turn that macro to move it. To move it by hand, switch the mapping off or take it away, in the list the macro's name opens",
+    click: () => say(macName(hb) + " HOLDS " + nm + ": TURN THE MACRO.") }) };
+}
+// A picture, or a handle on one, that sets a value across and a value up and down, while a source is being mapped:
+// the way the drag first goes says which of the two is given to the source. sw, sh: the dots a whole turn is.
+function mapPic(x, y, w, h, dv, px, py, sw, sh, what) {
+  const { layer, src } = mapping, sn = srcName(layer, src), inst = instOf(sel.t, dv), can = (p) => !!p && mapCan(dv, p);
+  const mine = (p) => { const m = can(p) ? mapFor(inst, p.id, layer) : null; return m && m[3] === src ? m : null; }, both = can(px) && can(py);
+  if (!can(px) && !can(py)) return hit(x, y, w, h, { tip: what + ". " + sn + " cannot be mapped to this. Escape ends mapping", click: () => say(sn + " CANNOT BE MAPPED TO THIS.") });
+  const told = [px, py].filter(mine).map((p) => { const m = mine(p); return sn + " moves " + p.label + " " + pc(amtOf(m)) + (m[4] & 1 ? ", switched off" : ""); }).join("; ");
+  let axis = 0, last = null;
+  return hit(x, y, w, h, { tip: what + ". Drag " + (both ? "across to have " + sn + " move " + px.label + ", up and down for " + py.label : "to have " + sn + " move " + (can(px) ? px : py).label) + ". " + (told ? told + ". " : "") + "Click to switch what it moves here off and on",
+    start: () => [mine(px) ? amtOf(mine(px)) : 0, mine(py) ? amtOf(mine(py)) : 0],
+    drag: (d, v0) => {
+      if (!axis) axis = !can(py) ? 1 : !can(px) ? 2 : Math.abs(d.dx) >= Math.abs(d.dy) ? 1 : 2;
+      const p = axis === 1 ? px : py, a = clamp(axis === 1 ? v0[0] + d.dx / sw : v0[1] - d.dy / sh, -1, 1);
+      last = { p, a }; send("w_map", sel.t, inst, p.id, layer, src, 0, a);
+    },
+    end: () => { if (last) say(Math.abs(last.a) < 0.01 ? last.p.label + " NO LONGER FOLLOWS " + sn + "." : sn + " MOVES " + last.p.label + " " + pc(last.a) + (layer === ML_MAC ? " FROM WHERE IT STOOD." : ".")); },
+    click: () => {
+      const ms = [px, py].map((p) => [p, mine(p)]).filter(([, m]) => m);
+      if (!ms.length) return say("DRAG HERE TO HAVE " + sn + " MOVE " + [px, py].filter(can).map((p) => p.label).join(" OR ") + ".");
+      const off = ms.every(([, m]) => m[4] & 1);
+      ms.forEach(([p]) => send("w_map", sel.t, inst, p.id, layer, src, 3, off ? 1 : 0));
+      say(sn + " TO " + ms.map(([p]) => p.label).join(" AND ") + (off ? " IS ON AGAIN." : " IS SWITCHED OFF."));
+    } });
+}
+function mapTurn(dv, p, x, y, w, h, nm, delta) {        // a knob or a number, while a source is being mapped
   if (!mapCan(dv, p)) {
     const why = p.kind !== 0 ? "Only a value that turns smoothly can be mapped" : mapping.layer === ML_MAC ? "A macro reaches a pad, its routing, an effect or the mix" : LAYN[mapping.layer].toLowerCase() + " reaches the instrument's own values only";
     return hit(x, y, w, h, { tip: nm + " " + p.text + ". " + why + ". Escape ends mapping", click: () => say(why.toUpperCase() + ".") });
   }
-  return mapHit(x, y, w, h, instOf(sel.t, dv), p.id, nm, (d) => (d.dx - d.dy) / 110);
+  return mapHit(x, y, w, h, instOf(sel.t, dv), p.id, nm, delta || ((d) => (d.dx - d.dy) / 110));
 }
 // A mapped value's reach, as its knob draws it: a band outside the knob from lo to hi, and a white mark where the
 // value stands now. The band shown is the layer being mapped, or the open strip's, or the macros' when they are open.
@@ -656,7 +689,7 @@ function drawMapList(top, bot) {                        // returns its width
   rect(7, top + 7, 5, 1, hue); text(17, top + 4, LAYN[layer] + " MAPPINGS", INK);
   button(w - 40, top + 2, 34, 10, "DONE", false, { tip: "End mapping: the browser comes back. Or press Escape", click: mapEnd }, hue);
   text(w - 46 - tw(cnt), top + 4, cnt, DIM);
-  [[14, layer === ML_MAC ? "MACRO" : "SOURCE"], [84, "WHERE"], [130, "VALUE"], [188, "MIN"], [230, "MAX"]].forEach(([x, s]) => text(x, top + 17, s, DIM));
+  [[14, layer === ML_MAC ? "MACRO" : "SOURCE"], [84, "WHERE"], [130, "VALUE"], [196, "MIN"], [238, "MAX"]].forEach(([x, s]) => text(x, top + 17, s, DIM));
   rect(4, top + 26, w - 10, 1, GREY);
   if (!rows.length) text(14, top + 31, "NOTHING FOLLOWS " + (layer === ML_MAC ? "A MACRO" : layer === ML_RND ? "A RANDOM SOURCE" : "THE HAND") + " YET.", DIM);
   rows.slice(0, room).forEach((row, i) => {
@@ -675,7 +708,7 @@ function drawMapList(top, bot) {                        // returns its width
       seldev = d.role === "strip" ? "strip" : d.role === "ins" ? "ins" + d.at : d.role === "mix" ? "mix" : "sound";
       say(row.value + " OF " + row.where + ".");
     } });
-    text(84, y, fitw(row.where, 44), off ? GREY : o3 ? INK : DIM); text(130, y, fitw(row.value, 56), off ? GREY : o3 ? INK : DIM);
+    text(84, y, fitw(row.where, 44), off ? GREY : o3 ? INK : DIM); text(130, y, fitw(row.value, 64), off ? GREY : o3 ? INK : DIM);
     const cell = (x, s, tip, start, dragTo, said) => {
       let last = null;
       const over = hit(x - 2, y - 2, 40, RH, dragTo ? { tip, start, drag: (dd, s0) => { last = dragTo(dd, s0); }, end: () => { if (last !== null) say(said(last)); } } : { tip });
@@ -684,16 +717,16 @@ function drawMapList(top, bot) {                        // returns its width
     };
     const saidEnd = (which) => () => sn + " TO " + row.value + " OF " + row.where + ": " + which + " MOVED.";
     if (layer === ML_MAC) {
-      cell(188, wordAt(ends[0]), "MIN: where " + row.value + " stands with " + sn + " at nothing. Drag up or down", () => m[5], (dd, v0) => { const v = clamp(v0 + d1(dd)); send("w_map", t, inst, param, layer, m[3], 1, v); return v; }, saidEnd("MIN"));
-      cell(230, wordAt(ends[1]), "MAX: where " + row.value + " stands with " + sn + " turned all the way. Drag up or down; under the MIN, the macro turns it backwards", () => m[6], (dd, v0) => { const v = clamp(v0 + d1(dd)); send("w_map", t, inst, param, layer, m[3], 2, v); return v; }, saidEnd("MAX"));
+      cell(196, wordAt(ends[0]), "MIN: where " + row.value + " stands with " + sn + " at nothing. Drag up or down", () => m[5], (dd, v0) => { const v = clamp(v0 + d1(dd)); send("w_map", t, inst, param, layer, m[3], 1, v); return v; }, saidEnd("MIN"));
+      cell(238, wordAt(ends[1]), "MAX: where " + row.value + " stands with " + sn + " turned all the way. Drag up or down; under the MIN, the macro turns it backwards", () => m[6], (dd, v0) => { const v = clamp(v0 + d1(dd)); send("w_map", t, inst, param, layer, m[3], 2, v); return v; }, saidEnd("MAX"));
     } else if (bi) {
       const amt = (to) => { const a = keepAmt(Math.max(0.011, to)) * (m[5] < 0 ? -1 : 1); send("w_map", t, inst, param, layer, m[3], 0, a); return a; };
-      cell(188, wordAt(ends[0]), "The low end of its reach: as far under where the knob stands as the high end is over it. Drag up or down for a wider or a narrower reach", () => Math.abs(m[5]), (dd, a0) => amt(a0 - d1(dd)), saidEnd("ITS REACH"));
-      cell(230, wordAt(ends[1]), "The high end of its reach. Drag up or down for a wider or a narrower reach", () => Math.abs(m[5]), (dd, a0) => amt(a0 + d1(dd)), saidEnd("ITS REACH"));
+      cell(196, wordAt(ends[0]), "The low end of its reach: as far under where the knob stands as the high end is over it. Drag up or down for a wider or a narrower reach", () => Math.abs(m[5]), (dd, a0) => amt(a0 - d1(dd)), saidEnd("ITS REACH"));
+      cell(238, wordAt(ends[1]), "The high end of its reach. Drag up or down for a wider or a narrower reach", () => Math.abs(m[5]), (dd, a0) => amt(a0 + d1(dd)), saidEnd("ITS REACH"));
     } else {
-      cell(188, wordAt(ends[0]), q ? "MIN: where the knob itself stands, which is where " + row.value + " is with " + sn + " at nothing. Drag up or down: the knob turns, and the MAX stays where it is" : "As played: " + sn + " throws it one way from there",
+      cell(196, wordAt(ends[0]), q ? "MIN: where the knob itself stands, which is where " + row.value + " is with " + sn + " at nothing. Drag up or down: the knob turns, and the MAX stays where it is" : "As played: " + sn + " throws it one way from there",
         () => ({ v: row.v, a: m[5] }), !q ? null : (dd, s0) => { const v = clamp(s0.v + d1(dd)); send("w_setinst", t, inst, param, v); send("w_map", t, inst, param, layer, m[3], 0, keepAmt(s0.v + s0.a - v)); return v; }, saidEnd("MIN"));
-      cell(230, wordAt(ends[1]), "MAX: where " + row.value + " is with " + sn + " at its full throw. Drag up or down", () => m[5], (dd, a0) => { const a = keepAmt(a0 + d1(dd)); send("w_map", t, inst, param, layer, m[3], 0, a); return a; }, saidEnd("MAX"));
+      cell(238, wordAt(ends[1]), "MAX: where " + row.value + " is with " + sn + " at its full throw. Drag up or down", () => m[5], (dd, a0) => { const a = keepAmt(a0 + d1(dd)); send("w_map", t, inst, param, layer, m[3], 0, a); return a; }, saidEnd("MAX"));
     }
     const ox = hit(w - 18, y - 2, 10, RH, { tip: "Take this mapping away: " + row.value + " of " + row.where + " no longer follows " + sn, click: () => { send("w_map", t, inst, param, layer, m[3], 4, 0); say(row.value + " OF " + row.where + " NO LONGER FOLLOWS " + sn + "."); } });
     text(w - 16, y, "X", ox ? INK : GREY);
@@ -2918,12 +2951,20 @@ function scope(x, y, w, h, buf, c = FG, gain = 0) {            // the signal its
   return pk > 0.021;
 }
 function pad2(x, y, w, h, dv, px, py, tip) {                    // a picture dragged on: across for one value, up and down for another
+  const bx = px && bandOf(dv, px), by = py && bandOf(dv, py);
+  if (bx) rect(x + w - 4, y + 1, 3, 3, bx.c);                   // something moves one of its values: a dot of that source's colour, in its corner
+  if (by) rect(x + w - (bx ? 8 : 4), y + 1, 3, 3, by.c);
+  if (mapping && lockStep < 0) return mapPic(x, y, w, h, dv, px, py, w, h, String(tip).split(". ")[0]);
   return hit(x, y, w, h, { tip, start: () => [px ? px.v : 0, py ? py.v : 0],
     drag: (d, v0) => { if (px) setPar(dv, px, v0[0] + d.dx / w); if (py) setPar(dv, py, v0[1] - d.dy / h); } });
 }
 function grab(hx, hy, dv, px, py, w, h, tip) {                  // a handle on a picture: a hollow square, dragged across for px and up and down for py (either may be missing)
-  const over = hit(hx - 5, hy - 5, 11, 11, { tip, start: () => [px ? px.v : 0, py ? py.v : 0], drag: (d, v0) => { if (px) setPar(dv, px, v0[0] + d.dx / w); if (py) setPar(dv, py, v0[1] - d.dy / h); } });
-  mark(hx, hy, over ? PAL[sel.t] : INK);
+  const bx = px && bandOf(dv, px), by = py && bandOf(dv, py), held = (px && heldBy(dv, px) >= 0) || (py && heldBy(dv, py) >= 0);
+  if (bx) rect(hx + Math.round((clamp(bx.lo) - px.v) * w), hy, Math.round((clamp(bx.hi) - clamp(bx.lo)) * w) + 1, 1, bx.c);      // how far a source moves it: a line through the handle, along the way it goes
+  if (by) rect(hx, hy - Math.round((clamp(by.hi) - py.v) * h), 1, Math.round((clamp(by.hi) - clamp(by.lo)) * h) + 1, by.c);
+  const over = mapping && lockStep < 0 ? mapPic(hx - 5, hy - 5, 11, 11, dv, px, py, w, h, String(tip).split(". ")[0])
+    : hit(hx - 5, hy - 5, 11, 11, { tip, start: () => [px ? px.v : 0, py ? py.v : 0], drag: (d, v0) => { if (px) setPar(dv, px, v0[0] + d.dx / w); if (py) setPar(dv, py, v0[1] - d.dy / h); } });
+  mark(hx, hy, over ? PAL[sel.t] : held ? MACC : (bx && bx.mine) || (by && by.mine) ? (bx && bx.mine ? bx : by).c : INK);
 }
 function mark(hx, hy, c = INK) { rect(hx - 2, hy - 2, 5, 5, c); rect(hx - 1, hy - 1, 3, 3, PAPER); }      // a breakpoint on a picture
 function area(x, y, w, h, fn, c = FG) {                         // a shape standing on its base: filled faintly, its top edge bright. fn(u) is its height, 0..1
@@ -3134,9 +3175,9 @@ function curve(x, y, w, h, fn, c = FG) {                // a line: fn(u) is -1..
 }
 function numCell(dv, p, x, y, w, label, col, idle = "", what = "") {      // a value as a number under its name, dragged up and down
   if (!p) return;
-  const over = turn(dv, p, x, y, w, 17, what || (label === p.label ? "" : p.label), idle), v = fitv(p.text, w - 1);
-  const hb = heldBy(dv, p), bd = bandOf(dv, p);
-  text(x, y, fitw(label, w - 1), bd && bd.mine ? bd.c : idle ? GREY : over ? INK : DIM); text(x, y + 9, v, hb >= 0 ? MACC : idle ? GREY : p.lock === 2 ? INK : col);
+  const over = turn(dv, p, x, y, w, 17, what || (label === p.label ? "" : p.label), idle);
+  const hb = heldBy(dv, p), bd = bandOf(dv, p), v = fitv(bd && bd.mine ? bd.words : p.text, w - 1);
+  text(x, y, fitw(label, w - 1), bd && bd.mine ? bd.c : idle ? GREY : over ? INK : DIM); text(x, y + 9, v, hb >= 0 ? MACC : bd && bd.mine ? bd.c : idle ? GREY : p.lock === 2 ? INK : col);
   if (bd) rect(x, y + 17, tw(v), 1, bd.c);              // something moves it: a line of that source's colour
   else if (over) rect(x, y + 17, tw(v), 1, INK);
 }
@@ -3248,18 +3289,29 @@ function drawSampler(x, y) {
     dbl: () => waveWin(0, 1) });
   // its two ends, and the loop's: each dragged where it stands (with a step chosen for locks, the lock is that step's)
   const lockTip = (p) => lockStep >= 0 ? (p.lock === 2 ? ". Locked on step " : ". Drag to lock it on step ") + (lockStep + 1) : ". Drag it";
-  const grab1 = (v, y0, hh, tip, get, put) => near(v) && hit(wx + X(v) - 3, y0, 7, hh, { tip, cursor: "ew-resize", start: get, drag: (d, v0) => put(v0 + d.dx / (w - 1) * zw) });
-  grab1(st, py + 12, h - 12, "Start " + M(0).text + ": where in the sound it begins" + lockTip(M(0)), () => M(0).v, (v) => setPar(2, M(0), Math.min(v, M(1).v - 0.002)));
-  grab1(en, py + 12, h - 12, "End " + M(1).text + ": where in the sound it stops" + lockTip(M(1)), () => M(1).v, (v) => setPar(2, M(1), Math.max(v, M(0).v + 0.002)));
+  // (while a source is being mapped the drag gives the point to the source, as far as it is dragged; one a macro holds is the macro's)
+  const grab1 = (v, y0, hh, tip, get, put, p, nm, k = 1) => {
+    if (!near(v)) return;
+    const cl = claimed(2, p, wx + X(v) - 3, y0, 7, hh, nm, (d) => d.dx / (w - 1) * zw * k);
+    if (!cl) hit(wx + X(v) - 3, y0, 7, hh, { tip, cursor: "ew-resize", start: get, drag: (d, v0) => put(v0 + d.dx / (w - 1) * zw) });
+  };
+  const reach = (p, y0, at) => { const bd = bandOf(2, p); if (!bd) return; const a = Math.max(0, Math.min(w - 1, X(at(clamp(bd.lo))))), b = Math.max(0, Math.min(w - 1, X(at(clamp(bd.hi))))); rect(wx + a, y0, b - a + 1, 2, bd.c); };
+  reach(M(0), py + h - 2, (u) => u); reach(M(1), py + h - 2, (u) => u);      // how far a source moves a point: a line along the picture's foot, the loop's along its head
+  if (loop) { reach(M(13), py - 5, (u) => st + u * (en - st)); reach(M(14), py - 5, (u) => st + u * (en - st)); }
+  grab1(st, py + 12, h - 12, "Start " + M(0).text + ": where in the sound it begins" + lockTip(M(0)), () => M(0).v, (v) => setPar(2, M(0), Math.min(v, M(1).v - 0.002)), M(0), "START");
+  grab1(en, py + 12, h - 12, "End " + M(1).text + ": where in the sound it stops" + lockTip(M(1)), () => M(1).v, (v) => setPar(2, M(1), Math.max(v, M(0).v + 0.002)), M(1), "END");
   if (loop && en - st > 0.001) {
-    grab1(ls, py - 2, 14, "Loop start " + M(13).text + ", a place between the start and the end" + lockTip(M(13)), () => st + M(13).v * (en - st), (v) => setPar(2, M(13), Math.min((v - st) / (en - st), M(14).v - 0.005)));
-    grab1(le, py - 2, 14, "Loop end " + M(14).text + ", a place between the start and the end" + lockTip(M(14)), () => st + M(14).v * (en - st), (v) => setPar(2, M(14), Math.max((v - st) / (en - st), M(13).v + 0.005)));
+    grab1(ls, py - 2, 14, "Loop start " + M(13).text + ", a place between the start and the end" + lockTip(M(13)), () => st + M(13).v * (en - st), (v) => setPar(2, M(13), Math.min((v - st) / (en - st), M(14).v - 0.005)), M(13), "LOOP START", 1 / (en - st));
+    grab1(le, py - 2, 14, "Loop end " + M(14).text + ", a place between the start and the end" + lockTip(M(14)), () => st + M(14).v * (en - st), (v) => setPar(2, M(14), Math.max((v - st) / (en - st), M(13).v + 0.005)), M(14), "LOOP END", 1 / (en - st));
   }
   // .. and each as a number under the picture, in its marker's colour: dragged up and down (docs/M0-AUDIT.md 74)
   const num = (i, p, label, col, tip, put) => {
-    const fx = wx + i * 76, over = hit(fx, y + 61, 70, 17, { tip: tip + lockTip(p).replace("Drag it", "Drag up or down"), cursor: "ns-resize", start: () => p.v, drag: (d, v0) => put(v0 - d.dy / 300) });
-    text(fx, y + 61, label, over ? INK : DIM); text(fx, y + 70, p.text, p.lock === 2 ? INK : col);
-    if (over) rect(fx, y + 78, tw(p.text), 1, INK);
+    const fx = wx + i * 76, cl = claimed(2, p, fx, y + 61, 70, 17, label), hb = heldBy(2, p), bd = bandOf(2, p), vt = bd && bd.mine ? bd.words : p.text;
+    const over = cl ? cl.over : hit(fx, y + 61, 70, 17, { tip: tip + lockTip(p).replace("Drag it", "Drag up or down"), cursor: "ns-resize", start: () => p.v, drag: (d, v0) => put(v0 - d.dy / 300) });
+    text(fx, y + 61, label, bd && bd.mine ? bd.c : over ? INK : DIM); text(fx, y + 70, vt, hb >= 0 ? MACC : bd && bd.mine ? bd.c : p.lock === 2 ? INK : col);
+    if (hb >= 0) text(fx + tw(vt) + 4, y + 70, String(hb + 1), MACC);       // a macro's: its colour and its number
+    if (bd) rect(fx, y + 78, tw(vt), 1, bd.c);          // something moves it: a line of that source's colour
+    else if (over) rect(fx, y + 78, tw(p.text), 1, INK);
   };
   num(0, M(0), "START", c, "Start " + M(0).text + ": where in the sound it begins", (v) => setPar(2, M(0), Math.min(v, M(1).v - 0.002)));
   num(1, M(1), "END", c, "End " + M(1).text + ": where in the sound it stops", (v) => setPar(2, M(1), Math.max(v, M(0).v + 0.002)));

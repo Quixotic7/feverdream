@@ -5110,3 +5110,64 @@ over". Asked whether to build what the mockup shows: "Yes, build it".
 - The macro's number beside a held knob was moved three dots after the last look, and not looked at again.
 - A phone-sized page.
 - On the Move itself: not installed.
+
+## 81. A sample's points, and a picture's handles, follow a source too (1 December 2026)
+
+Told, after trying section 80 in the page: "I was unable to assign macros or random to the non-knob parameters
+like Start, End, Loop Start and Loop End. These should all be mappable and step lockable."
+
+**What was wrong**
+
+The engine took such a mapping all along: a sample's start, its end and its loop's two ends are values that
+turn smoothly, and section 80's rules let them be mapped. The page did not offer it. A knob asks, as it is
+drawn, whether a source is being mapped, and gives its drag to the source; the numbers under the sampler's
+picture and the handles on it had drags of their own, which never asked. While a source was being mapped they
+did nothing at all. The same was true of every handle and picture on a synth (an envelope's corners, a
+filter's dot).
+
+**What changed (the page only, `web/js/main.js`)**
+
+- `claimed()`: the one question a value asks before it takes a drag of its own. A source is being mapped: the
+  drag is the source's reach. A macro holds the value: it cannot be moved by hand, and says whose it is.
+  Otherwise the value's own drag stands. A knob (`turn()`), the sampler's four numbers and its four handles
+  all ask it.
+- `mapPic()`: the same for a picture or a handle that stands for two values, one across and one up and down
+  (`pad2()`, `grab()`). The first direction of the drag chooses which of the two the source takes.
+- A handle on the sampler's picture maps as far as it is dragged: across the picture for the start and the
+  end, across the lit part for the loop's ends.
+- What shows: a mapped point's number reads how far the source moves it, in the source's colour, while that
+  source is being mapped; a line along the picture's foot (start, end) or its head (the loop's ends) shows
+  the reach; a point a macro holds is in the macro's green with its number. A synth's handle has a line
+  through it for its reach, a picture three dots in its corner.
+- The list in the browser's place is eight dots wider, so "LOOP START" is not cut short.
+
+**Locking on a step** was there already for all four (they carry the lock flag in `core/devices.c`): a step is
+chosen for locks with the small tab under it in the step row, not by clicking the step, which switches its
+note. With a step chosen, the number or the handle dragged is that step's lock. A value a macro holds refuses
+a lock, as it refuses the hand (section 80).
+
+**Tradeoffs and limits**
+
+- While a source is being mapped and a step is chosen for locks, a drag locks; it does not map. That was the
+  knobs' rule and is now everybody's.
+- A handle's reach on a synth picture is one drag across the picture for the whole range, so it is coarser
+  than a knob's; the list's MIN and MAX set it finely.
+- The tab that chooses a step for locks is small and dim. It was not changed here.
+
+**Checked**
+
+- `make check`: all passed, 466 checks. None of them covers the page's drags: no check was added.
+- In the page, silent, in a tab of its own. A macro mapped to a pad's START and END by their numbers, then
+  turned: both moved between MIN and MAX and read in the macro's colour with its number. A random source
+  mapped to START and LOOP START by their numbers and to END and LOOP END by their handles, on a pad set to
+  CLASSIC with its loop on: four rows in the list, the reach lines on the picture. On a synth track, a random
+  source mapped to an envelope's decay and to an index envelope's sustain by their handles. LOOP END locked
+  on step 5 with a random source still mapped to it; START locked on a step before that.
+
+**Not checked**
+
+- By ear: none of it was listened to.
+- Expression mapped to these points: it takes the same path as random, and was not tried on its own.
+- A two-value picture (`pad2()`) while mapping: the synth looked at had none; only handles were dragged.
+- A sound drawn in close (zoomed) while its handle is mapped.
+- On the Move: it has no surface for mapping yet, and nothing was installed.
