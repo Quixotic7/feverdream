@@ -64,7 +64,7 @@ static double now(void)
 static void say_line(const char *line) { fprintf(stderr, "%s\n", line); }
 int main(int argc, char **argv)
 {
-    static const serve_host H = { "desk", load };
+    static const serve_host H = { "desk", load, 0 };
     const char *www = "web", *addr = "127.0.0.1";
     const double block = 128.0 / FD_SR;
     double next, busy = 0, until = 0;

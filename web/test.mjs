@@ -1013,5 +1013,44 @@ const KICK = [0, 8], SNARE = [4, 12], HAT = [2, 6, 10, 14];
   const n0 = x.w_undo(0);
   ok("emptying a pad that holds nothing is no step of undo", n0 === 0 && all() === s0, "undo then gave " + n0);
 }
+{ // (docs/M0-AUDIT.md 88) a bake onto a new pad; a sound trimmed and made louder, each a step of undo
+  const x = engine(); x.w_new(); x.w_play(0); x.play(40);
+  const M = () => x.model(), padDev = (pad) => find(M().tracks[0].devices, "pad", pad), settle = (blocks) => { for (let b = 0; b < blocks; b++) { x.play(1); x.w_rec_settle(); } };
+  const loud = (pad, blocks = 160) => { let s = 0, n = 0, pk = 0; x.w_pad(0, 36 + pad, 100); x.play(blocks, (b, f) => { for (let i = 0; i < 128; i++) { s += f[i] * f[i]; n++; pk = Math.max(pk, Math.abs(f[i])); } }); x.w_pad(0, 36 + pad, 0); x.play(260); return [Math.sqrt(s / n), pk]; };
+  const free = M().tracks[0].devices.filter((d) => d.role === "pad").length, src0 = padDev(0).path, l0 = loud(0)[0];
+  const to = x.w_padbake(0, 0, 0, 100 + 512);
+  settle(900);
+  const D = padDev(to), ln = D ? loud(to)[0] : 0;
+  x.w_undo(0);
+  ok("a pad baked onto a new pad stays as it was; the first pad that held nothing holds the sound, and undo empties it again", x.last.ok && to >= free && !!D && /BK$/.test(D.path) && padDev(0).path === src0 && Math.abs(ln - l0) < l0 * 0.05 && (!padDev(to) || !padDev(to).path),
+    "onto pad " + (to + 1) + ", which holds " + (D && D.path) + "; the pad struck still " + padDev(0).path + "; as loud " + l0.toFixed(4) + " and " + ln.toFixed(4));
+  const N = 22050, snd = new Float32Array(N);
+  for (let i = 0; i < N; i++) snd[i] = i >= 4410 && i < 13230 ? 0.25 * Math.sin(i * 0.2) : 0;      // silent, then two tenths of a second of sound, then silent
+  x.w_sample(0, 12, snd, "QUIET MID");
+  x.byId = true; x.pad = 12;
+  const P0 = x.dev(0, 2);
+  x.w_set(0, 2, 0, 0.2 + 1e-4); x.w_set(0, 2, 1, 0.6);   // its start at a fifth, its end at three fifths: just the sound
+  const before = loud(12), n0 = x.w_soundlen(0, 12);
+  x.w_sedit(0, 12, 0);
+  const trimmed = x.last.ok, n1 = x.w_soundlen(0, 12), P1 = x.dev(0, 2), after = loud(12);
+  ok("a sound trimmed is just the part between its start and its end, which are then its whole length, and sounds as it did", trimmed && Math.abs(n1 - 0.4 * N) < 40 && P1.p[0] === 0 && P1.p[1] === 1 && /TRIM$/.test(P1.path) && Math.abs(after[0] - before[0]) < before[0] * 0.03 && n0 === N && !!P0,
+    n0 + " frames, then " + n1 + "; it is " + P1.path + "; as loud " + before[0].toFixed(4) + " and " + after[0].toFixed(4));
+  x.w_sedit(0, 12, 0);
+  const again = !x.last.ok, why = String(x.last.err);
+  x.w_sedit(0, 12, 1);
+  const normed = x.last.ok, P2 = x.dev(0, 2), big = loud(12), data = new Float32Array(x.memory.buffer, x.w_sound(0, 12), n1), top = data.reduce((m, v) => Math.max(m, Math.abs(v)), 0);
+  ok("a sound made as loud as can be has its loudest moment at full level; one with nothing to trim is left alone", again && normed && Math.abs(top - 1) < 1e-3 && /NORM$/.test(P2.path) && Math.abs(big[0] / after[0] - 4) < 0.2, "its peak " + top.toFixed(4) + "; four times as loud: " + (big[0] / after[0]).toFixed(2) + "; a second trim: " + why);
+  x.w_undo(0);
+  const u1 = x.dev(0, 2).path, lu1 = loud(12)[0];
+  x.w_undo(0);
+  const u2 = x.dev(0, 2), nu = x.w_soundlen(0, 12);
+  x.w_undo(1);
+  ok("each is a step of undo: the sound and its start and end come back, and go again by redo", u1 === P1.path && Math.abs(lu1 - after[0]) < after[0] * 0.03 && u2.path === "page:QUIET MID" && nu === N && Math.abs(u2.p[1] - 0.6) < 1e-3 && x.dev(0, 2).path === P1.path && x.w_soundlen(0, 12) === n1,
+    [u1, u2.path, nu, x.dev(0, 2).path].join(" | "));
+  x.w_sedit(0, 3, 1);
+  const builtin = x.last.ok, pb = padDev(3).path;
+  x.w_sedit(0, 25, 0);
+  ok("a starter sound can be made louder, becoming the project's own; a pad that holds nothing has no sound to change", builtin && /^page:.*NORM$/.test(pb) && !x.last.ok, pb + "; " + x.last.err);
+}
 console.log(failed ? failed + " FAILED" : "all passed");
 process.exit(failed ? 1 : 0);

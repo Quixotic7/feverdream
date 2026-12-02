@@ -24,6 +24,7 @@
 
 #define MAXC 12
 #define HDR_MAX 8192
+#define POST_MAX (64u * 1024 * 1024 + 4096)                /* the most a POST may carry: a sound file */
 #define MSG_MAX (24u * 1024u * 1024u)
 #ifndef MSG_NOSIGNAL
 #define MSG_NOSIGNAL 0
@@ -173,9 +174,44 @@ static void http(int i)
             drop(i);
         return;
     }
+    if (end - req > HDR_MAX) {
+        drop(i);
+        return;
+    }
     end[2] = 0;                                         /* the header block as one string */
+    if (!strncmp(req, "POST ", 5)) {
+        /* POST (docs/M0-AUDIT.md 88): something written into the person's own sample library. The whole body is
+         * waited for; then only a page this host served, or one of the computer its browser runs on, is heard: a
+         * browser sends a page's origin with every POST, and any other page's is turned away before anything is done. */
+        const char *cl = header(req, "Content-Length"), *o = header(req, "Origin"), *h = header(req, "Host");
+        const size_t len = cl ? (size_t)strtoul(cl, 0, 10) : 0, hn = (size_t)(end + 4 - req), on = o ? strcspn(o, "\r\n ") : 0, hl = h ? strcspn(h, "\r\n ") : 0;
+        char out[200] = "";
+        int st = 0;
+        if (len > POST_MAX) {
+            reply(c, "413 Payload Too Large", "text/plain", "too large\n", 10);
+            return;
+        }
+        if (c->nin < hn + len) {                        /* more of it is to come */
+            end[2] = '\r';
+            return;
+        }
+        c->cors[0] = 0;
+        if (o) {
+            const int local = (!strncmp(o, "http://localhost", 16) || !strncmp(o, "http://127.0.0.1", 16)) && (on == 16 || o[16] == ':');
+            const int own = h && on == hl + 7 && !strncmp(o, "http://", 7) && !strncmp(o + 7, h, hl);
+            if ((!local && !own) || on >= sizeof c->cors) {
+                reply(c, "403 Forbidden", "text/plain", "not from that page\n", 19);
+                return;
+            }
+            memcpy(c->cors, o, on), c->cors[on] = 0;
+        }
+        if (sscanf(req, "POST %1023s", path) == 1 && !strstr(path, "..") && !strchr(path, '\\') && !strchr(path, '?') && path[0] == '/' && g_cb.post)
+            st = g_cb.post(path, (const uint8_t *)end + 4, len, out, (int)sizeof out);
+        reply(c, st == 200 ? "200 OK" : st == 409 ? "409 Conflict" : st == 400 ? "400 Bad Request" : "404 Not Found", "text/plain", out, strlen(out));
+        return;
+    }
     if (sscanf(req, "GET %1023s", path) != 1) {
-        reply(c, "405 Method Not Allowed", "text/plain", "GET only\n", 9);
+        reply(c, "405 Method Not Allowed", "text/plain", "GET and POST only\n", 18);
         return;
     }
     if (strchr(path, '?'))

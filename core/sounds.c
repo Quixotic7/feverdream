@@ -278,6 +278,91 @@ int so_lib_path(int place, const char *rel, char *out, int cap)
     free(real);
     return ok;
 }
+/* ------------------------------------------------------------------ the person's own library written to
+ * (docs/M0-AUDIT.md 88). Only place 0, the person's own samples: a folder made, a folder or a sound given another
+ * name where it lies, a WAV file put in. Nothing is ever written over or taken away, and every path is the place's
+ * own by so_lib_path, so nothing outside it can be named. 1: done. 0: it could not be. -1: that name is taken. */
+static int lib_name_ok(const char *nm)
+{
+    size_t k, n = strlen(nm);
+    if (n < 1 || n > 100 || nm[0] == '.' || nm[0] == ' ' || nm[n - 1] == ' ' || nm[n - 1] == '.')
+        return 0;
+    for (k = 0; k < n; k++)
+        if ((unsigned char)nm[k] < 32 || strchr("/\\:*?\"<>|", nm[k]))
+            return 0;
+    return 1;
+}
+/* rel as the folder it lies in (which must be there) and its own name: 1, and full is where it would be on the disk */
+static int lib_new(const char *rel, char *full, int cap, const char **name)
+{
+    char parent[900], dir[1300];
+    const char *sl = rel ? strrchr(rel, '/') : 0, *nm = sl ? sl + 1 : rel;
+    if (!rel || strlen(rel) > 800 || !lib_name_ok(nm))
+        return 0;
+    snprintf(parent, sizeof parent, "%.*s", sl ? (int)(sl - rel) : 0, rel);
+    if (!so_lib_path(0, parent, dir, (int)sizeof dir) || snprintf(full, (size_t)cap, "%s/%s", dir, nm) >= cap)
+        return 0;
+    if (name)
+        *name = nm;
+    return 1;
+}
+int so_lib_mkdir(const char *rel)
+{
+    char full[1500];
+    struct stat st;
+    if (!lib_new(rel, full, (int)sizeof full, 0))
+        return 0;
+    if (lstat(full, &st) == 0)
+        return -1;
+    return mkdir(full, 0755) == 0;
+}
+int so_lib_rename(const char *rel, const char *newname)
+{
+    char old[1300], to[1500], nm[160];
+    const char *dot, *sl;
+    struct stat st;
+    if (!rel || !rel[0] || !newname || !so_lib_path(0, rel, old, (int)sizeof old) || lstat(old, &st) != 0 || !(S_ISREG(st.st_mode) || S_ISDIR(st.st_mode)))
+        return 0;
+    snprintf(nm, sizeof nm, "%.100s", newname);
+    dot = strrchr(old, '.'), sl = strrchr(old, '/');
+    if (S_ISREG(st.st_mode)) {                          /* a sound keeps the kind of file it is */
+        if (!so_lib_sound(old) || !dot || dot < sl)
+            return 0;
+        if (!so_lib_sound(nm) || strcasecmp(strrchr(nm, '.'), dot))
+            snprintf(nm + strlen(nm), sizeof nm - strlen(nm), "%s", dot);
+    }
+    if (!lib_name_ok(nm) || !sl || snprintf(to, sizeof to, "%.*s/%s", (int)(sl - old), old, nm) >= (int)sizeof to)
+        return 0;
+    if (lstat(to, &st) == 0)
+        return -1;
+    return rename(old, to) == 0;
+}
+int so_lib_put(const char *rel, const void *data, size_t n)
+{
+    char full[1500], tmp[1520];
+    const char *nm, *dot;
+    const uint8_t *b = data;
+    struct stat st;
+    FILE *f;
+    if (!lib_new(rel, full, (int)sizeof full, &nm) || !(dot = strrchr(nm, '.')) || strcasecmp(dot, ".wav"))
+        return 0;
+    if (!b || n < 44 || n > 64u * 1024 * 1024 || memcmp(b, "RIFF", 4) || memcmp(b + 8, "WAVE", 4))      /* a WAV file by its first bytes, and of a size a sampler would take */
+        return 0;
+    if (lstat(full, &st) == 0)
+        return -1;
+    snprintf(tmp, sizeof tmp, "%s.part", full);
+    if (!(f = fopen(tmp, "wb")))
+        return 0;
+    if (fwrite(b, 1, n, f) != n || fclose(f) != 0) {
+        remove(tmp);
+        return 0;
+    }
+    if (rename(tmp, full) != 0) {
+        remove(tmp);
+        return 0;
+    }
+    return 1;
+}
 static int lib_cmp(const void *a, const void *b) { return strcasecmp(*(char *const *)a, *(char *const *)b); }
 static void lib_json(char **o, size_t *n, size_t *cap, const char *s, int quote)
 {

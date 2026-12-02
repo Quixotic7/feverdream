@@ -2808,6 +2808,7 @@ static void pad_down(int pad, int vel)
     }
     if (k->type == TY_KIT) {
         if (pad % 8 < 4 || m_kit_both(k)) {
+            const int other = k->pad_sel != pitch - 36;         /* (another pad than the chosen one: its name is said below as it is chosen) */
             if (k->pad_sel != pitch - 36) {
                 char w[64];
                 cmd(FC_PAD_SELECT, t, -1, pitch - 36, 0, 0, 0);
@@ -2817,6 +2818,15 @@ static void pad_down(int pad, int vel)
                     pop_layers();
                 if (C.ov == OV_BROWSE)
                     br_target(m_cur_slot(k));
+            }
+            if (c_shift() && !C.del.down) {             /* Shift + a pad: chosen, and not sounded (the owner, docs/M0-AUDIT.md 88) */
+                C.shift.used = 1;
+                if (!other) {
+                    char w[64];
+                    c_pad_say(t, k->pad_sel, w, sizeof w);
+                    say("%s", w);
+                }
+                return;
             }
         } else
             vel = ((pad / 8) * 4 + pad % 8 - 4 + 1) * 8 - 1;    /* the right 16: 16 velocities of the selected pad */

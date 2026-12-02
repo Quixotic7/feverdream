@@ -103,3 +103,9 @@ cc 119 0
 said Layer 2, SYN SNARE, taken away. 1 left
 wait 400
 rgb note 73 0A0A0A      # its place is the first free one again
+cc 49 127               # Shift held and a pad: chosen, and not sounded (docs/M0-AUDIT.md 88)
+pad 3 100
+pad 3 0
+cc 49 0
+expect pad=3
+said HAT

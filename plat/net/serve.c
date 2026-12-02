@@ -481,6 +481,34 @@ static char *on_made(const char *path)
     }
     return lib_ask(path, "/lib/", &place, rel, (int)sizeof rel) ? so_lib_list(place, rel) : 0;
 }
+/* POST /libmk/0/folders/name: a folder made. POST /libmv/0/folders/name with the new name as the body: that folder or
+ * sound renamed where it lies. POST /libput/0/folders/name.wav with a WAV file as the body: put there. Only place 0,
+ * the person's own samples (docs/M0-AUDIT.md 88); nothing is written over, and nothing is taken away. */
+static int on_post(const char *path, const uint8_t *body, size_t n, char *out, int cap)
+{
+    char rel[900], nm[128];
+    int place = -1, did = 0;
+    const char *lead = !strncmp(path, "/libmk/", 7) ? "/libmk/" : !strncmp(path, "/libmv/", 7) ? "/libmv/" : !strncmp(path, "/libput/", 8) ? "/libput/" : 0;
+    if (!lead)
+        return 0;
+    if (!lib_ask(path, lead, &place, rel, (int)sizeof rel) || place != 0 || !rel[0]) {
+        snprintf(out, (size_t)cap, "Only your own samples can be written to\n");
+        return 400;
+    }
+    if (lead[4] == 'm' && lead[5] == 'k')
+        did = so_lib_mkdir(rel);
+    else if (lead[4] == 'm') {
+        if (n < 1 || n >= sizeof nm || memchr(body, 0, n)) {
+            snprintf(out, (size_t)cap, "That is not a name\n");
+            return 400;
+        }
+        memcpy(nm, body, n), nm[n] = 0;
+        did = so_lib_rename(rel, nm);
+    } else
+        did = so_lib_put(rel, body, n);
+    snprintf(out, (size_t)cap, "%s\n", did > 0 ? "done" : did < 0 ? "There is one of that name already" : "That could not be done: the name, or the place, is not one that can be written");
+    return did > 0 ? 200 : did < 0 ? 409 : 400;
+}
 static int on_file(const char *path, char *out, int cap)
 {
     int t = -1, s = -1;
@@ -492,7 +520,7 @@ static int on_file(const char *path, char *out, int cap)
         struct stat st;
         return lib_ask(path, "/libfile/", &t, rel, (int)sizeof rel) && so_lib_sound(rel) && so_lib_path(t, rel, out, cap) && stat(out, &st) == 0 && S_ISREG(st.st_mode);
     }
-    if (!g_have || sscanf(path, "/sound/%d/%d", &t, &s) != 2 || t < 0 || t >= FD_NT || s < 0 || s >= 16)
+    if (!g_have || sscanf(path, "/sound/%d/%d", &t, &s) != 2 || t < 0 || t >= FD_NT || s < 0 || s >= FD_NSLOT)
         return 0;
     if (!fd_host_file(g_copy.t[t].slot[s].path, out, cap) || !(dot = strrchr(out, '.')) || strcasecmp(dot, ".wav"))
         return 0;
@@ -505,7 +533,7 @@ static int on_file(const char *path, char *out, int cap)
 
 int serve_start(const serve_host *h, const char *addr, int port, const char *www)
 {
-    static const net_cb cb = { on_open, on_message, on_close, on_about, on_file, on_made };
+    static const net_cb cb = { on_open, on_message, on_close, on_about, on_file, on_made, on_post };
     H = *h;
     if (!net_start(addr, port, www, &cb))
         return 0;

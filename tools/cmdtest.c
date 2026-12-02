@@ -202,7 +202,7 @@ static void session(void)
     C(FC_LAYER, 6, -1, 3, 5, 2, 0.6f);
     C(FC_LAYER, 6, -1, 3, 2, 1, 0);
     C(FC_LAYER, 6, -1, 3, 9, 2, 0.8f);
-    C(FC_LAYER, 6, -1, 3, 10, 3, 0.8f); C(FC_LAYER, 6, -1, 3, 1, 1, 0); C(FC_PREVIEW, -1, -1, 0, 0, 0, 0); C(FC_LAYER, 6, -1, 3, 11, 1, 0.3f); C(FC_PAD_STACK, 6, -1, 3, 4, 0, 0); C(FC_PAD_BAKE, 6, -1, 3, 0, 0, 0); C(FC_PAD_BAKE, 6, -1, 3, 3, 0, 0);                     /* and the second taken away: the third is the second now */
+    C(FC_LAYER, 6, -1, 3, 10, 3, 0.8f); C(FC_LAYER, 6, -1, 3, 1, 1, 0); C(FC_PREVIEW, -1, -1, 0, 0, 0, 0); C(FC_LAYER, 6, -1, 3, 11, 1, 0.3f); C(FC_PAD_STACK, 6, -1, 3, 4, 0, 0); C(FC_PAD_BAKE, 6, -1, 3, 0, 0, 0); C(FC_PAD_BAKE, 6, -1, 3, 3, 0, 0); C(FC_SAMPLE_EDIT, 6, -1, 0, 1, 0, 0);                     /* and the second taken away: the third is the second now */
     C(FC_ROUTE, -1, -1, FD_PORT(2, PT_EV_OUT), PT_MIDI_OUT, 1, 6);    /* the ends outside: a track's notes out as MIDI on a channel, */
     C(FC_ROUTE, -1, -1, PT_MIDI_IN, FD_PORT(4, PT_EV_IN), 1, 0);      /* a track that plays every note that comes in, */
     C(FC_ROUTE, -1, -1, PT_AUDIO_IN, FD_PORT(7, PT_AU_IN), 1, 1);     /* and one that hears the input's left side */

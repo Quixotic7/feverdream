@@ -229,6 +229,26 @@ try {
       may[0] === "http://localhost:7730" && may[1] === "http://127.0.0.1:8080" && mayNot.every((v) => v === null), "allowed: " + may.join(", ") + "; the rest: " + mayNot.join(", "));
     const file = await get("/libfile/1/Drums/Kick/Kick%20808.aif");
     ok("a sound file of a library is handed out whole, to be heard before it is loaded", file.code === 200 && file.body.byteLength === aiff(LOW).length, file.body ? file.body.byteLength + " bytes" : "none");
+    // ---- your own samples written to (docs/M0-AUDIT.md 88): a folder made, a WAV file put in, a name changed; only there, and nothing written over
+    {
+      const post = async (u, body, origin) => { const r = await fetch(base + u, { method: "POST", body: new Blob([body || ""], { type: "text/plain" }), headers: origin ? { Origin: origin } : {} }); return r.status; };
+      const wavBytes = wavFloat(new Float32Array(2000).map((_, i) => Math.sin(i * 0.1) * 0.5));
+      const made = [await post("/libmk/0/Bakes"), await post("/libmk/0/Bakes"), await post("/libmk/0/Bakes/Deep%20One")];
+      const put = [await post("/libput/0/Bakes/First.wav", wavBytes), await post("/libput/0/Bakes/First.wav", wavBytes), await post("/libput/0/Bakes/Not%20A%20Wav.wav", "hello there, this is no sound at all, only words of some length"), await post("/libput/0/Bakes/First.txt", wavBytes)];
+      const back = await get("/libfile/0/Bakes/First.wav");
+      const moved = [await post("/libmv/0/Bakes/First.wav", "Second"), await post("/libmv/0/Bakes/Deep%20One", "Deeper"), await post("/libmv/0/Bakes/Second.wav", "../../escaped"), await post("/libmv/0/Loose.wav", "Second"), await post("/libmv/0/Bakes/Second.wav", "Second.wav")];
+      const after = json(await get("/lib/0/Bakes")), top = json(await get("/lib/0"));
+      ok("in your own samples a folder is made, a WAV file is put, and each is renamed where it lies; a name taken is refused, and what is no WAV file is not put",
+        made.join() === "200,409,200" && put.join() === "200,409,400,400" && back.code === 200 && back.body.byteLength === wavBytes.length && moved[0] === 200 && moved[1] === 200 && moved[2] === 400 && moved[3] === 200 && moved[4] === 409
+        && after.dirs.join() === "Deeper" && after.files.join() === "Second.wav" && top.files.join() === "Second.wav" && top.dirs.join() === "Bakes,My Kicks",
+        "made " + made.join(" ") + "; put " + put.join(" ") + "; renamed " + moved.join(" ") + "; Bakes holds " + JSON.stringify([after.dirs, after.files]) + "; the top " + JSON.stringify([top.dirs, top.files]));
+      await post("/libmv/0/Second.wav", "Loose");        // (as it was, for what follows)
+      const no = [await post("/libmk/1/Mine"), await post("/libput/1/Drums/X.wav", wavBytes), await post("/libmv/1/Drums", "Drams"), await post("/libmk/0/..%2FOut"), await post("/libmk/0/.hidden"), await post("/libput/0/%2e%2e/Out.wav", wavBytes), await post("/libmk/2/Kits"), await post("/sound/0/0", wavBytes)];
+      const far = [await post("/libmk/0/From%20Elsewhere", "", "http://example.com"), await post("/libmk/0/From%20Here", "", "http://localhost:7730")];
+      const top2 = json(await get("/lib/0"));
+      ok("nothing is written outside your own samples, and nothing for a page from elsewhere", no.every((c) => c === 400 || c === 404) && far[0] === 403 && far[1] === 200 && top2.dirs.join() === "Bakes,From Here,My Kicks" && top2.files.join() === "Loose.wav" && !existsSync(join(LIBM, "..", "Out")) && !existsSync(join(LIBM, "..", "Out.wav")),
+        "answers " + no.join(" ") + "; from elsewhere " + far.join(" ") + "; the top " + JSON.stringify([top2.dirs, top2.files]));
+    }
     // loaded onto pads by their paths on the host: the project points at them, and the engine reads AIFF as it reads WAV
     const paths = [kick.dir + "/Kick 808.aif", kick.dir + "/Wide 24.aif", join(LIBC, "Loops", "Loop.aifc"), sub.dir + "/Kick (dry).wav", join(LIBC, "Loops", "Not A Sound.aif")];
     paths.forEach((p, i) => C.send("w_padfile", 0, 10 + i, p));

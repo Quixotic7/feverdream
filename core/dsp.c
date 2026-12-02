@@ -1179,6 +1179,7 @@ static void sq_run(int n)
 }
 /* ------------------------------------------------------------------ a pad baked (core.h) */
 static struct { float *buf, *bufr; int cap, n, last, quiet, state, t, pad, mode, off, ch, vel, tail, dry; } BK;
+static int g_bake_to;
 int d_bake_start(int t, int pad, int mode, float *buf, int cap, int ch, int vel, int tail)
 {
     if (BK.state || !buf || cap < FD_SR || P.t[t &= FD_NT - 1].type != TY_KIT)
@@ -1186,6 +1187,7 @@ int d_bake_start(int t, int pad, int mode, float *buf, int cap, int ch, int vel,
     memset(&BK, 0, sizeof BK);
     BK.buf = buf, BK.ch = ch == 2 ? 2 : 1, BK.bufr = ch == 2 ? buf + cap + 4 : 0, BK.cap = cap, BK.t = t, BK.pad = pad &= FD_NPAD - 1;
     BK.mode = mode != 0, BK.vel = vel < 1 ? 1 : vel > 127 ? 127 : vel, BK.tail = tail, BK.state = 1;
+    g_bake_to = 0;
     kit_on(t, pad, 36 + pad, BK.vel, 0, 0, -1);
     return 1;
 }
@@ -1200,6 +1202,9 @@ int d_bake(int *t, int *pad, int *mode, const float **buf, int *frames)
 }
 int d_bake_ch(const float **right) { if (right) *right = BK.bufr; return BK.ch ? BK.ch : 1; }
 int d_bake_vel(void) { return BK.vel ? BK.vel : 127; }
+/* the pad the baked sound is to go to when it is not the pad struck (docs/M0-AUDIT.md 88): kept as one more than it */
+void d_bake_dest(int pad) { g_bake_to = pad + 1; }
+int d_bake_to(void) { return g_bake_to - 1; }
 float *d_bake_take(void)
 {
     float *b = BK.buf;
@@ -1748,6 +1753,36 @@ void d_sample_swap(int t, int a, int b)
 /* A copy of a place's sound for another place. A sound that is the sampler's own to let go is copied whole, into
  * memory the asker took (d_sample_dup, on a thread that may take the time); one that is not (a built-in sound) is
  * simply pointed at again. */
+/* where a place's sound starts and ends as its sampler plays it, in frames, and how many it has: as smp_set reckons */
+int d_sample_points(int t, int slot, int *ns, int *ne)
+{
+    const sample_t *sm = &SAM[t & (FD_NT - 1)][slot & (FD_NSLOT - 1)];
+    const float *p = P.t[t & (FD_NT - 1)].slot[slot & (FD_NSLOT - 1)].p;
+    if (!sm->d || sm->n < 2)
+        return 0;
+    *ns = (int)(p[SM_START] * (float)(sm->n - 2)), *ne = (int)(p[SM_END] * (float)sm->n);
+    if (p[SM_SNAP] > 0.5f)
+        *ns = smp_zero(sm, *ns), *ne = smp_zero(sm, *ne);
+    if (*ne > sm->n) *ne = sm->n;
+    if (*ns < 0) *ns = 0;
+    if (*ne < *ns + 2) *ne = *ns + 2 > sm->n ? sm->n : *ns + 2;
+    return sm->n;
+}
+/* frames a to b of a place's sound, whosever it is, copied into new memory from malloc (two channels: the right's
+ * after the left's and four more); 0: none */
+float *d_sample_part(int t, int slot, int a, int b, int *ch)
+{
+    const sample_t *s = &SAM[t & (FD_NT - 1)][slot & (FD_NSLOT - 1)];
+    const int n = b - a;
+    float *d;
+    if (!s->d || a < 0 || b > s->n || n < 2 || !(d = malloc(sizeof(float) * (size_t)(n + 4) * (s->r ? 2 : 1))))
+        return 0;
+    memcpy(d, s->d + a, sizeof(float) * (size_t)n), memset(d + n, 0, sizeof(float) * 4);
+    if (s->r)
+        memcpy(d + n + 4, s->r + a, sizeof(float) * (size_t)n), memset(d + 2 * n + 4, 0, sizeof(float) * 4);
+    *ch = s->r ? 2 : 1;
+    return d;
+}
 float *d_sample_dup(int t, int slot, int *frames)
 {
     const sample_t *s = &SAM[t & (FD_NT - 1)][slot & (FD_NSLOT - 1)];

@@ -52,8 +52,9 @@ export const CALLS = {
   w_padcopy: ["PAD_COPY", (t, from, to) => F(t, -1, from, to)],
   w_padstack: ["PAD_STACK", (t, from, to) => F(t, -1, from, to)],      // everything pad `from` holds, copied onto pad `to` as further layers
   // the pad struck once and written down as one sound: how 0 by itself, 1 through every effect; 3 lets one under way go.
-  // opt: how hard it is struck (1 to 127; 0 is 100), and 256 more for two channels. tail: with every effect, how many
+  // opt: how hard it is struck (1 to 127; 0 is 100), 256 more for two channels, 512 more to put it on the first empty pad. tail: with every effect, how many
   // seconds are kept after the pad's own sound ends; under 0, until it is silent
+  w_sedit: ["SAMPLE_EDIT", (t, slot, what) => F(t, -1, slot, what)],     // a place's sound made anew from itself: what 0 trimmed to its start and end, 1 made as loud as can be
   w_padbake: ["PAD_BAKE", (t, pad, how = 0, opt = 0, tail = -1) => F(t, -1, pad, how, opt, tail)],
   w_tracksel: ["TRACK_CHOOSE", (t) => F(-1, -1, t)],     // the chosen track, and a track's chosen device: every client and the Move follow them
   w_devsel: ["DEVICE_CHOOSE", (t, code) => F(t, -1, code)],

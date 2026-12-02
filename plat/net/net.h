@@ -16,6 +16,9 @@ typedef struct {
     int (*file)(const char *path, char *out, int cap);
     /* GET /lib/...: an answer the host makes up for that path, as a line of JSON it has malloc'd; 0: none */
     char *(*made)(const char *path);
+    /* POST /lib.../...: something the host is asked to do with the body sent; the HTTP status to answer with (200,
+     * 400, 404, 409), and a line of why in out. 0 where the path is none of its own */
+    int (*post)(const char *path, const uint8_t *body, size_t n, char *out, int cap);
 } net_cb;
 
 /* addr: "127.0.0.1" for this machine only, "0.0.0.0" for the local network. www: the folder served. 0: it could not

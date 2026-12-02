@@ -52,6 +52,7 @@ int fd_cmd_apply(const fd_cmd *c, const void *blob, int nblob, fd_reply *r);
 struct fd_project;
 typedef struct {
     struct fd_project *proj; int proj_ok, lost, notes; float *pcm; int frames; char name[24];
+    int ea, eb;                 /* SAMPLE_EDIT, a trim: how many frames the sound had, and the first that was kept */
     int ch;                     /* PAD_SAMPLE, PAD_BAKE: 2 when pcm is of two channels, the right's frames after the left's and four more */
     float *lpcm[7]; int lframes[7], nlp;    /* PAD_COPY: the same for each of the pad's further layers that has a sound of its own (docs/M0-AUDIT.md 82); nlp: how many were asked for */
     char ref[96];               /* a sound the host stored with the project: what the project is to call it */

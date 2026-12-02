@@ -5566,3 +5566,73 @@ putting them back.
 
 **Not checked.** Nothing was listened to. The page's own copies after an undo (a sound loaded from a file
 onto a pad, the pad moved, undone, the page reloaded). Not installed on the Move.
+
+## 88. Bake onto a new pad; a sound trimmed, made louder, carried out; your own samples written to (2 December 2026)
+
+The owner: "Bake popup should add an option to bake to a new pad instead of replacing the current one, then
+it will assign to next unassigned pad once baked. Right clicking a sample in the sampler I'd love options to
+find the sample in the browser, and also an option to trim the sample based on it's start/end points, and
+also normalize a sample. Modified samples should get saved with the project folder and not destroy or modify
+the original sample. I'd also like to be able to then drag the sample from a sampler either into an audio
+clip or drag in to the browser to save it to a specific folder. You should then be able to right click and
+create new folders in the browser and also rename samples. For write access, maybe limit it to the "My
+Samples" library." And: "On the pads clicking the pad in browser should not trigger the sound, you would
+click play button. But maybe a quick icon on top of device to turn on Pad Preview would be nice feature. On
+the move, a pad selection will trigger, shift + a pad to silently select. I don't like the little box around
+the Mute/Play/Solo buttons, I would instead just highlight the background, no bordered box."
+
+**Bake onto a new pad.** `PAD_BAKE`'s d takes 512 more: the sound goes onto the first pad that holds
+nothing, the pad struck stays as it was, and the new pad takes that pad's strip (level, pan, sends, output)
+but not its choke group. The new pad is chosen when the bake is done. No pad free: refused before anything
+sounds. One step of undo, which empties the new pad. The Bake window has an ONTO row, THIS PAD or NEW PAD.
+
+**A sound trimmed or made louder.** `SAMPLE_EDIT` (90): b 0 keeps the part between the sampler's start and
+end, which are then 0 and 100 %; b 1 scales it so its loudest moment is at full level. The result is a new
+sound of the project's own (NAME TRIM, NAME NORM: `fd_host_keep2` on a host, the page's own copy in the
+page); the file it came from is not written to. Each is a step of undo (one place's sound, values and
+path kept: `padsnap` used 2). Refused where there is nothing to do. In the page: right-click the waveform,
+with FIND IN BROWSER, which opens the browser at the sound's folder with it chosen, or says the sound is
+kept with the project.
+
+**A sound carried out of its sampler.** A name chip beside the sampler's tabs is dragged: onto an audio
+track's clip (the clip plays it; a file of the engine's computer is pointed at, any other is copied), or
+into MY SAMPLES in the browser, onto a folder or the folder shown, where it is kept as a WAV file.
+
+**Your own samples written to.** The host takes POST for three things, in place 0 only: `/libmk/0/PATH` a
+folder, `/libmv/0/PATH` a new name (the body; the extension stays), `/libput/0/PATH.wav` a WAV file. Nothing
+is written over (409) and nothing is taken away; names with `..`, a leading dot or a slash are refused; a
+page from another site is refused (403: the Origin must be this host or localhost). The browser has NEW
+FOLDER... at the top of MY SAMPLES and in the right-click lists, RENAME... on a folder and a sample. My
+choices, not the owner's words: no delete; no move between folders; WAV only; a renamed sample is not
+followed by projects that pointed at its old name, and the page says so.
+
+**Pads.** In the page a press on a pad chooses it and is silent; its triangle plays it. A loudspeaker in
+the Drum Rack's header switches Pad Preview on, and then a press sounds (kept with the page's settings). On
+the Move a pad sounds as it is chosen, as before; Shift held and a pad chooses it silently and says its
+name. The mute, play and solo cells light their background under the pointer; the box is gone.
+
+**Found on the way.**
+- Since the page learned to listen to a host's sound (`87be326`), it handed every sound its own engine sent
+  back to the listener and dropped it: a recording or a bake made with the engine in the page was not
+  kept by the page for its next save. Put right (a piece of listened sound has a number; these have none).
+- A list that reached down over the Info box was drawn under it: it is painted again over the box.
+- `tools/host.c`: a field left out of an initializer, which the compiler warned of.
+
+**Checked.** `make check`, all pass. New in `web/test.mjs`: a bake onto a new pad (the struck pad as it was,
+pad 17 holding KICK BK as loud, undo emptying it); trim (length, start and end, as loud, a second trim
+refused); normalize (peak 1.0); undo and redo of both; a starter sound made the project's own; an empty pad
+refused. New in `web/sounds-test.mjs`: a folder made, a file put and read back, both renamed, each refusal
+(taken name, not a WAV, place 1 and 2, `..`, a hidden name, another site's Origin). `tests/layers.txt`:
+Shift and a pad. In the page, silent, in a tab of my own: a pad pressed with Pad Preview off and on; the
+hover on M; the Bake window's ONTO row and a bake landing on pad 17; the waveform's list; KICK carried onto
+an audio track's clip; and, against a host started on a scratch folder (`?move=localhost:PORT`), a folder
+made, KICK carried into it (the file was there on disk), and it renamed.
+
+**Not checked.** Nothing was listened to: that a pressed pad is silent and sounds with Pad Preview on rests
+on reading the code. Trim and normalize were not clicked through in the page with a moved start (normalize
+on a full-level kick was refused, rightly). The page as a host's own page (the engine on the host). The
+name being typed for a folder or a sample appears at the top of the browser, not on its row. Not installed
+on the Move: there Shift and a pad, and the POSTs (its build is 85's, which answers them with 404; the page
+then says its engine is an older one).
+
+**Still owed.** Bake, trim and normalize have no gesture on the Move.

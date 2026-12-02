@@ -346,6 +346,8 @@ void u_pad_drop(int ps)
     int i;
     if (ps < 0 || ps >= NPSN || !PSN[ps].used)
         return;
+    if (PSN[ps].used == 2)
+        PSN[ps].n = 1;
     for (i = 0; i < PSN[ps].n; i++)
         d_samp_free(&PSN[ps].smp[i]);
     PSN[ps].used = 0;
@@ -353,6 +355,20 @@ void u_pad_drop(int ps)
 void u_pad_swap(int ps)
 {
     padsnap now;
+    if (ps >= 0 && ps < NPSN && PSN[ps].used == 2) {    /* one place's sound and values (a sound trimmed or made louder): they change with what the place has now */
+        padsnap *o = &PSN[ps];
+        fd_track *tr = &P.t[o->t];
+        const fd_slot was = tr->slot[o->pad];
+        fd_samp ws;
+        if (tr->type == TY_SYNTH || tr->type == TY_AUDIO)
+            return;
+        q_hush(o->t);
+        d_sample_out(o->t, o->pad, &ws);
+        tr->slot[o->pad] = o->slot[0];
+        d_sample_in(o->t, o->pad, &o->smp[0]);
+        o->slot[0] = was, o->smp[0] = ws;
+        return;
+    }
     if (ps < 0 || ps >= NPSN || !PSN[ps].used || P.t[PSN[ps].t].type != TY_KIT)
         return;
     q_hush(PSN[ps].t);
@@ -378,6 +394,33 @@ static void pad_keep(const char *what, int t, int pad)
     }
     pad_take(t, pad, &PSN[ps]);
     u_push_pad(what, t, ps);
+}
+/* one place's sound and values become a step of undo; the place keeps its values and is left without its sound */
+static void slot_keep(const char *what, int t, int slot)
+{
+    int ps;
+    for (ps = 0; ps < NPSN && PSN[ps].used; ps++)
+        ;
+    if (ps == NPSN)
+        ps = u_pad_oldest();
+    if (ps < 0 || ps >= NPSN) {
+        fd_samp gone;
+        d_sample_out(t, slot, &gone), d_samp_free(&gone);
+        return;
+    }
+    memset(&PSN[ps], 0, sizeof PSN[ps]);
+    PSN[ps].used = 2, PSN[ps].t = (uint8_t)t, PSN[ps].pad = (uint8_t)slot, PSN[ps].n = 1;
+    PSN[ps].slot[0] = P.t[t].slot[slot];
+    d_sample_out(t, slot, &PSN[ps].smp[0]);
+    u_push_pad(what, t, ps);
+}
+/* the place SAMPLE_EDIT means, or -1 */
+static int edit_place(const fd_cmd *k)
+{
+    const char *why = "";
+    if (k->t < 0 || k->t >= FD_NT)
+        return -1;
+    return P.t[k->t].type == TY_SAMPLER ? 0 : P.t[k->t].type == TY_KIT ? kit_place(k->t, k->a, &why) : -1;
 }
 
 void fd_cmd_prepare(const fd_cmd *k, const void *blob, int nblob, fd_prep *p)
@@ -427,6 +470,30 @@ void fd_cmd_prepare(const fd_cmd *k, const void *blob, int nblob, fd_prep *p)
             p->frames = n;
             snprintf(p->name, sizeof p->name, "%s", q->name);
             if (!fd_host_keep(p->name, p->pcm, n, p->ref, sizeof p->ref))
+                p->ref[0] = 0;
+        }
+    } else if (k->op == FC_SAMPLE_EDIT) {               /* the sound made anew from itself, in memory of its own (docs/M0-AUDIT.md 88) */
+        const int slot = edit_place(k);
+        int ns = 0, ne = 0, ch = 1, i;
+        const int n = slot < 0 || P.t[k->t].slot[slot].src != SRC_SAMPLE ? 0 : d_sample_points(k->t, slot, &ns, &ne);
+        if (n >= 2 && k->b == 0 && (ns > 0 || ne < n))
+            p->pcm = d_sample_part(k->t, slot, ns, ne, &ch), p->frames = ne - ns;
+        else if (n >= 2 && k->b == 1 && (p->pcm = d_sample_part(k->t, slot, 0, n, &ch))) {
+            float pk = 0;
+            p->frames = n;
+            for (i = 0; i < (n + 4) * ch; i++)
+                if (fabsf(p->pcm[i]) > pk)
+                    pk = fabsf(p->pcm[i]);
+            if (pk < 0.00001f || (pk > 0.999f && pk < 1.001f))      /* silent, or as loud as can be already: left alone */
+                free(p->pcm), p->pcm = 0;
+            else
+                for (i = 0; i < (n + 4) * ch; i++)
+                    p->pcm[i] /= pk;
+        }
+        if (p->pcm) {
+            p->ch = ch, p->ea = n, p->eb = ns;
+            snprintf(p->name, sizeof p->name, "%.18s %s", d_sample_name(k->t, slot)[0] ? d_sample_name(k->t, slot) : "SOUND", k->b ? "NORM" : "TRIM");
+            if (!fd_host_keep2(p->name, p->pcm, ch == 2 ? p->pcm + p->frames + 4 : 0, p->frames, p->ref, sizeof p->ref))
                 p->ref[0] = 0;
         }
     } else if (k->op == FC_PAD_BAKE && k->b < 2) {      /* a pad baked: the most it can hold, silent */
@@ -1014,11 +1081,13 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
     case FC_PAD_BAKE: {
         fd_track *tr = &P.t[t];
         const int pad = k->a;
+        int free_pad = -1;
         if (k->b == 2) {                                /* the settle */
-            int bt, bp, mode, n;
+            int bt, bp, mode, n, dest;
             float *lent;
             if (d_bake(&bt, &bp, &mode, 0, &n) != 2)
                 return refuse(r, "No baked pad waits to be put away");
+            dest = d_bake_to();
             lent = d_bake_take();
             if (!g_prep || !g_prep->pcm || P.t[bt].type != TY_KIT) {
                 d_trash(lent);
@@ -1026,11 +1095,25 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
             }
             tr = &P.t[bt];
             q_hush(bt);                                 /* nothing of what it held is left sounding under what it holds now */
-            {                                           /* the pad as it was, layers and sounds, is kept for undo; the pad keeps its routing */
+            if (dest >= 0) {                            /* to another pad (docs/M0-AUDIT.md 88): the first that holds nothing now; the pad struck stays as it is */
+                float strip[PS_NP];
+                int e;
+                for (e = 0; e < FD_NPAD && !(m_pad_empty(&tr->slot[e]) && m_lay_n(tr, e) == 1); e++)
+                    ;
+                if (e == FD_NPAD) {
+                    d_trash(lent);
+                    return refuse(r, "No pad is free to take the baked sound");
+                }
+                memcpy(strip, tr->slot[bp].strip, sizeof strip);
+                bp = e;
+                pad_keep("BAKE", bt, bp);               /* (holding nothing: undo empties it again) */
+                memcpy(tr->slot[bp].strip, strip, sizeof strip);      /* it goes the way the pad struck goes */
+                tr->slot[bp].strip[PS_CHOKE] = 0;
+            } else {                                    /* the pad as it was, layers and sounds, is kept for undo; the pad keeps its routing */
                 float strip[PS_NP];
                 const uint32_t sid = tr->slot[bp].sid;
-                memcpy(strip, tr->slot[bp].strip, sizeof strip);
                 const uint32_t mu = tr->pmute & (1u << bp), so = tr->psolo & (1u << bp);
+                memcpy(strip, tr->slot[bp].strip, sizeof strip);
                 pad_keep("BAKE", bt, bp);               /* (it leaves the pad holding nothing, with no further layers) */
                 memcpy(tr->slot[bp].strip, strip, sizeof strip), tr->slot[bp].sid = sid;
                 tr->pmute |= mu, tr->psolo |= so;
@@ -1040,6 +1123,8 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
                 tr->slot[bp].strip[PS_ENTRY] = FD_NINS, tr->slot[bp].strip[PS_S1] = tr->slot[bp].strip[PS_S2] = 0;
             d_sample_set2(bt, bp, g_prep->pcm, g_prep->frames, g_prep->ch, FD_SR, g_prep->name);
             r->result = g_prep->frames;
+            if (dest >= 0)
+                tr->pad_sel = (uint8_t)bp, tr->lay_sel = 0;      /* the new pad is the chosen one */
             g_prep->pcm = 0;                            /* the sampler's now */
             if (g_prep->ref[0])                         /* stored with the project: the project names that file */
                 snprintf(tr->slot[bp].path, sizeof tr->slot[bp].path, "%s", g_prep->ref);
@@ -1069,10 +1154,42 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
             return refuse(r, "Stop the transport first: Bake + FX writes down everything that sounds");
         if (k->b == 1 && !q_heard(t))
             return refuse(r, "That track is muted: nothing of it reaches the master");
+        if (k->d & 512) {
+            for (free_pad = 0; free_pad < FD_NPAD && !(m_pad_empty(&tr->slot[free_pad]) && m_lay_n(tr, free_pad) == 1); free_pad++)
+                ;
+            if (free_pad == FD_NPAD)
+                return refuse(r, "No pad is free to take the baked sound");
+        }
         if (!g_prep || !g_prep->pcm || !d_bake_start(t, pad, k->b, g_prep->pcm, g_prep->frames, g_prep->ch, (k->d & 255) ? k->d & 255 : 100,
                                                      k->v == k->v && k->v >= 0 ? (int)((k->v > 20 ? 20 : k->v) * FD_SR) : -1))
             return refuse(r, "There was no memory to bake into");
         g_prep->pcm = 0;                                /* the baker's now */
+        if (free_pad >= 0)
+            d_bake_dest(free_pad), r->result = free_pad;
+        break;
+    }
+    case FC_SAMPLE_EDIT: {
+        fd_track *tr = &P.t[t];
+        const int slot = edit_place(k);
+        fd_slot *sl;
+        if (k->b != 0 && k->b != 1)
+            return refuse(r, "No such change to a sound");
+        if (slot < 0)
+            return refuse(r, "Only a sampler's or a kit pad's sound can be changed so");
+        sl = &tr->slot[slot];
+        if (sl->src != SRC_SAMPLE || !d_sample_frames(t, slot))
+            return refuse(r, "That place holds no sound to change");
+        if (!g_prep || !g_prep->pcm)
+            return refuse(r, k->b ? "That sound is as loud as it can be already, or silent" : "That sound starts at its start and ends at its end already: there is nothing to trim");
+        slot_keep(k->b ? "NORMALIZE" : "TRIM", t, slot);
+        if (k->b == 0)                                  /* its start and end are its whole length now (the loop's ends are reckoned between them, and so stay where they were) */
+            sl->p[SM_START] = 0, sl->p[SM_END] = 1;
+        d_sample_set2(t, slot, g_prep->pcm, g_prep->frames, g_prep->ch, FD_SR, g_prep->name);
+        r->result = g_prep->frames;
+        g_prep->pcm = 0;
+        if (g_prep->ref[0])
+            snprintf(sl->path, sizeof sl->path, "%s", g_prep->ref);
+        touch_track(t);
         break;
     }
     case FC_PAD_MUTE:

@@ -1154,7 +1154,7 @@ async function run() {
       node = new AudioWorkletNode(ac, "feverdream", { numberOfInputs: 1, outputChannelCount: [2], processorOptions: { wasm, devices: extDevices } });
     }
     node.port.onmessage = (e) => {
-      if (e.data.sound) return listenGot(e.data);       // the host's sound, for a page that listens
+      if (e.data.sound && e.data.seq != null) return listenGot(e.data);       // the host's sound, for a page that listens (a piece has its number; a place's sound, below, has none)
       if (!e.data.state) {
         if (e.data.link) {                              // the engine over the socket: found, or out of reach (it plays on by itself)
           link = e.data.link;
@@ -1171,7 +1171,8 @@ async function run() {
           else if (dv.added) say("LOADED " + dv.loaded.map((q) => q.name).join(", ") + ". " + (dv.added === 1 ? "IT IS" : "THEY ARE") + " IN THE LIST OF EFFECTS.");
         }
         if (e.data.midi) midiSend(e.data.midi, e.data.at);  // notes on their way out as MIDI
-        if (e.data.sound) gotSound(e.data.sound);           // a place's sound out of the engine: what was just recorded, for this page to keep
+        if (e.data.sound && e.data.sound.ask) { const f = soundAsks.get(e.data.sound.ask); soundAsks.delete(e.data.sound.ask); if (f) f(e.data.sound); }
+        else if (e.data.sound) gotSound(e.data.sound);           // a place's sound out of the engine: what was just recorded, for this page to keep
         if (e.data.names) names = e.data.names;
         if (e.data.refused) say(String(e.data.refused).toUpperCase() + ".");       // the engine said no, and why
         if (e.data.project) gotProject(e.data.project, e.data.why);
@@ -1464,7 +1465,7 @@ function recWatch() {
 }
 function gotSound(q) {
   if (!q.data || q.data.length < 2 || !model) return;
-  const kd = model.tracks[q.t].devices ? model.tracks[q.t].devices.find((d) => (d.role === "pad" || d.role === "layer") && d.at === q.slot) : null, ref = (model.tracks[q.t].sounds || [])[q.slot] || (kd && kd.path) || "";      // (a kit's pad, baked: its device names the sound)
+  const kd = !model.tracks[q.t].devices ? null : model.tracks[q.t].type === 1 ? find(model.tracks[q.t].devices, "src") : model.tracks[q.t].devices.find((d) => (d.role === "pad" || d.role === "layer") && d.at === q.slot), ref = (model.tracks[q.t].sounds || [])[q.slot] || (kd && kd.path) || "";      // (a kit's pad, baked: its device names the sound)
   userSamples.set(q.t + ":" + q.slot, { t: q.t, slot: q.slot, name: nameOf(ref) || "REC", data: q.data, ch: q.ch === 2 ? 2 : 1 });
   keepSamples(); dirty = true;
 }
@@ -2179,7 +2180,8 @@ function drawEdit() {                                   // a name being typed: o
   if (!edit) return;
   const t = edit.t, c = edit.scene !== undefined ? ACC.top : PAL[t], ex = edit.x, ey = edit.y, v = nameIn.value;
   const a = nameIn.selectionStart == null ? v.length : nameIn.selectionStart, b = nameIn.selectionEnd == null ? a : nameIn.selectionEnd;
-  rect(ex, ey, 87, HEAD - 1, PAPER); box(ex, ey, 87, HEAD - 1, c);
+  const ew = edit.max ? 28 + edit.max * 6 : 87;
+  rect(ex, ey, ew, HEAD - 1, PAPER); box(ex, ey, ew, HEAD - 1, c);
   rect(ex + 2, ey + 2, 11, 9, c); text(ex + 5, ey + 3, edit.save !== undefined ? "+" : (edit.scene !== undefined ? edit.scene : edit.clip !== undefined ? edit.clip : t) + 1, PAPER);
   cased(() => {
     const ax = ex + 16 + (a ? tw(v.slice(0, a)) + 1 : 0);
@@ -2202,13 +2204,14 @@ const clipName = (t, c) => (cnames[t] && cnames[t][c]) || "CLIP " + (c + 1);
 function rename(t, x, y, what) {                        // x, y: where the name is, in the part right of the browser. what: { clip } or { scene } for one of those; else the track
   const r = cv.getBoundingClientRect(), k = r.width / FW;
   edit = { t, x, y, ...what };
-  nameIn.value = edit.save !== undefined ? tidy(edit.def) : edit.scene !== undefined ? snames[edit.scene] || "" : edit.clip !== undefined ? (cnames[t] && cnames[t][edit.clip]) || "" : names[t] || "";
+  nameIn.maxLength = edit.max || 11;
+  nameIn.value = edit.raw ? edit.def : edit.save !== undefined ? tidy(edit.def) : edit.scene !== undefined ? snames[edit.scene] || "" : edit.clip !== undefined ? (cnames[t] && cnames[t][edit.clip]) || "" : names[t] || "";
   nameIn.style.left = r.left + (BWID + x) * k + "px"; nameIn.style.top = r.top + y * k + "px";
   nameIn.focus(); nameIn.select();
 }
 function renameEnd(ok) {
   if (!edit) return;
-  const e = edit, t = e.t, name = nameIn.value.replace(/[^ -~]/g, "").replace(/\|/g, "").trim().slice(0, 11);
+  const e = edit, t = e.t, name = nameIn.value.replace(/[^ -~]/g, "").replace(/\|/g, "").trim().slice(0, e.max || 11);
   edit = null;
   if (e.save !== undefined) { if (ok) { if (e.ask) e.ask(name); else if (e.save === "kit") saveKit(t, name); else savePreset(t, e.save, name, e.pad); } }
   else if (ok && e.scene !== undefined) { snames[e.scene] = name; send("w_scenename", e.scene, name); say(name ? "SCENE " + (e.scene + 1) + " IS NOW " + name : "SCENE " + (e.scene + 1) + " HAS NO NAME"); }
@@ -2515,7 +2518,8 @@ function sampleMenu(it) {
   const r = markOf(it.mk).r;
   openMenu(mouse.x, mouse.y, it.label, [{ label: "LOAD ON " + trackName(sel.t), tip: "As a double-click does", pick: () => it.load(sel.t) },
     ...[5, 4, 3, 2, 1, 0].map((n) => ({ label: n ? n + (n > 1 ? " STARS" : " STAR") : "NO STARS", on: r === n, tip: n ? "Give " + it.label + " " + n + (n > 1 ? " stars" : " star") : "Take its stars away", pick: () => markSet(it, (m) => { m.r = n; }) })),
-    { label: "TAGS...", tip: "Put your own tags on " + it.label + ", or take them off", pick: () => setTimeout(() => tagMenu(it), 0) }]);
+    { label: "TAGS...", tip: "Put your own tags on " + it.label + ", or take them off", pick: () => setTimeout(() => tagMenu(it), 0) },
+    ...(it.ref && it.ref.place === 0 ? libMenu(it.ref.rel, false, it.label) : [])]);
 }
 // a sample as a row of the browser, from what it is: a starter sound, or a file in a library
 function sampleItem(label, ref, tag) {
@@ -2723,9 +2727,10 @@ function browserItems(cat) {
   if (cat === "SAMPLES" && bplace > 0 && LIBS[bplace].has) {      // a folder of one of the host's libraries
     const place = bplace - 1, rel = bpath[bplace], L = libList(place, rel);
     if (rel) list.push({ label: "..", kind: "the folder above", icon: "folder", pin: true, enter: rel.includes("/") ? rel.slice(0, rel.lastIndexOf("/")) : "" });
+    if (place === 0) list.push({ label: "NEW FOLDER...", kind: "make a folder here", icon: "folder", pin: true, tip: "Make a folder in " + (rel ? rel.toUpperCase() : "MY SAMPLES") + ", the folder shown. A right-click on the list does the same", act: () => libFolderAsk(rel) });
     if (!L) list.push({ head: "READING..." });
     else {
-      L.dirs.forEach((d) => list.push({ label: d.toUpperCase(), kind: "folder", icon: "folder", enter: rel ? rel + "/" + d : d }));
+      L.dirs.forEach((d) => { const to = rel ? rel + "/" + d : d; list.push({ label: d.toUpperCase(), kind: "folder", icon: "folder", enter: to, ...(place === 0 ? { menu: () => openMenu(mouse.x, mouse.y, d.toUpperCase(), libMenu(to, true, d.toUpperCase())) } : {}) }); });
       L.files.forEach((f) => { const label = f.replace(/\.[^.]+$/, "").toUpperCase(), r2 = rel ? rel + "/" + f : f, guess = drumTag(label);
         list.push(sampleItem(label, { place, rel: r2, path: L.dir + "/" + f, file: f }, guess === "PERC" && !/PERC|SHAKER|CLAVE|COWBELL|CONGA|BONGO|TAMB|WOOD|BELL/.test(label) ? "" : guess)); });
       if (!L.dirs.length && !L.files.length) list.push({ head: L.bad ? "COULD NOT BE READ." : "NOTHING HERE." });
@@ -2996,13 +3001,24 @@ function drawBrowser() {                                // returns its width
   const ly = y + 1, lh = bot - ly - 2 - ph, total = items.length * RH;
   bscroll = Math.max(0, Math.min(Math.max(0, total - lh), bscroll));
   clip = { x: rx, y: ly, w: rw + 2, h: lh };
+  bfolderOver = null;
+  if (bseek) {                                          // a row asked for by name is brought into view, once its folder has been read
+    const i = items.findIndex((it) => !it.head && it.kind + it.label === bseek);
+    if (i >= 0) { bscroll = Math.max(0, Math.min(Math.max(0, total - lh), i * RH - (lh >> 1))); bseek = ""; }
+    else if (!items.some((it) => it.head && String(it.head).startsWith("READING"))) bseek = "";
+  }
+  if (bcat === "SAMPLES" && bplace === 1 && LIBS[1].has && !yours) {
+    const sc = drag && carry && carry.sound && drag.moved && mouse.x < BWID;
+    hit(rx, ly, rw, lh, { tip: "Your own samples" + (bpath[1] ? ", in " + bpath[1].toUpperCase() : "") + ". Right-click to make a folder here. A sampler's sound carried here is kept in this folder as a file", menu: () => openMenu(mouse.x, mouse.y, "MY SAMPLES" + (bpath[1] ? " / " + bpath[1].toUpperCase().slice(-18) : ""), libMenu("", false, "")) });
+    if (sc) box(rx, ly, rw, lh, c);                     // a sound is carried over it: it would land here
+  }
   g.save(); g.beginPath(); g.rect(rx, ly, rw + 2, lh); g.clip();
   items.forEach((it, i) => {
     const iy = ly + i * RH - Math.round(bscroll);
     if (iy + RH < ly || iy > ly + lh) return;
     if (it.head) { text(rx + 3, iy + 1, it.head, DIM); if (it.head2) text(rx + 3, iy + 1 + RH, it.head2, DIM); return; }
     const key = it.kind + it.label, me = bsel === key, mk = it.mk ? markOf(it.mk) : null;
-    const over = it.enter !== undefined ? hit(rx, iy, rw - 2, RH, { tip: it.label === ".." ? "Back to the folder above" : it.label + ", a folder. Click to open it", click: () => { bpath[bplace] = it.enter; bscroll = 0; } })
+    const over = it.enter !== undefined ? hit(rx, iy, rw - 2, RH, { tip: it.label === ".." ? "Back to the folder above" : it.label + ", a folder. Click to open it" + (it.menu ? ". Right-click to rename it. A sampler's sound carried here is kept in it" : ""), click: () => { bpath[bplace] = it.enter; bscroll = 0; }, ...(it.menu ? { menu: () => it.menu() } : {}) })
       : it.act ? hit(rx, iy, rw - 2, RH, { tip: it.tip || it.label, click: () => { bsel = key; it.act(); }, ...(it.menu ? { menu: () => { bsel = key; it.menu(); } } : {}) })
       : hit(rx, iy, rw - 2, RH, { tip: it.label + ", " + it.kind + (it.tag ? ", " + it.tag.toLowerCase() : "") + (mk && mk.r ? ", " + mk.r + (mk.r > 1 ? " stars" : " star") : "") + (mk && mk.t.length ? ", tagged " + mk.t.join(", ") : "")
         + ". Double-click to load it on " + (names[sel.t] || "") + ", or drag it to a track" + (it.kind === "effect" ? " or into the chain of devices" : "") + (it.hear ? ". Its player is under the list" : "") + (it.menu ? ". Right-click for more" : ""),
@@ -3013,6 +3029,7 @@ function drawBrowser() {                                // returns its width
         const lr = t === sel.t && !pr && padish && layRects.find((r) => mouse.x >= r.x && mouse.x < r.x + r.w && mouse.y >= r.y && mouse.y < r.y + r.h);
         if (lr) { seldev = "sound"; if (lr.i < 0) { if (layNew(t, lr.pad) < 0) return; } else layChoose(t, lr.pad, lr.i); }       /* let go over a layer of the chosen pad: that layer takes it; over the row past the last, it is one more layer */
         if (t !== sel.t) select(t, tr(t).clip >= 0 ? tr(t).clip : 0); it.load(t, at); } });
+    if (over && it.enter !== undefined && it.menu) bfolderOver = it.enter;       // a folder of your own, under the pointer: where a sound carried here would be kept
     if (me) fillr(rx, iy, rw - 3, RH - 1, c); else if (over) box(rx, iy, rw - 3, RH - 1, c);
     if (it.kind === "tag") text(rx + 4, iy + 1, "#", me ? PAPER : TAGC);
     else icon(rx + 3, iy + 1, it.icon || { effect: "fx", sequencer: "steps", sample: "bars", instrument: "keys", "drum synth": "drum" }[it.kind] || (it.kind.startsWith("a sound") ? "folder" : "wave"), me ? PAPER : over ? c : fade(c, 0.75));
@@ -3052,15 +3069,17 @@ function swapIcon(x, y, c) { rect(x, y + 1, 7, 1, c); rect(x + 5, y, 1, 3, c); r
 // and was not drawn
 const effectKinds = () => INSERTS.map((nm, k) => [nm, k]).filter(([nm, k]) => k && nm);
 function openMenu(x, y, title, items) { menu = { x, y, title, items }; }
-function drawMenu() {                                   // a list to choose from, over everything; a click elsewhere shuts it
+function drawMenu(again) {                              // a list to choose from, over everything; a click elsewhere shuts it. again: painted once more, over the Info box, which is drawn after it
+  if (again && !menu) return;
+  const hitm = again ? (x, y, w, h) => mouse.x >= x && mouse.x < x + w && mouse.y >= y && mouse.y < y + h : hit;
   if (!menu && bakeWin) return drawBakeWin();
   if (!menu) return;
   const c = PAL[sel.t], w = Math.max(tw(menu.title) + 8, ...menu.items.map((i) => tw(i.label) + 20)), h = 14 + menu.items.length * 11;
   const x = Math.max(2, Math.min(FW - w - 2, menu.x)), y = Math.max(SY, Math.min(H - STAT - h - 1, menu.y));
-  hit(0, 0, FW, H, { tip: "Click away to shut the list", click: () => { menu = null; } });
+  hitm(0, 0, FW, H, { tip: "Click away to shut the list", click: () => { menu = null; } });
   panel(x - 2, y - 2, w + 4, h + 4, c); fillr(x, y, w, 11, c); text(x + 4, y + 2, menu.title, PAPER);
   menu.items.forEach((it, i) => {
-    const iy = y + 12 + i * 11, over = hit(x + 1, iy, w - 2, 11, { tip: it.tip || it.label + (it.on ? ", in use now" : ""), click: () => { menu = null; it.pick(); } });
+    const iy = y + 12 + i * 11, over = hitm(x + 1, iy, w - 2, 11, { tip: it.tip || it.label + (it.on ? ", in use now" : ""), click: () => { menu = null; it.pick(); } });
     if (over) fillr(x + 1, iy, w - 2, 11, OFF);
     if (it.on) rect(x + 5, iy + 3, 5, 5, c);
     text(x + 14, iy + 2, it.label, over || it.on ? INK : DIM);
@@ -3454,6 +3473,117 @@ function drawSmpControls(M, x, y, w) {
   hit(px, py, 80, ph, { tip: noP ? "The pitch envelope is at nothing: the note begins at its own pitch. Turn AMOUNT to begin it above or below" : "The pitch envelope: the note begins " + M(29).text + " off its pitch and comes home over " + M(30).text + ". The picture is the first second" });
   numCell(2, M(29), px, ny, 40, "AMOUNT", c, "", "PITCH ENV AMOUNT"); numCell(2, M(30), px + 42, ny, 38, "DECAY", c, noP, "PITCH ENV DECAY");
 }
+// ---------------------------------------------------------------- a sampler's sound, as a thing of its own (docs/M0-AUDIT.md 88)
+// The sound the chosen sampler holds can be found in the browser, trimmed to its start and end, made as loud as can
+// be, carried onto an audio track's clip, and carried into a folder of your own samples to be kept there as a file.
+// A sound changed is the project's own from then on: the file it came from is never touched.
+const soundAsks = new Map();                            // answers awaited from the engine in this page: a number -> what to do with the sound
+let soundAskN = 0, bseek = "", bfolderOver = null;
+function curSound(t = sel.t) {                          // { t, slot, path, name } of the chosen sampler's sound, or null
+  const T = model && model.tracks[t];
+  if (!T || !T.devices || (T.type !== 1 && T.type !== 2)) return null;
+  const slot = T.type === 2 ? curSlot(t) : 0, d = T.type === 2 ? T.devices.find((q) => (q.role === "pad" || q.role === "layer") && q.at === slot) : find(T.devices, "src");
+  return d && d.path && d.type !== 22 ? { t, slot, path: d.path, name: soundName(CAT, d.path) } : null;
+}
+async function soundWav(q) {                            // the sound as a WAV file's bytes, or null where it cannot be had
+  const mine = userSamples.get(q.t + ":" + q.slot);
+  if (mine) return wavFloat(new Float32Array(mine.data), 44100, mine.ch);
+  if (engine) { try { const res = await fetch("./sound/" + q.t + "/" + q.slot, { cache: "no-store" }); return res.ok ? new Uint8Array(await res.arrayBuffer()) : null; } catch { return null; } }
+  const got = await new Promise((done) => { const ask = ++soundAskN; soundAsks.set(ask, done); node.port.postMessage({ sound: { t: q.t, slot: q.slot, ask } }); setTimeout(() => { if (soundAsks.delete(ask)) done(null); }, 4000); });
+  return got && got.data && got.data.length >= 2 ? wavFloat(got.data, 44100, got.ch) : null;
+}
+function soundFind(q) {                                 // the browser opened where the sound lies, with it chosen
+  const show = (place, folder, label) => { ui.bopen = true; browseTo("SAMPLES"); bplace = place; if (place) bpath[place] = folder; bfind = ""; bfilt.SAMPLES = { dev: "", tag: "", stars: 0 }; bsel = bseek = "sample" + label; keep();
+    say(label + " IS IN " + LIBS[place].name + (folder ? ", IN " + folder.toUpperCase() : "") + "."); };
+  if (q.path.startsWith("builtin:")) return show(0, "", q.name);
+  for (const p of [0, 1]) {
+    const root = (libCache.get(p + ":") || {}).dir;
+    if (root && q.path.startsWith(root + "/")) { const rel = q.path.slice(root.length + 1), cut = rel.lastIndexOf("/"); return show(p + 1, cut < 0 ? "" : rel.slice(0, cut), rel.slice(cut + 1).replace(/\.[^.]+$/, "").toUpperCase()); }
+  }
+  say(/^(page|proj):/.test(q.path) ? q.name + " IS KEPT WITH THE PROJECT, NOT IN A LIBRARY: A FILE LOADED FROM THIS COMPUTER, A RECORDING, OR A SOUND THAT WAS CHANGED." : q.name + " IS NOT IN A LIBRARY THE BROWSER SHOWS.");
+}
+function soundEdit(q, what) {
+  send("w_sedit", q.t, q.slot, what); resyncAt = performance.now() + 300;
+  say(what ? "MAKING " + q.name + " AS LOUD AS IT CAN BE. THE NEW SOUND IS THE PROJECT'S OWN; UNDO BRINGS BACK THE OLD." : "TRIMMING " + q.name + " TO ITS START AND END. THE NEW SOUND IS THE PROJECT'S OWN; UNDO BRINGS BACK THE OLD.");
+}
+function soundMenu(q) {
+  openMenu(mouse.x, mouse.y, q.name, [
+    { label: "FIND IN BROWSER", tip: "Open the browser at the folder this sound's file lies in, with it chosen", pick: () => soundFind(q) },
+    { label: "TRIM TO START AND END", tip: "Cut away what lies before its start and after its end: the sound is then just the part that plays. The new sound is kept with the project; the file it came from is not touched. Undo brings back the old", pick: () => soundEdit(q, 0) },
+    { label: "NORMALIZE", tip: "Make it as loud as it can be without clipping: its loudest moment at full level. The new sound is kept with the project; the file it came from is not touched. Undo brings back the old", pick: () => soundEdit(q, 1) }]);
+}
+// The sound carried out of its sampler and let go: over an audio track, into the clip under the pointer (or its
+// chosen clip); over the browser showing your own samples, into the folder shown, or the folder under the pointer.
+async function soundDrop(q, t) {
+  if (mouse.x < BWID) {
+    if (!LIBS[1].has) return say("THERE IS NO LIBRARY OF YOUR OWN SAMPLES TO KEEP IT IN: THAT IS ON THE MOVE, OR ON A COMPUTER THAT RUNS THE ENGINE.");
+    if (bcat !== "SAMPLES" || bplace !== 1) return say("OPEN SAMPLES > MY SAMPLES IN THE BROWSER, AT THE FOLDER IT SHOULD GO IN, AND CARRY IT THERE. ONLY YOUR OWN SAMPLES CAN BE WRITTEN TO.");
+    return libSave(q, bfolderOver != null ? bfolderOver : bpath[1]);
+  }
+  if (t < 0 || tr(t).type !== 3) return say("LET " + q.name + " GO ON AN AUDIO TRACK'S CLIP, OR IN MY SAMPLES IN THE BROWSER.");
+  const row = !arrange && mouse.y < TABY ? Math.floor((mouse.y - SY - HEAD) / ROW) + rowTop : -1, c = row >= 0 && row < MAXROW ? row : t === sel.t ? sel.c : 0, at = audioPlace(t, c), nm = names[t] || "TRACK " + (t + 1);
+  if (at < 0) return say(nm + " HOLDS SIXTEEN SOUNDS, WHICH IS ALL IT CAN. EMPTY A CLIP FIRST.");
+  if (engine && !/^(page|proj|builtin):/.test(q.path)) {  // a file on the engine's own computer: the clip points at it where it is
+    send("w_padfile", t, at, q.path); send("w_audioclip", t, c, 0, at, 0); select(t, c); pendingFit = { t, c, until: now + 2000 };
+    return say(q.name + " IS IN CLIP " + (c + 1) + " OF " + nm + ".");
+  }
+  const wav = await soundWav(q);
+  if (!wav) return say("COULD NOT GET " + q.name + " OUT OF ITS SAMPLER.");
+  try {
+    const buf = await decodeSound(wav.buffer.slice(wav.byteOffset, wav.byteOffset + wav.byteLength)), steps = fitSteps(buf.n / 44100);
+    userSamples.set(t + ":" + at, { t, slot: at, name: q.name, data: buf.data.slice(), ch: buf.ch });
+    keepSamples(); dirty = true;
+    send("w_sample", t, at, buf.data, q.name, buf.ch); send("w_audioclip", t, c, 0, at, 0); send("w_cliplen", t, c, steps); select(t, c);
+    say(q.name + " IS IN CLIP " + (c + 1) + " OF " + nm + ": " + (buf.n / 44100).toFixed(2) + " SECONDS.");
+  } catch { say("COULD NOT READ " + q.name + "."); }
+}
+// ---- your own samples on the engine's host, written to: a sound kept as a file, a folder made, a name changed.
+// The host does these (POST), only inside that library, and never writes over or takes away anything.
+async function libPost(what, rel, body) {
+  try { const r = await fetch(libBase + "/lib" + what + "/0/" + enc(rel), { method: "POST", body: new Blob([body || ""], { type: "text/plain" }), signal: AbortSignal.timeout(20000) }); return r.status; } catch { return 0; }
+}
+const libFresh = () => { for (const k of [...libCache.keys()]) if (k.startsWith("0:")) libCache.delete(k); };
+const libWhy = (st) => (st === 409 ? "THERE IS ONE OF THAT NAME ALREADY." : st === 0 || st === 404 || st === 405 ? libWhere().toUpperCase() + " DID NOT ANSWER, OR ITS ENGINE IS AN OLDER ONE THAT CANNOT WRITE." : "THAT NAME CANNOT BE USED THERE.");
+const fileName = (s) => String(s).replace(/[\/\\:*?"<>|]/g, " ").replace(/[^ -~]/g, "").replace(/\s+/g, " ").trim().replace(/^\.+|\.+$/g, "").slice(0, 60);
+async function libSave(q, folder) {
+  say("KEEPING " + q.name + " IN MY SAMPLES...");
+  const wav = await soundWav(q), base = fileName(q.name) || "SOUND";
+  if (!wav) return say("COULD NOT GET " + q.name + " OUT OF ITS SAMPLER" + (engine ? ": ONLY A WAV FILE CAN BE COPIED FROM THERE." : "."));
+  for (let n = 1; n <= 20; n++) {
+    const file = base + (n > 1 ? " " + n : "") + ".wav", st = await libPost("put", (folder ? folder + "/" : "") + file, wav);
+    if (st === 409) continue;
+    if (st !== 200) return say("COULD NOT KEEP " + q.name + ": " + libWhy(st));
+    libFresh(); ui.bopen = true; bpath[1] = folder; bsel = bseek = "sample" + file.replace(/\.wav$/, "").toUpperCase();
+    return say("KEPT AS " + file.toUpperCase() + " IN MY SAMPLES" + (folder ? ", IN " + folder.toUpperCase() : "") + ". THE SAMPLER STILL PLAYS ITS OWN COPY.");
+  }
+  say("COULD NOT KEEP " + q.name + ": TWENTY OF THAT NAME ARE THERE ALREADY.");
+}
+function libFolderAsk(folder) {
+  rename(sel.t, 6 - BWID, SY + 26, { save: "lib", what: "NEW FOLDER", def: "New Folder", raw: true, max: 40, ask: async (name) => {
+    name = fileName(name);
+    if (!name) return say("A FOLDER NEEDS A NAME.");
+    const st = await libPost("mk", (folder ? folder + "/" : "") + name);
+    if (st !== 200) return say("COULD NOT MAKE THE FOLDER " + name.toUpperCase() + ": " + libWhy(st));
+    libFresh(); say("MADE THE FOLDER " + name.toUpperCase() + " IN MY SAMPLES" + (folder ? ", IN " + folder.toUpperCase() : "") + ".");
+  } });
+}
+function libRenameAsk(rel, isFolder) {
+  const cut = rel.lastIndexOf("/"), old = rel.slice(cut + 1), ext = isFolder ? "" : (old.match(/\.[^.]+$/) || [""])[0], stem = old.slice(0, old.length - ext.length);
+  rename(sel.t, 6 - BWID, SY + 26, { save: "lib", what: isFolder ? "FOLDER" : "SAMPLE", def: stem, raw: true, max: 40, ask: async (name) => {
+    name = fileName(name);
+    if (!name || name === stem) return;
+    const st = await libPost("mv", rel, name + ext);
+    if (st !== 200) return say("COULD NOT RENAME " + stem.toUpperCase() + ": " + libWhy(st));
+    libFresh();
+    if (!isFolder) { const from = "lib:0:" + rel, to = "lib:0:" + rel.slice(0, cut + 1) + name + ext, M = marks(); if (M[from]) { M[to] = M[from]; delete M[from]; keepLibrary(); } bsel = bseek = "sample" + name.toUpperCase(); }
+    say((isFolder ? "THE FOLDER " : "") + stem.toUpperCase() + " IS NOW " + name.toUpperCase() + ". A PROJECT THAT PLAYED IT UNDER ITS OLD NAME WILL NOT FIND IT.");
+  } });
+}
+function libMenu(rel, isFolder, label) {                  // a right-click in your own samples: on a folder, on a sample (after its own list), or on the list itself
+  const here = bpath[1];
+  return [...(rel ? [{ label: "RENAME...", tip: "Give " + label + " another name where it lies. A project that plays it under its old name will not find it afterwards", pick: () => setTimeout(() => libRenameAsk(rel, isFolder), 0) }] : []),
+    { label: "NEW FOLDER HERE...", tip: "Make a folder in " + (here ? here.toUpperCase() : "MY SAMPLES") + ", the folder shown", pick: () => setTimeout(() => libFolderAsk(here), 0) }];
+}
 function drawSmpFx(M, x, y) {
   const c = PAL[sel.t], kind = Math.max(0, Math.min(SFX.length - 1, val(M(20)))), K = SFX[kind], a = M(21).v, b = M(22).v, w = 82, py = y + 30, ph = 62, TAU = 2 * Math.PI, ox = OX;
   section(x, y, w, "FX", ACC.dev);
@@ -3501,6 +3631,13 @@ function drawSampler(x, y) {
     drawSmpFx(M, x + 376, y);
     FG = ACC.dev;
   }
+  const snd = curSound();
+  if (snd) {                                            // the sound itself, by name: carried from here, and its list on a right-click
+    const cx0 = wx + (more ? 132 : 50), nm = fitw(snd.name, w - (more ? 132 : 50) - 14), cw2 = tw(nm) + 14;
+    const ov = hit(cx0, y - 1, cw2, 11, { tip: "The sound, " + snd.name + ". Drag it onto an audio track's clip to play it there, or into MY SAMPLES in the browser to keep it as a file in the folder shown. Right-click to find it in the browser, trim it to its start and end, or normalize it",
+      cursor: "grab", drag: () => { carry = { label: snd.name, sound: snd }; }, end: () => { carry = null; }, drop: (t) => soundDrop(snd, t), menu: () => soundMenu(snd) });
+    fillr(cx0, y - 1, cw2, 11, ov ? GREY : OFF); icon(cx0 + 2, y + 1, "bars", ov ? INK : c); text(cx0 + 12, y + 1, nm, ov ? INK : DIM);
+  }
   if (ctl) drawSmpControls(M, wx, y, w);
   else {
   const zw = wz.b - wz.a, X = (v) => Math.round((v - wz.a) / zw * (w - 1)), near = (v) => v >= wz.a - 1e-6 && v <= wz.b + 1e-6;
@@ -3530,10 +3667,10 @@ function drawSampler(x, y) {
   const at = S.live ? S.live[0] : -1;                  // where its newest note is reading the sound, as the engine says: in every mode, round the loop, backwards
   if (at >= 0 && near(at)) rect(wx + X(at), py, 1, h, INK);
   // the picture itself: up and down for how close, sideways to move along
-  hit(wx, py - 2, w, h + 2, { tip: "The sound, " + (zw < 0.999 ? "drawn in close: " + Math.round(zw * 100) + " percent of it shows" : "whole") + ". Drag up to look closer and down to draw back; drag sideways to move along it. Double-click for the whole of it again. The lit part is what plays",
+  hit(wx, py - 2, w, h + 2, { tip: "The sound, " + (zw < 0.999 ? "drawn in close: " + Math.round(zw * 100) + " percent of it shows" : "whole") + ". Drag up to look closer and down to draw back; drag sideways to move along it. Double-click for the whole of it again. The lit part is what plays. Right-click to find the sound in the browser, trim it or normalize it",
     cursor: "move", start: (p0) => ({ a: wz.a, wd: wz.b - wz.a, u: Math.max(0, Math.min(1, (p0.x - ax) / w)) }),
     drag: (d, s0) => { const wd = Math.max(0.002, Math.min(1, s0.wd * Math.exp(d.dy * 0.02))), a0 = s0.a + s0.u * s0.wd - s0.u * wd - d.dx / w * wd; waveWin(a0, a0 + wd); },
-    dbl: () => waveWin(0, 1) });
+    dbl: () => waveWin(0, 1), ...(snd ? { menu: () => soundMenu(snd) } : {}) });
   // its two ends, and the loop's: each dragged where it stands (with a step chosen for locks, the lock is that step's)
   const lockTip = (p) => lockStep >= 0 ? (p.lock === 2 ? ". Locked on step " : ". Drag to lock it on step ") + (lockStep + 1) : ". Drag it";
   // (while a source is being mapped the drag gives the point to the source, as far as it is dragged; one a macro holds is the macro's)
@@ -4035,26 +4172,29 @@ function padDrop(t, from) {
 // pad is struck, one channel or two, and with the effects how long a tail is kept. It is a step of undo.
 let padBaking = null;                                   // { t, pad, fx, was, ats, at, name }
 let bakeWin = null;                                     // { t, pad }: the window is open for that pad
-const bakeOpt = { fx: false, vel: 100, stereo: true, tail: -1 };       // what was chosen last: kept while the page is open. tail: seconds, under 0 until it is silent
+const bakeOpt = { fx: false, vel: 100, stereo: true, tail: -1, fresh: false };       // what was chosen last: kept while the page is open. tail: seconds, under 0 until it is silent
 const BAKE_TAIL_S = 10;
 const padSig = (t, pad) => JSON.stringify(laysOf(t, pad).map((d) => (d ? [d.id, d.type, d.path] : 0)));
 function padBake(t, pad, o = bakeOpt) {
   if (padBaking) return say("A PAD IS BEING BAKED ALREADY: WAIT FOR IT.");
   if (o.fx && S.state[0] > 0) return say("STOP THE TRANSPORT FIRST: BAKE + FX WRITES DOWN EVERYTHING THAT SOUNDS.");
-  const name = padLabel(pad), vel = Math.max(1, Math.min(127, Math.round(o.vel)));
-  padBaking = { t, pad, fx: o.fx, name, was: padSig(t, pad), ats: laysOf(t, pad).filter(Boolean).map((d) => d.at), at: performance.now() };
-  send("w_padbake", t, pad, o.fx ? 1 : 0, vel + (o.stereo ? 256 : 0), o.fx ? o.tail : -1);
-  say("BAKING PAD " + (pad + 1) + " " + name + (o.fx ? " THROUGH EVERY EFFECT" : "") + ", STRUCK AT " + vel + ", " + (o.stereo ? "STEREO" : "MONO") + ": IT PLAYS ONCE, AND IS WRITTEN DOWN.");
+  const name = padLabel(pad), vel = Math.max(1, Math.min(127, Math.round(o.vel))), dest = o.fresh ? kit.findIndex((k, i) => i < NPAD && (!k || k.empty)) : -1;
+  if (o.fresh && dest < 0) return say("NO PAD IS FREE TO TAKE THE BAKED SOUND: EVERY PAD HOLDS SOMETHING.");
+  padBaking = { t, pad, dest, fx: o.fx, name, was: padSig(t, dest < 0 ? pad : dest), ats: dest < 0 ? laysOf(t, pad).filter(Boolean).map((d) => d.at) : [], at: performance.now() };
+  send("w_padbake", t, pad, o.fx ? 1 : 0, vel + (o.stereo ? 256 : 0) + (o.fresh ? 512 : 0), o.fx ? o.tail : -1);
+  say("BAKING PAD " + (pad + 1) + " " + name + (o.fx ? " THROUGH EVERY EFFECT" : "") + ", STRUCK AT " + vel + ", " + (o.stereo ? "STEREO" : "MONO") + (dest < 0 ? "" : ", ONTO PAD " + (dest + 1)) + ": IT PLAYS ONCE, AND IS WRITTEN DOWN.");
 }
 function padBakeWatch() {                               // the baked sound has arrived on its pad, or never came (a refusal is said in the engine's own words)
   const q = padBaking;
   padsResync();
   if (!q || !model) return;
-  if (padSig(q.t, q.pad) === q.was) { if (performance.now() - q.at > 50000) { padBaking = null; say("PAD " + (q.pad + 1) + " WAS NOT BAKED."); } return; }
+  const to = q.dest < 0 ? q.pad : q.dest;
+  if (padSig(q.t, to) === q.was) { if (performance.now() - q.at > 50000) { padBaking = null; say("PAD " + (q.pad + 1) + " WAS NOT BAKED."); } return; }
   padBaking = null;
   q.ats.forEach((s) => userSamples.delete(q.t + ":" + s));
   keepSamples(); dirty = true;
-  if (!engine) node.port.postMessage({ sound: { t: q.t, slot: q.pad } });      // with the engine in this page the new sound is fetched, since nothing else holds it
+  if (!engine) node.port.postMessage({ sound: { t: q.t, slot: to } });      // with the engine in this page the new sound is fetched, since nothing else holds it
+  if (q.dest >= 0) { if (q.t === sel.t) { rackBank = q.dest >> 4; lastPitch = 36 + q.dest; send("w_padsel", q.t, q.dest); } return say("PAD " + (q.pad + 1) + " " + q.name + " BAKED ONTO PAD " + (q.dest + 1) + (q.fx ? " WITH ITS EFFECTS: THAT PAD GOES PAST THE TRACK'S EFFECTS" : "") + ". PAD " + (q.pad + 1) + " IS AS IT WAS. UNDO EMPTIES PAD " + (q.dest + 1) + " AGAIN."); }
   if (q.t === sel.t && q.pad === curPad()) layChoose(q.t, q.pad, 0);
   say("PAD " + (q.pad + 1) + " " + q.name + " BAKED" + (q.fx ? " WITH ITS EFFECTS: IT GOES PAST THE TRACK'S EFFECTS NOW" : "") + ". IT IS ONE SOUND NOW, IN A SAMPLER. UNDO BRINGS BACK WHAT IT HELD.");
 }
@@ -4068,8 +4208,10 @@ function padsResync() {
   resyncAt = 0;
   if (engine) return;
   model.tracks.forEach((T, t) => {
-    if (T.type !== 2 || !T.devices) return;
-    const mine = new Set(T.devices.filter((d) => (d.role === "pad" || d.role === "layer") && d.at != null && /^page:/.test(d.path || "")).map((d) => d.at));
+    if ((T.type !== 2 && T.type !== 1) || !T.devices) return;
+    const src = T.type === 1 ? find(T.devices, "src") : null;
+    const mine = T.type === 1 ? new Set(src && /^page:/.test(src.path || "") ? [0] : [])
+      : new Set(T.devices.filter((d) => (d.role === "pad" || d.role === "layer") && d.at != null && /^page:/.test(d.path || "")).map((d) => d.at));
     for (const q of [...userSamples.values()]) if (q.t === t && !mine.has(q.slot)) userSamples.delete(t + ":" + q.slot);
     mine.forEach((slot) => node.port.postMessage({ sound: { t, slot } }));
   });
@@ -4078,14 +4220,14 @@ function padsResync() {
 function padMenu(pt, t, pad) {
   const name = padLabel(pad);
   openMenu(pt.x, pt.y, "PAD " + (pad + 1) + " " + name, [
-    { label: "BAKE...", tip: "The pad is played once and what sounds is written down; the pad then holds that one sound in a sampler, in place of its layers. A window asks how: by itself or through every effect, how hard it is struck, mono or stereo, and how long a tail. Undo brings back what the pad held",
+    { label: "BAKE...", tip: "The pad is played once and what sounds is written down; the pad then holds that one sound in a sampler, in place of its layers. A window asks how: by itself or through every effect, onto this pad or a new one, how hard it is struck, mono or stereo, and how long a tail. Undo brings back what the pad held",
       pick: () => { if (!kit[pad] || kit[pad].empty) return say("PAD " + (pad + 1) + " HOLDS NOTHING TO BAKE."); bakeWin = { t, pad }; say("BAKE PAD " + (pad + 1) + " " + name + ": CHOOSE HOW, THEN BAKE."); } }]);
 }
 // The Bake window, over everything, as a list is: what is baked, how hard the pad is struck, one channel or two, the
 // tail; BAKE does it, CANCEL or a click away or Escape shuts it. The tail's row is there only with the effects.
 function drawBakeWin() {
-  const q = bakeWin, o = bakeOpt, c = PAL[sel.t], w = 176, rows = o.fx ? 4 : 3, h = 14 + rows * 14 + 18;
-  const x = (FW - w) >> 1, y = Math.max(SY, (H - STAT - (14 + 4 * 14 + 18)) >> 1), n = laysOf(q.t, q.pad).length, name = padLabel(q.pad);      // (its top stays where it is as the tail's row comes and goes)
+  const q = bakeWin, o = bakeOpt, c = PAL[sel.t], w = 176, rows = o.fx ? 5 : 4, h = 14 + rows * 14 + 18;
+  const x = (FW - w) >> 1, y = Math.max(SY, (H - STAT - (14 + 5 * 14 + 18)) >> 1), n = laysOf(q.t, q.pad).length, name = padLabel(q.pad);      // (its top stays where it is as the tail's row comes and goes)
   const shutIt = () => { bakeWin = null; };
   hit(0, 0, FW, H, { tip: "Click away to shut the Bake window: nothing is baked", click: () => { shutIt(); say("NOT BAKED."); } });
   panel(x - 2, y - 2, w + 4, h + 4, c); fillr(x, y, w, 11, c); text(x + 4, y + 2, ("BAKE PAD " + (q.pad + 1) + " " + name).slice(0, 32), PAPER);
@@ -4096,6 +4238,11 @@ function drawBakeWin() {
   text(lx, ry + 2, "WHAT", DIM);
   button(vx, ry, half, 11, "PAD ALONE", !o.fx, { tip: "The pad by itself: its " + (n > 1 ? n + " layers" : "sound") + " as it is shaped, before any effect. Its routing stays as it is", click: () => { o.fx = false; say("BAKE: THE PAD ALONE, BEFORE ANY EFFECT."); } }, c);
   button(vx + half + 2, ry, half, 11, "WITH FX", o.fx, { tip: "Heard through the track's effects, the returns and the master's effects, which are then part of the sound: afterwards the pad goes past the track's effects, and the master's and the track's fader still act on it. Only while the transport is stopped", click: () => { o.fx = true; say("BAKE + FX: THROUGH THE TRACK'S EFFECTS, THE RETURNS AND THE MASTER'S."); } }, c);
+  ry += 14;
+  text(lx, ry + 2, "ONTO", DIM);
+  { const free = kit.findIndex((k, i) => i < NPAD && (!k || k.empty));
+    button(vx, ry, half, 11, "THIS PAD", !o.fresh, { tip: "The baked sound takes the place of what pad " + (q.pad + 1) + " holds. Undo brings that back", click: () => { o.fresh = false; say("BAKE: ONTO THIS PAD, IN PLACE OF WHAT IT HOLDS."); } }, c);
+    button(vx + half + 2, ry, half, 11, "NEW PAD", o.fresh, { tip: "Pad " + (q.pad + 1) + " stays as it is, and the baked sound goes onto the first pad that holds nothing" + (free < 0 ? ": none is free now" : ": pad " + (free + 1) + " now") + ", with this pad's routing", click: () => { o.fresh = true; say("BAKE: ONTO A NEW PAD" + (free < 0 ? ". NONE IS FREE NOW." : ", PAD " + (free + 1) + ". THIS PAD STAYS AS IT IS.")); } }, c); }
   ry += 14;
   text(lx, ry + 2, "VELOCITY", DIM);
   const vf = (o.vel - 1) / 126, ov = hit(vx, ry, vw, 11, { tip: "How hard the pad is struck for the bake, 1 to 127: " + o.vel + ". A hit that hard on the baked pad sounds as it did. Drag across; double-click for 100", start: () => o.vel,
@@ -4116,7 +4263,7 @@ function drawBakeWin() {
     fillr(bx, ry, bw2, 11, OFF); if (!auto) fillr(bx, ry, Math.round((bw2 - 2) * tf) + 2, 11, ot ? c : fade(c, 0.6)); text(bx + bw2 - tw(tl) - 3, ry + 2, tl, auto ? DIM : INK);
   }
   ry += 17;
-  button(x + 4, ry, half + 26, 12, "BAKE", true, { tip: "Bake pad " + (q.pad + 1) + " " + name + " now: " + (o.fx ? "through every effect" : "the pad alone") + ", struck at " + o.vel + ", " + (o.stereo ? "stereo" : "mono") + (o.fx ? ", the tail " + (o.tail < 0 ? "until silent" : o.tail.toFixed(1) + " seconds") : "") + ". It takes as long as the sound lasts",
+  button(x + 4, ry, half + 26, 12, "BAKE", true, { tip: "Bake pad " + (q.pad + 1) + " " + name + " now: " + (o.fx ? "through every effect" : "the pad alone") + ", struck at " + o.vel + ", " + (o.stereo ? "stereo" : "mono") + (o.fx ? ", the tail " + (o.tail < 0 ? "until silent" : o.tail.toFixed(1) + " seconds") : "") + (o.fresh ? ", onto a new pad" : "") + ". It takes as long as the sound lasts",
     click: () => { shutIt(); padBake(q.t, q.pad); } }, c);
   button(x + w - 4 - 50, ry, 50, 12, "CANCEL", false, { tip: "Shut the window: nothing is baked. Escape does the same", click: () => { shutIt(); say("NOT BAKED."); } });
 }
@@ -4152,11 +4299,11 @@ function drawRack(bx, by, t, cur, ox) {
     const sounding = T.type === 2 && !k.empty && performance.now() - padAt[l] < 110;
     const routed = (k.choke ? ", choke group " + k.choke : "") + (k.entry ? ", enters past " + (k.entry > 3 ? "every effect" : k.entry + (k.entry > 1 ? " effects" : " effect")) : "") + (k.sends ? ", with sends of its own" : "");
     const over = hit(x, y, PW - 1, PH - 1, { tip: "Pad " + (l + 1) + ", " + noteName(36 + l) + ": " + (k.empty ? "empty. Drop a sound on it from the browser, or carry another pad here. Press to choose it"
-        : name + (k.lays > 1 ? ", " + k.lays + " layers in " + PMODE[k.mode].toLowerCase() + " mode" : ", a drum " + (k.src ? "synth" : "sampler")) + (!k.src && missing(t, l) ? ". ITS SOUND IS MISSING, and a starter sound plays instead: load it again, or File > Find missing sounds" : "") + routed + ". Press to hear it and choose it. Drag it onto another pad to move it, with Alt held to copy it, or with " + CMDKEY + " held to add it to that pad as more layers. Right-click to bake it into one sound. Delete empties it"),
+        : name + (k.lays > 1 ? ", " + k.lays + " layers in " + PMODE[k.mode].toLowerCase() + " mode" : ", a drum " + (k.src ? "synth" : "sampler")) + (!k.src && missing(t, l) ? ". ITS SOUND IS MISSING, and a starter sound plays instead: load it again, or File > Find missing sounds" : "") + routed + ". Press to choose it" + (ui.padHear ? ", and hear it: Pad Preview is on" : "; its triangle plays it") + ". Drag it onto another pad to move it, with Alt held to copy it, or with " + CMDKEY + " held to add it to that pad as more layers. Right-click to bake it into one sound. Delete empties it"),
       menu: k.empty ? undefined : (pt) => padMenu(pt, t, l),
-      start: () => { seldev = "rack"; selArr = null; if (l !== cur && ui.lay) say(layWords(t, l)); lastPitch = 36 + l; send("w_padsel", t, l); trig = now; if (!k.empty) send("w_pad", t, 36 + l, 100); return 0; },
+      start: () => { seldev = "rack"; selArr = null; if (l !== cur && ui.lay) say(layWords(t, l)); lastPitch = 36 + l; send("w_padsel", t, l); if (!k.empty && ui.padHear) { trig = now; send("w_pad", t, 36 + l, 100); } return 0; },
       drag: () => { if (!k.empty) carry = { label: name, pad: l }; }, drop: () => { if (carry && carry.pad === l) padDrop(t, l); },
-      end: () => { carry = null; if (!k.empty) send("w_pad", t, 36 + l, 0); } });
+      end: () => { carry = null; if (!k.empty && ui.padHear) send("w_pad", t, 36 + l, 0); } });
     padRects.push({ l, x: ox + x, y, w: PW - 1, h: PH - 1 });
     const aim = reach && over && !(carry.pad === l);    // what is carried would land here
     if (k.empty) {                                      // a pad that holds nothing: dark, with its note
@@ -4195,7 +4342,7 @@ function drawRack(bx, by, t, cur, ox) {
         : { tip: "Pad " + (l + 1) + " " + name + tip, start: () => { trig = now; send("w_pad", t, 36 + l, 100); return 0; }, end: () => send("w_pad", t, 36 + l, 0) });
       const lit = on || (!click && sounding), pen = lit ? PAPER : k.heard ? fade(PAPER, o2 ? 1 : 0.55) : o2 ? INK : GREY;
       if (on) fillr(sx + 1, sy + 1, 8, 8, hue);         // off: a plain mark on the pad. On: a block of its own colour. Under the pointer: outlined
-      else if (o2) box(sx + 1, sy + 1, 8, 8, k.heard ? PAPER : INK);
+      else if (o2) fillr(sx + 1, sy + 1, 8, 8, fade(k.heard ? PAPER : INK, 0.3));      // (no box about it: the owner, docs/M0-AUDIT.md 88)
       if (click) text(sx + 3, sy + 2, ch, pen);
       else for (let q = 0; q < 3; q++) rect(sx + 3 + q, sy + 2 + q, 1, 5 - 2 * q, sounding ? (me ? c : PAPER) : pen);      // play: a small triangle
     });
@@ -4292,7 +4439,11 @@ function drawBarIn() {
         if (folded) x += 5;
       }
       if (isKit) add("sound", 0, device(x, y, 194, h, "rack", "DRUM RACK" + (devName(t) ? "  " + devName(t) : ""), (bx, by) => drawRack(bx, by, t, pad, ox), { power: power(1, 2), glue: 3,
-        help: "A kit's pads, in two banks of sixteen; the tiles at the left show each bank and which of its pads hold a sound. Press a pad to hear it and choose it: what it holds is shown beside the rack. Drag a pad onto another to move it there (the two change places if that one holds a sound); hold it over the other bank's tile to reach that bank. Hold Alt while dragging to copy it. Delete empties the chosen pad. A sound dragged from the browser onto a pad lands on that pad" }) - 5);
+        tools: (xr, ty) => { const on = !!ui.padHear, ov = hit(xr - 12, ty, 12, 10, { tip: on ? "Pad Preview is on: a pad pressed here is heard as it is chosen. Click to switch it off" : "Pad Preview is off: a pad pressed here is chosen and not heard; its triangle plays it. Click to hear pads as they are pressed",
+          click: () => { ui.padHear = !on; keep(); say(on ? "PAD PREVIEW OFF: A PAD PRESSED IS CHOSEN, NOT HEARD." : "PAD PREVIEW ON: A PAD PRESSED IS HEARD."); } });
+          if (on) fillr(xr - 11, ty, 10, 10, PAL[t]); else if (ov) fillr(xr - 11, ty, 10, 10, GREY);
+          const pc = on ? PAPER : ov ? INK : DIM; rect(xr - 9, ty + 4, 2, 3, pc); rect(xr - 7, ty + 3, 1, 5, pc); rect(xr - 6, ty + 2, 1, 7, pc); rect(xr - 4, ty + 4, 1, 3, pc); if (on) rect(xr - 3, ty + 3, 1, 5, pc); },      // a small loudspeaker
+        help: "A kit's pads, in two banks of sixteen; the tiles at the left show each bank and which of its pads hold a sound. Press a pad to choose it (and, with Pad Preview on at the rack's head, to hear it); the triangle on a pad plays it: what it holds is shown beside the rack. Drag a pad onto another to move it there (the two change places if that one holds a sound); hold it over the other bank's tile to reach that bank. Hold Alt while dragging to copy it. Delete empties the chosen pad. A sound dragged from the browser onto a pad lands on that pad" }) - 5);
       if (isKit && ui.lay && !shut.rack) x += layStrip(x, y, h, 3, t, pad) - 1;     // the chosen pad's layers, between the pads and the chosen layer's device
       else layRects = [];
       add("sound", 0, device(x, y, pp.w, h, "sound", title, (bx, by) => pp.draw(bx, by, 2, par), { tools, power: isKit ? null : power(1, 2), glue: isKit ? (hollow ? 1 : 3) : 2, help: hollow ? (layered ? "A layer that holds nothing. Drop a sound on it from the browser, press LOAD for a sound file, or put a drum synth on it" : "An empty pad. Drop a sound on it from the browser, carry another pad to it, press LOAD for a sound file, or put a drum synth on it")
@@ -4840,6 +4991,7 @@ function drawStatus() {
   const over = [...hits].reverse().find((r) => r.tip && inside(r)), topHit = [...hits].reverse().find((r) => (r.click || r.drag || r.dbl) && inside(r));
   status = edit && edit.save !== undefined ? "NAME YOUR " + edit.what + ". RETURN SAVES IT, ESCAPE DOES NOT." : edit ? "RENAMING TRACK " + (edit.t + 1) + ". RETURN KEEPS THE NAME, ESCAPE LEAVES IT AS IT WAS." : now < flash.until ? flash.text
     : drag && carry && carry.pad != null ? "CARRYING PAD " + (carry.pad + 1) + " " + carry.label + ". LET GO ON ANOTHER PAD TO MOVE IT THERE; THE TWO CHANGE PLACES IF THAT ONE HOLDS A SOUND. HOLD ALT TO COPY IT."
+    : drag && carry && carry.sound ? "CARRYING " + carry.label + ". LET GO ON AN AUDIO TRACK'S CLIP, OR IN MY SAMPLES IN THE BROWSER TO KEEP IT AS A FILE THERE."
     : drag && carry ? (carry.move != null ? "MOVING " + carry.label + ". LET GO WHERE IT SHOULD SIT IN THE CHAIN." : "CARRYING " + carry.label + ". LET GO OVER A TRACK" + (carry.kind === "effect" ? ", OR IN THE CHAIN OF DEVICES." : ".")) : over ? over.tip : "READY.";
   {                                                     // at the lower left: the Info box's switch
     const on = infoOn(), ov = !PHONE && hit(1, H - STAT + 1, 13, STAT - 2, { tip: on ? "Shut the Info box" : "Open the Info box: what the thing under the pointer is and does, in full", click: () => { ui.info = !on; keep(); } });
@@ -4848,6 +5000,7 @@ function drawStatus() {
   text(PHONE ? 4 : 18, H - 10, fitw(status, W - (PHONE ? 8 : 22)));
   if (status !== said) { said = status; words.textContent = status; }
   drawInfo(over && !(drag && carry) ? over.tip : null);
+  if (menu && infoOn()) drawMenu(true);                 // a list that reaches down over the Info box stays whole
   const cur = drag && drag.r.cursor ? drag.r.cursor : !drag && topHit && topHit.cursor ? topHit.cursor : "default";
   if (cv.style.cursor !== cur) cv.style.cursor = cur;
   if (carry && drag && drag.moved) {                    // a thing from the browser on its way to a track

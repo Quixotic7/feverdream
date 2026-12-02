@@ -577,7 +577,15 @@ void d_preview(float *d, int n);                       /* a sound played once in
 int d_bake_start(int t, int pad, int mode, float *buf, int cap, int ch, int vel, int tail);
 int d_bake(int *t, int *pad, int *mode, const float **buf, int *frames);
 int d_bake_ch(const float **right);
-int d_bake_vel(void);                                   /* how hard it was struck */                     /* 1 or 2, and the right channel's memory */
+int d_bake_vel(void);
+void d_bake_dest(int pad);
+int d_bake_to(void);
+int d_sample_points(int t, int slot, int *ns, int *ne);
+float *d_sample_part(int t, int slot, int a, int b, int *ch);
+/* the host's own sample library written to (docs/M0-AUDIT.md 88): only the person's own place, 0. 1 done; 0 not; -1 there is one of that name already */
+int so_lib_mkdir(const char *rel);
+int so_lib_rename(const char *rel, const char *newname);
+int so_lib_put(const char *rel, const void *data, size_t n);                                   /* how hard it was struck */                     /* 1 or 2, and the right channel's memory */
 float *d_bake_take(void);
 extern float fd_kit_semis;                              /* a kit pad struck off its own pitch by so many semitones, while d_pad_pitched() strikes it; 0 at every other time */
 void d_pad_pitched(int t, int pad, int semis, int vel); /* the pad, whole, so many semitones off its own pitch: played by hand. Not a note: nothing records it */
