@@ -112,6 +112,26 @@ int main(void)
     snprintf(d, sizeof d, "faded: %.4f in its first 10 ms, %.4f in the middle, %.4f in its last 40 ms; with the envelope's values set instead: %.4f at 0.4 s", (double)b, (double)c, (double)e, (double)peak(0.4, 0.45));
     ok("1-SHOT has a fade in and a fade out of its own, and the envelope's attack, decay and sustain do nothing to it", b < a * 0.3f && c > a * 0.95f && e < a * 0.3f && peak(0.4, 0.45) > a * 0.9f, d);
     V()[SM_ATT] = 0, V()[SM_DEC] = 1, V()[SM_SUS] = 1;
+    {   /* the two fades do not cross: the fade in comes first, and the fade out has what is left of the sound */
+        float in_only, both, room;
+        V()[SM_FIN] = 0.5f, V()[SM_FOUT] = 0;           /* a fade in of 63 ms */
+        play(0.01, 0.8), in_only = peak(0.44, 0.47);
+        V()[SM_FOUT] = 0.9f;                            /* .. and a fade out of 1.7 s, on half a second of sound: it has the 437 ms after the fade in, and no more */
+        play(0.01, 0.8), both = peak(0.044, 0.064), room = peak(0.25, 0.27);
+        snprintf(d, sizeof d, "with a fade in alone %.4f near the end; with a fade out longer than the sound as well: %.4f just after the fade in (it starts down from there), %.4f at the middle", (double)in_only,
+                 (double)both, (double)room);
+        ok("a fade out longer than what the fade in leaves begins where the fade in ends, and not before", in_only > a * 0.9f && both > a * 0.8f && room > a * 0.3f && room < a * 0.7f, d);
+        V()[SM_FIN] = 0, V()[SM_FOUT] = 0;
+    }
+    {   /* where it is reading, for a picture: nowhere when silent, on its way through while it sounds */
+        float p0, p1, p2;
+        nout = 0, rec(0.3);
+        p0 = d_smp_pos(0, 0);
+        d_note_on(0, 36, 100, 0, 0, 0), rec(0.1), p1 = d_smp_pos(0, 0), rec(0.2), p2 = d_smp_pos(0, 0);
+        d_note_off(0, 36), rec(0.5);
+        snprintf(d, sizeof d, "silent %.2f; 0.1 s into half a second of sound %.3f, 0.3 s in %.3f; after it has ended %.2f", (double)p0, (double)p1, (double)p2, (double)d_smp_pos(0, 0));
+        ok("the engine says where a sampler is reading its sound, and that it is not when it is silent", p0 < 0 && fabsf(p1 - 0.2f) < 0.02f && fabsf(p2 - 0.6f) < 0.02f && d_smp_pos(0, 0) < 0, d);
+    }
     V()[SM_MODE] = 1, V()[SM_REL] = 0;
     play(0.2, 0.8);
     a = peak(0.1, 0.19), b = peak(0.26, 0.4);
@@ -147,6 +167,19 @@ int main(void)
     snprintf(d, sizeof d, "half a second of sound held 1.5 s: %.4f early, %.4f at 1.2 s; the largest step %.3f of its height (a clean wave of this pitch: 0.063); %.6f after it was let go",
              (double)a, (double)b, (double)c, (double)e);
     ok("the loop goes round for as long as the note is held, its seam faded, and stops when let go", b > a * 0.9f && c < 0.09f && e < a * 0.01f, d);
+    {   /* .. and the reading place goes round with it, between the loop's two ends */
+        float lo = 2, hi = -1;
+        int k;
+        d_note_on(0, 36, 100, 0, 0, 0), rec(0.4);
+        for (k = 0; k < 40; k++) {
+            const float q = d_smp_pos(0, 0);
+            rec(0.02);
+            lo = q < lo ? q : lo, hi = q > hi ? q : hi;
+        }
+        d_note_off(0, 36), rec(0.3);
+        snprintf(d, sizeof d, "over 0.8 s of a held loop from 0.25 to 0.51 of the sound, it read between %.3f and %.3f", (double)lo, (double)hi);
+        ok("a looping sound's reading place stays between the loop's two ends", lo >= 0.249f && hi <= 0.512f && hi - lo > 0.15f, d);
+    }
     V()[SM_START] = 0.2f, V()[SM_END] = 0.6f, V()[SM_LSTART] = 0, V()[SM_LEND] = 1;      /* the loop's ends are places between the start and the end */
     play(1.0, 1.1);
     b = peak(0.8, 0.95);

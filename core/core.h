@@ -470,6 +470,7 @@ const char *d_sample_name(int t, int slot);
 int d_sample_frames(int t, int slot);
 const float *d_sample_data(int t, int slot);            /* its frames, one channel: for a page that keeps a copy of what was recorded */
 double d_sample_secs(int t, int slot);                 /* how long it lasts at its own speed */
+float d_smp_pos(int t, int slot);                       /* where a sampler's newest note is reading its sound, 0..1; -1: none sounds */
 float d_sample_peak(int t, int slot, int i, int n);     /* its waveform in n columns */
 float d_sample_peak_in(int t, int slot, int i, int n, float from, float to);    /* .. of the stretch between two places in it, 0..1 */
 uint32_t d_missing(int t);                                   /* a bit a place: the sound the project names there could not be found, and a starter sound stands in */

@@ -4513,3 +4513,54 @@ attack its fade in (the same rise). The Move's own kits are read the same way.
 
 - By ear, anything. On the Move. A lock made by dragging an end of the picture on the page (the knobs' own
   way of locking is what it uses). The pad's send with effects on the track, in a browser.
+
+## 71. The sampler, from the owner's hands again: the playhead, what is disabled, the fades, the two ends (1 December 2026)
+
+The owner, of sections 69 and 70 on the page and on the unit: "Playhead does not show on browser for the classic
+mode. Disabled parameters should be communicated somehow on the Move's screen when disabled. Fade in/ fade out
+should not be able to cross each other on the top. Fade In has priority over fade out. When adjusting the start
+and end on the move each is drawn as a different type of dashed line. I would draw the one your adjusting as a
+solid line and the one you are not adjusting as a dashed line in the same style as the end point".
+
+**What was built**
+
+- **The playhead is the engine's own.** The page drew a line where it reckoned the sound had got to, from the
+  time of the last hit, and drew none where the sound loops. The engine now says where the newest note of the
+  chosen pad is reading its sound (`d_smp_pos`, the first of the live values on a kit or a sampler track), and
+  the page draws that: in both modes, round the loop, backwards, at any tuning, gone when the sound is. The
+  Move's picture of the sample has the same line.
+- **What is disabled is shown plainly on the Move.** Section 70 gave an idle knob a hollow cap and a small
+  word under the value; that was not enough. Now: its fader is **struck through**, as a device switched off
+  is on the belt; **a picture all of whose knobs are idle is greyed and struck through** (the filter's bars
+  with no filter chosen, the envelope in 1-SHOT); and an idle knob touched has **why in a dark box on the
+  banner** (FILTER OFF), with its picture struck through and its value and bar greyed. It is still said.
+- **The fades do not cross.** The fade in comes first; the fade out has what is left of the sound after it, and
+  no more: in the sound (the engine shortens the fade out), and in both pictures, where the two slopes meet at
+  the top at the most. The Move's slopes are now as long as the fades last against the sound, as the page's are.
+- **The two ends on the Move** are each a broken line of the one kind (the end's); **the one under the hand
+  is a whole line**. The same for the loop's two ends: the one under the hand runs the height of the picture.
+
+**Tradeoffs**
+
+- A playhead that tells the truth is short-lived in CLASSIC: a pad clicked and let go sounds for its release
+  and no longer, and the line is there for as long. Held, or looping, it stays.
+- A page joined to a host older than this draws the playhead at the sound's start, always: that host's first
+  live value is something else.
+- Greyed is every other dot taken out: on this panel there is no grey.
+
+**Checked**
+
+- `make smp-test`, 23 checks: a fade out longer than what the fade in leaves begins where the fade in ends; the
+  reading place while silent, through a sound, and after it; a looping sound's reading place staying between
+  the loop's two ends.
+- `make check`: 436, none failing; the recorded sound unchanged.
+- In the simulator, pictures looked at (`docs/img/m6-sampler-idle.png`): the start and the end each under the
+  hand, whole against broken; the loop's start under the hand; the filter's frequency touched with no filter
+  (banner, greyed, struck); SHAPE in both modes with the idle picture greyed; the idle faders struck; two long
+  fades meeting at the top; the reading place a line through the wave.
+- In a browser at no volume: nothing drawn while silent; a pad held in CLASSIC with the loop on, the line
+  inside the loop.
+
+**Not checked**
+
+- On the Move's panel: whether struck and greyed read at that size. By ear, anything.

@@ -97,13 +97,15 @@ EXPORT const char *w_trignames(void)
 static float g_scopebuf[FD_SCOPE], g_live[12];
 static uint8_t g_wave[4 + 128];
 EXPORT float *w_scope(int t) { d_scope(t < 0 || t > FD_NT ? FD_NT : t, g_scopebuf); return g_scopebuf; }
-/* On an audio track the first three are LOOP's instead: where it is reading (0..1 of the sound, -1 silent), how
+/* On a kit or a sampler track the first is the sampler's reading place instead. On an audio track the first three are LOOP's instead: where it is reading (0..1 of the sound, -1 silent), how
  * many seconds the sound of clip c lasts at its own speed, and which clip is the one sounding */
 EXPORT float *w_live(int t, int c)
 {
     float fl = 0, al = 0;
     const int fs = d_env(t, 0, &fl), as = d_env(t, 1, &al);
     g_live[0] = fs >= 0 ? d_live(t, SY_CUT) : 0, g_live[1] = (float)fs, g_live[2] = fl, g_live[3] = (float)as, g_live[4] = al, g_live[5] = x_gain();
+    if (P.t[t].type == TY_KIT || P.t[t].type == TY_SAMPLER)     /* a sampler's first is where its newest note is reading the sound (the chosen pad's): 0..1, -1 none */
+        g_live[0] = d_smp_pos(t, P.t[t].type == TY_KIT ? P.t[t].pad_sel & (FD_NPAD - 1) : 0);
     if (P.t[t].type == TY_AUDIO) {
         const int au = P.t[t].clip[c & (FD_NC - 1)].au;
         g_live[0] = d_loop_pos(t), g_live[1] = au ? (float)d_sample_secs(t, au - 1) : 0, g_live[2] = (float)Q.tr[t].clip;

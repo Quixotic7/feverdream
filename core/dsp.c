@@ -516,6 +516,11 @@ static void smp_on(int t, int pitch, int vel, const fd_clip *c, int step)
     else {
         v->ca = p[SM_FIN] < 0.001f ? 1.0f : env_coef(expmap(1, 4000, p[SM_FIN]));
         v->fo = p[SM_FOUT] < 0.001f ? 0 : expmap(1, 4000, p[SM_FOUT]) * 0.001f * FD_SR;
+        if (v->fo > 0) {                                /* the two fades do not cross: the fade in comes first, and the fade out has what is left */
+            const float all = (float)((double)(v->end - 1 - v->start) / v->inc), in = p[SM_FIN] < 0.001f ? 0 : expmap(1, 4000, p[SM_FIN]) * 0.001f * FD_SR;
+            if (v->fo > all - in)
+                v->fo = all - in > 0 ? all - in : 0;
+        }
     }
     v->sus = p[SM_SUS], v->cs = env_coef(expmap(5, 8000, p[SM_DEC])), v->cr = env_coef(expmap(5, 8000, p[SM_REL]));
     {                                                   /* the loop, in CLASSIC only: a sound that plays out has no use for one */
@@ -1430,6 +1435,19 @@ const float *d_sample_data(int t, int slot) { return SAM[t & (FD_NT - 1)][slot &
 double d_sample_secs(int t, int slot) { const sample_t *s = &SAM[t][slot & (FD_NPAD - 1)]; return s->d && s->rate > 0 ? (double)s->n / (double)s->rate : 0; }
 int d_sample_rate(int t, int slot) { return SAM[t & (FD_NT - 1)][slot & (FD_NPAD - 1)].rate; }
 
+/* where the newest note of a sampler's sound is reading it, 0..1 of the sound; -1: none is sounding */
+float d_smp_pos(int t, int slot)
+{
+    const sample_t *sm = &SAM[t][slot & (FD_NPAD - 1)];
+    const smp_voice *best = 0;
+    int k;
+    for (k = 0; k < NMV; k++) {
+        const smp_voice *v = &SMP[t].v[k];
+        if (v->on && v->slot == slot && (!best || v->age > best->age))
+            best = v;
+    }
+    return best && sm->n > 1 ? (float)(best->pos / (double)sm->n) : -1;
+}
 float d_sample_peak(int t, int slot, int i, int n) { return d_sample_peak_in(t, slot, i, n, 0, 1); }
 /* .. or of the stretch of it between two places, 0..1: for a picture that looks at a part of the sound closely */
 float d_sample_peak_in(int t, int slot, int i, int n, float from, float to)

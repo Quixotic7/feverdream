@@ -2780,14 +2780,15 @@ function drawSampler(x, y) {
     if (near(ls)) { rect(wx + X(ls), py - 2, 1, h + 2, LC); rect(wx + X(ls), py - 2, 5, 5, LC); }
     if (near(le)) { rect(wx + X(le), py - 2, 1, h + 2, LC); rect(wx + X(le) - 4, py - 2, 5, 5, LC); }
   }
-  const frames = wv[0] | wv[1] << 8 | wv[2] << 16 | wv[3] << 24, secs = frames / 44100 * (en - st) / Math.pow(2, (M(2).v * 48 - 24) / 12), age = (now - trig) / Math.max(30, secs * 1000);
+  const frames = wv[0] | wv[1] << 8 | wv[2] << 16 | wv[3] << 24, secs = frames / 44100 * (en - st) / Math.pow(2, (M(2).v * 48 - 24) / 12);
   if (!classic && secs > 0) {                           // played out: the slopes it comes in and goes out by, as far along as each lasts
-    const ms = (p) => p.v < 0.001 ? 0 : Math.pow(4000, p.v) / 1000, fi = Math.min(1, ms(M(17)) / secs) * (en - st), fo = Math.min(1, ms(M(18)) / secs) * (en - st);
+    const ms = (p) => p.v < 0.001 ? 0 : Math.pow(4000, p.v) / 1000, fi = Math.min(1, ms(M(17)) / secs) * (en - st), fo = Math.min(en - st - fi, ms(M(18)) / secs * (en - st));      // they do not cross: the fade in comes first, the fade out has what is left
     const slope = (u0, u1, up) => { const x0 = Math.max(0, X(u0)), x1 = Math.min(w - 1, X(u1)); for (let k = x0; k <= x1; k++) { const f = x1 > x0 ? (k - X(u0)) / (X(u1) - X(u0)) : 1; rect(wx + k, py + Math.round((up ? 1 - f : f) * (h - 1)), 1, 1, INK); } };
     if (fi > 0) slope(rev ? en - fi : st, rev ? en : st + fi, !rev);
     if (fo > 0) slope(rev ? st : en - fo, rev ? st + fo : en, rev);
   }
-  if (age >= 0 && age < 1 && !loop) { const at = rev ? en - age * (en - st) : st + age * (en - st); if (near(at)) rect(wx + X(at), py, 1, h, INK); }
+  const at = S.live ? S.live[0] : -1;                  // where its newest note is reading the sound, as the engine says: in every mode, round the loop, backwards
+  if (at >= 0 && near(at)) rect(wx + X(at), py, 1, h, INK);
   // the picture itself: up and down for how close, sideways to move along
   hit(wx, py - 2, w, h + 2, { tip: "The sound, " + (zw < 0.999 ? "drawn in close: " + Math.round(zw * 100) + " percent of it shows" : "whole") + ". Drag up to look closer and down to draw back; drag sideways to move along it. Double-click for the whole of it again. The lit part is what plays",
     cursor: "move", start: (p0) => ({ a: wz.a, wd: wz.b - wz.a, u: Math.max(0, Math.min(1, (p0.x - ax) / w)) }),

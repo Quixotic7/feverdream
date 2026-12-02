@@ -913,7 +913,7 @@ static int dv_block(const fd_dev *d, int picto)
         return dv_par(d, PIC_LRATE) && (dv_par(d, PIC_LPITCH) || dv_par(d, PIC_LCUT)) ? BL_LFO : BL_NONE;
     case PIC_MIXLEVEL: case PIC_SEND1: case PIC_SEND2: case PIC_PAN:
         return dv_par(d, PIC_MIXLEVEL) ? BL_MIX : BL_NONE;
-    case PIC_START: case PIC_SLEN: case PIC_LOOPA: case PIC_LOOPB: case PIC_FADEIN: case PIC_FADEOUT:
+    case PIC_START: case PIC_SLEN: case PIC_LOOPA: case PIC_LOOPB: case PIC_FADEIN: case PIC_FADEOUT: case PIC_MODE: case PIC_REV: case PIC_LOOPON:
         return dv_par(d, PIC_START) ? BL_SAMPLE : BL_NONE;
     default:
         return BL_NONE;
@@ -1094,31 +1094,62 @@ static void sc_mix(gfx *s, int x, int y, int w, int h, const fd_target *g)
                 g_shade(s, fx + i, base - j - 1, e * 0.75f);
         }
 }
-/* the sample: its wave whole, solid where it is played from its start to its end, dotted where it is not; and, where
- * it loops, the loop's two ends as brackets under a line */
-static void sc_sample(gfx *s, int x, int y, int w, int h, const fd_target *g)
+/* The sample: its wave whole, solid where it is played from its start to its end, dotted where it is not. Its two ends
+ * are each a broken line; the one under the hand (hand: its pictogram, or -1) is a whole one. Where it loops, the
+ * loop's two ends are brackets under a line, and the one under the hand a whole line too. Played out, the slopes it
+ * comes in and goes out by, as far along as each lasts. A line where its newest note is reading it */
+static void sc_sample(gfx *s, int x, int y, int w, int h, const fd_target *g, int hand)
 {
     const int t = g->track, slot = P.t[t].type == TY_KIT ? P.t[t].pad_sel & (FD_NPAD - 1) : 0, mid = y + h / 2;
-    const float st = dv_val(g, PIC_START, 0), en = dv_val(g, PIC_SLEN, 1);
+    const float st = dv_val(g, PIC_START, 0), en = dv_val(g, PIC_SLEN, 1), at = d_smp_pos(t, slot);
     const int a = (int)(st * (float)(w - 2)), b = (int)(en * (float)(w - 1)) > a + 1 ? (int)(en * (float)(w - 1)) : a + 1;
     int i;
-    if (dv_par(g->d, PIC_LOOPON) && dv_raw(g, PIC_LOOPON, 0) > 0.5f && dv_raw(g, PIC_MODE, 0) > 0.5f) {
-        const int la = a + (int)(dv_set(g, PIC_LOOPA, 0) * (float)(b - a)), lb = a + (int)(dv_set(g, PIC_LOOPB, 1) * (float)(b - a));
-        g_hl(s, x + la, y, lb - la + 1, 1);
-        g_vl(s, x + la, y, 4, 1), g_vl(s, x + lb, y, 4, 1);
-    }
-    if (dv_par(g->d, PIC_FADEIN) && dv_raw(g, PIC_MODE, 0) < 0.5f) {       /* played out: the slopes it comes in and goes out by, a line each */
-        const int fi = (int)(dv_set(g, PIC_FADEIN, 0) * 18), fo = (int)(dv_set(g, PIC_FADEOUT, 0) * 18);
-        if (fi > 0) g_line(s, x + a, y + h - 1, x + a + fi, y, 1);
-        if (fo > 0) g_line(s, x + b - fo, y, x + b, y + h - 1, 1);
-    }
     for (i = 0; i < w; i++) {
         const int pk = (int)(d_sample_peak(t, slot, i, w) * (float)(h / 2 - 2));
         if (i >= a && i <= b) g_vl(s, x + i, mid - pk, pk * 2 + 1, 1);
         else if ((i & 1) == 0) g_set(s, x + i, mid - pk, 1), g_set(s, x + i, mid + pk, 1);
     }
-    g_dash(s, x + a, y, x + a, y + h - 1, 2, 2, 1);
-    g_dash(s, x + b, y, x + b, y + h - 1, 1, 2, 1);
+    if (hand == PIC_START) g_vl(s, x + a, y, h, 1);
+    else g_dash(s, x + a, y, x + a, y + h - 1, 1, 2, 1);
+    if (hand == PIC_SLEN) g_vl(s, x + b, y, h, 1);
+    else g_dash(s, x + b, y, x + b, y + h - 1, 1, 2, 1);
+    if (dv_par(g->d, PIC_LOOPON) && dv_raw(g, PIC_LOOPON, 0) > 0.5f && dv_raw(g, PIC_MODE, 0) > 0.5f) {
+        const int la = a + (int)(dv_set(g, PIC_LOOPA, 0) * (float)(b - a)), lb = a + (int)(dv_set(g, PIC_LOOPB, 1) * (float)(b - a));
+        g_hl(s, x + la, y, lb - la + 1, 1);
+        g_vl(s, x + la, y, hand == PIC_LOOPA ? h : 4, 1), g_vl(s, x + lb, y, hand == PIC_LOOPB ? h : 4, 1);
+    }
+    if (dv_par(g->d, PIC_FADEIN) && dv_raw(g, PIC_MODE, 0) < 0.5f) {
+        const float secs = (float)d_sample_secs(t, slot) * (en - st) / powf(2.0f, (dv_val(g, PIC_TUNE, 0.5f) * 48 - 24) / 12), vi = dv_set(g, PIC_FADEIN, 0), vo = dv_set(g, PIC_FADEOUT, 0);
+        if (secs > 0) {                                 /* the fade in comes first; the fade out has what is left of the sound, and no more */
+            const float in = vi < 0.001f ? 0 : powf(4000.0f, vi) * 0.001f / secs, out = vo < 0.001f ? 0 : powf(4000.0f, vo) * 0.001f / secs;
+            const int fi = (int)lroundf((in > 1 ? 1 : in) * (float)(b - a)), fo = (int)lroundf(out * (float)(b - a)) > b - a - fi ? b - a - fi : (int)lroundf(out * (float)(b - a));
+            for (i = 0; i <= fi && fi > 0; i++) {       /* drawn so that they show over the wave and over the dark alike */
+                const int py = y + h - 1 - (h - 1) * i / fi;
+                g_set(s, x + a + i, py, !g_get(s, x + a + i, py));
+            }
+            for (i = 0; i <= fo && fo > 0; i++) {
+                const int py = y + (h - 1) * i / fo;
+                g_set(s, x + b - fo + i, py, !g_get(s, x + b - fo + i, py));
+            }
+        }
+    }
+    if (at >= 0) {                                      /* where it is reading: a line that shows over the wave and over the dark alike */
+        const int px = x + (int)(at * (float)(w - 1));
+        for (i = 0; i < h; i++)
+            g_set(s, px, y + i, !g_get(s, px, y + i));
+    }
+}
+/* What is drawn in a box, greyed: every other dot taken out, and a line through it from corner to corner. For a
+ * picture whose values do nothing as things stand (a filter with no filter chosen) */
+static void dv_grey(gfx *s, int x, int y, int w, int h, int strike)
+{
+    int i, j;
+    for (j = 0; j < h; j++)
+        for (i = 0; i < w; i++)
+            if ((x + i + y + j) & 1)
+                g_set(s, x + i, y + j, 0);
+    if (strike)
+        g_line(s, x, y + h - 1, x + w - 1, y, 1), g_line(s, x, y + h - 2, x + w - 2, y, 1);
 }
 /* one picture in its box. hand: the pictogram of the value under the hand, or -1 */
 static void sc_block(gfx *s, int b, int x, int y, int w, int h, const fd_target *g, int hand)
@@ -1130,7 +1161,7 @@ static void sc_block(gfx *s, int b, int x, int y, int w, int h, const fd_target 
     case BL_AENV: sc_env(s, x, y, w, h, g, PIC_AA, hand >= PIC_AA && hand <= PIC_AR ? hand - PIC_AA : -1); break;
     case BL_LFO: sc_lfo(s, x, y, w, h, g); break;
     case BL_MIX: sc_mix(s, x, y, w, h, g); break;
-    case BL_SAMPLE: sc_sample(s, x, y, w, h, g); break;
+    case BL_SAMPLE: sc_sample(s, x, y, w, h, g, hand); break;
     default: break;
     }
 }
@@ -1139,12 +1170,14 @@ static void sc_block(gfx *s, int b, int x, int y, int w, int h, const fd_target 
 static int dv_hero(gfx *s)
 {
     fd_target g, base;
-    int bl[2] = { 0, 0 }, cnt[8] = { 0 }, n = 0, i, have = 0, level = 0;
+    int bl[2] = { 0, 0 }, cnt[8] = { 0 }, use[8] = { 0 }, n = 0, i, have = 0, level = 0;
     for (i = 0; i < 8; i++)
         if (c_target(i, &g) && !g.trig) {
+            const int b = dv_block(g.d, g.p->picto);
             if (!have)
                 base = g, have = 1;
-            cnt[dv_block(g.d, g.p->picto)]++;
+            cnt[b]++;
+            use[b] += !c_idle(&g, 0);                   /* a picture all of whose knobs do nothing as things stand is drawn greyed */
             level |= g.p->picto == PIC_LEVEL;
         }
     for (i = 0; i < 8 && n < 2; i++)
@@ -1157,15 +1190,22 @@ static int dv_hero(gfx *s)
         return 0;
     if (n == 2) {
         sc_block(s, bl[0], 2, 9, 60, 31, &base, -1);
-        g_vl(s, 64, 10, 29, 1);
+        if (!use[bl[0]])
+            dv_grey(s, 2, 9, 60, 31, 1);
         sc_block(s, bl[1], 66, 9, 60, 31, &base, -1);
+        if (!use[bl[1]])
+            dv_grey(s, 66, 9, 60, 31, 1);
+        g_vl(s, 64, 10, 29, 1);
     } else if (bl[0] == BL_AENV && level) {             /* an envelope and the level it rises to: a pillar beside it */
         const int lv = (int)lroundf(dv_val(&base, PIC_LEVEL, 0.8f) * 27);
         sc_block(s, bl[0], 2, 9, 104, 31, &base, -1);
         g_rect(s, 113, 9, 12, 31, 1);
         g_fill(s, 115, 38 - lv, 8, lv, 1);
-    } else
+    } else {
         sc_block(s, bl[0], 2, 9, 124, 31, &base, -1);
+        if (!use[bl[0]])
+            dv_grey(s, 2, 9, 124, 31, 1);
+    }
     return 1;
 }
 /* the header: the device, the page, and a block a page at the right, the shown one solid; a dotted line under it.
@@ -1227,8 +1267,8 @@ static void dv_strip(gfx *s)
         cap = 43 + 14 - (int)lroundf(dv_clamp(par_norm(g.p, c_target_get(&g)), 0, 1) * 14);
         if (c_idle(&g, 0)) {                            /* a knob that does nothing as things stand: its cap hollow, a dot at each corner */
             g_fill(s, cx - 4, cap, 9, 5, 0);
-            g_dots(s, cx - 4, cap, 9, 2), g_dots(s, cx - 4, cap + 4, 9, 2);
-            g_set(s, cx - 4, cap + 2, 1), g_set(s, cx + 4, cap + 2, 1);
+            g_rect(s, cx - 4, cap, 9, 5, 1);
+            g_line(s, cx - 6, 61, cx + 6, 43, 1);       /* struck through, as a device switched off is on the belt */
             continue;
         }
         g_fill(s, cx - 4, cap, 9, 5, 1);
@@ -1309,6 +1349,7 @@ static int dv_focus(gfx *s)
 {
     fd_target g;
     char num[16], unit[8], sp[64], kt[4];
+    const char *idle;
     float raw, v;
     int i, b;
     if (!c_target(C.pop_enc, &g))
@@ -1316,9 +1357,17 @@ static int dv_focus(gfx *s)
     raw = c_target_get(&g), v = dv_clamp(par_norm(g.p, raw), 0, 1);
     par_text(g.p, raw, num, unit, sp);
     g_fill(s, 0, 0, GW, 9, 1);
-    g_tiny(s, 3, 2, g.p->label, 0, 1);
+    i = g_tiny(s, 3, 2, g.p->label, 0, 1);
     snprintf(kt, sizeof kt, "K%d", (C.pop_enc & 7) + 1);
     g_tiny(s, GW - g_tinyw(kt, 1) - 3, 2, kt, 0, 1);
+    idle = c_idle(&g, 0);
+    if (idle) {                                         /* it does nothing as things stand: why, in a dark box on the banner */
+        const int iw = g_tinyw(idle, 1), ix = GW - g_tinyw(kt, 1) - 3 - 5 - iw;
+        if (ix - 2 > i) {
+            g_fill(s, ix - 2, 1, iw + 4, 7, 0);
+            g_tiny(s, ix, 2, idle, 1, 1);
+        }
+    }
     b = g.trig ? BL_NONE : dv_block(g.d, g.p->picto);
     if (b) {
         sc_block(s, b, 2, 12, b == BL_OSC || b == BL_LFO ? 72 : 74, 39, &g, g.p->picto);
@@ -1342,11 +1391,8 @@ static int dv_focus(gfx *s)
         dv_value(s, 48, 0, 17, 78, num, unit);
         dv_bar(s, 48, 37, 76, 9, g.p, v, raw);
     }
-    {   /* a knob that does nothing as things stand: why, under its bar */
-        const char *idle = c_idle(&g, 0);
-        if (idle)
-            g_tiny(s, 126 - g_tinyw(idle, 1), 49, idle, 1, 1);
-    }
+    if (idle)                                           /* .. and all it shows greyed, its picture struck through */
+        dv_grey(s, 0, 11, GW, 42, 0), g_line(s, 2, 50, 74, 12, 1), g_line(s, 2, 49, 73, 12, 1);
     for (i = 0; i < 8; i++) {
         const int dx = 12 + i * 13 + (i >= 4 ? 4 : 0);
         if (i == (C.pop_enc & 7)) g_fill(s, dx, 57, 8, 4, 1);
