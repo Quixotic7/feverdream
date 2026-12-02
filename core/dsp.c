@@ -784,7 +784,7 @@ static void smp_on(int t, int slot, int pitch, int vel, float share, const fd_cl
     v->on = 1, v->gate = 1, v->slot = slot, v->pitch = pitch, v->age = ++s->age, v->mask = mask;
     v->mm = mm, memcpy(v->mo, mo, sizeof v->mo);
     v->rev = p[SM_REV] > 0.5f, v->mode = p[SM_MODE] > 0.5f;
-    v->key = tr->type == TY_KIT ? 1.0 : pow(2.0, (double)(pitch - 60) / 12.0);
+    v->key = tr->type == TY_KIT ? (fd_kit_semis != 0 ? pow(2.0, (double)fd_kit_semis / 12.0) : 1.0) : pow(2.0, (double)(pitch - 60) / 12.0);
     v->hit = ((float)vel / 127.0f) * ((float)vel / 127.0f) * share;
     v->shc = 1;                                         /* (8-BIT takes its first frame at once) */
     smp_set(v, sm, p, 1);
@@ -1107,6 +1107,15 @@ static void kit_on(int t, int pad, int pitch, int vel, const fd_clip *c, int ste
         if (sh[i] > 0.0005f)
             lay_one(t, m_lay_slot(tr, pad, i), pitch, vel, sh[i], c, step);
 }
+float fd_kit_semis;
+void d_pad_pitched(int t, int pad, int semis, int vel)
+{
+    if (P.t[t &= FD_NT - 1].type != TY_KIT || vel <= 0)
+        return;
+    fd_kit_semis = (float)semis;
+    kit_on(t, pad & (FD_NPAD - 1), 36 + (pad & (FD_NPAD - 1)), vel > 127 ? 127 : vel, 0, 0, -1);
+    fd_kit_semis = 0;
+}
 void d_lay_hear(int t, int pad, int layer, int vel)
 {
     if (P.t[t &= FD_NT - 1].type == TY_KIT && vel > 0)
@@ -1188,6 +1197,29 @@ void d_trigless(int t, const fd_clip *c, int step)
     const in_at *q = inst(t);
     float lv[FD_NINSTV];
     uint32_t m;
+    if (P.t[t].type == TY_KIT) {                        /* a kit: each lock goes to the sampler voices its pad or layer is sounding, and is theirs until they end */
+        int i, k;
+        for (i = 0; i < c->nl; i++) {
+            if (c->l[i].step != step || c->l[i].param >= SM_NP || c->l[i].param == SM_MODE || c->l[i].param == SM_REV)
+                continue;
+            for (k = 0; k < NMV; k++) {
+                smp_voice *v = &SMP[t].v[k];
+                const int pad = v->on ? m_slot_pad(&P.t[t], v->slot) : -1;
+                float p[SM_NP];
+                int j, struck = 0;
+                if (pad < 0 || m_src_inst(&P.t[t], v->slot) != c->l[i].inst)
+                    continue;
+                for (j = 0; j < c->nn && !struck; j++)
+                    struck = c->n[j].step == step && c->n[j].pitch == 36 + pad;
+                if (struck)
+                    continue;                           /* (its pad has a note here: that note takes the lock) */
+                memcpy(p, v->p, sizeof p);
+                p[c->l[i].param] = c->l[i].v, v->mask |= 1u << c->l[i].param;
+                smp_set(v, &SAM[t][v->slot], p, 0);
+            }
+        }
+        return;
+    }
     if (!q->st || !q->cls->lock)
         return;
     if ((m = locks_of(c, step, P.t[t].id_src, lv)))
@@ -1244,6 +1276,21 @@ static void order_make(void)                            /* the deepest first: a 
                 g_order[n++] = (uint8_t)t;
 }
 
+static float *g_pvd;
+static int g_pvn, g_pvpos;
+void d_preview(float *d, int n)
+{
+    app_lock();
+    if (!d) {                                           /* stop: what is left of it is its last 256 frames */
+        if (g_pvd && g_pvn - g_pvpos > 256)
+            g_pvn = g_pvpos + 256;
+    } else {
+        if (g_pvd)
+            d_trash(g_pvd);
+        g_pvd = d, g_pvn = n, g_pvpos = 0;
+    }
+    app_unlock();
+}
 void d_render(float *l, float *r, int n)
 {
     float tl[MAXN], tr[MAXN];
@@ -1332,7 +1379,13 @@ void d_render(float *l, float *r, int n)
         g_meter[t] = pk > g_meter[t] ? pk : g_meter[t] * 0.985f;
     }
     x_mix(l, r, n);
-    rc_tap(l, r, n);                                    /* the recorder: the mix as it stands before the master's level, and the input */
+    rc_tap(l, r, n);
+    if (g_pvd && g_pvpos < g_pvn)                       /* a sound being heard before it is chosen: into the master, after the recorder's tap, so it is never recorded */
+        for (i = 0; i < n && g_pvpos < g_pvn; i++, g_pvpos++) {
+            const int left = g_pvn - g_pvpos;
+            const float s = g_pvd[g_pvpos] * (left < 256 ? (float)left / 256.0f : 1.0f) * 0.9f;      /* (its last frames let down: a sound cut short does not click) */
+            l[i] += s, r[i] += s;
+        }                                    /* the recorder: the mix as it stands before the master's level, and the input */
     {
         const float mg = (P.master * 1.25f) * (P.master * 1.25f);
         float pk = 0;

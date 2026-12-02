@@ -280,6 +280,12 @@ void fd_cmd_prepare(const fd_cmd *k, const void *blob, int nblob, fd_prep *p)
             if (!fd_host_keep(p->name, p->pcm, frames, p->ref, sizeof p->ref))      /* it has no source to point at: stored with the project, where the host has files */
                 p->ref[0] = 0;
         }
+    } else if (k->op == FC_PREVIEW && k->a) {           /* a sound to hear once: into memory of its own, at most twenty seconds */
+        const int frames = nblob / 4 > FD_SR * 20 ? FD_SR * 20 : nblob / 4;
+        if (blob && frames >= 2 && (p->pcm = malloc(sizeof(float) * (size_t)(frames + 4)))) {
+            memcpy(p->pcm, blob, sizeof(float) * (size_t)frames);
+            p->frames = frames;
+        }
     } else if (k->op == FC_AUDIO_REC && k->a == 1) {    /* a recording begun: the most it can hold, silent. Where memory is locked (the Move) every page of it is there once it is taken, here, not found missing while it records */
         const int cap = FD_SR * 60;
         if ((p->pcm = malloc(sizeof(float) * (size_t)(cap + 4)))) {
@@ -434,10 +440,20 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
     case FC_FILL:
         Q.fill = k->a != 0;
         break;
+    case FC_PREVIEW:
+        if (!k->a) {
+            d_preview(0, 0);
+            break;
+        }
+        if (!g_prep || !g_prep->pcm)
+            return refuse(r, "That sound could not be taken in");
+        d_preview(g_prep->pcm, g_prep->frames);
+        g_prep->pcm = 0;                                /* it is the player's now */
+        break;
     case FC_AUDITION:
         if (k->a < 0 || k->a >= FD_NS)
             return refuse(r, "No such step");
-        q_audition(t, &P.t[t].clip[c], k->a);
+        q_audition(t, &P.t[t].clip[c], k->a, k->b > 0 && P.t[t].type == TY_KIT ? k->b : -1);
         break;
     case FC_ARR_MODE:
         q_arr_mode(k->a);
@@ -726,7 +742,7 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         break;
     case FC_LAYER: {
         fd_track *tr = &P.t[t];
-        const int pad = k->a, n = pad >= 0 && pad < FD_NPAD ? m_lay_n(tr, pad) : 0, s = n ? m_lay_slot(tr, pad, k->d) : -1;
+        const int pad = k->a, n = pad >= 0 && pad < FD_NPAD ? m_lay_n(tr, pad) : 0, s = n && k->b != 10 ? m_lay_slot(tr, pad, k->d) : -1;
         if (tr->type != TY_KIT)
             return refuse(r, "Only a kit's pads have layers");
         if (!n)
@@ -739,6 +755,13 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
             if (pad == (tr->pad_sel & (FD_NPAD - 1)))
                 tr->lay_sel = (uint8_t)n;
             r->result = ns;
+        } else if (k->b == 10) {                        /* the whole pad, d semitones off its pitch */
+            const int vel = (int)((k->v == k->v ? k->v < 0 ? 0 : k->v > 1 ? 1 : k->v : 0) * 127.0f + 0.5f);
+            if (q_heard(t) && vel > 0)
+                d_pad_pitched(t, pad, k->d < -24 ? -24 : k->d > 24 ? 24 : k->d, vel);
+            else if (vel == 0)
+                d_note_off(t, 36 + pad);
+            break;
         } else if (s < 0)
             return refuse(r, "That pad has no such layer");
         else if (k->b == 1) {
@@ -1253,7 +1276,7 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         cl->used = 1;
         m_note_add(cl, k->a, k->b, 100, P.t[t].deflen, 0);
         if (!Q.playing)
-            q_audition(t, cl, k->a);
+            q_audition(t, cl, k->a, P.t[t].type == TY_KIT ? k->b : -1);     /* on a kit the note put there, not its step's other pads */
         break;
     }
     case FC_NOTE_SET: {

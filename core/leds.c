@@ -68,9 +68,9 @@ static uint8_t pad_led(int pad, int blink)
     if (k->type == TY_KIT) {
         if (col < 4 || m_kit_both(k))
             return pitch - 36 == k->pad_sel ? FD_TRACK_COL[t] : FD_TRACK_DIM[t];
-        if (m_kit_lays(k)) {                            /* the chosen pad's layers: the lower two rows choose one, the upper two play one alone */
+        if (m_kit_lays(k)) {                            /* the chosen pad's layers: the lower two rows choose one, the upper two play the pad at eight pitches */
             const int i = (r & 1) * 4 + col - 4, has = i < m_lay_n(k, k->pad_sel & (FD_NPAD - 1));
-            return !has ? C_OFF : r >= 2 ? C_GREY : i == k->lay_sel ? C_WHITE : FD_TRACK_COL[t];
+            return r >= 2 ? FD_TRACK_DIM[t] : !has ? C_OFF : i == k->lay_sel ? C_WHITE : FD_TRACK_COL[t];
         }
         return (r * 4 + col - 4) >= 12 ? C_LGREY : C_GREY;
     }
@@ -108,6 +108,7 @@ static void kit_glow(uint32_t now)
     }
     g_glow_t = t;
 }
+static int n_empty_pad(const fd_track *k, int p) { return m_lay_n(k, p) < 2 && m_pad_empty(&k->slot[p]); }
 static int kit_pad_rgb(int pad, uint32_t now, int rgb[3])
 {
     const int t = C.trk, r = pad / 8, col = pad % 8;
@@ -134,8 +135,8 @@ static int kit_pad_rgb(int pad, uint32_t now, int rgb[3])
         }
     } else if (m_kit_lays(k)) {
         /* The chosen pad's layers (docs/M0-AUDIT.md 82). The lower two rows choose: a layer is its track's colour, the
-         * chosen one white, a muted one barely lit, a place with no layer dark. The upper two play one alone: a layer
-         * that holds a sound is a dim white, bright while it sounds or is held. */
+         * chosen one white, a muted one barely lit, a place with no layer dark, but the first free one, which is barely
+         * lit: a press makes a layer there. The upper two are the whole pad at eight pitches. */
         const int p = k->pad_sel & (FD_NPAD - 1), i = (r & 1) * 4 + col - 4, s = i < m_lay_n(k, p) ? m_lay_slot(k, p, i) : -1;
         const int full = s >= 0 && !m_pad_empty(&k->slot[s]), mute = s >= 0 && k->slot[s].lay[LA_MUTE] > 0.5f;
         static uint8_t seen[FD_NLAY];
@@ -150,15 +151,19 @@ static int kit_pad_rgb(int pad, uint32_t now, int rgb[3])
         }
         if (r == 1 && col == 7)
             of = t * FD_NPAD + p;                       /* (the last of the pads that choose: every count has been read for this pad) */
-        if (s < 0)
-            ;                                           /* dark */
-        else if (r >= 2)
-            white = !full ? 0 : C.padlay[pad] || (at[i] && now - at[i] < GLOW_MS) ? 255 : mute ? 12 : 56;
+        if (r >= 2)                                     /* the pad at eight pitches: its track's colour, brighter the higher; the pad's own pitch white; held, white */
+            white = C.padlay[pad] ? 255 : i == 0 ? 70 : 0, f = 40 + i * 12;
+        else if (s < 0)
+            white = i == m_lay_n(k, p) && !(m_lay_n(k, p) < 2 && m_pad_empty(&k->slot[p])) ? 10 : 0;     /* the first free place: barely lit, a press makes a layer there */
         else if (i == k->lay_sel)
             white = 255;
         else
             f = !full ? 20 : mute ? 20 : at[i] && now - at[i] < GLOW_MS ? 256 : 110;
-        if (s < 0 || (r >= 2 && !white)) {
+        if (r < 2 && s < 0 && !white) {
+            rgb[0] = rgb[1] = rgb[2] = 0;
+            return 1;
+        }
+        if (r >= 2 && n_empty_pad(k, p)) {
             rgb[0] = rgb[1] = rgb[2] = 0;
             return 1;
         }

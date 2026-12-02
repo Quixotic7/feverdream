@@ -5300,3 +5300,87 @@ lets build it please".
   list's row for a layer.
 - A project with layers opened on an older build.
 
+
+## 83. Nine points after the layers were tried (2 December 2026)
+
+The owner tried the layers on the Move and in the page and sent nine points with two pictures. In their words
+and what was done for each.
+
+**1. "Browser sound previews only ever play audio through the computer. The preview should go through same
+audio path as everywhere else"**
+
+- A new command, `FC_PREVIEW` (87): a = 1 with a blob of mono floats at 44100 plays it once into the master,
+  after the recorder's tap (so a preview is never recorded or resampled); a = 0 stops it with a short fade.
+  At most twenty seconds are taken. `d_preview` in `core/dsp.c`.
+- The page sends what it would have played (`w_preview`) whenever an engine is running, its own or the
+  Move's, so the preview comes out wherever the rest does: the Move's speaker and phones, and the computer
+  when Listen is on. The player in the browser still shows its line moving and its stop.
+- Mine: the twenty seconds; that it plays at the master's level; that with `?vol=` asked for and a Move's
+  engine the preview stays in the page (so a silent test stays silent).
+
+**2. "design of the mute solo buttons on the pads does not look great. We can also drop the SMP"**
+
+- A pad's tile: its name, a line, and under it M at the left, S at the right, plain letters that become a
+  block when on. Between them a mark: a tick for each layer past the first, a ring for a drum synth. No SMP
+  or SYN. The drawing is mine and has not been approved.
+
+**3. "The layers on the move have no way to add a new layer ... lower 8 layer pads should select and also
+preview that layer when stopped. The upper 8 layer pads should do 8 pitches of the selected pad"**
+
+- Lower two rows: a press chooses that layer and, with the transport stopped, plays it alone. The first free
+  place is barely lit; a press there makes a layer and opens the list of what it can hold. A place past it
+  says which comes first.
+- Upper two rows: the whole pad at its own pitch and seven semitones up (`FC_LAYER` b = 10, `fd_kit_semis`,
+  `d_pad_pitched`). The screen reader says "KICK, up 3".
+- Mute + a layer's pad and Delete + a layer's pad as before; Shift is no longer needed to add.
+- Mine: semitones (not a scale), upward only, by hand only: these hits are not recorded into a clip.
+
+**4. "I should be able to drop to any empty slot"** Every empty row of the layer box takes a drop, and a click
+on one opens the same short list (drum synth, a sound file). The layer goes in the next free place, whichever
+empty row was used.
+
+**5. "you should be able to use the bar as a slider"** In STACK the bar is the layer's level: drag along it.
+A tick marks 0 dB. The number still takes a drag.
+
+**6. "clicking to add a step on a lane is previewing the whole column"** `q_audition` takes a pitch;
+`FC_NOTE_TOGGLE` on a kit plays only the note set down, and `FC_AUDITION` with b plays one pad of a step.
+
+**7. "no good way to step lock parameters to steps in the browser"**
+
+- A step is picked by holding it (300 ms), or by a click with Shift, or with Cmd (Ctrl elsewhere). Picked, it
+  is outlined; any value turned is locked on that step. Escape, or UNLOCK, lets go. This works in the lanes
+  and on the strip of sixteen under the devices.
+- A lane's step with a lock shows a small diamond; a lock on a step with no note of that pad (a ghost step)
+  shows the diamond alone. The words are in the Info box, not on the device.
+
+**8. "holding should never disable a step ... a ghost step"**
+
+- On the Move a step that is on is cleared only by a click shorter than 180 ms (`FD_CLEAR_MS`); a press of
+  300 ms was already a hold. In the simulator I could not make a hold of 300 ms or more clear a step; a
+  press between 180 and 300 ms did, which is what I take the owner to have met. That reading is mine.
+- An empty step held and a knob turned keeps the lock and gets no note. On a kit the lock is now heard
+  (`d_trigless` has a kit branch: the lock is put on that pad's sounding voices), also when the step holds
+  another pad's note.
+- Not built: the "trig lane in the clip view" the owner said could be added. Not covered: ghost steps on a
+  lane with its own playhead.
+
+**9. "Devices should have one main height ... fill the bottom second row"** A device is 156 dots high whatever
+the panel's height; macros no longer stretch. When the panel is tall enough for two (or more) rows, a device
+or glued group that would run past the right edge starts the next row. A group wider than the panel still
+scrolls.
+
+**A test that was passing by accident.** `seq-test`'s storm asked for some notes dropped. They were dropped
+only because every note set down used to play its whole step, which filled the queue before the first block.
+With point 6 the storm drops nothing, which is the truth of it. The check now asks the storm for no stall and
+the cap, and a separate one fills the queue by hand and asks that notes are then dropped whole and counted.
+
+**Checked.** `make check`: 512 checks, all pass (the simulator's script `tests/layers.txt` rewritten for the
+pads' new jobs; `web/test.mjs` has a block for this section: preview, a lane's step heard alone, a ghost step
+kept and heard on a kit, a pad pitched). In the page, silent, in a tab of my own: the tiles, the level bar
+dragged, an empty row clicked and a drum synth put there, a step picked with Shift and a knob locked on it,
+an empty step picked without a note appearing, Escape, the devices keeping their height and wrapping to a
+second row, the preview player.
+
+**Not checked.** Nothing here is installed on the Move, so the previews have not been heard from it, nor the
+pitch rows or the press timing felt on its pads. Nothing was listened to. Hold-to-pick with a real mouse held
+still (the test used Shift). A drop from the browser onto a lower empty row (a click was used).

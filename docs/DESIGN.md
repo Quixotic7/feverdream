@@ -639,7 +639,7 @@ layout made them.
 | Kit | kits | the left 16 pads are the kit [M] |
 | 16 Pitches | kits | the right 16 pads play the selected pad at 16 pitches [M, 9.2] |
 | 16 Velocities | kits | the right 16 pads play the selected pad at 16 levels [New] |
-| **Layers** | kits | the right 16 pads are the selected pad's layers: the lower two rows choose one of up to eight, the upper two play one alone [New, docs/M0-AUDIT.md 82] |
+| **Layers** | kits | the right 16 pads are the selected pad's layers: the lower two rows choose one of up to eight (heard alone when stopped; the first free place adds one), the upper two play the whole pad at eight pitches [New, docs/M0-AUDIT.md 82, 83] |
 | Perform | any | punch-in effects, fills and mutes [New] |
 
 **Keyboard** is the layout Move players ask for. Two rows make one octave, laid out as a piano's keys are: the lower

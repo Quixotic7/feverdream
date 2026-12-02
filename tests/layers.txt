@@ -1,7 +1,8 @@
 # A kit pad's layers on the Move (docs/M0-AUDIT.md 82): the third pad layout. The left sixteen stay the kit's pads;
-# on the right the lower two rows choose a layer of the chosen pad (1 to 4, then 5 to 8) and the upper two play one
-# alone, each straight above its own. Shift and the first free one makes a layer, Mute and one mutes it, Delete and
-# one takes it away. The pad's mode and its MORPH are knobs of the page after PAD.
+# on the right the lower two rows choose a layer of the chosen pad (1 to 4, then 5 to 8), and play it alone while the
+# transport is stopped; the upper two play the whole pad at eight pitches. A press on the first free place makes a
+# layer and opens the list of what it can hold; Mute and a layer's pad mutes it, Delete and one takes it away. The
+# pad's mode and its MORPH are knobs of the page after PAD (docs/M0-AUDIT.md 83 changed the pads' jobs).
 speech 1
 expect type=2
 expect pad=1
@@ -17,32 +18,19 @@ shot 110-layout-layers
 tap 51                  # Back: the pads
 wait 400
 rgb note 68 FFFFFF      # pad 1, the chosen one
-rgb note 73 000000      # the second layer's place: the pad has one layer, so it is dark
-rgb note 97 000000      # .. and nothing to hear above it
+rgb note 73 0A0A0A      # the second layer's place, the first free one: barely lit, a press makes a layer there
+rgb note 74 000000      # the third: dark
 pad 5 100               # the first of the right half, bottom row: layer 1, which every pad has
 pad 5 0
 said Layer 1, KICK
 wait 300
 shot 111-layers-one
-pad 6 100               # the next: there is no second layer yet
-pad 6 0
-said Layer 2: empty. Hold Shift and press to add it
-pad 7 100               # nor a third, and that one cannot be made before the second
+pad 7 100               # the third: it cannot be made before the second
 pad 7 0
-said Layer 3: empty
-cc 49 127               # Shift and the first free one: a layer, empty and chosen
-pad 6 100
+said Layer 3: none. Layer 2 comes first
+pad 6 100               # the first free one: a layer, chosen, and the list of what it can hold opens
 pad 6 0
-cc 49 0
-said Layer 2 added, empty. Open the browser to give it a sound
-pad 22 100              # two rows above it, its HEAR pad: nothing to play yet
-pad 22 0
-said Layer 2: empty
-cc 49 127               # what the chosen layer holds: the sheet's PAD SOURCE, as for a pad
-tap 3
-cc 49 0
-expect ov=11
-tap 3
+said Layer 2 added. Choose what it holds
 expect ov=10
 cc 14 2                 # the second of the drum synth's sounds
 said SYN SNARE
@@ -56,13 +44,18 @@ said Layer 2, SYN SNARE
 wait 300
 shot 112-layers-two
 rgb note 73 FFFFFF      # the chosen layer: white
-pad 22 100              # heard alone
-said SYN SNARE, alone
+pad 5 100               # the first, chosen: stopped, it is heard by itself as it is chosen
+said Layer 1, KICK
 wait 100
-pad 22 0
-pad 21 100              # and the first, alone
-said KICK, alone
+pad 5 0
+pad 6 100
+pad 6 0
+pad 21 100              # the upper rows: the whole pad at its own pitch ..
+said KICK
 pad 21 0
+pad 24 100              # .. and three semitones up
+said KICK, up 3
+pad 24 0
 pad 1 100               # the pad itself: both at once, for its mode is STACK
 pad 1 0
 wait 200
@@ -91,9 +84,6 @@ cc 88 0
 said Layer 2, SYN SNARE, muted
 wait 300
 shot 115-layers-muted
-pad 22 100              # a muted layer can still be heard alone
-said SYN SNARE, alone
-pad 22 0
 cc 88 127               # and let sound again
 pad 6 100
 pad 6 0
@@ -112,4 +102,4 @@ pad 6 0
 cc 119 0
 said Layer 2, SYN SNARE, taken away. 1 left
 wait 400
-rgb note 73 000000
+rgb note 73 0A0A0A      # its place is the first free one again

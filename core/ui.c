@@ -1819,7 +1819,7 @@ void ui_words(char *out, int cap)
     if (C.trig_view) { snprintf(out, (size_t)cap, "Track %d, %s, trig page", t + 1, k->name); return; }
     if (C.pads_view && k->type == TY_KIT) {
         snprintf(out, (size_t)cap, "Track %d, pad layout, %s", t + 1, m_kit_both(k) ? "32 pads: bank 1 on the left, bank 2 on the right"
-                 : m_kit_lays(k) ? "layers: 16 pads on the left, and the chosen pad's layers on the right. The lower two rows choose a layer, the upper two play one alone"
+                 : m_kit_lays(k) ? "layers: 16 pads on the left, and the chosen pad's layers on the right. The lower two rows choose a layer, and the first unlit one adds a layer. The upper two play the pad at eight pitches"
                  : "16 pads on the left, and the chosen pad at 16 strengths on the right");
         return;
     }

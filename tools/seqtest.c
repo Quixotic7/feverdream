@@ -220,12 +220,26 @@ static void test_storm(void)
     voices = d_voices();
     snprintf(why, sizeof why, "the most one track started in a block: %d (cap %d); %u dropped, %d started; longest block %.0f us on this machine; %d voices",
              Q.peak_ev, FD_EVCAP, (unsigned)Q.dropped, non, worst, voices);
-    ok("jumps on every step and eightfold ratchets stay under the cap and never stall a block", Q.peak_ev <= FD_EVCAP && Q.dropped > 0 && non > 10000
+    ok("jumps on every step and eightfold ratchets stay under the cap and never stall a block", Q.peak_ev <= FD_EVCAP && non > 10000
        && worst < 128.0 * 1e6 / FD_SR && voices <= 200, why);
     C(FC_PLAY, -1, -1, 0, 0, 0, 0);
     play(10, 0);
     snprintf(why, sizeof why, "%d voices ten seconds after stop", d_voices());
     ok("and stopped, it falls silent", d_voices() == 0, why);
+    {                                                   /* the queue filled by hand, then the storm again: what the sequencers would start finds no
+                                                         * room, and is dropped whole and counted. (Until docs/M0-AUDIT.md 83 the count above was
+                                                         * above nought only because every note set down played its whole step and so filled the
+                                                         * queue before the first block: the storm itself drops nothing.) */
+        const unsigned was = Q.dropped;
+        for (k = 0; k < 200; k++)
+            C(FC_AUDITION, 0, 0, 0, 0, 0, 0);           /* eight notes each time, and no block in between */
+        C(FC_PLAY, -1, -1, 1, 0, 0, 0);
+        play(2, 0);
+        C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+        play(10, 0);
+        snprintf(why, sizeof why, "%u dropped with the queue full; %d voices ten seconds after stop", (unsigned)(Q.dropped - was), d_voices());
+        ok("with the queue full a note is dropped whole, counted, and leaves nothing sounding", Q.dropped > was && d_voices() == 0, why);
+    }
 }
 
 /* ------------------------------------------------------------------ spec test 6: nothing left sounding */

@@ -24,6 +24,7 @@
 #define FD_BAR (16 * FD_STEP)
 #define FD_SUB 24               /* a note's length is counted in 24ths of its clip's step */
 #define FD_MICRO 48             /* master ticks in one micro unit: 1/384 of a whole note */
+#define FD_CLEAR_MS 180u        /* a step that is on is cleared only by a click shorter than this: a slow press, short of a hold, changes nothing */
 #define FD_HOLD_MS 300u         /* the hold window, and .. */
 #define FD_DOUBLE_MS 300u       /* .. the double-click window (docs/DESIGN.md 1.1): the only copies */
 
@@ -553,6 +554,9 @@ int d_lay_hits(int t, int slot);                        /* how many times that p
 int d_pad_vel(int t, int pad);                          /* how hard that pad was last struck, 1 to 127; 0: not yet */
 int d_lay_next(int t, int pad);                         /* CYCLE: which of the pad's layers sounds at its next hit; -1: none is there to */
 void d_lay_rewind(int t);                               /* CYCLE begins again at each pad's first layer, and RANDOM forgets what it drew: the transport starts */
+void d_preview(float *d, int n);                       /* a sound played once into the master: the engine takes d (malloc'd), and lets go of the one before. 0: stop */
+extern float fd_kit_semis;                              /* a kit pad struck off its own pitch by so many semitones, while d_pad_pitched() strikes it; 0 at every other time */
+void d_pad_pitched(int t, int pad, int semis, int vel); /* the pad, whole, so many semitones off its own pitch: played by hand. Not a note: nothing records it */
 void d_lay_hear(int t, int pad, int layer, int vel);    /* that one layer of the pad by itself, whole, whatever the pad's mode: to listen to it. Not a note: nothing records it */
 int d_slot_missing(int t, int slot);                    /* 1: the sound that place names could not be found */
 /* samples. The file is read by the caller's thread, outside the lock; d_sample_swap takes the lock itself */
@@ -752,7 +756,7 @@ void q_restart(int t);                                  /* its sequencer begins 
 int q_heard(int t);                                     /* its notes are to sound: not muted, not out-soloed, its instrument on */
 int q_open(int t);                                      /* its sound passes: it and every track its sound goes through are unmuted, and solo lets it by */
 const float *q_tumble(int t);                           /* TUMBLE's picture: angle, how many, then x, y, pitch, sounding for each of FD_NBALL */
-void q_audition(int t, const fd_clip *c, int step);
+void q_audition(int t, const fd_clip *c, int step, int pitch);
 int q_step_ticks(const fd_clip *c, int step);
 int64_t q_quant(void);                                  /* the next launch point */
 

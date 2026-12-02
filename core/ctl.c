@@ -1826,6 +1826,10 @@ static void note_step_up(int i)
     const int t = C.trk, s = C.spage[t] * 16 + i;
     btn *b = &C.step[i];
     if (b->down && !b->used && !b->held) {              /* a quick click, at its release */
+        if (c_step_on(t, c, s) && C.now - b->t >= FD_CLEAR_MS) {    /* a press on its way to being a hold never clears a step: let go late, it is left as it is */
+            b->down = b->held = b->used = 0;
+            return;
+        }
         keep(c_step_on(t, c, s) ? "CLEAR STEP" : "ADD STEP");
         if (c_step_on(t, c, s)) {
             step_unfill(s);
@@ -2696,9 +2700,10 @@ static void plus_minus(int d)
 
 /* ------------------------------------------------------------------ the pads */
 /* A kit in the LAYERS layout (docs/M0-AUDIT.md 82): the right sixteen pads are the chosen pad's eight layers, twice.
- * The lower two rows choose a layer (1 to 4, then 5 to 8); the upper two play one alone, each straight above the pad
- * that chooses it. Mute held with a pad that chooses mutes that layer; Shift held with the first free one makes a
- * layer there, holding nothing, for the browser to fill; Delete held with one takes that layer away. Every press is said. */
+ * The lower two rows choose a layer (1 to 4, then 5 to 8), and play it alone while the transport is stopped; the upper
+ * two play the whole pad at eight pitches, its own and seven semitones up, by hand only. A press on the first free
+ * place makes a layer there and opens the list of what it can hold. Mute held with a pad that chooses mutes that layer;
+ * Delete held with one takes it away. Every press is said. */
 static void pop_layers(void) { C.pop = POP_LAYER, C.pop_until = C.now + 1800u; }
 void c_pad_say(int t, int pad, char *out, int cap)       /* a pad and its layers, said */
 {
@@ -2716,18 +2721,29 @@ static void lay_pad(int t, int pad, int vel)
     const int s = i < n ? m_lay_slot(k, p, i) : -1, full = s >= 0 && !m_pad_empty(&k->slot[s]);
     char a[12];
     snprintf(a, sizeof a, "LAYER %d", i + 1);
+    if (hear) {                                         /* the upper two rows: the whole pad at eight pitches, its own and seven semitones up. Played by hand: not written */
+        if (n < 2 && m_pad_empty(&k->slot[p])) {
+            say("Pad %d is empty", p + 1);
+            return;
+        }
+        C.padlay[pad] = (int8_t)(p + 1), C.padtrk[pad] = (uint8_t)t;
+        cmd(FC_LAYER, t, -1, p, 10, i, (float)vel / 127.0f);
+        if (i) say("%s, up %d", c_pad_name(t, p), i);
+        else say("%s", c_pad_name(t, p));
+        return;
+    }
     pop_layers();
     if (s < 0) {                                        /* no layer there */
-        if (!hear && c_shift() && i == n) {             /* the first free one, with Shift: a layer is made there */
+        if (i == n && n < FD_NLAY && !C.mute.down && !C.del.down) {     /* the first free one: a layer is made there, and the list of what it can hold opens */
             if (cmd(FC_LAYER, t, -1, p, 0, 0, 0)) {
-                say("Layer %d added, empty. Open the browser to give it a sound", i + 1);
+                say("Layer %d added. Choose what it holds", i + 1);
                 if (C.ov == OV_BROWSE)
                     br_target(m_cur_slot(k));
+                else
+                    ov_open(OV_SRC);
             }
-        } else if (!hear && i == n && n < FD_NLAY)
-            say("Layer %d: empty. Hold Shift and press to add it", i + 1);
-        else
-            say("Layer %d: empty", i + 1);
+        } else
+            say("Layer %d: none. Layer %d comes first", i + 1, n + 1);
         return;
     }
     if (C.mute.down && !hear) {                         /* Mute and a pad that chooses: that layer muted, or let sound again */
@@ -2751,15 +2767,9 @@ static void lay_pad(int t, int pad, int vel)
         }
         return;
     }
-    if (hear) {                                         /* played by itself, whatever the pad's mode; let go with the pad */
-        if (!full) {
-            say("Layer %d: empty", i + 1);
-            return;
-        }
+    if (full && !Q.playing) {                           /* stopped: the layer chosen is heard too, by itself, whatever the pad's mode; let go with the pad */
         C.padlay[pad] = (int8_t)(p + 1), C.padtrk[pad] = (uint8_t)t;
         cmd(FC_LAYER, t, -1, p, 9, i, (float)vel / 127.0f);
-        say("%s, alone", c_slot_name(t, s));
-        return;
     }
     if (k->lay_sel != i) {
         cmd(FC_LAYER, t, -1, p, 2, i, 0);
@@ -2792,7 +2802,7 @@ static void pad_down(int pad, int vel)
         pad_mute(t, (pitch - 36) & (FD_NPAD - 1), c_shift());
         return;
     }
-    if (m_kit_lays(k) && pad % 8 >= 4) {                /* the chosen pad's layers: chosen, and played alone */
+    if (m_kit_lays(k) && pad % 8 >= 4) {                /* the chosen pad's layers, and the pad at eight pitches */
         lay_pad(t, pad, vel);
         return;
     }
@@ -3211,7 +3221,7 @@ void c_tick(uint32_t now)
                 const fd_clip *c = c_clip();
                 const int s = C.spage[C.trk] * 16 + i;
                 if (!Q.playing && m_step_notes(c, s, 0))
-                    cmd(FC_AUDITION, C.trk, T()->clip_sel, s, 0, 0, 0);
+                    cmd(FC_AUDITION, C.trk, T()->clip_sel, s, T()->type == TY_KIT ? kit_pitch() : 0, 0, 0);     /* a kit's steps are the chosen pad's: that pad alone */
                 if (m_step_notes(c, s, 0))
                     set_last(c, s);
                 say_view();

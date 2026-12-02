@@ -855,5 +855,37 @@ const KICK = [0, 8], SNARE = [4, 12], HAT = [2, 6, 10, 14];
   ok("a page is told what the project is reckoned at, and that its own engine sets no budget and cannot time its blocks", r0[10] > 30 && r1[10] - r0[10] === 20 && r1[11] === 0 && r1[2] === 0 && x.cat.effects.find((q) => q.name === "CHORUS").cost === 2,
     "a new project " + (r0[10] / 10).toFixed(1) + " percent of a block on the Move; a reverb more: " + (r1[10] / 10).toFixed(1) + "; budget " + r1[11] + "; the 99th percentile reads " + r1[2]);
 }
+{ // (docs/M0-AUDIT.md 83) a sound heard before it is chosen, a kit's step put in by its lane, a ghost step, a pad off its pitch
+  const x = engine();
+  x.w_new(); x.w_play(0); x.play(40);
+  const tone = new Float32Array(8000).map((_, i) => Math.sin(i / 7) * 0.5), before = x.play(40).peak, T0 = x.text();
+  x.w_preview(tone);
+  const during = x.play(40).peak;
+  x.w_preview(null);
+  x.play(4); const after = x.play(40).peak;
+  ok("a sound sent to be heard plays once into the master, stops when asked, and leaves the project as it was", x.last.ok && before < 1e-4 && during > 0.05 && after < 1e-4 && x.text() === T0, "peak before " + before.toFixed(4) + ", while it plays " + during.toFixed(3) + ", after it is stopped " + after.toFixed(4));
+  const zc = (r) => r, hearStep = (y, f, blocks = 200) => { let n = 0, last = 0; f(); const r = y.play(blocks, (b, fr) => { for (let i = 0; i < 128; i++) { if (last <= 0 && fr[i] > 0) n++; last = fr[i]; } }); y.play(600); return { rms: r.rms, zc: n }; };
+  const y = engine(); y.w_new(); y.w_play(0); y.play(40);
+  const alone = hearStep(y, () => y.w_toggle(0, 0, 4, 38));       // pad 3 put on an empty step: it is heard
+  y.w_toggle(0, 0, 6, 36); y.play(800);
+  const beside = hearStep(y, () => y.w_toggle(0, 0, 6, 38));      // pad 3 put on a step that holds pad 1 already
+  ok("a step put in on a kit's lane sounds that pad alone, not the step's other pads", near(alone, beside), "on an empty step " + alone.rms.toFixed(4) + "/" + alone.zc + ", beside another pad's note " + beside.rms.toFixed(4) + "/" + beside.zc);
+  y.byId = true; y.pad = 0;
+  y.w_lockstep(0, 9); y.w_set(0, 2, 2, 0.9); y.w_lockstep(0, -1);  // a value of pad 1's locked on step 10, which holds no note
+  const M = y.model().tracks[0].clips[0], ghost = M.locks.some((l) => l[0] === 9) && !M.notes.some((n) => n[0] === 9 || n.step === 9);
+  ok("a value locked on a step with no note is kept: a ghost step", y.last.ok && ghost, JSON.stringify(M.locks));
+  { // the ghost step is heard: the kick struck on step 1 is let down to nothing by a lock on step 2, where no note is
+    const z = engine(); z.w_new(); z.byId = true; z.pad = 0;
+    for (let k = 1; k < 8; k++) z.w_mute(k, 1);
+    z.w_toggle(0, 0, 0, 36); z.play(900);
+    const plain = hear(z, 0);
+    z.w_lockstep(0, 1); z.w_set(0, 2, 7, 0); z.w_lockstep(0, -1);
+    const cut = hear(z, 0);
+    ok("a ghost step on a kit moves the voice that is sounding: its pad's note is cut short by a level locked at nothing on the next step", z.last.ok && cut.rms < plain.rms * 0.95 && cut.rms > plain.rms * 0.1, "the bar's level " + plain.rms.toFixed(5) + ", with the ghost step " + cut.rms.toFixed(5));
+  }
+  const lasts = (semis) => { let end = 0; y.w_layer(0, 0, 10, semis, 0.8); y.play(700, (b, fr) => { for (let i = 0; i < 128; i++) if (Math.abs(fr[i]) > 2e-3) end = b; }); y.w_layer(0, 0, 10, semis, 0); y.play(200); return end; };
+  const own = lasts(0), up = lasts(7);                  // a one-shot played faster is over sooner: seven semitones up, in two thirds of the time
+  ok("a pad played off its pitch by hand sounds higher, and writes nothing", own > 20 && up < own * 0.8 && up > own * 0.5 && y.model().tracks[0].clips[0].notes.length === M.notes.length, "at its own pitch it lasts " + own + " blocks, seven semitones up " + up);
+}
 console.log(failed ? failed + " FAILED" : "all passed");
 process.exit(failed ? 1 : 0);

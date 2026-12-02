@@ -598,8 +598,12 @@ static void do_step(int t)
     plays = X[t].pre_valid ? X[t].pre_plays : passes(t, g);
     if (plays) {
         sched(t, p->clip, c, s, at, 0, !X[t].pre_valid);
-        if (!m_step_notes(c, s, 0) && m_step_locks(c, s) && !BAKING(t))
-            d_trigless(t, c, s), x_locks(t, c, s);
+        if (m_step_locks(c, s) && !BAKING(t)) {         /* locks and no note: a ghost step. On a kit each pad is asked by itself: a step may hold another pad's note */
+            if (!m_step_notes(c, s, 0))
+                d_trigless(t, c, s), x_locks(t, c, s);
+            else if (P.t[t].type == TY_KIT)
+                d_trigless(t, c, s);
+        }
     }
     if (X[t].skip == s)
         X[t].skip = -1;
@@ -887,12 +891,12 @@ void q_pad(int t, int pitch, int vel)
         }
 }
 
-void q_audition(int t, const fd_clip *c, int step)
+void q_audition(int t, const fd_clip *c, int step, int pitch)    /* pitch: that note of the step alone (a kit's lane), or -1 for all of them */
 {
     const int unit = FD_SPEED_TICKS[c->speed & 7] / FD_SUB;
     int i;
     for (i = 0; i < c->nn; i++)
-        if (c->n[i].step == step)
+        if (c->n[i].step == step && (pitch < 0 || c->n[i].pitch == pitch))
             push(1, Q.tick, t, (int)(c - P.t[t].clip), step, c->n[i].pitch, c->n[i].vel, c->n[i].len * unit, 0);
 }
 

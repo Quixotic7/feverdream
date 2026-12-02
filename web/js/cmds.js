@@ -43,6 +43,7 @@ export const CALLS = {
   w_padsel: ["PAD_SELECT", (t, pad) => F(t, -1, pad)],
   // a kit pad's layers (docs/M0-AUDIT.md 82). what: 0 one more, empty; 1 layer `layer` taken away; 2 it is the one shown;
   // 3..8 its level, the low and high ends of its velocity range, its chance, its mute, its solo, set to v; 9 heard alone, struck as hard as v
+  w_preview: ["PREVIEW", (data) => data ? F(-1, -1, 1, 0, 0, 0, { blob: new Uint8Array(data.buffer, data.byteOffset, data.byteLength).slice() }) : F(-1, -1, 0)],     // a sound heard once through the engine's master: one channel of floats at 44100; nothing: stop
   w_layer: ["LAYER", (t, pad, what, layer = 0, v = 0) => F(t, -1, pad, what, layer, v)],
   w_padclear: ["PAD_CLEAR", (t, pad) => F(t, -1, pad)],          // a kit's pads moved about, as a Drum Rack's are: emptied, swapped (or moved, onto an empty one), copied
   w_padswap: ["PAD_SWAP", (t, a, b) => F(t, -1, a, b)],

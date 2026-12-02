@@ -124,6 +124,8 @@ void e_drum(int t, int slot, int vel, float share, const fd_clip *c, int step)
                 v->dp[i] = x < 0 ? 0 : x > 1 ? 1 : x, v->mask |= 1u << i;
             }
     }
+    if (fd_kit_semis != 0)                              /* struck off its pitch by hand: this hit's own, as a lock is */
+        v->dp[DR_PITCH] += fd_kit_semis, v->mask |= 1u << DR_PITCH;
     v->gate = 0;                                        /* a drum is one shot: it is nobody's held note */
     v->vel = ((float)vel / 127.0f) * ((float)vel / 127.0f) * share;
     v->freq = 440.0f * powf(2.0f, (v->dp[DR_PITCH] - 69.0f) / 12.0f);
