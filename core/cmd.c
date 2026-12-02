@@ -281,7 +281,7 @@ static void launch(int t, int c, int now)
  * A step of undo that is a kit's pad: everything the pad holds, its layers with their devices, values and ids, its
  * routing, and the sounds themselves, taken out of the sampler and held here rather than let go. Undo puts them back
  * and keeps what the pad held instead, for redo. A few are kept at once; one more than that lets the oldest go. */
-typedef struct { uint8_t used, t, pad, n; fd_slot slot[FD_NLAY]; fd_samp smp[FD_NLAY]; } padsnap;
+typedef struct { uint8_t used, t, pad, n, mute, solo; fd_slot slot[FD_NLAY]; fd_samp smp[FD_NLAY]; } padsnap;
 #define NPSN 4
 static padsnap PSN[NPSN];
 /* the pad's all, out of the project: it is left holding nothing, with no further layers */
@@ -291,6 +291,8 @@ static void pad_take(int t, int pad, padsnap *o)
     int i;
     memset(o, 0, sizeof *o);
     o->used = 1, o->t = (uint8_t)t, o->pad = (uint8_t)pad, o->n = (uint8_t)m_lay_n(tr, pad);
+    o->mute = (tr->pmute >> pad) & 1u, o->solo = (tr->psolo >> pad) & 1u;      /* its mute and its solo are of what it holds */
+    tr->pmute &= ~(1u << pad), tr->psolo &= ~(1u << pad);
     for (i = 0; i < o->n; i++) {
         const int s = m_lay_slot(tr, pad, i);
         o->slot[i] = tr->slot[s];
@@ -316,7 +318,28 @@ static void pad_put(padsnap *o)
         d_sample_in(o->t, s, &o->smp[i]);
         memset(&o->smp[i], 0, sizeof o->smp[i]);
     }
+    tr->pmute = (tr->pmute & ~(1u << o->pad)) | (uint32_t)o->mute << o->pad, tr->psolo = (tr->psolo & ~(1u << o->pad)) | (uint32_t)o->solo << o->pad;
     m_lay_fix(tr);
+}
+/* two pads of a kit change places: what each holds, with its further layers, its sound, its mute and its solo. Done
+ * again it is undone, and so it is its own step of undo (docs/M0-AUDIT.md 87) */
+void u_pads_swap(int t, int a, int b)
+{
+    fd_track *tr = &P.t[t];
+    const fd_slot x = tr->slot[a];
+    uint8_t ll[FD_NLAY - 1];
+    if (tr->type != TY_KIT || a == b)
+        return;
+    q_hush(t);
+    tr->slot[a] = tr->slot[b], tr->slot[b] = x;
+    d_sample_swap(t, a, b);
+    memcpy(ll, tr->lay[a], sizeof ll), memcpy(tr->lay[a], tr->lay[b], sizeof ll), memcpy(tr->lay[b], ll, sizeof ll);       /* each pad's further layers go with what it holds: they stay in their places, and are the other pad's now */
+    m_lay_fix(tr);
+    {                                                   /* its mute and its solo go with what the pad holds */
+        const uint32_t ma = (tr->pmute >> a) & 1u, mb = (tr->pmute >> b) & 1u, sa = (tr->psolo >> a) & 1u, sb = (tr->psolo >> b) & 1u;
+        tr->pmute = (tr->pmute & ~(1u << a | 1u << b)) | mb << a | ma << b;
+        tr->psolo = (tr->psolo & ~(1u << a | 1u << b)) | sb << a | sa << b;
+    }
 }
 void u_pad_drop(int ps)
 {
@@ -1007,8 +1030,10 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
                 float strip[PS_NP];
                 const uint32_t sid = tr->slot[bp].sid;
                 memcpy(strip, tr->slot[bp].strip, sizeof strip);
+                const uint32_t mu = tr->pmute & (1u << bp), so = tr->psolo & (1u << bp);
                 pad_keep("BAKE", bt, bp);               /* (it leaves the pad holding nothing, with no further layers) */
                 memcpy(tr->slot[bp].strip, strip, sizeof strip), tr->slot[bp].sid = sid;
+                tr->pmute |= mu, tr->psolo |= so;
             }
             tr->slot[bp].strip[PS_MODE] = PM_STACK;
             if (mode)                                   /* the effects are in the sound: it goes past them, and sends nothing */
@@ -1174,34 +1199,16 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
             break;
         q_hush(t);                                      /* nothing of what the pads held is left sounding under what they hold now */
         if (k->op == FC_PAD_CLEAR) {
-            while (m_lay_n(tr, a) > 1) {                /* its further layers go with it (docs/M0-AUDIT.md 82) */
-                const int s = m_lay_slot(tr, a, m_lay_n(tr, a) - 1);
-                m_lay_del(tr, a, m_lay_n(tr, a) - 1);
-                d_sample_none(t, s);
-            }
-            m_pad_clear(&tr->slot[a]);
-            d_sample_none(t, a);
-            tr->pmute &= ~(1u << a), tr->psolo &= ~(1u << a);    /* an empty pad is neither muted nor soloed */
+            if (m_pad_empty(&tr->slot[a]) && m_lay_n(tr, a) < 2)
+                break;                                  /* (nothing to let go, and no step of undo) */
+            pad_keep("EMPTY PAD", t, a);                /* all it holds, its further layers and its mute and solo too, is kept for undo (docs/M0-AUDIT.md 87) */
         } else if (k->op == FC_PAD_SWAP) {
-            const fd_slot x = tr->slot[a];
-            uint8_t ll[FD_NLAY - 1];
-            tr->slot[a] = tr->slot[b], tr->slot[b] = x;
-            d_sample_swap(t, a, b);
-            memcpy(ll, tr->lay[a], sizeof ll), memcpy(tr->lay[a], tr->lay[b], sizeof ll), memcpy(tr->lay[b], ll, sizeof ll);       /* each pad's further layers go with what it holds: they stay in their places, and are the other pad's now */
-            m_lay_fix(tr);
-            {                                           /* its mute and its solo go with what the pad holds */
-                const uint32_t ma = (tr->pmute >> a) & 1u, mb = (tr->pmute >> b) & 1u, sa = (tr->psolo >> a) & 1u, sb = (tr->psolo >> b) & 1u;
-                tr->pmute = (tr->pmute & ~(1u << a | 1u << b)) | mb << a | ma << b;
-                tr->psolo = (tr->psolo & ~(1u << a | 1u << b)) | sb << a | sa << b;
-            }
+            u_pads_swap(t, a, b);
+            u_push_swap("MOVE PAD", t, a, b);
         } else {
             if (m_pad_empty(&tr->slot[a]))
                 return refuse(r, "That pad holds nothing to copy");
-            while (m_lay_n(tr, b) > 1) {                /* what b held is let go, its further layers too */
-                const int s = m_lay_slot(tr, b, m_lay_n(tr, b) - 1);
-                m_lay_del(tr, b, m_lay_n(tr, b) - 1);
-                d_sample_none(t, s);
-            }
+            pad_keep("COPY PAD", t, b);                 /* what b held, its further layers too, is kept for undo */
             tr->slot[b] = tr->slot[a];
             tr->slot[b].id = tr->slot[b].sid = 0;       /* devices of its own: m_ids_fix gives them their ids */
             d_sample_copy(t, a, b, g_prep ? g_prep->pcm : 0, g_prep ? g_prep->frames : 0);

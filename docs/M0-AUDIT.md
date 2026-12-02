@@ -5539,3 +5539,30 @@ by its triangle and what the Info box says of it. The page's script parses.
 
 **Not checked.** S was not clicked (my clicks fell on the triangle). `make check` was not run again: nothing
 it runs draws the page. Not installed on the Move, whose own screen and pads this does not change.
+
+## 87. A pad moved, swapped, copied or emptied can be undone (2 December 2026)
+
+The owner: "After moving a pad it is not not undoable. I swapped to pads and could not undo."
+
+- `PAD_SWAP` (a move is a swap with an empty pad) is a step of undo of its own kind: changing the two pads
+  again undoes it, and again redoes it (`u_pads_swap`, `u_push_swap`).
+- `PAD_COPY` keeps what the pad copied over held, and `PAD_CLEAR` what the pad held, the way a bake does
+  (section 85): layers, devices, values, sounds, and now the pad's mute and solo. Undo puts it back. They
+  share the four places a bake's steps have; a fifth such step gives up the oldest.
+- Emptying a pad that holds nothing is no step.
+- The page no longer says these cannot be undone. With the engine in the page, 300 ms after an undo or a
+  redo it fetches the kits' own sounds from the engine again and lets go the copies of places that hold
+  none (`padsResync`), so what it would send again on a reload is what the pads hold. This replaces the
+  keeping aside written for a bake in section 85.
+- `w_soundlen` reckoned a layer's place as a pad's (it kept five bits of six): put right.
+
+**Still no steps of undo.** A pad added to another as layers, a layer added or taken away, a layer's values,
+a pad's source changed, a sound loaded onto a pad. The page still says so where it did.
+
+**Checked.** `make check`: 531 checks, all pass. New in `web/test.mjs`: two pads swapped, undone, redone,
+with a muted layer and a muted pad; a move to an empty pad; a copy over a pad of two layers; a pad emptied;
+an empty pad emptied. In the page, silent, in a tab of my own: KICK dragged onto SNARE, and Command Z
+putting them back.
+
+**Not checked.** Nothing was listened to. The page's own copies after an undo (a sound loaded from a file
+onto a pad, the pad moved, undone, the page reloaded). Not installed on the Move.

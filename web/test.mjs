@@ -977,5 +977,41 @@ const KICK = [0, 8], SNARE = [4, 12], HAT = [2, 6, 10, 14];
   const after = [4, 5, 6, 7, 11].map((pad) => /BK$/.test(padDev(pad).path)), q = x.play(60);
   ok("of more bakes than undo keeps, the oldest stays baked and the rest are taken back", firsts.every(Boolean) && after[0] && !after.slice(1).some(Boolean) && !q.nan, JSON.stringify(after));
 }
+{ // (docs/M0-AUDIT.md 87) a pad moved, swapped, copied or emptied is a step of undo
+  const x = engine(); x.w_new(); x.w_play(0); x.play(40);
+  const M = () => x.model(), T = () => M().tracks[0], lays = (pad) => T().devices.filter((q) => q.role === "layer" && q.pad === pad), padDev = (pad) => find(T().devices, "pad", pad);
+  const what = (pad) => { const d = padDev(pad); return d ? d.path + "/" + d.id + "/" + lays(pad).length : "-"; }, all = () => [0, 1, 2, 20].map(what).join(" ");
+  const loud = (pad) => { let s = 0, n = 0; x.w_pad(0, 36 + pad, 100); x.play(120, (b, f) => { for (let i = 0; i < 128; i++) { s += f[i] * f[i]; n++; } }); x.w_pad(0, 36 + pad, 0); x.play(200); return Math.sqrt(s / n); };
+  const place = x.w_layer(0, 1, 0); x.w_padsrc(0, place, 1, 6); x.w_layer(0, 1, 7, 1, 1);      // pad 2: a second layer, muted
+  x.w_padmute(0, 0, 1);
+  const s0 = all(), l0 = loud(1), m0 = T().pmute;
+  x.w_padswap(0, 0, 1);
+  const s1 = all(), m1 = T().pmute;
+  x.w_undo(0);
+  const s2 = all(), l2 = loud(1), m2 = T().pmute;
+  x.w_undo(1);
+  const s3 = all();
+  x.w_undo(0);
+  ok("two pads that changed places are put back by undo, layers, sounds and mute, and changed again by redo", s1 !== s0 && s2 === s0 && s3 === s1 && all() === s0 && Math.abs(l2 - l0) < l0 * 0.02 && l0 > 0.005 && m2 === m0 && m1 !== m0, s0 + " | " + s1 + " | " + s2 + "; mutes " + [m0, m1, m2]);
+  x.w_padswap(0, 1, 20);
+  const moved = all();
+  x.w_undo(0);
+  ok("a pad moved to an empty one is moved back", moved !== s0 && all() === s0, moved + " | " + all());
+  x.w_padcopy(0, 2, 1);
+  const copied = all();
+  x.w_undo(0);
+  const back = all(), lb = loud(1);
+  x.w_undo(1);
+  const again = all();
+  x.w_undo(0);
+  ok("a pad copied over another: undo brings back what was there, its layers too; redo the copy", copied !== s0 && back === s0 && again === copied && all() === s0 && Math.abs(lb - l0) < l0 * 0.02, copied + " | " + back);
+  x.w_padclear(0, 1);
+  const empty = what(1), heard = loud(1);
+  x.w_undo(0);
+  ok("a pad emptied is brought back by undo, and sounds as it did", empty !== what(1) && heard < 0.0005 && all() === s0 && Math.abs(loud(1) - l0) < l0 * 0.02, empty + " | " + what(1));
+  x.w_padclear(0, 25);
+  const n0 = x.w_undo(0);
+  ok("emptying a pad that holds nothing is no step of undo", n0 === 0 && all() === s0, "undo then gave " + n0);
+}
 console.log(failed ? failed + " FAILED" : "all passed");
 process.exit(failed ? 1 : 0);

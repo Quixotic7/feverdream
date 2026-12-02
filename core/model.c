@@ -1058,7 +1058,8 @@ void m_clip_double(fd_clip *c)
 #define NUNDO 12
 /* a track's chain of devices: which they are, their values, their ids. A kit's pads are not in it. */
 typedef struct { uint8_t engine, preset, off, seq, ins[FD_NINS]; float insp[FD_NINS][FD_INSP], synth[SY_NP], seqp[TB_NP]; uint32_t id_seq, id_src, id_ins[FD_NINS]; } fd_chain;
-static struct { char what[24]; int8_t t, c, ps; fd_clip snap; fd_chain chain; } U[NUNDO];       /* c -1: the chain, not a clip; -2: a kit's pad, kept by cmd.c as its ps; -3: a pad's step given up, which does nothing */
+static struct { char what[24]; int8_t t, c, ps, pb; fd_clip snap; fd_chain chain; } U[NUNDO];       /* c -1: the chain, not a clip; -2: a kit's pad, kept by cmd.c as its ps; -3: a pad's step given up, which does nothing; -4: pads ps and pb changed places */
+__attribute__((weak)) void u_pads_swap(int t, int a, int b) { (void)t, (void)a, (void)b; }
 __attribute__((weak)) void u_pad_swap(int ps) { (void)ps; }
 __attribute__((weak)) void u_pad_drop(int ps) { (void)ps; }
 static void u_gone(int i) { if (U[i].c == -2) u_pad_drop(U[i].ps), U[i].c = -3; }      /* a step leaves the journal: what a pad's step kept is let go */
@@ -1113,6 +1114,12 @@ void u_push_pad(const char *what, int t, int ps)
     U[i].ps = (int8_t)ps;
     u_n++, u_r = 0;
 }
+void u_push_swap(const char *what, int t, int a, int b)
+{
+    const int i = u_room(what, t, -4);
+    U[i].ps = (int8_t)a, U[i].pb = (int8_t)b;
+    u_n++, u_r = 0;
+}
 int u_pad_oldest(void)
 {
     int i;
@@ -1145,6 +1152,8 @@ static const char *u_swap(int i)
         ;
     else if (U[i].c == -2)
         u_pad_swap(U[i].ps);
+    else if (U[i].c == -4)
+        u_pads_swap(U[i].t, U[i].ps, U[i].pb);
     else if (U[i].c < 0) {
         fd_chain now;
         chain_take(&P.t[U[i].t], &now);

@@ -92,9 +92,9 @@ FD_CMD(TRACK_CHOOSE, 73, N0,  "a: the chosen track, 0 to 7")
 FD_CMD(DEVICE_CHOOSE, 74, NT, "a: the chosen device of track t: 0 its sequencer, 1 its sound, 2 to 5 the effect in that place, 6 MIX")
 
 /* ---- a kit's pads as things to move about, as a Drum Rack's are (docs/M0-AUDIT.md 50). None of the three is a step of undo */
-FD_CMD(PAD_CLEAR,    75, NT,  "kit pad a holds nothing: its device, its routing and its sound are let go, and it plays nothing")
-FD_CMD(PAD_SWAP,     76, NT,  "kit pads a and b change places: what each holds, with its values, its routing and its sound. The notes stay where they are, so each note plays what the other pad held. A pad swapped with an empty one has moved")
-FD_CMD(PAD_COPY,     77, NT,  "kit pad b becomes a copy of pad a: its device, values, routing and sound, as devices of its own. What b held is let go")
+FD_CMD(PAD_CLEAR,    75, NT,  "kit pad a holds nothing: its device, its routing and its sound are let go, and it plays nothing. A step of undo (docs/M0-AUDIT.md 87)")
+FD_CMD(PAD_SWAP,     76, NT,  "kit pads a and b change places: what each holds, with its values, its routing and its sound. The notes stay where they are, so each note plays what the other pad held. A pad swapped with an empty one has moved. A step of undo")
+FD_CMD(PAD_COPY,     77, NT,  "kit pad b becomes a copy of pad a: its device, values, routing and sound, as devices of its own. What b held is let go; undo brings it back")
 
 /* ---- a sequencer's playing written out as plain steps (docs/M0-AUDIT.md 52) */
 FD_CMD(BAKE,         78, NTC, "what track t's sequencer plays of clip c over a bars (1 to 16) becomes the clip's own notes: sixteenth steps, forward, that long, with no chance, ratchet, condition, function or live function left to play twice. A kit's lanes follow the clip again; under TUMBLE the track's sequencer becomes STEP and the polygon is kept. Refused when it plays nothing. Result: the notes written")

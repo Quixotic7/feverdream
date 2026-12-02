@@ -445,6 +445,9 @@ void u_push_pad(const char *what, int t, int ps);
 int u_pad_oldest(void);                                 /* the oldest step that is a pad is given up: its number, or -1 */
 void u_pad_swap(int ps);
 void u_pad_drop(int ps);
+/* .. and of two pads that changed places (docs/M0-AUDIT.md 87): undone and done again by changing them again */
+void u_push_swap(const char *what, int t, int a, int b);
+void u_pads_swap(int t, int a, int b);
 void u_rename(const char *what, int t, int c);          /* the newest step, if it is of that clip, is called that from now on */
 void u_clear(void);                                     /* the journal is emptied */
 extern int u_was_chain, u_was_track;                    /* what the last u_undo or u_redo put back */

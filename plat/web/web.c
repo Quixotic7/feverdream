@@ -293,7 +293,7 @@ EXPORT int w_rec_settle(void) { return fd_rec_settle(); }
 /* a place's sound, for a page that keeps its own copy of what was recorded: w_soundlen frames from the pointer */
 EXPORT const float *w_sound(int t, int slot) { return d_sample_data(t, slot); }
 EXPORT const float *w_soundr(int t, int slot) { return d_sample_right(t, slot); }       /* its right channel, or 0 when it has one channel (docs/M0-AUDIT.md 85) */
-EXPORT int w_soundlen(int t, int slot) { return d_sample_frames(t & (FD_NT - 1), slot & (FD_NPAD - 1)); }
+EXPORT int w_soundlen(int t, int slot) { return d_sample_frames(t & (FD_NT - 1), slot & (FD_NSLOT - 1)); }
 
 
 

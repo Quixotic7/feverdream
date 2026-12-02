@@ -1286,7 +1286,7 @@ async function kvSet(k, v) { if (KEEP) await kvPut(k, v); }
 const userSamples = new Map();                          // "track:slot" -> { t, slot, name, data }: the sound files loaded into pads and samplers
 const keepSamples = () => kvSet("samples", [...userSamples.values()]);
 function dropSample(t, slot) { if (userSamples.delete(t + ":" + slot)) keepSamples(); }
-function dropSamples() { userSamples.clear(); bakeKept.length = 0; keepSamples(); dirty = true; }
+function dropSamples() { userSamples.clear(); keepSamples(); dirty = true; }
 setInterval(() => { if (KEEP && dirty && node && S && !drag) { dirty = false; node.port.postMessage({ save: "auto" }); } }, 2500);
 function gotProject(bytes, why) {
   if (why === "auto") { kvSet("project", bytes); return; }
@@ -1464,7 +1464,7 @@ function recWatch() {
 }
 function gotSound(q) {
   if (!q.data || q.data.length < 2 || !model) return;
-  const kd = model.tracks[q.t].devices ? find(model.tracks[q.t].devices, "pad", q.slot) : null, ref = (model.tracks[q.t].sounds || [])[q.slot] || (kd && kd.path) || "";      // (a kit's pad, baked: its device names the sound)
+  const kd = model.tracks[q.t].devices ? model.tracks[q.t].devices.find((d) => (d.role === "pad" || d.role === "layer") && d.at === q.slot) : null, ref = (model.tracks[q.t].sounds || [])[q.slot] || (kd && kd.path) || "";      // (a kit's pad, baked: its device names the sound)
   userSamples.set(q.t + ":" + q.slot, { t: q.t, slot: q.slot, name: nameOf(ref) || "REC", data: q.data, ch: q.ch === 2 ? 2 : 1 });
   keepSamples(); dirty = true;
 }
@@ -1779,8 +1779,8 @@ function fileMenu(x) {
 }
 function editMenu(x) {
   openMenu(x, 22, "EDIT", [
-    { label: "UNDO", tip: "Take back the last change to a clip. Command Z", pick: () => { send("w_undo", 0); say("UNDO"); } },
-    { label: "REDO", tip: "Bring back what was undone. Shift Command Z", pick: () => { send("w_undo", 1); say("REDO"); } },
+    { label: "UNDO", tip: "Take back the last change to a clip. Command Z", pick: () => { send("w_undo", 0); resyncAt = performance.now() + 300; say("UNDO"); } },
+    { label: "REDO", tip: "Bring back what was undone. Shift Command Z", pick: () => { send("w_undo", 1); resyncAt = performance.now() + 300; say("REDO"); } },
     { label: "RECORD SESSION TO ARRANGE", on: (S.state[8] & 8) > 0, tip: "While this is on and the session plays, what each track plays is written onto the arrangement's timeline, bar by bar, from where its playhead is",
       pick: () => { const on = (S.state[8] & 8) > 0; if (!on && arrange) setArrange(false); send("w_arrrec", on ? 0 : 1); say(on ? "THE SESSION IS NO LONGER WRITTEN TO THE ARRANGEMENT." : "WHAT THE SESSION PLAYS IS NOW WRITTEN TO THE ARRANGEMENT, FROM BAR " + (S.state[9] + 1) + "."); } },
     { label: "NAME THE CLIP", tip: "Give the chosen clip a name of up to eleven letters", pick: nameClip },
@@ -4025,7 +4025,7 @@ function padDrop(t, from) {
     lastPitch = 36 + to; send("w_padsel", t, to);
     return;
   }
-  if (altHeld) { send("w_padcopy", t, from, to); say("PAD " + (from + 1) + " " + a + " COPIED TO PAD " + (to + 1) + (was ? ", IN PLACE OF " + was : "") + ". THIS CANNOT BE UNDONE."); }
+  if (altHeld) { send("w_padcopy", t, from, to); say("PAD " + (from + 1) + " " + a + " COPIED TO PAD " + (to + 1) + (was ? ", IN PLACE OF " + was + ". UNDO BRINGS IT BACK" : "") + "."); }
   else { send("w_padswap", t, from, to); say(was ? "PAD " + (from + 1) + " " + a + " AND PAD " + (to + 1) + " " + was + " CHANGED PLACES." : a + " MOVED TO PAD " + (to + 1) + "."); }
   lastPitch = 36 + to; send("w_padsel", t, to);
 }
@@ -4037,7 +4037,6 @@ let padBaking = null;                                   // { t, pad, fx, was, at
 let bakeWin = null;                                     // { t, pad }: the window is open for that pad
 const bakeOpt = { fx: false, vel: 100, stereo: true, tail: -1 };       // what was chosen last: kept while the page is open. tail: seconds, under 0 until it is silent
 const BAKE_TAIL_S = 10;
-const bakeKept = [];                                    // the sounds this page keeps for a pad as it was before a bake, or after one that was undone: see bakeKeptWatch
 const padSig = (t, pad) => JSON.stringify(laysOf(t, pad).map((d) => (d ? [d.id, d.type, d.path] : 0)));
 function padBake(t, pad, o = bakeOpt) {
   if (padBaking) return say("A PAD IS BEING BAKED ALREADY: WAIT FOR IT.");
@@ -4049,32 +4048,32 @@ function padBake(t, pad, o = bakeOpt) {
 }
 function padBakeWatch() {                               // the baked sound has arrived on its pad, or never came (a refusal is said in the engine's own words)
   const q = padBaking;
-  bakeKeptWatch();
+  padsResync();
   if (!q || !model) return;
   if (padSig(q.t, q.pad) === q.was) { if (performance.now() - q.at > 50000) { padBaking = null; say("PAD " + (q.pad + 1) + " WAS NOT BAKED."); } return; }
   padBaking = null;
-  // What its layers held is not on the pad any more, but undo would bring it back: this page keeps those sounds
-  // aside, in the layers' order, with what the pad looked like while it held them
-  bakeKept.push({ t: q.t, pad: q.pad, sig: q.was, keep: q.ats.map((s) => userSamples.get(q.t + ":" + s) || null), cur: padSig(q.t, q.pad), curAts: [q.pad] });
-  if (bakeKept.length > 4) bakeKept.shift();              // (as many as the engine keeps)
   q.ats.forEach((s) => userSamples.delete(q.t + ":" + s));
   keepSamples(); dirty = true;
   if (!engine) node.port.postMessage({ sound: { t: q.t, slot: q.pad } });      // with the engine in this page the new sound is fetched, since nothing else holds it
   if (q.t === sel.t && q.pad === curPad()) layChoose(q.t, q.pad, 0);
   say("PAD " + (q.pad + 1) + " " + q.name + " BAKED" + (q.fx ? " WITH ITS EFFECTS: IT GOES PAST THE TRACK'S EFFECTS NOW" : "") + ". IT IS ONE SOUND NOW, IN A SAMPLER. UNDO BRINGS BACK WHAT IT HELD.");
 }
-// Undo or redo has put a pad back as it was on the other side of a bake: the sounds this page keeps for it change
-// places with the ones kept aside, so that what the page would send again is what the pad holds
-function bakeKeptWatch() {
-  if (!model || !bakeKept.length) return;
-  for (const k of bakeKept) {
-    if (!model.tracks[k.t] || model.tracks[k.t].type !== 2 || padSig(k.t, k.pad) !== k.sig) continue;
-    const now = k.curAts.map((s) => userSamples.get(k.t + ":" + s) || null), ats = laysOf(k.t, k.pad).filter(Boolean).map((d) => d.at);
-    k.curAts.forEach((s) => userSamples.delete(k.t + ":" + s));
-    k.keep.forEach((q, i) => { if (q && ats[i] != null) userSamples.set(k.t + ":" + ats[i], { ...q, slot: ats[i] }); });
-    [k.sig, k.cur, k.keep, k.curAts] = [k.cur, k.sig, now, ats];
-    keepSamples(); dirty = true;
-  }
+// Undo or redo may have put a kit's pads back as they were (a bake, a pad moved, copied or emptied: docs/M0-AUDIT.md
+// 85, 87). With the engine in this page the engine holds those sounds and this page's own copies no longer match,
+// so a moment later they are made to: every sound of a kit that is the page's is fetched again, and a copy kept for a
+// place that holds no such sound now is let go.
+let resyncAt = 0;
+function padsResync() {
+  if (!resyncAt || performance.now() < resyncAt || !model) return;
+  resyncAt = 0;
+  if (engine) return;
+  model.tracks.forEach((T, t) => {
+    if (T.type !== 2 || !T.devices) return;
+    const mine = new Set(T.devices.filter((d) => (d.role === "pad" || d.role === "layer") && d.at != null && /^page:/.test(d.path || "")).map((d) => d.at));
+    for (const q of [...userSamples.values()]) if (q.t === t && !mine.has(q.slot)) userSamples.delete(t + ":" + q.slot);
+    mine.forEach((slot) => node.port.postMessage({ sound: { t, slot } }));
+  });
+  keepSamples(); dirty = true;
 }
 function padMenu(pt, t, pad) {
   const name = padLabel(pad);
@@ -4126,7 +4125,7 @@ function padEmpty(t, pad) {                             // Delete, with the rack
   const was = padLabel(pad);
   laysOf(t, pad).slice(1).forEach((d) => dropSample(t, d.at));       // its further layers go with it, and the sounds this page keeps for them
   send("w_padclear", t, pad);
-  say("PAD " + (pad + 1) + " EMPTIED: " + was + " IS GONE FROM IT. THIS CANNOT BE UNDONE.");
+  say("PAD " + (pad + 1) + " EMPTIED: " + was + " IS GONE FROM IT. UNDO BRINGS IT BACK.");
 }
 function drawRack(bx, by, t, cur, ox) {
   const T = tr(t), c = PAL[t], PW = 40, PH = 30, BW = 24, gx = bx + BW, carrying = carry && drag && drag.moved;
@@ -5169,7 +5168,7 @@ addEventListener("keydown", (e) => {
   gest.begin();
   if ((e.metaKey || e.ctrlKey) && S && view === "main") {       // Command or Control: undo, redo, save
     const k = e.key.toLowerCase();
-    if (k === "z") { e.preventDefault(); send("w_undo", e.shiftKey ? 1 : 0); say(e.shiftKey ? "REDO" : "UNDO"); }
+    if (k === "z") { e.preventDefault(); send("w_undo", e.shiftKey ? 1 : 0); resyncAt = performance.now() + 300; say(e.shiftKey ? "REDO" : "UNDO"); }
     else if (k === "s") { e.preventDefault(); saveProject(); }
     return;
   }
