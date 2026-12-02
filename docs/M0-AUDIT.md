@@ -4711,3 +4711,70 @@ from A I like how start and end are done", and for the two larger sizes asked fo
 
 - Every device's panel: the drum synth, the pluck, the audio track's loop, the returns, the master and TUMBLE's
   own knobs were not opened. A number locked on a step. Safari and Firefox.
+
+## 75. The page's two faces: Silkscreen on a device, 5 by 7 without serifs elsewhere (1 December 2026)
+
+**What was asked**
+
+From the font board of the knob mockups (eight faces by the end: today's, the same with each letter as wide as it
+is, the same without serifs, Silkscreen, Tiny5, Micro 5, Pixelify Sans, Bitcount Single) the owner said: "I like
+Tiny5 but it's a bit too small to read. I don't like the serifs in some of the other fonts. Silkscreen is nice and
+clear", chose "Silkscreen capitals", and then: "other places like track names or presets we can use 5 x 7 without
+serifs when we want to support cases. But I think the text on the devices looks nicest with Silkscreen".
+
+**What was built** (`web/js/main.js`, `web/js/silk.js`; the Move's screen is not touched)
+
+- **Three faces, one `text()`.** A face is its glyphs' columns, how far each moves the pen, and the gap it leaves
+  after a letter. `FACE` is the one in use; `inFace(F, fn)` draws something in another.
+  - `SANS`, the page's own: the core's 5 by 7 with the feet and caps taken off I, J, T, 1, i and l, each letter as
+    wide as it is, the figures all one width so a number does not shift as it changes. It is made in the page from
+    `font5.js`; `core/font5.h` is as it was.
+  - `SILKF`, for the devices' row (`drawBar`, in the wide page and the phone's): Silkscreen, five dots tall, on dots
+    1 to 5 of the seven-dot line, with the font's own two dots between letters.
+  - `MONO`, for the screen the page starts on: the 5 by 7 as before, six dots a letter.
+- **Silkscreen as a table.** `web/js/silk.js` is the font's 8 px size read out dot by dot in a browser (each glyph
+  drawn on a canvas and its dots taken where the ink is; at that size the font's dots are the canvas's). The font
+  gives its small letters the capitals' shapes, so they are not stored. Its licence, the SIL Open Font License 1.1,
+  names no reserved font name and allows a modified version bundled with software if the notice and licence go with
+  it: both are in that file in full, and `THIRD_PARTY_LICENSES.md` says so.
+- **Words are measured, not counted.** `tw()` adds up the letters' widths; `fitw(s, w)` cuts words to a width. The
+  seventeen places that cut a name to `floor(width / 6)` letters now call `fitw`, as do a knob's label, a pad's name
+  and a lane's. The Info box and TUMBLE's note break their lines by width. The name being typed puts its mark and
+  its chosen letters where the letters are. A knob's value that does not fit is closed up to its unit, then keeps
+  the unit's first letter, then loses it (`fitv`): before, 1.10 HZ in a six-letter cell read "1.10 H".
+
+**A fault found on the way, and mended**
+
+The list of effects to add, and the list a device's swap button opens, were made straight from `INSERTS`, which has
+an empty place wherever an outside device that is not an effect holds a number (PING, between LOFI and WOBBLE).
+With one in it the add list's width could not be reckoned and the list was not drawn, though it was open and the
+next click shut it; the swap list, by the code, would have stopped the page's drawing (not tried). Both are now made from `effectKinds()`,
+which leaves the empty places out. This was there before this change (it is in the commit before).
+
+**Tradeoffs, and what was chosen here and not by the owner**
+
+- **What counts as "on a device".** Everything `drawBar` draws: each device's title, its labels, values and
+  buttons, the kit's pad grid and its lanes' names, the empty place for an effect. The tabs over the row, the
+  sixteen steps under it, lists opened from a device, and the Info box are the page's and are in the other face.
+- **The other face is the one without serifs and with each letter as wide as it is,** as on the board. Nothing in
+  the page relies on six dots a letter now but the start screen.
+- **Capitals everywhere still.** `text()` writes in capitals as before, and names are still kept in capitals. The
+  5 by 7 has small letters, so names in mixed case are possible; that is a change to how names are typed and kept
+  (and to what the Move shows), and is not made here.
+- Silkscreen's letters are 3 to 7 dots apart (I to M), 6 for most, so a device's words take about the room they
+  did; a word of many M, N, W takes a dot more a letter and is cut by `fitw` where it would not fit.
+
+**Checked**
+
+- In the page, in a tab of its own with no sound, 1400 by 900: the start screen; the session; the browser's list;
+  the kit (lanes, rack, pad routing), the sub synth, the FM synth, the sampler, the pluck; a filter, a comp, an EQ
+  and a drive added from the list (the list drawn, each effect added); the mix; the two returns and the master; the
+  CLIP tab, the ROUTES tab, the arrangement, the FILE list; a name typed with two letters chosen, then left; the
+  phone's layout, its clips and its SOUND tab. No error in the console but the page's usual question to `/engine`.
+- `node --check web/js/main.js`. `make check`: all passed (none of it draws the page).
+
+**Not checked**
+
+- The drum synth, the audio track's loop, TUMBLE, the crush, tremolo, gate, lofi and the outside devices' panels;
+  a device folded shut; the browser's stars and tags at narrow widths; a clip's lanes with words in them (CONDITION,
+  FUNCTION); a long status line. Safari and Firefox. The page as the Move serves it.

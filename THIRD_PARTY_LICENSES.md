@@ -16,3 +16,8 @@ same author as Feverdream. `plat/move/voice.c` comes from RemoteFM1 for Move
 (https://github.com/Quixotic7/remoteFM14Move, `src/announce.c`), by the same author.
 
 The screen's typeface is Ableton Move Designer's Pixel 5x7 (`design/tools/fonts.json`).
+
+The page's face for the words on a device is **Silkscreen** (https://github.com/googlefonts/silkscreen, Copyright
+2001 The Silkscreen Project Authors, SIL Open Font License 1.1, no reserved font name). `web/js/silk.js` is its 8 px
+size read out as a table of dots, a Modified Version under that licence; the licence is in that file in full, and
+that file alone is under it.

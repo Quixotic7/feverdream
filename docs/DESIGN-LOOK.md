@@ -20,7 +20,11 @@ half its real size.
 5. **White says now**: the playhead, the chosen thing, what the pointer is over, a lock (a white diamond).
 6. **A colour a track**, eight of them, always the same eight. Green is go and level, yellow is mind, red is stop,
    record and clip.
-7. **One face.** In the page it is the 5 by 7 dot face the page already had, two points a dot.
+7. **Two faces, each with its place** (the owner's choice, 1 December 2026; `text()` in `web/js/main.js`). On a
+   device, every word is Silkscreen: capitals, five dots tall (`web/js/silk.js`). Everywhere else it is the 5 by 7
+   face with no serifs, each letter as wide as it is, the figures all one width. The screen the page starts on keeps
+   the 5 by 7 as the Move has it, six dots a letter, as a home computer's screen would. Words are measured with
+   `tw()` and cut to a width with `fitw()`: nothing counts letters and multiplies by six.
 
 ## The colours (`web/js/main.js`, the constants at the top)
 
