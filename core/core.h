@@ -226,13 +226,16 @@ enum { PS_CHOKE, PS_ENTRY, PS_S1, PS_S2, PS_FX, PS_MODE, PS_MORPH, PS_FADE, PS_N
  *   PM_RANDOM  one layer a hit, drawn by chance, each as likely as its LA_CHANCE. PS_NOREP: never the same twice running
  *   PM_MORPH   the layers lie evenly along PS_MORPH in their order, and the two it stands between sound, each as loud
  *              as it is near
+ *   PM_SEQ     every layer sounds, each so long after the hit as its LA_AFTER says (docs/M0-AUDIT.md 84): one, then
+ *              the next. A layer that waits begins at the block its time falls in
  * Whatever the mode, a layer that is muted or holds nothing is passed over. A layer soloed is heard alone: while any of
  * the pad's is, those sound on every hit, whole, and the mode waits. A layer's own values (fd_slot.lay): its level, its range of strengths, its chance, muted, soloed. */
 #define FD_NLAY 8               /* layers a pad, at the most */
 #define FD_NXL 32               /* places for layers past each pad's first, a kit */
 #define FD_NSLOT (FD_NPAD + FD_NXL)
-enum { PM_STACK, PM_VEL, PM_CYCLE, PM_RANDOM, PM_MORPH, PM_N };
-enum { LA_LEVEL, LA_LO, LA_HI, LA_CHANCE, LA_MUTE, LA_SOLO, LA_NP };
+enum { PM_STACK, PM_VEL, PM_CYCLE, PM_RANDOM, PM_MORPH, PM_SEQ, PM_N };
+enum { LA_LEVEL, LA_LO, LA_HI, LA_CHANCE, LA_MUTE, LA_SOLO, LA_AFTER, LA_NP };
+#define FD_LAY_AFTER_S 2.0f     /* SEQUENCE: how long after the hit a layer sounds with LA_AFTER at 1, in seconds */
 #define FD_LAY_UNITY 0.8f       /* a layer's level as a new one has it: as loud as it is made (the track fader's curve, CV_GAIN) */
 extern const char *const FD_PM_NAME[PM_N];
 /* id: the device a kit pad holds (a sampler or a drum synth); sid: the pad's own routing, a device of its own kind.
@@ -555,6 +558,14 @@ int d_pad_vel(int t, int pad);                          /* how hard that pad was
 int d_lay_next(int t, int pad);                         /* CYCLE: which of the pad's layers sounds at its next hit; -1: none is there to */
 void d_lay_rewind(int t);                               /* CYCLE begins again at each pad's first layer, and RANDOM forgets what it drew: the transport starts */
 void d_preview(float *d, int n);                       /* a sound played once into the master: the engine takes d (malloc'd), and lets go of the one before. 0: stop */
+/* A pad baked (docs/M0-AUDIT.md 84): struck once, as hard as can be, and what it sounds written into buf (cap frames,
+ * cleared, the baker's from here) until it has been silent a while. mode 0: the pad's own sound, its layers together,
+ * before any effect. 1: the whole mix before the master's level, effects and returns and master effects in it.
+ * d_bake_start: 0 when one is going. d_bake(): 0 idle, 1 going, 2 done and waiting to be put away; the rest say what
+ * and how much. d_bake_take: the memory back, the caller's to let go, and the baker free */
+int d_bake_start(int t, int pad, int mode, float *buf, int cap);
+int d_bake(int *t, int *pad, int *mode, const float **buf, int *frames);
+float *d_bake_take(void);
 extern float fd_kit_semis;                              /* a kit pad struck off its own pitch by so many semitones, while d_pad_pitched() strikes it; 0 at every other time */
 void d_pad_pitched(int t, int pad, int semis, int vel); /* the pad, whole, so many semitones off its own pitch: played by hand. Not a note: nothing records it */
 void d_lay_hear(int t, int pad, int layer, int vel);    /* that one layer of the pad by itself, whole, whatever the pad's mode: to listen to it. Not a note: nothing records it */

@@ -169,7 +169,7 @@ void m_sampler_old(float *p, int ver)
 }
 /* a pad's routing as a new pad has it: no choke group, into the effects before the first, nothing to the returns, all of it into the effects */
 void m_strip_new(float *strip) { memset(strip, 0, sizeof(float) * PS_NP), strip[PS_FX] = 1, strip[PS_NOREP] = 1; }
-const char *const FD_PM_NAME[PM_N] = { "STACK", "VELOCITY", "CYCLE", "RANDOM", "MORPH" };
+const char *const FD_PM_NAME[PM_N] = { "STACK", "VELOCITY", "CYCLE", "RANDOM", "MORPH", "SEQUENCE" };
 /* a layer's own values as a new one has them: as loud as it is made, every strength, as likely as any, heard */
 static void lay_new(float *lay) { memset(lay, 0, sizeof(float) * LA_NP), lay[LA_LEVEL] = FD_LAY_UNITY, lay[LA_HI] = 1, lay[LA_CHANCE] = 1; }
 int m_pad_heard(const fd_track *t, int pad)

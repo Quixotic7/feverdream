@@ -309,6 +309,18 @@ const send = (f, ...a) => {
       if (any) keepSamples();
     }
   }
+  if (f === "w_padstack" && model && model.tracks[a[0]]) {     // a pad added to another as more layers: the sounds this page keeps go to the places the engine gives out, the pad's own if it held nothing, then the first free ones
+    const t = a[0], used = new Set(model.tracks[t].devices.filter((d) => d.role === "layer").map((d) => d.at)), tgt = laysOf(t, a[2]);
+    let hollow = tgt.length === 1 && !layFull(tgt[0]), n = tgt.length, any = false;
+    laysOf(t, a[1]).filter(layFull).forEach((d) => {
+      let s2 = a[2];
+      if (hollow) hollow = false;
+      else { if (n >= NLAY) return; s2 = NPAD; while (used.has(s2)) s2++; if (s2 >= NSLOT) return; used.add(s2); n++; }
+      const q = userSamples.get(t + ":" + d.at);
+      if (q) { userSamples.set(t + ":" + s2, { ...q, slot: s2 }); any = true; }
+    });
+    if (any) keepSamples();
+  }
 };
 function select(t, c) {
   const kit = S && tr(t).type === 2;
@@ -378,7 +390,7 @@ const curPad = () => Math.max(0, Math.min(NPAD - 1, lastPitch - 36));         //
 // one a device of role "layer" at a place of its own past the pads' (32 to 63), in the pad's order. layFor: which of
 // the chosen pad's layers the page has chosen; slot: the place a layer just asked for will have, until the page's
 // copy of the project shows it (the engine gives a new layer the first free place, and so does layNew).
-const NLAY = 8, NSLOT = 64, PMODE = ["STACK", "VELOCITY", "CYCLE", "RANDOM", "MORPH"], LAY_UNITY = 0.8, LAYC = "#2cc6d2";
+const NLAY = 8, NSLOT = 64, PMODE = ["STACK", "VELOCITY", "CYCLE", "RANDOM", "MORPH", "SEQUENCE"], LAY_UNITY = 0.8, LAYC = "#2cc6d2";
 let layFor = { t: -1, pad: -1, i: 0, slot: -1, until: 0 };
 function laysOf(t, pad) {
   const L = model ? model.tracks[t].devices : [];
@@ -740,20 +752,21 @@ function macStrip(x, y, h, glue) {                      // two rows that fill th
 // sounds; pressed, the layer is heard alone), what it holds, a ring for a drum synth, what the mode makes of it, its
 // level, its mute and its solo. Past the last, the row a sound is dropped on to add one. The value a mode has of its
 // own (FADE, NO REPEAT, MORPH) stands at the right, and the box is that much wider only then.
-const LYW = 184, LYOWN = 52, LAYDEF = [LAY_UNITY, 0, 1, 1, 0, 0];
+const LYW = 184, LYOWN = 52, LAYDEF = [LAY_UNITY, 0, 1, 1, 0, 0, 0], LAY_AFTER_MS = 2000;       // (the seventh, how long after the hit it sounds in SEQUENCE, is a value of its own in the file: d.after)
 const PMTIP = ["Stack: every layer sounds on every hit", "Velocity: a layer sounds for hits inside its own range of how hard; FADE crosses one into the next where two ranges meet", "Cycle: one layer a hit, each in its turn; the turn begins again when the transport starts",
-  "Random: one layer a hit, drawn by the layers' chances; NO REPEAT never draws the same one twice running", "Morph: the MORPH knob moves through the layers in their order, crossing each into the next. It can be held by a macro, and locked on a step"];
+  "Random: one layer a hit, drawn by the layers' chances; NO REPEAT never draws the same one twice running", "Morph: the MORPH knob moves through the layers in their order, crossing each into the next. It can be held by a macro, and locked on a step",
+  "Sequence: every layer sounds, each as long after the hit as its own bar says, up to two seconds: one, then the next"];
 let layRects = [], laySeen = { key: "", n: new Uint8Array(NLAY) };
 const layLit = new Float64Array(NLAY), layHand = new Map();
 const layFull = (d) => !!d && (d.type === 22 || !!d.path), layName = (d) => layFull(d) ? soundName(CAT, d.path) : "EMPTY";
-const layVal = (d, which) => { const hd = d ? layHand.get(d.at + ":" + which) : undefined; return hd !== undefined ? hd : d && d.lay && d.lay[which] !== undefined ? d.lay[which] : LAYDEF[which]; };
+const layVal = (d, which) => { const hd = d ? layHand.get(d.at + ":" + which) : undefined; return hd !== undefined ? hd : which === 6 ? (d && d.after) || 0 : d && d.lay && d.lay[which] !== undefined ? d.lay[which] : LAYDEF[which]; };
 const layDb = (v) => { const r = (v * 1.25) * (v * 1.25), db = 20 * Math.log10(r); return r < 0.0001 ? "-INF" : (db < -0.05 ? "-" : "+") + Math.abs(db).toFixed(1); };
 const layModeOf = (t, pad) => { const sp = model ? find(model.tracks[t].devices, "strip", pad) : null; return sp && sp.p && sp.p[5] !== undefined ? sp.p[5] | 0 : 0; };
 function layWords(t, pad) {                             // a pad and its layers, said
   const L = laysOf(t, pad), n = L.length, k = kit[pad];
   return "PAD " + (pad + 1) + (k && !k.empty ? " " + padLabel(pad) : "") + ": " + (n === 1 ? (layFull(L[0]) ? "1 LAYER." : "EMPTY.") : n + " LAYERS, " + PMODE[layModeOf(t, pad)] + ".");
 }
-function laySet(t, pad, i, d, which, v) { if (d) layHand.set(d.at + ":" + which, v); send("w_layer", t, pad, 3 + which, i, v); }
+function laySet(t, pad, i, d, which, v) { if (d) layHand.set(d.at + ":" + which, v); send("w_layer", t, pad, which === 6 ? 11 : 3 + which, i, v); }
 function layRemove(t, pad, i) {                         // a layer taken off its pad; the sound this page keeps for it goes too
   const L = laysOf(t, pad), d = L[i];
   if (!d && L.length === 1) return say("PAD " + (pad + 1) + " HOLDS NOTHING.");
@@ -858,6 +871,14 @@ function layStrip(x, y, h, glue, t, pad) {              // returns its width
       const ch = layVal(d, 3), sh = mute || !tot ? 0 : ch / tot, pct = Math.round(sh * 100) + " %";
       const o = hit(cx, ry - 1, 44, 9, { tip: what + ": its chance, " + Math.round(ch * 100) + " of 100, which is " + pct + " of the pad's hits as things stand. Drag across", start: () => ch, drag: (dd, v0) => laySet(t, pad, i, d, 3, clamp(v0 + dd.dx / 43)), end: () => say(nm + ": CHANCE " + Math.round(layVal(d, 3) * 100) + ".") });
       fillr(cx, ry, 44, 7, OFF); rect(cx, ry, Math.round(44 * ch), 7, o ? col : soft); mid(cx, 44, ry, pct, INK);
+    }
+    if (full && mode === 5) {                           // SEQUENCE: how long after the hit it sounds, dragged across (a finer drag than the bar is wide: 10 ms a dot)
+      const af = layVal(d, 6), ms = Math.round(af * LAY_AFTER_MS), said = ms ? ms + " MS AFTER THE HIT" : "WITH THE HIT";
+      const o = hit(cx, ry - 1, 44, 9, { tip: what + ": it sounds " + (ms ? ms + " ms after the hit" : "with the hit") + ". Drag across for later or sooner; double-click for with the hit", start: () => af, drag: (dd, v0) => laySet(t, pad, i, d, 6, clamp(v0 + dd.dx / 200)),
+        end: () => say(nm + ": " + (Math.round(layVal(d, 6) * LAY_AFTER_MS) ? Math.round(layVal(d, 6) * LAY_AFTER_MS) + " MS AFTER THE HIT." : "WITH THE HIT.")), dbl: () => { laySet(t, pad, i, d, 6, 0); say(nm + ": WITH THE HIT."); } });
+      fillr(cx, ry, 44, 7, OFF); rect(cx + Math.round(42 * af), ry, 2, 7, lit ? INK : o ? INK : col); rect(cx, ry + 3, Math.round(42 * af), 1, soft);       // a mark where it falls along the two seconds, and a line up to it
+      if (ms) text(af < 0.5 ? cx + 43 - tw(String(ms)) : cx + 2, ry, String(ms), mute ? GREY : DIM);       // and its milliseconds, on the side the mark is not
+      if (o || (drag && layHand.has(d.at + ":6"))) note = fitw(nm, 60) + ": " + said;
     }
     if (full && mode === 4) { fillr(cx, ry, 44, 7, OFF); rect(cx, ry, Math.round(44 * share[i]), 7, col); if (share[i] > 0.01) mid(cx, 44, ry, Math.round(share[i] * 100) + " %", INK); }
     const ol = hit(x0 + 128, ry - 1, 23, 9, { tip: what + ": its level, " + db + " dB. Drag up or down; double-click for 0 dB", start: () => lv, drag: (dd, v0) => laySet(t, pad, i, d, 0, clamp(v0 - dd.dy / 110)), end: () => say(nm + ": LEVEL " + layDb(layVal(d, 0)) + " DB."),
@@ -1193,7 +1214,7 @@ async function run() {
       inputWatch();                                     // the input is let go once no track hears it
       padWatch();                                       // a kit's pads struck since the last look, whatever struck them
       newWatch();                                       // a new clip being recorded: a bar more, or its end
-      bakeWatch();
+      bakeWatch(); padBakeWatch();
       recWatch();                                       // a recording that began or ended since the last look
       if (pendingKit) {                                 // a kit just loaded: once the engine has said which of its sounds it could not find, the kit's own copies go in
         const k = pendingKit;
@@ -1443,7 +1464,7 @@ function recWatch() {
 }
 function gotSound(q) {
   if (!q.data || q.data.length < 2 || !model) return;
-  const ref = (model.tracks[q.t].sounds || [])[q.slot] || "";
+  const kd = model.tracks[q.t].devices ? find(model.tracks[q.t].devices, "pad", q.slot) : null, ref = (model.tracks[q.t].sounds || [])[q.slot] || (kd && kd.path) || "";      // (a kit's pad, baked: its device names the sound)
   userSamples.set(q.t + ":" + q.slot, { t: q.t, slot: q.slot, name: nameOf(ref) || "REC", data: q.data });
   keepSamples(); dirty = true;
 }
@@ -3986,16 +4007,56 @@ function padWatch() {
   for (let l = 0; l < NPAD; l++) { const n = L[l * 8 + 7]; if (!fresh && n !== padSeen.n[l]) padAt[l] = performance.now(); padSeen.n[l] = n; }
   if (fresh) { padSeen.t = sel.t; padAt.fill(0); }
 }
-let padRects = [], rackBank = 0, rackSeen = -1, bankWait = { b: -1, t: 0 }, altHeld = false;
+let padRects = [], rackBank = 0, rackSeen = -1, bankWait = { b: -1, t: 0 }, altHeld = false, cmdHeld = false;
+const CMDKEY = /Mac|iPhone|iPad/.test(navigator.platform || "") ? "Cmd" : "Ctrl";
 // A pad let go over another: the two change places, so one let go over an empty pad has moved; with Alt held the other
 // becomes a copy of it (as Live's Drum Rack does both). The sounds this page keeps for pads go the same way, in send().
 function padDrop(t, from) {
   const r = padRects.find((q) => mouse.x >= q.x && mouse.x < q.x + q.w && mouse.y >= q.y && mouse.y < q.y + q.h);
   if (!r || r.l === from) return;
   const to = r.l, a = padLabel(from), was = kit[to] && !kit[to].empty ? padLabel(to) : "";
+  if (cmdHeld) {                                        // with Cmd or Ctrl held: everything the carried pad holds becomes more layers of this one (docs/M0-AUDIT.md 84)
+    const src = laysOf(t, from).filter(layFull).length, tgt = laysOf(t, to), have = tgt.length === 1 && !layFull(tgt[0]) ? 0 : tgt.length, fit = Math.min(src, NLAY - have);
+    if (!src) return say("PAD " + (from + 1) + " HOLDS NOTHING TO ADD.");
+    if (fit <= 0) return say("PAD " + (to + 1) + " HOLDS EIGHT LAYERS, WHICH IS ALL A PAD HOLDS.");
+    send("w_padstack", t, from, to); ui.lay = true; keep();
+    say("PAD " + (from + 1) + " " + a + " ADDED TO PAD " + (to + 1) + (was ? " " + was : "") + ": " + fit + (fit === 1 ? " LAYER" : " LAYERS") + " MORE, " + (have + fit) + " IN ALL" + (fit < src ? ". " + (src - fit) + " FOUND NO ROOM" : "") + ". PAD " + (from + 1) + " STAYS AS IT WAS. THIS CANNOT BE UNDONE.");
+    lastPitch = 36 + to; send("w_padsel", t, to);
+    return;
+  }
   if (altHeld) { send("w_padcopy", t, from, to); say("PAD " + (from + 1) + " " + a + " COPIED TO PAD " + (to + 1) + (was ? ", IN PLACE OF " + was : "") + ". THIS CANNOT BE UNDONE."); }
   else { send("w_padswap", t, from, to); say(was ? "PAD " + (from + 1) + " " + a + " AND PAD " + (to + 1) + " " + was + " CHANGED PLACES." : a + " MOVED TO PAD " + (to + 1) + "."); }
   lastPitch = 36 + to; send("w_padsel", t, to);
+}
+// A pad baked (docs/M0-AUDIT.md 84): the engine strikes it once, writes down what sounds, and puts that one sound on
+// the pad in place of its layers. BAKE is the pad by itself; BAKE + FX is everything that sounds, through the track's
+// effects, the returns and the master's. It takes as long as the sound lasts.
+let padBaking = null;                                   // { t, pad, fx, was, ats, at, name }
+const padSig = (t, pad) => JSON.stringify(laysOf(t, pad).map((d) => (d ? [d.id, d.type, d.path] : 0)));
+function padBake(t, pad, fx) {
+  if (padBaking) return say("A PAD IS BEING BAKED ALREADY: WAIT FOR IT.");
+  if (fx && S.state[0] > 0) return say("STOP THE TRANSPORT FIRST: BAKE + FX WRITES DOWN EVERYTHING THAT SOUNDS.");
+  const name = padLabel(pad);
+  padBaking = { t, pad, fx, name, was: padSig(t, pad), ats: laysOf(t, pad).filter(Boolean).map((d) => d.at), at: performance.now() };
+  send("w_padbake", t, pad, fx ? 1 : 0);
+  say("BAKING PAD " + (pad + 1) + " " + name + (fx ? " THROUGH EVERY EFFECT" : "") + ": IT PLAYS ONCE, AND IS WRITTEN DOWN.");
+}
+function padBakeWatch() {                               // the baked sound has arrived on its pad, or never came (a refusal is said in the engine's own words)
+  const q = padBaking;
+  if (!q || !model) return;
+  if (padSig(q.t, q.pad) === q.was) { if (performance.now() - q.at > 20000) { padBaking = null; say("PAD " + (q.pad + 1) + " WAS NOT BAKED."); } return; }
+  padBaking = null;
+  q.ats.forEach((s) => userSamples.delete(q.t + ":" + s));       // what its layers held is gone; with the engine in this page the new sound is fetched, since nothing else holds it
+  keepSamples(); dirty = true;
+  if (!engine) node.port.postMessage({ sound: { t: q.t, slot: q.pad } });
+  if (q.t === sel.t && q.pad === curPad()) layChoose(q.t, q.pad, 0);
+  say("PAD " + (q.pad + 1) + " " + q.name + " BAKED" + (q.fx ? " WITH ITS EFFECTS: IT GOES PAST THE TRACK'S EFFECTS NOW" : "") + ". IT IS ONE SOUND NOW, IN A SAMPLER. THIS CANNOT BE UNDONE.");
+}
+function padMenu(pt, t, pad) {
+  const name = padLabel(pad), n = laysOf(t, pad).length;
+  openMenu(pt.x, pt.y, "PAD " + (pad + 1) + " " + name, [
+    { label: "BAKE", tip: "The pad is played once and what sounds is written down: its " + (n > 1 ? n + " layers" : "sound") + " as it is shaped, before any effect. The pad then holds that one sound in a sampler. It takes as long as the sound lasts. This cannot be undone", pick: () => padBake(t, pad, false) },
+    { label: "BAKE + FX", tip: "The same, heard through the track's effects, the returns and the master's effects, which are then part of the sound: afterwards the pad goes past the track's effects. Only while the transport is stopped, since everything that sounds is written down. This cannot be undone", pick: () => padBake(t, pad, true) }]);
 }
 function padEmpty(t, pad) {                             // Delete, with the rack or the pad's device chosen
   if (!kit[pad] || kit[pad].empty) return say("PAD " + (pad + 1) + " HOLDS NOTHING.");
@@ -4029,7 +4090,8 @@ function drawRack(bx, by, t, cur, ox) {
     const sounding = T.type === 2 && !k.empty && performance.now() - padAt[l] < 110;
     const routed = (k.choke ? ", choke group " + k.choke : "") + (k.entry ? ", enters past " + (k.entry > 3 ? "every effect" : k.entry + (k.entry > 1 ? " effects" : " effect")) : "") + (k.sends ? ", with sends of its own" : "");
     const over = hit(x, y, PW - 1, PH - 1, { tip: "Pad " + (l + 1) + ", " + noteName(36 + l) + ": " + (k.empty ? "empty. Drop a sound on it from the browser, or carry another pad here. Press to choose it"
-        : name + (k.lays > 1 ? ", " + k.lays + " layers in " + PMODE[k.mode].toLowerCase() + " mode" : ", a drum " + (k.src ? "synth" : "sampler")) + (!k.src && missing(t, l) ? ". ITS SOUND IS MISSING, and a starter sound plays instead: load it again, or File > Find missing sounds" : "") + routed + ". Press to hear it and choose it. Drag it onto another pad to move it, with Alt held to copy it. Delete empties it"),
+        : name + (k.lays > 1 ? ", " + k.lays + " layers in " + PMODE[k.mode].toLowerCase() + " mode" : ", a drum " + (k.src ? "synth" : "sampler")) + (!k.src && missing(t, l) ? ". ITS SOUND IS MISSING, and a starter sound plays instead: load it again, or File > Find missing sounds" : "") + routed + ". Press to hear it and choose it. Drag it onto another pad to move it, with Alt held to copy it, or with " + CMDKEY + " held to add it to that pad as more layers. Right-click to bake it into one sound. Delete empties it"),
+      menu: k.empty ? undefined : (pt) => padMenu(pt, t, l),
       start: () => { seldev = "rack"; selArr = null; if (l !== cur && ui.lay) say(layWords(t, l)); lastPitch = 36 + l; send("w_padsel", t, l); trig = now; if (!k.empty) send("w_pad", t, 36 + l, 100); return 0; },
       drag: () => { if (!k.empty) carry = { label: name, pad: l }; }, drop: () => { if (carry && carry.pad === l) padDrop(t, l); },
       end: () => { carry = null; if (!k.empty) send("w_pad", t, 36 + l, 0); } });
@@ -4046,9 +4108,9 @@ function drawRack(bx, by, t, cur, ox) {
     fillr(x, y, PW - 1, PH - 1, sounding ? INK : !k.heard ? fade(c, me ? 0.42 : over ? 0.36 : 0.26) : me ? c : fade(c, over ? 0.85 : 0.68));      // a pad: a block of the track's colour, bright when chosen, white as it sounds, sunk when it is not to be heard
     if (me) { box(x, y, PW - 1, PH - 1, INK); box(x + 1, y + 1, PW - 3, PH - 3, INK); }
     const ink = k.heard ? PAPER : DIM;
-    const sp = name.indexOf(" ");                       // two words: one a line
-    text(x + 3, y + 3, fitw(sp > 0 ? name.slice(0, sp) : name, 36), ink);
-    if (sp > 0) text(x + 3, y + 11, fitw(name.slice(sp + 1), 36), ink);
+    const shown = k.lays > 1 ? "MULT" : name, sp = shown.indexOf(" ");      // two words: one a line. A pad of several layers reads MULT, as a Drum Rack's does; what it holds is in its layers' list
+    text(x + 3, y + 3, fitw(sp > 0 ? shown.slice(0, sp) : shown, 36), ink);
+    if (sp > 0) text(x + 3, y + 11, fitw(shown.slice(sp + 1), 36), ink);
     rect(x + 2, y + PH - 12, PW - 5, 1, fade(PAPER, k.heard ? 0.22 : 0.4));      // under its name, a line; under that M, what it is made of, S (as a Drum Rack's pad)
     { const mx = x + 14, my = y + PH - 9, mc = k.heard ? fade(PAPER, 0.6) : GREY;
       if (k.lays > 1) { const n = Math.min(k.lays, 4), x1 = mx + ((11 - (n * 3 - 1)) >> 1); for (let j = 0; j < n; j++) rect(x1 + j * 3, my, 2, 5, mc); }      // several layers: a mark for each (four at most are drawn)
@@ -4719,7 +4781,7 @@ function drawStatus() {
     const overPad = carry.pad != null && padRects.some((q) => q.l !== carry.pad && mouse.x >= q.x && mouse.x < q.x + q.w && mouse.y >= q.y && mouse.y < q.y + q.h);
     const t = carry.pad != null ? (overPad ? sel.t : -1) : carry.move != null ? (insertAt() >= 0 ? sel.t : -1) : dropTrack();
     if (t >= 0 && carry.move == null && carry.pad == null) { if (mouse.y < TABY && arrange) box(BWID, SY + HEAD + t * ARH, W - BWID, ARH - 1, PAL[t]); else if (mouse.y < TABY) box(BWID + t * CW, SY, CW - 1, TABY - SY, PAL[t]); else box(BWID, TABY, W - BWID, H - STAT - TABY, PAL[t]); }
-    const tag = (carry.pad != null && altHeld ? "+ " : "") + carry.label;      // (a copy, while Alt is held)
+    const tag = (carry.pad != null && cmdHeld ? "+ LAYER " : carry.pad != null && altHeld ? "+ " : "") + carry.label;      // (a copy, while Alt is held; more layers for the pad under it, while Cmd or Ctrl is)
     rect(mouse.x + 8, mouse.y + 6, tw(tag) + 8, 11, t >= 0 ? PAL[t] : INK);
     text(mouse.x + 12, mouse.y + 8, tag, PAPER);
   }
@@ -4920,7 +4982,7 @@ cv.addEventListener("pointerdown", (e) => {
   const r = under(p, (r) => r.click || r.drag || r.dbl);
   if (!r) return;
   try { cv.setPointerCapture(e.pointerId); } catch {}
-  mods = { shift: e.shiftKey, cmd: e.metaKey || (e.ctrlKey && !MAC) };
+  mods = { shift: e.shiftKey, cmd: e.metaKey || (e.ctrlKey && !MAC) }; cmdHeld = e.metaKey || e.ctrlKey;
   drag = { r, p, v0: r.start ? r.start(p) : 0, moved: false, id: r.id, cx: e.clientX, cy: e.clientY, t0: performance.now(), held: false };
 });
 let mods = { shift: false, cmd: false };                // what was held on the keyboard as the press began
@@ -4928,7 +4990,7 @@ function holdWatch() {                                  // a press kept still fo
   if (drag && drag.r.hold && !drag.held && !drag.moved && performance.now() - drag.t0 >= 300) { drag.held = true; drag.r.hold(drag.p); }
 }
 cv.addEventListener("pointermove", (e) => {
-  mouse = at(e); altHeld = e.altKey;
+  mouse = at(e); altHeld = e.altKey; cmdHeld = e.metaKey || e.ctrlKey;
   if (!drag) return;
   const d = { dx: mouse.x - drag.p.x, dy: mouse.y - drag.p.y };
   // a finger never rests still: a touch is a tap until it has gone 8 points, a mouse 2
@@ -4957,7 +5019,7 @@ cv.addEventListener("contextmenu", (e) => {             // a right-click: the li
   const r = under(mouse, (r) => r.menu || r.click || r.dbl);     // the thing on top there: something lying over a header keeps its list from opening through it
   if (r && r.menu) { menu = null; r.menu(mouse); }
 });
-cv.addEventListener("pointerup", () => release(false));
+cv.addEventListener("pointerup", (e) => { altHeld = e.altKey; cmdHeld = e.metaKey || e.ctrlKey; release(false); });     // (what is held as the thing is let go decides: a copy, or more layers)
 cv.addEventListener("pointercancel", () => release(true));
 cv.addEventListener("pointerleave", () => { if (!drag) mouse = { x: -1, y: -1 }; });
 cv.addEventListener("wheel", (e) => {
@@ -5025,8 +5087,8 @@ picker.addEventListener("change", () => { loadFile(picker.files[0], pickNew); pi
 addEventListener("dragover", (e) => e.preventDefault());
 addEventListener("drop", (e) => { e.preventDefault(); loadFile(e.dataTransfer.files[0]); });
 const KEYS = "awsedftgyhujk";
-addEventListener("keydown", (e) => { altHeld = e.altKey; }, true);
-addEventListener("keyup", (e) => { altHeld = e.altKey; }, true);
+addEventListener("keydown", (e) => { altHeld = e.altKey; cmdHeld = e.metaKey || e.ctrlKey; }, true);
+addEventListener("keyup", (e) => { altHeld = e.altKey; cmdHeld = e.metaKey || e.ctrlKey; }, true);
 addEventListener("keydown", (e) => {
   gest.begin();
   if ((e.metaKey || e.ctrlKey) && S && view === "main") {       // Command or Control: undo, redo, save

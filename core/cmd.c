@@ -188,9 +188,22 @@ static fd_prep *g_prep;                                 /* what was made ready f
 /* A recording waits to be put away: the host gives the settle (AUDIO_REC, a 3) from a thread that may take the time */
 int fd_rec_waiting(void) { return rc_get()->state == RC_DONE; }
 /* for where one thread does everything: the settle, if one is due. 1: it was given */
+int fd_bake_waiting(void) { return d_bake(0, 0, 0, 0, 0) == 2; }
 int fd_rec_settle(void)
 {
     fd_cmd k;
+    if (fd_bake_waiting()) {
+        memset(&k, 0, sizeof k);
+        k.op = FC_PAD_BAKE, k.flags = FD_CF_CONT, k.c = -1, k.dv = -1, k.pad = -1, k.b = 2;
+        d_bake(0, 0, 0, 0, 0);
+        {
+            int bt, bp;
+            d_bake(&bt, &bp, 0, 0, 0);
+            k.t = (int16_t)bt, k.a = bp;
+        }
+        fd_cmd_apply(&k, 0, 0, 0);
+        return 1;
+    }
     if (!fd_rec_waiting())
         return 0;
     memset(&k, 0, sizeof k);
@@ -303,7 +316,28 @@ void fd_cmd_prepare(const fd_cmd *k, const void *blob, int nblob, fd_prep *p)
             if (!fd_host_keep(p->name, p->pcm, n, p->ref, sizeof p->ref))
                 p->ref[0] = 0;
         }
-    } else if (k->op == FC_PAD_COPY) {                  /* the copy of the pad's sound, where it has one of its own */
+    } else if (k->op == FC_PAD_BAKE && k->b < 2) {      /* a pad baked: the most it can hold, silent */
+        const int cap = FD_SR * 15;
+        if ((p->pcm = malloc(sizeof(float) * (size_t)(cap + 4)))) {
+            memset(p->pcm, 0, sizeof(float) * (size_t)(cap + 4));
+            p->frames = cap;
+        }
+    } else if (k->op == FC_PAD_BAKE && k->b == 2) {     /* a baked pad put away: a copy just its size, its end let down, stored where the host has files */
+        const float *buf;
+        int bt, bp, n, i;
+        if (d_bake(&bt, &bp, 0, &buf, &n) == 2 && n > 64 && (p->pcm = malloc(sizeof(float) * (size_t)(n + 4)))) {
+            memcpy(p->pcm, buf, sizeof(float) * (size_t)n);
+            memset(p->pcm + n, 0, sizeof(float) * 4);
+            for (i = 0; i < n; i++)                     /* a new sampler plays a sound at 0.8 * 0.8 * 0.9 of what it holds (dsp.c, smp_set): written that much hotter, the baked pad is as loud as the pad was */
+                p->pcm[i] *= 1.0f / (0.8f * 0.8f * 0.9f);
+            for (i = 0; i < 256 && i < n; i++)
+                p->pcm[n - 1 - i] *= (float)i / 256.0f;
+            p->frames = n;
+            snprintf(p->name, sizeof p->name, "%.19s BK", P.t[bt].type == TY_KIT ? d_sample_name(bt, bp)[0] && P.t[bt].slot[bp].src == SRC_SAMPLE ? d_sample_name(bt, bp) : "PAD" : "PAD");
+            if (!fd_host_keep(p->name, p->pcm, n, p->ref, sizeof p->ref))
+                p->ref[0] = 0;
+        }
+    } else if (k->op == FC_PAD_COPY || k->op == FC_PAD_STACK) {     /* the copy of the pad's sound, where it has one of its own */
         if (k->t >= 0 && k->t < FD_NT && k->a >= 0 && k->a < FD_NPAD) {
             int i;
             p->pcm = d_sample_dup(k->t, k->a, &p->frames);
@@ -785,6 +819,10 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
             }
         } else if (k->b == 2) {
             tr->pad_sel = (uint8_t)pad, tr->lay_sel = (uint8_t)k->d;
+        } else if (k->b == 11) {
+            if (!(k->v == k->v))
+                return refuse(r, "That is not a number");
+            tr->slot[s].lay[LA_AFTER] = k->v < 0 ? 0 : k->v > 1 ? 1 : k->v;
         } else if (k->b >= 3 && k->b <= 8) {
             const int which = k->b - 3;
             if (!(k->v == k->v))
@@ -804,6 +842,118 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         } else
             return refuse(r, "No such change to a layer");
         touch_track(t);
+        break;
+    }
+    case FC_PAD_STACK: {
+        fd_track *tr = &P.t[t];
+        const int a = k->a, b = k->b;
+        int j, left = 0, na;
+        if (tr->type != TY_KIT)
+            return refuse(r, "Only a kit has pads");
+        if (a < 0 || a >= FD_NPAD || b < 0 || b >= FD_NPAD)
+            return refuse(r, "No such pad");
+        if (a == b)
+            return refuse(r, "A pad is not layered onto itself");
+        if (m_pad_empty(&tr->slot[a]) && m_lay_n(tr, a) == 1)
+            return refuse(r, "That pad holds nothing to add");
+        na = m_lay_n(tr, a);
+        for (j = 0; j < na; j++) {
+            const int sa = m_lay_slot(tr, a, j);
+            float *dup = !g_prep ? 0 : j == 0 ? g_prep->pcm : j - 1 < 7 ? g_prep->lpcm[j - 1] : 0;
+            const int frames = !g_prep ? 0 : j == 0 ? g_prep->frames : j - 1 < 7 ? g_prep->lframes[j - 1] : 0;
+            int sb;
+            if (g_prep && j == 0)
+                g_prep->pcm = 0;                        /* (the sampler's now, or let go) */
+            else if (g_prep && j - 1 < 7)
+                g_prep->lpcm[j - 1] = 0;
+            if (m_pad_empty(&tr->slot[sa])) {           /* a layer that holds nothing is not brought over */
+                if (dup)
+                    d_trash(dup);
+                continue;
+            }
+            if (m_pad_empty(&tr->slot[b]) && m_lay_n(tr, b) == 1)
+                sb = b;                                 /* b held nothing: this is its first */
+            else if ((sb = m_lay_add(tr, b)) < 0) {
+                if (dup)
+                    d_trash(dup);
+                left++;
+                continue;
+            }
+            memcpy(tr->slot[sb].path, tr->slot[sa].path, sizeof tr->slot[sb].path), memcpy(tr->slot[sb].p, tr->slot[sa].p, sizeof tr->slot[sb].p);
+            memcpy(tr->slot[sb].d, tr->slot[sa].d, sizeof tr->slot[sb].d), memcpy(tr->slot[sb].lay, tr->slot[sa].lay, sizeof tr->slot[sb].lay);
+            tr->slot[sb].src = tr->slot[sa].src, tr->slot[sb].id = 0;       /* a device of its own: m_ids_fix gives it its id */
+            d_sample_copy(t, sa, sb, dup, frames);
+            m_ids_fix(&P);
+            m_map_copy(&P, t, tr->slot[sa].id, tr->slot[sb].id);
+        }
+        r->result = left;
+        touch_track(t);
+        break;
+    }
+    case FC_PAD_BAKE: {
+        fd_track *tr = &P.t[t];
+        const int pad = k->a;
+        if (k->b == 2) {                                /* the settle */
+            int bt, bp, mode, n;
+            float *lent;
+            if (d_bake(&bt, &bp, &mode, 0, &n) != 2)
+                return refuse(r, "No baked pad waits to be put away");
+            lent = d_bake_take();
+            if (!g_prep || !g_prep->pcm || P.t[bt].type != TY_KIT) {
+                d_trash(lent);
+                return refuse(r, n > 64 ? "The baked sound could not be taken in" : "That pad made no sound to bake");
+            }
+            tr = &P.t[bt];
+            q_hush(bt);                                 /* nothing of what it held is left sounding under what it holds now */
+            while (m_lay_n(tr, bp) > 1) {               /* one sound in place of every layer */
+                const int s = m_lay_slot(tr, bp, m_lay_n(tr, bp) - 1);
+                m_lay_del(tr, bp, m_lay_n(tr, bp) - 1);
+                d_sample_none(bt, s);
+            }
+            {
+                float strip[PS_NP];
+                const uint32_t sid = tr->slot[bp].sid;
+                memcpy(strip, tr->slot[bp].strip, sizeof strip);
+                m_pad_clear(&tr->slot[bp]);             /* a sampler as a new one is: the sound is as it was heard already */
+                memcpy(tr->slot[bp].strip, strip, sizeof strip), tr->slot[bp].sid = sid;
+            }
+            tr->slot[bp].strip[PS_MODE] = PM_STACK;
+            if (mode)                                   /* the effects are in the sound: it goes past them, and sends nothing */
+                tr->slot[bp].strip[PS_ENTRY] = FD_NINS, tr->slot[bp].strip[PS_S1] = tr->slot[bp].strip[PS_S2] = 0;
+            d_sample_set(bt, bp, g_prep->pcm, g_prep->frames, FD_SR, g_prep->name);
+            r->result = g_prep->frames;
+            g_prep->pcm = 0;                            /* the sampler's now */
+            if (g_prep->ref[0])                         /* stored with the project: the project names that file */
+                snprintf(tr->slot[bp].path, sizeof tr->slot[bp].path, "%s", g_prep->ref);
+            if (bp == (tr->pad_sel & (FD_NPAD - 1)))
+                tr->lay_sel = 0;
+            d_trash(lent);
+            touch_track(bt);
+            break;
+        }
+        if (k->b == 3) {
+            if (d_bake(0, 0, 0, 0, 0) != 1)
+                return refuse(r, "No pad is being baked");
+            d_trash(d_bake_take());
+            break;
+        }
+        if (tr->type != TY_KIT)
+            return refuse(r, "Only a kit has pads");
+        if (pad < 0 || pad >= FD_NPAD)
+            return refuse(r, "No such pad");
+        if (k->b != 0 && k->b != 1)
+            return refuse(r, "No such way to bake");
+        if (m_pad_empty(&tr->slot[pad]) && m_lay_n(tr, pad) == 1)
+            return refuse(r, "That pad holds nothing to bake");
+        if (d_bake(0, 0, 0, 0, 0))
+            return refuse(r, "A pad is being baked already");
+        if (k->b == 1 && Q.playing)
+            return refuse(r, "Stop the transport first: Bake + FX writes down everything that sounds");
+        if (k->b == 1 && !q_heard(t))
+            return refuse(r, "That track is muted: nothing of it reaches the master");
+        if (!g_prep || !g_prep->pcm || !d_bake_start(t, pad, k->b, g_prep->pcm, g_prep->frames))
+            return refuse(r, "There was no memory to bake into");
+        g_prep->pcm = 0;                                /* the baker's now */
         break;
     }
     case FC_PAD_MUTE:

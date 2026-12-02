@@ -50,6 +50,8 @@ export const CALLS = {
   w_padmute: ["PAD_MUTE", (t, pad, on) => F(t, -1, pad, on)],      // a kit's pad silenced, or heard alone
   w_padsolo: ["PAD_SOLO", (t, pad, on) => F(t, -1, pad, on)],
   w_padcopy: ["PAD_COPY", (t, from, to) => F(t, -1, from, to)],
+  w_padstack: ["PAD_STACK", (t, from, to) => F(t, -1, from, to)],      // everything pad `from` holds, copied onto pad `to` as further layers
+  w_padbake: ["PAD_BAKE", (t, pad, how = 0) => F(t, -1, pad, how)],     // the pad struck once and written down as one sound: how 0 by itself, 1 through every effect; 3 lets one under way go
   w_tracksel: ["TRACK_CHOOSE", (t) => F(-1, -1, t)],     // the chosen track, and a track's chosen device: every client and the Move follow them
   w_devsel: ["DEVICE_CHOOSE", (t, code) => F(t, -1, code)],
   // a value of a device, which is named by its instance id when the sender knows it. With a step chosen for

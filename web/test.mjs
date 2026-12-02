@@ -887,5 +887,44 @@ const KICK = [0, 8], SNARE = [4, 12], HAT = [2, 6, 10, 14];
   const own = lasts(0), up = lasts(7);                  // a one-shot played faster is over sooner: seven semitones up, in two thirds of the time
   ok("a pad played off its pitch by hand sounds higher, and writes nothing", own > 20 && up < own * 0.8 && up > own * 0.5 && y.model().tracks[0].clips[0].notes.length === M.notes.length, "at its own pitch it lasts " + own + " blocks, seven semitones up " + up);
 }
+{ // (docs/M0-AUDIT.md 84) SEQUENCE, a pad added to another as layers, and a pad baked
+  const x = engine(); x.w_new(); x.w_play(0); x.play(40);
+  const M = () => x.model(), lays = (pad) => M().tracks[0].devices.filter((q) => q.role === "layer" && q.pad === pad), padDev = (pad) => find(M().tracks[0].devices, "pad", pad), strip = (pad) => find(M().tracks[0].devices, "strip", pad);
+  const env = (pad, blocks = 420) => { const e = []; x.w_pad(0, 36 + pad, 100); x.play(blocks, (b, f) => { let p = 0; for (let i = 0; i < 128; i++) p = Math.max(p, Math.abs(f[i])); e.push(p); }); x.w_pad(0, 36 + pad, 0); x.play(300); return e; };
+  const top = (e, a, b) => Math.max(...e.slice(a, b)), rms = (e) => Math.sqrt(e.reduce((q, v) => q + v * v, 0) / e.length);
+  const place = x.w_layer(0, 1, 0); x.w_padsrc(0, place, 1, 6);          // pad 2: its sample, and a drum synth as a second layer
+  x.w_layer(0, 1, 11, 1, 0.5);                                           // which is to come a second after the hit: block 344
+  const stack = env(1);
+  x.byId = true; x.pad = 1; x.w_set(0, 12, 5, 5);                        // the pad's mode: the sixth, SEQUENCE
+  const seq = env(1), L = lays(1)[0];
+  ok("SEQUENCE sounds a layer as long after the hit as its own value says, and STACK sounds it with the hit", strip(1).p[5] === 5 && Math.abs(L.after - 0.5) < 1e-3 && top(seq, 344, 352) > 0.02 && top(seq, 330, 343) < top(seq, 344, 352) * 0.2 && top(stack, 344, 352) < top(seq, 344, 352) * 0.2,
+    "after " + L.after + "; in SEQUENCE the blocks before its time " + top(seq, 330, 343).toFixed(4) + ", at its time " + top(seq, 344, 352).toFixed(4) + "; in STACK at that time " + top(stack, 344, 352).toFixed(4));
+  x.w_set(0, 12, 5, 0);
+  const left = x.w_padstack(0, 1, 0), A = lays(0), ids = new Set([padDev(0).id, padDev(1).id, ...A.map((d) => d.id), ...lays(1).map((d) => d.id)]);
+  ok("a pad added to another: everything it holds becomes further layers there, as devices of their own, and it stays as it was", x.last.ok && left === 0 && A.length === 2 && lays(1).length === 1 && ids.size === 5 && A[0].path === padDev(1).path && A[1].type === lays(1)[0].type && Math.abs(A[1].after - 0.5) < 1e-3,
+    "left " + left + "; pad 1 has " + A.length + " further layers, pad 2 still " + lays(1).length + "; " + ids.size + " devices of their own");
+  x.w_padstack(0, 1, 20);
+  ok("added to a pad that holds nothing, its first layer is that pad's first", x.last.ok && !!padDev(20) && padDev(20).path === padDev(1).path && lays(20).length === 1, JSON.stringify([padDev(20) && padDev(20).path, lays(20).length]));
+  x.w_padstack(0, 25, 0);
+  ok("a pad that holds nothing adds nothing", !x.last.ok, String(x.last.err));
+  const settle = (blocks) => { for (let b = 0; b < blocks; b++) { x.play(1); x.w_rec_settle(); } };
+  x.w_layer(0, 0, 7, 2, 1);                                              // (pad 1's drum synth layer muted: its noise is never the same twice, and the bake is to be weighed against a hit)
+  const before = rms(env(0, 200));
+  x.w_padbake(0, 0, 0);
+  const began = x.last.ok; settle(900);
+  const after = rms(env(0, 200)), D = padDev(0);
+  ok("a pad baked holds one sound, in a sampler, that sounds as the pad did", began && lays(0).length === 0 && /^page:.* BK$/.test(D.path) && Math.abs(after - before) < before * 0.05 && before > 0.01,
+    "it holds " + D.path + ", " + lays(0).length + " further layers; a hit before " + before.toFixed(4) + ", after " + after.toFixed(4));
+  x.w_play(1); x.w_padbake(0, 2, 1);
+  const refused = !x.last.ok, why = String(x.last.err);
+  x.w_play(0); x.play(600);
+  x.w_padbake(0, 2, 1);
+  const began2 = x.last.ok; settle(1400);
+  const D2 = padDev(2), S2 = strip(2);
+  ok("BAKE + FX is refused while the transport runs; stopped, the pad holds what the master heard and goes past the track's effects", refused && began2 && /^page:.* BK$/.test(D2.path) && S2.p[1] >= 4 && !(S2.p[2] > 0) && !(S2.p[3] > 0),
+    "while playing: " + why + "; then it holds " + D2.path + ", entering at " + S2.p[1]);
+  x.w_padbake(0, 25, 0);
+  ok("a pad that holds nothing is not baked", !x.last.ok, String(x.last.err));
+}
 console.log(failed ? failed + " FAILED" : "all passed");
 process.exit(failed ? 1 : 0);

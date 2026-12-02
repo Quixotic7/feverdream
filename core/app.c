@@ -728,7 +728,7 @@ int fd_ui_step(uint32_t now_ms)
         st_setting_speech_keep(mode);                   /* (a host with no data folder keeps nothing, and is not asked again each step) */
         g_speech_kept = mode;
     }
-    if (!g_save_else && fd_rec_waiting()) {             /* with no server beside it (the simulator), a recording that has ended is put away here */
+    if (!g_save_else && (fd_rec_waiting() || fd_bake_waiting())) {             /* with no server beside it (the simulator), a recording that has ended is put away here */
         pthread_mutex_lock(&g_mu);
         fd_rec_settle();
         pthread_mutex_unlock(&g_mu);

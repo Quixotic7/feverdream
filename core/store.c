@@ -142,6 +142,8 @@ static void write_dev(FILE *f, const fd_inst *in, const char *path, int preset, 
             fprintf(f, ",\"pad\":%d", m_slot_pad(k, in->at));
         if (l[LA_LEVEL] != FD_LAY_UNITY || l[LA_LO] != 0 || l[LA_HI] != 1 || l[LA_CHANCE] != 1 || l[LA_MUTE] != 0 || l[LA_SOLO] != 0)
             fprintf(f, ",\"lay\":[%.4f,%.4f,%.4f,%.4f,%d,%d]", (double)l[LA_LEVEL], (double)l[LA_LO], (double)l[LA_HI], (double)l[LA_CHANCE], l[LA_MUTE] > 0.5f, l[LA_SOLO] > 0.5f);
+        if (l[LA_AFTER] > 0)                            /* (a value of its own in the file: an older build reads the six and passes this over) */
+            fprintf(f, ",\"after\":%.4f", (double)l[LA_AFTER]);
     }
     if (in->p && d->npar) {
         fprintf(f, ",\"p\":{");
@@ -721,7 +723,7 @@ static void read_devices(fd_project *p, int t, const jn *list)
             k->off = (uint8_t)(on ? k->off & ~OFF_SOUND : k->off | OFF_SOUND);
         } else if (((!strcmp(role, "pad") && at >= 0 && at < FD_NPAD) || (!strcmp(role, "layer") && at >= FD_NPAD && at < FD_NSLOT)) && ty->category == CAT_PAD && k->type == TY_KIT) {
             fd_slot *s = &k->slot[at];
-            double lv[LA_NP];
+            double lv[6], after;
             if (at >= FD_NPAD) {                        /* a pad's further layer (docs/M0-AUDIT.md 82): the next of that pad's, in the file's order. One with no pad to go to, or no room there, is left out */
                 const int pad = (int)jnum(d, "pad", -1), n = pad >= 0 && pad < FD_NPAD ? m_lay_n(k, pad) : FD_NLAY;
                 if (n >= FD_NLAY || m_slot_pad(k, at) >= 0)
@@ -732,9 +734,11 @@ static void read_devices(fd_project *p, int t, const jn *list)
             s->src = (uint8_t)(ty->type == DT_DRUM ? SRC_DRUM : SRC_SAMPLE), s->id = id;
             jstr(d, "path", s->path, sizeof s->path);
             read_values(d, ty, s->src == SRC_DRUM ? s->d : s->p, s->src == SRC_DRUM ? DR_NP : SM_NP);
-            if (jarr(jget(d, "lay"), lv, LA_NP) == LA_NP) {
+            after = jnum(d, "after", 0);
+            s->lay[LA_AFTER] = (float)(after < 0 || !(after == after) ? 0 : after > 1 ? 1 : after);
+            if (jarr(jget(d, "lay"), lv, 6) == 6) {
                 int j;
-                for (j = 0; j < LA_NP; j++)
+                for (j = 0; j < 6; j++)
                     s->lay[j] = (float)(lv[j] < 0 || !(lv[j] == lv[j]) ? 0 : lv[j] > 1 ? 1 : lv[j]);
             }
         } else if (!strcmp(role, "strip") && ty->type == DT_PADSTRIP && k->type == TY_KIT && at >= 0 && at < FD_NPAD) {

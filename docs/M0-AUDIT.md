@@ -5384,3 +5384,75 @@ second row, the preview player.
 **Not checked.** Nothing here is installed on the Move, so the previews have not been heard from it, nor the
 pitch rows or the press timing felt on its pads. Nothing was listened to. Hold-to-pick with a real mouse held
 still (the test used Shift). A drop from the browser onto a lower empty row (a click was used).
+
+## 84. MULT, a pad dropped onto a pad, SEQUENCE, and Bake (2 December 2026)
+
+Four things the owner asked for after section 83, in their words.
+
+**"If a pad has more than 1 layer, pad text should show MULT"** In the page a pad's tile reads MULT when it
+holds more than one layer, as a Drum Rack's pad reads Multi. The layers' box, the lanes and the pad's tip keep
+the name of what it holds. Mine: that it is the tile's name that changes, and nothing on the Move's screen.
+
+**"while holding command or control ... drop the pad on to another pad ... add the pad you're dragging to the
+target pad as a new layer, or bring in the additional layers if dragging and dropping a multi pad"**
+
+- `FC_PAD_STACK` (88): pad b gets a copy of every layer of pad a that holds something, in order, each a device
+  of its own with its values, level, sound and what follows its sources. A pad b that holds nothing takes the
+  first as its first. The result says how many found no room (eight a pad, thirty-two further places a kit).
+- The page: a pad carried and let go over another with Cmd or Ctrl held. The tag at the pointer reads
+  "+ LAYER". The layers' box opens.
+- Mine: the carried pad stays as it was (a copy, not a move); the target keeps its own mode and routing; a
+  layer's wait (below) comes along, the source pad's mode does not.
+
+**"another layer mode for Sequence in which each layer gets played but each can be offset in time"**
+
+- `PM_SEQ`, the sixth mode, SEQUENCE. A layer has one more value, `LA_AFTER` (`FC_LAYER` b = 11): 0 with the
+  hit, 1 two seconds after. In SEQUENCE every layer sounds, each after its own wait; the other modes pass the
+  value over. In the file it is a value of its own beside the layer's six (`"after"`), so an older build reads
+  the project and loses only this.
+- The waiting layers are a short queue in `core/dsp.c` (48 at once). One sounds at the block its time falls in
+  (64 frames, a millisecond and a half). A pad muted, choked by its group, or its track let go takes its
+  waiting layers with it. A step's locks and the pitch of a pad played off its pitch hold for the late layers.
+- The page: the mode's list has SEQUENCE; a layer's bar is then its wait, dragged across (10 ms a dot),
+  double-click for none, the milliseconds written in the bar.
+- The Move: SEQUENCE is the last choice of the MODE knob and is said. A layer's wait cannot be set there; nor
+  can a layer's level, range or chance, which were already the page's alone.
+- Mine: milliseconds and not steps of the tempo; two seconds at the most; a wait under a block is none.
+
+**"right click on a pad and run a Bake function ... Bake, just bakes the pad, and Bake + FX, bakes the sample
+running through full master FX"**
+
+- `FC_PAD_BAKE` (89). The engine strikes the pad once, as hard as can be, and writes down what sounds until it
+  has been silent four tenths of a second with no layer still to come, fifteen seconds at the most. b = 0: the
+  pad's own voices as they leave for the effects, summed to one channel. b = 1: the mix before the master's
+  level, so the track's effects, the returns and the master's effects are in it.
+- The host then puts it away (b = 2, the settle, given the way a recording's is: `fd_rec_settle`, and the
+  server's thread on the Move): a copy just its size, its end let down over 256 frames, stored with the
+  project as a recording is. The pad's further layers go; the pad holds a new sampler with that sound, named
+  for what it held and "BK". Its routing, choke and mute stay.
+- A new sampler plays a sound at 0.8 x 0.8 x 0.9 of what it holds, so the sound is written that much hotter:
+  a hit on the baked pad is as loud as a hit on the pad was (checked: 0.1313 against 0.1314).
+- After BAKE + FX the pad enters past the track's effects and sends nothing to the returns. The master's
+  effects and the track's fader still act on it again; nothing can take those off one pad.
+- BAKE + FX is refused while the transport runs (everything that sounds is written down) and on a track that
+  is not heard. A pad that holds nothing is refused. A sound that lasts as long as it is held is held a second.
+- The page: right-click a pad, BAKE or BAKE + FX. It is heard as it is baked, takes as long as the sound, and
+  says when it is done. With the engine in the page the page fetches the sound to keep it.
+- Not undone: like the other pad and layer changes this is no step of undo, and the menu says so.
+- Mine: struck at full strength; one channel (a pad's pan is not in the bake); the name; that the pad's
+  layers are replaced rather than kept beside the new sound.
+
+**Not on the Move.** Baking, stacking a pad onto a pad and a layer's wait have no gesture on the Move yet.
+The owner counts that a fault (section 83, point 3), so it is owed.
+
+**Checked.** `make check`: 519 checks, all pass. New in `web/test.mjs`: SEQUENCE sounds a layer at its time
+and STACK with the hit; a pad stacked onto a pad, onto an empty pad, and an empty one refused; a pad baked
+sounds as it did; BAKE + FX refused while playing and, stopped, leaving the pad past the effects. `cmd-test`
+gives the new commands. In the page, silent, in a tab of my own: a pad dropped on another with Cmd held
+(the events made by hand, since the browser tool's drag carries no keys), MULT on the tile, SEQUENCE chosen
+and a wait dragged, the right-click list, a pad baked and renamed.
+
+**Not checked.** Nothing was listened to. Nothing of this is installed on the Move. Ctrl on a real keyboard,
+and Cmd held on a real drag. A bake on the Move's engine from the page (the settle through the server's
+thread is written and compiled, not run). A project with a baked pad saved, closed and opened again in the
+browser.

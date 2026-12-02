@@ -102,6 +102,7 @@ void fd_touch_all(void);
 /* A recording (rec.c) waits to be put away: the host gives AUDIO_REC's settle from a thread that may take the time.
  * fd_rec_settle does it where one thread does everything, and says whether there was one */
 int fd_rec_waiting(void);
+int fd_bake_waiting(void);     /* a pad baked waits to be put away the same way (PAD_BAKE, b 2): fd_rec_settle gives that too */
 int fd_rec_settle(void);
 int fd_cmd_busy(void);
 

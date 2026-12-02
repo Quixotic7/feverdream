@@ -391,6 +391,7 @@ static uint32_t locks_of(const fd_clip *c, int step, uint32_t id, float *lv)
  * its place, so pads share the track's effects without one more effect being made, and no pad is heard twice.
  * A pad's own sends leave here too: after the pad's level and pan, and scaled by the track's fader, before any effect. */
 static float KB[FD_NINS + 1][2][MAXN], g_one[2][MAXN], g_padgain[FD_NT];
+static void d_bake_pad(int t, int pad, const float *l, const float *r, int n);
 void d_pad_out(int t, int slot, const float *l, const float *r, int n)
 {
     /* a layer goes the way its pad goes (docs/M0-AUDIT.md 82), at the layer's own level, which is taken here so that
@@ -407,6 +408,7 @@ void d_pad_out(int t, int slot, const float *l, const float *r, int n)
             lay[0][i] = l[i] * g, lay[1][i] = r[i] * g;
         l = lay[0], r = lay[1];
     }
+    d_bake_pad(t, pad, l, r, n);
     if (fx >= 0.999f || at == FD_NINS)                  /* all of it in where it enters (or it enters nowhere: dry) */
         for (i = 0; i < n; i++)
             KB[at][0][i] += l[i], KB[at][1][i] += r[i];
@@ -1026,6 +1028,30 @@ static float strip_now(int t, const fd_slot *ps, int id, const fd_clip *c, int s
         v += add[id];
     return v < 0 ? 0 : v > 1 ? 1 : v;
 }
+/* SEQUENCE: the layers of a hit that are still to come. Each waits its frames out and then sounds as the hit would
+ * have sounded it, at the block its time falls in. A pad silenced, or the track let go, takes its waiting ones along */
+#define NSQ 48
+static struct { int left; const fd_clip *c; int16_t step; int8_t t, semis; uint8_t slot, pitch, vel; } SQ[NSQ];
+static int nsq;
+static void sq_drop(int t, int how)                     /* how: -1 all of the track's; -2 those of pads not heard; else those of the other pads of that choke group but pad (how / 64 - 1) */
+{
+    int i;
+    for (i = 0; i < nsq; i++) {
+        const int pad = m_slot_pad(&P.t[SQ[i].t], SQ[i].slot);
+        if (SQ[i].t != t)
+            continue;
+        if (how == -1 || pad < 0 || (how == -2 && !m_pad_heard(&P.t[t], pad))
+            || (how >= 0 && pad != how / 64 - 1 && (int)(P.t[t].slot[pad].strip[PS_CHOKE] + 0.5f) == how % 64))
+            SQ[i--] = SQ[--nsq];
+    }
+}
+static int sq_waits(int t, int pad)
+{
+    int i, n = 0;
+    for (i = 0; i < nsq; i++)
+        n += SQ[i].t == t && m_slot_pad(&P.t[t], SQ[i].slot) == pad;
+    return n;
+}
 static void lay_one(int t, int slot, int pitch, int vel, float share, const fd_clip *c, int step)
 {
     const fd_track *tr = &P.t[t];
@@ -1044,7 +1070,7 @@ static void kit_on(int t, int pad, int pitch, int vel, const fd_clip *c, int ste
     float sh[FD_NLAY] = { 0 };
     g_hits[t][pad]++, g_lvel[t][pad] = (uint8_t)vel;
     if (group)                                          /* its choke group's other pads fall silent */
-        smp_choke(t, group, pad), e_choke(t, group, pad);
+        smp_choke(t, group, pad), e_choke(t, group, pad), sq_drop(t, (pad + 1) * 64 + (group & 63));
     nl = lay_live(tr, pad, live);
     for (i = 0; i < n; i++)
         solo |= tr->slot[m_lay_slot(tr, pad, i)].lay[LA_SOLO] > 0.5f;
@@ -1104,8 +1130,82 @@ static void kit_on(int t, int pad, int pitch, int vel, const fd_clip *c, int ste
         for (i = 0; i < nl; i++)
             sh[live[i]] = 1;
     for (i = 0; i < n; i++)
-        if (sh[i] > 0.0005f)
-            lay_one(t, m_lay_slot(tr, pad, i), pitch, vel, sh[i], c, step);
+        if (sh[i] > 0.0005f) {
+            const int s = m_lay_slot(tr, pad, i);
+            const int wait = mode == PM_SEQ && only < 0 && !solo ? (int)(tr->slot[s].lay[LA_AFTER] * FD_LAY_AFTER_S * FD_SR) : 0;
+            if (wait >= MAXN && nsq < NSQ) {            /* SEQUENCE: it comes after (a wait shorter than a block is none) */
+                SQ[nsq].left = wait, SQ[nsq].c = c, SQ[nsq].step = (int16_t)step, SQ[nsq].t = (int8_t)t, SQ[nsq].semis = (int8_t)fd_kit_semis;
+                SQ[nsq].slot = (uint8_t)s, SQ[nsq].pitch = (uint8_t)pitch, SQ[nsq].vel = (uint8_t)vel, nsq++;
+            } else
+                lay_one(t, s, pitch, vel, sh[i], c, step);
+        }
+}
+/* before a stretch of n frames is made: the waiting layers whose time falls in it sound */
+static void sq_run(int n)
+{
+    int i;
+    for (i = 0; i < nsq; i++)
+        if ((SQ[i].left -= n) <= 0) {
+            const int t = SQ[i].t, slot = SQ[i].slot, pad = m_slot_pad(&P.t[t], slot);
+            const float was = fd_kit_semis;
+            if (P.t[t].type == TY_KIT && pad >= 0 && !m_pad_empty(&P.t[t].slot[slot]) && P.t[t].slot[slot].lay[LA_MUTE] <= 0.5f) {
+                fd_kit_semis = (float)SQ[i].semis;
+                lay_one(t, slot, SQ[i].pitch, SQ[i].vel, 1, SQ[i].c, SQ[i].step);
+                fd_kit_semis = was;
+            }
+            SQ[i--] = SQ[--nsq];
+        }
+}
+/* ------------------------------------------------------------------ a pad baked (core.h) */
+static struct { float *buf; int cap, n, last, quiet, state, t, pad, mode, off; } BK;
+int d_bake_start(int t, int pad, int mode, float *buf, int cap)
+{
+    if (BK.state || !buf || cap < FD_SR || P.t[t &= FD_NT - 1].type != TY_KIT)
+        return 0;
+    memset(&BK, 0, sizeof BK);
+    BK.buf = buf, BK.cap = cap, BK.t = t, BK.pad = pad &= FD_NPAD - 1, BK.mode = mode != 0, BK.state = 1;
+    kit_on(t, pad, 36 + pad, 127, 0, 0, -1);
+    return 1;
+}
+int d_bake(int *t, int *pad, int *mode, const float **buf, int *frames)
+{
+    if (t) *t = BK.t;
+    if (pad) *pad = BK.pad;
+    if (mode) *mode = BK.mode;
+    if (buf) *buf = BK.buf;
+    if (frames) *frames = BK.last ? (BK.last + FD_SR / 20 > BK.n ? BK.n : BK.last + FD_SR / 20) : 0;
+    return BK.state;
+}
+float *d_bake_take(void)
+{
+    float *b = BK.buf;
+    memset(&BK, 0, sizeof BK);
+    return b;
+}
+/* after the mix of a stretch is made: what the baker is to keep of it is kept, and it ends once the pad has been
+ * silent four tenths of a second with no layer still to come, or its memory is full */
+static void bake_tap(const float *l, const float *r, int n)
+{
+    const int m = BK.n + n > BK.cap ? BK.cap - BK.n : n;
+    float pk = 0;
+    int i;
+    for (i = 0; i < m; i++) {
+        float x;
+        if (BK.mode)
+            BK.buf[BK.n + i] = (l[i] + r[i]) * 0.5f;
+        x = BK.buf[BK.n + i];
+        if ((x < 0 ? -x : x) > pk)
+            pk = x < 0 ? -x : x;
+    }
+    BK.n += m > 0 ? m : 0;
+    if (BK.n >= FD_SR && !BK.off)                       /* a sound that lasts as long as it is held is held a second */
+        BK.off = 1, d_note_off(BK.t, 36 + BK.pad);
+    if (pk > 0.0001f || sq_waits(BK.t, BK.pad))
+        BK.quiet = 0, BK.last = pk > 0.0001f ? BK.n : BK.last;
+    else
+        BK.quiet += n;
+    if (BK.n >= BK.cap || BK.quiet > FD_SR * 2 / 5)
+        BK.state = 2;
 }
 float fd_kit_semis;
 void d_pad_pitched(int t, int pad, int semis, int vel)
@@ -1174,6 +1274,7 @@ void d_all_off(int t)
     if (PLT[t].st)                                      /* whatever instrument holds state for the track, even one about to give way */
         PLT[t].cls->all_off(PLT[t].st);
     lp_down(&LP[t]);
+    sq_drop(t, -1);
     x_lock_clear(t);                                    /* nothing a step locked on its effects outlives the notes */
     for (k = 0; k < NMV; k++)
         if (SMP[t].v[k].on)
@@ -1189,6 +1290,17 @@ void d_pad_hush(int t)
         if (SMP[t].v[k].on && m_slot_pad(&P.t[t], SMP[t].v[k].slot) >= 0 && !m_pad_heard(&P.t[t], m_slot_pad(&P.t[t], SMP[t].v[k].slot)))
             SMP[t].v[k].gate = 0, SMP[t].v[k].stage = 2, SMP[t].v[k].mode = 0;     /* gone in a few milliseconds, without a click */
     e_hush(t);
+    sq_drop(t, -2);
+}
+
+/* the baker's own tap of its pad: each of the pad's voices as it leaves for the effects, both sides as one */
+static void d_bake_pad(int t, int pad, const float *l, const float *r, int n)
+{
+    int i;
+    if (BK.state != 1 || BK.mode || t != BK.t || pad != BK.pad)
+        return;
+    for (i = 0; i < n && BK.n + i < BK.cap; i++)
+        BK.buf[BK.n + i] += (l[i] + r[i]) * 0.5f;
 }
 
 /* a step that holds locks and no note: the sounding voices take the values, where the instrument can */
@@ -1308,6 +1420,7 @@ void d_render(float *l, float *r, int n)
     memset(l, 0, sizeof(float) * (size_t)n);
     memset(r, 0, sizeof(float) * (size_t)n);
     g_voices = 0;
+    sq_run(n);
     x_begin(n);
     for (oi = 0; oi < FD_NT; oi++) {
         const fd_track *k = &P.t[t = g_order[oi]];
@@ -1380,6 +1493,8 @@ void d_render(float *l, float *r, int n)
     }
     x_mix(l, r, n);
     rc_tap(l, r, n);
+    if (BK.state == 1)
+        bake_tap(l, r, n);
     if (g_pvd && g_pvpos < g_pvn)                       /* a sound being heard before it is chosen: into the master, after the recorder's tap, so it is never recorded */
         for (i = 0; i < n && g_pvpos < g_pvn; i++, g_pvpos++) {
             const int left = g_pvn - g_pvpos;

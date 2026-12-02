@@ -2709,7 +2709,7 @@ void c_pad_say(int t, int pad, char *out, int cap)       /* a pad and its layers
 {
     const fd_track *k = &P.t[t];
     const int n = m_lay_n(k, pad &= FD_NPAD - 1), mode = (int)(k->slot[pad].strip[PS_MODE] + 0.5f) % PM_N;
-    static const char *const MODE[PM_N] = { "stack", "velocity", "cycle", "random", "morph" };
+    static const char *const MODE[PM_N] = { "stack", "velocity", "cycle", "random", "morph", "sequence" };
     if (n < 2 && m_pad_empty(&k->slot[pad])) snprintf(out, (size_t)cap, "Pad %d, empty", pad + 1);
     else if (n < 2) snprintf(out, (size_t)cap, "%s", c_pad_name(t, pad));
     else snprintf(out, (size_t)cap, "%s. %d layers, %s", c_pad_name(t, pad), n, MODE[mode]);

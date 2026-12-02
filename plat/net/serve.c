@@ -181,11 +181,13 @@ static void rec_settle(void)
         fd_cmd_finish(&j.prep);
         out = 0;
     }
-    if (!fd_rec_waiting())
+    if (!fd_rec_waiting() && !fd_bake_waiting())
         return;
     memset(&j, 0, sizeof j);
     j.kind = XJ_CMD;
     j.cmd.op = FC_AUDIO_REC, j.cmd.flags = FD_CF_CONT, j.cmd.t = j.cmd.c = 0, j.cmd.dv = j.cmd.pad = -1, j.cmd.a = 3;
+    if (fd_bake_waiting())                              /* a pad baked is put away the same way (docs/M0-AUDIT.md 84) */
+        j.cmd.op = FC_PAD_BAKE, j.cmd.c = -1, j.cmd.a = 0, j.cmd.b = 2;
     fd_cmd_prepare(&j.cmd, 0, 0, &j.prep);
     if (!fd_post(&j)) {
         fd_cmd_finish(&j.prep);
