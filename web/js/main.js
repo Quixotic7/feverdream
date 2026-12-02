@@ -177,21 +177,27 @@ function line(x0, y0, x1, y1, c = FG) {
   }
 }
 function tri(x, y, c = FG) { rect(x, y, 1, 5, c); rect(x + 1, y + 1, 1, 3, c); rect(x + 2, y + 2, 2, 1, c); }
-const knobs = new Map();                                // a knob at each of its 55 positions in each colour, drawn once
-function knob(x, y, v, c = INK) {                       // a dark body in a thick ring: the ring fills with colour as far as it is turned, and a pointer shows where
-  const hue = c !== INK ? c : FG !== INK ? FG : PAL[sel.t], q = Math.round(Math.max(0, Math.min(1, v)) * 54), key = hue + (c === INK ? "i" : "h") + q;
+const knobs = new Map();                                // a knob at each of its 55 positions in each colour and size, drawn once
+// A knob of n dots (docs/M0-AUDIT.md 74). At 13 it is a dark body in a thick ring: the ring fills with colour as far
+// as it is turned, and a pointer shows where. At 19 (large) and 27 (big) it is a dark cap with a notch, and its value
+// is a thinner arc standing off the cap.
+function knob(x, y, v, c = INK, n = 13) {
+  const hue = c !== INK ? c : FG !== INK ? FG : PAL[sel.t], q = Math.round(Math.max(0, Math.min(1, v)) * 54), key = hue + (c === INK ? "i" : "h") + q + ":" + n;
   let a = knobs.get(key);
   if (!a) {
-    a = document.createElement("canvas"); a.width = a.height = 13;
-    const k = a.getContext("2d"), put = (px, py, col) => { k.fillStyle = col; k.fillRect(px, py, 1, 1); };
-    for (let py = 0; py < 13; py++) for (let px = 0; px < 13; px++) {
-      const dx = px - 6, dy = py - 6, d = Math.hypot(dx, dy), deg = Math.atan2(dx, -dy) * 180 / Math.PI;      // 0 at the top, clockwise
-      if (d > 6.6) continue;
-      if (d < 4.4) put(px, py, OFF);
-      else if (deg >= -140 && deg <= 140) put(px, py, (deg + 135) / 270 <= q / 54 + 0.02 && q > 0 ? hue : GREY);     // the gap at the bottom is the ends of its turn
+    a = document.createElement("canvas"); a.width = a.height = n;
+    const k = a.getContext("2d"), put = (px, py, col, s = 1) => { k.fillStyle = col; k.fillRect(px, py, s, s); };
+    const r = (n - 1) / 2, big = n >= 25, cap = n >= 19, out = r + 0.6, inn = cap ? r - (big ? 2.5 : 1.5) : r - 1.6, capR = cap ? inn - (big ? 2.2 : 1.6) : 0;
+    for (let py = 0; py < n; py++) for (let px = 0; px < n; px++) {
+      const dx = px - r, dy = py - r, d = Math.hypot(dx, dy), deg = Math.atan2(dx, -dy) * 180 / Math.PI;      // 0 at the top, clockwise
+      const lit = (deg + 135) / 270 <= q / 54 + 0.02 && q > 0 ? hue : GREY, arc = deg >= -140 && deg <= 140;  // the gap at the bottom is the ends of its turn
+      if (d > out) continue;
+      if (cap) { if (d <= capR) put(px, py, d > capR - 1.1 ? GREY : OFF); else if (d >= inn && arc) put(px, py, lit); }
+      else if (d < inn) put(px, py, OFF);
+      else if (arc) put(px, py, lit);
     }
-    const ang = (-135 + 270 * q / 54) * Math.PI / 180;
-    for (let r = 1; r <= 4; r++) put(Math.round(6 + r * Math.sin(ang)), Math.round(6 - r * Math.cos(ang)), c === INK ? INK : hue);
+    const ang = (-135 + 270 * q / 54) * Math.PI / 180, ptr = c === INK ? INK : hue, off = big ? 0.5 : 0;
+    for (let t = cap ? capR * 0.35 : 1; t <= (cap ? capR - 1.3 : 4); t += cap ? 0.5 : 1) put(Math.round(r - off + t * Math.sin(ang)), Math.round(r - off - t * Math.cos(ang)), ptr, big ? 2 : 1);
     knobs.set(key, a);
   }
   g.drawImage(a, x, y);
@@ -2508,14 +2514,16 @@ function moveDevice(from) {
 }
 const setSeq = (t, type) => send("w_seqtype", t, type);
 const GW = 46;                                         // a knob's cell in a plain grid: seven letters and a gap
-function knobCell(dv, p, x, y, label, cw = 38, idle = "") {      // idle: why it does nothing as things stand (it is drawn grey, and can still be turned)
+// A knob's cell (docs/M0-AUDIT.md 74): its label above it, in the quiet ink of a label, then the knob, then its value.
+// n: the knob's size, 13, or 19 (large) or 27 (big). idle: why it does nothing as things stand (it is drawn grey, and can still be turned)
+function knobCell(dv, p, x, y, label, cw = 38, idle = "", n = 13) {
   if (!p) return;
-  const over = turn(dv, p, x, y, cw, 34, label === p.label ? "" : p.label, idle), n = cw >= 52 ? 8 : cw >= GW ? 7 : cw < 36 ? 5 : 6;
-  knob(x + ((cw - 14) >> 1), y, p.v, idle ? GREY : over || (drag && drag.id === dv + ":" + p.id) ? PAL[sel.t] : INK);
-  const l = (label || p.label).slice(0, n), v = (cw < 36 ? p.text.replace(" DB", "").replace(" ", "") : p.text).slice(0, n);
-  text(x + ((cw - tw(l)) >> 1), y + 16, l, idle ? GREY : INK);
-  text(x + ((cw - tw(v)) >> 1), y + 25, v, idle ? GREY : p.lock === 2 ? PAL[sel.t] : INK);
-  if (p.lock === 2) rect(x + ((cw - 14) >> 1) + 16, y, 4, 4, PAL[sel.t]);    // locked on the chosen step
+  const over = turn(dv, p, x, y, cw, n + 21, label === p.label ? "" : p.label, idle), m = cw >= 52 ? 8 : cw >= GW ? 7 : cw < 36 ? 5 : 6, kx = x + ((cw - n) >> 1);
+  const l = (label || p.label).slice(0, m), v = (cw < 36 ? p.text.replace(" DB", "").replace(" ", "") : p.text).slice(0, m);
+  text(x + ((cw - tw(l)) >> 1), y, l, idle ? GREY : over ? INK : DIM);
+  knob(kx, y + 10, p.v, idle ? GREY : over || (drag && drag.id === dv + ":" + p.id) ? PAL[sel.t] : INK, n);
+  text(x + ((cw - tw(v)) >> 1), y + n + 13, v, idle ? GREY : p.lock === 2 ? PAL[sel.t] : INK);
+  if (p.lock === 2) rect(kx + n + 2, y + 10, 4, 4, PAL[sel.t]);    // locked on the chosen step
 }
 function fader(dv, p, x, y, label) {
   if (!p) return;
@@ -2749,7 +2757,7 @@ function waveWin(a, b) {                                // .. set, and the engin
   node && node.port.postMessage({ sel: { ...sel, wa: wz.a, wb: wz.b > wz.a && (wz.a > 0 || wz.b < 1) ? wz.b : 0 } });
 }
 function drawSampler(x, y) {
-  const M = (i) => par.get(i), c = PAL[sel.t], CW = 58, wx = x + CW + 6, w = 362 - CW - 6, h = 54, py = y + 12, wv = S.wave, ax = wx + OX, LC = ACC.clip;
+  const M = (i) => par.get(i), c = PAL[sel.t], CW = 58, wx = x + CW + 6, w = 362 - CW - 6, h = 44, py = y + 12, wv = S.wave, ax = wx + OX, LC = ACC.clip;
   if (!M(18)) return;
   const key = sel.t + ":" + (tr(sel.t).type === 2 ? curPad() : 0);
   if (wz.key !== key) { wz.key = key; waveWin(0, 1); }  // another sound: the whole of it
@@ -2764,7 +2772,7 @@ function drawSampler(x, y) {
     click: () => setPar(2, M(12), loopOn ? 0 : 1) }, classic ? LC : GREY);
   if (M(19)) { const snap = val(M(19)) === 1; button(x, y + 76, CW, 13, "SNAP", snap, { tip: snap ? "Snap is on: the start, the end and the loop's ends are each played from the nearest place where the sound comes up through nothing, so none of them clicks. Click to switch it off"
     : "Snap: play the start, the end and the loop's ends from the nearest place where the sound crosses nothing (within 23 milliseconds), so that none of them clicks. Click to switch it on", click: () => setPar(2, M(19), snap ? 0 : 1) }, c); }
-  section(wx, y, w, "SAMPLE", ACC.dev, 72);
+  section(wx, y, w, "SAMPLE", ACC.dev, 78);
   const zw = wz.b - wz.a, X = (v) => Math.round((v - wz.a) / zw * (w - 1)), near = (v) => v >= wz.a - 1e-6 && v <= wz.b + 1e-6;
   const st = M(0).v, en = Math.max(st, M(1).v), ls = st + M(13).v * (en - st), le = st + M(14).v * (en - st);
   for (let i = 0; i < w; i++) {
@@ -2805,14 +2813,24 @@ function drawSampler(x, y) {
     grab1(ls, py - 2, 14, "Loop start " + M(13).text + ", a place between the start and the end" + lockTip(M(13)), () => st + M(13).v * (en - st), (v) => setPar(2, M(13), Math.min((v - st) / (en - st), M(14).v - 0.005)));
     grab1(le, py - 2, 14, "Loop end " + M(14).text + ", a place between the start and the end" + lockTip(M(14)), () => st + M(14).v * (en - st), (v) => setPar(2, M(14), Math.max((v - st) / (en - st), M(13).v + 0.005)));
   }
-  text(wx, y + 77, "FILTER", filt ? INK : DIM);
-  choice(wx + 40, y + 75, 124, 2, M(15), ["OFF", "LOW", "HIGH", "BAND"]);
+  // .. and each as a number under the picture, in its marker's colour: dragged up and down (docs/M0-AUDIT.md 74)
+  const num = (i, p, label, col, tip, put) => {
+    const fx = wx + i * 76, over = hit(fx, y + 61, 70, 17, { tip: tip + lockTip(p).replace("Drag it", "Drag up or down"), cursor: "ns-resize", start: () => p.v, drag: (d, v0) => put(v0 - d.dy / 300) });
+    text(fx, y + 61, label, over ? INK : DIM); text(fx, y + 70, p.text, p.lock === 2 ? INK : col);
+    if (over) rect(fx, y + 78, tw(p.text), 1, INK);
+  };
+  num(0, M(0), "START", c, "Start " + M(0).text + ": where in the sound it begins", (v) => setPar(2, M(0), Math.min(v, M(1).v - 0.002)));
+  num(1, M(1), "END", c, "End " + M(1).text + ": where in the sound it stops", (v) => setPar(2, M(1), Math.max(v, M(0).v + 0.002)));
+  num(2, M(13), "LOOP START", loop ? LC : GREY, "Loop start " + M(13).text + ", a place between the start and the end" + (loop ? "" : ". The loop is off"), (v) => setPar(2, M(13), Math.min(v, M(14).v - 0.005)));
+  num(3, M(14), "LOOP END", loop ? LC : GREY, "Loop end " + M(14).text + ", a place between the start and the end" + (loop ? "" : ". The loop is off"), (v) => setPar(2, M(14), Math.max(v, M(13).v + 0.005)));
+  text(wx, y + 85, "FILTER", filt ? INK : DIM);
+  choice(wx + 40, y + 83, 124, 2, M(15), ["OFF", "LOW", "HIGH", "BAND"]);
   // the knobs: the tuning, then the mode's own, then the filter's (grey while there is none), then where and how loud
   const noF = filt ? "" : "the filter is off";
-  knobCell(2, M(2), x, y + 92, "TUNE");
-  if (classic) [[3, "ATTACK"], [4, "DECAY"], [10, "SUS"], [11, "REL"]].forEach(([id, l], i) => knobCell(2, M(id), x + 40 + i * 40, y + 92, l));
-  else [[17, "FADE IN"], [18, "FADE OUT"]].forEach(([id, l], i) => knobCell(2, M(id), x + 42 + i * 54, y + 92, l, 52));
-  [[5, "CUTOFF", noF], [16, "RES", noF], [6, "PAN", ""], [7, "LEVEL", ""]].forEach(([id, l, idle], i) => knobCell(2, M(id), x + 200 + i * 40, y + 92, l, 38, idle));
+  knobCell(2, M(2), x, y + 98, "TUNE");
+  if (classic) [[3, "ATTACK"], [4, "DECAY"], [10, "SUS"], [11, "REL"]].forEach(([id, l], i) => knobCell(2, M(id), x + 40 + i * 40, y + 98, l));
+  else [[17, "FADE IN"], [18, "FADE OUT"]].forEach(([id, l], i) => knobCell(2, M(id), x + 42 + i * 54, y + 98, l, 52));
+  [[5, "CUTOFF", noF], [16, "RES", noF], [6, "PAN", ""], [7, "LEVEL", ""]].forEach(([id, l, idle], i) => knobCell(2, M(id), x + 200 + i * 40, y + 98, l, 38, idle));
 }
 
 // ---- a device with no picture of its own yet
@@ -2877,7 +2895,7 @@ function drawDrive(x, y, dv, m) {                     // what comes out for what
   plot(x, y, 60, 60, (u) => f(u * 2 - 1));
   rect(x + 29 + Math.round(a * 29), y + 29 - Math.round(f(a) * 29), 3, 3, c);
   pad2(x, y, 60, 60, dv, P(1), P(0), "Drive " + P(0).text + ". Drag up and down for drive, across for tone " + P(1).text);
-  knobCell(dv, P(2), x + 66, y + 12, "MIX");
+  knobCell(dv, P(2), x + 66, y + 6, "MIX", 38, "", 27);
   [[0, "DRIVE"], [1, "TONE"], [3, "LEVEL"]].forEach(([id, l], i) => knobCell(dv, P(id), x + i * 34, y + 72, l, 34));
 }
 function drawCrush(x, y, dv, m) {                     // a sine as the effect leaves it: fewer bits, fewer samples
@@ -2894,7 +2912,7 @@ function drawFilterIns(x, y, dv, m) {
   if (!P(2)) return;
   filterPic(x, y, 114, 60, dv, P(0), P(1), val(P(2)), -1);
   choice(x, y + 68, 114, dv, P(2), ["LOW", "BAND", "HIGH"]);
-  knobCell(dv, P(0), x + 19, y + 86, "FREQ"); knobCell(dv, P(1), x + 57, y + 86, "RES");
+  knobCell(dv, P(0), x + 13, y + 86, "FREQ", 44, "", 19); knobCell(dv, P(1), x + 57, y + 86, "RES", 44, "", 19);
 }
 
 function drawComp(x, y, dv, m) {                      // what comes out for what goes in, bent over at the threshold; the dot is the track now, the meter how much is held back
@@ -3100,9 +3118,9 @@ let SEQ = ["STEP", "LANES", "TUMBLE"];
 const dropNote = (t, pitch) => send("w_tumble", t, sel.c, 0, pitch, 0);       // a note into the chosen clip's polygon
 function tknob(x, y, label, v, shown, set) {            // a knob the page keeps: the tumble sequencer's
   const over = hit(x, y, 38, 34, { tip: label + " " + shown + ". Drag up or down", start: () => v, drag: (d, v0) => set(Math.max(0, Math.min(1, v0 - d.dy / 110))) });
-  knob(x + 12, y, v, over ? PAL[sel.t] : INK);
-  text(x + ((38 - tw(label)) >> 1), y + 16, label);
-  text(x + ((38 - tw(shown)) >> 1), y + 25, shown);
+  text(x + ((38 - tw(label)) >> 1), y, label, over ? INK : DIM);
+  knob(x + 12, y + 10, v, over ? PAL[sel.t] : INK);
+  text(x + ((38 - tw(shown)) >> 1), y + 26, shown);
 }
 // TUMBLE's editor: the polygon, the notes in it, and its shape. The notes are the chosen clip's; while that clip
 // plays they are drawn where the engine has them (S.tum), and at rest where they will be dropped from.
@@ -3360,7 +3378,7 @@ function drawBar() {
         help: "A kit's pads, in two banks of sixteen; the tiles at the left show each bank and which of its pads hold a sound. Press a pad to hear it and choose it: what it holds is shown beside the rack. Drag a pad onto another to move it there (the two change places if that one holds a sound); hold it over the other bank's tile to reach that bank. Hold Alt while dragging to copy it. Delete empties the chosen pad. A sound dragged from the browser onto a pad lands on that pad" }) - 5);
       const pp = hollow ? { w: 178, draw: (bx, by) => drawHollow(bx, by, t, pad) } : panelOf(devAt(t, 2), par);
       add("sound", 0, device(x, y, pp.w, h, "sound", title, (bx, by) => pp.draw(bx, by, 2, par), { tools, power: isKit ? null : power(1, 2), glue: isKit ? (hollow ? 1 : 3) : 0, help: hollow ? "An empty pad. Drop a sound on it from the browser, carry another pad to it, press LOAD for a sound file, or put a drum synth on it"
-        : pp.draw === PANELS.sampler.draw ? "A sampler. The picture is its sound: the lit part plays, from its start to its end, and each end is dragged where it stands. Drag the picture up to look closer, down to draw back, sideways to move along; double-click for the whole. 1-SHOT plays the sound out, with a fade in and a fade out; CLASSIC sounds while the note is held, with an envelope, and can LOOP between two places of its own. SNAP plays each of those places from the nearest point where the sound crosses nothing. The filter is off until a kind is chosen, and its knobs are grey till then. Choose a step for locks, and the start, the end, the loop's ends and the fades can each be locked on it" : "",
+        : pp.draw === PANELS.sampler.draw ? "A sampler. The picture is its sound: the lit part plays, from its start to its end, and each end is dragged where it stands, or its number under the picture is dragged up and down. Drag the picture up to look closer, down to draw back, sideways to move along; double-click for the whole. 1-SHOT plays the sound out, with a fade in and a fade out; CLASSIC sounds while the note is held, with an envelope, and can LOOP between two places of its own. SNAP plays each of those places from the nearest point where the sound crosses nothing. The filter is off until a kind is chosen, and its knobs are grey till then. Choose a step for locks, and the start, the end, the loop's ends and the fades can each be locked on it" : "",
         swap: !isKit ? null : () => [{ label: "DRUM SAMPLER", on: !drum, tip: "A sample on this pad", pick: () => send("w_padsrc", t, pad, 0, pad % 8) },
           { label: "DRUM SYNTH", on: drum, tip: "A drum synth on this pad: its pitch is its own, whatever the pad", pick: () => send("w_padsrc", t, pad, 1, pad % 8) }] }));
       if (isKit && !hollow) {                         // the pad's own routing, whatever it holds

@@ -4664,3 +4664,50 @@ markers on zero crossings".
 
 - On the Move's panel, any of it. By ear, that snap takes a click away.
 - The page's SNAP by ear, and its help text beyond reading it.
+
+## 74. The page's knobs: the label above; a sample's points as numbers; large and big knobs (1 December 2026)
+
+The owner, with two pictures of Live's Drum Sampler: "We should have the label up top above the knob. Also I like
+how in Ableton's drum sampler things like start position are not shown as knobs." Four mockups were drawn in the
+page's own dots, live to drag (the artifact "Feverdream Knob Mockups"). Chosen from them: "I like B for knobs then
+from A I like how start and end are done", and for the two larger sizes asked for, "Cap and arc".
+
+**What it is now** (`web/js/main.js`; the Move's screen is not touched)
+
+- **Every knob in the page has its label above it**, in the labels' ink, then the knob, then its value. A cell is
+  the height it was, so no device moved. The label goes white under the pointer.
+- **The sampler's start, end, loop start and loop end are each a number under the picture**, in its marker's
+  colour, dragged up and down; the loop's are grey while there is no loop. The markers on the picture are still
+  dragged where they stand. A number sets the same value with the same limits, and locks on a chosen step as the
+  marker does. The picture gave ten dots of its height to them; the device is as tall as the drum synth's.
+- **A knob has three sizes**: 13 dots, the ring it was; 19, large; 27, big. The two larger are a dark cap with a
+  notch, and the value as a thinner arc standing off the cap.
+
+**Tradeoffs, and what was chosen here and not by the owner**
+
+- **Where the larger knobs are used.** The owner chose their look, not their places. Two places were given them
+  here, where a panel had the room and one value is plainly the played one: the filter effect's frequency and
+  resonance are large, and the drive's mix is big. Every other knob is 13 dots. Said to the owner.
+- The 13-dot knob stays a ring, as chosen (B); at that size a cap and its arc are three dots of difference.
+- A number is dragged up and down only, as Live's are; a marker is dragged sideways.
+- A label is the labels' grey, as in the mockup chosen; before, a knob's label and value were the same ink.
+
+**Not done, and still open**
+
+- **The font.** Five were drawn for the owner (today's, the same with each letter as wide as it is, Silkscreen,
+  Tiny5, Bitcount Single; in capitals or mixed case). None is chosen; the page's face is as it was.
+- **The device randomizer**, drawn as a live mockup and not built: a strip at a device's right with random sources;
+  MAP, then a drag on a value makes a mapping and sets how far, one way by default; a click switches it; Escape
+  ends it. What the mockup assumed (four sources, one roll a note, one source a value) is not yet confirmed.
+
+**Checked**
+
+- In the page, in a tab of its own with no sound: the sampler with its four numbers, the start's number dragged
+  (0 % to 9 %, its marker moving with it); the sub synth, the FM synth, the mix, a chorus, a kit pad's routing, each
+  with labels above and nothing overlapping; the filter effect with two large knobs and the drive with a big one.
+- `node --check web/js/main.js`. `make check`: 438, none failing (none of them draws the page).
+
+**Not checked**
+
+- Every device's panel: the drum synth, the pluck, the audio track's loop, the returns, the master and TUMBLE's
+  own knobs were not opened. A number locked on a step. Safari and Firefox.
