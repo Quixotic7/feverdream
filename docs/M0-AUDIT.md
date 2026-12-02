@@ -4837,3 +4837,81 @@ wherever anything was drawn. So this is a change to the page alone; nothing in `
   saved; the phone's layout with such names. A project with such names saved and opened again in the page, and on
   the Move: by the code the bytes go through and the Move draws capitals, but neither was run. What the Move's
   screen reader says for a name in small letters.
+
+## 77. A knob turned under a sounding note is heard; a kit's pads muted and soloed (1 December 2026)
+
+Asked for: "while playing notes in the kit if I adjusted a parameter like cuttoff, or the loop starts/ends they
+don't take effect until I retrigger the sample", and "We should be able to mute/solo pads."
+
+**A value turned while its note sounds**
+
+- The fault: a sampler's voice worked everything out from its sound's values once, as the note started
+  (`smp_on`), and never looked again. A kit's drum synth copied its values the same way (`e_drum`).
+- Now a voice keeps what it was last set from, and at each stretch compares that with the sound's values as they
+  stand; where one has been turned it is set again (`smp_set`, `core/dsp.c`). The drum synth's voice takes its
+  pad's values at each stretch (`e_render`, `core/synths.c`).
+- A value its step locked stays the step's for the life of that note: the voice keeps a bit for each (as the sub
+  synth's voices do), and the knob does not take a lock back under the note.
+- Taken under the note: the filter's kind, frequency and resonance; tuning; level and pan; the envelope's times
+  and sustain, the two fades; the start, the end, the loop's switch and its two ends; snap. Not taken under the
+  note: its mode (1-SHOT or CLASSIC) and REVERSE, which are how the note was begun.
+- Level and pan are come to over about six milliseconds, not stepped to. The filter is set at each stretch (64
+  frames at most), as the sub synth's is.
+- The loop moved off the place a sound is reading: that place is brought round into the new loop at once. This
+  is a jump in the sound and can click; it was chosen over waiting for the old loop to come round.
+- The end moved back past the place a sound is reading (or the start past it, played backwards): the note is let
+  go over a few milliseconds, as a choked pad is. The start moved under a forward note changes nothing heard
+  until the next note, but for the loop's ends, which are measured from it.
+- Tradeoff: twenty comparisons a voice a stretch, and three more multiplications a frame for the level and the
+  two sides. With nothing turned the sound is the same frame for frame: `make golden` is as recorded.
+
+**A pad muted, a pad soloed**
+
+- Kept in the track as two sets of bits, a bit a pad (`fd_track.pmute`, `psolo`); in the project file as
+  `pmute` and `psolo`, written only where either is set, so a file without them is as it always was.
+- A muted pad's notes play nothing; with any pad soloed, only the soloed pads play (`m_pad_heard`). What a pad
+  was sounding when it stops being heard is let go in a few milliseconds (`d_pad_hush`). The notes stay written.
+  A pad that is not heard chokes nothing and does not light as struck.
+- Commands `PAD_MUTE` (81) and `PAD_SOLO` (82): the pad, and 1 or 0. Only a kit takes them.
+- A pad moved to another place takes its mute and solo with it (`PAD_SWAP`); a pad emptied loses them. A copy does
+  not take them. A kit saved to the library does not carry them: they are the mixer's, like a track's own.
+- The page: M and S on each pad of the Drum Rack, at its lower right, as Live's Drum Rack has them. A pad not
+  heard is sunk dark and its lane's name is grey. The choke group's number and the missing-sound mark moved up to
+  the pad's right edge to make room. Each click is said in the status line.
+- The Move: Mute held and a pad pressed mutes that pad or lets it be heard; with Shift also held it is soloed.
+  Said and shown: "PAD 3 MUTED", "PAD 3 UNMUTED", "PAD 3 SOLO", "PAD 3 SOLO OFF". A pad not heard is barely lit
+  (its track's colour at a quarter of the dim level); the chosen pad stays white.
+- Not built: a muted pad's notes still go out as MIDI where the track sends its notes out, and still reach a
+  track its notes are also sent to. Mute and solo are not steps for undo, as a track's are not.
+
+**Checked**
+
+- `make smp-test`: 34 with 7 added. A low-pass turned down under a held note is heard (0.0846 to 0.0015); level
+  halved under it comes to a quarter with no step larger than the sound's own; a loop moved under it is where it
+  reads from then on (0.250 to 0.500); a locked frequency stays while the knob is opened, and the unlocked level
+  still follows; an end moved back past the reading place lets the note go with no click; a muted pad plays
+  nothing and is let go without a click; solo, the project read back, a pad moved, a synth track refused.
+- `make golden`: as recorded. `tests/kitpads.txt`: Mute and a pad, with and without Shift, the words said and
+  the pads' exact colours.
+- In the page, silent, in a tab of its own: M clicked on a pad sinks it, lights M and greys its lane's name.
+
+**Not checked**
+
+- By ear: none of this was listened to. The click when a loop is moved off the reading place was not measured.
+- S clicked in the page (only M was); a second bank's pads; the drum synth's values turned under its note (by
+  the code, not by a test).
+- On the Move itself: not installed.
+
+## 78. Every knob in the page is a cap and an arc (1 December 2026)
+
+Told: "The knobs on http://localhost:7730/ are also still using the Ring design and I liked the Cap and arc
+design better." Section 74 built the cap and arc for the large and big sizes only and left the 13-dot knob a
+ring, because the mockup's size board had shown only the two larger sizes both ways. That was a wrong reading of
+the choice.
+
+- `knob()` (`web/js/main.js`) now draws all three sizes one way: a dark cap with a grey rim and a notch, and the
+  value as an arc standing off it. At 13 dots the arc is about a dot and a half thick, the cap seven dots across,
+  and the notch runs from the middle to the rim.
+- Seen in the page on the sub synth's knobs, enlarged. Not seen: every device's knobs one by one; a knob greyed
+  as idle; the phone's layout.
+

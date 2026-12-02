@@ -195,6 +195,8 @@ static void write_track(FILE *f, const fd_project *p, int t)
     }
     fprintf(f, ",\"layout\":%d,\"oct\":%d,\"mute\":%d,\"solo\":%d,\"pad\":%d,\"clip\":%d,\"dev\":%d,\"out\":%d,\"evto\":%d,", k->layout, k->oct, k->mute, k->solo, k->pad_sel, k->clip_sel, k->dev_sel,
             k->out_to, k->ev_to);
+    if (k->pmute || k->psolo)                           /* a kit's pads muted and soloed, a bit a pad: a file without them is as it always was */
+        fprintf(f, "\"pmute\":%u,\"psolo\":%u,", (unsigned)k->pmute, (unsigned)k->psolo);
     if (k->mo || k->mi || k->ain)                       /* its routes to and from outside, where it has any: a file without them is as it always was */
         fprintf(f, "\"mo\":%d,\"mi\":%d,\"ain\":%d,", k->mo, k->mi, k->ain);
     if (k->type == TY_AUDIO) {                          /* an audio track's sixteen sounds, by place: its clips name them so */
@@ -805,6 +807,7 @@ static int parse(fd_project *p, char *text, long sz)
             k->send[0] = (float)jnum(tk, "send1", 0), k->send[1] = (float)jnum(tk, "send2", 0), g_s3[t] = (float)jnum(tk, "send3", 0);
         }
         k->mute = (uint8_t)jnum(tk, "mute", 0), k->solo = (uint8_t)jnum(tk, "solo", 0);
+        k->pmute = (uint32_t)jnum(tk, "pmute", 0), k->psolo = (uint32_t)jnum(tk, "psolo", 0);
         if (k->type == TY_AUDIO) {
             const jn *sn = jget(tk, "sounds") ? jget(tk, "sounds")->child : 0;
             int si, sk, sj;

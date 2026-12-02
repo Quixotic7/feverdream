@@ -1916,6 +1916,22 @@ static void track_mute(int t, int solo)
     }
 }
 
+/* Mute and a pad of a kit: that pad silenced, or heard again; with Shift, heard alone (docs/M0-AUDIT.md 77) */
+static void pad_mute(int t, int slot, int solo)
+{
+    const fd_track *k = &P.t[t];
+    const uint32_t bit = 1u << (slot & (FD_NPAD - 1));
+    char a[12];
+    snprintf(a, sizeof a, "PAD %d", slot + 1);
+    if (solo) {
+        cmd(FC_PAD_SOLO, t, -1, slot, !(k->psolo & bit), 0, 0);
+        msg(a, k->psolo & bit ? "SOLO" : "SOLO OFF");
+    } else {
+        cmd(FC_PAD_MUTE, t, -1, slot, !(k->pmute & bit), 0, 0);
+        msg(a, k->pmute & bit ? "MUTED" : "UNMUTED");
+    }
+}
+
 static void level_pop(int t, int d)
 {
     const fd_param *p = &dev_of(t, DV_MIX)->par[MX_LEVEL];
@@ -2663,6 +2679,11 @@ static void pad_down(int pad, int vel)
     pitch = c_pad_pitch(t, pad);
     if (pitch < 0)
         return;
+    if (k->type == TY_KIT && C.mute.down && !C.ov && (pad % 8 < 4 || m_kit_both(k))) {
+        C.mute.used = 1;
+        pad_mute(t, (pitch - 36) & (FD_NPAD - 1), c_shift());
+        return;
+    }
     if (k->type == TY_KIT) {
         if (pad % 8 < 4 || m_kit_both(k)) {
             if (k->pad_sel != pitch - 36) {

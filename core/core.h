@@ -236,6 +236,10 @@ typedef struct {
      * while it is the chosen one; 1..16 that channel's, always; 17 every channel's, always. ain: the sound coming
      * in from outside is let into it, before its effects: 0 not, 1 both sides, 2 the left as both, 3 the right */
     uint8_t mo, mi, ain;
+    /* A kit's pads silenced and heard alone (docs/M0-AUDIT.md 77), a bit a pad. A muted pad's notes play nothing;
+     * with any pad soloed, only the soloed ones play. The notes stay written, and a pad's lights and lane are as
+     * they were: this is the mixer's, as a track's own mute and solo are */
+    uint32_t pmute, psolo;
     float synth[SY_NP];
     fd_slot slot[FD_NPAD];      /* a kit's pads; a sampler's one sound; an audio track's sixteen sounds */
     fd_trig deftrig;            /* what a new step gets */
@@ -281,6 +285,7 @@ const char *m_drum_preset_name(int i);
 void m_drum_preset(fd_slot *s, int i);                  /* makes the pad a drum synth with that sound */
 void m_strip_new(float *strip);                         /* a pad's routing as a new pad has it */
 void m_pad_clear(fd_slot *s);                           /* the pad holds nothing: a sampler with no sound, a new one's values, no routing, no ids */
+int m_pad_heard(const fd_track *t, int pad);            /* 1: that kit pad's notes are to sound: it is not muted, and no other pad is soloed over it */
 int m_pad_empty(const fd_slot *s);                      /* 1: a kit's pad that holds nothing: a sampler with no sound named */
 int m_pad_listed(const fd_track *t, int pad);           /* 1: that pad is among the track's devices: any of the first bank, and one of the second that holds something */
 void m_pad_sample(fd_slot *s);                          /* makes the pad a drum sampler, with a sampler's first values, if it was not one */
@@ -449,6 +454,7 @@ void d_init(void);
 void d_note_on(int t, int pitch, int vel, const fd_clip *c, int step, int slide);   /* c: locks of that step, or 0 */
 void d_note_off(int t, int pitch);
 void d_all_off(int t);
+void d_pad_hush(int t);                                 /* a kit's pads that are not to be heard hold no sound: what they were sounding is let go */
 void d_trigless(int t, const fd_clip *c, int step);
 void d_render(float *l, float *r, int n);
 void d_click(int accent);
@@ -544,6 +550,7 @@ void x_insert_one(int t, int s, float *l, float *r, int n);     /* the effect at
 void x_send_gain(int bus, const float *l, const float *r, float gain, int n);
 /* a kit pad's voice, made: into the track's chain at the pad's entry point, and to the returns by the pad's own sends */
 void d_pad_out(int t, int slot, const float *l, const float *r, int n);
+void e_hush(int t);                                     /* .. and those of the pads that are not to be heard (d_pad_hush) */
 void e_choke(int t, int group, int but);                /* the drum synths of that choke group fall silent, but that pad's */
 void x_send(int bus, const float *l, const float *r, float amount, int n);
 void x_mix(float *l, float *r, int n);

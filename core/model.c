@@ -168,6 +168,11 @@ void m_sampler_old(float *p, int ver)
 }
 /* a pad's routing as a new pad has it: no choke group, into the effects before the first, nothing to the returns, all of it into the effects */
 void m_strip_new(float *strip) { memset(strip, 0, sizeof(float) * PS_NP), strip[PS_FX] = 1; }
+int m_pad_heard(const fd_track *t, int pad)
+{
+    const uint32_t bit = 1u << (pad & (FD_NPAD - 1));
+    return !(t->pmute & bit) && (!t->psolo || (t->psolo & bit));
+}
 int m_pad_empty(const fd_slot *s) { return s->src == SRC_SAMPLE && !s->path[0]; }
 void m_pad_clear(fd_slot *s)
 {

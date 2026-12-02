@@ -346,6 +346,90 @@ int main(void)
         snprintf(d, sizeof d, "the tone with no effect %.4f; through a filter shut below it: all of it sent %.4f, none %.4f, half %.4f", (double)dry, (double)full, (double)none, (double)half);
         ok("a pad sends as much of itself into the track's effects as it is set to, and the rest goes past them", full < dry * 0.2f && fabsf(none - dry) < dry * 0.02f && fabsf(half - dry * 0.5f) < dry * 0.12f, d);
     }
+    /* a value turned while the note sounds (docs/M0-AUDIT.md 77) */
+    {
+        float open, shut, loud, soft, click, lo = 1, hi = 0, gone, cut;
+        fresh(TONE, "TONE");
+        V()[SM_MODE] = 1, V()[SM_SUS] = 1, V()[SM_LOOP] = 1, V()[SM_LSTART] = 0.2f, V()[SM_LEND] = 0.8f, V()[SM_FILT] = 1, V()[SM_CUT] = 1;
+        nout = 0, d_note_on(0, 36, 100, 0, 0, 0), rec(0.3);
+        V()[SM_CUT] = hz(60), rec(0.3), d_note_off(0, 36);
+        open = peak(0.2, 0.3), shut = peak(0.5, 0.6);
+        snprintf(d, sizeof d, "a held tone of 441 Hz: %.4f; its low-pass turned down to 60 Hz while it sounds: %.4f", (double)open, (double)shut);
+        ok("a filter turned while a note sounds is heard at once, and not at the next note", open > 0.01f && shut < open * 0.1f, d);
+
+        fresh(TONE, "TONE");
+        V()[SM_MODE] = 1, V()[SM_SUS] = 1, V()[SM_LOOP] = 1, V()[SM_LSTART] = 0.2f, V()[SM_LEND] = 0.8f;
+        nout = 0, d_note_on(0, 36, 100, 0, 0, 0), rec(0.3);
+        click = step(0.1, 0.3);
+        V()[SM_LEVEL] *= 0.5f, rec(0.3);
+        loud = peak(0.2, 0.3), soft = peak(0.5, 0.6);
+        snprintf(d, sizeof d, "its level halved while it sounds: %.4f, then %.4f; the largest step between frames %.4f before and %.4f across the change", (double)loud, (double)soft, (double)click, (double)step(0.3, 0.4));
+        ok("its level turned while it sounds is come to, not stepped to", fabsf(soft / loud - 0.25f) < 0.02f && step(0.3, 0.4) <= click * 1.05f, d);
+        V()[SM_LSTART] = 0.25f, V()[SM_LEND] = 0.5f, rec(0.05);
+        for (i = 0; i < 400; i++) {
+            const float at = d_smp_pos(0, 0);
+            w_render(128);
+            if (at >= 0 && at < lo) lo = at;
+            if (at > hi) hi = at;
+        }
+        d_note_off(0, 36);
+        snprintf(d, sizeof d, "a loop from 0.2 to 0.8 moved to 0.25 and 0.5 under the held note: it then read between %.3f and %.3f", (double)lo, (double)hi);
+        ok("a loop's ends moved while it sounds are where it goes round from then on", lo >= 0.249f && hi <= 0.512f && hi - lo > 0.15f, d);
+
+        fresh(TONE, "TONE");                            /* a step's lock is the step's: the knob does not take it back under the note */
+        {
+            fd_clip *k = &P.t[0].clip[0];
+            const fd_lock lk = { 0, SM_CUT, m_src_inst(&P.t[0], 0), hz(60) };
+            V()[SM_FILT] = 1, V()[SM_CUT] = hz(60);
+            k->l[0] = lk, k->nl = 1;
+            nout = 0, d_note_on(0, 36, 100, k, 0, 0), rec(0.1);
+            V()[SM_CUT] = 1, rec(0.1), cut = peak(0.12, 0.2);
+            V()[SM_LEVEL] *= 0.5f, rec(0.1), soft = peak(0.25, 0.3);
+            k->nl = 0;
+            V()[SM_CUT] = 1;
+            nout = 0, d_note_on(0, 36, 100, 0, 0, 0), rec(0.2), open = peak(0.12, 0.2);
+            snprintf(d, sizeof d, "a note whose step locked its low-pass at 60 Hz, the knob then opened: %.4f, against %.4f open; its level, not locked, then halved: %.4f", (double)cut, (double)open, (double)soft);
+            ok("a value a step locked stays as the step said while its note sounds; the others still follow the knobs", cut < open * 0.1f && fabsf(soft / cut - 0.25f) < 0.05f, d);
+        }
+
+        fresh(TONE, "TONE");                            /* the end drawn in before the place it is reading */
+        nout = 0, d_note_on(0, 36, 100, 0, 0, 0), rec(0.3);
+        click = step(0.1, 0.3);
+        V()[SM_END] = 0.3f, rec(0.2);
+        gone = peak(0.4, 0.5);
+        snprintf(d, sizeof d, "the end moved to 0.3 with the sound at 0.6: %.6f a tenth of a second later, the largest step %.4f against %.4f in the sound itself", (double)gone, (double)step(0.3, 0.4), (double)click);
+        ok("an end moved back past the place a sound is at lets it go without a click", gone < 1e-4f && step(0.3, 0.4) <= click * 1.05f, d);
+    }
+    /* a kit's pads muted and soloed (docs/M0-AUDIT.md 77) */
+    {
+        static fd_project q;
+        float heard, muted, after, over, alone, back;
+        char *text;
+        size_t n = 0;
+        int okp, moved;
+        fresh(TONE, "TONE");
+        play(0.01, 0.3), heard = peak(0.05, 0.25);
+        C(FC_PAD_MUTE, 0, -1, 0, 1, 0, 0);
+        play(0.01, 0.3), muted = peak(0.05, 0.3);  /* (past the few milliseconds in which the note before it is let go) */
+        C(FC_PAD_MUTE, 0, -1, 0, 0, 0, 0);
+        nout = 0, d_note_on(0, 36, 100, 0, 0, 0), rec(0.1);
+        C(FC_PAD_MUTE, 0, -1, 0, 1, 0, 0), rec(0.2), after = peak(0.15, 0.3);
+        snprintf(d, sizeof d, "pad 1 heard %.4f; muted, struck again %.6f; muted while it sounds, 50 ms on %.6f, the largest step %.4f", (double)heard, (double)muted, (double)after, (double)step(0.1, 0.15));
+        ok("a muted pad plays nothing, and what it was sounding is let go without a click", heard > 0.01f && muted < 1e-6f && after < 1e-4f && step(0.1, 0.15) < 0.01f, d);
+        C(FC_PAD_MUTE, 0, -1, 0, 0, 0, 0), C(FC_PAD_SOLO, 0, -1, 1, 1, 0, 0);
+        play(0.01, 0.3), over = peak(0, 0.3);
+        C(FC_PAD_SOLO, 0, -1, 0, 1, 0, 0);
+        play(0.01, 0.3), alone = peak(0.05, 0.25);
+        text = st_to_text(&P, &n);
+        okp = text && st_from_text(&q, text, n) && q.t[0].psolo == 3 && q.t[0].pmute == 0;
+        free(text);
+        C(FC_PAD_SOLO, 0, -1, 1, 0, 0, 0), C(FC_PAD_SWAP, 0, -1, 0, 5, 0, 0);
+        moved = P.t[0].psolo == 1u << 5;
+        C(FC_PAD_SWAP, 0, -1, 0, 5, 0, 0), C(FC_PAD_SOLO, 0, -1, 0, 0, 0, 0);
+        play(0.01, 0.3), back = peak(0.05, 0.25);
+        snprintf(d, sizeof d, "pad 2 soloed: pad 1 %.6f; pad 1 soloed too: %.4f; the project read back with both soloed: %s; pad 1 moved to pad 6, its solo with it: %s; no solo left: %.4f; a synth track asked: %d", (double)over, (double)alone, okp ? "yes" : "no", moved ? "yes" : "no", (double)back, C(FC_PAD_MUTE, 1, -1, 0, 1, 0, 0));
+        ok("with a pad soloed only the soloed pads play; it is kept in the project, goes with its pad, and only a kit has it", over < 1e-6f && fabsf(alone - heard) < heard * 0.02f && okp && moved && fabsf(back - heard) < heard * 0.02f && C(FC_PAD_MUTE, 1, -1, 0, 1, 0, 0) == -1000, d);
+    }
     printf(failed ? "%d FAILED\n" : "all passed\n", failed);
     return failed ? 1 : 0;
 }

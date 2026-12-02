@@ -223,26 +223,23 @@ function line(x0, y0, x1, y1, c = FG) {
 }
 function tri(x, y, c = FG) { rect(x, y, 1, 5, c); rect(x + 1, y + 1, 1, 3, c); rect(x + 2, y + 2, 2, 1, c); }
 const knobs = new Map();                                // a knob at each of its 55 positions in each colour and size, drawn once
-// A knob of n dots (docs/M0-AUDIT.md 74). At 13 it is a dark body in a thick ring: the ring fills with colour as far
-// as it is turned, and a pointer shows where. At 19 (large) and 27 (big) it is a dark cap with a notch, and its value
-// is a thinner arc standing off the cap.
+// A knob of n dots (docs/M0-AUDIT.md 74, 78): a dark cap with a notch, like a knob on a machine, and its value an arc
+// standing off the cap, filled with colour as far as it is turned. 13 dots, 19 (large) and 27 (big).
 function knob(x, y, v, c = INK, n = 13) {
   const hue = c !== INK ? c : FG !== INK ? FG : PAL[sel.t], q = Math.round(Math.max(0, Math.min(1, v)) * 54), key = hue + (c === INK ? "i" : "h") + q + ":" + n;
   let a = knobs.get(key);
   if (!a) {
     a = document.createElement("canvas"); a.width = a.height = n;
     const k = a.getContext("2d"), put = (px, py, col, s = 1) => { k.fillStyle = col; k.fillRect(px, py, s, s); };
-    const r = (n - 1) / 2, big = n >= 25, cap = n >= 19, out = r + 0.6, inn = cap ? r - (big ? 2.5 : 1.5) : r - 1.6, capR = cap ? inn - (big ? 2.2 : 1.6) : 0;
+    const r = (n - 1) / 2, big = n >= 25, lg = n >= 19, out = r + 0.6, inn = r - (big ? 2.5 : lg ? 1.5 : 0.9), capR = inn - (big ? 2.2 : lg ? 1.6 : 1.3);
     for (let py = 0; py < n; py++) for (let px = 0; px < n; px++) {
       const dx = px - r, dy = py - r, d = Math.hypot(dx, dy), deg = Math.atan2(dx, -dy) * 180 / Math.PI;      // 0 at the top, clockwise
       const lit = (deg + 135) / 270 <= q / 54 + 0.02 && q > 0 ? hue : GREY, arc = deg >= -140 && deg <= 140;  // the gap at the bottom is the ends of its turn
       if (d > out) continue;
-      if (cap) { if (d <= capR) put(px, py, d > capR - 1.1 ? GREY : OFF); else if (d >= inn && arc) put(px, py, lit); }
-      else if (d < inn) put(px, py, OFF);
-      else if (arc) put(px, py, lit);
+      if (d <= capR) put(px, py, d > capR - 1.1 ? GREY : OFF); else if (d >= inn && arc) put(px, py, lit);
     }
     const ang = (-135 + 270 * q / 54) * Math.PI / 180, ptr = c === INK ? INK : hue, off = big ? 0.5 : 0;
-    for (let t = cap ? capR * 0.35 : 1; t <= (cap ? capR - 1.3 : 4); t += cap ? 0.5 : 1) put(Math.round(r - off + t * Math.sin(ang)), Math.round(r - off - t * Math.cos(ang)), ptr, big ? 2 : 1);
+    for (let t = lg ? capR * 0.35 : 0.5; t <= capR - (lg ? 1.3 : 0.9); t += 0.5) put(Math.round(r - off + t * Math.sin(ang)), Math.round(r - off - t * Math.cos(ang)), ptr, big ? 2 : 1);
     knobs.set(key, a);
   }
   g.drawImage(a, x, y);
@@ -385,7 +382,8 @@ function fromModel() {
   sound = T.type === 0 ? [y ? y.name : "", (CAT.presets[y ? y.kind : 0] || [])[rack.preset || 0] || ""] : T.type === 3 ? ["LOOP", q.au ? soundName(CAT, (T.sounds || [])[q.au[0] - 1]) : "NO SOUND"]
     : [isKit ? "KIT" : "SAMPLER", soundName(CAT, isKit ? (find(L, "pad", 0) || {}).path : rack.path)];
   kit = isKit ? Array.from({ length: NPAD }, (_, i) => { const d = find(L, "pad", i) || {}, s = (find(L, "strip", i) || {}).p || {}, empty = d.type !== 22 && !d.path;     // (a pad of the second bank that holds nothing is not in the list at all)
-    return { src: d.type === 22 ? 1 : 0, empty, name: empty ? "" : soundName(CAT, d.path), choke: s[0] | 0, entry: s[1] | 0, sends: (s[2] > 0.001) + (s[3] > 0.001) }; }) : [];
+    const bit = 2 ** i, pm = T.pmute || 0, ps = T.psolo || 0, mute = Math.floor(pm / bit) % 2 === 1, solo = Math.floor(ps / bit) % 2 === 1;     // (a bit a pad, thirty-two of them: past what << can count)
+    return { src: d.type === 22 ? 1 : 0, empty, name: empty ? "" : soundName(CAT, d.path), choke: s[0] | 0, entry: s[1] | 0, sends: (s[2] > 0.001) + (s[3] > 0.001), mute, solo, heard: !mute && (!ps || solo) }; }) : [];
 }
 function gotCatalog(text) {
   CAT = catalogFrom(text);
@@ -3234,7 +3232,7 @@ function drawSteps(x, y0, kit) {
     for (let r = r0; r < r0 + 8; r++) {
       const ry = y + (r - r0) * CS, name = fitw(padLabel(r), 48);
       const over = hit(x, ry, 52, CS - 1, { tip: name + ". Click to hear it and choose it", click: () => { lastPitch = 36 + r; trig = now; send("w_padsel", sel.t, r); send("w_pad", sel.t, 36 + r, 100); } });
-      text(x, ry + 3, name, over || lastPitch === 36 + r ? c : INK);
+      text(x, ry + 3, name, kit[r] && !kit[r].heard ? GREY : over || lastPitch === 36 + r ? c : INK);         // a lane whose pad is muted, or soloed over, is named in grey
       const LL = S.lanes ? S.lanes[r * 8] : len, lp = S.lanes && T.clip === sel.c ? S.lanes[r * 8 + 4] - 1 : play;
       for (let k = 0; k < 16; k++) {
         const s = p0 + k, sx = x + 54 + k * CS, on = padAt16(r, s), dead = s >= LL, play = lp;
@@ -3366,17 +3364,23 @@ function drawRack(bx, by, t, cur, ox) {
       if (aim) box(x - 1, y - 1, PW + 1, PH + 1, INK);
       continue;
     }
-    fillr(x, y, PW - 1, PH - 1, sounding ? INK : me ? c : fade(c, over ? 0.85 : 0.68));      // a pad: a block of the track's colour, bright when chosen, white as it sounds
+    fillr(x, y, PW - 1, PH - 1, sounding ? INK : !k.heard ? fade(c, me ? 0.42 : over ? 0.36 : 0.26) : me ? c : fade(c, over ? 0.85 : 0.68));      // a pad: a block of the track's colour, bright when chosen, white as it sounds, sunk when it is not to be heard
     if (me) { box(x, y, PW - 1, PH - 1, INK); box(x + 1, y + 1, PW - 3, PH - 3, INK); }
-    const ink = PAPER;
+    const ink = k.heard ? PAPER : DIM;
     const sp = name.indexOf(" ");                       // two words: one a line
     text(x + 3, y + 3, fitw(sp > 0 ? name.slice(0, sp) : name, 36), ink);
     if (sp > 0) text(x + 3, y + 11, fitw(name.slice(sp + 1), 36), ink);
-    text(x + 3, y + PH - 10, k.src ? "SYN" : "SMP", fade(PAPER, 0.6));
-    if (k.choke) text(x + PW - 9, y + PH - 10, k.choke, PAPER);                                 // its choke group
+    text(x + 3, y + PH - 10, k.src ? "SYN" : "SMP", k.heard ? fade(PAPER, 0.6) : GREY);
+    if (k.choke) text(x + PW - 7, y + 10, k.choke, ink);                                        // its choke group
+    [["M", k.mute, INK, "w_padmute", k.mute ? " is muted. Click to hear it again" : ". Click to mute it: its notes stay, and play nothing", k.mute ? " HEARD AGAIN." : " MUTED."],     // its mute and its solo, as a Drum Rack's pad has them
+     ["S", k.solo, ACC.dev, "w_padsolo", k.solo ? " is soloed. Click to let the other pads back in" : ". Click to hear it alone among the kit's pads", k.solo ? " NO LONGER SOLOED." : " SOLOED: THE OTHER PADS ARE SILENT."]].forEach(([ch, on, hue, f, tip, words], j) => {
+      const sx = x + PW - 17 + j * 8, sy = y + PH - 11, o2 = hit(sx, sy, 7, 9, { tip: "Pad " + (l + 1) + " " + name + tip, click: () => { send(f, t, l, on ? 0 : 1); say("PAD " + (l + 1) + " " + name + words); } });
+      fillr(sx, sy, 7, 9, on ? hue : fade(c, k.heard ? (o2 ? 0.5 : 0.42) : o2 ? 0.2 : 0.13));
+      text(sx + 1, sy + 1, ch, on ? PAPER : o2 ? INK : k.heard ? PAPER : DIM);
+    });
     if (k.entry) rect(x + PW - 7, y + 3, 3, 3, PAPER);                                          // it does not take the whole chain
     if (k.sends) { rect(x + PW - 12, y + 3, 3, 3, PAPER); rect(x + PW - 11, y + 4, 1, 1, c); }  // it sends by itself
-    if (!k.src && missing(t, l)) { fillr(x + PW - 11, y + PH - 11, 9, 9, REC); text(x + PW - 9, y + PH - 10, "?", INK); }      // its sound is missing: a starter sound stands in
+    if (!k.src && missing(t, l)) { fillr(x + PW - 11, y + 9, 9, 9, REC); text(x + PW - 9, y + 10, "?", INK); }      // its sound is missing: a starter sound stands in
     if (carry && carry.pad === l && carrying) dith(x, y, PW - 1, PH - 1, "d25", PANEL);       // it is on its way somewhere
     if (aim) box(x - 1, y - 1, PW + 1, PH + 1, INK);
   }

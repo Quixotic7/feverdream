@@ -51,8 +51,8 @@ half its real size.
 - `chip(x, y, v)`: the strip of six segments.
 - `button()`: a dark block when off with its label in its colour, a block of its colour when on, a white edge
   under the pointer.
-- `knob()`: at 13 dots, a dark body in a ring two dots thick; the ring fills with colour as far as it is turned.
-  At 19 (large) and 27 (big), a dark cap with a notch, and its value as a thinner arc standing off the cap.
+- `knob()`: a dark cap with a notch, and its value as an arc standing off the cap, filled with colour as far as it
+  is turned. Three sizes: 13 dots, 19 (large) and 27 (big). No ring (docs/M0-AUDIT.md 78).
 - `knobCell()`: a knob's label above it in the labels' ink, then the knob, then its value.
 - A place in a sample (a start, an end, a loop's end) is a marker on the picture and a number under it in the
   marker's colour. It is never a knob.

@@ -71,6 +71,8 @@ static void session(void)
     C(FC_PAD_SELECT, 0, -1, 6, 0, 0, 0);
     C(FC_PAD_SWAP, 0, -1, 2, 21, 0, 0);                 /* a kit's pads moved about: one into the second bank, one copied, one cleared (docs/M0-AUDIT.md 50) */
     C(FC_PAD_COPY, 0, -1, 21, 9, 0, 0);
+    C(FC_PAD_MUTE, 0, -1, 3, 1, 0, 0);                  /* a pad muted and another soloed (docs/M0-AUDIT.md 77) */
+    C(FC_PAD_SOLO, 0, -1, 4, 1, 0, 0);
     C(FC_PAD_CLEAR, 0, -1, 4, 0, 0, 0);
     C(FC_TRACK_CHOOSE, -1, -1, 3, 0, 0, 0);             /* what is chosen: a track, and a device of a track (docs/M0-AUDIT.md 49) */
     C(FC_DEVICE_CHOOSE, 3, -1, 6, 0, 0, 0);

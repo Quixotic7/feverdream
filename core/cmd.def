@@ -104,3 +104,7 @@ FD_CMD(NOTE_MOVE,    79, NTC, "the note at step a, pitch b goes elsewhere, with 
 
 /* ---- what a track's instrument holds, by a name of its own (docs/M0-AUDIT.md 64) */
 FD_CMD(DEVICE_NAME,  80, NT,  "the blob is the name of what track t's instrument holds: the kit a Drum Rack is, a synth's or a sampler's preset. At most eleven characters; no blob: it has none. A kit or a preset loaded gives its own name; one of the engine's own sounds chosen, or another kind of track, takes it away")
+
+/* ---- a kit's pad silenced, or heard alone (docs/M0-AUDIT.md 77) */
+FD_CMD(PAD_MUTE,     81, NT,  "a: the kit pad. b: 1 muted: what it is sounding ends, and its notes play nothing until it is heard again. The notes stay written")
+FD_CMD(PAD_SOLO,     82, NT,  "a: the kit pad. b: 1 soloed: the kit's pads that are not soloed fall silent as muted ones do")

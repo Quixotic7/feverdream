@@ -121,7 +121,7 @@ static int kit_pad_rgb(int pad, uint32_t now, int rgb[3])
             if (glow) f = 256;
             else white = 255;
         } else if (!empty)
-            f = glow ? 256 : 80;
+            f = glow ? 256 : m_pad_heard(k, l) ? 80 : 20;      /* one that is muted, or soloed over: barely lit */
         if (c_held_steps(hs)) {                         /* a held step shows the pads on it in white */
             n = m_step_notes(c_clip(), hs[0], idx);
             for (i = 0; i < n; i++)

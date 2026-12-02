@@ -654,6 +654,18 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         P.t[t].pad_sel = (uint8_t)(k->a & (FD_NPAD - 1));
         touch_track(t);
         break;
+    case FC_PAD_MUTE:
+    case FC_PAD_SOLO: {
+        uint32_t *m = k->op == FC_PAD_MUTE ? &P.t[t].pmute : &P.t[t].psolo;
+        if (P.t[t].type != TY_KIT)
+            return refuse(r, "Only a kit has pads");
+        if (k->a < 0 || k->a >= FD_NPAD)
+            return refuse(r, "No such pad");
+        *m = k->b ? *m | 1u << k->a : *m & ~(1u << k->a);
+        d_pad_hush(t);                                  /* whichever pads are not heard now hold no sound */
+        touch_track(t);
+        break;
+    }
     case FC_PAD_CLEAR:
     case FC_PAD_SWAP:
     case FC_PAD_COPY: {
@@ -669,10 +681,16 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         if (k->op == FC_PAD_CLEAR) {
             m_pad_clear(&tr->slot[a]);
             d_sample_none(t, a);
+            tr->pmute &= ~(1u << a), tr->psolo &= ~(1u << a);    /* an empty pad is neither muted nor soloed */
         } else if (k->op == FC_PAD_SWAP) {
             const fd_slot x = tr->slot[a];
             tr->slot[a] = tr->slot[b], tr->slot[b] = x;
             d_sample_swap(t, a, b);
+            {                                           /* its mute and its solo go with what the pad holds */
+                const uint32_t ma = (tr->pmute >> a) & 1u, mb = (tr->pmute >> b) & 1u, sa = (tr->psolo >> a) & 1u, sb = (tr->psolo >> b) & 1u;
+                tr->pmute = (tr->pmute & ~(1u << a | 1u << b)) | mb << a | ma << b;
+                tr->psolo = (tr->psolo & ~(1u << a | 1u << b)) | sb << a | sa << b;
+            }
         } else {
             if (m_pad_empty(&tr->slot[a]))
                 return refuse(r, "That pad holds nothing to copy");

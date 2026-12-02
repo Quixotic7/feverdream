@@ -42,3 +42,35 @@ tap 50                  # Session Mode: the pads are clips, in the palette's col
 led note 92 120
 tap 50
 rgb note 68 4F2206
+# Mute and a pad: that pad is silenced, and barely lit; again, and it is heard. With Shift it is heard alone, and the
+# others are the ones barely lit (docs/M0-AUDIT.md 77)
+speech 1
+cc 88 127
+pad 1 100
+pad 1 0
+cc 88 0
+said PAD 1 MUTED
+rgb note 68 130801
+cc 88 127
+pad 1 100
+pad 1 0
+cc 88 0
+said PAD 1 UNMUTED
+rgb note 68 4F2206
+cc 49 127
+cc 88 127
+pad 1 100
+pad 1 0
+cc 88 0
+cc 49 0
+said PAD 1 SOLO
+rgb note 68 4F2206      # the soloed pad: as it was
+rgb note 70 130801      # one that is not: barely lit
+cc 49 127
+cc 88 127
+pad 1 100
+pad 1 0
+cc 88 0
+cc 49 0
+said PAD 1 SOLO OFF
+rgb note 70 4F2206

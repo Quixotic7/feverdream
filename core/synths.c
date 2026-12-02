@@ -114,7 +114,7 @@ void e_drum(int t, int slot, int vel, const fd_clip *c, int step)
     if (c)
         for (i = 0; i < c->nl; i++)
             if (c->l[i].step == step && c->l[i].inst == P.t[t].slot[slot].id && c->l[i].param < DR_NP)
-                v->dp[c->l[i].param] = c->l[i].v;
+                v->dp[c->l[i].param] = c->l[i].v, v->mask |= 1u << c->l[i].param;
     v->gate = 0;                                        /* a drum is one shot: it is nobody's held note */
     v->vel = ((float)vel / 127.0f) * ((float)vel / 127.0f);
     v->freq = 440.0f * powf(2.0f, (v->dp[DR_PITCH] - 69.0f) / 12.0f);
@@ -263,6 +263,15 @@ static void drum_render(e_voice *v, float *l, float *r, int n)
         v->on = 0;
 }
 
+void e_hush(int t)
+{
+    int k;
+    for (k = 0; k < NEV; k++) {
+        e_voice *v = &DRUMS[t].v[k];
+        if (v->on && v->kind == K_DRUM && v->fade == 0 && !m_pad_heard(&P.t[t], v->slot))
+            v->fade = 1;
+    }
+}
 void e_choke(int t, int group, int but)
 {
     int k;
@@ -310,6 +319,15 @@ int e_render(int t, float *l, float *r, int n)
             continue;
         live++;
         memset(one[0], 0, sizeof(float) * (size_t)m), memset(one[1], 0, sizeof(float) * (size_t)m);
+        {                                               /* a value turned while it sounds is taken now, but for the ones its step locked (docs/M0-AUDIT.md 77) */
+            const float *base = P.t[t].slot[slot & (FD_NPAD - 1)].d;
+            int j;
+            for (j = 0; j < DR_NP; j++)
+                if (!((v->mask >> j) & 1u))
+                    v->dp[j] = base[j];
+            v->freq = 440.0f * powf(2.0f, (v->dp[DR_PITCH] - 69.0f) / 12.0f);
+            v->gl = cosf(v->dp[DR_PAN] * PI * 0.5f) * 1.414f, v->gr = sinf(v->dp[DR_PAN] * PI * 0.5f) * 1.414f;
+        }
         drum_render(v, one[0], one[1], m);
         d_pad_out(t, slot, one[0], one[1], m);
     }

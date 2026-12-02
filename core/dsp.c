@@ -50,6 +50,12 @@ typedef struct {
     float env, ca, cd, lp1, lp2, lpc, vel, gl, gr;
     float sus, cs, cr, fg, fk;                          /* held (CLASSIC): the level it settles at and how fast, how fast it falls when let go; the filter's two numbers */
     float fo;                                           /* played out (1-SHOT): how many frames of what comes out its end is faded over; 0: none */
+    /* What it was last set from (docs/M0-AUDIT.md 77): its sound's values, with the ones its step locked (a bit each
+     * in mask) kept at what the step said. A value turned while it sounds is taken at the next stretch; its level
+     * and its place between the sides are come to over a few milliseconds (velt, glt, grt), not stepped to */
+    uint32_t mask;
+    float p[SM_NP], hit, velt, glt, grt;
+    double key;                                         /* how far the note it was played at moves its pitch: 1 on a kit's pad */
 } smp_voice;
 
 typedef struct { smp_voice v[NMV]; uint32_t age; } smp_t;
@@ -383,6 +389,7 @@ void d_pad_out(int t, int slot, const float *l, const float *r, int n)
 }
 /* a pad of a choke group sounds: the sampled voices of the group's other pads let go at once */
 static void smp_choke(int t, int group, int but);
+static void smp_set(smp_voice *v, const sample_t *sm, const float *p, int first);
 
 /* ------------------------------------------------------------------ the sampler */
 static void smp_render(int t, float *l, float *r, int n)
@@ -405,9 +412,20 @@ static void smp_render(int t, float *l, float *r, int n)
             continue;
         }
         g_voices++;
+        {                                               /* a value turned while it sounds: taken now, but for the ones its step locked */
+            const float *base = P.t[t].slot[v->slot & (FD_NPAD - 1)].p;
+            float p[SM_NP];
+            int j, turned = 0;
+            for (j = 0; j < SM_NP; j++)
+                if ((p[j] = (v->mask >> j) & 1u ? v->p[j] : base[j]) != v->p[j] && j != SM_MODE && j != SM_REV)
+                    turned = 1;
+            if (turned)
+                smp_set(v, sm, p, 0);
+        }
         for (i = 0; i < n; i++) {
             const int ip = (int)v->pos;
             float x;
+            v->vel += (v->velt - v->vel) * 0.004f, v->gl += (v->glt - v->gl) * 0.004f, v->gr += (v->grt - v->gr) * 0.004f;
             if (ip < v->start || ip >= v->end - 1) {
                 v->on = 0;
                 break;
@@ -492,6 +510,78 @@ static int smp_zero(const sample_t *sm, int at)
     }
     return at;
 }
+/* A voice takes its sound's values: when its note starts (first), and again at any stretch where one of them is no
+ * longer what it was set from. Its mode and its direction stay the note's: those are not changed under a sound. */
+static void smp_set(smp_voice *v, const sample_t *sm, const float *p, int first)
+{
+    const int snap = p[SM_SNAP] > 0.5f;
+    int ns = (int)(p[SM_START] * (float)(sm->n - 2)), ne = (int)(p[SM_END] * (float)sm->n);
+    memcpy(v->p, p, sizeof v->p);
+    if (snap)
+        ns = smp_zero(sm, ns), ne = smp_zero(sm, ne);
+    if (ne > sm->n) ne = sm->n;
+    if (ne < ns + 2) ne = ns + 2 > sm->n ? sm->n : ns + 2;
+    v->inc = (double)(sm->rate / FD_SR) * pow(2.0, ((double)p[SM_TUNE] * 48.0 - 24.0) / 12.0) * v->key;
+    v->velt = v->hit * p[SM_LEVEL] * p[SM_LEVEL] * 0.9f;
+    v->glt = cosf(p[SM_PAN] * PI * 0.5f) * 1.414f, v->grt = sinf(p[SM_PAN] * PI * 0.5f) * 1.414f;
+    if (first) {
+        v->start = ns, v->end = ne;
+        v->pos = v->rev ? v->end - 2 : v->start;
+        v->vel = v->velt, v->gl = v->glt, v->gr = v->grt;
+    } else {                                            /* under a sound: an end is moved only where the sound has not passed it */
+        const int ip = (int)v->pos;
+        if (v->rev ? ip < ns : ip >= ne - 1) {          /* the place it is at is no longer in the sound: gone in a few milliseconds, without a click */
+            v->stage = 2, v->mode = 0, v->gate = 0;
+            return;
+        }
+        if (v->rev || ip >= ns) v->start = ns;
+        if (!v->rev || ip < ne - 1) v->end = ne;
+    }
+    if (v->mode)                                        /* CLASSIC: the envelope's attack. 1-SHOT: its fade in, the same rise, and its fade out */
+        v->ca = p[SM_ATT] < 0.001f ? 1.0f : env_coef(expmap(1, 20000, p[SM_ATT]));
+    else if (first || v->stage < 2) {                   /* (not one that has been silenced: that falls as fast as it was told to) */
+        v->ca = p[SM_FIN] < 0.001f ? 1.0f : env_coef(expmap(1, 4000, p[SM_FIN]));
+        v->fo = p[SM_FOUT] < 0.001f ? 0 : expmap(1, 4000, p[SM_FOUT]) * 0.001f * FD_SR;
+        if (v->fo > 0) {                                /* the two fades do not cross: the fade in comes first, and the fade out has what is left */
+            const float all = (float)((double)(ne - 1 - ns) / v->inc), in = p[SM_FIN] < 0.001f ? 0 : expmap(1, 4000, p[SM_FIN]) * 0.001f * FD_SR;
+            if (v->fo > all - in)
+                v->fo = all - in > 0 ? all - in : 0;
+        }
+    }
+    v->sus = p[SM_SUS], v->cs = env_coef(expmap(5, 60000, p[SM_DEC])), v->cr = env_coef(expmap(5, 60000, p[SM_REL]));
+    {                                                   /* the loop, in CLASSIC only: a sound that plays out has no use for one */
+        const int span = ne - ns;
+        int ls = ns + (int)(p[SM_LSTART] * (float)span), le = ns + (int)(p[SM_LEND] * (float)span);
+        if (snap && ls > ns) ls = smp_zero(sm, ls);     /* (an end of the loop at the sound's own start or end is there already) */
+        if (snap && le < ne - 1) le = smp_zero(sm, le);
+        v->loop = 0, v->xf = 0;
+        if (v->mode && p[SM_LOOP] > 0.5f && le - ls >= 16) {
+            const int fade = (int)(sm->rate * 0.008f);
+            v->loop = 1, v->ls = ls, v->le = le > ne - 1 ? ne - 1 : le;
+            v->xf = (v->le - v->ls) / 4 < fade ? (v->le - v->ls) / 4 : fade;
+            v->xa = v->ls - v->xf >= 0, v->xb = v->le + v->xf + 1 < sm->n;
+            if (!v->xa && !v->xb)
+                v->xf = 0;
+            if (!first && v->le - v->ls >= 16) {        /* the loop moved off the place the sound is at: that place is brought round into it */
+                const double len = v->le - v->ls;
+                if (!v->rev && v->pos >= v->le) v->pos = v->ls + fmod(v->pos - v->ls, len), v->round = 1;
+                else if (v->rev && v->pos < v->ls) v->pos = v->le - 1 - fmod(v->ls - v->pos, len), v->round = 1;
+            }
+        }
+    }
+    {                                                   /* the filter: none; a low-pass that does not ring, as two plain stages; or one that can */
+        const int kind = (int)(p[SM_FILT] + 0.5f), was = v->ftype;
+        v->lpc = 1.0f, v->ftype = 0;
+        if (kind == 1 && p[SM_RES] < 0.005f)
+            v->lpc = p[SM_CUT] > 0.995f ? 1.0f : 1.0f - expf(-2 * PI * expmap(60, 20000, p[SM_CUT]) / FD_SR);
+        else if (kind >= 1 && kind <= 3) {
+            const float hz = expmap(60, 20000, p[SM_CUT]);
+            v->ftype = kind, v->fg = tanf(PI * (hz > 0.45f * FD_SR ? 0.45f * FD_SR : hz) / FD_SR), v->fk = 2.0f - 1.9f * p[SM_RES];
+        }
+        if (!first && !was != !v->ftype)                /* one kind of filter's memory means nothing to the other */
+            v->lp1 = v->lp2 = 0;
+    }
+}
 static void smp_on(int t, int pitch, int vel, const fd_clip *c, int step)
 {
     const fd_track *tr = &P.t[t];
@@ -500,6 +590,7 @@ static void smp_on(int t, int pitch, int vel, const fd_clip *c, int step)
     const sample_t *sm = &SAM[t][slot];
     smp_voice *v = 0;
     float p[SM_NP];
+    uint32_t mask = 0;
     int k, i;
     if (!sm->d || sm->n < 2)
         return;
@@ -507,7 +598,7 @@ static void smp_on(int t, int pitch, int vel, const fd_clip *c, int step)
     if (c)
         for (i = 0; i < c->nl; i++)
             if (c->l[i].step == step && c->l[i].inst == m_src_inst(tr, slot) && c->l[i].param < SM_NP)
-                p[c->l[i].param] = c->l[i].v;
+                p[c->l[i].param] = c->l[i].v, mask |= 1u << c->l[i].param;
     for (k = 0; k < NMV; k++)                           /* a kit pad hit again: its last hit gives way */
         if (tr->type == TY_KIT && s->v[k].on && s->v[k].slot == slot && s->v[k].stage < 2)
             s->v[k].stage = 2, s->v[k].mode = 0, s->v[k].gate = 0;
@@ -519,56 +610,11 @@ static void smp_on(int t, int pitch, int vel, const fd_clip *c, int step)
             if (s->v[k].age < v->age)
                 v = &s->v[k];
     memset(v, 0, sizeof *v);
-    v->on = 1, v->gate = 1, v->slot = slot, v->pitch = pitch, v->age = ++s->age;
-    v->start = (int)(p[SM_START] * (float)(sm->n - 2));
-    v->end = (int)(p[SM_END] * (float)sm->n);
-    if (p[SM_SNAP] > 0.5f)
-        v->start = smp_zero(sm, v->start), v->end = smp_zero(sm, v->end);
-    if (v->end > sm->n) v->end = sm->n;
-    if (v->end < v->start + 2) v->end = v->start + 2 > sm->n ? sm->n : v->start + 2;
-    v->rev = p[SM_REV] > 0.5f;
-    v->pos = v->rev ? v->end - 2 : v->start;
-    v->inc = (double)(sm->rate / FD_SR) * pow(2.0, ((double)p[SM_TUNE] * 48.0 - 24.0) / 12.0)
-             * (tr->type == TY_KIT ? 1.0 : pow(2.0, (double)(pitch - 60) / 12.0));
-    v->mode = p[SM_MODE] > 0.5f;
-    if (v->mode)                                        /* CLASSIC: the envelope's attack. 1-SHOT: its fade in, the same rise, and its fade out */
-        v->ca = p[SM_ATT] < 0.001f ? 1.0f : env_coef(expmap(1, 20000, p[SM_ATT]));
-    else {
-        v->ca = p[SM_FIN] < 0.001f ? 1.0f : env_coef(expmap(1, 4000, p[SM_FIN]));
-        v->fo = p[SM_FOUT] < 0.001f ? 0 : expmap(1, 4000, p[SM_FOUT]) * 0.001f * FD_SR;
-        if (v->fo > 0) {                                /* the two fades do not cross: the fade in comes first, and the fade out has what is left */
-            const float all = (float)((double)(v->end - 1 - v->start) / v->inc), in = p[SM_FIN] < 0.001f ? 0 : expmap(1, 4000, p[SM_FIN]) * 0.001f * FD_SR;
-            if (v->fo > all - in)
-                v->fo = all - in > 0 ? all - in : 0;
-        }
-    }
-    v->sus = p[SM_SUS], v->cs = env_coef(expmap(5, 60000, p[SM_DEC])), v->cr = env_coef(expmap(5, 60000, p[SM_REL]));
-    {                                                   /* the loop, in CLASSIC only: a sound that plays out has no use for one */
-        const int span = v->end - v->start, snap = p[SM_SNAP] > 0.5f;
-        int ls = v->start + (int)(p[SM_LSTART] * (float)span), le = v->start + (int)(p[SM_LEND] * (float)span);
-        if (snap && ls > v->start) ls = smp_zero(sm, ls);       /* (an end of the loop at the sound's own start or end is there already) */
-        if (snap && le < v->end - 1) le = smp_zero(sm, le);
-        if (v->mode && p[SM_LOOP] > 0.5f && le - ls >= 16) {
-            const int fade = (int)(sm->rate * 0.008f);
-            v->loop = 1, v->ls = ls, v->le = le > v->end - 1 ? v->end - 1 : le;
-            v->xf = (v->le - v->ls) / 4 < fade ? (v->le - v->ls) / 4 : fade;
-            v->xa = v->ls - v->xf >= 0, v->xb = v->le + v->xf + 1 < sm->n;
-            if (!v->xa && !v->xb)
-                v->xf = 0;
-        }
-    }
-    {                                                   /* the filter: none; a low-pass that does not ring, as two plain stages; or one that can */
-        const int kind = (int)(p[SM_FILT] + 0.5f);
-        v->lpc = 1.0f;
-        if (kind == 1 && p[SM_RES] < 0.005f)
-            v->lpc = p[SM_CUT] > 0.995f ? 1.0f : 1.0f - expf(-2 * PI * expmap(60, 20000, p[SM_CUT]) / FD_SR);
-        else if (kind >= 1 && kind <= 3) {
-            const float hz = expmap(60, 20000, p[SM_CUT]);
-            v->ftype = kind, v->fg = tanf(PI * (hz > 0.45f * FD_SR ? 0.45f * FD_SR : hz) / FD_SR), v->fk = 2.0f - 1.9f * p[SM_RES];
-        }
-    }
-    v->vel = ((float)vel / 127.0f) * ((float)vel / 127.0f) * p[SM_LEVEL] * p[SM_LEVEL] * 0.9f;
-    v->gl = cosf(p[SM_PAN] * PI * 0.5f) * 1.414f, v->gr = sinf(p[SM_PAN] * PI * 0.5f) * 1.414f;
+    v->on = 1, v->gate = 1, v->slot = slot, v->pitch = pitch, v->age = ++s->age, v->mask = mask;
+    v->rev = p[SM_REV] > 0.5f, v->mode = p[SM_MODE] > 0.5f;
+    v->key = tr->type == TY_KIT ? 1.0 : pow(2.0, (double)(pitch - 60) / 12.0);
+    v->hit = ((float)vel / 127.0f) * ((float)vel / 127.0f);
+    smp_set(v, sm, p, 1);
 }
 
 static void smp_off(int t, int pitch)
@@ -776,6 +822,8 @@ void d_note_on(int t, int pitch, int vel, const fd_clip *c, int step, int slide)
         }
     } else if (tr->type == TY_KIT) {
         const int slot = (pitch - 36) & (FD_NPAD - 1), group = (int)(tr->slot[slot].strip[PS_CHOKE] + 0.5f);
+        if (!m_pad_heard(tr, slot))                     /* muted, or another pad is soloed: it plays nothing, chokes nothing and does not light */
+            return;
         g_hits[t][slot]++;
         if (group)                                      /* its choke group's other pads fall silent */
             smp_choke(t, group, slot), e_choke(t, group, slot);
@@ -806,6 +854,17 @@ void d_all_off(int t)
     for (k = 0; k < NMV; k++)
         if (SMP[t].v[k].on)
             SMP[t].v[k].gate = 0, SMP[t].v[k].stage = 2, SMP[t].v[k].mode = 0;
+}
+
+void d_pad_hush(int t)
+{
+    int k;
+    if (P.t[t].type != TY_KIT)
+        return;
+    for (k = 0; k < NMV; k++)
+        if (SMP[t].v[k].on && !m_pad_heard(&P.t[t], SMP[t].v[k].slot))
+            SMP[t].v[k].gate = 0, SMP[t].v[k].stage = 2, SMP[t].v[k].mode = 0;     /* gone in a few milliseconds, without a click */
+    e_hush(t);
 }
 
 /* a step that holds locks and no note: the sounding voices take the values, where the instrument can */
