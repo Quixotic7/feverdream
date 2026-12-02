@@ -106,7 +106,7 @@ static void pluck_on(void *state, const fd_inctx *x, const fd_noteon *q)
         v->wp = 0, v->peak = 1;
     }
 }
-void e_drum(int t, int slot, int vel, const fd_clip *c, int step)
+void e_drum(int t, int slot, int vel, float share, const fd_clip *c, int step)
 {
     e_voice *v = take(&DRUMS[t], K_DRUM, slot);
     int i;
@@ -125,7 +125,7 @@ void e_drum(int t, int slot, int vel, const fd_clip *c, int step)
             }
     }
     v->gate = 0;                                        /* a drum is one shot: it is nobody's held note */
-    v->vel = ((float)vel / 127.0f) * ((float)vel / 127.0f);
+    v->vel = ((float)vel / 127.0f) * ((float)vel / 127.0f) * share;
     v->freq = 440.0f * powf(2.0f, (v->dp[DR_PITCH] - 69.0f) / 12.0f);
     v->gl = cosf(v->dp[DR_PAN] * PI * 0.5f) * 1.414f, v->gr = sinf(v->dp[DR_PAN] * PI * 0.5f) * 1.414f;
 }
@@ -277,7 +277,7 @@ void e_hush(int t)
     int k;
     for (k = 0; k < NEV; k++) {
         e_voice *v = &DRUMS[t].v[k];
-        if (v->on && v->kind == K_DRUM && v->fade == 0 && !m_pad_heard(&P.t[t], v->slot))
+        if (v->on && v->kind == K_DRUM && v->fade == 0 && m_slot_pad(&P.t[t], v->slot) >= 0 && !m_pad_heard(&P.t[t], m_slot_pad(&P.t[t], v->slot)))
             v->fade = 1;
     }
 }
@@ -286,7 +286,8 @@ void e_choke(int t, int group, int but)
     int k;
     for (k = 0; k < NEV; k++) {
         e_voice *v = &DRUMS[t].v[k];
-        if (v->on && v->kind == K_DRUM && v->slot != but && v->fade == 0 && (int)(P.t[t].slot[v->slot & (FD_NPAD - 1)].strip[PS_CHOKE] + 0.5f) == group)
+        const int pad = v->on && v->kind == K_DRUM ? m_slot_pad(&P.t[t], v->slot) : -1;    /* (a layer is of its pad's group) */
+        if (pad >= 0 && pad != but && v->fade == 0 && (int)(P.t[t].slot[pad].strip[PS_CHOKE] + 0.5f) == group)
             v->fade = 1;
     }
 }
@@ -329,7 +330,7 @@ int e_render(int t, float *l, float *r, int n)
         live++;
         memset(one[0], 0, sizeof(float) * (size_t)m), memset(one[1], 0, sizeof(float) * (size_t)m);
         {                                               /* a value turned while it sounds is taken now, but for the ones its step locked (docs/M0-AUDIT.md 77) */
-            const float *base = P.t[t].slot[slot & (FD_NPAD - 1)].d;
+            const float *base = P.t[t].slot[slot & (FD_NSLOT - 1)].d;
             int j;
             for (j = 0; j < DR_NP; j++)
                 if (!((v->mask >> j) & 1u))

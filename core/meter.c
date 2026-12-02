@@ -54,7 +54,7 @@ int rm_cost(const fd_project *p)
         n = r_list((fd_project *)p, t, in, FD_NINST);
         for (i = 0; i < n; i++)
             if (in[i].on && in[i].ty && in[i].role != RL_SEQ && in[i].role != RL_MIX && in[i].role != RL_STRIP)
-                sum += in[i].role == RL_PAD ? (CLASS[in[i].ty->cost & 3] + 3) / 4 : CLASS[in[i].ty->cost & 3];
+                sum += in[i].role == RL_PAD || in[i].role == RL_LAY ? (CLASS[in[i].ty->cost & 3] + 3) / 4 : CLASS[in[i].ty->cost & 3];
     }
     return sum;
 }

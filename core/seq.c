@@ -322,6 +322,7 @@ void q_play(int on)
             if (Q.tr[t].queued >= 0)
                 Q.tr[t].clip = Q.tr[t].queued;
             Q.tr[t].queued = -1;
+            d_lay_rewind(t);                            /* a pad's layers take their turns from the first again: the same from every start */
             start_head(t, Q.tick);
         }
         if (Q.arec && !Q.arr)                           /* the session, written down from its first bar */

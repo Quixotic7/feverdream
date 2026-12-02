@@ -56,6 +56,13 @@ int r_list(fd_project *p, int t, fd_inst *o, int max)
             n = put(o, n, max, k->slot[i].id, r_type(drum ? DT_DRUM : DT_PADSMP), RL_PAD, i, 1, drum ? k->slot[i].d : k->slot[i].p, drum ? DR_NP : SM_NP);
             n = put(o, n, max, k->slot[i].sid, r_type(DT_PADSTRIP), RL_STRIP, i, 1, k->slot[i].strip, PS_NP);      /* the pad's routing: its own, whatever it holds */
         }
+        for (i = 0; i < FD_NPAD; i++) {                 /* the pads' further layers, pad by pad in their order: each a device as a pad's is (docs/M0-AUDIT.md 82) */
+            int j;
+            for (j = 1; j < m_lay_n(k, i); j++) {
+                const int s = m_lay_slot(k, i, j), drum = k->slot[s].src == SRC_DRUM;
+                n = put(o, n, max, k->slot[s].id, r_type(drum ? DT_DRUM : DT_PADSMP), RL_LAY, s, 1, drum ? k->slot[s].d : k->slot[s].p, drum ? DR_NP : SM_NP);
+            }
+        }
     }
     for (i = 0; i < FD_NINS; i++)
         if (k->ins[i] != IN_NONE)
@@ -81,7 +88,7 @@ int r_dv(const fd_inst *in)
 {
     switch (in->role) {
     case RL_SEQ: return DV_SEQ;
-    case RL_SRC: case RL_PAD: return DV_SOUND;
+    case RL_SRC: case RL_PAD: case RL_LAY: return DV_SOUND;
     case RL_INS: return DV_OF_SLOT(in->at);
     case RL_MIX: return DV_MIX;
     case RL_STRIP: return -1;                           /* no place among the DV_*: it is reached by its id alone */

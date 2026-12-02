@@ -657,6 +657,48 @@ const KICK = [0, 8], SNARE = [4, 12], HAT = [2, 6, 10, 14];
     x.w_macron(0, 8);
   }
 
+  // (docs/M0-AUDIT.md 82) a pad's layers: made, set, shared out and locked by the page's own commands, and kept in the kit the page makes
+  {
+    const laysOf = (t, pad) => M().tracks[t].devices.filter((q) => q.role === "layer" && q.pad === pad), strip = (t, pad) => find(M().tracks[t].devices, "strip", pad);
+    const strike = (vel = 100) => { let zc = 0, last = 0; x.w_pad(0, 37, vel); const r = x.play(160, (b, f) => { for (let i = 0; i < 128; i++) { if (last <= 0 && f[i] > 0) zc++; last = f[i]; } }); x.w_pad(0, 37, 0); x.play(400); return { rms: r.rms, zc }; };
+    const fx = (r) => r.rms.toFixed(4) + "/" + r.zc, like = (a, b) => Math.abs(a.rms - b.rms) <= 0.02 * b.rms && Math.abs(a.zc - b.zc) <= 0.1 * b.zc;   // a drum synth's noise is never the same twice
+    x.w_play(0); x.play(BAR); x.w_padsel(0, 1);
+    const one = strike(), again = strike();
+    const place = x.w_layer(0, 1, 0);                   // one more layer on pad 2: the engine says which place it took
+    x.w_padsrc(0, place, 1, 6);                         // a drum synth there
+    const two = strike(), L1 = laysOf(0, 1);
+    ok("a layer added by the page takes the first free place, is the one shown, and sounds with the pad's first", near(one, again) && place === 32 && L1.length === 1 && L1[0].at === 32 && L1[0].type === DT_DRUM && M().tracks[0].laysel === 1 && two.rms > one.rms * 1.05,
+      "place " + place + ", type " + (L1[0] || {}).type + ", shown " + M().tracks[0].laysel + "; twice alone " + fx(one) + " " + fx(again) + "; the pad alone " + fx(one) + ", with its second layer " + fx(two));
+    x.w_layer(0, 1, 3, 1, 0.4); x.w_layer(0, 1, 7, 1, 1);       // its level, and muted
+    const muted = strike(), L2 = laysOf(0, 1)[0].lay;
+    ok("a layer's level and its mute are in the project; muted, the pad sounds as it did with one layer", !!L2 && Math.abs(L2[0] - 0.4) < 1e-3 && L2[4] === 1 && near(muted, one), JSON.stringify(L2) + "; " + fx(muted));
+    x.w_layer(0, 1, 7, 1, 0); x.w_layer(0, 1, 3, 1, 0.8);
+    x.byId = true; x.pad = 1; x.w_set(0, 12, 5, 4);     // the pad's mode: the last of the five, MORPH. The strip is named by its id, as the page names it
+    x.w_set(0, 12, 6, 0); const m0 = strike();
+    x.w_set(0, 12, 6, 1); const m1 = strike();
+    ok("MORPH at nothing plays the first layer alone, and at the top the last alone", strip(0, 1).p[5] === 4 && near(m0, one) && !near(m1, one) && !near(m1, two), "mode " + strip(0, 1).p[5] + "; at nothing " + fx(m0) + ", at the top " + fx(m1) + ", both " + fx(two));
+    x.w_set(0, 12, 6, 0);
+    x.w_lockstep(0, 2); x.w_set(0, 12, 6, 0.75); x.w_lockstep(0, -1);
+    const lk = M().tracks[0].clips[0].locks.filter((l) => l[1] === strip(0, 1).id);
+    ok("MORPH locks on a step, by the pad's strip", x.last.ok && lk.length === 1 && lk[0][0] === 2 && lk[0][2] === 6 && (strip(0, 1).p[6] || 0) === 0, JSON.stringify(lk));
+    x.w_lockstep(0, 2); x.w_unlock(0, 6, strip(0, 1).id); x.w_lockstep(0, -1);
+    x.w_map(0, strip(0, 1).id, 6, 2, 0, 0, 1);          // the first macro takes MORPH from nothing to the top
+    x.w_macro(0, 0, 1);
+    const mm = strike();
+    ok("a macro mapped to MORPH moves it: turned up, the last layer alone", x.last.ok && like(mm, m1) && !like(mm, one), fx(mm) + ", as " + fx(m1));
+    const kk = kitOf(M(), 0, "Layer Kit");
+    x.w_kitload(k2, kk.text);
+    const K1 = laysOf(k2, 1), S2 = strip(k2, 1);
+    ok("the kit the page makes carries the pad's layers, their values and the pad's mode", x.last.ok && K1.length === 1 && K1[0].type === DT_DRUM && S2.p[5] === 4 && canon(K1[0].p) === canon(laysOf(0, 1)[0].p) && (M().tracks[k2].maps || []).some((m) => m[0] === S2.id && m[1] === 6),
+      K1.length + " layer on pad 2 of the other kit, at place " + (K1[0] || {}).at + "; mode " + S2.p[5]);
+    x.w_macro(0, 0, 0);
+    x.w_map(0, strip(0, 1).id, 6, 2, 0, 4);       // the mapping taken away
+    x.w_layer(0, 1, 1, 1);                              // the second layer taken away
+    x.pad = 1; x.w_set(0, 12, 5, 0); x.pad = 0; x.byId = false;
+    const gone = strike();
+    ok("a layer taken away is gone from the project, the first is the one shown, and the pad sounds as it did", x.last.ok && laysOf(0, 1).length === 0 && (M().tracks[0].laysel || 0) === 0 && near(gone, one), fx(gone));
+  }
+
   // the library as one file: out and back, sounds and all
   const lib = { presets: [{ name: p.name, kind: p.kind, device: p.device, text: p.text }, { name: e.name, kind: e.kind, device: e.device, text: e.text }], kits: [{ name: k.name, text: k.text, sounds: [{ slot: 5, name: "MINE", wav: wavFloat(wave) }] }] };
   const zip = libraryZip(lib), back = await libraryFrom(zip), snd = back && back.kits[0] && back.kits[0].sounds[0], heard = snd && wavRead(snd.wav);

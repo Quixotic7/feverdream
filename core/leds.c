@@ -68,6 +68,10 @@ static uint8_t pad_led(int pad, int blink)
     if (k->type == TY_KIT) {
         if (col < 4 || m_kit_both(k))
             return pitch - 36 == k->pad_sel ? FD_TRACK_COL[t] : FD_TRACK_DIM[t];
+        if (m_kit_lays(k)) {                            /* the chosen pad's layers: the lower two rows choose one, the upper two play one alone */
+            const int i = (r & 1) * 4 + col - 4, has = i < m_lay_n(k, k->pad_sel & (FD_NPAD - 1));
+            return !has ? C_OFF : r >= 2 ? C_GREY : i == k->lay_sel ? C_WHITE : FD_TRACK_COL[t];
+        }
         return (r * 4 + col - 4) >= 12 ? C_LGREY : C_GREY;
     }
     if (((pitch - P.root) % 12 + 12) % 12 == 0)
@@ -127,6 +131,36 @@ static int kit_pad_rgb(int pad, uint32_t now, int rgb[3])
             for (i = 0; i < n; i++)
                 if (c_clip()->n[idx[i]].pitch == 36 + l)
                     white = 255;
+        }
+    } else if (m_kit_lays(k)) {
+        /* The chosen pad's layers (docs/M0-AUDIT.md 82). The lower two rows choose: a layer is its track's colour, the
+         * chosen one white, a muted one barely lit, a place with no layer dark. The upper two play one alone: a layer
+         * that holds a sound is a dim white, bright while it sounds or is held. */
+        const int p = k->pad_sel & (FD_NPAD - 1), i = (r & 1) * 4 + col - 4, s = i < m_lay_n(k, p) ? m_lay_slot(k, p, i) : -1;
+        const int full = s >= 0 && !m_pad_empty(&k->slot[s]), mute = s >= 0 && k->slot[s].lay[LA_MUTE] > 0.5f;
+        static uint8_t seen[FD_NLAY];
+        static uint32_t at[FD_NLAY];
+        static int of = -1;
+        if (s >= 0) {                                   /* a layer's strikes, counted by the engine: lit for a moment after each */
+            const uint8_t hn = (uint8_t)d_lay_hits(t, s);
+            if (of == t * FD_NPAD + p && hn != seen[i] && r < 2)
+                at[i] = now ? now : 1;
+            if (r < 2)
+                seen[i] = hn;
+        }
+        if (r == 1 && col == 7)
+            of = t * FD_NPAD + p;                       /* (the last of the pads that choose: every count has been read for this pad) */
+        if (s < 0)
+            ;                                           /* dark */
+        else if (r >= 2)
+            white = !full ? 0 : C.padlay[pad] || (at[i] && now - at[i] < GLOW_MS) ? 255 : mute ? 12 : 56;
+        else if (i == k->lay_sel)
+            white = 255;
+        else
+            f = !full ? 20 : mute ? 20 : at[i] && now - at[i] < GLOW_MS ? 256 : 110;
+        if (s < 0 || (r >= 2 && !white)) {
+            rgb[0] = rgb[1] = rgb[2] = 0;
+            return 1;
         }
     } else
         white = C.padpitch[pad] >= 0 ? 255 : 36 + (r * 4 + col - 4) * 10;

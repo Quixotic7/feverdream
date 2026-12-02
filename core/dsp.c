@@ -74,12 +74,21 @@ typedef struct {
 typedef struct { smp_voice v[NMV]; uint32_t age; } smp_t;
 
 static smp_t SMP[FD_NT];
-static sample_t SAM[FD_NT][FD_NPAD];
+static sample_t SAM[FD_NT][FD_NSLOT];
 static sample_t BUILT[FD_NBUILTIN];
 static float g_meter[FD_NT + 1], g_gl[FD_NT], g_gr[FD_NT];
-static uint32_t g_miss[FD_NT];                          /* a bit a place: its sound could not be found, a starter sound stands in */
-uint32_t d_missing(int t) { return g_miss[t & (FD_NT - 1)]; }
-void d_sample_missing(int t, int slot, int on) { g_miss[t] = on ? g_miss[t] | 1u << (slot & (FD_NPAD - 1)) : g_miss[t] & ~(1u << (slot & (FD_NPAD - 1))); }
+static uint64_t g_miss[FD_NT];                          /* a bit a place: its sound could not be found, a starter sound stands in */
+uint32_t d_missing(int t)                               /* a bit a pad: a pad whose further layer lacks its sound is marked as one that lacks its own */
+{
+    uint32_t m = (uint32_t)g_miss[t &= FD_NT - 1];
+    int s;
+    for (s = FD_NPAD; s < FD_NSLOT && g_miss[t] >> FD_NPAD; s++)
+        if ((g_miss[t] >> s & 1u) && m_slot_pad(&P.t[t], s) >= 0)
+            m |= 1u << m_slot_pad(&P.t[t], s);
+    return m;
+}
+int d_slot_missing(int t, int slot) { return (int)(g_miss[t & (FD_NT - 1)] >> (slot & (FD_NSLOT - 1)) & 1u); }
+void d_sample_missing(int t, int slot, int on) { g_miss[t] = on ? g_miss[t] | (uint64_t)1 << (slot & (FD_NSLOT - 1)) : g_miss[t] & ~((uint64_t)1 << (slot & (FD_NSLOT - 1))); }
 static int g_click, g_click_acc, g_voices;
 static float g_scope[FD_NT + 1][FD_SCOPE];
 static int g_sw;
@@ -384,10 +393,20 @@ static uint32_t locks_of(const fd_clip *c, int step, uint32_t id, float *lv)
 static float KB[FD_NINS + 1][2][MAXN], g_one[2][MAXN], g_padgain[FD_NT];
 void d_pad_out(int t, int slot, const float *l, const float *r, int n)
 {
-    const fd_slot *s = &P.t[t].slot[slot & (FD_NPAD - 1)];
+    /* a layer goes the way its pad goes (docs/M0-AUDIT.md 82), at the layer's own level, which is taken here so that
+     * a level moved while it sounds is heard; the routing is the pad's */
+    const fd_track *k = &P.t[t];
+    const int pad = m_slot_pad(k, slot);
+    const fd_slot *s = &k->slot[pad < 0 ? slot & (FD_NSLOT - 1) : pad];
     const int e = (int)(s->strip[PS_ENTRY] + 0.5f), at = e < 0 ? 0 : e > FD_NINS ? FD_NINS : e;
-    const float fx = s->strip[PS_FX];
+    const float fx = s->strip[PS_FX], lv = k->slot[slot & (FD_NSLOT - 1)].lay[LA_LEVEL] * 1.25f, g = lv * lv;
+    static float lay[2][MAXN];
     int i, b;
+    if (g < 0.999f || g > 1.001f) {
+        for (i = 0; i < n && i < MAXN; i++)
+            lay[0][i] = l[i] * g, lay[1][i] = r[i] * g;
+        l = lay[0], r = lay[1];
+    }
     if (fx >= 0.999f || at == FD_NINS)                  /* all of it in where it enters (or it enters nowhere: dry) */
         for (i = 0; i < n; i++)
             KB[at][0][i] += l[i], KB[at][1][i] += r[i];
@@ -428,7 +447,7 @@ static void smp_render(int t, float *l, float *r, int n)
         }
         g_voices++;
         {                                               /* a value turned while it sounds: taken now, but for the ones its step locked */
-            const float *base = P.t[t].slot[v->slot & (FD_NPAD - 1)].p;
+            const float *base = P.t[t].slot[v->slot & (FD_NSLOT - 1)].p;
             float p[SM_NP], lv[SM_NP];
             uint32_t lm;
             int j, turned = 0;
@@ -587,7 +606,8 @@ static void smp_choke(int t, int group, int but)
     int k;
     for (k = 0; k < NMV; k++) {
         smp_voice *v = &SMP[t].v[k];
-        if (v->on && v->slot != but && (int)(P.t[t].slot[v->slot & (FD_NPAD - 1)].strip[PS_CHOKE] + 0.5f) == group)
+        const int pad = v->on ? m_slot_pad(&P.t[t], v->slot) : -1;       /* (a layer is of its pad's group) */
+        if (pad >= 0 && pad != but && (int)(P.t[t].slot[pad].strip[PS_CHOKE] + 0.5f) == group)
             v->stage = 2, v->mode = 0, v->gate = 0;     /* gone in a few milliseconds, without a click */
     }
 }
@@ -726,12 +746,13 @@ static void smp_set(smp_voice *v, const sample_t *sm, const float *p, int first)
         }
     }
 }
-static void smp_on(int t, int pitch, int vel, const fd_clip *c, int step)
+/* slot: on a kit, the place that sounds (a pad's own, or one of its further layers); share: how much of the hit it
+ * gets, 1 all of it (docs/M0-AUDIT.md 82) */
+static void smp_on(int t, int slot, int pitch, int vel, float share, const fd_clip *c, int step)
 {
     const fd_track *tr = &P.t[t];
     smp_t *s = &SMP[t];
-    const int slot = tr->type == TY_KIT ? (pitch - 36) & (FD_NPAD - 1) : 0;
-    const sample_t *sm = &SAM[t][slot];
+    const sample_t *sm = &SAM[t][slot &= FD_NSLOT - 1];
     smp_voice *v = 0;
     float p[SM_NP], mo[SM_NP], lv[SM_NP];
     uint32_t mask = 0, mm, lm;
@@ -764,7 +785,7 @@ static void smp_on(int t, int pitch, int vel, const fd_clip *c, int step)
     v->mm = mm, memcpy(v->mo, mo, sizeof v->mo);
     v->rev = p[SM_REV] > 0.5f, v->mode = p[SM_MODE] > 0.5f;
     v->key = tr->type == TY_KIT ? 1.0 : pow(2.0, (double)(pitch - 60) / 12.0);
-    v->hit = ((float)vel / 127.0f) * ((float)vel / 127.0f);
+    v->hit = ((float)vel / 127.0f) * ((float)vel / 127.0f) * share;
     v->shc = 1;                                         /* (8-BIT takes its first frame at once) */
     smp_set(v, sm, p, 1);
 }
@@ -959,6 +980,139 @@ static void lp_render(int t, float *l, float *r, int n)
 static uint8_t g_hits[FD_NT][FD_NPAD];
 int d_pad_hits(int t, int slot) { return g_hits[t & (FD_NT - 1)][slot & (FD_NPAD - 1)]; }
 
+/* ------------------------------------------------------------------ a kit's pad struck (docs/M0-AUDIT.md 82)
+ * A pad holds one layer or several (core.h). Which of them a hit sounds, and how much of each, is worked out here,
+ * once a hit; each that sounds is then a note on a device of its own, with its own locks and what follows its own
+ * sources, and goes out the pad's way (d_pad_out). A layer that is muted or holds nothing is passed over by every
+ * mode. A layer heard alone (soloed) is the other way about: while any is, those sound on every hit, whole, whatever
+ * the mode, since that is for listening to a layer and not for playing. */
+static uint8_t g_lhits[FD_NT][FD_NSLOT];                /* how many times each place has sounded, counted round in a byte */
+static uint8_t g_turn[FD_NT][FD_NPAD];                  /* CYCLE: which of the pad's layers that are there sounds next */
+static uint8_t g_was[FD_NT][FD_NPAD];                   /* RANDOM: one more than the layer drawn last; 0: none yet */
+static uint8_t g_lvel[FD_NT][FD_NPAD];                  /* how hard the pad was last struck */
+static uint32_t g_lrng = 0x2545F491u;
+int d_lay_hits(int t, int slot) { return g_lhits[t & (FD_NT - 1)][slot & (FD_NSLOT - 1)]; }
+int d_pad_vel(int t, int pad) { return g_lvel[t & (FD_NT - 1)][pad & (FD_NPAD - 1)]; }
+void d_lay_rewind(int t) { memset(g_turn[t & (FD_NT - 1)], 0, sizeof g_turn[0]), memset(g_was[t & (FD_NT - 1)], 0, sizeof g_was[0]); }
+/* the pad's layers that are there to be played: not muted, and holding something. live: which they are, in order */
+static int lay_live(const fd_track *tr, int pad, int *live)
+{
+    const int n = m_lay_n(tr, pad);
+    int i, nl = 0;
+    for (i = 0; i < n; i++) {
+        const fd_slot *q = &tr->slot[m_lay_slot(tr, pad, i)];
+        if (q->lay[LA_MUTE] <= 0.5f && !m_pad_empty(q))
+            live[nl++] = i;
+    }
+    return nl;
+}
+int d_lay_next(int t, int pad)
+{
+    const fd_track *tr = &P.t[t & (FD_NT - 1)];
+    int live[FD_NLAY];
+    const int nl = lay_live(tr, pad &= FD_NPAD - 1, live);
+    return nl ? live[g_turn[t & (FD_NT - 1)][pad] % nl] : -1;
+}
+/* one of the pad's routing's values as this hit finds it: what its step locked, else where it stands with what the
+ * hand is doing added (a macro that holds it has already put it where it stands) */
+static float strip_now(int t, const fd_slot *ps, int id, const fd_clip *c, int step)
+{
+    float v = ps->strip[id], add[PS_NP] = { 0 };
+    int i;
+    for (i = 0; c && i < c->nl; i++)
+        if (c->l[i].step == step && c->l[i].inst == ps->sid && c->l[i].param == id)
+            return c->l[i].v < 0 ? 0 : c->l[i].v > 1 ? 1 : c->l[i].v;
+    if (P.t[t].nmap && (md_live(t, ps->sid, add, PS_NP) >> id & 1u))
+        v += add[id];
+    return v < 0 ? 0 : v > 1 ? 1 : v;
+}
+static void lay_one(int t, int slot, int pitch, int vel, float share, const fd_clip *c, int step)
+{
+    const fd_track *tr = &P.t[t];
+    g_lhits[t][slot]++;
+    md_note(t, slot, tr->slot[slot].id, &vel);
+    if (tr->slot[slot].src == SRC_DRUM) e_drum(t, slot, vel, share, c, step);
+    else smp_on(t, slot, pitch, vel, share, c, step);
+}
+/* only: under 0, the pad as it is played; else that one of its layers by itself, whole, whatever the mode */
+static void kit_on(int t, int pad, int pitch, int vel, const fd_clip *c, int step, int only)
+{
+    const fd_track *tr = &P.t[t];
+    const fd_slot *ps = &tr->slot[pad];
+    const int n = m_lay_n(tr, pad), group = (int)(ps->strip[PS_CHOKE] + 0.5f), mode = (int)(ps->strip[PS_MODE] + 0.5f);
+    int live[FD_NLAY], nl, i, solo = 0;
+    float sh[FD_NLAY] = { 0 };
+    g_hits[t][pad]++, g_lvel[t][pad] = (uint8_t)vel;
+    if (group)                                          /* its choke group's other pads fall silent */
+        smp_choke(t, group, pad), e_choke(t, group, pad);
+    nl = lay_live(tr, pad, live);
+    for (i = 0; i < n; i++)
+        solo |= tr->slot[m_lay_slot(tr, pad, i)].lay[LA_SOLO] > 0.5f;
+    if (only >= 0) {
+        if (only < n)
+            sh[only] = 1;
+    } else if (solo) {
+        for (i = 0; i < n; i++)
+            sh[i] = tr->slot[m_lay_slot(tr, pad, i)].lay[LA_SOLO] > 0.5f;
+    } else if (!nl)
+        ;                                               /* every layer muted or empty: nothing */
+    else if (mode == PM_VEL) {
+        /* inside its range a layer is whole. Past an end it falls away over the fade (up to 24 strengths either
+         * side of the end), so two ranges that meet cross over; an end at the very bottom or top has nothing to
+         * cross with and is plain. Ranges may leave a gap, where nothing sounds, or overlap, where both do */
+        const float f = strip_now(t, ps, PS_FADE, c, step) * 24.0f;
+        for (i = 0; i < nl; i++) {
+            const fd_slot *q = &tr->slot[m_lay_slot(tr, pad, live[i])];
+            const float lo = q->lay[LA_LO] * 127.0f, hi = q->lay[LA_HI] * 127.0f, v = (float)vel;
+            float a = lo <= 1 || f < 0.5f ? (float)(v >= lo - 0.5f) : (v - (lo - f)) / (2 * f), b = hi >= 126.5f || f < 0.5f ? (float)(v <= hi + 0.5f) : (hi + f - v) / (2 * f);
+            a = a < 0 ? 0 : a > 1 ? 1 : a, b = b < 0 ? 0 : b > 1 ? 1 : b;
+            sh[live[i]] = sqrtf(a * b);                 /* (as loud as the square root of its share: two that cross keep the loudness between them) */
+        }
+    } else if (mode == PM_CYCLE) {
+        const int turn = g_turn[t][pad] % nl;
+        sh[live[turn]] = 1;
+        g_turn[t][pad] = (uint8_t)((turn + 1) % nl);
+    } else if (mode == PM_RANDOM) {
+        int pool[FD_NLAY], np = 0, pick;
+        float sum = 0, r;
+        for (i = 0; i < nl; i++)
+            if (tr->slot[m_lay_slot(tr, pad, live[i])].lay[LA_CHANCE] > 0.005f)
+                pool[np++] = live[i];
+        if (ps->strip[PS_NOREP] > 0.5f && np > 1)      /* never the same twice running, while there is another to draw */
+            for (i = 0; i < np; i++)
+                if (pool[i] + 1 == g_was[t][pad]) {
+                    pool[i] = pool[--np];
+                    break;
+                }
+        for (i = 0; i < np; i++)
+            sum += tr->slot[m_lay_slot(tr, pad, pool[i])].lay[LA_CHANCE];
+        g_lrng = g_lrng * 1664525u + 1013904223u;
+        r = (float)(g_lrng >> 8) / 16777216.0f * sum;
+        for (i = 0, pick = np ? pool[np - 1] : -1; i < np; i++)
+            if ((r -= tr->slot[m_lay_slot(tr, pad, pool[i])].lay[LA_CHANCE]) <= 0) {
+                pick = pool[i];
+                break;
+            }
+        if (pick >= 0)
+            sh[pick] = 1, g_was[t][pad] = (uint8_t)(pick + 1);
+    } else if (mode == PM_MORPH && nl > 1) {
+        const float pos = strip_now(t, ps, PS_MORPH, c, step) * (float)(nl - 1);
+        const int i0 = (int)pos > nl - 2 ? nl - 2 : (int)pos;
+        const float fr = pos - (float)i0;
+        sh[live[i0]] = sqrtf(1 - fr), sh[live[i0 + 1]] = sqrtf(fr);
+    } else                                              /* STACK, and MORPH with one layer to stand on */
+        for (i = 0; i < nl; i++)
+            sh[live[i]] = 1;
+    for (i = 0; i < n; i++)
+        if (sh[i] > 0.0005f)
+            lay_one(t, m_lay_slot(tr, pad, i), pitch, vel, sh[i], c, step);
+}
+void d_lay_hear(int t, int pad, int layer, int vel)
+{
+    if (P.t[t &= FD_NT - 1].type == TY_KIT && vel > 0)
+        kit_on(t, pad & (FD_NPAD - 1), 36 + (pad & (FD_NPAD - 1)), vel > 127 ? 127 : vel, 0, 0, layer);
+}
+
 void d_note_on(int t, int pitch, int vel, const fd_clip *c, int step, int slide)
 {
     const fd_track *tr = &P.t[t];
@@ -984,18 +1138,13 @@ void d_note_on(int t, int pitch, int vel, const fd_clip *c, int step, int slide)
             }
         }
     } else if (tr->type == TY_KIT) {
-        const int slot = (pitch - 36) & (FD_NPAD - 1), group = (int)(tr->slot[slot].strip[PS_CHOKE] + 0.5f);
-        if (!m_pad_heard(tr, slot))                     /* muted, or another pad is soloed: it plays nothing, chokes nothing and does not light */
+        const int pad = (pitch - 36) & (FD_NPAD - 1);
+        if (!m_pad_heard(tr, pad))                      /* muted, or another pad is soloed: it plays nothing, chokes nothing and does not light */
             return;
-        g_hits[t][slot]++;
-        md_note(t, slot, tr->slot[slot].id, &vel);
-        if (group)                                      /* its choke group's other pads fall silent */
-            smp_choke(t, group, slot), e_choke(t, group, slot);
-        if (tr->slot[slot].src == SRC_DRUM) e_drum(t, slot, vel, c, step);
-        else smp_on(t, pitch, vel, c, step);
+        kit_on(t, pad, pitch, vel, c, step, -1);
     } else {
         md_note(t, 0, tr->id_src, &vel);
-        smp_on(t, pitch, vel, c, step);
+        smp_on(t, 0, pitch, vel, 1, c, step);
     }
 }
 
@@ -1028,7 +1177,7 @@ void d_pad_hush(int t)
     if (P.t[t].type != TY_KIT)
         return;
     for (k = 0; k < NMV; k++)
-        if (SMP[t].v[k].on && !m_pad_heard(&P.t[t], SMP[t].v[k].slot))
+        if (SMP[t].v[k].on && m_slot_pad(&P.t[t], SMP[t].v[k].slot) >= 0 && !m_pad_heard(&P.t[t], m_slot_pad(&P.t[t], SMP[t].v[k].slot)))
             SMP[t].v[k].gate = 0, SMP[t].v[k].stage = 2, SMP[t].v[k].mode = 0;     /* gone in a few milliseconds, without a click */
     e_hush(t);
 }
@@ -1394,7 +1543,7 @@ void d_sample_swap(int t, int a, int b)
  * simply pointed at again. */
 float *d_sample_dup(int t, int slot, int *frames)
 {
-    const sample_t *s = &SAM[t & (FD_NT - 1)][slot & (FD_NPAD - 1)];
+    const sample_t *s = &SAM[t & (FD_NT - 1)][slot & (FD_NSLOT - 1)];
     float *d;
     *frames = 0;
     if (!s->d || !s->own || s->n < 1 || !(d = malloc(sizeof(float) * (size_t)(s->n + 4))))
@@ -1658,7 +1807,7 @@ void d_sample_lend(int t, int slot, float *d, int n, const char *name)
 }
 int d_sample_settle(int t, int slot, const float *lent, float *copy)
 {
-    sample_t *s = &SAM[t & (FD_NT - 1)][slot & (FD_NPAD - 1)];
+    sample_t *s = &SAM[t & (FD_NT - 1)][slot & (FD_NSLOT - 1)];
     if (!lent || s->d != lent)
         return 0;
     s->own = 1;
@@ -1675,19 +1824,19 @@ long d_sample_bytes(void)
     long n = 0;
     int t, s;
     for (t = 0; t < FD_NT; t++)
-        for (s = 0; s < FD_NPAD; s++)
+        for (s = 0; s < FD_NSLOT; s++)
             if (SAM[t][s].d && SAM[t][s].own)
                 n += (long)(SAM[t][s].n + 4) * (long)sizeof(float);
     return n;
 }
-const float *d_sample_data(int t, int slot) { return SAM[t & (FD_NT - 1)][slot & (FD_NPAD - 1)].d; }
-double d_sample_secs(int t, int slot) { const sample_t *s = &SAM[t][slot & (FD_NPAD - 1)]; return s->d && s->rate > 0 ? (double)s->n / (double)s->rate : 0; }
-int d_sample_rate(int t, int slot) { return SAM[t & (FD_NT - 1)][slot & (FD_NPAD - 1)].rate; }
+const float *d_sample_data(int t, int slot) { return SAM[t & (FD_NT - 1)][slot & (FD_NSLOT - 1)].d; }
+double d_sample_secs(int t, int slot) { const sample_t *s = &SAM[t][slot & (FD_NSLOT - 1)]; return s->d && s->rate > 0 ? (double)s->n / (double)s->rate : 0; }
+int d_sample_rate(int t, int slot) { return SAM[t & (FD_NT - 1)][slot & (FD_NSLOT - 1)].rate; }
 
 /* where the newest note of a sampler's sound is reading it, 0..1 of the sound; -1: none is sounding */
 float d_smp_pos(int t, int slot)
 {
-    const sample_t *sm = &SAM[t][slot & (FD_NPAD - 1)];
+    const sample_t *sm = &SAM[t][slot & (FD_NSLOT - 1)];
     const smp_voice *best = 0;
     int k;
     for (k = 0; k < NMV; k++) {

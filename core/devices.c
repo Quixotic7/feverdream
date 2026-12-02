@@ -18,7 +18,7 @@ const char *const FD_SFX_AB[SFX_N][4] = {               /* an effect's two value
     { "AMOUNT", "DECAY", "Pitch Amount", "Pitch Decay" }, { "AMOUNT", "TIME", "Punch Amount", "Punch Time" }, { "RATE", "BITS", "8-Bit Rate", "8-Bit Depth" },
     { "AMOUNT", "FREQ", "FM Amount", "FM Frequency" }, { "AMOUNT", "FREQ", "Ring Mod Amount", "Ring Mod Frequency" }, { "AMOUNT", "FREQ", "Sub Amount", "Sub Frequency" },
     { "AMOUNT", "COLOR", "Noise Amount", "Noise Color" } };
-static const char *const KITLAY[LK_N] = { "16 PADS", "32 PADS" };
+static const char *const KITLAY[LK_N] = { "16 PADS", "32 PADS", "LAYERS" };
 static const char *const FEELS[] = { "STRAIGHT", "TRIPLET" };
 static const char *const RATIOS[] = { "0.5", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "12", "14" };
 static const char *const DWAVES[] = { "SINE", "TRI", "SQUARE", "METAL" };
@@ -225,15 +225,21 @@ static const fd_dev TUM_DEV = { "TUMBLE", "Tumble sequencer", TUM_PAR, TB_NP, TU
 /* a kit pad's routing: its choke group, where it enters the track's effects, its own sends */
 static const char *const CHOKES[] = { "OFF", "1", "2", "3", "4", "5", "6", "7", "8" };
 static const char *const ENTRIES[] = { "BEFORE FX", "AFTER FX 1", "AFTER FX 2", "AFTER FX 3", "AFTER FX 4" };
+/* .. and how its layers share a hit (docs/M0-AUDIT.md 82). MORPH and FADE can be locked on a step, and follow a source */
+static const char *const NOYES[] = { "OFF", "ON" };
 static const fd_param STRIP_PAR[PS_NP] = {
     { PS_CHOKE, "Choke Group", "CHOKE", K_CHOICE, 0, 8, 0, 0, 0, PIC_CHOKE, 0, CHOKES },
     { PS_ENTRY, "Enters The Effects", "ENTERS", K_CHOICE, 0, FD_NINS, 0, 0, 0, PIC_ENTER, 0, ENTRIES },
     { PS_S1, "Pad Send A", "SEND A", K_CONT, 0, 100, 0, CV_LIN, U_PCT, PIC_SEND1, 0, 0 },
     { PS_S2, "Pad Send B", "SEND B", K_CONT, 0, 100, 0, CV_LIN, U_PCT, PIC_SEND2, 0, 0 },
     { PS_FX, "Effects Send", "FX SEND", K_CONT, 0, 100, 1, CV_LIN, U_PCT, PIC_PADFX, 0, 0 },
+    { PS_MODE, "Layer Mode", "MODE", K_CHOICE, 0, PM_N - 1, 0, 0, 0, PIC_BAR, 0, FD_PM_NAME },
+    { PS_MORPH, "Layer Morph", "MORPH", K_CONT, 0, 100, 0, CV_LIN, U_PCT, PIC_BAR, PF_LOCK, 0 },
+    { PS_FADE, "Velocity Fade", "FADE", K_CONT, 0, 100, 0, CV_LIN, U_PCT, PIC_BAR, PF_LOCK, 0 },
+    { PS_NOREP, "No Repeat", "NO REP", K_TOGGLE, 0, 1, 1, 0, 0, PIC_BAR, 0, NOYES },
 };
-static const fd_page STRIP_PAGE[] = { { "PAD", 5, { PS_CHOKE, PS_ENTRY, PS_S1, PS_S2, PS_FX } } };
-static const fd_dev STRIP_DEV = { "PAD", "Pad routing", STRIP_PAR, PS_NP, STRIP_PAGE, 1, 0 };
+static const fd_page STRIP_PAGE[] = { { "PAD", 5, { PS_CHOKE, PS_ENTRY, PS_S1, PS_S2, PS_FX } }, { "LAYERS", 4, { PS_MODE, PS_MORPH, PS_FADE, PS_NOREP } } };
+static const fd_dev STRIP_DEV = { "PAD", "Pad routing", STRIP_PAR, PS_NP, STRIP_PAGE, 2, 0 };
 
 static const fd_param MIX_PAR[MX_NP] = {
     { MX_LEVEL, "Track Level", "LEVEL", K_CONT, 0, 1, 0.72f, CV_GAIN, U_DB, PIC_MIXLEVEL, 0, 0 },
@@ -409,7 +415,7 @@ static const fd_devtype TYPES[] = {
     { DT_KIT, 1, CAT_INSTRUMENT, &RACK_DEV, 1, 0, 0, 1, 0, 0, 0, -1, "rack", 0 },
     { DT_PADSMP, 4, CAT_PAD, &PADSMP_DEV, 1, 0, 0, 1, 1, 1, 1, SRC_SAMPLE, "sampler", 0 },
     { DT_DRUM, 1, CAT_PAD, &DR_DEV, 1, 0, 0, 1, 2, 1, 1, SRC_DRUM, "drum", 0 },
-    { DT_PADSTRIP, 1, CAT_STRIP, &STRIP_DEV, 0, 0, 1, 1, 0, 0, 0, -1, "strip", 0 },
+    { DT_PADSTRIP, 1, CAT_STRIP, &STRIP_DEV, 0, 0, 1, 1, 0, 0, 1, -1, "strip", 0 },
     { DT_LOOP, 1, CAT_INSTRUMENT, &LOOP_DEV, 0, 0, 0, 1, 1, 1, 0, -2, "loop", 0 },
     { DT_DRIVE, 1, CAT_FX, &INS_DEV[IN_DRIVE], 0, 0, 1, 1, 2, 0, 1, IN_DRIVE, "drive", 0 },
     { DT_CRUSH, 1, CAT_FX, &INS_DEV[IN_CRUSH], 0, 0, 1, 1, 1, 0, 1, IN_CRUSH, "crush", 0 },
@@ -582,7 +588,7 @@ const fd_dev *dev_of(int track, int dv)
         if (ty == TY_SYNTH)
             return dev_engine(P.t[track].engine);
         if (ty == TY_KIT)
-            return P.t[track].slot[P.t[track].pad_sel & (FD_NPAD - 1)].src == SRC_DRUM ? &DR_DEV : &KIT_DEV;
+            return P.t[track].slot[m_cur_slot(&P.t[track])].src == SRC_DRUM ? &DR_DEV : &KIT_DEV;
         if (ty == TY_AUDIO)
             return &LOOP_DEV;
         return &SMP_DEV;
@@ -601,7 +607,7 @@ const fd_param *dev_param(const fd_dev *d, int id)
     return 0;
 }
 
-static int slot_of(const fd_track *t) { return t->type == TY_KIT ? t->pad_sel & (FD_NPAD - 1) : 0; }
+static int slot_of(const fd_track *t) { return m_cur_slot(t); }      /* on a kit: the chosen pad's chosen layer (docs/M0-AUDIT.md 82) */
 
 float dev_get(int track, int dv, int id)
 {
@@ -609,7 +615,7 @@ float dev_get(int track, int dv, int id)
     const fd_clip *c = &t->clip[t->clip_sel];
     switch (dv) {
     case DV_PADS:
-        return id == PD_LAYOUT ? (t->type == TY_KIT ? m_kit_both(t) : t->layout) : id == PD_ROOT ? P.root : id == PD_SCALE ? P.scale : t->oct;
+        return id == PD_LAYOUT ? (t->type == TY_KIT ? (t->layout < LK_N ? t->layout : LK_VEL) : t->layout) : id == PD_ROOT ? P.root : id == PD_SCALE ? P.scale : t->oct;
     case DV_SEQ:
         switch (id) {
         case TG_MICRO: return 0;
@@ -645,7 +651,7 @@ void dev_set(int track, int dv, int id, float v)
     const int i = (int)lroundf(v);
     switch (dv) {
     case DV_PADS:
-        if (id == PD_LAYOUT) t->layout = (uint8_t)(t->type == TY_KIT ? i == LK_BOTH : i);
+        if (id == PD_LAYOUT) t->layout = (uint8_t)(t->type == TY_KIT ? (i < 0 ? 0 : i >= LK_N ? LK_N - 1 : i) : i);
         else if (id == PD_ROOT) P.root = (uint8_t)i;
         else if (id == PD_SCALE) P.scale = (uint8_t)i;
         else t->oct = (int8_t)i;

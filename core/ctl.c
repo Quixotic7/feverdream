@@ -100,29 +100,33 @@ static void smp_fx_names(fd_param *par, const float *p)
 }
 static const fd_dev *kit_dev(int t)
 {
-    static fd_param par[2][40];                         /* the device's own values (a sampler has 31) and the routing's five */
-    static fd_page page[2][6];
+    static fd_param par[2][KP + PS_NP];                 /* the device's own values (a sampler has 31) and the routing's nine */
+    static fd_page page[2][7];
     static fd_dev dev[2];
-    const int drum = P.t[t].slot[P.t[t].pad_sel & (FD_NPAD - 1)].src == SRC_DRUM;
+    const fd_slot *cur = &P.t[t].slot[m_cur_slot(&P.t[t])];    /* what the chosen pad's chosen layer holds (docs/M0-AUDIT.md 82) */
+    const int drum = cur->src == SRC_DRUM;
     if (!dev[drum].name) {
         const fd_dev *src = dev_of(t, DV_SOUND), *strip = r_type(DT_PADSTRIP)->dev;
         int i, n = src->npar > KP ? KP : src->npar;
         memcpy(par[drum], src->par, sizeof(fd_param) * (size_t)n);
-        for (i = 0; i < strip->npar && n < 40; i++, n++)
+        for (i = 0; i < strip->npar && n < KP + PS_NP; i++, n++)
             par[drum][n] = strip->par[i], par[drum][n].id = KP + strip->par[i].id;
         for (i = 0; i < src->npage && i < 5; i++)
             page[drum][i] = src->page[i];
         page[drum][i] = (fd_page){ "PAD", 7, { drum ? DR_LEVEL : SM_LEVEL, drum ? DR_PAN : SM_PAN, KP + PS_S1, KP + PS_S2, KP + PS_ENTRY, KP + PS_CHOKE, KP + PS_FX } };
+        page[drum][i + 1] = (fd_page){ "LAYERS", 4, { KP + PS_MODE, KP + PS_MORPH, KP + PS_FADE, KP + PS_NOREP } };      /* how a hit is shared among the pad's layers */
         dev[drum] = *src;
-        dev[drum].par = par[drum], dev[drum].npar = n, dev[drum].page = page[drum], dev[drum].npage = i + 1;
+        dev[drum].par = par[drum], dev[drum].npar = n, dev[drum].page = page[drum], dev[drum].npage = i + 2;
     }
     if (!drum)
-        smp_pages(page[0], P.t[t].slot[P.t[t].pad_sel & (FD_NPAD - 1)].p[SM_MODE] > 0.5f), smp_fx_names(par[0], P.t[t].slot[P.t[t].pad_sel & (FD_NPAD - 1)].p);
+        smp_pages(page[0], cur->p[SM_MODE] > 0.5f), smp_fx_names(par[0], cur->p);
     {   /* A sampler has a page more than a drum synth (docs/M0-AUDIT.md 69). When the pad chosen holds the other kind,
-         * the page shown stays the pad's own if it was that, and is never one the device has not */
+         * the page shown stays the pad's own or its layers' if it was that, and is never one the device has not */
         static uint8_t was[FD_NT];
         const int n = dev[drum].npage;
-        if (was[t] && was[t] != n && (C.page[t][DV_SOUND] == was[t] - 1 || C.page[t][DV_SOUND] > n - 1))
+        if (was[t] && was[t] != n && C.page[t][DV_SOUND] == was[t] - 2)
+            C.page[t][DV_SOUND] = n - 2;
+        else if (was[t] && was[t] != n && (C.page[t][DV_SOUND] == was[t] - 1 || C.page[t][DV_SOUND] > n - 1))
             C.page[t][DV_SOUND] = n - 1;
         was[t] = (uint8_t)n;
     }
@@ -205,7 +209,16 @@ static void route_ports(int t, int id, int v, int *a, int *b, int *make, float *
     default: *a = PT_AUDIO_IN, *b = 4 * t + PT_AU_IN, *make = v != 0, *n = (float)(v > 0 ? v - 1 : 0); break;
     }
 }
-int c_pad_page(int t) { return P.t[t].type == TY_KIT && C.dev[t] == DV_SOUND && C.indev[t] && !C.trig_view && !C.pads_view && C.page[t][DV_SOUND] >= kit_dev(t)->npage - 1; }
+int c_pad_page(int t) { return P.t[t].type == TY_KIT && C.dev[t] == DV_SOUND && C.indev[t] && !C.trig_view && !C.pads_view && C.page[t][DV_SOUND] == kit_dev(t)->npage - 2; }
+int c_lay_page(int t) { return P.t[t].type == TY_KIT && C.dev[t] == DV_SOUND && C.indev[t] && !C.trig_view && !C.pads_view && C.page[t][DV_SOUND] >= kit_dev(t)->npage - 1; }
+/* what a place of a kit holds, by name: a pad's own place, or one of a pad's further layers */
+const char *c_slot_name(int t, int slot)
+{
+    const fd_slot *s = &P.t[t].slot[slot & (FD_NSLOT - 1)];
+    if (P.t[t].type == TY_KIT && m_pad_empty(s))
+        return "EMPTY";
+    return s->src == SRC_DRUM ? m_drum_preset_name(!strncmp(s->path, "drum:", 5) ? atoi(s->path + 5) : 0) : d_sample_name(t, slot & (FD_NSLOT - 1));
+}
 const char *c_pad_name(int t, int pad)
 {
     const fd_slot *s = &P.t[t].slot[pad & (FD_NPAD - 1)];
@@ -503,7 +516,7 @@ int c_target(int i, fd_target *o)
     if (c_held_steps(0)) {                              /* a held step: its trig values, or a lock of the sound */
         if (o->dv == DV_SEQ && o->p->id <= TG_SLIDE)
             o->trig = 1;
-        else if (!((o->dv == DV_SOUND || DV_INS_SLOT(o->dv) >= 0) && (o->p->flags & PF_LOCK)))
+        else if (!((o->dv == DV_SOUND || DV_INS_SLOT(o->dv) >= 0 || o->dv == DV_STRIP) && (o->p->flags & PF_LOCK)))      /* (of a pad's routing, how its layers share a hit: MORPH and FADE) */
             return 0;
     }
     return 1;
@@ -617,15 +630,20 @@ static void trig_set(int s, int id, int v)
 const char *c_idle(const fd_target *g, const char **why)
 {
     const fd_track *tr = &P.t[g->track];
-    const fd_slot *sl = &tr->slot[tr->type == TY_KIT ? tr->pad_sel & (FD_NPAD - 1) : 0];
+    const fd_slot *sl = &tr->slot[m_cur_slot(tr)], *ps = &tr->slot[tr->type == TY_KIT ? tr->pad_sel & (FD_NPAD - 1) : 0];     /* the chosen layer's device; the pad's own place, which keeps its routing */
     const char *w = 0, *s = 0;
     if (g->trig)
         ;
     else if (g->dv == DV_STRIP) {
+        const int mode = (int)(ps->strip[PS_MODE] + 0.5f);
         if (g->p->id == KP + PS_FX) {                   /* how much goes into the effects: there must be effects, and the pad must enter them */
             if (!m_insert_n(tr)) w = "NO EFFECTS", s = "The track has no effects";
-            else if ((int)(sl->strip[PS_ENTRY] + 0.5f) >= m_insert_n(tr)) w = "DRY", s = "The pad goes past the effects";
-        }
+            else if ((int)(ps->strip[PS_ENTRY] + 0.5f) >= m_insert_n(tr)) w = "DRY", s = "The pad goes past the effects";
+        } else if (g->p->id >= KP + PS_MODE && m_lay_n(tr, tr->pad_sel & (FD_NPAD - 1)) < 2)       /* how its layers share a hit: there must be more than one */
+            w = "1 LAYER", s = "The pad has one layer";
+        else if (g->p->id == KP + PS_MORPH && mode != PM_MORPH) w = FD_PM_NAME[mode % PM_N], s = "Morph is for Morph mode";
+        else if (g->p->id == KP + PS_FADE && mode != PM_VEL) w = FD_PM_NAME[mode % PM_N], s = "Fade is for Velocity mode";
+        else if (g->p->id == KP + PS_NOREP && mode != PM_RANDOM) w = FD_PM_NAME[mode % PM_N], s = "No repeat is for Random mode";
     } else if (g->dv == DV_SOUND && (tr->type == TY_SAMPLER || (tr->type == TY_KIT && sl->src == SRC_SAMPLE))) {
         const int classic = sl->p[SM_MODE] > 0.5f;
         switch (g->p->id) {
@@ -653,15 +671,18 @@ float c_target_get(const fd_target *g)
 {
     int hs[16];
     const int nh = c_held_steps(hs);
-    if (g->dv == DV_STRIP)
-        return P.t[g->track].slot[P.t[g->track].pad_sel & (FD_NPAD - 1)].strip[(g->p->id - KP) % PS_NP];
+    if (g->dv == DV_STRIP) {
+        const fd_slot *ps = &P.t[g->track].slot[P.t[g->track].pad_sel & (FD_NPAD - 1)];
+        const fd_lock *l = nh ? m_lock_get(c_clip(), hs[0], ps->sid, g->p->id - KP) : 0;      /* a held step's lock on it */
+        return l ? l->v : ps->strip[(g->p->id - KP) % PS_NP];
+    }
     if (g->dv == DV_ROUTE)
         return route_get(g->track, g->p->id);
     if (nh && g->trig)
         return trig_get(c_clip(), hs[0], g->p->id);
     if (nh) {
         const int slot = DV_INS_SLOT(g->dv);           /* a lock is on a device: the track's sound, or the effect in that place */
-        const fd_lock *l = m_lock_get(c_clip(), hs[0], slot >= 0 ? P.t[g->track].id_ins[slot] : m_src_inst(&P.t[g->track], P.t[g->track].pad_sel), g->p->id);
+        const fd_lock *l = m_lock_get(c_clip(), hs[0], slot >= 0 ? P.t[g->track].id_ins[slot] : m_src_inst(&P.t[g->track], m_cur_slot(&P.t[g->track])), g->p->id);
         if (l)
             return l->v;
     }
@@ -1035,7 +1056,7 @@ static void br_seek(const char *path)
 static void br_open(void)
 {
     const fd_track *t = T();
-    C.br.t = C.trk, C.br.slot = t->type == TY_KIT ? t->pad_sel & (FD_NPAD - 1) : t->type == TY_SAMPLER ? 0 : -1;
+    C.br.t = C.trk, C.br.slot = t->type == TY_KIT ? m_cur_slot(t) : t->type == TY_SAMPLER ? 0 : -1;      /* (a kit: the chosen pad's chosen layer) */
     C.br.changed = 0, C.br.strike = 0;
     snprintf(C.br.was, sizeof C.br.was, "%s", C.br.slot >= 0 ? t->slot[C.br.slot].path : "");
     br_seek(C.br.slot >= 0 ? C.br.was : 0);
@@ -1203,7 +1224,7 @@ static void ov_open(int ov)
         break;
     case OV_TOOLS: C.ov_n = TOOL_N; break;
     case OV_SRC: {                                      /* what the chosen pad can hold: a sample, or one of the drum synth's sounds. It opens on what it holds */
-        const fd_slot *sl = &T()->slot[T()->pad_sel & (FD_NPAD - 1)];
+        const fd_slot *sl = &T()->slot[m_cur_slot(T())];
         C.ov_n = 1 + m_drum_preset_n();
         C.ov_sel = sl->src == SRC_DRUM ? 1 + clampi(!strncmp(sl->path, "drum:", 5) ? atoi(sl->path + 5) : 0, 0, m_drum_preset_n() - 1) : 0;
         break;
@@ -1510,10 +1531,11 @@ static void ov_press(void)
         return;
     }
     case OV_SRC: {                                      /* a sample where a sample is: left as it is, its sound kept */
-        const int pad = t->pad_sel & (FD_NPAD - 1), sel = C.ov_sel, was = t->slot[pad].src == SRC_DRUM;
+        const int pad = m_cur_slot(t), sel = C.ov_sel, was = t->slot[pad].src == SRC_DRUM;       /* (the chosen pad's chosen layer: its place) */
         char b[12];
         C.ov = OV_NONE;
-        snprintf(b, sizeof b, "PAD %d", pad + 1);
+        if (pad < FD_NPAD) snprintf(b, sizeof b, "PAD %d", pad + 1);
+        else snprintf(b, sizeof b, "LAYER %d", t->lay_sel + 1);
         if (!sel && !was) {
             say_view();
             return;
@@ -2279,7 +2301,8 @@ static void enc_turn(int i, int d)
         keep_once(g.trig ? "STEP VALUE" : "LOCK");
         for (k = 0; k < nh; k++) {
             if (g.trig) trig_set(hs[k], g.p->id, (int)lroundf(nv));
-            else if (!param(g.track, g.dv, g.p->id, nv, hs[k])) {
+            else if (g.dv == DV_STRIP ? !cmdq(FC_PARAM_SET, g.track, P.t[g.track].clip_sel, -1, g.p->id - KP, hs[k], (int)P.t[g.track].slot[P.t[g.track].pad_sel & (FD_NPAD - 1)].sid, nv, 0, 0)
+                     : !param(g.track, g.dv, g.p->id, nv, hs[k])) {
                 if (!strncmp(R.err, "A macro", 7)) refused();
                 else msg("NO ROOM", "FOR LOCKS");
             }
@@ -2672,6 +2695,79 @@ static void plus_minus(int d)
 }
 
 /* ------------------------------------------------------------------ the pads */
+/* A kit in the LAYERS layout (docs/M0-AUDIT.md 82): the right sixteen pads are the chosen pad's eight layers, twice.
+ * The lower two rows choose a layer (1 to 4, then 5 to 8); the upper two play one alone, each straight above the pad
+ * that chooses it. Mute held with a pad that chooses mutes that layer; Shift held with the first free one makes a
+ * layer there, holding nothing, for the browser to fill; Delete held with one takes that layer away. Every press is said. */
+static void pop_layers(void) { C.pop = POP_LAYER, C.pop_until = C.now + 1800u; }
+void c_pad_say(int t, int pad, char *out, int cap)       /* a pad and its layers, said */
+{
+    const fd_track *k = &P.t[t];
+    const int n = m_lay_n(k, pad &= FD_NPAD - 1), mode = (int)(k->slot[pad].strip[PS_MODE] + 0.5f) % PM_N;
+    static const char *const MODE[PM_N] = { "stack", "velocity", "cycle", "random", "morph" };
+    if (n < 2 && m_pad_empty(&k->slot[pad])) snprintf(out, (size_t)cap, "Pad %d, empty", pad + 1);
+    else if (n < 2) snprintf(out, (size_t)cap, "%s", c_pad_name(t, pad));
+    else snprintf(out, (size_t)cap, "%s. %d layers, %s", c_pad_name(t, pad), n, MODE[mode]);
+}
+static void lay_pad(int t, int pad, int vel)
+{
+    const fd_track *k = &P.t[t];
+    const int p = k->pad_sel & (FD_NPAD - 1), row = pad / 8, i = (row & 1) * 4 + pad % 8 - 4, hear = row >= 2, n = m_lay_n(k, p);
+    const int s = i < n ? m_lay_slot(k, p, i) : -1, full = s >= 0 && !m_pad_empty(&k->slot[s]);
+    char a[12];
+    snprintf(a, sizeof a, "LAYER %d", i + 1);
+    pop_layers();
+    if (s < 0) {                                        /* no layer there */
+        if (!hear && c_shift() && i == n) {             /* the first free one, with Shift: a layer is made there */
+            if (cmd(FC_LAYER, t, -1, p, 0, 0, 0)) {
+                say("Layer %d added, empty. Open the browser to give it a sound", i + 1);
+                if (C.ov == OV_BROWSE)
+                    br_target(m_cur_slot(k));
+            }
+        } else if (!hear && i == n && n < FD_NLAY)
+            say("Layer %d: empty. Hold Shift and press to add it", i + 1);
+        else
+            say("Layer %d: empty", i + 1);
+        return;
+    }
+    if (C.mute.down && !hear) {                         /* Mute and a pad that chooses: that layer muted, or let sound again */
+        const int was = k->slot[s].lay[LA_MUTE] > 0.5f;
+        C.mute.used = 1;
+        if (cmd(FC_LAYER, t, -1, p, 3 + LA_MUTE, i, was ? 0.0f : 1.0f)) {
+            msg(a, was ? "UNMUTED" : "MUTED");
+            say("Layer %d, %s, %s", i + 1, c_slot_name(t, s), was ? "sounds again" : "muted");
+        }
+        return;
+    }
+    if (C.del.down && !hear) {                          /* Delete and a pad that chooses: that layer taken away */
+        char nm[28];
+        snprintf(nm, sizeof nm, "%s", c_slot_name(t, s));
+        C.del.used = 1;
+        if (cmd(FC_LAYER, t, -1, p, 1, i, 0)) {
+            msg(a, n > 1 ? "TAKEN AWAY" : "EMPTIED");
+            say(n > 1 ? "Layer %d, %s, taken away. %d left" : "Layer %d, %s, taken away. The pad is empty", i + 1, nm, n - 1);
+            if (C.ov == OV_BROWSE)
+                br_target(m_cur_slot(k));
+        }
+        return;
+    }
+    if (hear) {                                         /* played by itself, whatever the pad's mode; let go with the pad */
+        if (!full) {
+            say("Layer %d: empty", i + 1);
+            return;
+        }
+        C.padlay[pad] = (int8_t)(p + 1), C.padtrk[pad] = (uint8_t)t;
+        cmd(FC_LAYER, t, -1, p, 9, i, (float)vel / 127.0f);
+        say("%s, alone", c_slot_name(t, s));
+        return;
+    }
+    if (k->lay_sel != i) {
+        cmd(FC_LAYER, t, -1, p, 2, i, 0);
+        if (C.ov == OV_BROWSE)
+            br_target(m_cur_slot(k));
+    }
+    say("Layer %d, %s%s", i + 1, c_slot_name(t, s), k->slot[s].lay[LA_MUTE] > 0.5f ? ", muted" : "");
+}
 static void pad_down(int pad, int vel)
 {
     const int t = C.trk;
@@ -2696,14 +2792,21 @@ static void pad_down(int pad, int vel)
         pad_mute(t, (pitch - 36) & (FD_NPAD - 1), c_shift());
         return;
     }
+    if (m_kit_lays(k) && pad % 8 >= 4) {                /* the chosen pad's layers: chosen, and played alone */
+        lay_pad(t, pad, vel);
+        return;
+    }
     if (k->type == TY_KIT) {
         if (pad % 8 < 4 || m_kit_both(k)) {
             if (k->pad_sel != pitch - 36) {
+                char w[64];
                 cmd(FC_PAD_SELECT, t, -1, pitch - 36, 0, 0, 0);
-                if (m_pad_empty(&k->slot[k->pad_sel & (FD_NPAD - 1)])) say("Pad %d, empty", (k->pad_sel & (FD_NPAD - 1)) + 1);
-                else say("%s", c_pad_name(t, k->pad_sel));
+                c_pad_say(t, k->pad_sel, w, sizeof w);
+                say("%s", w);
+                if (m_kit_lays(k))
+                    pop_layers();
                 if (C.ov == OV_BROWSE)
-                    br_target(k->pad_sel & (FD_NPAD - 1));
+                    br_target(m_cur_slot(k));
             }
         } else
             vel = ((pad / 8) * 4 + pad % 8 - 4 + 1) * 8 - 1;    /* the right 16: 16 velocities of the selected pad */
@@ -2776,6 +2879,10 @@ static void pad_down(int pad, int vel)
 
 static void pad_up(int pad)
 {
+    if (C.padlay[pad]) {                                /* a layer played alone is let go */
+        cmd(FC_LAYER, C.padtrk[pad], -1, C.padlay[pad] - 1, 9, 0, 0);
+        C.padlay[pad] = 0;
+    }
     if (C.padpitch[pad] >= 0) {
         cmd(FC_PAD, C.padtrk[pad], -1, C.padpitch[pad], 0, 0, 0);
         C.padpitch[pad] = -1;
@@ -3147,6 +3254,9 @@ void c_tick(uint32_t now)
             C.pop_until = now + 1000u;
     if (C.touch[8] && C.pop == POP_TEXT)
         C.pop_until = now + 600u;
+    for (i = 0; i < 32; i++)                            /* a layer held, played alone: its pad's layers stay up */
+        if (C.padlay[i] && C.pop == POP_LAYER)
+            C.pop_until = now + 1200u;
     if (C.pop && now >= C.pop_until)
         C.pop = POP_NONE;
     C.tbelt_off *= 0.72f;

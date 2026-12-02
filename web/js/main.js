@@ -301,6 +301,13 @@ const send = (f, ...a) => {
       if (qb && f === "w_padswap") userSamples.set(ka, { ...qb, slot: a[1] });
       keepSamples();
     }
+    if (f === "w_padcopy" && model && model.tracks[a[0]]) {     // its further layers are copied too, each into the first free place, as the engine gives them out: their sounds go the same way
+      const t = a[0], used = new Set(model.tracks[t].devices.filter((d) => d.role === "layer").map((d) => d.at));
+      let any = false;
+      laysOf(t, a[2]).slice(1).forEach((d) => { used.delete(d.at); any = userSamples.delete(t + ":" + d.at) || any; });
+      laysOf(t, a[1]).slice(1).forEach((d) => { let s2 = NPAD; while (used.has(s2)) s2++; if (s2 >= NSLOT) return; used.add(s2); const q = userSamples.get(t + ":" + d.at); if (q) { userSamples.set(t + ":" + s2, { ...q, slot: s2 }); any = true; } });
+      if (any) keepSamples();
+    }
   }
 };
 function select(t, c) {
@@ -309,6 +316,7 @@ function select(t, c) {
   if (t !== sel.t || c !== sel.c) { lockStep = -1; send("w_lockstep", c, -1); }
   showMaster = false;
   if (t !== sel.t) seldev = "";
+  if (t !== sel.t && kit && model && model.tracks[t]) layChoose(t, model.tracks[t].pad | 0, model.tracks[t].laysel | 0);      // the layer that track's pad shows
   sel = { t, c };
   node && node.port.postMessage({ sel: { ...sel, wa: wz.a, wb: wz.a > 0 || wz.b < 1 ? wz.b : 0 } });
 }
@@ -328,7 +336,7 @@ function devKey(t, code) {
 }
 function selSync() {
   if (!model || !S) return;
-  if (!syn || syn.of !== model) syn = { of: model, t: sel.t, tw: 0, dev: {}, dw: {}, pad: {}, pw: {} };
+  if (!syn || syn.of !== model) syn = { of: model, t: sel.t, tw: 0, dev: {}, dw: {}, pad: {}, pw: {}, lay: {}, lw: {} };
   // A choice made here is sent, and takes a moment to come back in the page's copy of the project. Until it has (or a
   // second and a half have gone by), what the copy says is the old choice, not somebody else's new one: it is not taken up
   const at = performance.now(), mine = (until) => at < until;
@@ -344,22 +352,72 @@ function selSync() {
     else if (!mine(syn.dw[t] || 0)) { syn.dev[t] = md; const key = devKey(t, md); if (key && devCode(seldev) !== md) seldev = key; }
   }
   if (T.type === 2) {
-    const mp = T.pad | 0, lp = curPad();
-    if (syn.pad[t] === undefined) { syn.pad[t] = mp; if (lp !== mp) lastPitch = 36 + mp; }
-    else if (lp !== syn.pad[t]) { send("w_padsel", t, lp); syn.pad[t] = lp; syn.pw[t] = at + 1500; }
+    const mp = T.pad | 0, lp = curPad(), ml = T.laysel | 0;
+    let moved = 0;                                      // the pad changed: 1 here, 2 taken up from elsewhere
+    if (syn.pad[t] === undefined) { syn.pad[t] = mp; if (lp !== mp) lastPitch = 36 + mp; moved = 2; }
+    else if (lp !== syn.pad[t]) { send("w_padsel", t, lp); syn.pad[t] = lp; syn.pw[t] = at + 1500; moved = 1; }
     else if (mp === syn.pad[t]) syn.pw[t] = 0;
-    else if (!mine(syn.pw[t] || 0)) { syn.pad[t] = mp; lastPitch = 36 + mp; }
+    else if (!mine(syn.pw[t] || 0)) { syn.pad[t] = mp; lastPitch = 36 + mp; moved = 2; }
+    // which of the chosen pad's layers is shown, the same way. Another pad chosen shows its first layer, here and in the engine
+    if (layFor.slot >= 0 && (layFor.t !== t || laysOf(t, layFor.pad).length > layFor.i || at > layFor.until)) layFor.slot = -1;      // the layer asked for has come, or never will
+    if (moved === 2) { layChoose(t, curPad(), ml); syn.lay[t] = ml; syn.lw[t] = 0; }
+    else {
+      if (moved === 1) { syn.lay[t] = 0; syn.lw[t] = at + 1500; }
+      const ll = curLay();
+      if (ll !== syn.lay[t]) { if (layFor.slot < 0) send("w_layer", t, curPad(), 2, ll); syn.lay[t] = ll; syn.lw[t] = at + 1500; }
+      else if (ml === syn.lay[t]) syn.lw[t] = 0;
+      else if (!mine(syn.lw[t] || 0)) { syn.lay[t] = ml; layChoose(t, curPad(), ml); }
+    }
   }
 }
 // ---------------------------------------------------------------- devices, from the page's own copy of the project
 // what a pad is called: what it holds, or, holding nothing, its note
 function padLabel(l) { const k = kit[l]; return k ? (k.empty ? noteName(36 + l) : k.name || PADS[l & 15]) : PADS[l] || noteName(36 + l); }
 const curPad = () => Math.max(0, Math.min(NPAD - 1, lastPitch - 36));         // the kit pad the page has chosen
+// A kit pad's layers (docs/M0-AUDIT.md 82). A pad holds up to eight: its first is the pad's own device, each further
+// one a device of role "layer" at a place of its own past the pads' (32 to 63), in the pad's order. layFor: which of
+// the chosen pad's layers the page has chosen; slot: the place a layer just asked for will have, until the page's
+// copy of the project shows it (the engine gives a new layer the first free place, and so does layNew).
+const NLAY = 8, NSLOT = 64, PMODE = ["STACK", "VELOCITY", "CYCLE", "RANDOM", "MORPH"], LAY_UNITY = 0.8, LAYC = "#2cc6d2";
+let layFor = { t: -1, pad: -1, i: 0, slot: -1, until: 0 };
+function laysOf(t, pad) {
+  const L = model ? model.tracks[t].devices : [];
+  return [find(L, "pad", pad) || null, ...L.filter((d) => d.role === "layer" && d.pad === pad)];
+}
+function curLay() {
+  if (layFor.t !== sel.t || layFor.pad !== curPad() || !model) return 0;
+  const n = laysOf(sel.t, layFor.pad).length;
+  return layFor.i < n || (layFor.i === n && layFor.slot >= 0) ? layFor.i : n - 1;
+}
+function curSlot(t = sel.t) {                           // the place the track's chosen pad's chosen layer has: what is shown, shaped and loaded into
+  if (!model || !model.tracks[t] || model.tracks[t].type !== 2) return 0;
+  const T = model.tracks[t], mine = t === sel.t, pad = mine ? curPad() : T.pad | 0, i = mine ? curLay() : T.laysel | 0, L = laysOf(t, pad);
+  return i > 0 && L[i] ? L[i].at : i > 0 && mine && i === L.length && layFor.slot >= 0 ? layFor.slot : pad;
+}
+const slotPad = (t, slot) => { if (slot < NPAD) return slot; const d = model && find(model.tracks[t].devices, "layer", slot); return d ? d.pad : -1; };      // the pad a place belongs to
+const slotDev = (t, slot) => model ? find(model.tracks[t].devices, slot < NPAD ? "pad" : "layer", slot) : null;
+function slotWords(t, slot) {                           // a place, said: its pad, and which layer when it is not the pad's only one
+  const pad = slot < NPAD ? slot : slotPad(t, slot), L = pad >= 0 ? laysOf(t, pad) : [], i = L.findIndex((d) => d && d.at === slot && (slot < NPAD) === (d.role === "pad"));
+  return pad < 0 ? "PAD " + (curPad() + 1) + ", A NEW LAYER" : "PAD " + (pad + 1) + (L.length > 1 ? ", LAYER " + (Math.max(0, i) + 1) : "");
+}
+function layChoose(t, pad, i) { layFor = { t, pad, i, slot: -1, until: 0 }; }
+// One more layer on a pad, holding nothing: the engine is asked, and the place it will give is worked out here, so
+// that a sound can be sent to it at once. -1, said: the pad has eight, or the kit's thirty-two further places are used.
+function layNew(t, pad) {
+  const L = laysOf(t, pad), used = new Set(model.tracks[t].devices.filter((d) => d.role === "layer").map((d) => d.at));
+  if (layFor.t === t && layFor.slot >= 0) used.add(layFor.slot);
+  if (L.length >= NLAY) { say("PAD " + (pad + 1) + " HOLDS EIGHT LAYERS, WHICH IS ALL A PAD HOLDS."); return -1; }
+  let s = NPAD; while (s < NSLOT && used.has(s)) s++;
+  if (s >= NSLOT) { say("THIS KIT HAS NO ROOM FOR ANOTHER LAYER: ITS PADS SHARE THIRTY-TWO PAST THEIR FIRST."); return -1; }
+  send("w_layer", t, pad, 0);
+  if (t === sel.t && pad === curPad()) layFor = { t, pad, i: L.length, slot: s, until: performance.now() + 2500 };
+  return s;
+}
 // the device a place on a track means: dv is the number the panels have always used for it (core.h's DV_*)
 function devAt(t, dv) {
   if (!model) return null;
   const T = model.tracks[t], L = T.devices, slot = { 4: 0, 5: 1, 10: 2, 11: 3 }[dv];
-  if (dv === 2) return T.type === 2 ? find(L, "pad", t === sel.t ? curPad() : T.pad) : find(L, "src");
+  if (dv === 2) return T.type === 2 ? slotDev(t, curSlot(t)) : find(L, "src");      // a kit's: what the chosen pad's chosen layer holds
   if (dv === 3) return find(L, "mix");
   if (dv === 1) return find(L, "seq");
   if (dv === 12) return T.type === 2 ? find(L, "strip", t === sel.t ? curPad() : T.pad) : null;      // a kit pad's routing: a number of the page's own, past the core's
@@ -381,9 +439,10 @@ function fromModel() {
   const rack = find(L, "src"), y = rack && CAT.byType.get(rack.type);
   sound = T.type === 0 ? [y ? y.name : "", (CAT.presets[y ? y.kind : 0] || [])[rack.preset || 0] || ""] : T.type === 3 ? ["LOOP", q.au ? soundName(CAT, (T.sounds || [])[q.au[0] - 1]) : "NO SOUND"]
     : [isKit ? "KIT" : "SAMPLER", soundName(CAT, isKit ? (find(L, "pad", 0) || {}).path : rack.path)];
-  kit = isKit ? Array.from({ length: NPAD }, (_, i) => { const d = find(L, "pad", i) || {}, s = (find(L, "strip", i) || {}).p || {}, empty = d.type !== 22 && !d.path;     // (a pad of the second bank that holds nothing is not in the list at all)
+  const lays = isKit ? L.filter((q) => q.role === "layer") : [], full = (q) => !!q && (q.type === 22 || !!q.path);
+  kit = isKit ? Array.from({ length: NPAD }, (_, i) => { const LS = [find(L, "pad", i), ...lays.filter((q) => q.pad === i)], d = LS.find(full) || {}, s = (find(L, "strip", i) || {}).p || {}, empty = !full(d);     // (a pad of the second bank that holds nothing is not in the list at all). A pad is what its first layer that holds something is
     const bit = 2 ** i, pm = T.pmute || 0, ps = T.psolo || 0, mute = Math.floor(pm / bit) % 2 === 1, solo = Math.floor(ps / bit) % 2 === 1;     // (a bit a pad, thirty-two of them: past what << can count)
-    return { src: d.type === 22 ? 1 : 0, empty, name: empty ? "" : soundName(CAT, d.path), choke: s[0] | 0, entry: s[1] | 0, sends: (s[2] > 0.001) + (s[3] > 0.001), mute, solo, heard: !mute && (!ps || solo) }; }) : [];
+    return { src: d.type === 22 ? 1 : 0, empty, name: empty ? "" : soundName(CAT, d.path), choke: s[0] | 0, entry: s[1] | 0, sends: (s[2] > 0.001) + (s[3] > 0.001), mute, solo, heard: !mute && (!ps || solo), lays: LS.length, mode: s[5] | 0 }; }) : [];
 }
 function gotCatalog(text) {
   CAT = catalogFrom(text);
@@ -549,6 +608,7 @@ const TABI = {
   rnd: [".#######.", "#.......#", "#.#...#.#", "#.......#", "#...#...#", "#.......#", "#.#...#.#", "#.......#", ".#######."],
   exp: ["....#....", "....#....", "....#....", ".#..#..#.", "..#.#.#..", "...###...", "....#....", ".........", "#########"],
   mac: ["..#####..", ".#.....#.", "#.....#.#", "#....#..#", "#...#...#", "#.......#", "#.......#", ".#.....#.", "..#####.."],
+  lay: ["....#....", "..#####..", "#########", "..#####..", "#...#...#", ".##...##.", "#..###..#", ".##...##.", "...###..."],      // layers: a sheet with two more under it
 };
 function sideTab(x, y, key, hue, on, live, tip, click) {
   const over = hit(x, y, SBW - 4, 19, { tip, click });
@@ -633,6 +693,11 @@ function macBar(x, y, h, glue) {
     ui.mac = !open; keep();
     say(open ? "THE MACROS ARE PUT AWAY" + (live ? ": THEY GO ON WORKING." : ".") : "THE KIT'S MACROS ARE OPEN: " + n + " OF 16.");
   });
+  const lopen = !!ui.lay, llive = kit.some((k) => k.lays > 1);
+  sideTab(x + 2, y + 24, "lay", LAYC, lopen, llive, "The pads' layers. A pad holds up to eight sounds, samplers or drum synths, and its mode says how a hit is shared among them: STACK, VELOCITY, CYCLE, RANDOM or MORPH. Every pad starts with one" + (lopen ? ". Click to put the list away" + (llive ? ": the layers go on sounding" : "") : llive ? ". Put away, and sounding. Click to show the chosen pad's layers" : ". Click to show the chosen pad's layers, and add more"), () => {
+    ui.lay = !lopen; keep();
+    say(lopen ? "THE LAYERS ARE PUT AWAY" + (llive ? ": THEY GO ON SOUNDING." : ".") : "LAYERS SHOWN. " + layWords(t, curPad()));
+  });
   if (!open) return;
   const count = (to) => {
     if (to < 2) return say("A KIT HAS AT LEAST TWO MACROS.");
@@ -642,8 +707,8 @@ function macBar(x, y, h, glue) {
     send("w_macron", t, to);
     say("THE KIT HAS " + to + " MACROS." + (lost ? " THE TWO TAKEN AWAY LET GO OF " + lost + (lost > 1 ? " VALUES." : " VALUE.") : ""));
   };
-  button(x + 2, y + 24, SBW - 4, 11, "+", false, { tip: n < 16 ? "Two more macros: " + (n + 2) + " of 16" : "A kit has at most sixteen macros", click: () => count(n + 2) }, n < 16 ? INK : DIM);
-  button(x + 2, y + 37, SBW - 4, 11, "-", false, { tip: n > 2 ? "Two fewer macros: " + (n - 2) + " of 16. The two taken away let go of what they hold" : "A kit has at least two macros", click: () => count(n - 2) }, n > 2 ? INK : DIM);
+  button(x + 2, y + 46, SBW - 4, 11, "+", false, { tip: n < 16 ? "Two more macros: " + (n + 2) + " of 16" : "A kit has at most sixteen macros", click: () => count(n + 2) }, n < 16 ? INK : DIM);
+  button(x + 2, y + 59, SBW - 4, 11, "-", false, { tip: n > 2 ? "Two fewer macros: " + (n - 2) + " of 16. The two taken away let go of what they hold" : "A kit has at least two macros", click: () => count(n - 2) }, n > 2 ? INK : DIM);
 }
 function macStrip(x, y, h, glue) {                      // two rows that fill the kit's height: each macro a name to click for mapping, a knob and its value
   const t = sel.t, n = nmacOf(), T = model.tracks[t], MW = macW(n), cols = n >> 1, on = !!mapping && mapping.layer === ML_MAC, cnt = n + "/16";
@@ -670,6 +735,145 @@ function macStrip(x, y, h, glue) {                      // two rows that fill th
     text(cx + ((w - tw(pct)) >> 1), cy + ch - 9, pct, reach ? INK : DIM);
   }
 }
+// ---- a pad's layers (docs/M0-AUDIT.md 82), between the rack and the chosen layer's device when their tab is open.
+// Over the rows, the pad's mode: one button that opens the list of the five. A row is a layer: its number (lit as it
+// sounds; pressed, the layer is heard alone), what it holds, a ring for a drum synth, what the mode makes of it, its
+// level, its mute and its solo. Past the last, the row a sound is dropped on to add one. The value a mode has of its
+// own (FADE, NO REPEAT, MORPH) stands at the right, and the box is that much wider only then.
+const LYW = 184, LYOWN = 52, LAYDEF = [LAY_UNITY, 0, 1, 1, 0, 0];
+const PMTIP = ["Stack: every layer sounds on every hit", "Velocity: a layer sounds for hits inside its own range of how hard; FADE crosses one into the next where two ranges meet", "Cycle: one layer a hit, each in its turn; the turn begins again when the transport starts",
+  "Random: one layer a hit, drawn by the layers' chances; NO REPEAT never draws the same one twice running", "Morph: the MORPH knob moves through the layers in their order, crossing each into the next. It can be held by a macro, and locked on a step"];
+let layRects = [], laySeen = { key: "", n: new Uint8Array(NLAY) };
+const layLit = new Float64Array(NLAY), layHand = new Map();
+const layFull = (d) => !!d && (d.type === 22 || !!d.path), layName = (d) => layFull(d) ? soundName(CAT, d.path) : "EMPTY";
+const layVal = (d, which) => { const hd = d ? layHand.get(d.at + ":" + which) : undefined; return hd !== undefined ? hd : d && d.lay && d.lay[which] !== undefined ? d.lay[which] : LAYDEF[which]; };
+const layDb = (v) => { const r = (v * 1.25) * (v * 1.25), db = 20 * Math.log10(r); return r < 0.0001 ? "-INF" : (db < -0.05 ? "-" : "+") + Math.abs(db).toFixed(1); };
+const layModeOf = (t, pad) => { const sp = model ? find(model.tracks[t].devices, "strip", pad) : null; return sp && sp.p && sp.p[5] !== undefined ? sp.p[5] | 0 : 0; };
+function layWords(t, pad) {                             // a pad and its layers, said
+  const L = laysOf(t, pad), n = L.length, k = kit[pad];
+  return "PAD " + (pad + 1) + (k && !k.empty ? " " + padLabel(pad) : "") + ": " + (n === 1 ? (layFull(L[0]) ? "1 LAYER." : "EMPTY.") : n + " LAYERS, " + PMODE[layModeOf(t, pad)] + ".");
+}
+function laySet(t, pad, i, d, which, v) { if (d) layHand.set(d.at + ":" + which, v); send("w_layer", t, pad, 3 + which, i, v); }
+function layRemove(t, pad, i) {                         // a layer taken off its pad; the sound this page keeps for it goes too
+  const L = laysOf(t, pad), d = L[i];
+  if (!d && L.length === 1) return say("PAD " + (pad + 1) + " HOLDS NOTHING.");
+  const was = layName(d), a = userSamples.get(t + ":" + pad), b = L[1] ? userSamples.get(t + ":" + L[1].at) : null;
+  if (i > 0) dropSample(t, d.at);
+  else {                                                // its first: the second comes into the pad's own place
+    userSamples.delete(t + ":" + pad);
+    if (L[1]) { userSamples.delete(t + ":" + L[1].at); if (b) userSamples.set(t + ":" + pad, { ...b, slot: pad }); }
+    if (a || b) keepSamples();
+  }
+  send("w_layer", t, pad, 1, i);
+  if (t === sel.t && pad === curPad()) layChoose(t, pad, Math.max(0, Math.min(curLay() > i ? curLay() - 1 : curLay(), L.length - 2)));
+  say(L.length > 1 ? "LAYER " + (i + 1) + " " + was + " TAKEN OFF PAD " + (pad + 1) + ": " + (L.length - 1) + (L.length === 2 ? " LAYER IS LEFT." : " LAYERS ARE LEFT.") + " THIS CANNOT BE UNDONE." : "PAD " + (pad + 1) + " EMPTIED: " + was + " IS GONE FROM IT. THIS CANNOT BE UNDONE.");
+}
+function layWatch(t, pad) {                             // which layers the newest hits sounded: the engine counts each layer's (S.live 22 to 29)
+  const L = S.live, key = t + ":" + pad, fresh = laySeen.key !== key;
+  if (!L || L.length < 30) return;
+  for (let i = 0; i < NLAY; i++) { const n = L[22 + i] & 255; if (!fresh && n !== laySeen.n[i]) layLit[i] = performance.now(); laySeen.n[i] = n; }
+  if (fresh) { laySeen.key = key; layLit.fill(0); }
+}
+function layStrip(x, y, h, glue, t, pad) {              // returns its width
+  const L = laysOf(t, pad), n = L.length, hollow = n === 1 && !layFull(L[0]), P = (i) => stripPar.get(i), mode = P(5) ? val(P(5)) : 0, own = !hollow && (mode === 1 || mode === 3 || mode === 4), w = LYW + (own ? LYOWN : 0);
+  const gx = OX, x0 = x + 6, by = y + DH + 4, rp = clamp(Math.floor((h - DH - 34) / NLAY), 11, 13), ry0 = by + 16, cur = curLay(), c = LAYC, at = performance.now(), cnt = (hollow ? 0 : n) + "/" + NLAY;
+  const cx = x0 + 82, live = L.map((d, i) => (layFull(d) && layVal(d, 4) < 0.5 ? i : -1)).filter((i) => i >= 0), solo = L.some((d) => layFull(d) && layVal(d, 5) > 0.5);
+  const carrying = carry && drag && drag.moved && (carry.kind === "sample" || carry.kind === "drum synth" || (carry.tag === "PAD" && String(carry.kind).endsWith(" preset")));
+  const mid = (bx, bw, ty, str, col) => text(bx + ((bw - tw(str)) >> 1), ty, str, col), LV = S.live && S.live.length >= 30 ? S.live : null;
+  const title = fitw("PAD " + (pad + 1) + " > " + (hollow ? "EMPTY" : padLabel(pad)), w - 18 - tw(cnt));
+  layWatch(t, pad);
+  gluedPanel(x, y, w, h, GREY, glue);
+  hit(x + 1, y + 1, w - 2, h - 2, { tip: "The layers of pad " + (pad + 1) + ". A pad holds up to eight sounds, each a drum sampler or a drum synth with a device of its own; the pad's routing, choke group and sends stay the pad's. The button over them is the pad's mode: how a hit is shared among its layers. Click a layer to show its device; press its number to hear it alone; drag its level up and down; M mutes it, S solos it, and a soloed layer sounds on every hit, whatever the mode. Drop a sound from the browser on a layer to put it there, or on the row past the last for one more layer. Right-click a layer to take it away" });
+  text(x0, y + 3, title, INK); text(x + w - 6 - tw(cnt), y + 3, cnt, DIM);
+  layRects = [];
+  // the mode: a list button
+  const canMode = !!P(5), overM = hit(x0, by, 64, 12, { tip: canMode ? "Pad " + (pad + 1) + "'s mode is " + PMODE[mode] + ". " + PMTIP[mode] + ". Click to choose another" : "An empty pad has no mode yet: give it a sound first",
+    click: () => { if (!canMode) return say("PAD " + (pad + 1) + " HOLDS NOTHING: GIVE IT A SOUND FIRST."); openMenu(gx + x0, by + 13, "PAD " + (pad + 1) + " MODE", PMODE.map((nm, i) => ({ label: nm, on: i === mode, tip: PMTIP[i], pick: () => { setPar(12, P(5), i / (PMODE.length - 1)); say("PAD " + (pad + 1) + ": " + nm + "."); } }))); } });
+  fillr(x0, by, 64, 12, OFF); if (overM) box(x0, by, 64, 12, INK);
+  text(x0 + 4, by + 2, PMODE[mode], canMode ? c : DIM);
+  for (let j = 0; j < 3; j++) rect(x0 + 55 + j, by + 5 + j, 5 - 2 * j, 1, overM ? INK : DIM);
+  text(x0 + 150 - tw("DB"), by + 2, "DB", DIM);
+  // the value the mode has of its own
+  const ox1 = x0 + 177;
+  if (own && mode === 1) knobCell(12, P(7), ox1, by + 15, "FADE", 50, live.length < 2 ? "the pad has one layer to sound" : "", 13, "Fade: how far a layer crosses into the next where their ranges meet");
+  if (own && mode === 4) knobCell(12, P(6), ox1, by + 15, "MORPH", 50, live.length < 2 ? "the pad has one layer to sound" : "", 13, "Morph: where among the pad's layers a hit sounds");
+  if (own && mode === 3 && P(8)) {
+    const on = val(P(8)) === 1;
+    mid(ox1, 50, by + 15, "NO", DIM); mid(ox1, 50, by + 23, "REPEAT", DIM);
+    button(ox1 + 10, by + 34, 30, 12, on ? "ON" : "OFF", on, { tip: "No repeat is " + (on ? "on: the same layer is never drawn twice running. Click to let it be" : "off: a layer can be drawn twice running. Click to keep that from happening"),
+      click: () => { setPar(12, P(8), on ? 0 : 1); say("PAD " + (pad + 1) + ": NO REPEAT " + (on ? "OFF." : "ON.")); } }, c);
+  }
+  // what the mode makes of each layer now
+  const tot = live.reduce((a, i) => a + layVal(L[i], 3), 0), next = mode === 2 && LV && !solo ? LV[21] | 0 : -1, morph = P(6) ? P(6).v : 0, share = L.map(() => 0);
+  if (mode === 4 && live.length === 1) share[live[0]] = 1;
+  if (mode === 4 && live.length > 1) { const pos = morph * (live.length - 1), i0 = Math.min(live.length - 2, Math.floor(pos)), fq = pos - i0; share[live[i0]] = 1 - fq; share[live[i0 + 1]] = fq; }
+  let note = "";
+  for (let i = 0; i < NLAY; i++) {
+    const ry = ry0 + i * rp, d = L[i], isAdd = hollow ? i === 0 : i === n;
+    if (i >= n || hollow) {
+      if (!isAdd) { mid(x0, 10, ry, i + 1, GREY); continue; }
+      const aim = carrying && mouse.x - OX >= x0 - 2 && mouse.x - OX < x0 + 174 && mouse.y >= ry - 2 && mouse.y < ry - 2 + rp;
+      const over = hit(x0 - 2, ry - 2, 176, rp, { tip: hollow ? "Pad " + (pad + 1) + " holds nothing. Drop a sound on it from the browser, or click for a drum synth or a sound file" : "One more layer on pad " + (pad + 1) + ", " + (n + 1) + " of " + NLAY + ". Drop a sound here from the browser, or click for a drum synth or a sound file",
+        click: () => openMenu(gx + x0 + 12, ry + 9, hollow ? "PAD " + (pad + 1) : "LAYER " + (n + 1), [
+          { label: "DRUM SYNTH", tip: "A drum synth" + (hollow ? " on this pad" : " as one more layer"), pick: () => { const s2 = hollow ? pad : layNew(t, pad); if (s2 < 0) return; seldev = "sound"; send("w_padsrc", t, s2, 1, (pad + n) % 8); say(hollow ? "PAD " + (pad + 1) + " HOLDS A DRUM SYNTH." : "LAYER " + (n + 1) + " OF PAD " + (pad + 1) + " IS A DRUM SYNTH."); } },
+          { label: "A SOUND FILE", tip: "Choose a sound file from this computer" + (hollow ? " for this pad" : " as one more layer"), pick: () => { seldev = "sound"; pickNew = !hollow; picker.click(); } }]) });
+      layRects.push({ pad, i: hollow ? 0 : -1, x: OX + x0 - 2, y: ry - 2, w: 176, h: rp });
+      fillr(x0, ry - 1, 10, 9, OFF); mid(x0, 10, ry, "+", over || aim ? INK : DIM); text(x0 + 13, ry, "DROP A SOUND HERE", over || aim ? INK : DIM);
+      if (aim) box(x0 - 2, ry - 2, 176, rp, INK);
+      continue;
+    }
+    const full = layFull(d), on = cur === i, mute = layVal(d, 4) > 0.5, so = layVal(d, 5) > 0.5, lit = at - layLit[i] < 140, nm = layName(d), col = mute || !full ? GREY : c, soft = mute || !full ? GREY : fade(c, 0.5), what = "Layer " + (i + 1) + ", " + nm;
+    const aim = carrying && mouse.x - OX >= x0 - 2 && mouse.x - OX < x0 + 174 && mouse.y >= ry - 2 && mouse.y < ry - 2 + rp;
+    if (on) rect(x0 - 2, ry - 2, 176, rp, fade(c, 0.16));
+    const hear = () => { if (full) send("w_layer", t, pad, 9, i, 100 / 127); }, quiet = () => { if (full) send("w_layer", t, pad, 9, i, 0); };      // (let go: a sample that sounds while it is held ends)
+    const menu = (pt) => openMenu(pt.x, pt.y, "LAYER " + (i + 1) + " " + nm, [
+      { label: "HEAR IT ALONE", tip: "This layer by itself, once, whatever the mode", pick: () => { hear(); setTimeout(quiet, 400); say(nm + ", ALONE."); } },
+      { label: mute ? "LET IT SOUND" : "MUTE", pick: () => { laySet(t, pad, i, d, 4, mute ? 0 : 1); say(nm + (mute ? " SOUNDS AGAIN." : " MUTED.")); } },
+      { label: n > 1 ? "TAKE THE LAYER AWAY" : "EMPTY THE PAD", tip: n > 1 ? "Layer " + (i + 1) + " goes, and those after it move up. This cannot be undone" : "The pad's only layer: the pad is emptied, and keeps its routing. This cannot be undone", pick: () => layRemove(t, pad, i) }]);
+    hit(x0 - 2, ry - 2, 176, rp, { tip: what + (full ? ", a drum " + (d.type === 22 ? "synth" : "sampler") : ": it holds nothing; drop a sound on it") + (on ? ". Its device is the one shown" : ". Click to show its device") + ". Right-click to hear it alone, mute it or take it away",
+      start: () => { layChoose(t, pad, i); seldev = "sound"; selArr = null; say("LAYER " + (i + 1) + ", " + nm + "."); return 0; }, menu });
+    layRects.push({ pad, i, x: OX + x0 - 2, y: ry - 2, w: 176, h: rp });
+    const o0 = hit(x0, ry - 1, 10, 9, { tip: what + ". Press to hear it alone, whatever the mode, and show its device",
+      start: () => { layChoose(t, pad, i); seldev = "sound"; selArr = null; hear(); say(full ? nm + ", ALONE." : "LAYER " + (i + 1) + ": EMPTY."); return 0; }, end: quiet, menu });
+    fillr(x0, ry - 1, 10, 9, lit ? INK : on ? c : OFF); mid(x0, 10, ry, i + 1, lit || on ? PAPER : o0 ? INK : DIM);
+    text(x0 + 13, ry, fitw(nm, 58), mute || !full ? GREY : on ? INK : DIM);
+    if (d && d.type === 22) { rect(x0 + 74, ry + 1, 5, 1, DIM); rect(x0 + 74, ry + 5, 5, 1, DIM); rect(x0 + 73, ry + 2, 1, 3, DIM); rect(x0 + 79, ry + 2, 1, 3, DIM); }     // a drum synth, not a sample: a small ring
+    if (full && mode === 0) { fillr(cx, ry, 44, 7, OFF); if (lit) rect(cx + 1, ry + 1, 42, 5, col); }
+    if (full && mode === 1) {                           // its range of how hard: each end dragged
+      const lo = layVal(d, 1), hi = layVal(d, 2), a = Math.round(lo * 43), b = Math.max(a, Math.round(hi * 43)), m2 = (a + b) >> 1, said = Math.round(lo * 127) + " TO " + Math.round(hi * 127);
+      rect(cx, ry + 3, 44, 1, OFF); rect(cx + a, ry, b - a + 1, 7, soft); rect(cx + a, ry, 1, 7, col); rect(cx + b, ry, 1, 7, col);
+      const o1 = hit(cx + a - 3, ry - 1, m2 - a + 3, 9, { tip: what + ": it sounds for hits from " + Math.round(lo * 127) + " to " + Math.round(hi * 127) + " of 127. Drag this end, the softest hit that sounds it", start: () => lo, drag: (dd, v0) => laySet(t, pad, i, d, 1, clamp(Math.min(hi, v0 + dd.dx / 43))), end: () => say(nm + ": VELOCITY " + Math.round(layVal(d, 1) * 127) + " TO " + Math.round(layVal(d, 2) * 127) + ".") });
+      const o2 = hit(cx + m2, ry - 1, b - m2 + 4, 9, { tip: what + ": it sounds for hits from " + Math.round(lo * 127) + " to " + Math.round(hi * 127) + " of 127. Drag this end, the hardest hit that sounds it", start: () => hi, drag: (dd, v0) => laySet(t, pad, i, d, 2, clamp(Math.max(lo, v0 + dd.dx / 43))), end: () => say(nm + ": VELOCITY " + Math.round(layVal(d, 1) * 127) + " TO " + Math.round(layVal(d, 2) * 127) + ".") });
+      if (o1) rect(cx + a, ry, 1, 7, INK);
+      if (o2) rect(cx + b, ry, 1, 7, INK);
+      if (o1 || o2 || (drag && layHand.has(d.at + ":1")) || (drag && layHand.has(d.at + ":2"))) note = fitw(nm, 60) + ": VELOCITY " + said;
+    }
+    if (full && mode === 2) live.forEach((q, j) => { if (q === i) rect(cx + j * 5, ry, 4, 7, next === i ? INK : col); else rect(cx + j * 5, ry + 3, 4, 1, OFF); });      // its turn among the layers that sound; the next to sound is white
+    if (full && mode === 3) {                           // its chance, dragged; the number is its share of the hits
+      const ch = layVal(d, 3), sh = mute || !tot ? 0 : ch / tot, pct = Math.round(sh * 100) + " %";
+      const o = hit(cx, ry - 1, 44, 9, { tip: what + ": its chance, " + Math.round(ch * 100) + " of 100, which is " + pct + " of the pad's hits as things stand. Drag across", start: () => ch, drag: (dd, v0) => laySet(t, pad, i, d, 3, clamp(v0 + dd.dx / 43)), end: () => say(nm + ": CHANCE " + Math.round(layVal(d, 3) * 100) + ".") });
+      fillr(cx, ry, 44, 7, OFF); rect(cx, ry, Math.round(44 * ch), 7, o ? col : soft); mid(cx, 44, ry, pct, INK);
+    }
+    if (full && mode === 4) { fillr(cx, ry, 44, 7, OFF); rect(cx, ry, Math.round(44 * share[i]), 7, col); if (share[i] > 0.01) mid(cx, 44, ry, Math.round(share[i] * 100) + " %", INK); }
+    const lv = layVal(d, 0), db = layDb(lv);
+    const ol = hit(x0 + 128, ry - 1, 23, 9, { tip: what + ": its level, " + db + " dB. Drag up or down; double-click for 0 dB", start: () => lv, drag: (dd, v0) => laySet(t, pad, i, d, 0, clamp(v0 - dd.dy / 110)), end: () => say(nm + ": LEVEL " + layDb(layVal(d, 0)) + " DB."),
+      dbl: () => { laySet(t, pad, i, d, 0, LAY_UNITY); say(nm + ": LEVEL 0 DB."); } });
+    text(x0 + 150 - tw(db), ry, db, mute || !full ? GREY : ol ? c : INK);
+    const om = hit(x0 + 153, ry - 1, 9, 9, { tip: what + (mute ? " is muted. Click to let it sound" : ". Click to mute it: the mode passes it over"), click: () => { laySet(t, pad, i, d, 4, mute ? 0 : 1); if (!mute && so) laySet(t, pad, i, d, 5, 0); say(nm + (mute ? " SOUNDS AGAIN." : " MUTED.")); } });
+    fillr(x0 + 153, ry - 1, 9, 9, mute ? ACC.top : OFF); mid(x0 + 153, 9, ry, "M", mute ? PAPER : om ? INK : DIM);
+    const os = hit(x0 + 163, ry - 1, 9, 9, { tip: what + (so ? " is soloed. Click to let the mode share the hits again" : ". Click to solo it: it sounds on every hit, whatever the mode"), click: () => { laySet(t, pad, i, d, 5, so ? 0 : 1); if (!so && mute) laySet(t, pad, i, d, 4, 0); say(nm + (so ? " WITH THE REST AGAIN." : ", ALONE ON EVERY HIT.")); } });
+    fillr(x0 + 163, ry - 1, 9, 9, so ? ACC.clip : OFF); mid(x0 + 163, 9, ry, "S", so ? PAPER : os ? INK : DIM);
+    if (aim) box(x0 - 2, ry - 2, 176, rp, INK);
+  }
+  // under the rows: the newest hit, or what a hand is on
+  const hitN = layLit.filter((q, i) => i < n && at - q < 1500).length, vel = LV ? Math.round(LV[20] * 127) : 0, fresh = hitN > 0 && Math.max(...layLit) > 0;
+  if (!hollow && mode === 1 && vel > 0 && !solo) rect(cx + Math.round(vel / 127 * 43), ry0 - 2, 1, n * rp - 1, INK);       // the newest hit, across every range
+  if (!note && solo) note = "SOLOED: THE MODE IS PASSED OVER";
+  if (!note && next >= 0 && L[next]) note = "NEXT: " + layName(L[next]);
+  if (!note && fresh && vel > 0) note = "VELOCITY " + vel + ": " + hitN + (hitN === 1 ? " VOICE" : " VOICES");
+  text(x0, ry0 + NLAY * rp + 2, fitw(note, w - 12), DIM);
+  return w;
+}
 // The mappings of the layer being mapped, in the browser's place (as Live's Mapping Browser): every one on the track,
 // the source in hand's standing out. A row: on and off, its source, where it is, the value, then where the value
 // stands with the source at nothing (MIN) and at its full throw (MAX), both dragged; X takes it away.
@@ -678,8 +882,8 @@ function mapRows() {
   return mapsOf().filter((m) => m[2] === layer && (layer !== ML_MAC || m[3] < n)).map((m) => {
     const d = (T.devices || []).find((q) => q.id === m[0]), y = d && CAT ? CAT.byType.get(d.type) : null, q = y && m[1] < 240 ? y.params.find((k) => k.id === m[1]) : null;
     if (!d || !y || (!q && m[1] < 240)) return null;    // (its device is gone: the engine keeps it, and it does nothing)
-    const pad = d.role === "pad" || d.role === "strip" ? d.at : -1;
-    return { m, d, q, pad, where: pad >= 0 ? padLabel(pad) : d.role === "mix" ? "MIX" : y.name, value: q ? q.label : m[1] === MP_VEL ? "VELOCITY" : "TIMING", v: q ? (d.p && d.p[q.id] !== undefined ? d.p[q.id] : q.def) : 0.5 };
+    const pad = d.role === "pad" || d.role === "strip" ? d.at : d.role === "layer" ? d.pad : -1;
+    return { m, d, q, pad, where: d.role === "layer" ? soundName(CAT, d.path) : pad >= 0 ? padLabel(pad) : d.role === "mix" ? "MIX" : y.name, value: q ? q.label : m[1] === MP_VEL ? "VELOCITY" : "TIMING", v: q ? (d.p && d.p[q.id] !== undefined ? d.p[q.id] : q.def) : 0.5 };
   }).filter(Boolean).sort((a, b) => a.m[3] - b.m[3] || a.pad - b.pad);
 }
 function drawMapList(top, bot) {                        // returns its width
@@ -705,6 +909,7 @@ function drawMapList(top, bot) {                        // returns its width
     text(14, y, fitw(sn, 68), o2 && !mine ? INK : c);
     const o3 = hit(82, y - 2, 104, RH, { tip: row.value + " of " + row.where + ". Click to show it among the devices", click: () => {
       if (row.pad >= 0) { lastPitch = 36 + row.pad; send("w_padsel", t, row.pad); }
+      if (d.role === "layer" || d.role === "pad") layChoose(t, row.pad, Math.max(0, laysOf(t, row.pad).indexOf(d)));
       seldev = d.role === "strip" ? "strip" : d.role === "ins" ? "ins" + d.at : d.role === "mix" ? "mix" : "sound";
       say(row.value + " OF " + row.where + ".");
     } });
@@ -975,7 +1180,7 @@ async function run() {
       if (nm.length >= 8 && !edit) names = nm.slice(0, 8);
       selSync();                                          // what is chosen, in step with the engine's other clients and the Move's own controls
       fromModel();                                        // the devices' values, worded here from the page's copy of the project
-      if (!drag) inHand.clear();
+      if (!drag) { inHand.clear(); layHand.clear(); }
       for (const h of inHand.values()) { const m = mapOfDv(h.dv), q = m && m.get(h.id); if (q) q.v = h.v; }     // a knob being dragged stands where the hand put it
       if (now > 3000 && !drag) {                        // sounds the engine could not find: said once each time their number changes
         const ms = missingList(), n = ms.length;
@@ -1037,7 +1242,7 @@ const tr = (t) => { const o = 16 + t * 20, s = S.state; return { type: s[o], cli
 // ---------------------------------------------------------------- the project's sounds (docs/M0-AUDIT.md 21)
 // A project points at its sounds. The engine says which it could not find (a bit a place); a starter sound plays
 // there meanwhile, and the project goes on naming the one that is missing, so it can be found again.
-const missing = (t, slot) => (tr(t).miss >> slot & 1) === 1;
+const missing = (t, slot) => { const pad = slot < NPAD ? slot : slotPad(t, slot); return pad >= 0 && (tr(t).miss >>> pad & 1) === 1; };      // (a further layer's missing sound is told by its pad's bit)
 function missingList() { return model ? refsOf(model).filter((r) => missing(r.t, r.slot)) : []; }
 let missTold = -1;
 // ---------------------------------------------------------------- what this browser keeps, and what it hands out
@@ -1262,9 +1467,9 @@ async function gatherSound(t, slot, ref) {
 // The chosen effect's preset, else the track's instrument's: its synth, its sampler, or on a kit the chosen pad's
 // device. Its name is asked first. place: an effect's place, or -1 for the instrument
 function savePresetAsk(place = chosenEffect()) {
-  const t = sel.t, pad = curPad(), p = model && presetOf(model, t, place, CAT, "", pad);
+  const t = sel.t, pad = curSlot(t), p = model && presetOf(model, t, place, CAT, "", pad);      // (pad: the place of the chosen pad's chosen layer)
   if (!p) return say(tr(t).type === 3 ? "AN AUDIO TRACK'S PLAYER HAS NO PRESET TO SAVE. CHOOSE ONE OF ITS EFFECTS." : "THERE IS NOTHING THERE TO SAVE.");
-  const base = p.kind === "effect" ? p.device : p.kind === "pad" ? (kit[pad] && kit[pad].name) || p.device : devName(t) || trackName(t);
+  const base = p.kind === "effect" ? p.device : p.kind === "pad" ? soundName(CAT, (slotDev(t, pad) || {}).path) || p.device : devName(t) || trackName(t);
   rename(t, 0, TABY + TABH + 2, { save: place, pad, def: freeName(base, library.presets.filter((q) => q.device === p.device).map((q) => q.name)), what: p.device + " PRESET" });
 }
 function saveKitAsk() {
@@ -1308,12 +1513,12 @@ function loadPreset(p, t) {
   const T = tr(t), f = presetFor(p);
   if (!f.here) return say("YOUR PRESET " + p.name + " IS FOR " + String(f.device).toUpperCase() + ", A DEVICE THAT IS NOT INSTALLED HERE.");
   if (f.kind === "pad" || f.kind === "sampler") {       // a kit's pad, or a sampler: the device, its values and its sound
-    const isPad = f.kind === "pad", slot = isPad ? (t === sel.t ? curPad() : 0) : 0;
+    const isPad = f.kind === "pad", slot = isPad ? (t === sel.t ? curSlot(t) : 0) : 0;
     if (T.type !== (isPad ? 2 : 1)) return say(trackName(t) + (isPad ? " IS NOT A KIT. A PAD'S PRESET GOES ON A KIT'S PAD." : " IS NOT A SAMPLER TRACK. A SAMPLER'S PRESET GOES ON ONE."));
     userSamples.delete(t + ":" + slot); keepSamples();  // the sound that place had is not this preset's
     send("w_presetload", t, isPad ? slot : -1, p.text);
     pendingKit = { t, name: p.name, what: "PRESET", wants: carried(p, f, slot), rev: model.rev, seen: 0, until: now + 4000 };
-    return say("LOADED YOUR PRESET " + p.name + (isPad ? " ON PAD " + (slot + 1) + " OF " : " ON ") + trackName(t) + ".");
+    return say("LOADED YOUR PRESET " + p.name + (isPad ? " ON " + slotWords(t, slot) + " OF " : " ON ") + trackName(t) + ".");
   }
   if (f.kind === "instrument") {
     if (T.type !== 0) return say(trackName(t) + " IS NOT A SYNTH TRACK. " + f.device + " GOES ON A SYNTH TRACK.");
@@ -1331,8 +1536,8 @@ function loadKit(k, t, at) {
   const whose = k.move ? "THE MOVE'S" : "YOUR";
   openMenu(Math.max(BWID + 4, (at || mouse).x), (at || mouse).y, "LOAD " + k.name + " ON " + trackName(t) + "?", [
     { label: "YES. THIS CANNOT BE UNDONE", tip: "Its pads and its effects become those of " + k.name + ". Its clips, sequencer and mix are kept, and undo is emptied", pick: () => {
-      const pads = JSON.parse(k.text).devices.filter((d) => d.role === "pad");
-      for (let s = 0; s < NPAD; s++) userSamples.delete(t + ":" + s);     // the sounds loaded into the pads it had are not this kit's
+      const pads = JSON.parse(k.text).devices.filter((d) => d.role === "pad" || d.role === "layer");
+      for (let s = 0; s < NSLOT; s++) userSamples.delete(t + ":" + s);     // the sounds loaded into the pads it had are not this kit's
       keepSamples();
       send("w_kitload", t, k.text);
       pendingKit = { t, name: k.name, what: "KIT", whose, wants: (k.sounds || []).map((q) => ({ slot: q.slot, path: (pads.find((d) => d.at === q.slot) || {}).path, name: q.name, wav: q.wav })).filter((q) => q.path),
@@ -1342,7 +1547,7 @@ function loadKit(k, t, at) {
 }
 // A kit's or a preset's own sounds, each into the place that names it and that the engine could not find a sound for
 async function feedSounds(f) {
-  const t = f.t, L = model.tracks[t].devices, at = (slot) => model.tracks[t].type === 1 ? find(L, "src") : find(L, "pad", slot);
+  const t = f.t, L = model.tracks[t].devices, at = (slot) => model.tracks[t].type === 1 ? find(L, "src") : slotDev(t, slot);
   let n = 0, bad = 0;
   kitBusy = true;
   try {
@@ -1366,7 +1571,7 @@ function presetsFor(key) {
   if (!want) return [];
   const here = want === "effect" ? find(model.tracks[t].devices, "ins", +key.slice(3)) : null, dev = here && CAT.byType.get(here.type) ? CAT.byType.get(here.type).name : "";
   return library.presets.map((p) => [p, presetFor(p)]).filter(([, f]) => f.here && f.kind === want && (want !== "effect" || f.device === dev))
-    .map(([p, f]) => ({ label: "YOURS  " + p.name, tip: "Your preset " + p.name + ", for " + f.device + (want === "pad" ? ": onto pad " + (curPad() + 1) : want === "effect" ? ": into this effect" : ""), pick: () => { seldev = key; loadPreset(p, t); } }));
+    .map(([p, f]) => ({ label: "YOURS  " + p.name, tip: "Your preset " + p.name + ", for " + f.device + (want === "pad" ? ": onto " + slotWords(t, curSlot(t)).toLowerCase() : want === "effect" ? ": into this effect" : ""), pick: () => { seldev = key; loadPreset(p, t); } }));
 }
 // What a right-click on a device's header opens: save what it holds as yours, and your own that could take its place
 // what a track's instrument holds is called, where it has a name of its own: a kit's, or a preset's
@@ -2301,7 +2506,7 @@ function markedItems(f) {                               // every marked sample t
   return Object.values(marks()).filter((m) => m.ref && (m.r | 0) >= (f.stars | 0) && (!mine || (m.t || []).includes(f.tag))).map((m) => sampleItem(m.name, m.ref, "")).sort((a, b) => markOf(b.mk).r - markOf(a.mk).r || (a.label < b.label ? -1 : 1));
 }
 function loadStarter(t, i, label) {                     // a starter sound onto a track: a kit's chosen pad, a sampler, or an audio track's chosen clip
-  const T = tr(t), nm = names[t] || "TRACK " + (t + 1), pad = t === sel.t ? curPad() : 0;
+  const T = tr(t), nm = names[t] || "TRACK " + (t + 1), pad = t === sel.t ? curSlot(t) : 0;
   if (T.type === 3) {
     const c = t === sel.t ? sel.c : 0, at = audioPlace(t, c);
     if (at < 0) return say(nm + " HOLDS SIXTEEN SOUNDS, WHICH IS ALL IT CAN. EMPTY A CLIP FIRST.");
@@ -2309,7 +2514,7 @@ function loadStarter(t, i, label) {                     // a starter sound onto 
     return say("LOADED " + label + " INTO CLIP " + (c + 1) + " OF " + nm);
   }
   if (T.type === 0) return say(nm + " IS A SYNTH. A SAMPLE GOES ON A SAMPLER OR A KIT'S PAD.");
-  send("w_builtin", t, T.type === 2 ? pad : 0, i); say("LOADED " + label + (T.type === 2 ? " ON PAD " + (pad + 1) + " OF " : " ON ") + nm);
+  send("w_builtin", t, T.type === 2 ? pad : 0, i); say("LOADED " + label + (T.type === 2 ? " ON " + slotWords(t, pad) + " OF " : " ON ") + nm);
 }
 // A name that nothing in the list has yet: the one asked for, or it with the next number after it
 function freeName(base, taken) {
@@ -2420,9 +2625,9 @@ function loadHostFile(t, path, label) {                     // a file of the hos
     send("w_padfile", t, at, path); send("w_audioclip", t, c, 0, at, 0); select(t, c); pendingFit = { t, c, until: now + 2000 };
     return say("LOADED " + label + " INTO CLIP " + (c + 1) + " OF " + nm);
   }
-  const slot = T.type === 2 ? (t === sel.t ? curPad() : 0) : 0;
+  const slot = T.type === 2 ? (t === sel.t ? curSlot(t) : 0) : 0;
   send("w_padfile", t, slot, path);
-  say("LOADED " + label + (T.type === 2 ? " ON PAD " + (slot + 1) + " OF " : " ON ") + nm);
+  say("LOADED " + label + (T.type === 2 ? " ON " + slotWords(t, slot) + " OF " : " ON ") + nm);
 }
 // a sound file's samples, for hearing it: a WAV or an AIFF, folded to one channel, its first thirty seconds
 function pcmOf(ab) {
@@ -2466,7 +2671,7 @@ function pcmOf(ab) {
 const bfilt = {};                                       // by kind: { dev, tag }, each "" for all
 function browseTo(cat) { if (bcat !== cat) { bcat = cat; bscroll = 0; } ui.bcat = cat; }
 function browserItems(cat) {
-  const list = [], nm = (t) => names[t] || "TRACK " + (t + 1), pad = (t) => t === sel.t ? Math.max(0, Math.min(NPAD - 1, lastPitch - 36)) : 0;
+  const list = [], nm = (t) => names[t] || "TRACK " + (t + 1), pad = (t) => t === sel.t ? curSlot(t) : 0;
   if (cat === "PRESETS") {                              // a person's own: what EDIT > SAVE AS A PRESET kept
     if (!library.presets.length) list.push({ head: "NONE YET.", head2: "EDIT > SAVE AS A PRESET" });
     library.presets.forEach((p) => { const f = presetFor(p); list.push({ label: p.name, kind: f.device + " preset", dev: f.device, tag: f.kind.toUpperCase(), icon: f.kind === "instrument" ? "keys" : f.kind === "pad" ? "drum" : f.kind === "sampler" ? "bars" : "fx", load: (t) => loadPreset(p, t), menu: () => keptMenu("preset", p) }); });
@@ -2488,7 +2693,7 @@ function browserItems(cat) {
   } }));
   if (cat === "DRUM SYNTHS") DRUMS.forEach((label, i) => list.push({ label, kind: "drum synth", tag: drumTag(label), hear: { drum: i }, load: (t) => {
     if (tr(t).type !== 2) return say(nm(t) + " IS NOT A KIT. A DRUM SYNTH GOES ON A KIT'S PAD.");
-    send("w_padsrc", t, pad(t), 1, i); say("LOADED " + label + " ON PAD " + (pad(t) + 1) + " OF " + nm(t));
+    const at = pad(t); send("w_padsrc", t, at, 1, i); say("LOADED " + label + " ON " + slotWords(t, at) + " OF " + nm(t));
   } }));
   if (cat === "SAMPLES" && bplace > 0 && LIBS[bplace].has) {      // a folder of one of the host's libraries
     const place = bplace - 1, rel = bpath[bplace], L = libList(place, rel);
@@ -2766,7 +2971,11 @@ function drawBrowser() {                                // returns its width
         + ". Double-click to load it on " + (names[sel.t] || "") + ", or drag it to a track" + (it.kind === "effect" ? " or into the chain of devices" : "") + (it.hear ? ". Its player is under the list" : "") + (it.menu ? ". Right-click for more" : ""),
       click: () => { bsel = key; hearChoose(it, ui.hear !== false); }, dbl: () => { bsel = key; it.load(sel.t); }, drag: () => { bsel = key; carry = it; }, end: () => { carry = null; }, ...(it.menu ? { menu: () => { bsel = key; it.menu(); } } : {}),
       drop: (t) => { if (t < 0) return; const at = t === sel.t ? insertAt() : -1, pr = t === sel.t && padRects.find((r) => mouse.x >= r.x && mouse.x < r.x + r.w && mouse.y >= r.y && mouse.y < r.y + r.h);
-        if (pr) { lastPitch = 36 + pr.l; send("w_padsel", t, pr.l); }       /* let go over a pad of the drum rack: that pad takes it */ if (t !== sel.t) select(t, tr(t).clip >= 0 ? tr(t).clip : 0); it.load(t, at); } });
+        if (pr) { lastPitch = 36 + pr.l; send("w_padsel", t, pr.l); layChoose(t, pr.l, 0); }       /* let go over a pad of the drum rack: that pad takes it, as its first layer */
+        const padish = it.kind === "sample" || it.kind === "drum synth" || (it.tag === "PAD" && String(it.kind).endsWith(" preset"));
+        const lr = t === sel.t && !pr && padish && layRects.find((r) => mouse.x >= r.x && mouse.x < r.x + r.w && mouse.y >= r.y && mouse.y < r.y + r.h);
+        if (lr) { seldev = "sound"; if (lr.i < 0) { if (layNew(t, lr.pad) < 0) return; } else layChoose(t, lr.pad, lr.i); }       /* let go over a layer of the chosen pad: that layer takes it; over the row past the last, it is one more layer */
+        if (t !== sel.t) select(t, tr(t).clip >= 0 ? tr(t).clip : 0); it.load(t, at); } });
     if (me) fillr(rx, iy, rw - 3, RH - 1, c); else if (over) box(rx, iy, rw - 3, RH - 1, c);
     if (it.kind === "tag") text(rx + 4, iy + 1, "#", me ? PAPER : TAGC);
     else icon(rx + 3, iy + 1, it.icon || { effect: "fx", sequencer: "steps", sample: "bars", instrument: "keys", "drum synth": "drum" }[it.kind] || (it.kind.startsWith("a sound") ? "folder" : "wave"), me ? PAPER : over ? c : fade(c, 0.75));
@@ -2835,7 +3044,7 @@ function device(x, y, w, h, key, title, body, o = {}) {     // returns its width
     click: () => { seldev = key; selArr = null; }, ...(saves ? { menu: () => deviceMenu(key, title) } : {}), ...grab });
   const of = hit(x + 2, y + 1, 11, 10, { tip: "Fold " + title + " away", click: () => { shut[key] = true; } });
   fillr(x + 3, y + 2, 10, 9, of ? GREY : OFF); rect(x + 5, y + 6, 6, 1, INK);
-  icon(x + 17, y + 3, key === "seq" ? "steps" : key === "rack" ? "grid" : key === "mix" ? "bars" : key === "sound" ? (title.startsWith("PAD") ? "drum" : title.startsWith("SAMPLER") ? "bars" : title.startsWith("FM") ? "keys" : "wave") : "fx", on ? acc : GREY);
+  icon(x + 17, y + 3, key === "seq" ? "steps" : key === "rack" ? "grid" : key === "mix" ? "bars" : key === "sound" ? (title.startsWith("PAD") || title.startsWith("LAYER") ? "drum" : title.startsWith("SAMPLER") ? "bars" : title.startsWith("FM") ? "keys" : "wave") : "fx", on ? acc : GREY);
   text(x + 28, y + 3, title.replace("  ", " > ") + (on ? "" : "  OFF"), on ? INK : DIM);
   let xr = x + w - 3;
   if (o.power) {                                        // at the far right, the same place on every device: its power
@@ -3233,7 +3442,7 @@ function drawSmpFx(M, x, y) {
 function drawSampler(x, y) {
   const M = (i) => par.get(i), c = PAL[sel.t], CW = 58, wx = x + CW + 6, w = 362 - CW - 6, h = 44, py = y + 12, wv = S.wave, ax = wx + OX, LC = ACC.clip;
   if (!M(18)) return;
-  const key = sel.t + ":" + (tr(sel.t).type === 2 ? curPad() : 0);
+  const key = sel.t + ":" + (tr(sel.t).type === 2 ? curSlot(sel.t) : 0);
   if (wz.key !== key) { wz.key = key; waveWin(0, 1); }  // another sound: the whole of it
   const classic = val(M(8)) === 1, loopOn = val(M(12)) === 1, loop = classic && loopOn, rev = val(M(9)) === 1, filt = val(M(15));
   // the column at the left: how it plays, and under that which way, and whether it goes round
@@ -3759,6 +3968,7 @@ function padDrop(t, from) {
 function padEmpty(t, pad) {                             // Delete, with the rack or the pad's device chosen
   if (!kit[pad] || kit[pad].empty) return say("PAD " + (pad + 1) + " HOLDS NOTHING.");
   const was = padLabel(pad);
+  laysOf(t, pad).slice(1).forEach((d) => dropSample(t, d.at));       // its further layers go with it, and the sounds this page keeps for them
   send("w_padclear", t, pad);
   say("PAD " + (pad + 1) + " EMPTIED: " + was + " IS GONE FROM IT. THIS CANNOT BE UNDONE.");
 }
@@ -3787,8 +3997,8 @@ function drawRack(bx, by, t, cur, ox) {
     const sounding = T.type === 2 && !k.empty && performance.now() - padAt[l] < 110;
     const routed = (k.choke ? ", choke group " + k.choke : "") + (k.entry ? ", enters past " + (k.entry > 3 ? "every effect" : k.entry + (k.entry > 1 ? " effects" : " effect")) : "") + (k.sends ? ", with sends of its own" : "");
     const over = hit(x, y, PW - 1, PH - 1, { tip: "Pad " + (l + 1) + ", " + noteName(36 + l) + ": " + (k.empty ? "empty. Drop a sound on it from the browser, or carry another pad here. Press to choose it"
-        : name + ", a drum " + (k.src ? "synth" : "sampler") + (!k.src && missing(t, l) ? ". ITS SOUND IS MISSING, and a starter sound plays instead: load it again, or File > Find missing sounds" : "") + routed + ". Press to hear it and choose it. Drag it onto another pad to move it, with Alt held to copy it. Delete empties it"),
-      start: () => { seldev = "rack"; selArr = null; lastPitch = 36 + l; send("w_padsel", t, l); trig = now; if (!k.empty) send("w_pad", t, 36 + l, 100); return 0; },
+        : name + (k.lays > 1 ? ", " + k.lays + " layers in " + PMODE[k.mode].toLowerCase() + " mode" : ", a drum " + (k.src ? "synth" : "sampler")) + (!k.src && missing(t, l) ? ". ITS SOUND IS MISSING, and a starter sound plays instead: load it again, or File > Find missing sounds" : "") + routed + ". Press to hear it and choose it. Drag it onto another pad to move it, with Alt held to copy it. Delete empties it"),
+      start: () => { seldev = "rack"; selArr = null; if (l !== cur && ui.lay) say(layWords(t, l)); lastPitch = 36 + l; send("w_padsel", t, l); trig = now; if (!k.empty) send("w_pad", t, 36 + l, 100); return 0; },
       drag: () => { if (!k.empty) carry = { label: name, pad: l }; }, drop: () => { if (carry && carry.pad === l) padDrop(t, l); },
       end: () => { carry = null; if (!k.empty) send("w_pad", t, 36 + l, 0); } });
     padRects.push({ l, x: ox + x, y, w: PW - 1, h: PH - 1 });
@@ -3807,7 +4017,8 @@ function drawRack(bx, by, t, cur, ox) {
     const sp = name.indexOf(" ");                       // two words: one a line
     text(x + 3, y + 3, fitw(sp > 0 ? name.slice(0, sp) : name, 36), ink);
     if (sp > 0) text(x + 3, y + 11, fitw(name.slice(sp + 1), 36), ink);
-    text(x + 3, y + PH - 10, k.src ? "SYN" : "SMP", k.heard ? fade(PAPER, 0.6) : GREY);
+    if (k.lays > 1) for (let j = 0; j < k.lays; j++) rect(x + 3 + j * 3, y + PH - 8, 2, 4, k.heard ? fade(PAPER, 0.75) : GREY);      // several layers: a mark for each, in place of what the one would be
+    else text(x + 3, y + PH - 10, k.src ? "SYN" : "SMP", k.heard ? fade(PAPER, 0.6) : GREY);
     if (k.choke) text(x + PW - 7, y + 10, k.choke, ink);                                        // its choke group
     [["M", k.mute, INK, "w_padmute", k.mute ? " is muted. Click to hear it again" : ". Click to mute it: its notes stay, and play nothing", k.mute ? " HEARD AGAIN." : " MUTED."],     // its mute and its solo, as a Drum Rack's pad has them
      ["S", k.solo, ACC.dev, "w_padsolo", k.solo ? " is soloed. Click to let the other pads back in" : ". Click to hear it alone among the kit's pads", k.solo ? " NO LONGER SOLOED." : " SOLOED: THE OTHER PADS ARE SILENT."]].forEach(([ch, on, hue, f, tip, words], j) => {
@@ -3822,9 +4033,10 @@ function drawRack(bx, by, t, cur, ox) {
     if (aim) box(x - 1, y - 1, PW + 1, PH + 1, INK);
   }
 }
-function drawHollow(bx, by, t, pad) {                   // the device of a pad that holds nothing: how to give it something
-  text(bx + 4, by + 6, "THIS PAD HOLDS NOTHING.", DIM);
-  button(bx + 4, by + 22, 76, 12, "DRUM SYNTH", false, { tip: "Put a drum synth on pad " + (pad + 1), click: () => { send("w_padsrc", t, pad, 1, pad % 8); say("PAD " + (pad + 1) + " HOLDS A DRUM SYNTH."); } });
+function drawHollow(bx, by, t, pad, slot = pad) {       // the device of a pad, or of a layer, that holds nothing: how to give it something. slot: its place
+  const lay = slot !== pad || laysOf(t, pad).length > 1;
+  text(bx + 4, by + 6, lay ? "THIS LAYER HOLDS NOTHING." : "THIS PAD HOLDS NOTHING.", DIM);
+  button(bx + 4, by + 22, 76, 12, "DRUM SYNTH", false, { tip: "Put a drum synth on " + slotWords(t, slot).toLowerCase(), click: () => { send("w_padsrc", t, slot, 1, pad % 8); say(slotWords(t, slot) + " HOLDS A DRUM SYNTH."); } });
 }
 const drawBar = () => inFace(SILKF, drawBarIn);          // the words on a device are Silkscreen's
 function drawBarIn() {
@@ -3876,15 +4088,17 @@ function drawBarIn() {
         swap: () => ENGINES.map((nm, i) => ({ label: nm, on: e === i, tip: nm + ": the track's sound is replaced", pick: () => { send("w_engine", t, i, 0); say(name + " IS NOW " + nm + " " + PRESETS[i][0]); } })) }));
       side(true);
     } else {                                          // a sampler, or a kit's chosen pad: a sample or a drum synth
-      const isKit = T.type === 2, pad = isKit ? Math.max(0, Math.min(NPAD - 1, lastPitch - 36)) : 0, k = kit[pad] || { src: 0, name: sound[1] || "" };
+      // A kit shows what the chosen pad's chosen layer holds (docs/M0-AUDIT.md 82): slot is its place, the pad's own for its first layer
+      const isKit = T.type === 2, pad = isKit ? curPad() : 0, LS = isKit ? laysOf(t, pad) : [], li = isKit ? curLay() : 0, slot = isKit ? curSlot(t) : 0, ld = LS[li], layered = isKit && (!!ui.lay || LS.length > 1);
+      const k = isKit ? { src: ld && ld.type === 22 ? 1 : 0, empty: !layFull(ld), name: layFull(ld) ? soundName(CAT, ld.path) : "" } : { src: 0, name: sound[1] || "" };
       const drum = isKit && k.src === 1, di = Math.max(0, DRUMS.indexOf(k.name));
       const tools = (xr, ty) => {
         if (drum) {
-          hbtn(xr - 12, ty, 12, ">", { tip: "Next drum sound", click: () => send("w_padsrc", t, pad, 1, (di + 1) % 8) });
-          hbtn(xr - 26, ty, 12, "<", { tip: "Previous drum sound", click: () => send("w_padsrc", t, pad, 1, (di + 7) % 8) });
-        } else hbtn(xr - 30, ty, 30, "LOAD", { tip: "Load a sound file into this " + (isKit ? "pad" : "sampler") + ". Or drop one on the page", click: () => picker.click() });
+          hbtn(xr - 12, ty, 12, ">", { tip: "Next drum sound", click: () => send("w_padsrc", t, slot, 1, (di + 1) % 8) });
+          hbtn(xr - 26, ty, 12, "<", { tip: "Previous drum sound", click: () => send("w_padsrc", t, slot, 1, (di + 7) % 8) });
+        } else hbtn(xr - 30, ty, 30, "LOAD", { tip: "Load a sound file into this " + (layered ? "layer" : isKit ? "pad" : "sampler") + ". Or drop one on the page", click: () => { pickNew = false; picker.click(); } });
       };
-      const hollow = isKit && !!k.empty, title = (isKit ? "PAD " + (pad + 1) + "  " : "SAMPLER  ") + (hollow ? "EMPTY" : k.name.slice(0, 12));
+      const hollow = isKit && !!k.empty, title = (layered ? "LAYER " + (li + 1) + "  " : isKit ? "PAD " + (pad + 1) + "  " : "SAMPLER  ") + (hollow ? "EMPTY" : k.name.slice(0, 12));
       // The rack and what its chosen pad holds are one thing, drawn glued as Live draws them: the sides that meet are
       // square and share one line, the outer corners round (docs/M0-AUDIT.md 50).
       if (isKit) {                                    // at the kit's left, as in Live's rack: the macros' bar and, open, the macros
@@ -3895,11 +4109,13 @@ function drawBarIn() {
       }
       if (isKit) add("sound", 0, device(x, y, 194, h, "rack", "DRUM RACK" + (devName(t) ? "  " + devName(t) : ""), (bx, by) => drawRack(bx, by, t, pad, ox), { power: power(1, 2), glue: 3,
         help: "A kit's pads, in two banks of sixteen; the tiles at the left show each bank and which of its pads hold a sound. Press a pad to hear it and choose it: what it holds is shown beside the rack. Drag a pad onto another to move it there (the two change places if that one holds a sound); hold it over the other bank's tile to reach that bank. Hold Alt while dragging to copy it. Delete empties the chosen pad. A sound dragged from the browser onto a pad lands on that pad" }) - 5);
-      const pp = hollow ? { w: 178, draw: (bx, by) => drawHollow(bx, by, t, pad) } : panelOf(devAt(t, 2), par);
-      add("sound", 0, device(x, y, pp.w, h, "sound", title, (bx, by) => pp.draw(bx, by, 2, par), { tools, power: isKit ? null : power(1, 2), glue: isKit ? (hollow ? 1 : 3) : 2, help: hollow ? "An empty pad. Drop a sound on it from the browser, carry another pad to it, press LOAD for a sound file, or put a drum synth on it"
+      if (isKit && ui.lay && !shut.rack) x += layStrip(x, y, h, 3, t, pad) - 1;     // the chosen pad's layers, between the pads and the chosen layer's device
+      else layRects = [];
+      const pp = hollow ? { w: 178, draw: (bx, by) => drawHollow(bx, by, t, pad, slot) } : panelOf(devAt(t, 2), par);
+      add("sound", 0, device(x, y, pp.w, h, "sound", title, (bx, by) => pp.draw(bx, by, 2, par), { tools, power: isKit ? null : power(1, 2), glue: isKit ? (hollow ? 1 : 3) : 2, help: hollow ? (layered ? "A layer that holds nothing. Drop a sound on it from the browser, press LOAD for a sound file, or put a drum synth on it" : "An empty pad. Drop a sound on it from the browser, carry another pad to it, press LOAD for a sound file, or put a drum synth on it")
         : pp.draw === PANELS.sampler.draw ? "A sampler. The picture is its sound: the lit part plays, from its start to its end, and each end is dragged where it stands, or its number under the picture is dragged up and down. Drag the picture up to look closer, down to draw back, sideways to move along; double-click for the whole. 1-SHOT plays the sound out, with a fade in and a fade out; CLASSIC sounds while the note is held, with an envelope, and can LOOP between two places of its own. SNAP plays each of those places from the nearest point where the sound crosses nothing. The filter is off until a kind is chosen, and its knobs are grey till then. CONTROLS, beside SAMPLE, shows the filter's shape, an LFO, which moves the level, the pitch, the pan or the filter once one of its amounts is turned up, and a pitch envelope; their numbers are dragged up and down. FX at the right is the sampler's own effect: click its name to choose one of nine, and its two knobs are named for the kind. Choose a step for locks, and the start, the end, the loop's ends, the fades and the kind of effect can each be locked on it" : "",
-        swap: !isKit ? null : () => [{ label: "DRUM SAMPLER", on: !drum, tip: "A sample on this pad", pick: () => send("w_padsrc", t, pad, 0, pad % 8) },
-          { label: "DRUM SYNTH", on: drum, tip: "A drum synth on this pad: its pitch is its own, whatever the pad", pick: () => send("w_padsrc", t, pad, 1, pad % 8) }] }));
+        swap: !isKit ? null : () => [{ label: "DRUM SAMPLER", on: !drum, tip: "A sample on this " + (layered ? "layer" : "pad"), pick: () => send("w_padsrc", t, slot, 0, pad % 8) },
+          { label: "DRUM SYNTH", on: drum, tip: "A drum synth on this " + (layered ? "layer" : "pad") + ": its pitch is its own, whatever the pad", pick: () => send("w_padsrc", t, slot, 1, pad % 8) }] }));
       if (!hollow) side(!isKit);                      // what the instrument comes with: the randomizer, the expression mapper
       if (isKit && !hollow) {                         // the pad's own routing, whatever it holds
         x -= 5;                                       // (glued to the pad's device, as that is to the rack)
@@ -4723,7 +4939,7 @@ function putSound(t, slot, data, name) {
   keepSamples(); dirty = true;
   send("w_sample", t, slot, data, name);
 }
-async function loadFile(file) {
+async function loadFile(file, asNew = false) {           // asNew: on a kit, as one more layer of the chosen pad
   if (!S || !file) return;
   const T = tr(sel.t);
   if (T.type === 0) { say("CHOOSE A SAMPLER OR KIT TRACK FIRST: " + (names[sel.t] || "") + " IS A SYNTH."); return; }
@@ -4738,14 +4954,17 @@ async function loadFile(file) {
       say("LOADED " + nm2 + " INTO CLIP " + (c + 1) + ": " + (n / 44100).toFixed(2) + " SECONDS, " + (steps >= 16 ? steps / 16 + (steps === 16 ? " BAR" : " BARS") : steps + " STEPS") + (buf.length > n ? ". ONLY ITS FIRST MINUTE WAS KEPT." : "."));
       return;
     }
-    const slot = T.type === 2 ? Math.max(0, Math.min(NPAD - 1, lastPitch - 36)) : 0, name = file.name.replace(/\.[^.]+$/, "").toUpperCase().replace(/[^ -~]/g, "").slice(0, 23);
+    const name = file.name.replace(/\.[^.]+$/, "").toUpperCase().replace(/[^ -~]/g, "").slice(0, 23);
+    const slot = T.type !== 2 ? 0 : asNew ? layNew(sel.t, curPad()) : curSlot(sel.t);       // a kit: the chosen pad's chosen layer, or one more layer on that pad
+    if (slot < 0) return;
     userSamples.set(sel.t + ":" + slot, { t: sel.t, slot, name, data: data.slice() });
     keepSamples(); dirty = true;
     send("w_sample", sel.t, slot, data, name);
-    say("LOADED " + name + (T.type === 2 ? " INTO PAD " + (slot + 1) : ""));
+    say("LOADED " + name + (T.type === 2 ? " INTO " + slotWords(sel.t, slot) : ""));
   } catch (err) { say("COULD NOT READ " + file.name.toUpperCase().slice(0, 40)); }
 }
-picker.addEventListener("change", () => { loadFile(picker.files[0]); picker.value = ""; });
+let pickNew = false;                                    // the picker was opened for one more layer
+picker.addEventListener("change", () => { loadFile(picker.files[0], pickNew); pickNew = false; picker.value = ""; });
 addEventListener("dragover", (e) => e.preventDefault());
 addEventListener("drop", (e) => { e.preventDefault(); loadFile(e.dataTransfer.files[0]); });
 const KEYS = "awsedftgyhujk";
@@ -4775,6 +4994,7 @@ addEventListener("keydown", (e) => {
   }
   if ((e.key === "Delete" || e.key === "Backspace") && seldev && ui.tab === 0 && !showMaster) {      // the chosen device, if it is an effect
     e.preventDefault();
+    if (tr(sel.t).type === 2 && seldev === "sound" && laysOf(sel.t, curPad()).length > 1) { layRemove(sel.t, curPad(), curLay()); return; }      // one of a pad's several layers: that layer
     if (tr(sel.t).type === 2 && (seldev === "rack" || seldev === "sound")) { padEmpty(sel.t, curPad()); return; }      // a kit's chosen pad, as in Live's Drum Rack
     if (!seldev.startsWith("ins")) { say("ONLY AN EFFECT CAN BE TAKEN OUT. SWAP THIS ONE FOR ANOTHER WITH ITS SWAP BUTTON."); return; }
     send("w_insert", sel.t, +seldev.slice(3), 0); seldev = "";

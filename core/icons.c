@@ -428,6 +428,10 @@ void fd_icon(gfx *s, int kind, int x, int y, int w, int h, float v, float raw, f
                 const int xx = x + c * cw + (c >= 4 ? 3 : 0), yy = y + r * rh, k = (3 - r) * 4 + (c - 4);
                 if (c < 4 || ri == LK_BOTH)
                     g_fill(s, xx, yy, cw - 1, rh - 1, 1);
+                else if (ri == LK_LAYERS) {             /* the chosen pad's layers: the lower two rows choose one (whole), the upper two play one alone (a dot) */
+                    if (r >= 2) g_fill(s, xx, yy, cw - 1, rh - 1, 1);
+                    else g_fill(s, xx + (cw - 1) / 2 - (cw > 3), yy + (rh - 1) / 2 - (rh > 3), cw > 3 ? 2 : 1, rh > 3 ? 2 : 1, 1);
+                }
                 else {                                  /* a strength: a bar the taller the harder */
                     const int bh = 1 + k * (rh - 2) / 15;
                     g_fill(s, xx, yy + rh - 1 - bh, cw - 1, bh, 1);

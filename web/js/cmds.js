@@ -8,7 +8,7 @@
 
 const F = (t = -1, c = -1, a = 0, b = 0, d = 0, v = 0, more) => ({ t, c, dv: -1, pad: -1, a, b, d, v, ...more });
 const ascii = (s, cap) => { const n = Math.min(s.length, cap), u = new Uint8Array(n); for (let i = 0; i < n; i++) u[i] = s.charCodeAt(i) & 127; return u; };
-const DV_SEQ = 1, DV_SOUND = 2, LOCKABLE = new Set([2, 4, 5, 10, 11]);       // the sound and the four effects: what a step can lock
+const DV_SEQ = 1, DV_SOUND = 2, LOCKABLE = new Set([2, 4, 5, 10, 11, 12]);   // the sound, the four effects and a kit pad's routing (how its layers share a hit): what a step can lock
 let X = null;                                           // what the sender knows, while a call is being turned into a record
 
 // name the page uses: [the command, how its arguments fill the record]. x is what the page knows that the engine
@@ -41,6 +41,9 @@ export const CALLS = {
   w_mute: ["TRACK_MUTE", (t, on) => F(t, -1, on)],
   w_solo: ["TRACK_SOLO", (t, on) => F(t, -1, on)],
   w_padsel: ["PAD_SELECT", (t, pad) => F(t, -1, pad)],
+  // a kit pad's layers (docs/M0-AUDIT.md 82). what: 0 one more, empty; 1 layer `layer` taken away; 2 it is the one shown;
+  // 3..8 its level, the low and high ends of its velocity range, its chance, its mute, its solo, set to v; 9 heard alone, struck as hard as v
+  w_layer: ["LAYER", (t, pad, what, layer = 0, v = 0) => F(t, -1, pad, what, layer, v)],
   w_padclear: ["PAD_CLEAR", (t, pad) => F(t, -1, pad)],          // a kit's pads moved about, as a Drum Rack's are: emptied, swapped (or moved, onto an empty one), copied
   w_padswap: ["PAD_SWAP", (t, a, b) => F(t, -1, a, b)],
   w_padmute: ["PAD_MUTE", (t, pad, on) => F(t, -1, pad, on)],      // a kit's pad silenced, or heard alone

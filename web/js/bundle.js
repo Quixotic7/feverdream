@@ -14,7 +14,7 @@ const DT_PADSMP = 21, DT_SAMPLER = 19;
 export function refsOf(model) {
   const out = [];
   model.tracks.forEach((T, t) => {
-    if (T.type === 2) { for (const d of T.devices) if (d.role === "pad" && d.type === DT_PADSMP && d.path) out.push({ t, slot: d.at, ref: d.path }); }
+    if (T.type === 2) { for (const d of T.devices) if ((d.role === "pad" || d.role === "layer") && d.type === DT_PADSMP && d.path) out.push({ t, slot: d.at, ref: d.path }); }      // (a pad's further layers too: each at a place of its own, 32 to 63)
     else if (T.type === 1) { const d = T.devices.find((x) => x.role === "src" && x.type === DT_SAMPLER); if (d && d.path) out.push({ t, slot: 0, ref: d.path }); }
     else if (T.type === 3) { const used = new Set(T.clips.filter((q) => q.au).map((q) => q.au[0] - 1)); (T.sounds || []).forEach((ref, slot) => { if (used.has(slot) && ref) out.push({ t, slot, ref }); }); }
   });
@@ -145,7 +145,7 @@ export function bundle(text, sounds, folder = "feverdream-project") {
     files.set(s.file, s.bytes);
     const ref = "proj:" + s.file;
     if (T.type === 3) T.sounds[r.slot] = ref;
-    else (T.type === 2 ? T.devices.find((d) => d.role === "pad" && d.at === r.slot) : T.devices.find((d) => d.role === "src")).path = ref;
+    else (T.type === 2 ? T.devices.find((d) => (d.role === "pad" || d.role === "layer") && d.at === r.slot) : T.devices.find((d) => d.role === "src")).path = ref;
     kept++;
   }
   const list = [{ name: folder + "/project.json", data: enc.encode(JSON.stringify(model)) }];

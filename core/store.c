@@ -116,10 +116,14 @@ static void wstr(FILE *f, const char *s)
     fputc('"', f);
 }
 
-/* one device: {"id":..,"role":..,"at":..,"type":..,"ver":..,"on":..,"p":{"<parameter id>":value,..}} */
-static void write_dev(FILE *f, const fd_inst *in, const char *path, int preset)
+/* one device: {"id":..,"role":..,"at":..,"type":..,"ver":..,"on":..,"p":{"<parameter id>":value,..}}
+ * k: the track it is on, for a kit's pad or a pad's further layer (docs/M0-AUDIT.md 82), else 0. A layer says whose it
+ * is ("pad"); its place among the pad's layers is its place in the file. A pad's device or a layer says its own
+ * layer values ("lay": level, the range's two ends, chance, muted, soloed) when they are not a new one's, so a file
+ * of a kit without layers is as it always was */
+static void write_dev(FILE *f, const fd_inst *in, const char *path, int preset, const fd_track *k)
 {
-    static const char *const ROLE[] = { "seq", "src", "pad", "ins", "mix", "fx", "strip" };
+    static const char *const ROLE[] = { "seq", "src", "pad", "ins", "mix", "fx", "strip", "layer" };
     const fd_dev *d = in->ty->dev;
     int j, first = 1;
     fprintf(f, "{\"id\":%u,\"role\":\"%s\",\"at\":%d,\"type\":%d,\"ver\":%d,\"on\":%d", (unsigned)in->id, ROLE[in->role], in->at,
@@ -131,6 +135,13 @@ static void write_dev(FILE *f, const fd_inst *in, const char *path, int preset)
     if (path) {
         fprintf(f, ",\"path\":");
         wstr(f, path);
+    }
+    if (k && (in->role == RL_PAD || in->role == RL_LAY)) {
+        const float *l = k->slot[in->at & (FD_NSLOT - 1)].lay;
+        if (in->role == RL_LAY)
+            fprintf(f, ",\"pad\":%d", m_slot_pad(k, in->at));
+        if (l[LA_LEVEL] != FD_LAY_UNITY || l[LA_LO] != 0 || l[LA_HI] != 1 || l[LA_CHANCE] != 1 || l[LA_MUTE] != 0 || l[LA_SOLO] != 0)
+            fprintf(f, ",\"lay\":[%.4f,%.4f,%.4f,%.4f,%d,%d]", (double)l[LA_LEVEL], (double)l[LA_LO], (double)l[LA_HI], (double)l[LA_CHANCE], l[LA_MUTE] > 0.5f, l[LA_SOLO] > 0.5f);
     }
     if (in->p && d->npar) {
         fprintf(f, ",\"p\":{");
@@ -169,7 +180,7 @@ static void write_head(FILE *f, const fd_project *p)
             (double)p->master, p->root, p->scale, p->metro, p->speech, p->trk, p->loop_a, p->loop_n, (unsigned)p->next_id);
     for (i = 0; i < n; i++) {
         fprintf(f, "%s\n", i ? "," : "");
-        write_dev(f, &in[i], 0, -1);
+        write_dev(f, &in[i], 0, -1, 0);
     }
     write_attic(f, p, 255);
     fprintf(f, "],\n\"scenes\":[");
@@ -208,9 +219,9 @@ static void write_maps(FILE *f, const fd_project *p, int t, int kit)
         const fd_map *m = &k->map[i];
         if (kit) {
             fd_inst in;
-            if (!r_find((fd_project *)p, t, m->inst, &in) || (in.role != RL_PAD && in.role != RL_STRIP && in.role != RL_INS))
+            if (!r_find((fd_project *)p, t, m->inst, &in) || (in.role != RL_PAD && in.role != RL_STRIP && in.role != RL_INS && in.role != RL_LAY))
                 continue;
-            fprintf(f, "%s[%d,%d,", first ? "" : ",", in.role == RL_PAD ? 0 : in.role == RL_STRIP ? 1 : 2, in.at);
+            fprintf(f, "%s[%d,%d,", first ? "" : ",", in.role == RL_PAD ? 0 : in.role == RL_STRIP ? 1 : in.role == RL_LAY ? 3 : 2, in.at);
         } else
             fprintf(f, "%s[%u,", first ? "" : ",", (unsigned)m->inst);
         fprintf(f, "%d,%d,%d,%d,%.4f,%.4f]", m->param, m->layer, m->src, m->flags, (double)m->a, (double)m->b), first = 0;
@@ -235,6 +246,8 @@ static void write_track(FILE *f, const fd_project *p, int t)
             k->out_to, k->ev_to);
     if (k->pmute || k->psolo)                           /* a kit's pads muted and soloed, a bit a pad: a file without them is as it always was */
         fprintf(f, "\"pmute\":%u,\"psolo\":%u,", (unsigned)k->pmute, (unsigned)k->psolo);
+    if (k->lay_sel)                                     /* which of the chosen pad's layers is shown, when not its first */
+        fprintf(f, "\"laysel\":%d,", k->lay_sel);
     write_maps(f, p, t, 0);
     if (k->mo || k->mi || k->ain)                       /* its routes to and from outside, where it has any: a file without them is as it always was */
         fprintf(f, "\"mo\":%d,\"mi\":%d,\"ain\":%d,", k->mo, k->mi, k->ain);
@@ -252,8 +265,8 @@ static void write_track(FILE *f, const fd_project *p, int t)
     for (i = 0; i < n; i++) {
         const fd_inst *q = &in[i];
         fprintf(f, "%s\n", i ? "," : "");
-        write_dev(f, q, q->role == RL_PAD ? k->slot[q->at].path : q->role == RL_SRC && k->type == TY_SAMPLER ? k->slot[0].path : 0,
-                  q->role == RL_SRC && k->type == TY_SYNTH ? k->preset : -1);
+        write_dev(f, q, q->role == RL_PAD || q->role == RL_LAY ? k->slot[q->at].path : q->role == RL_SRC && k->type == TY_SAMPLER ? k->slot[0].path : 0,
+                  q->role == RL_SRC && k->type == TY_SYNTH ? k->preset : -1, k);
     }
     write_attic(f, p, t);
     fprintf(f, "]");
@@ -446,8 +459,8 @@ char *st_to_text(const fd_project *p, size_t *n)
 }
 
 /* A preset's text (docs/M0-AUDIT.md 28): one device of track t, written as the project's file writes it, under a
- * name. place under 0: the track's instrument (a synth's, a sampler's, or on a kit the device on pad `pad`); else the
- * effect at that place. From malloc. 0: there is nothing there to save */
+ * name. place under 0: the track's instrument (a synth's, a sampler's, or on a kit the device in place `pad`: a pad's
+ * own, or one of its further layers'); else the effect at that place. From malloc. 0: there is nothing there to save */
 char *st_preset_text(const fd_project *p, int t, int place, int pad, const char *name, size_t *n)
 {
     const fd_track *k = &p->t[t];
@@ -458,7 +471,7 @@ char *st_preset_text(const fd_project *p, int t, int place, int pad, const char 
     int i;
     for (i = 0; i < cnt; i++) {
         const fd_inst *q = &in[i];
-        if (place >= 0 ? q->role == RL_INS && q->at == place : k->type == TY_KIT ? q->role == RL_PAD && q->at == pad : q->role == RL_SRC && k->type != TY_AUDIO)
+        if (place >= 0 ? q->role == RL_INS && q->at == place : k->type == TY_KIT ? (q->role == RL_PAD || q->role == RL_LAY) && q->at == pad : q->role == RL_SRC && k->type != TY_AUDIO)
             break;
     }
     if (i == cnt || !(f = open_memstream(&b, n)))
@@ -466,8 +479,10 @@ char *st_preset_text(const fd_project *p, int t, int place, int pad, const char 
     fprintf(f, "{\"feverdream-preset\":1,\"name\":");
     wstr(f, name);
     fprintf(f, ",\"device\":");
-    write_dev(f, &in[i], in[i].role == RL_PAD ? k->slot[in[i].at].path : in[i].role == RL_SRC && k->type == TY_SAMPLER ? k->slot[0].path : 0,
-              in[i].role == RL_SRC && k->type == TY_SYNTH ? k->preset : -1);
+    if (in[i].role == RL_LAY)                           /* (a layer's device kept by itself is a pad's device: it goes on any pad, or as any pad's layer) */
+        in[i].role = RL_PAD, in[i].at = 0;
+    write_dev(f, &in[i], in[i].role == RL_PAD ? k->slot[k->type == TY_KIT ? pad & (FD_NSLOT - 1) : 0].path : in[i].role == RL_SRC && k->type == TY_SAMPLER ? k->slot[0].path : 0,
+              in[i].role == RL_SRC && k->type == TY_SYNTH ? k->preset : -1, 0);
     fprintf(f, "}");
     if (fclose(f) != 0) {
         free(b);
@@ -475,7 +490,7 @@ char *st_preset_text(const fd_project *p, int t, int place, int pad, const char 
     }
     return b;
 }
-/* A kit's text: kit track t's sixteen pads, each pad's routing and the track's effects. 0: it is no kit track */
+/* A kit's text: kit track t's pads with their layers, each pad's routing and the track's effects. 0: it is no kit track */
 char *st_kit_text(const fd_project *p, int t, const char *name, size_t *n)
 {
     const fd_track *k = &p->t[t];
@@ -491,10 +506,10 @@ char *st_kit_text(const fd_project *p, int t, const char *name, size_t *n)
     fprintf(f, ",\"devices\":[");
     for (i = 0; i < cnt; i++) {
         const fd_inst *q = &in[i];
-        if (q->role != RL_PAD && q->role != RL_STRIP && q->role != RL_INS)
+        if (q->role != RL_PAD && q->role != RL_STRIP && q->role != RL_INS && q->role != RL_LAY)
             continue;
         fprintf(f, "%s\n", first ? "" : ","), first = 0;
-        write_dev(f, q, q->role == RL_PAD ? k->slot[q->at].path : 0, -1);
+        write_dev(f, q, q->role == RL_PAD || q->role == RL_LAY ? k->slot[q->at].path : 0, -1, k);
     }
     fprintf(f, "],");
     write_maps(f, p, t, 1);                             /* its macros, and what they and its pads' own sources reach */
@@ -704,11 +719,24 @@ static void read_devices(fd_project *p, int t, const jn *list)
                 continue;                               /* not an instrument this kind of track holds */
             k->id_src = id;
             k->off = (uint8_t)(on ? k->off & ~OFF_SOUND : k->off | OFF_SOUND);
-        } else if (!strcmp(role, "pad") && ty->category == CAT_PAD && k->type == TY_KIT && at >= 0 && at < FD_NPAD) {
+        } else if (((!strcmp(role, "pad") && at >= 0 && at < FD_NPAD) || (!strcmp(role, "layer") && at >= FD_NPAD && at < FD_NSLOT)) && ty->category == CAT_PAD && k->type == TY_KIT) {
             fd_slot *s = &k->slot[at];
+            double lv[LA_NP];
+            if (at >= FD_NPAD) {                        /* a pad's further layer (docs/M0-AUDIT.md 82): the next of that pad's, in the file's order. One with no pad to go to, or no room there, is left out */
+                const int pad = (int)jnum(d, "pad", -1), n = pad >= 0 && pad < FD_NPAD ? m_lay_n(k, pad) : FD_NLAY;
+                if (n >= FD_NLAY || m_slot_pad(k, at) >= 0)
+                    continue;
+                m_pad_clear(s);
+                k->lay[pad][n - 1] = (uint8_t)at, s->of = (uint8_t)(pad + 1);
+            }
             s->src = (uint8_t)(ty->type == DT_DRUM ? SRC_DRUM : SRC_SAMPLE), s->id = id;
             jstr(d, "path", s->path, sizeof s->path);
             read_values(d, ty, s->src == SRC_DRUM ? s->d : s->p, s->src == SRC_DRUM ? DR_NP : SM_NP);
+            if (jarr(jget(d, "lay"), lv, LA_NP) == LA_NP) {
+                int j;
+                for (j = 0; j < LA_NP; j++)
+                    s->lay[j] = (float)(lv[j] < 0 || !(lv[j] == lv[j]) ? 0 : lv[j] > 1 ? 1 : lv[j]);
+            }
         } else if (!strcmp(role, "strip") && ty->type == DT_PADSTRIP && k->type == TY_KIT && at >= 0 && at < FD_NPAD) {
             k->slot[at].sid = id;
             read_values(d, ty, k->slot[at].strip, PS_NP);
@@ -870,6 +898,7 @@ static int parse(fd_project *p, char *text, long sz)
         i = (int)jnum(tk, "mi", 0), k->mi = (uint8_t)(i >= 1 && i <= 17 && k->type != TY_AUDIO ? i : 0);
         i = (int)jnum(tk, "ain", 0), k->ain = (uint8_t)(i >= 1 && i <= 3 ? i : 0);
         k->pad_sel = (uint8_t)jnum(tk, "pad", 0) & (FD_NPAD - 1), k->clip_sel = (uint8_t)jnum(tk, "clip", 0) % FD_NC;
+        k->lay_sel = (uint8_t)jnum(tk, "laysel", 0) % FD_NLAY;     /* (m_lay_fix, once the devices are read, keeps it among the layers the pad has) */
         k->dev_sel = (uint8_t)jnum(tk, "dev", 1) % 7;
         k->deflen = (uint16_t)jnum(tk, "deflen", FD_SUB);
         if (jarr(jget(tk, "deftrig"), v, 6) == 6)
@@ -886,7 +915,7 @@ static int parse(fd_project *p, char *text, long sz)
         k->off = (uint8_t)jnum(tk, "off", 0);
         k->seq = (uint8_t)jnum(tk, "seq", k->seq) % SQ_N;
         } else
-            read_devices(p, t, jget(tk, "devices"));
+            read_devices(p, t, jget(tk, "devices")), m_lay_fix(k);
         m_insert_pack(k);
         {
             double av[FD_NARR * 3];
@@ -1095,7 +1124,7 @@ static void read_maps(const jn *tk, fd_track *k, int kit)
     k->nmap = 0;
     for (x = jget(tk, "maps") ? jget(tk, "maps")->child : 0; x && k->nmap < FD_NMAP; x = x->next) {
         double q[8];
-        const int o = kit ? 2 : 1;
+        const int o = kit ? 2 : 1;                      /* (in a kit's own text, what a mapping's device is: 0 a pad's, 1 its routing, 2 an effect, 3 a pad's further layer, by its place) */
         fd_map *m = &k->map[k->nmap];
         if (jarr(x, q, 8) != o + 6 || q[0] < 0 || q[o] < 0 || q[o] > 255 || q[o + 1] < 0 || q[o + 1] >= ML_N || q[o + 2] < 0 || q[o + 2] > 63)
             continue;
@@ -1121,7 +1150,7 @@ int st_kit_parse(const char *text, size_t n, fd_project *p, int *left_out)
     for (d = list->child; d; d = d->next)               /* its devices of kinds this engine has not: counted, and left out */
         left += d->type == '{' && !type_named(d, uid, sizeof uid);
     g_lost = 0, g_top = 0, g_fmt = 3, g_notes = 0;
-    read_devices(p, 0, list);
+    read_devices(p, 0, list), m_lay_fix(&p->t[0]);
     read_maps(root, &p->t[0], 1);
     p->nattic = 0;
     m_insert_pack(&p->t[0]);

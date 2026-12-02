@@ -10,8 +10,8 @@
 #include "core.h"
 
 static float g_x[FD_NT][XS_N];                          /* what the hand is doing on each track, 0..1; the pitch wheel rests at a half */
-static float g_roll[FD_NT][FD_NPAD][FD_NRND];           /* each device's random sources as its newest note found them */
-static uint8_t g_pre[FD_NT][FD_NPAD];                   /* its sources were given numbers for a note that has yet to sound (md_late) */
+static float g_roll[FD_NT][FD_NSLOT][FD_NRND];           /* each device's random sources as its newest note found them */
+static uint8_t g_pre[FD_NT][FD_NSLOT];                   /* its sources were given numbers for a note that has yet to sound (md_late) */
 static uint32_t g_rng;
 static struct { int t; uint32_t inst; const float *roll; float vel; } g_cur;     /* the note md_note was last told of */
 
@@ -38,7 +38,7 @@ void md_expr_set(int t, int src, float v)
         g_x[t][src] = v < 0 ? 0 : v > 1 ? 1 : v;
 }
 float md_expr(int t, int src) { return t >= 0 && t < FD_NT && src >= 0 && src < XS_N ? g_x[t][src] : 0; }
-const float *md_rolled(int t, int slot) { return g_roll[t & (FD_NT - 1)][slot & (FD_NPAD - 1)]; }
+const float *md_rolled(int t, int slot) { return g_roll[t & (FD_NT - 1)][slot & (FD_NSLOT - 1)]; }
 
 /* a random source as a mapping reads it: 0..1, or both ways about nothing */
 static float rsrc(const fd_map *m, const float *roll)
@@ -52,7 +52,7 @@ void md_note(int t, int slot, uint32_t inst, int *vel)
 {
     const fd_track *k = &P.t[t];
     int i, any = 0;
-    slot &= FD_NPAD - 1;
+    slot &= FD_NSLOT - 1;
     for (i = 0; i < k->nmap && !any; i++)
         any = on_rnd(&k->map[i], inst);
     if (any && !g_pre[t][slot])

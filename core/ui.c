@@ -214,7 +214,7 @@ static const char *page_title(int t, const fd_dev *d, int pg)
         return d->name;
     if (!c_pad_page(t))
         return d->page[pg].name;
-    b[4] = n > 9 ? '1' : (char)('0' + n), b[5] = n > 9 ? (char)('0' + n - 10) : 0, b[6] = 0;
+    b[4] = (char)('0' + (n > 9 ? n / 10 : n)), b[5] = n > 9 ? (char)('0' + n % 10) : 0, b[6] = 0;      /* (a pad of the second bank past 19 was written with a sign for its second figure) */
     return b;
 }
 
@@ -1103,7 +1103,7 @@ static void sc_mix(gfx *s, int x, int y, int w, int h, const fd_target *g)
  * a line along the bottom shows which part of the sound that is */
 static void sc_sample(gfx *s, int x, int y, int w, int h, const fd_target *g, int hand)
 {
-    const int t = g->track, slot = P.t[t].type == TY_KIT ? P.t[t].pad_sel & (FD_NPAD - 1) : 0, mid = y + h / 2;
+    const int t = g->track, slot = P.t[t].type == TY_KIT ? m_cur_slot(&P.t[t]) : 0, mid = y + h / 2;     /* (a kit: the chosen pad's chosen layer) */
     const float st = dv_val(g, PIC_START, 0), en0 = dv_val(g, PIC_SLEN, 1), en = en0 > st ? en0 : st, at = d_smp_pos(t, slot);
     const float la = st + dv_set(g, PIC_LOOPA, 0) * (en - st), lb = st + dv_set(g, PIC_LOOPB, 1) * (en - st), total = (float)d_sample_secs(t, slot);
     const float about = hand == PIC_START ? st : hand == PIC_SLEN ? en : hand == PIC_LOOPA ? la : hand == PIC_LOOPB ? lb : -1;
@@ -1459,7 +1459,7 @@ static int dv_focus(gfx *s)
 
 static void draw_front(gfx *s)                          /* the sampler's front item: its sample. An audio track's: the sound its chosen clip plays */
 {
-    const int t = C.trk, audio = P.t[t].type == TY_AUDIO, slot = audio ? c_clip()->au - 1 : P.t[t].type == TY_KIT ? P.t[t].pad_sel & (FD_NPAD - 1) : 0;
+    const int t = C.trk, audio = P.t[t].type == TY_AUDIO, slot = audio ? c_clip()->au - 1 : P.t[t].type == TY_KIT ? m_cur_slot(&P.t[t]) : 0;
     const fd_dev *d = c_dev(t);
     int i;
     marks(s, d->npage, -1, 1, 1, 0);
@@ -1554,7 +1554,53 @@ static void draw_tumbler(gfx *s, int cx, int cy, int r)
 
 static const char *layout_name(int t)              /* what the pads are laid out as, in a word */
 {
-    return P.t[t].type == TY_KIT ? (m_kit_both(&P.t[t]) ? "32 PADS" : "16 PADS") : FD_LAYOUT_NAME[P.t[t].layout % LY_N];
+    return P.t[t].type == TY_KIT ? (m_kit_both(&P.t[t]) ? "32 PADS" : m_kit_lays(&P.t[t]) ? "LAYERS" : "16 PADS") : FD_LAYOUT_NAME[P.t[t].layout % LY_N];
+}
+
+/* The chosen kit pad's layers, for a moment after a press among them (docs/M0-AUDIT.md 82): the pad and its mode along
+ * the top, the chosen layer's name large, which of how many it is, and the pad's eight places: one that holds a layer
+ * is a box, the chosen one is filled, a muted one has a bar through it, and one that has just sounded has a dot.
+ * Every text has a slot of its own and is cut to it. 0: there is no kit to show */
+static int draw_layers(gfx *s)
+{
+    const int t = C.trk;
+    const fd_track *k = &P.t[t];
+    const int p = k->pad_sel & (FD_NPAD - 1), n = m_lay_n(k, p), cur = k->lay_sel < n ? k->lay_sel : 0, mode = (int)(k->slot[p].strip[PS_MODE] + 0.5f) % PM_N;
+    static uint8_t seen[FD_NLAY];
+    static uint32_t at[FD_NLAY];
+    static int of = -1;
+    char a[12], b[12], c[20];
+    int i;
+    if (k->type != TY_KIT)
+        return 0;
+    snprintf(a, sizeof a, "%.10s", c_pad_name(t, p));
+    snprintf(b, sizeof b, "%.10s", c_slot_name(t, m_lay_slot(k, p, cur)));
+    snprintf(c, sizeof c, "LAYER %d OF %d", cur + 1, n);
+    SM(s, 3, 3, a);
+    SM(s, GW - 3 - g_textw(FD_PM_NAME[mode], 1), 3, FD_PM_NAME[mode]);
+    g_textc(s, GW / 2, 16, b, 1, 2);
+    g_textc(s, GW / 2, 35, c, 1, 1);
+    for (i = 0; i < FD_NLAY; i++) {
+        const int x = 5 + i * 15, y = 49, sl = i < n ? m_lay_slot(k, p, i) : -1;
+        if (sl < 0) {
+            g_fill(s, x + 5, y + 4, 2, 2, 1);
+            continue;
+        }
+        {
+            const uint8_t hn = (uint8_t)d_lay_hits(t, sl);
+            if (of == t * FD_NPAD + p && hn != seen[i])
+                at[i] = C.now ? C.now : 1;
+            seen[i] = hn;
+        }
+        if (i == cur) g_fill(s, x, y, 12, 10, 1);
+        else g_rect(s, x, y, 12, 10, 1);
+        if (k->slot[sl].lay[LA_MUTE] > 0.5f)
+            g_hl(s, x + 2, y + 5, 8, i != cur);
+        else if (at[i] && C.now - at[i] < 300u)
+            g_fill(s, x + 4, y + 3, 4, 4, i != cur);
+    }
+    of = t * FD_NPAD + p;
+    return 1;
 }
 
 static void draw_note(gfx *s)
@@ -1674,6 +1720,8 @@ void ui_draw(gfx *s, uint32_t now)
     }
     if (C.pop == POP_ENC && draw_enc(s))                /* a knob touched or turned: the card, anywhere */
         return;
+    if (C.pop == POP_LAYER && draw_layers(s))           /* a press among the chosen pad's layers: the pad's layers, for a moment */
+        return;
     if (C.pop == POP_TEXT && !(rest && held_step() >= 0)) {
         const int lt = !strncmp(C.pop_label, "TRACK ", 6) ? atoi(C.pop_label + 6) - 1 : -1;   /* a track's level */
         if (lt >= 0 && lt < FD_NT)
@@ -1770,7 +1818,9 @@ void ui_words(char *out, int cap)
     }
     if (C.trig_view) { snprintf(out, (size_t)cap, "Track %d, %s, trig page", t + 1, k->name); return; }
     if (C.pads_view && k->type == TY_KIT) {
-        snprintf(out, (size_t)cap, "Track %d, pad layout, %s", t + 1, m_kit_both(k) ? "32 pads: bank 1 on the left, bank 2 on the right" : "16 pads on the left, and the chosen pad at 16 strengths on the right");
+        snprintf(out, (size_t)cap, "Track %d, pad layout, %s", t + 1, m_kit_both(k) ? "32 pads: bank 1 on the left, bank 2 on the right"
+                 : m_kit_lays(k) ? "layers: 16 pads on the left, and the chosen pad's layers on the right. The lower two rows choose a layer, the upper two play one alone"
+                 : "16 pads on the left, and the chosen pad at 16 strengths on the right");
         return;
     }
     if (C.pads_view) { snprintf(out, (size_t)cap, "Track %d, pad layout, %s", t + 1, layout_name(t)); return; }
@@ -1785,10 +1835,13 @@ void ui_words(char *out, int cap)
     else if (C.page[t][C.dev[t]] < 0 && k->type == TY_AUDIO)
         snprintf(out, (size_t)cap, "%s, clip %d's sound, %s. Press to choose one", d->say, k->clip_sel + 1, c_clip()->au ? d_sample_name(t, c_clip()->au - 1) : "none");
     else if (C.page[t][C.dev[t]] < 0)
-        snprintf(out, (size_t)cap, "%s, sample, %s", d->say, d_sample_name(t, k->type == TY_KIT ? k->pad_sel & (FD_NPAD - 1) : 0));
+        snprintf(out, (size_t)cap, "%s, sample, %s", d->say, d_sample_name(t, k->type == TY_KIT ? m_cur_slot(k) : 0));
     else if (c_pad_page(t))
         snprintf(out, (size_t)cap, "Pad %d, %s. Its level, pan, sends, way in and choke group. Page %d of %d", (k->pad_sel & (FD_NPAD - 1)) + 1,
                  c_pad_name(t, k->pad_sel), C.page[t][C.dev[t]] + 1, d->npage);
+    else if (c_lay_page(t))
+        snprintf(out, (size_t)cap, "Pad %d, %d layer%s. How a hit is shared among them: mode, morph, fade and no repeat. Page %d of %d", (k->pad_sel & (FD_NPAD - 1)) + 1,
+                 m_lay_n(k, k->pad_sel & (FD_NPAD - 1)), m_lay_n(k, k->pad_sel & (FD_NPAD - 1)) == 1 ? "" : "s", C.page[t][C.dev[t]] + 1, d->npage);
     else
         snprintf(out, (size_t)cap, "%s, %s, page %d of %d", d->say, d->page[C.page[t][C.dev[t]]].name,
                  C.page[t][C.dev[t]] + 1, d->npage);

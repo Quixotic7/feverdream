@@ -168,7 +168,10 @@ void m_sampler_old(float *p, int ver)
     p[SM_ATT] *= SM_K_ATT, p[SM_DEC] *= SM_K_DR, p[SM_REL] *= SM_K_DR;
 }
 /* a pad's routing as a new pad has it: no choke group, into the effects before the first, nothing to the returns, all of it into the effects */
-void m_strip_new(float *strip) { memset(strip, 0, sizeof(float) * PS_NP), strip[PS_FX] = 1; }
+void m_strip_new(float *strip) { memset(strip, 0, sizeof(float) * PS_NP), strip[PS_FX] = 1, strip[PS_NOREP] = 1; }
+const char *const FD_PM_NAME[PM_N] = { "STACK", "VELOCITY", "CYCLE", "RANDOM", "MORPH" };
+/* a layer's own values as a new one has them: as loud as it is made, every strength, as likely as any, heard */
+static void lay_new(float *lay) { memset(lay, 0, sizeof(float) * LA_NP), lay[LA_LEVEL] = FD_LAY_UNITY, lay[LA_HI] = 1, lay[LA_CHANCE] = 1; }
 int m_pad_heard(const fd_track *t, int pad)
 {
     const uint32_t bit = 1u << (pad & (FD_NPAD - 1));
@@ -182,8 +185,113 @@ void m_pad_clear(fd_slot *s)
     s->src = SRC_SAMPLE;
     memcpy(s->p, SM_DEF, sizeof SM_DEF);
     memcpy(s->d, DR_INIT[0], sizeof s->d);
+    lay_new(s->lay);
 }
-int m_pad_listed(const fd_track *t, int pad) { return pad < 16 || !m_pad_empty(&t->slot[pad & (FD_NPAD - 1)]); }
+int m_pad_listed(const fd_track *t, int pad) { return pad < 16 || !m_pad_empty(&t->slot[pad & (FD_NPAD - 1)]) || t->lay[pad & (FD_NPAD - 1)][0]; }
+
+/* ------------------------------------------------------------------ a pad's layers (core.h, docs/M0-AUDIT.md 82) */
+int m_lay_n(const fd_track *t, int pad)
+{
+    const uint8_t *l = t->lay[pad & (FD_NPAD - 1)];
+    int n = 0;
+    while (t->type == TY_KIT && n < FD_NLAY - 1 && l[n])
+        n++;
+    return n + 1;
+}
+int m_lay_slot(const fd_track *t, int pad, int i)
+{
+    pad &= FD_NPAD - 1;
+    return i == 0 ? pad : i > 0 && i < m_lay_n(t, pad) ? t->lay[pad][i - 1] : -1;
+}
+int m_slot_pad(const fd_track *t, int slot)
+{
+    slot &= FD_NSLOT - 1;
+    return slot < FD_NPAD ? slot : t->slot[slot].of ? (t->slot[slot].of - 1) & (FD_NPAD - 1) : -1;
+}
+int m_slot_lay(const fd_track *t, int slot)
+{
+    const int pad = m_slot_pad(t, slot);
+    int i;
+    slot &= FD_NSLOT - 1;
+    if (slot < FD_NPAD)
+        return 0;
+    for (i = 0; pad >= 0 && i < FD_NLAY - 1; i++)
+        if (t->lay[pad][i] == slot)
+            return i + 1;
+    return -1;
+}
+int m_cur_slot(const fd_track *t)
+{
+    const int pad = t->pad_sel & (FD_NPAD - 1), s = t->type == TY_KIT ? m_lay_slot(t, pad, t->lay_sel) : 0;
+    return t->type != TY_KIT ? 0 : s < 0 ? pad : s;
+}
+void m_lay_fix(fd_track *t)
+{
+    uint8_t used[FD_NSLOT] = { 0 };
+    int pad, i, n;
+    for (i = FD_NPAD; i < FD_NSLOT; i++)
+        t->slot[i].of = 0;
+    for (pad = 0; pad < FD_NPAD; pad++) {
+        uint8_t *l = t->lay[pad];
+        for (i = 0, n = 0; i < FD_NLAY - 1; i++) {
+            const int s = l[i];
+            if (t->type == TY_KIT && s >= FD_NPAD && s < FD_NSLOT && !used[s])
+                used[s] = 1, l[n++] = (uint8_t)s, t->slot[s].of = (uint8_t)(pad + 1);
+        }
+        while (n < FD_NLAY - 1)
+            l[n++] = 0;
+    }
+    if (t->type != TY_KIT || t->lay_sel >= m_lay_n(t, t->pad_sel))
+        t->lay_sel = 0;
+}
+int m_lay_add(fd_track *t, int pad)
+{
+    const int n = m_lay_n(t, pad);
+    int s;
+    pad &= FD_NPAD - 1;
+    if (t->type != TY_KIT || n >= FD_NLAY)
+        return -1;
+    for (s = FD_NPAD; s < FD_NSLOT && t->slot[s].of; s++)
+        ;
+    if (s >= FD_NSLOT)
+        return -2;
+    m_pad_clear(&t->slot[s]);
+    t->lay[pad][n - 1] = (uint8_t)s;
+    t->slot[s].of = (uint8_t)(pad + 1);
+    return s;
+}
+void m_lay_del(fd_track *t, int pad, int i)
+{
+    const int n = m_lay_n(t, pad), s = m_lay_slot(t, pad, i);
+    int j;
+    pad &= FD_NPAD - 1;
+    if (i < 1 || s < FD_NPAD)
+        return;
+    for (j = i; j < n - 1; j++)
+        t->lay[pad][j - 1] = t->lay[pad][j];
+    t->lay[pad][n - 2] = 0;
+    m_pad_clear(&t->slot[s]);
+    if (pad == (t->pad_sel & (FD_NPAD - 1)) && t->lay_sel >= i && t->lay_sel > 0)
+        t->lay_sel--;                                   /* the one shown stays the one shown, or its neighbour if it was this one */
+}
+int m_lay_there(const fd_track *t, int pad, int i)
+{
+    const int n = m_lay_n(t, pad), s = m_lay_slot(t, pad, i);
+    int j, solo = 0;
+    if (s < 0 || t->slot[s].lay[LA_MUTE] > 0.5f)
+        return 0;
+    for (j = 0; j < n; j++)
+        solo |= t->slot[m_lay_slot(t, pad, j)].lay[LA_SOLO] > 0.5f;
+    return !solo || t->slot[s].lay[LA_SOLO] > 0.5f;
+}
+void m_slot_swap(fd_slot *a, fd_slot *b)
+{
+    fd_slot x = *a;
+    memcpy(a->path, b->path, sizeof a->path), memcpy(a->p, b->p, sizeof a->p), memcpy(a->d, b->d, sizeof a->d), memcpy(a->lay, b->lay, sizeof a->lay);
+    a->src = b->src, a->id = b->id;
+    memcpy(b->path, x.path, sizeof b->path), memcpy(b->p, x.p, sizeof b->p), memcpy(b->d, x.d, sizeof b->d), memcpy(b->lay, x.lay, sizeof b->lay);
+    b->src = x.src, b->id = x.id;
+}
 void m_pad_sample(fd_slot *s)
 {
     if (s->src == SRC_SAMPLE)
@@ -351,9 +459,12 @@ void m_track_init(fd_track *t, int idx, int type)
     snprintf(t->name, sizeof t->name, "%s", type == TY_KIT ? "KIT" : type == TY_SAMPLER ? "KEYS" : type == TY_AUDIO ? "AUDIO"
              : SYN_NAME[idx % 4 == 1 ? 0 : idx % 4 == 2 ? 1 : idx % 4 == 3 ? 3 : 2]);
     t->preset = (uint8_t)(idx % 4 == 1 ? 0 : idx % 4 == 2 ? 1 : idx % 4 == 3 ? 3 : 2);
+    for (i = FD_NPAD; i < FD_NSLOT; i++)                /* the places its pads' further layers go: nobody's yet */
+        m_pad_clear(&t->slot[i]);
     for (i = 0; i < FD_NPAD; i++) {
         memcpy(t->slot[i].p, SM_DEF, sizeof SM_DEF);
         m_strip_new(t->slot[i].strip);
+        lay_new(t->slot[i].lay);
         memcpy(t->slot[i].d, DR_INIT[i % NDRUM], sizeof t->slot[i].d);
         if (i < 16)                                     /* a kit's first bank has the starter sounds; its second is empty until something is put there */
             snprintf(t->slot[i].path, sizeof t->slot[i].path, "builtin:%d", type == TY_KIT ? i : 16);
@@ -381,6 +492,11 @@ int m_track_type(fd_track *t, int idx, int type)
     t->seq = type == TY_AUDIO ? SQ_AUDIO : type == TY_KIT ? SQ_LANES : SQ_STEP;
     t->id_seq = t->id_src = 0;                          /* other devices than the ones it had: new ids (m_ids_fix) */
     t->off &= (uint8_t)~(OFF_SEQ | OFF_SOUND);
+    memset(t->lay, 0, sizeof t->lay), t->lay_sel = 0;   /* a pad's further layers were the kit's: neither kind keeps them */
+    for (i = FD_NPAD; i < FD_NSLOT; i++)
+        m_pad_clear(&t->slot[i]);
+    for (i = 0; i < FD_NPAD; i++)
+        lay_new(t->slot[i].lay);
     if (type == TY_SYNTH)
         m_engine_set(t, EN_SUB, 0);
     else if (type == TY_AUDIO)
@@ -413,6 +529,11 @@ void m_ids_fix(fd_project *p)
                 continue;
             if (!k->slot[i].id) k->slot[i].id = new_id(p);
             if (!k->slot[i].sid) k->slot[i].sid = new_id(p);
+        }
+        for (i = 0; i < FD_NPAD && k->type == TY_KIT; i++) {   /* its pads' further layers, pad by pad in their order */
+            int j;
+            for (j = 1; j < m_lay_n(k, i); j++)
+                if (!k->slot[k->lay[i][j - 1] & (FD_NSLOT - 1)].id) k->slot[k->lay[i][j - 1] & (FD_NSLOT - 1)].id = new_id(p);
         }
         for (i = 0; i < FD_NINS; i++) {
             if (k->ins[i] == IN_NONE) k->id_ins[i] = 0;
@@ -595,7 +716,7 @@ const char *m_route_why(const fd_project *p, int from, int to)
             }
     return 0;
 }
-uint32_t m_src_inst(const fd_track *t, int pad) { return t->type == TY_KIT ? t->slot[pad & (FD_NPAD - 1)].id : t->id_src; }
+uint32_t m_src_inst(const fd_track *t, int pad) { return t->type == TY_KIT ? t->slot[pad & (FD_NSLOT - 1)].id : t->id_src; }
 
 void m_project_init(fd_project *p)
 {

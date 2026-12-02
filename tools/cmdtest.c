@@ -196,6 +196,13 @@ static void session(void)
         cmd(FC_PRESET_LOAD, 5, -1, -1, -1, -1, 0, 0, 0, FXP, (int)sizeof FXP - 1, 0);
         cmd(FC_KIT_LOAD, 6, -1, -1, -1, 0, 0, 0, 0, KIT, (int)sizeof KIT - 1, 0);
     }
+    C(FC_LAYER, 6, -1, 3, 0, 0, 0);                     /* a kit pad's layers (docs/M0-AUDIT.md 82): one more on pad 4, holding nothing; */
+    C(FC_PAD_SOURCE, 6, -1, FD_NSLOT + 3, SRC_DRUM, 2, 0);            /* a third made by naming the pad past the kit's places, a drum synth; */
+    C(FC_LAYER, 6, -1, 3, 3, 2, 0.5f);                  /* its level and the top of its range; the second shown; the third heard alone; */
+    C(FC_LAYER, 6, -1, 3, 5, 2, 0.6f);
+    C(FC_LAYER, 6, -1, 3, 2, 1, 0);
+    C(FC_LAYER, 6, -1, 3, 9, 2, 0.8f);
+    C(FC_LAYER, 6, -1, 3, 1, 1, 0);                     /* and the second taken away: the third is the second now */
     C(FC_ROUTE, -1, -1, FD_PORT(2, PT_EV_OUT), PT_MIDI_OUT, 1, 6);    /* the ends outside: a track's notes out as MIDI on a channel, */
     C(FC_ROUTE, -1, -1, PT_MIDI_IN, FD_PORT(4, PT_EV_IN), 1, 0);      /* a track that plays every note that comes in, */
     C(FC_ROUTE, -1, -1, PT_AUDIO_IN, FD_PORT(7, PT_AU_IN), 1, 1);     /* and one that hears the input's left side */

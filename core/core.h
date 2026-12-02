@@ -149,8 +149,9 @@ enum { LY_INKEY, LY_CHROM, LY_KEYS, LY_N };
 /* A kit's pads have two layouts of their own, kept in the same place (docs/M0-AUDIT.md 50): the left sixteen the shown
  * bank's pads and the right sixteen the chosen pad at sixteen strengths; or all thirty-two the kit's pads, bank 1 on
  * the left and bank 2 on the right. */
-enum { LK_VEL, LK_BOTH, LK_N };
+enum { LK_VEL, LK_BOTH, LK_LAYERS, LK_N };
 #define m_kit_both(k) ((k)->type == TY_KIT && (k)->layout == LK_BOTH)
+#define m_kit_lays(k) ((k)->type == TY_KIT && (k)->layout == LK_LAYERS)       /* the right sixteen are the chosen pad's layers: the lower two rows choose one, the upper two play one alone (docs/M0-AUDIT.md 82) */
 extern const char *const FD_TYPE_NAME[TY_N];
 extern const char *const FD_LAYOUT_NAME[LY_N];
 
@@ -208,9 +209,34 @@ typedef struct {
 /* A kit's pad as the rack routes it (docs/M0-AUDIT.md 16): its choke group (0: none; a pad that sounds silences the
  * others of its group), where its sound enters the track's effects (0: before them all; 1: after the first; a place
  * past the last effect is the dry way out), and what it sends to the two returns by itself. */
-enum { PS_CHOKE, PS_ENTRY, PS_S1, PS_S2, PS_FX, PS_NP };       /* PS_FX: how much of the pad goes into the effects where it enters them; the rest goes past them all */
-/* id: the device a kit pad holds (a sampler or a drum synth); sid: the pad's own routing, a device of its own kind */
-typedef struct { char path[160]; float p[SM_NP]; uint8_t src; float d[DR_NP]; uint32_t id; float strip[PS_NP]; uint32_t sid; } fd_slot;
+/* (PS_FX: how much of the pad goes into the effects where it enters them; the rest goes past them all. The last four
+ * are how the pad's layers share a hit, below) */
+enum { PS_CHOKE, PS_ENTRY, PS_S1, PS_S2, PS_FX, PS_MODE, PS_MORPH, PS_FADE, PS_NOREP, PS_NP };
+/* Layers (docs/M0-AUDIT.md 82). A kit's pad holds one device, in the pad's own place (slot[pad]). It may hold up to
+ * FD_NLAY: the others are kept in places past the pads' (slot[FD_NPAD] on), a pool of FD_NXL that the kit's pads
+ * share. A pad's list (fd_track.lay[pad]) names the places of its second layer on, in order, with no gaps; 0: no more.
+ * Every layer is a device of its own, a sampler or a drum synth, with its own id, values, locks and mappings. The
+ * routing stays the pad's: one choke group, one way into the effects, one pair of sends, one mute and one solo.
+ * How a hit is shared out is the pad's routing's (PS_MODE, one of PM_*):
+ *   PM_STACK   every layer sounds
+ *   PM_VEL     a layer sounds when the hit's strength lies in its range (LA_LO..LA_HI). PS_FADE: how far past an end
+ *              it still sounds, falling away, so that two ranges that meet cross over instead of switching
+ *   PM_CYCLE   one layer a hit, in their order, round and round
+ *   PM_RANDOM  one layer a hit, drawn by chance, each as likely as its LA_CHANCE. PS_NOREP: never the same twice running
+ *   PM_MORPH   the layers lie evenly along PS_MORPH in their order, and the two it stands between sound, each as loud
+ *              as it is near
+ * Whatever the mode, a layer that is muted or holds nothing is passed over. A layer soloed is heard alone: while any of
+ * the pad's is, those sound on every hit, whole, and the mode waits. A layer's own values (fd_slot.lay): its level, its range of strengths, its chance, muted, soloed. */
+#define FD_NLAY 8               /* layers a pad, at the most */
+#define FD_NXL 32               /* places for layers past each pad's first, a kit */
+#define FD_NSLOT (FD_NPAD + FD_NXL)
+enum { PM_STACK, PM_VEL, PM_CYCLE, PM_RANDOM, PM_MORPH, PM_N };
+enum { LA_LEVEL, LA_LO, LA_HI, LA_CHANCE, LA_MUTE, LA_SOLO, LA_NP };
+#define FD_LAY_UNITY 0.8f       /* a layer's level as a new one has it: as loud as it is made (the track fader's curve, CV_GAIN) */
+extern const char *const FD_PM_NAME[PM_N];
+/* id: the device a kit pad holds (a sampler or a drum synth); sid: the pad's own routing, a device of its own kind.
+ * of: a layer's place only: one more than the pad whose layer it is; 0: nobody's (m_lay_fix keeps it) */
+typedef struct { char path[160]; float p[SM_NP]; uint8_t src; float d[DR_NP]; uint32_t id; float strip[PS_NP]; uint32_t sid; float lay[LA_NP]; uint8_t of; } fd_slot;
 
 /* the arrangement: a track's clips laid along a timeline counted in bars. An item is one of the track's clips, from
  * a bar, for a number of bars; the clip loops inside it. A track's items never overlap. */
@@ -275,7 +301,9 @@ typedef struct {
     float mac[FD_NMAC];
     char macname[FD_NMAC][12];
     float synth[SY_NP];
-    fd_slot slot[FD_NPAD];      /* a kit's pads; a sampler's one sound; an audio track's sixteen sounds */
+    fd_slot slot[FD_NSLOT];     /* a kit's pads, and past them its pads' further layers; a sampler's one sound; an audio track's sixteen sounds */
+    uint8_t lay[FD_NPAD][FD_NLAY - 1];  /* each pad's layers past its first, by place, in order; 0: no more */
+    uint8_t lay_sel;            /* which of the chosen pad's layers is shown and edited: 0 its first */
     fd_trig deftrig;            /* what a new step gets */
     uint16_t deflen;
     fd_clip clip[FD_NC];
@@ -323,6 +351,17 @@ int m_pad_heard(const fd_track *t, int pad);            /* 1: that kit pad's not
 int m_pad_empty(const fd_slot *s);                      /* 1: a kit's pad that holds nothing: a sampler with no sound named */
 int m_pad_listed(const fd_track *t, int pad);           /* 1: that pad is among the track's devices: any of the first bank, and one of the second that holds something */
 void m_pad_sample(fd_slot *s);                          /* makes the pad a drum sampler, with a sampler's first values, if it was not one */
+/* a pad's layers (above). A place is a number into fd_track.slot: under FD_NPAD a pad's own, which is its first layer */
+int m_lay_n(const fd_track *t, int pad);                /* how many that pad has: one at the least */
+int m_lay_slot(const fd_track *t, int pad, int i);      /* the place of its layer i (0: the pad's own); -1: it has no such layer */
+int m_slot_pad(const fd_track *t, int slot);            /* the pad a place belongs to; -1: a layer's place that is nobody's */
+int m_slot_lay(const fd_track *t, int slot);            /* which of its pad's layers a place is, 0 the first; -1: nobody's */
+int m_cur_slot(const fd_track *t);                      /* the place shown and edited: on a kit the chosen pad's chosen layer, else 0 */
+int m_lay_add(fd_track *t, int pad);                    /* one more layer on that pad, last, holding nothing: its place. -1: it has FD_NLAY; -2: the kit has no place left */
+void m_lay_del(fd_track *t, int pad, int i);            /* its layer i (1 or more) is no layer: its place is nobody's, and holds nothing. Its sound is the caller's to let go */
+void m_lay_fix(fd_track *t);                            /* the lists made sound (no gaps, no place twice, none out of range) and every place's `of` set from them */
+int m_lay_there(const fd_track *t, int pad, int i);     /* 1: that layer is there to be drawn for: not muted, and not left out by another one's solo */
+void m_slot_swap(fd_slot *a, fd_slot *b);               /* two places change what they hold: device, values, sound's name, the layer's own values. Routing and owner stay */
 /* A track becomes another kind (TY_*). Its clips, effects, mix and sounds are kept; its sequencer and its sound
  * begin afresh, as new devices. 0: it was that kind already */
 int m_track_type(fd_track *t, int idx, int type);
@@ -468,9 +507,10 @@ extern void (*d_drop_hook)(const struct fd_inclass *c, void *state);    /* 0, or
 int fd_devices_load(const char *dir, void (*log)(const char *line));
 /* An instance: one device in a project. This is a view of it, made on asking: where it sits and where its values
  * are kept. p is its values by parameter id, or 0 when they are not plain numbers (the sequencer's). */
-enum { RL_SEQ, RL_SRC, RL_PAD, RL_INS, RL_MIX, RL_FX, RL_STRIP };
+/* (RL_LAY: a pad's layer past its first, a device as a pad's is; at: its place, FD_NPAD or more) */
+enum { RL_SEQ, RL_SRC, RL_PAD, RL_INS, RL_MIX, RL_FX, RL_STRIP, RL_LAY };
 typedef struct { uint32_t id; const fd_devtype *ty; uint8_t role, at, on; float *p; int np; } fd_inst;
-#define FD_NINST (4 + 2 * FD_NPAD + FD_NINS)
+#define FD_NINST (4 + 2 * FD_NPAD + FD_NXL + FD_NINS)
 int r_list(fd_project *p, int t, fd_inst *out, int max);        /* a track's, in the order the sound passes them; t -1: the returns and the master */
 int r_find(fd_project *p, int t, uint32_t id, fd_inst *out);    /* 1: found on that track (t -1: among the project's) */
 int r_dv(const fd_inst *in);                                    /* the DV_* that answers for it */
@@ -508,6 +548,13 @@ int d_env(int t, int amp, float *lvl);                  /* the newest voice's en
 float d_meter(int t);                                   /* FD_NT: the master */
 int d_voices(void);
 int d_pad_hits(int t, int slot);                        /* how many times that pad of a kit has been struck, counted round in a byte */
+/* a pad's layers as they are played (dsp.c, docs/M0-AUDIT.md 82) */
+int d_lay_hits(int t, int slot);                        /* how many times that place (a pad's own, or a further layer's) has sounded, counted round in a byte */
+int d_pad_vel(int t, int pad);                          /* how hard that pad was last struck, 1 to 127; 0: not yet */
+int d_lay_next(int t, int pad);                         /* CYCLE: which of the pad's layers sounds at its next hit; -1: none is there to */
+void d_lay_rewind(int t);                               /* CYCLE begins again at each pad's first layer, and RANDOM forgets what it drew: the transport starts */
+void d_lay_hear(int t, int pad, int layer, int vel);    /* that one layer of the pad by itself, whole, whatever the pad's mode: to listen to it. Not a note: nothing records it */
+int d_slot_missing(int t, int slot);                    /* 1: the sound that place names could not be found */
 /* samples. The file is read by the caller's thread, outside the lock; d_sample_swap takes the lock itself */
 int d_sample_load(int t, int slot, const char *path);
 void d_sample_builtin(int t, int slot, int which);
@@ -600,7 +647,7 @@ const float *md_rolled(int t, int slot);                /* that device's random 
 
 /* the starter engines past the sub synth and the sampler (synths.c): FM, the plucked string, a kit pad's drum synth */
 void e_init(void);
-void e_drum(int t, int slot, int vel, const fd_clip *c, int step);
+void e_drum(int t, int slot, int vel, float share, const fd_clip *c, int step);  /* share: how much of the hit that place gets, 1 all of it */
 int e_render(int t, float *l, float *r, int n);         /* a rack's drum voices, each routed by itself; returns how many sound */
 /* the effects (fx.c). A block: x_begin, each track's x_insert and x_send, then x_mix adds the returns and the master */
 void x_init(void);

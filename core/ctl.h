@@ -23,7 +23,7 @@ enum { LN_LEN = SQ_NP, LN_SPEED, LN_DIR, LN_NP };
 #define DV_ROUTE (DV_ALL + 2)           /* a knob's target only: one of the track's routes (docs/M0-AUDIT.md 47) */
 #define DV_STRIP (DV_ALL + 1)           /* a knob's target only: the chosen kit pad's routing (its sends, its way in, its choke group) */
 #define NCHAIN (FD_NINS + 4)            /* the most boxes a track's belt has: SEQ, the sound, its effects, the +, MIX */
-enum { POP_NONE, POP_ENC, POP_TEXT, POP_LOOP };
+enum { POP_NONE, POP_ENC, POP_TEXT, POP_LOOP, POP_LAYER };     /* POP_LAYER: the chosen pad's layers, for a moment after a press among them (docs/M0-AUDIT.md 82) */
 /* Session Mode's belt, and the mixer's: the clips, the chosen track's strip, a value of every track (its level, its pan,
  * what it sends to return A and to return B), then the two returns' effects and the master, which are the project's */
 enum { SP_CLIP, SP_TRACK, SP_LEVEL, SP_PAN, SP_SA, SP_SB, SP_RA, SP_RB, SP_MASTER, SP_N };
@@ -41,6 +41,7 @@ typedef struct {
     btn trkb[4], step[16];
     int8_t padpitch[32];                /* what each pad is sounding, -1: nothing */
     uint8_t padtrk[32];
+    int8_t padlay[32];                  /* a pad that is playing a layer alone: that layer's kit pad + 1, 0: none */
     int shift_latch, loop_latch, mixer;
     uint32_t shift_up, plus_rep, minus_rep;
     int trig_view, trig_ret_dev, trig_ret_in;
@@ -123,6 +124,9 @@ void c_proj_done(int what, int ok, const char *text);   /* app.c: what was asked
 void c_lib_done(int what, int ok, const char *text);    /* app.c: what was asked of the library is done (text: its name), or was not (text: why) */
 int c_pad_page(int t);                          /* is the page shown the chosen kit pad's own, PAD? */
 const char *c_pad_name(int t, int pad);         /* what a kit's pad holds, by name: its sample, or its drum synth's sound */
+const char *c_slot_name(int t, int slot);       /* the same of any place of a kit: a pad's own, or one of a pad's further layers */
+void c_pad_say(int t, int pad, char *out, int cap);    /* a pad said: what it holds and, when it has several layers, how many and its mode */
+int c_lay_page(int t);                          /* is the page shown the chosen kit pad's LAYERS? */
 int c_chain(int t, int out[NCHAIN]);            /* the belt's boxes in the order the sound passes them: DV_*, and DV_ADD; how many */
 const fd_dev *c_dev(int t);                     /* what the wheel stands on in track t's chain (the +: a device with no values) */
 int c_dev_off(int t, int dv);                   /* 1: that device of the track is switched off */

@@ -26,7 +26,7 @@ const part = (d, keys) => { const o = {}; for (const k of keys) if (d[k] !== und
 // slot and ref: the place and the name of the sound it plays, when that is not one of the engine's own } or null
 // where there is nothing to save. The sound itself is the caller's to gather.
 export function presetOf(model, t, place, cat, name, pad = 0) {
-  const T = model.tracks[t], src = () => T.type === 2 ? T.devices.find((x) => x.role === "pad" && x.at === pad) : T.type === 3 ? null : T.devices.find((x) => x.role === "src");
+  const T = model.tracks[t], src = () => T.type === 2 ? T.devices.find((x) => (x.role === "pad" || x.role === "layer") && x.at === pad) : T.type === 3 ? null : T.devices.find((x) => x.role === "src");      // (pad: a pad, or the place of one of a pad's further layers, 32 to 63)
   const d = place < 0 ? src() : T.devices.find((x) => x.role === "ins" && x.at === place), y = d && cat.byType.get(d.type);
   if (!d || !y) return null;
   const nm = tidy(name) || y.name, kind = place >= 0 ? "effect" : T.type === 2 ? "pad" : T.type === 1 ? "sampler" : "instrument";
@@ -42,12 +42,12 @@ export function presetInfo(text) {
 export function kitOf(model, t, name) {
   const T = model.tracks[t];
   if (T.type !== 2) return null;
-  const devices = T.devices.filter((d) => d.role === "pad" || d.role === "strip" || d.role === "ins").map((d) => part(d, ["role", "at", "type", "uid", "ver", "on", "path", "p"]));
-  const refs = devices.filter((d) => d.role === "pad" && d.type === 21 && d.path && !d.path.startsWith("builtin:")).map((d) => ({ slot: d.at, ref: d.path }));
+  const devices = T.devices.filter((d) => d.role === "pad" || d.role === "strip" || d.role === "ins" || d.role === "layer").map((d) => part(d, ["role", "at", "pad", "type", "uid", "ver", "on", "path", "p", "lay"]));      // (a pad's further layers, each with its pad and its place among them: docs/M0-AUDIT.md 82)
+  const refs = devices.filter((d) => (d.role === "pad" || d.role === "layer") && d.type === 21 && d.path && !d.path.startsWith("builtin:")).map((d) => ({ slot: d.at, ref: d.path }));
   const nm = tidy(name) || "KIT";
   // its macros and what they hold, and what its pads' random sources and the hand move (docs/M0-AUDIT.md 80): a mapping names its
-  // device by its place in the kit (0 a pad, 1 its routing, 2 an effect; then which), as the engine writes a kit (core/store.c)
-  const maps = (T.maps || []).map((m) => { const d = T.devices.find((q) => q.id === m[0]), what = d ? ["pad", "strip", "ins"].indexOf(d.role) : -1; return what < 0 ? null : [what, d.at, ...m.slice(1)]; }).filter(Boolean);
+  // device by its place in the kit (0 a pad, 1 its routing, 2 an effect, 3 a pad's further layer; then which), as the engine writes a kit (core/store.c)
+  const maps = (T.maps || []).map((m) => { const d = T.devices.find((q) => q.id === m[0]), what = d ? ["pad", "strip", "ins", "layer"].indexOf(d.role) : -1; return what < 0 ? null : [what, d.at, ...m.slice(1)]; }).filter(Boolean);
   const more = { ...(T.nmac ? { nmac: T.nmac, mac: T.mac || [] } : {}), ...(T.macn ? { macn: T.macn } : {}), ...(maps.length ? { maps } : {}) };
   return { name: nm, text: JSON.stringify({ "feverdream-kit": 1, name: nm, devices, ...more }), refs };
 }

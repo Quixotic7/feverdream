@@ -5,10 +5,10 @@ speech 1
 expect type=2
 expect dev=2
 tap 3                   # track 1, a kit, at its sound: a press goes in
-said Sample kit, MAIN, page 1 of 6
+said Sample kit, MAIN, page 1 of 7
 cc 14 5                 # the wheel: past PLAY, SHAPE, FX and LFO to the last page, PAD
 expect page=5
-said Pad 1, KICK. Its level, pan, sends, way in and choke group. Page 6 of 6
+said Pad 1, KICK. Its level, pan, sends, way in and choke group. Page 6 of 7
 wait 800
 shot 80-pad-page
 led cc 71 120           # seven knobs lit, each as bright as its value: the level at 80 percent, white
@@ -53,7 +53,7 @@ cc 14 127               # back to the sound
 said Sample kit
 wait 1200
 tap 3
-said Pad 2, SNARE. Its level, pan, sends, way in and choke group. Page 6 of 6
+said Pad 2, SNARE. Its level, pan, sends, way in and choke group. Page 6 of 7
 cc 75 6                 # now there is an effect to join after
 said Enters The Effects: AFTER FX 1
 expect strip=0/1/0/0
@@ -89,7 +89,7 @@ expect strip=0/1/0/0
 wait 1200
 shot 85-pad-drum
 tap 3                   # into the drum synth: its pages, and PAD the last, with the routing the pad had
-said Pad 2, SYN SNARE. Its level, pan, sends, way in and choke group. Page 3 of 3
+said Pad 2, SYN SNARE. Its level, pan, sends, way in and choke group. Page 3 of 4
 wait 800
 shot 86-drum-pad-page
 pad 1 100               # the first pad again: a sampler, and its routing as it was left

@@ -83,7 +83,7 @@ export class RemotePort {
     const buf = b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength);
     let at = 4;
     const f = (n) => { const a = new Float32Array(buf, at, n); at += n * 4; return a; };
-    const state = f(176), insgr = f(4), cpu = f(1)[0], live = f(20), res = f(12), scope = f(512), mscope = f(512), tum = f(50);
+    const state = f(176), insgr = f(4), cpu = f(1)[0], live = f(32), res = f(12), scope = f(512), mscope = f(512), tum = f(50);
     const lanes = new Uint8Array(buf, at, 256); at += 256;        // thirty-two lanes, eight bytes each
     const wave = new Uint8Array(buf, at, 132); at += 132;
     return { state, insgr, cpu: cpu < 0 ? 0 : cpu, live, res, scope, mscope, lanes, wave, tum };

@@ -1,0 +1,115 @@
+# A kit pad's layers on the Move (docs/M0-AUDIT.md 82): the third pad layout. The left sixteen stay the kit's pads;
+# on the right the lower two rows choose a layer of the chosen pad (1 to 4, then 5 to 8) and the upper two play one
+# alone, each straight above its own. Shift and the first free one makes a layer, Mute and one mutes it, Delete and
+# one takes it away. The pad's mode and its MORPH are knobs of the page after PAD.
+speech 1
+expect type=2
+expect pad=1
+expect lay=0
+cc 49 127               # Shift + step 8: the pads' own page
+step 8
+cc 49 0
+cc 71 12                # knob 1, two steps on: past 32 PADS to LAYERS
+expect lay=2
+said Pad Layout: LAYERS
+wait 800
+shot 110-layout-layers
+tap 51                  # Back: the pads
+wait 400
+rgb note 68 FFFFFF      # pad 1, the chosen one
+rgb note 73 000000      # the second layer's place: the pad has one layer, so it is dark
+rgb note 97 000000      # .. and nothing to hear above it
+pad 5 100               # the first of the right half, bottom row: layer 1, which every pad has
+pad 5 0
+said Layer 1, KICK
+wait 300
+shot 111-layers-one
+pad 6 100               # the next: there is no second layer yet
+pad 6 0
+said Layer 2: empty. Hold Shift and press to add it
+pad 7 100               # nor a third, and that one cannot be made before the second
+pad 7 0
+said Layer 3: empty
+cc 49 127               # Shift and the first free one: a layer, empty and chosen
+pad 6 100
+pad 6 0
+cc 49 0
+said Layer 2 added, empty. Open the browser to give it a sound
+pad 22 100              # two rows above it, its HEAR pad: nothing to play yet
+pad 22 0
+said Layer 2: empty
+cc 49 127               # what the chosen layer holds: the sheet's PAD SOURCE, as for a pad
+tap 3
+cc 49 0
+expect ov=11
+tap 3
+expect ov=10
+cc 14 2                 # the second of the drum synth's sounds
+said SYN SNARE
+tap 3
+expect ov=0
+said LAYER 2 SYN SNARE
+wait 1900
+pad 6 100               # chosen again: it says what it holds now
+pad 6 0
+said Layer 2, SYN SNARE
+wait 300
+shot 112-layers-two
+rgb note 73 FFFFFF      # the chosen layer: white
+pad 22 100              # heard alone
+said SYN SNARE, alone
+wait 100
+pad 22 0
+pad 21 100              # and the first, alone
+said KICK, alone
+pad 21 0
+pad 1 100               # the pad itself: both at once, for its mode is STACK
+pad 1 0
+wait 200
+tap 3                   # into the pad's sound: the chosen layer's own pages (a drum synth's), then PAD, then LAYERS
+said Drum synth, MAIN, page 1 of 4
+cc 14 10                # the wheel to the last page
+said Pad 1, 2 layers. How a hit is shared among them: mode, morph, fade and no repeat. Page 4 of 4
+wait 800
+shot 113-layers-page
+cc 71 24                # knob 1: the pad's mode, four steps on to MORPH
+said Layer Mode: MORPH
+cc 72 20                # knob 2: how far from the first layer to the last
+said Layer Morph: 10%
+wait 1100
+shot 114-layers-morph
+hold 1 350              # a step held: MORPH can be locked on it
+cc 72 20
+said Lock, Layer Morph: 20%
+expect nl=1
+note 16 0
+tap 51
+cc 88 127               # Mute held and a layer's pad: that layer muted
+pad 6 100
+pad 6 0
+cc 88 0
+said Layer 2, SYN SNARE, muted
+wait 300
+shot 115-layers-muted
+pad 22 100              # a muted layer can still be heard alone
+said SYN SNARE, alone
+pad 22 0
+cc 88 127               # and let sound again
+pad 6 100
+pad 6 0
+cc 88 0
+said Layer 2, SYN SNARE, sounds again
+pad 2 100               # another pad: it has one layer, and says only its name
+pad 2 0
+expect pad=2
+said SNARE
+pad 1 100               # the first again: its layers and its mode
+pad 1 0
+said KICK. 2 layers, morph
+cc 119 127              # Delete and a layer's pad: taken away
+pad 6 100
+pad 6 0
+cc 119 0
+said Layer 2, SYN SNARE, taken away. 1 left
+wait 400
+rgb note 73 000000

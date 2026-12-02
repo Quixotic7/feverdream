@@ -107,6 +107,12 @@ build/tools/fd-smptest: tools/smptest.c tools/scenes.h $(ENGINE_SRC) $(wildcard 
 # the sampler: its start and end, its modes, its loop, its filter, backwards, and an older one read as it sounded (docs/M0-AUDIT.md 69)
 smp-test: build/tools/fd-smptest
 	@build/tools/fd-smptest
+build/tools/fd-laytest: tools/laytest.c tools/scenes.h $(ENGINE_SRC) $(wildcard core/*.h) core/cmd.def
+	@mkdir -p build/tools
+	$(TOOL_CC) -o $@ tools/laytest.c $(ENGINE_SRC) -lm
+# a kit pad's layers: the five modes, a layer's own values, locks and macros on MORPH, the limits, the files (docs/M0-AUDIT.md 82)
+lay-test: build/tools/fd-laytest
+	@build/tools/fd-laytest
 
 # the recorder: what is recorded against what went in and what came out, frame for frame
 build/tools/fd-rectest: tools/rectest.c tools/scenes.h $(ENGINE_SRC) $(wildcard core/*.h) core/cmd.def
@@ -213,4 +219,4 @@ build/tools/fd-libtest: tools/libtest.c $(CORE_SRC) $(wildcard core/*.h) core/cm
 	$(CC) -O2 -std=gnu11 -Wall -Wextra -Icore -Itools -o $@ tools/libtest.c $(CORE_SRC) -lm -lpthread
 lib-test: build/tools/fd-libtest
 	@FD_SAMPLES=tests/lib/mine FD_CORELIB=tests/lib/core FD_COREKITS=tests/lib/kits build/tools/fd-libtest
-check: test web-test golden cmd-test seq-test audio-test smp-test rec-test route-test res-test lofi-test voice-test power-test dev-test host-test sounds-test lib-test
+check: test web-test golden cmd-test seq-test audio-test smp-test lay-test rec-test route-test res-test lofi-test voice-test power-test dev-test host-test sounds-test lib-test

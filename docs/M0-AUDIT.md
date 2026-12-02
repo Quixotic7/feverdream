@@ -5171,3 +5171,132 @@ a lock, as it refuses the hand (section 80).
 - A two-value picture (`pad2()`) while mapping: the synth looked at had none; only handles were dragged.
 - A sound drawn in close (zoomed) while its handle is mapped.
 - On the Move: it has no surface for mapping yet, and nothing was installed.
+
+## 82. Layers on a kit's pad (2 December 2026)
+
+Proposed by the owner with a picture of Live's Drum Rack and its chain list: "each pad could stack several
+different samplers or synths with options for: Stack, Velocity, Cycle, Random, Morph. On the Move itself you
+could use the right side grid to select sample layers on bottom two rows and audition on top two rows", and "A
+list of devices per layer could show up between the pads and the pad device". Mocked up first (the first board
+of the "Feverdream Knob Mockups" artifact, versions 10 to 13); three comments there changed the drawing: the
+mode is one list button over the layer rows, not five buttons; the box keeps no empty room for a value only
+some modes have, and MORPH must be mappable by a macro and lockable on a step; the layers are a second icon
+tab on the kit's left bar, put away by default, every pad starting with one layer. Then: "This looks good,
+lets build it please".
+
+**What a layer is (the engine)**
+
+- A pad holds up to eight layers (`FD_NLAY`), each a device of its own: a sampler or a drum synth, with its
+  own values, locks and mappings. The first is the pad's own place, `slot[pad]`, as before. Further layers
+  live in thirty-two more places a track (`slot[32..63]`, `FD_NSLOT` 64), shared by the kit's pads: a kit
+  holds 32 layers past its pads' first, and says so when they are used up. `fd_track.lay[pad][7]` names a
+  pad's further places, `fd_slot.of` a place's pad, `fd_track.lay_sel` the layer shown of the chosen pad.
+- A layer's own values (`fd_slot.lay[]`): level (0.8 is as it comes), the low and high end of its velocity
+  range, its chance, mute and solo.
+- The pad's mode and the mode's own values are on the pad's routing strip, so they are the pad's and are
+  kept, locked and mapped as the strip's others are: `PS_MODE` (STACK, VELOCITY, CYCLE, RANDOM, MORPH),
+  `PS_MORPH`, `PS_FADE` (both lockable and mappable), `PS_NOREP` (on by default).
+- A hit (`core/dsp.c`): STACK sounds every layer; VELOCITY the layers whose range the hit falls in, crossing
+  over where two ranges meet by as much as FADE says; CYCLE one a hit, in order, from the first again when
+  the transport starts; RANDOM one a hit drawn by the layers' chances, never the same twice running with NO
+  REPEAT on; MORPH the two layers the knob stands between, each as loud as it is near. An empty or muted
+  layer is passed over. A soloed layer sounds on every hit, whatever the mode.
+- The routing stays the pad's: level, pan, sends, choke group, the place it joins the effects, the pad's mute.
+- In the project's text a further layer is a device of role `"layer"` (`"at"` its place, `"pad"` its pad,
+  `"lay"` its six values when they are not as they come), and the track says `"laysel"`. A project with no
+  further layers says nothing of layers and reads as before. A kit's text carries them too.
+- One new command, `LAYER` (86): a layer added, taken away, shown, its six values set, and one layer heard
+  by itself (nothing is written; strength 0 lets the pad's held sounds go). The commands that take a pad take
+  a place: a pad, a layer's place, or 64 more than a pad for one more layer made by the command itself.
+  Swapping, copying and clearing a pad take its layers along.
+
+**The page (`web/js/main.js`)**
+
+- The kit's left bar has a second tab, a stack of sheets, under the macros' knob. The two open independently
+  (a macro mapped to MORPH needs both). Put away, the kit is pads and device as it was, and the layers go on
+  sounding; a pad with more than one layer shows a mark for each in place of SMP or SYN.
+- Shown, a box stands between the pads and the device: `PAD n > NAME`, how many of eight, the mode's list
+  button, a row a layer (its number, lit when it sounded; its name; a ring for a drum synth; the mode's cell:
+  a velocity range to drag in VELOCITY, a chance in RANDOM, the next in CYCLE, a share in MORPH; its level
+  in decibels, dragged; M and S), a "+ DROP A SOUND HERE" row, and a line of status. The mode's own value is
+  at the right of the rows and the box is wider only then: FADE, NO REPEAT, MORPH. MORPH is an ordinary knob
+  of the strip: a macro maps to it, a step locks it.
+- A click on a row shows that layer's device at the right, titled `LAYER n > NAME`; a press on its number
+  plays it alone; a right-click lists HEAR IT ALONE, MUTE, TAKE THE LAYER AWAY. A sound dragged from the
+  browser onto a row replaces that layer's; onto the + row it is one more layer. The + row's own list: DRUM
+  SYNTH, A SOUND FILE.
+- Loading, saving, presets, kits, the library, bundling and the missing-sound marks all go by the place of
+  the layer shown, so each works on a layer as on a pad.
+- Every change is said (`say()`), and the box's help is in the Info box.
+
+**The Move**
+
+- A third pad layout for a kit, LAYERS, beside 16 PADS and 32 PADS (Shift + step 8, knob 1). The left
+  sixteen pads stay the kit's. On the right, the lower two rows choose a layer of the chosen pad (1 to 4,
+  then 5 to 8) and the upper two play one alone, each two pads straight above its own. The chosen layer is
+  white, the others the track's colour, a muted or empty one barely lit, no layer dark.
+- Mute held and a choosing pad mutes that layer. Shift and the first free choosing pad makes an empty layer;
+  Delete and a choosing pad takes one away. Its sound is given as a pad's is: the sheet's PAD SOURCE, or the
+  browser, which follows the layer shown.
+- A press among the layers puts a picture on the screen for a little under two seconds: the pad's name and
+  the mode on top, the layer's name large, "LAYER n OF m", and eight boxes (filled: shown; a bar: muted; a
+  dot: it just sounded). Each press is said.
+- The pad's sound has one more knob page, LAYERS, after PAD: MODE, MORPH, FADE, NO REP. MORPH and FADE lock
+  on a held step.
+- The kit's sound, its picture and the browser follow the layer shown.
+
+**Found on the way**
+
+- `LAYER` was first written into `core/cmd.def` before `MACRO`, so the list's end stood one short and the
+  page was never told the command existed: adding a layer from the page did nothing. It is last now, and
+  `tools/cmdtest.c` sends it, so a command left out of the list is caught.
+- `SOUNDS_CLEAN` made room for the names of sixteen places a track; a kit has had thirty-two since the
+  second bank. It makes room for all sixty-four.
+- `page_title()` wrote a pad's number past 19 with a sign for its second figure.
+
+**Tradeoffs and choices (mine unless the owner's words are quoted above)**
+
+- Thirty-two further layers a kit, shared, not eight for every pad: 32 pads of 8 would be 256 devices a
+  track. The Move's memory with this was not measured.
+- Voices are as they were, 12 sampler and 8 drum a track: a stack of layers uses a voice a layer and can
+  steal sooner.
+- Layer commands are not steps of undo; the page says so when a layer is taken away.
+- VELOCITY's fade and MORPH share a hit by equal power; the page's cells show plain proportions.
+- Solo passes the mode over. NO REPEAT is on by default. CYCLE begins again at the transport's start.
+- A layer's missing sound marks its pad as missing; the page then lists that pad's sounds.
+- Every kit's strip writes four more values.
+- Random sources do not reach the strip, so MORPH follows a macro or a lock, not a random source.
+- A pad copied where the kit has no room left is copied without the layers that do not fit.
+- The page: the macros' + and - moved under the layers' tab; the name column is 58 dots wide, so the box is
+  184 dots (236 with a mode's own value) where the mockup's was 151 and 207; a sound dropped on a pad's tile
+  goes to its first layer; the tile shows the first layer that holds something.
+- The Move: the layers' picture is a pop-up, not a standing screen, and uses the small 5 x 7 letters for its
+  top line as the mockup did; a layer's level, range and chance cannot be set there yet; the LAYERS knobs
+  are a page of their own, not part of PAD; Shift to add and Delete to take away are mine.
+- Still asked and not answered: whether FADE and NO REPEAT should stand where MORPH does.
+
+**Checked**
+
+- `make check`: all passed, 506 checks. New: `make lay-test` (32 checks of the engine: each mode's sharing,
+  measured layer by layer; level, mute, solo; locks and a macro on MORPH; swap, copy, clear; the limits; the
+  project's and a kit's text), seven checks in `web/test.mjs` by the page's own commands, and
+  `tests/layers.txt` for the Move (the layout, choosing, adding, hearing alone, the knob page, a lock on
+  MORPH, mute, taking away; the words said each time; six pictures of the screen).
+- In the page, silent, in a tab of its own: the tab opened and put away; layers added from the + row and by
+  dragging a drum synth from the browser onto it; a sound dragged onto a row replaced that layer's; each of
+  the five modes chosen from the list, the box wider only with a value of its own; a velocity range, a
+  chance, FADE and MORPH dragged; MORPH locked on a step; a level dragged to -2.5 dB; mute, solo, NO REPEAT
+  off; a layer taken away by its right-click list; another pad chosen (one layer); the count marks on the
+  pad's tile.
+
+**Not checked**
+
+- By ear: none of it was listened to.
+- On the Move itself: nothing was installed. The pads' colours, the pop-up and the words are from the
+  simulator only, and what layers cost the Move's processor and memory is not known.
+- In the page: a sound file loaded as a new layer from the computer (it needs a file chooser), a kit or a
+  preset saved and loaded with layers through the page's own lists (the texts are checked in Node), a
+  bundle exported with layers' sounds, a layer's sound missing, the Delete key on a layer, the Mapping
+  list's row for a layer.
+- A project with layers opened on an older build.
+
