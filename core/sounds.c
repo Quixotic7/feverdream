@@ -133,8 +133,11 @@ static void w32(uint8_t *p, uint32_t v) { p[0] = (uint8_t)v, p[1] = (uint8_t)(v 
 /* A sound with no source of its own is stored in the project: one channel, 32-bit float, 44.1 kHz. Its file is named
  * for what it is called and for what it holds, so the same sound kept twice is one file and two different sounds of
  * one name are two. ref: what the project is to call it. 0: it could not be written, and nothing is left behind. */
-int fd_host_keep(const char *name, const float *pcm, int frames, char *ref, int cap)
+int fd_host_keep(const char *name, const float *pcm, int frames, char *ref, int cap) { return fd_host_keep2(name, pcm, 0, frames, ref, cap); }
+/* (pcmr: its right channel, or 0: the file is then of two channels, frame by frame) */
+int fd_host_keep2(const char *name, const float *pcm, const float *pcmr, int frames, char *ref, int cap)
 {
+    const uint32_t nch = pcmr ? 2 : 1;
     char file[64], path[520], tmp[540];
     uint8_t h[44];
     uint32_t fp = 2166136261u;
@@ -146,6 +149,8 @@ int fd_host_keep(const char *name, const float *pcm, int frames, char *ref, int 
         return 0;
     for (i = 0; i < sizeof(float) * (size_t)frames; i++)
         fp = (fp ^ b[i]) * 16777619u;
+    for (i = 0; pcmr && i < sizeof(float) * (size_t)frames; i++)
+        fp = (fp ^ ((const uint8_t *)pcmr)[i]) * 16777619u;
     for (i = 0; name && name[i] && k < 23; i++)
         file[k++] = isalnum((unsigned char)name[i]) || name[i] == '-' ? name[i] : '_';
     if (!k)
@@ -153,16 +158,21 @@ int fd_host_keep(const char *name, const float *pcm, int frames, char *ref, int 
     snprintf(file + k, sizeof file - k, "-%08x.wav", (unsigned)fp);
     snprintf(path, sizeof path, "%s/sounds/%s", g_pdir, file);
     snprintf(ref, (size_t)cap, "proj:%s", file);
-    if (stat(path, &st) == 0 && (size_t)st.st_size == 44 + sizeof(float) * (size_t)frames)
+    if (stat(path, &st) == 0 && (size_t)st.st_size == 44 + sizeof(float) * (size_t)frames * nch)
         return 1;                                       /* it is there already */
     snprintf(tmp, sizeof tmp, "%s.tmp", path);
     if (!(f = fopen(tmp, "wb")))
         return 0;
-    memcpy(h, "RIFF", 4), w32(h + 4, 36 + 4 * (uint32_t)frames), memcpy(h + 8, "WAVEfmt ", 8), w32(h + 16, 16);
-    h[20] = 3, h[21] = 0, h[22] = 1, h[23] = 0;         /* float, one channel */
-    w32(h + 24, FD_SR), w32(h + 28, FD_SR * 4), h[32] = 4, h[33] = 0, h[34] = 32, h[35] = 0;
-    memcpy(h + 36, "data", 4), w32(h + 40, 4 * (uint32_t)frames);
-    if (fwrite(h, 1, 44, f) != 44 || fwrite(pcm, sizeof(float), (size_t)frames, f) != (size_t)frames) {
+    memcpy(h, "RIFF", 4), w32(h + 4, 36 + 4 * nch * (uint32_t)frames), memcpy(h + 8, "WAVEfmt ", 8), w32(h + 16, 16);
+    h[20] = 3, h[21] = 0, h[22] = (uint8_t)nch, h[23] = 0;      /* float, one channel or two */
+    w32(h + 24, FD_SR), w32(h + 28, FD_SR * 4 * nch), h[32] = (uint8_t)(4 * nch), h[33] = 0, h[34] = 32, h[35] = 0;
+    memcpy(h + 36, "data", 4), w32(h + 40, 4 * nch * (uint32_t)frames);
+    k = fwrite(h, 1, 44, f) == 44;
+    if (k && !pcmr)
+        k = fwrite(pcm, sizeof(float), (size_t)frames, f) == (size_t)frames;
+    for (i = 0; k && pcmr && i < (size_t)frames; i++)
+        k = fwrite(pcm + i, sizeof(float), 1, f) == 1 && fwrite(pcmr + i, sizeof(float), 1, f) == 1;
+    if (!k) {
         fclose(f);
         unlink(tmp);
         return 0;

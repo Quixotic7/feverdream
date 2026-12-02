@@ -752,10 +752,10 @@ function macStrip(x, y, h, glue) {                      // two rows that fill th
 // sounds; pressed, the layer is heard alone), what it holds, a ring for a drum synth, what the mode makes of it, its
 // level, its mute and its solo. Past the last, the row a sound is dropped on to add one. The value a mode has of its
 // own (FADE, NO REPEAT, MORPH) stands at the right, and the box is that much wider only then.
-const LYW = 184, LYOWN = 52, LAYDEF = [LAY_UNITY, 0, 1, 1, 0, 0, 0], LAY_AFTER_MS = 2000;       // (the seventh, how long after the hit it sounds in SEQUENCE, is a value of its own in the file: d.after)
+const LYW = 184, LYOWN = 52, LAYDEF = [LAY_UNITY, 0, 1, 1, 0, 0, 0], LAY_AFTER_MS = 5000;       // (the seventh, how long after the hit it sounds in SEQUENCE, is a value of its own in the file: d.after)
 const PMTIP = ["Stack: every layer sounds on every hit", "Velocity: a layer sounds for hits inside its own range of how hard; FADE crosses one into the next where two ranges meet", "Cycle: one layer a hit, each in its turn; the turn begins again when the transport starts",
   "Random: one layer a hit, drawn by the layers' chances; NO REPEAT never draws the same one twice running", "Morph: the MORPH knob moves through the layers in their order, crossing each into the next. It can be held by a macro, and locked on a step",
-  "Sequence: every layer sounds, each as long after the hit as its own bar says, up to two seconds: one, then the next"];
+  "Sequence: every layer sounds, each as long after the hit as its own bar says, up to five seconds: one, then the next"];
 let layRects = [], laySeen = { key: "", n: new Uint8Array(NLAY) };
 const layLit = new Float64Array(NLAY), layHand = new Map();
 const layFull = (d) => !!d && (d.type === 22 || !!d.path), layName = (d) => layFull(d) ? soundName(CAT, d.path) : "EMPTY";
@@ -874,9 +874,9 @@ function layStrip(x, y, h, glue, t, pad) {              // returns its width
     }
     if (full && mode === 5) {                           // SEQUENCE: how long after the hit it sounds, dragged across (a finer drag than the bar is wide: 10 ms a dot)
       const af = layVal(d, 6), ms = Math.round(af * LAY_AFTER_MS), said = ms ? ms + " MS AFTER THE HIT" : "WITH THE HIT";
-      const o = hit(cx, ry - 1, 44, 9, { tip: what + ": it sounds " + (ms ? ms + " ms after the hit" : "with the hit") + ". Drag across for later or sooner; double-click for with the hit", start: () => af, drag: (dd, v0) => laySet(t, pad, i, d, 6, clamp(v0 + dd.dx / 200)),
+      const o = hit(cx, ry - 1, 44, 9, { tip: what + ": it sounds " + (ms ? ms + " ms after the hit" : "with the hit") + ". Drag across for later or sooner; double-click for with the hit", start: () => af, drag: (dd, v0) => laySet(t, pad, i, d, 6, clamp(v0 + dd.dx / 500)),
         end: () => say(nm + ": " + (Math.round(layVal(d, 6) * LAY_AFTER_MS) ? Math.round(layVal(d, 6) * LAY_AFTER_MS) + " MS AFTER THE HIT." : "WITH THE HIT.")), dbl: () => { laySet(t, pad, i, d, 6, 0); say(nm + ": WITH THE HIT."); } });
-      fillr(cx, ry, 44, 7, OFF); rect(cx + Math.round(42 * af), ry, 2, 7, lit ? INK : o ? INK : col); rect(cx, ry + 3, Math.round(42 * af), 1, soft);       // a mark where it falls along the two seconds, and a line up to it
+      fillr(cx, ry, 44, 7, OFF); rect(cx + Math.round(42 * af), ry, 2, 7, lit ? INK : o ? INK : col); rect(cx, ry + 3, Math.round(42 * af), 1, soft);       // a mark where it falls along the five seconds, and a line up to it
       if (ms) text(af < 0.5 ? cx + 43 - tw(String(ms)) : cx + 2, ry, String(ms), mute ? GREY : DIM);       // and its milliseconds, on the side the mark is not
       if (o || (drag && layHand.has(d.at + ":6"))) note = fitw(nm, 60) + ": " + said;
     }
@@ -1242,7 +1242,7 @@ async function run() {
         for (const q of smp || []) {
           userSamples.set(q.t + ":" + q.slot, q);
           const data = new Float32Array(q.data);
-          send("w_sample", q.t, q.slot, data, q.name);
+          send("w_sample", q.t, q.slot, data, q.name, q.ch);
         }
       }
     }
@@ -1286,7 +1286,7 @@ async function kvSet(k, v) { if (KEEP) await kvPut(k, v); }
 const userSamples = new Map();                          // "track:slot" -> { t, slot, name, data }: the sound files loaded into pads and samplers
 const keepSamples = () => kvSet("samples", [...userSamples.values()]);
 function dropSample(t, slot) { if (userSamples.delete(t + ":" + slot)) keepSamples(); }
-function dropSamples() { userSamples.clear(); keepSamples(); dirty = true; }
+function dropSamples() { userSamples.clear(); bakeKept.length = 0; keepSamples(); dirty = true; }
 setInterval(() => { if (KEEP && dirty && node && S && !drag) { dirty = false; node.port.postMessage({ save: "auto" }); } }, 2500);
 function gotProject(bytes, why) {
   if (why === "auto") { kvSet("project", bytes); return; }
@@ -1303,7 +1303,7 @@ async function exportBundle(bytes) {
     const proj = fromSnapshot(utf8.decode(bytes)), got = new Map();
     for (const r of refsOf(proj)) {
       const key = r.t + ":" + r.slot, mine = userSamples.get(key);
-      if (mine && !missing(r.t, r.slot)) { const data = new Float32Array(mine.data); got.set(key, { file: fileFor(mine.name, data), bytes: wavFloat(data) }); continue; }
+      if (mine && !missing(r.t, r.slot)) { const data = new Float32Array(mine.data); got.set(key, { file: fileFor(mine.name, data), bytes: wavFloat(data, 44100, mine.ch) }); continue; }
       if (!engine || missing(r.t, r.slot)) continue;
       const res = await fetch("./sound/" + r.t + "/" + r.slot, { cache: "no-store" });
       if (res.ok) got.set(key, { file: r.ref.startsWith("proj:") ? r.ref.slice(5) : r.ref.replace(/^.*[\/\\]/, ""), bytes: new Uint8Array(await res.arrayBuffer()) });
@@ -1321,7 +1321,7 @@ async function feedBundle(b) {
   for (const r of refsOf(b.model)) {
     const bytes = r.ref.startsWith("proj:") ? b.sounds.get(r.ref.slice(5)) : null;
     if (!bytes) continue;
-    try { const s = await decodeSound(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)); putSound(r.t, r.slot, s.data, nameOf(r.ref)); n++; } catch { bad++; }
+    try { const s = await decodeSound(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)); putSound(r.t, r.slot, s.data, nameOf(r.ref), s.ch); n++; } catch { bad++; }
   }
   say("OPENED WITH " + n + (n === 1 ? " SOUND" : " SOUNDS") + " FROM ITS OWN FOLDER." + (bad ? " " + bad + " COULD NOT BE READ." : ""));
 }
@@ -1344,7 +1344,7 @@ async function findSounds(files) {
   for (const f of files) {
     const key = nameOf(f.name), places = want.filter((r) => nameOf(r.ref) === key);
     if (!places.length) continue;
-    try { const s = await decodeSound(await f.arrayBuffer()); for (const r of places) { putSound(r.t, r.slot, s.data, key); n++; } left.delete(key); } catch {}
+    try { const s = await decodeSound(await f.arrayBuffer()); for (const r of places) { putSound(r.t, r.slot, s.data, key, s.ch); n++; } left.delete(key); } catch {}
   }
   say(n ? "FOUND " + n + (n === 1 ? " SOUND." : " SOUNDS.") + (left.size ? " STILL MISSING: " + [...left].join(", ").slice(0, 70) + "." : " NOTHING IS MISSING NOW.")
     : want.length ? "NONE OF THOSE FILES HAS THE NAME OF A MISSING SOUND. MISSING: " + [...left].join(", ").slice(0, 70) + "." : "NOTHING IS MISSING.");
@@ -1465,7 +1465,7 @@ function recWatch() {
 function gotSound(q) {
   if (!q.data || q.data.length < 2 || !model) return;
   const kd = model.tracks[q.t].devices ? find(model.tracks[q.t].devices, "pad", q.slot) : null, ref = (model.tracks[q.t].sounds || [])[q.slot] || (kd && kd.path) || "";      // (a kit's pad, baked: its device names the sound)
-  userSamples.set(q.t + ":" + q.slot, { t: q.t, slot: q.slot, name: nameOf(ref) || "REC", data: q.data });
+  userSamples.set(q.t + ":" + q.slot, { t: q.t, slot: q.slot, name: nameOf(ref) || "REC", data: q.data, ch: q.ch === 2 ? 2 : 1 });
   keepSamples(); dirty = true;
 }
 // ---------------------------------------------------------------- your presets and kits (js/library.js, docs/M0-AUDIT.md 28)
@@ -1482,7 +1482,7 @@ const chosenEffect = () => seldev.startsWith("ins") && !showMaster ? +seldev.sli
 async function gatherSound(t, slot, ref) {
   const mine = userSamples.get(t + ":" + slot);
   if (missing(t, slot)) return null;
-  if (mine) return { name: mine.name, wav: wavFloat(new Float32Array(mine.data)) };
+  if (mine) return { name: mine.name, wav: wavFloat(new Float32Array(mine.data), 44100, mine.ch) };
   if (!/^(page|proj):/.test(ref)) return "points";
   try {
     const res = engine ? await fetch("./sound/" + t + "/" + slot, { cache: "no-store" }) : null;
@@ -1581,7 +1581,7 @@ async function feedSounds(f) {
       if (!have || have.path !== s.path || !missing(t, s.slot)) continue;
       try {
         const raw = wavRead(s.wav), w = raw && raw.rate === 44100 ? raw : ac ? await decodeSound(s.wav.buffer.slice(s.wav.byteOffset, s.wav.byteOffset + s.wav.byteLength)) : raw;
-        if (w) { putSound(t, s.slot, w.data, s.name); n++; } else bad++;
+        if (w) { putSound(t, s.slot, w.data, s.name, w.ch); n++; } else bad++;
       } catch { bad++; }
     }
   } finally { kitBusy = false; }
@@ -1664,7 +1664,7 @@ async function exportWav(bytes) {
     const x = startEngine(new WebAssembly.Module(await (await fetch("./fd.wasm")).arrayBuffer()), extDevices).x;      // with the same devices from outside as the engine that plays
     const tx = sender(x), run = (f, ...a) => { const m = command(f, a); return tx(m.name, m.k, m.blob); };       // a second engine, given the same commands
     if (!run("w_load", bytes).ok) throw new Error("THE PROJECT WOULD NOT LOAD");
-    for (const q of userSamples.values()) run("w_sample", q.t, q.slot, new Float32Array(q.data), q.name);
+    for (const q of userSamples.values()) run("w_sample", q.t, q.slot, new Float32Array(q.data), q.name, q.ch);
     const proj = fromSnapshot(utf8.decode(bytes));
     let end = 0;
     for (const k of proj.tracks) for (let i = 0; i < k.arr.length; i += 3) end = Math.max(end, k.arr[i] + k.arr[i + 1]);
@@ -3053,6 +3053,7 @@ function swapIcon(x, y, c) { rect(x, y + 1, 7, 1, c); rect(x + 5, y, 1, 3, c); r
 const effectKinds = () => INSERTS.map((nm, k) => [nm, k]).filter(([nm, k]) => k && nm);
 function openMenu(x, y, title, items) { menu = { x, y, title, items }; }
 function drawMenu() {                                   // a list to choose from, over everything; a click elsewhere shuts it
+  if (!menu && bakeWin) return drawBakeWin();
   if (!menu) return;
   const c = PAL[sel.t], w = Math.max(tw(menu.title) + 8, ...menu.items.map((i) => tw(i.label) + 20)), h = 14 + menu.items.length * 11;
   const x = Math.max(2, Math.min(FW - w - 2, menu.x)), y = Math.max(SY, Math.min(H - STAT - h - 1, menu.y));
@@ -4028,35 +4029,97 @@ function padDrop(t, from) {
   else { send("w_padswap", t, from, to); say(was ? "PAD " + (from + 1) + " " + a + " AND PAD " + (to + 1) + " " + was + " CHANGED PLACES." : a + " MOVED TO PAD " + (to + 1) + "."); }
   lastPitch = 36 + to; send("w_padsel", t, to);
 }
-// A pad baked (docs/M0-AUDIT.md 84): the engine strikes it once, writes down what sounds, and puts that one sound on
-// the pad in place of its layers. BAKE is the pad by itself; BAKE + FX is everything that sounds, through the track's
-// effects, the returns and the master's. It takes as long as the sound lasts.
+// A pad baked (docs/M0-AUDIT.md 84, 85): the engine strikes it once, writes down what sounds, and puts that one
+// sound on the pad in place of its layers. BAKE is the pad by itself; BAKE + FX is everything that sounds, through the
+// track's effects, the returns and the master's. It takes as long as the sound lasts. A window asks how: how hard the
+// pad is struck, one channel or two, and with the effects how long a tail is kept. It is a step of undo.
 let padBaking = null;                                   // { t, pad, fx, was, ats, at, name }
+let bakeWin = null;                                     // { t, pad }: the window is open for that pad
+const bakeOpt = { fx: false, vel: 100, stereo: true, tail: -1 };       // what was chosen last: kept while the page is open. tail: seconds, under 0 until it is silent
+const BAKE_TAIL_S = 10;
+const bakeKept = [];                                    // the sounds this page keeps for a pad as it was before a bake, or after one that was undone: see bakeKeptWatch
 const padSig = (t, pad) => JSON.stringify(laysOf(t, pad).map((d) => (d ? [d.id, d.type, d.path] : 0)));
-function padBake(t, pad, fx) {
+function padBake(t, pad, o = bakeOpt) {
   if (padBaking) return say("A PAD IS BEING BAKED ALREADY: WAIT FOR IT.");
-  if (fx && S.state[0] > 0) return say("STOP THE TRANSPORT FIRST: BAKE + FX WRITES DOWN EVERYTHING THAT SOUNDS.");
-  const name = padLabel(pad);
-  padBaking = { t, pad, fx, name, was: padSig(t, pad), ats: laysOf(t, pad).filter(Boolean).map((d) => d.at), at: performance.now() };
-  send("w_padbake", t, pad, fx ? 1 : 0);
-  say("BAKING PAD " + (pad + 1) + " " + name + (fx ? " THROUGH EVERY EFFECT" : "") + ": IT PLAYS ONCE, AND IS WRITTEN DOWN.");
+  if (o.fx && S.state[0] > 0) return say("STOP THE TRANSPORT FIRST: BAKE + FX WRITES DOWN EVERYTHING THAT SOUNDS.");
+  const name = padLabel(pad), vel = Math.max(1, Math.min(127, Math.round(o.vel)));
+  padBaking = { t, pad, fx: o.fx, name, was: padSig(t, pad), ats: laysOf(t, pad).filter(Boolean).map((d) => d.at), at: performance.now() };
+  send("w_padbake", t, pad, o.fx ? 1 : 0, vel + (o.stereo ? 256 : 0), o.fx ? o.tail : -1);
+  say("BAKING PAD " + (pad + 1) + " " + name + (o.fx ? " THROUGH EVERY EFFECT" : "") + ", STRUCK AT " + vel + ", " + (o.stereo ? "STEREO" : "MONO") + ": IT PLAYS ONCE, AND IS WRITTEN DOWN.");
 }
 function padBakeWatch() {                               // the baked sound has arrived on its pad, or never came (a refusal is said in the engine's own words)
   const q = padBaking;
+  bakeKeptWatch();
   if (!q || !model) return;
-  if (padSig(q.t, q.pad) === q.was) { if (performance.now() - q.at > 20000) { padBaking = null; say("PAD " + (q.pad + 1) + " WAS NOT BAKED."); } return; }
+  if (padSig(q.t, q.pad) === q.was) { if (performance.now() - q.at > 50000) { padBaking = null; say("PAD " + (q.pad + 1) + " WAS NOT BAKED."); } return; }
   padBaking = null;
-  q.ats.forEach((s) => userSamples.delete(q.t + ":" + s));       // what its layers held is gone; with the engine in this page the new sound is fetched, since nothing else holds it
+  // What its layers held is not on the pad any more, but undo would bring it back: this page keeps those sounds
+  // aside, in the layers' order, with what the pad looked like while it held them
+  bakeKept.push({ t: q.t, pad: q.pad, sig: q.was, keep: q.ats.map((s) => userSamples.get(q.t + ":" + s) || null), cur: padSig(q.t, q.pad), curAts: [q.pad] });
+  if (bakeKept.length > 4) bakeKept.shift();              // (as many as the engine keeps)
+  q.ats.forEach((s) => userSamples.delete(q.t + ":" + s));
   keepSamples(); dirty = true;
-  if (!engine) node.port.postMessage({ sound: { t: q.t, slot: q.pad } });
+  if (!engine) node.port.postMessage({ sound: { t: q.t, slot: q.pad } });      // with the engine in this page the new sound is fetched, since nothing else holds it
   if (q.t === sel.t && q.pad === curPad()) layChoose(q.t, q.pad, 0);
-  say("PAD " + (q.pad + 1) + " " + q.name + " BAKED" + (q.fx ? " WITH ITS EFFECTS: IT GOES PAST THE TRACK'S EFFECTS NOW" : "") + ". IT IS ONE SOUND NOW, IN A SAMPLER. THIS CANNOT BE UNDONE.");
+  say("PAD " + (q.pad + 1) + " " + q.name + " BAKED" + (q.fx ? " WITH ITS EFFECTS: IT GOES PAST THE TRACK'S EFFECTS NOW" : "") + ". IT IS ONE SOUND NOW, IN A SAMPLER. UNDO BRINGS BACK WHAT IT HELD.");
+}
+// Undo or redo has put a pad back as it was on the other side of a bake: the sounds this page keeps for it change
+// places with the ones kept aside, so that what the page would send again is what the pad holds
+function bakeKeptWatch() {
+  if (!model || !bakeKept.length) return;
+  for (const k of bakeKept) {
+    if (!model.tracks[k.t] || model.tracks[k.t].type !== 2 || padSig(k.t, k.pad) !== k.sig) continue;
+    const now = k.curAts.map((s) => userSamples.get(k.t + ":" + s) || null), ats = laysOf(k.t, k.pad).filter(Boolean).map((d) => d.at);
+    k.curAts.forEach((s) => userSamples.delete(k.t + ":" + s));
+    k.keep.forEach((q, i) => { if (q && ats[i] != null) userSamples.set(k.t + ":" + ats[i], { ...q, slot: ats[i] }); });
+    [k.sig, k.cur, k.keep, k.curAts] = [k.cur, k.sig, now, ats];
+    keepSamples(); dirty = true;
+  }
 }
 function padMenu(pt, t, pad) {
-  const name = padLabel(pad), n = laysOf(t, pad).length;
+  const name = padLabel(pad);
   openMenu(pt.x, pt.y, "PAD " + (pad + 1) + " " + name, [
-    { label: "BAKE", tip: "The pad is played once and what sounds is written down: its " + (n > 1 ? n + " layers" : "sound") + " as it is shaped, before any effect. The pad then holds that one sound in a sampler. It takes as long as the sound lasts. This cannot be undone", pick: () => padBake(t, pad, false) },
-    { label: "BAKE + FX", tip: "The same, heard through the track's effects, the returns and the master's effects, which are then part of the sound: afterwards the pad goes past the track's effects. Only while the transport is stopped, since everything that sounds is written down. This cannot be undone", pick: () => padBake(t, pad, true) }]);
+    { label: "BAKE...", tip: "The pad is played once and what sounds is written down; the pad then holds that one sound in a sampler, in place of its layers. A window asks how: by itself or through every effect, how hard it is struck, mono or stereo, and how long a tail. Undo brings back what the pad held",
+      pick: () => { if (!kit[pad] || kit[pad].empty) return say("PAD " + (pad + 1) + " HOLDS NOTHING TO BAKE."); bakeWin = { t, pad }; say("BAKE PAD " + (pad + 1) + " " + name + ": CHOOSE HOW, THEN BAKE."); } }]);
+}
+// The Bake window, over everything, as a list is: what is baked, how hard the pad is struck, one channel or two, the
+// tail; BAKE does it, CANCEL or a click away or Escape shuts it. The tail's row is there only with the effects.
+function drawBakeWin() {
+  const q = bakeWin, o = bakeOpt, c = PAL[sel.t], w = 176, rows = o.fx ? 4 : 3, h = 14 + rows * 14 + 18;
+  const x = (FW - w) >> 1, y = Math.max(SY, (H - STAT - (14 + 4 * 14 + 18)) >> 1), n = laysOf(q.t, q.pad).length, name = padLabel(q.pad);      // (its top stays where it is as the tail's row comes and goes)
+  const shutIt = () => { bakeWin = null; };
+  hit(0, 0, FW, H, { tip: "Click away to shut the Bake window: nothing is baked", click: () => { shutIt(); say("NOT BAKED."); } });
+  panel(x - 2, y - 2, w + 4, h + 4, c); fillr(x, y, w, 11, c); text(x + 4, y + 2, ("BAKE PAD " + (q.pad + 1) + " " + name).slice(0, 32), PAPER);
+  hit(x, y + 11, w, h - 11, { tip: "Bake: the pad is played once and what sounds is written down. The pad then holds that one sound in a sampler, in place of " + (n > 1 ? "its " + n + " layers" : "what it held") + ". Undo brings that back" });
+  const lx = x + 4, vx = x + 60, vw = w - 64;
+  let ry = y + 15;
+  const half = (vw - 2) >> 1;
+  text(lx, ry + 2, "WHAT", DIM);
+  button(vx, ry, half, 11, "PAD ALONE", !o.fx, { tip: "The pad by itself: its " + (n > 1 ? n + " layers" : "sound") + " as it is shaped, before any effect. Its routing stays as it is", click: () => { o.fx = false; say("BAKE: THE PAD ALONE, BEFORE ANY EFFECT."); } }, c);
+  button(vx + half + 2, ry, half, 11, "WITH FX", o.fx, { tip: "Heard through the track's effects, the returns and the master's effects, which are then part of the sound: afterwards the pad goes past the track's effects, and the master's and the track's fader still act on it. Only while the transport is stopped", click: () => { o.fx = true; say("BAKE + FX: THROUGH THE TRACK'S EFFECTS, THE RETURNS AND THE MASTER'S."); } }, c);
+  ry += 14;
+  text(lx, ry + 2, "VELOCITY", DIM);
+  const vf = (o.vel - 1) / 126, ov = hit(vx, ry, vw, 11, { tip: "How hard the pad is struck for the bake, 1 to 127: " + o.vel + ". A hit that hard on the baked pad sounds as it did. Drag across; double-click for 100", start: () => o.vel,
+    drag: (dd, v0) => { o.vel = Math.max(1, Math.min(127, Math.round(v0 + dd.dx * 126 / (vw - 2)))); }, end: () => say("BAKE VELOCITY: " + o.vel + "."), dbl: () => { o.vel = 100; say("BAKE VELOCITY: 100."); } });
+  fillr(vx, ry, vw, 11, OFF); fillr(vx, ry, Math.round((vw - 2) * vf) + 2, 11, ov ? c : fade(c, 0.6)); text(vx + vw - tw(String(o.vel)) - 3, ry + 2, String(o.vel), INK);
+  ry += 14;
+  text(lx, ry + 2, "CHANNELS", DIM);
+  button(vx, ry, half, 11, "MONO", !o.stereo, { tip: "One channel: left and right as one. The pad's pan and anything wide in it are not in the sound", click: () => { o.stereo = false; say("BAKE: MONO."); } }, c);
+  button(vx + half + 2, ry, half, 11, "STEREO", o.stereo, { tip: "Two channels: the pad's pan, and anything wide in it or in the effects, is in the sound", click: () => { o.stereo = true; say("BAKE: STEREO."); } }, c);
+  if (o.fx) {                                           // the tail: a reverb or an echo ringing on after the pad's own sound has ended
+    ry += 14;
+    text(lx, ry + 2, "TAIL", DIM);
+    const auto = o.tail < 0, said = () => (o.tail < 0 ? "UNTIL IT IS SILENT" : o.tail.toFixed(1) + " SECONDS");
+    button(vx, ry, 30, 11, "AUTO", auto, { tip: "The tail is kept until everything has gone silent, thirty seconds at most", click: () => { o.tail = -1; say("BAKE TAIL: UNTIL IT IS SILENT."); } }, c);
+    const bx = vx + 32, bw2 = vw - 32, tf = auto ? 0 : o.tail / BAKE_TAIL_S, ot = hit(bx, ry, bw2, 11, { tip: "How long the effects are let ring after the pad's own sound has ended: " + (auto ? "until silent" : o.tail.toFixed(1) + " seconds") + ". Drag across for a set length, none to " + BAKE_TAIL_S + " seconds; what still rings then is cut off with a short fade",
+      start: () => (o.tail < 0 ? 0 : o.tail), drag: (dd, v0) => { o.tail = Math.max(0, Math.min(BAKE_TAIL_S, Math.round((v0 + dd.dx * BAKE_TAIL_S / (bw2 - 2)) * 10) / 10)); }, end: () => say("BAKE TAIL: " + said() + ".") });
+    const tl = auto ? "TO SILENCE" : o.tail.toFixed(1) + " S";
+    fillr(bx, ry, bw2, 11, OFF); if (!auto) fillr(bx, ry, Math.round((bw2 - 2) * tf) + 2, 11, ot ? c : fade(c, 0.6)); text(bx + bw2 - tw(tl) - 3, ry + 2, tl, auto ? DIM : INK);
+  }
+  ry += 17;
+  button(x + 4, ry, half + 26, 12, "BAKE", true, { tip: "Bake pad " + (q.pad + 1) + " " + name + " now: " + (o.fx ? "through every effect" : "the pad alone") + ", struck at " + o.vel + ", " + (o.stereo ? "stereo" : "mono") + (o.fx ? ", the tail " + (o.tail < 0 ? "until silent" : o.tail.toFixed(1) + " seconds") : "") + ". It takes as long as the sound lasts",
+    click: () => { shutIt(); padBake(q.t, q.pad); } }, c);
+  button(x + w - 4 - 50, ry, 50, 12, "CANCEL", false, { tip: "Shut the window: nothing is baked. Escape does the same", click: () => { shutIt(); say("NOT BAKED."); } });
 }
 function padEmpty(t, pad) {                             // Delete, with the rack or the pad's device chosen
   if (!kit[pad] || kit[pad].empty) return say("PAD " + (pad + 1) + " HOLDS NOTHING.");
@@ -5037,7 +5100,8 @@ const picker = document.createElement("input");
 picker.type = "file"; picker.accept = "audio/*,.wav,.aif,.aiff,.mp3,.flac,.ogg"; picker.style.display = "none";
 document.body.appendChild(picker);
 const say = (text) => { flash = { text, until: now + 4000 }; };
-// a sound file's bytes as the engine takes them: one channel, at most a minute
+// a sound file's bytes as the engine takes them: one channel or two (ch 2: the left's frames, then the right's; more
+// than two are folded to one), at most a minute. n: its frames kept; length: its frames in all
 async function decodeSound(arrayBuffer) {
   let buf = null;
   try { buf = await ac.decodeAudioData(arrayBuffer.slice(0)); } catch {}
@@ -5046,40 +5110,41 @@ async function decodeSound(arrayBuffer) {
     if (!pcm) throw new Error("not a sound");
     const k = (pcm.rate || 44100) / 44100, n = Math.min(Math.floor(pcm.length / k), 44100 * 60), data = new Float32Array(n);
     for (let i = 0; i < n; i++) { const x = i * k, a = Math.floor(x), f = x - a; data[i] = pcm[a] + ((a + 1 < pcm.length ? pcm[a + 1] : pcm[a]) - pcm[a]) * f; }
-    return { data, length: Math.floor(pcm.length / k) };
+    return { data, n, ch: 1, length: Math.floor(pcm.length / k) };
   }
-  const n = Math.min(buf.length, 44100 * 60), data = new Float32Array(n);
-  for (let c = 0; c < buf.numberOfChannels; c++) { const d = buf.getChannelData(c); for (let i = 0; i < n; i++) data[i] += d[i] / buf.numberOfChannels; }
-  return { data, length: buf.length };
+  const n = Math.min(buf.length, 44100 * 60), two = buf.numberOfChannels === 2, data = new Float32Array(two ? n * 2 : n);
+  if (two) { data.set(buf.getChannelData(0).subarray(0, n)); data.set(buf.getChannelData(1).subarray(0, n), n); }
+  else for (let c = 0; c < buf.numberOfChannels; c++) { const d = buf.getChannelData(c); for (let i = 0; i < n; i++) data[i] += d[i] / buf.numberOfChannels; }
+  return { data, n, ch: two ? 2 : 1, length: buf.length };
 }
 // a sound into a place: this page keeps its copy, and the engine is sent it
-function putSound(t, slot, data, name) {
-  userSamples.set(t + ":" + slot, { t, slot, name, data: data.slice() });
+function putSound(t, slot, data, name, ch = 1) {
+  userSamples.set(t + ":" + slot, { t, slot, name, data: data.slice(), ch });
   keepSamples(); dirty = true;
-  send("w_sample", t, slot, data, name);
+  send("w_sample", t, slot, data, name, ch);
 }
 async function loadFile(file, asNew = false) {           // asNew: on a kit, as one more layer of the chosen pad
   if (!S || !file) return;
   const T = tr(sel.t);
   if (T.type === 0) { say("CHOOSE A SAMPLER OR KIT TRACK FIRST: " + (names[sel.t] || "") + " IS A SYNTH."); return; }
   try {
-    const buf = await decodeSound(await file.arrayBuffer()), n = buf.data.length, data = buf.data;
+    const buf = await decodeSound(await file.arrayBuffer()), n = buf.n, data = buf.data, ch = buf.ch;
     if (T.type === 3) {                                // an audio track: into the chosen clip, which is made as long as the sound
       const t = sel.t, c = sel.c, at = audioPlace(t, c), nm2 = file.name.replace(/\.[^.]+$/, "").toUpperCase().replace(/[^ -~]/g, "").slice(0, 23), steps = fitSteps(n / 44100);
       if (at < 0) { say((names[t] || "") + " HOLDS SIXTEEN SOUNDS, WHICH IS ALL IT CAN. EMPTY A CLIP FIRST."); return; }
-      userSamples.set(t + ":" + at, { t, slot: at, name: nm2, data: data.slice() });
+      userSamples.set(t + ":" + at, { t, slot: at, name: nm2, data: data.slice(), ch });
       keepSamples(); dirty = true;
-      send("w_sample", t, at, data, nm2); send("w_audioclip", t, c, 0, at, 0); send("w_cliplen", t, c, steps);
+      send("w_sample", t, at, data, nm2, ch); send("w_audioclip", t, c, 0, at, 0); send("w_cliplen", t, c, steps);
       say("LOADED " + nm2 + " INTO CLIP " + (c + 1) + ": " + (n / 44100).toFixed(2) + " SECONDS, " + (steps >= 16 ? steps / 16 + (steps === 16 ? " BAR" : " BARS") : steps + " STEPS") + (buf.length > n ? ". ONLY ITS FIRST MINUTE WAS KEPT." : "."));
       return;
     }
     const name = file.name.replace(/\.[^.]+$/, "").toUpperCase().replace(/[^ -~]/g, "").slice(0, 23);
     const slot = T.type !== 2 ? 0 : asNew ? layNew(sel.t, curPad()) : curSlot(sel.t);       // a kit: the chosen pad's chosen layer, or one more layer on that pad
     if (slot < 0) return;
-    userSamples.set(sel.t + ":" + slot, { t: sel.t, slot, name, data: data.slice() });
+    userSamples.set(sel.t + ":" + slot, { t: sel.t, slot, name, data: data.slice(), ch });
     keepSamples(); dirty = true;
-    send("w_sample", sel.t, slot, data, name);
-    say("LOADED " + name + (T.type === 2 ? " INTO " + slotWords(sel.t, slot) : ""));
+    send("w_sample", sel.t, slot, data, name, ch);
+    say("LOADED " + name + (T.type === 2 ? " INTO " + slotWords(sel.t, slot) : "") + (ch === 2 ? ", IN STEREO" : ""));
   } catch (err) { say("COULD NOT READ " + file.name.toUpperCase().slice(0, 40)); }
 }
 let pickNew = false;                                    // the picker was opened for one more layer
@@ -5103,7 +5168,7 @@ addEventListener("keydown", (e) => {
   if (showMaster && e.key !== " ") return;
   if (e.key === " ") { e.preventDefault(); send("w_play", S.state[0] > 0 ? 0 : 1); return; }
   if ((e.key === "r" || e.key === "R") && !e.metaKey && !e.ctrlKey && !e.altKey && (tr(sel.t).type === 3 || recOn())) { e.preventDefault(); audioRec(); return; }      // on an audio track R records sound into the chosen clip
-  if (e.key === "Escape") { if (menu) menu = null; else if (mapping) mapEnd(); else if (lockStep >= 0) { lockStep = -1; send("w_lockstep", sel.c, -1); say("NO STEP IS CHOSEN FOR LOCKS."); } return; }
+  if (e.key === "Escape") { if (menu) menu = null; else if (bakeWin) { bakeWin = null; say("NOT BAKED."); } else if (mapping) mapEnd(); else if (lockStep >= 0) { lockStep = -1; send("w_lockstep", sel.c, -1); say("NO STEP IS CHOSEN FOR LOCKS."); } return; }
   if ((e.key === "Delete" || e.key === "Backspace") && arrange && selArr) { e.preventDefault(); send("w_arrdel", selArr.t, selArr.bar); selArr = null; return; }
   if ((e.key === "Delete" || e.key === "Backspace") && ui.tab === 1 && selNote && selNote.t === sel.t && selNote.c === sel.c && model) {      // the chosen note
     e.preventDefault();

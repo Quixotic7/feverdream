@@ -39,8 +39,10 @@ class Feverdream extends AudioWorkletProcessor {
       } else if (d.fresh) this.fresh();
       else if (d.sound) {                            // a place's sound, for the page to keep its own copy of: what was just recorded
         const p = x.w_sound(d.sound.t, d.sound.slot), n = p ? x.w_soundlen(d.sound.t, d.sound.slot) : 0;
-        const data = n ? new Float32Array(x.memory.buffer, p, n).slice() : new Float32Array(0);
-        this.port.postMessage({ sound: { ...d.sound, data } }, [data.buffer]);
+        const pr = n ? x.w_soundr(d.sound.t, d.sound.slot) : 0, data = new Float32Array(n * (pr ? 2 : 1));       // two channels: the right's frames after the left's
+        if (n) data.set(new Float32Array(x.memory.buffer, p, n));
+        if (pr) data.set(new Float32Array(x.memory.buffer, pr, n), n);
+        this.port.postMessage({ sound: { ...d.sound, data, ch: pr ? 2 : 1 } }, [data.buffer]);
       } else if (d.device) {                           // another device from outside, while it runs: registered, and the catalog sent again
         const n0 = this.ext.refused.length, made = this.ext.add(d.device, d.name || "the device");
         this.port.postMessage({ catalog: this.str(x.w_catalog()), devices: { loaded: this.ext.loaded.slice(-made || this.ext.loaded.length), refused: this.ext.refused.slice(n0), added: made } });

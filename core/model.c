@@ -1058,7 +1058,10 @@ void m_clip_double(fd_clip *c)
 #define NUNDO 12
 /* a track's chain of devices: which they are, their values, their ids. A kit's pads are not in it. */
 typedef struct { uint8_t engine, preset, off, seq, ins[FD_NINS]; float insp[FD_NINS][FD_INSP], synth[SY_NP], seqp[TB_NP]; uint32_t id_seq, id_src, id_ins[FD_NINS]; } fd_chain;
-static struct { char what[24]; int8_t t, c; fd_clip snap; fd_chain chain; } U[NUNDO];       /* c -1: the chain, not a clip */
+static struct { char what[24]; int8_t t, c, ps; fd_clip snap; fd_chain chain; } U[NUNDO];       /* c -1: the chain, not a clip; -2: a kit's pad, kept by cmd.c as its ps; -3: a pad's step given up, which does nothing */
+__attribute__((weak)) void u_pad_swap(int ps) { (void)ps; }
+__attribute__((weak)) void u_pad_drop(int ps) { (void)ps; }
+static void u_gone(int i) { if (U[i].c == -2) u_pad_drop(U[i].ps), U[i].c = -3; }      /* a step leaves the journal: what a pad's step kept is let go */
 static int u_n, u_r;
 static fd_clip u_tmp;
 int u_was_chain, u_was_track;
@@ -1080,7 +1083,11 @@ static void chain_put(fd_track *k, const fd_chain *o)
 }
 static int u_room(const char *what, int t, int c)
 {
+    int i;
+    for (i = u_n; i < u_n + u_r && i < NUNDO; i++)       /* what could be redone can be no longer */
+        u_gone(i);
     if (u_n == NUNDO) {
+        u_gone(0);
         memmove(&U[0], &U[1], sizeof U[0] * (NUNDO - 1));
         u_n--;
     }
@@ -1093,7 +1100,30 @@ void u_push(const char *what, int t, int c)
     U[u_room(what, t, c)].snap = P.t[t].clip[c];
     u_n++, u_r = 0;
 }
-void u_clear(void) { u_n = u_r = 0; }
+void u_clear(void)
+{
+    int i;
+    for (i = 0; i < u_n + u_r && i < NUNDO; i++)
+        u_gone(i);
+    u_n = u_r = 0;
+}
+void u_push_pad(const char *what, int t, int ps)
+{
+    const int i = u_room(what, t, -2);
+    U[i].ps = (int8_t)ps;
+    u_n++, u_r = 0;
+}
+int u_pad_oldest(void)
+{
+    int i;
+    for (i = 0; i < u_n + u_r && i < NUNDO; i++)
+        if (U[i].c == -2) {
+            const int ps = U[i].ps;
+            u_gone(i);
+            return ps;
+        }
+    return -1;
+}
 /* the newest step, if it is of that clip, goes by another name: a later change found the clip as that step kept it,
  * so it is the later change the step will undo */
 void u_rename(const char *what, int t, int c)
@@ -1111,7 +1141,11 @@ static const char *u_swap(int i)
 {
     u_was_chain = U[i].c < 0, u_was_track = U[i].t;
     u_was_what = U[i].what;
-    if (U[i].c < 0) {
+    if (U[i].c == -3)
+        ;
+    else if (U[i].c == -2)
+        u_pad_swap(U[i].ps);
+    else if (U[i].c < 0) {
         fd_chain now;
         chain_take(&P.t[U[i].t], &now);
         chain_put(&P.t[U[i].t], &U[i].chain);

@@ -5456,3 +5456,67 @@ and a wait dragged, the right-click list, a pad baked and renamed.
 and Cmd held on a real drag. A bake on the Move's engine from the page (the settle through the server's
 thread is written and compiled, not run). A project with a baked pad saved, closed and opened again in the
 browser.
+
+## 85. Bake's options and undo, five seconds, and sounds of two channels (2 December 2026)
+
+The owner answered the four choices of section 84 and asked for one thing more: "Maybe top out at 5
+seconds"; Bake "Should have stereo or mono option and a selectable velocity that defaults to 100 in 0-127
+scale"; "This should be undoable"; of BAKE + FX acting twice, "That's to be expected, we might want a
+setting for recording a tail though"; "Guessing for Bake it should pop-up a bake window with all the
+options"; and "our sampler should also support stereo samples".
+
+**SEQUENCE.** A layer's wait reaches five seconds (`FD_LAY_AFTER_S`). The value in the file is still 0 to 1
+of the whole, so a project saved under section 84 plays its waits two and a half times as long. Nothing but
+that day's tests had one. In the page the bar is dragged at 10 ms a dot, as before.
+
+**Sounds of two channels.**
+- A sound in the sampler is one channel or two (`fd_samp`: `r`, the right, lies after the left in the same
+  memory). A voice reads both at one place and takes each through its effect, its filter and its envelope by
+  itself; the pan weighs the two sides. A sound of one channel plays as it always did.
+- WAV and AIFF files of two channels are kept as two for a sampler and a kit; more than two are made one. An
+  audio track's clips play one channel still: two are made one as they are loaded there.
+- `PAD_SAMPLE` with d = 2 takes two channels, the left's frames and then the right's. The page decodes a
+  file of two channels as two, keeps it so, sends it so and writes it out so (`wavFloat`, `wavRead`), and
+  says IN STEREO when one is loaded. A recording kept with the project is written of two channels when it
+  has two (`fd_host_keep2`).
+- Mine: an AIFF this browser cannot decode itself is read by the page's own reader, which still makes one
+  channel of it.
+
+**Bake.**
+- `PAD_BAKE` d: how hard the pad is struck, 1 to 127, 0 meaning 100; 256 more for two channels. The sound is
+  written hotter by the square of 127 over that, so a hit that hard on the baked pad is as loud as it was
+  (checked at 50: 0.0180 against 0.0180), and a harder hit is louder.
+- Two channels: the pad's pan and anything wide is in it. One: the two as one, as before.
+- v, for BAKE + FX: how many seconds are kept after the pad's own sound has ended, up to 20 (the page offers
+  10); under 0, until everything has been silent, as before. A set tail is kept whole, silent stretches and
+  all, since an echo may come after one; what still rings at its end is let down over 256 frames. The pad's
+  own sound is reckoned ended when what the pad hands the rack falls under 0.0001.
+- At most thirty seconds now, not fifteen.
+- The page: BAKE... in a pad's right-click list opens a window: PAD ALONE or WITH FX, VELOCITY (dragged;
+  double-click for 100), MONO or STEREO, and with the effects TAIL (AUTO, or dragged to a length), then BAKE
+  and CANCEL. A click away or Escape shuts it. What was chosen is kept while the page is open. Every change
+  is said.
+- Mine: STEREO is what the window starts with; AUTO for the tail; the tail's row is there only with the
+  effects; the ten seconds.
+
+**Undo.** A bake is a step of undo. The journal (`core/model.c`) has a kind for a kit's pad: what the pad
+held, its layers with their devices, values and ids, and the sounds themselves, is taken out of the sampler
+and kept by `core/cmd.c` (`pad_take`, `pad_put`), four at once; undo puts it back and keeps the baked sound
+for redo, which does not play the pad again. A fifth bake gives up the oldest: that pad stays baked. What is
+kept is let go when its step leaves the journal. The page keeps its own copies of those sounds aside and
+changes them over when it sees the pad as it was (`bakeKeptWatch`).
+The other pad and layer changes are still no steps of undo.
+
+**Not on the Move.** As in section 84: baking, with these options or without, has no gesture on the Move.
+
+**Checked.** `make check`: 526 checks, all pass. New in `web/test.mjs`: a sound of two channels plays each
+on its side and one of one on both; a file of two channels written and read back; a stereo bake keeps its
+sides and a mono one does not; a bake at 50 is as loud at 50 as the pad was; a bake undone, redone and
+undone, the layers and their loudness as they were; a tail of a second is a second longer than none; five
+bakes and five undos leave the first baked. In the page, silent, in a tab of my own: the window opened from
+a pad, WITH FX, velocity and tail dragged, MONO, baked, the pad renamed, and Command Z bringing KICK back.
+
+**Not checked.** Nothing was listened to. Nothing of this is installed on the Move. A real file of two
+channels loaded through the page's picker or dropped on it (the decoding of one by the browser), and one
+loaded from the Move's own folders by the host. A stereo sound through each of the sampler's effects by ear.
+A page reloaded after a bake was undone. A bake on the Move's engine driven from the page.

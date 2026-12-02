@@ -45,15 +45,18 @@ export function fileFor(name, floats) {
 }
 
 // ---------------------------------------------------------------- WAV
-export function wavFloat(data, rate = 44100) {          // one channel, 32-bit float
+export function wavFloat(data, rate = 44100, ch = 1) {  // 32-bit float; of two channels, data holds the left's frames and then the right's
   const b = new Uint8Array(44 + data.length * 4), v = new DataView(b.buffer);
+  ch = ch === 2 ? 2 : 1;
   b.set(enc.encode("RIFF"), 0); v.setUint32(4, 36 + data.length * 4, true); b.set(enc.encode("WAVEfmt "), 8); v.setUint32(16, 16, true);
-  v.setUint16(20, 3, true); v.setUint16(22, 1, true); v.setUint32(24, rate, true); v.setUint32(28, rate * 4, true); v.setUint16(32, 4, true); v.setUint16(34, 32, true);
+  v.setUint16(20, 3, true); v.setUint16(22, ch, true); v.setUint32(24, rate, true); v.setUint32(28, rate * 4 * ch, true); v.setUint16(32, 4 * ch, true); v.setUint16(34, 32, true);
   b.set(enc.encode("data"), 36); v.setUint32(40, data.length * 4, true);
-  b.set(new Uint8Array(data.buffer, data.byteOffset, data.byteLength), 44);
+  if (ch === 2) { const n = data.length >> 1; for (let i = 0; i < n; i++) { v.setFloat32(44 + i * 8, data[i], true); v.setFloat32(48 + i * 8, data[n + i], true); } }
+  else b.set(new Uint8Array(data.buffer, data.byteOffset, data.byteLength), 44);
   return b;
 }
-// PCM of 8, 16, 24 or 32 bits or 32-bit float, any channels, folded to one. null: not a WAV file this can read
+// PCM of 8, 16, 24 or 32 bits or 32-bit float. Two channels are kept (ch 2: the left's frames, then the right's);
+// any other number is folded to one. null: not a WAV file this can read
 export function wavRead(bytes) {
   const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength), tag = (o) => dec.decode(bytes.subarray(o, o + 4));
   if (bytes.length < 44 || tag(0) !== "RIFF" || tag(8) !== "WAVE") return null;
@@ -62,19 +65,20 @@ export function wavRead(bytes) {
     const id = tag(at), sz = v.getUint32(at + 4, true);
     if (id === "fmt ") fmt = { tag: v.getUint16(at + 8, true), ch: v.getUint16(at + 10, true), rate: v.getUint32(at + 12, true), bits: v.getUint16(at + 22, true) };
     else if (id === "data" && fmt) {
-      const bps = fmt.bits / 8, n = Math.floor(Math.min(sz, bytes.length - at - 8) / (fmt.ch * bps)), data = new Float32Array(n);
+      const bps = fmt.bits / 8, n = Math.floor(Math.min(sz, bytes.length - at - 8) / (fmt.ch * bps)), two = fmt.ch === 2, data = new Float32Array(two ? n * 2 : n);
       if (fmt.tag === 0xFFFE) fmt.tag = fmt.bits === 32 ? 3 : 1;
       if ((fmt.tag !== 1 && fmt.tag !== 3) || !fmt.ch || !bps) return null;
       for (let i = 0; i < n; i++) {
         let x = 0;
         for (let c = 0; c < fmt.ch; c++) {
           const o = at + 8 + (i * fmt.ch + c) * bps;
-          x += fmt.tag === 3 && bps === 4 ? v.getFloat32(o, true) : bps === 1 ? (bytes[o] - 128) / 128 : bps === 2 ? v.getInt16(o, true) / 32768
+          const y = fmt.tag === 3 && bps === 4 ? v.getFloat32(o, true) : bps === 1 ? (bytes[o] - 128) / 128 : bps === 2 ? v.getInt16(o, true) / 32768
             : bps === 3 ? ((v.getInt8(o + 2) << 16) | (bytes[o + 1] << 8) | bytes[o]) / 8388608 : v.getInt32(o, true) / 2147483648;
+          if (two) data[c * n + i] = y; else x += y;
         }
-        data[i] = x / fmt.ch;
+        if (!two) data[i] = x / fmt.ch;
       }
-      return { data, rate: fmt.rate };
+      return { data, rate: fmt.rate, ch: two ? 2 : 1 };
     }
     at += 8 + sz + (sz & 1);
   }

@@ -893,15 +893,15 @@ const KICK = [0, 8], SNARE = [4, 12], HAT = [2, 6, 10, 14];
   const env = (pad, blocks = 420) => { const e = []; x.w_pad(0, 36 + pad, 100); x.play(blocks, (b, f) => { let p = 0; for (let i = 0; i < 128; i++) p = Math.max(p, Math.abs(f[i])); e.push(p); }); x.w_pad(0, 36 + pad, 0); x.play(300); return e; };
   const top = (e, a, b) => Math.max(...e.slice(a, b)), rms = (e) => Math.sqrt(e.reduce((q, v) => q + v * v, 0) / e.length);
   const place = x.w_layer(0, 1, 0); x.w_padsrc(0, place, 1, 6);          // pad 2: its sample, and a drum synth as a second layer
-  x.w_layer(0, 1, 11, 1, 0.5);                                           // which is to come a second after the hit: block 344
+  x.w_layer(0, 1, 11, 1, 0.2);                                           // which is to come a second after the hit (a fifth of the five seconds there are): block 344
   const stack = env(1);
   x.byId = true; x.pad = 1; x.w_set(0, 12, 5, 5);                        // the pad's mode: the sixth, SEQUENCE
   const seq = env(1), L = lays(1)[0];
-  ok("SEQUENCE sounds a layer as long after the hit as its own value says, and STACK sounds it with the hit", strip(1).p[5] === 5 && Math.abs(L.after - 0.5) < 1e-3 && top(seq, 344, 352) > 0.02 && top(seq, 330, 343) < top(seq, 344, 352) * 0.2 && top(stack, 344, 352) < top(seq, 344, 352) * 0.2,
+  ok("SEQUENCE sounds a layer as long after the hit as its own value says, and STACK sounds it with the hit", strip(1).p[5] === 5 && Math.abs(L.after - 0.2) < 1e-3 && top(seq, 344, 352) > 0.02 && top(seq, 330, 343) < top(seq, 344, 352) * 0.2 && top(stack, 344, 352) < top(seq, 344, 352) * 0.2,
     "after " + L.after + "; in SEQUENCE the blocks before its time " + top(seq, 330, 343).toFixed(4) + ", at its time " + top(seq, 344, 352).toFixed(4) + "; in STACK at that time " + top(stack, 344, 352).toFixed(4));
   x.w_set(0, 12, 5, 0);
   const left = x.w_padstack(0, 1, 0), A = lays(0), ids = new Set([padDev(0).id, padDev(1).id, ...A.map((d) => d.id), ...lays(1).map((d) => d.id)]);
-  ok("a pad added to another: everything it holds becomes further layers there, as devices of their own, and it stays as it was", x.last.ok && left === 0 && A.length === 2 && lays(1).length === 1 && ids.size === 5 && A[0].path === padDev(1).path && A[1].type === lays(1)[0].type && Math.abs(A[1].after - 0.5) < 1e-3,
+  ok("a pad added to another: everything it holds becomes further layers there, as devices of their own, and it stays as it was", x.last.ok && left === 0 && A.length === 2 && lays(1).length === 1 && ids.size === 5 && A[0].path === padDev(1).path && A[1].type === lays(1)[0].type && Math.abs(A[1].after - 0.2) < 1e-3,
     "left " + left + "; pad 1 has " + A.length + " further layers, pad 2 still " + lays(1).length + "; " + ids.size + " devices of their own");
   x.w_padstack(0, 1, 20);
   ok("added to a pad that holds nothing, its first layer is that pad's first", x.last.ok && !!padDev(20) && padDev(20).path === padDev(1).path && lays(20).length === 1, JSON.stringify([padDev(20) && padDev(20).path, lays(20).length]));
@@ -925,6 +925,57 @@ const KICK = [0, 8], SNARE = [4, 12], HAT = [2, 6, 10, 14];
     "while playing: " + why + "; then it holds " + D2.path + ", entering at " + S2.p[1]);
   x.w_padbake(0, 25, 0);
   ok("a pad that holds nothing is not baked", !x.last.ok, String(x.last.err));
+}
+{ // (docs/M0-AUDIT.md 85) sounds of two channels, and a bake's velocity, channels, tail and undo
+  const x = engine(); x.w_new(); x.w_play(0); x.play(40);
+  const M = () => x.model(), lays = (pad) => M().tracks[0].devices.filter((q) => q.role === "layer" && q.pad === pad), padDev = (pad) => find(M().tracks[0].devices, "pad", pad);
+  const lr = (pad, vel = 100, blocks = 200) => { let l = 0, r = 0, n = 0; x.w_pad(0, 36 + pad, vel); x.play(blocks, (b, f) => { for (let i = 0; i < 128; i++) { l += f[i] * f[i]; r += f[128 + i] * f[128 + i]; n++; } }); x.w_pad(0, 36 + pad, 0); x.play(300); return [Math.sqrt(l / n), Math.sqrt(r / n)]; };
+  const settle = (blocks) => { for (let b = 0; b < blocks; b++) { x.play(1); x.w_rec_settle(); } };
+  const N = 22050, two = new Float32Array(N * 2), one = new Float32Array(N);
+  for (let i = 0; i < N; i++) { one[i] = two[i] = 0.5 * Math.sin(i * 0.05) * (1 - i / N); two[N + i] = 0; }      // the left channel sounds, the right is silent
+  x.w_sample(0, 8, two, "LEFT ONLY", 2); x.w_sample(0, 9, one, "ONE", 1); x.w_sample(0, 10, two, "LEFT ONLY", 2);
+  const st = lr(8), mo = lr(9);
+  ok("a sound of two channels plays each on its own side, and one of one channel plays on both", x.w_soundr(0, 8) !== 0 && x.w_soundr(0, 9) === 0 && x.w_soundlen(0, 8) === N && st[0] > 0.01 && st[1] < st[0] * 0.02 && Math.abs(mo[0] - mo[1]) < mo[0] * 0.02 && mo[0] > 0.01,
+    "two channels: left " + st[0].toFixed(4) + ", right " + st[1].toFixed(4) + "; one: " + mo[0].toFixed(4) + ", " + mo[1].toFixed(4));
+  const w = wavRead(wavFloat(two, 44100, 2)), w1 = wavRead(wavFloat(one));
+  ok("a file written of two channels is read back as two, each as it was", !!w && w.ch === 2 && w.data.length === N * 2 && w.data[100] === two[100] && w.data[N + 100] === 0 && w1.ch === 1 && w1.data.length === N, w ? "ch " + w.ch + ", " + w.data.length + " values" : "not read");
+  x.w_padbake(0, 8, 0, 100 + 256); settle(500);
+  const bs = lr(8);
+  x.w_padbake(0, 10, 0, 100); settle(500);
+  const bm = lr(10);
+  ok("baked in stereo a pad keeps its sides; baked in mono they are one", /BK$/.test(padDev(8).path) && x.w_soundr(0, 8) !== 0 && bs[1] < bs[0] * 0.02 && Math.abs(bs[0] - st[0]) < st[0] * 0.05 && /BK$/.test(padDev(10).path) && x.w_soundr(0, 10) === 0 && Math.abs(bm[0] - bm[1]) < bm[0] * 0.02 && bm[0] > 0.004,
+    "stereo: " + bs.map((v) => v.toFixed(4)) + " (before " + st.map((v) => v.toFixed(4)) + "); mono: " + bm.map((v) => v.toFixed(4)));
+  const b100 = lr(1), b50 = lr(1, 50);
+  x.w_padbake(0, 1, 0, 50); settle(900);
+  const a100 = lr(1), a50 = lr(1, 50);
+  ok("a pad baked at a velocity of its own is, struck that hard, as loud as it was; and struck harder, louder", /BK$/.test(padDev(1).path) && Math.abs(a50[0] - b50[0]) < b50[0] * 0.05 && a100[0] > a50[0] * 2 && b50[0] > 0.001,
+    "at 50: before " + b50[0].toFixed(4) + ", after " + a50[0].toFixed(4) + "; at 100: before " + b100[0].toFixed(4) + ", after " + a100[0].toFixed(4));
+  // undo: a pad of two layers baked, taken back, done again
+  const place = x.w_layer(0, 2, 0); x.w_padsrc(0, place, 1, 6); x.w_layer(0, 2, 7, 1, 1);      // (the drum synth layer muted: its noise is never the same twice)
+  const was = { path: padDev(2).path, n: lays(2).length, id: lays(2)[0].id, type: lays(2)[0].type, loud: lr(2)[0] };
+  x.w_padbake(0, 2, 0); settle(900);
+  const baked = { path: padDev(2).path, n: lays(2).length, loud: lr(2)[0] };
+  x.w_undo(0);
+  const undone = x.last.result, back = { path: padDev(2).path, n: lays(2).length, id: lays(2)[0] && lays(2)[0].id, type: lays(2)[0] && lays(2)[0].type, mute: lays(2)[0] && lays(2)[0].lay[4], loud: lr(2)[0] };
+  x.w_undo(1);
+  const again = { path: padDev(2).path, n: lays(2).length, loud: lr(2)[0] };
+  x.w_undo(0);
+  const back2 = { path: padDev(2).path, n: lays(2).length };
+  ok("a bake is a step of undo: the pad holds what it held, its layers and their sounds; redo bakes it again without playing it", undone === 1 && /BK$/.test(baked.path) && baked.n === 0 && back.path === was.path && back.n === 1 && back.id === was.id && back.type === was.type && back.mute === 1
+    && Math.abs(back.loud - was.loud) < was.loud * 0.02 && again.path === baked.path && again.n === 0 && Math.abs(again.loud - baked.loud) < baked.loud * 0.02 && back2.path === was.path && back2.n === 1,
+    JSON.stringify([was.path, was.n, baked.path, baked.n, back.path, back.n, again.path, again.n, back2.path, back2.n]) + "; as loud " + [was.loud, baked.loud, back.loud, again.loud].map((v) => v.toFixed(4)));
+  // the tail: with every effect, a set length after the pad's own sound has ended is kept whole
+  x.w_padbake(0, 3, 1, 100, 0); settle(1500);
+  const len0 = x.w_soundlen(0, 3), p0 = padDev(3).path;
+  x.w_undo(0);
+  x.w_padbake(0, 3, 1, 100, 1); settle(1500);
+  const len1 = x.w_soundlen(0, 3);
+  ok("BAKE + FX keeps as long a tail after the pad's own sound as is asked", /BK$/.test(p0) && /BK$/.test(padDev(3).path) && len0 > 1000 && Math.abs(len1 - len0 - 44100) < 4000, "with no tail " + len0 + " frames, with a second " + len1);
+  // more bakes than are kept for undo: the oldest is given up, and taking the rest back leaves it baked
+  const firsts = [4, 5, 6, 7, 11].map((pad) => { x.w_padbake(0, pad, 0); settle(700); return /BK$/.test(padDev(pad).path); });
+  for (let i = 0; i < 5; i++) x.w_undo(0);
+  const after = [4, 5, 6, 7, 11].map((pad) => /BK$/.test(padDev(pad).path)), q = x.play(60);
+  ok("of more bakes than undo keeps, the oldest stays baked and the rest are taken back", firsts.every(Boolean) && after[0] && !after.slice(1).some(Boolean) && !q.nan, JSON.stringify(after));
 }
 console.log(failed ? failed + " FAILED" : "all passed");
 process.exit(failed ? 1 : 0);

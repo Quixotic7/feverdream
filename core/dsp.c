@@ -39,7 +39,7 @@ typedef struct {
 } syn_t;
 
 /* ------------------------------------------------------------------ the sampler */
-typedef struct { float *d; int n, own; float rate; char name[24]; } sample_t;
+typedef fd_samp sample_t;                               /* (core.h: d its frames, r the right channel's or 0, n how many, own: the sampler's to let go) */
 
 typedef struct {
     int on, gate, slot, pitch, stage, start, end, rev, mode;
@@ -48,6 +48,7 @@ typedef struct {
     uint32_t age;
     double pos, inc;
     float env, ca, cd, lp1, lp2, lpc, vel, gl, gr;
+    float lp1r, lp2r, shvr;                             /* a sound of two channels: the right's own filter, and the frame 8-BIT holds of it */
     float sus, cs, cr, fg, fk;                          /* held (CLASSIC): the level it settles at and how fast, how fast it falls when let go; the filter's two numbers */
     float fo;                                           /* played out (1-SHOT): how many frames of what comes out its end is faded over; 0: none */
     /* What it was last set from (docs/M0-AUDIT.md 77): its sound's values, with the ones its step locked (a bit each
@@ -435,6 +436,7 @@ static void smp_render(int t, float *l, float *r, int n)
     for (k = 0; k < NMV; k++) {
         smp_voice *v = &s->v[k];
         const sample_t *sm;
+        const float *sr;
         double adv, gstep = 0;                          /* how far its reading place goes a frame over this stretch; under STRETCH, how far a grain's does */
         if (!v->on)
             continue;
@@ -447,6 +449,7 @@ static void smp_render(int t, float *l, float *r, int n)
             v->on = 0;
             continue;
         }
+        sr = sm->r;                                     /* two channels (docs/M0-AUDIT.md 85): the right is read where the left is, and goes the same way by itself */
         g_voices++;
         {                                               /* a value turned while it sounds: taken now, but for the ones its step locked */
             const float *base = P.t[t].slot[v->slot & (FD_NSLOT - 1)].p;
@@ -498,7 +501,7 @@ static void smp_render(int t, float *l, float *r, int n)
         }
         for (i = 0; i < n; i++) {
             const int ip = (int)v->pos;
-            float x;
+            float x, y = 0;
             v->vel += (v->velt - v->vel) * 0.004f, v->gl += (v->glt - v->gl) * 0.004f, v->gr += (v->grt - v->gr) * 0.004f;
             if (ip < v->start || ip >= v->end - 1 || (v->life > 0 && (v->life -= 1) <= 0)) {
                 v->on = 0;
@@ -507,6 +510,8 @@ static void smp_render(int t, float *l, float *r, int n)
             if (v->fx != SFX_STRETCH) {
                 const float fr = (float)(v->pos - ip);
                 x = sm->d[ip] + (sm->d[ip + 1] - sm->d[ip]) * fr;
+                if (sr)
+                    y = sr[ip] + (sr[ip + 1] - sr[ip]) * fr;
             } else {                                    /* two grains, half a grain apart, each rising and falling as the other falls and rises */
                 int gi;
                 x = 0;
@@ -521,6 +526,8 @@ static void smp_render(int t, float *l, float *r, int n)
                     rd = v->gb[gi] + (v->rev ? -1.0 : 1.0) * (double)(ph * v->glen) * gstep;
                     rd = rd < 0 ? 0 : rd > sm->n - 2 ? sm->n - 2 : rd, ir = (int)rd;
                     x += (sm->d[ir] + (sm->d[ir + 1] - sm->d[ir]) * (float)(rd - ir)) * (1.0f - fabsf(2 * ph - 1));
+                    if (sr)
+                        y += (sr[ir] + (sr[ir + 1] - sr[ir]) * (float)(rd - ir)) * (1.0f - fabsf(2 * ph - 1));
                 }
                 if ((v->gph += 1.0f / v->glen) >= 1)
                     v->gph -= 1;
@@ -536,8 +543,10 @@ static void smp_render(int t, float *l, float *r, int n)
                     q = v->rev ? v->pos - (v->le - v->ls) : v->pos + (v->le - v->ls), f = 1 - (float)near / (float)v->xf;
                 if (q >= 0 && q < sm->n - 1) {
                     const int iq = (int)q;
-                    const float y = sm->d[iq] + (sm->d[iq + 1] - sm->d[iq]) * (float)(q - iq);
-                    x += (y - x) * f;
+                    const float z = sm->d[iq] + (sm->d[iq + 1] - sm->d[iq]) * (float)(q - iq);
+                    x += (z - x) * f;
+                    if (sr)
+                        y += (sr[iq] + (sr[iq + 1] - sr[iq]) * (float)(q - iq) - y) * f;
                 }
             }
             if (v->fx == SFX_FM) {                      /* a sine bends the speed it is read at */
@@ -548,25 +557,27 @@ static void smp_render(int t, float *l, float *r, int n)
                 v->pos += v->rev ? -adv : adv;
             v->t++;
             switch (v->fx) {                            /* what its effect does to the sound itself, before its filter and its envelope */
-            case SFX_PUNCH: x *= 1.0f + v->pun, v->pun *= v->punc; break;
+            case SFX_PUNCH: x *= 1.0f + v->pun, y *= 1.0f + v->pun, v->pun *= v->punc; break;
             case SFX_8BIT:
                 if ((v->shc += v->shr) >= 1)
-                    v->shc -= 1, v->shv = floorf(x * v->shq + 0.5f) / v->shq;
-                x = v->shv;
+                    v->shc -= 1, v->shv = floorf(x * v->shq + 0.5f) / v->shq, v->shvr = floorf(y * v->shq + 0.5f) / v->shq;
+                x = v->shv, y = v->shvr;
                 break;
             case SFX_RING:
+                y *= 1.0f - v->p[SM_FXA] + v->p[SM_FXA] * sinf(2 * PI * v->fph);
                 x *= 1.0f - v->p[SM_FXA] + v->p[SM_FXA] * sinf(2 * PI * v->fph);
                 if ((v->fph += v->fdp) >= 1) v->fph -= 1;
                 break;
             case SFX_SUB:
             case SFX_NOISE: {
-                const float ax = fabsf(x);
+                const float ax = fabsf(x) > fabsf(y) ? fabsf(x) : fabsf(y);
                 v->fol = ax > v->fol ? ax : v->fol * 0.9995f;           /* how loud the sound is: up at once, down over some thirty milliseconds */
                 if (v->fx == SFX_SUB) {
+                    y += sinf(2 * PI * v->fph) * v->fol * v->p[SM_FXA] * v->p[SM_FXA] * 2.0f;
                     x += sinf(2 * PI * v->fph) * v->fol * v->p[SM_FXA] * v->p[SM_FXA] * 2.0f;
                     if ((v->fph += v->fdp) >= 1) v->fph -= 1;
                 } else
-                    v->nlp += (frand() - v->nlp) * v->nlc, x += v->nlp * v->fol * v->p[SM_FXA] * v->p[SM_FXA] * 1.5f;
+                    v->nlp += (frand() - v->nlp) * v->nlc, x += v->nlp * v->fol * v->p[SM_FXA] * v->p[SM_FXA] * 1.5f, y += v->nlp * v->fol * v->p[SM_FXA] * v->p[SM_FXA] * 1.5f;
                 break;
             }
             default: break;
@@ -582,20 +593,30 @@ static void smp_render(int t, float *l, float *r, int n)
             if (v->fo > 0) {                            /* 1-SHOT's fade out: down to nothing over the last of what it plays */
                 const double left = v->life > 0 ? v->life : (v->rev ? v->pos - v->start : v->end - 1 - v->pos) / adv;
                 if (left < v->fo)
-                    x *= left > 0 ? (float)(left / v->fo) : 0;
+                    x *= left > 0 ? (float)(left / v->fo) : 0, y *= left > 0 ? (float)(left / v->fo) : 0;
             }
             if (!v->ftype) {                            /* none, or a low-pass with no resonance: two plain stages, as it always was */
                 v->lp1 += (x - v->lp1) * v->lpc;
                 v->lp2 += (v->lp1 - v->lp2) * v->lpc;
                 x = v->lp2 * v->env * v->vel;
+                if (sr) {
+                    v->lp1r += (y - v->lp1r) * v->lpc;
+                    v->lp2r += (v->lp1r - v->lp2r) * v->lpc;
+                    y = v->lp2r * v->env * v->vel;
+                }
             } else {                                    /* one that can ring, and pass the highs or a band (a state variable filter) */
                 const float a1 = 1.0f / (1.0f + v->fg * (v->fg + v->fk)), a2 = v->fg * a1, a3 = v->fg * a2;
                 const float v3 = x - v->lp2, v1 = a1 * v->lp1 + a2 * v3, v2 = v->lp2 + a2 * v->lp1 + a3 * v3;
                 v->lp1 = 2 * v1 - v->lp1, v->lp2 = 2 * v2 - v->lp2;
                 x = (v->ftype == 1 ? v2 : v->ftype == 2 ? x - v->fk * v1 - v2 : v1) * v->env * v->vel;
+                if (sr) {
+                    const float w3 = y - v->lp2r, w1 = a1 * v->lp1r + a2 * w3, w2 = v->lp2r + a2 * v->lp1r + a3 * w3;
+                    v->lp1r = 2 * w1 - v->lp1r, v->lp2r = 2 * w2 - v->lp2r;
+                    y = (v->ftype == 1 ? w2 : v->ftype == 2 ? y - v->fk * w1 - w2 : w1) * v->env * v->vel;
+                }
             }
             l[i] += x * v->gl;
-            r[i] += x * v->gr;
+            r[i] += (sr ? y : x) * v->gr;                 /* (one channel: the same sound both sides, placed by its pan. Two: each to its own side, weighed by it) */
         }
         if (v->stage > 0 && v->env < 0.0004f)
             v->on = 0;
@@ -710,7 +731,7 @@ static void smp_set(smp_voice *v, const sample_t *sm, const float *p, int first)
         const int was = v->ftype;
         smp_filt(v, (int)(p[SM_FILT] + 0.5f), p[SM_CUT], p[SM_RES]);
         if (!first && !was != !v->ftype)                /* one kind of filter's memory means nothing to the other */
-            v->lp1 = v->lp2 = 0;
+            v->lp1 = v->lp2 = v->lp1r = v->lp2r = 0;
     }
     {                                                   /* its effect: what the kind makes of its two values (docs/M0-AUDIT.md 79) */
         const int fx = (int)(p[SM_FX] + 0.5f), was = v->fx;
@@ -1157,14 +1178,15 @@ static void sq_run(int n)
         }
 }
 /* ------------------------------------------------------------------ a pad baked (core.h) */
-static struct { float *buf; int cap, n, last, quiet, state, t, pad, mode, off; } BK;
-int d_bake_start(int t, int pad, int mode, float *buf, int cap)
+static struct { float *buf, *bufr; int cap, n, last, quiet, state, t, pad, mode, off, ch, vel, tail, dry; } BK;
+int d_bake_start(int t, int pad, int mode, float *buf, int cap, int ch, int vel, int tail)
 {
     if (BK.state || !buf || cap < FD_SR || P.t[t &= FD_NT - 1].type != TY_KIT)
         return 0;
     memset(&BK, 0, sizeof BK);
-    BK.buf = buf, BK.cap = cap, BK.t = t, BK.pad = pad &= FD_NPAD - 1, BK.mode = mode != 0, BK.state = 1;
-    kit_on(t, pad, 36 + pad, 127, 0, 0, -1);
+    BK.buf = buf, BK.ch = ch == 2 ? 2 : 1, BK.bufr = ch == 2 ? buf + cap + 4 : 0, BK.cap = cap, BK.t = t, BK.pad = pad &= FD_NPAD - 1;
+    BK.mode = mode != 0, BK.vel = vel < 1 ? 1 : vel > 127 ? 127 : vel, BK.tail = tail, BK.state = 1;
+    kit_on(t, pad, 36 + pad, BK.vel, 0, 0, -1);
     return 1;
 }
 int d_bake(int *t, int *pad, int *mode, const float **buf, int *frames)
@@ -1176,36 +1198,43 @@ int d_bake(int *t, int *pad, int *mode, const float **buf, int *frames)
     if (frames) *frames = BK.last ? (BK.last + FD_SR / 20 > BK.n ? BK.n : BK.last + FD_SR / 20) : 0;
     return BK.state;
 }
+int d_bake_ch(const float **right) { if (right) *right = BK.bufr; return BK.ch ? BK.ch : 1; }
+int d_bake_vel(void) { return BK.vel ? BK.vel : 127; }
 float *d_bake_take(void)
 {
     float *b = BK.buf;
     memset(&BK, 0, sizeof BK);
     return b;
 }
-/* after the mix of a stretch is made: what the baker is to keep of it is kept, and it ends once the pad has been
- * silent four tenths of a second with no layer still to come, or its memory is full */
+/* after the mix of a stretch is made: what the baker is to keep of it is kept. It ends once what it keeps has been
+ * silent four tenths of a second with no layer still to come, or its memory is full; and, of the whole mix with a
+ * tail asked for, once that many frames have passed since the pad's own sound ended */
 static void bake_tap(const float *l, const float *r, int n)
 {
-    const int m = BK.n + n > BK.cap ? BK.cap - BK.n : n;
+    const int m = BK.n + n > BK.cap ? BK.cap - BK.n : n, waits = sq_waits(BK.t, BK.pad);
     float pk = 0;
     int i;
     for (i = 0; i < m; i++) {
-        float x;
-        if (BK.mode)
+        float x, y;
+        if (BK.mode && BK.bufr)
+            BK.buf[BK.n + i] = l[i], BK.bufr[BK.n + i] = r[i];
+        else if (BK.mode)
             BK.buf[BK.n + i] = (l[i] + r[i]) * 0.5f;
-        x = BK.buf[BK.n + i];
-        if ((x < 0 ? -x : x) > pk)
-            pk = x < 0 ? -x : x;
+        x = fabsf(BK.buf[BK.n + i]), y = BK.bufr ? fabsf(BK.bufr[BK.n + i]) : 0;
+        if (x > pk) pk = x;
+        if (y > pk) pk = y;
     }
     BK.n += m > 0 ? m : 0;
     if (BK.n >= FD_SR && !BK.off)                       /* a sound that lasts as long as it is held is held a second */
         BK.off = 1, d_note_off(BK.t, 36 + BK.pad);
-    if (pk > 0.0001f || sq_waits(BK.t, BK.pad))
+    if (pk > 0.0001f || waits)
         BK.quiet = 0, BK.last = pk > 0.0001f ? BK.n : BK.last;
     else
         BK.quiet += n;
-    if (BK.n >= BK.cap || BK.quiet > FD_SR * 2 / 5)
-        BK.state = 2;
+    if (BK.n >= BK.cap || (BK.quiet > FD_SR * 2 / 5 && !(BK.mode && BK.tail >= 0 && BK.dry)))
+        BK.state = 2;                                   /* (a tail of a set length is kept whole, silent stretches and all: an echo may come after one) */
+    else if (BK.mode && BK.tail >= 0 && BK.dry && !waits && BK.n >= BK.dry + BK.tail + 256)
+        BK.last = BK.n, BK.state = 2;                   /* the tail asked for is in: what still rings is left out */
 }
 float fd_kit_semis;
 void d_pad_pitched(int t, int pad, int semis, int vel)
@@ -1293,14 +1322,24 @@ void d_pad_hush(int t)
     sq_drop(t, -2);
 }
 
-/* the baker's own tap of its pad: each of the pad's voices as it leaves for the effects, both sides as one */
+/* the baker's own tap of its pad: each of the pad's voices as it leaves for the effects. Kept when the pad alone is
+ * baked (both sides, or the two as one); looked at always, to know when the pad's own sound has ended */
 static void d_bake_pad(int t, int pad, const float *l, const float *r, int n)
 {
-    int i;
-    if (BK.state != 1 || BK.mode || t != BK.t || pad != BK.pad)
+    int i, loud = 0;
+    if (BK.state != 1 || t != BK.t || pad != BK.pad)
         return;
-    for (i = 0; i < n && BK.n + i < BK.cap; i++)
-        BK.buf[BK.n + i] += (l[i] + r[i]) * 0.5f;
+    for (i = 0; i < n && BK.n + i < BK.cap; i++) {
+        loud |= fabsf(l[i]) > 0.0001f || fabsf(r[i]) > 0.0001f;
+        if (BK.mode)
+            continue;
+        if (BK.bufr)
+            BK.buf[BK.n + i] += l[i], BK.bufr[BK.n + i] += r[i];
+        else
+            BK.buf[BK.n + i] += (l[i] + r[i]) * 0.5f;
+    }
+    if (loud)
+        BK.dry = BK.n + n;
 }
 
 /* a step that holds locks and no note: the sounding voices take the values, where the instrument can */
@@ -1714,10 +1753,12 @@ float *d_sample_dup(int t, int slot, int *frames)
     const sample_t *s = &SAM[t & (FD_NT - 1)][slot & (FD_NSLOT - 1)];
     float *d;
     *frames = 0;
-    if (!s->d || !s->own || s->n < 1 || !(d = malloc(sizeof(float) * (size_t)(s->n + 4))))
+    if (!s->d || !s->own || s->n < 1 || !(d = malloc(sizeof(float) * (size_t)(s->n + 4) * (s->r ? 2 : 1))))
         return 0;
     memcpy(d, s->d, sizeof(float) * (size_t)s->n);
     memset(d + s->n, 0, sizeof(float) * 4);
+    if (s->r)                                           /* its right channel, after the left's frames and four more */
+        memcpy(d + s->n + 4, s->r, sizeof(float) * (size_t)s->n), memset(d + 2 * s->n + 4, 0, sizeof(float) * 4);
     *frames = s->n;
     return d;
 }
@@ -1729,7 +1770,7 @@ void d_sample_copy(int t, int a, int b, float *dup, int frames)
     smp_kill(t, b);
     SAM[t][b] = SAM[t][a];
     if (SAM[t][a].own && dup && frames == SAM[t][a].n)
-        SAM[t][b].d = dup;                              /* its own copy */
+        SAM[t][b].d = dup, SAM[t][b].r = SAM[t][a].r ? dup + frames + 4 : 0;       /* its own copy */
     else {
         if (SAM[t][a].own)                              /* no copy came for a sound that needed one: the pad is silent, not sharing */
             memset(&SAM[t][b], 0, sizeof SAM[t][b]);
@@ -1764,7 +1805,7 @@ static uint32_t rd32(const uint8_t *p) { return (uint32_t)p[0] | (uint32_t)p[1] 
  * significant byte first; AIFF-C with no compression, or "sowt" (16 bits, least significant first), or 32-bit float.
  * f stands just past the twelve bytes of its head. 1: s holds it, folded to one channel, at most a minute */
 static uint32_t be32(const uint8_t *p) { return (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | (uint32_t)p[3]; }
-static int load_aiff(FILE *f, int aifc, sample_t *s)
+static int load_aiff(FILE *f, int aifc, sample_t *s, int keep2)
 {
     uint8_t ck[8], comm[26];
     long ssnd = -1, i;
@@ -1815,24 +1856,32 @@ static int load_aiff(FILE *f, int aifc, sample_t *s)
     if (frames < 2 || fseek(f, ssnd, SEEK_SET) != 0)
         return 0;
     raw = malloc((size_t)frames * (size_t)(ch * bps));
-    s->d = calloc((size_t)frames + 4, sizeof(float));
+    keep2 = keep2 && ch >= 2;                           /* two channels kept as two (docs/M0-AUDIT.md 85): the right's frames after the left's and four more */
+    s->d = calloc(((size_t)frames + 4) * (keep2 ? 2 : 1), sizeof(float));
     if (!raw || !s->d) {
         free(raw), free(s->d), s->d = 0;
         return 0;
     }
+    s->r = keep2 ? s->d + frames + 4 : 0;
     frames = (long)fread(raw, (size_t)(ch * bps), (size_t)frames, f);
     for (i = 0; i < frames; i++) {
-        float x = 0;
+        float x = 0, two[2] = { 0, 0 }, sv;
         for (c = 0; c < ch; c++) {
             const uint8_t *q = raw + (i * ch + c) * bps;
             uint8_t b[4] = { 0, 0, 0, 0 };
             int k;
             for (k = 0; k < bps; k++)                   /* into the most significant bytes, most significant first */
                 b[k] = little ? q[bps - 1 - k] : q[k];
-            if (isfloat) { const uint32_t u = be32(b); float fv; memcpy(&fv, &u, 4); x += fv; }
-            else x += (float)(int32_t)be32(b) / 2147483648.0f;
+            if (isfloat) { const uint32_t u = be32(b); memcpy(&sv, &u, 4); }
+            else sv = (float)(int32_t)be32(b) / 2147483648.0f;
+            x += sv;
+            if (c < 2)
+                two[c] = sv;
         }
-        s->d[i] = x / (float)ch;
+        if (keep2)
+            s->d[i] = two[0], s->r[i] = two[1];
+        else
+            s->d[i] = x / (float)ch;
     }
     free(raw);
     s->n = (int)frames, s->rate = (float)rate, s->own = 1;
@@ -1861,7 +1910,7 @@ int d_sample_load(int t, int slot, const char *path)
         return 0;
     }
     if (!memcmp(h, "FORM", 4) && (!memcmp(h + 8, "AIFF", 4) || !memcmp(h + 8, "AIFC", 4))) {
-        if (!load_aiff(f, h[11] == 'C', &s))
+        if (!load_aiff(f, h[11] == 'C', &s, P.t[t].type != TY_AUDIO))
             free(s.d), s.d = 0;
         memset(h, 0, sizeof h);                         /* (the loop below is the WAV's: it finds nothing more here) */
         fseek(f, 0, SEEK_END);
@@ -1885,29 +1934,37 @@ int d_sample_load(int t, int slot, const char *path)
             long frames = ch > 0 && bps > 0 ? (long)(sz / (uint32_t)(ch * bps)) : 0;
             uint8_t *raw;
             long i;
-            int c;
+            int c, keep2;
             if (frames > (long)rate * 60)
                 frames = (long)rate * 60;
             if (frames < 2 || (fmt_tag != 1 && fmt_tag != 3) || ch > 8 || rate < 1000)
                 break;
             raw = malloc((size_t)frames * (size_t)(ch * bps));
-            s.d = calloc((size_t)frames + 4, sizeof(float));
+            keep2 = ch >= 2 && P.t[t].type != TY_AUDIO;       /* two channels kept as two, but for an audio track's clip, which plays one */
+            s.d = calloc(((size_t)frames + 4) * (keep2 ? 2 : 1), sizeof(float));
             if (!raw || !s.d) {
                 free(raw), free(s.d), s.d = 0;
                 break;
             }
+            s.r = keep2 ? s.d + frames + 4 : 0;
             frames = (long)fread(raw, (size_t)(ch * bps), (size_t)frames, f);
             for (i = 0; i < frames; i++) {
-                float x = 0;
+                float x = 0, two[2] = { 0, 0 }, sv;
                 for (c = 0; c < ch; c++) {
                     const uint8_t *q = raw + (i * ch + c) * bps;
-                    if (fmt_tag == 3 && bps == 4) { float fv; memcpy(&fv, q, 4); x += fv; }
-                    else if (bps == 1) x += ((float)q[0] - 128.0f) / 128.0f;
-                    else if (bps == 2) x += (float)(int16_t)(q[0] | q[1] << 8) / 32768.0f;
-                    else if (bps == 3) x += (float)((int32_t)((uint32_t)q[0] << 8 | (uint32_t)q[1] << 16 | (uint32_t)q[2] << 24) >> 8) / 8388608.0f;
-                    else x += (float)(int32_t)rd32(q) / 2147483648.0f;
+                    if (fmt_tag == 3 && bps == 4) memcpy(&sv, q, 4);
+                    else if (bps == 1) sv = ((float)q[0] - 128.0f) / 128.0f;
+                    else if (bps == 2) sv = (float)(int16_t)(q[0] | q[1] << 8) / 32768.0f;
+                    else if (bps == 3) sv = (float)((int32_t)((uint32_t)q[0] << 8 | (uint32_t)q[1] << 16 | (uint32_t)q[2] << 24) >> 8) / 8388608.0f;
+                    else sv = (float)(int32_t)rd32(q) / 2147483648.0f;
+                    x += sv;
+                    if (c < 2)
+                        two[c] = sv;
                 }
-                s.d[i] = x / (float)ch;
+                if (keep2)
+                    s.d[i] = two[0], s.r[i] = two[1];
+                else
+                    s.d[i] = x / (float)ch;
             }
             free(raw);
             s.n = (int)frames, s.rate = (float)rate, s.own = 1;
@@ -1938,11 +1995,40 @@ int d_sample_load(int t, int slot, const char *path)
     return 1;
 }
 
-void d_sample_set(int t, int slot, float *d, int n, float rate, const char *name)
+void d_sample_set(int t, int slot, float *d, int n, float rate, const char *name) { d_sample_set2(t, slot, d, n, 1, rate, name); }
+int d_sample_ch(int t, int slot) { const sample_t *s = &SAM[t & (FD_NT - 1)][slot & (FD_NSLOT - 1)]; return !s->d ? 0 : s->r ? 2 : 1; }
+const float *d_sample_right(int t, int slot) { return SAM[t & (FD_NT - 1)][slot & (FD_NSLOT - 1)].r; }
+void d_sample_out(int t, int slot, fd_samp *out)
+{
+    app_lock();
+    smp_kill(t, slot);
+    *out = SAM[t][slot];
+    memset(&SAM[t][slot], 0, sizeof SAM[t][slot]);
+    app_unlock();
+}
+void d_sample_in(int t, int slot, const fd_samp *in)
+{
+    sample_t old;
+    app_lock();
+    old = SAM[t][slot];
+    smp_kill(t, slot);
+    SAM[t][slot] = *in;
+    d_sample_missing(t, slot, 0);
+    if (old.own)
+        d_trash(old.d);
+    app_unlock();
+}
+void d_samp_free(fd_samp *s)
+{
+    if (s->own && s->d)
+        d_trash(s->d);
+    memset(s, 0, sizeof *s);
+}
+void d_sample_set2(int t, int slot, float *d, int n, int ch, float rate, const char *name)
 {
     sample_t s, old;
     memset(&s, 0, sizeof s);
-    s.d = d, s.n = n, s.rate = rate, s.own = 1;
+    s.d = d, s.r = ch == 2 ? d + n + 4 : 0, s.n = n, s.rate = rate, s.own = 1;
     snprintf(s.name, sizeof s.name, "%s", name);
     app_lock();
     old = SAM[t][slot];
@@ -1994,7 +2080,7 @@ long d_sample_bytes(void)
     for (t = 0; t < FD_NT; t++)
         for (s = 0; s < FD_NSLOT; s++)
             if (SAM[t][s].d && SAM[t][s].own)
-                n += (long)(SAM[t][s].n + 4) * (long)sizeof(float);
+                n += (long)(SAM[t][s].n + 4) * (long)sizeof(float) * (SAM[t][s].r ? 2 : 1);
     return n;
 }
 const float *d_sample_data(int t, int slot) { return SAM[t & (FD_NT - 1)][slot & (FD_NSLOT - 1)].d; }

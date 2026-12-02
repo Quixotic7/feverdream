@@ -51,7 +51,10 @@ export const CALLS = {
   w_padsolo: ["PAD_SOLO", (t, pad, on) => F(t, -1, pad, on)],
   w_padcopy: ["PAD_COPY", (t, from, to) => F(t, -1, from, to)],
   w_padstack: ["PAD_STACK", (t, from, to) => F(t, -1, from, to)],      // everything pad `from` holds, copied onto pad `to` as further layers
-  w_padbake: ["PAD_BAKE", (t, pad, how = 0) => F(t, -1, pad, how)],     // the pad struck once and written down as one sound: how 0 by itself, 1 through every effect; 3 lets one under way go
+  // the pad struck once and written down as one sound: how 0 by itself, 1 through every effect; 3 lets one under way go.
+  // opt: how hard it is struck (1 to 127; 0 is 100), and 256 more for two channels. tail: with every effect, how many
+  // seconds are kept after the pad's own sound ends; under 0, until it is silent
+  w_padbake: ["PAD_BAKE", (t, pad, how = 0, opt = 0, tail = -1) => F(t, -1, pad, how, opt, tail)],
   w_tracksel: ["TRACK_CHOOSE", (t) => F(-1, -1, t)],     // the chosen track, and a track's chosen device: every client and the Move follow them
   w_devsel: ["DEVICE_CHOOSE", (t, code) => F(t, -1, code)],
   // a value of a device, which is named by its instance id when the sender knows it. With a step chosen for
@@ -81,12 +84,12 @@ export const CALLS = {
   w_audiorec: ["AUDIO_REC", (t, c, op, from = 0, late = 0) => F(t, c, op, from, late)],
   w_padsrc: ["PAD_SOURCE", (t, pad, src, preset) => F(t, -1, pad, src, preset)],
   w_builtin: ["PAD_BUILTIN", (t, slot, which) => F(t, -1, slot, which)],
-  // a sound into a pad: 24 bytes of name, then its frames as 32-bit floats
-  w_sample: ["PAD_SAMPLE", (t, slot, data, name) => {
+  // a sound into a pad: 24 bytes of name, then its frames as 32-bit floats; of two channels (ch 2), the left's frames and then the right's
+  w_sample: ["PAD_SAMPLE", (t, slot, data, name, ch = 1) => {
     const blob = new Uint8Array(24 + data.byteLength);
     blob.set(ascii(name || "", 23));
     blob.set(new Uint8Array(data.buffer, data.byteOffset, data.byteLength), 24);
-    return F(t, -1, slot, 0, 0, 0, { blob });
+    return F(t, -1, slot, 0, ch === 2 ? 2 : 0, 0, { blob });
   }],
   w_toggle: ["NOTE_TOGGLE", (t, c, step, pitch) => F(t, c, step, pitch)],
   w_note: ["NOTE_SET", (t, c, step, pitch, vel, len) => F(t, c, step, pitch, vel, len)],

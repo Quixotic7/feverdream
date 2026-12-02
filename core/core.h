@@ -235,7 +235,7 @@ enum { PS_CHOKE, PS_ENTRY, PS_S1, PS_S2, PS_FX, PS_MODE, PS_MORPH, PS_FADE, PS_N
 #define FD_NSLOT (FD_NPAD + FD_NXL)
 enum { PM_STACK, PM_VEL, PM_CYCLE, PM_RANDOM, PM_MORPH, PM_SEQ, PM_N };
 enum { LA_LEVEL, LA_LO, LA_HI, LA_CHANCE, LA_MUTE, LA_SOLO, LA_AFTER, LA_NP };
-#define FD_LAY_AFTER_S 2.0f     /* SEQUENCE: how long after the hit a layer sounds with LA_AFTER at 1, in seconds */
+#define FD_LAY_AFTER_S 5.0f     /* SEQUENCE: how long after the hit a layer sounds with LA_AFTER at 1, in seconds */
 #define FD_LAY_UNITY 0.8f       /* a layer's level as a new one has it: as loud as it is made (the track fader's curve, CV_GAIN) */
 extern const char *const FD_PM_NAME[PM_N];
 /* id: the device a kit pad holds (a sampler or a drum synth); sid: the pad's own routing, a device of its own kind.
@@ -439,6 +439,12 @@ void m_note_name(int pitch, char out[8]);
  * out, swapped or moved */
 void u_push(const char *what, int t, int c);
 void u_push_chain(const char *what, int t);
+/* .. and of a kit's pad as it was (docs/M0-AUDIT.md 85): what it held is kept by cmd.c under a number, ps, and the
+ * journal asks cmd.c to put it back (u_pad_swap) or to let it go when the step is given up (u_pad_drop) */
+void u_push_pad(const char *what, int t, int ps);
+int u_pad_oldest(void);                                 /* the oldest step that is a pad is given up: its number, or -1 */
+void u_pad_swap(int ps);
+void u_pad_drop(int ps);
 void u_rename(const char *what, int t, int c);          /* the newest step, if it is of that clip, is called that from now on */
 void u_clear(void);                                     /* the journal is emptied */
 extern int u_was_chain, u_was_track;                    /* what the last u_undo or u_redo put back */
@@ -558,13 +564,17 @@ int d_pad_vel(int t, int pad);                          /* how hard that pad was
 int d_lay_next(int t, int pad);                         /* CYCLE: which of the pad's layers sounds at its next hit; -1: none is there to */
 void d_lay_rewind(int t);                               /* CYCLE begins again at each pad's first layer, and RANDOM forgets what it drew: the transport starts */
 void d_preview(float *d, int n);                       /* a sound played once into the master: the engine takes d (malloc'd), and lets go of the one before. 0: stop */
-/* A pad baked (docs/M0-AUDIT.md 84): struck once, as hard as can be, and what it sounds written into buf (cap frames,
+/* A pad baked (docs/M0-AUDIT.md 84, 85): struck once, and what it sounds written into buf (cap frames,
  * cleared, the baker's from here) until it has been silent a while. mode 0: the pad's own sound, its layers together,
- * before any effect. 1: the whole mix before the master's level, effects and returns and master effects in it.
+ * before any effect, as the pad's pan and its layers' leave them. 1: the whole mix before the master's level, effects and returns and master effects in it.
  * d_bake_start: 0 when one is going. d_bake(): 0 idle, 1 going, 2 done and waiting to be put away; the rest say what
  * and how much. d_bake_take: the memory back, the caller's to let go, and the baker free */
-int d_bake_start(int t, int pad, int mode, float *buf, int cap);
+/* (ch 2: buf is the left's cap frames and four more, then the right's. vel: how hard, 1 to 127. tail: with mode 1, how
+ * many frames are kept after the pad's own sound has ended; under 0: until the mix is silent) */
+int d_bake_start(int t, int pad, int mode, float *buf, int cap, int ch, int vel, int tail);
 int d_bake(int *t, int *pad, int *mode, const float **buf, int *frames);
+int d_bake_ch(const float **right);
+int d_bake_vel(void);                                   /* how hard it was struck */                     /* 1 or 2, and the right channel's memory */
 float *d_bake_take(void);
 extern float fd_kit_semis;                              /* a kit pad struck off its own pitch by so many semitones, while d_pad_pitched() strikes it; 0 at every other time */
 void d_pad_pitched(int t, int pad, int semis, int vel); /* the pad, whole, so many semitones off its own pitch: played by hand. Not a note: nothing records it */
@@ -678,6 +688,17 @@ void x_send(int bus, const float *l, const float *r, float amount, int n);
 void x_mix(float *l, float *r, int n);
 /* a sample handed over already decoded (the page's files): d is the caller's malloc and becomes the sampler's */
 void d_sample_set(int t, int slot, float *d, int n, float rate, const char *name);
+/* the same, of one channel or two (docs/M0-AUDIT.md 85). Two: d is the left's n frames and four more, then the right's
+ * the same, in one piece of memory. A sampler and a kit's pad play both; an audio track's clip plays the left */
+void d_sample_set2(int t, int slot, float *d, int n, int ch, float rate, const char *name);
+int d_sample_ch(int t, int slot);                       /* 1 or 2; 0: the place holds no sound */
+const float *d_sample_right(int t, int slot);           /* its right channel's frames; 0: it has one channel */
+/* A sound as a place holds it, for whoever keeps one aside (a step of undo). d: its frames (the left's); r: the
+ * right's, inside the same memory, or 0; own: the memory is the sampler's to let go */
+typedef struct { float *d, *r; int n, own; float rate; char name[24]; } fd_samp;
+void d_sample_out(int t, int slot, fd_samp *out);       /* the place's sound taken out of it, not let go: the place holds none */
+void d_sample_in(int t, int slot, const fd_samp *in);   /* .. and put into a place, whose own is let go */
+void d_samp_free(fd_samp *s);                           /* one kept aside is wanted no more */
 /* a recording into its place (rec.c): the memory stays the recorder's, lent, and replacing the sound does not let
  * it go. d_sample_settle ends the loan, if the place still holds it: with a copy to take its place (1: the lent
  * memory is free to go), or with none (2: the sampler keeps the lent memory for its own). 0: the place holds
@@ -849,6 +870,7 @@ int st_dirty(uint32_t now);
  *   fd_host_clean  the project's stored sounds that none of those names is are deleted; returns how many */
 int fd_host_file(const char *ref, char *out, int cap);
 int fd_host_keep(const char *name, const float *pcm, int frames, char *ref, int cap);
+int fd_host_keep2(const char *name, const float *pcm, const float *pcmr, int frames, char *ref, int cap);    /* of two channels when pcmr is the right's */
 int fd_host_clean(char (*names)[64], int n);
 void so_set_dir(const char *dir);                       /* the project's folder: project.json and sounds/ */
 const char *so_dir(void);
