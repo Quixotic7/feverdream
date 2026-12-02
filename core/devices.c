@@ -147,12 +147,13 @@ static const fd_param SMP_PAR[SM_NP] = {
     { SM_RES, "Filter Resonance", "RESONANCE", K_CONT, 0, 100, 0, CV_LIN, U_PCT, PIC_RES, L, 0 },
     { SM_FIN, "Fade In", "FADE IN", K_CONT, 1, 4000, 0, CV_EXP, U_MS, PIC_FADEIN, L, 0 },
     { SM_FOUT, "Fade Out", "FADE OUT", K_CONT, 1, 4000, 0, CV_EXP, U_MS, PIC_FADEOUT, L, 0 },
+    { SM_SNAP, "Snap", "SNAP", K_TOGGLE, 0, 1, 0, 0, 0, PIC_SNAP, 0, 0 },      /* its start, its end and the loop's ends moved to where the sound crosses nothing (docs/M0-AUDIT.md 73) */
 };
 static const fd_page SMP_PAGE[] = {
     /* as 1-SHOT has them. In CLASSIC the fourth and fifth knobs of MAIN are the attack and the decay, and the first two
      * of SHAPE: the Move's own controls change them over with the mode (core/ctl.c, smp_pages) */
     { "MAIN", 8, { SM_START, SM_END, SM_TUNE, SM_FIN, SM_FOUT, SM_CUT, SM_PAN, SM_LEVEL } },
-    { "PLAY", 7, { SM_MODE, SM_REV, SM_LOOP, SM_START, SM_END, SM_LSTART, SM_LEND } },       /* the start, the end and the loop's two ends, on the one page */
+    { "PLAY", 8, { SM_MODE, SM_REV, SM_LOOP, SM_START, SM_END, SM_LSTART, SM_LEND, SM_SNAP } },       /* the start, the end and the loop's two ends, on the one page */
     { "SHAPE", 7, { SM_FIN, SM_FOUT, SM_SUS, SM_REL, SM_FILT, SM_CUT, SM_RES } },
 };
 static const fd_dev SMP_DEV = { "SAMPLER", "Sampler", SMP_PAR, SM_NP, SMP_PAGE, 3, 1 };

@@ -48,7 +48,7 @@ enum { PIC_BAR, PIC_CUTOFF, PIC_RES, PIC_ENVAMT, PIC_KEYTRK, PIC_FA, PIC_FD, PIC
        PIC_MODE, PIC_REV, PIC_LAYOUT, PIC_KEY, PIC_SCALE, PIC_MICRO, PIC_RATCH, PIC_CHANCE, PIC_COND, PIC_FUNC,
        PIC_AMOUNT, PIC_LENGTH, PIC_SLIDE, PIC_SPEED, PIC_FEEL, PIC_LOOPLEN, PIC_DIR, PIC_MIXLEVEL, PIC_SEND1,
        PIC_SEND2, PIC_SEND3, PIC_BITS, PIC_REDUX, PIC_DRIVE, PIC_HOLES, PIC_REPEAT, PIC_ENTER, PIC_CHOKE,
-       PIC_RT_OUT, PIC_RT_NOTES, PIC_RT_MOUT, PIC_RT_MIN, PIC_RT_IN, PIC_KITLAY, PIC_LOOPON, PIC_LOOPA, PIC_LOOPB, PIC_FTYPE, PIC_FADEIN, PIC_FADEOUT, PIC_PADFX, PIC_N };
+       PIC_RT_OUT, PIC_RT_NOTES, PIC_RT_MOUT, PIC_RT_MIN, PIC_RT_IN, PIC_KITLAY, PIC_LOOPON, PIC_LOOPA, PIC_LOOPB, PIC_FTYPE, PIC_FADEIN, PIC_FADEOUT, PIC_PADFX, PIC_SNAP, PIC_N };
 enum { PF_LOCK = 1 };
 
 typedef struct {
@@ -90,7 +90,7 @@ enum { SY_WAVE1, SY_WAVE2, SY_OCT2, SY_DETUNE, SY_MIX, SY_SUB, SY_NOISE, SY_GLID
  * (1-SHOT), 1 sounds while the note is held (CLASSIC), with a sustain and a release and, switched on, the loop.
  * SM_FILT: 0 no filter, then low-pass, high-pass, band-pass. (Until version 2 the second value was a length.) */
 enum { SM_START, SM_END, SM_TUNE, SM_ATT, SM_DEC, SM_CUT, SM_PAN, SM_LEVEL, SM_MODE, SM_REV, SM_SUS, SM_REL, SM_LOOP, SM_LSTART, SM_LEND,
-       SM_FILT, SM_RES, SM_FIN, SM_FOUT, SM_NP };       /* (each mode has its own: 1-SHOT a fade in and a fade out, CLASSIC the envelope's four) */
+       SM_FILT, SM_RES, SM_FIN, SM_FOUT, SM_SNAP, SM_NP };       /* (each mode has its own: 1-SHOT a fade in and a fade out, CLASSIC the envelope's four) */
 void m_sampler_old(float *p, int ver);                  /* model.c: a sampler's values as an earlier version wrote them, made what they mean now */
 enum { PD_LAYOUT, PD_ROOT, PD_SCALE, PD_OCT, PD_NP };
 enum { TG_MICRO, TG_RATCH, TG_CHANCE, TG_COND, TG_FUNC, TG_AMOUNT, TG_LENGTH, TG_SLIDE, CL_SPEED, CL_FEEL, CL_LEN,

@@ -474,6 +474,24 @@ static void smp_choke(int t, int group, int but)
     }
 }
 
+/* Snap (docs/M0-AUDIT.md 73): the place nearest to `at` where the sound comes up through nothing, within 23 ms either
+ * way: a start there makes no click, and a loop whose two ends are both such places meets itself going the same way.
+ * No such place near (silence, or a sound that never comes back to nothing): `at` as it was */
+static int smp_zero(const sample_t *sm, int at)
+{
+    const int reach = (int)(sm->rate * 0.023f);
+    int k;
+    if (at <= 0 || at >= sm->n - 1)
+        return at;
+    for (k = 0; k <= reach; k++) {
+        const int hi = at + k, lo = at - k;
+        if (hi >= 1 && hi < sm->n && sm->d[hi - 1] <= 0 && sm->d[hi] > 0)
+            return -sm->d[hi - 1] < sm->d[hi] ? hi - 1 : hi;
+        if (lo >= 1 && lo < sm->n && sm->d[lo - 1] <= 0 && sm->d[lo] > 0)
+            return -sm->d[lo - 1] < sm->d[lo] ? lo - 1 : lo;
+    }
+    return at;
+}
 static void smp_on(int t, int pitch, int vel, const fd_clip *c, int step)
 {
     const fd_track *tr = &P.t[t];
@@ -504,6 +522,8 @@ static void smp_on(int t, int pitch, int vel, const fd_clip *c, int step)
     v->on = 1, v->gate = 1, v->slot = slot, v->pitch = pitch, v->age = ++s->age;
     v->start = (int)(p[SM_START] * (float)(sm->n - 2));
     v->end = (int)(p[SM_END] * (float)sm->n);
+    if (p[SM_SNAP] > 0.5f)
+        v->start = smp_zero(sm, v->start), v->end = smp_zero(sm, v->end);
     if (v->end > sm->n) v->end = sm->n;
     if (v->end < v->start + 2) v->end = v->start + 2 > sm->n ? sm->n : v->start + 2;
     v->rev = p[SM_REV] > 0.5f;
@@ -524,7 +544,10 @@ static void smp_on(int t, int pitch, int vel, const fd_clip *c, int step)
     }
     v->sus = p[SM_SUS], v->cs = env_coef(expmap(5, 60000, p[SM_DEC])), v->cr = env_coef(expmap(5, 60000, p[SM_REL]));
     {                                                   /* the loop, in CLASSIC only: a sound that plays out has no use for one */
-        const int span = v->end - v->start, ls = v->start + (int)(p[SM_LSTART] * (float)span), le = v->start + (int)(p[SM_LEND] * (float)span);
+        const int span = v->end - v->start, snap = p[SM_SNAP] > 0.5f;
+        int ls = v->start + (int)(p[SM_LSTART] * (float)span), le = v->start + (int)(p[SM_LEND] * (float)span);
+        if (snap && ls > v->start) ls = smp_zero(sm, ls);       /* (an end of the loop at the sound's own start or end is there already) */
+        if (snap && le < v->end - 1) le = smp_zero(sm, le);
         if (v->mode && p[SM_LOOP] > 0.5f && le - ls >= 16) {
             const int fade = (int)(sm->rate * 0.008f);
             v->loop = 1, v->ls = ls, v->le = le > v->end - 1 ? v->end - 1 : le;

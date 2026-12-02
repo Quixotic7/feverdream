@@ -139,7 +139,7 @@ void m_drum_preset(fd_slot *s, int i)
 /* (the decay 8 s and the release 46 ms, as they were when their knobs ended at 8 s: see m_sampler_old) */
 #define SM_K_ATT 0.837488f      /* a time on the old attack knob (1 ms to 4 s) is this much of the way along the new one (to 20 s) */
 #define SM_K_DR 0.785481f       /* .. and on the old decay and release knobs (5 ms to 8 s), of the new ones (to 60 s) */
-static const float SM_DEF[SM_NP] = { 0, 1, 0.5f, 0, SM_K_DR, 1, 0.5f, 0.8f, 0, 0, 1, 0.3f * SM_K_DR, 0, 0, 1, 0, 0, 0, 0 };
+static const float SM_DEF[SM_NP] = { 0, 1, 0.5f, 0, SM_K_DR, 1, 0.5f, 0.8f, 0, 0, 1, 0.3f * SM_K_DR, 0, 0, 1, 0, 0, 0, 0, 0 };
 /* A sampler's values as a file of version 1 has them, made what they mean now, so that it sounds as it did: its
  * second value was a length, of what was left after the start; its filter was there whenever its frequency was
  * turned down; and its second mode held at full while the note was down and fell away by its decay when let go */

@@ -4613,3 +4613,54 @@ sliders, nix those then use the additional vertical space to improve those icons
 **Not checked**
 
 - On the Move's panel, any of it. By ear, a long attack or release.
+
+## 73. The Move draws in close about a point under the hand; snap (1 December 2026)
+
+The owner: "On the move's screen for longer samples it would be nice if the waveform would zoom in while
+adjusting the start and end points. Ableton's own drum sampler also has a setting for snap which will place
+markers on zero crossings".
+
+**What it is now**
+
+- **The picture draws in close.** While the knob of the start, the end, the loop's start or the loop's end is
+  under the hand, the Move's picture shows **an eighth of the sound** about that point, and never less than a
+  quarter of a second. A sound too short for that to be closer than the whole is drawn whole, as before.
+  The point stays in the middle while it is turned, except at the sound's own ends, where the window stops.
+  **A line along the bottom** is the whole sound, and its solid part is what the picture shows.
+  What is drawn in the window is what was drawn before: the part that plays lit, the rest dotted, the point
+  under the hand a solid line and the other a dashed one, the loop's bracket, the fades, the playhead.
+  At rest, and under any other knob, the picture is the whole sound.
+- **SNAP**, a switch of the sampler's, off unless switched on. With it on, the start, the end and the loop's
+  two ends are each **played from the nearest place where the sound comes up through nothing**, looked for
+  23 ms either way; with none that near, the place is as set. It is the eighth knob of PLAY on the Move, with
+  a pictogram of its own, and a button under LOOP in the page's mode column. Spoken: "Snap: on".
+
+**Tradeoffs**
+
+- **The markers do not move.** Live moves the marker itself to the crossing. Here the value stays what the
+  knob says, and the sound is played from the crossing: a point can then be locked on a step, or turned by
+  a hundredth, without jumping, and switching snap off gives back exactly what was set. What is drawn is
+  where the point is set, which with snap on can be up to 23 ms from where it plays. Not what was asked for
+  to the letter; said to the owner.
+- Only crossings going up are taken, so that a loop's two ends meet going the same way.
+- Snap is not lockable on a step, and is one switch for all four points.
+- An eighth, and a quarter of a second, are choices made here; nothing chooses them on the unit.
+- The page was left as it is: its picture is already dragged closer by hand.
+- A sampler stored before this has no snap in its file, and reads with it off: nothing sounds different.
+
+**Checked**
+
+- `make smp-test`, 25 checks. The new one: with snap on a sound that began at 0.0135 begins at 0.00000, and a
+  loop's seam steps 0.063 where it stepped 0.075.
+- `tests/sampler.txt`: knob 8 of PLAY says "Snap: on"; the start touched on PLAY says "Sample Start".
+- `make check`: 438, none failing. `make golden`: the sound is as recorded.
+- In the simulator, with a sound three seconds long made for it (bursts a quarter of a second apart),
+  pictures looked at (`docs/img/m6-sampler-73.png`): MAIN at rest, the whole sound; the start touched, one
+  burst and the solid line; the start turned, the window moved with it; the end touched; the loop's start
+  touched, with its bracket; SNAP touched, the whole sound again.
+- In the page, in a tab of its own with no sound: SNAP under LOOP lights when clicked.
+
+**Not checked**
+
+- On the Move's panel, any of it. By ear, that snap takes a click away.
+- The page's SNAP by ear, and its help text beyond reading it.

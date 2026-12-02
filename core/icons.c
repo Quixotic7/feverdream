@@ -329,6 +329,17 @@ void fd_icon(gfx *s, int kind, int x, int y, int w, int h, float v, float raw, f
         }
         break;
     }
+    case PIC_SNAP: {                                    /* a wave coming up through its middle line, and a mark standing where it crosses; solid when on */
+        const int cx = x + w / 2;
+        g_dots(s, x + 1, m, w - 2, 2);
+        for (i = 0; i < w - 2; i++) {
+            const int yy = m - (int)lroundf(sinf((float)(i - (w - 2) / 2) / (float)(w - 2) * 6.2832f) * (float)(h / 2 - 2));
+            g_set(s, x + 1 + i, yy, 1);
+        }
+        if (ri) g_fill(s, cx - 1, y, 3, h, 1);
+        else g_dash(s, cx, y, cx, y + h - 1, 2, 2, 1);
+        break;
+    }
     case PIC_FADEIN: case PIC_FADEOUT: {                /* a sample, and the slope it comes in by or goes out by: longer, the longer the fade */
         const int len = 2 + (int)(v * (float)(w - 6)), in = kind == PIC_FADEIN;
         sample_shape(s, x, y, w, h);

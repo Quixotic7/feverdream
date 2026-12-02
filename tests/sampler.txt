@@ -49,6 +49,14 @@ cc 76 20                # the loop's start, a place between the start and the en
 said Loop Start: 10%
 cc 77 100               # .. and its end
 said Loop End: 86%
+cc 78 6                 # knob 8: snap, which plays each of those four places from where the sound crosses nothing
+said Snap: on
+note 3 127              # the start under the hand, here on PLAY: the picture drawn about it (a sound too short to draw closer is shown whole)
+said Sample Start
+wait 200
+shot j3b-touch-start
+note 3 0
+wait 900
 wait 1300
 shot j2-smp-play
 note 2 127

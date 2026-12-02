@@ -161,6 +161,24 @@ int main(void)
     play(0.01, 0.3);
     ok("an end before the start plays next to nothing, and nothing breaks", peak(0.01, 0.3) < 1e-5f, "");
 
+    /* snap: a start in the middle of a wave begins where the sound comes up through nothing instead */
+    {
+        float off, on, seam_off, seam_on;
+        fresh(TONE, "TONE");
+        play(0.01, 0.3);                                /* (once for nothing: a new project's master comes up over its first frames) */
+        V()[SM_START] = 11025.0f / 22048.0f;            /* frame 11025 of a wave 100 frames long: its very top */
+        play(0.01, 0.3), off = fabsf(OUT[0]);
+        V()[SM_SNAP] = 1;
+        play(0.01, 0.3), on = fabsf(OUT[0]);
+        V()[SM_START] = 0, V()[SM_MODE] = 1, V()[SM_REL] = 0, V()[SM_LOOP] = 1, V()[SM_LSTART] = 0.2f, V()[SM_LEND] = 0.2f + 0.0125f;      /* a loop of two waves and three quarters: it does not meet */
+        play(0.6, 0.7), seam_on = step(0.05, 0.55) / peak(0.05, 0.55);
+        V()[SM_SNAP] = 0;
+        play(0.6, 0.7), seam_off = step(0.05, 0.55) / peak(0.05, 0.55);
+        snprintf(d, sizeof d, "started at the top of a wave: its first frame %.4f; with snap %.5f. A loop two and three quarter waves long: the largest step at its seam %.3f of its height, with snap %.3f (a clean wave: 0.063)",
+                 (double)off, (double)on, (double)seam_off, (double)seam_on);
+        ok("snap begins the sound, and ends a loop, where the sound comes up through nothing", off > 0.005f && on < off * 0.1f && seam_on < 0.07f && seam_on <= seam_off + 0.001f, d);
+    }
+
     /* the loop */
     fresh(TONE, "TONE");
     V()[SM_MODE] = 1, V()[SM_REL] = 0, V()[SM_LOOP] = 1, V()[SM_LSTART] = 0.25f, V()[SM_LEND] = 0.5f + 0.0113f;     /* a loop that does not come round to where it began */

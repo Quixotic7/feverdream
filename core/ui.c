@@ -913,7 +913,7 @@ static int dv_block(const fd_dev *d, int picto)
         return dv_par(d, PIC_LRATE) && (dv_par(d, PIC_LPITCH) || dv_par(d, PIC_LCUT)) ? BL_LFO : BL_NONE;
     case PIC_MIXLEVEL: case PIC_SEND1: case PIC_SEND2: case PIC_PAN:
         return dv_par(d, PIC_MIXLEVEL) ? BL_MIX : BL_NONE;
-    case PIC_START: case PIC_SLEN: case PIC_LOOPA: case PIC_LOOPB: case PIC_FADEIN: case PIC_FADEOUT: case PIC_MODE: case PIC_REV: case PIC_LOOPON:
+    case PIC_START: case PIC_SLEN: case PIC_LOOPA: case PIC_LOOPB: case PIC_FADEIN: case PIC_FADEOUT: case PIC_MODE: case PIC_REV: case PIC_LOOPON: case PIC_SNAP:
         return dv_par(d, PIC_START) ? BL_SAMPLE : BL_NONE;
     default:
         return BL_NONE;
@@ -1094,50 +1094,79 @@ static void sc_mix(gfx *s, int x, int y, int w, int h, const fd_target *g)
                 g_shade(s, fx + i, base - j - 1, e * 0.75f);
         }
 }
-/* The sample: its wave whole, solid where it is played from its start to its end, dotted where it is not. Its two ends
- * are each a broken line; the one under the hand (hand: its pictogram, or -1) is a whole one. Where it loops, the
- * loop's two ends are brackets under a line, and the one under the hand a whole line too. Played out, the slopes it
- * comes in and goes out by, as far along as each lasts. A line where its newest note is reading it */
+/* The sample: its wave, solid where it is played from its start to its end, dotted where it is not. Its two ends are
+ * each a broken line; the one under the hand (hand: its pictogram, or -1) is a whole one. Where it loops, the loop's
+ * two ends are brackets under a line, and the one under the hand a whole line too. Played out, the slopes it comes in
+ * and goes out by, as far along as each lasts. A line where its newest note is reading it.
+ * With one of its four places under the hand, and a sound long enough for it to matter, the picture is drawn in
+ * close about that place (docs/M0-AUDIT.md 73): an eighth of the sound, and never less than a quarter of a second;
+ * a line along the bottom shows which part of the sound that is */
 static void sc_sample(gfx *s, int x, int y, int w, int h, const fd_target *g, int hand)
 {
     const int t = g->track, slot = P.t[t].type == TY_KIT ? P.t[t].pad_sel & (FD_NPAD - 1) : 0, mid = y + h / 2;
-    const float st = dv_val(g, PIC_START, 0), en = dv_val(g, PIC_SLEN, 1), at = d_smp_pos(t, slot);
-    const int a = (int)(st * (float)(w - 2)), b = (int)(en * (float)(w - 1)) > a + 1 ? (int)(en * (float)(w - 1)) : a + 1;
+    const float st = dv_val(g, PIC_START, 0), en0 = dv_val(g, PIC_SLEN, 1), en = en0 > st ? en0 : st, at = d_smp_pos(t, slot);
+    const float la = st + dv_set(g, PIC_LOOPA, 0) * (en - st), lb = st + dv_set(g, PIC_LOOPB, 1) * (en - st), total = (float)d_sample_secs(t, slot);
+    const float about = hand == PIC_START ? st : hand == PIC_SLEN ? en : hand == PIC_LOOPA ? la : hand == PIC_LOOPB ? lb : -1;
+    float f0 = 0, f1 = 1;
     int i;
-    for (i = 0; i < w; i++) {
-        const int pk = (int)(d_sample_peak(t, slot, i, w) * (float)(h / 2 - 2));
-        if (i >= a && i <= b) g_vl(s, x + i, mid - pk, pk * 2 + 1, 1);
-        else if ((i & 1) == 0) g_set(s, x + i, mid - pk, 1), g_set(s, x + i, mid + pk, 1);
-    }
-    if (hand == PIC_START) g_vl(s, x + a, y, h, 1);
-    else g_dash(s, x + a, y, x + a, y + h - 1, 1, 2, 1);
-    if (hand == PIC_SLEN) g_vl(s, x + b, y, h, 1);
-    else g_dash(s, x + b, y, x + b, y + h - 1, 1, 2, 1);
-    if (dv_par(g->d, PIC_LOOPON) && dv_raw(g, PIC_LOOPON, 0) > 0.5f && dv_raw(g, PIC_MODE, 0) > 0.5f) {
-        const int la = a + (int)(dv_set(g, PIC_LOOPA, 0) * (float)(b - a)), lb = a + (int)(dv_set(g, PIC_LOOPB, 1) * (float)(b - a));
-        g_hl(s, x + la, y, lb - la + 1, 1);
-        g_vl(s, x + la, y, hand == PIC_LOOPA ? h : 4, 1), g_vl(s, x + lb, y, hand == PIC_LOOPB ? h : 4, 1);
-    }
-    if (dv_par(g->d, PIC_FADEIN) && dv_raw(g, PIC_MODE, 0) < 0.5f) {
-        const float secs = (float)d_sample_secs(t, slot) * (en - st) / powf(2.0f, (dv_val(g, PIC_TUNE, 0.5f) * 48 - 24) / 12), vi = dv_set(g, PIC_FADEIN, 0), vo = dv_set(g, PIC_FADEOUT, 0);
-        if (secs > 0) {                                 /* the fade in comes first; the fade out has what is left of the sound, and no more */
-            const float in = vi < 0.001f ? 0 : powf(4000.0f, vi) * 0.001f / secs, out = vo < 0.001f ? 0 : powf(4000.0f, vo) * 0.001f / secs;
-            const int fi = (int)lroundf((in > 1 ? 1 : in) * (float)(b - a)), fo = (int)lroundf(out * (float)(b - a)) > b - a - fi ? b - a - fi : (int)lroundf(out * (float)(b - a));
-            for (i = 0; i <= fi && fi > 0; i++) {       /* drawn so that they show over the wave and over the dark alike */
-                const int py = y + h - 1 - (h - 1) * i / fi;
-                g_set(s, x + a + i, py, !g_get(s, x + a + i, py));
-            }
-            for (i = 0; i <= fo && fo > 0; i++) {
-                const int py = y + (h - 1) * i / fo;
-                g_set(s, x + b - fo + i, py, !g_get(s, x + b - fo + i, py));
-            }
+    if (about >= 0 && total > 0) {
+        const float wd = (total / 8 > 0.25f ? total / 8 : 0.25f) / total;
+        if (wd < 1) {
+            f0 = about - wd / 2;
+            f0 = f0 < 0 ? 0 : f0 > 1 - wd ? 1 - wd : f0, f1 = f0 + wd;
         }
     }
-    if (at >= 0) {                                      /* where it is reading: a line that shows over the wave and over the dark alike */
-        const int px = x + (int)(at * (float)(w - 1));
-        for (i = 0; i < h; i++)
-            g_set(s, px, y + i, !g_get(s, px, y + i));
+#define SX(v) ((int)lroundf(((v) - f0) / (f1 - f0) * (float)(w - 1)))
+#define SIN(v) ((v) >= f0 - 1e-6f && (v) <= f1 + 1e-6f)
+    for (i = 0; i < w; i++) {
+        const float u = f0 + (float)i / (float)(w - 1) * (f1 - f0);
+        const int pk = (int)(d_sample_peak_in(t, slot, i, w, f0, f1) * (float)(h / 2 - 2));
+        if (u >= st && u <= en) g_vl(s, x + i, mid - pk, pk * 2 + 1, 1);
+        else if ((i & 1) == 0) g_set(s, x + i, mid - pk, 1), g_set(s, x + i, mid + pk, 1);
     }
+    if (SIN(st)) {
+        if (hand == PIC_START) g_vl(s, x + SX(st), y, h, 1);
+        else g_dash(s, x + SX(st), y, x + SX(st), y + h - 1, 1, 2, 1);
+    }
+    if (SIN(en)) {
+        if (hand == PIC_SLEN) g_vl(s, x + SX(en), y, h, 1);
+        else g_dash(s, x + SX(en), y, x + SX(en), y + h - 1, 1, 2, 1);
+    }
+    if (dv_par(g->d, PIC_LOOPON) && dv_raw(g, PIC_LOOPON, 0) > 0.5f && dv_raw(g, PIC_MODE, 0) > 0.5f) {
+        const int xa = SX(la) < 0 ? 0 : SX(la), xb = SX(lb) > w - 1 ? w - 1 : SX(lb);
+        if (xb >= xa)
+            g_hl(s, x + xa, y, xb - xa + 1, 1);
+        if (SIN(la)) g_vl(s, x + SX(la), y, hand == PIC_LOOPA ? h : 4, 1);
+        if (SIN(lb)) g_vl(s, x + SX(lb), y, hand == PIC_LOOPB ? h : 4, 1);
+    }
+    if (dv_par(g->d, PIC_FADEIN) && dv_raw(g, PIC_MODE, 0) < 0.5f) {
+        const float secs = total * (en - st) / powf(2.0f, (dv_val(g, PIC_TUNE, 0.5f) * 48 - 24) / 12), vi = dv_set(g, PIC_FADEIN, 0), vo = dv_set(g, PIC_FADEOUT, 0);
+        if (secs > 0) {                                 /* the fade in comes first; the fade out has what is left of the sound, and no more */
+            const float in = vi < 0.001f ? 0 : powf(4000.0f, vi) * 0.001f / secs, out = vo < 0.001f ? 0 : powf(4000.0f, vo) * 0.001f / secs;
+            const float ui = (in > 1 ? 1 : in) * (en - st), uo = out * (en - st) > en - st - ui ? en - st - ui : out * (en - st);
+            const int i0 = SX(st), i1 = SX(st + ui), o0 = SX(en - uo), o1 = SX(en);
+            for (i = i0; i <= i1 && i1 > i0; i++)       /* drawn so that they show over the wave and over the dark alike */
+                if (i >= 0 && i < w) {
+                    const int py = y + h - 1 - (h - 1) * (i - i0) / (i1 - i0);
+                    g_set(s, x + i, py, !g_get(s, x + i, py));
+                }
+            for (i = o0; i <= o1 && o1 > o0; i++)
+                if (i >= 0 && i < w) {
+                    const int py = y + (h - 1) * (i - o0) / (o1 - o0);
+                    g_set(s, x + i, py, !g_get(s, x + i, py));
+                }
+        }
+    }
+    if (at >= 0 && SIN(at))                             /* where it is reading: a line that shows over the wave and over the dark alike */
+        for (i = 0; i < h; i++)
+            g_set(s, x + SX(at), y + i, !g_get(s, x + SX(at), y + i));
+    if (f1 - f0 < 0.999f) {                             /* drawn in close: which part of the sound this is, along the bottom */
+        g_fill(s, x, y + h - 2, w, 2, 0);
+        g_dots(s, x, y + h - 1, w, 3);
+        g_hl(s, x + (int)(f0 * (float)(w - 1)), y + h - 1, (int)((f1 - f0) * (float)(w - 1)) > 2 ? (int)((f1 - f0) * (float)(w - 1)) : 2, 1);
+    }
+#undef SX
+#undef SIN
 }
 /* What is drawn in a box, greyed: every other dot taken out. For a picture, a pictogram or a value that does nothing as
  * things stand (a filter with no filter chosen). Greyed says it; nothing is drawn through it (docs/M0-AUDIT.md 72) */
