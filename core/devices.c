@@ -131,15 +131,15 @@ static const fd_param SMP_PAR[SM_NP] = {
     { SM_START, "Sample Start", "START", K_CONT, 0, 100, 0, CV_LIN, U_PCT, PIC_START, L, 0 },
     { SM_END, "Sample End", "END", K_CONT, 0, 100, 1, CV_LIN, U_PCT, PIC_SLEN, L, 0 },
     { SM_TUNE, "Tune", "TUNE", K_CONT, -24, 24, 0.5f, CV_BI, U_SEMI, PIC_TUNE, L, 0 },
-    { SM_ATT, "Attack", "ATTACK", K_CONT, 1, 4000, 0, CV_EXP, U_MS, PIC_AA, L, 0 },
-    { SM_DEC, "Decay", "DECAY", K_CONT, 5, 8000, 1, CV_EXP, U_MS, PIC_AD, L, 0 },
+    { SM_ATT, "Attack", "ATTACK", K_CONT, 1, 20000, 0, CV_EXP, U_MS, PIC_AA, L, 0 },           /* up to twenty seconds; the decay and the release up to sixty (version 4) */
+    { SM_DEC, "Decay", "DECAY", K_CONT, 5, 60000, 0.785481f, CV_EXP, U_MS, PIC_AD, L, 0 },
     { SM_CUT, "Filter Frequency", "CUTOFF", K_CONT, 60, 20000, 1, CV_EXP, U_HZ, PIC_CUTOFF, L, 0 },
     { SM_PAN, "Pan", "PAN", K_CONT, -100, 100, 0.5f, CV_BI, U_PAN, PIC_PAN, L, 0 },
     { SM_LEVEL, "Level", "LEVEL", K_CONT, 0, 100, 0.8f, CV_LIN, U_PCT, PIC_LEVEL, L, 0 },
     { SM_MODE, "Play Mode", "MODE", K_CHOICE, 0, 1, 0, 0, 0, PIC_MODE, 0, MODES },
     { SM_REV, "Reverse", "REVERSE", K_TOGGLE, 0, 1, 0, 0, 0, PIC_REV, L, 0 },
     { SM_SUS, "Sustain", "SUSTAIN", K_CONT, 0, 100, 1, CV_LIN, U_PCT, PIC_AS, L, 0 },
-    { SM_REL, "Release", "RELEASE", K_CONT, 5, 8000, 0.3f, CV_EXP, U_MS, PIC_AR, L, 0 },
+    { SM_REL, "Release", "RELEASE", K_CONT, 5, 60000, 0.235644f, CV_EXP, U_MS, PIC_AR, L, 0 },
     { SM_LOOP, "Loop", "LOOP", K_TOGGLE, 0, 1, 0, 0, 0, PIC_LOOPON, 0, 0 },
     { SM_LSTART, "Loop Start", "LOOP START", K_CONT, 0, 100, 0, CV_LIN, U_PCT, PIC_LOOPA, L, 0 },
     { SM_LEND, "Loop End", "LOOP END", K_CONT, 0, 100, 1, CV_LIN, U_PCT, PIC_LOOPB, L, 0 },
@@ -152,7 +152,7 @@ static const fd_page SMP_PAGE[] = {
     /* as 1-SHOT has them. In CLASSIC the fourth and fifth knobs of MAIN are the attack and the decay, and the first two
      * of SHAPE: the Move's own controls change them over with the mode (core/ctl.c, smp_pages) */
     { "MAIN", 8, { SM_START, SM_END, SM_TUNE, SM_FIN, SM_FOUT, SM_CUT, SM_PAN, SM_LEVEL } },
-    { "PLAY", 5, { SM_MODE, SM_REV, SM_LOOP, SM_LSTART, SM_LEND } },
+    { "PLAY", 7, { SM_MODE, SM_REV, SM_LOOP, SM_START, SM_END, SM_LSTART, SM_LEND } },       /* the start, the end and the loop's two ends, on the one page */
     { "SHAPE", 7, { SM_FIN, SM_FOUT, SM_SUS, SM_REL, SM_FILT, SM_CUT, SM_RES } },
 };
 static const fd_dev SMP_DEV = { "SAMPLER", "Sampler", SMP_PAR, SM_NP, SMP_PAGE, 3, 1 };
@@ -384,9 +384,9 @@ static const fd_devtype TYPES[] = {
     { DT_SUB, 1, CAT_INSTRUMENT, &SYN_DEV, 1, 0, 0, 1, 1, 8, 1, EN_SUB, "sub", 0 },
     { DT_FM, 1, CAT_INSTRUMENT, &FM_DEV, 1, 0, 0, 1, 1, 8, 1, EN_FM, "fm", 0 },
     { DT_PLUCK, 1, CAT_INSTRUMENT, &PL_DEV, 1, 0, 0, 1, 1, 8, 1, EN_PLUCK, "pluck", 0 },
-    { DT_SAMPLER, 3, CAT_INSTRUMENT, &SMP_DEV, 1, 0, 0, 1, 1, 8, 1, -1, "sampler", 0 },
+    { DT_SAMPLER, 4, CAT_INSTRUMENT, &SMP_DEV, 1, 0, 0, 1, 1, 8, 1, -1, "sampler", 0 },
     { DT_KIT, 1, CAT_INSTRUMENT, &RACK_DEV, 1, 0, 0, 1, 0, 0, 0, -1, "rack", 0 },
-    { DT_PADSMP, 3, CAT_PAD, &PADSMP_DEV, 1, 0, 0, 1, 1, 1, 1, SRC_SAMPLE, "sampler", 0 },
+    { DT_PADSMP, 4, CAT_PAD, &PADSMP_DEV, 1, 0, 0, 1, 1, 1, 1, SRC_SAMPLE, "sampler", 0 },
     { DT_DRUM, 1, CAT_PAD, &DR_DEV, 1, 0, 0, 1, 2, 1, 1, SRC_DRUM, "drum", 0 },
     { DT_PADSTRIP, 1, CAT_STRIP, &STRIP_DEV, 0, 0, 1, 1, 0, 0, 0, -1, "strip", 0 },
     { DT_LOOP, 1, CAT_INSTRUMENT, &LOOP_DEV, 0, 0, 0, 1, 1, 1, 0, -2, "loop", 0 },

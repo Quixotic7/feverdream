@@ -43,9 +43,11 @@ cc 71 6                 # its mode: CLASSIC, which sounds while the note is held
 said Play Mode: CLASSIC
 cc 73 6                 # the loop, on
 said Loop: on
-cc 74 20                # the loop's start, a place between the start and the end
+cc 74 4                 # knobs 4 and 5 here are the start and the end again: the loop's two ends are beside them, on the one page
+said Sample Start
+cc 76 20                # the loop's start, a place between the start and the end
 said Loop Start: 10%
-cc 75 100               # .. and its end
+cc 77 100               # .. and its end
 said Loop End: 86%
 wait 1300
 shot j2-smp-play

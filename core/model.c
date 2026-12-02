@@ -136,7 +136,10 @@ void m_drum_preset(fd_slot *s, int i)
     memcpy(s->d, DR_INIT[i], sizeof s->d);
     snprintf(s->path, sizeof s->path, "drum:%d", i);
 }
-static const float SM_DEF[SM_NP] = { 0, 1, 0.5f, 0, 1, 1, 0.5f, 0.8f, 0, 0, 1, 0.3f, 0, 0, 1, 0, 0, 0, 0 };
+/* (the decay 8 s and the release 46 ms, as they were when their knobs ended at 8 s: see m_sampler_old) */
+#define SM_K_ATT 0.837488f      /* a time on the old attack knob (1 ms to 4 s) is this much of the way along the new one (to 20 s) */
+#define SM_K_DR 0.785481f       /* .. and on the old decay and release knobs (5 ms to 8 s), of the new ones (to 60 s) */
+static const float SM_DEF[SM_NP] = { 0, 1, 0.5f, 0, SM_K_DR, 1, 0.5f, 0.8f, 0, 0, 1, 0.3f * SM_K_DR, 0, 0, 1, 0, 0, 0, 0 };
 /* A sampler's values as a file of version 1 has them, made what they mean now, so that it sounds as it did: its
  * second value was a length, of what was left after the start; its filter was there whenever its frequency was
  * turned down; and its second mode held at full while the note was down and fell away by its decay when let go */
@@ -152,11 +155,16 @@ void m_sampler_old(float *p, int ver)
      * envelope is CLASSIC's (docs/M0-AUDIT.md 70). One with a decay becomes CLASSIC with no sustain and a release as
      * long as its decay: it falls away at the one rate whether the note is held or let go, which is what it did. One
      * with none stays as it is, its attack its fade in: the same rise */
-    p[SM_FIN] = 0, p[SM_FOUT] = 0;
-    if (p[SM_MODE] < 0.5f) {
-        if (p[SM_DEC] <= 0.995f) p[SM_MODE] = 1, p[SM_SUS] = 0, p[SM_REL] = p[SM_DEC];
-        else p[SM_FIN] = p[SM_ATT];
+    if (ver < 3) {
+        p[SM_FIN] = 0, p[SM_FOUT] = 0;
+        if (p[SM_MODE] < 0.5f) {
+            if (p[SM_DEC] <= 0.995f) p[SM_MODE] = 1, p[SM_SUS] = 0, p[SM_REL] = p[SM_DEC];
+            else p[SM_FIN] = p[SM_ATT];
+        }
     }
+    /* Until version 4 the attack's knob ended at 4 s and the decay's and the release's at 8 s; they end at 20 s and at
+     * 60 s now (docs/M0-AUDIT.md 72). A value is moved along its knob to where the same time lies */
+    p[SM_ATT] *= SM_K_ATT, p[SM_DEC] *= SM_K_DR, p[SM_REL] *= SM_K_DR;
 }
 /* a pad's routing as a new pad has it: no choke group, into the effects before the first, nothing to the returns, all of it into the effects */
 void m_strip_new(float *strip) { memset(strip, 0, sizeof(float) * PS_NP), strip[PS_FX] = 1; }
@@ -344,7 +352,7 @@ void m_track_init(fd_track *t, int idx, int type)
         if (i < 16)                                     /* a kit's first bank has the starter sounds; its second is empty until something is put there */
             snprintf(t->slot[i].path, sizeof t->slot[i].path, "builtin:%d", type == TY_KIT ? i : 16);
         if (type == TY_SAMPLER)
-            t->slot[i].p[SM_MODE] = 1, t->slot[i].p[SM_DEC] = 0.6f, t->slot[i].p[SM_REL] = 0.6f;
+            t->slot[i].p[SM_MODE] = 1, t->slot[i].p[SM_DEC] = 0.6f * SM_K_DR, t->slot[i].p[SM_REL] = 0.6f * SM_K_DR;
     }
     m_trig_default(&t->deftrig);
     t->deflen = FD_SUB;
@@ -374,7 +382,7 @@ int m_track_type(fd_track *t, int idx, int type)
         if (i < 16) snprintf(t->slot[i].path, sizeof t->slot[i].path, "builtin:%d", type == TY_KIT ? i : 16);
         else t->slot[i].path[0] = 0, t->slot[i].id = t->slot[i].sid = 0, m_strip_new(t->slot[i].strip);
         t->slot[i].src = SRC_SAMPLE;
-        t->slot[i].p[SM_MODE] = type == TY_SAMPLER, t->slot[i].p[SM_DEC] = type == TY_SAMPLER ? 0.6f : 1, t->slot[i].p[SM_REL] = type == TY_SAMPLER ? 0.6f : SM_DEF[SM_REL];
+        t->slot[i].p[SM_MODE] = type == TY_SAMPLER, t->slot[i].p[SM_DEC] = type == TY_SAMPLER ? 0.6f * SM_K_DR : SM_DEF[SM_DEC], t->slot[i].p[SM_REL] = type == TY_SAMPLER ? 0.6f * SM_K_DR : SM_DEF[SM_REL];
     }
     snprintf(t->name, sizeof t->name, "%s", type == TY_SAMPLER ? "KEYS" : FD_TYPE_NAME[type]);
     return 1;

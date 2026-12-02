@@ -4564,3 +4564,52 @@ solid line and the one you are not adjusting as a dashed line in the same style 
 **Not checked**
 
 - On the Move's panel: whether struck and greyed read at that size. By ear, anything.
+
+## 72. Longer envelope times; the Move's pages tidied (1 December 2026)
+
+The owner, with the unit in hand: "Attack should go up to 20seconds, Decay and release up to 60 seconds.
+Adjusting level on the Move does not need to show the bar since the triangular bar communicates everything.
+Disabled cuttoff diagonal line not needed, the dithered rendering is enough to communicate. I'd also nix the
+diagonal lines on the little param sliders. I should be able to on the same page be able to adjust start/end and
+loop start and loop end. On the send page with 8 icons for each parameter there is no need to show the 8 knob
+sliders, nix those then use the additional vertical space to improve those icons."
+
+**What was built**
+
+- **The sampler's attack goes to twenty seconds, its decay and its release to sixty** (they ended at four and
+  at eight). A value kept before this is **moved along its knob to where the same time lies** (the sampler's
+  types say version 4; `m_sampler_old`), so a project, a kit or a preset sounds as it did. The fades' knobs are
+  as they were.
+- **The start, the end and the loop's two ends are on one page of the Move**: PLAY is the mode, backwards,
+  the loop, the start, the end, the loop's start and its end. MAIN keeps the start and the end where they were.
+- **Greyed says disabled; nothing is drawn through it.** The lines through an idle picture, through an idle
+  knob's card and through an idle fader are gone. An idle fader's cap is greyed.
+- **The level under the hand has no bar**: its wedge says how far along it is.
+- **A page with no picture of its own has no faders.** Its pictograms have the room: two rows of four, each
+  taller, **each with its name under it** in the small face; one that does nothing as things stand is greyed.
+  This is the kit pad's own page, every effect's, the drum synth's, and any page whose values belong to no
+  picture. Each pictogram already shows its value, which the fader said again.
+
+**Tradeoffs**
+
+- **The sampler's alone.** The synths' envelopes end where they did (8 s); the owner's words were said of the
+  sampler, and the synths' values are in every recorded scene.
+- **The names under the pictograms were not asked for**: "improve those icons" was taken to mean bigger and
+  told apart. They are eight letters at the most, so PREDELAY fits and RESONANCE does not.
+- With the faders gone from those pages, which knobs are dark is seen by which places have no pictogram.
+- A long time is a small turn at the top of its knob: the last tenth of the release's knob is 23 s to 60 s.
+
+**Checked**
+
+- `make smp-test`, 24 checks: an attack, a decay and a release set half way along the old knobs read back as
+  the same times (63 ms, 200 ms, 200 ms); versions 1 and 2 still read as before, their times moved the same.
+- `make check`: 437, none failing; the recorded sound unchanged (its sampler track's release is the same
+  time, reckoned on the new knob).
+- In the simulator, pictures looked at (`docs/img/m6-sampler-72.png`): MAIN with the idle fader's cap greyed;
+  the idle frequency's card with no line through it; the level's card with no bar; PLAY with the seven
+  faders and the loop's bracket; SHAPE with the filter's picture greyed; the attack at 381 ms on its new
+  knob; the pad's own page and a reverb as large pictograms with their names.
+
+**Not checked**
+
+- On the Move's panel, any of it. By ear, a long attack or release.

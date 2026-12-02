@@ -1139,17 +1139,15 @@ static void sc_sample(gfx *s, int x, int y, int w, int h, const fd_target *g, in
             g_set(s, px, y + i, !g_get(s, px, y + i));
     }
 }
-/* What is drawn in a box, greyed: every other dot taken out, and a line through it from corner to corner. For a
- * picture whose values do nothing as things stand (a filter with no filter chosen) */
-static void dv_grey(gfx *s, int x, int y, int w, int h, int strike)
+/* What is drawn in a box, greyed: every other dot taken out. For a picture, a pictogram or a value that does nothing as
+ * things stand (a filter with no filter chosen). Greyed says it; nothing is drawn through it (docs/M0-AUDIT.md 72) */
+static void dv_grey(gfx *s, int x, int y, int w, int h)
 {
     int i, j;
     for (j = 0; j < h; j++)
         for (i = 0; i < w; i++)
             if ((x + i + y + j) & 1)
                 g_set(s, x + i, y + j, 0);
-    if (strike)
-        g_line(s, x, y + h - 1, x + w - 1, y, 1), g_line(s, x, y + h - 2, x + w - 2, y, 1);
 }
 /* one picture in its box. hand: the pictogram of the value under the hand, or -1 */
 static void sc_block(gfx *s, int b, int x, int y, int w, int h, const fd_target *g, int hand)
@@ -1191,10 +1189,10 @@ static int dv_hero(gfx *s)
     if (n == 2) {
         sc_block(s, bl[0], 2, 9, 60, 31, &base, -1);
         if (!use[bl[0]])
-            dv_grey(s, 2, 9, 60, 31, 1);
+            dv_grey(s, 2, 9, 60, 31);
         sc_block(s, bl[1], 66, 9, 60, 31, &base, -1);
         if (!use[bl[1]])
-            dv_grey(s, 66, 9, 60, 31, 1);
+            dv_grey(s, 66, 9, 60, 31);
         g_vl(s, 64, 10, 29, 1);
     } else if (bl[0] == BL_AENV && level) {             /* an envelope and the level it rises to: a pillar beside it */
         const int lv = (int)lroundf(dv_val(&base, PIC_LEVEL, 0.8f) * 27);
@@ -1204,7 +1202,7 @@ static int dv_hero(gfx *s)
     } else {
         sc_block(s, bl[0], 2, 9, 124, 31, &base, -1);
         if (!use[bl[0]])
-            dv_grey(s, 2, 9, 124, 31, 1);
+            dv_grey(s, 2, 9, 124, 31);
     }
     return 1;
 }
@@ -1265,10 +1263,9 @@ static void dv_strip(gfx *s)
         if (g.p->curve == CV_BI || g.p->unit == U_PAN || (g.p->kind == K_INT && g.p->min < 0 && g.p->max > 0))
             g_hl(s, cx - 3, 52, 7, 1);
         cap = 43 + 14 - (int)lroundf(dv_clamp(par_norm(g.p, c_target_get(&g)), 0, 1) * 14);
-        if (c_idle(&g, 0)) {                            /* a knob that does nothing as things stand: its cap hollow, a dot at each corner */
-            g_fill(s, cx - 4, cap, 9, 5, 0);
-            g_rect(s, cx - 4, cap, 9, 5, 1);
-            g_line(s, cx - 6, 61, cx + 6, 43, 1);       /* struck through, as a device switched off is on the belt */
+        if (c_idle(&g, 0)) {                            /* a knob that does nothing as things stand: its cap greyed */
+            g_fill(s, cx - 4, cap, 9, 5, 1);
+            dv_grey(s, cx - 4, cap, 9, 5);
             continue;
         }
         g_fill(s, cx - 4, cap, 9, 5, 1);
@@ -1277,6 +1274,29 @@ static void dv_strip(gfx *s)
     for (y = 44; y <= 60; y += 3)
         g_set(s, 64, y, 1);
 }
+/* A page with no picture of its own: its eight pictograms, large, two rows of four as the knobs lie, each with its name
+ * under it. Each shows its value, so there are no faders under them; one that does nothing as things stand is greyed */
+static void dv_icons(gfx *s)
+{
+    const float ph = anim_ph();
+    int i;
+    for (i = 0; i < 8; i++) {
+        const int x = (i % 4) * 32 + 1, y = 10 + (i / 4) * 27;
+        fd_target g;
+        float raw, v;
+        if (!c_target(i, &g))
+            continue;
+        char lab[9];
+        raw = c_target_get(&g), v = par_norm(g.p, raw);
+        env_said(&g);
+        fd_icon(s, g.p->picto, x, y, 30, 19, picto_live(&g, i, v), raw, ph, g.track);
+        fd_icon_env(-1, 0);
+        snprintf(lab, sizeof lab, "%.8s", g.p->label);  /* and its name under it, in the small face */
+        g_tiny(s, x + (30 - g_tinyw(lab, 1)) / 2, y + 21, lab, 1, 1);
+        if (c_idle(&g, 0))
+            dv_grey(s, x, y, 30, 26);
+    }
+}
 static void steps_row(gfx *s, int y);
 /* The page whole. steps: the sequencer's page has the steps along the bottom where another device has its knobs */
 static void dv_page(gfx *s, int t, const fd_dev *d, int steps)
@@ -1284,10 +1304,13 @@ static void dv_page(gfx *s, int t, const fd_dev *d, int steps)
     const fd_page *pg = c_page(0);
     const int idx = pg ? (int)(pg - d->page) : 0;
     dv_header(s, d, !C.indev[t] && !C.trig_view ? 0 : pg && idx >= 0 && idx < d->npage ? page_title(t, d, idx) : "", idx);
-    if (steps || !dv_hero(s))
+    if (steps) {
         icons8(s, 9, 14);
-    if (steps) steps_row(s, 53);
-    else dv_strip(s);
+        steps_row(s, 53);
+    } else if (dv_hero(s))
+        dv_strip(s);
+    else
+        dv_icons(s);
 }
 /* a value in the small face at twice its size, ending at `right` if right > 0, else beginning at x: whole if it fits
  * `room` dots, else its number large with its unit under it, else small */
@@ -1384,15 +1407,19 @@ static int dv_focus(gfx *s)
             for (x = 0; x < 31; x++)
                 if (g_get(&tmp, x, y))
                     g_fill(s, 2 + 2 * x, 16 + 2 * y, 2, 2, 1);
-        dv_value(s, 68, 0, 17, 58, num, unit);
-        dv_bar(s, 68, 37, 58, 9, g.p, v, raw);
+        if (g.p->picto == PIC_LEVEL)                    /* the level's wedge says how far along it is: no bar as well */
+            dv_value(s, 68, 0, 25, 58, num, unit);
+        else {
+            dv_value(s, 68, 0, 17, 58, num, unit);
+            dv_bar(s, 68, 37, 58, 9, g.p, v, raw);
+        }
     } else {
         dv_arc(s, 24, 32, 16, v, g.p->curve == CV_BI || g.p->unit == U_PAN);
         dv_value(s, 48, 0, 17, 78, num, unit);
         dv_bar(s, 48, 37, 76, 9, g.p, v, raw);
     }
-    if (idle)                                           /* .. and all it shows greyed, its picture struck through */
-        dv_grey(s, 0, 11, GW, 42, 0), g_line(s, 2, 50, 74, 12, 1), g_line(s, 2, 49, 73, 12, 1);
+    if (idle)                                           /* .. and all it shows greyed */
+        dv_grey(s, 0, 11, GW, 42);
     for (i = 0; i < 8; i++) {
         const int dx = 12 + i * 13 + (i >= 4 ? 4 : 0);
         if (i == (C.pop_enc & 7)) g_fill(s, dx, 57, 8, 4, 1);

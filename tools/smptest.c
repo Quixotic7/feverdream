@@ -82,6 +82,8 @@ static void play(double held, double all)
     d_note_off(0, 36);
     rec(all - held);
 }
+#define KATT ((float)(log(4000.0) / log(20000.0)))     /* a time on the attack's old knob (to 4 s), along its new one (to 20 s) */
+#define KDR ((float)(log(1600.0) / log(12000.0)))      /* .. and on the decay's and the release's (to 8 s; to 60 s now) */
 static float hz(float f) { return (float)(log(f / 60.0) / log(20000.0 / 60.0)); }       /* a frequency as the filter's knob has it */
 
 static float TONE[NS], RISE[NS], LOW[NS], HIGH[NS], MID[NS];
@@ -236,11 +238,12 @@ int main(void)
         int left = -1, okp;
         fresh(TONE, "TONE");
         V()[SM_START] = 0.2f, V()[1] = 0.5f, V()[SM_CUT] = 0.5f, V()[SM_MODE] = 1, V()[SM_DEC] = 0.4f, V()[SM_SUS] = 0.3f, V()[SM_REL] = 0.9f, V()[SM_LOOP] = 1;
+        P.t[0].slot[1].p[SM_DEC] = 1;                   /* (an untouched pad's decay stood at the top of its knob then: none) */
         text = st_kit_text(&P, 0, "OLD", &n);
         okp = text && st_kit_parse(text, n, &q, &left);
         snprintf(d, sizeof d, "as written now: end %.3f, sustain %.3f, loop %g", (double)q.t[0].slot[0].p[SM_END], (double)q.t[0].slot[0].p[SM_SUS], (double)q.t[0].slot[0].p[SM_LOOP]);
         ok("a kit written now is read back value for value", okp && q.t[0].slot[0].p[SM_END] == 0.5f && q.t[0].slot[0].p[SM_SUS] == 0.3f && q.t[0].slot[0].p[SM_LOOP] == 1, d);
-        for (at = text; text && (at = strstr(at, "\"type\":21,\"ver\":3")); at++)        /* the same text, as the first version of the sampler wrote it */
+        for (at = text; text && (at = strstr(at, "\"type\":21,\"ver\":4")); at++)        /* the same text, as the first version of the sampler wrote it */
             at[16] = '1';
         okp = text && st_kit_parse(text, n, &q, &left);
         {
@@ -248,7 +251,7 @@ int main(void)
             snprintf(d, sizeof d, "a start of 0.2 and a length of 0.5: end %.3f; a frequency turned down: filter %g; its second mode with a decay of 0.4: sustain %g, release %.3f; loop %g. An untouched pad: end %g, filter %g",
                      (double)o[SM_END], (double)o[SM_FILT], (double)o[SM_SUS], (double)o[SM_REL], (double)o[SM_LOOP], (double)u[SM_END], (double)u[SM_FILT]);
             ok("a sampler written before this is read so that it sounds as it did: its length an end, its filter on if it was turned down, its second mode a held note",
-               okp && fabsf(o[SM_END] - 0.6f) < 1e-5f && o[SM_FILT] == 1 && o[SM_RES] == 0 && o[SM_SUS] == 1 && fabsf(o[SM_REL] - 0.4f) < 1e-6f && o[SM_LOOP] == 0 && o[SM_LEND] == 1
+               okp && fabsf(o[SM_END] - 0.6f) < 1e-5f && o[SM_FILT] == 1 && o[SM_RES] == 0 && o[SM_SUS] == 1 && fabsf(o[SM_REL] - 0.4f * KDR) < 1e-5f && o[SM_LOOP] == 0 && o[SM_LEND] == 1
                && u[SM_END] == 1 && u[SM_FILT] == 0, d);
         }
         free(text);
@@ -263,9 +266,9 @@ int main(void)
         long k, same = 1;
         fresh(TONE, "TONE");
         V()[SM_ATT] = 0.3f, V()[SM_DEC] = 0.4f;         /* pad 1: a rise and a fall, played out */
-        P.t[0].slot[1].p[SM_ATT] = 0.3f;                /* pad 2: a rise only */
+        P.t[0].slot[1].p[SM_ATT] = 0.3f, P.t[0].slot[1].p[SM_DEC] = 1;      /* pad 2: a rise only (its decay at the top of its knob, as it stood then: none) */
         text = st_kit_text(&P, 0, "OLD", &n);
-        for (at = text; text && (at = strstr(at, "\"type\":21,\"ver\":3")); at++)
+        for (at = text; text && (at = strstr(at, "\"type\":21,\"ver\":4")); at++)
             at[16] = '2';
         okp = text && st_kit_parse(text, n, &q, &left);
         {
@@ -273,7 +276,8 @@ int main(void)
             snprintf(d, sizeof d, "with a decay: mode %g, sustain %g, decay %.2f, release %.2f, attack %.2f; with none: mode %g, fade in %.2f", (double)o[SM_MODE], (double)o[SM_SUS], (double)o[SM_DEC],
                      (double)o[SM_REL], (double)o[SM_ATT], (double)u[SM_MODE], (double)u[SM_FIN]);
             ok("a sound that played out with a decay is read as CLASSIC with no sustain and that release; one with only an attack keeps it as its fade in",
-               okp && o[SM_MODE] == 1 && o[SM_SUS] == 0 && o[SM_DEC] == 0.4f && o[SM_REL] == 0.4f && o[SM_ATT] == 0.3f && u[SM_MODE] == 0 && u[SM_FIN] == 0.3f, d);
+               okp && o[SM_MODE] == 1 && o[SM_SUS] == 0 && fabsf(o[SM_DEC] - 0.4f * KDR) < 1e-5f && fabsf(o[SM_REL] - 0.4f * KDR) < 1e-5f && fabsf(o[SM_ATT] - 0.3f * KATT) < 1e-5f && u[SM_MODE] == 0
+               && u[SM_FIN] == 0.3f, d);
             memcpy(V(), o, sizeof(float) * SM_NP);
             V()[SM_ATT] = 0;                            /* (with a slow attack a note let go while it still rises now begins to fall from there: see section 70) */
         }
@@ -284,6 +288,29 @@ int main(void)
             same &= one[k] == two[k];
         snprintf(d, sizeof d, "let go after 10 ms and held 850 ms: %s; %.4f at its loudest, %.5f after 0.6 s", same ? "the same frames" : "DIFFERENT", (double)peak(0, 0.3), (double)peak(0.6, 0.8));
         ok("and falls away at the one rate whether the note is held or let go, as it did", same && peak(0, 0.3) > 0.01f, d);
+        free(text);
+    }
+    /* the envelope's times as version 3 had them, on knobs that ended sooner: the same times now */
+    {
+        static fd_project q;
+        char *text, *at;
+        size_t n = 0;
+        int left = -1, okp;
+        fresh(TONE, "TONE");
+        V()[SM_MODE] = 1, V()[SM_ATT] = 0.5f, V()[SM_DEC] = 0.5f, V()[SM_REL] = 0.5f, V()[SM_FIN] = 0.5f;
+        text = st_kit_text(&P, 0, "V3", &n);
+        for (at = text; text && (at = strstr(at, "\"type\":21,\"ver\":4")); at++)
+            at[16] = '3';
+        okp = text && st_kit_parse(text, n, &q, &left);
+        {
+            const float *o = q.t[0].slot[0].p;
+            const double att = pow(20000.0, o[SM_ATT]), dec = 5 * pow(12000.0, o[SM_DEC]), rel = 5 * pow(12000.0, o[SM_REL]);
+            snprintf(d, sizeof d, "half way along the old knobs was an attack of 63 ms and a decay and release of 200 ms; read now: %.1f ms, %.1f ms, %.1f ms; the fade in, whose knob did not change, %.2f", att, dec, rel,
+                     (double)o[SM_FIN]);
+            ok("an attack, a decay and a release set before their knobs went to 20 and 60 seconds are the same times now", okp && fabs(att - 63.25) < 0.2 && fabs(dec - 200.0) < 0.5 && fabs(rel - 200.0) < 0.5 && o[SM_FIN] == 0.5f, d);
+        }
+        V()[SM_ATT] = 1, V()[SM_DEC] = 1, V()[SM_REL] = 1;
+        snprintf(d, sizeof d, "%s", "");
         free(text);
     }
     /* a pad's send into the track's effects */

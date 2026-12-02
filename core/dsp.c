@@ -512,7 +512,7 @@ static void smp_on(int t, int pitch, int vel, const fd_clip *c, int step)
              * (tr->type == TY_KIT ? 1.0 : pow(2.0, (double)(pitch - 60) / 12.0));
     v->mode = p[SM_MODE] > 0.5f;
     if (v->mode)                                        /* CLASSIC: the envelope's attack. 1-SHOT: its fade in, the same rise, and its fade out */
-        v->ca = p[SM_ATT] < 0.001f ? 1.0f : env_coef(expmap(1, 4000, p[SM_ATT]));
+        v->ca = p[SM_ATT] < 0.001f ? 1.0f : env_coef(expmap(1, 20000, p[SM_ATT]));
     else {
         v->ca = p[SM_FIN] < 0.001f ? 1.0f : env_coef(expmap(1, 4000, p[SM_FIN]));
         v->fo = p[SM_FOUT] < 0.001f ? 0 : expmap(1, 4000, p[SM_FOUT]) * 0.001f * FD_SR;
@@ -522,7 +522,7 @@ static void smp_on(int t, int pitch, int vel, const fd_clip *c, int step)
                 v->fo = all - in > 0 ? all - in : 0;
         }
     }
-    v->sus = p[SM_SUS], v->cs = env_coef(expmap(5, 8000, p[SM_DEC])), v->cr = env_coef(expmap(5, 8000, p[SM_REL]));
+    v->sus = p[SM_SUS], v->cs = env_coef(expmap(5, 60000, p[SM_DEC])), v->cr = env_coef(expmap(5, 60000, p[SM_REL]));
     {                                                   /* the loop, in CLASSIC only: a sound that plays out has no use for one */
         const int span = v->end - v->start, ls = v->start + (int)(p[SM_LSTART] * (float)span), le = v->start + (int)(p[SM_LEND] * (float)span);
         if (v->mode && p[SM_LOOP] > 0.5f && le - ls >= 16) {
