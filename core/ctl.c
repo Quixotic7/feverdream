@@ -359,6 +359,7 @@ static int cmdq(int op, int t, int c, int dv, int a, int b, int d, float v, cons
 static void refused(void)
 {
     if (!strncmp(R.err, "More than", 9)) toast("TOO MUCH", "TAKE ONE OUT");
+    else if (!strncmp(R.err, "A macro", 7)) toast("HELD BY", "A MACRO");     /* one of the kit's macros holds the value (docs/M0-AUDIT.md 80) */
     else toast("NOT DONE", "");
     say("%s", R.err);
 }
@@ -2278,7 +2279,10 @@ static void enc_turn(int i, int d)
         keep_once(g.trig ? "STEP VALUE" : "LOCK");
         for (k = 0; k < nh; k++) {
             if (g.trig) trig_set(hs[k], g.p->id, (int)lroundf(nv));
-            else if (!param(g.track, g.dv, g.p->id, nv, hs[k])) msg("NO ROOM", "FOR LOCKS");
+            else if (!param(g.track, g.dv, g.p->id, nv, hs[k])) {
+                if (!strncmp(R.err, "A macro", 7)) refused();
+                else msg("NO ROOM", "FOR LOCKS");
+            }
         }
     } else if (g.dv == DV_ROUTE) {
         /* A route. The knob steps over what the engine would refuse (the track itself, a loop, the wrong kind) to the

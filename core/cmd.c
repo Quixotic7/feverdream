@@ -153,6 +153,14 @@ static void halt(void)
 }
 
 static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r);
+/* a macro lets a value go (docs/M0-AUDIT.md 80): it is back at its MIN, and the hand's to turn again */
+static void m_mac_let(fd_track *tr, int at)
+{
+    const fd_map *m = &tr->map[at];
+    fd_inst in;
+    if (r_find(&P, (int)(tr - P.t), m->inst, &in) && in.p && m->param < in.np)
+        in.p[m->param] = m->a;
+}
 static fd_prep *g_prep;                                 /* what was made ready for the command being applied */
 
 /* A recording waits to be put away: the host gives the settle (AUDIO_REC, a 3) from a thread that may take the time */
@@ -564,6 +572,17 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         memcpy(tr->ins, kit->ins, sizeof tr->ins), memcpy(tr->insp, kit->insp, sizeof tr->insp);
         memset(tr->id_ins, 0, sizeof tr->id_ins);       /* the kit's effects are new devices here */
         tr->off = (uint8_t)((tr->off & (OFF_SEQ | OFF_SOUND)) | (kit->off & ~(OFF_SEQ | OFF_SOUND)));
+        m_ids_fix(&P);                                  /* (its devices have their ids from here on) */
+        tr->nmac = kit->nmac, memcpy(tr->mac, kit->mac, sizeof tr->mac), memcpy(tr->macname, kit->macname, sizeof tr->macname);
+        tr->nmap = 0;                                   /* the kit's macros and mappings, in place of the track's: each finds the device where the kit said it sits (docs/M0-AUDIT.md 80) */
+        for (i = 0; i < kit->nmap; i++) {
+            const fd_map *m = &kit->map[i];
+            const int what = (int)(m->inst >> 8) & 3, at = (int)(m->inst & 255u);
+            const uint32_t id = !(m->inst & FD_MAP_PLACE) ? 0 : what == 2 ? (at < FD_NINS ? tr->id_ins[at] : 0) : at >= FD_NPAD ? 0 : what ? tr->slot[at].sid : tr->slot[at].id;
+            if (id && tr->nmap < FD_NMAP)
+                tr->map[tr->nmap] = *m, tr->map[tr->nmap++].inst = id;
+        }
+        m_mac_apply(&P, t, -1);
         x_insert_reset(t);
         u_clear();                                      /* the journal's steps are of the devices the track had */
         memset(g_markh[t], 0, sizeof g_markh[t]);
@@ -666,6 +685,105 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         touch_track(t);
         break;
     }
+    case FC_EXPR:
+        if (k->a <= XS_VEL || k->a >= XS_N)
+            return refuse(r, "No such source");
+        if (!(k->v == k->v))
+            return refuse(r, "That is not a number");
+        md_expr_set(t, k->a, k->v);
+        break;
+    case FC_MAP: {
+        fd_track *tr = &P.t[t];
+        const int layer = k->b & 15, src = (k->b >> 4) & 63, what = k->b >> 10;
+        const uint32_t inst = k->d > 0 ? (uint32_t)k->d : 0;
+        const float v = k->v;
+        int at = m_map_find(tr, inst, k->a, layer);
+        fd_inst in;
+        if (what < 0 || what > 5 || k->b < 0)
+            return refuse(r, "No such change to a mapping");
+        if (!(v == v))
+            return refuse(r, "That is not a number");
+        if (what == 5) {                                /* a random source's reach, in every mapping of it on that device */
+            if (layer != ML_RND || src >= FD_NRND)
+                return refuse(r, "Only a random source reaches one way or both");
+            for (i = 0; i < tr->nmap; i++)
+                if (tr->map[i].inst == inst && tr->map[i].layer == ML_RND && tr->map[i].src == src)
+                    tr->map[i].flags = (uint8_t)(v > 0.5f ? tr->map[i].flags | MF_BI : tr->map[i].flags & ~MF_BI);
+            touch_track(t);
+            break;
+        }
+        if (what == 0 && !(v > -0.01f && v < 0.01f)) {  /* how far: made if it was not there */
+            const char *why = m_map_why(&P, t, inst, k->a, layer, src);
+            const float a = v < -1 ? -1 : v > 1 ? 1 : v;
+            if (why)
+                return refuse(r, why);
+            if (layer == ML_MAC && at >= 0 && !(tr->map[at].flags & MF_OFF))
+                m_mac_let(tr, at);                      /* (it may be going to another macro: it starts again from its MIN) */
+            if ((at = m_map_put(&P, t, inst, k->a, layer, src)) < 0)
+                return refuse(r, "This track has no room for another mapping");
+            if (layer != ML_MAC)
+                tr->map[at].a = a;
+            else if (r_find(&P, t, inst, &in)) {        /* a macro: from where the value stands to that much further */
+                const float lo = tr->map[at].flags & MF_OFF || tr->map[at].b == tr->map[at].a ? in.p[k->a] : tr->map[at].a, hi = lo + a;
+                tr->map[at].a = lo, tr->map[at].b = hi < 0 ? 0 : hi > 1 ? 1 : hi;
+            }
+            tr->map[at].flags &= (uint8_t)~MF_OFF;
+        } else {
+            if (at < 0) {
+                if (what == 0 || what == 4)             /* nothing there to take away: done */
+                    break;
+                return refuse(r, "No such mapping");
+            }
+            if (what == 0 || what == 4) {
+                if (layer == ML_MAC && !(tr->map[at].flags & MF_OFF))
+                    m_mac_let(tr, at);
+                m_map_del(tr, at);
+            } else if (what == 3) {
+                if (layer == ML_MAC && v <= 0.5f && !(tr->map[at].flags & MF_OFF))
+                    m_mac_let(tr, at);
+                tr->map[at].flags = (uint8_t)(v > 0.5f ? tr->map[at].flags & ~MF_OFF : tr->map[at].flags | MF_OFF);
+            } else if (layer != ML_MAC)
+                return refuse(r, "Only a macro's mapping has a MIN and a MAX");
+            else if (what == 1)
+                tr->map[at].a = v < 0 ? 0 : v > 1 ? 1 : v;
+            else
+                tr->map[at].b = v < 0 ? 0 : v > 1 ? 1 : v;
+        }
+        if (layer == ML_MAC)
+            m_mac_apply(&P, t, -1);
+        touch_track(t);
+        break;
+    }
+    case FC_MACRO: {
+        fd_track *tr = &P.t[t];
+        if (tr->type != TY_KIT)
+            return refuse(r, "Only a kit has macros");
+        if (k->a < 0 || k->a >= FD_NMAC)
+            return refuse(r, "No such macro");
+        if (k->b == 0) {
+            if (!(k->v == k->v))
+                return refuse(r, "That is not a number");
+            if (k->a >= tr->nmac)
+                return refuse(r, "No such macro");
+            tr->mac[k->a] = k->v < 0 ? 0 : k->v > 1 ? 1 : k->v;
+            m_mac_apply(&P, t, k->a);
+        } else if (k->b == 1) {
+            if (k->d < 2 || k->d > FD_NMAC || (k->d & 1))
+                return refuse(r, "A kit has an even number of macros, from 2 to 16");
+            for (i = tr->nmap - 1; i >= 0; i--)         /* one no longer shown lets go of what it held */
+                if (tr->map[i].layer == ML_MAC && tr->map[i].src >= k->d) {
+                    if (!(tr->map[i].flags & MF_OFF))
+                        m_mac_let(tr, i);
+                    m_map_del(tr, i);
+                }
+            tr->nmac = (uint8_t)k->d;
+        } else if (k->b == 2)
+            name_from(tr->macname[k->a], sizeof tr->macname[0], blob, nblob);
+        else
+            return refuse(r, "No such change to a macro");
+        touch_track(t);
+        break;
+    }
     case FC_PAD_CLEAR:
     case FC_PAD_SWAP:
     case FC_PAD_COPY: {
@@ -699,6 +817,8 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
             d_sample_copy(t, a, b, g_prep ? g_prep->pcm : 0, g_prep ? g_prep->frames : 0);
             if (g_prep)
                 g_prep->pcm = 0;                        /* (the sampler's now, or let go there) */
+            m_ids_fix(&P);                              /* .. now, so that the copy follows what the first follows */
+            m_map_copy(&P, t, tr->slot[a].id, tr->slot[b].id), m_map_copy(&P, t, tr->slot[a].sid, tr->slot[b].sid);
         }
         touch_track(t);
         break;
@@ -723,6 +843,12 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         uint32_t inst = k->d > 0 ? (uint32_t)k->d : 0;
         int dv = k->dv, pad = k->pad, ok = 1;
         float v = k->v;
+        {                                               /* a value one of the kit's macros holds is the macro's to turn (docs/M0-AUDIT.md 80) */
+            const uint32_t hid = inst ? inst : dv == DV_SOUND ? m_src_inst(tr, pad >= 0 ? pad & (FD_NPAD - 1) : tr->pad_sel)
+                : DV_INS_SLOT(dv) >= 0 ? tr->id_ins[DV_INS_SLOT(dv)] : dv == DV_MIX ? tr->id_mix : 0;
+            if (hid && m_map_held(tr, hid, k->a))
+                return refuse(r, "A macro holds that value: turn the macro");
+        }
         if (inst) {                                     /* the device named by its id: found wherever it now sits */
             fd_inst in;
             if (!r_find(&P, t, inst, &in) && !r_find(&P, -1, inst, &in))

@@ -4997,3 +4997,116 @@ nice in that it shows the filter settings, has a LFO you can turn on, and a pitc
 - What the engine's load is with many notes each stretching: not measured.
 - A sampler track that is not a kit, in the page and on the Move, beyond the tests' own.
 - On the Move itself: not installed.
+
+## 80. Values that follow a source: random, expression, a kit's macros (1 December 2026)
+
+Told, over a day of mockups (the artifact "Feverdream Knob Mockups", nine versions): a strip at a device's
+right that randomizes its knobs, "a convenient optional feature that comes with a device", which can also
+"subtly randomize a pads timing so it gets played a bit off grid" and "modulate a pads velocity"; "a vertical
+bar on right side of the device with buttons that work as tabs to open the randomizer, expression mapping and
+such"; "an expression mapper that works similar to the randomizer for mappings but allows you to map velocity,
+pitchbend, modwheel, aftertouch"; "a macro rack for the kit up to 16 macros that you can macro map to anything
+inside the kit, including FX sends", with the macros "on left side similar to how it's done in Ableton Live";
+while mapping, "a list of them should take over the left side browser so you can edit ranges"; "+ button
+always adds two macros"; and, asked whether a mapped knob stays turnable or is taken over as in Live: "Take it
+over". Asked whether to build what the mockup shows: "Yes, build it".
+
+**What was built**
+
+- **Mappings in the project** (`fd_map` in `core/core.h`, the functions `m_map_*` in `core/model.c`). A track
+  keeps up to 64. Each names a device by its instance id, as a lock does, a value of it, a layer, a source and
+  two numbers. Three layers:
+
+  | Layer | Sources | What the numbers are | What it does to the value |
+  |---|---|---|---|
+  | Random | four a device, each given a new number by every note | how far, -1 to 1; one way (UNI) or both (BI) | adds to where the knob stands, for that note |
+  | Expression | how hard the note was struck, the pitch wheel, the mod wheel, pressure | how far, -1 to 1; the pitch wheel reaches both ways | adds to where the knob stands |
+  | Macro | a kit's macros, 2 to 16 | a MIN and a MAX | writes the value: it stands between MIN and MAX as the macro is turned |
+
+  A value follows one source a layer. Only a value that turns smoothly can be mapped. Random and expression
+  reach the instrument's own values (a synth, a sampler, a kit's pad); a macro reaches anything inside the kit
+  with values: a pad, its routing and sends, an effect, the mix. The random layer has two values of its own
+  that are not a device's: how hard the note is struck (from nothing to twice as hard) and how late it sounds
+  (up to 40 ms).
+- **Three commands** (`core/cmd.def`): `MAP` (make, change how far, MIN, MAX, on and off, take away, a random
+  source one way or both), `MACRO` (turn one, how many there are, a name) and `EXPR` (the wheels and pressure
+  moved from a page). `MIDI_IN` now also takes the pitch wheel, controller 1 and both kinds of pressure.
+- **A macro holds what it is mapped to**, as Live's does. `m_mac_apply` writes the value, so voices, the file,
+  the page and the Move all see a knob that has been turned. `PARAM_SET` on a held value is refused ("A macro
+  holds that value: turn the macro"), for a lock too. Switched off or taken away, the mapping lets go and the
+  value is back at its MIN, which is where it stood when it was mapped.
+- **What a note does with them** (`core/mod.c`, new; called from `core/dsp.c`, `core/synths.c` and
+  `core/seq.c`). As a note starts the device's four sources are rolled, the velocity mapping is applied, and
+  the offsets go in beside the step's locks. The sampler's voice also follows the wheels and pressure while it
+  sounds. A note the sequencer plays is pushed late by the timing mapping before it is queued.
+- **Kept**: in the project (`"maps"`, and for a kit `"nmac"`, `"mac"`, `"macn"`), in the deltas a page gets,
+  and in a kit, where a mapping names its device by its place (pad, routing or effect, and which) so it lands
+  on the new rack's own devices. Copying a pad copies its mappings. The page's own kit text
+  (`kitOf` in `web/js/library.js`) carries them the same way.
+- **The page** (`web/js/main.js`, the part headed "values that follow a source"):
+  - An instrument has a bar of two icon tabs glued to its right edge, a die and a press. One strip is open at
+    a time beyond it. Put away, a tab that has something working shows a white dot.
+  - RANDOM: four sources, each with MAP, UNI or BI, and a bar showing the number its newest note gave it;
+    beside them EACH NOTE, with VELOCITY and TIMING as lines to drag on.
+  - EXPRESSION: the four sources, each with MAP, what it reads now, and a bar. The wheels and pressure can be
+    dragged there by hand; the pitch wheel springs back.
+  - A kit has a bar at its far left with the macros' tab and, under it, + and -, which change the count by two.
+    Open, the macros stand between the bar and the pads in two rows that fill the kit's height: a name to
+    click for mapping (right-click to rename), a knob, a value.
+  - Mapping is the same for all three: press MAP or a macro's name, drag a knob for how far, click the knob to
+    switch that off and on, Escape or DONE to end. While it lasts, the browser's place holds the list of that
+    layer's mappings on the track: on and off, the source, where, the value, MIN and MAX to drag, X.
+  - A mapped knob shows its reach as a band outside it in the source's colour, with a white mark where the
+    value stands now. A knob a macro holds is the macro's green with the macro's number, whether the macros
+    are open or not, and cannot be turned.
+  - Where a device, its bar and a strip meet they share one straight line, with no rounded corner.
+  - Every control has its words in the Info box and says what it did in the status line.
+- **The Move**: no surface for any of it yet. A knob a macro holds is refused there with a toast HELD BY A MACRO
+  and the engine's words spoken. What was mapped in the page is heard on the Move.
+
+**Choices of mine, not asked for**
+
+- Only macros take a knob over. Random and expression add to where the knob stands. "Take it over" answered a
+  question about macros.
+- A new macro mapping starts with MIN where the knob stands and the drag sets MAX. Live maps the whole range.
+- A value let go by its macro returns to its MIN.
+- On a synth and on a drum synth, random and expression are read as the note starts; only the sampler follows
+  a wheel while a note sounds.
+- Timing throws late only, and only notes a clip plays. A pad struck by hand sounds at once, and a throw the
+  early way lands on time.
+- Velocity reaches from nothing to twice as hard, timing 40 ms.
+- A kit carries its macros and mappings. A device's preset does not carry its random and expression mappings.
+- A mapping whose device is gone is kept and does nothing; such ones are cleared when the table is full.
+- The side bar's open tab is one choice for the whole page, not one a track.
+- The list is 282 dots wide. Where the browser is narrower the page's right part moves over as mapping begins.
+- UNI or BI is a random source's, kept in each of its mappings. The page remembers it for a source that has
+  nothing mapped yet; that memory is lost when the page is loaded again.
+- The telemetry's live block grew from 12 numbers to 20 with no new message number: a page and an engine of
+  different versions would misread each other. They are always served together.
+
+**Checked**
+
+- `make smp-test`: six checks more. Velocity moves the level; the pitch wheel moves the pitch under a sounding
+  note; a random source gives different values to different notes; random velocity and timing; a macro takes
+  a value over, through a project saved and read, a kit saved and loaded; what may be mapped, and a copied pad.
+- `make cmd-test`: the three commands are in the session it replays.
+- `make web-test`: three checks more, through the page's own calls: a macro holds a value and a turn by hand
+  is refused; the kit the page makes carries macros and mappings onto another track's own devices; macros
+  taken away let go.
+- `make check`: all passed, 466 checks.
+- In the page, silent, in a tab of its own: the macros' bar and strip at 8, 12 and 16; a macro mapped to a
+  pad's level, its delay send and the mix's pan, then turned, and all three moved; a held knob clicked, and
+  the words that say whose it is; a macro renamed; the list's MAX and MIN dragged and a row switched off; the
+  randomizer opened, two sources mapped to a knob, velocity and timing, one set to BI, and the sources seen
+  to change while a clip played; the expression strip, the mod wheel mapped and moved by hand; a synth track
+  with its bar and strip.
+
+**Not checked**
+
+- By ear: none of it was listened to.
+- With a MIDI keyboard: the wheels and pressure coming in were not tried, in the page or on the Move.
+- Undo and redo of a mapping, in the page.
+- The list with more rows than fit, and the list's drags for a random or an expression mapping.
+- The macro's number beside a held knob was moved three dots after the last look, and not looked at again.
+- A phone-sized page.
+- On the Move itself: not installed.

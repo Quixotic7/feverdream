@@ -73,6 +73,12 @@ static void session(void)
     C(FC_PAD_COPY, 0, -1, 21, 9, 0, 0);
     C(FC_PAD_MUTE, 0, -1, 3, 1, 0, 0);                  /* a pad muted and another soloed (docs/M0-AUDIT.md 77) */
     C(FC_PAD_SOLO, 0, -1, 4, 1, 0, 0);
+    C(FC_MAP, 0, -1, SM_LEVEL, ML_MAC + 16 * 1, (int)P.t[0].slot[3].id, 0.4f);        /* values that follow a source (docs/M0-AUDIT.md 80): the kit's second macro holds pad 4's level, */
+    C(FC_MACRO, 0, -1, 1, 0, 0, 0.5f);                  /* .. and is turned half way; */
+    C(FC_MACRO, 0, -1, 1, 2, 0, 0);                     /* .. (its name taken away, which it had none) */
+    C(FC_MAP, 0, -1, SM_TUNE, ML_RND, (int)P.t[0].slot[3].id, 0.1f);       /* its tune follows the pad's first random source, */
+    C(FC_MAP, 0, -1, SM_CUT, ML_EXP + 16 * XS_WHEEL, (int)P.t[0].slot[3].id, -0.3f);       /* its filter the mod wheel, */
+    C(FC_EXPR, 0, -1, XS_WHEEL, 0, 0, 0.3f);            /* .. which is moved */
     C(FC_PAD_CLEAR, 0, -1, 4, 0, 0, 0);
     C(FC_TRACK_CHOOSE, -1, -1, 3, 0, 0, 0);             /* what is chosen: a track, and a device of a track (docs/M0-AUDIT.md 49) */
     C(FC_DEVICE_CHOOSE, 3, -1, 6, 0, 0, 0);

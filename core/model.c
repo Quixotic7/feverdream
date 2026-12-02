@@ -360,6 +360,7 @@ void m_track_init(fd_track *t, int idx, int type)
         if (type == TY_SAMPLER)
             t->slot[i].p[SM_MODE] = 1, t->slot[i].p[SM_DEC] = 0.6f * SM_K_DR, t->slot[i].p[SM_REL] = 0.6f * SM_K_DR;
     }
+    t->nmac = 8;                                        /* a kit's macros, as many as a rack shows at first */
     m_trig_default(&t->deftrig);
     t->deflen = FD_SUB;
     for (i = 0; i < FD_NC; i++)
@@ -421,6 +422,135 @@ void m_ids_fix(fd_project *p)
     }
     for (i = 0; i < 4; i++)
         if (i != 2 && !p->id_fx[i]) p->id_fx[i] = new_id(p);       /* return A, return B, the master */
+}
+
+/* ------------------------------------------------------------------ mappings (core.h, docs/M0-AUDIT.md 80) */
+const char *const FD_XS_NAME[XS_N] = { "VELOCITY", "PITCH BEND", "MOD WHEEL", "AFTERTOUCH" };
+
+int m_map_find(const fd_track *t, uint32_t inst, int param, int layer)
+{
+    int i;
+    for (i = 0; i < t->nmap; i++)
+        if (t->map[i].inst == inst && t->map[i].param == param && t->map[i].layer == layer)
+            return i;
+    return -1;
+}
+
+const char *m_map_why(fd_project *p, int t, uint32_t inst, int param, int layer, int src)
+{
+    const fd_track *k = &p->t[t];
+    const fd_param *q;
+    fd_inst in;
+    if (layer < 0 || layer >= ML_N)
+        return "No such kind of mapping";
+    if (src < 0 || src >= (layer == ML_RND ? FD_NRND : layer == ML_EXP ? XS_N : k->nmac))
+        return "No such source";
+    if (!r_find(p, t, inst, &in))
+        return "That device is no longer there";
+    if (layer == ML_MAC) {                              /* a macro: anything inside the kit */
+        if (k->type != TY_KIT)
+            return "Only a kit has macros";
+        if (!in.p || in.role == RL_SEQ)
+            return "A macro reaches a pad, its routing, an effect or the mix";
+    } else if (in.role != RL_PAD && !(in.role == RL_SRC && in.p && k->type != TY_AUDIO))
+        return "Only an instrument has those";
+    if (layer == ML_RND && (param == MP_VEL || param == MP_TIME))
+        return 0;                                       /* a note's own: how hard, how late */
+    q = dev_param(in.ty->dev, param);
+    if (!q || q->id >= in.np)
+        return "No such value on that device";
+    if (q->kind != K_CONT)
+        return "Only a value that turns smoothly can be mapped";
+    return 0;
+}
+
+void m_map_del(fd_track *t, int i)
+{
+    if (i < 0 || i >= t->nmap)
+        return;
+    memmove(&t->map[i], &t->map[i + 1], sizeof t->map[0] * (size_t)(t->nmap - 1 - i));
+    t->nmap--;
+}
+
+void m_map_prune(fd_project *p, int t)
+{
+    fd_track *k = &p->t[t];
+    fd_inst list[FD_NINST];
+    const int n = r_list(p, t, list, FD_NINST);
+    int i, j;
+    for (i = k->nmap - 1; i >= 0; i--) {
+        for (j = 0; j < n && list[j].id != k->map[i].inst; j++)
+            ;
+        if (j == n || (k->map[i].layer == ML_MAC && k->map[i].src >= k->nmac))
+            m_map_del(k, i);
+    }
+}
+
+int m_map_put(fd_project *p, int t, uint32_t inst, int param, int layer, int src)
+{
+    fd_track *k = &p->t[t];
+    int i = m_map_find(k, inst, param, layer);
+    fd_map *m;
+    if (i < 0) {
+        if (k->nmap >= FD_NMAP)
+            m_map_prune(p, t);
+        if (k->nmap >= FD_NMAP)
+            return -1;
+        i = k->nmap++;
+        m = &k->map[i];
+        memset(m, 0, sizeof *m);
+        m->inst = inst, m->param = (uint8_t)param, m->layer = (uint8_t)layer;
+    }
+    k->map[i].src = (uint8_t)src;
+    return i;
+}
+
+const fd_map *m_map_held(const fd_track *t, uint32_t inst, int param)
+{
+    const int i = t->type == TY_KIT ? m_map_find(t, inst, param, ML_MAC) : -1;
+    return i >= 0 && !(t->map[i].flags & MF_OFF) && t->map[i].src < t->nmac ? &t->map[i] : 0;
+}
+
+void m_mac_apply(fd_project *p, int t, int macro)
+{
+    fd_track *k = &p->t[t];
+    fd_inst list[FD_NINST];
+    const int n = k->type == TY_KIT ? r_list(p, t, list, FD_NINST) : 0;
+    int i, j;
+    for (i = 0; i < k->nmap && n; i++) {
+        const fd_map *m = &k->map[i];
+        if (m->layer != ML_MAC || (m->flags & MF_OFF) || m->src >= k->nmac || (macro >= 0 && m->src != macro))
+            continue;
+        for (j = 0; j < n; j++)
+            if (list[j].id == m->inst && list[j].p && m->param < list[j].np) {
+                const float v = m->a + (m->b - m->a) * k->mac[m->src];
+                list[j].p[m->param] = v < 0 ? 0 : v > 1 ? 1 : v;
+                break;
+            }
+    }
+}
+
+const char *m_mac_name(const fd_track *t, int i, char buf[12])
+{
+    if (i >= 0 && i < FD_NMAC && t->macname[i][0])
+        return t->macname[i];
+    snprintf(buf, 12, "MACRO %d", i + 1);
+    return buf;
+}
+
+void m_map_copy(fd_project *p, int t, uint32_t from, uint32_t to)
+{
+    fd_track *k = &p->t[t];
+    const int n = k->nmap;
+    int i;
+    if (!from || !to || from == to)
+        return;
+    for (i = 0; i < n; i++)
+        if (k->map[i].inst == from) {
+            const int j = m_map_put(p, t, to, k->map[i].param, k->map[i].layer, k->map[i].src);
+            if (j >= 0)
+                k->map[j].flags = k->map[i].flags, k->map[j].a = k->map[i].a, k->map[j].b = k->map[i].b;
+        }
 }
 
 /* ------------------------------------------------------------------ routes (core.h) */

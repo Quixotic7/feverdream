@@ -45,7 +45,11 @@ export function kitOf(model, t, name) {
   const devices = T.devices.filter((d) => d.role === "pad" || d.role === "strip" || d.role === "ins").map((d) => part(d, ["role", "at", "type", "uid", "ver", "on", "path", "p"]));
   const refs = devices.filter((d) => d.role === "pad" && d.type === 21 && d.path && !d.path.startsWith("builtin:")).map((d) => ({ slot: d.at, ref: d.path }));
   const nm = tidy(name) || "KIT";
-  return { name: nm, text: JSON.stringify({ "feverdream-kit": 1, name: nm, devices }), refs };
+  // its macros and what they hold, and what its pads' random sources and the hand move (docs/M0-AUDIT.md 80): a mapping names its
+  // device by its place in the kit (0 a pad, 1 its routing, 2 an effect; then which), as the engine writes a kit (core/store.c)
+  const maps = (T.maps || []).map((m) => { const d = T.devices.find((q) => q.id === m[0]), what = d ? ["pad", "strip", "ins"].indexOf(d.role) : -1; return what < 0 ? null : [what, d.at, ...m.slice(1)]; }).filter(Boolean);
+  const more = { ...(T.nmac ? { nmac: T.nmac, mac: T.mac || [] } : {}), ...(T.macn ? { macn: T.macn } : {}), ...(maps.length ? { maps } : {}) };
+  return { name: nm, text: JSON.stringify({ "feverdream-kit": 1, name: nm, devices, ...more }), refs };
 }
 
 // ---------------------------------------------------------------- the library as one file

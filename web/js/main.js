@@ -7,7 +7,7 @@ import { SILK } from "./silk.js";
 import { command, gesture, sender } from "./cmds.js";
 import { applyDelta, fromSnapshot } from "./model.js";
 import { clipOf, derive, state as stateOf } from "./view.js";
-import { catalogFrom, find, locksOf, params, soundName } from "./devices.js";
+import { catalogFrom, find, locksOf, params, soundName, words as wordsOf } from "./devices.js";
 import { RemotePort, findEngine } from "./remote.js";
 import { startEngine } from "./extdev.js";
 import { bundle, fileFor, isZip, nameOf, refsOf, unbundle, unusedOf, wavFloat, wavRead } from "./bundle.js";
@@ -273,7 +273,7 @@ function button(x, y, w, h, label, on, o, c = INK) {
   return over;
 }
 // commands that change nothing worth keeping: playing, choosing, listening
-const QUIET = new Set(["w_play", "w_pad", "w_padsel", "w_launch", "w_scene", "w_stopall", "w_arrseek", "w_arrmode", "w_mark", "w_lockstep", "w_rec", "w_audiorec", "w_midiin", "w_tracksel", "w_devsel"]);
+const QUIET = new Set(["w_play", "w_pad", "w_padsel", "w_launch", "w_scene", "w_stopall", "w_arrseek", "w_arrmode", "w_mark", "w_lockstep", "w_rec", "w_audiorec", "w_midiin", "w_tracksel", "w_devsel", "w_expr"]);
 // Where the engine is. A page served by an engine's own host (the Move, or a headless one on a desk) controls that
 // engine over a socket; a page served as plain files runs the engine itself, in this browser. ?local forces the latter.
 let engine = null, link = "";                           // { host: "move" | "desk" } once the server has said so; "up" or "lost"
@@ -398,6 +398,9 @@ function gotCatalog(text) {
 const inHand = new Map();
 const mapOfDv = (dv) => dv === 1 ? seqPar : dv === 2 ? par : dv === 3 ? mix : dv === 4 || dv === 5 ? ins[dv - 4] : dv === 10 || dv === 11 ? ins[dv - 8] : dv >= 6 && dv <= 9 ? fx[dv - 6] : dv === 12 ? stripPar : null;
 function setPar(dv, p, v) {
+  if (mapping && p.kind === 0 && lockStep < 0) return;  // a source is being mapped: a knob is not turned, it is given to the source (mapTurn)
+  const hb = heldBy(dv, p);
+  if (hb >= 0) { say(macName(hb) + " HOLDS " + p.label + ": TURN THE MACRO, OR SWITCH ITS MAPPING OFF."); return; }
   v = Math.max(0, Math.min(1, v));
   p.v = v;
   if (drag) inHand.set(dv + ":" + p.id, { dv, id: p.id, v });
@@ -405,7 +408,298 @@ function setPar(dv, p, v) {
 }
 function turn(dv, p, x, y, w, h, what, idle) {    // drag up and down to turn it. idle: why it does nothing as things stand, if it does nothing
   const lk = lockStep >= 0 && p.lock ? (p.lock === 2 ? ". Locked on step " : ". Drag to lock it on step ") + (lockStep + 1) : ". Drag up or down";
+  if (mapping && lockStep < 0) return mapTurn(dv, p, x, y, w, h, what || p.label);
+  const hb = heldBy(dv, p);
+  if (hb >= 0) return hit(x, y, w, h, { tip: (what || p.label) + " " + p.text + ". " + macName(hb) + " holds it: turn that macro to move it. To turn it by hand, switch the mapping off or take it away, in the list the macro's name opens",
+    click: () => say(macName(hb) + " HOLDS " + (what || p.label) + ": TURN THE MACRO.") });
   return hit(x, y, w, h, { tip: (what || p.label) + " " + p.text + (idle ? ". It does nothing now: " + idle : "") + lk, start: () => p.v, drag: (d, v0) => setPar(dv, p, v0 - d.dy / 110) });
+}
+
+// ---------------------------------------------------------------- values that follow a source (docs/M0-AUDIT.md 80)
+// A device's four random sources, what the hand does to a note, and a kit's macros. A source is mapped the same way
+// whichever it is: press its MAP (a macro's name), drag a knob for how far, click the knob to switch that off and
+// on, Escape to end. While a source is being mapped the browser's place lists the mappings (drawMapList). Random and
+// expression add to where a knob stands; a macro holds the knob, as Live's does, and the knob shows whose it is.
+// A mapping as the project keeps it: [device's id, value's id, layer, source, flags (1 off, 2 both ways), a, b].
+const ML_RND = 0, ML_EXP = 1, ML_MAC = 2, MP_VEL = 240, MP_TIME = 241, LATE_MS = 40;
+const SRCC = ["#f07a28", "#f25fa7", "#9b7bff", "#a8d24b"], MACC = "#a8d24b", XSN = ["VELOCITY", "PITCH BEND", "MOD WHEEL", "AFTERTOUCH"], LAYN = ["RANDOM", "EXPRESSION", "MACRO"];
+const SBW = 17, EXW = 96, RNW = 172, RNC = 84, MCW = 40, MAPW = 282, macW = (n) => (n >> 1) * MCW + 10;
+const MAPDV = [2, 12, 4, 5, 10, 11, 3];                 // the places a kit's macro reaches: the pad, its routing, the effects, the mix
+let mapping = null;                                     // the source being mapped: { layer, src, t }
+const biWant = new Map();                               // a random source asked to reach both ways before anything follows it
+const clamp = (v, lo = 0, hi = 1) => Math.max(lo, Math.min(hi, v));
+const pc = (a) => (a < 0 ? "-" : "+") + Math.round(Math.abs(a) * 100) + " %";
+const mapsOf = (t = sel.t) => (model && model.tracks[t] && model.tracks[t].maps) || [];
+const mapFor = (inst, param, layer) => mapsOf().find((m) => m[0] === inst && m[1] === param && m[2] === layer);
+const nmacOf = (t = sel.t) => (model && model.tracks[t] && model.tracks[t].nmac) || 8;
+const macName = (i, t = sel.t) => ((model && model.tracks[t] && model.tracks[t].macn) || [])[i] || "MACRO " + (i + 1);
+const srcName = (layer, src) => layer === ML_RND ? "RND " + (src + 1) : layer === ML_EXP ? XSN[src] : macName(src);
+const srcHue = (layer, src) => layer === ML_MAC ? MACC : SRCC[src & 3];
+const amtOf = (m) => m[2] === ML_MAC ? m[6] - m[5] : m[5];
+const biOf = (m) => m[2] === ML_RND ? !!(m[4] & 2) : m[2] === ML_EXP && m[3] === 1;     // both ways about where the knob stands: a random source asked to, and the pitch wheel
+const srcBi = (inst, src) => { const m = mapsOf().find((q) => q[0] === inst && q[2] === ML_RND && q[3] === src); return m ? !!(m[4] & 2) : !!biWant.get(inst + ":" + src); };
+const mapCan = (dv, p) => !!mapping && p.kind === 0 && (mapping.layer === ML_MAC ? MAPDV.includes(dv) : dv === 2);
+// what a source is doing now: 0..1, or -1..1 for one that reaches both ways (S.live 12..19: the random sources of the chosen instrument, then the hand)
+const srcNow = (layer, src, bi) => { const L = S && S.live, s = L && L.length >= 20 ? L[(layer === ML_RND ? 12 : 16) + src] : layer === ML_EXP && src === 1 ? 0.5 : 0; return bi ? 2 * s - 1 : s; };
+function heldBy(dv, p) {                                // the macro that holds a value, or -1
+  if (!model || !S || !MAPDV.includes(dv) || tr(sel.t).type !== 2) return -1;
+  const m = mapFor(instOf(sel.t, dv), p.id, ML_MAC);
+  return m && !(m[4] & 1) && m[3] < nmacOf() ? m[3] : -1;
+}
+function mapSrc(layer, src) {                           // begin mapping a source; the same one again ends it
+  if (mapping && mapping.layer === layer && mapping.src === src) return mapEnd();
+  mapping = { layer, src, t: sel.t };
+  say("MAPPING " + srcName(layer, src) + ". DRAG A KNOB FOR HOW FAR IT MOVES IT; CLICK THE KNOB TO SWITCH THAT OFF AND ON. ESCAPE ENDS.");
+}
+function mapEnd() { if (mapping) { mapping = null; say("MAPPING ENDED. THE BROWSER IS BACK."); } }
+function mapGuard() {                                   // what is being mapped is no longer on the page: mapping ends
+  if (!mapping || !S) return;
+  const T = tr(sel.t), l = mapping.layer;
+  if (mapping.t !== sel.t || ui.tab !== 0 || showMaster || view !== "main" || (l === ML_MAC ? T.type !== 2 || !ui.mac || mapping.src >= nmacOf() : T.type === 3 || ui.side !== (l === ML_RND ? "rnd" : "exp"))) mapping = null;
+}
+// A press on a value while a source is being mapped: a drag sets how far the source moves it (none at all takes the
+// mapping away), a click switches it off and on. far: how that is worded.
+function mapHit(x, y, w, h, inst, param, nm, delta, far = pc, more = "") {
+  const { layer, src } = mapping, sn = srcName(layer, src), m = mapFor(inst, param, layer), mine = m && m[3] === src, off = m && (m[4] & 1);
+  let last = null;
+  return hit(x, y, w, h, { tip: nm + (mine ? ": " + sn + " moves it " + far(amtOf(m)) + (off ? ", switched off" : "") + ". Drag to change how far, back to nothing to take the mapping away; click to switch it " + (off ? "on" : "off")
+      : m ? ": it follows " + srcName(layer, m[3]) + ". Drag to give it to " + sn + " instead" : ". Drag to have " + sn + " move it: up or right for more, down or left for less") + more,
+    start: () => mine ? amtOf(m) : 0,
+    drag: (d, v0) => { last = clamp(v0 + delta(d), -1, 1); send("w_map", sel.t, inst, param, layer, src, 0, last); },
+    end: () => {
+      if (last === null) return;
+      if (Math.abs(last) < 0.01) return say(nm + " NO LONGER FOLLOWS " + sn + ".");
+      if (layer === ML_RND && !mine && biWant.get(inst + ":" + src)) send("w_map", sel.t, inst, param, layer, src, 5, 1);     // the source was set both ways before it had anything: now it has
+      say(sn + " MOVES " + nm + " " + far(last) + (layer === ML_MAC ? " FROM WHERE IT STOOD." : "."));
+    },
+    click: () => {
+      if (!mine) return say("DRAG " + nm + " TO HAVE " + sn + " MOVE IT.");
+      send("w_map", sel.t, inst, param, layer, src, 3, off ? 1 : 0);
+      say(sn + " TO " + nm + (off ? " IS ON AGAIN." : " IS SWITCHED OFF: IT IS KEPT, AND DOES NOTHING."));
+    } });
+}
+function mapTurn(dv, p, x, y, w, h, nm) {               // a knob or a number, while a source is being mapped
+  if (!mapCan(dv, p)) {
+    const why = p.kind !== 0 ? "Only a value that turns smoothly can be mapped" : mapping.layer === ML_MAC ? "A macro reaches a pad, its routing, an effect or the mix" : LAYN[mapping.layer].toLowerCase() + " reaches the instrument's own values only";
+    return hit(x, y, w, h, { tip: nm + " " + p.text + ". " + why + ". Escape ends mapping", click: () => say(why.toUpperCase() + ".") });
+  }
+  return mapHit(x, y, w, h, instOf(sel.t, dv), p.id, nm, (d) => (d.dx - d.dy) / 110);
+}
+// A mapped value's reach, as its knob draws it: a band outside the knob from lo to hi, and a white mark where the
+// value stands now. The band shown is the layer being mapped, or the open strip's, or the macros' when they are open.
+function bandOf(dv, p) {
+  if (!model || !S || p.kind !== 0 || !mapsOf().length) return null;
+  const isKit = tr(sel.t).type === 2, inst = instOf(sel.t, dv), side = dv !== 2 ? -1 : ui.side === "rnd" ? ML_RND : ui.side === "exp" ? ML_EXP : -1;
+  const order = mapping ? [mapping.layer] : [side, isKit && ui.mac && MAPDV.includes(dv) ? ML_MAC : -1];
+  for (const layer of order) {
+    const m = layer < 0 ? null : mapFor(inst, p.id, layer);
+    if (!m) continue;
+    const off = m[4] & 1, bi = biOf(m), a = m[5], mine = !!mapping && mapping.src === m[3], hue = srcHue(layer, m[3]), c = off ? DIM : mapping && !mine ? fade(hue, 0.5) : hue;
+    if (layer === ML_MAC) return { lo: Math.min(m[5], m[6]), hi: Math.max(m[5], m[6]), c, now: null, mine, words: pc(m[6] - m[5]) };
+    const v = p.v;
+    return { lo: bi ? v - Math.abs(a) : Math.min(v, v + a), hi: bi ? v + Math.abs(a) : Math.max(v, v + a), c, now: off ? null : clamp(v + a * srcNow(layer, m[3], bi)), mine, words: (bi ? "+-" : "") + (bi ? pc(Math.abs(a)).slice(1) : pc(a)) };
+  }
+  return null;
+}
+function band(x, y, n, md) {                            // round a knob of n dots at x, y
+  const r = (n - 1) / 2, big = n >= 25, out = r + 0.6, m0 = out + 1, m1 = out + (big ? 3.3 : 2.3), pad = big ? 4 : 3, lo = clamp(md.lo) - 0.03, hi = clamp(md.hi) + 0.03;
+  for (let py = -pad; py < n + pad; py++) for (let px = -pad; px < n + pad; px++) {
+    const dx = px - r, dy = py - r, d = Math.hypot(dx, dy);
+    if (d < m0 || d > m1) continue;
+    const deg = Math.atan2(dx, -dy) * 180 / Math.PI, f = (deg + 135) / 270;
+    if (Math.abs(deg) <= 140 && f >= lo && f <= hi) rect(x + px, y + py, 1, 1, md.c);
+  }
+  if (md.now !== null && md.now !== undefined) { const c = (-135 + 270 * md.now) * Math.PI / 180; for (let k = m0; k <= m1 + 0.3; k += 0.5) rect(x + Math.round(r + k * Math.sin(c)), y + Math.round(r - k * Math.cos(c)), 1, 1, INK); }
+}
+// a tab's picture, nine dots square: a die, a press, a knob
+const TABI = {
+  rnd: [".#######.", "#.......#", "#.#...#.#", "#.......#", "#...#...#", "#.......#", "#.#...#.#", "#.......#", ".#######."],
+  exp: ["....#....", "....#....", "....#....", ".#..#..#.", "..#.#.#..", "...###...", "....#....", ".........", "#########"],
+  mac: ["..#####..", ".#.....#.", "#.....#.#", "#....#..#", "#...#...#", "#.......#", "#.......#", ".#.....#.", "..#####.."],
+};
+function sideTab(x, y, key, hue, on, live, tip, click) {
+  const over = hit(x, y, SBW - 4, 19, { tip, click });
+  fillr(x, y, SBW - 4, 19, on ? hue : OFF);
+  if (over) box(x, y, SBW - 4, 19, INK);
+  TABI[key].forEach((row, r) => { for (let i = 0; i < 9; i++) if (row[i] === "#") rect(x + 2 + i, y + 5 + r, 1, 1, on ? PAPER : hue); });
+  if (!on && live) rect(x + 10, y + 1, 2, 2, INK);      // put away, it still works: a dot says so
+}
+// At an instrument's right edge: a tab for each extra it comes with, one open at a time. glue: gluedPanel's.
+function sideBar(x, y, h, inst, glue) {
+  gluedPanel(x, y, SBW, h, GREY, glue);
+  [["rnd", ML_RND, SRCC[0], "The randomizer", "Four random sources, each given a new number by every note; map one to a knob and that value lands somewhere new each time. It can also throw how hard a note is struck, and how late it sounds", "THE RANDOMIZER"],
+   ["exp", ML_EXP, SRCC[2], "The expression mapper", "What the hand does to a note, mapped to this instrument's knobs: how hard it is struck, the pitch wheel, the mod wheel, aftertouch", "THE EXPRESSION MAPPER"]].forEach(([key, layer, hue, name, what, loud], i) => {
+    const on = ui.side === key, live = mapsOf().some((m) => m[0] === inst && m[2] === layer && !(m[4] & 1));
+    sideTab(x + 2, y + 2 + i * 22, key, hue, on, live, name + ". " + what + (on ? ". Click to put it away" + (live ? ": what it does goes on" : "") : live ? ". Put away, and working. Click to open it" : ". Click to open it"), () => {
+      if (mapping && mapping.layer !== ML_MAC) mapping = null;
+      ui.side = on ? "" : key; keep();
+      say(on ? loud + " IS PUT AWAY" + (live ? ": WHAT IT DOES GOES ON." : ".") : loud + " IS OPEN.");
+    });
+  });
+}
+function noteCell(inst, param, x, y, w) {               // how hard a note is struck, or how late it sounds: a line with the note as played in its middle, and how far a source throws it
+  const vel = param === MP_VEL, nm = vel ? "VELOCITY" : "TIMING", m = mapFor(inst, param, ML_RND), on = !!mapping && mapping.layer === ML_RND, mine = on && m && m[3] === mapping.src;
+  const off = m && (m[4] & 1), bi = m && (m[4] & 2), a = m ? m[5] : 0, hue = m ? (off ? DIM : SRCC[m[3]]) : GREY, px = (v) => x + Math.round(clamp(v) * (w - 1));
+  const far = (q) => (q < 0 ? "-" : "+") + (vel ? Math.round(Math.abs(q) * 100) + " %" : Math.round(Math.abs(q) * LATE_MS) + " MS");
+  const what = vel ? ". A random source makes each note harder or softer than it was played, up to twice as hard" : ". A random source makes each note of a clip sound late, up to " + LATE_MS + " milliseconds. A note is never early: one thrown that way lands on time, and a pad struck by hand sounds at once";
+  const over = on ? mapHit(x - 2, y - 2, w + 4, 33, inst, param, nm, (d) => d.dx / ((w - 1) / 2), far, what)
+    : hit(x - 2, y - 2, w + 4, 33, { tip: nm + (m ? ": RND " + (m[3] + 1) + " throws it " + far(a) + (off ? ", switched off" : "") : vel ? ": as played" : ": on the grid") + what + ". Press a source's MAP, then drag here" });
+  text(x, y, nm, mine ? hue : over && on ? INK : DIM);
+  rect(x, y + 12, w, 3, WELL);
+  if (m) { const lo = bi ? 0.5 - Math.abs(a) / 2 : Math.min(0.5, 0.5 + a / 2), hi = bi ? 0.5 + Math.abs(a) / 2 : Math.max(0.5, 0.5 + a / 2); rect(px(lo), y + 11, px(hi) - px(lo) + 1, 5, hue); }
+  rect(px(0.5), y + 9, 1, 9, INK);
+  if (m && !off) rect(px(0.5 + a * srcNow(ML_RND, m[3], bi) / 2) - 1, y + 9, 3, 9, INK);
+  text(x, y + 21, !m ? (vel ? "AS PLAYED" : "ON THE GRID") : (bi ? "+-" + far(a).slice(1) : far(a)), m ? hue : GREY);
+  if (m && !mine) { const s = "RND " + (m[3] + 1); text(x + w - tw(s), y + 21, s, hue); }
+}
+function rndStrip(x, y, h, inst, glue) {                // the randomizer, glued to the bar
+  const on = !!mapping && mapping.layer === ML_RND, by = y + DH + 4, rp = clamp(Math.floor((h - DH - 8) / 4), 26, 31);
+  gluedPanel(x, y, RNW, h, on ? SRCC[mapping.src] : GREY, glue);
+  hit(x + 1, y + 1, RNW - 2, h - 2, { tip: "The randomizer. Each of its four sources is given a new number by every note this instrument plays. Press a source's MAP, then drag a knob of the instrument for how far that source moves it; click the knob to switch that off and on; Escape ends. UNI moves a value one way from where its knob stands, BI both ways about it" });
+  text(x + 6, y + 3, "RANDOM", INK);
+  for (let i = 0; i < 4; i++) {
+    const ry = by + i * rp, c = SRCC[i], n = mapsOf().filter((m) => m[0] === inst && m[2] === ML_RND && m[3] === i).length, me = on && mapping.src === i, bi = srcBi(inst, i);
+    text(x + 8, ry, "RND " + (i + 1), c);
+    if (n) text(x + RNC - 8 - tw(String(n)), ry, n, DIM);
+    button(x + 8, ry + 9, 34, 13, "MAP", me, { tip: "Random source " + (i + 1) + ", which " + (n ? "moves " + n + (n > 1 ? " values" : " value") : "moves nothing yet") + (me ? ". Being mapped: click to end, or press Escape" : ". Click to map it: then drag a knob of the instrument"), click: () => mapSrc(ML_RND, i) }, c);
+    button(x + 45, ry + 9, 31, 13, bi ? "BI" : "UNI", false, { tip: "Random source " + (i + 1) + (bi ? " reaches both ways about where a knob stands. Click for one way" : " reaches one way from where a knob stands. Click for both ways"),
+      click: () => { biWant.set(inst + ":" + i, !bi); send("w_map", sel.t, inst, 0, ML_RND, i, 5, bi ? 0 : 1); say("RND " + (i + 1) + (bi ? " REACHES ONE WAY FROM WHERE A KNOB STANDS." : " REACHES BOTH WAYS ABOUT WHERE A KNOB STANDS.")); } }, bi ? INK : DIM);
+    rect(x + 8, ry + 23, 68, rp >= 28 ? 3 : 2, WELL); rect(x + 8, ry + 23, Math.round(clamp(srcNow(ML_RND, i, false)) * 68), rp >= 28 ? 3 : 2, c);      // the number its newest note gave it
+  }
+  const x1 = x + RNC + 4;
+  rect(x1 - 5, by, 1, 4 * rp - 6, GREY);
+  text(x1, by, "EACH NOTE", INK);
+  noteCell(inst, MP_VEL, x1, by + 14, RNW - RNC - 12); noteCell(inst, MP_TIME, x1, by + 52, RNW - RNC - 12);
+}
+function expStrip(x, y, h, inst, glue) {                // the expression mapper: each source mapped as a random one is
+  const on = !!mapping && mapping.layer === ML_EXP, by = y + DH + 4, rp = clamp(Math.floor((h - DH - 8) / 4), 26, 31), w = EXW - 16, bh = rp >= 30 ? 5 : 3;
+  gluedPanel(x, y, EXW, h, on ? SRCC[mapping.src] : GREY, glue);
+  hit(x + 1, y + 1, EXW - 2, h - 2, { tip: "The expression mapper. What the hand does to a note of this track: how hard it is struck, the pitch wheel, the mod wheel and aftertouch. Press a source's MAP, then drag a knob of the instrument for how far that source moves it; click the knob to switch that off and on; Escape ends. The pitch wheel moves a value both ways about where its knob stands" });
+  text(x + 6, y + 3, "EXPRESSION", INK);
+  for (let i = 0; i < 4; i++) {
+    const ry = by + i * rp, c = SRCC[i], n = mapsOf().filter((m) => m[0] === inst && m[2] === ML_EXP && m[3] === i).length, me = on && mapping.src === i, bi = i === 1;
+    const s = clamp(srcNow(ML_EXP, i, false)), at = Math.round(s * (w - 1)), rd = bi ? pc(2 * s - 1) : Math.round(s * 100) + " %", low = XSN[i].toLowerCase();
+    text(x + 8, ry, XSN[i], c);
+    if (n) text(x + EXW - 8 - tw(String(n)), ry, n, DIM);
+    button(x + 8, ry + 9, 34, 13, "MAP", me, { tip: "The " + low + ", which " + (n ? "moves " + n + (n > 1 ? " values" : " value") : "moves nothing yet") + (me ? ". Being mapped: click to end, or press Escape" : ". Click to map it: then drag a knob of the instrument"), click: () => mapSrc(ML_EXP, i) }, c);
+    text(x + EXW - 8 - tw(rd), ry + 12, rd, DIM);
+    const over = hit(x + 6, ry + 22, w + 4, bh + 2, i === 0 ? { tip: "How hard this track's newest note was struck: " + rd }
+      : { tip: "The " + low + ", " + rd + ". Drag to move it by hand, as a keyboard's would" + (bi ? "; let go and it springs back to the middle" : ""), start: () => s,
+          drag: (d, v0) => send("w_expr", sel.t, i, clamp(v0 + d.dx / (w - 1))), end: () => { if (bi) send("w_expr", sel.t, i, 0.5); } });
+    rect(x + 8, ry + 23, w, bh, WELL);
+    if (bi) { const mid = (w - 1) >> 1; rect(x + 8 + Math.min(mid, at), ry + 23, Math.abs(at - mid) + 1, bh, fade(c, 0.55)); } else rect(x + 8, ry + 23, at + 1, bh, fade(c, 0.55));
+    rect(x + 8 + at - (over && i ? 1 : 0), ry + 22, over && i ? 3 : 1, bh + 2, over && i ? INK : c);
+  }
+}
+// A kit's macros, at its left as in Live's rack. The bar: the tab that opens them and, under it, two more and two fewer.
+function macBar(x, y, h, glue) {
+  const t = sel.t, n = nmacOf(), open = !!ui.mac, live = mapsOf().some((m) => m[2] === ML_MAC && !(m[4] & 1));
+  gluedPanel(x, y, SBW, h, GREY, glue);
+  sideTab(x + 2, y + 2, "mac", MACC, open, live, "The kit's macros. A macro is one knob that moves any number of knobs inside the kit, each between a MIN and a MAX of its own: a pad's, its routing's and sends, an effect's, the mix's. A knob a macro holds is the macro's to turn" + (open ? ". Click to put them away" + (live ? ": they go on working" : "") : live ? ". Put away, and working. Click to open them" : ". Click to open them"), () => {
+    if (mapping && mapping.layer === ML_MAC) mapping = null;
+    ui.mac = !open; keep();
+    say(open ? "THE MACROS ARE PUT AWAY" + (live ? ": THEY GO ON WORKING." : ".") : "THE KIT'S MACROS ARE OPEN: " + n + " OF 16.");
+  });
+  if (!open) return;
+  const count = (to) => {
+    if (to < 2) return say("A KIT HAS AT LEAST TWO MACROS.");
+    if (to > 16) return say("A KIT HAS AT MOST SIXTEEN MACROS.");
+    const lost = mapsOf().filter((m) => m[2] === ML_MAC && m[3] >= to).length;
+    if (mapping && mapping.layer === ML_MAC && mapping.src >= to) mapping = null;
+    send("w_macron", t, to);
+    say("THE KIT HAS " + to + " MACROS." + (lost ? " THE TWO TAKEN AWAY LET GO OF " + lost + (lost > 1 ? " VALUES." : " VALUE.") : ""));
+  };
+  button(x + 2, y + 24, SBW - 4, 11, "+", false, { tip: n < 16 ? "Two more macros: " + (n + 2) + " of 16" : "A kit has at most sixteen macros", click: () => count(n + 2) }, n < 16 ? INK : DIM);
+  button(x + 2, y + 37, SBW - 4, 11, "-", false, { tip: n > 2 ? "Two fewer macros: " + (n - 2) + " of 16. The two taken away let go of what they hold" : "A kit has at least two macros", click: () => count(n - 2) }, n > 2 ? INK : DIM);
+}
+function macStrip(x, y, h, glue) {                      // two rows that fill the kit's height: each macro a name to click for mapping, a knob and its value
+  const t = sel.t, n = nmacOf(), T = model.tracks[t], MW = macW(n), cols = n >> 1, on = !!mapping && mapping.layer === ML_MAC, cnt = n + "/16";
+  const top = y + DH + 3, ch = Math.floor((h - DH - 9) / 2), ph = 17, kn = ch >= ph + 41 ? 27 : ch >= ph + 33 ? 19 : 13;
+  gluedPanel(x, y, MW, h, on ? MACC : GREY, glue);
+  if (cols > 1) text(x + 6, y + 3, "MACROS", INK);
+  text(x + MW - 6 - tw(cnt), y + 3, cnt, DIM);
+  for (let i = 0; i < n; i++) {
+    const cx = x + 6 + (i % cols) * MCW, cy = top + Math.floor(i / cols) * (ch + 3), w = MCW - 2, me = on && mapping.src === i, v = (T.mac || [])[i] || 0, name = macName(i);
+    const reach = mapsOf().filter((m) => m[2] === ML_MAC && m[3] === i).length, sp = name.lastIndexOf(" "), lines = tw(name) <= w - 4 || sp < 0 ? [fitw(name, w - 2)] : [fitw(name.slice(0, sp), w - 2), fitw(name.slice(sp + 1), w - 2)];
+    fillr(cx, cy, w, ch, PAPER);
+    const naming = () => rename(t, cx, cy + 4, { save: "macro", def: (T.macn || [])[i] || "", what: "MACRO " + (i + 1), ask: (nm) => { send("w_macname", t, i, nm); say(nm ? "MACRO " + (i + 1) + " IS NOW " + nm + "." : "MACRO " + (i + 1) + " HAS ITS OWN NAME BACK."); } });
+    const overN = hit(cx, cy, w, ph, { tip: name + (reach ? ", which holds " + reach + (reach > 1 ? " values" : " value") : ", which holds nothing yet") + (me ? ". Being mapped: drag a knob in the kit for how far it moves it, click the knob to switch that off and on. Click here to end, or press Escape" : ". Click to map it: then drag any knob of a pad, its routing, an effect or the mix") + ". Right-click to name it",
+      click: () => mapSrc(ML_MAC, i), menu: (p) => openMenu(p.x, p.y, name, [{ label: "RENAME", tip: "Give " + name + " a name of its own, of up to eleven letters. An empty name gives it its number back", pick: () => setTimeout(naming, 0) },
+        { label: me ? "END MAPPING" : "MAP IT", pick: () => mapSrc(ML_MAC, i) }]) });
+    fillr(cx, cy, w, ph, me ? MACC : OFF);
+    if (overN && !me) box(cx, cy, w, ph, INK);
+    lines.forEach((wd, j) => text(cx + ((w - tw(wd)) >> 1), cy + (lines.length > 1 ? 1 : 5) + j * 8, wd, me ? PAPER : reach ? MACC : DIM));
+    const pct = Math.round(v * 100) + " %", ky = cy + ph + Math.max(2, (ch - ph - 9 - kn) >> 1), kx = cx + ((w - kn) >> 1);
+    let last = null;
+    const over = hit(cx, cy + ph, w, ch - ph, { tip: name + " at " + pct + (reach ? ". Drag up or down to turn it: every value it holds moves between its MIN and its MAX" : ". It holds nothing yet: click its name, then drag a knob in the kit"), start: () => v,
+      drag: (d, v0) => { last = clamp(v0 + (d.dx - d.dy) / 110); send("w_macro", t, i, last); }, end: () => { if (last !== null) say(name + " AT " + Math.round(last * 100) + " %."); } });
+    knob(kx, ky, v, reach ? MACC : over ? INK : DIM, kn);
+    text(cx + ((w - tw(pct)) >> 1), cy + ch - 9, pct, reach ? INK : DIM);
+  }
+}
+// The mappings of the layer being mapped, in the browser's place (as Live's Mapping Browser): every one on the track,
+// the source in hand's standing out. A row: on and off, its source, where it is, the value, then where the value
+// stands with the source at nothing (MIN) and at its full throw (MAX), both dragged; X takes it away.
+function mapRows() {
+  const layer = mapping.layer, T = model.tracks[sel.t], n = nmacOf();
+  return mapsOf().filter((m) => m[2] === layer && (layer !== ML_MAC || m[3] < n)).map((m) => {
+    const d = (T.devices || []).find((q) => q.id === m[0]), y = d && CAT ? CAT.byType.get(d.type) : null, q = y && m[1] < 240 ? y.params.find((k) => k.id === m[1]) : null;
+    if (!d || !y || (!q && m[1] < 240)) return null;    // (its device is gone: the engine keeps it, and it does nothing)
+    const pad = d.role === "pad" || d.role === "strip" ? d.at : -1;
+    return { m, d, q, pad, where: pad >= 0 ? padLabel(pad) : d.role === "mix" ? "MIX" : y.name, value: q ? q.label : m[1] === MP_VEL ? "VELOCITY" : "TIMING", v: q ? (d.p && d.p[q.id] !== undefined ? d.p[q.id] : q.def) : 0.5 };
+  }).filter(Boolean).sort((a, b) => a.m[3] - b.m[3] || a.pad - b.pad);
+}
+function drawMapList(top, bot) {                        // returns its width
+  const { layer, src } = mapping, w = MAPW, hue = srcHue(layer, src), rows = mapRows(), t = sel.t, RH = 10, room = Math.max(1, Math.floor((bot - top - 46) / RH)), cnt = String(rows.length);
+  panel(0, top + 1, w - 2, bot - top - 2, hue);
+  hit(1, top + 1, w - 4, bot - top - 4, { tip: LAYN[layer] + " mappings. Everything on this track that follows " + (layer === ML_MAC ? "a macro" : layer === ML_RND ? "a random source" : "what the hand does") + ". " + srcName(layer, src) + " is being mapped: drag a knob for how far it moves it. Here, drag a MIN or a MAX up and down, click a row's square to switch it off and on, its X to take it away, its place to show it. Escape, or DONE, gives the browser back" });
+  rect(7, top + 7, 5, 1, hue); text(17, top + 4, LAYN[layer] + " MAPPINGS", INK);
+  button(w - 40, top + 2, 34, 10, "DONE", false, { tip: "End mapping: the browser comes back. Or press Escape", click: mapEnd }, hue);
+  text(w - 46 - tw(cnt), top + 4, cnt, DIM);
+  [[14, layer === ML_MAC ? "MACRO" : "SOURCE"], [84, "WHERE"], [130, "VALUE"], [188, "MIN"], [230, "MAX"]].forEach(([x, s]) => text(x, top + 17, s, DIM));
+  rect(4, top + 26, w - 10, 1, GREY);
+  if (!rows.length) text(14, top + 31, "NOTHING FOLLOWS " + (layer === ML_MAC ? "A MACRO" : layer === ML_RND ? "A RANDOM SOURCE" : "THE HAND") + " YET.", DIM);
+  rows.slice(0, room).forEach((row, i) => {
+    const { m, q, d } = row, y = top + 31 + i * RH, off = m[4] & 1, mine = m[3] === src, h2 = srcHue(layer, m[3]), c = off ? GREY : mine ? h2 : fade(h2, 0.6), bi = biOf(m), inst = m[0], param = m[1], sn = srcName(layer, m[3]);
+    const d1 = (dd) => (dd.dx - dd.dy) / 110, keepAmt = (a) => Math.abs(a) < 0.011 ? (a < 0 ? -0.011 : 0.011) : clamp(a, -1, 1);       // (a MIN or a MAX dragged here never takes the mapping away: X does)
+    const wordAt = (u) => q ? wordsOf(CAT, q, clamp(u)) : (u < 0 ? "-" : u > 0 ? "+" : "") + (param === MP_VEL ? Math.round(Math.abs(u) * 100) + " %" : Math.round(Math.abs(u) * LATE_MS) + " MS");
+    const ends = layer === ML_MAC ? [m[5], m[6]] : q ? (bi ? [row.v - Math.abs(m[5]), row.v + Math.abs(m[5])] : [row.v, row.v + m[5]]) : bi ? [-Math.abs(m[5]), Math.abs(m[5])] : [0, m[5]];
+    if (mine) rect(3, y - 2, w - 8, RH, WELL);          // the source being mapped: its rows stand out
+    const o1 = hit(4, y - 2, 9, RH, { tip: sn + " to " + row.value + " of " + row.where + (off ? ": switched off. Click to switch it on" : ": on. Click to switch it off; it is kept" + (layer === ML_MAC ? ", and lets the knob go" : "")),
+      click: () => { send("w_map", t, inst, param, layer, m[3], 3, off ? 1 : 0); say(sn + " TO " + row.value + " OF " + row.where + (off ? " IS ON AGAIN." : " IS SWITCHED OFF.")); } });
+    box(5, y, 6, 6, o1 ? INK : c); if (!off) rect(7, y + 2, 2, 2, c);
+    const o2 = hit(13, y - 2, 69, RH, { tip: sn + (mine ? ", the source being mapped" : ". Click to map this one instead"), click: () => { if (!mine) { mapping = { layer, src: m[3], t }; say("MAPPING " + sn + "."); } } });
+    text(14, y, fitw(sn, 68), o2 && !mine ? INK : c);
+    const o3 = hit(82, y - 2, 104, RH, { tip: row.value + " of " + row.where + ". Click to show it among the devices", click: () => {
+      if (row.pad >= 0) { lastPitch = 36 + row.pad; send("w_padsel", t, row.pad); }
+      seldev = d.role === "strip" ? "strip" : d.role === "ins" ? "ins" + d.at : d.role === "mix" ? "mix" : "sound";
+      say(row.value + " OF " + row.where + ".");
+    } });
+    text(84, y, fitw(row.where, 44), off ? GREY : o3 ? INK : DIM); text(130, y, fitw(row.value, 56), off ? GREY : o3 ? INK : DIM);
+    const cell = (x, s, tip, start, dragTo, said) => {
+      let last = null;
+      const over = hit(x - 2, y - 2, 40, RH, dragTo ? { tip, start, drag: (dd, s0) => { last = dragTo(dd, s0); }, end: () => { if (last !== null) say(said(last)); } } : { tip });
+      text(x, y, fitv(s, 40), off ? GREY : dragTo ? INK : DIM);
+      if (over && dragTo) rect(x, y + 8, Math.min(38, tw(fitv(s, 40))), 1, INK);
+    };
+    const saidEnd = (which) => () => sn + " TO " + row.value + " OF " + row.where + ": " + which + " MOVED.";
+    if (layer === ML_MAC) {
+      cell(188, wordAt(ends[0]), "MIN: where " + row.value + " stands with " + sn + " at nothing. Drag up or down", () => m[5], (dd, v0) => { const v = clamp(v0 + d1(dd)); send("w_map", t, inst, param, layer, m[3], 1, v); return v; }, saidEnd("MIN"));
+      cell(230, wordAt(ends[1]), "MAX: where " + row.value + " stands with " + sn + " turned all the way. Drag up or down; under the MIN, the macro turns it backwards", () => m[6], (dd, v0) => { const v = clamp(v0 + d1(dd)); send("w_map", t, inst, param, layer, m[3], 2, v); return v; }, saidEnd("MAX"));
+    } else if (bi) {
+      const amt = (to) => { const a = keepAmt(Math.max(0.011, to)) * (m[5] < 0 ? -1 : 1); send("w_map", t, inst, param, layer, m[3], 0, a); return a; };
+      cell(188, wordAt(ends[0]), "The low end of its reach: as far under where the knob stands as the high end is over it. Drag up or down for a wider or a narrower reach", () => Math.abs(m[5]), (dd, a0) => amt(a0 - d1(dd)), saidEnd("ITS REACH"));
+      cell(230, wordAt(ends[1]), "The high end of its reach. Drag up or down for a wider or a narrower reach", () => Math.abs(m[5]), (dd, a0) => amt(a0 + d1(dd)), saidEnd("ITS REACH"));
+    } else {
+      cell(188, wordAt(ends[0]), q ? "MIN: where the knob itself stands, which is where " + row.value + " is with " + sn + " at nothing. Drag up or down: the knob turns, and the MAX stays where it is" : "As played: " + sn + " throws it one way from there",
+        () => ({ v: row.v, a: m[5] }), !q ? null : (dd, s0) => { const v = clamp(s0.v + d1(dd)); send("w_setinst", t, inst, param, v); send("w_map", t, inst, param, layer, m[3], 0, keepAmt(s0.v + s0.a - v)); return v; }, saidEnd("MIN"));
+      cell(230, wordAt(ends[1]), "MAX: where " + row.value + " is with " + sn + " at its full throw. Drag up or down", () => m[5], (dd, a0) => { const a = keepAmt(a0 + d1(dd)); send("w_map", t, inst, param, layer, m[3], 0, a); return a; }, saidEnd("MAX"));
+    }
+    const ox = hit(w - 18, y - 2, 10, RH, { tip: "Take this mapping away: " + row.value + " of " + row.where + " no longer follows " + sn, click: () => { send("w_map", t, inst, param, layer, m[3], 4, 0); say(row.value + " OF " + row.where + " NO LONGER FOLLOWS " + sn + "."); } });
+    text(w - 16, y, "X", ox ? INK : GREY);
+  });
+  if (rows.length > room) text(14, top + 31 + room * RH, "+" + (rows.length - room) + " MORE", DIM);
+  return w;
 }
 
 // ---------------------------------------------------------------- devices from outside (docs/M0-AUDIT.md 26)
@@ -1151,6 +1445,7 @@ function onMidi(e) {
     if (S.seq[sel.t] === 2) dropNote(sel.t, d1);
     send("w_midiin", chosen, e.data[0], d1, d2);
   } else if (st === 0x80 || (st === 0x90 && d2 === 0)) send("w_midiin", chosen, 0x80 | (e.data[0] & 15), d1, 0);
+  else if (st === 0xe0 || st === 0xd0 || st === 0xa0 || (st === 0xb0 && d1 === 1)) send("w_midiin", chosen, e.data[0], d1, d2 || 0);     // the pitch wheel, pressure, the mod wheel: what the expression mapper follows
 }
 // Notes on their way out of the engine, to every MIDI output this browser has. Each carries the frame of its block:
 // it is sent to sound when that frame is heard, not when the message happened to arrive here.
@@ -2316,6 +2611,7 @@ function dropTrack() {                                  // the track under the m
 }
 function drawBrowser() {                                // returns its width
   const top = SY, bot = infoOn() ? infoTop() : H - STAT, max = Math.max(190, Math.min(330, FW - 450)), c = ACC.browser;
+  if (mapping) return drawMapList(top, bot);            // a source is being mapped: its mappings take the browser's place
   if (!ui.bopen) {                                      // folded: a rail
     const over = hit(0, top, 14, bot - top, { tip: "Open the browser", click: () => { ui.bopen = true; } });
     rect(13, top, 1, bot - top, fade(c, 0.5));
@@ -2577,11 +2873,14 @@ function fitv(s, w) {                                  // a value in the room it
 function knobCell(dv, p, x, y, label, cw = 38, idle = "", n = 13, what = "") {      // what: its name in the Info box, where that is not the engine's
   if (!p) return;
   const over = turn(dv, p, x, y, cw, n + 21, what || (label === p.label ? "" : p.label), idle), kx = x + ((cw - n) >> 1);
-  const l = fitw(label || p.label, cw - 2), v = fitv(cw < 36 ? p.text.replace(" DB", "") : p.text, cw - 2);
-  text(x + ((cw - tw(l)) >> 1), y, l, idle ? GREY : over ? INK : DIM);
-  knob(kx, y + 10, p.v, idle ? GREY : over || (drag && drag.id === dv + ":" + p.id) ? PAL[sel.t] : INK, n);
-  text(x + ((cw - tw(v)) >> 1), y + n + 13, v, idle ? GREY : p.lock === 2 ? PAL[sel.t] : INK);
-  if (p.lock === 2) rect(kx + n + 2, y + 10, 4, 4, PAL[sel.t]);    // locked on the chosen step
+  const hb = heldBy(dv, p), bd = bandOf(dv, p), mine = bd && bd.mine;      // held by a macro; and its reach under the source in view
+  const l = fitw(label || p.label, cw - 2), v = mine ? fitv(bd.words, cw - 2) : fitv(cw < 36 ? p.text.replace(" DB", "") : p.text, cw - 2);
+  text(x + ((cw - tw(l)) >> 1), y, l, mine ? bd.c : idle ? GREY : over ? INK : DIM);
+  knob(kx, y + 10, p.v, hb >= 0 ? MACC : idle ? GREY : over || (drag && drag.id === dv + ":" + p.id) ? PAL[sel.t] : INK, n);
+  if (bd) band(kx, y + 10, n, bd);
+  text(x + ((cw - tw(v)) >> 1), y + n + 13, v, mine ? bd.c : idle ? GREY : p.lock === 2 ? PAL[sel.t] : INK);
+  if (hb >= 0) { const s = String(hb + 1); text(Math.min(kx + n + (bd ? 5 : 2), x + cw - tw(s)), y + 10, s, MACC); }      // a macro's: its colour and its number, whether the macros are open or not
+  else if (p.lock === 2) rect(kx + n + 2, y + 10, 4, 4, PAL[sel.t]);    // locked on the chosen step
 }
 function fader(dv, p, x, y, label) {
   if (!p) return;
@@ -2836,8 +3135,10 @@ function curve(x, y, w, h, fn, c = FG) {                // a line: fn(u) is -1..
 function numCell(dv, p, x, y, w, label, col, idle = "", what = "") {      // a value as a number under its name, dragged up and down
   if (!p) return;
   const over = turn(dv, p, x, y, w, 17, what || (label === p.label ? "" : p.label), idle), v = fitv(p.text, w - 1);
-  text(x, y, fitw(label, w - 1), idle ? GREY : over ? INK : DIM); text(x, y + 9, v, idle ? GREY : p.lock === 2 ? INK : col);
-  if (over) rect(x, y + 17, tw(v), 1, INK);
+  const hb = heldBy(dv, p), bd = bandOf(dv, p);
+  text(x, y, fitw(label, w - 1), bd && bd.mine ? bd.c : idle ? GREY : over ? INK : DIM); text(x, y + 9, v, hb >= 0 ? MACC : idle ? GREY : p.lock === 2 ? INK : col);
+  if (bd) rect(x, y + 17, tw(v), 1, bd.c);              // something moves it: a line of that source's colour
+  else if (over) rect(x, y + 17, tw(v), 1, INK);
 }
 function drawSmpControls(M, x, y, w) {
   const c = PAL[sel.t], top = y + 13, py = y + 23, ph = 34, ny = y + 60, filt = val(M(15)), noF = filt ? "" : "the filter is off", ox = OX;      // (ox: where the rack stands now, for a list opened later)
@@ -3485,6 +3786,16 @@ function drawBarIn() {
   let x = 4 - scrollX;
   devRects = [];
   const add = (kind, slot, w) => { devRects.push({ kind, slot, x: ox + x, w }); x += 4 + w; };
+  // An instrument's extras (docs/M0-AUDIT.md 80): a bar of tabs glued to its right edge and, beyond it, whichever
+  // is open. Where two of these boxes meet they share one straight line. last: nothing is glued on after them
+  const side = (last) => {
+    if (shut.sound) return;
+    const inst = instOf(t, 2), open = ui.side === "rnd" || ui.side === "exp";
+    x -= 5; sideBar(x, y, h, inst, open || !last ? 3 : 1); x += SBW - 1;
+    if (ui.side === "rnd") { rndStrip(x, y, h, inst, last ? 1 : 3); x += RNW - 1; }
+    else if (ui.side === "exp") { expStrip(x, y, h, inst, last ? 1 : 3); x += EXW - 1; }
+    x += 5;
+  };
   if (showMaster) {                                   // the project's returns and master
     ret.forEach((kind, b) => {                        // return A and return B: each holds one of the delay, the reverb and the chorus
       x += 4 + device(x, y, [198, 198, 124][kind], h, "ret" + b, "RETURN " + "AB"[b] + "  " + FXNAME[kind], [drawDelay, drawReverb, drawChorus][kind], { acc: [ACC.dev, ACC.mix][b],
@@ -3509,8 +3820,9 @@ function drawBarIn() {
         hbtn(xr - 26, ty, 12, "<", { tip: "Previous preset", click: () => send("w_engine", t, e, (T.preset + NPRE[e] - 1) % NPRE[e]) });
       };
       const sp = panelOf(devAt(t, 2), par), stitle = (sound[0] || "") + "  " + (devName(t) || sound[1] || "");
-      add("sound", 0, device(x, y, Math.max(sp.w, tw(stitle) + (tools ? 96 : 68)), h, "sound", stitle, (bx, by) => sp.draw(bx, by, 2, par), { tools, power: power(1, 2),
+      add("sound", 0, device(x, y, Math.max(sp.w, tw(stitle) + (tools ? 96 : 68)), h, "sound", stitle, (bx, by) => sp.draw(bx, by, 2, par), { tools, power: power(1, 2), glue: 2,
         swap: () => ENGINES.map((nm, i) => ({ label: nm, on: e === i, tip: nm + ": the track's sound is replaced", pick: () => { send("w_engine", t, i, 0); say(name + " IS NOW " + nm + " " + PRESETS[i][0]); } })) }));
+      side(true);
     } else {                                          // a sampler, or a kit's chosen pad: a sample or a drum synth
       const isKit = T.type === 2, pad = isKit ? Math.max(0, Math.min(NPAD - 1, lastPitch - 36)) : 0, k = kit[pad] || { src: 0, name: sound[1] || "" };
       const drum = isKit && k.src === 1, di = Math.max(0, DRUMS.indexOf(k.name));
@@ -3523,13 +3835,20 @@ function drawBarIn() {
       const hollow = isKit && !!k.empty, title = (isKit ? "PAD " + (pad + 1) + "  " : "SAMPLER  ") + (hollow ? "EMPTY" : k.name.slice(0, 12));
       // The rack and what its chosen pad holds are one thing, drawn glued as Live draws them: the sides that meet are
       // square and share one line, the outer corners round (docs/M0-AUDIT.md 50).
-      if (isKit) add("sound", 0, device(x, y, 194, h, "rack", "DRUM RACK" + (devName(t) ? "  " + devName(t) : ""), (bx, by) => drawRack(bx, by, t, pad, ox), { power: power(1, 2), glue: 2,
+      if (isKit) {                                    // at the kit's left, as in Live's rack: the macros' bar and, open, the macros
+        const folded = !!shut.rack;
+        macBar(x, y, h, ui.mac || !folded ? 2 : 0); x += SBW - 1;
+        if (ui.mac) { macStrip(x, y, h, folded ? 1 : 3); x += macW(nmacOf()) - 1; }
+        if (folded) x += 5;
+      }
+      if (isKit) add("sound", 0, device(x, y, 194, h, "rack", "DRUM RACK" + (devName(t) ? "  " + devName(t) : ""), (bx, by) => drawRack(bx, by, t, pad, ox), { power: power(1, 2), glue: 3,
         help: "A kit's pads, in two banks of sixteen; the tiles at the left show each bank and which of its pads hold a sound. Press a pad to hear it and choose it: what it holds is shown beside the rack. Drag a pad onto another to move it there (the two change places if that one holds a sound); hold it over the other bank's tile to reach that bank. Hold Alt while dragging to copy it. Delete empties the chosen pad. A sound dragged from the browser onto a pad lands on that pad" }) - 5);
       const pp = hollow ? { w: 178, draw: (bx, by) => drawHollow(bx, by, t, pad) } : panelOf(devAt(t, 2), par);
-      add("sound", 0, device(x, y, pp.w, h, "sound", title, (bx, by) => pp.draw(bx, by, 2, par), { tools, power: isKit ? null : power(1, 2), glue: isKit ? (hollow ? 1 : 3) : 0, help: hollow ? "An empty pad. Drop a sound on it from the browser, carry another pad to it, press LOAD for a sound file, or put a drum synth on it"
+      add("sound", 0, device(x, y, pp.w, h, "sound", title, (bx, by) => pp.draw(bx, by, 2, par), { tools, power: isKit ? null : power(1, 2), glue: isKit ? (hollow ? 1 : 3) : 2, help: hollow ? "An empty pad. Drop a sound on it from the browser, carry another pad to it, press LOAD for a sound file, or put a drum synth on it"
         : pp.draw === PANELS.sampler.draw ? "A sampler. The picture is its sound: the lit part plays, from its start to its end, and each end is dragged where it stands, or its number under the picture is dragged up and down. Drag the picture up to look closer, down to draw back, sideways to move along; double-click for the whole. 1-SHOT plays the sound out, with a fade in and a fade out; CLASSIC sounds while the note is held, with an envelope, and can LOOP between two places of its own. SNAP plays each of those places from the nearest point where the sound crosses nothing. The filter is off until a kind is chosen, and its knobs are grey till then. CONTROLS, beside SAMPLE, shows the filter's shape, an LFO, which moves the level, the pitch, the pan or the filter once one of its amounts is turned up, and a pitch envelope; their numbers are dragged up and down. FX at the right is the sampler's own effect: click its name to choose one of nine, and its two knobs are named for the kind. Choose a step for locks, and the start, the end, the loop's ends, the fades and the kind of effect can each be locked on it" : "",
         swap: !isKit ? null : () => [{ label: "DRUM SAMPLER", on: !drum, tip: "A sample on this pad", pick: () => send("w_padsrc", t, pad, 0, pad % 8) },
           { label: "DRUM SYNTH", on: drum, tip: "A drum synth on this pad: its pitch is its own, whatever the pad", pick: () => send("w_padsrc", t, pad, 1, pad % 8) }] }));
+      if (!hollow) side(!isKit);                      // what the instrument comes with: the randomizer, the expression mapper
       if (isKit && !hollow) {                         // the pad's own routing, whatever it holds
         x -= 5;                                       // (glued to the pad's device, as that is to the rack)
         const rp = panelOf(devAt(t, 12), stripPar);
@@ -4216,6 +4535,7 @@ function draw(ts) {
   else if (PHONE) { BWID = 0; drawPhone(); drawMenu(); drawStatus(); }
   else {
     drawTop();
+    mapGuard();
     BWID = drawBrowser();
     if (infoOn()) BWID = Math.max(BWID, 150);           // the Info box needs its width though the browser is folded
     OX = BWID; W = FW - BWID;                           // the rest is drawn from the browser's edge
@@ -4393,7 +4713,7 @@ addEventListener("keydown", (e) => {
   if (showMaster && e.key !== " ") return;
   if (e.key === " ") { e.preventDefault(); send("w_play", S.state[0] > 0 ? 0 : 1); return; }
   if ((e.key === "r" || e.key === "R") && !e.metaKey && !e.ctrlKey && !e.altKey && (tr(sel.t).type === 3 || recOn())) { e.preventDefault(); audioRec(); return; }      // on an audio track R records sound into the chosen clip
-  if (e.key === "Escape") { menu = null; return; }
+  if (e.key === "Escape") { if (menu) menu = null; else mapEnd(); return; }
   if ((e.key === "Delete" || e.key === "Backspace") && arrange && selArr) { e.preventDefault(); send("w_arrdel", selArr.t, selArr.bar); selArr = null; return; }
   if ((e.key === "Delete" || e.key === "Backspace") && ui.tab === 1 && selNote && selNote.t === sel.t && selNote.c === sel.c && model) {      // the chosen note
     e.preventDefault();

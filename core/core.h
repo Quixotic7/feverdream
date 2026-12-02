@@ -218,6 +218,29 @@ typedef struct { char path[160]; float p[SM_NP]; uint8_t src; float d[DR_NP]; ui
 #define FD_ATTIC 4096
 typedef struct { uint16_t bar, len; uint8_t clip; } fd_arr;
 
+/* Mappings (docs/M0-AUDIT.md 80): a value of one of a track's devices follows a source. Three layers of them.
+ *   ML_RND  a random source of the device's own, one of FD_NRND, given a new number by each note: the value lands at
+ *           what its knob says plus a times that number (0..1; with MF_BI, -1..1)
+ *   ML_EXP  what the hand does (XS_*): how hard the note was struck, the pitch wheel (-1..1), the mod wheel, pressure.
+ *           The value is what its knob says plus a times that
+ *   ML_MAC  one of a kit's macros (0..1). This one takes the value over: it is a at the macro's nothing and b at its
+ *           full turn, the device's own value is written from it, and the value is not set by hand while it is held
+ * A device is named by its instance id, as a lock names it, so a mapping follows its device about and is never
+ * pointed at another; one whose device is gone does nothing and is dropped when the room is wanted. A value follows
+ * one source a layer. Only a continuous value can be mapped; and of a note's own, how hard it is struck and how late
+ * it falls (MP_VEL, MP_TIME, the random layer's alone). */
+#define FD_NMAP 64              /* mappings a track holds */
+#define FD_NRND 4               /* a device's random sources */
+#define FD_NMAC 16              /* a kit's macros, at the most; it has an even number of them, two or more */
+enum { ML_RND, ML_EXP, ML_MAC, ML_N };
+enum { XS_VEL, XS_BEND, XS_WHEEL, XS_PRESS, XS_N };
+enum { MP_VEL = 240, MP_TIME = 241 };
+enum { MF_OFF = 1, MF_BI = 2 };                        /* it is switched off; its random source reaches both ways */
+#define FD_MAP_PLACE 0x80000000u /* in a kit's own text read by itself, a mapping's device by place: this, 256 times what it is (0 a pad's device, 1 its routing, 2 an effect), and where */
+#define FD_LATE_MS 40.0f        /* a note thrown all the way late */
+typedef struct { uint32_t inst; uint8_t param, layer, src, flags; float a, b; } fd_map;
+extern const char *const FD_XS_NAME[XS_N];
+
 typedef struct {
     uint8_t type, layout, mute, solo, pad_sel, clip_sel;
     uint8_t dev_sel;            /* its chosen device: 0 the sequencer, 1 the sound, 2..5 the effect in that place, 6 MIX */
@@ -246,6 +269,11 @@ typedef struct {
      * with any pad soloed, only the soloed ones play. The notes stay written, and a pad's lights and lane are as
      * they were: this is the mixer's, as a track's own mute and solo are */
     uint32_t pmute, psolo;
+    /* its mappings, and a kit's macros: how many it shows, where each stands, and what each is called (empty: MACRO n) */
+    uint8_t nmap, nmac;
+    fd_map map[FD_NMAP];
+    float mac[FD_NMAC];
+    char macname[FD_NMAC][12];
     float synth[SY_NP];
     fd_slot slot[FD_NPAD];      /* a kit's pads; a sampler's one sound; an audio track's sixteen sounds */
     fd_trig deftrig;            /* what a new step gets */
@@ -319,6 +347,16 @@ const fd_lock *m_lock_get(const fd_clip *c, int step, uint32_t inst, int param);
 int m_lock_set(fd_clip *c, int step, uint32_t inst, int param, float v);
 void m_lock_del(fd_clip *c, int step, uint32_t inst, int param);
 void m_ids_fix(fd_project *p);                          /* every device without an instance id is given one */
+/* mappings (docs/M0-AUDIT.md 80) */
+int m_map_find(const fd_track *t, uint32_t inst, int param, int layer);     /* its place among the track's, or -1 */
+const char *m_map_why(fd_project *p, int t, uint32_t inst, int param, int layer, int src);     /* 0: that value may follow that source; or why not, in words */
+int m_map_put(fd_project *p, int t, uint32_t inst, int param, int layer, int src);       /* its place, made if it was not there; -1: no room */
+void m_map_del(fd_track *t, int i);
+void m_map_prune(fd_project *p, int t);                 /* the ones whose device or macro is gone are let go */
+const fd_map *m_map_held(const fd_track *t, uint32_t inst, int param);      /* the macro's mapping that holds that value, or 0 */
+void m_mac_apply(fd_project *p, int t, int macro);      /* every value that macro holds (-1: any macro) is written from where it stands */
+const char *m_mac_name(const fd_track *t, int i, char buf[12]);
+void m_map_copy(fd_project *p, int t, uint32_t from, uint32_t to);          /* a device copied: the copy follows what the first follows */
 uint32_t m_src_inst(const fd_track *t, int pad);        /* the device a note sounds: a kit's pad, else the track's sound */
 int m_clip_end(const fd_clip *c);                       /* the loop's last page */
 int m_fn_add(fd_clip *c, int kind);                     /* at the end of the chain, with its usual amount. -1: full */
@@ -543,6 +581,22 @@ int rc_jack(int which);            /* the input for the stretch being made: 0 wh
 typedef struct { uint16_t frame; uint8_t st, d1, d2; } fd_mev;
 int q_midi_out_take(fd_mev *out, int max);              /* up to max of them, oldest first; what is left waits for the next call */
 void q_midi_in(int chosen, int st, int d1, int d2);     /* a note from outside: played by the tracks that listen for it (fd_track.mi) */
+
+/* What moves a note's values (mod.c, docs/M0-AUDIT.md 80), all the audio thread's.
+ *   md_note   a note begins on device inst of track t (slot: its kit pad, else 0): its random sources take new
+ *             numbers, unless md_late gave them a moment ago; *vel is changed by what is mapped to it
+ *   md_offs   what that note's own sources (the random ones, how hard it was struck) add to each of the device's
+ *             values, for as long as it sounds: a bit a value that has something added
+ *   md_live   what the hand's sources add now (the wheels, pressure): the same, asked again each stretch
+ *   md_late   a sequencer is about to start a note of that pitch: how many ticks late its timing is thrown */
+void md_init(void);
+void md_note(int t, int slot, uint32_t inst, int *vel);
+uint32_t md_offs(float *add, int np);
+uint32_t md_live(int t, uint32_t inst, float *add, int np);
+int md_late(int t, int pitch);
+void md_expr_set(int t, int src, float v);              /* XS_BEND (0.5: at rest), XS_WHEEL, XS_PRESS: where the hand has it, 0..1 */
+float md_expr(int t, int src);
+const float *md_rolled(int t, int slot);                /* that device's random sources as its newest note found them, FD_NRND of them */
 
 /* the starter engines past the sub synth and the sampler (synths.c): FM, the plucked string, a kit pad's drum synth */
 void e_init(void);

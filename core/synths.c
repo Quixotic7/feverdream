@@ -115,6 +115,15 @@ void e_drum(int t, int slot, int vel, const fd_clip *c, int step)
         for (i = 0; i < c->nl; i++)
             if (c->l[i].step == step && c->l[i].inst == P.t[t].slot[slot].id && c->l[i].param < DR_NP)
                 v->dp[c->l[i].param] = c->l[i].v, v->mask |= 1u << c->l[i].param;
+    {                                                   /* what follows a source lands where the source puts it, for this note (docs/M0-AUDIT.md 80) */
+        float add[DR_NP];
+        const uint32_t mm = (md_offs(add, DR_NP) | md_live(t, P.t[t].slot[slot].id, add, DR_NP)) & ~v->mask;
+        for (i = 0; i < DR_NP && mm; i++)
+            if ((mm >> i) & 1u) {
+                const float x = v->dp[i] + add[i];
+                v->dp[i] = x < 0 ? 0 : x > 1 ? 1 : x, v->mask |= 1u << i;
+            }
+    }
     v->gate = 0;                                        /* a drum is one shot: it is nobody's held note */
     v->vel = ((float)vel / 127.0f) * ((float)vel / 127.0f);
     v->freq = 440.0f * powf(2.0f, (v->dp[DR_PITCH] - 69.0f) / 12.0f);

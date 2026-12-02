@@ -160,6 +160,8 @@ void q_emit(int t, int64_t tick, int clip, int step, int pitch, int vel, int len
     }
     if (++g_emit[t] > Q.peak_ev)
         Q.peak_ev = g_emit[t];
+    if (P.t[t].nmap)                                    /* its timing thrown late by a random source (docs/M0-AUDIT.md 80): the whole note, its end with it */
+        tick += md_late(t, pitch);
     push(1, tick, t, clip, step, pitch, vel, len, slide);
 }
 /* the track falls silent now: its sounding notes end and nothing of its waits to start or to end */
@@ -899,14 +901,19 @@ void q_audition(int t, const fd_clip *c, int step)
 void q_midi_in(int chosen, int st, int d1, int d2)
 {
     const int kind = st & 0xF0, ch = (st & 15) + 1, vel = kind == 0x90 ? d2 & 127 : 0;
+    /* what the hand does besides notes (docs/M0-AUDIT.md 80): the pitch wheel, the mod wheel, pressure on the keys or on one of them */
+    const int xs = kind == 0xE0 ? XS_BEND : kind == 0xB0 && (d1 & 127) == 1 ? XS_WHEEL : kind == 0xD0 || kind == 0xA0 ? XS_PRESS : -1;
+    const float xv = kind == 0xE0 ? (float)(((d2 & 127) << 7) | (d1 & 127)) / 16383.0f : (float)((kind == 0xD0 ? d1 : d2) & 127) / 127.0f;
     int t;
-    if (kind != 0x90 && kind != 0x80)
+    if (kind != 0x90 && kind != 0x80 && xs < 0)
         return;
     for (t = 0; t < FD_NT; t++) {
         const int mi = P.t[t].mi;
         if (P.t[t].type == TY_AUDIO)
             continue;
-        if (mi == 0 ? t == chosen : mi == 17 || mi == ch)
-            q_pad(t, d1 & 127, vel);
+        if (mi == 0 ? t == chosen : mi == 17 || mi == ch) {
+            if (xs >= 0) md_expr_set(t, xs, xv);
+            else q_pad(t, d1 & 127, vel);
+        }
     }
 }

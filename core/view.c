@@ -94,7 +94,7 @@ EXPORT const char *w_trignames(void)
     return w_txt;
 }
 /* for the pictures: a track's scope (FD_NT: the master's), the sub synth's newest voice, a sample's outline */
-static float g_scopebuf[FD_SCOPE], g_live[12];
+static float g_scopebuf[FD_SCOPE], g_live[20];
 static uint8_t g_wave[4 + 128];
 EXPORT float *w_scope(int t) { d_scope(t < 0 || t > FD_NT ? FD_NT : t, g_scopebuf); return g_scopebuf; }
 /* On a kit or a sampler track the first is the sampler's reading place instead. On an audio track the first three are LOOP's instead: where it is reading (0..1 of the sound, -1 silent), how
@@ -114,6 +114,15 @@ EXPORT float *w_live(int t, int c)
          * the track and clip it records into, the seconds so far, the input's level, what it records from */
         const fd_rec *q = rc_get();
         g_live[6] = (float)q->state, g_live[7] = (float)q->t, g_live[8] = (float)q->c, g_live[9] = (float)q->n / FD_SR, g_live[10] = rc_in_peak(), g_live[11] = (float)q->src;
+    }
+    {   /* what moves a note's values (docs/M0-AUDIT.md 80): the random sources of the track's instrument (a kit's chosen pad's) as its newest note found
+         * them, four of them; then how hard the track's newest note was struck, its pitch wheel (a half: at rest), its mod wheel and its pressure */
+        const float *rl = md_rolled(t, P.t[t].type == TY_KIT ? P.t[t].pad_sel & (FD_NPAD - 1) : 0);
+        int i;
+        for (i = 0; i < FD_NRND; i++)
+            g_live[12 + i] = rl[i];
+        for (i = 0; i < XS_N; i++)
+            g_live[16 + i] = md_expr(t, i);
     }
     return g_live;
 }
@@ -163,21 +172,21 @@ EXPORT uint8_t *w_wave(int t, int c)
 
 /* What moves, for one chosen track and clip, as the block of bytes a host sends a client (plat/net/serve.c). After a
  * type byte (132) and three of padding, all little-endian: 176 numbers of state, 4 of the compressors' grip, the
- * load, 12 of the newest voice and the recorder, 12 of what the engine costs, 512 of the track's scope, 512 of the master's, 50 of TUMBLE's picture; then 128 bytes
+ * load, 20 of the newest voice, the recorder and what moves a note's values, 12 of what the engine costs, 512 of the track's scope, 512 of the master's, 50 of TUMBLE's picture; then 128 bytes
  * of lanes and 132 of the sample's outline. Nothing of the project is in it. It is made by the thread that makes the
  * sound, which is the only one that may look: no memory is taken. Returns the bytes written, or 0 if out is too small. */
 int w_tele(int t, int c, int from, int to, float load, uint8_t *out, int cap)
 {
     int at = 4;
     t = t < 0 ? 0 : t >= FD_NT ? FD_NT - 1 : t, c = c < 0 ? 0 : c >= FD_NC ? FD_NC - 1 : c;
-    if (cap < 4 + (int)sizeof(float) * (176 + FD_NINS + 1 + 12 + 12 + 2 * FD_SCOPE + 2 + FD_NBALL * 4) + FD_NLANE * 8 + 132)
+    if (cap < 4 + (int)sizeof(float) * (176 + FD_NINS + 1 + 20 + 12 + 2 * FD_SCOPE + 2 + FD_NBALL * 4) + FD_NLANE * 8 + 132)
         return 0;
     out[0] = 132, out[1] = out[2] = out[3] = 0;
 #define F(src, n) memcpy(out + at, src, sizeof(float) * (n)), at += (int)sizeof(float) * (n)
     F(w_state(), 176);
     F(w_insgr(t), FD_NINS);
     F(&load, 1);
-    F(w_live(t, c), 12);
+    F(w_live(t, c), 20);
     F(w_res(), 12);
     F(w_scope(t), FD_SCOPE);
     F(w_scope(FD_NT), FD_SCOPE);

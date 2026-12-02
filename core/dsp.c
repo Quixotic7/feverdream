@@ -55,6 +55,8 @@ typedef struct {
      * and its place between the sides are come to over a few milliseconds (velt, glt, grt), not stepped to */
     uint32_t mask;
     float p[SM_NP], hit, velt, glt, grt;
+    uint32_t mm;                                        /* what its note's own sources add to its values (docs/M0-AUDIT.md 80): a bit a value, and how much */
+    float mo[SM_NP];
     double key;                                         /* how far the note it was played at moves its pitch: 1 on a kit's pad */
     /* its effect, its LFO and its pitch envelope (docs/M0-AUDIT.md 79) */
     int fx;                                             /* the kind (SFX_*), kept inside what there is */
@@ -427,11 +429,16 @@ static void smp_render(int t, float *l, float *r, int n)
         g_voices++;
         {                                               /* a value turned while it sounds: taken now, but for the ones its step locked */
             const float *base = P.t[t].slot[v->slot & (FD_NPAD - 1)].p;
-            float p[SM_NP];
+            float p[SM_NP], lv[SM_NP];
+            uint32_t lm;
             int j, turned = 0;
-            for (j = 0; j < SM_NP; j++)
-                if ((p[j] = (v->mask >> j) & 1u ? v->p[j] : base[j]) != v->p[j] && j != SM_MODE && j != SM_REV)
+            memcpy(lv, v->mo, sizeof lv);               /* .. and what follows a source: the note's own part, and where the hand has the wheels now */
+            lm = (P.t[t].nmap ? md_live(t, m_src_inst(&P.t[t], v->slot), lv, SM_NP) : 0) | v->mm;
+            for (j = 0; j < SM_NP; j++) {
+                const float b = (lm >> j) & 1u ? (base[j] + lv[j] < 0 ? 0 : base[j] + lv[j] > 1 ? 1 : base[j] + lv[j]) : base[j];
+                if ((p[j] = (v->mask >> j) & 1u ? v->p[j] : b) != v->p[j] && j != SM_MODE && j != SM_REV)
                     turned = 1;
+            }
             if (turned)
                 smp_set(v, sm, p, 0);
         }
@@ -726,8 +733,8 @@ static void smp_on(int t, int pitch, int vel, const fd_clip *c, int step)
     const int slot = tr->type == TY_KIT ? (pitch - 36) & (FD_NPAD - 1) : 0;
     const sample_t *sm = &SAM[t][slot];
     smp_voice *v = 0;
-    float p[SM_NP];
-    uint32_t mask = 0;
+    float p[SM_NP], mo[SM_NP], lv[SM_NP];
+    uint32_t mask = 0, mm, lm;
     int k, i;
     if (!sm->d || sm->n < 2)
         return;
@@ -736,6 +743,12 @@ static void smp_on(int t, int pitch, int vel, const fd_clip *c, int step)
         for (i = 0; i < c->nl; i++)
             if (c->l[i].step == step && c->l[i].inst == m_src_inst(tr, slot) && c->l[i].param < SM_NP)
                 p[c->l[i].param] = c->l[i].v, mask |= 1u << c->l[i].param;
+    mm = md_offs(mo, SM_NP);                            /* what follows a source (docs/M0-AUDIT.md 80): the note's own part is kept with the voice, the hand's is asked again each stretch */
+    memcpy(lv, mo, sizeof lv);
+    lm = mm | md_live(t, m_src_inst(tr, slot), lv, SM_NP);
+    for (i = 0; i < SM_NP && lm; i++)
+        if (((lm & ~mask) >> i) & 1u)
+            p[i] = p[i] + lv[i] < 0 ? 0 : p[i] + lv[i] > 1 ? 1 : p[i] + lv[i];
     for (k = 0; k < NMV; k++)                           /* a kit pad hit again: its last hit gives way */
         if (tr->type == TY_KIT && s->v[k].on && s->v[k].slot == slot && s->v[k].stage < 2)
             s->v[k].stage = 2, s->v[k].mode = 0, s->v[k].gate = 0;
@@ -748,6 +761,7 @@ static void smp_on(int t, int pitch, int vel, const fd_clip *c, int step)
                 v = &s->v[k];
     memset(v, 0, sizeof *v);
     v->on = 1, v->gate = 1, v->slot = slot, v->pitch = pitch, v->age = ++s->age, v->mask = mask;
+    v->mm = mm, memcpy(v->mo, mo, sizeof v->mo);
     v->rev = p[SM_REV] > 0.5f, v->mode = p[SM_MODE] > 0.5f;
     v->key = tr->type == TY_KIT ? 1.0 : pow(2.0, (double)(pitch - 60) / 12.0);
     v->hit = ((float)vel / 127.0f) * ((float)vel / 127.0f);
@@ -953,22 +967,36 @@ void d_note_on(int t, int pitch, int vel, const fd_clip *c, int step, int slide)
     if (tr->type == TY_SYNTH) {
         const in_at *q = inst(t);
         if (q->st) {
-            float lv[FD_NINSTV];
-            const fd_noteon on = { pitch, vel, slide, locks_of(c, step, tr->id_src, lv), lv };
-            const fd_inctx x = ctx_of(t);
-            q->cls->note_on(q->st, &x, &on);
+            float lv[FD_NINSTV], add[FD_NINSTV];
+            uint32_t lm = locks_of(c, step, tr->id_src, lv), mm;
+            int i;
+            md_note(t, 0, tr->id_src, &vel);            /* what follows a source lands where the source puts it, for this note (docs/M0-AUDIT.md 80): as a lock would, and a step's own lock comes first */
+            mm = md_offs(add, SY_NP), mm |= md_live(t, tr->id_src, add, SY_NP);
+            for (i = 0; i < SY_NP && mm; i++)
+                if (((mm & ~lm) >> i) & 1u) {
+                    const float v = tr->synth[i] + add[i];
+                    lv[i] = v < 0 ? 0 : v > 1 ? 1 : v, lm |= 1u << i;
+                }
+            {
+                const fd_noteon on = { pitch, vel, slide, lm, lv };
+                const fd_inctx x = ctx_of(t);
+                q->cls->note_on(q->st, &x, &on);
+            }
         }
     } else if (tr->type == TY_KIT) {
         const int slot = (pitch - 36) & (FD_NPAD - 1), group = (int)(tr->slot[slot].strip[PS_CHOKE] + 0.5f);
         if (!m_pad_heard(tr, slot))                     /* muted, or another pad is soloed: it plays nothing, chokes nothing and does not light */
             return;
         g_hits[t][slot]++;
+        md_note(t, slot, tr->slot[slot].id, &vel);
         if (group)                                      /* its choke group's other pads fall silent */
             smp_choke(t, group, slot), e_choke(t, group, slot);
         if (tr->slot[slot].src == SRC_DRUM) e_drum(t, slot, vel, c, step);
         else smp_on(t, pitch, vel, c, step);
-    } else
+    } else {
+        md_note(t, 0, tr->id_src, &vel);
         smp_on(t, pitch, vel, c, step);
+    }
 }
 
 void d_note_off(int t, int pitch)
@@ -1287,6 +1315,7 @@ void d_init(void)
         pool_of(sizeof(syn_t)), pool_of(E_FM.state_size), pool_of(E_PLUCK.state_size);
     }
     memset(SMP, 0, sizeof SMP);
+    md_init();
     memset(LP, 0, sizeof LP);
     memset(g_miss, 0, sizeof g_miss);
     memset(g_gl, 0, sizeof g_gl), memset(g_gr, 0, sizeof g_gr), memset(g_meter, 0, sizeof g_meter);     /* the faders come up from nothing, as at the very first start: an engine begun again sounds as one begun once */

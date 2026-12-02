@@ -180,6 +180,44 @@ static void write_head(FILE *f, const fd_project *p)
     fprintf(f, "]");
 }
 
+/* A kit's macros and a track's mappings (docs/M0-AUDIT.md 80), each ending in a comma: how many macros, where each
+ * stands, their names where any has one; and a mapping as seven numbers: its device's id, the value, the layer, the
+ * source, its flags, and its two numbers. A file without them is as it always was. In a kit's own text (kit) a
+ * mapping names its device by where it sits instead, since a kit loaded is new devices: eight numbers, the first two
+ * what it is (0 a pad's device, 1 its routing, 2 an effect) and its place */
+static void write_maps(FILE *f, const fd_project *p, int t, int kit)
+{
+    const fd_track *k = &p->t[t];
+    int i, any = 0, first = 1;
+    if (k->type == TY_KIT) {
+        fprintf(f, "\"nmac\":%d,\"mac\":[", k->nmac);
+        for (i = 0; i < k->nmac && i < FD_NMAC; i++)
+            fprintf(f, "%s%.4f", i ? "," : "", (double)k->mac[i]), any |= k->macname[i][0];
+        fprintf(f, "],");
+        if (any) {
+            fprintf(f, "\"macn\":[");
+            for (i = 0; i < k->nmac && i < FD_NMAC; i++)
+                fprintf(f, "%s", i ? "," : ""), wstr(f, k->macname[i]);
+            fprintf(f, "],");
+        }
+    }
+    if (!k->nmap)
+        return;
+    fprintf(f, "\"maps\":[");
+    for (i = 0; i < k->nmap; i++) {
+        const fd_map *m = &k->map[i];
+        if (kit) {
+            fd_inst in;
+            if (!r_find((fd_project *)p, t, m->inst, &in) || (in.role != RL_PAD && in.role != RL_STRIP && in.role != RL_INS))
+                continue;
+            fprintf(f, "%s[%d,%d,", first ? "" : ",", in.role == RL_PAD ? 0 : in.role == RL_STRIP ? 1 : 2, in.at);
+        } else
+            fprintf(f, "%s[%u,", first ? "" : ",", (unsigned)m->inst);
+        fprintf(f, "%d,%d,%d,%d,%.4f,%.4f]", m->param, m->layer, m->src, m->flags, (double)m->a, (double)m->b), first = 0;
+    }
+    fprintf(f, "],");
+}
+
 /* a track without its clips, without the braces */
 static void write_track(FILE *f, const fd_project *p, int t)
 {
@@ -197,6 +235,7 @@ static void write_track(FILE *f, const fd_project *p, int t)
             k->out_to, k->ev_to);
     if (k->pmute || k->psolo)                           /* a kit's pads muted and soloed, a bit a pad: a file without them is as it always was */
         fprintf(f, "\"pmute\":%u,\"psolo\":%u,", (unsigned)k->pmute, (unsigned)k->psolo);
+    write_maps(f, p, t, 0);
     if (k->mo || k->mi || k->ain)                       /* its routes to and from outside, where it has any: a file without them is as it always was */
         fprintf(f, "\"mo\":%d,\"mi\":%d,\"ain\":%d,", k->mo, k->mi, k->ain);
     if (k->type == TY_AUDIO) {                          /* an audio track's sixteen sounds, by place: its clips name them so */
@@ -457,7 +496,9 @@ char *st_kit_text(const fd_project *p, int t, const char *name, size_t *n)
         fprintf(f, "%s\n", first ? "" : ","), first = 0;
         write_dev(f, q, q->role == RL_PAD ? k->slot[q->at].path : 0, -1);
     }
-    fprintf(f, "]}");
+    fprintf(f, "],");
+    write_maps(f, p, t, 1);                             /* its macros, and what they and its pads' own sources reach */
+    fprintf(f, "\"end\":1}");
     if (fclose(f) != 0) {
         free(b);
         return 0;
@@ -612,6 +653,7 @@ static void read_values(const jn *d, const fd_devtype *ty, float *out, int cap)
 }
 
 /* a list of devices into track t (or, with t under 0, into the project: its returns and master) */
+static void read_maps(const jn *tk, fd_track *k, int kit);
 static void read_devices(fd_project *p, int t, const jn *list)
 {
     fd_track *k = t >= 0 ? &p->t[t] : 0;
@@ -808,6 +850,7 @@ static int parse(fd_project *p, char *text, long sz)
         }
         k->mute = (uint8_t)jnum(tk, "mute", 0), k->solo = (uint8_t)jnum(tk, "solo", 0);
         k->pmute = (uint32_t)jnum(tk, "pmute", 0), k->psolo = (uint32_t)jnum(tk, "psolo", 0);
+        read_maps(tk, k, 0);
         if (k->type == TY_AUDIO) {
             const jn *sn = jget(tk, "sounds") ? jget(tk, "sounds")->child : 0;
             int si, sk, sj;
@@ -1031,6 +1074,39 @@ void st_text_name(const char *text, size_t n, char *out, int cap)
     jdone(keep);
 }
 
+/* a kit's macros and a track's mappings, as write_maps wrote them. kit: a mapping names its device by place: kept
+ * so (FD_MAP_PLACE, then what it is and where), for the command that loads the kit to turn into the device there */
+static void read_maps(const jn *tk, fd_track *k, int kit)
+{
+    double v[FD_NMAC];
+    const jn *x;
+    int i, n = (int)jnum(tk, "nmac", k->nmac);
+    k->nmac = (uint8_t)(n < 2 || n > FD_NMAC ? 8 : n & ~1);
+    n = jarr(jget(tk, "mac"), v, FD_NMAC);
+    for (i = 0; i < n; i++)
+        k->mac[i] = (float)(v[i] < 0 ? 0 : v[i] > 1 ? 1 : v[i]);
+    for (x = jget(tk, "macn") ? jget(tk, "macn")->child : 0, i = 0; x && i < FD_NMAC; x = x->next, i++)
+        if (x->type == 's') {
+            int j;
+            for (j = 0; j < x->slen && j < (int)sizeof k->macname[0] - 1; j++)
+                k->macname[i][j] = x->str[j];
+            k->macname[i][j] = 0;
+        }
+    k->nmap = 0;
+    for (x = jget(tk, "maps") ? jget(tk, "maps")->child : 0; x && k->nmap < FD_NMAP; x = x->next) {
+        double q[8];
+        const int o = kit ? 2 : 1;
+        fd_map *m = &k->map[k->nmap];
+        if (jarr(x, q, 8) != o + 6 || q[0] < 0 || q[o] < 0 || q[o] > 255 || q[o + 1] < 0 || q[o + 1] >= ML_N || q[o + 2] < 0 || q[o + 2] > 63)
+            continue;
+        memset(m, 0, sizeof *m);
+        m->inst = kit ? FD_MAP_PLACE | ((uint32_t)q[0] & 3u) << 8 | ((uint32_t)q[1] & 255u) : (uint32_t)q[0];
+        m->param = (uint8_t)q[o], m->layer = (uint8_t)q[o + 1], m->src = (uint8_t)q[o + 2], m->flags = (uint8_t)((int)q[o + 3] & (MF_OFF | MF_BI));
+        m->a = (float)(q[o + 4] < -1 ? -1 : q[o + 4] > 1 ? 1 : q[o + 4]), m->b = (float)(q[o + 5] < 0 ? 0 : q[o + 5] > 1 ? 1 : q[o + 5]);
+        k->nmap++;
+    }
+}
+
 int st_kit_parse(const char *text, size_t n, fd_project *p, int *left_out)
 {
     char *keep, uid[40];
@@ -1046,6 +1122,7 @@ int st_kit_parse(const char *text, size_t n, fd_project *p, int *left_out)
         left += d->type == '{' && !type_named(d, uid, sizeof uid);
     g_lost = 0, g_top = 0, g_fmt = 3, g_notes = 0;
     read_devices(p, 0, list);
+    read_maps(root, &p->t[0], 1);
     p->nattic = 0;
     m_insert_pack(&p->t[0]);
     *left_out = left;

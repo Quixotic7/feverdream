@@ -559,6 +559,116 @@ int main(void)
             ok("which effect a note has can be locked on its step, and the effect is kept with the kit", x > y * 2.5f && okp, d);
         }
     }
+    /* values that follow a source: what the hand does, a device's random sources, a kit's macros (docs/M0-AUDIT.md 80) */
+    {
+#define MAPB(layer, src, what) ((layer) + 16 * (src) + 1024 * (what))
+        const int id = (int)m_src_inst(&P.t[0], 0);
+        float plain, x, y, lo = 1e9f, hi = 0, same_lo = 1e9f, same_hi = 0;
+        int n0, n1, n2, i, okp, r1, r2, r3, late_max = 0, late_min = 1 << 30;
+        fresh(TONE, "TONE");
+        V()[SM_LEVEL] = 0.5f;
+        nout = 0, d_note_on(0, 36, 127, 0, 0, 0), rec(0.3), plain = peak(0.1, 0.2);
+        r1 = C(FC_MAP, 0, -1, SM_LEVEL, MAPB(ML_EXP, XS_VEL, 0), id, 0.5f);
+        nout = 0, d_note_on(0, 36, 127, 0, 0, 0), rec(0.3), x = peak(0.1, 0.2);
+        nout = 0, d_note_on(0, 36, 64, 0, 0, 0), rec(0.3), y = peak(0.1, 0.2);
+        snprintf(d, sizeof d, "level at a half, struck full: %.4f; with how hard it is struck mapped half way up the level: %.4f struck full (four times as loud is %.4f), %.4f struck half as hard", (double)plain, (double)x, (double)plain * 4, (double)y);
+        ok("how hard a note is struck moves a value mapped to it, from where its knob stands", r1 >= 0 && fabsf(x / plain - 4) < 0.1f && y < x * 0.2f && V()[SM_LEVEL] == 0.5f, d);
+
+        fresh(TONE, "TONE");                            /* the pitch wheel, moved under a sounding note */
+        r1 = C(FC_MAP, 0, -1, SM_TUNE, MAPB(ML_EXP, XS_BEND, 0), id, 0.25f);    /* a quarter of the tune knob's four octaves: an octave at the wheel's end */
+        nout = 0, d_note_on(0, 36, 100, 0, 0, 0), rec(0.1), n0 = cross(0.02, 0.1);
+        C(FC_EXPR, 0, -1, XS_BEND, 0, 0, 1.0f), rec(0.1), n1 = cross(0.12, 0.2);
+        C(FC_EXPR, 0, -1, XS_BEND, 0, 0, 0.5f), rec(0.1), n2 = cross(0.22, 0.3);
+        snprintf(d, sizeof d, "times the tone comes up through nothing in 80 ms: %d with the wheel at rest, %d with it pushed to its end, %d let go again", n0, n1, n2);
+        ok("the pitch wheel moves a value mapped to it while the note sounds, and lets it back", r1 >= 0 && abs(n1 - 2 * n0) <= 2 && abs(n2 - n0) <= 1, d);
+
+        fresh(TONE, "TONE");                            /* a random source: a new number each note */
+        for (i = 0; i < 12; i++) {
+            nout = 0, d_note_on(0, 36, 100, 0, 0, 0), rec(0.2), x = peak(0.1, 0.15);
+            same_lo = x < same_lo ? x : same_lo, same_hi = x > same_hi ? x : same_hi;
+        }
+        V()[SM_LEVEL] = 1;
+        r1 = C(FC_MAP, 0, -1, SM_LEVEL, MAPB(ML_RND, 1, 0), id, -0.8f);
+        for (i = 0; i < 12; i++) {
+            nout = 0, d_note_on(0, 36, 100, 0, 0, 0), rec(0.2), x = peak(0.1, 0.15);
+            lo = x < lo ? x : lo, hi = x > hi ? x : hi;
+        }
+        r2 = C(FC_MAP, 0, -1, SM_LEVEL, MAPB(ML_RND, 1, 3), id, 0);            /* switched off: the knob's own again */
+        nout = 0, d_note_on(0, 36, 100, 0, 0, 0), rec(0.2), y = peak(0.1, 0.15);
+        snprintf(d, sizeof d, "twelve notes with nothing mapped: %.4f to %.4f; with a random source mapped down the level: %.4f to %.4f; switched off: %.4f", (double)same_lo, (double)same_hi, (double)lo, (double)hi, (double)y);
+        ok("a random source gives a mapped value a new place each note, never past its reach, and none when switched off", r1 >= 0 && r2 >= 0 && same_hi - same_lo < 1e-5f && hi > lo * 2 && hi <= y * 1.001f && lo >= y * 0.2f * 0.2f * 0.99f, d);
+
+        C(FC_MAP, 0, -1, SM_LEVEL, MAPB(ML_RND, 1, 4), id, 0);                /* how hard and how late, of the note itself */
+        okp = P.t[0].nmap == 0;
+        r1 = C(FC_MAP, 0, -1, MP_VEL, MAPB(ML_RND, 0, 0), id, -1.0f);
+        lo = 1e9f, hi = 0;
+        for (i = 0; i < 12; i++) {
+            nout = 0, d_note_on(0, 36, 127, 0, 0, 0), rec(0.2), x = peak(0.1, 0.15);
+            lo = x < lo ? x : lo, hi = x > hi ? x : hi;
+        }
+        r2 = C(FC_MAP, 0, -1, MP_TIME, MAPB(ML_RND, 2, 0), id, 1.0f);
+        for (i = 0; i < 40; i++) {
+            const int late = md_late(0, 36);
+            late_min = late < late_min ? late : late_min, late_max = late > late_max ? late : late_max;
+        }
+        r3 = C(FC_MAP, 0, -1, MP_TIME, MAPB(ML_EXP, XS_WHEEL, 0), id, 1.0f);    /* (the hand's sources do not move a note in time) */
+        snprintf(d, sizeof d, "struck full twelve times with a random source mapped down its velocity: %.4f to %.4f; forty notes thrown late: %d to %d ticks, where 40 ms at 120 a minute is %d; the mod wheel asked to: %d", (double)lo, (double)hi, late_min, late_max, (int)(0.04 * 2 * 4 * FD_STEP), r3);
+        ok("a random source can move how hard a note is struck and how late it falls", okp && r1 >= 0 && r2 >= 0 && hi > lo * 2 && late_min >= 0 && late_max > 100 && late_max <= (int)(0.04 * 2 * 4 * FD_STEP) + 1 && r3 == -1000, d);
+
+        fresh(TONE, "TONE");                            /* a kit's macro takes a value over */
+        {
+            static fd_project q;
+            const int sid = (int)P.t[0].slot[0].sid;
+            char *text, *blob;
+            size_t n = 0;
+            int left = -1, held, freed, kitok, projok, loaded, refused, count;
+            V()[SM_LEVEL] = 0.2f;
+            r1 = C(FC_MAP, 0, -1, SM_LEVEL, MAPB(ML_MAC, 0, 0), id, 0.6f);       /* from where it stands, 0.2, to 0.8 */
+            r2 = C(FC_MAP, 0, -1, PS_S1, MAPB(ML_MAC, 0, 0), sid, 0.5f);        /* and the pad's send to return A, from nothing to a half */
+            C(FC_MACRO, 0, -1, 0, 0, 0, 1.0f);
+            x = V()[SM_LEVEL], y = P.t[0].slot[0].strip[PS_S1];
+            C(FC_MACRO, 0, -1, 0, 0, 0, 0.5f);
+            held = fabsf(x - 0.8f) < 1e-4f && fabsf(y - 0.5f) < 1e-4f && fabsf(V()[SM_LEVEL] - 0.5f) < 1e-4f && fabsf(P.t[0].slot[0].strip[PS_S1] - 0.25f) < 1e-4f;
+            refused = C(FC_PARAM_SET, 0, -1, SM_LEVEL, -1, id, 0.9f) == -1000 && fabsf(V()[SM_LEVEL] - 0.5f) < 1e-4f;
+            C(FC_MAP, 0, -1, SM_LEVEL, MAPB(ML_MAC, 0, 2), id, 0.4f);           /* its MAX drawn in: it stands half way between 0.2 and 0.4 */
+            held = held && fabsf(V()[SM_LEVEL] - 0.3f) < 1e-4f;
+            text = st_to_text(&P, &n);
+            projok = text && st_from_text(&q, text, n) && q.t[0].nmap == 2 && q.t[0].nmac == 8 && fabsf(q.t[0].mac[0] - 0.5f) < 1e-3f && q.t[0].map[0].inst == (uint32_t)id && fabsf(q.t[0].map[0].b - 0.4f) < 1e-3f;
+            free(text);
+            text = st_kit_text(&P, 0, "MAC", &n);
+            kitok = text && st_kit_parse(text, n, &q, &left) && q.t[0].nmap == 2 && (q.t[0].map[0].inst & FD_MAP_PLACE) && q.t[0].map[1].inst == (FD_MAP_PLACE | 1u << 8);
+            C(FC_MAP, 0, -1, SM_LEVEL, MAPB(ML_MAC, 0, 3), id, 0);              /* switched off: back at its MIN, and the hand's */
+            freed = fabsf(V()[SM_LEVEL] - 0.2f) < 1e-4f && C(FC_PARAM_SET, 0, -1, SM_LEVEL, -1, id, 0.9f) >= 0 && fabsf(V()[SM_LEVEL] - 0.9f) < 1e-4f;
+            count = C(FC_MACRO, 0, -1, 0, 1, 3, 0) == -1000 && C(FC_MACRO, 0, -1, 0, 1, 16, 0) >= 0 && P.t[0].nmac == 16 && C(FC_MAP, 0, -1, PS_S2, MAPB(ML_MAC, 15, 0), sid, 0.5f) >= 0
+                && C(FC_MACRO, 0, -1, 0, 1, 8, 0) >= 0 && m_map_find(&P.t[0], (uint32_t)sid, PS_S2, ML_MAC) < 0;
+            C(FC_PROJECT_NEW, -1, -1, 0, 0, 0, 0);      /* the kit into a new project: its macros come with it and hold the new devices */
+            blob = text;
+            {
+                const fd_cmd k = { FC_KIT_LOAD, 0, 0, 0, -1, -1, -1, 0, 0, 0, 0 };
+                fd_reply rr;
+                loaded = blob && fd_cmd_apply(&k, blob, (int)n, &rr) && P.t[0].nmap == 2 && P.t[0].map[0].inst == P.t[0].slot[0].id && P.t[0].map[1].inst == P.t[0].slot[0].sid
+                    && fabsf(P.t[0].slot[0].p[SM_LEVEL] - 0.3f) < 1e-3f;
+            }
+            free(text);
+            C(FC_MACRO, 0, -1, 0, 0, 0, 0);
+            loaded = loaded && fabsf(P.t[0].slot[0].p[SM_LEVEL] - 0.2f) < 1e-3f && fabsf(P.t[0].slot[0].strip[PS_S1]) < 1e-3f;
+            snprintf(d, sizeof d, "mapped: %d %d; the macro full, then at a half, then its MAX drawn in: %s; set by hand while held: %s; kept in the project: %s; in the kit, by place: %s; switched off: %s; the count: %s; the kit loaded into a new project: %s",
+                     r1, r2, held ? "as told" : "NOT", refused ? "refused" : "TAKEN", projok ? "yes" : "NO", kitok ? "yes" : "NO", freed ? "back at its MIN and free" : "NOT", count ? "as told" : "NOT", loaded ? "its macro holds the new pad" : "NOT");
+            ok("a kit's macro takes a value over, a pad's send among them; it is kept with the project and with the kit", r1 >= 0 && r2 >= 0 && held && refused && projok && kitok && freed && count && loaded, d);
+        }
+
+        fresh(TONE, "TONE");                            /* what may be mapped */
+        r1 = C(FC_MAP, 0, -1, SM_FX, MAPB(ML_EXP, XS_VEL, 0), id, 0.5f);        /* a choice */
+        r2 = C(FC_MAP, 1, -1, SY_CUT, MAPB(ML_MAC, 0, 0), (int)P.t[1].id_src, 0.5f);       /* a macro off a kit */
+        r3 = C(FC_MAP, 1, -1, SY_CUT, MAPB(ML_EXP, XS_VEL, 0), (int)P.t[1].id_src, 0.5f);  /* a synth's cutoff from how hard */
+        C(FC_PAD_COPY, 0, -1, 0, 20, 0, 0);
+        okp = C(FC_MAP, 0, -1, SM_TUNE, MAPB(ML_RND, 0, 0), id, 0.2f) >= 0 && C(FC_MAP, 0, -1, SM_TUNE, MAPB(ML_RND, 0, 5), id, 1) >= 0 && (P.t[0].map[0].flags & MF_BI);
+        C(FC_PAD_COPY, 0, -1, 0, 21, 0, 0);
+        okp = okp && m_map_find(&P.t[0], P.t[0].slot[21].id, SM_TUNE, ML_RND) >= 0 && m_map_find(&P.t[0], P.t[0].slot[20].id, SM_TUNE, ML_RND) < 0;
+        snprintf(d, sizeof d, "a choice mapped: %d; a macro on a synth track: %d; a synth's cutoff from how hard it is struck: %d (track 2 is of type %d); a source made to reach both ways, and a pad copied with its mapping: %s", r1, r2, r3, P.t[1].type, okp ? "yes" : "NO");
+        ok("only a smooth value can be mapped, only a kit has macros, a synth's values can follow the hand, and a copied pad follows what the first follows", r1 == -1000 && r2 == -1000 && (P.t[1].type != TY_SYNTH || r3 >= 0) && okp, d);
+#undef MAPB
+    }
     printf(failed ? "%d FAILED\n" : "all passed\n", failed);
     return failed ? 1 : 0;
 }

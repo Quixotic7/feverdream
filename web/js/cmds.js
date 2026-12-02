@@ -108,6 +108,15 @@ export const CALLS = {
   w_route: ["ROUTE", (from, to, on, n = 0) => F(-1, -1, from, to, on, n)],
   // a note from outside (a MIDI keyboard): its first byte, its pitch and velocity; t the chosen track, or -1
   w_midiin: ["MIDI_IN", (t, st, pitch, vel) => F(t, -1, st, pitch, vel)],
+  // what the hand does to a track, moved from the page: src 1 the pitch wheel (a half: at rest), 2 the mod wheel, 3 pressure
+  w_expr: ["EXPR", (t, src, v) => F(t, -1, src, 0, 0, v)],
+  // A mapping (docs/M0-AUDIT.md 80): value param of the device inst, in layer 0 random, 1 expression, 2 a kit's macro, from source src.
+  // what: 0 how far (v; made if it was not there, and none at all takes it away), 1 a macro's MIN, 2 its MAX, 3 on (v 1) or off, 4 take it away, 5 a random source both ways (v 1) or one
+  w_map: ["MAP", (t, inst, param, layer, src, what, v = 0) => F(t, -1, param, layer + 16 * src + 1024 * what, inst, v)],
+  w_macro: ["MACRO", (t, i, v) => F(t, -1, i, 0, 0, v)],                 // a kit's macro turned
+  w_macron: ["MACRO", (t, n) => F(t, -1, 0, 1, n)],                      // how many macros the kit has: even, 2 to 16
+  w_macname: ["MACRO", (t, i, name) => F(t, -1, i, 2, 0, 0, name ? { blob: ascii(name, 11) } : {})],
+  w_setinst: ["PARAM_SET", (t, inst, id, v) => F(t, -1, id, -1, inst, v)],     // a value of a device named by its id alone, wherever it sits
   w_arrput: ["ARR_PUT", (t, bar, len, clip) => F(t, -1, bar, len, clip)],
   w_arrdel: ["ARR_DEL", (t, bar) => F(t, -1, bar)],
   w_arrset: ["ARR_MOVE", (t, at, bar, len) => F(t, -1, at, bar, len)],

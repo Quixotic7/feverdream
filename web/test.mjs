@@ -633,6 +633,30 @@ const KICK = [0, 8], SNARE = [4, 12], HAT = [2, 6, 10, 14];
   x.w_kitload(a, k.text);
   ok("a kit is refused on a synth track", !x.last.ok && /kit/i.test(x.last.err), JSON.stringify(x.last.err));
 
+  // (docs/M0-AUDIT.md 80) a kit's macros and what follows a source: made by the page's own commands, and kept in the kit the page makes
+  {
+    const padOf = (t) => find(M().tracks[t].devices, "pad", 0), q = cat.byType.get(padOf(0).type).params.find((y) => y.kind === 0 && y.def <= 0.7), at = (t) => { const v = padOf(t).p[q.id]; return v === undefined ? q.def : v; }, base = at(0);
+    x.w_map(0, padOf(0).id, q.id, 2, 3, 0, 0.25);       // the fourth macro: from where the value stands to a quarter further
+    const made = x.last.ok, m0 = (M().tracks[0].maps || [])[0];
+    x.w_macro(0, 3, 1);
+    const up = at(0);
+    x.w_setinst(0, padOf(0).id, q.id, 0.1);
+    const held = !x.last.ok && /macro/i.test(x.last.err);
+    ok("a macro mapped by the page holds the value: it stands at its MAX with the macro turned up, and a turn by hand is refused", made && m0 && m0[0] === padOf(0).id && m0[2] === 2 && m0[3] === 3 && Math.abs(up - Math.min(1, base + 0.25)) < 0.001 && held && Math.abs(at(0) - up) < 0.001,
+      q.label + " " + base.toFixed(2) + " to " + up.toFixed(2) + "; the mapping " + JSON.stringify(m0));
+    x.w_map(0, padOf(0).id, 240, 0, 0, 0, 0.5);        // the first random source throws how hard a note is struck
+    x.w_map(0, padOf(0).id, 0, 0, 0, 5, 1);            // and reaches both ways
+    x.w_macname(0, 3, "Punch"); x.w_macron(0, 10);
+    const kk = kitOf(M(), 0, "Macro Kit");
+    x.w_kitload(k2, kk.text);
+    const T2 = M().tracks[k2], maps = T2.maps || [], rnd = maps.find((m) => m[2] === 0);
+    ok("the kit the page makes carries its macros and mappings, and they name the new rack's own devices", x.last.ok && T2.nmac === 10 && (T2.macn || [])[3] === "Punch" && T2.mac[3] === 1 && maps.length === 2 && maps.every((m) => m[0] === padOf(k2).id) && rnd && rnd[1] === 240 && rnd[4] === 2 && Math.abs(at(k2) - up) < 0.001,
+      "macros " + T2.nmac + ", the fourth called " + JSON.stringify((T2.macn || [])[3]) + " at " + (T2.mac || [])[3] + "; " + maps.length + " mappings: " + JSON.stringify(maps));
+    x.w_macron(0, 2);
+    ok("macros taken away let go of what they held: the value is back where it stood", x.last.ok && (M().tracks[0].maps || []).every((m) => m[2] !== 2) && Math.abs(at(0) - base) < 0.001, q.label + " " + at(0).toFixed(2));
+    x.w_macron(0, 8);
+  }
+
   // the library as one file: out and back, sounds and all
   const lib = { presets: [{ name: p.name, kind: p.kind, device: p.device, text: p.text }, { name: e.name, kind: e.kind, device: e.device, text: e.text }], kits: [{ name: k.name, text: k.text, sounds: [{ slot: 5, name: "MINE", wav: wavFloat(wave) }] }] };
   const zip = libraryZip(lib), back = await libraryFrom(zip), snd = back && back.kits[0] && back.kits[0].sounds[0], heard = snd && wavRead(snd.wav);
