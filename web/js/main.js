@@ -4171,24 +4171,35 @@ function drawRack(bx, by, t, cur, ox) {
     fillr(x, y, PW - 1, PH - 1, sounding ? INK : !k.heard ? fade(c, me ? 0.42 : over ? 0.36 : 0.26) : me ? c : fade(c, over ? 0.85 : 0.68));      // a pad: a block of the track's colour, bright when chosen, white as it sounds, sunk when it is not to be heard
     if (me) { box(x, y, PW - 1, PH - 1, INK); box(x + 1, y + 1, PW - 3, PH - 3, INK); }
     const ink = k.heard ? PAPER : DIM;
-    const shown = k.lays > 1 ? "MULT" : name, sp = shown.indexOf(" ");      // two words: one a line. A pad of several layers reads MULT, as a Drum Rack's does; what it holds is in its layers' list
-    text(x + 3, y + 3, fitw(sp > 0 ? shown.slice(0, sp) : shown, 36), ink);
-    if (sp > 0) text(x + 3, y + 11, fitw(shown.slice(sp + 1), 36), ink);
-    rect(x + 2, y + PH - 12, PW - 5, 1, fade(PAPER, k.heard ? 0.22 : 0.4));      // under its name, a line; under that M, what it is made of, S (as a Drum Rack's pad)
-    { const mx = x + 14, my = y + PH - 9, mc = k.heard ? fade(PAPER, 0.6) : GREY;
-      if (k.lays > 1) { const n = Math.min(k.lays, 4), x1 = mx + ((11 - (n * 3 - 1)) >> 1); for (let j = 0; j < n; j++) rect(x1 + j * 3, my, 2, 5, mc); }      // several layers: a mark for each (four at most are drawn)
-      else if (k.src) { rect(mx + 3, my, 5, 1, mc); rect(mx + 3, my + 4, 5, 1, mc); rect(mx + 2, my + 1, 1, 3, mc); rect(mx + 8, my + 1, 1, 3, mc); } }     // a drum synth: a small ring. A sample: nothing
-    if (k.choke) text(x + PW - 7, y + 10, k.choke, ink);                                        // its choke group
-    [["M", k.mute, INK, "w_padmute", k.mute ? " is muted. Click to hear it again" : ". Click to mute it: its notes stay, and play nothing", k.mute ? " HEARD AGAIN." : " MUTED."],     // its mute and its solo, as a Drum Rack's pad has them
-     ["S", k.solo, ACC.dev, "w_padsolo", k.solo ? " is soloed. Click to let the other pads back in" : ". Click to hear it alone among the kit's pads", k.solo ? " NO LONGER SOLOED." : " SOLOED: THE OTHER PADS ARE SILENT."]].forEach(([ch, on, hue, f, tip, words], j) => {
-      const sx = x + 1 + j * 25, sy = y + PH - 11, o2 = hit(sx, sy, 12, 9, { tip: "Pad " + (l + 1) + " " + name + tip, click: () => { send(f, t, l, on ? 0 : 1); say("PAD " + (l + 1) + " " + name + words); } });
-      if (on) fillr(sx + 1, sy, 10, 9, hue);            // off: a plain letter on the pad. On: a block of its own colour. Under the pointer: outlined
-      else if (o2) box(sx + 1, sy, 10, 9, k.heard ? PAPER : INK);
-      text(sx + 4, sy + 1, ch, on ? PAPER : k.heard ? fade(PAPER, o2 ? 1 : 0.55) : o2 ? INK : GREY);
+    // Its name at the left, a word a line; at the right a column, set off by a line: mute, play, solo (the owner's
+    // drawing, docs/M0-AUDIT.md 86). What else there is to say of it is a row of small marks under the name, which
+    // then has two lines rather than three. A pad of several layers reads MULT, as a Drum Rack's does
+    const shown = k.lays > 1 ? "MULT" : name, gone = !k.src && missing(t, l), marks = k.lays > 1 || k.src || k.choke || k.entry || k.sends || gone;
+    const words = shown.split(" ").filter(Boolean), nl = marks ? 2 : 3, lines = words.length > nl ? [...words.slice(0, nl - 1), words.slice(nl - 1).join(" ")] : words;
+    lines.forEach((w, j) => text(x + 3, y + 3 + j * 8, fitw(w, 25), ink));
+    if (marks) {
+      const my = y + PH - 8, mc = k.heard ? fade(PAPER, 0.6) : GREY;
+      let mx = x + 3;
+      if (k.lays > 1) { const n = Math.min(k.lays, 4); for (let j = 0; j < n; j++) rect(mx + j * 3, my, 2, 5, mc); mx += n * 3 + 2; }      // several layers: a mark for each (four at most are drawn)
+      else if (k.src) { rect(mx + 1, my, 3, 1, mc); rect(mx + 1, my + 4, 3, 1, mc); rect(mx, my + 1, 1, 3, mc); rect(mx + 4, my + 1, 1, 3, mc); mx += 7; }      // a drum synth: a small ring. A sample: nothing
+      if (k.entry) { rect(mx, my + 1, 3, 3, PAPER); mx += 5; }                                    // it does not take the whole chain
+      if (k.sends) { rect(mx, my + 1, 3, 3, PAPER); rect(mx + 1, my + 2, 1, 1, c); mx += 5; }     // it sends by itself
+      if (gone) { fillr(x + PW - 22, my - 2, 8, 8, REC); text(x + PW - 20, my - 1, "?", INK); }   // its sound is missing: a starter sound stands in
+      else if (k.choke) text(x + PW - 19, my - 1, k.choke, ink);                                  // its choke group
+    }
+    const cx = x + PW - 12, line = fade(PAPER, k.heard ? 0.22 : 0.4);
+    rect(cx, y + 2, 1, PH - 5, line);
+    [["M", k.mute, INK, k.mute ? " is muted. Click to hear it again" : ". Click to mute it: its notes stay, and play nothing", () => { send("w_padmute", t, l, k.mute ? 0 : 1); say("PAD " + (l + 1) + " " + name + (k.mute ? " HEARD AGAIN." : " MUTED.")); }],
+     [">", false, c, ". Press to hear it, for as long as it is held", null],
+     ["S", k.solo, ACC.dev, k.solo ? " is soloed. Click to let the other pads back in" : ". Click to hear it alone among the kit's pads", () => { send("w_padsolo", t, l, k.solo ? 0 : 1); say("PAD " + (l + 1) + " " + name + (k.solo ? " NO LONGER SOLOED." : " SOLOED: THE OTHER PADS ARE SILENT.")); }]].forEach(([ch, on, hue, tip, click], j) => {
+      const sx = cx + 1, sy = y + 1 + j * 9, o2 = hit(sx, sy, 10, 9, click ? { tip: "Pad " + (l + 1) + " " + name + tip, click }
+        : { tip: "Pad " + (l + 1) + " " + name + tip, start: () => { trig = now; send("w_pad", t, 36 + l, 100); return 0; }, end: () => send("w_pad", t, 36 + l, 0) });
+      const lit = on || (!click && sounding), pen = lit ? PAPER : k.heard ? fade(PAPER, o2 ? 1 : 0.55) : o2 ? INK : GREY;
+      if (on) fillr(sx + 1, sy + 1, 8, 8, hue);         // off: a plain mark on the pad. On: a block of its own colour. Under the pointer: outlined
+      else if (o2) box(sx + 1, sy + 1, 8, 8, k.heard ? PAPER : INK);
+      if (click) text(sx + 3, sy + 2, ch, pen);
+      else for (let q = 0; q < 3; q++) rect(sx + 3 + q, sy + 2 + q, 1, 5 - 2 * q, sounding ? (me ? c : PAPER) : pen);      // play: a small triangle
     });
-    if (k.entry) rect(x + PW - 7, y + 3, 3, 3, PAPER);                                          // it does not take the whole chain
-    if (k.sends) { rect(x + PW - 12, y + 3, 3, 3, PAPER); rect(x + PW - 11, y + 4, 1, 1, c); }  // it sends by itself
-    if (!k.src && missing(t, l)) { fillr(x + PW - 11, y + 9, 9, 9, REC); text(x + PW - 9, y + 10, "?", INK); }      // its sound is missing: a starter sound stands in
     if (carry && carry.pad === l && carrying) dith(x, y, PW - 1, PH - 1, "d25", PANEL);       // it is on its way somewhere
     if (aim) box(x - 1, y - 1, PW + 1, PH + 1, INK);
   }

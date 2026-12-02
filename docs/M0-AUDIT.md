@@ -5520,3 +5520,22 @@ a pad, WITH FX, velocity and tail dragged, MONO, baked, the pad renamed, and Com
 channels loaded through the page's picker or dropped on it (the decoding of one by the browser), and one
 loaded from the Move's own folders by the host. A stereo sound through each of the sampler's effects by ear.
 A page reloaded after a bake was undone. A bake on the Move's engine driven from the page.
+
+## 86. A pad's mute, play and solo as a column (2 December 2026)
+
+The owner drew a pad: its name at the left, a word a line, and at the right, set off by a line, three small
+buttons one over the other: M, a play triangle, S. "I'd do the mute play solo buttons on a pad like this."
+
+- The page's Drum Rack pads are drawn so (`web/js/main.js`, the rack's tiles). M and S were at the foot of
+  the tile, with what the pad is made of between them; there was no play button.
+- Play sounds the pad for as long as it is held. The engine chooses a pad that is played, so it is chosen
+  too, as when the tile itself is pressed.
+- Mine: the name has three lines; a pad with something more to say of it (several layers, a drum synth, a
+  choke group, an entry past effects, sends of its own, a missing sound) has two, and those are small marks
+  in a row under the name. The name's lines are about four letters wide.
+
+**Checked.** In the page, silent, in a tab of my own: the tiles drawn, a pad muted by its M, a pad sounded
+by its triangle and what the Info box says of it. The page's script parses.
+
+**Not checked.** S was not clicked (my clicks fell on the triangle). `make check` was not run again: nothing
+it runs draws the page. Not installed on the Move, whose own screen and pads this does not change.
