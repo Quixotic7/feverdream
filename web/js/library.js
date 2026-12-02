@@ -13,7 +13,11 @@
 import { unzip, zipStore } from "./bundle.js";
 
 const enc = new TextEncoder(), dec = new TextDecoder();
-export const tidy = (name) => String(name || "").toUpperCase().replace(/[^A-Z0-9 \-]/g, "").trim().slice(0, 11);
+// a name as it is kept: its letters in the case they were typed, figures, spaces and dashes, eleven at the most
+export const tidy = (name) => String(name || "").replace(/[^A-Za-z0-9 \-]/g, "").trim().slice(0, 11);
+// two names that differ only in case are one name: a preset saved as Bass replaces BASS, and no two files of a
+// library differ only in case, which a disk that ignores case could not hold
+export const sameName = (a, b) => String(a).toUpperCase() === String(b).toUpperCase();
 const part = (d, keys) => { const o = {}; for (const k of keys) if (d[k] !== undefined) o[k] = d[k]; return o; };
 
 // The preset of a device of track t: place -1 its instrument, 0..3 the effect there. A track's instrument is its synth,
@@ -50,7 +54,7 @@ export function kitOf(model, t, name) {
 // sound), and a folder a kit: kits/NAME/kit.json and kits/NAME/sounds/PAD-NAME.wav.
 const fileName = (s) => tidy(s).replace(/ /g, "_") || "UNNAMED";
 export function libraryZip(lib) {
-  const files = [], seen = new Set(), unique = (base) => { let n = base, i = 2; while (seen.has(n)) n = base + "-" + i++; seen.add(n); return n; };
+  const files = [], seen = new Set(), unique = (base) => { let n = base, i = 2; while (seen.has(n.toUpperCase())) n = base + "-" + i++; seen.add(n.toUpperCase()); return n; };
   for (const p of lib.presets) {
     const base = "presets/" + unique("p:" + fileName(p.name)).slice(2);
     if (p.sound) files.push({ name: base + ".wav", data: p.sound.wav });
@@ -91,7 +95,7 @@ export async function libraryFrom(bytes) {
 // one library's things into another: a thing of the same name and kind is replaced. Returns how many went in.
 export function merge(lib, more) {
   let n = 0;
-  for (const p of more.presets) { const i = lib.presets.findIndex((q) => q.name === p.name && q.device === p.device); if (i >= 0) lib.presets[i] = p; else lib.presets.push(p); n++; }
-  for (const k of more.kits) { const i = lib.kits.findIndex((q) => q.name === k.name); if (i >= 0) lib.kits[i] = k; else lib.kits.push(k); n++; }
+  for (const p of more.presets) { const i = lib.presets.findIndex((q) => sameName(q.name, p.name) && q.device === p.device); if (i >= 0) lib.presets[i] = p; else lib.presets.push(p); n++; }
+  for (const k of more.kits) { const i = lib.kits.findIndex((q) => sameName(q.name, k.name)); if (i >= 0) lib.kits[i] = k; else lib.kits.push(k); n++; }
   return n;
 }

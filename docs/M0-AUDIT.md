@@ -4778,3 +4778,62 @@ which leaves the empty places out. This was there before this change (it is in t
 - The drum synth, the audio track's loop, TUMBLE, the crush, tremolo, gate, lofi and the outside devices' panels;
   a device folded shut; the browser's stars and tags at narrow widths; a clip's lanes with words in them (CONDITION,
   FUNCTION); a long status line. Safari and Firefox. The page as the Move serves it.
+
+## 76. Names keep their small letters in the page (1 December 2026)
+
+**What was asked**
+
+After section 75 the owner was asked whether track and preset names should keep small letters next, and said
+"Yes, mixed case". (Before: "other places like track names or presets we can use 5 x 7 without serifs when we want
+to support cases".)
+
+**What was found first**
+
+The engine already keeps a name as the bytes it is given (`name_from` in `core/cmd.c`), and a project file writes
+them as they are. The Move's screen writes every letter as a capital when it draws (`g_text` in `core/gfx.c`), so
+it shows capitals whatever a name holds. Only the page made capitals of a name: where it was typed, and again
+wherever anything was drawn. So this is a change to the page alone; nothing in `core/` or `plat/` is touched.
+
+**What was built** (`web/js/main.js`, `web/js/library.js`)
+
+- **A name is kept as typed.** The field a name is typed into no longer makes capitals of it, for a track, a clip,
+  a scene, a device's own name, and a preset or kit of yours (`tidy()` keeps both cases). On a phone the keyboard
+  offers a capital at the start of each word, not on every letter.
+- **A name is drawn as typed, everything else in capitals as before.** `text()` and `tw()` still make capitals,
+  unless called inside `cased()`; `ntext()` draws a name that way, cut to a width if given one. It is used for: a
+  track's header, a clip's cell and a scene's in the session; the name being typed; a track's row and an item's
+  clip in the arrangement; the browser's list; a track's row in ROUTES; the clip tab's title; the chosen track and
+  clip at the right of the tabs; and the phone's tracks, clips and scenes.
+- **Two names that differ only in case are one name** (`sameName()`): a preset saved as Bass replaces BASS, a free
+  name is looked for without regard to case, and no two files of an exported library differ only in case, which a
+  disk that ignores case could not hold.
+
+**Tradeoffs, and what was chosen here and not by the owner**
+
+- **Where a name still reads in capitals.** On a device (Silkscreen has no small letters), so a device's title
+  shows GLASS PAD for Glass Pad. In the status line and the Info box, which are sentences in capitals. In lists
+  opened by a click, whose lines are the page's words with a name in them. On the Move's screen. Said to the owner.
+- **Clips, scenes and kits too**, though the owner named tracks and presets: they are typed into the same field.
+- **Tags stay in capitals**: a tag is a word of the page's, and the ones it comes with are capitals.
+- **Nothing that exists is changed.** Names typed before are capitals and stay so until typed again; the built-in
+  presets and sounds are named in capitals by the engine. A sound file's name is still made capitals where it is
+  loaded: not asked for, and it would show only in the browser.
+- The browser's list draws every line as it is written, not only your own things; every other line in it is
+  written in capitals already.
+
+**Checked**
+
+- In the page, in a tab of its own with no sound, opened so that nothing is kept: track 4 named Glass Pad: its
+  header (cut to the room), its row in ROUTES and in the arrangement, the right of the tabs, each with small
+  letters; the status line and its device's title in capitals. A sampler preset saved as Soft Keys: in the
+  browser under PRESETS as typed.
+- `make check`: all passed, 439 with one added (`web/test.mjs`: a name keeps its small letters; one that differs
+  only in case replaces; two such go out as two files). Three of its checks expected capitals from `presetOf` and
+  `kitOf` and now expect the name as given.
+
+**Not checked**
+
+- A clip's and a scene's name typed in small letters; a preset renamed to the same name in another case; a kit
+  saved; the phone's layout with such names. A project with such names saved and opened again in the page, and on
+  the Move: by the code the bytes go through and the Move draws capitals, but neither was run. What the Move's
+  screen reader says for a name in small letters.

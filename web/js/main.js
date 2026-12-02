@@ -12,7 +12,7 @@ import { RemotePort, findEngine } from "./remote.js";
 import { startEngine } from "./extdev.js";
 import { bundle, fileFor, isZip, nameOf, refsOf, unbundle, unusedOf, wavFloat, wavRead } from "./bundle.js";
 import { bootScene } from "./boot.js";
-import { kitOf, libraryFrom, libraryZip, merge, presetInfo, presetOf, tidy } from "./library.js";
+import { kitOf, libraryFrom, libraryZip, merge, presetInfo, presetOf, sameName, tidy } from "./library.js";
 
 let W = 640, H = 400, FW = 640, OX = 0;     // H and the full width in dots; W is the width of the part being drawn, which starts OX from the left
 // The look (docs/DESIGN-LOOK.md): flat blocks of colour on dark panels. Every panel has an edge, a round corner and
@@ -91,6 +91,12 @@ const SANS = face("s", FONT5.map((gl, i) => {
 }), 1);
 const SILKF = face("k", SILK.map((q, i) => q || SILK[i - 32]), 2);
 let FACE = SANS;
+// The page writes in capitals, but for a name somebody typed (a track's, a clip's, a scene's, a preset's, a kit's): that
+// is written as they typed it, with ntext(), or inside cased() where it must be measured too. Silkscreen has no small
+// letters, so a name on a device is in capitals whatever it holds, as it is on the Move's own screen.
+let ASIS = false;
+const cased = (fn) => { const was = ASIS; ASIS = true; try { return fn(); } finally { ASIS = was; } };
+const upper = (s) => ASIS ? String(s) : String(s).toUpperCase();
 const inFace = (F, fn) => { const was = FACE; FACE = F; try { return fn(); } finally { FACE = was; } };
 function glyphs(c) {
   const F = FACE, key = F.id + c;
@@ -104,7 +110,7 @@ function glyphs(c) {
   return a;
 }
 function text(x, y, s, c = INK, k = 1) {
-  const F = FACE, a = glyphs(c); s = String(s).toUpperCase();
+  const F = FACE, a = glyphs(c); s = upper(s);
   for (let i = 0; i < s.length; i++) {
     const n = s.charCodeAt(i) - 32, q = F.cols[n];
     if (!q) { x += 6 * k; continue; }                  // a letter no face has: its room, empty
@@ -113,12 +119,13 @@ function text(x, y, s, c = INK, k = 1) {
   }
 }
 function tw(s, k = 1) {                                // how wide words are: to the last dot of their last letter
-  s = String(s).toUpperCase();
+  s = upper(s);
   if (!s) return -k;
   let w = 0;
   for (let i = 0; i < s.length; i++) w += FACE.adv[s.charCodeAt(i) - 32] || 6;
   return (w - FACE.gap) * k;
 }
+const ntext = (x, y, s, c = INK, w = 0) => cased(() => text(x, y, w ? fitw(s, w) : s, c));      // a name, as it was typed; w: cut to that width
 const fitw = (s, w, k = 1) => { s = String(s); while (s && tw(s, k) >= w) s = s.slice(0, -1); return s; };      // words, as many of their letters as go in a width
 function rect(x, y, w, h, c = FG) { if (w > 0 && h > 0) { g.fillStyle = c; g.fillRect(x, y, w, h); } }
 function box(x, y, w, h, c = FG) {                     // an outline; one large enough has its corners off
@@ -945,7 +952,7 @@ async function savePreset(t, place, name, pad = 0) {
   if (!p) return say("THERE IS NOTHING THERE TO SAVE NOW.");
   const entry = { name: p.name, kind: p.kind, device: p.device, text: p.text }, got = p.ref ? await gatherSound(t, p.slot, p.ref) : "points";
   if (got && got.wav) entry.sound = got;
-  const had = library.presets.some((q) => q.name === entry.name && q.device === entry.device);
+  const had = library.presets.some((q) => sameName(q.name, entry.name) && q.device === entry.device);
   merge(library, { presets: [entry], kits: [] }); keepLibrary();
   if (p.kind === "instrument" || p.kind === "sampler") send("w_devname", t, entry.name);      // the instrument is called what it was saved as
   browseTo("PRESETS"); bsel = entry.device + " preset" + entry.name;
@@ -956,7 +963,7 @@ async function saveKit(t, name) {
   if (!k) return say(trackName(t) + " IS NOT A KIT.");
   let lost = 0;
   for (const r of k.refs) { const got = await gatherSound(t, r.slot, r.ref); if (got && got.wav) sounds.push({ slot: r.slot, ...got }); else if (got === null) lost++; }
-  const one = { name: k.name, text: k.text, sounds }, had = library.kits.some((q) => q.name === one.name);
+  const one = { name: k.name, text: k.text, sounds }, had = library.kits.some((q) => sameName(q.name, one.name));
   merge(library, { presets: [], kits: [one] }); keepLibrary();
   send("w_devname", t, one.name);                       // the rack is called what it was saved as
   browseTo("KITS"); bsel = "your kit" + one.name;
@@ -1420,7 +1427,7 @@ function drawSession() {
       menu: () => trackMenu(t) });
     fillr(x + 1, SY + 1, CW - 3, HEAD - 2, isSel ? c : OFF);      // a track's header: a block of its colour when it is the chosen one, else a dark block with its name in its colour
     text(x + 4, SY + 3, t + 1, isSel ? PAPER : c);
-    text(x + 14, SY + 3, fitw(name, CW - (CW >= 70 ? 30 : 18)), isSel ? PAPER : c);
+    ntext(x + 14, SY + 3, name, isSel ? PAPER : c, CW - (CW >= 70 ? 30 : 18));
     if (CW >= 70) {                                   // what kind of track it is; a click changes that
       const ko = hit(x + CW - 16, SY + 1, 13, HEAD - 2, { tip: name + " is " + KINDS[T.type][1] + ". Click to make it another kind of track", click: () => kindMenu(t, Math.min(x, W - 150), SY + HEAD) });
       if (ko) box(x + CW - 16, SY + 1, 13, HEAD - 2, isSel ? PAPER : c);
@@ -1453,7 +1460,7 @@ function drawSession() {
         if (CW >= 86 && T.type === 3) [3, 7, 5, 8, 4].forEach((bh, i) => rect(x + CW - 15 + i * 2, y + ((ROW - bh) >> 1), 1, bh, fade(PAPER, 0.45)));     // a clip of sound
         else if (CW >= 86) for (let i = 0; i < 9; i++) rect(x + CW - 14 + (i % 3) * 3, y + ((ROW - 8) >> 1) + ((i / 3) | 0) * 3, 2, 2, fade(PAPER, 0.45));     // a clip of steps
         const cn = cnames[t] && cnames[t][k];
-        text(x + bw + 7, y + ty, fitw(String(cn ? cn : CW >= 66 ? "CLIP " + (k + 1) : k + 1), CW - bw - 10 - (CW >= 86 ? 14 : 0)), ink);
+        ntext(x + bw + 7, y + ty, String(cn ? cn : CW >= 66 ? "CLIP " + (k + 1) : k + 1), ink, CW - bw - 10 - (CW >= 86 ? 14 : 0));
       } else {                                          // an empty slot: a dark block. On the armed track it has a record button, as Live's has
         fillr(x + 2, y + 1, CW - 5, ROW - 2, over ? GREY : OFF);
         if (isSel) {
@@ -1520,7 +1527,7 @@ function drawSession() {
     const rows = [0, 1, 2, 3, 4, 5, 6, 7].map(tr), cue = rows.some((T) => T.queued === k), mine = rows.filter((T) => T.used >> k & 1), lit = cue ? blink : mine.length > 0 && mine.every((T) => T.clip === k);
     fillr(x + 2, y + 1, W - x - 4, ROW - 2, lit ? ACC.ok : over ? GREY : OFF);
     if (lit && !cue) box(x + 2, y + 1, W - x - 4, ROW - 2, INK);
-    tri(x + 8, y + ((ROW - 5) >> 1), lit ? PAPER : over ? ACC.ok : DIM); text(x + 16, y + ty, fitw(String(snames[k] || k + 1), W - x - 18), lit ? PAPER : snames[k] || over ? INK : DIM);
+    tri(x + 8, y + ((ROW - 5) >> 1), lit ? PAPER : over ? ACC.ok : DIM); ntext(x + 16, y + ty, String(snames[k] || k + 1), lit ? PAPER : snames[k] || over ? INK : DIM, W - x - 18);
   }
   if (ROWS < MAXROW && rowShown(ROWS)) {                // under the last scene: one more row of clips
     const y = rowY(ROWS), sw = W - x - 4, label = sw >= 40 ? "ADD" : "";
@@ -1614,20 +1621,22 @@ function audioPlace(t, c) {
 let pendingFit = null;                                  // a clip whose length waits to be fitted to its sound, once the engine has said how long that is
 function drawEdit() {                                   // a name being typed: over its track's header, wide enough for all of it
   if (!edit) return;
-  const t = edit.t, c = edit.scene !== undefined ? ACC.top : PAL[t], ex = edit.x, ey = edit.y, v = nameIn.value.toUpperCase();
+  const t = edit.t, c = edit.scene !== undefined ? ACC.top : PAL[t], ex = edit.x, ey = edit.y, v = nameIn.value;
   const a = nameIn.selectionStart == null ? v.length : nameIn.selectionStart, b = nameIn.selectionEnd == null ? a : nameIn.selectionEnd;
   rect(ex, ey, 87, HEAD - 1, PAPER); box(ex, ey, 87, HEAD - 1, c);
   rect(ex + 2, ey + 2, 11, 9, c); text(ex + 5, ey + 3, edit.save !== undefined ? "+" : (edit.scene !== undefined ? edit.scene : edit.clip !== undefined ? edit.clip : t) + 1, PAPER);
-  const ax = ex + 16 + (a ? tw(v.slice(0, a)) + 1 : 0);
-  if (b > a) rect(ax - 1, ey + 2, tw(v.slice(a, b)) + 2, 9, c);
-  text(ex + 16, ey + 3, v);
-  if (b > a) text(ax, ey + 3, v.slice(a, b), PAPER);
-  else if (Math.floor(now / 400) % 2) rect(ax - 1, ey + 2, 1, 9, c);
+  cased(() => {
+    const ax = ex + 16 + (a ? tw(v.slice(0, a)) + 1 : 0);
+    if (b > a) rect(ax - 1, ey + 2, tw(v.slice(a, b)) + 2, 9, c);
+    text(ex + 16, ey + 3, v);
+    if (b > a) text(ax, ey + 3, v.slice(a, b), PAPER);
+    else if (Math.floor(now / 400) % 2) rect(ax - 1, ey + 2, 1, 9, c);
+  });
 }
 // a track's name is typed into a real text field that sits unseen over the header, so a phone's keyboard, paste and a
 // screen reader all work; the screen draws what it holds
 const nameIn = document.createElement("input");
-nameIn.type = "text"; nameIn.maxLength = 11; nameIn.spellcheck = false; nameIn.autocapitalize = "characters";
+nameIn.type = "text"; nameIn.maxLength = 11; nameIn.spellcheck = false; nameIn.autocapitalize = "words";
 nameIn.setAttribute("aria-label", "Track name");
 nameIn.style.cssText = "position:absolute;left:0;top:0;width:120px;height:20px;border:0;padding:0;opacity:0;pointer-events:none;font-size:16px";
 document.body.appendChild(nameIn);
@@ -1643,7 +1652,7 @@ function rename(t, x, y, what) {                        // x, y: where the name 
 }
 function renameEnd(ok) {
   if (!edit) return;
-  const e = edit, t = e.t, name = nameIn.value.toUpperCase().replace(/[^ -~]/g, "").replace(/\|/g, "").trim().slice(0, 11);
+  const e = edit, t = e.t, name = nameIn.value.replace(/[^ -~]/g, "").replace(/\|/g, "").trim().slice(0, 11);
   edit = null;
   if (e.save !== undefined) { if (ok) { if (e.ask) e.ask(name); else if (e.save === "kit") saveKit(t, name); else savePreset(t, e.save, name, e.pad); } }
   else if (ok && e.scene !== undefined) { snames[e.scene] = name; send("w_scenename", e.scene, name); say(name ? "SCENE " + (e.scene + 1) + " IS NOW " + name : "SCENE " + (e.scene + 1) + " HAS NO NAME"); }
@@ -1707,7 +1716,7 @@ function drawArrange() {
     if (isSel) rect(0, y, TLW - 1, AR - 1, c);
     rect(2, y + ty - 1, 11, 9, isSel ? PAPER : c);
     text(5, y + ty, t + 1, isSel ? c : PAPER);
-    text(16, y + ty, name.slice(0, 6), isSel ? PAPER : INK);
+    ntext(16, y + ty, name, isSel ? PAPER : INK, 36);
     const by = y + ((AR - 11) >> 1), put = (x, w, label, on, o) => { rect(x, by, w, 11, PAPER); button(x, by, w, 11, label, on, o, c); };
     put(56, 22, "C" + (bc + 1), false, { tip: name + " lays down clip " + (bc + 1) + " when you drag along its row. Click to choose another",
       click: () => openMenu(ox + 56, by + 12, "LAY DOWN", Array.from({ length: ROWS }, (_, k) => ({ label: "CLIP " + (k + 1) + (T.used >> k & 1 ? "" : "  EMPTY"), on: k === bc, pick: () => { arrClip[t] = k; } }))) });
@@ -1751,9 +1760,9 @@ function drawArrange() {
       rect(x, y + 1, w, AR - 3, PAPER);
       box(x, y + 1, w, AR - 3, over || me ? c : fade(c, 0.6));
       if (me) box(x + 1, y + 2, w - 2, AR - 5, c);
-      const lw = Math.min(w - 2, two ? w - 2 : tw(label) + 6);
+      const lw = Math.min(w - 2, two ? w - 2 : cased(() => tw(label)) + 6);
       if (here) rect(x + 1, y + 2, lw, two ? 9 : AR - 5, c);
-      if (w > 14) text(x + 3, y + (two ? 3 : (AR - 8) >> 1), fitw(label, w - 4), here ? PAPER : INK);
+      if (w > 14) ntext(x + 3, y + (two ? 3 : (AR - 8) >> 1), label, here ? PAPER : INK, w - 4);
       if (two) { rect(x + 1, y + 11, w - 2, 1, over || me ? c : fade(c, 0.6)); dith(x + 2, y + 13, w - 4, AR - 17, APAT[t], c); }
       else if (w - lw > 6) dith(x + lw + 2, y + 3, w - lw - 4, AR - 7, APAT[t], c);
     }
@@ -1932,6 +1941,7 @@ function markSet(it, change) {
 function star(x, y, col) { rect(x + 2, y, 1, 5, col); rect(x, y + 2, 5, 1, col); rect(x + 1, y + 1, 3, 3, col); }      // a small star: five dots across
 function tagNew(then) {                                 // a tag of your own, named in the field every name is typed in
   rename(sel.t, 0, TABY + TABH + 2, { save: "ask", def: "", what: "TAG", ask: (name) => {
+    name = name.toUpperCase();
     if (!name) return say("A TAG NEEDS A NAME.");
     if (!userTags().includes(name)) userTags().push(name);
     keepLibrary();
@@ -1977,9 +1987,9 @@ function loadStarter(t, i, label) {                     // a starter sound onto 
 }
 // A name that nothing in the list has yet: the one asked for, or it with the next number after it
 function freeName(base, taken) {
-  const b = tidy(base) || "MINE";
-  if (!taken.includes(b)) return b;
-  for (let n = 2; n < 1000; n++) { const s2 = b.slice(0, 11 - String(n).length - 1).trim() + " " + n; if (!taken.includes(s2)) return s2; }
+  const b = tidy(base) || "MINE", has = (s) => taken.some((q) => sameName(q, s));
+  if (!has(b)) return b;
+  for (let n = 2; n < 1000; n++) { const s2 = b.slice(0, 11 - String(n).length - 1).trim() + " " + n; if (!has(s2)) return s2; }
   return b;
 }
 // One of your presets or kits, by a right-click on it in the browser: loaded, given another name, copied, forgotten
@@ -1990,7 +2000,7 @@ function keptMenu(kind, one) {
     { label: "LOAD ON " + trackName(sel.t), tip: "As a double-click does", pick: () => setTimeout(() => (kind === "kit" ? loadKit(one, sel.t) : loadPreset(one, sel.t)), 0) },
     { label: "RENAME", tip: "Give your " + what.toLowerCase() + " " + one.name + " another name", pick: () => setTimeout(() => rename(sel.t, 0, TABY + TABH + 2, { save: "ask", def: one.name, what: what, ask: (name) => {
       if (!name || name === one.name) return;
-      if (list.some((q) => same(q) && q.name === name)) return say("YOU HAVE A " + what + " CALLED " + name + " ALREADY. IT KEEPS ITS NAME, AND SO DOES THIS ONE.");
+      if (list.some((q) => same(q) && sameName(q.name, name))) return say("YOU HAVE A " + what + " CALLED " + name + " ALREADY. IT KEEPS ITS NAME, AND SO DOES THIS ONE.");
       const was = one.name; named(one, name); keepLibrary(); bsel = (kind === "kit" ? "your kit" : one.device + " preset") + name;
       say("YOUR " + what + " " + was + " IS NOW " + name + ".");
     } }), 0) },
@@ -2182,6 +2192,7 @@ function browserItems(cat) {
       act: () => { browseTo("SAMPLES"); (bfilt.SAMPLES || (bfilt.SAMPLES = { dev: "", tag: "", stars: 0 })).tag = tg; bscroll = 0; },
       menu: () => openMenu(mouse.x, mouse.y, "YOUR TAG " + tg, [
         { label: "RENAME", tip: "Call it something else, on every sample that carries it", pick: () => setTimeout(() => rename(sel.t, 0, TABY + TABH + 2, { save: "ask", def: tg, what: "TAG", ask: (name) => {
+          name = name.toUpperCase();                    // a tag is a word of the page's, in capitals as the tags it comes with are
           if (!name || name === tg) return;
           if (userTags().includes(name)) return say("YOU HAVE A TAG CALLED " + name + " ALREADY.");
           library.tags = userTags().map((q) => (q === tg ? name : q)); for (const m of Object.values(marks())) m.t = (m.t || []).map((q) => (q === tg ? name : q)); keepLibrary(); say("YOUR TAG " + tg + " IS NOW " + name + ".");
@@ -2433,7 +2444,7 @@ function drawBrowser() {                                // returns its width
     if (it.kind === "tag") text(rx + 4, iy + 1, "#", me ? PAPER : TAGC);
     else icon(rx + 3, iy + 1, it.icon || { effect: "fx", sequencer: "steps", sample: "bars", instrument: "keys", "drum synth": "drum" }[it.kind] || (it.kind.startsWith("a sound") ? "folder" : "wave"), me ? PAPER : over ? c : fade(c, 0.75));
     const room = Math.floor((rw - 18) / 6), right = it.right !== undefined ? String(it.right) : mk && mk.r ? "" : it.tag || "", tagw = right && room - it.label.length > right.length + 1 ? right : "";
-    text(rx + 13, iy + 1, it.label.slice(0, mk && mk.r ? Math.max(4, room - 6) : room), me ? PAPER : INK);
+    ntext(rx + 13, iy + 1, it.label.slice(0, mk && mk.r ? Math.max(4, room - 6) : room), me ? PAPER : INK);
     if (tagw) text(rx + rw - 5 - tw(tagw), iy + 1, tagw, me ? PAPER : DIM);      // what sort it is, at the right when there is room
     if (mk && mk.r) for (let k = 0; k < mk.r; k++) star(rx + rw - 9 - k * 6, iy + 2, me ? PAPER : STARC);      // .. or the stars it was given
     if (mk && mk.t.length) rect(rx + 1, iy + 3, 1, 3, me ? PAPER : TAGC);      // a mark at its left: it carries a tag of yours
@@ -3529,7 +3540,7 @@ function drawRoutes() {
   };
   for (let t = 0; t < 8; t++) {
     const y = y0 + 21 + t * rh, k = model.tracks[t], name = names[t] || "TRACK " + (t + 1), c = PAL[t], out = k.out | 0, ev = k.evto | 0, audio = k.type === 3, mo = k.mo | 0, mi = k.mi | 0, ain = k.ain | 0;
-    text(4, y + ty, (t + 1) + " " + name.slice(0, 11), t === sel.t ? INK : c);
+    ntext(4, y + ty, (t + 1) + " " + name.slice(0, 11), t === sel.t ? INK : c);
     for (let d = 0; d <= 8; d++) {
       const cx = lx + d * cw, me = out === d, far = d ? names[d - 1] || "TRACK " + d : "";
       if (d === t + 1) { fillr(cx, y, cw - 2, rh - 2, WELL); continue; }      // a track cannot feed itself
@@ -3574,8 +3585,7 @@ function drawBottom() {
       ui.tab === 2 ? "Where each track's sound and notes go is shown" : "Show where each track's sound and notes go"][i], click: () => { ui.tab = i; } }, [ACC.dev, ACC.clip, ACC.mix][i]);
   });
   box(0, TABY, W, H - STAT - TABY + 1, fade([ACC.dev, ACC.clip, ACC.mix][ui.tab] || ACC.dev, 0.45));      // the part's own colour round it
-  rect(W - tw(what) - 10, TABY + 1, tw(what) + 8, TABH - 1, PAPER);
-  text(W - tw(what) - 6, TABY + 3, what, c);
+  cased(() => { rect(W - tw(what) - 10, TABY + 1, tw(what) + 8, TABH - 1, PAPER); text(W - tw(what) - 6, TABY + 3, what, c); });
   if (ui.tab === 0) { drawBar(); drawStrip(); } else if (ui.tab === 2) drawRoutes(); else { FG = GREY; drawClip(); FG = INK; }      // the editor's own lines are quiet; its notes carry the colour
 }
 // A clip's live functions, in the clip editor's left column: a chain that changes the notes as they play, top to
@@ -3621,7 +3631,7 @@ function drawAudioClip() {
   const t = sel.t, c = sel.c, T = tr(t), col = PAL[t], y0 = BARY, y1 = BOT, name = names[t] || "", q = clipOf(model, t, c), len = q.len, on = T.clip === c, IW = 88;
   FG = INK;
   rect(IW - 1, y0, 1, y1 - y0, LINE);
-  rect(3, y0 + 4, IW - 8, 11, col); text(6, y0 + 6, (clipName(t, c) + " " + name).slice(0, 13), PAPER);
+  rect(3, y0 + 4, IW - 8, 11, col); ntext(6, y0 + 6, clipName(t, c) + " " + name, PAPER, IW - 13);
   hit(3, y0 + 4, IW - 8, 11, { tip: clipName(t, c) + " of " + name + ". Double-click to name it", dbl: () => rename(t, 0, y0 + 3, { clip: c }) });
   button(3, y0 + 19, 44, 13, (cc) => { if (on) rect(8, y0 + 23, 5, 5, cc); else tri(8, y0 + 23, cc); text(17, y0 + 22, on ? "STOP" : "PLAY", cc); }, on,
     { tip: on ? "Stop " + name : "Play this clip", click: () => send("w_launch", t, on ? -1 : c) }, col);
@@ -3673,7 +3683,7 @@ function drawClip() {
   // what the clip is, on the left
   const IW = 88, pages = Math.ceil(len / 16);
   rect(IW - 1, y0, 1, y1 - y0, LINE);
-  rect(3, y0 + 4, IW - 8, 11, col); text(6, y0 + 6, (clipName(t, c) + " " + name).slice(0, 13), PAPER);
+  rect(3, y0 + 4, IW - 8, 11, col); ntext(6, y0 + 6, clipName(t, c) + " " + name, PAPER, IW - 13);
   hit(3, y0 + 4, IW - 8, 11, { tip: clipName(t, c) + " of " + name + ". Double-click to name it", dbl: () => rename(t, 0, y0 + 3, { clip: c }) });
   button(3, y0 + 19, 44, 13, (cc) => { if (on) rect(8, y0 + 23, 5, 5, cc); else tri(8, y0 + 23, cc); text(17, y0 + 22, on ? "STOP" : "PLAY", cc); }, on,
     { tip: on ? "Stop " + name : "Play this clip", click: () => send("w_launch", t, on ? -1 : c) }, col);
@@ -4019,7 +4029,7 @@ function drawPhone() {
     hit(x, 20, cw, 18, { tip: "Track " + (k + 1) + " " + name, click: () => select(k, K.clip >= 0 ? K.clip : k === t ? sel.c : 0), dbl: () => rename(k, Math.min(x, W - 88), 21) });
     fillr(x + 1, 21, cw - 2, 16, me ? PAL[k] : fade(PAL[k], 0.45));
     if (me) box(x, 20, cw, 18, INK);
-    text(x + 3, 26, fitw((k + 1) + name, cw - 4), PAPER);
+    ntext(x + 3, 26, (k + 1) + name, PAPER, cw - 4);
   }
   for (let k = 0; k < 8; k++) {                         // the chosen track's clips: tap to choose, tap the chosen one to play or stop it
     const x = k * cw, used = T.used >> k & 1, on = T.clip === k, cue = T.queued === k, me = sel.c === k, lit = on || (cue && blink);
@@ -4027,7 +4037,7 @@ function drawPhone() {
       click: () => { if (me && used) send("w_launch", t, on ? -1 : k); else select(t, k); }, dbl: () => { select(t, k); ui.ptab = 3; if (arrange) setArrange(false); } });
     if (lit) fillr(x + 1, 39, cw - 2, 16, c); else if (used) box(x + 1, 39, cw - 2, 16, fade(c, 0.6));
     if (me) box(x, 38, cw, 18, INK);
-    if (used) { if (on) rect(x + 4, 44, 5, 5, PAPER); else tri(x + 4, 44, lit ? PAPER : c); text(x + 12, 44, fitw(String((cnames[t] && cnames[t][k]) || k + 1), cw - 14), lit ? PAPER : INK); }
+    if (used) { if (on) rect(x + 4, 44, 5, 5, PAPER); else tri(x + 4, 44, lit ? PAPER : c); ntext(x + 12, 44, String((cnames[t] && cnames[t][k]) || k + 1), lit ? PAPER : INK, cw - 14); }
     else text(x + (cw >> 1) - 2, 44, "+", GREY);
   }
   rect(0, 56, W, 1, LINE);
@@ -4056,7 +4066,7 @@ function phoneClips(y0, y1) {                           // every track's clips i
       fillr(x + 1, y + 1, cw - 2, rh - 2, used ? (lit ? c : fade(c, 0.68)) : OFF);       // a clip is a block of its track's colour; an empty slot a dark one
       if (on && used) box(x + 1, y + 1, cw - 2, rh - 2, INK);
       if (me) { box(x, y, cw, rh, INK); box(x + 1, y + 1, cw - 2, rh - 2, INK); }
-      if (used) text(x + 3, y + 7, fitw(String((cnames[t] && cnames[t][k]) || k + 1), cw - 4), PAPER);
+      if (used) ntext(x + 3, y + 7, String((cnames[t] && cnames[t][k]) || k + 1), PAPER, cw - 4);
     }
     if (mh < 30) continue;
     meter(x + 2, my, 7, mh, T.meter * 1.4);              // its strip: a meter, a fader, its mute
@@ -4066,7 +4076,7 @@ function phoneClips(y0, y1) {                           // every track's clips i
     button(x + 1, y1 - 17, cw - 2, 15, String(t + 1), !T.mute, { tip: (names[t] || "") + (T.mute ? " is muted. Tap to unmute" : " is on. Tap to mute"), click: () => send("w_mute", t, T.mute ? 0 : 1) }, c);
   }
   const x = 8 * cw + 1;
-  for (let k = 0; k < 8; k++) button(x, y0 + k * rh + 1, W - x - 1, rh - 2, (cc) => { tri(x + 4, y0 + k * rh + 8, cc); text(x + 12, y0 + k * rh + 7, String(snames[k] || k + 1).slice(0, 3), cc); }, false, { tip: "Launch scene " + (k + 1) + (snames[k] ? ", " + snames[k] : ""), click: () => send("w_scene", k) }, ACC.top);
+  for (let k = 0; k < 8; k++) button(x, y0 + k * rh + 1, W - x - 1, rh - 2, (cc) => { tri(x + 4, y0 + k * rh + 8, cc); ntext(x + 12, y0 + k * rh + 7, String(snames[k] || k + 1).slice(0, 3), cc); }, false, { tip: "Launch scene " + (k + 1) + (snames[k] ? ", " + snames[k] : ""), click: () => send("w_scene", k) }, ACC.top);
   if (mh < 30) return;
   meter(x + 2, my, 7, mh, S.state[5] * 1.4);
   const ov = hit(x + 10, my, W - x - 11, mh, { tip: "Volume " + Math.round(S.state[7] * 100) + ". Drag up or down", start: () => S.state[7], drag: (d, v0) => send("w_master", Math.max(0, Math.min(1, v0 - d.dy / (mh - 5)))) });

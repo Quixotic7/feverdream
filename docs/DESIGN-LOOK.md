@@ -25,6 +25,9 @@ half its real size.
    face with no serifs, each letter as wide as it is, the figures all one width. The screen the page starts on keeps
    the 5 by 7 as the Move has it, six dots a letter, as a home computer's screen would. Words are measured with
    `tw()` and cut to a width with `fitw()`: nothing counts letters and multiplies by six.
+   The page writes in capitals, but for a name somebody typed (a track's, a clip's, a scene's, a preset's, a
+   kit's): that is written as they typed it, with `ntext()`. Silkscreen has no small letters, so a name on a device
+   is in capitals whatever it holds.
 
 ## The colours (`web/js/main.js`, the constants at the top)
 
