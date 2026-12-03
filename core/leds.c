@@ -42,6 +42,21 @@ static uint8_t pad_led(int pad, int blink)
             return FD_TRACK_COL[tt];
         return P.t[tt].clip_sel == sc && tt == t ? C_DGREY : C_OFF;
     }
+    if (c_loop_mode() && c_laning(t)) {                 /* a kit under LANES: the pads are the lane's own length, speed and direction (docs/M0-AUDIT.md 92) */
+        const fd_lane *ln = &c->lane[k->pad_sel & (FD_NLANE - 1)];
+        const int len = ln->len ? ln->len : c->len, sp = ln->speed ? ln->speed - 1 : c->speed, dir = ln->dir ? ln->dir - 1 : c->dir;
+        if (r <= 1) {
+            const int kk = C.spage[t] * 16 + (1 - r) * 8 + col + 1;
+            return kk == len ? C_WHITE : kk < len ? FD_TRACK_COL[t] : C_DGREY;
+        }
+        if (r == 2)
+            return col == sp ? C_WHITE : C_BLUE;
+        if (col < DIR_N)
+            return col == dir ? C_WHITE : C_AMBER;
+        if (col == 4 || col == 5)                       /* whom they set: one lane, or all */
+            return (col == 5) == (C.lane_all != 0) ? C_WHITE : C_DGREY;
+        return col == 6 + c->feel ? C_WHITE : C_BLUE;
+    }
     if (c_loop_mode()) {
         if (r <= 1) {
             const int kk = (1 - r) * 8 + col + 1, ll = m_clip_lastlen(c);
@@ -51,6 +66,8 @@ static uint8_t pad_led(int pad, int blink)
         }
         if (r == 2)
             return col == c->speed ? C_WHITE : C_BLUE;
+        if (col < DIR_N)                                /* the clip's direction */
+            return col == c->dir ? C_WHITE : C_AMBER;
         return col == 6 + c->feel ? C_WHITE : col >= 6 ? C_BLUE : C_OFF;
     }
     pitch = c_pad_pitch(t, pad);
@@ -114,7 +131,7 @@ static int kit_pad_rgb(int pad, uint32_t now, int rgb[3])
     const int t = C.trk, r = pad / 8, col = pad % 8;
     const fd_track *k = &P.t[t];
     const uint8_t *c = FD_TRACK_RGB[t];
-    int f = 0, white = 0, hs[16], idx[FD_CHORD], n, i;
+    int f = 0, white = 0, hs[16], idx[FD_CHORD], n, i, j;
     if ((C.ov && C.ov != OV_LAYOUT) || C.sampling || C.mode != MODE_NOTE || c_loop_mode() || k->type != TY_KIT)
         return 0;
     if (col < 4 || m_kit_both(k)) {                     /* a pad of the kit: the shown bank's on the left, or, with both shown, bank 2's on the right */
@@ -174,8 +191,24 @@ static int kit_pad_rgb(int pad, uint32_t now, int rgb[3])
             return 1;
         }
         white = C.padlay[pad] ? 255 : i + C.pbase[t] == 0 ? 90 : 0, f = 30 + i * 9;
-    } else
-        white = C.padpitch[pad] >= 0 ? 255 : 36 + (r * 4 + col - 4) * 10;
+        if (c_held_steps(hs)) {                         /* a held step: the pitch the chosen pad has on it, white (docs/M0-AUDIT.md 92) */
+            const int p = k->pad_sel & (FD_NPAD - 1);
+            n = m_step_notes(c_clip(), hs[0], idx);
+            for (white = 0, j = 0; j < n; j++)
+                if (c_clip()->n[idx[j]].pitch == 36 + p && c_step_semis(t, c_clip(), hs[0], p) == i + C.pbase[t])
+                    white = 255;
+        }
+    } else {
+        const int i = r * 4 + col - 4;
+        white = C.padpitch[pad] >= 0 ? 255 : 36 + i * 10;
+        if (c_held_steps(hs)) {                         /* a held step: how hard the chosen pad is on it. The sixteen dim, that one white */
+            n = m_step_notes(c_clip(), hs[0], idx);
+            white = 0, f = 30 + i * 9;
+            for (j = 0; j < n; j++)
+                if (c_clip()->n[idx[j]].pitch == 36 + (k->pad_sel & (FD_NPAD - 1)) && ((c_clip()->n[idx[j]].vel + 1) / 8 - 1 < 0 ? 0 : (c_clip()->n[idx[j]].vel + 1) / 8 - 1 > 15 ? 15 : (c_clip()->n[idx[j]].vel + 1) / 8 - 1) == i)
+                    white = 255;
+        }
+    }
     rgb[0] = white ? white : c[0] * f / 256, rgb[1] = white ? white : c[1] * f / 256, rgb[2] = white ? white : c[2] * f / 256;
     return 1;
 }

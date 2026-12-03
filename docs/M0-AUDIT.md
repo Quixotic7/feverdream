@@ -5811,3 +5811,70 @@ that is switched off, the header does not say OFF. The sampler's front view and 
 up first to `BackupSets/feverdream-move-20261202-before-91/`. Schwung's three files are as they were. Running; no
 control was pressed on it.
 
+## 92. Pitches and strengths on the steps, the Loop pads, the project's list (2 December 2026)
+
+**The owner, on the Move:** a held step should light the pad that is on it, pitch or strength; a step put in
+should take the last pad and the last pitch or strength used; a held step's should be changed with the sixteen
+pads; playing them should be recorded; Shift + Step 7 should say what it is for; under LANES, Loop should set
+one lane or all, and the direction; the projects need Save, Save Incremental, Save As, Rename, New, Load, with
+the open one's name at the top; the track's settings page gives no feedback, and should save the kit, the
+instrument or the rack. **In the page:** several steps chosen at once for locks; the kit's name field opens over
+the sequencer. **And while it was built:** a new project keeps the track settings of the one before; a new project
+should have empty tracks with Add Device, and an instrument should be deleted whole.
+
+**Built.**
+
+- *A pad's pitch is a value of the pad* (`PS_PITCH`, "Pad Pitch", -48 to 48 semitones, on the pad's routing page).
+  Every layer of the pad moves by it (`kit_on`, `pad_semis` in `core/dsp.c`), and a step can lock it: that lock is
+  how a step holds one of the sixteen pitches. Nothing in a note's own record changed, so projects read as before.
+- *PITCHES and VELOCITY on the steps* (`core/ctl.c`, `core/leds.c`). A step held: the right sixteen show what the
+  chosen pad has on it, that one white, the others dim. A pad of the sixteen pressed under a held step puts the
+  chosen pad on it at that pitch or that strength, or sets the one it has; it no longer takes the note out. A step
+  put in takes the chosen pad as hard and as far off its pitch as it was last struck; the pad itself struck on
+  the left is its own pitch again. A pitch played while Record is on is written with its lock (`q_pad_semis`,
+  and LAYER 10 goes through the recorder now). A strength always was: it is a note's own.
+- *Shift + Step 7* shows CHANGE over the list's name for a second (CHANGE / EFFECT, INSTRUMENT, SEQUENCER, PAD
+  SOURCE).
+- *The Loop pads.* The top row's first four are the direction, amber, the one in use white: the clip's, on any
+  track. On a kit under LANES every Loop pad is the lane's: the lower two rows its length on the page shown, the
+  third its speed, the top its direction, and the top row's fifth and sixth choose whom they set, ONE LANE (the
+  chosen pad's) or ALL LANES. The feel stays the clip's.
+- *The project's list* (Shift + Step 1, `OV_PMENU`): the open project's name, ticked, then SAVE, SAVE INCREMENTAL
+  (kept as the next of its name, NIGHT 1, NIGHT 2, which is then the open one), SAVE AS and RENAME (a name written
+  with the wheel), NEW, LOAD (the projects there are; Delete with a press still forgets one). SAVE COPY is gone:
+  SAVE INCREMENTAL and SAVE AS are it.
+- *A name written with the wheel* (`OV_NAME`, `draw_name`): the wheel is the letter (done, A to Z, 0 to 9, a
+  space), a press adds it, Back takes one away, a press on done keeps the name. Ten letters. Every turn and
+  press is said.
+- *The track's settings page* now shows a turned knob's card: it was drawn before the card was looked for, so it
+  showed nothing. A press of the wheel there opens what can be kept and brought back: a kit whole (its pads,
+  routing and effects) and its pad's source; a synth's instrument.
+- *A new or opened project* also closes the settings page and forgets where the pitches stood and the last
+  notes. The engine's side of a new project was looked at: it is made from nothing (`m_project_init`), and no
+  route, level, layout or scale of the one before is in it. What it does have is the same eight starter tracks
+  every time, which is what the owner asks to be empty.
+- *In the page:* a click with Shift, Cmd or Ctrl on a step adds it to the steps chosen for locks, or takes it out;
+  a hold or the step's tab chooses one alone. A value turned is locked on each (`lockSet`, `send`), UNLOCK takes
+  the locks off each, and the step row says how many are chosen. A device's name field (rename, save as a preset,
+  save the kit) opens where its menu was opened, on the device.
+
+**Checked.** `make check` passes. New `tests/kitsteps.txt`: the strength and the pitch set under a held step and
+their pads' lights, a step put in with the last of each, a pitch recorded while playing, the Loop pads under
+LANES for one lane and for all, the CHANGE message, the settings page's card and its press. `tests/projects.txt`
+is written anew for the list: new, load, save incremental, save, save as and rename by the wheel, forget; and the
+second run finds the project it was left in. In the page: steps 3 and 5 chosen with Shift, the filter's resonance
+turned, both steps locked; the Drum Rack's RENAME opened its field on the rack's header.
+
+**Not built, and why.**
+- *Empty tracks, Add Device on one, an instrument deleted whole.* A track with no instrument is a kind of track
+  the engine does not have: it touches the model, the file, both surfaces. It is the next piece, not a part of
+  this one.
+- *CHOP* is still not built, so nothing of the above is done for it.
+- *A synth track's whole rack as a preset* (instrument with its effects): the library keeps a kit whole and a
+  device alone, nothing between.
+- Saving a kit or a preset on the Move still names it by itself (KIT 1, SUB 1); the wheel's name is the projects'
+  only so far.
+
+**Not checked.** Nothing on the Move. The pitched hits were not listened to. The page was not tried with a kit's
+lanes grid for several steps, only the step row.
+

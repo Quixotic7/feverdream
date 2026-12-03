@@ -1008,10 +1008,10 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
             r->result = ns;
         } else if (k->b == 10) {                        /* the whole pad, d semitones off its pitch */
             const int vel = (int)((k->v == k->v ? k->v < 0 ? 0 : k->v > 1 ? 1 : k->v : 0) * 127.0f + 0.5f);
-            if (q_heard(t) && vel > 0)
-                d_pad_pitched(t, pad, k->d < -48 ? -48 : k->d > 48 ? 48 : k->d, vel);
-            else if (vel == 0)
-                d_note_off(t, 36 + pad);
+            if (vel > 0) q_pad_semis(t, pad, k->d, vel);       /* (recorded, while Record is on, as any pad is: docs/M0-AUDIT.md 92) */
+            else q_pad(t, 36 + pad, 0);
+            if (Q.rec && Q.playing && Q.tr[t].clip >= 0)
+                touch_clip(t, Q.tr[t].clip);
             break;
         } else if (s < 0)
             return refuse(r, "That pad has no such layer");

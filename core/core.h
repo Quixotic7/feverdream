@@ -217,7 +217,7 @@ typedef struct {
  * past the last effect is the dry way out), and what it sends to the two returns by itself. */
 /* (PS_FX: how much of the pad goes into the effects where it enters them; the rest goes past them all. The last four
  * are how the pad's layers share a hit, below) */
-enum { PS_CHOKE, PS_ENTRY, PS_S1, PS_S2, PS_FX, PS_MODE, PS_MORPH, PS_FADE, PS_NOREP, PS_NP };
+enum { PS_CHOKE, PS_ENTRY, PS_S1, PS_S2, PS_FX, PS_MODE, PS_MORPH, PS_FADE, PS_NOREP, PS_PITCH, PS_NP };
 /* Layers (docs/M0-AUDIT.md 82). A kit's pad holds one device, in the pad's own place (slot[pad]). It may hold up to
  * FD_NLAY: the others are kept in places past the pads' (slot[FD_NPAD] on), a pool of FD_NXL that the kit's pads
  * share. A pad's list (fd_track.lay[pad]) names the places of its second layer on, in order, with no gaps; 0: no more.
@@ -808,6 +808,7 @@ void q_process(float *l, float *r, int frames);
 int q_step(int t);                                      /* the playhead's step in its clip, or -1 */
 int q_lane_step(int t, int lane);                       /* a lane's own playhead, or the clip's when it has none */
 int q_page(int t);
+void q_pad_semis(int t, int pad, int semis, int vel);     /* a kit's pad struck so many semitones off its pitch: sounds, and is recorded so while Record is on */
 void q_pad(int t, int pitch, int vel);                  /* a pad: sounds, and is recorded while Record is on */
 /* a sequencer's way to start a note: at that tick, for len ticks. clip and step say whose locks it takes (-1: none) */
 void q_emit(int t, int64_t tick, int clip, int step, int pitch, int vel, int len, int slide);
@@ -889,6 +890,8 @@ int st_project_free(const char *base, char *out, int cap);
 int st_project_open(const char *name, int whole);
 char *st_project_text(const char *name, size_t *n);
 int st_project_copy(const char *to);
+int st_project_rename(const char *to);                  /* the open project's folder under another name; 0: the name is taken, or it could not be moved */
+int st_project_exists(const char *name);
 int st_project_remove(const char *name);
 void st_mark(void);                                     /* the project changed: saved a few seconds later */
 int st_dirty(uint32_t now);

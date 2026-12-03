@@ -278,7 +278,7 @@ tap 51
 cc 49 127               # Shift + Step 1: the projects
 step 1
 cc 49 0
-expect ov=13
+expect ov=18
 expect cur=3
 wait 1100
 shot c4-projects

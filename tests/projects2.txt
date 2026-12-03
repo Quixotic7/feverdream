@@ -1,13 +1,15 @@
 # Projects, the second run on the same data folder (docs/M0-AUDIT.md 45): Feverdream starts in the project that was
 # open when it stopped, with what was put in it; and the first project still holds what it held.
 speech 1
-expect proj=PROJECT_2   # where it was left
+expect proj=default_1   # where it was left
 expect nn=2             # the copy's step and the one added to it
-cc 49 127               # Shift + Step 1: the projects
+cc 49 127               # Shift + Step 1: the project, and LOAD
 step 1
 cc 49 0
-expect ovn=4
-said PROJECT 2, open
+cc 14 6
+tap 3
+expect ovn=3
+said DEFAULT 1, open
 cc 14 127               # up to the first one
 tap 3
 wait 200

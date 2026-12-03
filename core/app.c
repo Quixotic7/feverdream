@@ -395,6 +395,27 @@ static void proj_step(void)
         if (!st_project_free("PROJECT", name, sizeof name))
             snprintf(why, sizeof why, "There is no room for another project");
     }
+    if (what == PROJ_INCR) {                            /* the next of its own name: NIGHT, NIGHT_1, NIGHT_2 */
+        char base[64];
+        int n = (int)strlen(was);
+        snprintf(base, sizeof base, "%s", was);
+        while (n > 0 && base[n - 1] >= '0' && base[n - 1] <= '9')
+            n--;
+        if (n > 1 && n < (int)strlen(was) && base[n - 1] == '_')
+            base[n - 1] = 0;
+        if (!st_project_free(base, name, sizeof name))
+            snprintf(why, sizeof why, "There is no room for another project");
+    }
+    if ((what == PROJ_SAVEAS || what == PROJ_RENAME) && !why[0]) {
+        if (!st_project_named(name))
+            snprintf(why, sizeof why, "That is not a name a project can have");
+        else if (!strcmp(name, was))
+            snprintf(why, sizeof why, "It has that name already");
+        else if (st_project_exists(name))
+            snprintf(why, sizeof why, "Another project has that name");
+    }
+    if (what == PROJ_SAVE)
+        snprintf(name, sizeof name, "%s", was);
     if (!why[0] && (what == PROJ_OPEN || what == PROJ_NEW)) {
         fd_cmd k;
         fd_prep p;
@@ -438,6 +459,25 @@ static void proj_step(void)
             }
             fd_cmd_finish(&p);
         }
+    } else if (!why[0] && (what == PROJ_SAVE || what == PROJ_INCR || what == PROJ_SAVEAS || what == PROJ_RENAME)) {
+        /* saved now, under its own name; or kept under another, which is then the open one (docs/M0-AUDIT.md 92) */
+        int busy;
+        pthread_mutex_lock(&g_wmu);
+        pthread_mutex_lock(&g_mu);
+        busy = rc_get()->state != RC_IDLE;
+        if (!busy)
+            g_shadow = P;
+        pthread_mutex_unlock(&g_mu);
+        ok = !busy && st_save(&g_shadow);
+        if (ok)
+            g_save_want = 0;
+        if (ok && what == PROJ_RENAME)
+            ok = st_project_rename(name);
+        else if (ok && what != PROJ_SAVE)
+            ok = st_project_copy(name) && st_project_open(name, 1);
+        pthread_mutex_unlock(&g_wmu);
+        if (!ok)
+            snprintf(why, sizeof why, busy ? "A recording is under way: end it first" : "It could not be written");
     } else if (!why[0] && what == PROJ_COPY) {
         int busy;
         pthread_mutex_lock(&g_wmu);

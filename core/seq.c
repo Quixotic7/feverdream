@@ -844,13 +844,24 @@ int q_bake(int t, int ci, int bars, fd_bk *out, int cap)
 }
 
 /* ------------------------------------------------------------------ the pads */
+static int g_semis;                                     /* q_pad_semis is striking: so many semitones off */
+void q_pad_semis(int t, int pad, int semis, int vel)
+{
+    if (P.t[t &= FD_NT - 1].type != TY_KIT)
+        return;
+    g_semis = semis < -48 ? -48 : semis > 48 ? 48 : semis;
+    q_pad(t, 36 + (pad & (FD_NPAD - 1)), vel);
+    g_semis = 0;
+}
 void q_pad(int t, int pitch, int vel)
 {
     fd_play *p = &Q.tr[t];
     int k;
     if (vel) {
-        if (q_heard(t))
-            d_note_on(t, pitch, vel, 0, 0, 0);
+        if (q_heard(t)) {
+            if (g_semis) d_pad_pitched(t, pitch - 36, g_semis, vel);
+            else d_note_on(t, pitch, vel, 0, 0, 0);
+        }
         if (ev_of(t) >= 0 && gate(t, 0) && q_heard(ev_of(t)))      /* its notes go to another track's instrument as well */
             d_note_on(ev_of(t), pitch, vel, 0, 0, 0);
         if (P.t[t].mo && gate(t, 0))                    /* and out as MIDI: what is played on a track goes where its notes go */
@@ -867,6 +878,11 @@ void q_pad(int t, int pitch, int vel)
             }
             micro = (int)(off / FD_MICRO);
             micro = micro < -23 ? -23 : micro > 23 ? 23 : micro;
+            if (P.t[t].type == TY_KIT) {                /* a kit's pad: the step holds the pitch it was struck at, its own or another */
+                const uint32_t sid = P.t[t].slot[(pitch - 36) & (FD_NPAD - 1)].sid;
+                if (g_semis) m_lock_set(c, s, sid, PS_PITCH, (float)g_semis);
+                else m_lock_del(c, s, sid, PS_PITCH);
+            }
             if (m_note_add(c, s, pitch, vel, FD_SUB, micro) >= 0)
                 for (k = 0; k < 8; k++)
                     if (!R[k].on) {

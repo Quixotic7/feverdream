@@ -239,8 +239,11 @@ static const fd_param STRIP_PAR[PS_NP] = {
     { PS_MORPH, "Layer Morph", "MORPH", K_CONT, 0, 100, 0, CV_LIN, U_PCT, PIC_BAR, PF_LOCK, 0 },
     { PS_FADE, "Velocity Fade", "FADE", K_CONT, 0, 100, 0, CV_LIN, U_PCT, PIC_BAR, PF_LOCK, 0 },
     { PS_NOREP, "No Repeat", "NO REP", K_TOGGLE, 0, 1, 1, 0, 0, PIC_BAR, 0, NOYES },
+    /* the whole pad off its pitch, every layer alike. A step can lock it: that is how a step holds one of the
+     * sixteen pitches of the PITCHES layout (docs/M0-AUDIT.md 92) */
+    { PS_PITCH, "Pad Pitch", "PITCH", K_INT, -48, 48, 0, 0, U_SEMI, PIC_TUNE, PF_LOCK, 0 },
 };
-static const fd_page STRIP_PAGE[] = { { "PAD", 5, { PS_CHOKE, PS_ENTRY, PS_S1, PS_S2, PS_FX } }, { "LAYERS", 4, { PS_MODE, PS_MORPH, PS_FADE, PS_NOREP } } };
+static const fd_page STRIP_PAGE[] = { { "PAD", 6, { PS_CHOKE, PS_ENTRY, PS_S1, PS_S2, PS_FX, PS_PITCH } }, { "LAYERS", 4, { PS_MODE, PS_MORPH, PS_FADE, PS_NOREP } } };
 static const fd_dev STRIP_DEV = { "PAD", "Pad routing", STRIP_PAR, PS_NP, STRIP_PAGE, 2, 0 };
 
 static const fd_param MIX_PAR[MX_NP] = {

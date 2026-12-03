@@ -286,7 +286,28 @@ const engineName = () => engine ? (engine.host === "move" ? "THE MOVE" : "THE DE
 let model = null;                                       // the page's own copy of the project (js/model.js)
 const utf8 = new TextDecoder();
 const gest = gesture();                                 // which clips the press or key in hand has already changed: the first change of each is a step for undo
+// The steps chosen for locks (docs/M0-AUDIT.md 92). One is chosen by holding a step or by its tab; a click with Shift,
+// Cmd or Ctrl adds another, or takes one out. A value turned is locked on every one of them: lockStep is the last
+// chosen, whose locks the knobs show
+const lockSet = new Set();
+function lockPick(s, add) {
+  if (!add) { const same = lockSet.size === 1 && lockSet.has(s); lockSet.clear(); if (!same) lockSet.add(s); lockStep = same ? -1 : s; return !same; }
+  if (lockSet.has(s)) { lockSet.delete(s); lockStep = lockSet.size ? [...lockSet].pop() : -1; return false; }
+  lockSet.add(s); lockStep = s; return true;
+}
+function lockNone() { lockSet.clear(); lockStep = -1; }
+const lockWords = () => { const a = [...lockSet].sort((p, q) => p - q).map((s) => s + 1); return a.length > 1 ? "STEPS " + a.slice(0, -1).join(", ") + " AND " + a[a.length - 1] : "STEP " + (a[0] || 0); };
 const send = (f, ...a) => {
+  if ((f === "w_set" || f === "w_unlock") && lockSet.size > 1 && !send.each) {      // several steps chosen: the same lock on each
+    const last = lockStep;
+    send.each = true;
+    for (const s of [...lockSet].sort((p, q) => p - q)) { lockStep = s; send(f, ...a); }
+    send.each = false; lockStep = last;
+    return;
+  }
+  send1(f, ...a);
+};
+const send1 = (f, ...a) => {
   if (!node) return;
   if (f === "w_lockstep") return;                       // which step is chosen for locking is the page's own business: the lock rides in each command
   if (f === "w_mark") { gest.begin(); return; }
@@ -329,7 +350,7 @@ const send = (f, ...a) => {
 function select(t, c) {
   const kit = S && tr(t).type === 2;
   if (t !== sel.t || !S) lastPitch = kit ? 36 + (model && model.tracks[t] ? model.tracks[t].pad | 0 : 0) : 48;      // the note a new step gets: the kit's chosen pad, or C3
-  if (t !== sel.t || c !== sel.c) { lockStep = -1; send("w_lockstep", c, -1); }
+  if (t !== sel.t || c !== sel.c) { lockNone(); send("w_lockstep", c, -1); }
   showMaster = false;
   if (t !== sel.t) seldev = "";
   if (t !== sel.t && kit && model && model.tracks[t]) layChoose(t, model.tracks[t].pad | 0, model.tracks[t].laysel | 0);      // the layer that track's pad shows
@@ -1500,12 +1521,12 @@ function savePresetAsk(place = chosenEffect()) {
   const t = sel.t, pad = curSlot(t), p = model && presetOf(model, t, place, CAT, "", pad);      // (pad: the place of the chosen pad's chosen layer)
   if (!p) return say(tr(t).type === 3 ? "AN AUDIO TRACK'S PLAYER HAS NO PRESET TO SAVE. CHOOSE ONE OF ITS EFFECTS." : "THERE IS NOTHING THERE TO SAVE.");
   const base = p.kind === "effect" ? p.device : p.kind === "pad" ? soundName(CAT, (slotDev(t, pad) || {}).path) || p.device : devName(t) || trackName(t);
-  rename(t, 0, TABY + TABH + 2, { save: place, pad, def: freeName(base, library.presets.filter((q) => q.device === p.device).map((q) => q.name)), what: p.device + " PRESET" });
+  rename(t, ...devNameAt(), { save: place, pad, def: freeName(base, library.presets.filter((q) => q.device === p.device).map((q) => q.name)), what: p.device + " PRESET" });
 }
 function saveKitAsk() {
   const t = sel.t;
   if (tr(t).type !== 2) return say(trackName(t) + " IS NOT A KIT. A KIT IS A DRUM RACK: ITS PADS AND ITS EFFECTS.");
-  rename(t, 0, TABY + TABH + 2, { save: "kit", def: freeName(devName(t) || trackName(t), library.kits.map((q) => q.name)), what: "KIT" });
+  rename(t, ...devNameAt(), { save: "kit", def: freeName(devName(t) || trackName(t), library.kits.map((q) => q.name)), what: "KIT" });
 }
 async function savePreset(t, place, name, pad = 0) {
   const p = presetOf(model, t, place, CAT, name, pad);
@@ -1606,13 +1627,16 @@ function presetsFor(key) {
 // What a right-click on a device's header opens: save what it holds as yours, and your own that could take its place
 // what a track's instrument holds is called, where it has a name of its own: a kit's, or a preset's
 const devName = (t) => (model && model.tracks[t] && model.tracks[t].dname) || "";
+let devMenuAt = null;                                   // where a device's menu was opened: its name is written there, on the device, not at the row's left end
+const devNameAt = () => { const at = devMenuAt; devMenuAt = null; return at ? [Math.max(0, Math.min(at.x - BWID - 30, W - 88)), at.y - 5] : [0, TABY + TABH + 2]; };      // (used once: a save asked for from the EDIT menu has no device under the pointer)
 function devRename(t, what) {
-  rename(t, 0, TABY + TABH + 2, { save: "ask", def: devName(t) || trackName(t), what, ask: (name) => { send("w_devname", t, name); say(name ? "IT IS CALLED " + name + " NOW." : "IT HAS NO NAME OF ITS OWN NOW."); } });
+  rename(t, ...devNameAt(), { save: "ask", def: devName(t) || trackName(t), what, ask: (name) => { send("w_devname", t, name); say(name ? "IT IS CALLED " + name + " NOW." : "IT HAS NO NAME OF ITS OWN NOW."); } });
 }
 function deviceMenu(key, title) {
   const rack = key === "rack", can = rack || key.startsWith("ins") || (key === "sound" && tr(sel.t).type !== 3);
   if (!can) return;
   seldev = key;
+  devMenuAt = { x: mouse.x, y: mouse.y };
   const named = rack || (key === "sound" && tr(sel.t).type !== 2);       // the rack, a synth, a sampler: what it holds has a name
   openMenu(mouse.x, mouse.y, title.replace("  ", " > "), [
     ...(named ? [{ label: "RENAME", tip: rack ? "Give this Drum Rack a name of its own: it is kept with the project, and is the name it is saved as a kit under" : "Give what " + trackName(sel.t) + "'s instrument holds a name of its own, kept with the project", pick: () => setTimeout(() => devRename(sel.t, rack ? "DRUM RACK" : "INSTRUMENT"), 0) }] : []),
@@ -4050,11 +4074,13 @@ const padAt16 = (row, st) => (S.grid && S.grid.length > st * 32 + row ? S.grid[s
 function drawSteps(x, y0, kit) {
   const y = y0;
   const T = tr(sel.t), c = PAL[sel.t], len = S.steps[0] | S.steps[1] << 8, play = T.clip === sel.c ? T.step : -1, CS = 13, pg = stepPage(len, play), p0 = pg * 16, pages = Math.ceil(len / 16);
-  const pickStep = (s, pitch) => {                      // a step chosen for locks: every knob then locks its value on it. The same one again lets go
-    const same = lockStep === s && (pitch < 0 || lastPitch === pitch);
-    if (pitch >= 0 && lastPitch !== pitch) { lastPitch = pitch; send("w_padsel", sel.t, pitch - 36); }
-    lockStep = same ? -1 : s; send("w_lockstep", sel.c, lockStep);
-    say(same ? "STEP " + (s + 1) + " LET GO." : "STEP " + (s + 1) + (pitch >= 0 ? " OF " + padLabel(pitch - 36) : "") + " CHOSEN: TURN A VALUE TO LOCK IT THERE. ESCAPE LETS GO.");
+  const pickStep = (s, pitch, add) => {                      // a step chosen for locks: every knob then locks its value on it. The same one again lets go
+    const row = pitch >= 0 && lastPitch !== pitch;       // (a kit: another pad's row is another choice, not this one let go)
+    if (row) { lastPitch = pitch; send("w_padsel", sel.t, pitch - 36); if (!add) lockNone(); }
+    const on = lockPick(s, add && !row);
+    send("w_lockstep", sel.c, lockStep);
+    say(lockSet.size > 1 ? lockWords() + " CHOSEN: A VALUE TURNED IS LOCKED ON EACH. ESCAPE LETS GO." : !on && !lockSet.size ? "STEP " + (s + 1) + " LET GO."
+      : lockWords() + (pitch >= 0 ? " OF " + padLabel(pitch - 36) : "") + " CHOSEN: TURN A VALUE TO LOCK IT THERE. SHIFT OR " + (MAC ? "CMD" : "CTRL") + " AND A CLICK ADDS ANOTHER STEP. ESCAPE LETS GO.");
   };
   const LOCKTIP = ". Hold it, or click with Shift or " + (MAC ? "Cmd" : "Ctrl") + ", to choose it for locks: a value turned then is locked on this step";
   if (kit) {
@@ -4068,9 +4094,9 @@ function drawSteps(x, y0, kit) {
       const LL = S.lanes ? S.lanes[r * 8] : len, lp = S.lanes && T.clip === sel.c ? S.lanes[r * 8 + 4] - 1 : play;
       for (let k = 0; k < 16; k++) {
         const s = p0 + k, sx = x + 54 + k * CS, on = padAt16(r, s), dead = s >= LL, play = lp;
-        const locked = lk.has(r * 256 + s), me = lockStep === s && lastPitch === 36 + r;
+        const locked = lk.has(r * 256 + s), me = lockSet.has(s) && lastPitch === 36 + r;
         const o2 = !dead && hit(sx, ry, CS - 1, CS - 1, { tip: name + " step " + (s + 1) + (on ? ", on" : locked ? ", a ghost step: no note, and its locks move what is sounding" : ", off") + (locked ? ", with locks" : "") + ". Click to turn it " + (on ? "off" : "on") + LOCKTIP,
-          click: () => { if (mods.shift || mods.cmd) pickStep(s, 36 + r); else send("w_toggle", sel.t, sel.c, s, 36 + r); }, hold: () => pickStep(s, 36 + r) });
+          click: () => { if (mods.shift || mods.cmd) pickStep(s, 36 + r, true); else send("w_toggle", sel.t, sel.c, s, 36 + r); }, hold: () => pickStep(s, 36 + r, false) });
         if (dead) fillr(sx, ry, CS - 1, CS - 1, WELL);
         else {
           fillr(sx, ry, CS - 1, CS - 1, on ? (s === play ? INK : c) : s === play ? DIM : k % 4 ? OFF : GREY);
@@ -4085,10 +4111,10 @@ function drawSteps(x, y0, kit) {
   for (let k = 0; k < 16; k++) {
     const s = p0 + k, sx = x + k * CS, o = 4 + s * 4, n = s < len ? S.steps[o] : 0, pitch = S.steps[o + 1], dead = s >= len;
     const over = !dead && hit(sx, y, CS - 1, 60, { tip: "Step " + (s + 1) + (n ? ", " + n + (n > 1 ? " notes" : " note") + ". Click to change it" : ", empty. Click to add the last note played") + LOCKTIP,
-      click: () => { if (mods.shift || mods.cmd) pickStep(s, -1); else send("w_toggle", sel.t, sel.c, s, n ? pitch : lastPitch); }, hold: () => pickStep(s, -1) });
+      click: () => { if (mods.shift || mods.cmd) pickStep(s, -1, true); else send("w_toggle", sel.t, sel.c, s, n ? pitch : lastPitch); }, hold: () => pickStep(s, -1, false) });
     if (dead) { fillr(sx, y, CS - 1, 60, WELL); continue; }
     fillr(sx, y, CS - 1, 60, s === play ? GREY : k % 4 ? WELL : fade(GREY, 0.5));       // a column a step: its note stands in it, taller for a higher one
-    if (lockStep === s) { box(sx, y, CS - 1, 60, INK); box(sx + 1, y + 1, CS - 3, 58, INK); } else if (over) box(sx, y, CS - 1, 60, INK);
+    if (lockSet.has(s)) { box(sx, y, CS - 1, 60, INK); box(sx + 1, y + 1, CS - 3, 58, INK); } else if (over) box(sx, y, CS - 1, 60, INK);
     if (n) { const h = Math.max(4, Math.min(56, (pitch - 24) * 1)); rect(sx + 2, y + 58 - h, CS - 5, h, s === play ? INK : c); }
     if (n > 1) rect(sx + 2, y + 2, CS - 5, 2, c);
     text(sx + (k < 9 ? 3 : 0), y + 64, k + 1, s === play ? c : INK);
@@ -4106,8 +4132,8 @@ function drawStrip() {
   if (T.type === 3) { text(4, y + 11, fitw(W >= 640 ? "AN AUDIO TRACK. ITS CLIPS ARE SOUND: NO STEPS, NO NOTES. THE CLIP TAB SHOWS THE CHOSEN CLIP'S SOUND LARGE." : "AN AUDIO TRACK: ITS CLIPS ARE SOUND. NO STEPS, NO NOTES.", W - 8), DIM); return; }
   if (lockStep >= 0) {
     const lost = model ? locksOf(CAT, model.tracks[sel.t], clipOf(model, sel.t, sel.c)).filter((l) => l.step === lockStep && !l.dev) : [];
-    text(4, y + 5, "S" + (lockStep + 1) + " LOCK", c);
-    button(4, y + 15, 52, 11, "UNLOCK", false, { tip: "Take every lock off step " + (lockStep + 1) + (lost.length ? ", the " + lost.length + " on a device that is gone too" : ""), click: () => send("w_unlock", sel.t, -1) });
+    text(4, y + 5, lockSet.size > 1 ? lockSet.size + " STEPS" : "S" + (lockStep + 1) + " LOCK", c);
+    button(4, y + 15, 52, 11, "UNLOCK", false, { tip: "Take every lock off " + lockWords().toLowerCase() + (lost.length ? ", the " + lost.length + " on a device that is gone too" : ""), click: () => send("w_unlock", sel.t, -1) });
   } else if (pages > 1) {                               // a clip longer than a bar: which bar the steps are, and the way to the others
     text(4, y + 5, "CLIP " + (sel.c + 1));
     const go = (d) => { stepPg = Math.max(0, Math.min(pages - 1, pg + d)); pgFollow = false; }, lab = (pg + 1) + "/" + pages;
@@ -4118,14 +4144,14 @@ function drawStrip() {
   } else { text(4, y + 5, "CLIP " + (sel.c + 1)); text(4, y + 16, kit ? padLabel(row).slice(0, 9) : "STEPS"); }
   if (S.seq[sel.t] === 2) { const m = "TUMBLE PLAYS THIS CLIP'S POLYGON. ITS STEPS REST.", mx = x0 + ((16 * cw - 2 - tw(m)) >> 1); dith(x0, y + 3, 16 * cw - 2, 24, "d12"); rect(mx - 6, y + 9, tw(m) + 12, 11, PAPER); text(mx, y + 11, m); return; }
   for (let k = 0; k < 16; k++) {
-    const s = p0 + k, sx = x0 + k * cw, o = 4 + s * 4, dead = s >= len, on = !dead && (kit ? padAt16(row, s) : S.steps[o]), locks = dead ? 0 : S.steps[o + 3], me = lockStep === s, gone = dead ? 0 : S.unres[s];
+    const s = p0 + k, sx = x0 + k * cw, o = 4 + s * 4, dead = s >= len, on = !dead && (kit ? padAt16(row, s) : S.steps[o]), locks = dead ? 0 : S.steps[o + 3], me = lockSet.has(s), gone = dead ? 0 : S.unres[s];
     if (dead) { dith(sx, y + 3, cw - 2, 24, "d12"); continue; }
-    const pick = () => { lockStep = me ? -1 : s; send("w_lockstep", sel.c, lockStep); };
+    const pick = (add) => { lockPick(s, add === true); send("w_lockstep", sel.c, lockStep); if (lockSet.size > 1) say(lockWords() + " CHOSEN: A VALUE TURNED IS LOCKED ON EACH. ESCAPE LETS GO."); };
     const over = hit(sx, y + 3, cw - 2, 16, { tip: "Step " + (s + 1) + (on ? ", on" : ", off") + ". Click to turn it " + (on ? "off" : "on") + ". Hold it, or click with Shift or " + (MAC ? "Cmd" : "Ctrl") + ", to choose it for locks",
-      click: () => { if (mods.shift || mods.cmd) pick(); else send("w_toggle", sel.t, sel.c, s, kit ? 36 + row : S.steps[o] ? S.steps[o + 1] : lastPitch); }, hold: pick });
+      click: () => { if (mods.shift || mods.cmd) pick(true); else send("w_toggle", sel.t, sel.c, s, kit ? 36 + row : S.steps[o] ? S.steps[o + 1] : lastPitch); }, hold: () => pick(false) });
     const goneWords = gone ? ". " + gone + (gone > 1 ? " are" : " is") + " unresolved: " + (gone > 1 ? "their" : "its") + " device is gone. Undo brings it back" : "";
     const overTab = hit(sx, y + 19, cw - 2, 8, { tip: (me ? "Step " + (s + 1) + " is chosen: knobs lock on it. Click to let go" : "Choose step " + (s + 1) + " to lock knobs on it" + (locks ? ". It has " + locks + (locks > 1 ? " locks" : " lock") : "")) + goneWords,
-      click: () => { lockStep = me ? -1 : s; send("w_lockstep", sel.c, lockStep); } });
+      click: () => pick(mods.shift || mods.cmd) });
     fillr(sx, y + 3, cw - 2, 15, on ? (s === play ? INK : c) : s === play ? DIM : k % 4 ? OFF : GREY);     // a block a step: its track's colour when on, white as the playhead passes
     if (me || over) box(sx, y + 3, cw - 2, 15, INK);
     text(sx + 3, y + 7, k + 1, on || s === play ? PAPER : k % 4 ? DIM : INK);
@@ -5333,7 +5359,7 @@ addEventListener("keydown", (e) => {
   if (showMaster && e.key !== " ") return;
   if (e.key === " ") { e.preventDefault(); send("w_play", S.state[0] > 0 ? 0 : 1); return; }
   if ((e.key === "r" || e.key === "R") && !e.metaKey && !e.ctrlKey && !e.altKey && (tr(sel.t).type === 3 || recOn())) { e.preventDefault(); audioRec(); return; }      // on an audio track R records sound into the chosen clip
-  if (e.key === "Escape") { if (menu) menu = null; else if (bakeWin) { bakeWin = null; say("NOT BAKED."); } else if (mapping) mapEnd(); else if (lockStep >= 0) { lockStep = -1; send("w_lockstep", sel.c, -1); say("NO STEP IS CHOSEN FOR LOCKS."); } return; }
+  if (e.key === "Escape") { if (menu) menu = null; else if (bakeWin) { bakeWin = null; say("NOT BAKED."); } else if (mapping) mapEnd(); else if (lockStep >= 0) { lockNone(); send("w_lockstep", sel.c, -1); say("NO STEP IS CHOSEN FOR LOCKS."); } return; }
   if ((e.key === "Delete" || e.key === "Backspace") && arrange && selArr) { e.preventDefault(); send("w_arrdel", selArr.t, selArr.bar); selArr = null; return; }
   if ((e.key === "Delete" || e.key === "Backspace") && ui.tab === 1 && selNote && selNote.t === sel.t && selNote.c === sel.c && model) {      // the chosen note
     e.preventDefault();

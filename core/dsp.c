@@ -1081,8 +1081,26 @@ static void lay_one(int t, int slot, int pitch, int vel, float share, const fd_c
     if (tr->slot[slot].src == SRC_DRUM) e_drum(t, slot, vel, share, c, step);
     else smp_on(t, slot, pitch, vel, share, c, step);
 }
+/* the pad's own pitch as this hit finds it: what its step locked, else where it stands. Semitones */
+static float pad_semis(const fd_slot *ps, const fd_clip *c, int step)
+{
+    float v = ps->strip[PS_PITCH];
+    int i;
+    for (i = 0; c && i < c->nl; i++)
+        if (c->l[i].step == step && c->l[i].inst == ps->sid && c->l[i].param == PS_PITCH)
+            v = c->l[i].v;
+    return v < -48 ? -48 : v > 48 ? 48 : v;
+}
+static void kit_hit(int t, int pad, int pitch, int vel, const fd_clip *c, int step, int only);
 /* only: under 0, the pad as it is played; else that one of its layers by itself, whole, whatever the mode */
 static void kit_on(int t, int pad, int pitch, int vel, const fd_clip *c, int step, int only)
+{
+    const float was = fd_kit_semis;
+    fd_kit_semis += pad_semis(&P.t[t].slot[pad], c, step);
+    kit_hit(t, pad, pitch, vel, c, step, only);
+    fd_kit_semis = was;
+}
+static void kit_hit(int t, int pad, int pitch, int vel, const fd_clip *c, int step, int only)
 {
     const fd_track *tr = &P.t[t];
     const fd_slot *ps = &tr->slot[pad];

@@ -765,6 +765,38 @@ static void draw_browse(gfx *s)
     }
 }
 
+/* A name written with the wheel (docs/M0-AUDIT.md 92): what it is for, the name so far with a mark where the next
+ * letter goes, and under it the wheel's letters, the one a press adds large on a lit tile. Its first place is a
+ * tick: done */
+static void draw_name(gfx *s)
+{
+    const int n = (int)strlen(C.nm);
+    int d, i;
+    g_text(s, 2, 1, C.nm_for == PROJ_RENAME ? "RENAME" : "SAVE AS", 1, 1);
+    g_text(s, 2, 14, C.nm, 1, 2);
+    if (n < 10 && (C.now / 300u) & 1u)
+        g_fill(s, 2 + n * 12, 30, 10, 2, 1);
+    for (d = -3; d <= 3; d++) {
+        const int k = C.nm_ch + d, x = 64 + d * 18;
+        char b[2] = { 0, 0 };
+        if (k < 0 || k > 37)
+            continue;
+        b[0] = c_name_ch(k);
+        if (d == 0)
+            g_fill(s, 55, 40, 18, 20, 1);
+        if (!b[0]) {                                    /* done: a tick */
+            for (i = 0; i < 4; i++)
+                g_vl(s, x - 6 + i, 50 + i, 2, d != 0);
+            for (i = 0; i < 8; i++)
+                g_vl(s, x - 2 + i, 53 - i, 2, d != 0);
+        } else if (b[0] == ' ')
+            g_hl(s, x - 4, 56, 9, d != 0);              /* a space: a low bar */
+        else if (d == 0)
+            g_text(s, 59, 43, b, 0, 2);
+        else
+            g_text(s, x - 2, 47, b, 1, 1);
+    }
+}
 /* The pad layouts (Shift + Step 8): one at a time, its name, the pads drawn as it lays them out, and which of how many.
  * The pads themselves are laid out so already, to be played before it is kept */
 static void draw_layout(gfx *s)
@@ -1725,11 +1757,14 @@ void ui_draw(gfx *s, uint32_t now)
     }
     if (C.ov) {                                         /* every list is drawn as the sound browser is (docs/M0-AUDIT.md 89) */
         if (C.ov == OV_LAYOUT) draw_layout(s);
+        else if (C.ov == OV_NAME) draw_name(s);
         else draw_browse(s);
         return;
     }
     if (C.tset) {                                       /* the track's settings: a page of knobs, over any view */
         char b[12];
+        if (C.pop == POP_ENC && draw_enc(s))            /* a knob of it touched or turned: its card, as on any page (docs/M0-AUDIT.md 92: it showed nothing) */
+            return;
         icons8(s, 6, 19);
         snprintf(b, sizeof b, "TRACK %d", C.trk + 1);
         page_name(s, b, IN_Y);
@@ -1807,7 +1842,7 @@ void ui_words(char *out, int cap)
     }
     if (C.tset) {
         snprintf(out, (size_t)cap, k->type == TY_AUDIO ? "Track %d, %s, settings: where its sound goes, whether it hears the input, its level and its pan"
-                 : "Track %d, %s, settings: where its sound goes, whether it hears the input, its MIDI channels out and in, the track its notes also play, its level and its pan", t + 1, k->name);
+                 : "Track %d, %s, settings: where its sound goes, whether it hears the input, its MIDI channels out and in, the track its notes also play, its level and its pan%s", t + 1, k->name, k->type == TY_KIT ? ". Press the wheel to save or load the kit" : k->type == TY_SYNTH ? ". Press the wheel to save or load its instrument" : "");
         return;
     }
     if (C.sampling) {

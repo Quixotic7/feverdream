@@ -8,13 +8,13 @@
 typedef struct { uint8_t down, held, used; uint32_t t; } btn;
 
 enum { MODE_NOTE, MODE_SESSION };
-enum { OV_NONE, OV_SETUP, OV_TEMPO, OV_BROWSE, OV_TYPE, OV_FX, OV_FXOPT, OV_RET, OV_SEQ, OV_TOOLS, OV_SRC, OV_SHEET, OV_LIB, OV_PROJ, OV_LAYOUT, OV_ENGINE, OV_PTOOLS, OV_PADFN };
+enum { OV_NONE, OV_SETUP, OV_TEMPO, OV_BROWSE, OV_TYPE, OV_FX, OV_FXOPT, OV_RET, OV_SEQ, OV_TOOLS, OV_SRC, OV_SHEET, OV_LIB, OV_PROJ, OV_LAYOUT, OV_ENGINE, OV_PTOOLS, OV_PADFN, OV_PMENU, OV_NAME };
 /* what a click on a list's row does, which the cursor at its left shows (docs/M0-AUDIT.md 89) */
 enum { CUR_BACK, CUR_OPEN, CUR_NEW, CUR_USE, CUR_DO, CUR_CHOICE, CUR_VALUE, CUR_SOUND };
 /* what the controls ask of app.c about the person's own presets and kits, which are files (docs/M0-AUDIT.md 44) */
 enum { LIB_NONE, LIB_SAVE_PRESET, LIB_LOAD_PRESET, LIB_SAVE_KIT, LIB_LOAD_KIT, LIB_FORGET_PRESET, LIB_FORGET_KIT };
 /* .. and about the projects, which are folders (docs/M0-AUDIT.md 45) */
-enum { PROJ_NONE, PROJ_OPEN, PROJ_NEW, PROJ_COPY, PROJ_FORGET };
+enum { PROJ_NONE, PROJ_OPEN, PROJ_NEW, PROJ_COPY, PROJ_FORGET, PROJ_SAVE, PROJ_INCR, PROJ_SAVEAS, PROJ_RENAME };
 /* the Tools belt (Shift + Step 13): what the engine's step tools do to the clip's loop (cmd.def, STEP_TOOL) */
 enum { TOOL_EUCLID, TOOL_ROTATE, TOOL_SHIFT, TOOL_REVERSE, TOOL_INVERT, TOOL_DENSITY, TOOL_QUANT, TOOL_N };
 extern const char *const TOOL_NAME[TOOL_N];
@@ -84,6 +84,12 @@ typedef struct {
     int pcb_has;
     /* the last notes: what a click on an empty step enters */
     uint8_t last[FD_NT][FD_CHORD], lastv[FD_NT][FD_CHORD], nlast[FD_NT], chording[FD_NT];
+    /* a name being written with the wheel (OV_NAME, docs/M0-AUDIT.md 92): its letters so far, the one under the wheel
+     * (0: done), and what it is for (a PROJ_*) */
+    char nm[12];
+    uint8_t nm_ch, nm_for;
+    uint8_t lane_all;           /* Loop held on a kit under LANES: 1 the pads set every lane, 0 the chosen pad's alone */
+    int8_t lastsemi[FD_NT];     /* a kit: how far off its pitch the last pad was struck (PITCHES). A step put in takes it */
     int acc[10];
     int last_page_click, last_pad_click, last_trk_click, last_step_click;
     uint32_t t_page_click, t_pad_click, t_trk_click, t_step_click;
@@ -164,6 +170,9 @@ int c_shift_open(int i);                        /* 1: that step's shortcut is wh
 int c_ov_split(int i, char *lab, int lcap, char *val, int vcap);   /* 1: the row is a setting, its name and value apart */
 int c_ov_knob(float *v);                        /* 1: knob 1 is the chosen row's value; *v how far along it is, 0..1 */
 #define ENC_OCT 64                              /* not a knob: the pads' octave, as c_target's encoder, for its card */
+char c_name_ch(int k);                          /* the letter the wheel's place k stands for in a name being written; 0: done */
+int c_laning(int t);                            /* 1: a kit under the LANES sequencer */
+int c_step_semis(int t, const fd_clip *c, int s, int pad);    /* a kit: how far off its pitch that pad plays on that step */
 int c_ov_cur(int row);                          /* a list's row: CUR_*, what a click on it does */
 int c_lay_at(int row);
 int c_padfn_pack(void);                         /* how the pads answer the hand, as one number for the settings file */

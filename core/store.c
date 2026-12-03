@@ -1583,6 +1583,29 @@ int st_project_copy(const char *to)
     so_copy_wavs(a, b);
     return 1;
 }
+/* the open project's folder given another name, and the host pointed at it. It must have been saved first */
+int st_project_rename(const char *to)
+{
+    char a[700], b[700];
+    struct stat st;
+    if (!g_dir[0] || !st_project_named(to) || !strcmp(to, g_open))
+        return 0;
+    snprintf(a, sizeof a, "%s/projects/%s", g_dir, g_open);
+    snprintf(b, sizeof b, "%s/projects/%s", g_dir, to);
+    if (stat(b, &st) == 0 || rename(a, b) != 0)
+        return 0;
+    return st_project_open(to, 1);
+}
+/* 1: a project has that name already */
+int st_project_exists(const char *name)
+{
+    char p[700];
+    struct stat st;
+    if (!g_dir[0] || !st_project_named(name))
+        return 0;
+    snprintf(p, sizeof p, "%s/projects/%s", g_dir, name);
+    return stat(p, &st) == 0;
+}
 /* a project forgotten: its file, the one before it, its stored sounds and its folder. Never the open one */
 int st_project_remove(const char *name)
 {

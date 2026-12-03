@@ -1131,6 +1131,15 @@ it is a row of pads (section 7.4).
   top row, under the right hand. Triplet uses three steps of every group of four: the fourth step of each group is dark and dead, leaving
   12 live steps a page, as on Move [13.2] and RemoteFM1. The three share the time of the four, so a page lasts as
   long as it did and each step is a third longer. Said: `Feel: triplet`.
+- **Direction**: the first four pads of the top row in Loop Mode, amber, the one in use white: forward, reverse and
+  the clip's other directions. Said: `Direction: REVERSE`.
+- **A kit under LANES**: every Loop pad is a lane's own. The lower two rows are its length on the page shown, the
+  third row its speed, the top row's first four its direction. The top row's fifth and sixth pads choose whom they
+  set: ONE LANE, the chosen pad's, or ALL LANES. Said: `KICK: REVERSE`, `Every lane: 12 steps`. The feel stays the
+  clip's.
+- **A kit pad's pitch on a step** is a lock of the pad's own pitch (Pad Pitch, on its routing page): under PITCHES a
+  step put in takes the pitch last played, a held step lights the pitch it has, and a pad pressed under it sets it.
+  VELOCITY does the same with a note's strength.
 - Also on the page: length in steps, direction (forward, reverse, pendulum, random), swing, transpose.
 
 A new clip takes the track's speed. Changing the speed changes how fast the clip runs, so tracks can run at
@@ -1355,13 +1364,13 @@ down; a list or a page stays until Back, or the same shortcut again, and its ico
 
 | Step | Shift + step | Kind | Built |
 |---|---|---|---|
-| 1 | Project Browser: the projects, NEW, SAVE COPY | list | yes; the pads as projects are not |
+| 1 | The project: its name, then SAVE, SAVE INCREMENTAL, SAVE AS, RENAME, NEW, LOAD (the projects). A name is written with the wheel: turn for the letter, press to add it, Back takes one away | list | yes; the pads as projects are not |
 | 2 | Global Settings: Speech, Exit to Move; then brightness, Wi-Fi, MIDI, workflow | list | Speech and Exit |
 | 3 | Track Settings: output, input, MIDI out and in, notes to, level, pan; then name, colour, voices | page | the seven named |
 | 4 | Track Type: SYNTH, SAMPLER, KIT, AUDIO. A step of undo, so nothing is asked | list | yes |
 | 5 | Tempo and Groove: the wheel sets the tempo, Shift for tenths; further presses of the step tap it | page | the tempo; no groove |
 | 6 | Metronome on or off | at once | yes; no level on a hold |
-| 7 | Change the chosen device: an effect's kinds, a synth's instruments, a pad's sources, the sequencers, a sampler's sounds | list | yes |
+| 7 | Change the chosen device: an effect's kinds, a synth's instruments, a pad's sources, the sequencers, a sampler's sounds. CHANGE and the list's name are shown for a moment | list | yes |
 | 8 | Pad Layout, a set for each kind of track. Kit: PITCHES (sixteen semitones upward; Plus and Minus move them an octave, Shift with them is the banks), VELOCITY, LAYERS, 32 PADS, then CHOP. Synth and sampler: ISO KEY, ISO CHROM, 2 OCTAVES, 4 OCTAVES. The pads are laid out as the wheel turns; a press keeps it, Back puts the old one back | list | all but CHOP |
 | 9 | Scale: root, scale and octave on the pads' own page, and where the track's scale is from: GLOBAL, NONE (every semitone) or TRACK (its own). The layouts follow it | page | yes |
 | 10 | Pad Functions: velocity played or fixed, the fixed level, the curve, the sensitivity. The device's own settings, kept as Speech is. Knob 1 is the chosen row's value. The step twice, quickly: fixed and played change places | list | yes |
