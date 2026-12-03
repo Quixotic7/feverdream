@@ -1,0 +1,275 @@
+# The Shift map as the owner laid it out (docs/M0-AUDIT.md 89): sixteen shortcuts and three behaviours, a list, a page
+# and at once. Lists are drawn as the sound browser is, with a cursor that says what a click does (cur: 1 opens, 3 in
+# use, 4 does it, 5 a choice). The pad layouts, each kind of track its own; another device in the chosen one's place;
+# the chosen device's power; the track's settings; Tools.
+speech 1
+expect type=2
+expect pad=1
+cc 49 127               # Shift + Step 8 on a kit: its layouts. The list opens on the one the track has
+step 8
+cc 49 0
+expect ov=14
+expect ovn=4
+expect cur=3
+led cc 23 124           # the step's icon stays lit while its list is open
+said VELOCITY. 16 pads on the left, and the chosen pad at 16 strengths on the right
+cc 14 127               # one back: PITCHES. The pads are laid out so at once, to be played before it is kept
+expect lay=3
+expect cur=4
+said PITCHES. 16 pads on the left, and the chosen pad at 16 pitches on the right, a semitone a pad. Plus and Minus move them an octave
+pad 5 100               # the lowest of the right half: the pad at its own pitch
+said KICK
+pad 5 0
+pad 21 100              # the third row's first: eight semitones over
+said KICK, up 8
+pad 21 0
+pad 32 100              # the highest: fifteen over
+said KICK, up 15
+pad 32 0
+tap 54                  # Minus: the sixteen an octave down, as on a Move drum kit
+said Pitches, -12 to +3 semitones
+pad 5 100
+said KICK, down 12
+pad 5 0
+cc 49 127               # with Shift, Plus is still the other bank
+tap 55
+cc 49 0
+expect pad=17
+cc 49 127
+tap 54
+cc 49 0
+expect pad=1
+tap 55                  # and Plus puts the pitches back
+said Pitches, +0 to +15 semitones
+wait 300
+shot c0-layout-pitches
+tap 51                  # Back: the pads as they were
+said LEFT AS IT WAS
+expect lay=0
+expect ov=0
+wait 1100
+cc 49 127
+step 8
+cc 49 0
+cc 14 127
+tap 3                   # a press keeps it
+said PADS PITCHES
+expect lay=3
+expect ov=0
+wait 1100
+cc 49 127               # the same shortcut again closes what it opened
+step 8
+expect ov=14
+step 8
+expect ov=0
+cc 49 0
+expect lay=3
+led cc 23 0
+wait 1100
+cc 49 127               # Shift + Step 13: Tools, for the chosen pad
+step 13
+cc 49 0
+expect ov=16
+expect ovn=4
+said BAKE
+cc 14 3                 # NORMALIZE
+said NORMALIZE
+tap 3                   # the starter kick is as loud as it can be: refused, in the engine's words
+said That sound is as loud as it can be already, or silent
+expect ov=16            # the list stays for another
+cc 14 127
+said TRIM
+tap 3
+said That sound starts at its start and ends at its end already
+wait 1100
+shot c5-tools
+cc 14 126               # BAKE: the pad struck once, and what sounds becomes its one sound. Said when it is done
+tap 3
+said Baking pad 1 into one sound
+wait 4000
+said BAKED PAD 1
+tap 51
+expect ov=0
+wait 1100
+cc 49 127               # Shift + Step 9 on a kit: a kit has no scale
+step 9
+cc 49 0
+said A KIT HAS NO SCALE
+wait 1100
+cc 49 127               # Shift + Step 10: how the pads answer the hand. The host's own settings, kept as Speech is
+step 10
+cc 49 0
+expect ov=17
+expect ovn=4
+expect cur=5
+said Velocity: as played
+wait 600
+tap 3                   # a choice changes where it stands
+said Velocity: fixed, at 100
+cc 14 1                 # the level: a value. A click opens it for the wheel
+expect cur=6
+tap 3
+said Fixed velocity: 100. Turn the wheel
+cc 14 127
+cc 14 127
+said Fixed velocity: 98
+wait 300
+shot c6-pad-functions
+tap 3
+said Fixed velocity: 98, kept
+cc 14 1
+said Velocity curve: linear
+tap 3
+said Velocity curve: hard
+tap 3
+said Velocity curve: soft
+tap 3
+cc 14 1
+said Pad sensitivity: medium
+tap 51
+expect ov=0
+cc 49 127               # Step 10 twice, quickly: fixed and played change places at once
+step 10
+step 10
+cc 49 0
+said VELOCITY PLAYED
+expect ov=0
+wait 1100
+cc 49 127               # Shift + Step 2: the settings. Speech is a choice changed where it stands
+step 2
+cc 49 0
+expect ov=1
+expect ovn=2
+expect cur=5
+cc 14 1
+said EXIT TO MOVE
+expect cur=4
+tap 51
+tap 42                  # track 2, a synth
+wait 1300
+expect type=0
+expect lay=0
+cc 49 127               # its layouts are a synth's
+step 8
+cc 49 0
+expect ovn=4
+said ISO KEY. Isomorphic, in key: only the notes of the scale
+cc 14 1
+said ISO CHROM. Isomorphic, every semitone: a pad a semitone, a row a fourth
+cc 14 1
+said 2 OCTAVES. Two keyboards, one over the other: white keys with the black keys above them
+cc 14 1
+said 4 OCTAVES. Four octaves in key: a row an octave of the scale
+expect lay=3
+wait 300
+shot c1-layout-octaves
+tap 3
+said PADS 4 OCTAVES
+wait 1100
+cc 49 127               # Shift + Step 9: the scale, on the pads' own page
+step 9
+cc 49 0
+said Track 2, scale, C MINOR, the project's. Pad layout, 4 OCTAVES
+led cc 24 124
+cc 75 12                # knob 5: where the scale is from. Past NONE to the track's own, which begins as the project's
+said Scale From: TRACK
+cc 72 12                # knob 2: its own key, two semitones up. The project's stays
+said Key: D
+cc 75 116               # back to the project's: its key is as it was
+said Scale From: GLOBAL
+note 1 127
+said Key: C
+note 1 0
+cc 75 6                 # NONE: every semitone
+said Scale From: NONE
+note 9 127              # the wheel touched: the view in words
+said Track 2, scale, none: every semitone. Pad layout, 4 OCTAVES
+note 9 0
+cc 75 122
+tap 3
+tap 51
+led cc 24 0
+cc 49 127               # Shift + Step 7 on the sound of a synth: the instruments it could be. It opens on the one it is
+step 7
+cc 49 0
+expect ov=15
+expect cur=3
+cc 14 1
+expect cur=4
+tap 3
+expect eng=1
+expect ov=0
+wait 1100
+tap 56                  # undo: the one it was
+expect eng=0
+wait 1100
+cc 49 127               # Shift + Step 11: the chosen device switched off, and on again
+step 11
+cc 49 0
+expect off=2
+cc 49 127
+step 11
+cc 49 0
+expect off=0
+wait 1100
+cc 49 127               # Shift + Step 3: the track's settings, a page of knobs over the view
+step 3
+cc 49 0
+expect tset=1
+said Track 2, BASS, settings: where its sound goes, whether it hears the input, its MIDI channels out and in, the track its notes also play, its level and its pan
+led cc 18 124
+wait 300
+shot c2-track-settings
+cc 73 6                 # knob 3: the MIDI channel its notes go out on
+said Notes Out As MIDI: CH 1
+expect rt=0/0/1/0/0
+cc 73 122
+expect rt=0/0/0/0/0
+tap 51                  # Back leaves
+expect tset=0
+step 2                  # a note on the synth, to see it come back
+expect nn=1
+cc 49 127               # Shift + Step 4: the track's type. A step of undo: nothing is asked
+step 4
+cc 49 0
+expect cur=3
+cc 14 2
+expect cur=4
+tap 3
+expect type=2
+expect snd=KICK
+wait 1100
+tap 56                  # undo: the synth it was, with its instrument
+said UNDO TRACK TYPE
+expect type=0
+expect eng=0
+expect nn=1
+wait 1100
+cc 49 127               # redo, and undo again
+tap 56
+cc 49 0
+expect type=2
+wait 1100
+tap 56
+expect type=0
+wait 1100
+cc 49 127               # Shift + Step 16: Clip Tools, QUANTIZE the last of them
+step 16
+cc 49 0
+expect ov=9
+expect ovn=7
+cc 14 6
+said QUANTIZE
+wait 300
+shot c3-clip-tools
+tap 3
+said CLIP QUANTIZED
+tap 51
+cc 49 127               # Shift + Step 1: the projects
+step 1
+cc 49 0
+expect ov=13
+expect cur=3
+wait 1100
+shot c4-projects
+tap 51

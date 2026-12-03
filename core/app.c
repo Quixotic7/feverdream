@@ -159,6 +159,7 @@ void fd_host_sounds(void)
 
 void fd_host_track_sounds(int t) { C.load_all = t + 1; }   /* a kit was put on a track: the control thread reads its pads' sounds at its next step */
 
+static int g_pads_kept = -1;                            /* .. and how the pads answer the hand, as kept */
 static int g_speech_kept = -1;                          /* the speech mode as the host's settings file has it; -1: not kept yet */
 void fd_init(const char *data_dir)
 {
@@ -194,6 +195,12 @@ void fd_init(const char *data_dir)
     d_init();
     q_init();
     c_init();
+    {
+        const int pads = st_setting_pads();             /* how the pads answer the hand is the host's own too (docs/M0-AUDIT.md 89) */
+        if (pads >= 0)
+            c_padfn_set(pads);
+        g_pads_kept = c_padfn_pack();
+    }
     led_reset();
     for (t = 0; t < FD_NT; t++) {
         Q.tr[t].clip = (int8_t)(P.t[t].clip[P.t[t].clip_sel].used ? P.t[t].clip_sel : -1);
@@ -722,10 +729,11 @@ int fd_ui_step(uint32_t now_ms)
     }
     lib_step();
     proj_step();
-    if (g_speech_kept != P.speech) {                    /* how it speaks is the host's own and no project's (docs/M0-AUDIT.md 46): kept in a file of
+    if (g_speech_kept != P.speech || g_pads_kept != c_padfn_pack()) {                    /* how it speaks is the host's own and no project's (docs/M0-AUDIT.md 46): kept in a file of
                                                            its own when it changes, whoever changed it, here where files may be written */
         const int mode = P.speech;
-        st_setting_speech_keep(mode);                   /* (a host with no data folder keeps nothing, and is not asked again each step) */
+        g_pads_kept = c_padfn_pack();
+        st_settings_keep(mode, g_pads_kept);            /* (a host with no data folder keeps nothing, and is not asked again each step) */
         g_speech_kept = mode;
     }
     if (!g_save_else && (fd_rec_waiting() || fd_bake_waiting())) {             /* with no server beside it (the simulator), a recording that has ended is put away here */

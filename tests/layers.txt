@@ -7,15 +7,15 @@ speech 1
 expect type=2
 expect pad=1
 expect lay=0
-cc 49 127               # Shift + step 8: the pads' own page
+cc 49 127               # Shift + step 8: the pad layouts
 step 8
 cc 49 0
-cc 71 12                # knob 1, two steps on: past 32 PADS to LAYERS
+cc 14 1                 # the wheel, one on from VELOCITY: LAYERS
 expect lay=2
-said Pad Layout: LAYERS
+said LAYERS. 16 pads on the left, and the chosen pad's layers on the right
 wait 800
 shot 110-layout-layers
-tap 51                  # Back: the pads
+tap 3                   # a press keeps it
 wait 400
 rgb note 68 FFFFFF      # pad 1, the chosen one
 rgb note 73 0A0A0A      # the second layer's place, the first free one: barely lit, a press makes a layer there

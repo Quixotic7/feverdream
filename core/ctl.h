@@ -8,13 +8,15 @@
 typedef struct { uint8_t down, held, used; uint32_t t; } btn;
 
 enum { MODE_NOTE, MODE_SESSION };
-enum { OV_NONE, OV_SETUP, OV_TEMPO, OV_BROWSE, OV_TYPE, OV_FX, OV_FXOPT, OV_RET, OV_SEQ, OV_TOOLS, OV_SRC, OV_SHEET, OV_LIB, OV_PROJ };
+enum { OV_NONE, OV_SETUP, OV_TEMPO, OV_BROWSE, OV_TYPE, OV_FX, OV_FXOPT, OV_RET, OV_SEQ, OV_TOOLS, OV_SRC, OV_SHEET, OV_LIB, OV_PROJ, OV_LAYOUT, OV_ENGINE, OV_PTOOLS, OV_PADFN };
+/* what a click on a list's row does, which the cursor at its left shows (docs/M0-AUDIT.md 89) */
+enum { CUR_BACK, CUR_OPEN, CUR_NEW, CUR_USE, CUR_DO, CUR_CHOICE, CUR_VALUE, CUR_SOUND };
 /* what the controls ask of app.c about the person's own presets and kits, which are files (docs/M0-AUDIT.md 44) */
 enum { LIB_NONE, LIB_SAVE_PRESET, LIB_LOAD_PRESET, LIB_SAVE_KIT, LIB_LOAD_KIT, LIB_FORGET_PRESET, LIB_FORGET_KIT };
 /* .. and about the projects, which are folders (docs/M0-AUDIT.md 45) */
 enum { PROJ_NONE, PROJ_OPEN, PROJ_NEW, PROJ_COPY, PROJ_FORGET };
 /* the Tools belt (Shift + Step 13): what the engine's step tools do to the clip's loop (cmd.def, STEP_TOOL) */
-enum { TOOL_EUCLID, TOOL_ROTATE, TOOL_SHIFT, TOOL_REVERSE, TOOL_INVERT, TOOL_DENSITY, TOOL_N };
+enum { TOOL_EUCLID, TOOL_ROTATE, TOOL_SHIFT, TOOL_REVERSE, TOOL_INVERT, TOOL_DENSITY, TOOL_QUANT, TOOL_N };
 extern const char *const TOOL_NAME[TOOL_N];
 /* a lane's own values, shown as the last page of a kit's LANES sequencer: ids past the sequencer's own */
 enum { LN_LEN = SQ_NP, LN_SPEED, LN_DIR, LN_NP };
@@ -45,7 +47,18 @@ typedef struct {
     int shift_latch, loop_latch, mixer;
     uint32_t shift_up, plus_rep, minus_rep;
     int trig_view, trig_ret_dev, trig_ret_in;
-    int pads_view;                                      /* Shift + Step 8: the pad layout's page, off the belt */
+    int pads_view;                                      /* Shift + Step 9: the pads' own page, off the belt: their scale, root and octave */
+    int tset;                                           /* Shift + Step 3: the chosen track's settings, a page over the view */
+    int ov_step;                                        /* the step whose shortcut opened the list shown; -1: none did */
+    uint8_t lay_row[6], lay_was;                        /* the pad layouts listed (Shift + Step 8), and the one the track had as the list opened */
+    int8_t pbase[FD_NT];                                /* a kit in PITCHES: how far off the pad's own pitch the lowest of the sixteen is, in semitones. Plus and Minus move it by octaves */
+    uint8_t ptool[6];
+    /* How the pads answer the hand (Shift + Step 10, docs/M0-AUDIT.md 89): the host's own, kept with how it speaks.
+     * Every pad struck is as hard as pf_level (pf_fixed), or as hard as it was struck, made more or less of
+     * (pf_sens: 0 low, 1 medium, 2 high) and bent (pf_curve: 0 soft, 1 linear, 2 hard) */
+    int pf_fixed, pf_level, pf_curve, pf_sens;
+    int ov_edit;                                        /* a list's value row is open: the wheel sets the value until the next click */
+    uint32_t ov_open_t;                                 /* when the list shown was opened */                                   /* the Tools listed (Shift + Step 13), PT_* */
     int touch[10];                      /* encoders 1-8, Volume, the wheel */
     /* what has the screen for a second */
     int pop, pop_enc;
@@ -147,6 +160,11 @@ int c_scene_playing(int scene);
 void c_ov_item(int i, char *out, int cap);
 const char *c_ov_title(void);
 int c_shift_live(int i);
+int c_shift_open(int i);                        /* 1: that step's shortcut is what is open now: its icon stays lit */
+int c_ov_cur(int row);                          /* a list's row: CUR_*, what a click on it does */
+int c_lay_at(int row);
+int c_padfn_pack(void);                         /* how the pads answer the hand, as one number for the settings file */
+void c_padfn_set(int packed);                          /* the pad layouts' list: the layout a row is */
 
 /* core/icons.c: a parameter's icon in any box, and on the knob card */
 void fd_icon(gfx *s, int kind, int x, int y, int w, int h, float v, float raw, float ph, int track);

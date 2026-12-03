@@ -4,12 +4,9 @@ speech 1
 step 1                  # a step in the project there is, which is "default"
 expect nn=1
 expect proj=default
-cc 49 127               # Shift + Step 2: Setup
-step 2
+cc 49 127               # Shift + Step 1: the projects, then NEW and SAVE COPY. The list opens on the open one, and says so
+step 1
 cc 49 0
-cc 14 2                 # down to PROJECTS
-said PROJECTS
-tap 3                   # the list: the projects, then NEW and SAVE COPY. It opens on the open one, and says so
 expect ov=13
 expect ovn=3
 said DEFAULT, open
@@ -27,10 +24,8 @@ step 3
 step 5
 expect nn=2
 cc 49 127
-step 2
+step 1
 cc 49 0
-cc 14 2
-tap 3
 expect ovn=4
 said PROJECT 1, open
 tap 3                   # a press on the open one: it is open already
@@ -38,10 +33,8 @@ said ALREADY OPEN
 expect proj=PROJECT_1
 wait 1300
 cc 49 127
-step 2
+step 1
 cc 49 0
-cc 14 2
-tap 3
 cc 14 127               # up to the first one
 said DEFAULT
 tap 3                   # opened: the one being left is saved first, and this one is as it was left
@@ -51,10 +44,8 @@ expect proj=default
 expect nn=1
 wait 1300
 cc 49 127
-step 2
+step 1
 cc 49 0
-cc 14 2
-tap 3
 cc 14 3                 # past PROJECT 1 and NEW to SAVE COPY
 said SAVE COPY
 tap 3                   # a copy is kept beside it, and this one stays open
@@ -63,10 +54,8 @@ said COPY KEPT PROJECT 2
 expect proj=default
 wait 1300
 cc 49 127
-step 2
+step 1
 cc 49 0
-cc 14 2
-tap 3
 expect ovn=5
 cc 119 127              # Delete + a press on the open one: it cannot be forgotten
 tap 3
@@ -85,10 +74,8 @@ said FORGOTTEN PROJECT 1
 expect proj=default
 wait 1300
 cc 49 127
-step 2
+step 1
 cc 49 0
-cc 14 2
-tap 3
 expect ovn=4            # default, PROJECT 2, NEW, SAVE COPY
 cc 14 1                 # PROJECT 2, the copy
 said PROJECT 2

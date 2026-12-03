@@ -5636,3 +5636,114 @@ on the Move: there Shift and a pad, and the POSTs (its build is 85's, which answ
 then says its engine is an older one).
 
 **Still owed.** Bake, trim and normalize have no gesture on the Move.
+
+## 89. The Shift map as the owner laid it out; lists with a cursor; pad layouts for each kind of track (2 December 2026)
+
+**Asked.** The owner drew a new Shift map in Move Designer (`StandardShiftShortcuts.movedesign.json`), had each
+shortcut mocked up, asked for the wheel's lists to be drawn as the sound browser is, with a cursor that changes
+shape, and for pad layouts that differ by the track's kind (a kit: pitches, velocities, layers, chop; a synth:
+isomorphic in and out of scale, two stacked octaves, four octaves in key, ChoralRoot). Then: build it.
+
+**Built, in the core (the Move and the simulator).**
+
+- *The map* (`core/ctl.c`, `shift_step`; docs/DESIGN.md 11 has the table): 1 projects, 2 settings, 3 the track's
+  settings, 4 its type, 5 tempo, 6 metronome, 7 another device in the chosen one's place, 8 pad layout, 9 scale,
+  11 the chosen device's power, 12 mixer, 13 tools, 14 new clip, 15 double loop, 16 clip tools. A shortcut pressed
+  while another list is open leaves that one as Back would and opens its own; the same one again closes it. A
+  step's icon stays lit while what it opened is open (`c_shift_open`).
+- *Lists* (`draw_browse` draws them all; `c_ov_cur`): three rows, the chosen one in the middle, never inverted,
+  sliding under a cursor at the left: a triangle left (back), a triangle right (leads further), a plus (new), a
+  tick (in use), a diamond (done at once), a switch (a choice changed where it stands), a wave (a sound). The
+  one in use is also said ("SUB, in use"). The inverted-bar list and the Tools belt are gone.
+- *Pad layouts* (`OV_LAYOUT`, `LY_OCT4`, `LK_PITCH`): a list for the track's kind, one layout a screen with the
+  pads drawn as it lays them out (a root whole, a note of the scale a frame, others a dot) and "2 OF 4". The pads
+  are laid out so as the wheel turns and stay playable; a press keeps it, Back puts the old one back. Kit:
+  PITCHES (new: the right sixteen are the chosen pad eight semitones under its own pitch to seven over, its own on
+  the third row's first pad), VELOCITY (was 16 PADS), LAYERS, 32 PADS (kept, though not in the owner's list:
+  nothing else reaches bank 2 at once). Synth and sampler: ISO KEY (was IN KEY), ISO CHROM (was CHROMATIC),
+  2 OCTAVES (was KEYBOARD), 4 OCTAVES (new: a row an octave of the scale). The names changed everywhere, the page
+  included, since they are the device's.
+- *Change device* (step 7): by what the wheel stands on. An effect: the kinds of effect, on the one it is. A
+  synth's sound: the instruments (`OV_ENGINE`, new; ENGINE is a step of undo). A kit's: what the chosen pad can
+  hold. A sampler's or an audio track's: the sound browser. SEQ: the sequencers. MIX: "MIX STAYS".
+- *Track settings* (step 3, `C.tset`): one page over any view: OUTPUT, INPUT, MIDI OUT, MIDI IN, NOTES TO, LEVEL,
+  PAN (an audio track: the four that are sound). The track buttons show another track's without leaving.
+- *Tools* (step 13, `OV_PTOOLS`): BAKE, BAKE TO NEW (a kit's chosen pad), TRIM, NORMALIZE (the chosen layer's
+  sound, or a sampler's). The list stays for another. A bake is said when it starts and when it is put away. This
+  is the gesture 88 owed.
+- *Clip tools* (step 16): the old belt as a list, with QUANTIZE (which was step 16 itself) the last of them.
+- *Track type* asks first: the command empties the undo journal, so the first press says so and a second within
+  four seconds does it.
+- *Settings* (step 2) lost its PROJECTS row: step 1 opens the projects.
+
+**Checked.** `tests/shiftmap.txt` (new) walks every built shortcut in the simulator: the layouts of a kit and a
+synth, the pad at three pitches, Back and a press, the same shortcut closing, the icon lit while open, the three
+tools and a bake to its end, change device with undo, power, the track's page and a route set from it, the type
+asked, QUANTIZE from the list, the cursor's kind on each. The older scripts were moved to the new shortcuts
+(banks, layers, edits, projects, projects2, sampling, seqs). `make check` passes. Six screens were looked at.
+
+**Not checked.** Not on the Move: nothing here has been pressed or heard on the unit. The page was not opened;
+it shows the layouts' new names from the device's table and has no part in the rest. That 4 OCTAVES sounds the
+pitches intended rests on the code (`c_pad_pitch`) and the picture drawn from it.
+
+**Not built, of the mockups.** Step 10 (pad functions: fixed velocity, sensitivity, curve) says NOT BUILT YET:
+they are a host's settings and want a place to be kept. CHOP: the engine cannot start a pad's sound at a place
+given by the note. ChoralRoot: the owner has not said whether it is a layout or a MIDI effect, and its layout was
+a guess. PITCHES is played by hand only: nothing records it or writes it to a step (LAYER 10 is so). A scale of
+a track's own, or none; groove; the metronome's level on a hold; a track's name, colour and voices; brightness,
+Wi-Fi, MIDI and workflow in Settings; projects on the pads; humanize, transpose, randomize and a tool's result
+shown on the steps before it is kept; the wheel walking a page's knobs for one hand; bounce and freeze.
+Repeat / Arp has no shortcut in the map.
+
+**Decided by the owner afterwards (2 December 2026), not built yet.**
+
+- *ChoralRoot* is a MIDI effect, not a layout: it wants voicing values, a bass, and a way to send to another
+  channel. It takes the pads while it is on the track.
+- *MIDI effects* become devices of their own, and Repeat / Arp is one of them: no shortcut. On a kit, either an
+  effect a pad, or the track's effects with each pad routed through them or past them (the owner named both; not
+  settled).
+- *CHOP* is a kit layout: the right sixteen pads play sixteen slices of the chosen pad's sound, cut evenly
+  between its start and its end (a loop or a one-shot), and a slice can be locked on a step.
+- *PITCHES* plays sixteen pitches upward, and Up and Down move the range, as on Move's own drum kits. (Built
+  here as eight under to seven over, fixed: to be changed.)
+- *Pad functions* (step 10) are the device's settings, kept as Speech is, the same for every project.
+- *32 PADS* stays among a kit's layouts.
+- *A track's scale source* (none, global, its own): the layouts follow it. With none the in-key layouts play
+  every semitone; with its own they use the track's root and scale. Clips are not changed.
+- *Track type* is to be made a step of undo, with no question asked.
+
+**Installed.** On the Move the same day, uncommitted: the host's checksum on the unit matched the build's, it
+was running, and Schwung's three files were as before. The backup is `feverdream-move-20261202-before-89`.
+
+**Built next, the same day, from those decisions.**
+
+- *Track type is a step of undo* (`core/cmd.c` TSN, `u_push_type`; `core/model.c`). The whole track as it was is
+  kept, with the sounds the change replaces, and undo and redo change it with the live one. One such step is
+  kept: a later type change, of any track, lets the earlier one go. The journal's older steps of that track's
+  devices (its chain, its pads) do nothing afterwards; its clips' steps stay. Neither the Move nor the page asks
+  any more. Not put back by the undo: another track's NOTES TO that pointed at a track made audio.
+- *PITCHES* is sixteen semitones upward from a lowest one, the pad's own pitch at first. Plus and Minus move the
+  sixteen an octave (-48 to +24 for the lowest; the engine's LAYER 10 now takes -48 to 48), also while the layout
+  list is open. Shift with Plus or Minus is the banks there. The range is the controls' own, a track each, and is
+  not kept in the project. Still by hand only: nothing records it.
+- *Pad functions* (step 10, `OV_PADFN`): VEL PLAYED / VEL FIXED and CURVE and SENS change where they stand;
+  FIXED opens for the wheel, and knob 1 sets it from any row. Step 10 twice within the double-click window
+  changes fixed and played at once. Kept in the host's `settings.json` beside Speech (`"pads"`), read at start.
+  They shape a pad's strength on its way in (`pf_vel`); a kit's VELOCITY pads keep their sixteen strengths.
+- *Scale source* (`fd_track.ssrc`, `sroot`, `sscale`; `m_t_*`): knob 5 of the pads' page, SCALE OF: GLOBAL, NONE,
+  TRACK. With TRACK the key and scale knobs are the track's own, begun from the project's; with any other they
+  are the project's. The pads' pitches, their lights and the layout's picture follow. Written to the project
+  only where it is not GLOBAL.
+
+**Checked.** `tests/shiftmap.txt` has each: a kit made of a synth and undone, redone and undone, with its note
+and its instrument back; the pitches' range and the banks under Shift; the four pad settings and the double
+press; the scale's source, the track's own key leaving the project's as it was. The settings file was read back
+by a second run of the simulator. `make check` passes.
+
+**Not checked.** Not on the Move (the unit has the build before these four). The curve and sensitivity were not
+played: their arithmetic is read, not felt. In the page, track 2 was made a kit from its right-click list, with no
+question, and Cmd+Z brought the synth back with its sound and its steps. The page's own keyboard and scale display still follow the project's scale for every track.
+
+**Installed again, with these four**, the same day: the host's md5 `a3a38d34930b15ee2e5f1342b54f59e8`, on the unit
+and here alike. Backed up first to `BackupSets/feverdream-move-20261202-before-89b/` (`move.tar.gz`,
+`projects.tar.gz`). Schwung's three files are as they were. Started and running; no control was pressed on it.

@@ -1344,30 +1344,36 @@ Recordings are named after the project as Move names them and appear under User 
 
 ## 11. The Shift map
 
-All sixteen steps have an icon printed under them, and each icon has its own white light (CC 16-31). Thirteen are in
-the Move manual and keep their Move meanings. Three are printed on the unit but appear nowhere in the manual: step 4
-(a cylinder), step 12 (layers merging into one) and step 13 (a star, which Schwung uses for its Tools menu). Feverdream
-gives these three the new entries, each chosen to match its picture, so the printed icon is still a true label. The
-screen's Shift card names all sixteen.
+All sixteen steps have an icon printed under them, and each icon has its own white light (CC 16-31). The map below is
+the owner's own (2 December 2026, docs/M0-AUDIT.md 89; drawn first in Move Designer,
+`feverdream-design/MoveDeviceLayout`), and replaces the one that kept Move's meanings. A shortcut behaves in one of
+three ways. A **list** is drawn as the sound browser is: three rows, the chosen one in the middle beside a cursor whose
+shape says what a click does there (a triangle left: back; right: leads further; a plus: makes a new one; a tick: the
+one in use; a diamond: done at once; a switch: a choice changed where it stands; a wave: a sound). A **page** puts
+its values on the eight knobs. **At once** is done on the press and said. Shift may be let go as soon as the step is
+down; a list or a page stays until Back, or the same shortcut again, and its icon stays lit meanwhile.
 
-| Step | Shift + step | |
-|---|---|---|
-| 1 | Projects (Set Overview) | [M] |
-| 2 | Setup: **Speech** (Off, On, Jog) first, then Wi-Fi, Feverdream Manager, MIDI, brightness, about, **Exit to Move** | [M+] |
-| 3 | Workflow Settings: Quantize, Step Grid, Count-In, Autoload, Launch Quantize, Record Mode, Page Follow | [M+] |
-| **4** (cylinder) | **Track Setup**: type, name, colour, MIDI channel, voices, output. The cylinder read as the track's body | [New] |
-| 5 | Tempo; wheel sets, Shift for fine, press confirms. Each further press of Step 5 is a tap of the tempo, as in RemoteFM1 | [M+] |
-| 6 | Metronome | [M] |
-| 7 | Groove; encoder 1-8 set how much each track takes | [M+] |
-| 8 | Pad layout (section 6.3). Melodic tracks: In Key, Chromatic, **Keyboard**, **Chords**, **Progression**. Kits: 16 Pitches [M], 16 Velocities. Then **Perform** on any track | [M+] |
-| 9 | Keys & Scales | [M] |
-| 10 | Full Velocity | [M] |
-| 11 | Repeat / Arp: the track's first MIDI FX | [M] |
-| **12** (layers merging) | **Mixer**: Session Mode's mix pages over Note Mode. The encoders are the eight tracks' levels, and the wheel turns along Session Mode's belt, LEVEL first (section 8.2); the pads and steps still play the track. Step 12 again, or Back, leaves. The layers merging read as tracks mixed into one | [New] |
-| **13** (star) | **Tools**: transpose, shift, reverse, randomize, humanize, regrid, locks to automation, **Bounce** (section 10). The same step as Schwung's Tools and EvilGenius's | [New] |
-| 14 | New Clip: select the track's next empty slot | [M, from 18.1] |
-| 15 | Double Loop | [M] |
-| 16 | Quantize | [M] |
+| Step | Shift + step | Kind | Built |
+|---|---|---|---|
+| 1 | Project Browser: the projects, NEW, SAVE COPY | list | yes; the pads as projects are not |
+| 2 | Global Settings: Speech, Exit to Move; then brightness, Wi-Fi, MIDI, workflow | list | Speech and Exit |
+| 3 | Track Settings: output, input, MIDI out and in, notes to, level, pan; then name, colour, voices | page | the seven named |
+| 4 | Track Type: SYNTH, SAMPLER, KIT, AUDIO. A step of undo, so nothing is asked | list | yes |
+| 5 | Tempo and Groove: the wheel sets the tempo, Shift for tenths; further presses of the step tap it | page | the tempo; no groove |
+| 6 | Metronome on or off | at once | yes; no level on a hold |
+| 7 | Change the chosen device: an effect's kinds, a synth's instruments, a pad's sources, the sequencers, a sampler's sounds | list | yes |
+| 8 | Pad Layout, a set for each kind of track. Kit: PITCHES (sixteen semitones upward; Plus and Minus move them an octave, Shift with them is the banks), VELOCITY, LAYERS, 32 PADS, then CHOP. Synth and sampler: ISO KEY, ISO CHROM, 2 OCTAVES, 4 OCTAVES. The pads are laid out as the wheel turns; a press keeps it, Back puts the old one back | list | all but CHOP |
+| 9 | Scale: root, scale and octave on the pads' own page, and where the track's scale is from: GLOBAL, NONE (every semitone) or TRACK (its own). The layouts follow it | page | yes |
+| 10 | Pad Functions: velocity played or fixed, the fixed level, the curve, the sensitivity. The device's own settings, kept as Speech is. The step twice, quickly: fixed and played change places | list | yes |
+| 11 | Power of the chosen device | at once | yes |
+| 12 | Mixer and routing pages over Note Mode (section 8.2) | page | yes |
+| 13 | Tools, for the chosen pad or sound: BAKE, BAKE TO NEW, TRIM, NORMALIZE; then bounce and freeze | list | the four named |
+| 14 | New Clip in the track's next empty slot | at once | yes |
+| 15 | Double Loop | at once | yes |
+| 16 | Clip Tools: EUCLID, ROTATE, SHIFT, REVERSE, INVERT, DENSITY, QUANTIZE; then humanize, transpose, randomize. Knob 1 sets how much, a press does it | list | the seven named |
+
+Repeat / Arp, which Move has on Step 11, has no shortcut in this map: it and ChoralRoot are to be MIDI effects, devices of
+the chain (the owner's, 2 December 2026).
 
 Other Shift combinations:
 

@@ -30,16 +30,19 @@ said Bank 1, pads 1 to 16. Pad 6, RIM
 wait 400
 rgb note 77 FFFFFF
 rgb note 68 4F2206
-cc 49 127               # Shift + step 8: the pads' own page, where their layout is
+cc 49 127               # Shift + step 8: the pad layouts, a list that opens on the one the track has
 step 8
 cc 49 0
-said Track 1, pad layout, 16 pads on the left, and the chosen pad at 16 strengths on the right
-cc 71 6                 # knob 1: the other layout
+expect ov=14
+said VELOCITY. 16 pads on the left, and the chosen pad at 16 strengths on the right
+cc 14 2                 # the wheel, two on: past LAYERS to 32 PADS. The pads are laid out so at once
 expect lay=1
-said Pad Layout: 32 PADS
+said 32 PADS. All 32 pads: bank 1 on the left, bank 2 on the right
 wait 800
 shot 98-layout-32
-tap 51                  # Back: the pads
+tap 3                   # a press keeps it
+said PADS 32 PADS
+wait 1100
 rgb note 77 FFFFFF      # the left sixteen are bank 1: pad 6 is still the chosen one
 rgb note 72 000000      # the right sixteen are bank 2 now, and empty: dark
 pad 5 100               # the first pad of the right half: pad 17
@@ -61,8 +64,8 @@ rgb note 95 FFFFFF
 cc 49 127               # and the first layout again
 step 8
 cc 49 0
-cc 71 122
+cc 14 126
 expect lay=0
-said Pad Layout: 16 PADS
-tap 51
+said VELOCITY. 16 pads on the left, and the chosen pad at 16 strengths on the right
+tap 3
 rgb note 72 242424      # the right sixteen are strengths again

@@ -3,11 +3,9 @@
 speech 1
 expect proj=PROJECT_2   # where it was left
 expect nn=2             # the copy's step and the one added to it
-cc 49 127               # Setup, PROJECTS
-step 2
+cc 49 127               # Shift + Step 1: the projects
+step 1
 cc 49 0
-cc 14 2
-tap 3
 expect ovn=4
 said PROJECT 2, open
 cc 14 127               # up to the first one

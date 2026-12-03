@@ -14,7 +14,7 @@ const char *const FD_FUNC_NAME[FN_N] = { "NONE", "RESTART", "REVERSE", "FORWARD"
                                          "JUMP", "JUMP PG", "REPEAT" };
 const char *const FD_DIR_NAME[DIR_N] = { "FORWARD", "REVERSE", "PENDULUM", "RANDOM" };
 const char *const FD_TYPE_NAME[TY_N] = { "SYNTH", "SAMPLER", "KIT", "AUDIO" };
-const char *const FD_LAYOUT_NAME[LY_N] = { "IN KEY", "CHROMATIC", "KEYBOARD" };
+const char *const FD_LAYOUT_NAME[LY_N] = { "ISO KEY", "ISO CHROM", "2 OCTAVES", "4 OCTAVES" };
 const char *const FD_NOTE_NAME[12] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
 const char *const FD_SCALE_NAME[FD_NSCALE] = { "MAJOR", "MINOR", "DORIAN", "MIXOLYD", "LYDIAN", "PHRYGIAN", "LOCRIAN",
                                                "HARM MIN", "MEL MIN", "MAJ PENT", "MIN PENT", "BLUES" };
@@ -51,6 +51,33 @@ int m_in_scale(int pitch)
     int i;
     for (i = 0; i < n; i++)
         if (SCALE[P.scale % FD_NSCALE][i] == pc)
+            return 1;
+    return 0;
+}
+
+int m_t_root(const fd_track *t) { return t->ssrc == SS_TRACK ? t->sroot % 12 : P.root; }
+int m_t_scale(const fd_track *t) { return t->ssrc == SS_NONE ? -1 : t->ssrc == SS_TRACK ? t->sscale % FD_NSCALE : P.scale % FD_NSCALE; }
+int m_t_scale_pitch(const fd_track *t, int degree)
+{
+    const int sc = m_t_scale(t), root = m_t_root(t);
+    int n = 0, oct, i;
+    if (sc < 0)
+        return root + degree;
+    while (n < 8 && SCALE[sc][n] >= 0)
+        n++;
+    oct = degree / n, i = degree % n;
+    if (i < 0)
+        i += n, oct--;
+    return root + 12 * oct + SCALE[sc][i];
+}
+int m_t_in_scale(const fd_track *t, int pitch)
+{
+    const int sc = m_t_scale(t), pc = ((pitch - m_t_root(t)) % 12 + 12) % 12;
+    int i;
+    if (sc < 0)
+        return 1;
+    for (i = 0; i < 8 && SCALE[sc][i] >= 0; i++)
+        if (SCALE[sc][i] == pc)
             return 1;
     return 0;
 }
@@ -1062,7 +1089,13 @@ static struct { char what[24]; int8_t t, c, ps, pb; fd_clip snap; fd_chain chain
 __attribute__((weak)) void u_pads_swap(int t, int a, int b) { (void)t, (void)a, (void)b; }
 __attribute__((weak)) void u_pad_swap(int ps) { (void)ps; }
 __attribute__((weak)) void u_pad_drop(int ps) { (void)ps; }
-static void u_gone(int i) { if (U[i].c == -2) u_pad_drop(U[i].ps), U[i].c = -3; }      /* a step leaves the journal: what a pad's step kept is let go */
+__attribute__((weak)) void u_type_swap(void) { }
+__attribute__((weak)) void u_type_drop(void) { }
+static void u_gone(int i)
+{
+    if (U[i].c == -2) u_pad_drop(U[i].ps), U[i].c = -3;
+    else if (U[i].c == -5) u_type_drop(), U[i].c = -3;  /* (-5: a track as it was before it became another kind, kept by cmd.c: one at a time) */
+}      /* a step leaves the journal: what a pad's step kept is let go */
 static int u_n, u_r;
 static fd_clip u_tmp;
 int u_was_chain, u_was_track;
@@ -1138,6 +1171,23 @@ void u_rename(const char *what, int t, int c)
     if (u_n && U[u_n - 1].t == t && U[u_n - 1].c == c)
         snprintf(U[u_n - 1].what, sizeof U[u_n - 1].what, "%s", what);
 }
+/* A track is about to become another kind (docs/M0-AUDIT.md 89): the steps that are of its devices (its chain, its
+ * pads) do nothing from now on, since the devices are others; its clips' steps stay. And the one track kept from an
+ * earlier such change, whoever's, is let go */
+void u_track_devices_gone(int t)
+{
+    int i;
+    for (i = 0; i < u_n + u_r && i < NUNDO; i++)
+        if (U[i].c == -5 || (U[i].t == t && U[i].c < 0)) {
+            u_gone(i);
+            U[i].c = -3;
+        }
+}
+void u_push_type(const char *what, int t)
+{
+    u_room(what, t, -5);
+    u_n++, u_r = 0;
+}
 void u_push_chain(const char *what, int t)
 {
     chain_take(&P.t[t], &U[u_room(what, t, -1)].chain);
@@ -1154,6 +1204,8 @@ static const char *u_swap(int i)
         u_pad_swap(U[i].ps);
     else if (U[i].c == -4)
         u_pads_swap(U[i].t, U[i].ps, U[i].pb);
+    else if (U[i].c == -5)
+        u_type_swap();
     else if (U[i].c < 0) {
         fd_chain now;
         chain_take(&P.t[U[i].t], &now);

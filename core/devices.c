@@ -18,7 +18,7 @@ const char *const FD_SFX_AB[SFX_N][4] = {               /* an effect's two value
     { "AMOUNT", "DECAY", "Pitch Amount", "Pitch Decay" }, { "AMOUNT", "TIME", "Punch Amount", "Punch Time" }, { "RATE", "BITS", "8-Bit Rate", "8-Bit Depth" },
     { "AMOUNT", "FREQ", "FM Amount", "FM Frequency" }, { "AMOUNT", "FREQ", "Ring Mod Amount", "Ring Mod Frequency" }, { "AMOUNT", "FREQ", "Sub Amount", "Sub Frequency" },
     { "AMOUNT", "COLOR", "Noise Amount", "Noise Color" } };
-static const char *const KITLAY[LK_N] = { "16 PADS", "32 PADS", "LAYERS" };
+static const char *const KITLAY[LK_N] = { "VELOCITY", "32 PADS", "LAYERS", "PITCHES" };
 static const char *const FEELS[] = { "STRAIGHT", "TRIPLET" };
 static const char *const RATIOS[] = { "0.5", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "12", "14" };
 static const char *const DWAVES[] = { "SINE", "TRI", "SQUARE", "METAL" };
@@ -179,16 +179,18 @@ static const fd_page SMP_PAGE[] = {
 static const fd_dev SMP_DEV = { "SAMPLER", "Sampler", SMP_PAR, SM_NP, SMP_PAGE, 5, 1 };
 static const fd_dev KIT_DEV = { "KIT", "Sample kit", SMP_PAR, SM_NP, SMP_PAGE, 5, 1 };
 
+static const char *const SCALE_SRC[SS_N] = { "GLOBAL", "NONE", "TRACK" };
 static const fd_param PAD_PAR[PD_NP] = {
     { PD_LAYOUT, "Pad Layout", "LAYOUT", K_CHOICE, 0, LY_N - 1, 0, 0, 0, PIC_LAYOUT, 0, FD_LAYOUT_NAME },
     { PD_ROOT, "Key", "KEY", K_CHOICE, 0, 11, 0, 0, 0, PIC_KEY, 0, FD_NOTE_NAME },
     { PD_SCALE, "Scale", "SCALE", K_CHOICE, 0, FD_NSCALE - 1, 1, 0, 0, PIC_SCALE, 0, FD_SCALE_NAME },
     { PD_OCT, "Octave", "OCTAVE", K_INT, -3, 4, 0, 0, U_NONE, PIC_OCTAVE, 0, 0 },
+    { PD_SRC, "Scale From", "SCALE OF", K_CHOICE, 0, SS_N - 1, 0, 0, 0, PIC_MODE, 0, SCALE_SRC },
 };
 static const fd_param KITPAD_PAR[1] = {
     { PD_LAYOUT, "Pad Layout", "LAYOUT", K_CHOICE, 0, LK_N - 1, 0, 0, 0, PIC_KITLAY, 0, KITLAY },
 };
-static const fd_page PAD_PAGE[] = { { "LAYOUT", 4, { PD_LAYOUT, PD_ROOT, PD_SCALE, PD_OCT } } };
+static const fd_page PAD_PAGE[] = { { "LAYOUT", 5, { PD_LAYOUT, PD_ROOT, PD_SCALE, PD_OCT, PD_SRC } } };
 static const fd_page KITPAD_PAGE[] = { { "LAYOUT", 1, { PD_LAYOUT } } };
 static const fd_dev PAD_DEV = { "PADS", "Pads", PAD_PAR, PD_NP, PAD_PAGE, 1, 0 };
 static const fd_dev KITPAD_DEV = { "PADS", "Pads", KITPAD_PAR, 1, KITPAD_PAGE, 1, 0 };
@@ -563,6 +565,7 @@ const fd_dev *dev_tumble(void) { return &TUM_DEV; }
 /* (an instrument from outside is in the same rows as an effect from outside: only some rows are instruments) */
 #define EXT_ENGINE(e) ((e) >= EN_N && (e) < EN_N + g_next && EXTIN[(e) - EN_N])
 const fd_dev *dev_loop(void) { return &LOOP_DEV; }
+int r_is_engine(int e) { return (e >= 0 && e < EN_N) || EXT_ENGINE(e); }
 const fd_devtype *r_type_engine(int engine) { return EXT_ENGINE(engine) ? &EXT[engine - EN_N] : r_type(engine == EN_FM ? DT_FM : engine == EN_PLUCK ? DT_PLUCK : DT_SUB); }
 
 /* an engine's or an effect's first values, from its table: what m_engine_set and m_insert_set start from */
@@ -615,7 +618,7 @@ float dev_get(int track, int dv, int id)
     const fd_clip *c = &t->clip[t->clip_sel];
     switch (dv) {
     case DV_PADS:
-        return id == PD_LAYOUT ? (t->type == TY_KIT ? (t->layout < LK_N ? t->layout : LK_VEL) : t->layout) : id == PD_ROOT ? P.root : id == PD_SCALE ? P.scale : t->oct;
+        return id == PD_LAYOUT ? (t->type == TY_KIT ? (t->layout < LK_N ? t->layout : LK_VEL) : t->layout) : id == PD_ROOT ? (float)m_t_root(t) : id == PD_SCALE ? (float)(t->ssrc == SS_TRACK ? t->sscale % FD_NSCALE : P.scale) : id == PD_SRC ? (float)(t->ssrc % SS_N) : (float)t->oct;
     case DV_SEQ:
         switch (id) {
         case TG_MICRO: return 0;
@@ -652,6 +655,13 @@ void dev_set(int track, int dv, int id, float v)
     switch (dv) {
     case DV_PADS:
         if (id == PD_LAYOUT) t->layout = (uint8_t)(t->type == TY_KIT ? (i < 0 ? 0 : i >= LK_N ? LK_N - 1 : i) : i);
+        else if (id == PD_SRC) {                        /* its own begins as what it had: the project's */
+            if (i == SS_TRACK && t->ssrc != SS_TRACK)
+                t->sroot = P.root, t->sscale = P.scale;
+            t->ssrc = (uint8_t)(i < 0 ? 0 : i >= SS_N ? SS_N - 1 : i);
+        }
+        else if (id == PD_ROOT && t->ssrc == SS_TRACK) t->sroot = (uint8_t)((i % 12 + 12) % 12);       /* the track's own; any other source: the project's, for every track that follows it */
+        else if (id == PD_SCALE && t->ssrc == SS_TRACK) t->sscale = (uint8_t)((i % FD_NSCALE + FD_NSCALE) % FD_NSCALE);
         else if (id == PD_ROOT) P.root = (uint8_t)i;
         else if (id == PD_SCALE) P.scale = (uint8_t)i;
         else t->oct = (int8_t)i;

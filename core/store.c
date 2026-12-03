@@ -244,6 +244,8 @@ static void write_track(FILE *f, const fd_project *p, int t)
         fprintf(f, ",\"dname\":");
         wstr(f, k->dname);
     }
+    if (k->ssrc)                                        /* (a track that follows the project's scale writes nothing: older files stay as they were) */
+        fprintf(f, ",\"ssrc\":%d,\"sroot\":%d,\"sscale\":%d", k->ssrc, k->sroot, k->sscale);
     fprintf(f, ",\"layout\":%d,\"oct\":%d,\"mute\":%d,\"solo\":%d,\"pad\":%d,\"clip\":%d,\"dev\":%d,\"out\":%d,\"evto\":%d,", k->layout, k->oct, k->mute, k->solo, k->pad_sel, k->clip_sel, k->dev_sel,
             k->out_to, k->ev_to);
     if (k->pmute || k->psolo)                           /* a kit's pads muted and soloed, a bit a pad: a file without them is as it always was */
@@ -876,6 +878,7 @@ static int parse(fd_project *p, char *text, long sz)
         jstr(tk, "name", k->name, sizeof k->name);
         jstr(tk, "dname", k->dname, sizeof k->dname);
         k->layout = (uint8_t)jnum(tk, "layout", 0) % LY_N, k->oct = (int8_t)jnum(tk, "oct", 1);
+        k->ssrc = (uint8_t)jnum(tk, "ssrc", 0) % SS_N, k->sroot = (uint8_t)jnum(tk, "sroot", 0) % 12, k->sscale = (uint8_t)jnum(tk, "sscale", 0) % FD_NSCALE;
         if (fmt == 1) {
             k->level = (float)jnum(tk, "level", 0.72), k->pan = (float)jnum(tk, "pan", 0.5);
             k->send[0] = (float)jnum(tk, "send1", 0), k->send[1] = (float)jnum(tk, "send2", 0), g_s3[t] = (float)jnum(tk, "send3", 0);
@@ -1416,8 +1419,8 @@ int st_lib_remove(const char *sub, const char *name, int kit)
 }
 
 /* ------------------------------------------------------------------ the host's own settings (docs/M0-AUDIT.md 46)
- * What is the person's on this machine and no project's: so far, how it speaks. <data>/settings.json. -1: not kept yet */
-int st_setting_speech(void)
+ * What is the person's on this machine and no project's: how it speaks, and how the pads answer the hand. <data>/settings.json. -1: not kept yet */
+static int setting_num(const char *key)
 {
     char p[340], *text, *keep;
     const jn *root;
@@ -1437,12 +1440,23 @@ int st_setting_speech(void)
     sz = (long)fread(text, 1, (size_t)sz, f), text[sz] = 0;
     fclose(f);
     if ((root = jopen(text, (size_t)sz, &keep)) && root->type == '{' && jnum(root, "feverdream-settings", 0) == 1)
-        v = (int)jnum(root, "speech", -1);
+        v = (int)jnum(root, key, -1);
     jdone(keep);
     free(text);
+    return v;
+}
+int st_setting_speech(void)
+{
+    const int v = setting_num("speech");
     return v < 0 || v > 2 ? -1 : v;
 }
-int st_setting_speech_keep(int mode)
+/* how the pads answer the hand (docs/M0-AUDIT.md 89), as the controls pack it (c_padfn_pack); -1: not kept yet */
+int st_setting_pads(void)
+{
+    const int v = setting_num("pads");
+    return v < 0 || v > 4095 ? -1 : v;
+}
+int st_settings_keep(int mode, int pads)
 {
     char p[340], tmp[360];
     FILE *f;
@@ -1453,7 +1467,7 @@ int st_setting_speech_keep(int mode)
     snprintf(tmp, sizeof tmp, "%s.tmp", p);
     if (!(f = fopen(tmp, "w")))
         return 0;
-    ok = fprintf(f, "{\"feverdream-settings\":1,\"speech\":%d}\n", mode < 0 ? 0 : mode > 2 ? 2 : mode) > 0 && fflush(f) == 0 && fsync(fileno(f)) == 0;
+    ok = fprintf(f, "{\"feverdream-settings\":1,\"speech\":%d,\"pads\":%d}\n", mode < 0 ? 0 : mode > 2 ? 2 : mode, pads & 4095) > 0 && fflush(f) == 0 && fsync(fileno(f)) == 0;
     if (fclose(f) != 0 || !ok || rename(tmp, p) != 0) {
         unlink(tmp);
         return 0;

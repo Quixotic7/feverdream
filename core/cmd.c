@@ -376,6 +376,35 @@ void u_pad_swap(int ps)
     pad_put(&PSN[ps]);
     PSN[ps] = now;
 }
+/* A track as it was before it became another kind (docs/M0-AUDIT.md 89): the whole of it, and the sounds of the places
+ * the change gives other sounds (bit i of mask: place i). One is kept: the latest such change is the one undone */
+static struct { int used, t; uint64_t mask; fd_track trk; fd_samp smp[FD_NSLOT]; } TSN;
+void u_type_drop(void)
+{
+    int i;
+    for (i = 0; i < FD_NSLOT && TSN.used; i++)
+        if (TSN.mask >> i & 1)
+            d_samp_free(&TSN.smp[i]);
+    TSN.used = 0, TSN.mask = 0;
+}
+void u_type_swap(void)
+{
+    static fd_track tmp;
+    const int t = TSN.t;
+    int i;
+    if (!TSN.used)
+        return;
+    q_hush(t);
+    tmp = P.t[t], P.t[t] = TSN.trk, TSN.trk = tmp;
+    for (i = 0; i < FD_NSLOT; i++)
+        if (TSN.mask >> i & 1) {
+            fd_samp now;
+            d_sample_out(t, i, &now);
+            d_sample_in(t, i, &TSN.smp[i]);
+            TSN.smp[i] = now;
+        }
+    q_restart(t);
+}
 /* the pad as it is becomes a step of undo, and is left holding nothing */
 static void pad_keep(const char *what, int t, int pad)
 {
@@ -980,7 +1009,7 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         } else if (k->b == 10) {                        /* the whole pad, d semitones off its pitch */
             const int vel = (int)((k->v == k->v ? k->v < 0 ? 0 : k->v > 1 ? 1 : k->v : 0) * 127.0f + 0.5f);
             if (q_heard(t) && vel > 0)
-                d_pad_pitched(t, pad, k->d < -24 ? -24 : k->d > 24 ? 24 : k->d, vel);
+                d_pad_pitched(t, pad, k->d < -48 ? -48 : k->d > 48 ? 48 : k->d, vel);
             else if (vel == 0)
                 d_note_off(t, 36 + pad);
             break;
@@ -1559,6 +1588,12 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
             return refuse(r, "No such kind of track");
         if (k->a != P.t[t].type) {
             q_hush(t);
+            u_track_devices_gone(t);                    /* the journal's steps of the devices it had do nothing now; its clips' stay */
+            TSN.used = 1, TSN.t = t, TSN.trk = P.t[t], TSN.mask = 0;
+            for (i = k->a == TY_KIT || k->a == TY_SAMPLER ? 0 : FD_NPAD; i < FD_NSLOT; i++) {      /* the sounds about to be replaced are kept aside with it */
+                d_sample_out(t, i, &TSN.smp[i]);
+                TSN.mask |= (uint64_t)1 << i;
+            }
             m_track_type(&P.t[t], t, k->a);
             for (i = 0; i < FD_NPAD && (k->a == TY_KIT || k->a == TY_SAMPLER); i++) {
                 if (i < 16) d_sample_builtin(t, i, k->a == TY_KIT ? i : 16);
@@ -1571,7 +1606,7 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
             for (i = 0; i < FD_NT && k->a == TY_AUDIO; i++)
                 if (P.t[i].ev_to == t + 1)
                     P.t[i].ev_to = 0, touch_track(i);
-            u_clear();                                  /* the journal's steps are of the devices it had */
+            u_push_type("TRACK TYPE", t);               /* a step of undo: the track as it was, with its devices and its sounds */
             memset(g_markh[t], 0, sizeof g_markh[t]);
             q_restart(t);
         }

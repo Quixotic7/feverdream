@@ -1,12 +1,12 @@
-# The sequencers and the tools on the Move (docs/DESIGN.md 7.6, 11; docs/M0-AUDIT.md 39): the Tools belt on a kit's
+# The sequencers and the tools on the Move (docs/DESIGN.md 7.6, 11; docs/M0-AUDIT.md 39): the Clip Tools list on a kit's
 # row; LANES, which a kit has from the start, with a lane of its own length; TUMBLE, where pads drop notes in and the
 # steps have no job.
 speech 1
 step 1                  # track 1, a kit: its chosen pad on steps 1 and 9
 step 9
 expect nn=2
-cc 49 127               # Shift + Step 13: the Tools belt
-step 13
+cc 49 127               # Shift + Step 16: Clip Tools, a list
+step 16
 cc 49 0
 expect ov=9
 said EUCLID 4
@@ -30,7 +30,7 @@ said REVERSE
 led cc 71 0
 tap 3
 expect nn=4
-tap 51                  # Back leaves the belt
+tap 51                  # Back leaves the list
 expect ov=0
 tap 56                  # Undo takes back the last tool
 said UNDO REVERSE
@@ -108,7 +108,7 @@ wait 900
 shot 79-tumble-page
 tap 51
 cc 49 127               # tools work on steps: under TUMBLE they say so
-step 13
+step 16
 cc 49 0
 tap 3
 said TOOLS WORK ON STEPS

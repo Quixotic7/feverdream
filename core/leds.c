@@ -13,7 +13,7 @@ static uint8_t pad_led(int pad, int blink)
     const fd_track *k = &P.t[t];
     const fd_clip *c = c_clip();
     int pitch, hs[16], nh, idx[FD_CHORD], n, i;
-    if (C.ov)
+    if (C.ov && C.ov != OV_LAYOUT)                      /* (the pads stay pads while their layout is chosen) */
         return C_OFF;
     if (C.sampling) {                                   /* Sampling Mode: the left sixteen are the track's clips, pink: each can take a
                                                            recording. The chosen one is white; the one being recorded into is red,
@@ -74,11 +74,11 @@ static uint8_t pad_led(int pad, int blink)
         }
         return (r * 4 + col - 4) >= 12 ? C_LGREY : C_GREY;
     }
-    if (((pitch - P.root) % 12 + 12) % 12 == 0)
+    if (((pitch - m_t_root(k)) % 12 + 12) % 12 == 0)
         return FD_TRACK_COL[t];
     if (k->layout == LY_KEYS)
-        return (r & 1) ? C_DGREY : m_in_scale(pitch) ? C_LGREY : C_GREY;
-    return m_in_scale(pitch) ? C_LGREY : C_DGREY;
+        return (r & 1) ? C_DGREY : m_t_in_scale(k, pitch) ? C_LGREY : C_GREY;
+    return m_t_in_scale(k, pitch) ? C_LGREY : C_DGREY;
 }
 
 /* A kit's pads in Note Mode, in exact colours (docs/M0-AUDIT.md 48; the rule is RemoteFM1 for Move's kit's): a pad that
@@ -115,7 +115,7 @@ static int kit_pad_rgb(int pad, uint32_t now, int rgb[3])
     const fd_track *k = &P.t[t];
     const uint8_t *c = FD_TRACK_RGB[t];
     int f = 0, white = 0, hs[16], idx[FD_CHORD], n, i;
-    if (C.ov || C.sampling || C.mode != MODE_NOTE || c_loop_mode() || k->type != TY_KIT)
+    if ((C.ov && C.ov != OV_LAYOUT) || C.sampling || C.mode != MODE_NOTE || c_loop_mode() || k->type != TY_KIT)
         return 0;
     if (col < 4 || m_kit_both(k)) {                     /* a pad of the kit: the shown bank's on the left, or, with both shown, bank 2's on the right */
         const int l = c_pad_pitch(t, pad) - 36, empty = k->slot[l].src == SRC_SAMPLE && d_sample_frames(t, l) < 2;
@@ -167,6 +167,13 @@ static int kit_pad_rgb(int pad, uint32_t now, int rgb[3])
             rgb[0] = rgb[1] = rgb[2] = 0;
             return 1;
         }
+    } else if (m_kit_pitch(k)) {                        /* the chosen pad at sixteen pitches: its track's colour, brighter the higher; its own pitch white, when it is among them; held, white */
+        const int i = r * 4 + col - 4;
+        if (n_empty_pad(k, k->pad_sel & (FD_NPAD - 1))) {
+            rgb[0] = rgb[1] = rgb[2] = 0;
+            return 1;
+        }
+        white = C.padlay[pad] ? 255 : i + C.pbase[t] == 0 ? 90 : 0, f = 30 + i * 9;
     } else
         white = C.padpitch[pad] >= 0 ? 255 : 36 + (r * 4 + col - 4) * 10;
     rgb[0] = white ? white : c[0] * f / 256, rgb[1] = white ? white : c[1] * f / 256, rgb[2] = white ? white : c[2] * f / 256;
@@ -235,7 +242,7 @@ void leds_update(uint32_t now)
     for (i = 0; i < 16; i++) {
         led_send(0, N_STEP0 + i, step_led(i, blink, fast));
         /* the icon under a step: lit when the step is a function (R6) */
-        led_send(1, CC_STEP_ICON0 + i, (uint8_t)(shift && !C.ov && c_shift_live(i) ? 124 : 0));
+        led_send(1, CC_STEP_ICON0 + i, (uint8_t)((shift && c_shift_live(i)) || c_shift_open(i) ? 124 : 0));       /* .. and while what it opened is open */
     }
     for (i = 0; i < 8; i++) {                           /* a knob in use is lit (R4), as bright as its value */
         static const uint8_t LV[4] = { C_DGREY, C_GREY, C_LGREY, C_WHITE };
@@ -281,7 +288,7 @@ void leds_update(uint32_t now)
     }
     led_send(1, CC_SHIFT, white(C.shift.down || C.shift_latch));
     led_send(1, CC_MODE, white(C.mode == MODE_SESSION || C.toggle.down));
-    led_send(1, CC_BACK, (uint8_t)(C.ov || C.mixer || C.trig_view || C.pads_view || C.loop_latch || (C.mode == MODE_NOTE && C.indev[t]) ? 64 : 6));
+    led_send(1, CC_BACK, (uint8_t)(C.ov || C.mixer || C.trig_view || C.pads_view || C.tset || C.loop_latch || (C.mode == MODE_NOTE && C.indev[t]) ? 64 : 6));
     led_send(1, CC_CAPTURE, 0);
     /* Sampling: lit while its mode is up, red while a recording runs; dim on an audio track, where it has a job (R4) */
     led_send(1, CC_SAMPLE, (uint8_t)(c_rec_busy() ? C_RED : C.sampling ? C_WHITE : P.t[t].type == TY_AUDIO ? C_DGREY : C_OFF));

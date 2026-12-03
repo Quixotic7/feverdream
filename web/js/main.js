@@ -2151,15 +2151,13 @@ function clipMenu(t, k) {
       if (!clipboard) return say("NOTHING IS COPIED YET. COPY A CLIP FIRST.");
       send("w_clipcopy", clipboard.t, clipboard.c, t, k); say("PASTED INTO CLIP " + (k + 1) + " OF " + trackName(t)); } }]);
 }
-// A track's kind. Changing it keeps the track's clips, effects and mix and replaces its sequencer and its sound, and
-// cannot be undone, so the list asks once more before it is done.
+// A track's kind. Changing it keeps the track's clips, effects and mix and replaces its sequencer and its sound. It is
+// a step of undo (docs/M0-AUDIT.md 89), so nothing is asked.
 const KINDS = [["SYNTH", "a synth track: notes play an instrument"], ["SAMPLER", "a sampler track: notes play one sound across the keys"], ["KIT", "a kit: sixteen pads, each a drum"], ["AUDIO", "an audio track: its clips are sound, played in time"]];
 function kindMenu(t, x, y) {
   const name = names[t] || "TRACK " + (t + 1), cur = tr(t).type;
-  openMenu(x, y, name + " IS A", KINDS.map(([label, what], k) => ({ label: label + (k === cur ? "  NOW" : ""), on: k === cur, tip: k === cur ? name + " is " + what : "Make " + name + " " + what + ". Its clips, effects and mix are kept; its sound is replaced",
-    pick: () => { if (k === cur) return; setTimeout(() => openMenu(x, y, "MAKE " + name + " " + ["A SYNTH TRACK", "A SAMPLER TRACK", "A KIT", "AN AUDIO TRACK"][k] + "?", [
-      { label: "YES. THIS CANNOT BE UNDONE", tip: "Its clips, effects and mix are kept. Its sequencer and its sound are replaced, and undo is emptied", pick: () => { send("w_tracktype", t, k); seldev = ""; say(name + " IS NOW " + what.split(":")[0].toUpperCase() + ". ITS CLIPS AND EFFECTS WERE KEPT."); } },
-      { label: "NO, LEAVE IT", tip: "Nothing changes", pick: () => {} }]), 0); } })));
+  openMenu(x, y, name + " IS A", KINDS.map(([label, what], k) => ({ label: label + (k === cur ? "  NOW" : ""), on: k === cur, tip: k === cur ? name + " is " + what : "Make " + name + " " + what + ". Its clips, effects and mix are kept; its sound is replaced. Undo brings it back",
+    pick: () => { if (k === cur) return; send("w_tracktype", t, k); seldev = ""; say(name + " IS NOW " + what.split(":")[0].toUpperCase() + ". ITS CLIPS AND EFFECTS WERE KEPT. UNDO BRINGS IT BACK."); } })));
 }
 // how many steps a sound of that many seconds lasts at this tempo: whole bars by halves and doubles, a quarter bar to sixteen
 function fitSteps(secs) {

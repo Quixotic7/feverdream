@@ -99,7 +99,9 @@ enum { SM_START, SM_END, SM_TUNE, SM_ATT, SM_DEC, SM_CUT, SM_PAN, SM_LEVEL, SM_M
 enum { SFX_OFF, SFX_STRETCH, SFX_LOOP, SFX_PITCH, SFX_PUNCH, SFX_8BIT, SFX_FM, SFX_RING, SFX_SUB, SFX_NOISE, SFX_N };
 extern const char *const FD_SFX_AB[SFX_N][4];           /* what an effect's two values are called, kind by kind (devices.c) */
 void m_sampler_old(float *p, int ver);                  /* model.c: a sampler's values as an earlier version wrote them, made what they mean now */
-enum { PD_LAYOUT, PD_ROOT, PD_SCALE, PD_OCT, PD_NP };
+enum { PD_LAYOUT, PD_ROOT, PD_SCALE, PD_OCT, PD_SRC, PD_NP };
+/* where a track's pads take their scale from (docs/M0-AUDIT.md 89): the project's; none, every semitone; or the track's own */
+enum { SS_GLOBAL, SS_NONE, SS_TRACK, SS_N };
 enum { TG_MICRO, TG_RATCH, TG_CHANCE, TG_COND, TG_FUNC, TG_AMOUNT, TG_LENGTH, TG_SLIDE, CL_SPEED, CL_FEEL, CL_LEN,
        CL_DIR, SQ_NP };
 enum { MX_LEVEL, MX_PAN, MX_S1, MX_S2, MX_NP };      /* the two sends: to return A and to return B */
@@ -146,11 +148,14 @@ enum { TY_SYNTH, TY_SAMPLER, TY_KIT, TY_AUDIO, TY_N };
  * starts on its beat at its own pitch; 2 FREE, it starts with the clip and runs at its own speed */
 enum { LP_MODE, LP_GRID, LP_PITCH, LP_GATE, LP_REV, LP_LEVEL, LP_NP };
 enum { LM_REPITCH, LM_SLICE, LM_FREE, LM_N };
-enum { LY_INKEY, LY_CHROM, LY_KEYS, LY_N };
+/* a row an octave of the scale, four octaves up the pads: LY_OCT4 (docs/M0-AUDIT.md 89) */
+enum { LY_INKEY, LY_CHROM, LY_KEYS, LY_OCT4, LY_N };
 /* A kit's pads have two layouts of their own, kept in the same place (docs/M0-AUDIT.md 50): the left sixteen the shown
  * bank's pads and the right sixteen the chosen pad at sixteen strengths; or all thirty-two the kit's pads, bank 1 on
  * the left and bank 2 on the right. */
-enum { LK_VEL, LK_BOTH, LK_LAYERS, LK_N };
+/* LK_PITCH: the right sixteen are the chosen pad at sixteen pitches, a semitone a pad upward from a lowest one that Plus and Minus move by octaves (docs/M0-AUDIT.md 89) */
+enum { LK_VEL, LK_BOTH, LK_LAYERS, LK_PITCH, LK_N };
+#define m_kit_pitch(k) ((k)->type == TY_KIT && (k)->layout == LK_PITCH)
 #define m_kit_both(k) ((k)->type == TY_KIT && (k)->layout == LK_BOTH)
 #define m_kit_lays(k) ((k)->type == TY_KIT && (k)->layout == LK_LAYERS)       /* the right sixteen are the chosen pad's layers: the lower two rows choose one, the upper two play one alone (docs/M0-AUDIT.md 82) */
 extern const char *const FD_TYPE_NAME[TY_N];
@@ -281,6 +286,7 @@ typedef struct {
     float seqp[TB_NP];          /* that sequencer's own values, when it has any (TUMBLE's shape) */
     float insp[FD_NINS][FD_INSP];
     int8_t oct;
+    uint8_t ssrc, sroot, sscale;        /* its pads' scale: where from (SS_*), and the track's own root and scale, used with SS_TRACK */
     char name[12];
     char dname[12];             /* what its instrument holds is called, where that has a name of its own (docs/M0-AUDIT.md 64): the kit
                                    a Drum Rack was loaded or saved as, a synth's preset of a person's own. Empty: none */
@@ -432,6 +438,11 @@ int m_dead(const fd_clip *c, int step);                 /* a triplet page's four
 void m_trig_default(fd_trig *t);
 int m_scale_pitch(int degree);                          /* a scale degree from the project's root, 0 = the root in octave 0 */
 int m_in_scale(int pitch);
+/* .. and as a track's pads have it, by its source: the project's, none (every semitone is a degree) or its own */
+int m_t_root(const fd_track *t);
+int m_t_scale(const fd_track *t);                       /* the scale it uses; -1: none */
+int m_t_scale_pitch(const fd_track *t, int degree);
+int m_t_in_scale(const fd_track *t, int pitch);
 void m_note_name(int pitch, char out[8]);
 
 /* undo: a journal of clips as they were before an edit, each with a name for its message; and of a track's chain
@@ -448,6 +459,12 @@ void u_pad_drop(int ps);
 /* .. and of two pads that changed places (docs/M0-AUDIT.md 87): undone and done again by changing them again */
 void u_push_swap(const char *what, int t, int a, int b);
 void u_pads_swap(int t, int a, int b);
+/* .. and of a track as it was before it became another kind (docs/M0-AUDIT.md 89): cmd.c keeps the one track, with the
+ * sounds the change replaced, and changes it with the live one (u_type_swap) or lets it go (u_type_drop) */
+void u_track_devices_gone(int t);
+void u_push_type(const char *what, int t);
+void u_type_swap(void);
+void u_type_drop(void);
 void u_rename(const char *what, int t, int c);          /* the newest step, if it is of that clip, is called that from now on */
 void u_clear(void);                                     /* the journal is emptied */
 extern int u_was_chain, u_was_track;                    /* what the last u_undo or u_redo put back */
@@ -514,6 +531,7 @@ const struct fd_fxclass *r_fxclass(int kind);           /* the calls of an effec
 struct fd_inclass;
 const struct fd_inclass *r_inclass(int engine);         /* the calls of an instrument from outside, by its engine's number; 0: none there */
 int r_engines(void);
+int r_is_engine(int e);                                /* 1: that number is an instrument a synth track can hold */
 extern void (*d_drop_hook)(const struct fd_inclass *c, void *state);    /* 0, or: told of an instrument's state about to be let go */
 /* every library in that folder loaded and its devices registered (load.c; hosts that can load one). Returns how many
  * devices; each line of what happened is handed to log, when there is one */
@@ -861,7 +879,8 @@ int so_copy_in(const char *fromdir);
 int so_copy_file(const char *from, const char *to);
 int so_copy_wavs(const char *fromdir, const char *todir);
 int st_setting_speech(void);                            /* the host's own speech mode as it is kept, 0 to 2; -1: not kept yet */
-int st_setting_speech_keep(int mode);
+int st_setting_pads(void);                              /* how the pads answer the hand, packed (ctl.h, c_padfn_pack); -1: not kept yet */
+int st_settings_keep(int mode, int pads);               /* both written, whole */
 /* the projects (core/store.c): a folder each under the data folder's projects/, by the folder's name */
 const char *st_project_name(void);                      /* the open one's */
 int st_project_named(const char *name);                 /* 1: that is a name a project's folder can have */

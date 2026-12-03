@@ -164,6 +164,9 @@ cc 49 0
 cc 49 127
 step 16
 cc 49 0
+cc 14 6
+tap 3
+tap 51
 cc 49 127
 step 6
 cc 49 0

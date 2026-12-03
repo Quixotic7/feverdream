@@ -414,43 +414,6 @@ static void ic_tumble(gfx *s, int x, int y)             /* a five-sided thing wi
     poly(s, p, 6);
     g_fill(s, x + 7, y + 6, 2, 2, 1), g_fill(s, x + 11, y + 10, 2, 2, 1), g_fill(s, x + 6, y + 12, 2, 2, 1);
 }
-static void ic_euclid(gfx *s, int x, int y)             /* hits spread evenly round a circle */
-{
-    g_circ(s, x + 9, y + 9, 7, 1);
-    g_fill(s, x + 8, y + 1, 3, 3, 1), g_fill(s, x + 14, y + 6, 3, 3, 1), g_fill(s, x + 12, y + 13, 3, 3, 1), g_fill(s, x + 4, y + 13, 3, 3, 1), g_fill(s, x + 1, y + 6, 3, 3, 1);
-}
-static void ic_rotate(gfx *s, int x, int y)             /* round, and in again at the other end */
-{
-    const int p[] = { x + 14, y + 5, x + 9, y + 2, x + 4, y + 5, x + 2, y + 10, x + 5, y + 15, x + 11, y + 16, x + 15, y + 12 };
-    poly(s, p, 7);
-    g_line(s, x + 15, y + 12, x + 11, y + 11, 1), g_line(s, x + 15, y + 12, x + 16, y + 8, 1);
-}
-static void ic_shift(gfx *s, int x, int y)              /* steps, and the way they are pushed */
-{
-    g_fill(s, x + 1, y + 11, 4, 5, 1), g_fill(s, x + 7, y + 11, 4, 5, 1), g_rect(s, x + 13, y + 11, 4, 5, 1);
-    g_hl(s, x + 2, y + 5, 13, 1), g_line(s, x + 11, y + 2, x + 15, y + 5, 1), g_line(s, x + 11, y + 8, x + 15, y + 5, 1);
-}
-static void ic_reverse(gfx *s, int x, int y)            /* played from the other end */
-{
-    g_fill(s, x + 1, y + 11, 4, 5, 1), g_rect(s, x + 7, y + 11, 4, 5, 1), g_fill(s, x + 13, y + 11, 4, 5, 1);
-    g_hl(s, x + 2, y + 5, 13, 1), g_line(s, x + 6, y + 2, x + 2, y + 5, 1), g_line(s, x + 6, y + 8, x + 2, y + 5, 1);
-}
-static void ic_invert(gfx *s, int x, int y)             /* what was on is off, what was off is on */
-{
-    int c;
-    for (c = 0; c < 4; c++) {
-        if (c & 1) g_rect(s, x + 1 + c * 4, y + 3, 3, 4, 1), g_fill(s, x + 1 + c * 4, y + 11, 3, 4, 1);
-        else g_fill(s, x + 1 + c * 4, y + 3, 3, 4, 1), g_rect(s, x + 1 + c * 4, y + 11, 3, 4, 1);
-    }
-}
-static void ic_density(gfx *s, int x, int y)            /* many, thinning to few */
-{
-    static const int8_t N[5] = { 5, 4, 3, 2, 1 };
-    int c, r;
-    for (c = 0; c < 5; c++)
-        for (r = 0; r < N[c]; r++)
-            g_fill(s, x + 1 + c * 3 + (c > 2 ? c - 2 : 0), y + 14 - r * 3, 2, 2, 1);
-}
 
 typedef void (*icon_fn)(gfx *, int, int);
 
@@ -703,7 +666,7 @@ static void draw_browse(gfx *s)
     for (i = -2; i <= 2; i++) {
         const int k = C.ov_sel + i, y = 24 + i * 20 + slide;
         int x = 22;
-        if (k < 0 || k >= C.ov_n || y < -14 || y > GH)
+        if (k < 0 || k >= C.ov_n || y < -14 || y > GH || (C.ov_edit && i))     /* (a value's row open: it stands alone) */
             continue;
         c_ov_item(k, b, sizeof b);
         for (k2 = 0; b[k2] && k2 < 47; k2++)
@@ -717,17 +680,39 @@ static void draw_browse(gfx *s)
             }
             g_text(s, x, y, up, 1, 2);
         } else {
+            if (C.ov == OV_TOOLS)                       /* (a tool not chosen: its name alone, not a part of how much) */
+                snprintf(up, sizeof up, "%s", TOOL_NAME[k % TOOL_N]);
             up[9] = 0;
             g_text(s, x, y, up, 1, 2);
         }
     }
     g_fill(s, 0, 20, 21, 22, 0);                        /* the picture's place, clear of the names that ran under it */
     {
-        const int kind = c_browse_kind(C.ov_sel), cy = 31;
-        if (kind == 0 || kind == 1) {                   /* Back, or a folder: a filled triangle */
+        /* The cursor: its shape says what a click does on the row it stands beside (docs/M0-AUDIT.md 89). Back a
+         * triangle pointing left, what leads further one pointing right, a new thing a plus, the one in use a tick,
+         * what is done at once a diamond, a choice changed where it stands a switch, a sound its own wave */
+        const int kind = c_ov_cur(C.ov_sel), cy = 31;
+        if (kind == CUR_BACK || kind == CUR_OPEN) {
             for (i = 0; i < 7; i++)
-                g_vl(s, kind == 0 ? 6 + i : 14 - i, cy - i, 2 * i + 1, 1);
-        } else if (kind == 2) {                         /* a sound: its wave when the pad holds it, bars of no sound's until then */
+                g_vl(s, kind == CUR_BACK ? 6 + i : 14 - i, cy - i, 2 * i + 1, 1);
+        } else if (kind == CUR_NEW) {
+            g_fill(s, 9, cy - 7, 3, 15, 1);
+            g_fill(s, 3, cy - 1, 15, 3, 1);
+        } else if (kind == CUR_USE) {                   /* a tick: a short stroke down, a long one up */
+            for (i = 0; i < 5; i++)
+                g_vl(s, 3 + i, cy - 1 + i, 3, 1);
+            for (i = 0; i < 10; i++)
+                g_vl(s, 8 + i, cy + 3 - i, 3, 1);
+        } else if (kind == CUR_DO) {
+            for (i = 0; i <= 7; i++)
+                g_hl(s, 10 - i, cy - 7 + i, 2 * i + 1, 1), g_hl(s, 10 - i, cy + 7 - i, 2 * i + 1, 1);
+        } else if (kind == CUR_CHOICE) {                /* a switch: a slot, and its knob at one end */
+            g_rect(s, 2, cy - 5, 17, 11, 1);
+            g_fill(s, 11, cy - 3, 6, 7, 1);
+        } else if (kind == CUR_VALUE) {
+            for (i = 0; i < 6; i++)
+                g_hl(s, 10 - i, cy - 9 + i, 2 * i + 1, 1), g_hl(s, 10 - i, cy + 9 - i, 2 * i + 1, 1);
+        } else if (kind == CUR_SOUND) {                 /* a sound: its wave when the pad holds it, bars of no sound's until then */
             const int t = C.br.t, slot = C.br.slot, n = slot >= 0 && C.br.loaded == C.ov_sel ? d_sample_frames(t, slot) : 0;
             const float *d = n > 1 ? d_sample_data(t, slot) : 0;
             float pk = 0.02f, col[16];
@@ -748,20 +733,23 @@ static void draw_browse(gfx *s)
     }
 }
 
-static void draw_list(gfx *s)
+/* The pad layouts (Shift + Step 8): one at a time, its name, the pads drawn as it lays them out, and which of how many.
+ * The pads themselves are laid out so already, to be played before it is kept */
+static void draw_layout(gfx *s)
 {
-    char b[48];
-    int i;
-    for (i = -1; i <= 1; i++) {
-        const int k = C.ov_sel + i, y = 22 + i * 20;
-        if (k < 0 || k >= C.ov_n)
-            continue;
-        c_ov_item(k, b, sizeof b);
-        if (i == 0) {
-            g_fill(s, 0, y - 2, GW, 18, 1);
-            g_fit(s, 3, y, 122, b, 0, 2);
-        } else
-            g_fit(s, 3, y, 122, b, 1, 2);
+    char b[24];
+    const int kit = P.t[C.trk].type == TY_KIT;
+    c_ov_item(C.ov_sel, b, sizeof b);
+    g_textc(s, 64, 1, b, 1, 2);
+    fd_icon(s, kit ? PIC_KITLAY : PIC_LAYOUT, 30, 18, 68, 28, 0, (float)c_lay_at(C.ov_sel), 0, C.trk);
+    snprintf(b, sizeof b, "%d OF %d", C.ov_sel + 1, C.ov_n);
+    g_textc(s, 64, 49, b, 1, 2);
+    if (c_ov_cur(C.ov_sel) == CUR_USE) {                /* the one the track had: ticked */
+        int i;
+        for (i = 0; i < 5; i++)
+            g_vl(s, 3 + i, 30 + i, 3, 1);
+        for (i = 0; i < 10; i++)
+            g_vl(s, 8 + i, 34 - i, 3, 1);
     }
 }
 
@@ -1554,7 +1542,7 @@ static void draw_tumbler(gfx *s, int cx, int cy, int r)
 
 static const char *layout_name(int t)              /* what the pads are laid out as, in a word */
 {
-    return P.t[t].type == TY_KIT ? (m_kit_both(&P.t[t]) ? "32 PADS" : m_kit_lays(&P.t[t]) ? "LAYERS" : "16 PADS") : FD_LAYOUT_NAME[P.t[t].layout % LY_N];
+    return P.t[t].type == TY_KIT ? (m_kit_both(&P.t[t]) ? "32 PADS" : m_kit_lays(&P.t[t]) ? "LAYERS" : m_kit_pitch(&P.t[t]) ? "PITCHES" : "VELOCITY") : FD_LAYOUT_NAME[P.t[t].layout % LY_N];
 }
 
 /* The chosen kit pad's layers, for a moment after a press among them (docs/M0-AUDIT.md 82): the pad and its mode along
@@ -1660,7 +1648,7 @@ static void draw_note(gfx *s)
 static int note_rest(void)
 {
     int i;
-    if (C.mode != MODE_NOTE || C.mixer || C.ov)
+    if (C.mode != MODE_NOTE || C.mixer || C.ov || C.tset)
         return 0;
     if (C.loop_latch || (C.loop.down && C.loop.held && !Q.fill) || C.pop == POP_LOOP)
         return 0;
@@ -1698,16 +1686,17 @@ void ui_draw(gfx *s, uint32_t now)
         touch_bar(s, (P.bpm - 40) / 200, -1, -1);
         return;
     }
-    if (C.ov == OV_TOOLS) {                             /* Tools is a belt (3.5): a picture a tool, the one in the middle named with how much */
-        static icon_fn ic[TOOL_N] = { ic_euclid, ic_rotate, ic_shift, ic_reverse, ic_invert, ic_density };
-        char b[24];
-        c_tool_text(C.ov_sel, b, sizeof b);
-        belt(s, ic, TOOL_N, C.ov_sel, C.tbelt_off, b, 0);
+    if (C.ov) {                                         /* every list is drawn as the sound browser is (docs/M0-AUDIT.md 89) */
+        if (C.ov == OV_LAYOUT) draw_layout(s);
+        else draw_browse(s);
         return;
     }
-    if (C.ov) {
-        if (C.ov == OV_BROWSE) draw_browse(s);
-        else draw_list(s);
+    if (C.tset) {                                       /* the track's settings: a page of knobs, over any view */
+        char b[12];
+        icons8(s, 6, 19);
+        snprintf(b, sizeof b, "TRACK %d", C.trk + 1);
+        page_name(s, b, IN_Y);
+        corner(s);
         return;
     }
     if (C.now < C.tpop_until) {                         /* a track chosen: the popup, for a second */
@@ -1779,6 +1768,11 @@ void ui_words(char *out, int cap)
         snprintf(out, (size_t)cap, "%s, %s", c_ov_title(), b);
         return;
     }
+    if (C.tset) {
+        snprintf(out, (size_t)cap, k->type == TY_AUDIO ? "Track %d, %s, settings: where its sound goes, whether it hears the input, its level and its pan"
+                 : "Track %d, %s, settings: where its sound goes, whether it hears the input, its MIDI channels out and in, the track its notes also play, its level and its pan", t + 1, k->name);
+        return;
+    }
     if (C.sampling) {
         static const char *const FROM[RS_N] = { "the input", "the input's left side", "the input's right side", "the mix" };
         const fd_rec *q = rc_get();
@@ -1819,11 +1813,16 @@ void ui_words(char *out, int cap)
     if (C.trig_view) { snprintf(out, (size_t)cap, "Track %d, %s, trig page", t + 1, k->name); return; }
     if (C.pads_view && k->type == TY_KIT) {
         snprintf(out, (size_t)cap, "Track %d, pad layout, %s", t + 1, m_kit_both(k) ? "32 pads: bank 1 on the left, bank 2 on the right"
+                 : m_kit_pitch(k) ? "pitches: 16 pads on the left, and the chosen pad at 16 pitches on the right"
                  : m_kit_lays(k) ? "layers: 16 pads on the left, and the chosen pad's layers on the right. The lower two rows choose a layer, and the first unlit one adds a layer. The upper two play the pad at eight pitches"
                  : "16 pads on the left, and the chosen pad at 16 strengths on the right");
         return;
     }
-    if (C.pads_view) { snprintf(out, (size_t)cap, "Track %d, pad layout, %s", t + 1, layout_name(t)); return; }
+    if (C.pads_view) {
+        if (m_t_scale(k) < 0) snprintf(out, (size_t)cap, "Track %d, scale, none: every semitone. Pad layout, %s", t + 1, layout_name(t));
+        else snprintf(out, (size_t)cap, "Track %d, scale, %s %s, %s. Pad layout, %s", t + 1, FD_NOTE_NAME[m_t_root(k) % 12], FD_SCALE_NAME[m_t_scale(k)], k->ssrc == SS_TRACK ? "the track's own" : "the project's", layout_name(t));
+        return;
+    }
     if (!C.indev[t] && C.dev[t] == DV_SEQ && c_tumbling(t)) {
         const int n = c_clip()->tn;
         if (n) snprintf(out, (size_t)cap, "Track %d, %s. Tumble sequencer, %d note%s in it%s", t + 1, k->name, n, n == 1 ? "" : "s", c_dev_off(t, DV_SEQ) ? ", off" : "");

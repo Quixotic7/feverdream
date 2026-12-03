@@ -406,17 +406,19 @@ void fd_icon(gfx *s, int kind, int x, int y, int w, int h, float v, float raw, f
         }
         break;
     }
-    case PIC_LAYOUT: {                                  /* the pads lit as the layout lays them out */
-        static const uint8_t PAT[3][8] = { { 1, 0, 1, 0, 1, 1, 0, 1 }, { 1, 1, 1, 1, 1, 1, 1, 1 }, { 0, 1, 1, 0, 1, 1, 1, 0 } };
-        const float cw = (float)w / 8.0f, rh = (float)h / 4.0f;
+    case PIC_LAYOUT: {                                  /* the pads as the track's layout lays them out: a root whole, a note of the scale a frame, any other a dot, a dead pad nothing */
+        const int cw = w / 8 < 2 ? 2 : w / 8, rh = h / 4 < 2 ? 2 : h / 4;
         int r, c;
+        (void)ri;
         for (r = 0; r < 4; r++)
             for (c = 0; c < 8; c++) {
-                const int xx = (int)((float)x + (float)c * cw), yy = (int)((float)y + (float)r * rh);
-                if (PAT[((ri % 3) + 3) % 3][(c + r * 3) % 8])
-                    g_fill(s, xx, yy, (int)cw - 1 < 1 ? 1 : (int)cw - 1, (int)rh - 1 < 1 ? 1 : (int)rh - 1, 1);
-                else
-                    g_set(s, xx + (int)cw / 2, yy + (int)(rh / 2), 1);
+                const int xx = x + c * cw, yy = y + (3 - r) * rh, p = c_pad_pitch(track, r * 8 + c);
+                if (p < 0)
+                    continue;
+                if (((p - m_t_root(&P.t[track & (FD_NT - 1)])) % 12 + 12) % 12 == 0) g_fill(s, xx, yy, cw - 1, rh - 1, 1);
+                else if (m_t_in_scale(&P.t[track & (FD_NT - 1)], p) && cw > 4 && rh > 4) g_rect(s, xx, yy, cw - 1, rh - 1, 1);
+                else if (m_t_in_scale(&P.t[track & (FD_NT - 1)], p)) g_fill(s, xx, yy + (rh - 1) / 2, cw - 1, 1, 1);
+                else g_set(s, xx + (cw - 1) / 2, yy + (rh - 1) / 2, 1);
             }
         break;
     }
@@ -432,6 +434,10 @@ void fd_icon(gfx *s, int kind, int x, int y, int w, int h, float v, float raw, f
                     if (r >= 2) g_fill(s, xx, yy, cw - 1, rh - 1, 1);
                     else g_fill(s, xx + (cw - 1) / 2 - (cw > 3), yy + (rh - 1) / 2 - (rh > 3), cw > 3 ? 2 : 1, rh > 3 ? 2 : 1, 1);
                 }
+                else if (ri == LK_PITCH) {              /* a pitch: a line the higher the higher; the pad's own, whole */
+                    if (k + C.pbase[track & (FD_NT - 1)] == 0) g_fill(s, xx, yy, cw - 1, rh - 1, 1);
+                    else g_hl(s, xx, yy + rh - 2 - k * (rh - 2) / 15, cw - 1, 1);
+                }
                 else {                                  /* a strength: a bar the taller the harder */
                     const int bh = 1 + k * (rh - 2) / 15;
                     g_fill(s, xx, yy + rh - 1 - bh, cw - 1, bh, 1);
@@ -442,7 +448,7 @@ void fd_icon(gfx *s, int kind, int x, int y, int w, int h, float v, float raw, f
     case PIC_KEY: case PIC_SCALE: {
         uint8_t on[12];
         for (i = 0; i < 12; i++)
-            on[i] = kind == PIC_KEY ? (uint8_t)(i == ((ri % 12) + 12) % 12) : (uint8_t)m_in_scale(60 + i);
+            on[i] = kind == PIC_KEY ? (uint8_t)(i == ((ri % 12) + 12) % 12) : (uint8_t)m_t_in_scale(&P.t[track & (FD_NT - 1)], 60 + i);
         keys(s, x, y, w, h, on);
         break;
     }

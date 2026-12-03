@@ -426,13 +426,19 @@ static int dbl(int *last, uint32_t *t, int i)           /* the second press of a
 /* ------------------------------------------------------------------ the focus */
 /* The device the encoders and the pictograms belong to: the one under the wheel, at the chain as inside it. What the
  * belt shows chosen is what the knobs turn. */
-static int cur_dv(void) { return C.trig_view ? DV_SEQ : C.pads_view ? DV_PADS : C.dev[C.trk]; }
+static int cur_dv(void) { return C.tset ? DV_MIX : C.trig_view ? DV_SEQ : C.pads_view ? DV_PADS : C.dev[C.trk]; }
 
 const fd_page *c_page(int *count)
 {
     const int t = C.trk, dv = cur_dv();
     const fd_dev *d = dv == DV_ADD ? c_dev(t) : dv == DV_SEQ && !C.trig_view ? seq_dev(t) : dv == DV_SOUND ? sound_dev(t) : dv == DV_MIX ? mix_dev(t) : dev_of(t, dv);
     int pg;
+    if (C.tset) {                                       /* the track's settings (Shift + Step 3): its routes, then its level and its pan, on one page */
+        static const fd_page TS = { "TRACK", 7, { RT_OUT, RT_IN, RT_MOUT, RT_MIN, RT_NOTES, MX_LEVEL, MX_PAN } }, TSA = { "TRACK", 4, { RT_OUT, RT_IN, MX_LEVEL, MX_PAN } };
+        if (count)
+            *count = 1;
+        return P.t[t].type == TY_AUDIO ? &TSA : &TS;
+    }
     if (count)
         *count = d->npage;
     if (!d->npage)
@@ -482,7 +488,7 @@ int c_target(int i, fd_target *o)
     const fd_page *pg;
     if (i < 0 || i > 7 || C.ov || C.sampling)           /* (Sampling Mode takes the eight knobs and has no job for them: R3) */
         return 0;
-    if (C.mode == MODE_SESSION || C.mixer) {
+    if (!C.tset && (C.mode == MODE_SESSION || C.mixer)) {
         if (C.spg == SP_CLIP)                           /* the clips: the knobs have no job */
             return 0;
         if (C.spg == SP_TRACK) {                        /* the selected track's strip: its MIX page */
@@ -566,7 +572,7 @@ static void last_default(void)
     if (T()->type == TY_KIT) {
         C.last[t][0] = (uint8_t)kit_pitch(), C.lastv[t][0] = 100, C.nlast[t] = 1;
     } else if (!C.nlast[t]) {
-        C.last[t][0] = (uint8_t)clampi(36 + 12 * T()->oct + m_scale_pitch(0) + 12, 0, 127);
+        C.last[t][0] = (uint8_t)clampi(36 + 12 * T()->oct + m_t_scale_pitch(T(), 0) + 12, 0, 127);
         C.lastv[t][0] = 100, C.nlast[t] = 1;
     }
 }
@@ -765,13 +771,14 @@ int c_pad_pitch(int t, int pad)
         return c < 4 ? 36 + (k->pad_sel & 16) + r * 4 + c : 36 + (k->pad_sel & (FD_NPAD - 1));     /* the chosen pad's bank, and that pad at sixteen strengths */
     }
     switch (k->layout) {
-    case LY_CHROM: p = 36 + 12 * k->oct + P.root + c + 5 * r; break;
+    case LY_CHROM: p = 36 + 12 * k->oct + m_t_root(k) + c + 5 * r; break;
     case LY_KEYS:
         if ((r & 1) && BLACK[c] < 0)
             return -1;
         p = 48 + 12 * k->oct + 12 * (r / 2) + ((r & 1) ? BLACK[c] : WHITE[c]);
         break;
-    default: p = 36 + 12 * k->oct + m_scale_pitch(c + 3 * r); break;
+    case LY_OCT4: p = 36 + 12 * k->oct + 12 * r + m_t_scale_pitch(k, c); break;      /* a row an octave of the scale */
+    default: p = 36 + 12 * k->oct + m_t_scale_pitch(k, c + 3 * r); break;
     }
     return p < 0 || p > 127 ? -1 : p;
 }
@@ -894,6 +901,38 @@ static void proj_show(const char *folder, char *out, int cap)
 enum { SH_SRC, SH_LOADP, SH_SAVEP, SH_LOADK, SH_SAVEK, SH_N };
 /* (the sheet's own words, 6.8: Load, Save As. Each fits the list's line at its full size) */
 static const char *const SH_NAME[SH_N] = { "PAD SOURCE", "LOAD", "SAVE AS", "LOAD KIT", "SAVE KIT" };
+/* Tools (Shift + Step 13, docs/M0-AUDIT.md 89): what has no button and is no edit of a clip, for the chosen pad or sound */
+enum { PT_BAKE, PT_BAKENEW, PT_TRIM, PT_NORM, PT_N };
+static const char *const PT_NAME[PT_N] = { "BAKE", "BAKE TO NEW", "TRIM", "NORMALIZE" };
+static const char *const PF_CURVE[3] = { "SOFT", "LINEAR", "HARD" }, *const PF_SENS[3] = { "LOW", "MEDIUM", "HIGH" };
+int c_padfn_pack(void) { return (C.pf_fixed & 1) | (C.pf_level & 127) << 1 | (C.pf_curve & 3) << 8 | (C.pf_sens & 3) << 10; }
+void c_padfn_set(int v)
+{
+    C.pf_fixed = v & 1, C.pf_level = (v >> 1 & 127) ? (v >> 1 & 127) : 100, C.pf_curve = (v >> 8 & 3) % 3, C.pf_sens = (v >> 10 & 3) % 3;
+}
+/* a pad struck that hard, as the settings make it */
+static int pf_vel(int v)
+{
+    static const float GAIN[3] = { 0.7f, 1.0f, 1.5f }, BEND[3] = { 0.6f, 1.0f, 1.8f };
+    float x;
+    if (C.pf_fixed)
+        return C.pf_level < 1 ? 1 : C.pf_level;
+    if (C.pf_sens == 1 && C.pf_curve == 1)
+        return v;
+    x = (float)v / 127.0f * GAIN[C.pf_sens % 3];
+    x = powf(x > 1 ? 1 : x, BEND[C.pf_curve % 3]);
+    v = (int)lroundf(x * 127.0f);
+    return v < 1 ? 1 : v > 127 ? 127 : v;
+}
+static void padfn_say(int row)
+{
+    if (row == 0) say(C.pf_fixed ? "Velocity: fixed, at %d" : "Velocity: as played", C.pf_level);
+    else if (row == 1) say("Fixed velocity: %d", C.pf_level);
+    else if (row == 2) say("Velocity curve: %s", C.pf_curve == 0 ? "soft" : C.pf_curve == 2 ? "hard" : "linear");
+    else say("Pad sensitivity: %s", C.pf_sens == 0 ? "low" : C.pf_sens == 2 ? "high" : "medium");
+}
+static int g_baking;                                    /* a bake asked for here is under way: one more than its pad */
+int c_lay_at(int row) { return C.lay_row[row < 0 ? 0 : row > 5 ? 5 : row]; }
 
 /* what one of the Move's kits is called here, from its row ("Electronic/BADSISTA Kit 1.json": BADSISTA 1) */
 static void movekit_name(const char *rel, char *out, int cap)
@@ -916,8 +955,16 @@ void c_ov_item(int i, char *out, int cap)
     switch (C.ov) {
     case OV_SETUP:
         if (i == 0) snprintf(out, (size_t)cap, "SPEECH %s", SPEECH_NAME[P.speech % 3]);
-        else if (i == 1) snprintf(out, (size_t)cap, "EXIT TO MOVE");
-        else snprintf(out, (size_t)cap, "PROJECTS");
+        else snprintf(out, (size_t)cap, "EXIT TO MOVE");
+        break;
+    case OV_LAYOUT: snprintf(out, (size_t)cap, "%s", dev_param(dev_of(C.trk, DV_PADS), PD_LAYOUT)->choices[c_lay_at(i)]); break;
+    case OV_ENGINE: snprintf(out, (size_t)cap, "%s", dev_engine(C.fx_kind[i % 48])->name); break;
+    case OV_PTOOLS: snprintf(out, (size_t)cap, "%s", PT_NAME[C.ptool[i % 6] % PT_N]); break;
+    case OV_PADFN:
+        if (i == 0) snprintf(out, (size_t)cap, "%s", C.pf_fixed ? "VEL FIXED" : "VEL PLAYED");
+        else if (i == 1) snprintf(out, (size_t)cap, "FIXED %d", C.pf_level);
+        else if (i == 2) snprintf(out, (size_t)cap, "CURVE %s", PF_CURVE[C.pf_curve % 3]);
+        else snprintf(out, (size_t)cap, "SENS %s", PF_SENS[C.pf_sens % 3]);
         break;
     case OV_PROJ:                                       /* the projects by their folders' names, a space where the folder has an underscore; then what makes one */
         if (i < C.nbrowse) proj_show(C.browse[i % NBROWSE], out, cap);
@@ -949,7 +996,7 @@ void c_ov_item(int i, char *out, int cap)
 
 const char *c_ov_title(void)
 {
-    static const char *const N[] = { "", "SETUP", "TEMPO", "SAMPLE", "TRACK TYPE", "EFFECT", "", "", "SEQUENCER", "TOOLS", "PAD SOURCE", "", "", "PROJECTS" };
+    static const char *const N[] = { "", "SETTINGS", "TEMPO", "SAMPLE", "TRACK TYPE", "EFFECT", "", "", "SEQUENCER", "CLIP TOOLS", "PAD SOURCE", "", "", "PROJECTS", "PAD LAYOUT", "INSTRUMENT", "TOOLS", "PAD FUNCTIONS" };
     if (C.ov == OV_SHEET)                               /* the device's own name over what can be done with it */
         return c_dev(C.trk)->name;
     if (C.ov == OV_LIB)
@@ -961,6 +1008,46 @@ const char *c_ov_title(void)
     return N[C.ov];
 }
 
+/* a pad layout in a sentence: what the hand finds where */
+static const char *lay_words(int t, int lay)
+{
+    if (P.t[t].type == TY_KIT)
+        return lay == LK_BOTH ? "All 32 pads: bank 1 on the left, bank 2 on the right"
+             : lay == LK_LAYERS ? "16 pads on the left, and the chosen pad's layers on the right"
+             : lay == LK_PITCH ? "16 pads on the left, and the chosen pad at 16 pitches on the right, a semitone a pad. Plus and Minus move them an octave"
+             : "16 pads on the left, and the chosen pad at 16 strengths on the right";
+    return lay == LY_CHROM ? "Isomorphic, every semitone: a pad a semitone, a row a fourth"
+         : lay == LY_KEYS ? "Two keyboards, one over the other: white keys with the black keys above them"
+         : lay == LY_OCT4 ? "Four octaves in key: a row an octave of the scale"
+         : "Isomorphic, in key: only the notes of the scale";
+}
+/* What a click on a list's row does: the cursor at its left is drawn from this (docs/M0-AUDIT.md 89) */
+int c_ov_cur(int row)
+{
+    const fd_track *t = T();
+    if (row < 0 || row >= C.ov_n)
+        return -1;
+    switch (C.ov) {
+    case OV_BROWSE: return C.br.kind[row] == BR_BACK ? CUR_BACK : C.br.kind[row] == BR_DIR ? CUR_OPEN : CUR_SOUND;
+    case OV_SETUP: return row == 0 ? CUR_CHOICE : CUR_DO;
+    case OV_PROJ: return row == C.nbrowse ? CUR_NEW : row > C.nbrowse ? CUR_DO : !strcmp(C.browse[row % NBROWSE], st_project_name()) ? CUR_USE : CUR_OPEN;
+    case OV_TYPE: return row == t->type ? CUR_USE : CUR_DO;
+    case OV_FX: return C.fx_at >= 0 && t->ins[C.fx_at & (FD_NINS - 1)] == C.fx_kind[row % 48] ? CUR_USE : CUR_DO;
+    case OV_FXOPT: return row == 0 || row == 3 ? CUR_OPEN : row == 1 ? CUR_CHOICE : CUR_DO;
+    case OV_RET: return P.ret[C.fx_at & 1] % 3 == row ? CUR_USE : CUR_DO;
+    case OV_SEQ: return seq_at(row) == t->seq ? CUR_USE : CUR_DO;
+    case OV_SRC: {
+        const fd_slot *sl = &t->slot[m_cur_slot(t)];
+        const int at = sl->src == SRC_DRUM ? 1 + clampi(!strncmp(sl->path, "drum:", 5) ? atoi(sl->path + 5) : 0, 0, m_drum_preset_n() - 1) : 0;
+        return row == at ? CUR_USE : CUR_DO;
+    }
+    case OV_SHEET: return C.sheet[row % 6] == SH_SAVEP || C.sheet[row % 6] == SH_SAVEK ? CUR_DO : CUR_OPEN;
+    case OV_LAYOUT: return c_lay_at(row) == C.lay_was ? CUR_USE : CUR_DO;
+    case OV_ENGINE: return C.fx_kind[row % 48] == t->engine ? CUR_USE : CUR_DO;
+    case OV_PADFN: return row == 1 ? CUR_VALUE : CUR_CHOICE;
+    default: return CUR_DO;
+    }
+}
 static void ov_say(void)
 {
     char b[48];
@@ -970,7 +1057,13 @@ static void ov_say(void)
     else if (C.ov == OV_LIB && C.lib_kit && C.ov_sel >= C.lib_mine)
         say("%s, a Move kit", b);                       /* one of the Move's own, after the person's */
     else if (C.ov == OV_PROJ && C.ov_sel < C.nbrowse && !strcmp(C.browse[C.ov_sel % NBROWSE], st_project_name()))
-        say("%s, open", b);                             /* the list does not mark the open one: the voice says which it is */
+        say("%s, open", b);                             /* the open one: the cursor is a tick, and the voice says it */
+    else if (C.ov == OV_LAYOUT)
+        say("%s. %s", b, lay_words(C.trk, c_lay_at(C.ov_sel)));
+    else if (C.ov == OV_PADFN)
+        padfn_say(C.ov_sel);
+    else if (c_ov_cur(C.ov_sel) == CUR_USE && C.ov != OV_PROJ)
+        say("%s, in use", b);
     else
         say("%s", b);
 }
@@ -1187,9 +1280,39 @@ int c_browse_kind(int row) { return row >= 0 && row < C.ov_n ? C.br.kind[row] : 
 
 static void ov_open(int ov)
 {
-    C.ov = ov, C.ov_sel = 0;
+    C.ov = ov, C.ov_sel = 0, C.ov_step = -1, C.ov_edit = 0, C.ov_open_t = C.now;
+    C.br.moved = C.now, C.br.dir = 0;                   /* (every list is drawn as the sound browser is, and slides as it does) */
     switch (ov) {
-    case OV_SETUP: C.ov_n = 3; break;
+    case OV_SETUP: C.ov_n = 2; break;
+    case OV_LAYOUT: {                                   /* the layouts this kind of track has, in the owner's order. It opens on the one the track has */
+        static const uint8_t KIT[4] = { LK_PITCH, LK_VEL, LK_LAYERS, LK_BOTH }, KEYS[4] = { LY_INKEY, LY_CHROM, LY_KEYS, LY_OCT4 };
+        const int kit = T()->type == TY_KIT;
+        int i;
+        C.ov_n = 4, C.lay_was = kit ? (T()->layout < LK_N ? T()->layout : LK_VEL) : T()->layout % LY_N;
+        for (i = 0; i < 4; i++) {
+            C.lay_row[i] = kit ? KIT[i] : KEYS[i];
+            if (C.lay_row[i] == C.lay_was)
+                C.ov_sel = i;
+        }
+        break;
+    }
+    case OV_ENGINE: {                                   /* every instrument a synth track can hold, the engine's own and those from outside */
+        int e;
+        for (C.ov_n = 0, e = 0; e < r_engines() && C.ov_n < 48; e++)
+            if (r_is_engine(e)) {
+                if (T()->engine == e)
+                    C.ov_sel = C.ov_n;
+                C.fx_kind[C.ov_n++] = (uint8_t)e;
+            }
+        break;
+    }
+    case OV_PADFN: C.ov_n = 4; break;
+    case OV_PTOOLS:                                     /* a kit's chosen pad: baked, and its sound trimmed or made loud; a sampler's sound: the last two */
+        C.ov_n = 0;
+        if (T()->type == TY_KIT)
+            C.ptool[C.ov_n++] = PT_BAKE, C.ptool[C.ov_n++] = PT_BAKENEW;
+        C.ptool[C.ov_n++] = PT_TRIM, C.ptool[C.ov_n++] = PT_NORM;
+        break;
     case OV_PROJ:                                       /* the projects there are, then NEW and SAVE COPY. It opens on the open one */
         C.nbrowse = st_project_list(C.browse, NBROWSE - 2);
         C.ov_n = C.nbrowse + 2, C.sure = 0;
@@ -1244,8 +1367,8 @@ static void ov_open(int ov)
 }
 
 /* ------------------------------------------------------------------ the sequencers, and the tools (7.6, 11) */
-const char *const TOOL_NAME[TOOL_N] = { "EUCLID", "ROTATE", "SHIFT", "REVERSE", "INVERT", "DENSITY" };
-static const int8_t TOOL_LO[TOOL_N] = { 1, -15, -15, 0, 0, 0 }, TOOL_HI[TOOL_N] = { 16, 15, 15, 0, 0, 100 }, TOOL_DEF[TOOL_N] = { 4, 1, 1, 0, 0, 50 };
+const char *const TOOL_NAME[TOOL_N] = { "EUCLID", "ROTATE", "SHIFT", "REVERSE", "INVERT", "DENSITY", "QUANTIZE" };
+static const int8_t TOOL_LO[TOOL_N] = { 1, -15, -15, 0, 0, 0, 0 }, TOOL_HI[TOOL_N] = { 16, 15, 15, 0, 0, 100, 0 }, TOOL_DEF[TOOL_N] = { 4, 1, 1, 0, 0, 50, 0 };
 int c_tool_has_amount(int tool) { return tool >= 0 && tool < TOOL_N && TOOL_LO[tool] != TOOL_HI[tool]; }
 static int tool_amount(int tool) { return C.tool_amt[tool] ? C.tool_amt[tool] - 1000 : TOOL_DEF[tool]; }     /* (kept one thousand up: 0 is "not turned yet") */
 void c_tool_text(int tool, char *out, int cap)
@@ -1265,6 +1388,12 @@ static void tool_apply(int tool)
     char what[24], nm[8] = "";
     if (c_tumbling(t)) {
         msg("TOOLS WORK", "ON STEPS");
+        return;
+    }
+    if (tool == TOOL_QUANT) {                           /* every note onto its step (it was Shift + Step 16 itself) */
+        keep("QUANTIZE");
+        if (clip(FC_CLIP_OP, 2, 0, 0, 0))
+            msg("CLIP", "QUANTIZED");
         return;
     }
     if (row && pitch < 0) {
@@ -1446,11 +1575,55 @@ static void ov_press(void)
         C.ov = OV_NONE;
         return;
     }
-    case OV_SETUP:
-        if (C.ov_sel == 2) {
-            ov_open(OV_PROJ);
+    case OV_PADFN:                                      /* a choice changes where it stands; the level's row opens for the wheel, and closes */
+        if (C.ov_sel == 0) C.pf_fixed = !C.pf_fixed;
+        else if (C.ov_sel == 1) C.ov_edit = !C.ov_edit;
+        else if (C.ov_sel == 2) C.pf_curve = (C.pf_curve + 1) % 3;
+        else C.pf_sens = (C.pf_sens + 1) % 3;
+        if (C.ov_sel == 1) say(C.ov_edit ? "Fixed velocity: %d. Turn the wheel" : "Fixed velocity: %d, kept", C.pf_level);
+        else padfn_say(C.ov_sel);
+        return;
+    case OV_LAYOUT: {                                   /* it is the track's already, since the wheel came to it: kept */
+        char b[24];
+        c_ov_item(C.ov_sel, b, sizeof b);
+        C.ov = OV_NONE;
+        msg("PADS", b);
+        return;
+    }
+    case OV_ENGINE: {
+        const int e = C.fx_kind[C.ov_sel % 48];
+        C.ov = OV_NONE;
+        if (e == t->engine) {
+            say_view();
             return;
         }
+        if (cmd(FC_ENGINE, C.trk, -1, e, 0, 0, 0)) {
+            memset(C.page[C.trk], 0, sizeof C.page[C.trk]);
+            msg(dev_engine(e)->name, "IN ITS PLACE");
+        }
+        return;
+    }
+    case OV_PTOOLS: {                                   /* done to the chosen pad, or the sound shown; the list stays for another */
+        const int what = C.ptool[C.ov_sel % 6] % PT_N, pad = t->pad_sel & (FD_NPAD - 1), place = t->type == TY_KIT ? m_cur_slot(t) : 0;
+        char a[12];
+        snprintf(a, sizeof a, "PAD %d", pad + 1);
+        if (t->type != TY_KIT && t->type != TY_SAMPLER) {
+            C.ov = OV_NONE;
+            return;
+        }
+        if (what == PT_BAKE || what == PT_BAKENEW) {
+            if (cmd(FC_PAD_BAKE, C.trk, -1, pad, 0, what == PT_BAKENEW ? 512 : 0, -1)) {
+                g_baking = 1 + pad;
+                toast("BAKING", a);
+                say(what == PT_BAKENEW ? "Baking pad %d onto the first empty pad" : "Baking pad %d into one sound", pad + 1);
+            }
+        } else if (cmd(FC_SAMPLE_EDIT, C.trk, -1, place, what == PT_NORM, 0, 0)) {
+            toast(PT_NAME[what], "DONE");
+            say(what == PT_NORM ? "%s, made as loud as it can be" : "%s, trimmed to where it starts and ends", t->type == TY_KIT ? c_slot_name(C.trk, place) : "The sound");
+        }
+        return;
+    }
+    case OV_SETUP:
         if (C.ov_sel == 0) {
             cmd(FC_SPEECH, -1, -1, (P.speech + 1) % 3, 0, 0, 0);
             say("!Speech %s", P.speech == SP_OFF ? "off" : P.speech == SP_ON ? "on" : "jog wheel");
@@ -1843,18 +2016,64 @@ static void note_step_up(int i)
     b->down = b->held = b->used = 0;
 }
 
-/* ------------------------------------------------------------------ the Shift map (11) */
-static const uint8_t SHIFT_LIVE[16] = { 0, 1, 0, 1, 1, 1, 0, 1, 1, 0, 0, 1, 1, 1, 1, 1 };
-int c_shift_live(int i) { return SHIFT_LIVE[i] && !(i == 8 && T()->type == TY_KIT); }
-
+/* ------------------------------------------------------------------ the Shift map (11; docs/M0-AUDIT.md 89)
+ * The owner's sixteen, by the step's number: 1 projects, 2 settings, 3 the track's settings, 4 its type, 5 the tempo,
+ * 6 the metronome, 7 another device in the chosen one's place, 8 the pad layout, 9 the scale, 10 how the pads answer
+ * (not built), 11 the chosen device's power, 12 the mixer, 13 tools, 14 a new clip, 15 the loop doubled, 16 clip tools.
+ * Three behaviours: a list (as the sound browser is drawn, Back leaves), a page of knobs (Back leaves), or done at
+ * once. Shift may be let go as soon as the step is down. The same shortcut again closes what it opened. */
+static const uint8_t SHIFT_LIVE[16] = { 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1 };
+int c_shift_live(int i)
+{
+    const int ty = T()->type;
+    if (i < 0 || i > 15 || !SHIFT_LIVE[i])
+        return 0;
+    if (i == 7 || i == 8) return ty != TY_AUDIO && !(i == 8 && ty == TY_KIT);     /* an audio track's pads play nothing; a kit has no scale */
+    if (i == 12) return ty == TY_KIT || ty == TY_SAMPLER;
+    if (i == 10) return C.dev[C.trk] == DV_SEQ || C.dev[C.trk] == DV_SOUND || DV_INS_SLOT(C.dev[C.trk]) >= 0;
+    return 1;
+}
+int c_shift_open(int i)
+{
+    return (C.ov && C.ov_step == i) || (i == 2 && C.tset) || (i == 8 && C.pads_view && !C.ov) || (i == 11 && C.mixer && !C.ov);
+}
+static void back_click(void);
 static void shift_step(int i)
 {
     const fd_clip *c = c_clip();
+    const int t = C.trk;
     int k;
-    if (!c_shift_live(i))
+    if (C.ov == OV_BROWSE)                              /* a sound is being chosen: that is ended with Back or a press first */
         return;
+    if (C.ov == OV_PADFN && i == 9 && C.now - C.ov_open_t < FD_DOUBLE_MS + FD_HOLD_MS) {   /* Step 10 twice, quickly: fixed and played change places at once */
+        C.pf_fixed = !C.pf_fixed;
+        C.ov = OV_NONE;
+        msg("VELOCITY", C.pf_fixed ? "FIXED" : "PLAYED");
+        return;
+    }
+    if (C.ov && C.ov_step == i && i != 4) {             /* the same shortcut again: closed, as Back closes it */
+        C.ov_edit = 0;
+        back_click();
+        return;
+    }
+    if (!c_shift_live(i)) {
+        if (i == 8) msg("A KIT HAS", "NO SCALE");
+        else if (i == 7) msg("NO PADS", "TO LAY OUT");
+        else if (i == 12) msg("NO TOOLS", "FOR THIS");
+        else if (i == 10) msg("NOTHING", "TO SWITCH");
+        return;
+    }
+    if (C.ov && !(C.ov == OV_TEMPO && i == 4))          /* another list is open: left as Back leaves it, and this one opens */
+        back_click();
     switch (i) {
+    case 0: ov_open(OV_PROJ); break;
     case 1: ov_open(OV_SETUP); break;
+    case 2:                                             /* the track's settings: a page, over any view */
+        C.tset = !C.tset;
+        if (C.tset)
+            C.pads_view = C.trig_view = 0;
+        say_view();
+        return;
     case 3: ov_open(OV_TYPE); break;
     case 4:
         if (C.ov == OV_TEMPO) {                         /* each further press is a tap of the tempo */
@@ -1868,32 +2087,47 @@ static void shift_step(int i)
                     cmd(FC_TEMPO, -1, -1, 0, 0, 0, clampf(60000.0f * (float)(n - 1) / (float)span, 40, 240));
                 say("Tempo: %.1f", (double)P.bpm);
             }
-        } else
-            ov_open(OV_TEMPO), C.ntap = 0;
+            return;
+        }
+        ov_open(OV_TEMPO), C.ntap = 0;
         break;
     case 5:
         cmd(FC_METRONOME, -1, -1, !P.metro, 0, 0, 0);
         msg("METRONOME", P.metro ? "ON" : "OFF");
+        return;
+    case 6: {                                           /* what could stand in the chosen device's place */
+        const int dv = C.dev[t], slot = DV_INS_SLOT(dv), ty = T()->type;
+        if (slot >= 0 || dv == DV_ADD) C.fx_at = slot, ov_open(OV_FX);
+        else if (dv == DV_SEQ && ty != TY_AUDIO) ov_open(OV_SEQ);
+        else if (dv == DV_SOUND && ty == TY_SYNTH) ov_open(OV_ENGINE);
+        else if (dv == DV_SOUND && ty == TY_KIT) ov_open(OV_SRC);
+        else if (dv == DV_SOUND) ov_open(OV_BROWSE);
+        else {
+            msg(c_dev(t)->name, "STAYS");
+            return;
+        }
         break;
-    case 7:                                             /* the pad layout's page, as a layer: again or Back closes */
-        C.pads_view = !C.pads_view, C.trig_view = 0;
+    }
+    case 7: ov_open(OV_LAYOUT); break;
+    case 8:                                             /* the scale: the pads' own page, with the root and the octave. Again or Back closes */
+        C.pads_view = !C.pads_view, C.trig_view = C.tset = 0;
         say_view();
-        break;
-    case 12:                                            /* Tools: a belt of them; the wheel chooses, knob 1 sets how much, a press does it */
-        ov_open(OV_TOOLS);
-        break;
+        return;
+    case 9: ov_open(OV_PADFN); break;                   /* how the pads answer the hand: the host's own */
+    case 10: device_power(C.dev[t]); return;
     case 11:
-        C.mixer = !C.mixer;
+        C.mixer = !C.mixer, C.tset = 0;
         C.spg = SP_LEVEL;
         say(C.mixer ? "Mixer" : "Mixer off");
-        break;
+        return;
+    case 12: ov_open(OV_PTOOLS); break;
     case 13:
         for (k = 0; k < FD_NC; k++)
             if (!c_clip_has(C.trk, k))
                 break;
         if (k == FD_NC) {
             msg("NO EMPTY", "CLIP");
-            break;
+            return;
         }
         {
             const float speed = c->speed;
@@ -1906,23 +2140,21 @@ static void shift_step(int i)
             snprintf(a, sizeof a, "CLIP %d", k + 1);
             msg("NEW", a);
         }
-        break;
+        return;
     case 14:
         if (c->la * 16 + 2 * c->len > FD_NS) {
             msg("LOOP", "TOO LONG");
-            break;
+            return;
         }
         keep("DOUBLE LOOP");
         clip(FC_CLIP_OP, 1, 0, 0, 0);
         msg("LOOP", "DOUBLED");
-        break;
-    case 15:
-        keep("QUANTIZE");
-        clip(FC_CLIP_OP, 2, 0, 0, 0);
-        msg("CLIP", "QUANTIZED");
-        break;
-    default: break;
+        return;
+    case 15: ov_open(OV_TOOLS); break;                  /* what edits the clip's notes: the wheel chooses, knob 1 sets how much, a press does it */
+    default: return;
     }
+    if (C.ov)
+        C.ov_step = i;
 }
 
 /* ------------------------------------------------------------------ tracks (4) */
@@ -2287,6 +2519,13 @@ static void enc_turn(int i, int d)
         }
         return;
     }
+    if (C.ov == OV_PADFN) {                             /* knob 1 is the fixed level, from any row */
+        if (i == 0) {
+            C.pf_level = clampi(C.pf_level + d, 1, 127);
+            padfn_say(1);
+        }
+        return;
+    }
     if (!c_target(i, &g))
         return;
     nh = c_held_steps(hs);
@@ -2419,13 +2658,21 @@ static void wheel_turn(int d)
         say("Tempo: %.1f", (double)P.bpm);
         return;
     }
+    if (C.ov == OV_PADFN && C.ov_edit) {                /* the fixed level's row is open: the wheel sets it */
+        C.pf_level = clampi(C.pf_level + d, 1, 127);
+        padfn_say(1);
+        return;
+    }
     if (C.ov) {
         const int was = C.ov_sel;
         C.ov_sel = clampi(C.ov_sel + d, 0, C.ov_n - 1);
         if (was != C.ov_sel) {
             C.tbelt_off = (float)(22 * (C.ov_sel - was));
+            C.br.moved = C.now, C.br.dir = C.ov_sel > was ? 1 : -1;
             if (C.ov == OV_BROWSE)
                 br_moved(C.ov_sel - was);
+            if (C.ov == OV_LAYOUT)                      /* the pads are laid out so at once: seen and played before it is kept */
+                param(C.trk, DV_PADS, PD_LAYOUT, (float)c_lay_at(C.ov_sel), -1);
             ov_say();
         }
         return;
@@ -2452,6 +2699,8 @@ static void wheel_turn(int d)
         loop_pop();
         return;
     }
+    if (C.tset)                                         /* the track's settings are its knobs': the wheel has no job there */
+        return;
     ht = held_track();
     if (ht >= 0 && C.mode == MODE_NOTE) {               /* a track button held: its pan */
         const fd_param *p = &dev_of(ht, DV_MIX)->par[MX_PAN];
@@ -2545,6 +2794,8 @@ static void wheel_press(void)
         }
         return;
     }
+    if (C.tset)
+        return;
     if ((C.mode == MODE_SESSION || C.mixer) && (C.spg == SP_RA || C.spg == SP_RB)) {      /* a return: what it holds, to choose another */
         C.sbelt_until = 0;
         C.fx_at = C.spg - SP_RA;
@@ -2597,8 +2848,20 @@ static void back_click(void)
 {
     const int t = C.trk;
     if (C.ov == OV_BROWSE) { br_back(); return; }
+    if (C.ov == OV_PADFN && C.ov_edit) {                /* out of the level's row first */
+        C.ov_edit = 0;
+        padfn_say(1);
+        return;
+    }
+    if (C.ov == OV_LAYOUT) {                            /* the pads as they were laid out before the list opened */
+        param(t, DV_PADS, PD_LAYOUT, (float)C.lay_was, -1);
+        C.ov = OV_NONE;
+        msg("LEFT AS", "IT WAS");
+        return;
+    }
     if (C.ov) C.ov = OV_NONE;
     else if (C.sampling) { sampling_leave(); return; }
+    else if (C.tset) C.tset = 0;
     else if (C.mixer) C.mixer = 0;
     else if (C.trig_view) C.trig_view = 0;
     else if (C.pads_view) C.pads_view = 0;
@@ -2612,7 +2875,9 @@ static void back_click(void)
 
 static void home(void)
 {
-    C.ov = OV_NONE, C.mixer = 0, C.trig_view = 0, C.pads_view = 0, C.loop_latch = 0;
+    if (C.ov == OV_LAYOUT)
+        param(C.trk, DV_PADS, PD_LAYOUT, (float)C.lay_was, -1);
+    C.ov = OV_NONE, C.mixer = 0, C.trig_view = 0, C.pads_view = 0, C.tset = 0, C.loop_latch = 0;
     C.indev[C.trk] = 0;
     if (C.sampling)
         sampling_leave();
@@ -2658,7 +2923,7 @@ static void plus_minus(int d)
     const fd_track *t = T();
     int hs[16], nh = c_held_steps(hs), hp = held_page(), i;
     char num[16];
-    if (C.ov)
+    if (C.ov && C.ov != OV_LAYOUT)                      /* (the pads are played while their layout is chosen: so are these) */
         return;
     if (nh) {
         use_held();
@@ -2675,6 +2940,19 @@ static void plus_minus(int d)
     if (C.mode == MODE_SESSION) {                       /* the scenes shown: Plus is up the list */
         C.scene_top = clampi(C.scene_top - d * (c_shift() ? 4 : 1), 0, FD_NC - 4);
         say("Scenes %d to %d", C.scene_top + 1, C.scene_top + 4);
+        return;
+    }
+    if (m_kit_pitch(t) && !c_shift() && !c_loop_mode() && !C.sampling) {    /* a kit in PITCHES: Plus and Minus move the sixteen pitches an octave, as on a Move drum
+                                                                              kit's 16 Pitches. With Shift they are the banks, as in the other layouts */
+        const int was = C.pbase[C.trk], to = clampi(was + 12 * d, -48, 24);
+        char a[8], b[8];
+        C.pbase[C.trk] = (int8_t)to;
+        snprintf(a, sizeof a, "%+d", to), snprintf(b, sizeof b, "%+d", to + 15);
+        if (to == was) msg("PITCHES", d > 0 ? "THE HIGHEST" : "THE LOWEST");
+        else {
+            pop_text("PITCHES", a, "", (float)(to + 48) / 72.0f);
+            say("Pitches, %s to %s semitones", a, b);
+        }
         return;
     }
     if (t->type == TY_KIT && !c_loop_mode() && !C.sampling) {      /* a kit: Plus and Minus are its two banks. The chosen pad goes to the same
@@ -2783,7 +3061,7 @@ static void pad_down(int pad, int vel)
     const int t = C.trk;
     const fd_track *k = T();
     int pitch, hs[16], nh, i;
-    if (C.ov && !(C.ov == OV_BROWSE && k->type == TY_KIT && C.mode == MODE_NOTE))      /* (a kit's pads stay pads while its sounds are browsed) */
+    if (C.ov && C.ov != OV_LAYOUT && !(C.ov == OV_BROWSE && k->type == TY_KIT && C.mode == MODE_NOTE))      /* (a kit's pads stay pads while its sounds are browsed; and any track's while their layout is chosen) */
         return;
     if (C.mode == MODE_SESSION) {
         session_pad(pad, vel);
@@ -2797,6 +3075,7 @@ static void pad_down(int pad, int vel)
     pitch = c_pad_pitch(t, pad);
     if (pitch < 0)
         return;
+    vel = pf_vel(vel);                                  /* as hard as the settings make it (Shift + Step 10) */
     if (k->type == TY_KIT && C.mute.down && !C.ov && (pad % 8 < 4 || m_kit_both(k))) {
         C.mute.used = 1;
         pad_mute(t, (pitch - 36) & (FD_NPAD - 1), c_shift());
@@ -2804,6 +3083,18 @@ static void pad_down(int pad, int vel)
     }
     if (m_kit_lays(k) && pad % 8 >= 4) {                /* the chosen pad's layers, and the pad at eight pitches */
         lay_pad(t, pad, vel);
+        return;
+    }
+    if (m_kit_pitch(k) && pad % 8 >= 4) {               /* the chosen pad at sixteen pitches, a semitone a pad upward from the lowest. By hand: nothing writes it */
+        const int p = k->pad_sel & (FD_NPAD - 1), off = (pad / 8) * 4 + pad % 8 - 4 + C.pbase[t];
+        if (m_lay_n(k, p) < 2 && m_pad_empty(&k->slot[p])) {
+            say("Pad %d is empty", p + 1);
+            return;
+        }
+        C.padlay[pad] = (int8_t)(p + 1), C.padtrk[pad] = (uint8_t)t;
+        cmd(FC_LAYER, t, -1, p, 10, off, (float)vel / 127.0f);
+        if (off) say("%s, %s %d", c_pad_name(t, p), off > 0 ? "up" : "down", off > 0 ? off : -off);
+        else say("%s", c_pad_name(t, p));
         return;
     }
     if (k->type == TY_KIT) {
@@ -2992,7 +3283,9 @@ static void on_cc(int cc, int v)
                     C.sampling = 0, C.rec_pad = -1;
                 }
                 C.mode = C.mode == MODE_NOTE ? MODE_SESSION : MODE_NOTE;
-                C.ov = OV_NONE, C.mixer = 0, C.trig_view = 0, C.pads_view = 0, C.loop_latch = 0;
+                if (C.ov == OV_LAYOUT)
+        param(C.trk, DV_PADS, PD_LAYOUT, (float)C.lay_was, -1);
+    C.ov = OV_NONE, C.mixer = 0, C.trig_view = 0, C.pads_view = 0, C.tset = 0, C.loop_latch = 0;
                 memset(C.step, 0, sizeof C.step);
                 say_view();
             }
@@ -3145,9 +3438,9 @@ static void on_note(int n, int vel)
         const int i = n - N_STEP0;
         if (C.sampling && !C.ov)                        /* the steps have no job there */
             return;
+        if (vel && c_shift()) { shift_step(i); return; }
         if (C.ov && C.ov != OV_TEMPO)
             return;
-        if (vel && c_shift()) { shift_step(i); return; }
         if (C.ov)
             return;
         if (C.mode == MODE_SESSION) {
@@ -3220,6 +3513,16 @@ void c_tick(uint32_t now)
     sel_sync();
     rec_watch();
     br_tick();
+    if (g_baking) {                                     /* a bake asked for here: said when it is done and put away */
+        int bt, bp, bm, bn;
+        const float *bb;
+        if (!d_bake(&bt, &bp, &bm, &bb, &bn)) {
+            char a[12];
+            snprintf(a, sizeof a, "PAD %d", g_baking);
+            g_baking = 0;
+            msg("BAKED", a);
+        }
+    }
     if (C.sampling && T()->type != TY_AUDIO)            /* the track chosen now is no audio track, or a page made this one something else */
         sampling_leave();
     for (i = 0; i < 16; i++) {
@@ -3303,6 +3606,8 @@ void c_init(void)
         C.dev[t] = DV_SOUND;
     C.load_all = -1;
     C.rec_pad = -1;
+    C.ov_step = -1;
+    c_padfn_set(100 << 1 | 1 << 8 | 1 << 10);           /* played, 100 when fixed, linear, medium: until the settings file says otherwise */
 }
 
 void c_describe(char *out, int cap)
@@ -3319,7 +3624,7 @@ void c_describe(char *out, int cap)
     snprintf(out, (size_t)cap,
              "mode=%s trk=%d bank=%d dev=%d in=%d page=%d spage=%d play=%d rec=%d step=%d clip=%d pclip=%d loop=%d "
              "ov=%d mixer=%d trig=%d shift=%d nn=%d nl=%d la=%d len=%d pages=%d speed=%d feel=%d bpm=%.1f voices=%d "
-             "type=%d oct=%d speech=%d fx=%d off=%d pad=%d lay=%d snd=%s osel=%d prev=%d src=%d strip=%d/%d/%d/%d samp=%d rst=%d rfrom=%d ain=%d au=%d ovn=%d eng=%d proj=%s rt=%d/%d/%d/%d/%d toast=%s/%s",
+             "type=%d oct=%d speech=%d fx=%d off=%d pad=%d lay=%d snd=%s osel=%d prev=%d src=%d strip=%d/%d/%d/%d samp=%d rst=%d rfrom=%d ain=%d au=%d ovn=%d eng=%d proj=%s rt=%d/%d/%d/%d/%d tset=%d cur=%d toast=%s/%s",
              C.mode == MODE_NOTE ? "note" : "session", C.trk + 1, C.bank, C.dev[C.trk], C.indev[C.trk],
              C.page[C.trk][C.dev[C.trk]], C.spage[C.trk], Q.playing, Q.rec, q_step(C.trk), T()->clip_sel,
              Q.tr[C.trk].clip, c_loop_mode(), C.ov, C.mixer, C.trig_view, c_shift(), c->nn, c->nl, c->la, c->len,
@@ -3327,6 +3632,6 @@ void c_describe(char *out, int cap)
              (T()->pad_sel & (FD_NPAD - 1)) + 1, T()->layout, snd, C.ov ? C.ov_sel : -1, C.br.struck, T()->slot[T()->pad_sel & (FD_NPAD - 1)].src, (int)lroundf(T()->slot[T()->pad_sel & (FD_NPAD - 1)].strip[PS_CHOKE]),
              (int)lroundf(T()->slot[T()->pad_sel & (FD_NPAD - 1)].strip[PS_ENTRY]), (int)lroundf(T()->slot[T()->pad_sel & (FD_NPAD - 1)].strip[PS_S1] * 100),
              (int)lroundf(T()->slot[T()->pad_sel & (FD_NPAD - 1)].strip[PS_S2] * 100), C.sampling, rc_get()->state, C.rec_src, T()->ain, c->au, C.ov ? C.ov_n : 0, T()->engine, st_project_name(),
-             T()->out_to, T()->ev_to, T()->mo, T()->mi, T()->ain,
+             T()->out_to, T()->ev_to, T()->mo, T()->mi, T()->ain, C.tset, C.ov ? c_ov_cur(C.ov_sel) : -1,
              C.now < C.toast_until ? C.toast[0] : "-", C.now < C.toast_until ? C.toast[1] : "-");
 }
