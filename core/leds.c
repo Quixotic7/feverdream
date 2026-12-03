@@ -44,10 +44,12 @@ static uint8_t pad_led(int pad, int blink)
     }
     if (c_loop_mode() && c_laning(t)) {                 /* a kit under LANES: the pads are the lane's own length, speed and direction (docs/M0-AUDIT.md 92) */
         const fd_lane *ln = &c->lane[k->pad_sel & (FD_NLANE - 1)];
-        const int len = ln->len ? ln->len : c->len, sp = ln->speed ? ln->speed - 1 : c->speed, dir = ln->dir ? ln->dir - 1 : c->dir;
+        const int len = m_lane_len(c, k->pad_sel & (FD_NLANE - 1)), sp = ln->speed ? ln->speed - 1 : c->speed, dir = ln->dir ? ln->dir - 1 : c->dir;
         if (r <= 1) {
-            const int kk = C.spage[t] * 16 + (1 - r) * 8 + col + 1;
-            return kk == len ? C_WHITE : kk < len ? FD_TRACK_COL[t] : C_DGREY;
+            const int kk = C.spage[t] * 16 + (1 - r) * 8 + col + 1, has = c_step_on(t, c, kk - 1);
+            /* a pad a step of the page shown: bright where the step holds a note, so the length is set against
+             * what is written (the owner, docs/M0-AUDIT.md 96); the lane's last step white; past it grey */
+            return kk == len ? C_WHITE : kk < len ? (has ? FD_TRACK_COL[t] : FD_TRACK_DIM[t]) : has ? C_LGREY : C_DGREY;
         }
         if (r == 2)
             return col == sp ? C_WHITE : C_BLUE;
@@ -62,7 +64,10 @@ static uint8_t pad_led(int pad, int blink)
             const int kk = (1 - r) * 8 + col + 1, ll = m_clip_lastlen(c);
             if (c->feel && (kk - 1) % 4 == 3)
                 return C_OFF;
-            return kk == ll ? C_WHITE : kk < ll ? FD_TRACK_COL[t] : C_DGREY;
+            {
+                const int has = c_step_on(t, c, m_clip_end(c) * 16 + kk - 1);      /* (the last page's steps: bright where one holds a note) */
+                return kk == ll ? C_WHITE : kk < ll ? (has ? FD_TRACK_COL[t] : FD_TRACK_DIM[t]) : has ? C_LGREY : C_DGREY;
+            }
         }
         if (r == 2)
             return col == c->speed ? C_WHITE : C_BLUE;

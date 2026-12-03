@@ -1,0 +1,36 @@
+# Loop Mode's pads against what is written, and the pages under LANES (docs/M0-AUDIT.md 95, 96): a length pad is
+# bright where its step holds a note; the page keys are heard by a lane that had a length of its own; the wheel sets
+# the lane's length a step.
+speech 1
+expect type=2
+step 1                  # the kick on steps 1 and 5
+step 5
+cc 58 127               # Loop held: the lower sixteen pads are the lane's steps
+wait 400
+led note 76 3           # step 1 holds a note: bright
+led note 77 69          # step 2 holds none: dim
+led note 80 3           # step 5: bright
+led note 75 120         # step 16, the lane's last: white
+pad 4 100               # twelve steps, the chosen pad's lane alone
+said KICK: 12 steps
+pad 4 0
+led note 71 120         # its last step now
+led note 80 3           # (step 5 is still inside, and bright)
+led note 75 124         # past its end: grey
+wait 300
+shot f0-loop-lane-12
+note 16 100             # page 1 held, page 2 pressed: the clip is two pages ..
+note 17 100
+note 17 0
+note 16 0
+said Loop: 2 PAGES
+expect len=32
+led note 71 69          # .. and the lane hears it: it has no length of its own now, so step 12 is a step like any other
+led note 75 69
+cc 14 1                 # the wheel: the lane's length, a step
+said KICK: 33 steps
+cc 14 127
+cc 14 127
+said KICK: 31 steps
+led note 74 69          # step 15 of the page shown is not its last: 31 is on page 2
+cc 58 0

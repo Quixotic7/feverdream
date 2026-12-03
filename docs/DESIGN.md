@@ -307,7 +307,7 @@ Speech reads it for whoever wants it.
 | Copy | two sheets and `COPY` | steps, pads, clips, the wheel (device) |
 | Delete | scissors and `DELETE` | the same, plus encoders that have automation |
 | Mute | a struck speaker and `MUTE` | track buttons; encoder LEDs show automation status [M, 14.2.2] |
-| Loop | the clip's pages as boxes and its length large | step buttons show pages [M] |
+| Loop | the clip's pages as boxes, its length large, its speed, direction and feel small, and the shown page's steps with the playhead along the bottom. Under LANES the length, speed and direction are the chosen pad's lane's | step buttons show pages [M] |
 | A step | the step, named large (section 7.2) | pads show the step's notes in white [M, 11.9] |
 | A track button | the track's number and name large | encoders 1-4 lit |
 
@@ -1135,7 +1135,7 @@ it is a row of pads (section 7.4).
   the clip's other directions. Said: `Direction: REVERSE`.
 - **A kit under LANES**: every Loop pad is a lane's own. The lower two rows are its length on the page shown, the
   third row its speed, the top row's first four its direction. The top row's fifth and sixth pads choose whom they
-  set: ONE LANE, the chosen pad's, or ALL LANES. Said: `KICK: REVERSE`, `Every lane: 12 steps`. The feel stays the
+  set, the TARGET: SINGLE, the chosen pad's lane, or ALL LANES. Said: `KICK: REVERSE`, `Every lane: 12 steps`. The feel stays the
   clip's.
 - **A kit pad's pitch on a step** is a lock of the pad's own pitch (Pad Pitch, on its routing page): under PITCHES a
   step put in takes the pitch last played, a held step lights the pitch it has, and a pad pressed under it sets it.

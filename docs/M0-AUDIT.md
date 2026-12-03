@@ -5923,3 +5923,62 @@ place takes the kit out whole only at the belt, not inside the kit's pages.
 **Not checked.** Nothing on the Move itself. The page's Delete key on a chosen instrument, and DELETE on the audio
 player, were not pressed. Notes of an empty track sent to another track or out as MIDI were not listened to.
 
+## 94. A list's rows are one size (2 December 2026)
+
+**The owner:** "I don't like in a menu if an option is a different font size compared to the other options. For
+example Save Incremental is a small font."
+
+Section 91 drew a row too long for the large face whole in the small one, so that nothing had to run along. That
+is taken out (`draw_browse`, `core/ui.c`): every row of a list is in the large face. A name too long for it shows
+its first nine letters, and while it is the chosen row it stands a second, runs along to its end, and starts
+again, as a sound's name does in the browser. A setting's row (its name small, its value large) is as it was: every
+row of such a list is made the same way.
+
+**Checked.** `make check` passes. Looked at: the project's list with SAVE INCREMENTAL above, on and below the
+cursor. **Not checked:** on the Move.
+
+## 95. The Loop screen shows the steps and the playhead, and says STEPS (2 December 2026)
+
+**The owner:** the Loop screen "would benefit also showing the steps with the playhead on this screen since you can
+change the play direction"; and "changing the length with lower pads says Lane, that's confusing. Should say steps."
+
+- The Loop screen's bottom row is the shown page's sixteen steps as the note view draws them, with the playhead
+  (`steps_row_at`, `draw_loop` in `core/ui.c`). It replaces the row of squares that showed the last page's length:
+  a dot is a step inside the loop, so where the loop ends is still read there. Under LANES the playhead is the
+  chosen pad's lane's own.
+- A Loop pad pressed no longer puts a card over the whole screen (LANE over a number, SPEED, DIRECTION, FEEL): the
+  card hid the playhead for the second after the direction was changed. The Loop screen itself shows what was set
+  (`loop_show`). Its small line is now the speed, the direction and the feel (1X REVERSE TRIPLET).
+- Under LANES the large line is the chosen pad's lane's length, "12 STEPS", and the small line whose it is, its
+  speed and its direction: KICK 1X REVERSE, or ALL when the pads set every lane. The word LANE over a bare number
+  is gone. What is said is as it was ("KICK: 12 steps", "Every lane: FORWARD"). The one card left is whom the pads set, and
+  it reads TARGET over SINGLE or ALL LANES (the owner: "Loop Sets is confusing"), said "Target: all lanes".
+
+**Checked.** `make check` passes. Looked at: a kit playing with Loop held, forward and reverse (the playhead in two
+shots a quarter second apart, moving left), and a synth's. **Not checked:** on the Move.
+
+## 96. Loop Mode: pads bright over notes, pages heard under LANES, the page's direction (2 December 2026)
+
+**The owner:** in Loop Mode the step keys are pages and the pads are the last page's steps, so "the pads should
+render with brighter hue for the steps slots that have" notes. Under LANES "using loop mode pages has no effect,
+the pages never changes even though the step keys for selecting pages does work". And in the page a step
+sequencer's direction cannot be set, though the Move's Loop pads set it.
+
+- *Length pads against what is written* (`core/leds.c`). A length pad is the track's colour bright where its step
+  holds a note and dim where it holds none; the last step white as before; past the end light grey over a note,
+  dark grey over none. On a kit it is the chosen pad's notes. The same under LANES, for the page shown.
+- *Why the pages did nothing under LANES.* A length pad there gives the lane a length of its own (section 92), and a
+  lane with its own length does not follow the clip: the page keys went on setting the clip's loop, which that lane
+  no longer heard. Now, when the pages are set in Loop Mode (a page held and another pressed, a double click, new
+  pages confirmed), the lanes the pads are set to (TARGET: the chosen pad's, or all) give up their own length and
+  run the clip's again (`lanes_follow`), in the same step of undo. The pads then set the steps as before.
+- *The wheel under LANES* in Loop Mode sets the lane's length a step, a page with Shift, where it set the clip's.
+- *In the page* the sequencer device's header has the chosen clip's direction (FORWARD, REVERSE, THERE AND BACK,
+  RANDOM): a click lists them. STEP and LANES have it; TUMBLE has no steps to run. A lane's own direction was there
+  already, in the lanes' table.
+
+**Checked.** `make check` passes. New `tests/looplanes.txt`: bright and dim length pads over steps with and without
+a note, a lane made twelve steps, two pages set with the page keys and the lane following again, the wheel. In the
+page: REVERSE chosen on a synth's sequencer, the header saying so. **Not checked:** on the Move; the reversed clip
+was not listened to in the page.
+

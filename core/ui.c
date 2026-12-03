@@ -83,11 +83,11 @@ static void marks(gfx *s, int n, int cur, int y, int front, int boxes)
 
 /* the 16 steps of the page shown: solid a note, dithered a chance, hollow a condition, a triangle a lock with no
  * note, a tick over a note with locks; a line under each beat; the playhead's cell inverted */
-static void steps_row(gfx *s, int y)
+static void steps_row_at(gfx *s, int y, int ph)
 {
     const int t = C.trk, page = C.spage[t];
     const fd_clip *c = c_clip();
-    const int a = c->la * 16, ph = q_step(t);
+    const int a = c->la * 16;
     int i;
     for (i = 0; i < 16; i++) {
         const int st = page * 16 + i, x = i * 8;
@@ -126,6 +126,8 @@ static void steps_row(gfx *s, int y)
             g_dots(s, x, y + 8, 7, 2);
     }
 }
+
+static void steps_row(gfx *s, int y) { steps_row_at(s, y, q_step(C.trk)); }
 
 static void corner(gfx *s)
 {
@@ -631,16 +633,23 @@ static void draw_loop(gfx *s)                           /* the clip's pages as b
         else if (rest) snprintf(b, sizeof b, "%d PAGE%s + %d", full, full > 1 ? "S" : "", rest);
         else snprintf(b, sizeof b, "%d PAGE%s", full, full > 1 ? "S" : "");
     }
-    g_fit(s, 2, 24, 124, b, 1, 2);
-    snprintf(b, sizeof b, "%s %s", FD_SPEED_NAME[c->speed & 7], c->feel ? "TRIPLET" : "");
-    SM(s, 2, 43, b);
-    {                                                   /* the last page's 16 steps: where the loop ends */
-        const int ll = m_clip_lastlen(c);
-        for (i = 0; i < 16; i++) {
-            if (i < ll) g_fill(s, i * 8 + 1, 55, 5, 5, 1);
-            else g_set(s, i * 8 + 3, 57, 1);
-        }
+    if (c_laning(C.trk)) {                              /* under LANES the pads set the chosen pad's lane, or every lane: its length, speed and direction */
+        const int ln = P.t[C.trk].pad_sel & (FD_NLANE - 1), n = m_lane_len(c, ln);
+        char w[28];
+        snprintf(b, sizeof b, "%d STEP%s", n, n > 1 ? "S" : "");
+        g_fit(s, 2, 24, 124, b, 1, 2);
+        snprintf(w, sizeof w, "%.6s %s %s%s", C.lane_all ? "ALL" : c_pad_name(C.trk, ln), FD_SPEED_NAME[m_lane_speed(c, ln)], FD_DIR_NAME[m_lane_dir(c, ln) % DIR_N], c->feel ? " TRIP" : "");
+        SM(s, 2, 43, w);
+    } else {
+        char w[28];
+        g_fit(s, 2, 24, 124, b, 1, 2);
+        snprintf(w, sizeof w, "%s %s%s", FD_SPEED_NAME[c->speed & 7], FD_DIR_NAME[c->dir % DIR_N], c->feel ? " TRIPLET" : "");
+        SM(s, 2, 43, w);
     }
+    /* The shown page's 16 steps as the note view draws them, with the playhead (the owner, docs/M0-AUDIT.md 95): the
+     * direction is set here, so which way it runs is seen here. A dot is a step inside the loop, so where the loop
+     * ends is still read from this row. Under LANES the playhead is the chosen pad's lane's own */
+    steps_row_at(s, 54, c_laning(C.trk) ? q_lane_step(C.trk, P.t[C.trk].pad_sel & (FD_NPAD - 1)) : q_step(C.trk));
 }
 
 /* ------------------------------------------------------------------ the modifiers' cards (3.3) */
@@ -699,11 +708,8 @@ static void draw_browse(gfx *s)
         for (k2 = 0; b[k2] && k2 < 47; k2++)
             up[k2] = (char)toupper((unsigned char)b[k2]);
         up[k2] = 0;
-        if (!flat && g_textw(up, 2) > GW - 22 && !(C.ov == OV_TOOLS && i)) {     /* a list's row too long for the large face: whole in the small one, with no wait
-                                                                                  for it to run along. (A sound's name, in the browser, still runs) */
-            g_text(s, x, y + 4, up, 1, 1);
-            continue;
-        }
+        /* Every row of a list is in the one large face (the owner, 2 December 2026: no row smaller than its neighbours).
+         * A name too long for it shows its first nine letters, and all of it in time while it is the chosen one */
         if (i == 0 && !slide) {                         /* the chosen one, at rest: all of its name, in time */
             const int w = g_textw(up, 2), over = w - (GW - 22);
             if (over > 0) {

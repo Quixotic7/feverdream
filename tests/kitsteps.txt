@@ -78,7 +78,9 @@ pad 26 100              # the top row's first four: the direction
 said KICK: REVERSE
 pad 26 0
 pad 30 100              # its sixth: the pads set every lane
-said Loop sets every lane
+wait 200
+shot d2-loop-target
+said Target: all lanes
 pad 30 0
 pad 4 100               # the lower rows: the length. Twelve steps, for all of them
 said Every lane: 12 steps
@@ -87,7 +89,7 @@ pad 25 100
 said Every lane: FORWARD
 pad 25 0
 pad 29 100              # its fifth: one lane again
-said Loop sets one lane: KICK
+said Target: single lane, KICK
 pad 29 0
 wait 300
 shot d0-loop-lanes

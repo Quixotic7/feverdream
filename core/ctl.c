@@ -1959,6 +1959,7 @@ static void loop_text(const fd_clip *c, char *out, int cap)
     else snprintf(out, (size_t)cap, "%d PAGE%s", full, full > 1 ? "S" : "");
 }
 
+static void loop_show(void) { C.pop = POP_LOOP, C.pop_until = C.now + 1000u; }     /* the Loop screen, for a second after Loop is let go too; what changed is said by whoever changed it */
 static void loop_pop(void)
 {
     char b[20];
@@ -1968,12 +1969,22 @@ static void loop_pop(void)
     say("Loop: %s", b);
 }
 
+static void lane_put_k(int which, int v, int once);
+/* Under LANES a lane with a length of its own does not hear the clip's pages. So when the pages are set in Loop Mode,
+ * the lanes the pads are set to (the chosen pad's, or all) give their own length up and run the clip's again: the
+ * page keys are heard, and the pads then set the steps (the owner, docs/M0-AUDIT.md 96). The same step of undo */
+static void lanes_follow(void)
+{
+    if (laning(C.trk))
+        lane_put_k(0, 0, 2);
+}
 static void loop_set(int la, int len, const char *what)
 {
     const fd_clip *c = c_clip();
     const int t = C.trk;
     keep(what);
     clip(FC_CLIP_SPAN, la, clampi(len, 1, (FD_NPAGE - la) * 16), -1, 0);
+    lanes_follow();
     if (C.spage[t] < c->la || C.spage[t] > m_clip_end(c))
         C.spage[t] = c->la;
     C.ghost = 0;
@@ -2067,6 +2078,7 @@ static void loop_step_up(int i)
         if (C.ghost && i == C.spage[C.trk] && i >= c->pages) {
             keep("NEW PAGES");
             clip(FC_CLIP_SPAN, -1, -1, i + 1, 0);
+            lanes_follow();
             C.ghost = 0;
             say("New pages: the clip reaches page %d", i + 1);
         } else {
@@ -2079,15 +2091,17 @@ static void loop_step_up(int i)
 
 /* Loop held on a kit under LANES (docs/M0-AUDIT.md 92): a lane has its own length, speed and direction, and the pads
  * set them, for the chosen pad's lane or for every lane (the top row's fifth and sixth pads say which) */
-static void lane_put(int which, int v)
+static void lane_put_k(int which, int v, int once)
 {
     const int own = T()->pad_sel & (FD_NLANE - 1);
     int l;
-    keep(which == 0 ? "LANE LENGTH" : which == 1 ? "LANE SPEED" : "LANE DIRECTION");
+    if (once == 1) keep_once("LANE LENGTH");
+    else if (!once) keep(which == 0 ? "LANE LENGTH" : which == 1 ? "LANE SPEED" : "LANE DIRECTION");
     for (l = 0; l < FD_NLANE; l++)
         if (C.lane_all || l == own)
             clip(FC_LANE_SET, l, which, v, 0);
 }
+static void lane_put(int which, int v) { lane_put_k(which, v, 0); }
 static void loop_pad(int pad)
 {
     const fd_clip *c = c_clip();
@@ -2096,14 +2110,14 @@ static void loop_pad(int pad)
         const char *who = laning(C.trk) ? (C.lane_all ? "Every lane" : c_pad_name(C.trk, T()->pad_sel & (FD_NPAD - 1))) : "Direction";
         if (laning(C.trk)) lane_put(2, col);
         else param(C.trk, DV_SEQ, CL_DIR, (float)col, -1);
-        pop_text(laning(C.trk) ? (C.lane_all ? "ALL LANES" : "LANE") : "DIRECTION", FD_DIR_NAME[col], "", (float)col / (float)(DIR_N - 1));
+        loop_show();                                    /* the Loop screen itself shows it, with the steps and the playhead under it (docs/M0-AUDIT.md 95) */
         say("%s: %s", who, FD_DIR_NAME[col]);
         return;
     }
     if (laning(C.trk) && r == 3 && (col == 4 || col == 5)) {      /* whom the pads set: the chosen pad's lane, or every lane */
         C.lane_all = col == 5;
-        pop_text("LOOP SETS", C.lane_all ? "ALL" : "ONE", "", (float)C.lane_all);
-        say(C.lane_all ? "Loop sets every lane" : "Loop sets one lane: %s", c_pad_name(C.trk, T()->pad_sel & (FD_NPAD - 1)));
+        pop_text("TARGET", C.lane_all ? "ALL LANES" : "SINGLE", "", (float)C.lane_all);
+        say(C.lane_all ? "Target: all lanes" : "Target: single lane, %s", c_pad_name(C.trk, T()->pad_sel & (FD_NPAD - 1)));
         return;
     }
     if (laning(C.trk) && r <= 1) {                      /* a lane's length: on the page shown, a pad a step */
@@ -2111,13 +2125,13 @@ static void loop_pad(int pad)
         char b[8];
         lane_put(0, len);
         snprintf(b, sizeof b, "%d", len);
-        pop_text(C.lane_all ? "ALL LANES" : "LANE", b, "", (float)len / (float)FD_LANE_MAX);
+        loop_show();                                    /* the Loop screen itself shows it, with the steps and the playhead under it (docs/M0-AUDIT.md 95) */
         say("%s: %d steps", C.lane_all ? "Every lane" : c_pad_name(C.trk, T()->pad_sel & (FD_NPAD - 1)), len);
         return;
     }
     if (laning(C.trk) && r == 2) {
         lane_put(1, col);
-        pop_text(C.lane_all ? "ALL LANES" : "LANE", FD_SPEED_NAME[col], "", (float)col / 7.0f);
+        loop_show();                                    /* the Loop screen itself shows it, with the steps and the playhead under it (docs/M0-AUDIT.md 95) */
         say("%s, speed: %s", C.lane_all ? "Every lane" : c_pad_name(C.trk, T()->pad_sel & (FD_NPAD - 1)), FD_SPEED_SAY[col]);
         return;
     }
@@ -2128,11 +2142,11 @@ static void loop_pad(int pad)
         loop_pop();
     } else if (r == 2) {                                /* the speeds */
         param(C.trk, DV_SEQ, CL_SPEED, (float)col, -1);
-        pop_text("SPEED", FD_SPEED_NAME[col], "", (float)col / 7.0f);
+        loop_show();                                    /* the Loop screen itself shows it, with the steps and the playhead under it (docs/M0-AUDIT.md 95) */
         say("Speed: %s", FD_SPEED_SAY[col]);
     } else if (col >= 6) {                              /* the feel, under the right hand */
         param(C.trk, DV_SEQ, CL_FEEL, (float)(col - 6), -1);
-        pop_text("FEEL", c->feel ? "TRIPLET" : "STRAIGHT", "", c->feel);
+        loop_show();                                    /* the Loop screen itself shows it, with the steps and the playhead under it (docs/M0-AUDIT.md 95) */
         say("Feel: %s", c->feel ? "triplet" : "straight");
     }
 }
@@ -2927,6 +2941,13 @@ static void wheel_turn(int d)
     if (c_loop_mode()) {                                /* the loop's length: a step a click, Shift a page */
         const fd_clip *c = c_clip();
         C.loop.used = 1;
+        if (laning(C.trk)) {                            /* under LANES: the lane's own length, the chosen pad's or every lane's */
+            const int own = T()->pad_sel & (FD_NLANE - 1), len = clampi(m_lane_len(c, own) + d * (c_shift() ? 16 : 1), 1, FD_LANE_MAX);
+            lane_put_k(0, len, 1);
+            loop_show();
+            say("%s: %d steps", C.lane_all ? "Every lane" : c_pad_name(C.trk, own), len);
+            return;
+        }
         keep_once("LOOP LENGTH");
         clip(FC_CLIP_SPAN, -1, clampi(c->len + d * (c_shift() ? 16 : 1), 1, (FD_NPAGE - c->la) * 16), -1, 0);
         loop_pop();
