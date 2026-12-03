@@ -5878,3 +5878,48 @@ turned, both steps locked; the Drum Rack's RENAME opened its field on the rack's
 **Not checked.** Nothing on the Move. The pitched hits were not listened to. The page was not tried with a kit's
 lanes grid for several steps, only the step row.
 
+## 93. Tracks with no instrument: Add Device, and an instrument deleted whole (2 December 2026)
+
+**The owner:** "You should be able to have tracks that are empty that start with a new project, then you click
+Add Device; likewise I should be able to select the kit device or a synth as a whole and delete it."
+
+**Built.**
+
+- *A fifth kind of track, EMPTY* (`TY_EMPTY`, 4). It has its sequencer, its effects and its mix, and no instrument:
+  the device list has nothing between the sequencer and the effects (`r_list`), and it has no instrument's id. Its
+  notes play nothing here (`d_note_on`), but they are still written, recorded, sent to another track and sent out
+  as MIDI, and other tracks' sound still passes through its effects. So an empty track is also what a MIDI track
+  or a bus would be. It names no sounds and loads none.
+- *Adding a device is the track becoming a kind* (`FC_TRACK_TYPE`, as before), and taking the instrument out is the
+  track becoming EMPTY. For a synth the command now also says which (`b`: one more than the engine), so one step
+  adds FM and not SUB-then-FM. Clips, effects, mix and routes are kept both ways.
+- *Undo keeps several such changes, not one.* It kept one track aside (section 89), so "take the kit out, add a
+  synth, undo, undo" did nothing at the second undo. Four are kept now (`TSNS`), each step of the journal naming
+  its own; a fifth lets the earliest go. The steps are called ADD DEVICE, REMOVE DEVICE and TRACK TYPE.
+- *A new project is eight empty tracks*, named TRACK 1 to TRACK 8 (`m_project_blank`; `FC_PROJECT_NEW` with a 1).
+  With a 0 it is the starter tracks as before, which is what the first start, the demo and every test use.
+- *On the Move.* On an empty track the instrument's place on the belt is a +; a press of the wheel, or Shift +
+  Step 7, lists what it can be given: KIT, SAMPLER, each synth, AUDIO (`OV_ADDI`, said ADD DEVICE; picked: SUB
+  ADDED). Delete + a press of the wheel on the instrument takes it out whole (KIT REMOVED). Shift + Step 4, the
+  track's type, lists EMPTY too. The track's card says EMPTY, and the view in words: "No instrument yet".
+- *In the page.* An empty track shows a NO INSTRUMENT device with one button, ADD DEVICE, which lists DRUM RACK,
+  SAMPLER, the synths and AUDIO; what the place is for is in the Info box. A right-click on a synth's, a
+  sampler's, the audio player's or the Drum Rack's header has DELETE; the Delete key takes out a chosen synth,
+  sampler or player (on a kit it still empties the chosen pad, as in Live). The track's type list has EMPTY. FILE >
+  NEW PROJECT makes the empty one (`w_newempty`). A sound dropped on an empty track is refused in words.
+
+**Checked.** `make check` passes. New `tests/empty.txt` (the simulator): the kit taken out with Delete and its
+note kept, the + and its list, SUB added, undo twice back to the kit with its sounds, EMPTY from the type list,
+SAMPLER from Shift + Step 7, a new project from the project's list with tracks 1 and 2 empty. New in
+`web/test.mjs`: a new project is eight empty tracks with a sequencer and a mix and no instrument, silent with a
+note playing; the second synth added sounds; taken out, its clip stays; undo brings it back, and two more leave
+both tracks empty; the file read again has the same kinds. In the page by hand: FILE > NEW PROJECT, ADD DEVICE >
+FM, its menu's DELETE, undo twice, ADD DEVICE > DRUM RACK, the rack's menu with DELETE.
+
+**Not built.** A whole empty track cannot be removed or added, and their number is still eight. Dropping a
+sound on an empty track does not make it a sampler; it says to add a device first. The Move's Delete on a kit's
+place takes the kit out whole only at the belt, not inside the kit's pages.
+
+**Not checked.** Nothing on the Move itself. The page's Delete key on a chosen instrument, and DELETE on the audio
+player, were not pressed. Notes of an empty track sent to another track or out as MIDI were not listened to.
+

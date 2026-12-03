@@ -390,7 +390,7 @@ Where the belt is used:
 | **The chain** (section 6) | the track's devices, in signal order, each box its theme's emblem; the last box is MIX, where the sound leaves |
 | **Session Mode's wheel** (sections 8.2, 8.3) | CLIP, TRACK, LEVEL, PAN, SEND 1, SEND 2, SEND 3 |
 | **Pad layouts** (Shift + Step 8) | In Key, Chromatic, Keyboard, Chords, Progression, Perform |
-| **Track types** (Track Setup) | Synth, Sampler, Sample Kit, Synth Kit, MIDI, FX Bus, Audio Loops |
+| **Track types** (Track Setup) | Synth, Sampler, Sample Kit, Synth Kit, MIDI, FX Bus, Audio Loops. Built so far: Synth, Sampler, Kit, Audio, and Empty, a track with no instrument: a new project is eight of them, a device is added at its + (wheel press), and Delete + a wheel press on an instrument takes it out whole |
 | **Adding a device** (a press on a +) | the kinds of device that fit that place; a press opens that kind's list |
 | **Tools** (Shift + Step 13) | transpose, shift, reverse, randomize and the rest |
 | **Views** | Chain, Scene, Scope, Scope 8, Tracks, shown for a moment as the track button steps through them | |
@@ -1367,10 +1367,10 @@ down; a list or a page stays until Back, or the same shortcut again, and its ico
 | 1 | The project: its name, then SAVE, SAVE INCREMENTAL, SAVE AS, RENAME, NEW, LOAD (the projects). A name is written with the wheel: turn for the letter, press to add it, Back takes one away | list | yes; the pads as projects are not |
 | 2 | Global Settings: Speech, Exit to Move; then brightness, Wi-Fi, MIDI, workflow | list | Speech and Exit |
 | 3 | Track Settings: output, input, MIDI out and in, notes to, level, pan; then name, colour, voices | page | the seven named |
-| 4 | Track Type: SYNTH, SAMPLER, KIT, AUDIO. A step of undo, so nothing is asked | list | yes |
+| 4 | Track Type: SYNTH, SAMPLER, KIT, AUDIO, EMPTY (no instrument). A step of undo, so nothing is asked | list | yes |
 | 5 | Tempo and Groove: the wheel sets the tempo, Shift for tenths; further presses of the step tap it | page | the tempo; no groove |
 | 6 | Metronome on or off | at once | yes; no level on a hold |
-| 7 | Change the chosen device: an effect's kinds, a synth's instruments, a pad's sources, the sequencers, a sampler's sounds. CHANGE and the list's name are shown for a moment | list | yes |
+| 7 | Change the chosen device: an effect's kinds, a synth's instruments, a pad's sources, the sequencers, a sampler's sounds; on an empty track's + the instruments it can be given (ADD DEVICE). CHANGE and the list's name are shown for a moment | list | yes |
 | 8 | Pad Layout, a set for each kind of track. Kit: PITCHES (sixteen semitones upward; Plus and Minus move them an octave, Shift with them is the banks), VELOCITY, LAYERS, 32 PADS, then CHOP. Synth and sampler: ISO KEY, ISO CHROM, 2 OCTAVES, 4 OCTAVES. The pads are laid out as the wheel turns; a press keeps it, Back puts the old one back | list | all but CHOP |
 | 9 | Scale: root, scale and octave on the pads' own page, and where the track's scale is from: GLOBAL, NONE (every semitone) or TRACK (its own). The layouts follow it | page | yes |
 | 10 | Pad Functions: velocity played or fixed, the fixed level, the curve, the sensitivity. The device's own settings, kept as Speech is. Knob 1 is the chosen row's value. The step twice, quickly: fixed and played change places | list | yes |

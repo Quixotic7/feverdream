@@ -41,6 +41,8 @@ int c_chain(int t, int out[NCHAIN])
     out[n++] = DV_MIX;
     return n;
 }
+enum { ADDI_KIT = 200, ADDI_SMP, ADDI_AUDIO };          /* in the list of what an empty track can be given, beside the synths' own numbers */
+static const char *addi_name(int e) { return e == ADDI_KIT ? "KIT" : e == ADDI_SMP ? "SAMPLER" : e == ADDI_AUDIO ? "AUDIO" : dev_engine(e)->name; }
 static const fd_dev ADD_DEV = { "ADD EFFECT", "Add an effect", 0, 0, 0, 0, 0 };
 
 /* A track's sequencer as the wheel finds it at SEQ. STEP's is the engine's own table: the steps' values and the
@@ -985,6 +987,7 @@ void c_ov_item(int i, char *out, int cap)
         break;
     case OV_LAYOUT: snprintf(out, (size_t)cap, "%s", dev_param(dev_of(C.trk, DV_PADS), PD_LAYOUT)->choices[c_lay_at(i)]); break;
     case OV_ENGINE: snprintf(out, (size_t)cap, "%s", dev_engine(C.fx_kind[i % 48])->name); break;
+    case OV_ADDI: snprintf(out, (size_t)cap, "%s", addi_name(C.fx_kind[i % 48])); break;
     case OV_PTOOLS: snprintf(out, (size_t)cap, "%s", PT_NAME[C.ptool[i % 6] % PT_N]); break;
     case OV_PADFN:
         if (i == 0) snprintf(out, (size_t)cap, "%s", C.pf_fixed ? "VEL FIXED" : "VEL PLAYED");
@@ -1060,7 +1063,7 @@ int c_ov_knob(float *v)
 
 const char *c_ov_title(void)
 {
-    static const char *const N[] = { "", "SETTINGS", "TEMPO", "SAMPLE", "TRACK TYPE", "EFFECT", "", "", "SEQUENCER", "CLIP TOOLS", "PAD SOURCE", "", "", "PROJECTS", "PAD LAYOUT", "INSTRUMENT", "TOOLS", "PAD FUNCTIONS", "PROJECT", "NAME" };
+    static const char *const N[] = { "", "SETTINGS", "TEMPO", "SAMPLE", "TRACK TYPE", "EFFECT", "", "", "SEQUENCER", "CLIP TOOLS", "PAD SOURCE", "", "", "PROJECTS", "PAD LAYOUT", "INSTRUMENT", "TOOLS", "PAD FUNCTIONS", "PROJECT", "NAME", "ADD DEVICE" };
     if (C.ov == OV_SHEET)                               /* the device's own name over what can be done with it */
         return c_dev(C.trk)->name;
     if (C.ov == OV_LIB)
@@ -1109,6 +1112,7 @@ int c_ov_cur(int row)
     case OV_SHEET: return C.sheet[row % 6] == SH_SAVEP || C.sheet[row % 6] == SH_SAVEK ? CUR_DO : CUR_OPEN;
     case OV_LAYOUT: return c_lay_at(row) == C.lay_was ? CUR_USE : CUR_DO;
     case OV_ENGINE: return C.fx_kind[row % 48] == t->engine ? CUR_USE : CUR_DO;
+    case OV_ADDI: return CUR_DO;
     case OV_PADFN: return row == 1 ? CUR_VALUE : CUR_CHOICE;
     default: return CUR_DO;
     }
@@ -1370,6 +1374,16 @@ static void ov_open(int ov)
                     C.ov_sel = C.ov_n;
                 C.fx_kind[C.ov_n++] = (uint8_t)e;
             }
+        break;
+    }
+    case OV_ADDI: {                                     /* what an empty track can be given: a Drum Rack, a sampler, each synth, the audio player */
+        int e;
+        C.ov_n = 0;
+        C.fx_kind[C.ov_n++] = ADDI_KIT, C.fx_kind[C.ov_n++] = ADDI_SMP;
+        for (e = 0; e < r_engines() && C.ov_n < 47; e++)
+            if (r_is_engine(e))
+                C.fx_kind[C.ov_n++] = (uint8_t)e;
+        C.fx_kind[C.ov_n++] = ADDI_AUDIO;
         break;
     }
     case OV_PADFN: C.ov_n = 4; break;
@@ -1717,6 +1731,18 @@ static void ov_press(void)
         c_ov_item(C.ov_sel, b, sizeof b);
         C.ov = OV_NONE;
         msg("PADS", b);
+        return;
+    }
+    case OV_ADDI: {                                     /* the track becomes that kind: a step of undo, as its type changed is */
+        const int e = C.fx_kind[C.ov_sel % 48], ty = e == ADDI_KIT ? TY_KIT : e == ADDI_SMP ? TY_SAMPLER : e == ADDI_AUDIO ? TY_AUDIO : TY_SYNTH;
+        char nm[16];
+        snprintf(nm, sizeof nm, "%s", addi_name(e));
+        C.ov = OV_NONE;
+        if (cmd(FC_TRACK_TYPE, C.trk, -1, ty, ty == TY_SYNTH ? e + 1 : 0, 0, 0)) {
+            C.indev[C.trk] = 0, C.nlast[C.trk] = 0;
+            memset(C.page[C.trk], 0, sizeof C.page[C.trk]);
+            msg(nm, "ADDED");
+        }
         return;
     }
     case OV_ENGINE: {
@@ -2268,6 +2294,7 @@ static void shift_step(int i)
         const int dv = C.dev[t], slot = DV_INS_SLOT(dv), ty = T()->type;
         if (slot >= 0 || dv == DV_ADD) C.fx_at = slot, ov_open(OV_FX);
         else if (dv == DV_SEQ && ty != TY_AUDIO) ov_open(OV_SEQ);
+        else if (dv == DV_SOUND && ty == TY_EMPTY) ov_open(OV_ADDI);
         else if (dv == DV_SOUND && ty == TY_SYNTH) ov_open(OV_ENGINE);
         else if (dv == DV_SOUND && ty == TY_KIT) ov_open(OV_SRC);
         else if (dv == DV_SOUND) ov_open(OV_BROWSE);
@@ -3027,6 +3054,21 @@ static void wheel_press(void)
         if (C.mute.down) {                              /* Mute + a press: the device switched off, or on again */
             C.mute.used = 1;
             device_power(dv);
+            return;
+        }
+        if (dv == DV_SOUND && T()->type == TY_EMPTY) {  /* an empty track's place for an instrument: what it can be given */
+            ov_open(OV_ADDI);
+            return;
+        }
+        if (C.del.down && dv == DV_SOUND) {             /* Delete + a press on the instrument: taken out whole, the track left empty. Undo brings it back */
+            char nm[16];
+            C.del.used = 1;
+            snprintf(nm, sizeof nm, "%s", T()->type == TY_KIT ? "KIT" : dev_of(t, DV_SOUND)->name);
+            if (cmd(FC_TRACK_TYPE, t, -1, TY_EMPTY, 0, 0, 0)) {
+                C.nlast[t] = 0;
+                memset(C.page[t], 0, sizeof C.page[t]);
+                msg(nm, "REMOVED");
+            }
             return;
         }
         if (C.del.down) {                               /* Delete + a press: the effect taken out */

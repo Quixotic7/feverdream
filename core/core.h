@@ -142,7 +142,10 @@ extern const char *const FD_NOTE_NAME[12];
 /* ------------------------------------------------------------------ the model (ARCHITECTURE.md 5) */
 /* TY_AUDIO: an audio track (docs/M0-AUDIT.md 20). It has no notes and no sequencer of its own: its clips each hold
  * a stretch of a sound, and its one source device, LOOP, plays the launched clip's in time with the clock. */
-enum { TY_SYNTH, TY_SAMPLER, TY_KIT, TY_AUDIO, TY_N };
+/* TY_EMPTY: a track with no instrument yet (docs/M0-AUDIT.md 93). It has its sequencer, its effects and its mix, so
+ * its notes can play another track or go out as MIDI and other tracks' sound can pass through it; it makes no sound
+ * of its own until a device is added, which is the track becoming one of the other kinds */
+enum { TY_SYNTH, TY_SAMPLER, TY_KIT, TY_AUDIO, TY_EMPTY, TY_N };
 /* LOOP's values (kept where a synth's would be, fd_track.synth). MODE: 0 REPITCH, the stretch is played at whatever
  * speed makes it last the clip's length, so its pitch follows the tempo; 1 SLICE, it is cut on a grid and each piece
  * starts on its beat at its own pitch; 2 FREE, it starts with the clip and runs at its own speed */
@@ -345,6 +348,7 @@ extern const uint8_t FD_TRACK_COL[FD_NT], FD_TRACK_DIM[FD_NT];
 extern const uint8_t FD_TRACK_RGB[FD_NT][3];            /* each track's colour as red, green and blue, for a light given an exact colour */
 
 void m_project_init(fd_project *p);
+void m_project_blank(fd_project *p);                   /* the same, every track empty: what a person's new project is */
 void m_demo(void);                                      /* the demo project, into an empty one (demo.c) */
 void m_track_init(fd_track *t, int idx, int type);
 void m_clip_init(fd_clip *c);
@@ -462,9 +466,10 @@ void u_pads_swap(int t, int a, int b);
 /* .. and of a track as it was before it became another kind (docs/M0-AUDIT.md 89): cmd.c keeps the one track, with the
  * sounds the change replaced, and changes it with the live one (u_type_swap) or lets it go (u_type_drop) */
 void u_track_devices_gone(int t);
-void u_push_type(const char *what, int t);
-void u_type_swap(void);
-void u_type_drop(void);
+void u_push_type(const char *what, int t, int ts);      /* ts: which of the tracks kept aside it is */
+void u_type_swap(int ts);
+void u_type_drop(int ts);
+void u_type_oldest_gone(void);                          /* the earliest such step still in the journal does nothing from now on: its track is let go */
 void u_rename(const char *what, int t, int c);          /* the newest step, if it is of that clip, is called that from now on */
 void u_clear(void);                                     /* the journal is emptied */
 extern int u_was_chain, u_was_track;                    /* what the last u_undo or u_redo put back */

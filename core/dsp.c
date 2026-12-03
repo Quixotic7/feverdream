@@ -1277,7 +1277,7 @@ void d_lay_hear(int t, int pad, int layer, int vel)
 void d_note_on(int t, int pitch, int vel, const fd_clip *c, int step, int slide)
 {
     const fd_track *tr = &P.t[t];
-    if (tr->type == TY_AUDIO)                           /* no notes: its clips are sound already */
+    if (tr->type == TY_AUDIO || tr->type == TY_EMPTY)   /* no notes: its clips are sound already. Or no instrument to play them */
         return;
     if (tr->type == TY_SYNTH) {
         const in_at *q = inst(t);

@@ -31,7 +31,8 @@ export const CALLS = {
   w_speech: ["SPEECH", (mode) => F(-1, -1, mode)],      // what a host with a voice says: 0 nothing, 1 everything, 2 only while its wheel is touched
   w_arrloop: ["ARR_LOOP", (a, n) => F(-1, -1, a, n)],
   w_scenename: ["SCENE_NAME", (c, name) => F(-1, -1, c, 0, 0, 0, { blob: ascii(name, 11) })],
-  w_new: ["PROJECT_NEW", () => F()],
+  w_new: ["PROJECT_NEW", () => F()],                   // the starter tracks
+  w_newempty: ["PROJECT_NEW", () => F(-1, -1, 1)],    // every track empty: a device is added where one is wanted (what FILE > NEW PROJECT makes)
   w_demo: ["PROJECT_DEMO", () => F()],
   w_load: ["PROJECT_LOAD", (bytes) => F(-1, -1, 0, 0, 0, 0, { blob: bytes })],
   w_undo: ["UNDO", (redo) => F(-1, -1, redo)],
@@ -74,7 +75,7 @@ export const CALLS = {
   w_insmove: ["INSERT_MOVE", (t, from, to) => F(t, -1, from, to)],
   w_power: ["DEVICE_POWER", (t, which, on) => F(t, -1, which, on)],
   w_seqtype: ["SEQ_TYPE", (t, type) => F(t, -1, type)],
-  w_tracktype: ["TRACK_TYPE", (t, type) => F(t, -1, type)],
+  w_tracktype: ["TRACK_TYPE", (t, type, eng = 0) => F(t, -1, type, eng)],        // eng, for a synth: one more than its instrument
   w_clean: ["SOUNDS_CLEAN", () => F()],
   w_audioclip: ["AUDIO_CLIP", (t, c, part, slot, v) => F(t, c, part, slot, 0, v)],
   // a preset into track t: a synth's makes it the track's instrument; an effect's goes into the effect at place at, or with at -1 is added

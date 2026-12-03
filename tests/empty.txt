@@ -1,0 +1,68 @@
+# A track with no instrument (docs/M0-AUDIT.md 93): an instrument taken out whole with Delete, the empty place a
+# press fills from a list, undo for both, and a new project, whose tracks are all empty.
+speech 1
+expect type=2
+step 3                  # a note, to see it stay
+expect nn=1
+cc 119 127              # Delete + a press on the instrument: the Drum Rack taken out whole
+tap 3
+cc 119 0
+said KIT REMOVED
+expect type=4
+expect nn=1             # its clips are kept
+wait 1200
+shot e0-empty-place
+pad 1 100               # a pad plays nothing, and nothing breaks
+pad 1 0
+cc 71 5                 # a knob on the empty place: it has no job
+tap 3                   # a press: what the track can be given
+expect ov=20
+said ADD DEVICE
+wait 300
+shot e1-add-device
+cc 14 2                 # KIT, SAMPLER, then the synths: the first of them
+tap 3
+expect ov=0
+expect type=0
+expect eng=0
+said SUB ADDED
+wait 1200
+tap 56                  # undo: empty again
+expect type=4
+wait 1200
+tap 56                  # and again: the Drum Rack it was, with its sounds
+expect type=2
+expect snd=KICK
+expect nn=1
+wait 1200
+cc 49 127               # Shift + Step 4: the track's type lists EMPTY too
+step 4
+cc 49 0
+expect ovn=5
+cc 14 4
+said EMPTY
+tap 3
+expect type=4
+wait 1200
+cc 49 127               # Shift + Step 7 on the empty place: the same list
+step 7
+cc 49 0
+expect ov=20
+cc 14 1
+said SAMPLER
+tap 3
+expect type=1
+said SAMPLER ADDED
+wait 1200
+cc 49 127               # a new project: every track empty
+step 1
+cc 49 0
+cc 14 5
+said NEW
+tap 3
+wait 600
+expect type=4
+tap 42                  # track 2 too
+wait 1300
+expect type=4
+shot e2-new-project

@@ -13,7 +13,7 @@ const char *const FD_SPEED_SAY[FD_NSPEED] = { "one sixteenth", "one eighth", "on
 const char *const FD_FUNC_NAME[FN_N] = { "NONE", "RESTART", "REVERSE", "FORWARD", "FLIP", "RANDOM", "RND FN", "LEAP",
                                          "JUMP", "JUMP PG", "REPEAT" };
 const char *const FD_DIR_NAME[DIR_N] = { "FORWARD", "REVERSE", "PENDULUM", "RANDOM" };
-const char *const FD_TYPE_NAME[TY_N] = { "SYNTH", "SAMPLER", "KIT", "AUDIO" };
+const char *const FD_TYPE_NAME[TY_N] = { "SYNTH", "SAMPLER", "KIT", "AUDIO", "EMPTY" };
 const char *const FD_LAYOUT_NAME[LY_N] = { "ISO KEY", "ISO CHROM", "2 OCTAVES", "4 OCTAVES" };
 const char *const FD_NOTE_NAME[12] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
 const char *const FD_SCALE_NAME[FD_NSCALE] = { "MAJOR", "MINOR", "DORIAN", "MIXOLYD", "LYDIAN", "PHRYGIAN", "LOCRIAN",
@@ -485,6 +485,8 @@ void m_track_init(fd_track *t, int idx, int type)
         memset(t->synth, 0, sizeof t->synth), dev_defaults(dev_loop(), t->synth, SY_NP);
     snprintf(t->name, sizeof t->name, "%s", type == TY_KIT ? "KIT" : type == TY_SAMPLER ? "KEYS" : type == TY_AUDIO ? "AUDIO"
              : SYN_NAME[idx % 4 == 1 ? 0 : idx % 4 == 2 ? 1 : idx % 4 == 3 ? 3 : 2]);
+    if (type == TY_EMPTY)
+        snprintf(t->name, sizeof t->name, "TRACK %d", idx + 1);
     t->preset = (uint8_t)(idx % 4 == 1 ? 0 : idx % 4 == 2 ? 1 : idx % 4 == 3 ? 3 : 2);
     for (i = FD_NPAD; i < FD_NSLOT; i++)                /* the places its pads' further layers go: nobody's yet */
         m_pad_clear(&t->slot[i]);
@@ -493,7 +495,7 @@ void m_track_init(fd_track *t, int idx, int type)
         m_strip_new(t->slot[i].strip);
         lay_new(t->slot[i].lay);
         memcpy(t->slot[i].d, DR_INIT[i % NDRUM], sizeof t->slot[i].d);
-        if (i < 16)                                     /* a kit's first bank has the starter sounds; its second is empty until something is put there */
+        if (i < 16 && type != TY_EMPTY)                 /* a kit's first bank has the starter sounds; its second is empty until something is put there */
             snprintf(t->slot[i].path, sizeof t->slot[i].path, "builtin:%d", type == TY_KIT ? i : 16);
         if (type == TY_SAMPLER)
             t->slot[i].p[SM_MODE] = 1, t->slot[i].p[SM_DEC] = 0.6f * SM_K_DR, t->slot[i].p[SM_REL] = 0.6f * SM_K_DR;
@@ -509,7 +511,6 @@ void m_track_init(fd_track *t, int idx, int type)
 int m_track_type(fd_track *t, int idx, int type)
 {
     int i;
-    (void)idx;
     if (type < 0 || type >= TY_N || t->type == type)
         return 0;
     if (type == TY_KIT || t->type == TY_KIT)
@@ -534,7 +535,11 @@ int m_track_type(fd_track *t, int idx, int type)
         t->slot[i].src = SRC_SAMPLE;
         t->slot[i].p[SM_MODE] = type == TY_SAMPLER, t->slot[i].p[SM_DEC] = type == TY_SAMPLER ? 0.6f * SM_K_DR : SM_DEF[SM_DEC], t->slot[i].p[SM_REL] = type == TY_SAMPLER ? 0.6f * SM_K_DR : SM_DEF[SM_REL];
     }
+    for (i = 0; i < FD_NPAD && type == TY_EMPTY; i++)   /* no instrument: it names no sounds */
+        t->slot[i].path[0] = 0, t->slot[i].id = t->slot[i].sid = 0, t->slot[i].src = SRC_SAMPLE;
     snprintf(t->name, sizeof t->name, "%s", type == TY_SAMPLER ? "KEYS" : FD_TYPE_NAME[type]);
+    if (type == TY_EMPTY)
+        snprintf(t->name, sizeof t->name, "TRACK %d", idx + 1);
     return 1;
 }
 
@@ -550,7 +555,8 @@ void m_ids_fix(fd_project *p)
         if (k->type == TY_AUDIO) k->seq = SQ_AUDIO, k->id_seq = 0;      /* an audio track has no sequencer device */
         else if (k->seq == SQ_AUDIO) k->seq = SQ_STEP;
         if (!k->id_seq && k->type != TY_AUDIO) k->id_seq = new_id(p);
-        if (!k->id_src) k->id_src = new_id(p);
+        if (k->type == TY_EMPTY) k->id_src = 0;         /* no instrument: no device there */
+        else if (!k->id_src) k->id_src = new_id(p);
         for (i = 0; i < FD_NPAD && k->type == TY_KIT; i++) {
             if (!m_pad_listed(k, i))                    /* an empty pad of the second bank is no device, and has no id */
                 continue;
@@ -756,6 +762,17 @@ void m_project_init(fd_project *p)
     m_fx_init(p);
     for (i = 0; i < FD_NT; i++)
         m_track_init(&p->t[i], i, TYPE[i]);
+    p->next_id = 1;
+    m_ids_fix(p);
+}
+
+void m_project_blank(fd_project *p)
+{
+    int i;
+    m_project_init(p);
+    for (i = 0; i < FD_NT; i++)
+        m_track_init(&p->t[i], i, TY_EMPTY);
+    memset(p->id_fx, 0, sizeof p->id_fx);
     p->next_id = 1;
     m_ids_fix(p);
 }
@@ -1089,12 +1106,12 @@ static struct { char what[24]; int8_t t, c, ps, pb; fd_clip snap; fd_chain chain
 __attribute__((weak)) void u_pads_swap(int t, int a, int b) { (void)t, (void)a, (void)b; }
 __attribute__((weak)) void u_pad_swap(int ps) { (void)ps; }
 __attribute__((weak)) void u_pad_drop(int ps) { (void)ps; }
-__attribute__((weak)) void u_type_swap(void) { }
-__attribute__((weak)) void u_type_drop(void) { }
+__attribute__((weak)) void u_type_swap(int ts) { (void)ts; }
+__attribute__((weak)) void u_type_drop(int ts) { (void)ts; }
 static void u_gone(int i)
 {
     if (U[i].c == -2) u_pad_drop(U[i].ps), U[i].c = -3;
-    else if (U[i].c == -5) u_type_drop(), U[i].c = -3;  /* (-5: a track as it was before it became another kind, kept by cmd.c: one at a time) */
+    else if (U[i].c == -5) u_type_drop(U[i].ps), U[i].c = -3;   /* (-5: a track as it was before it became another kind, kept by cmd.c as its ps: a few at a time) */
 }      /* a step leaves the journal: what a pad's step kept is let go */
 static int u_n, u_r;
 static fd_clip u_tmp;
@@ -1172,20 +1189,29 @@ void u_rename(const char *what, int t, int c)
         snprintf(U[u_n - 1].what, sizeof U[u_n - 1].what, "%s", what);
 }
 /* A track is about to become another kind (docs/M0-AUDIT.md 89): the steps that are of its devices (its chain, its
- * pads) do nothing from now on, since the devices are others; its clips' steps stay. And the one track kept from an
- * earlier such change, whoever's, is let go */
+ * pads) do nothing from now on, since the devices are others; its clips' steps stay. An earlier such change stays
+ * too (docs/M0-AUDIT.md 93): a few tracks are kept aside, so an instrument taken out and another added are two steps */
 void u_track_devices_gone(int t)
 {
     int i;
     for (i = 0; i < u_n + u_r && i < NUNDO; i++)
-        if (U[i].c == -5 || (U[i].t == t && U[i].c < 0)) {
+        if (U[i].t == t && U[i].c < 0 && U[i].c != -5) {       /* (an earlier change of its kind stays: undone in order, each finds the track it left) */
             u_gone(i);
             U[i].c = -3;
         }
 }
-void u_push_type(const char *what, int t)
+void u_type_oldest_gone(void)
 {
-    u_room(what, t, -5);
+    int i;
+    for (i = 0; i < u_n + u_r && i < NUNDO; i++)
+        if (U[i].c == -5) {
+            u_gone(i);
+            return;
+        }
+}
+void u_push_type(const char *what, int t, int ts)
+{
+    U[u_room(what, t, -5)].ps = (int8_t)ts;
     u_n++, u_r = 0;
 }
 void u_push_chain(const char *what, int t)
@@ -1205,7 +1231,7 @@ static const char *u_swap(int i)
     else if (U[i].c == -4)
         u_pads_swap(U[i].t, U[i].ps, U[i].pb);
     else if (U[i].c == -5)
-        u_type_swap();
+        u_type_swap(U[i].ps);
     else if (U[i].c < 0) {
         fd_chain now;
         chain_take(&P.t[U[i].t], &now);

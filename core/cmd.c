@@ -377,23 +377,27 @@ void u_pad_swap(int ps)
     PSN[ps] = now;
 }
 /* A track as it was before it became another kind (docs/M0-AUDIT.md 89): the whole of it, and the sounds of the places
- * the change gives other sounds (bit i of mask: place i). One is kept: the latest such change is the one undone */
-static struct { int used, t; uint64_t mask; fd_track trk; fd_samp smp[FD_NSLOT]; } TSN;
-void u_type_drop(void)
+ * the change gives other sounds (bit i of mask: place i). A few are kept (docs/M0-AUDIT.md 93), each a step of undo */
+#define NTSN 4
+static struct { int used, t; uint64_t mask; fd_track trk; fd_samp smp[FD_NSLOT]; } TSNS[NTSN];
+void u_type_drop(int ts)
 {
     int i;
+    if (ts < 0 || ts >= NTSN)
+        return;
+#define TSN TSNS[ts]
     for (i = 0; i < FD_NSLOT && TSN.used; i++)
         if (TSN.mask >> i & 1)
             d_samp_free(&TSN.smp[i]);
     TSN.used = 0, TSN.mask = 0;
 }
-void u_type_swap(void)
+void u_type_swap(int ts)
 {
     static fd_track tmp;
-    const int t = TSN.t;
-    int i;
-    if (!TSN.used)
+    int t, i;
+    if (ts < 0 || ts >= NTSN || !TSN.used)
         return;
+    t = TSN.t;
     q_hush(t);
     tmp = P.t[t], P.t[t] = TSN.trk, TSN.trk = tmp;
     for (i = 0; i < FD_NSLOT; i++)
@@ -405,6 +409,7 @@ void u_type_swap(void)
         }
     q_restart(t);
 }
+#undef TSN
 /* the pad as it is becomes a step of undo, and is left holding nothing */
 static void pad_keep(const char *what, int t, int pad)
 {
@@ -754,7 +759,10 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
     case FC_PROJECT_DEMO: {
         const uint8_t speech = P.speech;                /* how the host speaks is the host's, whatever project is open (docs/M0-AUDIT.md 46) */
         halt();
-        m_project_init(&P);
+        if (k->op == FC_PROJECT_NEW && k->a == 1)       /* a person's new project: every track empty, a device added where one is wanted */
+            m_project_blank(&P);
+        else
+            m_project_init(&P);
         if (k->op == FC_PROJECT_DEMO)
             m_demo();
         P.speech = speech;
@@ -1583,18 +1591,34 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         r->result = at;
         break;
     }
-    case FC_TRACK_TYPE:
+    case FC_TRACK_TYPE: {
+        int ts;
         if (k->a < 0 || k->a >= TY_N)
             return refuse(r, "No such kind of track");
+        if (k->a == TY_SYNTH && k->b > 0 && (!r_is_engine(k->b - 1) || !room(cls(r_type_engine(k->b - 1)))))
+            return refuse(r, r_is_engine(k->b - 1) ? NO_ROOM : "No such instrument");
         if (k->a != P.t[t].type) {
             q_hush(t);
             u_track_devices_gone(t);                    /* the journal's steps of the devices it had do nothing now; its clips' stay */
+            for (ts = 0; ts < NTSN && TSNS[ts].used; ts++)
+                ;
+            if (ts == NTSN) {                           /* as many kept as there is room for: the earliest is let go */
+                u_type_oldest_gone();
+                for (ts = 0; ts < NTSN - 1 && TSNS[ts].used; ts++)
+                    ;
+                u_type_drop(ts);
+            }
+#define TSN TSNS[ts]
             TSN.used = 1, TSN.t = t, TSN.trk = P.t[t], TSN.mask = 0;
-            for (i = k->a == TY_KIT || k->a == TY_SAMPLER ? 0 : FD_NPAD; i < FD_NSLOT; i++) {      /* the sounds about to be replaced are kept aside with it */
+            for (i = k->a == TY_KIT || k->a == TY_SAMPLER || k->a == TY_EMPTY ? 0 : FD_NPAD; i < FD_NSLOT; i++) {      /* the sounds about to be replaced are kept aside with it */
                 d_sample_out(t, i, &TSN.smp[i]);
                 TSN.mask |= (uint64_t)1 << i;
             }
             m_track_type(&P.t[t], t, k->a);
+            if (k->a == TY_SYNTH && k->b > 0)           /* a synth, and which: the instrument added to an empty track */
+                m_engine_set(&P.t[t], k->b - 1, 0);
+            for (i = 0; i < FD_NPAD && k->a == TY_EMPTY; i++)   /* no instrument: its sounds are let go */
+                d_sample_none(t, i);
             for (i = 0; i < FD_NPAD && (k->a == TY_KIT || k->a == TY_SAMPLER); i++) {
                 if (i < 16) d_sample_builtin(t, i, k->a == TY_KIT ? i : 16);
                 else d_sample_none(t, i);
@@ -1606,12 +1630,14 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
             for (i = 0; i < FD_NT && k->a == TY_AUDIO; i++)
                 if (P.t[i].ev_to == t + 1)
                     P.t[i].ev_to = 0, touch_track(i);
-            u_push_type("TRACK TYPE", t);               /* a step of undo: the track as it was, with its devices and its sounds */
+            u_push_type(P.t[t].type == TY_EMPTY ? "REMOVE DEVICE" : TSN.trk.type == TY_EMPTY ? "ADD DEVICE" : "TRACK TYPE", t, ts);    /* a step of undo: the track as it was, with its devices and its sounds */
+#undef TSN
             memset(g_markh[t], 0, sizeof g_markh[t]);
             q_restart(t);
         }
         touch_track(t);
         break;
+    }
     case FC_PAD_BUILTIN: {
         const char *why = "";
         const int slot = P.t[t].type == TY_SAMPLER ? 0 : P.t[t].type == TY_KIT ? kit_place(t, k->a, &why) : k->a & 15;     /* a sampler holds one sound; a kit: a pad, a layer's place, or one more layer */

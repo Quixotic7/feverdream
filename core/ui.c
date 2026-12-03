@@ -426,7 +426,7 @@ static icon_fn chain_icon(int t, int dv)
     switch (dv) {
     case DV_PADS: return ic_pads;
     case DV_SEQ: return c_tumbling(t) ? ic_tumble : P.t[t].seq == SQ_LANES && P.t[t].type == TY_KIT ? ic_lanes : ic_seq;
-    case DV_SOUND: return P.t[t].type == TY_SYNTH ? ic_synth : P.t[t].type == TY_KIT ? ic_kit : ic_sampler;
+    case DV_SOUND: return P.t[t].type == TY_EMPTY ? ic_add : P.t[t].type == TY_SYNTH ? ic_synth : P.t[t].type == TY_KIT ? ic_kit : ic_sampler;
     case DV_ADD: return ic_add;
     default: return ic_mix;
     }
@@ -541,7 +541,7 @@ static void page_flash(gfx *s)
 /* a track chosen: its number in a box the height of the screen, its type, its preset sliding in its slot */
 static void track_pop(gfx *s, int t)
 {
-    static const char *const TY[TY_N] = { "SYNTH", "SAMPLR", "KIT" };
+    static const char *const TY[TY_N] = { "SYNTH", "SAMPLR", "KIT", "AUDIO", "EMPTY" };
     static gfx slot;
     const char *pre = P.t[t].name;
     const int pw = g_textw(pre, 2), over = pw - 82;
@@ -1687,7 +1687,7 @@ static void draw_note(gfx *s)
         page_name(s, layout_name(t), IN_Y);
         corner(s);
         return;
-    } else if (!C.indev[t] && C.dev[t] == DV_ADD) {     /* the +: nothing here yet to turn. A press lists the effects */
+    } else if (!C.indev[t] && (C.dev[t] == DV_ADD || (C.dev[t] == DV_SOUND && P.t[t].type == TY_EMPTY))) {     /* the +: nothing here yet to turn. A press lists the effects */
         big(s, ic_add, 46, 8);
     } else if (C.dev[t] == DV_SEQ && c_tumbling(t)) {   /* TUMBLE under the wheel: the polygon has the screen; inside it, with its page's name */
         if (C.indev[t]) {

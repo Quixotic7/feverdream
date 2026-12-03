@@ -1052,5 +1052,33 @@ const KICK = [0, 8], SNARE = [4, 12], HAT = [2, 6, 10, 14];
   x.w_sedit(0, 25, 0);
   ok("a starter sound can be made louder, becoming the project's own; a pad that holds nothing has no sound to change", builtin && /^page:.*NORM$/.test(pb) && !x.last.ok, pb + "; " + x.last.err);
 }
+{ // tracks with no instrument (docs/M0-AUDIT.md 93): a new project of them, a device added, taken out, kept in the file
+  const x = engine(), T = () => fromSnapshot(x.text()).tracks, src = (t) => T()[t].devices.filter((d) => d.role === "src").length;
+  x.w_newempty();
+  const types = T().map((k) => k.type).join(""), none = T().every((k, t) => src(t) === 0 && k.devices.some((d) => d.role === "seq") && k.devices.some((d) => d.role === "mix"));
+  x.w_toggle(0, 0, 0, 60); x.w_launch(0, 0); x.w_play(1);
+  const quiet = x.play(BAR).peak;
+  x.w_play(0);
+  x.w_tracktype(0, 0, 2);                               // a synth, and which: the second of them
+  const sd = () => T()[0].devices.find((d) => d.role === "src").type, e = sd(), t0 = T()[0].type, y = engine();
+  y.w_newempty(); y.w_tracktype(0, 0);
+  const e0 = fromSnapshot(y.text()).tracks[0].devices.find((d) => d.role === "src").type;
+  x.w_play(1); x.w_launch(0, 0);
+  const loud = x.play(BAR * 2).peak;
+  x.w_play(0);
+  x.w_tracktype(1, 2);                                  // a Drum Rack on the next
+  const text = x.text();
+  x.w_tracktype(0, 4);                                  // the synth taken out whole: its clip stays
+  const gone = T()[0].type, nn = T()[0].clips[0].notes.length;
+  x.w_undo(0);
+  const back = T()[0].type + "/" + (sd() === e);
+  x.w_undo(0); x.w_undo(0);                             // the rack's adding, then the synth's
+  const first = T()[0].type + "" + T()[1].type;
+  x.load(new TextEncoder().encode(text));
+  const read = T().map((k) => k.type).join("");
+  ok("a new project's tracks are empty and silent; a device is added, taken out and brought back by undo, and an empty track is kept in the file",
+    types === "44444444" && none && quiet === 0 && t0 === 0 && e !== e0 && loud > 0.01 && gone === 4 && nn === 1 && back === "0/true" && first === "44" && read === "02444444",
+    [types, none, quiet, t0 + "/" + e + " not " + e0, loud.toFixed(3), gone, nn, back, first, read].join(" | "));
+}
 console.log(failed ? failed + " FAILED" : "all passed");
 process.exit(failed ? 1 : 0);

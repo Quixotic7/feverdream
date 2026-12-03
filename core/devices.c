@@ -567,6 +567,7 @@ const fd_devtype *r_type_seq(int kind)
 const fd_dev *dev_tumble(void) { return &TUM_DEV; }
 /* (an instrument from outside is in the same rows as an effect from outside: only some rows are instruments) */
 #define EXT_ENGINE(e) ((e) >= EN_N && (e) < EN_N + g_next && EXTIN[(e) - EN_N])
+static const fd_dev NOSRC_DEV = { "ADD DEVICE", "No instrument yet", 0, 0, 0, 0, 0 };  /* an empty track's place for one (docs/M0-AUDIT.md 93) */
 const fd_dev *dev_loop(void) { return &LOOP_DEV; }
 int r_is_engine(int e) { return (e >= 0 && e < EN_N) || EXT_ENGINE(e); }
 const fd_devtype *r_type_engine(int engine) { return EXT_ENGINE(engine) ? &EXT[engine - EN_N] : r_type(engine == EN_FM ? DT_FM : engine == EN_PLUCK ? DT_PLUCK : DT_SUB); }
@@ -597,6 +598,8 @@ const fd_dev *dev_of(int track, int dv)
             return P.t[track].slot[m_cur_slot(&P.t[track])].src == SRC_DRUM ? &DR_DEV : &KIT_DEV;
         if (ty == TY_AUDIO)
             return &LOOP_DEV;
+        if (ty == TY_EMPTY)
+            return &NOSRC_DEV;
         return &SMP_DEV;
     case DV_MIX: return &MIX_DEV;
     case DV_INS1: case DV_INS2: case DV_INS3: case DV_INS4: return dev_insert(P.t[track].ins[DV_INS_SLOT(dv)]);

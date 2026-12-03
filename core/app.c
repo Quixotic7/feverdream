@@ -94,7 +94,7 @@ static int load_slot(int t, int s)                      /* 0: its file could not
     app_lock();
     memcpy(path, P.t[t].slot[s].path, sizeof path);
     app_unlock();
-    if (!path[0] && P.t[t].type == TY_KIT) {            /* a kit's pad that holds nothing: no sound, and nothing missing */
+    if (!path[0] && (P.t[t].type == TY_KIT || P.t[t].type == TY_EMPTY)) {            /* a kit's pad that holds nothing: no sound, and nothing missing */
         d_sample_none(t, s);
         return 1;
     }
@@ -421,7 +421,7 @@ static void proj_step(void)
         fd_prep p;
         fd_reply r;
         memset(&k, 0, sizeof k), memset(&r, 0, sizeof r), memset(&p, 0, sizeof p);
-        k.op = (uint16_t)(what == PROJ_NEW ? FC_PROJECT_NEW : FC_PROJECT_LOAD), k.t = k.c = k.dv = k.pad = -1;
+        k.op = (uint16_t)(what == PROJ_NEW ? FC_PROJECT_NEW : FC_PROJECT_LOAD), k.t = k.c = k.dv = k.pad = -1, k.a = what == PROJ_NEW;
         if (what == PROJ_OPEN && !(text = st_project_text(name, &n)))
             snprintf(why, sizeof why, "That project's file could not be read");
         else {
