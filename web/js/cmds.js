@@ -77,6 +77,9 @@ export const CALLS = {
   w_seqtype: ["SEQ_TYPE", (t, type) => F(t, -1, type)],
   w_tracktype: ["TRACK_TYPE", (t, type, eng = 0) => F(t, -1, type, eng)],        // eng, for a synth: one more than its instrument
   w_clean: ["SOUNDS_CLEAN", () => F()],
+  // the last bars (1, 2, 4 or 8) of what the engine played, onto a place of track t; and the project's colour, 0 (none) to 15
+  w_grab: ["GRAB", (t, slot, bars) => F(t, -1, slot, bars)],
+  w_projcol: ["PROJECT_COLOUR", (col) => F(-1, -1, col)],
   w_audioclip: ["AUDIO_CLIP", (t, c, part, slot, v) => F(t, c, part, slot, 0, v)],
   // a preset into track t: a synth's makes it the track's instrument; an effect's goes into the effect at place at, or with at -1 is added
   w_presetload: ["PRESET_LOAD", (t, at, text) => F(t, -1, at, 0, 0, 0, { blob: new TextEncoder().encode(text) })],

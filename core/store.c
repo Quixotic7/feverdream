@@ -178,6 +178,8 @@ static void write_head(FILE *f, const fd_project *p)
     int i;
     fprintf(f, "\"feverdream\":3,\"name\":");
     wstr(f, p->name);
+    if (p->col)
+        fprintf(f, ",\"col\":%d", p->col & 15);
     fprintf(f, ",\"bpm\":%.2f,\"master\":%.4f,\"root\":%d,\"scale\":%d,\"metro\":%d,\"speech\":%d,\"trk\":%d,\"loopa\":%d,\"loopn\":%d,\"nextid\":%u,\n\"devices\":[", (double)p->bpm,
             (double)p->master, p->root, p->scale, p->metro, p->speech, p->trk, p->loop_a, p->loop_n, (unsigned)p->next_id);
     for (i = 0; i < n; i++) {
@@ -852,6 +854,7 @@ static int parse(fd_project *p, char *text, long sz)
     p->root = (uint8_t)jnum(root, "root", 0) % 12, p->scale = (uint8_t)jnum(root, "scale", 1) % FD_NSCALE;
     p->metro = (uint8_t)jnum(root, "metro", 0), p->speech = (uint8_t)jnum(root, "speech", 0) % 3;
     p->trk = (uint8_t)jnum(root, "trk", 0) % FD_NT;
+    p->col = (uint8_t)jnum(root, "col", 0) & 15;
     p->loop_a = (uint16_t)jnum(root, "loopa", 0), p->loop_n = (uint16_t)jnum(root, "loopn", 0);
     for (x = jget(root, "scenes") ? jget(root, "scenes")->child : 0, i = 0; x && i < FD_NC; x = x->next, i++)
         if (x->type == 's') {
@@ -1456,7 +1459,13 @@ int st_setting_pads(void)
     const int v = setting_num("pads");
     return v < 0 || v > 4095 ? -1 : v;
 }
-int st_settings_keep(int mode, int pads)
+/* the host's further settings (docs/M0-AUDIT.md 99), as the controls pack them (c_more_pack); -1: not kept yet */
+int st_setting_more(void)
+{
+    const int v = setting_num("more");
+    return v < 0 || v > 65535 ? -1 : v;
+}
+int st_settings_keep(int mode, int pads, int more)
 {
     char p[340], tmp[360];
     FILE *f;
@@ -1467,7 +1476,7 @@ int st_settings_keep(int mode, int pads)
     snprintf(tmp, sizeof tmp, "%s.tmp", p);
     if (!(f = fopen(tmp, "w")))
         return 0;
-    ok = fprintf(f, "{\"feverdream-settings\":1,\"speech\":%d,\"pads\":%d}\n", mode < 0 ? 0 : mode > 2 ? 2 : mode, pads & 4095) > 0 && fflush(f) == 0 && fsync(fileno(f)) == 0;
+    ok = fprintf(f, "{\"feverdream-settings\":1,\"speech\":%d,\"pads\":%d,\"more\":%d}\n", mode < 0 ? 0 : mode > 2 ? 2 : mode, pads & 4095, more & 65535) > 0 && fflush(f) == 0 && fsync(fileno(f)) == 0;
     if (fclose(f) != 0 || !ok || rename(tmp, p) != 0) {
         unlink(tmp);
         return 0;
@@ -1479,6 +1488,24 @@ int st_settings_keep(int mode, int pads)
  * A folder each under <data>/projects, holding project.json and sounds/. These read and write folders only; whoever
  * calls them sees that nothing is being saved meanwhile (core/app.c). */
 /* the folders that hold a project, and the open one whether it has been saved yet or not, in order */
+/* a project's colour (docs/M0-AUDIT.md 99), read from the head of its file: 0 when it has none or cannot be read */
+int st_project_colour(const char *name)
+{
+    char p[600], head[700];
+    const char *q;
+    FILE *f;
+    size_t n;
+    if (!g_dir[0] || !name || !st_project_named(name))
+        return 0;
+    if (!strcmp(name, g_open))
+        return P.col & 15;
+    snprintf(p, sizeof p, "%s/projects/%.40s/project.json", g_dir, name);
+    if (!(f = fopen(p, "r")))
+        return 0;
+    n = fread(head, 1, sizeof head - 1, f), head[n] = 0;
+    fclose(f);
+    return (q = strstr(head, "\"col\":")) ? atoi(q + 6) & 15 : 0;
+}
 int st_project_list(char names[][160], int max)
 {
     char dir[340], p[600];

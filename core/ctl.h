@@ -8,7 +8,7 @@
 typedef struct { uint8_t down, held, used; uint32_t t; } btn;
 
 enum { MODE_NOTE, MODE_SESSION };
-enum { OV_NONE, OV_SETUP, OV_TEMPO, OV_BROWSE, OV_TYPE, OV_FX, OV_FXOPT, OV_RET, OV_SEQ, OV_TOOLS, OV_SRC, OV_SHEET, OV_LIB, OV_PROJ, OV_LAYOUT, OV_ENGINE, OV_PTOOLS, OV_PADFN, OV_PMENU, OV_NAME, OV_ADDI };
+enum { OV_NONE, OV_SETUP, OV_TEMPO, OV_BROWSE, OV_TYPE, OV_FX, OV_FXOPT, OV_RET, OV_SEQ, OV_TOOLS, OV_SRC, OV_SHEET, OV_LIB, OV_PROJ, OV_LAYOUT, OV_ENGINE, OV_PTOOLS, OV_PADFN, OV_PMENU, OV_NAME, OV_ADDI, OV_TRACK, OV_TRKTO, OV_MACRO };
 /* what a click on a list's row does, which the cursor at its left shows (docs/M0-AUDIT.md 89) */
 enum { CUR_BACK, CUR_OPEN, CUR_NEW, CUR_USE, CUR_DO, CUR_CHOICE, CUR_VALUE, CUR_SOUND };
 /* what the controls ask of app.c about the person's own presets and kits, which are files (docs/M0-AUDIT.md 44) */
@@ -23,6 +23,7 @@ enum { LN_LEN = SQ_NP, LN_SPEED, LN_DIR, LN_NP };
 /* on the belt, beside the DV_* that are devices: the + after a track's effects, where one more can go */
 #define DV_ADD DV_ALL
 #define DV_ROUTE (DV_ALL + 2)           /* a knob's target only: one of the track's routes (docs/M0-AUDIT.md 47) */
+#define DV_MACRO (DV_ALL + 3)           /* a knob's target only: one of a kit's macros (docs/M0-AUDIT.md 99) */
 #define DV_STRIP (DV_ALL + 1)           /* a knob's target only: the chosen kit pad's routing (its sends, its way in, its choke group) */
 #define NCHAIN (FD_NINS + 4)            /* the most boxes a track's belt has: SEQ, the sound, its effects, the +, MIX */
 enum { POP_NONE, POP_ENC, POP_TEXT, POP_LOOP, POP_LAYER, POP_CLIP };    /* POP_CLIP: the track's clips, for a moment after one is chosen in Note Mode (docs/M0-AUDIT.md 98) */
@@ -67,6 +68,7 @@ typedef struct {
     char pop_label[16], pop_num[16], pop_unit[8];
     float pop_v;
     char toast[2][20];
+    char page_addr[40];         /* where the page is served, as the host said it; empty: this host serves none */
     uint32_t toast_until, belt_until, sbelt_until, pname_until;
     uint32_t pflash_until, tpop_until;                  /* the page flash under a touched knob; the track popup */
     int tpop_trk;
@@ -103,7 +105,17 @@ typedef struct {
     int leave, edit_open;
     int load_all;                       /* asked of app.c, which may touch files: a track's sounds read again; one more than the track */
     /* keeping (docs/DESIGN.md 6.8, docs/M0-AUDIT.md 44) */
-    uint8_t sheet[6];                   /* what a device's sheet lists, SH_* */
+    /* What the Move's controls were missing (docs/M0-AUDIT.md 99) */
+    int grab, grab_ask, grab_t, grab_bars, grab_place;  /* Grab is armed; asked of app.c: one more than the place; its track; how many bars */
+    int set_grab, set_count, set_clock, set_recq, set_metro;  /* the host's own settings: how many bars Grab takes (0 to 3: 1, 2, 4, 8); notes recorded put on their steps; the metronome's level, 0 to 2 */
+    int tcb;                            /* a track copied with Copy and its button: one more than it; 0 none */
+    uint8_t trow[8];                    /* the track's list: what each row is, TR_* */
+    int mapv, map_src[3];               /* the knobs set how far the page's values follow a source: 1 a random one, 2 the hand, 3 a macro; and the source chosen of each */
+    int macv, mac_bank;                 /* the knobs are a kit's macros; which eight of them */
+    int kit_prev, kit_row, lib_prev;    /* the kits' list: the kit under the wheel is on the pads, to be played before it is kept (its row); the load asked for is such a one */
+    uint32_t lib_land;                  /* .. and when the wheel has rested long enough for it */
+    int ov_col;                         /* the colour of the project under the wheel in the projects' list */
+    uint8_t sheet[10];                   /* what a device's sheet lists, SH_* */
     int lib_kit, lib_place;             /* the list shown: kits, or presets; and the place a preset goes to: under 0 the instrument, else the effect there */
     int lib_mine;                       /* .. of the kits listed, how many are the person's own: the rows after them are the Move's (docs/M0-AUDIT.md 64) */
     char lib_rel[160];                  /* .. and, asked to load one of the Move's: its folder and file among them; "" for one of the person's */
@@ -172,6 +184,7 @@ float c_target_get(const fd_target *g);
 const char *c_idle(const fd_target *g, const char **why);
 int c_scene_playing(int scene);
 void c_ov_item(int i, char *out, int cap);
+void fd_page_addr(const char *s);                       /* the host says where its page is served: "name.local:port" */
 const char *c_ov_title(void);
 int c_shift_live(int i);
 int c_shift_open(int i);                        /* 1: that step's shortcut is what is open now: its icon stays lit */
@@ -186,6 +199,13 @@ int c_laning(int t);                            /* 1: a kit under the LANES sequ
 int c_step_semis(int t, const fd_clip *c, int s, int pad);    /* a kit: how far off its pitch that pad plays on that step */
 int c_ov_cur(int row);                          /* a list's row: CUR_*, what a click on it does */
 int c_lay_at(int row);
+int c_more_pack(void);                          /* the host's further settings as one number for the settings file */
+void c_more_set(int packed);                    /* .. and taken from it; under 0: as a new host has them */
+void c_grab_done(int ok, int bars, const char *err);    /* app.c: the Grab asked for was done, with so many bars, or refused in those words */
+int c_map_amount(int enc, float *amt);          /* the mapping view: 1 when that knob's value can follow the source chosen; *amt how far it does, -1 to 1 */
+void c_map_title(char *out, int cap);           /* .. and the source chosen, for the title */
+extern const uint8_t FD_PROJ_RGB[16][3];        /* a project's colours, for a light */
+extern const char *const FD_PROJ_COL[16];
 int c_padfn_pack(void);                         /* how the pads answer the hand, as one number for the settings file */
 void c_padfn_set(int packed);                          /* the pad layouts' list: the layout a row is */
 

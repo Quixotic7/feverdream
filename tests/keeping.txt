@@ -1,12 +1,12 @@
 # Keeping, on the Move (docs/DESIGN.md 6.8, docs/M0-AUDIT.md 44): a synth's preset saved, changed, loaded again and
-# undone; an effect's; a kit saved and loaded, asked twice; one forgotten, asked twice.
+# undone; an effect's; a kit saved, loaded and undone (docs/M0-AUDIT.md 99); one forgotten, asked twice.
 speech 1
 tap 42                  # track 2, a synth
 cc 49 127               # Shift + a press on its sound: its sheet
 tap 3
 cc 49 0
 expect ov=11
-expect ovn=2
+expect ovn=4
 said LOAD
 shot a0-sheet
 tap 3                   # LOAD: there are none yet, and it says how one is made
@@ -56,7 +56,7 @@ cc 49 127               # Shift + a press on the effect: its options, and its pr
 tap 3
 cc 49 0
 expect ov=6
-expect ovn=5
+expect ovn=7
 cc 14 4                 # SAVE AS, the last
 said SAVE AS
 tap 3
@@ -88,7 +88,7 @@ cc 49 127               # Shift + a press on a kit's sound: what the pad holds, 
 tap 3
 cc 49 0
 expect ov=11
-expect ovn=3
+expect ovn=7
 said PAD SOUND
 shot a2-kit-sheet
 cc 14 2                 # SAVE KIT
@@ -107,14 +107,18 @@ cc 14 1                 # LOAD KIT
 tap 3
 expect ov=12
 said KIT 1
-tap 3                   # a press: it cannot be undone, so the first only says so
-said cannot be undone
-expect ov=12
-expect strip=0/0/0/0
-shot a3-sure
-tap 3                   # again: loaded, and the pad's routing is the kit's
+tap 3                   # a press: loaded, and the pad's routing is the kit's
 said KIT LOADED KIT 1
 expect ov=0
+expect strip=2/0/0/0
+wait 1300
+tap 56                  # it is a step of undo: the track as it was
+said UNDO LOAD KIT
+expect strip=0/0/0/0
+cc 49 127               # .. and of redo
+tap 56
+cc 49 0
+said REDO LOAD KIT
 expect strip=2/0/0/0
 wait 1300
 cc 49 127
@@ -144,9 +148,7 @@ tap 3
 cc 119 0
 said one of the Move's own kits
 expect ov=12
-tap 3                   # a press: asked first, as any kit
-said cannot be undone. Press again to load DESK 808
-tap 3                   # again: read from the Move's file, and loaded
+tap 3                   # a press: read from the Move's file, and loaded
 said KIT LOADED DESK 808
 expect ov=0
 wait 300

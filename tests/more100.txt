@@ -1,0 +1,81 @@
+# What section 99 left rough (docs/M0-AUDIT.md 100): the macros' screen, their names and how many there are.
+speech 1
+expect type=2
+cc 14 1                 # the kit: Shift + a press, MACROS
+cc 14 127
+cc 49 127
+tap 3
+cc 49 0
+cc 14 3
+tap 3
+said Kit macros 1 to 8 of 8
+cc 72 20                # knob 2: macro 2 moves
+said Macro 2
+wait 1300
+shot m0-macros
+tap 3                   # a press: the macros' list
+said Name: macro 2
+wait 300
+shot m1-list
+tap 3                   # the name of the macro turned last
+said Name of macro 2: MACRO 2
+pad 25 100
+pad 25 0
+tap 52
+said MACRO 2 MACRO 2A
+wait 1300
+tap 3
+cc 14 1
+said Count: 8 macros
+tap 3                   # a press: two more
+said Count: 10 macros
+cc 71 6                 # knob 1: two more again
+said Count: 12 macros
+cc 71 122
+cc 71 122
+said Count: 8 macros
+wait 300
+shot m2-count
+tap 51
+cc 14 1                 # the wheel: there are no more than eight now
+wait 300
+shot m3-back
+tap 51
+wait 1200
+cc 49 127               # the settings: a count-in, the clock out, and where the page is
+step 2
+cc 49 0
+cc 14 4
+said Count in: off
+tap 3
+said Count in: 1 bar
+cc 14 1
+said Clock out: off
+cc 71 6
+said Clock out: on
+wait 300
+shot m4-settings
+cc 14 1
+said Page: this one serves no page
+tap 3
+expect toast=NO PAGE/HERE
+tap 51
+wait 1200
+tap 86                  # Record, then Play: counted in for a bar, and then it plays
+tap 85
+said Count in, 1 bar
+expect play=0
+wait 700
+shot m5-count
+wait 1500
+expect play=1
+tap 85
+expect play=0
+tap 85                  # Play while it counts: nothing starts
+wait 300
+tap 85
+said Stopped
+wait 2200
+expect play=0
+tap 86
+state

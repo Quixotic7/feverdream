@@ -9,7 +9,7 @@ cc 49 127               # Shift + Step 1: the project. Its name first, then SAVE
 step 1
 cc 49 0
 expect ov=18
-expect ovn=7
+expect ovn=9
 expect cur=3
 said Project DEFAULT
 wait 300

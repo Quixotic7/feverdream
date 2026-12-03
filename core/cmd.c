@@ -422,6 +422,29 @@ void u_type_swap(int ts)
     q_restart(t);
 }
 #undef TSN
+/* The track as it is, kept aside for a step of undo (u_push_type with what this returns), with the sounds of the places
+ * in mask, which are taken out of it: the caller gives those places other sounds or none */
+static int track_keep(int t, uint64_t mask)
+{
+    int ts, i;
+    q_hush(t);
+    u_track_devices_gone(t);
+    for (ts = 0; ts < NTSN && TSNS[ts].used; ts++)
+        ;
+    if (ts == NTSN) {
+        u_type_oldest_gone();
+        for (ts = 0; ts < NTSN - 1 && TSNS[ts].used; ts++)
+            ;
+        u_type_drop(ts);
+    }
+    TSNS[ts].used = 1, TSNS[ts].t = t, TSNS[ts].trk = P.t[t], TSNS[ts].mask = 0;
+    for (i = 0; i < FD_NSLOT; i++)
+        if (mask >> i & 1) {
+            d_sample_out(t, i, &TSNS[ts].smp[i]);
+            TSNS[ts].mask |= (uint64_t)1 << i;
+        }
+    return ts;
+}
 /* the pad as it is becomes a step of undo, and is left holding nothing */
 static void pad_keep(const char *what, int t, int pad)
 {
@@ -578,6 +601,22 @@ void fd_cmd_prepare(const fd_cmd *k, const void *blob, int nblob, fd_prep *p)
             for (i = 1; i < m_lay_n(&P.t[k->t], k->a) && i < FD_NLAY; i++)     /* .. and of each of its further layers' */
                 p->lpcm[i - 1] = d_sample_dup(k->t, m_lay_slot(&P.t[k->t], k->a, i), &p->lframes[i - 1]), p->nlp = i;
         }
+    } else if (k->op == FC_TRACK_COPY) {
+        if (k->t >= 0 && k->t < FD_NT && k->a >= 0 && k->a < FD_NT && k->a != k->t) {
+            int i;
+            for (i = 0; i < FD_NSLOT && i < 48; i++)
+                p->tpcm[i] = d_sample_dup(k->a, i, &p->tframes[i]);
+        }
+    } else if (k->op == FC_GRAB) {                      /* the bars copied out of the ring, and stored with the project where the host has files */
+        static int count;
+        p->bars = rc_grab(k->b, &p->pcm, &p->frames);
+        if (p->bars) {
+            p->ch = 2;
+            count = count % 99 + 1;
+            snprintf(p->name, sizeof p->name, "GRAB %d", count);
+            if (!fd_host_keep2(p->name, p->pcm, p->pcm + p->frames + 4, p->frames, p->ref, sizeof p->ref))
+                p->ref[0] = 0;
+        }
     } else if (k->op == FC_SOUNDS_CLEAN)
         p->names = malloc((size_t)FD_NT * FD_NSLOT * 64);
     else if (k->op == FC_PRESET_LOAD) {                 /* its text read here: the change itself reads nothing */
@@ -603,6 +642,8 @@ void fd_cmd_finish(fd_prep *p)
         int i;
         for (i = 0; i < 7; i++)
             free(p->lpcm[i]), p->lpcm[i] = 0;
+        for (i = 0; i < 48; i++)
+            free(p->tpcm[i]), p->tpcm[i] = 0;
         p->nlp = 0;
     }
     d_trash_empty();                                    /* and the sounds it replaced */
@@ -630,7 +671,7 @@ int fd_cmd_apply2(const fd_cmd *k, const void *blob, int nblob, fd_prep *prep, f
         r = &none;
     memset(r, 0, sizeof *r);
     r->seq = k->seq, r->rev = g_rev;
-    if (fd_cmd_tap)
+    if (fd_cmd_tap && !(k->op == FC_CAPTURE && k->a == 0 && nblob < 8))      /* a capture is told with its notes, below */
         fd_cmd_tap(k, blob, nblob);
     if (di < 0)
         return refuse(r, "No such command");
@@ -753,6 +794,167 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         P.metro = (uint8_t)(k->a != 0);
         touch_project();
         break;
+    case FC_PROJECT_COLOUR:
+        P.col = (uint8_t)(k->a & 15);
+        touch_project();
+        break;
+    case FC_HOST_SET:
+        if (k->a == 0) q_rec_quant(k->b);
+        else if (k->a == 1) d_click_level(k->b);
+        else if (k->a == 2) q_count_in(k->b);
+        else if (k->a == 3) q_clock_out(k->b);
+        else return refuse(r, "No such setting");
+        break;
+    case FC_CAPTURE: {
+        static uint8_t taken[128 * 8];                  /* the audio thread's alone */
+        const uint8_t *recs = blob;
+        int n = nblob / 8;
+        if (k->a == 1) {
+            q_capture_clear();
+            break;
+        }
+        if (P.t[t].type == TY_AUDIO || P.t[t].type == TY_EMPTY || P.t[t].seq == SQ_TUMBLE)
+            return refuse(r, "This track keeps no notes to capture");
+        /* with no notes of its own, the command takes the ones played and not recorded, which the engine keeps beside
+         * the project; whoever listens is then told the command with its notes, which leans on nothing but the project */
+        if (!blob || n < 1) {
+            if (!q_capture_n(t))
+                return refuse(r, "Nothing was played to capture");
+            n = q_capture_take(t, c, taken, 128), recs = taken;
+            if (fd_cmd_tap)
+                fd_cmd_tap(k, recs, n * 8);
+        }
+        if (n > 128)
+            n = 128;
+        mark(t, c);
+        touch_clip(t, c);
+        r->result = q_capture_write(t, c, recs, n);
+        break;
+    }
+    case FC_TRACK_CLEAR: {
+        int ts;
+        if (k->a == 1) {                                /* its clips alone */
+            ts = track_keep(t, 0);
+            for (i = 0; i < FD_NC; i++)
+                m_clip_init(&P.t[t].clip[i]), touch_clip(t, i);
+            P.t[t].clip[0].used = 1, P.t[t].clip_sel = 0, P.t[t].na = 0;
+            u_push_type("CLEAR CLIPS", t, ts);
+        } else {
+            ts = track_keep(t, ~(uint64_t)0 >> (64 - FD_NSLOT));
+            m_track_init(&P.t[t], t, TY_EMPTY);
+            for (i = 0; i < FD_NSLOT; i++)
+                d_sample_none(t, i);
+            for (i = 0; i < FD_NT; i++) {               /* nothing is routed into a track that is no longer there to take it */
+                if (P.t[i].ev_to == t + 1) P.t[i].ev_to = 0, touch_track(i);
+                if (P.t[i].out_to == t + 1) P.t[i].out_to = 0, touch_track(i);
+            }
+            m_ids_fix(&P);
+            u_push_type("REMOVE TRACK", t, ts);
+        }
+        memset(g_markh[t], 0, sizeof g_markh[t]);
+        q_restart(t);
+        touch_track(t), touch_arr(t);
+        break;
+    }
+    case FC_TRACK_COPY: {
+        const int a = k->a;
+        uint32_t was[8 + 2 * FD_NSLOT], now[8 + 2 * FD_NSLOT];
+        fd_track *d = &P.t[t];
+        int ts, n = 0, j, c2;
+        if (a < 0 || a >= FD_NT)
+            return refuse(r, "No such track to copy");
+        if (a == t)
+            break;
+        {   /* more than the host can play at once with it there: refused, as one more device is */
+            static fd_track tmp;
+            const fd_res *q = rm_peek();
+            int cost;
+            tmp = *d, *d = P.t[a];
+            cost = rm_cost(&P);
+            *d = tmp;
+            if (q->budget > 0 && cost > q->budget && cost > rm_cost(&P))
+                return refuse(r, NO_ROOM);
+        }
+        ts = track_keep(t, ~(uint64_t)0 >> (64 - FD_NSLOT));
+        *d = P.t[a];
+        if (d->out_to == t + 1) d->out_to = 0;          /* (it does not send itself its own sound or notes) */
+        if (d->ev_to == t + 1) d->ev_to = 0;
+        if (d->mi && d->mi < 17) d->mi = 0;             /* (two tracks do not both answer one channel from outside unasked) */
+        /* devices of its own: every id it came with is given up, and its clips' locks and its mappings follow the new ones */
+        was[n++] = d->id_seq, was[n++] = d->id_src, was[n++] = d->id_mix;
+        for (j = 0; j < FD_NINS; j++)
+            was[n++] = d->id_ins[j];
+        for (j = 0; j < FD_NSLOT; j++)
+            was[n++] = d->slot[j].id, was[n++] = d->slot[j].sid;
+        d->id_seq = d->id_src = d->id_mix = 0;
+        for (j = 0; j < FD_NINS; j++)
+            d->id_ins[j] = 0;
+        for (j = 0; j < FD_NSLOT; j++)
+            d->slot[j].id = d->slot[j].sid = 0;
+        m_ids_fix(&P);
+        n = 0, now[n++] = d->id_seq, now[n++] = d->id_src, now[n++] = d->id_mix;
+        for (j = 0; j < FD_NINS; j++)
+            now[n++] = d->id_ins[j];
+        for (j = 0; j < FD_NSLOT; j++)
+            now[n++] = d->slot[j].id, now[n++] = d->slot[j].sid;
+        for (c2 = 0; c2 < FD_NC; c2++)
+            for (i = 0; i < d->clip[c2].nl; i++)
+                for (j = 0; j < n; j++)
+                    if (was[j] && d->clip[c2].l[i].inst == was[j]) {
+                        d->clip[c2].l[i].inst = now[j];
+                        break;
+                    }
+        for (i = 0; i < d->nmap; i++)
+            for (j = 0; j < n; j++)
+                if (was[j] && d->map[i].inst == was[j]) {
+                    d->map[i].inst = now[j];
+                    break;
+                }
+        for (i = 0; i < FD_NSLOT; i++) {
+            float *dup = g_prep && i < 48 ? g_prep->tpcm[i] : 0;
+            if (g_prep && i < 48)
+                g_prep->tpcm[i] = 0;                    /* (the sampler's now, or let go there) */
+            d_sample_copy2(a, i, t, i, dup, g_prep && i < 48 ? g_prep->tframes[i] : 0);
+        }
+        u_push_type("COPY TRACK", t, ts);
+        memset(g_markh[t], 0, sizeof g_markh[t]);
+        q_restart(t);
+        touch_track(t), touch_arr(t);
+        for (i = 0; i < FD_NC; i++)
+            touch_clip(t, i);
+        break;
+    }
+    case FC_GRAB: {
+        fd_track *tr = &P.t[t];
+        const char *why = "";
+        int slot;
+        if (!g_prep || !g_prep->pcm || !g_prep->bars)
+            return refuse(r, "Nothing is kept to grab yet");
+        if (tr->type == TY_SYNTH || tr->type == TY_EMPTY)
+            return refuse(r, "This track has no place for a sound");
+        slot = tr->type == TY_SAMPLER ? 0 : tr->type == TY_KIT ? kit_place(t, k->a, &why) : k->a & 15;
+        if (slot < 0)
+            return refuse(r, why);
+        q_hush(t);
+        if (tr->type == TY_KIT && slot < FD_NPAD) {     /* the pad as it was is kept for undo; it keeps its routing, its mute and its solo */
+            float strip[PS_NP];
+            const uint32_t sid = tr->slot[slot].sid, mu = tr->pmute & (1u << slot), so = tr->psolo & (1u << slot);
+            memcpy(strip, tr->slot[slot].strip, sizeof strip);
+            pad_keep("GRAB", t, slot);
+            memcpy(tr->slot[slot].strip, strip, sizeof strip), tr->slot[slot].sid = sid;
+            tr->slot[slot].strip[PS_MODE] = PM_STACK;
+            tr->pmute |= mu, tr->psolo |= so;
+        }
+        m_pad_sample(&tr->slot[slot]);
+        d_sample_set2(t, slot, g_prep->pcm, g_prep->frames, 2, FD_SR, g_prep->name);
+        g_prep->pcm = 0;                                /* the sampler's now */
+        if (g_prep->ref[0])
+            snprintf(tr->slot[slot].path, sizeof tr->slot[slot].path, "%s", g_prep->ref);
+        m_ids_fix(&P);
+        r->result = g_prep->bars;
+        touch_track(t);
+        break;
+    }
     case FC_SPEECH:
         P.speech = (uint8_t)(k->a < 0 ? 0 : k->a > 2 ? 2 : k->a);
         touch_project();
@@ -883,13 +1085,14 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         break;
     }
     case FC_KIT_LOAD: {
+        int k_ts;
         fd_track *tr = &P.t[t];
         const fd_track *kit = g_prep && g_prep->kit_ok ? &g_prep->proj->t[0] : 0;
         if (!kit)
             return refuse(r, "That is not a Feverdream kit");
         if (tr->type != TY_KIT)
             return refuse(r, "A kit goes on a kit track");
-        q_hush(t);
+        k_ts = track_keep(t, ~(uint64_t)0 >> (64 - FD_NSLOT));     /* the track as it was, with its sounds: a step of undo (docs/M0-AUDIT.md 99) */
         snprintf(tr->dname, sizeof tr->dname, "%s", g_prep->pname);       /* the rack is called what its kit is (docs/M0-AUDIT.md 64) */
         for (i = 0; i < FD_NPAD; i++) {                 /* both banks: a kit's second was left behind until now (section 64) */
             const uint32_t id = tr->slot[i].src == kit->slot[i].src ? tr->slot[i].id : 0, sid = tr->slot[i].sid;
@@ -916,7 +1119,7 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         }
         m_mac_apply(&P, t, -1);
         x_insert_reset(t);
-        u_clear();                                      /* the journal's steps are of the devices the track had */
+        u_push_type("LOAD KIT", t, k_ts);
         memset(g_markh[t], 0, sizeof g_markh[t]);
         fd_host_track_sounds(t);                        /* a sound on each pad, from what the kit names */
         q_restart(t);

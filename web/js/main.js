@@ -1797,6 +1797,7 @@ function fileMenu(x) {
     { label: "THE DEMO PROJECT", tip: "The project this started with. This one is thrown away unless you saved it", pick: () => openMenu(x, 22, "THROW THIS PROJECT AWAY?", [
       { label: "YES, THE DEMO", pick: () => { send("w_demo"); node.port.postMessage({ fresh: true }); dropSamples(); select(0, 0); fixPitch = true; say("THE DEMO PROJECT"); } }, { label: "NO, KEEP IT", pick: () => {} }]) },
     { label: "OPEN A PROJECT FILE", tip: "Open a project saved from here, or one exported with its sounds (a zip). It replaces this one", pick: () => projPicker.click() },
+    { label: "PROJECT COLOUR  " + PROJ_COL[projCol()], tip: "A colour for this project, kept with it. The Move lights its pads in it while its list of projects is on the one", pick: () => setTimeout(() => colourMenu(x), 0) },
     { label: "SAVE AS A FILE", tip: "Save the project as a file on this computer. It points at its sounds where they are; they are not in it. Command S", pick: saveProject },
     { label: "EXPORT WITH ITS SOUNDS", tip: "The project as one folder, zipped, with every sound it plays copied inside: for another computer, or to keep", pick: () => node.port.postMessage({ save: "bundle" }) },
     { label: "FIND MISSING SOUNDS" + (missingList().length ? "  " + missingList().length : ""), tip: missingList().length ? "Missing: " + [...new Set(missingList().map((r) => nameOf(r.ref)))].join(", ").slice(0, 90) + ". Choose their files, and each goes where a sound of its name is missing"
@@ -1893,7 +1894,7 @@ function viewMenu(x) {
 }
 function drawTop() {
   const s = S.state, playing = s[0] > 0, rec = (s[8] & 2) > 0, c = PAL[sel.t];
-  [5, 11, 7, 13, 9].forEach((hh, i) => rect(3 + i * 2, 11 - (hh >> 1), 1, hh, ACC.top));     // the mark: a burst of sound
+  [5, 11, 7, 13, 9].forEach((hh, i) => rect(3 + i * 2, 11 - (hh >> 1), 1, hh, projCol() ? PROJ_RGB[projCol()] : ACC.top));     // the mark: a burst of sound
   text(15, 8, "FEVER"); text(45, 8, "DREAM", ACC.top);
   [["FILE", fileMenu], ["EDIT", editMenu], ["VIEW", viewMenu]].forEach(([nm, open], i) => {
     const x = 76 + i * 30, over = hit(x, 5, 29, 13, { tip: nm + " menu", click: () => open(x) });
@@ -4265,9 +4266,23 @@ function padsResync() {
   });
   keepSamples(); dirty = true;
 }
+// The project's colours, as the Move names and lights them (core/ctl.c, FD_PROJ_RGB)
+const PROJ_COL = ["NONE", "RED", "ORANGE", "AMBER", "YELLOW", "LIME", "GREEN", "MINT", "CYAN", "SKY", "BLUE", "INDIGO", "PURPLE", "PINK", "ROSE", "WHITE"];
+const PROJ_RGB = ["#282828", "#ff0000", "#ff4600", "#ff8c00", "#ffdc00", "#8cff00", "#00ff00", "#00ff78", "#00ffff", "#008cff", "#0000ff", "#5a00ff", "#aa00ff", "#ff00c8", "#ff3c6e", "#ffffff"];
+const projCol = () => (S.state[8] >> 8) & 15;
+function colourMenu(x) {
+  openMenu(x, 22, "PROJECT COLOUR", PROJ_COL.map((nm, i) => ({ label: nm, on: projCol() === i, tip: i ? "The project is " + nm.toLowerCase() + ": the mark at the top left takes the colour, and the Move shows it in its list of projects" : "No colour",
+    pick: () => { send("w_projcol", i); say("PROJECT COLOUR: " + nm + "."); } })));
+}
+// Grab: the last bars of what the engine played, onto a kit's pad. Undo brings back what the pad held
+function grabMenu(pt, t, pad) {
+  openMenu(pt.x, pt.y, "GRAB ONTO PAD " + (pad + 1), [1, 2, 4, 8].map((b) => ({ label: "THE LAST " + b + (b === 1 ? " BAR" : " BARS"), tip: "What was just heard, " + b + (b === 1 ? " bar" : " bars") + " of it, becomes this pad's sound. While it plays the bars end on the bar line last passed. About sixteen seconds are kept, so fewer bars are taken at a slow tempo",
+    pick: () => { send("w_grab", t, pad, b); say("GRABBED ONTO PAD " + (pad + 1) + ": THE LAST " + b + (b === 1 ? " BAR." : " BARS.")); } })));
+}
 function padMenu(pt, t, pad) {
   const name = padLabel(pad);
   openMenu(pt.x, pt.y, "PAD " + (pad + 1) + " " + name, [
+    { label: "GRAB...", tip: "The last bars of what was just heard become this pad's sound: resampling after the fact. A list asks how many bars. Undo brings back what the pad held", pick: () => setTimeout(() => grabMenu(pt, t, pad), 0) },
     { label: "BAKE...", tip: "The pad is played once and what sounds is written down; the pad then holds that one sound in a sampler, in place of its layers. A window asks how: by itself or through every effect, onto this pad or a new one, how hard it is struck, mono or stereo, and how long a tail. Undo brings back what the pad held",
       pick: () => { if (!kit[pad] || kit[pad].empty) return say("PAD " + (pad + 1) + " HOLDS NOTHING TO BAKE."); bakeWin = { t, pad }; say("BAKE PAD " + (pad + 1) + " " + name + ": CHOOSE HOW, THEN BAKE."); } }]);
 }

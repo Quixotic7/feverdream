@@ -107,6 +107,6 @@ cc 49 0
 cc 76 6
 wait 100
 shot d1-settings-card
-tap 3                   # a press: what can be kept of the track, and brought back
-expect ov=11
-said PAD SOUND
+tap 3                   # a press: the track's own list (docs/M0-AUDIT.md 99)
+expect ov=21
+said NAME

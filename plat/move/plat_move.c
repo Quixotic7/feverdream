@@ -500,7 +500,11 @@ int main(int argc, char **argv)
         char www[600];
         snprintf(www, sizeof www, "%s/web", g_dir);
         if (serve_start(&H, "0.0.0.0", FD_PORT, www)) {
+            char host[64] = "move", addr[96];
             logf_("web: the page is served on port %d from %s", FD_PORT, www);
+            gethostname(host, sizeof host - 1);
+            snprintf(addr, sizeof addr, "%.20s.local:%d", host, FD_PORT);
+            fd_page_addr(addr);
             fd_save_elsewhere();                        /* that thread now writes the project to its file (host_idle) */
         }
         else

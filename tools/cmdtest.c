@@ -230,6 +230,19 @@ static void session(void)
     C(FC_ARR_MODE, -1, -1, 0, 0, 0, 0);
     C(FC_STOP_ALL, -1, -1, 0, 0, 0, 0);
     C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    /* what the Move's controls were missing (docs/M0-AUDIT.md 99): a note played and not recorded, captured; a project's
+     * colour; the host's own settings; a track copied onto another, its clips emptied, the track made empty; and a Grab,
+     * which is refused here, where no ring keeps what was played */
+    C(FC_PAD, 1, -1, 52, 100, 0, 0);
+    C(FC_PAD, 1, -1, 52, 0, 0, 0);
+    C(FC_CAPTURE, 1, 0, 0, 0, 0, 0);
+    C(FC_PROJECT_COLOUR, -1, -1, 5, 0, 0, 0);
+    C(FC_HOST_SET, -1, -1, 0, 1, 0, 0);
+    C(FC_HOST_SET, -1, -1, 0, 0, 0, 0);
+    C(FC_TRACK_COPY, 3, -1, 1, 0, 0, 0);
+    C(FC_TRACK_CLEAR, 3, -1, 1, 0, 0, 0);
+    C(FC_TRACK_CLEAR, 3, -1, 0, 0, 0, 0);
+    C(FC_GRAB, 6, -1, 2, 1, 0, 0);
 }
 
 int main(void)

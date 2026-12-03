@@ -13,8 +13,16 @@ static uint8_t pad_led(int pad, int blink)
     const fd_track *k = &P.t[t];
     const fd_clip *c = c_clip();
     int pitch, hs[16], nh, idx[FD_CHORD], n, i;
-    if (C.ov && C.ov != OV_LAYOUT)                      /* (the pads stay pads while their layout is chosen) */
+    if (C.ov && C.ov != OV_LAYOUT && !(C.ov == OV_LIB && C.lib_kit))      /* (the pads stay pads while their layout is chosen, and while a kit is tried on them) */
         return C_OFF;
+    if (C.grab) {                                       /* Grab: a kit's pads can each take the bars, the chosen one white; on any other track every pad does */
+        const int kp = c_pad_pitch(t, pad) - 36;
+        if (k->type != TY_KIT)
+            return C_PINK;
+        if (kp < 0 || kp >= FD_NPAD)
+            return C_OFF;
+        return kp == (k->pad_sel & (FD_NPAD - 1)) ? C_WHITE : C_PINK;
+    }
     if (C.sampling) {                                   /* Sampling Mode: the left sixteen are the track's clips, pink: each can take a
                                                            recording. The chosen one is white; the one being recorded into is red,
                                                            pulsing while it waits for its bar. The right sixteen have no job */
@@ -145,7 +153,7 @@ static int kit_pad_rgb(int pad, uint32_t now, int rgb[3])
     const fd_track *k = &P.t[t];
     const uint8_t *c = FD_TRACK_RGB[t];
     int f = 0, white = 0, hs[16], idx[FD_CHORD], n, i, j;
-    if ((C.ov && C.ov != OV_LAYOUT) || C.sampling || C.mode != MODE_NOTE || c_loop_mode() || k->type != TY_KIT)
+    if ((C.ov && C.ov != OV_LAYOUT && !(C.ov == OV_LIB && C.lib_kit)) || C.sampling || C.grab || C.mode != MODE_NOTE || c_loop_mode() || k->type != TY_KIT)
         return 0;
     if (col < 4 || m_kit_both(k)) {                     /* a pad of the kit: the shown bank's on the left, or, with both shown, bank 2's on the right */
         const int l = c_pad_pitch(t, pad) - 36, empty = k->slot[l].src == SRC_SAMPLE && d_sample_frames(t, l) < 2;
@@ -294,6 +302,11 @@ void leds_update(uint32_t now)
             led_send(0, N_PAD0 + i, (uint8_t)(!ch ? C_OFF : ch == ' ' ? C_BLUE : C_WHITE));
             continue;
         }
+        if ((C.ov == OV_PMENU && C.ov_sel == 8) || (C.ov == OV_PROJ && C.ov_col)) {       /* a project's colour, on every pad: its own while it is chosen, the one's under the wheel in the projects' list */
+            const uint8_t *q = FD_PROJ_RGB[(C.ov == OV_PMENU ? P.col : C.ov_col) & 15];
+            led_rgb(0, N_PAD0 + i, q[0] / 2, q[1] / 2, q[2] / 2);
+            continue;
+        }
         if (kit_pad_rgb(i, now, rgb)) led_rgb(0, N_PAD0 + i, rgb[0], rgb[1], rgb[2]);
         else led_send(0, N_PAD0 + i, pad_led(i, blink));
     }
@@ -306,7 +319,7 @@ void leds_update(uint32_t now)
         static const uint8_t LV[4] = { C_DGREY, C_GREY, C_LGREY, C_WHITE };
         /* in a list or on a page a shortcut opened the knobs are not the device's: lit blue, not white (docs/M0-AUDIT.md 91) */
         static const uint8_t MB[4] = { 40, 96, 170, 255 };
-        const int menu = C.ov || C.tset || C.pads_view || C.mixer;
+        const int menu = C.ov || C.tset || C.pads_view || C.mixer || C.macv || C.mapv;
         float v;
         int k;
         if (C.ov) {                                     /* a list: knob 1 is the chosen row's value, where it has one */
@@ -322,6 +335,16 @@ void leds_update(uint32_t now)
         }
         if (!c_target(i, &g)) {
             led_send(1, CC_KNOB1 + i, C_OFF);
+            continue;
+        }
+        if (C.mapv && !C.macv && C.mode == MODE_NOTE && !C.mixer && C.indev[t]) {      /* the mapping view: a knob is as bright as its value follows the source; one that cannot is dark */
+            float amt;
+            if (!c_map_amount(i, &amt)) {
+                led_send(1, CC_KNOB1 + i, C_OFF);
+                continue;
+            }
+            k = MB[(int)((amt < 0 ? -amt : amt) * 3.99f) & 3];
+            led_rgb(1, CC_KNOB1 + i, k / 6, k / 2, k);
             continue;
         }
         if (c_idle(&g, 0)) {                            /* a knob that does nothing as things stand: lit, at its dimmest */
@@ -359,10 +382,10 @@ void leds_update(uint32_t now)
     }
     led_send(1, CC_SHIFT, white(C.shift.down || C.shift_latch));
     led_send(1, CC_MODE, white(C.mode == MODE_SESSION || C.toggle.down));
-    led_send(1, CC_BACK, (uint8_t)(C.ov || C.mixer || C.trig_view || C.pads_view || C.tset || C.loop_latch || (C.mode == MODE_NOTE && C.indev[t]) ? 64 : 6));
-    led_send(1, CC_CAPTURE, (uint8_t)(C.ov == OV_NAME ? C_WHITE : 0));      /* lit while it has a job: it keeps a name being written */
+    led_send(1, CC_BACK, (uint8_t)(C.ov || C.grab || C.macv || C.mapv || C.mixer || C.trig_view || C.pads_view || C.tset || C.loop_latch || (C.mode == MODE_NOTE && C.indev[t]) ? 64 : 6));
+    led_send(1, CC_CAPTURE, (uint8_t)(C.ov == OV_NAME || (!C.ov && q_capture_n(t)) ? C_WHITE : 0));     /* .. and while it holds notes played and not recorded (docs/M0-AUDIT.md 99) */
     /* Sampling: lit while its mode is up, red while a recording runs; dim on an audio track, where it has a job (R4) */
-    led_send(1, CC_SAMPLE, (uint8_t)(c_rec_busy() ? C_RED : C.sampling ? C_WHITE : P.t[t].type == TY_AUDIO ? C_DGREY : C_OFF));
+    led_send(1, CC_SAMPLE, (uint8_t)(c_rec_busy() ? C_RED : C.sampling || C.grab ? C_WHITE : P.t[t].type == TY_AUDIO ? C_DGREY : C_OFF));
     led_send(1, CC_MUTE, white(C.mute.down || P.t[t].mute));
     led_send(1, CC_COPY, white(C.copy.down || (C.cb_armed && blink)));
     led_send(1, CC_DELETE, white(C.del.down || C.ov == OV_NAME));

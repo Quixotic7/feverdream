@@ -257,6 +257,11 @@ EXPORT void w_init(void)
         free(rc_take());
     d_init();
     q_init();
+    {   /* what the engine plays is always kept, for Grab (docs/M0-AUDIT.md 100): sixteen seconds of it, which is eight
+         * bars at 120 beats a minute. The Move keeps thirty-one; this one's memory is of a fixed size */
+        static float ring[2 * 16 * FD_SR];
+        rc_ring(ring, 16 * FD_SR);
+    }
     fd_host_sounds();
     x_settle();
 }

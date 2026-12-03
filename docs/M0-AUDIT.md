@@ -6060,3 +6060,114 @@ Where the build differs from the board, or is not what it seems:
 - A pad's recording cannot be undone, and its input's lateness is not trimmed from its start.
 
 Checked by `tests/screens98.txt` and `make check`. Not checked: any of it on the unit.
+
+## 99. What the Move's controls were missing: Capture, Grab, tracks, projects, settings, mappings (3 December 2026)
+
+Asked for by the owner: Grab and Capture; a track copied, cleared, added, removed and named; a project duplicated
+and given a colour; more settings; and the page's features that the Move could not reach. Then, while it was being
+built: a kit heard on the pads before it is loaded, and a kit's load that can be undone.
+
+Six commands are new in `core/cmd.def`: GRAB 91, CAPTURE 92, TRACK_COPY 93, TRACK_CLEAR 94, PROJECT_COLOUR 95 and
+HOST_SET 96. KIT_LOAD keeps the track before it loads, and is a step of undo; it emptied the journal before.
+
+- **Capture.** Notes played by hand and not recorded are kept by the sequencer, 128 of them (`seq.c`, `CP`). The
+  Capture button writes them into the chosen clip: those played over a running clip where they were played, those
+  played with the clock stopped as far apart as they were played. Shift + Capture lets go of what is held. The
+  button is lit while there is something to capture. Undo takes the notes out.
+- **Grab.** The host keeps the last 31 seconds of what the engine played, in stereo (`rec.c`, `rc_ring`). Shift +
+  Sampling opens Grab; the wheel chooses 1, 2, 4 or 8 bars; a pad of a kit takes them as its sound, an audio track's
+  pad takes them as that clip's sound. While the clock runs the grab ends on the last bar line. The sound is kept
+  with the project as GRAB n. Undo gives the pad back what it held.
+- **A track.** In Track Settings (Shift + Step 3) a press of the wheel opens the track's list: NAME, COPY TO, CLEAR,
+  REMOVE (ADD on an empty track) and PRESETS. A name is written as a project's is. COPY TO lists the other tracks.
+  CLEAR empties the clips and keeps the sound; REMOVE leaves the track empty; ADD opens the track's type. Copy held
+  with a track button, then another track button, copies the first onto the second. Each is a step of undo.
+- **A project.** The project's list has COPY, which keeps the project under a new name, and COLOUR, one of the
+  colours a pad can have; the pads show it while the row is chosen. The colour is in the project's file as `col`,
+  and is left out of the file when there is none, so older files read and write as they did.
+- **Settings.** SPEECH, METRO (the metronome's level: soft, normal, loud), REC QUANT (notes recorded land on the
+  step), GRAB (how many bars) and EXIT. They are the host's, kept beside the projects (`st_setting_more`), not in a
+  project.
+- **Macros and mappings.** A kit's and a sampler's Shift + wheel press list gained MACROS, RANDOM, HAND MAP and
+  MACRO MAP; an effect's gained the three maps. MACROS puts the kit's macros on the knobs. A map view shows the
+  device's eight values as bars that go either way from the middle: a knob sets how far the value follows the
+  source, the wheel's press goes to the next source, Shift + press to the one before, Delete + a knob's touch takes
+  the mapping off.
+- **A kit before it is loaded.** In LOAD KIT's list the kit the wheel rests on for 350 ms is put on the pads, and
+  the pads play. A press keeps it; Back, or any other way out, puts the track back as it was. The warning that
+  asked for a second press is gone, since Undo now brings the old kit back.
+
+Where the build differs from what was asked, or is not what it seems:
+
+- **Pad layers could already be added on the Move.** The LAYERS pad layout adds a layer on the first unlit layer
+  pad (`lay_pad`). The earlier note that they could not was wrong; nothing was built for it here.
+- The page has no ring, so GRAB is refused there. The page has no control for a project's colour either, though it
+  keeps one that the Move set.
+- Capture's notes are the engine's own, as the undo journal is: they are not in the project. `tools/cmdtest.c`
+  leaves CAPTURE out of the check that a command leans on the saved project alone, for that reason.
+- How many macros a kit has, and their names, cannot be set from the Move.
+- There is no count-in, and no settings for the lights' brightness, Wi-Fi or MIDI.
+- The macro view is a row of small sliders with small names, the same for every macro. It does not yet follow the
+  rule that a screen is big and simple.
+- A kit heard before loading is a real load that is undone: with a large kit the pads answer after the samples are
+  read, not at once.
+
+Checked by `tests/more99.txt`, the scripts changed with it (`keeping`, `kitsteps`, `projects`, `sampling`,
+`screens98`, `shiftmap`) and `make check`. Not checked: any of it on the unit; a track copied from the page; how
+Grab sounds, since the simulator plays nothing to hear.
+
+## 100. What section 99 left rough (3 December 2026)
+
+Asked for by the owner, from the list section 99 ended on.
+
+- **Capture carries its notes.** CAPTURE with no blob takes the notes played and not recorded out of the engine's
+  buffer (`q_capture_take`), as records of eight bytes worked out against the clip, and writes them
+  (`q_capture_write`). A listener is told the command with those records as its blob, and a CAPTURE that comes with
+  a blob writes the blob's notes and touches nothing kept. So the command as it is passed on leans on the project
+  alone, and `tools/cmdtest.c` no longer leaves it out of that check. Record quantize is applied when the notes are
+  taken, so it is in the records too.
+- **A kit's files are read ahead.** While the kits' list is open the host reads through the files of the kit the
+  wheel is on, and then of the next one the way the wheel is going, one file a step of the control thread
+  (`warm_step` in `core/app.c`). Nothing is kept by the engine: the files are then in the system's memory, and the
+  load that puts the kit on the pads 350 ms later does not wait for the card.
+- **The macros' screen.** Eight tanks in a row, one under each knob, each filled as far as its macro stands: solid
+  if the macro holds values, dithered if it holds none yet, a dotted mark where the kit has no macro. A short bar
+  over the one turned last. No words at rest; a knob touched has the screen for its name and value, as anywhere.
+- **A macro's name, and how many there are.** A press of the wheel in the macros' view opens a list: NAME, for the
+  macro turned last, written as a track's name is; and COUNT, 2 to 16 by twos, by a press or knob 1. Fewer are
+  refused while a macro that would go holds a value, since what it holds is let go with it and Undo does not bring
+  that back.
+- **Settings.** COUNT IN (off, 1 or 2 bars): with Record on, Play is answered by that many bars of the metronome,
+  the screen counts the beats, and then the clock starts; Play again while it counts starts nothing. CLOCK OUT: the
+  clock goes out as MIDI, twenty-four to the quarter note, with a Start and a Stop. PAGE: a press shows and says
+  where the browser's page is served. HOST_SET took `a` 2 and 3 for the first two. The list is now SPEECH, METRO,
+  REC QUANT, GRAB, COUNT IN, CLOCK OUT, PAGE, EXIT.
+- **The page: Grab.** The page's engine keeps the last sixteen seconds it played (`plat/web/web.c`). A right-click
+  on a kit's pad has GRAB..., which asks for 1, 2, 4 or 8 bars.
+- **The page: a project's colour.** FILE has PROJECT COLOUR, a list of the sixteen. The mark at the top left takes
+  the colour. It reaches the page as 256 times the colour on the flags number of the state (`core/view.c`).
+
+Not built, and why:
+
+- **Brightness.** Most lights are sent as a number of the Move's own palette (`led_send`), and no table here says
+  what colour each number is. Dimming them means sending every light as red, green and blue, from a table that has
+  to be measured on the unit first; a guessed table would change every colour. The screen's brightness has no
+  message known here.
+- **Wi-Fi.** The Move's own software owns the network. Feverdream only shows where its page is.
+- **Clock in.** Feverdream does not follow a clock from outside; CLOCK OUT is one way.
+
+Where the build is not what it seems:
+
+- The read-ahead has not been timed on the unit. It cannot help the first kit the list opens on, if that one is
+  loaded before its files are read through.
+- The page keeps sixteen seconds, the Move thirty-one: eight bars are whole on the page only at 120 beats a minute
+  or faster. Fewer bars are taken when that many are not kept.
+- GRAB still leans on what the engine kept: the bars are not in the command. Nothing listens to commands yet but
+  the test, where a Grab is refused.
+- The count-in and the clock keep time by the engine's blocks of frames, so a pulse can be a few milliseconds off
+  its place.
+- On the page Grab is for a kit's pad only; an audio track's clip and a sampler take a Grab from the Move alone.
+
+Checked by `tests/more100.txt`, the scripts changed with it (`more99`, `screens98`, `shiftmap`) and `make check`.
+The page's Grab and colour were tried once in a browser, silent: a pad became GRAB 1 and the mark turned cyan. Not
+checked: any of it on the unit; the clock out against a real instrument; how a Grab sounds.

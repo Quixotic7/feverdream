@@ -1,5 +1,6 @@
 /* The app: the core's parts tied together and kept apart across the two threads (docs/ARCHITECTURE.md 3).
  * For now one mutex with priority inheritance; see core.h. Files are only ever touched outside it. */
+#include <dirent.h>
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -159,6 +160,7 @@ void fd_host_sounds(void)
 
 void fd_host_track_sounds(int t) { C.load_all = t + 1; }   /* a kit was put on a track: the control thread reads its pads' sounds at its next step */
 
+static int g_more_kept = -1;                            /* .. and its further settings (docs/M0-AUDIT.md 99) */
 static int g_pads_kept = -1;                            /* .. and how the pads answer the hand, as kept */
 static int g_speech_kept = -1;                          /* the speech mode as the host's settings file has it; -1: not kept yet */
 void fd_init(const char *data_dir)
@@ -200,6 +202,13 @@ void fd_init(const char *data_dir)
         if (pads >= 0)
             c_padfn_set(pads);
         g_pads_kept = c_padfn_pack();
+        c_more_set(st_setting_more());
+        g_more_kept = c_more_pack();
+    }
+    {   /* what the engine plays is always kept, the last half minute of it, for Grab (docs/DESIGN.md 10): eight bars at 64 beats a minute and faster */
+        const int frames = FD_SR * 31;
+        float *ring = calloc((size_t)frames * 2, sizeof(float));
+        rc_ring(ring, ring ? frames : 0);
     }
     led_reset();
     for (t = 0; t < FD_NT; t++) {
@@ -588,6 +597,81 @@ static void lib_step(void)
     pthread_mutex_unlock(&g_mu);
 }
 
+/* A kit is heard from the kits' list before it is kept (docs/M0-AUDIT.md 99), and its pads answer once their files
+ * are read. So the files of the kit the wheel is on, and of the one after it the way the wheel is going, are read
+ * through here as soon as the wheel is on it, one file a step, so that the wheel is never kept waiting: when the kit
+ * is put on the pads its files are in the system's memory already (docs/M0-AUDIT.md 100). Nothing is kept here, and
+ * nothing of the project is touched. */
+#define NWARM 96
+static struct { int row, dir, n, at, stage; char file[NWARM][520]; } g_warm = { -1, 0, 0, 0, 0, { { 0 } } };
+static void warm_list(int row)                          /* the files of the kit on that row of the list */
+{
+    const int moves = row >= C.lib_mine;
+    char name[48], rel[160], *text = 0;
+    size_t n = 0;
+    pthread_mutex_lock(&g_mu);
+    c_ov_item(row, name, sizeof name);
+    snprintf(rel, sizeof rel, "%s", moves ? C.browse[row % NBROWSE] : "");
+    if (!moves)
+        snprintf(name, sizeof name, "%.47s", C.browse[row % NBROWSE]);
+    pthread_mutex_unlock(&g_mu);
+    if (moves) {
+        char called[24];
+        fd_project *k = malloc(sizeof *k);
+        int left = 0, i;
+        text = so_movekit_read(rel, called, sizeof called, &n, 0);
+        if (k && text && st_kit_parse(text, n, k, &left))
+            for (i = 0; i < FD_NSLOT && g_warm.n < NWARM; i++)
+                if (k->t[0].slot[i].path[0] && fd_host_file(k->t[0].slot[i].path, g_warm.file[g_warm.n], sizeof g_warm.file[0]))
+                    g_warm.n++;
+        free(k), free(text);
+    } else {                                            /* one of the person's own: the sounds kept beside it */
+        char ksub[96], sdir[400];
+        snprintf(ksub, sizeof ksub, "kits/%.30s", name);
+        if (st_lib_dir(ksub, sdir, (int)sizeof sdir - 8)) {
+            DIR *d;
+            struct dirent *e;
+            strcat(sdir, "/sounds");
+            if ((d = opendir(sdir))) {
+                while ((e = readdir(d)) && g_warm.n < NWARM)
+                    if (e->d_name[0] != '.')
+                        snprintf(g_warm.file[g_warm.n++], sizeof g_warm.file[0], "%s/%.100s", sdir, e->d_name);
+                closedir(d);
+            }
+        }
+    }
+}
+static void warm_step(void)
+{
+    static char buf[65536];
+    const int open = C.ov == OV_LIB && C.lib_kit && !C.lib_ask;
+    if (!open) {
+        g_warm.row = -1, g_warm.n = g_warm.at = 0;
+        return;
+    }
+    if (C.ov_sel != g_warm.row) {                       /* the wheel is on another kit: that one's, from its first file */
+        g_warm.dir = g_warm.row < 0 || C.ov_sel > g_warm.row ? 1 : -1;
+        g_warm.row = C.ov_sel, g_warm.n = g_warm.at = 0, g_warm.stage = 0;
+        warm_list(g_warm.row);
+        return;
+    }
+    if (g_warm.at < g_warm.n) {
+        FILE *f = fopen(g_warm.file[g_warm.at++], "rb");
+        if (f) {
+            while (fread(buf, 1, sizeof buf, f) == sizeof buf)
+                ;
+            fclose(f);
+        }
+        return;
+    }
+    if (!g_warm.stage) {                                /* its own are read: the next one's, the way the wheel went */
+        const int next = g_warm.row + g_warm.dir;
+        g_warm.stage = 1, g_warm.n = g_warm.at = 0;
+        if (next >= 0 && next < C.ov_n)
+            warm_list(next);
+    }
+}
+
 /* ------------------------------------------------------------------ the picture at launch (docs/M0-AUDIT.md 65)
  * The owner's animated logo: frames of the screen's own size, a bit a dot (tools/intro.py makes the file), shown one
  * after another from the first frame the host asks for. The engine, the lights and the voice run under it. The first
@@ -767,13 +851,31 @@ int fd_ui_step(uint32_t now_ms)
         pthread_mutex_unlock(&g_mu);
         fd_cmd_finish(&p);
     }
+    if (C.grab_ask) {                                   /* a Grab asked for (docs/M0-AUDIT.md 99): the bars are copied out of the ring and stored here, outside the lock */
+        fd_cmd k;
+        fd_prep p;
+        fd_reply r;
+        int ok;
+        memset(&k, 0, sizeof k), memset(&r, 0, sizeof r);
+        k.op = FC_GRAB, k.t = (int16_t)C.grab_t, k.c = -1, k.dv = -1, k.pad = -1, k.a = C.grab_ask - 1, k.b = C.grab_bars;
+        fd_cmd_prepare(&k, 0, 0, &p);
+        pthread_mutex_lock(&g_mu);
+        fd_cmd_undo_name("GRAB");
+        ok = fd_cmd_apply2(&k, 0, 0, &p, &r);
+        C.grab_ask = 0;
+        c_grab_done(ok, r.result, r.err);
+        pthread_mutex_unlock(&g_mu);
+        fd_cmd_finish(&p);
+    }
     lib_step();
+    warm_step();
     proj_step();
-    if (g_speech_kept != P.speech || g_pads_kept != c_padfn_pack()) {                    /* how it speaks is the host's own and no project's (docs/M0-AUDIT.md 46): kept in a file of
+    if (g_speech_kept != P.speech || g_pads_kept != c_padfn_pack() || g_more_kept != c_more_pack()) {                    /* how it speaks is the host's own and no project's (docs/M0-AUDIT.md 46): kept in a file of
                                                            its own when it changes, whoever changed it, here where files may be written */
         const int mode = P.speech;
         g_pads_kept = c_padfn_pack();
-        st_settings_keep(mode, g_pads_kept);            /* (a host with no data folder keeps nothing, and is not asked again each step) */
+        g_more_kept = c_more_pack();
+        st_settings_keep(mode, g_pads_kept, g_more_kept);            /* (a host with no data folder keeps nothing, and is not asked again each step) */
         g_speech_kept = mode;
     }
     if (!g_save_else && (fd_rec_waiting() || fd_bake_waiting())) {             /* with no server beside it (the simulator), a recording that has ended is put away here */

@@ -193,7 +193,7 @@ int main(void)
         snprintf(a, sizeof a, "%s/settings.json", dir);
         unlink(a);
         none = st_setting_speech();
-        kept = st_setting_pads() < 0 && st_settings_keep(2, 1476) && st_setting_speech() == 2 && st_setting_pads() == 1476;     /* (and how the pads answer, beside it: docs/M0-AUDIT.md 89) */
+        kept = st_setting_pads() < 0 && st_settings_keep(2, 1476, 0) && st_setting_speech() == 2 && st_setting_pads() == 1476;     /* (and how the pads answer, beside it: docs/M0-AUDIT.md 89) */
         P.speech = 0;
         quiet = st_to_text(&P, &tn);                    /* a project whose file says: no speech */
         memset(&k, 0, sizeof k);

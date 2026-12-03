@@ -55,6 +55,8 @@ typedef struct {
     int ea, eb;                 /* SAMPLE_EDIT, a trim: how many frames the sound had, and the first that was kept */
     int ch;                     /* PAD_SAMPLE, PAD_BAKE: 2 when pcm is of two channels, the right's frames after the left's and four more */
     float *lpcm[7]; int lframes[7], nlp;    /* PAD_COPY: the same for each of the pad's further layers that has a sound of its own (docs/M0-AUDIT.md 82); nlp: how many were asked for */
+    float *tpcm[48]; int tframes[48];   /* TRACK_COPY: the same for every place of the track copied that has a sound of its own */
+    int bars;                   /* GRAB: how many bars pcm holds */
     char ref[96];               /* a sound the host stored with the project: what the project is to call it */
     char (*names)[64];          /* SOUNDS_CLEAN: room for the stored sounds the project still names, filled by the change itself */
     int nnames, names_ok;

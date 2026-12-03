@@ -148,8 +148,9 @@ expect au=4
 tap 56                  # Undo: the clip is as it was before the recording
 said UNDO RECORDING
 expect au=0
-cc 49 127               # Shift + Sampling is Grab, which is not built
+cc 49 127               # Shift + Sampling is Grab (docs/M0-AUDIT.md 99)
 tap 118
 cc 49 0
-said Grab is not built yet
+said Grab, the last 4 bars
+tap 51
 expect samp=0

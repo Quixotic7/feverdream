@@ -1427,6 +1427,8 @@ void d_scope(int t, float out[FD_SCOPE])
         out[i] = g_scope[t][(g_sw + i) & (FD_SCOPE - 1)];
 }
 int d_voices(void) { return g_voices; }
+static float g_click_lv = 0.35f;
+void d_click_level(int which) { g_click_lv = which <= 0 ? 0.14f : which == 1 ? 0.35f : 0.7f; }
 void d_click(int accent) { g_click = 1300, g_click_acc = accent; }
 
 /* Routes between tracks (docs/M0-AUDIT.md 17). A track's sound goes to the master, or into another track's sound
@@ -1570,7 +1572,7 @@ void d_render(float *l, float *r, int n)
             float a = l[i] * mg, b = r[i] * mg;
             if (g_click > 0) {                          /* the metronome */
                 const float e = (float)g_click / 1300.0f;
-                const float c = sinf(2 * PI * (g_click_acc ? 1760.0f : 880.0f) * (float)(1300 - g_click) / FD_SR) * e * e * 0.35f;
+                const float c = sinf(2 * PI * (g_click_acc ? 1760.0f : 880.0f) * (float)(1300 - g_click) / FD_SR) * e * e * g_click_lv;
                 a += c, b += c;
                 g_click--;
             }
@@ -1815,26 +1817,27 @@ float *d_sample_dup(int t, int slot, int *frames)
     *frames = s->n;
     return d;
 }
-void d_sample_copy(int t, int a, int b, float *dup, int frames)
+void d_sample_copy2(int t, int a, int tb, int b, float *dup, int frames)       /* .. and from a place of one track to a place of another (a track copied) */
 {
     sample_t old;
     app_lock();
-    old = SAM[t][b];
-    smp_kill(t, b);
-    SAM[t][b] = SAM[t][a];
+    old = SAM[tb][b];
+    smp_kill(tb, b);
+    SAM[tb][b] = SAM[t][a];
     if (SAM[t][a].own && dup && frames == SAM[t][a].n)
-        SAM[t][b].d = dup, SAM[t][b].r = SAM[t][a].r ? dup + frames + 4 : 0;       /* its own copy */
+        SAM[tb][b].d = dup, SAM[tb][b].r = SAM[t][a].r ? dup + frames + 4 : 0;       /* its own copy */
     else {
         if (SAM[t][a].own)                              /* no copy came for a sound that needed one: the pad is silent, not sharing */
-            memset(&SAM[t][b], 0, sizeof SAM[t][b]);
+            memset(&SAM[tb][b], 0, sizeof SAM[tb][b]);
         if (dup)
             d_trash(dup);
     }
-    d_sample_missing(t, b, (int)(g_miss[t] >> a & 1u));
+    d_sample_missing(tb, b, (int)(g_miss[t] >> a & 1u));
     if (old.own)
         d_trash(old.d);
     app_unlock();
 }
+void d_sample_copy(int t, int a, int b, float *dup, int frames) { d_sample_copy2(t, a, t, b, dup, frames); }
 void d_sample_builtin(int t, int slot, int which)
 {
     sample_t old;

@@ -306,9 +306,31 @@ float q_arr_frac(void)
     return Q.playing && Q.arr ? (f < 0 ? 0 : f > 1 ? 1 : f) : 0;
 }
 
+/* The host's own (docs/M0-AUDIT.md 100). A count-in: with Record on, Play is answered by so many bars of the
+ * metronome before the clock starts. The clock sent out as MIDI: twenty-four to the quarter note while it runs, a
+ * Start before the first and a Stop when it stops */
+static int g_cin_bars, g_cin_go, g_clk;
+static int64_t g_cin_from, g_cin_end;
+void q_count_in(int bars) { g_cin_bars = bars < 0 ? 0 : bars > 2 ? 2 : bars; }
+void q_clock_out(int on) { g_clk = on != 0; }
+int q_counting(void)                                    /* the beats still to come of a count-in; 0: none is running */
+{
+    return g_cin_end ? (int)((g_cin_end - Q.tick + FD_STEP * 4 - 1) / (FD_STEP * 4)) : 0;
+}
 void q_play(int on)
 {
     int t;
+    if (on && Q.rec && g_cin_bars && !g_cin_go && !Q.playing) {     /* counted in first: q_process starts the clock */
+        if (!g_cin_end)
+            g_cin_from = Q.tick, g_cin_end = Q.tick + (int64_t)g_cin_bars * FD_BAR;
+        return;
+    }
+    if (!on && g_cin_end) {                             /* stopped while it counts: nothing starts */
+        g_cin_end = 0;
+        return;
+    }
+    if (g_clk && on != Q.playing)
+        mo_put(on ? 0xFA : 0xFC, 0, 0, 1);
     if (on) {
         g_origin = Q.tick;
         if (Q.arr) {                                    /* from the bar the arrangement is on */
@@ -769,6 +791,20 @@ void q_process(float *l, float *r, int frames)
         Q.frac -= (double)(int64_t)Q.frac;
         g_at = done;
         rc_step(t1, done);                              /* a recording begins or lands on its bar, before the clips launched on that bar */
+        if (g_cin_end) {                                /* a count-in: a click a beat, the first of a bar higher; then the clock starts */
+            const int64_t b0 = (Q.tick - g_cin_from + FD_STEP * 4 - 1) / (FD_STEP * 4);
+            if (g_cin_end <= Q.tick) {
+                g_cin_end = 0, g_cin_go = 1;
+                q_play(1);
+                g_cin_go = 0;
+            } else if (g_cin_from + b0 * FD_STEP * 4 < t1 && g_cin_from + b0 * FD_STEP * 4 < g_cin_end)
+                d_click(b0 % 4 == 0);
+        }
+        if (Q.playing && g_clk) {                       /* the clock out: a pulse every 192 ticks from where Play began */
+            int64_t k = (Q.tick - g_origin + 191) / 192;
+            for (; g_origin + k * 192 < t1; k++)
+                mo_put(0xF8, 0, 0, 1);
+        }
         if (Q.playing) {
             if (P.metro) {
                 const int64_t b0 = (Q.tick - g_origin + FD_STEP * 4 - 1) / (FD_STEP * 4);
@@ -853,6 +889,132 @@ void q_pad_semis(int t, int pad, int semis, int vel)
     q_pad(t, 36 + (pad & (FD_NPAD - 1)), vel);
     g_semis = 0;
 }
+/* Capture (docs/DESIGN.md 9, docs/M0-AUDIT.md 99): the notes played by hand that were not recorded are kept, the
+ * latest of them, each with where it fell. One played while its track's clip ran has its step, as a recorded one would;
+ * one played otherwise has only its time. A capture writes a track's into a clip and forgets them */
+#define NCAP 128
+typedef struct { uint8_t t, pitch, vel, held; int8_t semis, micro; int16_t step; int64_t t0, t1; } capn;
+static capn CP[NCAP];
+static int g_ncap, g_recq;
+void q_rec_quant(int on) { g_recq = on != 0; }
+void q_capture_clear(void) { g_ncap = 0; }
+int q_capture_n(int t)
+{
+    int i, n = 0;
+    for (i = 0; i < g_ncap; i++)
+        n += CP[i].t == t;
+    return n;
+}
+static void cap_on(int t, int pitch, int vel, int semis, int step, int micro)
+{
+    capn *q;
+    int i, last = -1;
+    for (i = 0; i < g_ncap; i++)
+        if (CP[i].t == t)
+            last = i;
+    /* another phrase: the track's earlier notes are let go when these are of the other kind (on the clip's steps, or
+     * free), or come more than two bars after the last */
+    if (last >= 0 && ((CP[last].step >= 0) != (step >= 0) || Q.tick - CP[last].t0 > 2 * FD_BAR)) {
+        int n = 0;
+        for (i = 0; i < g_ncap; i++)
+            if (CP[i].t != t)
+                CP[n++] = CP[i];
+        g_ncap = n;
+    }
+    if (g_ncap == NCAP)
+        memmove(&CP[0], &CP[1], sizeof CP[0] * (NCAP - 1)), g_ncap--;
+    q = &CP[g_ncap++];
+    q->t = (uint8_t)t, q->pitch = (uint8_t)pitch, q->vel = (uint8_t)vel, q->held = 1, q->semis = (int8_t)semis, q->micro = (int8_t)micro;
+    q->step = (int16_t)step, q->t0 = q->t1 = Q.tick;
+}
+static void cap_off(int t, int pitch)
+{
+    int i;
+    for (i = g_ncap - 1; i >= 0; i--)
+        if (CP[i].t == t && CP[i].pitch == pitch && CP[i].held) {
+            CP[i].held = 0, CP[i].t1 = Q.tick;
+            return;
+        }
+}
+/* A capture is in two halves, so that the command that writes the notes carries them (docs/M0-AUDIT.md 100): the
+ * track's kept notes are taken out of the buffer as records of eight bytes, worked out against the clip they are for,
+ * and the records are written into the clip. A record: the step as int16 (a note played over the running clip has
+ * the step it fell on; one played with the clock stopped has -1 less how many steps after the first it came), pitch,
+ * velocity, semitones off (a kit's pad), micro, and its length in the clip's sub-steps as uint16 */
+int q_capture_take(int t, int ci, uint8_t *out, int max)
+{
+    const fd_clip *c = &P.t[t].clip[ci];
+    const int unit = FD_SPEED_TICKS[c->speed & 7] / FD_SUB, st = FD_SPEED_TICKS[c->speed & 7];
+    int64_t first = -1;
+    int i, n = 0, got = 0;
+    for (i = 0; i < g_ncap; i++) {
+        const capn *q = &CP[i];
+        int s, micro, len;
+        if (q->t != t || got >= max) {
+            CP[n++] = *q;
+            continue;
+        }
+        len = (int)(((q->held ? Q.tick : q->t1) - q->t0) / unit);
+        len = len < 2 ? 2 : len > 64 * FD_SUB ? 64 * FD_SUB : len;
+        if (q->step >= 0) {
+            s = q->step, micro = q->micro;
+        } else {
+            const int64_t off = q->t0 - (first < 0 ? (first = q->t0) : first);
+            const int k = (int)((off + st / 2) / st);
+            micro = (int)((off - (int64_t)k * st) / FD_MICRO);
+            s = -1 - (k > 30000 ? 30000 : k);
+        }
+        micro = g_recq ? 0 : micro < -23 ? -23 : micro > 23 ? 23 : micro;
+        out[0] = (uint8_t)(s & 255), out[1] = (uint8_t)((s >> 8) & 255), out[2] = q->pitch, out[3] = q->vel;
+        out[4] = (uint8_t)q->semis, out[5] = (uint8_t)(int8_t)micro, out[6] = (uint8_t)(len & 255), out[7] = (uint8_t)(len >> 8);
+        out += 8, got++;
+    }
+    g_ncap = n;
+    return got;
+}
+/* the records into that clip; how many notes. The clip is the caller's to keep for undo first */
+int q_capture_write(int t, int ci, const uint8_t *in, int n)
+{
+    fd_clip *c = &P.t[t].clip[ci];
+    int i, done = 0, top = -1, fresh = c->nn == 0;
+    for (i = 0; i < n; i++) {
+        const int s = (int16_t)(in[i * 8] | in[i * 8 + 1] << 8);
+        if (s < 0 && -1 - s > top)
+            top = -1 - s;
+    }
+    if (top >= 0 && fresh) {                            /* an empty clip is made long enough: one, two, four or eight bars, or all it can be */
+        int steps = 16;
+        while (steps < top + 1 && steps < FD_NS)
+            steps *= 2;
+        c->la = 0, c->len = (uint16_t)steps, c->pages = (uint16_t)((steps + 15) / 16);
+        m_clip_fit(c);
+    }
+    for (i = 0; i < n; i++, in += 8) {
+        const int raw = (int16_t)(in[0] | in[1] << 8), pitch = in[2] & 127, vel = in[3] & 127, semis = (int8_t)in[4];
+        const int span = c->len ? c->len : 16;
+        int s, at, micro = (int8_t)in[5], len = in[6] | in[7] << 8;
+        s = raw >= 0 ? c->la * 16 + (raw - c->la * 16 + 16 * FD_NS) % span : c->la * 16 + (-1 - raw) % span;
+        micro = micro < -23 ? -23 : micro > 23 ? 23 : micro;
+        len = len < 2 ? 2 : len > 64 * FD_SUB ? 64 * FD_SUB : len;
+        if (!vel)
+            continue;
+        if (P.t[t].type == TY_KIT) {
+            const uint32_t sid = P.t[t].slot[(pitch - 36) & (FD_NPAD - 1)].sid;
+            if (semis) m_lock_set(c, s, sid, PS_PITCH, (float)(semis < -48 ? -48 : semis > 48 ? 48 : semis));
+            else m_lock_del(c, s, sid, PS_PITCH);
+        }
+        if ((at = m_note_add(c, s, pitch, vel, FD_SUB, micro)) >= 0) {
+            int j;
+            for (j = 0; j < c->nn; j++)
+                if (c->n[j].step == s && c->n[j].pitch == pitch)
+                    c->n[j].len = (uint16_t)len;
+            done++;
+        }
+    }
+    if (done)
+        c->used = 1, st_mark();
+    return done;
+}
 void q_pad(int t, int pitch, int vel)
 {
     fd_play *p = &Q.tr[t];
@@ -877,7 +1039,7 @@ void q_pad(int t, int pitch, int vel)
                 X[t].skip = s;
             }
             micro = (int)(off / FD_MICRO);
-            micro = micro < -23 ? -23 : micro > 23 ? 23 : micro;
+            micro = g_recq ? 0 : micro < -23 ? -23 : micro > 23 ? 23 : micro;
             if (P.t[t].type == TY_KIT) {                /* a kit's pad: the step holds the pitch it was struck at, its own or another */
                 const uint32_t sid = P.t[t].slot[(pitch - 36) & (FD_NPAD - 1)].sid;
                 if (g_semis) m_lock_set(c, s, sid, PS_PITCH, (float)g_semis);
@@ -890,9 +1052,22 @@ void q_pad(int t, int pitch, int vel)
                         break;
                     }
             st_mark();
+        } else if (P.t[t].seq != SQ_TUMBLE && P.t[t].type != TY_AUDIO && P.t[t].type != TY_EMPTY) {     /* not recorded: kept, for a capture */
+            int s = -1, micro = 0;
+            if (Q.playing && p->clip >= 0 && p->started) {
+                const fd_clip *c = &P.t[t].clip[p->clip];
+                int64_t off = Q.tick - X[t].cur_t;
+                s = X[t].cur;
+                if (off > X[t].dur / 2)
+                    s = c->la * 16 + p->pos, off -= X[t].dur;
+                micro = (int)(off / FD_MICRO);
+                micro = micro < -23 ? -23 : micro > 23 ? 23 : micro;
+            }
+            cap_on(t, pitch, vel, g_semis, s, micro);
         }
         return;
     }
+    cap_off(t, pitch);
     note_off(t, pitch);
     for (k = 0; k < 8; k++)
         if (R[k].on && R[k].t == t && R[k].pitch == pitch) {        /* let go: now its length is known */

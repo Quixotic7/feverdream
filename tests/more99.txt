@@ -1,0 +1,198 @@
+# What the Move's controls were missing (docs/M0-AUDIT.md 99): Capture, Grab, a track copied, wiped, removed and named,
+# a project duplicated and coloured, the host's further settings, and values that follow a source.
+speech 1
+expect type=2
+pad 1 100               # notes played with the clock stopped, and not recorded ..
+wait 120
+pad 1 0
+wait 130
+pad 3 100
+wait 120
+pad 3 0
+wait 300
+tap 52                  # .. Capture writes them into the clip
+said Captured 2 notes into clip 1
+wait 300
+shot c0-captured
+tap 52
+said Nothing was played to capture
+tap 56                  # and undo takes them out
+said UNDO CAPTURE
+wait 1200
+cc 49 127               # the settings: more of them
+step 2
+cc 49 0
+said SETTINGS
+cc 14 1
+said Metronome level: normal
+cc 71 6
+said Metronome level: loud
+cc 14 1
+tap 3
+said Record quantize: on
+cc 14 1
+said Grab takes the last 4 bars
+wait 300
+shot c1-settings
+cc 14 4
+said EXIT TO MOVE
+tap 51
+wait 1200
+cc 49 127               # Grab: Shift + Sampling
+tap 118
+cc 49 0
+said Grab, the last 4 bars
+cc 14 127
+said Grab takes the last 2 bars
+wait 300
+shot c2-grab
+pad 3 100
+pad 3 0
+wait 400
+said The last 2 bars are on pad 3
+expect snd=GRAB_1
+expect toast=GRABBED/2 BARS
+wait 1200
+tap 56                  # undo: the pad holds what it held
+said UNDO GRAB
+wait 1200
+cc 49 127               # the track's settings, and a press: the track's list
+step 3
+cc 49 0
+tap 3
+said NAME
+wait 300
+shot c3-track-list
+tap 3                   # its name, written as a project's is
+said Name of track 1: KIT
+pad 25 100
+pad 25 0
+tap 52
+said TRACK 1 KITA
+wait 1200
+tap 3                   # .. a copy of it onto track 2
+cc 14 1
+said COPY TO
+tap 3
+said Track 2
+wait 300
+shot c4-copy-to
+tap 3
+said Track 1 copied to track 2
+wait 1200
+tap 51
+tap 42                  # track 2 is a kit now
+expect type=2
+tap 56                  # and undo gives it back what it was
+said UNDO COPY TRACK
+expect type=0
+wait 1200
+cc 60 127               # Copy + two track buttons does the same
+tap 43
+said Track 1 copied
+tap 42
+said Track 1 copied to track 2
+cc 60 0
+expect type=2
+wait 1200
+cc 49 127               # removed: the track left empty
+step 3
+cc 49 0
+tap 3
+cc 14 3
+said Remove
+tap 3
+said Track 2 is empty
+expect type=4
+wait 1200
+tap 56
+expect type=2
+tap 43
+wait 1200
+cc 49 127               # the project: duplicated, and given a colour
+step 1
+cc 49 0
+cc 14 7
+said Copy: a copy
+cc 14 1
+said Colour: NONE
+tap 3
+said Colour: RED
+wait 300
+shot c5-colour
+cc 14 127
+tap 3
+wait 600
+said COPY KEPT
+wait 1200
+cc 14 1                 # the kit: Shift + a press, MACROS
+cc 14 127
+cc 49 127
+tap 3
+cc 49 0
+said KIT
+cc 14 3
+said Macros
+wait 300
+shot c6-sheet
+tap 3
+said Kit macros 1 to 8 of 8
+cc 71 20
+said Macro 1
+wait 1200
+shot c7-macros
+tap 51
+cc 49 127               # a kit kept, so that the kits' list has two: KIT 1 and the Move's DESK 808
+tap 3
+cc 49 0
+cc 14 2
+tap 3
+said KIT SAVED KIT 1
+wait 1300
+cc 49 127
+tap 3
+cc 49 0
+cc 14 1
+tap 3                   # LOAD KIT: the kit the wheel rests on is on the pads, to be played
+expect ov=12
+cc 14 1
+wait 700
+said DESK 808, on the pads
+expect snd=Kick_Round
+tap 51                  # Back: the track as it was
+wait 100
+said The kit as it was
+wait 300
+expect snd=HAT
+cc 49 127
+tap 3
+cc 49 0
+cc 14 1
+tap 3
+cc 14 1
+wait 700
+tap 3                   # a press: kept. Undo still brings the old kit back
+said KIT LOADED DESK 808
+wait 300
+expect snd=Kick_Round
+tap 56
+said UNDO LOAD KIT
+wait 300
+expect snd=HAT
+wait 1200
+cc 49 127               # .. and MAP MACRO: knob 1's value held by the macro turned last
+tap 3
+cc 49 0
+cc 14 6
+said Macro map
+tap 3
+said Mapping
+cc 71 10
+wait 300
+shot c8-map-turn
+wait 1200
+shot c9-map
+tap 3
+said MACRO 2
+tap 51
+state

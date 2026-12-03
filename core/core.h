@@ -331,6 +331,7 @@ typedef struct fd_project {
     char name[24];
     float bpm, master;
     uint8_t root, scale, metro, speech;
+    uint8_t col;                /* its colour, 0 to 15 (FD_PROJ_RGB), for a host that shows projects in colours (docs/M0-AUDIT.md 99) */
     uint8_t trk;                /* the chosen track: the one every client and the Move's own controls show (docs/M0-AUDIT.md 49) */
     float fx[FX_NP];            /* the returns and the master, 0..1 or a choice's number */
     uint16_t loop_a, loop_n;    /* the arrangement's loop: its first bar and how many; 0 bars: no loop */
@@ -620,6 +621,8 @@ void d_sample_builtin(int t, int slot, int which);
 void d_sample_none(int t, int slot);
 void d_sample_swap(int t, int a, int b);                /* two places of a track change sounds */
 float *d_sample_dup(int t, int slot, int *frames);      /* a place's own sound copied into new memory, from malloc; 0: it has none of its own to copy */
+void d_sample_copy2(int t, int a, int tb, int b, float *dup, int frames);       /* the same from a place of track t to a place of track tb */
+void d_click_level(int which);                          /* the metronome: 0 quiet, 1 as it was, 2 loud */
 void d_sample_copy(int t, int a, int b, float *dup, int frames);        /* place b sounds as place a does; dup: the copy d_sample_dup made, which becomes b's own */                    /* nothing in that place: a kit's empty pad */
 int d_sample_rate(int t, int slot);
 const char *d_sample_name(int t, int slot);
@@ -667,6 +670,8 @@ typedef struct {
     float *buf;
     char name[24];
 } fd_rec;
+void rc_ring(float *mem, int frames);                   /* the host: memory for two channels of that many frames, in which what the engine plays is always kept (Grab). None given: nothing is kept */
+int rc_grab(int bars, float **pcm, int *frames);        /* the last bars kept, copied out as a sound of two channels; how many bars, 0 none */
 void rc_free(void);             /* the recording just begun keeps no bars: it runs from now until it is told to end (a kit's pad) */
 const fd_rec *rc_get(void);
 void rc_input(const float *l, const float *r);          /* the host: the input for the block about to be made, as long as the block. Not given: silence */
@@ -804,6 +809,9 @@ extern fd_seq Q;
 
 void q_init(void);
 void q_play(int on);
+void q_count_in(int bars);                              /* with Record on, Play is counted in by so many bars (0, 1 or 2) of the metronome */
+int q_counting(void);                                   /* the beats still to come of a count-in; 0: none runs */
+void q_clock_out(int on);                               /* the clock goes out as MIDI: 24 to the quarter note, with Start and Stop */
 void q_retrigger(void);
 void q_launch(int t, int c, int now);                   /* c -1: stop the track */
 void q_arr_mode(int on);                                /* the arrangement drives the tracks, or the session does */
@@ -815,6 +823,11 @@ int q_step(int t);                                      /* the playhead's step i
 int q_lane_step(int t, int lane);                       /* a lane's own playhead, or the clip's when it has none */
 int q_page(int t);
 void q_pad_semis(int t, int pad, int semis, int vel);     /* a kit's pad struck so many semitones off its pitch: sounds, and is recorded so while Record is on */
+int q_capture_take(int t, int c, uint8_t *out, int max);   /* the notes played by hand on track t and not recorded, taken out as records of eight bytes worked out for its clip c; how many */
+int q_capture_write(int t, int c, const uint8_t *in, int n);    /* such records written into the clip; how many notes */
+int q_capture_n(int t);                                 /* how many are kept for it */
+void q_capture_clear(void);                             /* all of them forgotten */
+void q_rec_quant(int on);                               /* notes recorded and captured are put on their steps exactly */
 void q_pad(int t, int pitch, int vel);                  /* a pad: sounds, and is recorded while Record is on */
 /* a sequencer's way to start a note: at that tick, for len ticks. clip and step say whose locks it takes (-1: none) */
 void q_emit(int t, int64_t tick, int clip, int step, int pitch, int vel, int len, int slide);
@@ -887,7 +900,9 @@ int so_copy_file(const char *from, const char *to);
 int so_copy_wavs(const char *fromdir, const char *todir);
 int st_setting_speech(void);                            /* the host's own speech mode as it is kept, 0 to 2; -1: not kept yet */
 int st_setting_pads(void);                              /* how the pads answer the hand, packed (ctl.h, c_padfn_pack); -1: not kept yet */
-int st_settings_keep(int mode, int pads);               /* both written, whole */
+int st_project_colour(const char *name);                /* a project's colour, 0 to 15, from its file; 0: none */
+int st_setting_more(void);                              /* the host's further settings, packed (ctl.h, c_more_pack); -1: not kept yet */
+int st_settings_keep(int mode, int pads, int more);     /* all written, whole */
 /* the projects (core/store.c): a folder each under the data folder's projects/, by the folder's name */
 const char *st_project_name(void);                      /* the open one's */
 int st_project_named(const char *name);                 /* 1: that is a name a project's folder can have */

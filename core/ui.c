@@ -1806,6 +1806,78 @@ static void draw_sampling_kit(gfx *s)
     } else
         g_text(s, 2, 47, b, 1, 2);
 }
+/* Grab (docs/M0-AUDIT.md 99): how many bars it takes, large, over the eight bars that are kept, the ones it takes filled */
+static void draw_grab(gfx *s)
+{
+    const int bars = 1 << (C.set_grab & 3);
+    char b[12];
+    int i;
+    title_bar(s, "GRAB");
+    snprintf(b, sizeof b, "%d BAR%s", bars, bars == 1 ? "" : "S");
+    g_textc(s, 64, 14, b, 1, 3);
+    for (i = 0; i < 8; i++) {
+        const int x = 6 + i * 15;
+        if (i >= 8 - bars) g_fill(s, x, 46, 12, 12, 1);
+        else g_rect(s, x, 46, 12, 12, 1);
+    }
+}
+/* The mapping view (docs/M0-AUDIT.md 99): the source on the bar, and under each knob's name how far its value follows
+ * it, a bar from the middle to the right or to the left. A value that cannot follow anything is greyed */
+/* A kit's macros (docs/M0-AUDIT.md 100): eight tanks in a row, one under each knob, each filled as far as its macro
+ * stands. One that holds values is filled solid; one that holds none yet is filled with a dither, so that it is seen
+ * which macros do something. A knob with no macro has a low dotted mark. No words: a knob touched has the screen
+ * for its name and value. The second eight are the same row again, with two bars at the right of the title */
+static void draw_macros(gfx *s)
+{
+    const fd_track *t = &P.t[C.trk];
+    int i, j;
+    title_bar(s, C.mac_bank ? "MACROS 9-16" : "KIT MACROS");
+    for (i = 0; i < 8; i++) {
+        const int m = C.mac_bank * 8 + i, x = 2 + i * 16, top = 13, h = 49;
+        int holds = 0, fill, y;
+        if (m >= t->nmac) {
+            for (j = 0; j < 12; j += 2)
+                g_set(s, x + j, top + h - 1, 1);
+            continue;
+        }
+        for (j = 0; j < t->nmap; j++)
+            holds |= t->map[j].layer == ML_MAC && t->map[j].src == m;
+        g_rect(s, x, top, 12, h, 1);
+        fill = (int)(t->mac[m] * (float)(h - 4) + 0.5f);
+        for (y = top + h - 2 - fill; y < top + h - 2; y++)
+            for (j = 2; j < 10; j++)
+                if (holds || ((j + y) & 1))
+                    g_set(s, x + j, y, 1);
+        g_hl(s, x + 1, top + h - 3 - fill, 10, 1);       /* where it stands, seen at nothing too */
+        if (m == C.map_src[ML_MAC] % FD_NMAC)            /* the one turned last, which a name and a mapping are for */
+            g_fill(s, x + 3, top - 2, 6, 1, 1);
+    }
+}
+static void draw_map(gfx *s)
+{
+    char t[32];
+    int i;
+    c_map_title(t, sizeof t);
+    title_bar(s, t);
+    for (i = 0; i < 8; i++) {
+        const int cx = (i % 4) * 32, y = 11 + (i / 4) * 27;
+        fd_target g;
+        float amt;
+        char lab[9];
+        if (!c_target(i, &g))
+            continue;
+        lab_fit(lab, g.p->label);
+        g_tiny(s, cx + (32 - g_tinyw(lab, 1)) / 2, y, lab, 1, 1);
+        if (!c_map_amount(i, &amt)) {
+            dv_grey(s, cx + 1, y, 30, 8);
+            continue;
+        }
+        g_rect(s, cx + 3, y + 9, 27, 9, 1);
+        g_vl(s, cx + 16, y + 8, 11, 1);
+        if (amt > 0) g_fill(s, cx + 16, y + 11, 1 + (int)(amt * 12.0f + 0.5f), 5, 1);
+        else if (amt < 0) g_fill(s, cx + 16 - (int)(-amt * 12.0f + 0.5f), y + 11, 1 + (int)(-amt * 12.0f + 0.5f), 5, 1);
+    }
+}
 static void draw_sampling(gfx *s)
 {
     const int t = C.trk, blink = (int)((C.now / 250u) & 1u);
@@ -2024,6 +2096,17 @@ void ui_draw(gfx *s, uint32_t now)
     if ((C.mode == MODE_SESSION || C.mixer) && C.spg == SP_TRACK && C.pop == POP_ENC && C.pop_enc < MX_NP)
         g_track_par = C.pop_enc;                        /* TRACK: the bars follow the knob touched */
     g_clear(s);
+    if (q_counting()) {                                 /* a count-in (docs/M0-AUDIT.md 100): the beats to come, the whole screen; a box a beat below */
+        const int left = q_counting(), in_bar = (left - 1) % 4 + 1;
+        char b[4];
+        snprintf(b, sizeof b, "%d", in_bar);
+        g_textc(s, 64, 6, b, 1, 4);
+        for (i = 0; i < 4; i++) {
+            if (i < 4 - in_bar + 1) g_fill(s, 26 + i * 20, 50, 16, 10, 1);
+            else g_rect(s, 26 + i * 20, 50, 16, 10, 1);
+        }
+        return;
+    }
     if (C.now < C.toast_until) {                        /* a message: the whole screen for a second */
         if (C.toast[1][0]) {
             /* both lines in one size: the small one for both if either is too long for the large (the owner's rule for a menu's rows, docs/M0-AUDIT.md 94) */
@@ -2057,6 +2140,12 @@ void ui_draw(gfx *s, uint32_t now)
         icons_named(s, 11, 27);
         return;
     }
+    if (C.macv && C.mode == MODE_NOTE) {                /* a kit's macros on the knobs (docs/M0-AUDIT.md 99) */
+        if (C.pop == POP_ENC && draw_enc(s))
+            return;
+        draw_macros(s);
+        return;
+    }
     if (C.now < C.tpop_until) {                         /* a track chosen: the popup, for a second */
         track_pop(s, C.tpop_trk);
         return;
@@ -2087,6 +2176,10 @@ void ui_draw(gfx *s, uint32_t now)
         corner(s);
         return;
     }
+    if (C.grab) {
+        draw_grab(s);
+        return;
+    }
     if (C.pop == POP_LOOP || (C.mode == MODE_NOTE && (C.loop_latch || (C.loop.down && C.loop.held && !Q.fill)))) {
         draw_loop(s);
         corner(s);
@@ -2113,6 +2206,10 @@ void ui_draw(gfx *s, uint32_t now)
         }
         return;
     }
+    if (C.mapv && C.indev[C.trk] && !c_held_steps(0)) {
+        draw_map(s);
+        return;
+    }
     draw_note(s);
 }
 
@@ -2132,7 +2229,16 @@ void ui_words(char *out, int cap)
     }
     if (C.tset) {
         snprintf(out, (size_t)cap, k->type == TY_AUDIO ? "Track %d, %s, settings: where its sound goes, whether it hears the input, its level and its pan"
-                 : "Track %d, %s, settings: where its sound goes, whether it hears the input, its MIDI channels out and in, the track its notes also play, its level and its pan%s", t + 1, k->name, k->type == TY_KIT ? ". Press the wheel to save or load the kit" : k->type == TY_SYNTH ? ". Press the wheel to save or load its instrument" : "");
+                 : "Track %d, %s, settings: where its sound goes, whether it hears the input, its MIDI channels out and in, the track its notes also play, its level and its pan%s", t + 1, k->name, ". Press the wheel for the track's list: its name, a copy of it, its clips wiped, the track removed");
+        return;
+    }
+    if (C.grab) {
+        snprintf(out, (size_t)cap, k->type == TY_KIT ? "Grab, the last %d bar%s. Turn the wheel for how many. Press a pad to put them on it" : k->type == TY_AUDIO ? "Grab, the last %d bar%s. Turn the wheel for how many. Press the wheel to put them in clip %d"
+                 : "Grab, the last %d bar%s. Turn the wheel for how many. Press the wheel to make them the sampler's sound", 1 << (C.set_grab & 3), (C.set_grab & 3) ? "s" : "", k->clip_sel + 1);
+        return;
+    }
+    if (C.macv && C.mode == MODE_NOTE) {
+        snprintf(out, (size_t)cap, "Kit macros %d to %d of %d. Each knob is a macro, and moves every value it holds. Press the wheel to name one or to set how many there are", C.mac_bank * 8 + 1, k->nmac < C.mac_bank * 8 + 8 ? k->nmac : C.mac_bank * 8 + 8, k->nmac);
         return;
     }
     if (C.sampling) {
@@ -2193,6 +2299,11 @@ void ui_words(char *out, int cap)
         const int n = c_clip()->tn;
         if (n) snprintf(out, (size_t)cap, "Track %d, %s. Tumble sequencer, %d note%s in it%s", t + 1, k->name, n, n == 1 ? "" : "s", c_dev_off(t, DV_SEQ) ? ", off" : "");
         else snprintf(out, (size_t)cap, "Track %d, %s. Tumble sequencer, empty. Play a pad to drop a note in", t + 1, k->name);
+        return;
+    }
+    if (C.mapv && C.indev[t]) {
+        c_map_title(b, sizeof b);
+        snprintf(out, (size_t)cap, "Mapping, %s. %s. Each knob sets how far its value follows it", d->say, b + 8);
         return;
     }
     if (!C.indev[t])

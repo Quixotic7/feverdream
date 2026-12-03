@@ -17,6 +17,7 @@
  * Afterwards a thread that may take the time puts the recording away (the settle, again a command): a copy just its
  * size, stored where the host has files, takes the place of the long memory it was recorded in. Until then that
  * memory is the recorder's, lent to the sampler, and nobody else lets it go. */
+#include <stdlib.h>
 #include <string.h>
 
 #include "cmd.h"
@@ -149,12 +150,14 @@ void rc_step(int64_t t1, int at)
     }
 }
 
+static void ring_write(const float *l, const float *r, int n);
 /* After the mix of a stretch is made, before the master's level (dsp.c): n frames of it. The input's level is
  * always measured, so a page can show it before anything is recorded */
 void rc_tap(const float *l, const float *r, int n)
 {
     const float *a = R.src == RS_MIX ? l : R.src == RS_RIGHT ? g_cr : g_cl, *b = R.src == RS_MIX ? r : R.src == RS_LEFT ? g_cl : g_cr;
     int i;
+    ring_write(l, r, n);
     if (g_cl) {
         float pk = g_peak * 0.996f;
         for (i = 0; i < n; i++) {
@@ -174,6 +177,64 @@ void rc_tap(const float *l, const float *r, int n)
         if (R.state == RC_TAIL && R.n >= g_tail)
             R.state = RC_DONE;
     }
+}
+
+/* Grab (docs/DESIGN.md 10, docs/M0-AUDIT.md 99): what the engine played is always kept, in a ring the host gave, both
+ * sides, as it stands before the master's level. The thread that makes the sound writes it; a thread that may take the
+ * time copies the last bars out of it into memory of its own, far enough behind the writing that nothing it reads is
+ * being written */
+static float *g_ring;
+static int g_rcap;
+static volatile int g_rw;
+static volatile int64_t g_rtot;
+void rc_ring(float *mem, int frames) { g_ring = mem, g_rcap = mem ? frames : 0, g_rw = 0, g_rtot = 0; }
+static void ring_write(const float *l, const float *r, int n)
+{
+    int w = g_rw, i;
+    if (!g_ring)
+        return;
+    for (i = 0; i < n; i++) {
+        g_ring[2 * w] = l[i], g_ring[2 * w + 1] = r[i];
+        if (++w == g_rcap)
+            w = 0;
+    }
+    g_rw = w, g_rtot += n;
+}
+/* the last bars of it, as a sound of two channels from malloc (the right's frames after the left's and four more).
+ * Fewer bars when that many are not kept. Returns how many bars, 0: none, with *pcm 0 */
+int rc_grab(int bars, float **pcm, int *frames)
+{
+    const double bf = (double)FD_SR * 240.0 / (double)(P.bpm < 20 ? 20 : P.bpm);
+    const int w = g_rw, back = Q.playing ? (int)((double)((FD_BAR - (q_quant() - Q.tick) % FD_BAR) % FD_BAR) / (double)FD_BAR * bf) : 0;
+    const int64_t have = g_rtot;
+    float *d;
+    int n, a, i;
+    *pcm = 0, *frames = 0;
+    if (!g_ring)
+        return 0;
+    bars = bars >= 8 ? 8 : bars >= 4 ? 4 : bars >= 2 ? 2 : 1;
+    for (;; bars /= 2) {
+        n = (int)(bf * bars + 0.5);
+        if (n + back <= g_rcap - 8192 && n + back <= have)
+            break;
+        if (bars == 1)
+            return 0;
+    }
+    if (n < 64 || !(d = malloc(sizeof(float) * (size_t)(n + 4) * 2)))
+        return 0;
+    a = ((w - back - n) % g_rcap + g_rcap) % g_rcap;
+    for (i = 0; i < n; i++) {
+        d[i] = g_ring[2 * a], d[n + 4 + i] = g_ring[2 * a + 1];
+        if (++a == g_rcap)
+            a = 0;
+    }
+    for (i = 0; i < 64; i++) {                          /* its two ends let down over a millisecond: a loop cut at a bar does not click */
+        const float g = (float)i / 64.0f;
+        d[i] *= g, d[n + 4 + i] *= g, d[n - 1 - i] *= g, d[2 * n + 3 - i] *= g;
+    }
+    memset(d + n, 0, sizeof(float) * 4), memset(d + 2 * n + 4, 0, sizeof(float) * 4);
+    *pcm = d, *frames = n;
+    return bars;
 }
 
 /* What is plugged in, as far as the host can tell (the Move's surface says: docs/M0-AUDIT.md 32). which 0: the way
