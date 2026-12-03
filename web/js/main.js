@@ -23,6 +23,10 @@ const PAL = ["#f07a28", "#f2d22e", "#4bd26b", "#2cc6d2", "#4c8df6", "#9b7bff", "
 const ACC = { top: "#f07a28", browser: "#2cc6d2", dev: "#2cc6d2", clip: "#f2d22e", fx: "#f07a28", mix: "#4bd26b", ok: "#4bd26b", warn: "#f2d22e" };
 let FG = INK;                                           // what a shape is drawn in when it names no colour: a device's own colour while its picture is drawn
 const fades = new Map();
+function tint(c, a) {                                   // a colour lifted towards the ink: a of the ink, the rest it
+  const n = parseInt(c.slice(1), 16), q = parseInt(INK.slice(1), 16), m = (sh) => Math.round(((q >> sh) & 255) * a + ((n >> sh) & 255) * (1 - a));
+  return "#" + ((1 << 24) | m(16) << 16 | m(8) << 8 | m(0)).toString(16).slice(1);
+}
 function fade(c, a) {                                   // a colour sunk towards the page: a of it, the rest page
   const k = c + a;
   let v = fades.get(k);
@@ -4340,7 +4344,7 @@ function drawRack(bx, by, t, cur, ox) {
         : { tip: "Pad " + (l + 1) + " " + name + tip, start: () => { trig = now; send("w_pad", t, 36 + l, 100); return 0; }, end: () => send("w_pad", t, 36 + l, 0) });
       const lit = on || (!click && sounding), pen = lit ? PAPER : k.heard ? fade(PAPER, o2 ? 1 : 0.55) : o2 ? INK : GREY;
       if (on) fillr(sx + 1, sy + 1, 8, 8, hue);         // off: a plain mark on the pad. On: a block of its own colour. Under the pointer: outlined
-      else if (o2) fillr(sx + 1, sy + 1, 8, 8, fade(k.heard ? PAPER : INK, 0.3));      // (no box about it: the owner, docs/M0-AUDIT.md 88)
+      else if (o2) fillr(sx + 1, sy + 1, 8, 8, k.heard ? tint(c, 0.45) : fade(INK, 0.3));      // a lighter tile of the pad's own colour, the mark dark on it (the owner, docs/M0-AUDIT.md 90)
       if (click) text(sx + 3, sy + 2, ch, pen);
       else for (let q = 0; q < 3; q++) rect(sx + 3 + q, sy + 2 + q, 1, 5 - 2 * q, sounding ? (me ? c : PAPER) : pen);      // play: a small triangle
     });

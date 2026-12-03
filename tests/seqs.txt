@@ -12,7 +12,7 @@ expect ov=9
 said EUCLID 4
 wait 400
 shot 70-tools-euclid
-led cc 71 120
+led cc 71 19562495      # (blue, not white: in a list the knob is not the device's)
 led cc 72 0
 tap 3                   # a press: four hits spread evenly over the loop, on the chosen pad's row
 said EUCLID 4, done, on the chosen pad

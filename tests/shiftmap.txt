@@ -44,7 +44,7 @@ said Pitches, +0 to +15 semitones
 wait 300
 shot c0-layout-pitches
 tap 51                  # Back: the pads as they were
-said LEFT AS IT WAS
+expect ov=0             # (nothing is announced: the view comes back, in its own words)
 expect lay=0
 expect ov=0
 wait 1100
@@ -126,6 +126,13 @@ said Velocity curve: soft
 tap 3
 cc 14 1
 said Pad sensitivity: medium
+led cc 71 18634154      # knob 1 is the chosen row's value, lit blue as far as it is along
+cc 71 6                 # and it sets it, with no click
+said Pad sensitivity: high
+cc 71 122
+said Pad sensitivity: medium
+wait 300
+shot c7-pad-functions-last
 tap 51
 expect ov=0
 cc 49 127               # Step 10 twice, quickly: fixed and played change places at once
@@ -212,8 +219,11 @@ step 11
 cc 49 0
 expect off=0
 wait 1100
-cc 49 127               # Shift + Step 3: the track's settings, a page of knobs over the view
-step 3
+cc 49 127               # Shift held: the steps are shortcuts, so the clip's steps are not shown
+led note 16 0
+led note 20 0
+step 3                  # Shift + Step 3: the track's settings, a page of knobs over the view. Its step is lit while Shift is held
+led note 18 120
 cc 49 0
 expect tset=1
 said Track 2, BASS, settings: where its sound goes, whether it hears the input, its MIDI channels out and in, the track its notes also play, its level and its pan

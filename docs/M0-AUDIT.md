@@ -5747,3 +5747,67 @@ question, and Cmd+Z brought the synth back with its sound and its steps. The pag
 **Installed again, with these four**, the same day: the host's md5 `a3a38d34930b15ee2e5f1342b54f59e8`, on the unit
 and here alike. Backed up first to `BackupSets/feverdream-move-20261202-before-89b/` (`move.tar.gz`,
 `projects.tar.gz`). Schwung's three files are as they were. Started and running; no control was pressed on it.
+
+## 90. The pad's buttons under the pointer (2 December 2026)
+
+**The owner:** the highlight of a pad's M in the page "looks bad": "the black box completely blanks out the M".
+
+**The cause.** A button of a pad under the pointer was filled with `fade(PAPER, 0.3)`. `fade` sinks a colour
+towards the page, so the page's own colour sunk is the page's colour: a black tile, and the mark on it drawn in
+the same black.
+
+**Now** (`web/js/main.js`, `tint`, `drawRack`): the tile is the pad's own colour lifted towards the ink, 45 parts
+in a hundred, and the mark stays dark on it. A pad that is not to be heard keeps its pale tile.
+
+**Checked.** In the page, the pointer on KICK's M and then its S: a 16 by 16 tile of the lifted colour, with the
+mark's dark pixels inside it (40 and 52 of them), read from the canvas. **Not checked:** not looked at at full
+size, as the test pane was small; the owner's eye on it is the check that counts.
+
+## 91. The Shift menus after a day on the unit (2 December 2026)
+
+**The owner, on the Move:** the step lights should not show while Shift is held, and a mode that is active should
+be lit; no "Left as was" on leaving a shortcut menu; in a menu of settings knob 1 should edit the chosen one with
+no click, its light showing the value, in a colour that is not the device's knobs'; the first option should be at
+the top with the cursor beside it, not in the middle; a parameter should be read without waiting for its text to
+run along, in a smaller face if need be, the value right-aligned; Plus and Minus for the octave should look as
+the octave of the scale page does; a device switched off needs a better sign than a line through its icon; and
+being inside a device's pages should be seen, perhaps by an inverted header.
+
+**Built** (`core/ctl.c`, `core/ui.c`, `core/leds.c`).
+
+- *Steps under Shift.* While Shift is held a step's light is dark, but for a step whose list or page stands open
+  and for step 6 while the metronome is on: those are white. The icons under the steps are lit as before.
+- *No LEFT AS IT WAS*, from the layouts or from the sound browser. The view comes back and is said as any view is.
+- *Lists begin at the top.* The first row is the top one with the cursor beside it, the last the bottom one;
+  between them the chosen row is the middle one and the rows slide. The sound browser keeps its middle row (not
+  asked for either way: it is RemoteFM1's own picture).
+- *A setting's row* is its name in the face at its drawn size at the left and its value at twice that at the
+  right edge, both whole: VEL PLAYED, LEVEL 100, CURVE LINEAR, SENS MEDIUM, SPEECH ON. Any other row too long for
+  the large face is drawn whole in the small one (EXIT TO MOVE) and does not run along. This sets aside "no small
+  text" for these rows, at the owner's word.
+- *Knob 1 is the chosen row's value* in Pad Functions and for Speech: a level by ones, a choice a place in six
+  clicks, said as it changes. A click still changes a choice and still opens the level for the wheel. Knob 1 no
+  longer sets the fixed level from every row.
+- *Knob lights in a list or on a shortcut's page* (track settings, the scale's page, the mixer) are blue, four
+  strengths by the value, sent as an exact colour (`led_rgb` on a control). In a list only knob 1 is lit, and
+  only where the row has a value.
+- *The octave by Plus and Minus* raises the card the pads' page shows for its octave knob (`ENC_OCT`, a target
+  that is no knob), with no knob's number on it.
+- *A device switched off* is a lamp put out: on the belt its picture keeps every other dot, the chosen one's tile
+  is a dashed frame, not lit, and OFF stands large in the corner. On its page, at the chain, OFF is a lit tag
+  beside its name.
+- *Inside a device* the header is lit, dark words on it. At the chain it is words on the dark over a dotted line.
+
+**Checked.** `make check` passes. `tests/shiftmap.txt` has the steps dark under Shift and step 3 lit while its
+page is open, knob 1's blue light and its setting of a row. The screens were looked at from the simulator: the
+octave card, the lit header, the off belt and page, lists at their first, second and last rows, the settings
+rows.
+
+**Not checked.** Nothing on the Move. Whether its knob lights take an exact colour is not known: until now only
+the pads were sent one, and if the knobs do not, they will be dark or wrong in these menus. Inside a device
+that is switched off, the header does not say OFF. The sampler's front view and TUMBLE have no header to light.
+
+**Installed** the same day: the host's md5 `2e183867262e7e7721b2ec50d963372e`, on the unit and here alike. Backed
+up first to `BackupSets/feverdream-move-20261202-before-91/`. Schwung's three files are as they were. Running; no
+control was pressed on it.
+

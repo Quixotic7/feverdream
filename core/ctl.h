@@ -161,6 +161,9 @@ void c_ov_item(int i, char *out, int cap);
 const char *c_ov_title(void);
 int c_shift_live(int i);
 int c_shift_open(int i);                        /* 1: that step's shortcut is what is open now: its icon stays lit */
+int c_ov_split(int i, char *lab, int lcap, char *val, int vcap);   /* 1: the row is a setting, its name and value apart */
+int c_ov_knob(float *v);                        /* 1: knob 1 is the chosen row's value; *v how far along it is, 0..1 */
+#define ENC_OCT 64                              /* not a knob: the pads' octave, as c_target's encoder, for its card */
 int c_ov_cur(int row);                          /* a list's row: CUR_*, what a click on it does */
 int c_lay_at(int row);
 int c_padfn_pack(void);                         /* how the pads answer the hand, as one number for the settings file */

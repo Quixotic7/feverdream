@@ -180,11 +180,18 @@ static int kit_pad_rgb(int pad, uint32_t now, int rgb[3])
     return 1;
 }
 
-static uint8_t step_led(int i, int blink, int fast)
+/* a shortcut that is a thing switched on, or a list or page standing open: its step is lit while Shift is held */
+static int shift_on(int i)
+{
+    return c_shift_open(i) || (i == 5 && P.metro);
+}
+static uint8_t step_led(int i, int blink, int fast, int shift)
 {
     const int t = C.trk;
     const fd_clip *c = c_clip();
     (void)fast;
+    if (shift)                                          /* Shift held: the steps are the shortcuts, not the clip's steps (docs/M0-AUDIT.md 91) */
+        return shift_on(i) ? C_WHITE : C_OFF;
     if (C.ov || C.sampling)
         return C_OFF;
     if (C.mode == MODE_SESSION) {
@@ -240,16 +247,24 @@ void leds_update(uint32_t now)
         else led_send(0, N_PAD0 + i, pad_led(i, blink));
     }
     for (i = 0; i < 16; i++) {
-        led_send(0, N_STEP0 + i, step_led(i, blink, fast));
+        led_send(0, N_STEP0 + i, step_led(i, blink, fast, shift));
         /* the icon under a step: lit when the step is a function (R6) */
         led_send(1, CC_STEP_ICON0 + i, (uint8_t)((shift && c_shift_live(i)) || c_shift_open(i) ? 124 : 0));       /* .. and while what it opened is open */
     }
     for (i = 0; i < 8; i++) {                           /* a knob in use is lit (R4), as bright as its value */
         static const uint8_t LV[4] = { C_DGREY, C_GREY, C_LGREY, C_WHITE };
+        /* in a list or on a page a shortcut opened the knobs are not the device's: lit blue, not white (docs/M0-AUDIT.md 91) */
+        static const uint8_t MB[4] = { 40, 96, 170, 255 };
+        const int menu = C.ov || C.tset || C.pads_view || C.mixer;
         float v;
         int k;
-        if (C.ov == OV_TOOLS) {                         /* the Tools belt: knob 1 is how much, where the tool has a how much */
-            led_send(1, CC_KNOB1 + i, (uint8_t)(i == 0 && c_tool_has_amount(C.ov_sel) ? C_WHITE : C_OFF));
+        if (C.ov) {                                     /* a list: knob 1 is the chosen row's value, where it has one */
+            if (i == 0 && c_ov_knob(&v)) {
+                k = (int)(v * 4);
+                k = MB[k < 0 ? 0 : k > 3 ? 3 : k];
+                led_rgb(1, CC_KNOB1 + i, k / 6, k / 2, k);
+            } else
+                led_send(1, CC_KNOB1 + i, C_OFF);
             continue;
         }
         if (!c_target(i, &g)) {
@@ -257,7 +272,8 @@ void leds_update(uint32_t now)
             continue;
         }
         if (c_idle(&g, 0)) {                            /* a knob that does nothing as things stand: lit, at its dimmest */
-            led_send(1, CC_KNOB1 + i, LV[0]);
+            if (menu) led_rgb(1, CC_KNOB1 + i, MB[0] / 6, MB[0] / 2, MB[0]);
+            else led_send(1, CC_KNOB1 + i, LV[0]);
             continue;
         }
         v = par_norm(g.p, c_target_get(&g));
@@ -266,7 +282,9 @@ void leds_update(uint32_t now)
         if (g.p->curve == CV_BI || g.p->unit == U_PAN)  /* from the middle: dimmest there, brighter either way */
             v = fabsf(v - 0.5f) * 2;
         k = (int)(v * 4);
-        led_send(1, CC_KNOB1 + i, LV[k < 0 ? 0 : k > 3 ? 3 : k]);
+        k = k < 0 ? 0 : k > 3 ? 3 : k;
+        if (menu) led_rgb(1, CC_KNOB1 + i, MB[k] / 6, MB[k] / 2, MB[k]);
+        else led_send(1, CC_KNOB1 + i, LV[k]);
     }
     for (i = 0; i < 4; i++) {
         uint8_t v;

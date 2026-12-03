@@ -25,7 +25,7 @@ tap 51                  # Back: up, to the places
 said Starter sounds
 expect osel=0
 tap 51                  # Back at the top: out, and the pad has what it had
-said LEFT AS IT WAS
+expect ov=0             # (nothing is announced: the view comes back, in its own words)
 expect ov=0
 wait 200
 expect snd=KICK

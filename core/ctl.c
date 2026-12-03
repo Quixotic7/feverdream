@@ -486,6 +486,10 @@ int c_target(int i, fd_target *o)
 {
     const int t = C.trk;
     const fd_page *pg;
+    if (i == ENC_OCT) {                                 /* not a knob: the pads' octave, moved with Plus and Minus, for its card */
+        o->track = t, o->dv = DV_PADS, o->d = dev_of(t, DV_PADS), o->trig = 0, o->p = dev_param(o->d, PD_OCT);
+        return o->p != 0;
+    }
     if (i < 0 || i > 7 || C.ov || C.sampling)           /* (Sampling Mode takes the eight knobs and has no job for them: R3) */
         return 0;
     if (!C.tset && (C.mode == MODE_SESSION || C.mixer)) {
@@ -994,6 +998,39 @@ void c_ov_item(int i, char *out, int cap)
     }
 }
 
+/* A row that is a setting: its name and its value apart, for a line that shows both at once (docs/M0-AUDIT.md 91) */
+int c_ov_split(int i, char *lab, int lcap, char *val, int vcap)
+{
+    if (C.ov == OV_PADFN) {
+        static const char *const L[4] = { "VEL", "LEVEL", "CURVE", "SENS" };
+        snprintf(lab, (size_t)lcap, "%s", L[i & 3]);
+        if (i == 0) snprintf(val, (size_t)vcap, "%s", C.pf_fixed ? "FIXED" : "PLAYED");
+        else if (i == 1) snprintf(val, (size_t)vcap, "%d", C.pf_level);
+        else if (i == 2) snprintf(val, (size_t)vcap, "%s", PF_CURVE[C.pf_curve % 3]);
+        else snprintf(val, (size_t)vcap, "%s", PF_SENS[C.pf_sens % 3]);
+        return 1;
+    }
+    if (C.ov == OV_SETUP && i == 0) {
+        snprintf(lab, (size_t)lcap, "SPEECH"), snprintf(val, (size_t)vcap, "%s", SPEECH_NAME[P.speech % 3]);
+        return 1;
+    }
+    return 0;
+}
+/* Knob 1 in a list is the chosen row's value, where the row has one: 1, and how far along it is, for its light */
+int c_ov_knob(float *v)
+{
+    float x = 1;
+    int has = 0;
+    if (C.ov == OV_PADFN)
+        has = 1, x = C.ov_sel == 0 ? (float)C.pf_fixed : C.ov_sel == 1 ? (float)C.pf_level / 127.0f : (float)(C.ov_sel == 2 ? C.pf_curve : C.pf_sens) / 2.0f;
+    else if (C.ov == OV_SETUP && C.ov_sel == 0)
+        has = 1, x = (float)(P.speech % 3) / 2.0f;
+    else if (C.ov == OV_TOOLS)
+        has = c_tool_has_amount(C.ov_sel);
+    if (v) *v = x;
+    return has;
+}
+
 const char *c_ov_title(void)
 {
     static const char *const N[] = { "", "SETTINGS", "TEMPO", "SAMPLE", "TRACK TYPE", "EFFECT", "", "", "SEQUENCER", "CLIP TOOLS", "PAD SOURCE", "", "", "PROJECTS", "PAD LAYOUT", "INSTRUMENT", "TOOLS", "PAD FUNCTIONS" };
@@ -1230,9 +1267,8 @@ static void br_back(void)
         else if (P.t[C.br.t].type == TY_KIT)
             cmd(FC_PAD_CLEAR, C.br.t, -1, C.br.slot, 0, 0, 0);
         C.br.changed = 0;
-        msg("LEFT AS", "IT WAS");
-    } else
-        say_view();
+    }
+    say_view();
 }
 /* the wheel moved the list: where it rests is loaded a moment later */
 static void br_moved(int d)
@@ -2519,10 +2555,36 @@ static void enc_turn(int i, int d)
         }
         return;
     }
-    if (C.ov == OV_PADFN) {                             /* knob 1 is the fixed level, from any row */
-        if (i == 0) {
+    if (C.ov == OV_PADFN || C.ov == OV_SETUP) {         /* knob 1 is the chosen row's value, with no click: a level by ones, a choice a place in six clicks */
+        int n;
+        if (i != 0 || (C.ov == OV_SETUP && C.ov_sel != 0))
+            return;
+        if (C.ov == OV_PADFN && C.ov_sel == 1) {
             C.pf_level = clampi(C.pf_level + d, 1, 127);
             padfn_say(1);
+            return;
+        }
+        C.acc[0] += d;
+        n = C.acc[0] / 6;
+        C.acc[0] -= n * 6;
+        if (!n)
+            return;
+        if (C.ov == OV_SETUP) {
+            const int to = clampi(P.speech % 3 + n, 0, 2);
+            if (to != P.speech) {
+                cmd(FC_SPEECH, -1, -1, to, 0, 0, 0);
+                say("!Speech %s", P.speech == SP_OFF ? "off" : P.speech == SP_ON ? "on" : "jog wheel");
+            }
+            return;
+        }
+        {
+            const int was = C.ov_sel == 0 ? C.pf_fixed : C.ov_sel == 2 ? C.pf_curve : C.pf_sens, to = clampi(was + n, 0, C.ov_sel == 0 ? 1 : 2);
+            if (to == was)
+                return;
+            if (C.ov_sel == 0) C.pf_fixed = (uint8_t)to;
+            else if (C.ov_sel == 2) C.pf_curve = (uint8_t)to;
+            else C.pf_sens = (uint8_t)to;
+            padfn_say(C.ov_sel);
         }
         return;
     }
@@ -2856,7 +2918,7 @@ static void back_click(void)
     if (C.ov == OV_LAYOUT) {                            /* the pads as they were laid out before the list opened */
         param(t, DV_PADS, PD_LAYOUT, (float)C.lay_was, -1);
         C.ov = OV_NONE;
-        msg("LEFT AS", "IT WAS");
+        say_view();
         return;
     }
     if (C.ov) C.ov = OV_NONE;
@@ -2972,7 +3034,7 @@ static void plus_minus(int d)
         return;
     param(C.trk, DV_PADS, PD_OCT, (float)clampi(t->oct + d, -3, 4), -1);
     snprintf(num, sizeof num, "%+d", t->oct);
-    pop_text("OCTAVE", num, "", (float)(t->oct + 3) / 7.0f);
+    C.pop = POP_ENC, C.pop_enc = ENC_OCT, C.pop_until = C.now + 1000u;      /* the card the pads' page shows for its octave knob */
     say("Octave %s", num);
 }
 

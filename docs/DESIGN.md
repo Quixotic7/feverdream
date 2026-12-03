@@ -1364,7 +1364,7 @@ down; a list or a page stays until Back, or the same shortcut again, and its ico
 | 7 | Change the chosen device: an effect's kinds, a synth's instruments, a pad's sources, the sequencers, a sampler's sounds | list | yes |
 | 8 | Pad Layout, a set for each kind of track. Kit: PITCHES (sixteen semitones upward; Plus and Minus move them an octave, Shift with them is the banks), VELOCITY, LAYERS, 32 PADS, then CHOP. Synth and sampler: ISO KEY, ISO CHROM, 2 OCTAVES, 4 OCTAVES. The pads are laid out as the wheel turns; a press keeps it, Back puts the old one back | list | all but CHOP |
 | 9 | Scale: root, scale and octave on the pads' own page, and where the track's scale is from: GLOBAL, NONE (every semitone) or TRACK (its own). The layouts follow it | page | yes |
-| 10 | Pad Functions: velocity played or fixed, the fixed level, the curve, the sensitivity. The device's own settings, kept as Speech is. The step twice, quickly: fixed and played change places | list | yes |
+| 10 | Pad Functions: velocity played or fixed, the fixed level, the curve, the sensitivity. The device's own settings, kept as Speech is. Knob 1 is the chosen row's value. The step twice, quickly: fixed and played change places | list | yes |
 | 11 | Power of the chosen device | at once | yes |
 | 12 | Mixer and routing pages over Note Mode (section 8.2) | page | yes |
 | 13 | Tools, for the chosen pad or sound: BAKE, BAKE TO NEW, TRIM, NORMALIZE; then bounce and freeze | list | the four named |

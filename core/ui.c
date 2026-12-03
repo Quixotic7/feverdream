@@ -444,8 +444,18 @@ static void big(gfx *s, icon_fn fn, int x, int y)       /* an icon at twice its 
                 g_fill(s, x + 2 * i, y + 2 * j, 2, 2, 1);
 }
 
+/* a picture put out: every other dot of it taken away */
+static void unlit(gfx *s, int x, int y, int w, int h)
+{
+    int i, j;
+    for (j = 0; j < h; j++)
+        for (i = 0; i < w; i++)
+            if ((x + i + y + j) & 1)
+                g_set(s, x + i, y + j, 0);
+}
 /* the belt (3.5): it has the whole screen while the wheel turns; the choice stays in the middle. A box whose device is
- * switched off is struck through (struck: a mark a box, or 0) */
+ * switched off is a lamp put out (struck: a mark a box, or 0): its picture half its dots, and the chosen one's tile not
+ * lit but a dashed frame, with OFF in the corner (the owner, docs/M0-AUDIT.md 91: no line through it) */
 static void belt(gfx *s, icon_fn *icons, int n, int sel, float off, const char *name, const uint8_t *struck)
 {
     const int o = (int)lroundf(off), moving = o > 1 || o < -1, x1 = GW;
@@ -454,16 +464,20 @@ static void belt(gfx *s, icon_fn *icons, int n, int sel, float off, const char *
         const int d = i - sel;
         if (!moving && d == 0) {
             big(s, icons[i], 46, 1);
-            if (struck && struck[i])
-                g_line(s, 46, 36, 81, 1, 1), g_line(s, 47, 37, 82, 2, 1), g_line(s, 46, 35, 80, 1, 1);
-            g_inv(s, 45, 0, 38, 38);
+            if (struck && struck[i]) {
+                unlit(s, 46, 1, 36, 36);
+                g_dash(s, 45, 0, 82, 0, 3, 2, 1), g_dash(s, 45, 37, 82, 37, 3, 2, 1);
+                g_dash(s, 45, 0, 45, 37, 3, 2, 1), g_dash(s, 82, 0, 82, 37, 3, 2, 1);
+                g_text(s, 2, 2, "OFF", 1, 2);
+            } else
+                g_inv(s, 45, 0, 38, 38);
             continue;
         }
         x = moving ? 55 + d * 22 + o : 55 + d * 22 + (d > 0 ? 10 : -10);
         if (x >= 0 && x + 17 <= x1 - 2) {
             icons[i](s, x, 20);
             if (struck && struck[i])
-                g_line(s, x, 37, x + 17, 20, 1), g_line(s, x, 36, x + 16, 20, 1);
+                unlit(s, x, 20, 18, 18);
         }
     }
     g_hl(s, 0, 38, x1, 1);
@@ -660,18 +674,36 @@ static void draw_mod(gfx *s, int which)                 /* Copy, Delete, Mute: a
 static void draw_browse(gfx *s)
 {
     char b[48], up[48];
+    char val[16];
     const uint32_t since = C.now - C.br.moved;
-    const int slide = C.br.dir && since < 100u ? C.br.dir * (int)(20u * (100u - since) * (100u - since) / 10000u) : 0;
+    /* Where the chosen row stands. The sound browser's is always the middle one. Any other list begins at the top:
+     * its first row is the top one with the cursor beside it, its last the bottom one, and between them the chosen
+     * row is the middle one and the rows slide under the cursor (the owner, docs/M0-AUDIT.md 91) */
+    const int flat = C.ov == OV_BROWSE, n = C.ov_n, sel = C.ov_sel;
+    const int row = flat ? 1 : sel == 0 ? 0 : sel == n - 1 && n > 2 ? 2 : 1;
+    const int psel = sel - C.br.dir, prow = flat ? 1 : psel <= 0 ? 0 : psel == n - 1 && n > 2 ? 2 : 1;
+    const int moved = C.br.dir && since < 100u ? (sel - row) - (psel - prow) : 0;
+    const int slide = moved * (int)(20u * (100u - since) * (100u - since) / 10000u);
     int i, k2;
-    for (i = -2; i <= 2; i++) {
-        const int k = C.ov_sel + i, y = 24 + i * 20 + slide;
+    for (i = -3; i <= 3; i++) {
+        const int k = sel + i, y = 4 + (row + i) * 20 + slide;
         int x = 22;
         if (k < 0 || k >= C.ov_n || y < -14 || y > GH || (C.ov_edit && i))     /* (a value's row open: it stands alone) */
             continue;
+        if (c_ov_split(k, b, sizeof b, val, sizeof val)) {     /* a setting: its name small at the left, its value large at the right, both whole */
+            g_text(s, x, y + 4, b, 1, 1);
+            g_text(s, GW - 1 - g_textw(val, 2), y, val, 1, 2);
+            continue;
+        }
         c_ov_item(k, b, sizeof b);
         for (k2 = 0; b[k2] && k2 < 47; k2++)
             up[k2] = (char)toupper((unsigned char)b[k2]);
         up[k2] = 0;
+        if (!flat && g_textw(up, 2) > GW - 22 && !(C.ov == OV_TOOLS && i)) {     /* a list's row too long for the large face: whole in the small one, with no wait
+                                                                                  for it to run along. (A sound's name, in the browser, still runs) */
+            g_text(s, x, y + 4, up, 1, 1);
+            continue;
+        }
         if (i == 0 && !slide) {                         /* the chosen one, at rest: all of its name, in time */
             const int w = g_textw(up, 2), over = w - (GW - 22);
             if (over > 0) {
@@ -686,12 +718,12 @@ static void draw_browse(gfx *s)
             g_text(s, x, y, up, 1, 2);
         }
     }
-    g_fill(s, 0, 20, 21, 22, 0);                        /* the picture's place, clear of the names that ran under it */
+    g_fill(s, 0, row * 20, 21, 22, 0);                  /* the picture's place, clear of the names that ran under it */
     {
         /* The cursor: its shape says what a click does on the row it stands beside (docs/M0-AUDIT.md 89). Back a
          * triangle pointing left, what leads further one pointing right, a new thing a plus, the one in use a tick,
          * what is done at once a diamond, a choice changed where it stands a switch, a sound its own wave */
-        const int kind = c_ov_cur(C.ov_sel), cy = 31;
+        const int kind = c_ov_cur(C.ov_sel), cy = 11 + row * 20;
         if (kind == CUR_BACK || kind == CUR_OPEN) {
             for (i = 0; i < 7; i++)
                 g_vl(s, kind == CUR_BACK ? 6 + i : 14 - i, cy - i, 2 * i + 1, 1);
@@ -1235,7 +1267,11 @@ static void dv_header(gfx *s, const fd_dev *d, const char *page, int cur)
                                                            the chain's boxes, small, and the page has no name */
         int ch[NCHAIN];
         const int nc = c_chain(C.trk, ch);
-        g_tiny(s, 1, 1, tag, 1, 1);
+        x = g_tiny(s, 1, 1, tag, 1, 1);
+        if (c_dev_off(C.trk, C.dev[C.trk])) {           /* switched off: said beside its name, dark on a lit tag */
+            g_fill(s, x + 1, 0, 15, 7, 1);
+            g_tiny(s, x + 3, 1, "OFF", 0, 1);
+        }
         for (i = 0; i < nc; i++) {
             const int bx = 127 - (nc - i) * 5;
             if (ch[i] == C.dev[C.trk]) g_fill(s, bx, 1, 3, 5, 1);
@@ -1259,8 +1295,8 @@ static void dv_header(gfx *s, const fd_dev *d, const char *page, int cur)
         if (pg < 0)
             g_set(s, bx + 2, 3, pg != cur);
     }
-    for (x = 0; x < GW; x += 2)
-        g_set(s, x, 7, 1);
+    g_inv(s, 0, 0, GW, 7);                              /* inside the device: its header lit, dark words on it, so that being in is seen at once
+                                                           (the owner, docs/M0-AUDIT.md 91). At the chain it is words on the dark, over a dotted line */
 }
 /* the eight knobs as faders, a column a knob, from y 43 to 61: a dotted rail, a cap with a slit across it where the
  * value is, a tick at the middle of one that goes both ways. A knob with no job has no rail */
@@ -1398,7 +1434,8 @@ static int dv_focus(gfx *s)
     par_text(g.p, raw, num, unit, sp);
     g_fill(s, 0, 0, GW, 9, 1);
     i = g_tiny(s, 3, 2, g.p->label, 0, 1);
-    snprintf(kt, sizeof kt, "K%d", (C.pop_enc & 7) + 1);
+    if (C.pop_enc == ENC_OCT) kt[0] = 0;                /* (Plus and Minus moved it: no knob to name) */
+    else snprintf(kt, sizeof kt, "K%d", (C.pop_enc & 7) + 1);
     g_tiny(s, GW - g_tinyw(kt, 1) - 3, 2, kt, 0, 1);
     idle = c_idle(&g, 0);
     if (idle) {                                         /* it does nothing as things stand: why, in a dark box on the banner */
