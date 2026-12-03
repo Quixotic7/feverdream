@@ -5,7 +5,7 @@ speech 1
 step 1                  # a step in the project there is, which is "default"
 expect nn=1
 expect proj=default
-cc 49 127               # Shift + Step 1: the project. Its name first, then SAVE, SAVE INCREMENTAL, SAVE AS, RENAME, NEW, LOAD
+cc 49 127               # Shift + Step 1: the project. Its name first, then SAVE, SAVE NEXT, SAVE AS, RENAME, NEW, LOAD
 step 1
 cc 49 0
 expect ov=18
@@ -56,8 +56,8 @@ wait 1300
 cc 49 127
 step 1
 cc 49 0
-cc 14 2                 # SAVE INCREMENTAL: kept as the next of its name, which is then the open one
-said SAVE INCREMENTAL
+cc 14 2                 # SAVE NEXT: kept as the next of its name, which is then the open one
+said SAVE NEXT
 tap 3
 wait 200
 said SAVED AS DEFAULT 1
@@ -79,16 +79,15 @@ cc 14 3                 # SAVE AS: a name, written with the wheel. It begins as 
 tap 3
 expect ov=19
 said Save as. Name: DEFAULT 1
-tap 51                  # Back takes a letter away
-tap 51
+tap 119                 # Delete takes away the letter before the mark
+tap 119
 said DEFAULT
-cc 14 2                 # the wheel: done, A, B
-said B
+pad 26 100              # a pad types its letter: the top row is A to H
+pad 26 0
+said DEFAULTB
 wait 300
 shot b2-name
-tap 3                   # a press adds it
-said DEFAULTB
-tap 3                   # and a press on done keeps the name
+tap 52                  # and Capture keeps the name
 wait 200
 said SAVED AS DEFAULTB
 expect proj=DEFAULTB
@@ -100,9 +99,16 @@ cc 49 0
 cc 14 4                 # RENAME
 tap 3
 said Rename. Name: DEFAULTB
+tap 3                   # a press opens the mark's place for the wheel: at the end, one more letter
 cc 14 1
+said A
+wait 300
+shot b3-name-letter
 tap 3
-said DEFAULTBA
+tap 63                  # Right: the tick, and a press on it keeps the name
+said Confirm: DEFAULTBA
+wait 300
+shot b4-name-tick
 tap 3
 wait 200
 said RENAMED DEFAULTBA

@@ -25,7 +25,8 @@ enum { LN_LEN = SQ_NP, LN_SPEED, LN_DIR, LN_NP };
 #define DV_ROUTE (DV_ALL + 2)           /* a knob's target only: one of the track's routes (docs/M0-AUDIT.md 47) */
 #define DV_STRIP (DV_ALL + 1)           /* a knob's target only: the chosen kit pad's routing (its sends, its way in, its choke group) */
 #define NCHAIN (FD_NINS + 4)            /* the most boxes a track's belt has: SEQ, the sound, its effects, the +, MIX */
-enum { POP_NONE, POP_ENC, POP_TEXT, POP_LOOP, POP_LAYER };     /* POP_LAYER: the chosen pad's layers, for a moment after a press among them (docs/M0-AUDIT.md 82) */
+enum { POP_NONE, POP_ENC, POP_TEXT, POP_LOOP, POP_LAYER, POP_CLIP };    /* POP_CLIP: the track's clips, for a moment after one is chosen in Note Mode (docs/M0-AUDIT.md 98) */
+    /* POP_LAYER: the chosen pad's layers, for a moment after a press among them (docs/M0-AUDIT.md 82) */
 /* Session Mode's belt, and the mixer's: the clips, the chosen track's strip, a value of every track (its level, its pan,
  * what it sends to return A and to return B), then the two returns' effects and the master, which are the project's */
 enum { SP_CLIP, SP_TRACK, SP_LEVEL, SP_PAN, SP_SA, SP_SB, SP_RA, SP_RB, SP_MASTER, SP_N };
@@ -88,6 +89,12 @@ typedef struct {
      * (0: done), and what it is for (a PROJ_*) */
     char nm[12];
     uint8_t nm_ch, nm_for;
+    /* .. as it is written since docs/M0-AUDIT.md 98: the wheel moves a mark along the name (nm_pos, 0 to its length);
+     * a press opens the mark's letter for the wheel (nm_edit); Right chooses the tick (nm_ok); knob 8 makes names up,
+     * kept in a list it goes back through (nm_hist, nm_hn of them, nm_hi the one shown; the first is the name come in with) */
+    uint8_t nm_pos, nm_edit, nm_ok, nm_hn, nm_hi, nm_strip;
+    char nm_hist[12][12];
+    uint32_t nm_seed;
     uint8_t lane_all;           /* Loop held on a kit under LANES: 1 the pads set every lane, 0 the chosen pad's alone */
     int8_t lastsemi[FD_NT];     /* a kit: how far off its pitch the last pad was struck (PITCHES). A step put in takes it */
     int acc[10];
@@ -112,6 +119,7 @@ typedef struct {
     int rec_ask, rec_t, rec_c;          /* asked of app.c, which may take the time: a recording begun. One more than its source; the track and the clip */
     int rec_seen, rec_wt, rec_wc, rec_au;       /* a recording seen under way: where, and what its clip played before */
     int rec_pad;                        /* the pad that began the recording, while it is still down; -1 */
+    int rec_slot;                       /* asked of app.c with rec_ask: a kit's pad to record into; -1: an audio track's clip */
     uint32_t rec_pad_t, howl_until;     /* when that pad went down; until when a second press lets the input be heard beside the speaker */
     char browse[NBROWSE][160];
     int nbrowse;
@@ -171,6 +179,9 @@ int c_ov_split(int i, char *lab, int lcap, char *val, int vcap);   /* 1: the row
 int c_ov_knob(float *v);                        /* 1: knob 1 is the chosen row's value; *v how far along it is, 0..1 */
 #define ENC_OCT 64                              /* not a knob: the pads' octave, as c_target's encoder, for its card */
 char c_name_ch(int k);                          /* the letter the wheel's place k stands for in a name being written; 0: done */
+char c_name_key(int pad, int shift);            /* a name being written: the character a pad types (shift: with Shift held); 0: a pad with no job */
+int c_name_at(char ch);                         /* that character's place among the wheel's letters */
+#define NAME_NCH 38                             /* how many letters the wheel has for a name: A to Z, 0 to 9, a dash, a space */
 int c_laning(int t);                            /* 1: a kit under the LANES sequencer */
 int c_step_semis(int t, const fd_clip *c, int s, int pad);    /* a kit: how far off its pitch that pad plays on that step */
 int c_ov_cur(int row);                          /* a list's row: CUR_*, what a click on it does */

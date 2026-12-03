@@ -4,7 +4,7 @@
 speech 1
 tap 42                  # track 2, a synth
 tap 118                 # Sampling on a track that is no audio track: said, and not entered
-said Track 2 is not an audio track
+said Track 2 is neither
 expect samp=0
 led cc 118 0            # its button is dark there
 cc 49 127               # Shift + Step 4: the track's type

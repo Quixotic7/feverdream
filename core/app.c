@@ -758,7 +758,7 @@ int fd_ui_step(uint32_t now_ms)
         fd_reply r;
         int ok;
         memset(&k, 0, sizeof k), memset(&r, 0, sizeof r);
-        k.op = FC_AUDIO_REC, k.flags = FD_CF_CONT, k.t = (int16_t)C.rec_t, k.c = (int16_t)C.rec_c, k.dv = -1, k.pad = -1, k.a = 1, k.b = C.rec_ask - 1;
+        k.op = FC_AUDIO_REC, k.flags = FD_CF_CONT, k.t = (int16_t)C.rec_t, k.c = (int16_t)C.rec_c, k.dv = -1, k.pad = (int16_t)C.rec_slot, k.a = 1, k.b = C.rec_ask - 1;
         fd_cmd_prepare(&k, 0, 0, &p);
         pthread_mutex_lock(&g_mu);
         ok = fd_cmd_apply2(&k, 0, 0, &p, &r);

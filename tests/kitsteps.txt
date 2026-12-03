@@ -98,7 +98,7 @@ wait 1200
 cc 49 127               # Shift + Step 7: what the list is for, for a moment
 step 7
 cc 49 0
-expect toast=CHANGE/PAD SOURCE
+expect toast=CHANGE/PAD SOUND
 tap 51
 wait 1200
 cc 49 127               # Shift + Step 3: the track's settings. A knob turned shows its card, as on any page
@@ -109,4 +109,4 @@ wait 100
 shot d1-settings-card
 tap 3                   # a press: what can be kept of the track, and brought back
 expect ov=11
-said PAD SOURCE
+said PAD SOUND

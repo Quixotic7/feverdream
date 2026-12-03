@@ -1,0 +1,108 @@
+# The Move's screens after the walk of every screen (docs/M0-AUDIT.md 98): a list has a title and rows that fit, a
+# held step has the screen, a copy, a paste and a page are shown as well as said, Shift + Left and Right choose the
+# track's clips from Note Mode, a name is written with the wheel, the knobs, the pads and the side buttons, and a kit's
+# pad takes a recording.
+speech 1
+expect type=2
+cc 49 127               # a list: its title on a bar, and the row EXIT, which the voice says whole
+step 2
+cc 49 0
+said SETTINGS
+cc 14 1
+said EXIT TO MOVE
+wait 300
+shot s0-list
+tap 51
+wait 1200
+step 1                  # a step with a note, held: the screen is the step
+hold 1 500
+wait 300
+shot s1-held
+note 16 0
+hold 5 500              # an empty one held: what a click would put there, greyed
+wait 300
+shot s2-held-ghost
+note 20 0
+expect nn=1
+cc 60 127               # Copy + a step: shown, and said
+step 1
+expect toast=STEP 1/COPIED
+said Step 1 copied
+step 9
+expect toast=STEP 9/PASTED
+cc 60 0
+expect nn=2
+wait 1200
+tap 63                  # a page turned to is shown
+expect toast=PAGE 2/NEW
+said Page 2, new
+wait 700
+tap 62
+expect toast=PAGE 1/
+wait 700
+cc 51 127               # Back + Right: the last page (Shift + Right was that)
+tap 63
+cc 51 0
+said Page 1
+wait 700
+cc 49 127               # Shift + Right: the track's next clip that holds something; there is none
+tap 63
+cc 49 0
+said Clip 1, the last
+wait 300
+shot s3-clips
+wait 1300
+cc 49 127               # a name: SAVE AS
+step 1
+cc 49 0
+cc 14 3
+tap 3
+expect ov=19
+said Save as. Name: DEFAULT
+cc 78 6                 # knob 8, to the right: a name made up
+wait 300
+shot s4-name-made
+cc 78 122               # and to the left: back to the name come in with
+said DEFAULT
+cc 78 122
+said DEFAULT, the first
+cc 14 125               # the wheel moves the mark along the name
+said U, place 5
+cc 71 3                 # knob 1 changes the letter under it
+said V
+cc 49 127               # Shift + a pad of the top row: a figure, and the mark moves on
+pad 25 100
+pad 25 0
+cc 49 0
+said DEFA1LT
+tap 119                 # Delete: the letter before the mark
+said DEFALT
+pad 30 100              # a pad: its letter
+pad 30 0
+said DEFAFT
+tap 63                  # Right: the tick
+said Confirm: DEFAFT
+wait 300
+shot s5-name-tick
+tap 62                  # Left: the name again
+tap 51                  # Back: out, and nothing saved
+said Nothing was saved
+expect ov=0
+expect proj=default
+wait 1300
+tap 118                 # Sampling on a kit: its pads take a recording
+said Press a pad to record into it
+wait 300
+shot s6-kit-sampling
+pad 2 100
+pad 2 0
+said Recording the input into pad 2
+wait 800
+shot s7-kit-recording
+pad 5 100               # any pad ends it
+pad 5 0
+wait 300
+said Recorded into pad 2
+expect toast=RECORDED/SNARE
+wait 1300
+tap 118

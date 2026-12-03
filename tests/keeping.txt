@@ -89,7 +89,7 @@ tap 3
 cc 49 0
 expect ov=11
 expect ovn=3
-said PAD SOURCE
+said PAD SOUND
 shot a2-kit-sheet
 cc 14 2                 # SAVE KIT
 tap 3

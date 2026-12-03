@@ -64,7 +64,7 @@ wait 1100
 shot 83-pad-enters
 tap 51
 wait 1200
-cc 49 127               # Shift + a press on a kit's sound: its sheet, PAD SOURCE first
+cc 49 127               # Shift + a press on a kit's sound: its sheet, PAD SOUND first
 tap 3
 cc 49 0
 expect ov=11

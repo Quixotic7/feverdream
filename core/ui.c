@@ -32,26 +32,6 @@ static int held_step(void)                              /* the first step held p
     return -1;
 }
 
-/* The step card, while a step is held (Screen system 2): S and the step's number in a box of 3 characters, and in
- * a slot of 7 beside it the step's notes or chord, or the velocity or length while those are set. 2x; a longer text
- * is cut, never shrunk. */
-static void step_card(gfx *s, int y)
-{
-    const int st = held_step();
-    char box[8], line[40];
-    if (st < 0)
-        return;
-    snprintf(box, sizeof box, "S%d", st + 1);
-    g_fill(s, 0, y - 1, 38, 16, 1);
-    g_text(s, (38 - g_textw(box, 2)) / 2, y, box, 0, 2);
-    if (C.pop == POP_TEXT)
-        snprintf(line, sizeof line, "%.3s %s", C.pop_label, C.pop_num);
-    else
-        step_text(c_clip(), C.spage[C.trk] * 16 + st, line, sizeof line);
-    line[7] = 0;
-    g_text(s, 41, y, line, 1, 2);
-}
-
 /* the page marks along the top: a segment a page, the current one thick; boxes for a belt's kinds */
 static void marks(gfx *s, int n, int cur, int y, int front, int boxes)
 {
@@ -587,7 +567,7 @@ static void step_text(const fd_clip *c, int st, char *notes, int ncap)
     char nm[8];
     notes[0] = 0;
     for (i = 0; i < n && k < ncap - 6; i++) {
-        if (P.t[C.trk].type == TY_KIT) snprintf(nm, sizeof nm, "P%d", c->n[idx[i]].pitch - 35);
+        if (P.t[C.trk].type == TY_KIT) snprintf(nm, sizeof nm, "%.7s", c_pad_name(C.trk, c->n[idx[i]].pitch - 36));     /* (a kit's step by its pad's own name, as the screen has it) */
         else m_note_name(c->n[idx[i]].pitch, nm);
         k += snprintf(notes + k, (size_t)(ncap - k), "%s%s", i ? " " : "", nm);
     }
@@ -606,6 +586,150 @@ static void step_facts(const fd_clip *c, int st, char *facts, int fcap)   /* wha
     if (g->ratch > 1 && k < fcap - 4) k += snprintf(facts + k, (size_t)(fcap - k), "X%d ", g->ratch);
     if (g->func && k < fcap - 10) k += snprintf(facts + k, (size_t)(fcap - k), "%s ", FD_FUNC_NAME[g->func]);
     if ((g->flags & TF_MUTE) && k < fcap - 6) k += snprintf(facts + k, (size_t)(fcap - k), "MUTED ");
+}
+
+/* A step held (docs/M0-AUDIT.md 98): the screen is the step. No step number, since the finger is on it, and no row of
+ * knob pictures. Its notes large; how hard, a number and a bar under it; a ruler of steps with the note's bar on it,
+ * as long as the note and as early or late of the step's line as its micro timing; and along the bottom a tag for
+ * each thing set on it: repeats, chance, a condition, its function as a sign, a lock, a mute. A step with no note of
+ * its own (a ghost step: held, and only its values changed) shows the note a click would put there greyed, and its
+ * bar an outline with a tint. */
+static int tag(gfx *s, int x, const char *t)
+{
+    const int w = g_textw(t, 1) + 5;
+    if (x + w > GW)
+        return x;
+    g_fill(s, x, 52, w, 11, 1);
+    g_text(s, x + 3, 54, t, 0, 1);
+    return x + w + 3;
+}
+static int tag_fn(gfx *s, int x, int f)                 /* a step's function as a sign, dark on a lit tag */
+{
+    const int y = 52;
+    int i;
+    if (x + 17 > GW)
+        return x;
+    g_fill(s, x, y, 17, 11, 1);
+    switch (f) {
+    case FN_RESTART:                                    /* back to the bar */
+        g_fill(s, x + 3, y + 2, 2, 7, 0);
+        /* fall through */
+    case FN_REVERSE: {                                  /* an arrow back */
+        const int a = f == FN_RESTART ? x + 6 : x + 3;
+        g_hl(s, a, y + 5, x + 14 - a, 0);
+        for (i = 1; i <= 3; i++)
+            g_set(s, a + i, y + 5 - i, 0), g_set(s, a + i, y + 5 + i, 0);
+        break;
+    }
+    case FN_FORWARD:
+        g_hl(s, x + 3, y + 5, 11, 0);
+        for (i = 1; i <= 3; i++)
+            g_set(s, x + 13 - i, y + 5 - i, 0), g_set(s, x + 13 - i, y + 5 + i, 0);
+        break;
+    case FN_FLIP:                                       /* an arrow with two heads */
+        g_hl(s, x + 3, y + 5, 11, 0);
+        for (i = 1; i <= 2; i++) {
+            g_set(s, x + 13 - i, y + 5 - i, 0), g_set(s, x + 13 - i, y + 5 + i, 0);
+            g_set(s, x + 3 + i, y + 5 - i, 0), g_set(s, x + 3 + i, y + 5 + i, 0);
+        }
+        break;
+    case FN_RANDOM: case FN_RNDFN:                      /* a die; two for any function at random */
+        g_rect(s, x + (f == FN_RNDFN ? 2 : 4), y + 1, 9, 9, 0);
+        g_set(s, x + (f == FN_RNDFN ? 4 : 6), y + 3, 0), g_set(s, x + (f == FN_RNDFN ? 6 : 8), y + 5, 0), g_set(s, x + (f == FN_RNDFN ? 8 : 10), y + 7, 0);
+        if (f == FN_RNDFN)
+            g_vl(s, x + 13, y + 3, 5, 0), g_hl(s, x + 12, y + 3, 3, 0);
+        break;
+    case FN_REPEAT:                                     /* a repeat sign: two bars and two dots */
+        g_fill(s, x + 4, y + 2, 2, 7, 0), g_vl(s, x + 7, y + 2, 7, 0);
+        g_fill(s, x + 10, y + 3, 2, 2, 0), g_fill(s, x + 10, y + 6, 2, 2, 0);
+        break;
+    default:                                            /* a leap or a jump: a hop over the steps, further the further it goes */
+        for (i = 0; i < 9; i++)
+            g_set(s, x + 4 + i, y + 3 + (i - 4) * (i - 4) / 4, 0);
+        g_set(s, x + 11, y + 4, 0), g_set(s, x + 12, y + 7, 0), g_set(s, x + 10, y + 7, 0);
+        g_hl(s, x + 3, y + 9, f == FN_LEAP ? 4 : f == FN_JUMP ? 8 : 11, 0);
+        break;
+    }
+    return x + 20;
+}
+static void draw_held(gfx *s, int st)
+{
+    const int t = C.trk, kit = P.t[t].type == TY_KIT;
+    const fd_clip *c = c_clip();
+    const fd_trig *g = &c->t[st];
+    int idx[FD_CHORD], n = m_step_notes(c, st, idx), i, x = 2, k, w, vel, len, micro;
+    const int ghost = !n;
+    char nm[FD_CHORD][12], b[12];
+    uint8_t pit[FD_CHORD];
+    if (n) {
+        for (i = 0; i < n; i++)
+            pit[i] = c->n[idx[i]].pitch;
+        vel = c->n[idx[0]].vel, len = c->n[idx[0]].len, micro = c->n[idx[0]].micro;
+    } else {                                            /* a ghost step: what a click would put there */
+        n = C.nlast[t] ? C.nlast[t] : 1;
+        for (i = 0; i < n; i++)
+            pit[i] = C.nlast[t] ? C.last[t][i] : (uint8_t)(kit ? 36 + (P.t[t].pad_sel & (FD_NPAD - 1)) : 60);
+        vel = C.nlast[t] && C.lastv[t][0] ? C.lastv[t][0] : 100, len = FD_SUB, micro = 0;
+    }
+    for (i = 0, w = 0; i < n; i++) {
+        if (kit) snprintf(nm[i], sizeof nm[i], "%.7s", c_pad_name(t, pit[i] - 36));
+        else m_note_name(pit[i], nm[i]);
+        w += g_textw(nm[i], 3) + (i ? 6 : 0);
+    }
+    k = w <= 84 ? 3 : 2;
+    for (i = 0; i < n; i++) {                           /* the notes: as many as there is room for, never under the velocity */
+        const int nw = g_textw(nm[i], k);
+        if (x + nw > 86) {
+            if (i == 0) {                               /* (one long name: cut to its room) */
+                nm[0][(86 - x) / (g_textw("A", k) + 1)] = 0;
+                g_text(s, x, k == 3 ? 1 : 4, nm[0], 1, k);
+            }
+            break;
+        }
+        g_text(s, x, k == 3 ? 1 : 4, nm[i], 1, k);
+        x += nw + 6;
+    }
+    snprintf(b, sizeof b, "%d", vel);
+    g_text(s, GW - g_textw(b, 2), 1, b, 1, 2);
+    g_rect(s, 90, 18, 38, 4, 1);
+    g_fill(s, 90, 18, vel * 38 / 127, 4, 1);
+    if (ghost) {                                        /* greyed: every other dot of the note and its strength */
+        int gx, gy;
+        for (gy = 0; gy < 24; gy++)
+            for (gx = 0; gx < GW; gx++)
+                if ((gx + gy) & 1)
+                    g_set(s, gx, gy, 0);
+    }
+    for (i = 0; i < 6; i++)                             /* the ruler: a mark a step, this step's the tall one */
+        g_vl(s, 4 + i * 24, 43, i == 1 ? 5 : 3, 1);
+    g_dots(s, 4, 45, 121, 3);
+    g_vl(s, 28, 27, 19, 1);                             /* the step itself: the line the note is early or late of */
+    {
+        const int x0 = 28 + micro * 24 / FD_SUB, bw = len * 24 / FD_SUB, wd = bw < 2 ? 2 : x0 + bw > 126 ? 126 - x0 : bw;
+        if (ghost) {
+            int gx, gy;
+            g_rect(s, x0, 30, wd, 10, 1);
+            for (gy = 32; gy < 39; gy += 2)
+                for (gx = x0 + 2; gx < x0 + wd - 1; gx += 2)
+                    g_set(s, gx, gy, 1);
+        } else
+            g_fill(s, x0, 30, wd, 10, 1);
+        if (x0 + bw > 126)                              /* longer than the ruler: it runs off the end */
+            g_fill(s, 126, 33, 2, 4, 1);
+    }
+    x = 2;
+    if (g->ratch > 1) { snprintf(b, sizeof b, "X%d", g->ratch); x = tag(s, x, b); }
+    if (g->chance < 100) { snprintf(b, sizeof b, "%d%%", g->chance); x = tag(s, x, b); }
+    if (g->cond) { char cb[8]; x = tag(s, x, fd_cond_name(g->cond, cb)); }
+    if (g->func) x = tag_fn(s, x, g->func);
+    if (g->flags & TF_SLIDE) x = tag(s, x, "SLIDE");
+    if (g->flags & TF_MUTE) x = tag(s, x, "MUTE");
+    if (m_step_locks(c, st) && x + 17 <= GW) {          /* values locked to it: the mark the steps row has for them, and how many */
+        snprintf(b, sizeof b, " %d", m_step_locks(c, st));
+        i = x;
+        x = tag(s, x, b);
+        g_line(s, i + 2, 60, i + 4, 55, 0), g_line(s, i + 4, 55, i + 6, 60, 0), g_hl(s, i + 2, 60, 5, 0);
+    }
 }
 
 static void draw_loop(gfx *s)                           /* the clip's pages as boxes and its length large */
@@ -692,12 +816,12 @@ static void draw_browse(gfx *s)
     const int row = flat ? 1 : sel == 0 ? 0 : sel == n - 1 && n > 2 ? 2 : 1;
     const int psel = sel - C.br.dir, prow = flat ? 1 : psel <= 0 ? 0 : psel == n - 1 && n > 2 ? 2 : 1;
     const int moved = C.br.dir && since < 100u ? (sel - row) - (psel - prow) : 0;
-    const int slide = moved * (int)(20u * (100u - since) * (100u - since) / 10000u);
+    const int slide = moved * (int)(17u * (100u - since) * (100u - since) / 10000u);
     int i, k2;
     for (i = -3; i <= 3; i++) {
-        const int k = sel + i, y = 4 + (row + i) * 20 + slide;
+        const int k = sel + i, y = 12 + (row + i) * 17 + slide;
         int x = 22;
-        if (k < 0 || k >= C.ov_n || y < -14 || y > GH || (C.ov_edit && i))     /* (a value's row open: it stands alone) */
+        if (k < 0 || k >= C.ov_n || y < -14 || y > GH || (!slide && row + i > 2) || (C.ov_edit && i))     /* (a value's row open: it stands alone) */
             continue;
         if (c_ov_split(k, b, sizeof b, val, sizeof val)) {     /* a setting: its name small at the left, its value large at the right, both whole */
             g_text(s, x, y + 4, b, 1, 1);
@@ -724,12 +848,17 @@ static void draw_browse(gfx *s)
             g_text(s, x, y, up, 1, 2);
         }
     }
-    g_fill(s, 0, row * 20, 21, 22, 0);                  /* the picture's place, clear of the names that ran under it */
+    g_fill(s, 0, 9 + row * 17, 21, 20, 0);              /* the picture's place, clear of the names that ran under it */
+    /* Every list says what it is (docs/M0-AUDIT.md 98): a lit bar along the top with its name in the small face, as a
+     * device's page has. Drawn after the rows, so a row sliding in passes under it */
+    g_fill(s, 0, 0, GW, 8, 1);
+    g_fill(s, 0, 8, GW, 3, 0);
+    g_tiny(s, 2, 1, c_ov_title(), 0, 1);
     {
         /* The cursor: its shape says what a click does on the row it stands beside (docs/M0-AUDIT.md 89). Back a
          * triangle pointing left, what leads further one pointing right, a new thing a plus, the one in use a tick,
          * what is done at once a diamond, a choice changed where it stands a switch, a sound its own wave */
-        const int kind = c_ov_cur(C.ov_sel), cy = 11 + row * 20;
+        const int kind = c_ov_cur(C.ov_sel), cy = 19 + row * 17;
         if (kind == CUR_BACK || kind == CUR_OPEN) {
             for (i = 0; i < 7; i++)
                 g_vl(s, kind == CUR_BACK ? 6 + i : 14 - i, cy - i, 2 * i + 1, 1);
@@ -771,36 +900,56 @@ static void draw_browse(gfx *s)
     }
 }
 
-/* A name written with the wheel (docs/M0-AUDIT.md 92): what it is for, the name so far with a mark where the next
- * letter goes, and under it the wheel's letters, the one a press adds large on a lit tile. Its first place is a
- * tick: done */
+/* A name being written (docs/M0-AUDIT.md 98): what it is for on a lit bar, with a die at its right while the name is a
+ * made-up one; the name large, with a mark under the place the wheel stands on, or that place lit while its letter is
+ * open for the wheel; the wheel's letters under it while one is being chosen, the mark's own large on a lit tile; and
+ * in the lower right corner a tick beside the Capture button's sign, lit only when Right has chosen it */
 static void draw_name(gfx *s)
 {
-    const int n = (int)strlen(C.nm);
-    int d, i;
-    g_text(s, 2, 1, C.nm_for == PROJ_RENAME ? "RENAME" : "SAVE AS", 1, 1);
-    g_text(s, 2, 14, C.nm, 1, 2);
-    if (n < 10 && (C.now / 300u) & 1u)
-        g_fill(s, 2 + n * 12, 30, 10, 2, 1);
-    for (d = -3; d <= 3; d++) {
-        const int k = C.nm_ch + d, x = 64 + d * 18;
-        char b[2] = { 0, 0 };
-        if (k < 0 || k > 37)
-            continue;
-        b[0] = c_name_ch(k);
-        if (d == 0)
-            g_fill(s, 55, 40, 18, 20, 1);
-        if (!b[0]) {                                    /* done: a tick */
-            for (i = 0; i < 4; i++)
-                g_vl(s, x - 6 + i, 50 + i, 2, d != 0);
-            for (i = 0; i < 8; i++)
-                g_vl(s, x - 2 + i, 53 - i, 2, d != 0);
-        } else if (b[0] == ' ')
-            g_hl(s, x - 4, 56, 9, d != 0);              /* a space: a low bar */
-        else if (d == 0)
-            g_text(s, 59, 43, b, 0, 2);
-        else
-            g_text(s, x - 2, 47, b, 1, 1);
+    const int n = (int)strlen(C.nm), on = C.nm_ok;
+    char b[2] = { 0, 0 };
+    int d, i, x = 4;
+    g_fill(s, 0, 0, GW, 8, 1);
+    g_tiny(s, 2, 1, C.nm_for == PROJ_RENAME ? "RENAME" : "SAVE AS", 0, 1);
+    if (C.nm_hi && C.nm_hi < C.nm_hn && !strcmp(C.nm, C.nm_hist[C.nm_hi])) {      /* a die: five dots, dark on the bar */
+        g_fill(s, 119, 0, 7, 7, 0);
+        g_set(s, 120, 1, 1), g_set(s, 124, 1, 1), g_set(s, 122, 3, 1), g_set(s, 120, 5, 1), g_set(s, 124, 5, 1);
+    }
+    for (i = 0; i <= n && i < 11; i++, x += 11) {
+        b[0] = i < n ? C.nm[i] : 0;
+        if (i == C.nm_pos && !on && C.nm_edit) {
+            g_fill(s, x - 2, 13, 13, 20, 1);
+            g_text(s, x, 16, b, 0, 2);
+        } else {
+            g_text(s, x, 16, b, 1, 2);
+            if (i == C.nm_pos && !on)
+                g_fill(s, x - 1, 32, 11, 2, 1);
+        }
+    }
+    if (C.nm_strip && !on)                              /* the wheel's letters, the mark's in the middle */
+        for (d = -2; d <= 2; d++) {
+            const int k = (C.nm_pos < n ? c_name_at(C.nm[C.nm_pos]) : 0) + d, sx = 3 + (d + 2) * 18;
+            b[0] = c_name_ch(k);
+            if (d == 0) {
+                g_fill(s, sx - 1, 42, 16, 19, 1);
+                if (b[0] == ' ') g_hl(s, sx + 2, 56, 9, 0);
+                else g_text(s, sx + 2, 44, b, 0, 2);
+            } else if (b[0] == ' ')
+                g_hl(s, sx + 3, 56, 7, 1);              /* a space: a low bar */
+            else
+                g_text(s, sx + 4, 48, b, 1, 1);
+        }
+    {
+        const int tx = 97, ty = 49, v = !on, cx = tx + 22, cy = ty + 7;
+        if (on)
+            g_fill(s, tx, ty, 31, 15, 1);
+        for (i = 0; i < 2; i++) {
+            g_line(s, tx + 4, ty + 7 + i, tx + 6, ty + 9 + i, v);
+            g_line(s, tx + 6, ty + 9 + i, tx + 12, ty + 3 + i, v);
+        }
+        g_hl(s, cx - 5, cy - 4, 3, v), g_vl(s, cx - 5, cy - 4, 3, v), g_hl(s, cx + 3, cy - 4, 3, v), g_vl(s, cx + 5, cy - 4, 3, v);
+        g_hl(s, cx - 5, cy + 4, 3, v), g_vl(s, cx - 5, cy + 2, 3, v), g_hl(s, cx + 3, cy + 4, 3, v), g_vl(s, cx + 5, cy + 2, 3, v);
+        g_fill(s, cx - 1, cy - 1, 3, 3, v);
     }
 }
 /* The pad layouts (Shift + Step 8): one at a time, its name, the pads drawn as it lays them out, and which of how many.
@@ -899,28 +1048,43 @@ static void draw_session(gfx *s)
     }
 
 
-    for (t = 0; t < FD_NT; t++) {
-        const int x = t * 16 + 2, h = 40, lv = (int)(sqrtf(d_meter(t) > 1 ? 1 : d_meter(t)) * (float)h);
-        const float v = dev_get(t, DV_MIX, C.spg == SP_TRACK ? g_track_par : MX_LEVEL + C.spg - SP_LEVEL);
-        g_rect(s, x, 2, 9, h + 2, 1);
-        g_fill(s, x + 2, 3 + h - lv, 5, lv, 1);
-        g_hl(s, x - 1, 3 + h - (int)(v * (float)h), 11, 1);            /* the value's mark */
-        if (t == C.trk)
-            g_hl(s, x, 46, 9, 1), g_hl(s, x, 47, 9, 1);
-        if (P.t[t].mute)
-            g_line(s, x, 2, x + 8, h + 3, 1);
-        if (Q.tr[t].clip >= 0 && Q.playing)
-            g_fill(s, x + 12, 40, 2, 4, 1);
+    /* A page of the mixer says which it is (docs/M0-AUDIT.md 98): LEVEL, PAN and the sends looked alike at rest. A lit
+     * bar along the top with its name and a block a page, as a device's page has; a number under every track, the
+     * chosen one's lit; and PAN a row of dials, not of bars */
+    {
+        char b[24];
+        if (C.spg == SP_TRACK) snprintf(b, sizeof b, "MIXER: TRACK %d", C.trk + 1);
+        else snprintf(b, sizeof b, "MIXER: %s", SP_NAME[C.spg]);
+        g_fill(s, 0, 0, GW, 8, 1);
+        g_tiny(s, 2, 1, b, 0, 1);
+        for (i = 0; i < SP_N; i++) {
+            const int bx = 127 - (SP_N - i) * 6;
+            if (i == C.spg) g_fill(s, bx, 2, 4, 4, 0);
+            else g_rect(s, bx, 2, 4, 4, 0);
+        }
     }
-    for (i = 0; i < FD_NC; i++) {                       /* the sixteen scenes; the four on the pads underlined */
-        int any = 0;
-        for (t = 0; t < FD_NT; t++)
-            any |= c_clip_has(t, i);
-        if (c_scene_playing(i)) g_fill(s, i * 8 + 1, 52, 5, 5, 1);
-        else if (any) g_rect(s, i * 8 + 1, 52, 5, 5, 1);
-        else g_set(s, i * 8 + 3, 54, 1);
-        if (i >= C.scene_top && i < C.scene_top + 4)
-            g_hl(s, i * 8, 59, 7, 1);
+    for (t = 0; t < FD_NT; t++) {
+        const int x = t * 16 + 3, h = 40, lv = (int)(sqrtf(d_meter(t) > 1 ? 1 : d_meter(t)) * (float)h);
+        const float v = dev_get(t, DV_MIX, C.spg == SP_TRACK ? g_track_par : MX_LEVEL + C.spg - SP_LEVEL);
+        char n[2] = { (char)('1' + t), 0 };
+        if (C.spg == SP_PAN) {                          /* a dial: its mark at the top is the middle */
+            const float a = (v - 0.5f) * 2.4f;
+            g_circ(s, x + 4, 30, 6, 1);
+            g_vl(s, x + 4, 20, 3, 1);
+            g_line(s, x + 4, 30, x + 4 + (int)lroundf(sinf(a) * 6.0f), 30 - (int)lroundf(cosf(a) * 6.0f), 1);
+            g_fill(s, x + 3, 44 - lv * 8 / h, 3, lv * 8 / h, 1);     /* and what the track is sounding, small under it */
+        } else {
+            g_rect(s, x, 11, 9, h + 2, 1);
+            g_fill(s, x + 2, 12 + h - lv, 5, lv, 1);
+            g_hl(s, x - 1, 12 + h - (int)(v * (float)h), 11, 1);       /* the value's mark */
+        }
+        if (t == C.trk)
+            g_fill(s, x - 1, 55, 11, 8, 1);
+        g_tiny(s, x + 3, 57, n, t != C.trk, 1);
+        if (P.t[t].mute)
+            g_line(s, x, 11, x + 8, h + 12, 1);
+        if (Q.tr[t].clip >= 0 && Q.playing)
+            g_fill(s, x + 11, 48, 2, 4, 1);
     }
 }
 
@@ -1367,27 +1531,62 @@ static void dv_strip(gfx *s)
 }
 /* A page with no picture of its own: its eight pictograms, large, two rows of four as the knobs lie, each with its name
  * under it. Each shows its value, so there are no faders under them; one that does nothing as things stand is greyed */
-static void dv_icons(gfx *s)
+
+/* A knob's name under its picture has a cell of 32 dots, and eight letters fill it edge to edge: two long names side by
+ * side read as one word (NOTES TOMIDI OUT), and a ninth letter was cut (CONDITIO). So a name is brought to seven: its
+ * space goes first, then its vowels from the right, never a word's first letter */
+static void lab_fit(char out[9], const char *l)
+{
+    static const char *const SHORT[][2] = { { "NOTES TO", "ALSO TO" }, { "CONDITION", "COND" }, { "FUNCTION", "FUNC" } };
+    char b[16];
+    int n, i;
+    snprintf(b, sizeof b, "%s", l);
+    for (i = 0; i < 3; i++)                             /* (a name whose seven letters would be no word: its own short one) */
+        if (!strcmp(l, SHORT[i][0]))
+            snprintf(b, sizeof b, "%s", SHORT[i][1]);
+    n = (int)strlen(b);
+    while (n > 7) {
+        char *sp = strchr(b, ' ');
+        if (sp) { memmove(sp, sp + 1, strlen(sp)); n--; continue; }
+        for (i = n - 1; i > 0; i--)
+            if (strchr("AEIOU", b[i]))
+                break;
+        if (i <= 0) { b[7] = 0; break; }
+        memmove(b + i, b + i + 1, strlen(b + i)), n--;
+    }
+    snprintf(out, 9, "%s", b);
+}
+/* A page of pictures with no picture of its own (docs/M0-AUDIT.md 98): each knob's name stands over its picture, as the
+ * page beside the unit has a label over its knob, and the picture is small, 24 dots of its cell's 32, so that there is
+ * air between neighbours and a clear band between a picture and the next row's names. y0: the first row's names;
+ * pitch: from a row to the next. A track's level is the wedge a level is turned on, not the meter */
+static void icons_named(gfx *s, int y0, int pitch)
 {
     const float ph = anim_ph();
     int i;
     for (i = 0; i < 8; i++) {
-        const int x = (i % 4) * 32 + 1, y = 10 + (i / 4) * 27;
+        const int cx = (i % 4) * 32, y = y0 + (i / 4) * pitch;
         fd_target g;
         float raw, v;
+        char lab[9];
         if (!c_target(i, &g))
             continue;
-        char lab[9];
         raw = c_target_get(&g), v = par_norm(g.p, raw);
+        lab_fit(lab, g.p->label);
+        g_tiny(s, cx + (32 - g_tinyw(lab, 1)) / 2, y, lab, 1, 1);
         env_said(&g);
-        fd_icon(s, g.p->picto, x, y, 30, 19, picto_live(&g, i, v), raw, ph, g.track);
+        fd_icon(s, g.p->picto == PIC_MIXLEVEL ? PIC_LEVEL : g.p->picto, cx + 4, y + 8, 24, 12, picto_live(&g, i, v), raw, ph, g.track);
         fd_icon_env(-1, 0);
-        snprintf(lab, sizeof lab, "%.8s", g.p->label);  /* and its name under it, in the small face */
-        g_tiny(s, x + (30 - g_tinyw(lab, 1)) / 2, y + 21, lab, 1, 1);
         if (c_idle(&g, 0))
-            dv_grey(s, x, y, 30, 26);
+            dv_grey(s, cx + 1, y, 30, 21);
     }
 }
+static void title_bar(gfx *s, const char *t)            /* a page's name on a lit bar along the top, in the small face */
+{
+    g_fill(s, 0, 0, GW, 8, 1);
+    g_tiny(s, 2, 1, t, 0, 1);
+}
+static void dv_icons(gfx *s) { icons_named(s, 11, 27); }
 static void steps_row(gfx *s, int y);
 /* The page whole. steps: the sequencer's page has the steps along the bottom where another device has its knobs */
 static void dv_page(gfx *s, int t, const fd_dev *d, int steps)
@@ -1396,7 +1595,7 @@ static void dv_page(gfx *s, int t, const fd_dev *d, int steps)
     const int idx = pg ? (int)(pg - d->page) : 0;
     dv_header(s, d, !C.indev[t] && !C.trig_view ? 0 : pg && idx >= 0 && idx < d->npage ? page_title(t, d, idx) : "", idx);
     if (steps) {
-        icons8(s, 9, 14);
+        icons_named(s, 9, 21);
         steps_row(s, 53);
     } else if (dv_hero(s))
         dv_strip(s);
@@ -1557,6 +1756,56 @@ static void reel(gfx *s, int cx, int cy, int r, float ph)
     }
     g_fill(s, cx - 1, cy - 1, 3, 3, 1);
 }
+/* A kit in Sampling Mode (docs/M0-AUDIT.md 98): a pad pressed is recorded into, so the screen is the recorder, how
+ * loud what it would record is, and the name of the pad it goes to. No grid of pads: the pads under the fingers are
+ * the grid. A reel is its flange, the tape wound on it, three spokes and a hub; the tape runs from the left reel over
+ * two rollers and the heads to the right one, and moves across as the recording runs */
+static void tape_reel(gfx *s, int cx, int cy, int pack, float a)
+{
+    int i, r;
+    g_disc(s, cx, cy, pack, 1);
+    g_circ(s, cx, cy, 16, 1);
+    for (i = 0; i < 3; i++) {
+        const float w = a + (float)i * 2.0943951f, c = cosf(w), sn = sinf(w);
+        for (r = 5; r <= 15; r++)
+            g_set(s, cx + (int)lroundf(c * (float)r), cy + (int)lroundf(sn * (float)r), r > pack);
+        if (pack >= 10)
+            g_disc(s, cx + (int)lroundf(cosf(w + 1.047f) * 8.0f), cy + (int)lroundf(sinf(w + 1.047f) * 8.0f), 1, 0);
+    }
+    g_disc(s, cx, cy, 4, 0);
+    g_circ(s, cx, cy, 4, 1);
+    g_fill(s, cx - 1, cy - 1, 3, 3, 1);
+}
+static void draw_sampling_kit(gfx *s)
+{
+    const int t = C.trk, pad = P.t[t].pad_sel & (FD_NPAD - 1);
+    const fd_rec *q = rc_get();
+    const int on = c_rec_busy() && q->t == t;
+    /* a minute is the most a recording holds: the tape is across when it is full, and a third across after ten seconds */
+    const float got = on ? sqrtf((float)q->n / (float)(q->cap > 0 ? q->cap : 1)) : 0, a = on ? (float)(C.now % 1500u) / 1500.0f * TAU : 0.3f;
+    const int lp = 14 - (int)(got * 8.0f), rp = 6 + (int)(got * 8.0f);
+    const float lv = C.rec_src == RS_MIX ? d_meter(FD_NT) : rc_in_peak(), v = lv > 1 ? 1 : lv < 0 ? 0 : lv;
+    char b[12];
+    int i, y;
+    tape_reel(s, 20, 19, lp, a), tape_reel(s, 66, 19, rp, a * 1.7f);
+    g_line(s, 20 - lp * 6 / 10, 19 + lp * 8 / 10, 28, 41, 1);
+    g_line(s, 66 + rp * 6 / 10, 19 + rp * 8 / 10, 58, 41, 1);
+    g_hl(s, 30, 42, 27, 1);
+    g_circ(s, 30, 40, 2, 1), g_circ(s, 56, 40, 2, 1);
+    g_fill(s, 37, 36, 5, 6, 1), g_fill(s, 45, 36, 5, 6, 1);
+    for (i = 0; i < 2; i++) {                           /* what would be recorded, as two bars of lamps */
+        const int x = 100 + i * 14, h = (int)(sqrtf(v) * 36.0f);
+        g_rect(s, x, 3, 10, 40, 1);
+        for (y = 0; y < h; y += 3)
+            g_fill(s, x + 2, 40 - y - 1, 6, 2, 1);
+    }
+    snprintf(b, sizeof b, "%.9s", c_pad_name(t, pad));
+    if (on) {
+        g_disc(s, 8, 54, 6, 1);
+        g_text(s, 20, 47, b, 1, 2);
+    } else
+        g_text(s, 2, 47, b, 1, 2);
+}
 static void draw_sampling(gfx *s)
 {
     const int t = C.trk, blink = (int)((C.now / 250u) & 1u);
@@ -1566,6 +1815,10 @@ static void draw_sampling(gfx *s)
     const float lv = C.rec_src == RS_MIX ? d_meter(FD_NT) : rc_in_peak();
     char b[16];
     int i;
+    if (P.t[t].type == TY_KIT) {
+        draw_sampling_kit(s);
+        return;
+    }
     reel(s, 14, 16, 12, ph), reel(s, 44, 16, 12, ph + 0.17f);
     g_hl(s, 14, 3, 31, 1);                              /* the tape between them */
     for (i = 0; i < FD_NC; i++) {
@@ -1666,6 +1919,31 @@ static int draw_layers(gfx *s)
     return 1;
 }
 
+/* The track's clips, for a moment after one is chosen in Note Mode (docs/M0-AUDIT.md 98): the chosen clip's number
+ * large, and the track's sixteen places as boxes, four by four: one that holds something has a play mark, the chosen
+ * one is lit, an empty place is a dot. Boxes with play marks, so that they are not taken for steps */
+static void draw_clip_pop(gfx *s)
+{
+    const int t = C.trk, sel = P.t[t].clip_sel;
+    char b[4];
+    int i, k;
+    g_text(s, 4, 6, "CLIP", 1, 2);
+    snprintf(b, sizeof b, "%d", sel + 1);
+    g_text(s, 4, 26, b, 1, 4);
+    for (i = 0; i < FD_NC && i < 16; i++) {
+        const int x = 62 + (i % 4) * 16, y = 2 + (i / 4) * 15;
+        if (!c_clip_has(t, i) && i != sel) {
+            g_fill(s, x + 6, y + 5, 2, 2, 1);
+            continue;
+        }
+        if (i == sel) g_fill(s, x, y, 14, 13, 1);
+        else g_rect(s, x, y, 14, 13, 1);
+        if (c_clip_has(t, i))
+            for (k = 0; k < 4; k++)
+                g_vl(s, x + 5 + k, y + 3 + k, 7 - 2 * k, i != sel);
+    }
+}
+
 static void draw_note(gfx *s)
 {
     const int t = C.trk;
@@ -1682,16 +1960,17 @@ static void draw_note(gfx *s)
         belt(s, ic, n, sel, C.belt_off, d->name, struck);
         return;
     }
-    if (held_step() >= 0 && (C.trig_view || !C.indev[t])) {   /* a step held: the icons shorter, the step card */
-        icons8(s, 1, 15);
-        step_card(s, 36);
+    if (held_step() >= 0 && (C.trig_view || !C.indev[t])) {   /* a step held: the screen is the step */
+        draw_held(s, C.spage[t] * 16 + held_step());
+        return;
     } else if (C.trig_view) {                           /* TRIG, stayed after the step was let go */
-        icons8(s, 1, 15);
-        page_name(s, "TRIG", 36);
+        title_bar(s, "TRIG");
+        icons_named(s, 9, 21);
     } else if (C.pads_view) {                           /* the pad layout's page: a layer, like a device's page */
-        icons8(s, 6, 19);
-        page_name(s, layout_name(t), IN_Y);
-        corner(s);
+        char b[24];
+        snprintf(b, sizeof b, "PADS: %s", layout_name(t));
+        title_bar(s, b);
+        icons_named(s, 11, 27);
         return;
     } else if (!C.indev[t] && (C.dev[t] == DV_ADD || (C.dev[t] == DV_SOUND && P.t[t].type == TY_EMPTY))) {     /* the +: nothing here yet to turn. A press lists the effects */
         big(s, ic_add, 46, 8);
@@ -1747,8 +2026,10 @@ void ui_draw(gfx *s, uint32_t now)
     g_clear(s);
     if (C.now < C.toast_until) {                        /* a message: the whole screen for a second */
         if (C.toast[1][0]) {
-            g_fit(s, 64 - (g_textw(C.toast[0], 2) > 124 ? g_textw(C.toast[0], 1) : g_textw(C.toast[0], 2)) / 2, 14, 124, C.toast[0], 1, 2);
-            g_fit(s, 64 - (g_textw(C.toast[1], 2) > 124 ? g_textw(C.toast[1], 1) : g_textw(C.toast[1], 2)) / 2, 34, 124, C.toast[1], 1, 2);
+            /* both lines in one size: the small one for both if either is too long for the large (the owner's rule for a menu's rows, docs/M0-AUDIT.md 94) */
+            const int k = g_textw(C.toast[0], 2) > 124 || g_textw(C.toast[1], 2) > 124 ? 1 : 2;
+            g_textc(s, 64, k == 2 ? 14 : 20, C.toast[0], 1, k);
+            g_textc(s, 64, k == 2 ? 34 : 34, C.toast[1], 1, k);
         } else
             g_textc(s, 64, 24, C.toast[0], 1, 2);
         return;
@@ -1768,13 +2049,12 @@ void ui_draw(gfx *s, uint32_t now)
         return;
     }
     if (C.tset) {                                       /* the track's settings: a page of knobs, over any view */
-        char b[12];
+        char b[24];
         if (C.pop == POP_ENC && draw_enc(s))            /* a knob of it touched or turned: its card, as on any page (docs/M0-AUDIT.md 92: it showed nothing) */
             return;
-        icons8(s, 6, 19);
-        snprintf(b, sizeof b, "TRACK %d", C.trk + 1);
-        page_name(s, b, IN_Y);
-        corner(s);
+        snprintf(b, sizeof b, "TRACK %d: SETTINGS", C.trk + 1);
+        title_bar(s, b);
+        icons_named(s, 11, 27);
         return;
     }
     if (C.now < C.tpop_until) {                         /* a track chosen: the popup, for a second */
@@ -1789,6 +2069,10 @@ void ui_draw(gfx *s, uint32_t now)
         return;
     if (C.pop == POP_LAYER && draw_layers(s))           /* a press among the chosen pad's layers: the pad's layers, for a moment */
         return;
+    if (C.pop == POP_CLIP && C.mode == MODE_NOTE) {     /* a clip chosen in Note Mode: the track's clips, for a moment */
+        draw_clip_pop(s);
+        return;
+    }
     if (C.pop == POP_TEXT && !(rest && held_step() >= 0)) {
         const int lt = !strncmp(C.pop_label, "TRACK ", 6) ? atoi(C.pop_label + 6) - 1 : -1;   /* a track's level */
         if (lt >= 0 && lt < FD_NT)
@@ -1854,7 +2138,11 @@ void ui_words(char *out, int cap)
     if (C.sampling) {
         static const char *const FROM[RS_N] = { "the input", "the input's left side", "the input's right side", "the mix" };
         const fd_rec *q = rc_get();
-        if (c_rec_busy())
+        if (k->type == TY_KIT && c_rec_busy())
+            snprintf(out, (size_t)cap, "Sampling. Recording %s into pad %d, %s. Press a pad to end it", FROM[q->src % RS_N], q->slot + 1, c_pad_name(t, q->slot));
+        else if (k->type == TY_KIT)
+            snprintf(out, (size_t)cap, "Sampling, %s. Track %d, %s, pad %d, %s. Press a pad to record into it", FROM[C.rec_src % RS_N], t + 1, k->name, (k->pad_sel & (FD_NPAD - 1)) + 1, c_pad_name(t, k->pad_sel & (FD_NPAD - 1)));
+        else if (c_rec_busy())
             snprintf(out, (size_t)cap, "Sampling. Recording %s into clip %d. Press a pad to end it", FROM[q->src % RS_N], q->c + 1);
         else
             snprintf(out, (size_t)cap, "Sampling, %s%s. Track %d, %s, clip %d. Press a pad to record into its clip", FROM[C.rec_src % RS_N],

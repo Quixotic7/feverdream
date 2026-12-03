@@ -5990,3 +5990,73 @@ a synth's clip, the button saying so.
 And the Loop screen's shown page: it had a frame around its box and a line under it, which read as several white
 boxes. It is one line over the box now (`draw_loop`).
 
+
+## 97. A walk of every screen: six faults put right
+
+2 December 2026. Every mode, list and device page was walked in the simulator with the voice on, and the control
+code read beside it. The findings that are choices (one page style or two, titles on lists, names on the mixer's pages,
+what the Move cannot yet do) are the owner's to weigh and are not acted on here. Six were plain faults, and are fixed
+(`tests/qafix.txt`):
+
+- **Undo reached into another project.** Neither a new project nor one opened cleared the journal, so Undo after NEW
+  said UNDO ADD STEP and changed the new project. Both clear it now (`core/cmd.c`).
+- **Names under pictures ran together or were cut.** A cell is 32 dots and eight small letters fill it: NOTES TOMIDI
+  OUT read as one word, and CONDITION lost its last letter. A name is brought to seven letters, its space first, then
+  vowels from the right (`lab_fit`, `core/ui.c`).
+- **A message in two sizes.** A line too long for the large face was drawn small beside a large one. Both lines are
+  one size now, and PLAY A NOTE / FIRST is worded to fit the large face.
+- **An empty line was spoken** when a name began to be written.
+- **A step on an audio track was silent.** It says NO STEPS ON AUDIO.
+- **A knob with no job showed the last knob's card** for the rest of that card's second.
+
+Not checked: none of this on the unit; the pads of an audio track are still silent.
+
+## 98. The Move's screens after the walk: eight changes built (3 December 2026)
+
+The walk of section 97 was drawn as nine proposed screens on a design board, and the owner marked each one in
+comments. Eight are built here as agreed. The ninth (a control with no job says so) was dropped: "No need for this".
+
+- **A list says what it is.** Every list has a lit bar along the top with its name in the small face, as a device's
+  page has, and three rows under it 17 dots apart (`draw_browse`, `core/ui.c`). Rows that were cut are reworded to
+  nine letters or fewer: SAVE NEXT (was SAVE INCREMENTAL), EXIT (was EXIT TO MOVE; the voice still says all of it),
+  BAKE NEW, PAD SOUND, TURN ON and TURN OFF.
+- **A page of the mixer says which it is.** MIXER: LEVEL, PAN, SEND A, SEND B or TRACK n on a bar with a block a
+  page; a number under every track, the chosen one's lit; PAN is a row of dials. The row of sixteen scenes under the
+  bars is gone from these pages.
+- **A page of pictures has names over them.** `icons_named`: a name over each picture, the picture 24 dots of its
+  cell's 32. Used by the track's settings (now titled TRACK n: SETTINGS), the scale page, TRIG, the sequencer's page
+  and every device page with no picture of its own. A track's level there is the wedge. NOTES TO is shown as ALSO
+  TO, CONDITION as COND, FUNCTION as FUNC.
+- **A held step has the screen** (`draw_held`). No step number and no row of knob pictures. Its notes large (a kit's
+  by the pad's name, which the voice now says too, not P1); how hard, a number and a bar; a ruler of steps with the
+  note's bar, as long as the note and as early or late as its micro timing; a tag for each thing set: repeats,
+  chance, a condition, the function as a sign, slide, mute, locks. A step with no note of its own shows the note a
+  click would put there greyed and its bar an outline with a tint.
+- **What a press did is shown.** STEP n COPIED, PASTED, CUT and PAGE n PASTED for a second; PAGE n and PAGE n NEW
+  for 0.6 s, shorter than the board said, because the page's steps are what was asked for.
+- **Clips from Note Mode.** Shift + Left and Right choose the track's clip before or after the chosen one, of those
+  that hold something; while the track plays a clip it is queued for the bar. A card shows the number and the
+  sixteen places as boxes with play marks. First and last page moved to Back + Left and Back + Right.
+- **A name.** The wheel moves a mark along the name; a press opens the mark's letter for the wheel; knob 1 changes
+  it with no press; knob 8 makes names up, and goes back through them. The pads type: A to X on the upper three rows,
+  Y, Z and the space along the bottom; Shift held, 1 to 8, then 9, 0 and the dash. Delete takes the letter before
+  the mark, Capture keeps the name, Back leaves with nothing saved, Right chooses the tick for a press of the wheel.
+  A pad at the mark writes over the letter there.
+- **A kit's pad takes a recording.** Sampling on a kit track: a pad pressed is recorded into, any pad ends it. The
+  engine's AUDIO_REC begins on a kit with the pad in the command's `pad`; such a recording keeps no bars
+  (`rc_free`), and its land makes the sound the pad's own, under the name the pad had. The screen is a tape deck,
+  the input's level and the pad's name.
+
+Where the build differs from the board, or is not what it seems:
+
+- The Shift pads of a name have only figures and the dash. A project's folder may hold letters, figures, a dash and
+  an underscore and nothing else (`st_project_named`), so the other symbols drawn on the board are not there.
+- The made-up names are two words from two lists of sixteen. The owner's generator (FIZZ, for the FM-1) was not
+  found in the folders here, so this is a stand-in.
+- The Capture button's sign beside the tick is drawn from memory and has not been held against the unit.
+- NO LOOP IN SESSION, which stood on the board's picture of shown results, is not built: it is an answer from a
+  dead control, which was dropped.
+- An audio track's Sampling screen is as it was; the new deck is the kit's only.
+- A pad's recording cannot be undone, and its input's lateness is not trimmed from its start.
+
+Checked by `tests/screens98.txt` and `make check`. Not checked: any of it on the unit.

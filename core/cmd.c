@@ -224,6 +224,18 @@ static int rec_land(void)
     const double spf = FD_SR * 60.0 / ((double)P.bpm * 4.0);
     fd_clip *cl = &P.t[t].clip[c];
     int steps, body, n;
+    if (P.t[t].type == TY_KIT && q->n >= 64 && q->slot >= 0 && q->slot < FD_NPAD) {
+        /* A kit's pad (docs/M0-AUDIT.md 98): what was recorded is the pad's sound, where it lies, all of it. The pad
+         * keeps the name it had; an empty one takes the recording's. No clip is touched and nothing is launched */
+        char nm[24];
+        const int had = P.t[t].slot[q->slot].src == SRC_SAMPLE && d_sample_frames(t, q->slot) > 1;
+        snprintf(nm, sizeof nm, "%s", had ? d_sample_name(t, q->slot) : q->name);
+        touch_track(t);
+        m_pad_sample(&P.t[t].slot[q->slot]);
+        d_sample_lend(t, q->slot, q->buf, q->n, nm);
+        rc_landed(q->n);
+        return 1;
+    }
     if (P.t[t].type != TY_AUDIO || q->n < 64) {         /* the track is something else by now, or next to nothing was recorded */
         rc_landed(0);
         return 0;
@@ -769,6 +781,7 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
     }
         fd_host_sounds();
         memset(g_markh, 0, sizeof g_markh);
+        u_clear();                                      /* the journal's steps are of the project that was open: undone here they would edit this one */
         touch_all();
         break;
     case FC_PROJECT_LOAD:
@@ -782,6 +795,7 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         r->result = 1 | (g_prep->lost ? 2 : 0) | g_prep->notes;     /* opened; and what could not be brought across as it was */
         if (rm_park(&P))                                /* more than this host can play: its dearest effects are switched off, not lost */
             r->result |= 16;
+        u_clear();                                      /* (as a new project does: no step of undo reaches back into the last one) */
         touch_all();
         break;
     case FC_PRESET_LOAD: {
@@ -1934,12 +1948,22 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
             int used = 0, slot = -1;
             if (t < 0 || t >= FD_NT || c < 0 || c >= FD_NC)
                 return refuse(r, "No such clip");
-            if (P.t[t].type != TY_AUDIO)
-                return refuse(r, "Only an audio track's clips are recorded into");
+            if (P.t[t].type != TY_AUDIO && P.t[t].type != TY_KIT)
+                return refuse(r, "Sound is recorded into an audio track's clip or a kit's pad");
             if (k->b < 0 || k->b >= RS_N)
                 return refuse(r, "No such thing to record from");
             if (q->state != RC_IDLE)
                 return refuse(r, q->state == RC_TAIL || q->state == RC_DONE ? "The last recording is still being put away" : "A recording is under way already: end it first");
+            if (P.t[t].type == TY_KIT) {                /* a kit: into the pad said, which is its own place (docs/M0-AUDIT.md 98). It keeps no bars */
+                if (k->pad < 0 || k->pad >= FD_NPAD)
+                    return refuse(r, "No such pad");
+                if (!g_prep || !g_prep->pcm || !rc_start(t, c, k->pad, k->b, k->d, g_prep->pcm, g_prep->frames))
+                    return refuse(r, "There was no memory to record into");
+                rc_free();
+                g_prep->pcm = 0;
+                r->result = k->pad;
+                break;
+            }
             for (i = 0; i < FD_NC; i++)                 /* a place no clip plays: what a clip plays is never recorded over, so undo has something to go back to */
                 if (P.t[t].clip[i].au)
                     used |= 1 << (P.t[t].clip[i].au - 1);

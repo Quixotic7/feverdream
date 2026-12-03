@@ -1,0 +1,53 @@
+# What a walk of every screen found (docs/M0-AUDIT.md 97): undo does not reach back into the project that was open; a
+# knob's name under its picture keeps clear of its neighbour's; a step on an audio track says why it does nothing; a
+# knob with no job does not show the last knob's card.
+speech 1
+expect type=2
+cc 14 1                 # the chain: +, then MIX
+cc 14 1
+tap 3
+cc 14 1                 # its ROUTES page: OUTPUT, NOTES TO, MIDI OUT, MIDI IN side by side
+wait 1300
+shot q0-routes-labels
+tap 51
+cc 49 127               # the track's settings: knob 7 is the pan, knob 8 has no job
+step 3
+cc 49 0
+wait 1300
+note 6 100
+wait 300
+note 6 0
+note 7 100
+wait 100
+shot q2-knob8-no-card
+note 7 0
+tap 51
+wait 1200
+cc 49 127               # an audio track: its steps say why they are dead
+step 4
+cc 49 0
+cc 14 1
+tap 3
+wait 1300
+step 1
+said NO STEPS ON AUDIO
+wait 300
+shot q1-audio-step
+wait 1200
+tap 56                  # back to the kit
+expect type=2
+wait 1200
+step 1                  # a step, which is a step of undo ..
+expect nn=1
+cc 49 127               # .. and a new project
+step 1
+cc 49 0
+cc 14 5
+said NEW
+tap 3
+wait 1500
+expect type=4
+expect nn=0
+tap 56                  # the old project's step is not undone in this one
+said NOTHING TO UNDO
+expect nn=0

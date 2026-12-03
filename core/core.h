@@ -667,6 +667,7 @@ typedef struct {
     float *buf;
     char name[24];
 } fd_rec;
+void rc_free(void);             /* the recording just begun keeps no bars: it runs from now until it is told to end (a kit's pad) */
 const fd_rec *rc_get(void);
 void rc_input(const float *l, const float *r);          /* the host: the input for the block about to be made, as long as the block. Not given: silence */
 float rc_in_peak(void);

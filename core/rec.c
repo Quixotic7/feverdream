@@ -53,6 +53,13 @@ int rc_start(int t, int c, int slot, int src, int lat, float *buf, int cap)
     return 1;
 }
 
+/* A recording into a kit's pad (docs/M0-AUDIT.md 98) keeps no bars: it begins as it is asked for and ends as it is told */
+void rc_free(void)
+{
+    if (R.state == RC_WAIT || R.state == RC_ON)
+        R.quant = 0, R.state = RC_ON;
+}
+
 /* asked to end. 0: nothing is being recorded. 1: it ends at the coming bar. 2: it is to be landed now, by the asker.
  * 3: it had not begun, and is dropped */
 int rc_stop(void)

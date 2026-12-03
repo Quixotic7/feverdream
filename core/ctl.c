@@ -323,6 +323,15 @@ static void msg(const char *a, const char *b)            /* a message, shown and
     say("%s %s", a, b ? b : "");
 }
 
+/* What a press did, on the screen as it is in the voice (docs/M0-AUDIT.md 98): a step copied, pasted or cut and a page
+ * turned to were only said. The same two lines every other result has; the voice keeps its own sentence */
+static void shown(const char *what, int n, const char *did)
+{
+    char a[20];
+    snprintf(a, sizeof a, "%s %d", what, n);
+    toast(a, did);
+}
+
 static void pop_text(const char *label, const char *num, const char *unit, float v)
 {
     C.pop = POP_TEXT;
@@ -853,6 +862,7 @@ static void cb_paste(int s)
         if (s + C.cb[i].off < FD_NS && s + C.cb[i].off >= 0)
             cb_put(s + C.cb[i].off, &C.cb[i]);
     say("Step %d pasted", s % 16 + 1);
+    shown("STEP", s % 16 + 1, "PASTED");
     C.edit_open = 0;
 }
 
@@ -884,6 +894,7 @@ static void step_copy(int s)
         C.cb_clip = C.trk * FD_NC + T()->clip_sel;
     }
     say("Step %d copied", s % 16 + 1);
+    shown("STEP", s % 16 + 1, "COPIED");
 }
 
 static void step_delete(int s)
@@ -906,6 +917,7 @@ static void step_delete(int s)
     C.cb_cut = 1;
     C.edit_open = 0;
     say("Step %d cut", s % 16 + 1);
+    shown("STEP", s % 16 + 1, "CUT");
 }
 
 /* ------------------------------------------------------------------ overlays: lists the wheel walks */
@@ -915,9 +927,23 @@ static const char *const SEQ_NAME[SQ_N] = { "STEP", "LANES", "TUMBLE", "" };
 static int seq_at(int i) { return T()->type == TY_KIT ? (i < 0 ? 0 : i > 2 ? 2 : i) : i > 0 ? SQ_TUMBLE : SQ_STEP; }
 
 /* The projects' list (Shift + Step 1, docs/M0-AUDIT.md 92): the open one's name first, then what can be done */
-static const char *const PM_NAME[6] = { "SAVE", "SAVE INCREMENTAL", "SAVE AS", "RENAME", "NEW", "LOAD" };
+static const char *const PM_NAME[6] = { "SAVE", "SAVE NEXT", "SAVE AS", "RENAME", "NEW", "LOAD" };
 /* a name written with the wheel: a place for every letter and figure, the first of them "done" */
-char c_name_ch(int k) { return k <= 0 ? 0 : k <= 26 ? (char)('A' + k - 1) : k <= 36 ? (char)('0' + k - 27) : ' '; }
+static const char NAME_CH[NAME_NCH + 1] = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789- ";
+char c_name_ch(int k) { return NAME_CH[((k % NAME_NCH) + NAME_NCH) % NAME_NCH]; }
+int c_name_at(char ch) { const char *q = ch ? strchr(NAME_CH, ch) : 0; return q ? (int)(q - NAME_CH) : 0; }
+/* A name being written has the pads (docs/M0-AUDIT.md 98): A to X on the upper three rows in reading order from the top
+ * left, Y, Z and the space along the bottom. Shift held: 1 to 8 on the top row, then 9, 0 and the dash, which with the
+ * letters and figures is all a project's folder may be called (store.c), and the space along the whole bottom */
+char c_name_key(int pad, int shift)
+{
+    const int row = pad / 8, col = pad % 8;
+    if (pad < 0 || pad > 31)
+        return 0;
+    if (shift)
+        return row == 3 ? (char)('1' + col) : row == 2 ? (col == 0 ? '9' : col == 1 ? '0' : col == 2 ? '-' : 0) : row == 0 ? ' ' : 0;
+    return row == 3 ? (char)('A' + col) : row == 2 ? (char)('I' + col) : row == 1 ? (char)('Q' + col) : col == 0 ? 'Y' : col == 1 ? 'Z' : ' ';
+}
 static void proj_show(const char *folder, char *out, int cap)
 {
     int i;
@@ -928,10 +954,10 @@ static void proj_show(const char *folder, char *out, int cap)
 /* A device's sheet (6.8), as far as it is built: what can be kept of the device under the wheel, and brought back */
 enum { SH_SRC, SH_LOADP, SH_SAVEP, SH_LOADK, SH_SAVEK, SH_N };
 /* (the sheet's own words, 6.8: Load, Save As. Each fits the list's line at its full size) */
-static const char *const SH_NAME[SH_N] = { "PAD SOURCE", "LOAD", "SAVE AS", "LOAD KIT", "SAVE KIT" };
+static const char *const SH_NAME[SH_N] = { "PAD SOUND", "LOAD", "SAVE AS", "LOAD KIT", "SAVE KIT" };
 /* Tools (Shift + Step 13, docs/M0-AUDIT.md 89): what has no button and is no edit of a clip, for the chosen pad or sound */
 enum { PT_BAKE, PT_BAKENEW, PT_TRIM, PT_NORM, PT_N };
-static const char *const PT_NAME[PT_N] = { "BAKE", "BAKE TO NEW", "TRIM", "NORMALIZE" };
+static const char *const PT_NAME[PT_N] = { "BAKE", "BAKE NEW", "TRIM", "NORMALIZE" };
 static const char *const PF_CURVE[3] = { "SOFT", "LINEAR", "HARD" }, *const PF_SENS[3] = { "LOW", "MEDIUM", "HIGH" };
 int c_padfn_pack(void) { return (C.pf_fixed & 1) | (C.pf_level & 127) << 1 | (C.pf_curve & 3) << 8 | (C.pf_sens & 3) << 10; }
 void c_padfn_set(int v)
@@ -983,7 +1009,7 @@ void c_ov_item(int i, char *out, int cap)
     switch (C.ov) {
     case OV_SETUP:
         if (i == 0) snprintf(out, (size_t)cap, "SPEECH %s", SPEECH_NAME[P.speech % 3]);
-        else snprintf(out, (size_t)cap, "EXIT TO MOVE");
+        else snprintf(out, (size_t)cap, "EXIT");
         break;
     case OV_LAYOUT: snprintf(out, (size_t)cap, "%s", dev_param(dev_of(C.trk, DV_PADS), PD_LAYOUT)->choices[c_lay_at(i)]); break;
     case OV_ENGINE: snprintf(out, (size_t)cap, "%s", dev_engine(C.fx_kind[i % 48])->name); break;
@@ -1007,7 +1033,7 @@ void c_ov_item(int i, char *out, int cap)
     case OV_TYPE: snprintf(out, (size_t)cap, "%s", FD_TYPE_NAME[i % TY_N]); break;
     case OV_FX: snprintf(out, (size_t)cap, "%s", dev_insert(C.fx_kind[i % 48])->name); break;
     case OV_FXOPT:
-        snprintf(out, (size_t)cap, "%s", i == 0 ? "REPLACE" : i == 2 ? "REMOVE" : i == 3 ? SH_NAME[SH_LOADP] : i == 4 ? SH_NAME[SH_SAVEP] : c_dev_off(C.trk, DV_OF_SLOT(C.fx_at)) ? "SWITCH ON" : "SWITCH OFF");
+        snprintf(out, (size_t)cap, "%s", i == 0 ? "REPLACE" : i == 2 ? "REMOVE" : i == 3 ? SH_NAME[SH_LOADP] : i == 4 ? SH_NAME[SH_SAVEP] : c_dev_off(C.trk, DV_OF_SLOT(C.fx_at)) ? "TURN ON" : "TURN OFF");
         break;
     case OV_RET: snprintf(out, (size_t)cap, "%s", RET_NAME[i % 3]); break;
     case OV_SEQ: snprintf(out, (size_t)cap, "%s", SEQ_NAME[seq_at(i)]); break;
@@ -1063,7 +1089,7 @@ int c_ov_knob(float *v)
 
 const char *c_ov_title(void)
 {
-    static const char *const N[] = { "", "SETTINGS", "TEMPO", "SAMPLE", "TRACK TYPE", "EFFECT", "", "", "SEQUENCER", "CLIP TOOLS", "PAD SOURCE", "", "", "PROJECTS", "PAD LAYOUT", "INSTRUMENT", "TOOLS", "PAD FUNCTIONS", "PROJECT", "NAME", "ADD DEVICE" };
+    static const char *const N[] = { "", "SETTINGS", "TEMPO", "SAMPLE", "TRACK TYPE", "EFFECT", "", "", "SEQUENCER", "CLIP TOOLS", "PAD SOUND", "", "", "PROJECTS", "PAD LAYOUT", "INSTRUMENT", "TOOLS", "PAD FUNCTIONS", "PROJECT", "NAME", "ADD DEVICE" };
     if (C.ov == OV_SHEET)                               /* the device's own name over what can be done with it */
         return c_dev(C.trk)->name;
     if (C.ov == OV_LIB)
@@ -1133,6 +1159,8 @@ static void ov_say(void)
         say("%s. %s", b, lay_words(C.trk, c_lay_at(C.ov_sel)));
     else if (C.ov == OV_PADFN)
         padfn_say(C.ov_sel);
+    else if (C.ov == OV_SETUP && C.ov_sel == 1)
+        say("EXIT TO MOVE");                            /* the row is EXIT, to fit; the voice has room for all of it */
     else if (c_ov_cur(C.ov_sel) == CUR_USE && C.ov != OV_PROJ)
         say("%s, in use", b);
     else
@@ -1442,6 +1470,8 @@ static void ov_open(int ov)
     default: C.ov_n = 0; break;
     }
     say("%s", c_ov_title());
+    if (ov == OV_NAME)                                  /* the name is said by what opened it, once it is filled in: here it is still empty */
+        return;
     if (ov != OV_TEMPO)
         ov_say();
     else
@@ -1479,7 +1509,7 @@ static void tool_apply(int tool)
         return;
     }
     if (row && pitch < 0) {
-        msg("PLAY A NOTE", "FIRST");
+        msg("PLAY A", "NOTE FIRST");
         return;
     }
     keep(TOOL_NAME[tool]);
@@ -1614,6 +1644,110 @@ void c_lib_done(int what, int ok, const char *text)
     say("%s", text && text[0] ? text : "That could not be done");
 }
 
+/* ------------------------------------------------------------------ a name being written (docs/M0-AUDIT.md 98) */
+static void name_say(void)
+{
+    const int n = (int)strlen(C.nm);
+    if (C.nm_ok) say("Confirm: %s", C.nm[0] ? C.nm : "no letters");
+    else if (C.nm_pos >= n) say("%s, end", C.nm[0] ? C.nm : "No letters");
+    else if (C.nm[C.nm_pos] == ' ') say("Space, place %d", C.nm_pos + 1);
+    else say("%c, place %d", C.nm[C.nm_pos], C.nm_pos + 1);
+}
+static int name_put(char ch)                            /* that character at the mark: over the letter there, or one more at the end. 0: no room */
+{
+    const int n = (int)strlen(C.nm);
+    if (C.nm_pos >= n) {
+        if (n >= 10) {
+            toast("TEN LETTERS", "IS ALL");
+            say("A name holds ten letters");
+            return 0;
+        }
+        C.nm_pos = (uint8_t)n, C.nm[n] = ch, C.nm[n + 1] = 0;
+    } else
+        C.nm[C.nm_pos] = ch;
+    C.nm_ok = 0;
+    return 1;
+}
+static void name_letter(int d)                          /* the mark's letter, d places on among the wheel's, and round */
+{
+    const int n = (int)strlen(C.nm), at = C.nm_pos < n ? c_name_at(C.nm[C.nm_pos]) + d : d > 0 ? d - 1 : NAME_NCH + d;
+    const char ch = c_name_ch(at);
+    if (!d || !name_put(ch))
+        return;
+    C.nm_strip = 1;
+    if (ch == ' ') say("Space");
+    else say("%c", ch);
+}
+static void name_type(char ch)                          /* a pad: its character at the mark, and the mark moves on */
+{
+    if (!name_put(ch))
+        return;
+    C.nm_pos++, C.nm_edit = 0, C.nm_strip = 0;
+    say("%s", C.nm);
+}
+static void name_delete(void)                           /* Delete: the letter before the mark goes; at the name's start, the one on it */
+{
+    const int n = (int)strlen(C.nm), at = C.nm_pos > 0 ? C.nm_pos - 1 : 0;
+    if (!n)
+        return;
+    memmove(C.nm + at, C.nm + at + 1, strlen(C.nm + at));
+    C.nm_pos = (uint8_t)at, C.nm_ok = 0;
+    say("%s", C.nm[0] ? C.nm : "No letters");
+}
+/* Names made up, knob 8: to the right a new one, to the left back through the ones made, the name come in with the
+ * first. Two short words of a list each, which is this build's own stand-in until it follows the owner's generator */
+static void name_made(int d)
+{
+    static const char *const A[16] = { "DUSK", "PALE", "WILD", "SLOW", "DEEP", "COLD", "NEON", "SOFT", "DARK", "LOST", "GOLD", "BLUE", "HAZY", "WARM", "IRON", "MILK" };
+    static const char *const B[16] = { "MOTH", "TIDE", "MOON", "FERN", "GLOW", "DUST", "WAVE", "ECHO", "HAZE", "RAIN", "STAR", "ROOM", "LAKE", "BIRD", "SAND", "WIRE" };
+    if (!C.nm_hn)
+        snprintf(C.nm_hist[0], sizeof C.nm_hist[0], "%s", C.nm), C.nm_hn = 1, C.nm_hi = 0;
+    if (d < 0) {
+        if (!C.nm_hi) {
+            say("%s, the first", C.nm_hist[0]);
+            return;
+        }
+        C.nm_hi--;
+    } else if (C.nm_hi + 1 < C.nm_hn)
+        C.nm_hi++;
+    else {
+        if (C.nm_hn >= 12) {                            /* the list is full: its oldest made-up one goes, never the name come in with */
+            memmove(C.nm_hist[1], C.nm_hist[2], sizeof C.nm_hist[0] * 10);
+            C.nm_hn = 11;
+        }
+        if (!C.nm_seed)
+            C.nm_seed = C.now | 1u;
+        C.nm_seed = C.nm_seed * 1664525u + 1013904223u;
+        snprintf(C.nm_hist[C.nm_hn], sizeof C.nm_hist[0], "%s %s", A[(C.nm_seed >> 12) & 15], B[(C.nm_seed >> 20) & 15]);
+        C.nm_hi = C.nm_hn++;
+    }
+    snprintf(C.nm, sizeof C.nm, "%s", C.nm_hist[C.nm_hi]);
+    C.nm_pos = (uint8_t)strlen(C.nm), C.nm_edit = 0, C.nm_ok = 0, C.nm_strip = 0;
+    say("%s", C.nm);
+}
+static void name_done(void)                             /* the tick, or Capture: the name kept, with no spaces at its end */
+{
+    int i, n = (int)strlen(C.nm);
+    for (i = n; i > 0 && C.nm[i - 1] == ' '; i--)
+        C.nm[i - 1] = 0;
+    if (!C.nm[0]) {
+        toast("NO NAME", "YET");
+        say("The name has no letters yet");
+        C.nm_pos = 0;
+        return;
+    }
+    for (i = 0; C.nm[i]; i++)
+        C.proj_name[i] = C.nm[i] == ' ' ? '_' : C.nm[i];
+    C.proj_name[i] = 0;
+    C.proj_ask = C.nm_for;
+    C.ov = OV_NONE;
+}
+static void name_side(int d)                            /* Left and Right: between the name and the tick */
+{
+    C.nm_ok = d > 0, C.nm_edit = 0, C.nm_strip = 0;
+    name_say();
+}
+
 static void ov_press(void)
 {
     const fd_track *t = T();
@@ -1683,41 +1817,23 @@ static void ov_press(void)
             ov_open(OV_NAME);
             C.ov_step = step;
             snprintf(C.nm, sizeof C.nm, "%.10s", b), C.nm_ch = 0, C.nm_for = (uint8_t)(what == 2 ? PROJ_SAVEAS : PROJ_RENAME);
-            say("%s. Name: %s. Turn the wheel for a letter and press to add it. Back takes one away. Press on done to keep the name", what == 2 ? "Save as" : "Rename", C.nm);
+            C.nm_pos = (uint8_t)strlen(C.nm), C.nm_edit = C.nm_ok = C.nm_hn = C.nm_hi = C.nm_strip = 0;
+            say("%s. Name: %s. The wheel moves along it, a press opens a letter for the wheel, and knob 1 changes the letter. The pads type, Delete takes a letter away, knob 8 makes a name up. Capture keeps the name, Back leaves", what == 2 ? "Save as" : "Rename", C.nm);
             return;
         }
         C.proj_ask = what == 0 ? PROJ_SAVE : what == 1 ? PROJ_INCR : PROJ_NEW, C.proj_name[0] = 0;
         C.ov = OV_NONE;
         return;
     }
-    case OV_NAME: {
-        const char ch = c_name_ch(C.nm_ch);
-        const int n = (int)strlen(C.nm);
-        int i;
-        if (ch) {                                       /* a letter: added, and the wheel stands on done again */
-            if (n >= 10) {
-                toast("TEN LETTERS", "IS ALL");
-                say("A name holds ten letters");
-                return;
-            }
-            C.nm[n] = ch, C.nm[n + 1] = 0, C.nm_ch = 0;
-            say("%s", C.nm);
+    case OV_NAME:                                       /* the tick chosen: kept. Else the mark's letter opens for the wheel, and closes */
+        if (C.nm_ok) {
+            name_done();
             return;
         }
-        for (i = n; i > 0 && C.nm[i - 1] == ' '; i--)   /* done: the name, with no spaces at its end */
-            C.nm[i - 1] = 0;
-        if (!C.nm[0]) {
-            toast("NO NAME", "YET");
-            say("The name has no letters yet");
-            return;
-        }
-        for (i = 0; C.nm[i]; i++)
-            C.proj_name[i] = C.nm[i] == ' ' ? '_' : C.nm[i];
-        C.proj_name[i] = 0;
-        C.proj_ask = C.nm_for;
-        C.ov = OV_NONE;
+        C.nm_edit = !C.nm_edit, C.nm_strip = C.nm_edit;
+        if (C.nm_edit) say("Turn the wheel for the letter");
+        else name_say();
         return;
-    }
     case OV_PADFN:                                      /* a choice changes where it stands; the level's row opens for the wheel, and closes */
         if (C.ov_sel == 0) C.pf_fixed = !C.pf_fixed;
         else if (C.ov_sel == 1) C.ov_edit = !C.ov_edit;
@@ -2028,6 +2144,7 @@ static void page_copy(int from, int to)
     if (to >= c->pages)
         clip(FC_CLIP_SPAN, -1, -1, to + 1, 0);
     say("Page %d pasted to page %d", from + 1, to + 1);
+    shown("PAGE", to + 1, "PASTED");
 }
 
 static void loop_step_down(int i)
@@ -2159,6 +2276,10 @@ static void note_step_down(int i)
     btn *b = &C.step[i];
     uint8_t pp[FD_CHORD], pv[FD_CHORD];
     int j, np = 0, other = -1;
+    if (P.t[t].type == TY_AUDIO) {                      /* an audio track's clips are sound: a step pressed there says so, and is not silent */
+        msg("NO STEPS", "ON AUDIO");
+        return;
+    }
     if (c_step_dead(t, c, s))
         return;                                         /* a triplet page's fourth step, one past a lane's end, any under TUMBLE: dark and dead */
     if (C.copy.down) { step_copy(s); return; }
@@ -2563,7 +2684,7 @@ static void rec_end(void)
     const fd_rec *q = rc_get();
     const int waiting = q->state == RC_WAIT;
     if (cmd(FC_AUDIO_REC, q->t, q->c, 0, 0, 0, 0))
-        say(waiting ? "Not recording after all" : Q.playing ? "The recording ends at the coming bar" : "The recording has ended");
+        say(waiting ? "Not recording after all" : Q.playing && q->quant ? "The recording ends at the coming bar" : "The recording has ended");
 }
 static void sampling_leave(void)
 {
@@ -2578,9 +2699,9 @@ static void sampling_toggle(void)
         sampling_leave();
         return;
     }
-    if (T()->type != TY_AUDIO) {
-        toast("AUDIO", "TRACK ONLY");
-        say("Sound is recorded into an audio track's clip. Track %d is not an audio track", C.trk + 1);
+    if (T()->type != TY_AUDIO && T()->type != TY_KIT) {     /* (a kit records into its pads: docs/M0-AUDIT.md 98) */
+        toast("AUDIO", "OR KIT ONLY");
+        say("Sound is recorded into an audio track's clip or a kit's pad. Track %d is neither", C.trk + 1);
         return;
     }
     C.ov = OV_NONE, C.mixer = 0, C.trig_view = 0, C.pads_view = 0, C.loop_latch = 0, C.mode = MODE_NOTE;
@@ -2598,7 +2719,8 @@ void c_rec_asked(int ok, const char *err)
         say("%s", err && err[0] ? err : "The recording could not be begun");
         return;
     }
-    say(Q.playing ? "Recording %s into clip %d from the next bar" : "Recording %s into clip %d", REC_SAY[C.rec_src % RS_N], C.rec_c + 1);
+    if (C.rec_slot >= 0) say("Recording %s into pad %d, %s", REC_SAY[C.rec_src % RS_N], C.rec_slot + 1, c_pad_name(C.rec_t, C.rec_slot));
+    else say(Q.playing ? "Recording %s into clip %d from the next bar" : "Recording %s into clip %d", REC_SAY[C.rec_src % RS_N], C.rec_c + 1);
 }
 static void sampling_pad(int pad)
 {
@@ -2615,6 +2737,19 @@ static void sampling_pad(int pad)
         rec_end();
         return;
     }
+    if (T()->type == TY_KIT) {                          /* a kit: the pad pressed is the pad recorded into (docs/M0-AUDIT.md 98) */
+        const int pitch = c_pad_pitch(C.trk, pad), kp = pitch - 36;
+        if (pitch < 0 || kp < 0 || kp >= FD_NPAD || C.rec_ask)
+            return;
+        if (q->state != RC_IDLE) {
+            toast("WAIT", "");
+            say("The last recording is still being put away");
+            return;
+        }
+        cmd(FC_PAD_SELECT, C.trk, -1, kp, 0, 0, 0);
+        C.rec_ask = 1 + C.rec_src, C.rec_t = C.trk, C.rec_c = T()->clip_sel, C.rec_slot = kp, C.rec_pad = pad, C.rec_pad_t = C.now;
+        return;
+    }
     if (c < 0 || C.rec_ask)
         return;
     if (q->state != RC_IDLE) {
@@ -2623,7 +2758,7 @@ static void sampling_pad(int pad)
         return;
     }
     cmd(FC_LAUNCH, C.trk, c, 4, 0, 0, 0);               /* the clip is chosen, and nothing launched */
-    C.rec_ask = 1 + C.rec_src, C.rec_t = C.trk, C.rec_c = c, C.rec_pad = pad, C.rec_pad_t = C.now;
+    C.rec_ask = 1 + C.rec_src, C.rec_t = C.trk, C.rec_c = c, C.rec_slot = -1, C.rec_pad = pad, C.rec_pad_t = C.now;
 }
 static void sampling_pad_up(int pad)
 {
@@ -2655,6 +2790,10 @@ static void sampling_turn(int d)
 static void sampling_hear(void)
 {
     const int t = C.trk;
+    if (T()->type == TY_KIT) {                          /* (a kit has no input of its own to hear: its pads record what the wheel chose) */
+        say("Press a pad to record into it");
+        return;
+    }
     if (T()->ain) {
         if (cmd(FC_ROUTE, -1, -1, PT_AUDIO_IN, 4 * t + PT_AU_IN, 0, 0))
             msg("INPUT", "NOT HEARD");
@@ -2689,6 +2828,17 @@ static void rec_watch(void)
     if (!C.rec_seen)
         return;
     C.rec_seen = 0;
+    if (P.t[C.rec_wt].type == TY_KIT) {                 /* a kit's pad: it holds the recording, or the recording came to nothing */
+        const int kp = q->slot & (FD_NPAD - 1);
+        if (q->dead) {
+            msg("NOTHING", "RECORDED");
+            return;
+        }
+        snprintf(b, sizeof b, "%.10s", c_pad_name(C.rec_wt, kp));
+        toast("RECORDED", b);
+        say("Recorded into pad %d, %s", kp + 1, b);
+        return;
+    }
     cl = &P.t[C.rec_wt].clip[C.rec_wc];
     if (!cl->au || cl->au == C.rec_au) {
         msg("NOTHING", "RECORDED");
@@ -2720,6 +2870,17 @@ static void enc_turn(int i, int d)
     char num[16], unit[8], sp[64];
     int hs[16], nh, k;
     float cur, nv;
+    if (C.ov == OV_NAME) {                              /* a name: knob 1 is the mark's letter, a letter in three clicks; knob 8 makes names up, one in six */
+        int n;
+        if (i != 0 && i != 7)
+            return;
+        C.acc[i] += d;
+        n = C.acc[i] / (i ? 6 : 3);
+        C.acc[i] -= n * (i ? 6 : 3);
+        if (n && i == 0) name_letter(n);
+        else if (n) name_made(n);
+        return;
+    }
     if (C.ov == OV_TOOLS) {                             /* the Tools belt: knob 1 is how much the tool in the middle does; the rest have no job */
         const int tool = C.ov_sel;
         if (i == 0 && c_tool_has_amount(tool)) {
@@ -2895,13 +3056,17 @@ static void wheel_turn(int d)
         say("Tempo: %.1f", (double)P.bpm);
         return;
     }
-    if (C.ov == OV_NAME) {                              /* a name being written: the wheel is the letter to add. Done, A to Z, 0 to 9, a space */
-        const int to = clampi(C.nm_ch + d, 0, 37);
-        if (to != C.nm_ch) {
-            const char ch = c_name_ch(C.nm_ch = (uint8_t)to);
-            if (!ch) say("Done");
-            else if (ch == ' ') say("Space");
-            else say("%c", ch);
+    if (C.ov == OV_NAME) {                              /* a name being written: the wheel moves the mark along it, or changes the letter a press opened */
+        if (C.nm_ok)
+            return;
+        if (C.nm_edit)
+            name_letter(d);
+        else {
+            const int to = clampi(C.nm_pos + d, 0, (int)strlen(C.nm));
+            if (to != C.nm_pos) {
+                C.nm_pos = (uint8_t)to, C.nm_strip = 0;
+                name_say();
+            }
         }
         return;
     }
@@ -3123,15 +3288,10 @@ static void back_click(void)
 {
     const int t = C.trk;
     if (C.ov == OV_BROWSE) { br_back(); return; }
-    if (C.ov == OV_NAME) {                              /* a name being written: its last letter away; none left, out with nothing done */
-        const int n = (int)strlen(C.nm);
-        if (n) {
-            C.nm[n - 1] = 0, C.nm_ch = 0;
-            say("%s", C.nm[0] ? C.nm : "No letters");
-            return;
-        }
+    if (C.ov == OV_NAME) {                              /* a name being written: out, with nothing kept (Delete takes a letter away) */
         C.ov = OV_NONE;
-        say_view();
+        toast("NOT", "SAVED");
+        say("Left. Nothing was saved");
         return;
     }
     if (C.ov == OV_PADFN && C.ov_edit) {                /* out of the level's row first */
@@ -3171,6 +3331,30 @@ static void home(void)
     say_view();
 }
 
+/* Shift + Left and Right in Note Mode: the track's clip before or after the chosen one, of those that hold something,
+ * with no visit to Session Mode (docs/M0-AUDIT.md 98). Chosen at once; and while the track is playing a clip it starts
+ * at the coming bar, as a pad in Session Mode starts it */
+static void clip_step(int d)
+{
+    const int t = C.trk, was = T()->clip_sel;
+    int i;
+    for (i = was + d; i >= 0 && i < FD_NC; i += d)
+        if (c_clip_has(t, i))
+            break;
+    C.pop = POP_CLIP, C.pop_until = C.now + 1200u;
+    if (i < 0 || i >= FD_NC) {
+        say("Clip %d, the %s", was + 1, d > 0 ? "last" : "first");
+        return;
+    }
+    cmd(FC_LAUNCH, t, i, 4, 0, 0, 0);
+    if (Q.playing && Q.tr[t].clip >= 0)
+        cmd(FC_LAUNCH, t, i, 2, 0, 0, 0);
+    if (C.spage[t] >= c_clip()->pages)
+        C.spage[t] = c_clip()->pages > 0 ? c_clip()->pages - 1 : 0;
+    C.ghost = 0;
+    say(Q.playing && Q.tr[t].clip >= 0 ? "Clip %d queued" : "Clip %d", i + 1);
+}
+
 static void arrows(int d)
 {
     const int t = C.trk;
@@ -3194,14 +3378,17 @@ static void arrows(int d)
         say("Track %d, %s", C.trk + 1, T()->name);
         return;
     }
-    if (C.back.down && d < 0) {
+    if (C.back.down) {                                  /* Back + Left and Right: the first page, the last */
         C.back.used = 1;
-        page_show(0);
-    } else if (c_shift())
         page_show(d < 0 ? 0 : c_clip()->pages - 1);
-    else if (C.spage[t] + d >= 0 && C.spage[t] + d < FD_NPAGE)
+    } else if (c_shift()) {
+        clip_step(d);
+        return;
+    } else if (C.spage[t] + d >= 0 && C.spage[t] + d < FD_NPAGE)
         page_show(C.spage[t] + d);
     C.ghost = C.spage[t] >= c_clip()->pages;
+    shown("PAGE", C.spage[t] + 1, C.ghost ? "NEW" : "");
+    C.toast_until = C.now + 600u;                       /* (shorter than a message: the page's steps are what was asked for) */
 }
 
 static void plus_minus(int d)
@@ -3347,6 +3534,12 @@ static void pad_down(int pad, int vel)
     const int t = C.trk;
     const fd_track *k = T();
     int pitch, hs[16], nh, i;
+    if (C.ov == OV_NAME) {                              /* a name being written has the pads: each types its character */
+        const char ch = c_name_key(pad, C.shift.down || C.shift_latch);
+        if (ch)
+            name_type(ch);
+        return;
+    }
     if (C.ov && C.ov != OV_LAYOUT && !(C.ov == OV_BROWSE && k->type == TY_KIT && C.mode == MODE_NOTE))      /* (a kit's pads stay pads while its sounds are browsed; and any track's while their layout is chosen) */
         return;
     if (C.mode == MODE_SESSION) {
@@ -3713,7 +3906,15 @@ static void on_cc(int cc, int v)
             C.copy.down = 0, C.cb_hold = 0;
         }
         break;
+    case CC_CAPTURE:                                    /* a name being written: kept. It has no other job yet */
+        if (down && C.ov == OV_NAME)
+            name_done();
+        break;
     case CC_DELETE:
+        if (down && C.ov == OV_NAME) {
+            name_delete();
+            break;
+        }
         if (down) {
             press(&C.del);
             C.cb_cut = 0;
@@ -3732,8 +3933,8 @@ static void on_cc(int cc, int v)
         break;
     case CC_PLUS: if (down) plus_minus(1); break;
     case CC_MINUS: if (down) plus_minus(-1); break;
-    case CC_LEFT: if (down) arrows(-1); break;
-    case CC_RIGHT: if (down) arrows(1); break;
+    case CC_LEFT: if (down && C.ov == OV_NAME) name_side(-1); else if (down) arrows(-1); break;
+    case CC_RIGHT: if (down && C.ov == OV_NAME) name_side(1); else if (down) arrows(1); break;
     default: break;
     }
 }
@@ -3775,6 +3976,8 @@ static void on_note(int n, int vel)
     }
     if (n <= N_JOG_TOUCH) {                             /* a touch: it shows what it is at once */
         C.touch[n] = vel > 0;
+        if (C.ov == OV_NAME && n == 0 && !C.nm_edit)    /* knob 1 touched: its letters under the name; let go, they go */
+            C.nm_strip = vel > 0 && !C.nm_ok;
         if (n < 8 && vel && (C.mode == MODE_SESSION || C.mixer) && C.spg == SP_CLIP) {
             if (C.mode == MODE_SESSION && n < FD_NT && n != C.trk)   /* CLIP: a knob touched selects its track */
                 track_select(n);
@@ -3788,7 +3991,8 @@ static void on_note(int n, int vel)
                 if (g.dv == DV_MIX && (C.mode == MODE_SESSION || C.mixer)) say("Track %d %s", g.track + 1, sp);
                 else if (c_idle(&g, &why)) say("%s. %s", sp, why);      /* a knob that does nothing as things stand says why */
                 else say("%s", sp);
-            }
+            } else if (C.pop == POP_ENC)                /* a knob with no job here: the last knob's card does not stand in for it */
+                C.pop = POP_NONE;
         } else if (n == N_VOL_TOUCH && vel)
             volume_turn(0);
         else if (n == N_JOG_TOUCH && vel)
@@ -3841,7 +4045,7 @@ void c_tick(uint32_t now)
             msg("BAKED", a);
         }
     }
-    if (C.sampling && T()->type != TY_AUDIO)            /* the track chosen now is no audio track, or a page made this one something else */
+    if (C.sampling && T()->type != TY_AUDIO && T()->type != TY_KIT)      /* the track chosen now is no audio track nor a kit, or a page made this one something else */
         sampling_leave();
     for (i = 0; i < 16; i++) {
         btn *b = &C.step[i];

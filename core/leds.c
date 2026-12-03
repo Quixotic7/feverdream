@@ -20,6 +20,14 @@ static uint8_t pad_led(int pad, int blink)
                                                            pulsing while it waits for its bar. The right sixteen have no job */
         const int sc = c_samp_clip(pad);
         const fd_rec *q = rc_get();
+        if (k->type == TY_KIT) {                        /* a kit: each of its pads can take a recording; the one taking it is red, the chosen one white */
+            const int kp = c_pad_pitch(t, pad) - 36;
+            if (kp < 0 || kp >= FD_NPAD)
+                return C_OFF;
+            if (c_rec_busy() && q->t == t && q->slot == kp)
+                return C_RED;
+            return kp == (k->pad_sel & (FD_NPAD - 1)) ? C_WHITE : C_PINK;
+        }
         if (sc < 0)
             return C_OFF;
         if (c_rec_busy() && q->t == t && q->c == sc)
@@ -281,6 +289,11 @@ void leds_update(uint32_t now)
     kit_glow(now);
     for (i = 0; i < 32; i++) {
         int rgb[3];
+        if (C.ov == OV_NAME) {                          /* a name being written: a pad that types is lit, the space blue, the rest dark (docs/M0-AUDIT.md 98) */
+            const char ch = c_name_key(i, C.shift.down || C.shift_latch);
+            led_send(0, N_PAD0 + i, (uint8_t)(!ch ? C_OFF : ch == ' ' ? C_BLUE : C_WHITE));
+            continue;
+        }
         if (kit_pad_rgb(i, now, rgb)) led_rgb(0, N_PAD0 + i, rgb[0], rgb[1], rgb[2]);
         else led_send(0, N_PAD0 + i, pad_led(i, blink));
     }
@@ -297,7 +310,9 @@ void leds_update(uint32_t now)
         float v;
         int k;
         if (C.ov) {                                     /* a list: knob 1 is the chosen row's value, where it has one */
-            if (i == 0 && c_ov_knob(&v)) {
+            if (C.ov == OV_NAME && (i == 0 || i == 7)) {     /* a name: knob 1 its letter, knob 8 names made up */
+                led_rgb(1, CC_KNOB1 + i, MB[2] / 6, MB[2] / 2, MB[2]);
+            } else if (i == 0 && c_ov_knob(&v)) {
                 k = (int)(v * 4);
                 k = MB[k < 0 ? 0 : k > 3 ? 3 : k];
                 led_rgb(1, CC_KNOB1 + i, k / 6, k / 2, k);
@@ -345,12 +360,12 @@ void leds_update(uint32_t now)
     led_send(1, CC_SHIFT, white(C.shift.down || C.shift_latch));
     led_send(1, CC_MODE, white(C.mode == MODE_SESSION || C.toggle.down));
     led_send(1, CC_BACK, (uint8_t)(C.ov || C.mixer || C.trig_view || C.pads_view || C.tset || C.loop_latch || (C.mode == MODE_NOTE && C.indev[t]) ? 64 : 6));
-    led_send(1, CC_CAPTURE, 0);
+    led_send(1, CC_CAPTURE, (uint8_t)(C.ov == OV_NAME ? C_WHITE : 0));      /* lit while it has a job: it keeps a name being written */
     /* Sampling: lit while its mode is up, red while a recording runs; dim on an audio track, where it has a job (R4) */
     led_send(1, CC_SAMPLE, (uint8_t)(c_rec_busy() ? C_RED : C.sampling ? C_WHITE : P.t[t].type == TY_AUDIO ? C_DGREY : C_OFF));
     led_send(1, CC_MUTE, white(C.mute.down || P.t[t].mute));
     led_send(1, CC_COPY, white(C.copy.down || (C.cb_armed && blink)));
-    led_send(1, CC_DELETE, white(C.del.down));
+    led_send(1, CC_DELETE, white(C.del.down || C.ov == OV_NAME));
     led_send(1, CC_UNDO, 16);
     led_send(1, CC_LOOP, (uint8_t)(C.mode != MODE_NOTE ? 0 : Q.fill ? (fast ? 124 : 16) : C.loop_latch ? 124 : C.loop.down ? 64 : 16));
     {
@@ -358,6 +373,12 @@ void leds_update(uint32_t now)
         const int banks = kit && !c_loop_mode() && !C.sampling && !C.ov;       /* a kit's two banks: lit toward the one there is to go to */
         led_send(1, CC_PLUS, (uint8_t)(kit ? (banks && !b2 ? 16 : 0) : 16));
         led_send(1, CC_MINUS, (uint8_t)(kit ? (banks && b2 ? 16 : 0) : 16));
+    }
+    if (C.ov == OV_NAME) {
+        led_send(1, CC_LEFT, (uint8_t)(C.nm_ok ? 16 : 0)), led_send(1, CC_RIGHT, (uint8_t)(C.nm_ok ? 0 : 16));
+        led_send(1, CC_PLAY, (uint8_t)(Q.playing ? C_GREEN : C_GREY));
+        led_send(1, CC_REC, (uint8_t)(Q.rec ? C_RED : C_DRED));
+        return;
     }
     led_send(1, CC_LEFT, (uint8_t)(C.mode == MODE_SESSION ? (t > 0 ? 16 : 0) : C.spage[t] > 0 ? 16 : 0));
     led_send(1, CC_RIGHT, (uint8_t)(C.mode == MODE_SESSION ? (t < FD_NT - 1 ? 16 : 0) : C.spage[t] < FD_NPAGE - 1 ? 16 : 0));
