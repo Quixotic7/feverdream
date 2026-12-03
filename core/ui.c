@@ -622,8 +622,8 @@ static void draw_loop(gfx *s)                           /* the clip's pages as b
         }
         if (i >= c->la && i <= e) g_fill(s, x, y, 7, 11, 1);
         else g_rect(s, x, y, 7, 11, 1);
-        if (i == shown)
-            g_rect(s, x - 1, y - 2, 9, 15, 1), g_hl(s, x, y + 14, 7, 1);
+        if (i == shown)                                 /* the page shown: one line over its box (the owner, docs/M0-AUDIT.md 96) */
+            g_fill(s, x, y - 3, 7, 2, 1);
         if (i == pp)
             g_inv(s, x + 2, y + 3, 3, 5);
     }

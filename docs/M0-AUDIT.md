@@ -5982,3 +5982,11 @@ a note, a lane made twelve steps, two pages set with the page keys and the lane 
 page: REVERSE chosen on a synth's sequencer, the header saying so. **Not checked:** on the Move; the reversed clip
 was not listened to in the page.
 
+**Added the same day.** The owner did not find the direction: it was only on the sequencer device's header, in the
+DEVICES tab. The CLIP tab, where a clip's rate and length are, has it too now: a button the width of the panel
+under PLAY and the rate, saying FORWARD, REVERSE, THERE AND BACK or RANDOM, lit when it is not FORWARD; a click
+lists them. LENGTH, TOOLS and the functions moved down a row for it. Checked in the page: REVERSE chosen there on
+a synth's clip, the button saying so.
+And the Loop screen's shown page: it had a frame around its box and a line under it, which read as several white
+boxes. It is one line over the box now (`draw_loop`).
+
