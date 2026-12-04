@@ -1572,14 +1572,20 @@ function loadPreset(p, t) {
   if (!f.here) return say("YOUR PRESET " + p.name + " IS FOR " + String(f.device).toUpperCase() + ", A DEVICE THAT IS NOT INSTALLED HERE.");
   if (f.kind === "pad" || f.kind === "sampler") {       // a kit's pad, or a sampler: the device, its values and its sound
     const isPad = f.kind === "pad", slot = isPad ? (t === sel.t ? curSlot(t) : 0) : 0;
-    if (T.type !== (isPad ? 2 : 1)) return say(trackName(t) + (isPad ? " IS NOT A KIT. A PAD'S PRESET GOES ON A KIT'S PAD." : " IS NOT A SAMPLER TRACK. A SAMPLER'S PRESET GOES ON ONE."));
+    if (!isPad && T.type === 4) { send("w_tracktype", t, 1, 0); seldev = ""; }      // a sampler's preset on a track with no instrument: the sampler first
+    else if (T.type !== (isPad ? 2 : 1)) return say(trackName(t) + (isPad ? " IS NOT A KIT. A PAD'S PRESET GOES ON A KIT'S PAD." : " IS NOT A SAMPLER TRACK. A SAMPLER'S PRESET GOES ON ONE."));
     userSamples.delete(t + ":" + slot); keepSamples();  // the sound that place had is not this preset's
     send("w_presetload", t, isPad ? slot : -1, p.text);
     pendingKit = { t, name: p.name, what: "PRESET", wants: carried(p, f, slot), rev: model.rev, seen: 0, until: now + 4000 };
     return say("LOADED YOUR PRESET " + p.name + (isPad ? " ON " + slotWords(t, slot) + " OF " : " ON ") + trackName(t) + ".");
   }
   if (f.kind === "instrument") {
-    if (T.type !== 0) return say(trackName(t) + " IS NOT A SYNTH TRACK. " + f.device + " GOES ON A SYNTH TRACK.");
+    if (T.type === 3) return say(trackName(t) + " IS AN AUDIO TRACK: ITS CLIPS ARE SOUND, AND IT HAS NO INSTRUMENT TO REPLACE.");
+    if (T.type !== 0) {                                 // no instrument yet, a sampler or a kit: it becomes that instrument first, as an instrument dropped there does
+      const ei = ENGINES.indexOf(f.device);
+      if (ei < 0) return say(f.device + " IS NOT AN INSTRUMENT THAT CAN BE PUT ON " + trackName(t) + ".");
+      send("w_tracktype", t, 0, ei + 1); seldev = "";
+    }
     send("w_presetload", t, -1, p.text);
     return say("LOADED YOUR PRESET " + p.name + " ON " + trackName(t) + ": " + f.device + ".");
   }
@@ -2554,7 +2560,14 @@ const bopen = {};                                       // (what the folding lis
 const BCATS = [["PRESETS", "keys", "Your presets: what Save as a preset kept"], ["KITS", "drum", "Your kits: what Save the kit kept"], ["SOUNDS", "wave", "The synths' sounds"],
   ["INSTRUMENTS", "keys", "The instruments themselves: the sampler and the synths"], ["DRUM SYNTHS", "drum", "Drum synths, for a kit's pads"], ["MULTISAMPLE", "keys", "Sampled instruments, for MULTI: SFZ files and DecentSampler presets"], ["SAMPLES", "bars", "Samples, for a sampler, a kit's pad or an audio clip"],
   ["AUDIO FX", "fx", "Effects, for a track's chain"], ["SEQUENCERS", "steps", "What plays a track's clips"], ["TAGS", "", "Your own tags for samples: made, renamed and forgotten here"]];
-const SOUND_TAG = { BASS: "BASS", "FM BASS": "BASS", LEAD: "LEAD", PAD: "PAD", PLUCK: "PLUCK", NYLON: "PLUCK", STEEL: "PLUCK", HARP: "PLUCK", MUTED: "PLUCK", KOTO: "PLUCK", "E PIANO": "KEYS", ORGAN: "KEYS", BELL: "BELL", BRASS: "BRASS" };
+// What a preset of yours is tagged (docs/M0-AUDIT.md 106): the first tag a FIZZ sound came with, else YOURS.
+const tagOf = new WeakMap();
+function presetTag(q) {
+  if (!tagOf.has(q)) { let g = ""; try { const j = JSON.parse(q.text); if (j && Array.isArray(j.tags) && j.tags[0]) g = String(j.tags[0]).toUpperCase().slice(0, 8); } catch { } tagOf.set(q, g || "YOURS"); }
+  return tagOf.get(q);
+}
+const SOUND_TAG = { BASS: "BASS", "FM BASS": "BASS", LEAD: "LEAD", PAD: "PAD", PLUCK: "PLUCK", NYLON: "PLUCK", STEEL: "PLUCK", HARP: "PLUCK", MUTED: "PLUCK", KOTO: "PLUCK", "E PIANO": "KEYS", ORGAN: "KEYS", BELL: "BELL", BRASS: "BRASS",
+  EP: "KEYS", CLAV: "KEYS", "GLASS PAD": "PAD", HOLLOW: "PAD", STRINGS: "PAD", DRONE: "PAD", "SQUARE LEAD": "LEAD", METAL: "BELL", MARIMBA: "PLUCK", WOBBLE: "BASS", FEEDBACK: "FX", "NOISE-ISH": "FX" };     // (FM TONE's, by FIZZ's kinds)
 const FX_TAG = { DRIVE: "DIRT", CRUSH: "DIRT", LOFI: "DIRT", FILTER: "TONE", EQ: "TONE", COMP: "DYNAMICS", GATE: "DYNAMICS", TREMOLO: "MOVEMENT", CHORUS: "MOVEMENT", WOBBLE: "MOVEMENT", DELAY: "SPACE", REVERB: "SPACE",
   "CAT DELAY": "SPACE", "CAT VERB": "SPACE", ECHO: "SPACE", BLACKHOLE: "SPACE", "TAPE ECHO": "SPACE", "CAT LOFI": "DIRT", DESTROY: "DIRT", CASSETTE: "DIRT", RINGS: "DIRT",
   "CAT COMP": "DYNAMICS", DUCK: "DYNAMICS", LIMIT: "DYNAMICS", "CAT CHOR": "MOVEMENT", FLANGER: "MOVEMENT", PHASER: "MOVEMENT", MOTION: "MOVEMENT", "DJ EQ": "TONE" };
@@ -2628,17 +2641,27 @@ function freeName(base, taken) {
   return b;
 }
 // One of your presets or kits, by a right-click on it in the browser: loaded, given another name, copied, forgotten
+// A kit or a preset of yours renamed where it stands in the browser's list (docs/M0-AUDIT.md 106): from its menu, by a
+// second click on it once it is chosen, or by Command or Control with R
+const browAt = new Map();                               // where each row of the list was drawn last: its key, to where its name begins
+let renameWait = 0;
+function keptRename(kind, one) {
+  const list = kind === "kit" ? library.kits : library.presets, same = (q) => q !== one && (kind === "kit" || q.device === one.device), what = kind === "kit" ? "KIT" : (one.device || "") + " PRESET";
+  const key = (kind === "kit" ? "your kit" : one.device + " preset") + one.name, at = browAt.get(key);
+  rename(sel.t, at ? at.x - BWID - 16 : 0, at ? at.y - 2 : TABY + TABH + 2, { save: "ask", def: one.name, what, ask: (name) => {
+    if (!name || name === one.name) return;
+    if (list.some((q) => same(q) && sameName(q.name, name))) return say("YOU HAVE A " + what + " CALLED " + name + " ALREADY. IT KEEPS ITS NAME, AND SO DOES THIS ONE.");
+    const was = one.name; one.name = name; try { const j = JSON.parse(one.text); j.name = name; one.text = JSON.stringify(j); } catch {}
+    keepLibrary(); bsel = (kind === "kit" ? "your kit" : one.device + " preset") + name;
+    say("YOUR " + what + " " + was + " IS NOW " + name + ".");
+  } });
+}
 function keptMenu(kind, one) {
   const list = kind === "kit" ? library.kits : library.presets, same = (q) => q !== one && (kind === "kit" || q.device === one.device), what = kind === "kit" ? "KIT" : (one.device || "") + " PRESET";
   const named = (q, name) => { q.name = name; try { const j = JSON.parse(q.text); j.name = name; q.text = JSON.stringify(j); } catch {} };
   openMenu(mouse.x, mouse.y, "YOUR " + what + " " + one.name, [
     { label: "LOAD ON " + trackName(sel.t), tip: "As a double-click does", pick: () => setTimeout(() => (kind === "kit" ? loadKit(one, sel.t) : loadPreset(one, sel.t)), 0) },
-    { label: "RENAME", tip: "Give your " + what.toLowerCase() + " " + one.name + " another name", pick: () => setTimeout(() => rename(sel.t, 0, TABY + TABH + 2, { save: "ask", def: one.name, what: what, ask: (name) => {
-      if (!name || name === one.name) return;
-      if (list.some((q) => same(q) && sameName(q.name, name))) return say("YOU HAVE A " + what + " CALLED " + name + " ALREADY. IT KEEPS ITS NAME, AND SO DOES THIS ONE.");
-      const was = one.name; named(one, name); keepLibrary(); bsel = (kind === "kit" ? "your kit" : one.device + " preset") + name;
-      say("YOUR " + what + " " + was + " IS NOW " + name + ".");
-    } }), 0) },
+    { label: "RENAME", tip: "Give your " + what.toLowerCase() + " " + one.name + " another name. A second click on it in the list does the same, and so does Command or Control with R", pick: () => setTimeout(() => keptRename(kind, one), 0) },
     { label: "MAKE A COPY", tip: "A second one like it, under the next free name", pick: () => { const copy = JSON.parse(JSON.stringify({ ...one, sound: undefined, sounds: undefined })); if (one.sound) copy.sound = one.sound; if (one.sounds) copy.sounds = one.sounds;
       named(copy, freeName(one.name, list.filter((q) => kind === "kit" || q.device === one.device).map((q) => q.name))); list.push(copy); keepLibrary(); say("COPIED YOUR " + what + " " + one.name + " AS " + copy.name + "."); } },
     { label: "FORGET", tip: "Delete your " + what.toLowerCase() + " " + one.name + " from this browser. Projects that used it keep what they took from it", pick: () => setTimeout(() => openMenu(mouse.x, mouse.y, "FORGET " + one.name + "?", [
@@ -2788,19 +2811,19 @@ function browserItems(cat) {
   const list = [], nm = (t) => names[t] || "TRACK " + (t + 1), pad = (t) => t === sel.t ? curSlot(t) : 0;
   if (cat === "PRESETS") {                              // a person's own: what EDIT > SAVE AS A PRESET kept
     if (!library.presets.length) list.push({ head: "NONE YET.", head2: "EDIT > SAVE AS A PRESET" });
-    library.presets.forEach((p) => { const f = presetFor(p); list.push({ label: p.name, kind: f.device + " preset", dev: f.device, tag: f.kind.toUpperCase(), icon: f.kind === "instrument" ? "keys" : f.kind === "pad" ? "drum" : f.kind === "sampler" ? "bars" : "fx", load: (t) => loadPreset(p, t), menu: () => keptMenu("preset", p) }); });
+    library.presets.forEach((p) => { const f = presetFor(p); list.push({ label: p.name, kind: f.device + " preset", dev: f.device, tag: f.kind.toUpperCase(), right: f.device, rename: () => keptRename("preset", p), icon: f.kind === "instrument" ? "keys" : f.kind === "pad" ? "drum" : f.kind === "sampler" ? "bars" : "fx", load: (t) => loadPreset(p, t), menu: () => keptMenu("preset", p) }); });
   }
   if (cat === "KITS" && moveKits && kplace === 1) list.push(...moveKitRows());
   else if (cat === "KITS") {
     if (!library.kits.length) list.push({ head: "NONE YET.", head2: "EDIT > SAVE THE KIT" });
-    library.kits.forEach((k) => list.push({ label: k.name, kind: "your kit", icon: "drum", load: (t) => loadKit(k, t), menu: () => keptMenu("kit", k) }));
+    library.kits.forEach((k) => list.push({ label: k.name, kind: "your kit", icon: "drum", rename: () => keptRename("kit", k), load: (t) => loadKit(k, t), menu: () => keptMenu("kit", k) }));
   }
   // an instrument's sounds: the ones it comes with, then your own presets for it
   const soundRows = (e, ei, ind) => [...PRESETS[ei].map((label, pi) => ({ label, kind: e + " sound", dev: e, ind, tag: SOUND_TAG[label] || "", hear: { sound: [ei, pi] }, load: (t) => {
       const was = tr(t).type;
       if (putInst(t, ei, pi) && (was === 0 || was === 4)) say("LOADED " + label + " ON " + nm(t));
     } })), ...(ind ? library.presets.map((q) => [q, presetFor(q)]).filter(([, f]) => f.here && f.kind === "instrument" && f.device === e)
-      .map(([q, f]) => ({ label: q.name, kind: f.device + " preset", dev: e, ind, tag: "YOURS", icon: "keys", load: (t) => loadPreset(q, t), menu: () => keptMenu("preset", q) })) : [])];
+      .map(([q, f]) => ({ label: q.name, kind: f.device + " preset", dev: e, ind, tag: presetTag(q), icon: "keys", rename: () => keptRename("preset", q), load: (t) => loadPreset(q, t), menu: () => keptMenu("preset", q) })) : [])];
   if (cat === "SOUNDS") ENGINES.forEach((e, ei) => list.push(...soundRows(e, ei, 0)));
   if (cat === "INSTRUMENTS") {                          // the sampler is one of them, as in Live: any of them takes the place of the track's instrument
     list.push({ label: "SAMPLER", kind: "instrument", fold: null, tip: "A sampler: one sound played across the keys. Double-click to put it on " + (names[sel.t] || "the chosen track") + " in place of its instrument, or drag it to a track", load: (t) => { putInst(t, -1); } });
@@ -3107,6 +3130,7 @@ function drawBrowser() {                                // returns its width
     hit(rx, ly, rw, lh, { tip: "Your own samples" + (bpath[1] ? ", in " + bpath[1].toUpperCase() : "") + ". Right-click to make a folder here. A sampler's sound carried here is kept in this folder as a file", menu: () => openMenu(mouse.x, mouse.y, "MY SAMPLES" + (bpath[1] ? " / " + bpath[1].toUpperCase().slice(-18) : ""), libMenu("", false, "")) });
     if (sc) box(rx, ly, rw, lh, c);                     // a sound is carried over it: it would land here
   }
+  browAt.clear();
   g.save(); g.beginPath(); g.rect(rx, ly, rw + 2, lh); g.clip();
   items.forEach((it, i) => {
     const iy = ly + i * RH - Math.round(bscroll);
@@ -3117,7 +3141,8 @@ function drawBrowser() {                                // returns its width
       : it.act ? hit(rx, iy, rw - 2, RH, { tip: it.tip || it.label, click: () => { bsel = key; it.act(); }, ...(it.menu ? { menu: () => { bsel = key; it.menu(); } } : {}) })
       : hit(rx, iy, rw - 2, RH, { tip: it.label + ", " + it.kind + (it.tag ? ", " + it.tag.toLowerCase() : "") + (mk && mk.r ? ", " + mk.r + (mk.r > 1 ? " stars" : " star") : "") + (mk && mk.t.length ? ", tagged " + mk.t.join(", ") : "")
         + (it.fold != null ? ". The triangle " + (it.fold ? "folds its sounds away" : "unfolds its sounds") : "") + ". Double-click to load it on " + (names[sel.t] || "") + ", or drag it to a track" + (it.kind === "effect" ? " or into the chain of devices" : "") + (it.hear ? ". Its player is under the list" : "") + (it.menu ? ". Right-click for more" : ""),
-      click: () => { bsel = key; hearChoose(it, ui.hear !== false); if (it.fold != null && mouse.x < rx + 11) it.toggle(); }, dbl: () => { bsel = key; it.load(sel.t); }, drag: () => { bsel = key; carry = it; }, end: () => { carry = null; }, ...(it.menu ? { menu: () => { bsel = key; it.menu(); } } : {}),
+      click: () => { clearTimeout(renameWait); if (me && it.rename) renameWait = setTimeout(() => { if (bsel === key && !drag) it.rename(); }, 430);      // a second click on the one chosen: its name is typed over, unless a third makes it a double-click
+        bsel = key; hearChoose(it, ui.hear !== false); if (it.fold != null && mouse.x < rx + 11) it.toggle(); }, dbl: () => { clearTimeout(renameWait); bsel = key; it.load(sel.t); }, drag: () => { bsel = key; carry = it; }, end: () => { carry = null; }, ...(it.menu ? { menu: () => { bsel = key; it.menu(); } } : {}),
       drop: (t) => { if (t < 0) return; const at = t === sel.t ? insertAt() : -1, pr = t === sel.t && padRects.find((r) => mouse.x >= r.x && mouse.x < r.x + r.w && mouse.y >= r.y && mouse.y < r.y + r.h);
         if (pr) { lastPitch = 36 + pr.l; send("w_padsel", t, pr.l); layChoose(t, pr.l, 0); }       /* let go over a pad of the drum rack: that pad takes it, as its first layer */
         const padish = it.kind === "sample" || it.kind === "drum synth" || (it.tag === "PAD" && String(it.kind).endsWith(" preset"));
@@ -3126,7 +3151,8 @@ function drawBrowser() {                                // returns its width
         if (t !== sel.t) select(t, tr(t).clip >= 0 ? tr(t).clip : 0); it.load(t, at); } });
     if (over && it.enter !== undefined && it.menu) bfolderOver = it.enter;       // a folder of your own, under the pointer: where a sound carried here would be kept
     if (me) fillr(rx, iy, rw - 3, RH - 1, c); else if (over) box(rx, iy, rw - 3, RH - 1, c);
-    const off = (it.fold !== undefined ? 8 : 0) + (it.ind || 0) * 16;      // room for the triangle that unfolds it; what it unfolds stands further in
+    const off = (it.fold !== undefined ? 8 : 0) + (it.ind || 0) * 16;
+    browAt.set(key, { x: rx + 13 + off, y: iy, it });      // room for the triangle that unfolds it; what it unfolds stands further in
     if (it.fold != null) { const tc = me ? PAPER : over ? INK : DIM; if (it.fold) { rect(rx + 3, iy + 3, 5, 1, tc); rect(rx + 4, iy + 4, 3, 1, tc); rect(rx + 5, iy + 5, 1, 1, tc); } else { rect(rx + 4, iy + 2, 1, 5, tc); rect(rx + 5, iy + 3, 1, 3, tc); rect(rx + 6, iy + 4, 1, 1, tc); } }
     if (it.kind === "tag") text(rx + 4, iy + 1, "#", me ? PAPER : TAGC);
     else icon(rx + 3 + off, iy + 1, it.icon || { effect: "fx", sequencer: "steps", sample: "bars", instrument: "keys", "drum synth": "drum" }[it.kind] || (it.kind.startsWith("a sound") ? "folder" : "wave"), me ? PAPER : over ? c : fade(c, 0.75));
@@ -3137,7 +3163,7 @@ function drawBrowser() {                                // returns its width
     if (mk && mk.t.length) rect(rx + 1, iy + 3, 1, 3, me ? PAPER : TAGC);      // a mark at its left: it carries a tag of yours
   });
   g.restore(); clip = null;
-  if (!items.some((it) => !it.head && !it.pin) && pool.some((it) => !it.head)) text(rx + 3, ly + (items.length ? RH + 2 : 2), "NONE LIKE THAT.", DIM);
+  if (!items.some((it) => !it.head && !it.pin) && pool.some((it) => !it.head && !it.pin)) text(rx + 3, ly + (items.length ? RH + 2 : 2), "NONE LIKE THAT.", DIM);
   else if (yours && items.length < 2) text(rx + 3, ly + RH + 2, "NONE YET.", DIM);
   if (total > lh) { const th = Math.max(8, Math.round(lh * lh / total)); rect(bw - 5, ly + Math.round(bscroll / (total - lh) * (lh - th)), 2, th, fade(c, 0.7)); }
   else if (lh - total > 78 && rw >= 100 && !ph) sunset(rx + 2, bot - 74, rw - 6, 70);
@@ -3151,9 +3177,9 @@ function drawBrowser() {                                // returns its width
 // ---------------------------------------------------------------- the device bar: the chosen track's chain
 const DH = 12, DEVH = 156;                              // a device's header; the height every device is made for
 function hbtn(x, y, w, label, o) {                  // a button on a device's header
-  const over = hit(x, y, w, 10, o);
-  rect(x, y, w, 10, PAPER); box(x, y, w, 10, over ? PAL[sel.t] : GREY);
-  text(x + ((w - tw(label)) >> 1), y + 2, label, over ? PAL[sel.t] : INK);
+  const over = hit(x, y, w, 9, o);                      // (nine high from the header's second line: clear of the edge a chosen device is given)
+  rect(x, y, w, 9, PAPER); box(x, y, w, 9, over ? PAL[sel.t] : GREY);
+  text(x + ((w - tw(label)) >> 1), y + 1, label, over ? PAL[sel.t] : INK);
 }
 // A device is one thing in the track's chain, with its own box. Its header: fold it away (left corner), its name,
 // then on the right what is its own (presets, load), a swap button that lists what could stand in its place, and its
@@ -3214,7 +3240,7 @@ function device(x, y, w, h, key, title, body, o = {}) {     // returns its width
     swapIcon(xr + 2, y + 3, ov ? acc : INK);
     xr -= 2;
   }
-  if (o.tools) o.tools(xr, y + 1);
+  if (o.tools) o.tools(xr, y + 2);
   if (o.help) hit(x + 1, y + DH, w - 2, h - DH - 1, { tip: title.replace("  ", " > ") + ". " + o.help });      // what it has to explain: the Info box's, not written on it
   FG = DACC = acc;                                      // its picture is drawn in its own colour
   body(x + 4, y + DH + 4);
@@ -3867,7 +3893,7 @@ const PANELS = {
   loop: { w: 250, draw: (x, y, dv, m) => drawLoop(x, y, dv, m) }, gate: { w: 160, draw: (x, y, dv, m) => drawGate(x, y, dv, m) },
   lofi: { w: 284, draw: (x, y, dv, m) => drawLofi(x, y, dv, m) }, multi: { w: 376, draw: (x, y) => drawMulti(x, y) },
   ...Object.fromEntries(ECF.map((nm, k) => [nm, { w: ecfW(k) + ([3, 11, 16].includes(k) ? 14 : 0), draw: (x, y, dv, m) => drawEcf(k, x, y, dv, m) }])),
-  tone: { w: 734, draw: (x, y) => drawTone(x, y) }, elasti: { w: 634, draw: (x, y) => drawElasti(x, y) },
+  tone: { get w() { return 370 + TN_TABW[toneTab]; }, draw: (x, y) => drawTone(x, y) }, elasti: { w: 634, draw: (x, y) => drawElasti(x, y) },
 };
 function panelOf(dev, m) {                             // { w, draw, name, plain } for a device of the project
   const y = dev && CAT.byType.get(dev.type), own = y && PANELS[y.panel];
@@ -3884,6 +3910,7 @@ const TN_ALGO = [[[6, 0, 8, 0], 1, 1, 4], [[2, 0, 8, 0], 3, 1, 4], [[2, 0, 2, 2]
 const TN_TABS = [["TONE", "Tone: each operator's offset, how velocity shapes, and which phases a note resets"], ["ENV", "The two operator envelopes: A shapes operator A, B shapes B1 and B2"],
   ["FILTER", "The filter, its envelope, and the base-width filter"], ["AMP", "The level envelope, drive and the crusher"], ["LFO", "The three LFOs"], ["MOD", "Eight ways for a source to move a value"], ["VOICE", "Voices, unison and glide"]];
 let toneTab = 0;
+const TN_TABW = [168, 336, 364, 356, 340, 340, 340];      // how wide each group is drawn: the device is as wide as the one shown, no wider (docs/M0-AUDIT.md 106)
 const isTone = (t) => { const d = model && CAT && find(model.tracks[t].devices, "src"), y = d && CAT.byType.get(d.type); return !!y && y.panel === "tone"; };
 // TN_LAY: where the Digitone's own diagrams stand each operator (docs/M0-AUDIT.md 105): for C, A, B1 and B2 a column
 // and a row, modulators above what they shape, carriers at the foot with X and Y under them; and how many rows.
@@ -5188,11 +5215,13 @@ function drawBarIn() {
     else if (T.type === 0) {                          // a synth: its presets on the header; its swap lists the other synths
       const e = T.engine, tools = smpLike(T) ? (xr, ty) => hbtn(xr - 30, ty, 30, "LOAD", { tip: "Load a sound file for this ELASTICAT to read. Or drop one on the page, or click a sound in the browser", click: () => { pickNew = false; picker.click(); } })
         : (NPRE[e] || 1) < 2 ? null : (xr, ty) => {       // an instrument with one sound has no presets to step through
-        hbtn(xr - 48, ty, 48, "PRESETS", { tip: "This instrument's sounds, shown in the browser: the " + NPRE[e] + " it comes with and your own for it. The one in use is chosen there; double-click another to load it", click: () => showPresets(t) });
+        hbtn(xr - 12, ty, 12, ">", { tip: "Next sound of this instrument's own: " + PRESETS[e][(T.preset + 1) % NPRE[e]], click: () => send("w_engine", t, e, (T.preset + 1) % NPRE[e]) });
+        hbtn(xr - 26, ty, 12, "<", { tip: "The sound before: " + PRESETS[e][(T.preset + NPRE[e] - 1) % NPRE[e]], click: () => send("w_engine", t, e, (T.preset + NPRE[e] - 1) % NPRE[e]) });
+        hbtn(xr - 76, ty, 48, "PRESETS", { tip: "This instrument's sounds, shown in the browser: the " + NPRE[e] + " it comes with and your own for it. The one in use is chosen there; double-click another to load it", click: () => showPresets(t) });
       };
       const sp = panelOf(devAt(t, 2), par), stitle = (sound[0] || "") + "  " + (devName(t) || sound[1] || "");
-      fits(Math.max(sp.w, tw(stitle) + (tools ? 118 : 68)) + sideW());
-      add("sound", 0, device(x, y, Math.max(sp.w, tw(stitle) + (tools ? 118 : 68)), h, "sound", stitle, (bx, by) => sp.draw(bx, by, 2, par), { tools, power: power(1, 2), glue: 2,
+      fits(Math.max(sp.w, tw(stitle) + (tools ? 146 : 68)) + sideW());
+      add("sound", 0, device(x, y, Math.max(sp.w, tw(stitle) + (tools ? 146 : 68)), h, "sound", stitle, (bx, by) => sp.draw(bx, by, 2, par), { tools, power: power(1, 2), glue: 2,
         help: isTone(t) ? "FM TONE, a four-operator FM voice. At the left its algorithm, drawn as the Digitone draws it: the boxes are the operators, one that shapes another stands above it with a line down into it, and the filled ones are heard, at X or at Y. Under the picture: ALGO chooses among the eight, dragged up or down; RATIO C and RATIO A; RATIO B, one value for B1 and B2 together; and MIX, between X and Y. A box is dragged for its ratio too. Beside it the wave: the sound while it plays, and at rest a likeness made from these values and the filter. The words in the middle choose which group of its values the right side shows: each group has its picture, and its handles are dragged. PRESETS on its header shows its sounds in the browser; FIZZ's own sound files are taken in with TAKE IN PRESETS."
           : smpLike(T) ? "ELASTICAT reads one sound and bends it. The picture is the sound: the bright part is the stretch it plays, and each end of it is dragged. MACHINE is what a note does. LOOP: the sound runs with the transport once a note has opened it, and a note above middle C holds one division of it. TRIG: a note plays the stretch at the note's pitch. SLICE and S.POLY: each note is a slice, middle C the first. WARP is how the sound is read: the right side shows the chosen warp's own values. The words in the middle choose the other groups: how it plays, the filter, the amp, the LFOs and what moves what. Load a sound with LOAD, by dropping a file, or from the browser." : "",
         swap: () => instSwap(t) }));
@@ -6117,6 +6146,12 @@ addEventListener("keydown", (e) => {
     const k = e.key.toLowerCase();
     if (k === "z") { e.preventDefault(); send("w_undo", e.shiftKey ? 1 : 0); resyncAt = performance.now() + 300; say(e.shiftKey ? "REDO" : "UNDO"); }
     else if (k === "s") { e.preventDefault(); saveProject(); }
+    else if (k === "r") {                               // rename, as in Live: the kit or preset of yours chosen in the browser if the pointer is there, else the track
+      e.preventDefault();
+      const b = mouse.x < BWID && browAt.get(bsel);
+      if (b && b.it.rename) b.it.rename(); else if (b) say("ONLY A KIT OR A PRESET OF YOURS IS RENAMED HERE.");
+      else if (arrange) rename(sel.t, 0, SY + HEAD + sel.t * ARH + ((ARH - HEAD) >> 1)); else rename(sel.t, Math.min(sel.t * CW, W - 88), SY);
+    }
     return;
   }
   if (e.metaKey || e.ctrlKey || e.altKey) return;

@@ -6464,3 +6464,37 @@ sound by ear, anything on the unit.
 on the bottom and the one on top cycles first." The page's RATIO B is two lines now, B2 on top and B1 under it
 (FIZZ's own note: B2 is the fast hand, drawn first), and the Move's card and voice give B2 first: "0.25 2.00",
 "Ratio B, B 2 0.25, B 1 2.00". MIX moved down four dots to make the room.
+
+## 106. FM TONE's width, header buttons, presets onto any track, renaming in place (3 December 2026)
+
+"I don't like how depending on the tab there's a big empty space in the device... The presets button overlaps on
+the device header when device is selected, we're also missing the preset arrows... The ones in the library are not
+properly tagged... Dragging a preset I saved from my presets to an empty device does nothing and there's no way of
+linking these presets to know what device they are for. The tag manager is all rendered overlapping. Renaming a
+preset is popping up the text field on the device rack? You should be able to rename things by clicking then
+clicking a second time like you can do in ableton live or with a control/command r shortcut."
+
+Page only (`web/js/main.js`); the engine and the Move are as they were.
+
+- **Width.** FM TONE is as wide as the tab shown needs (`TN_TABW`), so no tab leaves a half of the device empty.
+- **Header.** A header's buttons are 9 high and start 2 down, inside the rim a chosen device is drawn with. A
+  synth's header has `<` and `>` again beside PRESETS: the sound before and the sound after, of the instrument's own.
+- **Tags.** FM TONE's sixteen sounds have tags (KEYS, PAD, LEAD, BELL, PLUCK, BASS, FX). A preset of yours made
+  from a FIZZ sound shows the first tag the sound came with; any other shows YOURS.
+- **What a preset is for.** PRESETS shows each preset's device at the right of its row. A preset of yours is also
+  listed under its instrument in INSTRUMENTS (it was; not seen to fail here).
+- **Onto any track.** An instrument's preset double-clicked or dropped on a track with no instrument, a sampler or
+  a kit makes the track that instrument first, as the instrument dropped there does, then loads; an audio track
+  says why not. A sampler's preset on a track with no instrument makes it a sampler first.
+- **The tag list.** "NONE LIKE THAT." was drawn over the list whenever it held only its heading and + NEW TAG.
+- **Renaming.** The name is typed where the row is, not on the devices. A click on a row already chosen starts it
+  (a second click soon after is still a double-click and loads); so does RENAME in its list, and Cmd/Ctrl+R with
+  the pointer over the browser. Cmd/Ctrl+R elsewhere renames the chosen track, as F2 does.
+
+**Not done.** The 128 FIZZ presets: not on this machine. What was found is FIZZ's sixteen (in already) and one
+library of nine. A `.fizzlib` exported from FIZZ is taken in by FILE > TAKE IN PRESETS AND KITS. The Move has no
+part of this section. `<` and `>` step the instrument's own sounds only, not your presets.
+
+**Checked.** `make web-test`, `make check`. In a browser, silent: a rename by second click, by Cmd+R; TAGS with no
+tags; a SUB preset double-clicked onto a kit track; FM TONE chosen, its header, and the TONE, ENV, FILTER and MOD
+tabs. Not checked: a drag of a preset by hand, a FIZZ library's tags (none taken in), ELASTICAT's header.
