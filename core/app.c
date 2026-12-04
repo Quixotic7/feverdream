@@ -5,11 +5,13 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #include "cmd.h"
 #include "cross.h"
 #include "ctl.h"
 #include "fd.h"
+#include "multi.h"
 
 #define RING 1024u
 typedef struct { uint8_t p[RING][4]; volatile uint32_t head, tail; } ring_t;
@@ -95,6 +97,8 @@ static int load_slot(int t, int s)                      /* 0: its file could not
     app_lock();
     memcpy(path, P.t[t].slot[s].path, sizeof path);
     app_unlock();
+    if (s == 0 && mu_is_file(path))                     /* a MULTI's instrument is named there: no sound of this kind, and multi.c reads it */
+        return 1;
     if (!path[0] && (P.t[t].type == TY_KIT || P.t[t].type == TY_EMPTY)) {            /* a kit's pad that holds nothing: no sound, and nothing missing */
         d_sample_none(t, s);
         return 1;
@@ -160,6 +164,25 @@ void fd_host_sounds(void)
 
 void fd_host_track_sounds(int t) { C.load_all = t + 1; }   /* a kit was put on a track: the control thread reads its pads' sounds at its next step */
 
+/* MULTI's instruments are read, and its voices fed from the disk, by a thread of their own where the host starts one
+ * (the Move); else by the control thread at each step (the simulator, where a check must find the same thing each time) */
+static int g_mu_thread;
+static void *mu_main(void *arg)
+{
+    (void)arg;
+    for (;;)
+        if (!mu_service()) {
+            const struct timespec ts = { 0, 3000000 };
+            nanosleep(&ts, 0);
+        }
+    return 0;
+}
+void fd_multi_thread(void)
+{
+    pthread_t th;
+    if (!g_mu_thread && pthread_create(&th, 0, mu_main, 0) == 0)
+        g_mu_thread = 1, pthread_detach(th);
+}
 static int g_more_kept = -1;                            /* .. and its further settings (docs/M0-AUDIT.md 99) */
 static int g_pads_kept = -1;                            /* .. and how the pads answer the hand, as kept */
 static int g_speech_kept = -1;                          /* the speech mode as the host's settings file has it; -1: not kept yet */
@@ -808,7 +831,10 @@ int fd_ui_step(uint32_t now_ms)
         c_midi(p);
     }
     c_tick(now_ms);
+    mu_follow();
     pthread_mutex_unlock(&g_mu);
+    if (!g_mu_thread)                                   /* a host with one thread to spare for it: MULTI's files are read here */
+        mu_service();
     if (!g_intro_on && g_intro)                         /* its frames are let go of, outside the lock */
         free(g_intro), g_intro = 0;
     while (g_ndone)                                     /* what the controls' commands left: let go of here, outside the lock */

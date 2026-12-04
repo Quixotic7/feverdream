@@ -271,7 +271,7 @@ static void write_track(FILE *f, const fd_project *p, int t)
     for (i = 0; i < n; i++) {
         const fd_inst *q = &in[i];
         fprintf(f, "%s\n", i ? "," : "");
-        write_dev(f, q, q->role == RL_PAD || q->role == RL_LAY ? k->slot[q->at].path : q->role == RL_SRC && k->type == TY_SAMPLER ? k->slot[0].path : 0,
+        write_dev(f, q, q->role == RL_PAD || q->role == RL_LAY ? k->slot[q->at].path : q->role == RL_SRC && (k->type == TY_SAMPLER || (k->type == TY_SYNTH && k->engine == EN_MULTI)) ? k->slot[0].path : 0,
                   q->role == RL_SRC && k->type == TY_SYNTH ? k->preset : -1, k);
     }
     write_attic(f, p, t);
@@ -716,6 +716,8 @@ static void read_devices(fd_project *p, int t, const jn *list)
             if (k->type == TY_SYNTH && ty->kind >= 0) {
                 m_engine_set(k, ty->kind, (int)jnum(d, "preset", 0));
                 read_values(d, ty, k->synth, SY_NP);
+                if (ty->kind == EN_MULTI)               /* the instrument it plays: a file's name, where a sampler's sound is named */
+                    jstr(d, "path", k->slot[0].path, sizeof k->slot[0].path);
             } else if (k->type == TY_AUDIO && ty->type == DT_LOOP) {
                 read_values(d, ty, k->synth, LP_NP);
             } else if (k->type == TY_SAMPLER && ty->type == DT_SAMPLER) {

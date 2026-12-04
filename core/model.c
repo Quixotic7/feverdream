@@ -133,11 +133,11 @@ static const float DR_INIT[NDRUM][DR_NP] = {
     { 3, 67, 0, 0.1f, 0.4f, 0, 0.1f, 0.5f, 0, 0.5f, 0.6f },
     { 0, 60, 1, 0.55f, 0.3f, 0, 0.1f, 0.5f, 0.3f, 0.5f, 0.7f } };
 
-int m_preset_n(int engine) { return engine >= EN_N ? 1 : engine == EN_SUB ? 4 : 5; }        /* an instrument from outside has the one sound its description gives */
+int m_preset_n(int engine) { return engine >= EN_N || engine == EN_MULTI ? 1 : engine == EN_SUB ? 4 : 5; }        /* an instrument from outside has the one sound its description gives */
 const char *m_preset_name(int engine, int i)
 {
     i = (i % m_preset_n(engine) + m_preset_n(engine)) % m_preset_n(engine);
-    return engine >= EN_N ? "INIT" : engine == EN_FM ? FM_PRE[i] : engine == EN_PLUCK ? PL_PRE[i] : SUB_PRE[i];
+    return engine >= EN_N ? "INIT" : engine == EN_MULTI ? "MULTI" : engine == EN_FM ? FM_PRE[i] : engine == EN_PLUCK ? PL_PRE[i] : SUB_PRE[i];
 }
 void m_engine_set(fd_track *t, int engine, int preset)
 {
@@ -147,7 +147,7 @@ void m_engine_set(fd_track *t, int engine, int preset)
         t->id_src = 0;                                  /* another instrument is another device: m_ids_fix gives it its id */
     t->engine = (uint8_t)engine, t->preset = (uint8_t)preset;
     memset(t->synth, 0, sizeof t->synth);
-    if (engine >= EN_N) dev_defaults(dev_engine(engine), t->synth, SY_NP);         /* what its own description says each value starts at */
+    if (engine >= EN_N || engine == EN_MULTI) dev_defaults(dev_engine(engine), t->synth, SY_NP);         /* what its own description says each value starts at */
     else if (engine == EN_FM) memcpy(t->synth, FM_INIT[preset], sizeof FM_INIT[0]);
     else if (engine == EN_PLUCK) memcpy(t->synth, PL_INIT[preset], sizeof PL_INIT[0]);
     else memcpy(t->synth, SYN_INIT[preset], sizeof t->synth);
@@ -1101,7 +1101,7 @@ void m_clip_double(fd_clip *c)
 /* ------------------------------------------------------------------ undo */
 #define NUNDO 12
 /* a track's chain of devices: which they are, their values, their ids. A kit's pads are not in it. */
-typedef struct { uint8_t engine, preset, off, seq, ins[FD_NINS]; float insp[FD_NINS][FD_INSP], synth[SY_NP], seqp[TB_NP]; uint32_t id_seq, id_src, id_ins[FD_NINS]; } fd_chain;
+typedef struct { uint8_t engine, preset, off, seq, ins[FD_NINS]; float insp[FD_NINS][FD_INSP], synth[SY_NP], seqp[TB_NP]; uint32_t id_seq, id_src, id_ins[FD_NINS]; char path[160], dname[12]; } fd_chain;     /* path, dname: the instrument a MULTI plays, and what it is called; of any other instrument, nothing */
 static struct { char what[24]; int8_t t, c, ps, pb; fd_clip snap; fd_chain chain; } U[NUNDO];       /* c -1: the chain, not a clip; -2: a kit's pad, kept by cmd.c as its ps; -3: a pad's step given up, which does nothing; -4: pads ps and pb changed places */
 __attribute__((weak)) void u_pads_swap(int t, int a, int b) { (void)t, (void)a, (void)b; }
 __attribute__((weak)) void u_pad_swap(int ps) { (void)ps; }
@@ -1124,6 +1124,9 @@ static void chain_take(const fd_track *k, fd_chain *o)
     memcpy(o->ins, k->ins, sizeof o->ins), memcpy(o->insp, k->insp, sizeof o->insp);
     memcpy(o->synth, k->synth, sizeof o->synth), memcpy(o->id_ins, k->id_ins, sizeof o->id_ins);
     memcpy(o->seqp, k->seqp, sizeof o->seqp);
+    o->path[0] = o->dname[0] = 0;
+    if (k->type == TY_SYNTH && k->engine == EN_MULTI)
+        memcpy(o->path, k->slot[0].path, sizeof o->path), memcpy(o->dname, k->dname, sizeof o->dname);
 }
 static void chain_put(fd_track *k, const fd_chain *o)
 {
@@ -1131,6 +1134,8 @@ static void chain_put(fd_track *k, const fd_chain *o)
     memcpy(k->ins, o->ins, sizeof o->ins), memcpy(k->insp, o->insp, sizeof o->insp);
     memcpy(k->synth, o->synth, sizeof o->synth), memcpy(k->id_ins, o->id_ins, sizeof o->id_ins);
     memcpy(k->seqp, o->seqp, sizeof o->seqp);
+    if (k->type == TY_SYNTH && o->engine == EN_MULTI)
+        memcpy(k->slot[0].path, o->path, sizeof o->path), memcpy(k->dname, o->dname, sizeof o->dname);
 }
 static int u_room(const char *what, int t, int c)
 {

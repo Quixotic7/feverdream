@@ -8,6 +8,7 @@
 #include <string.h>
 
 #include "ctl.h"
+#include "multi.h"
 
 #define XL(s, x, y, t) g_text(s, x, y, t, 1, 4)
 #define LG(s, x, y, t) g_text(s, x, y, t, 1, 2)
@@ -1719,6 +1720,56 @@ static int dv_focus(gfx *s)
     return 1;
 }
 
+/* MULTI's front item (docs/M0-AUDIT.md 101): the keys, a column a key from the lowest note to the highest. A key that
+ * plays a recording has a short bar; one sounding now, a tall one, three columns wide so that it is seen. The C's are
+ * marked under them. While an instrument is read, a bar fills as its recordings come in. Under it, its name */
+static void draw_multi(gfx *s)
+{
+    const int t = C.trk;
+    const mu_info *in = mu_about(t);
+    const fd_dev *d = c_dev(t);
+    uint8_t keys[16];
+    char nm[16];
+    int k;
+    marks(s, d->npage, -1, 1, 1, 0);
+    if (in->state == MU_LOADING) {
+        const int w = in->nsmp > 0 ? 120 * in->done / in->nsmp : 0;
+        g_rect(s, 2, 18, 124, 12, 1);
+        g_fill(s, 4, 20, w < 0 ? 0 : w > 120 ? 120 : w, 8, 1);
+        page_name(s, "LOADING", IN_Y);
+        corner(s);
+        return;
+    }
+    if (in->state != MU_READY) {
+        g_hl(s, 2, 30, 124, 1);
+        page_name(s, in->state == MU_FAILED ? "NOT READ" : "NO INSTR", IN_Y);
+        corner(s);
+        return;
+    }
+    mu_sounding(t, keys);
+    {   /* the octaves the instrument has anything in, across the whole screen */
+        const int lo = in->lokey <= in->hikey ? in->lokey / 12 * 12 : 36, hi = in->lokey <= in->hikey ? (in->hikey / 12 + 1) * 12 : 84, span = hi - lo;
+        const int kw = 128 / span > 0 ? 128 / span : 1;
+        g_hl(s, 0, 31, 128, 1);
+        for (k = lo; k <= hi; k++) {
+            const int x = (k - lo) * 128 / span;
+            if (k % 12 == 0)
+                g_vl(s, x < 128 ? x : 127, 33, k == 60 ? 4 : 2, 1);     /* the C's; middle C longer */
+            if (k < hi && mu_key_plays(t, k))
+                g_fill(s, x, 23, (k + 1 - lo) * 128 / span - x - (kw > 3), 8, 1);        /* (a band; with room, a gap between keys) */
+        }
+        for (k = lo; k < hi; k++)
+            if (keys[k >> 3] >> (k & 7) & 1) {
+                const int x = (k - lo) * 128 / span, w = kw < 3 ? 3 : kw;
+                g_fill(s, x - (w - kw) / 2 < 0 ? 0 : x - (w - kw) / 2, 8, w, 23, 1);
+            }
+    }
+    snprintf(nm, sizeof nm, "%.11s", in->name);
+    for (k = 0; nm[k]; k++)
+        nm[k] = (char)(nm[k] >= 'a' && nm[k] <= 'z' ? nm[k] - 32 : nm[k]);
+    page_name(s, nm, IN_Y);
+    corner(s);
+}
 static void draw_front(gfx *s)                          /* the sampler's front item: its sample. An audio track's: the sound its chosen clip plays */
 {
     const int t = C.trk, audio = P.t[t].type == TY_AUDIO, slot = audio ? c_clip()->au - 1 : P.t[t].type == TY_KIT ? m_cur_slot(&P.t[t]) : 0;
@@ -2056,7 +2107,10 @@ static void draw_note(gfx *s)
         corner(s);
         return;
     } else if (C.indev[t] && C.page[t][C.dev[t]] < 0) {
-        draw_front(s);
+        if (P.t[t].type == TY_SYNTH && P.t[t].engine == EN_MULTI)
+            draw_multi(s);
+        else
+            draw_front(s);
         return;
     } else {                                            /* a device, at the chain (its main page) or inside it (the page turned
                                                            to): the page has the screen (section 68). Only the sequencer's has
@@ -2310,7 +2364,15 @@ void ui_words(char *out, int cap)
         snprintf(out, (size_t)cap, "Track %d, %s, %s. %s%s", t + 1, k->name, FD_TYPE_NAME[k->type], d->say, c_dev_off(t, C.dev[t]) ? ", off" : "");
     else if (C.page[t][C.dev[t]] < 0 && k->type == TY_AUDIO)
         snprintf(out, (size_t)cap, "%s, clip %d's sound, %s. Press to choose one", d->say, k->clip_sel + 1, c_clip()->au ? d_sample_name(t, c_clip()->au - 1) : "none");
-    else if (C.page[t][C.dev[t]] < 0)
+    else if (C.page[t][C.dev[t]] < 0 && k->type == TY_SYNTH && k->engine == EN_MULTI) {
+        const mu_info *in = mu_about(t);
+        if (in->state == MU_READY)
+            snprintf(out, (size_t)cap, "%s, instrument, %s, %d regions. Press to choose one", d->say, in->name, in->nreg);
+        else if (in->state == MU_LOADING)
+            snprintf(out, (size_t)cap, "%s, loading %s, %d of %d recordings", d->say, in->name, in->done, in->nsmp);
+        else
+            snprintf(out, (size_t)cap, "%s, %s. Press to choose one", d->say, in->state == MU_FAILED ? "its instrument could not be read" : "no instrument");
+    } else if (C.page[t][C.dev[t]] < 0)
         snprintf(out, (size_t)cap, "%s, sample, %s", d->say, d_sample_name(t, k->type == TY_KIT ? m_cur_slot(k) : 0));
     else if (c_pad_page(t))
         snprintf(out, (size_t)cap, "Pad %d, %s. Its level, pan, sends, way in and choke group. Page %d of %d", (k->pad_sel & (FD_NPAD - 1)) + 1,

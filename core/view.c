@@ -12,6 +12,7 @@
 
 #include "cmd.h"
 #include "core.h"
+#include "multi.h"
 #include "view.h"
 
 #define EXPORT FD_EXPORT
@@ -191,7 +192,7 @@ int w_tele(int t, int c, int from, int to, float load, uint8_t *out, int cap)
 {
     int at = 4;
     t = t < 0 ? 0 : t >= FD_NT ? FD_NT - 1 : t, c = c < 0 ? 0 : c >= FD_NC ? FD_NC - 1 : c;
-    if (cap < 4 + (int)sizeof(float) * (176 + FD_NINS + 1 + 32 + 12 + 2 * FD_SCOPE + 2 + FD_NBALL * 4) + FD_NLANE * 8 + 132)
+    if (cap < 4 + (int)sizeof(float) * (176 + FD_NINS + 1 + 32 + 12 + 2 * FD_SCOPE + 2 + FD_NBALL * 4) + FD_NLANE * 8 + 132 + 96)
         return 0;
     out[0] = 132, out[1] = out[2] = out[3] = 0;
 #define F(src, n) memcpy(out + at, src, sizeof(float) * (n)), at += (int)sizeof(float) * (n)
@@ -206,6 +207,7 @@ int w_tele(int t, int c, int from, int to, float load, uint8_t *out, int cap)
 #undef F
     memcpy(out + at, w_lanes(t, c), FD_NLANE * 8), at += FD_NLANE * 8;
     memcpy(out + at, w_wave_in(t, c, from, to), 132), at += 132;
+    memcpy(out + at, w_multi(t), 96), at += 96;         /* MULTI's picture, last: 24 numbers */
     return at;
 }
 
@@ -290,6 +292,35 @@ EXPORT const char *w_keynames(void)
 EXPORT int w_seqof(int t) { return t >= 0 && t < FD_NT ? P.t[t].seq : 0; }
 /* TUMBLE's picture for a track: the polygon's angle, how many notes, then x, y, pitch and whether it is sounding for each of twelve */
 EXPORT const float *w_tumble(int t) { return q_tumble(t & (FD_NT - 1)); }
+/* MULTI's picture (docs/M0-AUDIT.md 101), 24 numbers: how it stands (MU_*), its regions, its recordings, how many are
+ * read so far, how many are read from the disk as they play, how many are missing, its lowest and its highest key that
+ * plays; then the keys that sound now, sixteen to a number; then the keys that play anything, the same way */
+EXPORT const float *w_multi(int t)
+{
+    static float m[24];
+    static unsigned seen = ~0u;
+    static int of = -1;
+    const mu_info *q;
+    uint8_t keys[16];
+    int i;
+    t &= FD_NT - 1;
+    q = mu_about(t);
+    m[0] = (float)q->state, m[1] = (float)q->nreg, m[2] = (float)q->nsmp, m[3] = (float)q->done, m[4] = (float)q->streamed, m[5] = (float)q->missing,
+    m[6] = (float)q->lokey, m[7] = (float)q->hikey;
+    mu_sounding(t, keys);
+    for (i = 0; i < 8; i++)
+        m[8 + i] = (float)(keys[i * 2] | keys[i * 2 + 1] << 8);
+    if (seen != q->serial || of != t) {                 /* which keys play changes only when another instrument is read */
+        seen = q->serial, of = t;
+        for (i = 0; i < 8; i++) {
+            int k, bits = 0;
+            for (k = 0; k < 16; k++)
+                bits |= mu_key_plays(t, i * 16 + k) << k;
+            m[16 + i] = (float)bits;
+        }
+    }
+    return m;
+}
 
 /* the demo project again, and the metronome */
 

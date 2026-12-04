@@ -18,7 +18,8 @@ void fd_jack(int which, int v);                         /* what the host knows o
 void fd_budget(int tenths);                             /* once, after fd_init: the most a project may be reckoned at here, in tenths of a percent of a block on the Move */
 void fd_block_time(unsigned us);
 void fd_res_line(char *out, int cap);                   /* any thread: the meter's figures as words, for a host's log or test hook */                         /* the audio thread, after fd_audio: how long that block took to make, for the meter */
-void fd_page_addr(const char *s);                       /* where this host serves the page, "name.local:port", for the settings to show and say */
+void fd_page_addr(const char *s);
+void fd_multi_thread(void);             /* a host with threads: MULTI reads the disk on one of its own from now on */                       /* where this host serves the page, "name.local:port", for the settings to show and say */
 int fd_midi_out_take(uint8_t out[][4], int max);        /* the audio thread, after fd_audio: notes for the host's MIDI output, as USB-MIDI packets with no cable set */
 void fd_audio_in(const int16_t *stereo, int frames);    /* before fd_audio: the input for that block, for the recorder. Not called: silence */
 int fd_leds_take(uint8_t out[][4], int max);            /* packets for the surface; returns how many */

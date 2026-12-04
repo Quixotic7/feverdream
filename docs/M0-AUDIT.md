@@ -6171,3 +6171,64 @@ Where the build is not what it seems:
 Checked by `tests/more100.txt`, the scripts changed with it (`more99`, `screens98`, `shiftmap`) and `make check`.
 The page's Grab and colour were tried once in a browser, silent: a pad became GRAB 1 and the mark turned cyan. Not
 checked: any of it on the unit; the clock out against a real instrument; how a Grab sounds.
+
+## 101. MULTI, a multisample player (3 December 2026)
+
+Asked for: the Schwung module `schwung-sfz` ("Multisampler") as a device of Feverdream's own, fitted to the page's
+devices and to the Move's screens.
+
+**What could not be taken.** The module is LGPL-3.0 and is built on a Rust sampler. Feverdream's core is MPL-2.0 C
+that is also compiled into the page, and a library under the LGPL cannot be built into either. So no code of the
+module's is here. MULTI is written new (`core/multi.c`), and reads the same instruments the module reads.
+
+**What it is.** A fourth instrument for a synth track, beside SUB, FM and PLUCK (`EN_MULTI`, device type 25). It
+plays an instrument made of recordings laid over the keys and the strengths: an SFZ file, or a DecentSampler preset
+(`.dspreset`). Recordings may be WAV, AIFF or FLAC (FLAC by `dr_flac`, public domain, in `core/third_party`). Eight
+values: LEVEL, TUNE, ATTACK, RELEASE, CUTOFF, RESONANCE, VELOCITY, VOICES (4 to 24). The project keeps the
+instrument's path, as it keeps a sample's; naming one is undone like any change.
+
+**Reading and memory.** The first 32768 frames of each recording are kept in memory. A longer one is read from the
+disk as it plays, through one of 32 rings fed by a thread of its own, never by the one that makes the sound. A voice
+the disk has not fed in time is silent and is counted. An instrument is read in the background and put in place
+whole; the old one plays until then.
+
+**What of SFZ is read.** Headers `control`, `global`, `master`, `group`, `region`; `#include` and `#define`;
+`default_path`, `note_offset`, `octave_offset`; `sample`, `key`, `lokey`, `hikey`, `pitch_keycenter`, `lovel`,
+`hivel`, `tune`, `transpose`, `pitch_keytrack`, `volume`, `pan`, `amp_veltrack`, `lorand`, `hirand`, `offset`,
+`end`, `loop_start`, `loop_end`, `loop_mode`, `trigger=release`, `seq_length`, `seq_position`, `group`, `off_by`,
+the five `ampeg_` times, `cutoff`, `resonance`, `fil_type`, the `sw_` key switches; a WAV's own loop. Of a
+DecentSampler preset: its groups and samples with their notes, strengths, tuning, volume, pan, envelope, loop,
+trigger and round robin.
+
+**Not read.** Filter and pitch envelopes, LFOs, crossfades, controller bindings, the sustain pedal; a
+DecentSampler preset's effects, knobs and tags. A 24-bit recording is kept as 16-bit.
+
+**On the Move.** MULTI is in the list of instruments (Shift + Step 7). Its front item shows the keys the instrument
+covers; a key that sounds stands tall. A press opens the instruments this host has, in two places: USER LIB (your own
+library) and SFZ LIB (the Multisampler module's `instruments` folder, read only). Nothing is read while the wheel
+passes; a press loads. It says "Loading", then "Loaded NAME on track N: R regions", with how many recordings could
+not be found, or why it could not be read.
+
+**In the page.** MULTI has its own panel: the keys, the instrument's name, how many regions and recordings, a bar
+while it loads, eight knobs with their names above. A click on the keys opens the browser's new MULTISAMPLE list; a
+right-click has the same and LOAD A FOLDER. Its help is in the Info box.
+- Engine on the Move or the desk host: the list shows that host's two places (`GET /lib/inst/0`, `/lib/inst/3`) and
+  an instrument is loaded by its path there.
+- Engine in the browser: it has no files, so the page hands the instrument over (`web/js/multi.js`): the text, then
+  each recording as frames at its own rate. From a folder of this computer, or fetched from the Move. What was
+  handed over is kept in this browser under the name the project points at (`page:NAME.sfz`), so a reload, an undo
+  or the project opened again finds it. 32 MB of recordings at the most; nothing is streamed there.
+
+**Where the build is not what it seems.**
+- MULTI's cost class is a guess; it has not been measured on the unit.
+- The disk reading has not been timed on the Move's storage.
+- In the page a WAV's own loop points are not handed over, and an AIFF the browser cannot decode is read as one
+  channel, thirty seconds at the most.
+- A page whose engine is in the browser finds a recording on the Move only if its name is written in the same case.
+- USER LIB shows an instrument's sample folders too.
+
+Checked by `make multi-test` (30 checks: both formats, FLAC at 48 kHz, streaming without gaps, loops, release
+triggers, groups, undo, the page's hand-over), `tests/multi101.txt` and `make check`. The page was tried once in a
+browser, silent, with a made-up instrument of two tones: loaded, keys drawn and lit, one missing recording counted,
+undo and redo. Not checked: anything on the unit; a real, large instrument; the page against a host's library; the
+folder picker itself (the test put the files in by script).

@@ -41,6 +41,7 @@
 #include "cmd.h"
 #include "core.h"
 #include "cross.h"
+#include "multi.h"
 #include "net.h"
 #include "serve.h"
 #include "view.h"
@@ -454,7 +455,7 @@ static int lib_ask(const char *path, const char *lead, int *place, char *rel, in
     const size_t ln = strlen(lead);
     const char *p = path + ln;
     int n = 0;
-    if (strncmp(path, lead, ln) || p[0] < '0' || p[0] > '2' || (p[1] != '/' && p[1] != 0))
+    if (strncmp(path, lead, ln) || p[0] < '0' || p[0] > '3' || (p[1] != '/' && p[1] != 0))
         return 0;
     *place = p[0] - '0';
     for (p += p[1] ? 2 : 1; *p && n < cap - 1; p++) {
@@ -471,6 +472,13 @@ static int lib_ask(const char *path, const char *lead, int *place, char *rel, in
     rel[n] = 0;
     return *p == 0;
 }
+/* an instrument's own file, or a recording of the kind only an instrument names: handed out so that a page whose engine
+ * is in the browser can put the instrument together there */
+static int lib_inst_part(const char *rel)
+{
+    const char *dot = strrchr(rel, '.');
+    return mu_is_file(rel) || (dot && (!strcasecmp(dot, ".flac") || !strcasecmp(dot, ".ogg")));
+}
 static char *on_made(const char *path)
 {
     char rel[900];
@@ -479,7 +487,9 @@ static char *on_made(const char *path)
         char name[40];
         return lib_ask(path, "/lib/kit/", &place, rel, (int)sizeof rel) && place == 2 ? so_movekit_read(rel, name, (int)sizeof name, 0, 0) : 0;
     }
-    return lib_ask(path, "/lib/", &place, rel, (int)sizeof rel) ? so_lib_list(place, rel) : 0;
+    if (!strncmp(path, "/lib/inst/", 10))               /* MULTI's instruments (docs/M0-AUDIT.md 101): your own library (0) and the Multisampler module's (3) */
+        return lib_ask(path, "/lib/inst/", &place, rel, (int)sizeof rel) && (place == 0 || place == 3) ? so_lib_list2(place, rel, 1) : 0;
+    return lib_ask(path, "/lib/", &place, rel, (int)sizeof rel) && place < 3 ? so_lib_list(place, rel) : 0;
 }
 /* POST /libmk/0/folders/name: a folder made. POST /libmv/0/folders/name with the new name as the body: that folder or
  * sound renamed where it lies. POST /libput/0/folders/name.wav with a WAV file as the body: put there. Only place 0,
@@ -518,7 +528,7 @@ static int on_file(const char *path, char *out, int cap)
     if (!strncmp(path, "/libfile/", 9)) {
         char rel[900];
         struct stat st;
-        return lib_ask(path, "/libfile/", &t, rel, (int)sizeof rel) && so_lib_sound(rel) && so_lib_path(t, rel, out, cap) && stat(out, &st) == 0 && S_ISREG(st.st_mode);
+        return lib_ask(path, "/libfile/", &t, rel, (int)sizeof rel) && (so_lib_sound(rel) || lib_inst_part(rel)) && so_lib_path(t, rel, out, cap) && stat(out, &st) == 0 && S_ISREG(st.st_mode);
     }
     if (!g_have || sscanf(path, "/sound/%d/%d", &t, &s) != 2 || t < 0 || t >= FD_NT || s < 0 || s >= FD_NSLOT)
         return 0;

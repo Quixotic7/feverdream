@@ -8,6 +8,7 @@
 
 #include "cmd.h"
 #include "core.h"
+#include "multi.h"
 
 char *st_delta_text(const fd_project *p, const fd_dirty *d, uint32_t rev, size_t *n);      /* store.c */
 
@@ -1891,6 +1892,26 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
     case FC_PAD_FILE: {
         const char *why = "";
         int slot;
+        if (P.t[t].type == TY_SYNTH && P.t[t].engine == EN_MULTI) {      /* MULTI: the instrument it plays (docs/M0-AUDIT.md 101). The host reads it afterwards */
+            char nm[sizeof P.t[t].slot[0].path], *base, *dot;
+            if (!blob || nblob < 1 || nblob >= (int)sizeof nm)
+                return refuse(r, "That is not an instrument's name");
+            name_from(nm, sizeof nm, blob, nblob);
+            if (!mu_is_file(nm))
+                return refuse(r, "MULTI plays an SFZ file or a DecentSampler preset");
+            d_all_off(t);
+            u_push_chain("INSTRUMENT", t);
+            memcpy(P.t[t].slot[0].path, nm, sizeof nm);
+            base = strrchr(nm, '/'), base = base ? base + 1 : nm;
+            if (!strncmp(base, "page:", 5))             /* one a page holds for its own engine: named without where it is kept */
+                base += 5;
+            if ((dot = strrchr(base, '.')))
+                *dot = 0;
+            snprintf(P.t[t].dname, sizeof P.t[t].dname, "%.11s", base);
+            r->result = 0;
+            touch_track(t);
+            break;
+        }
         if (P.t[t].type == TY_SYNTH)
             return refuse(r, "A synth track has no pads");
         if (!blob || nblob < 1 || nblob >= (int)sizeof P.t[t].slot[0].path)

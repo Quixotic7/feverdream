@@ -483,6 +483,7 @@ int main(int argc, char **argv)
     fd_budget(700);                                     /* what this machine can play: past 70% of a block, reckoned, a device is refused (docs/M0-AUDIT.md 32) */
     if (mlockall(MCL_CURRENT | MCL_FUTURE) != 0)
         logf_("rt: memory not locked (%s)", strerror(errno));
+    fd_multi_thread();                                  /* MULTI reads its instruments and feeds its voices on a thread of its own */
     if (pthread_create(&audio, NULL, audio_main, NULL) != 0) {
         logf_("audio: no thread");
         spi_close();

@@ -24,6 +24,7 @@
 
 #include "cmd.h"
 #include "core.h"
+#include "multi.h"
 
 static char g_pdir[400];
 
@@ -221,7 +222,7 @@ int fd_host_clean(char (*names)[64], int n)
  * checked, and what it comes to on the disk must lie inside the place. */
 static const char *lib_root(int place)
 {
-    static char root[3][400];
+    static char root[4][400];
     static int got;
     if (!got) {
         const char *a = getenv("FD_SAMPLES"), *b = getenv("FD_CORELIB"), *k = getenv("FD_COREKITS");
@@ -233,8 +234,13 @@ static const char *lib_root(int place)
             snprintf(root[1], sizeof root[1], "%s", r), free(r);
         if ((r = realpath(k && k[0] ? k : "/data/CoreLibrary/Track Presets/Drums", 0)))       /* the third: the Move's own kits (section 64) */
             snprintf(root[2], sizeof root[2], "%s", r), free(r);
+        {   /* the fourth: the libraries of the Schwung Multisampler module, where it is installed (docs/M0-AUDIT.md 101): read, never written */
+            const char *m = getenv("FD_MULTILIB");
+            if ((r = realpath(m && m[0] ? m : "/data/UserData/schwung/modules/sound_generators/sfz/instruments", 0)))
+                snprintf(root[3], sizeof root[3], "%s", r), free(r);
+        }
     }
-    return place >= 0 && place < 3 && root[place][0] ? root[place] : 0;
+    return place >= 0 && place < 4 && root[place][0] ? root[place] : 0;
 }
 int so_lib_sound(const char *name)                      /* by its name, a sound file this engine reads */
 {
@@ -245,7 +251,7 @@ int so_lib_sound(const char *name)                      /* by its name, a sound 
 static int lib_wants(int place, const char *name)
 {
     const char *dot = strrchr(name, '.');
-    return place == 2 ? dot && !strcasecmp(dot, ".json") : so_lib_sound(name);
+    return place == 2 ? dot && !strcasecmp(dot, ".json") : place == 3 ? mu_is_file(name) : so_lib_sound(name);
 }
 /* rel: folders and a name with '/' between, "" the place itself. 1: out is that path, and it lies inside the place */
 int so_lib_path(int place, const char *rel, char *out, int cap)
@@ -388,7 +394,9 @@ static void lib_json(char **o, size_t *n, size_t *cap, const char *s, int quote)
 }
 /* a folder of a place as a line of JSON: {"place","path","dir":the folder on this host,"dirs":[names],"files":[names]}:
  * folders that are not hidden, and the sound files this engine reads; each by name, A to Z. malloc'd; 0: no such */
-char *so_lib_list(int place, const char *rel)
+char *so_lib_list(int place, const char *rel) { return so_lib_list2(place, rel, 0); }
+/* inst: the instruments MULTI reads in place of the sound files (docs/M0-AUDIT.md 101) */
+char *so_lib_list2(int place, const char *rel, int inst)
 {
     char dir[1300], *names[2][1000], *o;
     size_t n = 0, cap = 4096;
@@ -405,7 +413,7 @@ char *so_lib_list(int place, const char *rel)
         snprintf(p, sizeof p, "%s/%s", dir, e->d_name);
         if (stat(p, &st) != 0)
             continue;
-        k = S_ISDIR(st.st_mode) ? 0 : S_ISREG(st.st_mode) && lib_wants(place, e->d_name) ? 1 : -1;
+        k = S_ISDIR(st.st_mode) ? 0 : S_ISREG(st.st_mode) && (inst ? mu_is_file(e->d_name) : lib_wants(place, e->d_name)) ? 1 : -1;
         if (k >= 0 && cnt[k] < 1000)
             names[k][cnt[k]++] = strdup(e->d_name);
     }
@@ -434,7 +442,9 @@ char *so_lib_list(int place, const char *rel)
 /* .. and for a host's own controls (docs/M0-AUDIT.md 62): a folder of a place as rows, its folders first and then its
  * sound files, each A to Z. kind: 1 a folder, 2 a sound. How many rows there are, at most max */
 static int dir_cmp(const void *a, const void *b) { return strcasecmp((const char *)a, (const char *)b); }
-int so_lib_dir(int place, const char *rel, char names[][160], uint8_t *kind, int max)
+int so_lib_dir(int place, const char *rel, char names[][160], uint8_t *kind, int max) { return so_lib_dir2(place, rel, names, kind, max, 0); }
+/* inst: the files listed are the instruments MULTI plays (.sfz, .dspreset), whatever the place */
+int so_lib_dir2(int place, const char *rel, char names[][160], uint8_t *kind, int max, int inst)
 {
     char dir[1300];
     struct dirent *e;
@@ -452,7 +462,7 @@ int so_lib_dir(int place, const char *rel, char names[][160], uint8_t *kind, int
             if (e->d_name[0] == '.' || strlen(e->d_name) >= 160)
                 continue;
             snprintf(p, sizeof p, "%s/%s", dir, e->d_name);
-            if (stat(p, &st) != 0 || (i == 0 ? !S_ISDIR(st.st_mode) : !(S_ISREG(st.st_mode) && lib_wants(place, e->d_name))))
+            if (stat(p, &st) != 0 || (i == 0 ? !S_ISDIR(st.st_mode) : !(S_ISREG(st.st_mode) && (inst ? mu_is_file(e->d_name) : lib_wants(place, e->d_name)))))
                 continue;
             snprintf(names[n], 160, "%s", e->d_name), kind[n++] = (uint8_t)(i + 1);
         }

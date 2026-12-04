@@ -1,0 +1,5 @@
+// two tones over three octaves, for the checks (docs/M0-AUDIT.md 101)
+<control> default_path=samples/
+<global> ampeg_release=0.2
+<region> sample=low.wav lokey=36 hikey=59 pitch_keycenter=57
+<region> sample=high.wav lokey=60 hikey=84 pitch_keycenter=69

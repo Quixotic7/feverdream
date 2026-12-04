@@ -12,6 +12,7 @@ import { RemotePort, findEngine } from "./remote.js";
 import { startEngine } from "./extdev.js";
 import { bundle, fileFor, isZip, nameOf, refsOf, unbundle, unusedOf, wavFloat, wavRead } from "./bundle.js";
 import { bootScene } from "./boot.js";
+import { decode as instDecode, isInstrument, kindOf as instKind, labelOf as instLabel, resolve as instResolve, textOf as instText } from "./multi.js";
 import { kitOf, libraryFrom, libraryZip, merge, presetInfo, presetOf, sameName, tidy } from "./library.js";
 
 let W = 640, H = 400, FW = 640, OX = 0;     // H and the full width in dots; W is the width of the part being drawn, which starts OX from the left
@@ -1195,6 +1196,7 @@ async function run() {
           if (dv.refused.length) say(String(dv.refused[0]).toUpperCase().slice(0, 150) + ".");
           else if (dv.added) say("LOADED " + dv.loaded.map((q) => q.name).join(", ") + ". " + (dv.added === 1 ? "IT IS" : "THEY ARE") + " IN THE LIST OF EFFECTS.");
         }
+        if (e.data.multi) { const f = muAsks.get(e.data.multi.ask); muAsks.delete(e.data.multi.ask); if (f) f(e.data.multi); }     // the engine's answer about an instrument handed to it
         if (e.data.midi) midiSend(e.data.midi, e.data.at);  // notes on their way out as MIDI
         if (e.data.sound && e.data.sound.ask) { const f = soundAsks.get(e.data.sound.ask); soundAsks.delete(e.data.sound.ask); if (f) f(e.data.sound); }
         else if (e.data.sound) gotSound(e.data.sound);           // a place's sound out of the engine: what was just recorded, for this page to keep
@@ -1229,6 +1231,7 @@ async function run() {
       if (S.cnames && !edit) { const q = S.cnames.split("\n").map((l) => l.split("|")); cnames = q.slice(0, 8); snames = q[8] || []; }
       const nm = (S.names || "").split("\n");
       if (nm.length >= 8 && !edit) names = nm.slice(0, 8);
+      multiFollow();
       selSync();                                          // what is chosen, in step with the engine's other clients and the Move's own controls
       fromModel();                                        // the devices' values, worded here from the page's copy of the project
       if (!drag) { inHand.clear(); layHand.clear(); }
@@ -1272,6 +1275,8 @@ async function run() {
         }
       }
     }
+    if (KEEP && !engine) for (const k of (await kvGet("insts")) || []) { const q = await kvGet("inst:" + k); if (q && q.files) muKept.set(k, q); }     // the instruments MULTI was given in this browser
+    muReady = true;
     if (!FRESH) {                                       // your presets and kits: this browser's, whichever project is open and wherever the engine is
       const lib = await kvGet("library");
       if (lib && Array.isArray(lib.presets) && Array.isArray(lib.kits)) { library = lib; marks(); userTags(); bopen["YOUR PRESETS"] = lib.presets.length > 0; bopen["YOUR KITS"] = lib.kits.length > 0; }
@@ -2523,7 +2528,7 @@ const bopen = {};                                       // (what the folding lis
 // chosen kind on the right, under a box to find one by name and the marks to narrow them by: what device a thing is
 // for, and what sort of sound it is. A thing that can be heard has a small player under the list.
 const BCATS = [["PRESETS", "keys", "Your presets: what Save as a preset kept"], ["KITS", "drum", "Your kits: what Save the kit kept"], ["SOUNDS", "wave", "The synths' sounds"],
-  ["INSTRUMENTS", "keys", "The synths themselves"], ["DRUM SYNTHS", "drum", "Drum synths, for a kit's pads"], ["SAMPLES", "bars", "Samples, for a sampler, a kit's pad or an audio clip"],
+  ["INSTRUMENTS", "keys", "The synths themselves"], ["DRUM SYNTHS", "drum", "Drum synths, for a kit's pads"], ["MULTISAMPLE", "keys", "Sampled instruments, for MULTI: SFZ files and DecentSampler presets"], ["SAMPLES", "bars", "Samples, for a sampler, a kit's pad or an audio clip"],
   ["AUDIO FX", "fx", "Effects, for a track's chain"], ["SEQUENCERS", "steps", "What plays a track's clips"], ["TAGS", "", "Your own tags for samples: made, renamed and forgotten here"]];
 const SOUND_TAG = { BASS: "BASS", "FM BASS": "BASS", LEAD: "LEAD", PAD: "PAD", PLUCK: "PLUCK", NYLON: "PLUCK", STEEL: "PLUCK", HARP: "PLUCK", MUTED: "PLUCK", KOTO: "PLUCK", "E PIANO": "KEYS", ORGAN: "KEYS", BELL: "BELL", BRASS: "BRASS" };
 const FX_TAG = { DRIVE: "DIRT", CRUSH: "DIRT", LOFI: "DIRT", FILTER: "TONE", EQ: "TONE", COMP: "DYNAMICS", GATE: "DYNAMICS", TREMOLO: "MOVEMENT", CHORUS: "MOVEMENT", WOBBLE: "MOVEMENT", DELAY: "SPACE", REVERB: "SPACE" };
@@ -2631,6 +2636,7 @@ const libWhere = () => (libFar ? "the Move at " + MOVE_AT.slice(7) : engineName(
 async function libProbe(far) {
   libBase = far ? MOVE_AT : "."; libFar = far;
   for (const p of [0, 1]) try { const r = await fetch(libBase + "/lib/" + p, { cache: "no-store", signal: AbortSignal.timeout(4000) }); if (r.ok) { libCache.set(p + ":", await r.json()); LIBS[p + 1].has = true; } } catch {}
+  for (const p of [0, 3]) try { const r = await fetch(libBase + "/lib/inst/" + p, { cache: "no-store", signal: AbortSignal.timeout(4000) }); if (r.ok) { libCache.set("i" + p + ":", await r.json()); instLibs[p] = true; } } catch {}
   try { const r = await fetch(libBase + "/lib/2", { cache: "no-store", signal: AbortSignal.timeout(4000) }); if (r.ok) { const j = await r.json(); libCache.set("2:", j); moveKits = j.dirs.length + j.files.length > 0; } } catch {}
 }
 // The Move's own kits (docs/M0-AUDIT.md 64): the engine's host lists them (place 2 of its libraries) and hands one
@@ -2770,6 +2776,7 @@ function browserItems(cat) {
     if (tr(t).type !== 2) return say(nm(t) + " IS NOT A KIT. A DRUM SYNTH GOES ON A KIT'S PAD.");
     const at = pad(t); send("w_padsrc", t, at, 1, i); say("LOADED " + label + " ON " + slotWords(t, at) + " OF " + nm(t));
   } }));
+  if (cat === "MULTISAMPLE") list.push(...multiRows());
   if (cat === "SAMPLES" && bplace > 0 && LIBS[bplace].has) {      // a folder of one of the host's libraries
     const place = bplace - 1, rel = bpath[bplace], L = libList(place, rel);
     if (rel) list.push({ label: "..", kind: "the folder above", icon: "folder", pin: true, enter: rel.includes("/") ? rel.slice(0, rel.lastIndexOf("/")) : "" });
@@ -3805,11 +3812,179 @@ const PANELS = {
   chorusfx: { w: 124, draw: (x, y, dv, m) => drawChorusFx(x, y, dv, m) },
   delayfx: { w: 198, draw: (x, y, dv, m) => drawDelay(x, y, dv, m, "MIX") }, reverbfx: { w: 198, draw: (x, y, dv, m) => drawReverb(x, y, dv, m, 0, "MIX") },
   loop: { w: 250, draw: (x, y, dv, m) => drawLoop(x, y, dv, m) }, gate: { w: 160, draw: (x, y, dv, m) => drawGate(x, y, dv, m) },
-  lofi: { w: 284, draw: (x, y, dv, m) => drawLofi(x, y, dv, m) },
+  lofi: { w: 284, draw: (x, y, dv, m) => drawLofi(x, y, dv, m) }, multi: { w: 376, draw: (x, y) => drawMulti(x, y) },
 };
 function panelOf(dev, m) {                             // { w, draw, name, plain } for a device of the project
   const y = dev && CAT.byType.get(dev.type), own = y && PANELS[y.panel];
   return own ? { ...own, name: y.name, plain: false } : { w: plainW(m), draw: drawPlain, name: y ? y.name : "UNKNOWN", plain: true };
+}
+
+// ---- MULTI, the multisample player (docs/M0-AUDIT.md 101). Where the engine has files (the Move, the desk host) an
+// instrument is loaded by its path there and the engine reads it. Where the engine is in this page it has none, so the
+// page hands the instrument over (js/multi.js): from a folder of this computer, or fetched from the Move; what was
+// handed over is kept in this browser under the name the project points at, "page:NAME.sfz", so a reload, an undo or
+// the project opened again finds it.
+const muSt = [], muHave = new Array(8).fill(null), muSrc = new Map(), muKept = new Map(), muAsks = new Map(), instLibs = { 0: false, 3: false };
+let muAskN = 0, muChain = Promise.resolve(), muReady = false, muTold = null, mnav = { place: -1, rel: "" };
+const isMulti = (t) => { const d = model && CAT && find(model.tracks[t].devices, "src"), y = d && CAT.byType.get(d.type); return !!y && y.panel === "multi"; };
+const multiPath = (t) => { const d = isMulti(t) ? find(model.tracks[t].devices, "src") : null; return d && d.path && isInstrument(d.path) ? d.path : ""; };     // (what the place held before it was MULTI's is no instrument)
+const muAsk = (m, xfer) => new Promise((done) => {
+  const ask = ++muAskN;
+  muAsks.set(ask, done); node.port.postMessage({ multi: { ...m, ask } }, xfer || []);
+  setTimeout(() => { if (muAsks.delete(ask)) done({ n: -1, ok: 0, why: "the engine did not answer" }); }, 20000);
+});
+const keptSrc = (key) => { const k = muKept.get(key); return k ? { main: k.main, get: async (p) => k.files.get(p.toLowerCase()) || null } : null; };
+const farSrc = (place, rel) => ({ main: rel, get: async (p) => { try { const r = await fetch(libBase + "/libfile/" + place + "/" + enc(p), { cache: "no-store" }); return r.ok ? await r.arrayBuffer() : null; } catch { return null; } } });
+function muKeep(key, main, files) {
+  muKept.set(key, { key, main, files });
+  if (KEEP) { kvPut("inst:" + key, muKept.get(key)); kvPut("insts", [...muKept.keys()]); }
+}
+async function multiHand(t, key) {                      // the instrument the project says track t plays, into this page's engine
+  if (multiPath(t) !== key) return;
+  const src = muSrc.get(key) || keptSrc(key), label = instLabel(key), nm = trackName(t);
+  if (!src) { muSt[t] = { key, state: "gone" }; return; }
+  const st = muSt[t] = { key, state: "loading", done: 0, n: 0 }, used = new Map(), dir = src.main.includes("/") ? src.main.slice(0, src.main.lastIndexOf("/")) : "";
+  const get = async (p) => { const ab = await src.get(p); if (ab) used.set(p.toLowerCase(), ab); return ab; };
+  const fail = (why) => { st.state = "failed"; say("COULD NOT READ " + label + ": " + why.toUpperCase().replace(/\.$/, "") + "."); };
+  const txt = await instText(src.main, get);
+  if (txt === null) return fail("its file is not there");
+  const r = await muAsk({ t, kind: instKind(src.main), text: new TextEncoder().encode(txt) });
+  if (r.n < 0) return fail(r.why || "it is not an instrument");
+  st.n = r.n;
+  let missing = 0, full = 0;
+  for (let i = 0; i < r.n; i++) {
+    if (multiPath(t) !== key) return;                   // the track plays something else by now
+    const ab = await get(instResolve(dir, r.want[i])), d = ab ? await instDecode(ab, pcmOf, 2880000) : null;
+    if (!d) missing++;
+    else if (!(await muAsk({ t, i, put: d.data, frames: d.frames, ch: d.ch, rate: d.rate }, [d.data.buffer])).ok) full++;
+    st.done = i + 1;
+  }
+  if (multiPath(t) !== key) return;
+  if (r.n > 0 && missing >= r.n) return fail("none of its recordings could be found");
+  await muAsk({ t, commit: 1 });
+  st.state = "ready";
+  if (muSrc.has(key) || !muKept.has(key)) muKeep(key, src.main, used);
+  muSrc.delete(key);
+  if (muTold && muTold.key === key) { muTold = null; say("LOADED " + label + " ON " + nm + ": " + (r.n - missing - full) + (r.n - missing - full === 1 ? " RECORDING" : " RECORDINGS")
+    + (missing ? ". " + missing + " COULD NOT BE FOUND" : "") + (full ? ". " + full + " WERE LEFT OUT: IT IS MORE THAN A BROWSER'S ENGINE HOLDS" : "") + "."); }
+}
+function multiFollow() {                                // each track is given what the project says it plays, whenever that changes
+  if (engine) {                                         // the engine reads its own files: only what it says of one asked for here is passed on
+    const V = S.mview;
+    if (muTold && V && sel.t === muTold.t && multiPath(sel.t) === muTold.key && now > muTold.at + 500 && V[0] >= 2) {
+      say(V[0] === 2 ? "LOADED " + muTold.label + " ON " + trackName(sel.t) + ": " + V[1] + (V[1] === 1 ? " REGION" : " REGIONS") + (V[5] ? ". " + V[5] + " OF ITS " + V[2] + " RECORDINGS COULD NOT BE FOUND." : ".") : "COULD NOT READ " + muTold.label + ".");
+      muTold = null;
+    }
+    return;
+  }
+  if (!muReady || !model || !node) return;
+  for (let t = 0; t < 8; t++) {
+    const want = multiPath(t);
+    if (want === muHave[t]) continue;
+    muHave[t] = want;
+    if (!want) { node.port.postMessage({ multi: { t, drop: 1 } }); muSt[t] = null; }
+    else muChain = muChain.then(() => multiHand(t, want)).catch(() => {});
+  }
+}
+function multiSet(t, key, src, label) {                 // an instrument onto a track: a synth track becomes MULTI for it, as a sound of another synth's makes it that synth
+  if (tr(t).type !== 0) return say(trackName(t) + " IS NOT A SYNTH TRACK. A MULTISAMPLE GOES ON A SYNTH TRACK.");
+  if (key.length >= 160) return say("THAT FILE'S PATH IS " + key.length + " LETTERS LONG, AND A PROJECT KEEPS 159 AT THE MOST. MOVE OR RENAME IT.");
+  if (!isMulti(t)) send("w_engine", t, ENGINES.indexOf("MULTI"), 0);
+  if (src) muSrc.set(key, src);
+  if (multiPath(t) === key) muHave[t] = null;           // the same name again: read again
+  muTold = { t, key, label, at: now };
+  send("w_padfile", t, 0, key);
+  say("LOADING " + label + " ON " + trackName(t) + "...");
+}
+function multiChoose() { ui.bopen = true; browseTo("MULTISAMPLE"); keep(); }
+// a folder of this computer, with an instrument in it: its files by their paths in the folder
+const instPicker = document.createElement("input");
+instPicker.type = "file"; instPicker.webkitdirectory = true; instPicker.multiple = true; instPicker.style.display = "none";
+document.body.appendChild(instPicker);
+instPicker.addEventListener("change", () => {
+  const files = new Map([...instPicker.files].map((f) => [(f.webkitRelativePath || f.name).toLowerCase(), f])), t = sel.t;
+  const base = new Map([...instPicker.files].map((f) => [f.name.toLowerCase(), f]));
+  const mains = [...instPicker.files].filter((f) => isInstrument(f.name)).map((f) => f.webkitRelativePath || f.name).sort();
+  instPicker.value = "";
+  const load = (main) => multiSet(t, "page:" + main.slice(main.lastIndexOf("/") + 1), { main, get: async (p) => { const q = p.toLowerCase(), f = files.get(q) || base.get(q.slice(q.lastIndexOf("/") + 1)); return f ? await f.arrayBuffer() : null; } }, instLabel(main));     // by its path in the folder; failing that, by its name alone
+  if (!mains.length) return say("THERE IS NO SFZ FILE OR DECENTSAMPLER PRESET IN THAT FOLDER.");
+  if (mains.length === 1) return load(mains[0]);
+  openMenu(mouse.x, mouse.y, "WHICH INSTRUMENT", mains.slice(0, 24).map((m) => ({ label: instLabel(m), tip: "Load " + m + " on " + trackName(t), pick: () => setTimeout(() => load(m), 0) })));
+});
+function instList(place, rel) {                         // a folder's instruments and folders, asked for once; null while it is on its way
+  const key = "i" + place + ":" + rel;
+  if (!libCache.has(key)) {
+    libCache.set(key, null);
+    fetch(libBase + "/lib/inst/" + place + (rel ? "/" + enc(rel) : ""), { cache: "no-store" }).then((r) => (r.ok ? r.json() : Promise.reject())).then((j) => libCache.set(key, j)).catch(() => libCache.set(key, { dirs: [], files: [], bad: true }));
+  }
+  return libCache.get(key);
+}
+function multiRows() {                                  // the browser's MULTISAMPLE: what is kept in this browser, and the libraries of the engine's host
+  const list = [], go = (to) => () => { mnav = to; bscroll = 0; };
+  if (mnav.place >= 0 && !instLibs[mnav.place]) mnav = { place: -1, rel: "" };
+  if (mnav.place < 0) {
+    if (!engine) list.push({ label: "LOAD A FOLDER", kind: "an instrument's folder, from this computer", icon: "folder", pin: true,
+      tip: "Choose the folder an instrument lies in: its SFZ file or DecentSampler preset, with its recordings. It is loaded on " + trackName(sel.t) + " and kept in this browser", act: () => instPicker.click() });
+    if (!engine) for (const k of muKept.values()) { const label = instLabel(k.key); list.push({ label, kind: "multisample", tag: "KEPT HERE", icon: "keys", load: (t) => multiSet(t, k.key, null, label),
+      menu: () => openMenu(mouse.x, mouse.y, label, [{ label: "LOAD ON " + trackName(sel.t), tip: "As a double-click does", pick: () => multiSet(sel.t, k.key, null, label) },
+        { label: "FORGET IT", tip: "Take " + label + " out of this browser. A track that plays it keeps playing it until the page is loaded again", pick: () => { muKept.delete(k.key); if (KEEP) { kvPut("inst:" + k.key, null); kvPut("insts", [...muKept.keys()]); } say("FORGOT " + label + "."); } }]) }); }
+    for (const [p, name, what] of [[0, "MY SAMPLES", "Instruments among your own samples on " + libWhere()], [3, "SFZ LIBRARY", "The instruments of the Multisampler module on " + libWhere()]])
+      if (instLibs[p]) list.push({ label: name, kind: "folder", icon: "folder", tip: what + ". Click to open it", act: go({ place: p, rel: "" }) });
+    if (!list.length) list.push({ head: "NONE HERE." });
+    return list;
+  }
+  const { place, rel } = mnav, L = instList(place, rel);
+  list.push({ label: "..", kind: "the folder above", icon: "folder", pin: true, tip: "Back to the folder above", act: go(rel ? { place, rel: rel.includes("/") ? rel.slice(0, rel.lastIndexOf("/")) : "" } : { place: -1, rel: "" }) });
+  if (!L) list.push({ head: "READING..." });
+  else {
+    L.dirs.forEach((d) => list.push({ label: d.toUpperCase(), kind: "folder", icon: "folder", tip: d + ", a folder. Click to open it", act: go({ place, rel: rel ? rel + "/" + d : d }) }));
+    L.files.forEach((f) => { const label = instLabel(f), r2 = rel ? rel + "/" + f : f;
+      list.push({ label, kind: "multisample", tag: /\.dspreset$/i.test(f) ? "DECENT" : "SFZ", icon: "keys", load: (t) => (libFar ? multiSet(t, "page:" + f, farSrc(place, r2), label) : multiSet(t, L.dir + "/" + f, null, label)),
+        menu: () => openMenu(mouse.x, mouse.y, label, [{ label: "LOAD ON " + trackName(sel.t), tip: "As a double-click does", pick: () => (libFar ? multiSet(sel.t, "page:" + f, farSrc(place, r2), label) : multiSet(sel.t, L.dir + "/" + f, null, label)) }]) }); });
+    if (!L.dirs.length && !L.files.length) list.push({ head: L.bad ? "COULD NOT BE READ." : "NOTHING HERE." });
+  }
+  return list;
+}
+// Its picture: the keys the instrument covers. A key that plays is bright, one that sounds is in the track's colour.
+function drawMulti(x, y) {
+  const P = (i) => par.get(i), c = PAL[sel.t], t = sel.t, V = S.mview || new Float32Array(24), path = multiPath(t), st = engine ? null : muSt[t], W = 368;
+  if (!P(7)) return;
+  const state = !path ? "none" : st && st.key === path && st.state !== "ready" ? st.state : engine ? ["none", "loading", "ready", "failed"][V[0] | 0] || "none" : V[0] === 2 ? "ready" : "loading";
+  const ready = state === "ready", name = instLabel(path), ky = y + 13, kh = 42;
+  section(x, y, W, "INSTRUMENT", ACC.dev, 74);
+  if (name) text(x + W - tw(name), y, name, INK);
+  let lo = ready ? V[6] | 0 : 36, hi = ready ? V[7] | 0 : 96;
+  lo = Math.max(0, Math.floor(lo / 12) * 12); hi = Math.min(127, Math.ceil((hi + 1) / 12) * 12 - 1);
+  if (hi - lo < 23) hi = Math.min(127, lo + 23);
+  const black = (k) => [1, 3, 6, 8, 10].includes(k % 12), bit = (o, k) => ((V[o + (k >> 4)] | 0) >> (k & 15)) & 1, pos = {};
+  let nw = 0;
+  for (let k = lo; k <= hi; k++) if (!black(k)) nw++;
+  const ww = Math.max(2, Math.floor(W / nw)), bw = Math.max(2, Math.round(ww * 0.6)), bh = Math.round(kh * 0.6);
+  let wx = x + Math.floor((W - ww * nw) / 2);
+  for (let k = lo; k <= hi; k++) if (!black(k)) { rect(wx, ky, ww - 1, kh, ready && bit(8, k) ? c : ready && bit(16, k) ? INK : fade(INK, 0.2)); if (k % 12 === 0 && ww >= 4) rect(wx, ky + kh + 1, ww - 1, 1, DIM); pos[k] = wx; wx += ww; }
+  for (let k = lo; k <= hi; k++) if (black(k) && pos[k - 1] !== undefined && k < hi) { const bx = pos[k - 1] + ww - 1 - Math.floor(bw / 2), on = ready && bit(8, k);
+    rect(bx, ky, bw, bh, on ? c : PAPER); if (ready && bit(16, k) && !on) rect(bx, ky + bh - 2, bw, 2, DIM); }
+  const word = (s2, col) => { const w2 = tw(s2) + 8; fillr(x + (W - w2) / 2 | 0, ky + 14, w2, 13, PAPER); text((x + (W - w2) / 2 | 0) + 4, ky + 17, s2, col); };
+  if (state === "loading") {
+    const n = engine ? V[2] : st ? st.n : 0, d = engine ? V[3] : st ? st.done : 0;
+    word("LOADING" + (n ? " " + d + " OF " + n : ""), INK);
+    box(x, ky + kh - 8, W, 7, DIM); rect(x + 2, ky + kh - 6, Math.round((W - 4) * (n ? d / n : 0)), 3, c);
+  } else if (state === "none") word("NO INSTRUMENT", DIM);
+  else if (state === "failed") word("COULD NOT BE READ", ACC.warn);
+  else if (state === "gone") word("NOT IN THIS BROWSER", ACC.warn);
+  if (ready) {
+    const line = (V[1] | 0) + (V[1] === 1 ? " REGION  " : " REGIONS  ") + (V[2] | 0) + (V[2] === 1 ? " RECORDING" : " RECORDINGS") + (V[4] ? "  " + (V[4] | 0) + " FROM DISK" : "");
+    text(x, y + 61, line, DIM);
+    if (V[5]) text(x + tw(line) + 8, y + 61, (V[5] | 0) + " MISSING", ACC.warn);
+  }
+  hit(x, ky - 2, W, kh + 4, { tip: "MULTI plays an instrument made of many recordings laid over the keys: an SFZ file or a DecentSampler preset"
+    + (state === "gone" ? ". This one was loaded in another browser, and its recordings are not in this one: load its folder again" : state === "failed" ? ". This one could not be read" : "")
+    + ". Click to choose one in the browser; right-click for more. A key that plays is bright, a key that sounds has the track's colour" + (ready && V[4] ? ". Its long recordings are read from the disk as they play" : ""),
+    click: () => multiChoose(), menu: () => openMenu(mouse.x, mouse.y, "MULTI" + (name ? " " + name : ""), [{ label: "CHOOSE AN INSTRUMENT...", tip: "Open the browser at the instruments MULTI plays", pick: () => multiChoose() },
+      ...(engine ? [] : [{ label: "LOAD A FOLDER...", tip: "Choose the folder an instrument lies in, on this computer: its SFZ file or DecentSampler preset, with its recordings", pick: () => instPicker.click() }]),
+      ...(!engine && path ? [{ label: "READ IT AGAIN", tip: "Hand " + name + " to the engine again, from what this browser keeps of it", pick: () => { muHave[t] = null; muTold = { t, key: path, label: name, at: now }; } }] : [])]) });
+  FG = DACC;
+  [[0, "LEVEL"], [1, "TUNE"], [2, "ATTACK"], [3, "RELEASE"], [4, "CUTOFF"], [5, "RES"], [6, "VEL"], [7, "VOICES"]].forEach(([id, l], i) => knobCell(2, P(id), x + i * GW, y + 80, l, GW));
 }
 
 // ---- the inserts
@@ -5364,6 +5539,7 @@ function putSound(t, slot, data, name, ch = 1) {
 }
 async function loadFile(file, asNew = false) {           // asNew: on a kit, as one more layer of the chosen pad
   if (!S || !file) return;
+  if (isInstrument(file.name)) return say("AN INSTRUMENT NEEDS ITS RECORDINGS TOO. LOAD ITS WHOLE FOLDER: MULTISAMPLE IN THE BROWSER, LOAD A FOLDER.");
   const T = tr(sel.t);
   if (T.type === 4) { say((names[sel.t] || "") + " HAS NO INSTRUMENT YET. ADD A DEVICE TO IT FIRST."); return; }
   if (T.type === 0) { say("CHOOSE A SAMPLER OR KIT TRACK FIRST: " + (names[sel.t] || "") + " IS A SYNTH."); return; }

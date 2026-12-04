@@ -24,7 +24,7 @@ static const char *const RATIOS[] = { "0.5", "1", "2", "3", "4", "5", "6", "7", 
 static const char *const DWAVES[] = { "SINE", "TRI", "SQUARE", "METAL" };
 static const char *const FTYPES[] = { "LOW", "BAND", "HIGH" };
 static const char *const DTIMES[] = { "1/32", "1/16T", "1/16", "1/8T", "1/8", "1/8D", "1/4", "1/4D", "1/2" };
-const char *const FD_ENGINE_NAME[EN_N] = { "SUB", "FM", "PLUCK" };
+const char *const FD_ENGINE_NAME[EN_N] = { "SUB", "FM", "PLUCK", "MULTI" };
 const char *const FD_INSERT_NAME[IN_N] = { "NONE", "DRIVE", "CRUSH", "FILTER", "COMP", "EQ", "TREMOLO", "CHORUS", "GATE", "DELAY", "REVERB", "LOFI" };
 static const char *const LMODES[] = { "REPITCH", "SLICE", "FREE" };
 static const char *const LGRIDS[] = { "1/4", "1/8", "1/16", "1/32" };
@@ -114,6 +114,20 @@ static const fd_page PL_PAGE[] = {
     { "PLAY", 2, { PL_DRIVE, PL_VEL } },
 };
 static const fd_dev PL_DEV = { "PLUCK", "Plucked string", PL_PAR, PL_NP, PL_PAGE, 2, 0 };
+/* MULTI, the multisample player (multi.c, docs/M0-AUDIT.md 101): eight values, one page, a knob each. Which instrument
+ * it plays is not a value: it is a file, named where a sampler's sound is */
+static const fd_param MULTI_PAR[MU_NP] = {
+    { MU_LEVEL, "Level", "LEVEL", K_CONT, 0, 100, 0.8f, CV_LIN, U_PCT, PIC_LEVEL, L, 0 },
+    { MU_TUNE, "Tune", "TUNE", K_INT, -24, 24, 0, 0, U_SEMI, PIC_TUNE, L, 0 },
+    { MU_ATT, "Attack", "ATTACK", K_CONT, 1, 2000, 0, CV_EXP, U_MS, PIC_AA, L, 0 },
+    { MU_REL, "Release", "RELEASE", K_CONT, -100, 100, 0.5f, CV_BI, U_PCT, PIC_AR, L, 0 },
+    { MU_CUT, "Filter Frequency", "CUTOFF", K_CONT, 60, 20000, 1, CV_EXP, U_HZ, PIC_CUTOFF, L, 0 },
+    { MU_RES, "Filter Resonance", "RESONANCE", K_CONT, 0, 100, 0, CV_LIN, U_PCT, PIC_RES, L, 0 },
+    { MU_VEL, "Velocity", "VELOCITY", K_CONT, 0, 100, 1, CV_LIN, U_PCT, PIC_VEL, L, 0 },
+    { MU_VOICES, "Voices", "VOICES", K_INT, 4, 24, 16, 0, 0, PIC_BAR, 0, 0 },
+};
+static const fd_page MULTI_PAGE[] = { { "MAIN", 8, { MU_LEVEL, MU_TUNE, MU_ATT, MU_REL, MU_CUT, MU_RES, MU_VEL, MU_VOICES } } };
+static const fd_dev MULTI_DEV = { "MULTI", "Multisample player", MULTI_PAR, MU_NP, MULTI_PAGE, 1, 1 };
 
 static const fd_param DR_PAR[DR_NP] = {
     { DR_WAVE, "Tone Wave", "WAVE", K_CHOICE, 0, 3, 0, 0, 0, PIC_WAVE1, L, DWAVES },
@@ -416,6 +430,7 @@ static const fd_devtype TYPES[] = {
     { DT_SUB, 1, CAT_INSTRUMENT, &SYN_DEV, 1, 0, 0, 1, 1, 8, 1, EN_SUB, "sub", 0 },
     { DT_FM, 1, CAT_INSTRUMENT, &FM_DEV, 1, 0, 0, 1, 1, 8, 1, EN_FM, "fm", 0 },
     { DT_PLUCK, 1, CAT_INSTRUMENT, &PL_DEV, 1, 0, 0, 1, 1, 8, 1, EN_PLUCK, "pluck", 0 },
+    { DT_MULTI, 1, CAT_INSTRUMENT, &MULTI_DEV, 1, 0, 0, 1, 2, 16, 1, EN_MULTI, "multi", 0 },     /* (its cost is a guess: not yet measured on the Move) */
     { DT_SAMPLER, 4, CAT_INSTRUMENT, &SMP_DEV, 1, 0, 0, 1, 1, 8, 1, -1, "sampler", 0 },
     { DT_KIT, 1, CAT_INSTRUMENT, &RACK_DEV, 1, 0, 0, 1, 0, 0, 0, -1, "rack", 0 },
     { DT_PADSMP, 4, CAT_PAD, &PADSMP_DEV, 1, 0, 0, 1, 1, 1, 1, SRC_SAMPLE, "sampler", 0 },
@@ -570,7 +585,7 @@ const fd_dev *dev_tumble(void) { return &TUM_DEV; }
 static const fd_dev NOSRC_DEV = { "ADD DEVICE", "No instrument yet", 0, 0, 0, 0, 0 };  /* an empty track's place for one (docs/M0-AUDIT.md 93) */
 const fd_dev *dev_loop(void) { return &LOOP_DEV; }
 int r_is_engine(int e) { return (e >= 0 && e < EN_N) || EXT_ENGINE(e); }
-const fd_devtype *r_type_engine(int engine) { return EXT_ENGINE(engine) ? &EXT[engine - EN_N] : r_type(engine == EN_FM ? DT_FM : engine == EN_PLUCK ? DT_PLUCK : DT_SUB); }
+const fd_devtype *r_type_engine(int engine) { return EXT_ENGINE(engine) ? &EXT[engine - EN_N] : r_type(engine == EN_FM ? DT_FM : engine == EN_PLUCK ? DT_PLUCK : engine == EN_MULTI ? DT_MULTI : DT_SUB); }
 
 /* an engine's or an effect's first values, from its table: what m_engine_set and m_insert_set start from */
 void dev_defaults(const fd_dev *d, float *out, int cap)
@@ -580,7 +595,7 @@ void dev_defaults(const fd_dev *d, float *out, int cap)
         if (d->par[i].id < cap)
             out[d->par[i].id] = d->par[i].def;
 }
-const fd_dev *dev_engine(int engine) { return EXT_ENGINE(engine) ? &EXTDEV[engine - EN_N] : engine == EN_FM ? &FM_DEV : engine == EN_PLUCK ? &PL_DEV : &SYN_DEV; }
+const fd_dev *dev_engine(int engine) { return EXT_ENGINE(engine) ? &EXTDEV[engine - EN_N] : engine == EN_FM ? &FM_DEV : engine == EN_PLUCK ? &PL_DEV : engine == EN_MULTI ? &MULTI_DEV : &SYN_DEV; }
 const fd_dev *dev_insert(int kind) { return kind >= IN_N && kind < IN_N + g_next ? &EXTDEV[kind - IN_N] : &INS_DEV[kind < 0 || kind >= IN_N ? 0 : kind]; }
 const fd_dev *dev_drum(void) { return &DR_DEV; }
 const fd_dev *dev_fx(int dv) { return dv == DV_DELAY ? &DELAY_DEV : dv == DV_REVERB ? &REVERB_DEV : dv == DV_CHORUS ? &CHORUS_DEV : dv == DV_MASTER ? &MASTER_DEV : &NONE_DEV; }

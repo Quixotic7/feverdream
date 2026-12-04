@@ -22,14 +22,14 @@ LIBS := -lm -lpthread $(if $(filter move,$(TARGET)),-lrt -ldl,)
 OBJ := $(addprefix $(B)/,$(notdir $(CORE_SRC:.c=.o) $(PLAT_SRC:.c=.o)))
 vpath %.c core plat/move plat/sim plat/net
 
-.PHONY: sim test move package clean web serve serve-lan web-test golden golden-update golden-wav bench bench-devices bench-move cmd-test seq-test audio-test rec-test route-test res-test lofi-test voice-test power-test dev-test sounds-test lib-test check host host-test move-check
+.PHONY: sim test move package clean web serve serve-lan web-test golden golden-update golden-wav bench bench-devices bench-move cmd-test seq-test audio-test rec-test route-test res-test lofi-test voice-test power-test dev-test sounds-test lib-test multi-test check host host-test move-check
 sim:
 	$(MAKE) TARGET=sim build/sim/fd-sim
 
 test: sim
 	@mkdir -p build/shots
 	@fail=0; for t in tests/*.txt; do echo "== $$t"; case $$t in *keep2*|*projects2*) ;; *) rm -rf build/data;; esac; \
-	    FD_DATA=build/data FD_SAMPLES=tests/lib/mine FD_CORELIB=tests/lib/core FD_COREKITS=tests/lib/kits build/sim/fd-sim $$t build/shots || fail=1; done; exit $$fail
+	    FD_DATA=build/data FD_SAMPLES=tests/lib/mine FD_CORELIB=tests/lib/core FD_COREKITS=tests/lib/kits FD_MULTILIB=tests/lib/sfz build/sim/fd-sim $$t build/shots || fail=1; done; exit $$fail
 
 # the Move: the cross compiler from Schwung's own build image (debian bookworm, gcc-aarch64-linux-gnu), linked static
 DOCKER_IMAGE ?= feverdream-move-build
@@ -71,7 +71,7 @@ web-test: web
 
 # ---- the safety net (docs/M0-AUDIT.md, M0b): the engine as the page runs it, built for this machine and played
 # through the page's own calls. No browser, no sound card.
-ENGINE_SRC := plat/web/web.c core/cmd.c core/view.c core/demo.c core/model.c core/mod.c core/devices.c core/registry.c core/dsp.c core/synths.c core/fx.c core/pool.c core/seq.c core/tumble.c core/store.c core/rec.c core/meter.c
+ENGINE_SRC := plat/web/web.c core/cmd.c core/view.c core/demo.c core/model.c core/mod.c core/devices.c core/registry.c core/dsp.c core/synths.c core/fx.c core/pool.c core/multi.c core/seq.c core/tumble.c core/store.c core/rec.c core/meter.c
 # -ffp-contract=off: no fused multiply-adds, so the same arithmetic gives the same numbers however the compiler
 # arranges the code round it. Without it a change that only moved code could shift a recorded render by a hair.
 TOOL_CC = $(CC) -O2 -ffp-contract=off -std=gnu11 -Wall -Wextra -DFD_NO_FS -Icore -Itools
@@ -107,6 +107,14 @@ build/tools/fd-smptest: tools/smptest.c tools/scenes.h $(ENGINE_SRC) $(wildcard 
 # the sampler: its start and end, its modes, its loop, its filter, backwards, and an older one read as it sounded (docs/M0-AUDIT.md 69)
 smp-test: build/tools/fd-smptest
 	@build/tools/fd-smptest
+# MULTI, the multisample player (docs/M0-AUDIT.md 101): an SFZ library and a DecentSampler preset written into a folder,
+# read from the disk, played and measured. multi.c is built here with its files and its disk reading, as the Move has it
+build/tools/fd-multitest: tools/multitest.c tools/scenes.h $(ENGINE_SRC) $(wildcard core/*.h) core/cmd.def
+	@mkdir -p build/tools
+	$(CC) -O2 -ffp-contract=off -std=gnu11 -Wall -Wextra -Icore -c core/multi.c -o build/tools/multi-fs.o
+	$(TOOL_CC) -o $@ tools/multitest.c $(filter-out core/multi.c,$(ENGINE_SRC)) build/tools/multi-fs.o -lm
+multi-test: build/tools/fd-multitest
+	@d=build/multitest-$$$$; mkdir -p $$d && build/tools/fd-multitest $$d tests/multi/tone660.flac
 build/tools/fd-laytest: tools/laytest.c tools/scenes.h $(ENGINE_SRC) $(wildcard core/*.h) core/cmd.def
 	@mkdir -p build/tools
 	$(TOOL_CC) -o $@ tools/laytest.c $(ENGINE_SRC) -lm
@@ -219,4 +227,4 @@ build/tools/fd-libtest: tools/libtest.c $(CORE_SRC) $(wildcard core/*.h) core/cm
 	$(CC) -O2 -std=gnu11 -Wall -Wextra -Icore -Itools -o $@ tools/libtest.c $(CORE_SRC) -lm -lpthread
 lib-test: build/tools/fd-libtest
 	@FD_SAMPLES=tests/lib/mine FD_CORELIB=tests/lib/core FD_COREKITS=tests/lib/kits build/tools/fd-libtest
-check: test web-test golden cmd-test seq-test audio-test smp-test lay-test rec-test route-test res-test lofi-test voice-test power-test dev-test host-test sounds-test lib-test
+check: test web-test golden cmd-test seq-test audio-test smp-test multi-test lay-test rec-test route-test res-test lofi-test voice-test power-test dev-test host-test sounds-test lib-test

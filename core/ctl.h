@@ -140,7 +140,7 @@ typedef struct {
      * it loads onto (slot -1: an audio track, loaded only by a press) and what that held when the browser opened;
      * the row whose sound the pad holds now; and the times things are due: land, the wheel came to rest on a sound;
      * strike, the sound is to be heard once (the clock stopped); off, that note ends; moved, the list last moved */
-    struct { int place, t, slot, changed, loaded, dir; char rel[400], was[160]; uint8_t kind[NBROWSE]; int8_t root[3];
+    struct { int place, t, slot, changed, loaded, dir, multi; char rel[400], was[160]; uint8_t kind[NBROWSE]; int8_t root[3];       /* (multi: it lists instruments for MULTI, and loads one only at a press) */
              uint32_t land, strike, off, moved; int note_t, note_p, struck; } br;
     uint32_t tap[4];
     int ntap;

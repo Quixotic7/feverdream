@@ -319,7 +319,10 @@ static int syn_peek(const void *state, const fd_inctx *x, int what, float *out)
     return what == 2 ? best->astage : best->fstage;
 }
 static const fd_inclass C_SUB = { DT_SUB, sizeof(syn_t), syn_on, syn_off, syn_all_off, syn_run, syn_lock, syn_peek };
-extern const fd_inclass E_FM, E_PLUCK;
+extern const fd_inclass E_FM, E_PLUCK, E_MULTI;
+void mu_bind(void *state, int t);
+void mu_unbind(void *state);
+void mu_tick(void);
 
 /* ------------------------------------------------------------------ a track's instrument
  * A synth track holds one instrument, and its state is that device's own: it is found by the device's id, so another
@@ -327,7 +330,7 @@ extern const fd_inclass E_FM, E_PLUCK;
  * come the track is silent. The Drum Rack, the sampler and the loop player are the engine's own and are not here. */
 typedef struct { uint32_t id; const fd_inclass *cls; void *st; } in_at;
 static in_at PLT[FD_NT];
-static const fd_inclass *class_of(const fd_track *k) { return k->type != TY_SYNTH ? 0 : k->engine >= EN_N ? r_inclass(k->engine) : k->engine == EN_FM ? &E_FM : k->engine == EN_PLUCK ? &E_PLUCK : &C_SUB; }
+static const fd_inclass *class_of(const fd_track *k) { return k->type != TY_SYNTH ? 0 : k->engine >= EN_N ? r_inclass(k->engine) : k->engine == EN_FM ? &E_FM : k->engine == EN_PLUCK ? &E_PLUCK : k->engine == EN_MULTI ? &E_MULTI : &C_SUB; }
 void (*d_drop_hook)(const fd_inclass *c, void *state);
 static in_at *inst(int t)
 {
@@ -337,6 +340,8 @@ static in_at *inst(int t)
     if (q->cls == c && q->id == k->id_src && (q->st || !c))
         return q;
     if (q->st && (q->cls != c || q->id != k->id_src)) { /* another device now: the one before gives its state back */
+        if (q->cls == &E_MULTI)
+            mu_unbind(q->st);                           /* (the rings its voices read the disk through are let go) */
         if (d_drop_hook)
             d_drop_hook(q->cls, q->st);
         d_trash(q->st), q->st = 0;
@@ -344,6 +349,8 @@ static in_at *inst(int t)
     q->cls = c, q->id = k->id_src;
     if (c && !q->st)
         q->st = pool_take(pool_of(c->state_size));
+    if (c == &E_MULTI && q->st)
+        mu_bind(q->st, t);                              /* which track's instrument it plays: MULTI's recordings are the track's, not the state's */
     return q;
 }
 int d_plan(void)
@@ -1484,6 +1491,7 @@ void d_render(float *l, float *r, int n)
     memset(l, 0, sizeof(float) * (size_t)n);
     memset(r, 0, sizeof(float) * (size_t)n);
     g_voices = 0;
+    mu_tick();
     sq_run(n);
     x_begin(n);
     for (oi = 0; oi < FD_NT; oi++) {

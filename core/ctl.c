@@ -14,6 +14,7 @@
 
 #include "cmd.h"
 #include "ctl.h"
+#include "multi.h"
 
 fd_ctl C;
 
@@ -1357,6 +1358,8 @@ const char *c_ov_title(void)
     }
     if (C.ov == OV_MACRO)
         return "KIT MACROS";
+    if (C.ov == OV_BROWSE && C.br.multi)
+        return "INSTRUMENT";
     if (C.ov == OV_NAME && C.nm_for == NM_MACRO)
         return "MACRO NAME";
     if (C.ov == OV_NAME && C.nm_for == NM_TRACK)
@@ -1472,7 +1475,12 @@ static void br_fill(void)
 {
     char tmp[1300];
     int n = 0, i;
-    if (C.br.place < 0) {                               /* the top: the places this host has */
+    if (C.br.place < 0 && C.br.multi) {                 /* MULTI's: the person's own library, and the Multisampler module's where it is installed */
+        if (so_lib_path(0, "", tmp, (int)sizeof tmp))
+            snprintf(C.browse[n], 160, "USER LIB"), C.br.kind[n] = BR_DIR, C.br.root[n++] = 1;
+        if (so_lib_path(3, "", tmp, (int)sizeof tmp))
+            snprintf(C.browse[n], 160, "SFZ LIB"), C.br.kind[n] = BR_DIR, C.br.root[n++] = 4;
+    } else if (C.br.place < 0) {                        /* the top: the places this host has */
         snprintf(C.browse[n], 160, "STARTER"), C.br.kind[n] = BR_DIR, C.br.root[n++] = 0;      /* (names of nine letters or fewer: a row not chosen shows no more) */
         if (so_lib_path(0, "", tmp, (int)sizeof tmp))
             snprintf(C.browse[n], 160, "USER LIB"), C.br.kind[n] = BR_DIR, C.br.root[n++] = 1;
@@ -1484,7 +1492,7 @@ static void br_fill(void)
             for (i = 0; i < FD_NBUILTIN && n < NBROWSE; i++)
                 snprintf(C.browse[n], 160, "%s", FD_BUILTIN_NAME[i]), C.br.kind[n++] = BR_SOUND;
         else
-            n += so_lib_dir(C.br.place - 1, C.br.rel, C.browse + n, C.br.kind + n, NBROWSE - n);
+            n += so_lib_dir2(C.br.place - 1, C.br.rel, C.browse + n, C.br.kind + n, NBROWSE - n, C.br.multi);
     }
     C.nbrowse = C.ov_n = n;
     C.ov_sel = clampi(C.ov_sel, 0, n - 1);
@@ -1505,9 +1513,9 @@ static void br_say(void)
 {
     char b[48];
     c_ov_item(C.ov_sel, b, sizeof b);
-    static const char *const PLACE[3] = { "Starter sounds", "User library, your own samples", "Move library, the Move's own sounds" };
+    static const char *const PLACE[5] = { "Starter sounds", "User library, your own samples", "Move library, the Move's own sounds", "", "S F Z library, the Multisampler module's instruments" };
     if (C.br.kind[C.ov_sel] == BR_BACK) say("Back");
-    else if (C.br.place < 0) say("%s", PLACE[C.br.root[C.ov_sel % 3] % 3]);     /* a place: its whole name, which the screen has no room for */
+    else if (C.br.place < 0) say("%s", C.br.multi && C.br.root[C.ov_sel % 3] == 1 ? "User library, your own instruments" : PLACE[C.br.root[C.ov_sel % 3] % 5]);     /* a place: its whole name, which the screen has no room for */
     else if (C.br.kind[C.ov_sel] == BR_DIR) say("%s, folder", b);
     else say("%s", b);
 }
@@ -1516,14 +1524,16 @@ static void br_seek(const char *path)
 {
     char rel[400], name[160];
     int p, i;
+    if (C.br.multi && path && !mu_is_file(path))        /* a MULTI that names no instrument yet: from the top */
+        path = 0;
     if (path && !strncmp(path, "builtin:", 8)) {
         C.br.place = 0, C.br.rel[0] = 0, C.ov_sel = 1 + clampi(atoi(path + 8), 0, FD_NBUILTIN - 1);
         br_fill();
         C.br.loaded = C.ov_sel;
         return;
     }
-    for (p = 0; p < 2 && path && path[0]; p++)
-        if (so_lib_where(p, path, rel, (int)sizeof rel, name, (int)sizeof name)) {
+    for (p = 0; p < (C.br.multi ? 4 : 2) && path && path[0]; p++)
+        if ((!C.br.multi || p == 0 || p == 3) && so_lib_where(p, path, rel, (int)sizeof rel, name, (int)sizeof name)) {
             C.br.place = p + 1;
             snprintf(C.br.rel, sizeof C.br.rel, "%s", rel);
             C.ov_sel = 0;
@@ -1542,6 +1552,11 @@ static void br_open(void)
 {
     const fd_track *t = T();
     C.br.t = C.trk, C.br.slot = t->type == TY_KIT ? m_cur_slot(t) : t->type == TY_SAMPLER ? 0 : -1;      /* (a kit: the chosen pad's chosen layer) */
+    C.br.multi = t->type == TY_SYNTH && t->engine == EN_MULTI;
+    if (C.br.multi)
+        C.br.slot = 0, C.br.place = -1, C.br.rel[0] = 0;
+    else if (C.br.place == 4)                           /* it was last among MULTI's instruments: a sound is looked for from the top */
+        C.br.place = -1, C.br.rel[0] = 0;
     C.br.changed = 0, C.br.strike = 0;
     snprintf(C.br.was, sizeof C.br.was, "%s", C.br.slot >= 0 ? t->slot[C.br.slot].path : "");
     br_seek(C.br.slot >= 0 ? C.br.was : 0);
@@ -1561,8 +1576,8 @@ static int br_load(int row)
         refused();
         return 0;
     }
-    C.br.loaded = row, C.br.changed = 1;
-    C.br.strike = Q.playing ? 0 : C.now + 60u;          /* (after the control thread's next step has read the file) */
+    C.br.loaded = row, C.br.changed = !C.br.multi;     /* (an instrument is kept by the press that loads it: Back has nothing to give back) */
+    C.br.strike = Q.playing || C.br.multi ? 0 : C.now + 60u;          /* (after the control thread's next step has read the file) */
     return 1;
 }
 static void br_enter(int row)
@@ -1577,9 +1592,9 @@ static void br_enter(int row)
     br_fill();
     if (C.ov_n > 1)
         C.ov_sel = 1;
-    if (C.br.kind[C.ov_sel] == BR_SOUND && C.br.slot >= 0)      /* it rests on a sound: that one is the pad's in a moment, as a turn would make it */
+    if (C.br.kind[C.ov_sel] == BR_SOUND && C.br.slot >= 0 && !C.br.multi)      /* it rests on a sound: that one is the pad's in a moment, as a turn would make it */
         C.br.land = C.now;
-    say("%s", C.br.place == 0 ? "Starter sounds" : C.br.rel[0] ? (strrchr(C.br.rel, '/') ? strrchr(C.br.rel, '/') + 1 : C.br.rel) : C.br.place == 1 ? "User library" : "Move library");
+    say("%s", C.br.place == 0 ? "Starter sounds" : C.br.rel[0] ? (strrchr(C.br.rel, '/') ? strrchr(C.br.rel, '/') + 1 : C.br.rel) : C.br.place == 1 ? "User library" : C.br.place == 4 ? "S F Z library" : "Move library");
     br_say();
 }
 /* a folder up; from a place's own top, the places. 0: it was at the top already */
@@ -1629,7 +1644,7 @@ static void br_back(void)
 static void br_moved(int d)
 {
     C.br.moved = C.now, C.br.dir = d > 0 ? 1 : -1;
-    C.br.land = C.br.kind[C.ov_sel] == BR_SOUND && C.br.slot >= 0 && C.ov_sel != C.br.loaded ? C.now : 0;
+    C.br.land = C.br.kind[C.ov_sel] == BR_SOUND && C.br.slot >= 0 && C.ov_sel != C.br.loaded && !C.br.multi ? C.now : 0;      /* (an instrument is read only when it is asked for: it can be very large) */
     C.br.strike = 0;
 }
 /* another pad of the kit pressed while browsing: the browser is that pad's now, and what the first took is kept */
@@ -1771,7 +1786,7 @@ static void ov_open(int ov)
     }
     case OV_BROWSE:
         br_open();
-        say("%s", T()->type == TY_KIT ? "Sounds for the pad" : T()->type == TY_AUDIO ? "Sounds for the clip" : "Sounds");
+        say("%s", C.br.multi ? "Instruments" : T()->type == TY_KIT ? "Sounds for the pad" : T()->type == TY_AUDIO ? "Sounds for the clip" : "Sounds");
         br_say();
         return;
     default: C.ov_n = 0; break;
@@ -2349,6 +2364,15 @@ static void ov_press(void)
             keep("CLIP SOUND");
             if (clip(FC_AUDIO_CLIP, 0, place, 0, 0))
                 msg("LOADED", b);
+            return;
+        }
+        if (C.br.multi) {                               /* an instrument: asked for now, and said again when it has been read (multi_tick) */
+            if (br_load(C.ov_sel)) {
+                c_ov_item(C.ov_sel, b, sizeof b);
+                toast("LOADING", b);
+                say("Loading %s", b);
+                C.ov = OV_NONE;
+            }
             return;
         }
         if (C.br.loaded == C.ov_sel || br_load(C.ov_sel)) {     /* (it is there already, unless the press came before the wheel had rested) */
@@ -4643,6 +4667,31 @@ static void hold_check(btn *b)
         b->held = 1;
 }
 
+/* MULTI's instruments are read by another thread (multi.c): what became of each is shown and said when it is known */
+static void multi_tick(void)
+{
+    static unsigned was[FD_NT];
+    int t;
+    for (t = 0; t < FD_NT; t++) {
+        const mu_info *in = mu_about(t);
+        const int st = in->state;
+        if (in->serial == was[t] || st == MU_LOADING)
+            continue;
+        if (st == MU_READY) {
+            char nm[12];
+            snprintf(nm, sizeof nm, "%.9s", in->name);
+            toast("LOADED", nm);
+            if (in->missing)
+                say("Loaded %s on track %d: %d regions. %d of its %d recordings could not be found", in->name, t + 1, in->nreg, in->missing, in->nsmp);
+            else
+                say("Loaded %s on track %d: %d regions", in->name, t + 1, in->nreg);
+        } else if (st == MU_FAILED) {
+            toast("CANNOT", "READ IT");
+            say("%s", in->why[0] ? in->why : "That instrument could not be read");
+        }
+        was[t] = in->serial;
+    }
+}
 void c_tick(uint32_t now)
 {
     int i, any = 0;
@@ -4652,6 +4701,7 @@ void c_tick(uint32_t now)
     sel_sync();
     rec_watch();
     br_tick();
+    multi_tick();
     if (g_baking) {                                     /* a bake asked for here: said when it is done and put away */
         int bt, bp, bm, bn;
         const float *bb;

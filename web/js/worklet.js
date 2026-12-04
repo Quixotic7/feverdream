@@ -43,7 +43,8 @@ class Feverdream extends AudioWorkletProcessor {
         if (n) data.set(new Float32Array(x.memory.buffer, p, n));
         if (pr) data.set(new Float32Array(x.memory.buffer, pr, n), n);
         this.port.postMessage({ sound: { ...d.sound, data, ch: pr ? 2 : 1 } }, [data.buffer]);
-      } else if (d.device) {                           // another device from outside, while it runs: registered, and the catalog sent again
+      } else if (d.multi) this.multi(d.multi);
+      else if (d.device) {                           // another device from outside, while it runs: registered, and the catalog sent again
         const n0 = this.ext.refused.length, made = this.ext.add(d.device, d.name || "the device");
         this.port.postMessage({ catalog: this.str(x.w_catalog()), devices: { loaded: this.ext.loaded.slice(-made || this.ext.loaded.length), refused: this.ext.refused.slice(n0), added: made } });
       }
@@ -67,6 +68,18 @@ class Feverdream extends AudioWorkletProcessor {
     if (x.w_cmd(at, bp, n) === 1) return new DataView(x.memory.buffer).getInt32(x.w_reply() + 8, true);
     if (!quiet) this.port.postMessage({ refused: this.str(x.w_reply() + 12), cmd: name });
     return -1;
+  }
+  // MULTI's instrument, handed over by the page a piece at a time (core/multi.h): its text, which says what recordings
+  // it names; each of those as frames; then it is made the track's. drop: the track holds none.
+  multi(m) {
+    const x = this.x, blob = (b) => { const p = x.w_blob(b.byteLength); if (p) new Uint8Array(x.memory.buffer, p, b.byteLength).set(new Uint8Array(b.buffer, b.byteOffset, b.byteLength)); return p; };
+    if (m.text) {
+      const n = blob(m.text) ? x.w_multi_begin(m.t, m.kind, m.text.byteLength) : -1, want = [];
+      for (let i = 0; i < n; i++) want.push(this.str(x.w_multi_want(m.t, i)));
+      this.port.postMessage({ multi: { ask: m.ask, n, want, why: n < 0 ? this.str(x.w_multi_why()) : "" } });
+    } else if (m.put) this.port.postMessage({ multi: { ask: m.ask, ok: blob(m.put) ? x.w_multi_put(m.t, m.i, m.frames, m.ch, m.rate) : 0 } });
+    else if (m.commit) this.port.postMessage({ multi: { ask: m.ask, ok: x.w_multi_commit(m.t) } });
+    else if (m.drop) x.w_multi_drop(m.t);
   }
   pad(t, pitch, vel) { this.cmd("PAD", K(t, -1, pitch, vel)); }
 
@@ -117,7 +130,7 @@ class Feverdream extends AudioWorkletProcessor {
       const mem = x.memory.buffer;
       const state = this.state = new Float32Array(mem, x.w_state(), 176).slice();
       this.port.postMessage({ state, insgr: new Float32Array(mem, x.w_insgr(t), 4).slice(), cpu: this.cpu, lanes: new Uint8Array(mem, x.w_lanes(t, c), 256).slice(),
-        tum: new Float32Array(mem, x.w_tumble(t), 50).slice(), scope: new Float32Array(mem, x.w_scope(t), 512).slice(), mscope: new Float32Array(mem, x.w_scope(8), 512).slice(),
+        tum: new Float32Array(mem, x.w_tumble(t), 50).slice(), mview: new Float32Array(mem, x.w_multi(t), 24).slice(), scope: new Float32Array(mem, x.w_scope(t), 512).slice(), mscope: new Float32Array(mem, x.w_scope(8), 512).slice(),
         live: new Float32Array(mem, x.w_live(t, c), 32).slice(), res: new Float32Array(mem, x.w_res(), 12).slice(), wave: new Uint8Array(mem, x.w_wave_in(t, c, this.sel.wb > this.sel.wa ? Math.round(this.sel.wa * 32767) : 0, this.sel.wb > this.sel.wa ? Math.round(this.sel.wb * 32767) : -1), 132).slice() });
     }
     return true;

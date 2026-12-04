@@ -12,6 +12,7 @@
 #include "cmd.h"
 #include "core.h"
 #include "device.h"
+#include "multi.h"
 #include "view.h"
 
 #define EXPORT __attribute__((used, visibility("default")))
@@ -64,6 +65,8 @@ static void slot_sound(int t, int s)
     char keep[160];
     int which = P.t[t].type == TY_KIT ? s & 15 : 16;
     memcpy(keep, P.t[t].slot[s].path, sizeof keep);
+    if (s == 0 && mu_is_file(keep))                     /* a MULTI's instrument is named there: the page hands it over (w_multi_*) */
+        return;
     if (!keep[0] && P.t[t].type == TY_KIT && P.t[t].slot[s].src != SRC_DRUM) {      /* a kit's pad that holds nothing */
         d_sample_none(t, s);
         return;
@@ -294,6 +297,32 @@ EXPORT int w_midioutn(void)
 }
 EXPORT const uint16_t *w_midiout(void) { return g_mow; }
 /* a recording that waits to be put away is put away: the page asks between blocks. 1: there was one */
+/* MULTI's instrument, handed over by the page (docs/M0-AUDIT.md 101): its text in the blob (w_blob), then each
+ * recording it names as frames in the blob, then made the track's. w_multi_begin returns how many recordings it names,
+ * -1 when the text is no instrument (w_multi_why says why) */
+static char g_muwhy[96];
+EXPORT int w_multi_begin(int t, int kind, int n)
+{
+    char *text = g_blob && n > 0 ? malloc((size_t)n + 1) : 0;
+    int got;
+    if (!text)
+        return -1;
+    memcpy(text, g_blob, (size_t)n), text[n] = 0;
+    got = mu_begin(t, "", text, kind, g_muwhy, sizeof g_muwhy);
+    free(text);
+    return got;
+}
+EXPORT const char *w_multi_why(void) { return g_muwhy; }
+EXPORT const char *w_multi_want(int t, int i) { return mu_want(t, i); }
+EXPORT int w_multi_put(int t, int i, int frames, int ch, int rate)      /* the blob: the left's frames as 32-bit floats, then the right's when ch is 2 */
+{
+    const float *f = (const float *)g_blob;
+    return f && frames > 1 ? mu_put(t, i, f, ch == 2 ? f + frames : 0, frames, rate) : 0;
+}
+EXPORT int w_multi_commit(int t) { return mu_commit(t); }
+EXPORT void w_multi_drop(int t) { mu_drop(t); }
+EXPORT const mu_info *w_multi_info(int t) { return mu_about(t); }
+EXPORT int w_multi_keys(int t, uint8_t *out) { return mu_sounding(t, out); }
 EXPORT int w_rec_settle(void) { return fd_rec_settle(); }
 /* a place's sound, for a page that keeps its own copy of what was recorded: w_soundlen frames from the pointer */
 EXPORT const float *w_sound(int t, int slot) { return d_sample_data(t, slot); }

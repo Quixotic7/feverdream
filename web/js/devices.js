@@ -77,7 +77,7 @@ export function soundName(cat, path) {
   const s = String(path || "");
   if (s.startsWith("builtin:")) return cat.builtin[+s.slice(8)] || "EMPTY";
   if (s.startsWith("drum:")) return cat.drums[+s.slice(5)] || cat.drums[0];
-  if (s.startsWith("page:")) return s.slice(5);
+  if (s.startsWith("page:")) return /\.(sfz|dspreset)$/i.test(s) ? s.slice(5).replace(/\.[^.]+$/, "").toUpperCase().slice(0, 23) : s.slice(5);      // (an instrument MULTI was handed: by its name alone)
   return s.replace(/^.*\//, "").replace(/\.[^.]+$/, "").toUpperCase().slice(0, 23) || "EMPTY";
 }
 
