@@ -3941,7 +3941,7 @@ function drawTone(x, y) {
   const b1 = val(P(3)), b2 = val(P(71)), nb = Math.round(P(3).max) + 1;      // RATIO B is one value, as FIZZ has it: B1's step times nineteen and B2's, B2 the fast hand
   const pairDrag = (hx, hy, hw, hh, what) => {
     let s1 = b1, s2 = b2;
-    return hit(hx, hy, hw, hh, { tip: what + ": B1 " + P(3).text + ", B2 " + P(71).text + ". One value for the pair: drag up or down and B2 steps, B1 one step each time B2 comes round",
+    return hit(hx, hy, hw, hh, { tip: what + ": B2 " + P(71).text + ", B1 " + P(3).text + ". One value for the pair: drag up or down and B2 steps, B1 one step each time B2 comes round",
       start: () => b1 * nb + b2, drag: (d, v0) => { const v = Math.max(0, Math.min(nb * nb - 1, v0 + Math.round(-d.dy / 5))), n1 = Math.floor(v / nb), n2 = v % nb;
         if (n2 !== s2) send("w_set", sel.t, 2, 71, s2 = n2); if (n1 !== s1) send("w_set", sel.t, 2, 3, s1 = n1); } });
   };
@@ -3981,14 +3981,16 @@ function drawTone(x, y) {
   }
   numCell(2, P(0), x, y + 84, 28, "ALGO", c, "", "Algorithm: which operators shape which, and which are heard. Eight of them");
   numCell(2, P(1), x + 30, y + 84, 42, "RATIO C", c); numCell(2, P(2), x + 74, y + 84, 42, "RATIO A", c);
-  { const bo = pairDrag(x + 118, y + 84, 54, 17, "RATIO B"), bt = P(3).text + " " + P(71).text;
-    text(x + 118, y + 84, "RATIO B", bo ? INK : DIM); text(x + 118, y + 93, fitv(bt, 53), c); if (bo) rect(x + 118, y + 101, Math.min(53, tw(bt)), 1, INK); }
+  { const bo = pairDrag(x + 118, y + 84, 54, 24, "RATIO B");      // as the Digitone and FIZZ show the pair: B2, the one that steps first, on top; B1 under it
+    text(x + 118, y + 84, "RATIO B", bo ? INK : DIM);
+    text(x + 118, y + 92, P(71).text, c); text(x + 118 + 30, y + 92, "B2", bo ? INK : DIM);
+    text(x + 118, y + 100, P(3).text, c); text(x + 118 + 30, y + 100, "B1", bo ? INK : DIM); }
   { const names = (bits) => opNm.filter((_, i) => (bits >> i) & 1).join("+") || "-", mx = x + 4 + Math.round(mixv * 163), mt = "MIX " + P(7).text;      // MIX: what is heard at X, at Y, and where it stands between them
-    rect(x - 2, y + 105, 176, 1, fade(FG, 0.3));
-    text(x, y + 108, "X " + names(ox), mixv < 0.5 ? INK : DIM); text(x + 172 - tw(names(oy) + " Y"), y + 108, names(oy) + " Y", mixv >= 0.5 ? INK : DIM);
-    text(x + ((172 - tw(mt)) >> 1), y + 108, mt, c);
-    rect(x + 4, y + 123, 164, 1, fade(FG, 0.6)); fillr(mx - 3, y + 119, 7, 9, c);
-    pad2(x, y + 106, 172, 23, 2, P(7), null, "Mix " + P(7).text + ": between what is heard at X (" + names(ox) + ") and at Y (" + names(oy) + "). Drag across"); }
+    rect(x - 2, y + 109, 176, 1, fade(FG, 0.3));
+    text(x, y + 112, "X " + names(ox), mixv < 0.5 ? INK : DIM); text(x + 172 - tw(names(oy) + " Y"), y + 112, names(oy) + " Y", mixv >= 0.5 ? INK : DIM);
+    text(x + ((172 - tw(mt)) >> 1), y + 112, mt, c);
+    rect(x + 4, y + 125, 164, 1, fade(FG, 0.6)); fillr(mx - 3, y + 122, 7, 7, c);
+    pad2(x, y + 110, 172, 20, 2, P(7), null, "Mix " + P(7).text + ": between what is heard at X (" + names(ox) + ") and at Y (" + names(oy) + "). Drag across"); }
   x += 180;
   const K = (id, kx, ky, l, cw = 38) => knobCell(2, P(id), kx, ky, l || P(id).label, cw), N = (id, nx, ny, w = 44, l) => numCell(2, P(id), nx, ny, w, l || P(id).label, c);
   // ---- the wave: the sound itself while it plays, at rest the wave its values would make; and the three knobs that shape it most

@@ -3410,7 +3410,7 @@ int c_tone_pair(const fd_target *g, char *num, char *sp)
     if (g->trig || g->dv != DV_SOUND || g->p->id != TN_RB1 || k->type != TY_SYNTH || k->engine != EN_TONE || !(q = dev_param(g->d, TN_RB2)))
         return 0;
     par_text(g->p, k->synth[TN_RB1], n1, u, s1), par_text(q, k->synth[TN_RB2], n2, u, s1);
-    snprintf(num, 16, "%.7s %.7s", n1, n2), snprintf(sp, 64, "Ratio B, B 1 %s, B 2 %s", n1, n2);
+    snprintf(num, 16, "%.7s %.7s", n2, n1), snprintf(sp, 64, "Ratio B, B 2 %s, B 1 %s", n2, n1);    /* B2 first, as FIZZ and the Digitone show the pair: it is the one that steps first */
     return 1;
 }
 

@@ -6460,3 +6460,7 @@ silent: algorithms 1, 4 and 6 drawn, ALGO dragged, the browser's triangles and c
 seventeen with INIT chosen. Not checked: the RATIO B drag and the lists by hand in the page, the wave against the
 sound by ear, anything on the unit.
 
+**Afterwards, the same day.** "On Digitone and FIZZ, op B is rendered with one of the operators on top, the other
+on the bottom and the one on top cycles first." The page's RATIO B is two lines now, B2 on top and B1 under it
+(FIZZ's own note: B2 is the fast hand, drawn first), and the Move's card and voice give B2 first: "0.25 2.00",
+"Ratio B, B 2 0.25, B 1 2.00". MIX moved down four dots to make the room.
