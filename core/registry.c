@@ -35,7 +35,10 @@ int r_list(fd_project *p, int t, fd_inst *o, int max)
     int n = 0, i;
     if (t < 0) {                                        /* the project's: what return A holds, what return B holds, the master; their values one row */
         for (i = 0; i < 2; i++)
-            n = put(o, n, max, p->id_fx[i], r_type(DT_DELAY + p->ret[i] % 3), RL_FX, i, 1, p->fx, FX_NP);
+            if (p->ret_ins[i])                          /* a chain's kind of effect on the return: that kind of device, with its own row of values */
+                n = put(o, n, max, p->id_fx[i], r_type_ins(p->ret_ins[i]), RL_FX, i, 1, p->retp[i], FD_INSP);
+            else
+                n = put(o, n, max, p->id_fx[i], r_type(DT_DELAY + p->ret[i] % 3), RL_FX, i, 1, p->fx, FX_NP);
         return put(o, n, max, p->id_fx[3], r_type(DT_MASTER), RL_FX, 3, 1, p->fx, FX_NP);
     }
     if (t >= FD_NT)
@@ -95,7 +98,7 @@ int r_dv(const fd_inst *in)
     case RL_INS: return DV_OF_SLOT(in->at);
     case RL_MIX: return DV_MIX;
     case RL_STRIP: return -1;                           /* no place among the DV_*: it is reached by its id alone */
-    default: return DV_DELAY + in->ty->kind;        /* a return or the master, by what it is */
+    default: return in->ty->category == CAT_FX ? DV_RETA + (in->at & 1) : DV_DELAY + in->ty->kind;        /* a return or the master, by what it is; a chain's kind of effect on a return, by which return */
     }
 }
 

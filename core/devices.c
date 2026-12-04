@@ -184,9 +184,10 @@ static const fd_page ELASTI_PAGE[] = {
     { "MOD 3-4", 6, { EM(2, 0), EM(2, 1), EM(2, 2), EM(3, 0), EM(3, 1), EM(3, 2) } },
     { "MOD 5-6", 6, { EM(4, 0), EM(4, 1), EM(4, 2), EM(5, 0), EM(5, 1), EM(5, 2) } },
     { "MOD 7-8", 6, { EM(6, 0), EM(6, 1), EM(6, 2), EM(7, 0), EM(7, 1), EM(7, 2) } },
+    { "POOL", 1, { EL_SAMPLE } },                       /* which of its sixteen sounds it reads (docs/M0-AUDIT.md 110) */
 };
 #undef EM
-static const fd_dev ELASTI_DEV = { "ELASTICAT", "Elasticat", EL_PAR, EL_NP, ELASTI_PAGE, 17, 1 };
+static const fd_dev ELASTI_DEV = { "ELASTICAT", "Elasticat", EL_PAR, EL_NP, ELASTI_PAGE, 18, 1 };
 static const fd_dev TONE_DEV = { "FM TONE", "F M Tone", TN_PAR, TN_NP, TONE_PAGE, 17, 1 };
 
 static const fd_dev MULTI_DEV = { "MULTI", "Multisample player", MULTI_PAR, MU_NP, MULTI_PAGE, 1, 1 };
@@ -700,6 +701,7 @@ const fd_dev *dev_of(int track, int dv)
         return &SMP_DEV;
     case DV_MIX: return &MIX_DEV;
     case DV_INS1: case DV_INS2: case DV_INS3: case DV_INS4: return dev_insert(P.t[track].ins[DV_INS_SLOT(dv)]);
+    case DV_RETA: case DV_RETB: return dev_insert(P.ret_ins[DV_RET_BUS(dv)]);      /* a chain's kind of effect on a return: the project's, whatever the track */
     default: return dev_fx(dv);
     }
 }
@@ -745,6 +747,8 @@ float dev_get(int track, int dv, int id)
         return id == MX_LEVEL ? t->level : id == MX_PAN ? t->pan : t->send[(id - MX_S1) & 1];
     case DV_INS1: case DV_INS2: case DV_INS3: case DV_INS4:
         return t->insp[DV_INS_SLOT(dv)][id & (FD_INSP - 1)];
+    case DV_RETA: case DV_RETB:
+        return P.retp[DV_RET_BUS(dv)][id & (FD_INSP - 1)];
     default:
         return P.fx[id % FX_NP];
     }
@@ -801,6 +805,9 @@ void dev_set(int track, int dv, int id, float v)
         break;
     case DV_INS1: case DV_INS2: case DV_INS3: case DV_INS4:
         t->insp[DV_INS_SLOT(dv)][id & (FD_INSP - 1)] = v;
+        break;
+    case DV_RETA: case DV_RETB:
+        P.retp[DV_RET_BUS(dv)][id & (FD_INSP - 1)] = v;
         break;
     default:
         P.fx[id % FX_NP] = v;

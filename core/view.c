@@ -158,6 +158,8 @@ EXPORT float *w_res(void)
  * drawn in close (docs/M0-AUDIT.md 69); a stretch that is none (the end not after the start) is the whole sound */
 static float g_w0 = 0, g_w1 = 1;
 EXPORT uint8_t *w_wave(int t, int c);
+static int g_wplace = -1;               /* an ELASTICAT's outline: of this place of its sixteen, where a page asks for one a step locks (docs/M0-AUDIT.md 111) */
+EXPORT void w_wave_place(int place) { g_wplace = place >= 0 && place < EL_POOL ? place : -1; }
 EXPORT uint8_t *w_wave_in(int t, int c, int from, int to)
 {
     uint8_t *o;
@@ -170,7 +172,7 @@ EXPORT uint8_t *w_wave_in(int t, int c, int from, int to)
 EXPORT uint8_t *w_wave(int t, int c)
 {
     const int au = P.t[t].type == TY_AUDIO ? P.t[t].clip[c & (FD_NC - 1)].au : 1;
-    const int slot = P.t[t].type == TY_KIT ? m_cur_slot(&P.t[t]) : P.t[t].type == TY_AUDIO ? (au ? au - 1 : 0) : 0, n = au ? d_sample_frames(t, slot) : 0;     /* (a kit: the chosen pad's chosen layer) */
+    const int slot = P.t[t].type == TY_KIT ? m_cur_slot(&P.t[t]) : P.t[t].type == TY_AUDIO ? (au ? au - 1 : 0) : P.t[t].type == TY_SYNTH && P.t[t].engine == EN_ELASTI ? (g_wplace >= 0 ? g_wplace : el_place(P.t[t].synth)) : 0, n = au ? d_sample_frames(t, slot) : 0;     /* (a kit: the chosen pad's chosen layer. An ELASTICAT: the one of its sounds its SAMPLE value names) */
     int i;
     if (!au) {
         memset(g_wave, 0, sizeof g_wave);
@@ -192,7 +194,9 @@ EXPORT uint8_t *w_wave(int t, int c)
 int w_tele(int t, int c, int from, int to, float load, uint8_t *out, int cap)
 {
     int at = 4;
-    t = t < 0 ? 0 : t >= FD_NT ? FD_NT - 1 : t, c = c < 0 ? 0 : c >= FD_NC ? FD_NC - 1 : c;
+    g_wplace = c < 0 ? -1 : ((c >> 8) & 31) - 1;        /* above the clip's number: the place of an ELASTICAT's sixteen whose outline is wanted, and one; none: the one it reads */
+    c = c < 0 ? 0 : c & 0xff;
+    t = t < 0 ? 0 : t >= FD_NT ? FD_NT - 1 : t, c = c >= FD_NC ? FD_NC - 1 : c;
     if (cap < 4 + (int)sizeof(float) * (176 + FD_NINS + 1 + 32 + 12 + 2 * FD_SCOPE + 2 + FD_NBALL * 4) + FD_NLANE * 8 + 132 + 96 + (int)sizeof(float) * EL_VIEW)
         return 0;
     out[0] = 132, out[1] = out[2] = out[3] = 0;
@@ -208,6 +212,7 @@ int w_tele(int t, int c, int from, int to, float load, uint8_t *out, int cap)
 #undef F
     memcpy(out + at, w_lanes(t, c), FD_NLANE * 8), at += FD_NLANE * 8;
     memcpy(out + at, w_wave_in(t, c, from, to), 132), at += 132;
+    g_wplace = -1;
     memcpy(out + at, w_multi(t), 96), at += 96;         /* MULTI's picture: 24 numbers */
     memcpy(out + at, w_elasti(t), sizeof(float) * EL_VIEW), at += (int)sizeof(float) * EL_VIEW;        /* ELASTICAT's, last */
     return at;

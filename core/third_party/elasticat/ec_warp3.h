@@ -13,12 +13,14 @@
  *     wavetable       : ElasticatWavetable (region bank, morph LFO, region xfade)
  *     spectral_freeze / formant : \elasticatSpectral (FFT 2048: MagFreeze,
  *                       MagSmear, MagShift, BinShift), mono, centred
+ *     clean stretch   : Feverdream's own (ec_stretch.c): speed and pitch apart
  */
 #ifndef EC_WARP3_H
 #define EC_WARP3_H
 
 #include <stdint.h>
 #include "ec_fft.h"
+#include "ec_stretch.h"   /* Feverdream: the clean stretch */
 
 #define EC_PS_LEN     65536          /* post-stage delay line per channel (1.49 s at 44.1 kHz), power of 2 */
 #define EC_PS_MAXWIN  ((EC_PS_LEN - 16) / 2)   /* the longest PitchShift frame (samples) */
@@ -68,6 +70,8 @@ typedef struct {
     int   sp_pos, sp_hop;
     double sp_ph;
     float frz_lag, blur_lag, fsh_lag, pit_lag;
+    /* clean stretch (ec_stretch.c) */
+    ec_stretch_t st;
 } ec_w3_t;
 
 /* engine-wide scratch for the spectral modes (one track at a time) */
@@ -78,6 +82,7 @@ typedef struct {
     float mag[EC_FFT_HALF + 1], m2[EC_FFT_HALF + 1], ur[EC_FFT_HALF + 1], ui[EC_FFT_HALF + 1];
     float cr[EC_FFT_HALF + 1], ci[EC_FFT_HALF + 1];
     float lag10[17];                 /* Lag 0.1 s coefficients for 0..EC_KR samples */
+    ec_stretch_scratch_t st;         /* the clean stretch's looks */
 } ec_w3_shared_t;
 
 /* the spectral budget: tracks 0 .. EC_W3_SPECTRAL_TRACKS-1 may run an FFT chain

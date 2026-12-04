@@ -447,7 +447,7 @@ static void plan(void)
         for (s = 0; s < FD_NINS; s++)
             changed |= place(&PLI[t][s], P.t[t].id_ins[s], P.t[t].ins[s] < IN_N ? BY_INS[P.t[t].ins[s]] : r_fxclass(P.t[t].ins[s]));    /* one of the engine's own, or one from outside */
     for (s = 0; s < 2; s++)
-        changed |= place(&PLR[s], P.id_fx[s], BY_RET[P.ret[s] % 3]);
+        changed |= place(&PLR[s], P.id_fx[s], !P.ret_ins[s] ? BY_RET[P.ret[s] % 3] : P.ret_ins[s] < IN_N ? BY_INS[P.ret_ins[s]] : r_fxclass(P.ret_ins[s]));    /* one of its own three, or any kind a chain can hold */
     if (!changed)
         return;
     for (i = 0; i < NPLACE; i++) {
@@ -593,7 +593,7 @@ void x_mix(float *l, float *r, int n)
         const fx_at *q = &PLR[bus];
         if (!q->st)
             continue;
-        q->cls->process(q->st, f + RET_BASE[P.ret[bus] % 3], &x, g_bus[bus][0], g_bus[bus][1], n);
+        q->cls->process(q->st, P.ret_ins[bus] ? P.retp[bus] : f + RET_BASE[P.ret[bus] % 3], &x, g_bus[bus][0], g_bus[bus][1], n);    /* (a chain's kind of effect has its own row of values) */
         for (i = 0; i < n; i++)
             l[i] += g_bus[bus][0][i], r[i] += g_bus[bus][1][i];
     }

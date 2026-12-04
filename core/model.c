@@ -470,6 +470,51 @@ void m_fx_init(fd_project *p)
         dev_defaults(dev_fx(dv), p->fx, FX_NP);
 }
 
+/* ------------------------------------------------------------------ what a return holds (core.h) */
+int m_return_holds(const fd_project *p, int kind) { return (!p->ret_ins[0] && p->ret[0] == kind) || (!p->ret_ins[1] && p->ret[1] == kind); }
+int m_return_dv(const fd_project *p, int bus) { return p->ret_ins[bus & 1] ? DV_RETA + (bus & 1) : DV_DELAY + p->ret[bus & 1] % 3; }
+const fd_dev *m_return_dev(const fd_project *p, int bus) { return p->ret_ins[bus & 1] ? dev_insert(p->ret_ins[bus & 1]) : dev_fx(DV_DELAY + p->ret[bus & 1] % 3); }
+int m_return_can(const fd_project *p, int bus, int kind, const char **why)
+{
+    const char *no = 0;
+    if (bus < 0 || bus > 1)
+        no = "No such return";
+    else if (kind >= FD_RET_INS ? kind - FD_RET_INS <= IN_NONE || kind - FD_RET_INS > 255 || !r_type_ins(kind - FD_RET_INS) : kind < 0 || kind > 2)
+        no = "No such effect to put on a return";
+    else if (kind < FD_RET_INS && !p->ret_ins[1 - bus] && p->ret[1 - bus] == kind)
+        no = "The other return already holds that one";        /* the three keep their values in one row, the project's: one of each */
+    if (why)
+        *why = no;
+    if (no)
+        return 0;
+    return (kind >= FD_RET_INS ? p->ret_ins[bus] == kind - FD_RET_INS : !p->ret_ins[bus] && p->ret[bus] == kind) ? 2 : 1;
+}
+void m_return_set(fd_project *p, int bus, int kind)
+{
+    if (!m_return_can(p, bus, kind, 0))
+        return;
+    p->id_fx[bus] = 0;                                  /* another device, with its first values and nothing ringing in it */
+    if (kind < FD_RET_INS) {
+        p->ret_ins[bus] = 0, p->ret[bus] = (uint8_t)kind;
+        if (p->ret[1 - bus] == kind)                    /* (the other holds an effect of a chain's kind: its number here only has to differ) */
+            p->ret[1 - bus] = (uint8_t)((kind + 1) % 3);
+        dev_defaults(dev_fx(DV_DELAY + kind), p->fx, FX_NP);
+    } else {
+        const int in = kind - FD_RET_INS;
+        const fd_dev *d = dev_insert(in);
+        int i;
+        p->ret_ins[bus] = (uint8_t)in;
+        memset(p->retp[bus], 0, sizeof p->retp[bus]);
+        dev_defaults(d, p->retp[bus], FD_INSP);
+        /* All of it wet: a return's sound is added to the mix, where the sound itself already is. A value called MIX
+         * or WET goes to full. The engine's own delay, reverb and chorus give only their echoes on a return, and their
+         * MIX is then how loud, by the returns' law: it starts where the returns' own start, at no gain */
+        for (i = 0; i < d->npar; i++)
+            if (d->par[i].id < FD_INSP && d->par[i].kind == K_CONT && (!strcmp(d->par[i].label, "MIX") || !strcmp(d->par[i].label, "WET")))
+                p->retp[bus][d->par[i].id] = in == IN_DELAY || in == IN_REVERB || in == IN_CHORUS ? 0.8f : 1.0f;
+    }
+}
+
 void m_track_init(fd_track *t, int idx, int type)
 {
     static const char *const SYN_NAME[4] = { "BASS", "LEAD", "PAD", "PLUCK" };

@@ -105,6 +105,8 @@ static void session(void)
     C(FC_ROUTE, -1, -1, FD_PORT(3, PT_AU_OUT), FD_PORT(2, PT_AU_IN), 1, 0);
     C(FC_ROUTE, -1, -1, FD_PORT(3, PT_AU_OUT), FD_PORT(2, PT_AU_IN), 0, 0);     /* and one taken away again */
     C(FC_RETURN_SET, -1, -1, 0, 2, 0, 0);               /* return A holds the chorus now */
+    C(FC_RETURN_SET, -1, -1, 1, FD_RET_INS + IN_ECF + 1, 0, 0);     /* and return B a kind of effect a chain holds: Elasticat's reverb */
+    cmd(FC_PARAM_SET, 0, -1, -1, -1, 0, -1, (int)P.id_fx[1], 0.77f, 0, 0, 0);       /* its SIZE, the device named by its id */
     C(FC_TUMBLE, 5, 0, 0, 60, 0, 0);                    /* what TUMBLE plays of a clip: three notes in, one out, a seed */
     C(FC_TUMBLE, 5, 0, 0, 64, 0, 0);
     C(FC_TUMBLE, 5, 0, 0, 67, 0, 0);
@@ -240,6 +242,7 @@ static void session(void)
     C(FC_HOST_SET, -1, -1, 0, 1, 0, 0);
     C(FC_HOST_SET, -1, -1, 0, 0, 0, 0);
     C(FC_TRACK_COPY, 3, -1, 1, 0, 0, 0);
+    C(FC_LOCK_REC_END, -1, -1, 0, 0, 0, 0);
     C(FC_TRACK_CLEAR, 3, -1, 1, 0, 0, 0);
     C(FC_TRACK_CLEAR, 3, -1, 0, 0, 0, 0);
     C(FC_GRAB, 6, -1, 2, 1, 0, 0);
@@ -466,6 +469,80 @@ int main(void)
         cmd(FC_PAD_FILE, 2, -1, -1, -1, 5, 0, 0, 0, "builtin:3", 9, &r);
         snprintf(d, sizeof d, "speech mode %d; a synth track: %s; a kit's pad 6 now names \"%s\"", P.speech, "A synth track has no pads", P.t[2].slot[5].path);
         ok("what is spoken is the project's; a pad is told its sound by name, for the host to read", !bad && !r.err[0] && !strcmp(P.t[2].slot[5].path, "builtin:3") && P.t[2].slot[5].src == SRC_SAMPLE, d);
+    }
+
+    /* a return holds any kind of effect a track's chain can (core.h, ret_ins) */
+    {
+        static fd_project back;
+        fd_inst in[4];
+        char d[500], w1[64], w2[64], w3[64], w4[64];
+        char *t2;
+        size_t n2 = 0;
+        const fd_devtype *verb = r_type(DT_ECF + 1);
+        int n, bad = 0, r1, r2, r3, r4, r5, listed, heavy = -1;
+        uint32_t ida, idb, rev;
+        w_init();
+        C(FC_PROJECT_NEW, -1, -1, 0, 0, 0, 0);
+        r1 = cmd(FC_RETURN_SET, -1, -1, -1, -1, 0, FD_RET_INS + IN_ECF + 1, 0, 0, 0, 0, &r);     /* return A: CAT VERB */
+        n = r_list(&P, -1, in, 4), ida = P.id_fx[0];
+        listed = n == 3 && in[0].ty == verb && in[0].role == RL_FX && in[0].at == 0 && in[0].id == ida && ida && in[0].p == P.retp[0] && in[0].np == FD_INSP && in[1].ty == r_type(DT_REVERB) && in[2].ty == r_type(DT_MASTER);
+        bad += !(P.retp[0][2] == 1.0f && P.retp[0][0] == verb->dev->par[0].def);       /* its MIX came in full; the rest as a new one has them */
+        rev = fd_rev();
+        r2 = cmd(FC_RETURN_SET, -1, -1, -1, -1, 0, FD_RET_INS + 200, 0, 0, 0, 0, &r), snprintf(w1, sizeof w1, "%s", r.err);
+        r3 = cmd(FC_RETURN_SET, -1, -1, -1, -1, 0, 1, 0, 0, 0, 0, &r), snprintf(w2, sizeof w2, "%s", r.err);       /* the reverb is return B's */
+        r4 = cmd(FC_RETURN_SET, -1, -1, -1, -1, 0, FD_RET_INS, 0, 0, 0, 0, &r), snprintf(w3, sizeof w3, "%s", r.err);      /* 16 + IN_NONE: no effect at all */
+        bad += fd_rev() != rev || P.id_fx[0] != ida;
+        snprintf(d, sizeof d, "CAT VERB on return A: %d devices listed for the project, the first of type %d at %d with %d values of its own; refused: \"%s\", \"%s\", \"%s\"",
+                 n, n ? in[0].ty->type : 0, n ? in[0].at : -1, n ? in[0].np : 0, w1, w2, w3);
+        ok("a return takes a kind of effect a chain can hold, and is listed as that device; what it cannot hold is refused in words", r1 && listed && !bad && !r2 && !r3 && !r4 && w1[0] && w2[0] && w3[0], d);
+
+        bad = 0;
+        r1 = cmd(FC_PARAM_SET, 0, -1, -1, -1, 1, -1, (int)ida, 0.25f, 0, 0, &r);       /* its DAMP, by the device's id; the track said is any track */
+        r2 = cmd(FC_PARAM_SET, 5, -1, -1, -1, 0, -1, (int)ida, 7.0f, 0, 0, &r);        /* past what a value can be: kept inside */
+        r3 = cmd(FC_PARAM_SET, 0, -1, -1, -1, 9, -1, (int)ida, 0.5f, 0, 0, &r), snprintf(w1, sizeof w1, "%s", r.err);      /* a value it has not got */
+        r4 = cmd(FC_PARAM_SET, 0, -1, DV_RETA, -1, 2, -1, 0, 0.9f, 0, 0, &r);          /* .. and by its place: DV_RETA */
+        r5 = cmd(FC_PARAM_SET, 0, 0, -1, -1, 1, 3, (int)ida, 0.6f, 0, 0, &r);          /* a step said: a return's value is no lock, it is set */
+        snprintf(d, sizeof d, "DAMP %.2f, SIZE %.2f, MIX %.2f; a value it has not got: \"%s\"; clip 1 of track 1 has %d locks", (double)P.retp[0][1], (double)P.retp[0][0], (double)P.retp[0][2], w1, P.t[0].clip[0].nl);
+        ok("its values are set by the device's id, or by its place", r1 && r2 && !r3 && r4 && r5 && P.retp[0][1] == 0.6f && P.retp[0][0] == 1.0f && P.retp[0][2] == 0.9f && P.t[0].clip[0].nl == 0 && P.fx[FX_DL_FB] == 0.45f, d);
+
+        r1 = cmd(FC_RETURN_SET, -1, -1, -1, -1, 1, FD_RET_INS + IN_ECF + 1, 0, 0, 0, 0, &r);     /* return B: the same kind */
+        idb = P.id_fx[1];
+        cmd(FC_PARAM_SET, 0, -1, -1, -1, 0, -1, (int)idb, 0.1f, 0, 0, &r);
+        r2 = cmd(FC_RETURN_SET, -1, -1, -1, -1, 0, FD_RET_INS + IN_ECF + 1, 0, 0, 0, 0, &r);     /* what it holds already: left as it is */
+        n = r_list(&P, -1, in, 4);
+        snprintf(d, sizeof d, "both hold CAT VERB: ids %u and %u, SIZE %.2f and %.2f; asked for what it holds, return A is still device %u", (unsigned)ida, (unsigned)idb, (double)P.retp[0][0], (double)P.retp[1][0], (unsigned)P.id_fx[0]);
+        ok("both returns may hold the same kind, each a device with its own values", r1 && r2 && idb && idb != ida && P.id_fx[0] == ida && n == 3 && in[0].ty == verb && in[1].ty == verb && in[1].at == 1 && P.retp[0][0] == 1.0f && P.retp[1][0] == 0.1f, d);
+
+        t2 = st_to_text(&P, &n2);                       /* the file: a device of role "fx" at 0 and at 1, of the effect's type, with its values */
+        st_from_text(&back, t2, n2);
+        snprintf(d, sizeof d, "the file says %s and %s; read back: returns hold kinds %d and %d, ids %u and %u, A's SIZE %.2f DAMP %.2f MIX %.2f, B's SIZE %.2f",
+                 strstr(t2, "\"role\":\"fx\",\"at\":0,\"type\":81") ? "\"role\":\"fx\",\"at\":0,\"type\":81" : "nothing of return A", strstr(t2, "\"role\":\"fx\",\"at\":1,\"type\":81") ? "the same at 1" : "nothing of return B",
+                 back.ret_ins[0], back.ret_ins[1], (unsigned)back.id_fx[0], (unsigned)back.id_fx[1], (double)back.retp[0][0], (double)back.retp[0][1], (double)back.retp[0][2], (double)back.retp[1][0]);
+        ok("saved and read back, the returns hold the same effects with the same values and ids", strstr(t2, "\"role\":\"fx\",\"at\":0,\"type\":81") && strstr(t2, "\"role\":\"fx\",\"at\":1,\"type\":81")
+           && back.ret_ins[0] == IN_ECF + 1 && back.ret_ins[1] == IN_ECF + 1 && back.id_fx[0] == ida && back.id_fx[1] == idb && back.ret[0] != back.ret[1]
+           && fabsf(back.retp[0][0] - 1.0f) < 1e-4f && fabsf(back.retp[0][1] - 0.6f) < 1e-4f && fabsf(back.retp[0][2] - 0.9f) < 1e-4f && fabsf(back.retp[1][0] - 0.1f) < 1e-4f, d);
+        free(t2);
+
+        r1 = cmd(FC_RETURN_SET, -1, -1, -1, -1, 0, FD_RET_INS + IN_DRIVE, 0, 0, 0, 0, &r);      /* one of the engine's own, with a MIX: full */
+        bad = !(r1 && P.ret_ins[0] == IN_DRIVE && P.retp[0][2] == 1.0f && P.id_fx[0] != ida);
+        r1 = cmd(FC_RETURN_SET, -1, -1, -1, -1, 0, FD_RET_INS + IN_DELAY, 0, 0, 0, 0, &r);      /* the engine's delay as a chain has it: only its echoes here, at no gain */
+        bad += !(r1 && P.retp[0][4] == 0.8f);
+        r1 = cmd(FC_RETURN_SET, -1, -1, -1, -1, 1, 0, 0, 0, 0, 0, &r);                           /* return B back to the delay of the three: nobody holds it */
+        r2 = cmd(FC_RETURN_SET, -1, -1, -1, -1, 0, 0, 0, 0, 0, 0, &r), snprintf(w4, sizeof w4, "%s", r.err);     /* .. and now return A may not */
+        r3 = cmd(FC_RETURN_SET, -1, -1, -1, -1, 0, 1, 0, 0, 0, 0, &r);                           /* the reverb it may */
+        n = r_list(&P, -1, in, 4);
+        snprintf(d, sizeof d, "after DRIVE and the chain's DELAY on A: B takes the delay of the three; A is refused it (\"%s\") and takes the reverb: the returns hold %d and %d of the three, and no chain's kind (%d, %d)", w4, P.ret[0], P.ret[1], P.ret_ins[0], P.ret_ins[1]);
+        ok("the three of a return's own come back as before, one of each", !bad && r1 && !r2 && r3 && n == 3 && in[0].ty == r_type(DT_REVERB) && in[1].ty == r_type(DT_DELAY) && in[0].p == P.fx && !P.ret_ins[0] && !P.ret_ins[1] && P.ret[0] == 1 && P.ret[1] == 0, d);
+
+        for (i = 0; i < r_type_n(); i++)                /* the budget: a kind that costs more than the delay it would take the place of on return B */
+            if (r_type_at(i)->category == CAT_FX && r_type_at(i)->cost > r_type(DT_DELAY)->cost && heavy < 0)
+                heavy = r_type_at(i)->kind;
+        rm_budget(rm_cost(&P));
+        r1 = cmd(FC_RETURN_SET, -1, -1, -1, -1, 1, FD_RET_INS + heavy, 0, 0, 0, 0, &r), snprintf(w1, sizeof w1, "%s", r.err);
+        r2 = cmd(FC_RETURN_SET, -1, -1, -1, -1, 1, FD_RET_INS + IN_CRUSH, 0, 0, 0, 0, &r);      /* (one that costs what the delay did goes in) */
+        rm_budget(0);
+        snprintf(d, sizeof d, "with no room left, %s on return B: \"%s\"; CRUSH, which costs what the delay there did: %s", dev_insert(heavy)->name, w1, r2 ? "taken" : "refused");
+        ok("a return's effect is counted in what the project costs, and refused when there is no room", heavy > 0 && !r1 && !strncmp(w1, "More than", 9) && r2 && P.ret_ins[1] == IN_CRUSH, d);
     }
 
     free(a);

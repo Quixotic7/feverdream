@@ -79,6 +79,7 @@ void ec_w3_reset(ec_w3_t *w, uint32_t seed)
     w->sv[0].state = w->sv[1].state = 3;   /* SV_DONE */
     w->lcur = 0.5f; w->lnext = 0.5f;
     for (int h = 0; h < 2; ++h) { w->rl[h] = 8.0; w->wst[h] = 0; }
+    ec_stretch_stop(&w->st);
 }
 
 int ec_w3_family(int mode)
@@ -90,6 +91,7 @@ int ec_w3_family(int mode)
     case EC_WARP_WAVETABLE: return FAM_WT;
     case EC_WARP_SPECTRAL_FREEZE:
     case EC_WARP_FORMANT: return FAM_SPEC;
+    case EC_WARP_STRETCH: return FAM_STRETCH;
     default: return FAM_READER;  /* tape, tempo_varispeed, random_ola, pitch_corrected,
                                     harmonizer, gstretch, gstretch2 */
     }
@@ -706,6 +708,7 @@ double ec_w3_pos(const ec_track_t *t, int fam)
     case FAM_DOMINO: return t->lo + w->lph * span;
     case FAM_WT: return t->lo + (double)w->morph_lag * span;
     case FAM_SPEC: return t->lo + w->sp_ph * span;
+    case FAM_STRETCH: return ec_stretch_pos(t);
     default: return t->lo;
     }
 }
@@ -723,6 +726,7 @@ void ec_w3_fam_reset(ec_track_t *t, int fam, double phase)
         if (t->p.loop_reverse && phase <= 0.0) w->sph = phi - 1e-9;
     } break;
     case FAM_SPEC: w->sp_ph = phase; break;
+    case FAM_STRETCH: ec_stretch_reset(t, phase); break;
     default: break;   /* wavetable: no playhead */
     }
 }

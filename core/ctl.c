@@ -16,6 +16,7 @@
 #include "ctl.h"
 #include "multi.h"
 #include "tone.h"
+#include "elasti.h"
 
 fd_ctl C;
 
@@ -510,6 +511,12 @@ static const fd_param *mac_param(int t, int i)
     return &g_macpar[i];
 }
 
+/* the page of its values a return's effect shows: C.rpg, kept inside the pages the effect it holds now has */
+int c_ret_page(int bus)
+{
+    const fd_dev *d = m_return_dev(&P, bus & 1);
+    return P.ret_ins[bus & 1] && d->npage > 0 && C.rpg[bus & 1] < d->npage ? C.rpg[bus & 1] : 0;
+}
 int c_target(int i, fd_target *o)
 {
     const int t = C.trk;
@@ -530,8 +537,15 @@ int c_target(int i, fd_target *o)
             return 1;
         }
         if (C.spg >= SP_RA) {                           /* a return's effect, or the master: its values, which are the project's */
-            const int dv = C.spg == SP_MASTER ? DV_MASTER : DV_DELAY + P.ret[C.spg - SP_RA] % 3;
-            const fd_dev *d = dev_fx(dv);
+            const int dv = C.spg == SP_MASTER ? DV_MASTER : m_return_dv(&P, C.spg - SP_RA);
+            const fd_dev *d = dev_of(C.trk, dv);
+            if (DV_RET_BUS(dv) >= 0) {                  /* a chain's kind of effect on the return: its main page, as it has in a chain */
+                const int pg2 = c_ret_page(DV_RET_BUS(dv));
+                if (!d->npage || i >= d->page[pg2].n)
+                    return 0;
+                o->track = C.trk, o->dv = dv, o->d = d, o->trig = 0, o->p = dev_param(d, d->page[pg2].ids[i]);
+                return o->p != 0;
+            }
             if (i >= d->npar)
                 return 0;
             o->track = C.trk, o->dv = dv, o->d = d, o->trig = 0, o->p = &d->par[i];
@@ -1283,7 +1297,7 @@ void c_ov_item(int i, char *out, int cap)
     case OV_FXOPT:
         snprintf(out, (size_t)cap, "%s", i == 0 ? "REPLACE" : i == 2 ? "REMOVE" : i == 3 ? SH_NAME[SH_LOADP] : i == 4 ? SH_NAME[SH_SAVEP] : i >= 5 ? SH_NAME[SH_RND + i - 5] : c_dev_off(C.trk, DV_OF_SLOT(C.fx_at)) ? "TURN ON" : "TURN OFF");
         break;
-    case OV_RET: snprintf(out, (size_t)cap, "%s", RET_NAME[i % 3]); break;
+    case OV_RET: snprintf(out, (size_t)cap, "%s", i < 3 ? RET_NAME[i < 0 ? 0 : i] : dev_insert(C.fx_kind[(i - 3) % 48])->name); break;
     case OV_SEQ: snprintf(out, (size_t)cap, "%s", SEQ_NAME[seq_at(i)]); break;
     case OV_SRC: snprintf(out, (size_t)cap, "%s", i ? m_drum_preset_name(i - 1) : "SAMPLE"); break;
     case OV_SHEET: snprintf(out, (size_t)cap, "%s", SH_NAME[C.sheet[i % 10] % SH_N]); break;
@@ -1406,7 +1420,7 @@ int c_ov_cur(int row)
     case OV_TYPE: return row == t->type ? CUR_USE : CUR_DO;
     case OV_FX: return C.fx_at >= 0 && t->ins[C.fx_at & (FD_NINS - 1)] == C.fx_kind[row % 48] ? CUR_USE : CUR_DO;
     case OV_FXOPT: return row == 0 || row == 3 || row >= 5 ? CUR_OPEN : row == 1 ? CUR_CHOICE : CUR_DO;
-    case OV_RET: return P.ret[C.fx_at & 1] % 3 == row ? CUR_USE : CUR_DO;
+    case OV_RET: return (row < 3 ? !P.ret_ins[C.fx_at & 1] && P.ret[C.fx_at & 1] % 3 == row : P.ret_ins[C.fx_at & 1] == C.fx_kind[(row - 3) % 48]) ? CUR_USE : CUR_DO;
     case OV_SEQ: return seq_at(row) == t->seq ? CUR_USE : CUR_DO;
     case OV_SRC: {
         const fd_slot *sl = &t->slot[m_cur_slot(t)];
@@ -1554,7 +1568,7 @@ static void br_seek(const char *path)
 static void br_open(void)
 {
     const fd_track *t = T();
-    C.br.t = C.trk, C.br.slot = t->type == TY_KIT ? m_cur_slot(t) : t->type == TY_SAMPLER || (t->type == TY_SYNTH && t->engine == EN_ELASTI) ? 0 : -1;      /* (a kit: the chosen pad's chosen layer; an ELASTICAT reads its track's first place, as a sampler does) */
+    C.br.t = C.trk, C.br.slot = t->type == TY_KIT ? m_cur_slot(t) : t->type == TY_SAMPLER ? 0 : t->type == TY_SYNTH && t->engine == EN_ELASTI ? el_place(t->synth) : -1;      /* (a kit: the chosen pad's chosen layer; an ELASTICAT: the one of its sixteen its SAMPLE value names, docs/M0-AUDIT.md 110) */
     C.br.multi = t->type == TY_SYNTH && t->engine == EN_MULTI;
     if (C.br.multi)
         C.br.slot = 0, C.br.place = -1, C.br.rel[0] = 0;
@@ -1774,7 +1788,19 @@ static void ov_open(int ov)
         }
         break;
     case OV_LIB: C.ov_n = C.nbrowse; break;             /* (lib_open has read the folder) */
-    case OV_RET: C.ov_n = 3, C.ov_sel = P.ret[C.fx_at & 1] % 3; break;      /* what a return can hold: it opens on what it holds */
+    case OV_RET: {                                      /* what a return can hold: its own three, then every kind of effect a chain can hold. It opens on what it holds */
+        const int bus = C.fx_at & 1;
+        int k, n = 0;
+        C.ov_sel = P.ret[bus] % 3;
+        for (k = 1; k < 128 && n < 48; k++)
+            if (r_type_ins(k)) {
+                if (P.ret_ins[bus] == k)
+                    C.ov_sel = 3 + n;
+                C.fx_kind[n++] = (uint8_t)k;
+            }
+        C.ov_n = 3 + n;
+        break;
+    }
     case OV_SEQ:                                        /* the sequencers this track can have: LANES is a kit's. It opens on the one it has */
         C.ov_n = T()->type == TY_KIT ? 3 : 2;
         for (C.ov_sel = 0; C.ov_sel < C.ov_n - 1 && seq_at(C.ov_sel) != T()->seq; C.ov_sel++)
@@ -2439,10 +2465,10 @@ static void ov_press(void)
         tool_apply(C.ov_sel);
         return;
     case OV_RET: {                                      /* the other return may hold it already: said, and nothing changes */
-        const int bus = C.fx_at & 1, kind = C.ov_sel % 3;
+        const int bus = C.fx_at & 1, sel = C.ov_sel, kind = sel < 3 ? sel : FD_RET_INS + C.fx_kind[(sel - 3) % 48];
         C.ov = OV_NONE;
         if (cmd(FC_RETURN_SET, -1, -1, bus, kind, 0, 0))
-            msg(SP_NAME[SP_RA + bus], RET_NAME[kind]);
+            msg(SP_NAME[SP_RA + bus], m_return_dev(&P, bus)->name);
         return;
     }
     case OV_FXOPT: {
@@ -3615,7 +3641,7 @@ static void enc_turn(int i, int d)
     if (g.dv == DV_MIX && (C.mode == MODE_SESSION || C.mixer))
         say("Track %d %s", g.track + 1, sp);
     else
-        say(nh && !g.trig ? "Lock, %s" : "%s", sp);
+        say(nh && !g.trig ? "Lock, %s" : Q.rec && Q.playing && R.result == 2 ? "Recording lock, %s" : "%s", sp);     /* (Record on and the clip playing: it is a lock on the step that plays, docs/M0-AUDIT.md 111) */
 }
 
 static void volume_turn(int d)
@@ -3755,13 +3781,24 @@ static void wheel_turn(int d)
         say("Track %d %s", ht + 1, sp);
         return;
     }
+    if ((C.mode == MODE_SESSION || C.mixer) && C.shift.down && (C.spg == SP_RA || C.spg == SP_RB) && P.ret_ins[C.spg - SP_RA]) {
+        /* Shift and the wheel on a return that holds an effect of the chains': the pages of its values (docs/M0-AUDIT.md 111) */
+        const int bus = C.spg - SP_RA;
+        const fd_dev *rd = m_return_dev(&P, bus);
+        if (rd->npage > 1) {
+            C.rpg[bus] = (uint8_t)clampi(c_ret_page(bus) + d, 0, rd->npage - 1);
+            say("Return %c, %s, %s, page %d of %d", 'A' + bus, rd->say, rd->page[C.rpg[bus]].name, C.rpg[bus] + 1, rd->npage);
+        } else
+            say("Return %c, %s has one page", 'A' + bus, rd->say);
+        return;
+    }
     if (C.mode == MODE_SESSION || C.mixer) {            /* the mixer's pages: live as they reach the middle */
         const int was = C.spg;
         C.spg = clampi(C.spg + d, 0, SP_N - 1);
         C.sbelt_until = C.now + 1100u;
         if (was != C.spg) {
             C.sbelt_off = (float)(22 * (C.spg - was));
-            if (C.spg == SP_RA || C.spg == SP_RB) say("Return %c, %s", 'A' + C.spg - SP_RA, dev_fx(DV_DELAY + P.ret[C.spg - SP_RA] % 3)->say);
+            if (C.spg == SP_RA || C.spg == SP_RB) say("Return %c, %s", 'A' + C.spg - SP_RA, m_return_dev(&P, C.spg - SP_RA)->say);
             else say("%s", SP_NAME[C.spg]);
         }
         return;
@@ -4660,6 +4697,8 @@ static void on_note(int n, int vel)
     }
     if (n <= N_JOG_TOUCH) {                             /* a touch: it shows what it is at once */
         C.touch[n] = vel > 0;
+        if (n < 8 && !vel && Q.rec)                     /* a knob let go while Record is on: what it was turning stands where it stood (docs/M0-AUDIT.md 110) */
+            cmdq(FC_LOCK_REC_END, -1, -1, -1, 0, 0, 0, 0, 0, 0);
         if (C.ov == OV_NAME && n == 0 && !C.nm_edit)    /* knob 1 touched: its letters under the name; let go, they go */
             C.nm_strip = vel > 0 && !C.nm_ok;
         if (n < 8 && vel && (C.mode == MODE_SESSION || C.mixer) && C.spg == SP_CLIP) {
@@ -4888,7 +4927,7 @@ void c_describe(char *out, int cap)
     snprintf(out, (size_t)cap,
              "mode=%s trk=%d bank=%d dev=%d in=%d page=%d spage=%d play=%d rec=%d step=%d clip=%d pclip=%d loop=%d "
              "ov=%d mixer=%d trig=%d shift=%d nn=%d nl=%d la=%d len=%d pages=%d speed=%d feel=%d bpm=%.1f voices=%d "
-             "type=%d oct=%d speech=%d fx=%d off=%d pad=%d lay=%d snd=%s osel=%d prev=%d src=%d strip=%d/%d/%d/%d samp=%d rst=%d rfrom=%d ain=%d au=%d ovn=%d eng=%d proj=%s rt=%d/%d/%d/%d/%d tset=%d cur=%d toast=%s/%s",
+             "type=%d oct=%d speech=%d fx=%d off=%d pad=%d lay=%d snd=%s osel=%d prev=%d src=%d strip=%d/%d/%d/%d samp=%d rst=%d rfrom=%d ain=%d au=%d ovn=%d eng=%d proj=%s rt=%d/%d/%d/%d/%d ret=%d/%d tset=%d cur=%d toast=%s/%s",
              C.mode == MODE_NOTE ? "note" : "session", C.trk + 1, C.bank, C.dev[C.trk], C.indev[C.trk],
              C.page[C.trk][C.dev[C.trk]], C.spage[C.trk], Q.playing, Q.rec, q_step(C.trk), T()->clip_sel,
              Q.tr[C.trk].clip, c_loop_mode(), C.ov, C.mixer, C.trig_view, c_shift(), c->nn, c->nl, c->la, c->len,
@@ -4896,6 +4935,8 @@ void c_describe(char *out, int cap)
              (T()->pad_sel & (FD_NPAD - 1)) + 1, T()->layout, snd, C.ov ? C.ov_sel : -1, C.br.struck, T()->slot[T()->pad_sel & (FD_NPAD - 1)].src, (int)lroundf(T()->slot[T()->pad_sel & (FD_NPAD - 1)].strip[PS_CHOKE]),
              (int)lroundf(T()->slot[T()->pad_sel & (FD_NPAD - 1)].strip[PS_ENTRY]), (int)lroundf(T()->slot[T()->pad_sel & (FD_NPAD - 1)].strip[PS_S1] * 100),
              (int)lroundf(T()->slot[T()->pad_sel & (FD_NPAD - 1)].strip[PS_S2] * 100), C.sampling, rc_get()->state, C.rec_src, T()->ain, c->au, C.ov ? C.ov_n : 0, T()->engine, st_project_name(),
-             T()->out_to, T()->ev_to, T()->mo, T()->mi, T()->ain, C.tset, C.ov ? c_ov_cur(C.ov_sel) : -1,
+             T()->out_to, T()->ev_to, T()->mo, T()->mi, T()->ain,
+             P.ret_ins[0] ? FD_RET_INS + P.ret_ins[0] : P.ret[0], P.ret_ins[1] ? FD_RET_INS + P.ret_ins[1] : P.ret[1],     /* what the returns hold, as RETURN_SET says it */
+             C.tset, C.ov ? c_ov_cur(C.ov_sel) : -1,
              C.now < C.toast_until ? C.toast[0] : "-", C.now < C.toast_until ? C.toast[1] : "-");
 }

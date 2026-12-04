@@ -81,6 +81,11 @@ enum { DV_INS1 = DV_N, DV_INS2, DV_DELAY, DV_REVERB, DV_CHORUS, DV_MASTER, DV_IN
  * it and back (-1: not an effect) */
 #define DV_INS_SLOT(dv) ((dv) == DV_INS1 ? 0 : (dv) == DV_INS2 ? 1 : (dv) == DV_INS3 ? 2 : (dv) == DV_INS4 ? 3 : -1)
 #define DV_OF_SLOT(s) ((s) < 2 ? DV_INS1 + (s) : DV_INS3 + (s) - 2)
+/* a return that holds one of a chain's kinds of effect in place of the delay, the reverb or the chorus (fd_project.ret_ins):
+ * return A's and return B's. They stand past the Move's own knob targets (ctl.h: DV_ALL + 1 to + 3), so no number a
+ * client already sends means anything else than it did */
+enum { DV_RETA = DV_ALL + 4, DV_RETB };
+#define DV_RET_BUS(dv) ((dv) == DV_RETA ? 0 : (dv) == DV_RETB ? 1 : -1)
 
 /* the temporary synth's parameters */
 enum { SY_WAVE1, SY_WAVE2, SY_OCT2, SY_DETUNE, SY_MIX, SY_SUB, SY_NOISE, SY_GLIDE, SY_CUT, SY_RES, SY_ENV, SY_KEY,
@@ -346,6 +351,12 @@ typedef struct fd_project {
     uint32_t next_id;           /* the next instance id: given once in a project, never again */
     uint8_t ret[2];             /* what return A and return B hold: 0 the delay, 1 the reverb, 2 the chorus. Never the same twice */
     uint32_t id_fx[4];          /* return A's device, return B's, a place no longer used, the master's */
+    /* A return may hold any kind of effect a track's chain can (IN_*, or one from outside) in place of its own three.
+     * ret_ins: which, a return each; 0: none, and ret says which of the three it holds. Its values are its own row here,
+     * as an effect's in a chain are the track's (insp), and not among fx. While a return holds one, its ret is only a
+     * number kept different from the other return's: it holds none of the three */
+    uint8_t ret_ins[2];
+    float retp[2][FD_INSP];
     uint16_t nattic;            /* devices of kinds this version does not know, kept as they were read so that */
     char attic[FD_ATTIC];       /* saving does not lose them: each a byte of track, two of length, then its text */
     fd_track t[FD_NT];
@@ -394,6 +405,16 @@ void m_insert_del(fd_track *t, int at);
 void m_insert_move(fd_track *t, int from, int to);
 void m_insert_pack(fd_track *t);                        /* no gaps: after loading an older project */
 void m_fx_init(fd_project *p);
+/* What a return holds, said as one number. 0..2: the delay, the reverb, the chorus. FD_RET_INS and up: that much more
+ * than a chain's kind of effect (IN_*, or one from outside). m_return_can: 0, that return may not hold that, and why
+ * is in words; 2: it holds it already; 1: it may. m_return_set puts it in, fresh: its first values, all of it wet (the
+ * sound itself is in the mix already), and a new device (its id is 0 until m_ids_fix) */
+#define FD_RET_INS 16
+int m_return_can(const fd_project *p, int bus, int kind, const char **why);
+void m_return_set(fd_project *p, int bus, int kind);
+int m_return_holds(const fd_project *p, int kind);      /* 1: one of the returns holds that one of the three */
+int m_return_dv(const fd_project *p, int bus);          /* the DV_* that answers for what that return holds */
+const fd_dev *m_return_dev(const fd_project *p, int bus);       /* its name, values and pages */
 int m_arr_at(const fd_track *t, int bar);               /* the item that covers a bar, or -1 */
 int m_arr_put(fd_track *t, int bar, int len, int clip); /* lays an item down, trimming what it covers. -1: full */
 void m_arr_del(fd_track *t, int idx);

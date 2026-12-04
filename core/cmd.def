@@ -36,7 +36,7 @@ FD_CMD(UNDO_MARK,    26, NTC, "keep clip c of track t as it is now, for undo, if
 
 FD_CMD(SOUNDS_CLEAN, 28, N0,  "the sounds nothing plays are let go: an audio track's places no clip names, a sampler's places past its first and a synth track's all get the starter sound. The host then deletes the files stored with the project that nothing names; a file the project only points at is never touched. The undo journal is emptied. Result: how many places were emptied")
 FD_CMD(SPEECH,       29, N0,  "what a host with a voice says. a: 0 nothing, 1 everything, 2 only while its wheel is touched. It is the host's own setting, not the project's (docs/M0-AUDIT.md 46): a project opened, or a new one, leaves it as it is, and a host with files keeps it beside its projects")
-FD_CMD(RETURN_SET,   27, N0,  "what a return holds. a: 0 return A, 1 return B. b: 0 the delay, 1 the reverb, 2 the chorus. Refused if the other return holds it. It is put in fresh, with its first values")
+FD_CMD(RETURN_SET,   27, N0,  "what a return holds. a: 0 return A, 1 return B. b: 0 the delay, 1 the reverb, 2 the chorus; or 16 more than a kind of effect a track's chain can hold (the catalog's kind of a type whose cat is effect), which is then that return's own device, all of it wet. Refused if the other return holds that one of the three (two of a chain's kind may be held, one a return), if there is no such kind, or if there is no room. It is put in fresh, with its first values. Its values are set with PARAM_SET, d its id")
 
 /* ---- a track and its devices */
 FD_CMD(TRACK_NAME,   32, NT,  "the blob is the track's name, at most eleven characters")
@@ -127,3 +127,5 @@ FD_CMD(TRACK_COPY,   93, NT,  "track t becomes a copy of track a: its instrument
 FD_CMD(TRACK_CLEAR,  94, NT,  "a 0: track t is as a new empty one: no instrument, no effects, no clips, its mix and its name as a new track's. a 1: every clip of it is emptied, and nothing else. A step of undo either way")
 FD_CMD(PROJECT_COLOUR, 95, N0, "a: the project's colour, 0 to 15, for a host that shows projects in colours")
 FD_CMD(HOST_SET,     96, N0,  "a setting of the host's own, which is no project's and is not saved with one. a 0: notes recorded are put on their steps exactly (b 1) or left where they were played (b 0). a 1: how loud the metronome is, b 0 quiet, 1 as it was, 2 loud. a 2: with Record on, Play is counted in by b bars of the metronome, 0 to 2, before the clock starts. a 3: b 1, the clock goes out as MIDI, twenty-four to the quarter note, with a Start and a Stop")
+/* ---- knob moves recorded as locks (docs/M0-AUDIT.md 110) */
+FD_CMD(LOCK_REC_END, 97, N0,  "the hand has let go of the values it was turning while Record was on: each device's own value is as it was before, and the locks written on the steps that played stay")

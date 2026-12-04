@@ -14,7 +14,7 @@
 float *w_in(void);
 
 static int failed;
-static char d[500];
+static char d[700];
 static void ok(const char *name, int pass, const char *detail)
 {
     printf("%s %s%s%s\n", pass ? "ok  " : "FAIL", name, detail && detail[0] ? "  " : "", detail ? detail : "");
@@ -298,6 +298,115 @@ int main(void)
         snprintf(d, sizeof d, "made an audio track, track 3 sends on %d and listens for %d", P.t[2].mo, P.t[2].mi);
         ok("a track made an audio track lets go of its notes' routes", P.t[2].mo == 0 && P.t[2].mi == 0, d);
         free(text), free(bare);
+    }
+
+    /* ---- a return holds any kind of effect a track's chain can (core.h, ret_ins). A synth plays four notes a bar
+     * with its send to return A up; what comes out is kept whole and laid against what comes out with nothing sent */
+    {
+        static float DRY[44100 * 2], WET[44100 * 2];
+        const long N = 689 * 128;                       /* two seconds, in whole blocks */
+        double e_dry = 0, e_drive = 0, e_verb = 0, e_tail = 0, e_tail_dry = 0, dmax, d0, dlev, dchg, dboth;
+        long i;
+        int base, st_drive, st_verb, st_both, st_back, wait_any = 0, k, r1;
+        uint32_t id;
+#define RET_PLAY(setup) do { fresh(); setup; C(FC_LAUNCH, 1, 0, 0, 0, 0, 0); w_play(1); run(2.0); } while (0)
+#define RET_DIFF(out) do { for (out = 0, i = 0; i < N; i++) out = fabs((double)PRE[i] - (double)DRY[i]) > out ? fabs((double)PRE[i] - (double)DRY[i]) : out; } while (0)
+        RET_PLAY((void)0);                              /* nothing sent: the sound itself */
+        base = x_states();
+        memcpy(DRY, PRE, sizeof(float) * (size_t)N);
+        for (i = 0; i < N; i++) e_dry += (double)DRY[i] * DRY[i];
+        w_play(0), C(FC_STOP_ALL, -1, -1, 0, 0, 0, 0), run(0.5), nout = 0, run(1.0);
+        for (i = 0; i < nout; i++) e_tail_dry += (double)PRE[i] * PRE[i];
+
+        RET_PLAY((w_set(1, DV_MIX, MX_S1, 0.8f), r1 = C(FC_RETURN_SET, -1, -1, 0, FD_RET_INS + IN_DRIVE, 0, 0)));     /* the engine's own DRIVE on return A */
+        st_drive = x_states(), wait_any |= x_waiting();
+        memcpy(WET, PRE, sizeof(float) * (size_t)N);
+        for (i = 0; i < N; i++) e_drive += (double)PRE[i] * PRE[i];
+        RET_DIFF(dmax);
+        RET_PLAY((w_set(1, DV_MIX, MX_S1, 0), C(FC_RETURN_SET, -1, -1, 0, FD_RET_INS + IN_DRIVE, 0, 0)));              /* .. and with nothing sent to it */
+        RET_DIFF(d0);
+        snprintf(d, sizeof d, "two seconds: energy %.3f with nothing sent, %.3f with DRIVE on return A and the send up (the furthest frame %.4f apart); DRIVE there and nothing sent: %.2g apart", e_dry, e_drive, dmax, d0);
+        ok("an effect of a chain's kind on a return is fed by the sends and added to the mix; with nothing sent it adds nothing", r1 != -1000 && e_dry > 1 && dmax > 0.01 && e_drive > e_dry * 1.05 && d0 < 1e-6 && st_drive == base, d);
+
+        /* its values, by the device's id: LEVEL at nothing and the return adds nothing; DRIVE turned and it sounds another way */
+        RET_PLAY((w_set(1, DV_MIX, MX_S1, 0.8f), C(FC_RETURN_SET, -1, -1, 0, FD_RET_INS + IN_DRIVE, 0, 0), id = P.id_fx[0],
+                  K(FC_PARAM_SET, 0, -1, -1, 3, -1, (int)id, 0)));
+        RET_DIFF(dlev);
+        RET_PLAY((w_set(1, DV_MIX, MX_S1, 0.8f), C(FC_RETURN_SET, -1, -1, 0, FD_RET_INS + IN_DRIVE, 0, 0), id = P.id_fx[0],
+                  K(FC_PARAM_SET, 0, -1, -1, 0, -1, (int)id, 1.0f)));
+        for (dchg = 0, i = 0; i < N; i++) dchg = fabs((double)PRE[i] - (double)WET[i]) > dchg ? fabs((double)PRE[i] - (double)WET[i]) : dchg;
+        snprintf(d, sizeof d, "its LEVEL set to nothing by its id: %.2g from the sound with nothing sent; its DRIVE set to full: %.4f from what it was", dlev, dchg);
+        ok("a value set by the device's id changes what the return adds", dlev < 1e-6 && dchg > 0.005, d);
+
+        /* Elasticat's reverb: it rings on after the notes, which the sound itself does not */
+        RET_PLAY((w_set(1, DV_MIX, MX_S1, 0.8f), C(FC_RETURN_SET, -1, -1, 0, FD_RET_INS + IN_ECF + 1, 0, 0)));
+        st_verb = x_states(), wait_any |= x_waiting();
+        for (i = 0; i < N; i++) e_verb += (double)PRE[i] * PRE[i];
+        RET_DIFF(dmax);
+        w_play(0), C(FC_STOP_ALL, -1, -1, 0, 0, 0, 0), run(0.5), nout = 0, run(1.0);
+        for (i = 0; i < nout; i++) e_tail += (double)PRE[i] * PRE[i];
+        snprintf(d, sizeof d, "CAT VERB on return A: energy %.3f against %.3f, the furthest frame %.4f apart; from half a second after the stop, a second holds %.5f of it, and %.2g with nothing sent", e_verb, e_dry, dmax, e_tail, e_tail_dry);
+        ok("one of Elasticat's on a return: a reverb that rings on after the notes", dmax > 0.005 && e_tail > 1e-4 && e_tail > e_tail_dry * 50 && st_verb == base, d);
+
+        /* both returns the same kind: each its own device with its own memory */
+        RET_PLAY((w_set(1, DV_MIX, MX_S1, 0.8f), C(FC_RETURN_SET, -1, -1, 0, FD_RET_INS + IN_ECF + 1, 0, 0), C(FC_RETURN_SET, -1, -1, 1, FD_RET_INS + IN_ECF + 1, 0, 0)));
+        memcpy(WET, PRE, sizeof(float) * (size_t)N);
+        RET_PLAY((w_set(1, DV_MIX, MX_S1, 0.8f), w_set(1, DV_MIX, MX_S2, 0.8f), C(FC_RETURN_SET, -1, -1, 0, FD_RET_INS + IN_ECF + 1, 0, 0), C(FC_RETURN_SET, -1, -1, 1, FD_RET_INS + IN_ECF + 1, 0, 0)));
+        st_both = x_states(), wait_any |= x_waiting();
+        for (dboth = 0, i = 0; i < N; i++) dboth = fabs((double)PRE[i] - (double)WET[i]) > dboth ? fabs((double)PRE[i] - (double)WET[i]) : dboth;
+        snprintf(d, sizeof d, "CAT VERB on both, ids %u and %u: %d effects hold state (%d with the delay and the reverb); sending to return B as well moves the furthest frame %.4f", (unsigned)P.id_fx[0], (unsigned)P.id_fx[1], st_both, base, dboth);
+        ok("both returns hold the same kind, and each works on its own bus", st_both == base && P.id_fx[0] != P.id_fx[1] && dboth > 0.005, d);
+
+        /* put in and taken out three hundred times: every state is given back, and the last one in still works */
+        fresh();
+        w_set(1, DV_MIX, MX_S1, 0.8f);
+        for (k = 0; k < 300; k++) {
+            static const int WHAT[6] = { FD_RET_INS + IN_DRIVE, FD_RET_INS + IN_ECF + 1, 2, FD_RET_INS + IN_LOFI, FD_RET_INS + IN_ECF + 6, 0 };
+            C(FC_RETURN_SET, -1, -1, k & 1, WHAT[k % 6], 0, 0);
+            if (k % 7 == 0)
+                run(0.01);
+        }
+        C(FC_RETURN_SET, -1, -1, 0, 0, 0, 0), C(FC_RETURN_SET, -1, -1, 1, 1, 0, 0);
+        run(0.05);
+        st_back = x_states(), wait_any |= x_waiting();
+        C(FC_RETURN_SET, -1, -1, 0, FD_RET_INS + IN_DRIVE, 0, 0);
+        C(FC_LAUNCH, 1, 0, 0, 0, 0, 0), w_play(1), nout = 0, run(1.0);
+        for (dmax = 0, i = 0; i < nout && i < N; i++) dmax = fabs((double)PRE[i]) > dmax ? fabs((double)PRE[i]) : dmax;
+        for (e_drive = 0, i = 0; i < nout; i++) e_drive += (double)PRE[i] * PRE[i];
+        snprintf(d, sizeof d, "after 300 changes and the delay and the reverb back: %d effects hold state (%d at the start), %s waits; DRIVE put on return A then: %d, and a second of it holds energy %.3f", st_back, base, wait_any || x_waiting() ? "something" : "nothing", x_states(), e_drive);
+        ok("three hundred effects put on the returns and taken off leave nothing behind", st_back == base && !wait_any && !x_waiting() && x_states() == base && e_drive > e_dry * 0.3, d);
+    }
+
+    /* ---- projects from before: the returns hold what they held */
+    {
+        static const char *const FILE_OF[3] = { "tests/fixtures/demo.v1.json", "tests/fixtures/everything.v1.json", "tests/fixtures/chorus.v2.json" };
+        static fd_project back;
+        fd_inst in[4];
+        int f, good = 0, n;
+        char *text;
+        size_t tn;
+        d[0] = 0;
+        for (f = 0; f < 3; f++) {
+            FILE *fp = fopen(FILE_OF[f], "rb");
+            long len;
+            if (!fp)
+                continue;
+            fseek(fp, 0, SEEK_END), len = ftell(fp), fseek(fp, 0, SEEK_SET);
+            text = malloc((size_t)len + 1);
+            len = (long)fread(text, 1, (size_t)len, fp), text[len] = 0;
+            fclose(fp);
+            n = st_from_text(&back, text, (size_t)len) ? r_list(&back, -1, in, 4) : 0;
+            good += n == 3 && !back.ret_ins[0] && !back.ret_ins[1] && in[0].ty == r_type(DT_DELAY) && in[1].ty == r_type(DT_REVERB) && in[0].p == back.fx && in[2].ty == r_type(DT_MASTER);
+            snprintf(d + strlen(d), sizeof d - strlen(d), "%s: %s and %s; ", strrchr(FILE_OF[f], '/') + 1, n > 0 ? in[0].ty->dev->name : "?", n > 1 ? in[1].ty->dev->name : "?");
+            free(text);
+        }
+        fresh();
+        text = st_to_text(&P, &tn);
+        n = st_from_text(&back, text, tn) && !strstr(text, "retp") ? r_list(&back, -1, in, 4) : 0;
+        good += n == 3 && !back.ret_ins[0] && !back.ret_ins[1] && in[0].ty == r_type(DT_DELAY) && in[1].ty == r_type(DT_REVERB);
+        snprintf(d + strlen(d), sizeof d - strlen(d), "a new project's own file: %s and %s", n > 0 ? in[0].ty->dev->name : "?", n > 1 ? in[1].ty->dev->name : "?");
+        free(text);
+        ok("projects written before a return could hold anything else open with the delay and the reverb", good == 4, d);
     }
 
     /* ---- a flood: notes are dropped whole, never left sounding */

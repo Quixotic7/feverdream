@@ -40,9 +40,9 @@ _Static_assert(EL_NWARP == EC_WARP_COUNT, "the warps, as the engine counts them"
 
 /* ------------------------------------------------------------------ the values */
 static const char *const W_MACH[] = { "LOOP", "TRIG", "SLICE", "S.POLY" };
-static const char *const W_WARP[EL_NWARP] = { "TAPE", "VARI", "DOMINO", "GRAIN", "OLA", "PITCH", "HARM", "WTBL", "FREEZE", "FORMNT", "GSTR", "GSTR2", "CHOP" };
+static const char *const W_WARP[EL_NWARP] = { "TAPE", "VARI", "DOMINO", "GRAIN", "OLA", "PITCH", "HARM", "WTBL", "FREEZE", "FORMNT", "GSTR", "GSTR2", "CHOP", "STRTCH" };
 static const char *const W_WARP_LONG[EL_NWARP] = { "TAPE", "TEMPO VARISPEED", "DOMINO", "GRANULAR", "RANDOM OLA", "PITCH CORRECT", "HARMONIZER", "WAVETABLE",
-    "SPECTRAL FREEZE", "FORMANT", "GSTRETCH", "GSTRETCH 2", "CHOPPED" };
+    "SPECTRAL FREEZE", "FORMANT", "GSTRETCH", "GSTRETCH 2", "CHOPPED", "CLEAN STRETCH" };
 static const char *const W_RETURN[] = { "RETURN", "BOOMR", "RESET" };
 static const char *const W_CLOOP[] = { "CHOP", "CHOP R", "LOOP", "LOOP R", "PONG", "PONG R", "RUN", "RUN R" };
 static const char *const W_SPLAY[] = { "1SHOT", "HOLD", "LOOP", "CONT", "PONG", "CLOOP" };
@@ -194,6 +194,11 @@ void el_setup(void)
         else
             p->kind = K_CONT, p->min = -100, p->max = 100, p->def = 0.5f, p->curve = CV_BI, p->unit = U_PCT, p->picto = PIC_AMOUNT;
     }
+    {                                                   /* which of its sounds: a step can lock it */
+        fd_param *p = &EL_PAR[EL_SAMPLE];
+        memset(p, 0, sizeof *p);
+        p->id = EL_SAMPLE, p->name = "Sample", p->label = "SAMPLE", p->kind = K_INT, p->min = 1, p->max = EL_POOL, p->def = 1, p->picto = PIC_START, p->flags = PF_LOCK;
+    }
     g_setup = 1;
 }
 const char *el_warp_name(int i) { return W_WARP_LONG[i < 0 ? 0 : i >= EL_NWARP ? EL_NWARP - 1 : i]; }
@@ -209,9 +214,9 @@ const char *el_warp_name(int i) { return W_WARP_LONG[i < 0 ? 0 : i >= EL_NWARP ?
  * the sound that was asked about, so what it reads is there until it is done. */
 typedef struct { const float *d, *r; int n; float rate; uint32_t sum; } el_ask;
 typedef struct { el_ask of; int16_t q[]; } el_snd;
-static el_ask ASK[FD_NT];
-static volatile uint32_t ASKSEQ[FD_NT];
-static el_snd *volatile NEW[FD_NT];
+static el_ask ASK[FD_NT][EL_POOL];              /* a place of the track's sixteen each */
+static volatile uint32_t ASKSEQ[FD_NT][EL_POOL];
+static el_snd *volatile NEW[FD_NT][EL_POOL];
 static void *EST[FD_NT];                /* the state of the track's ELASTICAT, while it has one */
 
 static uint32_t sum_of(const float *d, int n)
@@ -231,35 +236,36 @@ int d_trash_hold(void);
 void d_trash_release(void);
 void el_serve(void)
 {
-    static uint32_t done[FD_NT];
-    int t;
+    static uint32_t done[FD_NT][EL_POOL];
+    int t, k;
     if (!d_trash_hold())                                /* sounds are being freed, or another thread is here: the next time round */
         return;
-    for (t = 0; t < FD_NT; t++) {
-        const uint32_t seq = __atomic_load_n(&ASKSEQ[t], __ATOMIC_ACQUIRE);
-        el_ask a;
-        el_snd *mk, *old;
-        int i;
-        if ((seq & 1u) || seq == done[t])
-            continue;
-        a = ASK[t];
-        if (__atomic_load_n(&ASKSEQ[t], __ATOMIC_ACQUIRE) != seq)
-            continue;
-        if (!a.d) {
-            done[t] = seq;
-            continue;
+    for (t = 0; t < FD_NT; t++)
+        for (k = 0; k < EL_POOL; k++) {
+            const uint32_t seq = __atomic_load_n(&ASKSEQ[t][k], __ATOMIC_ACQUIRE);
+            el_ask a;
+            el_snd *mk, *old;
+            int i;
+            if ((seq & 1u) || seq == done[t][k])
+                continue;
+            a = ASK[t][k];
+            if (__atomic_load_n(&ASKSEQ[t][k], __ATOMIC_ACQUIRE) != seq)
+                continue;
+            if (!a.d) {
+                done[t][k] = seq;
+                continue;
+            }
+            if (d_sample_data(t, k) != a.d || d_sample_frames(t, k) != a.n || d_sample_right(t, k) != a.r)
+                continue;                               /* the place holds another sound by now: it will be asked about again */
+            if (!(mk = malloc(sizeof *mk + sizeof(int16_t) * 2 * (size_t)a.n)))
+                continue;
+            mk->of = a;
+            for (i = 0; i < a.n; i++)
+                mk->q[2 * i] = q15(a.d[i]), mk->q[2 * i + 1] = a.r ? q15(a.r[i]) : mk->q[2 * i];
+            done[t][k] = seq;
+            old = __atomic_exchange_n(&NEW[t][k], mk, __ATOMIC_ACQ_REL);
+            free(old);                                  /* one made before and never taken */
         }
-        if (d_sample_data(t, 0) != a.d || d_sample_frames(t, 0) != a.n || d_sample_right(t, 0) != a.r)
-            continue;                                   /* the place holds another sound by now: it will be asked about again */
-        if (!(mk = malloc(sizeof *mk + sizeof(int16_t) * 2 * (size_t)a.n)))
-            continue;
-        mk->of = a;
-        for (i = 0; i < a.n; i++)
-            mk->q[2 * i] = q15(a.d[i]), mk->q[2 * i + 1] = a.r ? q15(a.r[i]) : mk->q[2 * i];
-        done[t] = seq;
-        old = __atomic_exchange_n(&NEW[t], mk, __ATOMIC_ACQ_REL);
-        free(old);                                      /* one made before and never taken */
-    }
     d_trash_release();
 }
 
@@ -270,8 +276,9 @@ typedef struct {
     ec_dsp_t *d;
     uint8_t ready, run, mach;
     int8_t t;
-    el_snd *snd;                        /* the copy the engine reads now */
-    el_ask asked;                       /* the sound it last asked for a copy of */
+    el_snd *snd[EL_POOL];               /* the copies made of its sounds, a place each */
+    el_ask asked[EL_POOL];              /* the sound it last asked for a copy of, a place each */
+    int8_t use, want, turn;             /* use: the place the engine reads now and one, 0 none. want: the one its SAMPLE value names. turn: the place looked at next */
     float bpm;
     int key;                            /* TRIG: how far the note sounding is from middle C */
     struct { int16_t pitch; uint8_t on, kind; int16_t n; } held[NHELD];        /* kind: 0 the main note, 1 a chord note (n its slot), 2 a slice (n), 3 a loop key (n), 4 the loop played stopped */
@@ -281,55 +288,95 @@ typedef struct {
     float buf[2 * EL_CHUNK];
 } el_state;
 
-void el_bind(void *state, int t) { el_state *s = state; s->t = (int8_t)t; EST[t & (FD_NT - 1)] = s; }
+void el_bind(void *state, int t) { el_state *s = state; s->t = (int8_t)t; s->use = 0; EST[t & (FD_NT - 1)] = s; }
 void el_unbind(void *state)
 {
     el_state *s = state;
     if (EST[s->t & (FD_NT - 1)] == s)
         EST[s->t & (FD_NT - 1)] = 0;
-    if (s->snd)                                         /* its engine reads no more: the copy is put by with it */
-        d_trash(s->snd), s->snd = 0;
+    {                                                   /* its engine reads no more: the copies are put by with it */
+        int k;
+        for (k = 0; k < EL_POOL; k++)
+            if (s->snd[k])
+                d_trash(s->snd[k]), s->snd[k] = 0;
+        s->use = 0;
+    }
 }
-/* On the thread that makes the sound: is the track's sound still the one the copy is of? If not a copy is asked for;
- * and one that has been made is taken */
-static void sound(el_state *s)
+/* the engine reads the copy made of place k (which there is) */
+static void give(el_state *s, int k)
+{
+    ec_sample_t sm;
+    const el_snd *g = s->snd[k];
+    memset(&sm, 0, sizeof sm);
+    sm.data = g->q, sm.frames = (uint32_t)g->of.n, sm.rate = g->of.rate > 0 ? g->of.rate : FD_SR, sm.channels = g->of.r ? 2 : 1;
+    ec_dsp_set_sample(s->d, 0, &sm);
+    s->use = (int8_t)(k + 1);
+}
+/* On the thread that makes the sound: is the sound in place k still the one the copy is of? If not a copy is asked
+ * for; and one that has been made is taken. A place past the first that holds the starter sound holds nothing */
+static void sound1(el_state *s, int k)
 {
     const int t = s->t & (FD_NT - 1);
     el_ask now;
     el_snd *got;
     memset(&now, 0, sizeof now);
-    now.d = d_sample_data(t, 0), now.n = d_sample_frames(t, 0);
+    if (k == 0 || strcmp(P.t[t].slot[k].path, "builtin:16"))
+        now.d = d_sample_data(t, k), now.n = d_sample_frames(t, k);
     if (now.d && now.n >= 4)
-        now.r = d_sample_right(t, 0), now.rate = (float)d_sample_rate(t, 0), now.sum = sum_of(now.d, now.n);
+        now.r = d_sample_right(t, k), now.rate = (float)d_sample_rate(t, k), now.sum = sum_of(now.d, now.n);
     else
         now.d = 0, now.n = 0;
-    if (!same(&now, &s->asked)) {
-        const uint32_t seq = ASKSEQ[t];
-        __atomic_store_n(&ASKSEQ[t], seq + 1, __ATOMIC_RELEASE);
-        ASK[t] = now;
-        __atomic_store_n(&ASKSEQ[t], seq + 2, __ATOMIC_RELEASE);
-        s->asked = now;
-        if (!now.d && s->snd) {                         /* no sound any more: the engine is told before the copy goes */
-            if (s->d)
-                ec_dsp_set_sample(s->d, 0, 0);
-            d_trash(s->snd), s->snd = 0;
+    if (!same(&now, &s->asked[k])) {
+        const uint32_t seq = ASKSEQ[t][k];
+        __atomic_store_n(&ASKSEQ[t][k], seq + 1, __ATOMIC_RELEASE);
+        ASK[t][k] = now;
+        __atomic_store_n(&ASKSEQ[t][k], seq + 2, __ATOMIC_RELEASE);
+        s->asked[k] = now;
+        if (!now.d && s->snd[k]) {                      /* no sound there any more: the engine is told before the copy goes */
+            if (s->d && s->use == k + 1)
+                ec_dsp_set_sample(s->d, 0, 0), s->use = 0;
+            d_trash(s->snd[k]), s->snd[k] = 0;
         }
     }
-    if (!s->d || !__atomic_load_n(&NEW[t], __ATOMIC_ACQUIRE))       /* (an engine not yet set up leaves it there for its first sound) */
+    if (!s->d || !__atomic_load_n(&NEW[t][k], __ATOMIC_ACQUIRE))    /* (an engine not yet set up leaves it there for its first sound) */
         return;
-    got = __atomic_exchange_n(&NEW[t], 0, __ATOMIC_ACQ_REL);
+    got = __atomic_exchange_n(&NEW[t][k], 0, __ATOMIC_ACQ_REL);
     if (!got)
         return;
-    if (same(&got->of, &s->asked)) {
-        ec_sample_t sm;
-        memset(&sm, 0, sizeof sm);
-        sm.data = got->q, sm.frames = (uint32_t)got->of.n, sm.rate = got->of.rate > 0 ? got->of.rate : FD_SR, sm.channels = got->of.r ? 2 : 1;
-        ec_dsp_set_sample(s->d, 0, &sm);
-        if (s->snd)
-            d_trash(s->snd);
-        s->snd = got;
+    if (same(&got->of, &s->asked[k])) {
+        el_snd *old = s->snd[k];
+        s->snd[k] = got;
+        if (s->use == k + 1)                                /* the one it reads, made anew: it reads the new one before the old goes */
+            give(s, k);
+        if (old)
+            d_trash(old);
     } else
         d_trash(got);                                   /* of a sound the track no longer holds */
+}
+/* The place it should read is the one its SAMPLE value names; one that holds nothing leaves it reading what it read.
+ * all: every place is looked at (where one thread does everything); else the one wanted and one more, in turn, so
+ * sixteen sounds cost a block of sound no more than two */
+static void sound(el_state *s, int all)
+{
+    const int w = s->want & (EL_POOL - 1);
+    int k;
+    if (all)
+        for (k = 0; k < EL_POOL; k++)
+            sound1(s, k);
+    else {
+        sound1(s, w);
+        s->turn = (int8_t)((s->turn + 1) & (EL_POOL - 1));
+        if (s->turn != w)
+            sound1(s, s->turn);
+    }
+    if (s->d && s->snd[w] && s->use != w + 1)
+        give(s, w);
+    else if (s->d && !s->use)                        /* nothing read yet and the one wanted holds nothing: the first that holds a sound */
+        for (k = 0; k < EL_POOL; k++)
+            if (s->snd[k]) {
+                give(s, k);
+                break;
+            }
 }
 /* Where one thread does everything (the page's engine, the checks): after a command each ELASTICAT's sound is asked
  * about and made at once, so the next sound made has it */
@@ -338,11 +385,11 @@ void el_settle(void)
     int t;
     for (t = 0; t < FD_NT; t++)
         if (EST[t])
-            sound(EST[t]);
+            sound(EST[t], 1);
     el_serve();
     for (t = 0; t < FD_NT; t++)
         if (EST[t])
-            sound(EST[t]);
+            sound(EST[t], 1);
 }
 
 static float val(const el_state *s, const fd_inctx *x, int id)
@@ -354,6 +401,12 @@ static int vali(const el_state *s, const fd_inctx *x, int id)
     const fd_param *p = &EL_PAR[id];
     const int v = (int)lroundf(val(s, x, id));
     return v < (int)p->min ? (int)p->min : v > (int)p->max ? (int)p->max : v;
+}
+/* the place its SAMPLE value names, 0 to 15 (a project written before it had the value says none: the first) */
+static int want_of(const el_state *s, const fd_inctx *x)
+{
+    const int w = vali(s, x, EL_SAMPLE) - 1;
+    return w < 0 ? 0 : w >= EL_POOL ? EL_POOL - 1 : w;
 }
 
 static void params(el_state *s, const fd_inctx *x)
@@ -369,7 +422,10 @@ static void params(el_state *s, const fd_inctx *x)
     p.pitch = (float)(I(EL_PITCH) + (s->mach == ELM_TRIG ? s->key : 0));
     p.loop_start = V(EL_START) * 1.28f, p.loop_end = V(EL_END) * 1.28f;
     p.range_start = V(EL_RSTART) * 1.28f, p.range_end = V(EL_REND) * 1.28f;
-    p.sample_steps = (float)I(EL_STEPS);
+    {                                                   /* STEPS is how long the range lasts (docs/M0-AUDIT.md 111): the engine's own count is for the whole sound */
+        const float rf = fabsf(V(EL_REND) - V(EL_RSTART)) / 100;
+        p.sample_steps = (float)I(EL_STEPS) / (rf < 0.03125f ? 0.03125f : rf > 1 ? 1 : rf);
+    }
     p.loop_reverse = I(EL_REV), p.xfade = V(EL_XFADE) / 1000;
     p.mode = I(EL_MODE) + 1, p.mode_macro = V(EL_MACRO) / 100, p.warp_rate = V(EL_RATE);
     p.mode_switch_fade = V(EL_FADE) / 1000, p.loop_division = I(EL_DIV) & ~1, p.playhead_return = I(EL_RETURN) + 1, p.portamento = I(EL_PORTA);
@@ -513,6 +569,10 @@ static void el_on(void *state, const fd_inctx *x, const fd_noteon *n)
     for (i = 0; i < NHELD; i++)                         /* the same key again: the one before is let go first */
         if (s->held[i].on && s->held[i].pitch == n->pitch)
             let_go(s, i);
+    s->want = (int8_t)want_of(s, x);     /* the step's sound, where it locks one: before the note */
+    sound1(s, s->want);                                 /* (a copy of it made and not yet taken is taken now) */
+    if (s->want + 1 != s->use && s->want >= 0 && s->want < EL_POOL && s->snd[s->want])
+        give(s, s->want);
     s->mach = (uint8_t)vali(s, x, EL_MACH);
     transport(s);
     switch (s->mach) {
@@ -605,7 +665,8 @@ static int el_render(void *state, const fd_inctx *x, float *l, float *r, int n)
     int i = 0, k;
     if (!ready(s, x))
         return 0;
-    sound(s);                                           /* another sound, or none: before anything is read */
+    s->want = (int8_t)want_of(s, x);
+    sound(s, 0);                                        /* another sound, or none: before anything is read */
     if (x->bpm != s->bpm)
         ec_dsp_set_tempo(s->d, x->bpm), s->bpm = x->bpm;
     params(s, x);

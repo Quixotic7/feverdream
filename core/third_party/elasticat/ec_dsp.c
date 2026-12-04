@@ -183,7 +183,7 @@ static double track_pos(const ec_track_t *t)   /* engine fraction */
     switch (t->fam) {
     case FAM_GRAINS: return t->lo + t->emit_ph * (t->hi - t->lo);
     case FAM_CHOP: return t->lo + t->ch.ramp * (t->hi - t->lo);
-    case FAM_DOMINO: case FAM_WT: case FAM_SPEC: return ec_w3_pos(t, t->fam);   /* E3 */
+    case FAM_DOMINO: case FAM_WT: case FAM_SPEC: case FAM_STRETCH: return ec_w3_pos(t, t->fam);   /* E3 */
     default:
         if (ec_reader_idle(&t->rd)) return t->restart_frame / F;
         return t->rd.phase[t->rd.active] / F;
@@ -206,7 +206,7 @@ static void fam_reset(ec_track_t *t, int fam, double phase)
         if (t->rd.state[a] == RH_PLAY && !t->rd.queued && fabs(target - t->rd.phase[a]) < 0.5) break;
         ec_reader_cut(&t->rd, target);
     } break;
-    case FAM_DOMINO: case FAM_WT: case FAM_SPEC: ec_w3_fam_reset(t, fam, phase); break;   /* E3 */
+    case FAM_DOMINO: case FAM_WT: case FAM_SPEC: case FAM_STRETCH: ec_w3_fam_reset(t, fam, phase); break;   /* E3 */
     default: break;
     }
 }
@@ -756,6 +756,7 @@ void ec_dsp_set_sample(ec_dsp_t *d, int track, const ec_sample_t *s)
     t->w3.ong = 0;                                    /* E3: grains / slicer heads read the old memory */
     t->w3.sv[0].state = t->w3.sv[1].state = 3;
     t->w3.sv_prev = -1;
+    ec_stretch_stop(&t->w3.st);                       /* (the clean stretch's heads too) */
     if (s && s->data && s->frames >= 4 && s->rate > 0.f) {
         t->smp = *s;
         if (t->smp.channels != 1) t->smp.channels = 2;
@@ -847,6 +848,7 @@ static void block_prep(ec_dsp_t *d, ec_track_t *t)
             if (nf == FAM_WT) { t->w3.wcommitted = 0; t->w3.wst[0] = t->w3.wst[1] = 0; t->w3.wqueued = 0; }
             if (nf == FAM_SPEC) { memset(t->w3.sp_in, 0, sizeof t->w3.sp_in);
                                   memset(t->w3.sp_out, 0, sizeof t->w3.sp_out); t->w3.sp_hop = 0; }
+            if (nf == FAM_STRETCH) ec_stretch_stop(&t->w3.st);
             t->mode = mode;
             fam_reset(t, nf, ph);
         }
@@ -871,6 +873,7 @@ static void fam_render(ec_dsp_t *d, ec_track_t *t, int fam, double run, float *L
     case FAM_DOMINO: ec_w3_domino(d, t, cps, run, dir, L, R, n); break;    /* E3 */
     case FAM_WT: ec_w3_wavetable(d, t, L, R, n); break;
     case FAM_SPEC: ec_w3_spectral(d, t, cps, run, dir, L, R, n); break;
+    case FAM_STRETCH: ec_stretch_process(d, t, cps, run, dir, L, R, n); break;
     case FAM_GRAINS: {
         double inc = cps * ec_clampd(t->gspeed_lag, 0.0, 4.0) * run * dir / d->fs;
         double rp = ec_clampd(t->lo + t->emit_ph * (t->hi - t->lo), 0.0, 0.999999);

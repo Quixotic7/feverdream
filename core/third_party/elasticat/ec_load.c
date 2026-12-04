@@ -30,7 +30,7 @@
 #include "ec_internal.h"
 #include "ec_load.h"
 
-/* in 1/10000 of the 2x budget (see above; 10000 = exactly 2x real time). Index: warp mode 1..13 (0 unused); each
+/* in 1/10000 of the 2x budget (see above; 10000 = exactly 2x real time). Index: warp mode 1..14 (0 unused); each
  * includes the track's chain (filter, envelopes, the track mix: W_CHAIN) */
 static const uint16_t W_MODE[EC_WARP_COUNT + 1] = {
     0,
@@ -47,6 +47,8 @@ static const uint16_t W_MODE[EC_WARP_COUNT + 1] = {
     255,  /* GSTR      (0.1338) */
     253,  /* GSTR2     (0.1332) */
     123,  /* CHOP      (0.0942) */
+    410,  /* STRTCH    (Feverdream's clean stretch. Not measured on the device: on a desk it costs, over TAPE, 2.4 times
+           *            what PITCH costs over TAPE, and the figure is set from that) */
 };
 #define W_BASE_PLAY 1140  /* playing: the sequencer, the screens redrawn every frame, the host shim (--tracks 0: 0.0662
                            * s/s with six awake tracks, less their chains) */

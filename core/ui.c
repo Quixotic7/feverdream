@@ -470,13 +470,17 @@ static void ic_tumble(gfx *s, int x, int y)             /* a five-sided thing wi
 
 typedef void (*icon_fn)(gfx *, int, int);
 
-static icon_fn chain_icon(int t, int dv)
+static icon_fn fx_icon(int kind)                        /* a kind of effect's picture; a plug for one made outside the engine */
 {
     static const icon_fn FX[IN_N] = { ic_plug, ic_drive, ic_crush, ic_filter, ic_comp, ic_eq, ic_trem, ic_chorus, ic_gate, ic_delay, ic_reverb, ic_lofi,
         ic_delay, ic_reverb, ic_lofi, ic_comp, ic_destroy, ic_echo, ic_bhole, ic_chorus, ic_flanger, ic_phaser, ic_djeq, ic_duck, ic_tape, ic_cass, ic_motion, ic_rings, ic_limit };
+    return kind >= 0 && kind < IN_N && FX[kind] ? FX[kind] : ic_plug;
+}
+static icon_fn chain_icon(int t, int dv)
+{
     const int slot = DV_INS_SLOT(dv);
     if (slot >= 0)
-        return P.t[t].ins[slot] < IN_N && FX[P.t[t].ins[slot]] ? FX[P.t[t].ins[slot]] : ic_plug;
+        return fx_icon(P.t[t].ins[slot]);
     switch (dv) {
     case DV_PADS: return ic_pads;
     case DV_SEQ: return c_tumbling(t) ? ic_tumble : P.t[t].seq == SQ_LANES && P.t[t].type == TY_KIT ? ic_lanes : ic_seq;
@@ -1089,7 +1093,8 @@ static void page_name(gfx *s, const char *text, int y);
  * reckoned at, a post where this machine's budget stands, and a mark above for the 99th block of a hundred as timed */
 static void draw_bus(gfx *s)
 {
-    char name[12];
+    char name[20];
+    const fd_dev *d;
     if (C.spg == SP_MASTER) {
         const fd_res *q = rm_get();                   /* (under the lock the sound is made under: the cost is reckoned afresh if the project changed) */
         const int cost = q->cost > 1000 ? 1000 : q->cost, lim = q->budget > 0 ? q->budget : FD_BUDGET_MOVE, p99 = (int)(q->p99 * 1000.0f);
@@ -1103,7 +1108,10 @@ static void draw_bus(gfx *s)
         return;
     }
     icons8(s, 1, 19);
-    snprintf(name, sizeof name, "%c: %s", 'A' + C.spg - SP_RA, dev_fx(DV_DELAY + P.ret[C.spg - SP_RA] % 3)->name);
+    d = m_return_dev(&P, C.spg - SP_RA);
+    if (P.ret_ins[C.spg - SP_RA] && d->npage > 1)       /* an effect of the chains' with more pages than one: a block a page along the top, Shift and the wheel to move */
+        marks(s, d->npage, c_ret_page(C.spg - SP_RA), 41, 0, 1);                /* (a name too long for the slot beside its letter gives up the space, and is then cut as every name is) */
+    snprintf(name, sizeof name, strlen(d->name) > 7 ? "%c:%s" : "%c: %s", 'A' + C.spg - SP_RA, d->name);
     page_name(s, name, 48);
 }
 
@@ -1849,6 +1857,12 @@ static void tone_name(int t, char *out, int cap);
 /* ELASTICAT's front item (docs/M0-AUDIT.md 103): the sound it reads, across the screen. The stretch it plays stands
  * between two posts, and what lies outside it is drawn thin; a slice machine has a tick at each slice; a bar moves
  * where it reads, one for each slice sounding. Under it, the sound's name. */
+/* does the place its SAMPLE value names hold a sound? (past the first, the starter sound is nothing: elasti.h) */
+static int el_holds(int t)
+{
+    const int w = el_place(P.t[t].synth);
+    return d_sample_data(t, w) && (w == 0 || strcmp(P.t[t].slot[w].path, "builtin:16"));
+}
 static void draw_elasti(gfx *s)
 {
     const int t = C.trk;
@@ -1858,7 +1872,7 @@ static void draw_elasti(gfx *s)
     float v[EL_VIEW];
     int i, a, b;
     marks(s, d->npage, -1, 1, 1, 0);
-    if (!d_sample_data(t, 0)) {
+    if (!el_holds(t)) {
         g_hl(s, 2, 25, 124, 1);
         page_name(s, "NO SOUND", IN_Y);
         corner(s);
@@ -1870,7 +1884,7 @@ static void draw_elasti(gfx *s)
         a = 2 + (int)lroundf((lo < hi ? lo : hi) * 123), b = 2 + (int)lroundf((lo < hi ? hi : lo) * 123);
     }
     for (i = 0; i < 124; i++) {
-        const int x = 2 + i, h = (int)(d_sample_peak(t, 0, i, 124) * 16);
+        const int x = 2 + i, h = (int)(d_sample_peak(t, el_place(k->synth), i, 124) * 16);
         if (x >= a && x <= b)
             g_vl(s, x, 25 - h, h * 2 + 1, 1);
         else if (i & 1)
@@ -1891,7 +1905,7 @@ static void draw_elasti(gfx *s)
         } else
             g_inv(s, 2 + (int)lroundf(v[1] * 123), 8, 1, 35);
     }
-    page_name(s, d_sample_name(t, 0), IN_Y);
+    page_name(s, d_sample_name(t, el_place(k->synth)), IN_Y);
     corner(s);
 }
 static void tone_name(int t, char *out, int cap)
@@ -2420,7 +2434,7 @@ void ui_draw(gfx *s, uint32_t now)
         if (C.now < C.sbelt_until) {
             static const icon_fn RET[3] = { ic_delay, ic_reverb, ic_chorus };       /* a return's box is the effect it holds */
             icon_fn ic[SP_N] = { ic_clip, ic_track, ic_level, ic_pan, ic_send1, ic_send2, 0, 0, ic_master };
-            ic[SP_RA] = RET[P.ret[0] % 3], ic[SP_RB] = RET[P.ret[1] % 3];
+            ic[SP_RA] = P.ret_ins[0] ? fx_icon(P.ret_ins[0]) : RET[P.ret[0] % 3], ic[SP_RB] = P.ret_ins[1] ? fx_icon(P.ret_ins[1]) : RET[P.ret[1] % 3];
             belt(s, ic, SP_N, C.spg, C.sbelt_off, SP_NAME[C.spg], 0);
         } else {
             draw_session(s);
@@ -2478,7 +2492,7 @@ void ui_words(char *out, int cap)
         return;
     }
     if ((C.mode == MODE_SESSION || C.mixer) && (C.spg == SP_RA || C.spg == SP_RB)) {
-        snprintf(out, (size_t)cap, "Return %c, %s", 'A' + C.spg - SP_RA, dev_fx(DV_DELAY + P.ret[C.spg - SP_RA] % 3)->say);
+        snprintf(out, (size_t)cap, "Return %c, %s", 'A' + C.spg - SP_RA, m_return_dev(&P, C.spg - SP_RA)->say);
         return;
     }
     if ((C.mode == MODE_SESSION || C.mixer) && C.spg == SP_MASTER) {
@@ -2545,11 +2559,11 @@ void ui_words(char *out, int cap)
         snprintf(out, (size_t)cap, "%s, sound, %s, algorithm %d. Press to choose a sound", d->say, b, tn_raw(0, k->synth[0]));
     } else if (C.page[t][C.dev[t]] < 0 && k->type == TY_SYNTH && k->engine == EN_ELASTI) {
         const fd_param *pm = &d->par[EL_MACH];
-        if (d_sample_data(t, 0))
-            snprintf(out, (size_t)cap, "%s, sound, %s, machine %s, warp %s. Press to choose a sound", d->say, d_sample_name(t, 0),
+        if (el_holds(t))
+            snprintf(out, (size_t)cap, "%s, sound %d of 16, %s, machine %s, warp %s. Press to choose a sound", d->say, el_place(k->synth) + 1, d_sample_name(t, el_place(k->synth)),
                      pm->choices[(int)lroundf(k->synth[EL_MACH]) & 3], el_warp_name((int)lroundf(k->synth[EL_MODE])));
         else
-            snprintf(out, (size_t)cap, "%s, no sound. Press to choose one", d->say);
+            snprintf(out, (size_t)cap, "%s, sound %d of 16, nothing yet. Press to choose one", d->say, el_place(k->synth) + 1);
     } else if (C.page[t][C.dev[t]] < 0)
         snprintf(out, (size_t)cap, "%s, sample, %s", d->say, d_sample_name(t, k->type == TY_KIT ? m_cur_slot(k) : 0));
     else if (c_pad_page(t))

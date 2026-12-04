@@ -64,6 +64,8 @@ typedef struct {
     const void *ptype;
     float pvals[128];           /* (FD_NSYNV: the most values a device has) */
     char ppath[160];            /* .. and, of a pad's or a sampler's preset, the sound it names */
+    char ppool[16][160];        /* .. and, of an ELASTICAT's, all sixteen of its sounds by place, where has_pool */
+    int has_pool;
     char pname[12];             /* PRESET_LOAD, KIT_LOAD: what the text calls itself */
     int ppreset, kit_ok, kit_left;      /* KIT_LOAD: the kit is read into proj's first track; how many of its devices are not installed */
     char why[64];
@@ -95,6 +97,7 @@ char *st_delta_text(const struct fd_project *p, const fd_dirty *d, uint32_t rev,
 /* A preset's text read (store.c): the kind of device it is for (a void pointer to keep this header free of core.h), its
  * values by id over that kind's first values, and the engine's own preset it names. 0, with why, when it will not do.
  * And a kit's text read into the first track of a project of its own: 0 when it is not a kit. */
+int st_preset_pool(const char *text, size_t n, char (*pool)[160]);
 int st_preset_parse(const char *text, size_t n, const void **type, float *vals, int *preset, char *path, int pathcap, char *why, int cap);
 int st_kit_parse(const char *text, size_t n, struct fd_project *into, int *left_out);
 void fd_host_track_sounds(int t);                       /* the platform's part: a track's pads were replaced, put a sound on each */

@@ -60,6 +60,45 @@ static double hz(double a, double z)
         }
     return n > 1 ? (double)(n - 1) * FD_SR / (last - first) : 0;
 }
+/* how long the sound lasts between a and z: from the first to the last millisecond louder than a tenth of the loudest */
+static double sounding(double a, double z)
+{
+    long ia = (long)(a * FD_SR), ib = (long)(z * FD_SR), i, first = -1, last = -1;
+    double top = 0;
+    const int W = FD_SR / 1000;
+    if (ib > nout)
+        ib = nout;
+    for (i = ia; i + W <= ib; i += W)
+        if (rmsof(OUT, (double)i / FD_SR, (double)(i + W) / FD_SR) > top)
+            top = rmsof(OUT, (double)i / FD_SR, (double)(i + W) / FD_SR);
+    for (i = ia; i + W <= ib; i += W)
+        if (rmsof(OUT, (double)i / FD_SR, (double)(i + W) / FD_SR) > top * 0.1) {
+            if (first < 0)
+                first = i;
+            last = i + W;
+        }
+    return first < 0 ? 0 : (double)(last - first) / FD_SR;
+}
+/* how many separate bursts are in what was recorded: stretches louder than a twentieth of the loudest half millisecond,
+ * four milliseconds of quiet between one and the next */
+static int bursts(void)
+{
+    const int W = FD_SR / 2000, GAP = 8;
+    long i;
+    double top = 0;
+    int n = 0, quiet = GAP;
+    for (i = 0; i + W <= nout; i += W)
+        if (rmsof(OUT, (double)i / FD_SR, (double)(i + W) / FD_SR) > top)
+            top = rmsof(OUT, (double)i / FD_SR, (double)(i + W) / FD_SR);
+    for (i = 0; i + W <= nout; i += W) {
+        if (rmsof(OUT, (double)i / FD_SR, (double)(i + W) / FD_SR) > top * 0.05) {
+            n += quiet >= GAP;
+            quiet = 0;
+        } else
+            quiet++;
+    }
+    return n;
+}
 static void note(int key, int vel) { K(FC_PAD, 1, -1, -1, key, vel, 0, 0); }
 static void hush(void)
 {
@@ -77,16 +116,17 @@ static void set(int id, float real)         /* a value, as it is shown */
         v = p->curve == CV_EXP ? logf(real / p->min) / logf(p->max / p->min) : (real - p->min) / (p->max - p->min);
     w_set(1, DV_SOUND, id, v);
 }
-/* a sound handed to track 1 as a page hands one: 24 bytes of name, then its frames */
-static void sound(const float *pcm, int n, const char *name)
+/* a sound handed to track 1 as a page hands one: 24 bytes of name, then its frames. place: which of its sixteen */
+static void sound_at(int place, const float *pcm, int n, const char *name)
 {
     char *blob = calloc(1, 24 + sizeof(float) * (size_t)n);
-    const fd_cmd k = { FC_PAD_SAMPLE, 0, 0, 1, -1, -1, -1, 0, 0, 0, 0 };
+    const fd_cmd k = { FC_PAD_SAMPLE, 0, 0, 1, -1, -1, -1, place, 0, 0, 0 };
     snprintf(blob, 24, "%s", name);
     memcpy(blob + 24, pcm, sizeof(float) * (size_t)n);
     fd_cmd_apply(&k, blob, 24 + (int)sizeof(float) * n, 0);
     free(blob);
 }
+static void sound(const float *pcm, int n, const char *name) { sound_at(0, pcm, n, name); }
 #define SN 88200
 static float TONE[SN], STAIR[SN];
 static float stair_hz(int i) { return 200.0f + 50.0f * (float)i; }
@@ -117,7 +157,7 @@ int main(void)
                 once &= seen[i] == 1, lab &= strlen(EL_PAR[i].label) <= 9 && EL_PAR[i].id == i;
         }
         snprintf(d, sizeof d, "%s, %d values on %d pages", ty ? ty->dev->name : "?", n, ty ? ty->dev->npage : 0);
-        ok("ELASTICAT is a device with 115 values, each on a page once, and labels of nine letters at the most", ty && ty->dev->npar == EL_NP && EL_NP == 115 && once && lab && n == EL_NP, d);
+        ok("ELASTICAT is a device with 116 values, each on a page once, and labels of nine letters at the most", ty && ty->dev->npar == EL_NP && EL_NP == 116 && once && lab && n == EL_NP, d);
         snprintf(d, sizeof d, "the engine asks %zu bytes, a state has %u", ec_dsp_mem_size(), (unsigned)E_ELASTI.state_size);
         ok("a state has room for an engine of one track", ec_dsp_mem_size() + 4096 < E_ELASTI.state_size, d);
     }
@@ -209,7 +249,81 @@ int main(void)
         }
         w_set(1, DV_SOUND, EL_MODE, 0);
         snprintf(d, sizeof d, "%d of %d sound%s%s", good, EL_NWARP, bad[0] ? "; not:" : "", bad);
-        ok("each of the thirteen warps makes sound", good == EL_NWARP, d);
+        ok("each of the fourteen warps makes sound", good == EL_NWARP && EL_NWARP == 14, d);
+    }
+    hush();
+    {   /* STRTCH, the clean stretch: the tempo sets how long the sound lasts and PITCH how high it is, and neither moves
+         * the other. A sound of two seconds, sixteen steps long: at 120 it lasts what it lasts */
+        static float BURST[SN], CLICK[SN];
+        static float TAPE_OUT[2 * FD_SR];
+        const int STR = EL_NWARP - 1, PITCHW = 5;
+        const int at[8] = { 1764, 12789, 23814, 37044, 45864, 59094, 68355, 79380 };    /* eight clicks, none on the sound's first frame */
+        double len0, f0, len7, f7, len2, f2, corr, diff;
+        int n05, n15, p05, p15;
+        for (i = 0; i < SN; i++) {                      /* a tone of three harmonics from a tenth of the way to six tenths */
+            const double ph = 6.283185307 * 220.0 * (double)i / FD_SR;
+            const int in = i - SN / 10, out = SN * 6 / 10 - i;
+            const float g = in < 0 || out < 0 ? 0 : in < 220 ? (float)in / 220 : out < 220 ? (float)out / 220 : 1;
+            BURST[i] = g * (float)(0.4 * sin(ph) + 0.12 * sin(2 * ph) + 0.06 * sin(3 * ph));
+            CLICK[i] = 0;
+        }
+        for (k = 0; k < 8; k++)                         /* a click: four milliseconds of 3 kHz dying away */
+            for (i = 0; i < 180; i++)
+                CLICK[at[k] + i] = 0.7f * sinf(6.2831853f * 3000.0f * (float)i / FD_SR) * expf(-(float)i / 40.0f);
+        w_new(), w_master(0.8f), w_engine(1, EN_ELASTI, 0);
+        set(EL_MACH, ELM_TRIG);
+        /* (1) and (2): how long the tone lasts and how high it is */
+#define PLAY(secs) (hush(), note(60, 100), rec(secs), note(60, 0))
+        sound(BURST, SN, "BURST");
+        hush();
+        w_bpm(120);
+        w_set(1, DV_SOUND, EL_MODE, (float)STR);
+        PLAY(2.0), len0 = sounding(0, 2.0), f0 = hz(0.4, 1.0);
+        set(EL_PITCH, 7);
+        PLAY(2.0), len7 = sounding(0, 2.0), f7 = hz(0.4, 1.0);
+        set(EL_PITCH, 0);
+        w_bpm(240);
+        PLAY(1.0), len2 = sounding(0, 1.0), f2 = hz(0.2, 0.5);
+        w_bpm(120);
+        snprintf(d, sizeof d, "at 120: %.4f s at %.2f Hz; PITCH +7: %.4f s (%+.2f%%) at %.2f Hz (%.2f wanted, %+.2f%%)", len0, f0, len7, 100 * (len7 / len0 - 1), f7,
+                 f0 * pow(2, 7.0 / 12), 100 * (f7 / (f0 * pow(2, 7.0 / 12)) - 1));
+        ok("STRTCH: PITCH up seven semitones raises the tone by a fifth and leaves how long it lasts alone",
+           fabs(len0 - 1.0) < 0.01 && fabs(f0 - 220) < 2.2 && fabs(len7 / len0 - 1) < 0.01 && fabs(f7 / (f0 * pow(2, 7.0 / 12)) - 1) < 0.01, d);
+        snprintf(d, sizeof d, "at 240: %.4f s (half is %.4f, %+.2f%%) at %.2f Hz (%+.2f%%)", len2, len0 / 2, 100 * (len2 / (len0 / 2) - 1), f2, 100 * (f2 / f0 - 1));
+        ok("STRTCH: twice the tempo halves how long it lasts and leaves the pitch alone", fabs(len2 / (len0 / 2) - 1) < 0.01 && fabs(f2 / f0 - 1) < 0.01, d);
+        /* (3): eight clicks in, eight out, at half speed and at one and a half times; PITCH's own count beside it */
+        sound(CLICK, SN, "CLICK");
+        hush();
+        w_bpm(60), PLAY(3.96), n05 = bursts();
+        w_bpm(180), PLAY(1.32), n15 = bursts();
+        w_set(1, DV_SOUND, EL_MODE, (float)PITCHW);
+        w_bpm(60), PLAY(3.96), p05 = bursts();
+        w_bpm(180), PLAY(1.32), p15 = bursts();
+        w_bpm(120);
+        snprintf(d, sizeof d, "eight clicks: at half speed %d, at one and a half times %d (the PITCH warp: %d and %d)", n05, n15, p05, p15);
+        ok("STRTCH: a click is heard once, at half speed and at one and a half times", n05 == 8 && n15 == 8, d);
+        /* (4): at the sound's own speed and pitch it is TAPE */
+        sound(STAIR, SN, "STAIR");
+        hush();
+        w_set(1, DV_SOUND, EL_MODE, 0);
+        PLAY(0.3);                                      /* (a note for the change of warp to fade across: MODE FADE) */
+        PLAY(1.9), memcpy(TAPE_OUT, OUT, sizeof TAPE_OUT);
+        w_set(1, DV_SOUND, EL_MODE, (float)STR);
+        PLAY(0.3);
+        PLAY(1.9);
+        {
+            double sab = 0, saa = 0, sbb = 0, sd = 0;
+            long j;
+            for (j = 0; j < nout; j++)
+                sab += (double)OUT[j] * TAPE_OUT[j], saa += (double)OUT[j] * OUT[j], sbb += (double)TAPE_OUT[j] * TAPE_OUT[j], sd += (double)(OUT[j] - TAPE_OUT[j]) * (OUT[j] - TAPE_OUT[j]);
+            corr = sab / sqrt(saa * sbb + 1e-30), diff = sqrt(sd / (sbb + 1e-30));
+        }
+        w_set(1, DV_SOUND, EL_MODE, 0);
+#undef PLAY
+        snprintf(d, sizeof d, "against TAPE over 1.9 s: correlation %.5f, the difference %.2f%% of TAPE's level", corr, 100 * diff);
+        ok("STRTCH: at the sound's own speed and pitch it gives what TAPE gives", corr > 0.99 && diff < 0.02, d);
+        w_new(), w_master(0.8f), w_engine(1, EN_ELASTI, 0), sound(TONE, SN, "TONE");
+        set(EL_MACH, ELM_TRIG);
     }
     hush();
     {   /* values: level, pitch, the filter */
@@ -254,6 +368,52 @@ int main(void)
         w_toggle(1, 0, 0, 60), w_toggle(1, 0, 4, 60);
     }
     hush();
+    {   /* sixteen sounds, and SAMPLE says which it reads (docs/M0-AUDIT.md 110) */
+        static float HI[SN];
+        double f1, f2, f5, fb;
+        char *txt;
+        int named;
+        for (i = 0; i < SN; i++)
+            HI[i] = 0.5f * sinf(6.2831853f * 440.0f * (float)i / FD_SR);
+        for (i = 0; i < EL_NP; i++)
+            w_set(1, DV_SOUND, i, EL_PAR[i].def);
+        set(EL_MACH, ELM_TRIG);
+        sound(TONE, SN, "TONE"), sound_at(1, HI, SN, "HI");
+        hush();
+        nout = 0, note(60, 100), rec(0.5), f1 = hz(0.1, 0.45), note(60, 0), rec(0.3);
+        set(EL_SAMPLE, 2);
+        nout = 0, note(60, 100), rec(0.5), f2 = hz(0.1, 0.45), note(60, 0), rec(0.3);
+        set(EL_SAMPLE, 5);                              /* a place that holds nothing: what it read goes on */
+        nout = 0, note(60, 100), rec(0.5), f5 = hz(0.1, 0.45), note(60, 0), rec(0.3);
+        set(EL_SAMPLE, 1);
+        nout = 0, note(60, 100), rec(0.5), fb = hz(0.1, 0.45), note(60, 0), rec(0.3);
+        snprintf(d, sizeof d, "SAMPLE 1: %.1f Hz; 2: %.1f Hz; 5, which holds nothing: %.1f Hz; 1 again: %.1f Hz", f1, f2, f5, fb);
+        ok("it holds sixteen sounds and SAMPLE says which it reads; a place that holds nothing leaves it the one it read", fabs(f1 - 220) < 2 && fabs(f2 - 440) < 4 && fabs(f5 - 440) < 4 && fabs(fb - 220) < 2, d);
+        snprintf(P.t[1].slot[1].path, sizeof P.t[1].slot[1].path, "proj:hi-00000001.wav");
+        txt = w_save(), named = txt && strstr(txt, "proj:hi-00000001.wav") != 0;
+        {
+            fd_reply r;
+            const fd_cmd kc = { FC_SOUNDS_CLEAN, 0, 0, -1, -1, -1, -1, 0, 0, 0, 0 };
+            memset(&r, 0, sizeof r);
+            fd_cmd_apply(&kc, 0, 0, &r);
+        }
+        snprintf(d, sizeof d, "the file names its second sound: %s; after a clean its second place holds %s", named ? "yes" : "no", P.t[1].slot[1].path);
+        ok("a project names every sound of its sixteen, and a clean leaves them", named && !strcmp(P.t[1].slot[1].path, "proj:hi-00000001.wav"), d);
+        set(EL_SAMPLE, 1);
+        {   /* a step locks which: that step plays it, the next plays the track's own */
+            const double bar = 240.0 / P.bpm;
+            double fa, fb2;
+            w_toggle(1, 5, 0, 60), w_toggle(1, 5, 8, 60);
+            K(FC_PARAM_SET, 1, 5, DV_SOUND, EL_SAMPLE, 0, 0, 2.0f);
+            hush();
+            K(FC_LAUNCH, 1, 5, -1, 0, 0, 0, 0), w_play(1);
+            nout = 0, rec(bar), fa = hz(0.01, 0.01 + bar / 20), fb2 = hz(bar / 2 + 0.01, bar / 2 + 0.01 + bar / 20);
+            w_play(0);
+            snprintf(d, sizeof d, "the step locked to its second sound: %.1f Hz; the next step: %.1f Hz (%d locks)", fa, fb2, P.t[1].clip[5].nl);
+            ok("a step that locks SAMPLE plays that sound, and the step after it the track's own", fabs(fa - 440) < 8 && fabs(fb2 - 220) < 4, d);
+        }
+    }
+    hush();
     {   /* the project file: the device, all its values, and nothing lost when it is read again */
         char *txt = w_save(), *copy = txt ? strdup(txt) : 0;
         float keep[EL_NP];
@@ -271,7 +431,7 @@ int main(void)
             same &= fabsf(P.t[1].synth[i] - keep[i]) < 1e-4f;
         snprintf(d, sizeof d, "the file names it: %s; read again: engine %d, WARP %d, MOD 2 SRC %d", copy && strstr(copy, "\"type\":27") ? "yes" : "no", P.t[1].engine,
                  (int)P.t[1].synth[EL_MODE], (int)P.t[1].synth[EL_MOD0 + 3]);
-        ok("a project keeps ELASTICAT and its 115 values", copy && strstr(copy, "\"type\":27") && P.t[1].engine == EN_ELASTI && same, d);
+        ok("a project keeps ELASTICAT and its 116 values", copy && strstr(copy, "\"type\":27") && P.t[1].engine == EN_ELASTI && same, d);
         free(copy);
     }
     {   /* Elasticat's effect machines as effects (elasti_fx.c): each on a track that holds a note of SUB's */

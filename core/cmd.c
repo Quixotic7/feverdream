@@ -118,6 +118,27 @@ static void edit(const fd_cmd *k, int t, int c)
     touch_clip(t, c);
 }
 
+/* Knob moves recorded as locks (docs/M0-AUDIT.md 110). With Record on and the track's clip playing, a value that can be
+ * locked, turned, is locked on the step now playing, and heard at once: the device's own value moves with the hand. It
+ * is the lock that was asked for, not another value for the device, so where the device stood before is kept here and
+ * put back when the hand lets go (LOCK_REC_END) or Record goes off. A few at once: a hand holds a few knobs */
+#define NRL 16
+static struct { int8_t on, t; uint32_t inst; int16_t param; float base; } g_rl[NRL];
+#define ELASTI(i) (P.t[i].type == TY_SYNTH && P.t[i].engine == EN_ELASTI)      /* an ELASTICAT reads sounds of its track's: the first sixteen places (docs/M0-AUDIT.md 103, 110) */
+static void rl_hold(int t, uint32_t inst, int param, float base)
+{
+    int i, free_at = -1;
+    for (i = 0; i < NRL; i++) {
+        if (g_rl[i].on && g_rl[i].t == t && g_rl[i].inst == inst && g_rl[i].param == param)
+            return;
+        if (!g_rl[i].on && free_at < 0)
+            free_at = i;
+    }
+    if (free_at >= 0)
+        g_rl[free_at].on = 1, g_rl[free_at].t = (int8_t)t, g_rl[free_at].inst = inst, g_rl[free_at].param = (int16_t)param, g_rl[free_at].base = base;
+}
+static void rl_end(void);
+
 /* Room for one more device (docs/M0-AUDIT.md 32)? add: what it would cost past what it takes the place of, in tenths
  * of a percent of a block on the Move. Always yes on a host that set no budget */
 static int room(int add)
@@ -173,6 +194,7 @@ static void halt(void)
     for (t = 0; t < FD_NT; t++)
         d_all_off(t);
     Q.abar = 0, Q.rec = 0, Q.arec = 0;
+    memset(g_rl, 0, sizeof g_rl);                       /* (values held for a knob being recorded were the other project's) */
     rc_drop();                                          /* a recording under way is not this project's any more */
 }
 
@@ -490,7 +512,7 @@ static int edit_place(const fd_cmd *k)
     const char *why = "";
     if (k->t < 0 || k->t >= FD_NT)
         return -1;
-    return P.t[k->t].type == TY_SAMPLER ? 0 : P.t[k->t].type == TY_KIT ? kit_place(k->t, k->a, &why) : -1;
+    return P.t[k->t].type == TY_SAMPLER ? 0 : P.t[k->t].type == TY_KIT ? kit_place(k->t, k->a, &why) : ELASTI(k->t) ? k->a & 15 : -1;
 }
 
 void fd_cmd_prepare(const fd_cmd *k, const void *blob, int nblob, fd_prep *p)
@@ -623,8 +645,10 @@ void fd_cmd_prepare(const fd_cmd *k, const void *blob, int nblob, fd_prep *p)
     else if (k->op == FC_PRESET_LOAD) {                 /* its text read here: the change itself reads nothing */
         if (!blob || nblob < 2 || !st_preset_parse(blob, (size_t)nblob, &p->ptype, p->pvals, &p->ppreset, p->ppath, sizeof p->ppath, p->why, sizeof p->why))
             p->ptype = 0;
-        else
+        else {
             st_text_name(blob, (size_t)nblob, p->pname, sizeof p->pname);
+            p->has_pool = st_preset_pool(blob, (size_t)nblob, p->ppool);
+        }
     } else if (k->op == FC_KIT_LOAD) {
         p->proj = malloc(sizeof(fd_project));
         p->kit_ok = p->proj && blob && nblob >= 2 && st_kit_parse(blob, (size_t)nblob, p->proj, &p->kit_left);
@@ -701,6 +725,20 @@ int fd_cmd_apply2(const fd_cmd *k, const void *blob, int nblob, fd_prep *prep, f
     return i;
 }
 
+static void rl_end(void)
+{
+    int i;
+    for (i = 0; i < NRL; i++)
+        if (g_rl[i].on) {
+            fd_cmd q;
+            fd_reply rr;
+            memset(&q, 0, sizeof q), memset(&rr, 0, sizeof rr);
+            g_rl[i].on = 0;
+            q.op = FC_PARAM_SET, q.flags = FD_CF_CONT, q.t = g_rl[i].t, q.c = -1, q.dv = -1, q.pad = -1;
+            q.a = g_rl[i].param, q.b = -2, q.d = (int32_t)g_rl[i].inst, q.v = g_rl[i].base;
+            apply(&q, 0, 0, &rr);                       /* (a device that has gone since is refused, and that is all) */
+        }
+}
 static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
 {
     const int t = k->t, c = k->c;
@@ -746,7 +784,12 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         if (Q.rec && Q.playing && Q.tr[t].clip >= 0)    /* it was written into the playing clip */
             touch_clip(t, Q.tr[t].clip);
         break;
+    case FC_LOCK_REC_END:
+        rl_end();
+        break;
     case FC_RECORD:
+        if (!k->a)
+            rl_end();
         Q.rec = k->a != 0;
         break;
     case FC_FILL:
@@ -1011,7 +1054,7 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
             return refuse(r, g_prep && g_prep->why[0] ? g_prep->why : "That is not a Feverdream preset");
         par = ty->dev->par;
         if (ty->category == CAT_RETURN) {               /* a return's or the master's: into whichever is of that kind */
-            if (ty->kind < 3 && P.ret[0] != ty->kind && P.ret[1] != ty->kind)
+            if (ty->kind < 3 && !m_return_holds(&P, ty->kind))
                 return refuse(r, "No return holds that effect: put it on a return first");
             for (i = 0; i < ty->dev->npar; i++)
                 if (par[i].id < FX_NP)
@@ -1065,6 +1108,18 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
                 if (par[i].id < FD_NSYNV)
                     P.t[t].synth[par[i].id] = g_prep->pvals[par[i].id];
             snprintf(P.t[t].dname, sizeof P.t[t].dname, "%s", g_prep->pname);     /* the synth goes by its preset's name */
+            if (ty->kind == EN_ELASTI && g_prep->ppath[0]) {            /* ELASTICAT's preset names the sound it reads, as a sampler's does (docs/M0-AUDIT.md 110) */
+                snprintf(P.t[t].slot[0].path, sizeof P.t[t].slot[0].path, "%s", g_prep->ppath);
+                fd_host_slot_sound(t, 0);
+            }
+            if (ty->kind == EN_ELASTI && g_prep->has_pool) {            /* .. and the rest of its sixteen (docs/M0-AUDIT.md 111): a place it does not name holds nothing */
+                int s2;
+                for (s2 = 1; s2 < 16; s2++) {
+                    snprintf(P.t[t].slot[s2].path, sizeof P.t[t].slot[s2].path, "%s", g_prep->ppool[s2][0] ? g_prep->ppool[s2] : "builtin:16");
+                    P.t[t].slot[s2].src = SRC_SAMPLE;
+                    fd_host_slot_sound(t, s2);
+                }
+            }
             touch_track(t);
             r->result = -1;
             break;
@@ -1137,7 +1192,7 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         for (t2 = 0; t2 < FD_NT; t2++) {
             fd_track *tr = &P.t[t2];
             for (s = 0; s < 16; s++) {
-                int used = tr->type == TY_KIT || (tr->type == TY_SAMPLER && s == 0);
+                int used = tr->type == TY_KIT || (tr->type == TY_SAMPLER && s == 0) || ELASTI(t2);        /* (an ELASTICAT's sixteen are its own to keep) */
                 for (c2 = 0; c2 < FD_NC && tr->type == TY_AUDIO && !used; c2++)
                     used = tr->clip[c2].au == s + 1;
                 if (!used && strncmp(tr->slot[s].path, "builtin:", 8)) {
@@ -1160,18 +1215,18 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         r->result = n;
         break;
     }
-    case FC_RETURN_SET: {
+    case FC_RETURN_SET: {                               /* (no step of undo: it is the project's, as a return's values are) */
         const int bus = k->a, kind = k->b;
-        if (bus < 0 || bus > 1 || kind < 0 || kind > 2)
-            return refuse(r, "No such return, or nothing of that kind to put in it");
-        if (P.ret[bus] == kind)
+        const char *why = 0;
+        const int can = m_return_can(&P, bus, kind, &why);
+        fd_inst was;
+        if (!can)
+            return refuse(r, why);
+        if (can == 2)                                   /* it holds that already: left as it is, with its values and what rings in it */
             break;
-        if (P.ret[1 - bus] == kind)
-            return refuse(r, "The other return already holds that one");
-        if (!room(cls(r_type(DT_DELAY + kind)) - cls(r_type(DT_DELAY + P.ret[bus]))))
+        if (!room(cls(kind >= FD_RET_INS ? r_type_ins(kind - FD_RET_INS) : r_type(DT_DELAY + kind)) - (r_find(&P, -1, P.id_fx[bus], &was) ? cls(was.ty) : 0)))
             return refuse(r, NO_ROOM);
-        P.ret[bus] = (uint8_t)kind, P.id_fx[bus] = 0;   /* another device, with its first values and nothing ringing in it */
-        dev_defaults(dev_fx(DV_DELAY + kind), P.fx, FX_NP);
+        m_return_set(&P, bus, kind);
         touch_project();
         break;
     }
@@ -1635,6 +1690,9 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         const fd_dev *dev;
         const fd_param *p;
         uint32_t inst = k->d > 0 ? (uint32_t)k->d : 0;
+        /* Record is on and the track's clip plays: the step a turned value is locked on (docs/M0-AUDIT.md 110). b -2: never */
+        const int rs = k->b == -1 && c < 0 && Q.rec && Q.playing && Q.tr[t].clip >= 0 && Q.tr[t].clip < FD_NC ? q_step(t) : -1;
+        const int lc = rs >= 0 && rs < FD_NS ? Q.tr[t].clip : c, ls = rs >= 0 && rs < FD_NS ? rs : k->b, live = lc != c;
         int dv = k->dv, pad = k->pad, lay = pad >= 0 ? 0 : tr->lay_sel, ok = 1;     /* lay: which of the pad's layers it means: a pad said by its number means its first; with none said, the one shown */
         float v = k->v;
         {                                               /* a value one of the kit's macros holds is the macro's to turn (docs/M0-AUDIT.md 80) */
@@ -1658,11 +1716,17 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
                 if (!(v == v))
                     return refuse(r, "That is not a number");
                 v = q->kind == K_CONT ? (v < 0 ? 0 : v > 1 ? 1 : v) : (float)(int)((v < q->min ? q->min : v > q->max ? q->max : v) + 0.5f);
-                if (c >= 0 && c < FD_NC && k->b >= 0 && k->b < FD_NS && (q->flags & PF_LOCK) && in.ty->lock) {     /* a lock on that step: how a pad's layers share that step's hit (docs/M0-AUDIT.md 82) */
-                    edit(k, t, c);
-                    tr->clip[c].used = 1;
-                    if (!m_lock_set(&tr->clip[c], k->b, inst, k->a, v))
+                if (lc >= 0 && lc < FD_NC && ls >= 0 && ls < FD_NS && (q->flags & PF_LOCK) && in.ty->lock) {       /* a lock on that step: how a pad's layers share that step's hit (docs/M0-AUDIT.md 82) */
+                    edit(k, t, lc);
+                    tr->clip[lc].used = 1;
+                    if (!m_lock_set(&tr->clip[lc], ls, inst, k->a, v))
                         return refuse(r, "That clip has no room for another lock");
+                    if (!live)
+                        break;
+                    rl_hold(t, inst, k->a, in.p[q->id]);        /* recorded while it plays (docs/M0-AUDIT.md 111): heard at once, put back when the hand lets go */
+                    in.p[q->id] = v;
+                    touch_track(t);
+                    r->result = 2;
                     break;
                 }
                 in.p[q->id] = v;
@@ -1683,19 +1747,25 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
                 v = v < 0 ? 0 : v > 1 ? 1 : v;
             else
                 v = v < p->min ? p->min : v > p->max ? p->max : v;
-            if (c >= 0 && c < FD_NC && k->b >= 0 && k->b < FD_NS && (p->flags & PF_LOCK) && (dv == DV_SOUND || DV_INS_SLOT(dv) >= 0)) {
+            if (lc >= 0 && lc < FD_NC && ls >= 0 && ls < FD_NS && (p->flags & PF_LOCK) && (dv == DV_SOUND || DV_INS_SLOT(dv) >= 0)) {
                 if (!inst)                              /* a lock on that step, not the device's own value */
                     inst = dv == DV_SOUND ? m_src_inst(tr, m_cur_slot(tr)) : tr->id_ins[DV_INS_SLOT(dv)];
-                edit(k, t, c);
-                tr->clip[c].used = 1;
-                if (!m_lock_set(&tr->clip[c], k->b, inst, k->a, v))
+                edit(k, t, lc);
+                tr->clip[lc].used = 1;
+                if (!m_lock_set(&tr->clip[lc], ls, inst, k->a, v))
                     ok = refuse(r, "That clip has no room for another lock");
+                else if (live) {                        /* recorded as it is turned: heard now, and the device's own value comes back when the hand lets go */
+                    rl_hold(t, inst, k->a, dev_get(t, dv, k->a));
+                    dev_set(t, dv, k->a, v);
+                    touch_track(t);
+                    r->result = 2;
+                }
             } else {
                 if (c >= 0 && c < FD_NC)                /* which clip it means */
                     tr->clip_sel = (uint8_t)c;
                 if (dv == DV_SEQ && k->a >= CL_SPEED)
                     edit(k, t, tr->clip_sel), tr->clip[tr->clip_sel].used = 1;      /* the clip's own speed, feel, length, direction */
-                else if (dv >= DV_DELAY && dv <= DV_MASTER)
+                else if ((dv >= DV_DELAY && dv <= DV_MASTER) || DV_RET_BUS(dv) >= 0)
                     touch_project();                    /* the returns and the master are the project's */
                 else
                     touch_track(t);
@@ -1858,10 +1928,9 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         touch_track(t);
         break;
     }
-#define ELASTI(t) (P.t[t].type == TY_SYNTH && P.t[t].engine == EN_ELASTI)      /* an ELASTICAT reads the sound its track's first place holds, as a sampler does (docs/M0-AUDIT.md 103) */
     case FC_PAD_BUILTIN: {
         const char *why = "";
-        const int slot = P.t[t].type == TY_SAMPLER || ELASTI(t) ? 0 : P.t[t].type == TY_KIT ? kit_place(t, k->a, &why) : k->a & 15;     /* a sampler holds one sound; a kit: a pad, a layer's place, or one more layer */
+        const int slot = P.t[t].type == TY_SAMPLER ? 0 : P.t[t].type == TY_KIT ? kit_place(t, k->a, &why) : k->a & 15;     /* a sampler holds one sound; a kit: a pad, a layer's place, or one more layer */
         if (P.t[t].type == TY_SYNTH && !ELASTI(t))
             return refuse(r, "A synth track has no pads");
         if (slot < 0)
@@ -1879,7 +1948,7 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
             return refuse(r, "A synth track has no pads");
         if (!g_prep || !g_prep->pcm)                    /* its memory was taken and filled before it came here */
             return refuse(r, "That sound could not be taken in");
-        slot = P.t[t].type == TY_SAMPLER || ELASTI(t) ? 0 : P.t[t].type == TY_KIT ? kit_place(t, k->a, &why) : k->a & 15;
+        slot = P.t[t].type == TY_SAMPLER ? 0 : P.t[t].type == TY_KIT ? kit_place(t, k->a, &why) : k->a & 15;
         if (slot < 0)
             return refuse(r, why);
         r->result = slot;
@@ -1919,7 +1988,7 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
             return refuse(r, "A synth track has no pads");
         if (!blob || nblob < 1 || nblob >= (int)sizeof P.t[t].slot[0].path)
             return refuse(r, "That is not a sound's name");
-        slot = P.t[t].type == TY_SAMPLER || ELASTI(t) ? 0 : P.t[t].type == TY_KIT ? kit_place(t, k->a, &why) : k->a & 15;
+        slot = P.t[t].type == TY_SAMPLER ? 0 : P.t[t].type == TY_KIT ? kit_place(t, k->a, &why) : k->a & 15;
         if (slot < 0)
             return refuse(r, why);
         r->result = slot;

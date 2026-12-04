@@ -1,7 +1,8 @@
 /* SPDX-License-Identifier: MPL-2.0 */
 /* ELASTICAT as an instrument of this engine's (docs/M0-AUDIT.md 103): Elasticat FM-1's sound engine, its files in
- * third_party/elasticat, one track of it to a synth track here. It plays the sound the track's first place holds,
- * as a sampler's does. elasti.c is what stands between: the values, the notes, the sound it reads. */
+ * third_party/elasticat, one track of it to a synth track here. It plays a sound of its track's: one of the first
+ * sixteen places, the one its SAMPLE value names, which a step can lock (docs/M0-AUDIT.md 110). A place past the first
+ * that holds the starter sound holds nothing: the sound it read before goes on. elasti.c is what stands between: the values, the notes, the sound it reads. */
 #ifndef FD_ELASTI_H
 #define FD_ELASTI_H
 
@@ -23,10 +24,12 @@ enum {
     EL_MATK, EL_MDEC, EL_MSUS, EL_MREL, EL_MDEPTH, EL_VDEPTH,                                   /* the mod envelope, velocity */
     EL_M1, EL_M2, EL_M3, EL_M4,                                                                 /* four macros */
     EL_MOD0,                                                                                    /* eight slots: source, where to, how far */
-    EL_NP = EL_MOD0 + 24
+    EL_SAMPLE = EL_MOD0 + 24,                                                                   /* which of its sixteen sounds it reads (docs/M0-AUDIT.md 110) */
+    EL_NP
 };
 enum { ELM_LOOP, ELM_TRIG, ELM_SLICE, ELM_POLY, ELM_N };       /* EL_MACH: what a note does (elasti.c) */
-#define EL_NWARP 13
+#define EL_POOL 16             /* the sounds an ELASTICAT can hold */
+#define EL_NWARP 14
 
 struct fd_inclass;
 struct fd_param_s;
@@ -44,6 +47,8 @@ void el_settle(void);                          /* where one thread does everythi
  * then for each of 16 grains where, how long, how loud. EL_VIEW numbers in all. 0: no ELASTICAT there */
 #define EL_VIEW 62
 int el_view(int t, float *out);
+/* the place of the track's sixteen its SAMPLE value names, 0 to 15: synth is the track's values */
+static inline int el_place(const float *synth) { const int w = synth[EL_SAMPLE] >= 1.5f ? (int)(synth[EL_SAMPLE] + 0.5f) - 1 : 0; return w >= EL_POOL ? EL_POOL - 1 : w; }
 const char *el_warp_name(int i);                /* a warp's name in full: "TEMPO VARISPEED" */
 
 #endif

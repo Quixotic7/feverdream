@@ -9,6 +9,7 @@
 #define pitch_ratio ec_w3_pitch_ratio      /* two files each have their own of these names */
 #include "third_party/elasticat/ec_warp3.c"
 #undef pitch_ratio
+#include "third_party/elasticat/ec_stretch.c"      /* the fourteenth warp: this engine's own, not Elasticat's */
 #include "third_party/elasticat/ec_fft.c"
 #include "third_party/elasticat/ec_voices.c"
 #include "third_party/elasticat/ec_filter.c"

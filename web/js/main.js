@@ -10,7 +10,7 @@ import { clipOf, derive, state as stateOf } from "./view.js";
 import { catalogFrom, find, locksOf, params, soundName, words as wordsOf } from "./devices.js";
 import { RemotePort, findEngine } from "./remote.js";
 import { startEngine } from "./extdev.js";
-import { bundle, fileFor, isZip, nameOf, refsOf, unbundle, unusedOf, wavFloat, wavRead } from "./bundle.js";
+import { bundle, fileFor, isZip, nameOf, poolOf, refsOf, unbundle, unusedOf, wavFloat, wavRead } from "./bundle.js";
 import { bootScene } from "./boot.js";
 import { decode as instDecode, isInstrument, kindOf as instKind, labelOf as instLabel, resolve as instResolve, textOf as instText } from "./multi.js";
 import { kitOf, libraryFrom, libraryZip, merge, presetInfo, presetOf, sameName, tidy } from "./library.js";
@@ -55,7 +55,9 @@ let ins = [new Map(), new Map()], fx = [new Map(), new Map(), new Map(), new Map
 let CAT = null, ENGINES = ["SUB", "FM", "PLUCK"], NPRE = [4, 5, 5], INSERTS = ["NONE", "DRIVE", "CRUSH", "FILTER", "COMP", "EQ"], FXNAME = ["DELAY", "REVERB", "CHORUS", "MASTER"];
 let DRUMS = ["SYN KICK", "SYN SNARE", "SYN HAT", "SYN OPEN", "SYN CLAP", "SYN TOM", "SYN BELL", "SYN ZAP"];
 let ret = [0, 1];                                       // what return A and return B hold: 0 the delay, 1 the reverb, 2 the chorus
-const sendName = (label) => label === "SEND A" ? FXNAME[ret[0]] : label === "SEND B" ? FXNAME[ret[1]] : label;     // a send is called by what its return holds
+let retDev = [null, null], retPar = [new Map(), new Map()];      // a return that holds an effect of the chains' instead (docs/M0-AUDIT.md 110): its device and its values
+const retName = (b) => { const y = retDev[b] && CAT && CAT.byType.get(retDev[b].type); return y ? y.name : FXNAME[ret[b]]; };
+const sendName = (label) => label === "SEND A" ? retName(0) : label === "SEND B" ? retName(1) : label;     // a send is called by what its return holds
 const NOTES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"], noteName = (n) => NOTES[n % 12] + (Math.floor(n / 12) - 1);
 const held = new Map();
 // how the user has the page laid out: kept in this browser
@@ -335,6 +337,12 @@ const send1 = (f, ...a) => {
       if (any) keepSamples();
     }
   }
+  if (f === "w_trackcopy") {                            // a track became a copy of another: the sounds this page keeps for it are that one's
+    const [to, from] = a;
+    for (const k of [...userSamples.keys()]) if (k.startsWith(to + ":")) userSamples.delete(k);
+    for (const [k, q] of [...userSamples]) if (k.startsWith(from + ":")) userSamples.set(to + ":" + q.slot, { ...q, t: to });
+    keepSamples();
+  }
   if (f === "w_padstack" && model && model.tracks[a[0]]) {     // a pad added to another as more layers: the sounds this page keeps go to the places the engine gives out, the pad's own if it held nothing, then the first free ones
     const t = a[0], used = new Set(model.tracks[t].devices.filter((d) => d.role === "layer").map((d) => d.at)), tgt = laysOf(t, a[2]);
     let hollow = tgt.length === 1 && !layFull(tgt[0]), n = tgt.length, any = false;
@@ -356,7 +364,7 @@ function select(t, c) {
   if (t !== sel.t) seldev = "";
   if (t !== sel.t && kit && model && model.tracks[t]) layChoose(t, model.tracks[t].pad | 0, model.tracks[t].laysel | 0);      // the layer that track's pad shows
   sel = { t, c };
-  node && node.port.postMessage({ sel: { ...sel, wa: wz.a, wb: wz.a > 0 || wz.b < 1 ? wz.b : 0 } });
+  node && node.port.postMessage({ sel: { ...sel, wa: wz.a, wb: wz.a > 0 || wz.b < 1 ? wz.b : 0, wp: wz.wp | 0 } });
 }
 // ---------------------------------------------------------------- what is chosen, in step with everyone else
 // The chosen track, each track's chosen device and a kit's chosen pad are the project's (docs/M0-AUDIT.md 49): choose
@@ -460,7 +468,8 @@ function devAt(t, dv) {
   if (dv === 1) return find(L, "seq");
   if (dv === 12) return T.type === 2 ? find(L, "strip", t === sel.t ? curPad() : T.pad) : null;      // a kit pad's routing: a number of the page's own, past the core's
   if (slot !== undefined) return find(L, "ins", slot);
-  if (dv >= 6 && dv <= 9) return (model.devices || []).find((d) => d.role === "fx" && CAT && CAT.byType.get(d.type) && CAT.byType.get(d.type).kind === dv - 6) || null;     // a return or the master, by what it is
+  if (dv === 16 || dv === 17) return retDev[dv - 16];   // the effect a return holds, where it is one of the chains'
+  if (dv >= 6 && dv <= 9) return (model.devices || []).find((d) => d.role === "fx" && CAT && CAT.byType.get(d.type) && CAT.byType.get(d.type).cat !== "effect" && CAT.byType.get(d.type).kind === dv - 6) || null;     // a return or the master, by what it is
   return null;
 }
 const instOf = (t, dv) => { const d = devAt(t, dv); return d ? d.id : 0; };       // its instance id: what a command names it by
@@ -473,7 +482,13 @@ function fromModel() {
   par = one(src); mix = params(CAT, find(L, "mix")); seqPar = params(CAT, find(L, "seq")); stripPar = one(devAt(sel.t, 12));
   ins = [0, 1, 2, 3].map((i) => one(find(L, "ins", i)));
   fx = [new Map(), new Map(), new Map(), new Map()];    // by kind: the delay, the reverb, the chorus, the master; one a return does not hold has no values
-  for (const d of model.devices || []) { const y = CAT.byType.get(d.type); if (d.role === "fx" && y) { fx[y.kind] = params(CAT, d); if (d.at < 2) ret[d.at] = y.kind; } }
+  retDev = [null, null]; retPar = [new Map(), new Map()];
+  for (const d of model.devices || []) {
+    const y = CAT.byType.get(d.type);
+    if (d.role !== "fx" || !y) continue;
+    if (y.cat === "effect") { if (d.at < 2) { retDev[d.at] = d; retPar[d.at] = params(CAT, d); } }      // an effect of the chains' on a return: its kind is no return's number
+    else { fx[y.kind] = params(CAT, d); if (d.at < 2) ret[d.at] = y.kind; }
+  }
   const rack = find(L, "src"), y = rack && CAT.byType.get(rack.type);
   sound = T.type === 0 ? [y ? y.name : "", (CAT.presets[y ? y.kind : 0] || [])[rack.preset || 0] || ""] : T.type === 3 ? ["LOOP", q.au ? soundName(CAT, (T.sounds || [])[q.au[0] - 1]) : "NO SOUND"]
     : T.type === 4 ? ["EMPTY", ""] : [isKit ? "KIT" : "SAMPLER", soundName(CAT, isKit ? (find(L, "pad", 0) || {}).path : (rack || {}).path)];
@@ -494,20 +509,70 @@ function gotCatalog(text) {
 // a moment later. inHand: the values the drag in hand has given, by device and id.
 const inHand = new Map();
 const mapOfDv = (dv) => dv === 1 ? seqPar : dv === 2 ? par : dv === 3 ? mix : dv === 4 || dv === 5 ? ins[dv - 4] : dv === 10 || dv === 11 ? ins[dv - 8] : dv >= 6 && dv <= 9 ? fx[dv - 6] : dv === 12 ? stripPar : null;
+// What the hand does to any value (docs/M0-AUDIT.md 110), whichever control turns it. With Cmd or Ctrl held it goes to
+// the nearest common value: an eighth of its turn (so the middle, the ends, the quarters), or where a new device has it;
+// a pitch in semitones goes by octaves. With Alt held and a step chosen for locks, it is not turned at all: its lock
+// comes off that step. With Record on and the clip playing, the engine writes it as a lock on each step that plays
+// while it is held (recTurn: so the release can tell the engine the hand has let go).
+const LOCKDV = new Set([2, 4, 5, 10, 11, 12]), recArmed = () => !!S && (S.state[8] & 2) > 0;
+let recTurn = false, recStep = -1, recWhy = "";
+// Record is on and a value is turned: is it being recorded? Said either way, once a drag, so a turn that records
+// nothing says why (docs/M0-AUDIT.md 111)
+function recCheck(dv, p) {
+  if (!drag || lockStep >= 0 || !S || !recArmed()) return false;
+  const T = tr(sel.t), why = !(p.lock && LOCKDV.has(dv)) ? p.label + " IS NOT A VALUE A STEP CAN LOCK: IT IS JUST TURNED."
+    : !(S.state[0] > 0) ? "RECORD IS ON BUT NOTHING PLAYS: " + p.label + " IS JUST TURNED. PRESS PLAY TO RECORD IT AS LOCKS."
+    : T.clip < 0 ? "RECORD IS ON BUT " + trackName(sel.t) + " PLAYS NO CLIP: " + p.label + " IS JUST TURNED. LAUNCH A CLIP TO RECORD IT AS LOCKS." : "";
+  if (why) { if (recWhy !== why) say(recWhy = why); return false; }
+  if (!recTurn) say("RECORDING " + p.label + " AS LOCKS INTO CLIP " + (T.clip + 1) + " OF " + trackName(sel.t) + ", ON EACH STEP THAT PLAYS WHILE IT IS HELD.");
+  return true;
+}
+function snapV(p, v) {
+  if (p.kind !== 0) {
+    if (p.unit !== 5 || p.max - p.min < 24) return v;   // (a choice or a short count is stepped already)
+    const st = Math.round((p.min + v * (p.max - p.min)) / 12) * 12;
+    return clamp((st - p.min) / (p.max - p.min));
+  }
+  const e = Math.round(v * 8) / 8;
+  return p.def !== undefined && Math.abs(v - p.def) < Math.abs(v - e) ? p.def : e;
+}
+function unlockPar(dv, p) {                             // the value's lock off the chosen steps
+  if (p.lock !== 2 && lockSet.size < 2) { say(p.label + " IS NOT LOCKED ON " + lockWords() + "."); return; }
+  send("w_unlock", sel.t, p.id, instOf(sel.t, dv));
+  say(p.label + " UNLOCKED FROM " + lockWords() + ".");
+}
 function setPar(dv, p, v) {
   if (mapping && p.kind === 0 && lockStep < 0) return;  // a source is being mapped: a knob is not turned, it is given to the source (mapTurn)
   const hb = heldBy(dv, p);
   if (hb >= 0) { say(macName(hb) + " HOLDS " + p.label + ": TURN THE MACRO, OR SWITCH ITS MAPPING OFF."); return; }
+  if (altHeld && lockStep >= 0 && p.lock) {             // Alt: this value's lock comes off the step, and nothing is turned
+    if (!drag || !drag.unlocked) unlockPar(dv, p);
+    if (drag) drag.unlocked = true;
+    return;
+  }
   v = Math.max(0, Math.min(1, v));
+  if (cmdHeld && drag) v = snapV(p, v);
   p.v = v;
   if (drag) inHand.set(dv + ":" + p.id, { dv, id: p.id, v });
+  if (recCheck(dv, p)) { recTurn = true; recStep = tr(sel.t).step; }
   send("w_set", sel.t, dv, p.id, p.kind === 0 ? v : Math.round(p.min + v * (p.max - p.min)));
 }
+// the mixer's faders and bars, which are not knobs of a panel: the same double click and the same snap
+const mixDef = (id) => { const d = model && find(model.tracks[sel.t].devices, "mix"), y = d && CAT && CAT.byType.get(d.type), q = y && y.par.get(id); return q ? q.def : 0; };
+const mixSnap = (id, v) => { if (!cmdHeld) return v; const e = Math.round(v * 8) / 8, d = mixDef(id); return Math.abs(v - d) < Math.abs(v - e) ? d : e; };
+function mixReset(t, id, label) { send("w_set", t, 3, id, mixDef(id)); say(trackName(t) + "'S " + label + " BACK TO ITS FIRST VALUE."); }
+function resetPar(dv, p) {                              // a double click: back to where a new device has it
+  if (p.def === undefined) return;
+  setPar(dv, p, p.def);
+  say(p.label + (lockStep >= 0 && p.lock ? " LOCKED ON " + lockWords() + " AT ITS FIRST VALUE." : " BACK TO ITS FIRST VALUE."));
+}
 function turn(dv, p, x, y, w, h, what, idle) {    // drag up and down to turn it. idle: why it does nothing as things stand, if it does nothing
-  const lk = lockStep >= 0 && p.lock ? (p.lock === 2 ? ". Locked on step " : ". Drag to lock it on step ") + (lockStep + 1) : ". Drag up or down";
+  const lk = (lockStep >= 0 && p.lock ? (p.lock === 2 ? ". Locked on step " + (lockStep + 1) + ": hold Alt and click to take the lock off" : ". Drag to lock it on step " + (lockStep + 1)) : ". Drag up or down")
+    + ". Double-click for its first value; hold " + CMDKEY + " to snap to common values";
   const cl = claimed(dv, p, x, y, w, h, what || p.label);
   if (cl) return cl.over;
-  return hit(x, y, w, h, { tip: (what || p.label) + " " + p.text + (idle ? ". It does nothing now: " + idle : "") + lk, start: () => p.v, drag: (d, v0) => setPar(dv, p, v0 - d.dy / 110) });
+  return hit(x, y, w, h, { tip: (what || p.label) + " " + p.text + (idle ? ". It does nothing now: " + idle : "") + lk, start: () => p.v, drag: (d, v0) => setPar(dv, p, v0 - d.dy / 110),
+    click: () => { if (altHeld && lockStep >= 0 && p.lock) unlockPar(dv, p); }, dbl: () => resetPar(dv, p) });
 }
 
 // ---------------------------------------------------------------- values that follow a source (docs/M0-AUDIT.md 80)
@@ -1236,6 +1301,10 @@ async function run() {
       fromModel();                                        // the devices' values, worded here from the page's copy of the project
       if (!drag) { inHand.clear(); layHand.clear(); }
       for (const h of inHand.values()) { const m = mapOfDv(h.dv), q = m && m.get(h.id); if (q) q.v = h.v; }     // a knob being dragged stands where the hand put it
+      if (drag && recTurn && recArmed() && tr(sel.t).step !== recStep) {      // held still while Record is on: its lock goes on each step that plays (docs/M0-AUDIT.md 111)
+        recStep = tr(sel.t).step;
+        for (const h of inHand.values()) { const m = mapOfDv(h.dv), q = m && m.get(h.id); if (q && q.lock && LOCKDV.has(h.dv)) send("w_set", sel.t, h.dv, h.id, q.kind === 0 ? h.v : Math.round(q.min + h.v * (q.max - q.min))); }
+      }
       if (now > 3000 && !drag) {                        // sounds the engine could not find: said once each time their number changes
         const ms = missingList(), n = ms.length;
         if (n !== missTold && !pendingKit && !kitBusy) { if (n && (missTold < 0 || n > missTold)) say(n + (n === 1 ? " SOUND IS MISSING: " : " SOUNDS ARE MISSING: ") + [...new Set(ms.map((r) => nameOf(r.ref)))].join(", ").slice(0, 60) + ". FILE > FIND MISSING SOUNDS."); missTold = n; }
@@ -1316,6 +1385,8 @@ async function kvPut(k, v) { try { const d = await db(); d.transaction("kv", "re
 async function kvSet(k, v) { if (KEEP) await kvPut(k, v); }
 // a track that reads one sound from its first place: a sampler, or a synth track whose instrument is ELASTICAT (docs/M0-AUDIT.md 103)
 const smpLike = (T) => !!T && (T.type === 1 || (T.type === 0 && (T.devices ? T.devices.some((d) => d.role === "src" && d.type === 27) : T.engine === 5)));     // a sampler, or an ELASTICAT (device type 27, instrument 5): of the project's track, or of the engine's word on it
+// the place of its sixteen an ELASTICAT's SAMPLE value names (docs/M0-AUDIT.md 110): what is shown, and what a load fills. 0 for any other track
+const poolSlot = (t) => { const d = model && model.tracks[t] && model.tracks[t].type === 0 && find(model.tracks[t].devices, "src"); if (!d || d.type !== 27) return 0; const v = (d.p || {})[115]; return Math.max(0, Math.min(15, Math.round(v === undefined ? 1 : v) - 1)); };
 const userSamples = new Map();                          // "track:slot" -> { t, slot, name, data }: the sound files loaded into pads and samplers
 const keepSamples = () => kvSet("samples", [...userSamples.values()]);
 function dropSample(t, slot) { if (userSamples.delete(t + ":" + slot)) keepSamples(); }
@@ -1361,7 +1432,7 @@ async function feedBundle(b) {
 // Unused sounds, let go. The engine empties the places nothing plays and its host deletes the stored files nothing
 // names; this page lets go of its own copies of them. A file the project only points at is never touched.
 function cleanSounds() {
-  const gone = unusedOf(model), stale = [...userSamples.values()].filter((q) => { const T = model.tracks[q.t]; return (T.type === 0 && !smpLike(T)) || (smpLike(T) && q.slot > 0) || gone.some((r) => r.t === q.t && r.slot === q.slot); });
+  const gone = unusedOf(model), stale = [...userSamples.values()].filter((q) => { const T = model.tracks[q.t]; return (T.type === 0 && !smpLike(T)) || (T.type === 1 && q.slot > 0) || gone.some((r) => r.t === q.t && r.slot === q.slot); });
   send("w_clean");
   for (const q of stale) userSamples.delete(q.t + ":" + q.slot);
   keepSamples(); dirty = true;
@@ -1540,6 +1611,7 @@ async function savePreset(t, place, name, pad = 0) {
   if (!p) return say("THERE IS NOTHING THERE TO SAVE NOW.");
   const entry = { name: p.name, kind: p.kind, device: p.device, text: p.text }, got = p.ref ? await gatherSound(t, p.slot, p.ref) : "points";
   if (got && got.wav) entry.sound = got;
+  for (const r of p.refs || []) { const g2 = await gatherSound(t, r.slot, r.ref); if (g2 && g2.wav) (entry.sounds = entry.sounds || []).push({ slot: r.slot, ...g2 }); }      // an ELASTICAT's other sounds
   const had = library.presets.some((q) => sameName(q.name, entry.name) && q.device === entry.device);
   merge(library, { presets: [entry], kits: [] }); keepLibrary();
   if (p.kind === "instrument" || p.kind === "sampler") send("w_devname", t, entry.name);      // the instrument is called what it was saved as
@@ -1567,6 +1639,7 @@ function presetFor(p) {
 }
 // the sound a preset carries, to be handed to the place it went to once the engine has said it could not find it
 const carried = (p, f, slot) => p.sound && f.path ? [{ slot, path: f.path, name: p.sound.name, wav: p.sound.wav }] : [];
+const presetPool = (p) => { try { const j = JSON.parse(p.text); return Array.isArray(j.pool) ? j.pool : null; } catch { return null; } };      // an ELASTICAT's preset: its sixteen sounds by place, or null
 function loadPreset(p, t) {
   const T = tr(t), f = presetFor(p);
   if (!f.here) return say("YOUR PRESET " + p.name + " IS FOR " + String(f.device).toUpperCase() + ", A DEVICE THAT IS NOT INSTALLED HERE.");
@@ -1586,7 +1659,10 @@ function loadPreset(p, t) {
       if (ei < 0) return say(f.device + " IS NOT AN INSTRUMENT THAT CAN BE PUT ON " + trackName(t) + ".");
       send("w_tracktype", t, 0, ei + 1); seldev = "";
     }
+    const pool = f.device === "ELASTICAT" ? presetPool(p) : null;
+    if (f.device === "ELASTICAT" && (f.path || pool)) { for (let k = pool ? 15 : 0; k >= 0; k--) userSamples.delete(t + ":" + k); keepSamples(); }      // it names the sounds it reads: the ones those places had are not this preset's
     send("w_presetload", t, -1, p.text);
+    if (f.device === "ELASTICAT" && (f.path || pool)) pendingKit = { t, name: p.name, what: "PRESET", wants: [...carried(p, f, 0), ...(pool ? (p.sounds || []).map((q) => ({ slot: q.slot, path: pool[q.slot], name: q.name, wav: q.wav })).filter((q) => q.path) : [])], rev: model.rev, seen: 0, until: now + 4000 };
     return say("LOADED YOUR PRESET " + p.name + " ON " + trackName(t) + ": " + f.device + ".");
   }
   let at = -1;                                          // into the chosen effect if it is that kind of effect; else one more at the end of the chain
@@ -1611,7 +1687,7 @@ function loadKit(k, t, at) {
 }
 // A kit's or a preset's own sounds, each into the place that names it and that the engine could not find a sound for
 async function feedSounds(f) {
-  const t = f.t, L = model.tracks[t].devices, at = (slot) => smpLike(model.tracks[t]) ? find(L, "src") : slotDev(t, slot);
+  const t = f.t, L = model.tracks[t].devices, at = (slot) => model.tracks[t].type === 0 ? { path: poolOf(model.tracks[t])[slot] } : smpLike(model.tracks[t]) ? find(L, "src") : slotDev(t, slot);      // (an ELASTICAT: the place of its sixteen)
   let n = 0, bad = 0;
   kitBusy = true;
   try {
@@ -1658,8 +1734,66 @@ function deviceMenu(key, title) {
     ...(named ? [{ label: "RENAME", tip: rack ? "Give this Drum Rack a name of its own: it is kept with the project, and is the name it is saved as a kit under" : "Give what " + trackName(sel.t) + "'s instrument holds a name of its own, kept with the project", pick: () => setTimeout(() => devRename(sel.t, rack ? "DRUM RACK" : "INSTRUMENT"), 0) }] : []),
     rack ? { label: "SAVE THE KIT", tip: "The sixteen pads, each pad's routing and the track's effects, kept under a name as yours: in the browser for any project", pick: saveKitAsk }
       : { label: "SAVE AS A PRESET", tip: "The settings of " + title.replace("  ", " ") + (tr(sel.t).type === 2 && key === "sound" ? ", with the sound it plays," : "") + " kept under a name as yours: in the browser for any project", pick: () => savePresetAsk(key.startsWith("ins") ? +key.slice(3) : -1) },
+    { label: "COPY", tip: "Remember " + title.replace("  ", " ") + " as it stands, to paste it on another track. " + CMDKEY + "+C does the same", pick: () => copyDevice(rack ? "kit" : key.startsWith("ins") ? +key.slice(3) : -1) },
+    { label: "PASTE", tip: clipboard && (clipboard.kind === "device" || clipboard.kind === "kit") ? "Put the copied " + (clipboard.kind === "kit" ? "kit" : clipboard.entry.device) + " on " + trackName(sel.t) : "No device is copied yet", pick: () => { if (!clipboard || (clipboard.kind !== "device" && clipboard.kind !== "kit")) return say("NO DEVICE IS COPIED YET."); pasteChosen(); } },
     ...presetsFor(key),
     ...(inst ? [{ label: "DELETE", tip: (rack ? "Take the Drum Rack out whole" : "Take the instrument out") + ": the track is left empty, for another device. Its clips, effects and mix are kept. Undo brings it back", pick: () => removeDevice(sel.t) }] : [])]);
+}
+// ---------------------------------------------------------------- copy and paste (docs/M0-AUDIT.md 110)
+// One thing is remembered at a time: a clip, a track, a device as it stands (with the sound it plays) or a kit. Cmd or
+// Ctrl with C copies what was last pressed: a track's header is the track, a clip's slot the clip, a device the device.
+// V pastes onto what is chosen now. A paste is the engine's own command, so undo takes it back (a kit asks first).
+let focusKind = "clip", gridFocus = false;               // gridFocus: the session's slots were what was last pressed, so Delete means the chosen clip
+function copyClip(t, c) { clipboard = { kind: "clip", t, c }; say("COPIED " + clipName(t, c) + " OF " + trackName(t) + ". CHOOSE A SLOT, THEN PASTE."); }
+function copyTrack(t) {
+  if (tr(t).type === 4) return say(trackName(t) + " IS EMPTY: THERE IS NOTHING ON IT TO COPY.");
+  clipboard = { kind: "track", t }; say("COPIED TRACK " + trackName(t) + ". CHOOSE ANOTHER TRACK, THEN PASTE: IT BECOMES A COPY.");
+}
+function pasteTrack(to) {
+  const from = clipboard.t;
+  if (from === to) return say("THAT IS THE TRACK THAT WAS COPIED. CHOOSE ANOTHER TRACK TO PASTE IT OVER.");
+  if (tr(from).type === 4) return say("THE TRACK THAT WAS COPIED IS EMPTY NOW.");
+  const was = trackName(to), nm = trackName(from);
+  send("w_trackcopy", to, from); seldev = ""; lockNone();
+  say(was + " IS NOW A COPY OF " + nm + ": ITS INSTRUMENT, SOUNDS, EFFECTS, MIX AND CLIPS. UNDO BRINGS BACK WHAT IT WAS.");
+}
+async function copyDevice(place = seldev === "rack" ? "kit" : chosenEffect()) {
+  const t = sel.t, T = tr(t);
+  if (!model) return;
+  if (place === "kit") {                                // a Drum Rack whole: its pads, their routing, its effects and its own sounds
+    const k = kitOf(model, t, devName(t) || trackName(t)), sounds = [];
+    if (!k) return say(trackName(t) + " IS NOT A KIT.");
+    for (const r of k.refs) { const got = await gatherSound(t, r.slot, r.ref); if (got && got.wav) sounds.push({ slot: r.slot, ...got }); }
+    clipboard = { kind: "kit", kit: { name: k.name, text: k.text, sounds } };
+    return say("COPIED THE KIT " + k.name + ". CHOOSE A KIT TRACK, THEN PASTE.");
+  }
+  if (place < 0 && (seldev === "seq" || seldev === "mix" || seldev === "strip")) return say("A SEQUENCER, A MIXER OR A PAD'S ROUTING IS NOT COPIED BY ITSELF. COPY THE TRACK, OR AN INSTRUMENT OR EFFECT.");
+  const pad = curSlot(t), p = presetOf(model, t, place, CAT, "", pad);
+  if (!p) return say(T.type === 3 ? "AN AUDIO TRACK'S PLAYER IS NOT COPIED BY ITSELF. COPY THE TRACK, OR ONE OF ITS EFFECTS." : "THERE IS NO DEVICE THERE TO COPY.");
+  const entry = { name: (place < 0 && devName(t)) || p.name, kind: p.kind, device: p.device, text: p.text }, got = p.ref ? await gatherSound(t, p.slot, p.ref) : "points";
+  if (got && got.wav) entry.sound = got;
+  for (const r of p.refs || []) { const g2 = await gatherSound(t, r.slot, r.ref); if (g2 && g2.wav) (entry.sounds = entry.sounds || []).push({ slot: r.slot, ...g2 }); }      // an ELASTICAT's other sounds
+  clipboard = { kind: "device", entry };
+  say("COPIED " + p.device + (p.kind === "pad" ? " OF " + slotWords(t, pad) : "") + (entry.sound ? " WITH ITS SOUND" : "") + ". CHOOSE A TRACK" + (p.kind === "pad" ? " AND A PAD" : "") + ", THEN PASTE.");
+}
+function copyChosen() {
+  if (!S || !model) return;
+  if (focusKind === "track") return copyTrack(sel.t);
+  if (focusKind === "device" && seldev) return copyDevice();
+  if (focusKind === "device") return say("CHOOSE A DEVICE FIRST: PRESS ITS HEADER.");
+  if (!(tr(sel.t).used >> sel.c & 1)) return say("THAT SLOT HOLDS NO CLIP TO COPY.");
+  copyClip(sel.t, sel.c);
+}
+function pasteChosen() {
+  if (!S || !model) return;
+  const cb = clipboard;
+  if (!cb) return say("NOTHING IS COPIED YET. " + CMDKEY.toUpperCase() + "+C COPIES THE CHOSEN CLIP, TRACK OR DEVICE.");
+  if (cb.kind === "clip") { send("w_clipcopy", cb.t, cb.c, sel.t, sel.c); return say("PASTED " + clipName(cb.t, cb.c) + " INTO CLIP " + (sel.c + 1) + " OF " + trackName(sel.t) + "."); }
+  if (cb.kind === "track") return pasteTrack(sel.t);
+  if (cb.kind === "kit") return loadKit(cb.kit, sel.t, { x: Math.max(BWID + 40, mouse.x), y: Math.max(40, mouse.y) });
+  const was = flash && flash.text;
+  loadPreset(cb.entry, sel.t);
+  if (flash && flash.text !== was) flash.text = flash.text.replace("LOADED YOUR PRESET " + cb.entry.name, "PASTED " + cb.entry.device).replace("WITH YOUR PRESET " + cb.entry.name, "AS IT WAS COPIED").replace("YOUR PRESET " + cb.entry.name, "WHAT WAS COPIED");
 }
 function forgetMenu(x) {
   const ask = (what, name, go) => () => openMenu(x, 22, "FORGET " + name + "?", [{ label: "YES. THIS CANNOT BE UNDONE", tip: "Your " + what + " " + name + " is deleted from this browser. Projects that used it keep what they took from it",
@@ -1833,15 +1967,18 @@ function editMenu(x) {
     { label: "NAME THE CLIP", tip: "Give the chosen clip a name of up to eleven letters", pick: nameClip },
     { label: "NAME A SCENE", tip: "Give a scene a name", pick: () => openMenu(x, 22, "WHICH SCENE?", Array.from({ length: ROWS }, (_, k) => ({ label: "SCENE " + (k + 1) + (snames[k] ? "  " + snames[k] : ""),
       pick: () => nameScene(k) }))) },
-    { label: "COPY THE CLIP", tip: "Remember the chosen clip, to paste it into another slot", pick: () => { clipboard = { t: sel.t, c: sel.c }; say("COPIED " + clipName(sel.t, sel.c) + " OF " + (names[sel.t] || "") + ". CHOOSE A SLOT, THEN PASTE."); } },
+    { label: "COPY THE CLIP", tip: "Remember the chosen clip, to paste it into another slot", pick: () => { copyClip(sel.t, sel.c); } },
     { label: "PASTE INTO THIS SLOT", tip: "Put the copied clip in the chosen slot, replacing what is there", pick: () => {
-      if (!clipboard) return say("NOTHING IS COPIED YET. CHOOSE A CLIP AND COPY IT FIRST.");
-      send("w_clipcopy", clipboard.t, clipboard.c, sel.t, sel.c); say("PASTED INTO CLIP " + (sel.c + 1) + " OF " + (names[sel.t] || "")); } },
+      if (!clipboard || clipboard.kind !== "clip") return say("NO CLIP IS COPIED YET. CHOOSE A CLIP AND COPY IT FIRST.");
+      pasteChosen(); } },
     { label: "DUPLICATE THE CLIP", tip: "A copy of the chosen clip in the track's next empty slot", pick: () => {
       const T = tr(sel.t); let k = -1;
       for (let i = 1; i < 16 && k < 0; i++) if (!(T.used >> ((sel.c + i) % 16) & 1)) k = (sel.c + i) % 16;
       if (k < 0) return say("EVERY SLOT OF " + (names[sel.t] || "") + " IS FULL.");
       send("w_clipcopy", sel.t, sel.c, sel.t, k); say("COPIED TO CLIP " + (k + 1)); select(sel.t, k); } },
+    { label: "COPY THE TRACK", tip: "Remember " + trackName(sel.t) + " whole, to paste it over another track. " + CMDKEY + "+C copies whatever was last pressed: a track's header, a clip or a device", pick: () => copyTrack(sel.t) },
+    { label: "COPY THE DEVICE", tip: "Remember the chosen instrument or effect as it stands, to paste it on another track", pick: () => copyDevice() },
+    { label: "PASTE  " + CMDKEY.toUpperCase() + "+V", tip: clipboard ? "Paste what was copied (a " + clipboard.kind + ") onto what is chosen" : "Nothing is copied yet", pick: () => pasteChosen() },
     { label: "SAVE AS A PRESET", tip: "The settings of the chosen effect, or else of " + trackName(sel.t) + "'s instrument (its synth, its sampler, or the chosen pad of its kit), kept under a name as yours. A right-click on a device does the same", pick: () => savePresetAsk() },
     { label: "SAVE THE KIT", tip: "A kit track's sixteen pads, each pad's routing and the track's effects, kept under a name as yours: in the browser for any project", pick: saveKitAsk },
     { label: "FORGET A PRESET OR KIT", tip: "Delete one of the presets or kits you saved", pick: () => forgetMenu(x) },
@@ -2038,10 +2175,10 @@ function drawSession() {
     }
     rect(x + CW - 1, SY + HEAD, 1, TABY - SY - HEAD, LINE);
     for (let k = rowTop; k < Math.min(ROWS, rowTop + VIS); k++) {
-      const y = rowY(k), used = T.used >> k & 1, on = T.clip === k, cue = T.queued === k, me = isSel && sel.c === k, lit = on || (cue && blink);
+      const y = rowY(k), used = (T.used >> k & 1) | (madeOf(t) >> k & 1), on = T.clip === k, cue = T.queued === k, me = isSel && sel.c === k, lit = on || (cue && blink);
       // the clip itself chooses it, to edit; its button on the left plays or stops it
       const over = hit(x + 1, y, CW - 3, ROW - 1, { tip: used ? "Clip " + (k + 1) + " of " + name + (me ? ", chosen. Double-click for its notes" : ". Click to choose it; double-click for its notes")
-        : "Empty slot" + (me ? ", chosen. Double-click to write notes in it" : ". Click to choose it; double-click to write notes in it"), click: () => select(t, k), dbl: () => { select(t, k); ui.tab = 1; },
+        : "Empty slot" + (me ? ", chosen. Double-click for a new clip in it" : ". Click to choose it; double-click for a new clip in it"), click: () => select(t, k), dbl: () => { select(t, k); if (!used) newClip(t, k); ui.tab = 1; },
         menu: () => clipMenu(t, k) });
       if (recSlot(t, k)) {                              // being recorded into: red, pulsing; its button ends the recording
         const bw = Math.min(ROW + 1, 18), ix = x + 2 + ((bw - 4) >> 1), iy = y + ((ROW - 5) >> 1), note = T.type !== 3, bars = note && recNew.step >= 0 ? Math.floor(recNew.step / 16) + 1 : 0;
@@ -2089,7 +2226,7 @@ function drawSession() {
       const m = Math.round(Math.min(1, T.meter * 1.4) * (fh - 2)), lv = Math.round(T.level * 100), fx0 = x + 16;
       mixMeter(x + 4, fy, 8, fh, t, T.meter, name);
       const overF = hit(fx0, fy, 20, fh, { tip: "Level of " + name + " " + lv + ". Drag up or down", start: () => T.level,
-        drag: (d, v0) => send("w_set", t, 3, 0, Math.max(0, Math.min(1, v0 - d.dy / (fh - 4)))) });
+        drag: (d, v0) => send("w_set", t, 3, 0, mixSnap(0, Math.max(0, Math.min(1, v0 - d.dy / (fh - 4))))), dbl: () => mixReset(t, 0, "LEVEL") });
       rect(fx0 + 8, fy, 3, fh, WELL);                    // a fader: a light cap in a dark slot
       fillr(fx0 + 3, fy + fh - 5 - Math.round(T.level * (fh - 5)), 13, 5, overF ? c : INK);
       const rx = x + 40, rw = CW - 44;                  // beside the fader: the three sends, the pan, the level in dB
@@ -2097,15 +2234,15 @@ function drawSession() {
         const row = (i, label, v, tip, id, mid) => {
           const yy = fy + i * 10, bw = rw - 9;
           if (yy + 9 > fy + fh) return;
-          const ob = hit(rx, yy, rw, 9, { tip: tip + ". Drag left or right", start: () => v, drag: (d, v0) => send("w_set", t, 3, id, Math.max(0, Math.min(1, v0 + d.dx / bw))) });
+          const ob = hit(rx, yy, rw, 9, { tip: tip + ". Drag left or right. Double-click for its first value", start: () => v, drag: (d, v0) => send("w_set", t, 3, id, mixSnap(id, Math.max(0, Math.min(1, v0 + d.dx / bw)))), dbl: () => mixReset(t, id, label) });
           text(rx, yy + 1, label, ob ? c : DIM);
           rect(rx + 8, yy + 1, bw, 7, ob ? GREY : WELL);
           if (mid) { rect(rx + 8 + (bw >> 1), yy + 2, 1, 5, GREY); rect(rx + 9 + Math.round(v * (bw - 4)), yy + 2, 2, 5, c); }
           else rect(rx + 9, yy + 2, Math.round(v * (bw - 2)), 5, c);
         };
         const pn = Math.round((T.pan - 0.5) * 200), db = T.level > 0.002 ? (40 * Math.log10(T.level * 1.25)).toFixed(1) : "-INF";
-        row(0, "A", T.sends[0], name + " to return A, the " + FXNAME[ret[0]].toLowerCase() + ": " + Math.round(T.sends[0] * 100) + " percent", 2);
-        row(1, "B", T.sends[1], name + " to return B, the " + FXNAME[ret[1]].toLowerCase() + ": " + Math.round(T.sends[1] * 100) + " percent", 3);
+        row(0, "A", T.sends[0], name + " to return A, the " + retName(0).toLowerCase() + ": " + Math.round(T.sends[0] * 100) + " percent", 2);
+        row(1, "B", T.sends[1], name + " to return B, the " + retName(1).toLowerCase() + ": " + Math.round(T.sends[1] * 100) + " percent", 3);
         row(2, "P", T.pan, name + " pan: " + (pn ? Math.abs(pn) + (pn < 0 ? " left" : " right") : "centre"), 1, true);
         if (fy + 39 <= fy + fh) text(rx, fy + 32, fitw(db + (rw >= 46 ? " DB" : ""), rw), DIM);
       } else text(fx0 + 22, fy + fh - 7, lv);
@@ -2178,6 +2315,9 @@ function trackMenu(t) {
     { label: T.mute ? "UNMUTE" : "MUTE", tip: T.mute ? "Let " + name + " be heard again" : "Silence " + name, pick: () => send("w_mute", t, T.mute ? 0 : 1) },
     { label: T.solo ? "END THE SOLO" : "SOLO", tip: T.solo ? "Let the other tracks back in" : "Hear " + name + " alone", pick: () => send("w_solo", t, T.solo ? 0 : 1) },
     { label: "STOP ITS CLIP", tip: "Stop " + name, pick: () => send("w_launch", t, -1) },
+    { label: "COPY THE TRACK", tip: "Remember " + name + " whole, to paste it over another track: its instrument, its sounds, its effects, its mix and every clip. " + CMDKEY + "+C does the same with a track's header chosen", pick: () => copyTrack(t) },
+    { label: "PASTE OVER IT", tip: clipboard && clipboard.kind === "track" ? name + " becomes a copy of " + trackName(clipboard.t) + ". Undo brings back what it was" : clipboard && clipboard.kind === "device" ? "Put the copied " + clipboard.entry.device + " on " + name : "No track or device is copied yet",
+      pick: () => { if (!clipboard || clipboard.kind === "clip") return say("NO TRACK OR DEVICE IS COPIED YET."); if (clipboard.kind === "track") pasteTrack(t); else { if (t !== sel.t) select(t, tr(t).clip >= 0 ? tr(t).clip : 0); pasteChosen(); } } },
     { label: "ROUTES: IN AND OUT", tip: "Where " + name + "'s sound and notes go, whether its notes go out as MIDI, which keys from outside it plays, and whether it hears the input", pick: () => { select(t, tr(t).clip >= 0 ? tr(t).clip : 0); ui.tab = 2; keep(); } }]);
 }
 function sceneMenu(k) {
@@ -2186,16 +2326,32 @@ function sceneMenu(k) {
     { label: "LAUNCH", tip: "Play this row of clips on every track", pick: () => send("w_scene", k) },
     ...(ROWS > NROW ? [{ label: "TAKE EMPTY ROWS AWAY", tip: "Show eight rows again, or as many as hold a clip. Nothing is deleted: a row is only hidden", pick: () => { ui.rows = NROW; keep(); if (sel.c >= NROW) select(sel.t, 0); rowTop = 0; say("THE EMPTY ROWS AT THE END ARE PUT AWAY."); } }] : [])]);
 }
+// A new clip in an empty slot (docs/M0-AUDIT.md 111): a bar long, with nothing in it yet, as a double click makes one in Live
+const madeOf = (t) => { let m = 0; if (model && model.tracks[t]) for (const q of model.tracks[t].clips) if (q.name) m |= 1 << q.i; return m; };      // the slots a clip was made in by hand, with nothing in it yet: it has its name
+function newClip(t, k) {
+  if (tr(t).type === 3) return say(trackName(t) + " IS AN AUDIO TRACK: ITS CLIPS ARE RECORDED, OR A SOUND IS DROPPED ON A SLOT.");
+  send("w_cliplen", t, k, 16); send("w_clipname", t, k, "CLIP " + (k + 1));      // (named, which is what tells an empty clip from an empty slot)
+  say("A NEW CLIP IN SLOT " + (k + 1) + " OF " + trackName(t) + ": ONE BAR, EMPTY. ITS NOTES ARE BELOW.");
+}
+function deleteClip(t, k) {                             // the slot empty again; a clip that plays is stopped first. Undo brings it back
+  if (!((tr(t).used | madeOf(t)) >> k & 1)) return say("SLOT " + (k + 1) + " OF " + trackName(t) + " IS EMPTY ALREADY.");
+  const nm = (cnames[t] && cnames[t][k]) || "CLIP " + (k + 1);
+  if (tr(t).clip === k) send("w_launch", t, -1);
+  send("w_clipop", t, k, 0);
+  say(nm + " OF " + trackName(t) + " DELETED. UNDO BRINGS IT BACK.");
+}
 function clipMenu(t, k) {
-  const used = tr(t).used >> k & 1, on = tr(t).clip === k;
+  const used = (tr(t).used | madeOf(t)) >> k & 1, on = tr(t).clip === k;
   select(t, k);
   openMenu(mouse.x, mouse.y, "CLIP " + (k + 1) + " OF " + trackName(t), [
     { label: "RENAME", tip: "Give this clip a name of up to eleven letters", pick: nameClip },
     { label: on ? "STOP" : "PLAY", tip: on ? "Stop " + trackName(t) : used ? "Play this clip" : "Play this empty slot: the track falls silent", pick: () => send("w_launch", t, on ? -1 : k) },
-    { label: "COPY", tip: "Remember this clip, to paste it into another slot", pick: () => { clipboard = { t, c: k }; say("COPIED " + clipName(t, k) + " OF " + trackName(t) + ". CHOOSE A SLOT, THEN PASTE."); } },
-    { label: "PASTE HERE", tip: clipboard ? "Put the copied clip in this slot, replacing what is there" : "Nothing is copied yet", pick: () => {
-      if (!clipboard) return say("NOTHING IS COPIED YET. COPY A CLIP FIRST.");
-      send("w_clipcopy", clipboard.t, clipboard.c, t, k); say("PASTED INTO CLIP " + (k + 1) + " OF " + trackName(t)); } }]);
+    { label: "COPY", tip: "Remember this clip, to paste it into another slot", pick: () => copyClip(t, k) },
+    { label: "PASTE HERE", tip: clipboard && clipboard.kind === "clip" ? "Put the copied clip in this slot, replacing what is there" : "No clip is copied yet", pick: () => {
+      if (!clipboard || clipboard.kind !== "clip") return say("NO CLIP IS COPIED YET. COPY A CLIP FIRST.");
+      send("w_clipcopy", clipboard.t, clipboard.c, t, k); say("PASTED INTO CLIP " + (k + 1) + " OF " + trackName(t)); } },
+    ...(used ? [{ label: "DELETE", tip: "Take this clip out: its slot is empty again. Undo brings it back. The Delete key does the same for the chosen clip", pick: () => deleteClip(t, k) }]
+      : [{ label: "NEW CLIP", tip: "A new clip here, a bar long and empty. A double click on the slot does the same", pick: () => { newClip(t, k); ui.tab = 1; } }])]);
 }
 // A track's kind. Changing it keeps the track's clips, effects and mix and replaces its sequencer and its sound. It is
 // a step of undo (docs/M0-AUDIT.md 89), so nothing is asked.
@@ -2649,7 +2805,7 @@ function loadStarter(t, i, label) {                     // a starter sound onto 
   }
   if (T.type === 4) return say(nm + " HAS NO INSTRUMENT YET. ADD A DEVICE TO IT FIRST.");
   if (T.type === 0 && !smpLike(T)) return say(nm + " IS A SYNTH. A SAMPLE GOES ON A SAMPLER, AN ELASTICAT OR A KIT'S PAD.");
-  send("w_builtin", t, T.type === 2 ? pad : 0, i); say("LOADED " + label + (T.type === 2 ? " ON " + slotWords(t, pad) + " OF " : " ON ") + nm);
+  send("w_builtin", t, T.type === 2 ? pad : poolSlot(t), i); say("LOADED " + label + (T.type === 2 ? " ON " + slotWords(t, pad) + " OF " : " ON ") + nm);
 }
 // A name that nothing in the list has yet: the one asked for, or it with the next number after it
 function freeName(base, taken) {
@@ -2774,7 +2930,7 @@ function loadHostFile(t, path, label) {                     // a file of the hos
     send("w_padfile", t, at, path); send("w_audioclip", t, c, 0, at, 0); select(t, c); pendingFit = { t, c, until: now + 2000 };
     return say("LOADED " + label + " INTO CLIP " + (c + 1) + " OF " + nm);
   }
-  const slot = T.type === 2 ? (t === sel.t ? curSlot(t) : 0) : 0;
+  const slot = T.type === 2 ? (t === sel.t ? curSlot(t) : 0) : poolSlot(t);
   send("w_padfile", t, slot, path);
   say("LOADED " + label + (T.type === 2 ? " ON " + slotWords(t, slot) + " OF " : " ON ") + nm);
 }
@@ -3562,7 +3718,7 @@ function waveWin(a, b) {                                // .. set, and the engin
   a = Math.max(0, Math.min(1 - wd, a));
   if (Math.abs(a - wz.a) < 1e-6 && Math.abs(a + wd - wz.b) < 1e-6) return;
   wz.a = a; wz.b = a + wd;
-  node && node.port.postMessage({ sel: { ...sel, wa: wz.a, wb: wz.b > wz.a && (wz.a > 0 || wz.b < 1) ? wz.b : 0 } });
+  node && node.port.postMessage({ sel: { ...sel, wa: wz.a, wb: wz.b > wz.a && (wz.a > 0 || wz.b < 1) ? wz.b : 0, wp: wz.wp | 0 } });
 }
 // The sampler's second face and its effect (docs/M0-AUDIT.md 79). CONTROLS, where SAMPLE shows the sound: the filter's
 // shape, the LFO, and the pitch envelope, each a picture with its values as numbers under it. The effect has a box of
@@ -3626,6 +3782,7 @@ let soundAskN = 0, bseek = "", bfolderOver = null;
 function curSound(t = sel.t) {                          // { t, slot, path, name } of the chosen sampler's sound, or null
   const T = model && model.tracks[t];
   if (!T || !T.devices || (!smpLike(T) && T.type !== 2)) return null;
+  if (T.type === 0) { const slot = poolSlot(t), path = poolOf(T)[slot]; return path ? { t, slot, path, name: soundName(CAT, path) } : null; }      // an ELASTICAT: the one of its sixteen its SAMPLE value names
   const slot = T.type === 2 ? curSlot(t) : 0, d = T.type === 2 ? T.devices.find((q) => (q.role === "pad" || q.role === "layer") && q.at === slot) : find(T.devices, "src");
   return d && d.path && d.type !== 22 ? { t, slot, path: d.path, name: soundName(CAT, d.path) } : null;
 }
@@ -4157,51 +4314,110 @@ function drawTone(x, y) {
 // it plays between two posts that are dragged, a tick at each slice, a bar where it reads, its grains while a grain warp
 // runs; under it what a note does (the machine). In the middle the groups of its values, and at the right the one
 // chosen. The ids are elasti.h's (EL_*).
-const EL_TABS = [["WARP", "How the sound is read: thirteen ways, each with its own values"], ["PLAY", "Slices, loop keys and how a note moves the playhead"], ["FILTER", "The filter machine and its envelope"],
+const EL_TABS = [["WARP", "How the sound is read: fourteen ways, each with its own values"], ["PLAY", "Slices, loop keys and how a note moves the playhead"], ["FILTER", "The filter machine and its envelope"],
   ["AMP", "The level envelope, level and pan"], ["LFO", "Two LFOs, the mod envelope and four macros"], ["MOD", "Eight ways for a source to move pitch, cutoff, resonance, level or pan"]];
-const EL_WARP = [[10], [10, 11], [22, 23, 24, 25, 26, 27], [16, 17, 18, 19, 20, 21], [37, 38, 17], [39, 40, 19], [34, 35, 36], [41, 42, 43, 44, 45], [46, 47], [48, 47], [16, 17, 19], [16, 17, 19], [22, 23, 24, 25, 26, 27]];
+const EL_WARP = [[10], [10, 11], [22, 23, 24, 25, 26, 27], [16, 17, 18, 19, 20, 21], [37, 38, 17], [39, 40, 19], [34, 35, 36], [41, 42, 43, 44, 45], [46, 47], [48, 47], [16, 17, 19], [16, 17, 19], [22, 23, 24, 25, 26, 27], [37, 38]];
 const EL_WARP_SAY = ["TAPE: speed and pitch move together", "TEMPO VARISPEED: the stretch is fitted to STEPS steps of the tempo", "DOMINO: slices knocked on one after another", "GRANULAR: a cloud of grains",
   "RANDOM OLA: grains that wander", "PITCH CORRECT: the speed changes, the pitch stays", "HARMONIZER: up to three intervals beside the sound", "WAVETABLE: a cycle cut from the sound, as an oscillator",
-  "SPECTRAL FREEZE: the spectrum held", "FORMANT: the vowel moved, the pitch kept", "GSTRETCH: a granular stretch", "GSTRETCH 2: a smoother one", "CHOPPED: gated slices in step"];
-const EL_WARPS = ["TAPE", "VARI", "DOMINO", "GRAIN", "OLA", "PITCH", "HARM", "WTBL", "FREEZE", "FORMNT", "GSTR", "GSTR2", "CHOP"], EL_FILT = ["CLASSC", "MORPH", "LADDER", "COMB", "FORMNT", "SVF"];
+  "SPECTRAL FREEZE: the spectrum held", "FORMANT: the vowel moved, the pitch kept", "GSTRETCH: a granular stretch", "GSTRETCH 2: a smoother one", "CHOPPED: gated slices in step",
+  "CLEAN STRETCH: the speed follows the tempo and PITCH moves the pitch alone, with drum hits kept sharp"];
+const EL_WARPS = ["TAPE", "VARI", "DOMINO", "GRAIN", "OLA", "PITCH", "HARM", "WTBL", "FREEZE", "FORMNT", "GSTR", "GSTR2", "CHOP", "STRTCH"], EL_FILT = ["CLASSC", "MORPH", "LADDER", "COMB", "FORMNT", "SVF"];
 let elTab = 0;
 function drawElasti(x, y) {
   const P = (i) => par.get(i), c = PAL[sel.t], A = level(), V = S.eview || new Float32Array(62), wv = S.wave;
   if (!P(114)) return;
   const K = (id, kx, ky, l, cw = 38) => knobCell(2, P(id), kx, ky, l || P(id).label, cw), N = (id, nx, ny, w = 44, l) => numCell(2, P(id), nx, ny, w, l || P(id).label, c);
-  const mach = val(P(0)), warp = val(P(8)), slices = mach >= 2, snd = curSound(), W = 228, wh = 44, py = y + 12;
+  const mach = val(P(0)), warp = val(P(8)), slices = mach >= 2, W = 228, wh = 34, py = y + 12;
+  // the sound shown: the one SAMPLE names, which with a step chosen is the one that step locks (docs/M0-AUDIT.md 111)
+  const shown = P(115) ? Math.round(P(115).v * 15) : 0, spath = poolOf(model.tracks[sel.t])[shown], snd = spath ? { t: sel.t, slot: shown, path: spath, name: soundName(CAT, spath) } : null;
+  const wp = shown !== poolSlot(sel.t) ? shown + 1 : 0;
+  if ((wz.wp | 0) !== wp) { wz.wp = wp; node && node.port.postMessage({ sel: { ...sel, wa: wz.a, wb: wz.b > wz.a && (wz.a > 0 || wz.b < 1) ? wz.b : 0, wp } }); }
   // ---- the sound
   section(x, y, W, "", ACC.dev, 60);
+  const zkey = "el" + sel.t + ":" + (snd ? snd.path : "");
+  if (wz.key !== zkey) { wz.key = zkey; waveWin(0, 1); }  // another sound: the whole of it
   if (snd) {
-    const nm = fitw(snd.name, W - 16), cw2 = tw(nm) + 14;
-    const ov = hit(x, y - 1, cw2, 11, { tip: "The sound, " + snd.name + ". Right-click to find it in the browser, trim it or normalize it. LOAD at the device's head, a file dropped on the page or a click in the browser gives it another",
-      menu: () => soundMenu(snd) });
+    const nm = fitw(snd.name, W - 62), cw2 = tw(nm) + 14;
+    const ov = hit(x, y - 1, cw2, 11, { tip: "The sound, " + snd.name + ". Click to show it in the browser; right-click to trim it or normalize it. LOAD at the device's head, a file dropped on the page or a click in the browser gives it another",
+      click: () => soundFind(snd), menu: () => soundMenu(snd) });
     fillr(x, y - 1, cw2, 11, ov ? GREY : OFF); icon(x + 2, y + 1, "bars", ov ? INK : c); text(x + 12, y + 1, nm, ov ? INK : DIM);
+    button(x + W - 44, y - 1, 44, 11, "BROWSE", false, { tip: "Show " + snd.name + " in the browser, where its file lies", click: () => soundFind(snd) }, c);
   } else text(x, y, "NO SOUND", DIM);
-  const rs = P(6).v, re = Math.max(rs, P(7).v), lo = rs + (re - rs) * Math.min(P(2).v, P(3).v), hi = rs + (re - rs) * Math.max(P(2).v, P(3).v), X = (u) => Math.round(u * (W - 1));
+  // The picture (docs/M0-AUDIT.md 110), as Elasticat's own screen draws it: the stretch's two ends are flags that stay
+  // put, and the bright part is what the engine is playing now: the whole stretch, or while a loop key is held the
+  // division it holds; a sounding slice is a block of light with the sound cut out of it. Drawn close, as a sampler's is
+  const rs = P(6).v, re = Math.max(rs, P(7).v), lo = rs + (re - rs) * Math.min(P(2).v, P(3).v), hi = rs + (re - rs) * Math.max(P(2).v, P(3).v);
+  const zw = wz.b - wz.a, X = (u) => Math.round((u - wz.a) / zw * (W - 1)), near = (u) => u >= wz.a - 1e-6 && u <= wz.b + 1e-6, nsl = val(P(28));
+  const sounding = V[0] > 0, live = sounding && !slices && V[3] > V[2] + 1e-5 && (Math.abs(V[2] - lo) > 0.004 || Math.abs(V[3] - hi) > 0.004), pa = live ? V[2] : lo, pb = live ? V[3] : hi;      // what plays now
+  const sliceOn = (u) => { if (!sounding || !slices || u < lo || u > hi) return false; const k = Math.min(nsl - 1, Math.floor((u - lo) / Math.max(1e-6, hi - lo) * nsl)); for (let i = 0; i < 8; i++) { const q = V[5 + i]; if (q >= 0 && Math.min(nsl - 1, Math.floor((q - lo) / Math.max(1e-6, hi - lo) * nsl)) === k) return true; } return false; };
   for (let i = 0; i < W; i++) {
-    const u = i / (W - 1), bh = Math.max(1, Math.round(wv[4 + Math.min(127, Math.floor(i * 128 / W))] / 255 * (wh - 2)));
-    rect(x + i, py + ((wh - bh) >> 1), 1, bh, u >= lo && u <= hi ? FG : u >= rs && u <= re ? fade(FG, 0.45) : GREY);
+    const u = wz.a + i / (W - 1) * zw, bh = snd ? Math.max(1, Math.round(wv[4 + Math.min(127, Math.floor(i * 128 / W))] / 255 * (wh - 2))) : 1;      // (a place that holds nothing: a line)
+    if (sliceOn(u)) { rect(x + i, py, 1, wh, INK); rect(x + i, py + ((wh - bh) >> 1), 1, bh, PAPER); continue; }
+    const inl = u >= lo && u <= hi, inp = live && u >= pa && u <= pb;
+    if (inl) rect(x + i, py, 1, wh, fade(inp ? INK : c, inp ? 0.3 : 0.22));      // the loop: that part of the picture lit, and what is held of it lit more (docs/M0-AUDIT.md 111)
+    rect(x + i, py + ((wh - bh) >> 1), 1, bh, inp ? INK : inl ? (live ? fade(FG, 0.6) : FG) : u >= rs && u <= re ? fade(FG, 0.35) : GREY);
   }
-  if (slices) { const n = val(P(28)); for (let i = 1; i < n; i++) rect(x + X(lo + (hi - lo) * i / n), py + wh - 5, 1, 5, c); }
-  rect(x + X(lo), py, 1, wh, c); rect(x + X(lo), py, 5, 4, c); rect(x + X(hi), py, 1, wh, c); rect(x + X(hi) - 4, py, 5, 4, c);
-  if (V[0] > 0) {
-    if (slices) { for (let i = 0; i < 8; i++) if (V[5 + i] >= 0) rect(x + X(V[5 + i]), py, 1, wh, INK); }
-    else rect(x + X(V[1]), py, 1, wh, INK);
+  { // the range: a box round it, all four sides, with a flag in each top corner to drag
+    const a2 = Math.max(0, X(rs)), b2 = Math.min(W - 1, X(re));
+    if (b2 >= a2 && rs <= wz.b && re >= wz.a) { rect(x + a2, py - 1, b2 - a2 + 1, 1, c); rect(x + a2, py + wh, b2 - a2 + 1, 1, c); }
+    if (near(rs)) { rect(x + X(rs), py - 1, 1, wh + 2, c); rect(x + X(rs), py - 1, 5, 4, c); }
+    if (near(re)) { rect(x + X(re), py - 1, 1, wh + 2, c); rect(x + X(re) - 4, py - 1, 5, 4, c); }
+  }
+  if (zw < 0.999) { rect(x, py + wh + 3, W, 1, GREY); rect(x + Math.round(wz.a * (W - 1)), py + wh + 2, Math.max(2, Math.round(zw * (W - 1))), 3, c); }      // drawn in close: where the part shown lies in the whole
+  if (slices) for (let i = 1; i < nsl; i++) { const u = lo + (hi - lo) * i / nsl; if (near(u)) rect(x + X(u), py + wh - 5, 1, 5, c); }
+  if (sounding) {
+    if (slices) { for (let i = 0; i < 8; i++) if (V[5 + i] >= 0 && near(V[5 + i])) rect(x + X(V[5 + i]), py, 1, wh, c); }
+    else if (near(V[1])) rect(x + X(V[1]), py - 1, 1, wh + 2, live ? c : INK);
     for (let i = 0; i < Math.min(16, V[13]); i++) {      // its grains: each where it reads, as wide as it reads, as tall as it is loud
       const gp = V[14 + 3 * i], gl = V[15 + 3 * i], gv = V[16 + 3 * i], gh = Math.max(2, Math.round(gv * 14));
-      fillr(x + X(gp), py + wh - 2 - gh - (i % 3) * 9, Math.max(2, Math.round(gl * (W - 1))), gh, fade(c, 0.4 + 0.6 * gv));
+      if (near(gp)) fillr(x + X(gp), py + wh - 2 - gh - (i % 3) * 9, Math.max(2, Math.round(gl / zw * (W - 1))), gh, fade(c, 0.4 + 0.6 * gv));
     }
   }
-  hit(x + 8, py + 6, W - 16, wh - 6, { tip: "The sound ELASTICAT reads" + (snd ? ", " + snd.name : ": none yet. LOAD one at the device's head, or drop a file on the page") + ". The bright part is the stretch it plays; drag the flag at either end of it" });
-  grab(x + X(lo), py, 2, P(2), null, (W - 1) * Math.max(0.05, re - rs), 1, "Where the stretch starts, " + P(2).text + ". Drag across");
-  grab(x + X(hi) - 4, py, 2, P(3), null, (W - 1) * Math.max(0.05, re - rs), 1, "Where the stretch ends, " + P(3).text + ". Drag across");
+  const ax = x + OX, zoomTo = (wd, u, at) => { wd = Math.max(0.002, Math.min(1, wd)); const a0 = at - u * wd; waveWin(a0, a0 + wd); };
+  hit(x, py - 2, W, wh + 4, { tip: "The sound ELASTICAT reads" + (snd ? ", " + snd.name : ": none yet. LOAD one at the device's head, or drop a file on the page") + (zw < 0.999 ? ", drawn in close: " + Math.round(zw * 100) + " percent of it shows" : "")
+      + ". Drag up to look closer and down to draw back, or turn the wheel; drag sideways to move along it. Double-click for the whole of it again. The box is the range and the lit part is the loop inside it: drag either edge of the lit part, or a flag in a corner of the box",
+    cursor: "move", start: (p0) => ({ a: wz.a, wd: wz.b - wz.a, u: Math.max(0, Math.min(1, (p0.x - ax) / W)) }),
+    drag: (d, s0) => { const wd = Math.max(0.002, Math.min(1, s0.wd * Math.exp(d.dy * 0.02))), a0 = s0.a + s0.u * s0.wd - s0.u * wd - d.dx / W * wd; waveWin(a0, a0 + wd); },
+    wheel: (dx, dy) => { const u = Math.max(0, Math.min(1, (mouse.x - ax) / W)); if (Math.abs(dx) > Math.abs(dy)) waveWin(wz.a + dx / 600 * zw, wz.b + dx / 600 * zw); else zoomTo(zw * Math.exp(dy * 0.004), u, wz.a + u * zw); },
+    dbl: () => waveWin(0, 1), ...(snd ? { menu: () => soundMenu(snd) } : {}) });
+  // its sixteen sounds (docs/M0-AUDIT.md 110): a cell a place, filled where it holds one, the one it reads lit. A
+  // click chooses, which with a step chosen locks that step to it; a load fills the one chosen
+  if (P(115)) {
+    const pool = poolOf(model.tracks[sel.t]), cur = Math.round(P(115).v * 15), own = poolSlot(sel.t), cy = y + 53;
+    for (let i = 0; i < 16; i++) {
+      const cx = x + i * 14 + 2, has = !!pool[i], on = i === cur, nm = has ? soundName(CAT, pool[i]) : "";
+      const ov = hit(cx, cy, 13, 9, { tip: "Sound " + (i + 1) + " of sixteen: " + (has ? nm : "nothing yet") + (on ? ". The one it reads now" : "") + ". Click to read this one"
+          + (lockStep >= 0 ? ": " + lockWords() + " is locked to it" : "; a sound loaded then goes here. With a step chosen below, the click locks that step to it instead") + ". Right-click for more",
+        click: () => { setPar(2, P(115), i / 15); if (!altHeld) say(lockStep >= 0 ? lockWords() + " LOCKED TO SOUND " + (i + 1) + (has ? ", " + nm : ", WHICH HOLDS NOTHING YET") + "." : "SOUND " + (i + 1) + (has ? ": " + nm + "." : " HOLDS NOTHING YET. LOAD ONE, OR CLICK ONE IN THE BROWSER.")); },
+        menu: () => openMenu(mouse.x, mouse.y, "SOUND " + (i + 1) + (has ? "  " + nm : ""), [
+          ...(has ? [{ label: "FIND IN BROWSER", tip: "Open the browser at the folder this sound's file lies in, with it chosen", pick: () => soundFind({ t: sel.t, slot: i, path: pool[i], name: nm }) }] : []),
+          ...(has && i > 0 ? [{ label: "EMPTY THIS PLACE", tip: "The place holds nothing again. A step locked to it then plays the sound that was playing", pick: () => { send("w_builtin", sel.t, i, 16); say("SOUND " + (i + 1) + " HOLDS NOTHING NOW."); } }] : []),
+          { label: "LOAD A FILE HERE", tip: "Choose a sound file from this computer for this place. It becomes the one ELASTICAT reads", pick: () => { send("w_setinst", sel.t, instOf(sel.t, 2), 115, i + 1); pickNew = false; picker.click(); } }]) });
+      fillr(cx, cy, 13, 9, on ? INK : ov ? GREY : has ? fade(c, 0.45) : OFF);
+      if (i === own && !on) { rect(cx, cy, 13, 1, c); rect(cx, cy + 8, 13, 1, c); }      // the track's own, while a step's lock shows another
+      text(cx + (i < 9 ? 4 : 1), cy + 2, String(i + 1), on ? PAPER : has ? INK : DIM);
+    }
+  }
+  // each end is dragged where it stands in the picture: the loop's two by their edge of the lit part, anywhere down
+  // it; the range's two by the flag in their corner of the box
+  const span = (W - 1) / zw * Math.max(0.05, re - rs), fwd = P(2).v <= P(3).v, pLo = fwd ? P(2) : P(3), pHi = fwd ? P(3) : P(2);
+  const edge = (u, q, sp, ex, ey, ew, eh, tip, flag) => {
+    if (!near(u)) return;
+    const ov = hit(ex, ey, ew, eh, { tip: tip + ", " + q.text + ". Drag across" + (lockStep >= 0 ? " to lock it on " + lockWords().toLowerCase() : "") + "; double-click for its first value", cursor: "ew-resize",
+      start: () => q.v, drag: (d, v0) => setPar(2, q, v0 + d.dx / sp), dbl: () => resetPar(2, q) });
+    if (ov || (drag && inHand.has("2:" + q.id))) { if (flag) fillr(x + X(u) - (flag > 0 ? 0 : 4), py - 1, 5, 4, INK); else rect(x + X(u), py, 1, wh, INK); }
+  };
+  edge(lo, pLo, span, x + X(lo) - 3, py + 4, 7, wh - 4, "Where the loop starts: the lit part's left edge", 0);
+  edge(hi, pHi, span, x + X(hi) - 3, py + 4, 7, wh - 4, "Where the loop ends: the lit part's right edge", 0);
+  edge(rs, P(6), (W - 1) / zw, x + X(rs) - 3, py - 3, 9, 9, "Where the range starts: the box's left side", 1);
+  edge(re, P(7), (W - 1) / zw, x + X(re) - 5, py - 3, 9, 9, "Where the range ends: the box's right side", -1);
   // ---- what a note does
   section(x, y + 68, W, "MACHINE", ACC.clip, 64);
   choice(x, y + 80, W, 2, P(0), ["LOOP", "TRIG", "SLICE", "S.POLY"]);
   K(1, x, y + 96, "PITCH", 38); N(2, x + 42, y + 96, 40, "START"); N(3, x + 86, y + 96, 40, "END"); N(5, x + 130, y + 96, 44, "XFADE");
   button(x + 180, y + 98, 48, 13, "REVERSE", val(P(4)) === 1, { tip: val(P(4)) ? "It reads backwards. Click for forwards" : "Reverse: read the stretch backwards", click: () => setPar(2, P(4), val(P(4)) ? 0 : 1) }, c);
   N(6, x + 42, y + 114, 40, "RANGE"); N(7, x + 86, y + 114, 40, "TO");
+  numCell(2, P(11), x + 130, y + 114, 44, "STEPS", c, "", "How many steps of the tempo the range lasts: at 16 the range plays once a bar, whatever part of the sound it is. The warps that keep time fit it; RATE on the WARP tab then speeds or slows it");
   x += W + 8;
   EL_TABS.forEach(([nm, tip], i) => button(x, y + i * 18 + 2, 44, 14, nm, elTab === i, { tip: tip + (elTab === i ? ". Shown now" : ". Click to show it"), click: () => { elTab = i; } }, c));
   x += 54;
@@ -4215,11 +4431,13 @@ function drawElasti(x, y) {
     (ahr ? [[ids[0], "ATK"], [ids[4], "HOLD"], [ids[3], "REL"]] : [[ids[0], "A"], [ids[1], "D"], [ids[2], "S"], [ids[3], "R"]]).forEach(([id, l], i, arr) => K(id, x0 + i * Math.floor(132 / arr.length), y + 76, l, Math.floor(132 / arr.length)));
     if (extra) extra(x0);
   };
-  if (elTab === 0) {                                    // WARP: the thirteen, and the chosen one's own values
+  if (elTab === 0) {                                    // WARP: the fourteen, and the chosen one's own values
     section(x, y, 184, "WARP: " + EL_WARP_SAY[warp].split(":")[0], ACC.dev);
-    EL_WARPS.forEach((wd, i) => button(x + (i % 4) * 46, y + 14 + (i >> 2) * 16, 45, 13, wd, i === warp, { tip: EL_WARP_SAY[i] + (i === warp ? ". In use" : ". Click for it"), click: () => setPar(2, P(8), i / 12) }, c));
-    K(9, x, y + 84, "MACRO", 46); N(12, x + 50, y + 88, 60, "MODE FADE");
-    text(x + 116, y + 88, "NOW", DIM); rect(x + 116, y + 100, 64, 8, WELL); fillr(x + 116, y + 100, Math.round(A * 64), 8, c);
+    EL_WARPS.slice(0, P(8).max + 1).forEach((wd, i) => button(x + (i % 4) * 46, y + 14 + (i >> 2) * 16, 45, 13, wd, i === warp, { tip: EL_WARP_SAY[i] + (i === warp ? ". In use" : ". Click for it"), click: () => setPar(2, P(8), i / (P(8).max || 1)) }, c));
+    K(9, x, y + 84, "MACRO", 46); N(12, x + 50, y + 88, 56, "MODE FADE");
+    const rateToo = !EL_WARP[warp].includes(10) && warp !== 0;      // RATE speeds every warp that keeps time, so it is always in sight (docs/M0-AUDIT.md 111)
+    if (rateToo) N(10, x + 110, y + 88, 36, "RATE");
+    { const nx = rateToo ? x + 150 : x + 116, nw = rateToo ? 34 : 64; text(nx, y + 88, "NOW", DIM); rect(nx, y + 100, nw, 8, WELL); fillr(nx, y + 100, Math.round(A * nw), 8, c); }
     x += 192;
     section(x, y, 148, P(8).text + "'S OWN", ACC.fx);
     const own = EL_WARP[warp];
@@ -4241,7 +4459,6 @@ function drawElasti(x, y) {
     hit(x, y + 14, 148, 16, { tip: "Loop keys, for the LOOP machine: while it plays, a note above middle C holds one division of the stretch (C sharp the first) for as long as it lasts. RETURN is where the playhead goes when it is let go" });
     K(13, x, y + 36, "DIVISION", 50); N(14, x + 54, y + 40, 46, "RETURN");
     button(x + 104, y + 42, 44, 13, "PORTA", val(P(15)) === 1, { tip: "Portamento: a pitch change slides", click: () => setPar(2, P(15), val(P(15)) ? 0 : 1) }, c);
-    K(11, x, y + 78, "STEPS", 50); 
     x += 156;
   } else if (elTab === 2) {                             // FILTER
     const fm = val(P(49)), ft = val(P(50));
@@ -5015,7 +5232,8 @@ function padsResync() {
   model.tracks.forEach((T, t) => {
     if ((T.type !== 2 && !smpLike(T)) || !T.devices) return;
     const src = smpLike(T) ? find(T.devices, "src") : null;
-    const mine = smpLike(T) ? new Set(src && /^page:/.test(src.path || "") ? [0] : [])
+    const mine = T.type === 0 ? new Set(poolOf(T).map((r, k) => /^page:/.test(r) ? k : -1).filter((k) => k >= 0))      // an ELASTICAT's sixteen
+      : smpLike(T) ? new Set(src && /^page:/.test(src.path || "") ? [0] : [])
       : new Set(T.devices.filter((d) => (d.role === "pad" || d.role === "layer") && d.at != null && /^page:/.test(d.path || "")).map((d) => d.at));
     for (const q of [...userSamples.values()]) if (q.t === t && !mine.has(q.slot)) userSamples.delete(t + ":" + q.slot);
     mine.forEach((slot) => node.port.postMessage({ sound: { t, slot } }));
@@ -5206,10 +5424,16 @@ function drawBarIn() {
     x += 5;
   };
   if (showMaster) {                                   // the project's returns and master
-    ret.forEach((kind, b) => {                        // return A and return B: each holds one of the delay, the reverb and the chorus
-      x += 4 + device(x, y, [198, 198, 124][kind], h, "ret" + b, "RETURN " + "AB"[b] + "  " + FXNAME[kind], [drawDelay, drawReverb, drawChorus][kind], { acc: [ACC.dev, ACC.mix][b],
-        swap: () => FXNAME.slice(0, 3).map((nm, k2) => ({ label: nm, on: kind === k2, tip: ret[1 - b] === k2 ? nm + " is what the other return holds" : "Return " + "AB"[b] + " holds the " + nm.toLowerCase() + ", put in fresh",
-          pick: () => { send("w_return", b, k2); if (ret[1 - b] !== k2 && kind !== k2) say("RETURN " + "AB"[b] + " NOW HOLDS THE " + nm + "."); } })) });
+    ret.forEach((kind0, b) => {                       // return A and return B: each holds the delay, the reverb or the chorus, or any effect a chain can hold (docs/M0-AUDIT.md 110)
+      const rd = retDev[b], kind = rd ? -1 : kind0, rk = rd ? CAT.byType.get(rd.type).kind : -1, AB = "AB"[b];
+      const swap = () => [...FXNAME.slice(0, 3).map((nm, k2) => ({ label: nm, on: kind === k2, tip: !retDev[1 - b] && ret[1 - b] === k2 ? nm + " is what the other return holds" : "Return " + AB + " holds the " + nm.toLowerCase() + ", put in fresh",
+          pick: () => { const taken = !retDev[1 - b] && ret[1 - b] === k2; send("w_return", b, k2); say(taken ? "THE OTHER RETURN HOLDS THE " + nm + ". ONE OF EACH." : "RETURN " + AB + " NOW HOLDS THE " + nm + "."); } })),
+        ...effectKinds().map(([nm, k]) => ({ label: nm, on: rk === k, tip: "Return " + AB + " holds " + nm + ", put in fresh: what the tracks send there passes through it, and only what it makes of them is heard",
+          pick: () => { if (rk === k) return; send("w_return", b, 16 + k); say("RETURN " + AB + " NOW HOLDS " + nm + "."); } }))];
+      if (rd) {
+        const ip = panelOf(rd, retPar[b]);
+        x += 4 + device(x, y, ip.w, h, "ret" + b, "RETURN " + AB + "  " + ip.name, (bx, by) => ip.draw(bx, by, 16 + b, retPar[b]), { acc: [ACC.dev, ACC.mix][b], swap });
+      } else x += 4 + device(x, y, [198, 198, 124][kind], h, "ret" + b, "RETURN " + AB + "  " + FXNAME[kind], [drawDelay, drawReverb, drawChorus][kind], { acc: [ACC.dev, ACC.mix][b], swap });
     });
     x += 4 + device(x, y, 186, h, "fx3", "MASTER", drawMaster, { acc: ACC.top });
   } else {
@@ -5242,7 +5466,7 @@ function drawBarIn() {
       fits(Math.max(sp.w, tw(stitle) + (tools ? 146 : 68)) + sideW());
       add("sound", 0, device(x, y, Math.max(sp.w, tw(stitle) + (tools ? 146 : 68)), h, "sound", stitle, (bx, by) => sp.draw(bx, by, 2, par), { tools, power: power(1, 2), glue: 2,
         help: isTone(t) ? "FM TONE, a four-operator FM voice. At the left its algorithm, drawn as the Digitone draws it: the boxes are the operators, one that shapes another stands above it with a line down into it, and the filled ones are heard, at X or at Y. Under the picture: ALGO chooses among the eight, dragged up or down; RATIO C and RATIO A; RATIO B, one value for B1 and B2 together; and MIX, between X and Y. A box is dragged for its ratio too. Beside it the wave: the sound while it plays, and at rest a likeness made from these values and the filter. The words in the middle choose which group of its values the right side shows: each group has its picture, and its handles are dragged. PRESETS on its header shows its sounds in the browser; FIZZ's own sound files are taken in with TAKE IN PRESETS."
-          : smpLike(T) ? "ELASTICAT reads one sound and bends it. The picture is the sound: the bright part is the stretch it plays, and each end of it is dragged. MACHINE is what a note does. LOOP: the sound runs with the transport once a note has opened it, and a note above middle C holds one division of it. TRIG: a note plays the stretch at the note's pitch. SLICE and S.POLY: each note is a slice, middle C the first. WARP is how the sound is read: the right side shows the chosen warp's own values. The words in the middle choose the other groups: how it plays, the filter, the amp, the LFOs and what moves what. Load a sound with LOAD, by dropping a file, or from the browser." : "",
+          : smpLike(T) ? "ELASTICAT reads a sound and bends it. The picture is the sound: the box is its range, the lit part inside is the loop, and what plays now is lit most. Drag either edge of the lit part for the loop's ends, and a flag in a corner of the box for the range's. Drag the picture up or turn the wheel to look closer; double-click for the whole of it. Under it are its sixteen sounds: click one to read it, and a sound loaded then goes there. With a step chosen below, the click locks that step to that sound. BROWSE shows the sound's file in the browser. STEPS is how many steps the range lasts: at 16 the range plays once a bar, with the warps that keep time. RATE, beside MODE FADE, speeds that up or slows it down: at 1.00 it is exact. MACHINE is what a note does. LOOP: the sound runs with the transport once a note has opened it, and a note above middle C holds one division of it (Z and X move the computer's keys an octave). TRIG: a note plays the stretch at the note's pitch. SLICE and S.POLY: each note is a slice, middle C the first. WARP is how the sound is read: the right side shows the chosen warp's own values. The words in the middle choose the other groups: how it plays, the filter, the amp, the LFOs and what moves what. Load a sound with LOAD, by dropping a file, or from the browser." : "",
         swap: () => instSwap(t) }));
       side(true);
     } else {                                          // a sampler, or a kit's chosen pad: a sample or a drum synth
@@ -6044,8 +6268,10 @@ cv.addEventListener("pointerdown", (e) => {
   const r = under(p, (r) => r.click || r.drag || r.dbl);
   if (!r) return;
   if (!menu) nameSpot = r;                              // (a list's own rows are not what is named: the thing the list was opened on is)
+  if (!menu && S && view === "main" && p.x >= BWID && p.y >= SY) focusKind = p.y >= TABY ? (ui.tab === 0 ? "device" : "clip") : arrange ? "track" : p.y < SY + HEAD ? "track" : p.y < MIXY ? "clip" : "track";      // what Cmd+C means now
+  gridFocus = !menu && !!S && view === "main" && p.x >= BWID && p.y >= SY + HEAD && p.y < MIXY && !arrange;
   try { cv.setPointerCapture(e.pointerId); } catch {}
-  mods = { shift: e.shiftKey, cmd: e.metaKey || (e.ctrlKey && !MAC) }; cmdHeld = e.metaKey || e.ctrlKey;
+  mods = { shift: e.shiftKey, cmd: e.metaKey || (e.ctrlKey && !MAC) }; cmdHeld = e.metaKey || e.ctrlKey; altHeld = e.altKey;
   drag = { r, p, v0: r.start ? r.start(p) : 0, moved: false, id: r.id, cx: e.clientX, cy: e.clientY, t0: performance.now(), held: false };
 });
 let mods = { shift: false, cmd: false };                // what was held on the keyboard as the press began
@@ -6071,6 +6297,13 @@ function release(cancelled) {                           // a click, a second cli
     else { lastClick = { key, t }; if (r.click) r.click(d.p); }
   }
   if (r.end) r.end();
+  if (recTurn) {                                        // values turned while Record was on: their locks are on the steps that played, and each device's own value comes back
+    const pc = S ? tr(sel.t).clip : -1;
+    recTurn = false; send("w_lockrecend");
+    if (pc >= 0 && pc !== sel.c) select(sel.t, pc);      // the clip that was recorded into is the one shown, so its locks are seen
+    say("RECORDED AS LOCKS IN CLIP " + (pc + 1) + " OF " + trackName(sel.t) + ", ON THE STEPS THAT PLAYED: THE DIAMONDS UNDER THE STEPS. UNDO TAKES THEM OFF.");
+  }
+  recWhy = "";
   keep();
 }
 const MAC = /Mac|iPhone|iPad/.test(navigator.platform || "");
@@ -6087,7 +6320,7 @@ cv.addEventListener("pointercancel", () => release(true));
 cv.addEventListener("pointerleave", () => { if (!drag) mouse = { x: -1, y: -1 }; });
 cv.addEventListener("wheel", (e) => {
   if (drag) { e.preventDefault(); return; }             // a mouse's wheel is also its middle button: rolled a little while it is held, it must not fight the drag
-  const r = under(at(e), (r) => r.wheel);
+  const pw = at(e), r = hits.filter((q) => q.wheel && pw.x >= q.x && pw.x < q.x + q.w && pw.y >= q.y && pw.y < q.y + q.h).sort((a, b) => a.w * a.h - b.w * b.h)[0];     // the smallest thing there that takes the wheel: a picture inside a strip that scrolls
   if (!r) return;
   const unit = (e.deltaMode === 1 ? 32 : e.deltaMode === 2 ? 300 : 1) / 2;      // some mice count in lines, not points
   r.wheel(e.deltaX * unit, e.deltaY * unit, e);
@@ -6145,7 +6378,7 @@ async function loadFile(file, asNew = false) {           // asNew: on a kit, as 
       return;
     }
     const name = file.name.replace(/\.[^.]+$/, "").toUpperCase().replace(/[^ -~]/g, "").slice(0, 23);
-    const slot = T.type !== 2 ? 0 : asNew ? layNew(sel.t, curPad()) : curSlot(sel.t);       // a kit: the chosen pad's chosen layer, or one more layer on that pad
+    const slot = T.type !== 2 ? poolSlot(sel.t) : asNew ? layNew(sel.t, curPad()) : curSlot(sel.t);       // a kit: the chosen pad's chosen layer, or one more layer on that pad
     if (slot < 0) return;
     userSamples.set(sel.t + ":" + slot, { t: sel.t, slot, name, data: data.slice(), ch });
     keepSamples(); dirty = true;
@@ -6158,6 +6391,7 @@ picker.addEventListener("change", () => { loadFile(picker.files[0], pickNew); pi
 addEventListener("dragover", (e) => e.preventDefault());
 addEventListener("drop", (e) => { e.preventDefault(); loadFile(e.dataTransfer.files[0]); });
 const KEYS = "awsedftgyhujk";
+let kbOct = 0;                                          // how many octaves off C3 the computer's keys play
 addEventListener("keydown", (e) => { altHeld = e.altKey; cmdHeld = e.metaKey || e.ctrlKey; }, true);
 addEventListener("keyup", (e) => { altHeld = e.altKey; cmdHeld = e.metaKey || e.ctrlKey; }, true);
 addEventListener("keydown", (e) => {
@@ -6166,6 +6400,8 @@ addEventListener("keydown", (e) => {
     const k = e.key.toLowerCase();
     if (k === "z") { e.preventDefault(); send("w_undo", e.shiftKey ? 1 : 0); resyncAt = performance.now() + 300; say(e.shiftKey ? "REDO" : "UNDO"); }
     else if (k === "s") { e.preventDefault(); saveProject(); }
+    else if (k === "c" && !edit) { e.preventDefault(); copyChosen(); }
+    else if (k === "v" && !edit) { e.preventDefault(); pasteChosen(); }
     else if (k === "r") {                               // rename, as in Live: the kit or preset of yours chosen in the browser if the pointer is there, else the track
       e.preventDefault();
       const b = mouse.x < BWID && browAt.get(bsel);
@@ -6181,6 +6417,7 @@ addEventListener("keydown", (e) => {
   if (e.key === " ") { e.preventDefault(); send("w_play", S.state[0] > 0 ? 0 : 1); return; }
   if ((e.key === "r" || e.key === "R") && !e.metaKey && !e.ctrlKey && !e.altKey && (tr(sel.t).type === 3 || recOn())) { e.preventDefault(); audioRec(); return; }      // on an audio track R records sound into the chosen clip
   if (e.key === "Escape") { if (menu) menu = null; else if (bakeWin) { bakeWin = null; say("NOT BAKED."); } else if (mapping) mapEnd(); else if (lockStep >= 0) { lockNone(); send("w_lockstep", sel.c, -1); say("NO STEP IS CHOSEN FOR LOCKS."); } return; }
+  if ((e.key === "Delete" || e.key === "Backspace") && !arrange && gridFocus && focusKind === "clip") { e.preventDefault(); deleteClip(sel.t, sel.c); return; }      // the chosen clip, when the slots were what was last pressed
   if ((e.key === "Delete" || e.key === "Backspace") && arrange && selArr) { e.preventDefault(); send("w_arrdel", selArr.t, selArr.bar); selArr = null; return; }
   if ((e.key === "Delete" || e.key === "Backspace") && ui.tab === 1 && selNote && selNote.t === sel.t && selNote.c === sel.c && model) {      // the chosen note
     e.preventDefault();
@@ -6197,12 +6434,48 @@ addEventListener("keydown", (e) => {
     send("w_insert", sel.t, +seldev.slice(3), 0); seldev = "";
     return;
   }
+  // The arrows go by what is in hand (docs/M0-AUDIT.md 111). A step chosen for locks: left and right choose the one
+  // before and after, so one step after another is locked without the mouse leaving the knob (Shift adds it to those
+  // chosen). Else, in the session: the clip slot chosen moves with them, a track left and right, a slot up and down,
+  // and Enter launches it, or stops it if it plays
+  if (e.key.startsWith("Arrow") && lockStep >= 0 && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
+    e.preventDefault();
+    const len = S.steps[0] | S.steps[1] << 8, s2 = lockStep + (e.key === "ArrowRight" ? 1 : -1);
+    if (s2 < 0 || s2 >= len) { say("STEP " + (lockStep + 1) + " IS THE " + (s2 < 0 ? "FIRST" : "LAST") + " OF THE CLIP."); return; }
+    if (e.shiftKey) { if (!lockSet.has(s2)) lockPick(s2, true); else lockStep = s2; } else { lockNone(); lockPick(s2, false); }
+    stepPg = s2 >> 4; pgFollow = false;
+    send("w_lockstep", sel.c, lockStep);
+    const nl = S.steps[4 + s2 * 4 + 3] | 0;
+    say(lockSet.size > 1 ? lockWords() + " CHOSEN: A VALUE TURNED IS LOCKED ON EACH." : "STEP " + (s2 + 1) + " CHOSEN FOR LOCKS" + (nl ? ": IT HAS " + nl + (nl > 1 ? " LOCKS." : " LOCK.") : "."));
+    return;
+  }
+  if (e.key.startsWith("Arrow") && !arrange && !menu && (focusKind === "clip" || focusKind === "track")) {
+    e.preventDefault();
+    const t2 = Math.max(0, Math.min(7, sel.t + (e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0))), c2 = Math.max(0, Math.min(7, sel.c + (e.key === "ArrowDown" ? 1 : e.key === "ArrowUp" ? -1 : 0)));
+    if (t2 === sel.t && c2 === sel.c) return;
+    select(t2, c2); focusKind = "clip"; gridFocus = true;
+    const T2 = tr(t2), has = model && clipOf(model, t2, c2) && (clipOf(model, t2, c2).notes.length > 0 || T2.type === 3 && clipOf(model, t2, c2).au);
+    say(trackName(t2) + ", " + ((cnames[t2] && cnames[t2][c2]) || "SLOT " + (c2 + 1)) + (T2.clip === c2 ? ", PLAYING. ENTER STOPS IT." : has ? ". ENTER LAUNCHES IT." : ", EMPTY. ENTER STOPS THE TRACK."));
+    return;
+  }
+  if (e.key === "Enter" && !arrange && !menu && focusKind === "clip" && lockStep < 0) {
+    e.preventDefault();
+    const on = tr(sel.t).clip === sel.c;
+    send("w_launch", sel.t, on ? -1 : sel.c);
+    say(on ? trackName(sel.t) + " STOPS." : trackName(sel.t) + ": " + ((cnames[sel.t] && cnames[sel.t][sel.c]) || "SLOT " + (sel.c + 1)) + " LAUNCHED.");
+    return;
+  }
   if (e.key === "Tab") { e.preventDefault(); ui.tab = ui.tab ? 0 : 1; keep(); return; }      // the devices, or the clip's notes
   if (e.key === "F2") { e.preventDefault(); if (arrange) rename(sel.t, 0, SY + HEAD + sel.t * ARH + ((ARH - HEAD) >> 1)); else rename(sel.t, Math.min(sel.t * CW, W - 88), SY); return; }
+  if ((e.key === "z" || e.key === "x") && !e.repeat) {   // Z and X: the computer's keys an octave down or up, as in Live (so ELASTICAT's loop keys, above middle C, are in reach)
+    kbOct = Math.max(-2, Math.min(3, kbOct + (e.key === "x" ? 1 : -1)));
+    say("THE KEYS A TO K NOW PLAY FROM " + noteName(48 + 12 * kbOct) + ". Z IS AN OCTAVE DOWN, X AN OCTAVE UP.");
+    return;
+  }
   const i = KEYS.indexOf(e.key.toLowerCase());
   const code = e.code || e.key;
   if (i < 0 || e.repeat || held.has(code)) return;
-  const kit = tr(sel.t).type === 2, pitch = (kit ? 36 + rackBank * 16 : 48) + i;      // a kit: the pads of the bank shown
+  const kit = tr(sel.t).type === 2, pitch = (kit ? 36 + rackBank * 16 : 48 + 12 * kbOct) + i;      // a kit: the pads of the bank shown
   lastPitch = pitch;
   if (kit) send("w_padsel", sel.t, pitch - 36);
   held.set(code, [sel.t, pitch]);

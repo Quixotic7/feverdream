@@ -31,7 +31,7 @@ export class RemotePort {
   }
   raw(bytes) { if (this.ws.readyState === 1 && this.ops) this.ws.send(bytes); else this.waiting.push(bytes); }
   // which track and clip this page looks at, and the stretch of the chosen sample's outline it wants (each end 0..32767; none: the whole)
-  sendFocus() { const b = new Uint8Array(9), v = new DataView(b.buffer), f = this.focus; b[0] = 2; v.setInt16(1, f.t, true); v.setInt16(3, f.c, true);
+  sendFocus() { const b = new Uint8Array(9), v = new DataView(b.buffer), f = this.focus; b[0] = 2; v.setInt16(1, f.t, true); v.setInt16(3, f.c | ((f.wp | 0) << 8), true);
     v.setInt16(5, f.wb > f.wa ? Math.round(f.wa * 32767) : 0, true); v.setInt16(7, f.wb > f.wa ? Math.round(f.wb * 32767) : -1, true); this.raw(b); }
 
   // what the page posts to its engine
@@ -44,7 +44,7 @@ export class RemotePort {
       const blob = m.blob ? new Uint8Array(m.blob.buffer || m.blob, m.blob.byteOffset || 0, m.blob.byteLength) : null;
       const later = () => { const b = new Uint8Array(33 + (blob ? blob.length : 0)); b[0] = 1; pack(new DataView(b.buffer), 1, this.ops[m.name], m.flags ?? 1, ++this.seq, m.k); if (blob) b.set(blob, 33); return b; };
       if (this.ops && this.ws.readyState === 1) this.ws.send(later()); else this.waiting.push(later);
-    } else if (m.sel) { this.focus.t = m.sel.t; this.focus.c = m.sel.c; this.focus.wa = m.sel.wa || 0; this.focus.wb = m.sel.wb || 0; this.sendFocus(); }
+    } else if (m.sel) { this.focus.t = m.sel.t; this.focus.c = m.sel.c; this.focus.wa = m.sel.wa || 0; this.focus.wb = m.sel.wb || 0; this.focus.wp = m.sel.wp || 0; this.sendFocus(); }
     else if (m.want === "snapshot") this.raw(new Uint8Array([3]));
     else if (m.save) this.raw(join([4], ascii(String(m.save))));
     else if (m.listen) { if (this.ws.readyState === 1 && this.ops) this.ws.send(new Uint8Array([6, m.listen.on ? 1 : 0, m.listen.spk ? 1 : 0])); }      // let me hear what the host plays (said again each second while listening)

@@ -79,6 +79,7 @@ typedef struct {
     int fx_at;                          /* the list of effects: the place the chosen one goes to in the chain; -1: a new one, at the end */
     uint8_t fx_kind[48];                /* .. and the kinds it lists, in the registry's order */
     int scene_top, spg;
+    uint8_t rpg[2];                     /* a return that holds an effect of the chains': the page of its values the knobs have (docs/M0-AUDIT.md 111) */
     /* the clipboards */
     cb_step cb[16];
     int cb_n, cb_hold, cb_cut, cb_armed, cb_trk, cb_clip;
@@ -153,6 +154,7 @@ typedef struct { int track, dv; const fd_dev *d; const fd_param *p; int trig; } 
 
 int c_shift(void);
 int c_clip_has(int t, int c);                   /* 1: that slot holds a clip with something in it */
+int c_ret_page(int bus);                        /* the page of its values a return's effect shows */
 int c_target(int enc, fd_target *o);            /* what encoder enc does now; 0: nothing, it is dark */
 int c_held_steps(int out[16]);                  /* the steps held down, as steps of the clip */
 int c_loop_mode(void);

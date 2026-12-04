@@ -6559,3 +6559,136 @@ Page only (`web/js/main.js`).
 device's header, typed on that header; TAGS... on it, FOO put on, the FOO button showing it, TAGS counting 1; a tag
 renamed on its row. Not checked: MY SAMPLES' folder and sample names (no library in the test page), a clip named
 from the arrangement, a save from the top menus, tags on a kit.
+
+## 110. What half an hour of jamming asked for (4 December 2026)
+
+A list from a session in the browser, most of it with ELASTICAT: no zoom on its sound, no copy and paste of tracks
+or devices, no Cmd+C and Cmd+V, returns limited to three effects, its presets saved without the sound, a setting
+for how many steps the sound is stretched over, a pool of about sixteen sounds a step can lock, a way to show a
+sound in the browser, recording locks instead of writing each by hand, taking one lock off a step (Alt), double
+click for a value's default, Cmd while dragging to snap, a warp that stretches well with pitch and speed apart, and
+the playing part of the sound lit as on the FM-1.
+
+**Every knob (page).**
+- **Double click** puts a value back where a new device has it (`resetPar`; `params()` now carries `def`). With a
+  step chosen it locks the step at that value. The mixer's faders, pans and sends do the same (`mixReset`).
+- **Cmd or Ctrl while dragging** snaps (`snapV`): eighths of the range and the value's default; a value in whole
+  semitones snaps to octaves.
+- **Alt and a click, or Alt while dragging,** with a step chosen: that one value's lock comes off the step
+  (`unlockPar`), and nothing is turned.
+
+**Locks recorded (engine and page).** With Record on and the clip playing, a value that can be locked and is turned
+is written as a lock on the step that plays (`PARAM_SET` in `core/cmd.c`): on a step with a note it is that note's
+lock, a lock already there for that value is replaced, and on an empty step it is a lock with no note, which the
+engine already played (`lockw`). The move is heard at once, and the value's own setting is put back when the hand
+lets go (`LOCK_REC_END`, command 97) or Record goes off: `g_rl` holds up to sixteen values and what each stood at.
+The Move sends the same when a knob's touch ends while Record is on (`core/ctl.c`).
+
+**Copy and paste (page).** Cmd/Ctrl+C and Cmd/Ctrl+V act on what was last pressed: a clip, a track (its header or
+mixer strip) or a device. A track pasted over another makes it a copy with devices of its own (`TRACK_COPY`, which
+the engine had; one step of undo). A device is copied as a preset of itself and pasted as one: an effect into the
+chain, an instrument over the track's. A kit's pad too. The same are in the right-click lists and the EDIT menu.
+
+**ELASTICAT.**
+- **The picture** zooms as a sampler's does: drag up and down, the wheel, double click for the whole; a bar under
+  it shows where the part in view lies. The bright part is what the engine is playing (`el_view` 2 and 3): the
+  whole stretch, or while a loop key is held the division it holds, with a bar over and under it, as Elasticat's
+  own screen has it (`ec_screens.c`: the ends stay put, the playing span is lit). A sounding slice is a block of
+  light. Z and X move the computer's keys an octave, so the loop keys above middle C can be reached.
+- **STEPS** (`EL_STEPS`, which was only on the PLAY group) stands with START, END and RANGE under the picture.
+- **BROWSE**, and a click on the sound's name, show the sound's file in the browser (`soundFind`).
+- **Its preset carries its sound**: the preset names the file (`presetOf`), and loading it sets the track's first
+  place and has the host read it (`PRESET_LOAD`).
+- **Sixteen sounds.** One more value, SAMPLE (`EL_SAMPLE`, id 115, 1 to 16, lockable; 116 values on 18 pages, the
+  new page POOL). The track's first sixteen places hold the sounds; `core/elasti.c` keeps a copy of each in the
+  engine's form (asked for and made as before, a place at a time; a block of sound looks at the place wanted and
+  one more in turn) and gives the engine the one SAMPLE names, at a note before the note starts. A place past the
+  first that holds the starter sound (`builtin:16`) holds nothing, and a step locked to it plays what was playing.
+  A project writes the sixteen as the track's `sounds`, as an audio track's are; SOUNDS_CLEAN leaves them (it used
+  to take an ELASTICAT's one sound for unused too). In the page a row of sixteen cells under the picture: a click
+  chooses, which with a step chosen locks the step; a load fills the chosen place; a right-click has FIND IN
+  BROWSER, EMPTY THIS PLACE and LOAD A FILE HERE. Exporting a project now takes an ELASTICAT's sounds along
+  (`refsOf` had no case for it at all). On the Move the sound browser fills the chosen place, and the device's
+  front and its spoken name show it ("sound 3 of 16").
+
+**Returns hold any effect.** `RETURN_SET` takes `16 + kind` for any effect a chain can hold (`ret_ins`, `retp`,
+devices 16 and 17). It runs on the bus with only what it makes of the sends heard. The page's SWAP list on a return
+has the delay, reverb and chorus and then every effect, and the return shows that effect's own panel. On the Move
+the return list has them all, spoken. Details the helper reported: an effect with no MIX (FILTER, COMP, EQ and
+such) replaces the bus's sound; swapping cuts a tail; only an effect's first page of values is on the Move's return
+page; no presets, locks or mappings for a return's effect; no undo, as before.
+
+**A fourteenth warp, STRTCH (CLEAN STRETCH).** None of the thirteen kept pitch and speed apart cleanly. This one
+is written for Feverdream (`core/third_party/elasticat/ec_stretch.c`): the sound is read at the pitch's rate while
+a clock runs through it at the tempo's, and every half window a head that has drifted is crossfaded to one nearer
+the clock, placed where it matches what was playing (WSOLA). Hits are found (a block three times louder than the
+36 ms before it) and never faded across, played twice or skipped: a head is put on each to the sample. At the
+sound's own speed and pitch it joins nothing and is TAPE. It reads OLA WIN (the window, 20 to 120 ms) and WANDER
+(the search), which the page shows as its own values. Measured, not heard: seven semitones up keeps the length to
+0.00 % and the pitch to 0.01 %; twice the tempo halves the length to 0.10 % with the pitch unmoved; eight clicks
+come out as eight at half and at one and a half times the speed (PITCH gives 57 and 21). Its known limits: a chord
+of unrelated notes is not clean (-22 to -31 dB of what does not belong), long noisy tails stretched far repeat a
+little, hits closer than 36 ms are not told apart, and its thresholds were set on made sounds, not recordings. Its
+cost on the Move is an estimate (2 to 3 % of a core a voice), not a measurement.
+
+**Not done.** Locks recorded from the page are not spoken on the Move (the Move's own are just written). A preset
+carries only the first of the sixteen sounds. Snap values are the same for every kind of value but semitones. The
+picture shows the sound SAMPLE names for the track, not the one a chosen step locks. A kit's pad strip does not
+record locks. The Move has no copy and paste of tracks or devices.
+
+**Checked.** `make check`; new checks in `web/test.mjs` (locks recorded and replaced, the value put back; a track
+copied and undone; a preset with its sound; the part playing reported; a step locked to the second sound plays it
+and the next step the first; a return holding DRIVE, set by id, the delay back), `tools/elastitest.c` (SAMPLE
+chooses, an empty place keeps what played, a step's lock, the project names the sounds and a clean leaves them),
+`tools/cmdtest.c` and `tools/routetest.c` (returns), `tests/returns.txt`. In a browser, silent: double click, Cmd
+snap, a lock and Alt taking it off, Cmd+C and Cmd+V of a track and of a device, the picture zoomed by drag and by
+wheel, the held division lit, the sixteen cells (one chosen, a sound loaded into the third, the right-click list),
+CAT VERB put on return A and its SIZE turned. Not checked: recording locks by hand in a browser, a kit pad copied,
+the mixer's double click, a lock chosen by clicking a cell with a step chosen, anything by ear, anything on the
+unit.
+
+
+## 111. What 110 left, and what the next hour of use asked for (4 December 2026)
+
+**Left by 110, now done.**
+
+- *A preset of ELASTICAT's carries all sixteen sounds.* The preset names the first as before and the rest in a
+  `pool` list; loading it fills the other places (a place the preset has empty is emptied). The page's preset, its
+  copy of a device and the library's export carry the files too (`core/store.c` `st_preset_pool`, `core/cmd.c`,
+  `web/js/library.js`, `web/js/main.js`).
+- *The picture shows the sound a chosen step is locked to*, not the track's own: the page asks for that place's
+  wave (`w_wave_place`; over the network in the focus message's high byte).
+- *A kit pad's routing strip records locks* as the other devices do: the strip's branch of PARAM_SET used the
+  command's own clip and step and never the playing one.
+- *A return's effect has all its pages on the Move.* Shift and the wheel step through them on a return's strip,
+  said ("Return A, Destroy, MIX, page 2 of 2"); marks under the knobs say which (`tests/returns111.txt`).
+
+**Recording locks "did nothing".** Reported twice, on ELASTICAT, with a clip playing. Every path was driven and
+every one made locks: the engine (`web/test.mjs`, ELASTICAT's PITCH), the Move's knobs in the simulator
+(`tests/reclock111.txt`), the page by a slow drag in a browser. The cause of the report was not found. What was
+wrong and is changed: nothing said whether a turn was being recorded or why not, a knob held still locked only the
+steps it moved on, and the locks went into the playing clip while the steps shown were the chosen clip's.
+Now the page says "RECORDING PITCH AS LOCKS INTO CLIP 1 OF BASS" as the turn begins, or why it is only a turn
+(nothing plays; the track plays no clip; the value cannot be locked); a value held still is locked again on each
+step that plays; when the hand lets go the clip recorded into is the one shown. The Move says "Recording lock,
+Pitch: 3 semitones".
+
+**Asked for while this was being done.**
+
+- *ELASTICAT's picture.* The box is the range, all four sides, with a flag in each top corner to drag. The loop is
+  the lit part inside it, and what is held of it is lit more; the bars over and under are gone. The loop's two ends
+  are dragged by their edge of the lit part anywhere down the picture; before, only an 11-point square at the top.
+- *Arrows by what is in hand.* With a step chosen for locks, left and right choose the step before and after
+  (Shift adds). Else in the session they move the chosen slot, and Enter launches it or stops it.
+- *Delete deletes the chosen clip* when the slots were what was last pressed (also DELETE in its right-click
+  list); a playing one is stopped first. *A double click on an empty slot makes a clip*: a bar, named, shown as a
+  clip though nothing is in it (the engine counts a clip with nothing in it as an empty slot, and still does).
+- *STEPS is how long the range lasts.* It was the whole sound's count, as in Elasticat FM-1, so a narrowed range
+  played faster. `core/elasti.c` divides by the range's share. RATE multiplies every warp that keeps time and was
+  shown only for TAPE and VARI: it is now beside MODE FADE for the rest. The report was of STRTCH needing STEPS 4
+  for a bar; measured, STRTCH at 16 with RATE 1.00 plays the range once a bar (`web/test.mjs`), so a RATE left at
+  0.25 by another warp is the likely cause, not proven.
+
+**Not done.** A device copied and pasted on the Move (a track is, since 99: Copy and two track buttons). The
+stretch warp's cost measured on the Move. Not checked: the return's page marks by eye, a kit strip's recorded
+locks in a browser, anything by ear.

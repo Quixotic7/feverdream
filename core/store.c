@@ -258,7 +258,7 @@ static void write_track(FILE *f, const fd_project *p, int t)
     write_maps(f, p, t, 0);
     if (k->mo || k->mi || k->ain)                       /* its routes to and from outside, where it has any: a file without them is as it always was */
         fprintf(f, "\"mo\":%d,\"mi\":%d,\"ain\":%d,", k->mo, k->mi, k->ain);
-    if (k->type == TY_AUDIO) {                          /* an audio track's sixteen sounds, by place: its clips name them so */
+    if (k->type == TY_AUDIO || (k->type == TY_SYNTH && k->engine == EN_ELASTI)) {      /* an audio track's sixteen sounds, by place: its clips name them so. An ELASTICAT's sixteen too (docs/M0-AUDIT.md 110) */
         fprintf(f, "\"sounds\":[");
         for (i = 0; i < 16; i++)
             fprintf(f, "%s", i ? "," : ""), wstr(f, k->slot[i].path);
@@ -488,8 +488,15 @@ char *st_preset_text(const fd_project *p, int t, int place, int pad, const char 
     fprintf(f, ",\"device\":");
     if (in[i].role == RL_LAY)                           /* (a layer's device kept by itself is a pad's device: it goes on any pad, or as any pad's layer) */
         in[i].role = RL_PAD, in[i].at = 0;
-    write_dev(f, &in[i], in[i].role == RL_PAD ? k->slot[k->type == TY_KIT ? pad & (FD_NSLOT - 1) : 0].path : in[i].role == RL_SRC && k->type == TY_SAMPLER ? k->slot[0].path : 0,
+    write_dev(f, &in[i], in[i].role == RL_PAD ? k->slot[k->type == TY_KIT ? pad & (FD_NSLOT - 1) : 0].path : in[i].role == RL_SRC && (k->type == TY_SAMPLER || (k->type == TY_SYNTH && k->engine == EN_ELASTI)) ? k->slot[0].path : 0,
               in[i].role == RL_SRC && k->type == TY_SYNTH ? k->preset : -1, 0);
+    if (in[i].role == RL_SRC && k->type == TY_SYNTH && k->engine == EN_ELASTI) {       /* an ELASTICAT's: all sixteen of its sounds, by place (docs/M0-AUDIT.md 111) */
+        int s2;
+        fprintf(f, ",\"pool\":[");
+        for (s2 = 0; s2 < 16; s2++)
+            fprintf(f, "%s", s2 ? "," : ""), wstr(f, k->slot[s2].path);
+        fprintf(f, "]");
+    }
     fprintf(f, "}");
     if (fclose(f) != 0) {
         free(b);
@@ -695,6 +702,14 @@ static void read_devices(fd_project *p, int t, const jn *list)
             continue;
         }
         if (!k) {
+            if (!strcmp(role, "fx") && ty->category == CAT_FX && g_fmt >= 3 && (at == 0 || at == 1) && ty->kind > IN_NONE) {
+                /* a chain's kind of effect on a return (core.h, ret_ins): its own device, with its own row of values */
+                p->ret_ins[at] = (uint8_t)ty->kind, p->id_fx[at] = id;
+                memset(p->retp[at], 0, sizeof p->retp[at]);
+                dev_defaults(ty->dev, p->retp[at], FD_INSP);
+                read_values(d, ty, p->retp[at], FD_INSP);
+                continue;
+            }
             if (strcmp(role, "fx") || ty->category != CAT_RETURN)
                 continue;
             if (g_fmt < 3) {                            /* three fixed returns and the master, in that order: the first two are A and B */
@@ -703,8 +718,8 @@ static void read_devices(fd_project *p, int t, const jn *list)
                 read_values(d, ty, p->fx, FX_NP);       /* the chorus's values too: its sends become choruses with them */
                 if (at != 2)
                     p->id_fx[at] = id;
-            } else if ((at == 0 || at == 1) && ty->kind <= 2 && (at == 0 || p->ret[0] != ty->kind)) {
-                p->ret[at] = (uint8_t)ty->kind, p->id_fx[at] = id;
+            } else if ((at == 0 || at == 1) && ty->kind <= 2 && (at == 0 || p->ret[0] != ty->kind || p->ret_ins[0])) {
+                p->ret[at] = (uint8_t)ty->kind, p->ret_ins[at] = 0, p->id_fx[at] = id;
                 read_values(d, ty, p->fx, FX_NP);
             } else if (at == 3 && ty->type == DT_MASTER)
                 p->id_fx[3] = id, read_values(d, ty, p->fx, FX_NP);
@@ -892,7 +907,7 @@ static int parse(fd_project *p, char *text, long sz)
         k->mute = (uint8_t)jnum(tk, "mute", 0), k->solo = (uint8_t)jnum(tk, "solo", 0);
         k->pmute = (uint32_t)jnum(tk, "pmute", 0), k->psolo = (uint32_t)jnum(tk, "psolo", 0);
         read_maps(tk, k, 0);
-        if (k->type == TY_AUDIO) {
+        if (k->type == TY_AUDIO || (k->type == TY_SYNTH && k->engine == EN_ELASTI)) {
             const jn *sn = jget(tk, "sounds") ? jget(tk, "sounds")->child : 0;
             int si, sk, sj;
             for (si = 0; sn && si < 16; sn = sn->next, si++)
@@ -1045,7 +1060,10 @@ static int parse(fd_project *p, char *text, long sz)
     else {                                              /* a hand-made file: no loops, and the returns hold different things */
         memset(g_s3, 0, sizeof g_s3);
         migrate_returns(p);
-        if (p->ret[0] == p->ret[1])
+        if (p->ret[0] == p->ret[1] && (p->ret_ins[0] || p->ret_ins[1])) {       /* one holds a chain's kind of effect: its number among the three only has to differ */
+            const int b = p->ret_ins[1] ? 1 : 0;
+            p->ret[b] = (uint8_t)((p->ret[1 - b] + 1) % 3);
+        } else if (p->ret[0] == p->ret[1])
             p->ret[1] = (uint8_t)((p->ret[0] + 1) % 3), p->id_fx[1] = 0;
     }
     m_ids_fix(p);
@@ -1145,6 +1163,30 @@ int st_preset_parse(const char *text, size_t n, const void **type, float *vals, 
     }
     jdone(keep);
     return ok;
+}
+/* the sixteen sounds an ELASTICAT's preset names, by place: 1 and pool filled where the text has them, else 0 */
+int st_preset_pool(const char *text, size_t n, char (*pool)[160])
+{
+    char *keep;
+    const jn *root = jopen(text, n, &keep), *a = root && root->type == '{' ? jget(root, "pool") : 0, *e;
+    int i = 0, j, k2;
+    if (!a || a->type != '[') {
+        jdone(keep);
+        return 0;
+    }
+    for (j = 0; j < 16; j++)
+        pool[j][0] = 0;
+    for (e = a->child; e && i < 16; e = e->next, i++)
+        if (e->type == 's') {
+            for (j = 0, k2 = 0; j < e->slen && k2 < 159; j++) {
+                if (e->str[j] == '\\' && j + 1 < e->slen)
+                    j++;
+                pool[i][k2++] = e->str[j];
+            }
+            pool[i][k2] = 0;
+        }
+    jdone(keep);
+    return 1;
 }
 void st_text_name(const char *text, size_t n, char *out, int cap)
 {

@@ -62,14 +62,14 @@ export function words(cat, q, v) {
 }
 
 // A device's values as the page's drawing code reads them: id to { id, label, name, v (0..1), text, kind, min, max,
-// lock }. lock: 0 it cannot be locked, 1 it can, 2 it is locked on the chosen step, and then v and text are the
+// lock, def (where it stands in a new device, 0..1), unit }. lock: 0 it cannot be locked, 1 it can, 2 it is locked on the chosen step, and then v and text are the
 // lock's. locked(id) gives the lock's value on the chosen step, or undefined.
 export function params(cat, dev, locked) {
   const m = new Map(), y = dev && cat ? cat.byType.get(dev.type) : null;
   if (!y) return m;
   for (const q of y.params) {
     const lk = q.lock && locked ? locked(q.id) : undefined, raw = lk !== undefined ? lk : (dev.p && dev.p[q.id] !== undefined ? dev.p[q.id] : q.def);
-    m.set(q.id, { id: q.id, label: q.label, name: q.name, v: norm(q, raw), text: words(cat, q, raw), kind: q.kind, min: q.min, max: q.max, lock: lk !== undefined ? 2 : q.lock ? 1 : 0 });
+    m.set(q.id, { id: q.id, label: q.label, name: q.name, v: norm(q, raw), text: words(cat, q, raw), kind: q.kind, min: q.min, max: q.max, lock: lk !== undefined ? 2 : q.lock ? 1 : 0, def: norm(q, q.def), unit: q.unit });
   }
   return m;
 }

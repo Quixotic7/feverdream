@@ -340,7 +340,8 @@ typedef struct {
 } ec_anchor_t;
 
 enum { FAM_NONE = 0, FAM_READER = 1, FAM_GRAINS = 2, FAM_CHOP = 3,
-       FAM_DOMINO = 4, FAM_WT = 5, FAM_SPEC = 6 /* E3 */ };
+       FAM_DOMINO = 4, FAM_WT = 5, FAM_SPEC = 6 /* E3 */,
+       FAM_STRETCH = 7 /* Feverdream: the clean stretch */ };
 
 typedef struct {
     ec_track_params_t p;
@@ -519,5 +520,11 @@ void   ec_w3_wavetable(ec_dsp_t *d, ec_track_t *t, float *L, float *R, int n);
 void   ec_w3_spectral(ec_dsp_t *d, ec_track_t *t, double cps, double run, double dir, float *L, float *R, int n);
 double ec_w3_pos(const ec_track_t *t, int fam);          /* playhead (engine fraction) of an E3 family */
 void   ec_w3_fam_reset(ec_track_t *t, int fam, double phase);
+
+/* Feverdream: ec_stretch.c -- the clean stretch (speed from the tempo, pitch from PITCH, neither moving the other) */
+void   ec_stretch_stop(ec_stretch_t *z);                 /* no head reads any more; the next render starts one */
+void   ec_stretch_process(ec_dsp_t *d, ec_track_t *t, double cps, double run, double dir, float *L, float *R, int n);
+double ec_stretch_pos(const ec_track_t *t);              /* playhead (engine fraction) */
+void   ec_stretch_reset(ec_track_t *t, double phase);
 
 #endif

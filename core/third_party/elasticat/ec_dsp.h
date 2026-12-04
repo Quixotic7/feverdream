@@ -37,7 +37,7 @@
  * Units.  The parameter struct holds ENGINE units, i.e. what the Lua param
  * actions sent to SuperCollider after their xform (see ec_xf_* helpers below):
  *   - option params take the params_spec.lua 1-based OPTION INDEX
- *     (machine 1..8, mode 1..13, filter_machine 1..6, filter_type 1..4,
+ *     (machine 1..8, mode 1..14, filter_machine 1..6, filter_type 1..4,
  *      env_mode 1 ADSR / 2 AHR, slice_play_mode 1..6, ...);
  *   - "amount" params 0..1, "bipolar" params -1..1, times in seconds,
  *     cutoff in Hz, pitch in semitones;
@@ -64,7 +64,7 @@
  *                                           the engine does trim_scaled_steps)
  *   loop_reverse       -> loop_reverse      0/1
  *   xfade              -> xfade             s 0..0.25
- *   mode               -> mode              option 1..13  (EC_WARP_*)
+ *   mode               -> mode              option 1..14  (EC_WARP_*)
  *   mode_macro         -> mode_macro        0..1
  *   chop_steps         -> chop_steps        1..64
  *   chop_slice_len     -> chop_slice_len    steps 0.05..32
@@ -165,7 +165,8 @@ enum {
     EC_WARP_HARMONIZER = 7, EC_WARP_WAVETABLE = 8, EC_WARP_SPECTRAL_FREEZE = 9,
     EC_WARP_FORMANT = 10, EC_WARP_GSTRETCH = 11, EC_WARP_GSTRETCH2 = 12,
     EC_WARP_CHOPPED = 13,
-    EC_WARP_COUNT = 13
+    EC_WARP_STRETCH = 14,      /* Feverdream's own, after Elasticat's thirteen: the clean stretch (ec_stretch.c) */
+    EC_WARP_COUNT = 14
 };
 
 /* filter machine (params_spec "filter_machine" option index; svf appended) */
@@ -265,8 +266,8 @@ typedef struct ec_track_params {
     int   playhead_return;    /* EC_RETURN_* (release of the last loop key) */
     /* E3: the other warp modes (params_spec units are already engine units) */
     float harm_interval[3];   /* harmonizer IN1..IN3, st; 0 = that voice off */
-    float wsola_window;       /* random_ola grain length, s 0.005..0.5 */
-    float wsola_search;       /* random_ola wander, s 0..0.1 */
+    float wsola_window;       /* random_ola grain length, s 0.005..0.5; the clean stretch's window (0.02..0.12 of it) */
+    float wsola_search;       /* random_ola wander, s 0..0.1; the clean stretch's search each way (0.001..0.025 of it) */
     float pv_window;          /* pitch_corrected window, s 0.005..2 */
     float pv_dispersion;      /* pitch_corrected pitch dispersion 0..1 */
     int   wt_window;          /* wavetable slices 2..64 */

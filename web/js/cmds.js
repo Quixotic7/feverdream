@@ -69,6 +69,8 @@ export const CALLS = {
   }],
   // a lock off the chosen step: one (parameter id of device inst), or with id -1 every lock on the step
   w_unlock: ["PARAM_UNLOCK", (t, id, inst = 0) => X && X.lock && X.lock.step >= 0 ? F(t, X.lock.c, id, X.lock.step, inst) : null],
+  w_lockrecend: ["LOCK_REC_END", () => F()],             // the hand has let go of what it turned while Record was on (docs/M0-AUDIT.md 110)
+  w_trackcopy: ["TRACK_COPY", (to, from) => F(to, -1, from)],     // track `to` becomes a copy of track `from`
   w_engine: ["ENGINE", (t, engine, preset) => F(t, -1, engine, preset)],
   w_insert: ["INSERT_SET", (t, slot, kind) => F(t, -1, slot, kind)],
   w_insadd: ["INSERT_ADD", (t, at, kind) => F(t, -1, at, kind)],

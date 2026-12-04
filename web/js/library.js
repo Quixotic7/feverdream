@@ -10,7 +10,7 @@
 // A kit's sounds follow the rule for a project's sounds: a pad that points at a file goes on pointing at it; a sound
 // that only the page holds travels with the kit, as a WAV beside its text.
 
-import { unzip, zipStore } from "./bundle.js";
+import { poolOf, unzip, zipStore } from "./bundle.js";
 
 const enc = new TextEncoder(), dec = new TextDecoder();
 // a name as it is kept: its letters in the case they were typed, figures, spaces and dashes, eleven at the most
@@ -30,8 +30,10 @@ export function presetOf(model, t, place, cat, name, pad = 0) {
   const d = place < 0 ? src() : T.devices.find((x) => x.role === "ins" && x.at === place), y = d && cat.byType.get(d.type);
   if (!d || !y) return null;
   const nm = tidy(name) || y.name, kind = place >= 0 ? "effect" : T.type === 2 ? "pad" : T.type === 1 ? "sampler" : "instrument";
-  const ref = kind !== "effect" && kind !== "instrument" && d.path && !/^(builtin|drum):/.test(d.path) ? d.path : "";
-  return { name: nm, kind, device: y.name, slot: T.type === 2 ? pad : 0, ref, text: JSON.stringify({ "feverdream-preset": 1, name: nm, device: part(d, ["type", "uid", "ver", "preset", "path", "p"]) }) };
+  const ref = kind !== "effect" && (kind !== "instrument" || d.type === 27) && d.path && !/^(builtin|drum):/.test(d.path) ? d.path : "";
+  const pool = kind === "instrument" && d.type === 27 ? poolOf(T) : null;      // an ELASTICAT's: all sixteen of its sounds, by place (docs/M0-AUDIT.md 111)
+  const refs = pool ? pool.map((r, slot) => ({ slot, ref: r })).filter((q) => q.slot > 0 && q.ref && !/^(builtin|drum):/.test(q.ref)) : [];
+  return { name: nm, kind, device: y.name, slot: T.type === 2 ? pad : 0, ref, refs, text: JSON.stringify({ "feverdream-preset": 1, name: nm, device: part(d, ["type", "uid", "ver", "preset", "path", "p"]), ...(pool ? { pool: pool.map((r, k) => r || (k ? "builtin:16" : "")) } : {}) }) };
 }
 // what a preset's text says it is, without loading it: { name, type, uid, path: the sound it names, if it names one } or null
 export function presetInfo(text) {
@@ -72,7 +74,8 @@ export function libraryZip(lib) {
   for (const p of lib.presets) {
     const base = "presets/" + unique("p:" + fileName(p.name)).slice(2);
     if (p.sound) files.push({ name: base + ".wav", data: p.sound.wav });
-    files.push({ name: base + ".json", data: enc.encode(JSON.stringify({ kind: p.kind, of: p.device, preset: JSON.parse(p.text), ...(p.sound ? { sound: p.sound.name } : {}) })) });
+    for (const q of p.sounds || []) files.push({ name: base + "." + q.slot + ".wav", data: q.wav });       // an ELASTICAT's other sounds, a file a place
+    files.push({ name: base + ".json", data: enc.encode(JSON.stringify({ kind: p.kind, of: p.device, preset: JSON.parse(p.text), ...(p.sound ? { sound: p.sound.name } : {}), ...(p.sounds && p.sounds.length ? { sounds: p.sounds.map((q) => ({ slot: q.slot, name: q.name })) } : {}) })) });
   }
   for (const k of lib.kits) {
     const dir = "kits/" + unique("k:" + fileName(k.name)).slice(2) + "/", sounds = {};
@@ -96,7 +99,8 @@ export async function libraryFrom(bytes) {
       if (/\.fizzsnd$/i.test(name)) { const fz = fizzPreset(dec.decode(data)); if (fz) out.presets.push(fz); }       // a FIZZ library, or FIZZ sounds put in any zip
       else if (/^presets\/[^/]+\.json$/.test(name)) {
         const j = JSON.parse(dec.decode(data)), info = presetInfo(JSON.stringify(j.preset)), wav = j.sound ? all.get(name.slice(0, -5) + ".wav") : null;
-        if (info) out.presets.push({ name: info.name, kind: j.kind || "", device: j.of || "", text: JSON.stringify(j.preset), ...(wav ? { sound: { name: j.sound, wav } } : {}) });
+        if (info) out.presets.push({ name: info.name, kind: j.kind || "", device: j.of || "", text: JSON.stringify(j.preset), ...(wav ? { sound: { name: j.sound, wav } } : {}),
+          ...(Array.isArray(j.sounds) ? { sounds: j.sounds.map((q) => ({ slot: q.slot, name: q.name, wav: all.get(name.slice(0, -5) + "." + q.slot + ".wav") })).filter((q) => q.wav) } : {}) });
       }
       else if (/^kits\/[^/]+\/kit\.json$/.test(name)) {
         const j = JSON.parse(dec.decode(data)), dir = name.slice(0, -8), sounds = [];
