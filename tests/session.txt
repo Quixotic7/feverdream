@@ -1,0 +1,83 @@
+# Session Mode: clips, scenes, stop, mixing; then functions and conditions on a playing clip.
+speech 1
+step 1
+step 9
+tap 42
+wait 350
+step 1
+cc 49 127               # Shift + Step 14: a new clip
+step 14
+cc 49 0
+expect clip=1
+step 5
+tap 50                  # Session
+expect mode=session
+pad 26 100              # track 2, scene 1 (the top row)
+pad 26 0
+tap 85
+expect play=1
+wait 600
+shot 30-session-playing
+peak 500
+pad 18 100              # track 2, scene 2: queued for the bar
+pad 18 0
+said Clip 2 queued
+wait 2100
+tap 62                  # select track 1 then 2 with the arrows
+tap 63
+expect trk=2
+expect pclip=1
+tap 42                  # the second track button: scene 2 on every track
+wait 2100
+tap 62
+expect pclip=-1         # track 1 has no clip in scene 2: it stopped
+cc 14 1                 # the wheel: CLIP, TRACK, then LEVEL
+cc 14 1
+wait 1200
+cc 71 127               # encoder 1: track 1's level
+wait 30
+shot 31-level
+wait 1100
+cc 14 1                 # the wheel: PAN
+wait 300
+shot 32-session-belt
+wait 1000
+cc 14 127
+note 43 0
+tap 43
+wait 50
+tap 43                  # a double click on a track button: every clip stops
+said ALL CLIPS STOP
+wait 2200
+tap 63
+expect pclip=-1
+tap 85
+expect play=0
+note 18 100             # step 3 is track 2's: a double click opens it in Note Mode
+note 18 0
+wait 50
+note 18 100
+note 18 0
+expect mode=note
+expect trk=2
+# a step function: REPEAT on step 1 holds the playhead
+hold 1 350
+tap 3                   # step + wheel press: TRIG
+expect trig=1
+cc 75 60                # FUNC: far right is REPEAT
+wait 20
+shot 33-func
+cc 76 2                 # AMOUNT 3
+note 16 0
+wait 1100
+shot 34-trig-page
+tap 51
+expect trig=0
+tap 85
+wait 300                # REPEAT 3: step 1 plays four times, half a second, then the playhead moves on
+expect step=0
+wait 100
+expect step=0
+wait 380
+expect step=3
+tap 85

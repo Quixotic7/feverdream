@@ -1,0 +1,37 @@
+/* Feverdream's app, as a platform sees it. The platform (plat/move on the unit, plat/sim on a desk) owns the
+ * threads and the hardware.
+ *   the audio thread    fd_midi_in (each packet the surface sent), fd_audio (a block), fd_leds_take (LEDs to send)
+ *   the control thread  fd_ui_step (every 2 ms or so), fd_frame (the screen), fd_say_take (the voice) */
+#ifndef FD_H
+#define FD_H
+
+#include <stdint.h>
+
+void fd_init(const char *data_dir);                     /* 0: nothing is read or saved */
+void fd_shutdown(void);                                 /* everything changed written now */
+void fd_midi_in(const uint8_t pkt[4]);                  /* a USB-MIDI packet from the surface */
+void fd_audio(int16_t *stereo, int frames);             /* 44.1 kHz, interleaved */
+void fd_save_elsewhere(void);                           /* once: the host has another thread that will save. That thread then calls fd_save_pending now and then */
+int fd_save_pending_at(const void *project, uint32_t rev);     /* .. and with that copy's revision: after another project is opened, nothing is written from a copy older than the opening */
+int fd_save_pending(const void *project);               /* by that thread, with its own current copy of the project (an fd_project; 0: it has none yet): written to its file if a save is due. 1: it was */
+void fd_jack(int which, int v);                         /* what the host knows of its jacks before the surface says: which 0 the way out (1 a jack is in), 1 the way in (1 a line); -1 not known */
+void fd_budget(int tenths);                             /* once, after fd_init: the most a project may be reckoned at here, in tenths of a percent of a block on the Move */
+void fd_block_time(unsigned us);
+void fd_res_line(char *out, int cap);                   /* any thread: the meter's figures as words, for a host's log or test hook */                         /* the audio thread, after fd_audio: how long that block took to make, for the meter */
+void fd_page_addr(const char *s);
+void fd_multi_thread(void);             /* a host with threads: MULTI reads the disk on one of its own from now on */                       /* where this host serves the page, "name.local:port", for the settings to show and say */
+int fd_midi_out_take(uint8_t out[][4], int max);        /* the audio thread, after fd_audio: notes for the host's MIDI output, as USB-MIDI packets with no cable set */
+void fd_audio_in(const int16_t *stereo, int frames);    /* before fd_audio: the input for that block, for the recorder. Not called: silence */
+int fd_leds_take(uint8_t out[][4], int max);            /* packets for the surface; returns how many */
+int fd_ui_step(uint32_t now_ms);                        /* 1: the player asked to leave (back to Move) */
+int fd_frame(uint8_t packed[1024], uint32_t now_ms);    /* the screen now, packed for the panel; 1: it changed */
+int fd_intro_file(const char *path);                    /* the picture shown at launch, from its file (module/intro.fdl): how many frames it has; 0: none, and nothing is shown */
+int fd_intro_showing(void);                             /* that picture now: 0 gone, 1 or 2 on the screen, 3 dissolving */
+int fd_say_take(char *out, int cap);                    /* the next words to speak; 0: none, 2: to be said whatever the Speech setting (its own change) */
+int fd_speech_open(void);                               /* may words be spoken now: the Speech setting, and in its Jog mode the wheel touched */
+void fd_describe(char *out, int cap);                   /* the state as a line of name=value words, for the checks */
+int fd_test_cmd(int op, int t, int c, int a, int b);     /* for the checks: a command as another client would give it */
+void fd_test_speech(int mode);                          /* for the checks: 0 off, 1 on, 2 jog */
+int fd_led(int is_cc, int n);                           /* the colour last sent to a control, for the checks */
+
+#endif

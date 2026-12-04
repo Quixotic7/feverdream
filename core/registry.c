@@ -1,0 +1,191 @@
+#define _GNU_SOURCE
+/* SPDX-License-Identifier: MPL-2.0 */
+/* Devices as instances (core.h, docs/M0-AUDIT.md 5.4). The kinds of device there are live in devices.c's table; this
+ * is the other half: which devices a project holds. A track still keeps its devices' values where it always has
+ * (fd_track's own fields); an instance is a view of one of them, made on asking: its id, its kind, where on the
+ * track it sits, and where its values are. Everything that must not care where a device sits goes through here:
+ * the project file, a lock finding its device, a command naming a device by its id.
+ *
+ * Also here: the catalog, which is the registry as text for a client. With it and its own copy of the project a
+ * client can name, draw and word every device's values without asking the engine. */
+#include <stddef.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "core.h"
+#include "tone.h"
+
+/* the mix's five values are five numbers side by side in a track: one row, read by parameter id */
+_Static_assert(offsetof(fd_track, pan) == offsetof(fd_track, level) + sizeof(float), "the mix's values are not side by side");
+_Static_assert(offsetof(fd_track, send) == offsetof(fd_track, level) + 2 * sizeof(float), "the mix's values are not side by side");
+_Static_assert(MX_NP == 4, "the mix is level, pan and two sends");
+
+static int put(fd_inst *o, int n, int max, uint32_t id, const fd_devtype *ty, int role, int at, int on, float *p, int np)
+{
+    if (n >= max || !ty)
+        return n;
+    o[n].id = id, o[n].ty = ty, o[n].role = (uint8_t)role, o[n].at = (uint8_t)at, o[n].on = (uint8_t)(on != 0), o[n].p = p, o[n].np = np;
+    return n + 1;
+}
+
+int r_list(fd_project *p, int t, fd_inst *o, int max)
+{
+    fd_track *k;
+    int n = 0, i;
+    if (t < 0) {                                        /* the project's: what return A holds, what return B holds, the master; their values one row */
+        for (i = 0; i < 2; i++)
+            if (p->ret_ins[i])                          /* a chain's kind of effect on the return: that kind of device, with its own row of values */
+                n = put(o, n, max, p->id_fx[i], r_type_ins(p->ret_ins[i]), RL_FX, i, 1, p->retp[i], FD_INSP);
+            else
+                n = put(o, n, max, p->id_fx[i], r_type(DT_DELAY + p->ret[i] % 3), RL_FX, i, 1, p->fx, FX_NP);
+        return put(o, n, max, p->id_fx[3], r_type(DT_MASTER), RL_FX, 3, 1, p->fx, FX_NP);
+    }
+    if (t >= FD_NT)
+        return 0;
+    k = &p->t[t];
+    n = put(o, n, max, k->id_seq, r_type_seq(k->seq), RL_SEQ, 0, !(k->off & OFF_SEQ), k->seq == SQ_TUMBLE ? k->seqp : 0, k->seq == SQ_TUMBLE ? TB_NP : 0);
+    if (k->type == TY_SYNTH)
+        n = put(o, n, max, k->id_src, r_type_engine(k->engine), RL_SRC, 0, !(k->off & OFF_SOUND), k->synth, FD_NSYNV);
+    else if (k->type == TY_AUDIO)
+        n = put(o, n, max, k->id_src, r_type(DT_LOOP), RL_SRC, 0, !(k->off & OFF_SOUND), k->synth, LP_NP);
+    else if (k->type == TY_SAMPLER)
+        n = put(o, n, max, k->id_src, r_type(DT_SAMPLER), RL_SRC, 0, !(k->off & OFF_SOUND), k->slot[0].p, SM_NP);
+    else if (k->type == TY_EMPTY)
+        ;                                               /* no instrument yet: nothing between its sequencer and its effects */
+    else {
+        n = put(o, n, max, k->id_src, r_type(DT_KIT), RL_SRC, 0, !(k->off & OFF_SOUND), 0, 0);
+        for (i = 0; i < FD_NPAD; i++) {
+            const int drum = k->slot[i].src == SRC_DRUM;
+            if (!m_pad_listed(k, i))
+                continue;
+            n = put(o, n, max, k->slot[i].id, r_type(drum ? DT_DRUM : DT_PADSMP), RL_PAD, i, 1, drum ? k->slot[i].d : k->slot[i].p, drum ? DR_NP : SM_NP);
+            n = put(o, n, max, k->slot[i].sid, r_type(DT_PADSTRIP), RL_STRIP, i, 1, k->slot[i].strip, PS_NP);      /* the pad's routing: its own, whatever it holds */
+        }
+        for (i = 0; i < FD_NPAD; i++) {                 /* the pads' further layers, pad by pad in their order: each a device as a pad's is (docs/M0-AUDIT.md 82) */
+            int j;
+            for (j = 1; j < m_lay_n(k, i); j++) {
+                const int s = m_lay_slot(k, i, j), drum = k->slot[s].src == SRC_DRUM;
+                n = put(o, n, max, k->slot[s].id, r_type(drum ? DT_DRUM : DT_PADSMP), RL_LAY, s, 1, drum ? k->slot[s].d : k->slot[s].p, drum ? DR_NP : SM_NP);
+            }
+        }
+    }
+    for (i = 0; i < FD_NINS; i++)
+        if (k->ins[i] != IN_NONE)
+            n = put(o, n, max, k->id_ins[i], r_type_ins(k->ins[i]), RL_INS, i, !(k->off & (OFF_INS << i)), k->insp[i], FD_INSP);
+    return put(o, n, max, k->id_mix, r_type(DT_MIX), RL_MIX, 0, 1, &k->level, MX_NP);
+}
+
+int r_find(fd_project *p, int t, uint32_t id, fd_inst *out)
+{
+    fd_inst list[FD_NINST];
+    const int n = id ? r_list(p, t, list, FD_NINST) : 0;
+    int i;
+    for (i = 0; i < n; i++)
+        if (list[i].id == id) {
+            if (out)
+                *out = list[i];
+            return 1;
+        }
+    return 0;
+}
+
+int r_dv(const fd_inst *in)
+{
+    switch (in->role) {
+    case RL_SEQ: return DV_SEQ;
+    case RL_SRC: case RL_PAD: case RL_LAY: return DV_SOUND;
+    case RL_INS: return DV_OF_SLOT(in->at);
+    case RL_MIX: return DV_MIX;
+    case RL_STRIP: return -1;                           /* no place among the DV_*: it is reached by its id alone */
+    default: return in->ty->category == CAT_FX ? DV_RETA + (in->at & 1) : DV_DELAY + in->ty->kind;        /* a return or the master, by what it is; a chain's kind of effect on a return, by which return */
+    }
+}
+
+/* ------------------------------------------------------------------ the catalog */
+static void names(FILE *f, const char *key, const char *const *list, int n)
+{
+    int i;
+    fprintf(f, ",\n\"%s\":[", key);
+    for (i = 0; i < n; i++)
+        fprintf(f, "%s\"%s\"", i ? "," : "", list[i]);
+    fprintf(f, "]");
+}
+
+char *r_catalog(size_t *n)
+{
+    static const char *const CATS[CAT_N] = { "sequencer", "instrument", "pad", "effect", "return", "mix", "strip" };
+    char *b = 0;
+    FILE *f = open_memstream(&b, n);
+    int i, j, k;
+    if (!f)
+        return 0;
+    fprintf(f, "{\"catalog\":1,\"types\":[");
+    for (i = 0; i < r_type_n(); i++) {
+        const fd_devtype *y = r_type_at(i);
+        const fd_dev *d = y->dev;
+        fprintf(f, "%s\n{\"type\":%d,\"ver\":%d,\"cat\":\"%s\",\"name\":\"%s\",\"say\":\"%s\",\"panel\":\"%s\",\"lock\":%d,\"cost\":%d,\"voices\":%d,\"kind\":%d,",
+                i ? "," : "", y->type, y->version, CATS[y->category % CAT_N], d->name, d->say, y->panel, y->lock, y->cost, y->voices, y->kind);
+        if (r_uid(y))                                   /* it came from outside the engine */
+            fprintf(f, "\"uid\":\"%s\",", r_uid(y));
+        fprintf(f, "\"ports\":[%d,%d,%d,%d],\"params\":[", y->ev_in, y->ev_out, y->audio_in, y->audio_out);
+        for (j = 0; j < d->npar; j++) {
+            const fd_param *q = &d->par[j];
+            fprintf(f, "%s\n {\"id\":%d,\"name\":\"%s\",\"label\":\"%s\",\"kind\":%d,\"min\":%g,\"max\":%g,\"def\":%g,\"curve\":%d,\"unit\":%d,\"pic\":%d,\"lock\":%d",
+                    j ? "," : "", q->id, q->name, q->label, q->kind, (double)q->min, (double)q->max, (double)q->def, q->curve, q->unit, q->picto,
+                    (q->flags & PF_LOCK) && y->lock ? 1 : 0);
+            if (q->kind == K_INT && q->choices) {       /* a whole number with words for some of what it counts: by the number */
+                int first = 1;
+                fprintf(f, ",\"texts\":{");
+                for (k = (int)q->min; k <= (int)q->max; k++)
+                    if (q->choices[k - (int)q->min])
+                        fprintf(f, "%s\"%d\":\"%s\"", first ? "" : ",", k, q->choices[k - (int)q->min]), first = 0;
+                fprintf(f, "}");
+            }
+            if (q->kind == K_CHOICE && q->choices) {
+                fprintf(f, ",\"choices\":[");
+                for (k = 0; k <= (int)q->max; k++)
+                    fprintf(f, "%s\"%s\"", k ? "," : "", q->choices[k]);
+                fprintf(f, "]");
+            }
+            fprintf(f, "}");
+        }
+        fprintf(f, "],\"pages\":[");
+        for (j = 0; j < d->npage && d->npar; j++) {     /* a page lists only values the device has */
+            int first = 1;
+            fprintf(f, "%s{\"name\":\"%s\",\"ids\":[", j ? "," : "", d->page[j].name);
+            for (k = 0; k < d->page[j].n; k++)
+                if (dev_param(d, d->page[j].ids[k]))
+                    fprintf(f, "%s%d", first ? "" : ",", d->page[j].ids[k]), first = 0;
+            fprintf(f, "]}");
+        }
+        fprintf(f, "]}");
+    }
+    fprintf(f, "]");
+    for (i = 0; i < r_engines(); i++) {                 /* each instrument's presets, by its engine's number (a number that is no instrument's has none) */
+        fprintf(f, "%s[", i ? "," : ",\n\"presets\":[");
+        for (j = 0; j < (i >= EN_N && !r_inclass(i) ? 0 : m_preset_n(i)); j++)
+            fprintf(f, "%s\"%s\"", j ? "," : "", m_preset_name(i, j));
+        fprintf(f, "]");
+    }
+    fprintf(f, "],\n\"ptags\":[");                      /* FM TONE's sounds, each one's kind ("" where it has none): docs/M0-AUDIT.md 107 */
+    for (i = 0; i < tn_preset_n(); i++)
+        fprintf(f, "%s\"%s\"", i ? "," : "", tn_preset_tag(i));
+    fprintf(f, "],\n\"drums\":[");
+    for (i = 0; i < m_drum_preset_n(); i++)
+        fprintf(f, "%s\"%s\"", i ? "," : "", m_drum_preset_name(i));
+    fprintf(f, "]");
+    names(f, "builtin", FD_BUILTIN_NAME, FD_NBUILTIN);
+    names(f, "speeds", FD_SPEED_NAME, FD_NSPEED);
+    fprintf(f, ",\n\"conds\":[");
+    for (i = 0; i < FD_NCOND; i++) {
+        char cb[8];
+        fprintf(f, "%s\"%s\"", i ? "," : "", fd_cond_name(i, cb));
+    }
+    fprintf(f, "],\"limits\":{\"tracks\":%d,\"clips\":%d,\"effects\":%d,\"locks\":%d,\"steps\":%d}}\n", FD_NT, FD_NC, FD_NINS, FD_NL, FD_NS);
+    if (fclose(f) != 0) {
+        free(b);
+        return 0;
+    }
+    return b;
+}

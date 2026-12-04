@@ -1,0 +1,61 @@
+# The picture at launch (docs/M0-AUDIT.md 65): the owner's logo, 320 frames of the screen's own size at thirty a
+# second, shown before anything else. The first thing pressed, turned or touched closes it and is consumed: it does
+# nothing else, and neither does its letting go. Closing, by a control or by running out, it dissolves into the
+# screen under it: rows torn sideways, dots thinned in a dither.
+speech 1
+intro off
+intro module/intro.fdl
+intro on
+wait 40
+shot a0-intro-start     # its first frame is dark
+wait 2000
+shot a1-intro-board     # two seconds in: the circuit board
+wait 2000
+shot a2-intro-creature  # four seconds: the creature
+wait 2400
+shot a3-intro-swirl     # six and a half: the swirl
+wait 2800
+shot a4-intro-name      # nine: the name
+intro on
+wait 1400               # 10.6 seconds from its start it has run out, and its last frame is dissolving
+intro on
+shot a5-intro-out-mid
+wait 800
+intro off               # .. gone, by itself
+shot a6-intro-over
+intro module/intro.fdl  # again, and Play pressed two seconds in
+wait 2000
+cc 85 127
+said Fever Dream
+intro on                # it is dissolving: the press closed it
+expect play=0           # .. and did nothing else
+wait 120
+shot a7-intro-dissolve-1
+cc 85 0                 # let go of while it dissolves
+wait 140
+shot a8-intro-dissolve-2
+pad 2 100               # a pad pressed while it dissolves is consumed too, and so is its letting go afterwards
+wait 260
+shot a9-intro-dissolve-3
+wait 400
+intro off
+pad 2 0
+expect pad=1            # the chosen pad is as it was
+expect play=0
+shot b0-intro-gone
+tap 85                  # Play, pressed now, plays
+expect play=1
+tap 85
+expect play=0
+pad 2 100               # and the pad pressed again is itself again
+pad 2 0
+expect pad=2
+intro module/intro.fdl  # a control let go of does not close it; the wheel turned does, and the turn is consumed
+wait 500
+cc 3 0
+intro on
+expect ov=0
+cc 14 1
+wait 900
+intro off
+expect ov=0

@@ -1,0 +1,22 @@
+/* SPDX-License-Identifier: MPL-2.0 */
+/* Feverdream's engine behind a socket (docs/M0-AUDIT.md 5.1, 5.9): a thread that serves the page's files and, to
+ * every WebSocket client, the project, its changes and what moves; and takes their commands. The same code serves a
+ * headless engine on a desk (tools/host.c) and the engine on the Move (plat/move). */
+#ifndef FD_SERVE_H
+#define FD_SERVE_H
+
+/* The host must call fd_cross_run() (core/cross.h) on its audio thread before it makes each block: that is the only
+ * way this server reaches the engine. It takes no lock the audio thread takes, and never touches the engine itself. */
+typedef struct {
+    const char *name;           /* "move", "desk": what the page shows as the engine it is talking to */
+    float (*load)(void);        /* the share of a block's time the sound takes, 0..1, or under 0 if unknown */
+    void (*idle)(const void *project, uint32_t rev);  /* 0, or: called by the server's thread every few milliseconds, for work that may take a while. project: this thread's own
+                                           copy of the project (an fd_project), current to within a tick, or 0 before it has one. The Move saves from it */
+} serve_host;
+
+/* addr "127.0.0.1": this machine only; "0.0.0.0": the local network. 0: could not listen. Starts its own thread. */
+int serve_start(const serve_host *h, const char *addr, int port, const char *www);
+void serve_stop(void);
+int serve_clients(void);        /* WebSocket clients connected now */
+
+#endif

@@ -1,0 +1,133 @@
+# The chain's belt with effects on it (docs/DESIGN.md 6, docs/M0-AUDIT.md 36): one added from the +, its values turned
+# and locked on a step, a second added and moved before it, switched off and on, replaced, taken out and brought back;
+# the budget's refusal; and a full chain, where the + is gone.
+speech 1
+tap 42                  # track 2, a synth
+wait 1200
+cc 14 1                 # the wheel, from the sound: the + after it
+expect dev=12
+said Add an effect
+wait 400
+shot 40-belt-plus
+wait 1200
+shot 41-plus-rest
+cc 71 5                 # a knob on the +: it has no job
+expect fx=0
+tap 3                   # a press: the effects there are
+expect ov=5
+said EFFECT
+shot 42-effect-list
+cc 14 9                 # down the list: REVERB
+tap 3
+expect ov=0
+expect fx=1
+expect dev=4
+said REVERB ADDED
+wait 1200
+shot 43-reverb-rest
+cc 71 20                # its first value, turned at the chain
+step 3
+hold 3 350              # a step held: a value of the effect under the wheel is locked on it
+cc 72 10
+note 18 0
+wait 300
+expect nl=1
+said Lock
+cc 14 1                 # on to the + again: it stands after the reverb now
+expect dev=12
+tap 3
+cc 14 2                 # FILTER
+tap 3
+expect fx=2
+expect dev=5
+said FILTER ADDED
+cc 49 127               # Shift + the wheel: the filter moves before the reverb, and the wheel with it
+cc 14 127
+cc 49 0
+expect dev=4
+said Filter, place 1 of 2
+expect nl=1
+wait 400
+shot 44-belt-moved
+wait 1200
+hold 3 350              # the reverb's lock went with the reverb: the filter has none on that step ..
+tap 3
+note 18 0
+tap 51
+cc 88 127               # Mute + a press: the filter switched off
+tap 3
+cc 88 0
+expect off=4
+said FILTER OFF
+cc 14 1                 # the belt, to see it struck through beside the reverb
+wait 400
+shot 45-belt-struck
+cc 14 127
+said Filter, off
+wait 400
+shot 46-belt-on-struck
+cc 88 127               # and on again
+tap 3
+cc 88 0
+expect off=0
+said FILTER ON
+cc 49 127               # Shift + a press: what can be done with it
+tap 3
+cc 49 0
+expect ov=6
+said FILTER
+shot 47-effect-options
+tap 3                   # REPLACE: the list, opened on the one that is there
+expect ov=5
+cc 14 8                 # from FILTER down to LOFI
+tap 3
+expect ov=0
+expect fx=2
+said LOFI IN ITS PLACE
+wait 1300
+shot 48-lofi-rest
+note 3 127              # its fourth knob touched: its name and value in the line
+wait 80
+shot 49-lofi-touch
+note 3 0
+wait 1200
+tap 3                   # a press: into it, for its page
+expect in=1
+wait 800
+shot 50-lofi-page
+tap 51
+expect in=0
+cc 119 127              # Delete + a press: taken out. The reverb is the first effect again
+tap 3
+cc 119 0
+expect fx=1
+expect dev=4
+said LOFI REMOVED
+expect nl=1
+tap 56                  # Undo: it is back
+expect fx=2
+said UNDO EFFECT
+budget 1                # a machine that can play no more: one more is refused, in words
+cc 14 2
+expect dev=12
+tap 3
+tap 3
+expect fx=2
+expect toast=TOO MUCH/TAKE ONE OUT
+said More than the Move can play at once
+budget 0
+tap 3                   # with room again: two more, and the chain is full
+tap 3
+cc 14 1
+tap 3
+cc 14 1
+tap 3
+expect fx=4
+expect dev=11
+cc 14 1                 # past the last effect there is no + any more: MIX
+expect dev=3
+wait 400
+shot 51-belt-full
+cc 14 127
+expect dev=11
+wait 3500

@@ -1,0 +1,101 @@
+# A return holds any effect a track's chain can (core.h, ret_ins): the list of what a return can hold goes on past its
+# own three to every kind of effect there is; one is picked, its values are on the knobs, and it is said where the
+# delay was. Then the other return takes the same kind, and the first goes back to one of the three.
+speech 1
+tap 50                  # Session Mode
+expect mode=session
+cc 14 6                 # the wheel: CLIP, TRACK, LEVEL, PAN, SEND A, SEND B, then return A, which holds the delay
+said Return A, Delay
+expect ret=0/1
+wait 1300
+tap 3                   # a press: what the return can hold, opened on what it holds
+expect ov=7
+expect osel=0
+said DELAY, in use
+cc 14 3                 # past its own three: the first of a chain's kinds
+said DRIVE
+cc 14 12                # .. the engine's own eleven, then Elasticat's: CAT DELAY, CAT VERB
+said CAT VERB
+expect osel=15
+shot ret-1-list
+tap 3
+expect ov=0
+expect ret=29/1
+said RETURN A CAT VERB
+wait 1300
+shot ret-2-catverb
+note 9 127              # the wheel touched: where we are, said
+said Return A, Elasticat reverb
+note 9 0
+cc 71 20                # its first knob: the effect's own value, the project's
+said Size
+changed project
+note 2 127              # its third knob touched: MIX, which came in full
+wait 80
+shot ret-3-touch
+note 2 0
+wait 1200
+tap 3                   # the list again: it opens on what the return holds now
+expect ov=7
+expect osel=15
+said CAT VERB, in use
+tap 51                  # Back: left as it is
+expect ov=0
+expect ret=29/1
+cc 14 1                 # return B, the reverb
+said Return B, Reverb
+wait 1300
+tap 3
+expect osel=1
+cc 14 14                # the same kind as return A holds: two of a chain's kind may be held, one a return
+said CAT VERB
+tap 3
+expect ret=29/29
+said RETURN B CAT VERB
+wait 1300
+tap 3                   # .. and back to one of the three: the delay, which nobody holds now
+cc 14 127
+cc 14 127
+cc 14 127
+cc 14 127
+cc 14 127
+cc 14 127
+cc 14 127
+cc 14 127
+cc 14 127
+cc 14 127
+cc 14 127
+cc 14 127
+cc 14 127
+cc 14 127
+cc 14 127
+expect osel=0
+said DELAY
+tap 3
+expect ret=29/0
+said RETURN B DELAY
+wait 1300
+shot ret-4-b-delay
+cc 14 127               # return A again
+said Return A, Elasticat reverb
+tap 3
+cc 14 127
+cc 14 127
+cc 14 127
+cc 14 127
+cc 14 127
+cc 14 127
+cc 14 127
+cc 14 127
+cc 14 127
+cc 14 127
+cc 14 127
+cc 14 127
+cc 14 127
+cc 14 127
+cc 14 127
+expect osel=0
+tap 3                   # the delay is return B's: refused in words, and return A keeps what it holds
+expect ov=0
+said The other return already holds that one
+expect ret=29/0

@@ -1,0 +1,21 @@
+# Knob moves recorded as locks on the Move (docs/M0-AUDIT.md 110, 111): Record on, the clip playing, a knob turned.
+speech 1
+tap 42                  # track 2, a synth with clips
+expect trk=2
+expect nl=0
+tap 85                  # Play
+expect play=1
+tap 86                  # Record on
+expect rec=1
+wait 300
+note 0 127              # knob 1 touched
+cc 71 3                 # .. and turned
+said Recording lock, Filter Frequency
+wait 400
+cc 71 3
+wait 200
+note 0 0                # let go
+wait 200
+expect nl=2
+tap 86
+tap 85

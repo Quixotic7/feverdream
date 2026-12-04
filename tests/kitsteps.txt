@@ -1,0 +1,112 @@
+# A kit's sixteen strengths and sixteen pitches on the steps (docs/M0-AUDIT.md 92): a held step lights the one it has,
+# a pad pressed under it sets it, a step put in takes the last one played, and what is played is recorded so. Then the
+# Loop pads: the direction, and a lane's own length, speed and direction, for one lane or for all.
+speech 1
+expect type=2
+expect lay=0            # VELOCITY: the right sixteen are the chosen pad at sixteen strengths
+hold 3 400              # step 3 held, with nothing on it
+pad 21 100              # the third row's first: the ninth strength
+said Step 3, KICK, velocity 71
+expect nn=1
+led note 88 33554431    # the held step's strength: its pad white
+pad 21 0
+pad 5 100               # the lowest: the same note, softer. It is set, not taken out
+said Step 3, KICK, velocity 7
+expect nn=1
+led note 72 33554431
+pad 5 0
+note 18 0
+wait 400
+pad 13 100              # the fifth strength played by hand, no step held
+pad 13 0
+step 5                  # a step put in is the last pad, as hard as it was struck
+expect nn=2
+hold 5 400
+led note 80 33554431
+note 20 0
+wait 1200
+cc 49 127               # PITCHES
+step 8
+cc 49 0
+cc 14 127
+tap 3
+expect lay=3
+wait 1200
+pad 21 100              # the pad eight semitones over, by hand
+said KICK, up 8
+pad 21 0
+step 7                  # a step put in takes that pitch: a lock of the pad's own pitch
+expect nn=3
+expect nl=1
+hold 7 400
+led note 88 33554431    # the held step's pitch: its pad white
+pad 5 100               # the lowest, the pad's own pitch: set on the step, and the lock is gone
+said Step 7, KICK, at its pitch
+expect nl=0
+pad 5 0
+pad 32 100              # the highest
+said Step 7, KICK, up 15
+expect nl=1
+expect nn=3
+pad 32 0
+note 22 0
+wait 400
+hold 9 400              # an empty step held, and a pitch pressed: the pad goes onto it at that pitch
+pad 22 100
+said Step 9, KICK, up 9
+expect nn=4
+expect nl=2
+pad 22 0
+note 24 0
+wait 400
+tap 86                  # Record on, and Play: a pitch played is recorded as it was played
+tap 85
+expect play=1
+wait 1300
+pad 23 100
+wait 100
+pad 23 0
+wait 200
+expect nl=3
+expect nn=5
+tap 86
+tap 85
+expect play=0
+wait 1200
+cc 58 127               # Loop held. A kit is under LANES from the start: the pads are the chosen pad's lane
+pad 26 100              # the top row's first four: the direction
+said KICK: REVERSE
+pad 26 0
+pad 30 100              # its sixth: the pads set every lane
+wait 200
+shot d2-loop-target
+said Target: all lanes
+pad 30 0
+pad 4 100               # the lower rows: the length. Twelve steps, for all of them
+said Every lane: 12 steps
+pad 4 0
+pad 25 100
+said Every lane: FORWARD
+pad 25 0
+pad 29 100              # its fifth: one lane again
+said Target: single lane, KICK
+pad 29 0
+wait 300
+shot d0-loop-lanes
+cc 58 0
+wait 1200
+cc 49 127               # Shift + Step 7: what the list is for, for a moment
+step 7
+cc 49 0
+expect toast=CHANGE/PAD SOUND
+tap 51
+wait 1200
+cc 49 127               # Shift + Step 3: the track's settings. A knob turned shows its card, as on any page
+step 3
+cc 49 0
+cc 76 6
+wait 100
+shot d1-settings-card
+tap 3                   # a press: the track's own list (docs/M0-AUDIT.md 99)
+expect ov=21
+said NAME

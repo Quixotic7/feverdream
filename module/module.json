@@ -1,0 +1,10 @@
+{
+    "id": "feverdream",
+    "name": "Fever Dream",
+    "version": "0.1.0",
+    "api_version": 2,
+    "author": "Quixotic7",
+    "description": "A standalone groovebox: eight tracks of synths, samplers and kits, played the way Move is played",
+    "component_type": "tool",
+    "standalone": true
+}

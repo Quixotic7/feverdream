@@ -1,0 +1,46 @@
+# Elasticat's effect machines on the Move (docs/M0-AUDIT.md 103): one added from the list of effects, its picture on
+# the belt, a value named when its knob is touched, its two pages; then a second one after it.
+speech 1
+tap 42                  # track 2, a synth
+wait 1200
+cc 14 1                 # the wheel, from the sound: the + after it
+expect dev=12
+tap 3                   # a press: the effects there are
+expect ov=5
+cc 14 15                # down the list, past the engine's own eleven and Elasticat's first four: DESTROY
+tap 3
+expect ov=0
+expect fx=1
+expect dev=4
+said DESTROY ADDED
+wait 1300
+shot ecfx-1-destroy-rest
+note 3 127              # its fourth knob touched: DRIVE
+wait 80
+shot ecfx-2-destroy-touch
+note 3 0
+wait 1200
+tap 3                   # a press: into it, for its pages
+expect in=1
+wait 800
+shot ecfx-3-destroy-page
+cc 14 1                 # its ninth value has a page of its own
+wait 400
+shot ecfx-4-destroy-mix
+tap 51
+expect in=0
+cc 14 1                 # on to the + again
+expect dev=12
+tap 3
+expect ov=5
+cc 14 23                # TAPE ECHO
+tap 3
+expect ov=0
+expect fx=2
+said TAPE ECHO ADDED
+wait 1300
+shot ecfx-5-tape-rest
+tap 3
+expect in=1
+wait 800
+shot ecfx-6-tape-page

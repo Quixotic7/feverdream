@@ -1,0 +1,105 @@
+// SPDX-License-Identifier: MPL-2.0
+// An engine that is somewhere else: on the Move, or a headless one on a desk (plat/net/serve.c). To the page this
+// is what the audio thread's port is when the engine runs in the browser: it takes the same messages and gives the
+// same ones back, so nothing else in the page knows which engine it is talking to. Underneath, each message is one
+// binary WebSocket message whose first byte says what it is (the list is at the top of serve.c).
+import { opsFrom, pack } from "./cmds.js";
+
+const ascii = (s) => { const u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i) & 127; return u; };
+const join = (...parts) => { const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0)); let at = 0; for (const p of parts) { out.set(p, at); at += p.length; } return out; };
+
+export class RemotePort {
+  constructor(url) {
+    this.url = url; this.onmessage = null; this.ops = null; this.seq = 0;
+    this.focus = { t: 0, c: 0 };
+    this.waiting = [];                                  // what was asked before the engine said hello
+    this.up = false; this.met = false;                  // connected now; has been connected at all
+    this.text = new TextDecoder();
+    this.open();
+  }
+  give(data) { if (this.onmessage) this.onmessage({ data }); }
+  open() {
+    const ws = this.ws = new WebSocket(this.url);
+    ws.binaryType = "arraybuffer";
+    ws.onmessage = (e) => this.got(new Uint8Array(e.data));
+    ws.onclose = () => {                                // the engine plays on without us: keep asking for it
+      if (this.up) this.give({ link: "lost" });
+      this.up = false; this.ops = null;
+      setTimeout(() => this.open(), 1000);
+    };
+    ws.onerror = () => {};
+  }
+  raw(bytes) { if (this.ws.readyState === 1 && this.ops) this.ws.send(bytes); else this.waiting.push(bytes); }
+  // which track and clip this page looks at, and the stretch of the chosen sample's outline it wants (each end 0..32767; none: the whole)
+  sendFocus() { const b = new Uint8Array(9), v = new DataView(b.buffer), f = this.focus; b[0] = 2; v.setInt16(1, f.t, true); v.setInt16(3, f.c | ((f.wp | 0) << 8), true);
+    v.setInt16(5, f.wb > f.wa ? Math.round(f.wa * 32767) : 0, true); v.setInt16(7, f.wb > f.wa ? Math.round(f.wb * 32767) : -1, true); this.raw(b); }
+
+  // what the page posts to its engine
+  postMessage(m) {
+    if (m.k && this.met && !this.up) {                  // the engine is out of reach: a change made now would land late, or not at all. It is not kept
+      this.give({ refused: "The engine is not connected. Nothing was changed" });
+      return;
+    }
+    if (m.k) {                                          // a command: the record, then its blob. Its number comes from the engine's own list
+      const blob = m.blob ? new Uint8Array(m.blob.buffer || m.blob, m.blob.byteOffset || 0, m.blob.byteLength) : null;
+      const later = () => { const b = new Uint8Array(33 + (blob ? blob.length : 0)); b[0] = 1; pack(new DataView(b.buffer), 1, this.ops[m.name], m.flags ?? 1, ++this.seq, m.k); if (blob) b.set(blob, 33); return b; };
+      if (this.ops && this.ws.readyState === 1) this.ws.send(later()); else this.waiting.push(later);
+    } else if (m.sel) { this.focus.t = m.sel.t; this.focus.c = m.sel.c; this.focus.wa = m.sel.wa || 0; this.focus.wb = m.sel.wb || 0; this.focus.wp = m.sel.wp || 0; this.sendFocus(); }
+    else if (m.want === "snapshot") this.raw(new Uint8Array([3]));
+    else if (m.save) this.raw(join([4], ascii(String(m.save))));
+    else if (m.listen) { if (this.ws.readyState === 1 && this.ops) this.ws.send(new Uint8Array([6, m.listen.on ? 1 : 0, m.listen.spk ? 1 : 0])); }      // let me hear what the host plays (said again each second while listening)
+    else if (m.load) { const why = ascii(String(m.why || "").slice(0, 60)), name = ascii(String(m.name || "").slice(0, 200)); this.raw(join([5, why.length], why, [name.length], name, new Uint8Array(m.load))); }
+    // fresh: the browser engine's own affair; nothing to say to this one
+  }
+
+  // what the engine sends
+  got(b) {
+    const body = b.subarray(1), str = (u) => this.text.decode(u);
+    switch (b[0]) {
+      case 129: {                                       // hello: who it is, and the lists of names
+        const j = JSON.parse(str(body));
+        this.ops = opsFrom(j.cmds); this.up = true; this.met = true;
+        this.give({ link: "up", host: j.host, trignames: j.trignames, fninfo: j.fninfo, keynames: j.keynames });
+        this.sendFocus();
+        for (const w of this.waiting.splice(0)) this.ws.send(typeof w === "function" ? w() : w);
+        break;
+      }
+      case 130: this.give({ snapshot: body.slice(4) }); break;
+      case 131: this.give({ delta: body.slice() }); break;
+      case 132: this.give(this.tele(b)); break;
+      case 133: this.give({ refused: str(body) }); break;
+      case 134: { const n = body[0]; this.give({ project: body.slice(1 + n), why: str(body.subarray(1, 1 + n)) }); break; }
+      case 135: { const wn = body[1], nn = body[2 + wn]; this.give({ loaded: body[0] >= 1, notes: body[0], why: str(body.subarray(2, 2 + wn)), name: str(body.subarray(3 + wn, 3 + wn + nn)) }); break; }
+      case 136: this.give({ catalog: str(body) }); break;       // every kind of device there is: once, after hello
+      case 137: {                                       // sound: a piece's number, its frames, its rate, then two 16-bit channels
+        const v = new DataView(b.buffer, b.byteOffset + 1, 10), frames = v.getUint16(4, true), at = b.byteOffset + 11;
+        if (b.byteLength >= 11 + frames * 4) this.give({ sound: new Int16Array(b.buffer.slice(at, at + frames * 4)), seq: v.getUint32(0, true), rate: v.getUint32(6, true) });
+        break;
+      }
+    }
+  }
+  // what moves, unpacked into what the browser engine's thread posts (serve.c, tele)
+  tele(b) {
+    const buf = b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength);
+    let at = 4;
+    const f = (n) => { const a = new Float32Array(buf, at, n); at += n * 4; return a; };
+    const state = f(176), insgr = f(4), cpu = f(1)[0], live = f(32), res = f(12), scope = f(512), mscope = f(512), tum = f(50);
+    const lanes = new Uint8Array(buf, at, 256); at += 256;        // thirty-two lanes, eight bytes each
+    const wave = new Uint8Array(buf, at, 132); at += 132;
+    const mview = at + 96 <= buf.byteLength ? new Float32Array(buf, at, 24) : new Float32Array(24);       // MULTI's picture
+    at += 96;
+    const eview = at + 248 <= buf.byteLength ? new Float32Array(buf, at, 62) : new Float32Array(62);      // ELASTICAT's, after it
+    return { state, insgr, cpu: cpu < 0 ? 0 : cpu, live, res, scope, mscope, lanes, wave, tum, mview, eview };
+  }
+}
+
+// Is this page being served by an engine? Its host answers GET /engine with a line saying who it is; the development
+// server, which only serves files, does not. Returns { host } or null.
+export async function findEngine() {
+  try {
+    const r = await fetch("./engine", { cache: "no-store" });
+    if (!r.ok) return null;
+    const j = await r.json();
+    return j && j.feverdream ? j : null;
+  } catch { return null; }
+}

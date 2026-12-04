@@ -3,10 +3,16 @@
 A standalone groovebox for Ableton Move: eight tracks of synths, samplers, kits, MIDI, effect buses and audio loops,
 played the way Move is played. It runs in place of Move's own software.
 
-**Status: design.** Nothing is built yet.
+**Status: phase 1 runs.** The frame of the instrument is built and plays; its two sound devices, a basic
+subtractive synth and a basic sampler and kit, are **temporary**. See [Phase 1](#phase-1) for what is in and what
+is not.
+
+**It also runs in a browser**, as a workstation laid out like Ableton Live, on the same core: `make serve`, then
+open http://localhost:7730/. That version is being designed first; see [docs/WEB.md](docs/WEB.md).
 
 | Read | For |
 |---|---|
+| [docs/WEB.md](docs/WEB.md) | the browser version: running it, how it is built, what is there and what is not |
 | [docs/DESIGN.md](docs/DESIGN.md) | how it is played: every control, the screen, the LEDs, each feature |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | how it is built, and in what order |
 | `design/feverdream.movedesign.json` | the same design as layouts; open it in [Ableton Move Designer](https://quixotic7.github.io/abletonmovedesigner/) (Import) |
@@ -32,3 +38,41 @@ python3 design/tools/mock.py
 
 This needs Python 3 with Pillow. The board is written by hand in that script for now, so edits made to it in the
 Designer are overwritten the next time the script runs.
+
+## Phase 1
+
+```bash
+make test                    # the simulator on this machine: every script in tests/, screens into build/shots
+make package                 # the Move binaries, in Docker, as dist/feverdream-module.tar.gz
+scripts/deploy.sh            # copy to ableton@move.local; then start it from Schwung's Tools menu
+scripts/deploy.sh --test     # .. or start it with the test hook on, SILENT (--test 5: at 5% of the output)
+scripts/unit.sh run tests/smoke.txt     # play a simulator script on the unit; its real screens into build/unit
+```
+
+While it runs, Move's own software is stopped. **Shift + Step 2, then Exit to Move** leaves; the power button
+opens the same menu. The project is kept in `/data/UserData/feverdream/project.json` and saved three seconds after
+any change. WAV files in `/data/UserData/feverdream/samples/` and in Move's own Samples folder can be loaded into
+the sampler: enter it, turn the wheel left to its sample, press.
+
+Built: eight tracks in two banks, the chain with its belt, device pages and touch views, the step sequencer with
+held-step editing, locks, the TRIG page, conditions and step functions, Loop Mode with speeds and feel, Session
+Mode with clips and scenes, mute and solo, copy and delete, undo, the words for every view, and a project that
+saves itself.
+
+| Layer | Files |
+|---|---|
+| Model, undo | `core/model.c` |
+| Devices and their parameter tables | `core/devices.c` |
+| Temporary synth, sampler, mixer | `core/dsp.c` |
+| Clock, launcher, step sequencer | `core/seq.c` |
+| Gestures, modes, actions | `core/ctl.c` |
+| Screen, lights, words | `core/ui.c`, `core/leds.c`, `core/say.c` |
+| Project file | `core/store.c` |
+| Move host, desk simulator | `plat/move/`, `plat/sim/` |
+
+Not in phase 1, and dark on the unit until they are: Projects (one project for now), Workflow Settings, Groove,
+Full Velocity, Repeat / Arp, Tools, Capture, Sampling, macros and the map row, MIDI effects and audio effects,
+sends and the master chain, the Chords, Progression and Perform layouts, views, the browser beyond samples, the
+web interface. The voice is written and tested as words but not yet wired to Schwung's screen reader on the unit:
+its lines go to the host's log. Audio and control share one lock for now, where `docs/ARCHITECTURE.md` asks for
+lock-free queues.

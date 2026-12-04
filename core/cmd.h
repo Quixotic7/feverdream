@@ -1,0 +1,127 @@
+/* SPDX-License-Identifier: MPL-2.0 */
+/* The command layer (docs/M0-AUDIT.md 5.2). fd_cmd_apply is the one way the project is changed from outside the
+ * core: the page, a network client, a test and the Move's own controls all send these records. A command
+ * carries everything it needs; none depends on one sent before it, except through the project itself. */
+#ifndef FD_CMD_H
+#define FD_CMD_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+enum { N0, NT, NTC };
+#define FD_CMD(name, num, needs, doc) FC_##name = num,
+enum {
+#include "cmd.def"
+    FC_END
+};
+#undef FD_CMD
+
+enum {
+    FD_CF_CONT = 1,             /* this goes on with a gesture already begun: no new step for undo */
+};
+
+/* The record, the same bytes in C, in WebAssembly and on the wire (little-endian, 32 bytes). A place that names
+ * nothing holds -1. Until devices have ids of their own (M2b), dv is a device's place in its track: core.h's DV_*. */
+typedef struct {
+    uint16_t op, flags;
+    uint32_t seq;               /* the sender's count, given back in the reply */
+    int16_t t, c, dv, pad;      /* track, clip, device, kit pad */
+    int32_t a, b, d;
+    float v;
+} fd_cmd;
+
+typedef struct {
+    uint32_t seq, rev;          /* rev: the project's revision after it */
+    int32_t result;             /* what the command gives back, where it gives something; -1 with err set: refused */
+    char err[64];               /* why it was refused, in words; empty: it was done */
+} fd_reply;
+
+/* what the next clip kept for undo is to be called, by a sender in the same program that has a name for it; it
+ * lasts one command */
+void fd_cmd_undo_name(const char *what);
+
+/* blob: the bytes a few commands carry (a name, a project, a sound), or 0. r may be 0. Returns 1 if it was done */
+int fd_cmd_apply(const fd_cmd *c, const void *blob, int nblob, fd_reply *r);
+
+/* A command in three steps, for a host where the thread that asks is not the one that makes the sound (cross.h).
+ *   fd_cmd_prepare  by the asker: whatever of the command takes time or memory. A project's text is parsed into a
+ *                   project of its own; a sound's memory is taken and filled
+ *   fd_cmd_apply2   by the audio thread: the change itself. It allocates nothing, frees nothing, reads no file
+ *   fd_cmd_finish   by the asker again: lets go of what the command did not take, and of the sounds it replaced
+ * fd_cmd_apply is the three in a row, for where one thread does everything. */
+struct fd_project;
+typedef struct {
+    struct fd_project *proj; int proj_ok, lost, notes; float *pcm; int frames; char name[24];
+    int ea, eb;                 /* SAMPLE_EDIT, a trim: how many frames the sound had, and the first that was kept */
+    int ch;                     /* PAD_SAMPLE, PAD_BAKE: 2 when pcm is of two channels, the right's frames after the left's and four more */
+    float *lpcm[7]; int lframes[7], nlp;    /* PAD_COPY: the same for each of the pad's further layers that has a sound of its own (docs/M0-AUDIT.md 82); nlp: how many were asked for */
+    float *tpcm[48]; int tframes[48];   /* TRACK_COPY: the same for every place of the track copied that has a sound of its own */
+    int bars;                   /* GRAB: how many bars pcm holds */
+    char ref[96];               /* a sound the host stored with the project: what the project is to call it */
+    char (*names)[64];          /* SOUNDS_CLEAN: room for the stored sounds the project still names, filled by the change itself */
+    int nnames, names_ok;
+    /* PRESET_LOAD: the kind of device the preset is for, its values (by id), which preset of the engine's own it began as; or why it will not do */
+    const void *ptype;
+    float pvals[128];           /* (FD_NSYNV: the most values a device has) */
+    char ppath[160];            /* .. and, of a pad's or a sampler's preset, the sound it names */
+    char ppool[16][160];        /* .. and, of an ELASTICAT's, all sixteen of its sounds by place, where has_pool */
+    int has_pool;
+    char pname[12];             /* PRESET_LOAD, KIT_LOAD: what the text calls itself */
+    int ppreset, kit_ok, kit_left;      /* KIT_LOAD: the kit is read into proj's first track; how many of its devices are not installed */
+    char why[64];
+} fd_prep;
+void fd_cmd_prepare(const fd_cmd *c, const void *blob, int nblob, fd_prep *p);
+int fd_cmd_apply2(const fd_cmd *c, const void *blob, int nblob, fd_prep *p, fd_reply *r);
+void fd_cmd_finish(fd_prep *p);
+
+/* The project's revision: it goes up by one with every command that changed the project. */
+uint32_t fd_rev(void);
+
+/* What has changed since this was last asked: the pieces a client is sent again. Asking clears it. */
+typedef struct {
+    uint8_t all;                /* everything: a new, loaded or undone project */
+    uint8_t project;            /* tempo, key, master, the returns' and master's values, loop, scene names */
+    uint8_t track;              /* a bit a track: its name, mix, devices and pads */
+    uint8_t arr;                /* a bit a track: its arrangement */
+    uint16_t clip[8];           /* a bit a clip, for each track */
+} fd_dirty;
+void fd_dirty_take(fd_dirty *out);
+
+/* What changed since it was last asked, as text a client applies to its copy (store.c): 0 when nothing did. From
+ * malloc; n: its length. */
+char *fd_delta_text(size_t *n);
+/* the same text for a copy of the project kept elsewhere: what changed in it, by the dirty marks and the revision given
+ * (store.c). The copy's keeper calls this, on its own thread */
+struct fd_project;
+char *st_delta_text(const struct fd_project *p, const fd_dirty *d, uint32_t rev, size_t *n);
+/* A preset's text read (store.c): the kind of device it is for (a void pointer to keep this header free of core.h), its
+ * values by id over that kind's first values, and the engine's own preset it names. 0, with why, when it will not do.
+ * And a kit's text read into the first track of a project of its own: 0 when it is not a kit. */
+int st_preset_pool(const char *text, size_t n, char (*pool)[160]);
+int st_preset_parse(const char *text, size_t n, const void **type, float *vals, int *preset, char *path, int pathcap, char *why, int cap);
+int st_kit_parse(const char *text, size_t n, struct fd_project *into, int *left_out);
+void fd_host_track_sounds(int t);                       /* the platform's part: a track's pads were replaced, put a sound on each */
+
+/* The interim rule for code that still changes the project without a command (the Move's own controls, core/ctl.c):
+ * everything is marked as changed, so every client takes the whole project again. Such code already calls st_mark
+ * when it changes something; st_mark calls this unless a command is what is running. */
+void fd_touch_all(void);
+/* A recording (rec.c) waits to be put away: the host gives AUDIO_REC's settle from a thread that may take the time.
+ * fd_rec_settle does it where one thread does everything, and says whether there was one */
+int fd_rec_waiting(void);
+int fd_bake_waiting(void);     /* a pad baked waits to be put away the same way (PAD_BAKE, b 2): fd_rec_settle gives that too */
+int fd_rec_settle(void);
+int fd_cmd_busy(void);
+
+/* For a test or a recorder: called with every command before it is looked at. 0: nobody listens. */
+extern void (*fd_cmd_tap)(const fd_cmd *c, const void *blob, int nblob);
+
+/* A command's name and what its fields mean, from cmd.def; 0 for a number that is not a command. */
+const char *fd_cmd_name(int op);
+const char *fd_cmd_doc(int op);
+
+/* The platform's part: after the project was replaced whole, put a sound on every pad (the built-in ones, or the
+ * files the project names). The core has a version that does nothing, for platforms that have not written theirs. */
+void fd_host_sounds(void);
+
+#endif

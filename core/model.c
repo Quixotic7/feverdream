@@ -1,0 +1,1315 @@
+/* The project: tracks, clips, notes, locks, and the edits on them (docs/ARCHITECTURE.md 5). */
+#include <stdio.h>
+#include <string.h>
+
+#include "core.h"
+#include "tone.h"
+
+fd_project P;
+
+const int FD_SPEED_TICKS[FD_NSPEED] = { 18432, 9216, 4608, 2304, 1536, 1152, 768, 576 };
+const char *const FD_SPEED_NAME[FD_NSPEED] = { "1/16X", "1/8X", "1/4X", "1/2X", "3/4X", "1X", "3/2X", "2X" };
+const char *const FD_SPEED_SAY[FD_NSPEED] = { "one sixteenth", "one eighth", "one quarter", "one half",
+                                              "three quarters", "one times", "one and a half times", "two times" };
+const char *const FD_FUNC_NAME[FN_N] = { "NONE", "RESTART", "REVERSE", "FORWARD", "FLIP", "RANDOM", "RND FN", "LEAP",
+                                         "JUMP", "JUMP PG", "REPEAT" };
+const char *const FD_DIR_NAME[DIR_N] = { "FORWARD", "REVERSE", "PENDULUM", "RANDOM" };
+const char *const FD_TYPE_NAME[TY_N] = { "SYNTH", "SAMPLER", "KIT", "AUDIO", "EMPTY" };
+const char *const FD_LAYOUT_NAME[LY_N] = { "ISO KEY", "ISO CHROM", "2 OCTAVES", "4 OCTAVES" };
+const char *const FD_NOTE_NAME[12] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
+const char *const FD_SCALE_NAME[FD_NSCALE] = { "MAJOR", "MINOR", "DORIAN", "MIXOLYD", "LYDIAN", "PHRYGIAN", "LOCRIAN",
+                                               "HARM MIN", "MEL MIN", "MAJ PENT", "MIN PENT", "BLUES" };
+static const int8_t SCALE[FD_NSCALE][8] = {
+    { 0, 2, 4, 5, 7, 9, 11, -1 }, { 0, 2, 3, 5, 7, 8, 10, -1 }, { 0, 2, 3, 5, 7, 9, 10, -1 }, { 0, 2, 4, 5, 7, 9, 10, -1 },
+    { 0, 2, 4, 6, 7, 9, 11, -1 }, { 0, 1, 3, 5, 7, 8, 10, -1 }, { 0, 1, 3, 5, 6, 8, 10, -1 }, { 0, 2, 3, 5, 7, 8, 11, -1 },
+    { 0, 2, 3, 5, 7, 9, 11, -1 }, { 0, 2, 4, 7, 9, -1 }, { 0, 3, 5, 7, 10, -1 }, { 0, 3, 5, 6, 7, 10, -1 } };
+/* warm for 1-4, cool for 5-8 (docs/DESIGN.md 3.2): orange, amber, yellow, chartreuse; turquoise, sky, periwinkle, purple */
+const uint8_t FD_TRACK_COL[FD_NT] = { 3, 8, 40, 9, 15, 16, 21, 23 };
+const uint8_t FD_TRACK_DIM[FD_NT] = { 69, 79, 77, 81, 93, 95, 105, 109 };
+const uint8_t FD_TRACK_RGB[FD_NT][3] = { { 255, 110, 20 }, { 255, 170, 0 }, { 255, 230, 30 }, { 150, 235, 40 },
+                                         { 30, 220, 190 }, { 60, 170, 255 }, { 130, 130, 255 }, { 180, 90, 255 } };
+
+static int scale_n(void)
+{
+    int n = 0;
+    while (n < 8 && SCALE[P.scale % FD_NSCALE][n] >= 0)
+        n++;
+    return n;
+}
+
+int m_scale_pitch(int degree)
+{
+    const int n = scale_n();
+    int oct = degree / n, i = degree % n;
+    if (i < 0)
+        i += n, oct--;
+    return P.root + 12 * oct + SCALE[P.scale % FD_NSCALE][i];
+}
+
+int m_in_scale(int pitch)
+{
+    const int pc = ((pitch - P.root) % 12 + 12) % 12, n = scale_n();
+    int i;
+    for (i = 0; i < n; i++)
+        if (SCALE[P.scale % FD_NSCALE][i] == pc)
+            return 1;
+    return 0;
+}
+
+int m_t_root(const fd_track *t) { return t->ssrc == SS_TRACK ? t->sroot % 12 : P.root; }
+int m_t_scale(const fd_track *t) { return t->ssrc == SS_NONE ? -1 : t->ssrc == SS_TRACK ? t->sscale % FD_NSCALE : P.scale % FD_NSCALE; }
+int m_t_scale_pitch(const fd_track *t, int degree)
+{
+    const int sc = m_t_scale(t), root = m_t_root(t);
+    int n = 0, oct, i;
+    if (sc < 0)
+        return root + degree;
+    while (n < 8 && SCALE[sc][n] >= 0)
+        n++;
+    oct = degree / n, i = degree % n;
+    if (i < 0)
+        i += n, oct--;
+    return root + 12 * oct + SCALE[sc][i];
+}
+int m_t_in_scale(const fd_track *t, int pitch)
+{
+    const int sc = m_t_scale(t), pc = ((pitch - m_t_root(t)) % 12 + 12) % 12;
+    int i;
+    if (sc < 0)
+        return 1;
+    for (i = 0; i < 8 && SCALE[sc][i] >= 0; i++)
+        if (SCALE[sc][i] == pc)
+            return 1;
+    return 0;
+}
+
+void m_note_name(int pitch, char out[8]) { snprintf(out, 8, "%s%d", FD_NOTE_NAME[pitch % 12], pitch / 12 - 2); }
+
+void m_trig_default(fd_trig *t)
+{
+    t->chance = 100, t->cond = 0, t->ratch = 1, t->func = FN_NONE, t->amt = 1, t->flags = 0;
+}
+
+void m_clip_init(fd_clip *c)
+{
+    int i;
+    memset(c, 0, sizeof *c);
+    c->speed = 5, c->pages = 1, c->len = 16;
+    c->ae = 1;
+    for (i = 0; i < FD_NS; i++)
+        m_trig_default(&c->t[i]);
+}
+
+static const float SYN_INIT[4][SY_NP] = {
+    /* bass */ { 0, 1, -1, 0.12f, 0.35f, 0.5f, 0, 0, 0.38f, 0.25f, 0.72f, 0.5f, 0, 0.32f, 0.1f, 0.2f, 0, 0.4f, 0.7f, 0.18f, 0.6f, 0.7f, 0.4f, 0, 0, 0, 0.5f },
+    /* lead */ { 0, 0, 0, 0.2f, 0.5f, 0, 0, 0.1f, 0.6f, 0.3f, 0.65f, 0.5f, 0, 0.4f, 0.4f, 0.3f, 0, 0.45f, 0.8f, 0.3f, 0.6f, 0.65f, 0.55f, 0, 0.05f, 0, 0.5f },
+    /* pad */ { 0, 1, 0, 0.25f, 0.5f, 0.2f, 0, 0, 0.5f, 0.15f, 0.6f, 0.5f, 0.45f, 0.6f, 0.6f, 0.55f, 0.45f, 0.6f, 0.85f, 0.55f, 0.4f, 0.6f, 0.3f, 0, 0, 0.15f, 0.4f },
+    /* pluck */ { 1, 0, 1, 0.08f, 0.4f, 0, 0, 0, 0.45f, 0.35f, 0.8f, 0.6f, 0, 0.28f, 0, 0.25f, 0, 0.33f, 0, 0.3f, 0.7f, 0.7f, 0.4f, 0, 0, 0, 0.3f } };
+
+/* the starter presets, in the order of each engine's values (core.h FM_*, PL_*, DR_*) */
+static const char *const SUB_PRE[4] = { "BASS", "LEAD", "PAD", "PLUCK" };
+static const char *const FM_PRE[5] = { "E PIANO", "BELL", "FM BASS", "ORGAN", "BRASS" };
+static const float FM_INIT[5][FM_NP] = {
+    { 1, 0.5f, 0.42f, 0, 0.8f, 0.4f, 0.15f, 12, 0.3f, 0.6f, 0, 0.6f, 0, 0.35f, 0.7f, 0.7f, 0.5f, 0 },
+    { 7, 0.52f, 0.5f, 0, 0.6f, 0.62f, 0.3f, 3, 0.2f, 0.4f, 0, 0.72f, 0, 0.6f, 0.6f, 0.65f, 0.5f, 0 },
+    { 1, 0.5f, 0.6f, 0.3f, 0.9f, 0.3f, 0.1f, 0, 0.3f, 0.5f, 0, 0.42f, 0.6f, 0.15f, 0.6f, 0.75f, 0.5f, 0 },
+    { 2, 0.5f, 0.3f, 0.2f, 0, 0.3f, 1, 3, 0.15f, 0, 0.05f, 0.3f, 1, 0.12f, 0.2f, 0.62f, 0.55f, 0.2f },
+    { 1, 0.5f, 0.5f, 0.35f, 0.7f, 0.5f, 0.6f, 1, 0, 0.6f, 0.2f, 0.4f, 0.8f, 0.2f, 0.6f, 0.7f, 0.5f, 0.12f } };
+static const char *const PL_PRE[5] = { "NYLON", "STEEL", "HARP", "MUTED", "KOTO" };
+static const float PL_INIT[5][PL_NP] = {
+    { 0.5f, 0.55f, 0.5f, 0.3f, 0, 0.1f, 0.3f, 0, 0.7f, 0.75f },
+    { 0.85f, 0.85f, 0.65f, 0.15f, 0.3f, 0.08f, 0.35f, 0, 0.7f, 0.7f },
+    { 0.4f, 0.7f, 0.75f, 0.5f, 0, 0.1f, 0.6f, 0, 0.6f, 0.75f },
+    { 0.6f, 0.3f, 0.25f, 0.2f, 0, 0.1f, 0.1f, 0.2f, 0.7f, 0.8f },
+    { 0.9f, 0.75f, 0.45f, 0.08f, 0.5f, 0.15f, 0.3f, 0.3f, 0.7f, 0.7f } };
+#define NDRUM 8
+static const char *const DR_PRE[NDRUM] = { "SYN KICK", "SYN SNARE", "SYN HAT", "SYN OPEN", "SYN CLAP", "SYN TOM", "SYN BELL", "SYN ZAP" };
+static const float DR_INIT[NDRUM][DR_NP] = {
+    { 0, 36, 0.6f, 0.35f, 0.45f, 0.03f, 0.05f, 0.2f, 0.2f, 0.5f, 0.85f },
+    { 1, 50, 0.25f, 0.2f, 0.22f, 0.6f, 0.35f, 0.6f, 0.1f, 0.5f, 0.8f },
+    { 3, 96, 0, 0.1f, 0.08f, 0.7f, 0.12f, 0.95f, 0, 0.5f, 0.6f },
+    { 3, 96, 0, 0.1f, 0.4f, 0.7f, 0.5f, 0.95f, 0, 0.5f, 0.55f },
+    { 0, 60, 0, 0.1f, 0.02f, 1, 0.33f, 0.7f, 0.1f, 0.5f, 0.75f },
+    { 0, 45, 0.3f, 0.4f, 0.4f, 0.03f, 0.05f, 0.3f, 0.1f, 0.5f, 0.8f },
+    { 3, 67, 0, 0.1f, 0.4f, 0, 0.1f, 0.5f, 0, 0.5f, 0.6f },
+    { 0, 60, 1, 0.55f, 0.3f, 0, 0.1f, 0.5f, 0.3f, 0.5f, 0.7f } };
+
+int m_preset_n(int engine) { return engine == EN_TONE ? tn_preset_n() : engine >= EN_N || engine == EN_MULTI || engine == EN_ELASTI ? 1 : engine == EN_SUB ? 4 : 5; }        /* an instrument from outside has the one sound its description gives */
+const char *m_preset_name(int engine, int i)
+{
+    i = (i % m_preset_n(engine) + m_preset_n(engine)) % m_preset_n(engine);
+    return engine == EN_TONE ? tn_preset_name(i) : engine >= EN_N || engine == EN_ELASTI ? "INIT" : engine == EN_MULTI ? "MULTI" : engine == EN_FM ? FM_PRE[i] : engine == EN_PLUCK ? PL_PRE[i] : SUB_PRE[i];
+}
+void m_engine_set(fd_track *t, int engine, int preset)
+{
+    engine = engine < 0 || (engine >= EN_N && !r_inclass(engine)) ? EN_SUB : engine;       /* one of the engine's own, or an instrument from outside */
+    preset = (preset % m_preset_n(engine) + m_preset_n(engine)) % m_preset_n(engine);
+    if (engine != t->engine)
+        t->id_src = 0;                                  /* another instrument is another device: m_ids_fix gives it its id */
+    t->engine = (uint8_t)engine, t->preset = (uint8_t)preset;
+    memset(t->synth, 0, sizeof t->synth);
+    if (engine == EN_TONE) tn_preset(preset, t->synth);                 /* FIZZ's own sounds, from its engine */
+    else if (engine >= EN_N || engine == EN_MULTI || engine == EN_ELASTI) dev_defaults(dev_engine(engine), t->synth, FD_NSYNV);         /* what its own description says each value starts at */
+    else if (engine == EN_FM) memcpy(t->synth, FM_INIT[preset], sizeof FM_INIT[0]);
+    else if (engine == EN_PLUCK) memcpy(t->synth, PL_INIT[preset], sizeof PL_INIT[0]);
+    else memcpy(t->synth, SYN_INIT[preset], sizeof SYN_INIT[0]);
+}
+int m_drum_preset_n(void) { return NDRUM; }
+const char *m_drum_preset_name(int i) { return DR_PRE[(i % NDRUM + NDRUM) % NDRUM]; }
+void m_drum_preset(fd_slot *s, int i)
+{
+    i = (i % NDRUM + NDRUM) % NDRUM;
+    if (s->src != SRC_DRUM)
+        s->id = 0;                                      /* the pad holds another device now */
+    s->src = SRC_DRUM;
+    memcpy(s->d, DR_INIT[i], sizeof s->d);
+    snprintf(s->path, sizeof s->path, "drum:%d", i);
+}
+/* (the decay 8 s and the release 46 ms, as they were when their knobs ended at 8 s: see m_sampler_old) */
+#define SM_K_ATT 0.837488f      /* a time on the old attack knob (1 ms to 4 s) is this much of the way along the new one (to 20 s) */
+#define SM_K_DR 0.785481f       /* .. and on the old decay and release knobs (5 ms to 8 s), of the new ones (to 60 s) */
+static const float SM_DEF[SM_NP] = { 0, 1, 0.5f, 0, SM_K_DR, 1, 0.5f, 0.8f, 0, 0, 1, 0.3f * SM_K_DR, 0, 0, 1, 0, 0, 0, 0, 0,
+                                      0, 0.5f, 0.5f, 0.403677f, 0, 0, 0, 0, 0, 0.5f, 0.534026f };     /* no effect; the LFO at 1 Hz, moving nothing; the pitch not moved, over 200 ms */
+/* A sampler's values as a file of version 1 has them, made what they mean now, so that it sounds as it did: its
+ * second value was a length, of what was left after the start; its filter was there whenever its frequency was
+ * turned down; and its second mode held at full while the note was down and fell away by its decay when let go */
+void m_sampler_old(float *p, int ver)
+{
+    if (ver < 2) {
+        p[SM_END] = p[SM_START] + p[SM_END] * (1 - p[SM_START]);
+        p[SM_FILT] = p[SM_CUT] > 0.995f ? 0 : 1, p[SM_RES] = 0;
+        p[SM_SUS] = 1, p[SM_REL] = p[SM_MODE] > 0.5f ? p[SM_DEC] : SM_DEF[SM_REL];
+        p[SM_LOOP] = 0, p[SM_LSTART] = 0, p[SM_LEND] = 1;
+    }
+    /* Until version 3 a sound that played out had an attack and a decay; now it has a fade in and a fade out, and the
+     * envelope is CLASSIC's (docs/M0-AUDIT.md 70). One with a decay becomes CLASSIC with no sustain and a release as
+     * long as its decay: it falls away at the one rate whether the note is held or let go, which is what it did. One
+     * with none stays as it is, its attack its fade in: the same rise */
+    if (ver < 3) {
+        p[SM_FIN] = 0, p[SM_FOUT] = 0;
+        if (p[SM_MODE] < 0.5f) {
+            if (p[SM_DEC] <= 0.995f) p[SM_MODE] = 1, p[SM_SUS] = 0, p[SM_REL] = p[SM_DEC];
+            else p[SM_FIN] = p[SM_ATT];
+        }
+    }
+    /* Until version 4 the attack's knob ended at 4 s and the decay's and the release's at 8 s; they end at 20 s and at
+     * 60 s now (docs/M0-AUDIT.md 72). A value is moved along its knob to where the same time lies */
+    p[SM_ATT] *= SM_K_ATT, p[SM_DEC] *= SM_K_DR, p[SM_REL] *= SM_K_DR;
+}
+/* a pad's routing as a new pad has it: no choke group, into the effects before the first, nothing to the returns, all of it into the effects */
+void m_strip_new(float *strip) { memset(strip, 0, sizeof(float) * PS_NP), strip[PS_FX] = 1, strip[PS_NOREP] = 1; }
+const char *const FD_PM_NAME[PM_N] = { "STACK", "VELOCITY", "CYCLE", "RANDOM", "MORPH", "SEQUENCE" };
+/* a layer's own values as a new one has them: as loud as it is made, every strength, as likely as any, heard */
+static void lay_new(float *lay) { memset(lay, 0, sizeof(float) * LA_NP), lay[LA_LEVEL] = FD_LAY_UNITY, lay[LA_HI] = 1, lay[LA_CHANCE] = 1; }
+int m_pad_heard(const fd_track *t, int pad)
+{
+    const uint32_t bit = 1u << (pad & (FD_NPAD - 1));
+    return !(t->pmute & bit) && (!t->psolo || (t->psolo & bit));
+}
+int m_pad_empty(const fd_slot *s) { return s->src == SRC_SAMPLE && !s->path[0]; }
+void m_pad_clear(fd_slot *s)
+{
+    memset(s, 0, sizeof *s);
+    m_strip_new(s->strip);
+    s->src = SRC_SAMPLE;
+    memcpy(s->p, SM_DEF, sizeof SM_DEF);
+    memcpy(s->d, DR_INIT[0], sizeof s->d);
+    lay_new(s->lay);
+}
+int m_pad_listed(const fd_track *t, int pad) { return pad < 16 || !m_pad_empty(&t->slot[pad & (FD_NPAD - 1)]) || t->lay[pad & (FD_NPAD - 1)][0]; }
+
+/* ------------------------------------------------------------------ a pad's layers (core.h, docs/M0-AUDIT.md 82) */
+int m_lay_n(const fd_track *t, int pad)
+{
+    const uint8_t *l = t->lay[pad & (FD_NPAD - 1)];
+    int n = 0;
+    while (t->type == TY_KIT && n < FD_NLAY - 1 && l[n])
+        n++;
+    return n + 1;
+}
+int m_lay_slot(const fd_track *t, int pad, int i)
+{
+    pad &= FD_NPAD - 1;
+    return i == 0 ? pad : i > 0 && i < m_lay_n(t, pad) ? t->lay[pad][i - 1] : -1;
+}
+int m_slot_pad(const fd_track *t, int slot)
+{
+    slot &= FD_NSLOT - 1;
+    return slot < FD_NPAD ? slot : t->slot[slot].of ? (t->slot[slot].of - 1) & (FD_NPAD - 1) : -1;
+}
+int m_slot_lay(const fd_track *t, int slot)
+{
+    const int pad = m_slot_pad(t, slot);
+    int i;
+    slot &= FD_NSLOT - 1;
+    if (slot < FD_NPAD)
+        return 0;
+    for (i = 0; pad >= 0 && i < FD_NLAY - 1; i++)
+        if (t->lay[pad][i] == slot)
+            return i + 1;
+    return -1;
+}
+int m_cur_slot(const fd_track *t)
+{
+    const int pad = t->pad_sel & (FD_NPAD - 1), s = t->type == TY_KIT ? m_lay_slot(t, pad, t->lay_sel) : 0;
+    return t->type != TY_KIT ? 0 : s < 0 ? pad : s;
+}
+void m_lay_fix(fd_track *t)
+{
+    uint8_t used[FD_NSLOT] = { 0 };
+    int pad, i, n;
+    for (i = FD_NPAD; i < FD_NSLOT; i++)
+        t->slot[i].of = 0;
+    for (pad = 0; pad < FD_NPAD; pad++) {
+        uint8_t *l = t->lay[pad];
+        for (i = 0, n = 0; i < FD_NLAY - 1; i++) {
+            const int s = l[i];
+            if (t->type == TY_KIT && s >= FD_NPAD && s < FD_NSLOT && !used[s])
+                used[s] = 1, l[n++] = (uint8_t)s, t->slot[s].of = (uint8_t)(pad + 1);
+        }
+        while (n < FD_NLAY - 1)
+            l[n++] = 0;
+    }
+    if (t->type != TY_KIT || t->lay_sel >= m_lay_n(t, t->pad_sel))
+        t->lay_sel = 0;
+}
+int m_lay_add(fd_track *t, int pad)
+{
+    const int n = m_lay_n(t, pad);
+    int s;
+    pad &= FD_NPAD - 1;
+    if (t->type != TY_KIT || n >= FD_NLAY)
+        return -1;
+    for (s = FD_NPAD; s < FD_NSLOT && t->slot[s].of; s++)
+        ;
+    if (s >= FD_NSLOT)
+        return -2;
+    m_pad_clear(&t->slot[s]);
+    t->lay[pad][n - 1] = (uint8_t)s;
+    t->slot[s].of = (uint8_t)(pad + 1);
+    return s;
+}
+void m_lay_del(fd_track *t, int pad, int i)
+{
+    const int n = m_lay_n(t, pad), s = m_lay_slot(t, pad, i);
+    int j;
+    pad &= FD_NPAD - 1;
+    if (i < 1 || s < FD_NPAD)
+        return;
+    for (j = i; j < n - 1; j++)
+        t->lay[pad][j - 1] = t->lay[pad][j];
+    t->lay[pad][n - 2] = 0;
+    m_pad_clear(&t->slot[s]);
+    if (pad == (t->pad_sel & (FD_NPAD - 1)) && t->lay_sel >= i && t->lay_sel > 0)
+        t->lay_sel--;                                   /* the one shown stays the one shown, or its neighbour if it was this one */
+}
+int m_lay_there(const fd_track *t, int pad, int i)
+{
+    const int n = m_lay_n(t, pad), s = m_lay_slot(t, pad, i);
+    int j, solo = 0;
+    if (s < 0 || t->slot[s].lay[LA_MUTE] > 0.5f)
+        return 0;
+    for (j = 0; j < n; j++)
+        solo |= t->slot[m_lay_slot(t, pad, j)].lay[LA_SOLO] > 0.5f;
+    return !solo || t->slot[s].lay[LA_SOLO] > 0.5f;
+}
+void m_slot_swap(fd_slot *a, fd_slot *b)
+{
+    fd_slot x = *a;
+    memcpy(a->path, b->path, sizeof a->path), memcpy(a->p, b->p, sizeof a->p), memcpy(a->d, b->d, sizeof a->d), memcpy(a->lay, b->lay, sizeof a->lay);
+    a->src = b->src, a->id = b->id;
+    memcpy(b->path, x.path, sizeof b->path), memcpy(b->p, x.p, sizeof b->p), memcpy(b->d, x.d, sizeof b->d), memcpy(b->lay, x.lay, sizeof b->lay);
+    b->src = x.src, b->id = x.id;
+}
+void m_pad_sample(fd_slot *s)
+{
+    if (s->src == SRC_SAMPLE)
+        return;
+    s->src = SRC_SAMPLE, s->id = 0;                     /* another device: nothing of the drum synth's is left under it */
+    memcpy(s->p, SM_DEF, sizeof SM_DEF);
+}
+void m_insert_set(fd_track *t, int slot, int kind)
+{
+    kind = kind < 0 || !r_type_ins(kind) ? IN_NONE : kind;      /* a kind the engine has, its own or one from outside */
+    slot = slot < 0 ? 0 : slot >= FD_NINS ? FD_NINS - 1 : slot;
+    if (kind != t->ins[slot])
+        t->id_ins[slot] = 0;                            /* another kind of effect is another device */
+    t->ins[slot] = (uint8_t)kind;
+    memset(t->insp[slot], 0, sizeof t->insp[0]);
+    dev_defaults(dev_insert(kind), t->insp[slot], FD_INSP);
+}
+/* the chain of effects: packed from the front, so a place in it is a place in the signal's path */
+int m_insert_n(const fd_track *t)
+{
+    int n = 0;
+    while (n < FD_NINS && t->ins[n] != IN_NONE)
+        n++;
+    return n;
+}
+static void ins_copy(fd_track *t, int to, int from)
+{
+    const int bit = (t->off >> from) & OFF_INS ? 1 : 0;
+    t->ins[to] = t->ins[from], t->id_ins[to] = t->id_ins[from];
+    memcpy(t->insp[to], t->insp[from], sizeof t->insp[0]);
+    t->off = (uint8_t)((t->off & ~(OFF_INS << to)) | (bit ? OFF_INS << to : 0));
+}
+void m_insert_pack(fd_track *t)
+{
+    int i, n = 0;
+    for (i = 0; i < FD_NINS; i++)
+        if (t->ins[i] != IN_NONE) {
+            if (i != n)
+                ins_copy(t, n, i);
+            n++;
+        }
+    for (i = n; i < FD_NINS; i++)
+        t->ins[i] = IN_NONE, t->id_ins[i] = 0, t->off = (uint8_t)(t->off & ~(OFF_INS << i));
+}
+int m_insert_add(fd_track *t, int at, int kind)
+{
+    int n, i;
+    m_insert_pack(t);
+    n = m_insert_n(t);
+    if (n >= FD_NINS || kind <= IN_NONE || !r_type_ins(kind))
+        return -1;
+    at = at < 0 || at > n ? n : at;
+    for (i = n; i > at; i--)
+        ins_copy(t, i, i - 1);
+    t->off = (uint8_t)(t->off & ~(OFF_INS << at));
+    t->ins[at] = IN_NONE, t->id_ins[at] = 0;            /* a new device, whatever stood there */
+    m_insert_set(t, at, kind);
+    return at;
+}
+void m_insert_del(fd_track *t, int at)
+{
+    if (at < 0 || at >= FD_NINS)
+        return;
+    t->ins[at] = IN_NONE;
+    m_insert_pack(t);
+}
+void m_insert_move(fd_track *t, int from, int to)
+{
+    const int n = m_insert_n(t);
+    uint8_t kind;
+    uint32_t id;
+    float par[FD_INSP];
+    int off, i;
+    if (from < 0 || from >= n || to < 0 || to >= n || from == to)
+        return;
+    kind = t->ins[from], id = t->id_ins[from], off = (t->off >> from) & OFF_INS;
+    memcpy(par, t->insp[from], sizeof par);
+    if (from < to)
+        for (i = from; i < to; i++)
+            ins_copy(t, i, i + 1);
+    else
+        for (i = from; i > to; i--)
+            ins_copy(t, i, i - 1);
+    t->ins[to] = kind, t->id_ins[to] = id;
+    memcpy(t->insp[to], par, sizeof par);
+    t->off = (uint8_t)((t->off & ~(OFF_INS << to)) | (off ? OFF_INS << to : 0));
+}
+/* ------------------------------------------------------------------ the arrangement */
+int m_arr_put(fd_track *t, int bar, int len, int clip);
+int m_arr_at(const fd_track *t, int bar)
+{
+    int i;
+    for (i = 0; i < t->na; i++)
+        if (bar >= t->arr[i].bar && bar < t->arr[i].bar + t->arr[i].len)
+            return i;
+    return -1;
+}
+void m_arr_del(fd_track *t, int idx)
+{
+    if (idx < 0 || idx >= t->na)
+        return;
+    memmove(&t->arr[idx], &t->arr[idx + 1], sizeof(fd_arr) * (size_t)(t->na - idx - 1));
+    t->na--;
+}
+void m_arr_clear(fd_track *t, int bar)
+{
+    const int i = m_arr_at(t, bar);
+    fd_arr a;
+    if (i < 0)
+        return;
+    a = t->arr[i];
+    m_arr_del(t, i);
+    if (bar > a.bar)
+        m_arr_put(t, a.bar, bar - a.bar, a.clip);
+    if (a.bar + a.len > bar + 1)
+        m_arr_put(t, bar + 1, a.bar + a.len - bar - 1, a.clip);
+}
+int m_arr_put(fd_track *t, int bar, int len, int clip)
+{
+    int i, end;
+    if (bar < 0 || bar > 9999 || len < 1 || clip < 0 || clip >= FD_NC)
+        return -1;
+    len = len > 999 ? 999 : len;
+    end = bar + len;
+    for (i = t->na - 1; i >= 0; i--) {                  /* what it covers gives way */
+        fd_arr *a = &t->arr[i];
+        const int ae = a->bar + a->len;
+        if (ae <= bar || a->bar >= end)
+            continue;
+        if (a->bar < bar)
+            a->len = (uint16_t)(bar - a->bar);          /* its start stays, cut where the new one begins */
+        else if (ae > end)
+            a->len = (uint16_t)(ae - end), a->bar = (uint16_t)end;
+        else
+            m_arr_del(t, i);
+    }
+    if (t->na >= FD_NARR)
+        return -1;
+    t->arr[t->na].bar = (uint16_t)bar, t->arr[t->na].len = (uint16_t)len, t->arr[t->na].clip = (uint8_t)clip;
+    return t->na++;
+}
+
+void m_fx_init(fd_project *p)
+{
+    int dv;
+    for (dv = DV_DELAY; dv <= DV_MASTER; dv++)
+        dev_defaults(dev_fx(dv), p->fx, FX_NP);
+}
+
+/* ------------------------------------------------------------------ what a return holds (core.h) */
+int m_return_holds(const fd_project *p, int kind) { return (!p->ret_ins[0] && p->ret[0] == kind) || (!p->ret_ins[1] && p->ret[1] == kind); }
+int m_return_dv(const fd_project *p, int bus) { return p->ret_ins[bus & 1] ? DV_RETA + (bus & 1) : DV_DELAY + p->ret[bus & 1] % 3; }
+const fd_dev *m_return_dev(const fd_project *p, int bus) { return p->ret_ins[bus & 1] ? dev_insert(p->ret_ins[bus & 1]) : dev_fx(DV_DELAY + p->ret[bus & 1] % 3); }
+int m_return_can(const fd_project *p, int bus, int kind, const char **why)
+{
+    const char *no = 0;
+    if (bus < 0 || bus > 1)
+        no = "No such return";
+    else if (kind >= FD_RET_INS ? kind - FD_RET_INS <= IN_NONE || kind - FD_RET_INS > 255 || !r_type_ins(kind - FD_RET_INS) : kind < 0 || kind > 2)
+        no = "No such effect to put on a return";
+    else if (kind < FD_RET_INS && !p->ret_ins[1 - bus] && p->ret[1 - bus] == kind)
+        no = "The other return already holds that one";        /* the three keep their values in one row, the project's: one of each */
+    if (why)
+        *why = no;
+    if (no)
+        return 0;
+    return (kind >= FD_RET_INS ? p->ret_ins[bus] == kind - FD_RET_INS : !p->ret_ins[bus] && p->ret[bus] == kind) ? 2 : 1;
+}
+void m_return_set(fd_project *p, int bus, int kind)
+{
+    if (!m_return_can(p, bus, kind, 0))
+        return;
+    p->id_fx[bus] = 0;                                  /* another device, with its first values and nothing ringing in it */
+    if (kind < FD_RET_INS) {
+        p->ret_ins[bus] = 0, p->ret[bus] = (uint8_t)kind;
+        if (p->ret[1 - bus] == kind)                    /* (the other holds an effect of a chain's kind: its number here only has to differ) */
+            p->ret[1 - bus] = (uint8_t)((kind + 1) % 3);
+        dev_defaults(dev_fx(DV_DELAY + kind), p->fx, FX_NP);
+    } else {
+        const int in = kind - FD_RET_INS;
+        const fd_dev *d = dev_insert(in);
+        int i;
+        p->ret_ins[bus] = (uint8_t)in;
+        memset(p->retp[bus], 0, sizeof p->retp[bus]);
+        dev_defaults(d, p->retp[bus], FD_INSP);
+        /* All of it wet: a return's sound is added to the mix, where the sound itself already is. A value called MIX
+         * or WET goes to full. The engine's own delay, reverb and chorus give only their echoes on a return, and their
+         * MIX is then how loud, by the returns' law: it starts where the returns' own start, at no gain */
+        for (i = 0; i < d->npar; i++)
+            if (d->par[i].id < FD_INSP && d->par[i].kind == K_CONT && (!strcmp(d->par[i].label, "MIX") || !strcmp(d->par[i].label, "WET")))
+                p->retp[bus][d->par[i].id] = in == IN_DELAY || in == IN_REVERB || in == IN_CHORUS ? 0.8f : 1.0f;
+    }
+}
+
+void m_track_init(fd_track *t, int idx, int type)
+{
+    static const char *const SYN_NAME[4] = { "BASS", "LEAD", "PAD", "PLUCK" };
+    int i;
+    memset(t, 0, sizeof *t);
+    t->type = (uint8_t)type;
+    t->dev_sel = 1;
+    t->seq = type == TY_AUDIO ? SQ_AUDIO : type == TY_KIT ? SQ_LANES : SQ_STEP;     /* LANES is the same as STEP until a lane is given a length, rate or direction of its own */
+    dev_defaults(dev_tumble(), t->seqp, TB_NP);         /* TUMBLE's shape, for when it is chosen */
+    t->level = 0.72f, t->pan = 0.5f, t->send[0] = t->send[1] = 0;
+    t->layout = LY_INKEY;
+    t->oct = type == TY_SYNTH && idx % 4 == 1 ? 0 : 1;
+    memcpy(t->synth, SYN_INIT[idx % 4 == 1 ? 0 : idx % 4 == 2 ? 1 : idx % 4 == 3 ? 3 : 2], sizeof SYN_INIT[0]);
+    if (type == TY_AUDIO)
+        memset(t->synth, 0, sizeof t->synth), dev_defaults(dev_loop(), t->synth, FD_NSYNV);
+    snprintf(t->name, sizeof t->name, "%s", type == TY_KIT ? "KIT" : type == TY_SAMPLER ? "KEYS" : type == TY_AUDIO ? "AUDIO"
+             : SYN_NAME[idx % 4 == 1 ? 0 : idx % 4 == 2 ? 1 : idx % 4 == 3 ? 3 : 2]);
+    if (type == TY_EMPTY)
+        snprintf(t->name, sizeof t->name, "TRACK %d", idx + 1);
+    t->preset = (uint8_t)(idx % 4 == 1 ? 0 : idx % 4 == 2 ? 1 : idx % 4 == 3 ? 3 : 2);
+    for (i = FD_NPAD; i < FD_NSLOT; i++)                /* the places its pads' further layers go: nobody's yet */
+        m_pad_clear(&t->slot[i]);
+    for (i = 0; i < FD_NPAD; i++) {
+        memcpy(t->slot[i].p, SM_DEF, sizeof SM_DEF);
+        m_strip_new(t->slot[i].strip);
+        lay_new(t->slot[i].lay);
+        memcpy(t->slot[i].d, DR_INIT[i % NDRUM], sizeof t->slot[i].d);
+        if (i < 16 && type != TY_EMPTY)                 /* a kit's first bank has the starter sounds; its second is empty until something is put there */
+            snprintf(t->slot[i].path, sizeof t->slot[i].path, "builtin:%d", type == TY_KIT ? i : 16);
+        if (type == TY_SAMPLER)
+            t->slot[i].p[SM_MODE] = 1, t->slot[i].p[SM_DEC] = 0.6f * SM_K_DR, t->slot[i].p[SM_REL] = 0.6f * SM_K_DR;
+    }
+    t->nmac = 8;                                        /* a kit's macros, as many as a rack shows at first */
+    m_trig_default(&t->deftrig);
+    t->deflen = FD_SUB;
+    for (i = 0; i < FD_NC; i++)
+        m_clip_init(&t->clip[i]);
+    t->clip[0].used = 1;
+}
+
+int m_track_type(fd_track *t, int idx, int type)
+{
+    int i;
+    if (type < 0 || type >= TY_N || t->type == type)
+        return 0;
+    if (type == TY_KIT || t->type == TY_KIT)
+        t->layout = 0;                                  /* a kit's pad layouts are its own: neither kind keeps the other's */
+    t->dname[0] = 0;                                    /* another instrument: what the last one held has no name here */
+    t->type = (uint8_t)type;
+    t->seq = type == TY_AUDIO ? SQ_AUDIO : type == TY_KIT ? SQ_LANES : SQ_STEP;
+    t->id_seq = t->id_src = 0;                          /* other devices than the ones it had: new ids (m_ids_fix) */
+    t->off &= (uint8_t)~(OFF_SEQ | OFF_SOUND);
+    memset(t->lay, 0, sizeof t->lay), t->lay_sel = 0;   /* a pad's further layers were the kit's: neither kind keeps them */
+    for (i = FD_NPAD; i < FD_NSLOT; i++)
+        m_pad_clear(&t->slot[i]);
+    for (i = 0; i < FD_NPAD; i++)
+        lay_new(t->slot[i].lay);
+    if (type == TY_SYNTH)
+        m_engine_set(t, EN_SUB, 0);
+    else if (type == TY_AUDIO)
+        memset(t->synth, 0, sizeof t->synth), dev_defaults(dev_loop(), t->synth, FD_NSYNV);
+    for (i = 0; i < FD_NPAD && (type == TY_KIT || type == TY_SAMPLER); i++) {  /* the starter sounds, as a new track of that kind has; a kit's second bank empty */
+        if (i < 16) snprintf(t->slot[i].path, sizeof t->slot[i].path, "builtin:%d", type == TY_KIT ? i : 16);
+        else t->slot[i].path[0] = 0, t->slot[i].id = t->slot[i].sid = 0, m_strip_new(t->slot[i].strip);
+        t->slot[i].src = SRC_SAMPLE;
+        t->slot[i].p[SM_MODE] = type == TY_SAMPLER, t->slot[i].p[SM_DEC] = type == TY_SAMPLER ? 0.6f * SM_K_DR : SM_DEF[SM_DEC], t->slot[i].p[SM_REL] = type == TY_SAMPLER ? 0.6f * SM_K_DR : SM_DEF[SM_REL];
+    }
+    for (i = 0; i < FD_NPAD && type == TY_EMPTY; i++)   /* no instrument: it names no sounds */
+        t->slot[i].path[0] = 0, t->slot[i].id = t->slot[i].sid = 0, t->slot[i].src = SRC_SAMPLE;
+    snprintf(t->name, sizeof t->name, "%s", type == TY_SAMPLER ? "KEYS" : FD_TYPE_NAME[type]);
+    if (type == TY_EMPTY)
+        snprintf(t->name, sizeof t->name, "TRACK %d", idx + 1);
+    return 1;
+}
+
+/* Instance ids. Whatever makes a device (a new project, an effect added, an instrument or a pad's device swapped)
+ * leaves its id at 0; this gives each such device the project's next id, always in the same order, so the same
+ * commands make the same ids. An id is never given twice in a project. */
+static uint32_t new_id(fd_project *p) { return p->next_id < 1 ? (p->next_id = 2, 1u) : p->next_id++; }
+void m_ids_fix(fd_project *p)
+{
+    int t, i;
+    for (t = 0; t < FD_NT; t++) {
+        fd_track *k = &p->t[t];
+        if (k->type == TY_AUDIO) k->seq = SQ_AUDIO, k->id_seq = 0;      /* an audio track has no sequencer device */
+        else if (k->seq == SQ_AUDIO) k->seq = SQ_STEP;
+        if (!k->id_seq && k->type != TY_AUDIO) k->id_seq = new_id(p);
+        if (k->type == TY_EMPTY) k->id_src = 0;         /* no instrument: no device there */
+        else if (!k->id_src) k->id_src = new_id(p);
+        for (i = 0; i < FD_NPAD && k->type == TY_KIT; i++) {
+            if (!m_pad_listed(k, i))                    /* an empty pad of the second bank is no device, and has no id */
+                continue;
+            if (!k->slot[i].id) k->slot[i].id = new_id(p);
+            if (!k->slot[i].sid) k->slot[i].sid = new_id(p);
+        }
+        for (i = 0; i < FD_NPAD && k->type == TY_KIT; i++) {   /* its pads' further layers, pad by pad in their order */
+            int j;
+            for (j = 1; j < m_lay_n(k, i); j++)
+                if (!k->slot[k->lay[i][j - 1] & (FD_NSLOT - 1)].id) k->slot[k->lay[i][j - 1] & (FD_NSLOT - 1)].id = new_id(p);
+        }
+        for (i = 0; i < FD_NINS; i++) {
+            if (k->ins[i] == IN_NONE) k->id_ins[i] = 0;
+            else if (!k->id_ins[i]) k->id_ins[i] = new_id(p);
+        }
+        if (!k->id_mix) k->id_mix = new_id(p);
+    }
+    for (i = 0; i < 4; i++)
+        if (i != 2 && !p->id_fx[i]) p->id_fx[i] = new_id(p);       /* return A, return B, the master */
+}
+
+/* ------------------------------------------------------------------ mappings (core.h, docs/M0-AUDIT.md 80) */
+const char *const FD_XS_NAME[XS_N] = { "VELOCITY", "PITCH BEND", "MOD WHEEL", "AFTERTOUCH" };
+
+int m_map_find(const fd_track *t, uint32_t inst, int param, int layer)
+{
+    int i;
+    for (i = 0; i < t->nmap; i++)
+        if (t->map[i].inst == inst && t->map[i].param == param && t->map[i].layer == layer)
+            return i;
+    return -1;
+}
+
+const char *m_map_why(fd_project *p, int t, uint32_t inst, int param, int layer, int src)
+{
+    const fd_track *k = &p->t[t];
+    const fd_param *q;
+    fd_inst in;
+    if (layer < 0 || layer >= ML_N)
+        return "No such kind of mapping";
+    if (src < 0 || src >= (layer == ML_RND ? FD_NRND : layer == ML_EXP ? XS_N : k->nmac))
+        return "No such source";
+    if (!r_find(p, t, inst, &in))
+        return "That device is no longer there";
+    if (layer == ML_MAC) {                              /* a macro: anything inside the kit */
+        if (k->type != TY_KIT)
+            return "Only a kit has macros";
+        if (!in.p || in.role == RL_SEQ)
+            return "A macro reaches a pad, its routing, an effect or the mix";
+    } else if (in.role != RL_PAD && !(in.role == RL_SRC && in.p && k->type != TY_AUDIO))
+        return "Only an instrument has those";
+    if (layer == ML_RND && (param == MP_VEL || param == MP_TIME))
+        return 0;                                       /* a note's own: how hard, how late */
+    q = dev_param(in.ty->dev, param);
+    if (!q || q->id >= in.np)
+        return "No such value on that device";
+    if (q->kind != K_CONT)
+        return "Only a value that turns smoothly can be mapped";
+    return 0;
+}
+
+void m_map_del(fd_track *t, int i)
+{
+    if (i < 0 || i >= t->nmap)
+        return;
+    memmove(&t->map[i], &t->map[i + 1], sizeof t->map[0] * (size_t)(t->nmap - 1 - i));
+    t->nmap--;
+}
+
+void m_map_prune(fd_project *p, int t)
+{
+    fd_track *k = &p->t[t];
+    fd_inst list[FD_NINST];
+    const int n = r_list(p, t, list, FD_NINST);
+    int i, j;
+    for (i = k->nmap - 1; i >= 0; i--) {
+        for (j = 0; j < n && list[j].id != k->map[i].inst; j++)
+            ;
+        if (j == n || (k->map[i].layer == ML_MAC && k->map[i].src >= k->nmac))
+            m_map_del(k, i);
+    }
+}
+
+int m_map_put(fd_project *p, int t, uint32_t inst, int param, int layer, int src)
+{
+    fd_track *k = &p->t[t];
+    int i = m_map_find(k, inst, param, layer);
+    fd_map *m;
+    if (i < 0) {
+        if (k->nmap >= FD_NMAP)
+            m_map_prune(p, t);
+        if (k->nmap >= FD_NMAP)
+            return -1;
+        i = k->nmap++;
+        m = &k->map[i];
+        memset(m, 0, sizeof *m);
+        m->inst = inst, m->param = (uint8_t)param, m->layer = (uint8_t)layer;
+    }
+    k->map[i].src = (uint8_t)src;
+    return i;
+}
+
+const fd_map *m_map_held(const fd_track *t, uint32_t inst, int param)
+{
+    const int i = t->type == TY_KIT ? m_map_find(t, inst, param, ML_MAC) : -1;
+    return i >= 0 && !(t->map[i].flags & MF_OFF) && t->map[i].src < t->nmac ? &t->map[i] : 0;
+}
+
+void m_mac_apply(fd_project *p, int t, int macro)
+{
+    fd_track *k = &p->t[t];
+    fd_inst list[FD_NINST];
+    const int n = k->type == TY_KIT ? r_list(p, t, list, FD_NINST) : 0;
+    int i, j;
+    for (i = 0; i < k->nmap && n; i++) {
+        const fd_map *m = &k->map[i];
+        if (m->layer != ML_MAC || (m->flags & MF_OFF) || m->src >= k->nmac || (macro >= 0 && m->src != macro))
+            continue;
+        for (j = 0; j < n; j++)
+            if (list[j].id == m->inst && list[j].p && m->param < list[j].np) {
+                const float v = m->a + (m->b - m->a) * k->mac[m->src];
+                list[j].p[m->param] = v < 0 ? 0 : v > 1 ? 1 : v;
+                break;
+            }
+    }
+}
+
+const char *m_mac_name(const fd_track *t, int i, char buf[12])
+{
+    if (i >= 0 && i < FD_NMAC && t->macname[i][0])
+        return t->macname[i];
+    snprintf(buf, 12, "MACRO %d", i + 1);
+    return buf;
+}
+
+void m_map_copy(fd_project *p, int t, uint32_t from, uint32_t to)
+{
+    fd_track *k = &p->t[t];
+    const int n = k->nmap;
+    int i;
+    if (!from || !to || from == to)
+        return;
+    for (i = 0; i < n; i++)
+        if (k->map[i].inst == from) {
+            const int j = m_map_put(p, t, to, k->map[i].param, k->map[i].layer, k->map[i].src);
+            if (j >= 0)
+                k->map[j].flags = k->map[i].flags, k->map[j].a = k->map[i].a, k->map[j].b = k->map[i].b;
+        }
+}
+
+/* ------------------------------------------------------------------ routes (core.h) */
+const char *m_route_why(const fd_project *p, int from, int to)
+{
+    static char why[64];
+    const int ft = from / 4, fk = from % 4, tt = to / 4, tk = to % 4;
+    int t, guard;
+    if (from == PT_MIDI_IN || from == PT_AUDIO_IN) {    /* from outside the engine: notes into a track's notes, sound into a track's sound */
+        if (to < 0 || to >= PT_MASTER || tk != (from == PT_MIDI_IN ? PT_EV_IN : PT_AU_IN))
+            return from == PT_MIDI_IN ? "Notes from outside go into a track's notes" : "Sound from outside goes into a track's sound";
+        return from == PT_MIDI_IN && p->t[tt].type == TY_AUDIO ? "An audio track plays sound, not notes" : 0;
+    }
+    if (to == PT_MIDI_OUT) {                            /* out of the engine: a track's notes */
+        if (from < 0 || from >= PT_MASTER || fk != PT_EV_OUT)
+            return "Only a track's notes go out as MIDI";
+        return p->t[ft].type == TY_AUDIO ? "An audio track has no notes to send" : 0;
+    }
+    if (from < 0 || from >= PT_MASTER || (fk != PT_EV_OUT && fk != PT_AU_OUT))
+        return "A route starts at a track's output: its notes or its sound";
+    if (fk == PT_EV_OUT && p->t[ft].type == TY_AUDIO)
+        return "An audio track has no notes to send";
+    if (to == PT_SEND_A || to == PT_SEND_B)
+        return "A return is fed by a track's send, not by a route";
+    if (to == PT_MASTER)
+        return fk == PT_AU_OUT ? 0 : "Notes cannot go to the master: it takes sound";
+    if (to < 0 || to > PT_SEND_B || (tk != PT_EV_IN && tk != PT_AU_IN))
+        return "A route ends at a track's input, or at the master";
+    if (fk == PT_EV_OUT && tk == PT_AU_IN)
+        return "A track's notes cannot go into a sound input";
+    if (fk == PT_AU_OUT && tk == PT_EV_IN)
+        return "A track's sound cannot go into a note input";
+    if (ft == tt)
+        return "A track cannot feed itself";
+    if (tk == PT_EV_IN && p->t[tt].type == TY_AUDIO)
+        return "An audio track plays sound, not notes";
+    if (fk == PT_AU_OUT)                                /* sound: following where the far track's sound goes must never come back here */
+        for (t = tt, guard = FD_NT; guard-- && p->t[t].out_to; t = p->t[t].out_to - 1)
+            if (p->t[t].out_to - 1 == ft) {
+                snprintf(why, sizeof why, "That would make a loop: %.11s already feeds %.11s", p->t[tt].name, p->t[ft].name);
+                return why;
+            }
+    return 0;
+}
+uint32_t m_src_inst(const fd_track *t, int pad) { return t->type == TY_KIT ? t->slot[pad & (FD_NSLOT - 1)].id : t->id_src; }
+
+void m_project_init(fd_project *p)
+{
+    static const uint8_t TYPE[FD_NT] = { TY_KIT, TY_SYNTH, TY_SYNTH, TY_SAMPLER, TY_KIT, TY_SYNTH, TY_SYNTH, TY_SYNTH };
+    int i;
+    memset(p, 0, sizeof *p);
+    snprintf(p->name, sizeof p->name, "FEVERDREAM");
+    p->bpm = 120, p->master = 0.8f, p->root = 0, p->scale = 1, p->speech = SP_OFF;
+    p->ret[0] = 0, p->ret[1] = 1;                       /* return A the delay, return B the reverb */
+    m_fx_init(p);
+    for (i = 0; i < FD_NT; i++)
+        m_track_init(&p->t[i], i, TYPE[i]);
+    p->next_id = 1;
+    m_ids_fix(p);
+}
+
+void m_project_blank(fd_project *p)
+{
+    int i;
+    m_project_init(p);
+    for (i = 0; i < FD_NT; i++)
+        m_track_init(&p->t[i], i, TY_EMPTY);
+    memset(p->id_fx, 0, sizeof p->id_fx);
+    p->next_id = 1;
+    m_ids_fix(p);
+}
+
+/* ------------------------------------------------------------------ steps */
+int m_step_notes(const fd_clip *c, int step, int idx[FD_CHORD])
+{
+    int i, n = 0;
+    for (i = 0; i < c->nn && n < FD_CHORD; i++)
+        if (c->n[i].step == step) {
+            if (idx)
+                idx[n] = i;
+            n++;
+        }
+    return n;
+}
+
+int m_step_locks(const fd_clip *c, int step)
+{
+    int i, n = 0;
+    for (i = 0; i < c->nl; i++)
+        n += c->l[i].step == step;
+    return n;
+}
+
+int m_step_any(const fd_clip *c, int step)
+{
+    return m_step_notes(c, step, 0) || m_step_locks(c, step) || c->t[step].func != FN_NONE;
+}
+
+void m_note_del(fd_clip *c, int idx)
+{
+    if (idx < 0 || idx >= c->nn)
+        return;
+    memmove(&c->n[idx], &c->n[idx + 1], (size_t)(c->nn - idx - 1) * sizeof c->n[0]);
+    c->nn--;
+}
+
+void m_step_clear(fd_clip *c, int step)
+{
+    int i;
+    for (i = c->nn - 1; i >= 0; i--)
+        if (c->n[i].step == step)
+            m_note_del(c, i);
+    for (i = c->nl - 1; i >= 0; i--)
+        if (c->l[i].step == step) {
+            memmove(&c->l[i], &c->l[i + 1], (size_t)(c->nl - i - 1) * sizeof c->l[0]);
+            c->nl--;
+        }
+    m_trig_default(&c->t[step]);
+}
+
+int m_note_add(fd_clip *c, int step, int pitch, int vel, int len, int micro)
+{
+    fd_note *n;
+    int i;
+    for (i = 0; i < c->nn; i++)
+        if (c->n[i].step == step && c->n[i].pitch == pitch) {       /* the same note again: its new velocity */
+            c->n[i].vel = (uint8_t)vel;
+            return i;
+        }
+    if (c->nn >= FD_NN || m_step_notes(c, step, 0) >= FD_CHORD)
+        return -1;
+    n = &c->n[c->nn];
+    n->step = (uint8_t)step, n->pitch = (uint8_t)pitch, n->vel = (uint8_t)(vel < 1 ? 1 : vel > 127 ? 127 : vel);
+    n->len = (uint16_t)(len < 1 ? 1 : len), n->micro = (int8_t)micro;
+    c->used = 1;
+    return c->nn++;
+}
+
+const fd_lock *m_lock_get(const fd_clip *c, int step, uint32_t inst, int param)
+{
+    int i;
+    for (i = 0; i < c->nl; i++)
+        if (c->l[i].step == step && c->l[i].inst == inst && c->l[i].param == param)
+            return &c->l[i];
+    return 0;
+}
+
+int m_lock_set(fd_clip *c, int step, uint32_t inst, int param, float v)
+{
+    fd_lock *l = (fd_lock *)m_lock_get(c, step, inst, param);
+    if (!l) {
+        if (c->nl >= FD_NL)
+            return 0;
+        l = &c->l[c->nl++];
+        memset(l, 0, sizeof *l);                        /* no stray bytes: a clip is compared by its bytes for undo */
+        l->step = (uint8_t)step, l->param = (uint8_t)param, l->inst = inst;
+    }
+    l->v = v;
+    c->used = 1;
+    return 1;
+}
+
+void m_lock_del(fd_clip *c, int step, uint32_t inst, int param)
+{
+    int i;
+    for (i = c->nl - 1; i >= 0; i--)
+        if (c->l[i].step == step && c->l[i].inst == inst && c->l[i].param == param) {
+            memmove(&c->l[i], &c->l[i + 1], (size_t)(c->nl - i - 1) * sizeof c->l[0]);
+            c->nl--;
+        }
+}
+
+/* ------------------------------------------------------------------ pages and the loop */
+int m_clip_end(const fd_clip *c) { return c->la + (c->len + 15) / 16 - 1; }
+int m_clip_lastlen(const fd_clip *c) { return (c->len - 1) % 16 + 1; }
+
+/* ------------------------------------------------------------------ a clip's live functions
+ * what each does to a note as it is played, and how its amount is counted:
+ *   QUANTIZE  pulls a note's micro timing towards its step: 100 is on the step
+ *   STRUM     the notes of a chord one after another, low to high; under 0, high to low
+ *   HUMANIZE  each note a little late and a little louder or softer, by chance
+ *   SWING     every second step late: 100 is a triplet
+ *   TRANSPOSE semitones up or down (a kit is left alone: its pads are its notes)
+ *   VELOCITY  louder or softer, in percent
+ *   LENGTH    the note's length, in percent of what was written */
+const fd_fninfo FD_LF[LF_N] = {
+    { "NONE", "NONE", 0, 0, 0 }, { "QUANTIZE", "QUANT", 0, 100, 100 }, { "STRUM", "STRUM", -100, 100, 20 }, { "HUMANIZE", "HUMAN", 0, 100, 15 },
+    { "SWING", "SWING", 0, 100, 40 }, { "TRANSPOSE", "TRANSP", -24, 24, 12 }, { "VELOCITY", "VELO", -100, 100, -25 }, { "LENGTH", "LENGTH", 10, 400, 50 },
+};
+int m_fn_add(fd_clip *c, int kind)
+{
+    if (c->nf >= FD_NFN || kind <= LF_NONE || kind >= LF_N)
+        return -1;
+    c->fn[c->nf].kind = (uint8_t)kind, c->fn[c->nf].off = 0, c->fn[c->nf].amt = FD_LF[kind].def;
+    c->used = 1;
+    return c->nf++;
+}
+void m_fn_del(fd_clip *c, int i)
+{
+    if (i < 0 || i >= c->nf)
+        return;
+    memmove(&c->fn[i], &c->fn[i + 1], sizeof(fd_fn) * (size_t)(c->nf - i - 1));
+    c->nf--;
+}
+void m_fn_move(fd_clip *c, int from, int to)
+{
+    fd_fn f;
+    int i;
+    if (from < 0 || from >= c->nf || to < 0 || to >= c->nf || from == to)
+        return;
+    f = c->fn[from];
+    if (from < to)
+        for (i = from; i < to; i++)
+            c->fn[i] = c->fn[i + 1];
+    else
+        for (i = from; i > to; i--)
+            c->fn[i] = c->fn[i - 1];
+    c->fn[to] = f;
+}
+void m_fn_set(fd_clip *c, int i, int amt)
+{
+    const fd_fninfo *q;
+    if (i < 0 || i >= c->nf)
+        return;
+    q = &FD_LF[c->fn[i].kind % LF_N];
+    c->fn[i].amt = (int16_t)(amt < q->min ? q->min : amt > q->max ? q->max : amt);
+}
+
+/* ------------------------------------------------------------------ a kit's lanes */
+int m_lane_own(const fd_track *t, const fd_clip *c, int lane)
+{
+    const fd_lane *l = &c->lane[lane & (FD_NLANE - 1)];
+    return t->type == TY_KIT && t->seq == SQ_LANES && (l->len || l->speed || l->dir);
+}
+int m_lane_len(const fd_clip *c, int lane)
+{
+    const int n = c->lane[lane & (FD_NLANE - 1)].len;
+    return n ? n : c->len > FD_LANE_MAX ? FD_LANE_MAX : c->len;
+}
+int m_lane_speed(const fd_clip *c, int lane) { const int v = c->lane[lane & (FD_NLANE - 1)].speed; return v ? (v - 1) & 7 : c->speed & 7; }
+int m_lane_dir(const fd_clip *c, int lane) { const int v = c->lane[lane & (FD_NLANE - 1)].dir; return v ? (v - 1) % DIR_N : c->dir; }
+void m_lane_euclid(fd_clip *c, int lane, int hits, int vel, int notelen)
+{
+    const int len = m_lane_len(c, lane), pitch = 36 + (lane & (FD_NLANE - 1));
+    int i;
+    hits = hits < 0 ? 0 : hits > len ? len : hits;
+    for (i = c->nn - 1; i >= 0; i--)                    /* the lane's own steps are cleared; what lies past its length stays */
+        if (c->n[i].pitch == pitch && c->n[i].step < len)
+            m_note_del(c, i);
+    for (i = 0; i < len; i++)
+        if ((i * hits) % len < hits)
+            m_note_add(c, i, pitch, vel, notelen, 0);
+    c->used = 1;
+}
+
+void m_clip_fit(fd_clip *c)
+{
+    if (c->pages < m_clip_end(c) + 1)
+        c->pages = (uint16_t)(m_clip_end(c) + 1);
+}
+
+int m_page_has(const fd_clip *c, int page)
+{
+    int s;
+    for (s = page * 16; s < page * 16 + 16; s++)
+        if (m_step_any(c, s))
+            return 1;
+    return 0;
+}
+
+int m_clip_empty(const fd_clip *c) { return c->nn == 0 && c->nl == 0 && c->tn == 0 && c->au == 0; }     /* no notes, no locks, nothing in the polygon, no sound */
+
+/* ------------------------------------------------------------------ the step tools (core.h) */
+static uint32_t tool_hash(uint32_t x)
+{
+    x ^= x >> 16, x *= 0x7feb352du, x ^= x >> 15, x *= 0x846ca68bu, x ^= x >> 16;
+    return x;
+}
+int m_tool(const fd_track *k, fd_clip *c, int tool, int pitch, int amt, int vel, int notelen)
+{
+    const int lane = k->type == TY_KIT && pitch >= 36 && pitch < 36 + FD_NLANE && m_lane_own(k, c, pitch - 36);
+    const int a = lane ? 0 : c->la * 16, n = lane ? m_lane_len(c, pitch - 36) : c->len;     /* a lane with a length of its own is worked over that length */
+    int i, s;
+#define TO(st) (tool == TL_ROTATE ? a + ((((st) - a + amt) % n) + n) % n : tool == TL_SHIFT ? ((st) + amt >= a && (st) + amt < a + n ? (st) + amt : -1) : a + n - 1 - ((st) - a))
+#define MINE(q) ((q).step >= a && (q).step < a + n && (pitch < 0 || (q).pitch == pitch))
+    if (n < 1 || tool < 0 || tool >= TL_N)
+        return 0;
+    switch (tool) {
+    case TL_EUCLID:
+    case TL_INVERT:
+        if (pitch < 0 || pitch > 127)
+            return 0;
+        if (tool == TL_EUCLID) {
+            const int hits = amt < 0 ? 0 : amt > n ? n : amt;
+            for (i = c->nn - 1; i >= 0; i--)
+                if (MINE(c->n[i]))
+                    m_note_del(c, i);
+            for (i = 0; i < n; i++)
+                if ((i * hits) % n < hits && !m_dead(c, a + i))
+                    m_note_add(c, a + i, pitch, vel, notelen, 0);
+        } else
+            for (s = a; s < a + n; s++) {               /* a step that had the note loses it; one that had none gets it */
+                int had = 0;
+                for (i = c->nn - 1; i >= 0; i--)
+                    if (c->n[i].step == s && c->n[i].pitch == pitch)
+                        m_note_del(c, i), had = 1;
+                if (!had && !m_dead(c, s))
+                    m_note_add(c, s, pitch, vel, notelen, 0);
+            }
+        break;
+    case TL_ROTATE:
+    case TL_SHIFT:
+    case TL_REVERSE:
+        for (i = c->nn - 1; i >= 0; i--)
+            if (MINE(c->n[i])) {
+                const int to = TO(c->n[i].step);
+                if (to < 0) m_note_del(c, i);
+                else c->n[i].step = (uint8_t)to;
+            }
+        if (pitch < 0) {                                /* whole steps move: their trigs and locks with them */
+            static fd_trig tmp[FD_NS];
+            for (s = 0; s < n; s++)
+                m_trig_default(&tmp[s]);
+            for (s = a; s < a + n; s++)
+                if (TO(s) >= 0)
+                    tmp[TO(s) - a] = c->t[s];
+            memcpy(&c->t[a], tmp, sizeof(fd_trig) * (size_t)n);
+            for (i = c->nl - 1; i >= 0; i--)
+                if (c->l[i].step >= a && c->l[i].step < a + n) {
+                    const int to = TO(c->l[i].step);
+                    if (to < 0) {
+                        memmove(&c->l[i], &c->l[i + 1], (size_t)(c->nl - i - 1) * sizeof c->l[0]);
+                        c->nl--;
+                    } else
+                        c->l[i].step = (uint8_t)to;
+                }
+        }
+        break;
+    default: {                                          /* density: amt percent of the notes stay; past 100, empty steps fill */
+        const uint32_t salt = (uint32_t)c->nn * 2654435761u;       /* another draw each time, the same draw for the same clip */
+        if (amt < 100) {
+            for (i = c->nn - 1; i >= 0; i--)
+                if (MINE(c->n[i]) && (int)(tool_hash(salt ^ ((uint32_t)c->n[i].step << 8) ^ c->n[i].pitch) % 100u) >= (amt < 0 ? 0 : amt))
+                    m_note_del(c, i);
+        } else {
+            if (pitch < 0 || pitch > 127)
+                return 0;
+            for (s = a; s < a + n; s++)
+                if (!m_dead(c, s) && (int)(tool_hash(salt ^ ((uint32_t)s << 8) ^ (uint32_t)pitch) % 100u) < amt - 100) {
+                    int has = 0;
+                    for (i = 0; i < c->nn; i++)
+                        has |= c->n[i].step == s && c->n[i].pitch == pitch;
+                    if (!has)
+                        m_note_add(c, s, pitch, vel, notelen, 0);
+                }
+        }
+        break;
+    }
+    }
+#undef TO
+#undef MINE
+    c->used = 1;
+    return 1;
+}
+
+int m_dead(const fd_clip *c, int step) { return c->feel && step % 4 == 3; }
+
+/* the loop twice as long, what is in it copied after it (Shift + Step 15) */
+void m_clip_double(fd_clip *c)
+{
+    const int a = c->la * 16, n = c->len;
+    int i, nn = c->nn, nl = c->nl, s;
+    if (a + 2 * n > FD_NS)
+        return;
+    for (s = a + n; s < a + 2 * n; s++)
+        m_step_clear(c, s);
+    nn = c->nn, nl = c->nl;
+    for (i = 0; i < nn; i++)
+        if (c->n[i].step >= a && c->n[i].step < a + n && c->nn < FD_NN) {
+            c->n[c->nn] = c->n[i];
+            c->n[c->nn++].step = (uint8_t)(c->n[i].step + n);
+        }
+    for (i = 0; i < nl; i++)
+        if (c->l[i].step >= a && c->l[i].step < a + n && c->nl < FD_NL) {
+            c->l[c->nl] = c->l[i];
+            c->l[c->nl++].step = (uint8_t)(c->l[i].step + n);
+        }
+    for (s = a; s < a + n; s++)
+        c->t[s + n] = c->t[s];
+    c->len = (uint16_t)(2 * n);
+    m_clip_fit(c);
+}
+
+/* ------------------------------------------------------------------ undo */
+#define NUNDO 12
+/* a track's chain of devices: which they are, their values, their ids. A kit's pads are not in it. */
+typedef struct { uint8_t engine, preset, off, seq, ins[FD_NINS]; float insp[FD_NINS][FD_INSP], synth[FD_NSYNV], seqp[TB_NP]; uint32_t id_seq, id_src, id_ins[FD_NINS]; char path[160], dname[12]; } fd_chain;     /* path, dname: the instrument a MULTI plays, and what it is called; of any other instrument, nothing */
+static struct { char what[24]; int8_t t, c, ps, pb; fd_clip snap; fd_chain chain; } U[NUNDO];       /* c -1: the chain, not a clip; -2: a kit's pad, kept by cmd.c as its ps; -3: a pad's step given up, which does nothing; -4: pads ps and pb changed places */
+__attribute__((weak)) void u_pads_swap(int t, int a, int b) { (void)t, (void)a, (void)b; }
+__attribute__((weak)) void u_pad_swap(int ps) { (void)ps; }
+__attribute__((weak)) void u_pad_drop(int ps) { (void)ps; }
+__attribute__((weak)) void u_type_swap(int ts) { (void)ts; }
+__attribute__((weak)) void u_type_drop(int ts) { (void)ts; }
+static void u_gone(int i)
+{
+    if (U[i].c == -2) u_pad_drop(U[i].ps), U[i].c = -3;
+    else if (U[i].c == -5) u_type_drop(U[i].ps), U[i].c = -3;   /* (-5: a track as it was before it became another kind, kept by cmd.c as its ps: a few at a time) */
+}      /* a step leaves the journal: what a pad's step kept is let go */
+static int u_n, u_r;
+static fd_clip u_tmp;
+int u_was_chain, u_was_track;
+const char *u_was_what = "";                           /* what the last undo or redo was of, by the name it was kept under */
+
+static void chain_take(const fd_track *k, fd_chain *o)
+{
+    o->engine = k->engine, o->preset = k->preset, o->off = k->off, o->seq = k->seq, o->id_seq = k->id_seq, o->id_src = k->id_src;
+    memcpy(o->ins, k->ins, sizeof o->ins), memcpy(o->insp, k->insp, sizeof o->insp);
+    memcpy(o->synth, k->synth, sizeof o->synth), memcpy(o->id_ins, k->id_ins, sizeof o->id_ins);
+    memcpy(o->seqp, k->seqp, sizeof o->seqp);
+    o->path[0] = o->dname[0] = 0;
+    if (k->type == TY_SYNTH && (k->engine == EN_MULTI || k->engine == EN_ELASTI))
+        memcpy(o->path, k->slot[0].path, sizeof o->path), memcpy(o->dname, k->dname, sizeof o->dname);
+}
+static void chain_put(fd_track *k, const fd_chain *o)
+{
+    k->engine = o->engine, k->preset = o->preset, k->off = o->off, k->seq = o->seq, k->id_seq = o->id_seq, k->id_src = o->id_src;
+    memcpy(k->ins, o->ins, sizeof o->ins), memcpy(k->insp, o->insp, sizeof o->insp);
+    memcpy(k->synth, o->synth, sizeof o->synth), memcpy(k->id_ins, o->id_ins, sizeof o->id_ins);
+    memcpy(k->seqp, o->seqp, sizeof o->seqp);
+    if (k->type == TY_SYNTH && (o->engine == EN_MULTI || o->engine == EN_ELASTI))
+        memcpy(k->slot[0].path, o->path, sizeof o->path), memcpy(k->dname, o->dname, sizeof o->dname);
+}
+static int u_room(const char *what, int t, int c)
+{
+    int i;
+    for (i = u_n; i < u_n + u_r && i < NUNDO; i++)       /* what could be redone can be no longer */
+        u_gone(i);
+    if (u_n == NUNDO) {
+        u_gone(0);
+        memmove(&U[0], &U[1], sizeof U[0] * (NUNDO - 1));
+        u_n--;
+    }
+    snprintf(U[u_n].what, sizeof U[u_n].what, "%s", what);
+    U[u_n].t = (int8_t)t, U[u_n].c = (int8_t)c;
+    return u_n;
+}
+void u_push(const char *what, int t, int c)
+{
+    U[u_room(what, t, c)].snap = P.t[t].clip[c];
+    u_n++, u_r = 0;
+}
+void u_clear(void)
+{
+    int i;
+    for (i = 0; i < u_n + u_r && i < NUNDO; i++)
+        u_gone(i);
+    u_n = u_r = 0;
+}
+void u_push_pad(const char *what, int t, int ps)
+{
+    const int i = u_room(what, t, -2);
+    U[i].ps = (int8_t)ps;
+    u_n++, u_r = 0;
+}
+void u_push_swap(const char *what, int t, int a, int b)
+{
+    const int i = u_room(what, t, -4);
+    U[i].ps = (int8_t)a, U[i].pb = (int8_t)b;
+    u_n++, u_r = 0;
+}
+int u_pad_oldest(void)
+{
+    int i;
+    for (i = 0; i < u_n + u_r && i < NUNDO; i++)
+        if (U[i].c == -2) {
+            const int ps = U[i].ps;
+            u_gone(i);
+            return ps;
+        }
+    return -1;
+}
+/* the newest step, if it is of that clip, goes by another name: a later change found the clip as that step kept it,
+ * so it is the later change the step will undo */
+void u_rename(const char *what, int t, int c)
+{
+    if (u_n && U[u_n - 1].t == t && U[u_n - 1].c == c)
+        snprintf(U[u_n - 1].what, sizeof U[u_n - 1].what, "%s", what);
+}
+/* A track is about to become another kind (docs/M0-AUDIT.md 89): the steps that are of its devices (its chain, its
+ * pads) do nothing from now on, since the devices are others; its clips' steps stay. An earlier such change stays
+ * too (docs/M0-AUDIT.md 93): a few tracks are kept aside, so an instrument taken out and another added are two steps */
+void u_track_devices_gone(int t)
+{
+    int i;
+    for (i = 0; i < u_n + u_r && i < NUNDO; i++)
+        if (U[i].t == t && U[i].c < 0 && U[i].c != -5) {       /* (an earlier change of its kind stays: undone in order, each finds the track it left) */
+            u_gone(i);
+            U[i].c = -3;
+        }
+}
+void u_type_oldest_gone(void)
+{
+    int i;
+    for (i = 0; i < u_n + u_r && i < NUNDO; i++)
+        if (U[i].c == -5) {
+            u_gone(i);
+            return;
+        }
+}
+void u_push_type(const char *what, int t, int ts)
+{
+    U[u_room(what, t, -5)].ps = (int8_t)ts;
+    u_n++, u_r = 0;
+}
+void u_push_chain(const char *what, int t)
+{
+    chain_take(&P.t[t], &U[u_room(what, t, -1)].chain);
+    u_n++, u_r = 0;
+}
+
+static const char *u_swap(int i)
+{
+    u_was_chain = U[i].c < 0, u_was_track = U[i].t;
+    u_was_what = U[i].what;
+    if (U[i].c == -3)
+        ;
+    else if (U[i].c == -2)
+        u_pad_swap(U[i].ps);
+    else if (U[i].c == -4)
+        u_pads_swap(U[i].t, U[i].ps, U[i].pb);
+    else if (U[i].c == -5)
+        u_type_swap(U[i].ps);
+    else if (U[i].c < 0) {
+        fd_chain now;
+        chain_take(&P.t[U[i].t], &now);
+        chain_put(&P.t[U[i].t], &U[i].chain);
+        U[i].chain = now;
+    } else {
+        fd_clip *live = &P.t[U[i].t].clip[U[i].c];
+        u_tmp = *live;
+        *live = U[i].snap;
+        U[i].snap = u_tmp;
+    }
+    return U[i].what;
+}
+
+const char *u_undo(void)
+{
+    if (!u_n)
+        return 0;
+    u_n--, u_r++;
+    return u_swap(u_n);
+}
+
+const char *u_redo(void)
+{
+    if (!u_r)
+        return 0;
+    u_r--;
+    return u_swap(u_n++);
+}

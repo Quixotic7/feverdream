@@ -1,0 +1,16 @@
+# What is kept: run before keep2.txt, which reads the same data folder.
+step 2
+step 6
+tap 42
+wait 350
+step 3
+cc 71 20                # the synth's cutoff, at the chain
+hold 3 350
+cc 72 10                # a lock on step 3
+note 18 0
+expect nl=1
+tap 58
+cc 14 1
+tap 58
+expect len=17
+wait 3500               # saved three seconds after the last change

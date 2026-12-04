@@ -1,0 +1,121 @@
+# The sampler's pages on the Move (docs/M0-AUDIT.md 69, 79): MAIN with its start and its end, each a place in the
+# sound; PLAY with its mode, backwards, and the loop and its two ends; SHAPE with its envelope and its filter. The
+# sound itself is checked by tools/smptest.c; here, that every value is under a knob, said, and drawn.
+speech 1
+tap 3                   # the kit's sound, pad 1: MAIN
+said Sample kit, MAIN, page 1 of 7
+cc 72 100               # knob 2: the end, brought back
+said Sample End: 86%
+cc 71 20                # knob 1: the start, on
+said Sample Start: 10%
+wait 1300
+shot j0-smp-main
+note 1 127              # the end under the hand: the sound, the part that plays solid
+wait 200
+shot j1-touch-end
+note 1 0
+wait 900
+cc 74 30                # knob 4, in 1-SHOT: its fade in
+said Fade In
+cc 75 40                # knob 5: its fade out
+said Fade Out
+hold 1 350              # a step held: the start, the end and the fades are each locked on it
+cc 71 4
+said Lock, Sample Start
+cc 75 4
+said Lock, Fade Out
+note 16 0
+wait 300
+expect nl=2
+note 5 127              # the filter's frequency under the hand with no filter chosen: it says so, and its cap is hollow
+said Filter Frequency: 20.00 kilohertz. The filter is off
+wait 200
+shot j1b-idle-cutoff
+note 5 0
+wait 900
+cc 14 1                 # PLAY
+said Sample kit, PLAY, page 2 of 7
+note 2 127              # the loop, in 1-SHOT: it does nothing there, and says so
+said Loop: off. The loop is for Classic mode
+note 2 0
+wait 900
+cc 71 6                 # its mode: CLASSIC, which sounds while the note is held
+said Play Mode: CLASSIC
+cc 73 6                 # the loop, on
+said Loop: on
+cc 74 4                 # knobs 4 and 5 here are the start and the end again: the loop's two ends are beside them, on the one page
+said Sample Start
+cc 76 20                # the loop's start, a place between the start and the end
+said Loop Start: 10%
+cc 77 100               # .. and its end
+said Loop End: 86%
+cc 78 6                 # knob 8: snap, which plays each of those four places from where the sound crosses nothing
+said Snap: on
+note 3 127              # the start under the hand, here on PLAY: the picture drawn about it (a sound too short to draw closer is shown whole)
+said Sample Start
+wait 200
+shot j3b-touch-start
+note 3 0
+wait 900
+wait 1300
+shot j2-smp-play
+note 2 127
+wait 200
+shot j3-touch-loop
+note 2 0
+wait 900
+cc 14 127               # back to MAIN: in CLASSIC its fourth and fifth knobs are the envelope's attack and decay
+cc 74 10
+said Attack
+cc 14 2                 # SHAPE
+said Sample kit, SHAPE, page 3 of 7
+cc 73 100               # the sustain, down
+said Sustain: 86%
+cc 75 6                 # the filter: none until a kind is chosen
+said Filter: LOWPASS
+cc 76 80                # its frequency
+said Filter Frequency: 4.96 kilohertz
+cc 77 30                # how much it rings
+said Filter Resonance: 15%
+cc 75 6
+said Filter: HIGHPASS
+cc 75 6
+said Filter: BANDPASS
+wait 1300
+shot j4-smp-shape
+note 4 127
+wait 200
+shot j5-touch-filter
+note 4 0
+wait 900
+cc 14 1                 # FX (docs/M0-AUDIT.md 79): the sampler's own effect, its two values named for the kind, and the pitch envelope
+said Sample kit, FX, page 4 of 7
+cc 71 6                 # knob 1: the kind, six clicks a step
+said Effect: STRETCH
+cc 72 10                # knob 2 is that kind's first value, under that kind's name
+said Stretch Factor
+cc 71 6
+said Effect: LOOP
+cc 73 10                # and knob 3 its second
+said Loop Length
+cc 74 10                # the pitch envelope: where the note's pitch begins
+said Pitch Envelope
+cc 75 10
+said Pitch Envelope Decay
+wait 1300
+shot j6-smp-fx
+cc 14 1                 # LFO: its rate, its wave, and how far it moves the level, the pitch, the pan and the filter
+said Sample kit, LFO, page 5 of 7
+cc 72 6
+said LFO Wave: TRIANGLE
+cc 73 20
+said LFO to Level
+cc 76 20
+said LFO to Filter
+wait 1300
+shot j7-smp-lfo
+cc 14 1                 # and the pad's own page is the last, as it was: with one knob more, how much of the pad goes into the effects
+said Page 6 of 7
+note 6 127
+said Effects Send: 100%. The track has no effects
+note 6 0

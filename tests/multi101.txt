@@ -1,0 +1,89 @@
+# MULTI, the multisample player, on the Move (docs/M0-AUDIT.md 101): put on a synth track from the list of
+# instruments; its front item, the keys; its instruments found in the Multisampler module's library and loaded by a
+# press; what is said while one loads, when it has, and when it cannot be read; undo; its eight values on the knobs.
+speech 1
+tap 42                  # track 2, a synth
+cc 49 127               # Shift + Step 7 on its sound: the instruments it could be
+step 7
+cc 49 0
+expect ov=15
+cc 14 3                 # past SUB, FM and PLUCK
+said MULTI
+tap 3
+expect eng=3
+said MULTI IN ITS PLACE
+wait 1300
+tap 3                   # into it: its one page
+said Multisample player, MAIN, page 1 of 1
+cc 14 127               # the wheel back: its front item, the instrument it plays
+said Multisample player, no instrument. Press to choose one
+wait 300
+shot u0-none
+pad 5 100               # with no instrument it plays nothing
+wait 60
+expect voices=0
+pad 5 0
+tap 3                   # a press: the instruments this host has, by place
+expect ov=3
+expect ovn=2
+said User library, your own instruments
+cc 14 1
+said S F Z library, the Multisampler module's instruments
+wait 300
+shot u1-places
+tap 3                   # into the module's library: a folder a library
+said Tones, folder
+tap 3                   # into the library: its instruments, and its folders
+cc 14 2                 # past the folder of recordings and the broken one
+said Tones
+wait 300
+shot u2-list
+tap 3                   # a press loads it and leaves; nothing is read while the wheel only passes
+expect ov=0
+wait 300
+said Loaded Tones on track 2: 2 regions
+expect toast=LOADED/Tones
+wait 1300
+note 9 127              # the wheel touched: the view in words
+said Multisample player, instrument, Tones, 2 regions. Press to choose one
+note 9 0
+shot u3-keys
+pad 5 100               # a pad: its key sounds, and stands tall among the keys
+wait 80
+expect voices=1
+shot u4-sounding
+pad 5 0
+wait 700
+cc 14 1                 # its page: eight values, a knob each
+said Multisample player, MAIN, page 1 of 1
+wait 300
+shot u5-page
+note 0 127              # knob 1 touched: LEVEL
+said Level: 80%
+wait 300
+shot u6-level
+note 0 0
+cc 72 127               # knob 2, a click to the left: TUNE, in semitones
+said Tune: -1 semitone
+wait 1300
+cc 14 127               # the front item again
+tap 3                   # the browser opens where the instrument lies
+expect ov=3
+said Tones
+cc 14 127               # the one above it names a recording that is not there
+said Broken
+tap 3
+wait 300
+said None of its recordings could be found
+expect toast=CANNOT/READ IT
+wait 1300
+shot u7-not-read
+tap 56                  # Undo: the instrument it played before, read again
+wait 300
+said Loaded Tones on track 2: 2 regions
+wait 1300
+tap 56                  # and again: no instrument
+wait 300
+expect eng=3
+tap 56                  # and again: the synth it was
+expect eng=0

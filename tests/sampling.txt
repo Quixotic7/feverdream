@@ -1,0 +1,156 @@
+# Sound in, on the Move (docs/DESIGN.md 10, docs/M0-AUDIT.md 43): an audio track's steps and pads with no job; a sound
+# from the browser into its clip; Sampling Mode, what it records from, the input heard and the howl's warning;
+# recordings begun and ended with the pads, with the clock standing and running; one dropped.
+speech 1
+tap 42                  # track 2, a synth
+tap 118                 # Sampling on a track that is no audio track: said, and not entered
+said Track 2 is neither
+expect samp=0
+led cc 118 0            # its button is dark there
+cc 49 127               # Shift + Step 4: the track's type
+step 4
+cc 49 0
+cc 14 3                 # down to AUDIO
+tap 3
+expect type=3
+led cc 118 124          # on an audio track the button has a job: dim
+step 5                  # an audio track has no steps
+pad 1 100               # and no notes
+pad 1 0
+expect nn=0
+led note 20 0
+led note 68 0
+wait 1300
+shot 90-audio-rest
+tap 3                   # into LOOP
+cc 14 127               # the wheel back: the sound the chosen clip plays
+said Loop player, clip 1's sound, none. Press to choose one
+expect au=0
+wait 800
+shot 91-clip-no-sound
+tap 3                   # a press: the browser
+expect ov=3
+cc 14 2
+tap 3                   # the third sound there is: into a place no clip plays, and the clip plays it
+said LOADED HAT
+expect au=1
+wait 1300
+shot 92-clip-sound
+tap 56                  # Undo: the clip plays what it played before, which was nothing
+said UNDO CLIP SOUND
+expect au=0
+tap 51                  # Back: out to the chain
+tap 118                 # Sampling
+expect samp=1
+said Sampling, the input. Track 2, AUDIO, clip 1. Press a pad to record into its clip
+led cc 118 120          # its button white
+led note 92 120         # the top left pad is clip 1, the chosen one: white
+led note 93 25          # the others of the left sixteen pink: each can take a recording
+led note 68 25
+led note 72 0           # the right sixteen have no job
+led note 16 0           # nor the steps
+led cc 71 0             # nor the knobs
+wait 400
+shot 93-sampling
+cc 14 3                 # the wheel: what is recorded: past the two sides to the mix
+said Record from the mix
+expect rfrom=3
+tap 3                   # a press with the mix chosen: there is nothing to hear that is not heard
+said The mix is heard already
+expect ain=0
+wait 1300
+cc 14 125               # back to the input
+said Record from the input
+expect rfrom=0
+cc 115 0                # the Move says its own speaker plays
+tap 3                   # a press, to hear the input: first the warning, and nothing changes
+said hearing the input can howl
+expect ain=0
+shot 94-howl
+tap 3                   # again within four seconds: heard
+said INPUT HEARD
+expect ain=1
+wait 1300
+shot 95-heard
+tap 3                   # and again: not heard
+said INPUT NOT HEARD
+expect ain=0
+cc 115 127              # a jack goes into the way out: no speaker to howl
+wait 1300
+tap 3                   # heard at once
+expect ain=1
+tap 3
+expect ain=0
+wait 1300
+cc 14 3                 # the mix again, to record what the engine plays
+pad 26 100              # the second pad of the top row: clip 2, and it records at once, the clock standing
+pad 26 0
+said Recording the mix into clip 2
+expect rst=2
+led note 93 127         # that pad red
+led cc 118 127          # and the button
+cc 14 127               # the wheel while it records: what it is made from stays
+expect rfrom=3
+wait 1000
+shot 96-recording
+pad 12 100              # any pad ends it
+pad 12 0
+said Recorded 8 steps into clip 2 of track 2
+expect au=1
+wait 300
+expect rst=0
+shot 97-recorded
+wait 1500
+pad 27 100              # clip 3: held past the hold window
+wait 500
+pad 27 0                # let go: it ends
+wait 300
+said Recorded 4 steps into clip 3 of track 2
+expect au=2
+wait 1300
+pad 28 100              # clip 4
+pad 28 0
+wait 300
+cc 119 127              # Delete + a pad: dropped, and nothing of it is kept
+pad 28 100
+pad 28 0
+cc 119 0
+said RECORDING DROPPED
+expect rst=0
+expect au=0
+wait 1300
+tap 85                  # Play: the clock runs
+pad 17 100              # the first pad of the row below: clip 5. It waits for the bar
+pad 17 0
+said Recording the mix into clip 5 from the next bar
+expect rst=1
+shot 98-waiting
+wait 2100
+expect rst=2
+pad 17 100              # ended: at the coming bar
+pad 17 0
+said The recording ends at the coming bar
+expect rst=3
+wait 2100
+said Recorded 1 bar into clip 5 of track 2
+expect au=3
+expect pclip=4          # and its clip plays on from that bar
+tap 85
+wait 1300
+pad 18 100              # clip 6, and Back while it records: the mode is left, the recording ended and kept
+pad 18 0
+wait 400
+tap 51
+expect samp=0
+wait 400
+said Recorded 3 steps into clip 6 of track 2
+expect au=4
+tap 56                  # Undo: the clip is as it was before the recording
+said UNDO RECORDING
+expect au=0
+cc 49 127               # Shift + Sampling is Grab (docs/M0-AUDIT.md 99)
+tap 118
+cc 49 0
+said Grab, the last 4 bars
+tap 51
+expect samp=0

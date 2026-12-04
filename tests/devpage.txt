@@ -1,0 +1,95 @@
+# The device page (docs/M0-AUDIT.md 68), after the owner's mockup: a header in the small face, a picture of what the
+# page's values do, the eight knobs as faders; a knob touched has the whole screen. The pictures themselves are looked
+# at (the shots); what is checked here is that every kind of page and every kind of touched knob is drawn, and that
+# what the controls do under them is as it was.
+speech 1
+tap 42                  # track 2, the SUB synth: at the chain, its main page (a filter and its oscillators)
+wait 1500
+expect dev=2
+expect in=0
+shot h0-sub-chain
+tap 3                   # into it
+wait 1300
+expect in=1
+expect page=0
+shot h1-sub-main
+cc 14 1                 # OSC: the two oscillators as one wave, the width of the screen
+expect page=1
+wait 900
+shot h2-sub-osc
+note 0 127              # WAVE 1 under the hand: the wave drawn thick, a box a choice
+said Oscillator 1 Wave
+wait 200
+shot h3-touch-wave
+cc 71 6                 # .. and turned (a choice takes six clicks a step): SQUARE
+said SQUARE
+note 0 0
+wait 900
+note 7 127              # GLIDE has no picture of its own: its pictogram, large
+said Glide
+wait 200
+shot h4-touch-glide
+note 7 0
+wait 900
+cc 14 1                 # FILTER: the filter, and its envelope beside it
+expect page=2
+wait 900
+shot h5-sub-filter
+note 2 127              # the envelope's amount: the filter where the envelope takes it, a broken line where the knob has it
+said Filter Envelope Amount
+wait 200
+shot h6-touch-envamt
+note 2 0
+wait 900
+note 5 127              # the filter's decay: that corner of the envelope marked
+said Filter Decay
+wait 200
+shot h7-touch-fdecay
+note 5 0
+wait 900
+cc 14 1                 # AMP: the envelope, and the level it rises to
+expect page=3
+wait 900
+shot h8-sub-amp
+cc 14 1                 # LFO
+expect page=4
+wait 900
+shot h9-sub-lfo
+note 0 127
+said LFO Rate
+wait 200
+shot i0-touch-lfo
+note 0 0
+wait 900
+tap 51                  # out, to the chain
+expect in=0
+wait 1200
+cc 14 127               # the wheel back: the sequencer, whose page has the steps along its bottom
+wait 1500
+expect dev=1
+shot i1-seq-chain
+cc 14 2                 # past the sound to the +
+wait 1500
+expect dev=12
+shot i2-plus
+tap 43                  # track 1, a kit: the sample of the chosen pad, solid where it is played
+wait 1500
+shot i3-kit-chain
+note 0 127              # START under the hand
+said Sample Start
+wait 200
+shot i4-touch-start
+note 0 0
+wait 900
+tap 3                   # into it, and on to the pad's own page: no picture for it, so its pictograms
+wait 1200
+cc 14 3
+wait 900
+shot i5-kit-pad
+note 0 127              # a choice of more than four: a bar, not boxes
+wait 200
+shot i6-touch-choke
+note 0 0
+wait 900
+tap 51
+wait 1200

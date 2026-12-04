@@ -1,0 +1,201 @@
+// SPDX-License-Identifier: MPL-2.0
+// The page's calls as commands (core/cmd.def, core/cmd.h). The page still says send("w_toggle", t, c, step, pitch);
+// this turns that into the one record the engine takes, whoever carries it: the audio thread in this browser now, a
+// socket to the Move later. The web checks (web/test.mjs) send through the same table.
+//
+// A record's places: track t, clip c, device dv, kit pad, three whole numbers a, b, d and one number v. A place that
+// names nothing holds -1. A few commands also carry a blob of bytes: a name, a project's text, a sound.
+
+const F = (t = -1, c = -1, a = 0, b = 0, d = 0, v = 0, more) => ({ t, c, dv: -1, pad: -1, a, b, d, v, ...more });
+const ascii = (s, cap) => { const n = Math.min(s.length, cap), u = new Uint8Array(n); for (let i = 0; i < n; i++) u[i] = s.charCodeAt(i) & 127; return u; };
+const DV_SEQ = 1, DV_SOUND = 2, LOCKABLE = new Set([2, 4, 5, 10, 11, 12]);   // the sound, the four effects and a kit pad's routing (how its layers share a hit): what a step can lock
+let X = null;                                           // what the sender knows, while a call is being turned into a record
+
+// name the page uses: [the command, how its arguments fill the record]. x is what the page knows that the engine
+// must not be left to remember: the step chosen for locking (x.lock: { c, step }), the chosen clip (x.sel), and
+// which device a place on a track means now (x.inst(t, dv): its instance id, from the page's copy of the project).
+export const CALLS = {
+  w_play: ["PLAY", (on) => F(-1, -1, on)],
+  w_launch: ["LAUNCH", (t, c) => F(t, c)],
+  w_scene: ["SCENE", (c) => F(-1, -1, c)],
+  w_stopall: ["STOP_ALL", () => F()],
+  w_pad: ["PAD", (t, pitch, vel) => F(t, -1, pitch, vel)],
+  w_rec: ["RECORD", (on) => F(-1, -1, on)],
+  w_arrmode: ["ARR_MODE", (on) => F(-1, -1, on)],
+  w_arrseek: ["ARR_SEEK", (bar) => F(-1, -1, bar)],
+  w_arrrec: ["ARR_REC", (on) => F(-1, -1, on)],
+  w_bpm: ["TEMPO", (v) => F(-1, -1, 0, 0, 0, v)],
+  w_master: ["MASTER", (v) => F(-1, -1, 0, 0, 0, v)],
+  w_key: ["KEY", (root, scale) => F(-1, -1, root, scale)],
+  w_metro: ["METRONOME", (on) => F(-1, -1, on)],
+  w_speech: ["SPEECH", (mode) => F(-1, -1, mode)],      // what a host with a voice says: 0 nothing, 1 everything, 2 only while its wheel is touched
+  w_arrloop: ["ARR_LOOP", (a, n) => F(-1, -1, a, n)],
+  w_scenename: ["SCENE_NAME", (c, name) => F(-1, -1, c, 0, 0, 0, { blob: ascii(name, 11) })],
+  w_new: ["PROJECT_NEW", () => F()],                   // the starter tracks
+  w_newempty: ["PROJECT_NEW", () => F(-1, -1, 1)],    // every track empty: a device is added where one is wanted (what FILE > NEW PROJECT makes)
+  w_demo: ["PROJECT_DEMO", () => F()],
+  w_load: ["PROJECT_LOAD", (bytes) => F(-1, -1, 0, 0, 0, 0, { blob: bytes })],
+  w_undo: ["UNDO", (redo) => F(-1, -1, redo)],
+  w_mark: ["UNDO_MARK", (t, c) => F(t, c)],
+  w_rename: ["TRACK_NAME", (t, name) => F(t, -1, 0, 0, 0, 0, { blob: ascii(name, 11) })],
+  w_devname: ["DEVICE_NAME", (t, name) => F(t, -1, 0, 0, 0, 0, name ? { blob: ascii(name, 11) } : {})],      // what the track's instrument holds, by a name of its own
+  w_mute: ["TRACK_MUTE", (t, on) => F(t, -1, on)],
+  w_solo: ["TRACK_SOLO", (t, on) => F(t, -1, on)],
+  w_padsel: ["PAD_SELECT", (t, pad) => F(t, -1, pad)],
+  // a kit pad's layers (docs/M0-AUDIT.md 82). what: 0 one more, empty; 1 layer `layer` taken away; 2 it is the one shown;
+  // 3..8 its level, the low and high ends of its velocity range, its chance, its mute, its solo, set to v; 9 heard alone, struck as hard as v
+  w_preview: ["PREVIEW", (data) => data ? F(-1, -1, 1, 0, 0, 0, { blob: new Uint8Array(data.buffer, data.byteOffset, data.byteLength).slice() }) : F(-1, -1, 0)],     // a sound heard once through the engine's master: one channel of floats at 44100; nothing: stop
+  w_layer: ["LAYER", (t, pad, what, layer = 0, v = 0) => F(t, -1, pad, what, layer, v)],
+  w_padclear: ["PAD_CLEAR", (t, pad) => F(t, -1, pad)],          // a kit's pads moved about, as a Drum Rack's are: emptied, swapped (or moved, onto an empty one), copied
+  w_padswap: ["PAD_SWAP", (t, a, b) => F(t, -1, a, b)],
+  w_padmute: ["PAD_MUTE", (t, pad, on) => F(t, -1, pad, on)],      // a kit's pad silenced, or heard alone
+  w_padsolo: ["PAD_SOLO", (t, pad, on) => F(t, -1, pad, on)],
+  w_padcopy: ["PAD_COPY", (t, from, to) => F(t, -1, from, to)],
+  w_padstack: ["PAD_STACK", (t, from, to) => F(t, -1, from, to)],      // everything pad `from` holds, copied onto pad `to` as further layers
+  // the pad struck once and written down as one sound: how 0 by itself, 1 through every effect; 3 lets one under way go.
+  // opt: how hard it is struck (1 to 127; 0 is 100), 256 more for two channels, 512 more to put it on the first empty pad. tail: with every effect, how many
+  // seconds are kept after the pad's own sound ends; under 0, until it is silent
+  w_sedit: ["SAMPLE_EDIT", (t, slot, what) => F(t, -1, slot, what)],     // a place's sound made anew from itself: what 0 trimmed to its start and end, 1 made as loud as can be
+  w_padbake: ["PAD_BAKE", (t, pad, how = 0, opt = 0, tail = -1) => F(t, -1, pad, how, opt, tail)],
+  w_tracksel: ["TRACK_CHOOSE", (t) => F(-1, -1, t)],     // the chosen track, and a track's chosen device: every client and the Move follow them
+  w_devsel: ["DEVICE_CHOOSE", (t, code) => F(t, -1, code)],
+  // a value of a device, which is named by its instance id when the sender knows it. With a step chosen for
+  // locking, a value of the sound or of an effect that can be locked becomes a lock on that step; a clip's own
+  // values (the sequencer's speed, feel, length, direction) name the clip they mean
+  w_set: ["PARAM_SET", (t, dv, id, v) => {
+    const x = X, lock = x && x.lock && x.lock.step >= 0 && LOCKABLE.has(dv) ? x.lock : null;
+    const c = lock ? lock.c : dv === DV_SEQ && x && x.sel && x.sel.t === t ? x.sel.c : -1;
+    return F(t, c, id, lock ? lock.step : -1, x && x.inst ? x.inst(t, dv) | 0 : 0, v, { dv, lock: !!lock });
+  }],
+  // a lock off the chosen step: one (parameter id of device inst), or with id -1 every lock on the step
+  w_unlock: ["PARAM_UNLOCK", (t, id, inst = 0) => X && X.lock && X.lock.step >= 0 ? F(t, X.lock.c, id, X.lock.step, inst) : null],
+  w_lockrecend: ["LOCK_REC_END", () => F()],             // the hand has let go of what it turned while Record was on (docs/M0-AUDIT.md 110)
+  w_trackcopy: ["TRACK_COPY", (to, from) => F(to, -1, from)],     // track `to` becomes a copy of track `from`
+  w_engine: ["ENGINE", (t, engine, preset) => F(t, -1, engine, preset)],
+  w_insert: ["INSERT_SET", (t, slot, kind) => F(t, -1, slot, kind)],
+  w_insadd: ["INSERT_ADD", (t, at, kind) => F(t, -1, at, kind)],
+  w_insmove: ["INSERT_MOVE", (t, from, to) => F(t, -1, from, to)],
+  w_power: ["DEVICE_POWER", (t, which, on) => F(t, -1, which, on)],
+  w_seqtype: ["SEQ_TYPE", (t, type) => F(t, -1, type)],
+  w_tracktype: ["TRACK_TYPE", (t, type, eng = 0) => F(t, -1, type, eng)],        // eng, for a synth: one more than its instrument
+  w_clean: ["SOUNDS_CLEAN", () => F()],
+  // the last bars (1, 2, 4 or 8) of what the engine played, onto a place of track t; and the project's colour, 0 (none) to 15
+  w_grab: ["GRAB", (t, slot, bars) => F(t, -1, slot, bars)],
+  w_projcol: ["PROJECT_COLOUR", (col) => F(-1, -1, col)],
+  w_audioclip: ["AUDIO_CLIP", (t, c, part, slot, v) => F(t, c, part, slot, 0, v)],
+  // a preset into track t: a synth's makes it the track's instrument; an effect's goes into the effect at place at, or with at -1 is added
+  w_presetload: ["PRESET_LOAD", (t, at, text) => F(t, -1, at, 0, 0, 0, { blob: new TextEncoder().encode(text) })],
+  // a kit into kit track t: its pads, their routing and its effects
+  w_kitload: ["KIT_LOAD", (t, text) => F(t, -1, 0, 0, 0, 0, { blob: new TextEncoder().encode(text) })],
+  // a recording into clip c of audio track t: op 1 begin (from: 0 the input, 1 its left, 2 its right, 3 the engine's own mix; late: how many frames late the input arrives), 0 end, 2 drop
+  w_audiorec: ["AUDIO_REC", (t, c, op, from = 0, late = 0) => F(t, c, op, from, late)],
+  w_padsrc: ["PAD_SOURCE", (t, pad, src, preset) => F(t, -1, pad, src, preset)],
+  w_builtin: ["PAD_BUILTIN", (t, slot, which) => F(t, -1, slot, which)],
+  // a sound into a pad: 24 bytes of name, then its frames as 32-bit floats; of two channels (ch 2), the left's frames and then the right's
+  w_sample: ["PAD_SAMPLE", (t, slot, data, name, ch = 1) => {
+    const blob = new Uint8Array(24 + data.byteLength);
+    blob.set(ascii(name || "", 23));
+    blob.set(new Uint8Array(data.buffer, data.byteOffset, data.byteLength), 24);
+    return F(t, -1, slot, 0, ch === 2 ? 2 : 0, 0, { blob });
+  }],
+  w_toggle: ["NOTE_TOGGLE", (t, c, step, pitch) => F(t, c, step, pitch)],
+  w_note: ["NOTE_SET", (t, c, step, pitch, vel, len) => F(t, c, step, pitch, vel, len)],
+  w_trig: ["TRIG_SET", (t, c, step, field, v) => F(t, c, step, field, v)],
+  w_cliplen: ["CLIP_LEN", (t, c, len) => F(t, c, len)],
+  w_clipop: ["CLIP_OP", (t, c, op) => F(t, c, op)],
+  w_clipname: ["CLIP_NAME", (t, c, name) => F(t, c, 0, 0, 0, 0, { blob: ascii(name, 11) })],
+  w_clipcopy: ["CLIP_COPY", (t0, c0, t1, c1) => F(t0, c0, t1, c1)],
+  w_lane: ["LANE_SET", (t, c, lane, field, v) => F(t, c, lane, field, v)],
+  w_padfile: ["PAD_FILE", (t, pad, path) => F(t, -1, pad, 0, 0, 0, { blob: new TextEncoder().encode(path) })],     // a file on the engine's own host, by its path there
+  w_noteput: ["NOTE_PUT", (t, c, step, pitch, vel, len) => F(t, c, step, pitch, vel, len)],      // len in parts of a step, 24 a step; 0: the track's own
+  w_noteedit: ["NOTE_EDIT", (t, c, step, pitch, which, v) => F(t, c, step, pitch, which, v)],     // which: 0 velocity, 1 length in parts, 2 pitch, 3 offset, 4 start in parts
+  w_notemove: ["NOTE_MOVE", (t, c, step, pitch, pos, to) => F(t, c, step, pitch, pos, to)],      // pos in parts of a step from the clip's start; to: its pitch
+  w_notedel: ["NOTE_DEL", (t, c, step, pitch) => F(t, c, step, pitch)],     // notes out: step -1 every step, pitch -1 every pitch
+  w_fn: ["FN", (t, c, op, i, v) => F(t, c, op, i, v)],
+  // what TUMBLE plays of a clip: op 0 drop a note of that pitch in, 1 take one out, 2 take all out, 3 its seed
+  w_tumble: ["TUMBLE", (t, c, op, pitch, seed) => F(t, c, op, pitch, seed)],
+  // a step tool over a clip: 0 euclid, 1 rotate, 2 shift, 3 reverse, 4 invert, 5 density; pitch -1 is every note
+  w_tool: ["STEP_TOOL", (t, c, tool, pitch, amt) => F(t, c, tool, pitch, amt)],
+  w_bake: ["BAKE", (t, c, bars) => F(t, c, bars)],       // what the track's sequencer plays of the clip over that many bars, as plain steps
+  // what a return holds: bus 0 is A, 1 is B; kind 0 the delay, 1 the reverb, 2 the chorus
+  w_return: ["RETURN_SET", (bus, kind) => F(-1, -1, bus, kind)],
+  // a route from one port to another, made or taken away. A track's ports: 4 * track + 0 notes in, 1 notes out, 2 sound in, 3 sound out; 32 the master
+  // Three more ports lie outside the engine: 35 notes out as MIDI (n: the channel), 36 notes in (n: the channel listened for, 0 all), 37 sound in (n: 0 both sides, 1 left, 2 right)
+  w_route: ["ROUTE", (from, to, on, n = 0) => F(-1, -1, from, to, on, n)],
+  // a note from outside (a MIDI keyboard): its first byte, its pitch and velocity; t the chosen track, or -1
+  w_midiin: ["MIDI_IN", (t, st, pitch, vel) => F(t, -1, st, pitch, vel)],
+  // what the hand does to a track, moved from the page: src 1 the pitch wheel (a half: at rest), 2 the mod wheel, 3 pressure
+  w_expr: ["EXPR", (t, src, v) => F(t, -1, src, 0, 0, v)],
+  // A mapping (docs/M0-AUDIT.md 80): value param of the device inst, in layer 0 random, 1 expression, 2 a kit's macro, from source src.
+  // what: 0 how far (v; made if it was not there, and none at all takes it away), 1 a macro's MIN, 2 its MAX, 3 on (v 1) or off, 4 take it away, 5 a random source both ways (v 1) or one
+  w_map: ["MAP", (t, inst, param, layer, src, what, v = 0) => F(t, -1, param, layer + 16 * src + 1024 * what, inst, v)],
+  w_macro: ["MACRO", (t, i, v) => F(t, -1, i, 0, 0, v)],                 // a kit's macro turned
+  w_macron: ["MACRO", (t, n) => F(t, -1, 0, 1, n)],                      // how many macros the kit has: even, 2 to 16
+  w_macname: ["MACRO", (t, i, name) => F(t, -1, i, 2, 0, 0, name ? { blob: ascii(name, 11) } : {})],
+  w_setinst: ["PARAM_SET", (t, inst, id, v) => F(t, -1, id, -1, inst, v)],     // a value of a device named by its id alone, wherever it sits
+  w_arrput: ["ARR_PUT", (t, bar, len, clip) => F(t, -1, bar, len, clip)],
+  w_arrdel: ["ARR_DEL", (t, bar) => F(t, -1, bar)],
+  w_arrset: ["ARR_MOVE", (t, at, bar, len) => F(t, -1, at, bar, len)],
+};
+
+// the commands that change a clip's own content: the first of a gesture is a step for undo, the rest go on with it
+const EDITS = new Set(["NOTE_PUT", "NOTE_EDIT", "NOTE_MOVE", "NOTE_DEL", "BAKE", "NOTE_TOGGLE", "NOTE_SET", "TRIG_SET", "CLIP_LEN", "CLIP_NAME", "LANE_SET", "FN", "PARAM_UNLOCK", "TUMBLE", "STEP_TOOL", "AUDIO_CLIP"]);
+export const FLAG_CONT = 1;
+
+// A sender's memory of the gesture in hand: which clips it has already changed. begin() at a press or a key.
+export function gesture() {
+  const seen = new Set();
+  return {
+    begin: () => seen.clear(),
+    // the flags for a record: it goes on with the gesture if this clip was already changed in it
+    flags: (name, k) => {
+      const clipEdit = EDITS.has(name) || (name === "PARAM_SET" && (k.lock || (k.dv === DV_SEQ && k.c >= 0)));
+      if (!clipEdit) return FLAG_CONT;
+      const key = k.t + ":" + k.c;
+      if (seen.has(key)) return FLAG_CONT;
+      seen.add(key);
+      return 0;
+    },
+  };
+}
+
+// what a call becomes: { name, k, blob } or null when there is nothing to send (an unlock with no step chosen)
+export function command(call, args, x) {
+  const def = CALLS[call];
+  if (!def) throw new Error("no command for " + call);
+  X = x || null;
+  const k = def[1](...args);
+  X = null;
+  return k ? { name: def[0], k, blob: k.blob || null } : null;
+}
+
+// the engine's own list (w_cmds: a line a command, "number|NAME"): name to number
+export function opsFrom(text) {
+  const ops = {};
+  for (const line of text.split("\n")) { const [n, name] = line.split("|"); if (name) ops[name] = +n; }
+  return ops;
+}
+
+// the 32 bytes of core/cmd.h's fd_cmd, little-endian, into a view at an offset
+export function pack(view, at, op, flags, seq, k) {
+  view.setUint16(at, op, true); view.setUint16(at + 2, flags, true); view.setUint32(at + 4, seq >>> 0, true);
+  view.setInt16(at + 8, k.t, true); view.setInt16(at + 10, k.c, true); view.setInt16(at + 12, k.dv, true); view.setInt16(at + 14, k.pad, true);
+  view.setInt32(at + 16, k.a | 0, true); view.setInt32(at + 20, k.b | 0, true); view.setInt32(at + 24, k.d | 0, true);
+  view.setFloat32(at + 28, k.v, true);
+}
+
+// A sender over one engine's exports (the audio thread's, or a check's): send(name, k, blob, flags) gives the
+// reply { ok, result, rev, err }.
+export function sender(x) {
+  const ops = opsFrom(cstr(x, x.w_cmds()));
+  let seq = 0;
+  return (name, k, blob, flags = FLAG_CONT) => {
+    const n = blob ? blob.byteLength : 0, bp = n ? x.w_blob(n) : 0;       // may grow the memory: views are made after it
+    if (n) new Uint8Array(x.memory.buffer, bp, n).set(blob);
+    const at = x.w_cmdbuf();
+    pack(new DataView(x.memory.buffer), at, ops[name], flags, ++seq, k);
+    const ok = x.w_cmd(at, bp, n) === 1, r = new DataView(x.memory.buffer, x.w_reply(), 76);
+    return { ok, rev: r.getUint32(4, true), result: r.getInt32(8, true), err: ok ? "" : cstr(x, x.w_reply() + 12) };
+  };
+}
+function cstr(x, p) { const u = new Uint8Array(x.memory.buffer); let s = ""; for (let i = p; u[i]; i++) s += String.fromCharCode(u[i]); return s; }

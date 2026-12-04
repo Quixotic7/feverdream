@@ -1,0 +1,34 @@
+// SPDX-License-Identifier: MPL-2.0
+// A client's copy of the project (docs/M0-AUDIT.md 5.1). It starts as the project file's own text, parsed, and is
+// kept up to date by the engine's deltas (core/store.c, st_delta_text): each names the pieces that changed and gives
+// each whole. The copy is never edited here: a client changes the project by sending a command and waiting to be told.
+
+// the whole project, from its file's text
+export const fromSnapshot = (text) => JSON.parse(text);
+
+// One delta into the copy. Returns false when the engine said "all": the copy is stale and the caller must take the
+// whole project again. Otherwise true, with model.rev set to the revision the copy now stands at.
+export function applyDelta(model, d) {
+  if (d.all) return false;
+  if (d.project) for (const k of Object.keys(d.project)) model[k] = d.project[k];         // the project's own values; its tracks are not among them
+  for (const tr of d.tracks || []) {                    // a track comes without its clips: they stay as they are
+    const { t, ...rest } = tr;
+    model.tracks[t] = { ...rest, clips: model.tracks[t].clips };
+  }
+  for (const a of d.arrs || []) model.tracks[a.t].arr = a.arr;
+  for (const q of d.clips || []) {                      // a clip whole, or gone; a track's clips are kept in the order of their places
+    const list = model.tracks[q.t].clips, at = list.findIndex((c) => c.i === q.clip.i);
+    if (q.clip.gone) { if (at >= 0) list.splice(at, 1); }
+    else if (at >= 0) list[at] = q.clip;
+    else { const after = list.findIndex((c) => c.i > q.clip.i); list.splice(after < 0 ? list.length : after, 0, q.clip); }
+  }
+  model.rev = d.rev;
+  return true;
+}
+
+// the same thing written the same way whatever order its keys were made in: for comparing two copies
+export function canon(v) {
+  if (Array.isArray(v)) return "[" + v.map(canon).join(",") + "]";
+  if (v && typeof v === "object") return "{" + Object.keys(v).filter((k) => k !== "rev").sort().map((k) => JSON.stringify(k) + ":" + canon(v[k])).join(",") + "}";
+  return JSON.stringify(v);
+}

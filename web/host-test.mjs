@@ -1,0 +1,247 @@
+// SPDX-License-Identifier: MPL-2.0
+// Checks the engine behind a socket (plat/net, tools/host.c) with the page's own client code (js/remote.js,
+// js/cmds.js, js/model.js): make host-test. It starts a headless engine on this machine, talks to it as two pages
+// would, drops them, comes back, and looks at what it is told. No browser and no sound.
+import { spawn } from "node:child_process";
+import { connect } from "node:net";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { command } from "./js/cmds.js";
+import { applyDelta, canon, fromSnapshot } from "./js/model.js";
+import { RemotePort, findEngine } from "./js/remote.js";
+import { catalogFrom, find, params } from "./js/devices.js";
+
+const web = dirname(fileURLToPath(import.meta.url)), PORT = 7741, base = "http://127.0.0.1:" + PORT;
+let failed = 0;
+const ok = (name, pass, detail = "") => { console.log((pass ? "ok   " : "FAIL ") + name + (detail ? "  " + detail : "")); if (!pass) failed++; };
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const until = async (f, ms = 3000) => { const t = Date.now(); while (Date.now() - t < ms) { if (f()) return true; await sleep(15); } return false; };
+const utf8 = new TextDecoder();
+
+const host = spawn(join(web, "../build/tools/fd-host"), ["--port", String(PORT), "--www", web, "--seconds", "60", "--devices", join(web, "../build/devices")], { stdio: ["ignore", "pipe", "inherit"] });
+let alive = true;
+host.on("exit", () => { alive = false; });
+await new Promise((r) => host.stdout.once("data", r));
+
+// a page's worth of client: the port, its copy of the project, the newest of everything else
+function client() {
+  const c = { port: new RemotePort("ws://127.0.0.1:" + PORT + "/ws"), model: null, tele: null, refused: [], got: [], link: "" };
+  c.port.onmessage = ({ data: d }) => {
+    if (d.link) { c.link = d.link; c.host = d.host || c.host; }
+    if (d.snapshot) { c.model = fromSnapshot(utf8.decode(d.snapshot)); c.snaps = (c.snaps || 0) + 1; }
+    if (d.delta && c.model) { c.deltas = (c.deltas || 0) + 1; if (!applyDelta(c.model, JSON.parse(utf8.decode(d.delta)))) c.port.postMessage({ want: "snapshot" }); }
+    if (d.state) c.tele = d;
+    if (d.catalog) c.cat = catalogFrom(d.catalog);
+    if (d.refused) c.refused.push(d.refused);
+    if (d.project || d.loaded !== undefined) c.got.push(d);
+  };
+  c.send = (f, ...a) => { const m = command(f, a, { lock: { c: 0, step: -1 } }); const { t, c: cc, dv, pad, a: ka, b, d, v } = m.k; c.port.postMessage({ name: m.name, k: { t, c: cc, dv, pad, a: ka, b, d, v }, blob: m.blob, flags: 1 }); };
+  c.close = () => { c.port.ws.onclose = null; c.port.ws.close(); };
+  return c;
+}
+const notesOf = (m, t, c) => ((m.tracks[t].clips.find((q) => q.i === c) || {}).notes || []).map((n) => n[0] + ":" + n[2]).join(" ");
+
+// A host that stops answering must fail these checks, not hang them: it did once, when a command took the engine's
+// lock twice (the Move froze the same way).
+setTimeout(() => { console.log("FAIL the checks hung: the host stopped answering"); try { host.kill("SIGKILL"); } catch {} process.exit(1); }, 100000).unref();
+try {
+  { // the files and the question "is an engine serving this page?"
+    globalThis.location = { host: "127.0.0.1:" + PORT };
+    const page = await (await fetch(base + "/")).text(), js = await fetch(base + "/js/main.js"), who = await (await fetch(base + "/engine")).json();
+    const up = await fetch(base + "/../Makefile").then((r) => r.status, () => 0), none = (await fetch(base + "/nothing.here")).status;
+    ok("the host serves the page and says who it is", /Feverdream/i.test(page) && /javascript/.test(js.headers.get("content-type")) && who.host === "desk" && none === 404 && up !== 200, "engine: " + who.host + ", a missing file: " + none);
+  }
+  const A = client(), B = client();
+  ok("two clients connect and are each sent the whole project", await until(() => A.model && B.model && A.tele && B.tele) && A.host === "desk" && canon(A.model) === canon(B.model), "tracks: " + (A.model ? A.model.tracks.length : 0));
+
+  A.send("w_toggle", 3, 2, 5, 61);
+  await until(() => /5:61/.test(notesOf(B.model, 3, 2)) && /5:61/.test(notesOf(A.model, 3, 2)));
+  ok("one client's change reaches the other as a delta", /5:61/.test(notesOf(A.model, 3, 2)) && /5:61/.test(notesOf(B.model, 3, 2)) && canon(A.model) === canon(B.model) && B.deltas >= 1 && B.snaps === 1, "track 4 clip 3: " + notesOf(B.model, 3, 2));
+
+  B.send("w_rename", 3, "SHARED"); B.send("w_bpm", 137); A.send("w_mute", 5, 1);
+  await until(() => A.model.tracks[3].name === "SHARED" && B.model.tracks[5].mute === 1 && A.model.bpm === 137);
+  ok("and the other way, piece by piece", A.model.tracks[3].name === "SHARED" && A.model.bpm === 137 && B.model.tracks[5].mute === 1 && canon(A.model) === canon(B.model));
+
+  A.send("w_toggle", 0, 0, 9999, 60);
+  ok("a refusal goes to the one who asked, with its reason", await until(() => A.refused.length === 1) && /step/i.test(A.refused[0]) && B.refused.length === 0, A.refused[0]);
+
+  A.port.postMessage({ sel: { t: 1, c: 0 } });
+  await sleep(120);
+  // what moves is each client's own: the outline of the sound on the track it chose (a synth's has none of a kit pad's)
+  const frames = (c) => { const w = c.tele.wave; return w[0] | w[1] << 8 | w[2] << 16 | w[3] << 24; };
+  ok("each client is shown the track it chose", frames(A) !== frames(B) && A.tele.params === undefined && !!A.cat && A.cat.types.length > 15,
+    "A's outline has " + frames(A) + " frames, B's " + frames(B) + "; the catalog names " + (A.cat ? A.cat.types.length : 0) + " kinds of device");
+
+  { // one moves an effect while the other, who has not heard yet, turns its knob: the knob names the device, not the place
+    const ins = (m, at) => find(m.tracks[2].devices, "ins", at);
+    A.send("w_insadd", 2, -1, 1); A.send("w_insadd", 2, -1, 3);       // a drive, then a filter
+    await until(() => ins(B.model, 1) && ins(A.model, 1));
+    const filt = ins(B.model, 1).id;
+    A.send("w_insmove", 2, 1, 0);                        // the filter to the front
+    B.port.postMessage({ name: "PARAM_SET", k: { t: 2, c: -1, dv: -1, pad: -1, a: 0, b: -1, d: filt, v: 0.11 }, flags: 1 });
+    await until(() => ins(A.model, 0) && ins(A.model, 0).id === filt && Math.abs(ins(A.model, 0).p[0] - 0.11) < 1e-3 && canon(A.model) === canon(B.model));
+    ok("a knob turned by one client lands on the device another has just moved", ins(A.model, 0).id === filt && Math.abs(ins(A.model, 0).p[0] - 0.11) < 1e-3 && Math.abs(ins(A.model, 1).p[0] - 0.11) > 0.05 && canon(A.model) === canon(B.model),
+      "device " + filt + " is at place " + (ins(A.model, 0).id === filt ? 1 : 2) + ", its cutoff " + ins(A.model, 0).p[0]);
+  }
+
+  A.send("w_scene", 1);
+  ok("it plays, and says so", await until(() => A.tele.state[0] === 1 && B.tele.state[0] === 1), "bar " + (A.tele.state[2] + 1));
+  { // TUMBLE is the engine's now: a client far from it swaps a track to it, drops a note in, and watches it fall
+    A.send("w_seqtype", 1, 2); A.send("w_tumble", 1, 0, 0, 60, 0); A.send("w_launch", 1, 0);
+    await until(() => A.tele.tum && A.tele.tum[1] === 1);
+    const y0 = A.tele.tum[3];
+    await until(() => A.tele.tum[1] === 1 && A.tele.tum[3] !== y0);
+    const clip = B.model.tracks[1].clips.find((q) => q.i === 0) || {};
+    ok("TUMBLE runs in the engine: its notes are the project's, and its picture reaches a client", A.tele.tum[1] === 1 && A.tele.tum[4] === 60 && A.tele.tum[3] !== y0 && JSON.stringify(clip.tum) === "[0,60]",
+      "one note of pitch " + A.tele.tum[4] + ", fallen from " + y0.toFixed(3) + " to " + A.tele.tum[3].toFixed(3) + "; the other client's copy holds " + JSON.stringify(clip.tum));
+  }
+  const rev = A.model.rev;
+  A.close(); B.close();
+  await sleep(2600);                                    // more than a bar at 137, with nobody connected
+  const C = client();
+  await until(() => C.model && C.tele);
+  ok("with every client gone it plays on, and a new one is shown where it has got to", C.tele.state[0] === 1 && C.tele.state[2] >= 1 && /5:61/.test(notesOf(C.model, 3, 2)) && C.model.tracks[3].name === "SHARED",
+    "now in bar " + (C.tele.state[2] + 1) + ", revision was " + rev);
+
+  C.port.postMessage({ save: "file" });
+  await until(() => C.got.length === 1);
+  const file = C.got[0] && C.got[0].project ? utf8.decode(C.got[0].project) : "";
+  ok("the project comes back as a file when asked for", C.got[0] && C.got[0].why === "file" && JSON.parse(file || "{}").feverdream === 3 && canon(JSON.parse(file)) === canon(C.model), file.length + " bytes");
+
+  const changed = new TextEncoder().encode(file.replace('"SHARED"', '"OPENED"'));
+  C.port.postMessage({ load: changed, name: "song.json", why: "file" });
+  await until(() => C.got.length === 2 && C.model.tracks[3].name === "OPENED");
+  ok("a project is opened from a file, and everyone is sent it whole", C.got[1] && C.got[1].loaded === true && C.got[1].name === "song.json" && C.model.tracks[3].name === "OPENED" && C.snaps >= 2);
+  C.port.postMessage({ load: new TextEncoder().encode("{}"), name: "bad.json", why: "file" });
+  await until(() => C.got.length === 3);
+  ok("a file that is not a project is refused and nothing changes", C.got[2] && C.got[2].loaded === false && C.model.tracks[3].name === "OPENED");
+
+  const pcm = new Float32Array(60000); for (let i = 0; i < pcm.length; i++) pcm[i] = Math.sin(i * 0.05) * 0.5;
+  C.send("w_sample", 0, 7, pcm, "LONG TONE");
+  ok("a sound of 240 KB travels as one command", await until(() => find(C.model.tracks[0].devices, "pad", 7).path === "page:LONG TONE"), find(C.model.tracks[0].devices, "pad", 7).path);
+
+  { // rubbish must not take it down: junk message kinds, a short command, and a request that is not HTTP
+    const ws = new WebSocket("ws://127.0.0.1:" + PORT + "/ws"); ws.binaryType = "arraybuffer";
+    await new Promise((r) => { ws.onopen = r; });
+    for (const junk of [[99, 1, 2, 3], [1, 0, 0], [2], [5], [5, 200, 1], [4]]) ws.send(new Uint8Array(junk));
+    ws.send("text, which it does not speak");
+    await new Promise((r) => { const s = connect(PORT, "127.0.0.1", () => { s.write(Buffer.from([0, 255, 1, 2, 13, 10, 13, 10])); setTimeout(() => { s.destroy(); r(); }, 150); }); });
+    await sleep(200);
+    C.send("w_solo", 2, 1);
+    ok("rubbish from a client or a stranger does not stop it", await until(() => C.model.tracks[2].solo === 1) && alive && (await findEngineAt()) === "desk");
+    ws.close();
+  }
+  { // the server and the audio thread share no lock: neither can hold the other up (docs/M0-AUDIT.md 19)
+    // a flood: 600 changes at once, then a whole project opened, while it plays
+    const before = find(C.model.tracks[1].devices, "mix").p[1];
+    for (let i = 0; i < 600; i++) C.send("w_set", 1, 3, 1, (i % 100) / 100);
+    C.send("w_toggle", 6, 4, 3, 70);
+    ok("six hundred changes sent at once all arrive, in order", await until(() => Math.abs(find(C.model.tracks[1].devices, "mix").p[1] - 0.99) < 1e-3 && /3:70/.test(notesOf(C.model, 6, 4)), 8000) && before !== 0.99,
+      "the pan ended at " + find(C.model.tracks[1].devices, "mix").p[1]);
+    // Large effects made while it plays: a delay's two megabytes are never taken by the audio thread. Another thread
+    // takes them and hands them over; the device lets the sound pass until they come (docs/M0-AUDIT.md 22).
+    {
+      const delay = C.cat.effects.find((e) => e.name === "DELAY"), reverb = C.cat.effects.find((e) => e.name === "REVERB"), s0 = (await (await fetch(base + "/engine")).json()).states, t0 = Date.now();
+      for (let t = 0; t < 8; t++) { C.send("w_insert", t, 0, delay.kind); C.send("w_insert", t, 1, reverb.kind); }
+      let seen = 0, a = null;
+      const came = await until(() => { fetch(base + "/engine").then((r) => r.json()).then((j) => { a = j; seen = Math.max(seen, j.waiting); }); return a && a.waiting === 0 && a.states >= 16 + 2; }, 5000), took = Date.now() - t0;
+      ok("sixteen large effects made at once while it plays all get their memory from another thread, soon", came && !!delay && !!reverb && a.faults === 0 && a.worst_us < 2902 && took < 3000,
+        (a ? a.states : "?") + " effects hold state (" + s0 + " before); it took " + took + " ms from the first command; the audio thread's longest turn on the server's jobs: " + (a ? a.worst_us : "?") + " microseconds");
+      for (let t = 0; t < 8; t++) { C.send("w_insert", t, 1, 0); C.send("w_insert", t, 0, 0); }
+      const back = await until(() => { fetch(base + "/engine").then((r) => r.json()).then((j) => { a = j; }); return a && a.states <= s0; }, 5000);
+      ok("taken out again, their memory is given back", back, (a ? a.states : "?") + " effects hold state");
+    }
+    // a device from outside the engine, loaded by the host as a library when it started (docs/M0-AUDIT.md 25)
+    {
+      const y = C.cat.effects.find((e) => e.name === "WOBBLE"), row = y && C.cat.byType.get(y.type);
+      C.send("w_insadd", 6, -1, y ? y.kind : 0);
+      const there = await until(() => C.model.tracks[6].devices.some((d) => d.role === "ins" && d.uid === "feverdream.wobble"));
+      const dev = C.model.tracks[6].devices.find((d) => d.uid === "feverdream.wobble"), p = dev ? params(C.cat, dev) : new Map();
+      ok("a device loaded from a library is in the catalog a page is sent, goes into a chain, and is worded like any other", !!y && row.uid === "feverdream.wobble" && row.panel === "" && there && p.size === 4
+        && p.get(0).text.trim() === "1/4" && /HZ|K/.test(p.get(2).text), y ? "WOBBLE is kind " + y.kind + "; its values: " + [...p.values()].map((v) => v.label + " " + v.text.trim()).join(", ") : "not in the catalog");
+    }
+    // an instrument from outside, loaded by the host from its library
+    {
+      const y = C.cat.engines.find((e) => e.name === "PING");
+      C.send("w_engine", 5, y ? y.kind : 0, 0);
+      const there = await until(() => find(C.model.tracks[5].devices, "src").uid === "feverdream.ping");
+      const dev = find(C.model.tracks[5].devices, "src"), p = params(C.cat, dev);
+      ok("an instrument loaded from a library is in the catalog, goes onto a synth track, and is worded like any other", !!y && there && C.cat.byType.get(y.type).cat === "instrument" && (C.cat.presets[y.kind] || []).join() === "INIT" && p.size === 5
+        && /MS/.test(p.get(0).text) && p.get(1).text.trim() === "BELL", y ? "PING is engine " + y.kind + "; its values: " + [...p.values()].map((v) => v.label + " " + v.text.trim()).join(", ") : "not in the catalog");
+      C.send("w_engine", 5, 2, 0);
+      await until(() => !find(C.model.tracks[5].devices, "src").uid);
+    }
+    // instruments are devices too: every synth swapped for another at once, while it plays (docs/M0-AUDIT.md 23)
+    {
+      const synths = C.model.tracks.map((T, t) => T.type === 0 ? t : -1).filter((t) => t >= 0), ids = () => synths.map((t) => find(C.model.tracks[t].devices, "src").id).join(","), was = ids(), t0 = Date.now();
+      const s0 = (await (await fetch(base + "/engine")).json()).states;
+      for (const t of synths) C.send("w_engine", t, 2, 0);
+      let a = null;
+      const came = await until(() => { fetch(base + "/engine").then((r) => r.json()).then((j) => { a = j; }); return a && a.waiting === 0 && a.states === s0 && synths.every((t) => C.cat.byType.get(find(C.model.tracks[t].devices, "src").type).name === "PLUCK"); }, 5000);
+      ok("every synth swapped for a string at once while it plays: each new instrument gets its memory from another thread", came && ids() !== was && a.faults === 0 && a.worst_us < 2902,
+        synths.length + " instruments, " + (Date.now() - t0) + " ms; " + (a ? a.states : "?") + " devices hold state, as before; faults " + (a ? a.faults : "?"));
+    }
+    const about0 = await (await fetch(base + "/engine")).json();
+    // the audio thread stops coming round for three seconds: the server must go on answering, and say so if asked too much
+    host.kill("SIGUSR1");
+    await sleep(300);
+    const t0 = Date.now(), who = await (await fetch(base + "/engine")).json(), page = (await fetch(base + "/js/main.js")).status, took = Date.now() - t0;
+    C.send("w_rename", 4, "WAITED");
+    await sleep(500);
+    const still = C.model.tracks[4].name;
+    ok("with the audio thread stuck the server goes on serving, and what was asked is done when it comes back",
+      who.host === "desk" && page === 200 && took < 1000 && still !== "WAITED" && await until(() => C.model.tracks[4].name === "WAITED", 6000),
+      "it answered in " + took + " ms while stuck; the name was '" + still + "' then, '" + C.model.tracks[4].name + "' after");
+    const about = await (await fetch(base + "/engine")).json();
+    ok("no thread but the audio thread took the engine's lock, and its jobs fitted in a block", about.faults === 0 && about.worst_us < 2902 && about0.worst_us >= 0,
+      about.faults + " faults; the longest the audio thread spent on the server's jobs before one block: " + about.worst_us + " microseconds");
+  }
+  {   // listening (docs/M0-AUDIT.md 59): the host's sound sent to a page that asks, and the host told to be quiet meanwhile
+    const got = [], was = C.port.onmessage, engineSays = async () => (await fetch(base + "/engine")).json();
+    C.port.onmessage = (e) => { if (e.data.sound) got.push(e.data); else was(e); };
+    C.send("w_new");                                    // a project whose first track is a kit with its starter sounds
+    await sleep(400);
+    const before = await engineSays();
+    C.port.postMessage({ listen: { on: true, spk: false } });
+    await sleep(500);
+    C.send("w_master", 0.8); C.send("w_pad", 0, 36, 120);
+    await sleep(500); C.port.postMessage({ listen: { on: true, spk: false } });
+    await sleep(1000);
+    const during = await engineSays(), n = got.length, loud = got.some((p) => p.sound.some((v) => Math.abs(v) > 300));
+    let inOrder = true;
+    got.forEach((p, i) => { if (p.seq !== got[0].seq + i || p.sound.length !== 1764 || p.rate !== 44100) inOrder = false; });
+    ok("a page that asks is sent the host's sound: twenty milliseconds a piece, in order, none missing, and the sound is in it",
+      before.listen === 0 && during.listen === 1 && during.quiet === 1 && n >= 85 && n <= 110 && inOrder && loud && during.unheard === before.unheard,
+      n + " pieces in two seconds (100 are due), each " + (got[0] ? got[0].sound.length / 2 : 0) + " frames; the host says " + during.listen + " listening and itself quiet: " + during.quiet + "; blocks it could not hand over: " + (during.unheard - before.unheard) + "; in order " + inOrder + "; its loudest sample " + got.reduce((m, p) => Math.max(m, p.sound.reduce((q, v) => Math.max(q, Math.abs(v)), 0)), 0) + "; before: " + before.listen);
+    C.port.postMessage({ listen: { on: true, spk: true } });
+    await sleep(300);
+    const spk = await engineSays();
+    await sleep(3400);                                  // .. and then says nothing more: a page gone quiet is let go
+    const gone = await engineSays(), n2 = got.length;
+    await sleep(400);
+    ok("a listener that wants the host to play on leaves it playing; one not heard from for three seconds is let go, and the sending stops",
+      spk.listen === 1 && spk.quiet === 0 && gone.listen === 0 && gone.quiet === 0 && got.length === n2, "playing on too: quiet " + spk.quiet + "; after three seconds of silence from the page: " + gone.listen + " listening, " + (got.length - n2) + " pieces more");
+    C.port.onmessage = was;
+  }
+  // ---- a sample's outline, the whole of it or a stretch a page has drawn in close (docs/M0-AUDIT.md 69)
+  {
+    C.send("w_new");
+    await sleep(600);
+    C.port.postMessage({ sel: { t: 0, c: 0 } });        // pad 1 of a new kit: a kick, loud at its start and dying away
+    await sleep(300);
+    const whole = [...C.tele.wave.slice(4)];
+    C.port.postMessage({ sel: { t: 0, c: 0, wa: 0.5, wb: 0.75 } });
+    const got = await until(() => C.tele.wave[4] < whole[0] * 0.8, 3000), part = [...C.tele.wave.slice(4)];
+    C.port.postMessage({ sel: { t: 0, c: 0 } });
+    const back = await until(() => C.tele.wave[4] === whole[0], 3000);
+    ok("a page is sent the outline of the stretch of a sample it asks for, and the whole again when it asks for none",
+      got && back && Math.abs(part[0] - whole[64]) <= Math.max(6, whole[64] * 0.25) && C.tele.wave.slice(0, 4).join() === new Uint8Array(new Uint32Array([frames(C)]).buffer).join(),
+      "the whole begins at " + whole[0] + " of 255 and is " + whole[64] + " at its middle; the stretch from its middle begins at " + part[0]);
+  }
+  C.close();
+} catch (e) { ok("the checks ran to the end", false, String(e && e.stack || e)); }
+async function findEngineAt() { const r = await fetch(base + "/engine"); return (await r.json()).host; }
+void findEngine;
+host.kill("SIGTERM");
+console.log(failed ? failed + " FAILED" : "all passed");
+process.exit(failed ? 1 : 0);

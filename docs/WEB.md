@@ -1,0 +1,142 @@
+# Fever Dream in the browser
+
+The browser version is the product being designed first: a workstation in a page, laid out like Ableton Live, built
+on the same core as the Move build. The Move integration follows it. This note says what the page is, how it is
+built and what it does not do yet. How the Move is played is in [DESIGN.md](DESIGN.md).
+
+## Running it
+
+```bash
+make serve          # build web/fd.wasm, then serve the page at http://localhost:7730/
+make serve-lan      # the same, and to the local network over HTTPS on port 7731
+make web-test       # the engine tested through the calls the page makes; no browser, no sound
+make golden         # the engine's sound against the recording in tests/golden (docs/M0-AUDIT.md 11)
+make golden-wav     # the same three scenes as WAV files in build/golden, to listen to
+make bench          # how long each block of sound takes to make on this machine
+make cmd-test       # the command layer: replay, nothing hidden, refusals
+make move-check     # the engine on the Move, over the network, once scripts/deploy.sh --test 0 has started it there
+make seq-test       # the sequencers and their host: swaps, lanes for ten minutes, the event cap, silence, TUMBLE, the step tools
+make audio-test     # audio tracks and the pulse gate: speed, beats, seams, drift from the clock
+make dev-test       # devices with state of their own: moved, doubled, taken out, memory from another thread
+make sounds-test    # a project's sounds: pointed at, stored, missing, found, cleaned, exported
+make bench-devices  # what one of each kind of device costs, scaled to about the Move's speed
+make host           # a headless engine on this machine behind a socket; the page at http://localhost:7740/ controls it
+make host-test      # that socket, checked with the page's own client code
+make check          # every check above, one after another
+```
+
+`make web` needs `emcc` (Emscripten) on the path. The page itself has no dependencies and no build step.
+
+Address options: `?vol=0` starts silent; `?fresh` starts from the demo and keeps nothing in the browser.
+
+## How it is built
+
+| Part | File | What it does |
+|---|---|---|
+| The engine | `web/fd.wasm`, from `core/*.c` and `plat/web/web.c` | The model, the sound and the sequencer. It imports nothing, so it runs inside the audio thread. |
+| The page's devices | `web/js/devices.js` | From the catalog and the page's own copy of the project: a device's name, its values in words, what a lock points at. A device the page has no picture for gets a plain panel of knobs. |
+| A kit pad's routing | `core/dsp.c` (`d_pad_out`), the PAD ROUTING panel | Each pad of a kit chooses where it enters the track's effects, a choke group, and sends of its own. The track's effects are shared, never copied. |
+| Routes and returns | `core/dsp.c` (`order_make`), `core/model.c` (`m_route_why`), the ROUTES tab | A track's sound goes to the master or into another track; its notes can play another track's instrument too. Two returns, A and B, each hold the delay, the reverb or the chorus. |
+| Audio tracks | `core/dsp.c` (LOOP: `lp_render`, `d_loop_drive`), `core/seq.c` (`Q_AUDIO`) | A track whose clips are sound. LOOP plays the launched clip's stretch in time with the clock: REPITCH, SLICE or FREE. The host tells it where the clock is; it keeps none of its own. |
+| Devices from outside | `core/device.h`, `core/load.c`, `web/js/extdev.js`, `devices/` | An effect or an instrument Feverdream was not built with: one C file against `device.h`. On the Move and the desk host it is a library loaded when the engine starts; in the page's own engine it is a WebAssembly module loaded beside the engine, which calls it through four calls the page supplies. It describes itself, and a project calls it by its uid. The page draws it a plain panel. `devices/README.md` is for authors. |
+| Synths as devices | `core/device.h`, `core/dsp.c` (SUB), `core/synths.c` (FM, PLUCK), `core/pool.c` | A synth is a block of state holding its own voices, and calls that are handed it: note on, note off, make sound. Its memory is made ready by another thread. |
+| Effects as devices | `core/device.h`, `core/fx.c` | Every effect is a block of state and one call, handed its values. Its state is the device's own, found by its id: moving it loses nothing, and the delay and the reverb work in a track's chain as well as on a return. |
+| A project's sounds | `core/sounds.c` (a host with files), `web/js/bundle.js` (the page) | A project points at its sounds. One with no source to point at is stored in the project's folder. The engine says which are missing; the page finds them again by name, cleans out the unused, and exports the folder as a zip with every sound inside. |
+| The crossing | `core/cross.h`, `core/cross.c` | How the server reaches an engine on another thread: it hands the audio thread small jobs (a command, a copy of what changed, the numbers that move) to do before each block. No lock is shared. |
+| The command layer | `core/cmd.def`, `core/cmd.c` | Every change to the project is one of these commands: a 32-byte record, answered with the new revision or a refusal in words. |
+| The shim | `plat/web/web.c` | Takes a command record from the page (`w_cmd`), and holds what the page reads back to draw from (`w_state`, `w_steps` and the rest). |
+| The page's commands | `web/js/cmds.js` | Turns each thing the page does into a command record. The web checks send through the same table. |
+| The page's copy of the project | `web/js/model.js`, `web/js/view.js` | The project as the engine last described it: sent whole once, then kept by the pieces that change. The session, the clip editors and the arrange view are drawn from it. |
+| The audio thread | `web/js/worklet.js` | Runs the engine in blocks of 128, takes the page's commands between blocks, sends the project's changes and, once, the catalog of devices; about thirty times a second it sends what moves: the clock, playheads, meters, scopes. Nothing of the project is in that. |
+| The page | `web/js/main.js` | One canvas, drawn whole every frame. Every control registers the rectangle it was drawn in, so the picture and the controls cannot disagree. |
+| The server | `web/server.mjs` | Static files; with `--lan`, HTTPS for the local network, because a browser only allows the audio thread on a secure page. |
+
+The screen is drawn in chunky dots, two points a dot where there is room, and fills the window. The status line at
+the bottom says what is under the mouse and what just happened; it is mirrored to a live region for a screen reader.
+
+## What is there
+
+**Views.** Session (tracks, clips, scenes, mixer) and Arrange (the clips along a bar timeline, with a loop). While
+the arrange view is up the timeline plays; in the session view clips are launched by hand. EDIT has a switch that
+writes what the session plays onto the timeline, bar by bar, as it plays.
+
+**The lower part** has two tabs: the chosen track's devices, and the chosen clip's notes. The browser is down the
+left. The browser, the mixer and the lower part are resized by dragging their edges.
+
+**Devices** are separate things in a chain: a sequencer, an instrument, up to four effects, the mix. Each has fold,
+swap and power in its header. A device's kind is changed by swapping it or dragging another in from the browser,
+never by tabs inside it. Effects are reordered by dragging their headers.
+
+| Kind | Devices |
+|---|---|
+| Sequencers | STEP, LANES (a kit's lanes, each with its own length, rate and direction), TUMBLE (notes bouncing in a turning polygon) |
+| Instruments | SUB, FM, PLUCK; on a kit track a DRUM RACK of sixteen pads, each a drum sampler or a drum synth; on a sampler track a SAMPLER; on an audio track LOOP |
+| Effects | DRIVE, CRUSH, FILTER, COMP, EQ, TREMOLO, CHORUS, GATE (a pulse gate, in time), DELAY, REVERB |
+| Returns and master | DELAY, REVERB, CHORUS, MASTER (drive and glue) |
+
+**The clip editor** is step based. Notes sit on steps; a note's length is whole steps. Under the notes are three
+lanes, each showing one thing about every step: velocity, chance, condition, ratchet, function or function amount.
+A kit under LANES opens as the lane editor instead. A clip also has a chain of live functions (quantize, strum,
+humanize, swing, transpose, velocity, length) that change its notes as they play and leave them as written.
+
+**Audio tracks.** EDIT > KIND OF TRACK makes the chosen track a synth, a sampler, a kit or an audio track (its clips
+and effects are kept, its sound is replaced, and it cannot be undone). An audio track's clips hold sound: drop a
+sound file on the page, or load a sample from the browser, and it goes into the chosen clip, which is made the
+whole bars nearest its length. LOOP's MODE says how it follows the tempo: REPITCH (its pitch moves), SLICE (cut on
+a grid, each piece on its beat) or FREE (its own speed). The CLIP tab shows the sound large, with the stretch that
+plays and how long it lasts.
+
+**Step locks.** In the devices tab the chosen clip's steps run under the devices. Choose a step's tab and every
+lockable control above writes its value on that step.
+
+**Files.** The project is kept in the browser a moment after every change, with the sound files loaded into it, and
+comes back on the next visit. FILE saves and opens the project as a file in the core's own format (the Move build
+reads the same file), and exports the song as a WAV.
+
+**A project's sounds.** A saved project points at its sounds; they are not inside it. EXPORT WITH ITS SOUNDS makes
+the project's folder as a zip with every sound it plays inside, and OPEN takes that zip. A sound the engine cannot
+find is marked on its pad and counted in the status line; FIND MISSING SOUNDS takes sound files and puts each where
+a sound of its name is missing. CLEAN OUT UNUSED SOUNDS lets go of the sounds nothing plays.
+
+**Routes.** The ROUTES tab has a row for each track (a right-click on a track's header opens it). Where its sound
+goes: the master or another track. Which other tracks its notes also play. MIDI OUT: its notes sent out as MIDI
+on a channel, through the browser's MIDI outputs or the Move's USB port. KEYS: whether a keyboard from outside
+plays it only while it is the chosen track, or always, on one channel or all. INPUT: whether it hears the sound
+coming in, through its effects. Use headphones for that: a speaker near a microphone howls.
+
+**Recording sound.** On an audio track, REC in the CLIP tab (or the record button, or R) records into the chosen
+clip: the input, one side of it, or THE MIX, which is what Feverdream itself plays. Choose which from the button
+above the picture. While it plays, a recording begins at the next bar and ends at a bar, and the clip plays on;
+stopped, it begins and ends when you press. The browser asks once whether the page may hear the input, and the
+input is let go again when the recording ends. Nothing of the input is played back out.
+
+**Right-click.** A right-click on a track's header, a scene or a clip opens a list that begins with RENAME. On a
+device's header it begins with SAVE AS A PRESET (SAVE THE KIT on the Drum Rack) and then lists your own presets
+that fit that device. At the foot of each track's column, just above its meter, is its stop button, and at the foot of the scenes STOP
+ALL. Under the last scene, ADD shows one more row of clips, up to sixteen; when they do not all fit they scroll. Play picks up
+the clips that were playing when it stopped, and no others.
+
+**Your presets and kits.** EDIT > SAVE AS A PRESET, or a right-click on a device, keeps the settings of an effect, a
+synth, a sampler or a kit's pad under a name; SAVE THE KIT keeps a kit track's pads, their routing and its effects. They are yours, not the
+project's: the browser lists them first, under YOUR PRESETS and YOUR KITS, in whatever project is open. Double-click
+one or drag it to a track. A kit replaces the track's pads and cannot be undone, so it asks first. FILE > EXPORT
+YOUR PRESETS AND KITS makes one zip of them all, and TAKE IN PRESETS AND KITS reads one. EDIT > FORGET deletes one.
+
+**On a phone held upright** the page has its own layout: the transport, a row of tracks, a row of the chosen
+track's clips, and four pages along the bottom: CLIPS (every clip, the scenes and the mixer), ARRANGE, SOUND (the
+devices, sixteen steps, and pads or the notes of the key to play) and NOTES (the clip editor).
+
+**Playing it.** The keys A to K, MIDI keyboards (under the MOVE button, where the browser has Web MIDI), record,
+a metronome, undo and redo for clip edits.
+
+## What is not there yet
+
+- The Move link. The page and the Move build share the core and the project file; they do not talk to each other.
+- A tablet layout of its own: a tablet gets the desk's layout, which works by touch. Touch plays one note at a
+  time, and the phone layout has no browser and no step-lock tabs.
+- Recording sound, audio input, time-stretch that keeps both tempo and pitch, stereo sounds, and sounds longer
+  than a minute. An audio track holds sixteen sounds. Automation beyond step locks.
+- Conditions, step functions and micro timing on a kit lane that runs on its own playhead. Chance and ratchet are
+  per step number and so shared by every lane.
+- Previewing a sound in the browser before loading it. A list of projects. Kits and presets as files.
+- More than sixteen pads a kit, and more than eight clips a track shown in the session (the core holds sixteen).

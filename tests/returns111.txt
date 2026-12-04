@@ -1,0 +1,30 @@
+# A return's effect has all its pages on the Move (docs/M0-AUDIT.md 111): DESTROY has two, and Shift with the wheel
+# steps through them, said; its ninth value is then on the first knob.
+speech 1
+tap 50                  # Session Mode
+expect mode=session
+cc 14 6                 # the wheel: on to return A
+said Return A, Delay
+wait 1300
+tap 3                   # what the return can hold
+expect ov=7
+cc 14 18                # past its own three and fifteen more: DESTROY
+said DESTROY
+tap 3
+expect ov=0
+wait 1300
+shot ret111-1-first
+cc 49 127               # Shift + the wheel: its second page
+cc 14 1
+said page 2 of 2
+cc 49 0
+wait 1300
+shot ret111-2-second
+note 0 127              # its first knob touched: the ninth value
+wait 80
+said Mix
+note 0 0
+cc 49 127               # and back
+cc 14 127
+said page 1 of 2
+cc 49 0

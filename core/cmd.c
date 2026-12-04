@@ -1,0 +1,2476 @@
+/* SPDX-License-Identifier: MPL-2.0 */
+/* The command layer (cmd.h, cmd.def, docs/M0-AUDIT.md 5.2): the one function through which the project is changed
+ * from outside the core. Each case below is what the browser shim's call of the same purpose used to do itself. */
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "cmd.h"
+#include "core.h"
+#include "multi.h"
+
+char *st_delta_text(const fd_project *p, const fd_dirty *d, uint32_t rev, size_t *n);      /* store.c */
+
+void (*fd_cmd_tap)(const fd_cmd *c, const void *blob, int nblob);
+
+static const struct { uint16_t op; uint8_t needs; const char *name, *doc; } DEF[] = {
+#define FD_CMD(name, num, needs, doc) { num, needs, #name, doc },
+#include "cmd.def"
+#undef FD_CMD
+};
+#define NDEF ((int)(sizeof DEF / sizeof DEF[0]))
+
+static uint32_t g_rev;
+static fd_dirty g_dirty;
+static int g_touched;
+static uint32_t g_markh[FD_NT][FD_NC];          /* each clip as it was when last kept for undo: its hash */
+
+__attribute__((weak)) void fd_host_sounds(void) {}
+__attribute__((weak)) void fd_host_track_sounds(int t) { (void)t; }
+__attribute__((weak)) void fd_host_slot_sound(int t, int slot) { (void)t, (void)slot; }       /* one place's sound, from what the project now says it holds */
+__attribute__((weak)) void fd_host_log(const char *line) { (void)line; }
+/* a host without files: a path is a path, nothing is stored, nothing is deleted (core.h; the real ones are core/sounds.c) */
+__attribute__((weak)) int fd_host_file(const char *ref, char *out, int cap)
+{
+    if (!ref || !ref[0] || !strncmp(ref, "builtin:", 8) || !strncmp(ref, "page:", 5) || !strncmp(ref, "proj:", 5) || !strncmp(ref, "drum:", 5))
+        return 0;
+    snprintf(out, (size_t)cap, "%s", ref);
+    return 1;
+}
+__attribute__((weak)) int fd_host_keep2(const char *name, const float *pcm, const float *pcmr, int frames, char *ref, int cap) { (void)name, (void)pcm, (void)pcmr, (void)frames, (void)ref, (void)cap; return 0; }
+__attribute__((weak)) int fd_host_keep(const char *name, const float *pcm, int frames, char *ref, int cap) { (void)name, (void)pcm, (void)frames, (void)ref, (void)cap; return 0; }
+__attribute__((weak)) int fd_host_clean(char (*names)[64], int n) { (void)names, (void)n; return 0; }
+
+static int def_of(int op)
+{
+    int i;
+    for (i = 0; i < NDEF; i++)
+        if (DEF[i].op == op)
+            return i;
+    return -1;
+}
+const char *fd_cmd_name(int op) { const int i = def_of(op); return i < 0 ? 0 : DEF[i].name; }
+const char *fd_cmd_doc(int op) { const int i = def_of(op); return i < 0 ? 0 : DEF[i].doc; }
+uint32_t fd_rev(void) { return g_rev; }
+void fd_dirty_take(fd_dirty *out)
+{
+    if (Q.touched_arr) {                                /* the sequencer wrote the session into the arrangement meanwhile */
+        g_dirty.arr |= Q.touched_arr, Q.touched_arr = 0;
+        g_rev++;
+    }
+    *out = g_dirty;
+    memset(&g_dirty, 0, sizeof g_dirty);
+}
+
+char *fd_delta_text(size_t *n)
+{
+    fd_dirty d;
+    int t, any;
+    fd_dirty_take(&d);
+    any = d.all || d.project || d.track || d.arr;
+    for (t = 0; t < FD_NT; t++)
+        any |= d.clip[t] != 0;
+    return any ? st_delta_text(&P, &d, g_rev, n) : 0;
+}
+
+static void touch_all(void) { g_dirty.all = 1, g_touched = 1; }
+static int g_busy;
+int fd_cmd_busy(void) { return g_busy; }
+void fd_touch_all(void)
+{
+    if (!g_dirty.all)
+        g_dirty.all = 1, g_rev++;
+}
+static void touch_project(void) { g_dirty.project = 1, g_touched = 1; }
+static void touch_track(int t) { g_dirty.track |= (uint8_t)(1u << t), g_touched = 1; }
+static void touch_arr(int t) { g_dirty.arr |= (uint8_t)(1u << t), g_touched = 1; }
+static void touch_clip(int t, int c) { g_dirty.clip[t] |= (uint16_t)(1u << c), g_touched = 1; }
+
+/* Undo is a journal of clips as they were. A clip is kept only if it has changed since it was last kept, so a
+ * command that changes nothing leaves no step to undo. */
+static uint32_t clip_hash(const fd_clip *c)
+{
+    const uint8_t *b = (const uint8_t *)c;
+    uint32_t h = 2166136261u;
+    size_t i;
+    for (i = 0; i < sizeof *c; i++)
+        h = (h ^ b[i]) * 16777619u;
+    return h ? h : 1;
+}
+/* what the next step kept for undo is called, where the sender has a name for it (the Move's screen says what an
+ * undo undid). It is the sender's own, not the command's: it does not cross a wire, and it lasts one command */
+static const char *g_what, *g_name;
+void fd_cmd_undo_name(const char *what) { g_what = what; }
+static void mark(int t, int c)
+{
+    const uint32_t h = clip_hash(&P.t[t].clip[c]);
+    if (h != g_markh[t][c])
+        u_push(g_name ? g_name : "EDIT", t, c), g_markh[t][c] = h;
+    else if (g_name)
+        u_rename(g_name, t, c);
+}
+/* a clip is about to be changed: kept for undo unless this goes on with a gesture already begun */
+static void edit(const fd_cmd *k, int t, int c)
+{
+    if (!(k->flags & FD_CF_CONT))
+        mark(t, c);
+    touch_clip(t, c);
+}
+
+/* Knob moves recorded as locks (docs/M0-AUDIT.md 110). With Record on and the track's clip playing, a value that can be
+ * locked, turned, is locked on the step now playing, and heard at once: the device's own value moves with the hand. It
+ * is the lock that was asked for, not another value for the device, so where the device stood before is kept here and
+ * put back when the hand lets go (LOCK_REC_END) or Record goes off. A few at once: a hand holds a few knobs */
+#define NRL 16
+static struct { int8_t on, t; uint32_t inst; int16_t param; float base; } g_rl[NRL];
+#define ELASTI(i) (P.t[i].type == TY_SYNTH && P.t[i].engine == EN_ELASTI)      /* an ELASTICAT reads sounds of its track's: the first sixteen places (docs/M0-AUDIT.md 103, 110) */
+static void rl_hold(int t, uint32_t inst, int param, float base)
+{
+    int i, free_at = -1;
+    for (i = 0; i < NRL; i++) {
+        if (g_rl[i].on && g_rl[i].t == t && g_rl[i].inst == inst && g_rl[i].param == param)
+            return;
+        if (!g_rl[i].on && free_at < 0)
+            free_at = i;
+    }
+    if (free_at >= 0)
+        g_rl[free_at].on = 1, g_rl[free_at].t = (int8_t)t, g_rl[free_at].inst = inst, g_rl[free_at].param = (int16_t)param, g_rl[free_at].base = base;
+}
+static void rl_end(void);
+
+/* Room for one more device (docs/M0-AUDIT.md 32)? add: what it would cost past what it takes the place of, in tenths
+ * of a percent of a block on the Move. Always yes on a host that set no budget */
+static int room(int add)
+{
+    const fd_res *q = rm_peek();
+    return q->budget <= 0 || add <= 0 || rm_cost(&P) + add <= q->budget;
+}
+static const char *const NO_ROOM = "More than the Move can play at once: take a device out first";
+static int cls(const fd_devtype *y) { return y ? rm_class_cost(y->cost, 0) : 0; }
+
+/* The place on kit track t that a pad command means by a (docs/M0-AUDIT.md 82): a pad's own, 0 to FD_NPAD - 1; a
+ * further layer's, as the project names it, which must be some pad's; or FD_NSLOT more than a pad: one more layer on
+ * that pad, made here and now the one shown. -1, and why: there is no such place, or no room for the layer */
+static int kit_place(int t, int a, const char **why)
+{
+    fd_track *tr = &P.t[t];
+    *why = "No such pad";
+    if (a >= 0 && a < FD_NPAD)
+        return a;
+    if (a >= FD_NPAD && a < FD_NSLOT) {
+        *why = "That layer is no longer there";
+        return m_slot_pad(tr, a) >= 0 ? a : -1;
+    }
+    if (a >= FD_NSLOT && a < FD_NSLOT + FD_NPAD) {
+        const int pad = a - FD_NSLOT, s = m_lay_add(tr, pad);
+        *why = s == -1 ? "A pad holds eight layers, which is all it holds" : "This kit has no room for another layer";
+        if (s >= 0 && pad == (tr->pad_sel & (FD_NPAD - 1)))
+            tr->lay_sel = (uint8_t)(m_lay_n(tr, pad) - 1);
+        return s < 0 ? -1 : s;
+    }
+    return -1;
+}
+static int refuse(fd_reply *r, const char *why)
+{
+    r->result = -1;
+    snprintf(r->err, sizeof r->err, "%s", why);
+    return 0;
+}
+
+/* a name from a blob: as much as fits, ended */
+static void name_from(char *out, size_t cap, const void *blob, int n)
+{
+    const size_t len = !blob || n <= 0 ? 0 : (size_t)n < cap - 1 ? (size_t)n : cap - 1;
+    if (len)
+        memcpy(out, blob, len);
+    out[len] = 0;
+}
+
+static void halt(void)
+{
+    int t;
+    q_play(0);
+    for (t = 0; t < FD_NT; t++)
+        d_all_off(t);
+    Q.abar = 0, Q.rec = 0, Q.arec = 0;
+    memset(g_rl, 0, sizeof g_rl);                       /* (values held for a knob being recorded were the other project's) */
+    rc_drop();                                          /* a recording under way is not this project's any more */
+}
+
+static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r);
+/* a macro lets a value go (docs/M0-AUDIT.md 80): it is back at its MIN, and the hand's to turn again */
+static void m_mac_let(fd_track *tr, int at)
+{
+    const fd_map *m = &tr->map[at];
+    fd_inst in;
+    if (r_find(&P, (int)(tr - P.t), m->inst, &in) && in.p && m->param < in.np)
+        in.p[m->param] = m->a;
+}
+static fd_prep *g_prep;                                 /* what was made ready for the command being applied */
+
+/* A recording waits to be put away: the host gives the settle (AUDIO_REC, a 3) from a thread that may take the time */
+int fd_rec_waiting(void) { return rc_get()->state == RC_DONE; }
+/* for where one thread does everything: the settle, if one is due. 1: it was given */
+int fd_bake_waiting(void) { return d_bake(0, 0, 0, 0, 0) == 2; }
+int fd_rec_settle(void)
+{
+    fd_cmd k;
+    if (fd_bake_waiting()) {
+        memset(&k, 0, sizeof k);
+        k.op = FC_PAD_BAKE, k.flags = FD_CF_CONT, k.c = -1, k.dv = -1, k.pad = -1, k.b = 2;
+        d_bake(0, 0, 0, 0, 0);
+        {
+            int bt, bp;
+            d_bake(&bt, &bp, 0, 0, 0);
+            k.t = (int16_t)bt, k.a = bp;
+        }
+        fd_cmd_apply(&k, 0, 0, 0);
+        return 1;
+    }
+    if (!fd_rec_waiting())
+        return 0;
+    memset(&k, 0, sizeof k);
+    k.op = FC_AUDIO_REC, k.flags = FD_CF_CONT, k.t = (int16_t)rc_get()->t, k.c = (int16_t)rc_get()->c, k.dv = -1, k.pad = -1, k.a = 3;
+    fd_cmd_apply(&k, 0, 0, 0);
+    return 1;
+}
+/* The land: what was recorded becomes the clip's sound, where it lies, and the clip is made as long as it. A
+ * recording that ran from bar to bar is exactly its bars. One that ended where it was told is the nearest whole
+ * number of steps: ended early, the rest of its last step is silence; ended late, what lies past the last step is
+ * still in the sound, past where the clip plays. The clip begins the input's lateness into the sound. Returns its
+ * steps, or 0 */
+static int rec_land(void)
+{
+    const fd_rec *q = rc_get();
+    const int t = q->t, c = q->c, lat = q->lat;
+    const double spf = FD_SR * 60.0 / ((double)P.bpm * 4.0);
+    fd_clip *cl = &P.t[t].clip[c];
+    int steps, body, n;
+    if (P.t[t].type == TY_KIT && q->n >= 64 && q->slot >= 0 && q->slot < FD_NPAD) {
+        /* A kit's pad (docs/M0-AUDIT.md 98): what was recorded is the pad's sound, where it lies, all of it. The pad
+         * keeps the name it had; an empty one takes the recording's. No clip is touched and nothing is launched */
+        char nm[24];
+        const int had = P.t[t].slot[q->slot].src == SRC_SAMPLE && d_sample_frames(t, q->slot) > 1;
+        snprintf(nm, sizeof nm, "%s", had ? d_sample_name(t, q->slot) : q->name);
+        touch_track(t);
+        m_pad_sample(&P.t[t].slot[q->slot]);
+        d_sample_lend(t, q->slot, q->buf, q->n, nm);
+        rc_landed(q->n);
+        return 1;
+    }
+    if (P.t[t].type != TY_AUDIO || q->n < 64) {         /* the track is something else by now, or next to nothing was recorded */
+        rc_landed(0);
+        return 0;
+    }
+    if (q->end >= 0) {
+        steps = (int)((q->end - q->start) / FD_STEP), body = q->n;
+        steps = steps < 16 ? 16 : steps > FD_NS ? FD_NS : steps;
+    } else {
+        steps = (int)floor((double)q->n / spf + 0.5);
+        steps = steps < 1 ? 1 : steps > FD_NS ? FD_NS : steps;
+        body = (int)ceil((double)steps * spf);
+    }
+    if (lat + body > q->cap)
+        body = q->cap - lat;
+    n = lat + (body > q->n ? body : q->n);
+    n = n > q->cap ? q->cap : n;
+    {
+        const char *const was = g_name;                 /* (the Move's screen names what an undo undid) */
+        g_name = "RECORDING";
+        mark(t, c);
+        g_name = was;
+    }
+    touch_clip(t, c), touch_track(t);
+    m_pad_sample(&P.t[t].slot[q->slot]);
+    d_sample_lend(t, q->slot, q->buf, n, q->name);
+    cl->au = (uint8_t)(q->slot + 1), cl->as = (float)((double)lat / n), cl->ae = (float)((double)(lat + body) / n);
+    cl->ae = cl->ae > 1 ? 1 : cl->ae;
+    cl->len = (uint16_t)steps, cl->speed = 5, cl->used = 1;
+    m_clip_fit(cl);
+    if (P.t[t].clip_sel != c)
+        P.t[t].clip_sel = (uint8_t)c;
+    if (Q.playing) {
+        if (q->end >= 0)                                /* from the very bar it ended on: the stretch being made holds it */
+            Q.tr[t].queued = (int8_t)c, Q.tr[t].qtick = q->end;
+        else
+            q_launch(t, c, 0);
+    }
+    rc_landed(n);
+    return steps;
+}
+
+static void launch(int t, int c, int now)
+{
+    if (c >= 0 && (P.t[t].clip_sel != c || !P.t[t].clip[c].used)) {
+        P.t[t].clip_sel = (uint8_t)c;
+        P.t[t].clip[c].used = 1;
+        touch_track(t), touch_clip(t, c);
+    }
+    q_launch(t, c, now || !Q.playing);
+    if (c >= 0 && !Q.playing)
+        q_play(1);
+}
+
+/* ------------------------------------------------------------------ a pad kept for undo (docs/M0-AUDIT.md 85)
+ * A step of undo that is a kit's pad: everything the pad holds, its layers with their devices, values and ids, its
+ * routing, and the sounds themselves, taken out of the sampler and held here rather than let go. Undo puts them back
+ * and keeps what the pad held instead, for redo. A few are kept at once; one more than that lets the oldest go. */
+typedef struct { uint8_t used, t, pad, n, mute, solo; fd_slot slot[FD_NLAY]; fd_samp smp[FD_NLAY]; } padsnap;
+#define NPSN 4
+static padsnap PSN[NPSN];
+/* the pad's all, out of the project: it is left holding nothing, with no further layers */
+static void pad_take(int t, int pad, padsnap *o)
+{
+    fd_track *tr = &P.t[t];
+    int i;
+    memset(o, 0, sizeof *o);
+    o->used = 1, o->t = (uint8_t)t, o->pad = (uint8_t)pad, o->n = (uint8_t)m_lay_n(tr, pad);
+    o->mute = (tr->pmute >> pad) & 1u, o->solo = (tr->psolo >> pad) & 1u;      /* its mute and its solo are of what it holds */
+    tr->pmute &= ~(1u << pad), tr->psolo &= ~(1u << pad);
+    for (i = 0; i < o->n; i++) {
+        const int s = m_lay_slot(tr, pad, i);
+        o->slot[i] = tr->slot[s];
+        d_sample_out(t, s, &o->smp[i]);
+    }
+    while (m_lay_n(tr, pad) > 1)
+        m_lay_del(tr, pad, m_lay_n(tr, pad) - 1);
+    m_pad_clear(&tr->slot[pad]);
+}
+/* .. and back into it: the pad must hold nothing. A layer the kit has no place for any more is let go */
+static void pad_put(padsnap *o)
+{
+    fd_track *tr = &P.t[o->t];
+    int i;
+    for (i = 0; i < o->n; i++) {
+        const int s = i == 0 ? o->pad : m_lay_add(tr, o->pad);
+        if (s < 0) {
+            d_samp_free(&o->smp[i]);
+            continue;
+        }
+        tr->slot[s] = o->slot[i];
+        tr->slot[s].of = (uint8_t)(i ? o->pad + 1 : 0);
+        d_sample_in(o->t, s, &o->smp[i]);
+        memset(&o->smp[i], 0, sizeof o->smp[i]);
+    }
+    tr->pmute = (tr->pmute & ~(1u << o->pad)) | (uint32_t)o->mute << o->pad, tr->psolo = (tr->psolo & ~(1u << o->pad)) | (uint32_t)o->solo << o->pad;
+    m_lay_fix(tr);
+}
+/* two pads of a kit change places: what each holds, with its further layers, its sound, its mute and its solo. Done
+ * again it is undone, and so it is its own step of undo (docs/M0-AUDIT.md 87) */
+void u_pads_swap(int t, int a, int b)
+{
+    fd_track *tr = &P.t[t];
+    const fd_slot x = tr->slot[a];
+    uint8_t ll[FD_NLAY - 1];
+    if (tr->type != TY_KIT || a == b)
+        return;
+    q_hush(t);
+    tr->slot[a] = tr->slot[b], tr->slot[b] = x;
+    d_sample_swap(t, a, b);
+    memcpy(ll, tr->lay[a], sizeof ll), memcpy(tr->lay[a], tr->lay[b], sizeof ll), memcpy(tr->lay[b], ll, sizeof ll);       /* each pad's further layers go with what it holds: they stay in their places, and are the other pad's now */
+    m_lay_fix(tr);
+    {                                                   /* its mute and its solo go with what the pad holds */
+        const uint32_t ma = (tr->pmute >> a) & 1u, mb = (tr->pmute >> b) & 1u, sa = (tr->psolo >> a) & 1u, sb = (tr->psolo >> b) & 1u;
+        tr->pmute = (tr->pmute & ~(1u << a | 1u << b)) | mb << a | ma << b;
+        tr->psolo = (tr->psolo & ~(1u << a | 1u << b)) | sb << a | sa << b;
+    }
+}
+void u_pad_drop(int ps)
+{
+    int i;
+    if (ps < 0 || ps >= NPSN || !PSN[ps].used)
+        return;
+    if (PSN[ps].used == 2)
+        PSN[ps].n = 1;
+    for (i = 0; i < PSN[ps].n; i++)
+        d_samp_free(&PSN[ps].smp[i]);
+    PSN[ps].used = 0;
+}
+void u_pad_swap(int ps)
+{
+    padsnap now;
+    if (ps >= 0 && ps < NPSN && PSN[ps].used == 2) {    /* one place's sound and values (a sound trimmed or made louder): they change with what the place has now */
+        padsnap *o = &PSN[ps];
+        fd_track *tr = &P.t[o->t];
+        const fd_slot was = tr->slot[o->pad];
+        fd_samp ws;
+        if (tr->type == TY_SYNTH || tr->type == TY_AUDIO)
+            return;
+        q_hush(o->t);
+        d_sample_out(o->t, o->pad, &ws);
+        tr->slot[o->pad] = o->slot[0];
+        d_sample_in(o->t, o->pad, &o->smp[0]);
+        o->slot[0] = was, o->smp[0] = ws;
+        return;
+    }
+    if (ps < 0 || ps >= NPSN || !PSN[ps].used || P.t[PSN[ps].t].type != TY_KIT)
+        return;
+    q_hush(PSN[ps].t);
+    pad_take(PSN[ps].t, PSN[ps].pad, &now);
+    pad_put(&PSN[ps]);
+    PSN[ps] = now;
+}
+/* A track as it was before it became another kind (docs/M0-AUDIT.md 89): the whole of it, and the sounds of the places
+ * the change gives other sounds (bit i of mask: place i). A few are kept (docs/M0-AUDIT.md 93), each a step of undo */
+#define NTSN 4
+static struct { int used, t; uint64_t mask; fd_track trk; fd_samp smp[FD_NSLOT]; } TSNS[NTSN];
+void u_type_drop(int ts)
+{
+    int i;
+    if (ts < 0 || ts >= NTSN)
+        return;
+#define TSN TSNS[ts]
+    for (i = 0; i < FD_NSLOT && TSN.used; i++)
+        if (TSN.mask >> i & 1)
+            d_samp_free(&TSN.smp[i]);
+    TSN.used = 0, TSN.mask = 0;
+}
+void u_type_swap(int ts)
+{
+    static fd_track tmp;
+    int t, i;
+    if (ts < 0 || ts >= NTSN || !TSN.used)
+        return;
+    t = TSN.t;
+    q_hush(t);
+    tmp = P.t[t], P.t[t] = TSN.trk, TSN.trk = tmp;
+    for (i = 0; i < FD_NSLOT; i++)
+        if (TSN.mask >> i & 1) {
+            fd_samp now;
+            d_sample_out(t, i, &now);
+            d_sample_in(t, i, &TSN.smp[i]);
+            TSN.smp[i] = now;
+        }
+    q_restart(t);
+}
+#undef TSN
+/* The track as it is, kept aside for a step of undo (u_push_type with what this returns), with the sounds of the places
+ * in mask, which are taken out of it: the caller gives those places other sounds or none */
+static int track_keep(int t, uint64_t mask)
+{
+    int ts, i;
+    q_hush(t);
+    u_track_devices_gone(t);
+    for (ts = 0; ts < NTSN && TSNS[ts].used; ts++)
+        ;
+    if (ts == NTSN) {
+        u_type_oldest_gone();
+        for (ts = 0; ts < NTSN - 1 && TSNS[ts].used; ts++)
+            ;
+        u_type_drop(ts);
+    }
+    TSNS[ts].used = 1, TSNS[ts].t = t, TSNS[ts].trk = P.t[t], TSNS[ts].mask = 0;
+    for (i = 0; i < FD_NSLOT; i++)
+        if (mask >> i & 1) {
+            d_sample_out(t, i, &TSNS[ts].smp[i]);
+            TSNS[ts].mask |= (uint64_t)1 << i;
+        }
+    return ts;
+}
+/* the pad as it is becomes a step of undo, and is left holding nothing */
+static void pad_keep(const char *what, int t, int pad)
+{
+    int ps;
+    for (ps = 0; ps < NPSN && PSN[ps].used; ps++)
+        ;
+    if (ps == NPSN)
+        ps = u_pad_oldest();                            /* the oldest such step is given up: its place is free now */
+    if (ps < 0 || ps >= NPSN) {                         /* (never, while the journal and this agree) */
+        padsnap gone;
+        int i;
+        pad_take(t, pad, &gone);
+        for (i = 0; i < gone.n; i++)
+            d_samp_free(&gone.smp[i]);
+        return;
+    }
+    pad_take(t, pad, &PSN[ps]);
+    u_push_pad(what, t, ps);
+}
+/* one place's sound and values become a step of undo; the place keeps its values and is left without its sound */
+static void slot_keep(const char *what, int t, int slot)
+{
+    int ps;
+    for (ps = 0; ps < NPSN && PSN[ps].used; ps++)
+        ;
+    if (ps == NPSN)
+        ps = u_pad_oldest();
+    if (ps < 0 || ps >= NPSN) {
+        fd_samp gone;
+        d_sample_out(t, slot, &gone), d_samp_free(&gone);
+        return;
+    }
+    memset(&PSN[ps], 0, sizeof PSN[ps]);
+    PSN[ps].used = 2, PSN[ps].t = (uint8_t)t, PSN[ps].pad = (uint8_t)slot, PSN[ps].n = 1;
+    PSN[ps].slot[0] = P.t[t].slot[slot];
+    d_sample_out(t, slot, &PSN[ps].smp[0]);
+    u_push_pad(what, t, ps);
+}
+/* the place SAMPLE_EDIT means, or -1 */
+static int edit_place(const fd_cmd *k)
+{
+    const char *why = "";
+    if (k->t < 0 || k->t >= FD_NT)
+        return -1;
+    return P.t[k->t].type == TY_SAMPLER ? 0 : P.t[k->t].type == TY_KIT ? kit_place(k->t, k->a, &why) : ELASTI(k->t) ? k->a & 15 : -1;
+}
+
+void fd_cmd_prepare(const fd_cmd *k, const void *blob, int nblob, fd_prep *p)
+{
+    memset(p, 0, sizeof *p);
+    if (k->op == FC_PROJECT_LOAD) {                     /* the text into a project of its own: a megabyte, and the parsing */
+        p->proj = malloc(sizeof(fd_project));
+        p->proj_ok = p->proj && blob && nblob >= 2 && st_from_text(p->proj, blob, (size_t)nblob);
+        p->lost = p->proj_ok ? st_lost() : 0, p->notes = p->proj_ok ? st_notes() : 0;
+    } else if (k->op == FC_PAD_SAMPLE) {                /* the sound into memory of its own */
+        const int two = k->d == 2, frames = (nblob - 24) / (two ? 8 : 4);
+        const int fold = two && k->t >= 0 && k->t < FD_NT && P.t[k->t].type == TY_AUDIO;     /* an audio track's clip plays one channel: two are made one */
+        if (blob && frames >= 2 && frames <= FD_SR * 60 && (p->pcm = malloc(sizeof(float) * (size_t)(frames + 4) * (two ? 2 : 1)))) {
+            memcpy(p->name, blob, 24);
+            p->name[23] = 0;
+            memcpy(p->pcm, (const char *)blob + 24, sizeof(float) * (size_t)frames);
+            memset(p->pcm + frames, 0, sizeof(float) * 4);
+            p->frames = frames, p->ch = two && !fold ? 2 : 1;
+            if (two) {                                  /* the right channel's frames come after the left's (docs/M0-AUDIT.md 85) */
+                int i;
+                memcpy(p->pcm + frames + 4, (const char *)blob + 24 + sizeof(float) * (size_t)frames, sizeof(float) * (size_t)frames);
+                memset(p->pcm + 2 * frames + 4, 0, sizeof(float) * 4);
+                for (i = 0; fold && i < frames; i++)
+                    p->pcm[i] = (p->pcm[i] + p->pcm[frames + 4 + i]) * 0.5f;
+            }
+            if (!fd_host_keep2(p->name, p->pcm, p->ch == 2 ? p->pcm + frames + 4 : 0, frames, p->ref, sizeof p->ref))      /* it has no source to point at: stored with the project, where the host has files */
+                p->ref[0] = 0;
+        }
+    } else if (k->op == FC_PREVIEW && k->a) {           /* a sound to hear once: into memory of its own, at most twenty seconds */
+        const int frames = nblob / 4 > FD_SR * 20 ? FD_SR * 20 : nblob / 4;
+        if (blob && frames >= 2 && (p->pcm = malloc(sizeof(float) * (size_t)(frames + 4)))) {
+            memcpy(p->pcm, blob, sizeof(float) * (size_t)frames);
+            p->frames = frames;
+        }
+    } else if (k->op == FC_AUDIO_REC && k->a == 1) {    /* a recording begun: the most it can hold, silent. Where memory is locked (the Move) every page of it is there once it is taken, here, not found missing while it records */
+        const int cap = FD_SR * 60;
+        if ((p->pcm = malloc(sizeof(float) * (size_t)(cap + 4)))) {
+            memset(p->pcm, 0, sizeof(float) * (size_t)(cap + 4));
+            p->frames = cap;
+        }
+    } else if (k->op == FC_AUDIO_REC && k->a == 3) {    /* a recording put away: a copy just its size, stored where the host has files */
+        const fd_rec *q = rc_get();                     /* it is whole, and nothing of it changes until this command has been */
+        const int n = q->sound_n;
+        if (q->state == RC_DONE && !q->dead && n > 1 && n <= q->cap && (p->pcm = malloc(sizeof(float) * (size_t)(n + 4)))) {
+            memcpy(p->pcm, q->buf, sizeof(float) * (size_t)n);
+            memset(p->pcm + n, 0, sizeof(float) * 4);
+            p->frames = n;
+            snprintf(p->name, sizeof p->name, "%s", q->name);
+            if (!fd_host_keep(p->name, p->pcm, n, p->ref, sizeof p->ref))
+                p->ref[0] = 0;
+        }
+    } else if (k->op == FC_SAMPLE_EDIT) {               /* the sound made anew from itself, in memory of its own (docs/M0-AUDIT.md 88) */
+        const int slot = edit_place(k);
+        int ns = 0, ne = 0, ch = 1, i;
+        const int n = slot < 0 || P.t[k->t].slot[slot].src != SRC_SAMPLE ? 0 : d_sample_points(k->t, slot, &ns, &ne);
+        if (n >= 2 && k->b == 0 && (ns > 0 || ne < n))
+            p->pcm = d_sample_part(k->t, slot, ns, ne, &ch), p->frames = ne - ns;
+        else if (n >= 2 && k->b == 1 && (p->pcm = d_sample_part(k->t, slot, 0, n, &ch))) {
+            float pk = 0;
+            p->frames = n;
+            for (i = 0; i < (n + 4) * ch; i++)
+                if (fabsf(p->pcm[i]) > pk)
+                    pk = fabsf(p->pcm[i]);
+            if (pk < 0.00001f || (pk > 0.999f && pk < 1.001f))      /* silent, or as loud as can be already: left alone */
+                free(p->pcm), p->pcm = 0;
+            else
+                for (i = 0; i < (n + 4) * ch; i++)
+                    p->pcm[i] /= pk;
+        }
+        if (p->pcm) {
+            p->ch = ch, p->ea = n, p->eb = ns;
+            snprintf(p->name, sizeof p->name, "%.18s %s", d_sample_name(k->t, slot)[0] ? d_sample_name(k->t, slot) : "SOUND", k->b ? "NORM" : "TRIM");
+            if (!fd_host_keep2(p->name, p->pcm, ch == 2 ? p->pcm + p->frames + 4 : 0, p->frames, p->ref, sizeof p->ref))
+                p->ref[0] = 0;
+        }
+    } else if (k->op == FC_PAD_BAKE && k->b < 2) {      /* a pad baked: the most it can hold, silent */
+        const int cap = FD_SR * 30, two = (k->d >> 8) & 1;
+        if ((p->pcm = malloc(sizeof(float) * (size_t)(cap + 4) * (two ? 2 : 1)))) {
+            memset(p->pcm, 0, sizeof(float) * (size_t)(cap + 4) * (two ? 2 : 1));
+            p->frames = cap, p->ch = two ? 2 : 1;
+        }
+    } else if (k->op == FC_PAD_BAKE && k->b == 2) {     /* a baked pad put away: a copy just its size, its end let down, stored where the host has files */
+        const float *buf, *bufr;
+        const int ch = d_bake_ch(&bufr);
+        int bt, bp, n, i, c;
+        if (d_bake(&bt, &bp, 0, &buf, &n) == 2 && n > 64 && (p->pcm = malloc(sizeof(float) * (size_t)(n + 4) * (size_t)ch))) {
+            /* A new sampler plays a sound at 0.8 * 0.8 * 0.9 of what it holds (dsp.c, smp_set), and a hit as hard as
+             * the pad was struck plays it at that hit's own share: written that much hotter, a hit that hard on the
+             * baked pad is as loud as it was on the pad */
+            const float hv = (float)d_bake_vel() / 127.0f, g = 1.0f / (0.8f * 0.8f * 0.9f * hv * hv);
+            for (c = 0; c < ch; c++) {
+                float *o = p->pcm + c * (n + 4);
+                const float *in = c ? bufr : buf;
+                for (i = 0; i < n; i++)
+                    o[i] = in[i] * g;
+                memset(o + n, 0, sizeof(float) * 4);
+                for (i = 0; i < 256 && i < n; i++)
+                    o[n - 1 - i] *= (float)i / 256.0f;
+            }
+            p->frames = n, p->ch = ch;
+            snprintf(p->name, sizeof p->name, "%.19s BK", P.t[bt].type == TY_KIT ? d_sample_name(bt, bp)[0] && P.t[bt].slot[bp].src == SRC_SAMPLE ? d_sample_name(bt, bp) : "PAD" : "PAD");
+            if (!fd_host_keep2(p->name, p->pcm, ch == 2 ? p->pcm + n + 4 : 0, n, p->ref, sizeof p->ref))
+                p->ref[0] = 0;
+        }
+    } else if (k->op == FC_PAD_COPY || k->op == FC_PAD_STACK) {     /* the copy of the pad's sound, where it has one of its own */
+        if (k->t >= 0 && k->t < FD_NT && k->a >= 0 && k->a < FD_NPAD) {
+            int i;
+            p->pcm = d_sample_dup(k->t, k->a, &p->frames);
+            for (i = 1; i < m_lay_n(&P.t[k->t], k->a) && i < FD_NLAY; i++)     /* .. and of each of its further layers' */
+                p->lpcm[i - 1] = d_sample_dup(k->t, m_lay_slot(&P.t[k->t], k->a, i), &p->lframes[i - 1]), p->nlp = i;
+        }
+    } else if (k->op == FC_TRACK_COPY) {
+        if (k->t >= 0 && k->t < FD_NT && k->a >= 0 && k->a < FD_NT && k->a != k->t) {
+            int i;
+            for (i = 0; i < FD_NSLOT && i < 48; i++)
+                p->tpcm[i] = d_sample_dup(k->a, i, &p->tframes[i]);
+        }
+    } else if (k->op == FC_GRAB) {                      /* the bars copied out of the ring, and stored with the project where the host has files */
+        static int count;
+        p->bars = rc_grab(k->b, &p->pcm, &p->frames);
+        if (p->bars) {
+            p->ch = 2;
+            count = count % 99 + 1;
+            snprintf(p->name, sizeof p->name, "GRAB %d", count);
+            if (!fd_host_keep2(p->name, p->pcm, p->pcm + p->frames + 4, p->frames, p->ref, sizeof p->ref))
+                p->ref[0] = 0;
+        }
+    } else if (k->op == FC_SOUNDS_CLEAN)
+        p->names = malloc((size_t)FD_NT * FD_NSLOT * 64);
+    else if (k->op == FC_PRESET_LOAD) {                 /* its text read here: the change itself reads nothing */
+        if (!blob || nblob < 2 || !st_preset_parse(blob, (size_t)nblob, &p->ptype, p->pvals, &p->ppreset, p->ppath, sizeof p->ppath, p->why, sizeof p->why))
+            p->ptype = 0;
+        else {
+            st_text_name(blob, (size_t)nblob, p->pname, sizeof p->pname);
+            p->has_pool = st_preset_pool(blob, (size_t)nblob, p->ppool);
+        }
+    } else if (k->op == FC_KIT_LOAD) {
+        p->proj = malloc(sizeof(fd_project));
+        p->kit_ok = p->proj && blob && nblob >= 2 && st_kit_parse(blob, (size_t)nblob, p->proj, &p->kit_left);
+        if (p->kit_ok)
+            st_text_name(blob, (size_t)nblob, p->pname, sizeof p->pname);
+    }
+}
+void fd_cmd_finish(fd_prep *p)
+{
+    if (p->names && p->names_ok)                        /* the change was made: the stored files nothing names any more go */
+        fd_host_clean(p->names, p->nnames);
+    free(p->names), p->names = 0;
+    free(p->proj), free(p->pcm);                        /* what the command did not take */
+    p->proj = 0, p->pcm = 0;
+    {
+        int i;
+        for (i = 0; i < 7; i++)
+            free(p->lpcm[i]), p->lpcm[i] = 0;
+        for (i = 0; i < 48; i++)
+            free(p->tpcm[i]), p->tpcm[i] = 0;
+        p->nlp = 0;
+    }
+    d_trash_empty();                                    /* and the sounds it replaced */
+    x_provide();                                        /* and a large effect's state is made ready for the next one that wants it */
+}
+void el_settle(void);
+int fd_cmd_apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
+{
+    fd_prep p;
+    int i;
+    fd_cmd_prepare(k, blob, nblob, &p);
+    i = fd_cmd_apply2(k, blob, nblob, &p, r);
+    fd_cmd_finish(&p);
+    x_settle();                                         /* one thread does everything here: a device the command made has its state before the next sound */
+    el_settle();                                        /* .. and an ELASTICAT the copy of the sound it reads (elasti.c) */
+    return i;
+}
+
+int fd_cmd_apply2(const fd_cmd *k, const void *blob, int nblob, fd_prep *prep, fd_reply *r)
+{
+    fd_reply none;
+    const int t = k->t, c = k->c, di = def_of(k->op);
+    int i;
+    const char *const what = g_what;
+    g_what = 0;
+    if (!r)
+        r = &none;
+    memset(r, 0, sizeof *r);
+    r->seq = k->seq, r->rev = g_rev;
+    if (fd_cmd_tap && !(k->op == FC_CAPTURE && k->a == 0 && nblob < 8))      /* a capture is told with its notes, below */
+        fd_cmd_tap(k, blob, nblob);
+    if (di < 0)
+        return refuse(r, "No such command");
+    if (DEF[di].needs >= NT && (t < 0 || t >= FD_NT))
+        return refuse(r, "No such track");
+    if (DEF[di].needs == NTC && (c < 0 || c >= FD_NC))
+        return refuse(r, "No such clip");
+    g_touched = 0;
+    g_busy = 1;                                         /* until the change is marked for saving too: st_mark asks whether a command made it */
+    g_prep = prep, g_name = what;
+    i = apply(k, blob, nblob, r);
+    g_prep = 0, g_name = 0;
+    if (g_touched) {
+        const uint32_t next = P.next_id;
+        m_ids_fix(&P);                                  /* a device the command made has no id until now */
+        if (P.next_id != next)
+            g_dirty.project = 1;                        /* the next id to give is the project's own value */
+        g_rev++;
+        rm_dirty();                                     /* what the project costs is reckoned again */
+        st_mark();                                      /* to be saved, where the platform saves */
+    }
+    g_busy = 0;
+    r->rev = g_rev;
+    return i;
+}
+
+static void rl_end(void)
+{
+    int i;
+    for (i = 0; i < NRL; i++)
+        if (g_rl[i].on) {
+            fd_cmd q;
+            fd_reply rr;
+            memset(&q, 0, sizeof q), memset(&rr, 0, sizeof rr);
+            g_rl[i].on = 0;
+            q.op = FC_PARAM_SET, q.flags = FD_CF_CONT, q.t = g_rl[i].t, q.c = -1, q.dv = -1, q.pad = -1;
+            q.a = g_rl[i].param, q.b = -2, q.d = (int32_t)g_rl[i].inst, q.v = g_rl[i].base;
+            apply(&q, 0, 0, &rr);                       /* (a device that has gone since is refused, and that is all) */
+        }
+}
+static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
+{
+    const int t = k->t, c = k->c;
+    int i;
+    switch (k->op) {
+    case FC_NOP:
+        break;
+
+    /* ---------------------------------------------------------------- what plays */
+    case FC_PLAY:                                       /* Play picks up the clips that were playing when it stopped, and no others: a track that was silent stays silent */
+        if (k->a == 2)
+            q_retrigger();
+        else
+            q_play(k->a != 0);
+        break;
+    case FC_LAUNCH:
+        if (c >= FD_NC)
+            return refuse(r, "No such clip");
+        if (k->a & 6) {                                 /* the clock left as it is, or the clip only chosen: nothing is made a clip by it */
+            if (c >= 0 && P.t[t].clip_sel != c)
+                P.t[t].clip_sel = (uint8_t)c, touch_track(t);
+            if (!(k->a & 4))
+                q_launch(t, c < 0 ? -1 : c, k->a & 1);
+            break;
+        }
+        launch(t, c < 0 ? -1 : c, k->a & 1);
+        break;
+    case FC_SCENE:
+        if (k->a < 0 || k->a >= FD_NC)
+            return refuse(r, "No such scene");
+        for (i = 0; i < FD_NT; i++)
+            launch(i, P.t[i].clip[k->a].used && !m_clip_empty(&P.t[i].clip[k->a]) ? k->a : -1, 0);
+        break;
+    case FC_STOP_ALL:
+        for (i = 0; i < FD_NT; i++)
+            q_launch(i, -1, 0);
+        break;
+    case FC_MIDI_IN:                                    /* a note from outside: to whichever tracks listen for it */
+        q_midi_in(t, k->a, k->b, k->d);
+        break;
+    case FC_PAD:
+        q_pad(t, k->a, k->b);
+        if (Q.rec && Q.playing && Q.tr[t].clip >= 0)    /* it was written into the playing clip */
+            touch_clip(t, Q.tr[t].clip);
+        break;
+    case FC_LOCK_REC_END:
+        rl_end();
+        break;
+    case FC_RECORD:
+        if (!k->a)
+            rl_end();
+        Q.rec = k->a != 0;
+        break;
+    case FC_FILL:
+        Q.fill = k->a != 0;
+        break;
+    case FC_PREVIEW:
+        if (!k->a) {
+            d_preview(0, 0);
+            break;
+        }
+        if (!g_prep || !g_prep->pcm)
+            return refuse(r, "That sound could not be taken in");
+        d_preview(g_prep->pcm, g_prep->frames);
+        g_prep->pcm = 0;                                /* it is the player's now */
+        break;
+    case FC_AUDITION:
+        if (k->a < 0 || k->a >= FD_NS)
+            return refuse(r, "No such step");
+        q_audition(t, &P.t[t].clip[c], k->a, k->b > 0 && P.t[t].type == TY_KIT ? k->b : -1);
+        break;
+    case FC_ARR_MODE:
+        q_arr_mode(k->a);
+        break;
+    case FC_ARR_SEEK:
+        q_arr_seek(k->a);
+        break;
+    case FC_ARR_REC:
+        q_arr_rec(k->a);
+        if (!k->a)                                      /* what it wrote while it was on */
+            for (i = 0; i < FD_NT; i++)
+                touch_arr(i);
+        break;
+
+    /* ---------------------------------------------------------------- the project */
+    case FC_TEMPO:
+        P.bpm = k->v < 20 ? 20 : k->v > 300 ? 300 : k->v;
+        touch_project();
+        break;
+    case FC_MASTER:
+        P.master = k->v < 0 ? 0 : k->v > 1 ? 1 : k->v;
+        touch_project();
+        break;
+    case FC_KEY:
+        P.root = (uint8_t)((k->a % 12 + 12) % 12), P.scale = (uint8_t)((k->b % FD_NSCALE + FD_NSCALE) % FD_NSCALE);
+        touch_project();
+        break;
+    case FC_METRONOME:
+        P.metro = (uint8_t)(k->a != 0);
+        touch_project();
+        break;
+    case FC_PROJECT_COLOUR:
+        P.col = (uint8_t)(k->a & 15);
+        touch_project();
+        break;
+    case FC_HOST_SET:
+        if (k->a == 0) q_rec_quant(k->b);
+        else if (k->a == 1) d_click_level(k->b);
+        else if (k->a == 2) q_count_in(k->b);
+        else if (k->a == 3) q_clock_out(k->b);
+        else return refuse(r, "No such setting");
+        break;
+    case FC_CAPTURE: {
+        static uint8_t taken[128 * 8];                  /* the audio thread's alone */
+        const uint8_t *recs = blob;
+        int n = nblob / 8;
+        if (k->a == 1) {
+            q_capture_clear();
+            break;
+        }
+        if (P.t[t].type == TY_AUDIO || P.t[t].type == TY_EMPTY || P.t[t].seq == SQ_TUMBLE)
+            return refuse(r, "This track keeps no notes to capture");
+        /* with no notes of its own, the command takes the ones played and not recorded, which the engine keeps beside
+         * the project; whoever listens is then told the command with its notes, which leans on nothing but the project */
+        if (!blob || n < 1) {
+            if (!q_capture_n(t))
+                return refuse(r, "Nothing was played to capture");
+            n = q_capture_take(t, c, taken, 128), recs = taken;
+            if (fd_cmd_tap)
+                fd_cmd_tap(k, recs, n * 8);
+        }
+        if (n > 128)
+            n = 128;
+        mark(t, c);
+        touch_clip(t, c);
+        r->result = q_capture_write(t, c, recs, n);
+        break;
+    }
+    case FC_TRACK_CLEAR: {
+        int ts;
+        if (k->a == 1) {                                /* its clips alone */
+            ts = track_keep(t, 0);
+            for (i = 0; i < FD_NC; i++)
+                m_clip_init(&P.t[t].clip[i]), touch_clip(t, i);
+            P.t[t].clip[0].used = 1, P.t[t].clip_sel = 0, P.t[t].na = 0;
+            u_push_type("CLEAR CLIPS", t, ts);
+        } else {
+            ts = track_keep(t, ~(uint64_t)0 >> (64 - FD_NSLOT));
+            m_track_init(&P.t[t], t, TY_EMPTY);
+            for (i = 0; i < FD_NSLOT; i++)
+                d_sample_none(t, i);
+            for (i = 0; i < FD_NT; i++) {               /* nothing is routed into a track that is no longer there to take it */
+                if (P.t[i].ev_to == t + 1) P.t[i].ev_to = 0, touch_track(i);
+                if (P.t[i].out_to == t + 1) P.t[i].out_to = 0, touch_track(i);
+            }
+            m_ids_fix(&P);
+            u_push_type("REMOVE TRACK", t, ts);
+        }
+        memset(g_markh[t], 0, sizeof g_markh[t]);
+        q_restart(t);
+        touch_track(t), touch_arr(t);
+        break;
+    }
+    case FC_TRACK_COPY: {
+        const int a = k->a;
+        uint32_t was[8 + 2 * FD_NSLOT], now[8 + 2 * FD_NSLOT];
+        fd_track *d = &P.t[t];
+        int ts, n = 0, j, c2;
+        if (a < 0 || a >= FD_NT)
+            return refuse(r, "No such track to copy");
+        if (a == t)
+            break;
+        {   /* more than the host can play at once with it there: refused, as one more device is */
+            static fd_track tmp;
+            const fd_res *q = rm_peek();
+            int cost;
+            tmp = *d, *d = P.t[a];
+            cost = rm_cost(&P);
+            *d = tmp;
+            if (q->budget > 0 && cost > q->budget && cost > rm_cost(&P))
+                return refuse(r, NO_ROOM);
+        }
+        ts = track_keep(t, ~(uint64_t)0 >> (64 - FD_NSLOT));
+        *d = P.t[a];
+        if (d->out_to == t + 1) d->out_to = 0;          /* (it does not send itself its own sound or notes) */
+        if (d->ev_to == t + 1) d->ev_to = 0;
+        if (d->mi && d->mi < 17) d->mi = 0;             /* (two tracks do not both answer one channel from outside unasked) */
+        /* devices of its own: every id it came with is given up, and its clips' locks and its mappings follow the new ones */
+        was[n++] = d->id_seq, was[n++] = d->id_src, was[n++] = d->id_mix;
+        for (j = 0; j < FD_NINS; j++)
+            was[n++] = d->id_ins[j];
+        for (j = 0; j < FD_NSLOT; j++)
+            was[n++] = d->slot[j].id, was[n++] = d->slot[j].sid;
+        d->id_seq = d->id_src = d->id_mix = 0;
+        for (j = 0; j < FD_NINS; j++)
+            d->id_ins[j] = 0;
+        for (j = 0; j < FD_NSLOT; j++)
+            d->slot[j].id = d->slot[j].sid = 0;
+        m_ids_fix(&P);
+        n = 0, now[n++] = d->id_seq, now[n++] = d->id_src, now[n++] = d->id_mix;
+        for (j = 0; j < FD_NINS; j++)
+            now[n++] = d->id_ins[j];
+        for (j = 0; j < FD_NSLOT; j++)
+            now[n++] = d->slot[j].id, now[n++] = d->slot[j].sid;
+        for (c2 = 0; c2 < FD_NC; c2++)
+            for (i = 0; i < d->clip[c2].nl; i++)
+                for (j = 0; j < n; j++)
+                    if (was[j] && d->clip[c2].l[i].inst == was[j]) {
+                        d->clip[c2].l[i].inst = now[j];
+                        break;
+                    }
+        for (i = 0; i < d->nmap; i++)
+            for (j = 0; j < n; j++)
+                if (was[j] && d->map[i].inst == was[j]) {
+                    d->map[i].inst = now[j];
+                    break;
+                }
+        for (i = 0; i < FD_NSLOT; i++) {
+            float *dup = g_prep && i < 48 ? g_prep->tpcm[i] : 0;
+            if (g_prep && i < 48)
+                g_prep->tpcm[i] = 0;                    /* (the sampler's now, or let go there) */
+            d_sample_copy2(a, i, t, i, dup, g_prep && i < 48 ? g_prep->tframes[i] : 0);
+        }
+        u_push_type("COPY TRACK", t, ts);
+        memset(g_markh[t], 0, sizeof g_markh[t]);
+        q_restart(t);
+        touch_track(t), touch_arr(t);
+        for (i = 0; i < FD_NC; i++)
+            touch_clip(t, i);
+        break;
+    }
+    case FC_GRAB: {
+        fd_track *tr = &P.t[t];
+        const char *why = "";
+        int slot;
+        if (!g_prep || !g_prep->pcm || !g_prep->bars)
+            return refuse(r, "Nothing is kept to grab yet");
+        if (tr->type == TY_SYNTH || tr->type == TY_EMPTY)
+            return refuse(r, "This track has no place for a sound");
+        slot = tr->type == TY_SAMPLER ? 0 : tr->type == TY_KIT ? kit_place(t, k->a, &why) : k->a & 15;
+        if (slot < 0)
+            return refuse(r, why);
+        q_hush(t);
+        if (tr->type == TY_KIT && slot < FD_NPAD) {     /* the pad as it was is kept for undo; it keeps its routing, its mute and its solo */
+            float strip[PS_NP];
+            const uint32_t sid = tr->slot[slot].sid, mu = tr->pmute & (1u << slot), so = tr->psolo & (1u << slot);
+            memcpy(strip, tr->slot[slot].strip, sizeof strip);
+            pad_keep("GRAB", t, slot);
+            memcpy(tr->slot[slot].strip, strip, sizeof strip), tr->slot[slot].sid = sid;
+            tr->slot[slot].strip[PS_MODE] = PM_STACK;
+            tr->pmute |= mu, tr->psolo |= so;
+        }
+        m_pad_sample(&tr->slot[slot]);
+        d_sample_set2(t, slot, g_prep->pcm, g_prep->frames, 2, FD_SR, g_prep->name);
+        g_prep->pcm = 0;                                /* the sampler's now */
+        if (g_prep->ref[0])
+            snprintf(tr->slot[slot].path, sizeof tr->slot[slot].path, "%s", g_prep->ref);
+        m_ids_fix(&P);
+        r->result = g_prep->bars;
+        touch_track(t);
+        break;
+    }
+    case FC_SPEECH:
+        P.speech = (uint8_t)(k->a < 0 ? 0 : k->a > 2 ? 2 : k->a);
+        touch_project();
+        break;
+    case FC_ARR_LOOP:
+        P.loop_a = (uint16_t)(k->a < 0 ? 0 : k->a), P.loop_n = (uint16_t)(k->b < 0 ? 0 : k->b > 999 ? 999 : k->b);
+        touch_project();
+        break;
+    case FC_SCENE_NAME:
+        if (k->a < 0 || k->a >= FD_NC)
+            return refuse(r, "No such scene");
+        name_from(P.scene[k->a], sizeof P.scene[0], blob, nblob);
+        touch_project();
+        break;
+    case FC_PROJECT_NEW:
+    case FC_PROJECT_DEMO: {
+        const uint8_t speech = P.speech;                /* how the host speaks is the host's, whatever project is open (docs/M0-AUDIT.md 46) */
+        halt();
+        if (k->op == FC_PROJECT_NEW && k->a == 1)       /* a person's new project: every track empty, a device added where one is wanted */
+            m_project_blank(&P);
+        else
+            m_project_init(&P);
+        if (k->op == FC_PROJECT_DEMO)
+            m_demo();
+        P.speech = speech;
+    }
+        fd_host_sounds();
+        memset(g_markh, 0, sizeof g_markh);
+        u_clear();                                      /* the journal's steps are of the project that was open: undone here they would edit this one */
+        touch_all();
+        break;
+    case FC_PROJECT_LOAD:
+        halt();
+        if (!g_prep || !g_prep->proj_ok)                /* it was parsed before it came here: all that is left is to take it */
+            return refuse(r, "That is not a Feverdream project. Nothing changed");
+        g_prep->proj->speech = P.speech;                /* (a project's file may name a speech mode, from before it was the host's: it is not taken) */
+        P = *g_prep->proj;
+        fd_host_sounds();
+        memset(g_markh, 0, sizeof g_markh);
+        r->result = 1 | (g_prep->lost ? 2 : 0) | g_prep->notes;     /* opened; and what could not be brought across as it was */
+        if (rm_park(&P))                                /* more than this host can play: its dearest effects are switched off, not lost */
+            r->result |= 16;
+        u_clear();                                      /* (as a new project does: no step of undo reaches back into the last one) */
+        touch_all();
+        break;
+    case FC_PRESET_LOAD: {
+        const fd_devtype *ty = g_prep ? g_prep->ptype : 0;
+        const fd_param *par;
+        int a = k->a, n;
+        if (!ty)
+            return refuse(r, g_prep && g_prep->why[0] ? g_prep->why : "That is not a Feverdream preset");
+        par = ty->dev->par;
+        if (ty->category == CAT_RETURN) {               /* a return's or the master's: into whichever is of that kind */
+            if (ty->kind < 3 && !m_return_holds(&P, ty->kind))
+                return refuse(r, "No return holds that effect: put it on a return first");
+            for (i = 0; i < ty->dev->npar; i++)
+                if (par[i].id < FX_NP)
+                    P.fx[par[i].id] = g_prep->pvals[par[i].id];
+            touch_project();
+            r->result = ty->kind;
+            break;
+        }
+        if (t < 0 || t >= FD_NT)
+            return refuse(r, "No such track");
+        if (ty->category == CAT_PAD || ty->type == DT_SAMPLER) {    /* a kit's pad, or a sampler: the device, its values and the sound it names */
+            const char *why = "";
+            int pad;
+            fd_slot *s;
+            if (ty->type == DT_SAMPLER ? P.t[t].type != TY_SAMPLER : P.t[t].type != TY_KIT)
+                return refuse(r, ty->type == DT_SAMPLER ? "A sampler's preset goes on a sampler track" : "A pad's preset goes on a kit's pad");
+            /* (on a kit: the place said, a pad's or a layer's; with none said, the chosen pad's chosen layer) */
+            pad = ty->type == DT_SAMPLER ? 0 : a < 0 || a >= FD_NSLOT + FD_NPAD ? m_cur_slot(&P.t[t]) : kit_place(t, a, &why);
+            if (pad < 0)
+                return refuse(r, why);
+            s = &P.t[t].slot[pad];
+            if (ty->type == DT_DRUM) {
+                if (s->src != SRC_DRUM)
+                    s->id = 0;                          /* the pad holds another device now */
+                s->src = SRC_DRUM;
+                memcpy(s->d, g_prep->pvals, sizeof s->d);
+            } else {
+                if (s->src != SRC_SAMPLE)
+                    s->id = 0;
+                s->src = SRC_SAMPLE;
+                memcpy(s->p, g_prep->pvals, sizeof s->p);
+            }
+            snprintf(s->path, sizeof s->path, "%s", g_prep->ppath);
+            if (ty->type == DT_SAMPLER)
+                snprintf(P.t[t].dname, sizeof P.t[t].dname, "%s", g_prep->pname);     /* a sampler track goes by its preset's name */
+            fd_host_slot_sound(t, pad);                 /* its sound, from what it names: the host finds it, or marks it missing */
+            touch_track(t);
+            r->result = pad;
+            break;
+        }
+        if (ty->category == CAT_INSTRUMENT) {
+            if (P.t[t].type != TY_SYNTH)
+                return refuse(r, "A synth's preset goes on a synth track");
+            if (!room(cls(ty) - cls(r_type_engine(P.t[t].engine))))
+                return refuse(r, NO_ROOM);
+            u_push_chain("PRESET", t);
+            if (ty->kind != P.t[t].engine)
+                d_all_off(t);                           /* another instrument: nothing of the old one is left ringing */
+            m_engine_set(&P.t[t], ty->kind, g_prep->ppreset);
+            for (i = 0; i < ty->dev->npar; i++)
+                if (par[i].id < FD_NSYNV)
+                    P.t[t].synth[par[i].id] = g_prep->pvals[par[i].id];
+            snprintf(P.t[t].dname, sizeof P.t[t].dname, "%s", g_prep->pname);     /* the synth goes by its preset's name */
+            if (ty->kind == EN_ELASTI && g_prep->ppath[0]) {            /* ELASTICAT's preset names the sound it reads, as a sampler's does (docs/M0-AUDIT.md 110) */
+                snprintf(P.t[t].slot[0].path, sizeof P.t[t].slot[0].path, "%s", g_prep->ppath);
+                fd_host_slot_sound(t, 0);
+            }
+            if (ty->kind == EN_ELASTI && g_prep->has_pool) {            /* .. and the rest of its sixteen (docs/M0-AUDIT.md 111): a place it does not name holds nothing */
+                int s2;
+                for (s2 = 1; s2 < 16; s2++) {
+                    snprintf(P.t[t].slot[s2].path, sizeof P.t[t].slot[s2].path, "%s", g_prep->ppool[s2][0] ? g_prep->ppool[s2] : "builtin:16");
+                    P.t[t].slot[s2].src = SRC_SAMPLE;
+                    fd_host_slot_sound(t, s2);
+                }
+            }
+            touch_track(t);
+            r->result = -1;
+            break;
+        }
+        n = m_insert_n(&P.t[t]);
+        if ((a < 0 || a >= n) && n >= FD_NINS)
+            return refuse(r, "That track has four effects, which is all it holds");
+        if (!room(cls(ty) - (a >= 0 && a < n ? cls(r_type_ins(P.t[t].ins[a])) : 0)))
+            return refuse(r, NO_ROOM);
+        u_push_chain("PRESET", t);
+        if (a < 0 || a >= n)                            /* past the last effect: one more, of the preset's kind */
+            a = m_insert_add(&P.t[t], -1, ty->kind);
+        else if (P.t[t].ins[a] != ty->kind)
+            m_insert_set(&P.t[t], a, ty->kind);         /* another kind of effect there: another device */
+        for (i = 0; i < ty->dev->npar; i++)
+            if (par[i].id < FD_INSP)
+                P.t[t].insp[a][par[i].id] = g_prep->pvals[par[i].id];
+        x_insert_reset(t);
+        touch_track(t);
+        r->result = a;
+        break;
+    }
+    case FC_KIT_LOAD: {
+        int k_ts;
+        fd_track *tr = &P.t[t];
+        const fd_track *kit = g_prep && g_prep->kit_ok ? &g_prep->proj->t[0] : 0;
+        if (!kit)
+            return refuse(r, "That is not a Feverdream kit");
+        if (tr->type != TY_KIT)
+            return refuse(r, "A kit goes on a kit track");
+        k_ts = track_keep(t, ~(uint64_t)0 >> (64 - FD_NSLOT));     /* the track as it was, with its sounds: a step of undo (docs/M0-AUDIT.md 99) */
+        snprintf(tr->dname, sizeof tr->dname, "%s", g_prep->pname);       /* the rack is called what its kit is (docs/M0-AUDIT.md 64) */
+        for (i = 0; i < FD_NPAD; i++) {                 /* both banks: a kit's second was left behind until now (section 64) */
+            const uint32_t id = tr->slot[i].src == kit->slot[i].src ? tr->slot[i].id : 0, sid = tr->slot[i].sid;
+            tr->slot[i] = kit->slot[i];
+            tr->slot[i].id = id, tr->slot[i].sid = sid; /* the same kind of device on a pad keeps its id: a step's lock still finds it */
+        }
+        for (i = FD_NPAD; i < FD_NSLOT; i++)            /* its pads' further layers, in the kit's places: new devices here (docs/M0-AUDIT.md 82) */
+            tr->slot[i] = kit->slot[i], tr->slot[i].id = 0;
+        memcpy(tr->lay, kit->lay, sizeof tr->lay), tr->lay_sel = 0;
+        m_lay_fix(tr);
+        memcpy(tr->ins, kit->ins, sizeof tr->ins), memcpy(tr->insp, kit->insp, sizeof tr->insp);
+        memset(tr->id_ins, 0, sizeof tr->id_ins);       /* the kit's effects are new devices here */
+        tr->off = (uint8_t)((tr->off & (OFF_SEQ | OFF_SOUND)) | (kit->off & ~(OFF_SEQ | OFF_SOUND)));
+        m_ids_fix(&P);                                  /* (its devices have their ids from here on) */
+        tr->nmac = kit->nmac, memcpy(tr->mac, kit->mac, sizeof tr->mac), memcpy(tr->macname, kit->macname, sizeof tr->macname);
+        tr->nmap = 0;                                   /* the kit's macros and mappings, in place of the track's: each finds the device where the kit said it sits (docs/M0-AUDIT.md 80) */
+        for (i = 0; i < kit->nmap; i++) {
+            const fd_map *m = &kit->map[i];
+            const int what = (int)(m->inst >> 8) & 3, at = (int)(m->inst & 255u);
+            const uint32_t id = !(m->inst & FD_MAP_PLACE) ? 0 : what == 2 ? (at < FD_NINS ? tr->id_ins[at] : 0) : what == 3 ? (at >= FD_NPAD && at < FD_NSLOT ? tr->slot[at].id : 0)
+                : at >= FD_NPAD ? 0 : what ? tr->slot[at].sid : tr->slot[at].id;
+            if (id && tr->nmap < FD_NMAP)
+                tr->map[tr->nmap] = *m, tr->map[tr->nmap++].inst = id;
+        }
+        m_mac_apply(&P, t, -1);
+        x_insert_reset(t);
+        u_push_type("LOAD KIT", t, k_ts);
+        memset(g_markh[t], 0, sizeof g_markh[t]);
+        fd_host_track_sounds(t);                        /* a sound on each pad, from what the kit names */
+        q_restart(t);
+        if (rm_park(&P))                                /* the kit made the project more than this host can play: effects are switched off until it fits */
+            touch_all();
+        touch_track(t);
+        r->result = g_prep->kit_left;
+        break;
+    }
+    case FC_SOUNDS_CLEAN: {
+        int n = 0, t2, s, c2;
+        for (t2 = 0; t2 < FD_NT; t2++) {
+            fd_track *tr = &P.t[t2];
+            for (s = 0; s < 16; s++) {
+                int used = tr->type == TY_KIT || (tr->type == TY_SAMPLER && s == 0) || ELASTI(t2);        /* (an ELASTICAT's sixteen are its own to keep) */
+                for (c2 = 0; c2 < FD_NC && tr->type == TY_AUDIO && !used; c2++)
+                    used = tr->clip[c2].au == s + 1;
+                if (!used && strncmp(tr->slot[s].path, "builtin:", 8)) {
+                    d_sample_builtin(t2, s, 16);
+                    tr->slot[s].src = SRC_SAMPLE;
+                    n++, touch_track(t2);
+                } else if (used && !strncmp(tr->slot[s].path, "proj:", 5) && g_prep && g_prep->names && tr->slot[s].src == SRC_SAMPLE)
+                    snprintf(g_prep->names[g_prep->nnames++], 64, "%s", tr->slot[s].path + 5);
+            }
+            /* a kit's second bank and its pads' further layers name stored sounds too (docs/M0-AUDIT.md 82): they
+             * are still wanted. (Until now only the first sixteen places were asked, so a stored sound on a pad of
+             * the second bank was let go as one nothing named) */
+            for (s = 16; s < FD_NSLOT && tr->type == TY_KIT; s++)
+                if (!strncmp(tr->slot[s].path, "proj:", 5) && g_prep && g_prep->names && tr->slot[s].src == SRC_SAMPLE && (s < FD_NPAD || tr->slot[s].of))
+                    snprintf(g_prep->names[g_prep->nnames++], 64, "%s", tr->slot[s].path + 5);
+        }
+        if (g_prep)
+            g_prep->names_ok = 1;
+        u_clear();                                      /* a step of undo could ask for a sound that is gone */
+        r->result = n;
+        break;
+    }
+    case FC_RETURN_SET: {                               /* (no step of undo: it is the project's, as a return's values are) */
+        const int bus = k->a, kind = k->b;
+        const char *why = 0;
+        const int can = m_return_can(&P, bus, kind, &why);
+        fd_inst was;
+        if (!can)
+            return refuse(r, why);
+        if (can == 2)                                   /* it holds that already: left as it is, with its values and what rings in it */
+            break;
+        if (!room(cls(kind >= FD_RET_INS ? r_type_ins(kind - FD_RET_INS) : r_type(DT_DELAY + kind)) - (r_find(&P, -1, P.id_fx[bus], &was) ? cls(was.ty) : 0)))
+            return refuse(r, NO_ROOM);
+        m_return_set(&P, bus, kind);
+        touch_project();
+        break;
+    }
+    case FC_UNDO:
+        r->result = (k->a ? u_redo() : u_undo()) != 0;
+        memset(g_markh, 0, sizeof g_markh);
+        if (r->result) {
+            if (u_was_chain)                            /* a track's devices are as they were: nothing rings on from the ones that went */
+                x_insert_reset(u_was_track), d_all_off(u_was_track);
+            touch_all();
+        }
+        break;
+    case FC_UNDO_MARK:
+        mark(t, c);
+        break;
+
+    /* ---------------------------------------------------------------- a track and its devices */
+    case FC_TRACK_NAME:
+        name_from(P.t[t].name, sizeof P.t[t].name, blob, nblob);
+        touch_track(t);
+        break;
+    case FC_DEVICE_NAME:                                /* (docs/M0-AUDIT.md 64) */
+        if (P.t[t].type == TY_AUDIO)
+            return refuse(r, "An audio track's player has no name of its own");
+        if (blob && nblob > 0)
+            name_from(P.t[t].dname, sizeof P.t[t].dname, blob, nblob);
+        else
+            P.t[t].dname[0] = 0;
+        touch_track(t);
+        break;
+    case FC_TRACK_MUTE:
+    case FC_TRACK_SOLO:
+        if (k->op == FC_TRACK_MUTE)
+            P.t[t].mute = (uint8_t)(k->a != 0);
+        else
+            P.t[t].solo = (uint8_t)(k->a != 0);
+        for (i = 0; i < FD_NT; i++)                     /* whoever is not heard now holds no notes */
+            if (!q_heard(i))
+                q_hush(i);
+        touch_track(t);
+        break;
+    case FC_PAD_SELECT:
+        if (P.t[t].pad_sel != (uint8_t)(k->a & (FD_NPAD - 1)))
+            P.t[t].lay_sel = 0;                         /* another pad: its first layer is the one shown */
+        P.t[t].pad_sel = (uint8_t)(k->a & (FD_NPAD - 1));
+        touch_track(t);
+        break;
+    case FC_LAYER: {
+        fd_track *tr = &P.t[t];
+        const int pad = k->a, n = pad >= 0 && pad < FD_NPAD ? m_lay_n(tr, pad) : 0, s = n && k->b != 10 ? m_lay_slot(tr, pad, k->d) : -1;
+        if (tr->type != TY_KIT)
+            return refuse(r, "Only a kit's pads have layers");
+        if (!n)
+            return refuse(r, "No such pad");
+        if (k->b == 0) {
+            const int ns = m_lay_add(tr, pad);
+            if (ns < 0)
+                return refuse(r, ns == -1 ? "A pad holds eight layers, which is all it holds" : "This kit has no room for another layer");
+            d_sample_none(t, ns);
+            if (pad == (tr->pad_sel & (FD_NPAD - 1)))
+                tr->lay_sel = (uint8_t)n;
+            r->result = ns;
+        } else if (k->b == 10) {                        /* the whole pad, d semitones off its pitch */
+            const int vel = (int)((k->v == k->v ? k->v < 0 ? 0 : k->v > 1 ? 1 : k->v : 0) * 127.0f + 0.5f);
+            if (vel > 0) q_pad_semis(t, pad, k->d, vel);       /* (recorded, while Record is on, as any pad is: docs/M0-AUDIT.md 92) */
+            else q_pad(t, 36 + pad, 0);
+            if (Q.rec && Q.playing && Q.tr[t].clip >= 0)
+                touch_clip(t, Q.tr[t].clip);
+            break;
+        } else if (s < 0)
+            return refuse(r, "That pad has no such layer");
+        else if (k->b == 1) {
+            q_hush(t);                                  /* nothing of what it held is left sounding */
+            if (k->d == 0 && n > 1) {                   /* its first: the second comes into the pad's own place, and the place it had is let go */
+                const int s1 = m_lay_slot(tr, pad, 1);
+                m_slot_swap(&tr->slot[pad], &tr->slot[s1]);
+                d_sample_swap(t, pad, s1);
+                m_lay_del(tr, pad, 1);
+                d_sample_none(t, s1);                   /* (the one shown stays the one shown: m_lay_del moved its number down with it) */
+            } else if (k->d == 0) {                     /* its only one: the pad holds nothing, as a pad cleared; its routing stays */
+                float strip[PS_NP];
+                const uint32_t sid = tr->slot[pad].sid;
+                memcpy(strip, tr->slot[pad].strip, sizeof strip);
+                m_pad_clear(&tr->slot[pad]);
+                memcpy(tr->slot[pad].strip, strip, sizeof strip), tr->slot[pad].sid = sid;
+                d_sample_none(t, pad);
+            } else {
+                m_lay_del(tr, pad, k->d);
+                d_sample_none(t, s);
+            }
+        } else if (k->b == 2) {
+            tr->pad_sel = (uint8_t)pad, tr->lay_sel = (uint8_t)k->d;
+        } else if (k->b == 11) {
+            if (!(k->v == k->v))
+                return refuse(r, "That is not a number");
+            tr->slot[s].lay[LA_AFTER] = k->v < 0 ? 0 : k->v > 1 ? 1 : k->v;
+        } else if (k->b >= 3 && k->b <= 8) {
+            const int which = k->b - 3;
+            if (!(k->v == k->v))
+                return refuse(r, "That is not a number");
+            tr->slot[s].lay[which] = which >= LA_MUTE ? (float)(k->v > 0.5f) : k->v < 0 ? 0 : k->v > 1 ? 1 : k->v;
+            if (which == LA_LO && tr->slot[s].lay[LA_HI] < tr->slot[s].lay[LA_LO])      /* its range's ends never pass each other */
+                tr->slot[s].lay[LA_HI] = tr->slot[s].lay[LA_LO];
+            if (which == LA_HI && tr->slot[s].lay[LA_LO] > tr->slot[s].lay[LA_HI])
+                tr->slot[s].lay[LA_LO] = tr->slot[s].lay[LA_HI];
+        } else if (k->b == 9) {
+            const int vel = (int)((k->v == k->v ? k->v < 0 ? 0 : k->v > 1 ? 1 : k->v : 0) * 127.0f + 0.5f);
+            if (q_heard(t) && vel > 0)
+                d_lay_hear(t, pad, k->d, vel);
+            else if (vel == 0)
+                d_note_off(t, 36 + pad);                /* let go: a sample that sounds while it is held ends */
+            break;                                      /* (the performance's, not the project's) */
+        } else
+            return refuse(r, "No such change to a layer");
+        touch_track(t);
+        break;
+    }
+    case FC_PAD_STACK: {
+        fd_track *tr = &P.t[t];
+        const int a = k->a, b = k->b;
+        int j, left = 0, na;
+        if (tr->type != TY_KIT)
+            return refuse(r, "Only a kit has pads");
+        if (a < 0 || a >= FD_NPAD || b < 0 || b >= FD_NPAD)
+            return refuse(r, "No such pad");
+        if (a == b)
+            return refuse(r, "A pad is not layered onto itself");
+        if (m_pad_empty(&tr->slot[a]) && m_lay_n(tr, a) == 1)
+            return refuse(r, "That pad holds nothing to add");
+        na = m_lay_n(tr, a);
+        for (j = 0; j < na; j++) {
+            const int sa = m_lay_slot(tr, a, j);
+            float *dup = !g_prep ? 0 : j == 0 ? g_prep->pcm : j - 1 < 7 ? g_prep->lpcm[j - 1] : 0;
+            const int frames = !g_prep ? 0 : j == 0 ? g_prep->frames : j - 1 < 7 ? g_prep->lframes[j - 1] : 0;
+            int sb;
+            if (g_prep && j == 0)
+                g_prep->pcm = 0;                        /* (the sampler's now, or let go) */
+            else if (g_prep && j - 1 < 7)
+                g_prep->lpcm[j - 1] = 0;
+            if (m_pad_empty(&tr->slot[sa])) {           /* a layer that holds nothing is not brought over */
+                if (dup)
+                    d_trash(dup);
+                continue;
+            }
+            if (m_pad_empty(&tr->slot[b]) && m_lay_n(tr, b) == 1)
+                sb = b;                                 /* b held nothing: this is its first */
+            else if ((sb = m_lay_add(tr, b)) < 0) {
+                if (dup)
+                    d_trash(dup);
+                left++;
+                continue;
+            }
+            memcpy(tr->slot[sb].path, tr->slot[sa].path, sizeof tr->slot[sb].path), memcpy(tr->slot[sb].p, tr->slot[sa].p, sizeof tr->slot[sb].p);
+            memcpy(tr->slot[sb].d, tr->slot[sa].d, sizeof tr->slot[sb].d), memcpy(tr->slot[sb].lay, tr->slot[sa].lay, sizeof tr->slot[sb].lay);
+            tr->slot[sb].src = tr->slot[sa].src, tr->slot[sb].id = 0;       /* a device of its own: m_ids_fix gives it its id */
+            d_sample_copy(t, sa, sb, dup, frames);
+            m_ids_fix(&P);
+            m_map_copy(&P, t, tr->slot[sa].id, tr->slot[sb].id);
+        }
+        r->result = left;
+        touch_track(t);
+        break;
+    }
+    case FC_PAD_BAKE: {
+        fd_track *tr = &P.t[t];
+        const int pad = k->a;
+        int free_pad = -1;
+        if (k->b == 2) {                                /* the settle */
+            int bt, bp, mode, n, dest;
+            float *lent;
+            if (d_bake(&bt, &bp, &mode, 0, &n) != 2)
+                return refuse(r, "No baked pad waits to be put away");
+            dest = d_bake_to();
+            lent = d_bake_take();
+            if (!g_prep || !g_prep->pcm || P.t[bt].type != TY_KIT) {
+                d_trash(lent);
+                return refuse(r, n > 64 ? "The baked sound could not be taken in" : "That pad made no sound to bake");
+            }
+            tr = &P.t[bt];
+            q_hush(bt);                                 /* nothing of what it held is left sounding under what it holds now */
+            if (dest >= 0) {                            /* to another pad (docs/M0-AUDIT.md 88): the first that holds nothing now; the pad struck stays as it is */
+                float strip[PS_NP];
+                int e;
+                for (e = 0; e < FD_NPAD && !(m_pad_empty(&tr->slot[e]) && m_lay_n(tr, e) == 1); e++)
+                    ;
+                if (e == FD_NPAD) {
+                    d_trash(lent);
+                    return refuse(r, "No pad is free to take the baked sound");
+                }
+                memcpy(strip, tr->slot[bp].strip, sizeof strip);
+                bp = e;
+                pad_keep("BAKE", bt, bp);               /* (holding nothing: undo empties it again) */
+                memcpy(tr->slot[bp].strip, strip, sizeof strip);      /* it goes the way the pad struck goes */
+                tr->slot[bp].strip[PS_CHOKE] = 0;
+            } else {                                    /* the pad as it was, layers and sounds, is kept for undo; the pad keeps its routing */
+                float strip[PS_NP];
+                const uint32_t sid = tr->slot[bp].sid;
+                const uint32_t mu = tr->pmute & (1u << bp), so = tr->psolo & (1u << bp);
+                memcpy(strip, tr->slot[bp].strip, sizeof strip);
+                pad_keep("BAKE", bt, bp);               /* (it leaves the pad holding nothing, with no further layers) */
+                memcpy(tr->slot[bp].strip, strip, sizeof strip), tr->slot[bp].sid = sid;
+                tr->pmute |= mu, tr->psolo |= so;
+            }
+            tr->slot[bp].strip[PS_MODE] = PM_STACK;
+            if (mode)                                   /* the effects are in the sound: it goes past them, and sends nothing */
+                tr->slot[bp].strip[PS_ENTRY] = FD_NINS, tr->slot[bp].strip[PS_S1] = tr->slot[bp].strip[PS_S2] = 0;
+            d_sample_set2(bt, bp, g_prep->pcm, g_prep->frames, g_prep->ch, FD_SR, g_prep->name);
+            r->result = g_prep->frames;
+            if (dest >= 0)
+                tr->pad_sel = (uint8_t)bp, tr->lay_sel = 0;      /* the new pad is the chosen one */
+            g_prep->pcm = 0;                            /* the sampler's now */
+            if (g_prep->ref[0])                         /* stored with the project: the project names that file */
+                snprintf(tr->slot[bp].path, sizeof tr->slot[bp].path, "%s", g_prep->ref);
+            if (bp == (tr->pad_sel & (FD_NPAD - 1)))
+                tr->lay_sel = 0;
+            d_trash(lent);
+            touch_track(bt);
+            break;
+        }
+        if (k->b == 3) {
+            if (d_bake(0, 0, 0, 0, 0) != 1)
+                return refuse(r, "No pad is being baked");
+            d_trash(d_bake_take());
+            break;
+        }
+        if (tr->type != TY_KIT)
+            return refuse(r, "Only a kit has pads");
+        if (pad < 0 || pad >= FD_NPAD)
+            return refuse(r, "No such pad");
+        if (k->b != 0 && k->b != 1)
+            return refuse(r, "No such way to bake");
+        if (m_pad_empty(&tr->slot[pad]) && m_lay_n(tr, pad) == 1)
+            return refuse(r, "That pad holds nothing to bake");
+        if (d_bake(0, 0, 0, 0, 0))
+            return refuse(r, "A pad is being baked already");
+        if (k->b == 1 && Q.playing)
+            return refuse(r, "Stop the transport first: Bake + FX writes down everything that sounds");
+        if (k->b == 1 && !q_heard(t))
+            return refuse(r, "That track is muted: nothing of it reaches the master");
+        if (k->d & 512) {
+            for (free_pad = 0; free_pad < FD_NPAD && !(m_pad_empty(&tr->slot[free_pad]) && m_lay_n(tr, free_pad) == 1); free_pad++)
+                ;
+            if (free_pad == FD_NPAD)
+                return refuse(r, "No pad is free to take the baked sound");
+        }
+        if (!g_prep || !g_prep->pcm || !d_bake_start(t, pad, k->b, g_prep->pcm, g_prep->frames, g_prep->ch, (k->d & 255) ? k->d & 255 : 100,
+                                                     k->v == k->v && k->v >= 0 ? (int)((k->v > 20 ? 20 : k->v) * FD_SR) : -1))
+            return refuse(r, "There was no memory to bake into");
+        g_prep->pcm = 0;                                /* the baker's now */
+        if (free_pad >= 0)
+            d_bake_dest(free_pad), r->result = free_pad;
+        break;
+    }
+    case FC_SAMPLE_EDIT: {
+        fd_track *tr = &P.t[t];
+        const int slot = edit_place(k);
+        fd_slot *sl;
+        if (k->b != 0 && k->b != 1)
+            return refuse(r, "No such change to a sound");
+        if (slot < 0)
+            return refuse(r, "Only a sampler's or a kit pad's sound can be changed so");
+        sl = &tr->slot[slot];
+        if (sl->src != SRC_SAMPLE || !d_sample_frames(t, slot))
+            return refuse(r, "That place holds no sound to change");
+        if (!g_prep || !g_prep->pcm)
+            return refuse(r, k->b ? "That sound is as loud as it can be already, or silent" : "That sound starts at its start and ends at its end already: there is nothing to trim");
+        slot_keep(k->b ? "NORMALIZE" : "TRIM", t, slot);
+        if (k->b == 0)                                  /* its start and end are its whole length now (the loop's ends are reckoned between them, and so stay where they were) */
+            sl->p[SM_START] = 0, sl->p[SM_END] = 1;
+        d_sample_set2(t, slot, g_prep->pcm, g_prep->frames, g_prep->ch, FD_SR, g_prep->name);
+        r->result = g_prep->frames;
+        g_prep->pcm = 0;
+        if (g_prep->ref[0])
+            snprintf(sl->path, sizeof sl->path, "%s", g_prep->ref);
+        touch_track(t);
+        break;
+    }
+    case FC_PAD_MUTE:
+    case FC_PAD_SOLO: {
+        uint32_t *m = k->op == FC_PAD_MUTE ? &P.t[t].pmute : &P.t[t].psolo;
+        if (P.t[t].type != TY_KIT)
+            return refuse(r, "Only a kit has pads");
+        if (k->a < 0 || k->a >= FD_NPAD)
+            return refuse(r, "No such pad");
+        *m = k->b ? *m | 1u << k->a : *m & ~(1u << k->a);
+        d_pad_hush(t);                                  /* whichever pads are not heard now hold no sound */
+        touch_track(t);
+        break;
+    }
+    case FC_EXPR:
+        if (k->a <= XS_VEL || k->a >= XS_N)
+            return refuse(r, "No such source");
+        if (!(k->v == k->v))
+            return refuse(r, "That is not a number");
+        md_expr_set(t, k->a, k->v);
+        break;
+    case FC_MAP: {
+        fd_track *tr = &P.t[t];
+        const int layer = k->b & 15, src = (k->b >> 4) & 63, what = k->b >> 10;
+        const uint32_t inst = k->d > 0 ? (uint32_t)k->d : 0;
+        const float v = k->v;
+        int at = m_map_find(tr, inst, k->a, layer);
+        fd_inst in;
+        if (what < 0 || what > 5 || k->b < 0)
+            return refuse(r, "No such change to a mapping");
+        if (!(v == v))
+            return refuse(r, "That is not a number");
+        if (what == 5) {                                /* a random source's reach, in every mapping of it on that device */
+            if (layer != ML_RND || src >= FD_NRND)
+                return refuse(r, "Only a random source reaches one way or both");
+            for (i = 0; i < tr->nmap; i++)
+                if (tr->map[i].inst == inst && tr->map[i].layer == ML_RND && tr->map[i].src == src)
+                    tr->map[i].flags = (uint8_t)(v > 0.5f ? tr->map[i].flags | MF_BI : tr->map[i].flags & ~MF_BI);
+            touch_track(t);
+            break;
+        }
+        if (what == 0 && !(v > -0.01f && v < 0.01f)) {  /* how far: made if it was not there */
+            const char *why = m_map_why(&P, t, inst, k->a, layer, src);
+            const float a = v < -1 ? -1 : v > 1 ? 1 : v;
+            if (why)
+                return refuse(r, why);
+            if (layer == ML_MAC && at >= 0 && !(tr->map[at].flags & MF_OFF))
+                m_mac_let(tr, at);                      /* (it may be going to another macro: it starts again from its MIN) */
+            if ((at = m_map_put(&P, t, inst, k->a, layer, src)) < 0)
+                return refuse(r, "This track has no room for another mapping");
+            if (layer != ML_MAC)
+                tr->map[at].a = a;
+            else if (r_find(&P, t, inst, &in)) {        /* a macro: from where the value stands to that much further */
+                const float lo = tr->map[at].flags & MF_OFF || tr->map[at].b == tr->map[at].a ? in.p[k->a] : tr->map[at].a, hi = lo + a;
+                tr->map[at].a = lo, tr->map[at].b = hi < 0 ? 0 : hi > 1 ? 1 : hi;
+            }
+            tr->map[at].flags &= (uint8_t)~MF_OFF;
+        } else {
+            if (at < 0) {
+                if (what == 0 || what == 4)             /* nothing there to take away: done */
+                    break;
+                return refuse(r, "No such mapping");
+            }
+            if (what == 0 || what == 4) {
+                if (layer == ML_MAC && !(tr->map[at].flags & MF_OFF))
+                    m_mac_let(tr, at);
+                m_map_del(tr, at);
+            } else if (what == 3) {
+                if (layer == ML_MAC && v <= 0.5f && !(tr->map[at].flags & MF_OFF))
+                    m_mac_let(tr, at);
+                tr->map[at].flags = (uint8_t)(v > 0.5f ? tr->map[at].flags & ~MF_OFF : tr->map[at].flags | MF_OFF);
+            } else if (layer != ML_MAC)
+                return refuse(r, "Only a macro's mapping has a MIN and a MAX");
+            else if (what == 1)
+                tr->map[at].a = v < 0 ? 0 : v > 1 ? 1 : v;
+            else
+                tr->map[at].b = v < 0 ? 0 : v > 1 ? 1 : v;
+        }
+        if (layer == ML_MAC)
+            m_mac_apply(&P, t, -1);
+        touch_track(t);
+        break;
+    }
+    case FC_MACRO: {
+        fd_track *tr = &P.t[t];
+        if (tr->type != TY_KIT)
+            return refuse(r, "Only a kit has macros");
+        if (k->a < 0 || k->a >= FD_NMAC)
+            return refuse(r, "No such macro");
+        if (k->b == 0) {
+            if (!(k->v == k->v))
+                return refuse(r, "That is not a number");
+            if (k->a >= tr->nmac)
+                return refuse(r, "No such macro");
+            tr->mac[k->a] = k->v < 0 ? 0 : k->v > 1 ? 1 : k->v;
+            m_mac_apply(&P, t, k->a);
+        } else if (k->b == 1) {
+            if (k->d < 2 || k->d > FD_NMAC || (k->d & 1))
+                return refuse(r, "A kit has an even number of macros, from 2 to 16");
+            for (i = tr->nmap - 1; i >= 0; i--)         /* one no longer shown lets go of what it held */
+                if (tr->map[i].layer == ML_MAC && tr->map[i].src >= k->d) {
+                    if (!(tr->map[i].flags & MF_OFF))
+                        m_mac_let(tr, i);
+                    m_map_del(tr, i);
+                }
+            tr->nmac = (uint8_t)k->d;
+        } else if (k->b == 2)
+            name_from(tr->macname[k->a], sizeof tr->macname[0], blob, nblob);
+        else
+            return refuse(r, "No such change to a macro");
+        touch_track(t);
+        break;
+    }
+    case FC_PAD_CLEAR:
+    case FC_PAD_SWAP:
+    case FC_PAD_COPY: {
+        fd_track *tr = &P.t[t];
+        const int a = k->a, b = k->b;
+        if (tr->type != TY_KIT)
+            return refuse(r, "Only a kit has pads");
+        if (a < 0 || a >= FD_NPAD || (k->op != FC_PAD_CLEAR && (b < 0 || b >= FD_NPAD)))
+            return refuse(r, "No such pad");
+        if (k->op != FC_PAD_CLEAR && a == b)
+            break;
+        q_hush(t);                                      /* nothing of what the pads held is left sounding under what they hold now */
+        if (k->op == FC_PAD_CLEAR) {
+            if (m_pad_empty(&tr->slot[a]) && m_lay_n(tr, a) < 2)
+                break;                                  /* (nothing to let go, and no step of undo) */
+            pad_keep("EMPTY PAD", t, a);                /* all it holds, its further layers and its mute and solo too, is kept for undo (docs/M0-AUDIT.md 87) */
+        } else if (k->op == FC_PAD_SWAP) {
+            u_pads_swap(t, a, b);
+            u_push_swap("MOVE PAD", t, a, b);
+        } else {
+            if (m_pad_empty(&tr->slot[a]))
+                return refuse(r, "That pad holds nothing to copy");
+            pad_keep("COPY PAD", t, b);                 /* what b held, its further layers too, is kept for undo */
+            tr->slot[b] = tr->slot[a];
+            tr->slot[b].id = tr->slot[b].sid = 0;       /* devices of its own: m_ids_fix gives them their ids */
+            d_sample_copy(t, a, b, g_prep ? g_prep->pcm : 0, g_prep ? g_prep->frames : 0);
+            if (g_prep)
+                g_prep->pcm = 0;                        /* (the sampler's now, or let go there) */
+            {   /* a's further layers, each copied into a place of b's own while the kit has places left (docs/M0-AUDIT.md 82) */
+                int j, left = 0;
+                for (j = 1; j < m_lay_n(tr, a); j++) {
+                    const int sa = m_lay_slot(tr, a, j), sb = m_lay_add(tr, b);
+                    float *dup = g_prep && j - 1 < 7 ? g_prep->lpcm[j - 1] : 0;
+                    if (g_prep && j - 1 < 7)
+                        g_prep->lpcm[j - 1] = 0;        /* (the sampler's now, or let go) */
+                    if (sb < 0) {
+                        if (dup)
+                            d_trash(dup);
+                        left++;
+                        continue;
+                    }
+                    tr->slot[sb] = tr->slot[sa], tr->slot[sb].id = 0, tr->slot[sb].of = (uint8_t)(b + 1);
+                    d_sample_copy(t, sa, sb, dup, g_prep && j - 1 < 7 ? g_prep->lframes[j - 1] : 0);
+                }
+                r->result = left;                       /* how many of its layers found no place */
+            }
+            m_ids_fix(&P);                              /* .. now, so that the copy follows what the first follows */
+            m_map_copy(&P, t, tr->slot[a].id, tr->slot[b].id), m_map_copy(&P, t, tr->slot[a].sid, tr->slot[b].sid);
+            {
+                int j;
+                for (j = 1; j < m_lay_n(tr, a) && j < m_lay_n(tr, b); j++)
+                    m_map_copy(&P, t, tr->slot[m_lay_slot(tr, a, j)].id, tr->slot[m_lay_slot(tr, b, j)].id);
+            }
+        }
+        touch_track(t);
+        break;
+    }
+    case FC_TRACK_CHOOSE:
+        if (k->a < 0 || k->a >= FD_NT)
+            return refuse(r, "No such track");
+        P.trk = (uint8_t)k->a;
+        touch_project();
+        break;
+    case FC_DEVICE_CHOOSE:
+        if (k->a < 0 || k->a > 6)
+            return refuse(r, "No such device");
+        P.t[t].dev_sel = (uint8_t)k->a;
+        touch_track(t);
+        break;
+    case FC_PARAM_SET: {
+        fd_track *tr = &P.t[t];
+        const uint8_t pad0 = tr->pad_sel, clip0 = tr->clip_sel, lay0 = tr->lay_sel;
+        const fd_dev *dev;
+        const fd_param *p;
+        uint32_t inst = k->d > 0 ? (uint32_t)k->d : 0;
+        /* Record is on and the track's clip plays: the step a turned value is locked on (docs/M0-AUDIT.md 110). b -2: never */
+        const int rs = k->b == -1 && c < 0 && Q.rec && Q.playing && Q.tr[t].clip >= 0 && Q.tr[t].clip < FD_NC ? q_step(t) : -1;
+        const int lc = rs >= 0 && rs < FD_NS ? Q.tr[t].clip : c, ls = rs >= 0 && rs < FD_NS ? rs : k->b, live = lc != c;
+        int dv = k->dv, pad = k->pad, lay = pad >= 0 ? 0 : tr->lay_sel, ok = 1;     /* lay: which of the pad's layers it means: a pad said by its number means its first; with none said, the one shown */
+        float v = k->v;
+        {                                               /* a value one of the kit's macros holds is the macro's to turn (docs/M0-AUDIT.md 80) */
+            const uint32_t hid = inst ? inst : dv == DV_SOUND ? m_src_inst(tr, pad >= 0 ? pad & (FD_NPAD - 1) : m_cur_slot(tr))
+                : DV_INS_SLOT(dv) >= 0 ? tr->id_ins[DV_INS_SLOT(dv)] : dv == DV_MIX ? tr->id_mix : 0;
+            if (hid && m_map_held(tr, hid, k->a))
+                return refuse(r, "A macro holds that value: turn the macro");
+        }
+        if (inst) {                                     /* the device named by its id: found wherever it now sits */
+            fd_inst in;
+            if (!r_find(&P, t, inst, &in) && !r_find(&P, -1, inst, &in))
+                return refuse(r, "That device is no longer there");
+            dv = r_dv(&in), pad = in.role == RL_PAD ? in.at : in.role == RL_LAY ? m_slot_pad(tr, in.at) : -1;
+            lay = in.role == RL_LAY ? m_slot_lay(tr, in.at) : in.role == RL_PAD ? 0 : lay;     /* (a pad's further layer is a device as its first is: found by its pad and which of the pad's it is) */
+            if (in.role == RL_SRC && tr->type == TY_KIT)
+                return refuse(r, "No such value on that device");
+            if (in.role == RL_STRIP || (in.role == RL_SEQ && in.p)) {       /* a device that keeps its values itself: a pad's routing, TUMBLE's shape */
+                const fd_param *q = dev_param(in.ty->dev, k->a);
+                if (!q || q->id >= in.np)
+                    return refuse(r, "No such value on that device");
+                if (!(v == v))
+                    return refuse(r, "That is not a number");
+                v = q->kind == K_CONT ? (v < 0 ? 0 : v > 1 ? 1 : v) : (float)(int)((v < q->min ? q->min : v > q->max ? q->max : v) + 0.5f);
+                if (lc >= 0 && lc < FD_NC && ls >= 0 && ls < FD_NS && (q->flags & PF_LOCK) && in.ty->lock) {       /* a lock on that step: how a pad's layers share that step's hit (docs/M0-AUDIT.md 82) */
+                    edit(k, t, lc);
+                    tr->clip[lc].used = 1;
+                    if (!m_lock_set(&tr->clip[lc], ls, inst, k->a, v))
+                        return refuse(r, "That clip has no room for another lock");
+                    if (!live)
+                        break;
+                    rl_hold(t, inst, k->a, in.p[q->id]);        /* recorded while it plays (docs/M0-AUDIT.md 111): heard at once, put back when the hand lets go */
+                    in.p[q->id] = v;
+                    touch_track(t);
+                    r->result = 2;
+                    break;
+                }
+                in.p[q->id] = v;
+                touch_track(t);
+                break;
+            }
+        }
+        if (pad >= 0)                                   /* which pad it means, and which of its layers: said, not remembered. Set before the device is looked up */
+            tr->pad_sel = (uint8_t)(pad & (FD_NPAD - 1)), tr->lay_sel = (uint8_t)(lay < 0 ? 0 : lay);
+        dev = dev_of(t, dv);
+        p = dev ? dev_param(dev, k->a) : 0;
+        if (!p)
+            ok = refuse(r, "No such value on that device");
+        else if (!(v == v))
+            ok = refuse(r, "That is not a number");
+        else {
+            if (p->kind == K_CONT)                      /* kept inside what the value can be, whoever sent it */
+                v = v < 0 ? 0 : v > 1 ? 1 : v;
+            else
+                v = v < p->min ? p->min : v > p->max ? p->max : v;
+            if (lc >= 0 && lc < FD_NC && ls >= 0 && ls < FD_NS && (p->flags & PF_LOCK) && (dv == DV_SOUND || DV_INS_SLOT(dv) >= 0)) {
+                if (!inst)                              /* a lock on that step, not the device's own value */
+                    inst = dv == DV_SOUND ? m_src_inst(tr, m_cur_slot(tr)) : tr->id_ins[DV_INS_SLOT(dv)];
+                edit(k, t, lc);
+                tr->clip[lc].used = 1;
+                if (!m_lock_set(&tr->clip[lc], ls, inst, k->a, v))
+                    ok = refuse(r, "That clip has no room for another lock");
+                else if (live) {                        /* recorded as it is turned: heard now, and the device's own value comes back when the hand lets go */
+                    rl_hold(t, inst, k->a, dev_get(t, dv, k->a));
+                    dev_set(t, dv, k->a, v);
+                    touch_track(t);
+                    r->result = 2;
+                }
+            } else {
+                if (c >= 0 && c < FD_NC)                /* which clip it means */
+                    tr->clip_sel = (uint8_t)c;
+                if (dv == DV_SEQ && k->a >= CL_SPEED)
+                    edit(k, t, tr->clip_sel), tr->clip[tr->clip_sel].used = 1;      /* the clip's own speed, feel, length, direction */
+                else if ((dv >= DV_DELAY && dv <= DV_MASTER) || DV_RET_BUS(dv) >= 0)
+                    touch_project();                    /* the returns and the master are the project's */
+                else
+                    touch_track(t);
+                if (dv == DV_PADS)
+                    touch_project();                    /* the key lives on the pads' page */
+                dev_set(t, dv, k->a, v);
+            }
+        }
+        tr->pad_sel = pad0, tr->clip_sel = clip0, tr->lay_sel = lay0;
+        if (!ok)
+            return 0;
+        break;
+    }
+    case FC_PARAM_UNLOCK: {
+        fd_clip *cl = &P.t[t].clip[c];
+        if (k->b < 0 || k->b >= FD_NS)
+            return refuse(r, "No such step");
+        edit(k, t, c);
+        if (k->a >= 0)                                  /* one lock: its device named, or else the track's sound */
+            m_lock_del(cl, k->b, k->d > 0 ? (uint32_t)k->d : m_src_inst(&P.t[t], k->pad >= 0 ? k->pad & (FD_NPAD - 1) : m_cur_slot(&P.t[t])), k->a);
+        else
+            for (i = cl->nl - 1; i >= 0; i--)
+                if (cl->l[i].step == k->b && (k->d <= 0 || cl->l[i].inst == (uint32_t)k->d))
+                    m_lock_del(cl, k->b, cl->l[i].inst, cl->l[i].param);
+        break;
+    }
+    case FC_ENGINE:
+        if (P.t[t].type != TY_SYNTH)
+            return refuse(r, "Only a synth track has engines");
+        if (!room(cls(r_type_engine(k->a)) - cls(r_type_engine(P.t[t].engine))))
+            return refuse(r, NO_ROOM);
+        d_all_off(t);
+        u_push_chain("INSTRUMENT", t);
+        m_engine_set(&P.t[t], k->a, k->b);
+        P.t[t].dname[0] = 0;                            /* one of the engine's own sounds: it goes by that sound's name */
+        touch_track(t);
+        break;
+    case FC_INSERT_SET:
+        if (k->b > IN_NONE && !room(cls(r_type_ins(k->b)) - (k->a >= 0 && k->a < m_insert_n(&P.t[t]) ? cls(r_type_ins(P.t[t].ins[k->a])) : 0)))
+            return refuse(r, NO_ROOM);
+        u_push_chain("EFFECT", t);
+        if (k->b <= IN_NONE)
+            m_insert_del(&P.t[t], k->a);
+        else if (k->a >= m_insert_n(&P.t[t]))
+            m_insert_add(&P.t[t], -1, k->b);
+        else
+            m_insert_set(&P.t[t], k->a, k->b);
+        x_insert_reset(t);
+        touch_track(t);
+        break;
+    case FC_INSERT_ADD:
+        if (!room(cls(r_type_ins(k->b))))
+            return refuse(r, NO_ROOM);
+        u_push_chain("EFFECT", t);
+        r->result = m_insert_add(&P.t[t], k->a, k->b);
+        x_insert_reset(t);
+        touch_track(t);
+        break;
+    case FC_INSERT_MOVE:
+        u_push_chain("EFFECT ORDER", t);
+        m_insert_move(&P.t[t], k->a, k->b);
+        x_insert_reset(t);
+        touch_track(t);
+        break;
+    case FC_DEVICE_POWER: {
+        const int bit = k->a == 0 ? OFF_SEQ : k->a == 1 ? OFF_SOUND : OFF_INS << (k->a - 2);
+        if (k->a < 0 || k->a >= 2 + FD_NINS)
+            return refuse(r, "No such device");
+        if (k->b && (P.t[t].off & bit) && k->a >= 1     /* switched on again: it costs again */
+            && !room(k->a == 1 ? (P.t[t].type == TY_SYNTH ? cls(r_type_engine(P.t[t].engine)) : 5) : cls(r_type_ins(P.t[t].ins[k->a - 2]))))
+            return refuse(r, NO_ROOM);
+        P.t[t].off = (uint8_t)(k->b ? P.t[t].off & ~bit : P.t[t].off | bit);
+        if (!k->b && k->a < 2)
+            q_hush(t);                                  /* its notes end, and none it had waiting starts */
+        touch_track(t);
+        break;
+    }
+    case FC_SEQ_TYPE: {
+        const int seq = k->a;
+        if (seq < 0 || seq >= SQ_N || seq == SQ_AUDIO)
+            return refuse(r, "No such sequencer");
+        if (P.t[t].type == TY_AUDIO)
+            return refuse(r, "An audio track has no sequencer: its clips are sound");
+        if (seq == SQ_LANES && P.t[t].type != TY_KIT)
+            return refuse(r, "LANES is a kit's sequencer");
+        if (seq != P.t[t].seq) {                        /* another sequencer is another device */
+            u_push_chain("SEQUENCER", t);
+            q_hush(t);                                  /* nothing of the old one rings on */
+            P.t[t].seq = (uint8_t)seq, P.t[t].id_seq = 0;
+            q_restart(t);                               /* the new one takes up the playing clip from its start */
+        }
+        touch_track(t);
+        break;
+    }
+    case FC_PAD_SOURCE: {
+        const char *why = "";
+        int at;
+        fd_slot *s;
+        if (P.t[t].type != TY_KIT)
+            return refuse(r, "Only a kit has pads to put a device on");
+        if ((at = kit_place(t, k->a, &why)) < 0)        /* a pad, a layer's place, or one more layer on a pad (docs/M0-AUDIT.md 82) */
+            return refuse(r, why);
+        s = &P.t[t].slot[at];
+        if (k->b == SRC_DRUM) {
+            m_drum_preset(s, k->d);
+            if (at >= FD_NPAD)
+                d_sample_none(t, at);                   /* (a place that held a sound holds none now) */
+        } else {
+            m_pad_sample(s);
+            d_sample_builtin(t, at, m_slot_pad(&P.t[t], at) & 15);
+        }
+        touch_track(t);
+        r->result = at;
+        break;
+    }
+    case FC_TRACK_TYPE: {
+        int ts;
+        if (k->a < 0 || k->a >= TY_N)
+            return refuse(r, "No such kind of track");
+        if (k->a == TY_SYNTH && k->b > 0 && (!r_is_engine(k->b - 1) || !room(cls(r_type_engine(k->b - 1)))))
+            return refuse(r, r_is_engine(k->b - 1) ? NO_ROOM : "No such instrument");
+        if (k->a != P.t[t].type) {
+            q_hush(t);
+            u_track_devices_gone(t);                    /* the journal's steps of the devices it had do nothing now; its clips' stay */
+            for (ts = 0; ts < NTSN && TSNS[ts].used; ts++)
+                ;
+            if (ts == NTSN) {                           /* as many kept as there is room for: the earliest is let go */
+                u_type_oldest_gone();
+                for (ts = 0; ts < NTSN - 1 && TSNS[ts].used; ts++)
+                    ;
+                u_type_drop(ts);
+            }
+#define TSN TSNS[ts]
+            TSN.used = 1, TSN.t = t, TSN.trk = P.t[t], TSN.mask = 0;
+            for (i = k->a == TY_KIT || k->a == TY_SAMPLER || k->a == TY_EMPTY ? 0 : FD_NPAD; i < FD_NSLOT; i++) {      /* the sounds about to be replaced are kept aside with it */
+                d_sample_out(t, i, &TSN.smp[i]);
+                TSN.mask |= (uint64_t)1 << i;
+            }
+            m_track_type(&P.t[t], t, k->a);
+            if (k->a == TY_SYNTH && k->b > 0)           /* a synth, and which: the instrument added to an empty track */
+                m_engine_set(&P.t[t], k->b - 1, 0);
+            for (i = 0; i < FD_NPAD && k->a == TY_EMPTY; i++)   /* no instrument: its sounds are let go */
+                d_sample_none(t, i);
+            for (i = 0; i < FD_NPAD && (k->a == TY_KIT || k->a == TY_SAMPLER); i++) {
+                if (i < 16) d_sample_builtin(t, i, k->a == TY_KIT ? i : 16);
+                else d_sample_none(t, i);
+            }
+            for (i = FD_NPAD; i < FD_NSLOT; i++)        /* no pad has further layers now: their sounds are let go */
+                d_sample_none(t, i);
+            if (k->a == TY_AUDIO)                       /* it has no notes to send anywhere, and none are sent to it */
+                P.t[t].ev_to = 0, P.t[t].mo = 0, P.t[t].mi = 0;
+            for (i = 0; i < FD_NT && k->a == TY_AUDIO; i++)
+                if (P.t[i].ev_to == t + 1)
+                    P.t[i].ev_to = 0, touch_track(i);
+            u_push_type(P.t[t].type == TY_EMPTY ? "REMOVE DEVICE" : TSN.trk.type == TY_EMPTY ? "ADD DEVICE" : "TRACK TYPE", t, ts);    /* a step of undo: the track as it was, with its devices and its sounds */
+#undef TSN
+            memset(g_markh[t], 0, sizeof g_markh[t]);
+            q_restart(t);
+        }
+        touch_track(t);
+        break;
+    }
+    case FC_PAD_BUILTIN: {
+        const char *why = "";
+        const int slot = P.t[t].type == TY_SAMPLER ? 0 : P.t[t].type == TY_KIT ? kit_place(t, k->a, &why) : k->a & 15;     /* a sampler holds one sound; a kit: a pad, a layer's place, or one more layer */
+        if (P.t[t].type == TY_SYNTH && !ELASTI(t))
+            return refuse(r, "A synth track has no pads");
+        if (slot < 0)
+            return refuse(r, why);
+        m_pad_sample(&P.t[t].slot[slot]);
+        d_sample_builtin(t, slot, k->b < 0 ? 0 : k->b > 16 ? 16 : k->b);
+        r->result = slot;
+        touch_track(t);
+        break;
+    }
+    case FC_PAD_SAMPLE: {
+        const char *why = "";
+        int slot;
+        if (P.t[t].type == TY_SYNTH && !ELASTI(t))
+            return refuse(r, "A synth track has no pads");
+        if (!g_prep || !g_prep->pcm)                    /* its memory was taken and filled before it came here */
+            return refuse(r, "That sound could not be taken in");
+        slot = P.t[t].type == TY_SAMPLER ? 0 : P.t[t].type == TY_KIT ? kit_place(t, k->a, &why) : k->a & 15;
+        if (slot < 0)
+            return refuse(r, why);
+        r->result = slot;
+        m_pad_sample(&P.t[t].slot[slot]);
+        d_sample_set2(t, slot, g_prep->pcm, g_prep->frames, g_prep->ch, FD_SR, g_prep->name);
+        g_prep->pcm = 0;                                /* it is the sampler's now */
+        if (g_prep->ref[0])                             /* the host stored it with the project: the project names that file */
+            snprintf(P.t[t].slot[slot].path, sizeof P.t[t].slot[slot].path, "%s", g_prep->ref);
+        touch_track(t);
+        break;
+    }
+
+    case FC_PAD_FILE: {
+        const char *why = "";
+        int slot;
+        if (P.t[t].type == TY_SYNTH && P.t[t].engine == EN_MULTI) {      /* MULTI: the instrument it plays (docs/M0-AUDIT.md 101). The host reads it afterwards */
+            char nm[sizeof P.t[t].slot[0].path], *base, *dot;
+            if (!blob || nblob < 1 || nblob >= (int)sizeof nm)
+                return refuse(r, "That is not an instrument's name");
+            name_from(nm, sizeof nm, blob, nblob);
+            if (!mu_is_file(nm))
+                return refuse(r, "MULTI plays an SFZ file or a DecentSampler preset");
+            d_all_off(t);
+            u_push_chain("INSTRUMENT", t);
+            memcpy(P.t[t].slot[0].path, nm, sizeof nm);
+            base = strrchr(nm, '/'), base = base ? base + 1 : nm;
+            if (!strncmp(base, "page:", 5))             /* one a page holds for its own engine: named without where it is kept */
+                base += 5;
+            if ((dot = strrchr(base, '.')))
+                *dot = 0;
+            snprintf(P.t[t].dname, sizeof P.t[t].dname, "%.11s", base);
+            r->result = 0;
+            touch_track(t);
+            break;
+        }
+        if (P.t[t].type == TY_SYNTH && !ELASTI(t))
+            return refuse(r, "A synth track has no pads");
+        if (!blob || nblob < 1 || nblob >= (int)sizeof P.t[t].slot[0].path)
+            return refuse(r, "That is not a sound's name");
+        slot = P.t[t].type == TY_SAMPLER ? 0 : P.t[t].type == TY_KIT ? kit_place(t, k->a, &why) : k->a & 15;
+        if (slot < 0)
+            return refuse(r, why);
+        r->result = slot;
+        m_pad_sample(&P.t[t].slot[slot]);
+        name_from(P.t[t].slot[slot].path, sizeof P.t[t].slot[slot].path, blob, nblob);
+        touch_track(t);
+        fd_host_slot_sound(t, slot);                    /* its sound, from what it names: the host finds it, or marks it missing */
+        break;
+    }
+
+    /* ---------------------------------------------------------------- a clip */
+    case FC_NOTE_TOGGLE: {
+        fd_clip *cl = &P.t[t].clip[c];
+        int idx[FD_CHORD], n, gone = 0;
+        if (k->a < 0 || k->a >= FD_NS)
+            return refuse(r, "No such step");
+        edit(k, t, c);
+        n = m_step_notes(cl, k->a, idx);
+        for (i = 0; i < n && !gone; i++)
+            if (cl->n[idx[i]].pitch == k->b)
+                m_note_del(cl, idx[i]), gone = 1;
+        if (gone)
+            break;
+        cl->used = 1;
+        m_note_add(cl, k->a, k->b, 100, P.t[t].deflen, 0);
+        if (!Q.playing)
+            q_audition(t, cl, k->a, P.t[t].type == TY_KIT ? k->b : -1);     /* on a kit the note put there, not its step's other pads */
+        break;
+    }
+    case FC_NOTE_SET: {
+        fd_clip *cl = &P.t[t].clip[c];
+        const int len = (int)k->v;
+        int idx[FD_CHORD], n;
+        if (k->a < 0 || k->a >= FD_NS)
+            return refuse(r, "No such step");
+        edit(k, t, c);
+        n = m_step_notes(cl, k->a, idx);
+        for (i = 0; i < n; i++)
+            if (k->b < 0 || cl->n[idx[i]].pitch == k->b) {
+                if (k->d >= 0)
+                    cl->n[idx[i]].vel = (uint8_t)(k->d < 1 ? 1 : k->d > 127 ? 127 : k->d);
+                if (len >= 0)
+                    cl->n[idx[i]].len = (uint16_t)((len < 1 ? 1 : len > FD_NS ? FD_NS : len) * FD_SUB);
+            }
+        break;
+    }
+    case FC_TRIG_SET: {
+        fd_clip *cl = &P.t[t].clip[c];
+        fd_trig *g = &cl->t[k->a & (FD_NS - 1)];
+        const int v = k->d;
+        if (k->a < 0 || k->a >= FD_NS || k->b < 0 || k->b > 6)
+            return refuse(r, "No such step or trig value");
+        edit(k, t, c);
+        switch (k->b) {
+        case 0: g->chance = (uint8_t)(v < 1 ? 1 : v > 100 ? 100 : v); break;
+        case 1: g->cond = (uint8_t)(v < 0 ? 0 : v >= FD_NCOND ? FD_NCOND - 1 : v); break;
+        case 2: g->ratch = (uint8_t)(v < 1 ? 1 : v > 8 ? 8 : v); break;
+        case 3: g->func = (uint8_t)(v < 0 ? 0 : v >= FN_N ? FN_N - 1 : v); break;
+        case 5: g->flags = (uint8_t)(v ? g->flags | TF_SLIDE : g->flags & ~TF_SLIDE); break;
+        case 6: g->flags = (uint8_t)(v ? g->flags | TF_MUTE : g->flags & ~TF_MUTE); break;
+        default: g->amt = (int8_t)(v < -32 ? -32 : v > 32 ? 32 : v); break;
+        }
+        cl->used = 1;
+        break;
+    }
+    case FC_NOTE_PUT: {
+        fd_clip *cl = &P.t[t].clip[c];
+        const int len = (int)k->v, there = k->a >= 0 && k->a < FD_NS ? m_step_notes(cl, k->a, 0) : 0;
+        int has = 0;
+        if (k->a < 0 || k->a >= FD_NS || k->b < 0 || k->b > 127)
+            return refuse(r, "No such step or pitch");
+        for (i = 0; i < cl->nn; i++)
+            has |= cl->n[i].step == k->a && cl->n[i].pitch == k->b;
+        if (!has && (cl->nn >= FD_NN || there >= FD_CHORD))
+            return refuse(r, "That step holds all the notes it can");
+        edit(k, t, c);
+        if (!there && !m_step_locks(cl, k->a))
+            cl->t[k->a] = P.t[t].deftrig;
+        m_note_add(cl, k->a, k->b, k->d < 1 ? 1 : k->d > 127 ? 127 : k->d, len > 0 ? len : P.t[t].deflen, 0);
+        cl->used = 1;
+        break;
+    }
+    case FC_NOTE_DEL: {
+        fd_clip *cl = &P.t[t].clip[c];
+        if (k->a >= FD_NS)
+            return refuse(r, "No such step");
+        edit(k, t, c);
+        for (i = cl->nn - 1; i >= 0; i--)
+            if ((k->a < 0 || cl->n[i].step == k->a) && (k->b < 0 || cl->n[i].pitch == k->b))
+                m_note_del(cl, i);
+        break;
+    }
+    case FC_NOTE_EDIT: {
+        fd_clip *cl = &P.t[t].clip[c];
+        const int v = (int)(k->v < 0 ? k->v - 0.5f : k->v + 0.5f);
+        fd_note *n = 0;
+        if (!(k->v == k->v))
+            return refuse(r, "That is not a number");
+        for (i = 0; i < cl->nn && !n; i++)              /* the first of that pitch on that step: there is one, but for two notes moved onto each other */
+            if (cl->n[i].step == k->a && cl->n[i].pitch == k->b)
+                n = &cl->n[i];
+        if (!n || k->d < 0 || k->d > 4)
+            return refuse(r, "No such note, or no such value of a note");
+        if (k->d == 4) {                                /* where it starts, its end staying where it is (docs/M0-AUDIT.md 56) */
+            const int end = n->step * FD_SUB + n->micro + n->len, pos = v < 0 ? 0 : v, ns = (pos + 6) / FD_SUB;
+            if (pos >= end)
+                return refuse(r, "A note starts before it ends");
+            if (ns >= FD_NS)
+                return refuse(r, "No such step");
+            if (ns != n->step) {
+                for (i = 0; i < cl->nn; i++)
+                    if (&cl->n[i] != n && cl->n[i].step == ns && cl->n[i].pitch == n->pitch)
+                        return refuse(r, "A note of that pitch is on that step already");
+                if (m_step_notes(cl, ns, 0) >= FD_CHORD)
+                    return refuse(r, "That step holds all the notes it can");
+            }
+            edit(k, t, c);
+            if (ns != n->step && !m_step_notes(cl, ns, 0) && !m_step_locks(cl, ns))
+                cl->t[ns] = cl->t[n->step];
+            n->step = (uint8_t)ns, n->micro = (int8_t)(pos - ns * FD_SUB), n->len = (uint16_t)(end - pos);
+            break;
+        }
+        edit(k, t, c);
+        switch (k->d) {
+        case 0: n->vel = (uint8_t)(v < 1 ? 1 : v > 127 ? 127 : v); break;
+        case 1: n->len = (uint16_t)(v < 1 ? 1 : v > FD_NS * FD_SUB ? FD_NS * FD_SUB : v); break;
+        case 2: n->pitch = (uint8_t)(v < 0 ? 0 : v > 127 ? 127 : v); break;
+        default: n->micro = (int8_t)(v < -23 ? -23 : v > 23 ? 23 : v); break;
+        }
+        break;
+    }
+    case FC_NOTE_MOVE: {                                /* (docs/M0-AUDIT.md 56) */
+        fd_clip *cl = &P.t[t].clip[c];
+        const int pos = k->d < 0 ? 0 : k->d, ns = (pos + 6) / FD_SUB, np = (int)(k->v + 0.5f);
+        fd_note *n = 0;
+        if (!(k->v == k->v))
+            return refuse(r, "That is not a number");
+        for (i = 0; i < cl->nn && !n; i++)
+            if (cl->n[i].step == k->a && cl->n[i].pitch == k->b)
+                n = &cl->n[i];
+        if (!n)
+            return refuse(r, "No such note");
+        if (ns >= FD_NS || np < 0 || np > 127)
+            return refuse(r, "No such step or pitch");
+        if (ns != n->step || np != n->pitch) {
+            for (i = 0; i < cl->nn; i++)
+                if (&cl->n[i] != n && cl->n[i].step == ns && cl->n[i].pitch == np)
+                    return refuse(r, "A note of that pitch is on that step already");
+            if (ns != n->step && m_step_notes(cl, ns, 0) >= FD_CHORD)
+                return refuse(r, "That step holds all the notes it can");
+        }
+        edit(k, t, c);
+        if (ns != n->step && !m_step_notes(cl, ns, 0) && !m_step_locks(cl, ns))
+            cl->t[ns] = cl->t[n->step];                 /* the step's own values go with a note to a step that had nothing */
+        n->step = (uint8_t)ns, n->micro = (int8_t)(pos - ns * FD_SUB), n->pitch = (uint8_t)np;
+        break;
+    }
+    case FC_STEP_CLEAR:
+        if (k->a < 0 || k->a >= FD_NS)
+            return refuse(r, "No such step");
+        edit(k, t, c);
+        m_step_clear(&P.t[t].clip[c], k->a);
+        break;
+    case FC_CLIP_SPAN: {
+        fd_clip *cl = &P.t[t].clip[c];
+        int top;
+        edit(k, t, c);
+        if (k->a >= 0)
+            cl->la = (uint16_t)(k->a >= FD_NPAGE ? FD_NPAGE - 1 : k->a);
+        top = (FD_NPAGE - cl->la) * 16;
+        if (k->b >= 0)
+            cl->len = (uint16_t)(k->b < 1 ? 1 : k->b);
+        if (cl->len > top)
+            cl->len = (uint16_t)top;
+        if (k->d >= 0)
+            cl->pages = (uint16_t)(k->d < 1 ? 1 : k->d > FD_NPAGE ? FD_NPAGE : k->d);
+        cl->used = 1;
+        m_clip_fit(cl);
+        break;
+    }
+    case FC_BAKE: {                                     /* (docs/M0-AUDIT.md 52) */
+        static fd_bk ev[2048];
+        fd_clip *cl = &P.t[t].clip[c];
+        const int bars = k->a, steps = bars * 16, was = P.t[t].seq;
+        int n, wrote = 0;
+        if (P.t[t].type == TY_AUDIO)
+            return refuse(r, "An audio track's clips are sound: there are no notes to bake");
+        if (bars < 1 || steps > FD_NS)
+            return refuse(r, "A clip is baked to 1 to 16 bars");
+        n = q_bake(t, c, bars, ev, (int)(sizeof ev / sizeof ev[0]));
+        for (i = 0; i < n; i++)
+            wrote += ev[i].tick < (int64_t)bars * FD_BAR;
+        if (!wrote)
+            return refuse(r, "Its sequencer plays nothing of this clip: nothing to bake");
+        if (!g_name)
+            g_name = "BAKE";
+        if (was == SQ_TUMBLE) {                         /* the steps are what plays from now on (as FC_SEQ_TYPE) */
+            u_push_chain("BAKE", t);
+            q_hush(t);
+            P.t[t].seq = SQ_STEP, P.t[t].id_seq = 0;
+            touch_track(t);
+        }
+        edit(k, t, c);
+        cl->nn = 0, cl->nf = 0, cl->speed = 5, cl->feel = 0, cl->dir = DIR_FWD, cl->la = 0, cl->len = (uint16_t)steps, cl->used = 1;
+        for (i = 0; i < FD_NS; i++)
+            m_trig_default(&cl->t[i]);
+        memset(cl->lane, 0, sizeof cl->lane);
+        for (i = 0, wrote = 0; i < n; i++) {
+            const int64_t tk = ev[i].tick < 0 ? 0 : ev[i].tick;
+            int s = (int)((tk + FD_STEP / 2) / FD_STEP), micro, len = ev[i].len / (FD_STEP / FD_SUB);
+            if (tk >= (int64_t)bars * FD_BAR)
+                continue;
+            if (s >= steps)                             /* just before the end: the last step, late, not the first of a bar that is not there */
+                s = steps - 1;
+            micro = (int)((tk - (int64_t)s * FD_STEP) / FD_MICRO);
+            micro = micro < -23 ? -23 : micro > 23 ? 23 : micro;
+            wrote += m_note_add(cl, s, ev[i].pitch, ev[i].vel, len < 1 ? 1 : len > 65535 ? 65535 : len, micro) >= 0;
+        }
+        m_clip_fit(cl);
+        if (Q.tr[t].clip == c || was == SQ_TUMBLE)
+            q_restart(t);                               /* what plays it takes it up from its start */
+        r->result = cl->nn;                             /* (two that fell on one step at one pitch are one note) */
+        break;
+    }
+    case FC_CLIP_LEN: {
+        fd_clip *cl = &P.t[t].clip[c];
+        edit(k, t, c);
+        cl->len = (uint16_t)(k->a < 1 ? 1 : k->a > FD_NS ? FD_NS : k->a);
+        cl->used = 1;
+        m_clip_fit(cl);
+        break;
+    }
+    case FC_AUDIO_CLIP: {
+        fd_clip *cl = &P.t[t].clip[c];
+        if (P.t[t].type != TY_AUDIO)
+            return refuse(r, "Only an audio track's clips hold sound");
+        if (k->a < 0 || k->a > 2)
+            return refuse(r, "No such part of an audio clip");
+        if (k->a == 0 && k->b >= 16)
+            return refuse(r, "An audio track holds sixteen sounds");
+        edit(k, t, c);
+        if (k->a == 0)
+            cl->au = (uint8_t)(k->b < 0 ? 0 : k->b + 1), cl->as = 0, cl->ae = 1, cl->used = 1;
+        else if (k->a == 1)
+            cl->as = k->v < 0 ? 0 : k->v > cl->ae - 0.001f ? cl->ae - 0.001f : k->v;
+        else
+            cl->ae = k->v > 1 ? 1 : k->v < cl->as + 0.001f ? cl->as + 0.001f : k->v;
+        break;
+    }
+    case FC_AUDIO_REC: {
+        const fd_rec *q = rc_get();
+        if (k->a == 1) {                                /* begin */
+            int used = 0, slot = -1;
+            if (t < 0 || t >= FD_NT || c < 0 || c >= FD_NC)
+                return refuse(r, "No such clip");
+            if (P.t[t].type != TY_AUDIO && P.t[t].type != TY_KIT)
+                return refuse(r, "Sound is recorded into an audio track's clip or a kit's pad");
+            if (k->b < 0 || k->b >= RS_N)
+                return refuse(r, "No such thing to record from");
+            if (q->state != RC_IDLE)
+                return refuse(r, q->state == RC_TAIL || q->state == RC_DONE ? "The last recording is still being put away" : "A recording is under way already: end it first");
+            if (P.t[t].type == TY_KIT) {                /* a kit: into the pad said, which is its own place (docs/M0-AUDIT.md 98). It keeps no bars */
+                if (k->pad < 0 || k->pad >= FD_NPAD)
+                    return refuse(r, "No such pad");
+                if (!g_prep || !g_prep->pcm || !rc_start(t, c, k->pad, k->b, k->d, g_prep->pcm, g_prep->frames))
+                    return refuse(r, "There was no memory to record into");
+                rc_free();
+                g_prep->pcm = 0;
+                r->result = k->pad;
+                break;
+            }
+            for (i = 0; i < FD_NC; i++)                 /* a place no clip plays: what a clip plays is never recorded over, so undo has something to go back to */
+                if (P.t[t].clip[i].au)
+                    used |= 1 << (P.t[t].clip[i].au - 1);
+            for (i = 0; i < 16 && slot < 0; i++)
+                if (!(used >> i & 1))
+                    slot = i;
+            if (slot < 0)
+                return refuse(r, "Every sound of that track is played by a clip: empty one first");
+            if (!g_prep || !g_prep->pcm || !rc_start(t, c, slot, k->b, k->d, g_prep->pcm, g_prep->frames))
+                return refuse(r, "There was no memory to record into");
+            g_prep->pcm = 0;                            /* the recorder's now */
+            r->result = slot;
+        } else if (k->a == 0) {                         /* end */
+            const int how = rc_stop();
+            if (!how)
+                return refuse(r, "Nothing is being recorded");
+            r->result = how == 2 ? rec_land() : 0;
+        } else if (k->a == 2) {                         /* drop */
+            if (q->state != RC_WAIT && q->state != RC_ON && q->state != RC_END)
+                return refuse(r, q->state == RC_IDLE ? "Nothing is being recorded" : "It is recorded already: undo takes it out of its clip");
+            rc_drop();
+        } else if (k->a == 4) {                         /* the land */
+            if (!rc_internal())
+                return refuse(r, "Only the engine lands a recording");
+            r->result = rec_land();
+        } else if (k->a == 3) {                         /* the settle */
+            const int rt = q->t, slot = q->slot, dead = q->dead;
+            float *lent;
+            int how;
+            if (q->state != RC_DONE)
+                return refuse(r, "No recording waits to be put away");
+            lent = rc_take();
+            how = d_sample_settle(rt, slot, lent, !dead && g_prep ? g_prep->pcm : 0);     /* 2: the place still plays the long memory and there is no copy: the sampler keeps it */
+            if (how == 1) {
+                g_prep->pcm = 0;                        /* the sampler's now */
+                if (g_prep->ref[0])                     /* stored with the project: the project names that file */
+                    snprintf(P.t[rt].slot[slot].path, sizeof P.t[rt].slot[slot].path, "%s", g_prep->ref);
+                touch_track(rt);
+            }
+            if (how != 2)
+                d_trash(lent);                          /* nothing reads it any more */
+            r->result = how;
+        } else
+            return refuse(r, "No such thing to do with a recording");
+        break;
+    }
+    case FC_CLIP_OP:
+        mark(t, c);                                     /* always its own step for undo */
+        touch_clip(t, c);
+        if (k->a == 0)
+            m_clip_init(&P.t[t].clip[c]);
+        else if (k->a == 1)
+            m_clip_double(&P.t[t].clip[c]), P.t[t].clip[c].used = 1;    /* a changed clip is the project's: it is saved */
+        else if (k->a == 2)
+            for (i = 0; i < P.t[t].clip[c].nn; i++)
+                P.t[t].clip[c].n[i].micro = 0;
+        else if (k->a == 3) {
+            const uint8_t used = P.t[t].clip[c].used;
+            m_clip_init(&P.t[t].clip[c]);
+            P.t[t].clip[c].used = used;
+        }
+        break;
+    case FC_CLIP_NAME:
+        edit(k, t, c);
+        name_from(P.t[t].clip[c].name, sizeof P.t[t].clip[c].name, blob, nblob);
+        P.t[t].clip[c].used = 1;
+        break;
+    case FC_CLIP_COPY:
+        if (k->a < 0 || k->a >= FD_NT || k->b < 0 || k->b >= FD_NC)
+            return refuse(r, "No such place to copy to");
+        if (k->a == t && k->b == c)
+            break;
+        mark(k->a, k->b);
+        touch_clip(k->a, k->b);
+        P.t[k->a].clip[k->b] = P.t[t].clip[c];
+        P.t[k->a].clip[k->b].used = 1;
+        break;
+    case FC_LANE_SET: {
+        fd_track *tr = &P.t[t];
+        fd_clip *cl = &tr->clip[c];
+        fd_lane *q = &cl->lane[k->a & (FD_NLANE - 1)];
+        fd_slot *s = &tr->slot[k->a & (FD_NLANE - 1)];
+        const int v = k->d;
+        if (k->a < 0 || k->a >= FD_NLANE || k->b < 0 || k->b > 4)
+            return refuse(r, "No such lane or lane value");
+        if (k->b == 4) {                                /* its pad's pitch: the pad's, so the track's */
+            if (s->src == SRC_DRUM)
+                s->d[DR_PITCH] = (float)(v < 24 ? 24 : v > 108 ? 108 : v);
+            else
+                s->p[SM_TUNE] = 0.5f + (float)(v < -24 ? -24 : v > 24 ? 24 : v) / 48.0f;
+            touch_track(t);
+            break;
+        }
+        edit(k, t, c);
+        switch (k->b) {
+        case 0: q->len = (uint8_t)(v < 0 ? 0 : v > FD_LANE_MAX ? FD_LANE_MAX : v); break;
+        case 1: q->speed = (uint8_t)(v < 0 || v >= FD_NSPEED ? 0 : v + 1); break;
+        case 2: q->dir = (uint8_t)(v < 0 || v >= DIR_N ? 0 : v + 1); break;
+        default: m_lane_euclid(cl, k->a, v, 100, tr->deflen); break;
+        }
+        cl->used = 1;
+        break;
+    }
+    case FC_TUMBLE: {
+        fd_clip *cl = &P.t[t].clip[c];
+        if (k->a < 0 || k->a > 3)
+            return refuse(r, "No such thing to do to the polygon");
+        if (k->a == 0 && cl->tn >= FD_NBALL)
+            return refuse(r, "The polygon holds twelve notes, which is all it holds");
+        edit(k, t, c);
+        cl->used = 1;
+        if (k->a == 0)
+            cl->tp[cl->tn++] = (uint8_t)(k->b < 0 ? 0 : k->b > 127 ? 127 : k->b);
+        else if (k->a == 1) {
+            const int at = k->b < 0 ? cl->tn - 1 : k->b;
+            if (at >= 0 && at < cl->tn) {
+                memmove(&cl->tp[at], &cl->tp[at + 1], (size_t)(cl->tn - at - 1));
+                cl->tp[--cl->tn] = 0;
+            }
+        } else if (k->a == 2)
+            cl->tn = 0, memset(cl->tp, 0, sizeof cl->tp);
+        else
+            cl->tseed = (uint16_t)(k->d < 0 ? 0 : k->d > 65535 ? 65535 : k->d);
+        r->result = cl->tn;
+        break;
+    }
+    case FC_STEP_TOOL: {
+        fd_clip *cl = &P.t[t].clip[c];
+        if (k->a < 0 || k->a >= TL_N)
+            return refuse(r, "No such tool");
+        if (k->b > 127)
+            return refuse(r, "No such pitch");
+        if ((k->a == TL_EUCLID || k->a == TL_INVERT || (k->a == TL_DENSITY && k->d > 100)) && k->b < 0)
+            return refuse(r, "That tool works on one row of notes: say which pitch");
+        edit(k, t, c);
+        r->result = m_tool(&P.t[t], cl, k->a, k->b, k->d, 100, P.t[t].deflen);
+        break;
+    }
+    case FC_FN: {
+        fd_clip *cl = &P.t[t].clip[c];
+        const int at = k->b, v = k->d;
+        edit(k, t, c);
+        cl->used = 1;
+        switch (k->a) {
+        case 0: r->result = m_fn_add(cl, v); break;
+        case 1: m_fn_del(cl, at); break;
+        case 2: m_fn_move(cl, at, v); break;
+        case 3: m_fn_set(cl, at, v); break;
+        case 4: if (at >= 0 && at < cl->nf) cl->fn[at].off = (uint8_t)(v == 0); break;
+        case 5: if (at >= 0 && at < cl->nf && v > LF_NONE && v < LF_N) cl->fn[at].kind = (uint8_t)v, cl->fn[at].amt = FD_LF[v].def; break;
+        default: break;
+        }
+        break;
+    }
+
+    /* ---------------------------------------------------------------- routes between tracks */
+    case FC_ROUTE: {
+        const char *why = m_route_why(&P, k->a, k->b);
+        const int src = k->a / 4, notes = k->a % 4 == PT_EV_OUT, dst = k->b == PT_MASTER ? 0 : k->b / 4 + 1;
+        const int n = (int)(k->v + 0.5f);               /* which channel, or which side */
+        if (why)
+            return refuse(r, why);
+        if (k->a == PT_MIDI_IN) {                       /* which notes from outside a track plays: a channel's, every channel's, or (off) the chosen track's while it is chosen */
+            P.t[k->b / 4].mi = (uint8_t)(!k->d ? 0 : n >= 1 && n <= 16 ? n : 17);
+            touch_track(k->b / 4);
+            break;
+        }
+        if (k->a == PT_AUDIO_IN) {                      /* the sound from outside into a track: both sides, the left, the right */
+            P.t[k->b / 4].ain = (uint8_t)(!k->d ? 0 : n >= 1 && n <= 2 ? n + 1 : 1);
+            touch_track(k->b / 4);
+            break;
+        }
+        if (k->b == PT_MIDI_OUT) {                      /* a track's notes out as MIDI, on a channel */
+            q_hush(src);                                /* what sounds out there ends on the channel it began on */
+            P.t[src].mo = (uint8_t)(!k->d ? 0 : n >= 1 && n <= 16 ? n : 1);
+            touch_track(src);
+            break;
+        }
+        if (notes) {
+            if (k->d && k->b == PT_MASTER)
+                return refuse(r, "Notes cannot go to the master: it takes sound");
+            q_hush(src);                                /* its sounding notes end where they are before they are sent somewhere else */
+            P.t[src].ev_to = (uint8_t)(k->d ? dst : P.t[src].ev_to == dst ? 0 : P.t[src].ev_to);
+        } else
+            P.t[src].out_to = (uint8_t)(k->d ? dst : P.t[src].out_to == dst ? 0 : P.t[src].out_to);
+        touch_track(src);
+        break;
+    }
+
+    /* ---------------------------------------------------------------- the arrangement */
+    case FC_ARR_PUT:
+        r->result = m_arr_put(&P.t[t], k->a, k->b, k->d);
+        touch_arr(t);
+        break;
+    case FC_ARR_DEL:
+        m_arr_del(&P.t[t], m_arr_at(&P.t[t], k->a));
+        touch_arr(t);
+        break;
+    case FC_ARR_MOVE: {
+        const int at = m_arr_at(&P.t[t], k->a);
+        int clip;
+        if (at < 0)
+            break;
+        clip = P.t[t].arr[at].clip;
+        m_arr_del(&P.t[t], at);
+        m_arr_put(&P.t[t], k->b < 0 ? 0 : k->b, k->d < 1 ? 1 : k->d, clip);
+        touch_arr(t);
+        break;
+    }
+    default:
+        return refuse(r, "No such command");
+    }
+    return 1;
+}

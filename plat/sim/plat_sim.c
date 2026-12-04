@@ -1,0 +1,217 @@
+/* The desk's platform: the app run headless on a simulated clock from a script of surface gestures, the screen
+ * written as PGM pictures (4x), the sound as a WAV, the words as lines. No hardware, no threads: the audio and the
+ * control take turns. After EvilGenius for Move's simulator, the same author's.
+ *
+ *     fd-sim SCRIPT OUT_DIR
+ *
+ * The script, a command a line ('#' a comment):
+ *     wait MS                run MS milliseconds
+ *     note N VEL             a surface note (pads 68..99, steps 16..31, touches 0..9); VEL 0: released
+ *     cc N V                 a surface CC (buttons: 127 down, 0 up; encoders: 1..63 clockwise, 127..65 back)
+ *     tap N                  a button: cc N 127, 30 ms, cc N 0, 30 ms
+ *     step N                 a quick click on step N (1..16); hold N MS: step N held MS milliseconds, still down
+ *     pad N VEL              pad N (1..32, 1 the bottom left)
+ *     speech N               the Speech setting: 0 off, 1 on, 2 jog
+ *     shot NAME              OUT_DIR/NAME.pgm, the screen now
+ *     state NAME             the state line, printed
+ *     expect WORD            the state line must contain WORD (name=value), or the run fails
+ *     said TEXT              something said since the last 'said' must contain TEXT, or the run fails
+ *     led note|cc N V        that control's light must be V, or the run fails
+ *     peak MIN               the loudest sample since the last 'peak' must be at least MIN (0: must be silent)
+ *     wav PATH               the sound from here on into PATH */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "cmd.h"
+#include "fd.h"
+
+static uint32_t now;
+static uint64_t frames_done;
+static uint8_t screen[1024];
+static FILE *wavf;
+static uint32_t wavn;
+static long peak;
+static char said[8192];
+static int fails;
+
+static void run(uint32_t n)
+{
+    while (n--) {
+        uint8_t leds[20][4];
+        char w[160];
+        now++;
+        fd_ui_step(now);
+        while (fd_say_take(w, sizeof w)) {
+            printf("  say: %s\n", w);
+            if (strlen(said) + strlen(w) + 2 < sizeof said)
+                strcat(said, w), strcat(said, "\n");
+        }
+        if (now % 33u == 0u)
+            fd_frame(screen, now);
+        while (frames_done + 128u <= (uint64_t)now * 44100u / 1000u) {
+            int16_t blk[256];
+            int i;
+            fd_audio(blk, 128);
+            for (i = 0; i < 256; i++)
+                if (labs((long)blk[i]) > peak)
+                    peak = labs((long)blk[i]);
+            if (wavf)
+                wavn += (uint32_t)fwrite(blk, 2, 256, wavf) * 2u;
+            frames_done += 128u;
+            while (fd_leds_take(leds, 20) == 20)
+                ;
+        }
+    }
+}
+
+static void midi(int status, int d1, int d2)
+{
+    const uint8_t p[4] = { (uint8_t)(status >> 4), (uint8_t)status, (uint8_t)d1, (uint8_t)d2 };
+    fd_midi_in(p);
+}
+
+static int shot(const char *dir, const char *name)
+{
+    char path[1024];
+    FILE *f;
+    int x, y, lit = 0;
+    fd_frame(screen, now);
+    snprintf(path, sizeof path, "%s/%s.pgm", dir, name);
+    if (!(f = fopen(path, "wb")))
+        return -1;
+    fprintf(f, "P5\n%d %d\n255\n", 128 * 4, 64 * 4);
+    for (y = 0; y < 64 * 4; y++)
+        for (x = 0; x < 128 * 4; x++) {
+            const int on = (screen[(y / 4 / 8) * 128 + x / 4] >> ((y / 4) & 7)) & 1;
+            lit += on;
+            fputc(on ? 255 : 0, f);
+        }
+    fclose(f);
+    return lit / 16;
+}
+
+int main(int argc, char **argv)
+{
+    char line[256], d[1400];
+    FILE *f;
+    int ln = 0;
+    if (argc < 3 || !(f = fopen(argv[1], "r"))) {
+        fprintf(stderr, "usage: fd-sim SCRIPT OUT_DIR\n");
+        return 2;
+    }
+    fd_init(getenv("FD_DATA"));                         /* (a data folder, to check what is kept between runs) */
+    run(100);
+    while (fgets(line, sizeof line, f)) {
+        char cmd[32] = "", a[128] = "", b[32] = "", c[32] = "";
+        char *hash = strchr(line, '#');
+        ln++;
+        if (hash)
+            *hash = 0;
+        if (sscanf(line, "%31s %127s %31s %31s", cmd, a, b, c) < 1)
+            continue;
+        if (!strcmp(cmd, "wait")) run((uint32_t)atoi(a));
+        else if (!strcmp(cmd, "note")) { midi(atoi(b) ? 0x90 : 0x80, atoi(a), atoi(b)); run(2); }
+        else if (!strcmp(cmd, "cc")) { midi(0xB0, atoi(a), atoi(b)); run(2); }
+        else if (!strcmp(cmd, "tap")) { midi(0xB0, atoi(a), 127); run(30); midi(0xB0, atoi(a), 0); run(30); }
+        else if (!strcmp(cmd, "step")) { midi(0x90, 15 + atoi(a), 100); run(40); midi(0x80, 15 + atoi(a), 0); run(40); }
+        else if (!strcmp(cmd, "hold")) { midi(0x90, 15 + atoi(a), 100); run((uint32_t)atoi(b)); }
+        else if (!strcmp(cmd, "pad")) { midi(atoi(b) ? 0x90 : 0x80, 67 + atoi(a), atoi(b)); run(2); }
+        else if (!strcmp(cmd, "speech")) fd_test_speech(atoi(a));
+        else if (!strcmp(cmd, "intro")) {               /* the picture at launch, from its file, starting now; "intro on|off": is it showing? */
+            if (!strcmp(a, "on") || !strcmp(a, "off")) { if ((fd_intro_showing() != 0) != !strcmp(a, "on")) { printf("FAIL line %d: the picture at launch is %sshowing\n", ln, fd_intro_showing() ? "" : "not "); fails++; } }
+            else if (!fd_intro_file(a)) { printf("FAIL line %d: no picture in %s\n", ln, a); fails++; }
+        }
+        else if (!strcmp(cmd, "shot")) printf("shot %-18s %5d dots lit, %u ms\n", a, shot(argv[2], a), (unsigned)now);
+        else if (!strcmp(cmd, "state")) {
+            fd_describe(d, sizeof d);
+            printf("state %-12s %s\n", a, d);
+        } else if (!strcmp(cmd, "expect")) {
+            char want[140];
+            fd_describe(d, sizeof d);
+            strcat(d, " ");
+            snprintf(want, sizeof want, "%s ", a);
+            if (!strstr(d, want)) {
+                printf("FAIL line %d: expected %s in: %s\n", ln, a, d);
+                fails++;
+            }
+        } else if (!strcmp(cmd, "said")) {
+            const char *want = strstr(line, "said") + 5;
+            char w[200];
+            snprintf(w, sizeof w, "%s", want);
+            while (strlen(w) && (w[strlen(w) - 1] == '\n' || w[strlen(w) - 1] == ' '))
+                w[strlen(w) - 1] = 0;
+            if (!strstr(said, w)) {
+                printf("FAIL line %d: nothing said contains \"%s\"\n", ln, w);
+                fails++;
+            }
+            said[0] = 0;
+        } else if (!strcmp(cmd, "changed")) {           /* what a page would be sent again since this was last asked: - (nothing), all, project, track:N, arr:N, clip:N.M, with commas between */
+            fd_dirty q;
+            char got[400] = "";
+            int t, k, n = 0;
+            fd_dirty_take(&q);
+            if (q.all) n += snprintf(got + n, sizeof got - (size_t)n, "all,");
+            if (q.project) n += snprintf(got + n, sizeof got - (size_t)n, "project,");
+            for (t = 0; t < 8; t++)
+                if (q.track >> t & 1) n += snprintf(got + n, sizeof got - (size_t)n, "track:%d,", t + 1);
+            for (t = 0; t < 8; t++)
+                if (q.arr >> t & 1) n += snprintf(got + n, sizeof got - (size_t)n, "arr:%d,", t + 1);
+            for (t = 0; t < 8; t++)
+                for (k = 0; k < 16 && n < 380; k++)
+                    if (q.clip[t] >> k & 1) n += snprintf(got + n, sizeof got - (size_t)n, "clip:%d.%d,", t + 1, k + 1);
+            if (n) got[n - 1] = 0;
+            else strcpy(got, "-");
+            if (strcmp(a, "?") && strcmp(a, got)) {
+                printf("FAIL line %d: changed %s, expected %s\n", ln, got, a);
+                fails++;
+            } else if (!strcmp(a, "?"))
+                printf("changed %s\n", got);
+        } else if (!strcmp(cmd, "budget")) {            /* what this machine can play, as the Move sets it: tenths of a percent of a block; 0 none */
+            fd_budget(atoi(a));
+        } else if (!strcmp(cmd, "led")) {
+            fd_frame(screen, now);
+            if (fd_led(!strcmp(a, "cc"), atoi(b)) != atoi(c)) {
+                printf("FAIL line %d: led %s %s is %d, expected %s\n", ln, a, b, fd_led(!strcmp(a, "cc"), atoi(b)), c);
+                fails++;
+            }
+        } else if (!strcmp(cmd, "page")) {              /* what a page beside the unit would do: page track N | page device T CODE | page pad T N (all from 1, CODE from 0) */
+            if (!strcmp(a, "track")) fd_test_cmd(73, -1, -1, atoi(b) - 1, 0);
+            else if (!strcmp(a, "device")) fd_test_cmd(74, atoi(b) - 1, -1, atoi(c), 0);
+            else if (!strcmp(a, "pad")) fd_test_cmd(35, atoi(b) - 1, -1, atoi(c) - 1, 0);
+            run(40);
+        } else if (!strcmp(cmd, "rgb")) {               /* a light given an exact colour: rgb note 68 RRGGBB (in sixteens) */
+            const int want = 0x1000000 | (int)strtol(c, 0, 16);
+            fd_frame(screen, now);
+            if (fd_led(!strcmp(a, "cc"), atoi(b)) != want) {
+                const int got = fd_led(!strcmp(a, "cc"), atoi(b));
+                if (got & 0x1000000) printf("FAIL line %d: rgb %s %s is %06X, expected %s\n", ln, a, b, got & 0xFFFFFF, c);
+                else printf("FAIL line %d: rgb %s %s is the palette's %d, expected the exact colour %s\n", ln, a, b, got, c);
+                fails++;
+            }
+        } else if (!strcmp(cmd, "peak")) {
+            if ((atoi(a) == 0 && peak > 0) || peak < atoi(a)) {
+                printf("FAIL line %d: peak %ld, expected %s\n", ln, peak, atoi(a) ? "at least that" : "silence");
+                fails++;
+            }
+            printf("peak %ld\n", peak);
+            peak = 0;
+        } else if (!strcmp(cmd, "wav")) {
+            static const unsigned char H[44] = {'R', 'I', 'F', 'F', 0, 0, 0, 0, 'W', 'A', 'V', 'E', 'f', 'm', 't', ' ',
+                                                16, 0, 0, 0, 1, 0, 2, 0, 0x44, 0xAC, 0, 0, 0x10, 0xB1, 2, 0, 4, 0, 16, 0,
+                                                'd', 'a', 't', 'a', 0, 0, 0, 0};
+            if ((wavf = fopen(a, "wb")))
+                fwrite(H, 1, 44, wavf);
+        } else
+            fprintf(stderr, "line %d: unknown command: %s\n", ln, cmd);
+    }
+    if (wavf) {
+        const uint32_t riff = wavn + 36u;
+        fseek(wavf, 4, SEEK_SET); fwrite(&riff, 4, 1, wavf);
+        fseek(wavf, 40, SEEK_SET); fwrite(&wavn, 4, 1, wavf);
+        fclose(wavf);
+    }
+    fd_shutdown();
+    printf(fails ? "%d FAILED\n" : "ok\n", fails);
+    return fails ? 1 : 0;
+}

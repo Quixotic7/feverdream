@@ -1,0 +1,24 @@
+# FM TONE's RATIO B on the Move (docs/M0-AUDIT.md 105): one knob for B1 and B2 together, as FIZZ has it. B2 steps, and
+# B1 one step each time B2 comes round.
+speech 1
+tap 42                  # track 2, a synth
+cc 49 127               # Shift + Step 7 on its sound: the instruments it could be
+step 7
+cc 49 0
+cc 14 4
+tap 3
+expect eng=4
+wait 1300
+tap 3                   # into it: its first page, the ratios
+said F M Tone, RATIO, page 1 of 17
+note 3 127              # its fourth knob touched
+said Ratio B, B 2 1.00, B 1 1.00
+wait 700
+shot rb-1-touch
+cc 74 4                 # a step: B2 goes up one
+said Ratio B, B 2 2.00, B 1 1.00
+cc 74 60                # fifteen more: B2 comes round, and B1 goes up one
+said Ratio B, B 2 0.25, B 1 2.00
+wait 300
+shot rb-2-round
+note 3 0

@@ -1,0 +1,64 @@
+# FM TONE, FIZZ's FM voice, on the Move (docs/M0-AUDIT.md 102): put on a synth track from the list of instruments; its
+# front item, the algorithm; its sounds, FIZZ's own sound file first and then the factory sounds; its seventeen pages.
+speech 1
+tap 42                  # track 2, a synth
+cc 49 127               # Shift + Step 7 on its sound: the instruments it could be
+step 7
+cc 49 0
+expect ov=15
+cc 14 4                 # past SUB, FM, PLUCK and MULTI
+said FM TONE
+tap 3
+expect eng=4
+said FM TONE IN ITS PLACE
+wait 1300
+tap 3                   # into it: its first page
+said F M Tone, RATIO, page 1 of 17
+wait 300
+shot t0-ratio
+cc 14 127               # the wheel back: its front item, the algorithm and the sound's name
+said F M Tone, sound, INIT, algorithm 1. Press to choose a sound
+wait 300
+shot t1-front
+pad 5 100               # it plays
+wait 80
+expect voices=1
+pad 5 0
+wait 500
+tap 3                   # a press: its sounds
+expect ov=12
+expect ovn=111          # the file, FIZZ's seventeen and the library's ninety-three (audit 107)
+said 050 SUNFADE
+wait 300
+shot t2-sounds
+cc 14 3                 # past the file: FIZZ's factory sounds
+said BELL, a factory sound
+tap 3
+expect ov=0
+said Loaded BELL on track 2
+wait 1300
+note 9 127
+said F M Tone, sound, BELL, algorithm 2. Press to choose a sound
+note 9 0
+wait 300
+shot t3-bell
+tap 3                   # and the sound file, as FIZZ's own pages wrote it: under the name it has inside
+tap 3
+expect ov=0
+said LOADED 050 SUNFADE
+wait 400
+cc 14 127               # (a preset loaded leaves its device at its first page: back to the front)
+said F M Tone, sound, SUNFADE, algorithm 2. Press to choose a sound
+wait 300
+shot t4-file
+cc 14 1                 # its pages
+cc 14 1
+said F M Tone, TONE, page 2 of 17
+cc 14 15
+said F M Tone, MOD 7-8, page 17 of 17
+wait 300
+shot t5-last
+cc 14 122
+said F M Tone, LFO 1, page 11 of 17
+wait 300
+shot t6-lfo

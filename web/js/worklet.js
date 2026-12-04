@@ -1,0 +1,139 @@
+// SPDX-License-Identifier: MPL-2.0
+// The audio thread: Feverdream's core (fd.wasm, plat/web/web.c) rendering blocks of 128. The page sends commands as
+// { name, k, blob, flags } (js/cmds.js, core/cmd.def) and its selection as { sel: { t, c } }.
+// The project goes back to the page as { snapshot } (its file's text, whole) and then as { delta } (the pieces that
+// changed); about thirty times a second this also posts what moves: the clock, playheads, meters, scopes. Nothing
+// of the project is in that: the page words its devices' values itself, from its copy and the catalog it is sent
+// once. A command the engine refuses is posted back as { refused: its reason }.
+import { startEngine } from "./extdev.js";
+
+const DT = 128 / 44100;                 // a block in seconds
+
+const K = (t = -1, c = -1, a = 0, b = 0, d = 0, v = 0) => ({ t, c, dv: -1, pad: -1, a, b, d, v });
+
+class Feverdream extends AudioWorkletProcessor {
+  constructor(o) {
+    super();
+    // the engine, the four calls it takes for devices from outside, and each device module the page found (js/extdev.js)
+    this.ext = startEngine(new WebAssembly.Module(o.processorOptions.wasm), o.processorOptions.devices || []);
+    this.x = this.ext.x;
+    this.sel = { t: 0, c: 0 };
+    this.n = 0;
+    this.state = new Float32Array(176);
+    this.busy = 0; this.blocks = 0; this.cpu = 0;
+    this.ops = {};                                      // the engine's own list of commands: name to number
+    for (const line of this.str(this.x.w_cmds()).split("\n")) { const [n, name] = line.split("|"); if (name) this.ops[name] = +n; }
+    this.cseq = 0;
+    this.port.onmessage = (e) => {
+      const d = e.data, x = this.x;
+      if (d.sel) this.sel = d.sel;
+      else if (d.k) this.cmd(d.name, d.k, d.blob, d.flags);
+      else if (d.want === "snapshot") this.tell(true);
+      else if (d.save) {                           // the project as its file's text, back to the page
+        const ptr = x.w_save(), n = x.w_savelen();
+        if (ptr && n) this.port.postMessage({ project: new Uint8Array(x.memory.buffer, ptr, n).slice(), why: d.save });
+      } else if (d.load) {                           // a project file from the page
+        const res = this.cmd("PROJECT_LOAD", K(), d.load, 1, true), ok = res >= 1;
+        if (ok) this.fresh();
+        this.port.postMessage({ loaded: ok, notes: ok ? res : 0, name: d.name, why: d.why });     // notes: what could not be brought across as it was (core/cmd.def, PROJECT_LOAD)
+      } else if (d.fresh) this.fresh();
+      else if (d.sound) {                            // a place's sound, for the page to keep its own copy of: what was just recorded
+        const p = x.w_sound(d.sound.t, d.sound.slot), n = p ? x.w_soundlen(d.sound.t, d.sound.slot) : 0;
+        const pr = n ? x.w_soundr(d.sound.t, d.sound.slot) : 0, data = new Float32Array(n * (pr ? 2 : 1));       // two channels: the right's frames after the left's
+        if (n) data.set(new Float32Array(x.memory.buffer, p, n));
+        if (pr) data.set(new Float32Array(x.memory.buffer, pr, n), n);
+        this.port.postMessage({ sound: { ...d.sound, data, ch: pr ? 2 : 1 } }, [data.buffer]);
+      } else if (d.multi) this.multi(d.multi);
+      else if (d.device) {                           // another device from outside, while it runs: registered, and the catalog sent again
+        const n0 = this.ext.refused.length, made = this.ext.add(d.device, d.name || "the device");
+        this.port.postMessage({ catalog: this.str(x.w_catalog()), devices: { loaded: this.ext.loaded.slice(-made || this.ext.loaded.length), refused: this.ext.refused.slice(n0), added: made } });
+      }
+    };
+    this.port.postMessage({ trignames: this.str(this.x.w_trignames()), fninfo: this.str(this.x.w_fninfo()), keynames: this.str(this.x.w_keynames()), catalog: this.str(this.x.w_catalog()),
+      devices: { loaded: this.ext.loaded, refused: this.ext.refused, added: 0 } });
+    this.tell(true);
+  }
+
+  // A command into the engine: the 32 bytes of core/cmd.h's record (the layout js/cmds.js packs; an audio thread
+  // cannot be relied on to import it), its blob if it has one, then w_cmd. Returns what the command gave back, or
+  // -1 when it was refused, which the page is told unless quiet.
+  cmd(name, k, blob, flags = 1, quiet = false) {
+    const x = this.x, n = blob ? blob.byteLength : 0, bp = n ? x.w_blob(n) : 0;       // may grow the memory: views are made after it
+    if (n && !bp) return -1;
+    if (n) new Uint8Array(x.memory.buffer, bp, n).set(blob);
+    const at = x.w_cmdbuf(), v = new DataView(x.memory.buffer);
+    v.setUint16(at, this.ops[name], true); v.setUint16(at + 2, flags, true); v.setUint32(at + 4, ++this.cseq >>> 0, true);
+    v.setInt16(at + 8, k.t, true); v.setInt16(at + 10, k.c, true); v.setInt16(at + 12, k.dv, true); v.setInt16(at + 14, k.pad, true);
+    v.setInt32(at + 16, k.a | 0, true); v.setInt32(at + 20, k.b | 0, true); v.setInt32(at + 24, k.d | 0, true); v.setFloat32(at + 28, k.v, true);
+    if (x.w_cmd(at, bp, n) === 1) return new DataView(x.memory.buffer).getInt32(x.w_reply() + 8, true);
+    if (!quiet) this.port.postMessage({ refused: this.str(x.w_reply() + 12), cmd: name });
+    return -1;
+  }
+  // MULTI's instrument, handed over by the page a piece at a time (core/multi.h): its text, which says what recordings
+  // it names; each of those as frames; then it is made the track's. drop: the track holds none.
+  multi(m) {
+    const x = this.x, blob = (b) => { const p = x.w_blob(b.byteLength); if (p) new Uint8Array(x.memory.buffer, p, b.byteLength).set(new Uint8Array(b.buffer, b.byteOffset, b.byteLength)); return p; };
+    if (m.text) {
+      const n = blob(m.text) ? x.w_multi_begin(m.t, m.kind, m.text.byteLength) : -1, want = [];
+      for (let i = 0; i < n; i++) want.push(this.str(x.w_multi_want(m.t, i)));
+      this.port.postMessage({ multi: { ask: m.ask, n, want, why: n < 0 ? this.str(x.w_multi_why()) : "" } });
+    } else if (m.put) this.port.postMessage({ multi: { ask: m.ask, ok: blob(m.put) ? x.w_multi_put(m.t, m.i, m.frames, m.ch, m.rate) : 0 } });
+    else if (m.commit) this.port.postMessage({ multi: { ask: m.ask, ok: x.w_multi_commit(m.t) } });
+    else if (m.drop) x.w_multi_drop(m.t);
+  }
+  pad(t, pitch, vel) { this.cmd("PAD", K(t, -1, pitch, vel)); }
+
+  // The project to the page. The page holds its own copy (js/model.js): it is sent the whole project once, as its
+  // file's text, and after that only the pieces that changed (core/store.c's delta). When the engine says everything
+  // changed (a new, opened or undone project) the whole is sent again.
+  tell(whole) {
+    const x = this.x, dp = x.w_delta(), n = dp ? x.w_deltalen() : 0;
+    if (n && !whole) {
+      const d = new Uint8Array(x.memory.buffer, dp, n).slice();
+      if (n < 64 && String.fromCharCode(...d).includes('"all":1')) whole = true;
+      else this.port.postMessage({ delta: d }, [d.buffer]);
+    }
+    if (whole) {
+      const p = x.w_save(), s = new Uint8Array(x.memory.buffer, p, x.w_savelen()).slice();
+      this.port.postMessage({ snapshot: s }, [s.buffer]);
+    }
+  }
+
+  fresh() { this.sel = { t: 0, c: 0 }; }      // a new or opened project: the page looks at its first clip again
+
+  str(p) {                                // no TextDecoder on this thread
+    const u = new Uint8Array(this.x.memory.buffer);
+    let s = "";
+    for (let i = p; u[i]; i++) s += String.fromCharCode(u[i]);
+    return s;
+  }
+
+  process(inputs, outputs) {
+    const o = outputs[0], x = this.x, began = Date.now(), inp = inputs[0];
+    if (inp && inp[0] && inp[0].length >= 128) {      // the input, when the page has connected one: for the recorder. One side alone is both sides
+      const g = new Float32Array(x.memory.buffer, x.w_in(), 256);
+      g.set(inp[0].subarray(0, 128)); g.set((inp[1] || inp[0]).subarray(0, 128), 128);
+    }
+    const f = new Float32Array(x.memory.buffer, x.w_render(128), 256);
+    o[0].set(f.subarray(0, 128));
+    if (o[1]) o[1].set(f.subarray(128, 256));
+    const nm = x.w_midioutn();              // notes on their way out as MIDI: to the page, which has the ports, with the time this block begins
+    if (nm) { const q = new Uint16Array(x.memory.buffer, x.w_midiout(), nm * 4).slice(); this.port.postMessage({ midi: q, at: currentTime }, [q.buffer]); }
+    // how busy this thread is: the clock here is coarse (a millisecond), so it is summed over about a second of blocks
+    this.busy += Date.now() - began;
+    if (++this.blocks >= 344) { this.cpu = this.busy / (344 * DT * 1000); this.busy = 0; this.blocks = 0; }
+    if (++this.n >= 11) {                 // 11 blocks of 128 at 44.1 kHz: 32 ms
+      this.n = 0;
+      const { t, c } = this.sel;
+      x.w_rec_settle();                   // a recording that has ended is put away here: there is no other thread in a page's engine
+      this.tell(false);                   // what changed in the project since the last look (this may grow the memory: views are made after it)
+      const mem = x.memory.buffer;
+      const state = this.state = new Float32Array(mem, x.w_state(), 176).slice();
+      this.port.postMessage({ state, insgr: new Float32Array(mem, x.w_insgr(t), 4).slice(), cpu: this.cpu, lanes: new Uint8Array(mem, x.w_lanes(t, c), 256).slice(),
+        tum: new Float32Array(mem, x.w_tumble(t), 50).slice(), mview: new Float32Array(mem, x.w_multi(t), 24).slice(), eview: x.w_elasti ? new Float32Array(mem, x.w_elasti(t), 62).slice() : new Float32Array(62), scope: new Float32Array(mem, x.w_scope(t), 512).slice(), mscope: new Float32Array(mem, x.w_scope(8), 512).slice(),
+        live: new Float32Array(mem, x.w_live(t, c), 32).slice(), res: new Float32Array(mem, x.w_res(), 12).slice(), wave: new Uint8Array(mem, (x.w_wave_place && x.w_wave_place((this.sel.wp | 0) - 1), x.w_wave_in)(t, c, this.sel.wb > this.sel.wa ? Math.round(this.sel.wa * 32767) : 0, this.sel.wb > this.sel.wa ? Math.round(this.sel.wb * 32767) : -1), 132).slice() });
+    }
+    return true;
+  }
+}
+registerProcessor("feverdream", Feverdream);

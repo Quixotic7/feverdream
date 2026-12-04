@@ -1,0 +1,565 @@
+/* SPDX-License-Identifier: MPL-2.0 */
+/* The engine behind a socket: see serve.h. Every message is binary and begins with a byte saying what it is.
+ *
+ *   from a client
+ *     1  a command: the 32-byte record of core/cmd.h, then its blob if it has one
+ *     2  what it is looking at: track and clip (two 16-bit numbers; two more are read past: an earlier protocol's)
+ *     3  send me the whole project again
+ *     4  the project as a file, please: the rest is a word saying why, given back with it
+ *     5  open this project: a length byte and a word saying why, a length byte and the file's name, then its text
+ *     6  let me hear what the host plays: a byte, 1 yes or 0 no; a byte, 1 the host plays on too. Said again every second
+ *        while it listens: a listener not heard from for three seconds is let go (docs/M0-AUDIT.md 59)
+ *
+ *   to a client
+ *     129  hello: a line of JSON (the host's name, the protocol's number, the lists of names the page needs)
+ *     130  the whole project: its revision (four bytes), then its file's text
+ *     131  what changed: a delta's text (core/store.c)
+ *     132  what moves, about thirty times a second: see w_tele in core/view.c
+ *     133  a command was refused: why, in words
+ *     134  the project as a file: a length byte and the word that asked for it, then the text
+ *     135  a project was opened or not: 0, or 1 and the bits PROJECT_LOAD gives (core/cmd.def); then the word and the name as they came
+ *     136  the catalog: every kind of device there is, as JSON (core/registry.c). Sent once, after hello
+ *     137  sound: the number of this piece (four bytes), its frames (two), 44100 (four), then that many frames of two
+ *          16-bit channels, least significant byte first. Twenty milliseconds a piece, to those that asked (6)
+ *
+ * This thread never touches the engine and takes no lock the audio thread takes (core/cross.h). It keeps a copy of
+ * the project of its own. A command goes across to the audio thread as a job; thirty times a second another job
+ * brings what changed into the copy, and the text clients are sent is written from the copy, here. What moves is
+ * filled in by the audio thread, a block of numbers a client. If the audio thread stops coming round, this thread
+ * says so to its clients and goes on serving: it cannot be made to wait for ever. */
+#define _GNU_SOURCE
+#include <ctype.h>
+#include <pthread.h>
+#include <sched.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <strings.h>
+#include <sys/stat.h>
+#include <time.h>
+
+#include "cmd.h"
+#include "core.h"
+#include "cross.h"
+#include "multi.h"
+#include "net.h"
+#include "serve.h"
+#include "view.h"
+
+#define PROTO 3
+#define MAXC 12
+#define TICK_MS 33
+#define SLOW (512 * 1024)       /* a client this far behind is sent no telemetry until it catches up */
+
+typedef struct { int on, fresh; int16_t t, c, wa, wb; int listen, spk; long heard; uint32_t lseq; } client;     /* listen: it hears the host's output; spk: and wants the host to go on playing; heard: when it last said so */
+static client K[MAXC];
+static serve_host H;
+static pthread_t g_thread;
+static volatile int g_run, g_nclients;
+static fd_project g_copy;       /* this thread's own copy of the project: what clients are sent is written from it */
+static uint32_t g_copyrev;      /* the revision it stands at */
+static int g_have;              /* it has been filled once */
+static fd_job g_sync;           /* the job that brings what changed into it; one at a time */
+static int g_syncing;
+
+/* commands on their way across: each with the client that sent it, to be told if it was refused */
+#define NCJ 64
+typedef struct { fd_job j; int used, cl; uint8_t small[200]; } cjob;     /* (a name, or a file's path: a pad keeps 159 letters of one) */
+static cjob CJ[NCJ];
+static int g_cjn;               /* how many are out */
+
+static void put(int cl, int type, const void *data, int n)
+{
+    const uint8_t h = (uint8_t)type;
+    net_send(cl, &h, 1, data, n);
+}
+
+/* the whole project to one client, as text, from this thread's copy */
+static void whole(int cl)
+{
+    char *text;
+    size_t n = 0;
+    uint8_t head[5] = { 130 };
+    const uint32_t rev = g_copyrev;
+    if (!g_have)
+        return;                                         /* the copy is still on its way: the client is sent it when it is here */
+    memcpy(head + 1, &rev, 4);
+    if ((text = st_to_text(&g_copy, &n)))
+        net_send(cl, head, 5, (const uint8_t *)text, (int)n);
+    free(text);
+}
+
+static int addstr(char *out, int at, int cap, const char *s)
+{
+    for (; *s && at < cap - 8; s++) {                   /* as a JSON string's inside: these are plain names */
+        if (*s == '\n')
+            out[at++] = '\\', out[at++] = 'n';
+        else if (*s == '"' || *s == '\\')
+            out[at++] = '\\', out[at++] = *s;
+        else if ((unsigned char)*s >= 32)
+            out[at++] = *s;
+    }
+    return at;
+}
+static void hello(int cl)
+{
+    static char j[8192];
+    int at;
+    at = snprintf(j, sizeof j, "{\"feverdream\":1,\"proto\":%d,\"host\":\"%s\",\"rev\":%u,\"trignames\":\"", PROTO, H.name, (unsigned)g_copyrev);      /* the lists below are fixed tables: nothing of the engine's is read */
+    at = addstr(j, at, sizeof j, w_trignames());
+    at += snprintf(j + at, sizeof j - (size_t)at, "\",\"fninfo\":\"");
+    at = addstr(j, at, sizeof j, w_fninfo());
+    at += snprintf(j + at, sizeof j - (size_t)at, "\",\"keynames\":\"");
+    at = addstr(j, at, sizeof j, w_keynames());
+    at += snprintf(j + at, sizeof j - (size_t)at, "\",\"cmds\":\"");
+    at = addstr(j, at, sizeof j, w_cmds());
+    at += snprintf(j + at, sizeof j - (size_t)at, "\"}");
+    put(cl, 129, j, at);
+    {                                                   /* the catalog is the same for the life of the engine: made once */
+        static char *cat;
+        static size_t ncat;
+        if (!cat)
+            cat = r_catalog(&ncat);
+        if (cat)
+            put(cl, 136, cat, (int)ncat);
+    }
+}
+
+/* ------------------------------------------------------------------ across to the audio thread
+ * Commands go across without waiting for each one: a gesture sends many, and a block comes round only every 2.9 ms.
+ * reap() collects the ones that are done and tells a client whose command was refused. */
+static void reap(int wait_ms)
+{
+    int i;
+    for (i = 0; i < NCJ && g_cjn; i++) {
+        cjob *q = &CJ[i];
+        if (!q->used || (!q->j.done && !(wait_ms && fd_wait(&q->j, wait_ms))))
+            continue;
+        if (!q->j.ok && q->cl >= 0 && q->cl < MAXC && K[q->cl].on)
+            put(q->cl, 133, q->j.reply.err, (int)strlen(q->j.reply.err));
+        fd_cmd_finish(&q->j.prep);
+        q->used = 0, g_cjn--;
+    }
+}
+static void refuse_cl(int cl, const char *why) { put(cl, 133, why, (int)strlen(why)); }
+/* a command from a client, on its way. What of it takes time or memory is done here first */
+static void send_cmd(int cl, const fd_cmd *k, const uint8_t *blob, int nblob)
+{
+    cjob *q = 0;
+    int i;
+    if (g_cjn >= NCJ)
+        reap(60);                                       /* all out: wait for the oldest to come back */
+    for (i = 0; i < NCJ && !q; i++)
+        if (!CJ[i].used)
+            q = &CJ[i];
+    if (!q) {
+        refuse_cl(cl, "The engine is not answering. Nothing was changed");
+        return;
+    }
+    memset(&q->j, 0, sizeof q->j);
+    q->j.kind = XJ_CMD, q->j.cmd = *k, q->cl = cl;
+    fd_cmd_prepare(k, blob, nblob, &q->j.prep);         /* a sound or a project is taken out of the message now: the message does not last */
+    if (nblob > 0 && nblob <= (int)sizeof q->small) {   /* a name: kept beside the job until the job is done */
+        memcpy(q->small, blob, (size_t)nblob);
+        q->j.blob = q->small, q->j.nblob = nblob;
+    }
+    if (!fd_post(&q->j)) {
+        fd_cmd_finish(&q->j.prep);
+        refuse_cl(cl, "The engine is not answering. Nothing was changed");
+        return;
+    }
+    q->used = 1, g_cjn++;
+}
+/* A recording that has ended waits to be put away (core/rec.c): its copy is made and stored here, on this thread,
+ * and the command that hands it over crosses like any other. One at a time */
+static void rec_settle(void)
+{
+    static fd_job j;
+    static int out;
+    if (out) {
+        if (!j.done)
+            return;
+        fd_cmd_finish(&j.prep);
+        out = 0;
+    }
+    if (!fd_rec_waiting() && !fd_bake_waiting())
+        return;
+    memset(&j, 0, sizeof j);
+    j.kind = XJ_CMD;
+    j.cmd.op = FC_AUDIO_REC, j.cmd.flags = FD_CF_CONT, j.cmd.t = j.cmd.c = 0, j.cmd.dv = j.cmd.pad = -1, j.cmd.a = 3;
+    if (fd_bake_waiting())                              /* a pad baked is put away the same way (docs/M0-AUDIT.md 84) */
+        j.cmd.op = FC_PAD_BAKE, j.cmd.c = -1, j.cmd.a = 0, j.cmd.b = 2;
+    fd_cmd_prepare(&j.cmd, 0, 0, &j.prep);
+    if (!fd_post(&j)) {
+        fd_cmd_finish(&j.prep);
+        return;
+    }
+    out = 1;
+}
+/* brings what changed into this thread's copy. Returns 1 when a copy has just come across (its job is in g_sync) */
+static int sync_copy(int wait_ms)
+{
+    if (!g_syncing) {
+        memset(&g_sync, 0, sizeof g_sync);
+        g_sync.kind = XJ_SYNC, g_sync.into = &g_copy, g_sync.full = !g_have;
+        if (!fd_post(&g_sync))
+            return 0;
+        g_syncing = 1;
+    }
+    if (!fd_wait(&g_sync, wait_ms))
+        return 0;                                       /* still going over, or the audio thread is not coming round: try again next time */
+    g_syncing = 0;
+    g_copyrev = g_sync.rev;
+    if (g_sync.full)
+        g_have = 1;
+    return 1;
+}
+
+/* ------------------------------------------------------------------ what the server calls */
+static void on_open(int cl)
+{
+    if (cl < 0 || cl >= MAXC)
+        return;
+    memset(&K[cl], 0, sizeof K[cl]);
+    K[cl].on = 1, K[cl].fresh = 1;
+    g_nclients++;
+}
+static long now_ms(void);
+/* who listens, told to the tap: any listener, and whether any of them wants the host itself quiet */
+static void listen_count(void)
+{
+    int i, n = 0, quiet = 0;
+    for (i = 0; i < MAXC; i++)
+        if (K[i].on && K[i].listen)
+            n++, quiet |= !K[i].spk;
+    fd_listen_set(n, quiet);
+}
+/* the sound that has gathered, a piece of twenty milliseconds at a time, to each listener that is keeping up. A
+ * listener far behind is sent nothing until it has caught up; one not heard from for three seconds is let go, so a
+ * page frozen in the background cannot leave the host silent. */
+#define LISTEN_FRAMES 882
+static void listen_pump(void)
+{
+    static uint8_t msg[10 + LISTEN_FRAMES * 4];
+    const long now = now_ms();
+    int i, any = 0, gone = 0;
+    for (i = 0; i < MAXC; i++)
+        if (K[i].on && K[i].listen) {
+            if (now - K[i].heard > 3000)
+                K[i].listen = 0, gone = 1;
+            else
+                any = 1;
+        }
+    if (gone)
+        listen_count();
+    while (any && fd_listen_read((int16_t *)(void *)(msg + 10), LISTEN_FRAMES)) {
+        const uint16_t fr = LISTEN_FRAMES;
+        const uint32_t rate = 44100;
+        memcpy(msg + 4, &fr, 2), memcpy(msg + 6, &rate, 4);
+        for (i = 0; i < MAXC; i++)
+            if (K[i].on && K[i].listen && net_backlog(i) < 48 * 1024) {
+                const uint32_t seq = K[i].lseq++;
+                memcpy(msg, &seq, 4);
+                put(i, 137, msg, (int)sizeof msg);
+            }
+    }
+}
+static void on_close(int cl)
+{
+    if (cl >= 0 && cl < MAXC && K[cl].on) {
+        const int was = K[cl].listen;
+        K[cl].on = 0, K[cl].listen = 0, g_nclients--;
+        if (was)
+            listen_count();
+    }
+}
+static void on_message(int cl, const uint8_t *d, int n)
+{
+    if (cl < 0 || cl >= MAXC || !K[cl].on || n < 1)
+        return;
+    switch (d[0]) {
+    case 1:
+        if (n >= 1 + (int)sizeof(fd_cmd)) {
+            fd_cmd k;
+            memcpy(&k, d + 1, sizeof k);
+            send_cmd(cl, &k, n > 1 + (int)sizeof k ? d + 1 + sizeof k : 0, n - 1 - (int)sizeof k);
+        }
+        break;
+    case 2:
+        if (n >= 9) {
+            int16_t v[4];
+            memcpy(v, d + 1, 8);
+            K[cl].t = (int16_t)(v[0] < 0 ? 0 : v[0] >= FD_NT ? FD_NT - 1 : v[0]);
+            K[cl].c = (int16_t)(v[1] < 0 ? 0 : ((v[1] & 0xff) >= FD_NC ? FD_NC - 1 : v[1] & 0xff) | (v[1] & 0x1f00));     /* (above the clip: which of an ELASTICAT's sounds the outline is of, w_tele) */
+            K[cl].wa = v[2], K[cl].wb = v[3];           /* the stretch of the sample's outline it is looking at (a page that sends none: the whole) */
+        }
+        break;
+    case 3:
+        whole(cl);
+        break;
+    case 6:
+        if (n >= 3) {
+            const int on = d[1] != 0, spk = d[2] != 0, changed = on != K[cl].listen || spk != K[cl].spk;
+            if (on && !K[cl].listen)
+                K[cl].lseq = 0;
+            K[cl].listen = on, K[cl].spk = spk, K[cl].heard = now_ms();
+            if (changed)
+                listen_count();
+        }
+        break;
+    case 4: {
+        uint8_t head[66] = { 134 };
+        const int wn = n - 1 > 63 ? 63 : n - 1;
+        char *text = 0;
+        size_t tn = 0;
+        head[1] = (uint8_t)wn;
+        memcpy(head + 2, d + 1, (size_t)wn);
+        reap(100);                                      /* what this client has just sent is in the file it asks for */
+        sync_copy(300);
+        if (g_have && (text = st_to_text(&g_copy, &tn)))
+            net_send(cl, head, 2 + wn, (const uint8_t *)text, (int)tn);
+        else
+            refuse_cl(cl, "The engine is not answering. The project could not be read");
+        free(text);
+        break;
+    }
+    case 5: {
+        const int wn = n > 1 ? d[1] : 0, nn = n > 2 + wn ? d[2 + wn] : 0, at = 3 + wn + nn;
+        const fd_cmd k = { FC_PROJECT_LOAD, FD_CF_CONT, 0, -1, -1, -1, -1, 0, 0, 0, 0 };
+        uint8_t head[1 + 1 + 1 + 255 + 1 + 255];
+        static fd_job lj;                               /* one project opened at a time: this thread waits for it */
+        int ok = 0, hn = 0;
+        if (at > n)
+            break;
+        reap(100);
+        memset(&lj, 0, sizeof lj);
+        lj.kind = XJ_CMD, lj.cmd = k;
+        fd_cmd_prepare(&k, d + at, n - at, &lj.prep);   /* the text is parsed here, into a project of its own */
+        ok = fd_post(&lj) && fd_wait(&lj, 3000) && lj.ok;
+        if (lj.done || !ok)
+            fd_cmd_finish(&lj.prep);                    /* (a job still out there keeps what it was given: better a megabyte lost than freed under it) */
+        head[hn++] = 135, head[hn++] = (uint8_t)(ok ? lj.reply.result & 255 : 0);      /* 1 opened, and the bits of core/cmd.def's PROJECT_LOAD */
+        memcpy(head + hn, d + 1, (size_t)(1 + wn)), hn += 1 + wn;
+        memcpy(head + hn, d + 2 + wn, (size_t)(1 + nn)), hn += 1 + nn;
+        net_send(cl, head, hn, 0, 0);
+        break;
+    }
+    default:
+        break;
+    }
+}
+__attribute__((weak)) int fd_host_faults(void) { return 0; }     /* a host that counts them supplies its own (tools/host.c) */
+__attribute__((weak)) unsigned fd_host_worst(void) { return 0; }
+static int on_about(char *out, int cap)
+{
+    uint32_t tapped, lost;
+    int on, quiet, i, n = 0;
+    fd_listen_stats(&tapped, &lost, &on, &quiet);
+    for (i = 0; i < MAXC; i++)
+        n += K[i].on && K[i].listen;
+    /* waiting: a device's memory has not reached the audio thread yet. listen: pages hearing the host; quiet: the host silent for them;
+     * heard and unheard: blocks of sound handed to them, and blocks they were too far behind to be handed */
+    return snprintf(out, (size_t)cap, "{\"feverdream\":1,\"proto\":%d,\"host\":\"%s\",\"faults\":%d,\"worst_us\":%u,\"waiting\":%d,\"states\":%d,\"listen\":%d,\"quiet\":%d,\"heard\":%u,\"unheard\":%u}\n",
+                    PROTO, H.name, fd_host_faults(), fd_host_worst(), x_waiting() | d_waiting(), x_states() + d_states(), n, on && quiet, tapped, lost);
+}
+
+/* thirty times a second: what changed to everyone, then what moves to each */
+static void tick(void)
+{
+    static uint8_t buf[MAXC][8192];                     /* a client's telemetry: about 5 KB each */
+    static fd_job tj[MAXC];
+    char *delta = 0;
+    size_t dn = 0;
+    int i, all = 0, last = -1;
+    reap(0);
+    if (sync_copy(g_have ? 20 : 250) && g_sync.any) {   /* what changed is in the copy now: its text is written here, from the copy */
+        all = g_sync.dirty.all;
+        if (!all)
+            delta = st_delta_text(&g_copy, &g_sync.dirty, g_sync.rev, &dn);
+    }
+    for (i = 0; i < MAXC; i++)
+        if (K[i].on && K[i].fresh && g_have) {
+            K[i].fresh = 0;
+            hello(i);
+            whole(i);
+        } else if (K[i].on && !K[i].fresh) {
+            if (all)
+                whole(i);
+            else if (delta)
+                put(i, 131, delta, (int)dn);
+        }
+    free(delta);
+    for (i = 0; i < MAXC; i++)                          /* what moves: a job a client, all handed over, then waited for together */
+        if (K[i].on && !K[i].fresh && net_backlog(i) < SLOW && (tj[i].done || !tj[i].out)) {
+            memset(&tj[i], 0, sizeof tj[i]);
+            tj[i].kind = XJ_TELE, tj[i].t = K[i].t, tj[i].c = K[i].c, tj[i].wa = K[i].wa, tj[i].wb = K[i].wb, tj[i].load = H.load ? H.load() : -1, tj[i].out = buf[i], tj[i].cap = (int)sizeof buf[i];
+            if (fd_post(&tj[i]))
+                last = i;
+            else
+                tj[i].out = 0;
+        }
+    if (last >= 0 && fd_wait(&tj[last], 20))
+        for (i = 0; i < MAXC; i++)
+            if (K[i].on && tj[i].out && tj[i].done && tj[i].n) {
+                net_send(i, buf[i], tj[i].n, 0, 0);
+                tj[i].n = 0;
+            }
+}
+
+static long now_ms(void)
+{
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return (long)t.tv_sec * 1000 + t.tv_nsec / 1000000;
+}
+static void *run(void *arg)
+{
+    long next = now_ms();
+    (void)arg;
+#ifdef __linux__
+    {   /* on the Move the sound has core 3 to itself: this thread stays on the other three */
+        cpu_set_t set;
+        CPU_ZERO(&set);
+        CPU_SET(0, &set), CPU_SET(1, &set), CPU_SET(2, &set);
+        sched_setaffinity(0, sizeof set, &set);
+        pthread_setname_np(pthread_self(), "fd-serve");
+    }
+#endif
+    while (g_run) {
+        const long now = now_ms();
+        if (now >= next) {
+            tick();
+            next = now + TICK_MS;
+        }
+        net_poll((int)(next - now_ms() > 0 ? (next - now_ms() > 5 ? 5 : next - now_ms()) : 0));       /* never long asleep: refusals go back promptly */
+        reap(0);
+        listen_pump();
+        x_provide();                                    /* a large effect's memory, made ready here for the audio thread to take: never made there */
+        rec_settle();
+        if (H.idle)
+            H.idle(g_have ? &g_copy : 0, g_copyrev);
+    }
+    net_stop();
+    return 0;
+}
+
+/* GET /sound/T/S: the file behind the sound in place S of track T, for a client that is bundling the project. Only a
+ * sound the project names, only a file that this host can find for it, and only if it is a WAV file by its name and
+ * by its first bytes: a project cannot be made to hand out any other file. */
+/* GET /lib/P/folders and GET /libfile/P/folders/name (docs/M0-AUDIT.md 58): place P of the host's two sample
+ * libraries (0, 1) or of the Move's own kits (2: listed, and one read as a kit by GET /lib/kit/2/folder/name; its
+ * file is never handed out as it is), the rest of the path with its %XX undone. The listing of a folder; and a sound file itself, for a page to
+ * play before it is loaded. so_lib_path keeps both inside the place. */
+static int lib_ask(const char *path, const char *lead, int *place, char *rel, int cap)
+{
+    const size_t ln = strlen(lead);
+    const char *p = path + ln;
+    int n = 0;
+    if (strncmp(path, lead, ln) || p[0] < '0' || p[0] > '3' || (p[1] != '/' && p[1] != 0))
+        return 0;
+    *place = p[0] - '0';
+    for (p += p[1] ? 2 : 1; *p && n < cap - 1; p++) {
+        if (*p == '%') {
+            unsigned v;
+            if (!isxdigit((unsigned char)p[1]) || !isxdigit((unsigned char)p[2]) || sscanf(p + 1, "%2x", &v) != 1 || v < 32)
+                return 0;
+            rel[n++] = (char)v, p += 2;
+        } else
+            rel[n++] = *p;
+    }
+    while (n > 0 && rel[n - 1] == '/')
+        n--;
+    rel[n] = 0;
+    return *p == 0;
+}
+/* an instrument's own file, or a recording of the kind only an instrument names: handed out so that a page whose engine
+ * is in the browser can put the instrument together there */
+static int lib_inst_part(const char *rel)
+{
+    const char *dot = strrchr(rel, '.');
+    return mu_is_file(rel) || (dot && (!strcasecmp(dot, ".flac") || !strcasecmp(dot, ".ogg")));
+}
+static char *on_made(const char *path)
+{
+    char rel[900];
+    int place;
+    if (!strncmp(path, "/lib/kit/", 9)) {               /* one of the Move's own kits, as a kit of this engine's (docs/M0-AUDIT.md 64) */
+        char name[40];
+        return lib_ask(path, "/lib/kit/", &place, rel, (int)sizeof rel) && place == 2 ? so_movekit_read(rel, name, (int)sizeof name, 0, 0) : 0;
+    }
+    if (!strncmp(path, "/lib/inst/", 10))               /* MULTI's instruments (docs/M0-AUDIT.md 101): your own library (0) and the Multisampler module's (3) */
+        return lib_ask(path, "/lib/inst/", &place, rel, (int)sizeof rel) && (place == 0 || place == 3) ? so_lib_list2(place, rel, 1) : 0;
+    return lib_ask(path, "/lib/", &place, rel, (int)sizeof rel) && place < 3 ? so_lib_list(place, rel) : 0;
+}
+/* POST /libmk/0/folders/name: a folder made. POST /libmv/0/folders/name with the new name as the body: that folder or
+ * sound renamed where it lies. POST /libput/0/folders/name.wav with a WAV file as the body: put there. Only place 0,
+ * the person's own samples (docs/M0-AUDIT.md 88); nothing is written over, and nothing is taken away. */
+static int on_post(const char *path, const uint8_t *body, size_t n, char *out, int cap)
+{
+    char rel[900], nm[128];
+    int place = -1, did = 0;
+    const char *lead = !strncmp(path, "/libmk/", 7) ? "/libmk/" : !strncmp(path, "/libmv/", 7) ? "/libmv/" : !strncmp(path, "/libput/", 8) ? "/libput/" : 0;
+    if (!lead)
+        return 0;
+    if (!lib_ask(path, lead, &place, rel, (int)sizeof rel) || place != 0 || !rel[0]) {
+        snprintf(out, (size_t)cap, "Only your own samples can be written to\n");
+        return 400;
+    }
+    if (lead[4] == 'm' && lead[5] == 'k')
+        did = so_lib_mkdir(rel);
+    else if (lead[4] == 'm') {
+        if (n < 1 || n >= sizeof nm || memchr(body, 0, n)) {
+            snprintf(out, (size_t)cap, "That is not a name\n");
+            return 400;
+        }
+        memcpy(nm, body, n), nm[n] = 0;
+        did = so_lib_rename(rel, nm);
+    } else
+        did = so_lib_put(rel, body, n);
+    snprintf(out, (size_t)cap, "%s\n", did > 0 ? "done" : did < 0 ? "There is one of that name already" : "That could not be done: the name, or the place, is not one that can be written");
+    return did > 0 ? 200 : did < 0 ? 409 : 400;
+}
+static int on_file(const char *path, char *out, int cap)
+{
+    int t = -1, s = -1;
+    uint8_t h[12];
+    const char *dot;
+    FILE *f;
+    if (!strncmp(path, "/libfile/", 9)) {
+        char rel[900];
+        struct stat st;
+        return lib_ask(path, "/libfile/", &t, rel, (int)sizeof rel) && (so_lib_sound(rel) || lib_inst_part(rel)) && so_lib_path(t, rel, out, cap) && stat(out, &st) == 0 && S_ISREG(st.st_mode);
+    }
+    if (!g_have || sscanf(path, "/sound/%d/%d", &t, &s) != 2 || t < 0 || t >= FD_NT || s < 0 || s >= FD_NSLOT)
+        return 0;
+    if (!fd_host_file(g_copy.t[t].slot[s].path, out, cap) || !(dot = strrchr(out, '.')) || strcasecmp(dot, ".wav"))
+        return 0;
+    if (!(f = fopen(out, "rb")))
+        return 0;
+    t = fread(h, 1, 12, f) == 12 && !memcmp(h, "RIFF", 4) && !memcmp(h + 8, "WAVE", 4);
+    fclose(f);
+    return t;
+}
+
+int serve_start(const serve_host *h, const char *addr, int port, const char *www)
+{
+    static const net_cb cb = { on_open, on_message, on_close, on_about, on_file, on_made, on_post };
+    H = *h;
+    if (!net_start(addr, port, www, &cb))
+        return 0;
+    g_run = 1;
+    if (pthread_create(&g_thread, 0, run, 0) != 0) {
+        g_run = 0;
+        net_stop();
+        return 0;
+    }
+    return 1;
+}
+void serve_stop(void)
+{
+    if (!g_run)
+        return;
+    g_run = 0;
+    pthread_join(g_thread, 0);
+}
+int serve_clients(void) { return g_nclients; }

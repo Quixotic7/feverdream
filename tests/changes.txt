@@ -1,0 +1,49 @@
+# What a page beside the Move is sent when a control changes the project: the piece that changed and no more
+# (docs/M0-AUDIT.md 33). "changed" names the pieces marked since it was last asked: a clip is track.clip.
+changed -
+step 1                  # a step into track 1's first clip
+changed clip:1.1
+hold 1 350
+cc 79 5                 # its velocity
+changed clip:1.1
+tap 3
+cc 73 100               # its chance, on the TRIG page
+note 16 0
+tap 51
+changed clip:1.1
+cc 71 9                 # a knob at the chain: the sound's own value
+changed track:1
+tap 42                  # another track chosen: the chosen track is the project's, so that a page follows (docs/M0-AUDIT.md 49)
+wait 350
+changed project
+step 2
+hold 2 350
+cc 72 10                # a lock on a step of track 2
+note 17 0
+changed clip:2.1
+cc 79 3                 # the master volume
+changed project
+cc 49 127
+step 6                  # the metronome
+cc 49 0
+changed project
+cc 88 127
+tap 42                  # track 2 muted
+cc 88 0
+changed track:2
+pad 1 100               # a note played, nothing recording
+pad 1 0
+changed -
+tap 50
+pad 18 100              # Session Mode: an empty slot of track 2 chosen
+pad 18 0
+changed track:2
+pad 26 100              # its clip launched
+pad 26 0
+changed track:2
+tap 85
+wait 300
+tap 85
+changed -
+tap 56                  # Undo
+changed all

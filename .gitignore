@@ -2,3 +2,8 @@ __pycache__/
 *.pyc
 .DS_Store
 _site/
+build/
+dist/
+web/.cert/
+web/fd.wasm
+web/devices/

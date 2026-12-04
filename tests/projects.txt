@@ -1,0 +1,154 @@
+# Projects, on the Move (docs/DESIGN.md 5.1, docs/M0-AUDIT.md 45 and 92): the open one's name over what can be done with
+# it: saved, saved as the next of its name, saved under a name written with the wheel, renamed, a new one, another
+# loaded; and one forgotten, and the open one that cannot be. tests/projects2.txt carries on from here.
+speech 1
+step 1                  # a step in the project there is, which is "default"
+expect nn=1
+expect proj=default
+cc 49 127               # Shift + Step 1: the project. Its name first, then SAVE, SAVE NEXT, SAVE AS, RENAME, NEW, LOAD
+step 1
+cc 49 0
+expect ov=18
+expect ovn=9
+expect cur=3
+said Project DEFAULT
+wait 300
+shot b0-projects
+cc 14 5                 # NEW
+said NEW
+tap 3
+wait 200
+said NEW PROJECT 1
+expect proj=PROJECT_1
+expect nn=0             # an empty project
+expect ov=0
+wait 1300
+step 3
+step 5
+expect nn=2
+cc 49 127
+step 1
+cc 49 0
+said Project PROJECT 1
+cc 14 6                 # LOAD: the projects there are. The list opens on the open one, and says so
+said LOAD
+tap 3
+expect ov=13
+expect ovn=2
+said PROJECT 1, open
+tap 3                   # a press on the open one: it is open already
+said ALREADY OPEN
+expect proj=PROJECT_1
+wait 1300
+cc 49 127
+step 1
+cc 49 0
+cc 14 6
+tap 3
+cc 14 127               # up to the first one
+said DEFAULT
+tap 3                   # opened: the one being left is saved first, and this one is as it was left
+wait 200
+said OPENED DEFAULT
+expect proj=default
+expect nn=1
+wait 1300
+cc 49 127
+step 1
+cc 49 0
+cc 14 2                 # SAVE NEXT: kept as the next of its name, which is then the open one
+said SAVE NEXT
+tap 3
+wait 200
+said SAVED AS DEFAULT 1
+expect proj=default_1
+expect nn=1
+wait 1300
+cc 49 127
+step 1
+cc 49 0
+cc 14 1                 # SAVE: now, under its own name
+tap 3
+wait 200
+said SAVED DEFAULT 1
+wait 1300
+cc 49 127
+step 1
+cc 49 0
+cc 14 3                 # SAVE AS: a name, written with the wheel. It begins as the project's own
+tap 3
+expect ov=19
+said Save as. Name: DEFAULT 1
+tap 119                 # Delete takes away the letter before the mark
+tap 119
+said DEFAULT
+pad 26 100              # a pad types its letter: the top row is A to H
+pad 26 0
+said DEFAULTB
+wait 300
+shot b2-name
+tap 52                  # and Capture keeps the name
+wait 200
+said SAVED AS DEFAULTB
+expect proj=DEFAULTB
+expect nn=1
+wait 1300
+cc 49 127
+step 1
+cc 49 0
+cc 14 4                 # RENAME
+tap 3
+said Rename. Name: DEFAULTB
+tap 3                   # a press opens the mark's place for the wheel: at the end, one more letter
+cc 14 1
+said A
+wait 300
+shot b3-name-letter
+tap 3
+tap 63                  # Right: the tick, and a press on it keeps the name
+said Confirm: DEFAULTBA
+wait 300
+shot b4-name-tick
+tap 3
+wait 200
+said RENAMED DEFAULTBA
+expect proj=DEFAULTBA
+wait 1300
+cc 49 127
+step 1
+cc 49 0
+cc 14 6
+tap 3
+expect ovn=4            # default, default 1, DEFAULTBA, PROJECT 1
+cc 119 127              # Delete + a press on the open one: it cannot be forgotten
+tap 3
+said DEFAULTBA is the open project and cannot be forgotten
+expect ov=13
+wait 1300
+cc 14 1                 # the next: PROJECT 1
+tap 3                   # forget it? asked
+said Forget the project PROJECT 1 for good
+expect ov=13
+shot b1-forget
+tap 3                   # again: gone
+cc 119 0
+wait 200
+said FORGOTTEN PROJECT 1
+expect proj=DEFAULTBA
+wait 1300
+cc 49 127
+step 1
+cc 49 0
+cc 14 6
+tap 3
+expect ovn=3
+cc 14 127               # DEFAULT 1, the incremental copy
+said DEFAULT 1
+tap 3
+wait 200
+said OPENED DEFAULT 1
+expect proj=default_1
+expect nn=1             # it holds what default held
+step 9                  # a step more, in the copy only
+expect nn=2
+wait 3500               # (long enough for it to be saved by itself)
