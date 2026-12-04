@@ -1,0 +1,48 @@
+# ELASTICAT, Elasticat's engine, on the Move (docs/M0-AUDIT.md 103): put on a synth track from the list of instruments;
+# its front item, the sound it reads; a sound chosen for it as a sampler's is; its seventeen pages.
+speech 1
+tap 42                  # track 2, a synth
+cc 49 127               # Shift + Step 7 on its sound: the instruments it could be
+step 7
+cc 49 0
+expect ov=15
+cc 14 5                 # past SUB, FM, PLUCK, MULTI and FM TONE
+said ELASTICAT
+tap 3
+expect eng=5
+wait 1300
+tap 3                   # into it: its first page
+said Elasticat, SOURCE, page 1 of 17
+wait 300
+shot e0-source
+cc 14 127               # the wheel back: its front item, the sound it reads (a new one reads the starter KEYS)
+said Elasticat, sound, KEYS, machine LOOP, warp TAPE. Press to choose a sound
+wait 300
+shot e1-front
+pad 5 100               # stopped, a key plays the loop for as long as it is held
+wait 150
+expect voices=1
+shot e2-playing
+pad 5 0
+wait 500
+tap 3                   # a press: the sounds, on its own among the starter sounds
+expect ov=3
+said Sounds
+wait 500
+shot e3-browser
+tap 3                   # a press keeps it
+expect ov=0
+said LOADED KEYS
+wait 300
+shot e4-chosen
+cc 14 1                 # its pages
+cc 14 1
+said Elasticat, WARP, page 2 of 17
+wait 300
+shot e5-warp
+cc 14 15
+said Elasticat, MOD 7-8, page 17 of 17
+cc 14 119
+said Elasticat, FILTER, page 8 of 17
+wait 300
+shot e6-filter

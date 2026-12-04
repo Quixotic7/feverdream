@@ -5,6 +5,9 @@
 #include <string.h>
 
 #include "core.h"
+#include "tone.h"
+#include "elasti.h"
+#include "elasti_fx.h"
 #include "device.h"
 
 static const char *const WAVES[] = { "SAW", "SQUARE", "TRI", "SINE" };
@@ -24,8 +27,9 @@ static const char *const RATIOS[] = { "0.5", "1", "2", "3", "4", "5", "6", "7", 
 static const char *const DWAVES[] = { "SINE", "TRI", "SQUARE", "METAL" };
 static const char *const FTYPES[] = { "LOW", "BAND", "HIGH" };
 static const char *const DTIMES[] = { "1/32", "1/16T", "1/16", "1/8T", "1/8", "1/8D", "1/4", "1/4D", "1/2" };
-const char *const FD_ENGINE_NAME[EN_N] = { "SUB", "FM", "PLUCK", "MULTI" };
-const char *const FD_INSERT_NAME[IN_N] = { "NONE", "DRIVE", "CRUSH", "FILTER", "COMP", "EQ", "TREMOLO", "CHORUS", "GATE", "DELAY", "REVERB", "LOFI" };
+const char *const FD_ENGINE_NAME[EN_N] = { "SUB", "FM", "PLUCK", "MULTI", "FM TONE", "ELASTICAT" };
+const char *const FD_INSERT_NAME[IN_N] = { "NONE", "DRIVE", "CRUSH", "FILTER", "COMP", "EQ", "TREMOLO", "CHORUS", "GATE", "DELAY", "REVERB", "LOFI",
+    "CAT DELAY", "CAT VERB", "CAT LOFI", "CAT COMP", "DESTROY", "ECHO", "BLACKHOLE", "CAT CHOR", "FLANGER", "PHASER", "DJ EQ", "DUCK", "TAPE ECHO", "CASSETTE", "MOTION", "RINGS", "LIMIT" };
 static const char *const LMODES[] = { "REPITCH", "SLICE", "FREE" };
 static const char *const LGRIDS[] = { "1/4", "1/8", "1/16", "1/32" };
 static const char *const GRATES[] = { "1/4", "1/8", "1/8T", "1/16", "1/16T", "1/32" };
@@ -127,6 +131,64 @@ static const fd_param MULTI_PAR[MU_NP] = {
     { MU_VOICES, "Voices", "VOICES", K_INT, 4, 24, 16, 0, 0, PIC_BAR, 0, 0 },
 };
 static const fd_page MULTI_PAGE[] = { { "MAIN", 8, { MU_LEVEL, MU_TUNE, MU_ATT, MU_REL, MU_CUT, MU_RES, MU_VEL, MU_VOICES } } };
+/* FM TONE (docs/M0-AUDIT.md 102): FIZZ's voice. Its 115 values are described from the engine's own tables (tone.c,
+ * tn_setup); its pages are FIZZ's sound pages, two of FIZZ's four-knob pages to one of eight knobs here */
+extern fd_param TN_PAR[TN_NP];
+#define TL(k, f) (QP_LFO0 + (k) * 8 + (f))
+#define TM(k, f) (QP_MOD0 + (k) * 3 + (f))
+enum { QP_ALGO, QP_RC, QP_RA, QP_RB1, QP_HARM, QP_DTUN, QP_FDBK, QP_MIX, QP_OFSC, QP_OFSA, QP_OFSB1, QP_OFSB2, QP_AATK, QP_ADEC, QP_AEND, QP_ALEV, QP_BATK, QP_BDEC, QP_BEND, QP_BLEV,
+       QP_ADLY, QP_ATRIG, QP_ARST, QP_PHRT, QP_BDLY, QP_BTRIG, QP_BRST, QP_VEL, QP_AKEY, QP_B1KEY, QP_FATK, QP_FDEC, QP_FSUS, QP_FREL, QP_FREQ, QP_RESO, QP_FTYPE, QP_FDEPTH,
+       QP_FDLY, QP_FKTRK, QP_BASE, QP_WIDTH, QP_EATK, QP_EDEC, QP_ESUS, QP_EREL, QP_LEVEL, QP_LFO0, QP_RB2 = QP_LFO0 + 24, QP_B2KEY, QP_DRIVE, QP_AMOD, QP_HOLD, QP_PORT, QP_PTIM,
+       QP_PSLOPE, QP_DRPRE, QP_FSHAPE, QP_FGAIN, QP_BWPOST, QP_BITS, QP_SRR, QP_CRPOST, QP_MOD0, QP_VMODE = QP_MOD0 + 24, QP_UNI, QP_UDET, QP_USPR, QP_VPRIO, QP_N };
+_Static_assert(QP_N == TN_NP, "FM TONE's values, in the engine's order (quad_voice.h; tools/tonetest.c checks each by name)");
+static const fd_page TONE_PAGE[] = {
+    { "RATIO", 8, { QP_ALGO, QP_RC, QP_RA, QP_RB1, QP_RB2, QP_HARM, QP_DTUN, QP_FDBK } },
+    { "TONE", 7, { QP_MIX, QP_OFSC, QP_OFSA, QP_OFSB1, QP_OFSB2, QP_VEL, QP_LEVEL } },
+    { "ENV A", 8, { QP_AATK, QP_ADEC, QP_AEND, QP_ALEV, QP_ADLY, QP_ATRIG, QP_ARST, QP_AKEY } },
+    { "ENV B", 8, { QP_BATK, QP_BDEC, QP_BEND, QP_BLEV, QP_BDLY, QP_BTRIG, QP_BRST, QP_B1KEY } },
+    { "PLAY", 5, { QP_PHRT, QP_B2KEY, QP_PORT, QP_PTIM, QP_PSLOPE } },
+    { "VOICE", 5, { QP_VMODE, QP_UNI, QP_UDET, QP_USPR, QP_VPRIO } },
+    { "FILTER", 8, { QP_FREQ, QP_RESO, QP_FTYPE, QP_FDEPTH, QP_FSHAPE, QP_FGAIN, QP_FKTRK, QP_FDLY } },
+    { "F ENV", 7, { QP_FATK, QP_FDEC, QP_FSUS, QP_FREL, QP_BASE, QP_WIDTH, QP_BWPOST } },
+    { "AMP", 6, { QP_EATK, QP_EDEC, QP_ESUS, QP_EREL, QP_AMOD, QP_HOLD } },
+    { "FX", 5, { QP_DRIVE, QP_DRPRE, QP_BITS, QP_SRR, QP_CRPOST } },
+    { "LFO 1", 8, { TL(0, 0), TL(0, 1), TL(0, 7), TL(0, 3), TL(0, 4), TL(0, 5), TL(0, 6), TL(0, 2) } },
+    { "LFO 2", 8, { TL(1, 0), TL(1, 1), TL(1, 7), TL(1, 3), TL(1, 4), TL(1, 5), TL(1, 6), TL(1, 2) } },
+    { "LFO 3", 8, { TL(2, 0), TL(2, 1), TL(2, 7), TL(2, 3), TL(2, 4), TL(2, 5), TL(2, 6), TL(2, 2) } },
+    { "MOD 1-2", 6, { TM(0, 0), TM(0, 1), TM(0, 2), TM(1, 0), TM(1, 1), TM(1, 2) } },
+    { "MOD 3-4", 6, { TM(2, 0), TM(2, 1), TM(2, 2), TM(3, 0), TM(3, 1), TM(3, 2) } },
+    { "MOD 5-6", 6, { TM(4, 0), TM(4, 1), TM(4, 2), TM(5, 0), TM(5, 1), TM(5, 2) } },
+    { "MOD 7-8", 6, { TM(6, 0), TM(6, 1), TM(6, 2), TM(7, 0), TM(7, 1), TM(7, 2) } },
+};
+#undef TL
+#undef TM
+/* ELASTICAT (docs/M0-AUDIT.md 103): Elasticat's values, a page to each part of its chain. A warp's own values are on
+ * the page with its name; the ones a warp does not read are still there */
+extern fd_param EL_PAR[];
+#define EM(s, k) (EL_MOD0 + 3 * (s) + (k))
+static const fd_page ELASTI_PAGE[] = {
+    { "SOURCE", 8, { EL_MACH, EL_PITCH, EL_START, EL_END, EL_REV, EL_XFADE, EL_RSTART, EL_REND } },
+    { "WARP", 8, { EL_MODE, EL_MACRO, EL_RATE, EL_STEPS, EL_FADE, EL_DIV, EL_RETURN, EL_PORTA } },
+    { "GRAIN", 6, { EL_GSIZE, EL_GDENS, EL_GJIT, EL_GSPEED, EL_GSRAND, EL_GDIR } },
+    { "CHOP", 6, { EL_CSTEPS, EL_CLEN, EL_CLOOP, EL_CATK, EL_CHOLD, EL_CREL } },
+    { "SLICE", 6, { EL_SCOUNT, EL_SMODE, EL_SREV, EL_SSYNC, EL_SRATE, EL_POLY } },
+    { "HARMONY", 7, { EL_H1, EL_H2, EL_H3, EL_OWIN, EL_OSRCH, EL_PWIN, EL_PDISP } },
+    { "SPECTRAL", 8, { EL_WSIZE, EL_WCYCLE, EL_WRATE, EL_WDEPTH, EL_WSHAPE, EL_FREEZE, EL_BLUR, EL_FORMANT } },
+    { "FILTER", 8, { EL_FMACH, EL_FTYPE, EL_CUT, EL_RES, EL_FDRIVE, EL_MORPH, EL_BAL, EL_FMIX } },
+    { "F ENV", 8, { EL_FEMODE, EL_FATK, EL_FDEC, EL_FSUS, EL_FREL, EL_FHOLD, EL_FDEPTH, EL_FMM } },
+    { "AMP", 8, { EL_EMODE, EL_ATK, EL_DEC, EL_SUS, EL_REL, EL_HOLD, EL_LEVEL, EL_PAN } },
+    { "LFO", 8, { EL_L1WAVE, EL_L1MODE, EL_L1SPEED, EL_L1DEPTH, EL_L2WAVE, EL_L2MODE, EL_L2SPEED, EL_L2DEPTH } },
+    { "MOD ENV", 6, { EL_MATK, EL_MDEC, EL_MSUS, EL_MREL, EL_MDEPTH, EL_VDEPTH } },
+    { "MACRO", 4, { EL_M1, EL_M2, EL_M3, EL_M4 } },
+    { "MOD 1-2", 6, { EM(0, 0), EM(0, 1), EM(0, 2), EM(1, 0), EM(1, 1), EM(1, 2) } },
+    { "MOD 3-4", 6, { EM(2, 0), EM(2, 1), EM(2, 2), EM(3, 0), EM(3, 1), EM(3, 2) } },
+    { "MOD 5-6", 6, { EM(4, 0), EM(4, 1), EM(4, 2), EM(5, 0), EM(5, 1), EM(5, 2) } },
+    { "MOD 7-8", 6, { EM(6, 0), EM(6, 1), EM(6, 2), EM(7, 0), EM(7, 1), EM(7, 2) } },
+};
+#undef EM
+static const fd_dev ELASTI_DEV = { "ELASTICAT", "Elasticat", EL_PAR, EL_NP, ELASTI_PAGE, 17, 1 };
+static const fd_dev TONE_DEV = { "FM TONE", "F M Tone", TN_PAR, TN_NP, TONE_PAGE, 17, 1 };
+
 static const fd_dev MULTI_DEV = { "MULTI", "Multisample player", MULTI_PAR, MU_NP, MULTI_PAGE, 1, 1 };
 
 static const fd_param DR_PAR[DR_NP] = {
@@ -430,7 +492,9 @@ static const fd_devtype TYPES[] = {
     { DT_SUB, 1, CAT_INSTRUMENT, &SYN_DEV, 1, 0, 0, 1, 1, 8, 1, EN_SUB, "sub", 0 },
     { DT_FM, 1, CAT_INSTRUMENT, &FM_DEV, 1, 0, 0, 1, 1, 8, 1, EN_FM, "fm", 0 },
     { DT_PLUCK, 1, CAT_INSTRUMENT, &PL_DEV, 1, 0, 0, 1, 1, 8, 1, EN_PLUCK, "pluck", 0 },
-    { DT_MULTI, 1, CAT_INSTRUMENT, &MULTI_DEV, 1, 0, 0, 1, 2, 16, 1, EN_MULTI, "multi", 0 },     /* (its cost is a guess: not yet measured on the Move) */
+    { DT_MULTI, 1, CAT_INSTRUMENT, &MULTI_DEV, 1, 0, 0, 1, 2, 16, 1, EN_MULTI, "multi", 0 },
+    { DT_TONE, 1, CAT_INSTRUMENT, &TONE_DEV, 1, 0, 0, 1, 3, 8, 1, EN_TONE, "tone", 0 },          /* (its cost is a guess: not yet measured on the Move) */     /* (its cost is a guess: not yet measured on the Move) */
+    { DT_ELASTI, 1, CAT_INSTRUMENT, &ELASTI_DEV, 1, 0, 0, 1, 3, 9, 1, EN_ELASTI, "elasti", 0 },    /* (its cost is a guess: not yet measured on the Move) */
     { DT_SAMPLER, 4, CAT_INSTRUMENT, &SMP_DEV, 1, 0, 0, 1, 1, 8, 1, -1, "sampler", 0 },
     { DT_KIT, 1, CAT_INSTRUMENT, &RACK_DEV, 1, 0, 0, 1, 0, 0, 0, -1, "rack", 0 },
     { DT_PADSMP, 4, CAT_PAD, &PADSMP_DEV, 1, 0, 0, 1, 1, 1, 1, SRC_SAMPLE, "sampler", 0 },
@@ -448,6 +512,24 @@ static const fd_devtype TYPES[] = {
     { DT_DELAY_INS, 1, CAT_FX, &INS_DEV[IN_DELAY], 0, 0, 1, 1, 1, 0, 1, IN_DELAY, "delayfx", 0 },
     { DT_REVERB_INS, 1, CAT_FX, &INS_DEV[IN_REVERB], 0, 0, 1, 1, 2, 0, 1, IN_REVERB, "reverbfx", 0 },
     { DT_LOFI, 1, CAT_FX, &INS_DEV[IN_LOFI], 0, 0, 1, 1, 2, 0, 1, IN_LOFI, "lofi", 0 },      /* (0.58% of a block on the Move with everything in it at work: docs/M0-AUDIT.md 37) */
+    /* Elasticat's effect machines (elasti_fx.c). Their cost is a guess: not yet measured on the Move */
+    { DT_ECF + 0, 1, CAT_FX, &ECF_DEV[0], 0, 0, 1, 1, 2, 0, 1, IN_ECF + 0, "ecdelay", 0 },
+    { DT_ECF + 1, 1, CAT_FX, &ECF_DEV[1], 0, 0, 1, 1, 2, 0, 1, IN_ECF + 1, "ecverb", 0 },
+    { DT_ECF + 2, 1, CAT_FX, &ECF_DEV[2], 0, 0, 1, 1, 2, 0, 1, IN_ECF + 2, "eclofi", 0 },
+    { DT_ECF + 3, 1, CAT_FX, &ECF_DEV[3], 0, 0, 1, 1, 2, 0, 1, IN_ECF + 3, "eccomp", 0 },
+    { DT_ECF + 4, 1, CAT_FX, &ECF_DEV[4], 0, 0, 1, 1, 2, 0, 1, IN_ECF + 4, "ecdestroy", 0 },
+    { DT_ECF + 5, 1, CAT_FX, &ECF_DEV[5], 0, 0, 1, 1, 2, 0, 1, IN_ECF + 5, "ececho", 0 },
+    { DT_ECF + 6, 1, CAT_FX, &ECF_DEV[6], 0, 0, 1, 1, 2, 0, 1, IN_ECF + 6, "ecbhole", 0 },
+    { DT_ECF + 7, 1, CAT_FX, &ECF_DEV[7], 0, 0, 1, 1, 2, 0, 1, IN_ECF + 7, "ecchorus", 0 },
+    { DT_ECF + 8, 1, CAT_FX, &ECF_DEV[8], 0, 0, 1, 1, 2, 0, 1, IN_ECF + 8, "ecflanger", 0 },
+    { DT_ECF + 9, 1, CAT_FX, &ECF_DEV[9], 0, 0, 1, 1, 2, 0, 1, IN_ECF + 9, "ecphaser", 0 },
+    { DT_ECF + 10, 1, CAT_FX, &ECF_DEV[10], 0, 0, 1, 1, 2, 0, 1, IN_ECF + 10, "ecdjeq", 0 },
+    { DT_ECF + 11, 1, CAT_FX, &ECF_DEV[11], 0, 0, 1, 1, 2, 0, 1, IN_ECF + 11, "ecduck", 0 },
+    { DT_ECF + 12, 1, CAT_FX, &ECF_DEV[12], 0, 0, 1, 1, 2, 0, 1, IN_ECF + 12, "ectape", 0 },
+    { DT_ECF + 13, 1, CAT_FX, &ECF_DEV[13], 0, 0, 1, 1, 2, 0, 1, IN_ECF + 13, "eccass", 0 },
+    { DT_ECF + 14, 1, CAT_FX, &ECF_DEV[14], 0, 0, 1, 1, 2, 0, 1, IN_ECF + 14, "ecmotion", 0 },
+    { DT_ECF + 15, 1, CAT_FX, &ECF_DEV[15], 0, 0, 1, 1, 2, 0, 1, IN_ECF + 15, "ecrings", 0 },
+    { DT_ECF + 16, 1, CAT_FX, &ECF_DEV[16], 0, 0, 1, 1, 2, 0, 1, IN_ECF + 16, "eclimit", 0 },
     { DT_DELAY, 1, CAT_RETURN, &DELAY_DEV, 0, 0, 1, 1, 1, 0, 0, 0, "delay", 0 },
     { DT_REVERB, 1, CAT_RETURN, &REVERB_DEV, 0, 0, 1, 1, 2, 0, 0, 1, "reverb", 0 },
     { DT_CHORUS, 1, CAT_RETURN, &CHORUS_DEV, 0, 0, 1, 1, 1, 0, 0, 2, "chorus", 0 },
@@ -553,7 +635,7 @@ const struct fd_fxclass *r_fxclass(int kind) { return kind >= IN_N && kind < IN_
 const struct fd_inclass *r_inclass(int engine) { return engine >= EN_N && engine < EN_N + g_next ? EXTIN[engine - EN_N] : 0; }
 int r_engines(void) { return EN_N + g_next; }           /* one past the last number an instrument may have; not every number past the engine's own is one */
 
-int r_type_n(void) { return NTYPES + g_next; }
+int r_type_n(void) { tn_setup(), el_setup(); return NTYPES + g_next; }
 const fd_devtype *r_type_at(int i) { return i >= 0 && i < NTYPES ? &TYPES[i] : i >= NTYPES && i < NTYPES + g_next ? &EXT[i - NTYPES] : 0; }
 const fd_devtype *r_type(int type)
 {
@@ -585,7 +667,7 @@ const fd_dev *dev_tumble(void) { return &TUM_DEV; }
 static const fd_dev NOSRC_DEV = { "ADD DEVICE", "No instrument yet", 0, 0, 0, 0, 0 };  /* an empty track's place for one (docs/M0-AUDIT.md 93) */
 const fd_dev *dev_loop(void) { return &LOOP_DEV; }
 int r_is_engine(int e) { return (e >= 0 && e < EN_N) || EXT_ENGINE(e); }
-const fd_devtype *r_type_engine(int engine) { return EXT_ENGINE(engine) ? &EXT[engine - EN_N] : r_type(engine == EN_FM ? DT_FM : engine == EN_PLUCK ? DT_PLUCK : engine == EN_MULTI ? DT_MULTI : DT_SUB); }
+const fd_devtype *r_type_engine(int engine) { return EXT_ENGINE(engine) ? &EXT[engine - EN_N] : r_type(engine == EN_FM ? DT_FM : engine == EN_PLUCK ? DT_PLUCK : engine == EN_MULTI ? DT_MULTI : engine == EN_TONE ? DT_TONE : engine == EN_ELASTI ? DT_ELASTI : DT_SUB); }
 
 /* an engine's or an effect's first values, from its table: what m_engine_set and m_insert_set start from */
 void dev_defaults(const fd_dev *d, float *out, int cap)
@@ -595,8 +677,8 @@ void dev_defaults(const fd_dev *d, float *out, int cap)
         if (d->par[i].id < cap)
             out[d->par[i].id] = d->par[i].def;
 }
-const fd_dev *dev_engine(int engine) { return EXT_ENGINE(engine) ? &EXTDEV[engine - EN_N] : engine == EN_FM ? &FM_DEV : engine == EN_PLUCK ? &PL_DEV : engine == EN_MULTI ? &MULTI_DEV : &SYN_DEV; }
-const fd_dev *dev_insert(int kind) { return kind >= IN_N && kind < IN_N + g_next ? &EXTDEV[kind - IN_N] : &INS_DEV[kind < 0 || kind >= IN_N ? 0 : kind]; }
+const fd_dev *dev_engine(int engine) { tn_setup(), el_setup(); return EXT_ENGINE(engine) ? &EXTDEV[engine - EN_N] : engine == EN_FM ? &FM_DEV : engine == EN_PLUCK ? &PL_DEV : engine == EN_MULTI ? &MULTI_DEV : engine == EN_TONE ? &TONE_DEV : engine == EN_ELASTI ? &ELASTI_DEV : &SYN_DEV; }
+const fd_dev *dev_insert(int kind) { return kind >= IN_N && kind < IN_N + g_next ? &EXTDEV[kind - IN_N] : kind >= IN_ECF && kind < IN_N ? &ECF_DEV[kind - IN_ECF] : &INS_DEV[kind < 0 || kind >= IN_N ? 0 : kind]; }
 const fd_dev *dev_drum(void) { return &DR_DEV; }
 const fd_dev *dev_fx(int dv) { return dv == DV_DELAY ? &DELAY_DEV : dv == DV_REVERB ? &REVERB_DEV : dv == DV_CHORUS ? &CHORUS_DEV : dv == DV_MASTER ? &MASTER_DEV : &NONE_DEV; }
 
@@ -657,7 +739,7 @@ float dev_get(int track, int dv, int id)
         }
     case DV_SOUND:
         if (t->type == TY_SYNTH || t->type == TY_AUDIO)
-            return t->synth[id % SY_NP];
+            return t->synth[id % FD_NSYNV];
         return t->slot[slot_of(t)].src == SRC_DRUM && t->type == TY_KIT ? t->slot[slot_of(t)].d[id % DR_NP] : t->slot[slot_of(t)].p[id % SM_NP];
     case DV_MIX:
         return id == MX_LEVEL ? t->level : id == MX_PAN ? t->pan : t->send[(id - MX_S1) & 1];
@@ -708,7 +790,7 @@ void dev_set(int track, int dv, int id, float v)
         }
         break;
     case DV_SOUND:
-        if (t->type == TY_SYNTH || t->type == TY_AUDIO) t->synth[id % SY_NP] = v;
+        if (t->type == TY_SYNTH || t->type == TY_AUDIO) t->synth[id % FD_NSYNV] = v;
         else if (t->type == TY_KIT && t->slot[slot_of(t)].src == SRC_DRUM) t->slot[slot_of(t)].d[id % DR_NP] = v;
         else t->slot[slot_of(t)].p[id % SM_NP] = v;
         break;
@@ -782,6 +864,11 @@ void par_text(const fd_param *p, float v, char *num, char *unit, char *spoken)
             snprintf(spoken, 64, "%s: %s", p->name, FD_SPEED_SAY[i & 7]);
         else
             snprintf(spoken, 64, "%s: %s", p->name, num);
+        return;
+    }
+    if (p->kind == K_INT && p->choices && i >= (int)p->min && i <= (int)p->max && p->choices[i - (int)p->min]) {     /* a whole number with a word for this one (FM TONE's INF, its ratios) */
+        snprintf(num, 16, "%s", p->choices[i - (int)p->min]);
+        snprintf(spoken, 64, "%s: %s", p->name, num);
         return;
     }
     if (p->kind == K_TOGGLE) {
@@ -862,6 +949,12 @@ void par_text(const fd_param *p, float v, char *num, char *unit, char *spoken)
         snprintf(num, 16, "%+.0f", r), strcpy(unit, "RPM");
         snprintf(spoken, 64, r < 0 ? "%s: %.0f turns a minute, backwards" : "%s: %.0f turns a minute", p->name, r < 0 ? -r : r);
         break;
+    case U_HUND: {                                      /* (to the hundredth first: a value a hair under nothing is 0.00, not -0.00) */
+        const double h = (double)lroundf(r * 100) / 100;
+        snprintf(num, 16, "%.2f", h);
+        snprintf(spoken, 64, "%s: %.2f", p->name, h);
+        break;
+    }
     case U_NUM:
         snprintf(num, 16, "%.1f", r);
         snprintf(spoken, 64, "%s: %.1f", p->name, r);

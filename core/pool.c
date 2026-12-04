@@ -11,7 +11,7 @@
 
 #include "core.h"
 
-#define NPOOL 12
+#define NPOOL 16
 #define NSPARE 4
 static struct { size_t size; void *spare[NSPARE]; int want; } PO[NPOOL];
 static int g_npool;

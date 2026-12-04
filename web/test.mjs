@@ -587,6 +587,51 @@ const KICK = [0, 8], SNARE = [4, 12], HAT = [2, 6, 10, 14];
   x.w_engine(1, 0, 0); x.w_insert(1, 0, 0); x.w_render(128);
   ok("swapped in and out a hundred times it leaves no state behind in its memory", e.live() === 0, e.live() + " states exist");
 }
+{ // FM TONE (docs/M0-AUDIT.md 102): FIZZ's voice as an instrument; a sound of FIZZ's, as FIZZ's own pages write its file, is a preset of it
+  const x = engine(), cat = x.cat, M = () => x.model(), src = (t) => find(M().tracks[t].devices, "src");
+  const t = M().tracks.findIndex((T) => T.type === 0), y = cat.types.find((q) => q.name === "FM TONE"), kind = cat.engines.findIndex((q) => q.name === "FM TONE");
+  ok("the catalog has FM TONE: an instrument with a panel of its own, 115 values on 17 pages, and FIZZ's seventeen sounds", y && y.panel === "tone" && y.params.length === 115 && y.pages.length === 17 && kind >= 0 && cat.presets[kind].length === 17 && cat.presets[kind][2] === "BELL",
+    y ? y.params.length + " values, " + y.pages.length + " pages, sounds: " + (cat.presets[kind] || []).slice(0, 4).join(", ") + ".." : "not in the catalog");
+  x.w_engine(t, kind, 2);
+  const m = params(cat, src(t)), ratio = m.get(1), freq = m.get(34), hold = m.get(75);
+  ok("its values are worded as FIZZ words them: a ratio, a number in hundredths, a word where a number has one", /^\d+\.\d\d$/.test(ratio.text) && /^\d+\.\d\d$/.test(freq.text) && words(cat, y.par.get(75), 127) === "NOTE" && words(cat, y.par.get(75), 12) === "12" && words(cat, y.par.get(36), 3) === "LP24",
+    "RATIO C " + ratio.text + ", FREQ " + freq.text + ", HOLD " + hold.text);
+  x.w_set(t, 2, 34, 0.25); x.w_set(t, 2, 113, 99);
+  ok("a value past the thirty-second is set and comes back in the page's copy of the project", Math.abs(src(t).p[34] - 0.25) < 1e-6 && src(t).p[113] === 99, "FREQ " + src(t).p[34] + ", SPREAD " + src(t).p[113]);
+  const here = dirname(fileURLToPath(import.meta.url)), fizz = readFileSync(join(here, "../tests/fixtures/fizz/050 SUNFADE.fizzsnd")), text = new TextDecoder().decode(fizz);
+  const one = await libraryFrom(new Uint8Array(fizz)), info = presetInfo(text);
+  ok("a .fizzsnd file is taken in as a preset of FM TONE's, under the name it has inside", one && one.presets.length === 1 && one.presets[0].name === "SUNFADE" && one.presets[0].device === "FM TONE" && one.presets[0].kind === "instrument" && info && info.type === y.type,
+    one ? one.presets[0].name + ", for " + one.presets[0].device : "not taken");
+  const { zipStore } = await import("./js/bundle.js");
+  const lib = await libraryFrom(zipStore([{ name: "library.json", data: new TextEncoder().encode("{\"format\":\"fizz-library\",\"version\":1}") }, { name: "001 ONE.fizzsnd", data: new TextEncoder().encode(text.replace("SUNFADE", "ONE")) }, { name: "002 TWO.fizzsnd", data: new TextEncoder().encode(text.replace("SUNFADE", "TWO")) }]));
+  ok("a FIZZ library, a zip of them, is taken in as that many presets", lib && lib.presets.length === 2 && lib.presets[1].name === "TWO" && lib.kits.length === 0, lib ? lib.presets.map((q) => q.name).join(", ") : "not taken");
+  const other = M().tracks.findIndex((T, i) => T.type === 0 && i !== t), was = src(other).type;
+  x.w_presetload(other, -1, one.presets[0].text);
+  ok("loaded on a track with another synth, it brings FM TONE and the sound's values; undo puts the old synth back", x.last.ok && src(other).type === y.type && src(other).p[0] === 2 && was !== y.type && (x.w_undo(0), src(other).type === was),
+    "the track was type " + was + ", then type " + y.type + " with algorithm 2");
+  const back = await libraryFrom(libraryZip({ presets: one.presets, kits: [] }));
+  ok("and it goes out with the library and comes back still a FIZZ sound", back && back.presets.length === 1 && back.presets[0].name === "SUNFADE" && presetInfo(back.presets[0].text).type === y.type, "");
+}
+{ // ELASTICAT (docs/M0-AUDIT.md 103): Elasticat's engine as an instrument that reads the sound in the track's first place
+  const x = engine(), cat = x.cat, M = () => x.model(), src = (t) => find(M().tracks[t].devices, "src");
+  const t = M().tracks.findIndex((T) => T.type === 0), y = cat.types.find((q) => q.name === "ELASTICAT"), kind = cat.engines.findIndex((q) => q.name === "ELASTICAT");
+  ok("the catalog has ELASTICAT: an instrument with a panel of its own, 115 values on 17 pages", y && y.panel === "elasti" && y.params.length === 115 && y.pages.length === 17 && kind >= 0,
+    y ? y.params.length + " values, " + y.pages.length + " pages" : "not in the catalog");
+  x.solo(t); x.w_engine(t, kind, 0);
+  const pcm = new Float32Array(44100); for (let i = 0; i < pcm.length; i++) pcm[i] = 0.5 * Math.sin(2 * Math.PI * 220 * i / 44100);
+  x.w_sample(t, 0, pcm, "SINE");
+  x.w_set(t, 2, 0, 1);                                  // TRIG: a note plays the stretch at the note's pitch
+  x.play(40);                                           // its sound is made ready off the sound's own thread
+  let zc = 0, last = 0; x.w_pad(t, 60, 100);
+  const r = x.play(345, (b, f) => { for (let i = 0; i < 128; i++) { if (last <= 0 && f[i] > 0) zc++; last = f[i]; } });
+  const view = Array.from(new Float32Array(x.memory.buffer, x.w_elasti(t), 62));
+  x.w_pad(t, 60, 0); const after = (x.play(200), x.play(40).peak);
+  ok("it takes a sound in the track's first place and a note plays it at its pitch; at key-up it stops", r.peak > 0.05 && !r.nan && after < 0.01 && Math.abs(zc - 220) < 25,
+    "a held middle C: peak " + r.peak.toFixed(3) + ", " + zc + " cycles in a second; after key-up " + after.toFixed(4));
+  ok("the page is told what it is doing: sounding, and where it reads", view.length === 62 && view[0] === 1 && view[1] >= 0 && view[1] <= 1, view.length ? "sounding " + view[0] + ", reads at " + view[1].toFixed(3) : "no view");
+  const m = params(cat, src(t));
+  ok("its values are worded: the machine, the warp, an envelope time", m.get(0).text === "TRIG" && m.get(8).text === "TAPE" && words(cat, y.par.get(70), 128) === "INF", m.get(0).text + ", " + m.get(8).text + ", HOLD at the top " + words(cat, y.par.get(70), 128));
+}
 { // presets and kits (docs/M0-AUDIT.md 28): made by the page from its own copy of the project (js/library.js), put in by a command
   const x = engine(), cat = x.cat, M = () => x.model(), src = (t) => find(M().tracks[t].devices, "src"), ins = (t, at) => find(M().tracks[t].devices, "ins", at);
   const synths = M().tracks.map((T, t) => T.type === 0 ? t : -1).filter((t) => t >= 0), a = synths[0], b = synths[1];

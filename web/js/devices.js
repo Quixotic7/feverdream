@@ -9,7 +9,7 @@
 // place in the chain), "mix", and for the project "fx" (at 0 to 3: delay, reverb, chorus, master).
 
 const K_CONT = 0, K_CHOICE = 2, K_TOGGLE = 3, CV_EXP = 1, CV_GAIN = 3;
-const U_HZ = 1, U_MS = 2, U_DB = 3, U_PCT = 4, U_SEMI = 5, U_STEPS = 6, U_CENT = 7, U_LEN = 9, U_MICRO = 10, U_COND = 11, U_PAN = 12, U_X = 13, U_RPM = 14, U_NUM = 15;
+const U_HZ = 1, U_MS = 2, U_DB = 3, U_PCT = 4, U_SEMI = 5, U_STEPS = 6, U_CENT = 7, U_LEN = 9, U_MICRO = 10, U_COND = 11, U_PAN = 12, U_X = 13, U_RPM = 14, U_NUM = 15, U_HUND = 16;
 const SUB = 24;                                         // a note's length is counted in 24ths of a step (core.h, FD_SUB)
 
 // the catalog from its text, with its types found by number and each type's parameters by id
@@ -40,6 +40,7 @@ export function words(cat, q, v) {
   const r = real(q, v), i = Math.round(v);
   if (q.kind === K_CHOICE) return (q.choices || [])[Math.max(0, Math.min(q.max, i))] || "";
   if (q.kind === K_TOGGLE) return i ? "ON" : "OFF";
+  if (q.texts && q.texts[i] !== undefined) return q.texts[i];      // a whole number with a word of its own there (FM TONE's INF, NOTE, a ratio: docs/M0-AUDIT.md 102)
   switch (q.unit) {
     case U_HZ: return r >= 1000 ? fixed(r / 1000, 2) + " KHZ" : fixed(r, r < 10 ? 2 : 0) + " HZ";
     case U_MS: return r >= 1000 ? fixed(r / 1000, 2) + " S" : fixed(r) + " MS";
@@ -55,6 +56,7 @@ export function words(cat, q, v) {
     case U_X: return i + " X";
     case U_RPM: return signed(r) + " RPM";
     case U_NUM: return fixed(r, 1);
+    case U_HUND: return fixed(r, 2);
     default: return q.kind !== K_CONT && q.min < 0 ? signed(i) : String(i);
   }
 }

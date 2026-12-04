@@ -86,8 +86,10 @@ export class RemotePort {
     const state = f(176), insgr = f(4), cpu = f(1)[0], live = f(32), res = f(12), scope = f(512), mscope = f(512), tum = f(50);
     const lanes = new Uint8Array(buf, at, 256); at += 256;        // thirty-two lanes, eight bytes each
     const wave = new Uint8Array(buf, at, 132); at += 132;
-    const mview = at + 96 <= buf.byteLength ? new Float32Array(buf, at, 24) : new Float32Array(24);       // MULTI's picture, last
-    return { state, insgr, cpu: cpu < 0 ? 0 : cpu, live, res, scope, mscope, lanes, wave, tum, mview };
+    const mview = at + 96 <= buf.byteLength ? new Float32Array(buf, at, 24) : new Float32Array(24);       // MULTI's picture
+    at += 96;
+    const eview = at + 248 <= buf.byteLength ? new Float32Array(buf, at, 62) : new Float32Array(62);      // ELASTICAT's, after it
+    return { state, insgr, cpu: cpu < 0 ? 0 : cpu, live, res, scope, mscope, lanes, wave, tum, mview, eview };
   }
 }
 

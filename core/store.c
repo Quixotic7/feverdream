@@ -28,6 +28,7 @@
 
 #include "cmd.h"
 #include "core.h"
+#include "tone.h"
 
 #ifndef FD_NO_FS
 static char g_dir[260];
@@ -271,7 +272,7 @@ static void write_track(FILE *f, const fd_project *p, int t)
     for (i = 0; i < n; i++) {
         const fd_inst *q = &in[i];
         fprintf(f, "%s\n", i ? "," : "");
-        write_dev(f, q, q->role == RL_PAD || q->role == RL_LAY ? k->slot[q->at].path : q->role == RL_SRC && (k->type == TY_SAMPLER || (k->type == TY_SYNTH && k->engine == EN_MULTI)) ? k->slot[0].path : 0,
+        write_dev(f, q, q->role == RL_PAD || q->role == RL_LAY ? k->slot[q->at].path : q->role == RL_SRC && (k->type == TY_SAMPLER || (k->type == TY_SYNTH && (k->engine == EN_MULTI || k->engine == EN_ELASTI))) ? k->slot[0].path : 0,
                   q->role == RL_SRC && k->type == TY_SYNTH ? k->preset : -1, k);
     }
     write_attic(f, p, t);
@@ -715,8 +716,8 @@ static void read_devices(fd_project *p, int t, const jn *list)
         } else if (!strcmp(role, "src") && ty->category == CAT_INSTRUMENT) {
             if (k->type == TY_SYNTH && ty->kind >= 0) {
                 m_engine_set(k, ty->kind, (int)jnum(d, "preset", 0));
-                read_values(d, ty, k->synth, SY_NP);
-                if (ty->kind == EN_MULTI)               /* the instrument it plays: a file's name, where a sampler's sound is named */
+                read_values(d, ty, k->synth, FD_NSYNV);
+                if (ty->kind == EN_MULTI || ty->kind == EN_ELASTI)  /* the instrument (or the sound an ELASTICAT reads) it plays: a file's name, where a sampler's sound is named */
                     jstr(d, "path", k->slot[0].path, sizeof k->slot[0].path);
             } else if (k->type == TY_AUDIO && ty->type == DT_LOOP) {
                 read_values(d, ty, k->synth, LP_NP);
@@ -1020,7 +1021,7 @@ static int parse(fd_project *p, char *text, long sz)
                 }
             for (y = jget(x, "locks") ? jget(x, "locks")->child : 0; y; y = y->next) {
                 const int ln = jarr(y, v, 4), pi = fmt == 1 ? 1 : 2;     /* format 1: step, parameter, value */
-                if (ln == (fmt == 1 ? 3 : 4) && c->nl < FD_NL && v[0] >= 0 && v[0] < FD_NS && v[pi] >= 0 && v[pi] < FD_NPAR) {
+                if (ln == (fmt == 1 ? 3 : 4) && c->nl < FD_NL && v[0] >= 0 && v[0] < FD_NS && v[pi] >= 0 && v[pi] < FD_NSYNV) {
                     c->l[c->nl].step = (uint8_t)v[0], c->l[c->nl].param = (uint8_t)v[pi], c->l[c->nl].v = (float)v[pi + 1];
                     c->l[c->nl].inst = fmt == 1 || v[1] < 0 ? 0 : (uint32_t)v[1];
                     c->nl++;
@@ -1079,6 +1080,36 @@ static const fd_devtype *type_named(const jn *d, char *uid, int cap)
     jstr(d, "uid", uid, cap);
     return uid[0] ? r_type_uid(uid) : jnum(d, "type", 0) < 1000 ? r_type((int)jnum(d, "type", 0)) : 0;
 }
+/* A sound of FIZZ's (a .fizzsnd file: FIZZ's own text, with FM TONE's patch in it as FIZZ packs it, 96 or 128 bytes
+ * in base64) is a preset of FM TONE's here (docs/M0-AUDIT.md 102). 1: it was one, and vals has its values */
+static int fizz_sound(const jn *root, float *vals, char *why, int cap)
+{
+    char fmt[16], b64[200];
+    uint8_t blob[TN_BLOB + 4];
+    const jn *p = jget(root, "patch");
+    int n = 0, bits = 0, have = 0, i;
+    jstr(root, "format", fmt, sizeof fmt);
+    if (strcmp(fmt, "fizz-sound"))
+        return 0;
+    b64[0] = 0;
+    if (p && p->type == '{')
+        jstr(p, "blob", b64, sizeof b64);
+    for (i = 0; b64[i] && b64[i] != '='; i++) {
+        const char c = b64[i];
+        const int v = c >= 'A' && c <= 'Z' ? c - 'A' : c >= 'a' && c <= 'z' ? c - 'a' + 26 : c >= '0' && c <= '9' ? c - '0' + 52 : c == '+' || c == '-' ? 62 : c == '/' || c == '_' ? 63 : -1;
+        if (v < 0)
+            continue;
+        bits = (bits << 6) | v, have += 6;
+        if (have >= 8 && n < (int)sizeof blob)
+            blob[n++] = (uint8_t)(bits >> (have -= 8));
+    }
+    memset(vals, 0, sizeof(float) * FD_NSYNV);
+    if (!tn_from_blob(blob, n, vals)) {
+        snprintf(why, (size_t)cap, "That FIZZ sound holds no FM TONE patch");
+        return -1;
+    }
+    return 1;
+}
 int st_preset_parse(const char *text, size_t n, const void **type, float *vals, int *preset, char *path, int pathcap, char *why, int cap)
 {
     char *keep, uid[40];
@@ -1086,6 +1117,16 @@ int st_preset_parse(const char *text, size_t n, const void **type, float *vals, 
     const fd_devtype *ty = d && d->type == '{' ? type_named(d, uid, sizeof uid) : 0;
     int ok = 0;
     why[0] = 0;
+    if (root && root->type == '{' && !d && (ok = fizz_sound(root, vals, why, cap)) != 0) {
+        if (ok > 0 && (ty = r_type(DT_TONE)) != 0) {
+            if (path && pathcap > 0)
+                path[0] = 0;
+            *preset = 0, *type = ty;
+        } else
+            ok = 0;
+        jdone(keep);
+        return ok;
+    }
     if (!d || d->type != '{')
         snprintf(why, (size_t)cap, "That is not a Feverdream preset");
     else if (!ty)
@@ -1093,9 +1134,9 @@ int st_preset_parse(const char *text, size_t n, const void **type, float *vals, 
     else if (!((ty->category == CAT_INSTRUMENT && ty->kind >= 0) || ty->category == CAT_FX || ty->category == CAT_RETURN || ty->category == CAT_PAD || ty->type == DT_SAMPLER))
         snprintf(why, (size_t)cap, "Presets are for synths, pads and effects: not for %.14s", ty->dev->name);
     else {
-        memset(vals, 0, sizeof(float) * 32);
-        dev_defaults(ty->dev, vals, 32);                /* what the preset does not say stays as a new one has it */
-        read_values(d, ty, vals, 32);
+        memset(vals, 0, sizeof(float) * FD_NSYNV);
+        dev_defaults(ty->dev, vals, FD_NSYNV);                /* what the preset does not say stays as a new one has it */
+        read_values(d, ty, vals, FD_NSYNV);
         if (path && pathcap > 0) {                      /* a pad's or a sampler's names the sound it plays */
             path[0] = 0;
             jstr(d, "path", path, (size_t)pathcap);
@@ -1317,8 +1358,8 @@ int st_lib_list(const char *sub, int dirs, char names[][160], int max)
         if (e->d_name[0] == '.' || strlen(e->d_name) > 60)
             continue;
         snprintf(p, sizeof p, "%s/%s", dir, e->d_name);
-        if (stat(p, &st) != 0 || (dirs ? !S_ISDIR(st.st_mode) : !(S_ISREG(st.st_mode) && dot && !strcmp(dot, ".json"))))
-            continue;
+        if (stat(p, &st) != 0 || (dirs ? !S_ISDIR(st.st_mode) : !(S_ISREG(st.st_mode) && dot && (!strcmp(dot, ".json") || !strcmp(dot, ".fizzsnd")))))
+            continue;                                   /* (a .fizzsnd: a sound of FIZZ's, which is a preset of FM TONE's) */
         snprintf(names[n], 160, "%.*s", dirs ? 60 : (int)(dot - e->d_name), e->d_name);
         for (i = 0; names[n][i]; i++)
             if (names[n][i] == '_')
@@ -1378,7 +1419,25 @@ char *st_lib_read(const char *sub, const char *name, size_t *n)
     if (!f[0] || !st_lib_dir(sub, dir, sizeof dir))
         return 0;
     snprintf(path, sizeof path, "%s/%s.json", dir, f);
-    if (!(o = fopen(path, "r")))
+    if (!(o = fopen(path, "r"))) {                      /* a sound of FIZZ's, under the name FIZZ's own pages gave its file */
+        DIR *dd = opendir(dir);
+        struct dirent *e;
+        while (dd && !o && (e = readdir(dd))) {
+            const char *dot = strrchr(e->d_name, '.');
+            char stem[64], g[48];
+            if (!dot || strcmp(dot, ".fizzsnd") || dot - e->d_name > 60)
+                continue;
+            snprintf(stem, sizeof stem, "%.*s", (int)(dot - e->d_name), e->d_name);
+            lib_file(g, sizeof g, stem);
+            if (!strcmp(g, f)) {
+                snprintf(path, sizeof path, "%s/%s", dir, e->d_name);
+                o = fopen(path, "r");
+            }
+        }
+        if (dd)
+            closedir(dd);
+    }
+    if (!o)
         return 0;
     fseek(o, 0, SEEK_END), sz = ftell(o), fseek(o, 0, SEEK_SET);
     if (sz < 2 || sz > 4 * 1024 * 1024 || !(b = malloc((size_t)sz + 1))) {

@@ -130,7 +130,7 @@ class Feverdream extends AudioWorkletProcessor {
       const mem = x.memory.buffer;
       const state = this.state = new Float32Array(mem, x.w_state(), 176).slice();
       this.port.postMessage({ state, insgr: new Float32Array(mem, x.w_insgr(t), 4).slice(), cpu: this.cpu, lanes: new Uint8Array(mem, x.w_lanes(t, c), 256).slice(),
-        tum: new Float32Array(mem, x.w_tumble(t), 50).slice(), mview: new Float32Array(mem, x.w_multi(t), 24).slice(), scope: new Float32Array(mem, x.w_scope(t), 512).slice(), mscope: new Float32Array(mem, x.w_scope(8), 512).slice(),
+        tum: new Float32Array(mem, x.w_tumble(t), 50).slice(), mview: new Float32Array(mem, x.w_multi(t), 24).slice(), eview: x.w_elasti ? new Float32Array(mem, x.w_elasti(t), 62).slice() : new Float32Array(62), scope: new Float32Array(mem, x.w_scope(t), 512).slice(), mscope: new Float32Array(mem, x.w_scope(8), 512).slice(),
         live: new Float32Array(mem, x.w_live(t, c), 32).slice(), res: new Float32Array(mem, x.w_res(), 12).slice(), wave: new Uint8Array(mem, x.w_wave_in(t, c, this.sel.wb > this.sel.wa ? Math.round(this.sel.wa * 32767) : 0, this.sel.wb > this.sel.wa ? Math.round(this.sel.wb * 32767) : -1), 132).slice() });
     }
     return true;

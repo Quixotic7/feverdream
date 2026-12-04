@@ -1,0 +1,24 @@
+{
+  "format": "fizz-sound",
+  "version": 1,
+  "name": "SUNFADE",
+  "tags": [
+    "PAD"
+  ],
+  "favourite": false,
+  "pan": 0,
+  "sends": {
+    "chorus": 45,
+    "delay": 25,
+    "reverb": 70
+  },
+  "drive": 0,
+  "patch": {
+    "blob": "UQYBAwcETASIEwAmZGRkZDxGPBZGRlAeAAEBAAABAUAAAFRGRkbIGegDAQggAAAAAH9OPG5GaLAdD0ABAQAAHhmEHA9ACwEAAFgbgCUFQAAAAAAAGQMAAAB/ACAAAABAAAAAAQAAfwAAfwAAfwAAfwAAfwAAfwAAfwAAfwAAAAA=",
+    "blobVersion": 6
+  },
+  "source": {
+    "fizz": "tour",
+    "from": "MY PRESETS 50"
+  }
+}

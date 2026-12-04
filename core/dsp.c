@@ -7,6 +7,8 @@
 #include <string.h>
 
 #include "core.h"
+#include "tone.h"
+#include "elasti.h"
 #include "device.h"
 
 #define NSV 8                   /* synth voices a track */
@@ -318,8 +320,8 @@ static int syn_peek(const void *state, const fd_inctx *x, int what, float *out)
     *out = what == 2 ? best->aenv : best->fenv;
     return what == 2 ? best->astage : best->fstage;
 }
-static const fd_inclass C_SUB = { DT_SUB, sizeof(syn_t), syn_on, syn_off, syn_all_off, syn_run, syn_lock, syn_peek };
-extern const fd_inclass E_FM, E_PLUCK, E_MULTI;
+static const fd_inclass C_SUB = { DT_SUB, sizeof(syn_t), syn_on, syn_off, syn_all_off, syn_run, syn_lock, syn_peek, 0 };
+extern const fd_inclass E_FM, E_PLUCK, E_MULTI, E_TONE, E_ELASTI;
 void mu_bind(void *state, int t);
 void mu_unbind(void *state);
 void mu_tick(void);
@@ -330,7 +332,7 @@ void mu_tick(void);
  * come the track is silent. The Drum Rack, the sampler and the loop player are the engine's own and are not here. */
 typedef struct { uint32_t id; const fd_inclass *cls; void *st; } in_at;
 static in_at PLT[FD_NT];
-static const fd_inclass *class_of(const fd_track *k) { return k->type != TY_SYNTH ? 0 : k->engine >= EN_N ? r_inclass(k->engine) : k->engine == EN_FM ? &E_FM : k->engine == EN_PLUCK ? &E_PLUCK : k->engine == EN_MULTI ? &E_MULTI : &C_SUB; }
+static const fd_inclass *class_of(const fd_track *k) { return k->type != TY_SYNTH ? 0 : k->engine >= EN_N ? r_inclass(k->engine) : k->engine == EN_FM ? &E_FM : k->engine == EN_PLUCK ? &E_PLUCK : k->engine == EN_TONE ? &E_TONE : k->engine == EN_ELASTI ? &E_ELASTI : k->engine == EN_MULTI ? &E_MULTI : &C_SUB; }
 void (*d_drop_hook)(const fd_inclass *c, void *state);
 static in_at *inst(int t)
 {
@@ -342,6 +344,8 @@ static in_at *inst(int t)
     if (q->st && (q->cls != c || q->id != k->id_src)) { /* another device now: the one before gives its state back */
         if (q->cls == &E_MULTI)
             mu_unbind(q->st);                           /* (the rings its voices read the disk through are let go) */
+        if (q->cls == &E_ELASTI)
+            el_unbind(q->st);
         if (d_drop_hook)
             d_drop_hook(q->cls, q->st);
         d_trash(q->st), q->st = 0;
@@ -351,6 +355,8 @@ static in_at *inst(int t)
         q->st = pool_take(pool_of(c->state_size));
     if (c == &E_MULTI && q->st)
         mu_bind(q->st, t);                              /* which track's instrument it plays: MULTI's recordings are the track's, not the state's */
+    if (c == &E_ELASTI && q->st)
+        el_bind(q->st, t);                              /* .. and whose sound an ELASTICAT reads */
     return q;
 }
 int d_plan(void)
@@ -382,15 +388,17 @@ static fd_inctx ctx_of(int t)
     return x;
 }
 /* a step's locks on one device: a bit a value, and what each is locked at */
-static uint32_t locks_of(const fd_clip *c, int step, uint32_t id, float *lv)
+static uint32_t locks_of(const fd_clip *c, int step, uint32_t id, float *lv, uint32_t w[FD_NINSTV / 32])
 {
-    uint32_t m = 0;
-    int i;
+    int i, any = 0;
+    memset(w, 0, sizeof(uint32_t) * (FD_NINSTV / 32));
     for (i = 0; c && i < c->nl; i++)
         if (c->l[i].step == step && c->l[i].inst == id && c->l[i].param < FD_NINSTV)
-            m |= 1u << c->l[i].param, lv[c->l[i].param] = c->l[i].v;
-    return m;
+            w[c->l[i].param >> 5] |= 1u << (c->l[i].param & 31), lv[c->l[i].param] = c->l[i].v, any = 1;
+    (void)any;
+    return w[0];                                        /* the first 32 as one word; all of them are in w */
 }
+static int locks_any(const uint32_t *w) { int i, a = 0; for (i = 0; i < FD_NINSTV / 32; i++) a |= w[i] != 0; return a; }
 
 /* ------------------------------------------------------------------ a kit's rack
  * A kit's pads do not all take the same way through the track's effects. Each voice of a kit is made by itself and
@@ -1290,17 +1298,20 @@ void d_note_on(int t, int pitch, int vel, const fd_clip *c, int step, int slide)
         const in_at *q = inst(t);
         if (q->st) {
             float lv[FD_NINSTV], add[FD_NINSTV];
-            uint32_t lm = locks_of(c, step, tr->id_src, lv), mm;
+            uint32_t lw[FD_NINSTV / 32], lm = locks_of(c, step, tr->id_src, lv, lw), mm;
             int i;
             md_note(t, 0, tr->id_src, &vel);            /* what follows a source lands where the source puts it, for this note (docs/M0-AUDIT.md 80): as a lock would, and a step's own lock comes first */
             mm = md_offs(add, SY_NP), mm |= md_live(t, tr->id_src, add, SY_NP);
+            if (tr->engine == EN_TONE || tr->engine == EN_ELASTI)
+                mm = 0;                                 /* (FM TONE's values are not all kept 0..1: what follows a source does not reach them yet. It has its own eight slots) */
             for (i = 0; i < SY_NP && mm; i++)
                 if (((mm & ~lm) >> i) & 1u) {
                     const float v = tr->synth[i] + add[i];
                     lv[i] = v < 0 ? 0 : v > 1 ? 1 : v, lm |= 1u << i;
                 }
+            lw[0] = lm;
             {
-                const fd_noteon on = { pitch, vel, slide, lm, lv };
+                const fd_noteon on = { pitch, vel, slide, lm, lv, lw };
                 const fd_inctx x = ctx_of(t);
                 q->cls->note_on(q->st, &x, &on);
             }
@@ -1377,7 +1388,7 @@ void d_trigless(int t, const fd_clip *c, int step)
 {
     const in_at *q = inst(t);
     float lv[FD_NINSTV];
-    uint32_t m;
+    uint32_t m, lw[FD_NINSTV / 32];
     if (P.t[t].type == TY_KIT) {                        /* a kit: each lock goes to the sampler voices its pad or layer is sounding, and is theirs until they end */
         int i, k;
         for (i = 0; i < c->nl; i++) {
@@ -1401,9 +1412,13 @@ void d_trigless(int t, const fd_clip *c, int step)
         }
         return;
     }
-    if (!q->st || !q->cls->lock)
+    if (!q->st || (!q->cls->lock && !q->cls->lockw))
         return;
-    if ((m = locks_of(c, step, P.t[t].id_src, lv)))
+    m = locks_of(c, step, P.t[t].id_src, lv, lw);
+    if (q->cls->lockw) {
+        if (locks_any(lw))
+            q->cls->lockw(q->st, lw, lv);
+    } else if (m)
         q->cls->lock(q->st, m, lv);
 }
 
@@ -1696,12 +1711,14 @@ static void gen_all(void)
 
 void d_init(void)
 {
+    el_setup();
+    tn_setup();                                         /* FM TONE's values are described from its engine's tables, once */
     {
         int t;
         for (t = 0; t < FD_NT; t++)                     /* not on the thread that makes the sound: an instrument's state is simply freed */
             free(PLT[t].st);
         memset(PLT, 0, sizeof PLT);
-        pool_of(sizeof(syn_t)), pool_of(E_FM.state_size), pool_of(E_PLUCK.state_size);
+        pool_of(sizeof(syn_t)), pool_of(E_FM.state_size), pool_of(E_PLUCK.state_size), pool_of(E_TONE.state_size), pool_of(E_ELASTI.state_size);
     }
     memset(SMP, 0, sizeof SMP);
     md_init();
@@ -1740,17 +1757,21 @@ void d_trash(void *d)
     g_trash[h] = d;
     __atomic_store_n(&g_th, n, __ATOMIC_RELEASE);
 }
+static volatile int g_trash_busy;                       /* one thread empties at a time; another finds it busy and leaves it */
 void d_trash_empty(void)
 {
-    static volatile int busy;                           /* one thread empties at a time; another finds it busy and leaves it */
-    if (__atomic_exchange_n(&busy, 1, __ATOMIC_ACQUIRE))
+    if (__atomic_exchange_n(&g_trash_busy, 1, __ATOMIC_ACQUIRE))
         return;
     while (g_tt != __atomic_load_n(&g_th, __ATOMIC_ACQUIRE)) {
         free(g_trash[g_tt]);
         __atomic_store_n(&g_tt, (g_tt + 1) % NTRASH, __ATOMIC_RELEASE);
     }
-    __atomic_store_n(&busy, 0, __ATOMIC_RELEASE);
+    __atomic_store_n(&g_trash_busy, 0, __ATOMIC_RELEASE);
 }
+/* A thread that reads a sound off the thread that makes the sound (elasti.c's copy) holds this while it does: nothing
+ * put by is freed meanwhile. 0: it is being emptied, or held, now */
+int d_trash_hold(void) { return !__atomic_exchange_n(&g_trash_busy, 1, __ATOMIC_ACQUIRE); }
+void d_trash_release(void) { __atomic_store_n(&g_trash_busy, 0, __ATOMIC_RELEASE); }
 
 /* a place with no sound in it: a kit's empty pad (docs/M0-AUDIT.md 50). What it held is let go as any other is */
 void d_sample_none(int t, int slot)

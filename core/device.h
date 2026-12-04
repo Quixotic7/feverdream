@@ -44,7 +44,7 @@ typedef struct fd_fxclass {
  * A kind of instrument is, like a kind of effect, a size of state and calls that are handed it. It is given notes
  * and makes sound. The same rules hold: all zeros is a fresh one; the calls are made by the thread that makes the
  * sound and take no lock, no memory and no file. */
-#define FD_NINSTV 32            /* the most values an instrument has */
+#define FD_NINSTV 128           /* the most values an instrument has (the first 32 can be told by a bit of lockmask; all of them by lockw) */
 
 typedef struct {
     float rate;                 /* frames a second */
@@ -61,6 +61,7 @@ typedef struct {
     int slide;                  /* it bends from the note sounding, with no new attack, where the instrument can */
     uint32_t lockmask;
     const float *lockv;
+    const uint32_t *lockw;      /* 0, or the same told for every value: bit i of lockw[i / 32], FD_NINSTV bits. lockmask is its first word */
 } fd_noteon;
 
 typedef struct fd_inclass {
@@ -76,6 +77,8 @@ typedef struct fd_inclass {
     /* 0, or: something of its newest voice, for a picture. what: 0 a value as that voice has it (id in *out going in),
      * 1 its filter envelope, 2 its level envelope: the stage is returned (-1: nothing sounds) and the level put in *out */
     int (*peek)(const void *state, const fd_inctx *x, int what, float *out);
+    /* 0, or `lock` for an instrument with more than 32 values: bits as fd_noteon's lockw. Where it is given, lock is not called */
+    void (*lockw)(void *state, const uint32_t *bits, const float *lockv);
 } fd_inclass;
 
 /* ------------------------------------------------------------------ a device describes itself (docs/M0-AUDIT.md 25)

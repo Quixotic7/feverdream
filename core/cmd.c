@@ -650,6 +650,7 @@ void fd_cmd_finish(fd_prep *p)
     d_trash_empty();                                    /* and the sounds it replaced */
     x_provide();                                        /* and a large effect's state is made ready for the next one that wants it */
 }
+void el_settle(void);
 int fd_cmd_apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
 {
     fd_prep p;
@@ -658,6 +659,7 @@ int fd_cmd_apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
     i = fd_cmd_apply2(k, blob, nblob, &p, r);
     fd_cmd_finish(&p);
     x_settle();                                         /* one thread does everything here: a device the command made has its state before the next sound */
+    el_settle();                                        /* .. and an ELASTICAT the copy of the sound it reads (elasti.c) */
     return i;
 }
 
@@ -1060,7 +1062,7 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
                 d_all_off(t);                           /* another instrument: nothing of the old one is left ringing */
             m_engine_set(&P.t[t], ty->kind, g_prep->ppreset);
             for (i = 0; i < ty->dev->npar; i++)
-                if (par[i].id < SY_NP)
+                if (par[i].id < FD_NSYNV)
                     P.t[t].synth[par[i].id] = g_prep->pvals[par[i].id];
             snprintf(P.t[t].dname, sizeof P.t[t].dname, "%s", g_prep->pname);     /* the synth goes by its preset's name */
             touch_track(t);
@@ -1856,10 +1858,11 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         touch_track(t);
         break;
     }
+#define ELASTI(t) (P.t[t].type == TY_SYNTH && P.t[t].engine == EN_ELASTI)      /* an ELASTICAT reads the sound its track's first place holds, as a sampler does (docs/M0-AUDIT.md 103) */
     case FC_PAD_BUILTIN: {
         const char *why = "";
-        const int slot = P.t[t].type == TY_SAMPLER ? 0 : P.t[t].type == TY_KIT ? kit_place(t, k->a, &why) : k->a & 15;     /* a sampler holds one sound; a kit: a pad, a layer's place, or one more layer */
-        if (P.t[t].type == TY_SYNTH)
+        const int slot = P.t[t].type == TY_SAMPLER || ELASTI(t) ? 0 : P.t[t].type == TY_KIT ? kit_place(t, k->a, &why) : k->a & 15;     /* a sampler holds one sound; a kit: a pad, a layer's place, or one more layer */
+        if (P.t[t].type == TY_SYNTH && !ELASTI(t))
             return refuse(r, "A synth track has no pads");
         if (slot < 0)
             return refuse(r, why);
@@ -1872,11 +1875,11 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
     case FC_PAD_SAMPLE: {
         const char *why = "";
         int slot;
-        if (P.t[t].type == TY_SYNTH)
+        if (P.t[t].type == TY_SYNTH && !ELASTI(t))
             return refuse(r, "A synth track has no pads");
         if (!g_prep || !g_prep->pcm)                    /* its memory was taken and filled before it came here */
             return refuse(r, "That sound could not be taken in");
-        slot = P.t[t].type == TY_SAMPLER ? 0 : P.t[t].type == TY_KIT ? kit_place(t, k->a, &why) : k->a & 15;
+        slot = P.t[t].type == TY_SAMPLER || ELASTI(t) ? 0 : P.t[t].type == TY_KIT ? kit_place(t, k->a, &why) : k->a & 15;
         if (slot < 0)
             return refuse(r, why);
         r->result = slot;
@@ -1912,11 +1915,11 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
             touch_track(t);
             break;
         }
-        if (P.t[t].type == TY_SYNTH)
+        if (P.t[t].type == TY_SYNTH && !ELASTI(t))
             return refuse(r, "A synth track has no pads");
         if (!blob || nblob < 1 || nblob >= (int)sizeof P.t[t].slot[0].path)
             return refuse(r, "That is not a sound's name");
-        slot = P.t[t].type == TY_SAMPLER ? 0 : P.t[t].type == TY_KIT ? kit_place(t, k->a, &why) : k->a & 15;
+        slot = P.t[t].type == TY_SAMPLER || ELASTI(t) ? 0 : P.t[t].type == TY_KIT ? kit_place(t, k->a, &why) : k->a & 15;
         if (slot < 0)
             return refuse(r, why);
         r->result = slot;

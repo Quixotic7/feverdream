@@ -6232,3 +6232,147 @@ triggers, groups, undo, the page's hand-over), `tests/multi101.txt` and `make ch
 browser, silent, with a made-up instrument of two tones: loaded, keys drawn and lit, one missing recording counted,
 undo and redo. Not checked: anything on the unit; a real, large instrument; the page against a host's library; the
 folder picker itself (the test put the files in by script).
+
+## 102. FM TONE, FIZZ's FM voice (3 December 2026)
+
+Asked for: the FM-Tone engine of FIZZ as a native device. Chosen: all of its values, laid out as FIZZ's pages; the
+name FM TONE; FIZZ's factory sounds as its sounds, and FIZZ's own sound files loadable.
+
+**What was taken.** FIZZ is MPL-2.0, as Feverdream's core is, so its code is here unchanged
+(`core/third_party/fmtone/`, from FIZZ at commit 7647770: `core/voice/quad/*`, `core/voice/pool.c/.h`,
+`seq/qd_div.h`), each file with its licence line. Only `qd_config.h` is written for this build. `core/tone.c`,
+`tone_voice.c` and `tone_pool.c` fit it to Feverdream's instrument interface. It is integer DSP at 44.1 kHz in
+blocks of 32 samples; eight voices.
+
+**What it is.** A fifth instrument for a synth track (`EN_TONE`, device type 26): four operators (C, A, B1, B2) in
+eight algorithms, two operator envelopes, a filter with its own envelope (LP12, HP12, LP24, MULTI, two combs, EQ)
+and a base-width pair, drive and bit crushing with their places in the chain, an amp envelope, three LFOs, eight
+mod slots, and voice modes (POLY, MONO, LEGATO, unison with detune and spread, portamento).
+
+**The limit of 32 values is lifted.** FM TONE has 115. A synth device may now have 128 (`FD_NSYNV`, `FD_NINSTV`),
+and a step's locks are four words wide, so any of them can be locked on a step. A project file keeps all 115.
+Ratios are whole numbers shown with FIZZ's words ("2.00"); the values FIZZ keeps in hundredths are shown to the
+hundredth (`U_HUND`). A whole number with words now sends its words to the page (`"texts"` in the catalog).
+
+**Sounds.** FIZZ's 17 factory sounds (INIT and sixteen) are in the engine. A FIZZ sound file (`.fizzsnd`, FIZZ's
+JSON with its patch as a blob, versions 5 and 6) is read as a preset of FM TONE through the path every preset
+takes, so loading one is undone like any preset, and loading one onto another synth brings FM TONE with it. A file
+that holds no FM TONE patch is refused in words. On the Move they go in `presets/FM_TONE/`. The page also takes a
+`.fizzlib` (a zip of them): FIZZ's own pack of 93 came in as 93 presets.
+
+**On the Move.** FM TONE is in the list of instruments (Shift + Step 7). Its front item draws the four operators
+as boxes, filled where heard, with the lines of the algorithm, and the sound's name; it is spoken as "F M Tone,
+sound, NAME, algorithm N". A press opens its sounds: your own files first, then the factory sounds ("NAME, a
+factory sound"; Delete on one says it stays). Then seventeen pages of knobs, in FIZZ's order, each spoken.
+
+**In the page.** A panel of its own, 602 wide: the algorithm at the left (boxes show the ratios and are dragged
+to turn them, dots flow while it sounds, buttons 1 to 8), seven groups in the middle (TONE, ENV, FILTER, AMP, LFO,
+MOD, VOICE), and at the right that group's pictures and values: a scope, envelopes with handles, the filter's
+curve, LFO waves, the eight mod rows, the voices' spread. Its help is in the Info box. Presets can be taken in
+from `.fizzsnd` and `.fizzlib` files, picked or dropped.
+
+**A fault found on the way.** On a synth track the Move greyed every value whose number was 32 or more: a rule
+meant for a kit's pad values (`c_target`). It now holds for kit tracks only.
+
+**Where the build is not what it seems.**
+- FIZZ's mod sources MW, AT, PB and BR get nothing: Feverdream's instruments are not given bend or pressure. VEL,
+  KEY, RAND and F ENV work.
+- Feverdream's own randomizer and expression mapping do not reach FM TONE. The page hides that side bar for it;
+  the Move's mapping view still offers it and nothing happens.
+- MONO does not return to a key still held when a newer one is let go. FIZZ has no note stack.
+- Its loudness against SUB, FM and PLUCK is not tuned (`TN_GAIN`), and its cost class is a guess.
+- The Move does not read a `.fizzlib`; unzip it into `presets/FM_TONE/`.
+- The panel is wider than a narrow window; it scrolls.
+
+Checked by `make tone-test` (22 checks: the catalog, pitch, every factory sound, values past 31 set, undone and
+kept in the file, step locks, MONO, unison, voice stealing, the blob both ways, a `.fizzsnd` loaded, undone and
+refused), `tests/tone102.txt`, seven checks in `make web-test`, and `make check`. The page was tried once in a
+browser, silent: the seven groups drawn, the algorithm moving while a factory sound played. Not checked: anything
+on the unit, by ear or by time; the page's drags and handles by hand.
+
+## 103. ELASTICAT, Elasticat's engine, and its seventeen effects (3 December 2026)
+
+Asked for: Elasticat FM-1 as a sampler option. Chosen with the owner: an instrument of its own beside MULTI and
+FM TONE (not a mode of the sampler), with its source, filter, amp and modulation, and its effect machines as effect
+devices.
+
+**What was taken, and on whose word.** Elasticat FM-1's repository carries GPL-3.0 lines. Its author, who is this
+project's owner, said the code is all theirs and may come into Feverdream under the MPL-2.0. On that word its sound
+engine is here (`core/third_party/elasticat/`, 22 files of `src/dsp` at commit 99c0207), each file with an MPL line
+and a line saying where it is from and that its author gives it. Two changes only: those two lines, and
+`EC_TRACKS` in `ec_dsp.h` may now be set from outside. Nothing of its sequencer, screens or project files was
+taken; the tables of values here (`core/elasti.c`, `core/elasti_fx.c`) are written for Feverdream from what the
+engine's own headers say and the defaults Elasticat uses.
+
+**The instrument.** `EN_ELASTI` (instrument 5, device type 27). `core/elasti_eng.c` builds the engine as one unit
+with `EC_TRACKS 1`; two names that clashed in that unit are renamed around their files. One engine per track, 13.4 MB
+of state from the pool, set up the first time it runs (on the thread that makes the sound: about 0.8 ms on the Mac,
+not measured on the Move). The engine's own effect slots and sends are left at rest: Feverdream's chain follows.
+It reads the sound in the track's first place, the place a sampler reads, so every way a sampler gets a sound gives
+ELASTICAT one (the Move's sound browser, the page's LOAD, a dropped file, the browser column). The engine wants
+16-bit stereo, and the copy is made off the thread that makes the sound without that thread's lock: the sound's
+thread asks when its track's sound is not the one its copy is of, `el_serve` (where the pools are topped up) makes
+the copy and leaves it, and the sound's thread takes it and puts the old one by. While `el_serve` reads a sound,
+nothing put by is freed (`d_trash_hold`). The first version took the engine's lock from the serving thread;
+`make host-test` refused that (three checks failed), which is why it is as it is. Where one thread does everything
+(the page, the checks) `el_settle` does both halves after each command.
+
+**What a note does** depends on MACHINE. LOOP: the sound runs with the transport once a note has opened it; a note
+above middle C holds one division of it; with the transport stopped a held note auditions. TRIG: the first held note
+plays the stretch at its pitch, more held notes are a chord (up to eight), and key-up ends it (where the envelope
+would hold for ever, a one-step ghost trigger shuts it). SLICE and S.POLY: middle C is the first slice, each key up
+the next, round again past the last. All thirteen warps are there. Step locks are the track's values from a note
+until the next note.
+
+**Values.** 115, on 17 Move pages (SOURCE, WARP, GRAIN, CHOP, SLICE, HARMONY, SPECTRAL, FILTER, F ENV, AMP, LFO,
+MOD ENV, MACRO, four of MOD). Slice Rate's lowest value is 0.10, not Elasticat's 0.125, so that the Move and the
+page word it alike.
+
+**The Move.** In the list of instruments; a front item that draws the sound, the stretch, the slices and the
+playheads and says the sound, machine and warp; a press opens the sound browser.
+
+**The page.** A panel of its own (`drawElasti`): at the left the sound with the stretch's two ends to drag, slice
+ticks, the playhead and the grains as the engine reports them (62 numbers a frame, `w_elasti`); the four machines;
+six groups (WARP with the chosen warp's own values, PLAY, FILTER, AMP, LFO, MOD). LOAD at its head. Its help is in
+the Info box. The page's engine now starts with 192 MB (was 64): each ELASTICAT is 13.4 MB and each of its effects
+1.5 MB.
+
+**The side bar.** The randomizer and expression mapper are not drawn for ELASTICAT, nor for FM TONE. Section 102
+said the page hid that bar for FM TONE; it did not until now (the check sat in a branch a synth track never
+reached). `smpLike` in the page answers "does this track read one sound" for both records of a track the page has.
+
+**The effects.** Elasticat's seventeen machines (all but NONE) are seventeen kinds of effect (`IN_ECF` and up,
+device types 80 to 96): CAT DELAY, CAT VERB, CAT LOFI, CAT COMP, DESTROY, ECHO, BLACKHOLE, CAT CHOR, FLANGER, PHASER,
+DJ EQ, DUCK, TAPE ECHO, CASSETTE, MOTION, RINGS, LIMIT. The five that share a name with one of Feverdream's own
+have CAT before it. Each holds one of Elasticat's slots and its 1.5 MB of delay memory, whatever the machine needs,
+taken from one pool (`NPOOL` is 16 now). Each has the machine's values in Elasticat's INSERT order and MIX last; for
+DESTROY, DJ EQ, DUCK, MOTION and LIMIT, MIX is Elasticat's WET. On the Move: in the list of effects, a picture each
+on the belt (the five namesakes use the engine's own pictures), one page, two for DESTROY. In the page: a picture
+each to drag on (`drawEcf`), and a tag in the browser.
+
+**Not what it seems.**
+- DESTROY's DRIVE starts at 30 % and MOTION's PAN at 50 %, where Elasticat starts both at nothing: with
+  Elasticat's own defaults a newly added one would do nothing that is heard.
+- Elasticat shows some effect values in real units (dB, ms, Hz). Here all but LOFI's two are percentages.
+- DUCK listens to the sound coming into it, since an insert here has nothing else to listen to: it ducks its own
+  track when that is loud. Ducking one track from another is not there.
+- The mod matrix reaches the five things the engine moves fast (pitch, cutoff, resonance, level, pan). Aftertouch,
+  mod wheel and expression are in the list of sources and do nothing: nothing feeds them.
+- Left out: the RAZOR, NEIGHBOR and INPUT machines.
+- A new synth track's first place holds the starter sound KEYS, so a new ELASTICAT plays KEYS, not silence.
+- After an undo that changes which sound the track names, the host does not load the other sound again.
+- Back in the Move's sound browser, with no sound before, leaves the one being tried.
+- Cost classes (3 for the instrument, 2 for each effect) are guesses; so is its loudness (`EL_GAIN` 0.8).
+- If sixty-three sounds are put by and none collected, the next is freed at once (as before this change); a
+  copy being made of it just then would read freed memory. Not seen; not ruled out.
+- An effect's meter reads "nothing held back" when nothing comes in; the limiter's own word then is "everything".
+
+Checked by `make elasti-test` (18 checks: the device and its values, silence without a sound, TRIG's pitch and
+key-up, a chord, SLICE and S.POLY, LOOP with the transport and stopped, all 13 warps sounding, LEVEL, PITCH and
+CUTOFF, a value past 31 set, undone and redone, a step lock, the project file; then the effects: all seventeen
+listed and named in nine letters, each changing the sound, each giving the dry sound back with MIX at nothing, four
+in a chain taking and returning their memory, one kept by a project), `tests/elasti103.txt` and
+`tests/elastifx103.txt` on the simulator with their screens looked at, four checks in `make web-test`, and
+`make check`. In a browser, silent: the instrument's six groups, its playhead and grains moving in LOOP with the
+GRAIN warp, and all seventeen effect panels drawn. Not checked: anything on the unit, by ear or by time; the page's
+drags by hand; what the first run of an engine or an effect costs on the Move's sound thread.

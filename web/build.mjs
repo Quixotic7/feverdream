@@ -7,8 +7,8 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const web = dirname(fileURLToPath(import.meta.url)), root = join(web, "..");
-const src = ["plat/web/web.c", "core/cmd.c", "core/view.c", "core/demo.c", "core/model.c", "core/mod.c", "core/devices.c", "core/registry.c", "core/dsp.c", "core/synths.c", "core/fx.c", "core/pool.c", "core/multi.c", "core/seq.c", "core/tumble.c", "core/store.c", "core/rec.c", "core/meter.c"];
-execFileSync("emcc", ["-O2", "--no-entry", "-sSTANDALONE_WASM=1", "-sINITIAL_MEMORY=67108864", "-DFD_NO_FS", "-Icore", ...src, "-o", "web/fd.wasm"],
+const src = ["plat/web/web.c", "core/cmd.c", "core/view.c", "core/demo.c", "core/model.c", "core/mod.c", "core/devices.c", "core/registry.c", "core/dsp.c", "core/synths.c", "core/fx.c", "core/pool.c", "core/multi.c", "core/tone.c", "core/tone_voice.c", "core/tone_pool.c", "core/elasti.c", "core/elasti_fx.c", "core/elasti_eng.c", "core/seq.c", "core/tumble.c", "core/store.c", "core/rec.c", "core/meter.c"];
+execFileSync("emcc", ["-O2", "--no-entry", "-sSTANDALONE_WASM=1", "-sINITIAL_MEMORY=201326592", "-DFD_NO_FS", "-Icore", ...src, "-o", "web/fd.wasm"],
   { cwd: root, stdio: "inherit" });
 
 const rows = [...readFileSync(join(root, "core/font5.h"), "utf8").matchAll(/\{(0x[0-9A-Fa-f]{2}(?:,\s*0x[0-9A-Fa-f]{2}){4})\}/g)]

@@ -24,6 +24,7 @@ const char *w_keynames(void);
 int w_seqof(int t);
 const float *w_tumble(int t);           /* 2 + 12 * 4 numbers */
 const float *w_multi(int t);            /* 24 numbers: MULTI's picture */
+const float *w_elasti(int t);           /* 62 numbers: ELASTICAT's (elasti.h, EL_VIEW) */
 int w_tele(int t, int c, int from, int to, float load, uint8_t *out, int cap);    /* all of the above for one track and clip, as bytes */
 float *w_insgr(int t);                  /* FD_NINS numbers */
 

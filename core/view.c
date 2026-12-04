@@ -13,6 +13,7 @@
 #include "cmd.h"
 #include "core.h"
 #include "multi.h"
+#include "elasti.h"
 #include "view.h"
 
 #define EXPORT FD_EXPORT
@@ -192,7 +193,7 @@ int w_tele(int t, int c, int from, int to, float load, uint8_t *out, int cap)
 {
     int at = 4;
     t = t < 0 ? 0 : t >= FD_NT ? FD_NT - 1 : t, c = c < 0 ? 0 : c >= FD_NC ? FD_NC - 1 : c;
-    if (cap < 4 + (int)sizeof(float) * (176 + FD_NINS + 1 + 32 + 12 + 2 * FD_SCOPE + 2 + FD_NBALL * 4) + FD_NLANE * 8 + 132 + 96)
+    if (cap < 4 + (int)sizeof(float) * (176 + FD_NINS + 1 + 32 + 12 + 2 * FD_SCOPE + 2 + FD_NBALL * 4) + FD_NLANE * 8 + 132 + 96 + (int)sizeof(float) * EL_VIEW)
         return 0;
     out[0] = 132, out[1] = out[2] = out[3] = 0;
 #define F(src, n) memcpy(out + at, src, sizeof(float) * (n)), at += (int)sizeof(float) * (n)
@@ -207,7 +208,8 @@ int w_tele(int t, int c, int from, int to, float load, uint8_t *out, int cap)
 #undef F
     memcpy(out + at, w_lanes(t, c), FD_NLANE * 8), at += FD_NLANE * 8;
     memcpy(out + at, w_wave_in(t, c, from, to), 132), at += 132;
-    memcpy(out + at, w_multi(t), 96), at += 96;         /* MULTI's picture, last: 24 numbers */
+    memcpy(out + at, w_multi(t), 96), at += 96;         /* MULTI's picture: 24 numbers */
+    memcpy(out + at, w_elasti(t), sizeof(float) * EL_VIEW), at += (int)sizeof(float) * EL_VIEW;        /* ELASTICAT's, last */
     return at;
 }
 
@@ -295,6 +297,13 @@ EXPORT const float *w_tumble(int t) { return q_tumble(t & (FD_NT - 1)); }
 /* MULTI's picture (docs/M0-AUDIT.md 101), 24 numbers: how it stands (MU_*), its regions, its recordings, how many are
  * read so far, how many are read from the disk as they play, how many are missing, its lowest and its highest key that
  * plays; then the keys that sound now, sixteen to a number; then the keys that play anything, the same way */
+/* ELASTICAT's picture (elasti.h, el_view): where it reads its sound, the stretch it plays, its slices and its grains */
+EXPORT const float *w_elasti(int t)
+{
+    static float m[EL_VIEW];
+    el_view(t & (FD_NT - 1), m);
+    return m;
+}
 EXPORT const float *w_multi(int t)
 {
     static float m[24];

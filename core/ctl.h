@@ -117,6 +117,7 @@ typedef struct {
     int ov_col;                         /* the colour of the project under the wheel in the projects' list */
     uint8_t sheet[10];                   /* what a device's sheet lists, SH_* */
     int lib_kit, lib_place;             /* the list shown: kits, or presets; and the place a preset goes to: under 0 the instrument, else the effect there */
+    int lib_tone;                       /* .. the presets listed are FM TONE's: after the person's own (lib_mine of them) come FIZZ's factory sounds (docs/M0-AUDIT.md 102) */
     int lib_mine;                       /* .. of the kits listed, how many are the person's own: the rows after them are the Move's (docs/M0-AUDIT.md 64) */
     char lib_rel[160];                  /* .. and, asked to load one of the Move's: its folder and file among them; "" for one of the person's */
     int lib_ask, lib_t;                 /* asked of app.c: LIB_*, for that track */

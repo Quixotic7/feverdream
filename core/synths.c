@@ -315,8 +315,8 @@ static int pluck_run(void *state, const fd_inctx *x, float *l, float *r, int n)
             live++, pluck_render(z, x->v, &z->e.v[k], l, r, n);
     return live;
 }
-const fd_inclass E_FM = { DT_FM, sizeof(ev_t), fm_on, ev_off, ev_all_off, fm_run, 0, 0 };
-const fd_inclass E_PLUCK = { DT_PLUCK, sizeof(pluck_t), pluck_on, ev_off, ev_all_off, pluck_run, 0, 0 };
+const fd_inclass E_FM = { DT_FM, sizeof(ev_t), fm_on, ev_off, ev_all_off, fm_run, 0, 0, 0 };
+const fd_inclass E_PLUCK = { DT_PLUCK, sizeof(pluck_t), pluck_on, ev_off, ev_all_off, pluck_run, 0, 0, 0 };
 
 /* a rack's drum voices, each made by itself for the rack to route (dsp.c, d_pad_out) */
 int e_render(int t, float *l, float *r, int n)

@@ -18,6 +18,7 @@
 
 #include "core.h"
 #include "device.h"
+#include "elasti_fx.h"
 
 #define MAXN 64
 #define PI 3.14159265358979f
@@ -362,7 +363,8 @@ static const fd_fxclass C_GATE = { DT_GATE, sizeof(ins_t), gate_run, gate_meter 
 /* the three large ones: each is one kind of effect whether it sits in a track's chain or on a return */
 static const fd_fxclass C_CHORUS = { DT_CHORUS, sizeof(chor_t), chorus_run, 0 }, C_DELAY = { DT_DELAY, sizeof(delay_t), delay_run, 0 };
 static const fd_fxclass C_REVERB = { DT_REVERB, sizeof(reverb_t), reverb_run, 0 };
-static const fd_fxclass *const BY_INS[IN_N] = { 0, &C_DRIVE, &C_CRUSH, &C_FILTER, &C_COMP, &C_EQ, &C_TREM, &C_CHORUS, &C_GATE, &C_DELAY, &C_REVERB, &C_LOFI };
+static const fd_fxclass *const BY_INS[IN_N] = { 0, &C_DRIVE, &C_CRUSH, &C_FILTER, &C_COMP, &C_EQ, &C_TREM, &C_CHORUS, &C_GATE, &C_DELAY, &C_REVERB, &C_LOFI,
+    &ECF_CLASS[0], &ECF_CLASS[1], &ECF_CLASS[2], &ECF_CLASS[3], &ECF_CLASS[4], &ECF_CLASS[5], &ECF_CLASS[6], &ECF_CLASS[7], &ECF_CLASS[8], &ECF_CLASS[9], &ECF_CLASS[10], &ECF_CLASS[11], &ECF_CLASS[12], &ECF_CLASS[13], &ECF_CLASS[14], &ECF_CLASS[15], &ECF_CLASS[16] };
 static const fd_fxclass *const BY_RET[3] = { &C_DELAY, &C_REVERB, &C_CHORUS };
 static const int RET_BASE[3] = { FX_DL_TIME, FX_RV_SIZE, FX_CH_RATE };       /* where each kind's values begin in the returns' row */
 
@@ -463,7 +465,8 @@ static void plan(void)
     }
 }
 /* Large states made ready (pool.c). Called by any thread but the one that makes the sound. */
-void x_provide(void) { pool_provide(); }
+void el_serve(void);
+void x_provide(void) { pool_provide(); el_serve(); }
 /* Where one thread does everything (the page's engine, the checks, a host before its sound starts): every device is
  * given its state now, so the next stretch of sound has them all. */
 void x_settle(void)
@@ -496,7 +499,7 @@ void x_init(void)
     memset(SLAB, 0, sizeof SLAB), memset(g_slab, 0, sizeof g_slab);
     memset(LKM, 0, sizeof LKM);
     g_env = 0;
-    pool_of(sizeof(delay_t)), pool_of(sizeof(reverb_t)), pool_of(sizeof(chor_t)), pool_of(sizeof(lofi_t));
+    pool_of(sizeof(delay_t)), pool_of(sizeof(reverb_t)), pool_of(sizeof(chor_t)), pool_of(sizeof(lofi_t)), pool_of(ECF_CLASS[0].state_size);
     pool_provide();
 }
 

@@ -971,7 +971,7 @@ static int mu_peek(const void *state, const fd_inctx *x, int what, float *out)
     *out = best->env;
     return best->stage == 3 ? 3 : best->stage >= 1 ? 1 : 0;
 }
-const fd_inclass E_MULTI = { DT_MULTI, sizeof(mu_state), mu_on, mu_off, mu_all_off, mu_render, 0, mu_peek };
+const fd_inclass E_MULTI = { DT_MULTI, sizeof(mu_state), mu_on, mu_off, mu_all_off, mu_render, 0, mu_peek, 0 };
 
 /* ------------------------------------------------------------------ a host that hands the recordings over */
 static void mu_retire(mu_inst *in);

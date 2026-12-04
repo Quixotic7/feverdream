@@ -42,7 +42,7 @@ int r_list(fd_project *p, int t, fd_inst *o, int max)
     k = &p->t[t];
     n = put(o, n, max, k->id_seq, r_type_seq(k->seq), RL_SEQ, 0, !(k->off & OFF_SEQ), k->seq == SQ_TUMBLE ? k->seqp : 0, k->seq == SQ_TUMBLE ? TB_NP : 0);
     if (k->type == TY_SYNTH)
-        n = put(o, n, max, k->id_src, r_type_engine(k->engine), RL_SRC, 0, !(k->off & OFF_SOUND), k->synth, SY_NP);
+        n = put(o, n, max, k->id_src, r_type_engine(k->engine), RL_SRC, 0, !(k->off & OFF_SOUND), k->synth, FD_NSYNV);
     else if (k->type == TY_AUDIO)
         n = put(o, n, max, k->id_src, r_type(DT_LOOP), RL_SRC, 0, !(k->off & OFF_SOUND), k->synth, LP_NP);
     else if (k->type == TY_SAMPLER)
@@ -130,6 +130,14 @@ char *r_catalog(size_t *n)
             fprintf(f, "%s\n {\"id\":%d,\"name\":\"%s\",\"label\":\"%s\",\"kind\":%d,\"min\":%g,\"max\":%g,\"def\":%g,\"curve\":%d,\"unit\":%d,\"pic\":%d,\"lock\":%d",
                     j ? "," : "", q->id, q->name, q->label, q->kind, (double)q->min, (double)q->max, (double)q->def, q->curve, q->unit, q->picto,
                     (q->flags & PF_LOCK) && y->lock ? 1 : 0);
+            if (q->kind == K_INT && q->choices) {       /* a whole number with words for some of what it counts: by the number */
+                int first = 1;
+                fprintf(f, ",\"texts\":{");
+                for (k = (int)q->min; k <= (int)q->max; k++)
+                    if (q->choices[k - (int)q->min])
+                        fprintf(f, "%s\"%d\":\"%s\"", first ? "" : ",", k, q->choices[k - (int)q->min]), first = 0;
+                fprintf(f, "}");
+            }
             if (q->kind == K_CHOICE && q->choices) {
                 fprintf(f, ",\"choices\":[");
                 for (k = 0; k <= (int)q->max; k++)

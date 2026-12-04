@@ -9,6 +9,8 @@
 
 #include "ctl.h"
 #include "multi.h"
+#include "tone.h"
+#include "elasti.h"
 
 #define XL(s, x, y, t) g_text(s, x, y, t, 1, 4)
 #define LG(s, x, y, t) g_text(s, x, y, t, 1, 2)
@@ -376,6 +378,74 @@ static void ic_lofi(gfx *s, int x, int y)               /* steps, with a piece m
     g_fill(s, x + 13, y + 7, 3, 3, 1), g_fill(s, x + 16, y + 11, 2, 3, 1);
     g_dots(s, x + 1, y + 16, 16, 2);
 }
+/* Elasticat's effect machines (elasti_fx.c): the five it shares a name with take the engine's own pictures */
+static void ic_destroy(gfx *s, int x, int y)            /* a wave broken into teeth */
+{
+    const int p[] = { x + 1, y + 13, x + 4, y + 3, x + 6, y + 12, x + 9, y + 2, x + 11, y + 15, x + 14, y + 5, x + 17, y + 13 };
+    poly(s, p, 7);
+}
+static void ic_echo(gfx *s, int x, int y)               /* echoes on two sides, the lower ones later */
+{
+    g_fill(s, x + 1, y + 1, 2, 7, 1), g_fill(s, x + 7, y + 4, 2, 4, 1), g_fill(s, x + 13, y + 6, 2, 2, 1);
+    g_fill(s, x + 4, y + 10, 2, 7, 1), g_fill(s, x + 10, y + 13, 2, 4, 1), g_fill(s, x + 16, y + 15, 2, 2, 1);
+}
+static void ic_bhole(gfx *s, int x, int y)              /* a ring, and what falls into it */
+{
+    g_circ(s, x + 9, y + 9, 8, 1), g_disc(s, x + 9, y + 9, 3, 1);
+    g_dots(s, x + 3, y + 9, 4, 2), g_dots(s, x + 13, y + 9, 4, 2);
+}
+static void ic_flanger(gfx *s, int x, int y)            /* a comb: teeth close together */
+{
+    int i;
+    g_hl(s, x + 1, y + 3, 16, 1);
+    for (i = 0; i < 5; i++)
+        g_vl(s, x + 2 + i * 3 + (i > 2), y + 3, 13 - i * 2, 1);
+}
+static void ic_phaser(gfx *s, int x, int y)             /* a level with two notches cut in it */
+{
+    const int p[] = { x + 1, y + 4, x + 4, y + 4, x + 6, y + 15, x + 8, y + 4, x + 11, y + 4, x + 13, y + 15, x + 15, y + 4, x + 17, y + 4 };
+    poly(s, p, 8);
+}
+static void ic_djeq(gfx *s, int x, int y)               /* three bands: one up, one killed, one down */
+{
+    g_hl(s, x + 1, y + 9, 16, 1);
+    g_fill(s, x + 2, y + 3, 4, 6, 1), g_rect(s, x + 7, y + 9, 4, 8, 1), g_fill(s, x + 12, y + 9, 4, 4, 1);
+}
+static void ic_duck(gfx *s, int x, int y)               /* a level that dips and comes back */
+{
+    const int p[] = { x + 1, y + 4, x + 5, y + 4, x + 7, y + 14, x + 13, y + 5, x + 17, y + 4 };
+    poly(s, p, 5);
+    g_dots(s, x + 1, y + 16, 16, 2);
+}
+static void ic_tape(gfx *s, int x, int y)               /* two reels and the tape between them */
+{
+    g_circ(s, x + 4, y + 7, 4, 1), g_circ(s, x + 13, y + 7, 4, 1), g_set(s, x + 4, y + 7, 1), g_set(s, x + 13, y + 7, 1);
+    g_hl(s, x + 4, y + 12, 10, 1);
+    g_fill(s, x + 2, y + 15, 2, 2, 1), g_fill(s, x + 7, y + 16, 2, 1, 1), g_set(s, x + 12, y + 16, 1);
+}
+static void ic_cass(gfx *s, int x, int y)               /* a cassette: its shell, its two hubs */
+{
+    g_rect(s, x + 1, y + 3, 16, 12, 1);
+    g_circ(s, x + 6, y + 8, 2, 1), g_circ(s, x + 12, y + 8, 2, 1);
+    g_hl(s, x + 5, y + 13, 8, 1);
+}
+static void ic_motion(gfx *s, int x, int y)             /* a thing going from side to side */
+{
+    g_disc(s, x + 9, y + 9, 3, 1);
+    g_line(s, x + 1, y + 9, x + 4, y + 6, 1), g_line(s, x + 1, y + 9, x + 4, y + 12, 1);
+    g_line(s, x + 17, y + 9, x + 14, y + 6, 1), g_line(s, x + 17, y + 9, x + 14, y + 12, 1);
+}
+static void ic_rings(gfx *s, int x, int y)              /* one wave times another: a ring with a cross in it */
+{
+    g_circ(s, x + 9, y + 9, 7, 1);
+    g_line(s, x + 5, y + 5, x + 13, y + 13, 1), g_line(s, x + 13, y + 5, x + 5, y + 13, 1);
+}
+static void ic_limit(gfx *s, int x, int y)              /* a wave whose top is cut off at a line */
+{
+    const int p[] = { x + 1, y + 14, x + 5, y + 5, x + 12, y + 5, x + 17, y + 14 };
+    poly(s, p, 4);
+    g_dots(s, x + 1, y + 3, 16, 2);
+}
 static void ic_plug(gfx *s, int x, int y)               /* a device made outside the engine: a plug */
 {
     g_rect(s, x + 5, y + 6, 8, 8, 1);
@@ -402,10 +472,11 @@ typedef void (*icon_fn)(gfx *, int, int);
 
 static icon_fn chain_icon(int t, int dv)
 {
-    static const icon_fn FX[IN_N] = { ic_plug, ic_drive, ic_crush, ic_filter, ic_comp, ic_eq, ic_trem, ic_chorus, ic_gate, ic_delay, ic_reverb, ic_lofi };
+    static const icon_fn FX[IN_N] = { ic_plug, ic_drive, ic_crush, ic_filter, ic_comp, ic_eq, ic_trem, ic_chorus, ic_gate, ic_delay, ic_reverb, ic_lofi,
+        ic_delay, ic_reverb, ic_lofi, ic_comp, ic_destroy, ic_echo, ic_bhole, ic_chorus, ic_flanger, ic_phaser, ic_djeq, ic_duck, ic_tape, ic_cass, ic_motion, ic_rings, ic_limit };
     const int slot = DV_INS_SLOT(dv);
     if (slot >= 0)
-        return P.t[t].ins[slot] < IN_N ? FX[P.t[t].ins[slot]] : ic_plug;
+        return P.t[t].ins[slot] < IN_N && FX[P.t[t].ins[slot]] ? FX[P.t[t].ins[slot]] : ic_plug;
     switch (dv) {
     case DV_PADS: return ic_pads;
     case DV_SEQ: return c_tumbling(t) ? ic_tumble : P.t[t].seq == SQ_LANES && P.t[t].type == TY_KIT ? ic_lanes : ic_seq;
@@ -1770,6 +1841,98 @@ static void draw_multi(gfx *s)
     page_name(s, nm, IN_Y);
     corner(s);
 }
+/* FM TONE's front item (docs/M0-AUDIT.md 102): its algorithm. The four operators stand in a row, B2 B1 A C; a line
+ * over two of them: the one it leaves shapes the one it comes down on; a filled operator is one that is heard, and a
+ * loop on a corner is the one that feeds itself. Under it, what the sound is called. */
+static void tone_name(int t, char *out, int cap);
+/* ELASTICAT's front item (docs/M0-AUDIT.md 103): the sound it reads, across the screen. The stretch it plays stands
+ * between two posts, and what lies outside it is drawn thin; a slice machine has a tick at each slice; a bar moves
+ * where it reads, one for each slice sounding. Under it, the sound's name. */
+static void draw_elasti(gfx *s)
+{
+    const int t = C.trk;
+    const fd_track *k = &P.t[t];
+    const fd_dev *d = c_dev(t);
+    const int mach = (int)lroundf(k->synth[EL_MACH]);
+    float v[EL_VIEW];
+    int i, a, b;
+    marks(s, d->npage, -1, 1, 1, 0);
+    if (!d_sample_data(t, 0)) {
+        g_hl(s, 2, 25, 124, 1);
+        page_name(s, "NO SOUND", IN_Y);
+        corner(s);
+        return;
+    }
+    {   /* the stretch: the range, and the loop inside it */
+        const float rs = k->synth[EL_RSTART], re = k->synth[EL_REND], ls = k->synth[EL_START], le = k->synth[EL_END];
+        const float lo = rs + (re - rs) * ls, hi = rs + (re - rs) * le;
+        a = 2 + (int)lroundf((lo < hi ? lo : hi) * 123), b = 2 + (int)lroundf((lo < hi ? hi : lo) * 123);
+    }
+    for (i = 0; i < 124; i++) {
+        const int x = 2 + i, h = (int)(d_sample_peak(t, 0, i, 124) * 16);
+        if (x >= a && x <= b)
+            g_vl(s, x, 25 - h, h * 2 + 1, 1);
+        else if (i & 1)
+            g_vl(s, x, 25 - h / 2, h + 1, 1);
+    }
+    g_vl(s, a, 7, 37, 1), g_vl(s, b, 7, 37, 1);
+    g_hl(s, a, 7, 3, 1), g_hl(s, b - 2, 7, 3, 1), g_hl(s, a, 43, 3, 1), g_hl(s, b - 2, 43, 3, 1);
+    if (mach == ELM_SLICE || mach == ELM_POLY) {
+        const int n = (int)lroundf(k->synth[EL_SCOUNT]);
+        for (i = 1; i < n && n > 0; i++)
+            g_vl(s, a + (b - a) * i / n, 41, 3, 1);
+    }
+    if (el_view(t, v) && v[0] > 0) {
+        if (mach == ELM_SLICE || mach == ELM_POLY) {
+            for (i = 0; i < 8; i++)
+                if (v[5 + i] >= 0)
+                    g_inv(s, 2 + (int)lroundf(v[5 + i] * 123), 8, 1, 35);
+        } else
+            g_inv(s, 2 + (int)lroundf(v[1] * 123), 8, 1, 35);
+    }
+    page_name(s, d_sample_name(t, 0), IN_Y);
+    corner(s);
+}
+static void tone_name(int t, char *out, int cap)
+{
+    int k;
+    snprintf(out, (size_t)cap, "%s", P.t[t].dname[0] ? P.t[t].dname : tn_preset_name(P.t[t].preset));
+    for (k = 0; out[k]; k++)
+        out[k] = (char)toupper((unsigned char)out[k]);
+}
+static void draw_tone(gfx *s)
+{
+    static const char *const OP[4] = { "C", "A", "B1", "B2" };
+    const int t = C.trk, algo = tn_raw(0, P.t[t].synth[0]);
+    const fd_dev *d = c_dev(t);
+    uint8_t mod[4];
+    char nm[16];
+    int fb = -1, ox = 0, oy = 0, i, m, lane = 0;
+    tn_algo(algo, mod, &fb, &ox, &oy);
+    marks(s, d->npage, -1, 1, 1, 0);
+    for (i = 0; i < 4; i++) {
+        const int x = 2 + (3 - i) * 32, heard = ((ox | oy) >> i) & 1;
+        if (heard) g_fill(s, x, 23, 28, 18, 1);
+        else g_rect(s, x, 23, 28, 18, 1);
+        g_textc(s, x + 14, 25, OP[i], !heard, 2);
+        if (i == fb) {                                  /* feeds itself: out of its top and back in */
+            g_rect(s, x + 21, 18, 7, 6, 1);
+        }
+    }
+    for (m = 3; m >= 0; m--)                            /* each line: from the one that shapes to the one shaped, the nearest pairs lowest */
+        for (i = 0; i < 4; i++)
+            if (i != m && ((mod[i] >> m) & 1)) {
+                const int xa = 2 + (3 - m) * 32 + 9, xb = 2 + (3 - i) * 32 + 5 + (lane & 1) * 6, y = 19 - lane * 4 < 6 ? 6 : 19 - lane * 4;
+                g_vl(s, xa, y, 23 - y, 1);
+                g_hl(s, xa < xb ? xa : xb, y, (xa < xb ? xb - xa : xa - xb) + 1, 1);
+                g_vl(s, xb, y, 23 - y, 1);
+                g_line(s, xb - 2, 20, xb, 22, 1), g_line(s, xb + 2, 20, xb, 22, 1);       /* (its head: down into the one shaped) */
+                lane++;
+            }
+    tone_name(t, nm, sizeof nm);
+    page_name(s, nm, IN_Y);
+    corner(s);
+}
 static void draw_front(gfx *s)                          /* the sampler's front item: its sample. An audio track's: the sound its chosen clip plays */
 {
     const int t = C.trk, audio = P.t[t].type == TY_AUDIO, slot = audio ? c_clip()->au - 1 : P.t[t].type == TY_KIT ? m_cur_slot(&P.t[t]) : 0;
@@ -2109,6 +2272,10 @@ static void draw_note(gfx *s)
     } else if (C.indev[t] && C.page[t][C.dev[t]] < 0) {
         if (P.t[t].type == TY_SYNTH && P.t[t].engine == EN_MULTI)
             draw_multi(s);
+        else if (P.t[t].type == TY_SYNTH && P.t[t].engine == EN_TONE)
+            draw_tone(s);
+        else if (P.t[t].type == TY_SYNTH && P.t[t].engine == EN_ELASTI)
+            draw_elasti(s);
         else
             draw_front(s);
         return;
@@ -2372,6 +2539,16 @@ void ui_words(char *out, int cap)
             snprintf(out, (size_t)cap, "%s, loading %s, %d of %d recordings", d->say, in->name, in->done, in->nsmp);
         else
             snprintf(out, (size_t)cap, "%s, %s. Press to choose one", d->say, in->state == MU_FAILED ? "its instrument could not be read" : "no instrument");
+    } else if (C.page[t][C.dev[t]] < 0 && k->type == TY_SYNTH && k->engine == EN_TONE) {
+        tone_name(t, b, sizeof b);
+        snprintf(out, (size_t)cap, "%s, sound, %s, algorithm %d. Press to choose a sound", d->say, b, tn_raw(0, k->synth[0]));
+    } else if (C.page[t][C.dev[t]] < 0 && k->type == TY_SYNTH && k->engine == EN_ELASTI) {
+        const fd_param *pm = &d->par[EL_MACH];
+        if (d_sample_data(t, 0))
+            snprintf(out, (size_t)cap, "%s, sound, %s, machine %s, warp %s. Press to choose a sound", d->say, d_sample_name(t, 0),
+                     pm->choices[(int)lroundf(k->synth[EL_MACH]) & 3], el_warp_name((int)lroundf(k->synth[EL_MODE])));
+        else
+            snprintf(out, (size_t)cap, "%s, no sound. Press to choose one", d->say);
     } else if (C.page[t][C.dev[t]] < 0)
         snprintf(out, (size_t)cap, "%s, sample, %s", d->say, d_sample_name(t, k->type == TY_KIT ? m_cur_slot(k) : 0));
     else if (c_pad_page(t))

@@ -67,6 +67,10 @@ static void slot_sound(int t, int s)
     memcpy(keep, P.t[t].slot[s].path, sizeof keep);
     if (s == 0 && mu_is_file(keep))                     /* a MULTI's instrument is named there: the page hands it over (w_multi_*) */
         return;
+    if (!keep[0] && P.t[t].type == TY_SYNTH) {          /* a synth track names no sound, but for an ELASTICAT that has been given one (docs/M0-AUDIT.md 103) */
+        d_sample_none(t, s);
+        return;
+    }
     if (!keep[0] && P.t[t].type == TY_KIT && P.t[t].slot[s].src != SRC_DRUM) {      /* a kit's pad that holds nothing */
         d_sample_none(t, s);
         return;

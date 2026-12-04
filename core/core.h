@@ -41,7 +41,7 @@ enum { C_OFF = 0, C_DGREY = 124, C_GREY = 119, C_LGREY = 118, C_WHITE = 120, C_G
 /* ------------------------------------------------------------------ parameters (ARCHITECTURE.md 4) */
 enum { K_CONT, K_INT, K_CHOICE, K_TOGGLE };
 enum { CV_LIN, CV_EXP, CV_BI, CV_GAIN };
-enum { U_NONE, U_HZ, U_MS, U_DB, U_PCT, U_SEMI, U_STEPS, U_CENT, U_BPM, U_LEN, U_MICRO, U_COND, U_PAN, U_X, U_RPM, U_NUM };
+enum { U_NONE, U_HZ, U_MS, U_DB, U_PCT, U_SEMI, U_STEPS, U_CENT, U_BPM, U_LEN, U_MICRO, U_COND, U_PAN, U_X, U_RPM, U_NUM, U_HUND };
 /* each parameter's icon (core/icons.c, docs/DESIGN.md 3.1): what it does, drawn */
 enum { PIC_BAR, PIC_CUTOFF, PIC_RES, PIC_ENVAMT, PIC_KEYTRK, PIC_FA, PIC_FD, PIC_FS, PIC_FR, PIC_AA, PIC_AD, PIC_AS,
        PIC_AR, PIC_WAVE1, PIC_WAVE2, PIC_LWAVE, PIC_OCT2, PIC_OCTAVE, PIC_DETUNE, PIC_OSCMIX, PIC_SUB, PIC_NOISE,
@@ -106,7 +106,7 @@ enum { TG_MICRO, TG_RATCH, TG_CHANCE, TG_COND, TG_FUNC, TG_AMOUNT, TG_LENGTH, TG
        CL_DIR, SQ_NP };
 enum { MX_LEVEL, MX_PAN, MX_S1, MX_S2, MX_NP };      /* the two sends: to return A and to return B */
 /* the starter sounds. A synth track's engine chooses which of these its values (fd_track.synth) mean */
-enum { EN_SUB, EN_FM, EN_PLUCK, EN_MULTI, EN_N };
+enum { EN_SUB, EN_FM, EN_PLUCK, EN_MULTI, EN_TONE, EN_ELASTI, EN_N };
 /* MULTI's values (multi.c, docs/M0-AUDIT.md 101): its level; semitones up or down; time added to every region's attack;
  * every region's release made shorter or longer (the middle leaves it); a low-pass over them all (full: none) and its
  * resonance; how much the strength of a note matters; how many voices it may sound at once */
@@ -118,7 +118,9 @@ enum { PL_TONE, PL_DAMP, PL_DECAY, PL_POS, PL_UNISON, PL_DETUNE, PL_RELEASE, PL_
 enum { SRC_SAMPLE, SRC_DRUM };
 enum { DR_WAVE, DR_PITCH, DR_SWEEP, DR_SWEEPT, DR_DECAY, DR_NOISE, DR_NDECAY, DR_NTONE, DR_DRIVE, DR_PAN, DR_LEVEL, DR_NP };
 /* effects: two inserts a track, each of a kind with up to four values; three returns and the master for the project */
-enum { IN_NONE, IN_DRIVE, IN_CRUSH, IN_FILTER, IN_COMP, IN_EQ, IN_TREM, IN_CHORUS, IN_GATE, IN_DELAY, IN_REVERB, IN_LOFI, IN_N };
+enum { IN_NONE, IN_DRIVE, IN_CRUSH, IN_FILTER, IN_COMP, IN_EQ, IN_TREM, IN_CHORUS, IN_GATE, IN_DELAY, IN_REVERB, IN_LOFI,
+       IN_ECF,                  /* seventeen from here: Elasticat's effect machines (elasti_fx.h) */
+       IN_N = IN_ECF + 17 };
 enum { OFF_SEQ = 1, OFF_SOUND = 2, OFF_INS = 4 };
 #define FD_NINS 4
 #define FD_INSP 16              /* values an effect has room for: device.h, FD_NVAL */
@@ -126,6 +128,7 @@ enum { FX_DL_TIME, FX_DL_FB, FX_DL_TONE, FX_DL_WIDTH, FX_DL_LEVEL, FX_RV_SIZE, F
        FX_RV_LEVEL, FX_CH_RATE, FX_CH_DEPTH, FX_CH_LEVEL, FX_MS_DRIVE, FX_MS_GLUE, FX_NP };
 extern const char *const FD_ENGINE_NAME[EN_N];
 extern const char *const FD_INSERT_NAME[IN_N];
+#define FD_NSYNV 128            /* the room a track has for its instrument's values: FM TONE has 115 (docs/M0-AUDIT.md 102) */
 #define FD_NPAR 32              /* the most parameters a sound has (the size of a voice's own copy) */
 
 enum { FN_NONE, FN_RESTART, FN_REVERSE, FN_FORWARD, FN_FLIP, FN_RANDOM, FN_RNDFN, FN_LEAP, FN_JUMP, FN_JUMPPG,
@@ -317,7 +320,7 @@ typedef struct {
     fd_map map[FD_NMAP];
     float mac[FD_NMAC];
     char macname[FD_NMAC][12];
-    float synth[SY_NP];
+    float synth[FD_NSYNV];
     fd_slot slot[FD_NSLOT];     /* a kit's pads, and past them its pads' further layers; a sampler's one sound; an audio track's sixteen sounds */
     uint8_t lay[FD_NPAD][FD_NLAY - 1];  /* each pad's layers past its first, by place, in order; 0: no more */
     uint8_t lay_sel;            /* which of the chosen pad's layers is shown and edited: 0 its first */
@@ -487,8 +490,9 @@ const char *u_redo(void);
  * project file says a device is. */
 enum { CAT_SEQ, CAT_INSTRUMENT, CAT_PAD, CAT_FX, CAT_RETURN, CAT_MIX, CAT_STRIP, CAT_N };
 enum { DT_STEP = 1, DT_LANES = 2, DT_TUMBLE = 3, DT_SUB = 16, DT_FM = 17, DT_PLUCK = 18, DT_SAMPLER = 19, DT_KIT = 20, DT_PADSMP = 21,
-       DT_DRUM = 22, DT_PADSTRIP = 23, DT_LOOP = 24, DT_MULTI = 25, DT_DRIVE = 32, DT_CRUSH = 33, DT_FILTER = 34, DT_COMP = 35, DT_EQ = 36, DT_TREM = 37, DT_CHORUS_INS = 38, DT_GATE = 39, DT_DELAY_INS = 40, DT_REVERB_INS = 41, DT_LOFI = 42, DT_DELAY = 48,
-       DT_REVERB = 49, DT_CHORUS = 50, DT_MASTER = 51, DT_MIX = 64 };
+       DT_DRUM = 22, DT_PADSTRIP = 23, DT_LOOP = 24, DT_MULTI = 25, DT_TONE = 26, DT_ELASTI = 27, DT_DRIVE = 32, DT_CRUSH = 33, DT_FILTER = 34, DT_COMP = 35, DT_EQ = 36, DT_TREM = 37, DT_CHORUS_INS = 38, DT_GATE = 39, DT_DELAY_INS = 40, DT_REVERB_INS = 41, DT_LOFI = 42, DT_DELAY = 48,
+       DT_REVERB = 49, DT_CHORUS = 50, DT_MASTER = 51, DT_MIX = 64,
+       DT_ECF = 80 };           /* 80..96: Elasticat's effects, in its machines' order */
 typedef struct {
     uint16_t type;              /* DT_* */
     uint8_t version;            /* of its parameters' meaning: a file says which it was written with */

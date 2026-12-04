@@ -99,7 +99,7 @@ static int load_slot(int t, int s)                      /* 0: its file could not
     app_unlock();
     if (s == 0 && mu_is_file(path))                     /* a MULTI's instrument is named there: no sound of this kind, and multi.c reads it */
         return 1;
-    if (!path[0] && (P.t[t].type == TY_KIT || P.t[t].type == TY_EMPTY)) {            /* a kit's pad that holds nothing: no sound, and nothing missing */
+    if (!path[0] && (P.t[t].type == TY_KIT || P.t[t].type == TY_EMPTY || P.t[t].type == TY_SYNTH)) {       /* (a synth track names a sound only for an ELASTICAT: docs/M0-AUDIT.md 103) */            /* a kit's pad that holds nothing: no sound, and nothing missing */
         d_sample_none(t, s);
         return 1;
     }

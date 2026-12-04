@@ -62,7 +62,7 @@ typedef struct {
     int nnames, names_ok;
     /* PRESET_LOAD: the kind of device the preset is for, its values (by id), which preset of the engine's own it began as; or why it will not do */
     const void *ptype;
-    float pvals[32];
+    float pvals[128];           /* (FD_NSYNV: the most values a device has) */
     char ppath[160];            /* .. and, of a pad's or a sampler's preset, the sound it names */
     char pname[12];             /* PRESET_LOAD, KIT_LOAD: what the text calls itself */
     int ppreset, kit_ok, kit_left;      /* KIT_LOAD: the kit is read into proj's first track; how many of its devices are not installed */

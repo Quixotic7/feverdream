@@ -35,8 +35,18 @@ export function presetOf(model, t, place, cat, name, pad = 0) {
 }
 // what a preset's text says it is, without loading it: { name, type, uid, path: the sound it names, if it names one } or null
 export function presetInfo(text) {
-  try { const j = JSON.parse(text); return j && j["feverdream-preset"] === 1 && j.device ? { name: tidy(j.name), type: j.device.type, uid: j.device.uid || "", path: j.device.path || "" } : null; } catch { return null; }
+  try {
+    const j = JSON.parse(text);
+    if (isFizz(j)) return { name: tidy(j.name) || "FIZZ SOUND", type: DT_TONE, uid: "", path: "" };
+    return j && j["feverdream-preset"] === 1 && j.device ? { name: tidy(j.name), type: j.device.type, uid: j.device.uid || "", path: j.device.path || "" } : null;
+  } catch { return null; }
 }
+// A sound of FIZZ's (a .fizzsnd file: FIZZ's own text, FM TONE's patch in it as FIZZ packs it) is a preset of FM TONE's
+// here, kept and loaded as the text it is: the engine reads it (core/store.c, docs/M0-AUDIT.md 102). A FIZZ library
+// (.fizzlib) is a zip of them.
+const DT_TONE = 26;                                     // FM TONE's kind (core.h)
+const isFizz = (j) => !!j && j.format === "fizz-sound" && !!j.patch && typeof j.patch.blob === "string" && (j.patch.blobVersion === 5 || j.patch.blobVersion === 6);
+const fizzPreset = (text) => { try { const j = JSON.parse(text); return isFizz(j) ? { name: tidy(j.name) || "FIZZ SOUND", kind: "instrument", device: "FM TONE", text } : null; } catch { return null; } };
 // The kit of kit track t: { name, text, refs: the pads that play a sound which is not one of the engine's own, as { slot, ref } }.
 // The sounds themselves are the caller's to gather. null where the track is not a kit.
 export function kitOf(model, t, name) {
@@ -74,7 +84,8 @@ export function libraryZip(lib) {
 // A library read back out of such a file; also takes one preset's own text. null: neither.
 export async function libraryFrom(bytes) {
   if (!(bytes.length > 4 && bytes[0] === 0x50 && bytes[1] === 0x4b)) {
-    const info = presetInfo(dec.decode(bytes));
+    const info = presetInfo(dec.decode(bytes)), fz = fizzPreset(dec.decode(bytes));
+    if (fz) return { presets: [fz], kits: [] };
     return info ? { presets: [{ name: info.name || "PRESET", kind: "", device: "", text: dec.decode(bytes) }], kits: [] } : null;
   }
   let all;
@@ -82,7 +93,8 @@ export async function libraryFrom(bytes) {
   const out = { presets: [], kits: [] };
   for (const [name, data] of all) {
     try {
-      if (/^presets\/[^/]+\.json$/.test(name)) {
+      if (/\.fizzsnd$/i.test(name)) { const fz = fizzPreset(dec.decode(data)); if (fz) out.presets.push(fz); }       // a FIZZ library, or FIZZ sounds put in any zip
+      else if (/^presets\/[^/]+\.json$/.test(name)) {
         const j = JSON.parse(dec.decode(data)), info = presetInfo(JSON.stringify(j.preset)), wav = j.sound ? all.get(name.slice(0, -5) + ".wav") : null;
         if (info) out.presets.push({ name: info.name, kind: j.kind || "", device: j.of || "", text: JSON.stringify(j.preset), ...(wav ? { sound: { name: j.sound, wav } } : {}) });
       }

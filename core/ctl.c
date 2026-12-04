@@ -15,6 +15,7 @@
 #include "cmd.h"
 #include "ctl.h"
 #include "multi.h"
+#include "tone.h"
 
 fd_ctl C;
 
@@ -555,7 +556,7 @@ int c_target(int i, fd_target *o)
         return 0;
     if (o->dv == DV_MIX && o->p->id >= RT)              /* a route: no device's value, and no step can lock it */
         o->dv = DV_ROUTE;
-    if (o->dv == DV_SOUND && o->p->id >= KP)            /* the pad's routing: not the sound's, and no step can lock it */
+    if (o->dv == DV_SOUND && o->p->id >= KP && P.t[o->track].type == TY_KIT)       /* the pad's routing: not the sound's, and no step can lock it. (On a kit alone: FM TONE's values go on past the thirty-second, docs/M0-AUDIT.md 102) */
         o->dv = DV_STRIP;
     if (c_held_steps(0)) {                              /* a held step: its trig values, or a lock of the sound */
         if (o->dv == DV_SEQ && o->p->id <= TG_SLIDE)
@@ -1429,7 +1430,9 @@ static void ov_say(void)
     if (C.ov == OV_BROWSE)
         br_say();
     else if (C.ov == OV_LIB && C.lib_kit && C.ov_sel >= C.lib_mine)
-        say("%s, a Move kit", b);                       /* one of the Move's own, after the person's */
+        say("%s, a Move kit", b);
+    else if (C.ov == OV_LIB && !C.lib_kit && C.lib_tone && C.ov_sel >= C.lib_mine)
+        say("%s, a factory sound", b);                       /* one of the Move's own, after the person's */
     else if (C.ov == OV_PMENU && C.ov_sel == 0)
         say("Project %s", b);
     else if (C.ov == OV_PROJ && C.ov_sel < C.nbrowse && !strcmp(C.browse[C.ov_sel % NBROWSE], st_project_name()))
@@ -1551,7 +1554,7 @@ static void br_seek(const char *path)
 static void br_open(void)
 {
     const fd_track *t = T();
-    C.br.t = C.trk, C.br.slot = t->type == TY_KIT ? m_cur_slot(t) : t->type == TY_SAMPLER ? 0 : -1;      /* (a kit: the chosen pad's chosen layer) */
+    C.br.t = C.trk, C.br.slot = t->type == TY_KIT ? m_cur_slot(t) : t->type == TY_SAMPLER || (t->type == TY_SYNTH && t->engine == EN_ELASTI) ? 0 : -1;      /* (a kit: the chosen pad's chosen layer; an ELASTICAT reads its track's first place, as a sampler does) */
     C.br.multi = t->type == TY_SYNTH && t->engine == EN_MULTI;
     if (C.br.multi)
         C.br.slot = 0, C.br.place = -1, C.br.rel[0] = 0;
@@ -1911,6 +1914,12 @@ static void lib_open(int kit, int place)
     C.nbrowse = C.lib_mine = st_lib_list(C.lib_sub, kit, C.browse, NBROWSE);
     if (kit)
         C.nbrowse = lib_movekits(C.nbrowse);
+    C.lib_tone = !kit && place < 0 && T()->type == TY_SYNTH && T()->engine == EN_TONE;
+    if (C.lib_tone) {                                   /* FM TONE's: the person's own, FIZZ's sound files among them, then FIZZ's factory sounds */
+        int i;
+        for (i = 0; i < tn_preset_n() && C.nbrowse < NBROWSE; i++)
+            snprintf(C.browse[C.nbrowse++], 160, "%s", tn_preset_name(i));
+    }
     if (!C.nbrowse) {
         toast(kit ? "NO KITS" : "NO PRESETS", "SAVE ONE");
         if (kit) say("There are no kits of yours yet. Save Kit, in the same list, keeps this one");
@@ -2469,6 +2478,19 @@ static void ov_press(void)
         const int forget = C.del.down != 0, code = 1 + C.ov_sel + (forget ? 1000 : 0), moves = C.lib_kit && C.ov_sel >= C.lib_mine;
         char shown[48];
         c_ov_item(C.ov_sel, shown, sizeof shown);
+        if (!C.lib_kit && C.lib_tone && C.ov_sel >= C.lib_mine) {      /* one of FIZZ's factory sounds: it is in the engine, not in a file */
+            if (forget) {
+                toast("FACTORY", "IT STAYS");
+                say("%s is a factory sound. It cannot be forgotten", shown);
+                return;
+            }
+            C.ov = OV_NONE;
+            if (cmd(FC_ENGINE, C.trk, -1, EN_TONE, C.ov_sel - C.lib_mine, 0, 0)) {
+                msg("LOADED", shown);
+                say("Loaded %s on track %d", shown, C.trk + 1);
+            }
+            return;
+        }
         if (forget && moves) {                          /* one of the Move's own: nothing of the Move's is taken away */
             toast("THE MOVE'S", "IT STAYS");
             say("%s is one of the Move's own kits. It cannot be forgotten", shown);
@@ -3859,7 +3881,9 @@ static void wheel_press(void)
         return;
     }
     /* the front item: the sampler's sample. On a page a press does nothing: the wheel's turn already walks them */
-    if (C.page[t][C.dev[t]] < 0 && c_dev(t)->front)
+    if (C.page[t][C.dev[t]] < 0 && c_dev(t)->front && P.t[t].type == TY_SYNTH && P.t[t].engine == EN_TONE)
+        lib_open(0, -1);                                /* FM TONE's front item: its sounds */
+    else if (C.page[t][C.dev[t]] < 0 && c_dev(t)->front)
         ov_open(OV_BROWSE);
 }
 
