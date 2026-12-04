@@ -183,6 +183,8 @@ float c_target_get(const fd_target *g);
 /* A value that does nothing as things stand (docs/M0-AUDIT.md 70): a filter's frequency with no filter chosen, a loop's
  * end with the loop off, an envelope's part in 1-SHOT. 0, or a word or two for the screen; *why (if given): a sentence to say */
 const char *c_idle(const fd_target *g, const char **why);
+/* FM TONE's RATIO B, which is two values kept and one to the hand: 1 and its words, where g is it */
+int c_tone_pair(const fd_target *g, char *num16, char *spoken64);
 int c_scene_playing(int scene);
 void c_ov_item(int i, char *out, int cap);
 void fd_page_addr(const char *s);                       /* the host says where its page is served: "name.local:port" */

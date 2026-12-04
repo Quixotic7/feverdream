@@ -2776,6 +2776,13 @@ function pcmOf(ab) {
   return pcm;
 }
 const bfilt = {};                                       // by kind: { dev, tag }, each "" for all
+const bunf = new Set();                                // the instruments unfolded in the browser, to show their sounds
+// A device's sounds shown in the browser (docs/M0-AUDIT.md 105): the instruments, that one unfolded, the sound in use chosen and in view
+function showPresets(t) {
+  const T = tr(t), e = ENGINES[T.engine], own = devName(t), key = own && library.presets.some((q) => q.name === own) ? e + " preset" + own : e + " sound" + PRESETS[T.engine][T.preset || 0];
+  ui.bopen = true; browseTo("INSTRUMENTS"); bfind = ""; findIn.value = ""; bunf.add(e); bsel = bseek = key; keep();
+  say(e + "'S SOUNDS ARE IN THE BROWSER: " + (PRESETS[T.engine].length) + " OF ITS OWN" + (own ? ", AND YOURS." : "."));
+}
 function browseTo(cat) { if (bcat !== cat) { bcat = cat; bscroll = 0; } ui.bcat = cat; }
 function browserItems(cat) {
   const list = [], nm = (t) => names[t] || "TRACK " + (t + 1), pad = (t) => t === sel.t ? curSlot(t) : 0;
@@ -2788,18 +2795,23 @@ function browserItems(cat) {
     if (!library.kits.length) list.push({ head: "NONE YET.", head2: "EDIT > SAVE THE KIT" });
     library.kits.forEach((k) => list.push({ label: k.name, kind: "your kit", icon: "drum", load: (t) => loadKit(k, t), menu: () => keptMenu("kit", k) }));
   }
-  if (cat === "SOUNDS") ENGINES.forEach((e, ei) => {
-    PRESETS[ei].forEach((label, pi) => list.push({ label, kind: e + " sound", dev: e, tag: SOUND_TAG[label] || "", hear: { sound: [ei, pi] }, load: (t) => {
+  // an instrument's sounds: the ones it comes with, then your own presets for it
+  const soundRows = (e, ei, ind) => [...PRESETS[ei].map((label, pi) => ({ label, kind: e + " sound", dev: e, ind, tag: SOUND_TAG[label] || "", hear: { sound: [ei, pi] }, load: (t) => {
       const was = tr(t).type;
       if (putInst(t, ei, pi) && (was === 0 || was === 4)) say("LOADED " + label + " ON " + nm(t));
-    } }));
-  });
+    } })), ...(ind ? library.presets.map((q) => [q, presetFor(q)]).filter(([, f]) => f.here && f.kind === "instrument" && f.device === e)
+      .map(([q, f]) => ({ label: q.name, kind: f.device + " preset", dev: e, ind, tag: "YOURS", icon: "keys", load: (t) => loadPreset(q, t), menu: () => keptMenu("preset", q) })) : [])];
+  if (cat === "SOUNDS") ENGINES.forEach((e, ei) => list.push(...soundRows(e, ei, 0)));
   if (cat === "INSTRUMENTS") {                          // the sampler is one of them, as in Live: any of them takes the place of the track's instrument
-    list.push({ label: "SAMPLER", kind: "instrument", tip: "A sampler: one sound played across the keys. Double-click to put it on " + (names[sel.t] || "the chosen track") + " in place of its instrument, or drag it to a track", load: (t) => { putInst(t, -1); } });
-    ENGINES.forEach((label, ei) => list.push({ label, kind: "instrument", hear: { sound: [ei, 0] }, load: (t) => {
-      const was = tr(t).type;
-      if (putInst(t, ei) && (was === 0 || was === 4)) say(nm(t) + " IS NOW " + label + " " + PRESETS[ei][0]);
-    } }));
+    list.push({ label: "SAMPLER", kind: "instrument", fold: null, tip: "A sampler: one sound played across the keys. Double-click to put it on " + (names[sel.t] || "the chosen track") + " in place of its instrument, or drag it to a track", load: (t) => { putInst(t, -1); } });
+    ENGINES.forEach((label, ei) => {                    // one that has sounds to choose from unfolds to show them, as a device does in Live's browser
+      const kids = soundRows(label, ei, 1), open = bunf.has(label);
+      list.push({ label, kind: "instrument", fold: kids.length > 1 ? open : null, toggle: () => { if (open) bunf.delete(label); else bunf.add(label); }, right: kids.length > 1 ? kids.length : undefined, hear: { sound: [ei, 0] }, load: (t) => {
+        const was = tr(t).type;
+        if (putInst(t, ei) && (was === 0 || was === 4)) say(nm(t) + " IS NOW " + label + " " + PRESETS[ei][0]);
+      } });
+      if (open && kids.length > 1) list.push(...kids);
+    });
   }
   if (cat === "DRUM SYNTHS") DRUMS.forEach((label, i) => list.push({ label, kind: "drum synth", tag: drumTag(label), hear: { drum: i }, load: (t) => {
     if (tr(t).type !== 2) return say(nm(t) + " IS NOT A KIT. A DRUM SYNTH GOES ON A KIT'S PAD.");
@@ -3104,8 +3116,8 @@ function drawBrowser() {                                // returns its width
     const over = it.enter !== undefined ? hit(rx, iy, rw - 2, RH, { tip: it.label === ".." ? "Back to the folder above" : it.label + ", a folder. Click to open it" + (it.menu ? ". Right-click to rename it. A sampler's sound carried here is kept in it" : ""), click: () => { bpath[bplace] = it.enter; bscroll = 0; }, ...(it.menu ? { menu: () => it.menu() } : {}) })
       : it.act ? hit(rx, iy, rw - 2, RH, { tip: it.tip || it.label, click: () => { bsel = key; it.act(); }, ...(it.menu ? { menu: () => { bsel = key; it.menu(); } } : {}) })
       : hit(rx, iy, rw - 2, RH, { tip: it.label + ", " + it.kind + (it.tag ? ", " + it.tag.toLowerCase() : "") + (mk && mk.r ? ", " + mk.r + (mk.r > 1 ? " stars" : " star") : "") + (mk && mk.t.length ? ", tagged " + mk.t.join(", ") : "")
-        + ". Double-click to load it on " + (names[sel.t] || "") + ", or drag it to a track" + (it.kind === "effect" ? " or into the chain of devices" : "") + (it.hear ? ". Its player is under the list" : "") + (it.menu ? ". Right-click for more" : ""),
-      click: () => { bsel = key; hearChoose(it, ui.hear !== false); }, dbl: () => { bsel = key; it.load(sel.t); }, drag: () => { bsel = key; carry = it; }, end: () => { carry = null; }, ...(it.menu ? { menu: () => { bsel = key; it.menu(); } } : {}),
+        + (it.fold != null ? ". The triangle " + (it.fold ? "folds its sounds away" : "unfolds its sounds") : "") + ". Double-click to load it on " + (names[sel.t] || "") + ", or drag it to a track" + (it.kind === "effect" ? " or into the chain of devices" : "") + (it.hear ? ". Its player is under the list" : "") + (it.menu ? ". Right-click for more" : ""),
+      click: () => { bsel = key; hearChoose(it, ui.hear !== false); if (it.fold != null && mouse.x < rx + 11) it.toggle(); }, dbl: () => { bsel = key; it.load(sel.t); }, drag: () => { bsel = key; carry = it; }, end: () => { carry = null; }, ...(it.menu ? { menu: () => { bsel = key; it.menu(); } } : {}),
       drop: (t) => { if (t < 0) return; const at = t === sel.t ? insertAt() : -1, pr = t === sel.t && padRects.find((r) => mouse.x >= r.x && mouse.x < r.x + r.w && mouse.y >= r.y && mouse.y < r.y + r.h);
         if (pr) { lastPitch = 36 + pr.l; send("w_padsel", t, pr.l); layChoose(t, pr.l, 0); }       /* let go over a pad of the drum rack: that pad takes it, as its first layer */
         const padish = it.kind === "sample" || it.kind === "drum synth" || (it.tag === "PAD" && String(it.kind).endsWith(" preset"));
@@ -3114,10 +3126,12 @@ function drawBrowser() {                                // returns its width
         if (t !== sel.t) select(t, tr(t).clip >= 0 ? tr(t).clip : 0); it.load(t, at); } });
     if (over && it.enter !== undefined && it.menu) bfolderOver = it.enter;       // a folder of your own, under the pointer: where a sound carried here would be kept
     if (me) fillr(rx, iy, rw - 3, RH - 1, c); else if (over) box(rx, iy, rw - 3, RH - 1, c);
+    const off = (it.fold !== undefined ? 8 : 0) + (it.ind || 0) * 16;      // room for the triangle that unfolds it; what it unfolds stands further in
+    if (it.fold != null) { const tc = me ? PAPER : over ? INK : DIM; if (it.fold) { rect(rx + 3, iy + 3, 5, 1, tc); rect(rx + 4, iy + 4, 3, 1, tc); rect(rx + 5, iy + 5, 1, 1, tc); } else { rect(rx + 4, iy + 2, 1, 5, tc); rect(rx + 5, iy + 3, 1, 3, tc); rect(rx + 6, iy + 4, 1, 1, tc); } }
     if (it.kind === "tag") text(rx + 4, iy + 1, "#", me ? PAPER : TAGC);
-    else icon(rx + 3, iy + 1, it.icon || { effect: "fx", sequencer: "steps", sample: "bars", instrument: "keys", "drum synth": "drum" }[it.kind] || (it.kind.startsWith("a sound") ? "folder" : "wave"), me ? PAPER : over ? c : fade(c, 0.75));
-    const room = Math.floor((rw - 18) / 6), right = it.right !== undefined ? String(it.right) : mk && mk.r ? "" : it.tag || "", tagw = right && room - it.label.length > right.length + 1 ? right : "";
-    ntext(rx + 13, iy + 1, it.label.slice(0, mk && mk.r ? Math.max(4, room - 6) : room), me ? PAPER : INK);
+    else icon(rx + 3 + off, iy + 1, it.icon || { effect: "fx", sequencer: "steps", sample: "bars", instrument: "keys", "drum synth": "drum" }[it.kind] || (it.kind.startsWith("a sound") ? "folder" : "wave"), me ? PAPER : over ? c : fade(c, 0.75));
+    const room = Math.floor((rw - 18 - off) / 6), right = it.right !== undefined ? String(it.right) : mk && mk.r ? "" : it.tag || "", tagw = right && room - it.label.length > right.length + 1 ? right : "";
+    ntext(rx + 13 + off, iy + 1, it.label.slice(0, mk && mk.r ? Math.max(4, room - 6) : room), me ? PAPER : INK);
     if (tagw) text(rx + rw - 5 - tw(tagw), iy + 1, tagw, me ? PAPER : DIM);      // what sort it is, at the right when there is room
     if (mk && mk.r) for (let k = 0; k < mk.r; k++) star(rx + rw - 9 - k * 6, iy + 2, me ? PAPER : STARC);      // .. or the stars it was given
     if (mk && mk.t.length) rect(rx + 1, iy + 3, 1, 3, me ? PAPER : TAGC);      // a mark at its left: it carries a tag of yours
@@ -3853,7 +3867,7 @@ const PANELS = {
   loop: { w: 250, draw: (x, y, dv, m) => drawLoop(x, y, dv, m) }, gate: { w: 160, draw: (x, y, dv, m) => drawGate(x, y, dv, m) },
   lofi: { w: 284, draw: (x, y, dv, m) => drawLofi(x, y, dv, m) }, multi: { w: 376, draw: (x, y) => drawMulti(x, y) },
   ...Object.fromEntries(ECF.map((nm, k) => [nm, { w: ecfW(k) + ([3, 11, 16].includes(k) ? 14 : 0), draw: (x, y, dv, m) => drawEcf(k, x, y, dv, m) }])),
-  tone: { w: 602, draw: (x, y) => drawTone(x, y) }, elasti: { w: 634, draw: (x, y) => drawElasti(x, y) },
+  tone: { w: 734, draw: (x, y) => drawTone(x, y) }, elasti: { w: 634, draw: (x, y) => drawElasti(x, y) },
 };
 function panelOf(dev, m) {                             // { w, draw, name, plain } for a device of the project
   const y = dev && CAT.byType.get(dev.type), own = y && PANELS[y.panel];
@@ -3867,64 +3881,132 @@ function panelOf(dev, m) {                             // { w, draw, name, plain
 // TN_ALGO: algorithms 1 to 8 as the engine has them (tn_algo): for C, A, B1 and B2 which operators shape it (bit 0 C ..
 // bit 3 B2); the one that feeds itself; the ones heard at each end of MIX.
 const TN_ALGO = [[[6, 0, 8, 0], 1, 1, 4], [[2, 0, 8, 0], 3, 1, 4], [[2, 0, 2, 2], 1, 9, 4], [[2, 4, 8, 0], 3, 1, 4], [[2, 12, 0, 0], 2, 1, 2], [[10, 0, 10, 0], 1, 1, 4], [[2, 0, 8, 0], 1, 3, 12], [[2, 0, 0, 0], 2, 9, 4]];
-const TN_TABS = [["TONE", "Tone: harmonics, detune, feedback, the mix of its two ends, each operator's offset"], ["ENV", "The two operator envelopes: A shapes operator A, B shapes B1 and B2"],
+const TN_TABS = [["TONE", "Tone: each operator's offset, how velocity shapes, and which phases a note resets"], ["ENV", "The two operator envelopes: A shapes operator A, B shapes B1 and B2"],
   ["FILTER", "The filter, its envelope, and the base-width filter"], ["AMP", "The level envelope, drive and the crusher"], ["LFO", "The three LFOs"], ["MOD", "Eight ways for a source to move a value"], ["VOICE", "Voices, unison and glide"]];
 let toneTab = 0;
 const isTone = (t) => { const d = model && CAT && find(model.tracks[t].devices, "src"), y = d && CAT.byType.get(d.type); return !!y && y.panel === "tone"; };
+// TN_LAY: where the Digitone's own diagrams stand each operator (docs/M0-AUDIT.md 105): for C, A, B1 and B2 a column
+// and a row, modulators above what they shape, carriers at the foot with X and Y under them; and how many rows.
+const TN_LAY = [[[[1, 2], [0, 1], [2, 1], [2, 0]], 3], [[[0, 1], [0, 0], [2, 1], [2, 0]], 2], [[[0, 1], [1, 0], [2, 1], [1, 1]], 2], [[[1, 3], [1, 2], [1, 1], [1, 0]], 4],
+  [[[1, 2], [1, 1], [0, 0], [2, 0]], 3], [[[0, 1], [0, 0], [2, 1], [2, 0]], 2], [[[0, 1], [0, 0], [2, 1], [2, 0]], 2], [[[0, 1], [0, 0], [2, 1], [1, 1]], 2]];
+// One wave of the sound as its values would make it, for the picture: the four operators in the algorithm's routing at
+// their ratios, HARM's shaping, FEEDBACK, the two envelope levels as how deep A and B shape, MIX, then the filter. A
+// likeness worked out in the page, not the engine's own arithmetic.
+let toneWaveKey = "", toneWaveBuf = null;
+function toneWave(P, algo) {
+  const [mod, fb, ox, oy] = TN_ALGO[algo - 1], r = [1, 2, 3, 71].map((id) => parseFloat(P(id).text) || 1), ft = val(P(36));
+  const key = [algo, ...r, P(4).v, P(6).v, P(7).v, P(15).v, P(19).v, ft, P(34).v].map((v) => Math.round(v * 500)).join(",");
+  if (key === toneWaveKey) return toneWaveBuf;
+  const W = 124, OS = 4, cyc = W * OS / 2, n = cyc * 3, out = new Float32Array(W), h = P(4).v * 2 - 1, lev = [0, P(15).v * 4, P(19).v * 4, P(19).v * 4], fbv = P(6).v * 1.6, mix = P(7).v;
+  const shape = (ph, amt) => { if (amt < 0.01) return Math.sin(ph); const top = 1 + amt * 11; let v = 0; for (let k = 1; k < top + 1; k++) v += Math.sin(k * ph) / k * Math.min(1, top + 1 - k); return v * 0.75; };
+  const amt = [h < 0 ? -h : 0, h > 0 ? h : 0, h > 0 ? h : 0, 0], o = [0, 0, 0, 0], was = [0, 0, 0, 0];
+  const fc = 0.5 * 2 ** (P(34).v * 8), k = 1 - Math.exp(-TAU * fc / cyc);
+  let l1 = 0, l2 = 0, pk = 0.02;
+  for (let i = 0; i < n; i++) {
+    const t = TAU * i / cyc;
+    for (let q = 3; q >= 0; q--) {
+      let m = q === fb ? fbv * (o[q] + was[q]) / 2 : 0;
+      for (let j = 0; j < 4; j++) if (j !== q && ((mod[q] >> j) & 1)) m += o[j] * lev[j];
+      was[q] = o[q]; o[q] = shape(t * r[q] + m, amt[q]);
+    }
+    let x = 0, yv = 0;
+    for (let q = 0; q < 4; q++) { if ((ox >> q) & 1) x += o[q]; if ((oy >> q) & 1) yv += o[q]; }
+    let v = (1 - mix) * x + mix * yv;
+    if (ft === 1 || ft === 2 || ft === 3) { l1 += k * (v - l1); l2 += k * (l1 - l2); v = ft === 2 ? v - l1 : ft === 3 ? l2 : l1; }
+    if (i >= cyc && (i - cyc) % OS === 0) { out[(i - cyc) / OS] = v; pk = Math.max(pk, Math.abs(v)); }
+  }
+  for (let i = 0; i < W; i++) out[i] *= 0.88 / pk;
+  toneWaveKey = key; toneWaveBuf = out;
+  return out;
+}
+// a value that is one of a few words: its name, the word, and a click that opens the list of them
+function listCell(dv, p, x, y, w, label, col) {
+  if (!p) return;
+  if (lockStep >= 0 || mapping) return numCell(dv, p, x, y, w, label, col);
+  const d = devAt(sel.t, dv), ty = d && CAT.byType.get(d.type), q = ty && ty.par.get(p.id), n = Math.round(p.max - p.min), cur = Math.round(p.v * n);
+  const over = hit(x, y, w, 17, { tip: (label === p.label ? "" : p.label + ": ") + label + " " + p.text + ". Click to choose from a list",
+    click: () => openMenu(mouse.x - 8, mouse.y + 6, label, Array.from({ length: n + 1 }, (_, i) => ({ label: q ? wordsOf(CAT, q, p.min + i) : String(p.min + i), on: i === cur, pick: () => { setPar(dv, p, n ? i / n : 0); say(label + " " + (q ? wordsOf(CAT, q, p.min + i) : p.min + i) + "."); } }))) });
+  const v = fitv(p.text, w - 8);
+  text(x, y, fitw(label, w - 1), over ? INK : DIM); text(x, y + 9, v, col);
+  rect(x + tw(v) + 3, y + 11, 5, 1, over ? INK : DIM); rect(x + tw(v) + 4, y + 12, 3, 1, over ? INK : DIM); rect(x + tw(v) + 5, y + 13, 1, 1, over ? INK : DIM);      // a small arrowhead: it opens a list
+  if (over) rect(x, y + 17, tw(v), 1, INK);
+}
 function drawTone(x, y) {
   const P = (i) => par.get(i), c = PAL[sel.t], A = level();
   if (!P(114)) return;
-  const algo = Math.max(1, Math.min(8, val(P(0)))), [mod, fb, ox, oy] = TN_ALGO[algo - 1], opId = [1, 2, 3, 71], opNm = ["C", "A", "B1", "B2"];
-  // ---- the algorithm
-  section(x, y, 172, "ALGORITHM " + algo, ACC.dev);
-  const oyy = y + 58, bx = (i) => x + (3 - i) * 44, mixv = P(7).v;
+  const algo = Math.max(1, Math.min(8, val(P(0)))), [mod, fb, ox, oy] = TN_ALGO[algo - 1], opId = [1, 2, 3, 71], opNm = ["C", "A", "B1", "B2"], [lay, rows] = TN_LAY[algo - 1];
+  // ---- the algorithm, as the Digitone draws it; under it the algorithm's number, the three ratios, and MIX
+  section(x, y, 172, "ALGORITHM", ACC.dev);
+  const BW = 28, BH = 11, mixv = P(7).v, bx = (i) => x + 28 + lay[i][0] * 44, by = (i) => y + 13 + Math.round(lay[i][1] * 47 / (rows - 1)), lc = fade(FG, 0.8), foot = y + 71;
+  const b1 = val(P(3)), b2 = val(P(71)), nb = Math.round(P(3).max) + 1;      // RATIO B is one value, as FIZZ has it: B1's step times nineteen and B2's, B2 the fast hand
+  const pairDrag = (hx, hy, hw, hh, what) => {
+    let s1 = b1, s2 = b2;
+    return hit(hx, hy, hw, hh, { tip: what + ": B1 " + P(3).text + ", B2 " + P(71).text + ". One value for the pair: drag up or down and B2 steps, B1 one step each time B2 comes round",
+      start: () => b1 * nb + b2, drag: (d, v0) => { const v = Math.max(0, Math.min(nb * nb - 1, v0 + Math.round(-d.dy / 5))), n1 = Math.floor(v / nb), n2 = v % nb;
+        if (n2 !== s2) send("w_set", sel.t, 2, 71, s2 = n2); if (n1 !== s1) send("w_set", sel.t, 2, 3, s1 = n1); } });
+  };
   let lane = 0;
-  for (let m = 3; m >= 0; m--) for (let i = 0; i < 4; i++) if (i !== m && ((mod[i] >> m) & 1)) {      // a line: from the one that shapes, over, down into the one shaped
-    const xa = bx(m) + 14, xb = bx(i) + 8 + (lane & 1) * 8, ly = oyy - 8 - lane * 7, lc = fade(FG, 0.8);
-    rect(xa, ly, 1, oyy - ly, lc); rect(Math.min(xa, xb), ly, Math.abs(xb - xa) + 1, 1, lc); rect(xb, ly, 1, oyy - ly, lc);
-    rect(xb - 1, oyy - 3, 3, 1, lc); rect(xb - 2, oyy - 5, 5, 1, lc);
-    if (A > 0.03) { const span = Math.abs(xb - xa) + 2 * (oyy - ly), q = (now / 18 + lane * 11) % span, up = oyy - ly;      // it pours while the track sounds
-      const px = q < up ? xa : q < up + Math.abs(xb - xa) ? xa + Math.sign(xb - xa) * (q - up) : xb, py = q < up ? oyy - q : q < up + Math.abs(xb - xa) ? ly : ly + (q - up - Math.abs(xb - xa));
-      rect(Math.round(px) - 1, Math.round(py) - 1, 3, 3, c); }
+  const flow = (pts, k) => {                            // a line through those corners; a dot runs along it while the track sounds
+    let span = 0;
+    for (let i = 1; i < pts.length; i++) { const [ax, ay] = pts[i - 1], [qx, qy] = pts[i]; rect(Math.min(ax, qx), Math.min(ay, qy), Math.abs(qx - ax) + 1, Math.abs(qy - ay) + 1, lc); span += Math.abs(qx - ax) + Math.abs(qy - ay); }
+    if (A <= 0.03 || !span) return;
+    let q = (now / 22 + k * 9) % span;
+    for (let i = 1; i < pts.length; i++) { const [ax, ay] = pts[i - 1], [qx, qy] = pts[i], l = Math.abs(qx - ax) + Math.abs(qy - ay);
+      if (q <= l) { rect(Math.round(ax + Math.sign(qx - ax) * q) - 1, Math.round(ay + Math.sign(qy - ay) * q) - 1, 3, 3, c); return; } q -= l; }
+  };
+  for (let i = 0; i < 4; i++) for (let m = 0; m < 4; m++) if (i !== m && ((mod[i] >> m) & 1)) {      // each line: out of the foot of the one that shapes, into the head of the one shaped
+    const sx = bx(m) + BW / 2, sy = by(m) + BH, tx = bx(i) + BW / 2, ty = by(i);
+    if (sx === tx) flow([[sx, sy], [tx, ty - 1]], lane);
+    else { const dir = Math.sign(tx - sx), my = ty - 4 - (lane % 3) * 3; flow([[sx + dir * 7, sy], [sx + dir * 7, my], [tx - dir * 7, my], [tx - dir * 7, ty - 1]], lane); }
+    const ax = sx === tx ? tx : tx - Math.sign(tx - sx) * 7;
+    rect(ax - 1, ty - 2, 3, 1, lc); rect(ax - 2, ty - 3, 5, 1, lc);
     lane++;
   }
   for (let i = 0; i < 4; i++) {
     const p = P(opId[i]), heard = ((ox | oy) >> i) & 1, far = heard && !((ox >> i) & 1) ? mixv : heard && !((oy >> i) & 1) ? 1 - mixv : 1;      // an end of MIX turned away from is fainter
-    const over = turn(2, p, bx(i), oyy, 38, 22, "Operator " + opNm[i] + "'s ratio" + (heard ? ". It is heard" : ". It shapes another"));
-    if (heard) { fillr(bx(i), oyy, 38, 22, fade(c, 0.35 + 0.65 * far)); if (over) box(bx(i), oyy, 38, 22, INK); } else box(bx(i), oyy, 38, 22, over ? c : FG);
-    text(bx(i) + ((38 - tw(p.text)) >> 1), oyy + 8, p.text, heard ? PAPER : INK);
-    text(bx(i) + ((38 - tw(opNm[i])) >> 1), oyy + 26, opNm[i], heard ? c : DIM);
-    if (i === fb) {                                     // the one that feeds itself: a loop on its corner, a dot going round it when FEEDBACK is up
-      const fx = bx(i) + 28, fy = oyy - 7, fv = P(6).v;
-      box(fx, fy, 9, 8, fv > 0.01 ? c : GREY);
-      if (fv > 0.01) { const q = Math.floor(now / (170 - fv * 120)) % 4; rect(fx + (q === 1 || q === 2 ? 6 : 0), fy + (q >= 2 ? 5 : 0), 3, 3, INK); }
+    const X = bx(i), Y = by(i), what = "Operator " + opNm[i] + (heard ? ", heard at " + (((ox >> i) & 1) ? "X" : "Y") : ", which shapes another");
+    const over = i < 2 ? turn(2, p, X, Y, BW, BH, what + ". Its ratio") : pairDrag(X, Y, BW, BH, what + ". RATIO B");
+    if (heard) { fillr(X, Y, BW, BH, fade(c, 0.35 + 0.65 * far)); if (over) box(X, Y, BW, BH, INK); } else { fillr(X, Y, BW, BH, PAPER); box(X, Y, BW, BH, over ? c : FG); }
+    text(X + ((BW - tw(opNm[i])) >> 1), Y + 2, opNm[i], heard ? PAPER : INK);
+    if (heard) {                                        // what is heard goes down to X or to Y
+      const end = (ox >> i) & 1 ? "X" : "Y", low = lay[i][1] === rows - 1, lx = low ? X + BW / 2 : X + BW + 6;
+      if (low) flow([[lx, Y + BH], [lx, foot]], 5 + i); else flow([[X + BW, Y + 5], [lx, Y + 5], [lx, foot]], 5 + i);
+      text(lx - 2, foot + 2, end, (end === "X" ? mixv < 0.5 : mixv >= 0.5) ? INK : DIM);
+    }
+    if (i === fb) {                                     // the one that feeds itself: a loop at its side, a dot going round it when FEEDBACK is up
+      const fx = X - 7, fy = Y + 2, fv = P(6).v;
+      box(fx, fy, 8, 7, fv > 0.01 ? c : GREY);
+      if (fv > 0.01) { const q = Math.floor(now / (170 - fv * 120)) % 4; rect(fx + (q === 1 || q === 2 ? 5 : 0), fy + (q >= 2 ? 4 : 0), 3, 3, INK); }
     }
   }
-  for (let a = 1; a <= 8; a++)
-    button(x + (a - 1) * 21 + 2, y + 100, 20, 12, String(a), a === algo, { tip: "Algorithm " + a + (a === algo ? ": the one in use" : ". Click for it") + ". An algorithm is which operators shape which, and which are heard",
-      click: () => setPar(2, P(0), (a - 1) / 7) }, c);
-  text(x + 2, y + 118, "DRAG A BOX: ITS RATIO", DIM);
+  numCell(2, P(0), x, y + 84, 28, "ALGO", c, "", "Algorithm: which operators shape which, and which are heard. Eight of them");
+  numCell(2, P(1), x + 30, y + 84, 42, "RATIO C", c); numCell(2, P(2), x + 74, y + 84, 42, "RATIO A", c);
+  { const bo = pairDrag(x + 118, y + 84, 54, 17, "RATIO B"), bt = P(3).text + " " + P(71).text;
+    text(x + 118, y + 84, "RATIO B", bo ? INK : DIM); text(x + 118, y + 93, fitv(bt, 53), c); if (bo) rect(x + 118, y + 101, Math.min(53, tw(bt)), 1, INK); }
+  { const names = (bits) => opNm.filter((_, i) => (bits >> i) & 1).join("+") || "-", mx = x + 4 + Math.round(mixv * 163), mt = "MIX " + P(7).text;      // MIX: what is heard at X, at Y, and where it stands between them
+    rect(x - 2, y + 105, 176, 1, fade(FG, 0.3));
+    text(x, y + 108, "X " + names(ox), mixv < 0.5 ? INK : DIM); text(x + 172 - tw(names(oy) + " Y"), y + 108, names(oy) + " Y", mixv >= 0.5 ? INK : DIM);
+    text(x + ((172 - tw(mt)) >> 1), y + 108, mt, c);
+    rect(x + 4, y + 123, 164, 1, fade(FG, 0.6)); fillr(mx - 3, y + 119, 7, 9, c);
+    pad2(x, y + 106, 172, 23, 2, P(7), null, "Mix " + P(7).text + ": between what is heard at X (" + names(ox) + ") and at Y (" + names(oy) + "). Drag across"); }
   x += 180;
+  const K = (id, kx, ky, l, cw = 38) => knobCell(2, P(id), kx, ky, l || P(id).label, cw), N = (id, nx, ny, w = 44, l) => numCell(2, P(id), nx, ny, w, l || P(id).label, c);
+  // ---- the wave: the sound itself while it plays, at rest the wave its values would make; and the three knobs that shape it most
+  section(x, y, 124, "WAVE", ACC.ok);
+  hit(x, y + 12, 124, 46, { tip: "The wave. While the track sounds, the sound itself; at rest, one made here from the algorithm, the ratios, HARM, FEEDBACK, the envelopes' levels, MIX and the filter: a likeness of what a note would be" });
+  rect(x, y + 35, 124, 1, fade(FG, 0.25));
+  if (A < 0.03 || !scope(x, y + 12, 124, 46, S.scope)) { const wv = toneWave(P, algo); plot(x, y + 12, 124, 46, (u) => wv[Math.min(123, Math.round(u * 123))]); }
+  [[4, "HARM"], [6, "FEEDBK"], [5, "DETUNE"]].forEach(([id, l], i) => K(id, x + 2 + i * 40, y + 66, l, 40));
+  x += 132;
   // ---- which group of values
   TN_TABS.forEach(([nm, tip], i) => button(x, y + i * 18 + 2, 44, 14, nm, toneTab === i, { tip: tip + (toneTab === i ? ". Shown now" : ". Click to show it"), click: () => { toneTab = i; } }, c));
   x += 54;
-  const K = (id, kx, ky, l, cw = 38) => knobCell(2, P(id), kx, ky, l || P(id).label, cw), N = (id, nx, ny, w = 44, l) => numCell(2, P(id), nx, ny, w, l || P(id).label, c);
   const lfoWave = (w, u) => { const t = fr(u); return w === 0 ? 1 - 4 * Math.abs(t - 0.5) : w === 1 ? Math.sin(TAU * t) : w === 2 ? (t < 0.5 ? 1 : -1) : w === 3 ? 1 - 2 * t : w === 4 ? 2 * t - 1 : w === 5 ? 2 * Math.exp(-4 * t) - 1 : 2 * scene.hash(Math.floor(u * 8), 3, 7) - 1; };
-  if (toneTab === 0) {                                  // TONE: the sound itself while it plays, a wave like it while it rests
-    section(x, y, 124, "TONE", ACC.ok, 60);
-    const ra = parseFloat(P(2).text) || 1, idx = P(15).v * 4 + P(6).v * 2;
-    if (A < 0.03 || !scope(x, y + 12, 124, 46, S.scope)) plot(x, y + 12, 124, 46, (u) => Math.sin(4 * Math.PI * u + idx * Math.sin(4 * Math.PI * u * ra)) * 0.85);
-    section(x, y + 70, 124, "MIX", ACC.mix, 62);          // the two ends of MIX: what is heard at X, at Y, and where MIX stands between them
-    const names = (bits) => opNm.filter((_, i) => (bits >> i) & 1).join("+") || "-", mx = x + 8 + Math.round(mixv * 106);
-    text(x, y + 84, names(ox), mixv < 0.5 ? INK : DIM); text(x + 124 - tw(names(oy)), y + 84, names(oy), mixv >= 0.5 ? INK : DIM);
-    rect(x + 8, y + 104, 108, 1, fade(FG, 0.6)); fillr(mx - 3, y + 99, 7, 11, c);
-    pad2(x, y + 82, 124, 34, 2, P(7), null, "Mix " + P(7).text + ": between the operators heard at one end (" + names(ox) + ") and at the other (" + names(oy) + "). Drag across");
-    text(x + ((124 - tw(P(7).text)) >> 1), y + 116, P(7).text);
-    x += 132;
-    section(x, y, 160, "HARMONICS", ACC.dev);
-    [[4, "HARM"], [5, "DETUNE"], [6, "FEEDBK"], [27, "VEL"]].forEach(([id, l], i) => K(id, x + i * 40, y + 14, l, 40));
-    [[8, "OFS C"], [9, "OFS A"], [10, "OFS B1"], [11, "OFS B2"]].forEach(([id, l], i) => K(id, x + i * 40, y + 54, l, 40));
-    N(23, x, y + 100, 76, "PHASE RESET");
+  if (toneTab === 0) {                                  // TONE: each operator's offset, how hard a note shapes, where the phases start
+    section(x, y, 160, "OPERATORS", ACC.dev);
+    [[8, "OFS C"], [9, "OFS A"], [10, "OFS B1"], [11, "OFS B2"]].forEach(([id, l], i) => K(id, x + i * 40, y + 14, l, 40));
+    K(27, x, y + 54, "VEL", 40);
+    listCell(2, P(23), x + 48, y + 62, 76, "PHASE RESET", c);
     x += 168;
   } else if (toneTab === 1) {                           // ENV: A and B, each a rise to its level and a fall to its end
     [[12, "ENV A", [28], ["A KEY"], ACC.clip], [16, "ENV B", [29, 72], ["B1 KEY", "B2 KEY"], ACC.fx]].forEach(([b, title, keys, kl, col], e) => {
@@ -3947,7 +4029,7 @@ function drawTone(x, y) {
     else if (ft === 5 || ft === 6) { area(x, y + 12, 132, 48, (u) => 0.5 + 0.45 * (ft === 5 ? 1 : -1) * Math.cos(TAU * u * (2 + P(34).v * 10)) * (0.3 + 0.7 * P(35).v)); pad2(x, y + 12, 132, 48, 2, P(34), P(35), "Comb filter. Drag across for its frequency " + P(34).text + ", up and down for its resonance " + P(35).text); }
     else filterPic(x, y + 12, 132, 48, 2, P(34), P(35), ft === 2 ? 2 : ft === 4 || ft === 7 ? 1 : 0, -1);
     [[34, "FREQ"], [35, "RESO"]].forEach(([id, l], i) => K(id, x + i * 40, y + 64, l, 40));
-    N(36, x + 84, y + 64, 48, "F TYPE"); N(80, x + 84, y + 84, 48, "F SHAPE");
+    listCell(2, P(36), x + 84, y + 64, 48, "F TYPE", c); N(80, x + 84, y + 84, 48, "F SHAPE");
     N(81, x, y + 104, 40, "F GAIN"); N(39, x + 44, y + 104, 40, "KEY TRK");
     x += 140;
     section(x, y, 124, "FILTER ENV", ACC.clip);
@@ -5104,13 +5186,12 @@ function drawBarIn() {
     else if (T.type === 0) {                          // a synth: its presets on the header; its swap lists the other synths
       const e = T.engine, tools = smpLike(T) ? (xr, ty) => hbtn(xr - 30, ty, 30, "LOAD", { tip: "Load a sound file for this ELASTICAT to read. Or drop one on the page, or click a sound in the browser", click: () => { pickNew = false; picker.click(); } })
         : (NPRE[e] || 1) < 2 ? null : (xr, ty) => {       // an instrument with one sound has no presets to step through
-        hbtn(xr - 12, ty, 12, ">", { tip: "Next preset", click: () => send("w_engine", t, e, (T.preset + 1) % NPRE[e]) });
-        hbtn(xr - 26, ty, 12, "<", { tip: "Previous preset", click: () => send("w_engine", t, e, (T.preset + NPRE[e] - 1) % NPRE[e]) });
+        hbtn(xr - 48, ty, 48, "PRESETS", { tip: "This instrument's sounds, shown in the browser: the " + NPRE[e] + " it comes with and your own for it. The one in use is chosen there; double-click another to load it", click: () => showPresets(t) });
       };
       const sp = panelOf(devAt(t, 2), par), stitle = (sound[0] || "") + "  " + (devName(t) || sound[1] || "");
-      fits(Math.max(sp.w, tw(stitle) + (tools ? 96 : 68)) + sideW());
-      add("sound", 0, device(x, y, Math.max(sp.w, tw(stitle) + (tools ? 96 : 68)), h, "sound", stitle, (bx, by) => sp.draw(bx, by, 2, par), { tools, power: power(1, 2), glue: 2,
-        help: isTone(t) ? "FM TONE, a four-operator FM voice. At the left its algorithm: the boxes are the operators, a line runs from each one that shapes to the one it shapes, and the filled ones are heard. Drag a box up or down for its ratio; the numbers under them choose another algorithm. The words in the middle choose which group of its values the right side shows: each group has its picture, and its handles are dragged. Its sounds are presets: FIZZ's own sound files are taken in with TAKE IN PRESETS."
+      fits(Math.max(sp.w, tw(stitle) + (tools ? 118 : 68)) + sideW());
+      add("sound", 0, device(x, y, Math.max(sp.w, tw(stitle) + (tools ? 118 : 68)), h, "sound", stitle, (bx, by) => sp.draw(bx, by, 2, par), { tools, power: power(1, 2), glue: 2,
+        help: isTone(t) ? "FM TONE, a four-operator FM voice. At the left its algorithm, drawn as the Digitone draws it: the boxes are the operators, one that shapes another stands above it with a line down into it, and the filled ones are heard, at X or at Y. Under the picture: ALGO chooses among the eight, dragged up or down; RATIO C and RATIO A; RATIO B, one value for B1 and B2 together; and MIX, between X and Y. A box is dragged for its ratio too. Beside it the wave: the sound while it plays, and at rest a likeness made from these values and the filter. The words in the middle choose which group of its values the right side shows: each group has its picture, and its handles are dragged. PRESETS on its header shows its sounds in the browser; FIZZ's own sound files are taken in with TAKE IN PRESETS."
           : smpLike(T) ? "ELASTICAT reads one sound and bends it. The picture is the sound: the bright part is the stretch it plays, and each end of it is dragged. MACHINE is what a note does. LOOP: the sound runs with the transport once a note has opened it, and a note above middle C holds one division of it. TRIG: a note plays the stretch at the note's pitch. SLICE and S.POLY: each note is a slice, middle C the first. WARP is how the sound is read: the right side shows the chosen warp's own values. The words in the middle choose the other groups: how it plays, the filter, the amp, the LFOs and what moves what. Load a sound with LOAD, by dropping a file, or from the browser." : "",
         swap: () => instSwap(t) }));
       side(true);

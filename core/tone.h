@@ -7,6 +7,8 @@
 #include <stdint.h>
 
 #define TN_NP 115               /* its values: FM TONE's patch, value for value (quad_voice.h, QD_QP_*) */
+#define TN_RB1 3                /* RATIO B is one value to the hand, as in FIZZ: B1's step times nineteen and B2's, B2 the fast hand (docs/M0-AUDIT.md 105) */
+#define TN_RB2 71
 #define TN_BLOB 128             /* a sound as FIZZ packs it */
 
 struct fd_inclass;

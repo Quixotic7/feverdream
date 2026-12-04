@@ -58,11 +58,11 @@ static int plain(const char *t, int v)
  * aloud, in full, since a spoken value has no page around it */
 static void name_of(int i, char *label, char *name)
 {
-    static const char *const SAY[] = { "Algorithm", "Ratio C", "Ratio A", "Ratio B1", "Harmonics", "Detune", "Feedback", "Mix", "Offset C", "Offset A", "Offset B1", "Offset B2",
+    static const char *const SAY[] = { "Algorithm", "Ratio C", "Ratio A", "Ratio B", "Harmonics", "Detune", "Feedback", "Mix", "Offset C", "Offset A", "Offset B1", "Offset B2",
         "A Attack", "A Decay", "A End", "A Level", "B Attack", "B Decay", "B End", "B Level", "A Delay", "A Trigger", "A Reset", "Phase Reset", "B Delay", "B Trigger", "B Reset",
         "Velocity", "A Key Track", "B1 Key Track", "Filter Attack", "Filter Decay", "Filter Sustain", "Filter Release", "Filter Frequency", "Resonance", "Filter Type", "Filter Depth",
         "Filter Delay", "Filter Key Track", "Base", "Width", "Amp Attack", "Amp Decay", "Amp Sustain", "Amp Release", "Level" };
-    static const char *const LAB[] = { "ALGO", "RATIO C", "RATIO A", "RATIO B1", "HARM", "DETUNE", "FEEDBACK", "MIX", "OFS C", "OFS A", "OFS B1", "OFS B2",
+    static const char *const LAB[] = { "ALGO", "RATIO C", "RATIO A", "RATIO B", "HARM", "DETUNE", "FEEDBACK", "MIX", "OFS C", "OFS A", "OFS B1", "OFS B2",
         "A ATK", "A DEC", "A END", "A LEV", "B ATK", "B DEC", "B END", "B LEV", "A DLY", "A TRIG", "A RESET", "PH RESET", "B DLY", "B TRIG", "B RESET",
         "VELOCITY", "A KEY", "B1 KEY", "F ATK", "F DEC", "F SUS", "F REL", "FREQ", "RESO", "F TYPE", "F DEPTH", "F DELAY", "F KTRK", "BASE", "WIDTH",
         "ATTACK", "DECAY", "SUSTAIN", "RELEASE", "LEVEL" };

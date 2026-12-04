@@ -1741,6 +1741,7 @@ static int dv_focus(gfx *s)
         return 0;
     raw = c_target_get(&g), v = dv_clamp(par_norm(g.p, raw), 0, 1);
     par_text(g.p, raw, num, unit, sp);
+    c_tone_pair(&g, num, sp);
     g_fill(s, 0, 0, GW, 9, 1);
     i = g_tiny(s, 3, 2, g.p->label, 0, 1);
     if (C.pop_enc == ENC_OCT) kt[0] = 0;                /* (Plus and Minus moved it: no knob to name) */

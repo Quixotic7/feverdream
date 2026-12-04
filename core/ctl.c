@@ -3402,6 +3402,18 @@ void c_grab_done(int ok, int bars, const char *err)
     else say("The last %d bar%s the sampler's sound", bars, bars == 1 ? " is" : "s are");
 }
 
+int c_tone_pair(const fd_target *g, char *num, char *sp)
+{
+    const fd_track *k = &P.t[g->track];
+    const fd_param *q;
+    char u[8], n1[16], n2[16], s1[64];
+    if (g->trig || g->dv != DV_SOUND || g->p->id != TN_RB1 || k->type != TY_SYNTH || k->engine != EN_TONE || !(q = dev_param(g->d, TN_RB2)))
+        return 0;
+    par_text(g->p, k->synth[TN_RB1], n1, u, s1), par_text(q, k->synth[TN_RB2], n2, u, s1);
+    snprintf(num, 16, "%.7s %.7s", n1, n2), snprintf(sp, 64, "Ratio B, B 1 %s, B 2 %s", n1, n2);
+    return 1;
+}
+
 static float step_value(const fd_param *p, float cur, int d, int i)
 {
     const int fine = c_shift();
@@ -3504,6 +3516,25 @@ static void enc_turn(int i, int d)
     nh = c_held_steps(hs);
     if (nh)
         use_held();
+    if (!nh && c_tone_pair(&g, num, sp)) {              /* FM TONE's RATIO B: the pair steps as one, B2 first and B1 each time B2 comes round */
+        const fd_track *tk = &P.t[g.track];
+        const int nb = (int)g.p->max + 1, b1 = (int)lroundf(tk->synth[TN_RB1]), b2 = (int)lroundf(tk->synth[TN_RB2]), was = b1 * nb + b2;
+        int n, to;
+        C.acc[i] += d;
+        n = C.acc[i] / 4;
+        C.acc[i] -= n * 4;
+        to = clampi(was + n, 0, nb * nb - 1);
+        C.pop = POP_ENC, C.pop_enc = i, C.pop_until = C.now + 1000u, C.pop_turn_until = C.now + 900u;
+        if (to == was)
+            return;
+        if ((to % nb != b2 && !param(g.track, g.dv, TN_RB2, (float)(to % nb), -1)) || (to / nb != b1 && !param(g.track, g.dv, TN_RB1, (float)(to / nb), -1))) {
+            refused();
+            return;
+        }
+        c_tone_pair(&g, num, sp);
+        say("%s", sp);
+        return;
+    }
     cur = c_target_get(&g);
     nv = step_value(g.p, cur, d, i);
     if (g.dv == DV_STRIP && g.p->id == KP + PS_ENTRY && nv > (float)m_insert_n(&P.t[g.track])) {   /* no further than past the last effect there is */
@@ -4653,6 +4684,7 @@ static void on_note(int n, int vel)
                 C.pop = POP_ENC, C.pop_enc = n, C.pop_until = C.now + 1000u, C.pop_value_at = C.now + 600u;
                 const char *why = 0;
                 par_text(g.p, c_target_get(&g), num, unit, sp);
+                c_tone_pair(&g, num, sp);
                 if (g.dv == DV_MIX && (C.mode == MODE_SESSION || C.mixer)) say("Track %d %s", g.track + 1, sp);
                 else if (c_idle(&g, &why)) say("%s. %s", sp, why);      /* a knob that does nothing as things stand says why */
                 else say("%s", sp);

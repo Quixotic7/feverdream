@@ -6412,3 +6412,51 @@ next sound; an instrument takes a sampler's place and undo brings it back. `make
 SAMPLER in the list, FM TONE dragged onto the sampler track, the bar at its right, the randomizer opened and RND 1
 mapped to HARM by a drag. Not checked: ELASTICAT's bar by eye (it is the same branch), the Move's mapping view on
 these two, anything on the unit.
+
+## 105. FM TONE's panel: the Digitone's diagrams, one RATIO B, MIX and a wave beside them; presets in the browser (3 December 2026)
+
+Asked for, in four messages: the algorithms drawn as the Digitone presents them; RATIO B one value for both B
+operators, as in FIZZ; the preset arrows were drawn over the device's box, and instead a preset button that opens
+the presets in the browser, with all presets shown there as in Live; MIX shown with the algorithm; the algorithm
+chosen by a number that is dragged, not eight buttons; a wave the algorithm, ratios, MIX, harmonics and filter
+make; the filter's type chosen from a list that pops up.
+
+**The picture.** `TN_LAY` (main.js) stands each operator where the Digitone's diagrams do: what shapes stands above
+what it shapes, a line down into its head, carriers at the foot with X or Y under them. The eight layouts are mine,
+drawn from the routing table in FIZZ's engine (`QUAD_ALGO`), not copied from the manual's page, which I could not
+look at here; a layout that differs from the Digitone's own is a mistake in that table and nothing else. The boxes
+hold names now, not ratios.
+
+**Under it.** ALGO, a number dragged; RATIO C; RATIO A; RATIO B; and MIX across the foot with what is heard at X
+and at Y at its ends. The eight buttons and the sentence under them are gone (the sentence is in the device's help).
+
+**RATIO B.** FIZZ keeps two steps (B1, B2: values 3 and 71) and gives the hand one value, B1 x 19 + B2, B2 the
+fast hand. The same here: the page's RATIO B and the B boxes drag that pair, and write whichever of the two values
+changed. On the Move the fourth knob of the first page is RATIO B (it was RATIO B1): `c_tone_pair` (ctl.c) words
+it "1.00 2.00" on its card and says both, and a turn steps the pair. RATIO B2 keeps its own knob on its later
+page. A lock held on a step is still B1's alone. The card's arc and bar follow B1.
+
+**The wave.** A section of its own beside the algorithm, always in view, with HARM, FEEDBACK and DETUNE under it.
+While the track sounds it is the sound; at rest `toneWave` works one out in the page from the algorithm, the four
+ratios, HARM, FEEDBACK, the two envelope levels (how deep A and B shape), MIX and the filter's kind and frequency.
+It is a likeness: HARM's 26 waves are stood in for by a run of harmonics, the filter by one or two plain poles
+with no resonance, DETUNE and the offsets are left out.
+
+**Lists.** `listCell`: a value that is one of a few words shows the word with a small arrowhead, and a click opens
+the list. F TYPE and PHASE RESET use it. The other worded values of FM TONE are still dragged.
+
+**Presets.** The two arrows on a synth's header are one button, PRESETS, for every synth with more than one sound.
+(I could not see the overlap in the picture sent; the arrows are gone either way.) It opens the browser at
+INSTRUMENTS with that instrument unfolded and the sound in use chosen and in view. An instrument with sounds has a
+triangle in the list and a count; unfolded it shows the sounds it comes with and then your own presets for it, as
+a device does in Live's browser. SOUNDS still lists them all flat.
+
+**Not done.** The Move's own picture of the algorithm (`draw_tone`) is the row of four it was: four rows of boxes
+do not fit its screen at a size that can be read. The panel is 132 wider (734), and the TONE group leaves room
+empty. A step through the presets without the browser is gone from the page.
+
+**Checked.** `tests/tone105.txt` on the simulator, its card looked at; `make web-test`; `make check`. In a browser,
+silent: algorithms 1, 4 and 6 drawn, ALGO dragged, the browser's triangles and counts, PRESETS opening FM TONE's
+seventeen with INIT chosen. Not checked: the RATIO B drag and the lists by hand in the page, the wave against the
+sound by ear, anything on the unit.
+
