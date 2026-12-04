@@ -1301,15 +1301,24 @@ void d_note_on(int t, int pitch, int vel, const fd_clip *c, int step, int slide)
             uint32_t lw[FD_NINSTV / 32], lm = locks_of(c, step, tr->id_src, lv, lw), mm;
             int i;
             md_note(t, 0, tr->id_src, &vel);            /* what follows a source lands where the source puts it, for this note (docs/M0-AUDIT.md 80): as a lock would, and a step's own lock comes first */
-            mm = md_offs(add, SY_NP), mm |= md_live(t, tr->id_src, add, SY_NP);
-            if (tr->engine == EN_TONE || tr->engine == EN_ELASTI)
-                mm = 0;                                 /* (FM TONE's values are not all kept 0..1: what follows a source does not reach them yet. It has its own eight slots) */
-            for (i = 0; i < SY_NP && mm; i++)
-                if (((mm & ~lm) >> i) & 1u) {
-                    const float v = tr->synth[i] + add[i];
-                    lv[i] = v < 0 ? 0 : v > 1 ? 1 : v, lm |= 1u << i;
-                }
-            lw[0] = lm;
+            if (tr->engine == EN_TONE || tr->engine == EN_ELASTI) {     /* more values than 32: a bit for each of them. (Only a value that turns smoothly is mapped, and those are kept 0..1 here as everywhere) */
+                uint32_t mw[FD_NINSTV / 32];
+                md_wide(t, tr->id_src, add, FD_NINSTV, mw);
+                for (i = 0; i < FD_NINSTV; i++)
+                    if (((mw[i >> 5] & ~lw[i >> 5]) >> (i & 31)) & 1u) {
+                        const float v = tr->synth[i] + add[i];
+                        lv[i] = v < 0 ? 0 : v > 1 ? 1 : v, lw[i >> 5] |= 1u << (i & 31);
+                    }
+                lm = lw[0];
+            } else {
+                mm = md_offs(add, SY_NP), mm |= md_live(t, tr->id_src, add, SY_NP);
+                for (i = 0; i < SY_NP && mm; i++)
+                    if (((mm & ~lm) >> i) & 1u) {
+                        const float v = tr->synth[i] + add[i];
+                        lv[i] = v < 0 ? 0 : v > 1 ? 1 : v, lm |= 1u << i;
+                    }
+                lw[0] = lm;
+            }
             {
                 const fd_noteon on = { pitch, vel, slide, lm, lv, lw };
                 const fd_inctx x = ctx_of(t);

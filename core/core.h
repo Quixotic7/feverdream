@@ -713,6 +713,8 @@ void md_init(void);
 void md_note(int t, int slot, uint32_t inst, int *vel);
 uint32_t md_offs(float *add, int np);
 uint32_t md_live(int t, uint32_t inst, float *add, int np);
+/* both at once, for an instrument with more than 32 values: w is given a bit for each value moved, FD_NINSTV bits */
+void md_wide(int t, uint32_t inst, float *add, int np, uint32_t *w);
 int md_late(int t, int pitch);
 void md_expr_set(int t, int src, float v);              /* XS_BEND (0.5: at rest), XS_WHEEL, XS_PRESS: where the hand has it, 0..1 */
 float md_expr(int t, int src);

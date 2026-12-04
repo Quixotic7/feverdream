@@ -6277,8 +6277,7 @@ meant for a kit's pad values (`c_target`). It now holds for kit tracks only.
 **Where the build is not what it seems.**
 - FIZZ's mod sources MW, AT, PB and BR get nothing: Feverdream's instruments are not given bend or pressure. VEL,
   KEY, RAND and F ENV work.
-- Feverdream's own randomizer and expression mapping do not reach FM TONE. The page hides that side bar for it;
-  the Move's mapping view still offers it and nothing happens.
+- Feverdream's own randomizer and expression mapping did not reach FM TONE. They do since section 104.
 - MONO does not return to a key still held when a newer one is let go. FIZZ has no note stack.
 - Its loudness against SUB, FM and PLUCK is not tuned (`TN_GAIN`), and its cost class is a guess.
 - The Move does not read a `.fizzlib`; unzip it into `presets/FM_TONE/`.
@@ -6337,7 +6336,8 @@ six groups (WARP with the chosen warp's own values, PLAY, FILTER, AMP, LFO, MOD)
 the Info box. The page's engine now starts with 192 MB (was 64): each ELASTICAT is 13.4 MB and each of its effects
 1.5 MB.
 
-**The side bar.** The randomizer and expression mapper are not drawn for ELASTICAT, nor for FM TONE. Section 102
+**The side bar.** (Changed in section 104: the bar is drawn for both, and reaches them.) As this section left it,
+the randomizer and expression mapper were not drawn for ELASTICAT, nor for FM TONE. Section 102
 said the page hid that bar for FM TONE; it did not until now (the check sat in a branch a synth track never
 reached). `smpLike` in the page answers "does this track read one sound" for both records of a track the page has.
 
@@ -6376,3 +6376,39 @@ in a chain taking and returning their memory, one kept by a project), `tests/ela
 `make check`. In a browser, silent: the instrument's six groups, its playhead and grains moving in LOOP with the
 GRAIN warp, and all seventeen effect panels drawn. Not checked: anything on the unit, by ear or by time; the page's
 drags by hand; what the first run of an engine or an effect costs on the Move's sound thread.
+
+## 104. The side bar on FM TONE and ELASTICAT; the sampler among the instruments (3 December 2026)
+
+Asked for: "Please include the randomizer and expression side bar. Also noticed the sampler is not shown as a
+device you can drag on and if you try to drag an instrument on to a sampler to replace it does not work."
+
+**The side bar.** Section 102 gave as the reason for leaving it out that FM TONE's values are not all kept 0..1.
+That was wrong where it matters: only a value that turns smoothly can be mapped (`m_map_why`), and both instruments
+keep those 0..1 like every other device. What stopped a mapping was the count: `md_offs` and `md_live` tell what
+they moved in one word of 32 bits, and these instruments have 115 values. `md_wide` (mod.c) does both with a bit
+for every value, `FD_NINSTV` of them, and `d_note_on` uses it for these two engines; the moved values go to the
+note as a step's locks do (`lockw`), a step's own lock first. The other synths keep the 32-bit path unchanged. The
+page draws the bar for every synth again. On the Move the mapping view offered these instruments all along and now
+does something.
+
+What it means for each: FM TONE takes the values for that note alone, as it takes locks. ELASTICAT's locks are
+the track's values until the next note, so a mapped value holds until the next note there too; its level and
+filter glide to a new value, so a note thrown to a far value is heard arriving. As with the other synths, the
+hand's sources (wheels, pressure) are read when a note begins, not while it sounds.
+
+**The sampler is an instrument in the list.** The browser's INSTRUMENTS begins with SAMPLER, and an instrument's
+header lists SAMPLER with the synths as what can take its place (a sampler's header has that list now too). One
+call in the page, `putInst`, puts an instrument on a track: a synth's engine is changed where it stands
+(`w_engine`), and a sampler, a kit or a track with no instrument becomes a synth of that kind (`w_tracktype` with
+the instrument, as ADD DEVICE does). So an instrument or a built-in sound dropped on a sampler replaces it, as in
+Live; clips, effects and mix are kept and undo brings the sampler back. An audio track refuses, and says why.
+
+**Left as it was.** A preset of your own for a synth, and a multisample, still ask for a synth track. A built-in
+sound other than an instrument's first, put on a sampler or kit, is two undo steps (the instrument, then the
+sound). SAMPLER has no player under the list.
+
+**Checked.** `make web-test`: the mod wheel mapped to ELASTICAT's LEVEL (value 71) silences a note and lets the
+next sound; an instrument takes a sampler's place and undo brings it back. `make check`. In a browser, silent:
+SAMPLER in the list, FM TONE dragged onto the sampler track, the bar at its right, the randomizer opened and RND 1
+mapped to HARM by a drag. Not checked: ELASTICAT's bar by eye (it is the same branch), the Move's mapping view on
+these two, anything on the unit.

@@ -8,6 +8,7 @@
 #include <string.h>
 
 #include "core.h"
+#include "device.h"
 
 static float g_x[FD_NT][XS_N];                          /* what the hand is doing on each track, 0..1; the pitch wheel rests at a half */
 static float g_roll[FD_NT][FD_NSLOT][FD_NRND];           /* each device's random sources as its newest note found them */
@@ -68,7 +69,8 @@ void md_note(int t, int slot, uint32_t inst, int *vel)
     g_cur.vel = g_x[t][XS_VEL] = (float)*vel / 127.0f;
 }
 
-uint32_t md_offs(float *add, int np)
+/* w: 0, or a bit for every value (FD_NINSTV of them) where the first 32 are not enough */
+static uint32_t offs(float *add, int np, uint32_t *w)
 {
     const fd_track *k = &P.t[g_cur.t];
     uint32_t mask = 0;
@@ -76,29 +78,48 @@ uint32_t md_offs(float *add, int np)
     memset(add, 0, sizeof(float) * (size_t)np);
     for (i = 0; i < k->nmap; i++) {
         const fd_map *m = &k->map[i];
-        if (m->inst != g_cur.inst || (m->flags & MF_OFF) || m->param >= np || m->param >= 32)
+        float by;
+        if (m->inst != g_cur.inst || (m->flags & MF_OFF) || m->param >= np || m->param >= (w ? FD_NINSTV : 32))
             continue;
         if (m->layer == ML_RND)
-            add[m->param] += m->a * rsrc(m, g_cur.roll), mask |= 1u << m->param;
+            by = m->a * rsrc(m, g_cur.roll);
         else if (m->layer == ML_EXP && m->src == XS_VEL)
-            add[m->param] += m->a * g_cur.vel, mask |= 1u << m->param;
+            by = m->a * g_cur.vel;
+        else
+            continue;
+        add[m->param] += by;
+        if (m->param < 32)
+            mask |= 1u << m->param;
+        if (w)
+            w[m->param >> 5] |= 1u << (m->param & 31);
     }
     return mask;
 }
 
-uint32_t md_live(int t, uint32_t inst, float *add, int np)
+static uint32_t live(int t, uint32_t inst, float *add, int np, uint32_t *w)
 {
     const fd_track *k = &P.t[t];
     uint32_t mask = 0;
     int i;
     for (i = 0; i < k->nmap; i++) {
         const fd_map *m = &k->map[i];
-        if (m->inst != inst || m->layer != ML_EXP || m->src == XS_VEL || m->src >= XS_N || (m->flags & MF_OFF) || m->param >= np || m->param >= 32)
+        if (m->inst != inst || m->layer != ML_EXP || m->src == XS_VEL || m->src >= XS_N || (m->flags & MF_OFF) || m->param >= np || m->param >= (w ? FD_NINSTV : 32))
             continue;
         add[m->param] += m->a * (m->src == XS_BEND ? 2 * g_x[t][XS_BEND] - 1 : g_x[t][m->src]);
-        mask |= 1u << m->param;
+        if (m->param < 32)
+            mask |= 1u << m->param;
+        if (w)
+            w[m->param >> 5] |= 1u << (m->param & 31);
     }
     return mask;
+}
+
+uint32_t md_offs(float *add, int np) { return offs(add, np, 0); }
+uint32_t md_live(int t, uint32_t inst, float *add, int np) { return live(t, inst, add, np, 0); }
+void md_wide(int t, uint32_t inst, float *add, int np, uint32_t *w)
+{
+    memset(w, 0, sizeof(uint32_t) * (FD_NINSTV / 32));
+    offs(add, np, w), live(t, inst, add, np, w);
 }
 
 int md_late(int t, int pitch)

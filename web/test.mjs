@@ -631,6 +631,18 @@ const KICK = [0, 8], SNARE = [4, 12], HAT = [2, 6, 10, 14];
   ok("the page is told what it is doing: sounding, and where it reads", view.length === 62 && view[0] === 1 && view[1] >= 0 && view[1] <= 1, view.length ? "sounding " + view[0] + ", reads at " + view[1].toFixed(3) : "no view");
   const m = params(cat, src(t));
   ok("its values are worded: the machine, the warp, an envelope time", m.get(0).text === "TRIG" && m.get(8).text === "TAPE" && words(cat, y.par.get(70), 128) === "INF", m.get(0).text + ", " + m.get(8).text + ", HOLD at the top " + words(cat, y.par.get(70), 128));
+  // the expression mapper reaches a value past the thirty-second (docs/M0-AUDIT.md 104): the mod wheel takes LEVEL to nothing
+  const lev = y.params.find((q) => q.label === "LEVEL"), note = () => { x.w_pad(t, 60, 100); x.play(200); const pk = x.play(100).peak; x.w_pad(t, 60, 0); x.play(240); return pk; };
+  x.w_map(t, src(t).id, lev.id, 1, 2, 0, -1);
+  const made = x.last.ok; x.w_expr(t, 2, 1); const down = note(); x.w_expr(t, 2, 0); const up = note();
+  ok("a source mapped to one of its later values moves it for the note: the mod wheel, mapped to LEVEL, silences a note (its level glides there) and lets the next one sound", made && lev.id >= 32 && down < 0.005 && up > 0.05,
+    "LEVEL is value " + lev.id + "; with the wheel up a note peaks " + down.toFixed(4) + ", with it down " + up.toFixed(3));
+  const smp = M().tracks.findIndex((T) => T.type === 1);
+  if (smp >= 0) {
+    x.w_tracktype(smp, 0, kind + 1);
+    const now = M().tracks[smp].type === 0 && src(smp).type === y.type; x.w_undo(0);
+    ok("an instrument takes a sampler's place on its track, and undo brings the sampler back", now && M().tracks[smp].type === 1, "after the change type " + (now ? 0 : "?") + ", after undo type " + M().tracks[smp].type);
+  }
 }
 { // presets and kits (docs/M0-AUDIT.md 28): made by the page from its own copy of the project (js/library.js), put in by a command
   const x = engine(), cat = x.cat, M = () => x.model(), src = (t) => find(M().tracks[t].devices, "src"), ins = (t, at) => find(M().tracks[t].devices, "ins", at);
