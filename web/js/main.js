@@ -3893,7 +3893,7 @@ const PANELS = {
   loop: { w: 250, draw: (x, y, dv, m) => drawLoop(x, y, dv, m) }, gate: { w: 160, draw: (x, y, dv, m) => drawGate(x, y, dv, m) },
   lofi: { w: 284, draw: (x, y, dv, m) => drawLofi(x, y, dv, m) }, multi: { w: 376, draw: (x, y) => drawMulti(x, y) },
   ...Object.fromEntries(ECF.map((nm, k) => [nm, { w: ecfW(k) + ([3, 11, 16].includes(k) ? 14 : 0), draw: (x, y, dv, m) => drawEcf(k, x, y, dv, m) }])),
-  tone: { get w() { return 370 + TN_TABW[toneTab]; }, draw: (x, y) => drawTone(x, y) }, elasti: { w: 634, draw: (x, y) => drawElasti(x, y) },
+  tone: { w: 734, draw: (x, y) => drawTone(x, y) }, elasti: { w: 634, draw: (x, y) => drawElasti(x, y) },
 };
 function panelOf(dev, m) {                             // { w, draw, name, plain } for a device of the project
   const y = dev && CAT.byType.get(dev.type), own = y && PANELS[y.panel];
@@ -3907,10 +3907,10 @@ function panelOf(dev, m) {                             // { w, draw, name, plain
 // TN_ALGO: algorithms 1 to 8 as the engine has them (tn_algo): for C, A, B1 and B2 which operators shape it (bit 0 C ..
 // bit 3 B2); the one that feeds itself; the ones heard at each end of MIX.
 const TN_ALGO = [[[6, 0, 8, 0], 1, 1, 4], [[2, 0, 8, 0], 3, 1, 4], [[2, 0, 2, 2], 1, 9, 4], [[2, 4, 8, 0], 3, 1, 4], [[2, 12, 0, 0], 2, 1, 2], [[10, 0, 10, 0], 1, 1, 4], [[2, 0, 8, 0], 1, 3, 12], [[2, 0, 0, 0], 2, 9, 4]];
-const TN_TABS = [["TONE", "Tone: each operator's offset, how velocity shapes, and which phases a note resets"], ["ENV", "The two operator envelopes: A shapes operator A, B shapes B1 and B2"],
-  ["FILTER", "The filter, its envelope, and the base-width filter"], ["AMP", "The level envelope, drive and the crusher"], ["LFO", "The three LFOs"], ["MOD", "Eight ways for a source to move a value"], ["VOICE", "Voices, unison and glide"]];
+const TN_TABS = [["ENV", "The two operator envelopes: A shapes operator A, B shapes B1 and B2"],
+  ["FILTER", "The filter, its envelope, and the base-width filter"], ["AMP", "The level envelope, drive and the crusher"], ["LFO", "The three LFOs"], ["MOD", "Eight ways for a source to move a value"], ["VOICE", "Each operator's offset and which phases a note resets; voices, unison and glide"]];
 let toneTab = 0;
-const TN_TABW = [168, 336, 364, 356, 340, 340, 340];      // how wide each group is drawn: the device is as wide as the one shown, no wider (docs/M0-AUDIT.md 106)
+// (Six groups, each drawn 336 to 364 wide in a device of one width: docs/M0-AUDIT.md 108. TONE's few values are VOICE's now.)
 const isTone = (t) => { const d = model && CAT && find(model.tracks[t].devices, "src"), y = d && CAT.byType.get(d.type); return !!y && y.panel === "tone"; };
 // TN_LAY: where the Digitone's own diagrams stand each operator (docs/M0-AUDIT.md 105): for C, A, B1 and B2 a column
 // and a row, modulators above what they shape, carriers at the foot with X and Y under them; and how many rows.
@@ -4028,16 +4028,10 @@ function drawTone(x, y) {
   [[4, "HARM"], [6, "FEEDBK"], [5, "DETUNE"]].forEach(([id, l], i) => K(id, x + 2 + i * 40, y + 66, l, 40));
   x += 132;
   // ---- which group of values
-  TN_TABS.forEach(([nm, tip], i) => button(x, y + i * 18 + 2, 44, 14, nm, toneTab === i, { tip: tip + (toneTab === i ? ". Shown now" : ". Click to show it"), click: () => { toneTab = i; } }, c));
+  TN_TABS.forEach(([nm, tip], i) => button(x, y + i * 21 + 2, 44, 16, nm, toneTab === i, { tip: tip + (toneTab === i ? ". Shown now" : ". Click to show it"), click: () => { toneTab = i; } }, c));
   x += 54;
   const lfoWave = (w, u) => { const t = fr(u); return w === 0 ? 1 - 4 * Math.abs(t - 0.5) : w === 1 ? Math.sin(TAU * t) : w === 2 ? (t < 0.5 ? 1 : -1) : w === 3 ? 1 - 2 * t : w === 4 ? 2 * t - 1 : w === 5 ? 2 * Math.exp(-4 * t) - 1 : 2 * scene.hash(Math.floor(u * 8), 3, 7) - 1; };
-  if (toneTab === 0) {                                  // TONE: each operator's offset, how hard a note shapes, where the phases start
-    section(x, y, 160, "OPERATORS", ACC.dev);
-    [[8, "OFS C"], [9, "OFS A"], [10, "OFS B1"], [11, "OFS B2"]].forEach(([id, l], i) => K(id, x + i * 40, y + 14, l, 40));
-    K(27, x, y + 54, "VEL", 40);
-    listCell(2, P(23), x + 48, y + 62, 76, "PHASE RESET", c);
-    x += 168;
-  } else if (toneTab === 1) {                           // ENV: A and B, each a rise to its level and a fall to its end
+  if (toneTab === 0) {                           // ENV: A and B, each a rise to its level and a fall to its end
     [[12, "ENV A", [28], ["A KEY"], ACC.clip], [16, "ENV B", [29, 72], ["B1 KEY", "B2 KEY"], ACC.fx]].forEach(([b, title, keys, kl, col], e) => {
       const sx = x + e * 168, at = P(b), de = P(b + 1), en = P(b + 2), lv = P(b + 3), dl = P(e ? 24 : 20);
       section(sx, y, 160, title, col);
@@ -4051,7 +4045,7 @@ function drawTone(x, y) {
       keys.forEach((id, i) => N(id, sx + 108, y + 94 + i * 18, 50, kl[i]));
     });
     x += 336;
-  } else if (toneTab === 2) {                           // FILTER
+  } else if (toneTab === 1) {                           // FILTER
     const ft = val(P(36)), off = ft === 0;
     section(x, y, 132, "FILTER", ACC.fx);
     if (off) { rect(x, y + 36, 132, 1, GREY); hit(x, y + 12, 132, 48, { tip: "The filter is off: F TYPE under this picture chooses a kind" }); }
@@ -4074,7 +4068,7 @@ function drawTone(x, y) {
     [[40, "BASE"], [41, "WIDTH"]].forEach(([id, l], i) => K(id, x + i * 42, y + 52, l, 42));
     N(82, x, y + 96, 84, "THE FILTER COMES");
     x += 92;
-  } else if (toneTab === 3) {                           // AMP
+  } else if (toneTab === 2) {                           // AMP
     section(x, y, 124, "AMP ENV", ACC.clip);
     const [a, d, sv, r] = [42, 43, 44, 45].map(P);
     envPic(x, y + 12, 124, 48, a.v, d.v, sv.v, r.v, null, 2, [a, d, sv, r]);
@@ -4092,7 +4086,7 @@ function drawTone(x, y) {
     [[73, "DRIVE"], [83, "BITS"], [84, "RATE"]].forEach(([id, l], i) => K(id, x + i * 41, y + 58, l, 41));
     N(79, x, y + 100, 58, "DRIVE IS"); N(85, x + 62, y + 100, 58, "CRUSH IS");
     x += 132;
-  } else if (toneTab === 4) {                           // LFO: three, each its wave, moving at its speed
+  } else if (toneTab === 3) {                           // LFO: three, each its wave, moving at its speed
     for (let l = 0; l < 3; l++) {
       const b = 47 + l * 8, sx = x + l * 116, wv = val(P(b + 4)), dp = Math.abs(P(b + 7).v * 2 - 1), sp = Math.abs(P(b).v * 2 - 1);
       section(sx, y, 108, "LFO " + (l + 1) + (val(P(b + 3)) ? " > " + P(b + 3).text : ""), [ACC.dev, ACC.clip, ACC.fx][l]);
@@ -4102,7 +4096,7 @@ function drawTone(x, y) {
       N(b + 1, sx, y + 104, 34, "MULT"); N(b + 5, sx + 38, y + 104, 34, "PHASE"); N(b + 6, sx + 74, y + 104, 34, "TRIG");
     }
     x += 340;
-  } else if (toneTab === 5) {                           // MOD: eight slots, a row each: a source, what it moves, how far
+  } else if (toneTab === 4) {                           // MOD: eight slots, a row each: a source, what it moves, how far
     section(x, y, 332, "MOD: SOURCE > VALUE, HOW FAR", ACC.dev);
     for (let m = 0; m < 8; m++) {
       const b = 86 + m * 3, sx = x + (m >> 2) * 168, sy = y + 14 + (m & 3) * 29, on = val(P(b)) > 0 && val(P(b + 1)) > 0, dv = P(b + 2).v * 2 - 1;
@@ -4112,24 +4106,28 @@ function drawTone(x, y) {
     }
     x += 340;
   } else {                                              // VOICE: how many voices a note takes, and how one note moves to the next
-    section(x, y, 168, "VOICES", ACC.dev);
+    section(x, y, 84, "OPERATORS", ACC.fx);             // each operator's offset, and which phases a note starts again
+    [[8, "OFS C"], [9, "OFS A"], [10, "OFS B1"], [11, "OFS B2"]].forEach(([id, l], i) => N(id, x + (i & 1) * 44, y + 14 + (i >> 1) * 22, 40, l));
+    listCell(2, P(23), x, y + 64, 84, "PHASE RESET", c);
+    x += 92;
+    section(x, y, 160, "VOICES", ACC.dev);
     const uni = val(P(111)), mono = val(P(110)) === 1, spr = P(113).v, det = P(112).v;
     for (let k = 0; k < uni; k++) {                     // a note's voices, as far apart across the left and the right as SPREAD has them
-      const u = uni > 1 ? k / (uni - 1) * 2 - 1 : 0, vx = x + 84 + Math.round(u * spr * 76), wob = uni > 1 ? Math.round(Math.sin(now / 300 + k * 1.7) * det * 5) : 0;
+      const u = uni > 1 ? k / (uni - 1) * 2 - 1 : 0, vx = x + 80 + Math.round(u * spr * 72), wob = uni > 1 ? Math.round(Math.sin(now / 300 + k * 1.7) * det * 5) : 0;
       fillr(vx - 3, y + 26 + wob, 7, 14, A > 0.03 ? c : fade(c, 0.6));
     }
-    rect(x, y + 48, 168, 1, fade(FG, 0.5)); text(x, y + 52, "L", DIM); text(x + 163, y + 52, "R", DIM);
-    choice(x + 30, y + 52, 108, 2, P(110), ["POLY", "MONO"]);
+    rect(x, y + 48, 160, 1, fade(FG, 0.5)); text(x, y + 52, "L", DIM); text(x + 155, y + 52, "R", DIM);
+    choice(x + 26, y + 52, 108, 2, P(110), ["POLY", "MONO"]);
     [[111, "UNISON"], [112, "DETUNE"], [113, "SPREAD"]].forEach(([id, l], i) => K(id, x + i * 42, y + 70, l, 42));
-    N(114, x + 130, y + 70, 38, "PRIO");
+    N(114, x + 126, y + 70, 34, "PRIO");
     text(x, y + 112, mono ? "ONE VOICE: A NEW KEY TAKES IT" : "EIGHT VOICES FOR THE TRACK", DIM);
-    x += 176;
-    section(x, y, 156, "GLIDE", ACC.clip);
+    x += 168;
+    section(x, y, 96, "GLIDE", ACC.clip);
     const po = val(P(76)), gt = P(77).v;
-    plot(x, y + 12, 156, 40, (u) => po ? (u < 0.15 ? -0.6 : u > 0.15 + gt * 0.7 ? 0.6 : -0.6 + 1.2 * (u - 0.15) / Math.max(0.01, gt * 0.7)) : (u < 0.5 ? -0.6 : 0.6), po ? FG : GREY);
-    choice(x, y + 58, 156, 2, P(76), ["OFF", "ON", "LEGATO"]);
-    K(77, x, y + 76, "TIME", 42); N(78, x + 50, y + 80, 50, "SLOPE");
-    x += 164;
+    plot(x, y + 12, 96, 40, (u) => po ? (u < 0.15 ? -0.6 : u > 0.15 + gt * 0.7 ? 0.6 : -0.6 + 1.2 * (u - 0.15) / Math.max(0.01, gt * 0.7)) : (u < 0.5 ? -0.6 : 0.6), po ? FG : GREY);
+    choice(x, y + 58, 96, 2, P(76), ["OFF", "ON", "LEGATO"]);
+    K(77, x, y + 76, "TIME", 42); N(78, x + 48, y + 80, 48, "SLOPE");
+    x += 96;
   }
   FG = DACC;
 }
@@ -5259,7 +5257,7 @@ function drawBarIn() {
       if (isKit && ui.lay && !shut.rack) x += layStrip(x, y, h, 3, t, pad) - 1;     // the chosen pad's layers, between the pads and the chosen layer's device
       else layRects = [];
       add("sound", 0, device(x, y, pp.w, h, "sound", title, (bx, by) => pp.draw(bx, by, 2, par), { tools, power: isKit ? null : power(1, 2), glue: isKit ? (hollow ? 1 : 3) : 2, help: hollow ? (layered ? "A layer that holds nothing. Drop a sound on it from the browser, press LOAD for a sound file, or put a drum synth on it" : "An empty pad. Drop a sound on it from the browser, carry another pad to it, press LOAD for a sound file, or put a drum synth on it")
-        : pp.draw === PANELS.sampler.draw ? "A sampler. The picture is its sound: the lit part plays, from its start to its end, and each end is dragged where it stands, or its number under the picture is dragged up and down. Drag the picture up to look closer, down to draw back, sideways to move along; double-click for the whole. 1-SHOT plays the sound out, with a fade in and a fade out; CLASSIC sounds while the note is held, with an envelope, and can LOOP between two places of its own. SNAP plays each of those places from the nearest point where the sound crosses nothing. The filter is off until a kind is chosen, and its knobs are grey till then. CONTROLS, beside SAMPLE, shows the filter's shape, an LFO, which moves the level, the pitch, the pan or the filter once one of its amounts is turned up, and a pitch envelope; their numbers are dragged up and down. FX at the right is the sampler's own effect: click its name to choose one of nine, and its two knobs are named for the kind. Choose a step for locks, and the start, the end, the loop's ends, the fades and the kind of effect can each be locked on it" : pp.draw === PANELS.tone.draw ? "FM TONE, FIZZ's four-operator FM voice. At the left is its algorithm: four operators, C, A, B1 and B2. A line runs from an operator that shapes to the one it shapes; the filled ones are heard; the small loop marks the one that feeds itself. Drag a box up or down for that operator's ratio, and click a number under them for another algorithm. The words beside it choose which of its values are shown: TONE, the two operator envelopes, the filter, the level, three LFOs, eight ways for a source to move a value, and its voices. A picture is dragged where it has a small square; a number is dragged up and down. Its sounds are FIZZ's sixteen and ninety-three more from a FIZZ library, drums among them: on the arrows in its header, and under FM TONE in the browser; a sound file of FIZZ's (.fizzsnd) or a FIZZ library (.fizzlib) is taken in by FILE > TAKE IN PRESETS AND KITS, or dropped on the page. Choose a step for locks: any value but those of VOICE can be locked on it" : "",
+        : pp.draw === PANELS.sampler.draw ? "A sampler. The picture is its sound: the lit part plays, from its start to its end, and each end is dragged where it stands, or its number under the picture is dragged up and down. Drag the picture up to look closer, down to draw back, sideways to move along; double-click for the whole. 1-SHOT plays the sound out, with a fade in and a fade out; CLASSIC sounds while the note is held, with an envelope, and can LOOP between two places of its own. SNAP plays each of those places from the nearest point where the sound crosses nothing. The filter is off until a kind is chosen, and its knobs are grey till then. CONTROLS, beside SAMPLE, shows the filter's shape, an LFO, which moves the level, the pitch, the pan or the filter once one of its amounts is turned up, and a pitch envelope; their numbers are dragged up and down. FX at the right is the sampler's own effect: click its name to choose one of nine, and its two knobs are named for the kind. Choose a step for locks, and the start, the end, the loop's ends, the fades and the kind of effect can each be locked on it" : pp.draw === PANELS.tone.draw ? "FM TONE, FIZZ's four-operator FM voice. At the left is its algorithm: four operators, C, A, B1 and B2. A line runs from an operator that shapes to the one it shapes; the filled ones are heard; the small loop marks the one that feeds itself. Drag a box up or down for that operator's ratio, and click a number under them for another algorithm. The words beside it choose which of its values are shown: the two operator envelopes, the filter, the level, three LFOs, eight ways for a source to move a value, and its voices with each operator's offset. A picture is dragged where it has a small square; a number is dragged up and down. Its sounds are FIZZ's sixteen and ninety-three more from a FIZZ library, drums among them: on the arrows in its header, and under FM TONE in the browser; a sound file of FIZZ's (.fizzsnd) or a FIZZ library (.fizzlib) is taken in by FILE > TAKE IN PRESETS AND KITS, or dropped on the page. Choose a step for locks: any value but those of VOICE can be locked on it" : "",
         swap: !isKit ? () => instSwap(t) : () => [{ label: "DRUM SAMPLER", on: !drum, tip: "A sample on this " + (layered ? "layer" : "pad"), pick: () => send("w_padsrc", t, slot, 0, pad % 8) },
           { label: "DRUM SYNTH", on: drum, tip: "A drum synth on this " + (layered ? "layer" : "pad") + ": its pitch is its own, whatever the pad", pick: () => send("w_padsrc", t, slot, 1, pad % 8) }] }));
       if (!hollow) side(!isKit);                      // what the instrument comes with: the randomizer, the expression mapper

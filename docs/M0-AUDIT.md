@@ -6518,3 +6518,16 @@ TAPE, ZAP, WOOD, LATIN), then pads, leads, keys, basses, plucks and FX.
 **Checked.** `make check` (`tone-test` plays three notes of all 110: none silent, none far too loud; a pad that
 comes in slowly is given three seconds more). `tests/tone102.txt` counts 111 in the Move's list. In a browser,
 silent: FM TONE shows 110 and unfolds with DRUMS among its tags. Not checked: any of them by ear, anything on the unit.
+
+## 108. FM TONE is one width again (3 December 2026)
+
+"I don't like the device now changing width every time you change a tab. I would prefer devices to keep a
+consistant width. I think we can keep a consistant width while still not having a large blank space."
+
+FM TONE is 734 wide whatever is shown (106's width by tab is taken back). The group that left half the device empty,
+TONE, is gone: its operator offsets and PHASE RESET are a narrow OPERATORS part at the left of VOICE, the offsets as
+numbers to drag, and VOICES and GLIDE are drawn narrower beside it. VEL was on AMP already. Six groups, ENV first,
+each 336 to 364 wide. Page only.
+
+**Checked.** `make web-test`, `make check`. In a browser, silent: ENV and VOICE at the one width. Not checked: the
+other four groups after the change (they are as they were), a drag on the new numbers.
