@@ -1640,8 +1640,9 @@ function presetsFor(key) {
 // What a right-click on a device's header opens: save what it holds as yours, and your own that could take its place
 // what a track's instrument holds is called, where it has a name of its own: a kit's, or a preset's
 const devName = (t) => (model && model.tracks[t] && model.tracks[t].dname) || "";
+let devHeadAt = null;                                   // where the chosen device's header was drawn last: a name asked for from a menu at the top is typed there
 let devMenuAt = null;                                   // where a device's menu was opened: its name is written there, on the device, not at the row's left end
-const devNameAt = () => { const at = devMenuAt; devMenuAt = null; return at ? [Math.max(0, Math.min(at.x - BWID - 30, W - 88)), at.y - 5] : [0, TABY + TABH + 2]; };      // (used once: a save asked for from the EDIT menu has no device under the pointer)
+const devNameAt = () => { const at = devMenuAt; devMenuAt = null; return at ? [Math.max(0, Math.min(at.x - BWID - 30, W - 88)), at.y - 5] : devHeadAt ? [Math.min(devHeadAt.x - BWID, W - 88), devHeadAt.y] : [0, TABY + TABH + 2]; };      // (used once: a save asked for from the EDIT menu has no device under the pointer)
 function devRename(t, what) {
   rename(t, ...devNameAt(), { save: "ask", def: devName(t) || trackName(t), what, ask: (name) => { send("w_devname", t, name); say(name ? "IT IS CALLED " + name + " NOW." : "IT HAS NO NAME OF ITS OWN NOW."); } });
 }
@@ -2279,6 +2280,15 @@ document.body.appendChild(nameIn);
 let edit = null;
 let cnames = [], snames = [], clipboard = null;          // what the clips and the scenes are called; the clip last copied
 const clipName = (t, c) => (cnames[t] && cnames[t][c]) || "CLIP " + (c + 1);
+// Where a name is typed when its caller has no place of its own for it (docs/M0-AUDIT.md 109): over the thing that was
+// pressed or right-clicked to ask for it, a row of the browser at its name. nameSpot: that thing, as it was drawn.
+let nameSpot = null;
+function spotAt(key) {
+  const b = key ? browAt.get(key) : null;
+  if (b) return [b.x - BWID - 16, b.y - 2];
+  const r = nameSpot;
+  return r ? [Math.min(r.x - BWID, W - 88), r.y + Math.max(-2, (r.h - HEAD) >> 1)] : [0, TABY + TABH + 2];
+}
 function rename(t, x, y, what) {                        // x, y: where the name is, in the part right of the browser. what: { clip } or { scene } for one of those; else the track
   const r = cv.getBoundingClientRect(), k = r.width / FW;
   edit = { t, x, y, ...what };
@@ -2298,7 +2308,7 @@ function renameEnd(ok) {
   cv.focus();
 }
 function nameScene(k) { if (arrange) setArrange(false); showRow(k); rename(0, Math.max(0, W - 88), rowY(k) + ((ROW - HEAD) >> 1), { scene: k }); }
-function nameClip() { const t = sel.t, c = sel.c; if (!arrange && rowShown(c)) rename(t, Math.min(t * CW, W - 88), rowY(c) + ((ROW - HEAD) >> 1), { clip: c }); else rename(t, 0, TABY + TABH + 2, { clip: c }); }
+function nameClip() { const t = sel.t, c = sel.c; if (!arrange && rowShown(c)) rename(t, Math.min(t * CW, W - 88), rowY(c) + ((ROW - HEAD) >> 1), { clip: c }); else rename(t, ...spotAt(), { clip: c }); }
 nameIn.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.key === "Enter") renameEnd(true); else if (e.key === "Escape") renameEnd(false); });
 nameIn.addEventListener("keyup", (e) => e.stopPropagation());
 nameIn.addEventListener("blur", () => renameEnd(true));
@@ -2586,14 +2596,22 @@ function markSet(it, change) {
 }
 function star(x, y, col) { rect(x + 2, y, 1, 5, col); rect(x, y + 2, 5, 1, col); rect(x + 1, y + 1, 3, 3, col); }      // a small star: five dots across
 function tagNew(then) {                                 // a tag of your own, named in the field every name is typed in
-  rename(sel.t, 0, TABY + TABH + 2, { save: "ask", def: "", what: "TAG", ask: (name) => {
+  rename(sel.t, ...spotAt(), { save: "ask", def: "", what: "TAG", ask: (name) => {
     name = name.toUpperCase();
     if (!name) return say("A TAG NEEDS A NAME.");
     if (!userTags().includes(name)) userTags().push(name);
     keepLibrary();
     if (then) then(name);
-    say("YOUR TAG " + name + (then ? " IS ON IT." : " IS MADE. GIVE IT TO A SAMPLE FROM THE SAMPLE'S PLAYER, OR BY A RIGHT-CLICK ON IT."));
+    say("YOUR TAG " + name + (then ? " IS ON IT." : " IS MADE. A RIGHT-CLICK ON A SAMPLE, A PRESET OR A KIT OF YOURS PUTS IT ON."));
   } });
+}
+// Your tags on a preset or a kit of yours (docs/M0-AUDIT.md 109): kept on it, as { tags } beside its name
+const keptTags = (one) => one.tags || [];
+const tagUses = (tg) => Object.values(marks()).filter((m) => (m.t || []).includes(tg)).length + [...library.presets, ...library.kits].filter((q) => keptTags(q).includes(tg)).length;
+function keptTagMenu(one) {
+  const has = (tg) => keptTags(one).includes(tg), put = (tg) => { one.tags = has(tg) ? keptTags(one).filter((q) => q !== tg) : [...keptTags(one), tg]; keepLibrary(); say(has(tg) ? "YOUR TAG " + tg + " IS ON " + one.name + "." : "YOUR TAG " + tg + " IS OFF " + one.name + "."); };
+  openMenu(mouse.x, mouse.y, "TAGS OF " + one.name, [...userTags().map((tg) => ({ label: tg, on: has(tg), tip: has(tg) ? "Take your tag " + tg + " off " + one.name : "Put your tag " + tg + " on " + one.name, pick: () => put(tg) })),
+    { label: "NEW TAG...", tip: "Make a tag of your own and put it on " + one.name, pick: () => setTimeout(() => tagNew((name) => { if (!has(name)) { one.tags = [...keptTags(one), name]; keepLibrary(); } }), 0) }]);
 }
 function tagMenu(it) {
   const has = (tg) => markOf(it.mk).t.includes(tg);
@@ -2647,8 +2665,8 @@ const browAt = new Map();                               // where each row of the
 let renameWait = 0;
 function keptRename(kind, one) {
   const list = kind === "kit" ? library.kits : library.presets, same = (q) => q !== one && (kind === "kit" || q.device === one.device), what = kind === "kit" ? "KIT" : (one.device || "") + " PRESET";
-  const key = (kind === "kit" ? "your kit" : one.device + " preset") + one.name, at = browAt.get(key);
-  rename(sel.t, at ? at.x - BWID - 16 : 0, at ? at.y - 2 : TABY + TABH + 2, { save: "ask", def: one.name, what, ask: (name) => {
+  const key = (kind === "kit" ? "your kit" : one.device + " preset") + one.name;
+  rename(sel.t, ...spotAt(key), { save: "ask", def: one.name, what, ask: (name) => {
     if (!name || name === one.name) return;
     if (list.some((q) => same(q) && sameName(q.name, name))) return say("YOU HAVE A " + what + " CALLED " + name + " ALREADY. IT KEEPS ITS NAME, AND SO DOES THIS ONE.");
     const was = one.name; one.name = name; try { const j = JSON.parse(one.text); j.name = name; one.text = JSON.stringify(j); } catch {}
@@ -2662,6 +2680,7 @@ function keptMenu(kind, one) {
   openMenu(mouse.x, mouse.y, "YOUR " + what + " " + one.name, [
     { label: "LOAD ON " + trackName(sel.t), tip: "As a double-click does", pick: () => setTimeout(() => (kind === "kit" ? loadKit(one, sel.t) : loadPreset(one, sel.t)), 0) },
     { label: "RENAME", tip: "Give your " + what.toLowerCase() + " " + one.name + " another name. A second click on it in the list does the same, and so does Command or Control with R", pick: () => setTimeout(() => keptRename(kind, one), 0) },
+    { label: "TAGS...", tip: "Put a tag of yours on " + one.name + ", or take one off. The browser's tag buttons then show only what carries it", pick: () => setTimeout(() => keptTagMenu(one), 0) },
     { label: "MAKE A COPY", tip: "A second one like it, under the next free name", pick: () => { const copy = JSON.parse(JSON.stringify({ ...one, sound: undefined, sounds: undefined })); if (one.sound) copy.sound = one.sound; if (one.sounds) copy.sounds = one.sounds;
       named(copy, freeName(one.name, list.filter((q) => kind === "kit" || q.device === one.device).map((q) => q.name))); list.push(copy); keepLibrary(); say("COPIED YOUR " + what + " " + one.name + " AS " + copy.name + "."); } },
     { label: "FORGET", tip: "Delete your " + what.toLowerCase() + " " + one.name + " from this browser. Projects that used it keep what they took from it", pick: () => setTimeout(() => openMenu(mouse.x, mouse.y, "FORGET " + one.name + "?", [
@@ -2811,19 +2830,19 @@ function browserItems(cat) {
   const list = [], nm = (t) => names[t] || "TRACK " + (t + 1), pad = (t) => t === sel.t ? curSlot(t) : 0;
   if (cat === "PRESETS") {                              // a person's own: what EDIT > SAVE AS A PRESET kept
     if (!library.presets.length) list.push({ head: "NONE YET.", head2: "EDIT > SAVE AS A PRESET" });
-    library.presets.forEach((p) => { const f = presetFor(p); list.push({ label: p.name, kind: f.device + " preset", dev: f.device, tag: f.kind.toUpperCase(), right: f.device, rename: () => keptRename("preset", p), icon: f.kind === "instrument" ? "keys" : f.kind === "pad" ? "drum" : f.kind === "sampler" ? "bars" : "fx", load: (t) => loadPreset(p, t), menu: () => keptMenu("preset", p) }); });
+    library.presets.forEach((p) => { const f = presetFor(p); list.push({ label: p.name, kind: f.device + " preset", dev: f.device, tag: f.kind.toUpperCase(), right: f.device, utags: keptTags(p), rename: () => keptRename("preset", p), icon: f.kind === "instrument" ? "keys" : f.kind === "pad" ? "drum" : f.kind === "sampler" ? "bars" : "fx", load: (t) => loadPreset(p, t), menu: () => keptMenu("preset", p) }); });
   }
   if (cat === "KITS" && moveKits && kplace === 1) list.push(...moveKitRows());
   else if (cat === "KITS") {
     if (!library.kits.length) list.push({ head: "NONE YET.", head2: "EDIT > SAVE THE KIT" });
-    library.kits.forEach((k) => list.push({ label: k.name, kind: "your kit", icon: "drum", rename: () => keptRename("kit", k), load: (t) => loadKit(k, t), menu: () => keptMenu("kit", k) }));
+    library.kits.forEach((k) => list.push({ label: k.name, kind: "your kit", icon: "drum", utags: keptTags(k), rename: () => keptRename("kit", k), load: (t) => loadKit(k, t), menu: () => keptMenu("kit", k) }));
   }
   // an instrument's sounds: the ones it comes with, then your own presets for it
   const soundRows = (e, ei, ind) => [...PRESETS[ei].map((label, pi) => ({ label, kind: e + " sound", dev: e, ind, tag: (e === "FM TONE" && CAT.ptags && CAT.ptags[pi]) || SOUND_TAG[label] || "", hear: { sound: [ei, pi] }, load: (t) => {
       const was = tr(t).type;
       if (putInst(t, ei, pi) && (was === 0 || was === 4)) say("LOADED " + label + " ON " + nm(t));
     } })), ...(ind ? library.presets.map((q) => [q, presetFor(q)]).filter(([, f]) => f.here && f.kind === "instrument" && f.device === e)
-      .map(([q, f]) => ({ label: q.name, kind: f.device + " preset", dev: e, ind, tag: presetTag(q), icon: "keys", rename: () => keptRename("preset", q), load: (t) => loadPreset(q, t), menu: () => keptMenu("preset", q) })) : [])];
+      .map(([q, f]) => ({ label: q.name, kind: f.device + " preset", dev: e, ind, tag: presetTag(q), utags: keptTags(q), icon: "keys", rename: () => keptRename("preset", q), load: (t) => loadPreset(q, t), menu: () => keptMenu("preset", q) })) : [])];
   if (cat === "SOUNDS") ENGINES.forEach((e, ei) => list.push(...soundRows(e, ei, 0)));
   if (cat === "INSTRUMENTS") {                          // the sampler is one of them, as in Live: any of them takes the place of the track's instrument
     list.push({ label: "SAMPLER", kind: "instrument", fold: null, tip: "A sampler: one sound played across the keys. Double-click to put it on " + (names[sel.t] || "the chosen track") + " in place of its instrument, or drag it to a track", load: (t) => { putInst(t, -1); } });
@@ -2865,19 +2884,20 @@ function browserItems(cat) {
     send("w_insadd", t, at, i + 1); say("ADDED " + label + " TO " + nm(t));
   } }));
   if (cat === "TAGS") {                                 // your own tags: made, renamed and forgotten here
-    list.push({ label: "+ NEW TAG", kind: "tag", pin: true, tip: "Make a tag of your own, to put on samples", act: () => tagNew() });
-    if (!userTags().length) list.push({ head: "NONE YET. A TAG IS PUT ON A", head2: "SAMPLE FROM ITS PLAYER." });
-    userTags().forEach((tg) => { const n = Object.values(marks()).filter((m) => (m.t || []).includes(tg)).length; list.push({ label: tg, kind: "tag", right: n, tip: "Your tag " + tg + ", on " + n + (n === 1 ? " sample" : " samples") + ". Click to see them; right-click to rename or forget it",
-      act: () => { browseTo("SAMPLES"); (bfilt.SAMPLES || (bfilt.SAMPLES = { dev: "", tag: "", stars: 0 })).tag = tg; bscroll = 0; },
+    list.push({ label: "+ NEW TAG", kind: "tag", pin: true, tip: "Make a tag of your own, to put on samples, presets and kits", act: () => tagNew() });
+    if (!userTags().length) list.push({ head: "NONE YET. RIGHT-CLICK A", head2: "SAMPLE, PRESET OR KIT." });
+    userTags().forEach((tg) => { const n = tagUses(tg), kept = library.presets.some((q) => keptTags(q).includes(tg)) ? "PRESETS" : library.kits.some((q) => keptTags(q).includes(tg)) ? "KITS" : "", smp = Object.values(marks()).some((m) => (m.t || []).includes(tg)), to = smp || !kept ? "SAMPLES" : kept;
+      list.push({ label: tg, kind: "tag", right: n, tip: "Your tag " + tg + ", on " + n + (n === 1 ? " thing" : " things") + ". Click to see them; right-click to rename or forget it",
+      act: () => { browseTo(to); (bfilt[to] || (bfilt[to] = { dev: "", tag: "", stars: 0 })).tag = tg; bscroll = 0; },
       menu: () => openMenu(mouse.x, mouse.y, "YOUR TAG " + tg, [
-        { label: "RENAME", tip: "Call it something else, on every sample that carries it", pick: () => setTimeout(() => rename(sel.t, 0, TABY + TABH + 2, { save: "ask", def: tg, what: "TAG", ask: (name) => {
+        { label: "RENAME", tip: "Call it something else, on everything that carries it", pick: () => setTimeout(() => rename(sel.t, ...spotAt("tag" + tg), { save: "ask", def: tg, what: "TAG", ask: (name) => {
           name = name.toUpperCase();                    // a tag is a word of the page's, in capitals as the tags it comes with are
           if (!name || name === tg) return;
           if (userTags().includes(name)) return say("YOU HAVE A TAG CALLED " + name + " ALREADY.");
-          library.tags = userTags().map((q) => (q === tg ? name : q)); for (const m of Object.values(marks())) m.t = (m.t || []).map((q) => (q === tg ? name : q)); keepLibrary(); say("YOUR TAG " + tg + " IS NOW " + name + ".");
+          library.tags = userTags().map((q) => (q === tg ? name : q)); for (const m of Object.values(marks())) m.t = (m.t || []).map((q) => (q === tg ? name : q)); for (const q of [...library.presets, ...library.kits]) if (q.tags) q.tags = q.tags.map((x) => (x === tg ? name : x)); keepLibrary(); say("YOUR TAG " + tg + " IS NOW " + name + ".");
         } }), 0) },
-        { label: "FORGET", tip: "Delete the tag, and take it off the " + n + (n === 1 ? " sample" : " samples") + " that carry it", pick: () => { library.tags = userTags().filter((q) => q !== tg);
-          for (const [k, m] of Object.entries(marks())) { m.t = (m.t || []).filter((q) => q !== tg); if (!m.r && !m.t.length) delete marks()[k]; } keepLibrary(); say("FORGOT YOUR TAG " + tg + "."); } }]) }); });
+        { label: "FORGET", tip: "Delete the tag, and take it off the " + n + (n === 1 ? " thing" : " things") + " that carry it", pick: () => { library.tags = userTags().filter((q) => q !== tg);
+          for (const [k, m] of Object.entries(marks())) { m.t = (m.t || []).filter((q) => q !== tg); if (!m.r && !m.t.length) delete marks()[k]; } for (const q of [...library.presets, ...library.kits]) if (q.tags) q.tags = q.tags.filter((x) => x !== tg); keepLibrary(); say("FORGOT YOUR TAG " + tg + "."); } }]) }); });
   }
   if (cat === "SEQUENCERS") SEQ.forEach((label, i) => list.push({ label, kind: "sequencer", load: (t) => {
     if (tr(t).type === 3) return say(nm(t) + " IS AN AUDIO TRACK. ITS CLIPS ARE SOUND: IT HAS NO SEQUENCER.");
@@ -3072,16 +3092,16 @@ function drawBrowser() {                                // returns its width
   };
   const marksRow = (lead, col, opts, cur, pick, tipOf) => {
     let cx = rx + 9;
-    lead(rx, y + 1, col);
+    lead(rx, y + 2, col);
     opts.forEach(([val, word, mine]) => {
-      const cwid = tw(word) + 7, on = cur === val;
-      if (cx + cwid > rx + rw && cx > rx + 9) { cx = rx + 9; y += 11; }
-      const ov = hit(cx, y, cwid, 9, { tip: tipOf(val, on, mine), click: () => pick(val, on) });
-      if (on) fillr(cx, y, cwid, 9, col); else rim(cx, y, cwid, 9, ov ? col : mine ? fade(col, 0.7) : GREY);
-      text(cx + 4, y + 1, word, on ? PAPER : ov || mine ? col : INK);
+      const cwid = tw(word) + 10, on = cur === val;       // (two dots clear of the rim on every side: docs/M0-AUDIT.md 109)
+      if (cx + cwid > rx + rw && cx > rx + 9) { cx = rx + 9; y += 13; }
+      const ov = hit(cx, y, cwid, 11, { tip: tipOf(val, on, mine), click: () => pick(val, on) });
+      if (on) fillr(cx, y, cwid, 11, col); else rim(cx, y, cwid, 11, ov ? col : mine ? fade(col, 0.7) : GREY);
+      text(cx + 5, y + 2, word, on ? PAPER : ov || mine ? col : INK);
       cx += cwid + 3;
     });
-    y += 11;
+    y += 13;
   };
   if (bcat === "SAMPLES" && (LIBS[1].has || LIBS[2].has)) {      // where the samples are: the engine's starter sounds, or one of its host's libraries
     if (!LIBS[bplace].has) bplace = 0;
@@ -3091,7 +3111,7 @@ function drawBrowser() {                                // returns its width
   }
   if (bcat === "KITS" && moveKits)                    // whose kits: the ones you saved, or the ones the Move comes with
     strip([[0, "YOURS"], [1, "MOVE KITS"]], kplace, (i) => { kplace = i; bscroll = 0; }, (i) => (i ? "The kits the Move comes with, from " + libWhere() + ": each pad plays one of the Move's own samples" + (libFar ? ". One loaded has its samples fetched, and kept by this page" : "") : "The kits you saved"));
-  const all = browserItems(bcat), f = bfilt[bcat] || (bfilt[bcat] = { dev: "", tag: "", stars: 0 }), marked = all.some((it) => it.mk), mine = marked ? userTags() : [];
+  const all = browserItems(bcat), f = bfilt[bcat] || (bfilt[bcat] = { dev: "", tag: "", stars: 0 }), marked = all.some((it) => it.mk), mine = marked || all.some((it) => it.utags) ? userTags() : [];
   {
     const vals = [...new Set(all.map((it) => it.dev).filter(Boolean))];
     if (vals.length < 2) f.dev = "";
@@ -3106,7 +3126,7 @@ function drawBrowser() {                                // returns its width
     if (vals.length > 1 || mine.length) {
       rect(rx, y, rw, 1, GREY); y += 3;                 // a line between where things are from and what they are
       marksRow((x, yy, col) => text(x, yy, "#", col), TAGC, [["", "ALL", false], ...vals], f.tag, (v, on) => { f.tag = on ? "" : v; bscroll = 0; },
-        (v, on, own) => (v ? (own ? "Your tag " + v + ": show the samples that carry it, from every place" : "Show only the " + v.toLowerCase() + " ones") + (on ? ". Shown now: click for all" : "") : "Show every sort"));
+        (v, on, own) => (v ? (own ? (marked ? "Your tag " + v + ": show the samples that carry it, from every place" : "Your tag " + v + ": show only what carries it") : "Show only the " + v.toLowerCase() + " ones") + (on ? ". Shown now: click for all" : "") : "Show every sort"));
     }
     if (marked) marksRow((x, yy, col) => star(x + 1, yy + 1, col), STARC, [[0, "ANY", false], ...[1, 2, 3, 4, 5].map((n) => [n, n < 5 ? n + "+" : "5", false])], f.stars | 0, (v) => { f.stars = v; bscroll = 0; },
       (v) => (v ? "Show only the samples you gave " + v + (v < 5 ? " stars or more" : " stars") + ", from every place" : "Stars do not narrow the list"));
@@ -3114,7 +3134,7 @@ function drawBrowser() {                                // returns its width
   // with a tag of your own or stars chosen, the list is every sample you have marked that fits, wherever it is
   const yours = marked && ((f.stars | 0) > 0 || mine.includes(f.tag));
   const pool = yours ? [{ head: "MARKED, FROM EVERY PLACE:" }, ...markedItems(f)] : all;
-  const items = pool.filter((it) => it.head || it.pin || ((!f.dev || it.dev === f.dev) && (yours || !f.tag || it.tag === f.tag) && (!bfind || it.label.includes(bfind))));
+  const items = pool.filter((it) => it.head || it.pin || ((!f.dev || it.dev === f.dev) && (yours || !f.tag || it.tag === f.tag || (it.utags || []).includes(f.tag)) && (!bfind || it.label.includes(bfind))));
   const chosen = items.find((it) => !it.head && it.kind + it.label === bsel), ph = chosen && chosen.hear ? (chosen.mk ? 62 : 50) : 0;
   const ly = y + 1, lh = bot - ly - 2 - ph, total = items.length * RH;
   bscroll = Math.max(0, Math.min(Math.max(0, total - lh), bscroll));
@@ -3139,7 +3159,7 @@ function drawBrowser() {                                // returns its width
     const key = it.kind + it.label, me = bsel === key, mk = it.mk ? markOf(it.mk) : null;
     const over = it.enter !== undefined ? hit(rx, iy, rw - 2, RH, { tip: it.label === ".." ? "Back to the folder above" : it.label + ", a folder. Click to open it" + (it.menu ? ". Right-click to rename it. A sampler's sound carried here is kept in it" : ""), click: () => { bpath[bplace] = it.enter; bscroll = 0; }, ...(it.menu ? { menu: () => it.menu() } : {}) })
       : it.act ? hit(rx, iy, rw - 2, RH, { tip: it.tip || it.label, click: () => { bsel = key; it.act(); }, ...(it.menu ? { menu: () => { bsel = key; it.menu(); } } : {}) })
-      : hit(rx, iy, rw - 2, RH, { tip: it.label + ", " + it.kind + (it.tag ? ", " + it.tag.toLowerCase() : "") + (mk && mk.r ? ", " + mk.r + (mk.r > 1 ? " stars" : " star") : "") + (mk && mk.t.length ? ", tagged " + mk.t.join(", ") : "")
+      : hit(rx, iy, rw - 2, RH, { tip: it.label + ", " + it.kind + (it.tag ? ", " + it.tag.toLowerCase() : "") + (mk && mk.r ? ", " + mk.r + (mk.r > 1 ? " stars" : " star") : "") + (mk && mk.t.length ? ", tagged " + mk.t.join(", ") : "") + (it.utags && it.utags.length ? ", tagged " + it.utags.join(", ") : "")
         + (it.fold != null ? ". The triangle " + (it.fold ? "folds its sounds away" : "unfolds its sounds") : "") + ". Double-click to load it on " + (names[sel.t] || "") + ", or drag it to a track" + (it.kind === "effect" ? " or into the chain of devices" : "") + (it.hear ? ". Its player is under the list" : "") + (it.menu ? ". Right-click for more" : ""),
       click: () => { clearTimeout(renameWait); if (me && it.rename) renameWait = setTimeout(() => { if (bsel === key && !drag) it.rename(); }, 430);      // a second click on the one chosen: its name is typed over, unless a third makes it a double-click
         bsel = key; hearChoose(it, ui.hear !== false); if (it.fold != null && mouse.x < rx + 11) it.toggle(); }, dbl: () => { clearTimeout(renameWait); bsel = key; it.load(sel.t); }, drag: () => { bsel = key; carry = it; }, end: () => { carry = null; }, ...(it.menu ? { menu: () => { bsel = key; it.menu(); } } : {}),
@@ -3210,6 +3230,7 @@ function drawMenu(again) {                              // a list to choose from
 }
 function device(x, y, w, h, key, title, body, o = {}) {     // returns its width
   const c = PAL[sel.t], acc = o.acc || ACC.dev, closed = shut[key], on = !o.power || o.power.on, me = seldev === key && !showMaster, edge = me ? acc : fade(acc, 0.5);
+  if (me) devHeadAt = { x: x + OX + 10, y: y + 1 };
   if (closed) {
     panel(x, y, 16, h, me ? acc : GREY);
     button(x + 2, y + 2, 12, 10, "+", false, { tip: "Open " + title, click: () => { shut[key] = false; } }, acc);
@@ -3682,7 +3703,7 @@ async function libSave(q, folder) {
   say("COULD NOT KEEP " + q.name + ": TWENTY OF THAT NAME ARE THERE ALREADY.");
 }
 function libFolderAsk(folder) {
-  rename(sel.t, 6 - BWID, SY + 26, { save: "lib", what: "NEW FOLDER", def: "New Folder", raw: true, max: 40, ask: async (name) => {
+  rename(sel.t, ...spotAt(), { save: "lib", what: "NEW FOLDER", def: "New Folder", raw: true, max: 40, ask: async (name) => {
     name = fileName(name);
     if (!name) return say("A FOLDER NEEDS A NAME.");
     const st = await libPost("mk", (folder ? folder + "/" : "") + name);
@@ -3692,7 +3713,7 @@ function libFolderAsk(folder) {
 }
 function libRenameAsk(rel, isFolder) {
   const cut = rel.lastIndexOf("/"), old = rel.slice(cut + 1), ext = isFolder ? "" : (old.match(/\.[^.]+$/) || [""])[0], stem = old.slice(0, old.length - ext.length);
-  rename(sel.t, 6 - BWID, SY + 26, { save: "lib", what: isFolder ? "FOLDER" : "SAMPLE", def: stem, raw: true, max: 40, ask: async (name) => {
+  rename(sel.t, ...spotAt(), { save: "lib", what: isFolder ? "FOLDER" : "SAMPLE", def: stem, raw: true, max: 40, ask: async (name) => {
     name = fileName(name);
     if (!name || name === stem) return;
     const st = await libPost("mv", rel, name + ext);
@@ -6022,6 +6043,7 @@ cv.addEventListener("pointerdown", (e) => {
   if (e.button > 0 || (e.ctrlKey && MAC)) return;       // the other button: its list opens on the browser's own event for it, below
   const r = under(p, (r) => r.click || r.drag || r.dbl);
   if (!r) return;
+  if (!menu) nameSpot = r;                              // (a list's own rows are not what is named: the thing the list was opened on is)
   try { cv.setPointerCapture(e.pointerId); } catch {}
   mods = { shift: e.shiftKey, cmd: e.metaKey || (e.ctrlKey && !MAC) }; cmdHeld = e.metaKey || e.ctrlKey;
   drag = { r, p, v0: r.start ? r.start(p) : 0, moved: false, id: r.id, cx: e.clientX, cy: e.clientY, t0: performance.now(), held: false };
@@ -6058,7 +6080,7 @@ cv.addEventListener("contextmenu", (e) => {             // a right-click: the li
   mouse = at(e);
   draw(now);
   const r = under(mouse, (r) => r.menu || r.click || r.dbl);     // the thing on top there: something lying over a header keeps its list from opening through it
-  if (r && r.menu) { menu = null; r.menu(mouse); }
+  if (r && r.menu) { menu = null; nameSpot = r; r.menu(mouse); }
 });
 cv.addEventListener("pointerup", (e) => { altHeld = e.altKey; cmdHeld = e.metaKey || e.ctrlKey; release(false); });     // (what is held as the thing is let go decides: a copy, or more layers)
 cv.addEventListener("pointercancel", () => release(true));

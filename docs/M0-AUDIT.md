@@ -6531,3 +6531,31 @@ each 336 to 364 wide. Page only.
 
 **Checked.** `make web-test`, `make check`. In a browser, silent: ENV and VOICE at the one width. Not checked: the
 other four groups after the change (they are as they were), a drag on the new numbers.
+
+## 109. A name is typed over what it names; tags on presets and kits; room in the tag buttons (3 December 2026)
+
+"Text rename boxes are still popping up in wrong place. These should always pop up over the section you're
+renaming. Please go through app and fix any places that have these. Also I created a tag but there is no way to tag
+my presets. Also on the buttons for the tag filters the text is right against the borders."
+
+Page only (`web/js/main.js`).
+
+- **Where a name is typed.** Seven places asked for a name at the left end of the devices, or at one fixed spot in
+  the browser, whatever was being named: a new tag, a tag renamed, a kit or preset whose row was not found, a clip
+  named while its row is out of sight or the arrangement is up, a new folder and a renamed sample or folder of MY
+  SAMPLES, and a preset or kit saved from the menus at the top. Now `spotAt()` gives the place: a browser row at
+  its name (`browAt`), else the thing that was pressed or right-clicked to ask (`nameSpot`, kept at the press, not
+  taken from the rows of a list that was open). A save asked for from the top menus is typed on the chosen
+  device's header (`devHeadAt`). Track, scene, clip and macro names were over their own things already.
+- **Tags on presets and kits.** A right-click on a preset or a kit of yours has TAGS...: your tags, each put on or
+  taken off, and NEW TAG. They are kept on the preset or kit (`tags`). PRESETS, KITS and an instrument's own list
+  show your tags among the tag buttons, and a tag chosen shows only what carries it. TAGS counts presets and kits
+  with samples; a click on a tag goes to where it is used; renaming or forgetting one reaches presets and kits too.
+- **Tag buttons.** Two dots taller and three wider: the word stands two dots clear of the rim on every side.
+
+**Not done.** A library sent out as a file does not carry a preset's tags. The built-in sounds cannot be tagged.
+
+**Checked.** `make web-test`, `make check`. In a browser, silent: a new tag typed on its row; a preset saved from a
+device's header, typed on that header; TAGS... on it, FOO put on, the FOO button showing it, TAGS counting 1; a tag
+renamed on its row. Not checked: MY SAMPLES' folder and sample names (no library in the test page), a clip named
+from the arrangement, a save from the top menus, tags on a kit.
