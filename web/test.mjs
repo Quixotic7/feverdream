@@ -590,7 +590,7 @@ const KICK = [0, 8], SNARE = [4, 12], HAT = [2, 6, 10, 14];
 { // FM TONE (docs/M0-AUDIT.md 102): FIZZ's voice as an instrument; a sound of FIZZ's, as FIZZ's own pages write its file, is a preset of it
   const x = engine(), cat = x.cat, M = () => x.model(), src = (t) => find(M().tracks[t].devices, "src");
   const t = M().tracks.findIndex((T) => T.type === 0), y = cat.types.find((q) => q.name === "FM TONE"), kind = cat.engines.findIndex((q) => q.name === "FM TONE");
-  ok("the catalog has FM TONE: an instrument with a panel of its own, 115 values on 17 pages, and FIZZ's seventeen sounds", y && y.panel === "tone" && y.params.length === 115 && y.pages.length === 17 && kind >= 0 && cat.presets[kind].length === 17 && cat.presets[kind][2] === "BELL",
+  ok("the catalog has FM TONE: an instrument with a panel of its own, 115 values on 17 pages, FIZZ's seventeen sounds and a FIZZ library's ninety-three, each with its kind", y && y.panel === "tone" && y.params.length === 115 && y.pages.length === 17 && kind >= 0 && cat.presets[kind].length === 110 && cat.presets[kind][2] === "BELL" && cat.presets[kind][17] === "DUST KICK" && cat.ptags.length === 110 && cat.ptags[17] === "DRUMS",
     y ? y.params.length + " values, " + y.pages.length + " pages, sounds: " + (cat.presets[kind] || []).slice(0, 4).join(", ") + ".." : "not in the catalog");
   x.w_engine(t, kind, 2);
   const m = params(cat, src(t)), ratio = m.get(1), freq = m.get(34), hold = m.get(75);

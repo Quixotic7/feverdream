@@ -6498,3 +6498,23 @@ part of this section. `<` and `>` step the instrument's own sounds only, not you
 **Checked.** `make web-test`, `make check`. In a browser, silent: a rename by second click, by Cmd+R; TAGS with no
 tags; a SUB preset double-clicked onto a kit track; FM TONE chosen, its header, and the TONE, ENV, FILTER and MOD
 tabs. Not checked: a drag of a preset by hand, a FIZZ library's tags (none taken in), ELASTICAT's header.
+
+## 107. FM TONE comes with a FIZZ library's sounds (3 December 2026)
+
+"FIZZ has like 128 presets I made for it which are not included." The library given holds ninety-three, and they
+are FM TONE's own sounds now, after INIT and FIZZ's sixteen: 110 in all. Drums are forty-nine of them (DUST, 808,
+TAPE, ZAP, WOOD, LATIN), then pads, leads, keys, basses, plucks and FX.
+
+- `tools/fizzlib2c.py LIBRARY.fizzlib` writes `core/tone_fizz.h`: each sound's name, its first tag and its patch as
+  FIZZ packs it (128 bytes, version 6). `core/tone.c` counts them after the factory ones (`tn_preset_n`,
+  `tn_preset_name`, `tn_preset`, and `tn_preset_tag`), so a project's kept sound numbers mean what they did.
+- The catalog has `ptags`, each FM TONE sound's kind, and the page's browser shows it as the row's tag: DRUMS,
+  KEYS, PAD, LEAD, BASS, PLUCK, FX. The factory sixteen keep the tags the page gave them (106).
+- On the Move they are in FM TONE's list of sounds with the rest, after the person's own.
+
+**Not done.** A FIZZ sound's drive, pan and sends are not FM TONE's values and are left behind, as they are when a
+`.fizzsnd` is taken in. The drums are sounds of a synth track; a kit's pad cannot hold FM TONE.
+
+**Checked.** `make check` (`tone-test` plays three notes of all 110: none silent, none far too loud; a pad that
+comes in slowly is given three seconds more). `tests/tone102.txt` counts 111 in the Move's list. In a browser,
+silent: FM TONE shows 110 and unfolds with DRUMS among its tags. Not checked: any of them by ear, anything on the unit.

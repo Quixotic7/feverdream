@@ -177,8 +177,13 @@ void tn_setup(void)
     g_setup = 1;
 }
 
-int tn_preset_n(void) { return QD_QUAD_NPRESET; }
-const char *tn_preset_name(int i) { return qd_quad_preset_name((i % QD_QUAD_NPRESET + QD_QUAD_NPRESET) % QD_QUAD_NPRESET); }
+/* Its sounds: INIT and FIZZ's sixteen factory sounds, then the sounds of a FIZZ library (docs/M0-AUDIT.md 107) */
+#include "tone_fizz.h"
+#define TN_NPRE (QD_QUAD_NPRESET + FZ_N)
+static int pre_at(int i) { return (i % TN_NPRE + TN_NPRE) % TN_NPRE; }
+int tn_preset_n(void) { return TN_NPRE; }
+const char *tn_preset_name(int i) { i = pre_at(i); return i < QD_QUAD_NPRESET ? qd_quad_preset_name(i) : FZ_SND[i - QD_QUAD_NPRESET].name; }
+const char *tn_preset_tag(int i) { i = pre_at(i); return i < QD_QUAD_NPRESET ? "" : FZ_SND[i - QD_QUAD_NPRESET].tag; }
 static void kept_of(const int16_t *p, float *v)
 {
     int i;
@@ -195,7 +200,11 @@ static void patch_of(const float *v, int16_t *p)
 void tn_preset(int i, float *v)
 {
     int16_t p[TN_NP];
-    qd_quad_preset_patch((i % QD_QUAD_NPRESET + QD_QUAD_NPRESET) % QD_QUAD_NPRESET, p);
+    i = pre_at(i);
+    if (i < QD_QUAD_NPRESET)
+        qd_quad_preset_patch(i, p);
+    else if (!qd_quad_unpack(FZ_SND[i - QD_QUAD_NPRESET].blob, QD_QUAD_BLOB, p))
+        qd_quad_preset_patch(0, p);                     /* (never: the table is made from sounds that unpack) */
     kept_of(p, v);
 }
 int tn_from_blob(const uint8_t *b, int n, float *v)

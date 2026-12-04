@@ -16,7 +16,8 @@ struct fd_param_s;
 extern const struct fd_inclass E_TONE;
 
 void tn_setup(void);                            /* once, before anything asks: the values are described from the engine's own tables */
-int tn_preset_n(void);                          /* INIT and FIZZ's sixteen factory sounds */
+int tn_preset_n(void);                          /* INIT and FIZZ's sixteen factory sounds, then a FIZZ library's (tone_fizz.h) */
+const char *tn_preset_tag(int i);               /* what kind of sound: "DRUMS", "BASS"..., "" where it has none */
 const char *tn_preset_name(int i);
 void tn_preset(int i, float *v);                /* a factory sound as this engine keeps values: TN_NP of them */
 int tn_from_blob(const uint8_t *b, int n, float *v);    /* a sound FIZZ packed (96 or 128 bytes): 1 taken, 0 not one */

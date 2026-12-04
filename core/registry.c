@@ -14,6 +14,7 @@
 #include <string.h>
 
 #include "core.h"
+#include "tone.h"
 
 /* the mix's five values are five numbers side by side in a track: one row, read by parameter id */
 _Static_assert(offsetof(fd_track, pan) == offsetof(fd_track, level) + sizeof(float), "the mix's values are not side by side");
@@ -164,6 +165,9 @@ char *r_catalog(size_t *n)
             fprintf(f, "%s\"%s\"", j ? "," : "", m_preset_name(i, j));
         fprintf(f, "]");
     }
+    fprintf(f, "],\n\"ptags\":[");                      /* FM TONE's sounds, each one's kind ("" where it has none): docs/M0-AUDIT.md 107 */
+    for (i = 0; i < tn_preset_n(); i++)
+        fprintf(f, "%s\"%s\"", i ? "," : "", tn_preset_tag(i));
     fprintf(f, "],\n\"drums\":[");
     for (i = 0; i < m_drum_preset_n(); i++)
         fprintf(f, "%s\"%s\"", i ? "," : "", m_drum_preset_name(i));

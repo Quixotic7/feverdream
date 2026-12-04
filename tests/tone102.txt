@@ -27,7 +27,7 @@ pad 5 0
 wait 500
 tap 3                   # a press: its sounds
 expect ov=12
-expect ovn=18
+expect ovn=111          # the file, FIZZ's seventeen and the library's ninety-three (audit 107)
 said 050 SUNFADE
 wait 300
 shot t2-sounds

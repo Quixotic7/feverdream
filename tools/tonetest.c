@@ -162,20 +162,23 @@ int main(void)
         ok("a harder note is louder", loud > soft * 1.2f, d);
     }
     {
-        char all[900] = "";
+        char all[6000] = "";
         int quiet = 0, hot = 0, n = 0;
         for (i = 0; i < tn_preset_n(); i++) {
             float pk;
             sound(i);
-            note(57, 110), note(64, 110), note(69, 110), rec(0.6), note(57, 0), note(64, 0), note(69, 0);
+            note(57, 110), note(64, 110), note(69, 110), rec(0.6);
             pk = peak(0, 0.6);
+            if (pk < 0.02f)                             /* a pad that comes in slowly: three seconds more of it held */
+                rec(3.0), pk = peak(0, 3.0);
+            note(57, 0), note(64, 0), note(69, 0);
             quiet += pk < 0.02f, hot += pk > 1.2f;
             n += snprintf(all + n, sizeof all - (size_t)n, "%s%s %.2f", i ? ", " : "", tn_preset_name(i), (double)pk);
             hush();
         }
         printf("     three notes of each, peak: %s\n", all);
         snprintf(d, sizeof d, "%d sounds, %d silent, %d far too loud", tn_preset_n(), quiet, hot);
-        ok("every factory sound of FIZZ's is here and sounds", tn_preset_n() == 17 && !quiet && !hot, d);
+        ok("every factory sound of FIZZ's is here and sounds", tn_preset_n() == 17 + 93 && !quiet && !hot, d);
     }
 
     /* ---- a value turned while a note sounds */
