@@ -667,7 +667,7 @@ function turn(dv, p, x, y, w, h, what, idle) {    // drag up and down to turn it
   const use = "\n# USING IT\n" + (lockStep >= 0 && p.lock ? (p.lock === 2 ? "- Locked on step " + (lockStep + 1) + ": Alt-click to take the lock off" : "- Drag to lock it on step " + (lockStep + 1)) : "- Drag up or down to turn it")
     + "\n- Double-click: its first value\n- Hold " + CMDKEY + ": snap to common values";
   const tip = (what || p.label) + "  " + p.text + (own ? "\n" + own : "") + (idle ? "\n- It does nothing now: " + idle : "") + use + (HELPKEYS ? "\n# HELP KEY\n- " + hk : "");
-  const cl = claimed(dv, p, x, y, w, h, what || p.label);
+  const cl = claimed(dv, p, x, y, w, h, what || p.label, undefined, false);      // (a knob: knobCell boxes it)
   if (cl) return cl.over;
   return hit(x, y, w, h, { tip, start: () => p.v, drag: (d, v0) => setPar(dv, p, v0 - d.dy / 110),
     click: () => { if (altHeld && lockStep >= 0 && p.lock) unlockPar(dv, p); }, dbl: () => resetPar(dv, p), menu: (pt) => modWithMenu(dv, p, pt) });
@@ -766,9 +766,14 @@ function mapHit(x, y, w, h, inst, param, nm, delta, far = pc, more = "", p = nul
 // A value that is not the hand's to turn as things stand: a source is being mapped, so a press gives the value to
 // the source; or a macro holds it. Every control that turns a value asks here first, the ones with a drag of their
 // own too (a sample's points, a handle on a picture). null: it is free. delta: how far a drag is, where not a knob's.
-function claimed(dv, p, x, y, w, h, nm, delta) {
+// mark: while a source is being mapped, a control it can reach is boxed in the source's colour, as a knob is boxed
+// white (knobCell), so a number, a handle or a slider shows it can take the mapping too; false where the caller boxes it
+function claimed(dv, p, x, y, w, h, nm, delta, mark = true) {
   if (!p) return null;
-  if (mapping && lockStep < 0) return { over: mapTurn(dv, p, x, y, w, h, nm, delta) };
+  if (mapping && lockStep < 0) {
+    if (mark && mapCan(dv, p)) box(x - 1, y - 1, w + 2, h + 2, srcHue(mapping.layer, mapping.src));
+    return { over: mapTurn(dv, p, x, y, w, h, nm, delta) };
+  }
   const hb = heldBy(dv, p);
   if (hb < 0) return null;
   return { over: hit(x, y, w, h, { tip: nm + " " + p.text + ". " + macName(hb) + " holds it: turn that macro to move it. To move it by hand, switch the mapping off or take it away, in the list the macro's name opens",
@@ -779,6 +784,7 @@ function claimed(dv, p, x, y, w, h, nm, delta) {
 function mapPic(x, y, w, h, dv, px, py, sw, sh, what) {
   const { layer, src } = mapping, sn = srcName(layer, src), inst = instOf(sel.t, dv), can = (p) => !!p && mapCan(dv, p);
   const mine = (p) => { const m = can(p) ? mapFor(inst, p.id, layer, layer === ML_MOD ? src : -1) : null; return m && m[3] === src ? m : null; }, both = can(px) && can(py);
+  if (can(px) || can(py)) box(x - 1, y - 1, w + 2, h + 2, srcHue(layer, src));      // a picture the source can reach: boxed in its colour, as a knob is
   if (!can(px) && !can(py)) return hit(x, y, w, h, { tip: what + ". " + sn + " cannot be mapped to this. Escape ends mapping", click: () => say(sn + " CANNOT BE MAPPED TO THIS.") });
   const told = [px, py].filter(mine).map((p) => { const m = mine(p); return sn + " moves " + p.label + " " + pc(amtOf(m)) + (m[4] & 1 ? ", switched off" : ""); }).join("; ");
   let axis = 0, last = null;
@@ -1180,7 +1186,7 @@ function rackHit(x, y, w, h, t) {
     drop: () => { if (mouse.x < BWID) rackSave(t); else say("LET IT GO OVER THE BROWSER TO SAVE IT AS A RACK."); },
     menu: () => rackBarMenu(t) });
 }
-function macLayTab(x, y, t) {                          // a kit's: its pads' layers
+function macLayTab(x, y, t) {                          // a kit's: its pads' layers, on the rack's strip at its left (y: the strip's top less 22)
   const lopen = !!ui.lay, llive = kit.some((k) => k.lays > 1);
   sideTab(x + 2, y + 24, "lay", LAYC, lopen, llive, "The pads' layers. A pad holds up to eight sounds, samplers or drum synths, and its mode says how a hit is shared among them: STACK, VELOCITY, CYCLE, RANDOM or MORPH. Every pad starts with one" + (lopen ? ". Click to put the list away" + (llive ? ": the layers go on sounding" : "") : llive ? ". Put away, and sounding. Click to show the chosen pad's layers" : ". Click to show the chosen pad's layers, and add more"), () => {
     ui.lay = !lopen; keep();
@@ -4349,7 +4355,7 @@ function area(x, y, w, h, fn, c = FG) {                         // a shape stand
 }
 function choice(x, y, w, dv, p, words, col = PAL[sel.t]) {      // a choice as a row of words; col: what the chosen one is lit in (a MIDI effect's own colour)
   if (!p) return;
-  const cw = Math.floor(w / words.length), cur = val(p) - p.min, cl = claimed(dv, p, x, y, w, 11, p.label);      // (being mapped, or a macro's: the row is one value to give or to leave)
+  const cw = Math.floor(w / words.length), cur = val(p) - p.min, cl = claimed(dv, p, x, y, w, 11, p.label, undefined, false);      // (being mapped, or a macro's: the row is one value to give or to leave)
   words.forEach((wd, i) => cl ? (fillr(x + i * cw, y, cw - 1, 11, i === cur ? fade(col, 0.6) : OFF), text(x + i * cw + ((cw - 1 - tw(wd)) >> 1), y + 2, wd, i === cur ? PAPER : DIM))
     : button(x + i * cw, y, cw - 1, 11, wd, i === cur, { tip: p.label + ": " + wd, click: () => setPar(dv, p, i / (p.max - p.min || 1)), menu: (pt) => modWithMenu(dv, p, pt) }, col));
   if (cl && mapping && mapCan(dv, p)) box(x - 1, y - 1, w + 1, 13, srcHue(mapping.layer, mapping.src));
@@ -9997,17 +10003,16 @@ function drawBarIn() {
       // square and share one line, the outer corners round (docs/M0-AUDIT.md 50).
       const pp = hollow ? { w: 178, draw: (bx, by) => drawHollow(bx, by, t, pad, slot) } : panelOf(devAt(t, 2), par);
       if (isKit) { const md = layModeOf(t, pad);     // the rack and all that is glued to it, as wide as they will be drawn
-        fits(194 + (ui.lay && !shut[fkey("rack")] ? LYW + (!hollow && (md === 1 || md === 3 || md === 4) ? LYOWN : 0) - 1 : 0) + pp.w + (hollow ? 0 : sideW() + 4 * GW + 8)); }
+        fits((shut[fkey("rack")] ? 0 : SBW - 1) + 194 + (ui.lay && !shut[fkey("rack")] ? LYW + (!hollow && (md === 1 || md === 3 || md === 4) ? LYOWN : 0) - 1 : 0) + pp.w + (hollow ? 0 : sideW() + 4 * GW + 8)); }
       else fits(pp.w + sideW());
-      if (isKit) add("sound", 0, device(x, y, 194, h, "rack", (kitHearing(t) ? "PREVIEW" : "DRUM RACK") + (devName(t) ? "  " + devName(t) : ""), (bx, by) => drawRack(bx, by, t, pad, ox), { power: power(1, 2), glue: 2,
+      if (isKit && !shut[fkey("rack")]) {               // the rack's own strip at its left, joined to it as Live's rack buttons are: the pads' layers
+        gluedPanel(x, y, SBW, h, GREY, 2);
+        macLayTab(x, y - 22, t);
+        x += SBW - 1;
+      }
+      if (isKit) add("sound", 0, device(x, y, 194, h, "rack", (kitHearing(t) ? "PREVIEW" : "DRUM RACK") + (devName(t) ? "  " + devName(t) : ""), (bx, by) => drawRack(bx, by, t, pad, ox), { power: power(1, 2), glue: shut[fkey("rack")] ? 2 : 3,
         preview: kitHearing(t) ? "Kit " + kitTry.name + " is only being heard. A double-click on it in the browser, Enter, a drag or a value changed here keeps it; Escape, or a click on it again, gives back the pads the track had" : "",
         tools: (xr, ty) => {
-          {   // the pads' layers: the kit's, so on the rack, beside the pad it shows (docs/DEVICES-PLAN.md 9.2)
-            const lopen = !!ui.lay, llive = kit.some((k) => k.lays > 1);
-            hbtn(xr - 56, ty, 40, "LAYERS", { tip: "The pads' layers. A pad holds up to eight sounds, samplers or drum synths, and its mode says how a hit is shared among them: STACK, VELOCITY, CYCLE, RANDOM or MORPH. Every pad starts with one" + (lopen ? ". Shown, for pad " + (curPad() + 1) + ": click to put them away" : ". Click to show pad " + (curPad() + 1) + "'s"),
-              click: () => { ui.lay = !lopen; keep(); say(lopen ? "THE LAYERS ARE PUT AWAY" + (llive ? ": THEY GO ON SOUNDING." : ".") : "LAYERS SHOWN. " + layWords(t, curPad())); } });
-            if (lopen) rect(xr - 55, ty + 8, 38, 1, LAYC); else if (llive) rect(xr - 19, ty + 1, 2, 2, INK);
-          }
           const on = !!ui.padHear, ov = hit(xr - 12, ty, 12, 10, { tip: on ? "Pad Preview is on: a pad pressed here is heard as it is chosen. Click to switch it off" : "Pad Preview is off: a pad pressed here is chosen and not heard; its triangle plays it. Click to hear pads as they are pressed",
           click: () => { ui.padHear = !on; keep(); say(on ? "PAD PREVIEW OFF: A PAD PRESSED IS CHOSEN, NOT HEARD." : "PAD PREVIEW ON: A PAD PRESSED IS HEARD."); } });
           if (on) fillr(xr - 11, ty, 10, 10, PAL[t]); else if (ov) fillr(xr - 11, ty, 10, 10, GREY);
