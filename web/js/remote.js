@@ -49,6 +49,7 @@ export class RemotePort {
     } else if (m.sel) { this.focus.t = m.sel.t; this.focus.c = m.sel.c; this.focus.wa = m.sel.wa || 0; this.focus.wb = m.sel.wb || 0; this.focus.wp = m.sel.wp || 0; this.sendFocus(); }
     else if (m.want === "snapshot") this.raw(new Uint8Array([3]));
     else if (m.save) this.raw(join([4], ascii(String(m.save))));
+    else if (m.leave) this.raw(new Uint8Array([7]));     // leave: Feverdream closes on the Move, and Move comes back
     else if (m.listen) { if (this.ws.readyState === 1 && this.ops) this.ws.send(new Uint8Array([6, m.listen.on ? 1 : 0, m.listen.spk ? 1 : 0])); }      // let me hear what the host plays (said again each second while listening)
     else if (m.load) { const why = ascii(String(m.why || "").slice(0, 60)), name = ascii(String(m.name || "").slice(0, 200)); this.raw(join([5, why.length], why, [name.length], name, new Uint8Array(m.load))); }
     // fresh: the browser engine's own affair; nothing to say to this one

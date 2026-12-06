@@ -14,6 +14,7 @@ typedef struct {
     float (*load)(void);        /* the share of a block's time the sound takes, 0..1, or under 0 if unknown */
     void (*idle)(const void *project, uint32_t rev);  /* 0, or: called by the server's thread every few milliseconds, for work that may take a while. project: this thread's own
                                            copy of the project (an fd_project), current to within a tick, or 0 before it has one. The Move saves from it */
+    void (*leave)(void);        /* 0, or: a page asked to leave (message 7), as Setup's EXIT does. Called on the server's thread: it may only raise a flag */
 } serve_host;
 
 /* addr "127.0.0.1": this machine only; "0.0.0.0": the local network. 0: could not listen. Starts its own thread. */

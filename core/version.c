@@ -10,3 +10,7 @@
 #endif
 const char *fd_version(void) { return FD_VERSION; }
 const char *fd_commit(void) { return FD_COMMIT; }
+#ifndef FD_BETA
+#define FD_BETA ""
+#endif
+const char *fd_beta(void) { return FD_BETA; }

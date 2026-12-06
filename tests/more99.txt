@@ -34,7 +34,7 @@ cc 14 1
 said Grab takes the last 4 bars
 wait 300
 shot c1-settings
-cc 14 6
+cc 14 8
 said EXIT TO MOVE
 tap 51
 wait 1200

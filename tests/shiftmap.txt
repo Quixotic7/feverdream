@@ -146,9 +146,9 @@ cc 49 127               # Shift + Step 2: the settings. Speech is a choice chang
 step 2
 cc 49 0
 expect ov=1
-expect ovn=10
+expect ovn=12
 expect cur=5
-cc 14 9
+cc 14 11
 said EXIT TO MOVE
 expect cur=4
 tap 51

@@ -901,6 +901,7 @@ static int intro_draw(gfx *s, uint32_t now)
     return 1;
 }
 
+static volatile int g_leave_ask;                        /* the page asked to leave (fd_leave_ask) */
 int fd_ui_step(uint32_t now_ms)
 {
     uint8_t p[4];
@@ -1013,8 +1014,12 @@ int fd_ui_step(uint32_t now_ms)
             pthread_mutex_unlock(&g_wmu);
         }
     }
-    return c_leave();
+    return c_leave() ? c_leave() : g_leave_ask;
 }
+/* The page's EXIT TO MOVE (plat/net/serve.c, message 7). The server's thread never touches the engine or the control
+ * state: it only raises this, and the control thread's next step leaves as Setup's EXIT does (the project kept as
+ * every leaving keeps it). */
+void fd_leave_ask(void) { g_leave_ask = 1; }
 
 int fd_frame(uint8_t packed[1024], uint32_t now_ms)
 {

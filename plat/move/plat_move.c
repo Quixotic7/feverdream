@@ -341,6 +341,15 @@ static void on_term(int sig) { (void)sig; g_stop = 1; }
  * SILENT, or at the percent written in /dev/shm/fd-test (scripts/deploy.sh --test [PERCENT]). The state line's
  * peak= is the level before that, so a silent run still shows that sound was made */
 static int g_test_fd = -1;
+static int test_vol(void) { return g_test_vol; }
+static void test_off(void)                              /* the settings' SOUND row: full output, the FIFO closed, the file gone (the next launch is plain) */
+{
+    g_test_vol = 100;
+    if (g_test_fd >= 0)
+        close(g_test_fd), g_test_fd = -1;
+    unlink("/dev/shm/fd-test");
+    logf_("test hook: off, by the player (settings, SOUND); output at 100%%");
+}
 
 static void test_open(void)
 {
@@ -500,7 +509,7 @@ int main(int argc, char **argv)
 
     {   /* the page and its socket, to the local network: a thread of its own, kept off the sound's core (serve.c).
          * There is no password yet: anyone on the network who finds the port can change the project */
-        static const serve_host H = { "move", host_load, host_idle };
+        static const serve_host H = { "move", host_load, host_idle, fd_leave_ask };
         char www[600];
         snprintf(www, sizeof www, "%s/web", g_dir);
         if (serve_start(&H, "0.0.0.0", FD_PORT, www)) {
@@ -522,6 +531,7 @@ int main(int argc, char **argv)
             logf_("intro: %d frames from %s", n, intro);
     }
     test_open();
+    fd_host_test_vol = test_vol, fd_host_test_off = test_off;      /* the settings' SOUND row can see and end the test mode */
     {   /* the voice: Schwung's own, a program started here (voice.h). Without it the words are only logged */
         static const voice_cfg V = { 0, 0, 0, voice_log };
         voice_start(&V);

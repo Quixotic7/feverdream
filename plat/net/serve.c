@@ -12,6 +12,8 @@
  *     6  let me hear what the host plays: a byte, 1 yes or 0 no; a byte, 1 the host plays on too. Said again every second
  *        while it listens: a listener not heard from for six seconds is let go (docs/M0-AUDIT.md 59). A page says it
  *        from its player's report, which a hidden page still gets on time, so six seconds is five beats missed
+ *     7  leave: Feverdream closes and Move comes back, as Setup's EXIT does (the page's FILE > EXIT TO MOVE). Only
+ *        where the host gives serve_host.leave (the Move); a desk host does nothing with it
  *
  *   to a client
  *     129  hello: a line of JSON (the host's name, the protocol's number, the lists of names the page needs)
@@ -300,6 +302,10 @@ static void on_message(int cl, const uint8_t *d, int n)
         break;
     case 3:
         whole(cl);
+        break;
+    case 7:
+        if (H.leave)
+            H.leave();
         break;
     case 6:
         if (n >= 3) {

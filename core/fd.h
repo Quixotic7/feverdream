@@ -27,6 +27,7 @@ int fd_midi_out_take(uint8_t out[][4], int max);        /* the audio thread, aft
 void fd_audio_in(const int16_t *stereo, int frames);    /* before fd_audio: the input for that block, for the recorder. Not called: silence */
 int fd_leds_take(uint8_t out[][4], int max);            /* packets for the surface; returns how many */
 int fd_ui_step(uint32_t now_ms);                        /* 1: the player asked to leave (back to Move) */
+void fd_leave_ask(void);                                /* the page asked to leave, as Setup's EXIT does: the next fd_ui_step says 1. Any thread */
 int fd_frame(uint8_t packed[1024], uint32_t now_ms);    /* the screen now, packed for the panel; 1: it changed */
 int fd_intro_file(const char *path);                    /* the picture shown at launch, from its file (module/intro.fdl): how many frames it has; 0: none, and nothing is shown */
 int fd_intro_showing(void);                             /* that picture now: 0 gone, 1 or 2 on the screen, 3 dissolving */

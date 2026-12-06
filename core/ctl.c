@@ -1644,7 +1644,7 @@ const uint8_t FD_PROJ_RGB[16][3] = { { 40, 40, 40 }, { 255, 0, 0 }, { 255, 70, 0
                                      { 0, 255, 255 }, { 0, 140, 255 }, { 0, 0, 255 }, { 90, 0, 255 }, { 170, 0, 255 }, { 255, 0, 200 }, { 255, 60, 110 }, { 255, 255, 255 } };
 const char *const FD_PROJ_COL[16] = { "NONE", "RED", "ORANGE", "AMBER", "YELLOW", "LIME", "GREEN", "MINT", "CYAN", "SKY", "BLUE", "INDIGO", "PURPLE", "PINK", "ROSE", "WHITE" };
 static const char *const GRAB_NAME[4] = { "1 BAR", "2 BARS", "4 BARS", "8 BARS" }, *const METRO_NAME[3] = { "QUIET", "NORMAL", "LOUD" };
-enum { ST_SPEECH, ST_METRO, ST_RECQ, ST_GRAB, ST_COUNT, ST_CLOCK, ST_PAGE, ST_REPORT, ST_ABOUT, ST_EXIT, ST_N };
+enum { ST_SPEECH, ST_METRO, ST_RECQ, ST_GRAB, ST_COUNT, ST_CLOCK, ST_PAGE, ST_REPORT, ST_ABOUT, ST_BETA, ST_SOUND, ST_EXIT, ST_N };
 static int setup_do(int row) { return row >= ST_PAGE; }  /* a row a press does something on, not a choice: the page, SAVE REPORT, the version, EXIT */
 static const char *const COUNT_NAME[3] = { "OFF", "1", "2" };
 void fd_page_addr(const char *s) { snprintf(C.page_addr, sizeof C.page_addr, "%s", s ? s : ""); }
@@ -1676,6 +1676,15 @@ static void setup_say(int row)
             sp[k++] = c[i] == '+' ? '-' : c[i], sp[k++] = ' ';
         sp[k ? k - 1 : 0] = 0;
         say(strcmp(c, "unknown") ? "Version %s, built from commit %s%s" : "Version %s%s%s", fd_version(), strcmp(c, "unknown") ? sp : "", strchr(c, '+') ? ", with changes not committed" : "");
+    } else if (row == ST_SOUND) {                       /* what keeps the Move's own sound quiet, if anything; a press lets it go */
+        const int h = fd_sound_held();
+        if (h == 1) say("Sound: the test mode keeps it at %d percent. Press to turn the test mode off", fd_host_test_vol ? fd_host_test_vol() : 0);
+        else if (h == 2) say("Sound: a page that listens keeps the Move quiet. Press to hear the Move again");
+        else say("Sound: on. Nothing keeps the Move quiet");
+    } else if (row == ST_BETA) {                        /* which beta: "4", or "4+" for changes made after beta 4 */
+        const char *b = fd_beta();
+        if (!b[0]) say("Beta: none. This build is from before the first beta");
+        else say("Beta %.*s%s", (int)strcspn(b, "+"), b, strchr(b, '+') ? ", with changes made after it" : "");
     } else say("EXIT TO MOVE");
 }
 static void setup_put(int row, int v)
@@ -1900,6 +1909,12 @@ void c_ov_item(int i, char *out, int cap)
         else if (i == ST_PAGE) snprintf(out, (size_t)cap, "PAGE");
         else if (i == ST_REPORT) snprintf(out, (size_t)cap, "SAVE REPORT");
         else if (i == ST_ABOUT) snprintf(out, (size_t)cap, "VERSION %s", fd_version());
+        else if (i == ST_BETA) snprintf(out, (size_t)cap, "BETA %s", fd_beta()[0] ? fd_beta() : "NONE");
+        else if (i == ST_SOUND) {
+            const int h = fd_sound_held();
+            if (h == 1) snprintf(out, (size_t)cap, "SOUND: TEST %d%%", fd_host_test_vol ? fd_host_test_vol() : 0);
+            else snprintf(out, (size_t)cap, h == 2 ? "SOUND: PAGE" : "SOUND ON");
+        }
         else snprintf(out, (size_t)cap, "EXIT");
         break;
     case OV_MACRO:
@@ -3445,7 +3460,16 @@ static void ov_press(void)
                 b[i] = (char)toupper((unsigned char)b[i]);
             toast(fd_version(), b);
             setup_say(ST_ABOUT);
-        } else if (C.ov_sel != ST_EXIT)
+        } else if (C.ov_sel == ST_BETA)
+            setup_say(ST_BETA);
+        else if (C.ov_sel == ST_SOUND) {
+            const int h = fd_sound_held();
+            fd_sound_free();
+            if (h == 1) say("Test mode off. The Move plays at full level");
+            else if (h == 2) say("The Move plays again. The page goes on listening");
+            else say("Sound: on. Nothing was keeping the Move quiet");
+        }
+        else if (C.ov_sel != ST_EXIT)
             setup_put(C.ov_sel, (setup_get(C.ov_sel) + 1) % setup_n(C.ov_sel));
         else
             C.leave = 1;

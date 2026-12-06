@@ -19,7 +19,8 @@ import { AGENT, AGENT_ZAP, C64, FLOOR, GENIUS_BIG, GENIUS_HA, LIFT, ROBOT } from
 import { decode as instDecode, isInstrument, kindOf as instKind, labelOf as instLabel, resolve as instResolve, textOf as instText } from "./multi.js";
 import { chainOf, kitKind, kitOf, libraryFrom, libraryZip, merge, presetInfo, presetOf, sameName, tidy } from "./library.js";
 // web/build.mjs writes version.js at each build; it is not kept in git, so a page served before any build still starts
-const { COMMIT, VERSION } = await import("./version.js").catch(() => ({ COMMIT: "unbuilt", VERSION: "unknown" }));
+const { COMMIT, VERSION, BETA = "" } = await import("./version.js").catch(() => ({ COMMIT: "unbuilt", VERSION: "unknown" }));
+const BETAW = BETA ? "BETA " + BETA : "";                // "BETA 4", or "BETA 4+": beta 4 and changes made after it
 
 let W = 640, H = 400, FW = 640, OX = 0;     // H and the full width in dots; W is the width of the part being drawn, which starts OX from the left
 // The look (docs/DESIGN-LOOK.md): flat blocks of colour on dark panels. Every panel has an edge, a round corner and
@@ -2511,18 +2512,27 @@ function fileMenu(x) {
     { label: "THE DEMO PROJECT", tip: "The project this started with. This one is thrown away unless you saved it", pick: () => openMenu(x, 22, "THROW THIS PROJECT AWAY?", [
       { label: "YES, THE DEMO", pick: () => { send("w_demo"); node.port.postMessage({ fresh: true }); dropSamples(); select(0, 0); fixPitch = true; say("THE DEMO PROJECT"); } }, { label: "NO, KEEP IT", pick: () => {} }]) },
     { label: "OPEN A PROJECT FILE", tip: "Open a project saved from here, or one exported with its sounds (a zip). It replaces this one", pick: () => projPicker.click() },
-    { label: "PROJECT COLOUR  " + PROJ_COL[projCol()], tip: "A colour for this project, kept with it. The Move lights its pads in it while its list of projects is on the one", pick: () => setTimeout(() => colourMenu(x), 0) },
+    { sep: true },
     { label: "SAVE AS A FILE", tip: "Save the project as a file on this computer. It points at its sounds where they are; they are not in it. Command S", pick: saveProject },
     { label: "EXPORT WITH ITS SOUNDS", tip: "The project as one folder, zipped, with every sound it plays copied inside: for another computer, or to keep", pick: () => node.port.postMessage({ save: "bundle" }) },
+    { label: "EXPORT AS A WAV FILE", tip: "The song as a sound file: the arrangement, or eight bars of the session if the arrangement is empty", pick: () => node.port.postMessage({ save: "export" }) },
+    { sep: true },
     { label: "FIND MISSING SOUNDS" + (missingList().length ? "  " + missingList().length : ""), tip: missingList().length ? "Missing: " + [...new Set(missingList().map((r) => nameOf(r.ref)))].join(", ").slice(0, 90) + ". Choose their files, and each goes where a sound of its name is missing"
       : "No sound is missing", pick: () => { if (missingList().length) findPicker.click(); else say("NOTHING IS MISSING."); } },
     { label: "CLEAN OUT UNUSED SOUNDS", tip: "Let go of every sound the project holds that nothing plays. Sounds it only points at are not touched", pick: () => setTimeout(() => openMenu(x, 22, "LET GO OF UNUSED SOUNDS?", [
       { label: "YES. THIS CANNOT BE UNDONE", tip: "Sounds stored with the project that nothing plays are deleted, and undo is emptied", pick: cleanSounds }, { label: "NO, KEEP THEM", pick: () => {} }]), 0) },
-    { label: "EXPORT AS A WAV FILE", tip: "The song as a sound file: the arrangement, or eight bars of the session if the arrangement is empty", pick: () => node.port.postMessage({ save: "export" }) },
     { label: "LOAD A SOUND FILE", tip: "A sound file into the chosen sampler or pad", pick: () => picker.click() },
+    { sep: true },
     { label: "EXPORT YOUR PRESETS AND KITS" + (library.presets.length + library.kits.length ? "  " + (library.presets.length + library.kits.length) : ""), tip: "Every preset and kit you saved, as one zip file: for another browser or computer, or to keep", pick: exportLibrary },
     { label: "TAKE IN PRESETS AND KITS", tip: "A file exported from here, or one preset's own file; also a FIZZ sound (.fizzsnd) or a FIZZ library (.fizzlib), whose sounds become FM TONE presets. What it holds joins your presets and kits", pick: () => libPicker.click() },
-    { label: "LOAD A DEVICE", tip: "A device made outside Feverdream, as a .wasm file from this computer. It joins the list of effects until the page is closed. Load only what you trust", pick: () => devPicker.click() }]);
+    { label: "LOAD A DEVICE", tip: "A device made outside Feverdream, as a .wasm file from this computer. It joins the list of effects until the page is closed. Load only what you trust", pick: () => devPicker.click() },
+    { sep: true },
+    { label: "PROJECT COLOUR  " + PROJ_COL[projCol()], tip: "A colour for this project, kept with it. The Move lights its pads in it while its list of projects is on the one", pick: () => setTimeout(() => colourMenu(x), 0) },
+    { sep: true },
+    ...(engine && engine.host === "move" ? [{ label: "EXIT TO MOVE", tip: "Close Feverdream on the Move and bring Move's own software back, as EXIT in the Move's settings does. The project is kept as it is there. This page waits until Feverdream is started again",
+      pick: () => openMenu(x, 22, "LEAVE FEVERDREAM ON THE MOVE?", [{ label: "YES, EXIT TO MOVE", tip: "Feverdream closes and Move comes back", pick: () => { node.port.postMessage({ leave: true }); say("FEVERDREAM IS CLOSING ON THE MOVE. MOVE COMES BACK."); } },
+        { label: "NO, STAY", pick: () => {} }]) }]
+      : [{ label: "EXIT", tip: "Leave Feverdream: close this tab. The project is kept in this browser and is here again when the page is opened", pick: () => { say("CLOSE THIS TAB TO LEAVE. THE PROJECT IS KEPT IN THIS BROWSER."); try { window.close(); } catch {} } }])]);
 }
 // What this is and a report of a fault (docs/DEVICES-PLAN.md 8), under HELP as Live has them. The about box says the
 // version and the commit this page was built from, and the engine's when it runs elsewhere; SAVE REPORT is one file to
@@ -2537,18 +2547,18 @@ addEventListener("error", (e) => pageLog("ERROR " + (e.message || "") + (e.filen
 addEventListener("unhandledrejection", (e) => pageLog("ERROR " + (e.reason && (e.reason.stack || e.reason.message) || e.reason)));
 const spell = (c) => String(c).replace("+", "").split("").join(" ") + (String(c).includes("+") ? ", WITH CHANGES NOT COMMITTED" : "");
 function aboutBox(x) {
-  const rows = [{ label: "FEVERDREAM " + VERSION, tip: "This page's version" },
+  const rows = [{ label: "FEVERDREAM " + VERSION + (BETAW ? "  " + BETAW : ""), tip: "This page's version" + (BETA.endsWith("+") ? ", beta " + BETA.slice(0, -1) + " with changes made after it" : BETA ? ", beta " + BETA : "") },
     { label: "COMMIT " + COMMIT.toUpperCase(), tip: "The commit of the source this page was built from" + (COMMIT.includes("+") ? ", with changes not committed" : "") }];
-  if (engine && engine.version) rows.push({ label: engineName() + " " + engine.version + "  " + String(engine.commit || "").toUpperCase(), tip: "The engine this page plays: its version and commit" });
+  if (engine && engine.version) rows.push({ label: engineName() + " " + engine.version + (BETAW && engine.commit === COMMIT ? "  " + BETAW : "") + "  " + String(engine.commit || "").toUpperCase(), tip: "The engine this page plays: its version and commit" + (BETAW && engine.commit === COMMIT ? ", the same build as this page" : "") });
   rows.push({ label: "CODE: MPL-2.0", tip: "Feverdream's code is under the Mozilla Public License 2.0. The parts from elsewhere, and their licences, are in THIRD_PARTY_LICENSES.md" },
     { label: "SOUNDS: FREE IN MUSIC", tip: "The factory sounds and presets may be used freely in music, and may not be given on or sold as a pack (CONTENT-LICENSE.md)" },
     { label: "SOURCE: GITHUB QUIXOTIC7", tip: "github.com/Quixotic7/feverdream" });
   openMenu(x, 22, "ABOUT", rows.map((r) => ({ ...r, pick: () => {} })));
-  say("FEVERDREAM " + VERSION + ", BUILT FROM COMMIT " + spell(COMMIT) + "." + (engine && engine.version ? " " + engineName() + " RUNS " + engine.version + ", COMMIT " + spell(engine.commit || "") + "." : ""));
+  say("FEVERDREAM " + VERSION + (BETA ? ", BETA " + BETA.replace("+", " WITH LATER CHANGES") : "") + ", BUILT FROM COMMIT " + spell(COMMIT) + "." + (engine && engine.version ? " " + engineName() + " RUNS " + engine.version + ", COMMIT " + spell(engine.commit || "") + "." : ""));
 }
 function saveReport(bytes) {
   const made = new Date(), stamp = made.toISOString().slice(0, 19).replace(/[-:]/g, "").replace("T", "-");
-  const head = { "feverdream-report": 1, version: VERSION, commit: COMMIT, made: made.toISOString(), host: "page", engine: engine || "this browser",
+  const head = { "feverdream-report": 1, version: VERSION, beta: BETA, commit: COMMIT, made: made.toISOString(), host: "page", engine: engine || "this browser",
     browser: navigator.userAgent, screen: FW + " x " + H + " dots", late: S ? S.late || 0 : 0 };
   const text = JSON.stringify(head, null, 0).slice(0, -1) + ',\n"project": ' + utf8.decode(bytes) + ',\n"log": ' + JSON.stringify(PAGE_LOG.join("\n")) + "\n}\n";
   hand(new Blob([text], { type: "application/json" }), "REPORT-" + stamp + ".json");
@@ -2573,11 +2583,14 @@ function editMenu(x) {
   openMenu(x, 22, "EDIT", [
     { label: "UNDO", tip: "Take back the last change to a clip. Command Z", pick: () => { send("w_undo", 0); resyncAt = performance.now() + 300; say("UNDO"); } },
     { label: "REDO", tip: "Bring back what was undone. Shift Command Z", pick: () => { send("w_undo", 1); resyncAt = performance.now() + 300; say("REDO"); } },
+    { sep: true },
     { label: "RECORD SESSION TO ARRANGE", on: (S.state[8] & 8) > 0, tip: "While this is on and the session plays, what each track plays is written onto the arrangement's timeline, bar by bar, from where its playhead is",
       pick: () => { const on = (S.state[8] & 8) > 0; if (!on && arrange) setArrange(false); send("w_arrrec", on ? 0 : 1); say(on ? "THE SESSION IS NO LONGER WRITTEN TO THE ARRANGEMENT." : "WHAT THE SESSION PLAYS IS NOW WRITTEN TO THE ARRANGEMENT, FROM BAR " + (S.state[9] + 1) + "."); } },
+    { sep: true },
     { label: "NAME THE CLIP", tip: "Give the chosen clip a name of up to eleven letters", pick: nameClip },
     { label: "NAME A SCENE", tip: "Give a scene a name", pick: () => openMenu(x, 22, "WHICH SCENE?", Array.from({ length: ROWS }, (_, k) => ({ label: "SCENE " + (k + 1) + (snames[k] ? "  " + snames[k] : ""),
       pick: () => nameScene(k) }))) },
+    { sep: true },
     { label: "COPY THE CLIP", tip: "Remember the chosen clip, to paste it into another slot", pick: () => { copyClip(sel.t, sel.c); } },
     { label: "PASTE INTO THIS SLOT", tip: "Put the copied clip in the chosen slot, replacing what is there", pick: () => {
       if (!clipboard || clipboard.kind !== "clip") return say("NO CLIP IS COPIED YET. CHOOSE A CLIP AND COPY IT FIRST.");
@@ -2590,11 +2603,13 @@ function editMenu(x) {
     { label: "COPY THE TRACK", tip: "Remember " + trackName(sel.t) + " whole, to paste it over another track. " + CMDKEY + "+C copies whatever was last pressed: a track's header, a clip or a device", pick: () => copyTrack(sel.t) },
     { label: "COPY THE DEVICE", tip: "Remember the chosen instrument or effect as it stands, to paste it on another track", pick: () => copyDevice() },
     { label: "PASTE  " + CMDKEY.toUpperCase() + "+V", tip: clipboard ? "Paste what was copied (a " + clipboard.kind + ") onto what is chosen" : "Nothing is copied yet", pick: () => pasteChosen() },
+    { sep: true },
     { label: "SAVE AS A PRESET", tip: "The settings of the chosen effect, or else of " + trackName(sel.t) + "'s instrument (its synth, its sampler, or the chosen pad of its kit), kept under a name as yours. A right-click on a device does the same", pick: () => savePresetAsk() },
     { label: "SAVE THE KIT", tip: "A kit track's sixteen pads and each pad's routing, kept under a name as yours: in the browser for any project. Loaded, it leaves a track's effects as they are", pick: () => saveKitAsk() },
     { label: "SAVE AS A RACK", tip: "A kit track's kit, or a synth track's instrument, with the track's effects, MIDI effects, modulators and macros, kept under a name as yours: loaded, they all come too (docs/DEVICES-PLAN.md 1.3)", pick: () => saveKitAsk(true) },
     { label: "LOAD A RACK", tip: "One of your racks in place of " + trackName(sel.t) + "'s instrument and devices: a kit's on a kit track, an instrument's on a synth or an empty track. Undo brings back what it had", pick: () => setTimeout(() => rackMenu(sel.t, x, 22), 0) },
     { label: "FORGET A PRESET OR KIT", tip: "Delete one of the presets or kits you saved", pick: () => forgetMenu(x) },
+    { sep: true },
     { label: "STEP TOOLS", tip: "Rotate, shift, reverse, invert, thin out, fill in, or spread hits evenly: in the clip's editor, where they stay at hand", pick: () => { ui.tab = 1; ui.ctab = 1; keep(); say("THE STEP TOOLS ARE IN THE CLIP TAB, AT ITS LEFT."); } },
     { label: "BAKE TO STEPS", tip: "What " + trackName(sel.t) + "'s sequencer plays of the chosen clip, written out as plain steps over a number of bars", pick: () => setTimeout(() => bakeMenu(x, 22), 0) },
     { label: "KIND OF TRACK", tip: (names[sel.t] || "The chosen track") + " is " + KINDS[tr(sel.t).type][1] + ". Make it another kind: a synth, a sampler, a kit or an audio track", pick: () => setTimeout(() => kindMenu(sel.t, x, 22), 0) },
@@ -2650,11 +2665,13 @@ function viewMenu(x) {
   openMenu(x, 22, "VIEW", [
     { label: "SESSION", on: !arrange && !mixView, pick: () => setArrange(false) }, { label: "ARRANGE", on: arrange, pick: () => setArrange(true) },
     { label: "MIX", on: mixView, tip: "The mixer in place of the clips: every track's fader, sends and pan the whole height", pick: setMix },
+    { sep: true },
     { label: "BROWSER", on: !!ui.bopen, pick: () => { ui.bopen = !ui.bopen; keep(); } },
     { label: "DEVICES", on: ui.tab === 0 && !showMaster, pick: () => { ui.tab = 0; showMaster = false; keep(); } },
     { label: "CLIP NOTES", on: ui.tab === 1, pick: () => { ui.tab = 1; keep(); } },
     { label: "ROUTES", on: ui.tab === 2, pick: () => { ui.tab = 2; showMaster = false; keep(); } },
     { label: "MASTER DEVICES", on: showMaster, pick: () => { showMaster = !showMaster; ui.tab = 0; scrollX = 0; } },
+    { sep: true },
     { label: "THE USUAL SIZES", tip: "Put the browser, the mixer and the lower part back to their usual sizes", pick: () => { ui.mixH = null; ui.botH = 212; ui.bw = 150; keep(); } }]);
 }
 function drawTop() {
@@ -4078,12 +4095,16 @@ function drawMenu(again) {                              // a list to choose from
   if (!menu && bakeWin) return drawBakeWin();
   if (!menu && askBox) return drawAskBox();
   if (!menu) return;
-  const c = PAL[sel.t], w = Math.max(tw(menu.title) + 8, ...menu.items.map((i) => tw(i.label) + 20)), h = 14 + menu.items.length * 11;
+  // A divider ({ sep: true }) is a thin line between groups, 5 dots high, and is not a choice
+  const SEPH = 5, rows = menu.items, c = PAL[sel.t], w = Math.max(tw(menu.title) + 8, ...rows.filter((i) => !i.sep).map((i) => tw(i.label) + 20)), h = 14 + rows.reduce((a, i) => a + (i.sep ? SEPH : 11), 0);
   const x = Math.max(2, Math.min(FW - w - 2, menu.x)), y = Math.max(SY, Math.min(H - STAT - h - 1, menu.y));
   hitm(0, 0, FW, H, { tip: "Click away to shut the list", click: () => { menu = null; } });
   panel(x - 2, y - 2, w + 4, h + 4, c); fillr(x, y, w, 11, c); text(x + 4, y + 2, menu.title, PAPER);
-  menu.items.forEach((it, i) => {
-    const iy = y + 12 + i * 11, over = hitm(x + 1, iy, w - 2, 11, { tip: it.tip || it.label + (it.on ? ", in use now" : ""), click: () => { menu = null; it.pick(); } });
+  let ry = y + 12;
+  rows.forEach((it) => {
+    if (it.sep) { rect(x + 6, ry + 2, w - 12, 1, LINE); ry += SEPH; return; }
+    const iy = ry; ry += 11;
+    const over = hitm(x + 1, iy, w - 2, 11, { tip: it.tip || it.label + (it.on ? ", in use now" : ""), click: () => { menu = null; it.pick(); } });
     if (over) fillr(x + 1, iy, w - 2, 11, OFF);
     if (it.on) rect(x + 5, iy + 3, 5, 5, c);
     text(x + 14, iy + 2, it.label, over || it.on ? INK : DIM);
@@ -10663,9 +10684,27 @@ function drawInfo(tip) {
   if (tip && !inside) infoText = tip;
   const words = (infoText || "Point at anything to read what it is and what it does.\nThis box shuts with the ? at the lower left.").toUpperCase();
   const cut = words.search(/[.:] /), head = cut > 0 && cut < 60 ? words.slice(0, cut + 1) : "", rest = head ? words.slice(cut + 2) : words, cols = Math.max(48, w - 13);
-  const hl = head ? wrapWords(head, cols) : [], rl = wrapWords(rest, cols), room = Math.floor((h - 22) / 9);
-  [...hl.map((l) => [l, INK]), ...(head ? [["", INK]] : []), ...rl.map((l) => [l, DIM])].slice(0, room).forEach(([l, col], i) => text(6, y + 18 + i * 9, l, col));
+  // Not one block: every sentence (and every line the text breaks itself) is a short paragraph of its own, with a gap
+  // between, so a long help reads as steps. What does not fit scrolls with the wheel while the pointer is in the box.
+  const paras = rest.split("\n").flatMap((p) => p.split(/(?<=[.!?;])\s+(?=[A-Z0-9"(])/)).map((p) => p.trim()).filter(Boolean);
+  const rows = [];                                      // [line, colour, height]
+  if (head) { wrapWords(head, cols).forEach((l) => rows.push([l, INK, 9])); rows.push(["", INK, 5]); }
+  paras.forEach((p, k) => { if (k) rows.push(["", DIM, 4]); wrapWords(p, cols).forEach((l) => rows.push([l, DIM, 9])); });
+  const total = rows.reduce((a, r) => a + r[2], 0), view = total > h - 22 ? h - 32 : h - 22, over = Math.max(0, total - view);     // (the last row kept for MORE when it does not all fit)
+  if (infoText !== infoSeen) { infoSeen = infoText; infoScroll = 0; }
+  infoScroll = Math.max(0, Math.min(over, infoScroll));
+  if (over > 0) hits.push({ x: 0, y, w, h, wheel: (dx, dy) => { infoScroll = Math.max(0, Math.min(over, infoScroll + dy)); } });
+  g.save(); g.beginPath(); g.rect(0, y + 16, w, view + 2); g.clip();
+  let ly = y + 18 - infoScroll;
+  rows.forEach(([l, col, rh]) => { if (l && ly >= y + 16 && ly + 7 <= y + 18 + view) text(6, ly, l, col); ly += rh; });
+  g.restore();
+  if (over > 0) {                                       // more above or below: a small mark at the right edge, and the scroll's place
+    const bh = Math.max(8, Math.round(view * view / total)), by = y + 16 + Math.round(infoScroll / over * (view - bh));
+    rect(w - 6, y + 16, 2, view, WELL); rect(w - 6, by, 2, bh, c);
+    text(6, H - STAT - 11, infoScroll < over ? "MORE: THE WHEEL, HERE" : "THE END", fade(c, 0.8));
+  }
 }
+let infoSeen = null, infoScroll = 0;                    // the Info box's text last drawn, and how far down it is scrolled
 function drawStatus() {
   rect(0, H - STAT, W, 1, LINE);
   const inside = (r) => mouse.x >= r.x && mouse.x < r.x + r.w && mouse.y >= r.y && mouse.y < r.y + r.h;

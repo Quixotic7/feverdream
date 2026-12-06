@@ -20,6 +20,9 @@ CORE_SRC := $(wildcard core/*.c)
 # What a build says it is (docs/DEVICES-PLAN.md 8): the commit it was made from, with "+" after it when the tree had
 # changes not committed. Worked out here, on this computer, and handed to the Move's build in Docker as it is.
 FD_COMMIT ?= $(shell git rev-parse --short=7 HEAD 2>/dev/null || echo unknown)$(shell git rev-parse -q HEAD >/dev/null 2>&1 && ! git diff --quiet HEAD -- 2>/dev/null && echo +)
+# .. and the beta it is: the newest beta-N tag at or before this commit, "N" built from the tag itself, "N+" with
+# changes after it (or not committed), empty before any beta. Shown under the version in the Move's settings
+FD_BETA ?= $(shell sh scripts/beta.sh)
 PLAT_SRC := $(if $(filter move,$(TARGET)),plat/move/plat_move.c plat/move/voice.c plat/net/net.c plat/net/serve.c,plat/sim/plat_sim.c)
 BIN := $(if $(filter move,$(TARGET)),feverdream-host,fd-sim)
 # The Move's program is linked the ordinary way, not as one self-contained file: it loads devices from outside as
@@ -47,7 +50,7 @@ DOCKER_IMAGE ?= feverdream-move-build
 move:
 	docker build -q -t $(DOCKER_IMAGE) docker
 	docker run --rm -v "$(abspath .)":/w -w /w $(DOCKER_IMAGE) \
-	    make TARGET=move CC=aarch64-linux-gnu-gcc FD_COMMIT='$(FD_COMMIT)' build/move/feverdream-host build/move/feverdream-heal
+	    make TARGET=move CC=aarch64-linux-gnu-gcc FD_COMMIT='$(FD_COMMIT)' FD_BETA='$(FD_BETA)' build/move/feverdream-host build/move/feverdream-heal
 
 package: move
 	FD_COMMIT='$(FD_COMMIT)' scripts/package.sh
@@ -65,9 +68,9 @@ $(B)/%.o: %.c $(wildcard core/*.h) $(wildcard plat/net/*.h) core/cmd.def Makefil
 
 # the version and the commit, in one small file made again only when the commit changes
 $(B)/commit.txt: FORCE | $(B)
-	@echo '$(FD_COMMIT)' | cmp -s - $@ || echo '$(FD_COMMIT)' > $@
+	@echo '$(FD_COMMIT) $(FD_BETA)' | cmp -s - $@ || echo '$(FD_COMMIT) $(FD_BETA)' > $@
 $(B)/version.o: core/version.c core/core.h $(B)/commit.txt Makefile | $(B)
-	$(CC) $(OPT) -std=gnu11 -Wall -Wextra -Icore -DFD_COMMIT='"$(FD_COMMIT)"' -c $< -o $@
+	$(CC) $(OPT) -std=gnu11 -Wall -Wextra -Icore -DFD_COMMIT='"$(FD_COMMIT)"' -DFD_BETA='"$(FD_BETA)"' -c $< -o $@
 FORCE:
 
 clean:

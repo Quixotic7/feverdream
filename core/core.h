@@ -17,6 +17,7 @@
 #define FD_VERSION "0.1.0"
 const char *fd_version(void);                           /* version.c: FD_VERSION, and the commit this build was made from ("unknown" where none was given) */
 const char *fd_commit(void);
+const char *fd_beta(void);                              /* the beta it is: "4", "4+" (changes after beta 4), or "" (none) */
 #define FD_NT 8                 /* tracks */
 #define FD_NC 16                /* clips a track, which is also the scenes */
 #define FD_NPAGE 16             /* pages a clip, of 16 steps */
@@ -1161,6 +1162,10 @@ int st_list_samples(char names[][160], int max);
 /* listen.c: the host's whole output, for pages that ask to hear it (docs/M0-AUDIT.md 59) */
 void fd_listen_tap(int16_t *stereo, int frames);        /* the audio thread: the block as it goes out; silenced for the host while a listener asks */
 void fd_listen_set(int listeners, int mute);            /* the server's thread */
+extern int (*fd_host_test_vol)(void);                   /* the host's test mode, if it has one: its output in percent (100: off) */
+extern void (*fd_host_test_off)(void);                  /* .. and turning it off: full output, the hook closed (the control thread) */
+int fd_sound_held(void);                                /* what keeps the host's own sound quiet: 0 nothing, 1 its test mode, 2 a page that listens */
+void fd_sound_free(void);                               /* let both go (the settings' SOUND row) */
 int fd_listen_read(int16_t *dst, int frames);           /* .. that many frames of it, or 0 when fewer wait */
 void fd_listen_stats(uint32_t *tapped, uint32_t *dropped, int *on, int *mute);
 /* sounds.c, on a host with files: the two sample libraries (docs/M0-AUDIT.md 58), read only */

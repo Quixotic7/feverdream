@@ -18,10 +18,11 @@ HOST="${MOVE:-ableton@move.local}"
 DEST=/data/UserData/schwung/modules/tools/feverdream
 SSH="ssh -o BatchMode=yes -o ConnectTimeout=8 -o LogLevel=ERROR"
 LOG=/data/UserData/schwung/feverdream-host.log      # module/standalone writes it afresh at each launch
-# Is the one running now plain? Its log is that launch's own, so "test hook: on" in it means this run is in test mode
+# Is the one running now plain? Its log is that launch's own, so "test hook: on" in it means this run is in test mode,
+# unless the player turned it off since (settings, SOUND: "test hook: off" follows it)
 left_plain() {
     local run hook file
-    read -r run hook file < <($SSH "$HOST" "pidof feverdream-host >/dev/null && echo running || echo stopped; n=\$(grep -c 'test hook: on' $LOG 2>/dev/null); echo \${n:-0}; [ -e /dev/shm/fd-test ] && echo yes || echo no" | tr "\n" " ")
+    read -r run hook file < <($SSH "$HOST" "pidof feverdream-host >/dev/null && echo running || echo stopped; n=\$(grep -c 'test hook: on' $LOG 2>/dev/null); f=\$(grep -c 'test hook: off' $LOG 2>/dev/null); echo \$(( \${n:-0} - \${f:-0} )); [ -e /dev/shm/fd-test ] && echo yes || echo no" | tr "\n" " ")
     if [[ "$run" != running ]]; then
         echo "deploy: Feverdream is not running on the Move"
         return 2
