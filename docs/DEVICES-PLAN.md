@@ -1382,3 +1382,733 @@ The test for each is its number from the list, measured on JUNE's output as the 
   a line saying where the source is (the repository at that tag).
 - **Before the first beta**: review items A1 to A3 (work lost, the crash), section 7.5 (crackle) and 7.1, and
   SAVE REPORT: one file of the project and the log to attach to a report, in the page and on the Move.
+
+## 9. The owner's notes on beta 1 (6 December 2026)
+
+Found on commit 4b413f4, in the page unless said. Each is confirmed by you in the code before it is changed; say
+which were not as described.
+
+### 9.1 LISTEN plays on when the page is not in front
+
+`web/js/main.js` stops listening on `visibilitychange` when the page is hidden. That line goes: LISTEN stops only
+when the owner turns it off, the link is lost, or the page is closed (`pagehide` stays). A browser slows a hidden
+page's timers, so the once-a-second "this page still listens" must not hang on `setInterval` alone: send it from
+the player's own report (the worklet says how it stands four times a second from the sound thread), and check the
+host's let-go time against the slowest a hidden page can be. Test: listen, hide the tab for six minutes, sound is
+unbroken and the host has not let go. Coming back to the tab needs no click.
+
+### 9.2 The track bar holds what is the track's
+
+The bar at the chain's far left is the track. It holds, top to bottom: MACROS, MODULATORS, EXPRESSION, RANDOM.
+Each folds out beside the bar as MACROS does now, one open at a time. They leave every instrument's side bar: an
+instrument's side bar keeps only what is that device's own.
+
+- The pads' LAYERS button is the kit's. It goes on the DRUM RACK, with the pad it shows, not on the track bar.
+- EXPRESSION, RANDOM and the modulators reach every value of every device on the track, as macros do since 7.4:
+  the instrument, each effect, each MIDI effect, the mix. RANDOM's hold marks and EXPRESSION's rows name the device
+  as well as the value.
+- All of it is in the rack that is saved, and comes back with it.
+- The Move: the same four are the track's in its lists, reached from any device on the track, spoken as the
+  track's.
+
+### 9.3 The bar is the rack: select it, drag it, drop on it
+
+- A click on the track bar selects the whole track as a rack: the bar and every device on it show selected.
+- Dragged from the bar into the browser's presets it is saved as a rack there (in My Samples' side of the library,
+  by the library's own write rule), asking a name.
+- A rack dragged from the browser onto the bar, or onto the track's header, loads it onto that track, with 7.4's
+  CONVERT question when the kind differs. One undo step.
+- Right-click on the bar: SAVE RACK, LOAD RACK, RENAME, as the right-click rule has it.
+- The Move: SAVE RACK and LOAD RACK in the track's list, spoken.
+- **Any device the same way** (the owner's, 6 December): a device dragged by its title bar into the browser is
+  saved as a preset of that device, asking a name, by the library's own write rule. Every instrument, effect,
+  MIDI effect and modulator. A drag inside the chain still moves the device; the browser is the other place to
+  drop it. The Move: SAVE PRESET in each device's list, spoken.
+- The drop-to-load above is the lead's addition, not the owner's words: build it, and name it in the owner report.
+
+### 9.4 EVIL GENIUS's picture is alive at rest
+
+The device's picture in the chain was a still sprite for the owner. With nothing playing it still lives: the jar
+boils, the spark comes and goes, the monitors flicker, the brain blinks or scowls now and then, the runner stands
+and looks about. With notes it does all of 7.3. Find why the owner saw it still (not animating at rest, not
+animating in the folded view, or only with Play) and say which. The Move's rest picture the same, in one ink.
+
+### 9.5 Envelopes and filters move, on every device, as SUB's do
+
+SUB is the model. On every instrument and effect that draws one:
+- a filter's curve is drawn from the value as it is now, so it morphs with its envelope, LFO, modulators, macros
+  and locks, at the frame rate;
+- an envelope shows where the newest voice is on it, through attack, decay, sustain and the whole of the release.
+
+Fault on SUB itself: the envelope's mark stops the moment the key is let go. It follows the release to its end.
+EVIL GENIUS's FILTER and ENV panels have neither: build both. List every device panel with a filter or an envelope
+in the report with yes or no for each of the two.
+
+### 9.6 An LFO shows its phase
+
+Every LFO picture (an instrument's own, a modulator, EVIL's PAL) shows where it is now, moving at its rate, and
+starts again in the picture when the newest voice starts it. A free LFO just runs. `live-test` gains this.
+
+### 9.7 EVIL GENIUS: the frames follow SHAPE and CHORD
+
+The PAL row of frames is redrawn for every SHAPE and for CHORD as the mock-ups show (pictures 18 and 19), not
+only for OWN: the frames show what will be played, whatever made it. SPEED, DEPTH, PHASE and FADE change it too.
+
+### 9.8 A macro's depth on a stepped value
+
+A macro mapped onto a stepped value (a synced time, a choice) sets its depth with the same gesture as on a smooth
+one. The depth is a span of steps: the drag moves the far end one step at a time, and the picture and the words
+give both ends in the value's own words ("1/4 TO 1/16"). The Move: the same in MACRO MAP, spoken.
+
+### 9.9 QUARTET: patching that shows what it will do (the owner's, 6 December)
+
+The owner: nothing shows where a cable can go, a cable lands on a point other than the one aimed at, and the cable
+is a straight line. In the code (`web/js/main.js`, `drawQuartetBack` and `qtDrop`): the drop takes the last point
+whose box holds the pointer, not the nearest, and it is worked out apart from anything drawn; a drag begun on an
+input that has a cable picks that cable up instead of starting one, and dropped on an output it is pulled out;
+the cable being drawn is one `line` to the pointer. The lead did not reproduce the wrong point: reproduce it first
+(the panel's back, the large view in one row and in two) and say what it was.
+
+- **One answer for "where would it go"**: while a cable is held, one function gives the point it would take: the
+  nearest point of the other kind within reach (about 14 px), or none. The picture and the drop both use it, so
+  what lights is what is made, always.
+- **What can take it shows**: with a cable held, every point of the other kind shows an open ring; points of the
+  same kind, and inputs that cannot take it, go dim. The one it would take is filled and its name bright.
+- **The plug**: the held end is a plug, drawn (barrel and tip), not a line's end. Within reach of a point it
+  leaves the pointer and seats itself: it moves to the point and pushes in over about 120 ms, and the point's
+  ring flashes. Moved away again before letting go, it pops back out to the pointer. Let go seated: connected,
+  and spoken as now. Let go in the open: it falls away and is gone (a picked-up cable is pulled out, spoken).
+- **The cable is a rope**: Verlet points (16 or so) with gravity, a length a little over the distance between
+  its ends, drawn two pixels thick in its colour. While held, one end is the plug and it swings as it is moved.
+  Once patched it is the same rope pinned at both points: it settles, and it stirs when a neighbour is moved or
+  the panel is turned over. It never hangs below the panel. A rope at rest stops being worked out. The depth
+  handle is the rope's lowest point.
+- **Either end can be picked up**: drag a patched cable's plug at the output or at the input to move that end
+  or pull it out. A new cable is begun from a free point of either kind; from an input that already has one, the
+  first drag picks its cable up, as now, and the Info box says so.
+- **Check**: a page test drags from every output to every input in each layout and wants the cable made to be
+  the pair that was lit; and that a rope's ends are on their points.
+- The Move's patch page is not changed by this.
+
+### 9.10 QUARTET expanded: one panel, module by module (the owner's, 6 December)
+
+The owner, with pictures of the hardware QUARTET is modelled on: EXPAND shows the instrument as that panel is
+laid out, each module with its knobs, sliders, switches and patch points together. No FRONT and FLIP in the
+expanded view: the controls and the points are on one face, and cables are patched across it (9.9's ropes and
+plugs).
+
+- **QUARTET's own modules, left to right, each where the hardware has its like**: KEYS (where the hardware has
+  its arpeggiator; QUARTET's arpeggio is the ARP device), LFO 1 (the modulation module), ATTEN (the first
+  utilities), OSCILLATORS (four columns), MIXER, FILTERS, LFO 2 (the second utilities), ENVELOPES (filter and
+  amp), DELAY, OUTPUT. A module is a column: its points in rows
+  at the top, its controls under them in the places they have on the hardware (the big CUTOFF in the middle of
+  FILTERS with RESONANCE either side, SPACING and ENVELOPE AMT under, KB TRACKING at the foot; an oscillator's
+  OCTAVE over FREQUENCY over WAVEFORM; ATTACK, DECAY, RELEASE down the side of each envelope with SUSTAIN as a
+  slider; and so on). Every value QUARTET has is on it; a control of the hardware that QUARTET has no value for
+  is left out, not drawn dead, and the report lists them.
+- **What follows the hardware is the arrangement only.** The look is Feverdream's own (docs/DESIGN-LOOK.md): its
+  panels, its knob (cap and arc), Silkscreen, its section colours. No maker's name, model name, logo, typeface or
+  colour scheme of the hardware anywhere, in the picture, the Info box or the words. The instrument is QUARTET.
+- **Size**: the large view, one row when the page is wide enough, two rows (to MIXER, then the rest) when it is
+  not, as the patch side does now. Labels above knobs. Nothing smaller than the look's smallest text.
+- **Alive**: 9.5 and 9.6 hold here: the filter picture, the envelopes and the LFO's light move; a point's ring
+  shows a signal passing where that is cheap to know.
+- The folded device in the chain keeps its front as now; its FLIP stays for patching without expanding.
+- The Move is not changed by this.
+- First a mock-up picture in docs/mockups (the mock tools), put in the report for the owner; then built.
+
+## 10. The basics: five audio effects (the owner's, 6 December 2026)
+
+The owner asked for an oscilloscope, a spectrum picture, a stereo widener, a channel utility, and a fuller
+stereo and mid/side equaliser with the spectrum in it, with Live's Utility, Tuner and Spectrum as the pictures
+to follow. They are audio effects like the ten there are: any effect slot of a track, a return or the master,
+separate and swappable, a preset each, every value a macro and a modulator can reach, every change spoken. The
+two that only look pass the sound through untouched, sample for sample. Live is followed where this is silent;
+the look is Feverdream's own.
+
+What they share: one analysis tap in the engine, per device, read by the page and the Move through the view as
+the scopes are now (no sound thread work for a picture nobody is showing: a device whose panel is not on any
+screen does no analysis). Costs go in `fd-bench` with the others.
+
+### 10.1 SCOPE
+
+The wave, drawn. Passes sound through.
+- TIME (1 ms to 1 s across the picture, and beat lengths when SYNC is on), GAIN (the picture's height only),
+  CHANNEL (L, R, L+R, L and R one over the other, MID, SIDE), TRIGGER (FREE, RISING, FALLING, NOTE: the picture
+  starts at the track's newest note, so a held note stands still), LEVEL (the trigger's), FREEZE.
+- XY: left across, right up, the stereo picture; a mono sound is a line leaning right.
+- Panel: the wave fills it, the controls in one strip under it. Large view: the same, bigger, with a grid and
+  the time and level of the point under the pointer.
+- The Move: the wave on the screen, big; knobs TIME, GAIN, CHANNEL, TRIGGER, LEVEL, FREEZE, XY. Spoken: the peak
+  and the level in dB on a press, since a wave cannot be said.
+
+### 10.2 SPECTRUM
+
+The frequencies, drawn. Passes sound through.
+- BLOCK (1024 to 16384), CHANNEL (L, R, L+R, MID, SIDE), REFRESH, AVERAGE, GRAPH (LINE, BARS), MAX (the peak
+  held behind the live line, as Live's), SCALE (LIN, LOG, SEMITONES), RANGE (AUTO, or top and bottom in dB),
+  SLOPE (0, 3, 4.5 dB an octave, so a balanced mix reads flat), FREEZE.
+- Panel: controls down the left, the graph filling the rest. The pointer over the graph gives frequency, note
+  name with cents, and level. Large view: the same at size.
+- The Move: bars on the screen (it is one ink and small: 32 bands); the wheel moves a marker along them and the
+  voice says its frequency, note and level. Knobs for CHANNEL, AVERAGE, MAX, SLOPE, FREEZE.
+
+### 10.3 WIDTH
+
+A stereo widener that stays safe in mono.
+- WIDTH (0 % mono, 100 % as it came, to 200 %: the side against the mid), BASS MONO (off, or a frequency under
+  which the side is removed, 40 to 400 Hz), SPREAD (0 to 100 %: makes width where there is none, from a mono
+  sound, by a short all-pass network on the side only, so it sums back to the mono it came from), SIDE TONE (a
+  shelf on the side alone, for width in the highs only), LEVEL.
+- Panel: a stereo picture (the XY dots of 10.1) that fattens as WIDTH is turned and a small meter that shows
+  how well it folds to mono; drag across the picture for WIDTH, up and down for SPREAD.
+- Checked: at any setting L+R is within 0.1 dB of the input's L+R, except by LEVEL.
+
+### 10.4 UTILITY
+
+The channel tool, as Live's Utility.
+- Input side: PHASE L, PHASE R (invert), CHANNEL (STEREO, LEFT, RIGHT, SWAP), WIDTH (0 to 200 %, the plain
+  mid/side kind; WIDTH the device is the fuller one), MONO, BASS MONO with its frequency and an audition of
+  what is being made mono.
+- Output side: GAIN (-inf, then -35 to +35 dB, smoothed so automation does not zip), BALANCE, MUTE, DC (a 5 Hz
+  high-pass).
+- Panel: two columns, INPUT and OUTPUT, as the picture the owner gave, in Feverdream's look; switches are lit
+  buttons. No picture to animate but the meters in and out either side.
+
+### 10.5 EQ 8, with the spectrum behind it
+
+The fuller equaliser; the four-knob EQ stays as the quick one.
+- Eight bands. Each: ON, TYPE (low cut 12 and 48 dB, low shelf, bell, notch, high shelf, high cut 12 and 48 dB),
+  FREQ, GAIN, Q.
+- MODE: STEREO, L/R, M/S. In L/R and M/S there are two sets of eight bands; EDIT chooses which set the picture
+  and the knobs show (L or R, M or S), and the other is drawn faint behind it.
+- SCALE (all gains together, -200 to 200 %), OUT gain, ADAPT Q (a bell narrows as it is raised), OVERSAMPLE
+  (so the highs' curves are not cramped at 44.1 kHz).
+- The spectrum of 10.2 is drawn behind the curve: PRE, POST or both, of the channel being edited, off to save
+  the processor.
+- Panel: the graph is the device. Each band is a numbered dot: drag for frequency and gain, the wheel or Shift
+  drag for Q, double click to make or reset one, right-click for its type. The curve is the sum, drawn from the
+  filters' real response, moving with modulation (9.5). The chosen band's values are in a strip under the graph.
+  Large view: the same at size, with the note name of the pointer.
+- The Move: a page a band (FREQ, GAIN, Q, TYPE, ON), the curve on the screen with the chosen band's dot
+  marked, MODE and EDIT on a first page. Spoken as "band 3, bell, 2.4 kilohertz, plus 3 dB".
+- Checked: each type's measured response against its formula; M/S with both sets flat is the input, sample for
+  sample; a band swept under a held note makes no zip or click.
+
+### 10.6 Order and where they go
+
+UTILITY and WIDTH first (small, and wanted on every mix), then SCOPE and SPECTRUM (the shared tap), then EQ 8.
+Each: its table in `core/devices.c`, its sound in `core/fx.c`, its panel, its Move pages, its preset, its test
+(as `june-test` and the rest), a line in held-test and live-test, and its picture in docs/mockups first.
+
+### 9.11 JUNE: clicks while a value is turned, and a filter that steps on purpose (the owner's, 6 December)
+
+The owner: JUNE clicks and pops while its values are adjusted, perhaps as voices are taken; and some of the old
+machines of its family have a filter that is heard to step as it is turned, which would be good to have.
+
+What the lead measured on 4b413f4 (tools/probes/june-sweep.c and june-switches.c; desktop engine, one and two
+notes held):
+- HIGH PASS moved a step under a held note clicks: a jump 3.2 times the largest in the note untouched. The
+  other switches (RANGE, PULSE, SAW, LEVEL BY, CHORUS, ASSIGN) stay within 1.4 times.
+- Eight keys onto six voices made no jump at the seventh and eighth.
+- The smooth values showed no step that the probe could tell from the sound getting brighter. So the clicks
+  the owner hears are **not reproduced** but for HIGH PASS. Reproduce them before changing anything: on the Move
+  and in the page, six notes held and one playing over them, each value turned by the knob and by a drag, the
+  output recorded and searched for breaks, with the late-block count beside it. JUNE is the heaviest instrument
+  (7.5): a late block while the screen redraws for a turning knob is a pop, and is the lead's first guess. The
+  second: the cutoff's and the gain's smoothers are 0.52 and 0.69 ms (7.6 item 3, the machine's own), so a
+  knob's steps reach the sound almost as steps.
+
+What to build:
+- **HIGH PASS** changes by a cross-fade of about 5 ms, as the chorus modes do.
+- **Two smoothers, not one.** The machine's 0.5 ms stays where the facts list has it. In front of it, every
+  smooth value of JUNE that comes from a knob, a macro, a modulator's slow move or a lock passes a control
+  smoother of about 15 ms, so a turned knob is a glide and never a stair. Envelope, LFO and key follow do not
+  pass it: they are the voice's own.
+- **FILTER STEPS**, a new switch in the FILTER section: OFF (as above) and ON. ON: the cutoff knob's value is
+  held to 128 places and the control smoother is taken out for it, so a sweep is the staircase the old machines
+  give, each stair landing through the machine's own 0.5 ms. The envelope, the LFO and key follow still move
+  smoothly over the stairs. Resonance the same when ON. Default OFF; its own word in the Info box; spoken; on
+  the Move's FILTER page. Presets made before it load as OFF.
+- **A voice taken for a new note** (7.5's rule) is checked for JUNE by the recording above, not only by the
+  probe: say what the largest break at a steal is.
+- Checks: held note, every smooth value swept by steps of a knob at 60 a second with FILTER STEPS off: no break
+  over twice the untouched note's; with it on, the cutoff's spectrum shows the stairs (the check wants them);
+  HIGH PASS stepped: no click. Cost on the Move again after, with the late-block count.
+- The clean-room rule holds: nothing here is taken from the reference; the 128 places are the common knowledge
+  of how those machines store a slider.
+
+### 9.12 QUARTET's own arpeggiator and sequencer (the owner's decision, 6 December)
+
+The owner: add them; the arpeggiator is patchable and part of what gives the instrument its character. So
+QUARTET has an ARP / SEQ module of its own, inside the instrument, as the mock-up (docs/mockups/20-quartet-panel.png)
+lays it out, beside the track's ARP device and the step sequencer, not in place of them.
+
+- **Points**: RATE IN (a cable moves the rate, so an LFO or an envelope can push the clock), CV, VEL and GATE
+  out (the notes it plays, as signals to patch anywhere). With nothing patched they are joined inside as the
+  keys were: CV to the oscillators' pitch, GATE to both envelopes.
+- **Values**: RATE / DIV (free in Hz, or a division of the song's clock when it runs; the light blinks with it),
+  MODE (ARP, SEQ, REC), DIRECTION (ORD in the order played, FW/BW, RND), OCT / BANK (1 to 3 octaves in ARP; the
+  bank in SEQ), SEQUENCE (1 to 4), and the keys REST, TIE, RATCHET; in KEYS, PLAY, HOLD and TAP (tap sets the
+  rate).
+- **SEQ**: twelve sequences (four a bank, three banks), up to 256 steps each, a step a note or the chord held,
+  with its velocity. REC: keys add steps in order; REST adds a silent step, TIE lengthens the last, RATCHET
+  repeats it (2, 3, 4). A key played while a sequence runs transposes it. In PARA and DUO a step's chord goes to
+  the oscillators as held keys do.
+- **Where it sits**: after the track's MIDI effects and the step sequencer: notes that reach QUARTET are its
+  held keys. Off (PLAY not lit), QUARTET plays as it does now. The sequences are in the preset and the rack.
+- **To settle in the builder's plan before building, and for the owner report**: how PLAY follows the song's
+  Play; whether sequences are editable as steps in the large view or only recorded; the Move's pages and what
+  the pads show in REC; how many of the hardware's finer behaviours (swing, the order of a held chord) are kept.
+- Clean room: built from the instrument's published manual and behaviour, no other maker's code.
+
+### 9.13 QUARTET: the back of the instrument (the owner's, 6 December)
+
+The owner: "There are some back panel patch points and parameters we should also have access to." In the
+expanded panel they are a strip under the modules, marked BACK (docs/mockups/20-quartet-panel.png). They are
+patch points like any other: 9.9's one function, ropes, lit targets and the page test cover them.
+
+- **FINE TUNE**: one knob, cents either side of 0, the whole instrument. Spoken, on the Move, in the preset.
+- **AUDIO**: INST IN (in the hardware an outside instrument; here the track's audio input, so another track or
+  the Move's input can be sent through the filters and the delay), OUT L and OUT R (the instrument's own output
+  as points, to patch back in).
+- **DELAY**: OUT L and OUT R (the delay alone, as points), SYNC (a clock input for the delay's time), FB 2 (CV
+  for the second line's feedback; the panel's FB input then is the first line's when this one is patched, as on
+  the hardware: check against the manual).
+- **KEYBOARD**: EXP (Feverdream's expression, 9.2), MOD WHL, KB CV, KB VEL, PRESS (pressure; it was drawn in
+  KEYS and has moved here), KB GATE. All outputs.
+- **ARP / SEQ**: CLK IN, ON/OFF, RESET (inputs), CLK OUT (output). With nothing in CLK IN the clock is the
+  song's, as 9.12 says.
+- Left out, because the track and the Move already do them: main and phones outputs and the phones level, the
+  two pedal sockets (sustain is MIDI's; the expression pedal is EXP above), MIDI and USB.
+- INST IN taking the track's audio input is settled by the owner (6 December).
+- For the owner report: how that input is chosen in the build, and any point above the engine cannot honour yet.
+
+### 9.14 JUNE expanded: one panel in the instrument's order (the owner's, 6 December)
+
+The owner: the JUNE device "doesn't really feel like" the instrument it is modelled on; it should have "a similar
+expand in which we match the layout of real panel". Mock-up: docs/mockups/21-june-panel.png. As 9.10 for QUARTET:
+the arrangement only, Feverdream's look, no maker's or model's name, typeface or colours. Every value already
+exists in the engine; this is a page view (and EXPAND on the device), no new sound.
+
+- **Order, left to right**: PLAY (what is beside the keys), LFO, DCO, HPF, VCF, VCA, ENV, CHORUS.
+- **Sliders, not knobs**, for every smooth value the instrument has on a slider; drag anywhere on the track; the
+  value under it; right-click and macro mapping as on a knob (a mapped span drawn along the track).
+- **Keys with a light over them**: RANGE 16' 8' 4', PULSE and SAW (each on or off), CHORUS OFF, I, II (I and II lit
+  together is I+II; pressing one while holding the other gives it), ASSIGN POLY 1, POLY 2, UNISON.
+- **Slide switches**, their places one over the other: PWM BY (LFO, ENV, MAN), VCA BY (ENV, GATE), and the VCF
+  envelope's direction (UP, DOWN): that switch is the sign of the one Filter Envelope value and the ENV slider
+  is its size, so the engine's -100..100 stays one value for locks, macros and the Move.
+- **HPF** is a slider of four places.
+- **PLAY**: PORTA and VEL as knobs, the bender's three amounts as short sliders (DCO = Bend Range, VCF = Bend
+  Filter, LFO = Mod Wheel Vibrato), ASSIGN.
+- **JUNE's own**: STEPS (9.11) as a key in VCF, HISS as a knob in CHORUS.
+- **Pictures** stay, above the controls, and move as 9.5 and 9.6 say (LFO phase, the wave, the filter morphing,
+  the envelope of the newest voice, the chorus).
+- Left out: the instrument's volume (the track's), its memory, bank, tape and MIDI keys (the browser's presets).
+- The folded device in the rack stays as it is. The Move's pages are unchanged.
+
+### 9.15 Everything in the two mock-ups is built (the owner's, 6 December)
+
+The owner approved docs/mockups/20-quartet-panel.png and 21-june-panel.png, and on hearing that features such
+as MULT would be left out: "I want everything that is in the mockup including mult." Nothing drawn is optional:
+both MULTs, the attenuators, LFO 2, the sync keys, ARP / SEQ, VCA MODE, MULTI TRIG, PING PONG, SYNC / TAP and
+every point on the BACK strip. 9.13's allowance for points "the engine cannot honour yet" is withdrawn. A thing
+that cannot be built is reported with its cause, never dropped quietly.
+
+### 9.16 The builder builds to the spec (the owner's standing rule, 6 December)
+
+The owner: "The builder should not make creative design decisions, they should build to the spec." This plan
+and the approved mock-ups are the spec. Nothing a user sees or hears (layout, names, wording, colours,
+behaviour, what a control does, what is spoken) is added, dropped, renamed, rearranged or restyled on the
+builder's judgment. Where the spec is silent, unclear or contradicts itself, the builder stops on that item,
+asks the lead the exact question with the choices, and carries on with what is specified. Engineering choices
+nobody sees or hears stay the builder's. Every earlier line in this plan that leaves a seen or heard choice
+"to the builder" or asks it to "report what it decided" now means: ask first.
+
+## 11. Back to the mock-ups (the owner's decision, 6 December 2026)
+
+An audit of the page's code against docs/mockups/devices/01 to 19 (their sources are in
+docs/mockups/devices/render/*.py, the exact list of what each picture holds) found the built devices departing
+from the approved pictures. The owner's decision: build them to the mock-ups, keeping only the additions in
+11.1. This section is the spec; 9.16 applies. The audit read code only, so where a line here is wrong about
+what the page does, say so and leave that item.
+
+### 11.1 Kept: approved additions (do not remove)
+
+1. STRUM's CHORD section (12 roots by 10 colours, OPEN), beside the seven quick chords that 11.4 brings back.
+2. WAVES' second filter, routing, both LFOs and the matrix as values. Their place on the device waits for a
+   new mock-up from the lead (11.3).
+3. WAVES large: the tables as a grid of thumbnails.
+4. ZONES large: PAN, XFADE, REL FADE, LOOP, DUPLICATE, REMOVE and the root line on each block.
+5. QUARTET: a SYNC key on each of oscillators 2, 3 and 4.
+6. EVIL GENIUS: the room, the agent and the robots.
+Also not departures: the track bar at the left with macros first (9.2), QUARTET's large view (being rebuilt to
+9.10), JUNE's STEPS key (9.11), ropes and seating plugs (9.9).
+
+### 11.2 The rules for all of it
+
+- Everything the mock-up's source draws is on the device: every section as a titled box in the mock-up's
+  colour, every picture, every control with the mock-up's name, of the mock-up's kind (kc/kr = knob, brow = a
+  row of keys, button, num = number cell, lbtn = popup list), in the mock-up's arrangement.
+- A value drawn as a knob is a knob (cap and arc). Number cells only where the mock-up draws num.
+- An interaction the picture's Info text in gen.py promises has code behind it and a page test.
+- A control the page has that no mock-up draws, and that is not in 11.1: leave it where it is unless it stands
+  in the place of a mock-up element, and send the lead one list of every such control with the engine value it
+  sets. The lead rules on each. Do not remove or move them on your own judgment.
+- No engine value is lost: if restoring the picture leaves a value with no control, it goes on that list.
+
+### 11.3 WAVES (12, 13): held
+
+Do not rebuild WAVES yet. The tab column (FILTERS, ENVS, LFOS, MATRIX, PLAY) goes: no type tabs on a device.
+The lead draws a new mock-up giving the second filter, routing, LFOs, matrix and sub a place; build from that
+once the owner approves it.
+
+The new mock-up, **approved by the owner on 6 December** (build it; WAVES is no longer held): docs/mockups/22-waves.png and
+23-waves-large.png. On one face: OSC A and OSC B (table picture, the table's name and the warp kind as popup
+lists, knobs POS, WARP, UNISON, DETUNE, numbers OCT, SEMI, FINE, SPREAD, PAN); MIX (knobs A, B, SUB, lists SUB
+WAVE and SUB OCT); FILTERS (two curves; each a type list, 12 / 24 keys, knobs CUTOFF, RES, DRIVE; under them
+SERIES / PARALLEL and numbers KEY, A>2, B>2, SUB>2); ENVELOPES as mock-up 12 (AMP / ENV 2 / ENV 3 keys, one
+picture, A D S R); LFOS (two, each a picture with its phase line, a wave list, FREE / KEY, RATE knob); MATRIX
+(eight rows: source > target, depth; a name opens its list, the number is dragged); PLAY (MODE list, GLIDE,
+VEL, LEVEL). Large: as mock-up 13 with the tables as pictures and TABLE CUT added.
+
+### 11.4 STRUM (14, 15)
+
+- Rack: the seven chord keys under the strings (synths.py strum); the TUNING / CAPO / SHAPE number row; PICK
+  and STRUM as their own titled sections with the mock-up's names (PLACE, TIME); FORCE BY: VEL / PRESS (a new
+  value: what the pick's force follows); the strings in a framed well.
+- Large: the right-hand strings well, strummed by dragging and plucked where a string is clicked; fingers
+  dragged along the neck; the seven chords with MAJOR/MINOR, 7TH, SUS/ADD; TUNING and CAPO values; fingers
+  numbered; string letters; frets scaled and numbered 0 to 12.
+
+### 11.5 ZONES (16, 17)
+
+- Rack: four titled boxes as drawn: the map (280 by 70) with the GROUP keys (1, 2, 3 REL), TRIGGER and XFADE
+  under it; ZONE with its eight numbers LOW HIGH ROOT VEL TUNE LEVEL WHEN LOOP; AMP with the envelope picture
+  and A D S R; FILTER with the curve and FREQ RES ENV VOICES. Title "ZONES  10".
+- Large: group tabs and TRIGGER above the map, wave and numbers at its right; tabs only for groups that exist,
+  "GROUP 3 RELEASE" wording, and a "+"; "127" and "1" on the velocity axis; LOOP / TO and START / END in
+  seconds; WHEN as a number cell; TUNE as "0 CT"; the wave titled by the sample's name alone.
+
+### 11.6 GRIII (05, 07)
+
+- The MAP well with its grid, the dot dragged, and "MAP X.. Y.."; the MAPS / EUCLID choice; DROP as a button;
+  the "SCENE A" readout and, in the large view, the A-to-B slider; CHAOS, SWING, HUMAN, SCENE as knobs.
+- Large: per voice NOTE, RATE, LAYER, VEL; "FILL (HOLD)" held, not latched; the head's "MAPS".
+- **The maps: settled by the owner, 6 December: "Go with B on GRIII or lets generate our own maps."** Feverdream
+  has its own maps, so MAPS works in every build and no build carries another instrument's table. They are
+  core/griii_maps.h (GR_MAPS[y * 5 + x][part][step]: 25 maps, parts BD, SD, HH, 32 steps a bar, levels 0..255),
+  made by tools/griii_maps.py, both the lead's. Change the generator, never the table, and only at the lead's
+  word. X is the style (four on the floor, straight rock, funk, broken beat, dotted), Y how busy.
+- The MAPS engine is written here from 2.8's "How a step is decided" and nothing else. The builder does not open,
+  search for or copy from any other instrument's map table or pattern code, the original griii script's map
+  data included. 2.8's (a) is refused; its (b), the original maps as an outside device, may come later and is
+  not part of this work.
+- MAPS is the real engine from its first build: there is no state where MAPS is shown and Euclid plays. The
+  help text loses its licence sentence. A test (make mfx-test or its own) plays MAPS at three places on the
+  square and three densities and checks the hits against the table.
+- THIRD_PARTY_LICENSES.md says of GRIII: the maps are Feverdream's own, made by tools/griii_maps.py.
+
+### 11.7 RAKE (05, 06)
+
+- RANGE, FRICT, GATE, LFO as knobs; "LATCH ON" as the mock-up writes it.
+- Large: the ring in the centre with "DRAG ROUND / TO STRUM", controls along the bottom, PICK SPEED, the head's
+  chord line.
+
+### 11.8 CHORALROOT (05, 08)
+
+- Rack: PERFORM's values as knobs; the tonic as a two-row piano with letters; the pads numbered.
+- Large: STYLE, EXT, SECRET as rows of keys; the BASS key, with VOICING and BASS stacked beside the chord
+  keys; the tonic piano and MAJ / MIN keys; bank keys 1 to 8; PERFORM's modes as the list of rows with dots;
+  PATTERN's twelve keys; HOLD and RETRIG as ON / OFF values; the "BASS F1" line; C0 to C6 labels; a colour a
+  zone for the notes; the head's chord line.
+
+### 11.9 The smaller MIDI effects (01, 02, 04)
+
+- CHORD: BALANCE as a knob; ROOT "FROM NOTE" in BASIC.
+- REPEAT: 132 wide, picture 56 high, "VEL END".
+- RANDOM NOTE: six knobs NOTE, OCT, VEL, LENGTH, DELAY, CHANCE, 126 wide.
+- ARP: head "ARP > INIT" with PRESETS; PATTERN, STEPS, PLAY as titled boxes (and CHORALROOT's CHORD, KEY,
+  PERFORM).
+- MONITOR large: SHOW and HOLD drawn as keys.
+
+### 11.10 QUARTET front and patch side (10, 10b)
+
+- Front: order OSCILLATORS, MIX, FILTERS, ENVELOPES, DELAY, LFO 1, PATCH with those titles and the mock-up's
+  colours (DELAY pink, LFO and PATCH violet); MIX as five faders 1 2 3 4 N; FILTERS with CUTOFF, SPACE, RES
+  knobs and the mode row under them (SERIES, STEREO, PAR); octave as text under the wave key; TUNE; MODE in
+  OSCILLATORS; LFO WAVE as a knob with SINE among its waves (a new wave if the engine has none); PATCH titled
+  "PATCH  n OF 16" with two-line cards; DELAY's SPACE and FDBK; FRONT / FLIP in the header beside EXPAND.
+- Patch side: the matrix of row names by column heads as PM in synths.py lays it out, with PM's names (LIN FM,
+  WAVE, OSC 1 to 4, TRIG / ENV / END by FILT / AMP, ATTENUATORS); one row an attenuator: AMT knob, IN, CV,
+  OUT; a colour a module; "PATCH SIDE" in the title; the dotted lines for what is joined inside (QJOIN is
+  defined and never drawn).
+- The sockets stay round and the ropes stay (9.9).
+
+### 11.11 EVIL GENIUS (18, 19)
+
+- Rack: CLOCK under the machine; RESTART and LINK both on ENV tab 1.
+- Large: the bottom row PAL 1, TO, SPEED, RANGE, TRIG, FADE; the OWN row as 48 frames of stairs with the
+  played column bright, a handle a step, the "LOOP" flag at the top and the dotted played-through line; the
+  frame numbers 0 8 16 .. 40; the row captions as the mock-up words them (frames a note, range, loop point,
+  fade); the arrow out of VOLUME; PW as four digits and the filter mode as "LP"; "50 HZ".
+
+### 11.12 Modulators and macros (09, 12, 14)
+
+- RANDOM: knobs RATE, SMOOTH, DEPTH and SEED with "NEW". ENVELOPE: the word "NOTE" beside the type row.
+- Macros: the "+ 8" key in the header; a plain label above each knob, a bare number, four columns.
+- While MAP is pressed, every knob the modulator can reach has a white box (check it is so; fix if not).
+
+### 11.13 Order and report
+
+STRUM, ZONES, GRIII, CHORALROOT, QUARTET front and patch side, EVIL GENIUS, the smaller ones, modulators and
+macros; WAVES when its mock-up is approved. This comes after 9.15's panels unless the lead says otherwise. The
+report lists every item above as built and tested or not, and nothing else changed.
+
+### 9.17 QUARTET panel: what each new control does (the lead's answers to the builder, 6 December)
+
+The rule behind every answer: as the instrument QUARTET is modelled on does it, which is what the owner asked for.
+
+1. **FILTERS MODE**: as the approved picture words it. SERIES: filter 1 is a high-pass into filter 2, a low-pass.
+   STEREO: both low-pass, one a side. PARALLEL: filter 1 high-pass and filter 2 low-pass side by side, summed.
+   This changes how existing sounds in SERIES and PARALLEL are heard; the report lists every factory preset
+   in those modes so the lead can re-voice them. No old behaviour is kept beside it.
+2. **RES 2**: in presets and projects from before it existed it takes RES's value.
+3. **VCA MODE**: AMP ENV = both amplifiers by the amp envelope (today's split off). SPLIT = amplifier 1 by the
+   filter envelope, amplifier 2 by the amp envelope (today's split on). DRONE = both open, no envelope.
+4. **MULTI TRIG**: on = every new key restarts both envelopes, overlapping or not. Off = envelopes start only
+   when a key is pressed with none held.
+5. **PING PONG**: on = the two lines feed each other crosswise, so repeats go side to side.
+6. **SYNC / TAP**: one key, by the owner's press terms. A quick click is a tap: three or more taps in a row set
+   TIME from their spacing. A hold (300 ms) turns SYNC on or off. The key is lit while SYNC is on. Both spoken.
+7. **DELAY SYNC point**: the gap between the last two rising edges is the delay's clock; with SYNC on, TIME's
+   division is of that clock in place of the song's.
+8. **SYNC ENABLE**: a master switch. Off: none of the three syncs act, and each keeps its setting.
+9. **LFO 1's PITCH, CUTOFF and PULSE W** are amounts: how far LFO 1 moves the oscillators' pitch, the filters'
+   cutoff and the oscillators' pulse width. PULSE W is not the LFO's own wave. SINE is first in LFO 1's WAVE
+   list; old values keep their waves.
+10. **MULT**: four joined points. A cable from an output into any of them makes that one the input; the other
+    three give the sum of all that comes in. A MULT cannot feed itself.
+11. **KEYS PITCH and MOD**: the track's own pitch and mod wheels, shown and draggable; PITCH springs back.
+12. **HOLD**: latches the keys held for the ARP / SEQ until new keys are pressed or HOLD goes off.
+13. **ARP / SEQ (9.12's open items)**: PLAY lit runs it whenever keys are held, free of the song; with a division
+    of the song it locks to the song's clock while the song runs. Sequences are recorded only (REC, REST, TIE,
+    RATCHET), not edited as steps. Nothing of the hardware beyond the picture: no swing, a held chord in the
+    order played. On the Move: a page ARP / SEQ with PLAY, MODE, DIRECTION, OCT / BANK, SEQUENCE, RATE / DIV on
+    knobs; where REST, TIE and RATCHET go while REC waits for the lead (the builder sends what the pads and the
+    step buttons do on a QUARTET track's device page today).
+14. **EXP**: MIDI expression (controller 11) arriving on the track; nothing arriving reads as zero.
+15. A loop from QUARTET's own outputs to its inputs is one sample late.
+
+### 11.14 The lead's rulings on the controls no mock-up draws (6 December)
+
+The builder's list is extra-controls-list.md in its notes. No engine value is lost. The pattern for a kept
+extra, wherever "MORE" is written below: a titled box **MORE** in the device's colour holding the named values
+in the order given, each of the kind its value is (smooth = knob cell, a choice of up to four = a row of keys,
+a longer choice = popup list, on/off = a key), in cells 37 wide, two rows at most. A device with a large view
+has its MORE box in the large view, as the last thing at the lower right; a device without one has it in the
+rack, to the right of everything the mock-up draws. The mock-up's own layout is not squeezed to make room.
+
+- **HARMONIZE**: CHANCE stays, a knob after the drawn ones.
+- **ARP**: VEL stays in PLAY as a knob; MODE stays among the large view's values.
+- **REPEAT**: the rack as drawn (132, three controls); MORE in the rack: QUANT, HZ, V START, R START, R END.
+- **CHORD**: INTERVAL mode stays whole as built, its smooth values as knobs; CUSTOM N1 to N6 stay.
+- **RANDOM NOTE**: the six drawn knobs are the upper ends (NOTE +, OCT +, VEL +) and LENGTH, DELAY (its
+  upper end, today's TO), CHANCE. MORE in the rack: NOTE -, OCT -, VEL -, DELAY FROM (today's DELAY).
+- **CHORALROOT**: 6TH stays, a key beside the other extension keys. TONIC and SCALE as numbers go: they are
+  the drawn piano and the MAJ / MIN keys.
+- **RAKE**: the drawn LFO knob is LFO DEPTH. MORE in the large view: SHAPE, LFO RATE, AMOUNT, CHANCE. LATCH as
+  drawn in both views.
+- **GRIII**: double-click to mute stays. The chosen voice's row leaves the rack. Large: each voice's numbers
+  are NOTE, RATE, LAYER, VEL (LOW to HIGH), then ROTATE, LENGTH; the four density knobs stay; KEEP B stays,
+  a key beside the scene slider.
+- **STRUM**: MUTE ALL and STRUM ALL stay, at the right end of the chord keys' row. BODY's MIX and DRIVE stay in
+  BODY as knobs. MORE in the large view: HAND, STRING, VEL, LEVEL, and S1 to S6 while TUNING is OWN. FORGET
+  stays. The 12 by 10 grid is 11.1's CHORD section and stays, beside the seven chords.
+- **ZONES**: the right-click lists stay. MORE in the large view: LEVEL, TUNE, GLIDE, VELOCITY, LFO RATE, LFO
+  PITCH, LFO FILT. VOICES, DECAY and SUSTAIN are in the rack as 11.5 draws them and not twice. Group tabs as 11.5.
+- **QUARTET front**: OCT is the drawn text, dragged. GLIDE, MIXER LEVEL, ENV AMT, KEY, SPLIT and LFO 2 leave
+  the front: the panel (9.10) holds each. Dragging a PATCH row for its depth stays.
+- **EVIL GENIUS**: the second ENV knob on the FILTER tab, OWN's LENGTH handle and the LOOP flag in the rack stay.
+- **Modulators**: SEED is the drawn knob with NEW. Under the drawn row, one more row in each kind, as built
+  but smooth values as knobs: LFO: SYNC, BEND, RETRIG, POL. RANDOM: SPREAD, SYNC, POLARITY. ENVELOPE: DEPTH,
+  CURVE, VEL, POL (TRIG is the drawn word NOTE, clicked for its list). The "what it reaches" rows and the
+  slot's right-click list stay.
+- **Macros**: "-" stays, beside "+ 8".
+- **RANDOM and EXPRESSION tabs, and every device with no mock-up** (SUB, FM, PLUCK, SAMPLER, the drum rack,
+  MULTI, FM TONE, ELASTICAT, TUMBLE, master, the audio effects): untouched by section 11.
+
+16. **INST IN** (added to 9.17): the socket is where an instrument is plugged in, and the track's audio input
+    is what is plugged in when no cable is. With no cable it enters the mixer as a sixth channel at full level,
+    after the mixer's five knobs. A cable into INST IN takes its place (the track's input is then not heard
+    through QUARTET), as a plug in a socket does.
+17. **FINE TUNE** (added to 9.17): 100 cents either side of 0, in cents, 0 at the middle with a detent. On the
+    Move it is the TUNE page's eighth knob.
+
+### 11.15 GRIII's MAPS engine: what 2.8 left unstated (the lead's answers, 6 December)
+
+1. MODE, MAP X, MAP Y are new values. Projects and presets from before them load as EUCLID and play as before.
+   A new GRIII starts in MAPS. MAP X and MAP Y run 0..255, shown as numbers ("MAP X128 Y128"), and start at
+   128, 128, the middle of the square.
+2. **Steps in MAPS.** The map's 32 columns are one bar of thirty-seconds: at RATE 1/1 a voice reads all 32
+   columns in one bar, the even columns falling on the sixteenths. Other rates scale that as they scale Euclid.
+   LENGTH in MAPS is counted in sixteenths, as in EUCLID: the voice starts the map again after LENGTH
+   sixteenths, and 16 or more is the whole bar. ROTATE turns by sixteenths (two columns).
+3. **Velocity** runs from VEL MIN at the threshold (255 less the density, with the bar's chaos) to VEL MAX at
+   255. A level over 192 is an accent: it plays at VEL MAX and is marked on the ring.
+4. A new GRIII's layers: KICK BD, SNARE SD, HAT HH, PERC HH.
+5. The Move's DENSITY page has X, Y, CHAOS, SCENE on knobs 5 to 8; HUMANIZE and SWING go to the FEEL page
+   beside FILL and DROP.
+6. The catalogue's long name is "GRIII", not another instrument's name. What the screen reader says for it
+   stays as it is today until the owner says how the name is spoken.
+
+9.17 item 1, made exact (6 December, checked against the maker's published description of the modes): CUTOFF
+is filter 2's cutoff; SPACING moves filter 1 above or below it. SERIES is a band-pass whose width SPACING
+sets; PARALLEL is a notch that SPACING tunes; in STEREO, SPACING moves one side's cutoff from the other's.
+
+9.17 item 1 is confirmed by the owner (6 December): "Yes I want it to match how it's done on hardware."
+
+11.15 item 6, settled by the owner (6 December): GRIII is spoken "gree" (the owner: "Like GREE"). The screen reader says it so everywhere the name is spoken; the name on screen stays GRIII.
+
+9.14, two answers from the lead (6 December). CHORUS: I and II are each a key that goes on and off by a click;
+both lit is I+II; OFF puts both out and is lit when neither is. The line "pressing one while holding the other"
+is withdrawn. A page too narrow for an expanded panel: the panel stays one row and scrolls sideways (the wheel,
+or a drag on its empty ground), as the device rack does; it never wraps. The same for QUARTET's panel (9.10).
+
+9.17, two more answers from the lead (6 December, the owner away; marked * for the owner to confirm).
+- CUTOFF and SPACING change over as item 1 says. Sounds from before are carried so they are heard as they
+  were where the filters' kinds allow: on loading an old preset or project, new CUTOFF = old CUTOFF times
+  2^(old SPACING), held to its range, and new SPACING = minus the old SPACING. The factory presets are
+  rewritten the same way. A test loads an old STEREO preset and compares its render with the old one.
+- * REST, TIE and RATCHET on the Move. While QUARTET's ARP / SEQ page is showing and REC is lit, the step
+  buttons leave the clip, as they do for an ARP device's front: step 14 is REST, 15 is TIE, 16 is RATCHET,
+  lit dim yellow and bright while pressed, the other thirteen dark and doing nothing. The pads go on playing
+  notes, which is how steps are entered. Each press is spoken with the step's number ("rest, step 5"). The
+  screen shows the sequence's number and how many steps it has. REC off, or another page, gives the step
+  buttons back to the clip.
+
+11.15 item 5, added by the lead (6 December): on the Move, GRIII's MODE (MAPS / EUCLID) is the FEEL page's first knob, a stepped value, spoken; HUMANIZE, SWING, FILL and DROP follow it.
+
+9.12 / 9.17 item 13, made exact by the lead (6 December; * for the owner to confirm). RATE / DIV is always a
+division of the project's tempo, 1/32 to 1 bar, the same list as the delay's SYNC: with the song stopped it
+runs free at that division of the tempo, with the song running it locks to the song's clock. There is no Hz
+range; 9.12's "free in Hz" is withdrawn. A cable in RATE IN shifts the division up or down the list. * TAP
+sets the project's tempo: three or more taps in a row, from their spacing, spoken, and one undo step.
+
+9.17 item 1, the old SERIES and PARALLEL sounds (the lead, 6 December). Before the change both filters were
+low-pass, so an old SERIES or PARALLEL sound is carried like this, in factory presets and on loading an old
+preset or project alike: new CUTOFF = the lower of the two old cutoffs, new SPACING = 4 octaves down (or the
+bottom of its range if that is less), so the high-pass sits far under the low-pass and the sound is near what
+it was. This replaces the CUTOFF and SPACING carry-over rule above for those two modes; STEREO keeps that rule.
+The eleven factory presets in SERIES are carried this way and must pass "every preset sounds". Re-voicing them
+to use the band-pass on purpose is left for the owner's ear.
+
+11.4 / 11.14, STRUM's rack placements (the lead, 6 December). MUTE ALL and STRUM ALL sit at the right end of
+the TUNING / CAPO / SHAPE line, STRINGS unchanged in width and the seven chord keys at the mock-up's size. The
+CHORD box (12 roots by 10 colours, OPEN) is in the rack at the right end, after STRUM, so the mock-up's order
+is untouched; it is also in the large view beside the seven chords. BODY's MIX and DRIVE are a second knob row
+under SIZE and AMP.
+
+11.4, STRUM FORCE BY (the lead, 6 December; * for the owner to confirm). VEL: the strike's force is the note's velocity, as today. * PRESS: the strike is still by velocity, with no wait, and while the key is held its pressure feeds the string so it swells and sustains (like a bowed string); no pressure, no swell.
+
+Phase 1 looked at by the lead (6 December, night): both panels opened in the page and compared with pictures 20
+and 21 by eye, module by module; they match in arrangement. Not checked by the lead: sound, cables made by
+hand, the Move. Rulings that follow from it:
+- **An expanded panel gets its whole height.** The large view is as tall as the panel (QUARTET with its BACK
+  strip and chips, JUNE), and the device rack under it gives way: it is pushed down and, where the window is
+  too short for both, covered, coming back with CLOSE. The panel scrolls up and down only when the window is
+  shorter than the panel itself. This holds for 9.10 and 9.14.
+- Undo of a preset load brings the sequences back too: the snapshot holds a track's sequences when it has any.
+- The builder's thirteen choices in its Phase 1 report are confirmed as built, with one change: RATCHET is
+  spoken with its count ("Ratchet 2, step 5").
+
+11.6, GRIII DROP and FILL (the lead, 6 December). The DROP knob stays as drawn and is the value. The DROP key is held: while down DROP is at 80, and on release it is back at the knob's value. FILL is held, not latched, in the rack and in the large view.
+
+11.11, corrected by the lead (6 December): the line "RESTART and LINK both on ENV tab 1" is withdrawn; the audit misread the picture. RESTART is on tab 1 and LINK on tabs 2 and 3, each where it has a meaning, as built.
+
+Section 11 looked at by the lead (6 December, night): STRUM, ZONES (empty), WAVES and QUARTET's front opened in
+the page and compared with their pictures by eye; they match in arrangement. Not looked at: GRIII, CHORALROOT,
+EVIL GENIUS, the smaller MIDI effects, the modulators, any large view, the patch side. Rulings:
+- A GRIII ring in MAPS shows the map's own pattern at the present X, Y and density, stopped or running; it never
+  shows Euclid's spread in MAPS.
+- The builder's placements are confirmed: MUTE ALL and STRUM ALL just under the TUNING line; CHORALROOT's 6TH
+  above BASS / LOCK; ARP's PLAY box a column wider for VEL; the patch side with 10b's points only.
+- WAVES' MIX: the three knobs keep the picture's spacing so that B's value and SUB's name do not touch.
+
+### 10.7 The five pictures (6 December 2026, drawn by the architect; the owner has not yet looked at them)
+
+`docs/mockups/24-fx-utility-width-scope.png` and `25-fx-spectrum-eq8.png`. Build the panels from these, at the device height every device has. Effects use the effects' accent. Sizes below are the page's device widths in the mock-up's own pixels (half the picture's).
+
+- **UTILITY, 232 wide.** A two-bar meter down each side: input at the left, output at the right. Two framed columns. INPUT: PHASE L and PHASE R keys side by side; CHANNEL as a list button (STEREO, LEFT, RIGHT, SWAP); WIDTH knob with the MONO key beside it; BASS MONO key with HEAR beside it (HEAR lets through only what is being made mono, while held on); BELOW as a number under them. OUTPUT: GAIN and BALANCE as the two large knobs; MUTE and DC keys under them. PRESETS in the header, no EXPAND.
+- **WIDTH, 230 wide.** Left: the STEREO picture, a square well with a cross, L and R at its top corners, the sound drawn as dots (left against right, turned so mono is a vertical line); dragging across it turns WIDTH, up and down turns SPREAD. Under it the MONO bar and two words, FOLDS WELL / FOLDS THIN / CANCELS, in the meter's green, amber, red. Right, framed WIDTH: WIDTH and SPREAD, BASS MONO and SIDE TONE, LEVEL alone under them. No EXPAND.
+- **SCOPE, 306 wide.** The wave fills a well across the top with a faint time grid, the centre line, the trigger level as a short tick at the left edge, the time across at top left and the peak at top right. One row beneath: TIME, GAIN knobs; CHANNEL and TRIGGER list buttons; LEVEL knob; SYNC, FREEZE, XY keys stacked at the right. EXPAND gives the same with the well taking the room.
+- **SPECTRUM, 408 wide.** Two narrow columns at the left: BLOCK, CHANNEL, SCALE, SLOPE, RANGE as list buttons with MAX and FRZ keys under them; then GRAPH (LINE / BARS) with REFRESH and AVERAGE knobs. The graph fills the rest: frequency lines at 100, 1 K, 10 K with their labels at the bottom, the spectrum filled in the accent, the held peak as a thin grey line above it, and the pointer's line with frequency, note and cents, and level written at the top beside it. EXPAND as SCOPE.
+- **EQ 8, 520 wide.** The graph across the top: frequency lines, the 0 dB line, the spectrum faint behind, the summed curve in white, each band that is on as a numbered square on the curve (the chosen one white, the others accent; a band that is off is not drawn). Under it one row: BAND n with its ON key and type list button; FREQ, GAIN, Q knobs for the chosen band; a divider; MODE (STEREO, L/R, M/S) with EDIT under it (LEFT / RIGHT or MID / SIDE; hidden in STEREO); SCALE and OUT knobs; ADAPT Q and OVERSAMPLE keys stacked; SPECTRUM list button (OFF, PRE, POST). EXPAND gives the graph the room, with the same row.
+
+**EQ 8 and the sixteen values.** A band's values live in the device's own block, as GRIII's voices do, and are saved with the device and its presets. The sixteen values macros and modulators can reach are the eight FREQs and eight GAINs of the first set of bands (the only set in STEREO; LEFT or MID otherwise). Q, type, ON, the second set and the device's switches are set by hand and are not targets. On the Move: page 1 is the chosen band (BAND, ON, TYPE, FREQ, GAIN, Q, and SCALE, OUT), page 2 the eight GAINs, page 3 the eight FREQs, the switches in the Shift list. To put to the owner: whether sixteen reachable values is enough.
+
+In every one of the five, anything the owner's rules decide is as elsewhere: label above knob, every knob cap and arc, no sentence on the device (the sentences in the pictures' Info box are each device's help), every change spoken on the Move.
+
+### 10.8 SCOPE and SPECTRUM on the Move: the wheel press (architect's ruling, 6 December 2026; for the owner to confirm)
+
+On these two devices' pages a quick click of the wheel is "read it to me". The wheel turned keeps walking devices and pages as everywhere else.
+- **SCOPE:** a quick click of the wheel speaks the peak and the level in dB.
+- **SPECTRUM:** a quick click of the wheel turns the marker on and speaks "Marker", then the marked bar's frequency, note and level. While the marker is on, the wheel moves it along the 32 bars and each bar is spoken as it is reached; the screen shows the marker and its frequency and level large. A second click of the wheel, or Back, turns the marker off and speaks "Marker off"; the wheel walks pages again. Leaving the device turns it off. The wheel's light shows the marker is on.
+
+### 10.9 Three more rulings for section 10 (architect, 6 December 2026)
+
+- **SPECTRUM RANGE** is one list and nothing else: AUTO, 48 DB, 72 DB, 96 DB, 120 DB. A number is the height of the graph: its top is 0 dB and its bottom is that many dB below. This replaces "top and bottom in dB" in 10.2; TOP and BOTTOM are not controls and are not separate saved values. On the Move it is one stepped value, spoken "Range auto" / "Range 72 dB".
+- **The wheel has no light** on the Move, so 10.8's line about it is withdrawn. The marker on the screen and its spoken "Marker" / "Marker off" are the sign.
+- **The swap icon** stays in the header of these five as on every other effect; the pictures left it out by mistake.
+
+### 10.10 The owner's answers (6 December 2026)
+
+Settled by the owner; these replace the "for the owner to confirm" marks:
+- QUARTET on the Move: REST, TIE and RATCHET on step buttons 14, 15, 16 while REC is on. Yes.
+- QUARTET TAP sets the project's tempo. Yes.
+- STRUM FORCE BY PRESS: pressure swells the string. Yes.
+- The 11 QUARTET presets that used SERIES are to be re-voiced for the band-pass.
+- EQ 8: sixteen reachable values (eight FREQs, eight GAINs) is enough.
+- **The wheel's quick click (replaces 10.8's speech):** nothing is a "speak this" key. Speech is the global screen reader setting and nothing else. On SPECTRUM the quick click only turns the marker on and off; what is spoken as the marker moves follows the global setting like any other change. On SCOPE the quick click does nothing.
+- UTILITY, WIDTH, SPECTRUM, EQ 8 pictures: no change asked for.
+- **SCOPE is to be redrawn:** the picture takes the whole device box, its options are in a tab that folds away, and it switches between kinds of picture: WAVE, XY, FRACTAL, TUNNEL, STARFIELD, PLASMA, BARS. The last five are for looks and move with the sound. A new mock-up comes first; nothing of this is built until the owner approves it.
+- The MORE box: not decided; the owner will say after using the real thing.
+
+### 10.11 SCOPE, redrawn (approved by the owner for a first pass, 6 December 2026)
+
+Pictures: `docs/mockups/26-scope-kinds-a.png`, `27-scope-kinds-b.png`. This replaces SCOPE's panel in 10.1 and picture 24; SCOPE's engine tap stays.
+
+**The device.** Folded tab: 315 wide. The picture is a well 300 by 124 filling the body. At its right edge a tab 9 wide, the word OPTIONS written downward and an arrow at its foot; a click on the tab opens or shuts a column 78 wide to its right (device 393 wide). Whether the tab is open is saved with the device. EXPAND gives the picture the large view's room, with the same tab and column.
+
+**The column**, top to bottom: KIND (list button), then two knobs side by side, two list buttons, two keys side by side.
+- KIND: WAVE, XY, FRACTAL, TUNNEL, STARFIELD, PLASMA, BARS.
+- For WAVE and XY: TIME, GAIN; CHANNEL; TRIGGER; FREEZE, SYNC. LEVEL (the trigger's level) is set by dragging the tick at the picture's left edge up and down. XY has no TRIGGER or CHANNEL: those two buttons are drawn dim and do nothing.
+- For the other five: SPEED (0 to 100 %, how fast it moves by itself), REACT (0 to 100 %, how much the sound moves it); FOLLOWS (LEVEL, BASS, HIGHS, NOTE); SHAPE (a list that belongs to the kind, below); FREEZE, SYNC (its motion keeps to the beat: one cycle a bar).
+
+**The kinds.** One ink, the effects' accent, with the page's dithers; white only where said. Each is worked out from the engine's tap in the page and on the Move alike, so both show the same thing.
+- WAVE: as 10.1's wave. Time at top left, peak at top right.
+- XY: left against right as dots, turned so mono is a vertical line.
+- FRACTAL: a Julia set. SHAPE: JULIA, DRAGON, DUST, each a fixed starting constant; the constant turns slowly round a small circle at SPEED, and what FOLLOWS hears widens the circle by REACT.
+- TUNNEL: twelve nested rectangles that grow toward the viewer at SPEED; what FOLLOWS hears pushes the centre and the growth by REACT. SHAPE: SQUARE, ROUND, DIAMOND.
+- STARFIELD: sixty white stars flying outward from the centre at SPEED; REACT adds speed with the sound. SHAPE: OUT, IN, ACROSS.
+- PLASMA: four summed sines in five dither levels, drifting at SPEED; REACT moves the fourth sine's centre with the sound. SHAPE: SOFT, BANDS, RINGS.
+- BARS: 24 bars from the spectrum in blocks 3 high with a gap of 2, each bar's top two blocks white. SPEED is how fast a bar falls; REACT its height. SHAPE: BLOCKS, SOLID, MIRROR.
+FOLLOWS: LEVEL is the tap's level; BASS below 200 Hz; HIGHS above 4 kHz; NOTE jumps at each new note on the track.
+
+**Values.** KIND, TIME, GAIN, CHANNEL, TRIGGER, LEVEL, FREEZE, SYNC, SPEED, REACT, FOLLOWS, SHAPE: twelve, within the sixteen. SHAPE is one stepped value 0 to 2 read by the kind.
+
+**The Move.** The screen at rest shows the kind's picture, whole screen. Page 1: KIND, TIME, GAIN, CHANNEL, TRIGGER, LEVEL, FREEZE, SYNC. Page 2: KIND, SPEED, REACT, FOLLOWS, SHAPE. Every change is spoken as the global setting says ("Kind fractal", "Shape dragon"). The wheel's quick click does nothing (10.10).
+
+**Cost.** The pictures are drawn only while the device is on screen; none of them may add to the audio block's time. FRACTAL in the page is worked out at half size and doubled if it cannot hold the page's frame rate; on the Move it is worked out at the screen's own size.
+
+Presets: one for each kind. The Info box text: the first two sentences under picture 26.
+
+### 10.12 SCOPE: four points settled (architect, 6 December 2026)
+
+1. On the Move the wheel walks pages on SCOPE as on every other device; KIND is the first knob of both pages. Picture 27's sentence about the wheel is wrong and is not the Info text.
+2. TUNNEL is the twelve rectangles alone. The stars in picture 27 only show what STARFIELD's stars look like.
+3. With SYNC on, TIME itself is a beat division (1/32 to 1 bar, the delay's list) and the sweep starts on the beat; with SYNC off it is in ms. One value, shown and spoken in whichever it is; each keeps its own last setting. No separate BEAT value.
+4. The Info box text is: "SCOPE: the picture takes the whole device. OPTIONS at its right edge folds a column of settings in and out; folded, there is only the picture. KIND chooses the picture: WAVE and XY are for looking at the sound. FRACTAL, TUNNEL, STARFIELD, PLASMA and BARS are for looks and move with it."
+
+5. (10.12, added) "Presets: one for each kind" in 10.11 is withdrawn. No effect has factory presets and SCOPE gets none; KIND reaches every kind. SCOPE's PRESETS key lists the user's own as on every effect.

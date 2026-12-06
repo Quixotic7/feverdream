@@ -332,6 +332,12 @@ static int syn_peek(const void *state, const fd_inctx *x, int what, float *out)
             *out = (best->mask >> id) & 1u ? best->lv[id] : x->v[id];
         return 1;
     }
+    if (what == 5) {
+        *out = s->lfo_ph;
+        return 1;
+    }
+    if (what >= 3)
+        return what == 3 ? SY_CUT : -1;
     if (!best)
         return -1;
     *out = what == 2 ? best->aenv : best->fenv;
@@ -471,7 +477,8 @@ int d_waiting(void)                                     /* 1: an instrument's me
 static fd_inctx ctx_of(int t)
 {
     static float G[FD_NT][FD_NSYNV];                    /* a synth's values where the track's modulators have them now (docs/DEVICES-PLAN.md 1.2) */
-    fd_inctx x = { FD_SR, P.bpm, 0, P.t[t].synth };
+    fd_inctx x = { FD_SR, P.bpm, 0, P.t[t].synth, { 0, 0 }, q_song_tick() >= 0 };
+    x.beats = x.playing ? x_beats() : 0;
     memcpy(G[t], P.t[t].synth, sizeof G[t]);
     if (md_mod(t, P.t[t].id_src, G[t], FD_NSYNV))
         x.v = G[t];
@@ -1699,6 +1706,8 @@ float d_note_age(int t, float *rel)
     *rel = g_noff[t] ? (float)(g_clockf - g_noff[t]) / FD_SR : -1;
     return g_non[t] ? (float)(g_clockf - g_non[t]) / FD_SR : -1;
 }
+uint64_t d_clock(void) { return g_clockf; }
+uint64_t d_note_frame(int t) { return g_non[t & (FD_NT - 1)] ? g_non[t & (FD_NT - 1)] - 1 : 0; }
 void d_note_on(int t, int pitch, int vel, const fd_clip *c, int step, int slide)
 {
     const fd_track *tr = &P.t[t];
@@ -1903,6 +1912,26 @@ float d_live_at(int t, int dv, int id)
     return a[id];
 }
 
+/* the id of the instrument's first (f 0) or second (f 1) filter's cutoff, -1 none (docs/DEVICES-PLAN.md 9.5) */
+int d_filter_id(int t, int f)
+{
+    const in_at *q = inst(t);
+    const fd_inctx x = ctx_of(t);
+    float v = 0;
+    if (!q->st || !q->cls->peek || f < 0 || f > 1)
+        return -1;
+    return q->cls->peek(q->st, &x, 3 + f, &v);
+}
+/* the instrument's first (k 0) or second (k 1) LFO's phase now, 0..1; -1 where it gives none (docs/DEVICES-PLAN.md 9.6) */
+float d_lfo_phase(int t, int k)
+{
+    const in_at *q = inst(t);
+    const fd_inctx x = ctx_of(t);
+    float v = 0;
+    if (!q->st || !q->cls->peek || k < 0 || k > 1 || q->cls->peek(q->st, &x, 5 + k, &v) <= 0)
+        return -1;
+    return v < 0 ? 0 : v >= 1 ? v - floorf(v) : v;
+}
 int d_env(int t, int amp, float *lvl)
 {
     const in_at *q = inst(t);
@@ -1938,7 +1967,8 @@ static float IN[FD_NT][2][MAXN];
 static float g_rg[FD_NT][FD_NT + 1] = { { 1 }, { 1 }, { 1 }, { 1 }, { 1 }, { 1 }, { 1 }, { 1 } };     /* each route's level: [0] the master, [1 + u] track u */
 static uint16_t g_live[FD_NT] = { 1, 1, 1, 1, 1, 1, 1, 1 }, g_reorder;      /* bit 0 the master, bit 1 + u track u */
 static float TAP[FD_NT][2][MAXN];                       /* each track as it left its fader: what a track that takes its input from it reads (docs/M0-AUDIT.md 126) */
-static float RI[2][MAXN], g_mg[FD_NT];                  /* what comes into the track that records; how far each track's own input is let up */
+static float RI[2][MAXN], g_mg[FD_NT];
+static float AIN[2][MAXN];                              /* a track's inputs this block, summed before its instrument (9.17 #16) */                  /* what comes into the track that records; how far each track's own input is let up */
 static uint8_t g_af[FD_NT];
 static uint8_t g_order[FD_NT] = { 0, 1, 2, 3, 4, 5, 6, 7 }, g_fed[FD_NT];
 static unsigned want_outs(int t)                        /* where the project says the track's sound goes: somewhere always */
@@ -2019,15 +2049,59 @@ void d_render(float *l, float *r, int n)
         const float ml = g0 * cosf(mx[MX_PAN] * PI * 0.5f) * 1.414f, mr = g0 * sinf(mx[MX_PAN] * PI * 0.5f) * 1.414f;      /* a muted track's meter: what it would sound (docs/M0-AUDIT.md 135) */
         const float dl = (wl - g_gl[t]) / (float)n, dr = (wr - g_gr[t]) / (float)n;
         float pk = 0;
+        int ain_taken = 0;
         memset(tl, 0, sizeof(float) * (size_t)n);
         memset(tr, 0, sizeof(float) * (size_t)n);
         if (k->type == TY_KIT) {
             memset(KB, 0, sizeof KB);
             g_padgain[t] = g;                           /* what a pad's own send is scaled by: the track's fader */
         }
+        memset(AIN[0], 0, sizeof(float) * (size_t)n), memset(AIN[1], 0, sizeof(float) * (size_t)n);
+        {
+            /* The track's inputs (docs/M0-AUDIT.md 126), summed apart first (AIN), so an instrument that takes them in
+             * (QUARTET's INST IN, docs/DEVICES-PLAN.md 9.17 #16) is handed them and they are not heard beside it too. What other tracks send into it is always heard, in before
+             * its effects. Its own input (afrom: the sound from outside, or another track as it left its fader)
+             * is heard when its monitor says: always, or while it records. And the track that records what comes
+             * into it (RS_TRACK) is handed all of it, heard or not */
+            const fd_rec *q = rc_get();
+            const int mine = k->type == TY_AUDIO && q->t == t, recs = mine && (q->state == RC_WAIT || q->state == RC_ON || q->state == RC_END);
+            const int feed = mine && q->src == RS_TRACK && q->state != RC_IDLE && q->state != RC_DONE;     /* (its last frames still arrive after its end) */
+            const int af = k->afrom, tap = af >= AF_TRACK && af - AF_TRACK < FD_NT && af - AF_TRACK != t;
+            const float want = (af <= 2 || tap) && (k->mon == MON_IN || (k->mon == MON_AUTO && recs)) ? 1.0f : 0.0f;
+            const float *sa = 0, *sb = 0, *il, *ir;
+            if (feed)
+                memset(RI[0], 0, sizeof(float) * (size_t)n), memset(RI[1], 0, sizeof(float) * (size_t)n);
+            if (g_fed[t])
+                for (i = 0; i < n; i++) {
+                    AIN[0][i] += IN[t][0][i], AIN[1][i] += IN[t][1][i];
+                    if (feed)
+                        RI[0][i] += IN[t][0][i], RI[1][i] += IN[t][1][i];
+                }
+            if (tap)
+                sa = TAP[af - AF_TRACK][0], sb = TAP[af - AF_TRACK][1];
+            else if (af <= 2 && (feed || want > 0 || g_mg[t] > 0) && rc_in(&il, &ir))
+                sa = af == 2 ? ir : il, sb = af == 1 ? il : ir;
+            /* (the outside sound is left out of the recording where other tracks are sent in and it is not heard:
+             * a track sent here to be recorded is then recorded alone, as it sounds, without the microphone) */
+            if (sa && feed && (tap || !g_fed[t] || k->mon != MON_OFF))
+                for (i = 0; i < n; i++)
+                    RI[0][i] += sa[i], RI[1][i] += sb[i];
+            if (sa && (want > 0 || g_mg[t] > 0))
+                for (i = 0; i < n; i++) {
+                    g_mg[t] += want > g_mg[t] ? 1.0f / ROUTE_FADE : want < g_mg[t] ? -1.0f / ROUTE_FADE : 0;
+                    g_mg[t] = g_mg[t] < 0 ? 0 : g_mg[t] > 1 ? 1 : g_mg[t];
+                    AIN[0][i] += sa[i] * g_mg[t], AIN[1][i] += sb[i] * g_mg[t];
+                }
+            else
+                g_mg[t] = 0;
+            if (feed)
+                rc_feed(RI[0], RI[1]);
+        }
         if (k->type == TY_SYNTH) {                      /* its instrument, handed its state and its values */
             const in_at *q = inst(t);
-            const fd_inctx x = ctx_of(t);
+            fd_inctx x = ctx_of(t);
+            if (q->cls == &E_QUARTET)
+                x.ain[0] = AIN[0], x.ain[1] = AIN[1], ain_taken = 1;
             if (q->st) {
                 g_voices += q->cls->render(q->st, &x, tl, tr, n);
                 {
@@ -2047,45 +2121,9 @@ void d_render(float *l, float *r, int n)
             smp_render(t, tl, tr, n);
         if (k->type == TY_KIT)
             g_voices += e_render(t, tl, tr, n);         /* its pads' drum synths */
-        {
-            /* The track's inputs (docs/M0-AUDIT.md 126). What other tracks send into it is always heard, in before
-             * its effects. Its own input (afrom: the sound from outside, or another track as it left its fader)
-             * is heard when its monitor says: always, or while it records. And the track that records what comes
-             * into it (RS_TRACK) is handed all of it, heard or not */
-            const fd_rec *q = rc_get();
-            const int mine = k->type == TY_AUDIO && q->t == t, recs = mine && (q->state == RC_WAIT || q->state == RC_ON || q->state == RC_END);
-            const int feed = mine && q->src == RS_TRACK && q->state != RC_IDLE && q->state != RC_DONE;     /* (its last frames still arrive after its end) */
-            const int af = k->afrom, tap = af >= AF_TRACK && af - AF_TRACK < FD_NT && af - AF_TRACK != t;
-            const float want = (af <= 2 || tap) && (k->mon == MON_IN || (k->mon == MON_AUTO && recs)) ? 1.0f : 0.0f;
-            const float *sa = 0, *sb = 0, *il, *ir;
-            if (feed)
-                memset(RI[0], 0, sizeof(float) * (size_t)n), memset(RI[1], 0, sizeof(float) * (size_t)n);
-            if (g_fed[t])
-                for (i = 0; i < n; i++) {
-                    tl[i] += IN[t][0][i], tr[i] += IN[t][1][i];
-                    if (feed)
-                        RI[0][i] += IN[t][0][i], RI[1][i] += IN[t][1][i];
-                }
-            if (tap)
-                sa = TAP[af - AF_TRACK][0], sb = TAP[af - AF_TRACK][1];
-            else if (af <= 2 && (feed || want > 0 || g_mg[t] > 0) && rc_in(&il, &ir))
-                sa = af == 2 ? ir : il, sb = af == 1 ? il : ir;
-            /* (the outside sound is left out of the recording where other tracks are sent in and it is not heard:
-             * a track sent here to be recorded is then recorded alone, as it sounds, without the microphone) */
-            if (sa && feed && (tap || !g_fed[t] || k->mon != MON_OFF))
-                for (i = 0; i < n; i++)
-                    RI[0][i] += sa[i], RI[1][i] += sb[i];
-            if (sa && (want > 0 || g_mg[t] > 0))
-                for (i = 0; i < n; i++) {
-                    g_mg[t] += want > g_mg[t] ? 1.0f / ROUTE_FADE : want < g_mg[t] ? -1.0f / ROUTE_FADE : 0;
-                    g_mg[t] = g_mg[t] < 0 ? 0 : g_mg[t] > 1 ? 1 : g_mg[t];
-                    tl[i] += sa[i] * g_mg[t], tr[i] += sb[i] * g_mg[t];
-                }
-            else
-                g_mg[t] = 0;
-            if (feed)
-                rc_feed(RI[0], RI[1]);
-        }
+        if (!ain_taken)                                 /* the track's inputs, after the instrument and before its effects */
+            for (i = 0; i < n; i++)
+                tl[i] += AIN[0][i], tr[i] += AIN[1][i];
         if (k->type == TY_KIT) {                        /* the chain once, each entry point's pads let in at their place */
             int s;
             for (i = 0; i < n; i++)

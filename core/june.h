@@ -8,7 +8,7 @@
 
 enum { JU_LRATE, JU_LDELAY, JU_RANGE, JU_DLFO, JU_PWM, JU_PWMBY, JU_PULSE, JU_SAW, JU_SUB, JU_NOISE, JU_HPF,
        JU_FREQ, JU_RES, JU_FENV, JU_FLFO, JU_KEY, JU_VCABY, JU_LEVEL, JU_A, JU_D, JU_S, JU_R, JU_CHORUS, JU_HISS,
-       JU_ASSIGN, JU_PORTA, JU_BEND, JU_BENDF, JU_MODLFO, JU_VEL, JU_NP };
+       JU_ASSIGN, JU_PORTA, JU_BEND, JU_BENDF, JU_MODLFO, JU_VEL, JU_FSTEP, JU_NP };       /* (FILTER STEPS last: a project from before it reads it as OFF, docs/DEVICES-PLAN.md 9.11) */
 enum { JU_BY_LFO, JU_BY_ENV, JU_BY_MAN };              /* PWM BY */
 enum { JU_CH_OFF, JU_CH_I, JU_CH_II, JU_CH_BOTH };     /* CHORUS */
 enum { JU_POLY1, JU_POLY2, JU_UNISON };                /* ASSIGN */

@@ -104,7 +104,45 @@ int c_ev_own(int t)
         return -1;
     return (int)lroundf(k->synth[EV_PAL(pg, EVP_WAVE)]) == EVW_OWN ? pg : -1;
 }
-static int own_steps(int t) { return c_arp_front(t) || c_mfx_front(t, MZ_CROOT) || c_mfx_front(t, MZ_GRIII) || c_ev_own(t) >= 0; }     /* a front whose steps are its own, not the clip's */
+/* QUARTET's ARP / SEQ page with MODE at REC (docs/DEVICES-PLAN.md 9.17, the lead's answer): the step buttons leave
+ * the clip, as for an ARP's front; 14 is REST, 15 TIE, 16 RATCHET, the rest dark and doing nothing. The pads go on
+ * playing notes, which is how steps are put in */
+int c_qt_seqi(int t)
+{
+    const float *v = P.t[t].synth;
+    return (((int)lroundf(v[QT_AOCT]) - 1) % 3 + 3) % 3 * 4 + (((int)lroundf(v[QT_ASEQ]) - 1) % 4 + 4) % 4;
+}
+int c_qt_rec(int t)
+{
+    const fd_track *k = &P.t[t];
+    const fd_dev *d = dev_engine(EN_QUARTET);
+    const int pg = C.page[t][DV_SOUND];
+    if (k->type != TY_SYNTH || k->engine != EN_QUARTET || !C.indev[t] || C.dev[t] != DV_SOUND || C.mode != MODE_NOTE || C.trig_view || C.pads_view || C.mixer || C.ov)
+        return 0;
+    return d && pg >= 0 && pg < d->npage && !strcmp(d->page[pg].name, "ARP SEQ") && (int)lroundf(k->synth[QT_AMODE]) == QA_REC;
+}
+static int cmdq(int op, int t, int c, int dv, int a, int b, int d, float v, const void *blob, int nblob);
+static void qt_rec_key(int t, int a)                    /* REST (1), TIE (2) or RATCHET (3) pressed: put in, and said with the step's number */
+{
+    static const char *const W[4] = { "", "Rest", "Tie", "Ratchet" };
+    const fd_track *k = &P.t[t];
+    const int si = c_qt_seqi(t), len = k->qfresh >> si & 1 ? 0 : k->qlen[si];
+    if (a > 1 && !len) {
+        say("Nothing to %s yet. Play a step first", a == 2 ? "tie" : "repeat");
+        return;
+    }
+    if (a == 1 && len >= FD_QSTEP) {
+        say("Sequence %d is full: %d steps", si % 4 + 1, FD_QSTEP);
+        return;
+    }
+    const int rat = a == 3 ? QS_RAT(k->qs[si][len - 1].meta) % 4 + 1 : 0;   /* (what it is about to become: 1, 2, 3, 4, round again) */
+    cmdq(FC_QT_SEQ, t, -1, -1, a, 0, 0, 0, 0, 0);
+    if (a == 3)                                         /* with its count: "Ratchet 2, step 5" */
+        say("Ratchet %d, step %d", rat, len);
+    else
+        say("%s, step %d", W[a], a == 1 ? len + 1 : len);
+}
+static int own_steps(int t) { return c_qt_rec(t) || c_arp_front(t) || c_mfx_front(t, MZ_CROOT) || c_mfx_front(t, MZ_GRIII) || c_ev_own(t) >= 0; }     /* a front whose steps are its own, not the clip's */
 int c_arp_held(void)                                    /* the arp's step held, or -1 (its own holds: not the clip's) */
 {
     int i;
@@ -577,6 +615,7 @@ static int code_dev(int t, int code)
 static void track_select(int t);
 static int cmd(int op, int t, int c, int a, int b, int d, float v);
 static int fxopt_n(void);
+static void e8sw_text(int row, char *out, int cap);
 static void dev_copy(int place);
 static void dev_paste(int place);
 enum { BR_BACK, BR_DIR, BR_SOUND };                     /* a row of the sound browser (below) */
@@ -893,6 +932,8 @@ int c_target(int i, fd_target *o)
         return o->p != 0;
     }
     if (i < 0 || i > 7 || C.ov || C.sampling || C.grab)           /* (Sampling Mode takes the eight knobs and has no job for them: R3) */
+        return 0;
+    if (c_e8(t) >= 0)                                   /* EQ 8's first page: the chosen band's knobs are its own (e8_knob) */
         return 0;
     if (!C.tset && (C.mode == MODE_SESSION || C.mixer)) {
         if (C.spg == SP_CLIP)                           /* the clips: the knobs have no job */
@@ -1508,6 +1549,32 @@ static void map_turn(int i, int d)
         return;
     }
     c_map_amount(i, &cur);
+    if (layer == ML_MAC && g.p && g.p->kind != K_CONT && g.p->max > g.p->min) {
+        /* a macro on a value that moves in steps (docs/DEVICES-PLAN.md 9.8): its depth is a span of steps, from where the
+         * value stands to a far end the knob moves one step at a time (four clicks a step), both ends in its own words */
+        const fd_map *m = map_find(&P.t[g.track], inst, param, ML_MAC);
+        const int n = (int)lroundf(g.p->max - g.p->min);
+        const float from = m && m->src == src ? m->a : (dev_get(g.track, g.dv, g.p->id) - g.p->min) / (float)n;
+        const int f0 = (int)lroundf(from * (float)n);
+        int k, far;
+        char n0[16], n1[16], un[8], s0[64], s1[64], both[40];
+        C.acc[i] += d;
+        k = C.acc[i] / 4;
+        C.acc[i] -= k * 4;
+        if (!k)
+            return;
+        far = clampi(f0 + (int)lroundf(cur * (float)n) + k, 0, n);
+        nv = (float)(far - f0) / (float)n;
+        if (nv == cur || !cmd(FC_MAP, g.track, -1, param, layer + 16 * src, (int)inst, nv))
+            return;
+        map_src_name(layer, src, b, sizeof b);
+        par_text(g.p, g.p->min + (float)f0, n0, un, s0), par_text(g.p, g.p->min + (float)far, n1, un, s1);
+        snprintf(both, sizeof both, "%s>%s", n0, n1);
+        pop_text(g.p->label, nv == 0 ? "OFF" : both, "", (float)far / (float)n);
+        if (nv == 0) say("%s no longer follows %s", g.p->name, b);
+        else say("%s follows %s from %s to %s", g.p->name, b, s0, s1);
+        return;
+    }
     nv = clampf(cur + (float)d * (c_shift() ? 0.005f : 0.02f), -1, 1);
     if (fabsf(nv) < 0.012f)
         nv = 0;
@@ -1634,8 +1701,8 @@ void c_report_done(int ok, const char *name)
     }
 }
 /* The track's own list (a press of the wheel on its settings, docs/M0-AUDIT.md 99): what can be done with the track whole */
-enum { TR_NAME, TR_COPY, TR_WIPE, TR_REMOVE, TR_ADD, TR_PRESETS, TR_N };
-static const char *const TR_ROW[TR_N] = { "NAME", "COPY TO", "CLEAR", "REMOVE", "ADD", "PRESETS" };
+enum { TR_NAME, TR_COPY, TR_WIPE, TR_REMOVE, TR_ADD, TR_PRESETS, TR_LOADR, TR_SAVER, TR_N };
+static const char *const TR_ROW[TR_N] = { "NAME", "COPY TO", "CLEAR", "REMOVE", "ADD", "PRESETS", "LOAD RACK", "SAVE RACK" };
 static int trkto_at(int row) { return row < C.trk ? row : row + 1; }        /* the list of the other tracks: the track a row is */
 /* The places of a track's sound or notes, a row each, each on or off (docs/M0-AUDIT.md 137): the knob on ROUTES picks
  * one place; this list, a wheel press there, adds and takes away one at a time */
@@ -1734,7 +1801,7 @@ static void movekit_name(const char *rel, char *out, int cap)
     out[k] = 0;
 }
 /* what can be done with a MIDI effect (Shift and a press of the wheel on it): rows, then the one each row does */
-enum { MO_REPLACE, MO_POWER, MO_REMOVE, MO_LOADP, MO_SAVEP, MO_COPY, MO_PASTE, MO_MACMAP, MO_CLEAR };
+enum { MO_REPLACE, MO_POWER, MO_REMOVE, MO_LOADP, MO_SAVEP, MO_COPY, MO_PASTE, MO_MACMAP, MO_RND, MO_EXP, MO_MACROS, MO_CLEAR };     /* (RANDOM, HAND MAP, MACROS: the track's, from any device on it: docs/DEVICES-PLAN.md 9.2) */
 /* a modulator's own list (Shift and a press of the wheel on it, docs/DEVICES-PLAN.md 1.2.2) */
 enum { MD_MAP, MD_MAPS, MD_REPLACE, MD_POWER, MD_REMOVE, MD_COPY, MD_PASTE, MD_N };
 static const char *mod_name(int slot)                   /* "LFO 1": a modulator by its kind and its slot */
@@ -1780,7 +1847,7 @@ static void map_where(int t, const fd_map *m, char *out, int cap, char *sp, int 
         snprintf(sp, (size_t)scap, "%s, %s", in.ty->dev->say, q->name);
     }
 }
-static int mfxopt_n(void) { return T()->mfx[C.fx_at & (FD_NMFX - 1)] == MZ_MONITOR ? 9 : 8; }      /* a MONITOR's list has CLEAR as well */
+static int mfxopt_n(void) { return T()->mfx[C.fx_at & (FD_NMFX - 1)] == MZ_MONITOR ? MO_CLEAR + 1 : MO_CLEAR; }      /* a MONITOR's list has CLEAR as well */
 static const char *mfxopt_name(int i)
 {
     switch (i) {
@@ -1792,6 +1859,9 @@ static const char *mfxopt_name(int i)
     case MO_COPY: return SH_NAME[SH_COPY];
     case MO_PASTE: return SH_NAME[SH_PASTE];
     case MO_MACMAP: return SH_NAME[SH_MAC];
+    case MO_RND: return SH_NAME[SH_RND];
+    case MO_EXP: return SH_NAME[SH_EXP];
+    case MO_MACROS: return SH_NAME[SH_MACROS];
     default: return "CLEAR";
     }
 }
@@ -1890,7 +1960,10 @@ void c_ov_item(int i, char *out, int cap)
         break;
     }
     case OV_FXOPT:
-        snprintf(out, (size_t)cap, "%s", i == 0 ? "REPLACE" : i == 2 ? "REMOVE" : i == 3 ? SH_NAME[SH_LOADP] : i == 4 ? SH_NAME[SH_SAVEP] : i >= fxopt_n() ? SH_NAME[SH_COPY + (i - fxopt_n() > 0)] : i >= 5 ? SH_NAME[SH_RND + i - 5] : c_dev_off(C.trk, DV_OF_SLOT(C.fx_at)) ? "TURN ON" : "TURN OFF");
+        if (i >= 9 && i < fxopt_n())
+            e8sw_text(i, out, cap);
+        else
+            snprintf(out, (size_t)cap, "%s", i == 0 ? "REPLACE" : i == 2 ? "REMOVE" : i == 3 ? SH_NAME[SH_LOADP] : i == 4 ? SH_NAME[SH_SAVEP] : i >= fxopt_n() ? SH_NAME[SH_COPY + (i - fxopt_n() > 0)] : i == 8 ? SH_NAME[SH_MACROS] : i >= 5 ? SH_NAME[SH_RND + i - 5] : c_dev_off(C.trk, DV_OF_SLOT(C.fx_at)) ? "TURN ON" : "TURN OFF");
         break;
     case OV_RET: snprintf(out, (size_t)cap, "%s", i < 3 ? RET_NAME[i < 0 ? 0 : i] : dev_insert(C.fx_kind[(i - 3) % 48])->name); break;
     case OV_SEQ: snprintf(out, (size_t)cap, "%s", SEQ_NAME[seq_at(i)]); break;
@@ -1936,10 +2009,10 @@ int c_ov_split(int i, char *lab, int lcap, char *val, int vcap)
     }
     if (C.ov == OV_PATCH) {                             /* a cable: where from and to small, its depth large; a point: its module small, its name large */
         if (C.ov_edit == 1) {
-            snprintf(lab, (size_t)lcap, "%s", i ? QT_MOD_NAME[QT_OUT_MOD[i % QO_N] % 10] : "CABLE");
+            snprintf(lab, (size_t)lcap, "%s", i ? QT_MOD_NAME[QT_OUT_MOD[i % QO_N] % 13] : "CABLE");
             snprintf(val, (size_t)vcap, "%s", i ? QT_OUT_NAME[i % QO_N] : "PULL OUT");
         } else if (C.ov_edit == 2) {
-            snprintf(lab, (size_t)lcap, "%s", QT_MOD_NAME[QT_IN_MOD[(i + 1) % QI_N] % 10]);
+            snprintf(lab, (size_t)lcap, "%s", QT_MOD_NAME[QT_IN_MOD[(i + 1) % QI_N] % 13]);
             snprintf(val, (size_t)vcap, "%s", QT_IN_NAME[(i + 1) % QI_N]);
         } else if (pt_plugged(i)) {
             snprintf(lab, (size_t)lcap, "%d %s>%s", i + 1, QT_OUT_NAME[pt_get(QT_C0 + 3 * i) % QO_N], QT_IN_NAME[pt_get(QT_C0 + 3 * i + 1) % QI_N]);
@@ -2076,7 +2149,7 @@ int c_ov_cur(int row)
     case OV_TYPE: return row == t->type ? CUR_USE : CUR_DO;
     case OV_FX: return C.fx_at >= 0 && t->ins[C.fx_at & (FD_NINS - 1)] == C.fx_kind[row % 48] ? CUR_USE : CUR_DO;
     case OV_MFX: return C.fx_at >= 0 && t->mfx[C.fx_at & (FD_NMFX - 1)] == C.fx_kind[row % 48] ? CUR_USE : CUR_DO;
-    case OV_MFXOPT: return row == MO_REPLACE || row == MO_LOADP || row == MO_MACMAP ? CUR_OPEN : row == MO_POWER ? CUR_CHOICE : CUR_DO;
+    case OV_MFXOPT: return row == MO_REPLACE || row == MO_LOADP || row == MO_MACMAP || row == MO_RND || row == MO_EXP || row == MO_MACROS ? CUR_OPEN : row == MO_POWER ? CUR_CHOICE : CUR_DO;
     case OV_MOD: return C.fx_at >= 0 && t->mod[C.fx_at & (FD_NMOD - 1)] == C.fx_kind[row % 48] ? CUR_USE : CUR_DO;
     case OV_MODOPT: return row == MD_MAP || row == MD_MAPS || row == MD_REPLACE ? CUR_OPEN : row == MD_POWER ? CUR_CHOICE : CUR_DO;
     case OV_MODMAP: return CUR_CHOICE;
@@ -2085,7 +2158,7 @@ int c_ov_cur(int row)
         if (C.ov_edit == 2) return row + 1 == pt_get(QT_C0 + 3 * C.fx_at + 1) ? CUR_USE : CUR_DO;
         return pt_plugged(row) ? CUR_CHOICE : CUR_OPEN;
     case OV_WTAB: return row == pt_get(WV_TAB + 12 * (C.fx_at & 1)) ? CUR_USE : CUR_DO;
-    case OV_FXOPT: return row >= fxopt_n() ? CUR_DO : row == 0 || row == 3 || row >= 5 ? CUR_OPEN : row == 1 ? CUR_CHOICE : CUR_DO;
+    case OV_FXOPT: return row >= fxopt_n() ? CUR_DO : row >= 9 ? CUR_CHOICE : row == 0 || row == 3 || row >= 5 ? CUR_OPEN : row == 1 ? CUR_CHOICE : CUR_DO;
     case OV_RET: return (row < 3 ? !P.ret_ins[C.fx_at & 1] && P.ret[C.fx_at & 1] % 3 == row : P.ret_ins[C.fx_at & 1] == C.fx_kind[(row - 3) % 48]) ? CUR_USE : CUR_DO;
     case OV_SEQ: return seq_at(row) == t->seq ? CUR_USE : CUR_DO;
     case OV_SRC: {
@@ -2167,6 +2240,10 @@ static void ov_say(void)
         say("Clear: every clip of the track emptied");
     else if (C.ov == OV_TRACK && C.trow[C.ov_sel & 7] == TR_REMOVE)
         say("Remove: the track left empty, with no instrument, effects or clips");
+    else if (C.ov == OV_TRACK && C.trow[C.ov_sel & 7] == TR_LOADR)
+        say("Load rack: one of your racks in place of the whole track, its instrument or kit with its effects, MIDI effects, modulators and macros");
+    else if (C.ov == OV_TRACK && C.trow[C.ov_sel & 7] == TR_SAVER)
+        say("Save rack: the whole track, its instrument or kit with its effects, MIDI effects, modulators and macros, kept as a rack of yours");
     else if (C.ov == OV_SHEET && C.sheet[C.ov_sel % 16] >= SH_ZADD) {    /* ZONES' own */
         char zn[40];
         if (C.sheet[C.ov_sel % 16] == SH_ZADD) say("Add sound: a sound file as a new zone");
@@ -2182,7 +2259,7 @@ static void ov_say(void)
                   : T()->type == TY_SYNTH ? (C.sheet[C.ov_sel % 16] == SH_LOADC ? "Load rack: an instrument with its devices and macros, in place of this track's" : "Save rack: the instrument with this track's devices and macros")      /* (a synth's, 139; racks, docs/DEVICES-PLAN.md 1.3) */
                   : C.sheet[C.ov_sel % 16] == SH_LOADC ? "Load rack: a kit with its devices and macros, in place of this track's" : "Save rack: the kit with this track's devices and macros");
     else if (C.ov == OV_SHEET && C.sheet[C.ov_sel % 16] >= SH_MACROS)
-        say("%s", C.sheet[C.ov_sel % 16] == SH_MACROS ? "Macros: the track's macros on the knobs" : C.sheet[C.ov_sel % 16] == SH_RND ? "Randomize: values that follow a random source" : C.sheet[C.ov_sel % 16] == SH_EXP ? "Hand map: values that follow how hard a note is struck, the pitch wheel, the mod wheel or pressure" : "Macro map: values a macro holds");
+        say("%s", C.sheet[C.ov_sel % 16] == SH_MACROS ? "Macros: the track's macros on the knobs" : C.sheet[C.ov_sel % 16] == SH_RND ? "Random: the track's random sources, and the values of any device on the track that follow them" : C.sheet[C.ov_sel % 16] == SH_EXP ? "Hand map: the track's, values of any device on the track that follow how hard a note is struck, the pitch wheel, the mod wheel or pressure" : "Macro map: values the track's macros hold");
     else if (c_ov_cur(C.ov_sel) == CUR_USE && C.ov != OV_PROJ)
         say("%s, in use", b);
     else
@@ -2444,6 +2521,10 @@ static void ov_open(int ov)
         C.trow[C.ov_n++] = T()->type == TY_EMPTY ? TR_ADD : TR_REMOVE;
         if (T()->type == TY_KIT || T()->type == TY_SYNTH)
             C.trow[C.ov_n++] = TR_PRESETS;
+        if (T()->type == TY_KIT || T()->type == TY_SYNTH || T()->type == TY_EMPTY)     /* the track as a rack (docs/DEVICES-PLAN.md 9.3) */
+            C.trow[C.ov_n++] = TR_LOADR;
+        if (T()->type == TY_KIT || T()->type == TY_SYNTH)
+            C.trow[C.ov_n++] = TR_SAVER;
         break;
     case OV_TRKTO:
         C.ov_n = FD_NT - 1;
@@ -2842,7 +2923,33 @@ static int lib_movekits(int n)
 /* A device copied and pasted (docs/M0-AUDIT.md 127), as the page's Copy does it: the device is written as a preset's
  * text and kept, and pasting loads that preset. place: an effect's place in the chain; under 0 the track's sound, which
  * on a kit is the chosen pad. Copy + a press of the wheel copies; COPY and PASTE are in every device's list */
-static int fxopt_n(void) { return 8; }                  /* an effect's list, before its COPY and PASTE: MACRO MAP on every track (docs/DEVICES-PLAN.md 7.4) */
+/* EQ 8's switches in its Shift list (10.7), rows 9 to 13: MODE, EDIT, ADAPT Q, OVERSAMPLE, SPECTRUM. A press steps one
+ * on and the list stays; knob 1 turns it, one in six clicks */
+static const int E8SW_AT[5] = { E8_MODE, E8_EDIT, E8_ADQ, E8_OS, E8_SPEC }, E8SW_MAX[5] = { 2, 1, 1, 1, 2 };
+static int fx_eq8(void) { return P.t[C.trk].ins[C.fx_at & (FD_NINS - 1)] == IN_EQ8; }
+static int fxopt_n(void) { return 9 + (fx_eq8() ? 5 : 0); }     /* an effect's list, before its COPY and PASTE: MACRO MAP on every track (docs/DEVICES-PLAN.md 7.4), and the track's MACROS (9.2); EQ 8's switches */
+static void e8sw_text(int row, char *out, int cap)
+{
+    static const char *const NM[5] = { "MODE", "EDIT", "ADAPT Q", "OVERSAMPLE", "SPECTRUM" };
+    const int16_t *B = P.t[C.trk].iblob[C.fx_at & (FD_NINS - 1)];
+    const int k = row - 9, v = B[E8SW_AT[k]], mode = B[E8_MODE];
+    const char *w = k == 0 ? (v == 2 ? "M/S" : v == 1 ? "L/R" : "STEREO") : k == 1 ? (mode == 0 ? "-" : mode == 1 ? (v ? "RIGHT" : "LEFT") : (v ? "SIDE" : "MID"))
+                  : k == 4 ? (v == 2 ? "POST" : v == 1 ? "PRE" : "OFF") : v ? "ON" : "OFF";
+    snprintf(out, (size_t)cap, "%s: %s", NM[k], w);
+}
+static void e8sw_step(int row, int n)
+{
+    const int sl = C.fx_at & (FD_NINS - 1), k = row - 9, m = E8SW_MAX[k] + 1;
+    const int16_t *B = P.t[C.trk].iblob[sl];
+    char b[32];
+    if (k == 1 && !B[E8_MODE]) {
+        say("EDIT has no other set in STEREO");
+        return;
+    }
+    cmdq(FC_DEV_BLOB, C.trk, -1, DV_OF_SLOT(sl), E8SW_AT[k], ((B[E8SW_AT[k]] + n) % m + m) % m, 0, 0, 0, 0);
+    e8sw_text(row, b, sizeof b);
+    say("%s", b);
+}
 static void dev_copy(int place)
 {
     const int t = C.trk, ty = T()->type;
@@ -3355,6 +3462,8 @@ static void ov_press(void)
         } else if (what == TR_COPY) C.trkto_for = 0, ov_open(OV_TRKTO);
         else if (what == TR_ADD) ov_open(OV_ADDI);
         else if (what == TR_PRESETS) ov_open(OV_SHEET);
+        else if (what == TR_LOADR) lib_open(2, -1);
+        else if (what == TR_SAVER) lib_save(2, -1);
         else if (what == TR_WIPE) {
             C.ov = OV_NONE;
             if (cmd(FC_TRACK_CLEAR, tk, -1, 1, 0, 0, 0)) {
@@ -3651,6 +3760,8 @@ static void ov_press(void)
         else if (sel == MO_COPY) dev_copy(FD_PLACE_MFX + at);
         else if (sel == MO_PASTE) dev_paste(FD_PLACE_MFX + at);
         else if (sel == MO_MACMAP) map_enter(ML_MAC);
+        else if (sel == MO_RND || sel == MO_EXP) map_enter(sel == MO_RND ? ML_RND : ML_EXP);
+        else if (sel == MO_MACROS) mac_enter();
         else if (cmd(FC_MIDI_FX, C.trk, -1, 4, at, 0, 0))
             msg("MONITOR", "CLEARED");
         return;
@@ -3691,6 +3802,10 @@ static void ov_press(void)
     }
     case OV_FXOPT: {
         const int at = C.fx_at, sel = C.ov_sel;
+        if (sel >= 9 && sel < fxopt_n()) {              /* EQ 8's switch: stepped on, the list stays */
+            e8sw_step(sel, 1);
+            return;
+        }
         C.ov = OV_NONE;
         if (sel == 0) ov_open(OV_FX);
         else if (sel == 1) device_power(DV_OF_SLOT(at));
@@ -3699,6 +3814,7 @@ static void ov_press(void)
         else if (sel == 4) lib_save(0, at);
         else if (sel == fxopt_n()) dev_copy(at);
         else if (sel == fxopt_n() + 1) dev_paste(at);
+        else if (sel == 8) mac_enter();
         else map_enter(sel == 5 ? ML_RND : sel == 6 ? ML_EXP : ML_MAC);
         return;
     }
@@ -4780,6 +4896,16 @@ int c_ev_range(const fd_target *g, float v, char *num, char *sp)
         snprintf(num, 16, "%s", qt_div_name(v, 0)), snprintf(sp, 64, "Delay Time: %s", qt_div_name(v, 1));   /* (QUARTET's TIME with SYNC: a part of a beat, review D5) */
         return 1;
     }
+    if (DV_INS_SLOT(g->dv) >= 0 && k->ins[DV_INS_SLOT(g->dv)] == IN_SCOPE && g->p->id == SC_TIME && k->insp[DV_INS_SLOT(g->dv)][SC_SYNC] >= 0.5f) {
+        snprintf(num, 16, "%s", qt_div_name(v, 0)), snprintf(sp, 64, "Time: %s", qt_div_name(v, 1));     /* SCOPE's TIME with SYNC: a part of a beat (10.12) */
+        return 1;
+    }
+    if (DV_INS_SLOT(g->dv) >= 0 && k->ins[DV_INS_SLOT(g->dv)] == IN_SCOPE && g->p->id == SC_SHAPE) {     /* SCOPE's SHAPE: the kind's own three words (10.11) */
+        const int kind = (int)lroundf(k->insp[DV_INS_SLOT(g->dv)][SC_KIND]), i = (int)lroundf(v);
+        const char *w = FD_SCSHAPE[kind < 0 ? 0 : kind > 6 ? 6 : kind][i < 0 ? 0 : i > 2 ? 2 : i];
+        snprintf(num, 16, "%s", w), snprintf(sp, 64, "Shape: %s", w);
+        return 1;
+    }
     if (g->dv != DV_SOUND || k->type != TY_SYNTH || k->engine != EN_EVIL || g->p->id < EV_PAL0 || g->p->id >= EV_OSC0 || (g->p->id - EV_PAL0) % EVP_N != EVP_DEPTH)
         return 0;
     j = (g->p->id - EV_PAL0) / EVP_N;
@@ -4808,6 +4934,115 @@ static float step_value(const fd_param *p, float cur, int d, int i)
 
 static void arp_edit(int what, int d);
 static void ev_own_edit(int what, int d);
+/* EQ 8 on the Move (docs/DEVICES-PLAN.md 10.7): its first page is the chosen band, BAND, ON, TYPE, FREQ, GAIN, Q, then
+ * SCALE and OUT; the band's FREQ and GAIN are values in the first set (macros reach them), numbers of its block in the
+ * second. Each turn said as "Band 3, bell, 2.4 kilohertz, plus 3 dB" */
+int c_e8(int t)                                         /* the effect's slot when EQ 8's first page is in front, else -1 */
+{
+    const int sl = DV_INS_SLOT(C.dev[t]);
+    if (C.ov || !C.indev[t] || sl < 0 || P.t[t].ins[sl] != IN_EQ8 || C.mode != MODE_NOTE || C.mixer || C.tset || C.trig_view || C.pads_view)
+        return -1;
+    return C.page[t][C.dev[t]] == 0 ? sl : -1;
+}
+static const char *const E8_KNOB[8] = { "BAND", "ON", "TYPE", "FREQ", "GAIN", "Q", "SCALE", "OUT" };
+static void e8_band_of(int t, int sl, int *b, float *f, float *g)
+{
+    const int16_t *B = P.t[t].iblob[sl];
+    const int set = B[E8_MODE] && B[E8_EDIT] ? 1 : 0, k = B[E8_BAND] & 7;
+    *b = set * 8 + k;
+    *f = set ? 20.0f * powf(2.0f, (float)B[E8_B(*b, E8_FREQ)] / 1200.0f) : 20.0f * powf(1000.0f, P.t[t].insp[sl][k]);
+    *g = set ? (float)B[E8_B(*b, E8_GAIN)] / 100.0f : -15.0f + 30.0f * P.t[t].insp[sl][8 + k];
+}
+void c_e8_text(int t, int sl, int i, char *num, int nn, char *unit, int nu, char *sp, int ns)    /* knob i of the band page, as the card and the voice have it */
+{
+    const int16_t *B = P.t[t].iblob[sl];
+    int b;
+    float f, g;
+    char fs[24];
+    e8_band_of(t, sl, &b, &f, &g);
+    const int ty = B[E8_B(b, E8_TYPE)] < 0 || B[E8_B(b, E8_TYPE)] >= E8T_N ? E8T_BELL : B[E8_B(b, E8_TYPE)];
+    unit[0] = 0;
+    if (f >= 1000) snprintf(fs, sizeof fs, "%.1f kilohertz", (double)(f / 1000)); else snprintf(fs, sizeof fs, "%.0f hertz", (double)f);
+    switch (i) {
+    case 0: snprintf(num, (size_t)nn, "%d", (b & 7) + 1); break;
+    case 1: snprintf(num, (size_t)nn, "%s", B[E8_B(b, E8_ON)] ? "ON" : "OFF"); break;
+    case 2: snprintf(num, (size_t)nn, "%s", FD_E8_TYPE[ty]); break;
+    case 3: if (f >= 1000) snprintf(num, (size_t)nn, "%.1f", (double)(f / 1000)), snprintf(unit, (size_t)nu, "KHZ"); else snprintf(num, (size_t)nn, "%.0f", (double)f), snprintf(unit, (size_t)nu, "HZ"); break;
+    case 4: snprintf(num, (size_t)nn, "%+.1f", (double)g), snprintf(unit, (size_t)nu, "DB"); break;
+    case 5: snprintf(num, (size_t)nn, "%.2f", (double)B[E8_B(b, E8_Q)] / 100.0); break;
+    case 6: snprintf(num, (size_t)nn, "%d", B[E8_SCALE]), snprintf(unit, (size_t)nu, "%%"); break;
+    default: snprintf(num, (size_t)nn, "%+.1f", (double)B[E8_OUT] / 100.0), snprintf(unit, (size_t)nu, "DB"); break;
+    }
+    if (i == 6)
+        snprintf(sp, (size_t)ns, "Scale %d percent", B[E8_SCALE]);
+    else if (i == 7)
+        snprintf(sp, (size_t)ns, "Out %+.1f dB", (double)B[E8_OUT] / 100.0);
+    else if (i == 5)
+        snprintf(sp, (size_t)ns, "Band %d, Q %.2f", (b & 7) + 1, (double)B[E8_B(b, E8_Q)] / 100.0);
+    else {
+        const int cut = ty <= E8T_LC48 || ty >= E8T_HC12 || ty == E8T_NOTCH;
+        char tl[16];
+        int j;
+        snprintf(tl, sizeof tl, "%s", FD_E8_TYPE[ty]);
+        for (j = 1; tl[j]; j++) tl[j] = (char)(tl[j] >= 'A' && tl[j] <= 'Z' ? tl[j] - 'A' + 'a' : tl[j]);
+        tl[0] = (char)(tl[0] - 'A' + 'a');
+        if (!B[E8_B(b, E8_ON)])
+            snprintf(sp, (size_t)ns, "Band %d, %s, off", (b & 7) + 1, tl);
+        else if (cut)
+            snprintf(sp, (size_t)ns, "Band %d, %s, %s", (b & 7) + 1, tl, fs);
+        else
+            snprintf(sp, (size_t)ns, "Band %d, %s, %s, %s %.1f dB", (b & 7) + 1, tl, fs, g < 0 ? "minus" : "plus", (double)fabsf(g));
+    }
+}
+static void e8_card(int t, int sl, int i)
+{
+    char num[24], unit[8], sp[96];
+    const int16_t *B = P.t[t].iblob[sl];
+    int b;
+    float f, g, u;
+    c_e8_text(t, sl, i, num, sizeof num, unit, sizeof unit, sp, sizeof sp);
+    e8_band_of(t, sl, &b, &f, &g);
+    u = i == 0 ? (float)(b & 7) / 7 : i == 1 ? (float)(B[E8_B(b, E8_ON)] != 0) : i == 2 ? (float)B[E8_B(b, E8_TYPE)] / (E8T_N - 1) : i == 3 ? log10f(f / 20) / 3
+      : i == 4 ? (g + 15) / 30 : i == 5 ? log10f((float)B[E8_B(b, E8_Q)] / 10) / log10f(180) : i == 6 ? (float)(B[E8_SCALE] + 200) / 400 : (float)(B[E8_OUT] + 1200) / 2400;
+    pop_text(E8_KNOB[i], num, unit, clampf(u, 0, 1));      /* (its place along its way, under the number) */
+    say("%s", sp);
+}
+static void e8_blob(int t, int sl, int a, int v) { cmdq(FC_DEV_BLOB, t, -1, DV_OF_SLOT(sl), a, v, 0, 0, 0, 0); }
+static void e8_knob(int i, int d)
+{
+    const int t = C.trk, sl = c_e8(t), dv = DV_OF_SLOT(sl);
+    const int16_t *B = P.t[t].iblob[sl];
+    int b;
+    float f, g;
+    e8_band_of(t, sl, &b, &f, &g);
+    if (i <= 2) {                                       /* stepped: one in six clicks */
+        int n;
+        C.acc[i] += d, n = C.acc[i] / 6, C.acc[i] -= n * 6;
+        if (!n)
+            return;
+        if (i == 0) e8_blob(t, sl, E8_BAND, clampi((B[E8_BAND] & 7) + n, 0, 7));
+        else if (i == 1) e8_blob(t, sl, E8_B(b, E8_ON), n > 0);
+        else e8_blob(t, sl, E8_B(b, E8_TYPE), clampi(B[E8_B(b, E8_TYPE)] + n, 0, E8T_N - 1));
+    } else if (i == 3) {
+        if (b < 8) param(t, dv, b, clampf(P.t[t].insp[sl][b] + (float)d * (c_shift() ? 0.0005f : 0.003f), 0, 1), -1);
+        else e8_blob(t, sl, E8_B(b, E8_FREQ), clampi(B[E8_B(b, E8_FREQ)] + d * (c_shift() ? 3 : 20), 0, 11959));
+    } else if (i == 4) {
+        if (b < 8) param(t, dv, 8 + b, clampf(P.t[t].insp[sl][8 + b] + (float)d * (c_shift() ? 0.001f : 0.005f), 0, 1), -1);
+        else e8_blob(t, sl, E8_B(b, E8_GAIN), clampi(B[E8_B(b, E8_GAIN)] + d * (c_shift() ? 3 : 15), -1500, 1500));
+    } else if (i == 5)
+    {
+        const int was = B[E8_B(b, E8_Q)];
+        int q = (int)lroundf((float)was * powf(2.0f, (float)d / (c_shift() ? 200.0f : 40.0f)));
+        if (q == was) q = was + (d > 0 ? 1 : -1);       /* (never stuck: at least a hundredth a click) */
+        e8_blob(t, sl, E8_B(b, E8_Q), clampi(q, 10, 1800));
+    }
+    else if (i == 6)
+        e8_blob(t, sl, E8_SCALE, clampi(B[E8_SCALE] + d * (c_shift() ? 1 : 2), -200, 200));
+    else
+        e8_blob(t, sl, E8_OUT, clampi(B[E8_OUT] + d * (c_shift() ? 1 : 10), -1200, 1200));
+    e8_card(t, sl, i);
+}
+
 static void enc_turn(int i, int d)
 {
     fd_target g;
@@ -4828,6 +5063,10 @@ static void enc_turn(int i, int d)
             arp_edit(1, C.acc[0] / 3);
             C.acc[0] -= C.acc[0] / 3 * 3;
         }
+        return;
+    }
+    if (c_e8(C.trk) >= 0) {                             /* EQ 8's first page: the chosen band */
+        e8_knob(i, d);
         return;
     }
     if (C.ov == OV_NAME) {                              /* a name: knob 1 is the mark's letter, a letter in three clicks; knob 8 makes names up, one in six */
@@ -4900,6 +5139,13 @@ static void enc_turn(int i, int d)
         map_where(C.trk, m, w, sizeof w, sp, sizeof sp);
         snprintf(num, sizeof num, "%+d", (int)lroundf(nv * 100.0f));
         say("%s to %s, %d percent", mod_name(src), sp, (int)lroundf(nv * 100.0f));
+        return;
+    }
+    if (C.ov == OV_FXOPT && i == 0 && C.ov_sel >= 9 && C.ov_sel < fxopt_n()) {     /* EQ 8's switch: knob 1 turns it, one in six clicks */
+        int n;
+        C.acc[0] += d, n = C.acc[0] / 6, C.acc[0] -= n * 6;
+        if (n)
+            e8sw_step(C.ov_sel, n);
         return;
     }
     if (C.ov == OV_ROUTE) {                             /* knob 1 is the chosen place: right on, left off, in six clicks */
@@ -5324,6 +5570,9 @@ static void gr_mute(void)
     toast(GR_VOICE[v], m ? "MUTED" : "PLAYS");
     gr_say(t, sl);
 }
+static int basic_kind(int t, int *slot);
+static void spm_say(int t, int slot);
+static int basics_press(int t);
 static void wheel_turn(int d)
 {
     const int t = C.trk;
@@ -5429,6 +5678,13 @@ static void wheel_turn(int d)
     }
     if (C.tset)                                         /* the track's settings are its knobs': the wheel has no job there */
         return;
+    if (c_spm() >= 0) {                                 /* SPECTRUM's marker on: the wheel moves it along the 32 bars, said as any change is (10.10) */
+        int slot;
+        basic_kind(t, &slot);
+        C.spm = clampi(C.spm + d, 0, 31);
+        spm_say(t, slot);
+        return;
+    }
     if (slice_held() >= 0) {                            /* an ELASTICAT's slice held: the wheel moves the line it starts at (docs/M0-AUDIT.md 128) */
         slice_line(slice_held(), d);
         return;
@@ -5729,6 +5985,8 @@ static void wheel_press(void)
         say("Table %c. %d tables, %s now. The wheel walks them, a press puts one on. Back leaves", C.fx_at ? 'B' : 'A', WV_NTAB, WV_TAB_NAME[C.ov_sel % WV_NTAB]);
         return;
     }
+    if (basics_press(t))                                /* SCOPE: nothing; SPECTRUM: its marker on or off (10.10) */
+        return;
     /* the front item: the sampler's sample. On a page a press does nothing: the wheel's turn already walks them */
     if (C.page[t][C.dev[t]] < 0 && is_zones(t) && C.del.down) {      /* ZONES' front: Delete + a press takes the chosen zone out; Shift + a press, its sheet */
         C.del.used = 1;
@@ -5743,10 +6001,66 @@ static void wheel_press(void)
         ov_open(OV_BROWSE);
 }
 
+/* SCOPE and SPECTRUM on the Move (docs/DEVICES-PLAN.md 10.10, replacing 10.8): the wheel's quick click is no "speak this"
+ * key; speech is the global screen reader setting alone. On SPECTRUM it turns the marker on and off; on SCOPE it does
+ * nothing. The marker is on while it is on the device it was turned on at; leaving the device lets it go */
+static int basic_kind(int t, int *slot)
+{
+    const int sl = DV_INS_SLOT(C.dev[t]);
+    if (slot) *slot = sl;
+    return C.indev[t] && sl >= 0 ? P.t[t].ins[sl] : -1;
+}
+int c_spm(void)                                         /* the marker's bar, or -1: for the screen */
+{
+    if (C.spm >= 0 && (C.trk != C.spm_t || C.dev[C.trk] != C.spm_dv || basic_kind(C.trk, 0) != IN_SPECTRUM))
+        C.spm = -1;
+    return C.spm;
+}
+static void spm_say(int t, int slot)                    /* the marked bar: its frequency, note and level */
+{
+    const float *v = x_spectrum_view(t, slot, 32);
+    char nn[8];
+    float f, db;
+    int midi;
+    if (!v)
+        return;
+    f = v[6 + C.spm], db = v[6 + 32 + C.spm];
+    midi = (int)lroundf(69.0f + 12.0f * log2f((f > 1 ? f : 1) / 440.0f));
+    m_note_name(midi < 0 ? 0 : midi > 127 ? 127 : midi, nn);
+    if (f >= 1000)
+        say("%.1f kilohertz, %s, %.0f dB", (double)(f / 1000), nn, (double)db);
+    else
+        say("%.0f hertz, %s, %.0f dB", (double)f, nn, (double)db);
+}
+static int basics_press(int t)                          /* 1: the press was SCOPE's or SPECTRUM's */
+{
+    int slot;
+    const int kind = basic_kind(t, &slot);
+    if (kind == IN_SCOPE)                               /* SCOPE: the quick click does nothing (10.10) */
+        return 1;
+    if (kind == IN_SPECTRUM) {
+        if (c_spm() >= 0) {
+            C.spm = -1;
+            say("Marker off");
+        } else {
+            const float *v = x_spectrum_view(t, slot, 32);
+            int i, best = 0;
+            for (i = 1; v && i < 32; i++)               /* it starts on the loudest bar */
+                if (v[6 + 32 + i] > v[6 + 32 + best]) best = i;
+            C.spm = best, C.spm_t = t, C.spm_dv = C.dev[t];
+            say("Marker");
+            spm_say(t, slot);
+        }
+        return 1;
+    }
+    return 0;
+}
+
 static void back_click(void)
 {
     const int t = C.trk;
     if (C.ov == OV_BROWSE) { br_back(); return; }
+    if (!C.ov && c_spm() >= 0) { C.spm = -1; say("Marker off"); return; }     /* SPECTRUM's marker: Back turns it off (10.8) */
     if (C.ov == OV_LIB && C.lib_conv) {                 /* another kind's rack asked about: no, and the list stays (docs/DEVICES-PLAN.md 7.4) */
         C.lib_conv = 0;
         toast("NOT DONE", "");
@@ -6573,6 +6887,11 @@ static void on_note(int n, int vel)
             return;
         }
         if (vel && c_shift()) { shift_step(i); return; }
+        if (c_qt_rec(C.trk)) {                          /* QUARTET recording: steps 14 to 16 REST, TIE, RATCHET; the others do nothing */
+            if (vel && i >= 13)
+                C.arp_down |= (uint16_t)(1u << i), C.arp_began = 0, qt_rec_key(C.trk, i - 12);
+            return;
+        }
         if (c_ev_own(C.trk) >= 0) {                     /* EVIL GENIUS's OWN: the step held, for the wheel and knobs 1 and 2 */
             if (vel)
                 C.arp_down |= (uint16_t)(1u << i), C.arp_began = 0, ev_own_say(C.trk, c_ev_own(C.trk), i);
@@ -6630,6 +6949,8 @@ static void on_note(int n, int vel)
                 else say("%s follows %s by %d percent", g.p->name, b, (int)lroundf(amt * 100.0f));
             } else if (c_target(n, &g))
                 say("%s cannot follow a source", g.p->name);
+        } else if (n < 8 && vel && c_e8(C.trk) >= 0) {    /* EQ 8's band page: the knob's card and words */
+            e8_card(C.trk, c_e8(C.trk), n);
         } else if (n < 8 && vel) {
             fd_target g;
             if (c_target(n, &g)) {
@@ -6877,6 +7198,7 @@ void c_init(void)
 {
     int t;
     memset(&C, 0, sizeof C);
+    C.spm = -1;                                         /* (SPECTRUM's marker: off) */
     memset(C.padpitch, -1, sizeof C.padpitch);
     C.last_page_click = C.last_pad_click = C.last_trk_click = C.last_step_click = -1;
     for (t = 0; t < FD_NT; t++)

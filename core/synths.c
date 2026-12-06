@@ -369,7 +369,7 @@ static int ev_peek(const void *state, const fd_inctx *x, int what, float *out)
         *out = b && (b->mask >> id & 1u) ? b->lv[id] : x->v[id];
         return 1;
     }
-    if (!b)
+    if (!b || what >= 3)                                /* (no filter) */
         return -1;
     *out = what == 2 ? b->aenv : b->ienv;               /* (FM's second envelope is its brightness's, the modulator's depth) */
     return b->stage;                                    /* 0 rising, 1 to the sustain, 2 let go: as core.h has it */

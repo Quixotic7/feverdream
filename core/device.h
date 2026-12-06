@@ -31,6 +31,7 @@ typedef struct {
     float bpm;                  /* the tempo now */
     double beats;               /* the clock at this stretch's first frame, in quarter notes since play began */
     int wet_only;               /* it sits on a return: give back only what it makes of the sound, not the sound it was given */
+    const int16_t *blob;        /* the engine's own effects only: the numbers it keeps beside its values (EQ 8's bands); 0 none */
 } fd_fxctx;
 
 typedef struct fd_fxclass {
@@ -53,6 +54,8 @@ typedef struct {
     float bpm;
     double beats;               /* the clock, as for an effect */
     const float *v;             /* its values, by id: FD_NINSTV of them */
+    const float *ain[2];        /* the track's audio input this block, left and right (an instrument that takes it in, as QUARTET's INST IN: 9.17 #16); 0: none */
+    int playing;                /* the song runs: beats is its clock (QUARTET's ARP / SEQ locks to it, 9.17 #13); 0: stopped, beats 0 */
 } fd_inctx;
 
 /* A note beginning. A step's locks on this instrument come with it: a bit a value in lockmask, and what each is locked
@@ -76,8 +79,12 @@ typedef struct fd_inclass {
     int (*render)(void *state, const fd_inctx *x, float *l, float *r, int n);
     /* 0, or: a step with locks and no note; the notes sounding take the values */
     void (*lock)(void *state, uint32_t lockmask, const float *lockv);
-    /* 0, or: something of its newest voice, for a picture. what: 0 a value as that voice has it (id in *out going in),
-     * 1 its filter envelope, 2 its level envelope: the stage is returned (-1: nothing sounds) and the level put in *out */
+    /* 0, or: something of its newest voice, for a picture. what: 0 a value as that voice has it (id in *out going in;
+     * a filter's cutoff as the voice hears it, its envelope and key and modulators in it, in the cutoff's own measure),
+     * 1 its filter envelope, 2 its level envelope: the stage is returned (-1: nothing sounds) and the level put in *out;
+     * 3 and 4 (docs/DEVICES-PLAN.md 9.5): the id of its first and second filter's cutoff, or -1 for none;
+     * 5 and 6 (9.6): its first and second LFO's phase now, 0..1 of a turn, in *out (the newest voice's, where each
+     * voice has its own): 1 if given, else 0 or less */
     int (*peek)(const void *state, const fd_inctx *x, int what, float *out);
     /* 0, or `lock` for an instrument with more than 32 values: bits as fd_noteon's lockw. Where it is given, lock is not called */
     void (*lockw)(void *state, const uint32_t *bits, const float *lockv);

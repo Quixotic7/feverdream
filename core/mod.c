@@ -36,6 +36,9 @@ void md_init(void)
     g_cur.roll = g_roll[0][0];
 }
 
+static float g_cc11[FD_NT];
+float md_cc11(int t) { return t >= 0 && t < FD_NT ? g_cc11[t] : 0; }
+void md_cc11_set(int t, float v) { if (t >= 0 && t < FD_NT) g_cc11[t] = v < 0 ? 0 : v > 1 ? 1 : v; }
 void md_expr_set(int t, int src, float v)
 {
     if (t >= 0 && t < FD_NT && src > XS_VEL && src < XS_N)

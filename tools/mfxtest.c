@@ -12,6 +12,7 @@
 #include <string.h>
 
 #include "scenes.h"
+#include "griii_maps.h"
 
 static int failed;
 static char d[900];
@@ -756,7 +757,7 @@ int main(void)
     fresh();
     {
         int at, k, s, h;
-        ADD(0, MZ_GRIII);
+        ADD(0, MZ_GRIII), SETV(0, 0, 10, 1);            /* (EUCLID: a new GRIII starts in MAPS, 11.15) */
         at = nev, run(0.5);
         ok("GRIII: stopped, it plays nothing", count_ons(at, -1) == 0, seen(at));
         at = nev;
@@ -776,6 +777,45 @@ int main(void)
         w_play(1), run(1.98), w_play(0), run(0.1);
         snprintf(d, sizeof d, "kick %d hat %d", count_ons(at, 36), count_ons(at, 42));
         ok("GRIII: DROP's last stage brings the hats back", count_ons(at, 36) == 0 && count_ons(at, 42) > 0, d);
+    }
+
+    /* ---- GRIII's MAPS engine (docs/DEVICES-PLAN.md 11.6, 11.15): at three places on the square and three densities, a bar's
+     * hits of each voice are the map's columns over 255 less the density, as core/griii_maps.h has them */
+    {
+        static const int place[3][2] = { { 0, 0 }, { 128, 128 }, { 255, 255 } }, dens[3] = { 64, 128, 200 }, note[4] = { 36, 38, 42, 37 }, layer[4] = { 0, 1, 2, 2 };
+        int pl, dn, vc, bad = 0, total = 0;
+        char why[200] = "";
+        for (pl = 0; pl < 3; pl++)
+            for (dn = 0; dn < 3; dn++) {
+                int at, want[4] = { 0 }, c;
+                fresh();
+                ADD(0, MZ_GRIII);
+                SETV(0, 0, 11, place[pl][0]), SETV(0, 0, 12, place[pl][1]);
+                for (vc = 0; vc < 4; vc++)
+                    SETV(0, 0, vc, dens[dn]);
+                for (vc = 0; vc < 4; vc++)                  /* (the spec's blend of the four nearest maps, on its own) */
+                    for (c = 0; c < 32; c++) {
+                        const float fx = place[pl][0] / 255.0f * 4.0f, fy = place[pl][1] / 255.0f * 4.0f;
+                        const int x0 = fx >= 4 ? 3 : (int)fx, y0 = fy >= 4 ? 3 : (int)fy;
+                        const float ax = fx - x0, ay = fy - y0;
+                        const float a = GR_MAPS[y0 * 5 + x0][layer[vc]][c], b2 = GR_MAPS[y0 * 5 + x0 + 1][layer[vc]][c], d2 = GR_MAPS[(y0 + 1) * 5 + x0][layer[vc]][c], e = GR_MAPS[(y0 + 1) * 5 + x0 + 1][layer[vc]][c];
+                        if ((a + (b2 - a) * ax) * (1 - ay) + (d2 + (e - d2) * ax) * ay > 255 - dens[dn])
+                            want[vc]++;
+                    }
+                at = nev;
+                w_play(1), run(1.98), w_play(0), run(0.1);  /* one bar at 120: 32 thirty-seconds */
+                for (vc = 0; vc < 4; vc++) {
+                    const int got = count_ons(at, note[vc]);
+                    total++;
+                    if (got != want[vc]) {
+                        bad++;
+                        if (strlen(why) < 150)
+                            snprintf(why + strlen(why), sizeof why - strlen(why), "X%d Y%d D%d voice %d: %d of %d; ", place[pl][0], place[pl][1], dens[dn], vc + 1, got, want[vc]);
+                    }
+                }
+            }
+        snprintf(d, sizeof d, "%d of %d voice-bars as the table has them %s", total - bad, total, why);
+        ok("GRIII MAPS: at three places and three densities each voice plays the map's columns over the threshold (11.15)", bad == 0, d);
     }
 
     /* ---- the second reader's findings on group 5 (docs/M0-AUDIT.md 145) */
@@ -849,7 +889,7 @@ int main(void)
     fresh();
     {
         int at, k;
-        ADD(0, MZ_GRIII);
+        ADD(0, MZ_GRIII), SETV(0, 0, 10, 1);            /* (EUCLID: a new GRIII starts in MAPS, 11.15) */
         BLOB(0, 0, 0, 8);                               /* the kick at its fastest RATE */
         w_play(1), run(1.98);
         BLOB(0, 0, 0, 3);                               /* then back to 1/16 */
@@ -984,13 +1024,13 @@ int main(void)
         uint8_t z[FD_ZVIEW];
         uint32_t a;
         int at, i;
-        ADD(0, MZ_GRIII), SETV(0, 0, 8, 72);            /* DROP in its fifth stage: the hats fading back in */
+        ADD(0, MZ_GRIII), SETV(0, 0, 10, 1), SETV(0, 0, 8, 72);            /* DROP in its fifth stage: the hats fading back in */
         at = nev;
         w_play(1), run(7.98), w_play(0), run(0.1);
         snprintf(d, sizeof d, "DROP 72, four bars: kick %d snare %d hat %d perc %d", count_ons(at, 36), count_ons(at, 38), count_ons(at, 42), count_ons(at, 37));
         ok("GRIII: DROP's fifth stage fades the hats back in, not silence", count_ons(at, 42) > 0 && count_ons(at, 36) == 0 && count_ons(at, 38) == 0 && count_ons(at, 37) == 0, d);
         fresh();
-        ADD(0, MZ_GRIII);
+        ADD(0, MZ_GRIII), SETV(0, 0, 10, 1);            /* (EUCLID: a new GRIII starts in MAPS, 11.15) */
         BLOB(0, 0, 32, 1), BLOB(0, 0, 32 + 4, 255), BLOB(0, 0, 32 + 5, 0), BLOB(0, 0, 32 + 6, 16);     /* scene B: the kick on every step */
         for (i = 1; i < 4; i++)
             BLOB(0, 0, 32 + 4 + 3 * i, 0), BLOB(0, 0, 32 + 5 + 3 * i, 0), BLOB(0, 0, 32 + 6 + 3 * i, 16);

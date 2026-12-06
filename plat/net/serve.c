@@ -10,7 +10,8 @@
  *     4  the project as a file, please: the rest is a word saying why, given back with it
  *     5  open this project: a length byte and a word saying why, a length byte and the file's name, then its text
  *     6  let me hear what the host plays: a byte, 1 yes or 0 no; a byte, 1 the host plays on too. Said again every second
- *        while it listens: a listener not heard from for three seconds is let go (docs/M0-AUDIT.md 59)
+ *        while it listens: a listener not heard from for six seconds is let go (docs/M0-AUDIT.md 59). A page says it
+ *        from its player's report, which a hidden page still gets on time, so six seconds is five beats missed
  *
  *   to a client
  *     129  hello: a line of JSON (the host's name, the protocol's number, the lists of names the page needs)
@@ -237,8 +238,9 @@ static void listen_count(void)
     fd_listen_set(n, quiet);
 }
 /* the sound that has gathered, a piece of twenty milliseconds at a time, to each listener that is keeping up. A
- * listener far behind is sent nothing until it has caught up; one not heard from for three seconds is let go, so a
- * page frozen in the background cannot leave the host silent. */
+ * listener far behind is sent nothing until it has caught up; one not heard from for six seconds is let go, so a
+ * page frozen in the background cannot leave the host silent for long. A page in the background that still runs says
+ * it once a second from its player's report, which no browser slows (docs/DEVICES-PLAN.md 9.1). */
 #define LISTEN_FRAMES 882
 static void listen_pump(void)
 {
@@ -247,7 +249,7 @@ static void listen_pump(void)
     int i, any = 0, gone = 0;
     for (i = 0; i < MAXC; i++)
         if (K[i].on && K[i].listen) {
-            if (now - K[i].heard > 3000)
+            if (now - K[i].heard > 6000)
                 K[i].listen = 0, gone = 1;
             else
                 any = 1;
@@ -368,7 +370,7 @@ static int on_about(char *out, int cap)
 /* thirty times a second: what changed to everyone, then what moves to each */
 static void tick(void)
 {
-    static uint8_t buf[MAXC][12288];                    /* a client's telemetry: about 7 KB each, 10 with four MONITORs */
+    static uint8_t buf[MAXC][24576];                    /* a client's telemetry: about 7 KB each, 10 with four MONITORs, 7 more for WAVES' picture */
     static fd_job tj[MAXC];
     char *delta = 0;
     size_t dn = 0;

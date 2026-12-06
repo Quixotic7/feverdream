@@ -11,7 +11,7 @@
 // place in the chain), "mix", and for the project "fx" (at 0 to 3: delay, reverb, chorus, master).
 
 const K_CONT = 0, K_CHOICE = 2, K_TOGGLE = 3, CV_EXP = 1, CV_GAIN = 3;
-const U_HZ = 1, U_MS = 2, U_DB = 3, U_PCT = 4, U_SEMI = 5, U_STEPS = 6, U_CENT = 7, U_LEN = 9, U_MICRO = 10, U_COND = 11, U_PAN = 12, U_X = 13, U_RPM = 14, U_NUM = 15, U_HUND = 16, U_DBV = 17, U_FADE = 18;
+const U_HZ = 1, U_MS = 2, U_DB = 3, U_PCT = 4, U_SEMI = 5, U_STEPS = 6, U_CENT = 7, U_LEN = 9, U_MICRO = 10, U_COND = 11, U_PAN = 12, U_X = 13, U_RPM = 14, U_NUM = 15, U_HUND = 16, U_DBV = 17, U_FADE = 18, U_TIMES = 19;
 const SUB = 24;                                         // a note's length is counted in 24ths of a step (core.h, FD_SUB)
 
 // the catalog from its text, with its types found by number and each type's parameters by id
@@ -59,10 +59,11 @@ export function words(cat, q, v) {
     case U_MICRO: return signed(i) + " /384";
     case U_COND: return (cat.conds || [])[i] || "NONE";
     case U_X: return i + " X";
+    case U_TIMES: return r < 9.95 ? "X" + (Math.round(r * 10) % 10 ? r.toFixed(1) : Math.round(r)) : "X" + Math.round(r);
     case U_RPM: return signed(r) + " RPM";
     case U_NUM: return fixed(r, 1);
     case U_HUND: return fixed(r, 2);
-    case U_DBV: return signed(r) + " DB";
+    case U_DBV: return (Math.abs(r) < 0.5 ? "+0" : signed(r)) + " DB";      // (never "-0")
     default: return q.kind !== K_CONT && q.min < 0 ? signed(i) : String(i);
   }
 }
@@ -80,7 +81,7 @@ export function params(cat, dev, locked, played) {
     const at = pl ? (pl.abs !== undefined ? pl.abs : base + (pl.off || 0)) + (pl.over || 0) : 0;      // (what a source adds does not reach a value its step locked; ELASTICAT's own matrix does)
     const lk = q.lock && locked ? locked(q.id) : !pl ? undefined : q.kind === K_CONT ? Math.max(0, Math.min(1, at)) : Math.max(q.min, Math.min(q.max, Math.round(at))), raw = lk !== undefined ? lk : base;
     const stepLk = lk !== undefined && (!pl || pl.step);      // a step's lock, drawn as one; a value a source moves is not (docs/DEVICES-PLAN.md 7.2)
-    m.set(q.id, { id: q.id, label: q.label, name: q.name, v: norm(q, raw), text: words(cat, q, raw), kind: q.kind, min: q.min, max: q.max, lock: stepLk ? 2 : q.lock ? 1 : 0, live: lk !== undefined && !stepLk, def: norm(q, q.def), unit: q.unit });
+    m.set(q.id, { id: q.id, label: q.label, name: q.name, v: norm(q, raw), text: words(cat, q, raw), kind: q.kind, min: q.min, max: q.max, lock: stepLk ? 2 : q.lock ? 1 : 0, live: lk !== undefined && !stepLk, def: norm(q, q.def), unit: q.unit, q });
   }
   return m;
 }

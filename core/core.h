@@ -46,7 +46,7 @@ enum { C_OFF = 0, C_DGREY = 124, C_GREY = 119, C_LGREY = 118, C_WHITE = 120, C_G
 /* ------------------------------------------------------------------ parameters (ARCHITECTURE.md 4) */
 enum { K_CONT, K_INT, K_CHOICE, K_TOGGLE };
 enum { CV_LIN, CV_EXP, CV_BI, CV_GAIN };
-enum { U_NONE, U_HZ, U_MS, U_DB, U_PCT, U_SEMI, U_STEPS, U_CENT, U_BPM, U_LEN, U_MICRO, U_COND, U_PAN, U_X, U_RPM, U_NUM, U_HUND, U_DBV, U_FADE };     /* U_DBV: a value that is decibels already (ZONES' zone level), where U_DB is a gain; U_FADE: ms, IN below 0, OUT above (EVIL's FADE) */
+enum { U_NONE, U_HZ, U_MS, U_DB, U_PCT, U_SEMI, U_STEPS, U_CENT, U_BPM, U_LEN, U_MICRO, U_COND, U_PAN, U_X, U_RPM, U_NUM, U_HUND, U_DBV, U_FADE, U_TIMES };     /* U_DBV: a value that is decibels already (ZONES' zone level), where U_DB is a gain; U_FADE: ms, IN below 0, OUT above (EVIL's FADE); U_TIMES: X1, X2.5 (SCOPE's GAIN) */
 /* each parameter's icon (core/icons.c, docs/DESIGN.md 3.1): what it does, drawn */
 enum { PIC_BAR, PIC_CUTOFF, PIC_RES, PIC_ENVAMT, PIC_KEYTRK, PIC_FA, PIC_FD, PIC_FS, PIC_FR, PIC_AA, PIC_AD, PIC_AS,
        PIC_AR, PIC_WAVE1, PIC_WAVE2, PIC_LWAVE, PIC_OCT2, PIC_OCTAVE, PIC_DETUNE, PIC_OSCMIX, PIC_SUB, PIC_NOISE,
@@ -96,6 +96,15 @@ enum { DV_RETA = DV_ALL + 4, DV_RETB };
  * returns, so no number a client already sends means anything else */
 #define FD_NMFX 4
 #define FD_MBLOB 256            /* numbers a MIDI effect may keep beside its values (docs/DEVICES-PLAN.md 1.1.2): 512 bytes */
+#define FD_QSEQ 12              /* QUARTET's sequences (docs/DEVICES-PLAN.md 9.12): four a bank, three banks */
+#define FD_QSTEP 256            /* .. and the most steps one holds */
+/* a step of one: up to four notes (0: none; a chord goes to the oscillators as held keys do), its velocity, and meta:
+ * QS_REST a silent step, the low two bits its ratchet less one (it plays 1 to 4 times in its step), bits 2 to 6 how
+ * many steps are tied on after it */
+typedef struct { uint8_t n[4], vel, meta; } fd_qstep;
+#define QS_REST 0x80
+#define QS_RAT(m) (((m) & 3) + 1)
+#define QS_TIES(m) (((m) >> 2) & 31)
 #define FD_PLACE_MFX 64         /* a MIDI effect's place, said where an effect's would be: this much more (a preset's text, PRESET_LOAD) */
 enum { DV_MFX1 = DV_RETB + 1, DV_MFX4 = DV_MFX1 + FD_NMFX - 1 };
 #define DV_MFX_SLOT(dv) ((dv) >= DV_MFX1 && (dv) <= DV_MFX4 ? (dv) - DV_MFX1 : -1)
@@ -162,7 +171,8 @@ enum { DR_WAVE, DR_PITCH, DR_SWEEP, DR_SWEEPT, DR_DECAY, DR_NOISE, DR_NDECAY, DR
 /* effects: two inserts a track, each of a kind with up to four values; three returns and the master for the project */
 enum { IN_NONE, IN_DRIVE, IN_CRUSH, IN_FILTER, IN_COMP, IN_EQ, IN_TREM, IN_CHORUS, IN_GATE, IN_DELAY, IN_REVERB, IN_LOFI,
        IN_ECF,                  /* seventeen from here: Elasticat's effect machines (elasti_fx.h) */
-       IN_N = IN_ECF + 17 };
+       IN_UTIL = IN_ECF + 17, IN_WIDTH, IN_SCOPE, IN_SPECTRUM, IN_EQ8,     /* docs/DEVICES-PLAN.md 10: the basics */
+       IN_N };
 enum { OFF_SEQ = 1, OFF_SOUND = 2, OFF_INS = 4 };
 /* the MIDI effects there are (docs/DEVICES-PLAN.md 2): a track's zone holds up to FD_NMFX, each of one of these */
 enum { MZ_NONE, MZ_MONITOR, MZ_TRANSPOSE, MZ_SCALE, MZ_CHANCE, MZ_MONO, MZ_HARMONIZE, MZ_ARP, MZ_REPEAT, MZ_CHORD, MZ_RANDOM, MZ_SELECT,
@@ -170,6 +180,17 @@ enum { MZ_NONE, MZ_MONITOR, MZ_TRANSPOSE, MZ_SCALE, MZ_CHANCE, MZ_MONO, MZ_HARMO
 extern const char *const FD_MFX_NAME[MZ_N];
 #define FD_NINS 4
 #define FD_INSP 16              /* values an effect has room for: device.h, FD_NVAL */
+/* EQ 8 (docs/DEVICES-PLAN.md 10.5, 10.7): its values are the first set's eight FREQs (0..7) and eight GAINs (8..15), the
+ * sixteen a macro or a modulator can reach. The rest is in its block (fd_track iblob): each of sixteen bands (0..7 the
+ * first set, 8..15 the second) as ON, TYPE, FREQ (cents over 20 Hz), GAIN (hundredths of a dB), Q (hundredths); a first
+ * set's FREQ and GAIN there are unused (its values are); then the device's switches */
+enum { E8_ON, E8_TYPE, E8_FREQ, E8_GAIN, E8_Q, E8_NF };
+#define E8_B(b, f) ((b) * E8_NF + (f))
+enum { E8_MODE = 80, E8_EDIT, E8_SCALE, E8_OUT, E8_ADQ, E8_OS, E8_SPEC, E8_BAND, E8_N };     /* MODE 0 STEREO 1 L/R 2 M/S; EDIT 0 L or M, 1 R or S; SCALE %; OUT hundredths of a dB; SPECTRUM 0 OFF 1 PRE 2 POST; BAND the chosen, 0..7 */
+enum { E8T_LC12, E8T_LC48, E8T_LSH, E8T_BELL, E8T_NOTCH, E8T_HSH, E8T_HC12, E8T_HC48, E8T_N };
+extern const char *const FD_E8_TYPE[E8T_N];
+void x_blob_init(int kind, int16_t *blob);              /* an effect's block as a new one has it (core/fx.c) */
+const float *x_eq8_view(int t, int s, int npts);        /* EQ 8's picture: the curves and the spectrum behind (core/fx.c) */
 enum { FX_DL_TIME, FX_DL_FB, FX_DL_TONE, FX_DL_WIDTH, FX_DL_LEVEL, FX_RV_SIZE, FX_RV_DECAY, FX_RV_DAMP, FX_RV_PRE,
        FX_RV_LEVEL, FX_CH_RATE, FX_CH_DEPTH, FX_CH_LEVEL, FX_MS_DRIVE, FX_MS_GLUE, FX_NP };
 extern const char *const FD_ENGINE_NAME[EN_N];
@@ -398,6 +419,7 @@ typedef struct {
     float mfxp[FD_NMFX][FD_INSP];
     uint32_t id_mfx[FD_NMFX];
     int16_t mblob[FD_NMFX][FD_MBLOB];   /* each one's data beside its values (docs/DEVICES-PLAN.md 1.1.2): the arp's patterns, a chord of its own */
+    int16_t iblob[FD_NINS][FD_MBLOB];   /* each effect's data beside its values, where its kind keeps some: EQ 8's bands (docs/DEVICES-PLAN.md 10.7) */
     int16_t sblob[FD_MBLOB];    /* its instrument's data beside its values, where its kind keeps some (1.1.2): STRUM's edited shapes */
     /* its modulators (docs/DEVICES-PLAN.md 1.2), packed from the front: each one's kind (MO_*), values and id; modoff
      * a bit a slot switched off (its number is then nothing) */
@@ -409,6 +431,10 @@ typedef struct {
     uint8_t nzone, zsel;
     float zone[FD_NZONE][ZF_N];
     float zgrp[FD_NZGRP][ZG_N];
+    /* QUARTET's ARP / SEQ sequences (docs/DEVICES-PLAN.md 9.12), recorded only: qlen steps each; qfresh a bit a
+     * sequence that REC has been entered on and nothing yet put in: the first step put in begins it again */
+    uint16_t qlen[FD_QSEQ], qfresh;
+    fd_qstep qs[FD_QSEQ][FD_QSTEP];
 } fd_track;
 
 typedef struct fd_project {
@@ -581,6 +607,7 @@ void m_note_name(int pitch, char out[8]);
  * out, swapped or moved */
 void u_push(const char *what, int t, int c);
 void u_push_chain(const char *what, int t);
+void u_push_tempo(const char *what);                    /* the tempo kept, as one step of undo */
 /* .. and of a kit's pad as it was (docs/M0-AUDIT.md 85): what it held is kept by cmd.c under a number, ps, and the
  * journal asks cmd.c to put it back (u_pad_swap) or to let it go when the step is given up (u_pad_drop) */
 void u_push_pad(const char *what, int t, int ps);
@@ -613,7 +640,7 @@ const char *u_redo(void);
  * project file says a device is. */
 enum { CAT_SEQ, CAT_INSTRUMENT, CAT_PAD, CAT_FX, CAT_RETURN, CAT_MIX, CAT_STRIP, CAT_MIDI, CAT_MOD, CAT_N };
 enum { DT_STEP = 1, DT_LANES = 2, DT_TUMBLE = 3, DT_SUB = 16, DT_FM = 17, DT_PLUCK = 18, DT_SAMPLER = 19, DT_KIT = 20, DT_PADSMP = 21,
-       DT_DRUM = 22, DT_PADSTRIP = 23, DT_LOOP = 24, DT_MULTI = 25, DT_TONE = 26, DT_ELASTI = 27, DT_ZONES = 28, DT_JUNE = 29, DT_QUARTET = 30, DT_WAVES = 31, DT_DRIVE = 32, DT_CRUSH = 33, DT_FILTER = 34, DT_COMP = 35, DT_EQ = 36, DT_TREM = 37, DT_CHORUS_INS = 38, DT_GATE = 39, DT_DELAY_INS = 40, DT_REVERB_INS = 41, DT_LOFI = 42, DT_STRUM = 43, DT_EVIL = 44, DT_DELAY = 48,
+       DT_DRUM = 22, DT_PADSTRIP = 23, DT_LOOP = 24, DT_MULTI = 25, DT_TONE = 26, DT_ELASTI = 27, DT_ZONES = 28, DT_JUNE = 29, DT_QUARTET = 30, DT_WAVES = 31, DT_DRIVE = 32, DT_CRUSH = 33, DT_FILTER = 34, DT_COMP = 35, DT_EQ = 36, DT_TREM = 37, DT_CHORUS_INS = 38, DT_GATE = 39, DT_DELAY_INS = 40, DT_REVERB_INS = 41, DT_LOFI = 42, DT_STRUM = 43, DT_EVIL = 44, DT_UTIL = 52, DT_WIDTH = 53, DT_SCOPE = 54, DT_SPECTRUM = 55, DT_EQ8 = 56, DT_DELAY = 48,
        DT_REVERB = 49, DT_CHORUS = 50, DT_MASTER = 51, DT_MIX = 64,
        DT_ECF = 80,             /* 80..96: Elasticat's effects, in its machines' order */
        DT_MONITOR = 112, DT_TRANSPOSE = 113, DT_SCALE = 114, DT_CHANCE = 115, DT_MONO = 116, DT_HARMONIZE = 117,
@@ -690,7 +717,7 @@ void q_route(int t, int *own, unsigned *fars, int *out);      /* where what a tr
 int64_t q_grid0(void);                                  /* the tick the clock's lines count from: where Play began, or 0 stopped */                  /* each stretch of the clock: the MIDI effects that play by themselves (seq.c) */
 /* what a MIDI effect that plays by itself is doing, for a page or the Move (FD_ZVIEW bytes): an arp's step, its keys
  * in the order they play; a SELECT's lane just taken. 0: nothing to show there */
-#define FD_ZVIEW 32
+#define FD_ZVIEW 48
 int z_view(int t, int slot, uint8_t *out);
 /* CHORALROOT's chord by name, "FMAJ7": the root's letter, the type as it sounds (kind 0 DIM .. 6 MIN4; -1 a single note:
  * the letter alone), the extension keys (keys >> 4). The page's crName is the same rule (web/js/devices.js chordName) */
@@ -739,6 +766,7 @@ struct fd_fxclass;
 int r_register(const struct fd_devdesc *d, char *why, int cap);
 const fd_devtype *r_type_uid(const char *uid);          /* 0: no such device is loaded */
 const char *r_uid(const fd_devtype *y);                 /* 0: it is one of the engine's own */
+const struct fd_fxclass *fx_class(int kind);            /* the engine's own kind of effect (core/fx.c), for the checks */
 const struct fd_fxclass *r_fxclass(int kind);           /* the calls of an effect from outside, by its kind */
 struct fd_inclass;
 const struct fd_inclass *r_inclass(int engine);         /* the calls of an instrument from outside, by its engine's number; 0: none there */
@@ -798,7 +826,24 @@ int d_now_view(int t, uint32_t *out);
 void d_render(float *l, float *r, int n);
 void d_click(int accent);
 float d_live(int t, int id);                            /* a sound parameter as the newest voice has it, 0..1 */
+int d_filter_id(int t, int f);
+float d_lfo_phase(int t, int k);                         /* the instrument's LFO k's phase now, 0..1; -1 none (9.6) */                          /* the instrument's first (0) or second (1) filter's cutoff id; -1 none (9.5) */
 float d_live_at(int t, int dv, int id);                 /* any value of the track's devices as it is heard now (7.2), as it is kept */
+uint64_t d_clock(void);                                 /* frames made since the engine began */
+uint64_t d_note_frame(int t);                           /* the frame a synth track's newest note began on (0: none yet) */
+/* the basics' pictures (docs/DEVICES-PLAN.md 10), worked out where they are asked for, never in the sound's thread.
+ * t, s: a track's effect slot, or t FD_NT + 0 or 1 for a return. 0: no SCOPE (or SPECTRUM) there */
+#define FD_SCOPEW 256
+#define FD_SCOPEV (4 + 4 * FD_SCOPEW)
+#define FD_SPECW 256
+#define FD_SPECV (6 + 3 * FD_SPECW)
+const float *x_scope_view(int t, int s);
+const float *x_scope_art(int t, int s, int w, int h);  /* SCOPE's five kinds for looks (10.11), at w by h (fx.c says what comes back) */
+extern const char *const FD_SCSHAPE[7][3];               /* SCOPE's SHAPE, the words for each KIND */
+enum { SC_TIME, SC_SYNC, SC_GAIN, SC_CHAN, SC_TRIG, SC_LEVEL, SC_FREEZE, SC_KIND, SC_SPEED, SC_REACT, SC_FOLLOWS, SC_SHAPE, SC_N };    /* SCOPE's twelve (10.11, 10.12) */
+enum { SCB_OPEN, SCB_TIME2 };                           /* SCOPE's block: OPTIONS open; TIME's other setting, times 30000 */
+const float *x_spectrum_view(int t, int s, int npts);
+const float *x_fx_view(int t, int s, int n);              /* any of the four's live picture for its panel, its length first */
 float d_note_age(int t, float *rel);                    /* a synth track's newest note: seconds since it began (-1: none yet), and since it was let go (-1: still held) */
 int d_env(int t, int amp, float *lvl);                  /* the newest voice's envelope: its stage (0 attack,
                                                            1 decay and sustain, 2 release) and level, or -1 */
@@ -938,6 +983,8 @@ uint32_t md_live(int t, uint32_t inst, float *add, int np);
 /* both at once, for an instrument with more than 32 values: w is given a bit for each value moved, FD_NINSTV bits */
 void md_wide(int t, uint32_t inst, float *add, int np, uint32_t *w);
 int md_late(int t, int pitch);
+float md_cc11(int t);                                   /* MIDI expression (controller 11) as it last arrived on track t, 0..1; 0 none (9.17 #14) */
+void md_cc11_set(int t, float v);
 void md_expr_set(int t, int src, float v);              /* XS_BEND (0.5: at rest), XS_WHEEL, XS_PRESS: where the hand has it, 0..1 */
 float md_expr(int t, int src);
 const float *md_rolled(int t, int slot);                /* that device's random sources as its newest note found them, FD_NRND of them */
@@ -1002,6 +1049,8 @@ int x_states(void);
  * in the sound to be, so it cannot drift from the clock. c -1: nothing plays, and what sounds is let down. */
 void d_loop_drive(int t, int c, double end_ticks, double ticks_per_frame, int n);
 float d_loop_pos(int t);                                /* where it is reading, 0..1 of the sound; -1: silent */
+double x_beats(void);                                   /* .. and that clock, read */
+void fd_touch_track(int t);                             /* track t changed by the engine itself (a QUARTET recording a sequence): sent again to clients */
 void x_clock(double beats);                             /* the clock at the block's start, in quarter notes, for effects that keep time */
 /* what a picture of the sound is drawn from: a track's last FD_SCOPE samples (FD_NT: the master's), every second one
  * kept, oldest first; and how hard the master's glue is holding, 1 for not at all */

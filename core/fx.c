@@ -22,6 +22,7 @@
 #include "core.h"
 #include "device.h"
 #include "elasti_fx.h"
+#include "quartet.h"
 
 #define MAXN 64
 #define PI 3.14159265358979f
@@ -359,6 +360,362 @@ static void reverb_run(void *state, const float *f, const fd_fxctx *x, float *l,
     }
 }
 
+/* ------------------------------------------------------------------ the basics (docs/DEVICES-PLAN.md 10) */
+/* a two-pole low-pass (the same forms as the equaliser's), Butterworth: the lows a bass-mono takes */
+static void bq_lp(float f0, float *c)
+{
+    const float w = 2 * PI * f0 / FD_SR, cs = cosf(w), al = sinf(w) * 0.70710678f, a0 = 1 + al;
+    c[0] = (1 - cs) * 0.5f / a0, c[1] = (1 - cs) / a0, c[2] = c[0], c[3] = -2 * cs / a0, c[4] = (1 - al) / a0;
+}
+static void bq_hp(float f0, float *c)
+{
+    const float w = 2 * PI * f0 / FD_SR, cs = cosf(w), al = sinf(w) * 0.70710678f, a0 = 1 + al;
+    c[0] = (1 + cs) * 0.5f / a0, c[1] = -(1 + cs) / a0, c[2] = c[0], c[3] = -2 * cs / a0, c[4] = (1 - al) / a0;
+}
+static inline float bq_tick(const float *c, float *s, float v)
+{
+    const float y = c[0] * v + s[0];
+    s[0] = c[1] * v - c[3] * y + s[1], s[1] = c[2] * v - c[4] * y;
+    return y;
+}
+static void bq_sane(float *s)
+{
+    if (!(s[0] == s[0]) || !(s[1] == s[1]) || fabsf(s[0]) > 1e6f || fabsf(s[1]) > 1e6f)
+        s[0] = s[1] = 0;
+}
+
+/* UTILITY: PHASE L, PHASE R, CHANNEL, WIDTH, MONO, BASS MONO, BASS FREQ, AUDITION, GAIN, BALANCE, MUTE, DC */
+typedef struct { float g[2], side[2][2], mid[2][2], dcx[2], dcy[2], pin, pout, pk[4]; int on; } util_t;    /* pk: the peaks in and out, a side each, since a view last looked */
+static void util_run(void *state, const float *p, const fd_fxctx *x, float *l, float *r, int n)
+{
+    util_t *z = state;
+    const int ch = (int)(p[2] + 0.5f), bass = p[5] > 0.5f, aud = p[7] > 0.5f && bass, dc = p[11] > 0.5f;
+    const float pl = p[0] > 0.5f ? -1.0f : 1.0f, pr = p[1] > 0.5f ? -1.0f : 1.0f;
+    const float w = p[4] > 0.5f ? 0 : p[3] * 2.0f;
+    const float db = -36.0f + p[8] * 71.0f, gain = p[10] > 0.5f || p[8] <= 0.001f ? 0 : powf(10.0f, db / 20.0f);
+    const float b = p[9] * 2 - 1, tg[2] = { gain * (b > 0 ? 1 - b : 1), gain * (b < 0 ? 1 + b : 1) };
+    const float sm = 1.0f - expf(-1.0f / (FD_SR * 0.02f)), R = 1.0f - 2 * PI * 5.0f / FD_SR;
+    float c[5], h[5], pin = z->pin * 0.999f, pout = z->pout * 0.999f;
+    int i, k;
+    (void)x;
+    if (!z->on)                                             /* a fresh one starts where it is set: no fade in */
+        z->g[0] = tg[0], z->g[1] = tg[1], z->on = 1;
+    bq_lp(expmap(40, 400, p[6]), c), bq_hp(expmap(40, 400, p[6]), h);
+    for (i = 0; i < n; i++) {
+        float a = l[i] * pl, e = r[i] * pr, m, s, v[2];
+        if (fabsf(l[i]) > pin) pin = fabsf(l[i]);
+        if (fabsf(r[i]) > pin) pin = fabsf(r[i]);
+        if (fabsf(l[i]) > z->pk[0]) z->pk[0] = fabsf(l[i]);
+        if (fabsf(r[i]) > z->pk[1]) z->pk[1] = fabsf(r[i]);
+        if (ch == 1) e = a;
+        else if (ch == 2) a = e;
+        else if (ch == 3) m = a, a = e, e = m;
+        m = (a + e) * 0.5f, s = (a - e) * 0.5f * w;
+        if (aud)                                            /* only what is made mono: the lows, as one (24 dB an octave) */
+            m = bq_tick(c, z->mid[1], bq_tick(c, z->mid[0], m)), s = 0;
+        else if (bass)                                      /* the side's lows away, 24 dB an octave */
+            s = bq_tick(h, z->side[1], bq_tick(h, z->side[0], s));
+        v[0] = m + s, v[1] = m - s;
+        for (k = 0; k < 2; k++) {
+            z->g[k] += (tg[k] - z->g[k]) * sm;
+            v[k] *= z->g[k];
+            if (dc) {
+                const float y = v[k] - z->dcx[k] + R * z->dcy[k];
+                z->dcx[k] = v[k], z->dcy[k] = y, v[k] = y;
+            } else
+                z->dcx[k] = v[k], z->dcy[k] = 0;
+            if (fabsf(v[k]) > pout) pout = fabsf(v[k]);
+            if (fabsf(v[k]) > z->pk[2 + k]) z->pk[2 + k] = fabsf(v[k]);
+        }
+        l[i] = v[0], r[i] = v[1];
+    }
+    bq_sane(z->side[0]), bq_sane(z->side[1]), bq_sane(z->mid[0]), bq_sane(z->mid[1]);
+    z->pin = pin, z->pout = pout;
+}
+static float util_meter(const void *state) { const float v = ((const util_t *)state)->pout; return v > 1 ? 1 : v; }
+
+/* WIDTH: WIDTH, BASS MONO, SPREAD, SIDE TONE, LEVEL. The mid is never touched, and every side it makes is added
+ * to one channel and taken from the other: left plus right is the input's, times LEVEL */
+#define WAPN 4
+static const int WAPD[WAPN] = { 53, 131, 197, 271 };    /* the all-pass chain's delays, frames: 1.2 to 6.1 ms, none a multiple of another */
+#define WTAP 2048
+typedef struct { float ap[WAPN][288], lo[2][2], sh[2], g, tap[2][WTAP]; int at[WAPN], on; volatile int32_t seen; volatile uint32_t tw; } width_t;   /* tap: what leaves, kept only while its picture is asked for */
+static void width_run(void *state, const float *p, const fd_fxctx *x, float *l, float *r, int n)
+{
+    width_t *z = state;
+    const float w = p[0] * 2.0f, spread = p[2], lv = powf(10.0f, (-12.0f + p[4] * 24.0f) / 20.0f);
+    const int bass = p[1] > 0.001f;
+    const float sm = 1.0f - expf(-1.0f / (FD_SR * 0.02f));
+    float c[5], t[5];
+    int i, k;
+    (void)x;
+    if (!z->on)
+        z->g = lv, z->on = 1;
+    bq_hp(expmap(40, 400, p[1]), c);
+    bq_shelf(2000.0f, -12.0f + p[3] * 24.0f, 1, t);
+    for (i = 0; i < n; i++) {
+        const float m = (l[i] + r[i]) * 0.5f;
+        float s = (l[i] - r[i]) * 0.5f * w, a = m;
+        for (k = 0; k < WAPN; k++) {                        /* Schroeder all-passes: the same frequencies, their phases scattered */
+            const int d = WAPD[k], j = z->at[k];
+            const float dl = z->ap[k][j], y = -0.6f * a + dl;
+            z->ap[k][j] = a + 0.6f * y, z->at[k] = j + 1 >= d ? 0 : j + 1;
+            a = y;
+        }
+        s += spread * a;
+        s = bq_tick(t, z->sh, s);
+        if (bass)
+            s = bq_tick(c, z->lo[1], bq_tick(c, z->lo[0], s));
+        z->g += (lv - z->g) * sm;
+        l[i] = (m + s) * z->g, r[i] = (m - s) * z->g;
+    }
+    if (z->seen > 0) {
+        uint32_t w = z->tw;
+        for (i = 0; i < n; i++)
+            z->tap[0][w] = l[i], z->tap[1][w] = r[i], w = (w + 1) & (WTAP - 1);
+        z->tw = w, z->seen -= n;
+    }
+    bq_sane(z->lo[0]), bq_sane(z->lo[1]), bq_sane(z->sh);
+}
+
+/* SCOPE and SPECTRUM (10.1, 10.2): both pass the sound through untouched. What they share is the tap: the newest
+ * frames, kept only while a picture of them is being asked for (a view that asks sets `seen`; with nobody looking
+ * the sound's thread does nothing here but one comparison). The pictures are worked out by whoever asks, in their own
+ * thread: x_scope_view, x_spectrum_view, below */
+#define TAPN 65536                                      /* a second and a half, and the largest block SPECTRUM reads */
+typedef struct {
+    float buf[2][TAPN];
+    volatile int32_t seen;                              /* frames it still keeps for */
+    volatile uint32_t w;                                /* where the next frame goes */
+    volatile uint64_t clk, total;                       /* the engine's clock when the frame before w was kept; frames kept */
+} tap_t;
+static void tap_put(tap_t *z, const float *l, const float *r, int n, int frozen)
+{
+    uint32_t w = z->w;
+    int i;
+    if (z->seen <= 0 || frozen)
+        return;
+    for (i = 0; i < n; i++)
+        z->buf[0][w] = l[i], z->buf[1][w] = r[i], w = (w + 1) & (TAPN - 1);
+    z->w = w, z->total += (uint64_t)n, z->clk = d_clock(), z->seen -= n;
+}
+#define SPN 512                                         /* SPECTRUM keeps its averages at this many places, whatever is asked for */
+typedef struct {
+    tap_t tap;
+    float view[FD_SCOPEV];
+    /* the kinds for looks (10.11), moved only by whoever asks for the picture: the motion's place in its cycle, the
+     * TUNNEL's, what FOLLOWS hears, NOTE's jump and the note it jumped at, the stars, the bars, the clock last asked at */
+    float ph, tun, fol, jump, star[60][3], bar[24];
+    uint64_t note, clk;
+    uint32_t rng;
+} scope_t;
+typedef struct { tap_t tap; float pw[SPN], mx[SPN], view[FD_SPECV]; uint64_t last; int key; } spect_t;
+static void scope_run(void *state, const float *p, const fd_fxctx *x, float *l, float *r, int n) { (void)x; tap_put(&((scope_t *)state)->tap, l, r, n, p[SC_FREEZE] > 0.5f); }
+static void spect_run(void *state, const float *p, const fd_fxctx *x, float *l, float *r, int n) { (void)x; tap_put(&((spect_t *)state)->tap, l, r, n, p[11] > 0.5f); }
+
+/* EQ 8 (10.5): eight bands, or two sets of eight (L/R, M/S), each band up to four biquads (the 48 dB cuts). Bands move
+ * smoothly: what they are set to is followed in 20 ms, the filters made again every 16 frames, so a band swept under a
+ * held note does not zip. OVERSAMPLE runs the bands at twice the rate between two half-band filters. A flat EQ 8 (no
+ * band that changes anything, OUT at 0 dB, no oversampling) passes the sound through untouched, sample for sample */
+const char *const FD_E8_TYPE[E8T_N] = { "LOW CUT 12", "LOW CUT 48", "LOW SHELF", "BELL", "NOTCH", "HIGH SHELF", "HIGH CUT 12", "HIGH CUT 48" };
+static const int16_t E8_DEFT[8] = { E8T_LC12, E8T_LSH, E8T_BELL, E8T_BELL, E8T_BELL, E8T_BELL, E8T_HSH, E8T_HC12 };
+static const float E8_DEFF[8] = { 30, 100, 250, 600, 1500, 3500, 8000, 16000 };
+void x_blob_init(int kind, int16_t *b)
+{
+    int i;
+    memset(b, 0, sizeof(int16_t) * FD_MBLOB);
+    if (kind == IN_SCOPE)                               /* SCOPE: folded; TIME's other setting a quarter (the division SYNC first shows) */
+        b[SCB_TIME2] = (int16_t)(5.5f / 7.99f * 30000);
+    if (kind != IN_EQ8)
+        return;
+    for (i = 0; i < 16; i++) {
+        b[E8_B(i, E8_ON)] = (int16_t)(i % 8 != 0 && i % 8 != 7);        /* the cuts at the ends off, the rest on and flat */
+        b[E8_B(i, E8_TYPE)] = E8_DEFT[i % 8];
+        b[E8_B(i, E8_FREQ)] = (int16_t)lroundf(1200.0f * log2f(E8_DEFF[i % 8] / 20.0f));
+        b[E8_B(i, E8_GAIN)] = 0, b[E8_B(i, E8_Q)] = 71;
+    }
+    b[E8_SCALE] = 100, b[E8_OUT] = 0, b[E8_MODE] = 0, b[E8_EDIT] = 0, b[E8_ADQ] = 0, b[E8_OS] = 0, b[E8_SPEC] = 2, b[E8_BAND] = 0;
+}
+#define E8_ST 4
+#define HBN 31
+typedef struct { float c[E8_ST][5]; int n; } e8filt;
+typedef struct {
+    tap_t tap;                                          /* the spectrum drawn behind the curve: PRE or POST */
+    e8filt f[16];                                       /* each band's filters now (the view reads them for the curve) */
+    float cur[16][3];                                   /* each band's FREQ, GAIN and Q as they are followed */
+    float z[2][8][E8_ST][2];                            /* each channel's bands' state */
+    float up[2][2 * HBN], dn[2][2 * HBN];               /* the half-band filters' histories (oversampling) */
+    float og;                                           /* OUT, followed */
+    int mode, os, on, live[16], init;
+    float pw[SPN];                                      /* the view's: the spectrum's averages */
+    uint64_t last;
+    int key;
+} eq8_t;
+static float HB[HBN];
+static void hb_make(void)                               /* a 31-tap half-band low-pass, windowed sinc (Blackman), gain 1 */
+{
+    int i;
+    float sum = 0;
+    if (HB[HBN / 2] != 0)
+        return;
+    for (i = 0; i < HBN; i++) {
+        const float m = (float)(i - HBN / 2), sinc = m == 0 ? 0.5f : sinf(PI * 0.5f * m) / (PI * m);
+        const float wb = 0.42f - 0.5f * cosf(2 * PI * (float)i / (HBN - 1)) + 0.08f * cosf(4 * PI * (float)i / (HBN - 1));
+        HB[i] = sinc * wb, sum += HB[i];
+    }
+    for (i = 0; i < HBN; i++)
+        HB[i] /= sum;
+}
+/* one band's filters, by its type (Robert Bristow-Johnson's forms; the 48 dB cuts four Butterworth sections, the last
+ * one's Q scaled by Q against 0.71). 0: it changes nothing (a bell or a shelf at 0 dB) */
+static int e8_make(int ty, float f, float g, float q, float sr, int adq, e8filt *o)
+{
+    static const float BQ[4] = { 0.50979558f, 0.60134489f, 0.89997622f, 2.5629154f };
+    const float fl = f > sr * 0.49f ? sr * 0.49f : f < 10 ? 10 : f, w = 2 * PI * fl / sr, cs = cosf(w), sn = sinf(w), A = powf(10.0f, g / 40.0f);
+    int k;
+    q = q < 0.1f ? 0.1f : q > 18 ? 18 : q;
+    if ((ty == E8T_BELL || ty == E8T_LSH || ty == E8T_HSH) && fabsf(g) < 0.001f)
+        return o->n = 0;
+    if (ty == E8T_BELL && adq)
+        q *= 1.0f + fabsf(g) / 12.0f;                   /* ADAPT Q: a bell narrows as it is raised or cut */
+    o->n = ty == E8T_LC48 || ty == E8T_HC48 ? 4 : 1;
+    for (k = 0; k < o->n; k++) {
+        const float qq = o->n == 4 ? (k == 3 ? BQ[3] * q / 0.7071f : BQ[k]) : q, al = sn / (2 * qq);
+        float b0, b1, b2, a0, a1, a2;
+        if (ty == E8T_LC12 || ty == E8T_LC48)
+            b0 = (1 + cs) / 2, b1 = -(1 + cs), b2 = b0, a0 = 1 + al, a1 = -2 * cs, a2 = 1 - al;
+        else if (ty == E8T_HC12 || ty == E8T_HC48)
+            b0 = (1 - cs) / 2, b1 = 1 - cs, b2 = b0, a0 = 1 + al, a1 = -2 * cs, a2 = 1 - al;
+        else if (ty == E8T_NOTCH)
+            b0 = 1, b1 = -2 * cs, b2 = 1, a0 = 1 + al, a1 = -2 * cs, a2 = 1 - al;
+        else if (ty == E8T_BELL)
+            b0 = 1 + al * A, b1 = -2 * cs, b2 = 1 - al * A, a0 = 1 + al / A, a1 = -2 * cs, a2 = 1 - al / A;
+        else {
+            const float sq = 2 * sqrtf(A) * al, sg = ty == E8T_LSH ? 1.0f : -1.0f;
+            b0 = A * ((A + 1) - sg * (A - 1) * cs + sq), b1 = sg * 2 * A * ((A - 1) - sg * (A + 1) * cs), b2 = A * ((A + 1) - sg * (A - 1) * cs - sq);
+            a0 = (A + 1) + sg * (A - 1) * cs + sq, a1 = -sg * 2 * ((A - 1) + sg * (A + 1) * cs), a2 = (A + 1) + sg * (A - 1) * cs - sq;
+        }
+        o->c[k][0] = b0 / a0, o->c[k][1] = b1 / a0, o->c[k][2] = b2 / a0, o->c[k][3] = a1 / a0, o->c[k][4] = a2 / a0;
+    }
+    return o->n;
+}
+static inline float e8_band(const e8filt *f, float (*st)[2], float v)
+{
+    int k;
+    for (k = 0; k < f->n; k++) {
+        const float *c = f->c[k], y = c[0] * v + st[k][0];
+        st[k][0] = c[1] * v - c[3] * y + st[k][1], st[k][1] = c[2] * v - c[4] * y;
+        v = y;
+    }
+    return v;
+}
+static const int16_t *e8_blob_default(void)
+{
+    static int16_t d[FD_MBLOB];
+    static int made;
+    if (!made)
+        x_blob_init(IN_EQ8, d), made = 1;
+    return d;
+}
+static void e8_target(const float *p, const int16_t *b, int k, float *f, float *g, float *q)
+{
+    const float sc = (float)b[E8_SCALE] / 100.0f;
+    *f = k < 8 ? expmap(20, 20000, p[k]) : 20.0f * powf(2.0f, (float)b[E8_B(k, E8_FREQ)] / 1200.0f);
+    *g = (k < 8 ? -15.0f + 30.0f * p[8 + k] : (float)b[E8_B(k, E8_GAIN)] / 100.0f) * sc;
+    *q = (float)b[E8_B(k, E8_Q)] / 100.0f;
+}
+static void eq8_run(void *state, const float *p, const fd_fxctx *x, float *l, float *r, int n)
+{
+    eq8_t *z = state;
+    const int16_t *b = x->blob ? x->blob : e8_blob_default();
+    const int mode = b[E8_MODE] < 0 || b[E8_MODE] > 2 ? 0 : b[E8_MODE], os = b[E8_OS] != 0, spec = b[E8_SPEC], nb = mode ? 16 : 8;
+    const float sr = os ? 2.0f * FD_SR : (float)FD_SR, og = powf(10.0f, (float)b[E8_OUT] / 2000.0f);
+    const float sm = 1.0f - expf(-16.0f / (FD_SR * 0.02f)), gs = 1.0f - expf(-1.0f / (FD_SR * 0.02f));
+    int i, k, at, any = 0;
+    if (spec == 1)
+        tap_put(&z->tap, l, r, n, 0);
+    hb_make();
+    if (mode != z->mode || os != z->os) {               /* another arrangement: its filters start afresh */
+        memset(z->z, 0, sizeof z->z), memset(z->up, 0, sizeof z->up), memset(z->dn, 0, sizeof z->dn);
+        z->mode = mode, z->os = os, z->init = 0;
+    }
+    if (!z->init) {
+        for (k = 0; k < 16; k++)
+            e8_target(p, b, k, &z->cur[k][0], &z->cur[k][1], &z->cur[k][2]);
+        z->og = og;
+    }
+    for (at = 0; at < n; at += 16) {
+        const int m = n - at < 16 ? n - at : 16;
+        any = 0;
+        for (k = 0; k < nb; k++) {                      /* each band followed toward where it is set, and made again if it moved */
+            float tf, tg, tq;
+            const int on = b[E8_B(k, E8_ON)] != 0, ty = b[E8_B(k, E8_TYPE)] < 0 || b[E8_B(k, E8_TYPE)] >= E8T_N ? E8T_BELL : b[E8_B(k, E8_TYPE)];
+            e8_target(p, b, k, &tf, &tg, &tq);
+            if (!on) {
+                z->f[k].n = 0, z->live[k] = 0, z->cur[k][0] = tf, z->cur[k][1] = tg, z->cur[k][2] = tq;
+                continue;
+            }
+            if (z->init) {
+                const float lf = logf(z->cur[k][0]);
+                z->cur[k][0] = expf(lf + (logf(tf) - lf) * sm), z->cur[k][1] += (tg - z->cur[k][1]) * sm, z->cur[k][2] += (tq - z->cur[k][2]) * sm;
+            } else
+                z->cur[k][0] = tf, z->cur[k][1] = tg, z->cur[k][2] = tq;
+            if (!z->live[k] || z->init == 0 || fabsf(z->cur[k][0] - tf) > 1e-3f * tf || fabsf(z->cur[k][1] - tg) > 1e-4f || fabsf(z->cur[k][2] - tq) > 1e-4f || z->live[k] != ty + 1 + 16 * (b[E8_ADQ] != 0)) {
+                if (!e8_make(ty, z->cur[k][0], z->cur[k][1], z->cur[k][2], sr, b[E8_ADQ] != 0, &z->f[k])) {      /* flat now: its state let go, where its set runs */
+                    if (mode == 0) memset(z->z[0][k & 7], 0, sizeof z->z[0][0]), memset(z->z[1][k & 7], 0, sizeof z->z[0][0]);
+                    else memset(z->z[k >> 3][k & 7], 0, sizeof z->z[0][0]);
+                }
+                z->live[k] = ty + 1 + 16 * (b[E8_ADQ] != 0);
+            }
+            any |= z->f[k].n > 0;
+        }
+        z->init = 1;
+        if (!any && !os && fabsf(z->og - 1) < 1e-6f && fabsf(og - 1) < 1e-6f)
+            continue;                                   /* flat: untouched */
+        for (i = at; i < at + m; i++) {
+            float v[2], o2[2];
+            int c;
+            if (mode == 2) v[0] = (l[i] + r[i]) * 0.5f, v[1] = (l[i] - r[i]) * 0.5f;
+            else v[0] = l[i], v[1] = r[i];
+            for (c = 0; c < 2; c++) {
+                const int set = mode ? c : 0;
+                if (os) {                               /* twice the rate: zero-stuffed through the half-band, the bands, the half-band, every other */
+                    float *u = z->up[c], *d = z->dn[c], y[2];
+                    int h, j;
+                    for (h = 0; h < 2; h++) {
+                        float a = 0;
+                        memmove(u + 1, u, sizeof(float) * (HBN - 1)), u[0] = h ? 0 : 2 * v[c];
+                        for (j = 0; j < HBN; j++) a += HB[j] * u[j];
+                        for (k = 0; k < 8; k++)
+                            if (z->f[set * 8 + k].n) a = e8_band(&z->f[set * 8 + k], z->z[c][k], a);
+                        y[h] = a;
+                    }
+                    memmove(d + 2, d, sizeof(float) * (HBN - 2)), d[1] = y[0], d[0] = y[1];
+                    o2[c] = 0;
+                    for (j = 0; j < HBN; j++) o2[c] += HB[j] * d[j];
+                } else {
+                    float a = v[c];
+                    for (k = 0; k < 8; k++)
+                        if (z->f[set * 8 + k].n) a = e8_band(&z->f[set * 8 + k], z->z[c][k], a);
+                    o2[c] = a;
+                }
+            }
+            z->og += (og - z->og) * gs;
+            if (mode == 2) l[i] = (o2[0] + o2[1]) * z->og, r[i] = (o2[0] - o2[1]) * z->og;
+            else l[i] = o2[0] * z->og, r[i] = o2[1] * z->og;
+        }
+    }
+    for (k = 0; k < 2; k++) {                           /* (nothing left to ring on a number that is not one) */
+        int j, q2;
+        for (j = 0; j < 8; j++)
+            for (q2 = 0; q2 < E8_ST; q2++)
+                if (!(z->z[k][j][q2][0] == z->z[k][j][q2][0]) || fabsf(z->z[k][j][q2][0]) > 1e6f)
+                    memset(z->z[k][j], 0, sizeof z->z[k][j]);
+    }
+    if (spec == 2)
+        tap_put(&z->tap, l, r, n, 0);
+}
+
 static const fd_fxclass C_DRIVE = { DT_DRIVE, sizeof(ins_t), drive_run, 0 }, C_CRUSH = { DT_CRUSH, sizeof(ins_t), crush_run, 0 };
 static const fd_fxclass C_FILTER = { DT_FILTER, sizeof(ins_t), filter_run, 0 }, C_COMP = { DT_COMP, sizeof(ins_t), comp_run, comp_meter };
 static const fd_fxclass C_EQ = { DT_EQ, sizeof(ins_t), eq_run, 0 }, C_TREM = { DT_TREM, sizeof(ins_t), trem_run, 0 };
@@ -366,8 +723,14 @@ static const fd_fxclass C_GATE = { DT_GATE, sizeof(ins_t), gate_run, gate_meter 
 /* the three large ones: each is one kind of effect whether it sits in a track's chain or on a return */
 static const fd_fxclass C_CHORUS = { DT_CHORUS, sizeof(chor_t), chorus_run, 0 }, C_DELAY = { DT_DELAY, sizeof(delay_t), delay_run, 0 };
 static const fd_fxclass C_REVERB = { DT_REVERB, sizeof(reverb_t), reverb_run, 0 };
+static const fd_fxclass C_UTIL = { DT_UTIL, sizeof(util_t), util_run, util_meter }, C_WIDTH = { DT_WIDTH, sizeof(width_t), width_run, 0 };
+static const fd_fxclass C_SCOPE = { DT_SCOPE, sizeof(scope_t), scope_run, 0 }, C_SPECT = { DT_SPECTRUM, sizeof(spect_t), spect_run, 0 };
+static const fd_fxclass C_EQ8 = { DT_EQ8, sizeof(eq8_t), eq8_run, 0 };
 static const fd_fxclass *const BY_INS[IN_N] = { 0, &C_DRIVE, &C_CRUSH, &C_FILTER, &C_COMP, &C_EQ, &C_TREM, &C_CHORUS, &C_GATE, &C_DELAY, &C_REVERB, &C_LOFI,
-    &ECF_CLASS[0], &ECF_CLASS[1], &ECF_CLASS[2], &ECF_CLASS[3], &ECF_CLASS[4], &ECF_CLASS[5], &ECF_CLASS[6], &ECF_CLASS[7], &ECF_CLASS[8], &ECF_CLASS[9], &ECF_CLASS[10], &ECF_CLASS[11], &ECF_CLASS[12], &ECF_CLASS[13], &ECF_CLASS[14], &ECF_CLASS[15], &ECF_CLASS[16] };
+    &ECF_CLASS[0], &ECF_CLASS[1], &ECF_CLASS[2], &ECF_CLASS[3], &ECF_CLASS[4], &ECF_CLASS[5], &ECF_CLASS[6], &ECF_CLASS[7], &ECF_CLASS[8], &ECF_CLASS[9], &ECF_CLASS[10], &ECF_CLASS[11], &ECF_CLASS[12], &ECF_CLASS[13], &ECF_CLASS[14], &ECF_CLASS[15], &ECF_CLASS[16],
+    &C_UTIL, &C_WIDTH, &C_SCOPE, &C_SPECT, &C_EQ8 };
+/* the engine's own kind of effect, as a chain holds it: for the checks, which run one alone (tools/basicstest.c) */
+const fd_fxclass *fx_class(int kind) { return kind > 0 && kind < IN_N ? BY_INS[kind] : 0; }
 static const fd_fxclass *const BY_RET[3] = { &C_DELAY, &C_REVERB, &C_CHORUS };
 static const int RET_BASE[3] = { FX_DL_TIME, FX_RV_SIZE, FX_CH_RATE };       /* where each kind's values begin in the returns' row */
 
@@ -517,6 +880,7 @@ int x_states(void)                                      /* how many effects hold
     return n;
 }
 void x_clock(double beats) { g_beats = beats; }
+double x_beats(void) { return g_beats; }
 void x_insert_reset(int t) { memset(LKM[t], 0, sizeof LKM[t]); }       /* after the chain is changed: no step's hold is left on a place that now holds another effect */
 void x_lock_clear(int t) { memset(LKM[t], 0, sizeof LKM[t]); }
 int x_lock_held(int t, int slot, const float **v) { *v = LKV[t & (FD_NT - 1)][slot & (FD_NINS - 1)]; return LKM[t & (FD_NT - 1)][slot & (FD_NINS - 1)]; }
@@ -541,6 +905,574 @@ float x_insert_gain(int t, int slot)
 {
     const fx_at *q = &PLI[t & (FD_NT - 1)][slot & (FD_NINS - 1)];
     return q->st && q->cls->meter ? q->cls->meter(q->st) : 1;
+}
+
+/* ------------------------------------------------------------------ the basics' pictures (never the sound's thread) */
+static void *tap_at(int t, int s, const fd_fxclass *c, const float **p)
+{
+    const fx_at *q;
+    if (t >= 0 && t < FD_NT && s >= 0 && s < FD_NINS)
+        q = &PLI[t][s], *p = P.t[t].insp[s];
+    else if (t == FD_NT || t == FD_NT + 1)
+        q = &PLR[t - FD_NT], *p = P.retp[t - FD_NT];
+    else
+        return 0;
+    return q->cls == c && q->st ? q->st : 0;
+}
+static float tap_ch(const tap_t *z, int ch, uint32_t i)  /* one frame as CHANNEL has it: L, R, L+R, (L and R), MID, SIDE */
+{
+    const float a = z->buf[0][i & (TAPN - 1)], b = z->buf[1][i & (TAPN - 1)];
+    return ch == 0 || ch == 3 ? a : ch == 1 ? b : ch == 2 ? a + b : ch == 4 ? (a + b) * 0.5f : (a - b) * 0.5f;
+}
+static float todb(float v) { return v > 1e-6f ? 20.0f * log10f(v) : -120.0f; }
+/* SCOPE: TIME, SYNC, BEAT, GAIN (times), CHANNEL, TRIGGER, LEVEL (dB; its bottom the middle), FREEZE, KIND (devices.c). What comes back: [0] what is drawn
+ * (0 one wave, 1 two, one over the other, 2 XY), [1] the peak and [2] the level (dB) of what is shown, [3] how much of
+ * the picture is filled yet (0..1: a NOTE trigger's picture fills as the note goes on); then FD_SCOPEW lowest and
+ * FD_SCOPEW highest of the first wave across the picture, the same of the second; or, XY, 2 FD_SCOPEW lefts then as
+ * many rights. Heights are times GAIN, 1 the picture's edge */
+const float *x_scope_view(int t, int s)
+{
+    static const float BEATS[8] = { 0.125f, 0.25f, 1.0f / 3, 0.5f, 2.0f / 3, 1, 2, 4 };     /* TIME with SYNC: the delay's list, 1/32 to a bar (10.12) */
+    const float *p;
+    scope_t *z = tap_at(t, s, &C_SCOPE, &p);
+    tap_t *k;
+    float *v, g, pk = 0;
+    double sq = 0;
+    int len, ch, trig, mode, sync, i, c;
+    uint32_t w, from;
+    if (!z)
+        return 0;
+    k = &z->tap, v = z->view;
+    k->seen = FD_SR * 2;                                /* keep recording for two seconds more */
+    w = k->w;
+    ch = (int)(p[SC_CHAN] + 0.5f), trig = (int)(p[SC_TRIG] + 0.5f), sync = p[SC_SYNC] > 0.5f;
+    len = sync ? (int)(BEATS[qt_div(p[SC_TIME])] * 60.0f / (P.bpm > 20 ? P.bpm : 120) * FD_SR) : (int)(expmap(1, 1000, p[SC_TIME]) * FD_SR / 1000.0f);
+    len = len < 16 ? 16 : len > FD_SR ? FD_SR : len;
+    if ((uint64_t)len > k->total)
+        len = (int)(k->total < 16 ? 16 : k->total);
+    g = expmap(1, 64, p[SC_GAIN]);
+    mode = (int)(p[SC_KIND] + 0.5f) == 1 ? 2 : ch == 3 ? 1 : 0;      /* (KIND: 1 XY; the kinds for looks ask x_scope_art) */
+    from = w - (uint32_t)len;
+    v[3] = 1;
+    if (trig == 1 || trig == 2) {                       /* the newest crossing of LEVEL that leaves a whole picture after it */
+        const float lv = p[SC_LEVEL] <= 0.001f ? 0 : powf(10.0f, (-60.0f + p[SC_LEVEL] * 60.0f) / 20.0f), sg = trig == 1 ? 1.0f : -1.0f;
+        const int back = len < FD_SR / 2 ? FD_SR / 2 : len;
+        for (i = 1; i < back && (uint32_t)(len + i + 1) < TAPN; i++) {
+            const uint32_t at = w - (uint32_t)len - (uint32_t)i;
+            if (sg * (tap_ch(k, ch, at - 1) - lv) < 0 && sg * (tap_ch(k, ch, at) - lv) >= 0) {
+                from = at;
+                break;
+            }
+        }
+    }
+    if (sync) {                                         /* SYNC: the sweep starts on the beat (10.12), the newest division's start that has a whole picture after it */
+        const double per = BEATS[qt_div(p[SC_TIME])] * 60.0 / (P.bpm > 20 ? P.bpm : 120) * FD_SR;
+        const int64_t tk = q_song_tick();
+        const double at = tk >= 0 ? (double)tk / FD_BAR * 4 * 60.0 / (P.bpm > 20 ? P.bpm : 120) * FD_SR : (double)k->clk;
+        const int ago = (int)fmod(at, per);
+        if (ago >= len)
+            from = w - (uint32_t)ago;
+        else if (ago + per < TAPN - 1 && (uint64_t)(ago + per) <= k->total)
+            from = w - (uint32_t)(ago + (int)per);
+    } else if (trig == 3 && t < FD_NT) {                /* the track's newest note: the picture starts there, and stands still while it is held */
+        const uint64_t nf = d_note_frame(t), clk = k->clk;
+        if (nf && nf <= clk && clk - nf < TAPN - 1) {
+            const int ago = (int)(clk - nf);
+            from = w - (uint32_t)ago;
+            if (ago < len)
+                v[3] = (float)ago / (float)len;
+        }
+    }
+    v[0] = (float)mode;
+    if (mode == 2) {                                    /* XY: left across, right up */
+        for (i = 0; i < 2 * FD_SCOPEW; i++) {
+            const uint32_t at = from + (uint32_t)((int64_t)i * len / (2 * FD_SCOPEW));
+            const float a = k->buf[0][at & (TAPN - 1)], b = k->buf[1][at & (TAPN - 1)];
+            v[4 + i] = a * g, v[4 + 2 * FD_SCOPEW + i] = b * g;
+        }
+    } else
+        for (c = 0; c < (mode == 1 ? 2 : 1); c++) {
+            const int cc = mode == 1 ? c : ch;
+            for (i = 0; i < FD_SCOPEW; i++) {
+                const int a = (int)((int64_t)i * len / FD_SCOPEW), b = (int)((int64_t)(i + 1) * len / FD_SCOPEW);
+                float lo = 1e9f, hi = -1e9f;
+                int j;
+                for (j = a; j < (b > a ? b : a + 1); j++) {
+                    const float y = tap_ch(k, cc, from + (uint32_t)j);
+                    lo = y < lo ? y : lo, hi = y > hi ? y : hi;
+                    if (fabsf(y) > pk) pk = fabsf(y);
+                    sq += (double)y * y;
+                }
+                if ((float)i / FD_SCOPEW >= v[3] && v[3] < 1)
+                    lo = hi = 0;                        /* not yet come */
+                v[4 + c * 2 * FD_SCOPEW + i] = lo * g, v[4 + c * 2 * FD_SCOPEW + FD_SCOPEW + i] = hi * g;
+            }
+        }
+    if (mode == 2)
+        for (i = 0; i < len; i++) {
+            const float y = tap_ch(k, 4, from + (uint32_t)i);
+            if (fabsf(y) > pk) pk = fabsf(y);
+            sq += (double)y * y;
+        }
+    v[1] = todb(pk), v[2] = todb((float)sqrt(sq / (double)(len * (mode == 1 ? 2 : 1))));
+    return v;
+}
+
+/* SPECTRUM: BLOCK, CHANNEL, REFRESH, AVERAGE, GRAPH, MAX, SCALE, RANGE, (8 and 9 unused), SLOPE, FREEZE. What comes back:
+ * [0] npts, [1] the top and [2] the bottom of the picture (dB), [3] the loudest place's frequency and [4] its level,
+ * [5] 0; then npts frequencies (Hz, where each place is), npts levels (dB, averaged and sloped), npts held peaks */
+static float FR[16384], FI[16384];
+static void fft(float *re, float *im, int n)            /* in place, radix 2 */
+{
+    int i, j, k, m;
+    for (i = 1, j = 0; i < n; i++) {
+        int bit = n >> 1;
+        for (; j & bit; bit >>= 1)
+            j ^= bit;
+        j ^= bit;
+        if (i < j) {
+            float a = re[i]; re[i] = re[j], re[j] = a;
+            a = im[i], im[i] = im[j], im[j] = a;
+        }
+    }
+    for (m = 2; m <= n; m <<= 1) {
+        const double th = -2 * 3.14159265358979 / m;
+        const float wr = (float)cos(th), wi = (float)sin(th);
+        for (k = 0; k < n; k += m) {
+            float cr = 1, ci = 0;
+            for (j = 0; j < m / 2; j++) {
+                const int a = k + j, b = a + m / 2;
+                const float tr = re[b] * cr - im[b] * ci, ti = re[b] * ci + im[b] * cr, nr = cr * wr - ci * wi;
+                re[b] = re[a] - tr, im[b] = im[a] - ti, re[a] += tr, im[a] += ti;
+                ci = cr * wi + ci * wr, cr = nr;
+            }
+        }
+    }
+}
+/* SCOPE's kinds (docs/DEVICES-PLAN.md 10.11): FRACTAL, TUNNEL, STARFIELD, PLASMA and BARS, worked out here from the
+ * tap by whoever asks (the page's worklet, the Move's screen), never in the sound's thread, so the page and the Move
+ * show the same thing at their own sizes. Values: 8 KIND (0 WAVE, 1 XY, then these five), 9 SPEED, 10 REACT, 11 FOLLOWS
+ * (LEVEL, BASS, HIGHS, NOTE), 12 SHAPE (0..2, read by the kind), 7 FREEZE, 1 SYNC (one cycle a bar). What comes back:
+ * [0] KIND, [1] the peak and [2] the level (dB) of the newest frames, [3] what FOLLOWS hears (0..1), [4] SHAPE, [5] W,
+ * [6] H, [7] how many items; from [8] the items:
+ *   FRACTAL, PLASMA: W x H cells, row by row, each 0 (nothing) to 4 (full ink): the dithers' five levels. Asked
+ *   for at no size (W 0), what they are made from instead, for the page to draw them in its own thread: FRACTAL the
+ *   constant (real, imaginary), PLASMA its time and the fourth sine's centre (x, y, 0..1 of the picture);
+ *   TUNNEL: twelve rectangles, smallest first, each its size (1: the picture's edge) and its centre (x, y, -1..1);
+ *   STARFIELD: sixty stars, each x, y (-1..1, outside not drawn) and its size (1 or 2 dots);
+ *   BARS: twenty-four heights 0..1, low to high */
+#define SC_STARS 60
+#define SC_BARS 24
+#define SC_RINGS 12
+#define SC_ARTMAX (8 + 320 * 200)
+static float SCART[SC_ARTMAX];
+static float sc_rand(uint32_t *r) { *r = *r * 1664525u + 1013904223u; return (float)(*r >> 8) / 16777216.0f; }
+static void sc_star(scope_t *z, int i, int shape, int fresh)       /* a star (re)born: OUT far away, IN near, ACROSS at the right */
+{
+    float *s = z->star[i];
+    s[0] = sc_rand(&z->rng) * 2 - 1, s[1] = sc_rand(&z->rng) * 2 - 1;
+    if (shape == 2) {                                   /* ACROSS: a depth for its speed, born at the right edge */
+        s[2] = 0.15f + 0.85f * sc_rand(&z->rng);
+        if (!fresh)
+            s[0] = 1.0f;
+    } else if (fresh)
+        s[2] = 0.12f + 0.88f * sc_rand(&z->rng);
+    else
+        s[2] = shape == 1 ? 0.12f + 0.06f * sc_rand(&z->rng) : 1.0f;
+}
+/* what FOLLOWS hears in the newest frames: LEVEL, BASS (under 200 Hz), HIGHS (over 4 kHz), 0..1 over -60..0 dB */
+static float sc_hear(const tap_t *k, int what)
+{
+    const uint32_t w = k->w;
+    const float a2 = 1.0f - expf(-2 * PI * 200.0f / FD_SR), a4 = 1.0f - expf(-2 * PI * 4000.0f / FD_SR);
+    float l1 = 0, l2 = 0, h1 = 0, y;
+    double sq = 0;
+    int i;
+    for (i = 0; i < 2048; i++) {                        /* the first half warms the filters, the second is measured */
+        const float x = tap_ch(k, 4, w - 2048u + (uint32_t)i);
+        l1 += (x - l1) * a2, l2 += (l1 - l2) * a2, h1 += (x - h1) * a4;
+        y = what == 1 ? l2 : what == 2 ? x - h1 : x;
+        if (i >= 1024)
+            sq += (double)y * y;
+    }
+    y = todb((float)sqrt(sq / 1024) * (what == 0 ? 1.0f : 2.0f));
+    return y < -60 ? 0 : y > 0 ? 1 : (y + 60) / 60;
+}
+const float *x_scope_art(int t, int s, int W, int H)
+{
+    static const float JC[3][2] = { { -0.4f, 0.6f }, { -0.8f, 0.156f }, { 0.36f, 0.1f } };    /* JULIA, DRAGON, DUST */
+    const float *p;
+    scope_t *z = tap_at(t, s, &C_SCOPE, &p);
+    tap_t *k;
+    float *v = SCART, dt, speed, react, fol, dph = 0;
+    uint64_t now;
+    int kind, shape, follows, frozen, sync, raster, i, j;
+    if (!z)
+        return 0;
+    k = &z->tap;
+    k->seen = FD_SR * 2;
+    kind = (int)(p[SC_KIND] + 0.5f), shape = (int)(p[SC_SHAPE] + 0.5f), follows = (int)(p[SC_FOLLOWS] + 0.5f);
+    kind = kind < 0 ? 0 : kind > 6 ? 6 : kind, shape = shape < 0 ? 0 : shape > 2 ? 2 : shape;
+    frozen = p[SC_FREEZE] > 0.5f, sync = p[SC_SYNC] > 0.5f, speed = p[SC_SPEED], react = p[SC_REACT];
+    raster = W > 0 && H > 0;
+    W = W < 1 ? 1 : W > 320 ? 320 : W, H = H < 1 ? 1 : H > 200 ? 200 : H;
+    now = d_clock();
+    dt = z->clk ? (float)(int64_t)(now - z->clk) / FD_SR : 0;
+    dt = dt < 0 ? 0 : dt > 0.1f ? 0.1f : dt;
+    z->clk = now;
+    if (!z->rng) {
+        z->rng = 0x5C0FEu + (uint32_t)(t * 8 + s);
+        for (i = 0; i < SC_STARS; i++)
+            sc_star(z, i, shape, 1);
+    }
+    if (frozen)                                         /* FREEZE: the picture stands */
+        dt = 0;
+    else {
+        /* what FOLLOWS hears, smoothed: up at once, down over about 150 ms; NOTE jumps at each new note and falls */
+        const uint64_t nf = t < FD_NT ? d_note_frame(t) : 0;
+        float h;
+        if (nf && nf != z->note)
+            z->note = nf, z->jump = 1;
+        z->jump *= expf(-dt / 0.25f);
+        h = follows == 3 ? z->jump : k->total > 2048 ? sc_hear(k, follows) : 0;
+        z->fol = h > z->fol ? h : z->fol + (h - z->fol) * (1.0f - expf(-dt / 0.15f));
+    }
+    fol = z->fol;
+    if (!frozen) {                                      /* the motion: SPEED's own, or SYNC's one cycle a bar; REACT adds to it for TUNNEL and STARFIELD */
+        const float add = (kind == 3 || kind == 4) ? react * fol * 1.5f : 0;
+        if (sync) {
+            const int64_t tk = q_song_tick();
+            const double bars = tk >= 0 ? (double)tk / FD_BAR : (double)now * (P.bpm > 20 ? P.bpm : 120) / (60.0 * FD_SR * 4);
+            const double f = bars - floor(bars);
+            dph = (float)(f - z->ph + (f < z->ph - 0.5 ? 1 : 0));
+            dph = dph < 0 ? 0 : dph > 0.5f ? 0 : dph;
+            z->ph = (float)f;
+            dph += add * dt;
+        } else {
+            dph = (0.02f + 0.5f * speed + add) * dt;
+            z->ph += dph, z->ph -= floorf(z->ph);
+        }
+    }
+    v[0] = (float)kind, v[3] = fol, v[4] = (float)shape, v[5] = (float)W, v[6] = (float)H, v[7] = 0;
+    {
+        float pk = 0;
+        double sq = 0;
+        for (i = 0; i < 1024; i++) {
+            const float y = tap_ch(k, 4, k->w - 1024u + (uint32_t)i);
+            pk = fabsf(y) > pk ? fabsf(y) : pk, sq += (double)y * y;
+        }
+        v[1] = todb(pk), v[2] = todb((float)sqrt(sq / 1024));
+    }
+    if (kind == 2) {                                    /* FRACTAL: a Julia set; its constant turns round a small circle, widened by what is heard */
+        const float r = 0.012f + 0.08f * react * fol, an = 2 * PI * z->ph;
+        const float cr = JC[shape][0] + r * cosf(an), ci = JC[shape][1] + r * sinf(an), sy = 1.9f / (float)H, sx = sy;
+        v[8] = cr, v[9] = ci, v[7] = 2;
+        for (j = 0; j < H && raster; j++)
+            for (i = 0; i < W; i++) {
+                float zr = ((float)i + 0.5f - W * 0.5f) * sx, zi = ((float)j + 0.5f - H * 0.5f) * sy;
+                int n;
+                for (n = 0; n < 40 && zr * zr + zi * zi < 4; n++) {
+                    const float nr = zr * zr - zi * zi + cr;
+                    zi = 2 * zr * zi + ci, zr = nr;
+                }
+                v[8 + j * W + i] = n >= 40 ? 4 : n >= 16 ? 3 : n >= 9 ? 2 : n >= 6 ? 1 : 0;
+            }
+        if (raster)
+            v[7] = (float)(W * H);
+    } else if (kind == 5) {                             /* PLASMA: four sines summed, the fourth's centre moved by what is heard */
+        const float tt = 2 * PI * z->ph, asp = (float)W / (float)H;
+        const float cu = 0.5f + 0.45f * react * fol * cosf(tt * 2), cx = asp * cu, cy = 0.5f + 0.45f * react * fol * sinf(tt * 3);
+        v[8] = tt, v[9] = cu, v[10] = cy, v[7] = 3;
+        for (j = 0; j < H && raster; j++)
+            for (i = 0; i < W; i++) {
+                const float x = asp * ((float)i + 0.5f) / (float)W, y = ((float)j + 0.5f) / (float)H;
+                const float d = sqrtf((x - cx) * (x - cx) + (y - cy) * (y - cy));
+                float f, u;
+                int lv;
+                if (shape == 2)                         /* RINGS: the fourth's rings first */
+                    f = 2.2f * sinf(d * 22 - tt * 2) + 0.9f * sinf(x * 5 + tt) + 0.9f * sinf(y * 6 - tt);
+                else
+                    f = sinf(x * 7 + tt) + sinf(y * 6 - tt) + sinf((x + y) * 5 + tt) + sinf(d * 12 - tt);
+                u = (f + 4) / 8;
+                if (shape == 1)                         /* BANDS: the levels as contours */
+                    u = u * 3 - floorf(u * 3);
+                lv = (int)(u * 5);
+                v[8 + j * W + i] = (float)(lv < 0 ? 0 : lv > 4 ? 4 : lv);
+            }
+        if (raster)
+            v[7] = (float)(W * H);
+    } else if (kind == 3) {                             /* TUNNEL: twelve rectangles growing toward the viewer; what is heard pushes the centre */
+        const float push = 0.6f * react * fol, an = 2 * PI * z->ph * 0.5f;
+        z->tun += dph * (SC_RINGS > 0 ? 1 : 0), z->tun -= floorf(z->tun);
+        for (i = 0; i < SC_RINGS; i++) {
+            float d = (float)i / SC_RINGS + z->tun;
+            d -= floorf(d);
+            {
+                const float sz = 0.05f * powf(22.0f, d);
+                v[8 + 3 * i] = sz, v[9 + 3 * i] = push * cosf(an) * (1 - (sz > 1 ? 1 : sz)), v[10 + 3 * i] = push * sinf(an) * (1 - (sz > 1 ? 1 : sz));
+            }
+        }
+        for (i = 0; i < SC_RINGS; i++)                  /* smallest first */
+            for (j = i + 1; j < SC_RINGS; j++)
+                if (v[8 + 3 * j] < v[8 + 3 * i]) {
+                    int c;
+                    for (c = 0; c < 3; c++) { const float a = v[8 + 3 * i + c]; v[8 + 3 * i + c] = v[8 + 3 * j + c], v[8 + 3 * j + c] = a; }
+                }
+        v[7] = SC_RINGS;
+    } else if (kind == 4) {                             /* STARFIELD: sixty stars, OUT from the centre, IN toward it, or ACROSS */
+        const float mv = dph * 1.6f;
+        for (i = 0; i < SC_STARS; i++) {
+            float *st = z->star[i], px, py;
+            if (shape == 2) {
+                st[0] -= mv * (1.25f - st[2]) * 2;
+                if (st[0] < -1) sc_star(z, i, shape, 0);
+                px = st[0], py = st[1];
+            } else {
+                st[2] += shape == 1 ? mv * st[2] * 2 : -mv * st[2] * 2;
+                px = st[0] * 0.12f / st[2], py = st[1] * 0.12f / st[2];
+                if (st[2] < 0.04f || st[2] > 1.0f || fabsf(px) > 1.05f || fabsf(py) > 1.05f)
+                    sc_star(z, i, shape, 0), px = st[0] * 0.12f / st[2], py = st[1] * 0.12f / st[2];
+            }
+            v[8 + 3 * i] = px, v[9 + 3 * i] = py, v[10 + 3 * i] = shape == 2 ? (st[2] < 0.4f ? 2 : 1) : (st[2] < 0.15f ? 2 : 1);
+        }
+        v[7] = SC_STARS;
+    } else if (kind == 6) {                             /* BARS: 24 from the spectrum; REACT their height, SPEED how fast they fall */
+        const int n = 1024;
+        const float norm = 16.0f / ((float)n * (float)n), fall = (0.3f + 4.0f * speed) * dt, gain = 0.3f + 1.4f * react;
+        for (i = 0; i < n; i++) {
+            const float h = 0.5f - 0.5f * cosf(2 * PI * (float)i / (float)n);
+            FR[i] = tap_ch(k, 4, k->w - (uint32_t)n + (uint32_t)i) * h, FI[i] = 0;
+        }
+        fft(FR, FI, n);
+        for (i = 0; i < SC_BARS; i++) {
+            const float f0 = 40.0f * powf(400.0f, (float)i / SC_BARS), f1 = 40.0f * powf(400.0f, (float)(i + 1) / SC_BARS), bw = FD_SR / (float)n;
+            int b0 = (int)(f0 / bw + 0.5f), b1 = (int)(f1 / bw + 0.5f), b;
+            float m = 0, h;
+            b0 = b0 < 1 ? 1 : b0, b1 = b1 < b0 ? b0 : b1 > n / 2 ? n / 2 : b1;
+            for (b = b0; b <= b1; b++) {
+                const float e = (FR[b] * FR[b] + FI[b] * FI[b]) * norm;
+                m = e > m ? e : m;
+            }
+            h = (10.0f * log10f(m > 1e-12f ? m : 1e-12f) + 60) / 60 * gain;
+            h = h < 0 ? 0 : h > 1 ? 1 : h;
+            if (frozen)
+                h = z->bar[i];
+            z->bar[i] = h > z->bar[i] ? h : z->bar[i] - fall > h ? z->bar[i] - fall : h;
+            v[8 + i] = z->bar[i];
+        }
+        v[7] = SC_BARS;
+    }
+    return v;
+}
+
+static float sp_freq(int scale, int i, int n)           /* where place i of n is: LIN 0..20 kHz evenly; LOG and SEMITONES 20 Hz..20 kHz by ratio */
+{
+    return scale == 0 ? 20000.0f * (float)i / (float)(n - 1) : 20.0f * powf(1000.0f, (float)i / (float)(n - 1));
+}
+/* the newest n frames of a tap, as channel ch has them, into SPN places by SCALE, each place's power moved toward the
+ * reading by its share a (1: the reading alone) */
+static void sp_read(const tap_t *k, int n, int ch, int scale, float *pw, float a)
+{
+    const uint32_t w = k->w;
+    const float norm = 16.0f / ((float)n * (float)n); /* a sine peaking at 1 reads 0 dB (Hann's half, the one side); between two bins up to 1.4 dB less */
+    int i;
+    for (i = 0; i < n; i++) {
+        const float h = 0.5f - 0.5f * cosf(2 * PI * (float)i / (float)n);
+        FR[i] = tap_ch(k, ch, w - (uint32_t)n + (uint32_t)i) * h, FI[i] = 0;
+    }
+    fft(FR, FI, n);
+    for (i = 0; i < SPN; i++) {                         /* each place: the loudest bin from it to the next */
+        const float f0 = sp_freq(scale, i, SPN), f1 = sp_freq(scale, i + 1, SPN), bw = FD_SR / (float)n;
+        int b0 = (int)(f0 / bw + 0.5f), b1 = (int)(f1 / bw + 0.5f), b;
+        float m = 0;
+        b0 = b0 < 1 ? 1 : b0 > n / 2 ? n / 2 : b0, b1 = b1 < b0 ? b0 : b1 > n / 2 ? n / 2 : b1;
+        if (b1 <= b0 + 1) {                             /* narrower than a bin (the lows): between the two nearest, not a step */
+            const float fb = f0 / bw;
+            int k0 = (int)fb;
+            float u;
+            k0 = k0 < 1 ? 1 : k0 > n / 2 - 1 ? n / 2 - 1 : k0, u = fb - (float)k0, u = u < 0 ? 0 : u > 1 ? 1 : u;
+            m = ((FR[k0] * FR[k0] + FI[k0] * FI[k0]) * (1 - u) + (FR[k0 + 1] * FR[k0 + 1] + FI[k0 + 1] * FI[k0 + 1]) * u) * norm;
+        } else
+            for (b = b0; b <= b1; b++) {
+                const float e = (FR[b] * FR[b] + FI[b] * FI[b]) * norm;
+                m = e > m ? e : m;
+            }
+        pw[i] += (m - pw[i]) * a;
+    }
+}
+const float *x_spectrum_view(int t, int s, int npts)
+{
+    static const int BLK[] = { 1024, 2048, 4096, 8192, 16384 };
+    static const float SLOPE[] = { 0, 3, 4.5f };
+    const float *p;
+    spect_t *z = tap_at(t, s, &C_SPECT, &p);
+    tap_t *k;
+    float *v;
+    int i, n, ch, scale, key;
+    if (!z)
+        return 0;
+    k = &z->tap, v = z->view;
+    k->seen = FD_SR * 2;
+    npts = npts < 2 ? 2 : npts > FD_SPECW ? FD_SPECW : npts;
+    n = BLK[(int)(p[0] + 0.5f) % 5], ch = (int)(p[1] + 0.5f) % 5, scale = (int)(p[6] + 0.5f) % 3;
+    if (ch == 3) ch = 4; else if (ch == 4) ch = 5;    /* (its list has no "L and R": MID and SIDE are tap_ch's 4 and 5) */
+    key = n * 16 + ch * 4 + scale;
+    if (key != z->key || p[5] < 0.5f) {                 /* the max is let go when MAX is off, and all starts again when what is read changes */
+        if (key != z->key)
+            for (i = 0; i < SPN; i++)
+                z->pw[i] = 0;
+        for (i = 0; i < SPN; i++)
+            z->mx[i] = -200;
+    }
+    if (key != z->key || k->total - z->last >= (uint64_t)(expmap(10, 500, p[2]) * FD_SR / 1000.0f)) {
+        z->key = key, z->last = k->total;
+        sp_read(k, n, ch, scale, z->pw, 1.0f / (p[3] < 1 ? 1 : p[3]));      /* AVERAGE: each new reading's share */
+    }
+    {
+        const float sl = SLOPE[(int)(p[10] + 0.5f) % 3];
+        float top = -200, pkf = 0;
+        v[0] = (float)npts;
+        for (i = 0; i < npts; i++) {
+            const int a = i * SPN / npts, b = (i + 1) * SPN / npts;
+            const float f = sp_freq(scale, a, SPN);
+            float m = 0, d;
+            int j;
+            for (j = a; j < (b > a ? b : a + 1); j++)
+                m = z->pw[j] > m ? z->pw[j] : m;
+            d = (m > 1e-14f ? 10.0f * log10f(m) : -140.0f) + (f > 1 ? sl * log2f(f / 1000.0f) : 0);
+            v[6 + i] = f, v[6 + npts + i] = d;
+            for (j = a; j < (b > a ? b : a + 1); j++)
+                if (d > z->mx[j]) z->mx[j] = d;
+            v[6 + 2 * npts + i] = z->mx[a];
+            if (d > top) top = d, pkf = f;
+        }
+        v[3] = pkf, v[4] = top;
+        const int rg = (int)(p[7] + 0.5f);
+        if (rg <= 0)                                    /* RANGE AUTO: the loudest a little under the top, 90 dB shown */
+            v[1] = 6.0f * ceilf((top + 3) / 6.0f), v[1] = v[1] < -30 ? -30 : v[1], v[2] = v[1] - 90;    /* (never under -30: silence is not drawn as a wall) */
+        else                                            /* 48, 72, 96 or 120 dB: the top at 0 dB, the bottom that far under (10.9) */
+            v[1] = 0, v[2] = -24.0f - 24.0f * (float)(rg > 4 ? 4 : rg);
+        v[5] = 0;
+    }
+    return v;
+}
+
+/* the panels' live pictures for the basics, one call for any of them (core/view.c w_fxview): [0] how many numbers
+ * follow, then UTILITY: the peaks in, left and right, and out, since the last look; WIDTH: how well it folds to
+ * mono (0 it cancels, 0.5 two sounds unrelated, 1 mono), then FD_WDOTS lefts and as many rights of what leaves;
+ * SCOPE: x_scope_view's; SPECTRUM: x_spectrum_view's at n places */
+#define FD_WDOTS 160
+const float *x_fx_view(int t, int s, int n)
+{
+    static float v[1 + 8 + 320 * 200];                  /* (the largest: SCOPE's kinds at 320 by 200 cells) */
+    const fx_at *q;
+    const float *p;
+    int i;
+    if (t >= 0 && t < FD_NT && s >= 0 && s < FD_NINS) q = &PLI[t][s];
+    else if (t == FD_NT || t == FD_NT + 1) q = &PLR[t - FD_NT];
+    else return 0;
+    v[0] = 0;
+    if (!q->st || !q->cls)
+        return v;
+    if (q->cls == &C_UTIL) {
+        util_t *z = q->st;
+        for (i = 0; i < 4; i++)
+            v[1 + i] = z->pk[i], z->pk[i] = 0;
+        v[0] = 4;
+    } else if (q->cls == &C_WIDTH) {
+        width_t *z = q->st;
+        const uint32_t w = z->tw;
+        double ss = 0, sm = 0;
+        z->seen = FD_SR;
+        for (i = 0; i < WTAP; i++) {
+            const float a = z->tap[0][(w + i) & (WTAP - 1)], b = z->tap[1][(w + i) & (WTAP - 1)];
+            ss += (double)a * a + (double)b * b, sm += (double)(a + b) * (a + b);
+        }
+        v[1] = ss > 1e-12 ? (float)(sm / (2 * ss)) : 1;
+        for (i = 0; i < FD_WDOTS; i++) {
+            const uint32_t at = (w - (uint32_t)WTAP + (uint32_t)(i * WTAP / FD_WDOTS)) & (WTAP - 1);
+            v[2 + i] = z->tap[0][at], v[2 + FD_WDOTS + i] = z->tap[1][at];
+        }
+        v[0] = 1 + 2 * FD_WDOTS;
+    } else if (q->cls == &C_SCOPE && n >= 1 && t < FD_NT && P.t[t].insp[s][SC_KIND] >= 1.5f && (p = x_scope_art(t, s, n / 1000, n % 1000))) {
+        const int k = 8 + (int)p[7] * ((int)p[0] == 3 || (int)p[0] == 4 ? 3 : 1);     /* SCOPE's kinds for looks (10.11): n is W * 1000 + H, or 1 for what FRACTAL and PLASMA are made from */
+        memcpy(v + 1, p, sizeof(float) * (size_t)k), v[0] = (float)k;
+    } else if (q->cls == &C_SCOPE && (p = x_scope_view(t, s))) {
+        memcpy(v + 1, p, sizeof(float) * FD_SCOPEV), v[0] = FD_SCOPEV;
+    } else if (q->cls == &C_EQ8 && (p = x_eq8_view(t, s, n < 2 ? 256 : n))) {
+        const int k = 4 + 4 * (int)p[0];
+        memcpy(v + 1, p, sizeof(float) * (size_t)k), v[0] = (float)k;
+    } else if (q->cls == &C_SPECT && (p = x_spectrum_view(t, s, n))) {
+        const int k = 6 + 3 * (n < 2 ? 2 : n > FD_SPECW ? FD_SPECW : n);
+        memcpy(v + 1, p, sizeof(float) * (size_t)k), v[0] = (float)k;
+    }
+    return v;
+}
+
+/* EQ 8's picture: [0] npts, [1] MODE, [2] EDIT, [3] the spectrum's top in dB (0: none drawn); then npts frequencies
+ * (20 Hz to 20 kHz by ratio), the set being edited's curve (dB), the other set's (dB; all 0 in STEREO), the spectrum
+ * (dB) of the channel being edited, PRE or POST as SPECTRUM says. The curves are the filters' own response, as they
+ * are now (so they move with modulation) */
+static float e8_db(const e8filt *f, float w)
+{
+    double m = 1;
+    int k;
+    for (k = 0; k < f->n; k++) {
+        const float *c = f->c[k];
+        const double cr = cos(w), ci = -sin(w), c2r = cos(2 * w), c2i = -sin(2 * w);
+        const double nr = c[0] + c[1] * cr + c[2] * c2r, ni = c[1] * ci + c[2] * c2i, dr = 1 + c[3] * cr + c[4] * c2r, di = c[3] * ci + c[4] * c2i;
+        m *= sqrt((nr * nr + ni * ni) / (dr * dr + di * di + 1e-30));
+    }
+    return (float)(20 * log10(m > 1e-12 ? m : 1e-12));
+}
+const float *x_eq8_view(int t, int s, int npts)
+{
+    static float v[4 + 4 * 512];
+    const fx_at *q;
+    const int16_t *b;
+    eq8_t *z;
+    int i, k, mode, edit, spec;
+    float sr;
+    if (t < 0 || t >= FD_NT || s < 0 || s >= FD_NINS)
+        return 0;
+    q = &PLI[t][s];
+    if (q->cls != &C_EQ8 || !q->st)
+        return 0;
+    z = q->st, b = P.t[t].iblob[s];
+    npts = npts < 2 ? 2 : npts > 512 ? 512 : npts;
+    mode = b[E8_MODE] < 0 || b[E8_MODE] > 2 ? 0 : b[E8_MODE], edit = mode && b[E8_EDIT] ? 1 : 0, spec = b[E8_SPEC];
+    sr = z->os ? 2.0f * FD_SR : (float)FD_SR;
+    v[0] = (float)npts, v[1] = (float)mode, v[2] = (float)edit, v[3] = 0;
+    for (i = 0; i < npts; i++) {
+        const float f = sp_freq(1, i, npts), w = 2 * PI * f / sr;
+        float a = 0, o = 0;
+        for (k = 0; k < 8; k++) {
+            a += e8_db(&z->f[edit * 8 + k], w);
+            if (mode)
+                o += e8_db(&z->f[(1 - edit) * 8 + k], w);
+        }
+        v[4 + i] = f, v[4 + npts + i] = a, v[4 + 2 * npts + i] = o, v[4 + 3 * npts + i] = -200;
+    }
+    if (spec == 1 || spec == 2) {                       /* the spectrum behind: asked for, so it records */
+        const int ch = mode == 0 ? 4 : mode == 1 ? edit : 4 + edit, key = ch * 4 + spec;
+        z->tap.seen = FD_SR * 2;
+        if (key != z->key)
+            memset(z->pw, 0, sizeof z->pw), z->key = key;
+        if (z->tap.total >= 4096 && z->tap.total - z->last >= FD_SR / 25) {
+            z->last = z->tap.total;
+            sp_read(&z->tap, 4096, ch, 1, z->pw, 0.5f);
+        }
+        for (i = 0; i < npts; i++) {
+            const int a = i * SPN / npts, e = (i + 1) * SPN / npts;
+            float m = 0;
+            int j;
+            for (j = a; j < (e > a ? e : a + 1); j++)
+                m = z->pw[j] > m ? z->pw[j] : m;
+            v[4 + 3 * npts + i] = m > 1e-14f ? 10.0f * log10f(m) : -140.0f;
+        }
+        v[3] = 1;
+    }
+    return v;
 }
 
 void x_begin(int n) { memset(g_bus, 0, sizeof g_bus); plan(); (void)n; }
@@ -575,7 +1507,7 @@ void x_insert_one(int t, int s, float *l, float *r, int n)
     const fd_track *tr = &P.t[t];
     const fx_at *q = &PLI[t][s];
     const float *p = tr->insp[s];
-    const fd_fxctx x = { FD_SR, P.bpm, g_beats, 0 };
+    const fd_fxctx x = { FD_SR, P.bpm, g_beats, 0, tr->iblob[s] };
     float held[FD_INSP];
     int i;
     if (!q->st || (tr->off & (OFF_INS << s)))           /* none there, switched off, or its state not yet come: the sound passes */
@@ -595,7 +1527,7 @@ void x_insert_one(int t, int s, float *l, float *r, int n)
 void x_mix(float *l, float *r, int n)
 {
     const float *f = P.fx;
-    const fd_fxctx x = { FD_SR, P.bpm, g_beats, 1 };
+    const fd_fxctx x = { FD_SR, P.bpm, g_beats, 1, 0 };
     int i, bus;
     for (bus = 0; bus < 2; bus++) {                     /* return A, then return B: whichever effect each holds, given its bus, adds what it makes of it */
         const fx_at *q = &PLR[bus];

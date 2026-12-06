@@ -39,7 +39,7 @@ cc 49 127               # its list: COPY
 tap 3
 cc 49 0
 expect ov=6
-cc 14 8                 # (past MACRO MAP: every track's effects reach its macros, docs/DEVICES-PLAN.md 7.4)
+cc 14 9                 # (past MACRO MAP: every track's effects reach its macros, docs/DEVICES-PLAN.md 7.4; and MACROS, 9.2)
 said Copy: this device as it stands
 tap 3
 said DRIVE copied

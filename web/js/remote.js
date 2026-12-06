@@ -85,7 +85,7 @@ export class RemotePort {
     const buf = b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength);
     let at = 4;
     const f = (n) => { const a = new Float32Array(buf, at, n); at += n * 4; return a; };
-    const state = f(180), insgr = f(4), cpu = f(1)[0], live = f(32), res = f(12), scope = f(512), mscope = f(512), tum = f(50);
+    const state = f(180), insgr = f(4), cpu = f(1)[0], live = f(36), res = f(12), scope = f(512), mscope = f(512), tum = f(50);
     const lanes = new Uint8Array(buf, at, 256); at += 256;        // thirty-two lanes, eight bytes each
     const wave = new Uint8Array(buf, at, 132); at += 132;
     const mview = at + 96 <= buf.byteLength ? new Float32Array(buf, at, 24) : new Float32Array(24);       // MULTI's picture
@@ -100,10 +100,16 @@ export class RemotePort {
       mon = new Uint8Array(4 + 4 * ZM); mon[0] = bits; at += 4;
       for (let i = 0; i < 4; i++) if (bits >> i & 1 && at + ZM <= buf.byteLength) { mon.set(new Uint8Array(buf, at, ZM), 4 + i * ZM); at += ZM; }
     }
-    const zv = at + 128 <= buf.byteLength ? new Uint8Array(buf, at, 128).slice() : null;      // what each MIDI effect that plays by itself is doing (view.c, w_zview)
-    at += 128;
+    const zv = at + 192 <= buf.byteLength ? new Uint8Array(buf, at, 192).slice() : null;      // what each MIDI effect that plays by itself is doing (view.c, w_zview)
+    at += 192;
     const mv = at + 32 <= buf.byteLength ? new Uint8Array(buf, at, 32).slice() : null;       // and each modulator (view.c, w_modview: 4 bytes a slot)
-    return { state, insgr, cpu: cpu < 0 ? 0 : cpu, live, res, scope, mscope, lanes, wave, tum, mview, eview, now, mon, zv, mv };
+    at += 32;
+    // last, the track's instrument's own picture, for those the engine draws (view.c, w_tele; docs/DEVICES-PLAN.md 9.4):
+    // a byte saying whose (1 EVIL GENIUS, 2 STRUM, 3 WAVES), three of padding, then its numbers
+    const kind = at + 4 <= buf.byteLength ? new Uint8Array(buf, at, 1)[0] : 0, pic = (n) => { const a = at + n * 4 <= buf.byteLength ? new Float32Array(buf, at, n).slice() : null; at += n * 4; return a; };
+    at += 4;
+    const evview = kind === 1 ? pic(385) : null, sview = kind === 2 ? pic(1 + 6 + 6 * 28 + 2) : null, sshapes = kind === 2 ? pic(121 * 7) : null, wview = kind === 3 ? pic(1 + 2 * (5 + 128 + 12 * 64)) : null;
+    return { state, insgr, cpu: cpu < 0 ? 0 : cpu, live, res, scope, mscope, lanes, wave, tum, mview, eview, now, mon, zv, mv, evview, sview, sshapes, wview };
   }
 }
 

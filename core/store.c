@@ -32,6 +32,7 @@
 
 #include "cmd.h"
 #include "core.h"
+#include "quartet.h"
 #include "tone.h"
 
 #ifndef FD_NO_FS
@@ -145,6 +146,27 @@ static void write_zones(FILE *f, const fd_track *k)
         fprintf(f, "%s[%d,%.4f,%.4f]", i ? "," : "", (int)k->zgrp[i][ZG_TRIG], (double)k->zgrp[i][ZG_XFADE], (double)k->zgrp[i][ZG_RFADE]);
     fprintf(f, "],\"zsel\":%d", k->zsel);
 }
+/* QUARTET's sequences (docs/DEVICES-PLAN.md 9.12), after a comma, where it has any: "qseq":[twelve strings], each its
+ * steps as hex, six bytes a step (four notes, velocity, meta: core.h's fd_qstep) */
+static void write_qseq(FILE *f, const fd_track *k)
+{
+    static const char HX[] = "0123456789abcdef";
+    int i, j, any = 0;
+    for (i = 0; i < FD_QSEQ; i++)
+        any |= k->qlen[i] > 0;
+    if (!any)
+        return;
+    fprintf(f, ",\"qseq\":[");
+    for (i = 0; i < FD_QSEQ; i++) {
+        const uint8_t *b = (const uint8_t *)k->qs[i];
+        const int n = (k->qlen[i] > FD_QSTEP ? FD_QSTEP : k->qlen[i]) * (int)sizeof(fd_qstep);
+        fprintf(f, "%s\"", i ? "," : "");
+        for (j = 0; j < n; j++)
+            fputc(HX[b[j] >> 4], f), fputc(HX[b[j] & 15], f);
+        fputc('"', f);
+    }
+    fputc(']', f);
+}
 static void write_dev(FILE *f, const fd_inst *in, const char *path, int preset, const fd_track *k)
 {
     static const char *const ROLE[] = { "seq", "src", "pad", "ins", "mix", "fx", "strip", "layer", "midi", "mod" };
@@ -178,6 +200,8 @@ static void write_dev(FILE *f, const fd_inst *in, const char *path, int preset, 
     }
     if (k && in->role == RL_SRC && k->type == TY_SYNTH && k->engine == EN_ZONES)
         write_zones(f, k);
+    if (k && in->role == RL_SRC && k->type == TY_SYNTH && k->engine == EN_QUARTET)
+        write_qseq(f, k);
     if (in->blob && in->ty->blob) {                     /* a MIDI effect's numbers beside its values (docs/DEVICES-PLAN.md 1.1.2), to the last that is not 0 */
         int last = -1;
         for (j = 0; j < in->ty->blob && j < FD_MBLOB; j++)
@@ -548,6 +572,8 @@ char *st_preset_text(const fd_project *p, int t, int place, int pad, const char 
               in[i].role == RL_SRC && k->type == TY_SYNTH ? k->preset : -1, 0);
     if (in[i].role == RL_SRC && k->type == TY_SYNTH && k->engine == EN_ZONES)  /* ZONES': its zones, so a preset, a rack and a copy carry them (second reader 147) */
         write_zones(f, k);
+    if (in[i].role == RL_SRC && k->type == TY_SYNTH && k->engine == EN_QUARTET)        /* QUARTET's sequences: "in the preset and the rack" (9.12) */
+        write_qseq(f, k);
     if (in[i].role == RL_SRC && k->type == TY_SYNTH && k->engine == EN_ELASTI) {       /* an ELASTICAT's: all sixteen of its sounds, by place (docs/M0-AUDIT.md 111) */
         int s2;
         fprintf(f, ",\"pool\":[");
@@ -735,6 +761,36 @@ static int jarr(const jn *a, double *out, int max)
     return n;
 }
 
+/* QUARTET's sequences read back (write_qseq): 1 where d has them; k's are all emptied first either way */
+static int read_qseq(const jn *d, fd_track *k)
+{
+    const jn *a = jget(d, "qseq"), *c;
+    int i = 0;
+    memset(k->qlen, 0, sizeof k->qlen), memset(k->qs, 0, sizeof k->qs), k->qfresh = 0;
+    if (!a || a->type != '[')
+        return 0;
+    for (c = a->child; c && i < FD_QSEQ; c = c->next, i++) {
+        uint8_t *b = (uint8_t *)k->qs[i];
+        const char *hx = c->type == 's' ? c->str : "";
+        const int len = c->type == 's' ? c->slen : 0;
+        int n = 0, j;
+        for (j = 0; j + 1 < len && n < (int)(FD_QSTEP * sizeof(fd_qstep)); j += 2) {
+            const int h = hx[j] <= '9' ? hx[j] - '0' : (hx[j] | 32) - 'a' + 10, l = hx[j + 1] <= '9' ? hx[j + 1] - '0' : (hx[j + 1] | 32) - 'a' + 10;
+            if (h < 0 || h > 15 || l < 0 || l > 15)
+                break;
+            b[n++] = (uint8_t)(h << 4 | l);
+        }
+        k->qlen[i] = (uint16_t)(n / (int)sizeof(fd_qstep));
+        for (j = 0; j < k->qlen[i]; j++) {              /* (a step read is held to what a step may be) */
+            fd_qstep *s = &k->qs[i][j];
+            int q;
+            for (q = 0; q < 4; q++)
+                s->n[q] = s->n[q] > 127 ? 127 : s->n[q];
+            s->vel = s->vel < 1 ? 1 : s->vel > 127 ? 127 : s->vel;
+        }
+    }
+    return 1;
+}
 /* ZONES' zones read back (write_zones) into a track that is ZONES already */
 static void read_zones(const jn *d, fd_track *k)
 {
@@ -790,8 +846,26 @@ static void attic_add(fd_project *p, int t, const jn *d)
 }
 
 /* a device's values from its "p": each by its parameter's id, kept inside what that parameter can be */
+/* a SCOPE from before 10.12 (version 1: TIME, SYNC, BEAT, GAIN, CHANNEL, TRIGGER, LEVEL, FREEZE, XY): its values to
+ * the twelve, XY on as KIND XY, BEAT as TIME's part of a beat when SYNC was on. TIME's other setting (the ms one, when
+ * SYNC was on) is left here for the block, read after */
+static float g_sc_ms = -1;
+static void sc_old(float *out)
+{
+    static const uint8_t DIV[9] = { 0, 0, 1, 3, 5, 6, 7, 7, 7 };       /* 1/64 .. 4 BARS onto 1/32 .. 1 BAR */
+    float o[9];
+    memcpy(o, out, sizeof o);
+    for (int i = 0; i < 9; i++)                         /* (each held to what it could be then) */
+        o[i] = i == 2 ? (o[i] < 0 ? 0 : o[i] > 8 ? 8 : o[i]) : i == 4 ? (o[i] < 0 ? 0 : o[i] > 5 ? 5 : o[i]) : i == 5 ? (o[i] < 0 ? 0 : o[i] > 3 ? 3 : o[i]) : (o[i] < 0 ? 0 : o[i] > 1 ? 1 : o[i]);
+    out[SC_SYNC] = o[1], out[SC_GAIN] = o[3], out[SC_CHAN] = o[4], out[SC_TRIG] = o[5], out[SC_LEVEL] = o[6], out[SC_FREEZE] = o[7];
+    out[SC_KIND] = o[8] > 0.5f ? 1 : 0;
+    out[SC_SPEED] = dev_param(dev_insert(IN_SCOPE), SC_SPEED)->def;        /* (where XY was read) */
+    g_sc_ms = o[1] > 0.5f ? o[0] : -1;
+    out[SC_TIME] = o[1] > 0.5f ? ((float)DIV[(int)(o[2] + 0.5f) % 9] + 0.5f) / 7.99f : o[0];
+}
 static void read_values(const jn *d, const fd_devtype *ty, float *out, int cap)
 {
+    const int scold = ty->type == DT_SCOPE && cap >= SC_N && jnum(d, "ver", 1) < 2;
     const jn *c;
     for (c = jget(d, "p") ? jget(d, "p")->child : 0; c; c = c->next) {
         const int id = c->klen > 0 && c->klen < 4 ? atoi(c->key) : -1;
@@ -799,12 +873,23 @@ static void read_values(const jn *d, const fd_devtype *ty, float *out, int cap)
         float v = (float)c->num;
         if (!q || id >= cap || c->type != 'n' || !(v == v))
             continue;
+        if (scold && id < 9) {                          /* an old SCOPE's: as written, sc_old puts each where it belongs */
+            out[id] = v;
+            continue;
+        }
         if (q->kind == K_CONT)
             v = v < 0 ? 0 : v > 1 ? 1 : v;
         else
             v = v < q->min ? q->min : v > q->max ? q->max : v;
         out[id] = v;
     }
+    if (ty->type == DT_QUARTET && cap >= QT_NP && jnum(d, "ver", 1) < 2)
+        qt_old(out);                                    /* a QUARTET from before the panel (docs/DEVICES-PLAN.md 9.17): it sounds as it did */
+    g_sc_ms = -1;
+    if (scold)
+        sc_old(out);
+    if (ty->type == DT_GRIII && cap > 10 && jnum(d, "ver", 1) < 2)
+        out[10] = 1;                                    /* a GRIII from before MAPS: EUCLID, so it plays as it did (docs/DEVICES-PLAN.md 11.15) */
     if ((ty->type == DT_SAMPLER || ty->type == DT_PADSMP) && cap >= SM_NP && jnum(d, "ver", 1) < 4)
         m_sampler_old(out, (int)jnum(d, "ver", 1));     /* a sampler as an earlier version wrote it (docs/M0-AUDIT.md 69, 70, 72): it sounds as it did */
 }
@@ -866,6 +951,8 @@ static void read_devices(fd_project *p, int t, const jn *list)
                     jstr(d, "path", k->slot[0].path, sizeof k->slot[0].path);
                 if (ty->kind == EN_ZONES)
                     read_zones(d, k);
+                if (ty->kind == EN_QUARTET)
+                    read_qseq(d, k);
             } else if (k->type == TY_AUDIO && ty->type == DT_LOOP) {
                 read_values(d, ty, k->synth, LP_NP);
             } else if (k->type == TY_SAMPLER && ty->type == DT_SAMPLER) {
@@ -901,6 +988,9 @@ static void read_devices(fd_project *p, int t, const jn *list)
         } else if (!strcmp(role, "ins") && ty->category == CAT_FX && at >= 0 && at < FD_NINS) {
             m_insert_set(k, at, ty->kind);              /* its kind's first values, then the file's over them */
             read_values(d, ty, k->insp[at], FD_INSP);
+            read_blob(d, ty, k->iblob[at]);              /* (EQ 8's bands) */
+            if (ty->type == DT_SCOPE && g_sc_ms >= 0)   /* an old SCOPE's TIME in ms, kept as its other setting (sc_old) */
+                k->iblob[at][SCB_TIME2] = (int16_t)(g_sc_ms * 30000.0f + 0.5f);
             k->id_ins[at] = id;
             k->off = (uint8_t)(on ? k->off & ~(OFF_INS << at) : k->off | (OFF_INS << at));
         } else if (!strcmp(role, "midi") && ty->category == CAT_MIDI && at >= 0 && at < FD_NMFX && k->type != TY_AUDIO) {
@@ -1436,6 +1526,15 @@ int st_preset_zones(const char *text, size_t n, void *track)
     const int ok = root && root->type == '{' && jget(root, "zones") != 0;      /* (beside the device, as an ELASTICAT's pool is) */
     if (ok)
         read_zones(root, k);
+    jdone(keep);
+    return ok;
+}
+/* the sequences a QUARTET preset holds, into k's: 1 where the text has them, else 0 (and k's emptied) */
+int st_preset_qseq(const char *text, size_t n, void *track)
+{
+    char *keep;
+    const jn *root = jopen(text, n, &keep);
+    const int ok = root && root->type == '{' && read_qseq(root, track);     /* (beside the device, as ZONES' zones are) */
     jdone(keep);
     return ok;
 }

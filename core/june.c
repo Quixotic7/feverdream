@@ -33,13 +33,14 @@
 typedef struct {
     int on, gate, pitch, stage, used, slid;             /* stage: 0 attack, 1 decay and sustain, 2 release; slid: bending to a slide's key */
     uint32_t age, mask;
-    float vel, lv[JU_NP];
+    float vel, lv[JU_NP], ls[JU_NP];                    /* a step's locks, and the same as the voice hears them: smoothed (9.11) */
     float ph, sub;                                      /* the phase, 0..1; the sub's sign, ±1 */
     float semi, target;                                 /* where its pitch is, and where it goes (as a key's number) */
     float env, gatev, kill;                             /* the envelope, the gate's own level; kill > 0: being cut short */
     float s[4];                                         /* the ladder's four */
     float hx[2], hy[2];                                 /* the two 1.6 Hz high-passes, before and after the filter: last in and out (7.6 item 2) */
     float gs, dts, pws, vca;                            /* the cutoff's coefficient, the pitch's step, the width, the gain: as they are now, smoothed (7.6 item 3) */
+    float cutk;                                         /* the cutoff it plays now, in FREQ's measure (0..1), for the picture (docs/DEVICES-PLAN.md 9.5) */
     uint32_t freed;                                     /* the frame its key was let go: the voice free longest takes a new note (7.6 item 4) */
     uint32_t rng;
 } ju_voice;
@@ -62,6 +63,9 @@ typedef struct {
         float hn[2][6];                                 /* each side's noise: under 20 kHz (in, out), the shelf, the swish (in, out, low-pass) */
     } q;
     float cph, cfade;                                   /* the chorus's LFO; how far in it is (0 the dry alone) */
+    float sm[JU_NP];                                    /* the values as the voices hear them: a knob's, a macro's, a modulator's, through a 15 ms smoother (9.11) */
+    int smset, hpm, hpold;                              /* sm begun; the HIGH PASS sounding now (and one: 0 none yet); the one fading out */
+    float hpfade, hp2;                                  /* a HIGH PASS change: how much of the one before is still heard, and its own filter */
     int cmode;                                          /* the chorus as it sounds now (a change goes through the dry alone) */
     float line[CHN];
     int wp;
@@ -133,9 +137,36 @@ static float lp_run(ju_lp *f, const ju_lpc *c, float x)
 
 void ju_bind(void *state, int t) { ((june_t *)state)->track = t + 1; }
 
-#define SP(i) ((v->mask >> (i)) & 1u ? v->lv[i] : b[i])
+#define SP(i) ((v->mask >> (i)) & 1u ? v->ls[i] : b[i])
 /* a value all six share (the LFO, the high-pass, LEVEL, the chorus): the newest voice's lock on it, if it has one */
-#define BP(i) (nv && ((nv->mask >> (i)) & 1u) ? nv->lv[i] : b[i])
+#define BP(i) (nv && ((nv->mask >> (i)) & 1u) ? nv->ls[i] : b[i])
+
+/* The control smoother (docs/DEVICES-PLAN.md 9.11): every smooth value that comes from a knob, a macro, a modulator or
+ * a lock reaches the voices through about 15 ms, so a turned knob is a glide and never a stair; the machine's own
+ * 0.5 ms smoothers stay behind it. The values that move in steps pass as they are. FILTER STEPS ON holds the cutoff and
+ * the resonance to 128 places and takes this smoother out for them, so a sweep is a staircase. The envelope, the LFO
+ * and key follow are the voice's own and do not pass it. */
+#define JU_STEPPED ((1u << JU_RANGE) | (1u << JU_PWMBY) | (1u << JU_PULSE) | (1u << JU_SAW) | (1u << JU_HPF) | (1u << JU_VCABY) | \
+                    (1u << JU_CHORUS) | (1u << JU_ASSIGN) | (1u << JU_BEND) | (1u << JU_FSTEP) | \
+                    (1u << JU_A) | (1u << JU_D) | (1u << JU_R) | (1u << JU_PORTA) | (1u << JU_LDELAY) | (1u << JU_VEL))      /* (and the times, and VELOCITY: no step
+                                                           of theirs is heard as a click, and a note takes them as it begins) */
+static float ju_place(float v) { return floorf((v < 0 ? 0 : v > 1 ? 1 : v) * 127.0f + 0.5f) / 127.0f; }   /* one of 128 places */
+static void smooth(float *to, const float *from, uint32_t only, float a, int steps, int jump)
+{
+    int i;
+    for (i = 0; i < JU_NP; i++) {
+        float w;
+        if (!((only >> i) & 1u))
+            continue;
+        w = from[i];
+        if ((JU_STEPPED >> i) & 1u)
+            to[i] = w;
+        else if (steps && (i == JU_FREQ || i == JU_RES))
+            to[i] = ju_place(w);
+        else
+            to[i] = jump || fabsf(w - to[i]) < 1e-6f ? w : to[i] + (w - to[i]) * a;      /* (arrived: exactly, never a subnormal on the way) */
+    }
+}
 
 /* a voice begins (retrig) or goes on to another key (legato), sliding from `from` when PORTA is on */
 static void start(june_t *z, ju_voice *v, const float *b, const fd_noteon *q, int pitch, float from, int retrig)
@@ -159,6 +190,7 @@ static void start(june_t *z, ju_voice *v, const float *b, const fd_noteon *q, in
         for (i = 0; i < JU_NP && q->lockmask; i++)
             if ((q->lockmask >> i) & 1u)
                 v->lv[i] = q->lockv[i];
+        smooth(v->ls, v->lv, v->mask, 0, b[JU_FSTEP] >= 0.5f, 1);      /* (a note's own locks: where they are from its start) */
     }
     if (retrig)
         v->stage = 0;
@@ -292,14 +324,23 @@ static const ju_voice *newest_on(const june_t *z)
 static int ju_run(void *state, const fd_inctx *x, float *l, float *r, int n)
 {
     june_t *z = state;
-    const float *b = x->v;
+    const float *const raw = x->v, *b = z->sm;          /* (b: the values as the voices hear them, through the control smoother) */
     const float sr = x->rate > 0 ? x->rate : (float)FD_SR, sr2 = 2 * sr;
-    const ju_voice *const nv = newest_on(z);
+    const int steps = raw[JU_FSTEP] >= 0.5f;
+    const float sma = 1.0f - expf(-(float)SUBN / (0.015f * sr));      /* (15 ms) */
+    const ju_voice *const nv = (smooth(z->sm, raw, ~0u, 0, steps, !z->smset), z->smset = 1, newest_on(z));     /* (the values that move in steps, as they are) */
     const int t = z->track - 1, assign = (int)b[JU_ASSIGN], chorus = (int)BP(JU_CHORUS), hpf = (int)BP(JU_HPF);
     const float bend = t >= 0 ? 2 * md_expr(t, XS_BEND) - 1 : 0;
     const float lever = t >= 0 ? (md_expr(t, XS_WHEEL) > md_expr(t, XS_PRESS) ? md_expr(t, XS_WHEEL) : md_expr(t, XS_PRESS)) : 0;
     const float gain = JU_OUT * powf(10.0f, ((BP(JU_LEVEL) * 2 - 1) * JU_LEVEL_DB) / 20.0f) * (assign == JU_UNISON ? 0.55f : 1.0f);
     const float hpa = 1.0f - expf(-2 * PI * (hpf == 0 ? 120.0f : hpf == 2 ? 240.0f : 720.0f) / sr);
+    const float hpst = 1.0f / (0.005f * sr);
+    float hpb;
+    if (!z->hpm)                                        /* HIGH PASS changed: the one before fades out over 5 ms as the new one comes in (9.11) */
+        z->hpm = hpf + 1;
+    else if (z->hpm - 1 != hpf)
+        z->hpold = z->hpm - 1, z->hp2 = z->q.hp, z->hpfade = 1, z->hpm = hpf + 1;
+    hpb = 1.0f - expf(-2 * PI * (z->hpold == 0 ? 120.0f : z->hpold == 2 ? 240.0f : 720.0f) / sr);
     const float mhc = expf(-2 * PI * 0.35f / sr);
     /* the voices at twice the rate: the 1.6 Hz high-passes, the cutoff's smoother (0.52 ms) and the gain's (0.687 ms),
      * the last two moved once a frame */
@@ -316,6 +357,9 @@ static int ju_run(void *state, const fd_inctx *x, float *l, float *r, int n)
         z->rng = 0x2545F491u, z->hrng[0] = 0x6C8E9CF5u, z->hrng[1] = 0x1F83D9ABu;
     for (k = 0; k < NJV; k++)
         voices += z->v[k].on;
+    if (!voices)                                        /* (with nothing sounding the values are where they are: a new sound's first note
+                                                           starts on them, not on its way to them) */
+        smooth(z->sm, raw, ~0u, 0, steps, 1);
     /* nothing sounds and the chorus has emptied: no work, unless the chorus hisses, which it does with notes or none
      * (7.6 item 8) */
     if (!voices && z->idle > (uint32_t)(sr * 0.25f) && (hiss <= 0 || (chorus == JU_CH_OFF && z->cfade <= 0))) {
@@ -332,6 +376,10 @@ static int ju_run(void *state, const fd_inctx *x, float *l, float *r, int n)
         const int m = n - i0 < SUBN ? n - i0 : SUBN;
         float tri;
         int i, any = 0;
+        smooth(z->sm, raw, ~0u, sma, steps, 0);          /* (the control smoother, a step of it each control frame) */
+        for (k = 0; k < NJV; k++)
+            if (z->v[k].on && z->v[k].mask)
+                smooth(z->v[k].ls, z->v[k].lv, z->v[k].mask, sma, steps, 0);
         z->lph += expmap(JU_RATE_LO, JU_RATE_HI, BP(JU_LRATE)) * (float)m / sr;     /* one LFO for all six, a triangle */
         z->lph -= (float)(int)z->lph;
         tri = 4 * fabsf(z->lph - 0.5f) - 1;
@@ -370,6 +418,7 @@ static int ju_run(void *state, const fd_inctx *x, float *l, float *r, int n)
             oct = (SP(JU_FENV) * 2 - 1) * 9 * v->env + SP(JU_FLFO) * 4 * tri * z->lin + SP(JU_KEY) * (v->semi - 60) / 12.0f
                   + SP(JU_BENDF) * 4 * bend + VCUT[k];
             fc = expmap(JU_FREQ_LO, JU_FREQ_HI, SP(JU_FREQ)) * powf(2.0f, oct);
+            v->cutk = SP(JU_FREQ) + oct * (1.0f / 10.9658f);        /* (FREQ spans log2(40000 / 20) octaves) */
             fc = fc < 8 ? 8 : fc > 0.85f * sr ? 0.85f * sr : fc;   /* up to 0.85 of the doubled rate's half: 37.5 kHz (7.6 item 5) */
             g = tanf(PI * fc / sr2);
             if (v->gs <= 0)
@@ -457,8 +506,18 @@ static int ju_run(void *state, const fd_inctx *x, float *l, float *r, int n)
         for (i = 0; i < m; i++) {                       /* after the voices: the high-pass, LEVEL, the chorus */
             float s = mono[i];
             z->q.my = mhc * (z->q.my + s - z->q.mx), z->q.mx = s, s = z->q.my;      /* 0.35 Hz: the six together, no offset (7.6 item 2) */
-            z->q.hp += (s - z->q.hp) * hpa;
-            s = hpf == 0 ? s + 0.8f * z->q.hp : hpf == 1 ? s : s - z->q.hp;
+            {
+                const float s0 = s;
+                z->q.hp += (s - z->q.hp) * hpa;
+                s = hpf == 0 ? s + 0.8f * z->q.hp : hpf == 1 ? s : s - z->q.hp;
+                if (z->hpfade > 0) {
+                    float so;
+                    z->hp2 += (s0 - z->hp2) * hpb;
+                    so = z->hpold == 0 ? s0 + 0.8f * z->hp2 : z->hpold == 1 ? s0 : s0 - z->hp2;
+                    s += (so - s) * z->hpfade;
+                    z->hpfade -= hpst;
+                }
+            }
             s *= gain;                                  /* (nothing bends the six together: 7.6 item 1) */
             z->line[z->wp] = lp_run(&z->q.pre, &lc, s); /* the line and its filters run always, so they are full when the chorus comes in */
             /* a change of mode goes out to the dry alone over 5 ms and comes in as the new one over 5 ms; on and off the same */
@@ -519,8 +578,11 @@ static void ju_lock(void *state, uint32_t m, const float *lv)
     for (k = 0; k < NJV; k++)
         if (z->v[k].on)
             for (i = 0; i < JU_NP; i++)
-                if ((m >> i) & 1u)
+                if ((m >> i) & 1u) {
+                    if (!((z->v[k].mask >> i) & 1u))    /* (a lock new to the note glides from where the value was: 9.11) */
+                        z->v[k].ls[i] = z->sm[i];
                     z->v[k].mask |= 1u << i, z->v[k].lv[i] = lv[i];
+                }
 }
 static int ju_peek(const void *state, const fd_inctx *x, int what, float *out)
 {
@@ -535,8 +597,16 @@ static int ju_peek(const void *state, const fd_inctx *x, int what, float *out)
         if (id < 0 || id >= JU_NP)
             return 0;
         *out = best && ((best->mask >> id) & 1u) ? best->lv[id] : x->v[id];
+        if (best && id == JU_FREQ)
+            *out = best->cutk < 0 ? 0 : best->cutk > 1 ? 1 : best->cutk;
         return 1;
     }
+    if (what == 5) {
+        *out = z->lph;
+        return 1;
+    }
+    if (what >= 3)
+        return what == 3 ? JU_FREQ : -1;
     if (!best)
         return -1;
     *out = what == 2 && (int)x->v[JU_VCABY] == 1 ? best->gatev : best->env;
@@ -598,4 +668,5 @@ void ju_preset(int i, float *v)
     v[JU_CHORUS] = (float)p->chorus, v[JU_HISS] = p->hiss, v[JU_ASSIGN] = (float)p->assign;
     v[JU_PORTA] = p->porta > 0 ? (nexp(p->porta, JU_PORTA_LO, JU_PORTA_HI) < 0.01f ? 0.01f : nexp(p->porta, JU_PORTA_LO, JU_PORTA_HI)) : 0;
     v[JU_BEND] = (float)p->bend, v[JU_BENDF] = p->bendf, v[JU_MODLFO] = p->modlfo, v[JU_VEL] = p->vel;
+    v[JU_FSTEP] = 0;                                    /* (FILTER STEPS: OFF in every preset of its own) */
 }

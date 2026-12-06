@@ -14,6 +14,7 @@ import { catalogFrom, chordName, find, locksOf, params, soundName, words } from 
 import { describe, openDevice, startEngine } from "./js/extdev.js";
 import { chainOf, kitKind, kitOf, libraryFrom, libraryZip, merge, presetInfo, presetOf } from "./js/library.js";
 import { bundle, refsOf, unbundle, wavFloat, wavRead } from "./js/bundle.js";
+import { pickPoint, Rope, REACH } from "./js/qtpatch.js";
 
 const wasm = new WebAssembly.Module(readFileSync(join(dirname(fileURLToPath(import.meta.url)), "fd.wasm")));
 const BAR = 689;                                        // blocks of 128 in a bar at 120 beats a minute, near enough
@@ -1620,14 +1621,16 @@ const KICK = [0, 8], SNARE = [4, 12], HAT = [2, 6, 10, 14];
   const times = fitv ? [["300 MS", "0.30S"], ["1000 MS", "1.00S"], ["5 MS", "5 MS"], ["12000 MS", "12.0S"], ["300 MS", "0.3S", 20]].filter(([v, want, w = 26]) => fitv(v, w) !== want).map(([v, want, w = 26]) => v + " -> " + fitv(v, w) + ", not " + want) : ["no fitv"];
   ok("a time with no room is said in seconds, not cut (JUNE's ENV: 300M, 1000)", !times.length, times.join(", "));
   const num = (re) => { const m = re.exec(src); return m ? m.slice(1).map(Number) : null; };
-  const st = num(/K\(18, x \+ \d+, y \+ 34, "STRING", (\d+)\)/);
-  ok("STRUM's STRING knob has room for NEAREST and STRING 1", st && st[0] - 2 > Math.max(tw("NEAREST"), tw("STRING 1")), st ? st[0] + " wide" : "not found");
-  const cr = num(/crCell\(dv, slot, P, e, gx \+ \(k % 3\) \* (\d+), y \+ 12 \+ Math\.floor\(k \/ 3\) \* 21, (\d+),/), longest = Math.max(...["PATTERN", "AMOUNT", "CHANCE", "ROTATE"].map(tw));
-  ok("CHORALROOT's perform values are named whole, a gap between (CHANC)", cr && cr[1] - 1 > longest && cr[0] - longest >= 4, cr ? cr.join(" / ") + " for " + longest : "not found");
+  const st = /words = \["NEAREST", "STRING 1", "STRING 2", "STRING 3", "STRING 4", "STRING 5", "STRING 6"\]/.test(src) && /fitw\(cur \? "S " \+ cur : "NEAR", 31\)/.test(src);
+  ok("STRUM's STRING is a list in MORE (11.14): NEAREST and STRING 1 whole in the list, its chip's short word fits", st && tw("NEAR") < 31 && tw("S 6") < 31, st ? "the list and its chip" : "not found");
+  const cr = /const kx2 = px \+ 48 \+ \(k % 3\) \* (\d+) - (\d+), ky[\s\S]{0,200}?knobCell\(dv, P\(e\[1\]\), kx2, ky, e\[2\], (\d+),/.exec(src), longest = Math.max(...["PATTERN", "AMOUNT", "CHANCE", "ROTATE"].map(tw));
+  const crRows = [["DIV", "ORDER", "RANGE"], ["GATE", "SWING", "CHANCE"], ["DIV", "PATTERN", "RANGE"], ["GATE", "ROTATE", "SWING"], ["RATE", "DIR", "RANGE"], ["AMOUNT"], ["GATE"]];      // (SLOP, STRUM and HARP have CHANCE in the last column, a cell clear of the rest)
+  const crTouch = cr ? crRows.flatMap((r) => r.slice(1).map((l, k) => [r[k], l])).filter(([a, b]) => (tw(a) + tw(b)) / 2 + 2 > +cr[1]) : [];
+  ok("CHORALROOT's perform values are named whole, a gap between (CHANC)", cr && +cr[3] - 2 > longest && !crTouch.length, cr ? "cells " + cr[3] + " wide, " + cr[1] + " apart; touching: " + crTouch.map((q) => q.join("/")).join(", ") : "not found")
   const rk = /inl\(dv, P\(9\), x, y \+ 116, 100, "QUANT", c(?:, (\d+))?\)/.exec(src), lw = rk ? +(rk[1] || 34) : 0;
   ok("RAKE's STYLE and QUANT values stand apart from their names", lw - Math.max(tw("STYLE"), tw("QUANT")) >= 5, lw + " for " + tw("QUANT"));
-  const kb = num(/button\(x \+ (\d+), y \+ 112, (\d+), 11, "KEEP B"/);
-  ok("GRIII's KEEP B is inside its panel (KEEP B was cut at the edge)", kb && kb[0] + kb[1] <= 246, kb ? "ends at " + (kb[0] + kb[1]) : "not found");
+  const kb = num(/button\(sx \+ 52, by - 14, (\d+), 10, "KEEP B"/);      // (KEEP B moved beside the large view's scene slider: 11.14)
+  ok("GRIII's KEEP B is whole, beside the scene slider (11.14)", kb && kb[0] - 2 > tw("KEEP B"), kb ? kb[0] + " wide" : "not found")
 }
 { // a macro is the track's, and a rack goes on any track (docs/DEVICES-PLAN.md 7.4): one macro on the synth's cutoff, the delay's
   // time and the arp's rate (the last two move in steps); all three move with it and are heard; through a preset and undo
@@ -1665,6 +1668,32 @@ const KICK = [0, 8], SNARE = [4, 12], HAT = [2, 6, 10, 14];
   x.w_undo(0);
   ok("a synth's rack on a kit track is refused unless the track is converted; converted, its clips stay, the macro moves all three, and one undo gives the kit back",
     asked && conv && still && M().tracks[kt].type === 2, "refused first: " + asked + "; converted: " + conv + "; at 0 " + JSON.stringify(lo2) + ", at 1 " + JSON.stringify(hi2) + "; after undo the track is type " + M().tracks[kt].type);
+}
+{ // QUARTET's patching (docs/DEVICES-PLAN.md 9.9): the one answer to "where would it go", and the rope. The page's own
+  // drag of every output to every input is ?selftest in the browser (main.js); here the rules it stands on
+  const pts = [];
+  for (let r = 0; r < 4; r++) for (let c = 0; c < 12; c++) pts.push({ key: (c % 3 ? "i" : "o") + (r * 12 + c), out: c % 3 === 0, x: 20 + c * 30, y: 20 + r * 22, vis: !(r === 3 && c > 8) });
+  let right = 0, none = 0, hidden = 0, kind = 0, n = 0;
+  for (const p of pts) for (const [dx, dy] of [[0, 0], [5, 7], [-8, 3], [9, -9]]) {
+    n++;
+    const got = pickPoint(pts, p.out, p.x + dx, p.y + dy);
+    if (!p.vis) { if (!got || got.key !== p.key) hidden++; continue; }
+    if (got && got.key === p.key) right++;
+    if (got && !!got.out !== p.out) kind++;
+  }
+  for (const p of pts) if (pickPoint(pts, !p.out, p.x, p.y) && pickPoint(pts, !p.out, p.x, p.y).key === p.key) kind++;
+  none = pickPoint(pts, false, 20 + 1.5 * 30, 20 + 11) === null ? 1 : 0;      // (between rows and columns: no point within reach)
+  const vis = pts.filter((p) => p.vis).length * 4;
+  ok("a held plug takes the nearest point of the kind it goes into, within reach, and never one that cannot be seen (9.9)", right === vis && kind === 0 && hidden === (pts.length * 4 - vis) && none === 1,
+    right + " of " + vis + " aims, up to " + REACH + " dots off, took the point aimed at; " + kind + " took a point of the wrong kind; " + hidden + " aims at hidden points took nothing there; between points: " + (none ? "nothing" : "SOMETHING"));
+  const r = new Rope(16), a = [10, 10], b = [200, 30];
+  let moved = 0;
+  for (let f = 0; f < 600; f++) if (r.step(a, b, 60)) moved++;
+  const low = r.lowest(), ends = Math.hypot(r.p[0][0] - a[0], r.p[0][1] - a[1]) + Math.hypot(r.p[15][0] - b[0], r.p[15][1] - b[1]);
+  const below = r.p.some((q) => q[1] > 60.001);
+  let woke = r.step([12, 10], b, 60);
+  ok("a cable is a rope: pinned on its points, hanging under them, never below the panel, still at rest and stirred when an end moves (9.9)", ends < 1e-6 && low[1] > 30 && !below && moved < 600 && woke,
+    "ends off their points by " + ends.toFixed(6) + "; lowest at " + low[1].toFixed(1) + " (ends at 10 and 30, floor 60); worked out in " + moved + " of 600 frames before it rested; moved again when an end moved: " + woke);
 }
 console.log(failed ? failed + " FAILED" : "all passed");
 process.exit(failed ? 1 : 0);

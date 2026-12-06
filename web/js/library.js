@@ -29,10 +29,10 @@ const part = (d, keys) => { const o = {}; for (const k of keys) if (d[k] !== und
 // where there is nothing to save. The sound itself is the caller's to gather.
 export function presetOf(model, t, place, cat, name, pad = 0) {
   const T = model.tracks[t], src = () => T.type === 2 ? T.devices.find((x) => (x.role === "pad" || x.role === "layer") && x.at === pad) : T.type === 3 ? null : T.devices.find((x) => x.role === "src");      // (pad: a pad, or the place of one of a pad's further layers, 32 to 63)
-  const d = place < 0 ? src() : place >= 64 ? T.devices.find((x) => x.role === "midi" && x.at === place - 64) : T.devices.find((x) => x.role === "ins" && x.at === place), y = d && cat.byType.get(d.type);      // (64 on: a MIDI effect, by its place, as the engine counts presets' places)
+  const d = place < 0 ? src() : place >= 96 ? T.devices.find((x) => x.role === "mod" && x.at === place - 96) : place >= 64 ? T.devices.find((x) => x.role === "midi" && x.at === place - 64) : T.devices.find((x) => x.role === "ins" && x.at === place), y = d && cat.byType.get(d.type);      // (96 on: a modulator, by its slot; docs/DEVICES-PLAN.md 9.3)      // (64 on: a MIDI effect, by its place, as the engine counts presets' places)
   if (!d || !y) return null;
-  const nm = tidy(name) || y.name, kind = place >= 64 ? "midi" : place >= 0 ? "effect" : T.type === 2 ? "pad" : T.type === 1 ? "sampler" : "instrument";
-  const ref = kind !== "effect" && kind !== "midi" && (kind !== "instrument" || d.type === 27) && d.path && !/^(builtin|drum):/.test(d.path) ? d.path : "";
+  const nm = tidy(name) || y.name, kind = place >= 96 ? "mod" : place >= 64 ? "midi" : place >= 0 ? "effect" : T.type === 2 ? "pad" : T.type === 1 ? "sampler" : "instrument";
+  const ref = kind !== "effect" && kind !== "midi" && kind !== "mod" && (kind !== "instrument" || d.type === 27) && d.path && !/^(builtin|drum):/.test(d.path) ? d.path : "";
   const pool = kind === "instrument" && d.type === 27 ? poolOf(T) : null;      // an ELASTICAT's: all sixteen of its sounds, by place (docs/M0-AUDIT.md 111)
   const refs = pool ? pool.map((r, slot) => ({ slot, ref: r })).filter((q) => q.slot > 0 && q.ref && !/^(builtin|drum):/.test(q.ref)) : [];
   return { name: nm, kind, device: y.name, slot: T.type === 2 ? pad : 0, ref, refs, text: JSON.stringify({ "feverdream-preset": 1, name: nm, device: part(d, ["type", "uid", "ver", "preset", "path", "p"]), ...(pool ? { pool: pool.map((r, k) => r || (k ? "builtin:16" : "")) } : {}) }) };

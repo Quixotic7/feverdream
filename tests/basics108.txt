@@ -1,0 +1,73 @@
+# SCOPE and SPECTRUM on the Move (docs/DEVICES-PLAN.md 10.10, replacing 10.8): the wheel's quick click is no "speak
+# this" key; speech follows the global setting alone. SPECTRUM: the click turns the marker on and off, the wheel moves it
+# a bar at a time, said as any change is (and with speech off, nothing is said); Back also turns it off. SCOPE: the
+# click does nothing. The wheel with the marker off still walks the pages.
+speech 1
+tap 42                  # track 2, a synth
+wait 1200
+cc 14 1                 # the wheel, from the sound: the + after it
+expect dev=12
+tap 3                   # a press: the effects there are
+expect ov=5
+cc 14 31                # past the engine's own eleven, Elasticat's seventeen, UTILITY, WIDTH and SCOPE: SPECTRUM
+tap 3
+expect ov=0
+expect fx=1
+said SPECTRUM ADDED
+wait 1300
+shot basics-1-spectrum-rest
+tap 3                   # into it
+expect in=1
+wait 600
+tap 3                   # the marker on
+said hertz
+expect in=1
+shot basics-2-spectrum-marker
+cc 14 1                 # one bar on: said
+said hertz
+expect page=0
+tap 51                  # Back: the marker off, still in the device
+said Marker off
+expect in=1
+cc 14 1                 # the wheel walks the pages again
+expect page=1
+cc 14 127
+expect page=0
+tap 3
+said hertz
+tap 3                   # a second click: off
+said Marker off
+speech 0                # speech off: the marker still works, and nothing is said
+tap 3
+nosaid
+cc 14 1
+nosaid
+expect page=0           # the wheel moved the marker, not the page
+tap 3
+nosaid
+cc 14 1                 # the marker off: the wheel walks the pages again
+expect page=1
+cc 14 127
+expect page=0
+speech 1
+tap 51                  # out of the device
+expect in=0
+cc 14 1                 # the + again
+expect dev=12
+tap 3
+expect ov=5
+cc 14 30                # SCOPE
+tap 3
+expect fx=2
+said SCOPE ADDED
+wait 1300
+tap 3                   # into it
+expect in=1
+wait 600
+shot basics-3-scope
+said                    # (what was said so far, let go)
+tap 3                   # the quick click on SCOPE does nothing, speech on or not
+wait 300
+nosaid
+expect in=1
+expect page=0

@@ -1172,7 +1172,7 @@ static int mu_peek(const void *state, const fd_inctx *x, int what, float *out)
         *out = x->v[id];
         return 1;
     }
-    if (!best)
+    if (!best || what >= 3)                             /* (its filter's cutoff is not read back yet: what 3 and 4 give none) */
         return -1;
     *out = best->env;
     return best->stage == 3 ? 3 : best->stage >= 1 ? 1 : 0;

@@ -38,8 +38,10 @@ cc 14 1                 # ENVS
 cc 14 1                 # LFO
 cc 14 1                 # DELAY
 cc 14 1                 # ATTEN
-cc 14 1                 # PATCH: the first eight cables' depths on the knobs
+cc 14 1                 # ARP SEQ (9.17 #13)
 expect page=8
+cc 14 1                 # PATCH: the first eight cables' depths on the knobs
+expect page=9
 wait 300
 shot qt8-patch
 tap 3                   # a press: the sixteen cables as a list

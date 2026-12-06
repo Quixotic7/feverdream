@@ -218,11 +218,13 @@ try {
     C.port.postMessage({ listen: { on: true, spk: true } });
     await sleep(300);
     const spk = await engineSays();
-    await sleep(3400);                                  // .. and then says nothing more: a page gone quiet is let go
+    await sleep(2700);                                  // .. and then says nothing more: still heard after three seconds
+    const held = await engineSays();
+    await sleep(3700);                                  // .. a page gone quiet for six is let go
     const gone = await engineSays(), n2 = got.length;
     await sleep(400);
-    ok("a listener that wants the host to play on leaves it playing; one not heard from for three seconds is let go, and the sending stops",
-      spk.listen === 1 && spk.quiet === 0 && gone.listen === 0 && gone.quiet === 0 && got.length === n2, "playing on too: quiet " + spk.quiet + "; after three seconds of silence from the page: " + gone.listen + " listening, " + (got.length - n2) + " pieces more");
+    ok("a listener that wants the host to play on leaves it playing; one not heard from for three seconds is kept, for six is let go, and the sending stops",
+      spk.listen === 1 && spk.quiet === 0 && held.listen === 1 && gone.listen === 0 && gone.quiet === 0 && got.length === n2, "playing on too: quiet " + spk.quiet + "; after three seconds of silence from the page: " + held.listen + " listening; after six: " + gone.listen + " listening, " + (got.length - n2) + " pieces more");
     C.port.onmessage = was;
   }
   // ---- a sample's outline, the whole of it or a stretch a page has drawn in close (docs/M0-AUDIT.md 69)

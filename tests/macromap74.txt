@@ -13,13 +13,16 @@ wait 1300
 cc 49 127               # Shift + a press: what can be done with the delay
 tap 3
 cc 49 0
-expect ovn=10
+expect ovn=11                # (and the track's MACROS since docs/DEVICES-PLAN.md 9.2)
 cc 14 7                 # MACRO MAP
 tap 3
 expect mapv=3
 said Mapping MACRO 1
-cc 71 1                 # TIME, a choice of nine: macro 1 holds it
+cc 71 1                 # TIME, a choice of nine: macro 1 holds it, a step for four clicks (9.8)
 cc 71 1
+cc 71 1
+expect nmap=0
 cc 71 1
 expect nmap=1
+said follows MACRO 1 from
 state

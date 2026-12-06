@@ -84,8 +84,12 @@ int r_list(fd_project *p, int t, fd_inst *o, int max)
         }
     }
     for (i = 0; i < FD_NINS; i++)
-        if (k->ins[i] != IN_NONE)
+        if (k->ins[i] != IN_NONE) {
+            const int was = n;
             n = put(o, n, max, k->id_ins[i], r_type_ins(k->ins[i]), RL_INS, i, !(k->off & (OFF_INS << i)), k->insp[i], FD_INSP);
+            if (n > was && o[was].ty->blob)
+                o[was].blob = k->iblob[i];              /* (an effect's numbers beside its values: EQ 8's bands) */
+        }
     n = put(o, n, max, k->id_mix, r_type(DT_MIX), RL_MIX, 0, 1, &k->level, MX_NP);
     for (i = 0; i < FD_NMOD; i++)                       /* its modulators, last (docs/DEVICES-PLAN.md 1.2) */
         if (k->mod[i] != MO_NONE)

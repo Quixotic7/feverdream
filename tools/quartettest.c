@@ -119,7 +119,8 @@ static void plain(void)
 {
     w_engine(1, EN_QUARTET, 0);
     set(QT_W1, QW_SAW), set(QT_M1, 80), set(QT_M2, 0), set(QT_M3, 0), set(QT_M4, 0), set(QT_MN, 0);
-    set(QT_CUT, 18000), set(QT_RES, 0), set(QT_FENV, 0), set(QT_KEY, 0), set(QT_AS, 100), set(QT_AA, 1), set(QT_AR, 20), set(QT_DMIX, 0);
+    set(QT_CUT, 18000), set(QT_RES, 0), set(QT_RES2, 0), set(QT_FENV, 0), set(QT_KEY, 0), set(QT_AS, 100), set(QT_AA, 1), set(QT_AR, 20), set(QT_DMIX, 0);
+    set(QT_FMODE, QT_STEREO);                           /* (both low-pass and open: since 9.17 SERIES is a high-pass into a low-pass) */
 }
 /* how strong one frequency is between two times (Goertzel), as a level: what a sine of that size would be */
 static double tone_at(double a, double z, double f)
@@ -136,11 +137,81 @@ static double tone_at(double a, double z, double f)
 static double c4(int semis) { return 261.6256 * pow(2.0, semis / 12.0); }
 static double cents(double f, double want) { return f > 0 ? 1200 * log2(f / want) : 9999; }
 
+/* an old STEREO sound is as it was (9.17, SPACING: "add a test that loads an old STEREO preset and compares its render
+ * with the old one"). First, before anything else has run: STEREO SPACE, rewritten as the presets are, played as the
+ * old engine played it (tests/fixtures/quartet-stereo-space-v1.f32, the same steps in a fresh program). Then a project
+ * written by the old engine holding that sound (quartet-stereo-space-v1.json, "ver" 1) opens with the same values:
+ * the file keeps four decimals, so it is the values that are compared, not a render that drifts by those decimals. */
+static void old_stereo(void)
+{
+    static float ref[2 * 44032], got[2 * 44032], mine[FD_INSP + 128];
+    char d[300], *text = 0;
+    FILE *fp = fopen("tests/fixtures/quartet-stereo-space-v1.f32", "rb"), *fj = fopen("tests/fixtures/quartet-stereo-space-v1.json", "rb");
+    size_t nref = 0;
+    double diff = 0, all = 0, worst = 0;
+    int j, k, p = -1, loaded = 0, np = 0, wid = -1;
+    long len = 0;
+    fd_reply rp;
+    fd_inst in[8];
+    if (fp)
+        nref = fread(ref, sizeof(float), 2 * 44032, fp), fclose(fp);
+    w_init(), w_new(), w_bpm(120);
+    {
+        const fd_cmd c = { FC_TRACK_TYPE, 0, 0, 0, -1, -1, -1, TY_SYNTH, 0, 0, 0 };
+        fd_cmd_apply(&c, 0, 0, &rp);
+    }
+    for (j = 0; j < m_preset_n(EN_QUARTET); j++)
+        if (!strcmp(m_preset_name(EN_QUARTET, j), "STEREO SPACE"))
+            p = j;
+    w_engine(0, EN_QUARTET, p);
+    for (j = 0; j < 20; j++)
+        w_render(128);
+    {
+        const fd_cmd c = { FC_PAD, 0, 0, 0, -1, -1, -1, 48, 100, 0, 0 };
+        fd_cmd_apply(&c, 0, 0, &rp);
+    }
+    for (j = 0; j < 44032 / 128; j++) {
+        const float *o = w_render(128);
+        for (k = 0; k < 128; k++)
+            got[2 * (j * 128 + k)] = o[k], got[2 * (j * 128 + k) + 1] = o[128 + k];
+    }
+    for (j = 0; j < (int)nref; j++)
+        diff += ((double)got[j] - ref[j]) * ((double)got[j] - ref[j]), all += (double)ref[j] * ref[j];
+    snprintf(d, sizeof d, "STEREO SPACE, a second of C3: what differs from the old engine's is %.1f dB under it (%.4f rms, %d samples)",
+             10 * log10((diff + 1e-30) / (all + 1e-30)), sqrt(all / (nref ? nref : 1)), (int)nref);
+    ok("an old STEREO preset sounds as it did: CUTOFF and SPACING carried across (9.17)", p >= 0 && nref == 2 * 44032 && all > 1 && diff < all * 1e-6, d);
+
+    for (j = 0, k = r_list(&P, 0, in, 8); j < k; j++)
+        if (in[j].ty == r_type(DT_QUARTET))
+            np = in[j].np < (int)(sizeof mine / sizeof *mine) ? in[j].np : 0, memcpy(mine, in[j].p, sizeof(float) * (size_t)np);
+    if (fj) {
+        fseek(fj, 0, SEEK_END), len = ftell(fj), fseek(fj, 0, SEEK_SET);
+        text = malloc((size_t)len + 1);
+        len = (long)fread(text, 1, (size_t)len, fj), text[len] = 0, fclose(fj);
+        {
+            const fd_cmd c = { FC_PROJECT_LOAD, 0, 0, -1, -1, -1, -1, 0, 0, 0, 0 };
+            loaded = fd_cmd_apply(&c, text, (int)len, &rp) == 1 && !rp.err[0];
+        }
+        free(text);
+    }
+    for (j = 0, k = r_list(&P, 0, in, 8); j < k; j++)
+        if (in[j].ty == r_type(DT_QUARTET) && in[j].np == np)
+            for (wid = 0, p = 0; p < np; p++) {
+                const double e = fabs((double)in[j].p[p] - mine[p]) / (1 + fabs((double)mine[p]));
+                if (e > worst)
+                    worst = e, wid = p;
+            }
+    snprintf(d, sizeof d, "opened %s; of %d values the furthest from the rewritten preset's is %s, by %.5f", loaded ? "yes" : "NO", np,
+             wid >= 0 ? r_type(DT_QUARTET)->dev->par[wid].label : "?", worst);
+    ok("a project written before 9.17 opens with its STEREO sound carried across the same way", loaded && np >= QT_NP && wid >= 0 && worst < 1e-3, d);
+}
+
 int main(void)
 {
     char d[300];
     const fd_devtype *ty;
     int i, k;
+    old_stereo();                                       /* first: the old engine's render was made with nothing before it */
     w_new();
     w_master(0.8f);
 
@@ -151,14 +222,15 @@ int main(void)
             for (i = 0; i < ty->dev->npage; i++)
                 for (k = 0; k < ty->dev->page[i].n; k++)
                     seen[ty->dev->page[i].ids[k]]++, n++;
-            for (i = 0; i < QT_C0; i++)
-                once &= seen[i] == 1;
+            for (i = 0; i < QT_NP; i++)
+                if (i < QT_C0 || i >= QT_RES2)                  /* (the cables' FROM and TO are made on the panel, not on pages) */
+                    once &= seen[i] == 1;
             for (i = 0; i < QT_NP; i++)
                 lab &= strlen(ty->dev->par[i].label) <= 10 && ty->dev->par[i].id == i;
         }
         snprintf(d, sizeof d, "%d values, %d on pages, %d outputs and %d inputs, %d presets", ty ? ty->dev->npar : 0, n, QO_N - 1, QI_N - 1, m_preset_n(EN_QUARTET));
-        ok("QUARTET: fifty values each on a page once, sixteen cables, 67 points, twelve presets or more", ty && ty->dev->npar == QT_NP && QT_NP == 98 && once && lab
-           && QO_N - 1 + QI_N - 1 == 67 && m_preset_n(EN_QUARTET) >= 12 && r_type_engine(EN_QUARTET) == ty && !strcmp(FD_ENGINE_NAME[EN_QUARTET], "QUARTET"), d);
+        ok("QUARTET: 63 values each on a page once, sixteen cables, 99 points (9.17's outputs and inputs, MULT's eight and eight), twelve presets or more", ty && ty->dev->npar == QT_NP && QT_NP == 111 && once && lab
+           && QO_N - 1 == 41 && QI_N - 1 == 58 && m_preset_n(EN_QUARTET) >= 12 && r_type_engine(EN_QUARTET) == ty && !strcmp(FD_ENGINE_NAME[EN_QUARTET], "QUARTET"), d);
     }
     {   /* a cable's words: its ends by name, its depth both ways */
         char num[16], unit[16], sp[64], n2[16], sp2[64];
@@ -192,14 +264,18 @@ int main(void)
            fabs(cents(mono, c4(7))) < 8 && fabs(cents(duo3, c4(0))) < 8 && fabs(cents(para2, c4(4))) < 8, d);
         set(QT_MODE, QT_MONO);
     }
-    {   /* the filters: CUTOFF darkens; in SERIES the second follows SPACING down */
-        double open, shut, ser;
+    {   /* the filters (9.17 item 1): CUTOFF darkens; in SERIES filter 1 is a high-pass SPACING from CUTOFF (filter 2's), so a
+         * low note's fundamental is taken away with filter 1 an octave and a half above it, and comes back with it below */
+        double open, shut, hi, lo;
         plain(), hush();
         note(48, 100), rec(0.3), open = rms(0.1, 0.3), note(48, 0), rec(0.2);
         set(QT_CUT, 200), nout = 0, note(48, 100), rec(0.3), shut = rms(0.1, 0.3), note(48, 0), rec(0.2);
-        set(QT_CUT, 2000), set(QT_SPACE, -3), nout = 0, note(48, 100), rec(0.3), ser = rms(0.1, 0.3), note(48, 0), rec(0.2);
-        snprintf(d, sizeof d, "open %.3f, CUTOFF 200 Hz %.3f; 2 kHz with filter 2 three octaves under, in SERIES: %.3f", open, shut, ser);
-        ok("CUTOFF darkens; SPACING moves filter 2 from filter 1", open > 0.05 && shut < open * 0.5 && ser < open * 0.75, d);
+        set(QT_FMODE, QT_SERIES), set(QT_CUT, 3000), set(QT_SPACE, -2.6f);            /* filter 1 at 3000 / 2^2.6, about 495 Hz */
+        nout = 0, note(48, 100), rec(0.3), hi = tone_at(0.1, 0.3, c4(-12)), note(48, 0), rec(0.2);
+        set(QT_SPACE, -3), set(QT_CUT, 600);                                           /* filter 1 at 75 Hz, under the note */
+        nout = 0, note(48, 100), rec(0.3), lo = tone_at(0.1, 0.3, c4(-12)), note(48, 0), rec(0.2);
+        snprintf(d, sizeof d, "open %.3f, CUTOFF 200 Hz %.3f; SERIES, C3's fundamental with the high-pass at 495 Hz %.4f, at 75 Hz %.4f", open, shut, hi, lo);
+        ok("CUTOFF darkens; in SERIES filter 1 is a high-pass SPACING from CUTOFF (9.17)", open > 0.05 && shut < open * 0.5 && hi < lo * 0.3, d);
     }
     {   /* a cable into PITCH 2 takes 2, 3 and 4 from 1's pitch; into PITCH 1, all four */
         double two, one;
@@ -258,7 +334,7 @@ int main(void)
     }
     {   /* a step's lock on a cable's depth (a value past the first 32) is heard on its note */
         double a, b;
-        plain(), set(QT_CUT, 300), set(QT_AT1, 100), cable(0, QO_ATT1, QI_CUT1, 0);
+        plain(), set(QT_CUT, 600), set(QT_AT1, 100), cable(0, QO_ATT1, QI_CUT1, 0);
         w_bpm(120);
         w_toggle(1, 0, 0, 48), w_toggle(1, 0, 4, 48);
         w_lock(1, 0, 4, QT_C0 + 2, 1.0f);              /* depth +100 %: five octaves up */
@@ -274,12 +350,12 @@ int main(void)
     {   /* a slide with GLIDE off bends, briefly, as SUB's does: on the instrument's own calls */
         void *st = calloc(1, E_QUARTET.state_size);
         float V[FD_NINSTV], L[128], R[128];
-        const fd_inctx x = { FD_SR, 120, 0, V };
+        const fd_inctx x = { FD_SR, 120, 0, V, { 0, 0 }, 0 };
         const fd_noteon q0 = { 72, 100, 0, 0, 0, 0 }, q1 = { 84, 100, 1, 0, 0, 0 };
         double mid, end;
         int j;
         qt_preset(0, V);
-        V[QT_W1] = QW_SAW, V[QT_M1] = 0.8f, V[QT_M2] = 0, V[QT_CUT] = 1, V[QT_FENV] = 0.5f, V[QT_AS] = 1, V[QT_DMIX] = 0;
+        V[QT_W1] = QW_SAW, V[QT_M1] = 0.8f, V[QT_M2] = 0, V[QT_CUT] = 1, V[QT_FENV] = 0.5f, V[QT_AS] = 1, V[QT_DMIX] = 0, V[QT_FMODE] = QT_STEREO;
         E_QUARTET.note_on(st, &x, &q0);
         for (j = 0; j < 40; j++)
             E_QUARTET.render(st, &x, L, R, 128);
@@ -502,6 +578,169 @@ int main(void)
         snprintf(d, sizeof d, "NARROW held: mean %+.4f of rms %.4f", m, r);
         ok("a narrow pulse held has no offset under it", fabs(m) < 0.02 * r && r > 0.01, d);
         hush();
+    }
+    {   /* ARP / SEQ (9.12, 9.17 #12, #13): PLAY lit, the keys held are played one a step at RATE / DIV of the tempo */
+        static const int ORD[6] = { 0, 4, 7, 0, 4, 7 }, FB[8] = { 0, 4, 7, 12, 16, 19, 16, 12 };
+        int got[8], good = 0, j;
+        char line[120] = "";
+        plain(), set(QT_MODE, QT_MONO), w_bpm(120), hush();
+        set(QT_PLAY, 1), set(QT_AMODE, QA_ARP), set(QT_ADIR, QD_ORD), set(QT_AOCT, 1), set(QT_ARATE, 3);    /* 1/8: a quarter of a second */
+        note(60, 100), note(64, 100), note(67, 100), rec(1.6);
+        note(60, 0), note(64, 0), note(67, 0), rec(0.4);
+        for (j = 0; j < 6; j++) {
+            const double f = hz(j * 0.25 + 0.03, j * 0.25 + 0.11);
+            got[j] = f > 0 ? (int)lround(12 * log2(f / c4(0))) : -99;
+            good += got[j] == ORD[j];
+            snprintf(line + strlen(line), sizeof line - strlen(line), "%d ", got[j]);
+        }
+        snprintf(d, sizeof d, "C E G held, ORD at 1/8: semitones from C4 a step: %s; after the keys %.4f", line, rms(1.75, 2.0));
+        ok("ARP plays the keys held in the order played, a step each 1/8", good == 6 && rms(1.75, 2.0) < 0.003, d);
+
+        set(QT_ADIR, QD_FWBW), set(QT_AOCT, 2), hush(), line[0] = 0, good = 0;
+        note(67, 100), note(60, 100), note(64, 100), rec(2.1);
+        note(67, 0), note(60, 0), note(64, 0), rec(0.3);
+        for (j = 0; j < 8; j++) {
+            const double f = hz(j * 0.25 + 0.03, j * 0.25 + 0.11);
+            got[j] = f > 0 ? (int)lround(12 * log2(f / c4(0))) : -99;
+            good += got[j] == FB[j];
+            snprintf(line + strlen(line), sizeof line - strlen(line), "%d ", got[j]);
+        }
+        snprintf(d, sizeof d, "G C E held, FW/BW over two octaves: %s", line);
+        ok("FW/BW goes up the keys by pitch over OCT octaves and back down", good == 8, d);
+
+        set(QT_ADIR, QD_ORD), set(QT_AOCT, 1), set(QT_HOLD, 1), hush();
+        note(60, 100), note(64, 100), rec(0.1), note(60, 0), note(64, 0), rec(1.0);
+        {
+            const double held = rms(0.5, 1.0);
+            note(67, 100), rec(0.05), note(67, 0), rec(0.9);
+            snprintf(d, sizeof d, "with HOLD, keys let go: still playing %.3f; a new key alone then: %.1f Hz and %.1f Hz (G %.1f)", held, hz(1.28, 1.36), hz(1.53, 1.61), c4(7));
+            ok("HOLD keeps the keys after they are let go; new keys take their place (9.17 #12)", held > 0.02 && fabs(cents(hz(1.28, 1.36), c4(7))) < 20 && fabs(cents(hz(1.53, 1.61), c4(7))) < 20, d);
+        }
+        set(QT_HOLD, 0), set(QT_PLAY, 0), hush();
+        note(60, 100), rec(0.5), note(60, 0), rec(0.2);
+        snprintf(d, sizeof d, "PLAY off: C4 held is %.1f Hz all through (%.1f Hz late)", hz(0.05, 0.2), hz(0.3, 0.45));
+        ok("PLAY off: the keys play as before", fabs(cents(hz(0.05, 0.2), c4(0))) < 10 && fabs(cents(hz(0.3, 0.45), c4(0))) < 10, d);
+    }
+    {   /* REC: keys put in steps, REST a silent one, TIE lengthens the last; SEQ plays it, a key transposing it */
+        fd_track *tk = &P.t[1];
+        static const int WANT[8] = { 0, 3, -99, 7, 7, 0, 3, -99 };
+        int got[8], good = 0, j, nr;
+        char line[120] = "";
+        plain(), set(QT_MODE, QT_MONO), w_bpm(120), hush();
+        set(QT_AOCT, 1), set(QT_ASEQ, 2), set(QT_AMODE, QA_REC), rec(0.05);
+        tk->qlen[1] = 3;                                                  /* (what was there before REC: begun again) */
+        note(60, 100), rec(0.05), note(60, 0), rec(0.05);
+        note(63, 90), rec(0.05), note(63, 0), rec(0.05);
+        { const int none[1] = { 0 }; qt_rec_put(tk, 1, none, 0, 0, QR_REST); }
+        note(67, 110), rec(0.05), note(67, 0), rec(0.05);
+        qt_rec_put(tk, 1, 0, 0, 0, QR_TIE);
+        nr = tk->qlen[1];
+        set(QT_AMODE, QA_SEQ), set(QT_PLAY, 1), set(QT_ARATE, 3), hush();
+        note(60, 100), rec(2.1), note(60, 0), rec(0.2);
+        for (j = 0; j < 8; j++) {
+            const double f = hz(j * 0.25 + 0.03, j * 0.25 + 0.11), r0 = rms(j * 0.25 + 0.03, j * 0.25 + 0.11);
+            got[j] = r0 < 0.005 ? -99 : f > 0 ? (int)lround(12 * log2(f / c4(0))) : -98;
+            good += got[j] == WANT[j];
+            snprintf(line + strlen(line), sizeof line - strlen(line), "%d ", got[j]);
+        }
+        snprintf(d, sizeof d, "recorded %d steps (C, Eb, rest, G tied); played from C4: %s", nr, line);
+        ok("REC puts keys, REST and TIE in a sequence; SEQ plays it round (9.12)", nr == 4 && good == 8, d);
+        hush(), line[0] = 0, good = 0;
+        note(65, 100), rec(0.6), note(65, 0), rec(0.2);
+        snprintf(d, sizeof d, "F held: the first two steps %.1f Hz, %.1f Hz (F %.1f, Ab %.1f)", hz(0.03, 0.11), hz(0.28, 0.36), c4(5), c4(8));
+        ok("a key held moves the sequence from its first note (9.12)", fabs(cents(hz(0.03, 0.11), c4(5))) < 20 && fabs(cents(hz(0.28, 0.36), c4(8))) < 20, d);
+        qt_rec_put(tk, 1, 0, 0, 0, QR_RATCHET), qt_rec_put(tk, 1, 0, 0, 0, QR_RATCHET);   /* the last step (G) three times in its step */
+        tk->qs[1][3].meta &= (uint8_t)~(31 << 2);                                            /* (untied, to hear its strikes) */
+        set(QT_ARATE, 5), hush();                                                            /* a quarter: half a second a step */
+        note(60, 100), rec(2.0), note(60, 0), rec(0.2);
+        {
+            int strikes = 0, was = 0;
+            long i;
+            for (i = (long)(1.5 * FD_SR); i < (long)(2.0 * FD_SR); i += 64) {
+                double e = 0;
+                long q;
+                for (q = 0; q < 64; q++)
+                    e += OUT[i + q] * OUT[i + q];
+                e = sqrt(e / 64);
+                if (e > 0.02 && !was)
+                    strikes++;
+                was = e > 0.02 ? 1 : e < 0.005 ? 0 : was;
+            }
+            snprintf(d, sizeof d, "G with RATCHET pressed twice: %d strikes in its half second", strikes);
+            ok("RATCHET repeats the last step 2, 3, 4 times in its step", strikes == 3, d);
+        }
+        {   /* kept in the project's file and in a preset's, and read back as they were */
+            static fd_project back;
+            size_t tn = 0, pn = 0;
+            char *text = st_to_text(&P, &tn), *pre = st_preset_text(&P, 1, -1, 0, "SEQS", &pn);
+            fd_track *pt = calloc(1, sizeof(fd_track));
+            const int a1 = st_from_text(&back, text, tn), a2 = pt && pre && st_preset_qseq(pre, pn, pt);
+            const int same = a1 && back.t[1].qlen[1] == tk->qlen[1] && !memcmp(back.t[1].qs[1], tk->qs[1], sizeof(fd_qstep) * tk->qlen[1]);
+            const int same2 = a2 && pt->qlen[1] == tk->qlen[1] && !memcmp(pt->qs[1], tk->qs[1], sizeof(fd_qstep) * tk->qlen[1]) && !pt->qlen[0];
+            snprintf(d, sizeof d, "project file: %s; preset: %s (%d steps)", same ? "the same" : "DIFFERENT", same2 ? "the same" : "DIFFERENT", tk->qlen[1]);
+            ok("the sequences are kept in the project and in the preset (9.12)", same && same2, d);
+            {   /* undo of a preset load brings them back, and redo takes them away again (the lead's Phase 1 ruling) */
+                static fd_qstep keep[FD_QSTEP];
+                const int len = tk->qlen[1];
+                const uint16_t fr = tk->qfresh;
+                size_t n0 = 0;
+                char *pre0;
+                int a, b, c2, e;
+                fd_reply r;
+                fd_cmd k = { FC_PRESET_LOAD, 0, 0, 1, -1, -1, -1, -1, 0, 0, 0 };
+                memcpy(keep, tk->qs[1], sizeof keep);
+                memset(tk->qlen, 0, sizeof tk->qlen), tk->qfresh = 0;
+                pre0 = st_preset_text(&P, 1, -1, 0, "NO SEQS", &n0);
+                tk->qlen[1] = (uint16_t)len, tk->qfresh = fr;
+                fd_cmd_apply(&k, pre0, (int)n0, &r);
+                a = tk->qlen[1] == 0;
+                k.op = FC_UNDO, k.t = -1, k.a = 0, fd_cmd_apply(&k, 0, 0, &r);
+                b = tk->qlen[1] == len && !memcmp(tk->qs[1], keep, sizeof(fd_qstep) * (size_t)len);
+                k.a = 1, fd_cmd_apply(&k, 0, 0, &r);
+                c2 = tk->qlen[1] == 0;
+                k.a = 0, fd_cmd_apply(&k, 0, 0, &r);
+                e = tk->qlen[1] == len && !memcmp(tk->qs[1], keep, sizeof(fd_qstep) * (size_t)len);
+                snprintf(d, sizeof d, "loaded: %s; undone: %s; redone: %s; undone again: %s", a ? "none" : "STILL THERE", b ? "back" : "NOT BACK", c2 ? "none" : "STILL THERE", e ? "back" : "NOT BACK");
+                ok("undo of a preset load brings QUARTET's sequences back; redo takes them away", a && b && c2 && e, d);
+                free(pre0);
+            }
+            free(text), free(pre), free(pt);
+        }
+        set(QT_PLAY, 0), set(QT_AMODE, QA_ARP), hush();
+    }
+    {   /* with the song running it keeps to the song's clock: a key pressed between two divisions waits for the next */
+        double on_at = -1;
+        long i;
+        plain(), set(QT_MODE, QT_MONO), w_bpm(120), hush();
+        set(QT_PLAY, 1), set(QT_AMODE, QA_ARP), set(QT_ARATE, 5);      /* a quarter: half a second */
+        w_play(1), rec(0.2), note(60, 100), rec(1.0), note(60, 0), w_play(0), rec(0.2);
+        for (i = 0; i < nout && on_at < 0; i++)
+            if (fabsf(OUT[i]) > 0.05f)
+                on_at = (double)i / FD_SR;
+        snprintf(d, sizeof d, "Play, a key 0.2 s in: first heard at %.3f s (the next quarter at 0.5)", on_at);
+        ok("with the song running, ARP / SEQ steps on the song's divisions (9.17 #13)", on_at > 0.49 && on_at < 0.53, d);
+        set(QT_PLAY, 0), hush();
+    }
+    {   /* CLK IN: a step on each rising edge of what comes in (here LFO 2's square), in place of the tempo */
+        int n = 0, was = 0;
+        long i;
+        plain(), set(QT_MODE, QT_MONO), w_bpm(120), hush();
+        set(QT_PLAY, 1), set(QT_AMODE, QA_ARP), set(QT_ARATE, 7);      /* a bar: two seconds, unless the clock comes in */
+        set(QT_L2RATE, 4), cable(0, QO_L2SQR, QI_CLKIN, 1);
+        note(60, 100), note(67, 100), rec(2.0), note(60, 0), note(67, 0), rec(0.2);
+        for (i = 0; i < (long)(2.0 * FD_SR); i += 64) {
+            double e = 0;
+            long q;
+            for (q = 0; q < 64; q++)
+                e += OUT[i + q] * OUT[i + q];
+            e = sqrt(e / 64);
+            if (e > 0.02 && !was)
+                n++;
+            was = e > 0.02 ? 1 : e < 0.005 ? 0 : was;
+        }
+        cable(0, 0, 0, 1), set(QT_PLAY, 0), hush();
+        snprintf(d, sizeof d, "RATE a bar, LFO 2 at 4 Hz into CLK IN: %d notes struck in two seconds", n);
+        ok("CLK IN clocks ARP / SEQ in place of the tempo (9.13)", n >= 7 && n <= 9, d);
     }
     printf(failed ? "%d FAILED\n" : "all passed\n", failed);
     return failed != 0;

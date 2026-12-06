@@ -105,7 +105,8 @@ char *st_delta_text(const struct fd_project *p, const fd_dirty *d, uint32_t rev,
  * values by id over that kind's first values, and the engine's own preset it names. 0, with why, when it will not do.
  * And a kit's text read into the first track of a project of its own: 0 when it is not a kit. */
 int st_preset_pool(const char *text, size_t n, char (*pool)[160]);
-int st_preset_zones(const char *text, size_t n, void *track);     /* a ZONES preset's zones into k (its zones, groups and places): 1 where it has them */
+int st_preset_zones(const char *text, size_t n, void *track);
+int st_preset_qseq(const char *text, size_t n, void *track);      /* a QUARTET preset's sequences into k: 1 where it has them (else k's emptied) */     /* a ZONES preset's zones into k (its zones, groups and places): 1 where it has them */
 int st_preset_blob(const char *text, size_t n, int16_t *b);     /* a MIDI effect's preset: its numbers beside its values (1: it has them) */
 int st_preset_parse(const char *text, size_t n, const void **type, float *vals, int *preset, char *path, int pathcap, char *why, int cap);
 int st_kit_parse(const char *text, size_t n, struct fd_project *into, int *left_out);

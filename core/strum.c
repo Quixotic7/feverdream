@@ -257,6 +257,8 @@ typedef struct {
     st_q q[NQ];
     int nq;
     int muteall, alt, lkchord, vchord;
+    uint32_t brng;                                      /* FORCE BY PRESS: the noise that feeds a held string as its pressure bows it */
+    int npos;                                           /* where the next pluck is picked, 1..100 of PLACE's range (a string clicked on the page), 0: PLACE itself */
     int miss, misskey;                                  /* keys in no string could play, counting on; the last of them */
     uint32_t rowheld;                                   /* the strum row's string pads held, a bit each */                  /* MUTE ALL held; the next ALTERNATE strum goes up; a step's chord (-1 none), held until another or the value changes; the value as last seen */
     int chord;
@@ -269,6 +271,7 @@ typedef struct {
 static strum_t *SST[FD_NT];
 
 void st_bind(void *state, int t) { strum_t *z = state; z->track = t + 1; SST[t & (FD_NT - 1)] = z; }
+void st_pick_at(int t, int pos) { strum_t *z = SST[t & (FD_NT - 1)]; if (z) z->npos = pos < 0 ? 0 : pos > 100 ? 100 : pos; }
 /* the clip came round to its first step (seq.c): a step's chord does not carry over the end, so every pass of a loop
  * begins on CHORD as the first one did */
 void st_top(int t)
@@ -331,6 +334,8 @@ static void queue(strum_t *z, int s, int at, float force, const float *b, const 
     if (q)
         memcpy(x->lv, q->lv, sizeof x->lv);
     x->ppos = (x->mask >> ST_PPOS & 1) ? x->lv[ST_PPOS] : b[ST_PPOS];
+    if (z->npos > 0)                                    /* a string clicked: plucked where it was clicked (docs/DEVICES-PLAN.md 5.4, mock-up 15) */
+        x->ppos = (float)(z->npos - 1) / 99.0f, z->npos = 0;
     x->phard = (x->mask >> ST_PHARD & 1) ? x->lv[ST_PHARD] : b[ST_PHARD];
 }
 static float force_of(const float *b, int vel) { const float k = clamp01(b[ST_VEL]); return (1 - k) + k * (float)clampi(vel, 1, 127) / 127.0f; }
@@ -639,6 +644,15 @@ static int st_run(void *state, const fd_inctx *x, float *l, float *r, int n)
             if (rel > 0)
                 t60 = t60 * powf(0.04f / t60 < 1 ? 0.04f / t60 : 1, rel);
             g = powf(10.0f, -3.0f / (t60 * f));
+            /* FORCE BY PRESS (docs/DEVICES-PLAN.md 11.4, the lead's answer): the strike is still by velocity; while
+             * the key is held its pressure feeds the string, so it swells and sustains as a bowed string does. No
+             * pressure, no swell. bow: how much is fed, toward a ring the pressure sets, never past it */
+            float bow = 0;
+            if (ival(b, ST_FORCE, 0, 1) == STF_PRESS && press > 0.01f && rel < 0.5f && (xs->held || (xs->row && (z->rowheld >> s & 1)))) {
+                const float want = press * 0.3f;
+                g = g + (0.9995f - g) * press;          /* (less loss: it sustains) */
+                bow = xs->env < want ? (want - xs->env) * 0.02f : 0;
+            }
             c = (0.98f - 0.85f * clamp01(SP(ST_DAMP))) * (1 - 0.6f * rel);
             if (c < 0.05f) c = 0.05f;
             ap = -clamp01(SP(ST_STIFF)) * 0.55f * (1.15f - 0.05f * (float)s);
@@ -671,6 +685,10 @@ static int st_run(void *state, const fd_inctx *x, float *l, float *r, int n)
                     ya = ap * u + xs->ax - ap * xs->ay;
                     xs->ax = u, xs->ay = ya;
                     xs->b[xs->w] = ya * g + k * (z->bridge[i] - xs->own[i]);
+                    if (bow > 0) {                      /* (a bow's grain: noise, fed in as the pressure asks) */
+                        z->brng = z->brng * 1664525u + 1013904223u;
+                        xs->b[xs->w] += bow * ((float)(z->brng >> 9) / 4194304.0f - 1);
+                    }
                     xs->w = (xs->w + 1) & (SL - 1);
                     xs->own[i] = y;
                     bus[i] += y;

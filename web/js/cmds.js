@@ -21,12 +21,13 @@ export const CALLS = {
   w_launch: ["LAUNCH", (t, c) => F(t, c)],
   w_scene: ["SCENE", (c) => F(-1, -1, c)],
   w_stopall: ["STOP_ALL", () => F()],
-  w_pad: ["PAD", (t, pitch, vel) => F(t, -1, pitch, vel)],
+  w_pad: ["PAD", (t, pitch, vel, at = 0) => F(t, -1, pitch, vel, at)],       // at: STRUM, where a clicked string is picked, 1..100 (0: its PLACE)
   w_rec: ["RECORD", (on) => F(-1, -1, on)],
   w_arrmode: ["ARR_MODE", (on) => F(-1, -1, on)],
   w_arrseek: ["ARR_SEEK", (bar) => F(-1, -1, bar)],
   w_arrrec: ["ARR_REC", (on) => F(-1, -1, on)],
   w_bpm: ["TEMPO", (v) => F(-1, -1, 0, 0, 0, v)],
+  w_bpmtap: ["TEMPO", (v) => F(-1, -1, 0, 1, 0, v)],     // a run of TAPs' first tempo: kept for undo first; the run's later taps are plain w_bpm, so the run is one step (DEVICES-PLAN.md 9.17 #13)
   w_master: ["MASTER", (v) => F(-1, -1, 0, 0, 0, v)],
   w_key: ["KEY", (root, scale) => F(-1, -1, root, scale)],
   w_metro: ["METRONOME", (on) => F(-1, -1, on)],
@@ -137,6 +138,7 @@ export const CALLS = {
   w_mblob: ["DEV_BLOB", (t, dv, i, v) => F(t, -1, i, v, 0, 0, { dv })],
   // ZONES' zones (DEVICES-PLAN.md 4), as ZONE's a: 0 zone b's number d to v; 1 a new zone with the sound named by path over keys b to d;
   // 2 zone b out; 3 group b's setting d to v; 4 zone b copied; 5 zone b chosen; 6 a MULTI opened as ZONES
+  w_qtseq: ["QT_SEQ", (t, what) => F(t, -1, what)],      // QUARTET's REC keys: 1 REST, 2 TIE, 3 RATCHET (DEVICES-PLAN.md 9.12)
   w_zone: ["ZONE", (t, what, b = 0, d = 0, v = 0, path = "") => F(t, -1, what, b, d, v, path ? { blob: new TextEncoder().encode(path) } : {})],
   w_route: ["ROUTE", (from, to, on, n = 0) => F(-1, -1, from, to, on, n)],
   // a note from outside (a MIDI keyboard): its first byte, its pitch and velocity; t the chosen track, or -1

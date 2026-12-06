@@ -61,54 +61,58 @@ static const fd_dep DEPS[] = {
     { EN_QUARTET, "Attenuator 1", W_HELD, { { "Cable 1 From", 19 }, { "Cable 1 To", 22 } } },
     { EN_QUARTET, "Attenuator 2", W_HELD, { { "Cable 1 From", 20 }, { "Cable 1 To", 22 } } },
     { EN_QUARTET, "Attenuator 3", W_HELD, { { "Cable 1 From", 21 }, { "Cable 1 To", 22 } } },
-    { EN_QUARTET, "Cable 1 From", W_HELD, { { "Cable 1 To", 22 } } },
+    { EN_QUARTET, "Cable 1 From", W_HELD, { { "Cable 1 To", 22 }, { "Cable 2 From", 5 }, { "Cable 2 To", 55 }, { "Cable 2 Depth", 1.0f } } },     /* (at its top it is MULT 2D: LFO 1 into MULT 2A by another cable) */
     { EN_QUARTET, "Cable 1 To", W_HELD, { { "Cable 1 From", 15 }, { "Cable 1 To", 22 } } },
     { EN_QUARTET, "Cable 1 Depth", W_HELD, { { "Cable 1 From", 15 }, { "Cable 1 To", 22 } } },
-    { EN_QUARTET, "Cable 2 From", W_HELD, { { "Cable 2 To", 22 } } },
+    { EN_QUARTET, "Cable 2 From", W_HELD, { { "Cable 2 To", 22 }, { "Cable 3 From", 5 }, { "Cable 3 To", 55 }, { "Cable 3 Depth", 1.0f } } },     /* (at its top it is MULT 2D: LFO 1 into MULT 2A by another cable) */
     { EN_QUARTET, "Cable 2 To", W_HELD, { { "Cable 2 From", 15 }, { "Cable 2 To", 22 } } },
     { EN_QUARTET, "Cable 2 Depth", W_HELD, { { "Cable 2 From", 15 }, { "Cable 2 To", 22 } } },
-    { EN_QUARTET, "Cable 3 From", W_HELD, { { "Cable 3 To", 22 } } },
+    { EN_QUARTET, "Cable 3 From", W_HELD, { { "Cable 3 To", 22 }, { "Cable 4 From", 5 }, { "Cable 4 To", 55 }, { "Cable 4 Depth", 1.0f } } },     /* (at its top it is MULT 2D: LFO 1 into MULT 2A by another cable) */
     { EN_QUARTET, "Cable 3 To", W_HELD, { { "Cable 3 From", 15 }, { "Cable 3 To", 22 } } },
     { EN_QUARTET, "Cable 3 Depth", W_HELD, { { "Cable 3 From", 15 }, { "Cable 3 To", 22 } } },
-    { EN_QUARTET, "Cable 4 From", W_HELD, { { "Cable 4 To", 22 } } },
+    { EN_QUARTET, "Cable 4 From", W_HELD, { { "Cable 4 To", 22 }, { "Cable 5 From", 5 }, { "Cable 5 To", 55 }, { "Cable 5 Depth", 1.0f } } },     /* (at its top it is MULT 2D: LFO 1 into MULT 2A by another cable) */
     { EN_QUARTET, "Cable 4 To", W_HELD, { { "Cable 4 From", 15 }, { "Cable 4 To", 22 } } },
     { EN_QUARTET, "Cable 4 Depth", W_HELD, { { "Cable 4 From", 15 }, { "Cable 4 To", 22 } } },
-    { EN_QUARTET, "Cable 5 From", W_HELD, { { "Cable 5 To", 22 } } },
+    { EN_QUARTET, "Cable 5 From", W_HELD, { { "Cable 5 To", 22 }, { "Cable 6 From", 5 }, { "Cable 6 To", 55 }, { "Cable 6 Depth", 1.0f } } },     /* (at its top it is MULT 2D: LFO 1 into MULT 2A by another cable) */
     { EN_QUARTET, "Cable 5 To", W_HELD, { { "Cable 5 From", 15 }, { "Cable 5 To", 22 } } },
     { EN_QUARTET, "Cable 5 Depth", W_HELD, { { "Cable 5 From", 15 }, { "Cable 5 To", 22 } } },
-    { EN_QUARTET, "Cable 6 From", W_HELD, { { "Cable 6 To", 22 } } },
+    { EN_QUARTET, "Cable 6 From", W_HELD, { { "Cable 6 To", 22 }, { "Cable 7 From", 5 }, { "Cable 7 To", 55 }, { "Cable 7 Depth", 1.0f } } },     /* (at its top it is MULT 2D: LFO 1 into MULT 2A by another cable) */
     { EN_QUARTET, "Cable 6 To", W_HELD, { { "Cable 6 From", 15 }, { "Cable 6 To", 22 } } },
     { EN_QUARTET, "Cable 6 Depth", W_HELD, { { "Cable 6 From", 15 }, { "Cable 6 To", 22 } } },
-    { EN_QUARTET, "Cable 7 From", W_HELD, { { "Cable 7 To", 22 } } },
+    { EN_QUARTET, "Cable 7 From", W_HELD, { { "Cable 7 To", 22 }, { "Cable 8 From", 5 }, { "Cable 8 To", 55 }, { "Cable 8 Depth", 1.0f } } },     /* (at its top it is MULT 2D: LFO 1 into MULT 2A by another cable) */
     { EN_QUARTET, "Cable 7 To", W_HELD, { { "Cable 7 From", 15 }, { "Cable 7 To", 22 } } },
     { EN_QUARTET, "Cable 7 Depth", W_HELD, { { "Cable 7 From", 15 }, { "Cable 7 To", 22 } } },
-    { EN_QUARTET, "Cable 8 From", W_HELD, { { "Cable 8 To", 22 } } },
+    { EN_QUARTET, "Cable 8 From", W_HELD, { { "Cable 8 To", 22 }, { "Cable 9 From", 5 }, { "Cable 9 To", 55 }, { "Cable 9 Depth", 1.0f } } },     /* (at its top it is MULT 2D: LFO 1 into MULT 2A by another cable) */
     { EN_QUARTET, "Cable 8 To", W_HELD, { { "Cable 8 From", 15 }, { "Cable 8 To", 22 } } },
     { EN_QUARTET, "Cable 8 Depth", W_HELD, { { "Cable 8 From", 15 }, { "Cable 8 To", 22 } } },
-    { EN_QUARTET, "Cable 9 From", W_HELD, { { "Cable 9 To", 22 } } },
+    { EN_QUARTET, "Cable 9 From", W_HELD, { { "Cable 9 To", 22 }, { "Cable 10 From", 5 }, { "Cable 10 To", 55 }, { "Cable 10 Depth", 1.0f } } },     /* (at its top it is MULT 2D: LFO 1 into MULT 2A by another cable) */
     { EN_QUARTET, "Cable 9 To", W_HELD, { { "Cable 9 From", 15 }, { "Cable 9 To", 22 } } },
     { EN_QUARTET, "Cable 9 Depth", W_HELD, { { "Cable 9 From", 15 }, { "Cable 9 To", 22 } } },
-    { EN_QUARTET, "Cable 10 From", W_HELD, { { "Cable 10 To", 22 } } },
+    { EN_QUARTET, "Cable 10 From", W_HELD, { { "Cable 10 To", 22 }, { "Cable 11 From", 5 }, { "Cable 11 To", 55 }, { "Cable 11 Depth", 1.0f } } },     /* (at its top it is MULT 2D: LFO 1 into MULT 2A by another cable) */
     { EN_QUARTET, "Cable 10 To", W_HELD, { { "Cable 10 From", 15 }, { "Cable 10 To", 22 } } },
     { EN_QUARTET, "Cable 10 Depth", W_HELD, { { "Cable 10 From", 15 }, { "Cable 10 To", 22 } } },
-    { EN_QUARTET, "Cable 11 From", W_HELD, { { "Cable 11 To", 22 } } },
+    { EN_QUARTET, "Cable 11 From", W_HELD, { { "Cable 11 To", 22 }, { "Cable 12 From", 5 }, { "Cable 12 To", 55 }, { "Cable 12 Depth", 1.0f } } },     /* (at its top it is MULT 2D: LFO 1 into MULT 2A by another cable) */
     { EN_QUARTET, "Cable 11 To", W_HELD, { { "Cable 11 From", 15 }, { "Cable 11 To", 22 } } },
     { EN_QUARTET, "Cable 11 Depth", W_HELD, { { "Cable 11 From", 15 }, { "Cable 11 To", 22 } } },
-    { EN_QUARTET, "Cable 12 From", W_HELD, { { "Cable 12 To", 22 } } },
+    { EN_QUARTET, "Cable 12 From", W_HELD, { { "Cable 12 To", 22 }, { "Cable 13 From", 5 }, { "Cable 13 To", 55 }, { "Cable 13 Depth", 1.0f } } },     /* (at its top it is MULT 2D: LFO 1 into MULT 2A by another cable) */
     { EN_QUARTET, "Cable 12 To", W_HELD, { { "Cable 12 From", 15 }, { "Cable 12 To", 22 } } },
     { EN_QUARTET, "Cable 12 Depth", W_HELD, { { "Cable 12 From", 15 }, { "Cable 12 To", 22 } } },
-    { EN_QUARTET, "Cable 13 From", W_HELD, { { "Cable 13 To", 22 } } },
+    { EN_QUARTET, "Cable 13 From", W_HELD, { { "Cable 13 To", 22 }, { "Cable 14 From", 5 }, { "Cable 14 To", 55 }, { "Cable 14 Depth", 1.0f } } },     /* (at its top it is MULT 2D: LFO 1 into MULT 2A by another cable) */
     { EN_QUARTET, "Cable 13 To", W_HELD, { { "Cable 13 From", 15 }, { "Cable 13 To", 22 } } },
     { EN_QUARTET, "Cable 13 Depth", W_HELD, { { "Cable 13 From", 15 }, { "Cable 13 To", 22 } } },
-    { EN_QUARTET, "Cable 14 From", W_HELD, { { "Cable 14 To", 22 } } },
+    { EN_QUARTET, "Cable 14 From", W_HELD, { { "Cable 14 To", 22 }, { "Cable 15 From", 5 }, { "Cable 15 To", 55 }, { "Cable 15 Depth", 1.0f } } },     /* (at its top it is MULT 2D: LFO 1 into MULT 2A by another cable) */
     { EN_QUARTET, "Cable 14 To", W_HELD, { { "Cable 14 From", 15 }, { "Cable 14 To", 22 } } },
     { EN_QUARTET, "Cable 14 Depth", W_HELD, { { "Cable 14 From", 15 }, { "Cable 14 To", 22 } } },
-    { EN_QUARTET, "Cable 15 From", W_HELD, { { "Cable 15 To", 22 } } },
+    { EN_QUARTET, "Cable 15 From", W_HELD, { { "Cable 15 To", 22 }, { "Cable 16 From", 5 }, { "Cable 16 To", 55 }, { "Cable 16 Depth", 1.0f } } },     /* (at its top it is MULT 2D: LFO 1 into MULT 2A by another cable) */
     { EN_QUARTET, "Cable 15 To", W_HELD, { { "Cable 15 From", 15 }, { "Cable 15 To", 22 } } },
     { EN_QUARTET, "Cable 15 Depth", W_HELD, { { "Cable 15 From", 15 }, { "Cable 15 To", 22 } } },
-    { EN_QUARTET, "Cable 16 From", W_HELD, { { "Cable 16 To", 22 } } },
+    { EN_QUARTET, "Cable 16 From", W_HELD, { { "Cable 16 To", 22 }, { "Cable 1 From", 5 }, { "Cable 1 To", 55 }, { "Cable 1 Depth", 1.0f } } },     /* (at its top it is MULT 2D: LFO 1 into MULT 2A by another cable) */
+    { EN_QUARTET, "Sync Enable", W_HELD, { { "Mixer 2", 0.7f }, { "Oscillator 2 Sync", 1 }, { "Oscillator 2 Fine", 0.8f } } },
+    { EN_QUARTET, "L F O 1 to Pulse Width", W_HELD, { { "Oscillator 1 Wave", 2 } } },
+    { EN_QUARTET, "Arp Seq Mode", W_HELD, { { "Arp Seq Play", 1 } } },
     { EN_QUARTET, "Cable 16 To", W_HELD, { { "Cable 16 From", 15 }, { "Cable 16 To", 22 } } },
     { EN_QUARTET, "Cable 16 Depth", W_HELD, { { "Cable 16 From", 15 }, { "Cable 16 To", 22 } } },
+    { EN_STRUM, "Force By", W_HELD, { { "@press", 1.0f } } },            /* (PRESS swells a held string with the pad's pressure: 11.4) */
     { EN_WAVES, "Oscillator A Warp", W_HELD, { { "Oscillator A Warp Amount", 0.5f } } },
     { EN_WAVES, "Oscillator A Warp Amount", W_HELD, { { "Oscillator A Warp", 1 } } },
     { EN_WAVES, "Oscillator A Detune", W_HELD, { { "Oscillator A Unison", 3 } } },
@@ -421,6 +425,13 @@ static const fd_excuse EXCUSED[] = {
     { EN_JUNE, "Portamento", "a glide's time: it acts only when a note moves to a new key" },
     { EN_QUARTET, "Mode", "the voice mode: which oscillator takes which key, chosen as keys come" },
     { EN_QUARTET, "Glide", "glide time: acts only when a note moves to a new key" },
+    { EN_QUARTET, "Multi Trigger", "whether a new key starts the envelopes again: acts only when a key comes" },
+    { EN_QUARTET, "Hold", "keeps the keys for ARP / SEQ when they are let go: acts only then" },
+    { EN_QUARTET, "Ping Pong", "crosses what the delay's lines write: heard a delay's time after it is turned (20 ms at the least), past the 12 ms judged" },
+    { EN_QUARTET, "Arp Seq Rate", "ARP / SEQ's clock: a new rate takes over at its next step" },
+    { EN_QUARTET, "Direction", "ARP / SEQ's order: read at its next step" },
+    { EN_QUARTET, "Octaves Or Bank", "ARP / SEQ's octaves or bank: read at its next step" },
+    { EN_QUARTET, "Sequence", "chooses a recorded sequence: none is recorded here, so each is silent alike" },
     { EN_WAVES, "L F O 1 Start", "a key-sync mode: where the LFO starts as a note begins" },
     { EN_WAVES, "L F O 2 Start", "a key-sync mode: where the LFO starts as a note begins" },
     { EN_WAVES, "Mode", "the voice mode: poly, mono or legato, chosen as keys come" },

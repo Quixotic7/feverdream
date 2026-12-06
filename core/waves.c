@@ -609,6 +609,7 @@ typedef struct {
     float lph[2], lsh[2], lval[2];                      /* each LFO's phase (KEY), its held step (S&H), where it is now */
     float mod[WT_TN], lmul[2];                          /* what the matrix adds now; the LFOs' rates as it moves them */
     float amp;                                          /* the level at the end of the last block */
+    float cutk[2];                                      /* each filter's cutoff now, in CUTOFF's measure (0..1), for the picture (docs/DEVICES-PLAN.md 9.5) */
     svf f[2][2][2];                                     /* filter, stage, side */
     float comb[2][2][COMBN];
     int cw;
@@ -1256,6 +1257,7 @@ static int wv_run(void *state, const fd_inctx *x, float *l, float *r, int n)
                 for (o = 0; o < 2; o++) {               /* (filter 2 only where something reaches it) */
                     const int F = o * WV_FN;
                     const float cm = v->mod[o ? WT_CUT2 : WT_CUT1], hz = hz0[o] * kf2 * (cm != 0 ? exp2f(6 * cm) : 1);
+                    v->cutk[o] = SP(WV_F1CUT + F) + (SP(WV_KEY) * ((float)v->pitch - 60) / 12.0f + 6 * cm) * (1.0f / 9.9658f);
                     if (o == 0 || route == WV_SERIES || ash > 0 || bsh > 0 || ssh > 0)
                         coefs(&fc[o], (int)SP(WV_F1TYPE + F), (int)SP(WV_F1SLOPE + F), hz, SP(WV_F1RES + F) + v->mod[o ? WT_RES2 : WT_RES1], SP(WV_F1DRIVE + F), sr);
                 }
@@ -1369,8 +1371,16 @@ static int wv_peek(const void *state, const fd_inctx *x, int what, float *out)
         if (id < 0 || id >= WV_NP || !v)
             return 0;
         *out = SP(id);
+        if (id == WV_F1CUT || id == WV_F1CUT + WV_FN)
+            *out = v->cutk[id != WV_F1CUT] < 0 ? 0 : v->cutk[id != WV_F1CUT] > 1 ? 1 : v->cutk[id != WV_F1CUT];
         return 1;
     }
+    if (what == 5 || what == 6) {                       /* (a voice's own where it has one; with none sounding, the FREE one) */
+        *out = v ? v->lph[what - 5] : z->fph[what - 5];
+        return 1;
+    }
+    if (what >= 3)
+        return what == 3 ? WV_F1CUT : what == 4 ? WV_F1CUT + WV_FN : -1;
     if (!v)
         return -1;
     {

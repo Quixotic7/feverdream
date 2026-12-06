@@ -28,7 +28,11 @@ LIBS := -lm -lpthread $(if $(filter move,$(TARGET)),-lrt -ldl,)
 OBJ := $(addprefix $(B)/,$(notdir $(CORE_SRC:.c=.o) $(PLAT_SRC:.c=.o)))
 vpath %.c core plat/move plat/sim plat/net
 
-.PHONY: FORCE sim test move package clean web serve serve-lan web-test golden golden-update golden-wav bench bench-devices bench-move strum-test evil-test cmd-test seq-test audio-test rec-test route-test res-test lofi-test voice-test power-test dev-test sounds-test lib-test multi-test tone-test elasti-test june-test quartet-test waves-test mfx-test mod-test live-test report-test notice-test same-test check host host-test move-check
+# GRIII's maps (docs/DEVICES-PLAN.md 11.6): the table is exactly what tools/griii_maps.py makes
+griii-maps-test:
+	@python3 tools/griii_maps.py | cmp -s - core/griii_maps.h && echo "ok   GRIII's maps are what tools/griii_maps.py makes" || (echo "FAIL core/griii_maps.h is not what tools/griii_maps.py makes"; exit 1)
+
+.PHONY: griii-maps-test FORCE sim test move package clean web serve serve-lan web-test golden golden-update golden-wav bench bench-devices bench-move strum-test evil-test cmd-test seq-test audio-test rec-test route-test res-test lofi-test basics-test voice-test power-test dev-test sounds-test lib-test multi-test tone-test elasti-test june-test quartet-test waves-test mfx-test mod-test live-test report-test notice-test same-test check host host-test move-check
 sim:
 	$(MAKE) TARGET=sim build/sim/fd-sim
 
@@ -255,6 +259,13 @@ build/tools/fd-lofitest: tools/lofitest.c tools/scenes.h $(ENGINE_SRC) $(wildcar
 lofi-test: build/tools/fd-lofitest
 	@build/tools/fd-lofitest
 
+# the basics: UTILITY, WIDTH, SCOPE, SPECTRUM, each run alone on waves (docs/DEVICES-PLAN.md 10)
+build/tools/fd-basicstest: tools/basicstest.c $(ENGINE_SRC) $(wildcard core/*.h) core/cmd.def
+	@mkdir -p build/tools
+	$(TOOL_CC) -o $@ tools/basicstest.c $(ENGINE_SRC) -lm
+basics-test: build/tools/fd-basicstest
+	@build/tools/fd-basicstest
+
 # the Move host's voice, against a stand-in for Schwung's speech program (docs/M0-AUDIT.md 34)
 build/tools/fd-faketts: tools/faketts.c plat/move/tts_shm.h
 	@mkdir -p build/tools
@@ -332,4 +343,4 @@ build/tools/fd-libtest: tools/libtest.c $(CORE_SRC) $(wildcard core/*.h) core/cm
 	$(CC) -O2 -std=gnu11 -Wall -Wextra -Icore -Itools -o $@ tools/libtest.c $(CORE_SRC) -lm -lpthread
 lib-test: build/tools/fd-libtest
 	@FD_SAMPLES=tests/lib/mine FD_CORELIB=tests/lib/core FD_COREKITS=tests/lib/kits build/tools/fd-libtest
-check: test web-test golden cmd-test seq-test audio-test smp-test multi-test tone-test elasti-test june-test quartet-test waves-test strum-test evil-test lay-test rec-test route-test mfx-test clean-test held-test live-test report-test notice-test same-test mod-test res-test lofi-test voice-test power-test dev-test host-test sounds-test lib-test
+check: test web-test golden cmd-test seq-test audio-test smp-test multi-test tone-test elasti-test june-test quartet-test waves-test strum-test evil-test lay-test rec-test route-test mfx-test clean-test held-test live-test report-test notice-test same-test mod-test res-test lofi-test basics-test voice-test power-test dev-test host-test sounds-test lib-test griii-maps-test

@@ -7,13 +7,21 @@
  * and knob lights read (d_live_at) and the one the page's are drawn from (where the knob stands, with what d_now_view
  * says is added or put in its place now, as web/js/main.js reads it) both change from one of the page's frames to the
  * next (eleven blocks), with no note held and the clock stopped. A value the engine will not let a modulator follow
- * is listed by name. make live-test; -v lists every value */
+ * is listed by name. Then (docs/DEVICES-PLAN.md 9.5, 9.6), for each instrument that draws them: its filter's cutoff
+ * as its sounding note has it (w_live 32) morphs with the filter's envelope; its envelope is said through the whole
+ * release; its LFO's phase (w_live 34) moves, and starts again where a new note starts it. make live-test; -v lists
+ * every value */
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 #include "scenes.h"
+#include "view.h"
+#include "june.h"
+#include "quartet.h"
+#include "waves.h"
+#include "evil.h"
 
 static int verbose, failed;
 static int C(int op, int t, int a, int b, int dd, float v)
@@ -105,6 +113,74 @@ static int each(const char *what, int dv, uint32_t inst)
     return bad;
 }
 
+/* 9.5 and 9.6 on the instrument of kind en: fenv, the id of its filter envelope's amount (-1: it has none to set);
+ * lfo: whether it has an LFO picture; key: an id that makes LFO 1 start with each note (-1: none) */
+static void voice_pics(const char *what, int en, int fenv, int lfo, int key)
+{
+    float c0 = -2, p0 = -2, *L;
+    int f, cm = 0, pm = 0, given = 1, rel = 0, relf = 0, b;
+    fresh(TY_SYNTH, en);
+    C(FC_MOD, 0, 0, 0, MO_NONE, 0);                     /* (no modulator: the envelope alone moves the cutoff) */
+    if (fenv >= 0)
+        w_set(0, DV_SOUND, fenv, 0.7f);                 /* (up, not so far that the cutoff stands at its top) */
+    if (en == EN_SUB)
+        w_set(0, DV_SOUND, SY_FD, 0.75f), w_set(0, DV_SOUND, SY_AR, 0.7f);     /* (a decay and a release long enough to be seen: its own release is 10 ms) */
+    if (en == EN_JUNE)
+        w_set(0, DV_SOUND, JU_FREQ, 0.3f), w_set(0, DV_SOUND, JU_D, 0.75f);
+    if (en == EN_EVIL)
+        w_set(0, DV_SOUND, EV_FREQ, 500), w_set(0, DV_SOUND, EV_FD, 0.6f);      /* (its FREQ starts at the top) */
+    if (key >= 0)
+        w_set(0, DV_SOUND, key, 1.0f);
+    for (b = 0; b < 11; b++)
+        w_render(128);
+    d_note_on(0, 48, 100, 0, -1, 0);
+    for (f = 0; f < 15; f++) {                          /* the first half second of a held note: the envelope's attack and decay */
+        for (b = 0; b < 11; b++)
+            w_render(128);
+        L = w_live(0, 0);
+        if (L[32] < 0)
+            given = 0;
+        if (f && fabsf(L[32] - c0) > 1e-5f) cm++;
+        if (f && L[34] >= 0 && fabsf(L[34] - p0) > 1e-5f) pm++;
+        c0 = L[32], p0 = L[34];
+    }
+    d_note_off(0, 48);
+    for (b = 0; b < 11; b++)                            /* (one that takes the key's letting go in its next block) */
+        w_render(128);
+    for (f = 0; f < 400 && w_live(0, 0)[3] >= 0; f++) {        /* let go: the level envelope is said, in its release, to its end */
+        L = w_live(0, 0);
+        rel += L[3] >= 2, relf++;
+        for (b = 0; b < 11; b++)
+            w_render(128);
+    }
+    if (fenv >= 0) {
+        const int ok = given && cm >= 10;
+        printf("%s %s: the filter's cutoff as the note has it morphs with its envelope in %d of 14 frames%s\n", ok ? "ok  " : "FAIL", what, cm, given ? "" : " (not given)");
+        failed += !ok;
+    }
+    {
+        const int ok = relf > 0 && rel == relf && relf < 400;
+        printf("%s %s: its envelope is said through the release, %d frames, to its end\n", ok ? "ok  " : "FAIL", what, relf);
+        failed += !ok;
+    }
+    if (lfo) {
+        int ok = pm >= 10;
+        float a = -1;
+        if (key >= 0) {                                 /* a new note starts LFO 1 again: right after it the phase is near its start */
+            for (f = 0; f < 3; f++)
+                for (b = 0; b < 11; b++)
+                    w_render(128);
+            d_note_on(0, 50, 100, 0, -1, 0);
+            w_render(128);
+            a = w_live(0, 0)[34];
+            ok = ok && a >= 0 && a < 0.05f;
+            d_note_off(0, 50);
+        }
+        printf("%s %s: its LFO's phase moves in %d of 14 frames%s\n", ok ? "ok  " : "FAIL", what, pm, key >= 0 ? (a >= 0 && a < 0.05f ? ", and a new note starts it again" : ", but a new note does NOT start it again") : "");
+        failed += !ok;
+    }
+}
+
 int main(int argc, char **argv)
 {
     int i, s;
@@ -146,6 +222,11 @@ int main(int argc, char **argv)
     }
     if (g_names[0])
         printf("     no modulator may follow: %s\n", g_names);
+    voice_pics("SUB", EN_SUB, SY_ENV, 1, -1);
+    voice_pics("JUNE", EN_JUNE, JU_FENV, 1, -1);
+    voice_pics("QUARTET", EN_QUARTET, QT_FENV, 1, -1);
+    voice_pics("WAVES", EN_WAVES, -1, 1, WV_L1KEY);
+    voice_pics("EVIL GENIUS", EN_EVIL, EV_FENV, 0, -1);
     printf(failed ? "%d FAILED\n" : "all passed\n", failed);
     return failed ? 1 : 0;
 }

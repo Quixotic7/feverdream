@@ -404,6 +404,7 @@ void m_insert_set(fd_track *t, int slot, int kind)
     t->ins[slot] = (uint8_t)kind;
     memset(t->insp[slot], 0, sizeof t->insp[0]);
     dev_defaults(dev_insert(kind), t->insp[slot], FD_INSP);
+    x_blob_init(kind, t->iblob[slot]);                  /* its numbers beside its values, as a new one has them (EQ 8's bands) */
 }
 /* the chain of effects: packed from the front, so a place in it is a place in the signal's path */
 int m_insert_n(const fd_track *t)
@@ -417,7 +418,7 @@ static void ins_copy(fd_track *t, int to, int from)
 {
     const int bit = (t->off >> from) & OFF_INS ? 1 : 0;
     t->ins[to] = t->ins[from], t->id_ins[to] = t->id_ins[from];
-    memcpy(t->insp[to], t->insp[from], sizeof t->insp[0]);
+    memcpy(t->insp[to], t->insp[from], sizeof t->insp[0]), memcpy(t->iblob[to], t->iblob[from], sizeof t->iblob[0]);
     t->off = (uint8_t)((t->off & ~(OFF_INS << to)) | (bit ? OFF_INS << to : 0));
 }
 void m_insert_pack(fd_track *t)
@@ -460,11 +461,12 @@ void m_insert_move(fd_track *t, int from, int to)
     uint8_t kind;
     uint32_t id;
     float par[FD_INSP];
+    static int16_t blob[FD_MBLOB];
     int off, i;
     if (from < 0 || from >= n || to < 0 || to >= n || from == to)
         return;
     kind = t->ins[from], id = t->id_ins[from], off = (t->off >> from) & OFF_INS;
-    memcpy(par, t->insp[from], sizeof par);
+    memcpy(par, t->insp[from], sizeof par), memcpy(blob, t->iblob[from], sizeof blob);
     if (from < to)
         for (i = from; i < to; i++)
             ins_copy(t, i, i + 1);
@@ -472,7 +474,7 @@ void m_insert_move(fd_track *t, int from, int to)
         for (i = from; i > to; i--)
             ins_copy(t, i, i - 1);
     t->ins[to] = kind, t->id_ins[to] = id;
-    memcpy(t->insp[to], par, sizeof par);
+    memcpy(t->insp[to], par, sizeof par), memcpy(t->iblob[to], blob, sizeof blob);
     t->off = (uint8_t)((t->off & ~(OFF_INS << to)) | (off ? OFF_INS << to : 0));
 }
 /* ------------------------------------------------------------------ the MIDI effects (docs/DEVICES-PLAN.md 1.1)
@@ -1523,10 +1525,10 @@ void m_clip_double(fd_clip *c)
 #define NUNDO 12
 /* a track's chain of devices: which they are, their values, their ids. A kit's pads are not in it. */
 typedef struct { uint8_t engine, preset, off, seq, ins[FD_NINS]; float insp[FD_NINS][FD_INSP], synth[FD_NSYNV], seqp[TB_NP]; uint32_t id_seq, id_src, id_ins[FD_NINS]; char path[160], dname[12];
-                 uint8_t mfx[FD_NMFX], moff; float mfxp[FD_NMFX][FD_INSP]; uint32_t id_mfx[FD_NMFX]; int16_t mblob[FD_NMFX][FD_MBLOB], sblob[FD_MBLOB];
+                 uint8_t mfx[FD_NMFX], moff; float mfxp[FD_NMFX][FD_INSP]; uint32_t id_mfx[FD_NMFX]; int16_t mblob[FD_NMFX][FD_MBLOB], sblob[FD_MBLOB], iblob[FD_NINS][FD_MBLOB];
                  uint8_t mod[FD_NMOD], modoff, nmap; float modp[FD_NMOD][FD_INSP]; uint32_t id_mod[FD_NMOD]; fd_map map[FD_NMAP];
                  uint8_t nzone, zsel; float zone[FD_NZONE][ZF_N], zgrp[FD_NZGRP][ZG_N]; char zpath[FD_NZONE][160]; } fd_chain;      /* (and ZONES's zones with their sounds' names: docs/DEVICES-PLAN.md 4) */      /* (its modulators, and its mappings, which follow their slots: 1.2) */      /* (and its MIDI effects: docs/DEVICES-PLAN.md 1.1) */     /* path, dname: the instrument a MULTI plays, and what it is called; of any other instrument, nothing */
-static struct { char what[24]; int8_t t, c, ps, pb; fd_clip snap; fd_chain chain; } U[NUNDO];       /* c -1: the chain, not a clip; -2: a kit's pad, kept by cmd.c as its ps; -3: a pad's step given up, which does nothing; -4: pads ps and pb changed places; -6: a place's sound kept as ps, and clip pb given it (docs/M0-AUDIT.md 132) */
+static struct { char what[24]; int8_t t, c, ps, pb, qs; float bpm; fd_clip snap; fd_chain chain; } U[NUNDO];       /* (c -7: the tempo, as bpm: a TAP's, docs/DEVICES-PLAN.md 9.17 #13) */       /* c -1: the chain, not a clip; -2: a kit's pad, kept by cmd.c as its ps; -3: a pad's step given up, which does nothing; -4: pads ps and pb changed places; -6: a place's sound kept as ps, and clip pb given it (docs/M0-AUDIT.md 132) */
 __attribute__((weak)) void u_pads_swap(int t, int a, int b) { (void)t, (void)a, (void)b; }
 __attribute__((weak)) void u_pad_swap(int ps) { (void)ps; }
 __attribute__((weak)) void u_pad_drop(int ps) { (void)ps; }
@@ -1549,7 +1551,7 @@ static void chain_take(const fd_track *k, fd_chain *o)
     memcpy(o->synth, k->synth, sizeof o->synth), memcpy(o->id_ins, k->id_ins, sizeof o->id_ins);
     memcpy(o->seqp, k->seqp, sizeof o->seqp);
     memcpy(o->mfx, k->mfx, sizeof o->mfx), memcpy(o->mfxp, k->mfxp, sizeof o->mfxp), memcpy(o->id_mfx, k->id_mfx, sizeof o->id_mfx), o->moff = k->moff;
-    memcpy(o->mblob, k->mblob, sizeof o->mblob), memcpy(o->sblob, k->sblob, sizeof o->sblob);
+    memcpy(o->mblob, k->mblob, sizeof o->mblob), memcpy(o->sblob, k->sblob, sizeof o->sblob), memcpy(o->iblob, k->iblob, sizeof o->iblob);
     memcpy(o->mod, k->mod, sizeof o->mod), memcpy(o->modp, k->modp, sizeof o->modp), memcpy(o->id_mod, k->id_mod, sizeof o->id_mod), o->modoff = k->modoff;
     memcpy(o->map, k->map, sizeof o->map), o->nmap = k->nmap;
     o->path[0] = o->dname[0] = 0;
@@ -1586,7 +1588,7 @@ static void chain_put(fd_track *k, const fd_chain *o)
     memcpy(k->synth, o->synth, sizeof o->synth), memcpy(k->id_ins, o->id_ins, sizeof o->id_ins);
     memcpy(k->seqp, o->seqp, sizeof o->seqp);
     memcpy(k->mfx, o->mfx, sizeof o->mfx), memcpy(k->mfxp, o->mfxp, sizeof o->mfxp), memcpy(k->id_mfx, o->id_mfx, sizeof o->id_mfx), k->moff = o->moff;
-    memcpy(k->mblob, o->mblob, sizeof o->mblob), memcpy(k->sblob, o->sblob, sizeof o->sblob);
+    memcpy(k->mblob, o->mblob, sizeof o->mblob), memcpy(k->sblob, o->sblob, sizeof o->sblob), memcpy(k->iblob, o->iblob, sizeof o->iblob);
     if (k->type == TY_SYNTH && k->engine != was)
         m_engine_layout(k, was);                        /* STRUM's own pad layout comes and goes with it */
     if (memcmp(k->id_mod, o->id_mod, sizeof o->id_mod) || memcmp(k->mod, o->mod, sizeof o->mod)) {
@@ -1650,6 +1652,11 @@ void u_push_pad(const char *what, int t, int ps)
 {
     const int i = u_room(what, t, -2);
     U[i].ps = (int8_t)ps;
+    u_n++, u_r = 0;
+}
+void u_push_tempo(const char *what)
+{
+    U[u_room(what, 0, -7)].bpm = P.bpm;
     u_n++, u_r = 0;
 }
 void u_push_swap(const char *what, int t, int a, int b)
@@ -1726,18 +1733,82 @@ void u_push_type(const char *what, int t, int ts)
     U[u_room(what, t, -5)].ps = (int8_t)ts;
     u_n++, u_r = 0;
 }
+/* QUARTET's sequences with a chain's step of undo (the lead's Phase 1 ruling): 18 KB a track, so a few kept places
+ * are shared by the journal's steps; a step whose place was needed by a newer one keeps the chain without them.
+ * U[].qs: -1 not kept; -2 the track had none; else the place */
+#define NQS 4
+static struct { uint16_t qlen[FD_QSEQ], qfresh; fd_qstep qs[FD_QSEQ][FD_QSTEP]; } QSN[NQS], qs_tmp;
+static int qs_any(const fd_track *k)
+{
+    int i;
+    for (i = 0; i < FD_QSEQ; i++)
+        if (!(k->qfresh >> i & 1) && k->qlen[i])
+            return 1;
+    return 0;
+}
+static int qs_slot(void)                                /* a place no step of the journal holds, or -1 */
+{
+    int i, used = 0;
+    for (i = 0; i < u_n + u_r && i < NUNDO; i++)
+        if (U[i].c == -1 && U[i].qs >= 0)
+            used |= 1 << U[i].qs;
+    for (i = 0; i < NQS; i++)
+        if (!(used >> i & 1))
+            return i;
+    return -1;
+}
+static void qs_copy_out(const fd_track *k, int q)
+{
+    memcpy(QSN[q].qlen, k->qlen, sizeof k->qlen), QSN[q].qfresh = k->qfresh, memcpy(QSN[q].qs, k->qs, sizeof k->qs);
+}
+static void qs_clear(fd_track *k) { memset(k->qlen, 0, sizeof k->qlen), k->qfresh = 0; }
+static void qs_swap(int i)                              /* the track's sequences and the step's change places */
+{
+    fd_track *k = &P.t[U[i].t];
+    const int q = U[i].qs, now = qs_any(k);
+    if (q == -1)
+        return;
+    if (q == -2) {                                      /* it had none: they go, kept for a redo if there is room */
+        const int to = now ? qs_slot() : -2;
+        if (to >= 0)
+            qs_copy_out(k, to);
+        qs_clear(k), U[i].qs = (int8_t)(to == -1 ? -2 : to);
+        return;
+    }
+    if (!now) {
+        memcpy(k->qlen, QSN[q].qlen, sizeof k->qlen), k->qfresh = QSN[q].qfresh, memcpy(k->qs, QSN[q].qs, sizeof k->qs);
+        U[i].qs = -2;
+        return;
+    }
+    memcpy(qs_tmp.qlen, k->qlen, sizeof k->qlen), qs_tmp.qfresh = k->qfresh, memcpy(qs_tmp.qs, k->qs, sizeof k->qs);
+    memcpy(k->qlen, QSN[q].qlen, sizeof k->qlen), k->qfresh = QSN[q].qfresh, memcpy(k->qs, QSN[q].qs, sizeof k->qs);
+    QSN[q] = qs_tmp;
+}
+
 void u_push_chain(const char *what, int t)
 {
-    chain_take(&P.t[t], &U[u_room(what, t, -1)].chain);
+    const int i = u_room(what, t, -1);
+    chain_take(&P.t[t], &U[i].chain);
+    U[i].qs = -1;
+    if (P.t[t].type == TY_SYNTH && (P.t[t].engine == EN_QUARTET || qs_any(&P.t[t]))) {    /* QUARTET's sequences go with the step (Phase 1 ruling) */
+        const int q = qs_any(&P.t[t]) ? qs_slot() : -2;
+        if (q >= 0)
+            qs_copy_out(&P.t[t], q);
+        U[i].qs = (int8_t)(q == -1 ? -1 : q);
+    }
     u_n++, u_r = 0;
 }
 
 static const char *u_swap(int i)
 {
-    u_was_chain = U[i].c < 0, u_was_track = U[i].t;
+    u_was_chain = U[i].c < 0 && U[i].c != -7, u_was_track = U[i].t;
     u_was_what = U[i].what;
     if (U[i].c == -3)
         ;
+    else if (U[i].c == -7) {                            /* the tempo */
+        const float w = P.bpm;
+        P.bpm = U[i].bpm, U[i].bpm = w;
+    }
     else if (U[i].c == -2)
         u_pad_swap(U[i].ps);
     else if (U[i].c == -6) {                            /* a place's sound, and the clip that was given it */
@@ -1754,6 +1825,7 @@ static const char *u_swap(int i)
         chain_take(&P.t[U[i].t], &now);
         chain_put(&P.t[U[i].t], &U[i].chain);
         U[i].chain = now;
+        qs_swap(i);
     } else {
         fd_clip *live = &P.t[U[i].t].clip[U[i].c];
         u_tmp = *live;

@@ -19,6 +19,7 @@
  *     state NAME             the state line, printed
  *     expect WORD            the state line must contain WORD (name=value), or the run fails
  *     said TEXT              something said since the last 'said' must contain TEXT, or the run fails
+ *     nosaid [TEXT]          nothing said since the last 'said' or 'nosaid' (or nothing containing TEXT), or the run fails
  *     led note|cc N V        that control's light must be V, or the run fails
  *     peak MIN               the loudest sample since the last 'peak' must be at least MIN (0: must be silent)
  *     wav PATH               the sound from here on into PATH */
@@ -158,6 +159,18 @@ int main(int argc, char **argv)
                 printf("FAIL line %d: expected %s in: %s\n", ln, a, d);
                 fails++;
             }
+        } else if (!strcmp(cmd, "nosaid")) {            /* nothing said since the last check, or nothing with TEXT in it */
+            const char *want = strstr(line, "nosaid") + 6;
+            char w[200];
+            while (*want == ' ') want++;
+            snprintf(w, sizeof w, "%s", want);
+            while (strlen(w) && (w[strlen(w) - 1] == '\n' || w[strlen(w) - 1] == ' '))
+                w[strlen(w) - 1] = 0;
+            if (w[0] ? strstr(said, w) != 0 : said[0] != 0) {
+                printf("FAIL line %d: said: %.300s\n", ln, said);
+                fails++;
+            }
+            said[0] = 0;
         } else if (!strcmp(cmd, "said")) {
             const char *want = strstr(line, "said") + 5;
             char w[200];

@@ -11,13 +11,15 @@ import { applyDelta, fromSnapshot } from "./model.js";
 import { clipOf, derive, state as stateOf } from "./view.js";
 import { catalogFrom, chordName, find, locksOf, params, soundName, words as wordsOf } from "./devices.js";
 import { RemotePort, findEngine } from "./remote.js";
-import { COMMIT, VERSION } from "./version.js";
 import { startEngine } from "./extdev.js";
+import { pickPoint, Rope, seated } from "./qtpatch.js";
 import { bundle, fileFor, isZip, nameOf, poolOf, refsOf, unbundle, unusedOf, wavFloat, wavRead } from "./bundle.js";
 import { bootScene } from "./boot.js";
 import { AGENT, AGENT_ZAP, C64, FLOOR, GENIUS_BIG, GENIUS_HA, LIFT, ROBOT } from "./genius.js";
 import { decode as instDecode, isInstrument, kindOf as instKind, labelOf as instLabel, resolve as instResolve, textOf as instText } from "./multi.js";
 import { chainOf, kitKind, kitOf, libraryFrom, libraryZip, merge, presetInfo, presetOf, sameName, tidy } from "./library.js";
+// web/build.mjs writes version.js at each build; it is not kept in git, so a page served before any build still starts
+const { COMMIT, VERSION } = await import("./version.js").catch(() => ({ COMMIT: "unbuilt", VERSION: "unknown" }));
 
 let W = 640, H = 400, FW = 640, OX = 0;     // H and the full width in dots; W is the width of the part being drawn, which starts OX from the left
 // The look (docs/DESIGN-LOOK.md): flat blocks of colour on dark panels. Every panel has an edge, a round corner and
@@ -138,7 +140,8 @@ function tw(s, k = 1) {                                // how wide words are: to
   return (w - FACE.gap) * k;
 }
 const ntext = (x, y, s, c = INK, w = 0) => cased(() => text(x, y, w ? fitw(s, w) : s, c));      // a name, as it was typed; w: cut to that width
-const fitw = (s, w, k = 1) => { s = String(s); while (s && tw(s, k) >= w) s = s.slice(0, -1); return s; };      // words, as many of their letters as go in a width
+let fitCut = null, bigCut = [];                                       // while a large view is drawn: the words cut to fit it (the self-test's bigLabels: none may be)
+const fitw = (s, w, k = 1) => { const was = s = String(s); while (s && tw(s, k) >= w) s = s.slice(0, -1); if (fitCut && s !== was) fitCut.push(was + ">" + s); return s; };      // words, as many of their letters as go in a width
 function rect(x, y, w, h, c = FG) { if (w > 0 && h > 0) { g.fillStyle = c; g.fillRect(x, y, w, h); } }
 function box(x, y, w, h, c = FG) {                     // an outline; one large enough has its corners off
   const r = w >= 5 && h >= 5 ? 1 : 0;
@@ -665,7 +668,7 @@ function turn(dv, p, x, y, w, h, what, idle) {    // drag up and down to turn it
 // A mapping as the project keeps it: [device's id, value's id, layer, source, flags (1 off, 2 both ways), a, b].
 const ML_RND = 0, ML_EXP = 1, ML_MAC = 2, ML_MOD = 3, MP_VEL = 240, MP_TIME = 241, LATE_MS = 40;
 const SRCC = ["#f07a28", "#f25fa7", "#9b7bff", "#a8d24b"], MACC = "#a8d24b", XSN = ["VELOCITY", "PITCH BEND", "MOD WHEEL", "AFTERTOUCH"], LAYN = ["RANDOM", "EXPRESSION", "MACRO", "MODULATOR"];
-const SBW = 17, EXW = 96, RNW = 172, RNC = 84, MCW = 40, macW = (n) => (n >> 1) * MCW + 10;
+const SBW = 17, EXW = 96, RNW = 172, RNC = 84, MCW = 54, macW = (n) => 4 * MCW + 10;      // (the macros in four columns, 54 a cell: mock-up 14, 11.12)
 const MAPDV = [2, 12, 4, 5, 10, 11, 3];                 // the places a macro reaches: the pad, its routing, the effects, the mix
 const macReach = (dv) => MAPDV.includes(dv) || (dv >= 18 && dv <= 21) || (dv >= 23 && dv <= 30);     // .. and on every track, the MIDI effects and the modulators (docs/DEVICES-PLAN.md 1.3)
 let mapping = null;                                     // the source being mapped: { layer, src, t }
@@ -679,6 +682,10 @@ const macName = (i, t = sel.t) => ((model && model.tracks[t] && model.tracks[t].
 const srcName = (layer, src) => layer === ML_RND ? "RND " + (src + 1) : layer === ML_EXP ? XSN[src] : layer === ML_MOD ? modName(src) : macName(src);
 const srcHue = (layer, src) => layer === ML_MAC ? MACC : layer === ML_MOD ? MOC[modKind(src)] || DIM : SRCC[src & 3];
 const amtOf = (m) => m[2] === ML_MAC ? m[6] - m[5] : m[5];
+// a value that moves in steps, at u (0..1 of its range), in its own words; and a macro's span on one, both ends (9.8)
+const stepsOf = (p) => Math.max(1, Math.round(p.max - p.min));
+const stepWords = (p, u) => p.q ? wordsOf(CAT, p.q, p.min + Math.round(clamp(u) * stepsOf(p))) : String(Math.round(clamp(u) * stepsOf(p)));
+const spanWords = (p, m) => stepWords(p, m[5]) + " TO " + stepWords(p, m[6]);
 const biOf = (m) => m[2] === ML_RND ? !!(m[4] & 2) : m[2] === ML_MOD ? !modUp(m[3]) : m[2] === ML_EXP && m[3] === 1;     // both ways about where the knob stands: a random source asked to, and the pitch wheel
 const srcBi = (inst, src) => { const m = mapsOf().find((q) => q[0] === inst && q[2] === ML_RND && q[3] === src); return m ? !!(m[4] & 2) : !!biWant.get(inst + ":" + src); };
 const mapCan = (dv, p) => !!mapping && (p.kind === 0 || mapping.layer === ML_MAC) && (mapping.layer === ML_MAC ? macReach(dv) : mapping.layer === ML_MOD ? modReach(dv) : farReach(dv));     // a macro takes a stepped value too, step by step (7.4)
@@ -706,9 +713,27 @@ function mapGuard() {                                   // what is being mapped 
 }
 // A press on a value while a source is being mapped: a drag sets how far the source moves it (none at all takes the
 // mapping away), a click switches it off and on. far: how that is worded.
-function mapHit(x, y, w, h, inst, param, nm, delta, far = pc, more = "") {
+function mapHit(x, y, w, h, inst, param, nm, delta, far = pc, more = "", p = null) {
   const { layer, src } = mapping, sn = srcName(layer, src), m = mapFor(inst, param, layer, layer === ML_MOD ? src : -1), mine = m && m[3] === src, off = m && (m[4] & 1);
   let last = null;
+  if (layer === ML_MAC && p && p.kind !== 0) {          // a value that moves in steps: the depth is a span of steps, its far end dragged a step at a time (9.8)
+    const n = stepsOf(p), from = mine ? m[5] : p.v, f0 = Math.round(from * n), span = (a) => stepWords(p, from) + " TO " + stepWords(p, from + a);
+    return hit(x, y, w, h, { tip: nm + (mine ? ": " + sn + " takes it from " + span(amtOf(m)) + (off ? ", switched off" : "") + ". Drag for the far end, a step at a time; back to where it stands to take the mapping away; click to switch it " + (off ? "on" : "off")
+        : m ? ": it follows " + srcName(layer, m[3]) + ". Drag to give it to " + sn + " instead" : ". Drag to have " + sn + " take it a step at a time: up or right for later steps, down or left for earlier ones") + more,
+      start: () => mine ? Math.round(amtOf(m) * n) : 0,
+      drag: (d, k0) => {
+        const far = Math.max(0, Math.min(n, f0 + k0 + Math.round((d.dx - d.dy) / 12))), a = (far - f0) / n;
+        if (last !== null && Math.abs(a - last) < 1e-6) return;
+        if (last === null && Math.abs(a - (mine ? amtOf(m) : 0)) < 1e-6) return;
+        last = a; send("w_map", sel.t, inst, param, layer, src, 0, a);
+      },
+      end: () => { if (last !== null) say(Math.abs(last) < 1e-6 ? nm + " NO LONGER FOLLOWS " + sn + "." : sn + " TAKES " + nm + " FROM " + span(last) + "."); },
+      click: () => {
+        if (!mine) return say("DRAG " + nm + " TO HAVE " + sn + " MOVE IT.");
+        send("w_map", sel.t, inst, param, layer, src, 3, off ? 1 : 0);
+        say(sn + " TO " + nm + (off ? " IS ON AGAIN." : " IS SWITCHED OFF: IT IS KEPT, AND DOES NOTHING."));
+      } });
+  }
   return hit(x, y, w, h, { tip: nm + (mine ? ": " + sn + " moves it " + far(amtOf(m)) + (off ? ", switched off" : "") + ". Drag to change how far, back to nothing to take the mapping away; click to switch it " + (off ? "on" : "off")
       : m ? ": it follows " + srcName(layer, m[3]) + ". Drag to give it to " + sn + " instead" : ". Drag to have " + sn + " move it: up or right for more, down or left for less") + more,
     start: () => mine ? amtOf(m) : 0,
@@ -766,12 +791,19 @@ function mapTurn(dv, p, x, y, w, h, nm, delta) {        // a knob or a number, w
       : mapping.layer === ML_MOD ? (dv >= DV_MOD1 ? "A modulator is moved only by one above it" : "A modulator reaches this track's own values, not the returns' or the sequencer's") : LAYN[mapping.layer].toLowerCase() + " reaches this track's own values, not the returns' or the sequencer's";
     return hit(x, y, w, h, { tip: nm + " " + p.text + ". " + why + ". Escape ends mapping", click: () => say(why.toUpperCase() + ".") });
   }
-  return mapHit(x, y, w, h, instOf(sel.t, dv), p.id, nm, delta || ((d) => (d.dx - d.dy) / 110));
+  return mapHit(x, y, w, h, instOf(sel.t, dv), p.id, nm, delta || ((d) => (d.dx - d.dy) / 110), pc, "", p);
 }
 // A mapped value's reach, as its knob draws it: a band outside the knob from lo to hi, and a white mark where the
 // value stands now. The band shown is the layer being mapped, or the open strip's, or the macros' when they are open.
 function bandOf(dv, p) {
-  if (!model || !S || p.kind !== 0 || !mapsOf().length) return null;
+  if (!model || !S || !mapsOf().length) return null;
+  if (p.kind !== 0) {                                   // a value that moves in steps: only a macro takes one, over a span of steps (9.8)
+    if (tr(sel.t).type === 4 || !((mapping && mapping.layer === ML_MAC) || (!mapping && ui.mac && macReach(dv)))) return null;
+    const m = mapFor(instOf(sel.t, dv), p.id, ML_MAC);
+    if (!m) return null;
+    const off = m[4] & 1, mine = !!mapping && mapping.src === m[3], hue = srcHue(ML_MAC, m[3]), c = off ? DIM : mapping && !mine ? fade(hue, 0.5) : hue;
+    return { lo: Math.min(m[5], m[6]), hi: Math.max(m[5], m[6]), c, now: null, mine, words: spanWords(p, m) };
+  }
   const isKit = tr(sel.t).type === 2, inst = instOf(sel.t, dv), side = ui.side === "mod" ? ML_MOD : ui.side === "rnd" ? ML_RND : ui.side === "exp" ? ML_EXP : -1;
   const order = mapping ? [mapping.layer] : [side, tr(sel.t).type !== 4 && ui.mac && macReach(dv) ? ML_MAC : -1];
   for (const layer of order) {
@@ -911,6 +943,7 @@ function modSlotMenu(i, x, y) {                         // a slot's right-click 
   const n = modN(), nm = modName(i), on = modOn(i), t = sel.t;
   openMenu(x, y, nm, [
     { label: "MAP", tip: "Map " + nm + ": then drag any knob of the track for how far it moves it", pick: () => { ui.modSel = i; mapSrc(ML_MOD, i); } },
+    { label: "SAVE AS A PRESET", tip: "The settings of " + nm + " kept under a name as yours: in the browser for any project. Dragging it into the browser does the same", pick: () => savePresetAsk(96 + i) },
     { label: on ? "SWITCH OFF" : "SWITCH ON", tip: on ? "It is kept, with what follows it, and gives nothing" : "It moves what follows it again", pick: () => { send("w_mod", t, 3, i, on ? 0 : 1); say(nm + (on ? " IS SWITCHED OFF: WHAT FOLLOWS IT STANDS STILL." : " IS ON AGAIN.")); } },
     ...[1, 2, 3].filter((k) => k !== modKind(i)).map((k) => ({ label: "REPLACE WITH " + MOK[k], tip: "A new " + MOK[k] + " in this slot. What followed " + nm + " lets go", pick: () => { send("w_mod", t, 0, i, k); say(nm + " REPLACED WITH " + MOK[k] + ". WHAT FOLLOWED IT LET GO."); } })),
     ...(i > 0 ? [{ label: "MOVE UP", tip: "One slot up. What it moves goes with it; one above it can no longer move it", pick: () => { send("w_mod", t, 2, i, i - 1); ui.modSel = i - 1; modFollow(i, i - 1); say(nm + " MOVED UP TO SLOT " + i + "."); } }] : []),
@@ -939,7 +972,7 @@ function modWithMenu(dv, p, pt) {
     return { label: sn + (m ? "  " + pc(m[5]) : ""), on: !!m, tip: m ? sn + " moves " + nm + " " + pc(m[5]) + ". Click to take that away" : "Have " + sn + " move " + nm + " by half its turn: drag the knob while " + sn + " is mapped for another depth",
       pick: () => { send("w_map", sel.t, inst, p.id, ML_MOD, i, m ? 4 : 0, m ? 0 : 0.5); say(m ? nm + " NO LONGER FOLLOWS " + sn + "." : sn + " MOVES " + nm + " +50 %."); } };
   });
-  if (!items.length) items.push({ label: "OPEN THE MODULATORS", tip: "This track has no modulator yet: the side bar's fourth tab holds them", pick: () => { ui.side = "mod"; keep(); say(modWords()); } });
+  if (!items.length) items.push({ label: "OPEN THE MODULATORS", tip: "This track has no modulator yet: the track bar's second tab holds them", pick: () => { ui.side = "mod"; keep(); say(modWords()); } });
   openMenu(pt.x, pt.y, "MODULATE " + fitw(nm, 80) + " WITH", [...mac, ...items]);
 }
 // LFO: one cycle of its wave as SHAPE and BEND make it, the dot where it is now
@@ -1013,8 +1046,9 @@ function modStrip(x, y, h, glue) {                      // glued to the bar: the
   for (let j = 0; j < NMOD; j++) {
     const ly = by + j * 12, kj = j < n ? modKind(j) : 0, cj = MOC[kj] || DIM, me = j === i && n > 0, onj = j < n && modOn(j);
     if (j < n) {
-      const over = hit(lx, ly, lw, 11, { tip: modName(j) + (onj ? "" : ", switched off") + (me ? ", shown. Right-click for its list: MAP, SWITCH OFF, REPLACE, MOVE, REMOVE" : ". Click to show it; right-click for its list"),
-        click: () => { ui.modSel = j; keep(); say(modName(j) + (onj ? "." : ", SWITCHED OFF.") + " IT MOVES " + mapRows(ML_MOD, j).length + "."); }, menu: (pt) => modSlotMenu(j, pt.x, pt.y) });
+      const over = hit(lx, ly, lw, 11, { tip: modName(j) + (onj ? "" : ", switched off") + (me ? ", shown. Right-click for its list: MAP, SAVE AS A PRESET, SWITCH OFF, REPLACE, MOVE, REMOVE" : ". Click to show it; right-click for its list") + "; drag it into the browser to save it as a preset of yours",
+        click: () => { ui.modSel = j; keep(); say(modName(j) + (onj ? "." : ", SWITCHED OFF.") + " IT MOVES " + mapRows(ML_MOD, j).length + "."); }, menu: (pt) => modSlotMenu(j, pt.x, pt.y),
+        drag: () => { carry = { label: modName(j), save: true }; }, end: () => { carry = null; }, drop: () => mouse.x < BWID ? savePresetAsk(96 + j) : say("LET " + modName(j) + " GO OVER THE BROWSER TO SAVE IT AS A PRESET OF YOURS.") });      // (dragged into the browser: a preset, 9.3)
       fillr(lx, ly, lw, 11, me ? (onj ? cj : GREY) : OFF);
       if (over) box(lx, ly, lw, 11, INK);
       text(lx + 4, ly + 2, (j + 1) + " " + MOSH[kj], me ? PAPER : onj ? cj : GREY);
@@ -1036,21 +1070,23 @@ function modStrip(x, y, h, glue) {                      // glued to the bar: the
     choice(rx, cy, rw, dv, P(0), ["SIN", "TRI", "SAW", "RMP", "SQR", "S&H", "SMO"]);
     const clock = val(P(1)) === 1;
     knobCell(dv, clock ? P(3) : P(2), rx, ky, "RATE", cw4); knobCell(dv, P(5), rx + cw4, ky, "DEPTH", cw4); knobCell(dv, P(4), rx + 2 * cw4, ky, "PHASE", cw4); knobCell(dv, P(8), rx + 3 * cw4, ky, "FADE", cw4);
-    numCell(dv, P(1), rx, ny, cw4 - 2, "SYNC", c); numCell(dv, P(6), rx + cw4, ny, cw4 - 2, "BEND", c); numCell(dv, P(7), rx + 2 * cw4, ny, cw4 - 2, "RETRIG", c); numCell(dv, P(9), rx + 3 * cw4, ny, cw4 - 2, "POL", c);
+    numCell(dv, P(1), rx, ny + 8, cw4 - 2, "SYNC", c); knobCell(dv, P(6), rx + cw4, ny, "BEND", cw4); numCell(dv, P(7), rx + 2 * cw4, ny + 8, cw4 - 2, "RETRIG", c); numCell(dv, P(9), rx + 3 * cw4, ny + 8, cw4 - 2, "POL", c);      // (the row under the drawn one, smooth values as knobs: 11.14)
   } else if (k === 2) {
     choice(rx, cy, rw, dv, P(0), ["STEP", "GLIDE", "DRIFT", "NOTE"]);
     const clock = val(P(1)) === 1;
-    knobCell(dv, clock ? P(3) : P(2), rx, ky, "RATE", cw4, val(P(0)) === 3 ? "NOTE: a new value with each note" : ""); knobCell(dv, P(4), rx + cw4, ky, "SMOOTH", cw4); knobCell(dv, P(5), rx + 2 * cw4, ky, "DEPTH", cw4); knobCell(dv, P(6), rx + 3 * cw4, ky, "SPREAD", cw4);
-    numCell(dv, P(1), rx, ny, cw4 - 2, "SYNC", c); numCell(dv, P(7), rx + cw4, ny, cw4 - 2, "SEED", c, "", "SEED: 0 a new run each time; 1 to 99 the same run each time Play starts"); numCell(dv, P(8), rx + 2 * cw4, ny, 2 * cw4 - 2, "POLARITY", c);
+    knobCell(dv, clock ? P(3) : P(2), rx, ky, "RATE", cw4, val(P(0)) === 3 ? "NOTE: a new value with each note" : ""); knobCell(dv, P(4), rx + cw4, ky, "SMOOTH", cw4); knobCell(dv, P(5), rx + 2 * cw4, ky, "DEPTH", cw4);
+    { const sd = P(7); if (sd) knobCell(dv, val(sd) ? sd : { ...sd, text: "NEW" }, rx + 3 * cw4, ky, "SEED", cw4, "", 13, "SEED: NEW a new run each time; 1 to 99 the same run each time Play starts"); }      // (SEED the drawn knob with NEW: 11.12, 11.14)
+    knobCell(dv, P(6), rx, ny, "SPREAD", cw4); numCell(dv, P(1), rx + cw4, ny + 8, cw4 - 2, "SYNC", c); numCell(dv, P(8), rx + 2 * cw4, ny + 8, 2 * cw4 - 2, "POLARITY", c);
   } else if (k === 3) {
     const type = val(P(0)), ids = type === 0 ? [1, 2, 4, 5] : type === 1 ? [1, 3, 5] : [1, 2, 3, 4, 5], cw = Math.floor(rw / ids.length), L = { 1: "A", 2: "D", 3: "H", 4: "S", 5: "R" };
-    choice(rx, cy, rw, dv, P(0), ["ADSR", "AHR", "ADHSR"]);
+    { let bx = rx; ["ADSR", "AHR", "ADHSR"].forEach((wd, j) => { const bw = tw(wd) + 8; button(bx, cy, bw, 10, wd, type === j, { tip: "TYPE " + wd, click: () => setInt(dv, P(0), j), menu: (pt) => modWithMenu(dv, P(0), pt) }, c); bx += bw + 1; });
+      const tr = P(9), tw2 = ["NOTE", "LEGATO", "LOOP"][val(tr)] || "NOTE", over = hit(bx + 8, cy, tw(tw2) + 2, 10, { tip: "TRIGGER: " + tw2 + ". Click for the list", click: () => openMenu(mouse.x, mouse.y, "TRIGGER", ["NOTE", "LEGATO", "LOOP"].map((wd, j) => ({ label: wd, on: j === val(tr), pick: () => setInt(dv, tr, j) }))), menu: (pt) => modWithMenu(dv, tr, pt) });
+      text(bx + 8, cy + 2, tw2, over ? INK : c); }      // (TRIG is the drawn word NOTE beside the type row, clicked for its list: 11.12, 11.14)
     ids.forEach((id, j) => knobCell(dv, P(id), rx + j * cw, ky, L[id], cw));
-    const c5 = Math.floor(rw / 5);
-    numCell(dv, P(7), rx, ny, c5 - 2, "DEPTH", c); numCell(dv, P(6), rx + c5, ny, c5 - 2, "CURVE", c); numCell(dv, P(8), rx + 2 * c5, ny, c5 - 2, "VEL", c); numCell(dv, P(9), rx + 3 * c5, ny, c5 - 2, "TRIG", c); numCell(dv, P(10), rx + 4 * c5, ny, c5 - 2, "POL", c);
+    knobCell(dv, P(7), rx, ny, "DEPTH", cw4); knobCell(dv, P(6), rx + cw4, ny, "CURVE", cw4); knobCell(dv, P(8), rx + 2 * cw4, ny, "VEL", cw4); numCell(dv, P(10), rx + 3 * cw4, ny + 8, cw4 - 2, "POL", c);
   }
   // what it reaches, and how far: click one to switch it off and on, right-click to take it away
-  const rows = mapRows(ML_MOD, i), ty = ny + 21, room = Math.max(1, Math.floor((y + h - 4 - ty) / 9));
+  const rows = mapRows(ML_MOD, i), ty = ny + 37, room = Math.max(1, Math.floor((y + h - 4 - ty) / 9));
   if (!rows.length) text(rx, ty, fitw("MOVES NOTHING YET: PRESS MAP", rw), DIM);
   rows.slice(0, room).forEach((row, j) => {
     const m = row.m, off = m[4] & 1, ry = ty + j * 9, amt = pc(m[5]), nm = row.where + " " + row.value;
@@ -1064,18 +1100,72 @@ function modStrip(x, y, h, glue) {                      // glued to the bar: the
 }
 // A track's macros, at its instrument's left as in Live's rack (a kit's, and since devices group 4 every track's). The bar:
 // the tab that opens them and, under it, two more and two fewer; a kit's has its pads' layers' tab as well.
-const macWide = () => SBW - 1 + (ui.mac ? macW(nmacOf()) - 1 : 0);
+// The track bar, at the chain's far left (docs/DEVICES-PLAN.md 9.2): what is the track's, top to bottom MACROS,
+// MODULATORS, EXPRESSION and RANDOM, each folding out beside it, one open at a time, each reaching every device of the
+// track. The bar itself is the track as a rack (9.3): a click chooses the whole track, a drag into the browser saves it
+// as a rack, a rack dropped on it loads, and its right-click saves, loads and names it.
+const trackStrip = () => ui.mac ? "mac" : T_SIDES.includes(ui.side) && tr(sel.t).type !== 3 ? ui.side : "";
+const T_SIDES = ["mod", "exp", "rnd"];
+const macWide = () => SBW - 1 + (ui.mac ? macW(nmacOf()) - 1 : trackStrip() === "rnd" ? RNW - 1 : trackStrip() === "exp" ? EXW - 1 : trackStrip() === "mod" ? MDW - 1 : 0);
+function trackOpen(key) {                               // one of the bar's four opened, or put away; the others put away
+  const was = trackStrip();
+  if (mapping && (key === "mac" ? mapping.layer === ML_MAC : mapping.layer !== ML_MAC)) mapping = null;
+  ui.mac = key === "mac" && was !== "mac";
+  ui.side = key !== "mac" && was !== key ? key : "";
+  keep();
+}
 function macBar(x, y, h, glue) {
-  const t = sel.t, n = nmacOf(), open = !!ui.mac, live = mapsOf().some((m) => m[2] === ML_MAC && !(m[4] & 1)), isKit = tr(t).type === 2, own = isKit ? "kit" : "track";
-  gluedPanel(x, y, SBW, h, GREY, glue);
-  sideTab(x + 2, y + 2, "mac", MACC, open, live, "The " + own + "'s macros. A macro is one knob that moves any number of knobs of the " + own + ", each between a MIN and a MAX of its own: " + (isKit ? "a pad's, its routing's and sends, " : "the instrument's, ") + "an effect's, a MIDI effect's, a modulator's, the mix's. A knob a macro holds is the macro's to turn" + (open ? ". Click to put them away" + (live ? ": they go on working" : "") : live ? ". Put away, and working. Click to open them" : ". Click to open them"), () => {
-    if (mapping && mapping.layer === ML_MAC) mapping = null;
-    ui.mac = !open; keep();
-    say(open ? "THE MACROS ARE PUT AWAY" + (live ? ": THEY GO ON WORKING." : ".") : "THE " + own.toUpperCase() + "'S MACROS ARE OPEN: " + n + " OF 16.");
+  const t = sel.t, n = nmacOf(), open = !!ui.mac, live = mapsOf().some((m) => m[2] === ML_MAC && !(m[4] & 1)), isKit = tr(t).type === 2, own = "track";
+  gluedPanel(x, y, SBW, h, seldev === "track" ? PAL[t] : GREY, glue);
+  rackHit(x, y, SBW, h, t);                             // the bar itself: the track as a rack (under its tabs)
+  sideTab(x + 2, y + 2, "mac", MACC, open, live, "The track's macros. A macro is one knob that moves any number of knobs of the track, each between a MIN and a MAX of its own: the instrument's" + (isKit ? ", a pad's, its routing's and sends" : "") + ", every effect's, every MIDI effect's, the modulators' and the mix's" + (open ? ". Click to put them away" + (live ? ": they go on working" : "") : live ? ". Put away, and working. Click to open them" : ". Click to open them"), () => {
+    trackOpen("mac");
+    say(open ? "THE TRACK'S MACROS ARE PUT AWAY" + (live ? ": THEY GO ON WORKING." : ".") : "THE TRACK'S MACROS ARE OPEN: " + n + " OF 16.");
   });
-  if (isKit) macLayTab(x, y, t);
+  if (tr(t).type !== 3) {                               // (an audio track: its macros alone, as before: nothing else of these reaches a sound player)
+    const inst = instOf(t, 2);
+    [["mod", ML_MOD, MOC[1], "The track's modulators", "Eight slots of LFOs, random lines and envelopes, each a number that moves by itself; map one to any knob of any device of the track for how far it moves it", "THE TRACK'S MODULATORS"],
+     ["exp", ML_EXP, SRCC[2], "The track's expression mapper", "What the hand does to a note, mapped to any knob of any device of the track: how hard it is struck, the pitch wheel, the mod wheel, aftertouch", "THE TRACK'S EXPRESSION MAPPER"],
+     ["rnd", ML_RND, SRCC[0], "The track's randomizer", "Four random sources, each given a new number by every note; map one to any knob of any device of the track and that value lands somewhere new each time. It can also throw how hard a note is struck, and how late it sounds", "THE TRACK'S RANDOMIZER"]].forEach(([key, layer, hue, name, what, loud], i) => {
+      const on = trackStrip() === key, liveS = mapsOf().some((m) => m[2] === layer && !(m[4] & 1));
+      sideTab(x + 2, y + 24 + i * 22, key, hue, on, liveS, name + ". " + what + (on ? ". Click to put it away" + (liveS ? ": what it does goes on" : "") : liveS ? ". Put away, and working. Click to open it" : ". Click to open it"), () => {
+        trackOpen(key);
+        say(on ? loud + (key === "mod" ? " ARE PUT AWAY" + (liveS ? ": WHAT THEY DO GOES ON." : ".") : " IS PUT AWAY" + (liveS ? ": WHAT IT DOES GOES ON." : ".")) : key === "mod" ? modWords().replace(/^THE /, "THE TRACK'S ") : loud + " IS OPEN.");
+      });
+      void inst;
+    });
+  }
   if (!open) return;
-  macCount(x, y, t, n);
+  // (the macros' + and - are in their header now: "+ 8" and "-", 11.12 and 11.14)
+}
+// the track as a rack (docs/DEVICES-PLAN.md 9.3): saved whole as yours, and your racks loaded onto it
+function rackSave(t) {                                  // (the bar is the chosen track's, and the askers save the chosen track)
+  const ty = tr(t).type;
+  if (ty === 2) return saveKitAsk(true);
+  if (ty === 0) return saveChainAsk(t);
+  say(trackName(t) + (ty === 3 ? " IS AN AUDIO TRACK" : ty === 1 ? " HOLDS A SAMPLER" : " IS EMPTY") + ": A RACK IS A SYNTH OR A KIT WITH THE TRACK'S EFFECTS, MIDI EFFECTS, MODULATORS AND MACROS.");
+}
+function rackLoads(t) {                                 // every rack of yours, kit or synth: one of the other kind asks first (CONVERT)
+  return [...library.kits.filter((k) => kitKind(k.text).chain || kitKind(k.text).fx).map((k) => ({ label: "KIT RACK  " + k.name, tip: "Your rack " + k.name + ": a drum rack with its effects, MIDI effects, modulators and macros, onto " + trackName(t) + ". Undo brings back what was there", pick: () => setTimeout(() => loadKit(k, t, true), 0) })),
+    ...library.presets.map((p) => [p, presetFor(p)]).filter(([, f]) => f.here && f.kind === "chain").map(([p, f]) => ({ label: f.device + " RACK  " + p.name, tip: "Your rack " + p.name + ": " + f.device + " with its effects, MIDI effects, modulators and macros, onto " + trackName(t) + ". Undo brings back what was there", pick: () => loadChain(p, t, f) }))];
+}
+function rackBarMenu(t) {
+  seldev = "track";
+  devMenuAt = { x: mouse.x, y: mouse.y };
+  const loads = rackLoads(t), ty = tr(t).type;
+  openMenu(mouse.x, mouse.y, trackName(t) + " > RACK", [
+    { label: "SAVE RACK", tip: "The whole track, its instrument or kit with its effects, MIDI effects, modulators and macros, kept under a name as yours: in the browser for any project", pick: () => rackSave(t) },
+    { label: "LOAD RACK...", tip: loads.length ? "One of your " + loads.length + " racks in place of what the track holds" : "You have no rack saved yet. SAVE RACK keeps this one", pick: () => setTimeout(() => loads.length ? openMenu(mouse.x, mouse.y, "LOAD RACK ONTO " + trackName(t), loads) : say("YOU HAVE NO RACK SAVED YET. SAVE RACK KEEPS THIS ONE."), 0) },
+    ...(ty === 0 || ty === 2 ? [{ label: "RENAME", tip: "Give this rack a name of its own: it is kept with the project, and is the name it is saved under", pick: () => devRename(t, "RACK") }] : [])]);
+}
+// the bar under its tabs: a click chooses the whole track as one rack (the bar and every device show chosen); a drag
+// into the browser saves it as a rack; a rack of yours dropped on it loads; a right-click lists the rest
+function rackHit(x, y, w, h, t) {
+  hit(x, y, w, h, { tip: "The track " + trackName(t) + " as a rack. Click to choose it whole; drag it into the browser to save it as a rack of yours; drop a rack of yours on it to load it; right-click to save, load or name it",
+    click: () => { seldev = "track"; say(trackName(t) + " IS CHOSEN WHOLE, AS A RACK. DRAG IT INTO THE BROWSER TO SAVE IT; RIGHT-CLICK FOR MORE."); },
+    drag: () => { seldev = "track"; carry = { label: trackName(t) + " RACK", rack: t }; }, end: () => { carry = null; },
+    drop: () => { if (mouse.x < BWID) rackSave(t); else say("LET IT GO OVER THE BROWSER TO SAVE IT AS A RACK."); },
+    menu: () => rackBarMenu(t) });
 }
 function macLayTab(x, y, t) {                          // a kit's: its pads' layers
   const lopen = !!ui.lay, llive = kit.some((k) => k.lays > 1);
@@ -1084,7 +1174,7 @@ function macLayTab(x, y, t) {                          // a kit's: its pads' lay
     say(lopen ? "THE LAYERS ARE PUT AWAY" + (llive ? ": THEY GO ON SOUNDING." : ".") : "LAYERS SHOWN. " + layWords(t, curPad()));
   });
 }
-function macCount(x, y, t, n) {                         // two more macros, or two fewer
+function macCount(x, y, t, n) {                         // two more macros, or two fewer (under the bar's four tabs)
   const count = (to) => {
     if (to < 2) return say("A TRACK HAS AT LEAST TWO MACROS.");
     if (to > 16) return say("A TRACK HAS AT MOST SIXTEEN MACROS.");
@@ -1096,30 +1186,40 @@ function macCount(x, y, t, n) {                         // two more macros, or t
   button(x + 2, y + 46, SBW - 4, 11, "+", false, { tip: n < 16 ? "Two more macros: " + (n + 2) + " of 16" : "A track has at most sixteen macros", click: () => count(n + 2) }, n < 16 ? INK : DIM);
   button(x + 2, y + 59, SBW - 4, 11, "-", false, { tip: n > 2 ? "Two fewer macros: " + (n - 2) + " of 16. The two taken away let go of what they hold" : "A track has at least two macros", click: () => count(n - 2) }, n > 2 ? INK : DIM);
 }
-function macStrip(x, y, h, glue) {                      // two rows that fill the instrument's height: each macro a name to click for mapping, a knob and its value
-  const t = sel.t, n = nmacOf(), T = model.tracks[t], MW = macW(n), cols = n >> 1, on = !!mapping && mapping.layer === ML_MAC, cnt = n + "/16";
-  const top = y + DH + 3, ch = Math.floor((h - DH - 9) / 2), ph = 17, kn = ch >= ph + 41 ? 27 : ch >= ph + 33 ? 19 : 13;
+// the macros as mock-up 14 draws them (11.12, 11.14): MACROS with the "+ 8" key and "-" beside it in the header; four
+// columns; above each knob its name as a plain label (a click maps it, right-click for its list), under it a bare number
+function macStrip(x, y, h, glue) {
+  const t = sel.t, n = nmacOf(), T = model.tracks[t], MW = macW(n), cols = 4, rows = Math.ceil(n / cols), on = !!mapping && mapping.layer === ML_MAC, TOPC = ACC.top;
+  const top = y + DH + 3, ch = Math.floor((h - DH - 6) / rows), kn = ch >= 52 ? 19 : 13;
   gluedPanel(x, y, MW, h, on ? MACC : GREY, glue);
-  text(x + 6, y + 3, fitw(trackName(t) + " MACROS", MW - 16 - tw(cnt)), INK);      // the track's, by its name (7.4)
-  text(x + MW - 6 - tw(cnt), y + 3, cnt, DIM);
+  text(x + 6, y + 3, "MACROS", TOPC);
+  const count = (to) => {
+    to = Math.max(2, Math.min(16, to));
+    if (to === n) return say(n >= 16 ? "A TRACK HAS AT MOST SIXTEEN MACROS." : "A TRACK HAS AT LEAST TWO MACROS.");
+    const lost = mapsOf().filter((m) => m[2] === ML_MAC && m[3] >= to).length;
+    if (mapping && mapping.layer === ML_MAC && mapping.src >= to) mapping = null;
+    send("w_macron", t, to);
+    say(trackName(t) + " HAS " + to + " MACROS." + (lost ? " THOSE TAKEN AWAY LET GO OF " + lost + (lost > 1 ? " VALUES." : " VALUE.") : ""));
+  };
+  button(x + MW - 30, y + 2, 24, 10, "+ 8", false, { tip: n < 16 ? "Eight more macros: " + Math.min(16, n + 8) + " of 16" : "A track has at most sixteen macros", click: () => count(n + 8) }, n < 16 ? TOPC : DIM);
+  button(x + MW - 44, y + 2, 12, 10, "-", false, { tip: n > 2 ? "Two fewer macros: " + (n - 2) + " of 16. The two taken away let go of what they hold" : "A track has at least two macros", click: () => count(n - 2) }, n > 2 ? TOPC : DIM);
+  FG = TOPC;
   for (let i = 0; i < n; i++) {
-    const cx = x + 6 + (i % cols) * MCW, cy = top + Math.floor(i / cols) * (ch + 3), w = MCW - 2, me = on && mapping.src === i, v = (T.mac || [])[i] || 0, name = macName(i);
-    const reach = mapsOf().filter((m) => m[2] === ML_MAC && m[3] === i).length, sp = name.lastIndexOf(" "), lines = tw(name) <= w - 4 || sp < 0 ? [fitw(name, w - 2)] : [fitw(name.slice(0, sp), w - 2), fitw(name.slice(sp + 1), w - 2)];
-    fillr(cx, cy, w, ch, PAPER);
+    const cx = x + 5 + (i % cols) * MCW, cy = top + Math.floor(i / cols) * ch, w = MCW - 2, me = on && mapping.src === i, v = (T.mac || [])[i] || 0, name = macName(i);
+    const reach = mapsOf().filter((m) => m[2] === ML_MAC && m[3] === i).length, lab = fitw(name, w - 2);
     const naming = () => rename(t, cx, cy + 4, { save: "macro", raw: true, max: 12, def: (T.macn || [])[i] || "", what: "MACRO " + (i + 1), ask: (nm) => { send("w_macname", t, i, nm); say(nm ? "MACRO " + (i + 1) + " IS NOW " + nm + "." : "MACRO " + (i + 1) + " HAS ITS OWN NAME BACK."); } });
-    const overN = hit(cx, cy, w, ph, { tip: name + (reach ? ", which holds " + reach + (reach > 1 ? " values" : " value") : ", which holds nothing yet") + (me ? ". Being mapped: drag a knob of the track for how far it moves it, click the knob to switch that off and on. Click here to end, or press Escape" : ". Click to map it: then drag any knob of " + (T.type === 2 ? "a pad, its routing, " : "the instrument, ") + "an effect, a MIDI effect, a modulator or the mix") + ". Right-click to name it",
-      click: () => mapSrc(ML_MAC, i), menu: (p) => openMenu(p.x, p.y, name, [{ label: "RENAME", tip: "Give " + name + " a name of its own, of up to twelve letters. An empty name gives it its number back", pick: () => setTimeout(naming, 0) },
+    const overN = hit(cx, cy, w, 9, { tip: name + (reach ? ", which holds " + reach + (reach > 1 ? " values" : " value") : ", which holds nothing yet") + (me ? ". Being mapped: drag a knob of the track for how far it moves it, click the knob to switch that off and on. Click here to end, or press Escape" : ". Click to map it; right-click to rename, map or clear it"),
+      click: () => mapSrc(ML_MAC, i), menu: (pp) => openMenu(pp.x, pp.y, name, [{ label: "RENAME", tip: "Give " + name + " a name of its own, of up to twelve letters. An empty name gives it its number back", pick: () => setTimeout(naming, 0) },
         { label: me ? "END MAPPING" : "MAP IT", pick: () => mapSrc(ML_MAC, i) },
         { label: "CLEAR", tip: reach ? name + " lets go of the " + reach + (reach > 1 ? " values" : " value") + " it holds, each back at its MIN" : name + " holds nothing", pick: () => { if (!reach) return say(name + " HOLDS NOTHING."); send("w_macclear", t, i); say(name + " LETS GO OF " + reach + (reach > 1 ? " VALUES." : " VALUE.")); } }]) });
-    fillr(cx, cy, w, ph, me ? MACC : OFF);
-    if (overN && !me) box(cx, cy, w, ph, INK);
-    lines.forEach((wd, j) => text(cx + ((w - tw(wd)) >> 1), cy + (lines.length > 1 ? 1 : 5) + j * 8, wd, me ? PAPER : reach ? MACC : DIM));
-    const pct = Math.round(v * 100) + " %", ky = cy + ph + Math.max(2, (ch - ph - 9 - kn) >> 1), kx = cx + ((w - kn) >> 1);
+    if (me) fillr(cx, cy - 1, w, 9, MACC);
+    text(cx + ((w - tw(lab)) >> 1), cy, lab, me ? PAPER : overN ? INK : reach ? MACC : DIM);
+    const num = String(Math.round(v * 100)), ky = cy + 10, kx = cx + ((w - kn) >> 1);
     let last = null;
-    const over = hit(cx, cy + ph, w, ch - ph, { tip: name + " at " + pct + (reach ? ". Drag up or down to turn it: every value it holds moves between its MIN and its MAX" : ". It holds nothing yet: click its name, then drag a knob of the track"), start: () => v,
+    const over = hit(cx, cy + 9, w, ch - 9, { tip: name + " at " + num + " %" + (reach ? ". Drag up or down to turn it: every value it holds moves between its MIN and its MAX" : ". It holds nothing yet: click its name, then drag a knob of the track"), start: () => v,
       drag: (d, v0) => { last = clamp(v0 + (d.dx - d.dy) / 110); send("w_macro", t, i, last); }, end: () => { if (last !== null) say(name + " AT " + Math.round(last * 100) + " %."); } });
-    knob(kx, ky, v, reach ? MACC : over ? INK : DIM, kn);
-    text(cx + ((w - tw(pct)) >> 1), cy + ch - 9, pct, reach ? INK : DIM);
+    knob(kx, ky, v, reach ? TOPC : over ? INK : DIM, kn);
+    text(cx + ((w - tw(num)) >> 1), ky + kn + 3, num, reach ? INK : DIM);
   }
 }
 // ---- a pad's layers (docs/M0-AUDIT.md 82), between the rack and the chosen layer's device when their tab is open.
@@ -1301,7 +1401,8 @@ function drawMapList(top, bot, w, max) {                // in the browser's plac
   rows.slice(0, room).forEach((row, i) => {
     const { m, q, d } = row, y = top + 31 + i * RH, off = m[4] & 1, mine = m[3] === src, h2 = srcHue(layer, m[3]), c = off ? GREY : mine ? h2 : fade(h2, 0.6), bi = biOf(m), inst = m[0], param = m[1], sn = srcName(layer, m[3]);
     const d1 = (dd) => (dd.dx - dd.dy) / 110, keepAmt = (a) => Math.abs(a) < 0.011 ? (a < 0 ? -0.011 : 0.011) : clamp(a, -1, 1);       // (a MIN or a MAX dragged here never takes the mapping away: X does)
-    const wordAt = (u) => q ? wordsOf(CAT, q, clamp(u)) : (u < 0 ? "-" : u > 0 ? "+" : "") + (param === MP_VEL ? Math.round(Math.abs(u) * 100) + " %" : Math.round(Math.abs(u) * LATE_MS) + " MS");
+    const qn = q && q.kind !== 0 ? Math.max(1, Math.round(q.max - q.min)) : 0, snap = (v) => qn ? Math.round(clamp(v) * qn) / qn : clamp(v);      // (a stepped value: its ends on its steps, in its own words: 9.8)
+    const wordAt = (u) => q ? wordsOf(CAT, q, qn ? q.min + Math.round(clamp(u) * qn) : clamp(u)) : (u < 0 ? "-" : u > 0 ? "+" : "") + (param === MP_VEL ? Math.round(Math.abs(u) * 100) + " %" : Math.round(Math.abs(u) * LATE_MS) + " MS");
     const ends = layer === ML_MAC ? [m[5], m[6]] : q ? (bi ? [row.v - Math.abs(m[5]), row.v + Math.abs(m[5])] : [row.v, row.v + m[5]]) : bi ? [-Math.abs(m[5]), Math.abs(m[5])] : [0, m[5]];
     if (mine) rect(3, y - 2, w - 8, RH, WELL);          // the source being mapped: its rows stand out
     const o1 = hit(4, y - 2, 9, RH, { tip: sn + " to " + row.value + " of " + row.where + (off ? ": switched off. Click to switch it on" : ": on. Click to switch it off; it is kept" + (layer === ML_MAC ? ", and lets the knob go" : "")),
@@ -1324,8 +1425,8 @@ function drawMapList(top, bot, w, max) {                // in the browser's plac
     };
     const saidEnd = (which) => () => sn + " TO " + row.value + " OF " + row.where + ": " + which + " MOVED.";
     if (layer === ML_MAC) {
-      cell(X4, wordAt(ends[0]), "MIN: where " + row.value + " stands with " + sn + " at nothing. Drag up or down", () => m[5], (dd, v0) => { const v = clamp(v0 + d1(dd)); send("w_map", t, inst, param, layer, m[3], 1, v); return v; }, saidEnd("MIN"));
-      cell(X5, wordAt(ends[1]), "MAX: where " + row.value + " stands with " + sn + " turned all the way. Drag up or down; under the MIN, the macro turns it backwards", () => m[6], (dd, v0) => { const v = clamp(v0 + d1(dd)); send("w_map", t, inst, param, layer, m[3], 2, v); return v; }, saidEnd("MAX"));
+      cell(X4, wordAt(ends[0]), "MIN: where " + row.value + " stands with " + sn + " at nothing. Drag up or down", () => m[5], (dd, v0) => { const v = snap(v0 + d1(dd)); send("w_map", t, inst, param, layer, m[3], 1, v); return v; }, saidEnd("MIN"));
+      cell(X5, wordAt(ends[1]), "MAX: where " + row.value + " stands with " + sn + " turned all the way. Drag up or down; under the MIN, the macro turns it backwards", () => m[6], (dd, v0) => { const v = snap(v0 + d1(dd)); send("w_map", t, inst, param, layer, m[3], 2, v); return v; }, saidEnd("MAX"));
     } else if (bi) {
       const amt = (to) => { const a = keepAmt(Math.max(0.011, to)) * (m[5] < 0 ? -1 : 1); send("w_map", t, inst, param, layer, m[3], 0, a); return a; };
       cell(X4, wordAt(ends[0]), "The low end of its reach: as far under where the knob stands as the high end is over it. Drag up or down for a wider or a narrower reach", () => Math.abs(m[5]), (dd, a0) => amt(a0 - d1(dd)), saidEnd("ITS REACH"));
@@ -1914,7 +2015,7 @@ async function gatherSound(t, slot, ref) {
 function savePresetAsk(place = chosenEffect()) {
   const t = sel.t, pad = curSlot(t), p = model && presetOf(model, t, place, CAT, "", pad);      // (pad: the place of the chosen pad's chosen layer)
   if (!p) return say(tr(t).type === 3 ? "AN AUDIO TRACK'S PLAYER HAS NO PRESET TO SAVE. CHOOSE ONE OF ITS EFFECTS." : "THERE IS NOTHING THERE TO SAVE.");
-  const base = p.kind === "effect" || p.kind === "midi" ? p.device : p.kind === "pad" ? soundName(CAT, (slotDev(t, pad) || {}).path) || p.device : devName(t) || trackName(t);
+  const base = p.kind === "effect" || p.kind === "midi" || p.kind === "mod" ? p.device : p.kind === "pad" ? soundName(CAT, (slotDev(t, pad) || {}).path) || p.device : devName(t) || trackName(t);
   rename(t, ...devNameAt(), { save: place, pad, def: freeName(base, library.presets.filter((q) => q.device === p.device).map((q) => q.name)), what: p.device + " PRESET" });
 }
 function saveKitAsk(chain = false) {                   // a kit: the drum rack alone; a chain: the rack and the track's effects (docs/M0-AUDIT.md 138)
@@ -1970,7 +2071,7 @@ async function saveKit(t, name, chain = false) {
 // when it was saved. kind: "instrument" (a synth), "sampler", "pad" (a kit pad's sampler or drum synth) or "effect"
 function presetFor(p) {
   const info = presetInfo(p.text), y = info && ((info.uid && CAT.types.find((q) => q.uid === info.uid)) || (!info.uid && CAT.byType.get(info.type)));
-  return y ? { device: y.name, kind: isChain(p) ? "chain" : y.cat === "pad" ? "pad" : y.cat === "midi" ? "midi" : y.cat !== "instrument" ? "effect" : y.type === 19 ? "sampler" : "instrument", here: true, path: info.path }
+  return y ? { device: y.name, kind: isChain(p) ? "chain" : y.cat === "pad" ? "pad" : y.cat === "midi" ? "midi" : y.cat === "modulator" ? "mod" : y.cat !== "instrument" ? "effect" : y.type === 19 ? "sampler" : "instrument", here: true, path: info.path }
     : { device: p.device || (info && info.uid) || "DEVICE", kind: p.kind || "effect", here: false, path: "" };
 }
 // the sound a preset carries, to be handed to the place it went to once the engine has said it could not find it
@@ -1980,6 +2081,13 @@ function loadPreset(p, t) {
   const T = tr(t), f = presetFor(p);
   if (!f.here) return say("YOUR " + (isChain(p) ? "RACK " : "PRESET ") + p.name + " IS FOR " + String(f.device).toUpperCase() + ", A DEVICE THAT IS NOT INSTALLED HERE.");
   if (f.kind === "chain") return loadChain(p, t, f);
+  if (f.kind === "mod") {                               // a modulator's (9.3): into the slot shown if it is that kind; else one more at the end
+    if (T.type === 3) return say(trackName(t) + " IS AN AUDIO TRACK: IT HAS NO MODULATORS.");
+    const n = modN(), i = t === sel.t ? modSel() : -1, at = i >= 0 && i < n && MOK[modKind(i)] && f.device.toUpperCase().includes(MOK[modKind(i)]) ? i : -1;
+    if (at < 0 && n >= NMOD) return say(trackName(t) + " HAS EIGHT MODULATORS, WHICH IS ALL IT HOLDS. TAKE ONE OUT FIRST.");
+    send("w_presetload", t, at < 0 ? -1 : 96 + at, p.text);
+    return say(at >= 0 ? "LOADED YOUR PRESET " + p.name + " INTO MODULATOR " + (at + 1) + " OF " + trackName(t) + "." : "ADDED " + f.device + " TO " + trackName(t) + "'S MODULATORS WITH YOUR PRESET " + p.name + ".");
+  }
   if (f.kind === "midi") {                              // a MIDI effect's: into the chosen one if it is that kind; else one more at the end of the zone
     if (T.type === 3) return say(trackName(t) + " IS AN AUDIO TRACK: IT HAS NO NOTES FOR A MIDI EFFECT.");
     let at = -1;
@@ -3172,9 +3280,14 @@ async function listenPlayer() {
 // the chain is looked at, because any of them can stop while the button still says LISTEN. The browser's own sound
 // paused: it is woken. The player gone quiet: it is made again. No piece from the host for two seconds: the light
 // says so; for five: the asking is begun afresh. What was done is counted, and the button's tip says where it stands.
+// A hidden page's timers are slowed (to once a minute after five minutes, in Chrome, while it is silent), but the
+// player's own report, four times a second from the sound thread, is not: so the watch runs from that report, at most
+// once a second, and the timer is only the stand-by for a player that has stopped reporting (docs/DEVICES-PLAN.md 9.1).
+function listenBeat() { if (lis.want && performance.now() - (lis.watchAt || 0) >= 900) listenWatch(); }
 function listenWatch() {
   if (!lis.want) return;
   const t = performance.now(), up = link === "up";
+  lis.watchAt = t;
   lis.rate = lis.pieces - lis.was; lis.was = lis.pieces;
   listenTell();
   if (lis.ctx && lis.ctx.state !== "running") { lis.wakes++; lis.why = "THE BROWSER HAD PAUSED ITS SOUND"; lis.ctx.resume().catch(() => {}); }
@@ -3203,7 +3316,7 @@ async function listenStart() {                          // from a click: a brows
   if (lis.store) lis.store.clear(); else lis.node.port.postMessage("clear");
   lis.want = true; lis.state = "wait"; lis.seq = -1; lis.said = null; lis.gotAt = lis.saidAt = lis.askedAt = performance.now(); lis.was = lis.pieces; lis.rate = 0;
   listenTell();
-  clearInterval(lis.hb); lis.hb = setInterval(listenWatch, 1000);    // said again each second: a page that has stopped saying so is let go by the host. And the chain is looked at
+  clearInterval(lis.hb); lis.hb = setInterval(listenBeat, 1000);    // said again each second: a page that has stopped saying so is let go by the host. And the chain is looked at
   say("LISTENING TO " + engineName() + " HERE. " + (listenSpk() ? "IT PLAYS ON TOO." : "IT IS QUIET ITSELF MEANWHILE: SPK LETS IT PLAY ON TOO."));
 }
 function listenStop(why) {
@@ -3220,8 +3333,9 @@ function listenGot(d) {                                 // a piece of the host's
   lis.seq = d.seq; lis.pieces++; lis.gotAt = performance.now();
   if (lis.store) lis.store.put(d.sound); else lis.node.port.postMessage(d.sound.buffer, [d.sound.buffer]);
 }
-function listenSaid(s) { if (lis.said && s.dry > lis.said.dry) lis.dryAt = performance.now(); lis.said = s; lis.saidAt = performance.now(); if (lis.want && performance.now() - lis.gotAt < 2000) lis.state = s.going ? "on" : "wait"; }
-document.addEventListener("visibilitychange", () => { if (document.hidden && lis.want) listenStop("quiet"); });
+function listenSaid(s) { if (lis.said && s.dry > lis.said.dry) lis.dryAt = performance.now(); lis.said = s; lis.saidAt = performance.now(); if (lis.want && performance.now() - lis.gotAt < 2000) lis.state = s.going ? "on" : "wait"; listenBeat(); }
+// LISTEN plays on while the page is not in front: it stops when it is turned off, when the link is lost, or when the
+// page is closed (docs/DEVICES-PLAN.md 9.1)
 addEventListener("pagehide", () => { if (lis.want) listenStop("quiet"); });
 
 // ---------------------------------------------------------------- the browser: what can be loaded, down the left
@@ -3957,7 +4071,7 @@ function drawMenu(again) {                              // a list to choose from
 // a device's fold is its track's: the chosen track's devices fold apart from another's at the same place (the master's, its own)
 function fkey(key) { return (showMaster ? "M:" : sel.t + ":") + key; }
 function device(x, y, w, h, key, title, body, o = {}) {     // returns its width
-  const c = PAL[sel.t], acc = o.acc || ACC.dev, closed = shut[fkey(key)], on = !o.power || o.power.on, me = seldev === key && !showMaster, edge = me ? acc : fade(acc, 0.5);
+  const c = PAL[sel.t], acc = o.acc || ACC.dev, closed = shut[fkey(key)], on = !o.power || o.power.on, me = (seldev === key || seldev === "track") && !showMaster, edge = me ? acc : fade(acc, 0.5);
   if (me) devHeadAt = { x: x + OX + 10, y: y + 1 };
   if (closed) {
     panel(x, y, 16, h, me ? acc : GREY);
@@ -3968,10 +4082,16 @@ function device(x, y, w, h, key, title, body, o = {}) {     // returns its width
   if (o.glue) gluedPanel(x, y, w, h, me ? acc : GREY, o.glue); else panel(x, y, w, h, me ? acc : GREY);      // every device is a panel; the chosen one's edge is its colour, twice
   if (me) { if (o.glue) box(x + 1, y + 1, w - 2, h - 2, acc); else rim(x + 1, y + 1, w - 2, h - 2, acc); }
   if (o.preview) box(x + 1, y + 1, w - 2, h - 2, Math.floor(now / 400) % 2 ? ACC.top : fade(ACC.top, 0.45));     // a kit being heard, not yet kept: its edge pulses (docs/M0-AUDIT.md 134)
-  const grab = o.slot != null ? { drag: () => { seldev = key; carry = { label: title, move: o.slot }; }, end: () => { carry = null; }, drop: () => moveDevice(o.slot) }
-    : o.mslot != null ? { drag: () => { seldev = key; carry = { label: title, mmove: o.mslot }; }, end: () => { carry = null; }, drop: () => mfxMove(o.mslot) } : {};      // a MIDI effect: along the MIDI effects
+  // Dragged by its title bar: along the chain it moves (an effect, a MIDI effect); let go over the browser it is saved
+  // there as a preset of yours, a name asked (docs/DEVICES-PLAN.md 9.3): an instrument, a pad's or a sampler's sound,
+  // the kit, an effect, a MIDI effect
+  const savePlace = o.slot != null ? o.slot : o.mslot != null ? 64 + o.mslot : key === "sound" && tr(sel.t).type !== 3 && tr(sel.t).type !== 4 ? -1 : key === "rack" ? "kit" : null;
+  const toBrowser = () => { if (savePlace === "kit") saveKitAsk(); else savePresetAsk(savePlace); };
+  const grab = o.slot != null ? { drag: () => { seldev = key; carry = { label: title, move: o.slot }; }, end: () => { carry = null; }, drop: () => mouse.x < BWID ? toBrowser() : moveDevice(o.slot) }
+    : o.mslot != null ? { drag: () => { seldev = key; carry = { label: title, mmove: o.mslot }; }, end: () => { carry = null; }, drop: () => mouse.x < BWID ? toBrowser() : mfxMove(o.mslot) }      // a MIDI effect: along the MIDI effects
+    : savePlace !== null ? { drag: () => { seldev = key; carry = { label: title, save: true }; }, end: () => { carry = null; }, drop: () => mouse.x < BWID ? toBrowser() : say("LET " + title.split("  ")[0] + " GO OVER THE BROWSER TO SAVE IT AS A PRESET OF YOURS.") } : {};
   const saves = key === "rack" || o.slot != null || o.mslot != null || (key === "sound" && tr(sel.t).type !== 3);       // it can be saved as yours: a right-click says how
-  hit(x + 14, y, w - 14, DH, { tip: (o.preview ? o.preview + ". " : "") + title + (on ? "" : ", switched off") + (o.slot == null && o.mslot == null ? ". Click to choose it" : ". Click to choose it; drag it along the chain to move it; Delete takes it out") + (saves ? ". Right-click to save it as " + (key === "rack" ? "a kit" : "a preset") + " of yours, or load one" : ""),
+  hit(x + 14, y, w - 14, DH, { tip: (o.preview ? o.preview + ". " : "") + title + (on ? "" : ", switched off") + (o.slot == null && o.mslot == null ? ". Click to choose it" + (savePlace !== null ? "; drag it into the browser to save it as a preset of yours" : "") : ". Click to choose it; drag it along the chain to move it, or into the browser to save it as a preset of yours; Delete takes it out") + (saves ? ". Right-click to save it as " + (key === "rack" ? "a kit" : "a preset") + " of yours, or load one" : ""),
     click: () => { seldev = key; selArr = null; }, ...(saves ? { menu: () => deviceMenu(key, title) } : {}), ...grab });
   const of = hit(x + 2, y + 1, 11, 10, { tip: "Fold " + title + " away", click: () => { shut[fkey(key)] = true; } });
   fillr(x + 3, y + 2, 10, 9, of ? GREY : OFF); rect(x + 5, y + 6, 6, 1, INK);
@@ -4086,7 +4206,9 @@ function fitv(s, w) {                                  // a value in the room it
     const sec = +num / (u === "MS" ? 1000 : 1);
     for (let d = 2; d >= 0; d--) { const q = sec.toFixed(d) + "S"; if ((d < 2 || sec < 10) && +sec.toFixed(d) > 0 && tw(q) < w) return q; }
   }
-  return unit && tw(num + unit[0]) < w ? num + unit[0] : fitw(num, w);
+  if (unit && tw(num + unit[0]) < w) return num + unit[0];
+  let n2 = num; while (n2 && tw(n2) >= w) n2 = n2.slice(0, -1);       // (cut here, not by fitw: a value shortened on purpose is not a label cut, which the large views' check counts)
+  return n2;
 }
 function knobCell(dv, p, x, y, label, cw = 38, idle = "", n = 13, what = "") {      // what: its name in the Info box, where that is not the engine's
   if (!p) return;
@@ -4095,6 +4217,7 @@ function knobCell(dv, p, x, y, label, cw = 38, idle = "", n = 13, what = "") {  
   const l = fitw(label || p.label, cw - 2), v = mine ? fitv(bd.words, cw - 2) : fitv(cw < 36 ? p.text.replace(" DB", "") : p.text, cw - 2);
   text(x + ((cw - tw(l)) >> 1), y, l, mine ? bd.c : idle ? GREY : over ? INK : DIM);
   knob(kx, y + 10, p.v, hb >= 0 ? MACC : idle ? GREY : over || (drag && drag.id === dv + ":" + p.id) ? PAL[sel.t] : INK, n);
+  if (mapCan(dv, p)) box(kx - 3, y + 8, n + 6, n + 5, INK);      // a source being mapped can reach it: a white box round the knob (11.12)
   if (bd) band(kx, y + 10, n, bd);
   text(x + ((cw - tw(v)) >> 1), y + n + 13, v, mine ? bd.c : idle ? GREY : p.lock === 2 ? PAL[sel.t] : INK);
   if (hb >= 0) { const s = String(hb + 1); text(Math.min(kx + n + (bd ? 5 : 2), x + cw - tw(s)), y + 10, s, MACC); }      // a macro's: its colour and its number, whether the macros are open or not
@@ -4168,6 +4291,10 @@ function choice(x, y, w, dv, p, words, col = PAL[sel.t]) {      // a choice as a
   if (cl && mapping && mapCan(dv, p)) box(x - 1, y - 1, w + 1, 13, srcHue(mapping.layer, mapping.src));
 }
 const NOTE = {};                                       // envPic's lv: follow the track's newest note by its times
+// an instrument's LFO k as the engine has it now, 0..1 of a turn (S.live 34, 35: docs/DEVICES-PLAN.md 9.6); else the
+// page's own clock at the rate its knob says, for a host too old to say
+const lfoPh = (k, hz) => S && S.live && S.live.length > 35 && S.live[34 + k] >= 0 ? S.live[34 + k] : fr(now / 1000 * hz);
+const envSeen = new Map();                             // each envelope picture's last stage and level, and the level its release began from (docs/DEVICES-PLAN.md 9.5)
 // a time as a knob words it ("36 MS", "1.20 S"), in seconds; -1: it does not read as a time
 function secsOf(p) { const m = p && /(-?[\d.]+)\s*(MS|S)\b/.exec(String(p.text).toUpperCase()); return m ? +m[1] * (m[2] === "MS" ? 0.001 : 1) : -1; }
 function envPic(x, y, w, h, a, d, s, r, lv, dv, ps, secs) {      // secs: its four times in seconds, where its knobs do not word them as times           // an envelope; lv: where the newest voice is on it; ps: its four parameters, for the handles
@@ -4181,9 +4308,16 @@ function envPic(x, y, w, h, a, d, s, r, lv, dv, ps, secs) {      // secs: its fo
   let dx = -1, lvl = -1;
   if (lv === NOTE) lv = S && S.live && S.live.length >= 32 && S.live[30] > 0 ? { age: S.live[30] - 1, rel: S.live[31] > 0 ? S.live[31] - 1 : -1 } : null;
   if (Array.isArray(lv) && lv[0] >= 0) {
-    const l = lvl = Math.max(0, Math.min(1, lv[1]));
+    // In the release the mark goes from where the key was let go to the end, by how far the level has fallen from
+    // where the release began: so it moves the moment the key is let go, whatever the sustain (it stood still before)
+    const l = lvl = Math.max(0, Math.min(1, lv[1])), key = x + ":" + y, e = envSeen.get(key) || envSeen.set(key, { st: -1, l: 0, l0: 1 }).get(key);
+    if (lv[0] >= 2 && e.st >= 0 && e.st < 2) e.l0 = Math.max(e.l, l, 1e-3);
+    else if (lv[0] >= 2 && e.st < 0) e.l0 = Math.max(s, l, 1e-3);      // (first seen already let go)
+    e.st = lv[0]; e.l = l;
     dx = lv[0] === 0 ? xs[0] * l : lv[0] === 1 ? xs[0] + xs[1] * (s >= 0.999 ? 1 : Math.min(1, (1 - l) / (1 - s))) + (l <= s + 0.01 ? xs[2] / 2 : 0)
-      : xs[0] + xs[1] + xs[2] + xs[3] * (1 - l / Math.max(s, 0.001));
+      : xs[0] + xs[1] + xs[2] + xs[3] * Math.max(0, Math.min(1, 1 - l / e.l0));
+  } else if (Array.isArray(lv)) {
+    const e = envSeen.get(x + ":" + y); if (e) e.st = -1;
   } else if (lv && !Array.isArray(lv) && ps) {
     const T = secs || ps.map(secsOf), ta = Math.max(T[0], 1e-4), td = Math.max(T[1], 1e-4), trl = Math.max(T[3], 1e-4);
     if (T[0] >= 0 && T[1] >= 0 && T[3] >= 0) {
@@ -4241,7 +4375,7 @@ function drawSub(x, y) {
   [7, 26, 20, 21].forEach((id, i) => knobCell(2, P(id), x + i * 38, y + 94, SHORT[id]));
   x += 198;
   section(x, y, 114, "FILTER", ACC.fx);
-  filterPic(x, y + 12, 114, 60, 2, P(8), P(9), 0, L[1] >= 0 ? L[0] : -1);
+  filterPic(x, y + 12, 114, 60, 2, P(8), P(9), 0, L.length > 32 ? L[32] : -1);
   [9, 10, 11].forEach((id, i) => knobCell(2, P(id), x + i * 38, y + 80, SHORT[id]));
   x += 122;
   [["FILTER ENV", 12, 1, ACC.mix], ["AMP ENV", 16, 3, ACC.clip]].forEach(([title, b, li, col]) => {
@@ -4252,7 +4386,7 @@ function drawSub(x, y) {
     x += 132;
   });
   section(x, y, 114, "LFO", ACC.ok);                          // the LFO's wave, a dot riding it at its own rate
-  const lw = val(P(23)), hz = 0.05 * Math.pow(600, P(22).v), ph = fr(now / 1000 * hz / 2);
+  const lw = val(P(23)), hz = 0.05 * Math.pow(600, P(22).v), ph = lfoPh(0, hz) / 2;      // (two turns are drawn: the dot rides the first, and comes back to it with each turn and each restart)
   const lf = (u) => { const t = fr(u * 2); return lw === 0 ? Math.sin(2 * Math.PI * t) : lw === 1 ? 4 * Math.abs(t - 0.5) - 1 : lw === 2 ? (t < 0.5 ? 1 : -1) : Math.sin(Math.floor(u * 8) * 91.7) * 0.9; };
   plot(x, y + 12, 114, 38, (u) => lf(u) * 0.85);
   rect(x + Math.round(ph * 113) - 1, y + 12 + Math.round(37 * (0.5 - lf(ph) * 0.425)) - 1, 3, 3, c);
@@ -4267,7 +4401,7 @@ function drawJune(x, y) {
   const P = (i) => par.get(i), c = PAL[sel.t], L = S.live;
   if (!P(29)) return;
   section(x, y, 154, "DCO", ACC.dev);
-  const by = val(P(5)), hz = 0.1 * Math.pow(300, P(0).v), lfo = Math.sin(2 * Math.PI * fr(now / 1000 * hz));
+  const by = val(P(5)), hz = 0.1 * Math.pow(300, P(0).v), lfo = 4 * Math.abs(lfoPh(0, hz) - 0.5) - 1;      // (a triangle, as the engine's)
   const env = L && L[3] >= 0 ? Math.max(0, Math.min(1, L[4])) : 0, pw = 0.5 - 0.45 * P(4).v * (by === 2 ? 1 : by === 1 ? env : 0.5 + 0.5 * lfo);
   const pu = val(P(6)), sa = val(P(7)), sub = P(8).v, nz = P(9).v;
   plot(x, y + 11, 154, 30, (u) => {
@@ -4281,11 +4415,16 @@ function drawJune(x, y) {
   choice(x + 40, y + 107, 114, 2, P(5), ["LFO", "ENV", "MAN"]);
   x += 162;
   section(x, y, 132, "VCF", ACC.fx);
-  filterPic(x, y + 12, 132, 36, 2, P(11), P(12), 0, -1);
+  filterPic(x, y + 12, 132, 36, 2, P(11), P(12), 0, L && L.length > 32 ? L[32] : -1);
   [[11, "FREQ"], [12, "RES"], [13, "ENV"]].forEach(([id, l], i) => knobCell(2, P(id), x + 2 + i * 44, y + 54, l, 40));
   [[14, "LFO"], [15, "KEY"]].forEach(([id, l], i) => knobCell(2, P(id), x + 2 + i * 44, y + 92, l, 40));
   text(x + 92, y + 94, "HPF", DIM);
   choice(x + 90, y + 106, 42, 2, P(10), ["0", "1", "2", "3"]);
+  if (P(30)) {                                          // FILTER STEPS (docs/DEVICES-PLAN.md 9.11): the cutoff and resonance in 128 places, heard as steps
+    const st = !!val(P(30));
+    button(x + 92, y - 2, 40, 11, "STEPS", st, { tip: "Filter steps " + (st ? "on: the cutoff and the resonance move in 128 places, and a sweep is heard as steps, as some old machines of this family do. Click for smooth" : "off: the cutoff and the resonance glide as they are turned. Click to have them move in 128 audible steps, as some old machines of this family do"),
+      click: () => { setPar(2, P(30), st ? 0 : 1); say(st ? "FILTER STEPS OFF: THE CUTOFF GLIDES AS IT IS TURNED." : "FILTER STEPS ON: THE CUTOFF MOVES IN 128 STEPS, HEARD AS IT IS TURNED."); }, menu: (pt) => modWithMenu(2, P(30), pt) }, c);
+  }
   x += 140;
   section(x, y, 112, "ENV", ACC.clip);
   const [a, d, s, r] = [18, 19, 20, 21].map(P);
@@ -4316,6 +4455,135 @@ function drawJune(x, y) {
   [[28, "MOD LFO"], [29, "VEL"], [17, "LEVEL"]].forEach(([id, l], i) => knobCell(2, P(id), x + i * 53, y + 80, l, 52));
 }
 
+// ---- JUNE expanded (docs/DEVICES-PLAN.md 9.14; picture docs/mockups/21-june-panel.png): the whole instrument on one
+// face in the order of the instrument it is modelled on, PLAY, LFO, DCO, HPF, VCF, VCA, ENV, CHORUS; sliders for the
+// smooth values, keys with a light over them, slide switches; the pictures above, moving as the folded device's do.
+// A slider is a knob laid out straight: the same press (turn), right-click, locks, macro and source bands, Info box.
+function vslider(dv, p, x, y, h, label, show, set, get) {     // show: the words under it (p.text); set/get: a value it stands for another way (ENV's size)
+  if (!p) return;
+  const c = PAL[sel.t], th = h - 22, ty = y + 11, v = get ? get(p.v) : p.v, cl = claimed(dv, p, x, y, 26, h, p.label);
+  const over = cl ? cl.over : hit(x, y, 26, h, { tip: p.label + " " + (show || p.text) + ". Drag up or down along it. Double-click for its first value", start: () => v,
+    drag: (d, v0) => { const nv = clamp(v0 - d.dy / th); if (set) set(nv); else setPar(dv, p, nv); }, dbl: () => resetPar(dv, p), menu: (pt) => modWithMenu(dv, p, pt),
+    click: () => { if (altHeld && lockStep >= 0 && p.lock) unlockPar(dv, p); } });
+  const hb = heldBy(dv, p), bd = bandOf(dv, p);
+  text(x + ((26 - tw(label)) >> 1), y, label, bd && bd.mine ? bd.c : over ? INK : DIM);
+  for (let k = 0; k <= 8; k++) rect(x + 7, ty + Math.round(k * th / 8), 3, 1, GREY);       // the scale's ticks
+  rect(x + 12, ty, 2, th, WELL);
+  if (bd) { const a = get ? get(bd.lo) : bd.lo, b = get ? get(bd.hi) : bd.hi, lo = Math.min(a, b), hi = Math.max(a, b); rect(x + 16, ty + Math.round((1 - clamp(hi)) * th), 2, Math.max(1, Math.round((clamp(hi) - clamp(lo)) * th)), bd.c); if (bd.now !== null && bd.now !== undefined) rect(x + 15, ty + Math.round((1 - clamp(get ? get(bd.now) : bd.now)) * th), 4, 1, INK); }
+  const cy = ty + Math.round((1 - v) * th);
+  fillr(x + 6, cy - 2, 14, 5, hb >= 0 ? MACC : over ? c : INK); rect(x + 7, cy, 12, 1, PAPER);
+  const w = fitv(show || p.text, 34);                   // (closed up to its unit before anything is cut: "4.00HZ")
+  text(x + ((26 - tw(w)) >> 1), y + h - 8, w, p.lock === 2 ? c : INK);
+}
+function litKeys(dv, p, x, y, w, words, cur, pick) {       // keys with a light over them: the one in use lit
+  const c = PAL[sel.t], kw = Math.floor((w - (words.length - 1) * 2) / words.length);
+  words.forEach((wd, i) => {
+    const on = cur(i);
+    rect(x + i * (kw + 2) + (kw >> 1) - 1, y, 3, 3, on ? c : GREY);
+    button(x + i * (kw + 2), y + 6, kw, 11, wd, on, { tip: p.label + ": " + wd + (on ? ", lit" : ". Click for it"), click: () => pick(i), menu: (pt) => modWithMenu(dv, p, pt) }, c);
+  });
+}
+function slideSwitch(dv, p, x, y, w, words, label) {     // a switch of places one over another, the one in use lit
+  const c = PAL[sel.t], cur = val(p) - p.min;
+  if (label) text(x, y, label, DIM);
+  words.forEach((wd, i) => button(x, y + (label ? 10 : 0) + i * 12, w, 11, wd, i === cur, { tip: p.label + ": " + wd + (i === cur ? ", as it is" : ". Click for it"), click: () => setPar(dv, p, i / Math.max(1, p.max - p.min)), menu: (pt) => modWithMenu(dv, p, pt) }, c));
+}
+function juneModules() {
+  const P = (i) => par.get(i), c = PAL[sel.t], L = S.live, SH = 108;
+  const hz = 0.1 * Math.pow(300, P(0).v), lfo = 4 * Math.abs(lfoPh(0, hz) - 0.5) - 1;
+  const by = val(P(5)), env = L && L[3] >= 0 ? clamp(L[4]) : 0, pw = 0.5 - 0.45 * P(4).v * (by === 2 ? 1 : by === 1 ? env : 0.5 + 0.5 * lfo);
+  const S_ = (id, x, y, l, show) => vslider(2, P(id), x, y, SH, l, show);
+  return [
+    ["PLAY", "#9b7cf2", 112, (x, y) => {
+      knobCell(2, P(25), x, y, "PORTA", 50); knobCell(2, P(29), x + 56, y, "VEL", 50);
+      text(x + 56 - (tw("BENDER") >> 1), y + 40, "BENDER", DIM);
+      S_(26, x + 4, y + 50, "DCO"); S_(27, x + 42, y + 50, "VCF"); S_(28, x + 80, y + 50, "LFO");
+      text(x + 56 - (tw("ASSIGN") >> 1), y + 164, "ASSIGN", DIM);
+      litKeys(2, P(24), x, y + 174, 112, ["POLY 1", "POLY 2", "UNISON"], (i) => val(P(24)) === i, (i) => setPar(2, P(24), i / 2));
+    }],
+    ["LFO", ACC.ok, 70, (x, y) => {
+      well(x, y, 70, 28, ACC.ok); plot(x + 2, y + 2, 66, 24, (u) => 4 * Math.abs(fr(u * 4) - 0.5) - 1, ACC.ok);
+      { const ph = lfoPh(0, hz), px = x + 2 + Math.round(fr(ph) / 4 * 65); rect(px - 1, y + 2 + Math.round(23 * (0.5 - (4 * Math.abs(fr(ph) - 0.5) - 1) * 0.5)) - 1, 3, 3, INK); }
+      S_(0, x + 4, y + 34, "RATE"); S_(1, x + 38, y + 34, "DELAY");
+    }],
+    ["DCO", ACC.dev, 292, (x, y) => {
+      const pu = val(P(6)), sa = val(P(7)), sub = P(8).v, nz = P(9).v;
+      well(x, y, 292, 28, ACC.dev);
+      plot(x + 2, y + 2, 288, 24, (u) => { const t = fr(u * 4), n = nz ? (fr(Math.sin(u * 977.3 + now * 0.01) * 43758.5) * 2 - 1) * nz * 0.5 : 0; return Math.max(-1, Math.min(1, ((pu ? (t < pw ? 1 : -1) : 0) + (sa ? 1 - 2 * t : 0)) * 0.42 + (fr(u * 2) < 0.5 ? 1 : -1) * sub * 0.38 + n)); }, ACC.dev);
+      text(x + 34 - (tw("RANGE") >> 1), y + 34, "RANGE", DIM);
+      litKeys(2, P(2), x, y + 76, 68, ["16'", "8'", "4'"], (i) => val(P(2)) === i, (i) => setPar(2, P(2), i / 2));
+      S_(3, x + 74, y + 34, "LFO"); S_(4, x + 104, y + 34, "PWM");
+      slideSwitch(2, P(5), x + 134, y + 60, 34, ["LFO", "ENV", "MAN"], "PWM BY");
+      text(x + 202 - (tw("WAVE") >> 1), y + 34, "WAVE", DIM);
+      [[6, "PULSE"], [7, "SAW"]].forEach(([id, l], i) => { const on = !!val(P(id)); rect(x + 174 + i * 30 + 13, y + 66, 3, 3, on ? c : GREY); button(x + 174 + i * 30, y + 72, 28, 11, l, on, { tip: P(id).label + ": " + (on ? "on" : "off") + ". Click to turn it " + (on ? "off" : "on"), click: () => setPar(2, P(id), on ? 0 : 1), menu: (pt) => modWithMenu(2, P(id), pt) }, c); });
+      S_(8, x + 236, y + 34, "SUB"); S_(9, x + 264, y + 34, "NOISE");
+    }],
+    ["HPF", ACC.fx, 34, (x, y) => {
+      const p = P(10), v = val(p);
+      vslider(2, p, x + 4, y + 34, SH, "FREQ", String(v), (nv) => setPar(2, p, Math.round(nv * 3) / 3), (pv) => Math.round(pv * 3) / 3);
+    }],
+    ["VCF", ACC.fx, 196, (x, y) => {
+      filterPic(x, y, 196, 28, 2, P(11), P(12), 0, L && L.length > 32 ? L[32] : -1);
+      S_(11, x + 2, y + 34, "FREQ"); S_(12, x + 32, y + 34, "RES");
+      const fe = P(13), up = fe.v >= 0.5, size = (v) => Math.abs(v * 2 - 1);
+      text(x + 64, y + 56, "ENV IS", DIM);
+      ["UP", "DOWN"].forEach((wd, i) => button(x + 64, y + 66 + i * 12, 40, 11, wd, (i === 0) === up, { tip: "The filter envelope's direction: " + wd + ((i === 0) === up ? ", as it is" : ". Click for it") + ". ENV is its size", click: () => { if ((i === 0) !== up) setPar(2, fe, 1 - fe.v); }, menu: (pt) => modWithMenu(2, fe, pt) }, c));
+      const st = !!val(P(30));
+      button(x + 64, y + 108, 40, 11, "STEPS", st, { tip: "Filter steps " + (st ? "on: the cutoff and the resonance move in 128 places, heard as steps. Click for smooth" : "off: the cutoff and the resonance glide. Click to have them move in 128 audible steps"), click: () => { setPar(2, P(30), st ? 0 : 1); say(st ? "FILTER STEPS OFF: THE CUTOFF GLIDES AS IT IS TURNED." : "FILTER STEPS ON: THE CUTOFF MOVES IN 128 STEPS, HEARD AS IT IS TURNED."); }, menu: (pt) => modWithMenu(2, P(30), pt) }, c);
+      vslider(2, fe, x + 110, y + 34, SH, "ENV", Math.round(size(fe.v) * 100) + " %", (nv) => setPar(2, fe, up ? 0.5 + nv / 2 : 0.5 - nv / 2), size);
+      S_(14, x + 140, y + 34, "LFO"); S_(15, x + 170, y + 34, "KYBD");
+    }],
+    ["VCA", ACC.mix, 84, (x, y) => {
+      slideSwitch(2, P(16), x, y + 56, 40, ["ENV", "GATE"], "BY");
+      S_(17, x + 52, y + 34, "LEVEL");
+    }],
+    ["ENV", ACC.clip, 124, (x, y) => {
+      const ps = [18, 19, 20, 21].map(P);
+      well(x, y, 124, 28, ACC.clip); envPic(x + 1, y + 1, 122, 26, ps[0].v, ps[1].v, ps[2].v, ps[3].v, L ? [L[3], L[4]] : null, 2, ps);
+      ["A", "D", "S", "R"].forEach((l, i) => S_(18 + i, x + 2 + i * 31, y + 34, l));
+    }],
+    ["CHORUS", "#ef5fa7", 84, (x, y) => {
+      const ch = val(P(22)), cc = "#ef5fa7";
+      well(x, y, 84, 28, cc); plot(x + 2, y + 2, 80, 24, (u) => Math.sin(TAU * (u * 6 + now / 1000 * (ch === 3 ? 7.85 : 0.5))) * (ch ? 0.4 + 0.3 * Math.sin(TAU * u * 2) : 0.1), cc);
+      [["OFF", 0], ["I", 1], ["II", 2]].forEach(([l, bit], i) => {
+        const on = bit ? !!(ch & bit) : ch === 0;
+        rect(x + i * 28 + 12, y + 36, 3, 3, on ? cc : GREY);
+        button(x + i * 28, y + 42, 26, 11, l, on, { tip: bit ? "Chorus " + l + ": " + (on ? "on. Click to put it out" : "off. Click to light it") + ". I and II lit together is I+II" : "No chorus" + (on ? ", as it is" : ". Click to put I and II out"),
+          click: () => setPar(2, P(22), (bit ? ch ^ bit : 0) / 3), menu: (pt) => modWithMenu(2, P(22), pt) }, cc);      // (I and II each on and off by a click; OFF puts both out: the lead, 9.14)
+      });
+      knobCell(2, P(23), x + 20, y + 76, "HISS", 44);
+    }],
+  ];
+}
+// An expanded panel is one row that scrolls sideways when the page is narrower (the wheel, or a drag on its empty
+// ground), as the device rack does; it never wraps (the lead, 9.14 and 9.10)
+// (a panel taller than the room it has also scrolls up and down: the wheel's up and down, or a drag on its ground;
+// sideways is then the wheel's sideways or Shift and the wheel)
+const panelX = { june: 0, quartet: 0 }, panelY = { june: 0, quartet: 0 };
+function panelScroll(key, x, top, Wd, h, need, needH = 0, tip = "") {
+  const mx = Math.max(0, need - Wd), my = Math.max(0, needH - h);
+  panelX[key] = Math.max(0, Math.min(mx, panelX[key])), panelY[key] = Math.max(0, Math.min(my, panelY[key]));
+  hit(x, top, Wd, h, { tip: tip || undefined, wheel: (dx, dy, e) => {
+      if (my > 0 && Math.abs(dy) > Math.abs(dx) && !(e && e.shiftKey)) panelY[key] = Math.max(0, Math.min(my, panelY[key] + dy));
+      else panelX[key] = Math.max(0, Math.min(mx, panelX[key] + (Math.abs(dx) > Math.abs(dy) ? dx : dy)));
+    },
+    start: () => [panelX[key], panelY[key]], drag: (d, v0) => { panelX[key] = Math.max(0, Math.min(mx, v0[0] - d.dx)); panelY[key] = Math.max(0, Math.min(my, v0[1] - d.dy)); } });
+  return x - panelX[key];
+}
+function drawJuneBig(x, top, Wd, h) {
+  const P = (i) => par.get(i);
+  if (!P(30)) return;
+  const mods = juneModules(), gap = 6, MH = 210, need = mods.reduce((a, m) => a + m[2] + gap, -gap);
+  const was = clip; clip = { x, y: top, w: Wd, h };
+  g.save(); g.beginPath(); g.rect(x, top, Wd, h); g.clip();
+  let mx = panelScroll("june", x, top, Wd, h, need);
+  mods.forEach(([name, col, w, draw]) => {
+    section(mx, top + 6, w, name, col, MH);
+    draw(mx, top + 18);
+    mx += w + gap;
+  });
+  g.restore(); clip = was;
+}
 function drawFM(x, y) {
   const P = (i) => par.get(i), c = PAL[sel.t];
   if (!P(17)) return;
@@ -4346,6 +4614,13 @@ function drawFM(x, y) {
   const ia = P(4).v, is = P(6).v, td = 0.03 + P(5).v * 0.5;
   area(x, y + 71, 112, 44, (u) => 1 - ia + ia * (is + (1 - is) * Math.exp(-u / td)));
   rect(x, y + 114, 112, 1, fade(FG, 0.5));
+  {   // where the newest voice is on it (9.5): the engine's level (S.live 1, 2), laid on the curve; let go, it falls at the right
+    const L = S.live, st = L ? L[1] : -1, e = L ? Math.max(0, Math.min(1, L[2])) : 0;
+    if (st >= 0) {
+      const u = st >= 2 ? 1 : e >= 0.999 ? 0 : Math.max(0, Math.min(1, -td * Math.log(Math.max(1e-4, (e - is) / Math.max(1e-4, 1 - is))))), px = x + Math.round(u * 110);
+      rect(px, y + 71, 1, 44, INK); rect(px - 1, y + 113 - Math.round((1 - ia + ia * e) * 43) - 1, 3, 3, INK);
+    }
+  }
   grab(x + Math.round(P(5).v * 108) + 2, y + 114 - Math.round((1 - ia + ia * is) * 43), 2, P(5), P(6), 112, 44, "Index envelope. Drag across for its decay, up and down for where it settles");
   x += 120;
   section(x, y, 124, "AMP ENV", ACC.clip);
@@ -4766,7 +5041,7 @@ const ecfCell = (k, i) => (ECF_WORD[k] || []).includes(i) ? 46 : 34, ecfW = (k) 
 // mixer, the two filters' curves with the space between them, the two envelopes, LFO 1 and 2, the delay, and PATCH,
 // the cables in use. FLIP turns it to its back: the ten sections with their points, as the instrument is patched,
 // and the cables hanging between them. Ids are core/quartet.h's QT_*: a cable k is QC + 3k (from), + 1 (to), + 2 (depth).
-const QC = 50, QNC = 16, QO_N = 24, QI_N = 45;
+const QC = 50, QNC = 16, QO_N = 42, QI_N = 59;       // (core/quartet.h: the outputs and the inputs, each with NONE)
 const QCOL = ["#f07a28", "#2cc6d2", "#f2d22e", "#4bd26b", "#ef5fa7", "#9b7cf2", "#eae6d4", "#ef4b3f"];      // a cable's colour, by its number
 // the back, section by section: its name, columns, and its points [label, out?, point id, column, row]
 const QSEC = [
@@ -4792,7 +5067,6 @@ const QJOIN = [[1, 3], [8, 15], [9, 16], [10, 17], [11, 18], [7, 19], [12, 20], 
 const qtJoins = (fmode, split) => QJOIN.concat(fmode === 0 ? [[13, 21], [14, 27], [14, 28]] : fmode === 1 ? [[12, 21], [13, 27], [14, 27], [13, 28], [14, 28]] : [[12, 21], [13, 27], [14, 28]], [[split ? 15 : 17, 29]]);
 const qtDiv = (v) => ["1/32", "1/16", "1/8T", "1/8", "1/4T", "1/4", "1/2", "1 BAR"][v > 0 ? (v < 1 ? Math.floor(v * 7.99) : 7) : 0];      // TIME with SYNC, as core/quartet.c qt_div_name (review D5)
 const qtFlip = new Set();                               // the tracks whose QUARTET shows its back
-let qtWire = null;                                       // a cable being drawn: { out?, id, x, y, k (the cable picked up, or -1) }
 function qtCables() {                                    // the cables in use: { k, src, dst, depth }
   const P = (i) => par.get(i), out = [];
   for (let k = 0; k < QNC; k++) {
@@ -4813,181 +5087,775 @@ function qtWave(x, y, w, h, wave, oct, c) {              // one oscillator's wav
   const turns = Math.pow(2, oct - 2) * 2;
   plot(x, y, w, h, (u) => { const t = fr(u * turns); return (wave === 0 ? 4 * Math.abs(t - 0.5) - 1 : wave === 1 ? 1 - 2 * t : t < (wave === 3 ? 0.12 : 0.5) ? 1 : -1) * 0.8; }, c);
 }
+// QUARTET's front, as mock-up 10 draws it (docs/DEVICES-PLAN.md 11.10, 11.14): OSCILLATORS (each its wave, its wave
+// key, its octave as text dragged, TUNE on 2 to 4; SYNC 2 > 1 under 1, and 3 > 2, 4 > 3 kept (11.1); MODE), MIX as five
+// faders, FILTERS (the curves, CUTOFF, SPACE, RES, the mode row), ENVELOPES, DELAY (TIME, SPACE, FDBK, MIX, SYNC),
+// LFO 1 (its wave, RATE, WAVE, PITCH, CUT) and PATCH "n OF 16" as two-line cards, each dragged for its depth.
+// FRONT / FLIP is in the header (QUARTET's tools). GLIDE, LEVEL, ENV AMT, KEY, VCA MODE and LFO 2 are the panel's (11.14)
 function drawQuartet(x, y) {
-  const P = (i) => par.get(i), c = PAL[sel.t], L = S.live, t = sel.t;
+  const P = (i) => par.get(i), t = sel.t, L = S.live, DEVC = ACC.dev, GN = "#4bd26b", O = "#f07a28", Yc = "#f2d22e", PK = "#f25fa7", V = "#9b7bff";
   if (!P(QC + 3 * QNC - 1)) return;
-  const flip = (fx) => button(fx, y - 1, 34, 11, qtFlip.has(t) ? "FRONT" : "FLIP", false, { tip: qtFlip.has(t) ? "Back to the front: its knobs and pictures" : "Turn it over: its patch side, the points for cables", click: () => { qtFlip.has(t) ? qtFlip.delete(t) : qtFlip.add(t); say(qtFlip.has(t) ? "QUARTET'S PATCH SIDE: DRAG FROM A FILLED NAME TO A POINT FOR A CABLE." : "QUARTET'S FRONT."); } }, c);
-  if (qtFlip.has(t)) { drawQuartetBack(x, y, 860, false); flip(x + 870); return; }
-  // the oscillators: a column each, its wave, its octave and (2 to 4) fine tune and SYNC
-  section(x, y, 168, "OSC", ACC.dev);
+  if (qtFlip.has(t)) { drawQuartetBack(x, y); return; }
+  section(x, y, 150, "OSCILLATORS", DEVC, 128);
+  const WN = ["TRI", "SAW", "SQR", "NAR"], OCTW = ["32'", "16'", "8'", "4'", "2'"];
   for (let k = 0; k < 4; k++) {
-    const cx = x + k * 42, w = P(k), o = P(4 + k), wv = val(w);
-    qtWave(cx, y + 11, 38, 16, wv, val(o), FG);
-    const nm = ["TRI", "SAW", "SQR", "NAR"][wv];
-    button(cx, y + 30, 38, 11, nm, false, { tip: "Oscillator " + (k + 1) + "'s wave: " + w.text + ". Click for the next", click: () => setPar(2, w, ((wv + 1) % 4) / 3) }, c);
-    knobCell(2, o, cx, y + 44, "OCT", 40);
-    if (k) { knobCell(2, P(7 + k), cx, y + 78, "FINE", 40); button(cx, y + 112, 38, 11, "SYNC", !!val(P(10 + k)), { tip: "Sync: oscillator " + (k + 1) + " starts again with " + k + "'s every turn", click: () => setPar(2, P(10 + k), val(P(10 + k)) ? 0 : 1) }, c); }
-    else { knobCell(2, P(45), cx, y + 78, "GLIDE", 40); }
+    const ox = x + k * 38, w = P(k), wv = val(w), o = P(4 + k);
+    well(ox, y + 10, 36, 24, DEVC); qtWave(ox + 1, y + 11, 34, 22, wv, val(o), DEVC);
+    button(ox, y + 37, 36, 10, WN[wv], false, { tip: "Oscillator " + (k + 1) + "'s wave: " + w.text + ". Click for the next", click: () => setPar(2, w, ((wv + 1) % 4) / 3), menu: (pt) => modWithMenu(2, w, pt) }, DEVC);
+    { const ow = OCTW[val(o) - o.min] || o.text, over = turn(2, o, ox, y + 49, 36, 10, "Oscillator " + (k + 1) + " octave"); text(ox + ((36 - tw(ow)) >> 1), y + 50, ow, over ? DEVC : INK); }      // (OCT is the drawn text, dragged: 11.14)
+    if (k) knobCell(2, P(7 + k), ox - 1, y + 61, "TUNE", 38);
   }
-  x += 176;
-  section(x, y, 100, "MIXER", ACC.mix);
-  [14, 15, 16, 17, 18].forEach((id, i) => knobCell(2, P(id), x + (i % 3) * 33, y + 14 + Math.floor(i / 3) * 40, i < 4 ? "OSC " + (i + 1) : "NOISE", 33));
-  choice(x, y + 98, 100, 2, P(44), ["MONO", "DUO", "PARA"]);
-  knobCell(2, P(46), x + 66, y + 54, "LEVEL", 34);
-  x += 108;
-  section(x, y, 150, "FILTERS", ACC.fx);
-  {   // the two curves: filter 2 SPACING from filter 1, drawn as the mode joins them
-    const cut = P(19), res = P(20), sp = (P(21).v * 2 - 1) * 3 / 10, mode = val(P(22));
-    area(x, y + 12, 150, 40, (u) => mode === 0 ? Math.min(resp(u, cut.v, res.v, 0), resp(u, cut.v + sp, res.v, 0)) : resp(u, cut.v, res.v, 0), FG);
-    plot(x, y + 12, 150, 40, (u) => resp(u, cut.v + sp, res.v, 0) * 2 - 1, fade(FG, 0.6));
-    pad2(x, y + 12, 150, 40, 2, cut, res, "Filters. Drag across for the cutoff " + cut.text + ", up and down for the resonance " + res.text);
-    choice(x, y + 56, 150, 2, P(22), ["SERIES", "PARALLEL", "STEREO"]);
-    [[21, "SPACING"], [23, "ENV AMT"], [24, "KEY"]].forEach(([id, l], i) => knobCell(2, P(id), x + i * 50, y + 72, l, 50));
-    text(x, y + 112, cut.text + "  RES " + res.text, DIM);
-  }
-  x += 158;
-  section(x, y, 124, "ENVELOPES", ACC.clip);
-  {
-    const f = [25, 26, 27, 28].map(P), a = [29, 30, 31, 32].map(P);
-    text(x, y + 11, "FILTER", DIM);
-    envPic(x, y + 19, 124, 34, f[0].v, f[1].v, f[2].v, f[3].v, L ? [L[1], L[2]] : null, 2, f);
-    text(x, y + 58, "AMP", DIM);
-    envPic(x, y + 66, 124, 34, a[0].v, a[1].v, a[2].v, a[3].v, L ? [L[3], L[4]] : null, 2, a);
-    button(x, y + 107, 50, 11, "SPLIT", !!val(P(33)), { tip: "Split: the filter envelope on amplifier 1, the amp envelope on 2", click: () => setPar(2, P(33), val(P(33)) ? 0 : 1) }, c);
-  }
-  x += 132;
-  section(x, y, 90, "LFO", ACC.ok);
-  {
-    const hz = P(34), lw = val(P(35)), ph = fr(now / 1000 * (0.05 * Math.pow(2000, hz.v)));
-    const lf = (u) => { const q = fr(u * 2); return lw === 0 ? 4 * Math.abs(q - 0.5) - 1 : lw === 1 ? (q < 0.5 ? 1 : -1) : lw === 2 ? 1 - 2 * q : 2 * q - 1; };
-    plot(x, y + 12, 90, 18, (u) => lf(u) * 0.85);
-    rect(x + Math.round(ph * 89) - 1, y + 12 + Math.round(17 * (0.5 - lf(ph) * 0.425)) - 1, 3, 3, c);
-    choice(x, y + 33, 90, 2, P(35), ["TRI", "SQR", "SAW", "RMP"]);
-    [[34, "RATE"], [36, "PITCH"], [37, "CUT"]].forEach(([id, l], i) => knobCell(2, P(id), x + i * 30, y + 48, l, 30));
-    knobCell(2, P(38), x + 26, y + 88, "LFO 2", 38);
-  }
-  x += 98;
-  section(x, y, 100, "DELAY", "#9b7cf2");
-  [[39, "TIME"], [40, "SPACING"], [41, "FEEDBK"], [42, "MIX"]].forEach(([id, l], i) => knobCell(2, id === 39 && val(P(43)) ? { ...P(39), text: qtDiv(P(39).v) } : P(id), x + (i % 2) * 50, y + 14 + Math.floor(i / 2) * 40, l, 50));
-  button(x, y + 98, 100, 11, "SYNC", !!val(P(43)), { tip: "Sync: the time as a part of a beat, from a 32nd to a bar", click: () => setPar(2, P(43), val(P(43)) ? 0 : 1) }, c);
-  x += 108;
-  section(x, y, 112, "PATCH", "#ef5fa7");
+  text(x, y + 63, "SYNC", DIM);
+  const syn = (k, bx, by, l) => { const p = P(10 + k), on = !!val(p); button(bx, by, 34, 10, l, on, { tip: "Sync: oscillator " + (k + 1) + " starts again with " + k + "'s every turn" + (on ? ". On: click for off" : ". Off: click for on"), click: () => { setPar(2, p, on ? 0 : 1); say("OSCILLATOR " + (k + 1) + " SYNC " + (on ? "OFF." : "ON, TO " + k + ".")); }, menu: (pt) => modWithMenu(2, p, pt) }, DEVC); };
+  syn(1, x, y + 73, "2 > 1"); syn(2, x + 76, y + 115, "3 > 2"); syn(3, x + 114, y + 115, "4 > 3");      // (2 > 1 as 10 draws it; 3 > 2 and 4 > 3 kept, 11.1)
+  text(x, y + 103, "MODE", DIM);
+  { let bx = x + 30; ["MONO", "DUO", "PARA"].forEach((wd, i) => { const bw = tw(wd) + 8, on = val(P(44)) === i; button(bx, y + 101, bw, 10, wd, on, { tip: "MODE " + wd + (on ? ", as it is" : ". Click for it"), click: () => { setPar(2, P(44), i / 2); say("MODE " + wd + "."); }, menu: (pt) => modWithMenu(2, P(44), pt) }, DEVC); bx += bw + 1; }); }
+  x += 159;
+  section(x, y, 70, "MIX", GN, 128);
+  [14, 15, 16, 17, 18].forEach((id, i) => {              // five faders: 1 2 3 4 N
+    const p = P(id), fx = x + 4 + i * 13, hy = y + 13 + Math.round((1 - p.v) * 56);
+    const over = turn(2, p, fx - 2, y + 11, 11, 64, i < 4 ? "Mixer " + (i + 1) : "Noise");
+    rect(fx + 2, y + 13, 3, 60, WELL); fillr(fx - 1, hy, 9, 4, over ? GN : INK); text(fx + 1, y + 77, i < 4 ? String(i + 1) : "N", DIM);
+  });
+  x += 79;
+  section(x, y, 122, "FILTERS", O, 128);
+  { const cut = P(19), mode = val(P(22)), c2 = L && L.length > 33 && L[33] >= 0 ? L[33] : cut.v, sp = (P(21).v * 2 - 1) * 3 / 10, r1 = P(20).v, r2 = P(98) ? P(98).v : r1;
+    well(x, y + 10, 122, 40, O);
+    area(x + 1, y + 11, 120, 38, (u) => resp(u, c2, r2, 0), fade(O, 0.6));
+    plot(x + 1, y + 11, 120, 38, (u) => resp(u, c2 + sp, r1, mode === 2 ? 0 : 2) * 2 - 1, Yc);
+    pad2(x + 1, y + 11, 120, 38, 2, cut, P(20), "Filters. Drag across for the cutoff " + cut.text + ", up and down for the resonance " + P(20).text); }
+  knobCell(2, P(19), x, y + 55, "CUTOFF", 41); knobCell(2, P(21), x + 41, y + 55, "SPACE", 41); knobCell(2, P(20), x + 82, y + 55, "RES", 41);
+  { let bx = x; [["SERIES", 0], ["PAR", 1], ["STEREO", 2]].forEach(([wd, i]) => { const bw = tw(wd) + 8, on = val(P(22)) === i; button(bx, y + 95, bw, 10, wd, on, { tip: "Filter mode " + ["SERIES: a high-pass into a low-pass", "PARALLEL: a high-pass beside a low-pass", "STEREO: a low-pass a side"][i] + (on ? ", as it is" : ". Click for it"), click: () => { setPar(2, P(22), i / 2); say("FILTER MODE " + ["SERIES", "PARALLEL", "STEREO"][i] + "."); }, menu: (pt) => modWithMenu(2, P(22), pt) }, O); bx += bw + 1; }); }
+  x += 131;
+  section(x, y, 84, "ENVELOPES", Yc, 128);
+  { const f = [25, 26, 27, 28].map(P), a = [29, 30, 31, 32].map(P);
+    text(x, y + 11, "FILTER", DIM); well(x, y + 20, 84, 34, Yc); envPic(x + 1, y + 21, 82, 32, f[0].v, f[1].v, f[2].v, f[3].v, L ? [L[1], L[2]] : null, 2, f);
+    text(x, y + 59, "AMP", DIM); well(x, y + 68, 84, 34, Yc); envPic(x + 1, y + 69, 82, 32, a[0].v, a[1].v, a[2].v, a[3].v, L ? [L[3], L[4]] : null, 2, a); }
+  x += 93;
+  section(x, y, 76, "DELAY", PK, 128);
+  knobCell(2, val(P(43)) ? { ...P(39), text: qtDiv(P(39).v) } : P(39), x, y + 11, "TIME", 38); knobCell(2, P(40), x + 38, y + 11, "SPACE", 38);
+  knobCell(2, P(41), x, y + 49, "FDBK", 38); knobCell(2, P(42), x + 38, y + 49, "MIX", 38);
+  { const sy = !!val(P(43)); button(x, y + 89, 30, 10, "SYNC", sy, { tip: "Sync: the time as a part of a beat, from a 32nd to a bar" + (sy ? ". On: click for off" : ". Off: click for on"), click: () => { setPar(2, P(43), sy ? 0 : 1); say("DELAY SYNC " + (sy ? "OFF." : "ON.")); }, menu: (pt) => modWithMenu(2, P(43), pt) }, PK); }
+  x += 85;
+  section(x, y, 76, "LFO 1", V, 128);
+  { const lw = val(P(35)), ph = L && L.length > 34 && L[34] >= 0 ? L[34] : 0, lf = (u) => { const q = fr(u); return lw === 0 ? Math.sin(TAU * q) : lw === 1 ? 4 * Math.abs(q - 0.5) - 1 : lw === 2 ? (q < 0.5 ? 1 : -1) : lw === 3 ? 1 - 2 * q : 2 * q - 1; };
+    well(x, y + 10, 76, 22, V); plot(x + 1, y + 11, 74, 20, (u) => lf(u * 3) * 0.85, V); rect(x + 1 + Math.round(fr(ph) / 3 * 73), y + 11, 1, 20, INK); }
+  knobCell(2, P(34), x, y + 37, "RATE", 38); knobCell(2, P(35), x + 38, y + 37, "WAVE", 38);      // (WAVE a knob, SINE among its waves: 11.10)
+  knobCell(2, P(36), x, y + 75, "PITCH", 38); knobCell(2, P(37), x + 38, y + 75, "CUT", 38);
+  x += 85;
   const cs = qtCables();
-  if (!cs.length) {                                      // the state drawn; how to patch is the Info box's (no instruction on a device; review H)
-    text(x, y + 14, "NO CABLES", DIM);
-    hit(x, y + 10, 112, 100, { tip: "PATCH: no cables yet. Flip the panel to patch a cable from an output to an input" });
-  }
-  cs.slice(0, 9).forEach((q, i) => {
-    const ry = y + 12 + i * 12, nm = fitw(qtOutName(q.src) + ">" + qtInName(q.dst), 84), dp = Math.round(q.depth * 100);
-    rect(x, ry + 2, 3, 5, QCOL[q.k & 7]);
-    const over = turn(2, q.p, x, ry, 112, 11, "Cable " + (q.k + 1) + ", " + qtOutName(q.src) + " to " + qtInName(q.dst) + ": its depth");
-    text(x + 6, ry + 1, nm, over ? INK : DIM);
-    text(x + 112 - tw((dp > 0 ? "+" : "") + dp), ry + 1, (dp > 0 ? "+" : "") + dp, INK);
+  section(x, y, 92, "PATCH  " + cs.length + " OF 16", V, 128);
+  if (!cs.length) hit(x, y + 10, 92, 110, { tip: "PATCH: no cables yet. FLIP, or the large view, to patch a cable from an output to an input" });
+  cs.slice(0, 5).forEach((q, i) => {                     // two-line cards, each dragged up and down for its depth
+    const yy = y + 12 + i * 22, col = QCOL[q.k & 7], over = turn(2, q.p, x, yy, 92, 20, "Cable " + (q.k + 1) + ", " + qtOutName(q.src) + " to " + qtInName(q.dst) + ": its depth, " + Math.round(q.depth * 100) + "%");
+    fillr(x, yy, 92, 20, over ? GREY : OFF); rect(x, yy, 2, 20, col);
+    text(x + 5, yy + 2, fitw(qtOutName(q.src), 60), col); const dp = Math.round(q.depth * 100) + "%"; text(x + 90 - tw(dp), yy + 2, dp, DIM);
+    text(x + 5, yy + 11, fitw("> " + qtInName(q.dst), 85), INK);
   });
-  if (cs.length > 9) text(x, y + 122, "+" + (cs.length - 9) + " MORE", DIM);
-  flip(x + 78);
+  if (cs.length > 5) text(x, y + 122, "+" + (cs.length - 5) + " MORE", DIM);
 }
-// The back: a section a module, its points in a grid, outputs on filled chips; the cables hanging between them. big:
-// the large view's size
-function drawQuartetBack(x0, y0, w, big, hmax = 0) {
-  const P = (i) => par.get(i), c = PAL[sel.t], at = new Map(), ox = OX;        // where each point is: "o5" / "i12" -> [x, y]; ox: where the page has the panel now, for the drop
-  // where each section goes: one row; or, in a large view narrower than one row needs, two (KEYS to MIXER, then the rest)
-  const colsOf = (a, b) => QSEC.slice(a, b).reduce((n, s) => n + s[1], 0), gaps = (n) => QGAP * (n - 1);
-  const two = big && w < colsOf(0, QSEC.length) * QCELL + gaps(QSEC.length);
-  const k2 = !big ? 1 : two ? Math.max(1, Math.min(2.2, (w - gaps(6)) / (colsOf(4, 10) * QCELL))) : Math.max(1, Math.min(2.2, (w - gaps(QSEC.length)) / (28 * QCELL)));
-  const rows = two ? 2 : 1, ky = !big ? 1 : Math.max(0.85, Math.min(k2, hmax > 0 ? ((hmax - 12 * (rows - 1)) / rows - 50) / (3 * QROW) : k2));      // (the rows' spacing by the height there is, the columns' by the width)
-  const sh = big ? Math.round(Math.max(14 + 4 * QROW * ky + 4, 14 + 3 * QROW * ky + 36)) : 132, lay = [];      // (room for ATTEN's knobs under its points)
-  { let x = x0, y = y0; QSEC.forEach(([, cols], si) => { if (two && si === 4) x = x0, y += sh + 12; const sw = Math.round(cols * QCELL * k2); lay.push([x, y, sw]); x += sw + QGAP; }); }
-  QSEC.forEach(([name, cols, pts], si) => {
-    const [x, y, sw] = lay[si];
-    section(x, y, sw, name, si % 2 ? ACC.dev : ACC.mix, sh);
-    pts.forEach(([lab, out, id, col, row]) => {
-      const px = Math.round(x + col * QCELL * k2 + (QCELL * k2 - 7) / 2), py = Math.round(y + 14 + row * QROW * ky);
-      at.set((out ? "o" : "i") + id, [px + 3, py + 3]);
-    });
-    if (name === "ATTEN") [0, 1, 2].forEach((k) => knobCell(2, P(47 + k), Math.round(x + k * QCELL * k2), Math.round(y + 14 + 3 * QROW * ky), String(k + 1), Math.round(QCELL * k2)));
-  });
-  const cs = qtCables(), bottom = lay[lay.length - 1][1] + sh;
-  if (big) qtJoins(val(P(22)), val(P(33)) >= 1).forEach(([o, i]) => {                    // what is joined inside with nothing plugged in, dotted: gone where a cable takes its place
-    const a = at.get("o" + o), b = at.get("i" + i);
-    if (!a || !b || cs.some((q) => q.dst === i)) return;
-    const n = Math.max(6, Math.round(Math.hypot(b[0] - a[0], b[1] - a[1]) / 4));
-    for (let s = 0; s < n; s += 2) {
-      const u0 = s / n, u1 = (s + 1) / n;
-      line(a[0] + (b[0] - a[0]) * u0, a[1] + (b[1] - a[1]) * u0, a[0] + (b[0] - a[0]) * u1, a[1] + (b[1] - a[1]) * u1, fade(FG, 0.45));
+// The patching (docs/DEVICES-PLAN.md 9.9), one layer for both places QUARTET is patched: its back in the chain, and the
+// expanded panel. pts: the points as drawn here, { key "o5"/"i12", out, id, x, y, label, chip }, in the panel's own
+// dots. Only the points inside clip can be taken (what is hidden under something else never is). The cables are ropes
+// (js/qtpatch.js), pinned at their points; one end of a cable, or a new cable, can be in the hand: the plug follows the
+// pointer, and near a point the same function that the drop uses says which it would take, so what lights is what is
+// made. floor: the lowest a rope may hang.
+const qtRopes = new Map();                              // view:cable -> its rope
+const QRING = [];                                       // the dots of a socket's ring, about its middle: 12 across, 2 thick
+for (let dy = -6; dy <= 6; dy++) for (let dx = -6; dx <= 6; dx++) { const d = Math.hypot(dx, dy); if (d >= 3.6 && d <= 5.9) QRING.push([dx, dy]); }
+let qtHold = null, qtLastLit = null;
+const qtSeen = {};                                      // each view's points as last drawn (for the page's own check, ?selftest)                                      // what is in the hand: { view, k (-1 new), out (the kind it would go into), from (the key it hangs from), x, y, seat, seatAt, target }
+function qtPatch(view, pts, clipR, floor) {
+  const c = PAL[sel.t], cs = qtCables(), now = performance.now(), mx = mouse.x - OX, my = mouse.y;
+  const vis = (p) => !clipR || (p.x >= clipR.x && p.x < clipR.x + clipR.w && p.y >= clipR.y && p.y < clipR.y + clipR.h);
+  pts.forEach((p) => { p.vis = vis(p); });
+  qtSeen[view] = { pts, ox: OX };
+  const at = new Map(pts.map((p) => [p.key, p])), H = qtHold && qtHold.view === view ? qtHold : null;
+  if (qtHold && !drag) qtHold = null;                   // (a hold that lost its drag: let go)
+  let plug = null;
+  if (H) {                                              // where the plug is: following the pointer, or seating itself in the point it would take
+    const tg = pickPoint(pts, H.out, mx, my);
+    const tk = tg ? tg.key : null;
+    if (tk !== H.seat) H.seat = tk, H.seatAt = now;
+    H.target = tk;
+    const u = tg ? seated(H.seatAt, now) : 0;
+    plug = tg ? [mx + (tg.x - mx) * u, my + (tg.y - my) * u, u] : [mx, my, 0];
+  }
+  const colOf = (q) => fade(QCOL[q.k & 7], 0.4 + 0.6 * Math.abs(q.depth));
+  const drawRope = (r, col) => { for (let s = 1; s < r.n; s++) { const [x0, y0] = r.p[s - 1], [x1, y1] = r.p[s]; line(x0, y0, x1, y1, col); line(x0, y0 + 1, x1, y1 + 1, col); } };
+  const plugAt = (x, y, col) => { rect(x - 2, y - 2, 5, 5, col); rect(x - 1, y - 1, 3, 3, PAPER); rect(x, y, 1, 1, col); };      // a square plug seated in its point
+  const seen = new Set();
+  cs.forEach((q) => {                                    // the cables: ropes pinned at their points; the held end at the plug
+    const A = at.get("o" + q.src), B = at.get("i" + q.dst);
+    if (!A || !B) return;
+    const held = H && H.k === q.k, a = held && H.out ? [plug[0], plug[1]] : [A.x, A.y], b = held && !H.out ? [plug[0], plug[1]] : [B.x, B.y];
+    const key = view + ":" + q.k; seen.add(key);
+    const r = qtRopes.get(key) || qtRopes.set(key, new Rope(16)).get(key);
+    r.step(a, b, floor);
+    drawRope(r, colOf(q));
+    if (!(held && H.out)) plugAt(A.x, A.y, QCOL[q.k & 7]);
+    if (!(held && !H.out)) plugAt(B.x, B.y, QCOL[q.k & 7]);
+    if (!held) {                                         // the rope's lowest point: dragged up and down for its depth
+      const [lx, ly] = r.lowest();
+      grab(Math.round(lx), Math.round(Math.min(ly, floor - 3)), 2, null, q.p, 40, 60, "Cable " + (q.k + 1) + ", " + qtOutName(q.src) + " to " + qtInName(q.dst) + ", " + Math.round(q.depth * 100) + "%. Drag up or down for its depth; drag either plug off its point to move it or pull it out");
     }
   });
-  cs.forEach((q) => {                                    // the cables, behind the names: hanging, the further apart the lower
-    const a = at.get("o" + q.src), b = at.get("i" + q.dst);
-    if (!a || !b) return;
-    const low = bottom - 6, sag = Math.max(4, Math.min(12 + Math.abs(b[0] - a[0]) * 0.18, low - (a[1] + b[1]) / 2)), col = fade(QCOL[q.k & 7], 0.35 + 0.65 * Math.abs(q.depth));      // (never below the panel)
-    let px = a[0], py = a[1];
-    for (let s = 1; s <= 24; s++) {
-      const u = s / 24, nx = a[0] + (b[0] - a[0]) * u, ny = a[1] + (b[1] - a[1]) * u + sag * 4 * u * (1 - u);
-      line(px, py, nx, ny, col); line(px, py + 1, nx, ny + 1, col);
-      px = nx, py = ny;
+  if (H && H.k < 0) {                                    // a new cable: a rope from the point it began at to the plug
+    const F = at.get(H.from), key = view + ":new";
+    if (F) { const r = qtRopes.get(key) || qtRopes.set(key, new Rope(16)).get(key); r.step([F.x, F.y], [plug[0], plug[1]], floor); drawRope(r, c); seen.add(key); }
+  }
+  for (const k of [...qtRopes.keys()]) if (k.startsWith(view + ":") && !seen.has(k)) qtRopes.delete(k);
+  pts.forEach((p) => {                                   // the points, over the ropes: every one an open socket; an output's ring brighter and its name on a filled chip
+    if (!p.vis) return;
+    const want = H && !!p.out === !!H.out, aim = H && H.target === p.key, plugged = cs.some((q) => (p.out ? q.src : q.dst) === p.id);
+    const ring = aim ? INK : want ? c : H ? fade(GREY, 0.5) : p.out ? INK : GREY;
+    const over = hit(p.x - 6, p.y - 6, 13, 13, { tip: (p.out ? "Output " : "Input ") + p.label + (p.mod ? " of " + p.mod : "") + ". " + (plugged ? (p.out ? "Its cable's plug: drag it off to move that end or pull it out; a new cable from it is drawn from its name" : "Its cable's plug: drag it off to move that end or pull it out; a second cable into it is drawn from an output") : "Drag to " + (p.out ? "an input" : "an output") + " to make a cable"),
+      start: () => {                                     // (a MULT's point is an input and an output at once: a plug in either is picked up first)
+        for (const r of [p, p.twin && at.get(p.twin)].filter(Boolean)) {
+          const mine = cs.filter((q) => (r.out ? q.src : q.dst) === r.id), q = mine[mine.length - 1];
+          if (!q) continue;
+          qtHold = { view, k: q.k, out: r.out, from: r.out ? "i" + q.dst : "o" + q.src, seat: null, seatAt: now, target: null };
+          say("CABLE " + (q.k + 1) + "'S " + (r.out ? "OUTPUT" : "INPUT") + " END IN THE HAND.");
+          return 0;
+        }
+        qtHold = { view, k: -1, out: !p.out, from: p.key, seat: null, seatAt: now, target: null };
+        return 0;
+      }, drag: () => {}, end: () => qtRelease(view) });
+    fillr(p.x - 3, p.y - 3, 7, 7, OFF);                  // the socket: a thick ring round a dark hole, an output's brighter (picture 20)
+    for (const [dx, dy] of QRING) rect(p.x + dx, p.y + dy, 1, 1, over && !H ? c : p.out && !p.twin && !H ? INK : p.twin && !H ? GREY : ring);      // (a MULT's point, both at once, as an input's)
+    if (aim) { const u = seated(H.seatAt, now); if (u < 1) for (let a = 0; a < 24; a++) { const t = a / 24 * TAU, rr = 5 + 4 * u; rect(Math.round(p.x + rr * Math.cos(t)), Math.round(p.y + rr * Math.sin(t)), 1, 1, fade(INK, 1 - u)); } }      // the ring flashes as the plug seats
+    const lw = tw(p.label), ly = p.y + 8;
+    if (p.label) {
+      if (p.out) {
+        fillr(p.x - Math.max(7, (lw >> 1) + 2), ly, Math.max(14, lw + 4), 9, aim ? INK : want ? c : H ? fade(GREY, 0.5) : plugged ? c : GREY); text(p.x - (lw >> 1), ly + 1, p.label, PAPER);
+        if (!H) hit(p.x - Math.max(7, (lw >> 1) + 2), ly, Math.max(14, lw + 4), 9, { tip: "Output " + p.label + (p.mod ? " of " + p.mod : "") + ": drag from its name for a new cable from it",
+          start: () => { qtHold = { view, k: -1, out: false, from: p.key, seat: null, seatAt: now, target: null }; return 0; }, drag: () => {}, end: () => qtRelease(view) });
+      } else text(p.x - (lw >> 1), ly + 1, p.label, aim ? INK : want ? c : H ? fade(GREY, 0.6) : DIM);
     }
-    const mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2 + sag;       // its middle: dragged up and down for its depth
-    grab(Math.round(mx), Math.round(my), 2, null, q.p, 40, 60, "Cable " + (q.k + 1) + ", " + qtOutName(q.src) + " to " + qtInName(q.dst) + ", " + Math.round(q.depth * 100) + "%. Drag up or down for its depth; drag an end off its point to pull it out");
   });
-  QSEC.forEach(([name, cols, pts]) => {                   // the points, over the cables: an output's name on a filled chip
-    pts.forEach(([lab, out, id]) => {
-      const [cx, cy] = at.get((out ? "o" : "i") + id), lw = tw(lab), ly = cy + 6;
-      const used = cs.some((q) => (out ? q.src : q.dst) === id), over = hit(cx - 6, cy - 6, 13, 18, {
-        tip: (out ? "Output " : "Input ") + lab + " of " + name + ". Drag to " + (out ? "an input" : "an output") + " to make a cable" + (used && !out ? "; its cable is picked up: drop it on another input to move it, anywhere else to pull it out. A second cable into it is drawn from an output" : ""),
-        start: () => { const was = out ? -1 : (cs.find((q) => q.dst === id) || { k: -1 }).k; qtWire = { out, id, x: cx, y: cy, k: was }; return 0; },
-        drag: () => {},
-        end: () => qtDrop(at, ox),
-      });
-      if (out) { fillr(cx - Math.max(8, (lw >> 1) + 2), ly, Math.max(16, lw + 4), 9, used ? c : GREY); text(cx - (lw >> 1), ly + 1, lab, PAPER); }
-      else text(cx - (lw >> 1), ly + 1, lab, over ? INK : DIM);
-      box(cx - 3, cy - 3, 7, 7, over ? c : INK); rect(cx - 1, cy - 1, 3, 3, used ? c : PAPER);
-    });
-  });
-  if (qtWire && drag) line(qtWire.x, qtWire.y, mouse.x - OX, mouse.y, c);      // the cable being drawn follows the pointer
-  return bottom;
+  if (H) {                                               // the plug in the hand: its barrel and its tip, pushed in as it seats
+    const [px, py, u] = plug, col = H.k >= 0 ? QCOL[H.k & 7] : c, lift = Math.round(9 * (1 - u));
+    rect(Math.round(px) - 2, Math.round(py) - 13 - lift + 4, 5, 9, col); rect(Math.round(px) - 1, Math.round(py) - 4 - lift + 4, 3, 4 - Math.round(3 * u) + 1, INK);
+    if (!H.target) rect(Math.round(px) - 2, Math.round(py) - 1, 5, 1, fade(col, 0.4));
+  }
 }
-// a cable let go: on a point of the other kind it is made (or moved there); anywhere else, one picked up is pulled out
-function qtDrop(at, ox) {
-  const w = qtWire;
-  qtWire = null;
-  if (!w) return;
-  let best = null;
-  for (const [key, [px, py]] of at) if (Math.abs(mouse.x - ox - px) <= 6 && Math.abs(mouse.y - py) <= 8) best = key;
-  const cs = qtCables();
-  if (w.k >= 0) {                                        // a cable picked up by its input end
-    const q = cs.find((r) => r.k === w.k);
-    if (best && best[0] === "i" && q) { qtSetCable(w.k, q.src, +best.slice(1)); say("CABLE " + (w.k + 1) + " MOVED TO " + qtInName(+best.slice(1)) + "."); }
-    else if (best !== "i" + w.id) { qtSetCable(w.k, 0, 0); say("CABLE " + (w.k + 1) + " PULLED OUT."); }       // (dropped on an output too)
+// what is in the hand let go: into the point it was seating in, made (or that end moved there); anywhere else it falls
+// away (a cable picked up is pulled out). The point is the one that was lit: the frame's own pick
+function qtRelease(view) {
+  const H = qtHold;
+  qtHold = null;
+  qtLastLit = H ? H.target : null;
+  if (!H || H.view !== view) return;
+  const tk = H.target, cs = qtCables();
+  if (H.k >= 0) {
+    const q = cs.find((r) => r.k === H.k);
+    if (!q) return;
+    if (tk && tk[0] === (H.out ? "o" : "i")) {
+      const id = +tk.slice(1), src = H.out ? id : q.src, dst = H.out ? q.dst : id;
+      if (src === q.src && dst === q.dst) return say("CABLE " + (q.k + 1) + " PUT BACK.");
+      if (qtSelfFeed(src, dst)) return say("A MULT CANNOT FEED ITSELF: CABLE " + (q.k + 1) + " STAYS WHERE IT WAS.");
+      qtSetCable(H.k, src, dst); say("CABLE " + (H.k + 1) + " MOVED: " + qtOutName(src) + " TO " + qtInName(dst) + ".");
+    } else { qtSetCable(H.k, 0, 0); say("CABLE " + (H.k + 1) + " PULLED OUT."); }
     return;
   }
-  if (!best || (best[0] === "o") === w.out) return;
-  const src = w.out ? w.id : +best.slice(1), dst = w.out ? +best.slice(1) : w.id;
+  if (!tk) return say("LET GO IN THE OPEN: NO CABLE MADE.");
+  const from = +H.from.slice(1), to = +tk.slice(1), src = H.out ? to : from, dst = H.out ? from : to;
   const P = (i) => par.get(i);
+  if (qtSelfFeed(src, dst)) return say("A MULT CANNOT FEED ITSELF: NO CABLE MADE.");
   let k = -1;
   for (let j = 0; j < QNC && k < 0; j++) if (val(P(QC + 3 * j)) === 0 || val(P(QC + 3 * j + 1)) === 0) k = j;
-  if (k < 0) { say("ALL SIXTEEN CABLES ARE IN USE: PULL ONE OUT FIRST."); return; }
+  if (k < 0) return say("ALL SIXTEEN CABLES ARE IN USE: PULL ONE OUT FIRST.");
   qtSetCable(k, src, dst, 1);
   say("CABLE " + (k + 1) + ": " + qtOutName(src) + " TO " + qtInName(dst) + ".");
 }
-// QUARTET's large view: the patch side at a size to work on, what is joined inside dotted, the cables in use as a row of
-// chips under it, each with its depth
+// The page's own check of the patching (docs/DEVICES-PLAN.md 9.9), with ?selftest: on track 2 a QUARTET, its back and
+// its expanded view in turn, every output dragged to every input that can be seen, through the page's own pointer
+// handlers, a frame drawn at each step; each time the cable made must be the pair that was lit, and its rope's ends on
+// their points. It answers in the console and in window.fdSelfTest.result.
+if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
+  // STRUM (docs/DEVICES-PLAN.md 11.4; what mock-ups 14 and 15 promise): a chord key frets its chord; keys 1 to 7 too;
+  // a drag across the strings strums them and a click plucks one; in the large view a finger dragged along the neck
+  // moves to that fret and the shape is kept as the person's own
+  strum: async () => {
+    const fire = (type, x, y) => { const r = cv.getBoundingClientRect(); cv.dispatchEvent(new PointerEvent(type, { clientX: r.left + (x + 0.5) * r.width / FW, clientY: r.top + (y + 0.5) * r.height / H, button: 0, buttons: type === "pointerup" ? 0 : 1, pointerId: 1, pointerType: "mouse", bubbles: true, isPrimary: true })); };
+    const frame1 = () => draw(performance.now()), wait = (ms) => new Promise((r) => setTimeout(r, ms));
+    const find = (pre) => hits.find((h) => h.tip && h.tip.startsWith(pre)), mid = (h) => [h.x + (h.w >> 1), h.y + (h.h >> 1)];
+    const press = (h) => { const [x, y] = mid(h); fire("pointermove", x, y); frame1(); fire("pointerdown", x, y); frame1(); fire("pointerup", x, y); frame1(); };
+    const out = {};
+    select(1, 0); send("w_engine", 1, 10, 0); bigKey = ""; await wait(900); frame1(); frame1();
+    const P = (i) => par.get(i), ringing = () => S.sview ? [0, 1, 2, 3, 4, 5].filter((s) => S.sview[stOff(s) + 2] > 0.002).length : -1;
+    { const h = find("Degree 3 of the scale"); if (h) { press(h); await wait(300); frame1(); } out.chordKey = !!h && val(P(16)) === stDegChord(2); }
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "5", bubbles: true })); await wait(300); out.key5 = val(P(16)) === stDegChord(4);
+    { const h = find("The strings. Click one"); if (h) { fire("pointermove", h.x + 40, h.y + 2); frame1(); fire("pointerdown", h.x + 40, h.y + 2); frame1(); for (let k = 1; k <= 8; k++) { fire("pointermove", h.x + 40, h.y + 2 + k * (h.h - 4) / 8); frame1(); } fire("pointerup", h.x + 40, h.y + h.h - 2); frame1(); }
+      await wait(150); out.strummedRinging = ringing(); }
+    await wait(2500);
+    { const h = find("The strings. Click one"); if (h) { fire("pointermove", h.x + h.w - 10, h.y + 6); fire("pointerdown", h.x + h.w - 10, h.y + 6); frame1(); fire("pointerup", h.x + h.w - 10, h.y + 6); frame1(); } await wait(150); out.pluckedRinging = ringing(); }
+    bigKey = "src"; await wait(300); frame1(); frame1();
+    { const ch = val(P(16)), f = find("Finger"); out.edited0 = S.sshapes ? S.sshapes[121 * 6 + ch] > 0 : null;
+      if (f) { const [x, y] = mid(f); fire("pointermove", x, y); frame1(); fire("pointerdown", x, y); frame1(); for (let k = 1; k <= 6; k++) { fire("pointermove", x + k * 12, y); frame1(); } fire("pointerup", x + 72, y); frame1(); }
+      await wait(400); frame1(); out.fingerFound = !!f; out.edited = S.sshapes ? S.sshapes[121 * 6 + ch] > 0 : null;
+      const fg = hits.find((h) => h.tip && h.tip.startsWith("Put back the shape found")); if (fg) { press(fg); await wait(400); } out.forgot = S.sshapes ? !(S.sshapes[121 * 6 + ch] > 0) : null; }
+    bigKey = "";
+    out.pass = out.chordKey && out.key5 && out.strummedRinging >= 4 && out.pluckedRinging >= 1 && out.fingerFound && !out.edited0 && out.edited && out.forgot;
+    window.fdSelfTest.strumResult = out; console.log("STRUM page check", JSON.stringify(out));
+    return out;
+  },
+  // ZONES (11.5; what mock-ups 16 and 17 promise): sounds dropped on the map become zones on the key they land on; a
+  // block's edge dragged in the large view moves that end of its range; a group key shows that group
+  zones: async () => {
+    const fire = (type, x, y) => { const r = cv.getBoundingClientRect(); cv.dispatchEvent(new PointerEvent(type, { clientX: r.left + (x + 0.5) * r.width / FW, clientY: r.top + (y + 0.5) * r.height / H, button: 0, buttons: type === "pointerup" ? 0 : 1, pointerId: 1, pointerType: "mouse", bubbles: true, isPrimary: true })); };
+    const frame1 = () => draw(performance.now()), wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {};
+    select(1, 0); send("w_engine", 1, 6, 0); bigKey = ""; await wait(900); frame1(); frame1();
+    { const g = zGeom; mouse.x = g.ox + g.x + Math.round((50 - g.lo + 0.5) * g.kw); mouse.y = g.y + 10; out.dropKey = zDropKey();      // where a file let go on the map lands
+      zonesAdd(1, [{ path: "builtin:1", name: "ONE" }], out.dropKey); zonesAdd(1, [{ path: "builtin:2", name: "TWO" }, { path: "builtin:3", name: "THREE" }], 62); }
+    await wait(500); frame1();
+    const Z = zonesOf(1); out.zones = Z.zones.length; out.firstOnKey = Z.zones[0] && (Z.zones[0].z[ZF.LO] | 0) === out.dropKey;
+    send("w_zone", 1, 0, 1, ZF.GRP, 1); await wait(300); frame1();
+    { const h = hits.find((q) => q.tip && q.tip.startsWith("Group 2")); if (h) { fire("pointermove", h.x + 2, h.y + 2); fire("pointerdown", h.x + 2, h.y + 2); frame1(); fire("pointerup", h.x + 2, h.y + 2); frame1(); } out.groupKey = !!h && zTab === 1; zTab = -1; }
+    bigKey = "src"; send("w_zone", 1, 5, 0); await wait(300); frame1(); frame1();
+    { const hs = hits.filter((q) => q.tip && q.tip.startsWith("Zone 1:") && q.start), h = hs[hs.length - 1], z0 = zonesOf(1).zones[0].z, lo0 = z0[ZF.LO] | 0, kw = h ? h.w / ((z0[ZF.HI] | 0) - lo0 + 1) : 1;      // (the large map's block: it alone is dragged)
+      if (h) { const x0 = h.x + 1, y0 = h.y + (h.h >> 1); fire("pointermove", x0, y0); frame1(); fire("pointerdown", x0, y0); frame1(); for (let k = 1; k <= 4; k++) { fire("pointermove", x0 - k * kw, y0); frame1(); } fire("pointerup", x0 - 4 * kw, y0); frame1(); }
+      await wait(400); out.edge = !!h && (zonesOf(1).zones[0].z[ZF.LO] | 0) === lo0 - 4; out.lo = [lo0, zonesOf(1).zones[0].z[ZF.LO] | 0]; }
+    bigKey = "";
+    out.pass = out.zones === 3 && out.firstOnKey && out.groupKey && out.edge;
+    window.fdSelfTest.zonesResult = out; console.log("ZONES page check", JSON.stringify(out));
+    return out;
+  },
+  // GRIII (11.6; what mock-ups 05 and 07 promise): the map's dot dragged moves MAP X and Y; FILL (HOLD) is on only
+  // while held; a ring double-clicked is muted (11.14). Run after mfx("GRIII")
+  griii: async () => {
+    const fire = (type, x, y) => { const r = cv.getBoundingClientRect(); cv.dispatchEvent(new PointerEvent(type, { clientX: r.left + (x + 0.5) * r.width / FW, clientY: r.top + (y + 0.5) * r.height / H, button: 0, buttons: type === "pointerup" ? 0 : 1, pointerId: 1, pointerType: "mouse", bubbles: true, isPrimary: true })); };
+    const frame1 = () => draw(performance.now()), wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, P = (i) => mfxp[0].get(i);
+    bigKey = "mfx0"; await wait(200); frame1(); frame1();
+    { const hs = hits.filter((q) => q.tip && q.tip.startsWith("MAP:")), h = hs[hs.length - 1], x0 = val(P(11)), y0 = val(P(12));
+      if (h) { fire("pointermove", h.x + 10, h.y + h.h - 10); frame1(); fire("pointerdown", h.x + 10, h.y + h.h - 10); frame1(); for (let k = 1; k <= 5; k++) { fire("pointermove", h.x + 10 + k * 20, h.y + h.h - 10 - k * 20); frame1(); } fire("pointerup", h.x + 110, h.y + h.h - 110); frame1(); }
+      await wait(300); out.map = [x0, y0, val(P(11)), val(P(12))]; out.mapMoved = !!h && val(P(11)) > 128 && val(P(12)) > 128; }
+    { const h = hits.find((q) => q.tip && q.tip.startsWith("FILL (HOLD)"));
+      if (h) { fire("pointermove", h.x + 4, h.y + 4); frame1(); fire("pointerdown", h.x + 4, h.y + 4); frame1(); await wait(200); out.fillHeld = val(P(7)); fire("pointerup", h.x + 4, h.y + 4); frame1(); await wait(200); out.fillAfter = val(P(7)); } }
+    { const h = hits.filter((q) => q.tip && q.tip.startsWith("DROP (HOLD)")).pop(), was = val(P(8));        // DROP held: 80 while down, back to the knob's (the lead's ruling)
+      if (h) { fire("pointermove", h.x + 4, h.y + 4); frame1(); fire("pointerdown", h.x + 4, h.y + 4); frame1(); await wait(200); out.dropHeld = val(P(8)); fire("pointerup", h.x + 4, h.y + 4); frame1(); await wait(200); out.dropAfter = val(P(8)); out.dropWas = was; } }
+    { const B = blobOf(0), hs = hits.filter((q) => q.tip && q.tip.startsWith("SNARE:")), h = hs[hs.length - 1], was = B(15);
+      if (h && h.dbl) { h.dbl(); await wait(300); } out.muted = !was && B(15) === 1; if (h && h.dbl && B(15)) { h.dbl(); await wait(300); } }
+    bigKey = "";
+    out.pass = out.mapMoved && out.fillHeld === 1 && out.fillAfter === 0 && out.dropHeld === 80 && out.dropAfter === out.dropWas && out.muted;
+    window.fdSelfTest.griiiResult = out; console.log("GRIII page check", JSON.stringify(out));
+    return out;
+  },
+  // CHORALROOT (11.8; what mock-up 05 promises): a type and an extension locked, a note played is that chord on its
+  // root; with KEY on and no key down, a note alone plays the chord that belongs on it. Run after mfx("CHORALROOT")
+  choral: async () => {
+    const fire = (type, x, y) => { const r = cv.getBoundingClientRect(); cv.dispatchEvent(new PointerEvent(type, { clientX: r.left + (x + 0.5) * r.width / FW, clientY: r.top + (y + 0.5) * r.height / H, button: 0, buttons: type === "pointerup" ? 0 : 1, pointerId: 1, pointerType: "mouse", bubbles: true, isPrimary: true })); };
+    const frame1 = () => draw(performance.now()), wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, P = (i) => mfxp[0].get(i), B = blobOf(0);
+    const press = (pre) => { const h = hits.filter((q) => q.tip && q.tip.startsWith(pre)).pop(); if (h) { fire("pointermove", h.x + 3, h.y + 3); frame1(); fire("pointerdown", h.x + 3, h.y + 3); frame1(); fire("pointerup", h.x + 3, h.y + 3); frame1(); } return !!h; };
+    const notes = () => { const z = zView(0); return z && z[0] ? Array.from({ length: z[0] }, (_, i) => z[1 + i]) : []; };
+    bigKey = ""; frame1(); frame1();
+    out.maj = press("MAJ. Click to put it down") || !!(B(0) >> 2 & 1); await wait(200);      // (MAJ may be down already: a new one's is)
+    out.m7 = press("MAJ7. Click to put it down"); await wait(300);
+    send("w_midiin", sel.t, 0x90, 60, 100); await wait(300); out.chord = notes(); send("w_midiin", sel.t, 0x80, 60, 0); await wait(200);
+    blobSet(0, 0, 0); await wait(200);
+    out.keyOn = press("KEY is off"); await wait(300);
+    send("w_midiin", sel.t, 0x90, 62, 100); await wait(300); out.keyChord = notes(); send("w_midiin", sel.t, 0x80, 62, 0); await wait(200);
+    const has = (a, want) => want.every((p) => a.includes(p));
+    out.pass = out.maj && out.m7 && has(out.chord, [60, 64, 67, 71]) && out.keyOn && has(out.keyChord, [62, 65, 69]);
+    window.fdSelfTest.choralResult = out; console.log("CHORALROOT page check", JSON.stringify(out));
+    return out;
+  },
+  // EVIL GENIUS (11.11; what mock-ups 18 and 19 promise): the stairs dragged across change SPEED; in the large view an
+  // OWN step dragged up changes its value, and the LOOP flag dragged moves where it loops from. Run after open(t, 11)
+  evil: async () => {
+    const fire = (type, x, y) => { const r = cv.getBoundingClientRect(); cv.dispatchEvent(new PointerEvent(type, { clientX: r.left + (x + 0.5) * r.width / FW, clientY: r.top + (y + 0.5) * r.height / H, button: 0, buttons: type === "pointerup" ? 0 : 1, pointerId: 1, pointerType: "mouse", bubbles: true, isPrimary: true })); };
+    const frame1 = () => draw(performance.now()), wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, P = (i) => par.get(i);
+    const dragH = (h, dx, dy, ax = 4, ay = 4) => { const x0 = h.x + ax, y0 = h.y + ay; fire("pointermove", x0, y0); frame1(); fire("pointerdown", x0, y0); frame1(); for (let k = 1; k <= 5; k++) { fire("pointermove", x0 + dx * k / 5, y0 + dy * k / 5); frame1(); } fire("pointerup", x0 + dx, y0 + dy); frame1(); };
+    bigKey = ""; evMod = 0; setInt(2, P(EV.PAL(0, 0)), 0); await wait(300); frame1(); frame1();
+    { const sp0 = P(EV.PAL(0, 2)).v, h = hits.find((q) => q.tip && q.tip.startsWith("PAL 1's frames as steps")); if (h) dragH(h, 60, 0); await wait(300); out.speed = !!h && P(EV.PAL(0, 2)).v !== sp0; }
+    setInt(2, P(EV.PAL(1, 0)), 7); evBlobSet(1 * EV.OWNN + EV.OLOOP, 3); await wait(300);
+    bigKey = "src"; await wait(200); frame1(); frame1();
+    { const B = evBlob(), v0 = B[EV.OWNN + 0] | 0, h = hits.filter((q) => q.tip && q.tip.startsWith("Step 1:")).pop(); if (h) dragH(h, 0, -12, 4, 4); await wait(300); out.step = !!h && (evBlob()[EV.OWNN + 0] | 0) > v0; out.stepV = [v0, evBlob()[EV.OWNN + 0] | 0]; }
+    frame1(); frame1();
+    { const h = hits.filter((q) => q.tip && q.tip.startsWith("LOOP: from step 3")).pop(), l0 = evBlob()[EV.OWNN + EV.OLOOP] | 0; if (h) dragH(h, 40, 0, 2, 2); await wait(300); out.loop = !!h && (evBlob()[EV.OWNN + EV.OLOOP] | 0) !== l0; out.loopV = [l0, evBlob()[EV.OWNN + EV.OLOOP] | 0]; }
+    bigKey = "";
+    out.pass = out.speed && out.step && out.loop;
+    window.fdSelfTest.evilResult = out; console.log("EVIL GENIUS page check", JSON.stringify(out));
+    return out;
+  },
+  // the smaller MIDI effects (11.9; what mock-ups 01 and 04 promise): ARP's pattern picture dragged changes PATTERN, a
+  // mod step clicked opens its kinds, a transpose bar dragged moves it; a MORE knob (RANDOM NOTE's NOTE -) turns.
+  // Run after mfx("ARP") and mfx("RANDOM NOTE") (slots 0 and 1: both in sight)
+  small: async () => {
+    const fire = (type, x, y) => { const r = cv.getBoundingClientRect(); cv.dispatchEvent(new PointerEvent(type, { clientX: r.left + (x + 0.5) * r.width / FW, clientY: r.top + (y + 0.5) * r.height / H, button: 0, buttons: type === "pointerup" ? 0 : 1, pointerId: 1, pointerType: "mouse", bubbles: true, isPrimary: true })); };
+    const rs = mfxOf(sel.t).find((d) => CAT.byType.get(d.type) && CAT.byType.get(d.type).panel === "randomnote");
+    const frame1 = () => draw(performance.now()), wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, A = (i) => mfxp[0].get(i), R = (i) => mfxp[rs ? rs.at : 1].get(i);
+    const dragH = (h, dx, dy) => { const x0 = h.x + 4, y0 = h.y + (h.h >> 1); fire("pointermove", x0, y0); frame1(); fire("pointerdown", x0, y0); frame1(); for (let k = 1; k <= 5; k++) { fire("pointermove", x0 + dx * k / 5, y0 + dy * k / 5); frame1(); } fire("pointerup", x0 + dx, y0 + dy); frame1(); };
+    bigKey = ""; frame1(); frame1();
+    { const p0 = val(A(1)), h = hits.find((q) => q.tip && q.tip.startsWith("PATTERN ") && q.tip.includes("Drag across")); if (h) dragH(h, 40, 0); await wait(300); out.pattern = !!h && val(A(1)) !== p0; }
+    { const h = hits.find((q) => q.tip && q.tip.startsWith("MOD STEP 2:")); menu = null; if (h) { fire("pointermove", h.x + 2, h.y + 2); frame1(); fire("pointerdown", h.x + 2, h.y + 2); frame1(); fire("pointerup", h.x + 2, h.y + 2); frame1(); } out.modMenu = !!h && !!menu; menu = null; }
+    { const B = blobOf(0), v0 = B(16 + 3), h = hits.find((q) => q.tip && q.tip.startsWith("TRANSPOSE STEP 4:")); if (h) dragH(h, 0, -16); await wait(300); out.transpose = !!h && blobOf(0)(16 + 3) !== v0; }
+    { const v0 = R(0).v, h = hits.filter((q) => q.tip && /NOTE -|Note Down|Notes? Below/i.test(q.tip)).pop() || hits.find((q) => q.tip && q.tip.toUpperCase().includes(R(0).label.toUpperCase())); if (h) dragH(h, 0, -30); await wait(300); out.more = !!h && R(0).v !== v0; out.moreTip = h ? h.tip.slice(0, 40) : ""; }
+    out.pass = out.pattern && out.modMenu && out.transpose && out.more;
+    window.fdSelfTest.smallResult = out; console.log("MIDI effects page check", JSON.stringify(out));
+    return out;
+  },
+  // WAVES (11.3; what picture 22 promises): the table's picture dragged up and down moves POSITION; the table's name
+  // opens the tables (the large view); a filter's curve dragged across moves its cutoff. Run after open(t, 9, false)
+  waves: async () => {
+    const fire = (type, x, y) => { const r = cv.getBoundingClientRect(); cv.dispatchEvent(new PointerEvent(type, { clientX: r.left + (x + 0.5) * r.width / FW, clientY: r.top + (y + 0.5) * r.height / H, button: 0, buttons: type === "pointerup" ? 0 : 1, pointerId: 1, pointerType: "mouse", bubbles: true, isPrimary: true })); };
+    const frame1 = () => draw(performance.now()), wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, P = (i) => par.get(i);
+    const dragH = (h, dx, dy) => { const x0 = h.x + (h.w >> 1), y0 = h.y + (h.h >> 1); fire("pointermove", x0, y0); frame1(); fire("pointerdown", x0, y0); frame1(); for (let k = 1; k <= 5; k++) { fire("pointermove", x0 + dx * k / 5, y0 + dy * k / 5); frame1(); } fire("pointerup", x0 + dx, y0 + dy); frame1(); };
+    bigKey = ""; frame1(); frame1();
+    { const v0 = P(1).v, h = hits.find((q) => q.tip && /^Oscillator A/.test(q.tip) && q.drag && /POSITION|position/.test(q.tip)); if (h) dragH(h, 0, -20); await wait(300); out.position = !!h && P(1).v !== v0; out.posTip = h ? h.tip.slice(0, 50) : ""; }
+    { const h = hits.find((q) => q.tip && q.tip.startsWith("Filter 1. Drag across")), v0 = P(29).v; if (h) dragH(h, 30, 0); await wait(300); out.cutoff = !!h && P(29).v !== v0; }
+    { const h = hits.find((q) => q.tip && q.tip.startsWith("Oscillator A's table,")); if (h) { fire("pointermove", h.x + 4, h.y + 4); frame1(); fire("pointerdown", h.x + 4, h.y + 4); frame1(); fire("pointerup", h.x + 4, h.y + 4); frame1(); } out.tables = !!h && bigKey === "src"; bigKey = ""; }
+    out.pass = out.position && out.cutoff && out.tables;
+    window.fdSelfTest.wavesResult = out; console.log("WAVES page check", JSON.stringify(out));
+    return out;
+  },
+  // modulator presets (9.3): an LFO's preset made, its RATE turned, the preset loaded back into its slot gives the
+  // RATE it had; another loaded where no LFO is shown is added as a modulator more
+  modPreset: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, t = sel.t;
+    send("w_mod", t, 0, 0, 0); await wait(300); send("w_mod", t, 1, -1, 1); await wait(400); ui.modSel = 0;
+    const p = presetOf(model, t, 96, CAT, "TEST LFO"); out.made = !!p && p.kind === "mod";
+    const r0 = modp[0].get(2).v; setPar(DV_MOD1, modp[0].get(2), clamp(r0 + 0.3)); await wait(400);
+    out.turned = Math.abs(modp[0].get(2).v - r0) > 0.1;
+    loadPreset({ name: "TEST LFO", text: p.text }, t); await wait(500);
+    out.back = Math.abs(modp[0].get(2).v - r0) < 0.01;
+    send("w_mod", t, 1, -1, 2); await wait(400); const n0 = modN(); ui.modSel = n0 - 1;      // (a RANDOM shown: an LFO's preset goes in as one more)
+    loadPreset({ name: "TEST LFO", text: p.text }, t); await wait(500); out.added = modN() === n0 + 1 && modKind(n0) === 1;
+    out.pass = out.made && out.turned && out.back && out.added;
+    window.fdSelfTest.modPresetResult = out; console.log("modulator presets check", JSON.stringify(out));
+    return out;
+  },
+  big: (k) => { bigKey = k; },
+  // where the devices are, the rack scrolled, and a part of the screen shown alone at the window's size to be looked at
+  rects: () => devRects.map((d) => ({ ...d })), scroll: (v) => { scrollX = v; }, send: (...a) => send(...a), fxv: () => S && S.fxv,
+  view: (x, y, w, h) => {
+    let o = document.getElementById("fdView");
+    if (!w) { if (o) o.remove(); return; }
+    if (!o) { o = document.createElement("canvas"); o.id = "fdView"; o.style.cssText = "position:fixed;left:0;top:0;z-index:99;background:#000;image-rendering:pixelated"; document.body.appendChild(o); }
+    const k = cv.width / FW; o.width = Math.round(w * k); o.height = Math.round(h * k);
+    o.getContext("2d").drawImage(cv, x * k, y * k, w * k, h * k, 0, 0, o.width, o.height);
+    const sc = Math.min(innerWidth / o.width, innerHeight / o.height); o.style.width = o.width * sc + "px"; o.style.height = o.height * sc + "px";
+  },
+  // EQ 8 (10.5): band 3's square dragged up raises its gain, the wheel over it narrows it, a double click resets it.
+  // Run after ins(["EQ 8"]) with the rack showing it
+  eq8: async () => {
+    const fire = (type, x, y) => { const r = cv.getBoundingClientRect(); cv.dispatchEvent(new PointerEvent(type, { clientX: r.left + (x + 0.5) * r.width / FW, clientY: r.top + (y + 0.5) * r.height / H, button: 0, buttons: type === "pointerup" ? 0 : 1, pointerId: 1, pointerType: "mouse", bubbles: true, isPrimary: true })); };
+    const frame1 = () => draw(performance.now()), wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, slot = 0, P = (i) => ins[slot].get(i), B = (i) => iblobOf(slot)(i);      // (read afresh: the project comes back after each change)
+    frame1(); frame1();
+    const h = hits.filter((q) => q.tip && q.tip.startsWith("Band 3:")).pop();
+    out.found = !!h;
+    if (h) {
+      const g0 = P(10).v, cx = h.x + 5, cy = h.y + 5;
+      fire("pointermove", cx, cy); frame1(); fire("pointerdown", cx, cy); frame1();
+      for (let k = 1; k <= 4; k++) { fire("pointermove", cx, cy - k * 5); frame1(); }
+      fire("pointerup", cx, cy - 20); frame1(); await wait(300);
+      out.gainUp = P(10).v > g0 + 0.05; out.chosen = B(87);
+      frame1(); const hw = hits.filter((q) => q.tip && q.tip.startsWith("Band 3:")).pop(), q0 = B(E8.B(2, E8.Q)); out.q0 = q0; hw && hw.wheel && hw.wheel(0, -200); out.qNow = B(E8.B(2, E8.Q)); await wait(300); out.qLater = B(E8.B(2, E8.Q)); out.narrower = B(E8.B(2, E8.Q)) > q0;
+      const h2 = hits.filter((q) => q.tip && q.tip.startsWith("Band 3:")).pop(); h2 && h2.dbl && h2.dbl(); await wait(300);
+      out.reset = Math.abs(P(10).v - 0.5) < 0.01 && B(E8.B(2, E8.Q)) === 71;
+    }
+    out.pass = out.found && out.gainUp && out.chosen === 2 && out.narrower && out.reset;
+    window.fdSelfTest.eq8Result = out; console.log("EQ 8 page check", JSON.stringify(out));
+    return out;
+  },
+  // SCOPE (10.11): each KIND draws something in its picture, and what is drawn changes when a note sounds; OPTIONS opens
+  // the column, the device grows to 393 and the engine keeps it open. Run on a fresh page: it puts SCOPE on track 2
+  scope: async () => {
+    const T = window.fdSelfTest, W2 = (ms) => new Promise((r) => setTimeout(r, ms)), frame1 = () => draw(performance.now()), out = { kinds: {} }, t = 1;
+    T.ins(["SCOPE"], t); await W2(1200);
+    const slot = 0, dv = 4, P = (i) => ins[slot].get(i), at = () => devRects.find((d) => d.kind === "ins" && d.slot === slot);
+    const lit = () => {                                  // the well's dots that are not its ground: how many, and a print of them
+      frame1(); const r = at(); if (!r) return [0, ""];
+      const k = cv.width / FW, px = g.getImageData(Math.round((r.x + 5) * k), Math.round((r.y + DH + 5) * k), Math.round(298 * k), Math.round(120 * k)).data;
+      let n = 0, h = 0;
+      for (let i = 0; i < px.length; i += 4 * 3) { const on = px[i] + px[i + 1] + px[i + 2] > 120; if (on) { n++; h = (h * 31 + i) >>> 0; } }
+      return [n, h];
+    };
+    scrollX = Math.max(0, at().x + scrollX - 40); frame1();
+    setPar(dv, P(8), 0);                                 // SPEED nothing: what moves is the sound
+    for (let kind = 0; kind < 7; kind++) {
+      setInt(dv, P(7), kind); await W2(500);
+      send("w_pad", t, 60, 0); await W2(900); const quiet = lit(), vq = S.fxv && S.fxv[slot] ? [...S.fxv[slot].slice(0, 4)] : [];
+      send("w_pad", t, 60, 110); await W2(900); const loud = lit(), vl = S.fxv && S.fxv[slot] ? [...S.fxv[slot].slice(0, 4)] : [];
+      send("w_pad", t, 60, 0);
+      out.kinds[SC_KINDS[kind]] = { quiet: quiet[0], loud: loud[0], changed: quiet[1] !== loud[1], heard: kind >= 2 ? +(vl[3] || 0).toFixed(2) : +(vl[1] || -120).toFixed(1) };
+    }
+    out.allDraw = Object.values(out.kinds).every((k) => k.loud > 20);
+    out.allChange = Object.values(out.kinds).every((k) => k.changed);
+    setInt(dv, P(7), 0); await W2(300); frame1();
+    const w0 = at().w, tab = hits.filter((q) => q.tip && q.tip.startsWith("OPTIONS: click to open")).pop();
+    out.tabFound = !!tab; tab && tab.click && tab.click(); await W2(900); frame1();
+    out.wOpen = at().w; out.kept = (iblobDev(slot) || {}).blob ? iblobDev(slot).blob[0] : 0; out.wFolded = w0;
+    out.pass = out.allDraw && out.allChange && w0 === 315 && out.wOpen === 393 && out.kept === 1;
+    window.fdSelfTest.scopeResult = out; console.log("SCOPE page check", JSON.stringify(out));
+    return out;
+  },
+  // effects into a track's chain by their names, in order (the basics: 10.7)
+  ins: (names, t = 1) => { select(t, 0); names.forEach((nm) => { const k = effectKinds().find(([n]) => n === nm); if (k) send("w_insadd", t, -1, k[1]); }); },
+  // the labels a large view had to cut, last drawn (the lead: no label may be cut). [] when none was
+  bigLabels: () => bigCut.slice(),
+  // every large view opened in turn: no label in any may be cut (the lead, after section 11). Run on a fresh page
+  labels: async () => {
+    const T = window.fdSelfTest, W2 = (ms) => new Promise((r) => setTimeout(r, ms)), out = {}, look = async (k) => { await W2(400); draw(performance.now()); await W2(100); draw(performance.now()); out[k] = bigCut.slice(); };
+    T.open(1, 0, false); await W2(800);
+    for (const nm of ["GRIII", "CHORALROOT", "RAKE", "ARP", "MONITOR"]) { T.mfx(nm, true); await W2(800); await look(nm); }
+    for (const [e, k] of [[7, "JUNE"], [8, "QUARTET"], [9, "WAVES"], [10, "STRUM"], [11, "EVIL GENIUS"], [6, "ZONES"]]) { T.open(2, e, true); await W2(1100); await look(k); }
+    bigKey = ""; T.open(3, 0, false); await W2(800); T.ins(["SCOPE", "SPECTRUM"]); await W2(1000);
+    for (const [k, nm] of [["ins0", "SCOPE"], ["ins1", "SPECTRUM"]]) { bigKey = k; await look(nm); }
+    iblobSet(0, 0, 1); bigKey = "ins0"; await look("SCOPE OPTIONS, WAVE");      // SCOPE's column open (10.11): as WAVE, then as a kind for looks
+    setInt(4, ins[0].get(7), 2); await look("SCOPE OPTIONS, FRACTAL");
+    bigKey = "";
+    const cut = Object.entries(out).filter(([, v]) => v.length);
+    window.fdSelfTest.labelsResult = { out, pass: !cut.length }; console.log("large views' labels", JSON.stringify(out));
+    return window.fdSelfTest.labelsResult;
+  },
+  flip: (t = 1, on = true) => { if (on) qtFlip.add(t); else qtFlip.delete(t); draw(performance.now()); },
+  draw: () => draw(performance.now()),
+  ui: () => ui, mapSrc: (layer, i) => mapSrc(layer, i), modAdd: (kind) => send("w_mod", sel.t, 1, -1, kind),                          // a large view open by its key ("src", "mfx0".."mfx3"), "" none
+  mfx: async (name, big = false, t = 1) => {             // a MIDI effect onto track t (the first slot), its large view open or not
+    select(t, 0); const k = mfxKinds().find((q) => q.name === name); if (!k) return "no " + name;
+    mfxAdd(t, k.kind, k.name); await new Promise((r) => setTimeout(r, 700)); bigKey = big ? "mfx0" : ""; return "ok";
+  },
+  open: (t = 1, eng = 8, big = true) => { select(t, 0); send("w_engine", t, eng, 0); setTimeout(() => { bigKey = big ? "src" : ""; }, 600); }, quartet: async () => {
+  const fire = (type, x, y) => { const r = cv.getBoundingClientRect(); cv.dispatchEvent(new PointerEvent(type, { clientX: r.left + (x + 0.5) * r.width / FW, clientY: r.top + (y + 0.5) * r.height / H, button: 0, buttons: type === "pointerup" ? 0 : 1, pointerId: 1, pointerType: "mouse", bubbles: true, isPrimary: true })); };
+  const frame1 = () => draw(performance.now()), pause = () => new Promise((r) => setTimeout(r, 0));
+  const dragTo = (a, b) => { fire("pointermove", a[0], a[1]); frame1(); fire("pointerdown", a[0], a[1]); frame1(); for (let s = 1; s <= 6; s++) { fire("pointermove", a[0] + (b[0] - a[0]) * s / 6, a[1] + (b[1] - a[1]) * s / 6); frame1(); } fire("pointerup", b[0], b[1]); frame1(); };
+  select(1, 0); send("w_engine", 1, 8, 0);       // (8: QUARTET, core.h EN_QUARTET)
+  await new Promise((r) => setTimeout(r, 800));
+  const out = {};
+  for (const view of ["back", "big"]) {
+    if (view === "back") { bigKey = ""; qtFlip.add(1); } else { qtFlip.delete(1); bigKey = "src"; }
+    const o = { pairs: 0, made: 0, wrong: [], ends: 0 }, done = new Set(), every = new Set();
+    for (let si = 0; si <= (view === "big" ? 14 : 0); si++) {       // the panel scrolled along and down in steps, so each point is reached where it can be seen
+    panelX.quartet = (si >> 1) * 240, panelY.quartet = si & 1 ? 400 : 0;
+    frame1(); frame1();
+    const seen = qtSeen[view], pts = seen ? seen.pts.filter((p) => p.vis) : [];
+    seen && seen.pts.forEach((p) => every.add(p.key));
+    for (const a of pts.filter((p) => p.out)) {
+      for (const b of pts.filter((p) => !p.out)) {
+        if (done.has(a.key + ">" + b.key)) continue;
+        done.add(a.key + ">" + b.key);
+        const before = qtCables().length, A = qtSeen[view].pts.find((p) => p.key === a.key), B = qtSeen[view].pts.find((p) => p.key === b.key);
+        dragTo([A.x + seen.ox, A.y], [B.x + seen.ox, B.y]);
+        o.pairs++;
+        if (qtSelfFeed(a.id, b.id)) { if (qtCables().length === before) o.refused = (o.refused || 0) + 1; else o.wrong.push(a.key + ">" + b.key + " made: a MULT fed itself"); for (const q of qtCables()) { const P2 = qtSeen[view].pts.find((p) => p.key === "i" + q.dst); if (P2) dragTo([P2.x + seen.ox, P2.y], [2, 2]); } continue; }
+        const cs = qtCables(), got = cs.find((q) => "o" + q.src === a.key && "i" + q.dst === b.key);
+        if (cs.length === before + 1 && got && qtLastLit === b.key) {
+          o.made++;
+          frame1();
+          const r = qtRopes.get(view + ":" + got.k);
+          if (r && Math.hypot(r.p[0][0] - A.x, r.p[0][1] - A.y) < 0.5 && Math.hypot(r.p[r.n - 1][0] - B.x, r.p[r.n - 1][1] - B.y) < 0.5) o.ends++;
+        } else o.wrong.push(a.key + ">" + b.key + " lit " + qtLastLit + ", made " + cs.map((q) => "o" + q.src + ">i" + q.dst).join(","));
+        for (const q of qtCables()) { const P2 = qtSeen[view].pts.find((p) => p.key === "i" + q.dst); if (P2) dragTo([P2.x + seen.ox, P2.y], [2, 2]); }
+      }
+      await pause();
+    }
+    }
+    panelX.quartet = 0, panelY.quartet = 0;
+    o.points = every.size;
+    out[view] = { points: o.points, pairs: o.pairs, made: o.made, refused: o.refused || 0, ropeEndsOnPoints: o.ends, wrong: o.wrong.slice(0, 20), nwrong: o.wrong.length };
+  }
+  bigKey = "";
+  window.fdSelfTest.result = out;
+  console.log("QUARTET patching check", JSON.stringify(out));
+  return out;
+} };
+// The patch side, in the chain (FLIP), as mock-up 10b draws it (11.10): a module a titled box in its colour, its rows'
+// names by its columns' heads (PM's names), a socket where a row meets a column, an output's name on a filled chip;
+// ATTENUATORS a row each with its AMT knob, IN, CV, OUT; the dotted lines for what is joined inside; the cables ropes
+const QPM = [      // [title, colour, rows [name, out], heads [name, out | "knob"], skip "r.c", the point at (row, col): [out, id] or a value id for a knob]
+  ["KEYS", "#9aa1b5", [["PITCH", 1], ["GATE", 1], ["VEL", 1], ["PRESS", 1]], [["", 0]], [], (r) => [1, 1 + r]],
+  ["LFO 1", "#9b7bff", [["RATE", 0], ["SYNC", 0], ["WAVE", 1], ["S&H", 1], ["NOISE", 1]], [["", 0]], [], (r) => r < 2 ? [0, 1 + r] : [1, 3 + r]],
+  ["OSCILLATORS", "#2cc6d2", [["PITCH", 0], ["LIN FM", 0], ["PWM", 0], ["WAVE", 1]], [["1", 0], ["2", 0], ["3", 0], ["4", 0]], [], (r, c) => r < 3 ? [0, 3 + 3 * c + r] : [1, 8 + c]],
+  ["MIXER", "#4bd26b", [["OSC 1", 0], ["OSC 2", 0], ["OSC 3", 0], ["OSC 4", 0], ["NOISE", 0]], [["IN", 0], ["OUT", 1]], ["1.1", "2.1", "3.1", "4.1"], (r, c) => c ? [1, 12] : [0, 15 + r]],
+  ["FILTERS", "#f07a28", [["IN", 0], ["CUT", 0], ["AMT", 0], ["OUT", 1]], [["1", 0], ["2", 0]], ["2.1"], (r, c) => r === 0 ? [0, 20 + c] : r === 1 ? [0, 22 + c] : r === 2 ? [0, 24] : [1, 13 + c]],
+  ["ENVELOPES", "#f2d22e", [["TRIG", 0], ["ENV", 1], ["END", 1]], [["FILT", 0], ["AMP", 0]], [], (r, c) => r === 0 ? [0, 25 + c] : [1, 15 + 2 * c + (r - 1)]],
+  ["OUTPUT", "#4bd26b", [["IN", 0], ["CV", 0]], [["1", 0], ["2", 0]], [], (r, c) => [0, 27 + 2 * r + c]],
+  ["DELAY", "#f25fa7", [["IN", 0], ["TIME", 0], ["FB", 0], ["MIX", 0]], [["1", 0], ["2", 0]], ["3.1"], (r, c) => r === 3 ? [0, 37] : [0, 31 + 2 * r + c]],
+  ["ATTENUATORS", "#9b7bff", [["ATT 1", 0], ["ATT 2", 0], ["ATT 3", 0]], [["AMT", "knob"], ["IN", 0], ["CV", 0], ["OUT", 1]], [], (r, c) => c === 0 ? 47 + r : c === 1 ? [0, 38 + 2 * r] : c === 2 ? [0, 39 + 2 * r] : [1, 19 + r]],
+  ["LFO 2", "#9b7bff", [["RATE", 0], ["TRI", 1], ["SQR", 1]], [["", 0]], [], (r) => r === 0 ? [0, 44] : [1, 21 + r]]];
+function drawQuartetBack(x0, y0) {
+  const P = (i) => par.get(i), pts = [], rs = 19, cs0 = 22, top = 33, hd = 15, gap = 16, sw = 7, hh = 128;
+  let x = x0;
+  const lab = (lx, ly, t, out) => { if (!t) return; if (out) { fillr(lx - 2, ly - 1, tw(t) + 4, 9, DIM); text(lx, ly, t, PAPER); } else text(lx, ly, t, DIM); };
+  const knobs = [];
+  for (const [title, col, rows, heads, skip, at] of QPM) {
+    const lw = Math.max(...rows.map((r) => tw(r[0]))), gx = x + lw + 6, cs = Math.max(cs0, Math.max(...heads.map((h) => tw(h[0]))) + 6);
+    const w = Math.max(lw + 6 + heads.length * cs - (cs - sw), tw(title) + 2);
+    section(x, y0, w, title, col, hh);
+    const cx0 = heads.map((_, i) => gx + i * cs + (sw >> 1));
+    heads.forEach(([hn, ho], i) => lab(cx0[i] - (tw(hn) >> 1), y0 + hd, hn, ho === 1));
+    rows.forEach(([rn, ro], r) => {
+      const cy = y0 + top + r * rs;
+      lab(x, cy - 3, rn, ro === 1);
+      heads.forEach(([hn, ho], c) => {
+        if (skip.includes(r + "." + c)) return;
+        const a = at(r, c);
+        if (ho === "knob") { knobs.push([a, cx0[c], cy, col]); return; }
+        pts.push({ key: (a[0] ? "o" : "i") + a[1], out: !!a[0], id: a[1], x: cx0[c], y: cy, label: "", mod: title });
+      });
+    });
+    x += w + gap;
+  }
+  { const at = new Map(pts.map((p) => [p.key, p]));         // what is joined inside with nothing plugged in: dotted (QJOIN, 11.10)
+    for (const [o, i] of qtJoins(val(P(22)), val(P(33)) === 1)) { const A = at.get("o" + o), B = at.get("i" + i); if (!A || !B) continue;
+      const n = Math.max(2, Math.floor(Math.max(Math.abs(B.x - A.x), Math.abs(B.y - A.y)) / 3)); for (let k = 1; k < n; k++) rect(Math.round(A.x + (B.x - A.x) * k / n), Math.round(A.y + (B.y - A.y) * k / n), 1, 1, GREY); } }
+  qtPatch("back", pts, clip, y0 + hh - 4);
+  for (const [id, kx, ky, col] of knobs) { FG = col; rect(kx - 7, ky - 7, 15, 15, PAPER); const p = P(id); if (p) { turn(2, p, kx - 7, ky - 7, 15, 15, p.label); knob(kx - 6, ky - 6, p.v, col, 13); } }
+  return y0 + hh;
+}
+// ---- QUARTET expanded (docs/DEVICES-PLAN.md 9.10 to 9.17; picture docs/mockups/20-quartet-panel.png): the whole
+// instrument on one face, module by module in the order and places of the hardware it is modelled on, each with its
+// points at the top, a picture of what it does and its controls under that; under the modules the strip marked BACK
+// (9.13); under that the cables in use, a chip each. Places are the picture's, in dots from each module's corner.
+// One row, scrolled sideways when the page is narrower (the lead, 9.10 and 9.14).
+const QMH = 302, QBACK = 307, QCHIP = 364;              // a module's height; where the BACK strip and the chips begin, from the top
+const QMOD = [                                          // [name, colour, x, width]
+  ["KEYS", "#8b8fa3", 0, 90], ["ARP / SEQ", "#f2d22e", 94, 114], ["LFO 1", "#9b7bff", 211, 109], ["UTILITIES", "#8b8fa3", 324, 83],
+  ["OSCILLATORS", "#2cc6d2", 410, 262], ["MIXER", "#4bd26b", 675, 121], ["FILTERS", "#f07a28", 801, 152], ["UTILITIES", "#8b8fa3", 958, 83],
+  ["ENVELOPES", "#f2d22e", 1045, 213], ["DELAY", "#f25fa7", 1262, 113], ["OUTPUT", "#4bd26b", 1379, 72]];
+const QBK = [["FINE TUNE", "#8b8fa3", 35, 68], ["AUDIO", "#4bd26b", 108, 148], ["DELAY", "#f25fa7", 261, 194], ["KEYBOARD", "#8b8fa3", 459, 287], ["ARP / SEQ", "#f2d22e", 751, 194]];
+const QO_MULT = 34, QI_MULT = 51;                       // (core/quartet.h: the MULTs' points, as outputs and as inputs)
+const qtWheel = { bend: 0.5, mod: 0 };                  // the KEYS wheels as last moved here (they are the track's, 9.17 #11)
+let qtTaps = [], qtTapTempo = [], qtSyncDown = 0;
+const qtMultOf = (out, id) => out ? (id >= QO_MULT && id < QO_MULT + 8 ? (id - QO_MULT) >> 2 : -1) : (id >= QI_MULT && id < QI_MULT + 8 ? (id - QI_MULT) >> 2 : -1);
+const qtSelfFeed = (src, dst) => qtMultOf(true, src) >= 0 && qtMultOf(true, src) === qtMultOf(false, dst);      // a MULT cannot feed itself (9.17 #10)
+function qtKeys(dv, p, x, y, w, words, col, at = (i) => i, n = words.length) {   // a row of keys, the one in use lit (MODE, DIRECTION, OCT / BANK, SEQUENCE)
+  if (!p) return;
+  const kw = Math.floor((w - (n - 1) * 2) / n), cur = val(p);
+  words.forEach((wd, i) => button(x + i * (kw + 2), y, kw, 11, wd, cur === at(i), { tip: p.label + ": " + wd + (cur === at(i) ? ", as it is" : ". Click for it"),
+    click: () => { setPar(dv, p, (at(i) - p.min) / Math.max(1, p.max - p.min)); say(p.label.replace(" / ", " OR ") + " " + wd + "."); }, menu: (pt) => modWithMenu(dv, p, pt) }, col));
+}
+function qtPop(dv, p, x, y, w, words, col, title) {    // a value as a coloured chip with its list under a click (MODE, VCA MODE, VOICES)
+  if (!p) return;
+  const cur = val(p) - p.min, over = hit(x, y, w, 9, { tip: title + ": " + words[cur] + ". Click for the list", click: () => openMenu(x, y + 10, title,
+    words.map((wd, i) => ({ label: wd, on: i === cur, tip: title + ": " + wd, pick: () => { setPar(dv, p, i / Math.max(1, p.max - p.min)); say(title + " " + wd + "."); } }))), menu: (pt) => modWithMenu(dv, p, pt) });
+  fillr(x, y, w, 9, over ? INK : col); text(x + 3, y + 1, words[cur] || "", PAPER);
+  for (let k = 0; k < 3; k++) rect(x + w - 8 + k, y + 3 + k, 5 - 2 * k, 1, PAPER);      // its little arrow
+}
+function qtWell(x, y, w, h, col) { fillr(x, y, w, h, WELL); box(x, y, w, h, col); }
+function qtWheelBar(x, y, h, label, key, a, spring) {    // KEYS PITCH and MOD: the track's own wheels, shown and dragged (9.17 #11); PITCH springs back
+  const v = qtWheel[key], over = hit(x - 8, y, 16, h, { tip: label + " wheel of the track: " + Math.round(v * 100) + "%. Drag up or down" + (spring ? "; let go, it springs back to the middle" : ""),
+    start: () => qtWheel[key], drag: (d, v0) => { qtWheel[key] = clamp(v0 - d.dy / h); send("w_expr", sel.t, a, qtWheel[key]); },
+    end: () => { if (spring) { qtWheel[key] = 0.5; send("w_expr", sel.t, a, 0.5); } } });
+  fillr(x - 8, y, 16, h, WELL); box(x - 8, y, 16, h, over ? INK : GREY);
+  for (let k = 1; k < h / 6; k++) rect(x - 5, y + k * 6, 10, 1, fade(GREY, 0.5));
+  const hy = y + 2 + Math.round((1 - v) * (h - 8));
+  fillr(x - 6, hy, 12, 5, over ? PAL[sel.t] : INK); rect(x - 4, hy + 2, 8, 1, PAPER);
+  text(x - (tw(label) >> 1), y + h + 5, label, DIM);
+}
+function qtTap(t) {                                     // KEYS TAP: three or more taps in a row set the project's tempo, one step of undo (the lead, 9.17 #13)
+  const now = performance.now();
+  qtTapTempo = qtTapTempo.filter((s) => now - s < 2000);
+  if (qtTapTempo.length && now - qtTapTempo[qtTapTempo.length - 1] > 2000) qtTapTempo = [];
+  qtTapTempo.push(now);
+  if (qtTapTempo.length < 3) return say("TAP " + qtTapTempo.length + ".");
+  const gaps = qtTapTempo.slice(1).map((s, i) => s - qtTapTempo[i]), bpm = Math.max(20, Math.min(300, 60000 / (gaps.reduce((a, b) => a + b, 0) / gaps.length)));
+  send(qtTapTempo.length === 3 ? "w_bpmtap" : "w_bpm", Math.round(bpm * 10) / 10);
+  say("TEMPO " + Math.round(bpm) + ".");
+}
+function qtDelayTap(P) {                                // DELAY SYNC / TAP, a quick click: three or more set TIME from their spacing (9.17 #6)
+  const now = performance.now();
+  if (qtTaps.length && now - qtTaps[qtTaps.length - 1] > 2000) qtTaps = [];
+  qtTaps.push(now);
+  if (qtTaps.length < 3) return say("TAP " + qtTaps.length + ".");
+  const gaps = qtTaps.slice(1).map((s, i) => s - qtTaps[i]), ms = gaps.reduce((a, b) => a + b, 0) / gaps.length, tp = P(39);
+  if (val(P(43))) {                                     // with SYNC, the division nearest the taps at this tempo
+    const beat = 60000 / (S.state[1] || 120), DIV = [0.125, 0.25, 1 / 3, 0.5, 2 / 3, 1, 2, 4];
+    let best = 0; DIV.forEach((d, i) => { if (Math.abs(Math.log(d * beat / ms)) < Math.abs(Math.log(DIV[best] * beat / ms))) best = i; });
+    setPar(2, tp, (best + 0.5) / 8); say("DELAY TIME " + qtDiv((best + 0.5) / 8) + ", FROM THE TAPS.");
+  } else { const v = clamp(Math.log(Math.max(20, Math.min(1000, ms)) / 20) / Math.log(50)); setPar(2, tp, v); say("DELAY TIME " + Math.round(ms) + " MILLISECONDS, FROM THE TAPS."); }
+}
+function qtPanel(x0, y0, pts) {
+  const P = (i) => par.get(i), L = S.live, t = sel.t, now = performance.now();
+  const pt = (bx, out, id, rx, ry, label, mod, twin) => pts.push({ key: (out ? "o" : "i") + id, out, id, x: Math.round(bx + rx), y: Math.round(y0 + ry), label, mod, twin });
+  const K = (bx, id, cx, ly, label, n = 17, cw = 44) => { cw = Math.max(cw, tw(label) + 3); knobCell(2, P(id), Math.round(bx + cx - cw / 2), Math.round(y0 + ly - 3), label, cw, "", n); };     // (as wide as its word: no label cut)
+  const lab = (bx, cx, cy, s, c = DIM) => text(Math.round(bx + cx - (tw(s) >> 1)), Math.round(y0 + cy - 3), s, c);
+  const mult = (bx, m, name) => {                       // a MULT: four joined points, each an input and an output at once (9.17 #10)
+    const xy = [[26.5, 26], [56.5, 26], [26.5, 52.5], [56.5, 52.5]];
+    rect(bx + 27, y0 + 26, 30, 1, GREY); rect(bx + 27, y0 + 52, 30, 1, GREY); rect(bx + 26, y0 + 26, 1, 27, GREY); rect(bx + 56, y0 + 26, 1, 27, GREY);
+    xy.forEach(([rx, ry], j) => { const nm = name + " " + "ABCD"[j]; pt(bx, false, QI_MULT + 4 * m + j, rx, ry, "", nm, "o" + (QO_MULT + 4 * m + j)); pt(bx, true, QO_MULT + 4 * m + j, rx, ry, "", nm, "i" + (QI_MULT + 4 * m + j)); });
+    lab(bx, 41.5, 64.5, "MULT");
+  };
+  const atten = (bx, k, ly) => {                        // an attenuator: its knob, IN and OUT side by side, CV under
+    K(bx, 47 + k, 40.5, ly, "ATTEN " + (k + 1));
+    pt(bx, false, 38 + 2 * k, 25.5, ly + 48, "IN", "ATTEN " + (k + 1)); pt(bx, true, 19 + k, 57.5, ly + 48, "OUT", "ATTEN " + (k + 1)); pt(bx, false, 39 + 2 * k, 41.5, ly + 72, "CV", "ATTEN " + (k + 1));
+  };
+  const key = (bx, rx, ry, w, h, label, on, tip, click, col, menu) => button(Math.round(bx + rx), Math.round(y0 + ry), w, h, label, on, { tip, click, menu }, col);
+  const toggle = (bx, id, rx, ry, w, h, label, col, words) => { const p = P(id); if (!p) return; const on = !!val(p);
+    key(bx, rx, ry, w, h, label, on, p.label + (on ? ": on. Click for off" : ": off. Click for on"), () => { setPar(2, p, on ? 0 : 1); say(words + (on ? " OFF." : " ON.")); }, col, (pt2) => modWithMenu(2, p, pt2)); };
+  QMOD.forEach(([name, col, rx, w]) => section(x0 + rx + 3, y0 + 3, w - 6, name, col, QMH - 4));
+  const X = (i) => x0 + QMOD[i][2];
+  { // KEYS: GLIDE; PLAY, HOLD and TAP (ARP / SEQ's keys); the track's PITCH and MOD wheels
+    const bx = X(0), col = QMOD[0][1];
+    FG = col; { const gp = P(45); if (gp) knobCell(2, gp.v > 0 ? gp : { ...gp, text: "OFF" }, bx + 2, y0 + 19, "GLIDE", 34, "", 11); }      // (at nothing, OFF: as the picture words it)
+    toggle(bx, 104, 39, 20, 46, 11, "PLAY", "#9b7bff", "ARP / SEQ PLAY");
+    toggle(bx, 105, 39, 33, 46, 11, "HOLD", "#9b7bff", "HOLD");
+    key(bx, 39, 46, 46, 11, "TAP", false, "TAP: three or more taps in a row set the project's tempo", () => qtTap(t), "#9b7bff");
+    qtWheelBar(bx + 25, y0 + 72, 149, "PITCH", "bend", 1, true); qtWheelBar(bx + 65, y0 + 72, 149, "MOD", "mod", 2, false);
+  }
+  { // ARP / SEQ (9.12): its points, RATE / DIV and its light, MODE, DIRECTION, OCT / BANK, SEQUENCE, and REST, TIE, RATCHET
+    const bx = X(1), col = QMOD[1][1]; FG = col;
+    pt(bx, false, 47, 22.5, 29.5, "RATE IN", "ARP / SEQ"); pt(bx, true, 30, 90, 29.5, "CV", "ARP / SEQ");
+    pt(bx, true, 31, 39, 57.5, "VEL", "ARP / SEQ"); pt(bx, true, 32, 74, 57.5, "GATE", "ARP / SEQ");
+    K(bx, 106, 56.5, 86, "RATE / DIV", 23, 64);
+    { const dv = [0.125, 0.25, 1 / 3, 0.5, 2 / 3, 1, 2, 4][val(P(106)) | 0] || 0.25, ph = fr(now / 1000 * (S.state[1] || 120) / 60 / dv);      // its light blinks with it (9.12)
+      rect(bx + 83, y0 + 105, 3, 3, val(P(104)) && ph < 0.5 ? col : GREY); }
+    text(bx + 5, y0 + 138, "MODE", DIM); qtKeys(2, P(107), bx + 5, y0 + 148, 104, ["ARP", "SEQ", "REC"], col);
+    text(bx + 5, y0 + 166, "DIRECTION", DIM); qtKeys(2, P(108), bx + 5, y0 + 176, 104, ["ORD", "FW/BW", "RND"], col);
+    text(bx + 5, y0 + 194, "OCT / BANK", DIM); qtKeys(2, P(109), bx + 5, y0 + 204, 104, ["1", "2", "3"], col, (i) => i + 1);
+    text(bx + 5, y0 + 222, "SEQUENCE", DIM); qtKeys(2, P(110), bx + 5, y0 + 232, 104, ["1", "2", "3", "4"], col, (i) => i + 1);
+    [["REST", 5, 29, 1], ["TIE", 36, 25, 2], ["RATCHET", 63, 46, 3]].forEach(([l, rx, w, a]) => {      // REC's keys (9.12): outlined, lit while pressed
+      const rec = val(P(107)) === 2, over = hit(bx + rx, y0 + 265, w, 16, { tip: l + (a === 1 ? ": a silent step put in" : a === 2 ? ": the last step lasts a step more" : ": the last step played once more in its step, 1 to 4") + (rec ? "" : ". MODE must be at REC"),
+        click: () => { if (!rec) return say("MODE IS NOT REC: " + l + " PUTS STEPS IN WHILE REC IS LIT."); send("w_qtseq", t, a); say(l + "."); } });
+      if (over && drag) fillr(bx + rx, y0 + 265, w, 16, col);
+      box(bx + rx, y0 + 265, w, 16, over ? INK : col); text(bx + rx + ((w - tw(l)) >> 1), y0 + 270, l, over && drag ? PAPER : col);
+    });
+  }
+  { // LFO 1: its points, its wave moving, RATE, WAVE, PITCH, CUTOFF and PULSE W (9.17 #9)
+    const bx = X(2), col = QMOD[2][1]; FG = col;
+    pt(bx, false, 1, 19.5, 27.5, "RATE", "LFO 1"); pt(bx, false, 2, 54.5, 27.5, "SYNC", "LFO 1");
+    pt(bx, true, 5, 19.5, 54, "WAVE", "LFO 1"); pt(bx, true, 6, 54.5, 54, "S&H", "LFO 1"); pt(bx, true, 7, 89.5, 54, "NOISE", "LFO 1");
+    const lw = val(P(35)), ph = L && L.length > 34 && L[34] >= 0 ? L[34] : lfoPh(0, 0.05 * Math.pow(2000, P(34).v)) % 1;
+    const lf = (u) => { const q = fr(u); return lw === 0 ? Math.sin(TAU * q) : lw === 1 ? 4 * Math.abs(q - 0.5) - 1 : lw === 2 ? (q < 0.5 ? 1 : -1) : lw === 3 ? 1 - 2 * q : 2 * q - 1; };
+    qtWell(bx + 3, y0 + 106, 103, 26, col); plot(bx + 5, y0 + 108, 99, 22, (u) => lf(u * 3) * 0.85, col);
+    rect(bx + 5 + Math.round(fr(ph) / 3 * 98), y0 + 107, 1, 24, INK);
+    K(bx, 34, 27, 145, "RATE"); K(bx, 35, 79.5, 145, "WAVE"); K(bx, 36, 27, 195, "PITCH"); K(bx, 37, 79.5, 195, "CUTOFF"); K(bx, 102, 53.5, 255.5, "PULSE W");
+  }
+  { const bx = X(3); FG = QMOD[3][1]; mult(bx, 0, "MULT 1"); atten(bx, 0, 82); atten(bx, 1, 186); }
+  { // OSCILLATORS: four columns, each its points, its wave, OCTAVE, FREQ and SYNC (2 to 4) or SYNC ENABLE (1), and WAVE
+    const bx = X(4), col = QMOD[4][1]; FG = col;
+    for (let k = 1; k < 4; k++) rect(bx + 3 + 64 * k, y0 + 14, 1, 282, fade(col, 0.3));
+    for (let k = 0; k < 4; k++) {
+      const cx = 64 * k, m = "OSCILLATOR " + (k + 1);
+      lab(bx, cx + 35, 17, String(k + 1), col);
+      pt(bx, false, 3 + 3 * k, cx + 19.5, 27.5, "PITCH", m); pt(bx, true, 8 + k, cx + 51.5, 27.5, "WAVE", m);
+      pt(bx, false, 5 + 3 * k, cx + 19.5, 54, "PWM", m); pt(bx, false, 4 + 3 * k, cx + 51.5, 54, "FM", m);
+      qtWell(bx + cx + 8, y0 + 106, 55, 25, col); qtWave(bx + cx + 10, y0 + 108, 51, 21, val(P(k)), val(P(4 + k)), col);
+      K(bx, 4 + k, cx + 35, 145, "OCTAVE");
+      if (k) {
+        K(bx, 7 + k, cx + 35, 195, "FREQ");
+        text(bx + cx + 24, y0 + 238, k + "<", DIM);
+        toggle(bx, 10 + k, cx + 34, 236, 20, 9, "SYN", col, "OSCILLATOR " + (k + 1) + " SYNC TO " + k);
+      } else {
+        lab(bx, 35, 195, "SYNC"); lab(bx, 35, 204, "ENABLE");
+        const p = P(101), on = p && !!val(p);
+        if (p) key(bx, 18, 214, 35, 16, on ? "ON" : "OFF", on, "SYNC ENABLE: " + (on ? "on, the three syncs act as set. Click for off: none acts, each keeps its setting" : "off: none of the three syncs acts. Click for on"), () => { setPar(2, p, on ? 0 : 1); say("SYNC ENABLE " + (on ? "OFF." : "ON.")); }, col, (pt2) => modWithMenu(2, p, pt2));
+      }
+      K(bx, k, cx + 35, 255.5, "WAVE");
+    }
+  }
+  { // MIXER: its points, its five levels as bars, NOISE and the four oscillators
+    const bx = X(5), col = QMOD[5][1]; FG = col;
+    pt(bx, false, 19, 17, 41, "NOISE", "MIXER"); pt(bx, false, 15, 45.5, 27.5, "1", "MIXER"); pt(bx, false, 16, 75.5, 27.5, "2", "MIXER");
+    pt(bx, false, 17, 45.5, 54, "3", "MIXER"); pt(bx, false, 18, 75.5, 54, "4", "MIXER"); pt(bx, true, 12, 103, 41, "OUT", "MIXER");
+    qtWell(bx + 3, y0 + 106, 115, 25, col);
+    [14, 15, 16, 17, 18].forEach((id, i) => { const v = P(id).v, hh = Math.max(1, Math.round(v * 19)); fillr(bx + 9 + i * 22, y0 + 128 - hh, 15, hh, i === 0 ? "#f07a28" : i < 4 ? col : fade(col, 0.5)); });
+    K(bx, 18, 59.5, 145, "NOISE"); K(bx, 14, 33.5, 195, "OSC 1"); K(bx, 15, 85.5, 195, "OSC 2"); K(bx, 16, 33.5, 255.5, "OSC 3"); K(bx, 17, 85.5, 255.5, "OSC 4");
+  }
+  { // FILTERS: its points, the two filters' curves as MODE joins them (9.17 #1), CUTOFF, RES 1 and RES 2, MODE, SPACING, KEY TRK, ENV AMT
+    const bx = X(6), col = QMOD[6][1]; FG = col;
+    pt(bx, false, 20, 20, 27.5, "IN 1", "FILTERS"); pt(bx, false, 21, 57.5, 27.5, "IN 2", "FILTERS"); pt(bx, true, 13, 94, 27.5, "OUT 1", "FILTERS"); pt(bx, true, 14, 126.5, 27.5, "OUT 2", "FILTERS");
+    pt(bx, false, 22, 38.5, 54, "CUT 1", "FILTERS"); pt(bx, false, 23, 76, 54, "CUT 2", "FILTERS"); pt(bx, false, 24, 112.5, 54, "ENV AMT", "FILTERS");
+    const cut = P(19), mode = val(P(22)), c2 = L && L.length > 33 && L[33] >= 0 ? L[33] : cut.v, sp = (P(21).v * 2 - 1) * 3 / 10, c1 = c2 + sp, r1 = P(20).v, r2 = P(98) ? P(98).v : r1;
+    const f1 = (u) => resp(u, c1, r1, mode === 2 ? 0 : 2), f2 = (u) => resp(u, c2, r2, 0);
+    qtWell(bx + 3, y0 + 106, 146, 25, col);
+    area(bx + 5, y0 + 108, 142, 21, (u) => mode === 0 ? Math.min(f1(u), f2(u)) : mode === 1 ? Math.max(f1(u), f2(u)) : f2(u), fade(col, 0.55));
+    plot(bx + 5, y0 + 108, 142, 21, (u) => f1(u) * 2 - 1, col);
+    K(bx, 19, 75, 141.5, "CUTOFF", 23, 56); K(bx, 20, 23.5, 161, "RES 1"); K(bx, 98, 126, 161, "RES 2");
+    lab(bx, 75, 205, "MODE"); qtPop(2, P(22), bx + 26, y0 + 213, 100, ["SERIES HP/LP", "PARALLEL HP/LP", "STEREO LP/LP"], col, "FILTER MODE");
+    K(bx, 21, 23.5, 239.5, "SPACING"); K(bx, 24, 75, 261.5, "KEY TRK"); K(bx, 23, 125, 239.5, "ENV AMT");
+  }
+  { const bx = X(7); FG = QMOD[7][1]; mult(bx, 1, "MULT 2"); atten(bx, 2, 82);       // the second UTILITIES: MULT 2, ATTEN 3, LFO 2
+    K(bx, 38, 40.5, 186, "LFO 2 RATE", 17, 70);
+    pt(bx, false, 44, 19, 233.5, "RATE", "LFO 2"); pt(bx, true, 23, 65.5, 233.5, "SQR", "LFO 2"); pt(bx, true, 22, 43.5, 260, "TRI", "LFO 2"); }
+  { // ENVELOPES: FILTER and AMPLITUDE, each its points, its shape (its points dragged), ATTACK, DECAY, RELEASE and a SUSTAIN slider
+    const bx = X(8), col = QMOD[8][1]; FG = col;
+    rect(bx + 105, y0 + 14, 1, 282, fade(col, 0.3));
+    [["FILTER", 25, 15, 16, 25, 0, [L && L[1], L && L[2]]], ["AMPLITUDE", 26, 17, 18, 29, 106, [L && L[3], L && L[4]]]].forEach(([nm, trg, eo, end, b0, ox, lv]) => {
+      const m = nm + " ENVELOPE";
+      lab(bx, ox + 52, 15.5, nm, col);
+      pt(bx, false, trg, ox + 24.5, 29.5, "TRIG IN", m); pt(bx, true, eo, ox + 76, 29.5, "ENV OUT", m); pt(bx, true, end, ox + 50.5, 54, "END OUT", m);
+      const ps = [b0, b0 + 1, b0 + 2, b0 + 3].map(P);
+      qtWell(bx + ox + 3, y0 + 82, 98, 49, col); envPic(bx + ox + 4, y0 + 83, 96, 47, ps[0].v, ps[1].v, ps[2].v, ps[3].v, L && lv[0] !== undefined ? lv : null, 2, ps);
+      K(bx, b0, ox + 29, 145, "ATTACK"); K(bx, b0 + 1, ox + 29, 195, "DECAY"); K(bx, b0 + 3, ox + 29, 255.5, "RELEASE");
+      vslider(2, ps[2], bx + ox + 68, y0 + 142, 127, "SUSTAIN");
+    });
+  }
+  { // DELAY: its points, its taps, TIME (a division with SYNC) and its light, SPACING, FEEDBACK, MIX, SYNC / TAP and PING PONG
+    const bx = X(9), col = QMOD[9][1]; FG = col;
+    pt(bx, false, 35, 10.5, 41, "FB", "DELAY"); pt(bx, false, 31, 38.5, 27.5, "IN 1", "DELAY"); pt(bx, false, 32, 74.5, 27.5, "IN 2", "DELAY"); pt(bx, false, 37, 102.5, 41, "MIX", "DELAY");
+    pt(bx, false, 33, 38.5, 54, "TIME 1", "DELAY"); pt(bx, false, 34, 74.5, 54, "TIME 2", "DELAY");
+    const w = 107, t1 = P(39).v, sp = P(40).v * 2 - 1, fb = P(41).v, mix = P(42).v, sy = !!val(P(43));
+    qtWell(bx + 3, y0 + 79, w, 21, col);
+    for (let side = 0; side < 2; side++) { const step = Math.max(4, (0.15 + 0.8 * t1) * (1 + (side ? sp : -sp) * 0.3) * (w - 6) / 3); for (let k = 1, a = 1; k * step < w - 4 && a > 0.05; k++, a *= fb) { const hh = Math.max(1, Math.round(16 * a * (0.3 + 0.7 * mix))); rect(bx + 5 + Math.round(k * step), y0 + 98 - hh, 2, hh, side ? "#f2d22e" : col); } }
+    knobCell(2, sy ? { ...P(39), text: qtDiv(P(39).v) } : P(39), bx + 33, y0 + 106, "TIME", 44, "", 17);
+    { const beat = 60000 / (S.state[1] || 120), ms = sy ? beat * [0.125, 0.25, 1 / 3, 0.5, 2 / 3, 1, 2, 4][Math.min(7, Math.floor(t1 * 7.99))] : 20 * Math.pow(50, t1);      // its light blinks at its time
+      rect(bx + 90, y0 + 126, 3, 3, fr(now / ms) < 0.3 ? col : GREY); }
+    K(bx, 40, 29.5, 157, "SPACING"); K(bx, 41, 82.5, 157, "FEEDBACK"); K(bx, 42, 55.5, 205, "MIX");
+    { // SYNC / TAP, one key by the press terms (9.17 #6): a quick click a tap; held 300 ms, SYNC on or off. Lit while SYNC is on
+      const p = P(43), over = hit(bx + 13, y0 + 258, 87, 13, { tip: "SYNC / TAP: click three or more times in a row to set TIME by their spacing; hold for SYNC " + (sy ? "off" : "on"),
+        start: () => { qtSyncDown = performance.now(); return 0; }, drag: () => {}, end: () => { if (performance.now() - qtSyncDown >= 300) { setPar(2, p, sy ? 0 : 1); say("DELAY SYNC " + (sy ? "OFF." : "ON: TIME IS A PART OF A BEAT.")); } else qtDelayTap(P); },
+        menu: (pt2) => modWithMenu(2, p, pt2) });
+      fillr(bx + 13, y0 + 258, 87, 13, sy ? col : OFF); if (over) box(bx + 13, y0 + 258, 87, 13, INK);
+      text(bx + 13 + ((87 - tw("SYNC / TAP")) >> 1), y0 + 261, "SYNC / TAP", sy ? PAPER : col);
+    }
+    toggle(bx, 100, 13, 275, 87, 13, "PING PONG", col, "PING PONG");
+  }
+  { // OUTPUT: its points, the level, VOLUME, VCA MODE, VOICES and MULTI TRIG
+    const bx = X(10), col = QMOD[10][1]; FG = col;
+    pt(bx, false, 27, 18.5, 27.5, "IN 1", "OUTPUT"); pt(bx, false, 28, 52, 27.5, "IN 2", "OUTPUT"); pt(bx, false, 29, 18.5, 54, "CV 1", "OUTPUT"); pt(bx, false, 30, 52, 54, "CV 2", "OUTPUT");
+    qtWell(bx + 3, y0 + 79, 65, 21, col);
+    { const lv = level(), n = 12; for (let r = 0; r < 2; r++) for (let i = 0; i < n; i++) rect(bx + 6 + i * 5, y0 + 83 + r * 7, 4, 5, i / n < lv ? (i >= n - 2 ? "#ef4b3f" : col) : OFF); }
+    K(bx, 46, 35, 109.5, "VOLUME");
+    lab(bx, 35, 147.5, "VCA MODE"); qtPop(2, P(33), bx + 5, y0 + 155, 61, ["AMP ENV", "SPLIT", "DRONE"], col, "VCA MODE");
+    lab(bx, 35, 181.5, "VOICES"); qtPop(2, P(44), bx + 5, y0 + 189, 61, ["MONO", "DUO", "PARA"], "#9b7bff", "VOICES");
+    toggle(bx, 99, 5, 238, 61, 13, "MULTI TRIG", col, "MULTI TRIG");
+  }
+  { // BACK (9.13): FINE TUNE, AUDIO, the delay's own, what the keyboard sends, and ARP / SEQ's clock
+    const sy = y0 + QBACK, py = 27;
+    text(x0 + 2, sy + 22, "BACK", DIM);
+    QBK.forEach(([name, col, rx, w]) => section(x0 + rx + 3, sy + 3, w - 6, name, col, 47));
+    const B = (i) => x0 + QBK[i][2], bp = (i, out, id, rx, label, mod) => pts.push({ key: (out ? "o" : "i") + id, out, id, x: Math.round(B(i) + rx), y: sy + py, label, mod });
+    FG = QBK[0][1]; knobCell(2, P(103), B(0) + 12, sy + 13, " ", 44, "", 11, "FINE TUNE");
+    bp(1, false, 46, 28, "INST IN", "AUDIO"); bp(1, true, 25, 74.5, "OUT L", "AUDIO"); bp(1, true, 26, 120.5, "OUT R", "AUDIO");
+    bp(2, true, 27, 28, "OUT L", "DELAY"); bp(2, true, 28, 74, "OUT R", "DELAY"); bp(2, false, 45, 120, "SYNC", "DELAY"); bp(2, false, 36, 166, "FB 2", "DELAY");
+    [[29, "EXP"], [24, "MOD WHL"], [1, "KB CV"], [3, "KB VEL"], [4, "PRESS"], [2, "KB GATE"]].forEach(([id, l], i) => bp(3, true, id, 29 + 46 * i, l, "KEYBOARD"));
+    bp(4, false, 48, 28, "CLK IN", "ARP / SEQ"); bp(4, false, 49, 74, "ON/OFF", "ARP / SEQ"); bp(4, false, 50, 120, "RESET", "ARP / SEQ"); bp(4, true, 33, 166, "CLK OUT", "ARP / SEQ");
+  }
+}
+// what the panel is, in the Info box (picture 20's own words)
+const QT_PANEL_HELP = "Quartet, the panel. Expand pressed: the whole instrument on one face. Each module has its patch points at the top, a picture of what it is doing, and its controls under that.\n"
+  + "The modules stand where they stand on the instrument QUARTET is modelled on, its arpeggiator and sequencer first, with what is beside its keyboard in KEYS. The look is Feverdream's own.\n"
+  + "Cables hang as ropes and swing as they are moved. With one in the hand, near a point that can take it the plug leaves the pointer and seats itself, and the point's ring lights. What lights is what is made.\n"
+  + "Drag a rope's lowest point up or down for its depth. Drag either plug off its point to move it or pull it out.\n"
+  + "The strip under the modules is the instrument's back: fine tune, the instrument input and the outputs to patch back in, the delay's own outputs, what the keyboard sends, and the clock of the arpeggiator.";
 function drawQuartetBig(x, top, Wd, h) {
   const P = (i) => par.get(i);
-  if (!P(QC + 3 * QNC - 1)) return;
-  const bottom = drawQuartetBack(x + 4, top + 6, Wd - 8, true, h - 44);
-  let cx = x + 4, cy = bottom + 20;
-  text(cx, cy - 12, "CABLES IN USE", DIM);
-  const cs = qtCables();
-  if (!cs.length) text(cx, cy, "NONE: DRAG FROM AN OUTPUT (A FILLED NAME) TO AN INPUT.", DIM);
-  cs.forEach((q) => {
-    const nm = qtOutName(q.src) + " > " + qtInName(q.dst), dp = Math.round(q.depth * 100), lab = nm + "  " + (dp > 0 ? "+" : "") + dp, cw = tw(lab) + 14;
-    if (cx + cw > x + Wd) cx = x + 4, cy += 16;
-    const over = turn(2, q.p, cx, cy, cw, 13, "Cable " + (q.k + 1) + ", " + qtOutName(q.src) + " to " + qtInName(q.dst) + ": its depth. Drag up or down");
-    fillr(cx, cy, cw, 13, over ? QCOL[q.k & 7] : fade(QCOL[q.k & 7], 0.35));
-    text(cx + 7, cy + 3, lab, over ? PAPER : INK);
-    cx += cw + 6;
-  });
+  if (!P(110)) return;
+  const need = QMOD[QMOD.length - 1][2] + QMOD[QMOD.length - 1][3] + 4, cs = qtCables(), view = { x, y: top, w: Wd, h };
+  const was = clip; clip = view;
+  g.save(); g.beginPath(); g.rect(x, top, Wd, h); g.clip();
+  const pts = [], x0 = panelScroll("quartet", x, top, Wd, h, need, QCHIP + 30, QT_PANEL_HELP), y0 = top + 2 - panelY.quartet;
+  qtPanel(x0, y0, pts);
+  { // the cables in use, a chip each: its colour, FROM > TO, its depth (dragged up and down); then what is in the hand
+    let cx = x0, cy = y0 + QCHIP;
+    cs.forEach((q) => {
+      const nm = qtOutName(q.src) + " > " + qtInName(q.dst), dp = Math.round(q.depth * 100) + " %", cw = tw(nm) + tw(dp) + 18;
+      if (cx + cw > x0 + need) cx = x0, cy += 14;
+      const over = turn(2, q.p, cx, cy, cw, 11, "Cable " + (q.k + 1) + ", " + qtOutName(q.src) + " to " + qtInName(q.dst) + ": its depth. Drag up or down");
+      fillr(cx, cy, cw, 11, over ? fade(QCOL[q.k & 7], 0.5) : OFF); rect(cx, cy, 2, 11, QCOL[q.k & 7]);
+      text(cx + 5, cy + 2, nm, INK); text(cx + cw - tw(dp) - 4, cy + 2, dp, QCOL[q.k & 7]);
+      cx += cw + 4;
+    });
+    if (qtHold && qtHold.view === "big") {
+      const from = qtHold.k >= 0 ? cs.find((q) => q.k === qtHold.k) : null, a = qtHold.from ? +qtHold.from.slice(1) : 0;
+      const w = from ? (qtHold.out ? "? > " + qtInName(from.dst) : qtOutName(from.src) + " > ?") : qtHold.out ? "? > " + qtInName(a) : qtOutName(a) + " > ?";
+      text(cx + 6, cy + 2, "IN THE HAND: " + w.replace("?", qtHold.target ? (qtHold.target[0] === "o" ? qtOutName(+qtHold.target.slice(1)) : qtInName(+qtHold.target.slice(1))) : "?"), INK);
+    }
+  }
+  qtPatch("big", pts, view, y0 + QMH - 4);
+  g.restore(); clip = was;
 }
 // ---- WAVES, two wavetable oscillators, a sub and two filters (docs/DEVICES-PLAN.md 5.3). Ids are core/waves.h's:
 // oscillator A's twelve from 0, B's from 12 (TABLE, POSITION, WARP, AMOUNT, OCT, SEMI, FINE, UNISON, DETUNE, SPREAD,
@@ -5047,136 +5915,138 @@ function wvTableChip(x, y, w, o) {                       // its table's name: cl
   button(x + w - 14, y, 12, 11, ">", false, { tip: "The table after: " + wvTabName((k + 1) % WVTAB.length), click: () => step(1) }, c);
   if (P(o * 12).lock === 2) rect(x + w - 18, y + 1, 3, 3, c);
 }
-function drawWaves(x, y) {
-  const P = (i) => par.get(i), c = PAL[sel.t], K = (id, kx, ky, l, cw = 38) => knobCell(2, P(id), kx, ky, l, cw);
-  if (!P(88)) return;
-  wvDropAt = [];
-  [0, 1].forEach((o) => {                               // the two oscillators, always in sight
-    const b = o * 12;
-    section(x, y, 236, "OSC " + "AB"[o], o ? ACC.ok : ACC.dev);
-    wvTableChip(x + 40, y - 1, 196, o);
-    const ov = wvStack(x, y + 13, 236, 40, o);
-    if (ov) wvOsc = o;
-    wvDropAt.push([x - 3 + OX, y - 3, 242, 136, o]);
-    [[2, "WARP"], [3, "AMOUNT"], [4, "OCT"], [5, "SEMI"], [6, "FINE"], [10, "LEVEL"]].forEach(([id, l], i) => K(b + id, x + i * 39, y + 56, l, 39));
-    [[7, "UNISON"], [8, "DETUNE"], [9, "SPREAD"], [11, "PAN"]].forEach(([id, l], i) => K(b + id, x + i * 39, y + 92, l, 39));
-    text(x + 160, y + 98, P(b + 1).text, DIM); text(x + 160, y + 108, "POSITION", DIM);
-    x += 244;
-  });
-  WV_TABS.forEach((nm, i) => button(x, y + i * 18 + 2, 46, 14, nm, wvTab === i, { tip: nm + (wvTab === i ? ": shown now" : ": click to show it"), click: () => { wvTab = i; } }, c));
-  x += 54;
-  const fpic = (fx, fy, fw, fh, base) => {               // a filter as its curve; the comb as its teeth
-    const ty = val(P(base)), cut = P(base + 2), res = P(base + 3);
-    if (ty === 4) { area(fx, fy, fw, fh, (u) => 0.5 + 0.45 * Math.cos(TAU * u * (2 + cut.v * 10)) * (0.3 + 0.7 * res.v) * (val(P(base + 1)) ? -1 : 1)); pad2(fx, fy, fw, fh, 2, cut, res, "Comb. Drag across for its pitch " + cut.text + ", up and down for its feedback " + res.text); }
-    else filterPic(fx, fy, fw, fh, 2, cut, res, ty === 1 ? 1 : ty === 2 ? 2 : 0, -1);
-    if (ty === 3) text(fx + fw - tw("NOTCH") - 2, fy, "NOTCH", DIM);
-  };
-  if (wvTab === 0) {
-    [[27, "FILTER 1", ACC.fx], [32, "FILTER 2", ACC.clip]].forEach(([b, nm, col]) => {
-      section(x, y, 152, nm, col);
-      fpic(x, y + 12, 152, 34, b);
-      K(b, x, y + 52, "TYPE", 38); K(b + 1, x + 38, y + 52, "SLOPE", 38); K(b + 2, x + 76, y + 52, "CUTOFF", 38); K(b + 3, x + 114, y + 52, "RES", 38);
-      K(b + 4, x, y + 90, "DRIVE", 38);
-      if (b === 27) K(41, x + 38, y + 90, "KEY", 38);
-      x += 160;
-    });
-    section(x, y, 116, "ROUTING", ACC.mix);
-    choice(x, y + 12, 116, 2, P(37), ["SERIES", "PARALLEL"]);
-    text(x, y + 30, val(P(37)) ? "EACH ONE'S SHARE TO 2:" : "1 INTO 2. TO 2 ONLY:", DIM);
-    K(38, x, y + 44, "A", 38); K(39, x + 38, y + 44, "B", 38); K(40, x + 76, y + 44, "SUB", 38);
-  } else if (wvTab === 1) {
-    [[42, "ENV 1: AMP", ACC.clip], [46, "ENV 2", ACC.fx], [50, "ENV 3", ACC.ok]].forEach(([b, nm, col]) => {
-      section(x, y, 140, nm, col);
-      const [a, d, s, r] = [b, b + 1, b + 2, b + 3].map(P);
-      envPic(x, y + 12, 140, 56, a.v, d.v, s.v, r.v, NOTE, 2, [a, d, s, r]);
-      [a, d, s, r].forEach((q, i) => knobCell(2, q, x + i * 35, y + 80, "ADSR"[i], 35));
-      x += 148;
-    });
-  } else if (wvTab === 2) {
-    const lw = (w, u) => { const t = fr(u); return w === 0 ? Math.sin(TAU * t) : w === 1 ? 4 * Math.abs(t - 0.5) - 1 : w === 2 ? 1 - 2 * t : w === 3 ? (t < 0.5 ? 1 : -1) : 2 * scene.hash(Math.floor(u * 8), 3, 7) - 1; };      // (as core/waves.c's lfo_wave draws them)
-    [[54, "LFO 1", ACC.ok], [57, "LFO 2", ACC.mix]].forEach(([b, nm, col]) => {
-      section(x, y, 150, nm, col);
-      const w = val(P(b)), hz = Math.max(0.05, parseFloat(P(b + 1).text) || 1), ph = fr(now / 1000 * hz / 2);
-      plot(x, y + 12, 150, 36, (u) => lw(w, u * 2) * 0.85);
-      rect(x + Math.round(ph * 149) - 1, y + 12 + Math.round(35 * (0.5 - lw(w, ph * 2) * 0.425)) - 1, 3, 3, c);
-      choice(x, y + 54, 150, 2, P(b), ["SIN", "TRI", "SAW", "SQR", "S&H"]);
-      K(b + 1, x, y + 72, "RATE", 50);
-      choice(x + 56, y + 80, 94, 2, P(b + 2), ["FREE", "KEY"]);
-      x += 158;
-    });
-  } else if (wvTab === 3) {
-    section(x, y, 420, "MATRIX: SOURCE, TARGET, DEPTH", ACC.dev);
-    for (let k = 0; k < 8; k++) {
-      const rx = x + (k >> 2) * 212, ry = y + 14 + (k & 3) * 29, s = P(65 + 3 * k), d = P(66 + 3 * k), dp = P(67 + 3 * k), on = val(s) > 0 && val(d) > 0;
-      text(rx, ry + 3, String(k + 1), DIM);
-      [[s, WV_SRCW, 10, 62, "SOURCE"], [d, WV_DSTW, 76, 70, "TARGET"]].forEach(([p, W2, ox, cw, what]) => {
-        const v = val(p), over = hit(rx + ox, ry, cw, 12, { tip: "Row " + (k + 1) + "'s " + what.toLowerCase() + ": " + W2[v] + ". Click to choose",
-          click: () => openMenu(mouse.x, mouse.y, "ROW " + (k + 1) + " " + what, W2.map((nm, i) => ({ label: nm, on: i === v, pick: () => setPar(2, p, i / (W2.length - 1)) }))) });
-        fillr(rx + ox, ry, cw, 12, over ? GREY : v ? fade(c, 0.35) : OFF); text(rx + ox + 3, ry + 3, fitw(W2[v], cw - 4), v ? INK : DIM);
-      });
-      const bx = rx + 150, bw = 56, mid = bx + (bw >> 1), dv = (dp.v - 0.5) * 2, ov2 = turn(2, dp, bx, ry, bw, 12, "Row " + (k + 1) + "'s depth, " + dp.text + ". Drag up or down");
-      rect(bx, ry + 5, bw, 2, WELL); rect(mid, ry + 1, 1, 10, GREY);
-      fillr(dv >= 0 ? mid : mid + Math.round(dv * (bw >> 1)), ry + 3, Math.round(Math.abs(dv) * (bw >> 1)), 6, ov2 ? INK : on ? c : GREY);
-      text(bx, ry + 15, fitw(dp.text, bw), on ? INK : DIM);
-    }
-  } else {
-    section(x, y, 110, "SUB", ACC.fx);
-    choice(x, y + 12, 110, 2, P(24), ["SIN", "TRI", "SQR"]);
-    choice(x, y + 28, 110, 2, P(25), ["-1 OCT", "-2 OCT"]);
-    K(26, x, y + 46, "LEVEL", 38);
-    x += 118;
-    section(x, y, 196, "PLAY", "#9b7cf2");
-    choice(x, y + 12, 196, 2, P(60), ["POLY", "MONO", "LEGATO"]);
-    [[61, "GLIDE"], [62, "LEVEL"], [63, "VEL"]].forEach(([id, l], i) => K(id, x + i * 50, y + 30, l, 50));
-    text(x, y + 74, "A SOUND MADE A TABLE IS CUT INTO", DIM);
-    choice(x, y + 86, 196, 2, P(64), ["FRAMES", "CYCLES"]);
-    text(x, y + 102, val(P(64)) ? "64 CYCLES AT ITS PITCH" : "FRAMES OF 2048 SAMPLES", DIM);
-  }
+// WAVES on one face, as picture 22 draws it (docs/DEVICES-PLAN.md 11.3, approved 6 December): OSC A and OSC B (the
+// table's picture, its name and the warp's kind as lists, POS WARP UNISON DETUNE as knobs, OCT SEMI FINE SPREAD PAN as
+// numbers); MIX (A, B, SUB as knobs, SUB WAVE and SUB OCT as lists); FILTERS (two curves, each a type list and 12 / 24
+// keys, CUTOFF RES DRIVE; under them SERIES / PARALLEL and KEY A>2 B>2 SUB>2 as numbers); ENVELOPES (AMP / ENV 2 / ENV 3
+// keys, one picture, A D S R); LFOS (two, each its picture with its phase line, a wave list, FREE / KEY, RATE); MATRIX
+// (eight rows source > target and depth: a name opens its list, the number is dragged); PLAY (MODE list, GLIDE, VEL,
+// LEVEL). Places in dots from OSC A's corner, measured on the picture
+let wvEnv = 0;
+const WV_WARPW = ["NONE", "BEND", "MIRROR", "SYNC", "FOLD", "PWM", "FM"], WV_FTYPEW = ["LOW", "BAND", "HIGH", "NOTCH", "COMB"], WV_LFOW = ["SINE", "TRI", "SAW", "SQR", "S&H"];
+function wvList(p, x, y, w, words, col, title) {         // a value as a coloured chip with its list under a click
+  if (!p) return;
+  const cur = val(p) - p.min, over = hit(x, y, w, 10, { tip: title + ": " + (words[cur] || p.text) + ". Click for the list", click: () => openMenu(x + OX, y + 11, title, words.map((wd, i) => ({ label: wd, on: i === cur, pick: () => { setInt(2, p, p.min + i); say(title + " " + wd + "."); } }))), menu: (pt) => modWithMenu(2, p, pt) });
+  fillr(x, y, w, 10, over ? GREY : OFF); text(x + 3, y + 2, fitw(words[cur] || p.text, w - 12), col);
+  for (let i = 0; i < 3; i++) rect(x + w - 8 + i, y + 4 + i, 5 - 2 * i, 1, col);
 }
-// The large view: one oscillator's table at full size, the frames as a surface, the cycle being read under it, the
-// table browser beside it with each table's picture, and the place to drop a sound file to make a table of it.
-function drawWavesBig(x, top, Wd, h) {
-  const P = (i) => par.get(i), c = PAL[sel.t];
+function wvKeys(p, x, y, words, col, w) {                 // a row of keys, the one in use lit
+  if (!p) return;
+  let bx = x;
+  words.forEach((wd, i) => { const bw = w || tw(wd) + 8, on = val(p) - p.min === i; button(bx, y, bw, 10, wd, on, { tip: p.label + ": " + wd + (on ? ", as it is" : ". Click for it"), click: () => setInt(2, p, p.min + i), menu: (pt) => modWithMenu(2, p, pt) }, col); bx += bw + 2; });
+}
+function drawWaves(x, y) {
+  const P = (i) => par.get(i), c = PAL[sel.t], K = (id, cx, ly, l, cw = 36) => knobCell(2, P(id), Math.round(x + cx - cw / 2), y + ly, l, cw), L = S.live;
   if (!P(88)) return;
-  const o = wvOsc, b = o * 12, lw = Math.max(320, Math.min(560, Math.floor(Wd * 0.48))), V = S.wview, off = WVOFF(o);
-  ["A", "B"].forEach((l, i) => button(x + i * 74, top + 4, 72, 14, "OSC " + l, o === i, { tip: "Show oscillator " + l + "'s table", click: () => { wvOsc = i; } }, c));
-  text(x + 156, top + 7, wvTabName(val(P(b))) + "  " + (V && V[off + 3] ? V[off + 3] + " FRAMES" : ""), c);
-  const sh = Math.max(120, Math.floor((h - 60) * 0.62));
-  wvStack(x, top + 24, lw, sh, o, true);
-  const cy = top + 32 + sh;
-  text(x, cy, "THE CYCLE IT READS, AT " + P(b + 1).text, DIM);
-  box(x, cy + 10, lw, h - (cy + 10 - top) - 4, GREY);
-  if (V && V[off + 3]) plot(x + 1, cy + 12, lw - 2, h - (cy + 14 - top) - 4, (u) => V[off + 5 + Math.min(127, Math.floor(u * 128))] / wvPeak(V, off + 5, 128) * 0.95, c);
-  // the browser: every table as a cell with its picture; a click puts it on the oscillator shown
-  const bx = x + lw + 16, bw = Wd - lw - 16, cols = Math.max(4, Math.floor(bw / 74)), cw = Math.floor(bw / cols), ch = 26, T = S.wthumbs, cur = val(P(b));
-  const pool = poolOf(model.tracks[sel.t]), nrow = Math.ceil(WVTAB.length / cols), vis = Math.max(1, Math.floor((h - 50) / (ch + 2)));
-  const wheel = (dx, dy) => { wvAcc += dy; const n = Math.trunc(wvAcc / 30); if (n) { wvAcc -= n * 30; wvRow += n; } };
-  wvRow = Math.max(0, Math.min(nrow - vis, wvRow));
-  hit(bx, top + 4, bw, vis * (ch + 2), { wheel });
-  if (nrow > vis) {                                     // more than fit: a bar at its right shows where the rows shown are; the wheel moves them
-    rect(bx + bw - 3, top + 4, 2, vis * (ch + 2) - 2, OFF);
-    fillr(bx + bw - 3, top + 4 + Math.round(wvRow / nrow * (vis * (ch + 2) - 2)), 2, Math.max(4, Math.round(vis / nrow * (vis * (ch + 2) - 2))), c);
-  }
-  WVTAB.forEach((nm, k) => {
-    const row = Math.floor(k / cols) - wvRow, cx = bx + (k % cols) * cw, yy = top + 4 + row * (ch + 2), mine = k >= WVBUILT, has = !mine || !!pool[k - WVBUILT];
-    if (row < 0 || row >= vis) return;
-    const over = hit(cx, yy, cw - 6, ch, { wheel, tip: (mine ? "Table from sound " + (k - WVBUILT + 1) + (has ? ", " + soundName(CAT, pool[k - WVBUILT]) : ": that place holds nothing yet, drop a sound file below first") : nm) + (k === cur ? ". Oscillator " + "AB"[o] + " reads it now" : ". Click to put it on oscillator " + "AB"[o]), click: () => wvSetTab(o, k) });
-    fillr(cx, yy, cw - 6, ch, k === cur ? fade(c, 0.4) : over ? GREY : OFF);
-    if (k === cur) box(cx, yy, cw - 6, ch, c);
-    text(cx + 2, yy + 2, fitw(mine ? "SOUND " + (k - WVBUILT + 1) : nm, cw - 10), has ? INK : DIM);
-    if (T && T[k * 32] < 9) plot(cx + 2, yy + 11, cw - 10, ch - 13, (u) => T[k * 32 + Math.min(31, Math.floor(u * 32))] / wvPeak(T, k * 32, 32) * 0.9, k === cur ? INK : fade(FG, 0.7));
-    else rect(cx + 2, yy + 11 + ((ch - 13) >> 1), cw - 10, 1, fade(FG, 0.25));
+  const DEVC = ACC.dev, VI = "#9b7bff", GN = "#4bd26b", O = "#f07a28", Yc = "#f2d22e";
+  wvDropAt = [];
+  [0, 1].forEach((o) => {                               // the two oscillators
+    const b = o * 12, ox = o * 159, col = o ? VI : DEVC;
+    section(x + ox, y, 150, "OSC " + "AB"[o], col, 128);
+    const ov = wvStack(x + ox, y + 9, 150, 38, o);
+    if (ov) wvOsc = o;
+    wvDropAt.push([x + ox - 3 + OX, y - 3, 156, 134, o]);
+    { const k = val(P(b)), over = hit(x + ox, y + 52, 98, 10, { tip: "Oscillator " + "AB"[o] + "'s table, " + wvTabName(k) + ". Click to choose among all " + WVTAB.length + " in the large view; a sound file dropped on the picture becomes its table", click: () => { wvOsc = o; if (bigKey !== "src") bigToggle("src"); } });
+      fillr(x + ox, y + 52, 98, 10, over ? GREY : OFF); text(x + ox + 3, y + 54, fitw(wvTabName(k), 86), col); for (let i = 0; i < 3; i++) rect(x + ox + 90 + i, y + 56 + i, 5 - 2 * i, 1, col); }
+    wvList(P(b + 2), x + ox + 102, y + 52, 47, WV_WARPW, col, "OSCILLATOR " + "AB"[o] + " WARP");
+    FG = col;
+    [[1, "POS", 19], [3, "WARP", 51], [7, "UNISON", 90], [8, "DETUNE", 123]].forEach(([id, l, cx]) => K(b + id, ox + cx, 65, l, id === 7 || id === 8 ? 36 : 32));
+    [[4, "OCT", 0, 24], [5, "SEMI", 25, 30], [6, "FINE", 56, 29], [9, "SPREAD", 86, 40], [11, "PAN", 128, 22]].forEach(([id, l, nx, nw]) => numCell(2, P(b + id), x + ox + nx, y + 108, nw, l, col));
   });
-  // the drop target: a sound file let go here, or chosen with a click, becomes the table of the oscillator shown
-  const dy = top + h - 40, dw = bw - 134;
-  const over = hit(bx, dy, dw, 36, { tip: "Drop a sound file here, or click to choose one: it goes into sound " + (wvPlace(sel.t, o) + 1) + " of the track's sixteen and becomes oscillator " + "AB"[o] + "'s table, cut as TABLE CUT says", click: () => { wvOsc = o; pickNew = false; picker.click(); } });
-  box(bx, dy, dw, 36, over ? c : GREY);
-  text(bx + 8, dy + 8, "DROP A SOUND FILE HERE", over ? INK : c);
-  text(bx + 8, dy + 20, "IT BECOMES TABLE " + "AB"[o] + ", IN SOUND " + (wvPlace(sel.t, o) + 1), DIM);
-  wvDropAt = [[bx + OX, dy, dw, 36, o]];
-  text(bx + dw + 10, dy, "TABLE CUT", DIM);
-  choice(bx + dw + 10, dy + 12, 120, 2, P(64), ["FRAMES", "CYCLES"]);
-  text(bx + dw + 10, dy + 28, val(P(64)) ? "64 CYCLES, AT PITCH" : "2048 SAMPLES EACH", DIM);
+  { const mx = x + 318; section(mx, y, 93, "MIX", GN, 128); FG = GN;      // MIX: A, B, SUB; SUB WAVE and SUB OCT as lists
+    knobCell(2, P(10), mx, y + 13, "A", 36); knobCell(2, P(22), mx, y + 50, "B", 36); knobCell(2, P(26), mx, y + 87, "SUB", 36);     // (the picture's spacing, 13 50 87: B's value clear of SUB's name)
+    text(mx + 44, y + 61, "SUB WAVE", DIM); wvList(P(24), mx + 44, y + 70, 47, ["SINE", "TRI", "SQR"], GN, "SUB WAVE");
+    text(mx + 44, y + 87, "SUB OCT", DIM); wvList(P(25), mx + 44, y + 96, 47, ["-1 OCT", "-2 OCT"], GN, "SUB OCT"); }
+  { const fx = x + 420; section(fx, y, 225, "FILTERS", O, 128); FG = O;      // FILTERS: two curves, each its type, 12 / 24, CUTOFF RES DRIVE
+    [[27, 0, 1], [32, 116, 2]].forEach(([bb, ox, n]) => {
+      const ty = val(P(bb)), cut = P(bb + 2), res = P(bb + 3);
+      well(fx + ox, y + 9, 108, 39, O);
+      if (ty === 4) area(fx + ox + 1, y + 10, 106, 37, (u) => 0.5 + 0.45 * Math.cos(TAU * u * (2 + cut.v * 10)) * (0.3 + 0.7 * res.v), fade(O, 0.6));
+      else area(fx + ox + 1, y + 10, 106, 37, (u) => resp(u, L && L.length > 33 && L[n === 1 ? 32 : 33] >= 0 ? L[n === 1 ? 32 : 33] : cut.v, res.v, ty === 1 ? 1 : ty === 2 ? 2 : 0), fade(O, 0.6));
+      pad2(fx + ox + 1, y + 10, 106, 37, 2, cut, res, "Filter " + n + ". Drag across for its cutoff " + cut.text + ", up and down for its resonance " + res.text);
+      text(fx + ox + 3, y + 11, String(n), INK);
+      wvList(P(bb), fx + ox, y + 53, 51, WV_FTYPEW, O, "FILTER " + n + " TYPE");
+      wvKeys(P(bb + 1), fx + ox + 56, y + 53, ["12", "24"], O, 22);
+      [[2, "CUTOFF", 14], [3, "RES", 49], [4, "DRIVE", 84]].forEach(([k, l, cx]) => K(bb + k, 420 + ox + cx, 66, l, 34));
+    });
+    wvKeys(P(37), fx, y + 109, ["SERIES", "PARALLEL"], O);
+    [[41, "KEY", 99], [38, "A>2", 129], [39, "B>2", 159], [40, "SUB>2", 189]].forEach(([id, l, nx]) => numCell(2, P(id), fx + nx, y + 108, 30, l, O)); }
+  { const ex = x + 654, b = 42 + 4 * wvEnv; section(ex, y, 104, "ENVELOPES", Yc, 128); FG = Yc;      // ENVELOPES: AMP / ENV 2 / ENV 3, one picture, A D S R
+    ["AMP", "ENV 2", "ENV 3"].forEach((l, i) => button(ex + [0, 27, 63][i], y + 10, i ? 33 : 24, 10, l, wvEnv === i, { tip: (i ? "Envelope " + (i + 1) : "The amp envelope") + (wvEnv === i ? ", shown" : ". Click to show it"), click: () => { wvEnv = i; } }, Yc));
+    const ps = [b, b + 1, b + 2, b + 3].map(P);
+    well(ex, y + 22, 104, 36, Yc); envPic(ex + 1, y + 23, 102, 34, ps[0].v, ps[1].v, ps[2].v, ps[3].v, wvEnv === 0 && L ? [L[3], L[4]] : null, 2, ps);
+    ["A", "D", "S", "R"].forEach((l, i) => knobCell(2, ps[i], ex + i * 26, y + 62, l, 26)); }
+  { const lx = x + 767; section(lx, y, 92, "LFOS", GN, 128); FG = GN;      // LFOS: two, each its picture with its phase line, a wave list, FREE / KEY, RATE
+    const lw = (w, u) => { const t = fr(u); return w === 0 ? Math.sin(TAU * t) : w === 1 ? 4 * Math.abs(t - 0.5) - 1 : w === 2 ? 1 - 2 * t : w === 3 ? (t < 0.5 ? 1 : -1) : 2 * scene.hash(Math.floor(u * 8), 3, 7) - 1; };
+    [[54, 0], [57, 56]].forEach(([bb, oy], k) => {
+      const w = val(P(bb)), hz = Math.max(0.05, parseFloat(P(bb + 1).text) || 1), ph = fr(lfoPh(k, hz) / 2);
+      well(lx, y + 10 + oy, 51, 22, GN); plot(lx + 1, y + 11 + oy, 49, 20, (u) => lw(w, u * 3) * 0.8, GN); rect(lx + 1 + Math.round(ph * 48), y + 11 + oy, 1, 20, INK); text(lx + 2, y + 11 + oy, String(k + 1), INK);
+      wvList(P(bb), lx, y + 36 + oy, 51, WV_LFOW, GN, "LFO " + (k + 1) + " WAVE");
+      wvKeys(P(bb + 2), lx, y + 49 + oy, ["FREE", "KEY"], GN, 24);
+      knobCell(2, P(bb + 1), lx + 55, y + 15 + oy, "RATE", 36);
+    }); }
+  { const mx = x + 868, rows = [];      // MATRIX: eight rows, source > target, depth
+    for (let k = 0; k < 8; k++) rows.push(k);
+    const used = rows.filter((k) => val(P(65 + 3 * k)) > 0 && val(P(66 + 3 * k)) > 0).length, SRCC = [GREY, Yc, Yc, Yc, GN, GN, VI, VI, VI, VI, VI];
+    section(mx, y, 168, "MATRIX  " + used + " OF 8", VI, 128); FG = VI;
+    rows.forEach((k) => {
+      const ry = y + 10 + k * 14, s = P(65 + 3 * k), d = P(66 + 3 * k), dp = P(67 + 3 * k), sv = val(s), dvv = val(d), on = sv > 0 && dvv > 0, sc = SRCC[sv] || VI;
+      fillr(mx, ry, 168, 11, OFF); if (on) rect(mx, ry, 2, 11, sc);
+      const pick = (p, W2, what) => () => openMenu(mouse.x, mouse.y, "ROW " + (k + 1) + " " + what, W2.map((nm, i) => ({ label: nm, on: i === val(p), pick: () => setPar(2, p, i / (W2.length - 1)) })));
+      const o1 = hit(mx, ry, 44, 11, { tip: "Row " + (k + 1) + "'s source: " + WV_SRCW[sv] + ". Click for the list", click: pick(s, WV_SRCW, "SOURCE") });
+      const o2 = hit(mx + 52, ry, 80, 11, { tip: "Row " + (k + 1) + "'s target: " + WV_DSTW[dvv] + ". Click for the list", click: pick(d, WV_DSTW, "TARGET") });
+      text(mx + 4, ry + 2, sv ? fitw(WV_SRCW[sv], 40) : "--", o1 ? INK : sv ? sc : DIM); text(mx + 44, ry + 2, ">", DIM); text(mx + 52, ry + 2, dvv ? fitw(WV_DSTW[dvv], 78) : "--", o2 ? INK : dvv ? INK : DIM);
+      if (on) { const dt = dp.text.replace(" %", ""), dw = (dt.startsWith("-") || dt === "0" ? dt : "+" + dt), ov = turn(2, dp, mx + 136, ry, 32, 11, "Row " + (k + 1) + "'s depth, " + dp.text + ". Drag up or down"); text(mx + 166 - tw(dw), ry + 2, dw, ov ? INK : sc); }
+    }); }
+  { const px = x + 1045; section(px, y, 77, "PLAY", VI, 128); FG = VI;      // PLAY: MODE, GLIDE, VEL, LEVEL
+    text(px, y + 10, "MODE", DIM); wvList(P(60), px, y + 19, 77, ["POLY", "MONO", "LEGATO"], VI, "MODE");
+    knobCell(2, P(61), px, y + 36, "GLIDE", 36); knobCell(2, P(63), px + 40, y + 36, "VEL", 36); knobCell(2, P(62), px + 20, y + 78, "LEVEL", 36); }
+}
+// WAVES' large view, as picture 23 draws it (11.3): the oscillator's table as a surface, and under it POSITION, WARP,
+// UNISON, DETUNE, FRAMES and OSC with the OSC A / OSC B keys; at the right THE CYCLE BEING READ with the dotted place
+// to drop a sound, TABLES as thumbnails with their names (11.1), and TABLE CUT as FRAMES / CYCLES. The head names the
+// oscillator, its table and its frames
+const wvHead = () => { const o = wvOsc, V = S.wview, off = WVOFF(o), P = (i) => par.get(i); if (!P(88)) return ""; return "OSC " + "AB"[o] + ": " + wvTabName(val(P(o * 12))) + (V && V[off + 3] ? ", " + V[off + 3] + " FRAMES" : ""); };
+function drawWavesBig(x, top, Wd, h) {
+  const P = (i) => par.get(i), c = PAL[sel.t], DEVC = ACC.dev;
+  if (!P(88)) return;
+  const o = wvOsc, b = o * 12, V = S.wview, off = WVOFF(o), col = o ? "#9b7bff" : DEVC, sw = Math.min(600, Math.floor(Wd * 0.5)), sh = Math.max(80, Math.min(175, h - 40));
+  FG = col;
+  wvStack(x, top, sw, sh, o, true);
+  const vy = top + sh + 8, ww = WV_WARPW[val(P(b + 2))] || "";
+  [["POSITION", P(b + 1)], ["WARP", P(b + 3), ww + " "], ["UNISON", P(b + 7)], ["DETUNE", P(b + 8)]].forEach(([l, p, pre], i) => {
+    const vx = x + 3 + i * 84, over = turn(2, p, vx, vy, 80, 18, l);
+    text(vx, vy, l, over ? INK : DIM); text(vx, vy + 9, (pre || "") + p.text, col);
+  });
+  text(x + 339, vy, "FRAMES", DIM); text(x + 339, vy + 9, V && V[off + 3] ? String(V[off + 3]) : "-", col);
+  text(x + 423, vy, "OSC", DIM); text(x + 423, vy + 9, "AB"[o], col);
+  ["A", "B"].forEach((l, i) => button(x + sw - 78 + i * 40, vy - 1, 38, 10, "OSC " + l, o === i, { tip: "Show oscillator " + l + "'s table", click: () => { wvOsc = i; } }, i ? "#9b7bff" : DEVC));
+  const rx = x + sw + 11;
+  text(rx, top + 7, "THE CYCLE BEING READ", DIM);
+  well(rx, top + 14, 149, 49, col);
+  if (V && V[off + 3]) plot(rx + 1, top + 15, 147, 47, (u) => V[off + 5 + Math.min(127, Math.floor(u * 128))] / wvPeak(V, off + 5, 128) * 0.9, col);
+  { const dx = rx + 161, over = hit(dx, top + 14, 15, 49, { tip: "Drop a sound file here, or click to choose one; or right-click a sample in the browser: it goes into sound " + (wvPlace(sel.t, o) + 1) + " of the track's sixteen and becomes oscillator " + "AB"[o] + "'s table, cut as TABLE CUT says", click: () => { wvOsc = o; pickNew = false; picker.click(); } });
+    for (let k = 0; k < 49; k += 2) { rect(dx, top + 14 + k, 1, 1, over ? INK : col); rect(dx + 14, top + 14 + k, 1, 1, over ? INK : col); }
+    for (let k = 0; k < 15; k += 2) { rect(dx + k, top + 14, 1, 1, over ? INK : col); rect(dx + k, top + 62, 1, 1, over ? INK : col); }
+    text(dx + 5, top + 18, "+", over ? INK : col);
+    wvDropAt = [[dx + OX, top + 14, 15, 49, o], [x + OX, top, sw, sh, o]]; }
+  text(rx, top + 75, "TABLES", DIM);
+  { const T = S.wthumbs, cur = val(P(b)), pool = poolOf(model.tracks[sel.t]), cols = Math.max(4, Math.min(8, Math.floor((x + Wd - rx) / 76))), vis = Math.max(1, Math.floor((sh - 84 - 4) / 24));
+    const nrow = Math.ceil(WVTAB.length / cols), wheel = (dx, dy) => { wvAcc += dy; const n = Math.trunc(wvAcc / 30); if (n) { wvAcc -= n * 30; wvRow += n; } };
+    wvRow = Math.max(0, Math.min(Math.max(0, nrow - vis), wvRow));
+    hit(rx, top + 84, cols * 76, vis * 24, { wheel });
+    WVTAB.forEach((nm, k) => {
+      const row = Math.floor(k / cols) - wvRow, cx = rx + (k % cols) * 76, yy = top + 84 + row * 24, mine = k >= WVBUILT, has = !mine || !!pool[k - WVBUILT];
+      if (row < 0 || row >= vis) return;
+      const lab = mine ? (has ? "YOURS: " + soundName(CAT, pool[k - WVBUILT]) : "SOUND " + (k - WVBUILT + 1)) : nm;
+      const over = hit(cx, yy, 71, 22, { wheel, tip: (mine ? "Table from sound " + (k - WVBUILT + 1) + (has ? ", " + soundName(CAT, pool[k - WVBUILT]) : ": that place holds nothing yet") : nm) + (k === cur ? ". Oscillator " + "AB"[o] + " reads it now" : ". Click to put it on oscillator " + "AB"[o]), click: () => { if (has) wvSetTab(o, k); else say("THAT PLACE HOLDS NO SOUND YET: DROP A SOUND FILE ON THE DOTTED PLACE."); } });
+      box(cx, yy, 71, 13, k === cur ? INK : over ? col : GREY);
+      if (T && T[k * 32] < 9) plot(cx + 1, yy + 1, 69, 11, (u) => T[k * 32 + Math.min(31, Math.floor(u * 32))] / wvPeak(T, k * 32, 32) * 0.85, k === cur ? INK : col);
+      else rect(cx + 1, yy + 6, 69, 1, fade(col, 0.3));
+      text(cx, yy + 15, fitw(lab, 74), k === cur ? INK : has ? DIM : GREY);
+    }); }
+  text(rx + 27, vy, "TABLE CUT", DIM);
+  { let bx = rx + 27; ["FRAMES", "CYCLES"].forEach((wd, i) => { const bw = tw(wd) + 8, on = val(P(64)) === i; button(bx, vy + 10, bw, 10, wd, on, { tip: "TABLE CUT " + wd + (i ? ": a sound made a table is cut into 64 cycles at its pitch" : ": a sound made a table is cut into frames of 2048 samples"), click: () => setInt(2, P(64), i), menu: (pt) => modWithMenu(2, P(64), pt) }, col); bx += bw + 1; }); }
 }
 // STRUM (docs/DEVICES-PLAN.md 5.4): six strings across the panel, as the engine moves them (S.sview, core/view.c
 // w_strum). A click on a string plucks it; a drag across them strums, each string as the hand crosses it, as hard as the
@@ -5203,7 +6073,7 @@ function strumMissed() {
 const isStrum = (t) => { const d = model && CAT && find(model.tracks[t].devices, "src"), y = d && CAT.byType.get(d.type); return !!y && y.panel === "strum"; };
 let stRoot = 0, stLast = -1, stAt = 0;
 const stOff = (s) => 1 + 6 + s * 28;                    // string s's numbers in the picture
-function stPluck(s, vel) { trig = now; send("w_pad", sel.t, s, Math.max(1, Math.min(127, vel | 0))); send("w_pad", sel.t, s, 0); }
+function stPluck(s, vel, at = 0) { trig = now; send("w_pad", sel.t, s, Math.max(1, Math.min(127, vel | 0)), at); send("w_pad", sel.t, s, 0); }      // at: where it is picked, 1..100 (a click's place on the string)
 // the strings, low at the bottom, as the engine has them moving; a string the chord leaves out dashed
 function stStrings(x, y, w, h) {
   const P = (i) => par.get(i), c = PAL[sel.t], V = S.sview, tu = val(P(0)), ns = tu === 6 ? 4 : 6, sp = h / 6, capo = val(P(1));
@@ -5248,22 +6118,103 @@ function stChart(x, y, w, h, fret, c) {
     else if (f >= lo && f < lo + 4) fillr(sx - 3, y + 8 + (f - lo) * fh + Math.max(1, (fh >> 1) - 3), 7, 7, c);
   });
 }
+// The seven chords (docs/DEVICES-PLAN.md 11.4): the track's scale's seven degrees, each as its triad, its seventh or a
+// sus, as the Move's chord pads build them (core/ctl.c c_strum_pad); stMode is which of the three (the large view's
+// MAJOR / MINOR, 7TH, SUS / ADD). A chord value, or -1 past the scale's notes
+let stMode = 0;
+function stDegChord(d, mode = stMode) {
+  const T = model.tracks[sel.t], src = T.ssrc | 0, sroot = src === 2 ? T.sroot | 0 : S.state[13] | 0, ivs = src === 1 ? [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11] : SCALE_IV[src === 2 ? T.sscale | 0 : S.state[14] | 0] || SCALE_IV[0], n = ivs.length;
+  if (d >= n) return -1;
+  const at = (k) => ivs[(d + k) % n] + 12 * Math.floor((d + k) / n), r = at(0), t3 = at(2) - r, t5 = at(4) - r, t4 = at(3) - r, t7 = at(6) - r;
+  const minor = t3 === 3, dim = minor && t5 === 6;
+  const col = mode === 0 ? (dim ? 2 : minor ? 1 : 0) : mode === 1 ? (dim ? 6 : minor ? 5 : t7 === 11 ? 4 : 3) : t4 === 5 ? 7 : 8;
+  return 1 + ((sroot + r) % 12) * 10 + col;
+}
+const ST_SHORT = ["", "M", " DIM", "7", "MAJ7", "M7", "M7B5", "SUS4", "SUS2", "ADD9"];
+const stShort = (c) => !c ? "OPEN" : NOTES[Math.floor((c - 1) / 10)] + ST_SHORT[(c - 1) % 10];
+function stShapeWords() {                               // SHAPE: how the chord sits on the neck: OPEN or BARRE (or YOURS, edited by hand) and its lowest fret
+  const P = (i) => par.get(i), SH = S.sshapes, ch = val(P(16)), ns = val(P(0)) === 6 ? 4 : 6;
+  if (!SH || !ch) return "OPEN, FRET 0";
+  const f = Array.from(SH.subarray(ch * 6, ch * 6 + ns)), lo = Math.min(99, ...f.filter((v) => v > 0)), edited = SH[121 * 6 + ch] > 0;
+  return (edited ? "YOURS" : f.includes(0) ? "OPEN" : "BARRE") + ", FRET " + (lo === 99 ? 0 : lo);
+}
+// the rack's strings (mock-up 14): six across a framed well, the low one on top and thickest, as the engine has them
+// moving; clicked, one is plucked; dragged across, they are strummed, harder the faster
+function stRackStrings(x, y, w, h) {
+  const P = (i) => par.get(i), c = PAL[sel.t], V = S.sview, tu = val(P(0)), ns = tu === 6 ? 4 : 6, sp = (h - 12) / 5;
+  const row = (yy) => Math.max(0, Math.min(ns - 1, Math.round((yy - y - 6) / sp)));
+  hit(x, y, w, h, {
+    tip: "The strings. Click one to pluck it; drag across them to strum, harder the faster you go",
+    start: (p) => { const s = row(p.y); stLast = s; stAt = performance.now(); stPluck(s, 100, 1 + Math.round(clamp(1 - (p.x - x) / w) * 99)); return 0; },      // (plucked where it is clicked: the right end the bridge)
+    drag: () => {
+      const s = row(mouse.y), t2 = performance.now();
+      if (s === stLast) return;
+      const v = 60 + Math.min(67, 30 * Math.abs(s - stLast) / Math.max(4, t2 - stAt) * 20);
+      for (let k = stLast + Math.sign(s - stLast); ; k += Math.sign(s - stLast)) { stPluck(k, v); if (k === s) break; }
+      stLast = s; stAt = t2;
+    },
+    end: () => { stLast = -1; } });
+  for (let i = 0; i < ns; i++) {
+    const SH = S.sshapes, f = SH ? SH[val(P(16)) * 6 + i] : 0, yy = Math.round(y + 6 + i * sp), o = V ? stOff(i) : 0, ring = V ? V[o + 2] : 0;
+    const th = 1 + Math.floor((5 - i) / 3), hot = ring > 0.002, col = hot ? INK : f < 0 ? fade(FG, 0.35) : FG;
+    if (hot) {
+      let pk = 1e-6; for (let k = 0; k < 24; k++) pk = Math.max(pk, Math.abs(V[o + 4 + k]));
+      const a = Math.min(sp * 0.45, ring * sp * 6);
+      plotLine(x + 2, yy, w - 4, (u) => V[o + 4 + Math.min(23, Math.floor(u * 23.99))] / pk * a * Math.sin(Math.PI * u), col, th);
+    } else if (f < 0) for (let k = x + 2; k < x + w - 2; k += 6) rect(k, yy, 3, th, col);
+    else rect(x + 2, yy, w - 4, th, col);
+  }
+}
+// STRUM in the rack, as mock-up 14 draws it (docs/DEVICES-PLAN.md 11.4, 11.14 and the lead's placements): STRINGS
+// (the strings well, the seven chord keys, TUNING, CAPO and SHAPE, MUTE ALL and STRUM ALL at that line's end); STRING;
+// PICK with FORCE BY; BODY with MIX and DRIVE under SIZE and AMP; STRUM; and the CHORD box (11.1) at the right end
 function drawStrum(x, y) {
-  const P = (i) => par.get(i), c = PAL[sel.t], K = (id, kx, ky, l, cw = 38) => knobCell(2, P(id), kx, ky, l, cw), V = S.sview;
-  if (!P(26)) return;
-  const tu = val(P(0)), ch = val(P(16));
-  section(x, y, 330, "STRINGS: " + stChordName(ch) + (val(P(1)) ? "  CAPO " + val(P(1)) : ""), ACC.dev);
-  stStrings(x, y + 14, 330, 84);
-  const mom = (bx, w, label, pitch, tip) => {
-    const over = hit(bx, y + 104, w, 16, { tip, start: () => { trig = now; send("w_pad", sel.t, pitch, 110); return 0; }, end: () => send("w_pad", sel.t, pitch, 0) });
-    fillr(bx, y + 104, w, 16, over ? GREY : OFF); text(bx + (w - tw(label)) / 2, y + 108, label, pitch === 6 ? ACC.clip : INK);
+  const P = (i) => par.get(i), c = PAL[sel.t], K = (id, kx, ky, l, cw = 38) => knobCell(2, P(id), kx, ky, l, cw);
+  if (!P(27)) return;
+  const DEVC = ACC.dev, GN = PAL[2] || "#4bd26b", Y = "#f2d22e", O = "#f07a28", PK = "#f25fa7";
+  const keys = (kx, ky, p, words, col, w) => {           // a row of keys, the one in use lit (brow)
+    let bx = kx;
+    words.forEach((wd, i) => { const bw = w || tw(wd) + 8, on = val(p) - p.min === i;
+      button(bx, ky, bw, 10, wd, on, { tip: p.label + ": " + wd + (on ? ", as it is" : ". Click for it"), click: () => { setInt(2, p, p.min + i); say(p.label + " " + wd + "."); }, menu: (pt) => modWithMenu(2, p, pt) }, col); bx += bw + 1; });
   };
-  mom(x, 104, "MUTE ALL", 6, "Hold: a hand across all six, they stop");
-  mom(x + 110, 104, "STRUM ALL", 7, "Strums the chord across all six, as STRUM TIME and DIRECTION say");
-  choice(x + 220, y + 104, 110, 2, P(14), ["DOWN", "UP", "ALT"]);
-  x += 338;
-  // the chord: its chart, then its root and its colour
-  section(x, y, 210, "CHORD", ACC.ok);
+  const tu = val(P(0)), ch = val(P(16));
+  section(x, y, 214, "STRINGS", DEVC, 128);
+  well(x, y + 10, 214, 64, DEVC); stRackStrings(x, y + 10, 214, 64);
+  for (let i = 0; i < 7; i++) {                          // the seven chords: the scale's degrees (keys 1 to 7 too)
+    const v = stDegChord(i), on = v > 0 && v === ch, bx = x + i * 31, lab = v > 0 ? stShort(v) : "";
+    const over = v > 0 && hit(bx, y + 78, 29, 14, { tip: "Degree " + (i + 1) + " of the scale: " + stChordName(v) + (on ? ", fretted" : ". Click to fret it") + ". Keys 1 to 7 too", click: () => { setInt(2, P(16), v); say("CHORD " + stChordName(v) + "."); } });
+    fillr(bx, y + 78, 29, 14, on ? DEVC : OFF); if (over) box(bx, y + 78, 29, 14, INK);
+    text(bx + ((29 - tw(lab)) >> 1), y + 81, lab, on ? PAPER : DEVC);
+  }
+  numCell(2, P(0), x, y + 96, 66, "TUNING", DEVC); numCell(2, P(1), x + 70, y + 96, 36, "CAPO", DEVC);
+  text(x + 110, y + 96, "SHAPE", DIM); text(x + 110, y + 105, stShapeWords(), DEVC);
+  hit(x + 110, y + 96, 58, 17, { tip: "The chord's shape on the neck: " + stShapeWords() + ". The large view shapes it" });
+  { let kx = x + 214;                                    // MUTE ALL and STRUM ALL at the right end of the TUNING line (the lead), just under it: beside SHAPE's words they do not fit in 214
+    [["STRUM ALL", 7, "Strums the chord across all six, as STRUM TIME and DIRECTION say"], ["MUTE ALL", 6, "Hold: a hand across all six, they stop"]].forEach(([l, pitch, tip]) => {
+      const bw = tw(l) + 8, by = y + 115; kx -= bw;
+      const over = hit(kx, by, bw, 10, { tip, start: () => { trig = now; send("w_pad", sel.t, pitch, 110); return 0; }, end: () => send("w_pad", sel.t, pitch, 0) });
+      fillr(kx, by, bw, 10, over && drag ? DEVC : OFF); if (over) box(kx, by, bw, 10, INK);
+      text(kx + 4, by + 2, l, over && drag ? PAPER : pitch === 6 ? Y : DEVC);
+      kx -= 1;
+    }); }
+  x += 220;
+  section(x, y, 114, "STRING", GN, 128);
+  K(2, x, y + 11, "DECAY"); K(3, x + 38, y + 11, "DAMP"); K(4, x + 76, y + 11, "STIFF"); K(7, x, y + 49, "SYMPATH", 44);
+  x += 123;
+  section(x, y, 76, "PICK", Y, 128);
+  K(5, x, y + 11, "PLACE"); K(6, x + 38, y + 11, "HARD");
+  text(x, y + 51, "FORCE BY", DIM); keys(x, y + 61, P(27), ["VEL", "PRESS"], Y);
+  x += 85;
+  section(x, y, 78, "BODY", O, 128);
+  keys(x, y + 11, P(8), ["WOOD", "STEEL", "BOX"], O, 24);
+  K(9, x, y + 25, "SIZE"); K(11, x + 38, y + 25, "AMP"); K(10, x, y + 63, "MIX"); K(12, x + 38, y + 63, "DRIVE");      // (MIX and DRIVE a row under SIZE and AMP: the lead, 11.14)
+  x += 85;
+  section(x, y, 76, "STRUM", PK, 128);
+  K(13, x, y + 11, "TIME"); K(15, x + 38, y + 11, "HUMAN");
+  keys(x, y + 51, P(14), ["DOWN", "UP", "ALT"], PK);
+  x += 85;
+  // the CHORD box (11.1, at the rack's right end: the lead): its chart, then its root and its colour
+  section(x, y, 210, "CHORD", ACC.ok, 128);
   const cur = S.sshapes ? Array.from(S.sshapes.subarray(ch * 6, ch * 6 + (tu === 6 ? 4 : 6))) : [];
   if (ch && cur.length) stChart(x, y + 14, 66, 62, cur, c); else text(x + 4, y + 36, "OPEN", DIM);
   text(x + 74, y + 16, stChordName(ch), c, 2);
@@ -5281,21 +6232,6 @@ function drawStrum(x, y) {
   }
   const ov = hit(x + 168, y + 16, 42, 14, { tip: "Open strings: no chord fretted", click: () => setCh(0) });
   fillr(x + 168, y + 16, 42, 14, !ch ? fade(ACC.ok, 0.5) : ov ? GREY : OFF); text(x + 172, y + 19, "OPEN", !ch ? INK : DIM);
-  x += 218;
-  section(x, y, 158, "NECK", ACC.mix);
-  const tov = hit(x, y + 14, 158, 14, { tip: "Tuning: " + ST_TUNEW[tu] + ". Click to choose", click: () => openMenu(mouse.x, mouse.y, "TUNING", ST_TUNEW.map((nm, i) => ({ label: nm, on: i === tu, pick: () => setInt(2, P(0), i) }))) });
-  fillr(x, y + 14, 158, 14, tov ? GREY : OFF); text(x + 3, y + 17, ST_TUNEW[tu] + "  " + (tu === 7 ? [21, 22, 23, 24, 25, 26].map((i) => P(i).text).join(" ") : ST_OPEN[tu].filter((n) => n >= 0).map((n) => NOTES[n % 12]).join("")), INK);
-  K(1, x, y + 34, "CAPO", 34); K(17, x + 34, y + 34, "HAND", 34); K(18, x + 68, y + 34, "STRING", 50); K(19, x + 118, y + 34, "VEL", 38);      // STRING wider: NEAREST and STRING 1 whole (review H)
-  if (tu === 7) [21, 22, 23, 24, 25, 26].forEach((id, i) => K(id, x + i * 26, y + 72, "S" + (i + 1), 26));
-  else { K(13, x, y + 72, "STRUM", 39); K(15, x + 39, y + 72, "HUMAN", 39); K(20, x + 78, y + 72, "LEVEL", 39); }
-  x += 166;
-  section(x, y, 196, "STRING & PICK", ACC.fx);
-  [[2, "DECAY"], [3, "DAMP"], [4, "STIFF"], [5, "PICK"], [6, "HARD"]].forEach(([id, l], i) => K(id, x + i * 39, y + 14, l, 39));
-  K(7, x, y + 52, "SYMPATHY", 49);
-  x += 204;
-  section(x, y, 158, "BODY & AMP", ACC.clip);
-  choice(x, y + 14, 158, 2, P(8), ["WOOD", "STEEL", "BOX"]);
-  K(9, x, y + 32, "SIZE", 39); K(10, x + 39, y + 32, "MIX", 39); K(11, x + 78, y + 32, "AMP", 39); K(12, x + 117, y + 32, "DRIVE", 39);
 }
 // The large view: the neck across the page, the chord's shape on it, and every chord to choose and edit. A click on a
 // string at a fret puts a finger there (again on that finger takes it off: the string open); at the nut, the string is
@@ -5318,46 +6254,104 @@ function stEdit(chord, fret) {
   fret.forEach((f, s) => set(3 + at * 8 + s, f));
   if (at === n) set(0, n + 1);
 }
+// STRUM's large view, as mock-up 15 draws it (docs/DEVICES-PLAN.md 11.4, 11.14): THE NECK (frets 0 to 12 scaled as a
+// neck's are and numbered, the string letters, the chord's fingers numbered and dragged along it, a click putting a
+// finger or, at the nut, leaving a string out); the right hand's strings, strummed by dragging and plucked where
+// clicked; CHORDS: the seven chords with MAJOR / MINOR, 7TH, SUS / ADD; TUNING and CAPO; the CHORD box (11.1) beside
+// them; FORGET for an edited shape; MORE (HAND, STRING, VEL, LEVEL, and S1 to S6 while TUNING is OWN) at the lower right
+const ST_LONG = ["MAJOR", "MINOR", "DIMINISHED", "7", "MAJOR 7", "MINOR 7", "MINOR 7 FLAT 5", "SUS 4", "SUS 2", "ADD 9"];
+const stLong = (c) => !c ? "OPEN STRINGS" : NOTES[Math.floor((c - 1) / 10)] + " " + ST_LONG[(c - 1) % 10];
+const stHead = () => { const ch = val(par.get(16)), w = stShapeWords().split(",")[0]; return stLong(ch) + (ch ? ", " + w + " SHAPE" : ""); };      // the large view's head: "A MINOR, OPEN SHAPE"
+let stFinger = null;                                    // a finger in the hand: { s, f } while it is dragged along the neck
+function stFingers(fret) {                              // which finger each fretted string takes: three or more at the lowest fret are one barre, finger 1; then the lowest fret first, the lower string first at a fret
+  const order = fret.map((f, s) => [f, s]).filter(([f]) => f > 0).sort((p, q) => p[0] - q[0] || p[1] - q[1]), out = fret.map(() => 0);
+  const lo = order.length ? order[0][0] : 0, barre = order.filter(([f]) => f === lo).length >= 3;
+  let n = barre ? 1 : 0;
+  order.forEach(([f, s]) => { out[s] = barre && f === lo ? 1 : Math.min(4, ++n); });
+  return out;
+}
+function stMore(x, y) {                                  // MORE (11.14): its values, each of its kind, in cells 37 wide, two rows at most
+  const P = (i) => par.get(i), own = val(P(0)) === 7, c = ACC.dev, w = 37 * (own ? 6 : 4);
+  section(x, y, w, "MORE", c, own ? 92 : 50);
+  knobCell(2, P(17), x, y + 10, "HAND", 37);
+  { const p = P(18), cur = val(p), words = ["NEAREST", "STRING 1", "STRING 2", "STRING 3", "STRING 4", "STRING 5", "STRING 6"];      // STRING: a longer choice, a list
+    text(x + 37 + ((37 - tw("STRING")) >> 1), y + 10, "STRING", DIM);
+    const over = hit(x + 38, y + 21, 35, 9, { tip: "String: " + words[cur] + ". Click for the list", click: () => openMenu(x + 38, y + 31, "STRING", words.map((wd, i) => ({ label: wd, on: i === cur, pick: () => { setInt(2, p, i); say("STRING " + wd + "."); } }))), menu: (pt) => modWithMenu(2, p, pt) });
+    fillr(x + 38, y + 21, 35, 9, over ? INK : c); text(x + 40, y + 22, fitw(cur ? "S " + cur : "NEAR", 31), PAPER); }
+  knobCell(2, P(19), x + 74, y + 10, "VEL", 37); knobCell(2, P(20), x + 111, y + 10, "LEVEL", 37);
+  if (own) for (let i = 0; i < 6; i++) {                 // S1 to S6 while TUNING is OWN: a note each, from its list
+    const p = P(21 + i), bx = x + i * 37, words = Array.from({ length: 61 }, (_, k) => noteName(24 + k));
+    text(bx + ((37 - tw("S" + (i + 1))) >> 1), y + 52, "S" + (i + 1), DIM);
+    const over = hit(bx + 1, y + 63, 35, 9, { tip: "Own tuning, string " + (i + 1) + ": " + p.text + ". Click for the list", click: () => openMenu(bx, y + 73, "STRING " + (i + 1), words.map((wd, k) => ({ label: wd, on: k === val(p), pick: () => setInt(2, p, k) }))), menu: (pt) => modWithMenu(2, p, pt) });
+    fillr(bx + 1, y + 63, 35, 9, over ? INK : c); text(bx + 3, y + 64, fitw(p.text, 31), PAPER);
+  }
+}
 function drawStrumBig(x, top, Wd, h) {
-  const P = (i) => par.get(i), c = PAL[sel.t], V = S.sview, SH = S.sshapes;
-  if (!P(26)) return;
-  const tu = val(P(0)), ns = tu === 6 ? 4 : 6, ch = val(P(16)), capo = val(P(1)), nf = 13;      // thirteen frets in sight, from the nut, or further up where the shape is (it may reach fret 19)
-  const nw = Math.min(900, Math.floor(Wd * 0.56)), nh = Math.max(60, Math.min(170, h - 54)), fw = Math.floor((nw - 40) / nf), sp = nh / ns;
-  const fret = SH && ch ? Array.from(SH.subarray(ch * 6, ch * 6 + ns)) : [], hi = Math.max(0, ...fret), bo = hi > nf ? hi - nf : 0;
-  const edited = SH && ch ? SH[121 * 6 + ch] > 0 : false;
-  text(x, top + 6, stChordName(ch) + (edited ? "  (YOUR SHAPE)" : ch ? "  (FOUND NEAR THE HAND)" : "") + (capo ? "  CAPO " + capo : ""), c);
-  if (edited) button(x + nw - 70, top + 2, 70, 14, "FORGET", false, { tip: "Put back the shape found for " + stChordName(ch), click: () => stEdit(ch, null) }, c);
-  const ny = top + 22;
-  for (let f = 0; f <= nf; f++) rect(x + 40 + f * fw, ny, f === 0 && !bo ? 3 : 1, nh, f === 0 && !bo ? FG : fade(FG, 0.4));
-  for (let k = 1; k <= nf; k++) if ([3, 5, 7, 9, 12, 15, 17, 19].includes(k + bo)) { fillr(x + 40 + Math.round((k - 0.5) * fw) - 3, ny + nh + 4, 6, 6, DIM); text(x + 40 + Math.round((k - 0.5) * fw) - 3, ny + nh + 12, String(k + bo + capo), DIM); }
-  if (capo) { fillr(x + 34, ny - 3, 8, nh + 6, ACC.clip); text(x + 4, ny + nh + 12, "CAPO", ACC.clip); }
+  const P = (i) => par.get(i), c = PAL[sel.t], V = S.sview, SH = S.sshapes, DEVC = ACC.dev, O = "#f07a28";
+  if (!P(27)) return;
+  FG = DEVC;
+  const Y0 = top - 16, tu = val(P(0)), ns = tu === 6 ? 4 : 6, ch = val(P(16)), capo = val(P(1));
+  const nx = x + 60, ny = Y0 + 30, nw = 560, nh = 130, fx = (f) => nx + Math.round(nw * (1 - Math.pow(0.5, f / 12)) * 2 * 0.98);
+  const fret = SH && ch ? Array.from(SH.subarray(ch * 6, ch * 6 + ns)) : [], edited = SH && ch ? SH[121 * 6 + ch] > 0 : false;
+  const sy = (s) => Math.round(ny + 8 + (ns - 1 - s) * (nh - 16) / Math.max(1, ns - 1));      // string s (low first) on the neck: the high string on top, as the letters go
+  const LET = tu === 7 ? [0, 1, 2, 3, 4, 5].map((i) => P(21 + i).text.replace(/[0-9-]/g, "")) : (tu === 6 ? ["E", "A", "D", "G"] : ST_OPEN[tu].filter((n) => n >= 0).map((n) => NOTES[n % 12]));
+  text(x + 4, Y0 + 20, "THE NECK", DIM);
+  rect(nx, ny, nw, nh, fade(O, 0.22));
+  for (let f = 0; f <= 12; f++) { rect(fx(f), ny, f ? 2 : 4, nh, f ? DIM : INK); const n = String(f + (f ? capo : 0)); text(fx(f) - (tw(n) >> 1), ny + nh + 4, n, DIM); }
+  if (capo) { fillr(fx(0) - 6, ny - 3, 5, nh + 6, ACC.clip); text(x + 4, ny + nh + 4, "CAPO " + capo, ACC.clip); }
+  const fingers = stFingers(fret);
   for (let s = 0; s < ns; s++) {
-    const yy = Math.round(ny + nh - sp * (s + 0.5)), f = fret[s];
-    rect(x + 40, yy, nw - 40, s < 2 ? 2 : 1, fade(FG, 0.75));
-    for (let k = 0; k <= nf; k++) {                       // 0 the nut (left of it), k a finger between fret lines k - 1 and k
-      hit(k ? x + 40 + (k - 1) * fw : x, yy - sp / 2, k ? fw : 40, sp, { tip: ch ? (k ? "String " + (s + 1) + " at fret " + (k + bo + capo) + ": click to put a finger there" : "String " + (s + 1) + ": click to leave it out, or back in open") : "Choose a chord first, then shape it here",
-        click: () => { if (!ch || !fret.length) return; const nfr = fret.slice(); nfr[s] = k ? (f === k + bo ? 0 : k + bo) : f < 0 ? 0 : -1; stEdit(ch, nfr); } });
+    const yy = sy(s), f = fret[s];
+    text(x + 46, yy - 3, LET[s] || "", DIM);
+    rect(nx, yy, nw, 1 + (s < 2 ? 1 : 0), fade(DEVC, 0.85));
+    for (let k = 0; k <= 12; k++) {                       // a click: a finger there (again: off, the string open); at the nut, the string out or back in
+      const x0 = k ? fx(k - 1) : nx - 14, x1 = k ? fx(k) : fx(0) + 2;
+      hit(x0, yy - 9, x1 - x0, 18, { tip: ch ? (k ? "String " + LET[s] + " at fret " + (k + capo) + ": click to put a finger there, again to take it off" : "String " + LET[s] + ": click to leave it out, or back in open") : "Choose a chord first, then shape it here",
+        click: () => { if (!ch || !fret.length) return; const nfr = fret.slice(); nfr[s] = k ? (f === k ? 0 : k) : f < 0 ? 0 : -1; stEdit(ch, nfr); } });
     }
-    if (f < 0) text(x + 4, yy - 3, "X", DIM);
-    else if (f === 0) box(x + 26, yy - 4, 9, 9, c);
-    else if (f > 0) fillr(x + 40 + Math.round((f - bo - 0.5) * fw) - 6, yy - 6, 13, 13, c);
-    const o = V ? stOff(s) : 0;
-    if (V && V[o + 2] > 0.002) rect(x + nw - 4, yy - 3, 4, 7, INK);
-  }
-  // every chord, beside the neck: a row a root, a cell a colour; the ones with a kept shape marked; a click frets it
-  const tx = x + nw + 24, cw = Math.max(30, Math.floor((Wd - nw - 24 - 22) / 10)), rh = Math.max(11, Math.min(16, Math.floor((h - 18) / 13))), ty = top + 4;
-  ST_COL.forEach((k, i) => text(tx + 22 + i * cw + 2, ty, fitw(k || "MAJ", cw - 4), DIM));
-  for (let r = 0; r < 12; r++) {
-    const by = ty + 12 + r * rh;
-    text(tx, by + (rh - 10) / 2 + 1, NOTES[r], DIM);
-    for (let k = 0; k < 10; k++) {
-      const v = 1 + r * 10 + k, bx = tx + 22 + k * cw, mine = SH && SH[121 * 6 + v] > 0;
-      const over = hit(bx, by, cw - 2, rh - 1, { tip: stChordName(v) + (mine ? ", your shape" : "") + ". Click to fret it", click: () => setInt(2, P(16), v) });
-      fillr(bx, by, cw - 2, rh - 1, v === ch ? fade(c, 0.5) : over ? GREY : OFF);
-      if (mine) rect(bx + cw - 7, by + 2, 3, 3, c);
-      text(bx + 2, by + (rh - 10) / 2 + 1, fitw(stChordName(v), cw - 6), v === ch ? INK : mine ? c : DIM);
+    if (f < 0) text(nx - 10, yy - 3, "X", DIM);
+    else if (f > 0 && f <= 12) {                         // a finger: numbered, dragged along the string to another fret
+      const held = stFinger && stFinger.s === s, cx = held ? Math.max(fx(0) + 4, Math.min(fx(12) - 4, mouse.x - OX)) : Math.round((fx(f - 1) + fx(f)) / 2);
+      hit(cx - 6, yy - 6, 13, 13, { tip: "Finger " + fingers[s] + " on string " + LET[s] + " at fret " + (f + capo) + ". Drag it along the neck to another fret",
+        start: () => { stFinger = { s, f }; return 0; }, drag: () => {},
+        end: () => { const mx = mouse.x - OX; let k = 1; while (k < 12 && fx(k) < mx) k++; stFinger = null; if (k !== f) { const nfr = fret.slice(); nfr[s] = k; stEdit(ch, nfr); say("FINGER " + fingers[s] + " TO FRET " + (k + capo) + "."); } } });
+      fillr(cx - 5, yy - 5, 11, 11, INK); const fn = String(fingers[s]); text(cx - (tw(fn) >> 1), yy - 3, fn, PAPER);
     }
   }
+  if (edited) button(nx + nw - 60, Y0 + 16, 60, 11, "FORGET", false, { tip: "Put back the shape found for " + stChordName(ch), click: () => { stEdit(ch, null); say("SHAPE FORGOTTEN: THE ONE FOUND IS BACK."); } }, DEVC);
+  { // the right hand: the strings again, short, strummed by dragging across them, plucked where clicked
+    const sx = x + 640;
+    well(sx, ny, 200, nh, DEVC); stRackStrings(sx, ny, 200, nh);
+    if (stLast >= 0) { const py = Math.round(ny + 6 + stLast * (nh - 12) / 5); fillr(Math.min(sx + 190, Math.max(sx + 2, mouse.x - OX - 4)), py - 4, 9, 9, INK); }      // (the pick, where the hand is)
+  }
+  { // CHORDS: the seven, and which kind of chord they are
+    const by = Y0 + h - 38 + 16;
+    text(x + 4, by + 4, "CHORDS", DIM);
+    for (let i = 0; i < 7; i++) {
+      const v = stDegChord(i), on = v > 0 && v === ch, bx = x + 60 + i * 44, lab = v > 0 ? stShort(v) : "";
+      const over = v > 0 && hit(bx, by, 42, 16, { tip: "Degree " + (i + 1) + ": " + stChordName(v) + (on ? ", fretted" : ". Click to fret it"), click: () => { setInt(2, P(16), v); say("CHORD " + stChordName(v) + "."); } });
+      fillr(bx, by, 42, 16, on ? DEVC : OFF); if (over) box(bx, by, 42, 16, INK); text(bx + ((42 - tw(lab)) >> 1), by + 4, lab, on ? PAPER : DEVC);
+    }
+    ["MAJOR / MINOR", "7TH", "SUS / ADD"].forEach((l, i) => button(x + 380 + i * 71, by + 2, 70, 10, l, stMode === i, { tip: "The seven chords as " + (i === 0 ? "their triads, major or minor as the scale has them" : i === 1 ? "sevenths" : "sus chords") + (stMode === i ? ", as they are" : ". Click for that"),
+      click: () => { stMode = i; const d = [0, 1, 2, 3, 4, 5, 6].find((k) => stDegChord(k, 0) === ch || stDegChord(k, 1) === ch || stDegChord(k, 2) === ch); if (d !== undefined) setInt(2, P(16), stDegChord(d)); say("THE CHORDS AS " + l.replace(" / ", " OR ") + "."); } }, DEVC));
+    numCell(2, P(0), x + 640, by - 2, 76, "TUNING", DEVC); numCell(2, P(1), x + 720, by - 2, 40, "CAPO", DEVC);
+  }
+  { // the CHORD box (11.1), beside them: every root and colour
+    const bx = x + 860, by = ny;
+    if (bx + 210 < x + Wd) {
+      section(bx, by, 210, "CHORD", ACC.ok, 116);
+      if (ch) stRoot = Math.floor((ch - 1) / 10);
+      for (let r = 0; r < 12; r++) { const cx = bx + (r % 6) * 35, cy = by + 12 + Math.floor(r / 6) * 15, on = ch && Math.floor((ch - 1) / 10) === r;
+        const over = hit(cx, cy, 34, 14, { tip: "Root " + NOTES[r], click: () => { stRoot = r; setInt(2, P(16), 1 + r * 10 + (ch ? (ch - 1) % 10 : 0)); } });
+        fillr(cx, cy, 34, 14, on ? fade(c, 0.5) : over ? GREY : OFF); text(cx + 3, cy + 3, NOTES[r], on ? INK : DIM); }
+      for (let k = 0; k < 10; k++) { const cx = bx + (k % 5) * 42, cy = by + 46 + Math.floor(k / 5) * 15, on = ch && (ch - 1) % 10 === k, nm = ST_COL[k] || "MAJ";
+        const over = hit(cx, cy, 41, 14, { tip: NOTES[stRoot] + " " + nm + ". Click to fret it", click: () => setInt(2, P(16), 1 + stRoot * 10 + k) });
+        fillr(cx, cy, 41, 14, on ? fade(c, 0.5) : over ? GREY : OFF); text(cx + 2, cy + 3, nm, on ? INK : DIM); }
+      const ov = hit(bx, by + 80, 42, 14, { tip: "Open strings: no chord fretted", click: () => setInt(2, P(16), 0) });
+      fillr(bx, by + 80, 42, 14, !ch ? fade(ACC.ok, 0.5) : ov ? GREY : OFF); text(bx + 4, by + 83, "OPEN", !ch ? INK : DIM);
+    }
+  }
+  { const own = val(P(0)) === 7, mw = 37 * (own ? 6 : 4), mh = own ? 92 : 50; stMore(x + Wd - mw - 6, Y0 + h + 16 - mh - 6); }      // MORE, the last thing at the lower right
 }
 // EVIL GENIUS (docs/DEVICES-PLAN.md 5.5): a whole SID chip a voice, with PAL, three modulators inside it that move
 // once a frame. Its picture is the owner's Evil Genius (js/genius.js), alive by the device itself (S.evview, core/view.c
@@ -5374,6 +6368,9 @@ const EV_TO = ["OFF", "PITCH", "PITCH 1", "PITCH 2", "PITCH 3", "WIDTH 1", "WIDT
 const EV_CHORDS = [[0, 12], [0, 7], [0, 4, 7], [0, 3, 7], [0, 5, 7], [0, 4, 7, 10], [0, 3, 7, 10], [0, 4, 7, 11], [0, 3, 6]];
 const EV_BITS = [0, 1, 2, 4, 8, 3, 5, 6, 7], EV_OFBITS = (b) => (b & 8 ? 4 : Math.max(0, EV_BITS.indexOf(b & 7)));      // the nine waves' bits (TRI 1, SAW 2, PUL 4, NOI 8); noise does not combine
 const EV_PK = "#f25fa7", EV_VI = "#9b7bff";
+// the SID's envelope times for a setting of 0..15, in seconds, as its data sheet gives them: attack; decay and release
+const EV_ATK = [0.002, 0.008, 0.016, 0.024, 0.038, 0.056, 0.068, 0.08, 0.1, 0.25, 0.5, 0.8, 1, 3, 5, 8];
+const EV_DR = EV_ATK.map((t) => t * 3);
 const isEvil = (t) => { const d = model && CAT && find(model.tracks[t].devices, "src"), y = d && CAT.byType.get(d.type); return !!y && y.panel === "evil"; };
 const evPitch = (to) => to >= 1 && to <= 4;
 let evMod = 0, evOsc = 0, evEnv = 0;
@@ -5393,7 +6390,7 @@ function evSprite(x, y, d, k) { for (let i = 0; i < d.length; i += 5) rect(x + d
 // frames) with a light under them stepping with the beat. V: the picture's numbers, or null
 const evIh = (a, b) => { let h = (Math.imul(a, 0x9E3779B1) ^ Math.imul((b + 0x7F4A7C15) >>> 0, 0x85EBCA77)) >>> 0; h = Math.imul(h ^ (h >>> 15), 0x2C1B3C6D) >>> 0; return (h ^ (h >>> 12)) >>> 0; };     // ui_idle.c's ih
 function evClock(V) {                                   // the frame clock in frames, frames a second, the beat (-1 stopped) and how far into it
-  return V ? { clk: V[EV.RUN], fps: V[EV.RUN + 1] > 0 ? V[EV.RUN + 1] : 50, beat: V[EV.RUN + 2], frac: V[EV.RUN + 3] } : { clk: 0, fps: 50, beat: -1, frac: 0 };
+  return V ? { clk: V[EV.RUN], fps: V[EV.RUN + 1] > 0 ? V[EV.RUN + 1] : 50, beat: V[EV.RUN + 2], frac: V[EV.RUN + 3] } : { clk: performance.now() / 20, fps: 50, beat: -1, frac: 0 };     // (no picture from the engine yet: it lives by the page's own clock)
 }
 function evMachine(x, y, k, V) {
   const { clk, fps, beat, frac } = evClock(V), t = clk / 50, playing = beat >= 0;
@@ -5489,6 +6486,38 @@ function evStairs(x, y, w, h, V, k, n, c, names) {
 const evRange = (v) => { const d = v * 2 - 1, a = Math.abs(d), r = a >= 0.665 ? 3 : a >= 0.335 ? 2 : a > 0.001 ? 1 : 0; return d < 0 ? -r : r; };   // a chord's octaves on a pitch from DEPTH, as core/evil.c ev_range
 const evOwnLen = (B, k) => { const n = B[k * EV.OWNN + EV.OLEN] | 0; return n < 1 ? 16 : Math.min(16, n); };   // as core/evil.h reads it: never drawn, all sixteen
 // OWN drawn on its sixteen steps: drag in a column for that step; the marks at its foot are LENGTH (the line) and LOOP (the flag)
+// a row's caption as mock-up 19 words it: frames a note and range (a chord), frames a cycle and fade (a wave), steps,
+// frames a step and the loop point (OWN)
+function evCaption(k) {
+  const P = (i) => par.get(i), w = val(P(EV.PAL(k, 0))), to = val(P(EV.PAL(k, 1))), sp = P(EV.PAL(k, 2)).text.replace(/ FR(AMES?)?$/, ""), n = parseInt(sp) || 1, fade = P(EV.PAL(k, 5)), fd = fade ? fade.v * 2 - 1 : 0;
+  const frames = (q) => q + (q === 1 ? " FRAME" : " FRAMES");
+  if (w === 7) { const B = evBlob(), len = evOwnLen(B, k), loop = Math.max(1, Math.min(len, (B[k * EV.OWNN + EV.OLOOP] | 0) || 1)); return len + " STEPS, " + frames(n) + " A STEP" + (loop > 1 ? ", LOOPS FROM " + loop : ", ROUND AND ROUND"); }
+  if (w >= 8) { const r = evRange(P(EV.PAL(k, 3)).v); return frames(n) + " A NOTE" + (evPitch(to) && r ? ", " + (r > 0 ? "UP " : "DOWN ") + Math.abs(r) + (Math.abs(r) === 1 ? " OCTAVE" : " OCTAVES") : ""); }
+  return frames(n) + " A CYCLE" + (Math.abs(fd) < 0.01 ? "" : fd > 0 ? ", FADES IN" : ", FADES OUT");
+}
+// OWN in the large view (11.11): its 48 frames as stairs, the one being played bright; a handle a step, dragged up and
+// down for its value; the LOOP flag at the top where it loops from (dragged across), and a dotted line where it has
+// played through once (dragged across: its LENGTH)
+function evOwnBig(x, y, w, h, V, k, c) {
+  const ox = OX, B = evBlob(), b0 = k * EV.OWNN, len = evOwnLen(B, k), loop = Math.max(1, Math.min(len, (B[b0 + EV.OLOOP] | 0) || 1)), fwid = Math.floor(w / 48);
+  const fps = Math.max(1, parseInt(par.get(EV.PAL(k, 2)).text) || 1), pitch = evPitch(val(par.get(EV.PAL(k, 1)))), mid = y + Math.floor((h - 4) / 2), half = (h - 14) / 2;
+  evStairs(x, y, w, h, V, k, 48, c, false);
+  const put = (i, v) => evBlobSet(b0 + i, pitch ? Math.round(Math.round(v * 24 / 100) * 100 / 24) : v);
+  for (let s = 0; s < Math.min(16, len); s++) {           // a handle a step, where the step first plays
+    const fx0 = s * fps; if (fx0 >= 48) break;
+    const v = B[b0 + s] | 0, hx = x + fx0 * fwid + (fwid >> 1) - 2, hy = Math.round(mid - v / 100 * half) - 2;
+    rect(hx, hy, 5, 5, PAPER); box(hx, hy, 5, 5, INK);
+    hit(hx - 2, hy - 2, 9, 9, { tip: "Step " + (s + 1) + ": " + (pitch ? Math.round(v * 24 / 100) + " semitones" : v) + ". Drag up or down", start: () => v, drag: (d, v0) => put(s, Math.max(-100, Math.min(100, Math.round(v0 - d.dy / half * 100)))) });
+  }
+  const mark = (f, lab, tip, set) => {                   // a dotted line at a frame, with its flag
+    const lx = x + f * fwid; if (f <= 0 || f >= 48) return;
+    for (let d = 0; d < h - 2; d += 2) rect(lx, y + d, 1, 1, INK);
+    if (lab) { fillr(lx, y, tw(lab) + 6, 9, INK); text(lx + 3, y + 1, lab, PAPER); }
+    hit(lx - 3, y, Math.max(7, lab ? tw(lab) + 6 : 7), h, { tip, start: () => 0, drag: () => set(Math.max(1, Math.min(16, Math.round((mouse.x - ox - x) / fwid / fps)))) });
+  };
+  if (loop > 1) mark((loop - 1) * fps, "LOOP", "LOOP: from step " + loop + ", after the steps before it play once. Drag across", (n) => evBlobSet(b0 + EV.OLOOP, Math.min(len, n + 1)));
+  mark(len * fps, "", "Played through: " + len + " steps. Drag across for its LENGTH", (n) => { evBlobSet(b0 + EV.OLEN, n); if (loop > n) evBlobSet(b0 + EV.OLOOP, n); });
+}
 function evOwnEdit(x, y, w, h, k, c, big) {
   const ox = OX;                                        // (kept: a press and a drag come between pictures, when OX is not this view's)
   const B = evBlob(), b0 = k * EV.OWNN, len = evOwnLen(B, k), loop = Math.max(1, Math.min(len, (B[b0 + EV.OLOOP] | 0) || 1)), sw = Math.floor(w / 16), mid = y + Math.floor((h - 10) / 2);
@@ -5538,7 +6567,7 @@ function drawEvil(x, y) {
   // PAL: the machine, the clock, then the chosen modulator
   let sx = x;
   section(sx, y, 282, "PAL", GN);
-  text(sx + 24, y, "CLOCK", DIM); choice(sx + 56, y - 2, 72, 2, P(EV.CLOCK), ["50", "X2", "X4"], GN);      // (in the head: the machine and its room take the column)
+  text(sx, y + 125, "CLOCK", DIM); choice(sx + 32, y + 123, 68, 2, P(EV.CLOCK), ["50", "X2", "X4"], GN);      // (under the machine and its room: 11.11)
   well(sx, Y(13), 104, EVR.H + 4, GN); evMachine(sx + 2, Y(15), 1, V); evRoom(sx + 2, Y(15), 1, V, false);
   hit(sx, Y(13), 104, EVR.H + 4, { tip: "The Evil Genius: the SID chip's brain. Its liquid boils by PAL's frame clock; it laughs while a note sounds; the left screen is the wave leaving the chip, the right one modulator " + (evMod + 1) });
   const x0 = sx + 110, k = evMod, w = val(P(EV.PAL(k, 0))), to = val(P(EV.PAL(k, 1))), chord = w >= 8, own = w === 7;
@@ -5576,7 +6605,8 @@ function drawEvil(x, y) {
   // FILTER: the curve the bits make, the bits, and which oscillators pass through it
   sx += 159; section(sx, y, 130, "FILTER", O);
   const mode = val(P(EV.MODE)), fin = val(P(EV.IN));
-  well(sx, Y(13), 130, 40, O); evFilterCurve(sx + 1, Y(14), 128, 38, mode, P(EV.FREQ).v, P(EV.RES).v, O); text(sx + 3, Y(15), String(val(P(EV.FREQ))), INK);
+  const evCut = S.live && S.live.length > 32 && S.live[32] >= 0 ? S.live[32] : P(EV.FREQ).v;      // the cutoff the newest voice has now, its envelope, key and PAL in it (9.5)
+  well(sx, Y(13), 130, 40, O); evFilterCurve(sx + 1, Y(14), 128, 38, mode, evCut, P(EV.RES).v, O); text(sx + 3, Y(15), String(val(P(EV.FREQ))), INK);
   pad2(sx, Y(13), 130, 40, 2, P(EV.FREQ), P(EV.RES), "The filter: " + P(EV.MODE).text + ". Drag across for FREQ, up and down for RES");
   evBits(sx, Y(57), ["LP", "BP", "HP"], mode, O, 20, (l, on) => "The filter's " + l + " bit, " + (on ? "lit" : "off") + ". LP and HP together are the notch; none, no filter", (nb) => setInt(2, P(EV.MODE), nb));
   text(sx + 72, Y(59), "IN", DIM);
@@ -5587,9 +6617,10 @@ function drawEvil(x, y) {
   sx += 139; section(sx, y, 104, "ENV", YE);
   ["1", "2", "3", "FILTER"].forEach((l, i) => button(sx + [0, 15, 30, 45][i], Y(13), i < 3 ? 14 : 40, 11, l, i === evEnv, { tip: i < 3 ? "The chip's envelope " + l + ", for oscillator " + l : "The filter's envelope, a software one: the chip has none", click: () => { evEnv = i; } }, YE));
   const ids = evEnv < 3 ? [0, 1, 2, 3].map((f) => EV.ENV(evEnv, f)) : [EV.FA, EV.FD, EV.FS, EV.FR], ps = ids.map(P);
-  well(sx, Y(26), 104, 34, YE); envPic(sx + 1, Y(27), 102, 32, ps[0].v, ps[1].v, ps[2].v, ps[3].v, null, 2, ps);
+  well(sx, Y(26), 104, 34, YE); envPic(sx + 1, Y(27), 102, 32, ps[0].v, ps[1].v, ps[2].v, ps[3].v, evEnv === 3 ? (S.live ? [S.live[1], S.live[2]] : null) : NOTE, 2, ps,
+    evEnv === 3 ? null : [EV_ATK[val(ps[0])], EV_DR[val(ps[1])], 0, EV_DR[val(ps[3])]]);      // the filter's from the engine; a chip's by the newest note's times, the chip's own (9.5)
   ["A", "D", "S", "R"].forEach((l, i) => K(ids[i], sx + i * 26, Y(64), l, 26));
-  if (evEnv === 0) numCell(2, P(EV.RESTART), sx, Y(103), 60, "RESTART", YE);
+  if (evEnv === 0) numCell(2, P(EV.RESTART), sx, Y(103), 60, "RESTART", YE);     // RESTART on tab 1, LINK on tabs 2 and 3 (11.11 as corrected)
   if (evEnv === 1 || evEnv === 2) { const lp = P(evEnv === 1 ? EV.LINK2 : EV.LINK3), on = val(lp) > 0; button(sx + 64, Y(107), 40, 11, "LINK", on, { tip: "Envelope " + (evEnv + 1) + (on ? " follows envelope 1. Click to give it its own" : " is its own. Click for it to follow envelope 1"), click: () => setInt(2, lp, on ? 0 : 1) }, YE); }
   if (evEnv === 3) K(EV.FENV, sx + 64, Y(98), "ENV", 40);
   // VOICE
@@ -5608,18 +6639,19 @@ function drawEvilBig(x, top, Wd, h) {
   const m = Wd >= 222 + 240 + 24 + 300 && h >= 2 * EVR.H + 30 ? 2 : 1, mw = 102 * m;   // the machine and its room at two dots a cell when the frames and the chip (300 at the right) still fit, else at one
   well(x + 2, top + 2, mw, EVR.H * m + 4, GN); evMachine(x + 4, top + 4, m, V); evRoom(x + 4, top + 4, m, V, true);
   const clk = ["50", "100", "200"][val(P(EV.CLOCK))], ty = top + EVR.H * m + 12;
-  if (m === 2) text(x + 4, ty, "CLOCK " + clk + " A SECOND    FRAME " + (V ? V[1] : 0), DIM);
-  else { text(x + 4, ty, "CLOCK " + clk + " A SECOND", DIM); text(x + 4, ty + 10, "FRAME " + (V ? V[1] : 0), DIM); }
-  const fx = x + mw + 18, fw = Math.max(240, Math.min(560, Wd - mw - 18 - 24 - 300)), rh = Math.max(46, Math.min(70, Math.floor((h - 40) / 3)));
+  if (m === 2) text(x + 4, ty, "CLOCK " + clk + " HZ    FRAME " + (V ? V[1] : 0), DIM);      // ("50 HZ": 11.11)
+  else { text(x + 4, ty, "CLOCK " + clk + " HZ", DIM); text(x + 4, ty + 10, "FRAME " + (V ? V[1] : 0), DIM); }
+  const fx = x + mw + 18, fw = Math.max(240, Math.min(560, Wd - mw - 18 - 24 - 300)), rh = Math.max(46, Math.min(70, Math.floor((h - 76) / 3)));
   const head = "THE FRAMES: WHAT THE BRAIN WRITES TO THE CHIP, A COLUMN A FRAME";
   text(fx, top + 4, tw(head) <= fw ? head : "THE FRAMES, A COLUMN A FRAME", DIM);
+  { const fwid = Math.floor((fw - 2) / 48); for (let f = 0; f < 48; f += 8) text(fx + 2 + f * fwid, top + 15, String(f), DIM); }      // (the frame numbers 0 8 16 .. 40, under the head: 11.11)
   for (let k = 0; k < 3; k++) {
-    const w = val(P(EV.PAL(k, 0))), to = val(P(EV.PAL(k, 1))), c = cols[k], ry = top + 16 + k * (rh + 6), own = w === 7;
-    const sub = own ? "YOUR SHAPE, " + evOwnLen(evBlob(), k) + " STEPS" : P(EV.PAL(k, 2)).text + " A STEP, " + P(EV.PAL(k, 6)).text;
+    const w = val(P(EV.PAL(k, 0))), to = val(P(EV.PAL(k, 1))), c = cols[k], ry = top + 26 + k * (rh + 6), own = w === 7;
+    const sub = evCaption(k);
     text(fx, ry, (k + 1) + "  " + EV_WAVE[w] + "  >  " + EV_TO[to], c); text(fx + fw - tw(sub), ry, sub, DIM);
     hit(fx, ry, 120, 9, { tip: "Show PAL " + (k + 1) + " in the rack", click: () => { evMod = k; } });
     well(fx, ry + 10, fw, rh - 12, c);
-    if (own) evOwnEdit(fx + 1, ry + 11, fw - 2, rh - 13, k, c, true);
+    if (own) evOwnBig(fx + 1, ry + 11, fw - 2, rh - 13, V, k, c);
     else { evStairs(fx + 1, ry + 11, fw - 2, rh - 13, V, k, 48, c, true); pad2(fx + 1, ry + 11, fw - 2, rh - 13, 2, P(EV.PAL(k, 2)), P(EV.PAL(k, 3)), "PAL " + (k + 1) + ". Drag across for SPEED, up and down for DEPTH"); }
   }
   // the chip
@@ -5634,21 +6666,28 @@ function drawEvilBig(x, top, Wd, h) {
     else rect(cx + 200, Math.min(ly, top + 62), 1, Math.abs(ly - (top + 62)) + 1, fade(DV, 0.6));
   }
   const flx = cx + 104;
-  fillr(flx, top + 18, 74, 44, OFF); box(flx, top + 18, 74, 44, O); text(flx + 3, top + 20, "FILTER " + P(EV.MODE).text, O); evFilterCurve(flx + 3, top + 30, 68, 30, mode, P(EV.FREQ).v, P(EV.RES).v, O);
+  fillr(flx, top + 18, 74, 44, OFF); box(flx, top + 18, 74, 44, O); text(flx + 3, top + 20, "FILTER " + P(EV.MODE).text, O); evFilterCurve(flx + 3, top + 30, 68, 30, mode, S.live && S.live.length > 32 && S.live[32] >= 0 ? S.live[32] : P(EV.FREQ).v, P(EV.RES).v, O);
   rect(cx + 82, top + 40, flx - cx - 82, 1, DV);
   const vx = cx + 226;
   fillr(vx, top + 34, 54, 39, OFF); box(vx, top + 34, 54, 39, EV_VI); text(vx + 3, top + 36, "VOLUME", EV_VI); text(vx + 16, top + 48, "15", INK, 2);
+  rect(vx + 54, top + 53, 16, 1, INK); rect(vx + 67, top + 51, 1, 5, INK); rect(vx + 68, top + 52, 1, 3, INK);      // (the arrow out of VOLUME: 11.11)
   rect(flx + 74, top + 44, vx - flx - 74, 1, O); rect(cx + 200, top + 62, vx - cx - 200, 1, fade(DV, 0.6));
   text(cx, top + 106, "REGISTERS, AS LAST WRITTEN", DIM);
   const R = (i) => V ? V[EV.REGS + i] | 0 : 0, age = (i) => V ? V[EV.REGS + 25 + i] : 255, hx = (v, n) => v.toString(16).toUpperCase().padStart(n, "0");
-  const rows = [0, 1, 2].map((n) => ["OSC " + (n + 1), [["FREQ", hx(R(n * 7) | R(n * 7 + 1) << 8, 4), [n * 7, n * 7 + 1]], ["PW", hx(R(n * 7 + 2) | (R(n * 7 + 3) & 15) << 8, 3), [n * 7 + 2, n * 7 + 3]],
+  const rows = [0, 1, 2].map((n) => ["OSC " + (n + 1), [["FREQ", hx(R(n * 7) | R(n * 7 + 1) << 8, 4), [n * 7, n * 7 + 1]], ["PW", hx(R(n * 7 + 2) | (R(n * 7 + 3) & 15) << 8, 4), [n * 7 + 2, n * 7 + 3]],
     ["CTL", hx(R(n * 7 + 4), 2), [n * 7 + 4]], ["AD", hx(R(n * 7 + 5), 2), [n * 7 + 5]], ["SR", hx(R(n * 7 + 6), 2), [n * 7 + 6]]]]);
-  rows.push(["FILTER", [["CUT", hx((R(21) & 7) | R(22) << 3, 3), [21, 22]], ["RES", hx(R(23) >> 4, 1), [23]], ["IN", hx(R(23) & 7, 1), [23]], ["MODE", hx(R(24) >> 4 & 7, 1), [24]], ["VOL", hx(R(24) & 15, 1), [24]]]]);
+  rows.push(["FILTER", [["CUT", hx((R(21) & 7) | R(22) << 3, 3), [21, 22]], ["RES", hx(R(23) >> 4, 1), [23]], ["IN", hx(R(23) & 7, 1), [23]], ["MODE", ["OFF", "LP", "BP", "LP+BP", "HP", "NOTCH", "BP+HP", "ALL"][R(24) >> 4 & 7], [24]], ["VOL", hx(R(24) & 15, 1), [24]]]]);
   rows.forEach(([nm, cells], r) => {
     const ry = top + 118 + r * 12; let xx = cx + 44;
     text(cx, ry, nm, r === 3 ? O : DV);
     cells.forEach(([l, v, regs], i) => { const hot = V && V[0] > 0 && regs.some((q) => age(q) < 1); text(xx, ry, l, DIM); text(xx + tw(l) + 4, ry, v, hot ? INK : DIM); xx += [66, 54, 44, 50, 40][i]; });
   });
+  { // the bottom row (11.11): the chosen PAL's PAL, TO, SPEED, RANGE, TRIG, FADE
+    const k = evMod, w = val(P(EV.PAL(k, 0))), to = val(P(EV.PAL(k, 1))), chord = w >= 8, dp = P(EV.PAL(k, 3)), r = evRange(dp.v), by = top + h - 22 + 16 - 22 + 6;
+    const items = [["PAL " + (k + 1), (chord ? "CHORD " : "") + EV_WAVE[w]], ["TO", EV_TO[to]], ["SPEED", P(EV.PAL(k, 2)).text], ["RANGE", chord && evPitch(to) ? (r ? (r > 0 ? "UP " : "DOWN ") + Math.abs(r) + (Math.abs(r) === 1 ? " OCTAVE" : " OCTAVES") : "OFF") : dp.text], ["TRIG", P(EV.PAL(k, 6)).text], ["FADE", P(EV.PAL(k, 5)) ? (P(EV.PAL(k, 5)).v === 0.5 ? "NONE" : P(EV.PAL(k, 5)).text) : ""]];
+    items.forEach(([l, v], i) => { text(fx + i * 76, by, l, DIM); text(fx + i * 76, by + 10, fitw(v, 74), GN); });
+    hit(fx, by, 6 * 76, 20, { tip: "PAL " + (k + 1) + ": its words. Click a row's name above to show another PAL here" });
+  }
   if (!V || !(V[0] > 0)) {                              // the state drawn; what to do is the Info box's (review H)
     text(cx, top + 170, "NOTHING SOUNDS", DIM);
     hit(cx, top + 114, 330, 64, { tip: "The chip's registers: nothing sounds now. Play a note to see them written" });
@@ -5664,25 +6703,29 @@ const PANELS = {
   chorusfx: { w: 124, draw: (x, y, dv, m) => drawChorusFx(x, y, dv, m) },
   delayfx: { w: 198, draw: (x, y, dv, m) => drawDelay(x, y, dv, m, "MIX") }, reverbfx: { w: 198, draw: (x, y, dv, m) => drawReverb(x, y, dv, m, 0, "MIX") },
   loop: { w: 250, draw: (x, y, dv, m) => drawLoop(x, y, dv, m) }, gate: { w: 160, draw: (x, y, dv, m) => drawGate(x, y, dv, m) },
-  lofi: { w: 284, draw: (x, y, dv, m) => drawLofi(x, y, dv, m) }, multi: { w: 376, draw: (x, y) => drawMulti(x, y) }, zones: { w: 376, draw: (x, y) => drawZones(x, y) },
+  lofi: { w: 284, draw: (x, y, dv, m) => drawLofi(x, y, dv, m) }, multi: { w: 376, draw: (x, y) => drawMulti(x, y) }, zones: { w: 608, draw: (x, y) => drawZones(x, y) },
   ...Object.fromEntries(ECF.map((nm, k) => [nm, { w: ecfW(k) + ([3, 11, 16].includes(k) ? 14 : 0), draw: (x, y, dv, m) => drawEcf(k, x, y, dv, m) }])),
   tone: { w: 734, draw: (x, y) => drawTone(x, y) }, elasti: { w: 664, draw: (x, y) => drawElasti(x, y) },
-  june: { w: 698, draw: (x, y) => drawJune(x, y) }, quartet: { w: 904, draw: (x, y) => drawQuartet(x, y) },
-  waves: { w: 986, draw: (x, y) => drawWaves(x, y) },
-  strum: { w: 1100, draw: (x, y) => drawStrum(x, y) },
+  june: { w: 698, draw: (x, y) => drawJune(x, y) }, quartet: { w: 744, draw: (x, y) => drawQuartet(x, y) },
+  waves: { w: 1128, draw: (x, y) => drawWaves(x, y) },
+  strum: { w: 812, draw: (x, y) => drawStrum(x, y) },
   evil: { w: 829, draw: (x, y) => drawEvil(x, y) },
   monitor: { w: 146, draw: (x, y, dv, m) => drawMonitor(x, y, dv, m) }, transpose: { w: 96, draw: (x, y, dv, m) => drawTranspose(x, y, dv, m) },      // the MIDI effects (docs/DEVICES-PLAN.md 2.5, 2.6)
   scale: { w: 112, draw: (x, y, dv, m) => drawScale(x, y, dv, m) }, chance: { w: 96, draw: (x, y, dv, m) => drawChanceMfx(x, y, dv, m) },
   mono: { w: 96, draw: (x, y, dv, m) => drawMono(x, y, dv, m) }, harmonize: { w: 122, draw: (x, y, dv, m) => drawHarmonize(x, y, dv, m) },
-  arp: { w: 370, draw: (x, y, dv, m) => drawArp(x, y, dv, m) }, repeat: { w: 176, draw: (x, y, dv, m) => drawRepeat(x, y, dv, m) },      // group 2 (DEVICES-PLAN.md 2.1 to 2.5)
-  chord: { w: 130, draw: (x, y, dv, m) => drawChord(x, y, dv, m) }, randomnote: { w: 150, draw: (x, y, dv, m) => drawRandomNote(x, y, dv, m) },
+  arp: { w: 400, draw: (x, y, dv, m) => drawArp(x, y, dv, m) }, repeat: { w: 255, draw: (x, y, dv, m) => drawRepeat(x, y, dv, m) },      // group 2 (DEVICES-PLAN.md 2.1 to 2.5)
+  chord: { w: 255, draw: (x, y, dv, m) => drawChord(x, y, dv, m) }, randomnote: { w: 212, draw: (x, y, dv, m) => drawRandomNote(x, y, dv, m) },
   select: { w: 94, draw: (x, y, dv, m) => drawSelect(x, y, dv, m) },
-  choralroot: { w: 430, draw: (x, y, dv, m) => drawChoralRoot(x, y, dv, m) }, rake: { w: 196, draw: (x, y, dv, m) => drawRake(x, y, dv, m) },      // group 5 (2.4, 2.7, 2.8)
-  griii: { w: 250, draw: (x, y, dv, m) => drawGriii(x, y, dv, m) },
+  choralroot: { w: 406, draw: (x, y, dv, m) => drawChoralRoot(x, y, dv, m) }, rake: { w: 196, draw: (x, y, dv, m) => drawRake(x, y, dv, m) },      // group 5 (2.4, 2.7, 2.8)
+  griii: { w: 254, draw: (x, y, dv, m) => drawGriii(x, y, dv, m) },
+  utility: { w: 232, draw: (x, y, dv, m) => drawUtility(x, y, dv, m) }, widthfx: { w: 230, draw: (x, y, dv, m) => drawWidthFx(x, y, dv, m) },      // the basics (10.7)
+  scope: { w: (dev) => (dev && dev.blob && dev.blob[0] ? 393 : 315), draw: (x, y, dv, m) => drawScopeFx(x, y, dv, m) },      // (315 folded, 393 with OPTIONS open: 10.11)
+  spectrum: { w: 408, draw: (x, y, dv, m) => drawSpectrumFx(x, y, dv, m) },
+  eq8: { w: 520, draw: (x, y, dv, m) => drawEq8(x, y, dv, m) },
 };
 function panelOf(dev, m) {                             // { w, draw, name, plain } for a device of the project
   const y = dev && CAT.byType.get(dev.type), own = y && PANELS[y.panel];
-  return own ? { ...own, name: y.name, plain: false } : { w: plainW(m), draw: drawPlain, name: y ? y.name : "UNKNOWN", plain: true };
+  return own ? { ...own, w: typeof own.w === "function" ? own.w(dev) : own.w, name: y.name, plain: false } : { w: plainW(m), draw: drawPlain, name: y ? y.name : "UNKNOWN", plain: true };
 }
 
 // ---- FM TONE, FIZZ's four-operator FM voice (docs/M0-AUDIT.md 102). It has 115 values, as FIZZ has, so its panel is
@@ -6638,28 +7681,30 @@ function zonesFollow() {                                // each ZONES track is h
 }
 // the map: the keys along the bottom, each zone a block as wide as its keys and as tall as its velocity range, in its
 // group's colour; a zone sounding is lit, the chosen one outlined. big: its edges are dragged (the large view)
-function zoneMap(x, y, w, h, t, Z, big) {
+function zoneMap(x, y, w, h, t, Z, big, khh = 0) {     // khh: the keys' height under the map (0: as before)
   const zs = Z.zones, V = S && S.zs, MV = S && S.mview, c = PAL[t], ox0 = OX;
   let lo = 36, hi = 83;
   for (const q of zs) { lo = Math.min(lo, q.z[ZF.LO] | 0); hi = Math.max(hi, q.z[ZF.HI] | 0); }
   lo = Math.max(0, Math.floor(lo / 12) * 12); hi = Math.min(127, Math.ceil((hi + 1) / 12) * 12 - 1);
-  const nk = hi - lo + 1, kw = Math.max(1, Math.floor(w / nk)), mw = kw * nk, kh = big ? 20 : 9, bh = h - kh - 2, x0 = x + ((w - mw) >> 1);
+  if (khh && hi - lo < 60) { lo = Math.max(0, Math.min(lo, 24)); hi = Math.min(127, Math.max(hi, lo + 60)); }      // (five octaves at the least, as the pictures have the map)
+  const nk = hi - lo + 1, kw = Math.max(1, khh ? w / nk : Math.floor(w / nk)), mw = khh ? w : kw * nk, kh = khh || (big ? 20 : 9), bh = h - kh - 2, x0 = x + ((w - mw) >> 1);
   zGeom = { t, x: x0, y, w: mw, h, lo, kw, ox: OX };
   fillr(x0 - 1, y, mw + 2, bh, WELL);
   const sounding = (i) => !!V && (((i < 32 ? V[1] >>> i : V[2] >>> (i - 32)) & 1) === 1);
   const keyOn = (k) => !!MV && (((MV[8 + (k >> 4)] | 0) >> (k & 15)) & 1) === 1;
-  keyStrip(x0, y + bh + 2, nk, kw, kh, lo, (i) => keyOn(lo + i) ? c : null);
-  for (let o = Math.ceil(lo / 12) * 12; o <= hi && big; o += 12) text(x0 + (o - lo) * kw + 1, y + bh + 2 + kh + 2, noteName(o), DIM);
+  if (khh) { for (let i = 0; i < nk; i++) { const k = (lo + i) % 12, blk = [1, 3, 6, 8, 10].includes(k), on = keyOn(lo + i); rect(Math.round(x0 + i * kw), y + bh + 2, Math.max(1, Math.round(x0 + (i + 1) * kw) - Math.round(x0 + i * kw) - 1), kh, on ? c : blk ? OFF : DIM); } }
+  else keyStrip(x0, y + bh + 2, nk, kw, kh, lo, (i) => keyOn(lo + i) ? c : null);
+  for (let o = Math.ceil(lo / 12) * 12; o <= hi && big; o += 12) text(Math.round(x0 + (o - lo) * kw) + 1, y + bh + 2 + kh + 2, noteName(o), DIM);
   hit(x0, y, mw, bh, { tip: zs.length ? "The zones: a block a zone, as wide as its keys and as tall as its velocity range, in its group's colour. Click one to choose it; right-click for more. Drop sounds here: one lands on the key it is dropped on, several spread across from there"
     : "No zones yet. Drop sounds here from this computer, or click one in the browser: each becomes a zone. One lands on the key it is dropped on, several spread across from there; a name that ends in a note's name or number goes to that key",
     menu: () => zMapMenu(t) });
-  const blk = (q) => { const z = q.z, bx = x0 + ((z[ZF.LO] | 0) - lo) * kw, bw = ((z[ZF.HI] | 0) - (z[ZF.LO] | 0) + 1) * kw, ty = y + Math.round((127 - (z[ZF.VHI] | 0)) / 127 * (bh - 2)) + 1, by = y + Math.round((128 - (z[ZF.VLO] | 0)) / 127 * (bh - 2)) + 1; return [bx, ty, bw, Math.max(3, by - ty)]; };
+  const blk = (q) => { const z = q.z, bx = Math.round(x0 + ((z[ZF.LO] | 0) - lo) * kw), bw = Math.round(((z[ZF.HI] | 0) - (z[ZF.LO] | 0) + 1) * kw), ty = y + Math.round((127 - (z[ZF.VHI] | 0)) / 127 * (bh - 2)) + 1, by = y + Math.round((128 - (z[ZF.VLO] | 0)) / 127 * (bh - 2)) + 1; return [bx, ty, bw, Math.max(3, by - ty)]; };
   zs.forEach((q, i) => {
     const [bx, ty, bw, bht] = blk(q), g = q.z[ZF.GRP] | 0, on = sounding(i), chosen = i === Z.sel, gc = zCol(g);
     rect(bx, ty, Math.max(1, bw - 1), bht, on ? gc : fade(gc, chosen ? 0.6 : 0.35));
     if (chosen) box(bx - 1, ty - 1, bw + 1, bht + 2, INK);
     const rk = (q.z[ZF.ROOT] | 0) - lo;
-    if (rk >= 0 && rk < nk) rect(x0 + rk * kw + (kw >> 1), ty, 1, bht, on ? PAPER : INK);
+    if (rk >= 0 && rk < nk) rect(Math.round(x0 + rk * kw + kw / 2), ty, 1, bht, on ? PAPER : INK);
     if (big && bw >= 24 && bht >= 9) text(bx + 2, ty + 2, fitw(zName(q.path), bw - 4), on ? PAPER : INK);
     const tip = "Zone " + (i + 1) + ": " + zName(q.path) + ", keys " + noteName(q.z[ZF.LO] | 0) + " to " + noteName(q.z[ZF.HI] | 0) + ", root " + noteName(q.z[ZF.ROOT] | 0) + ", velocity " + (q.z[ZF.VLO] | 0) + " to " + (q.z[ZF.VHI] | 0)
       + ", group " + (g + 1) + ((q.z[ZF.WHEN] | 0) ? ", on release" : "") + ". Click to choose it" + (big ? "; drag an edge for its range, the middle to move it" : "") + "; right-click for more";
@@ -6714,75 +7759,130 @@ function zoneState(t) {
   if (st && st.state !== "ready") return st.state;
   return engine ? ["none", "loading", "ready", "failed"][V[0] | 0] || "none" : V[0] === 2 ? "ready" : "loading";
 }
+// ZONES in the rack, as mock-up 16 draws it (docs/DEVICES-PLAN.md 11.5, 11.14): ZONES (the map, 280 by 70, the keys
+// under it, GROUP keys for the groups that exist, TRIGGER and XFADE); ZONE with its eight numbers; AMP (its envelope,
+// A D S R); FILTER (its curve, FREQ RES ENV VOICES). The right-click lists stay
+const zGroupsIn = (Z) => [0, 1, 2, 3, 4, 5, 6, 7].filter((g) => Z.zones.some((q) => (q.z[ZF.GRP] | 0) === g) || g === zTab);
+const zGroupRel = (Z, g) => Z.zones.some((q) => (q.z[ZF.GRP] | 0) === g && (q.z[ZF.WHEN] | 0) === 1);      // a group of release zones
+const zCur = (Z) => { const q = Z.zones[Z.sel]; return zTab >= 0 ? zTab : q ? q.z[ZF.GRP] | 0 : 0; };
+function zTrigPick(t, Z, g, x, y) { openMenu(x, y, "GROUP " + (g + 1) + " TRIGGER", ZT_NAME.map((wd, k) => ({ label: wd, on: (zGrp(Z, g)[0] | 0) === k, tip: ZT_TIP[k], pick: () => { send("w_zone", t, 3, g, 0, k); say("GROUP " + (g + 1) + " CHOOSES BY " + wd + "."); } }))); }
+function zXfade(t, Z, g, x, y, w, words) {              // XFADE as words, dragged up and down
+  const xf = +zGrp(Z, g)[1] || 0, over = hit(x, y - 2, w, 11, { tip: "XFADE " + Math.round(xf * 100) + " %: how far VELOCITY blends a zone into its neighbours. Drag up or down", start: () => xf, drag: (d, v0) => send("w_zone", t, 3, g, 1, Math.max(0, Math.min(1, v0 - d.dy / 110))) });
+  text(x, y, words(Math.round(xf * 100) + " %"), over ? INK : DIM);
+}
+function zCell(x, y, label, show, col, tip, o) {         // a zone's number as the pictures draw it: its name, its value under it
+  const over = hit(x, y, 50, 18, { tip: label + " " + show + ". " + tip, ...o });
+  text(x, y, label, over ? INK : DIM); text(x, y + 9, show, col);
+}
+function zZoneCells(t, Z, x, y, cols, step, names, col) {      // the chosen zone's numbers: names in their order, in `cols` columns `step` apart
+  const q = Z.zones[Z.sel];
+  if (!q) return;
+  const z = q.z, i = Z.sel, num = (f, lo, hi, per) => ({ start: () => +z[f], drag: (d, v0) => send("w_zone", t, 0, i, f, Math.max(lo, Math.min(hi, v0 - d.dy * per))) });
+  const sec = (f) => { const d = zoneSnd.get(q.path); return d && d.n ? (z[f] * d.n / (d.rate || 44100)).toFixed(3) : (z[f] * 100).toFixed(1) + " %"; };
+  const C = {
+    LOW: ["LOW", noteName(z[ZF.LO] | 0), "The lowest key it plays. Drag up or down", num(ZF.LO, 0, 127, 0.2)],
+    HIGH: ["HIGH", noteName(z[ZF.HI] | 0), "The highest key it plays. Drag up or down", num(ZF.HI, 0, 127, 0.2)],
+    ROOT: ["ROOT", noteName(z[ZF.ROOT] | 0), "The key it plays as recorded. Drag up or down", num(ZF.ROOT, 0, 127, 0.2)],
+    VEL: ["VEL", (z[ZF.VLO] | 0) + "-" + (z[ZF.VHI] | 0), "Its velocity range. Drag up or down to move it", { start: () => [z[ZF.VLO] | 0, z[ZF.VHI] | 0], drag: (d, v0) => { const k = Math.max(1 - v0[0], Math.min(127 - v0[1], Math.round(-d.dy * 0.5))); send("w_zone", t, 0, i, ZF.VLO, v0[0] + k); send("w_zone", t, 0, i, ZF.VHI, v0[1] + k); } }],
+    "VEL LOW": ["VEL LOW", String(z[ZF.VLO] | 0), "Drag up or down", num(ZF.VLO, 1, 127, 0.5)],
+    "VEL HIGH": ["VEL HIGH", String(z[ZF.VHI] | 0), "Drag up or down", num(ZF.VHI, 1, 127, 0.5)],
+    TUNE: ["TUNE", Math.round(z[ZF.TUNE] * 100) + " CT", "Its tuning, in cents. Drag up or down", num(ZF.TUNE, -48, 48, 0.01)],
+    LEVEL: ["LEVEL", (+z[ZF.LEVEL]).toFixed(0) + " DB", "Its level. Drag up or down", num(ZF.LEVEL, -60, 12, 0.2)],
+    WHEN: ["WHEN", (z[ZF.WHEN] | 0) ? "ON RELEASE" : "ON PRESS", "When it plays. Click for " + ((z[ZF.WHEN] | 0) ? "on press" : "on release"), { click: () => send("w_zone", t, 0, i, ZF.WHEN, (z[ZF.WHEN] | 0) ? 0 : 1) }],
+    LOOP: ["LOOP", (z[ZF.LOOP] | 0) ? "ON" : "OFF", "Click to turn its loop " + ((z[ZF.LOOP] | 0) ? "off" : "on"), { click: () => send("w_zone", t, 0, i, ZF.LOOP, (z[ZF.LOOP] | 0) ? 0 : 1) }],
+    START: ["START", sec(ZF.START), "Where it starts, in seconds. Drag up or down", num(ZF.START, 0, 1, 0.002)],
+    END: ["END", sec(ZF.END), "Where it ends, in seconds. Drag up or down", num(ZF.END, 0, 1, 0.002)],
+    "LOOP S": ["LOOP", sec(ZF.LS), "Where its loop starts, in seconds. Drag up or down", num(ZF.LS, 0, 1, 0.002)],
+    TO: ["TO", sec(ZF.LE), "Where its loop ends, in seconds. Drag up or down", num(ZF.LE, 0, 1, 0.002)],
+    PAN: ["PAN", (+z[ZF.PAN]).toFixed(2), "Its place left to right. Drag up or down", num(ZF.PAN, -1, 1, 0.01)] };
+  names.forEach((n, k) => { const [l, v, tip, o] = C[n]; zCell(x + (k % cols) * step, y + Math.floor(k / cols) * 22, l, v, col, tip, o); });
+}
 function drawZones(x, y) {
-  const P = (i) => par.get(i), t = sel.t, Z = zonesOf(t), W = 368, n = Z.zones.length, q = Z.zones[Z.sel], st = zoneState(t);
+  const P = (i) => par.get(i), t = sel.t, Z = zonesOf(t), n = Z.zones.length, q = Z.zones[Z.sel], st = zoneState(t), ZC = PAL[4], Y = "#f2d22e", O = "#f07a28";
   if (!P(14)) return;
-  section(x, y, W, "ZONES", ACC.dev, 74);
-  const full = !engine && zSt[t] && zSt[t].full || 0;          // (sounds past what a browser's engine holds: those zones are silent here, review C4)
-  const head = n + (n === 1 ? " ZONE" : " ZONES") + (st === "loading" ? "  LOADING" : st === "failed" ? "  NOT READ" : full ? "  " + full + " SILENT" : "");
-  text(x + W - tw(head), y, head, st === "failed" || full ? ACC.warn : DIM);
-  zoneMap(x, y + 13, W, 46, t, Z, false);
-  if (!n) { const w2 = tw("DROP SOUNDS HERE") + 8, bx = x + ((W - w2) >> 1); fillr(bx, y + 22, w2, 13, PAPER); text(bx + 4, y + 25, "DROP SOUNDS HERE", DIM); }
-  if (q) text(x, y + 63, fitw("ZONE " + (Z.sel + 1) + "  " + zName(q.path) + "  " + noteName(q.z[ZF.LO] | 0) + "-" + noteName(q.z[ZF.HI] | 0) + "  ROOT " + noteName(q.z[ZF.ROOT] | 0) + "  GROUP " + ((q.z[ZF.GRP] | 0) + 1) + ((q.z[ZF.WHEN] | 0) ? "  RELEASE" : ""), W), INK);
-  FG = DACC;
-  [[0, "LEVEL"], [1, "TUNE"], [2, "ATTACK"], [3, "RELEASE"], [4, "CUTOFF"], [5, "RES"], [10, "F ENV"], [11, "GLIDE"]].forEach(([id, l], i) => knobCell(2, P(id), x + i * GW, y + 80, l, GW));
+  const full = !engine && zSt[t] && zSt[t].full || 0;
+  section(x, y, 280, "ZONES  " + n + (st === "loading" ? "  LOADING" : st === "failed" ? "  NOT READ" : full ? "  " + full + " SILENT" : ""), ACC.dev, 128);
+  well(x, y + 10, 280, 70, ACC.dev);
+  zoneMap(x + 1, y + 11, 278, 81, t, Z, false, 10);
+  if (!n) { const w2 = tw("DROP SOUNDS HERE") + 8, bx = x + ((280 - w2) >> 1); fillr(bx, y + 38, w2, 13, PAPER); text(bx + 4, y + 41, "DROP SOUNDS HERE", DIM); }
+  const g = zCur(Z);
+  text(x, y + 97, "GROUP", DIM);
+  { let bx = x + 34; for (const k of zGroupsIn(Z)) { const l = (k + 1) + (zGroupRel(Z, k) ? " REL" : ""), bw = tw(l) + 8; button(bx, y + 95, bw, 10, l, k === g, { tip: "Group " + (k + 1) + (zGroupRel(Z, k) ? ", its zones play on release" : "") + ": chosen by " + ZT_NAME[zGrp(Z, k)[0] | 0] + ". Click to show it", click: () => { zTab = k; } }, zCol(k)); bx += bw + 1; } }
+  text(x + 100, y + 97, "TRIGGER", DIM);
+  { const tw2 = tw(ZT_NAME[zGrp(Z, g)[0] | 0]), over = hit(x + 146, y + 95, tw2 + 2, 11, { tip: "Group " + (g + 1) + "'s TRIGGER: " + ZT_NAME[zGrp(Z, g)[0] | 0] + ". Click for the list", click: () => zTrigPick(t, Z, g, x + 146, y + 107) });
+    text(x + 146, y + 97, ZT_NAME[zGrp(Z, g)[0] | 0], over ? INK : ZC); }
+  zXfade(t, Z, g, x + 200, y + 97, 78, (v) => "XFADE " + v);
+  const x2 = x + 289;
+  section(x2, y, 104, "ZONE  " + (q ? fitw(zName(q.path), 104 - tw("ZONE  ")) : "NONE"), ZC, 128);
+  if (q) zZoneCells(t, Z, x2, y + 11, 2, 54, ["LOW", "HIGH", "ROOT", "VEL", "TUNE", "LEVEL", "WHEN", "LOOP"], ZC);
+  else text(x2, y + 14, "NO ZONE CHOSEN", DIM);
+  const x3 = x2 + 113;
+  section(x3, y, 104, "AMP", Y, 128);
+  { const ps = [2, 8, 9, 3].map(P); well(x3, y + 10, 104, 40, Y); envPic(x3 + 1, y + 11, 102, 38, ps[0].v, ps[1].v, ps[2].v, ps[3].v, null, 2, ps); }
+  [[2, "A"], [8, "D"], [9, "S"], [3, "R"]].forEach(([id, l], i) => knobCell(2, P(id), x3 + i * 26, y + 55, l, 26));
+  const x4 = x3 + 113;
+  section(x4, y, 86, "FILTER", O, 128);
+  well(x4, y + 10, 86, 40, O); area(x4 + 1, y + 11, 84, 38, (u) => resp(u, P(4).v, P(5).v, 0), O);
+  pad2(x4 + 1, y + 11, 84, 38, 2, P(4), P(5), "Filter. Drag across for its frequency " + P(4).text + ", up and down for its resonance " + P(5).text);
+  [[4, "FREQ"], [5, "RES"]].forEach(([id, l], i) => knobCell(2, P(id), x4 + i * 43, y + 55, l, 43));
+  [[10, "ENV"], [7, "VOICES"]].forEach(([id, l], i) => knobCell(2, P(id), x4 + i * 43, y + 93, l, 43));
 }
 // a zone's number as a number under its name, dragged up and down (the large view's)
 function zNum(x, y, w, label, t, i, f, v, show, lo, hi, per, tip) {
   const over = hit(x, y, w, 18, { tip: label + " " + show + ". " + tip, start: () => v, drag: (d, v0) => { const nv = Math.max(lo, Math.min(hi, v0 - d.dy * per)); send("w_zone", t, 0, i, f, nv); } });
   text(x, y, label, over ? INK : DIM); text(x, y + 9, show, PAL[t]);
 }
+// ZONES' large view, as mock-up 17 draws it (docs/DEVICES-PLAN.md 11.5, 11.14, 11.1): the group tabs (only those
+// that exist, "GROUP 3 RELEASE", and "+") and TRIGGER above the map; the map with the zones named, "127" and "1" on
+// the velocity axis, the keys and their octaves under it; at its right the chosen zone's wave titled by the sample's
+// name alone and its numbers (LOOP / TO and START / END in seconds, WHEN as a number cell, TUNE in cents); the kept
+// additions (PAN, XFADE, REL FADE, DUPLICATE, REMOVE; the root line on each block); MORE at the lower right
+const zHead = () => { const Z = zonesOf(sel.t), n = Z.zones.length, gs = new Set(Z.zones.map((q) => q.z[ZF.GRP] | 0)).size, nm = model && model.tracks[sel.t] && model.tracks[sel.t].dname ? model.tracks[sel.t].dname + ", " : "";
+  return nm + n + (n === 1 ? " ZONE, " : " ZONES, ") + gs + (gs === 1 ? " GROUP" : " GROUPS"); };      // the large view's head: "GRAND, 10 ZONES, 3 GROUPS"
 function drawZonesBig(x, top, Wd, h) {
-  const t = sel.t, Z = zonesOf(t), P = (i) => par.get(i), c = PAL[t], q = Z.zones[Z.sel], mh = Math.max(50, Math.min(200, h - 160));
+  const t = sel.t, Z = zonesOf(t), P = (i) => par.get(i), c = PAL[t], q = Z.zones[Z.sel], ZC = PAL[4];
   if (!P(14)) return;
-  zoneMap(x + 4, top + 4, Wd - 8, mh, t, Z, true);
-  let y = top + mh + 18;
-  // the groups, as tabs, each with its TRIGGER; the tab chosen is the chosen zone's group unless one was clicked
-  const g = zTab >= 0 ? zTab : q ? q.z[ZF.GRP] | 0 : 0, G = zGrp(Z, g);
-  for (let k = 0; k < 8; k++) {
-    const nz = Z.zones.filter((zq) => (zq.z[ZF.GRP] | 0) === k).length;
-    button(x + 4 + k * 64, y, 60, 13, "GROUP " + (k + 1) + (nz ? " " + nz : ""), k === g, { tip: "Group " + (k + 1) + ": " + nz + (nz === 1 ? " zone" : " zones") + ", chosen by " + ZT_NAME[zGrp(Z, k)[0] | 0], click: () => { zTab = k; } }, zCol(k));
-  }
-  y += 16;
-  text(x + 4, y + 3, "TRIGGER", DIM);
-  const tb = Math.min(80, Math.floor((Wd - 186) / 5)), fx = x + 46 + 5 * tb + 6;
-  ZT_NAME.forEach((wd, k) => button(x + 46 + k * tb, y, tb - 4, 13, wd, (G[0] | 0) === k, { tip: "TRIGGER " + wd + ": " + ZT_TIP[k], click: () => { send("w_zone", t, 3, g, 0, k); say("GROUP " + (g + 1) + " CHOOSES BY " + wd + "."); } }, zCol(g)));
-  const xf = +G[1] || 0, rf = +G[2] || 0;
-  { const over = hit(fx, y - 3, 46, 18, { tip: "XFADE " + Math.round(xf * 100) + " %: how far VELOCITY blends a zone into its neighbours. Drag up or down", start: () => xf, drag: (d, v0) => send("w_zone", t, 3, g, 1, Math.max(0, Math.min(1, v0 - d.dy / 110))) });
-    text(fx, y - 3, "XFADE", over ? INK : DIM); text(fx, y + 6, Math.round(xf * 100) + " %", (G[0] | 0) === 1 ? c : GREY); }
-  { const over = hit(fx + 50, y - 3, 76, 18, { tip: "RELEASE FADE " + rf.toFixed(1) + " s: a release zone of this group plays softer the longer its key was held, and not at all past this. 0: always as loud. Drag up or down", start: () => rf, drag: (d, v0) => send("w_zone", t, 3, g, 2, Math.max(0, Math.min(10, v0 - d.dy / 20))) });
-    text(fx + 50, y - 3, "REL FADE", over ? INK : DIM); text(fx + 50, y + 6, rf ? rf.toFixed(1) + " S" : "OFF", c); }
-  y += 18;
-  // the chosen zone: its sound's wave with START, END and the loop drawn over it, and every number of it
+  FG = ACC.dev;
+  const Y0 = top - 16, mw = 600, mh = Math.max(40, h + 16 - 78), g = zCur(Z), G = zGrp(Z, g);
+  let ex = x + 4;
+  for (const k of zGroupsIn(Z)) { const l = "GROUP " + (k + 1) + (zGroupRel(Z, k) ? " RELEASE" : ""), bw = tw(l) + 8; button(ex, Y0 + 18, bw, 10, l, k === g, { tip: "Group " + (k + 1) + ": chosen by " + ZT_NAME[zGrp(Z, k)[0] | 0] + ". Click to show it", click: () => { zTab = k; } }, zCol(k)); ex += bw + 1; }
+  { const used = new Set(Z.zones.map((zq) => zq.z[ZF.GRP] | 0)), free = [0, 1, 2, 3, 4, 5, 6, 7].find((k) => !used.has(k) && k !== zTab);
+    button(ex, Y0 + 18, 16, 10, "+", false, { tip: free === undefined ? "All eight groups are in use" : "A new group, " + (free + 1) + ": move zones into it with a zone's right-click list", click: () => { if (free === undefined) return say("ALL EIGHT GROUPS ARE IN USE."); zTab = free; say("GROUP " + (free + 1) + ". RIGHT-CLICK A ZONE TO MOVE IT INTO THIS GROUP."); } }, ZC); ex += 17; }
+  text(ex + 14, Y0 + 20, "TRIGGER", DIM);
+  { let bx = ex + 60; ZT_NAME.forEach((wd, k) => { const bw = tw(wd) + 8; button(bx, Y0 + 18, bw, 10, wd, (G[0] | 0) === k, { tip: "TRIGGER " + wd + ": " + ZT_TIP[k], click: () => { send("w_zone", t, 3, g, 0, k); say("GROUP " + (g + 1) + " CHOOSES BY " + wd + "."); } }, ZC); bx += bw + 1; }); }
+  well(x + 22, Y0 + 32, mw, mh, ACC.dev);
+  zoneMap(x + 23, Y0 + 33, mw - 2, mh - 2 + 2 + 16, t, Z, true, 16);
+  text(x + 2, Y0 + 34, "127", DIM); text(x + 10, Y0 + 26 + mh, "1", DIM);
+  const sx = x + 640;
   if (q) {
-    const z = q.z, d = zoneSnd.get(q.path), ww = Math.min(300, Math.floor(Wd * 0.38)), wh = 34;
-    text(x + 4, y, fitw("ZONE " + (Z.sel + 1) + "  " + zName(q.path), ww), INK);
-    fillr(x + 4, y + 10, ww, wh, WELL);
-    if (d && d.n > 1) {
-      const step = d.n / ww;
-      for (let i = 0; i < ww; i++) { let m = 0; for (let j = Math.floor(i * step), e = Math.min(d.n, Math.floor((i + 1) * step)); j < e; j += Math.max(1, (e - j) >> 4)) m = Math.max(m, Math.abs(d.data[j])); const a = Math.max(1, Math.round(m * (wh - 4) / 2)); rect(x + 4 + i, y + 10 + (wh >> 1) - a, 1, 2 * a, fade(c, 0.7)); }
-    } else text(x + 10, y + 22, engine ? "THE WAVE IS ON THE MOVE" : "NOT IN THIS BROWSER", DIM);
-    const mark = (f, col) => rect(x + 4 + Math.round(Math.max(0, Math.min(1, z[f])) * (ww - 1)), y + 10, 1, wh, col);
+    const z = q.z, d = zoneSnd.get(q.path);
+    text(sx, Y0 + 34, fitw(zName(q.path), 220), INK);           // (the wave titled by the sample's name alone)
+    well(sx, Y0 + 46, 220, 50, ZC);
+    if (d && d.n > 1) { const step = d.n / 218; for (let i = 0; i < 218; i++) { let m = 0; for (let j = Math.floor(i * step), e = Math.min(d.n, Math.floor((i + 1) * step)); j < e; j += Math.max(1, (e - j) >> 4)) m = Math.max(m, Math.abs(d.data[j])); const a = Math.max(1, Math.round(m * 22)); rect(sx + 1 + i, Y0 + 71 - a, 1, 2 * a, fade(ZC, 0.8)); } }
+    else text(sx + 6, Y0 + 66, engine ? "THE WAVE IS ON THE MOVE" : "NOT IN THIS BROWSER", DIM);
+    const mark = (f, col) => rect(sx + 1 + Math.round(Math.max(0, Math.min(1, z[f])) * 217), Y0 + 47, 1, 48, col);
     mark(ZF.START, INK); mark(ZF.END, INK);
     if ((z[ZF.LOOP] | 0) === 1) { mark(ZF.LS, ACC.warn); mark(ZF.LE, ACC.warn); }
-    const by = y + 48;
-    button(x + 4, by, 70, 13, (z[ZF.WHEN] | 0) ? "ON RELEASE" : "ON PRESS", (z[ZF.WHEN] | 0) === 1, { tip: "WHEN it plays: click for " + ((z[ZF.WHEN] | 0) ? "on press" : "on release"), click: () => send("w_zone", t, 0, Z.sel, ZF.WHEN, (z[ZF.WHEN] | 0) ? 0 : 1) }, c);
-    button(x + 78, by, 46, 13, "LOOP", (z[ZF.LOOP] | 0) === 1, { tip: "LOOP " + ((z[ZF.LOOP] | 0) ? "on: it loops between its loop points while held" : "off: it plays once through"), click: () => send("w_zone", t, 0, Z.sel, ZF.LOOP, (z[ZF.LOOP] | 0) ? 0 : 1) }, c);
-    button(x + 128, by, 70, 13, "DUPLICATE", false, { tip: "A copy of this zone, as the last", click: () => send("w_zone", t, 4, Z.sel) }, c);
-    button(x + 202, by, 58, 13, "REMOVE", false, { tip: "Take this zone out", click: () => send("w_zone", t, 2, Z.sel) }, c);
-    const pc = (v) => (v * 100).toFixed(1) + " %", cx = x + ww + 14, cw = Math.min(70, Math.floor((Wd - ww - 18) / 6));
-    const cells = [["LOW", ZF.LO, noteName(z[ZF.LO] | 0), 0, 127, 0.2], ["HIGH", ZF.HI, noteName(z[ZF.HI] | 0), 0, 127, 0.2], ["ROOT", ZF.ROOT, noteName(z[ZF.ROOT] | 0), 0, 127, 0.2], ["VEL LOW", ZF.VLO, String(z[ZF.VLO] | 0), 1, 127, 0.5],
-      ["VEL HIGH", ZF.VHI, String(z[ZF.VHI] | 0), 1, 127, 0.5], ["TUNE", ZF.TUNE, (z[ZF.TUNE] > 0 ? "+" : "") + (+z[ZF.TUNE]).toFixed(2), -48, 48, 0.05], ["LEVEL", ZF.LEVEL, (+z[ZF.LEVEL]).toFixed(1) + " DB", -60, 12, 0.2], ["PAN", ZF.PAN, (+z[ZF.PAN]).toFixed(2), -1, 1, 0.01],
-      ["START", ZF.START, pc(z[ZF.START]), 0, 1, 0.002], ["END", ZF.END, pc(z[ZF.END]), 0, 1, 0.002], ["L START", ZF.LS, pc(z[ZF.LS]), 0, 1, 0.002], ["L END", ZF.LE, pc(z[ZF.LE]), 0, 1, 0.002]];
-    cells.forEach(([l, f, s2, lo, hi, per], k) => zNum(cx + (k % 6) * cw, y + Math.floor(k / 6) * 24, cw - 4, l, t, Z.sel, f, +z[f], s2, lo, hi, per, "Drag up or down"));
-  } else text(x + 4, y + 20, "NO ZONE CHOSEN. DROP SOUNDS ON THE MAP, OR CLICK ONE IN THE BROWSER.", DIM);
-  y += 66;
-  FG = DACC;
-  const kw = Math.min(62, Math.floor((Wd - 8) / 7));      // the values the device's own panel has no room for (it is under this, with the other eight)
-  [[6, "VELOCITY"], [7, "VOICES"], [8, "DECAY"], [9, "SUSTAIN"], [12, "LFO RATE"], [13, "LFO PITCH"], [14, "LFO FILT"]]
-    .forEach(([id, l], i) => knobCell(2, P(id), x + 4 + i * kw, y, l, kw));
+    zZoneCells(t, Z, sx, Y0 + 104, 4, 56, ["LOW", "HIGH", "ROOT", "TUNE", "VEL LOW", "VEL HIGH", "START", "END", "LOOP S", "TO", "WHEN", "LEVEL"], ZC);
+    // the kept additions (11.1): PAN, XFADE, REL FADE, LOOP as a key, DUPLICATE, REMOVE
+    const ky = Y0 + 172;
+    zZoneCells(t, Z, sx, ky, 1, 56, ["PAN"], ZC);
+    zXfade(t, Z, g, sx + 56, ky, 52, (v) => "XFADE");
+    text(sx + 56, ky + 9, Math.round((+G[1] || 0) * 100) + " %", (G[0] | 0) === 1 ? ZC : GREY);
+    { const rf = +G[2] || 0, over = hit(sx + 112, ky - 2, 56, 20, { tip: "RELEASE FADE " + rf.toFixed(1) + " s: a release zone of this group plays softer the longer its key was held, and not at all past this. 0: always as loud. Drag up or down", start: () => rf, drag: (d, v0) => send("w_zone", t, 3, g, 2, Math.max(0, Math.min(10, v0 - d.dy / 20))) });
+      text(sx + 112, ky, "REL FADE", over ? INK : DIM); text(sx + 112, ky + 9, rf ? rf.toFixed(1) + " S" : "OFF", ZC); }
+    button(sx, ky + 24, 46, 11, "LOOP", (z[ZF.LOOP] | 0) === 1, { tip: "LOOP " + ((z[ZF.LOOP] | 0) ? "on: it loops between its loop points while held" : "off: it plays once through"), click: () => send("w_zone", t, 0, Z.sel, ZF.LOOP, (z[ZF.LOOP] | 0) ? 0 : 1) }, ZC);
+    button(sx + 50, ky + 24, 70, 11, "DUPLICATE", false, { tip: "A copy of this zone, as the last", click: () => { send("w_zone", t, 4, Z.sel); say("ZONE DUPLICATED."); } }, ZC);
+    button(sx + 124, ky + 24, 58, 11, "REMOVE", false, { tip: "Take this zone out", click: () => { send("w_zone", t, 2, Z.sel); say("ZONE REMOVED."); } }, ZC);
+  } else text(sx, Y0 + 34, "NO ZONE CHOSEN", DIM);
+  { // MORE (11.14): LEVEL, TUNE, GLIDE, VELOCITY, LFO RATE, LFO PITCH, LFO FILT, cells 37 wide, two rows, at the lower right
+    const ids = [[0, "LEVEL"], [1, "TUNE"], [11, "GLIDE"], [6, "VELOCITY"], [12, "LFO RATE"], [13, "LFO PITCH"], [14, "LFO FILT"]];
+    const cwOf = (l) => Math.max(37, tw(l) + 3), rows = [ids.slice(0, 4), ids.slice(4)], rw = Math.max(...rows.map((r) => r.reduce((a, [, l]) => a + cwOf(l), 0)));      // (cells 37, or as wide as their word: no label cut)
+    const mx = x + Wd - rw - 6, my = Y0 + h + 16 - 84 - 6;
+    section(mx, my, rw, "MORE", ACC.dev, 84);
+    rows.forEach((r, ri) => { let cx = mx; r.forEach(([id, l]) => { knobCell(2, P(id), cx, my + 10 + ri * 36, l, cwOf(l)); cx += cwOf(l); }); });
+  }
 }
-
 // ---- the inserts
 function drawDrive(x, y, dv, m) {                     // what comes out for what goes in; the dot rides it as loud as the track
   const P = (i) => m.get(i), c = PAL[sel.t];
@@ -6989,6 +8089,384 @@ function drawLofi(x, y, dv, m) {
   pad2(x + 172, y, 104, 60, dv, P(6), P(3), "What it has just done: the sound passing, a hole, or a piece played again. Drag across for more freezes, " + P(6).text + ", up and down for more holes, " + P(3).text + ". A frozen piece is " + P(7).text + " long");
   [[0, "BITS"], [1, "DRIVE"], [2, "REDUX"], [3, "DROP"], [4, "RATE"], [5, "DEPTH"], [6, "FRZ"], [7, "TIME"]].forEach(([id, l], i) => knobCell(dv, P(id), x + i * 34 + 2, y + 72, l, 34));
 }
+// ---- the basics (docs/DEVICES-PLAN.md 10, pictures 24 and 25; 10.7 describes them control by control). Their live
+// pictures are the engine's, asked for only while a panel is drawn (fxWatch: the worklet asks for no others)
+const FXC = ACC.fx, FX_RED = "#ef4b3f";
+const fxSlot = (dv) => ({ 4: 0, 5: 1, 10: 2, 11: 3 })[dv];
+let fxSeen = [], fxSent = "";
+function fxWatch(dv, n = 0) { const s = fxSlot(dv); if (s === undefined) return null; fxSeen.push([s, n]); return S && S.fxv ? S.fxv[s] || null : null; }
+function fxWatchSend() { const k = JSON.stringify(fxSeen); if (k !== fxSent) { fxSent = k; if (node) node.port.postMessage({ fxw: fxSeen }); } fxSeen = []; }
+function fxKey(dv, p, x, y, w, label, c = FXC, h = 10) {            // a switch: a lit key
+  if (!p) return;
+  const on = val(p) === p.max;
+  button(x, y, w, h, label, on, { tip: p.label + (on ? " is on. Click to switch it off" : " is off. Click to switch it on"), click: () => { setInt(dv, p, on ? p.min : p.max); say(label + (on ? " OFF." : " ON.")); }, menu: (pt) => modWithMenu(dv, p, pt) }, c);
+}
+function fxList(dv, p, x, y, w, c = FXC, title = "", words = null) {   // a value as a list button: its word, the list under a click
+  if (!p) return;
+  const W2 = words || p.choices || [], cur = val(p) - p.min, nm = title || p.label;
+  const over = hit(x, y, w, 10, { tip: nm + ": " + (W2[cur] || p.text) + ". Click for the list", click: () => openMenu(x + OX, y + 11, nm, W2.map((wd, i) => ({ label: wd, on: i === cur, pick: () => { setInt(dv, p, p.min + i); say(nm + " " + wd + "."); } }))), menu: (pt) => modWithMenu(dv, p, pt) });
+  fillr(x, y, w, 10, over ? GREY : OFF); text(x + 3, y + 2, fitw(W2[cur] || p.text, w - 12), c);
+  for (let i = 0; i < 3; i++) rect(x + w - 8 + i, y + 4 + i, 5 - 2 * i, 1, c);
+}
+const fxHeld = new Map();                                // the meters' and the fold's last readings, a little slowed so they can be read
+function fxEase(key, v, fall = 0.85) { const was = fxHeld.get(key); const n = was === undefined || v > was ? v : was * fall + v * (1 - fall); fxHeld.set(key, n); return n; }
+function fxMeter(x, y, h, a, b) {                        // two bars, left and right, -60 to 0 dB from the bottom
+  [a, b].forEach((pk, i) => {
+    const f = Math.max(0, Math.min(1, (20 * Math.log10(Math.max(1e-6, pk)) + 60) / 60)), lit = Math.round(f * h);
+    rect(x + i * 4, y, 3, h, OFF); rect(x + i * 4, y + h - lit, 3, lit, pk >= 1 ? FX_RED : ACC.ok);
+  });
+}
+function drawUtility(x, y, dv, m) {                      // 10.4: INPUT and OUTPUT, the meters in and out either side
+  const P = (i) => m.get(i), c = FXC;
+  if (!P(11)) return;
+  const v = fxWatch(dv), k = sel.t + ":" + dv + ":", e = (i) => fxEase(k + i, v && v.length >= 4 ? v[i] : 0);
+  fxMeter(x, y + 13, 108, e(0), e(1)); fxMeter(x + 213, y + 13, 108, e(2), e(3));
+  section(x + 13, y + 2, 92, "INPUT", c, 129);
+  fxKey(dv, P(0), x + 13, y + 13, 44, "PHASE L"); fxKey(dv, P(1), x + 60, y + 13, 44, "PHASE R");
+  text(x + 13, y + 28, "CHANNEL", DIM); fxList(dv, P(2), x + 13, y + 36, 91, c, "CHANNEL");
+  knobCell(dv, P(3), x + 17, y + 50, "WIDTH", 34);
+  fxKey(dv, P(4), x + 60, y + 59, 44, "MONO", c, 12);
+  fxKey(dv, P(5), x + 13, y + 95, 57, "BASS MONO"); fxKey(dv, P(7), x + 73, y + 95, 31, "HEAR");
+  numCell(dv, P(6), x + 13, y + 110, 60, "BELOW", c);
+  section(x + 115, y + 2, 92, "OUTPUT", c, 129);
+  knobCell(dv, P(8), x + 115, y + 17, "GAIN", 42, "", 19); knobCell(dv, P(9), x + 161, y + 17, "BALANCE", 42, "", 19);
+  fxKey(dv, P(10), x + 114, y + 73, 45, "MUTE", c, 11); fxKey(dv, P(11), x + 162, y + 73, 45, "DC", c, 11);
+}
+function drawWidthFx(x, y, dv, m) {                      // 10.3: the stereo picture, dragged, and how it folds to mono
+  const P = (i) => m.get(i), c = FXC;
+  if (!P(4)) return;
+  const v = fxWatch(dv), wx = x + 4, wy = y + 12, ww = 84, cx = wx + (ww >> 1), cy = wy + (ww >> 1), R = ww * 0.42;
+  section(x + 3, y + 2, 87, "STEREO", c, 129);
+  well(wx, wy, ww, ww, c);
+  rect(cx, wy + 4, 1, ww - 8, GREY); rect(wx + 4, cy, ww - 8, 1, GREY);
+  text(wx + 3, wy + 3, "L", DIM); text(wx + ww - 8, wy + 3, "R", DIM);
+  if (v && v.length > 2) {                               // left against right, turned so a mono sound is a line straight up
+    const n = (v.length - 1) >> 1;
+    for (let i = 0; i < n; i++) {
+      const a = v[1 + i], b = v[1 + n + i], px = Math.round(cx + Math.max(-1, Math.min(1, (b - a) * 0.7071)) * R), py = Math.round(cy - Math.max(-1, Math.min(1, (a + b) * 0.7071)) * R);
+      rect(px, py, 1, 1, c);
+    }
+  }
+  pad2(wx, wy, ww, ww, dv, P(0), P(2), "The sound, left against right: a mono sound is a line straight up. Drag across for WIDTH, " + P(0).text + "; up and down for SPREAD, " + P(2).text);
+  const fold = fxEase(sel.t + ":" + dv + ":fold", v && v.length ? v[0] : 1, 0.9), word = fold >= 0.75 ? "FOLDS WELL" : fold >= 0.4 ? "FOLDS THIN" : "CANCELS", wc = fold >= 0.75 ? ACC.ok : fold >= 0.4 ? ACC.warn : FX_RED;
+  text(x + 3, y + 102, "MONO", DIM); rect(x + 31, y + 102, 59, 6, OFF); rect(x + 31, y + 102, Math.round(59 * Math.max(0, Math.min(1, fold))), 6, wc);
+  text(x + 3, y + 114, word, wc);
+  hit(x + 3, y + 100, 87, 22, { tip: "How well it folds to mono: " + word.toLowerCase() + ". The bar is the sound summed to mono against the sound as it is" });
+  section(x + 100, y + 2, 115, "WIDTH", c, 129);
+  knobCell(dv, P(0), x + 100, y + 17, "WIDTH", 56); knobCell(dv, P(2), x + 158, y + 17, "SPREAD", 56);
+  knobCell(dv, P(1), x + 100, y + 55, "BASS MONO", 56); knobCell(dv, P(3), x + 158, y + 55, "SIDE TONE", 56);
+  knobCell(dv, P(4), x + 137, y + 93, "LEVEL", 40);
+}
+// SCOPE (10.11, pictures 26 and 27): the picture is the device. KIND chooses it: WAVE and XY look at the sound; FRACTAL,
+// TUNNEL, STARFIELD, PLASMA and BARS are for looks and move with it. Each is worked out from the engine's tap (core/fx.c
+// x_scope_view, x_scope_art) as on the Move; FRACTAL and PLASMA come as what they are made from and are drawn here, in
+// the page's own thread. OPTIONS at the picture's right edge folds a column of settings in and out: whether it is open
+// is the first number of SCOPE's block, so it is kept with the device
+const SC_KINDS = ["WAVE", "XY", "FRACTAL", "TUNNEL", "STARFIELD", "PLASMA", "BARS"];
+// an effect's own words for the Info box (10.12 gives SCOPE's)
+const FX_HELP = { scope: "SCOPE: the picture takes the whole device. OPTIONS at its right edge folds a column of settings in and out; folded, there is only the picture. KIND chooses the picture: WAVE and XY are for looking at the sound. FRACTAL, TUNNEL, STARFIELD, PLASMA and BARS are for looks and move with it." };
+const SC_SHAPE = [null, null, ["JULIA", "DRAGON", "DUST"], ["SQUARE", "ROUND", "DIAMOND"], ["OUT", "IN", "ACROSS"], ["SOFT", "BANDS", "RINGS"], ["BLOCKS", "SOLID", "MIRROR"]];
+const SC_BAY = [0, 2, 3, 1];                             // the dithers' order in two by two: one dot, two across, three, all (as DITH's)
+const scOpen = (slot) => iblobOf(slot)(0) === 1;
+let scImg = null, scHalf = false, scSlow = 0;            // FRACTAL drawn at half size while a whole one takes too long for the frame (10.11)
+function scRaster(x, y, w, h, half, cell) {              // a picture of five levels, each dot lit as the screen's dithers have it
+  const cw = half ? Math.ceil(w / 2) : w, ch = half ? Math.ceil(h / 2) : h;
+  if (!scImg || scImg.width !== w || scImg.height !== h) { scImg = document.createElement("canvas"); scImg.width = w; scImg.height = h; }
+  const q = scImg.getContext("2d"), im = q.createImageData(w, h), d = im.data, ink = parseInt(FXC.slice(1), 16), r = ink >> 16, gg = (ink >> 8) & 255, b = ink & 255;
+  const lv = new Uint8Array(cw * ch);
+  for (let j = 0; j < ch; j++) for (let i = 0; i < cw; i++) lv[j * cw + i] = cell(i, j, cw, ch);
+  for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
+    const L = half ? lv[(j >> 1) * cw + (i >> 1)] : lv[j * cw + i];
+    if (L > SC_BAY[((x + i + OX) & 1) + 2 * ((y + j) & 1)]) { const o = (j * w + i) * 4; d[o] = r; d[o + 1] = gg; d[o + 2] = b; d[o + 3] = 255; }
+  }
+  q.putImageData(im, 0, 0); g.drawImage(scImg, x, y);
+}
+function scFractal(x, y, w, h, cr, ci) {                 // the Julia set at the engine's constant: inside full, the edge in three dithers (as fx.c)
+  const t0 = performance.now();
+  scRaster(x, y, w, h, scHalf, (i, j, W2, H2) => {
+    const sy = 1.9 / H2;
+    let zr = (i + 0.5 - W2 * 0.5) * sy, zi = (j + 0.5 - H2 * 0.5) * sy, n = 0;
+    for (; n < 40 && zr * zr + zi * zi < 4; n++) { const nr = zr * zr - zi * zi + cr; zi = 2 * zr * zi + ci; zr = nr; }
+    return n >= 40 ? 4 : n >= 16 ? 3 : n >= 9 ? 2 : n >= 6 ? 1 : 0;
+  });
+  const took = performance.now() - t0;                   // more than half a frame, three times running: half size; well under, whole again
+  scSlow = took > 8 ? scSlow + 1 : took < (scHalf ? 2 : 8) ? Math.max(0, scSlow - 1) : scSlow;
+  if (!scHalf && scSlow >= 3) { scHalf = true; scSlow = 0; } else if (scHalf && scSlow === 0 && took < 1.5) scHalf = false;
+}
+function scPlasma(x, y, w, h, tt, cu, cy, shape) {      // four sines summed, the fourth's centre where the engine puts it (as fx.c)
+  const asp = w / h, cx = asp * cu, S = Math.sin;
+  scRaster(x, y, w, h, false, (i, j) => {
+    const px = asp * (i + 0.5) / w, py = (j + 0.5) / h, dd = Math.hypot(px - cx, py - cy);
+    const f = shape === 2 ? 2.2 * S(dd * 22 - tt * 2) + 0.9 * S(px * 5 + tt) + 0.9 * S(py * 6 - tt) : S(px * 7 + tt) + S(py * 6 - tt) + S((px + py) * 5 + tt) + S(dd * 12 - tt);
+    let u = (f + 4) / 8;
+    if (shape === 1) u = u * 3 - Math.floor(u * 3);
+    return Math.max(0, Math.min(4, Math.floor(u * 5)));
+  });
+}
+function scLine(x0, y0, x1, y1, X, Y, W2, H2, c) {       // a line kept inside the picture
+  const n = Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0), 1);
+  if (y0 === y1) { const a = Math.max(X, Math.round(Math.min(x0, x1))), b = Math.min(X + W2 - 1, Math.round(Math.max(x0, x1))), yy = Math.round(y0); if (yy >= Y && yy < Y + H2 && b >= a) rect(a, yy, b - a + 1, 1, c); return; }
+  if (x0 === x1) { const a = Math.max(Y, Math.round(Math.min(y0, y1))), b = Math.min(Y + H2 - 1, Math.round(Math.max(y0, y1))), xx = Math.round(x0); if (xx >= X && xx < X + W2 && b >= a) rect(xx, a, 1, b - a + 1, c); return; }
+  for (let k = 0; k <= n; k++) { const px = Math.round(x0 + (x1 - x0) * k / n), py = Math.round(y0 + (y1 - y0) * k / n); if (px >= X && px < X + W2 && py >= Y && py < Y + H2) rect(px, py, 1, 1, c); }
+}
+function scArt(x, y, w, h, v, c) {                       // the five kinds for looks, inside a well's edge
+  const X = x + 1, Y = y + 1, W2 = w - 2, H2 = h - 2, kind = v[0], shape = v[4], n = v[7], cxm = X + W2 / 2, cym = Y + H2 / 2;
+  if (kind === 2 && n >= 2) scFractal(X, Y, W2, H2, v[8], v[9]);
+  else if (kind === 5 && n >= 3) scPlasma(X, Y, W2, H2, v[8], v[9], v[10], shape);
+  else if (kind === 3) for (let j = 0; j < n; j++) {     // TUNNEL: the rectangles, SQUARE, ROUND (corners cut) or DIAMOND
+    const sz = v[8 + 3 * j], hw = sz * W2 / 2, hh = sz * H2 / 2, cx = cxm + v[9 + 3 * j] * W2 / 2, cy = cym + v[10 + 3 * j] * H2 / 2, L = (a, b, e, f) => scLine(a, b, e, f, X, Y, W2, H2, c);
+    if (hw < 1) continue;
+    if (shape === 2) { L(cx - hw, cy, cx, cy - hh); L(cx, cy - hh, cx + hw, cy); L(cx + hw, cy, cx, cy + hh); L(cx, cy + hh, cx - hw, cy); continue; }
+    const k = shape === 1 ? hh * 0.4 : 0;
+    L(cx - hw + k, cy - hh, cx + hw - k, cy - hh); L(cx - hw + k, cy + hh, cx + hw - k, cy + hh); L(cx - hw, cy - hh + k, cx - hw, cy + hh - k); L(cx + hw, cy - hh + k, cx + hw, cy + hh - k);
+    if (k) { L(cx - hw, cy - hh + k, cx - hw + k, cy - hh); L(cx + hw - k, cy - hh, cx + hw, cy - hh + k); L(cx - hw, cy + hh - k, cx - hw + k, cy + hh); L(cx + hw - k, cy + hh, cx + hw, cy + hh - k); }
+  } else if (kind === 4) for (let j = 0; j < n; j++) {   // STARFIELD: white stars
+    const px = Math.round(cxm + v[8 + 3 * j] * W2 / 2), py = Math.round(cym + v[9 + 3 * j] * H2 / 2), z = v[10 + 3 * j];
+    if (px >= X && px + z <= X + W2 && py >= Y && py + z <= Y + H2) rect(px, py, z, z, INK);
+  } else if (kind === 6) {                               // BARS: blocks 3 high with a gap of 2, each bar's top two blocks white; SOLID; MIRROR from the middle
+    const bw = Math.floor((W2 - 4) / 24), x0 = X + Math.floor((W2 - bw * 24) / 2) + 1, full = shape === 2 ? Math.floor(H2 / 2) - 2 : H2 - 4;
+    for (let j = 0; j < n; j++) {
+      const hgt = Math.round(Math.max(0, Math.min(1, v[8 + j])) * full), bx = x0 + j * bw, ww = bw - 3;
+      if (shape === 1) { if (hgt > 0) { rect(bx, Y + H2 - 2 - hgt, ww, hgt, c); rect(bx, Y + H2 - 2 - hgt, ww, Math.min(hgt, 8), INK); } continue; }
+      const nb = Math.floor(hgt / 5);
+      for (let k = 0; k < nb; k++) {
+        const col = k >= nb - 2 ? INK : c;
+        if (shape === 2) { rect(bx, Math.round(cym) - 1 - 5 * k - 3, ww, 3, col); rect(bx, Math.round(cym) + 1 + 5 * k, ww, 3, col); }
+        else rect(bx, Y + H2 - 2 - 5 * k - 3, ww, 3, col);
+      }
+    }
+  }
+}
+// SCOPE's picture at any size: WAVE and XY as the engine gives them, the trigger's LEVEL dragged at its left edge;
+// the other kinds by scArt
+function scopeWell(x, y, w, h, dv, P, c) {
+  const kind = val(P(7));
+  if (kind >= 2) {
+    well(x, y, w, h, c);
+    const v = fxWatch(dv, 1), fol = SCOPE_FOL[val(P(10))] || "";
+    if (v && v[0] === kind) scArt(x, y, w, h, v, c);
+    hit(x, y, w, h, { tip: SC_KINDS[kind] + (SC_SHAPE[kind] ? ", " + SC_SHAPE[kind][val(P(11))] : "") + ": for looks, moving at SPEED " + P(8).text + "; what it hears, " + fol + ", moves it by REACT " + P(9).text + (val(P(6)) ? ". FROZEN" : "") });
+    return;
+  }
+  const v = fxWatch(dv);
+  well(x, y, w, h, c);
+  const mode = v ? v[0] : 0, two = mode === 1;
+  if (mode !== 2) for (let k = 1; k < 8; k++) rect(x + Math.round(k * w / 8), y + 1, 1, h - 2, OFF);      // (time's grid: none for XY)
+  const mids = two ? [y + Math.round(h / 4), y + Math.round(3 * h / 4)] : [y + (h >> 1)], half = two ? h / 4 - 2 : h / 2 - 2;
+  if (mode !== 2) mids.forEach((my) => rect(x + 1, my, w - 2, 1, GREY));
+  if (v && mode === 2) {                                 // XY: left against right, turned so a mono sound is a line straight up
+    const n = (v.length - 4) >> 1, sq = Math.min(w, h) / 2 - 2, cx = x + (w >> 1), cy = y + (h >> 1);
+    rect(cx, y + 3, 1, h - 6, OFF);
+    for (let i = 0; i < n; i++) { const a = v[4 + i], b = v[4 + n + i]; rect(Math.round(cx + Math.max(-1, Math.min(1, (b - a) * 0.7071)) * sq), Math.round(cy - Math.max(-1, Math.min(1, (a + b) * 0.7071)) * sq), 1, 1, c); }
+  } else if (v) {
+    const N = 256;
+    for (let ch = 0; ch < (two ? 2 : 1); ch++) {
+      const lo = 4 + ch * 2 * N, my = mids[ch];
+      let prev = null;
+      for (let i = 0; i < w - 2; i++) {
+        const j = Math.min(N - 1, Math.floor(i * N / (w - 2))), Y = (q) => Math.round(my - Math.max(-1, Math.min(1, q)) * half);
+        let a = Y(v[lo + N + j]), b = Y(v[lo + j]);
+        if (prev !== null) { a = Math.min(a, prev); b = Math.max(b, prev); }
+        rect(x + 1 + i, a, 1, Math.max(1, b - a + 1), c);
+        prev = Math.round((a + b) / 2);
+      }
+    }
+  }
+  const trig = val(P(4)), tick = (trig === 1 || trig === 2) && !two && mode !== 2;
+  const tt = val(P(1)) ? qtDiv(P(0).v) : P(0).text;      // (TIME with SYNC: a part of a beat, 10.12)
+  text(x + 4, y + 3, tt, DIM);
+  if (v) { const pk = v[1] <= -119 ? "-INF DB" : v[1].toFixed(1) + " DB"; text(x + w - 4 - tw(pk), y + 3, pk, INK); }
+  hit(x + 8, y, w - 8, h, { tip: (mode === 2 ? "Left against right: a mono sound is a line straight up" : "The wave, " + tt + " across") + (v ? ", its peak " + (v[1] <= -119 ? "nothing" : v[1].toFixed(1) + " dB") + ", its level " + (v[2] <= -119 ? "nothing" : v[2].toFixed(1) + " dB") : "") });
+  if (tick) {                                            // the trigger's level: a tick at the left edge, dragged up and down
+    const lv = P(5).v <= 0.001 ? 0 : Math.pow(10, (-60 + P(5).v * 60) / 20), gn = Math.pow(64, P(2).v), ty = Math.round(mids[0] - Math.max(-1, Math.min(1, lv * gn)) * half);
+    const over = hit(x, y, 8, h, { tip: "The trigger's LEVEL, " + P(5).text + ": drag the tick up and down", start: () => P(5).v, drag: (d, v0) => setPar(dv, P(5), Math.max(0, Math.min(1, v0 - d.dy / h))) });
+    rect(x, ty - (over ? 1 : 0), over ? 5 : 3, over ? 3 : 1, over ? c : INK);
+  }
+}
+const SCOPE_FOL = ["LEVEL", "BASS", "HIGHS", "NOTE"];
+function scopeTab(x, y, h, slot, open, c) {              // OPTIONS, written downward, an arrow at its foot: the column in or out
+  const over = hit(x, y, 9, h, { tip: open ? "OPTIONS: click to fold the settings away; there is only the picture" : "OPTIONS: click to open the settings beside the picture", click: () => { iblobSet(slot, 0, open ? 0 : 1); say(open ? "OPTIONS FOLDED." : "OPTIONS OPEN."); } });
+  [..."OPTIONS"].forEach((ch, i) => text(x + 2, y + 6 + i * 9, ch, over ? INK : c));
+  const ay = y + h - 8;                                  // the arrow: < folded (it opens out), > open
+  for (let i = 0; i < 3; i++) rect(open ? x + 6 - i : x + 2 + i, ay - i, 1, 1 + 2 * i, over ? INK : c);
+}
+function scDim(x, y, w, word, tip) { hit(x, y, w, 10, { tip }); fillr(x, y, w, 10, OFF); text(x + 3, y + 2, fitw(word, w - 12), GREY); }
+function scopeCol(x, y, dv, P, c) {                      // the column, top to bottom: KIND, two knobs, two lists, two keys
+  const kind = val(P(7)), art = kind >= 2, xy = kind === 1;
+  text(x + 2, y + 2, "KIND", DIM); fxList(dv, P(7), x + 2, y + 11, 72, c, "KIND", SC_KINDS);
+  if (art) {
+    knobCell(dv, P(8), x, y + 25, "SPEED", 38); knobCell(dv, P(9), x + 38, y + 25, "REACT", 38);
+    text(x + 2, y + 62, "FOLLOWS", DIM); fxList(dv, P(10), x + 2, y + 71, 72, c, "FOLLOWS", SCOPE_FOL);
+    text(x + 2, y + 85, "SHAPE", DIM); fxList(dv, P(11), x + 2, y + 94, 72, c, "SHAPE", SC_SHAPE[kind]);
+  } else {
+    knobCell(dv, val(P(1)) ? { ...P(0), text: qtDiv(P(0).v) } : P(0), x, y + 25, "TIME", 38); knobCell(dv, P(2), x + 38, y + 25, "GAIN", 38);      // (TIME with SYNC: a part of a beat, 10.12)
+    text(x + 2, y + 62, "CHANNEL", xy ? GREY : DIM); text(x + 2, y + 85, "TRIGGER", xy ? GREY : DIM);
+    if (xy) { scDim(x + 2, y + 71, 72, P(3).text, "XY has no CHANNEL: it draws left against right"); scDim(x + 2, y + 94, 72, P(4).text, "XY has no TRIGGER: it draws the newest frames"); }
+    else { fxList(dv, P(3), x + 2, y + 71, 72, c, "CHANNEL"); fxList(dv, P(4), x + 2, y + 94, 72, c, "TRIGGER"); }
+  }
+  fxKey(dv, P(6), x + 2, y + 110, 35, "FREEZE"); fxKey(dv, P(1), x + 39, y + 110, 35, "SYNC");
+}
+function drawScopeFx(x, y, dv, m) {                      // 10.11: the picture fills the device; OPTIONS folds the column in and out
+  const P = (i) => m.get(i), c = FXC, slot = fxSlot(dv);
+  if (!P(11)) return;
+  const open = scOpen(slot);
+  scopeWell(x, y, 300, 124, dv, P, c);                  // (the body starts 4 in from the frame: 4 + 300 + the tab's 9 is the 315 folded)
+  scopeTab(x + 300, y, 124, slot, open, c);
+  if (open) scopeCol(x + 311, y, dv, P, c);
+}
+// SPECTRUM's graph (core/fx.c x_spectrum_view): the spectrum filled in the accent, the held peak a thin grey line,
+// the pointer's frequency, note and level at the top beside its line
+const fxHz = (f) => f >= 1000 ? (f >= 10000 ? Math.round(f / 1000) : (f / 1000).toFixed(1)) + " KHZ" : Math.round(f) + " HZ";
+function specGraph(x, y, w, h, dv, P, v, c) {
+  well(x, y, w, h, c);
+  const scale = val(P(6)), fx = (f) => scale === 0 ? f / 20000 : Math.log(Math.max(20, f) / 20) / Math.log(1000), fAt = (u) => scale === 0 ? u * 20000 : 20 * Math.pow(1000, u);
+  const lines = [[100, "100"], [1000, "1K"], [10000, "10K"]].map(([f, l]) => [x + 1 + Math.round(fx(f) * (w - 2)), l]);
+  lines.forEach(([lx]) => rect(lx, y + 1, 1, h - 2, OFF));
+  const labels = () => lines.forEach(([lx, l]) => text(lx + 2, y + h - 9, l, DIM));      // (over the spectrum: drawn last)
+  if (!v || !v[0]) return labels();
+  const n = v[0], top = v[1], bot = v[2], span = Math.max(1, top - bot), Y = (d) => Math.round(y + 1 + (1 - Math.max(0, Math.min(1, (d - bot) / span))) * (h - 3));
+  const bars = val(P(4)) === 1, held = val(P(5)) === 1;
+  let prev = null;
+  for (let i = 0; i < w - 2; i++) {
+    const j = Math.min(n - 1, Math.round(i / (w - 3) * (n - 1)));
+    const yy = Y(v[6 + n + (bars ? Math.round(Math.floor(i / 4) * 4 / (w - 3) * (n - 1)) : j)]);
+    if (bars && i % 4 === 3) { prev = null; continue; }
+    rect(x + 1 + i, yy, 1, y + h - 1 - yy, fade(c, 0.35));
+    const a = prev === null || bars ? yy : Math.min(yy, prev), b = prev === null || bars ? yy : Math.max(yy, prev);
+    rect(x + 1 + i, a, 1, b - a + 1, c);
+    prev = yy;
+    if (held) rect(x + 1 + i, Y(v[6 + 2 * n + j]), 1, 1, GREY);
+  }
+  labels();
+  const over = hit(x, y, w, h, { tip: "The frequencies. The pointer gives the frequency, the note and the level under it" });
+  if (over) {
+    const px = mouse.x - OX, u = Math.max(0, Math.min(1, (px - x - 1) / (w - 2))), f = fAt(u), j = Math.min(n - 1, Math.round(u * (n - 1)));
+    const midi = 69 + 12 * Math.log2(Math.max(1, f) / 440), nn = Math.round(midi), ct = Math.round((midi - nn) * 100), d = v[6 + n + j];
+    const words = fxHz(f) + "  " + noteName(Math.max(0, Math.min(127, nn))) + " " + (ct >= 0 ? "+" : "") + ct + " CT  " + Math.round(d) + " DB";
+    rect(px, y + 1, 1, h - 2, INK);
+    const tx = px + 4 + tw(words) < x + w - 2 ? px + 4 : px - 4 - tw(words);
+    text(tx, y + 4, words, INK);
+  }
+}
+function specSide(x, y, dv, P, c) {                      // SPECTRUM's controls down the left (picture 25)
+  [[0, "BLOCK", 5], [1, "CHANNEL", 26], [6, "SCALE", 47], [10, "SLOPE", 68]].forEach(([id, l, yy]) => { text(x + 1, y + yy, l, DIM); fxList(dv, P(id), x + 1, y + yy + 7, 60, c, l); });
+  text(x + 1, y + 89, "RANGE", DIM); fxList(dv, P(7), x + 1, y + 96, 60, c, "RANGE");      // (10.9: AUTO, 48, 72, 96 or 120 dB)
+  fxKey(dv, P(5), x + 1, y + 110, 29, "MAX", c, 11); fxKey(dv, P(11), x + 32, y + 110, 29, "FRZ", c, 11);
+  text(x + 67, y + 5, "GRAPH", DIM);
+  ["LINE", "BARS"].forEach((wd, i) => button(x + 67 + i * 31, y + 12, 29, 10, wd, val(P(4)) === i, { tip: "GRAPH " + wd, click: () => { setInt(dv, P(4), i); say("GRAPH " + wd + "."); }, menu: (pt) => modWithMenu(dv, P(4), pt) }, c));
+  knobCell(dv, P(2), x + 75, y + 31, "REFRESH", 44); knobCell(dv, P(3), x + 75, y + 73, "AVERAGE", 44);
+}
+function drawSpectrumFx(x, y, dv, m) {                   // 10.2
+  const P = (i) => m.get(i), c = FXC;
+  if (!P(11)) return;
+  specSide(x, y, dv, P, c);
+  specGraph(x + 134, y + 3, 261, 119, dv, P, fxWatch(dv, 256), c);
+}
+// EQ 8 (10.5, picture 25): the graph is the device. Each band that is on is a numbered square on the curve: dragged for
+// frequency and gain, the wheel (or Shift and drag) for Q, double-clicked to reset it, right-clicked for its type; a
+// double click on the empty graph makes one of a band that is off. Its bands' numbers are in its block (core.h E8_*):
+// the first set's FREQ and GAIN are its values, the sixteen a macro can reach
+const E8 = { ON: 0, TYPE: 1, FREQ: 2, GAIN: 3, Q: 4, B: (b, f) => b * 5 + f, MODE: 80, EDIT: 81, SCALE: 82, OUT: 83, ADQ: 84, OS: 85, SPEC: 86, BAND: 87 };
+const E8_TYPES = ["LOW CUT 12", "LOW CUT 48", "LOW SHELF", "BELL", "NOTCH", "HIGH SHELF", "HIGH CUT 12", "HIGH CUT 48"], E8_RANGE = 18;
+const insDv = (slot) => slot < 2 ? 4 + slot : 8 + slot;
+const iblobDev = (slot) => model && find(model.tracks[sel.t].devices, "ins", slot);
+const iblobOf = (slot) => { const d = iblobDev(slot); return (i) => d && d.blob ? d.blob[i] | 0 : 0; };
+function iblobSet(slot, i, v) {
+  const d = iblobDev(slot);
+  if (!d) return;
+  if (!d.blob) d.blob = [];
+  while (d.blob.length <= i) d.blob.push(0);
+  v = Math.round(v);
+  if (d.blob[i] === v) return;
+  d.blob[i] = v;                                         // (the page's copy at once; the engine's comes back with the project)
+  send("w_mblob", sel.t, insDv(slot), i, v);
+}
+function ibKnob(slot, i, x, y, label, cw, lo, hi, fmt, c = FXC, def = null) {      // a knob over a number of the block
+  const B = iblobOf(slot), n = B(i), u = (n - lo) / (hi - lo || 1), kx = x + ((cw - 13) >> 1);
+  const over = hit(x, y, cw, 34, { tip: label + " " + fmt(n) + ". Drag up or down" + (def !== null ? "; double-click for " + fmt(def) : ""), start: () => n,
+    drag: (d, v0) => iblobSet(slot, i, Math.max(lo, Math.min(hi, v0 - d.dy * (hi - lo) / 120))), dbl: def !== null ? () => iblobSet(slot, i, def) : undefined });
+  const l = fitw(label, cw - 2), v = fitv(fmt(n), cw - 2);
+  text(x + ((cw - tw(l)) >> 1), y, l, over ? INK : DIM); knob(kx, y + 10, u, over ? c : INK); text(x + ((cw - tw(v)) >> 1), y + 26, v, INK);
+}
+// a band's FREQ (Hz) and GAIN (dB) and where they live: the first set's are values, the second's in the block
+function e8Band(slot, P, set, k) {
+  const B = iblobOf(slot), b = set * 8 + k, sc = B(E8.SCALE) / 100;
+  const f = set ? 20 * Math.pow(2, B(E8.B(b, E8.FREQ)) / 1200) : 20 * Math.pow(1000, P(k).v), g = set ? B(E8.B(b, E8.GAIN)) / 100 : -15 + 30 * P(8 + k).v;
+  return { b, k, f, g, sc, on: !!B(E8.B(b, E8.ON)), ty: B(E8.B(b, E8.TYPE)), q: B(E8.B(b, E8.Q)) / 100 };
+}
+function e8Set(slot, P, set, k, f, g) {                  // a band moved: its FREQ and GAIN where they live
+  const dv = insDv(slot), b = set * 8 + k;
+  f = Math.max(20, Math.min(20000, f)); g = Math.max(-15, Math.min(15, g));
+  if (set) { iblobSet(slot, E8.B(b, E8.FREQ), 1200 * Math.log2(f / 20)); iblobSet(slot, E8.B(b, E8.GAIN), g * 100); }
+  else { setPar(dv, P(k), Math.log(f / 20) / Math.log(1000)); setPar(dv, P(8 + k), (g + 15) / 30); }
+}
+function e8Graph(x, y, w, h, slot, P, c) {
+  const dv = insDv(slot), B = iblobOf(slot), v = fxWatch(dv, Math.max(64, Math.min(512, w - 2))), mode = B(E8.MODE), set = mode ? (B(E8.EDIT) ? 1 : 0) : 0, chosen = B(E8.BAND) & 7;
+  well(x, y, w, h, c);
+  const fx = (f) => x + 1 + Math.log(Math.max(20, f) / 20) / Math.log(1000) * (w - 2), fAt = (px) => 20 * Math.pow(1000, (px - x - 1) / (w - 2));
+  const gy = (g) => y + 1 + (1 - (Math.max(-E8_RANGE, Math.min(E8_RANGE, g)) + E8_RANGE) / (2 * E8_RANGE)) * (h - 3), gAt = (py) => E8_RANGE - (py - y - 1) / (h - 3) * 2 * E8_RANGE;
+  [100, 1000, 10000].forEach((f) => rect(Math.round(fx(f)), y + 1, 1, h - 2, OFF));
+  rect(x + 1, Math.round(gy(0)), w - 2, 1, OFF);
+  if (v && v[0]) {
+    const n = v[0], col = (i) => Math.min(n - 1, Math.round(i / (w - 3) * (n - 1)));
+    if (v[3]) for (let i = 0; i < w - 2; i++) {              // the spectrum, faint behind (-90 to 0 dB, the whole height)
+      const d = v[4 + 3 * n + col(i)], yy = Math.round(y + 1 + (1 - Math.max(0, Math.min(1, (d + 90) / 90))) * (h - 3));
+      rect(x + 1 + i, yy, 1, y + h - 1 - yy, fade(c, 0.22));
+    }
+    const curve = (o, ink) => { let prev = null; for (let i = 0; i < w - 2; i++) { const yy = Math.round(gy(v[4 + o * n + col(i)])); const a = prev === null ? yy : Math.min(yy, prev), b2 = prev === null ? yy : Math.max(yy, prev); rect(x + 1 + i, a, 1, b2 - a + 1, ink); prev = yy; } };
+    if (mode) curve(2, fade(INK, 0.3));                  // the other set, faint
+    curve(1, INK);                                       // the sum, white
+  }
+  // the empty graph: a double click makes a band of one that is off, there
+  hit(x, y, w, h, { tip: "EQ 8's graph. Drag a band's square for its frequency and gain; the wheel or Shift and drag for its Q; double-click a square to reset it, the empty graph to make one; right-click a square for its type",
+    dbl: () => { for (let k = 0; k < 8; k++) { const q = e8Band(slot, P, set, k); if (!q.on) { iblobSet(slot, E8.B(q.b, E8.ON), 1); if (q.ty !== 3) iblobSet(slot, E8.B(q.b, E8.TYPE), 3); e8Set(slot, P, set, k, fAt(mouse.x - OX), gAt(mouse.y)); iblobSet(slot, E8.BAND, k); say("BAND " + (k + 1) + " MADE: BELL."); return; } } say("ALL EIGHT BANDS ARE IN USE."); } });
+  for (let k = 0; k < 8; k++) {
+    const q = e8Band(slot, P, set, k);
+    if (!q.on) continue;                                 // (a band that is off is not drawn)
+    const cut = q.ty <= 1 || q.ty >= 6 || q.ty === 4, px = Math.round(fx(q.f)), py = Math.round(gy(cut ? 0 : q.g * q.sc)), me = k === chosen;
+    const over = hit(px - 5, py - 5, 11, 11, { tip: "Band " + (k + 1) + ": " + E8_TYPES[q.ty] + ", " + fxHz(q.f) + (cut ? "" : ", " + (q.g >= 0 ? "+" : "") + q.g.toFixed(1) + " DB") + ", Q " + q.q.toFixed(2),
+      start: () => { iblobSet(slot, E8.BAND, k); return [q.f, q.g, q.q]; },
+      drag: (d, v0) => { if (mods.shift) iblobSet(slot, E8.B(q.b, E8.Q), Math.max(10, Math.min(1800, v0[2] * 100 * Math.pow(2, -d.dy / 40)))); else e8Set(slot, P, set, k, v0[0] * Math.pow(1000, d.dx / (w - 2)), cut ? v0[1] : v0[1] - d.dy / (h - 3) * 2 * E8_RANGE); },
+      wheel: (dx, dy) => iblobSet(slot, E8.B(q.b, E8.Q), Math.max(10, Math.min(1800, q.q * 100 * Math.pow(2, -dy / 200)))),
+      dbl: () => { e8Set(slot, P, set, k, q.f, 0); iblobSet(slot, E8.B(q.b, E8.Q), 71); say("BAND " + (k + 1) + " RESET."); },
+      menu: () => openMenu(mouse.x, mouse.y, "BAND " + (k + 1), E8_TYPES.map((tn, i) => ({ label: tn, on: i === q.ty, pick: () => { iblobSet(slot, E8.B(q.b, E8.TYPE), i); say("BAND " + (k + 1) + " " + tn + "."); } }))) });
+    fillr(px - 4, py - 4, 9, 9, me ? INK : c); if (over) box(px - 5, py - 5, 11, 11, INK);
+    text(px - 2, py - 3, String(k + 1), me ? PAPER : PAPER);
+  }
+}
+function e8Row(x, y, slot, P, c) {                       // under the graph: the chosen band, a divider, MODE and EDIT, SCALE and OUT, ADAPT Q, OVERSAMPLE, SPECTRUM
+  const dv = insDv(slot), B = iblobOf(slot), mode = B(E8.MODE), set = mode ? (B(E8.EDIT) ? 1 : 0) : 0, k = B(E8.BAND) & 7, q = e8Band(slot, P, set, k);
+  text(x + 1, y, "BAND " + (k + 1), INK);
+  hit(x + 1, y - 1, 36, 9, { tip: "The chosen band: " + (k + 1) + ". Drag up or down, or click a square, for another", start: () => k, drag: (d, v0) => iblobSet(slot, E8.BAND, Math.max(0, Math.min(7, v0 - Math.round(d.dy / 8)))) });
+  button(x + 39, y - 2, 22, 10, "ON", q.on, { tip: "Band " + (k + 1) + (q.on ? " is on. Click to switch it off" : " is off. Click to switch it on"), click: () => { iblobSet(slot, E8.B(q.b, E8.ON), q.on ? 0 : 1); say("BAND " + (k + 1) + (q.on ? " OFF." : " ON.")); } }, c);
+  { const over = hit(x + 1, y + 8, 60, 10, { tip: "Band " + (k + 1) + "'s type: " + E8_TYPES[q.ty] + ". Click for the list", click: () => openMenu(x + 1 + OX, y + 19, "BAND " + (k + 1), E8_TYPES.map((tn, i) => ({ label: tn, on: i === q.ty, pick: () => { iblobSet(slot, E8.B(q.b, E8.TYPE), i); say("BAND " + (k + 1) + " " + tn + "."); } }))) });
+    const tn = E8_TYPES[q.ty], room = tw(tn) < 48;     // (a long name has the arrow's room: no name cut)
+    fillr(x + 1, y + 8, 60, 10, over ? GREY : OFF); text(room ? x + 4 : x + 2, y + 10, tn, c); if (room) for (let i = 0; i < 3; i++) rect(x + 53 + i, y + 12 + i, 5 - 2 * i, 1, c); }
+  if (set) {
+    ibKnob(slot, E8.B(q.b, E8.FREQ), x + 63, y, "FREQ", 40, 0, 11959, (n) => fxHz(20 * Math.pow(2, n / 1200)), c);
+    ibKnob(slot, E8.B(q.b, E8.GAIN), x + 105, y, "GAIN", 40, -1500, 1500, (n) => (n >= 0 ? "+" : "") + (n / 100).toFixed(1) + " DB", c, 0);
+  } else { knobCell(dv, P(k), x + 63, y, "FREQ", 40); knobCell(dv, P(8 + k), x + 105, y, "GAIN", 40); }
+  ibKnob(slot, E8.B(q.b, E8.Q), x + 144, y, "Q", 40, 10, 1800, (n) => (n / 100).toFixed(n < 1000 ? 2 : 1), c, 71);
+  rect(x + 183, y - 4, 1, 42, GREY);
+  text(x + 191, y, "MODE", DIM);
+  [["STEREO", 193, 38], ["L/R", 233, 23], ["M/S", 258, 23]].forEach(([wd, bx, bw], i) => button(x + bx, y + 8, bw, 10, wd, mode === i, { tip: "MODE " + wd + (mode === i ? ", as it is" : ". Click for it"), click: () => { iblobSet(slot, E8.MODE, i); say("MODE " + wd + "."); } }, c));
+  if (mode) {                                            // (hidden in STEREO)
+    text(x + 191, y + 25, "EDIT", DIM);
+    (mode === 1 ? ["LEFT", "RIGHT"] : ["MID", "SIDE"]).forEach((wd, i) => button(x + 218 + i * 29, y + 21, 27, 10, wd, set === i, { tip: "EDIT " + wd + ": its bands in the picture and on the knobs, the other set faint behind", click: () => { iblobSet(slot, E8.EDIT, i); say("EDITING " + wd + "."); } }, c));
+  }
+  ibKnob(slot, E8.SCALE, x + 291, y, "SCALE", 40, -200, 200, (n) => n + " %", c, 100);
+  ibKnob(slot, E8.OUT, x + 328, y, "OUT", 40, -1200, 1200, (n) => (Math.abs(n) < 5 ? "0.0" : (n > 0 ? "+" : "") + (n / 100).toFixed(1)) + " DB", c, 0);
+  [["ADAPT Q", E8.ADQ, 0], ["OVERSAMPLE", E8.OS, 13]].forEach(([wd, i, dy]) => { const on = !!B(i); button(x + 373, y + dy, 60, 10, wd, on, { tip: wd + (on ? " is on. Click to switch it off" : " is off. Click to switch it on"), click: () => { iblobSet(slot, i, on ? 0 : 1); say(wd + (on ? " OFF." : " ON.")); } }, c); });
+  text(x + 439, y, "SPECTRUM", DIM);
+  { const cur = B(E8.SPEC), W3 = ["OFF", "PRE", "POST"], over = hit(x + 439, y + 8, 60, 10, { tip: "The spectrum behind the curve: " + W3[cur] + ". Click for the list", click: () => openMenu(x + 439 + OX, y + 19, "SPECTRUM", W3.map((wd, i) => ({ label: wd, on: i === cur, pick: () => { iblobSet(slot, E8.SPEC, i); say("SPECTRUM " + wd + "."); } }))) });
+    fillr(x + 439, y + 8, 60, 10, over ? GREY : OFF); text(x + 442, y + 10, W3[cur] || "", c); for (let i = 0; i < 3; i++) rect(x + 491 + i, y + 12 + i, 5 - 2 * i, 1, c); }
+}
+function drawEq8(x, y, dv, m) {
+  const P = (i) => m.get(i), c = FXC, slot = fxSlot(dv);
+  if (!P(15) || slot === undefined) return;
+  e8Graph(x + 2, y + 3, 501, 77, slot, P, c);
+  e8Row(x, y + 88, slot, P, c);
+}
 function drawChorusFx(x, y, dv, m) {                  // the chorus on a track: the same picture, its own three values
   const P = (i) => m.get(i), c = PAL[sel.t];
   if (!P(2)) return;
@@ -7033,7 +8511,7 @@ const MFX_HELP = {
   select: "SELECT sends each note to one of the next COUNT MIDI effects and past the rest: in turn (UP or DOWN) or by chance (RND). Put it before two or three others, say a CHORD and a HARMONIZE, so each note gets one of them. CHANCE is how many notes are sent: one that fails passes all of them.",
   choralroot: "CHORALROOT makes a chord of each note, the root, from its eight chord keys: the types DIM, MIN, MAJ and SUS over the extensions 6, M7 (the minor seventh), MAJ7 and 9, which stack. With LOCK on a key clicked stays down; off, it counts while held. VOICING moves the lowest note up an octave a step, or the highest down; BASS adds the root again, low. KEY snaps roots to its scale, and a root with no chord key plays the chord that belongs on it there. SECRET lets two types make a power chord (DIM and SUS), an augmented one (MAJ and SUS) or a minor fourth chord (MIN and SUS). STYLE says what a chord key does while a root is down: SIMPLE nothing, ADVANCED plays the chord again, FREE also sounds the last root's chord with no root down. EXT: a late extension adds its note, or strikes the chord. The chord pads keep a chord sounding: click an empty one; click a kept one to play it, right-click to clear it. PERFORM plays the chord in time: STRUM and HARP one note after another RATE apart, SLOP unevenly, ARP and PATTERN on the clock at DIV. CHANCE: a note that fails goes through alone.",
   rake: "RAKE puts the notes held into it round a ring, in STYLE's order and again an octave up for each step of RANGE. A pick goes round with momentum and each note it crosses sounds, as hard as it goes; nothing plays by itself. Drag round the ring to spin it, and let go while moving to keep it turning; click it to stop. FRICTION slows it (none: it turns for ever). GATE is each note's length. ENGINE: STRUM goes round; WALL turns back at the top; CHIMES hangs each note as a pendulum that two meeting both sound; WIND the same with a silent pick. Its LFO swings the pick (LFO is how far); QUANTIZE moves each note toward the grid by AMOUNT. LATCH keeps the last chord on the ring. On the Move the wheel is the pick, and a press of it stops it.",
-  griii: "GRIII plays four drum voices while the transport runs: KICK, SNARE, HAT and PERC, each a ring of LENGTH steps with its density's share of them hit, spread evenly and turned by ROTATE, at RATE times the sixteenths. Notes that come in go through beside it. Click a ring to choose its voice and set its numbers under the rings (NOTE is the pad it plays); double-click a ring to mute it. CHAOS adds hits by chance each bar, faint on the rings; HUMAN moves velocity and time; SWING holds back every other step; FILL is half as dense again; DROP fades the groups out in turn, percussion, snare, hats, kick, then the hats come back. KEEP B keeps what is set as a second scene, and SCENE slides toward it. Its map engine (Grids) waits on a licence question; this is its Euclid engine.",
+  griii: "GRIII plays four drum voices while the transport runs: KICK, SNARE, HAT and PERC, each a ring of LENGTH steps with its density's share of them hit, spread evenly and turned by ROTATE, at RATE times the sixteenths. Notes that come in go through beside it. Click a ring to choose its voice and set its numbers under the rings (NOTE is the pad it plays); double-click a ring to mute it. CHAOS adds hits by chance each bar, faint on the rings; HUMAN moves velocity and time; SWING holds back every other step; FILL is half as dense again; DROP fades the groups out in turn, percussion, snare, hats, kick, then the hats come back. KEEP B keeps what is set as a second scene, and SCENE slides toward it.",
   harmonize: "HARMONIZE plays more notes with each note: up to seven, NOTE 2 to NOTE 8, each so many semitones from it, or OFF. ORIGINAL plays the note itself as well. The picture is the keys: the note in white, each other note where it lands. Drag a mark across to move it; drag it up out of the picture to switch it off. CHANCE is how many notes are harmonized: one that fails plays alone.",
 };
 const MFX_W = { monitor: 146, transpose: 96, scale: 112, chance: 96, mono: 96, harmonize: 122, arp: 370, repeat: 176, chord: 130, randomnote: 150, select: 94, choralroot: 402, rake: 196, griii: 250 };
@@ -7146,8 +8624,8 @@ function drawHarmonize(x, y, dv, m) {
   knobCell(dv, P(8), x + 84, y + 94, "CHANCE");
 }
 // ---- group 2's MIDI effects (docs/DEVICES-PLAN.md 2.1 to 2.5; pictures 01, 02 and 04)
-// what a MIDI effect that plays by itself is doing, from the engine (core/view.c, w_zview): 32 bytes a place
-const zView = (slot) => { const z = S && S.zv; return z && z.length >= 128 ? z.subarray(slot * 32, slot * 32 + 32) : null; };
+// what a MIDI effect that plays by itself is doing, from the engine (core/view.c, w_zview): 48 bytes a place
+const zView = (slot) => { const z = S && S.zv; return z && z.length >= 192 ? z.subarray(slot * 48, slot * 48 + 48) : null; };
 // a MIDI effect's numbers beside its values (DEVICES-PLAN.md 1.1.2): the ARP's two patterns, CHORD's CUSTOM
 const mfxDev = (slot) => model && find(model.tracks[sel.t].devices, "midi", slot);
 const blobOf = (slot) => { const d = mfxDev(slot); return (i) => d && d.blob ? d.blob[i] | 0 : 0; };
@@ -7201,48 +8679,47 @@ function arpPath(x, y, w, h, pat, z, c) {               // the keys held as the 
   });
 }
 const ARPMODE_TIP = ["ON: it plays while keys are held", "1-SHOT: it plays its notes once for each key", "ONCE: it plays the keys through once and stops", "HOLD: it goes on after the keys are let go, until new ones come"];
+// ARP in the rack, as mock-up 01 draws it (11.9, 11.14): PATTERN, STEPS and PLAY as titled boxes; VEL stays in PLAY
+// as a knob, a column beside the picture's six
 function drawArp(x, y, dv, m) {
   const P = (i) => m.get(i), slot = mfxSlot(dv), B = blobOf(slot), z = zView(slot), c = MIDIC;
   if (!P(12)) return;
-  // PATTERN: its path, the mode, how it starts again and when
-  text(x, y, "PATTERN", c);
-  well(x, y + 9, 72, 44, c);
-  arpPath(x + 5, y + 13, 62, 36, val(P(1)), z, z && z[3] ? INK : c);
-  pad2(x, y + 9, 72, 44, dv, P(1), null, "PATTERN " + P(1).text + ". Drag across for another");
-  text(x + 36 - (tw(fitw(P(1).text, 72)) >> 1), y + 57, fitw(P(1).text, 72), INK);
-  ["ON", "1-SHOT", "ONCE", "HOLD"].forEach((wd, i) => button(x + (i % 2) * 37, y + 67 + (i >> 1) * 13, 35, 11, wd, val(P(0)) === i, { tip: ARPMODE_TIP[i], click: () => setInt(dv, P(0), i) }, c));
-  inl(dv, P(7), x, y + 97, 74, "RESET"); inl(dv, P(8), x, y + 107, 74, "QUANT"); inl(dv, P(9), x, y + 117, 74, "VEL");
-  // STEPS: the mod pattern's sixteen cells, the transpose pattern's sixteen bars, each with its own length
-  const sx = x + 80, cw = 11, ml = val(P(11)), tl = val(P(12));
-  text(sx, y, "STEPS", c);
-  text(sx, y + 10, "MOD", DIM); inl(dv, P(11), sx + 150, y + 10, 30, "LEN", c, 18, true);
+  section(x + 3, y + 3, 70, "PATTERN", c, 128);
+  well(x + 3, y + 14, 70, 44, c);
+  arpPath(x + 8, y + 18, 60, 36, val(P(1)), z, z && z[3] ? INK : c);
+  pad2(x + 3, y + 14, 70, 44, dv, P(1), null, "PATTERN " + P(1).text + ". Drag across for another");
+  { const w = fitw(P(1).text, 70); text(x + 3 + ((70 - tw(w)) >> 1), y + 62, w, INK); }
+  ["ON", "1-SHOT", "ONCE", "HOLD"].forEach((wd, i) => button(x + 3 + (i % 2) * 36, y + 76 + (i >> 1) * 12, 34, 10, wd, val(P(0)) === i, { tip: ARPMODE_TIP[i], click: () => setInt(dv, P(0), i) }, c));
+  inl(dv, P(7), x + 3, y + 104, 72, "RESET"); inl(dv, P(8), x + 3, y + 114, 72, "QUANT");
+  const sx = x + 85, cw = 11, ml = val(P(11)), tl = val(P(12));
+  section(sx, y + 3, 180, "STEPS", c, 128);
+  text(sx, y + 14, "MOD", DIM); inl(dv, P(11), sx + 147, y + 14, 33, "LEN", c, 18, true);
   for (let i = 0; i < 16; i++) {
     const cx = sx + i * cw, k = B(i), on = i < ml, now = z && z[0] === i + 1, me = i === arpSel;
-    fillr(cx, y + 19, cw - 1, 11, me ? INK : now ? fade(c, 0.45) : on ? OFF : WELL);
-    const over = hit(cx, y + 19, cw - 1, 11, { tip: "MOD STEP " + (i + 1) + ": " + ARPK[k] + (on ? "" : ", past the length") + ". Click for its kind", click: () => arpKindMenu(slot, i) });
-    if (over) box(cx, y + 19, cw - 1, 11, INK);
-    arpGlyph(cx + 5, y + 24, k, me ? PAPER : on ? c : fade(c, 0.35));
+    fillr(cx, y + 24, cw - 1, 13, me ? INK : now ? fade(c, 0.45) : on ? (i % 4 ? OFF : GREY) : WELL);
+    const over = hit(cx, y + 24, cw - 1, 13, { tip: "MOD STEP " + (i + 1) + ": " + ARPK[k] + (on ? "" : ", past the length") + ". Click for its kind", click: () => arpKindMenu(slot, i) });
+    if (over) box(cx, y + 24, cw - 1, 13, INK);
+    arpGlyph(cx + 5, y + 30, k, me ? PAPER : on ? c : fade(c, 0.35));
   }
-  const ty = y + 34, th = 52, mid = ty + (th >> 1);
-  rect(sx, mid, 16 * cw - 1, 1, GREY);
+  const ty = y + 39, th = 52, mid = ty + (th >> 1);
   for (let i = 0; i < 16; i++) {
     const cx = sx + i * cw, st = B(16 + i), on = i < tl, now = z && z[1] === i + 1, hh = Math.round(Math.max(-24, Math.min(24, st)) * (th / 2 - 1) / 24);
-    if (now) rect(cx, ty, cw - 1, th, fade(c, 0.18));
+    rect(cx, ty, cw - 1, th, now ? fade(c, 0.18) : WELL);
     if (hh) rect(cx + 1, hh > 0 ? mid - hh : mid + 1, cw - 3, Math.abs(hh), on ? c : fade(c, 0.35));
     else rect(cx + 2, mid - 1, cw - 5, 1, on ? c : fade(c, 0.35));
     const over = hit(cx, ty, cw - 1, th, { tip: "TRANSPOSE STEP " + (i + 1) + ": " + (st > 0 ? "+" : "") + st + " ST" + (on ? "" : ", past the length") + ". Drag up or down; double-click for 0",
       start: () => { arpSel = i; return B(16 + i); }, drag: (d, v0) => blobSet(slot, 16 + i, Math.max(-48, Math.min(48, v0 - Math.round(d.dy / 2)))), dbl: () => blobSet(slot, 16 + i, 0) });
     if (over) box(cx, ty, cw - 1, th, INK);
   }
-  text(sx, y + 92, "TRANSPOSE", DIM); inl(dv, P(12), sx + 150, y + 92, 30, "LEN", c, 18, true);
+  text(sx, y + 96, "TRANSPOSE", DIM); inl(dv, P(12), sx + 147, y + 96, 33, "LEN", c, 18, true);
   const ss = B(16 + arpSel);
-  text(sx, y + 106, "STEP " + (arpSel + 1), DIM); text(sx + 46, y + 106, ARPK[B(arpSel)], c); text(sx + 112, y + 106, (ss > 0 ? "+" : "") + ss + " ST", c);
-  // PLAY: the knobs
-  const px = x + 272;
-  text(px, y, "PLAY", c);
-  knobCell(dv, P(2), px, y + 10, "RATE", 44); knobCell(dv, P(5), px + 46, y + 10, "GATE", 44);
-  knobCell(dv, P(3), px, y + 46, "OCTS", 44); knobCell(dv, P(6), px + 46, y + 46, "SWING", 44);
-  knobCell(dv, P(4), px, y + 82, "DIST", 44); knobCell(dv, P(10), px + 46, y + 82, "CHANCE", 44);
+  text(sx, y + 110, "STEP " + (arpSel + 1), INK); text(sx + 43, y + 110, fitw(ARPK[B(arpSel)] + "  " + (ss > 0 ? "+" : "") + ss + " ST", 135), c);
+  const px = x + 277;
+  section(px, y + 3, 117, "PLAY", c, 128);
+  knobCell(dv, P(2), px - 1, y + 16, "RATE"); knobCell(dv, P(5), px + 39, y + 16, "GATE");
+  knobCell(dv, P(3), px - 1, y + 54, "OCTS"); knobCell(dv, P(6), px + 39, y + 54, "SWING");
+  knobCell(dv, P(4), px - 1, y + 92, "DIST"); knobCell(dv, P(10), px + 39, y + 92, "CHANCE");
+  knobCell(dv, P(9), px + 79, y + 16, "VEL");      // (VEL stays in PLAY as a knob: 11.14)
 }
 // the ARP's large view (picture 02): the two patterns at full width, the keys held numbered in the order they play
 function drawArpBig(x, top, Wd, h, d) {
@@ -7287,29 +8764,50 @@ function drawArpBig(x, top, Wd, h, d) {
   const rx = x + 12 + 49 * kw;
   [[1, "PATTERN"], [2, "RATE"], [3, "OCTAVES"], [5, "GATE"], [7, "RESET"], [0, "MODE"]].forEach(([id, l], k) => numCell(dv, P(id), rx + (k % 3) * 78, y - 12 + Math.floor(k / 3) * 21, 74, l, c));
 }
+// MORE (docs/DEVICES-PLAN.md 11.14): a titled box in the device's colour holding the named values in order, each of
+// its kind (smooth or a number: a knob cell; a choice of up to four: a row of keys; a longer one: a popup list; on or
+// off: a key), cells 37 wide, two rows at most. items: [param, label, idle] or ["b", slot, i, lo, hi, label, fmt, idle]
+function moreBox(dv, x, y, items, c = MIDIC) {
+  const cols = Math.ceil(items.length / 2), w = cols * 37;
+  section(x, y, w, "MORE", c, 72);
+  items.forEach((it, k) => {
+    const cx = x + (k % cols) * 37, cy = y + 10 + Math.floor(k / cols) * 36;
+    if (it[0] === "b") { const [, slot, i, lo, hi, label, fmt, idle] = it; tknobB(slot, i, cx, cy, label, lo, hi, (fmt || String)(blobOf(slot)(i)), idle || "", 37); return; }
+    const [p, label, idle] = it;
+    if (!p) return;
+    const ch = p.choices, tog = p.kind !== 0 && !ch && p.max === 1 && p.min === 0;
+    if (p.kind === 0 || (!ch && !tog)) { knobCell(dv, p, cx, cy, label, 37, idle || ""); return; }
+    text(cx + ((37 - tw(fitw(label, 36))) >> 1), cy, fitw(label, 36), DIM);
+    if (tog) { const on = !!val(p); button(cx + 2, cy + 12, 33, 11, on ? "ON" : "OFF", on, { tip: p.label + (on ? ": on. Click for off" : ": off. Click for on"), click: () => setInt(dv, p, on ? 0 : 1), menu: (pt) => modWithMenu(dv, p, pt) }, c); return; }
+    const cur = val(p) - p.min, words = ch.slice(0, p.max - p.min + 1);
+    if (words.length <= 4) { const kw = Math.floor((35 - (words.length - 1)) / words.length); words.forEach((wd, i) => button(cx + 1 + i * (kw + 1), cy + 12, kw, 11, fitw(wd, kw - 2), i === cur, { tip: p.label + ": " + wd, click: () => setInt(dv, p, p.min + i), menu: (pt) => modWithMenu(dv, p, pt) }, c)); return; }
+    const over = hit(cx + 1, cy + 12, 35, 11, { tip: p.label + ": " + (words[cur] || p.text) + (idle ? " (" + idle + ")" : "") + ". Click for the list", click: () => openMenu(cx + 1, cy + 24, p.label.toUpperCase(), words.map((wd, i) => ({ label: wd, on: i === cur, pick: () => setInt(dv, p, p.min + i) }))), menu: (pt) => modWithMenu(dv, p, pt) });
+    fillr(cx + 1, cy + 12, 35, 11, idle ? GREY : over ? INK : c); text(cx + 3, cy + 14, fitw(words[cur] || p.text, 26), PAPER);
+    for (let i = 0; i < 3; i++) rect(cx + 28 + i, cy + 16 + i, 5 - 2 * i, 1, PAPER);
+  });
+  return w;
+}
 // REPEAT (2.2): each strike a bar, as loud as its velocity, as far from the last as its rate
 const RDEN = [1, 2, 3, 4, 5, 6, 8, 10, 12, 16, 20, 24, 32, 40, 48, 64];
-function drawRepeat(x, y, dv, m) {
+function drawRepeat(x, y, dv, m) {                       // as mock-up 04 draws it (11.9): 132 wide, the picture 56 high; MORE at the right (11.14)
   const P = (i) => m.get(i), c = MIDIC, z = zView(mfxSlot(dv));
   if (!P(14)) return;
-  const hz = val(P(1)) === 0, fv = val(P(6)) === 1, fr = val(P(9)) === 1, n = Math.min(14, val(P(3))), sounding = z && z[0], W2 = 168, cw = 42;      // (cw: V START whole, docs/M0-AUDIT.md 146)
-  well(x, y, W2, 36, sounding ? INK : c);
-  const gap = (u) => { if (hz) { const a = fr ? P(13).v + (P(14).v - P(13).v) * u : P(2).v; return Math.round(16 - 10 * a); } const r = fr ? Math.round(val(P(10)) + (val(P(11)) - val(P(10))) * u) : Math.max(0, val(P(1)) - 1); return Math.max(6, Math.min(16, Math.round(96 / RDEN[r]))); };
+  const hz = val(P(1)) === 0, fv = val(P(6)) === 1, fr = val(P(9)) === 1, n = Math.min(14, val(P(3))), sounding = z && z[0], W2 = 132;
+  well(x, y, W2, 56, sounding ? INK : c);
+  const gap = (u) => { if (hz) { const a = fr ? P(13).v + (P(14).v - P(13).v) * u : P(2).v; return Math.round(16 - 10 * a); } const r = fr ? Math.round(val(P(10)) + (val(P(11)) - val(P(10))) * u) : Math.max(0, val(P(1)) - 1); return Math.max(5, 18 - r); };
   let bx = x + 6;
   for (let i = 0; i < n && bx < x + W2 - 8; i++) {
-    const u = n > 1 ? i / (n - 1) : 0, lv = fv ? P(7).v + (P(8).v - P(7).v) * u : 1, hh = Math.max(2, Math.round(lv * 28));
-    rect(bx, y + 32 - hh, 4, hh, c);
-    bx += gap(u);
+    const u = n > 1 ? i / (n - 1) : 0, lv = fv ? P(7).v + (P(8).v - P(7).v) * u : 1, hh = Math.max(2, Math.round(lv * 46));
+    rect(bx, y + 52 - hh, 6, hh, c);
+    bx += gap(u) + 4;
   }
-  if (val(P(0)) === 0 || val(P(0)) === 3) text(x + W2 - 6 - tw("..."), y + 4, "...", DIM);      // ON and HOLD: on and on
-  pad2(x, y, W2, 36, dv, P(3), fv ? P(8) : null, "REPEAT: " + P(3).text + " STRIKES" + (fv ? ", ENDING AT " + P(8).text : "") + ". Drag across for how many" + (fv ? ", up and down for how loud the last" : ""));
-  button(x, y + 40, 82, 11, "FADE VEL", fv, { tip: fv ? "FADE VEL is on: the strikes go from V START to V END. Click to switch it off" : "Click for strikes that grow louder or softer", click: () => setInt(dv, P(6), fv ? 0 : 1) }, c);
-  button(x + 86, y + 40, 82, 11, "FADE RATE", fr, { tip: fr ? "FADE RATE is on: the strikes go from R START to R END. Click to switch it off" : "Click for strikes that speed up or slow down", click: () => setInt(dv, P(9), fr ? 0 : 1) }, c);
-  knobCell(dv, P(1), x, y + 54, "RATE", 56); knobCell(dv, P(3), x + 56, y + 54, "REPEATS", 56); knobCell(dv, P(4), x + 112, y + 54, "GATE", 56);
-  numCell(dv, P(0), x, y + 91, cw, "MODE", c); numCell(dv, P(5), x + cw, y + 91, cw, "QUANT", c);
-  numCell(dv, P(2), x + 2 * cw, y + 91, cw, "HZ", c, hz ? "" : "RATE is not HZ"); numCell(dv, P(12), x + 3 * cw, y + 91, cw, "CHANCE", c);
-  numCell(dv, P(7), x, y + 110, cw, "V START", c, fv ? "" : "FADE VEL is off"); numCell(dv, P(8), x + cw, y + 110, cw, "V END", c, fv ? "" : "FADE VEL is off");
-  numCell(dv, hz ? P(13) : P(10), x + 2 * cw, y + 110, cw, "R START", c, fr ? "" : "FADE RATE is off"); numCell(dv, hz ? P(14) : P(11), x + 3 * cw, y + 110, cw, "R END", c, fr ? "" : "FADE RATE is off");
+  if (val(P(0)) === 0 || val(P(0)) === 3) text(x + W2 - 6 - tw("..."), y + 4, "...", DIM);
+  pad2(x, y, W2, 56, dv, P(3), fv ? P(8) : null, "REPEAT: " + P(3).text + " STRIKES" + (fv ? ", ENDING AT " + P(8).text : "") + ". Drag across for how many" + (fv ? ", up and down for how loud the last" : ""));
+  button(x, y + 60, tw("FADE VEL") + 8, 10, "FADE VEL", fv, { tip: fv ? "FADE VEL is on: the strikes go from V START to VEL END. Click to switch it off" : "Click for strikes that grow louder or softer", click: () => setInt(dv, P(6), fv ? 0 : 1) }, c);
+  button(x + tw("FADE VEL") + 9, y + 60, tw("FADE RATE") + 8, 10, "FADE RATE", fr, { tip: fr ? "FADE RATE is on: the strikes go from R START to R END. Click to switch it off" : "Click for strikes that speed up or slow down", click: () => setInt(dv, P(9), fr ? 0 : 1) }, c);
+  knobCell(dv, P(1), x, y + 76, "RATE", 40); knobCell(dv, P(3), x + 40, y + 76, "REPEATS", 44); knobCell(dv, P(4), x + 84, y + 76, "GATE", 36);
+  numCell(dv, P(0), x, y + 114, 38, "MODE", c); numCell(dv, P(8), x + 40, y + 114, 42, "VEL END", c, fv ? "" : "FADE VEL is off"); numCell(dv, P(12), x + 84, y + 114, 44, "CHANCE", c);
+  moreBox(dv, x + 141, y + 3, [[P(5), "QUANT"], [P(2), "HZ", hz ? "" : "RATE is not HZ"], [P(7), "V START", fv ? "" : "FADE VEL is off"], [hz ? P(13) : P(10), "R START", fr ? "" : "FADE RATE is off"], [hz ? P(14) : P(11), "R END", fr ? "" : "FADE RATE is off"]]);
 }
 // CHORD (2.3): the keys, each tone of the chord on C a bar as loud as it plays; INTERVAL, the last chord made
 const CHORDT = [[4, 7], [3, 7], [2, 7], [5, 7], [3, 6], [4, 6], [4, 8], [4, 14], [3, 6, 9], [3, 6, 10], [3, 7, 8], [3, 7, 9], [3, 7, 10], [3, 7, 11], [3, 7, 14], [3, 8, 10],
@@ -7330,7 +8828,7 @@ function chordOnC(ch, bal, B) {                          // [semitones from the 
 function drawChord(x, y, dv, m) {
   const P = (i) => m.get(i), c = MIDIC, slot = mfxSlot(dv), z = zView(slot), B = blobOf(slot);
   if (!P(15)) return;
-  const basic = val(P(0)) === 0, wh = basic ? 48 : 34;
+  const basic = val(P(0)) === 0, wh = basic ? 56 : 34;      // (BASIC as mock-up 04 draws it: the picture 56 high; 11.9)
   choice(x, y, 100, dv, P(0), ["BASIC", "INTERVAL"], MIDIC);
   well(x, y + 14, 122, wh, c);
   const lo = -12, nk = 40, kw = 3, kx = (st) => x + 1 + (st - lo) * kw, ky = y + 14 + wh - 12;
@@ -7341,13 +8839,11 @@ function drawChord(x, y, dv, m) {
   if (basic) pad2(x, y + 14, 122, wh, dv, P(1), null, "CHORD " + P(1).text + ". Drag across for another");
   else hit(x, y + 14, 122, wh, { tip: "INTERVAL: the last chord made, its first note on the white key" });
   if (basic) {
-    numCell(dv, P(1), x, y + 66, 60, "CHORD", c); numCell(dv, P(2), x + 62, y + 66, 60, "BALANCE", c);
-    knobCell(dv, P(15), x, y + 88, "CHANCE", 44);
-    if (val(P(1)) === 36) for (let i = 0; i < 6; i++) {      // CUSTOM: its six offsets, dragged
-      const ox = x + 46 + (i % 3) * 26, oy = y + 92 + Math.floor(i / 3) * 18, v = B(i), sv = (v > 0 ? "+" : "") + v;
-      const over = hit(ox, oy, 24, 16, { tip: "CUSTOM NOTE " + (i + 1) + ": " + sv + " ST" + (i ? " (0: none)" : "") + ". Drag up or down", start: () => B(i), drag: (d, v0) => blobSet(slot, i, Math.max(-48, Math.min(48, v0 - Math.round(d.dy / 3)))), dbl: () => blobSet(slot, i, 0) });
-      text(ox, oy, "N" + (i + 1), over ? INK : DIM); text(ox, oy + 8, sv, i && !v ? GREY : c);
-    }
+    numCell(dv, P(1), x, y + 76, 58, "CHORD", c);
+    text(x + 60, y + 76, "ROOT", DIM); text(x + 60, y + 85, "FROM NOTE", c); hit(x + 60, y + 76, 66, 17, { tip: "ROOT: in BASIC the chord is built on the note played" });
+    knobCell(dv, P(2), x, y + 98, "BALANCE", 60); knobCell(dv, P(15), x + 66, y + 98, "CHANCE", 44);      // (BALANCE a knob: 11.9)
+    const cu = val(P(1)) === 36, sv = (v) => (v > 0 ? "+" : "") + v;      // CUSTOM's six notes, in MORE at the right (11.14: they stay)
+    moreBox(dv, x + 141, y + 3, [0, 1, 2, 3, 4, 5].map((k) => ["b", slot, k, -48, 48, "N" + (k + 1), sv, cu ? "" : "CHORD is not CUSTOM"]));
   } else {
     [[6, "NOTES"], [7, "DEGREE"], [8, "OCT"], [9, "TRANSP"], [10, "SPREAD"], [11, "ROTATE"], [12, "VOICING"], [3, "SCALE"]].forEach(([id, l], k) => numCell(dv, P(id), x + (k % 4) * 31, y + 52 + Math.floor(k / 4) * 19, 30, l, c));
     numCell(dv, P(4), x, y + 90, 30, "ROOT", c, val(P(3)) ? "" : "it follows the track"); numCell(dv, P(5), x + 31, y + 90, 30, "SC", c, val(P(3)) ? "" : "it follows the track", "SCALE");
@@ -7360,19 +8856,20 @@ function drawChord(x, y, dv, m) {
 function drawRandomNote(x, y, dv, m) {
   const P = (i) => m.get(i), c = MIDIC, z = zView(mfxSlot(dv));
   if (!P(9)) return;
-  well(x, y, 134, 52, c);
-  const nd = val(P(0)), nu = val(P(1)), od = val(P(2)), ou = val(P(3)), cx = x + 67, cy = y + 26;
+  well(x, y, 126, 52, c);      // (126 wide: 11.9)
+  const nd = val(P(0)), nu = val(P(1)), od = val(P(2)), ou = val(P(3)), cx = x + 63, cy = y + 26;
   const sx = 4, sy = Math.min(4, 22 / Math.max(1, od + ou)), bw = Math.max(2, (nd + nu) * sx), bh = Math.max(2, Math.round((od + ou) * sy * 2));
   const by0 = cy - Math.round(ou * sy * 2);
   box(cx - nd * sx - 2, by0 - 2, bw + 5, bh + 5, fade(c, 0.5));
   for (let i = 0; i < 18; i++) { const u = ((i * 7919) % 97) / 97, v = ((i * 104729) % 89) / 89; rect(cx - nd * sx + Math.round(u * bw), by0 + Math.round(v * bh), 2, 2, fade(c, 0.7)); }
   rect(cx - 1, cy - 1, 3, 3, INK);
   for (let i = 0; z && i < z[0]; i++) { const off = (z[1 + 2 * i] << 24) >> 24, oc = Math.round(off / 12), st = off - 12 * oc; rect(cx + st * sx - 1, cy - Math.round(oc * sy * 2) - 1, 4, 4, INK); }
-  hit(x, y, 134, 52, { tip: "RANDOM NOTE: the box is how far a note may move, semitones across and octaves up and down; a dot lights for each note it is sounding" });
-  const row = (k, ids, ls) => ids.forEach((id, j) => numCell(dv, P(id), x + j * 37, y + 56 + k * 20, 36, ls[j], c));      // (36: LENGTH and CHANCE whole, 146)
-  row(0, [0, 1, 2, 3], ["NOTE-", "NOTE+", "OCT-", "OCT+"]);
-  row(1, [4, 5, 6, 9], ["VEL-", "VEL+", "LENGTH", "CHANCE"]);
-  row(2, [7, 8], ["DELAY", "TO"]);
+  hit(x, y, 126, 52, { tip: "RANDOM NOTE: the box is how far a note may move, semitones across and octaves up and down; a dot lights for each note it is sounding" });
+  // the six knobs (11.9, 11.14): NOTE, OCT and VEL are the upper ends, worded with the lower; DELAY is its upper end
+  const span = (lo, hi) => { const a = P(lo).text.replace(/ ST$/, ""), b = P(hi).text.replace(/ ST$/, ""); return (a.startsWith("-") || a === "0" ? a : "-" + a) + " " + (b.startsWith("+") || b === "0" ? b : "+" + b); };
+  knobCell(dv, { ...P(1), text: span(0, 1) }, x, y + 58, "NOTE", 38); knobCell(dv, { ...P(3), text: span(2, 3) }, x + 38, y + 58, "OCT", 38); knobCell(dv, { ...P(5), text: span(4, 5) }, x + 76, y + 58, "VEL", 38);
+  knobCell(dv, P(6), x, y + 96, "LENGTH", 38); knobCell(dv, P(8), x + 38, y + 96, "DELAY", 38); knobCell(dv, P(9), x + 76, y + 96, "CHANCE", 38);
+  moreBox(dv, x + 135, y + 3, [[P(0), "NOTE -"], [P(2), "OCT -"], [P(4), "VEL -"], [P(7), "DELAY FROM"]]);      // (MORE: the lower ends, 11.14)
 }
 // SELECT (2.4): the note goes down one of the lanes, to one of the next MIDI effects
 function drawSelect(x, y, dv, m) {
@@ -7398,7 +8895,8 @@ function blobNum(slot, i, x, y, w, label, lo, hi, c = MIDIC, fmt = (n) => String
 }
 const CR_TYPES = ["DIM", "MIN", "MAJ", "SUS"], CR_EXTS = ["6", "M7", "MAJ7", "9"], CR_QUAL = ["DIM", "MIN", "MAJ", "SUS", "5", "AUG", "MIN4"];
 const CR_VIO = "#9a7cf0", CR_ORA = "#ef8a30", CR_TEAL = "#2db3ad", CR_MODES = ["STRUM", "SLOP", "ARP", "PATTERN", "HARP"];
-let crBank = 0, crPerf = 1;                              // the chord pads' bank in view; the perform mode ON gives back
+let crBank = 0, crPerf = 1;
+const mfxPName = {};                                     // a MIDI effect's preset's name, as loaded here ("track:id"): ARP's head shows it                              // the chord pads' bank in view; the perform mode ON gives back
 const crName = chordName;                                // (devices.js: the Move's rule too)
 const crTonic = {};                                      // each CHORALROOT's tonic, kept while KEY is off, so ON brings it back (not C)
 function crKeyOn(dv, P, kon) {
@@ -7434,12 +8932,12 @@ function crKeys(dv, slot, P, x, y, kw, kh) {             // the eight chord keys
   }
 }
 // the chord pads of a bank: 8 in rows of `cols`; a click on an empty one keeps the chord sounding, on a kept one plays it
-function crPads(dv, slot, P, z, x, y, pw, ph, cols) {
+function crPads(dv, slot, P, z, x, y, pw, ph, cols, nums = false, step = 0) {     // nums: each pad by its number (the rack, 11.8); step: from one pad to the next, where not pw + 1
   const B = blobOf(slot), keys = B(0), n = z ? z[0] : 0, root = z ? z[11] : 60;
   for (let i = 0; i < 8; i++) {
-    const px = x + (i % cols) * (pw + 1), py = y + Math.floor(i / cols) * (ph + 2), at = 16 + 3 * (crBank * 8 + i), kept = B(at) & 256, pk = B(at) & 255, pr = B(at + 1), pv = B(at + 2);
-    fillr(px, py, pw, ph, kept ? CR_TEAL : WELL);
-    text(px + 3, py + ((ph - 7) >> 1), kept ? fitw(crName(pk, pr), pw - 4) : String(crBank * 8 + i + 1), kept ? PAPER : GREY);
+    const px = Math.round(x + (i % cols) * (step || pw + 1)), py = y + Math.floor(i / cols) * (ph + 2), at = 16 + 3 * (crBank * 8 + i), kept = B(at) & 256, pk = B(at) & 255, pr = B(at + 1), pv = B(at + 2);
+    fillr(px, py, pw, ph, kept ? (nums ? fade(CR_TEAL, 0.32) : CR_TEAL) : WELL); if (!kept) box(px, py, pw, ph, OFF);
+    { const w = kept && !nums ? fitw(crName(pk, pr), pw - 4) : String(crBank * 8 + i + 1); text(nums ? px + ((pw - tw(w)) >> 1) : px + 3, py + ((ph - 7) >> 1), w, kept ? (nums ? CR_TEAL : PAPER) : GREY); }
     const tip = kept ? "CHORD PAD " + (crBank * 8 + i + 1) + ": " + crName(pk, pr) + ". Click to play it; right-click to clear it" : "CHORD PAD " + (crBank * 8 + i + 1) + ": empty." + (n ? " Click to keep the chord sounding here" : " Play a chord, then click to keep it here");
     const over = hit(px, py, pw, ph, { tip,
       start: () => { if (kept) { blobSet(slot, 0, pk); setInt(dv, P(1), pv); send("w_midiin", sel.t, 0x90, pr, 100); } return 0; },
@@ -7448,6 +8946,18 @@ function crPads(dv, slot, P, z, x, y, pw, ph, cols) {
       menu: () => { if (kept) { blobSet(slot, at, 0); blobSet(slot, at + 1, 0); blobSet(slot, at + 2, 0); say("CHORD PAD " + (crBank * 8 + i + 1) + " CLEARED."); } } });
     if (over) box(px, py, pw, ph, INK);
   }
+}
+function crTonic2(dv, P, x, y, kw, kh) {                // KEY's tonic as a piano of one octave, two rows, each key with its letter (11.8)
+  const kon = val(P(3)) > 0, cur = kon ? val(P(3)) - 1 : -1, c = MIDIC;
+  [[1, "C#", 0], [3, "D#", 1], [6, "F#", 3], [8, "G#", 4], [10, "A#", 5]].forEach(([k, n, i]) => {
+    const bx = x + i * (kw + 1) + ((kw + 1) >> 1) + 1, on = k === cur, over = hit(bx, y, kw - 2, kh, { tip: "KEY's tonic " + n + (on ? ": chosen" : ". Click to choose it"), click: () => setInt(dv, P(3), k + 1) });
+    fillr(bx, y, kw - 2, kh, on ? c : OFF); if (over) box(bx, y, kw - 2, kh, INK); text(bx + ((kw - 2 - tw(n)) >> 1), y + ((kh - 7) >> 1), n, on ? PAPER : DIM);
+  });
+  "CDEFGAB".split("").forEach((n, i) => {
+    const k = [0, 2, 4, 5, 7, 9, 11][i], bx = x + i * (kw + 1), by = y + kh + 2, on = k === cur, over = hit(bx, by, kw, kh, { tip: "KEY's tonic " + n + (on ? ": chosen" : ". Click to choose it"), click: () => setInt(dv, P(3), k + 1) });
+    fillr(bx, by, kw, kh, on ? c : GREY); if (over) box(bx, by, kw, kh, INK); text(bx + ((kw - tw(n)) >> 1), by + ((kh - 7) >> 1), n, on ? PAPER : INK);
+    if (!kon && crTonic[dv] === k + 1) box(bx + 2, by + 2, kw - 4, kh - 4, c);      // (KEY off: the tonic ON brings back)
+  });
 }
 function crBankHit(x, y, w) {                            // "BANK 1", right-aligned in w; a click for the next
   const bl = "BANK " + (crBank + 1), over = hit(x + w - tw(bl) - 1, y - 1, tw(bl) + 2, 10, { tip: bl + " of 8. Click for the next", click: () => { crBank = (crBank + 1) % 8; } });
@@ -7465,52 +8975,68 @@ function crModeCells(pf) {
 function crCell(dv, slot, P, e, x, y, w, idle) {
   if (e[0] === "p") numCell(dv, P(e[1]), x, y, w, e[2], MIDIC, idle); else blobNum(slot, e[1], x, y, w, e[2], e[3], e[4], MIDIC, e[5], idle);
 }
+// CHORALROOT in the rack, as mock-up 05 draws it (docs/DEVICES-PLAN.md 11.8, 11.14): CHORD (the eight keys, VOICING
+// and BASS as knobs, the BASS and LOCK keys, the 6TH key under them); KEY (ON, MAJ / MIN, the chord's name and notes,
+// the notes on keys, the tonic as a two-row piano with letters, PADS numbered with BANK); PERFORM (ON, the five
+// modes, the mode's values as knobs, HOLD and RETRIG, STYLE, EXT, SECRET)
 function drawChoralRoot(x, y, dv, m) {
   const P = (i) => m.get(i), c = MIDIC, slot = mfxSlot(dv), B = blobOf(slot), z = zView(slot);
   if (!P(15)) return;
-  const keys = B(0);
-  // CHORD: the eight keys, types over extensions
-  text(x, y, "CHORD", c);
-  crKeys(dv, slot, P, x, y + 10, 28, 16);
-  knobCell(dv, P(1), x, y + 68, "VOICING", 40); knobCell(dv, P(2), x + 40, y + 68, "BASS", 40);
-  button(x + 82, y + 72, 34, 11, "LOCK", val(P(0)) === 1, { tip: val(P(0)) ? "LOCK is on: a chord key stays down until clicked again. Click to switch it off" : "LOCK is off: a chord key counts while held. Click to switch it on", click: () => setInt(dv, P(0), val(P(0)) ? 0 : 1) }, c);
-  button(x + 82, y + 86, 34, 11, "BASS", val(P(2)) > 0, { tip: val(P(2)) ? "BASS is on: the root again, low. Click to switch it off" : "BASS is off. Click for the root again an octave under the chord", click: () => setInt(dv, P(2), val(P(2)) ? 0 : 3) }, c);
-  // KEY: the chord's name and notes, the tonic, the chord pads
-  const kx = x + 124, kon = val(P(3)) > 0, n = z ? z[0] : 0, root = z ? z[11] : 60;
-  text(kx, y, "KEY", c);
-  button(kx + 22, y - 1, 22, 11, "ON", kon, { tip: kon ? "KEY is on: roots snap to " + P(3).text + " " + P(4).text + ". Click to switch it off" : "KEY is off: a root alone is a single note. Click to switch it on", click: () => crKeyOn(dv, P, kon) }, c);
-  ["MAJ", "MIN"].forEach((wd, i) => button(kx + 62 + i * 28, y - 1, 26, 11, wd, val(P(4)) === i, { tip: "KEY's scale: " + (i ? "minor" : "major"), click: () => setInt(dv, P(4), i) }, c));
-  well(kx, y + 12, 116, 31, c);
+  const keys = B(0), sx = x + 3, sy = y + 3;
+  section(sx, sy, 116, "CHORD", c, 128);
+  { // the eight keys: types over extensions, names above and below (ckeys: 28 by 24, 29 apart)
+    for (let k = 0; k < 8; k++) {
+      const col = k % 4, row = k >> 2, kc = row ? CR_ORA : CR_VIO, on = keys >> k & 1, kx = sx + col * 29, ky = y + 23 + row * 26, nm = (row ? CR_EXTS : CR_TYPES)[col];
+      fillr(kx, ky, 28, 24, on ? kc : fade(kc, 0.32)); if (crKeyHit(dv, slot, P, kx, ky, 28, 24, k, nm) || on) box(kx, ky, 28, 24, INK);
+      text(kx + ((28 - tw(nm)) >> 1), row ? y + 76 : y + 14, nm, on ? kc : DIM);
+    }
+  }
+  knobCell(dv, P(1), sx, y + 90, "VOICING", 38); knobCell(dv, P(2), sx + 38, y + 90, "BASS", 38);
+  { const six = val(P(7)) === 1; button(sx + 82, y + 83, 34, 10, "6TH", six, { tip: "6TH: " + (six ? "an octave up. Click for as played" : "as played. Click for an octave up"), click: () => setInt(dv, P(7), six ? 0 : 1), menu: (pt) => modWithMenu(dv, P(7), pt) }, c); }      // (a key beside the extension keys: 11.14)
+  button(sx + 82, y + 96, 34, 10, "BASS", val(P(2)) > 0, { tip: val(P(2)) ? "BASS is on: the root again, low. Click to switch it off" : "BASS is off. Click for the root again an octave under the chord", click: () => setInt(dv, P(2), val(P(2)) ? 0 : 3) }, c);
+  button(sx + 82, y + 109, 34, 10, "LOCK", val(P(0)) === 1, { tip: val(P(0)) ? "LOCK is on: a chord key stays down until clicked again. Click to switch it off" : "LOCK is off: a chord key counts while held. Click to switch it on", click: () => setInt(dv, P(0), val(P(0)) ? 0 : 1) }, c);
+  const kx = sx + 125, kon = val(P(3)) > 0, n = z ? z[0] : 0, root = z ? z[11] : 60;
+  section(kx, sy, 100, "KEY", c, 128);
+  button(kx + 24, y + 2, 18, 9, "ON", kon, { tip: kon ? "KEY is on: roots snap to " + P(3).text + " " + P(4).text + ". Click to switch it off" : "KEY is off: a root alone is a single note. Click to switch it on", click: () => crKeyOn(dv, P, kon) }, c);
+  ["MAJ", "MIN"].forEach((wd, i) => button(kx + 54 + i * 23, y + 2, 22, 9, wd, val(P(4)) === i, { tip: "KEY's scale: " + (i ? "minor" : "major"), click: () => setInt(dv, P(4), i) }, c));
+  well(kx, y + 14, 100, 38, c);
   const nm = n ? crName(z[12] ? keys : 0, root, z[12] - 1) : "";
-  if (n) {
-    text(kx + 4, y + 15, fitw(nm, 54), INK, 2);
-    const notes = Array.from({ length: n }, (_, i) => noteName(z[1 + i])).join(" ");
-    text(kx + 4, y + 33, fitw(notes, 108), DIM);
-  } else text(kx + 4, y + 22, "-", GREY, 2);
-  hit(kx, y + 12, 116, 31, { tip: n ? "The chord sounding: " + nm + ", " + Array.from({ length: n }, (_, i) => noteName(z[1 + i])).join(" ") : "No chord sounding" });
-  const lo = n ? Math.floor(Math.min(...Array.from({ length: n }, (_, i) => z[1 + i]), z[13] ? z[13] - 1 : 127) / 12) * 12 : 48;
-  keyStrip(kx, y + 45, 29, 4, 9, 0, (i) => { const p = lo + i; if (!n) return null; if (z[13] && p === z[13] - 1) return CR_TEAL; for (let j = 0; j < n; j++) if (z[1 + j] === p) return p % 12 === root % 12 ? INK : c; return null; });
-  for (let k = 0; k < 12; k++) {
-    const tx = kx + k * 9 + 4, blk = [1, 3, 6, 8, 10].includes(k), on = kon && val(P(3)) === k + 1;
-    rect(tx, y + 57, 8, 8, on ? c : blk ? OFF : DIM);
-    if (!kon && crTonic[dv] === k + 1) box(tx + 2, y + 59, 4, 4, c);   // (KEY off: the tonic ON brings back)
-    if (hit(tx, y + 57, 8, 8, { tip: "KEY's tonic " + NOTES[k] + (on ? ": chosen" : ". Click to choose it"), click: () => setInt(dv, P(3), k + 1) })) box(tx, y + 57, 8, 8, INK);
-  }
-  text(kx, y + 69, "PADS", DIM); crBankHit(kx, y + 69, 116);
-  crPads(dv, slot, P, z, kx, y + 79, 28, 13, 4);
-  // PERFORM: the five modes, the chosen one's values, then STYLE, EXT, 6TH, SECRET
-  const px = x + 246, pf = val(P(9)), pon = pf > 0;
+  if (n) { text(kx + 5, y + 18, fitw(nm, 45), INK, 2); text(kx + 5, y + 32, fitw(Array.from({ length: n }, (_, i) => noteName(z[1 + i])).join(" "), 92), DIM); }
+  else text(kx + 5, y + 22, "-", GREY, 2);
+  hit(kx, y + 14, 100, 38, { tip: n ? "The chord sounding: " + nm + ", " + Array.from({ length: n }, (_, i) => noteName(z[1 + i])).join(" ") : "No chord sounding" });
+  { const lo = n ? Math.floor(Math.min(...Array.from({ length: n }, (_, i) => z[1 + i])) / 12) * 12 : 48;      // the notes on 24 keys, a colour a zone: types violet, extensions orange, the bass teal
+    for (let i = 0; i < 24; i++) { const p = lo + i, blk = [1, 3, 6, 8, 10].includes(p % 12); let col = blk ? OFF : DIM;
+      for (let j = 0; n && j < n; j++) if (z[1 + j] === p) col = j >= 3 ? CR_ORA : CR_VIO;
+      if (n && z[13] && p === z[13] - 1) col = CR_TEAL;
+      rect(kx + 2 + i * 4, y + 42, 3, 8, col); } }
+  crTonic2(dv, P, kx + 1, y + 56, 13, 11);
+  text(kx, y + 86, "PADS", DIM); crBankHit(kx, y + 86, 100);
+  crPads(dv, slot, P, z, kx, y + 96, 24, 13, 4, true, 25.34);
+  const px = kx + 109, pf = val(P(9)), pon = pf > 0;
   if (pon) crPerf = pf;
-  text(px, y, "PERFORM", c);
-  button(px + 128, y - 1, 26, 11, "ON", pon, { tip: pon ? "PERFORM is on: " + CR_MODES[pf - 1] + ". Click to play chords at once" : "PERFORM is off: the chord at once. Click to play it in time", click: () => setInt(dv, P(9), pon ? 0 : crPerf) }, c);
-  CR_MODES.forEach((wd, i) => button(px, y + 12 + i * 13, 46, 11, wd, pf === i + 1, { tip: "PERFORM " + wd + (pf === i + 1 ? ": in use" : ". Click to use it"), click: () => setInt(dv, P(9), i + 1) }, c));
-  const gx = px + 50;
-  crModeCells(pf).forEach((e, k) => crCell(dv, slot, P, e, gx + (k % 3) * 43, y + 12 + Math.floor(k / 3) * 21, 42, pon ? "" : "PERFORM is off"));      // 42 wide: PATTERN, AMOUNT and CHANCE whole, a gap between (review H)
-  if (pf === 3 || pf === 4) {
-    if (pf === 3) button(gx, y + 76, 50, 11, "HOLD", B(6) & 1, { tip: B(6) & 1 ? "HOLD is on: the arp goes on after the root is let go. Click to switch it off" : "Click for an arp that goes on after the root is let go", click: () => blobSet(slot, 6, B(6) & 1 ? 0 : 1) }, c);
-    button(gx + 54, y + 76, 50, 11, "RETRIG", B(7) & 1, { tip: B(7) & 1 ? "RETRIG is on: a new root starts the walk from its first note. Click to switch it off" : "Click for a new root to start the walk from its first note", click: () => blobSet(slot, 7, B(7) & 1 ? 0 : 1) }, c);
-  }
-  [[5, "STYLE"], [6, "EXT"], [7, "6TH"], [8, "SECRET"]].forEach(([id, l], k) => numCell(dv, P(id), px + k * 39, y + 94, 38, l, c));
+  section(px, sy, 154, "PERFORM", c, 128);
+  button(px + 134, y + 2, 20, 9, "ON", pon, { tip: pon ? "PERFORM is on: " + CR_MODES[pf - 1] + ". Click to play chords at once" : "PERFORM is off: the chord at once. Click to play it in time", click: () => setInt(dv, P(9), pon ? 0 : crPerf) }, c);
+  CR_MODES.forEach((wd, i) => button(px, y + 15 + i * 13, 44, 11, wd, (pon ? pf : crPerf) === i + 1, { tip: "PERFORM " + wd + (pf === i + 1 ? ": in use" : ". Click to use it"), click: () => setInt(dv, P(9), i + 1) }, c));
+  const cells = crModeCells(pon ? pf : crPerf).slice(0, 6);
+  if (cells.length < 6) cells.splice(5, 0, ...cells.splice(cells.length - 1, 1, ...Array(6 - cells.length).fill(null)));     // (CHANCE, the last, in the last column: AMOUNT and CHANCE side by side touch)
+  cells.forEach((e, k) => {      // the mode's values as knobs (11.8): a value's own knob, a data number's a knob of the page's
+    if (!e) return;
+    const kx2 = px + 48 + (k % 3) * 35 - 3, ky = y + 14 + Math.floor(k / 3) * 37;      // (41 wide about the picture's 35: PATTERN, AMOUNT and CHANCE named whole)
+    if (e[0] === "p") knobCell(dv, P(e[1]), kx2, ky, e[2], 41, pon ? "" : "PERFORM is off");
+    else { const v = B(e[1]), lo = e[3], hi = e[4], f = e[5] || ((q) => String(q));
+      tknobB(slot, e[1], kx2, ky, e[2], lo, hi, f(v), pon ? "" : "PERFORM is off", 41); }
+  });
+  { const mode = pon ? pf : crPerf;
+    button(px + 50, y + 90, 50, 10, "HOLD", !!(B(6) & 1), { tip: mode !== 3 ? "HOLD is ARP's" : B(6) & 1 ? "HOLD is on: the arp goes on after the root is let go. Click to switch it off" : "Click for an arp that goes on after the root is let go", click: () => blobSet(slot, 6, B(6) & 1 ? 0 : 1) }, c);
+    button(px + 102, y + 90, 50, 10, "RETRIG", !!(B(7) & 1), { tip: B(7) & 1 ? "RETRIG is on: a new root starts the walk from its first note. Click to switch it off" : "Click for a new root to start the walk from its first note", click: () => blobSet(slot, 7, B(7) & 1 ? 0 : 1) }, c); }
+  numCell(dv, P(5), px, y + 106, 44, "STYLE", c); numCell(dv, P(6), px + 46, y + 106, 62, "EXT", c); numCell(dv, P(8), px + 110, y + 106, 44, "SECRET", c);
+}
+// a knob for a MIDI effect's data number (CHORALROOT's AMOUNT, SWING, PATTERN, ROTATE as knobs, 11.8): dragged up and down
+function tknobB(slot, i, x, y, label, lo, hi, shown, idle = "", cw = 35) {
+  const B = blobOf(slot), v = B(i), over = hit(x, y, cw, 34, { tip: label + " " + shown + (idle ? " (" + idle + ")" : "") + ". Drag up or down", start: () => v, drag: (d, v0) => blobSet(slot, i, Math.max(lo, Math.min(hi, v0 - Math.round(d.dy / 4)))) });
+  text(x + ((cw - tw(label)) >> 1), y, label, idle ? GREY : over ? INK : DIM);
+  knob(x + ((cw - 13) >> 1), y + 10, (v - lo) / Math.max(1, hi - lo), idle ? GREY : over ? PAL[sel.t] : INK, 13);
+  text(x + ((cw - tw(shown)) >> 1), y + 26, shown, idle ? GREY : INK);
 }
 // RAKE (2.7): the ring of the chord's notes, the pick going round; drag round it to spin
 const RK_ENG = ["STRUM", "WALL", "CHIMES", "WIND"];
@@ -7564,22 +9090,25 @@ function grEuclid(hits, len, rot) { const o = []; for (let s = 0; s < len; s++) 
 // a voice's ring at x, y, w by h: its steps round it (by chance only, faint), the step playing now bright
 function grRing(slot, P, v, rx, y, w, h) {
   const c = MIDIC, B = blobOf(slot), z = zView(slot), playing = !!S && S.state[0] > 0, R = Math.round(Math.min(w, h) * 0.38), cx = rx + (w >> 1), cy = y + (h >> 1);
-  const len = Math.max(1, Math.min(32, B(8 * v + 2) || 16)), rot = B(8 * v + 1), muted = B(8 * v + 7), me = v === grSel, d = Math.max(2, Math.round(R / 9));
-  const base = grEuclid(Math.round(val(P(v)) / 255 * len), len, rot), zl = z && z[20 + v], bits = zl ? z[4 * v] | z[4 * v + 1] << 8 | z[4 * v + 2] << 16 | z[4 * v + 3] << 24 : 0, pos = z ? z[16 + v] : -1;
+  // the steps are the engine's, stopped or running: in MAPS the map's own pattern at the present X, Y and density, never
+  // Euclid's spread (the lead's ruling on section 11); the page's Euclid only before the engine has answered
+  const zl = z && z[20 + v], len = zl ? Math.max(1, Math.min(32, z[20 + v])) : Math.max(1, Math.min(32, B(8 * v + 2) || 16)), rot = B(8 * v + 1), muted = B(8 * v + 7), me = v === grSel, d = Math.max(2, Math.round(R / 9));
+  const base = zl ? [] : grEuclid(Math.round(val(P(v)) / 255 * len), len, rot), bits = zl ? z[4 * v] | z[4 * v + 1] << 8 | z[4 * v + 2] << 16 | z[4 * v + 3] << 24 : 0, pos = z ? z[16 + v] : -1;
   well(rx, y, w, h, me ? INK : c);
   for (let s = 0; s < len; s++) {
     const u = s / len, px = cx + Math.round(R * Math.sin(u * 2 * Math.PI)), py = cy - Math.round(R * Math.cos(u * 2 * Math.PI));
-    const on = zl && playing ? (bits >>> s & 1) : base[s], extra = zl && playing && on && !base[s], now = playing && s === pos;
+    const on = zl ? (bits >>> s & 1) : base[s], extra = false, now = playing && s === pos;
     rect(px - (d >> 1), py - (d >> 1), now ? d + 1 : d, now ? d + 1 : d, muted ? GREY : now ? INK : on ? (extra ? fade(c, 0.5) : c) : OFF);
   }
   const word = z && z[24] >> v & 1 ? "DROP" : muted ? "MUTE" : "";
   if (word) text(cx - (tw(word) >> 1), cy - 3, word, GREY);
-  hit(rx, y, w, h, { tip: GR_V[v] + ": " + Math.round(val(P(v)) / 255 * len) + " hits in " + len + " steps" + (muted ? ", muted" : "") + (me ? ", chosen" : ". Click to choose it") + "; double-click to mute it", click: () => { grSel = v; }, dbl: () => blobSet(slot, 8 * v + 7, muted ? 0 : 1) });
+  hit(rx, y, w, h, { tip: GR_V[v] + ": " + (zl ? Array.from({ length: len }, (_, s) => bits >>> s & 1).reduce((a, b) => a + b, 0) : Math.round(val(P(v)) / 255 * len)) + " hits in " + len + " steps" + (muted ? ", muted" : "") + (me ? ", chosen" : ". Click to choose it") + "; double-click to mute it", click: () => { grSel = v; }, dbl: () => blobSet(slot, 8 * v + 7, muted ? 0 : 1) });
 }
 function grKeepB(slot, P) {                              // what is set now kept as SCENE B
   const B = blobOf(slot);
   blobSet(slot, 33, val(P(4))); blobSet(slot, 34, Math.round(P(5).v * 100)); blobSet(slot, 35, Math.round(P(6).v * 75));
   for (let v = 0; v < 4; v++) { blobSet(slot, 36 + 3 * v, val(P(v))); blobSet(slot, 37 + 3 * v, B(8 * v + 1)); blobSet(slot, 38 + 3 * v, B(8 * v + 2) || 16); }
+  if (P(11)) { blobSet(slot, 48, val(P(11))); blobSet(slot, 49, val(P(12))); }      // (the map's place too: SCENE slides it, 2.8)
   blobSet(slot, 32, 1); say("SCENE B KEPT.");
 }
 // a voice's numbers (the chosen one's), from x in rows of cols, each w wide
@@ -7588,55 +9117,120 @@ function grVoice(slot, x, y, w, cols = 6, v = grSel) {
   [[0, "RATE", 0, 8, (n) => GR_RATE[n] || "1/1"], [1, "ROTATE", -31, 31], [2, "LENGTH", 1, 32], [3, "NOTE", 0, 127, (n) => noteName(n)], [5, "V LOW", 1, 127], [6, "V HIGH", 1, 127]]
     .forEach(([i, l, a, b, f], k) => blobNum(slot, vb + i, x + (k % cols) * w, y + Math.floor(k / cols) * 21, w - 1, l, a, b, c, f));
 }
+// GRIII's MAP (11.6): the square with its grid, the dot where MAP X and Y are, dragged; X across, Y up
+function grMap(dv, P, x, y, w, words) {
+  const c = MIDIC, X = P(11), Yv = P(12);
+  if (!X) return;
+  well(x, y, w, w, c);
+  for (let k = 1; k < 5; k++) { rect(x + Math.round(k * w / 5), y + 1, 1, w - 2, OFF); rect(x + 1, y + Math.round(k * w / 5), w - 2, 1, OFF); }
+  const d = w > 60 ? 9 : 5, px = x + 1 + Math.round(val(X) / 255 * (w - 2 - d)), py = y + 1 + Math.round((1 - val(Yv) / 255) * (w - 2 - d));
+  const euclid = val(P(10)) === 1;
+  fillr(px, py, d, d, euclid ? GREY : INK);
+  hit(x, y, w, w, { tip: "MAP: X " + val(X) + ", Y " + val(Yv) + (euclid ? ". MODE is EUCLID: the map is not played" : "") + ". Drag the dot: across for the style, up for how busy",
+    start: (p) => { const set = (q) => { setInt(dv, X, Math.round(clamp((q.x - OX - x - d / 2) / (w - 2 - d)) * 255)); setInt(dv, Yv, Math.round(clamp(1 - (q.y - y - d / 2) / (w - 2 - d)) * 255)); }; set(p); return set; },
+    drag: (dd, set) => set(mouse), menu: (pt) => modWithMenu(dv, X, pt) });
+  if (words) text(x + 4, y + 4, "MAP  X " + val(X) + "  Y " + val(Yv), DIM);
+}
+const grSceneWords = (P) => { const v = P(9) ? P(9).v : 0; return v <= 0.001 ? "A" : v >= 0.999 ? "B" : "A>B " + Math.round(v * 100) + " %"; };
+// GRIII's two held keys (11.6, the lead's ruling): FILL is on while held, never latched; DROP is at 80 while held and
+// back at its knob's value when let go. The knob stays the value
+let grDropKept = null;
+function grHeld(dv, P, x, y, w, word, c) {
+  const fill = word.startsWith("FILL"), p = P(fill ? 7 : 8), on = fill ? val(p) === 1 : grDropKept !== null;
+  const over = hit(x, y, w, 10, { tip: fill ? word + ": half as dense again while held" : "DROP (HOLD): " + p.text + "; at 80 while held, back to its knob when let go",
+    start: () => { if (fill) setInt(dv, p, 1); else { grDropKept = val(p); setInt(dv, p, 80); } say(fill ? "FILL." : "DROP 80."); return 0; }, drag: () => {},
+    end: () => { if (fill) setInt(dv, p, 0); else if (grDropKept !== null) { setInt(dv, p, grDropKept); grDropKept = null; } } });
+  fillr(x, y, w, 10, on ? c : OFF); if (over) box(x, y, w, 10, INK); text(x + ((w - tw(word)) >> 1), y + 2, word, on ? PAPER : c);
+}
+// GRIII in the rack, as mock-up 05 draws it (docs/DEVICES-PLAN.md 11.6, 11.14): the four voices' rings, each its
+// density under it; the MAP with "MAP" and "X.. Y.."; MAPS / EUCLID; FILL; DROP; the SCENE readout; CHAOS, SWING,
+// HUMAN, SCENE and DROP as knobs. The chosen voice's row has left the rack (11.14); double-click a ring to mute it
 function drawGriii(x, y, dv, m) {
   const P = (i) => m.get(i), c = MIDIC, slot = mfxSlot(dv), B = blobOf(slot);
-  if (!P(9)) return;
-  for (let v = 0; v < 4; v++) { grRing(slot, P, v, x + v * 62, y, 58, 50); knobCell(dv, P(v), x + v * 62 + 4, y + 53, GR_V[v], 50); }
-  text(x, y + 89, GR_V[grSel], c);
-  grVoice(slot, x + 34, y + 89, 36);
-  [[4, "CHAOS"], [5, "HUMAN"], [6, "SWING"], [8, "DROP"], [9, "SCENE"]].forEach(([id, l], k) => numCell(dv, P(id), x + k * 34, y + 110, 33, l, c, id === 9 && !B(32) ? "no scene B kept" : ""));
-  button(x + 170, y + 112, 34, 11, "FILL", val(P(7)) === 1, { tip: val(P(7)) ? "FILL is on: half as dense again. Click to switch it off" : "FILL: half as dense again while on. Click to switch it on", click: () => setInt(dv, P(7), val(P(7)) ? 0 : 1) }, c);
-  button(x + 207, y + 112, 37, 11, "KEEP B", !!B(32),      /* inside the panel's edge (review H) */ { tip: B(32) ? "SCENE B is kept: SCENE slides toward it. Click to keep what is set now as B instead; right-click to forget it" : "Click to keep what is set now as SCENE B, for SCENE to slide toward",
-    click: () => grKeepB(slot, P),
-    menu: () => { blobSet(slot, 32, 0); say("SCENE B FORGOTTEN."); } }, c);
+  if (!P(12)) return;
+  for (let v = 0; v < 4; v++) { grRing(slot, P, v, x + v * 48, y, 46, 46); knobCell(dv, P(v), x + v * 48 + 4, y + 50, GR_V[v], 38); }
+  grMap(dv, P, x + 196, y, 46, false);
+  text(x + 196 + ((46 - tw("MAP")) >> 1), y + 50, "MAP", DIM);
+  { const w = "X" + val(P(11)) + " Y" + val(P(12)); text(x + 196 + ((46 - tw(w)) >> 1), y + 60, w, c); }
+  { let bx = x; ["MAPS", "EUCLID"].forEach((wd, i) => { const bw = tw(wd) + 8, on = val(P(10)) === i; button(bx, y + 88, bw, 10, wd, on, { tip: "MODE " + wd + (on ? ", as it is" : ". Click for it"), click: () => { setInt(dv, P(10), i); say("GRIII PLAYS " + (i ? "EUCLID RINGS." : "THE MAPS.")); }, menu: (pt) => modWithMenu(dv, P(10), pt) }, c); bx += bw + 1; }); }
+  grHeld(dv, P, x + 76, y + 88, 28, "FILL", c);
+  grHeld(dv, P, x + 106, y + 88, 32, "DROP", c);
+  text(x + 146, y + 90, "SCENE " + grSceneWords(P), DIM);
+  [[4, "CHAOS"], [6, "SWING"], [5, "HUMAN"], [9, "SCENE"], [8, "DROP"]].forEach(([id, l], k) => knobCell(dv, P(id), x + k * 48, y + 102, l, 46, id === 9 && !B(32) ? "no scene B kept" : ""));
 }
-// CHORALROOT's large view (2.4, picture 08): the keys large, the chord's name large with its pads, every perform mode at once, the chord on a keyboard
+// CHORALROOT's large view, as mock-up 08 draws it (11.8, 11.14): the chord keys large; VOICING and BASS stacked beside
+// them with the BASS and LOCK keys; STYLE, EXT, SECRET as rows of keys; the chord large with its notes coloured and
+// "BASS F1"; KEY ON, MAJ / MIN and the tonic piano; 6TH as a key and CHANCE; the chord pads by name with BANK keys 1
+// to 8; PERFORM's modes as a list of rows with dots, each its values, PATTERN's twelve keys; the chord on a keyboard,
+// a colour a zone, C0 to C6. The head is the chord's line
+const crHead = (slot) => { const z = zView(slot), B = blobOf(slot), m = mfxp[slot], P = (i) => m.get(i); if (!P(15)) return ""; const n = z ? z[0] : 0;
+  const ch = n ? crName(z[12] ? B(0) : 0, z[11], z[12] - 1) : "NO CHORD"; return ch + (val(P(3)) > 0 ? " IN " + NOTES[val(P(3)) - 1] + (val(P(4)) ? " MINOR" : " MAJOR") : ""); };
+const CR_ROWS = [["STRUM", 36, [["p", 10, "RATE"], ["p", 12, "DIR"], ["p", 13, "RANGE"]]], ["SLOP", 58, [["p", 10, "RATE"], ["p", 12, "DIR"], ["p", 13, "RANGE"], ["b", 2, "AMOUNT", 0, 100, (n) => n + " %"]]],
+  ["ARP", 80, [["p", 11, "DIV"], ["p", 12, "ORDER"], ["p", 13, "RANGE"], ["p", 14, "GATE"], ["b", 3, "SWING", 50, 75, (n) => n + " %"], ["h", 6, "HOLD"], ["h", 7, "RETRIG"]]],
+  ["PATTERN", 102, [["p", 11, "DIV"], ["p", 13, "RANGE"], ["p", 14, "GATE"], ["b", 5, "ROTATE", -5, 6, (n) => (n > 0 ? "+" : "") + n], ["b", 3, "SWING", 50, 75, (n) => n + " %"], ["h", 7, "RETRIG"]]],
+  ["HARP", 144, [["p", 10, "RATE"], ["p", 12, "DIR"], ["p", 13, "RANGE"], ["p", 14, "GATE"]]]];
 function drawChoralRootBig(x, top, Wd, h, d) {
   const slot = d.at, m = mfxp[slot], P = (i) => m.get(i), dv = 18 + slot, z = zView(slot), c = MIDIC, B = blobOf(slot);
   if (!P(15)) return;
-  const y = top + 22, kw = Math.max(28, Math.min(60, Math.floor(Wd * 0.22 / 4))), kh = Math.max(16, Math.min(40, Math.round((h - 120) * 0.25)));
-  text(x + 4, y, "CHORD", c);
-  crKeys(dv, slot, P, x + 4, y + 12, kw, kh);
-  const ky = y + 42 + 2 * kh;
-  knobCell(dv, P(1), x + 4, ky, "VOICING", 52, "", 25); knobCell(dv, P(2), x + 58, ky, "BASS", 52, "", 25);
-  button(x + 114, ky + 4, 44, 11, "LOCK", val(P(0)) === 1, { tip: "LOCK: chord keys stay down until clicked again", click: () => setInt(dv, P(0), val(P(0)) ? 0 : 1) }, c);
-  // the chord's name, the key, the pads
-  const nx = x + 4 + 4 * (kw + 1) + 24, nw = Math.max(180, Math.floor(Wd * 0.26)), n = z ? z[0] : 0, root = z ? z[11] : 60, kon = val(P(3)) > 0;
-  text(nx, y, "KEY", c);
-  button(nx + 26, y - 1, 24, 11, "ON", kon, { tip: "KEY: roots snap to its scale", click: () => crKeyOn(dv, P, kon) }, c);
-  numCell(dv, P(3), nx + 60, y - 1, 40, "TONIC", c, kon ? "" : "KEY is off"); numCell(dv, P(4), nx + 104, y - 1, 40, "SCALE", c, kon ? "" : "KEY is off");
-  well(nx, y + 22, nw, 44, c);
-  if (n) { text(nx + 6, y + 27, fitw(crName(z[12] ? B(0) : 0, root, z[12] - 1), Math.floor((nw - 12) / 3)), INK, 3); text(nx + 6, y + 55, fitw(Array.from({ length: n }, (_, i) => noteName(z[1 + i])).join(" "), nw - 12), DIM); }
-  else text(nx + 6, y + 36, "-", GREY, 3);
-  text(nx, y + 74, "PADS", DIM); crBankHit(nx, y + 74, nw);
-  const pw = Math.floor((nw - 3) / 4);
-  crPads(dv, slot, P, z, nx, y + 86, pw, 20, 4);
-  // every perform mode, the one in use lit: five across where there is room, else three and two
-  const px = nx + nw + 20, aw = x + Wd - px - 4, cols = aw >= 5 * 132 ? 5 : 3, bw = Math.floor(aw / cols), pf = val(P(9));
-  text(px, y, "PERFORM", c);
-  button(px + 60, y - 1, 26, 11, "OFF", pf === 0, { tip: "PERFORM off: the chord at once", click: () => setInt(dv, P(9), 0) }, c);
-  CR_MODES.forEach((wd, i) => {
-    const mx = px + (i % cols) * bw, my = y + 14 + Math.floor(i / cols) * 82, on = pf === i + 1, cw = Math.floor((bw - 6) / 3);
-    button(mx, my, bw - 6, 13, wd, on, { tip: "PERFORM " + wd + (on ? ": in use" : ". Click to use it"), click: () => setInt(dv, P(9), i + 1) }, c);
-    crModeCells(i + 1).forEach((e, k) => crCell(dv, slot, P, e, mx + (k % 3) * cw, my + 17 + Math.floor(k / 3) * 21, cw - 2, on ? "" : wd + " is not in use"));
-  });
-  [[5, "STYLE"], [6, "EXT"], [7, "6TH"], [8, "SECRET"]].forEach(([id, l], k) => numCell(dv, P(id), x + 4 + k * (kw + 1), y + 150, kw, l, c));
-  // the chord as voiced on a keyboard: the root white, extensions orange, the bass teal, a bar under each octave of RANGE
-  const kbY = top + h - 30, nk = Math.min(61, Math.floor((Wd - 8) / 6)), kw2 = Math.floor((Wd - 8) / nk), lo = 24, rng = val(P(13));
-  if (kbY > y + 172) {
-    keyStrip(x + 4, kbY, nk, kw2, 22, 0, (i) => { const p = lo + i; if (!n) return null; if (z[13] && p === z[13] - 1) return CR_TEAL; for (let j = 0; j < n; j++) if (z[1 + j] === p) return p % 12 === root % 12 ? INK : j >= 3 ? CR_ORA : c; return null; });
-    if (n) for (let r = 0; r < rng; r++) { const a = z[1] + 12 * r - lo; if (a >= 0 && a < nk) rect(x + 4 + a * kw2, kbY + 24, Math.min(12, nk - a) * kw2 - 1, 2, fade(c, 0.6)); }
+  FG = c;
+  const Y0 = top - 16, gx = x + 8, keys = B(0), n = z ? z[0] : 0, root = z ? z[11] : 60;
+  for (let k = 0; k < 8; k++) {                          // the chord keys large: 46 by 44, 48 apart
+    const col = k % 4, row = k >> 2, kc = row ? CR_ORA : CR_VIO, on = keys >> k & 1, kx = gx + col * 48, ky = Y0 + 29 + row * 46, nm = (row ? CR_EXTS : CR_TYPES)[col];
+    fillr(kx, ky, 46, 44, on ? kc : fade(kc, 0.32)); if (crKeyHit(dv, slot, P, kx, ky, 46, 44, k, nm) || on) box(kx, ky, 46, 44, INK);
+    text(kx + ((46 - tw(nm)) >> 1), row ? Y0 + 122 : Y0 + 20, nm, on ? kc : DIM);
   }
+  const vx = x + 210;
+  knobCell(dv, P(1), vx, Y0 + 26, "VOICING", 48, "", 27); knobCell(dv, P(2), vx, Y0 + 80, "BASS", 48, "", 19);
+  button(vx + 2, Y0 + 124, 44, 10, "BASS", val(P(2)) > 0, { tip: val(P(2)) ? "BASS is on: the root again, low. Click to switch it off" : "BASS is off. Click for the root again an octave under the chord", click: () => setInt(dv, P(2), val(P(2)) ? 0 : 3) }, c);
+  button(vx + 2, Y0 + 142, 44, 11, "LOCK", val(P(0)) === 1, { tip: "LOCK: chord keys stay down until clicked again", click: () => setInt(dv, P(0), val(P(0)) ? 0 : 1) }, c);
+  [[5, "STYLE", ["SIMPLE", "ADVANCED", "FREE"]], [6, "EXT", ["ADD NOTE", "PLAY CHORD"]], [8, "SECRET", ["OFF", "SIMPLE", "ALL"]]].forEach(([id, l, opts], i) => {      // as rows of keys (11.8)
+    text(gx, Y0 + 144 + i * 13, l, DIM);
+    opts.forEach((wd, k) => button(gx + 44 + k * 51, Y0 + 142 + i * 13, 50, 11, wd, val(P(id)) === k, { tip: l + " " + wd + (val(P(id)) === k ? ", as it is" : ". Click for it"), click: () => setInt(dv, P(id), k), menu: (pt) => modWithMenu(dv, P(id), pt) }, c));
+  });
+  const cx = x + 282;
+  well(cx, Y0 + 20, 150, 62, c);
+  if (n) {
+    text(cx + 8, Y0 + 27, fitw(crName(z[12] ? keys : 0, root, z[12] - 1), 44), INK, 3);
+    let tx = cx + 8; for (let j = 0; j < n; j++) { const w = noteName(z[1 + j]); text(tx, Y0 + 56, w, j >= 3 ? CR_ORA : CR_VIO); tx += tw(w + "  "); }
+    if (z[13]) text(cx + 8, Y0 + 68, "BASS " + noteName(z[13] - 1), c);
+  } else text(cx + 8, Y0 + 34, "-", GREY, 3);
+  const kon = val(P(3)) > 0;
+  text(cx, Y0 + 93, "KEY", DIM);
+  button(cx + 24, Y0 + 91, 22, 11, "ON", kon, { tip: kon ? "KEY is on. Click to switch it off" : "KEY is off: a root alone is a single note. Click to switch it on", click: () => crKeyOn(dv, P, kon) }, c);
+  ["MAJ", "MIN"].forEach((wd, i) => button(cx + 92 + i * 29, Y0 + 91, 28, 11, wd, val(P(4)) === i, { tip: "KEY's scale: " + (i ? "minor" : "major"), click: () => setInt(dv, P(4), i) }, c));
+  crTonic2(dv, P, cx, Y0 + 106, 20, 15);
+  { const six = val(P(7)) === 1; text(cx, Y0 + 150, "6TH", DIM); button(cx, Y0 + 160, 70, 11, six ? "OCTAVE UP" : "AS PLAYED", six, { tip: "6TH: " + (six ? "an octave up. Click for as played" : "as played. Click for an octave up"), click: () => setInt(dv, P(7), six ? 0 : 1), menu: (pt) => modWithMenu(dv, P(7), pt) }, c); }      // (a key: 11.14)
+  numCell(dv, P(15), cx + 76, Y0 + 150, 60, "CHANCE", c);
+  const qx = cx + 170;
+  text(qx, Y0 + 20, "CHORD PADS", DIM);
+  crPads(dv, slot, P, z, qx, Y0 + 30, 40, 26, 4, false, 42);
+  text(qx, Y0 + 93, "BANK", DIM);
+  for (let i = 0; i < 8; i++) button(qx + i * 21, Y0 + 104, 20, 11, String(i + 1), crBank === i, { tip: "Bank " + (i + 1) + " of the chord pads", click: () => { crBank = i; } }, CR_TEAL);
+  const rx = x + 640, pf = val(P(9)), pon = pf > 0;
+  if (pon) crPerf = pf;
+  text(rx, Y0 + 20, "PERFORM", DIM);
+  button(rx + 52, Y0 + 18, 22, 11, "ON", pon, { tip: pon ? "PERFORM is on. Click to play chords at once" : "PERFORM is off. Click to play chords in time", click: () => setInt(dv, P(9), pon ? 0 : crPerf) }, c);
+  CR_ROWS.forEach(([nm, ry, items], i) => {
+    const on = (pon ? pf : crPerf) === i + 1, live = on && pon;
+    if (on) rect(rx - 4, Y0 + ry - 3, 396, 23, fade(c, 0.14));
+    hit(rx - 4, Y0 + ry - 3, 66, 23, { tip: "PERFORM " + nm + (on ? ": chosen" : ". Click to use it"), click: () => setInt(dv, P(9), i + 1) });
+    fillr(rx, Y0 + ry + 1, 6, 6, live ? c : GREY); text(rx + 12, Y0 + ry, nm, on ? INK : DIM);
+    items.forEach((e, k) => {
+      const ix = rx + 70 + k * 46, iy = Y0 + ry, lab = on ? DIM : GREY, vc = on ? c : DIM;
+      if (e[0] === "h") { const v = B(e[1]) & 1, over = hit(ix, iy - 1, 44, 19, { tip: e[2] + " " + (v ? "on" : "off") + ". Click for " + (v ? "off" : "on"), click: () => blobSet(slot, e[1], v ? 0 : 1) });      // HOLD and RETRIG as ON / OFF values (11.8)
+        text(ix, iy, e[2], over ? INK : lab); text(ix, iy + 10, v ? "ON" : "OFF", vc); }
+      else if (e[0] === "p") numCell(dv, P(e[1]), ix, iy, 44, e[2], vc);
+      else blobNum(slot, e[1], ix, iy + 1, 44, e[2], e[3], e[4], vc, e[5]);
+    });
+  });
+  for (let i = 0; i < 12; i++) { const on = B(4) === i + 1; button(rx + 70 + i * 23, Y0 + 126, 21, 11, String(i + 1), on, { tip: "PATTERN " + (i + 1) + (on ? ", chosen" : ". Click for it"), click: () => blobSet(slot, 4, i + 1) }, DIM); }      // PATTERN's twelve keys
+  { const kx0 = x + 8, kw = 14, ky = Y0 + 188;              // the chord on the keys, a colour a zone; C0 to C6
+    for (let i = 0; i < 73; i++) { const p = 12 + i, blk = [1, 3, 6, 8, 10].includes(p % 12); let col = blk ? OFF : DIM;
+      for (let j = 0; n && j < n; j++) if (z[1 + j] === p) col = j >= 3 ? CR_ORA : CR_VIO;
+      if (n && z[13] && p === z[13] - 1) col = c;
+      rect(kx0 + i * kw, ky, kw - 1, 16, col); }
+    if (n) { const lo = Math.min(...Array.from({ length: n }, (_, j) => z[1 + j])) - 12, rng = val(P(13)); rect(kx0 + lo * kw, ky + 18, Math.min(73 - lo, 12 * rng) * kw - 1, 2, CR_VIO); if (z[13]) rect(kx0 + (z[13] - 1 - 12) * kw, ky + 18, kw - 1, 2, c); }
+    for (let o = 0; o < 7; o++) text(kx0 + o * 12 * kw, ky + 23, "C" + o, DIM); }
 }
 // RAKE's large view (picture 06): the ring large enough to play, its notes named, the values beside it
 function drawRakeBig(x, top, Wd, h, d) {
@@ -7652,20 +9246,44 @@ function drawRakeBig(x, top, Wd, h, d) {
   button(vx, top + 140, 58, 13, "LATCH", val(P(5)) === 1, { tip: "LATCH: the last chord stays on the ring", click: () => setInt(dv, P(5), val(P(5)) ? 0 : 1) }, c);
 }
 // GRIII's large view (picture 07): the rings large, each voice's numbers under its ring, the scene, DROP and FILL
+// GRIII's large view, as mock-up 07 draws it (11.6, 11.14): a column a voice, its ring large with its name, its
+// density, and its numbers NOTE, RATE, LAYER, VEL (LOW to HIGH), then ROTATE, LENGTH; the MAP large; along the
+// bottom MAPS / EUCLID, FILL (HOLD), DROP, the SCENE slider from A to B with KEEP B beside it, CHAOS, SWING, HUMANIZE
+const GR_LAYER = ["BD", "SD", "HH"];
 function drawGriiiBig(x, top, Wd, h, d) {
   const slot = d.at, m = mfxp[slot], P = (i) => m.get(i), dv = 18 + slot, B = blobOf(slot), c = MIDIC;
-  if (!P(9)) return;
-  const rw = Math.floor((Wd - 16) / 4), rh = Math.max(80, Math.min(rw - 8, h - 150));
+  if (!P(12)) return;
+  FG = c;
+  const Y0 = top - 16, cw = 150, by = top + h - 22;
   for (let v = 0; v < 4; v++) {
-    const rx = x + 4 + v * rw;
-    grRing(slot, P, v, rx, top + 22, rw - 8, rh);
-    knobCell(dv, P(v), rx, top + 28 + rh, GR_V[v], 60, "", 19);
-    grVoice(slot, rx + 62, top + 28 + rh, Math.floor((rw - 70) / 3), 3, v);
+    const vx = x + 6 + v * cw, vb = 8 * v;
+    rect(vx, Y0 + 18, cw - 8, 150, fade(c, 0.12));
+    grRing(slot, P, v, vx + 10, Y0 + 26, cw - 28, 106);
+    box(vx, Y0 + 18, cw - 8, 150, v === grSel ? INK : fade(c, 0.45));
+    text(vx + 71 - (tw(GR_V[v]) >> 1), Y0 + 74, GR_V[v], INK);
+    { const dw = Math.max(38, tw("DENSITY") + 3); knobCell(dv, P(v), vx + cw - 8 - dw, Y0 + 20, "DENSITY", dw); }      // (the four density knobs stay: 11.14; the cell as wide as its word)
+    const lw = Math.max(28, tw("LAYER") + 2);           // (no label cut: the lead)
+    blobNum(slot, vb + 3, vx + 5, Y0 + 138, 28, "NOTE", 0, 127, c, (n) => noteName(n));
+    blobNum(slot, vb + 0, vx + 35, Y0 + 138, 28, "RATE", 0, 8, c, (n) => GR_RATE[n] || "1/1");
+    blobNum(slot, vb + 4, vx + 65, Y0 + 138, lw, "LAYER", 0, 2, c, (n) => GR_LAYER[n] || "BD");
+    { const lo = B(vb + 5) || 1, hi = B(vb + 6) || 127, vx2 = vx + 65 + lw + 6, over = hit(vx2, Y0 + 137, 38, 19, { tip: "VEL " + lo + " to " + hi + ". Drag up or down to move the range; Shift and drag for its high end alone",
+        start: () => [lo, hi], drag: (dd, v0) => { const k = Math.round(-dd.dy / 4); if (mods.shift) blobSet(slot, vb + 6, Math.max(v0[0], Math.min(127, v0[1] + k))); else { const kk = Math.max(1 - v0[0], Math.min(127 - v0[1], k)); blobSet(slot, vb + 5, v0[0] + kk); blobSet(slot, vb + 6, v0[1] + kk); } } });
+      text(vx2, Y0 + 138, "VEL", over ? INK : DIM); text(vx2, Y0 + 147, lo + "-" + hi, c); }
+    blobNum(slot, vb + 1, vx + 5, Y0 + 172, 40, "ROTATE", -31, 31, c);
+    blobNum(slot, vb + 2, vx + 50, Y0 + 172, 40, "LENGTH", 1, 32, c);
   }
-  const gy = top + rh + 76;
-  [[4, "CHAOS"], [5, "HUMANIZE"], [6, "SWING"], [8, "DROP"], [9, "SCENE"]].forEach(([id, l], k) => knobCell(dv, P(id), x + 4 + k * 64, gy, l, 62, id === 9 && !B(32) ? "no scene B kept" : "", 19));
-  button(x + 340, gy + 6, 60, 13, "FILL", val(P(7)) === 1, { tip: "FILL: half as dense again while on", click: () => setInt(dv, P(7), val(P(7)) ? 0 : 1) }, c);
-  button(x + 404, gy + 6, 60, 13, "KEEP B", !!B(32), { tip: "Keep what is set now as SCENE B; right-click to forget it", click: () => grKeepB(slot, P), menu: () => { blobSet(slot, 32, 0); say("SCENE B FORGOTTEN."); } }, c);
+  grMap(dv, P, x + 6 + 4 * cw, Y0 + 18, 150, true);
+  { let bx = x + 6; ["MAPS", "EUCLID"].forEach((wd, i) => { const on = val(P(10)) === i; button(bx, by, 44, 10, wd, on, { tip: "MODE " + wd + (on ? ", as it is" : ". Click for it"), click: () => { setInt(dv, P(10), i); say("GRIII PLAYS " + (i ? "EUCLID RINGS." : "THE MAPS.")); }, menu: (pt) => modWithMenu(dv, P(10), pt) }, c); bx += 45; }); }
+  grHeld(dv, P, x + 110, by, 60, "FILL (HOLD)", c);
+  grHeld(dv, P, x + 174, by, 44, "DROP", c);
+  text(x + 240, by + 2, "SCENE  A", DIM);
+  { const sp = P(9), sx = x + 290, sw = 160, hx = sx + Math.round(sp.v * (sw - 9));
+    rect(sx, by + 4, sw, 3, WELL); fillr(hx, by + 1, 9, 9, B(32) ? INK : GREY);
+    hit(sx, by - 2, sw, 14, { tip: "SCENE " + grSceneWords(P) + (B(32) ? ": from A, what is set, to B, what was kept. Drag along" : ". No scene B is kept yet: KEEP B keeps what is set now"), start: () => sp.v, drag: (dd, v0) => setPar(dv, sp, clamp(v0 + dd.dx / (sw - 9))), menu: (pt) => modWithMenu(dv, sp, pt) });
+    text(x + 456, by + 2, "B", DIM);
+    button(sx + 52, by - 14, 52, 10, "KEEP B", !!B(32), { tip: B(32) ? "SCENE B is kept: SCENE slides toward it. Click to keep what is set now as B instead; right-click to forget it" : "Click to keep what is set now as SCENE B, for SCENE to slide toward",      // (beside the scene slider: 11.14)
+      click: () => grKeepB(slot, P), menu: () => { blobSet(slot, 32, 0); say("SCENE B FORGOTTEN."); } }, c); }
+  [[4, "CHAOS"], [6, "SWING"], [5, "HUMANIZE"]].forEach(([id, l], k) => numCell(dv, P(id), x + 500 + k * 64, by - 2, 60, l, c));
 }
 // MONITOR's large view (docs/DEVICES-PLAN.md 2.6, picture 03): the last 64, with when each came, and the keys sounding now
 function drawMonitorBig(x, top, Wd, h, d) {
@@ -7690,9 +9308,11 @@ function drawMonitorBig(x, top, Wd, h, d) {
   const nk = rw >= 244 ? 61 : 37, kw = Math.max(2, Math.floor(rw / nk)), lo = nk === 61 ? 36 : 48;      // five octaves from C2, or three from C3 where there is less room
   keyStrip(rx, ty + 14, nk, kw, 40, lo, (i) => v && v.sounding(lo + i) ? INK : null);
   const wide = rw >= 330, at = (k) => wide ? [rx + k * 110, ty + 70] : [rx, ty + 66 + k * 22];      // the three side by side, or one under another
-  [["NOTES A SECOND", v ? String(v.nps) : "0"], ["SHOW", P(0) ? P(0).text : ""], ["HOLD", P(1) && val(P(1)) ? "ON" : "OFF"]].forEach(([l, s], k) => { const [lx, ly] = at(k); text(lx, ly, l, DIM); text(lx, ly + 10, s, c); });
-  hit(...at(1), 90, 20, { tip: "SHOW " + (P(0) ? P(0).text : "") + ". Click for " + (val(P(0)) ? "notes only" : "their ends too"), click: () => setPar(dvn, P(0), val(P(0)) ? 0 : 1) });
-  hit(...at(2), 90, 20, { tip: "HOLD " + (val(P(1)) ? "is on: the list is stopped. Click to let it run" : "is off. Click to stop the list"), click: () => setPar(dvn, P(1), val(P(1)) ? 0 : 1) });
+  { const [lx, ly] = at(0); text(lx, ly, "NOTES A SECOND", DIM); text(lx, ly + 10, v ? String(v.nps) : "0", c); }
+  { const [lx, ly] = at(1); text(lx, ly, "SHOW", DIM);      // SHOW and HOLD drawn as keys (11.9)
+    ["NOTES", "ALL"].forEach((wd, i) => button(lx + i * 41, ly + 9, 40, 10, wd, val(P(0)) === i, { tip: "SHOW " + wd + (i ? ": the notes and their ends" : ": the notes only"), click: () => setPar(dvn, P(0), i) }, c)); }
+  { const [lx, ly] = at(2), on = !!(P(1) && val(P(1))); text(lx, ly, "HOLD", DIM);
+    button(lx, ly + 9, 40, 10, "HOLD", on, { tip: "HOLD " + (on ? "is on: the list is stopped. Click to let it run" : "is off. Click to stop the list"), click: () => setPar(dvn, P(1), on ? 0 : 1) }, c); }
 }
 // The large view, for any device that has one (docs/DEVICES-PLAN.md 1.4): it takes the clips' and the mixer's place
 // and is not kept with the project. Its head is the frame's: the device's icon, name and a line of state, CLOSE.
@@ -7701,14 +9321,22 @@ const BIGS = { choralroot: { draw: drawChoralRootBig, what: "the chord keys, the
   rake: { draw: drawRakeBig, what: "the ring large enough to play, its notes named", open: "LARGE VIEW: RAKE'S RING, LARGE ENOUGH TO PLAY. DRAG ROUND IT TO SPIN." },
   griii: { draw: drawGriiiBig, what: "the four rings large, each voice's numbers under it", open: "LARGE VIEW: GRIII'S FOUR RINGS, EACH VOICE'S NUMBERS UNDER IT." },
   arp: { draw: drawArpBig, what: "its two patterns at full width, and the keys held in the order they play", open: "LARGE VIEW: THE ARP'S TWO PATTERNS, AND THE KEYS HELD IN THE ORDER THEY PLAY." },
-  quartet: { draw: drawQuartetBig, what: "the patch side at a size to work on, with the cables in use under it", open: "LARGE VIEW: QUARTET'S PATCH SIDE. DRAG FROM A FILLED NAME TO A POINT FOR A CABLE." },
+  june: { draw: drawJuneBig, tall: () => 6 + 210 + 6, what: "the whole instrument on one face, in the order of the instrument it is modelled on, with sliders, keys and switches", open: "EXPANDED: JUNE ON ONE FACE, PLAY, LFO, DCO, HPF, VCF, VCA, ENV, CHORUS." },
+  quartet: { draw: drawQuartetBig, tall: () => QCHIP + 30 + 4, what: "the whole instrument on one face, module by module, each with its points, its picture and its controls, the cables patched across it", open: "EXPANDED: QUARTET ON ONE FACE, MODULE BY MODULE. DRAG FROM A POINT TO A POINT OF THE OTHER KIND FOR A CABLE." },
   evil: { draw: drawEvilBig, what: "the machine at twice the size, each PAL modulator's 48 frames with your own shapes drawn there, and the chip's registers", open: "LARGE VIEW: THE EVIL GENIUS. EACH ROW IS A PAL MODULATOR'S FRAMES; DRAG ON ONE FOR ITS SPEED AND DEPTH, OR DRAW YOUR OWN SHAPE ON IT." },
-  strum: { draw: drawStrumBig, what: "the neck across the page with the chord's shape on it, a finger at a click, and every chord to choose", open: "LARGE VIEW: STRUM'S NECK. CLICK A STRING AT A FRET TO PUT A FINGER THERE, AT THE NUT TO LEAVE IT OUT; CLICK A CHORD BELOW TO FRET IT." },
+  strum: { draw: drawStrumBig, what: "the neck with the chord's fingers on it, the right hand's strings, and the seven chords", open: "LARGE VIEW: STRUM'S NECK AND THE RIGHT HAND'S STRINGS. DRAG ACROSS THE STRINGS TO STRUM; DRAG A FINGER ALONG THE NECK; CLICK A CHORD BELOW TO FRET IT." },
   waves: { draw: drawWavesBig, what: "one oscillator's table at full size, the cycle it reads, every table to choose from and the place to drop a sound file", open: "LARGE VIEW: WAVES' TABLES. CLICK ONE TO PUT IT ON THE OSCILLATOR SHOWN, OR DROP A SOUND FILE TO MAKE ONE." },
-  zones: { draw: drawZonesBig, what: "the zones' map at full width, edges to drag, the groups and the chosen zone's every number", open: "LARGE VIEW: THE ZONES' MAP. DRAG A BLOCK'S EDGES FOR ITS RANGE." },
+  zones: { draw: drawZonesBig, what: "where an instrument is built: the zones' map, its groups, and the chosen zone's wave and numbers", open: "LARGE VIEW: THE ZONES' MAP. DROP SAMPLES ON THE MAP; DRAG A BLOCK'S EDGES FOR ITS RANGES." },
+  scope: { draw: (x, top, Wd, h) => { const i = +bigKey.slice(3), dv = i < 2 ? 4 + i : 8 + i, P = (k) => ins[i].get(k); if (!P(11)) return; const open = scOpen(i), pw = Wd - 6 - 11 - (open ? 80 : 0);
+      scopeWell(x + 3, top + 3, pw, h - 8, dv, P, FXC); scopeTab(x + 5 + pw, top + 3, h - 8, i, open, FXC); if (open) scopeCol(x + 16 + pw, top + 3, dv, P, FXC); },
+    what: "the picture with the room the clips had, the same OPTIONS beside it", open: "LARGE VIEW: SCOPE. THE PICTURE AT SIZE; OPTIONS FOLDS ITS SETTINGS IN AND OUT." },
+  spectrum: { draw: (x, top, Wd, h) => { const i = +bigKey.slice(3), dv = i < 2 ? 4 + i : 8 + i, P = (k) => ins[i].get(k); if (!P(11)) return; specSide(x, top, dv, P, FXC); specGraph(x + 134, top + 3, Wd - 140, h - 8, dv, P, fxWatch(dv, 256), FXC); },
+    what: "the frequencies with the room the clips had", open: "LARGE VIEW: SPECTRUM. THE POINTER GIVES FREQUENCY, NOTE AND LEVEL." },
+  eq8: { draw: (x, top, Wd, h) => { const i = +bigKey.slice(3), P = (k) => ins[i].get(k); if (!P(15)) return; e8Graph(x + 2, top + 3, Wd - 4, h - 50, i, P, FXC); e8Row(x, top + h - 40, i, P, FXC); },
+    what: "the graph with the room the clips had, the same row under it", open: "LARGE VIEW: EQ 8. DRAG A BAND'S SQUARE FOR FREQUENCY AND GAIN; THE WHEEL FOR ITS Q." },
   monitor: { draw: drawMonitorBig, what: "the last 64 notes, with their time, and the keys sounding now", open: "LARGE VIEW: THE LAST 64 NOTES, WITH THEIR TIME, AND THE KEYS SOUNDING NOW.", tools: (d) => [["CLEAR", "Forget the notes listed", () => { send("w_mfx", sel.t, 4, d.at); say("MONITOR CLEARED."); }]] } };
 let bigKey = "";                                         // the device whose large view is open ("mfx0".."mfx3"), on the chosen track
-const bigDev = () => { if (!bigKey || !model || showMaster) return null; const d = bigKey.startsWith("mfx") ? find(model.tracks[sel.t].devices, "midi", +bigKey.slice(3)) : bigKey === "src" ? find(model.tracks[sel.t].devices, "src") : null, y = d && CAT.byType.get(d.type); return y && BIGS[y.panel] ? { d, y, big: BIGS[y.panel] } : null; };
+const bigDev = () => { if (!bigKey || !model || showMaster) return null; const d = bigKey.startsWith("mfx") ? find(model.tracks[sel.t].devices, "midi", +bigKey.slice(3)) : bigKey.startsWith("ins") ? find(model.tracks[sel.t].devices, "ins", +bigKey.slice(3)) : bigKey === "src" ? find(model.tracks[sel.t].devices, "src") : null, y = d && CAT.byType.get(d.type); return y && BIGS[y.panel] ? { d, y, big: BIGS[y.panel] } : null; };
 function bigToggle(key) {
   if (elBig) elClose();
   bigKey = bigKey === key ? "" : key;
@@ -7716,15 +9344,15 @@ function bigToggle(key) {
   say(b ? b.big.open : "LARGE VIEW CLOSED.");
 }
 function drawBig() {
-  const b = bigDev(), top = SY, h = TABY - top, x = 8, Wd = W - 16, c = MIDIC;
+  const b = bigDev(), top = SY, h = TABY - top, x = 8, Wd = W - 16, c = bigKey.startsWith("ins") ? FXC : MIDIC;
   rect(0, top, W, h, PAPER);
   hit(0, top, W, h, {});                                // (nothing under it is reached)
   if (!b) return;
-  icon(x, top + 6, "note", c); ntext(x + 12, top + 6, b.y.name + "  " + (b.y.panel === "monitor" ? "LAST 64" : ""), INK, Wd - 160);
+  icon(x, top + 6, bigKey.startsWith("ins") ? "fx" : "note", c); ntext(x + 12, top + 6, b.y.name + "  " + (b.y.panel === "monitor" ? "LAST 64" : b.y.panel === "june" ? "THE PANEL" : b.y.panel === "quartet" ? "THE PANEL, " + qtCables().length + " OF 16 CABLES" : b.y.panel === "strum" ? stHead() : b.y.panel === "zones" ? zHead() : b.y.panel === "griii" && b.d && mfxp[b.d.at] && mfxp[b.d.at].get(10) ? ["MAPS", "EUCLID"][val(mfxp[b.d.at].get(10))] || "" : b.y.panel === "choralroot" && b.d ? crHead(b.d.at) : b.y.panel === "waves" ? wvHead() : ""), INK, Wd - 160);      // (the panels' heads as their pictures write them: 20, 21)
   let bx = x + Wd - 44;
   button(bx, top + 4, 44, 11, "CLOSE", false, { tip: "Close the large view: the clips and the mixer come back", click: () => { bigKey = ""; say("LARGE VIEW CLOSED."); } }, c);
   for (const [l, tip, go] of (b.big.tools ? b.big.tools(b.d) : [])) { bx -= tw(l) + 12; button(bx, top + 4, tw(l) + 10, 11, l, false, { tip, click: go }, c); }
-  b.big.draw(x, top + 16, Wd, h - 16, b.d);
+  fitCut = []; b.big.draw(x, top + 16, Wd, h - 16, b.d); bigCut = fitCut; fitCut = null;
 }
 let SEQ = ["STEP", "LANES", "TUMBLE"];
 const dropNote = (t, pitch) => send("w_tumble", t, sel.c, 0, pitch, 0);       // a note into the chosen clip's polygon
@@ -8200,10 +9828,11 @@ function drawBarIn() {
     if (row + 1 >= rows || x + scrollX <= 4 || x + scrollX + w <= W) return;
     widest = Math.max(widest, x + scrollX); row++; y += DEVH + 4; x = 4 - scrollX;
   };
-  const sideW = () => (shut[fkey("sound")] ? 0 : SBW - 1 + (ui.side === "rnd" ? RNW - 1 : ui.side === "exp" ? EXW - 1 : ui.side === "mod" ? MDW - 1 : 0));
+  const sideW = () => 0;                                // (an instrument's side bar is gone: what it held is the track's, on the track bar: 9.2)
   // An instrument's extras (docs/M0-AUDIT.md 80): a bar of tabs glued to its right edge and, beyond it, whichever
   // is open. Where two of these boxes meet they share one straight line. last: nothing is glued on after them
   const side = (last) => {
+    return;                                             // (9.2: nothing of these is an instrument's own now)
     if (shut[fkey("sound")]) return;
     const inst = instOf(t, 2), open = ui.side === "rnd" || ui.side === "exp" || ui.side === "mod";
     x -= 5; sideBar(x, y, h, inst, open || !last ? 3 : 1); x += SBW - 1;
@@ -8230,8 +9859,12 @@ function drawBarIn() {
     const ed = T.type === 3 ? null : editorOf(t);
     if (T.type !== 4) {                               // the track's macros, at the chain's far left as a rack's are in Live: the track's, whichever device is chosen (7.4)
       fits(macWide());
-      macBar(x, y, h, ui.mac ? 2 : 0); x += SBW - 1;
-      if (ui.mac) { macStrip(x, y, h, 1); x += macW(nmacOf()) - 1; }
+      const ts = trackStrip();
+      macBar(x, y, h, ts ? 2 : 0); x += SBW - 1;
+      if (ts === "mac") { macStrip(x, y, h, 1); x += macW(nmacOf()) - 1; }
+      else if (ts === "rnd") { rndStrip(x, y, h, instOf(t, 2), 1); x += RNW - 1; }
+      else if (ts === "exp") { expStrip(x, y, h, instOf(t, 2), 1); x += EXW - 1; }
+      else if (ts === "mod") { modStrip(x, y, h, 1); x += MDW - 1; }
       x += 5;
     }
     if (T.type === 3) {                               // an audio track: no sequencer; LOOP plays the launched clip's sound
@@ -8251,7 +9884,9 @@ function drawBarIn() {
       for (const d of L) {
         const i = d.at, y2 = CAT.byType.get(d.type), pn = y2 ? y2.panel : "", ip = panelOf(d, mfxp[i]), dvm = 18 + i, on = d.on !== 0 && d.on !== false;
         fits(ip.w);
-        add("mfx", i, device(x, y, ip.w, h, "mfx" + i, ip.name, (bx, by) => ip.draw(bx, by, dvm, mfxp[i]), { acc: MIDIC, mslot: i, help: MFX_HELP[pn] || "",
+        const mtitle = pn === "arp" ? ip.name + " > " + (mfxPName[t + ":" + d.id] || "INIT") : ip.name;      // (ARP's head "ARP > INIT" with PRESETS: 11.9)
+        const mtools = pn === "arp" ? (xr, ty) => hbtn(xr - 46, ty, 46, "PRESETS", { tip: "Your presets for " + ip.name, click: () => { const L2 = presetsFor("mfx" + i).map((q) => ({ ...q, pick: () => { mfxPName[t + ":" + d.id] = q.label.replace(/^YOURS  /, ""); q.pick(); } })); if (!L2.length) return say("YOU HAVE NO PRESETS FOR " + ip.name + " YET. RIGHT-CLICK ITS HEADER TO SAVE ONE."); openMenu(mouse.x, mouse.y, ip.name + " PRESETS", L2); } }) : null;
+        add("mfx", i, device(x, y, ip.w, h, "mfx" + i, mtitle, (bx, by) => ip.draw(bx, by, dvm, mfxp[i]), { acc: MIDIC, mslot: i, help: MFX_HELP[pn] || "", tools: mtools,
           power: { on, set: (v) => { send("w_mfx", t, 3, i, v ? 1 : 0); say(ip.name + (v ? " IS ON." : " IS OFF: NOTES PASS IT AS THEY CAME.")); } },
           big: BIGS[pn] ? { open: bigKey === "mfx" + i, what: BIGS[pn].what, toggle: () => bigToggle("mfx" + i) } : null }));      // (no swap button: the pictures have none, and the narrow ones have no room. Its right-click lists the others)
       }
@@ -8271,16 +9906,21 @@ function drawBarIn() {
         click: () => addDeviceMenu(t, mouse.x, mouse.y) }), { help: "This track has no instrument yet. ADD DEVICE lists what it can be given: a Drum Rack, a sampler, a synth, the audio player. Until then its notes play nothing here, though they can play another track or go out as MIDI, and other tracks' sound can pass through its effects. An instrument is taken out again from its right-click menu: DELETE." }));
     }
     else if (T.type === 0) {                          // a synth: its presets on the header; its swap lists the other synths
-      const e = T.engine, tools = smpLike(T) ? (xr, ty) => { hbtn(xr - 30, ty, 30, "LOAD", { tip: "Load a sound file for this ELASTICAT to read. Or drop one on the page, or click a sound in the browser", click: () => { pickNew = false; picker.click(); } }); }
+      const e = T.engine, tools0 = smpLike(T) ? (xr, ty) => { hbtn(xr - 30, ty, 30, "LOAD", { tip: "Load a sound file for this ELASTICAT to read. Or drop one on the page, or click a sound in the browser", click: () => { pickNew = false; picker.click(); } }); }
         : (NPRE[e] || 1) < 2 ? null : (xr, ty) => {       // an instrument with one sound has no presets to step through
         hbtn(xr - 12, ty, 12, ">", { tip: "Next sound of this instrument's own: " + PRESETS[e][(T.preset + 1) % NPRE[e]], click: () => send("w_engine", t, e, (T.preset + 1) % NPRE[e]) });
         hbtn(xr - 26, ty, 12, "<", { tip: "The sound before: " + PRESETS[e][(T.preset + NPRE[e] - 1) % NPRE[e]], click: () => send("w_engine", t, e, (T.preset + NPRE[e] - 1) % NPRE[e]) });
         hbtn(xr - 76, ty, 48, "PRESETS", { tip: "This instrument's sounds, shown in the browser: the " + NPRE[e] + " it comes with and your own for it. The one in use is chosen there; double-click another to load it", click: () => showPresets(t) });
       };
-      const sp = panelOf(devAt(t, 2), par), stitle = (sound[0] || "") + "  " + (devName(t) || sound[1] || "");
-      fits(Math.max(sp.w, tw(stitle) + (tools ? 146 : 68)) + sideW());
-      const big = isZones(t) ? { open: bigKey === "src", what: BIGS.zones.what, toggle: () => bigToggle("src") } : isQuartet(t) ? { open: bigKey === "src", what: BIGS.quartet.what, toggle: () => bigToggle("src") } : isWaves(t) ? { open: bigKey === "src", what: BIGS.waves.what, toggle: () => bigToggle("src") } : isStrum(t) ? { open: bigKey === "src", what: BIGS.strum.what, toggle: () => bigToggle("src") } : isEvil(t) ? { open: bigKey === "src", what: BIGS.evil.what, toggle: () => bigToggle("src") } : smpLike(T) ? { open: elBig, what: "the sound drawn as wide as the page, with a key under each slice and the loop's keys",
+      const sp = panelOf(devAt(t, 2), par), stitle = (sound[0] || "") + "  " + (devName(t) || sound[1] || "") + (isQuartet(t) && qtFlip.has(t) ? "  PATCH SIDE" : "");      // ("PATCH SIDE" in the title: 11.10)
+      fits(Math.max(sp.w, tw(stitle) + (tools0 || isQuartet(t) ? 146 : 68)) + sideW());
+      const big = isZones(t) ? { open: bigKey === "src", what: BIGS.zones.what, toggle: () => bigToggle("src") } : isQuartet(t) ? { open: bigKey === "src", what: BIGS.quartet.what, toggle: () => bigToggle("src") } : isJune(t) ? { open: bigKey === "src", what: BIGS.june.what, toggle: () => bigToggle("src") } : isWaves(t) ? { open: bigKey === "src", what: BIGS.waves.what, toggle: () => bigToggle("src") } : isStrum(t) ? { open: bigKey === "src", what: BIGS.strum.what, toggle: () => bigToggle("src") } : isEvil(t) ? { open: bigKey === "src", what: BIGS.evil.what, toggle: () => bigToggle("src") } : smpLike(T) ? { open: elBig, what: "the sound drawn as wide as the page, with a key under each slice and the loop's keys",
         toggle: () => { bigKey = ""; if (elBig) elClose(); else elBig = true; say(elBig ? "LARGE VIEW: THE SOUND, ITS SLICES AND THE KEYS THAT PLAY THEM." : "LARGE VIEW CLOSED."); } } : null;
+      const tools = isQuartet(t) ? (xr, ty) => {          // QUARTET: FRONT / FLIP in the header beside EXPAND (11.10), its sounds' < > before it
+        const fl = qtFlip.has(t);
+        hbtn(xr - 38, ty, 38, fl ? "FRONT" : "FLIP", { tip: fl ? "Back to the front: its knobs and pictures" : "Turn it over: its patch side, the points for cables", click: () => { fl ? qtFlip.delete(t) : qtFlip.add(t); say(fl ? "QUARTET'S FRONT." : "QUARTET'S PATCH SIDE: DRAG FROM A POINT TO A POINT OF THE OTHER KIND FOR A CABLE."); } });
+        if (tools0) tools0(xr - 40, ty);
+      } : tools0;
       add("sound", 0, device(x, y, Math.max(sp.w, tw(stitle) + (tools ? 146 : 68)), h, "sound", stitle, (bx, by) => sp.draw(bx, by, 2, par), { tools, big, power: power(1, 2), glue: shut[fkey("sound")] ? 0 : 2,
         help: isZones(t) ? "ZONES, a sampler built by hand from sounds. The map is the keys: each zone a block as wide as its keys and as tall as its velocity range, in its group's colour; a zone sounding is lit, the chosen one outlined. Drop sounds on the map (one lands on the key it is dropped on, several spread across from there, a name ending in a note's name or number goes to that key) or click them in the browser. Click a zone to choose it, right-click it for its root, ON RELEASE, its group, DUPLICATE and REMOVE; right-click the map to spread the zones evenly, one a key, or as velocity layers. EXPAND opens the large view, where a block's edges are dragged and each group's TRIGGER is chosen: STACK, VELOCITY, ROUND ROBIN, RANDOM or CYCLE."
           : isEvil(t) ? "EVIL GENIUS, a whole SID chip a voice: its three oscillators, its three envelopes and its filter. The wave and filter buttons are the chip's bits: light two and the chip combines them as the real one does. PAL is the brain's three modulators, which move once a frame (50 times a second, or 100 or 200 by CLOCK) as a C64 tune's player does: a chord plays its notes one a frame on one voice, and every voice has its own. The stairs are the chosen modulator's next frames, the one playing bright: drag across for SPEED, up and down for DEPTH (RANGE for a chord on a pitch). SHAPE and CHORD each open a list. OWN, last in SHAPE, is a shape you draw on the stairs, a column a step; the line at its foot is its LENGTH and the flag where it loops from. The first time it is chosen, what was sounding is copied in to bend. Drag an oscillator's picture across for WIDTH and up and down for COARSE; the filter's across for FREQ and up and down for RES. Its sounds are EvilGenius's own, all but its words. Choose a step for locks: any value but CLOCK, MODE and UNISON can be locked on it"
@@ -8312,7 +9952,14 @@ function drawBarIn() {
       else fits(pp.w + sideW());
       if (isKit) add("sound", 0, device(x, y, 194, h, "rack", (kitHearing(t) ? "PREVIEW" : "DRUM RACK") + (devName(t) ? "  " + devName(t) : ""), (bx, by) => drawRack(bx, by, t, pad, ox), { power: power(1, 2), glue: 2,
         preview: kitHearing(t) ? "Kit " + kitTry.name + " is only being heard. A double-click on it in the browser, Enter, a drag or a value changed here keeps it; Escape, or a click on it again, gives back the pads the track had" : "",
-        tools: (xr, ty) => { const on = !!ui.padHear, ov = hit(xr - 12, ty, 12, 10, { tip: on ? "Pad Preview is on: a pad pressed here is heard as it is chosen. Click to switch it off" : "Pad Preview is off: a pad pressed here is chosen and not heard; its triangle plays it. Click to hear pads as they are pressed",
+        tools: (xr, ty) => {
+          {   // the pads' layers: the kit's, so on the rack, beside the pad it shows (docs/DEVICES-PLAN.md 9.2)
+            const lopen = !!ui.lay, llive = kit.some((k) => k.lays > 1);
+            hbtn(xr - 56, ty, 40, "LAYERS", { tip: "The pads' layers. A pad holds up to eight sounds, samplers or drum synths, and its mode says how a hit is shared among them: STACK, VELOCITY, CYCLE, RANDOM or MORPH. Every pad starts with one" + (lopen ? ". Shown, for pad " + (curPad() + 1) + ": click to put them away" : ". Click to show pad " + (curPad() + 1) + "'s"),
+              click: () => { ui.lay = !lopen; keep(); say(lopen ? "THE LAYERS ARE PUT AWAY" + (llive ? ": THEY GO ON SOUNDING." : ".") : "LAYERS SHOWN. " + layWords(t, curPad())); } });
+            if (lopen) rect(xr - 55, ty + 8, 38, 1, LAYC); else if (llive) rect(xr - 19, ty + 1, 2, 2, INK);
+          }
+          const on = !!ui.padHear, ov = hit(xr - 12, ty, 12, 10, { tip: on ? "Pad Preview is on: a pad pressed here is heard as it is chosen. Click to switch it off" : "Pad Preview is off: a pad pressed here is chosen and not heard; its triangle plays it. Click to hear pads as they are pressed",
           click: () => { ui.padHear = !on; keep(); say(on ? "PAD PREVIEW OFF: A PAD PRESSED IS CHOSEN, NOT HEARD." : "PAD PREVIEW ON: A PAD PRESSED IS HEARD."); } });
           if (on) fillr(xr - 11, ty, 10, 10, PAL[t]); else if (ov) fillr(xr - 11, ty, 10, 10, GREY);
           const pc = on ? PAPER : ov ? INK : DIM; rect(xr - 9, ty + 4, 2, 3, pc); rect(xr - 7, ty + 3, 1, 5, pc); rect(xr - 6, ty + 2, 1, 7, pc); rect(xr - 4, ty + 4, 1, 3, pc); if (on) rect(xr - 3, ty + 3, 1, 5, pc); },      // a small loudspeaker
@@ -8335,7 +9982,10 @@ function drawBarIn() {
       const kind = T.ins[i], m = ins[i] || new Map(), dv = i < 2 ? 4 + i : 8 + i;
       const ip = panelOf(devAt(t, dv), m);
       fits(ip.w);
-      add("ins", i, device(x, y, ip.w, h, "ins" + i, ip.name, (bx, by) => ip.draw(bx, by, dv, m), { acc: i % 2 ? ACC.mix : ACC.fx, slot: i, power: power(2 + i, 4 << i),
+      const y3 = CAT.byType.get((devAt(t, dv) || {}).type), basic = y3 && ["utility", "widthfx", "scope", "spectrum", "eq8"].includes(y3.panel);
+      const itools = basic ? (xr, ty) => hbtn(xr - 46, ty, 46, "PRESETS", { tip: "Your presets for " + ip.name, click: () => { const L2 = presetsFor("ins" + i); if (!L2.length) return say("YOU HAVE NO PRESETS FOR " + ip.name + " YET. RIGHT-CLICK ITS HEADER TO SAVE ONE."); openMenu(mouse.x, mouse.y, ip.name + " PRESETS", L2); } }) : null;      // (10.7: PRESETS in the header)
+      add("ins", i, device(x, y, ip.w, h, "ins" + i, ip.name, (bx, by) => ip.draw(bx, by, dv, m), { acc: i % 2 ? ACC.mix : ACC.fx, slot: i, power: power(2 + i, 4 << i), tools: itools, help: FX_HELP[y3 ? y3.panel : ""] || "",
+        big: y3 && BIGS[y3.panel] ? { open: bigKey === "ins" + i, what: BIGS[y3.panel].what, toggle: () => bigToggle("ins" + i) } : null,
         swap: () => [...effectKinds().map(([nm, k]) => ({ label: nm, on: kind === k, pick: () => send("w_insert", t, i, k) })), { label: "NOTHING: TAKE IT OUT", pick: () => { send("w_insert", t, i, 0); seldev = ""; } }] }));
     }
     if (n < 4) {                                      // room for another: drop an effect here, or click for the list
@@ -9154,9 +10804,20 @@ function draw(ts) {
     if (infoOn()) BWID = Math.max(BWID, 150);           // the Info box needs its width though the browser is folded
     OX = BWID; W = FW - BWID;                           // the rest is drawn from the browser's edge
     layout();
+    let covered = false;
+    { // an expanded panel gets its whole height (the lead's Phase 1 ruling): the lower part gives way, pushed down, and
+      // covered where the window is too short for both; CLOSE brings it back. The panel scrolls up and down only when
+      // the window is shorter than the panel itself
+      const b = !(elBig && isElasti(sel.t)) && bigDev();
+      if (b && b.big.tall) {
+        const want = SY + 16 + b.big.tall();
+        if (want > TABY) { TABY = Math.min(want, BOT); BARY = TABY + TABH; covered = TABY > BOT - TABH - 24; if (covered) TABY = BOT; }
+      }
+    }
     g.save(); g.translate(OX, 0);
     if (elBig && isElasti(sel.t)) drawElastiBig(); else if (bigDev()) drawBig(); else if (arrange) drawArrange(); else drawSession();
-    drawBottom();
+    if (!covered) drawBottom();
+    fxWatchSend();                                      // the basics' panels drawn this frame: only they are asked for
     drawEdit();                                         // a name being typed lies over whatever it names, the lower part too
     g.restore();
     OX = 0; W = FW;
@@ -9467,12 +11128,10 @@ addEventListener("keydown", (e) => {
     say("THE KEYS A TO K NOW PLAY FROM " + noteName(kbBase() + 12 * kbOct) + ". Z IS AN OCTAVE DOWN, X AN OCTAVE UP.");
     return;
   }
-  if (e.key >= "1" && e.key <= "7" && !e.repeat && isStrum(sel.t) && par.get(16)) {      // STRUM: 1 to 7 fret the triad on that degree of the project's scale, as its chord pads do
-    const T = model.tracks[sel.t], src = T.ssrc | 0, sroot = src === 2 ? T.sroot | 0 : S.state[13] | 0, ivs = src === 1 ? [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11] : SCALE_IV[src === 2 ? T.sscale | 0 : S.state[14] | 0] || SCALE_IV[0], d = +e.key - 1, n = ivs.length;      // the track's scale, as its pads read it (core/ctl.c c_strum_pad)
-    if (d >= n) { say("THE SCALE HAS " + n + " NOTES."); return; }
-    const at = (k) => ivs[(d + k) % n] + 12 * Math.floor((d + k) / n), r = at(0), t3 = at(2) - r, t5 = at(4) - r;
-    const col = t3 !== 3 ? 0 : t5 === 6 ? 2 : 1, root = (sroot + r) % 12;
-    setInt(2, par.get(16), 1 + root * 10 + col); say("CHORD " + stChordName(1 + root * 10 + col) + ".");
+  if (e.key >= "1" && e.key <= "7" && !e.repeat && isStrum(sel.t) && par.get(16)) {      // STRUM: 1 to 7 fret the chord on that degree of the track's scale, as its seven keys and the Move's chord pads do
+    const v = stDegChord(+e.key - 1);
+    if (v < 0) { say("THE SCALE HAS FEWER NOTES."); return; }
+    setInt(2, par.get(16), v); say("CHORD " + stChordName(v) + ".");
     return;
   }
   const i = KEYS.indexOf(e.key.toLowerCase());

@@ -1892,6 +1892,145 @@ static void title_bar(gfx *s, const char *t)            /* a page's name on a li
     g_tiny(s, 2, 1, t, 0, 1);
 }
 static void dv_icons(gfx *s) { icons_named(s, 11, 27); }
+/* SCOPE and SPECTRUM at rest (docs/DEVICES-PLAN.md 10.1, 10.2): the wave, big; or 32 bars. Asking for them is what
+ * makes the engine keep the frames, so this is the only place they are asked for on the Move */
+static float bclamp(float v, float lo, float hi) { return v < lo ? lo : v > hi ? hi : v; }
+static int dv_basics(gfx *s, int t, int dv, int idx)
+{
+    const int slot = DV_INS_SLOT(dv), kind = slot >= 0 ? P.t[t].ins[slot] : -1;
+    const float *v;
+    int i;
+    if ((idx != 0 && kind != IN_SCOPE) || (kind != IN_SCOPE && kind != IN_SPECTRUM && kind != IN_EQ8))
+        return 0;                                       /* (SCOPE's picture on each of its pages: 10.11) */
+    if (kind == IN_EQ8) {                               /* EQ 8's first page: the curve, the chosen band's dot marked, the others small (10.7) */
+        const int16_t *B = P.t[t].iblob[slot];
+        const int mode = B[E8_MODE], set = mode && B[E8_EDIT] ? 1 : 0, ch = B[E8_BAND] & 7;
+        int prev = -1, k;
+        if (!(v = x_eq8_view(t, slot, 128)))
+            return 0;
+        for (i = 0; i < 128; i += 2)
+            g_fill(s, i, 38, 1, 1, 1);                  /* 0 dB, dotted */
+        for (i = 0; i < 128; i++) {
+            const int y = 38 - (int)lroundf(bclamp(v[4 + 128 + i], -18, 18) / 18.0f * 24.0f);
+            const int a = prev < 0 ? y : (y < prev ? y : prev), b = prev < 0 ? y : (y > prev ? y : prev);
+            g_fill(s, i, a, 1, b - a + 1, 1);
+            prev = y;
+        }
+        for (k = 0; k < 8; k++) {
+            const int b = set * 8 + k, ty = B[E8_B(b, E8_TYPE)], cut = ty <= E8T_LC48 || ty >= E8T_HC12 || ty == E8T_NOTCH;
+            const float f = set ? 20.0f * powf(2.0f, (float)B[E8_B(b, E8_FREQ)] / 1200.0f) : 20.0f * powf(1000.0f, P.t[t].insp[slot][k]);
+            const float g = cut ? 0 : (set ? (float)B[E8_B(b, E8_GAIN)] / 100.0f : -15.0f + 30.0f * P.t[t].insp[slot][8 + k]) * (float)B[E8_SCALE] / 100.0f;
+            const int x = (int)lroundf(log10f(f / 20.0f) / 3.0f * 127.0f), y = 38 - (int)lroundf(bclamp(g, -18, 18) / 18.0f * 24.0f);
+            if (!B[E8_B(b, E8_ON)])
+                continue;
+            if (k == ch) {                              /* the chosen: a box round its dot, its number beside it */
+                char nb[4];
+                g_fill(s, x - 3, y - 3, 7, 7, 0), g_rect(s, x - 3, y - 3, 7, 7, 1), g_fill(s, x - 1, y - 1, 3, 3, 1);
+                snprintf(nb, sizeof nb, "%d", k + 1);
+                g_text(s, x + 5 > 120 ? x - 10 : x + 5, y - 10 < 13 ? y + 4 : y - 10, nb, 1, 1);
+            } else
+                g_fill(s, x - 1, y - 1, 3, 3, 1);
+        }
+        return 1;
+    }
+    if (kind == IN_SCOPE && P.t[t].insp[slot][SC_KIND] >= 1.5f) {
+        static const uint8_t BAY[4] = { 0, 2, 3, 1 };   /* the dithers' order in a 2 by 2: one dot, two across, three, all */
+        const int Y0 = 13, H = 51;
+        int j, n, k;
+        if (!(v = x_scope_art(t, slot, 128, H)))
+            return 0;
+        k = (int)v[0], n = (int)v[7];
+        if (k == 2 || k == 5)                           /* FRACTAL, PLASMA: each cell its dither level */
+            for (j = 0; j < H; j++)
+                for (i = 0; i < 128; i++)
+                    if ((int)v[8 + j * 128 + i] > BAY[(i & 1) + 2 * (j & 1)])
+                        g_fill(s, i, Y0 + j, 1, 1, 1);
+        if (k == 3)                                     /* TUNNEL: the rectangles, SQUARE, ROUND (corners cut) or DIAMOND */
+            for (j = 0; j < n; j++) {
+                const float sz = v[8 + 3 * j], hw = sz * 63, hh = sz * (H / 2.0f), cx = 64 + v[9 + 3 * j] * 63, cy = Y0 + H / 2.0f + v[10 + 3 * j] * (H / 2.0f);
+                const int shape = (int)v[4];
+                if (hw < 1)
+                    continue;
+                if (shape == 2) {
+                    g_line(s, (int)(cx - hw), (int)cy, (int)cx, (int)(cy - hh), 1), g_line(s, (int)cx, (int)(cy - hh), (int)(cx + hw), (int)cy, 1);
+                    g_line(s, (int)(cx + hw), (int)cy, (int)cx, (int)(cy + hh), 1), g_line(s, (int)cx, (int)(cy + hh), (int)(cx - hw), (int)cy, 1);
+                } else {
+                    const int c = shape == 1 ? (int)(hh * 0.4f) : 0, x0 = (int)(cx - hw), x1 = (int)(cx + hw), y0 = (int)(cy - hh), y1 = (int)(cy + hh);
+                    g_line(s, x0 + c, y0, x1 - c, y0, 1), g_line(s, x0 + c, y1, x1 - c, y1, 1), g_line(s, x0, y0 + c, x0, y1 - c, 1), g_line(s, x1, y0 + c, x1, y1 - c, 1);
+                    if (c) g_line(s, x0, y0 + c, x0 + c, y0, 1), g_line(s, x1 - c, y0, x1, y0 + c, 1), g_line(s, x0, y1 - c, x0 + c, y1, 1), g_line(s, x1 - c, y1, x1, y1 - c, 1);
+                }
+            }
+        if (k == 4)                                     /* STARFIELD: the stars */
+            for (j = 0; j < n; j++) {
+                const int x = 64 + (int)lroundf(v[8 + 3 * j] * 63), y = Y0 + H / 2 + (int)lroundf(v[9 + 3 * j] * (H / 2)), z = (int)v[10 + 3 * j];
+                if (x >= 0 && x < 128 && y >= Y0 && y < Y0 + H)
+                    g_fill(s, x, y, z, z, 1);
+            }
+        if (k == 6)                                     /* BARS: 24 of 5 dots, BLOCKS in threes with a gap, SOLID, or MIRROR from the middle */
+            for (j = 0; j < n; j++) {
+                const int shape = (int)v[4], x = 2 + j * 5 + (j * 4) / 24, full = shape == 2 ? H / 2 : H, h = (int)lroundf(bclamp(v[8 + j], 0, 1) * full);
+                int y;
+                for (y = 0; y < h; y++)
+                    if (shape == 1 || y % 5 < 3) {
+                        if (shape == 2)
+                            g_fill(s, x, Y0 + H / 2 - 1 - y, 4, 1, 1), g_fill(s, x, Y0 + H / 2 + y, 4, 1, 1);
+                        else
+                            g_fill(s, x, Y0 + H - 1 - y, 4, 1, 1);
+                    }
+            }
+        return 1;
+    }
+    if (kind == IN_SCOPE) {
+        if (!(v = x_scope_view(t, slot)))
+            return 0;
+        if (v[0] == 2)                                  /* XY: left against right, turned so a mono sound is a line straight up */
+            for (i = 0; i < 2 * FD_SCOPEW; i++) {
+                const float a = v[4 + i], b = v[4 + 2 * FD_SCOPEW + i];
+                const int x = 64 + (int)lroundf(bclamp((b - a) * 0.7071f, -1, 1) * 25), y = 38 - (int)lroundf(bclamp((a + b) * 0.7071f, -1, 1) * 25);
+                g_fill(s, x, y, 1, 1, 1);
+            }
+        else {
+            const int two = v[0] == 1, half = two ? 12 : 25;
+            int c;
+            for (c = 0; c < (two ? 2 : 1); c++) {
+                const int mid = two ? (c ? 51 : 25) : 38;
+                for (i = 0; i < 128; i++) {
+                    const float *lo = v + 4 + c * 2 * FD_SCOPEW, *hi = lo + FD_SCOPEW;
+                    const float a = fminf(lo[2 * i], lo[2 * i + 1]), b = fmaxf(hi[2 * i], hi[2 * i + 1]);
+                    g_line(s, i, mid - (int)lroundf(bclamp(b, -1, 1) * half), i, mid - (int)lroundf(bclamp(a, -1, 1) * half), 1);
+                }
+            }
+        }
+        return 1;
+    }
+    if (!(v = x_spectrum_view(t, slot, 32)))
+        return 0;
+    {
+        const float top = v[1], bot = v[2], span = top - bot > 1 ? top - bot : 1;
+        const int held = P.t[t].insp[slot][5] > 0.5f;
+        for (i = 0; i < 32; i++) {
+            const int h = (int)lroundf(bclamp((v[6 + 32 + i] - bot) / span, 0, 1) * 51), m = (int)lroundf(bclamp((v[6 + 64 + i] - bot) / span, 0, 1) * 51);
+            if (h > 0)
+                g_fill(s, i * 4, 64 - h, 3, h, 1);
+            if (held && m > h)                          /* MAX: the peak held, a line over its bar */
+                g_fill(s, i * 4, 64 - m, 3, 1, 1);
+        }
+        if (c_spm() >= 0) {                             /* the marker (10.8): its bar marked, its frequency and level large, on the other side */
+            const int b = c_spm(), mx = b * 4 + 1, right = b < 16;
+            const float f = v[6 + b], db = v[6 + 32 + b];
+            char a[16], c[16];
+            int bw;
+            g_fill(s, mx, 13, 1, 51, 1);
+            if (f >= 1000) snprintf(a, sizeof a, "%.1fK", (double)(f / 1000)); else snprintf(a, sizeof a, "%.0fHZ", (double)f);
+            snprintf(c, sizeof c, "%.0fDB", (double)db);
+            bw = (g_textw(a, 2) > g_textw(c, 2) ? g_textw(a, 2) : g_textw(c, 2)) + 4;
+            g_fill(s, right ? 127 - bw : 0, 13, bw, 34, 0);
+            g_text(s, right ? 127 - bw + 2 : 2, 15, a, 1, 2);
+            g_text(s, right ? 127 - bw + 2 : 2, 31, c, 1, 2);
+        }
+    }
+    return 1;
+}
 static void steps_row(gfx *s, int y);
 /* The page whole. steps: the sequencer's page has the steps along the bottom where another device has its knobs */
 static void dv_page(gfx *s, int t, const fd_dev *d, int steps)
@@ -1904,7 +2043,14 @@ static void dv_page(gfx *s, int t, const fd_dev *d, int steps)
         steps_row(s, 53);
     } else if (dv_hero(s))
         dv_strip(s);
-    else
+    else if (c_qt_rec(t)) {                             /* QUARTET recording: the sequence's number and how many steps it has (9.17) */
+        const int si = c_qt_seqi(t), n = P.t[t].qfresh >> si & 1 ? 0 : P.t[t].qlen[si];
+        char a[32], b[32];
+        snprintf(a, sizeof a, "B%d SEQ %d", si / 4 + 1, si % 4 + 1);
+        snprintf(b, sizeof b, "%d STEP%s", n, n == 1 ? "" : "S");
+        g_textc(s, 64, 18, a, 1, 2);
+        g_textc(s, 64, 38, b, 1, 2);
+    } else if (!dv_basics(s, t, C.dev[t], idx))
         dv_icons(s);
 }
 /* a value in the small face at twice its size, ending at `right` if right > 0, else beginning at x: whole if it fits

@@ -7,3 +7,5 @@ dist/
 web/.cert/
 web/fd.wasm
 web/devices/
+# written by web/build.mjs at every page build (the version and the commit)
+web/js/version.js

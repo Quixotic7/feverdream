@@ -315,6 +315,8 @@ static uint8_t step_led(int i, int blink, int fast, int shift)
             return C_GREEN;
         return P.t[t].mblob[sl][8 * v + 7] ? (bits >> i & 1 ? C_GREY : C_DGREY) : bits >> i & 1 ? C_PINK : C_DGREY;
     }
+    if (c_qt_rec(t))                                    /* QUARTET recording: REST, TIE, RATCHET on steps 14 to 16, dim yellow, bright while pressed (9.17) */
+        return i < 13 ? C_OFF : C.arp_down >> i & 1 ? 40 : 77;
     if (c_ev_own(t) >= 0) {                             /* EVIL GENIUS's OWN: its steps lit to LENGTH, a step that moves brighter, the LOOP step amber (5.5) */
         const int16_t *o = P.t[t].sblob + c_ev_own(t) * EV_OWNN;
         if (C.arp_down >> i & 1)

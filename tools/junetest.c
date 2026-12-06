@@ -120,7 +120,7 @@ static double c4(int semis) { return 261.6256 * pow(2.0, semis / 12.0); }
 static float V[FD_NINSTV], L[256], R[256];
 static int run(void *st, int blocks)
 {
-    const fd_inctx x = { FD_SR, 120, 0, V };
+    const fd_inctx x = { FD_SR, 120, 0, V, { 0, 0 }, 0 };
     int i, n = 0;
     for (i = 0; i < blocks; i++)
         memset(L, 0, sizeof L), memset(R, 0, sizeof R), n = E_JUNE.render(st, &x, L, R, 128);
@@ -128,18 +128,18 @@ static int run(void *st, int blocks)
 }
 static void on(void *st, int pitch)
 {
-    const fd_inctx x = { FD_SR, 120, 0, V };
+    const fd_inctx x = { FD_SR, 120, 0, V, { 0, 0 }, 0 };
     const fd_noteon q = { pitch, 100, 0, 0, 0, 0 };
     E_JUNE.note_on(st, &x, &q);
 }
 static void off(void *st, int pitch)
 {
-    const fd_inctx x = { FD_SR, 120, 0, V };
+    const fd_inctx x = { FD_SR, 120, 0, V, { 0, 0 }, 0 };
     E_JUNE.note_off(st, &x, pitch);
 }
 static float peekv(void *st, int what)
 {
-    const fd_inctx x = { FD_SR, 120, 0, V };
+    const fd_inctx x = { FD_SR, 120, 0, V, { 0, 0 }, 0 };
     float o = 0;
     E_JUNE.peek(st, &x, what, &o);
     return o;
@@ -356,7 +356,7 @@ int main(void)
     w_new();
     w_master(0.8f);
 
-    {   /* the device: thirty values, each on a page once, labels a Move row can hold; twelve presets at least */
+    {   /* the device: thirty-one values (FILTER STEPS the last, 9.11), each on a page once, labels a Move row can hold; twelve presets at least */
         int seen[JU_NP] = { 0 }, once = 1, lab = 1, n = 0;
         ty = r_type(DT_JUNE);
         if (ty) {
@@ -367,7 +367,7 @@ int main(void)
                 once &= seen[i] == 1, lab &= strlen(ty->dev->par[i].label) <= 10 && ty->dev->par[i].id == i;
         }
         snprintf(d, sizeof d, "%d values, %d on pages, %d presets", ty ? ty->dev->npar : 0, n, m_preset_n(EN_JUNE));
-        ok("JUNE is a device of thirty values, each on a page once, with twelve presets or more", ty && ty->dev->npar == JU_NP && JU_NP == 30 && once && lab && n == JU_NP && m_preset_n(EN_JUNE) >= 12
+        ok("JUNE is a device of thirty-one values, each on a page once, with twelve presets or more", ty && ty->dev->npar == JU_NP && JU_NP == 31 && once && lab && n == JU_NP && m_preset_n(EN_JUNE) >= 12
            && r_type_engine(EN_JUNE) == ty && !strcmp(FD_ENGINE_NAME[EN_JUNE], "JUNE"), d);
     }
     {   /* words: PORTA's bottom is OFF, LEVEL in decibels, the chorus's steps */
@@ -673,7 +673,7 @@ int main(void)
     }
     {   /* a slide with PORTA off still bends, briefly, as SUB's does */
         void *st = calloc(1, E_JUNE.state_size);
-        const fd_inctx x = { FD_SR, 120, 0, V };
+        const fd_inctx x = { FD_SR, 120, 0, V, { 0, 0 }, 0 };
         const fd_noteon q = { 84, 100, 1, 0, 0, 0 };
         double mid, end;
         int i, k;
@@ -933,6 +933,106 @@ int main(void)
            fabs(under[1] - 46) < 1.5 && fabs(under[2] - 48) < 1.5 && fabs(under[3] - 54) < 1.5 && fabs(sw[1] - 12) < 2 && fabs(swr[1] - 12) < 2
            && fabs(sw[2] - 10.5) < 2 && sw[2] < sw[1] && sw[3] < 1.5 && swr[3] < 1.5 && abs(((atl[1] - atr[1] + 32) % 16) - 8) <= 2
            && fabs(db(none / withn)) < 0.5 && fabs(corr) < 0.05 && bright > 1.5 && bright < 4.5 && dark < -8 && fabs(loud - 14) < 0.5 && off == 0, d);
+    }
+    {   /* 9.11: a value turned as a hand turns it, a step every 16 ms, is a glide: the largest break turned is no more than
+         * twice the largest held still at either end (what its brightness alone makes); with FILTER STEPS on, the cutoff
+         * the voice plays stands on 128 places, so a slow sweep is a staircase; HIGH PASS stepped under a held note: no click */
+        static const int ids[] = { JU_FREQ, JU_RES, JU_FENV, JU_FLFO, JU_LEVEL, JU_PWM, JU_SUB, JU_NOISE, JU_S, JU_DLFO, JU_KEY };
+        double worst = 0;
+        char wn[48] = "";
+        int a;
+        for (a = 0; a < (int)(sizeof ids / sizeof ids[0]); a++) {
+            double still = 0, turned = 0;
+            int pass;
+            for (pass = 0; pass < 3; pass++) {          /* held at 0.2, held at 0.8, turned between them */
+                float p1 = 0, p2 = 0, v = 0.2f, dir = 1;
+                double mx = 0;
+                long n, at = 0;
+                w_engine(1, EN_JUNE, 0);
+                hush();
+                w_set(1, DV_SOUND, ids[a], pass == 1 ? 0.8f : 0.2f);
+                note(48, 100), note(55, 100), note(60, 100), note(64, 100);
+                nout = 0, rec(0.3);
+                for (n = 0; n < (long)(1.2 * FD_SR); n += 128) {
+                    const float *o;
+                    int k;
+                    if (pass == 2 && n >= at) {
+                        v += dir * 0.03f;
+                        if (v > 0.8f) v = 0.8f, dir = -1;
+                        if (v < 0.2f) v = 0.2f, dir = 1;
+                        w_set(1, DV_SOUND, ids[a], v), at += 735;
+                    }
+                    o = w_render(128);
+                    for (k = 0; k < 128; k++) {
+                        const double b2 = fabs(o[k] - 2 * p1 + p2);
+                        if (n + k > 4 && b2 > mx)
+                            mx = b2;
+                        p2 = p1, p1 = o[k];
+                    }
+                }
+                if (pass < 2) still = mx > still ? mx : still;
+                else turned = mx;
+                note(48, 0), note(55, 0), note(60, 0), note(64, 0);
+            }
+            if (turned / still > worst)
+                worst = turned / still, snprintf(wn, sizeof wn, "%s", par(ids[a])->name);
+        }
+        snprintf(d, sizeof d, "four notes held, eleven values each turned 60 steps a second: the most a break grew against the value held still, x%.2f (%s)", worst, wn);
+        ok("a value turned as a hand turns it is a glide, not a stair (9.11)", worst < 2, d);
+    }
+    {   /* FILTER STEPS: the cutoff the voice plays, as the picture reads it, on 128 places while FREQ is swept slowly */
+        int on, places[2] = { 0, 0 };
+        for (on = 0; on < 2; on++) {
+            float was = -1;
+            int b;
+            w_engine(1, EN_JUNE, 0);
+            hush();
+            set(JU_FENV, 0), set(JU_FLFO, 0), set(JU_KEY, 0);
+            w_set(1, DV_SOUND, JU_FSTEP, (float)on);
+            w_set(1, DV_SOUND, JU_FREQ, 0.30f);
+            note(60, 100), nout = 0, rec(0.2);
+            for (b = 0; b < 400; b++) {                 /* 0.30 to 0.40 over 1.2 s: about thirteen of the 128 places */
+                float c;
+                w_set(1, DV_SOUND, JU_FREQ, 0.30f + 0.10f * (float)b / 400);
+                w_render(128);
+                c = d_live(1, JU_FREQ);
+                if (fabsf(c - was) > 1e-6f)
+                    places[on]++, was = c;
+            }
+            note(60, 0);
+        }
+        snprintf(d, sizeof d, "FREQ swept from 0.30 to 0.40 in 400 blocks: the cutoff played took %d different values with FILTER STEPS off, %d with it on", places[0], places[1]);
+        ok("FILTER STEPS ON: a slow sweep of the cutoff is a staircase of the 128 places; OFF, a glide (9.11)", places[1] >= 10 && places[1] <= 16 && places[0] > 100, d);
+    }
+    {   /* HIGH PASS moved a step under a held note: cross-faded, no click (the lead measured 3.2 times the note's largest jump before) */
+        double held = 0, moved = 0;
+        int pass;
+        for (pass = 0; pass < 2; pass++) {
+            float p1 = 0;
+            double mx = 0;
+            long n;
+            w_engine(1, EN_JUNE, 0);
+            hush();
+            note(48, 100), note(60, 100), nout = 0, rec(0.3);
+            for (n = 0; n < (long)(1.2 * FD_SR); n += 128) {
+                const float *o;
+                int k;
+                if (pass && (n / 128) % 70 == 0)
+                    w_set(1, DV_SOUND, JU_HPF, (float)(((n / 128) / 70) % 4));
+                o = w_render(128);
+                for (k = 0; k < 128; k++) {
+                    const double j = fabs(o[k] - p1);
+                    if (n + k > 2 && j > mx)
+                        mx = j;
+                    p1 = o[k];
+                }
+            }
+            if (pass) moved = mx;
+            else held = mx;
+            note(48, 0), note(60, 0);
+        }
+        snprintf(d, sizeof d, "two notes held: the largest jump %.4f untouched, %.4f with HIGH PASS stepped 0, 1, 2, 3 and round again (x%.2f)", held, moved, moved / held);
+        ok("HIGH PASS stepped under a held note: no click (9.11)", moved < 1.4 * held, d);
     }
     printf(failed ? "%d FAILED\n" : "all passed\n", failed);
     return failed != 0;

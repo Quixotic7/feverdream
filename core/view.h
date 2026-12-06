@@ -17,7 +17,7 @@ void w_catalog_reset(void);
 const char *w_partext(int type, int id, float v);
 const char *w_trignames(void);
 float *w_scope(int t);                  /* FD_SCOPE samples; track FD_NT is the master */
-float *w_live(int t, int c);            /* thirty-two numbers */
+float *w_live(int t, int c);            /* thirty-six numbers */
 uint8_t *w_wave(int t, int c);          /* 4 + 128 bytes */
 const char *w_cmds(void);
 uint8_t *w_lanes(int t, int c);         /* sixteen lanes of eight bytes */

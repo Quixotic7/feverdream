@@ -52,7 +52,7 @@ static void run_native(const char *how, const fd_fxclass *(*fx)(int), const fd_i
     int d, b, i;
     for (d = 0; d < 2; d++) {
         const fd_fxclass *c = fx(d);
-        const fd_fxctx x = { 44100, 120, 0, 0 };
+        const fd_fxctx x = { 44100, 120, 0, 0, 0 };
         void *st = calloc(1, c->state_size);
         g_rng = 777, g_sum = 0;
         for (b = 0; b < NBLK; b++) {

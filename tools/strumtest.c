@@ -93,6 +93,14 @@ static double pitch(double a, double z)
         }
     }
 }
+static double gz(double a, double z, double f)       /* how strong frequency f is between two times */
+{
+    long i, ia = (long)(a * FD_SR), ib = (long)(z * FD_SR);
+    double s1 = 0, s2 = 0, k = 2 * cos(2 * M_PI * f / FD_SR);
+    for (i = ia; i < ib && i < nout; i++) { const double s0 = OUT[i] + k * s1 - s2; s2 = s1, s1 = s0; }
+    return sqrt(s1 * s1 + s2 * s2 - k * s1 * s2);
+}
+static double h2(double a, double z, double f) { const double g1 = gz(a, z, f); return g1 > 0 ? gz(a, z, 2 * f) / g1 : 0; }
 static double cents(double f, double want) { return f > 0 ? 1200 * log2(f / want) : 9999; }
 static double mtof(int m) { return 440.0 * pow(2.0, (m - 69) / 12.0); }
 static double bright(double a, double z)
@@ -481,6 +489,36 @@ int main(void)
         snprintf(d, sizeof d, "PICK HARDNESS 0, key 40: mean %+.4f of rms %.4f", m, r);
         ok("a soft pick leaves no offset under the string", fabs(m) < 0.02 * r && r > 0.001, d);
         hush();
+    }
+    {   /* FORCE BY (11.4, the lead): VEL strikes by velocity, as before; PRESS strikes the same and, while the key is held,
+         * its pressure feeds the string so it swells and sustains; no pressure, no swell */
+        double vel_late, pr_late, pr0_late, v_early, p_early;
+        plain(), hush();
+        note(45, 100), rec(0.2), K(FC_EXPR, 1, -1, -1, XS_PRESS, 0, 0, 1.0f), rec(3.0), note(45, 0), K(FC_EXPR, 1, -1, -1, XS_PRESS, 0, 0, 0), rec(0.3);
+        v_early = rms(0.02, 0.15), vel_late = rms(2.6, 3.1);
+        set(ST_FORCE, STF_PRESS), hush();
+        note(45, 100), rec(0.2), K(FC_EXPR, 1, -1, -1, XS_PRESS, 0, 0, 1.0f), rec(3.0), note(45, 0), K(FC_EXPR, 1, -1, -1, XS_PRESS, 0, 0, 0), rec(0.3);
+        p_early = rms(0.02, 0.15), pr_late = rms(2.6, 3.1);
+        hush();
+        note(45, 100), rec(3.2), note(45, 0), rec(0.3);
+        pr0_late = rms(2.6, 3.1);
+        snprintf(d, sizeof d, "A2 held 3 s, pressure full: VEL %.4f at the strike, %.4f late; PRESS %.4f at the strike, %.4f late; PRESS with no pressure %.4f late; peak %.2f",
+                 v_early, vel_late, p_early, pr_late, pr0_late, peak());
+        ok("FORCE BY PRESS: struck by velocity, then the held key's pressure swells and sustains the string; none, none", fabs(p_early - v_early) < v_early * 0.2 && pr_late > vel_late * 3 && pr0_late < vel_late * 1.5 && peak() < 1 && !bad_number(), d);
+        set(ST_FORCE, STF_VEL), hush();
+    }
+    {   /* a string clicked on the page is plucked where it was clicked (PAD's d). Picked at the middle (the far end of
+         * PLACE's range) a string has almost none of its second harmonic; near the bridge it has plenty */
+        double near, mid, f0;
+        plain(), set(ST_PHARD, 0.2f), hush();
+        K(FC_PAD, 1, -1, -1, 0, 100, 3, 0), K(FC_PAD, 1, -1, -1, 0, 0, 0, 0), rec(0.6);
+        f0 = pitch(0.1, 0.5), near = h2(0.05, 0.45, f0);
+        hush();
+        K(FC_PAD, 1, -1, -1, 0, 100, 100, 0), K(FC_PAD, 1, -1, -1, 0, 0, 0, 0), rec(0.6);
+        mid = h2(0.05, 0.45, f0);
+        hush();
+        snprintf(d, sizeof d, "string 1 (%.1f Hz): its second harmonic against its first, picked near the bridge %.3f, at the middle %.3f", f0, near, mid);
+        ok("a pluck carried with a place is picked there (mock-up 15: plucked where it is clicked)", f0 > 0 && near > mid * 2, d);
     }
     printf(failed ? "%d FAILED\n" : "all passed\n", failed);
     return failed != 0;

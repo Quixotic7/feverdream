@@ -1,0 +1,55 @@
+# EQ 8 on the Move (docs/DEVICES-PLAN.md 10.7): page 1 the chosen band, BAND, ON, TYPE, FREQ, GAIN, Q, SCALE, OUT, each
+# said as "Band 2, low shelf, 100 hertz, plus 1.5 dB"; pages 2 and 3 the eight GAINs and FREQs; its switches in the
+# Shift list, a press stepping one on with the list staying.
+speech 1
+tap 42                  # track 2, a synth
+wait 1200
+cc 14 1                 # the + after the sound
+expect dev=12
+tap 3
+expect ov=5
+cc 14 32                # past the engine's own eleven, Elasticat's seventeen and the four basics: EQ 8
+tap 3
+expect fx=1
+said EQ 8 ADDED
+wait 1300
+tap 3                   # into it: the band page
+expect in=1
+expect page=0
+wait 300
+shot eq8-1-band
+note 0 127              # knob 1 touched: the chosen band said
+said Band 1, low cut 12, off
+note 0 0
+cc 71 1                 # BAND: one in six clicks, to band 2
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+said Band 2, low shelf, 100 hertz, plus 0.0 dB
+cc 75 10                # GAIN up
+said Band 2, low shelf, 100 hertz, plus 1.5 dB
+cc 76 40                # Q: twice as narrow
+said Band 2, Q 1.4
+cc 77 103               # SCALE down to 50 % (25 clicks left)
+said Scale 50 percent
+wait 200
+shot eq8-2-band2
+cc 14 1                 # page 2, the eight GAINs
+expect page=1
+cc 14 1                 # page 3, the eight FREQs
+expect page=2
+tap 51                  # out to the chain
+expect in=0
+cc 49 127               # Shift + a press: its list
+tap 3
+cc 49 0
+expect ov=6
+cc 14 9                 # MODE
+tap 3                   # stepped on: L/R, and the list stays
+said MODE: L/R
+expect ov=6
+cc 14 1                 # EDIT
+tap 3
+said EDIT: RIGHT

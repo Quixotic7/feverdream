@@ -18,7 +18,9 @@ enum { ST_TUNING, ST_CAPO,
        ST_STRING,               /* the string a note in is given: 0 the nearest the hand, 1..6 that one (low first). Locked on a step, as a guitarist chooses */
        ST_VEL, ST_LEVEL,
        ST_OWN0,                 /* OWN's six notes, low string first: 0 is C0 (24), 60 is C5 (84) */
-       ST_NP = ST_OWN0 + ST_NS };
+       ST_FORCE = ST_OWN0 + ST_NS,      /* FORCE BY (docs/DEVICES-PLAN.md 11.4): what the pick's force follows, STF_* */
+       ST_NP };
+enum { STF_VEL, STF_PRESS };
 enum { STT_STANDARD, STT_DROPD, STT_OPENG, STT_OPEND, STT_DADGAD, STT_BARITONE, STT_BASS, STT_OWN, STT_N };
 enum { STB_WOOD, STB_STEEL, STB_BOX, STB_N };
 enum { STD_DOWN, STD_UP, STD_ALT };
@@ -50,6 +52,7 @@ enum { STP_S1, STP_MUTE = ST_NS, STP_ALL, STP_N };
 #define ST_VMISS (1 + ST_NS + ST_NS * ST_VSTR)
 #define ST_VIEW (ST_VMISS + 2)
 
+void st_pick_at(int t, int pos);        /* the next pluck on track t's STRUM picked there: 1..100 across PLACE's range (0: PLACE as it is) */
 extern const char *const ST_TUNING_NAME[STT_N];
 extern const char *const ST_CHORD_NAME[ST_NCHORD];
 extern const char *const ST_OWN_NAME[61];

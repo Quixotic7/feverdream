@@ -74,3 +74,5 @@ These are by Feverdream's own author and come in under the same licence as the r
 - **The Move's own sounds.** On the Move, the sound browser reads Ableton's factory library where the Move keeps
   it (`/data/CoreLibrary`); none of it is copied into the build or the repository. The sounds in `tests/lib` are
   short plain tones made for the tests, under their own names.
+
+GRIII: the maps are Feverdream's own, made by `tools/griii_maps.py` (its output is `core/griii_maps.h`).

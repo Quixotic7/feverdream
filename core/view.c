@@ -103,8 +103,13 @@ EXPORT const char *w_trignames(void)
     return w_txt;
 }
 /* for the pictures: a track's scope (FD_NT: the master's), the sub synth's newest voice, a sample's outline */
-static float g_scopebuf[FD_SCOPE], g_live[32];
+static float g_scopebuf[FD_SCOPE], g_live[36];
 static uint8_t g_wave[4 + 128];
+/* SCOPE's and SPECTRUM's pictures (docs/DEVICES-PLAN.md 10; core/fx.c says what is in them): asked for only while
+ * one is on a screen, since asking is what makes it record. 0: no such effect there */
+EXPORT const float *w_fxscope(int t, int s) { return x_scope_view(t, s); }
+EXPORT const float *w_fxspect(int t, int s, int n) { return x_spectrum_view(t, s, n); }
+EXPORT const float *w_fxview(int t, int s, int n) { return x_fx_view(t, s, n); }
 EXPORT float *w_scope(int t) { d_scope(t < 0 || t > FD_NT ? FD_NT : t, g_scopebuf); return g_scopebuf; }
 /* On a kit or a sampler track the first is the sampler's reading place instead. On an audio track the first three are LOOP's instead: where it is reading (0..1 of the sound, -1 silent), how
  * many seconds the sound of clip c lasts at its own speed, and which clip is the one sounding */
@@ -146,6 +151,22 @@ EXPORT float *w_live(int t, int c)
         if (k->type == TY_SYNTH) {                      /* a synth: its newest note, a second and one more since it began, and since it was let go; 0: not */
             float rel, age = d_note_age(t, &rel);
             g_live[30] = age < 0 ? 0 : age + 1, g_live[31] = rel < 0 ? 0 : rel + 1;
+        }
+    }
+    {   /* each of the instrument's two filters' cutoff as its newest voice hears it, its envelope, key and modulators in it,
+         * 0..1 of the cutoff's knob, so its curve morphs (docs/DEVICES-PLAN.md 9.5); -1: no voice sounds, or no such filter.
+         * Then its two LFOs' phases, 0..1 (9.6); -1: it has no such LFO, or does not say */
+        const fd_dev *d = P.t[t].type == TY_SYNTH && as >= 0 ? dev_of(t, DV_SOUND) : 0;
+        int f;
+        g_live[32] = g_live[33] = -1;
+        g_live[34] = P.t[t].type == TY_SYNTH ? d_lfo_phase(t, 0) : -1, g_live[35] = P.t[t].type == TY_SYNTH ? d_lfo_phase(t, 1) : -1;
+        for (f = 0; d && f < 2; f++) {
+            const int id = d_filter_id(t, f);
+            const fd_param *q = id >= 0 ? dev_param(d, id) : 0;
+            if (q && (q->kind == K_CONT || q->max > q->min)) {          /* (a smooth value is kept 0..1; a stepped one in its own numbers) */
+                const float u = q->kind == K_CONT ? d_live(t, id) : (d_live(t, id) - q->min) / (q->max - q->min);
+                g_live[32 + f] = u < 0 ? 0 : u > 1 ? 1 : u;
+            }
         }
     }
     return g_live;
@@ -196,9 +217,19 @@ EXPORT uint8_t *w_wave(int t, int c)
     return g_wave;
 }
 
+#define WVP_CYC 128
+#define WVP_STACK 12
+#define WVP_PT 64
+#define WVP_OSC (5 + WVP_CYC + WVP_STACK * WVP_PT)
+EXPORT const float *w_waves(int t);
+EXPORT const float *w_strum(int t);
+EXPORT const float *w_stshapes(int t);
+EXPORT const float *w_evil(int t);
+/* the most the instrument's own picture at the end of w_tele can take, in numbers */
+#define TELE_DEV_MAX (EV_VIEW > ST_VIEW + ST_NCHORD * ST_NS + ST_NCHORD ? (EV_VIEW > 1 + 2 * WVP_OSC ? EV_VIEW : 1 + 2 * WVP_OSC) : (ST_VIEW + ST_NCHORD * ST_NS + ST_NCHORD > 1 + 2 * WVP_OSC ? ST_VIEW + ST_NCHORD * ST_NS + ST_NCHORD : 1 + 2 * WVP_OSC))
 /* What moves, for one chosen track and clip, as the block of bytes a host sends a client (plat/net/serve.c). After a
  * type byte (132) and three of padding, all little-endian: 176 numbers of state, 4 of the compressors' grip, the
- * load, 32 of the newest voice, the recorder, what moves a note's values and a pad's layers, 12 of what the engine costs, 512 of the track's scope, 512 of the master's, 50 of TUMBLE's picture; then 128 bytes
+ * load, 36 of the newest voice (the filters' cutoffs last), the recorder, what moves a note's values and a pad's layers, 12 of what the engine costs, 512 of the track's scope, 512 of the master's, 50 of TUMBLE's picture; then 128 bytes
  * of lanes and 132 of the sample's outline. Nothing of the project is in it. It is made by the thread that makes the
  * sound, which is the only one that may look: no memory is taken. Returns the bytes written, or 0 if out is too small. */
 int w_tele(int t, int c, int from, int to, float load, uint8_t *out, int cap)
@@ -207,14 +238,14 @@ int w_tele(int t, int c, int from, int to, float load, uint8_t *out, int cap)
     g_wplace = c < 0 ? -1 : ((c >> 8) & 31) - 1;        /* above the clip's number: the place of an ELASTICAT's sixteen whose outline is wanted, and one; none: the one it reads */
     c = c < 0 ? 0 : c & 0xff;
     t = t < 0 ? 0 : t >= FD_NT ? FD_NT - 1 : t, c = c >= FD_NC ? FD_NC - 1 : c;
-    if (cap < 4 + (int)sizeof(float) * (180 + FD_NINS + 1 + 32 + 12 + 2 * FD_SCOPE + 2 + FD_NBALL * 4) + FD_NLANE * 8 + 132 + 96 + (int)sizeof(float) * EL_VIEW + 4 * FD_NOWV + 4 + FD_NMFX * FD_ZMON + FD_NMFX * FD_ZVIEW + FD_NMOD * FD_MOVIEW)
+    if (cap < 4 + (int)sizeof(float) * (180 + FD_NINS + 1 + 36 + 12 + 2 * FD_SCOPE + 2 + FD_NBALL * 4) + FD_NLANE * 8 + 132 + 96 + (int)sizeof(float) * EL_VIEW + 4 * FD_NOWV + 4 + FD_NMFX * FD_ZMON + FD_NMFX * FD_ZVIEW + FD_NMOD * FD_MOVIEW + 4 + (int)sizeof(float) * TELE_DEV_MAX)
         return 0;
     out[0] = 132, out[1] = out[2] = out[3] = 0;
 #define F(src, n) memcpy(out + at, src, sizeof(float) * (n)), at += (int)sizeof(float) * (n)
     F(w_state(), 180);                                  /* (16, eight tracks of 20, the master's limiter and three spare) */
     F(w_insgr(t), FD_NINS);
     F(&load, 1);
-    F(w_live(t, c), 32);
+    F(w_live(t, c), 36);
     F(w_res(), 12);
     F(w_scope(t), FD_SCOPE);
     F(w_scope(FD_NT), FD_SCOPE);
@@ -235,7 +266,21 @@ int w_tele(int t, int c, int from, int to, float load, uint8_t *out, int cap)
                 memcpy(out + at, m + 4 + i * FD_ZMON, FD_ZMON), at += FD_ZMON;
     }
     memcpy(out + at, w_zview(t), FD_NMFX * FD_ZVIEW), at += FD_NMFX * FD_ZVIEW;      /* what each MIDI effect that plays by itself is doing, after them */
-    memcpy(out + at, w_modview(t), FD_NMOD * FD_MOVIEW), at += FD_NMOD * FD_MOVIEW;  /* and each modulator, last (docs/DEVICES-PLAN.md 1.2) */
+    memcpy(out + at, w_modview(t), FD_NMOD * FD_MOVIEW), at += FD_NMOD * FD_MOVIEW;  /* and each modulator (docs/DEVICES-PLAN.md 1.2) */
+    {   /* last, the track's instrument's own picture, for the ones whose picture is the engine's (docs/DEVICES-PLAN.md 9.4:
+         * without it a page linked to a host drew EVIL GENIUS, STRUM and WAVES still): a byte saying whose (0 none,
+         * 1 EVIL GENIUS, 2 STRUM, 3 WAVES), three of padding, then its numbers as the page's own engine gives them */
+        const fd_track *k = &P.t[t];
+        const int kind = k->type != TY_SYNTH ? 0 : k->engine == EN_EVIL ? 1 : k->engine == EN_STRUM ? 2 : k->engine == EN_WAVES ? 3 : 0;
+        out[at] = (uint8_t)kind, out[at + 1] = out[at + 2] = out[at + 3] = 0, at += 4;
+        if (kind == 1)
+            memcpy(out + at, w_evil(t), sizeof(float) * EV_VIEW), at += (int)sizeof(float) * EV_VIEW;
+        else if (kind == 2) {
+            memcpy(out + at, w_strum(t), sizeof(float) * ST_VIEW), at += (int)sizeof(float) * ST_VIEW;
+            memcpy(out + at, w_stshapes(t), sizeof(float) * (ST_NCHORD * ST_NS + ST_NCHORD)), at += (int)sizeof(float) * (ST_NCHORD * ST_NS + ST_NCHORD);
+        } else if (kind == 3)
+            memcpy(out + at, w_waves(t), sizeof(float) * (1 + 2 * WVP_OSC)), at += (int)sizeof(float) * (1 + 2 * WVP_OSC);
+    }
     return at;
 }
 
@@ -372,10 +417,6 @@ EXPORT const float *w_elasti(int t)
 /* WAVES' picture (waves.h, wv_view): for each oscillator its table, the position and warp it reads now (the newest
  * voice's, or the track's values when nothing sounds), its frames, whether a voice sounds, then the cycle it reads
  * (WVP_CYC points) and WVP_STACK frames across the table (WVP_PT points each), for the stack. 1 + 2 * WVP_OSC in all */
-#define WVP_CYC 128
-#define WVP_STACK 12
-#define WVP_PT 64
-#define WVP_OSC (5 + WVP_CYC + WVP_STACK * WVP_PT)
 EXPORT const float *w_waves(int t)
 {
     static float m[1 + 2 * WVP_OSC];

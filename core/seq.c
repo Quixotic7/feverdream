@@ -1184,6 +1184,14 @@ void q_midi_in(int chosen, int st, int d1, int d2)
     const int xs = kind == 0xE0 ? XS_BEND : kind == 0xB0 && (d1 & 127) == 1 ? XS_WHEEL : kind == 0xD0 || kind == 0xA0 ? XS_PRESS : -1;
     const float xv = kind == 0xE0 ? (float)(((d2 & 127) << 7) | (d1 & 127)) / 16383.0f : (float)((kind == 0xD0 ? d1 : d2) & 127) / 127.0f;
     int t;
+    if (kind == 0xB0 && (d1 & 127) == 11) {             /* expression, controller 11: kept for QUARTET's EXP point (9.17 #14) */
+        for (t = 0; t < FD_NT; t++) {
+            const int mi = P.t[t].mi;
+            if (P.t[t].type != TY_AUDIO && (mi == 0 ? t == chosen : mi == 17 || mi == ch))
+                md_cc11_set(t, (float)(d2 & 127) / 127.0f);
+        }
+        return;
+    }
     if (kind != 0x90 && kind != 0x80 && xs < 0)
         return;
     for (t = 0; t < FD_NT; t++) {

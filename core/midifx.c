@@ -18,6 +18,7 @@
 #include <string.h>
 
 #include "core.h"
+#include "griii_maps.h"
 
 void q_deliver(int t, int pitch, int vel, int clip, int step, int slide, int own, unsigned fars, int out);     /* seq.c */
 
@@ -2075,7 +2076,8 @@ static int rk_view(const void *st, uint8_t *o)          /* 0 how many markers, 1
  * sixteenths. It plays with the transport; notes that come in go through beside it. CHAOS lifts each voice's density by
  * a draw a bar; HUMANIZE moves velocity and time; SWING holds back every other step; FILL is half as dense again;
  * DROP fades the groups out in turn; SCENE slides toward a kept set */
-enum { GR_D0, GR_CHAOS = 4, GR_HUMAN, GR_SWING, GR_FILL, GR_DROP, GR_SCENE };
+enum { GR_D0, GR_CHAOS = 4, GR_HUMAN, GR_SWING, GR_FILL, GR_DROP, GR_SCENE, GR_MODE, GR_MAPX, GR_MAPY };
+enum { GRM_MAPS, GRM_EUCLID };
 enum { GB_RATE, GB_ROT, GB_LEN, GB_NOTE, GB_LAYER, GB_VMIN, GB_VMAX, GB_MUTE, GB_B = 32 };
 static const float GR_MULT[9] = { 0.25f, 1.0f / 3.0f, 0.5f, 1, 2, 3, 4, 6, 8 };
 typedef struct {
@@ -2083,9 +2085,21 @@ typedef struct {
     pq_list pq;
     int64_t bar, lastat[4], hitat[4];                   /* the tick of each voice's last step, and of its last stroke */
     int lift[4], dropped;
-    uint32_t pat[4];
+    uint32_t pat[4], acc[4];                            /* each voice's steps this bar, and (MAPS) its accents */
     uint8_t pos[4], len[4];
 } gr_st;
+/* MAPS (docs/DEVICES-PLAN.md 2.8 "How a step is decided", 11.15): the level of a map's part at a column, blended from
+ * the four maps nearest X and Y in the 5 x 5 square (each 0..255 across it) */
+static float gr_level(float mx, float my, int part, int col)
+{
+    const float fx = mx / 255.0f * 4.0f, fy = my / 255.0f * 4.0f;
+    const int x0 = fx < 0 ? 0 : fx >= 4 ? 3 : (int)fx, y0 = fy < 0 ? 0 : fy >= 4 ? 3 : (int)fy;
+    const float ax = fx - (float)x0, ay = fy - (float)y0;
+    const int c = col & 31, p = part < 0 ? 0 : part > 2 ? 2 : part;
+    const float a = GR_MAPS[y0 * 5 + x0][p][c], b = GR_MAPS[y0 * 5 + x0 + 1][p][c];
+    const float d = GR_MAPS[(y0 + 1) * 5 + x0][p][c], e = GR_MAPS[(y0 + 1) * 5 + x0 + 1][p][c];
+    return (a + (b - a) * ax) * (1 - ay) + (d + (e - d) * ax) * ay;
+}
 _Static_assert(sizeof(gr_st) <= FD_ZST, "GRIII's state fits its room");
 static uint32_t gr_pattern(int hits, int len, int rot)
 {
@@ -2122,7 +2136,19 @@ static void gr_tick(void *st, const float *v, int64_t from, int64_t to, fd_zout 
             float dens = gr_scene(v, b, (float)(int)lroundf(v[GR_D0 + vc]), GB_B + 4 + 3 * vc) * (v[GR_FILL] >= 0.5f ? 1.5f : 1.0f);
             g->lastat[vc] = INT64_MIN, g->lift[vc] = 0, g->pos[vc] = 0;
             dens = dens > 255 ? 255 : dens;
-            g->pat[vc] = gr_pattern((int)lroundf(dens / 255.0f * (float)L), L, rot), g->len[vc] = (uint8_t)L;
+            if ((int)lroundf(v[GR_MODE]) == GRM_MAPS) {  /* MAPS: the columns over the threshold, a bar's worth */
+                const int cyc = 2 * (L > 16 ? 16 : L);
+                const float mx = gr_scene(v, b, v[GR_MAPX], GB_B + 16), my = gr_scene(v, b, v[GR_MAPY], GB_B + 17), thr = 255.0f - dens;
+                int c2;
+                g->pat[vc] = 0, g->acc[vc] = 0;
+                for (c2 = 0; c2 < cyc; c2++) {
+                    const float lv = gr_level(mx, my, vb[GB_LAYER], (c2 + 2 * rot) & 31);
+                    if (lv > thr) g->pat[vc] |= 1u << c2;
+                    if (lv > thr && lv > 192) g->acc[vc] |= 1u << c2;
+                }
+                g->len[vc] = (uint8_t)cyc;
+            } else
+                g->pat[vc] = gr_pattern((int)lroundf(dens / 255.0f * (float)L), L, rot), g->len[vc] = (uint8_t)L, g->acc[vc] = 1u;
         }
         g->dropped = 0;
         return;
@@ -2149,15 +2175,37 @@ static void gr_tick(void *st, const float *v, int64_t from, int64_t to, fd_zout 
         const int len = (int)gr_scene(v, b, (float)(vb[GB_LEN] < 1 ? 1 : vb[GB_LEN] > 32 ? 32 : vb[GB_LEN]), GB_B + 6 + 3 * vc);
         const int rot = (int)gr_scene(v, b, (float)vb[GB_ROT], GB_B + 5 + 3 * vc);
         float dens = gr_scene(v, b, (float)(int)lroundf(v[GR_D0 + vc]), GB_B + 4 + 3 * vc);
-        const int64_t step = (int64_t)((float)FD_STEP / GR_MULT[ri]);
+        const int maps = (int)lroundf(v[GR_MODE]) == GRM_MAPS;
+        /* EUCLID: a step a sixteenth at RATE 1/1. MAPS: a column a thirty-second, LENGTH and ROTATE in sixteenths (two
+         * columns each), the map started again after LENGTH sixteenths, 16 or more the whole bar (11.15) */
+        const int64_t step = (int64_t)((float)FD_STEP / GR_MULT[ri] / (maps ? 2.0f : 1.0f));
         int64_t k, k0 = (from - g0 + step - 1) / step;
         int hits, L = len < 1 ? 1 : len > 32 ? 32 : len;
+        float thr = 0, mx = 0, my = 0;
         if (v[GR_FILL] >= 0.5f)
             dens *= 1.5f;
-        dens += (float)g->lift[vc];
+        if (!maps)
+            dens += (float)g->lift[vc];
         dens = dens > 255 ? 255 : dens;
-        hits = (int)lroundf(dens / 255.0f * (float)L);
-        g->pat[vc] = gr_pattern(hits, L, rot), g->len[vc] = (uint8_t)L;
+        if (maps) {                                     /* the ring: the steps that sound this bar (the bar's chaos in), and its accents */
+            const int cyc = 2 * (L > 16 ? 16 : L), layer = vb[GB_LAYER];
+            int c2;
+            mx = gr_scene(v, b, v[GR_MAPX], GB_B + 16), my = gr_scene(v, b, v[GR_MAPY], GB_B + 17);      /* (SCENE slides the map too: 2.8) */
+            thr = 255.0f - dens;
+            g->pat[vc] = 0, g->acc[vc] = 0, g->len[vc] = (uint8_t)cyc;
+            for (c2 = 0; c2 < cyc; c2++) {
+                const float lv = gr_level(mx, my, layer, (c2 + 2 * rot) & 31) + (float)g->lift[vc];
+                if (lv > thr) {
+                    g->pat[vc] |= 1u << c2;
+                    if (lv > 192)
+                        g->acc[vc] |= 1u << c2;
+                }
+            }
+            L = cyc;
+        } else {
+            hits = (int)lroundf(dens / 255.0f * (float)L);
+            g->pat[vc] = gr_pattern(hits, L, rot), g->len[vc] = (uint8_t)L, g->acc[vc] = 1u;
+        }
         if (k0 < 0)
             k0 = 0;
         if (g->lastat[vc] != INT64_MIN && g0 + k0 * step <= g->lastat[vc])     /* by time, not by count: a change of RATE keeps it going (second reader, 145) */
@@ -2170,12 +2218,17 @@ static void gr_tick(void *st, const float *v, int64_t from, int64_t to, fd_zout 
             {
                 const float hum = gr_scene(v, b, v[GR_HUMAN] * 100.0f, GB_B + 2) / 100.0f, sw = gr_scene(v, b, v[GR_SWING] * 75.0f, GB_B + 3) / 100.0f;
                 const int vmin = vb[GB_VMIN] < 1 ? 1 : vb[GB_VMIN] > 127 ? 127 : vb[GB_VMIN], vmax = vb[GB_VMAX] < vmin ? vmin : vb[GB_VMAX] > 127 ? 127 : vb[GB_VMAX];
-                int vel = s == 0 ? vmax : vmin + (int)((float)(vmax - vmin) * 0.6f * rfl());      /* the downbeat is the accent */
+                int vel = s == 0 ? vmax : vmin + (int)((float)(vmax - vmin) * 0.6f * rfl());      /* EUCLID: the downbeat is the accent */
+                if (maps) {                             /* MAPS: VEL MIN at the threshold to VEL MAX at 255; an accent (over 192) at VEL MAX */
+                    const float lv = gr_level(mx, my, vb[GB_LAYER], (s + 2 * rot) & 31) + (float)g->lift[vc];
+                    vel = lv > 192 ? vmax : vmin + (int)lroundf((float)(vmax - vmin) * (thr >= 255 ? 1.0f : (lv - thr) / (255.0f - thr)));
+                    vel = vel < vmin ? vmin : vel > vmax ? vmax : vel;
+                }
                 int64_t at = g0 + k * step;
                 vel += (int)((rfl() * 2.0f - 1.0f) * hum * 30.0f);
                 at += (int64_t)(rfl() * hum * 0.5f * (float)step);
-                if (k & 1)
-                    at += (int64_t)(sw * (float)step);
+                if (maps ? (k & 3) == 2 : (k & 1))       /* (SWING holds back every other sixteenth, in either engine) */
+                    at += (int64_t)(sw * (float)(maps ? 2 * step : step));
                 pq_add(&g->pq, vb[GB_NOTE] & 127, vel, at, step / 2 > FD_STEP / 4 ? step / 2 : FD_STEP / 4);
                 g->hitat[vc] = at;
             }
@@ -2193,7 +2246,7 @@ static void gr_reset(void *st)
     for (vc = 0; vc < 4; vc++)
         g->lastat[vc] = INT64_MIN, g->hitat[vc] = INT64_MIN;
 }
-static int gr_view(const void *st, uint8_t *o)          /* 0.. each voice's steps as 32 bits; 16 where each is; 20 each one's length; 24 the voices DROP leaves out; 25 which struck within the last step */
+static int gr_view(const void *st, uint8_t *o)          /* 0.. each voice's steps as 32 bits; 16 where each is; 20 each one's length; 24 the voices DROP leaves out; 25 which struck within the last step; 28.. each voice's accents as 32 bits */
 {
     gr_st *g = (gr_st *)st;
     int vc;
@@ -2202,6 +2255,8 @@ static int gr_view(const void *st, uint8_t *o)          /* 0.. each voice's step
         o[16 + vc] = g->pos[vc], o[20 + vc] = g->len[vc];
     }
     o[24] = (uint8_t)g->dropped, o[25] = 0;
+    for (vc = 0; vc < 4; vc++)
+        memcpy(o + 28 + 4 * vc, &g->acc[vc], 4);
     for (vc = 0; vc < 4; vc++)                          /* struck within the last step: every reader sees it, none takes it away (second reader, 145) */
         if (g->hitat[vc] != INT64_MIN && Q.tick >= g->hitat[vc] && Q.tick < g->hitat[vc] + FD_STEP)
             o[25] |= (uint8_t)(1 << vc);
@@ -2237,7 +2292,8 @@ void z_blob_init(int kind, int16_t *b)
         int vc;
         for (vc = 0; vc < 4; vc++) {
             int16_t *vb = b + 8 * vc;
-            vb[GB_RATE] = 3, vb[GB_LEN] = 16, vb[GB_NOTE] = note[vc], vb[GB_LAYER] = 0, vb[GB_VMIN] = 80, vb[GB_VMAX] = 127;
+            static const int16_t layer[4] = { 0, 1, 2, 2 };     /* KICK BD, SNARE SD, HAT HH, PERC HH (11.15) */
+            vb[GB_RATE] = 3, vb[GB_LEN] = 16, vb[GB_NOTE] = note[vc], vb[GB_LAYER] = layer[vc], vb[GB_VMIN] = 80, vb[GB_VMAX] = 127;
         }
     }
 }

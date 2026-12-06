@@ -20,6 +20,7 @@ class Feverdream extends AudioWorkletProcessor {
     this.ext = startEngine(new WebAssembly.Module(o.processorOptions.wasm), o.processorOptions.devices || []);
     this.x = this.ext.x;
     this.sel = { t: 0, c: 0 };
+    this.fxw = [];
     this.n = 0;
     this.state = new Float32Array(180);
     this.busy = 0; this.blocks = 0; this.cpu = 0;
@@ -31,6 +32,7 @@ class Feverdream extends AudioWorkletProcessor {
       const d = e.data, x = this.x;
       this.got++;
       if (d.sel) this.sel = d.sel;
+      if (d.fxw) this.fxw = d.fxw;      // the basics' panels on the screen, [slot, n] each: only these are asked for (docs/DEVICES-PLAN.md 10)
       else if (d.big) this.big = d.big;             // the stretch ELASTICAT's large view shows: its outline is sent too
       else if (d.k) this.cmd(d.name, d.k, d.blob, d.flags);
       else if (d.want === "snapshot") this.tell(true);
@@ -144,9 +146,11 @@ class Feverdream extends AudioWorkletProcessor {
       this.tell(false);                   // what changed in the project since the last look (this may grow the memory: views are made after it)
       const mem = x.memory.buffer;
       const state = this.state = new Float32Array(mem, x.w_state(), 180).slice();
-      this.port.postMessage({ state, insgr: new Float32Array(mem, x.w_insgr(t), 4).slice(), cpu: this.cpu, late: this.late, gps: this.gps, lanes: new Uint8Array(mem, x.w_lanes(t, c), 256).slice(),
-        tum: new Float32Array(mem, x.w_tumble(t), 50).slice(), mview: new Float32Array(mem, x.w_multi(t), 24).slice(), zs: x.w_zones ? new Int32Array(mem, x.w_zones(t), 5).slice() : null, now: x.w_now ? new Uint8Array(mem, x.w_now(t), 1156).slice() : null, mon: x.w_monitor ? new Uint8Array(mem, x.w_monitor(t), 4 + 4 * 800).slice() : null, zv: x.w_zview ? new Uint8Array(mem, x.w_zview(t), 128).slice() : null, mv: x.w_modview ? new Uint8Array(mem, x.w_modview(t), 32).slice() : null, eview: x.w_elasti ? new Float32Array(mem, x.w_elasti(t), 62).slice() : new Float32Array(62), wview: x.w_waves ? new Float32Array(mem, x.w_waves(t), 1 + 2 * (5 + 128 + 12 * 64)).slice() : null, wthumbs: x.w_wthumbs ? new Float32Array(mem, x.w_wthumbs(t), 56 * 32).slice() : null, sview: x.w_strum ? new Float32Array(mem, x.w_strum(t), 1 + 6 + 6 * 28 + 2).slice() : null, sshapes: x.w_stshapes ? new Float32Array(mem, x.w_stshapes(t), 121 * 7).slice() : null, evview: x.w_evil ? new Float32Array(mem, x.w_evil(t), 385).slice() : null, scope: new Float32Array(mem, x.w_scope(t), 512).slice(), mscope: new Float32Array(mem, x.w_scope(8), 512).slice(),
-        live: new Float32Array(mem, x.w_live(t, c), 32).slice(), res: new Float32Array(mem, x.w_res(), 12).slice(), wave: new Uint8Array(mem, (x.w_wave_place && x.w_wave_place((this.sel.wp | 0) - 1), x.w_wave_in)(t, c, this.sel.wb > this.sel.wa ? Math.round(this.sel.wa * 32767) : 0, this.sel.wb > this.sel.wa ? Math.round(this.sel.wb * 32767) : -1), 132).slice(), wave2: this.big && this.big.b > this.big.a && x.w_elasti ? this.wave2(t, c) : null });
+      const fxv = {};
+      if (x.w_fxview) for (const [s, n] of this.fxw) { const ptr = x.w_fxview(t, s, n), k = ptr ? new Float32Array(mem, ptr, 1)[0] : 0; if (k > 0) fxv[s] = new Float32Array(mem, ptr + 4, k).slice(); }
+      this.port.postMessage({ state, fxv, insgr: new Float32Array(mem, x.w_insgr(t), 4).slice(), cpu: this.cpu, late: this.late, gps: this.gps, lanes: new Uint8Array(mem, x.w_lanes(t, c), 256).slice(),
+        tum: new Float32Array(mem, x.w_tumble(t), 50).slice(), mview: new Float32Array(mem, x.w_multi(t), 24).slice(), zs: x.w_zones ? new Int32Array(mem, x.w_zones(t), 5).slice() : null, now: x.w_now ? new Uint8Array(mem, x.w_now(t), 1156).slice() : null, mon: x.w_monitor ? new Uint8Array(mem, x.w_monitor(t), 4 + 4 * 800).slice() : null, zv: x.w_zview ? new Uint8Array(mem, x.w_zview(t), 192).slice() : null, mv: x.w_modview ? new Uint8Array(mem, x.w_modview(t), 32).slice() : null, eview: x.w_elasti ? new Float32Array(mem, x.w_elasti(t), 62).slice() : new Float32Array(62), wview: x.w_waves ? new Float32Array(mem, x.w_waves(t), 1 + 2 * (5 + 128 + 12 * 64)).slice() : null, wthumbs: x.w_wthumbs ? new Float32Array(mem, x.w_wthumbs(t), 56 * 32).slice() : null, sview: x.w_strum ? new Float32Array(mem, x.w_strum(t), 1 + 6 + 6 * 28 + 2).slice() : null, sshapes: x.w_stshapes ? new Float32Array(mem, x.w_stshapes(t), 121 * 7).slice() : null, evview: x.w_evil ? new Float32Array(mem, x.w_evil(t), 385).slice() : null, scope: new Float32Array(mem, x.w_scope(t), 512).slice(), mscope: new Float32Array(mem, x.w_scope(8), 512).slice(),
+        live: new Float32Array(mem, x.w_live(t, c), 36).slice(), res: new Float32Array(mem, x.w_res(), 12).slice(), wave: new Uint8Array(mem, (x.w_wave_place && x.w_wave_place((this.sel.wp | 0) - 1), x.w_wave_in)(t, c, this.sel.wb > this.sel.wa ? Math.round(this.sel.wa * 32767) : 0, this.sel.wb > this.sel.wa ? Math.round(this.sel.wb * 32767) : -1), 132).slice(), wave2: this.big && this.big.b > this.big.a && x.w_elasti ? this.wave2(t, c) : null });
     }
     return true;
   }

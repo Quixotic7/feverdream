@@ -127,6 +127,7 @@ typedef struct {
     int grab, grab_ask, grab_t, grab_bars, grab_place;  /* Grab is armed; asked of app.c: one more than the place; its track; how many bars */
     int set_grab, set_count, set_clock, set_recq, set_metro;  /* the host's own settings: how many bars Grab takes (0 to 3: 1, 2, 4, 8); notes recorded put on their steps; the metronome's level, 0 to 2 */
     int tcb;                            /* a track copied with Copy and its button: one more than it; 0 none */
+    int spm, spm_t, spm_dv;             /* SPECTRUM's marker (docs/DEVICES-PLAN.md 10.8): its bar, 0..31, or -1 off; on which track and device */
     int rt_notes;                       /* the list of places a track's sound goes (0) or its notes go (1), opened from ROUTES (docs/M0-AUDIT.md 137) */
     int8_t rt_row[FD_NT + 1];           /* .. its rows: 0 the master, 1 + u track u */
     int trkto_for;                      /* the list of the other tracks was opened by SLICE TO KIT: how many slices; 0: by COPY TO */
@@ -208,6 +209,11 @@ int c_tumbling(int t);
 int c_arp_front(int t);                         /* 1: the chosen device is an ARP, at its front: its steps on the step buttons */
 int c_mfx_front(int t, int kind);               /* 1: the chosen device is a MIDI effect of that kind, at its front (CHORALROOT, RAKE, GRIII: docs/DEVICES-PLAN.md 2.4, 2.7, 2.8) */
 int c_arp_held(void);                           /* the ARP's step held there, or -1 */
+int c_qt_rec(int t);                            /* 1: QUARTET's ARP SEQ page showing with MODE at REC: steps 14 to 16 are REST, TIE and RATCHET (docs/DEVICES-PLAN.md 9.17) */
+int c_spm(void);
+int c_e8(int t);                        /* EQ 8's first page in front: its slot, else -1 */
+void c_e8_text(int t, int sl, int i, char *num, int nn, char *unit, int nu, char *sp, int ns);                        /* SPECTRUM's marker: its bar, or -1 (docs/DEVICES-PLAN.md 10.8) */
+int c_qt_seqi(int t);                           /* QUARTET's chosen sequence, 0..11, by its OCT / BANK and SEQUENCE */
 int c_ev_own(int t);                            /* EVIL GENIUS on a PAL page whose WAVE is OWN: that modulator (0..2), its steps on the step buttons; else -1 */
 extern const char *const C_ARP_KIND[14];                          /* 1: the track's sequencer is TUMBLE: its steps have no job */
 int c_step_dead(int t, const fd_clip *c, int s);        /* 1: that step has no job: past a lane's own length, a triplet page's fourth, any step under TUMBLE */

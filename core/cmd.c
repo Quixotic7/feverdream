@@ -9,6 +9,8 @@
 #include <string.h>
 
 #include "cmd.h"
+#include "quartet.h"
+#include "strum.h"
 #include "core.h"
 #include "elasti.h"
 #include "evil.h"
@@ -107,6 +109,7 @@ static int io_reaches(int a, int b)
     return 0;
 }
 static void touch_track(int t) { g_dirty.track |= (uint8_t)(1u << t), g_touched = 1; }
+void fd_touch_track(int t) { if (t >= 0 && t < FD_NT) touch_track(t); }
 static void touch_arr(int t) { g_dirty.arr |= (uint8_t)(1u << t), g_touched = 1; }
 static void touch_clip(int t, int c) { g_dirty.clip[t] |= (uint16_t)(1u << c), g_touched = 1; }
 
@@ -775,8 +778,8 @@ void fd_cmd_prepare(const fd_cmd *k, const void *blob, int nblob, fd_prep *p)
         else {
             st_text_name(blob, (size_t)nblob, p->pname, sizeof p->pname);
             p->has_pool = st_preset_pool(blob, (size_t)nblob, p->ppool);
-            if ((p->pzones = calloc(1, sizeof(fd_track))) != 0 && !st_preset_zones(blob, (size_t)nblob, p->pzones))
-                free(p->pzones), p->pzones = 0;
+            if ((p->pzones = calloc(1, sizeof(fd_track))) != 0 && !st_preset_zones(blob, (size_t)nblob, p->pzones) && !st_preset_qseq(blob, (size_t)nblob, p->pzones))
+                free(p->pzones), p->pzones = 0;         /* (ZONES' zones, or QUARTET's sequences: 9.12) */
             p->has_blob = st_preset_blob(blob, (size_t)nblob, p->pblob);
             if (k->b & 1) {                             /* a synth's chain: its effects and mappings as well (docs/M0-AUDIT.md 139) */
                 p->proj = malloc(sizeof(fd_project));
@@ -924,6 +927,8 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         q_midi_in(t, k->a, k->b, k->d);
         break;
     case FC_PAD:
+        if (k->d > 0 && k->b > 0 && P.t[t].type == TY_SYNTH && P.t[t].engine == EN_STRUM)
+            st_pick_at(t, k->d);                        /* (a string clicked on the page: picked where it was clicked) */
         q_pad(t, k->a, k->b);
         if (Q.rec && Q.playing && Q.tr[t].clip >= 0)    /* it was written into the playing clip */
             touch_clip(t, Q.tr[t].clip);
@@ -969,6 +974,8 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
 
     /* ---------------------------------------------------------------- the project */
     case FC_TEMPO:
+        if (k->b == 1)                                  /* (a TAP's first tempo: the page sends the taps after it without) */
+            u_push_tempo("TEMPO");
         P.bpm = k->v < 20 ? 20 : k->v > 300 ? 300 : k->v;
         touch_project();
         break;
@@ -1295,6 +1302,12 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
                 snprintf(P.t[t].slot[0].path, sizeof P.t[t].slot[0].path, "%s", g_prep->ppath);
                 fd_host_slot_sound(t, 0);
             }
+            if (ty->kind == EN_QUARTET) {               /* QUARTET's sequences, in the preset (9.12); a preset with none leaves it with none */
+                const fd_track *z = g_prep->pzones;
+                memset(P.t[t].qlen, 0, sizeof P.t[t].qlen), P.t[t].qfresh = 0;
+                if (z)
+                    memcpy(P.t[t].qlen, z->qlen, sizeof z->qlen), memcpy(P.t[t].qs, z->qs, sizeof z->qs);
+            }
             if (ty->kind == EN_ZONES) {                 /* ZONES' zones and their sounds; a preset with none leaves it with none (second reader 147) */
                 fd_track *tr = &P.t[t];
                 const fd_track *z = g_prep->pzones;
@@ -1322,7 +1335,7 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
             if (chain) {
                 fd_track *tr = &P.t[t];
                 const int rack = g_prep->rack;          /* a rack brings its MIDI effects, modulators and macros as well (docs/DEVICES-PLAN.md 1.3) */
-                memcpy(tr->ins, ch->ins, sizeof tr->ins), memcpy(tr->insp, ch->insp, sizeof tr->insp);
+                memcpy(tr->ins, ch->ins, sizeof tr->ins), memcpy(tr->insp, ch->insp, sizeof tr->insp), memcpy(tr->iblob, ch->iblob, sizeof tr->iblob);
                 memset(tr->id_ins, 0, sizeof tr->id_ins);       /* the chain's effects are new devices here */
                 tr->off = (uint8_t)((tr->off & (OFF_SEQ | OFF_SOUND)) | (ch->off & ~(OFF_SEQ | OFF_SOUND)));
                 if (rack)
@@ -1418,6 +1431,12 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         for (i = 0; i < ty->dev->npar; i++)
             if (par[i].id < FD_INSP)
                 P.t[t].insp[a][par[i].id] = g_prep->pvals[par[i].id];
+        if (ty->blob) {                                 /* its numbers beside its values (EQ 8's bands): the preset's, or a new one's */
+            if (g_prep->has_blob)
+                memcpy(P.t[t].iblob[a], g_prep->pblob, sizeof P.t[t].iblob[a]);
+            else
+                x_blob_init(ty->kind, P.t[t].iblob[a]);
+        }
         x_insert_reset(t);
         m_mac_apply(&P, t, -1);            /* what the track's macros hold stays where they hold it (review A4) */
         touch_track(t);
@@ -1460,7 +1479,7 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         memcpy(tr->lay, kit->lay, sizeof tr->lay), tr->lay_sel = 0;
         m_lay_fix(tr);
         if (chain) {
-            memcpy(tr->ins, kit->ins, sizeof tr->ins), memcpy(tr->insp, kit->insp, sizeof tr->insp);
+            memcpy(tr->ins, kit->ins, sizeof tr->ins), memcpy(tr->insp, kit->insp, sizeof tr->insp), memcpy(tr->iblob, kit->iblob, sizeof tr->iblob);
             memset(tr->id_ins, 0, sizeof tr->id_ins);   /* the kit's effects are new devices here */
             tr->off = (uint8_t)((tr->off & (OFF_SEQ | OFF_SOUND)) | (kit->off & ~(OFF_SEQ | OFF_SOUND)));
         }
@@ -2203,6 +2222,12 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
                         was_depth[t][j] = 0;
                     }
                 }
+                if (DV_INS_SLOT(dv) >= 0 && tr->ins[DV_INS_SLOT(dv)] == IN_SCOPE && k->a == SC_SYNC && (v > 0.5f) != (tr->insp[DV_INS_SLOT(dv)][SC_SYNC] > 0.5f)) {
+                    int16_t *b = tr->iblob[DV_INS_SLOT(dv)];  /* SCOPE's SYNC: TIME in ms and TIME as a part of a beat each keep their own last setting (10.12) */
+                    const float now = tr->insp[DV_INS_SLOT(dv)][SC_TIME];
+                    dev_set(t, dv, SC_TIME, (float)b[SCB_TIME2] / 30000.0f);
+                    b[SCB_TIME2] = (int16_t)(now * 30000.0f + 0.5f);
+                }
                 dev_set(t, dv, k->a, v);
             }
         }
@@ -2329,6 +2354,18 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         touch_track(t);
         break;
     }
+    case FC_QT_SEQ: {                                   /* QUARTET's REST, TIE and RATCHET (docs/DEVICES-PLAN.md 9.12) */
+        fd_track *tr = &P.t[t];
+        const int si = (((int)lroundf(tr->synth[QT_AOCT]) - 1) % 3 + 3) % 3 * 4 + (((int)lroundf(tr->synth[QT_ASEQ]) - 1) % 4 + 4) % 4;
+        if (tr->type != TY_SYNTH || tr->engine != EN_QUARTET)
+            return refuse(r, "That track does not play QUARTET");
+        if (k->a < 1 || k->a > 3)
+            return refuse(r, "REST, TIE or RATCHET: 1, 2 or 3");
+        qt_rec_put(tr, si, 0, 0, 0, k->a == 1 ? QR_REST : k->a == 2 ? QR_TIE : QR_RATCHET);
+        r->result = tr->qlen[si];
+        touch_track(t);
+        break;
+    }
     case FC_ZONE: {                                     /* ZONES' zones (docs/DEVICES-PLAN.md 4) */
         fd_track *tr = &P.t[t];
         const int b = k->b, d = k->d, n = tr->nzone;
@@ -2448,8 +2485,9 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
     case FC_DEV_BLOB: {                                 /* (cmd.h's room for a preset's is FD_MBLOB) */
         _Static_assert(sizeof g_prep->pblob == sizeof(int16_t) * FD_MBLOB, "a preset's data has a MIDI effect's room");                                 /* a MIDI effect's data beside its values (docs/DEVICES-PLAN.md 1.1.2) */
         fd_track *tr = &P.t[t];
-        const int s = DV_MFX_SLOT(k->dv);
-        const fd_devtype *y = k->dv == DV_SOUND ? (tr->type == TY_SYNTH ? r_type_engine(tr->engine) : 0) : s >= 0 && s < m_mfx_n(tr) ? r_type_mfx(tr->mfx[s]) : 0;
+        const int s = DV_MFX_SLOT(k->dv), is = DV_INS_SLOT(k->dv);
+        const fd_devtype *y = k->dv == DV_SOUND ? (tr->type == TY_SYNTH ? r_type_engine(tr->engine) : 0) : is >= 0 ? (tr->ins[is] != IN_NONE ? r_type_ins(tr->ins[is]) : 0)
+                            : s >= 0 && s < m_mfx_n(tr) ? r_type_mfx(tr->mfx[s]) : 0;
         if (!y || !y->blob)
             return refuse(r, "That device keeps no data beside its values");
         if (k->a < 0 || k->a >= y->blob)
@@ -2459,6 +2497,15 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
                 u_push_chain(g_name ? g_name : "SHAPE", t);
             tr->sblob[k->a] = (int16_t)(k->b < -32768 ? -32768 : k->b > 32767 ? 32767 : k->b);
             r->result = tr->sblob[k->a];
+            touch_track(t);
+            break;
+        }
+        if (is >= 0) {                                  /* an effect's (EQ 8's bands and switches): the first of a gesture a step of undo. SCOPE's
+                                                         * OPTIONS tab folded or open is how it is looked at: no step (10.11) */
+            if (!(k->flags & FD_CF_CONT) && tr->ins[is] != IN_SCOPE)
+                u_push_chain(g_name ? g_name : "EQ", t);
+            tr->iblob[is][k->a] = (int16_t)(k->b < -32768 ? -32768 : k->b > 32767 ? 32767 : k->b);
+            r->result = tr->iblob[is][k->a];
             touch_track(t);
             break;
         }

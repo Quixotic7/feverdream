@@ -1,0 +1,131 @@
+# SCOPE redrawn on the Move (docs/DEVICES-PLAN.md 10.11): the screen at rest shows the kind's picture. Page 1 is KIND,
+# TIME, GAIN, CHANNEL, TRIGGER, LEVEL, FREEZE, SYNC; page 2 is KIND, SPEED, REACT, FOLLOWS, SHAPE. Every change is said
+# as the global setting says ("Kind: FRACTAL", "Shape: DRAGON", SHAPE's words the kind's own); the wheel's quick click
+# does nothing (10.10). Each kind's picture is shot with a note held. With SYNC on, TIME is a part of a beat (10.12).
+speech 1
+tap 42                  # track 2, a synth
+wait 1200
+cc 14 1                 # the + after the sound
+expect dev=12
+tap 3
+expect ov=5
+cc 14 30                # past the engine's own eleven, Elasticat's seventeen, UTILITY and WIDTH: SCOPE
+tap 3
+expect fx=1
+said SCOPE ADDED
+wait 1300
+tap 3                   # into it
+expect in=1
+expect page=0
+note 0 127              # knob 1 touched: KIND, as it is
+said Kind: WAVE
+note 0 0
+pad 20 100              # a note held under it all
+wait 3000
+shot scope-1-wave
+cc 71 1                 # KIND: a step in six clicks, to XY
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+said Kind: XY
+wait 3000
+shot scope-2-xy
+cc 71 1                 # on to FRACTAL
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+said Kind: FRACTAL
+wait 3000
+shot scope-3-fractal
+cc 14 1                 # the wheel: page 2
+expect page=1
+note 4 127              # knob 5 touched: SHAPE, in the kind's words
+said Shape: JULIA
+note 4 0
+cc 75 1                 # SHAPE on a step: DRAGON
+cc 75 1
+cc 75 1
+cc 75 1
+cc 75 1
+cc 75 1
+said Shape: DRAGON
+note 3 127              # knob 4: FOLLOWS
+said Follows: LEVEL
+note 3 0
+note 1 127              # knob 2: SPEED
+said Speed
+note 1 0
+cc 71 1                 # KIND from page 2: TUNNEL, and SHAPE is said in its words now
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+said Kind: TUNNEL
+note 4 127
+said Shape: ROUND
+note 4 0
+wait 3000
+shot scope-4-tunnel
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+said Kind: STARFIELD
+wait 3000
+shot scope-5-starfield
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+said Kind: PLASMA
+wait 3000
+shot scope-6-plasma
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+said Kind: BARS
+wait 3000
+shot scope-7-bars
+said                    # (what was said so far, let go)
+tap 3                   # the wheel's quick click: nothing, and nothing said
+wait 300
+nosaid
+expect in=1
+expect page=1
+speech 0                # speech off: KIND still turns, nothing is said
+cc 71 127
+cc 71 127
+cc 71 127
+cc 71 127
+cc 71 127
+cc 71 127
+nosaid
+speech 1
+note 0 127
+said Kind: PLASMA
+note 0 0
+cc 14 127               # back to page 1
+expect page=0
+cc 78 1                 # SYNC on (knob 8, a step in six clicks)
+cc 78 1
+cc 78 1
+cc 78 1
+cc 78 1
+cc 78 1
+said Sync
+note 1 127              # TIME with SYNC: a part of a beat, the quarter it starts at (10.12)
+said Time: a quarter
+note 1 0
+pad 20 0

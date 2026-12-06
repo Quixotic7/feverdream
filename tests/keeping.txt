@@ -56,7 +56,7 @@ cc 49 127               # Shift + a press on the effect: its options, and its pr
 tap 3
 cc 49 0
 expect ov=6
-expect ovn=10                # (MACRO MAP on every track's effects, docs/DEVICES-PLAN.md 7.4)
+expect ovn=11                # (MACRO MAP on every track's effects, docs/DEVICES-PLAN.md 7.4; the track's MACROS, 9.2)
 cc 14 4                 # SAVE AS, the last
 said SAVE AS
 tap 3

@@ -1,0 +1,49 @@
+# What is the track's (docs/DEVICES-PLAN.md 9.2, 9.3): the track's own list (Shift + Step 3's page, then Shift + a
+# press) holds the track as a rack, LOAD RACK and SAVE RACK, each said; a MIDI effect's list reaches the track's random
+# sources, its hand map and its macros, as an effect's does
+speech 1
+tap 42                  # track 2, a synth
+expect type=0
+cc 49 127
+step 3                  # Shift + Step 3: the track's settings
+cc 49 0
+expect tset=1
+wait 300
+cc 49 127               # Shift + a press: the track's own list
+tap 3
+cc 49 0
+expect ov=21
+expect ovn=7            # NAME, COPY TO, CLEAR, REMOVE, PRESETS, LOAD RACK, SAVE RACK
+cc 14 5
+said Load rack: one of your racks in place of the whole track
+cc 14 1
+said Save rack: the whole track
+cc 51 127               # Back: out of the list
+cc 51 0
+cc 49 127
+step 3                  # the settings put away
+cc 49 0
+expect tset=0
+wait 300
+cc 14 127               # the wheel, from the sound back to the MIDI effects' +
+tap 3
+said MONITOR
+tap 3                   # a MONITOR
+said MONITOR ADDED
+wait 1300
+cc 49 127               # Shift + a press: what can be done with it
+tap 3
+cc 49 0
+expect ov=26
+expect ovn=12           # .. MACRO MAP, RANDOM, HAND MAP, MACROS, CLEAR
+cc 14 8
+said RANDOM
+cc 14 1
+said HAND MAP
+cc 14 1
+said MACROS
+cc 14 127               # back to RANDOM, and a press: mapping the track's random sources from the MIDI effect
+cc 14 127
+tap 3
+expect mapv=1
+said Mapping
