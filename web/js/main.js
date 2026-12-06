@@ -2645,7 +2645,8 @@ function bakeWatch() {                                  // the bake has arrived,
 }
 function viewMenu(x) {
   openMenu(x, 22, "VIEW", [
-    { label: "SESSION", on: !arrange, pick: () => setArrange(false) }, { label: "ARRANGE", on: arrange, pick: () => setArrange(true) },
+    { label: "SESSION", on: !arrange && !mixView, pick: () => setArrange(false) }, { label: "ARRANGE", on: arrange, pick: () => setArrange(true) },
+    { label: "MIX", on: mixView, tip: "The mixer in place of the clips: every track's fader, sends and pan the whole height", pick: setMix },
     { label: "BROWSER", on: !!ui.bopen, pick: () => { ui.bopen = !ui.bopen; keep(); } },
     { label: "DEVICES", on: ui.tab === 0 && !showMaster, pick: () => { ui.tab = 0; showMaster = false; keep(); } },
     { label: "CLIP NOTES", on: ui.tab === 1, pick: () => { ui.tab = 1; keep(); } },
@@ -2681,7 +2682,8 @@ function drawTop() {
   // the CPU meter loses its word (it turns amber instead) and LISTEN its word (a light alone), and the scale's name
   // is cut to the room left. The key hint between the halves is shown only where it fits whole.
   // LISTEN keeps its place when clicked: SPK, shown while it listens, comes to its right, or on a narrow screen to its left.
-  const leftEnd = 384 + tw(sn0) + 8, tight = W - 200 - (engine ? 78 : 0) - 6 < leftEnd, xm = W - 50, xc = xm - 30, xs = tight ? xc - 4 - 93 : xc - 26 - 94;
+  const leftEnd = 384 + tw(sn0) + 8, tight = W - 231 - (engine ? 78 : 0) - 6 < leftEnd, xm = W - 50, xc = xm - 30;
+  const VW = tight ? [30, 30, 24] : [46, 46, 30], xs = xc - (tight ? 4 : 26) - (VW[0] + VW[1] + VW[2] + 3), vx = (i) => xs + (i ? VW[0] + 1 : 0) + (i > 1 ? VW[1] + 1 : 0);     // the three views; shorter words on a narrow screen
   const lw = tight ? 18 : 50, lx = tight ? xs - 2 - lw : xs - 78, spx = tight ? lx - 26 : lx + 52, rightStart = !engine ? xs : tight && lis.want ? spx : lx;
   const sn = tw(sn0) + 8 > rightStart - 6 - 384 ? fitw(sn0, rightStart - 6 - 384 - 7) : sn0;
   button(360, 5, 22, 13, rn, false, { tip: "The key's note is " + rn + ". Click to choose. The clip editor marks the notes outside the key",
@@ -2707,9 +2709,12 @@ function drawTop() {
     click: () => { showRes = !showRes; } });
   if (!tight) text(xc - 20, 8, "CPU", dear ? ACC.warn : showRes ? INK : DIM);
   well(xc, 7, 24, 9); for (let i = 0; i < 7; i++) rect(xc + 2 + i * 3, 9, 2, 5, i < Math.round(cpu * 7) ? (cpu > 0.8 ? REC : ACC.ok) : tight && dear ? ACC.warn : OFF);
-  ["SESSION", "ARRANGE"].forEach((nm, i) => button(xs + i * 47, 5, 46, 13, nm, arrange === !!i, { tip: arrange === !!i ? nm + " view is shown" : i ? "The arrange view: the clips along a timeline, which then plays" : "The session view: clips to launch by hand",
-    click: () => setArrange(!!i) }, ACC.top));
-  if (s[8] & 8) { rect(xs + 47 + 39, 7, 3, 5, REC); rect(xs + 47 + 38, 8, 5, 3, REC); }      // the session is being written into the arrangement
+  [["SESSION", "SESS"], ["ARRANGE", "ARR"], ["MIX", "MIX"]].forEach(([nm, sh], i) => {
+    const on = i === 2 ? mixView : i === 1 ? arrange : !arrange && !mixView;
+    button(vx(i), 5, VW[i], 13, tight ? sh : nm, on, { tip: on ? nm + " view is shown" : ["The session view: clips to launch by hand", "The arrange view: the clips along a timeline, which then plays", "The mix view: the mixer in place of the clips, every track's fader, sends and pan the whole height, with the In/Out section if it is shown"][i],
+      click: () => { if (i === 2) setMix(); else setArrange(i === 1); } }, ACC.top);
+  });
+  if (s[8] & 8) { const ax = vx(1) + VW[1] - 7; rect(ax + 1, 7, 3, 5, REC); rect(ax, 8, 5, 3, REC); }      // the session is being written into the arrangement
   const keys = "SPACE PLAY   TAB NOTES OR DEVICES   A TO K KEYS", kx = 392 + tw(sn) + 12;
   if (rightStart - kx > tw(keys) + 12) text(kx + ((rightStart - kx - tw(keys)) >> 1), 8, keys, DIM);     // only where it fits between the two halves
   rect(0, 23, W, 1, LINE);
@@ -2774,6 +2779,7 @@ function layout() {
   VIS = Math.max(1, Math.floor((STOPY - top) / ROW));
   if (rowSeen !== sel.t * 16 + sel.c) { rowSeen = sel.t * 16 + sel.c; showRow(sel.c); }      // the chosen clip is brought into view once, when it is chosen
   rowTop = Math.max(0, Math.min(Math.max(0, slots - VIS), rowTop));
+  if (mixView) { MIXH = Math.max(44, area); MIXY = TABY - MIXH; STOPY = MIXY - IOH - ROW; VIS = 0; }     // MIX: no clips, the mixer from the headers down (the In/Out section above it)
   SCW = W >= 640 ? 96 : 60;
   CW = Math.max(44, Math.min(150, Math.floor((W - SCW) / 8)));     // narrower than 54 only where the eight and the scenes would otherwise run off the right (a 640-dot screen beside a wide browser)
 }
@@ -2834,7 +2840,7 @@ function drawSession() {
       if (on && used) box(x + 2, y + 1, CW - 5, ROW - 2, INK);       // playing: a white edge
       if (me) { box(x + 1, y, CW - 3, ROW, INK); box(x + 2, y + 1, CW - 5, ROW - 2, INK); }      // the chosen clip: a white edge two dots thick
     }
-    {   // under the clips: the track's stop. Lit while one of its clips plays; it blinks while the stop waits for its bar
+    if (!mixView) {   // under the clips: the track's stop. Lit while one of its clips plays; it blinks while the stop waits for its bar
       const y = STOPY, going = T.clip >= 0, wait = T.queued === -2;
       const over = hit(x + 1, y, CW - 3, ROW - 1, { tip: going ? "Stop " + name + (S.state[0] > 0 ? " at the next bar" : ": it will not start with the others") : name + " plays no clip", click: () => send("w_launch", t, -1) });
       fillr(x + 2, y + 1, CW - 5, ROW - 2, over ? GREY : WELL);
@@ -2897,13 +2903,13 @@ function drawSession() {
     box(x + 2, y + 1, sw, ROW - 2, over ? INK : GREY);
     text(x + 8, y + ty, "+", over ? INK : DIM); if (label) text(x + 18, y + ty, label, over ? INK : DIM);
   }
-  if (ROWS + (ROWS < MAXROW ? 1 : 0) > VIS) {           // more rows than fit: the wheel moves them, and a mark at the edge says where they stand
+  if (!mixView && ROWS + (ROWS < MAXROW ? 1 : 0) > VIS) {           // more rows than fit: the wheel moves them, and a mark at the edge says where they stand
     const top = SY + HEAD, vh = VIS * ROW, total = ROWS + (ROWS < MAXROW ? 1 : 0), th = Math.max(8, Math.round(vh * VIS / total));
     rect(W - 4, top, 3, vh, WELL); rect(W - 4, top + Math.round(rowTop / (total - VIS) * (vh - th)), 3, th, ACC.browser);
     hits.push({ x: OX, y: top, w: W, h: vh, wheel: (dx, dy) => { rowAcc += dy; const n = Math.trunc(rowAcc / ROW); if (n) { rowAcc -= n * ROW; rowTop += n; } },
       pan: { start: () => rowTop, drag: (d, v0) => { rowTop = Math.max(0, Math.min(total - VIS, v0 - Math.round(d.dy / ROW))); } } });
   }
-  {   // at the foot of the scenes, level with the tracks' stops: stop every clip
+  if (!mixView) {   // at the foot of the scenes, level with the tracks' stops: stop every clip
     const y = STOPY, any = S.state.length > 16 && [0, 1, 2, 3, 4, 5, 6, 7].some((t) => tr(t).clip >= 0), sw = W - x - 4, label = sw >= 70 ? "STOP ALL" : sw >= 40 ? "ALL" : "";
     const over = hit(x + 1, y, W - x - 2, ROW - 1, { tip: any ? "Stop every clip" + (S.state[0] > 0 ? " at the next bar" : ": none will start with Play") : "No clip is playing", click: () => send("w_stopall") });
     fillr(x + 2, y + 1, sw, ROW - 2, over ? GREY : WELL);
@@ -2928,7 +2934,8 @@ function drawSession() {
     mixMeter(x + 3, MIXY + 5, mw, 7, "m", S.state[5], "The master");
     button(W - 28, MIXY + 3, 25, 11, vol, false, { tip: "Volume " + vol + ". Drag up or down", start: () => S.state[7], drag: (d, v0) => send("w_master", Math.max(0, Math.min(1, v0 - d.dy / 100))) });
   }
-  // the line between the clips and the mixer is a handle
+  // the line between the clips and the mixer is a handle (in MIX the mixer has the whole height: no handle)
+  if (mixView) return;
   const overM = grip(0, MIXY - 3, W, 7, { tip: "Drag to resize the mixer. Double-click to let it size itself", cursor: "ns-resize", start: () => MIXH, drag: (d, v0) => { ui.mixH = Math.max(44, v0 - d.dy); }, dbl: () => { ui.mixH = null; } });
   if (overM || (drag && drag.r.cursor === "ns-resize" && drag.p.y < TABY)) rect(0, MIXY, W, 1, PAL[sel.t]);
 }
@@ -3114,7 +3121,11 @@ nameIn.addEventListener("blur", () => renameEnd(true));
 const TLW = 108, BWD = 24, APAT = ["d25", "d50", "d75", "hl", "vl", "d12", "d25", "d50"], HEADC = ACC.clip;
 let arrange = false, arrX = 0, selArr = null, ghost = null, ARH = 20, lastLoop = [0, 4];
 const arrClip = new Array(8).fill(-1);
-function setArrange(on) { arrange = on; selArr = null; if (on && S && (S.state[8] & 8)) send("w_arrrec", 0); send("w_arrmode", on ? 1 : 0); }     // the timeline cannot play and be written at once
+// The MIX view (the session's own mixer, in the clips' place): the tracks' headers, the In/Out section when it is
+// shown, and the faders the whole height under them, so a small or zoomed window reaches them without resizing.
+let mixView = false;
+function setMix() { if (arrange) setArrange(false); mixView = true; say("THE MIXER IS SHOWN IN PLACE OF THE CLIPS."); }
+function setArrange(on) { arrange = on; mixView = false; selArr = null; if (on && S && (S.state[8] & 8)) send("w_arrrec", 0); send("w_arrmode", on ? 1 : 0); }     // the timeline cannot play and be written at once
 function arrParse() {
   const a = S.arr || [], out = [];
   let o = 0;
