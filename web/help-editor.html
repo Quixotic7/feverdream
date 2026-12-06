@@ -34,7 +34,7 @@
   .msg { color: var(--dim); min-height: 1.4em; }
   .warn { color: var(--warn); } .bad { color: var(--bad); }
   /* the preview: as the Info box draws it, 24 letters a line, in capitals */
-  .info { background: var(--panel); border-radius: 6px; padding: 8px 10px; width: 260px; text-transform: uppercase; font-size: 12px; letter-spacing: 1px; }
+  .info { background: var(--panel); border-radius: 6px; padding: 8px 10px; width: 300px; text-transform: uppercase; font-size: 12px; letter-spacing: 1px; }
   .info .t { color: var(--ink); border-bottom: 1px solid var(--acc); padding-bottom: 3px; margin-bottom: 4px; }
   .info .s { color: var(--ink); margin-bottom: 3px; }
   .info .h { color: var(--acc); margin-top: 7px; }
@@ -64,7 +64,7 @@
   <div class="info" id="prev"></div>
   <p class="msg" id="budget"></p>
   <h2>THE SHAPE</h2>
-  <p class="help">Line 1: one sentence, what it is (80 letters at most).<br><code># HEADING</code> starts a section (14 letters).<br><code>- point</code> a point under it (60 letters).<br>Any other line: a paragraph.<br>Aim for 12 lines or fewer: the box should rarely need scrolling.</p>
+  <p class="help">Line 1: one sentence, what it is (72 letters at most).<br><code># HEADING</code> starts a section (14 letters).<br><code>- point</code> a point under it (38 letters, one line in the box).<br>Any other line: a paragraph.<br>11 lines or fewer: then it fits the box at the usual window size without scrolling.</p>
 </section>
 <script type="module">
 const $ = (id) => document.getElementById(id);
@@ -103,13 +103,13 @@ function preview() {
   out.push('<div class="t">' + esc(cur ? cur.key.replace(/^[a-z]+:/, "") : "") + "</div>");
   lines.forEach((l, i) => {
     l = l.trim();
-    if (l.startsWith("# ")) { out.push('<div class="h">' + esc(l.slice(2)) + "</div>"); if (l.length - 2 > 14) warn.push("heading over 14: " + l); }
-    else if (l.startsWith("- ")) { out.push('<div class="b">' + esc(l.slice(2)) + "</div>"); if (l.length > 60) warn.push("point over 60: " + l.slice(0, 30) + "..."); }
-    else { out.push('<div class="' + (i === 0 ? "s" : "p") + '">' + esc(l) + "</div>"); if (i === 0 && l.length > 80) warn.push("summary over 80 letters"); }
+    if (l.startsWith("# ")) { out.push('<div class="h">' + esc(l.slice(2)) + "</div>"); if (l.length - 2 > 14) warn.push("heading over 14 letters: " + l); }
+    else if (l.startsWith("- ")) { out.push('<div class="b">' + esc(l.slice(2)) + "</div>"); if (l.length > 38) warn.push("point over 38 letters, takes two lines: " + l.slice(0, 30) + "..."); }
+    else { out.push('<div class="' + (i === 0 ? "s" : "p") + '">' + esc(l) + "</div>"); if (i === 0 && l.length > 72) warn.push("summary over 72 letters"); }
   });
   $("prev").innerHTML = out.join("");
   const n = lines.length;
-  $("budget").innerHTML = '<span class="' + (n > 14 ? "bad" : n > 12 ? "warn" : "") + '">' + n + " lines</span>" + (warn.length ? '<br><span class="warn">' + warn.map(esc).join("<br>") + "</span>" : "");
+  $("budget").innerHTML = '<span class="' + (n > 13 ? "bad" : n > 11 ? "warn" : "") + '">' + n + " lines</span>" + (warn.length ? '<br><span class="warn">' + warn.map(esc).join("<br>") + "</span>" : "");
 }
 const esc = (s) => s.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c]);
 $("text").oninput = () => { if (!cur) return; help[cur.group][cur.key] = $("text").value; dirty = true; $("msg").textContent = "Not saved yet."; preview(); };

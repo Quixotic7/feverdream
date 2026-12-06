@@ -22,6 +22,8 @@ import { chainOf, kitKind, kitOf, libraryFrom, libraryZip, merge, presetInfo, pr
 // What the Info box says about each device (web/js/help.js, the help editor's file); a page served before any is made still starts
 const HELP = (await import("./help.js").catch(() => ({ default: {} }))).default || {};
 const helpText = (key) => (HELP.devices && HELP.devices[key]) || "";
+// a device's help key: its kind's panel name in the catalog, or its name when it has no panel of its own (TREMOLO)
+const catPanel = (d) => { const y = d && CAT && CAT.byType.get(d.type); return y ? y.panel || String(y.name || "").toLowerCase().replace(/[^a-z0-9]/g, "") : ""; };
 const helpSummary = (key) => helpText(key).split("\n")[0];
 // a help or a tip as one run of sentences: for the screen reader's line, the footer on a phone, and lists' tips
 const helpFlat = (t) => !t ? "" : !String(t).includes("\n") ? String(t) : String(t).split("\n").map((l) => l.replace(/^#\s*/, "").replace(/^-\s*/, "").trim()).filter(Boolean).map((l) => /[.:;!?]$/.test(l) ? l : l + ".").join(" ");
@@ -1059,7 +1061,8 @@ function modStrip(x, y, h, glue) {                      // glued to the bar: the
   const t = sel.t, n = modN(), i = modSel(), k = n ? modKind(i) : 0, c = MOC[k] || DIM, dv = DV_MOD1 + i, M = modp[i], P = (id) => M.get(id);
   const on = !!mapping && mapping.layer === ML_MOD, by = y + DH + 4;
   gluedPanel(x, y, MDW, h, on ? srcHue(ML_MOD, mapping.src) : GREY, glue);
-  hit(x + 1, y + 1, MDW - 2, h - 2, { tip: "The modulators. Each is a number that moves by itself: an LFO's wave, a random line, an envelope the track's notes run. Click a + to add one; click one to show it; right-click one for its list. Press its MAP, then drag any knob of the track (the instrument, its pads, the effects, the MIDI effects, the mix, a modulator below it) for how far it moves it; Escape ends. Right-click any knob to MODULATE it WITH one" });
+  const mh = n ? helpText("mod:" + ["", "lfo", "modrandom", "envelope"][k]) : "";      // the chosen one's help (web/js/help.js), else the strip's own words
+  hit(x + 1, y + 1, MDW - 2, h - 2, { tip: mh ? "MODULATORS > " + MOK[k] + "\n" + mh : "The modulators. Each is a number that moves by itself: an LFO's wave, a random line, an envelope the track's notes run. Click a + to add one; click one to show it; right-click one for its list. Press its MAP, then drag any knob of the track (the instrument, its pads, the effects, the MIDI effects, the mix, a modulator below it) for how far it moves it; Escape ends. Right-click any knob to MODULATE it WITH one" });
   text(x + 6, y + 3, "MODULATORS", INK);
   const lx = x + 5, lw = 64;
   for (let j = 0; j < NMOD; j++) {
@@ -4154,8 +4157,8 @@ function device(x, y, w, h, key, title, body, o = {}) {     // returns its width
   // One help a device: its title bar and its panel's empty ground show the same words (web/js/help.js), and the
   // title bar adds what a press, a drag and a right-click on the bar itself do
   const name = title.replace("  ", " > "), dhelp = o.help ? (String(o.help).includes("\n") ? o.help : "- " + o.help) + "\n" : "";
-  const barTip = (o.preview ? o.preview + ". " : "") + name + (on ? "" : ", switched off") + "\n" + dhelp + "# THE TITLE BAR\n- Click to choose it" + (saves ? "; right-click for its menu" : "")
-    + (o.slot != null || o.mslot != null ? "\n- Drag along the chain to move it, into the browser to save it" : savePlace !== null ? "\n- Drag it into the browser to save it" : "");
+  const barTip = (o.preview ? o.preview + ". " : "") + name + (on ? "" : ", switched off") + "\n" + dhelp + "# THE TITLE BAR\n- Click to choose" + (saves ? "; right-click: menu" : "")
+    + (o.slot != null || o.mslot != null ? "\n- Drag to move it or save it" : savePlace !== null ? "\n- Drag to the browser to save it" : "");
   hit(x + 14, y, w - 14, DH, { tip: barTip,
     click: () => { seldev = key; selArr = null; }, ...(saves ? { menu: () => deviceMenu(key, title) } : {}), ...grab });
   const of = hit(x + 2, y + 1, 11, 10, { tip: "Fold " + title + " away", click: () => { shut[fkey(key)] = true; } });
@@ -5343,6 +5346,14 @@ function qtRelease(view) {
 // handlers, a frame drawn at each step; each time the cable made must be the pair that was lit, and its rope's ends on
 // their points. It answers in the console and in window.fdSelfTest.result.
 if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
+  // every help in web/js/help.js as a device's title bar shows it (the help and the bar's own lines), laid out at the
+  // Info box's size now: which would need the wheel. Run it at the smallest window to find what is too long
+  helpFit() {
+    const y = infoTop(), h = H - STAT - y, cols = Math.max(48, BWID - 13), view = h - 22, bar = "\n# THE TITLE BAR\n- Click to choose; right-click: menu\n- Drag to move it or save it";
+    const over = Object.entries(HELP.devices || {}).map(([k, v]) => [k, infoRows(("NAME\n" + v + bar).toUpperCase(), cols).reduce((a, r) => a + r[2], 0)]).filter(([, t]) => t > view).map(([k, t]) => k + " +" + (t - view));
+    const r = { box: BWID + " x " + h + " dots", view, helps: Object.keys(HELP.devices || {}).length, over };
+    window.fdSelfTest.helpFitResult = r; console.log("help fit", JSON.stringify(r)); return r;
+  },
   // STRUM (docs/DEVICES-PLAN.md 11.4; what mock-ups 14 and 15 promise): a chord key frets its chord; keys 1 to 7 too;
   // a drag across the strings strums them and a click plucks one; in the large view a finger dragged along the neck
   // moves to that fret and the shape is kept as the person's own
@@ -9905,10 +9916,10 @@ function drawBarIn() {
           pick: () => { if (rk === k) return; send("w_return", b, 16 + k); say("RETURN " + AB + " NOW HOLDS " + nm + "."); } }))];
       if (rd) {
         const ip = panelOf(rd, retPar[b]);
-        x += 4 + device(x, y, ip.w, h, "ret" + b, "RETURN " + AB + "  " + ip.name, (bx, by) => ip.draw(bx, by, 16 + b, retPar[b]), { acc: [ACC.dev, ACC.mix][b], swap });
-      } else x += 4 + device(x, y, [198, 198, 124][kind], h, "ret" + b, "RETURN " + AB + "  " + FXNAME[kind], [drawDelay, drawReverb, drawChorus][kind], { acc: [ACC.dev, ACC.mix][b], swap });
+        x += 4 + device(x, y, ip.w, h, "ret" + b, "RETURN " + AB + "  " + ip.name, (bx, by) => ip.draw(bx, by, 16 + b, retPar[b]), { acc: [ACC.dev, ACC.mix][b], swap, help: helpText("fx:" + catPanel(rd)) });
+      } else x += 4 + device(x, y, [198, 198, 124][kind], h, "ret" + b, "RETURN " + AB + "  " + FXNAME[kind], [drawDelay, drawReverb, drawChorus][kind], { acc: [ACC.dev, ACC.mix][b], swap, help: helpText("ret:" + ["delay", "reverb", "chorus"][kind]) });
     });
-    x += 4 + device(x, y, 186, h, "fx3", "MASTER", drawMaster, { acc: ACC.top });
+    x += 4 + device(x, y, 186, h, "fx3", "MASTER", drawMaster, { acc: ACC.top, help: helpText("ret:master") });
   } else {
     const st = S.seq[t], power = (which, bit) => ({ on: !(T.off & bit), set: (on) => send("w_power", t, which, on ? 1 : 0) });
     const ed = T.type === 3 ? null : editorOf(t);
@@ -9977,14 +9988,7 @@ function drawBarIn() {
         if (tools0) tools0(xr - 40, ty);
       } : tools0;
       add("sound", 0, device(x, y, Math.max(sp.w, tw(stitle) + (tools ? 146 : 68)), h, "sound", stitle, (bx, by) => sp.draw(bx, by, 2, par), { tools, big, power: power(1, 2), glue: shut[fkey("sound")] ? 0 : 2,
-        help: isZones(t) ? helpText("inst:zones")
-          : isEvil(t) ? "EVIL GENIUS, a whole SID chip a voice: its three oscillators, its three envelopes and its filter. The wave and filter buttons are the chip's bits: light two and the chip combines them as the real one does. PAL is the brain's three modulators, which move once a frame (50 times a second, or 100 or 200 by CLOCK) as a C64 tune's player does: a chord plays its notes one a frame on one voice, and every voice has its own. The stairs are the chosen modulator's next frames, the one playing bright: drag across for SPEED, up and down for DEPTH (RANGE for a chord on a pitch). SHAPE and CHORD each open a list. OWN, last in SHAPE, is a shape you draw on the stairs, a column a step; the line at its foot is its LENGTH and the flag where it loops from. The first time it is chosen, what was sounding is copied in to bend. Drag an oscillator's picture across for WIDTH and up and down for COARSE; the filter's across for FREQ and up and down for RES. Its sounds are EvilGenius's own, all but its words. Choose a step for locks: any value but CLOCK, MODE and UNISON can be locked on it"
-          : isStrum(t) ? "STRUM, six plucked strings on one neck, a body and a small amp. The strings are drawn as they move: click one to pluck it, drag across them to strum (harder the faster), MUTE ALL held stops them, STRUM ALL strums the chord. A note from the keys goes to the string nearest the HAND, or to STRING. CHORD frets the strings: a root, then its colour; OPEN leaves them open. The shape is found where the hand is, as a guitarist finds it; the large view shows the neck, where a click puts a finger and the shape is kept for that chord, tuning and capo. TUNING, CAPO, the string's DECAY, DAMP and STIFF, where it is picked and how hard, SYMPATHY (the others ringing along), the BODY and its SIZE, the AMP and its DRIVE"
-          : isWaves(t) ? "WAVES, two wavetable oscillators, a sub, two filters, three envelopes, two LFOs and a matrix of eight rows. Each oscillator's table is drawn from the side, its frames one behind another, the one it reads now bright (white while a note sounds): drag up and down on it for POSITION, across for the AMOUNT of its WARP (BEND, MIRROR, SYNC, FOLD, PWM, or FM from the other oscillator). Its name over it: the arrows step through the tables, a click opens the large view with all of them. A sound file dropped on an oscillator goes into one of the track's sixteen sounds and becomes its table, cut into frames of 2048 samples or into 64 cycles at its pitch, as TABLE CUT says (on the PLAY tab). The tabs at the middle show the filters, the envelopes (ENV 1 is the level's), the LFOs, the matrix (click a source or a target to choose it, drag the depth) and the sub and PLAY. It plays six notes at once. UNISON costs most: at most 16 readers sound, so with many notes held each one's UNISON comes down"
-          : isQuartet(t) ? "QUARTET, four oscillators that can play one note (MONO), two (DUO) or four (PARA), through one mixer, two filters, two envelopes and a delay. At the front: each oscillator's wave (click for the next) and octave, FINE and SYNC on 2, 3 and 4; the mixer; the filters' two curves, dragged across for the cutoff and up and down for the resonance, SPACING the distance between them; the two envelopes with their handles; LFO 1; the delay; PATCH lists the cables in use, each dragged up or down for its depth. FLIP turns it over: its patch side, a section for each module with its points. Drag from an output (a filled name) to an input to make a cable, and drag a cable's end off its input to pull it out; drag the middle of a cable up or down for its depth. A cable into a sound's input takes the place of what was joined there; into a control it adds to the knob. EXPAND opens the patch side large, with what is joined inside dotted."
-          : isJune(t) ? "JUNE, a six-voice synth: one oscillator a voice with a saw and a pulse that can sound together, a square an octave down, noise, one low-pass filter that sings by itself at the top of RES, one envelope, one LFO and the two-button chorus. The wave at the left is the sound being made; PULSE and SAW turn each on or off, and PWM BY says what moves the pulse's width (at MAN, PWM is the width itself). The filter's curve is dragged across for FREQ and up and down for RES; the envelope's handles for A, D, S and R. VCA GATE plays at full while a key is down, whatever the envelope does. Chorus I and II can be on together. ASSIGN: POLY 1 lets every note ring out, POLY 2 cuts the releases short at the next key, UNISON puts all six voices on the last key. The pitch wheel bends by BEND (and the filter by BEND VCF); the mod wheel, or a pad's pressure on the Move, brings the LFO onto the pitch by MOD LFO. PRESETS on its header shows its sounds."
-          : isTone(t) ? "FM TONE, a four-operator FM voice. At the left its algorithm, drawn as the Digitone draws it: the boxes are the operators, one that shapes another stands above it with a line down into it, and the filled ones are heard, at X or at Y. Under the picture: ALGO chooses among the eight, dragged up or down; RATIO C and RATIO A; RATIO B, one value for B1 and B2 together; and MIX, between X and Y. A box is dragged for its ratio too. Beside it the wave: the sound while it plays, and at rest a likeness made from these values and the filter. The words in the middle choose which group of its values the right side shows: each group has its picture, and its handles are dragged. PRESETS on its header shows its sounds in the browser; FIZZ's own sound files are taken in with TAKE IN PRESETS."
-          : smpLike(T) ? "ELASTICAT reads a sound and bends it. The picture is the sound: the box is its range, the lit part inside is the loop, and what plays now is lit most. Drag either edge of the lit part for the loop's ends, and a flag in a corner of the box for the range's. Drag the picture up or turn the wheel to look closer; double-click for the whole of it. Under it are its sixteen sounds: click one to read it, and a sound loaded then goes there. With a step chosen below, the click locks that step to that sound. BROWSE shows the sound's file in the browser. STEPS is how many steps the range lasts: at 16 the range plays once a bar, with the warps that keep time. RATE, beside MODE FADE, speeds that up or slows it down: at 1.00 it is exact. MACHINE is what a note does. LOOP: the sound runs with the transport once a note has opened it. TRIG: a note plays the stretch at the note's pitch. On both, the keys from C2 up are the loop keys, one for each DIVISION of the range: held, the loop is that division, and two held everything between them; a key above them plays the whole loop. SLICE and S.POLY: each note is a slice, C2 the first. On this device the computer's A key is C2 (Z and X move the keys an octave). EXPAND at the device's head opens the large view, where the picture itself is the keys. WARP is how the sound is read: the right side shows the chosen warp's own values. The words in the middle choose the other groups: how it plays, the filter, the amp, the LFOs and what moves what. Load a sound with LOAD, by dropping a file, or from the browser." : "",
+        help: helpText("inst:" + catPanel(devAt(t, 2))),       // ZONES, EVIL GENIUS, STRUM, WAVES, QUARTET, JUNE, FM TONE, ELASTICAT, SUB, FM, PLUCK, MULTI: web/js/help.js
         swap: () => instSwap(t) }));
       side(true);
     } else {                                          // a sampler, or a kit's chosen pad: a sample or a drum synth
@@ -10021,14 +10025,14 @@ function drawBarIn() {
       if (isKit && ui.lay && !shut[fkey("rack")]) x += layStrip(x, y, h, 3, t, pad) - 1;     // the chosen pad's layers, between the pads and the chosen layer's device
       else layRects = [];
       add("sound", 0, device(x, y, pp.w, h, "sound", title, (bx, by) => pp.draw(bx, by, 2, par), { tools, power: isKit ? null : power(1, 2), glue: isKit ? (hollow ? 1 : 3) : hollow || shut[fkey("sound")] ? 0 : 2, help: hollow ? (layered ? helpText("pad:emptylayer") : helpText("pad:empty"))
-        : pp.draw === PANELS.sampler.draw ? helpText("inst:sampler") : pp.draw === PANELS.tone.draw ? helpText("inst:tone") : "",
+        : helpText("inst:" + catPanel(devAt(t, 2))),       // the instrument's, or a pad's sampler or drum synth (web/js/help.js)
         swap: !isKit ? () => instSwap(t) : () => [{ label: "DRUM SAMPLER", on: !drum, tip: "A sample on this " + (layered ? "layer" : "pad"), pick: () => send("w_padsrc", t, slot, 0, pad % 8) },
           { label: "DRUM SYNTH", on: drum, tip: "A drum synth on this " + (layered ? "layer" : "pad") + ": its pitch is its own, whatever the pad", pick: () => send("w_padsrc", t, slot, 1, pad % 8) }] }));
       if (!hollow) side(!isKit);                      // what the instrument comes with: the randomizer, the expression mapper
       if (isKit && !hollow) {                         // the pad's own routing, whatever it holds
         x -= 5;                                       // (glued to the pad's device, as that is to the rack)
         const rp = panelOf(devAt(t, 12), stripPar);
-        add("sound", 0, device(x, y, rp.w, h, "strip", "PAD " + (pad + 1) + "  ROUTING", (bx, by) => rp.draw(bx, by, 12, stripPar), { acc: ACC.mix, glue: 1 }));
+        add("sound", 0, device(x, y, rp.w, h, "strip", "PAD " + (pad + 1) + "  ROUTING", (bx, by) => rp.draw(bx, by, 12, stripPar), { acc: ACC.mix, glue: 1, help: helpText("strip") }));
       }
     }
     const n = T.ins.filter((k) => k).length;          // the effects, in the order the sound passes them
@@ -10038,7 +10042,7 @@ function drawBarIn() {
       fits(ip.w);
       const y3 = CAT.byType.get((devAt(t, dv) || {}).type), basic = y3 && ["utility", "widthfx", "scope", "spectrum", "eq8"].includes(y3.panel);
       const itools = basic ? (xr, ty) => hbtn(xr - 46, ty, 46, "PRESETS", { tip: "Your presets for " + ip.name, click: () => { const L2 = presetsFor("ins" + i); if (!L2.length) return say("YOU HAVE NO PRESETS FOR " + ip.name + " YET. RIGHT-CLICK ITS HEADER TO SAVE ONE."); openMenu(mouse.x, mouse.y, ip.name + " PRESETS", L2); } }) : null;      // (10.7: PRESETS in the header)
-      add("ins", i, device(x, y, ip.w, h, "ins" + i, ip.name, (bx, by) => ip.draw(bx, by, dv, m), { acc: i % 2 ? ACC.mix : ACC.fx, slot: i, power: power(2 + i, 4 << i), tools: itools, help: FX_HELP[y3 ? y3.panel : ""] || "",
+      add("ins", i, device(x, y, ip.w, h, "ins" + i, ip.name, (bx, by) => ip.draw(bx, by, dv, m), { acc: i % 2 ? ACC.mix : ACC.fx, slot: i, power: power(2 + i, 4 << i), tools: itools, help: helpText("fx:" + catPanel(devAt(t, dv))),
         big: y3 && BIGS[y3.panel] ? { open: bigKey === "ins" + i, what: BIGS[y3.panel].what, toggle: () => bigToggle("ins" + i) } : null,
         swap: () => [...effectKinds().map(([nm, k]) => ({ label: nm, on: kind === k, pick: () => send("w_insert", t, i, k) })), { label: "NOTHING: TAKE IT OUT", pick: () => { send("w_insert", t, i, 0); seldev = ""; } }] }));
     }
@@ -10053,7 +10057,7 @@ function drawBarIn() {
       devRects.push({ kind: "add", slot: n, x: ox + x, w: 30, y, h }); x += 34;
     }
     fits(4 * GW + 8);
-    add("mix", 0, device(x, y, 4 * GW + 8, h, "mix", "MIX", (bx, by) => { [...mix.values()].forEach((p, i) => knobCell(3, p, bx + i * GW, by, sendName(p.label), GW)); }, { acc: ACC.mix }));
+    add("mix", 0, device(x, y, 4 * GW + 8, h, "mix", "MIX", (bx, by) => { [...mix.values()].forEach((p, i) => knobCell(3, p, bx + i * GW, by, sendName(p.label), GW)); }, { acc: ACC.mix, help: helpText("mix") }));
     if (carry && drag && drag.moved && carry.mmove != null) {      // where the carried MIDI effect would land
       const at = mfxAt(), next = devRects.find((d) => (d.kind === "mfx" && d.slot >= at) || d.kind === "madd" || d.kind === "sound");
       if (at >= 0 && next) rect(next.x - ox - 3, next.y, 2, next.h, MIDIC);
@@ -10681,16 +10685,9 @@ function wrapWords(str, wide) {                         // wide: the room, in do
   }
   return out;
 }
-function drawInfo(tip) {
-  if (!infoOn()) return;
-  const y = infoTop(), h = H - STAT - y, w = BWID, c = ACC.browser, inside = mouse.x >= 0 && mouse.x < w && mouse.y >= y && mouse.y < y + h;
-  panel(0, y + 1, w - 2, h - 2, GREY);
-  const oc = hit(1, y + 1, 12, 10, { tip: "Shut the Info box. The ? at the lower left opens it again", click: () => { ui.info = false; keep(); } });
-  fillr(3, y + 3, 10, 9, oc ? GREY : OFF); rect(5, y + 7, 6, 1, INK);
-  text(17, y + 4, "?", c); text(28, y + 4, "INFO", INK);
-  if (tip && !inside) infoText = tip;
-  const words = (infoText || "Point at anything to read what it is and what it does.\nThis box shuts with the ? at the lower left.").toUpperCase();
-  const cut = words.search(/[.:] /), head = cut > 0 && cut < 60 ? words.slice(0, cut + 1) : "", rest = head ? words.slice(cut + 2) : words, cols = Math.max(48, w - 13);
+// The Info box's text laid out: [line, colour, height, indent] rows (a line "-" is a rule), cols the dots a line has
+function infoRows(words, cols, c = ACC.browser) {
+  const cut = words.search(/[.:] /), head = cut > 0 && cut < 60 ? words.slice(0, cut + 1) : "", rest = head ? words.slice(cut + 2) : words;
   // Not one block: every sentence (and every line the text breaks itself) is a short paragraph of its own, with a gap
   // between, so a long help reads as steps. What does not fit scrolls with the wheel while the pointer is in the box.
   const rows = [];                                      // [line, colour, height, indent; a line "-" is a rule]
@@ -10709,6 +10706,18 @@ function drawInfo(tip) {
     if (head) { wrapWords(head, cols).forEach((l) => rows.push([l, INK, 9, 6])); rows.push(["", INK, 5, 6]); }
     paras.forEach((p, k) => { if (k) rows.push(["", DIM, 4, 6]); wrapWords(p, cols).forEach((l) => rows.push([l, DIM, 9, 6])); });
   }
+  return rows;
+}
+function drawInfo(tip) {
+  if (!infoOn()) return;
+  const y = infoTop(), h = H - STAT - y, w = BWID, c = ACC.browser, inside = mouse.x >= 0 && mouse.x < w && mouse.y >= y && mouse.y < y + h;
+  panel(0, y + 1, w - 2, h - 2, GREY);
+  const oc = hit(1, y + 1, 12, 10, { tip: "Shut the Info box. The ? at the lower left opens it again", click: () => { ui.info = false; keep(); } });
+  fillr(3, y + 3, 10, 9, oc ? GREY : OFF); rect(5, y + 7, 6, 1, INK);
+  text(17, y + 4, "?", c); text(28, y + 4, "INFO", INK);
+  if (tip && !inside) infoText = tip;
+  const words = (infoText || "Point at anything to read what it is and what it does.\nThis box shuts with the ? at the lower left.").toUpperCase();
+  const rows = infoRows(words, Math.max(48, w - 13), c);
   const total = rows.reduce((a, r) => a + r[2], 0), view = total > h - 22 ? h - 32 : h - 22, over = Math.max(0, total - view);     // (the last row kept for MORE when it does not all fit)
   if (infoText !== infoSeen) { infoSeen = infoText; infoScroll = 0; }
   infoScroll = Math.max(0, Math.min(over, infoScroll));
