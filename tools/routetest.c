@@ -1,4 +1,6 @@
 /* SPDX-License-Identifier: MPL-2.0 */
+/* This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not
+ * distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 /* Checks of the routes to and from outside the engine (docs/M0-AUDIT.md 31): a track's notes out as MIDI, notes from
  * outside into the tracks that listen, and the sound from outside let into a track. No MIDI port and no sound card:
  * the notes that would go out are taken from the engine's queue as a host takes them, and the input is a wave made
@@ -44,13 +46,9 @@ static float *PRE, *INL, *INR;
 static long nout, g_frame;
 static int g_feed;
 static double g_mg = 1;
-static double unceil(double y)
+static double unceil(double y)  /* the way out was a curve once; under -1 dB it is the mix as it is now (docs/DEVICES-PLAN.md 7.5) */
 {
-    double a = y;
-    int i;
-    for (i = 0; i < 40; i++)
-        a -= (1.5 * a - 0.5 * a * a * a - y) / (1.5 - 1.5 * a * a + 1e-12);
-    return a;
+    return y;
 }
 static void take(void)
 {
@@ -422,7 +420,10 @@ int main(void)
         take();
         ons = count(0x90, 0), offs = count(0x80, 0);
         snprintf(d, sizeof d, "300 notes begun and ended with nobody taking them: %d beginnings were kept and %d endings, of room for 192; %u were dropped and counted", ons, offs, (unsigned)Q.dropped);
-        ok("when nobody takes the notes the queue keeps room for endings", ons == 144 && offs == 48 && Q.dropped >= 300, d);
+        /* (a key struck again while it sounds ends first: one key, one note, docs/DEVICES-PLAN.md 1.1. So endings come
+         * between the beginnings too; beginnings stop at three quarters of the queue, endings fill the rest. Every beginning
+         * refused is counted; the end of a note that never went out is not owed, so not counted: review G, 153) */
+        ok("when nobody takes the notes the queue keeps room for endings", ons <= 144 && offs >= 48 && ons + offs == 192 && (int)Q.dropped >= 300 - ons, d);
     }
 
     printf(failed ? "%d FAILED\n" : "all passed\n", failed);

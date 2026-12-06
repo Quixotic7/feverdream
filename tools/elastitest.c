@@ -1,4 +1,6 @@
 /* SPDX-License-Identifier: MPL-2.0 */
+/* This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not
+ * distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 /* Checks of ELASTICAT (docs/M0-AUDIT.md 103): Elasticat's engine as an instrument of this engine. It is put on a track
  * by the commands the page sends, given a sound as a sampler is, played through the engine's own calls, and what comes
  * out is measured. No sound card.

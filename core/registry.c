@@ -1,5 +1,7 @@
 #define _GNU_SOURCE
 /* SPDX-License-Identifier: MPL-2.0 */
+/* This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not
+ * distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 /* Devices as instances (core.h, docs/M0-AUDIT.md 5.4). The kinds of device there are live in devices.c's table; this
  * is the other half: which devices a project holds. A track still keeps its devices' values where it always has
  * (fd_track's own fields); an instance is a view of one of them, made on asking: its id, its kind, where on the
@@ -25,7 +27,7 @@ static int put(fd_inst *o, int n, int max, uint32_t id, const fd_devtype *ty, in
 {
     if (n >= max || !ty)
         return n;
-    o[n].id = id, o[n].ty = ty, o[n].role = (uint8_t)role, o[n].at = (uint8_t)at, o[n].on = (uint8_t)(on != 0), o[n].p = p, o[n].np = np;
+    o[n].id = id, o[n].ty = ty, o[n].role = (uint8_t)role, o[n].at = (uint8_t)at, o[n].on = (uint8_t)(on != 0), o[n].p = p, o[n].np = np, o[n].blob = 0;
     return n + 1;
 }
 
@@ -45,8 +47,19 @@ int r_list(fd_project *p, int t, fd_inst *o, int max)
         return 0;
     k = &p->t[t];
     n = put(o, n, max, k->id_seq, r_type_seq(k->seq), RL_SEQ, 0, !(k->off & OFF_SEQ), k->seq == SQ_TUMBLE ? k->seqp : 0, k->seq == SQ_TUMBLE ? TB_NP : 0);
-    if (k->type == TY_SYNTH)
+    for (i = 0; i < FD_NMFX; i++)                       /* its MIDI effects, which a note passes before the instrument (docs/DEVICES-PLAN.md 1.1) */
+        if (k->mfx[i] != MZ_NONE) {
+            const int was = n;
+            n = put(o, n, max, k->id_mfx[i], r_type_mfx(k->mfx[i]), RL_MFX, i, !(k->moff >> i & 1), k->mfxp[i], FD_INSP);
+            if (n > was && o[was].ty->blob)
+                o[was].blob = k->mblob[i];              /* and its numbers beside them (1.1.2) */
+        }
+    if (k->type == TY_SYNTH) {
+        const int was = n;
         n = put(o, n, max, k->id_src, r_type_engine(k->engine), RL_SRC, 0, !(k->off & OFF_SOUND), k->synth, FD_NSYNV);
+        if (n > was && o[was].ty->blob)
+            o[was].blob = k->sblob;                     /* (an instrument's numbers beside its values: STRUM's edited shapes) */
+    }
     else if (k->type == TY_AUDIO)
         n = put(o, n, max, k->id_src, r_type(DT_LOOP), RL_SRC, 0, !(k->off & OFF_SOUND), k->synth, LP_NP);
     else if (k->type == TY_SAMPLER)
@@ -73,7 +86,11 @@ int r_list(fd_project *p, int t, fd_inst *o, int max)
     for (i = 0; i < FD_NINS; i++)
         if (k->ins[i] != IN_NONE)
             n = put(o, n, max, k->id_ins[i], r_type_ins(k->ins[i]), RL_INS, i, !(k->off & (OFF_INS << i)), k->insp[i], FD_INSP);
-    return put(o, n, max, k->id_mix, r_type(DT_MIX), RL_MIX, 0, 1, &k->level, MX_NP);
+    n = put(o, n, max, k->id_mix, r_type(DT_MIX), RL_MIX, 0, 1, &k->level, MX_NP);
+    for (i = 0; i < FD_NMOD; i++)                       /* its modulators, last (docs/DEVICES-PLAN.md 1.2) */
+        if (k->mod[i] != MO_NONE)
+            n = put(o, n, max, k->id_mod[i], r_type_mod(k->mod[i]), RL_MOD, i, !(k->modoff >> i & 1), k->modp[i], FD_INSP);
+    return n;
 }
 
 int r_find(fd_project *p, int t, uint32_t id, fd_inst *out)
@@ -97,7 +114,9 @@ int r_dv(const fd_inst *in)
     case RL_SRC: case RL_PAD: case RL_LAY: return DV_SOUND;
     case RL_INS: return DV_OF_SLOT(in->at);
     case RL_MIX: return DV_MIX;
-    case RL_STRIP: return -1;                           /* no place among the DV_*: it is reached by its id alone */
+    case RL_STRIP: return -1;
+    case RL_MFX: return DV_MFX1 + in->at;                           /* no place among the DV_*: it is reached by its id alone */
+    case RL_MOD: return DV_MOD1 + in->at;
     default: return in->ty->category == CAT_FX ? DV_RETA + (in->at & 1) : DV_DELAY + in->ty->kind;        /* a return or the master, by what it is; a chain's kind of effect on a return, by which return */
     }
 }
@@ -114,7 +133,7 @@ static void names(FILE *f, const char *key, const char *const *list, int n)
 
 char *r_catalog(size_t *n)
 {
-    static const char *const CATS[CAT_N] = { "sequencer", "instrument", "pad", "effect", "return", "mix", "strip" };
+    static const char *const CATS[CAT_N] = { "sequencer", "instrument", "pad", "effect", "return", "mix", "strip", "midi", "modulator" };
     char *b = 0;
     FILE *f = open_memstream(&b, n);
     int i, j, k;
@@ -142,6 +161,10 @@ char *r_catalog(size_t *n)
                         fprintf(f, "%s\"%d\":\"%s\"", first ? "" : ",", k, q->choices[k - (int)q->min]), first = 0;
                 fprintf(f, "}");
             }
+            if (q->kind == K_CONT && (q->flags & PF_TOP) && q->choices)     /* a word for its top (ENVELOPE's HOLD: HELD) */
+                fprintf(f, ",\"top\":\"%s\"", q->choices[0]);
+            if (q->kind == K_CONT && (q->flags & PF_BOT) && q->choices)     /* .. for its bottom (JUNE's PORTA: OFF) */
+                fprintf(f, ",\"bot\":\"%s\"", q->choices[0]);
             if (q->kind == K_CHOICE && q->choices) {
                 fprintf(f, ",\"choices\":[");
                 for (k = 0; k <= (int)q->max; k++)

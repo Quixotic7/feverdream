@@ -17,6 +17,7 @@ expect bank=0
 wait 1300
 changed project         # (the page's own choices of track, sent to every client)
 cc 14 127               # the unit's wheel to SEQ: a page is sent track 1's chosen device
+cc 14 127               # (past the MIDI effects' +, docs/M0-AUDIT.md 140)
 expect dev=1
 changed track:1
 page device 1 6         # a page chooses track 1's MIX: the unit's wheel stands on it

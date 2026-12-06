@@ -1,4 +1,6 @@
 /* SPDX-License-Identifier: MPL-2.0 */
+/* This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not
+ * distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 /* The sessions the safety net plays (docs/M0-AUDIT.md, M0b): the recorded-render check (tools/golden.c) and the
  * block-time benchmark (tools/bench.c) both render these, by the commands the page sends (core/cmd.h).
  * A scene is built on a fresh engine, in a process of its own, so nothing rings on from the one before.

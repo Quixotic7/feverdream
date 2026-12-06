@@ -1,3 +1,6 @@
+/* SPDX-License-Identifier: MPL-2.0 */
+/* This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not
+ * distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 /* The effects. A track has a chain of up to four; the project has two returns fed by the tracks' sends, and a master
  * with drive and glue. Every kind of effect is written to the device interface (device.h): a block of state and a
  * call that is handed it. Their values come from the tables in devices.c.
@@ -466,7 +469,8 @@ static void plan(void)
 }
 /* Large states made ready (pool.c). Called by any thread but the one that makes the sound. */
 void el_serve(void);
-void x_provide(void) { pool_provide(); el_serve(); }
+void wv_serve(void);
+void x_provide(void) { pool_provide(); el_serve(); wv_serve(); }
 /* Where one thread does everything (the page's engine, the checks, a host before its sound starts): every device is
  * given its state now, so the next stretch of sound has them all. */
 void x_settle(void)
@@ -515,6 +519,7 @@ int x_states(void)                                      /* how many effects hold
 void x_clock(double beats) { g_beats = beats; }
 void x_insert_reset(int t) { memset(LKM[t], 0, sizeof LKM[t]); }       /* after the chain is changed: no step's hold is left on a place that now holds another effect */
 void x_lock_clear(int t) { memset(LKM[t], 0, sizeof LKM[t]); }
+int x_lock_held(int t, int slot, const float **v) { *v = LKV[t & (FD_NT - 1)][slot & (FD_NINS - 1)]; return LKM[t & (FD_NT - 1)][slot & (FD_NINS - 1)]; }
 /* a trig on step `step` of clip c: what the last trig held is let go, and this step's locks on the track's effects
  * are held from now. A lock finds its effect by its id, wherever in the chain it now sits. */
 void x_locks(int t, const fd_clip *c, int step)
@@ -575,9 +580,12 @@ void x_insert_one(int t, int s, float *l, float *r, int n)
     int i;
     if (!q->st || (tr->off & (OFF_INS << s)))           /* none there, switched off, or its state not yet come: the sound passes */
         return;
-    if (LKM[t][s]) {                                    /* a step's locks hold some of its values */
+    memcpy(held, p, sizeof held);
+    i = md_mod(t, tr->id_ins[s], held, FD_INSP);        /* where the track's modulators have them now (docs/DEVICES-PLAN.md 1.2) */
+    if (LKM[t][s] || i) {                               /* a step's locks hold some of its values, over that */
         for (i = 0; i < FD_INSP; i++)
-            held[i] = (LKM[t][s] >> i) & 1u ? LKV[t][s][i] : p[i];
+            if ((LKM[t][s] >> i) & 1u)
+                held[i] = LKV[t][s][i];
         p = held;
     }
     q->cls->process(q->st, p, &x, l, r, n);

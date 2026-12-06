@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
+// This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not
+// distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/.
 // What the page draws a clip, the session and the arrangement from, made out of its own copy of the project
 // (js/model.js) instead of asked of the engine thirty times a second. The shapes are the ones the page's drawing code
 // has always read (they were the engine's read-back calls: w_steps, w_roll, w_trigs and the rest), so that code did

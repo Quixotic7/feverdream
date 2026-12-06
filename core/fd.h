@@ -1,3 +1,6 @@
+/* SPDX-License-Identifier: MPL-2.0 */
+/* This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not
+ * distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 /* Feverdream's app, as a platform sees it. The platform (plat/move on the unit, plat/sim on a desk) owns the
  * threads and the hardware.
  *   the audio thread    fd_midi_in (each packet the surface sent), fd_audio (a block), fd_leds_take (LEDs to send)

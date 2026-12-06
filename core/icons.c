@@ -1,3 +1,6 @@
+/* SPDX-License-Identifier: MPL-2.0 */
+/* This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not
+ * distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 /* The icons (docs/DESIGN.md 3.1, Screen system 2): one drawing per parameter, for any box: 30 x 21 dots on a page
  * of eight, drawn at 62 x 13 and each dot doubled on the knob card. v is the value the sound is using now (0..1),
  * raw the value in its own terms (a choice's index, a ratchet's count), ph the time (0..1) for what moves by
@@ -7,6 +10,9 @@
 #include <string.h>
 
 #include "ctl.h"
+#include "waves.h"
+#include "strum.h"
+#include "evil.h"
 
 static float clampf01(float v) { return v < 0 ? 0 : v > 1 ? 1 : v; }
 
@@ -246,6 +252,270 @@ void fd_icon(gfx *s, int kind, int x, int y, int w, int h, float v, float raw, f
     case PIC_AA: case PIC_AD: case PIC_AS: case PIC_AR: adsr(s, x, y, w, h, kind - PIC_AA, v, 0); break;
     case PIC_WAVE1: case PIC_WAVE2:
         wave(s, x, y, w, h, ri & 3, ph, w > 40 ? 2.0f : 1.5f, kind == PIC_WAVE2, 0.5f, 1);
+        break;
+    case PIC_QWAVE:                                     /* QUARTET's: TRI, SAW, SQR, NARROW (docs/DEVICES-PLAN.md 5.2) */
+        wave(s, x, y, w, h, ri == 0 ? 2 : ri == 1 ? 0 : 1, ph, w > 40 ? 2.0f : 1.5f, 0, ri == 3 ? 0.12f : 0.5f, 1);
+        break;
+    case PIC_WCYCA: case PIC_WCYCB: {                   /* WAVES' oscillator A or B: the cycle it reads, as it reads it (docs/DEVICES-PLAN.md 5.3) */
+        const int o = kind == PIC_WCYCB, tt = track < 0 ? 0 : track & (FD_NT - 1), nn = w - 2 < 128 ? w - 2 : 128;
+        const float *sy = P.t[tt].synth;
+        float vw[WV_VIEW], cyc[128];
+        int tab = (int)sy[o * WV_OSCN + WV_TAB], px = 0, py = 0;
+        float pos = sy[o * WV_OSCN + WV_POS];
+        if (track >= 0 && wv_view(tt, vw) && vw[0] > 0)
+            tab = (int)vw[1 + 4 * o], pos = vw[2 + 4 * o];
+        if (nn > 1 && wv_cycle(tt, tab, pos, cyc, nn)) {
+            float pk = 1e-6f;                           /* tables are matched by loudness, so drawn by their own peak */
+            for (i = 0; i < nn; i++)
+                pk = fabsf(cyc[i]) > pk ? fabsf(cyc[i]) : pk;
+            for (i = 0; i < nn; i++) {
+                const int cx = x + 1 + i, cy = m - (int)lroundf(clampf01(cyc[i] / pk * 0.5f + 0.5f) * (float)(h - 3)) + (h - 3) / 2;
+                if (i)
+                    g_line(s, px, py, cx, cy, 1);
+                px = cx, py = cy;
+            }
+        } else
+            g_dash(s, x + 1, m, x + w - 2, m, 2, 2, 1);
+        break;
+    }
+    case PIC_WLWAVE:                                    /* WAVES' LFO: SINE, TRI, SAW, SQUARE, S&H, as waves.c makes them */
+        if (ri == 4) {
+            const int seg = w / 6;
+            for (i = 0; i < 6; i++) {
+                const unsigned r = (unsigned)(i * 7 + (int)(ph * 8)) * 2654435761u;
+                g_hl(s, x + i * seg, y + 1 + (int)((r >> 16) % (unsigned)(h - 2)), seg, 1);
+            }
+        } else
+            wave(s, x, y, w, h, ri == 0 ? 3 : ri == 1 ? 2 : ri == 2 ? 0 : 1, ph, w > 40 ? 2.0f : 1.5f, 0, 0.5f, ri == 1 ? -1.0f : 1.0f);
+        break;
+    case PIC_WFTYPE:                                    /* WAVES' filter: LOW, BAND, HIGH, NOTCH, COMB */
+        if (ri == 0) lp(s, x, y, w, h, 0.55f, 0.2f, 1);
+        else if (ri == 2) {
+            g_line(s, x + 1, y + h - 2, x + w / 2 - 2, y + 3, 1), g_line(s, x + 1, y + h - 3, x + w / 2 - 2, y + 2, 1);
+            g_fill(s, x + w / 2 - 2, y + 2, w / 2, 2, 1);
+        } else if (ri == 3) {                           /* flat, with a notch down to nothing in the middle */
+            g_fill(s, x + 1, y + 2, w / 2 - 5, 2, 1), g_fill(s, x + w / 2 + 4, y + 2, w / 2 - 5, 2, 1);
+            g_line(s, x + w / 2 - 4, y + 2, x + w / 2, y + h - 2, 1), g_line(s, x + w / 2, y + h - 2, x + w / 2 + 4, y + 2, 1);
+        } else if (ri == 4) {                           /* COMB: teeth evenly along */
+            for (i = 0; i < 5; i++) {
+                const int tx = x + 2 + i * (w - 4) / 5;
+                g_line(s, tx, y + h - 2, tx + (w - 4) / 10, y + 2, 1), g_line(s, tx + (w - 4) / 10, y + 2, tx + (w - 4) / 5, y + h - 2, 1);
+            }
+        } else {
+            g_line(s, x + 1, y + h - 2, x + w / 2, y + 2, 1), g_line(s, x + w / 2, y + 2, x + w - 2, y + h - 2, 1);
+            g_line(s, x + 2, y + h - 2, x + w / 2, y + 3, 1), g_line(s, x + w / 2, y + 3, x + w - 3, y + h - 2, 1);
+        }
+        break;
+    case PIC_WSLOPE: {                                  /* 12 or 24 dB: flat, then down gently or steeply */
+        const int xc = x + w / 3, xe = ri ? x + w / 3 + w / 6 : x + w - 2;
+        g_fill(s, x + 1, y + 2, xc - x, 2, 1);
+        g_line(s, xc, y + 2, xe, y + h - 2, 1), g_line(s, xc + 1, y + 2, xe + 1, y + h - 2, 1);
+        if (ri)
+            g_hl(s, xe, y + h - 2, x + w - 2 - xe, 1);
+        break;
+    }
+    case PIC_SCHORD: {                                  /* STRUM's chord as a chord chart draws it: the neck upright, six strings down it (low at the left), the nut across the top, a dot a finger; a string not played has no line and a mark above (docs/DEVICES-PLAN.md 5.4) */
+        const int tt = track < 0 ? 0 : track & (FD_NT - 1), nf = 3;
+        const float *sy = P.t[tt].synth;
+        const int sp = (w - 2) / 5 > 6 ? 6 : (w - 2) / 5, fh = (h - 3) / nf > 1 ? (h - 3) / nf : 2;
+        const int x0 = x + (w - 1 - 5 * sp) / 2, top = y + 2;
+        int8_t f[ST_NS];
+        int lo = 99, s2;
+        st_shape(P.t[tt].sblob, sy, (int)lroundf(sy[ST_CHORD]), f);
+        for (s2 = 0; s2 < ST_NS; s2++)
+            if (f[s2] > 0 && f[s2] < lo)
+                lo = f[s2];
+        lo = lo == 99 || lo <= 2 ? 1 : lo;
+        g_hl(s, x0, top, 5 * sp + 1, 1);
+        if (lo == 1)
+            g_hl(s, x0, top - 1, 5 * sp + 1, 1);        /* the nut: the neck from its top */
+        for (i = 1; i <= nf; i++)                       /* the frets light, every other dot, so the fingers stand out */
+            for (s2 = 0; s2 <= 5 * sp; s2 += 2)
+                g_set(s, x0 + s2, top + i * fh, 1);
+        for (s2 = 0; s2 < ST_NS; s2++) {
+            const int sx = x0 + s2 * sp;
+            if (f[s2] < 0) {
+                g_set(s, sx, y, 1);                     /* not played: a mark above, no string */
+                continue;
+            }
+            g_vl(s, sx, top, nf * fh + 1, 1);
+            if (f[s2] >= lo && f[s2] < lo + nf)
+                g_fill(s, sx - 1, top + (f[s2] - lo) * fh + 1, 3, fh > 2 ? fh - 1 : 1, 1);
+        }
+        break;
+    }
+    case PIC_SCAPO:                                     /* the capo: the neck side on, six strings, the nut at the left, a bar clamped across them at its fret */
+    case PIC_SHAND: {                                   /* where the hand is: the same neck, a hand's four frets boxed */
+        const int sp = h - 2 > 10 ? (h - 2) / 5 : 2, top = y + (h - 1 - 5 * sp) / 2, nw = w - 4;
+        const int fx = x + 2 + (ri < 0 ? 0 : ri > 12 ? 12 : ri) * (nw - 3) / 12;
+        for (i = 0; i < ST_NS; i++)
+            g_hl(s, x + 2, top + i * sp, nw, 1);
+        g_vl(s, x + 1, top, 5 * sp + 1, 1);
+        if (kind == PIC_SCAPO) {
+            if (ri > 0)
+                g_fill(s, fx, top - 2, 3, 5 * sp + 5, 1);
+        } else {
+            const int bw = nw / 4 > 4 ? nw / 4 : 4, bx = fx + bw > x + w - 1 ? x + w - 1 - bw : fx;
+            g_rect(s, bx, top - 2, bw, 5 * sp + 5, 1);
+            g_fill(s, bx + 1, top - 1, bw - 2, 2, 1);
+        }
+        break;
+    }
+    case PIC_SPICK: {                                   /* a string pulled aside where the pick takes it: at the bridge (right) to the middle */
+        const int px = x + w - 2 - (int)((0.06f + 0.42f * v) * (float)(w - 3));
+        g_line(s, x + 1, y + h - 2, px, y + 2, 1), g_line(s, px, y + 2, x + w - 2, y + h - 2, 1);
+        g_vl(s, x + w - 1, y + h - 5, 5, 1);
+        g_fill(s, px - 1, y, 3, 2, 1);
+        break;
+    }
+    case PIC_STUNE: {                                   /* the tuning: six strings, each as far above the last as its note is (DROP D's low string falls away, OPEN G's gaps change) */
+        const int tt = track < 0 ? 0 : track & (FD_NT - 1), tu = ri < 0 ? 0 : ri % STT_N, n = st_strings(tu);
+        const float *sy = P.t[tt].synth;
+        const int lo = st_open(tu, sy, 0), hi = st_open(tu, sy, n - 1);
+        for (i = 0; i < n; i++) {
+            const int o = st_open(tu, sy, i), y0 = y + h - 2 - (hi > lo ? (o - lo) * (h - 3) / (hi - lo) : i * 2), yy = y0 < y ? y : y0 > y + h - 2 ? y + h - 2 : y0;     /* (OWN's notes need not climb: kept inside its box) */
+            g_hl(s, x + 1, yy, w - 2, 1);
+            if (i < 2)
+                g_hl(s, x + 1, yy + 1, w - 2, 1);       /* (the low ones thick) */
+        }
+        break;
+    }
+    case PIC_SSTRING: {                                 /* the string a note goes to: that one thick; NEAREST, all six thin with the hand's mark */
+        const int sp = h - 2 > 10 ? (h - 2) / 5 : 2, top = y + (h - 1 - 5 * sp) / 2;
+        for (i = 0; i < ST_NS; i++) {
+            const int yy = top + (5 - i) * sp;
+            if (ri == i + 1)
+                g_fill(s, x + 1, yy - 1, w - 2, 3, 1);
+            else
+                g_hl(s, x + 1, yy, w - 2, 1);
+        }
+        if (ri <= 0)
+            g_fill(s, x + w / 2 - 1, top - 1, 3, 5 * sp + 3, 1);
+        break;
+    }
+    case PIC_EVPAL1: case PIC_EVPAL2: case PIC_EVPAL3: {   /* EVIL GENIUS's PAL modulator: its frames as stairs, a column pair a frame, the frame playing taller (docs/DEVICES-PLAN.md 5.5) */
+        static float vw[EV_VIEW];
+        const int tt = track < 0 ? 0 : track & (FD_NT - 1), k = kind - PIC_EVPAL1, n = (w - 2) / 2 < EVV_FR ? (w - 2) / 2 : EVV_FR;
+        const float *o = vw + EVV_HEAD + k * EVV_MODN;
+        float pk = 1;
+        float fr[EVV_FR];
+        int now, f0, py, flat = 1;
+        ev_view(tt, vw);
+        if ((int)lroundf(P.t[tt].synth[EV_PAL(k, EVP_TO)]) == EVT_OFF) {
+            g_dash(s, x + 1, m, x + w - 2, m, 2, 2, 1);
+            break;
+        }
+        now = o[0] < 0 ? -1 : (int)o[0], f0 = now < n / 2 ? 0 : now > EVV_FR - n ? EVV_FR - n : now - n / 2;
+        for (i = 0; i < n; i++)
+            fr[i] = o[4 + f0 + i], flat &= fr[i] == fr[0];
+        if (flat) {                                     /* DEPTH 0 (or a held value): its shape dotted, as it would go with depth */
+            const int tr = (int)lroundf(P.t[tt].synth[EV_PAL(k, EVP_TRIG)]);
+            for (i = 0, pk = 1e-6f; i < n; i++)
+                fr[i] = ev_shape_at(P.t[tt].synth, P.t[tt].sblob, k, (double)(f0 + i) / (o[2] > 0 ? o[2] : 1), tr == EVG_ONCE, 7u), pk = fabsf(fr[i]) > pk ? fabsf(fr[i]) : pk;
+            for (i = 0; i < n; i++)
+                g_set(s, x + 1 + 2 * i, m - (int)lroundf(fr[i] / pk * (float)(h / 2 - 1)), 1);
+            break;
+        }
+        if (o[1] > 0)                                   /* a pitch: drawn by its widest step, an octave at least */
+            for (i = 0, pk = 12; i < n; i++)
+                pk = fabsf(fr[i]) > pk ? fabsf(fr[i]) : pk;
+        for (i = 0, py = 0; i < n; i++) {
+            const float u = fr[i] / pk;
+            const int yy = m - (int)lroundf((u < -1 ? -1 : u > 1 ? 1 : u) * (float)(h / 2 - 1));
+            g_hl(s, x + 1 + 2 * i, yy, 2, 1);
+            if (i && yy != py)                          /* the riser to it */
+                g_line(s, x + 1 + 2 * i, py, x + 1 + 2 * i, yy, 1);
+            if (f0 + i == now)
+                g_fill(s, x + 1 + 2 * i, yy - 1, 2, 3, 1);
+            py = yy;
+        }
+        break;
+    }
+    case PIC_EVOWAVE: {                                 /* an oscillator's wave bits: each lit wave over the others, as the chip mixes them; noise as specks; none a dashed line */
+        const int b = EV_OWAVE_BITS[ri < 0 ? 0 : ri % EVOW_N];
+        if (!b)
+            g_dash(s, x + 1, m, x + w - 2, m, 2, 2, 1);
+        if (b & 1) wave(s, x, y, w, h, 2, 0, 2, 0, 0.5f, 1);
+        if (b & 2) wave(s, x, y, w, h, 0, 0, 2, 0, 0.5f, 1);
+        if (b & 4) wave(s, x, y, w, h, 1, 0, 2, 0, 0.5f, 1);
+        if (b & 8)
+            for (i = 0; i < w - 2; i += 2) {
+                const unsigned r = (unsigned)(i * 7 + (int)(ph * 16)) * 2654435761u;
+                g_set(s, x + 1 + i, y + 1 + (int)((r >> 16) % (unsigned)(h - 2)), 1);
+            }
+        break;
+    }
+    case PIC_EVOMOD:                                    /* SYNC: the wave cut short and begun again; RING: the wave turned over on the other's half */
+        if (ri & 1) {
+            const int seg = (w - 2) / 3;
+            for (i = 0; i < 3; i++) {
+                g_line(s, x + 1 + i * seg, y + h - 2, x + i * seg + seg * 2 / 3, y + 2, 1);
+                g_vl(s, x + i * seg + seg * 2 / 3, y + 2, h - 3, 1);
+            }
+        } else
+            wave(s, x, y, w, h, 2, 0, 2, ri == 0, 0.5f, ri & 2 ? 1.0f : 0.6f);
+        if (ri & 2)
+            for (i = 0; i < w - 2; i++)
+                if (((i * 4) / (w - 2)) & 1)
+                    g_set(s, x + 1 + i, y + h - 1, 1);
+        break;
+    case PIC_EVMODE: case PIC_EVCHIP: {                 /* the filter's three bits as the curve they make (LP + HP the notch); CHIP: the curve, rough on the old chip */
+        const int tt = track < 0 ? 0 : track & (FD_NT - 1);
+        const int bits = kind == PIC_EVMODE ? (ri < 0 ? 0 : ri & 7) : ((int)lroundf(P.t[tt].synth[EV_MODE]) & 7 ? (int)lroundf(P.t[tt].synth[EV_MODE]) & 7 : EVF_LP);
+        const int rough = kind == PIC_EVCHIP && ri == 0;
+        int py = 0;
+        if (!bits) {
+            g_hl(s, x + 1, m, w - 2, 1), g_dots(s, x + 1, m + 3, w - 2, 3);
+            break;
+        }
+        for (i = 0; i < w - 2; i++) {
+            const float f = (float)i / (float)(w - 3) * 2 - 1;     /* -1 low .. 1 high, the corner at 0 */
+            float g = 0;
+            if (bits & EVF_LP) g = fmaxf(g, f < 0 ? 1 : 1 - 2.5f * f);
+            if (bits & EVF_HP) g = fmaxf(g, f > 0 ? 1 : 1 + 2.5f * f);
+            if (bits & EVF_BP) g = fmaxf(g, 1 - 2.5f * fabsf(f));
+            {
+                const int yy = y + 1 + (int)lroundf((1 - fmaxf(0, g)) * (float)(h - 3)) + (rough && (i & 1) && g > 0.2f ? 1 : 0);
+                if (i) g_line(s, x + i, py, x + 1 + i, yy, 1);
+                py = yy;
+            }
+        }
+        break;
+    }
+    case PIC_EVIN: {                                    /* the three oscillators: those through the filter filled, those round it hollow */
+        const int bw = (w - 4) / 3;
+        for (i = 0; i < 3; i++) {
+            if ((ri >> i) & 1) g_fill(s, x + 1 + i * (bw + 1), y + 2, bw, h - 4, 1);
+            else g_rect(s, x + 1 + i * (bw + 1), y + 2, bw, h - 4, 1);
+        }
+        break;
+    }
+    case PIC_EVLINK: {                                  /* the envelope following ENV 1: two links joined, or apart */
+        const int lw = w / 3, gap = ri ? -lw / 3 : lw / 3;
+        g_rect(s, x + w / 2 - lw - gap / 2, m - 3, lw, 7, 1);
+        g_rect(s, x + w / 2 + gap / 2, m - 3, lw, 7, 1);
+        break;
+    }
+    case PIC_EVVMODE: {                                 /* POLY: notes stacked; MONO: one, and a line on to the next */
+        if (ri)
+            g_fill(s, x + 2, m - 1, w / 2, 3, 1), g_line(s, x + 2 + w / 2, m, x + w - 3, m - 3, 1);
+        else
+            for (i = 0; i < 3; i++)
+                g_fill(s, x + 2 + i * 3, y + 2 + i * (h - 4) / 3, w - 4 - i * 3, 2, 1);
+        break;
+    }
+    case PIC_EVHR: {                                    /* hard restart: the gate held down this long before the attack */
+        const int gl = 1 + (int)(v * (float)(w / 2)), x1 = x + 2 + w / 6 + gl;
+        g_hl(s, x + 1, y + 2, w / 6, 1);
+        g_vl(s, x + 1 + w / 6, y + 2, h - 3, 1);
+        g_hl(s, x + 1 + w / 6, y + h - 2, gl, 1);
+        g_line(s, x1, y + h - 2, x1 + 3, y + 2, 1);
+        g_hl(s, x1 + 3, y + 2, x + w - 2 - x1 - 3, 1);
+        break;
+    }
+    case PIC_EVUNI:                                     /* chips stacked on one note: as many waves, a little apart */
+        for (i = 0; i < (ri < 1 ? 1 : ri > 8 ? 8 : ri); i++)
+            g_hl(s, x + 1 + (i & 1), y + 1 + i * (h - 2) / 8, w - 3, 1);
         break;
     case PIC_LWAVE:                                     /* SINE, TRI, SQUARE, RANDOM */
         if (ri == 3) {

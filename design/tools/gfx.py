@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: MPL-2.0
+# This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not
+# distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/.
 """Drawing for the mock-ups: a 128 x 64 one-bit screen with lines, shapes and one 5 x 7 face (fonts.json holds
 Ableton Move Designer's Pixel 5x7). Used by screens.py and mock.py."""
 import base64

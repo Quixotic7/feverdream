@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
+// This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not
+// distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/.
 // Presets and kits (docs/M0-AUDIT.md 28). A preset is one device's values under a name; a kit is a Drum Rack as one
-// thing: its pads, each pad's routing and the track's effects. Neither belongs to a project: they are a person's own,
+// thing: its pads and each pad's routing; a chain is a kit, or a synth's instrument, with the track's effects (138, 139). Neither belongs to a project: they are a person's own,
 // kept in a library and put into whatever project is open.
 //
 // Both are text, made here from the page's own copy of the project (a device is written exactly as the project file
@@ -22,15 +24,15 @@ const part = (d, keys) => { const o = {}; for (const k of keys) if (d[k] !== und
 
 // The preset of a device of track t: place -1 its instrument, 0..3 the effect there. A track's instrument is its synth,
 // its sampler, or on a kit the device on pad `pad` (a sampler pad or a drum synth); an audio track has none to save.
-// cat: the catalog. Returns { name, kind: "instrument", "sampler", "pad" or "effect", device: the kind's name, text,
+// cat: the catalog. place: -1 the instrument, 0 to 3 an effect, 64 to 67 a MIDI effect. Returns { name, kind: "instrument", "sampler", "pad", "effect" or "midi", device: the kind's name, text,
 // slot and ref: the place and the name of the sound it plays, when that is not one of the engine's own } or null
 // where there is nothing to save. The sound itself is the caller's to gather.
 export function presetOf(model, t, place, cat, name, pad = 0) {
   const T = model.tracks[t], src = () => T.type === 2 ? T.devices.find((x) => (x.role === "pad" || x.role === "layer") && x.at === pad) : T.type === 3 ? null : T.devices.find((x) => x.role === "src");      // (pad: a pad, or the place of one of a pad's further layers, 32 to 63)
-  const d = place < 0 ? src() : T.devices.find((x) => x.role === "ins" && x.at === place), y = d && cat.byType.get(d.type);
+  const d = place < 0 ? src() : place >= 64 ? T.devices.find((x) => x.role === "midi" && x.at === place - 64) : T.devices.find((x) => x.role === "ins" && x.at === place), y = d && cat.byType.get(d.type);      // (64 on: a MIDI effect, by its place, as the engine counts presets' places)
   if (!d || !y) return null;
-  const nm = tidy(name) || y.name, kind = place >= 0 ? "effect" : T.type === 2 ? "pad" : T.type === 1 ? "sampler" : "instrument";
-  const ref = kind !== "effect" && (kind !== "instrument" || d.type === 27) && d.path && !/^(builtin|drum):/.test(d.path) ? d.path : "";
+  const nm = tidy(name) || y.name, kind = place >= 64 ? "midi" : place >= 0 ? "effect" : T.type === 2 ? "pad" : T.type === 1 ? "sampler" : "instrument";
+  const ref = kind !== "effect" && kind !== "midi" && (kind !== "instrument" || d.type === 27) && d.path && !/^(builtin|drum):/.test(d.path) ? d.path : "";
   const pool = kind === "instrument" && d.type === 27 ? poolOf(T) : null;      // an ELASTICAT's: all sixteen of its sounds, by place (docs/M0-AUDIT.md 111)
   const refs = pool ? pool.map((r, slot) => ({ slot, ref: r })).filter((q) => q.slot > 0 && q.ref && !/^(builtin|drum):/.test(q.ref)) : [];
   return { name: nm, kind, device: y.name, slot: T.type === 2 ? pad : 0, ref, refs, text: JSON.stringify({ "feverdream-preset": 1, name: nm, device: part(d, ["type", "uid", "ver", "preset", "path", "p"]), ...(pool ? { pool: pool.map((r, k) => r || (k ? "builtin:16" : "")) } : {}) }) };
@@ -50,18 +52,47 @@ const DT_TONE = 26;                                     // FM TONE's kind (core.
 const isFizz = (j) => !!j && j.format === "fizz-sound" && !!j.patch && typeof j.patch.blob === "string" && (j.patch.blobVersion === 5 || j.patch.blobVersion === 6);
 const fizzPreset = (text) => { try { const j = JSON.parse(text); return isFizz(j) ? { name: tidy(j.name) || "FIZZ SOUND", kind: "instrument", device: "FM TONE", text } : null; } catch { return null; } };
 // The kit of kit track t: { name, text, refs: the pads that play a sound which is not one of the engine's own, as { slot, ref } }.
-// The sounds themselves are the caller's to gather. null where the track is not a kit.
-export function kitOf(model, t, name) {
+// The sounds themselves are the caller's to gather. null where the track is not a kit. A kit is the drum rack alone, as
+// Live's is: loaded, the track's effects stay. With chain, the track's effects go with it, marked "chain": loaded, they
+// take the place of the track's (docs/M0-AUDIT.md 138).
+export function kitOf(model, t, name, chain = false) {
   const T = model.tracks[t];
   if (T.type !== 2) return null;
-  const devices = T.devices.filter((d) => d.role === "pad" || d.role === "strip" || d.role === "ins" || d.role === "layer").map((d) => part(d, ["role", "at", "pad", "type", "uid", "ver", "on", "path", "p", "lay"]));      // (a pad's further layers, each with its pad and its place among them: docs/M0-AUDIT.md 82)
+  const devices = T.devices.filter((d) => d.role === "pad" || d.role === "strip" || (chain && RACKED.includes(d.role)) || d.role === "layer").map((d) => part(d, ["role", "at", "pad", "type", "uid", "ver", "on", "path", "p", "lay", "after", "blob"]));      // (a chain is a rack: its MIDI effects and modulators too, docs/DEVICES-PLAN.md 1.3)      // (a pad's further layers, each with its pad and its place among them: docs/M0-AUDIT.md 82)
   const refs = devices.filter((d) => (d.role === "pad" || d.role === "layer") && d.type === 21 && d.path && !d.path.startsWith("builtin:")).map((d) => ({ slot: d.at, ref: d.path }));
   const nm = tidy(name) || "KIT";
   // its macros and what they hold, and what its pads' random sources and the hand move (docs/M0-AUDIT.md 80): a mapping names its
-  // device by its place in the kit (0 a pad, 1 its routing, 2 an effect, 3 a pad's further layer; then which), as the engine writes a kit (core/store.c)
-  const maps = (T.maps || []).map((m) => { const d = T.devices.find((q) => q.id === m[0]), what = d ? ["pad", "strip", "ins", "layer"].indexOf(d.role) : -1; return what < 0 ? null : [what, d.at, ...m.slice(1)]; }).filter(Boolean);
+  // device by its place in the kit (0 a pad, 1 its routing, 2 an effect, 3 a pad's further layer; in a rack, 4 a MIDI effect, 5 a modulator, 6 the mix; then which), as the engine writes a kit (core/store.c)
+  const maps = (T.maps || []).map((m) => { const d = T.devices.find((q) => q.id === m[0]), what = d ? PLACES.indexOf(d.role) : -1; return what < 0 || (!chain && (what === 2 || what > 3 || m[2] === ML_MOD)) ? null : [what, d.role === "mix" ? 0 : d.at, ...m.slice(1)]; }).filter(Boolean);
   const more = { ...(T.nmac ? { nmac: T.nmac, mac: T.mac || [] } : {}), ...(T.macn ? { macn: T.macn } : {}), ...(maps.length ? { maps } : {}) };
-  return { name: nm, text: JSON.stringify({ "feverdream-kit": 1, name: nm, devices, ...more }), refs };
+  return { name: nm, text: JSON.stringify({ "feverdream-kit": 1, ...(chain ? { chain: 1, rack: 1 } : {}), name: nm, devices, ...more }), refs };
+}
+// The chain of synth track t (docs/M0-AUDIT.md 139): its instrument's preset, with the track's effects after it and the
+// mappings that reach either (a mapping names its device by place: 0 the instrument, 2 an effect, as the engine writes
+// it), marked "chain". As presetOf's, with kind "chain"; null where the track is no synth. An engine that knows no
+// chains reads the text as the instrument's preset
+export function chainOf(model, t, cat, name) {
+  const T = model.tracks[t], p = T && T.type === 0 ? presetOf(model, t, -1, cat, name) : null;
+  if (!p) return null;
+  const devices = T.devices.filter((d) => RACKED.includes(d.role)).map((d) => part(d, ["role", "at", "type", "uid", "ver", "on", "p", "blob"]));      // (a MIDI effect's data beside its values: the arp's patterns, a chord)
+  const maps = (T.maps || []).map((m) => { const d = T.devices.find((q) => q.id === m[0]), what = !d ? -1 : d.role === "src" ? 0 : PLACES.indexOf(d.role); return what < 0 || what === 1 || what === 3 ? null : [what, what === 0 || what === 6 ? 0 : d.at, ...m.slice(1)]; }).filter(Boolean);
+  const more = { ...(T.nmac ? { nmac: T.nmac, mac: T.mac || [] } : {}), ...(T.macn ? { macn: T.macn } : {}) };
+  return { ...p, kind: "chain", text: JSON.stringify({ ...JSON.parse(p.text), chain: 1, rack: 1, devices, ...more, ...(maps.length ? { maps } : {}) }) };
+}
+// A rack (docs/DEVICES-PLAN.md 1.3) is a chain that holds the track's MIDI effects, modulators and macros as well, and
+// every mapping between them, each device by its place: what the engine's text says (core/store.c, write_maps)
+const RACKED = ["ins", "midi", "mod"], PLACES = ["pad", "strip", "ins", "layer", "midi", "mod", "mix"], ML_MOD = 3;
+// what a kit's text is: { chain: saved as a chain, fx: it holds effects }. A kit saved before chains were (138) that holds
+// effects is listed among the chains as well, where it loads with them
+const kinds = new Map();
+export function kitKind(text) {
+  let k = kinds.get(text);
+  if (!k) {
+    try { const j = JSON.parse(text); k = { chain: j.chain === 1, fx: (j.devices || []).some((d) => d.role === "ins") }; } catch { k = { chain: false, fx: false }; }
+    if (kinds.size > 200) kinds.clear();
+    kinds.set(text, k);
+  }
+  return k;
 }
 
 // ---------------------------------------------------------------- the library as one file
@@ -115,7 +146,7 @@ export async function libraryFrom(bytes) {
 // one library's things into another: a thing of the same name and kind is replaced. Returns how many went in.
 export function merge(lib, more) {
   let n = 0;
-  for (const p of more.presets) { const i = lib.presets.findIndex((q) => sameName(q.name, p.name) && q.device === p.device); if (i >= 0) lib.presets[i] = p; else lib.presets.push(p); n++; }
-  for (const k of more.kits) { const i = lib.kits.findIndex((q) => sameName(q.name, k.name)); if (i >= 0) lib.kits[i] = k; else lib.kits.push(k); n++; }
+  for (const p of more.presets) { const i = lib.presets.findIndex((q) => sameName(q.name, p.name) && q.device === p.device && kitKind(q.text).chain === kitKind(p.text).chain); if (i >= 0) lib.presets[i] = p; else lib.presets.push(p); n++; }      // (a synth's preset and its chain may share a name: 139)
+  for (const k of more.kits) { const i = lib.kits.findIndex((q) => sameName(q.name, k.name) && kitKind(q.text).chain === kitKind(k.text).chain); if (i >= 0) lib.kits[i] = k; else lib.kits.push(k); n++; }     // (a kit and a chain may share a name)
   return n;
 }

@@ -1,4 +1,6 @@
 /* SPDX-License-Identifier: MPL-2.0 */
+/* This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not
+ * distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 /* The device interface, draft 0: effects (docs/M0-AUDIT.md 22).
  *
  * This is what a kind of effect is to the engine, and all it is: a block of state of a known size, and a few calls

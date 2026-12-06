@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: MPL-2.0
+# This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not
+# distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/.
 """Screen system 2: the proposal drawn to the owner's rules of 24 November 2026 (docs/DESIGN.md decisions log).
 
   - Text never overlaps anything, and always fits a slot defined in advance.

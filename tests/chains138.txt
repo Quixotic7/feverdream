@@ -1,0 +1,65 @@
+# Kits and chains on the Move (docs/M0-AUDIT.md 138): a kit is the drum rack alone, and loading one leaves the track's
+# effects as they are, as Live's Drum Rack does; a chain is the kit with the track's effects, and brings them.
+speech 1
+tap 43                  # track 1, the kit
+cc 14 1                 # the wheel, from the sound: the + after it
+tap 3                   # an effect: REVERB
+cc 14 9
+tap 3
+expect fx=1
+said REVERB ADDED
+cc 14 127               # back to the kit
+expect dev=2
+wait 1300
+cc 49 127               # Shift + a press: the kit's sheet, with LOAD CHAIN and SAVE CHAIN after the kit's own
+tap 3
+cc 49 0
+expect ovn=11
+cc 14 4
+said Save rack: the kit with this track's devices and macros
+wait 400
+shot k0-sheet-chain
+tap 3
+said RACK SAVED RACK 1
+wait 1300
+cc 49 127               # and the kit alone
+tap 3
+cc 49 0
+cc 14 2
+said Save kit: the pads, without the track's effects
+tap 3
+said KIT SAVED KIT 1
+wait 1300
+cc 14 1                 # the reverb taken out: no effects now
+cc 119 127
+tap 3
+cc 119 0
+expect fx=0
+cc 14 127
+wait 1300
+cc 49 127               # LOAD CHAIN: the chain brings its reverb
+tap 3
+cc 49 0
+cc 14 3
+said Load rack: a kit with its devices and macros
+tap 3
+said RACK 1
+wait 400
+shot k1-chains
+tap 3
+said RACK LOADED RACK 1
+expect fx=1
+wait 1300
+cc 49 127               # LOAD KIT: the pads only, and the reverb stays
+tap 3
+cc 49 0
+cc 14 1
+tap 3
+said KIT 1
+tap 3
+said KIT LOADED KIT 1
+expect fx=1
+wait 1300
+tap 56                  # a step of undo, as before
+said UNDO LOAD KIT
+expect fx=1

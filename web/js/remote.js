@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
+// This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not
+// distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/.
 // An engine that is somewhere else: on the Move, or a headless one on a desk (plat/net/serve.c). To the page this
 // is what the audio thread's port is when the engine runs in the browser: it takes the same messages and gives the
 // same ones back, so nothing else in the page knows which engine it is talking to. Underneath, each message is one
@@ -83,13 +85,25 @@ export class RemotePort {
     const buf = b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength);
     let at = 4;
     const f = (n) => { const a = new Float32Array(buf, at, n); at += n * 4; return a; };
-    const state = f(176), insgr = f(4), cpu = f(1)[0], live = f(32), res = f(12), scope = f(512), mscope = f(512), tum = f(50);
+    const state = f(180), insgr = f(4), cpu = f(1)[0], live = f(32), res = f(12), scope = f(512), mscope = f(512), tum = f(50);
     const lanes = new Uint8Array(buf, at, 256); at += 256;        // thirty-two lanes, eight bytes each
     const wave = new Uint8Array(buf, at, 132); at += 132;
     const mview = at + 96 <= buf.byteLength ? new Float32Array(buf, at, 24) : new Float32Array(24);       // MULTI's picture
     at += 96;
     const eview = at + 248 <= buf.byteLength ? new Float32Array(buf, at, 62) : new Float32Array(62);      // ELASTICAT's, after it
-    return { state, insgr, cpu: cpu < 0 ? 0 : cpu, live, res, scope, mscope, lanes, wave, tum, mview, eview };
+    at += 248;
+    const now = at + 1156 <= buf.byteLength ? new Uint8Array(buf, at, 1156) : null;      // what is played, after that
+    at += 1156;
+    let mon = null;                                     // the MONITORs among the track's MIDI effects, last: a byte of places, then each one's list (view.c, w_monitor)
+    if (at + 4 <= buf.byteLength) {
+      const ZM = 32 + 12 * 64, bits = new Uint8Array(buf, at, 1)[0];
+      mon = new Uint8Array(4 + 4 * ZM); mon[0] = bits; at += 4;
+      for (let i = 0; i < 4; i++) if (bits >> i & 1 && at + ZM <= buf.byteLength) { mon.set(new Uint8Array(buf, at, ZM), 4 + i * ZM); at += ZM; }
+    }
+    const zv = at + 128 <= buf.byteLength ? new Uint8Array(buf, at, 128).slice() : null;      // what each MIDI effect that plays by itself is doing (view.c, w_zview)
+    at += 128;
+    const mv = at + 32 <= buf.byteLength ? new Uint8Array(buf, at, 32).slice() : null;       // and each modulator (view.c, w_modview: 4 bytes a slot)
+    return { state, insgr, cpu: cpu < 0 ? 0 : cpu, live, res, scope, mscope, lanes, wave, tum, mview, eview, now, mon, zv, mv };
   }
 }
 

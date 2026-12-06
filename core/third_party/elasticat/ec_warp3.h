@@ -30,8 +30,8 @@
 /* reader post stages */
 enum { W3_ST_DRY = 0, W3_ST_PS = 1, W3_ST_HARM = 2, W3_ST_OLA = 3 };
 
-typedef struct { float dsamp, dslope, ramp, rslope; } ec_psg_t;
-typedef struct { ec_psg_t g[4]; int counter, stage; } ec_ps_t;   /* SC PitchShift */
+typedef struct { float dsamp, dslope, ramp, rslope, dr; } ec_psg_t;    /* dr (Feverdream): its own dispersion */
+typedef struct { ec_psg_t g[4]; int counter, stage; float ratio; } ec_ps_t;   /* SC PitchShift; ratio: the last one run */
 
 typedef struct { double pos, rate; float ph, inc; } ec_olag_t;   /* a TGrains grain */
 

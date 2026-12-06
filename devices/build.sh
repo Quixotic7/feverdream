@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MPL-2.0
+# This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not
+# distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/.
 # Builds a device made outside the engine (devices/README.md).
 #   devices/build.sh NAME          devices/NAME/NAME.c into build/devices/NAME.so, for this computer
 #   devices/build.sh NAME move     .. and into build/devices/move/NAME.so, for the Move (needs Docker and the image

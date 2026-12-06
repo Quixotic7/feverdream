@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MPL-2.0
+# This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not
+# distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/.
 # Drive an Feverdream started with the test hook (scripts/deploy.sh --test) over ssh, with nobody at the unit.
+# When done, scripts/deploy.sh --leave: a build left for the owner is never left in test mode (it is silent).
 #   scripts/unit.sh run SCRIPT [OUT_DIR]   a simulator script (tests/*.txt: wait, note, cc, tap, shot, state) played
 #                                          on the unit; shots are its real screen, state its real state
 #   scripts/unit.sh state                  the state line now

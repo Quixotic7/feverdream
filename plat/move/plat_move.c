@@ -1,4 +1,6 @@
 /* SPDX-License-Identifier: MPL-2.0 */
+/* This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not
+ * distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 /* From EvilGenius for Move (https://github.com/Quixotic7/evilgeniusmove, src/plat_move.c), the same author's.
  * The Move's platform: Feverdream as a standalone Schwung tool. Move's own software is stopped while this runs
  * (schwung's launch-standalone.sh does that, and starts it again when this exits), so this process owns the SPI link
@@ -199,6 +201,7 @@ static void live_open(void)
 
 /* ------------------------------------------------------------------ the audio thread --- */
 /* the share of a block's time the sound takes, over about the last second */
+const char *fd_host_log_path(void) { return "/data/UserData/schwung/feverdream-host.log"; }   /* where module/standalone sends this host's output */
 void fd_host_log(const char *line) { logf_("%s", line); }     /* the core's lines (a device loaded, or why not) into this host's log */
 static volatile float g_load;
 static float host_load(void) { return g_load; }

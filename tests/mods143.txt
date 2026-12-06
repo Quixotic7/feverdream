@@ -1,0 +1,85 @@
+# The modulators on the Move (docs/M0-AUDIT.md 143, docs/DEVICES-PLAN.md 1.2.2): past MIX on the belt, a + lists
+# them; Shift and a press on one opens its list, MAP among it; while mapping, the wheel walks the devices and a knob
+# turned is how far that value follows; MAPPINGS lists them, knob 1 the depth, Delete and a press takes one off.
+speech 1
+tap 42                  # track 2, a synth
+expect type=0
+expect mods=00000000
+cc 14 1
+cc 14 1
+cc 14 1
+cc 14 1
+cc 14 1
+cc 14 1
+cc 14 1
+cc 14 1
+cc 14 1
+cc 14 1
+said Add a modulator
+shot o0-modadd
+tap 3                   # the +: the modulators there are
+said MODULATOR
+expect ovn=3
+tap 3                   # LFO
+expect mods=10000000
+said LFO 1 added
+wait 1300
+shot o1-lfo-at-chain
+tap 42
+said Modulator 1 of 1, LFO. It moves nothing yet
+cc 49 127               # Shift and a press: its list
+tap 3
+cc 49 0
+said LFO 1
+expect ovn=7
+tap 3                   # MAP
+expect mapv=4
+said Mapping LFO 1
+cc 14 127               # the wheel walks back to MIX, the mapping stays
+said Mix
+expect mapv=4
+expect in=1
+cc 71 3                 # knob 1 on MIX: how far LFO 1 moves it
+expect nmap=1
+said LFO 1 to Track Level, 6 percent
+shot o2-mapping
+tap 51                  # Back ends the mapping
+expect mapv=0
+cc 14 1                 # out, and on to LFO 1
+tap 51
+cc 14 1
+cc 49 127
+tap 3
+cc 49 0
+cc 14 1                 # MAPPINGS
+tap 3
+expect ovn=1
+said percent
+cc 71 5                 # knob 1: the depth
+said LFO 1 to
+shot o3-mappings
+cc 49 127               # Shift + knob 1, the fine step, far down: it stops at one percent and never takes the mapping away (review A5)
+cc 71 78
+expect nmap=1
+said Track Level, 1 percent
+cc 71 127               # one more step down goes past nothing to the other side
+cc 49 0
+expect nmap=1
+said Track Level, -1 percent
+tap 3                   # a press: off
+said switched off
+cc 119 127              # Delete and a press: taken away
+tap 3
+cc 119 0
+expect nmap=0
+expect ov=0
+said no longer follows
+cc 119 127              # Delete and a press on LFO 1: removed
+tap 3
+cc 119 0
+expect mods=00000000
+said REMOVED
+expect dev=3
+tap 56                  # undo brings it back
+expect mods=10000000
+state end

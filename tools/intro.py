@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MPL-2.0
+# This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not
+# distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/.
 # The picture shown at launch (docs/M0-AUDIT.md 65): a sheet of frames, each the Move's screen (128 x 64), left to
 # right and top to bottom, made into the file the host plays (module/intro.fdl).
 #   python3 tools/intro.py SHEET.png module/intro.fdl [FRAMES A SECOND, 30]

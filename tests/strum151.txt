@@ -1,0 +1,93 @@
+# STRUM on the Move (docs/M0-AUDIT.md 151, docs/DEVICES-PLAN.md 5.4): put on from the list of instruments, its pads
+# become its own layout, the strings along the bottom (MUTE ALL, six strings, STRUM ALL) and three rows of chords
+# above. A chord pad frets the strings and stays; a string pad plucks one; STRUM ALL strums the chord; MUTE ALL stops
+# them; the capo pads move the capo. Its front item draws the strings; its four pages; the wheel's touch says the chord.
+speech 1
+tap 42                  # track 2, a synth
+cc 49 127               # Shift + Step 7 on its sound: the instruments it could be
+step 7
+cc 49 0
+expect ov=15
+cc 14 10                # past SUB ... QUARTET and WAVES
+said STRUM
+tap 3
+expect eng=10
+wait 1300
+state strum
+led note 68 127         # MUTE ALL red
+led note 83 120         # OPEN white: CHORD starts open
+pad 9 100               # the first chord pad: the scale's first degree's triad, C minor in the project's C minor
+said C minor
+pad 9 0
+led note 76 120         # .. it is white now, and OPEN green
+led note 83 126
+wait 1600
+pad 8 110               # STRUM ALL
+wait 120
+pad 8 0
+wait 200
+peak 300
+tap 3                   # into it: its first page; one turn back, its front item, the strings ringing
+cc 14 127
+expect page=-1
+pad 8 110
+wait 150
+pad 8 0
+shot st-front
+pad 1 100               # MUTE ALL held: they stop, as a palm stops them, in about a tenth of a second
+wait 50
+peak 1
+wait 250
+peak 1
+wait 300
+peak 0
+pad 1 0
+note 9 127              # the wheel touched: the chord, string by string
+said C minor. not played, 3, 1, open, 1, 3
+note 9 0
+pad 18 100              # a seventh: the second degree's, D minor seventh flat five in C minor
+said D minor seventh flat five
+pad 18 0
+pad 32 100              # CAPO up
+said Capo at fret 1
+pad 32 0
+pad 24 100              # CAPO down
+said No capo
+pad 24 0
+pad 4 100               # string 3, plucked alone
+wait 60
+pad 4 0
+peak 300
+wait 300
+cc 14 1                 # the pages: STRINGS
+expect page=0
+wait 300
+shot st0-strings
+note 2 127              # CHORD's card: the shape as a hand frets it
+wait 300
+shot st0-chord
+note 2 0
+cc 14 1                 # PICK
+expect page=1
+note 0 127              # PICK POS's card
+wait 300
+shot st1-pick
+note 0 0
+cc 14 1                 # BODY
+expect page=2
+cc 14 1                 # OWN TUNING
+expect page=3
+cc 14 127               # back to STRINGS
+cc 14 127
+cc 14 127
+note 0 127              # TUNING's card
+wait 300
+shot st0-tuning
+note 0 0
+cc 49 127               # Shift + Step 8: the pad layouts; STRUM's own is there, the fifth
+step 8
+cc 49 0
+expect ov=14
+expect osel=4
+said Six strings along the bottom
+tap 51

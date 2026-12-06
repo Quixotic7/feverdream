@@ -1,4 +1,6 @@
 /* SPDX-License-Identifier: MPL-2.0 */
+/* This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not
+ * distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 /* WOBBLE: an example of a device made outside the engine (devices/README.md).
  *
  * It is a low-pass filter whose cutoff swings up and down in time with the clock. Everything it needs of Feverdream

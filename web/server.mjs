@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
+// This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not
+// distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/.
 // Serves this folder: node web/server.mjs, then open http://localhost:7730/. On this computer only, unless --lan is
 // given: then it is also served to the local network over HTTPS on the next port up (7731), because a browser only
 // allows the audio thread on a secure page, and a plain http:// address on the network is not one. The certificate

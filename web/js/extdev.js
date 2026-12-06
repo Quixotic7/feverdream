@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
+// This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not
+// distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/.
 // Devices from outside, in the page's own engine (docs/M0-AUDIT.md 26).
 //
 // On the Move a device from outside is a native library. In a browser it is the same source built as a WebAssembly

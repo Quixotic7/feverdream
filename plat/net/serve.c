@@ -1,4 +1,6 @@
 /* SPDX-License-Identifier: MPL-2.0 */
+/* This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not
+ * distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 /* The engine behind a socket: see serve.h. Every message is binary and begins with a byte saying what it is.
  *
  *   from a client
@@ -359,14 +361,14 @@ static int on_about(char *out, int cap)
         n += K[i].on && K[i].listen;
     /* waiting: a device's memory has not reached the audio thread yet. listen: pages hearing the host; quiet: the host silent for them;
      * heard and unheard: blocks of sound handed to them, and blocks they were too far behind to be handed */
-    return snprintf(out, (size_t)cap, "{\"feverdream\":1,\"proto\":%d,\"host\":\"%s\",\"faults\":%d,\"worst_us\":%u,\"waiting\":%d,\"states\":%d,\"listen\":%d,\"quiet\":%d,\"heard\":%u,\"unheard\":%u}\n",
-                    PROTO, H.name, fd_host_faults(), fd_host_worst(), x_waiting() | d_waiting(), x_states() + d_states(), n, on && quiet, tapped, lost);
+    return snprintf(out, (size_t)cap, "{\"feverdream\":1,\"version\":\"%s\",\"commit\":\"%s\",\"proto\":%d,\"host\":\"%s\",\"faults\":%d,\"worst_us\":%u,\"waiting\":%d,\"states\":%d,\"listen\":%d,\"quiet\":%d,\"heard\":%u,\"unheard\":%u}\n",
+                    fd_version(), fd_commit(), PROTO, H.name, fd_host_faults(), fd_host_worst(), x_waiting() | d_waiting(), x_states() + d_states(), n, on && quiet, tapped, lost);
 }
 
 /* thirty times a second: what changed to everyone, then what moves to each */
 static void tick(void)
 {
-    static uint8_t buf[MAXC][8192];                     /* a client's telemetry: about 5 KB each */
+    static uint8_t buf[MAXC][12288];                    /* a client's telemetry: about 7 KB each, 10 with four MONITORs */
     static fd_job tj[MAXC];
     char *delta = 0;
     size_t dn = 0;
@@ -455,7 +457,7 @@ static int lib_ask(const char *path, const char *lead, int *place, char *rel, in
     const size_t ln = strlen(lead);
     const char *p = path + ln;
     int n = 0;
-    if (strncmp(path, lead, ln) || p[0] < '0' || p[0] > '3' || (p[1] != '/' && p[1] != 0))
+    if (strncmp(path, lead, ln) || p[0] < '0' || p[0] > '4' || (p[1] != '/' && p[1] != 0))
         return 0;
     *place = p[0] - '0';
     for (p += p[1] ? 2 : 1; *p && n < cap - 1; p++) {
@@ -483,13 +485,15 @@ static char *on_made(const char *path)
 {
     char rel[900];
     int place;
+    if (!strcmp(path, "/report"))                       /* the newest SAVE REPORT made on the Move, for the page to hand over (docs/DEVICES-PLAN.md 8) */
+        return st_report_newest();
     if (!strncmp(path, "/lib/kit/", 9)) {               /* one of the Move's own kits, as a kit of this engine's (docs/M0-AUDIT.md 64) */
         char name[40];
         return lib_ask(path, "/lib/kit/", &place, rel, (int)sizeof rel) && place == 2 ? so_movekit_read(rel, name, (int)sizeof name, 0, 0) : 0;
     }
     if (!strncmp(path, "/lib/inst/", 10))               /* MULTI's instruments (docs/M0-AUDIT.md 101): your own library (0) and the Multisampler module's (3) */
         return lib_ask(path, "/lib/inst/", &place, rel, (int)sizeof rel) && (place == 0 || place == 3) ? so_lib_list2(place, rel, 1) : 0;
-    return lib_ask(path, "/lib/", &place, rel, (int)sizeof rel) && place < 3 ? so_lib_list(place, rel) : 0;
+    return lib_ask(path, "/lib/", &place, rel, (int)sizeof rel) && (place < 3 || place == 4) ? so_lib_list(place, rel) : 0;      /* (4: the projects' kept sounds, docs/M0-AUDIT.md 119) */
 }
 /* POST /libmk/0/folders/name: a folder made. POST /libmv/0/folders/name with the new name as the body: that folder or
  * sound renamed where it lies. POST /libput/0/folders/name.wav with a WAV file as the body: put there. Only place 0,

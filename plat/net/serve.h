@@ -1,4 +1,6 @@
 /* SPDX-License-Identifier: MPL-2.0 */
+/* This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not
+ * distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 /* Feverdream's engine behind a socket (docs/M0-AUDIT.md 5.1, 5.9): a thread that serves the page's files and, to
  * every WebSocket client, the project, its changes and what moves; and takes their commands. The same code serves a
  * headless engine on a desk (tools/host.c) and the engine on the Move (plat/move). */

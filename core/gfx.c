@@ -1,4 +1,8 @@
+/* SPDX-License-Identifier: MPL-2.0 */
+/* This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not
+ * distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 #include <stdlib.h>
+#include <stdio.h>
 #include <string.h>
 
 #include "gfx.h"
@@ -169,8 +173,14 @@ static uint16_t tiny_rows(char c)
     return 0;
 }
 int g_tinyw(const char *t, int k) { const int n = (int)strlen(t); return n ? (n * 4 - 1) * k : 0; }
+char g_drawn[2048];
+int g_drawn_on;
 int g_tiny(gfx *s, int x, int y, const char *t, int v, int k)
 {
+    if (g_drawn_on) {
+        const size_t n = strlen(g_drawn);
+        snprintf(g_drawn + n, sizeof g_drawn - n, "%s|", t);
+    }
     for (; *t; t++, x += 4 * k) {
         const uint16_t rows = tiny_rows(*t);
         int r, c;

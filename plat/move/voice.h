@@ -1,4 +1,6 @@
 /* SPDX-License-Identifier: MPL-2.0 */
+/* This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not
+ * distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 /* The words, spoken (docs/DESIGN.md 3.4, docs/M0-AUDIT.md 34): Feverdream's link to Schwung's screen reader.
  *
  * Schwung speaks through `schwung-tts`, a program of its own (eSpeak NG or Flite) that Schwung's shim starts and that

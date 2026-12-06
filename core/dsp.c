@@ -1,6 +1,12 @@
+/* SPDX-License-Identifier: MPL-2.0 */
+/* This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not
+ * distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 /* The sound, phase 1. TEMPORARY: a very basic subtractive synth and a very basic sampler, there so that the
  * instrument can be played while its real devices are designed. Both sit behind the calls in core.h (d_*), read
  * their values from the parameter tables in devices.c, and take a step's locks as a voice's own copy of a value. */
+#if defined(__aarch64__)
+#include <arm_neon.h>
+#endif
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -32,10 +38,12 @@ typedef struct {
     uint32_t age, mask;
     float vel, ph1, ph2, phs, freq, target, fenv, aenv, ic1, ic2, cut_live;
     float lv[SY_NP];
+    int fade;                                           /* a voice taken for a new note: the frames left of its fade, 0 none (DEVICES-PLAN 7.5) */
 } syn_voice;
+#define TAKE_FADE 132                   /* 3 ms: a voice taken for a new note fades out over this beside it, so its end is no click */
 
 typedef struct {
-    syn_voice v[NSV];
+    syn_voice v[NSV + 1];                               /* (the last: the voice taken last, fading out) */
     float lfo_ph, lfo, sh, last_freq;
     uint32_t age;
 } syn_t;
@@ -72,6 +80,7 @@ typedef struct {
     float fph, fdp;                                     /* FM, RING MOD, SUB OSC: its oscillator's place in its turn, and the step */
     float fol, nlp, nlc;                                /* SUB OSC, NOISE: how loud the sound is now; the noise's filter and how far it lets through */
     float lph, lrnd;                                    /* the LFO: its place in its turn, and the level RANDOM holds */
+    float lfv;                                          /* where it stood over the last stretch, -1..1 (d_now_view shows what it moves) */
 } smp_voice;
 
 typedef struct { smp_voice v[NMV]; uint32_t age; } smp_t;
@@ -80,6 +89,8 @@ static smp_t SMP[FD_NT];
 static sample_t SAM[FD_NT][FD_NSLOT];
 static sample_t BUILT[FD_NBUILTIN];
 static float g_meter[FD_NT + 1], g_gl[FD_NT], g_gr[FD_NT];
+/* the master's limiter (docs/DEVICES-PLAN.md 7.5): its gain now, and the least it was lately, for the meter */
+static float g_lim = 1.0f, g_limshow = 1.0f;
 static uint64_t g_miss[FD_NT];                          /* a bit a place: its sound could not be found, a starter sound stands in */
 uint32_t d_missing(int t)                               /* a bit a pad: a pad whose further layer lacks its sound is marked as one that lacks its own */
 {
@@ -149,7 +160,7 @@ static int syn_run(void *state, const fd_inctx *x, float *l, float *r, int n)
     lfo = lwave == 0 ? sinf(2 * PI * s->lfo_ph) : lwave == 1 ? 4 * fabsf(s->lfo_ph - 0.5f) - 1
           : lwave == 2 ? (s->lfo_ph < 0.5f ? 1.0f : -1.0f) : s->sh;
     s->lfo = lfo;
-    for (k = 0; k < NSV; k++) {
+    for (k = 0; k <= NSV; k++) {                        /* (and the one fading out) */
         syn_voice *v = &s->v[k];
         float fa, fd, fs, fr, aa, ad, as, ar, cut, res, g, kq, a1, a2, a3, amp, mix, sub, noise, det, pw, glide, pitchmod;
         int w1, w2, oct2;
@@ -213,9 +224,13 @@ static int syn_run(void *state, const fd_inctx *x, float *l, float *r, int n)
             v->ic1 = 2 * v1 - v->ic1;
             v->ic2 = 2 * v2 - v->ic2;
             x = v2 * v->aenv * amp;
+            if (v->fade)                                /* taken: down to nothing over TAKE_FADE, then silent */
+                x *= v->fade > 0 ? (float)v->fade-- / TAKE_FADE : 0.0f, v->fade = v->fade ? v->fade : -1;
             l[i] += x;
             r[i] += x;
         }
+        if (v->fade < 0)
+            v->on = 0, v->fade = 0;
         if (v->astage == 2 && v->aenv < 0.0004f)
             v->on = 0;
         if (!(v->ic1 == v->ic1) || fabsf(v->ic1) > 100.0f)          /* a filter gone wrong: silence, never a bang */
@@ -255,6 +270,8 @@ static void syn_on(void *state, const fd_inctx *x, const fd_noteon *q)
         for (v = &s->v[0], k = 1; k < NSV; k++)
             if (s->v[k].age < v->age)
                 v = &s->v[k];
+    if (v->on && v->aenv > 0.0005f)                     /* still sounding: it fades out beside the new note, not cut */
+        s->v[NSV] = *v, s->v[NSV].fade = TAKE_FADE;
     memset(v, 0, sizeof *v);
     v->on = 1, v->gate = 1, v->pitch = pitch, v->vel = (float)vel / 127.0f, v->age = ++s->age;
     v->target = f;
@@ -321,7 +338,18 @@ static int syn_peek(const void *state, const fd_inctx *x, int what, float *out)
     return what == 2 ? best->astage : best->fstage;
 }
 static const fd_inclass C_SUB = { DT_SUB, sizeof(syn_t), syn_on, syn_off, syn_all_off, syn_run, syn_lock, syn_peek, 0 };
-extern const fd_inclass E_FM, E_PLUCK, E_MULTI, E_TONE, E_ELASTI;
+extern const fd_inclass E_FM, E_PLUCK, E_MULTI, E_TONE, E_ELASTI, E_JUNE, E_QUARTET, E_WAVES, E_STRUM, E_EVIL;
+void ev_bind(void *state, int t);
+void ev_unbind(void *state);
+void ev_forget(void);
+void st_bind(void *state, int t);
+void st_unbind(void *state);
+void st_forget(void);
+void qt_bind(void *state, int t);
+void wv_bind(void *state, int t);
+void wv_unbind(void *state);
+void wv_forget(void);
+void ju_bind(void *state, int t);
 void mu_bind(void *state, int t);
 void mu_unbind(void *state);
 void mu_tick(void);
@@ -332,8 +360,49 @@ void mu_tick(void);
  * come the track is silent. The Drum Rack, the sampler and the loop player are the engine's own and are not here. */
 typedef struct { uint32_t id; const fd_inclass *cls; void *st; } in_at;
 static in_at PLT[FD_NT];
-static const fd_inclass *class_of(const fd_track *k) { return k->type != TY_SYNTH ? 0 : k->engine >= EN_N ? r_inclass(k->engine) : k->engine == EN_FM ? &E_FM : k->engine == EN_PLUCK ? &E_PLUCK : k->engine == EN_TONE ? &E_TONE : k->engine == EN_ELASTI ? &E_ELASTI : k->engine == EN_MULTI ? &E_MULTI : &C_SUB; }
+static const fd_inclass *class_of(const fd_track *k) { return k->type != TY_SYNTH ? 0 : k->engine >= EN_N ? r_inclass(k->engine) : k->engine == EN_FM ? &E_FM : k->engine == EN_PLUCK ? &E_PLUCK : k->engine == EN_TONE ? &E_TONE : k->engine == EN_ELASTI ? &E_ELASTI : k->engine == EN_JUNE ? &E_JUNE : k->engine == EN_QUARTET ? &E_QUARTET : k->engine == EN_WAVES ? &E_WAVES : k->engine == EN_STRUM ? &E_STRUM : k->engine == EN_EVIL ? &E_EVIL : k->engine == EN_MULTI || k->engine == EN_ZONES ? &E_MULTI : &C_SUB; }
 void (*d_drop_hook)(const fd_inclass *c, void *state);
+/* An analog synth's output passes a capacitor, which lets no steady offset through. JUNE's, QUARTET's and WAVES'
+ * pulses of any width but a half and STRUM's soft pick leave one, as the real things' would before it (review A6):
+ * a high-pass at 5 Hz on what each of those instruments makes, a track's own. Its state: the last in and out, left
+ * and right */
+static float g_dc[FD_NT][4];
+static int dc_wanted(int engine) { return engine != EN_JUNE; }        /* every instrument (7.5); JUNE takes its own out, as 7.6 has it */
+/* An instrument's level out (docs/DEVICES-PLAN.md 7.5): six notes at velocity 127, at its defaults, peak near -6.5 dB, so
+ * a few tracks together leave the master room. Measured on each; those already there are left as they were */
+static float out_trim(int engine)
+{
+    switch (engine) {
+    case EN_SUB: return 0.596f;         /* -4.5 dB: six notes were -2.0 */
+    case EN_FM: return 0.376f;          /* -8.5 dB: six notes were +1.9 */
+    case EN_PLUCK: return 0.708f;       /* -3.0 dB: six notes were -3.4 */
+    case EN_TONE: return 0.398f;        /* -8.0 dB: six notes were +1.6 */
+    case EN_EVIL: return 0.923f;        /* -0.7 dB: six notes were -5.9 */
+    case EN_QUARTET: return 1.585f;     /* +4.0 dB: one voice for all its keys, it was -19.3 */
+    default: return 1.0f;
+    }
+}
+#define LIM_T 0.891f                    /* -1 dB: where the master's limiter begins */
+#define LIM_ATT 0.044f                  /* about half a millisecond to turn down */
+#define LIM_REL 0.00019f                /* about 120 ms to let go */
+static float lim_knee(float x)          /* past -1 dB, bent softly toward 0 dB: never over it, and no corner */
+{
+    const float ax = fabsf(x), k = 1.0f - LIM_T;
+    if (ax <= LIM_T)
+        return x;
+    return (x < 0 ? -1.0f : 1.0f) * (LIM_T + k * tanhf((ax - LIM_T) / k));
+}
+static void dc_block(float *z, float *l, float *r, int n)
+{
+    const float R = 1.0f - 2.0f * PI * 5.0f / FD_SR;
+    int i;
+    for (i = 0; i < n; i++) {
+        const float yl = l[i] - z[0] + R * z[1], yr = r[i] - z[2] + R * z[3];
+        z[0] = l[i], z[2] = r[i];
+        z[1] = fabsf(yl) < 1e-15f ? 0 : yl, z[3] = fabsf(yr) < 1e-15f ? 0 : yr;
+        l[i] = z[1], r[i] = z[3];
+    }
+}
 static in_at *inst(int t)
 {
     const fd_track *k = &P.t[t];
@@ -346,17 +415,34 @@ static in_at *inst(int t)
             mu_unbind(q->st);                           /* (the rings its voices read the disk through are let go) */
         if (q->cls == &E_ELASTI)
             el_unbind(q->st);
+        if (q->cls == &E_WAVES)
+            wv_unbind(q->st);                           /* (the tables made of its sounds are put by with it) */
+        if (q->cls == &E_STRUM)
+            st_unbind(q->st);                           /* (its picture no longer reads it) */
+        if (q->cls == &E_EVIL)
+            ev_unbind(q->st);
         if (d_drop_hook)
             d_drop_hook(q->cls, q->st);
         d_trash(q->st), q->st = 0;
     }
     q->cls = c, q->id = k->id_src;
+    memset(g_dc[t], 0, sizeof g_dc[t]);                 /* (a new device begins with no offset of the one before held in its blocker) */
     if (c && !q->st)
         q->st = pool_take(pool_of(c->state_size));
     if (c == &E_MULTI && q->st)
         mu_bind(q->st, t);                              /* which track's instrument it plays: MULTI's recordings are the track's, not the state's */
     if (c == &E_ELASTI && q->st)
         el_bind(q->st, t);                              /* .. and whose sound an ELASTICAT reads */
+    if (c == &E_JUNE && q->st)
+        ju_bind(q->st, t);                              /* .. and whose hand a JUNE reads (docs/DEVICES-PLAN.md 5.1) */
+    if (c == &E_QUARTET && q->st)
+        qt_bind(q->st, t);                              /* .. and a QUARTET's (its KEYS PRESS, docs/DEVICES-PLAN.md 5.2) */
+    if (c == &E_WAVES && q->st)
+        wv_bind(q->st, t);                              /* .. and a WAVES': its hand, and its sounds made tables (docs/DEVICES-PLAN.md 5.3) */
+    if (c == &E_STRUM && q->st)
+        st_bind(q->st, t);                              /* .. and a STRUM's: its pressure and its edited shapes (docs/DEVICES-PLAN.md 5.4) */
+    if (c == &E_EVIL && q->st)
+        ev_bind(q->st, t);                              /* .. and an EVIL GENIUS's: its own shapes, its picture (docs/DEVICES-PLAN.md 5.5) */
     return q;
 }
 int d_plan(void)
@@ -384,7 +470,11 @@ int d_waiting(void)                                     /* 1: an instrument's me
 }
 static fd_inctx ctx_of(int t)
 {
-    const fd_inctx x = { FD_SR, P.bpm, 0, P.t[t].synth };
+    static float G[FD_NT][FD_NSYNV];                    /* a synth's values where the track's modulators have them now (docs/DEVICES-PLAN.md 1.2) */
+    fd_inctx x = { FD_SR, P.bpm, 0, P.t[t].synth };
+    memcpy(G[t], P.t[t].synth, sizeof G[t]);
+    if (md_mod(t, P.t[t].id_src, G[t], FD_NSYNV))
+        x.v = G[t];
     return x;
 }
 /* a step's locks on one device: a bit a value, and what each is locked at */
@@ -397,6 +487,129 @@ static uint32_t locks_of(const fd_clip *c, int step, uint32_t id, float *lv, uin
             w[c->l[i].param >> 5] |= 1u << (c->l[i].param & 31), lv[c->l[i].param] = c->l[i].v, any = 1;
     (void)any;
     return w[0];                                        /* the first 32 as one word; all of them are in w */
+}
+/* ---- what is played (core.h, d_now_note): sixteen devices a track, the one longest unheard given up for another */
+#define NOW_N 16
+#define NOW_E 24
+typedef struct { uint32_t inst; uint8_t n, par[NOW_E], off[NOW_E]; float v[NOW_E]; } now_rec;
+static now_rec NOWT[FD_NT][NOW_N];
+static uint8_t g_nowat[FD_NT];
+static void now_put(now_rec *r, int par, int off, float v)
+{
+    int i;
+    for (i = 0; i < r->n; i++)
+        if (r->par[i] == par) {
+            if (!off || r->off[i])                      /* a lock stands over what a source adds */
+                r->off[i] = (uint8_t)off, r->v[i] = v;
+            return;
+        }
+    if (r->n < NOW_E)
+        r->par[r->n] = (uint8_t)par, r->off[r->n] = (uint8_t)off, r->v[r->n] = v, r->n++;
+}
+void d_now_note(int t, uint32_t inst, const fd_clip *c, int step, const float *add, int np, int merge)
+{
+    now_rec *r = 0;
+    int i;
+    t &= FD_NT - 1;
+    for (i = 0; i < NOW_N && !r; i++)
+        if (NOWT[t][i].inst == inst)
+            r = &NOWT[t][i];
+    if (!r) {                                           /* (a note that moves nothing takes no place from one that does) */
+        int any = 0;
+        for (i = 0; c && i < c->nl && !any; i++)
+            any = c->l[i].step == step && c->l[i].inst == inst;
+        for (i = 0; add && i < np && !any; i++)
+            any = add[i] != 0;
+        if (!any)
+            return;
+        r = &NOWT[t][g_nowat[t]++ % NOW_N], r->inst = inst, r->n = 0;
+    }
+    if (!merge)
+        r->n = 0;
+    for (i = 0; c && i < c->nl; i++)
+        if (c->l[i].step == step && c->l[i].inst == inst && c->l[i].param < FD_NINSTV)
+            now_put(r, c->l[i].param, 0, c->l[i].v);
+    for (i = 0; add && i < np; i++)
+        if (add[i] != 0)
+            now_put(r, i, 1, add[i]);
+}
+int d_now_view(int t, uint32_t *out)
+{
+    const fd_track *tr = &P.t[t &= FD_NT - 1];
+    int n = 0, i, k;
+#define NOW_W(id, par, val) do { const float f_ = (val); if (n < (FD_NOWV - 1) / 3) { out[1 + 3 * n] = (id), out[2 + 3 * n] = (uint32_t)(par); memcpy(&out[3 + 3 * n], &f_, 4); n++; } } while (0)
+    for (i = 0; i < NOW_N; i++)
+        for (k = 0; k < NOWT[t][i].n; k++)
+            NOW_W(NOWT[t][i].inst, NOWT[t][i].par[k] | (NOWT[t][i].off[k] ? 256 : 0), NOWT[t][i].v[k]);
+    for (i = 0; i < FD_NINS; i++) {                     /* what the last trig holds on its effects */
+        const float *v;
+        const int m = tr->ins[i] != IN_NONE ? x_lock_held(t, i, &v) : 0;
+        for (k = 0; k < FD_INSP && m; k++)
+            if ((m >> k) & 1)
+                NOW_W(tr->id_ins[i], k, v[k]);
+    }
+    for (i = 0; i < tr->nmap; i++) {                    /* what the hand is doing now: the wheels and pressure, to every value mapped to them */
+        const fd_map *m = &tr->map[i];
+        if (m->layer != ML_EXP || m->src == XS_VEL || m->src >= XS_N || (m->flags & MF_OFF) || m->param >= FD_NINSTV)
+            continue;
+        NOW_W(m->inst, m->param | 256 | 1024, m->a * (m->src == XS_BEND ? 2 * md_expr(t, XS_BEND) - 1 : md_expr(t, m->src)));
+    }
+    for (i = 0; i < tr->nmap; i++) {                    /* what the track's modulators add now, on every device they reach (docs/DEVICES-PLAN.md 7.2) */
+        const fd_map *m = &tr->map[i];
+        if (m->layer != ML_MOD || m->src >= FD_NMOD || (m->flags & MF_OFF) || m->param >= FD_NINSTV)
+            continue;
+        NOW_W(m->inst, m->param | 256 | 1024, m->a * mods_out(t, m->src));
+    }
+    if (tr->type == TY_SYNTH && tr->engine == EN_ELASTI) {      /* ELASTICAT's own matrix, in each value's own measure (ec_dsp.c, ec_filter.c): an octave of pitch, the whole of the cutoff's reach, half the resonance's, the level again, the pan's whole width */
+        float m[5];
+        if (el_mods(t, m)) {
+            const float by[5] = { 12 * m[0], m[1], 0.5f * m[2], tr->synth[EL_LEVEL] * m[3], 0.5f * m[4] };
+            static const uint8_t id[5] = { EL_PITCH, EL_CUT, EL_RES, EL_LEVEL, EL_PAN };
+            for (i = 0; i < 5; i++)
+                if (m[i] != 0)
+                    NOW_W(tr->id_src, id[i] | 512 | 1024, by[i]);
+        }
+    }
+    /* an instrument's own LFO, as it moves the values it is sent to (docs/M0-AUDIT.md 113) */
+    if (tr->type == TY_SYNTH && PLT[t].st && PLT[t].cls == &C_SUB) {       /* SUB: its cutoff, three octaves either way at the most, of the knob's nine and a bit */
+        const syn_t *s = PLT[t].st;
+        int on = 0;
+        for (k = 0; k < NSV; k++)
+            on |= s->v[k].on;
+        if (on && tr->synth[SY_LCUT] > 0.001f)
+            NOW_W(tr->id_src, SY_CUT | 512 | 1024, s->lfo * tr->synth[SY_LCUT] * 3.0f * 0.693147f / logf(600.0f));
+    } else if (tr->type == TY_SYNTH && PLT[t].st && PLT[t].cls == &E_TONE) {       /* FM TONE: its three, each on the value its DEST names, as its own editor shows them */
+        uint8_t id[24];
+        float v[24];
+        const int m = tn_moved(PLT[t].st, id, v, 24);
+        for (i = 0; i < m; i++)
+            NOW_W(tr->id_src, id[i] | 1024, v[i]);
+    } else if (tr->type != TY_SYNTH) {                  /* a sampler, a kit's pads: each sound's newest voice, on its tune, level, pan and filter */
+        const smp_voice *nw[FD_NSLOT] = { 0 };
+        for (k = 0; k < NMV; k++) {
+            const smp_voice *v = &SMP[t].v[k];
+            if (v->on && v->slot < FD_NSLOT && (!nw[v->slot] || v->t < nw[v->slot]->t))
+                nw[v->slot] = v;
+        }
+        for (i = 0; i < FD_NSLOT; i++) {
+            const smp_voice *v = nw[i];
+            const float *q = v ? v->p : 0, lf = v ? v->lfv : 0;
+            const uint32_t sid = v ? m_src_inst(tr, i) : 0;
+            if (!v)
+                continue;
+            if (q[SM_LPITCH] > 0.001f)
+                NOW_W(sid, SM_TUNE | 512 | 1024, lf * q[SM_LPITCH] * q[SM_LPITCH] * 12.0f / 48.0f);
+            if (q[SM_LVOL] > 0.001f)
+                NOW_W(sid, SM_LEVEL | 512 | 1024, q[SM_LEVEL] * (sqrtf(1.0f - q[SM_LVOL] * (0.5f - 0.5f * lf)) - 1.0f));
+            if (q[SM_LPAN] > 0.001f)
+                NOW_W(sid, SM_PAN | 512 | 1024, lf * q[SM_LPAN] * 0.5f);
+            if (q[SM_LFILT] > 0.001f)
+                NOW_W(sid, SM_CUT | 512 | 1024, lf * q[SM_LFILT] * 0.35f);
+        }
+    }
+#undef NOW_W
+    out[0] = (uint32_t)n;
+    return n;
 }
 static int locks_any(const uint32_t *w) { int i, a = 0; for (i = 0; i < FD_NINSTV / 32; i++) a |= w[i] != 0; return a; }
 
@@ -468,9 +681,12 @@ static void smp_render(int t, float *l, float *r, int n)
         g_voices++;
         {                                               /* a value turned while it sounds: taken now, but for the ones its step locked */
             const float *base = P.t[t].slot[v->slot & (FD_NSLOT - 1)].p;
-            float p[SM_NP], lv[SM_NP];
+            float p[SM_NP], lv[SM_NP], bm[SM_NP];
             uint32_t lm;
             int j, turned = 0;
+            memcpy(bm, base, sizeof bm);                /* .. and where the track's modulators have it now (docs/DEVICES-PLAN.md 1.2) */
+            if (md_mod(t, m_src_inst(&P.t[t], v->slot), bm, SM_NP))
+                base = bm;
             memcpy(lv, v->mo, sizeof lv);               /* .. and what follows a source: the note's own part, and where the hand has the wheels now */
             lm = (P.t[t].nmap ? md_live(t, m_src_inst(&P.t[t], v->slot), lv, SM_NP) : 0) | v->mm;
             for (j = 0; j < SM_NP; j++) {
@@ -497,6 +713,7 @@ static void smp_render(int t, float *l, float *r, int n)
                            : wave == 4 ? v->lrnd : sinf(2 * PI * ph), pan;
                 if (wave == 4 && v->t == 0)
                     lf = v->lrnd = frand();
+                v->lfv = lf;
                 v->lph += expmap(0.1f, 30, q[SM_LRATE]) * (float)n / FD_SR;
                 if (v->lph >= 1)
                     v->lph -= floorf(v->lph), v->lrnd = frand();
@@ -798,11 +1015,13 @@ static void smp_on(int t, int slot, int pitch, int vel, float share, const fd_cl
     if (!sm->d || sm->n < 2)
         return;
     memcpy(p, tr->slot[slot].p, sizeof p);
+    md_mod(t, m_src_inst(tr, slot), p, SM_NP);          /* where the modulators have it now; a step's lock over that */
     if (c)
         for (i = 0; i < c->nl; i++)
             if (c->l[i].step == step && c->l[i].inst == m_src_inst(tr, slot) && c->l[i].param < SM_NP)
                 p[c->l[i].param] = c->l[i].v, mask |= 1u << c->l[i].param;
     mm = md_offs(mo, SM_NP);                            /* what follows a source (docs/M0-AUDIT.md 80): the note's own part is kept with the voice, the hand's is asked again each stretch */
+    d_now_note(t, m_src_inst(tr, slot), c, step, mo, SM_NP, 0);
     memcpy(lv, mo, sizeof lv);
     lm = mm | md_live(t, m_src_inst(tr, slot), lv, SM_NP);
     for (i = 0; i < SM_NP && lm; i++)
@@ -855,12 +1074,127 @@ static void smp_off(int t, int pitch)
  *   SM_EDGE  nothing past it and the two do not meet: the head is let down just before the end, so there is no click */
 enum { SM_PAST, SM_WRAP, SM_EDGE };
 typedef struct { int on, slot, rev, wait, hold, seam; double s, e, pos, inc, left; float g, dg; } lp_head;
+/* WARP (docs/M0-AUDIT.md 123): the stretch lasts the clip's length, as REPITCH's does, and keeps its own pitch (or
+ * the pitch PITCH gives it). Two grains, each under a raised cosine and half a grain apart, so together they are
+ * always whole. A grain reads the sound at the pitch's speed from where the clock says the stretch should be; so
+ * the time is the clock's and the pitch is the reading's. What makes it sound whole rather than grainy is where
+ * each grain starts: near the clock's place, the spot whose wave is most like what the grain before would have
+ * gone on to play (waveform similarity overlap-add). At the sound's own speed and pitch that spot is the very
+ * next frame, and the sound comes out as it went in. */
+#define WG 1536                                         /* a grain, in frames out: 35 ms */
+#define WH (WG / 2)
+#define WD 256                                          /* how far either side of the clock's place a grain may start: 6 ms */
+#define WL 384                                          /* how much wave is compared */
+typedef struct { int on, age; double pos; } wp_grain;
 typedef struct {
     lp_head h[2];
     int clip, slot, armed, c, n;
     double end, tpf, last;
+    wp_grain w[2];                                      /* WARP's two grains */
+    int won, wfresh, wnext, wk, wslot, wrev;
+    int wpre;                                           /* a search done early for the next grain (wp_ahead): 1 while it holds */
+    double wpre_want, wpre_off, wpre_rate, wpre_ws, wpre_wlen;
+    int fmode;                                          /* the mode the block before played in, or -1: FREE takes over where another left off */
+    double fcyc;                                        /* FREE: the turn of the clip that has had its head */
+    double ws, wlen, wrate, wloop, wt0;
 } lp_t;
 static lp_t LP[FD_NT];
+static float WHANN[WG];
+/* the stretch read at a place along it, round and round; a place between two frames is on the line between them */
+static inline float wp_rd(const sample_t *q, const lp_t *z, double pos)
+{
+    double u = fmod(pos, z->wlen), x;
+    int ix, jx;
+    if (u < 0)
+        u += z->wlen;
+    x = z->wrev ? z->ws + z->wlen - 1 - u : z->ws + u;
+    ix = (int)x, jx = ix + 1;
+    ix = ix < 0 ? 0 : ix >= q->n ? q->n - 1 : ix, jx = jx < 0 ? 0 : jx >= q->n ? q->n - 1 : jx;
+    return q->d[ix] + (q->d[jx] - q->d[ix]) * (float)(x - (double)(int)x);
+}
+/* n places two frames apart, from pos on: as wp_rd reads each, with the place along the stretch found once and
+ * stepped, not found again for every one */
+static void wp_run(const sample_t *q, const lp_t *z, double pos, float *out, int n)
+{
+    double u = fmod(pos, z->wlen);
+    int j;
+    if (u < 0)
+        u += z->wlen;
+    for (j = 0; j < n; j++) {
+        const double x = z->wrev ? z->ws + z->wlen - 1 - u : z->ws + u;
+        int ix = (int)x, jx = ix + 1;
+        ix = ix < 0 ? 0 : ix >= q->n ? q->n - 1 : ix, jx = jx < 0 ? 0 : jx >= q->n ? q->n - 1 : jx;
+        out[j] = q->d[ix] + (q->d[jx] - q->d[ix]) * (float)(x - (double)(int)x);
+        u += 2;
+        while (u >= z->wlen && z->wlen > 0)
+            u -= z->wlen;
+    }
+}
+/* a sum of products, four at a time: on the Move's processor four in one instruction, and elsewhere the same four
+ * sums in the same order, so every machine gets the same number (docs/M0-AUDIT.md 128). n is a multiple of four */
+static inline float wp_dot(const float *a, const float *b, int n)
+{
+    int j;
+#if defined(__aarch64__)
+    float32x4_t s = vdupq_n_f32(0);
+    for (j = 0; j < n; j += 4)
+        s = vaddq_f32(s, vmulq_f32(vld1q_f32(a + j), vld1q_f32(b + j)));
+    return (vgetq_lane_f32(s, 0) + vgetq_lane_f32(s, 1)) + (vgetq_lane_f32(s, 2) + vgetq_lane_f32(s, 3));
+#else
+    float s0 = 0, s1 = 0, s2 = 0, s3 = 0;
+    for (j = 0; j < n; j += 4)
+        s0 += a[j] * b[j], s1 += a[j + 1] * b[j + 1], s2 += a[j + 2] * b[j + 2], s3 += a[j + 3] * b[j + 3];
+    return (s0 + s1) + (s2 + s3);
+#endif
+}
+/* where the next grain starts: within WD of want, the place whose wave is most like the wave at nat, where the
+ * grain before it would have gone on. Every second frame is compared: enough to tell, at a quarter of the work.
+ * This is the one thing WARP does in a burst, once a grain, and eight clips can do it in the same block: the
+ * strength of the wave under the window is carried along from one place to the next, not summed again */
+static double wp_find(const sample_t *q, const lp_t *z, double nat, double want)
+{
+    float ref[WL / 2], cand[WD + WL / 2 + 1], best = -1e30f, e;
+    int d, at = 0;
+    wp_run(q, z, nat, ref, WL / 2);
+    wp_run(q, z, want - WD, cand, WD + WL / 2 + 1);
+    e = wp_dot(cand, cand, WL / 2);
+    for (d = 0; d <= WD; d++) {
+        const float c = wp_dot(ref, cand + d, WL / 2) / sqrtf((e > 0 ? e : 0) + 1e-9f);
+        if (c > best)
+            best = c, at = d;
+        e += cand[d + WL / 2] * cand[d + WL / 2] - cand[d] * cand[d];
+    }
+    return want - WD + 2 * at;
+}
+
+/* The searches spread over blocks (docs/M0-AUDIT.md 129). Every WARP clip starts a grain every WH frames, six
+ * blocks, and clips started together search in the same block: eight were 548 us of one block on the Move and
+ * nothing in the five after. A grain's start is known before it is due: the clock's place then, and where the grain
+ * before will have read to. So a clip whose next grain is due in a later block searches for it now, if this block
+ * has not had its two searches already; what it finds is kept as the distance from the clock's place. When the
+ * grain is due, a search kept for the same place (the tempo, the pitch and the stretch unchanged) is used; anything
+ * else, or none kept, is searched there and then, as before. */
+static int g_wpeach = 2, g_wpleft, g_wpdone;          /* searches a block may do early; left this block; done this block */
+static void wp_ahead(const sample_t *q, lp_t *z, int n)
+{
+    const wp_grain *o = &z->w[z->wk];
+    const int due = z->wnext > 0 ? z->wnext : 0;
+    double want;
+    if (z->wpre || !z->won || z->wfresh || !o->on || due < n || o->age + due >= WG || g_wpleft <= 0)
+        return;
+    g_wpleft--, g_wpdone++;
+    want = fmod(z->wt0 + due * z->tpf, z->wloop) / z->wloop * z->wlen;
+    z->wpre_off = wp_find(q, z, o->pos + due * z->wrate, want) - want;
+    z->wpre_want = want, z->wpre_rate = z->wrate, z->wpre_ws = z->ws, z->wpre_wlen = z->wlen, z->wpre = 1;
+}
+/* the next grain's start: the search kept for it when it still fits, else one now */
+static double wp_next(const sample_t *q, lp_t *z, double nat, double want)
+{
+    const int kept = z->wpre && fabs(z->wpre_want - want) < 1 && z->wpre_rate == z->wrate && z->wpre_ws == z->ws && z->wpre_wlen == z->wlen;
+    z->wpre = 0;
+    g_wpdone += !kept;
+    return kept ? want + z->wpre_off : wp_find(q, z, nat, want);
+}
 
 /* does the stretch's end meet its start? The step from its last frame to its first is no bigger than the steps the
  * sound takes anyway on either side of the seam */
@@ -929,7 +1263,14 @@ static void lp_render(int t, float *l, float *r, int n)
         const double nat = (double)sm->rate / FD_SR * pow(2.0, (double)lroundf(v[LP_PITCH]) / 12.0);
         const int fresh = z->clip != z->c || z->slot != slot || t1 < z->last;
         lp_head *h = &z->h[0];
-        if (mode == LM_REPITCH) {                       /* the stretch lasts the clip's length, whatever that does to its pitch */
+        if (mode == LM_WARP) {                          /* as long as the clip, at its own pitch: grains, made below */
+            if (h->on && h->dg >= 0)
+                lp_down(z);
+            if (fresh || !z->won || z->wrev != rev || z->ws != s || z->wlen != len)
+                z->wfresh = 1, z->wpre = 0;
+            z->won = 1, z->wslot = slot, z->wrev = rev, z->ws = s, z->wlen = len, z->wrate = nat, z->wloop = loop, z->wt0 = t0;
+        } else if (mode == LM_REPITCH) {                /* the stretch lasts the clip's length, whatever that does to its pitch */
+            z->won = 0;
             const double inc = len * z->tpf / loop, want = fmod(t0, loop) / loop * len;
             if (fresh || !h->on || h->dg < 0 || h->rev != rev || h->left < 1e17 || h->s != s || h->e != e || fabs(h->pos - want) > 16) {
                 const double room = rev ? s : sm->n - e;        /* how much of the sound lies past the stretch, the way it is read */
@@ -941,6 +1282,26 @@ static void lp_render(int t, float *l, float *r, int n)
             const double st = mode == LM_FREE ? loop : FD_STEP * 4.0 / (double)(1 << ((int)(v[LP_GRID] + 0.5f) & 3));
             const double gate = mode == LM_FREE ? 1 : 0.05 + 0.95 * (v[LP_GATE] < 0 ? 0 : v[LP_GATE] > 1 ? 1 : v[LP_GATE]);
             double u = ceil(t0 / st - 1e-9);
+            z->won = 0;
+            if (mode == LM_FREE) {
+                /* FREE's head is started on the clip's first beat, and that alone left a change waiting for the
+                 * next turn: another pitch was not heard, and FREE chosen while another mode played was silent,
+                 * until the clip came round (docs/M0-AUDIT.md 125). So: its own head takes a new pitch where it
+                 * is; and a turn that has no head of FREE's yet is given one now, at the place the head before it
+                 * had reached, or with none where the clock puts it */
+                const double cyc = floor(t0 / loop + 1e-9);
+                const int live = h->on && h->dg >= 0 && !fresh && h->s == s && h->e == e, mine = live && h->left < 1e17 && h->rev == rev && z->fmode == LM_FREE;
+                if (mine)
+                    h->inc = nat;
+                else if (!(u * st < t1) && (z->fmode != LM_FREE || z->fcyc != cyc || fresh || live)) {
+                    double at = live ? (h->rev == rev ? h->pos : len - 1 - h->pos)
+                        : z->fmode >= 0 && z->fmode != LM_FREE && !fresh ? fmod(t0, loop) / loop * len : fmod(t0, loop) / z->tpf * nat;
+                    at = at < 0 ? 0 : at;
+                    if (at < len - 64)
+                        lp_start(z, slot, s, e, rev, at, nat, len - at, 0);
+                    z->fcyc = cyc;
+                }
+            }
             if (h->on && h->dg >= 0 && (h->left > 1e17 || h->rev != rev))     /* REPITCH's head, or one read the other way: let down */
                 lp_down(z);
             for (; u * st < t1; u += 1) {
@@ -948,12 +1309,48 @@ static void lp_render(int t, float *l, float *r, int n)
                 int wait = (int)((u * st - t0) / z->tpf);
                 wait = wait < 0 ? 0 : wait >= z->n ? z->n - 1 : wait;
                 lp_start(z, slot, s, e, rev, at, nat, (mode == LM_FREE ? len : st / loop * len) * gate, wait);
+                z->fcyc = u;
             }
         }
-        z->clip = z->c, z->slot = slot, z->last = t1;
+        z->clip = z->c, z->slot = slot, z->last = t1, z->fmode = mode;
     } else
-        lp_down(z);
+        lp_down(z), z->won = 0, z->fmode = -1;
     z->armed = 0;
+    if (z->won || z->w[0].on || z->w[1].on) {           /* WARP's grains: new ones while it plays, and the last of them out when it stops */
+        const sample_t *q = &SAM[t][z->wslot & (FD_NPAD - 1)];
+        if (!WHANN[WH])
+            for (i = 0; i < WG; i++)
+                WHANN[i] = 0.5f - 0.5f * cosf(6.2831853f * (float)i / (float)WG);
+        if (!q->d || q->n < 16 || z->wlen < 8)
+            z->w[0].on = z->w[1].on = 0;
+        else {
+            g_voices++;
+            wp_ahead(q, z, n);
+            for (i = 0; i < n; i++) {
+                float y = 0;
+                if (z->won && (z->wfresh || z->wnext <= 0)) {
+                    wp_grain *o = &z->w[z->wk], *g = &z->w[z->wk ^= 1];
+                    const double want = fmod(z->wt0 + i * z->tpf, z->wloop) / z->wloop * z->wlen;
+                    /* a first grain starts whole, so the sound's first moment is not faded in; any other where its wave fits */
+                    g->pos = z->wfresh || !o->on ? want : wp_next(q, z, o->pos, want);
+                    g->age = z->wfresh ? WH : 0, g->on = 1;
+                    z->wfresh = 0, z->wnext = WH;
+                }
+                z->wnext--;
+                for (k = 0; k < 2; k++) {
+                    wp_grain *g = &z->w[k];
+                    if (!g->on)
+                        continue;
+                    y += WHANN[g->age] * wp_rd(q, z, g->pos);
+                    g->pos += z->wrate;
+                    if (++g->age >= WG)
+                        g->on = 0;
+                }
+                y *= level;
+                l[i] += y, r[i] += y;
+            }
+        }
+    }
     for (k = 0; k < 2; k++) {
         lp_head *h = &z->h[k];
         const sample_t *q = &SAM[t][h->slot & (FD_NPAD - 1)];
@@ -1055,8 +1452,11 @@ int d_lay_next(int t, int pad)
  * hand is doing added (a macro that holds it has already put it where it stands) */
 static float strip_now(int t, const fd_slot *ps, int id, const fd_clip *c, int step)
 {
-    float v = ps->strip[id], add[PS_NP] = { 0 };
+    float v = ps->strip[id], add[PS_NP] = { 0 }, sv[PS_NP];
     int i;
+    memcpy(sv, ps->strip, sizeof sv);
+    if (md_mod(t, ps->sid, sv, PS_NP))                  /* where the modulators have it now (docs/DEVICES-PLAN.md 1.2) */
+        v = sv[id];
     for (i = 0; c && i < c->nl; i++)
         if (c->l[i].step == step && c->l[i].inst == ps->sid && c->l[i].param == id)
             return c->l[i].v < 0 ? 0 : c->l[i].v > 1 ? 1 : c->l[i].v;
@@ -1123,6 +1523,7 @@ static void kit_hit(int t, int pad, int pitch, int vel, const fd_clip *c, int st
     int live[FD_NLAY], nl, i, solo = 0;
     float sh[FD_NLAY] = { 0 };
     g_hits[t][pad]++, g_lvel[t][pad] = (uint8_t)vel;
+    d_now_note(t, ps->sid, c, step, 0, 0, 0);
     if (group)                                          /* its choke group's other pads fall silent */
         smp_choke(t, group, pad), e_choke(t, group, pad), sq_drop(t, (pad + 1) * 64 + (group & 63));
     nl = lay_live(tr, pad, live);
@@ -1289,9 +1690,20 @@ void d_lay_hear(int t, int pad, int layer, int vel)
         kit_on(t, pad & (FD_NPAD - 1), 36 + (pad & (FD_NPAD - 1)), vel > 127 ? 127 : vel, 0, 0, layer);
 }
 
+/* a synth track's newest note, for a page's envelopes (docs/M0-AUDIT.md 115): the frame it began on and the frame it was let go on */
+static uint64_t g_clockf, g_non[FD_NT], g_noff[FD_NT];
+static uint8_t g_npitch[FD_NT];
+float d_note_age(int t, float *rel)
+{
+    t &= FD_NT - 1;
+    *rel = g_noff[t] ? (float)(g_clockf - g_noff[t]) / FD_SR : -1;
+    return g_non[t] ? (float)(g_clockf - g_non[t]) / FD_SR : -1;
+}
 void d_note_on(int t, int pitch, int vel, const fd_clip *c, int step, int slide)
 {
     const fd_track *tr = &P.t[t];
+    if (tr->type == TY_SYNTH)
+        g_non[t] = g_clockf + 1, g_noff[t] = 0, g_npitch[t] = (uint8_t)pitch;
     if (tr->type == TY_AUDIO || tr->type == TY_EMPTY)   /* no notes: its clips are sound already. Or no instrument to play them */
         return;
     if (tr->type == TY_SYNTH) {
@@ -1301,8 +1713,9 @@ void d_note_on(int t, int pitch, int vel, const fd_clip *c, int step, int slide)
             uint32_t lw[FD_NINSTV / 32], lm = locks_of(c, step, tr->id_src, lv, lw), mm;
             int i;
             md_note(t, 0, tr->id_src, &vel);            /* what follows a source lands where the source puts it, for this note (docs/M0-AUDIT.md 80): as a lock would, and a step's own lock comes first */
-            if (tr->engine == EN_TONE || tr->engine == EN_ELASTI) {     /* more values than 32: a bit for each of them. (Only a value that turns smoothly is mapped, and those are kept 0..1 here as everywhere) */
+            if (tr->engine == EN_TONE || tr->engine == EN_ELASTI || (tr->engine >= EN_JUNE && tr->engine < EN_N)) {     /* more values than SUB's (JUNE has 30, the rest more than 32): a bit for each of them. (Only a value that turns smoothly is mapped, and those are kept 0..1 here as everywhere) */
                 uint32_t mw[FD_NINSTV / 32];
+                md_offs_wide(add, FD_NINSTV), d_now_note(t, tr->id_src, c, step, add, FD_NINSTV, 0);
                 md_wide(t, tr->id_src, add, FD_NINSTV, mw);
                 for (i = 0; i < FD_NINSTV; i++)
                     if (((mw[i >> 5] & ~lw[i >> 5]) >> (i & 31)) & 1u) {
@@ -1311,7 +1724,7 @@ void d_note_on(int t, int pitch, int vel, const fd_clip *c, int step, int slide)
                     }
                 lm = lw[0];
             } else {
-                mm = md_offs(add, SY_NP), mm |= md_live(t, tr->id_src, add, SY_NP);
+                mm = md_offs(add, SY_NP), d_now_note(t, tr->id_src, c, step, add, SY_NP, 0), mm |= md_live(t, tr->id_src, add, SY_NP);
                 for (i = 0; i < SY_NP && mm; i++)
                     if (((mm & ~lm) >> i) & 1u) {
                         const float v = tr->synth[i] + add[i];
@@ -1338,6 +1751,8 @@ void d_note_on(int t, int pitch, int vel, const fd_clip *c, int step, int slide)
 
 void d_note_off(int t, int pitch)
 {
+    if (P.t[t].type == TY_SYNTH && g_non[t] && !g_noff[t] && g_npitch[t] == (uint8_t)pitch)
+        g_noff[t] = g_clockf + 1;
     if (P.t[t].type == TY_SYNTH) {
         const in_at *q = inst(t);
         const fd_inctx x = ctx_of(t);
@@ -1355,6 +1770,9 @@ void d_all_off(int t)
     lp_down(&LP[t]);
     sq_drop(t, -1);
     x_lock_clear(t);                                    /* nothing a step locked on its effects outlives the notes */
+    memset(NOWT[t], 0, sizeof NOWT[t]);
+    if (g_non[t] && !g_noff[t])
+        g_noff[t] = g_clockf + 1;
     for (k = 0; k < NMV; k++)
         if (SMP[t].v[k].on)
             SMP[t].v[k].gate = 0, SMP[t].v[k].stage = 2, SMP[t].v[k].mode = 0;
@@ -1398,6 +1816,12 @@ void d_trigless(int t, const fd_clip *c, int step)
     const in_at *q = inst(t);
     float lv[FD_NINSTV];
     uint32_t m, lw[FD_NINSTV / 32];
+    {
+        int i;
+        for (i = 0; i < c->nl; i++)                     /* what is played (d_now_note): this step's locks are added to what holds */
+            if (c->l[i].step == step && (i == 0 || c->l[i - 1].step != step || c->l[i - 1].inst != c->l[i].inst))
+                d_now_note(t, c->l[i].inst, c, step, 0, 0, 1);
+    }
     if (P.t[t].type == TY_KIT) {                        /* a kit: each lock goes to the sampler voices its pad or layer is sounding, and is theirs until they end */
         int i, k;
         for (i = 0; i < c->nl; i++) {
@@ -1436,9 +1860,47 @@ float d_live(int t, int id)
     const in_at *q = inst(t);
     const fd_inctx x = ctx_of(t);
     float v = (float)id;
-    if (!q->st || !q->cls->peek || !q->cls->peek(q->st, &x, 0, &v))    /* only an instrument that shows its newest voice is read back */
-        return dev_get(t, DV_SOUND, id);
-    return v;
+    if (q->st && q->cls->peek && q->cls->peek(q->st, &x, 0, &v))
+        return v;
+    if (P.t[t].type == TY_SYNTH && id >= 0 && id < FD_NSYNV)     /* no voice to ask: where the track's modulators have it this block (7.2) */
+        return x.v[id];
+    return dev_get(t, DV_SOUND, id);
+}
+/* Any value of a track's devices as it is heard now (docs/DEVICES-PLAN.md 7.2), in the measure it is kept in: the
+ * instrument's as its newest voice has it (d_live); a kit pad's or a sampler's, an effect's (a held lock first), a MIDI
+ * effect's, a modulator's and the mix's where the track's modulators, and the hand and the random sources on a device
+ * no note carries, put it this block. A value that moves in steps is where it is kept (a macro moves that). The Move's
+ * pictures and knob lights read this; the page reads the same moves from d_now_view */
+float d_live_at(int t, int dv, int id)
+{
+    const fd_track *k = &P.t[t &= FD_NT - 1];
+    const fd_dev *d = dev_of(t, dv);
+    const fd_param *q = d ? dev_param(d, id) : 0;
+    float a[FD_NINSTV];
+    uint32_t inst = 0;
+    if (dv == DV_SOUND && k->type == TY_SYNTH)
+        return d_live(t, id);
+    if (!q || q->kind != K_CONT || id < 0 || id >= FD_NINSTV)
+        return dev_get(t, dv, id);
+    memset(a, 0, sizeof a);
+    a[id] = dev_get(t, dv, id);
+    if (dv == DV_SOUND && (k->type == TY_KIT || k->type == TY_SAMPLER))
+        inst = m_src_inst(k, m_cur_slot(k));
+    else if (DV_INS_SLOT(dv) >= 0) {
+        const float *hv;
+        const int s = DV_INS_SLOT(dv), m = k->ins[s] != IN_NONE ? x_lock_held(t, s, &hv) : 0;
+        if (id < FD_INSP && (m >> id & 1))
+            a[id] = hv[id];
+        inst = k->id_ins[s];
+    } else if (DV_MFX_SLOT(dv) >= 0)
+        inst = k->id_mfx[DV_MFX_SLOT(dv)];
+    else if (DV_MOD_SLOT(dv) >= 0)
+        inst = k->id_mod[DV_MOD_SLOT(dv)];
+    else if (dv == DV_MIX)
+        inst = k->id_mix;
+    if (inst)
+        md_mod(t, inst, a, id + 1);
+    return a[id];
 }
 
 int d_env(int t, int amp, float *lvl)
@@ -1451,6 +1913,7 @@ int d_env(int t, int amp, float *lvl)
 }
 
 float d_meter(int t) { return g_meter[t]; }
+float d_limit(void) { return g_limshow; }
 void d_scope(int t, float out[FD_SCOPE])
 {
     int i;
@@ -1458,26 +1921,45 @@ void d_scope(int t, float out[FD_SCOPE])
         out[i] = g_scope[t][(g_sw + i) & (FD_SCOPE - 1)];
 }
 int d_voices(void) { return g_voices; }
+int d_wp_searches(void) { return g_wpdone; }
+void d_block(void) { g_wpleft = g_wpeach, g_wpdone = 0; }
+void d_wp_each(int n) { g_wpeach = n < 0 ? 0 : n; }
 static float g_click_lv = 0.35f;
 void d_click_level(int which) { g_click_lv = which <= 0 ? 0.14f : which == 1 ? 0.35f : 0.7f; }
 void d_click(int accent) { g_click = 1300, g_click_acc = accent; }
 
-/* Routes between tracks (docs/M0-AUDIT.md 17). A track's sound goes to the master, or into another track's sound
- * input, before that track's effects. What plays is g_out: where each track's sound is going now. When the project
- * says somewhere else, the track's sound is first let down over ROUTE_FADE samples where it is, then moved, then
- * let up again, so a route changed while playing does not click. The order the tracks are made in follows g_out:
- * a track is made before the one it feeds. All of it is bounded: eight tracks, a fixed set of buffers. */
+/* Routes between tracks (docs/M0-AUDIT.md 17, 136). A track's sound goes to the master, and into the sound input of
+ * any of the other tracks, before their effects. Each route has its own level, let up over ROUTE_FADE samples when it
+ * is made and down when it is taken away, so a route changed while playing does not click; g_live holds the routes
+ * that sound now, those let down until they are all the way down. The order the tracks are made in follows g_live:
+ * a track is made before every one it feeds. All of it is bounded: eight tracks, a fixed set of buffers. */
 #define ROUTE_FADE 128
-static float IN[FD_NT][2][MAXN], g_rf[FD_NT] = { 1, 1, 1, 1, 1, 1, 1, 1 };
-static uint8_t g_out[FD_NT], g_order[FD_NT] = { 0, 1, 2, 3, 4, 5, 6, 7 }, g_fed[FD_NT];
-static int want_out(int t) { const int o = P.t[t].out_to; return o > 0 && o <= FD_NT && o - 1 != t ? o : 0; }
+static float IN[FD_NT][2][MAXN];
+static float g_rg[FD_NT][FD_NT + 1] = { { 1 }, { 1 }, { 1 }, { 1 }, { 1 }, { 1 }, { 1 }, { 1 } };     /* each route's level: [0] the master, [1 + u] track u */
+static uint16_t g_live[FD_NT] = { 1, 1, 1, 1, 1, 1, 1, 1 }, g_reorder;      /* bit 0 the master, bit 1 + u track u */
+static float TAP[FD_NT][2][MAXN];                       /* each track as it left its fader: what a track that takes its input from it reads (docs/M0-AUDIT.md 126) */
+static float RI[2][MAXN], g_mg[FD_NT];                  /* what comes into the track that records; how far each track's own input is let up */
+static uint8_t g_af[FD_NT];
+static uint8_t g_order[FD_NT] = { 0, 1, 2, 3, 4, 5, 6, 7 }, g_fed[FD_NT];
+static unsigned want_outs(int t)                        /* where the project says the track's sound goes: somewhere always */
+{
+    const fd_track *k = &P.t[t];
+    unsigned m = (unsigned)(k->outs & ~(1u << t)) << 1;
+    return !k->nomst || !m ? m | 1u : m;
+}
 static void order_make(void)                            /* the deepest first: a track before whatever its sound passes through */
 {
-    int depth[FD_NT], t, u, g, d, n = 0;
-    for (t = 0; t < FD_NT; t++)
-        for (depth[t] = 0, u = t, g = FD_NT; g_out[u] && g--; u = g_out[u] - 1)
-            depth[t]++;
-    for (d = FD_NT; d >= 0; d--)
+    int depth[FD_NT] = { 0 }, t, u, g, d, n = 0;
+    for (g = 0; g < 2 * FD_NT; g++)                     /* .. and before whatever takes its input from it, so that reads this stretch's sound and not the last one's */
+        for (t = 0; t < FD_NT; t++) {
+            const int af = P.t[t].afrom;
+            if (af >= AF_TRACK && af - AF_TRACK < FD_NT && af - AF_TRACK != t && depth[af - AF_TRACK] <= depth[t] && depth[t] < 2 * FD_NT)
+                depth[af - AF_TRACK] = depth[t] + 1;
+            for (u = 0; u < FD_NT; u++)
+                if (u != t && (g_live[t] >> (u + 1) & 1) && depth[t] <= depth[u] && depth[u] < 2 * FD_NT)
+                    depth[t] = depth[u] + 1;
+        }
+    for (d = 2 * FD_NT; d >= 0; d--)
         for (t = 0; t < FD_NT; t++)
             if (depth[t] == d && n < FD_NT)
                 g_order[n++] = (uint8_t)t;
@@ -1504,9 +1986,17 @@ void d_render(float *l, float *r, int n)
     int t, i, oi, moved = 0;
     if (n > MAXN)
         n = MAXN;
-    for (t = 0; t < FD_NT; t++)                         /* a track whose sound has been let all the way down goes its new way now */
-        if (g_out[t] != want_out(t) && g_rf[t] <= 0)
-            g_out[t] = (uint8_t)want_out(t), moved = 1;
+    g_clockf += (uint64_t)n;
+    for (t = 0; t < FD_NT; t++) {                       /* a route made sounds from now on; one taken away, until it is let all the way down */
+        const uint16_t nl = (uint16_t)(g_live[t] | want_outs(t));
+        if (nl != g_live[t])
+            g_live[t] = nl, moved = 1;
+    }
+    if (g_reorder)
+        g_reorder = 0, moved = 1;
+    for (t = 0; t < FD_NT; t++)
+        if (g_af[t] != P.t[t].afrom)
+            g_af[t] = P.t[t].afrom, moved = 1;
     if (moved)
         order_make();
     for (t = 0; t < FD_NT; t++)
@@ -1520,10 +2010,13 @@ void d_render(float *l, float *r, int n)
     x_begin(n);
     for (oi = 0; oi < FD_NT; oi++) {
         const fd_track *k = &P.t[t = g_order[oi]];
-        const int quiet = !q_open(t), leaving = g_out[t] != want_out(t);
-        float *const ol = g_out[t] ? IN[g_out[t] - 1][0] : l, *const orr = g_out[t] ? IN[g_out[t] - 1][1] : r;
-        const float g = quiet ? 0 : (k->level * 1.25f) * (k->level * 1.25f);
-        const float wl = g * cosf(k->pan * PI * 0.5f) * 1.414f, wr = g * sinf(k->pan * PI * 0.5f) * 1.414f;
+        const int quiet = !q_open(t);
+        const unsigned want = want_outs(t);
+        float mx[MX_NP];                                /* its fader, pan and sends, where the track's modulators have them now (docs/DEVICES-PLAN.md 1.2) */
+        const int mxm = (memcpy(mx, &k->level, sizeof mx), md_mod(t, k->id_mix, mx, MX_NP));
+        const float g0 = (mx[MX_LEVEL] * 1.25f) * (mx[MX_LEVEL] * 1.25f), g = quiet ? 0 : g0;
+        const float wl = g * cosf(mx[MX_PAN] * PI * 0.5f) * 1.414f, wr = g * sinf(mx[MX_PAN] * PI * 0.5f) * 1.414f;
+        const float ml = g0 * cosf(mx[MX_PAN] * PI * 0.5f) * 1.414f, mr = g0 * sinf(mx[MX_PAN] * PI * 0.5f) * 1.414f;      /* a muted track's meter: what it would sound (docs/M0-AUDIT.md 135) */
         const float dl = (wl - g_gl[t]) / (float)n, dr = (wr - g_gr[t]) / (float)n;
         float pk = 0;
         memset(tl, 0, sizeof(float) * (size_t)n);
@@ -1535,24 +2028,63 @@ void d_render(float *l, float *r, int n)
         if (k->type == TY_SYNTH) {                      /* its instrument, handed its state and its values */
             const in_at *q = inst(t);
             const fd_inctx x = ctx_of(t);
-            if (q->st)
+            if (q->st) {
                 g_voices += q->cls->render(q->st, &x, tl, tr, n);
+                {
+                    const float tg = out_trim(k->engine);
+                    if (tg != 1.0f)
+                        for (i = 0; i < n; i++)
+                            tl[i] *= tg, tr[i] *= tg;
+                }
+                if (dc_wanted(k->engine))
+                    dc_block(g_dc[t], tl, tr, n);
+                else
+                    memset(g_dc[t], 0, sizeof g_dc[t]);
+            }
         } else if (k->type == TY_AUDIO)
             lp_render(t, tl, tr, n);
         else
             smp_render(t, tl, tr, n);
         if (k->type == TY_KIT)
             g_voices += e_render(t, tl, tr, n);         /* its pads' drum synths */
-        if (g_fed[t])                                   /* what other tracks send into this one: in before its effects */
-            for (i = 0; i < n; i++)
-                tl[i] += IN[t][0][i], tr[i] += IN[t][1][i];
-        if (k->ain) {                                   /* the sound coming in from outside, let into this track the same way: to be heard through its effects */
-            const float *il, *ir;
-            if (rc_in(&il, &ir)) {
-                const float *a = k->ain == 3 ? ir : il, *b = k->ain == 2 ? il : ir;
+        {
+            /* The track's inputs (docs/M0-AUDIT.md 126). What other tracks send into it is always heard, in before
+             * its effects. Its own input (afrom: the sound from outside, or another track as it left its fader)
+             * is heard when its monitor says: always, or while it records. And the track that records what comes
+             * into it (RS_TRACK) is handed all of it, heard or not */
+            const fd_rec *q = rc_get();
+            const int mine = k->type == TY_AUDIO && q->t == t, recs = mine && (q->state == RC_WAIT || q->state == RC_ON || q->state == RC_END);
+            const int feed = mine && q->src == RS_TRACK && q->state != RC_IDLE && q->state != RC_DONE;     /* (its last frames still arrive after its end) */
+            const int af = k->afrom, tap = af >= AF_TRACK && af - AF_TRACK < FD_NT && af - AF_TRACK != t;
+            const float want = (af <= 2 || tap) && (k->mon == MON_IN || (k->mon == MON_AUTO && recs)) ? 1.0f : 0.0f;
+            const float *sa = 0, *sb = 0, *il, *ir;
+            if (feed)
+                memset(RI[0], 0, sizeof(float) * (size_t)n), memset(RI[1], 0, sizeof(float) * (size_t)n);
+            if (g_fed[t])
+                for (i = 0; i < n; i++) {
+                    tl[i] += IN[t][0][i], tr[i] += IN[t][1][i];
+                    if (feed)
+                        RI[0][i] += IN[t][0][i], RI[1][i] += IN[t][1][i];
+                }
+            if (tap)
+                sa = TAP[af - AF_TRACK][0], sb = TAP[af - AF_TRACK][1];
+            else if (af <= 2 && (feed || want > 0 || g_mg[t] > 0) && rc_in(&il, &ir))
+                sa = af == 2 ? ir : il, sb = af == 1 ? il : ir;
+            /* (the outside sound is left out of the recording where other tracks are sent in and it is not heard:
+             * a track sent here to be recorded is then recorded alone, as it sounds, without the microphone) */
+            if (sa && feed && (tap || !g_fed[t] || k->mon != MON_OFF))
                 for (i = 0; i < n; i++)
-                    tl[i] += a[i], tr[i] += b[i];
-            }
+                    RI[0][i] += sa[i], RI[1][i] += sb[i];
+            if (sa && (want > 0 || g_mg[t] > 0))
+                for (i = 0; i < n; i++) {
+                    g_mg[t] += want > g_mg[t] ? 1.0f / ROUTE_FADE : want < g_mg[t] ? -1.0f / ROUTE_FADE : 0;
+                    g_mg[t] = g_mg[t] < 0 ? 0 : g_mg[t] > 1 ? 1 : g_mg[t];
+                    tl[i] += sa[i] * g_mg[t], tr[i] += sb[i] * g_mg[t];
+                }
+            else
+                g_mg[t] = 0;
+            if (feed)
+                rc_feed(RI[0], RI[1]);
         }
         if (k->type == TY_KIT) {                        /* the chain once, each entry point's pads let in at their place */
             int s;
@@ -1567,27 +2099,48 @@ void d_render(float *l, float *r, int n)
             x_insert(t, tl, tr, n);
         for (i = 0; i < n; i++) {
             const float a = tl[i] * (g_gl[t] += dl), b = tr[i] * (g_gr[t] += dr);
-            const float m = fabsf(a) > fabsf(b) ? fabsf(a) : fabsf(b);
+            const float m = quiet ? (fabsf(tl[i] * ml) > fabsf(tr[i] * mr) ? fabsf(tl[i] * ml) : fabsf(tr[i] * mr)) : fabsf(a) > fabsf(b) ? fabsf(a) : fabsf(b);
             if (m > pk)
                 pk = m;
             tl[i] = a, tr[i] = b;
-            if (!leaving && g_rf[t] >= 1)
-                ol[i] += a, orr[i] += b;
-            else {                                      /* on its way to another place, or just arrived: let down, or let up */
-                g_rf[t] += leaving ? -1.0f / ROUTE_FADE : 1.0f / ROUTE_FADE;
-                g_rf[t] = g_rf[t] < 0 ? 0 : g_rf[t] > 1 ? 1 : g_rf[t];
-                ol[i] += a * g_rf[t], orr[i] += b * g_rf[t];
+        }
+        g_gl[t] = wl, g_gr[t] = wr;                     /* (the ramp ends on its level exactly: what it adds up to is a hair off, by an amount the block's size decides) */
+        {
+            int dd;
+            for (dd = 0; dd <= FD_NT; dd++) {           /* to each place it goes: the master, and the tracks it feeds, each route at its own level */
+                float *const ol = dd ? IN[dd - 1][0] : l, *const orr = dd ? IN[dd - 1][1] : r, to = want >> dd & 1 ? 1.0f : 0.0f;
+                float gg = g_rg[t][dd];
+                if (!(g_live[t] >> dd & 1))
+                    continue;
+                if (gg == to)
+                    for (i = 0; gg > 0 && i < n; i++)
+                        ol[i] += tl[i] * gg, orr[i] += tr[i] * gg;
+                else
+                    for (i = 0; i < n; i++) {
+                        gg += to > gg ? 1.0f / ROUTE_FADE : -1.0f / ROUTE_FADE;
+                        gg = gg < 0 ? 0 : gg > 1 ? 1 : gg;
+                        ol[i] += tl[i] * gg, orr[i] += tr[i] * gg;
+                    }
+                g_rg[t][dd] = gg;
+                if (dd)
+                    g_fed[dd - 1] = 1;
+                if (gg <= 0 && !to)                     /* let all the way down: gone, and the order made again */
+                    g_live[t] &= (uint16_t)~(1u << dd), g_reorder = 1;
             }
         }
-        if (g_out[t])
-            g_fed[g_out[t] - 1] = 1;
+        memcpy(TAP[t][0], tl, sizeof(float) * (size_t)n), memcpy(TAP[t][1], tr, sizeof(float) * (size_t)n);
         for (i = 0; i < n; i += 2)                      /* for the pictures: before the fader, so a quiet track still shows */
             g_scope[t][(g_sw + i / 2) & (FD_SCOPE - 1)] = g_gl[t] + g_gr[t] > 0.001f ? (tl[i] + tr[i]) / (g_gl[t] + g_gr[t]) : 0;
         for (i = 0; i < 2; i++)                         /* after the fader, to return A and return B */
-            x_send(i, tl, tr, k->send[i], n);
+            x_send(i, tl, tr, mxm ? mx[MX_S1 + i] : k->send[i], n);
         g_meter[t] = pk > g_meter[t] ? pk : g_meter[t] * 0.985f;
     }
     x_mix(l, r, n);
+    {
+        const fd_rec *q = rc_get();                     /* a recording made from a track: that track as it left its fader */
+        if (q->src > RS_TRACK && q->src <= RS_LAST && q->state != RC_IDLE && q->state != RC_DONE)
+            rc_feed(TAP[q->src - RS_OF(0)][0], TAP[q->src - RS_OF(0)][1]);
+    }
     rc_tap(l, r, n);
     if (BK.state == 1)
         bake_tap(l, r, n);
@@ -1599,7 +2152,7 @@ void d_render(float *l, float *r, int n)
         }                                    /* the recorder: the mix as it stands before the master's level, and the input */
     {
         const float mg = (P.master * 1.25f) * (P.master * 1.25f);
-        float pk = 0;
+        float pk = 0, lo = 1.0f;
         for (i = 0; i < n; i++) {
             float a = l[i] * mg, b = r[i] * mg;
             if (g_click > 0) {                          /* the metronome */
@@ -1612,13 +2165,18 @@ void d_render(float *l, float *r, int n)
              * as that: over 1 is over 0 dB, and is being bent or cut (docs/M0-AUDIT.md 53) */
             if (fabsf(a) > pk) pk = fabsf(a);
             if (fabsf(b) > pk) pk = fabsf(b);
-            /* the way out: a soft ceiling. The limiter the design asks for is still to do */
-            a = a > 1 ? 1 : a < -1 ? -1 : a;
-            b = b > 1 ? 1 : b < -1 ? -1 : b;
-            a = 1.5f * a - 0.5f * a * a * a;
-            b = 1.5f * b - 0.5f * b * b * b;
+            /* the way out: a limiter, not a shaper (docs/DEVICES-PLAN.md 7.5). Under -1 dB nothing is touched; a peak
+             * past it turns both sides down together within half a millisecond and lets go over about 120 ms, and what
+             * gets past in that half millisecond is bent softly into the last decibel, never cut */
+            {
+                const float m = fabsf(a) > fabsf(b) ? fabsf(a) : fabsf(b), want = m * g_lim > LIM_T ? LIM_T / m : 1.0f;
+                g_lim += (want - g_lim) * (want < g_lim ? LIM_ATT : LIM_REL);
+                if (g_lim < lo) lo = g_lim;
+                a = lim_knee(a * g_lim), b = lim_knee(b * g_lim);
+            }
             l[i] = a, r[i] = b;
         }
+        g_limshow = lo < g_limshow ? lo : g_limshow + (1.0f - g_limshow) * 0.06f;
         g_meter[FD_NT] = pk > g_meter[FD_NT] ? pk : g_meter[FD_NT] * 0.985f;
         for (i = 0; i < n; i += 2)
             g_scope[FD_NT][(g_sw + i / 2) & (FD_SCOPE - 1)] = (l[i] + r[i]) * 0.5f;
@@ -1718,22 +2276,43 @@ static void gen_all(void)
     }
 }
 
+/* A new project, or one opened, begins the mix as the engine's start does (the lead's review of 153): the faders come
+ * up from nothing, the limiter and the DC blockers hold nothing of the project before, and the noise PLUCK and the drum
+ * synths share begins again. The same project then gives the same samples however long the engine has run */
+void d_fresh(void)
+{
+    memset(g_gl, 0, sizeof g_gl), memset(g_gr, 0, sizeof g_gr), memset(g_meter, 0, sizeof g_meter);
+    g_lim = g_limshow = 1.0f, memset(g_dc, 0, sizeof g_dc), memset(g_mg, 0, sizeof g_mg);
+    e_init();
+}
 void d_init(void)
 {
     el_setup();
     tn_setup();                                         /* FM TONE's values are described from its engine's tables, once */
     {
         int t;
+        el_forget();                                    /* first: it frees what the states it knew still hold */
+        wv_forget(), st_forget(), ev_forget();
         for (t = 0; t < FD_NT; t++)                     /* not on the thread that makes the sound: an instrument's state is simply freed */
             free(PLT[t].st);
         memset(PLT, 0, sizeof PLT);
-        pool_of(sizeof(syn_t)), pool_of(E_FM.state_size), pool_of(E_PLUCK.state_size), pool_of(E_TONE.state_size), pool_of(E_ELASTI.state_size);
+        pool_of(sizeof(syn_t)), pool_of(E_FM.state_size), pool_of(E_PLUCK.state_size), pool_of(E_TONE.state_size), pool_of(E_ELASTI.state_size), pool_of(E_JUNE.state_size), pool_of(E_QUARTET.state_size), pool_of(E_WAVES.state_size), pool_of(E_STRUM.state_size), pool_of(E_EVIL.state_size);
     }
     memset(SMP, 0, sizeof SMP);
     md_init();
+    mods_reset();
     memset(LP, 0, sizeof LP);
     memset(g_miss, 0, sizeof g_miss);
+    memset(g_mg, 0, sizeof g_mg);
     memset(g_gl, 0, sizeof g_gl), memset(g_gr, 0, sizeof g_gr), memset(g_meter, 0, sizeof g_meter);     /* the faders come up from nothing, as at the very first start: an engine begun again sounds as one begun once */
+    g_lim = g_limshow = 1.0f, memset(g_dc, 0, sizeof g_dc);
+    {
+        int t;
+        memset(g_rg, 0, sizeof g_rg), memset(g_fed, 1, sizeof g_fed);      /* every track to the master, as at the very first start */
+        for (t = 0; t < FD_NT; t++)
+            g_rg[t][0] = 1, g_live[t] = 1;
+        g_reorder = 1;
+    }
     e_init();
     x_init();
     if (!BUILT[0].d)
@@ -1819,7 +2398,10 @@ int d_sample_points(int t, int slot, int *ns, int *ne)
     if (!sm->d || sm->n < 2)
         return 0;
     *ns = (int)(p[SM_START] * (float)(sm->n - 2)), *ne = (int)(p[SM_END] * (float)sm->n);
-    if (p[SM_SNAP] > 0.5f)
+    if (P.t[t & (FD_NT - 1)].type == TY_SYNTH && P.t[t & (FD_NT - 1)].engine == EN_ELASTI) {       /* an ELASTICAT's sound: the range it reads (docs/M0-AUDIT.md 115) */
+        const float *y = P.t[t & (FD_NT - 1)].synth, a = y[EL_RSTART] < y[EL_REND] ? y[EL_RSTART] : y[EL_REND], b = y[EL_RSTART] < y[EL_REND] ? y[EL_REND] : y[EL_RSTART];
+        *ns = (int)(a * (float)(sm->n - 2)), *ne = (int)(b * (float)sm->n);
+    } else if (p[SM_SNAP] > 0.5f)
         *ns = smp_zero(sm, *ns), *ne = smp_zero(sm, *ne);
     if (*ne > sm->n) *ne = sm->n;
     if (*ns < 0) *ns = 0;

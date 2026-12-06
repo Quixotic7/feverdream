@@ -1,0 +1,61 @@
+# EVIL GENIUS: OWN chosen on a PAL modulator never drawn copies its shape in to bend and sets DEPTH to 100 %; that is
+# shown and said, not done without a word (review F7)
+speech 1
+tap 42                  # track 2, a synth
+cc 49 127               # Shift + Step 7 on its sound: the instruments it could be
+step 7
+cc 49 0
+expect ov=15
+cc 14 11                # past SUB ... STRUM
+said EVIL GENIUS
+tap 3
+expect eng=11
+wait 600
+tap 3                   # into it: PAL 1
+expect page=0
+note 1 127
+said PAL 1 Wave: triangle
+note 1 0
+cc 72 1
+cc 72 1
+cc 72 1
+cc 72 1
+cc 72 1
+cc 72 1
+cc 72 1
+cc 72 1
+cc 72 1
+cc 72 1
+cc 72 1
+cc 72 1
+cc 72 1
+cc 72 1
+cc 72 1
+cc 72 1
+cc 72 1
+cc 72 1
+cc 72 1
+cc 72 1
+cc 72 1
+cc 72 1
+cc 72 1
+cc 72 1
+cc 72 1
+cc 72 1
+cc 72 1
+cc 72 1
+cc 72 1
+cc 72 1
+cc 72 1
+cc 72 1
+cc 72 1
+cc 72 1
+cc 72 1
+cc 72 1
+cc 72 1
+cc 72 1
+cc 72 1
+cc 72 1
+cc 72 1
+cc 72 1
+said PAL 1 Wave: own shape. PAL 1 Depth: 100%, the shape drawn in to bend

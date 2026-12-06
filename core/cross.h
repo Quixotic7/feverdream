@@ -1,4 +1,6 @@
 /* SPDX-License-Identifier: MPL-2.0 */
+/* This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not
+ * distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 /* The crossing (docs/M0-AUDIT.md 19): how a thread that does not make the sound asks the one that does.
  *
  * The audio thread owns the engine: the project, the sequencer, the voices. No other thread reads or changes them,

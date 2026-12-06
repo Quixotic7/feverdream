@@ -10,9 +10,10 @@ said Mix, MIX, page 1 of 2
 cc 14 1                 # its second page
 said Mix, ROUTES, page 2 of 2
 expect rt=0/0/0/0/0
-led cc 71 124           # five knobs lit, dim: nothing is routed
+led cc 71 124           # six knobs lit, dim: nothing is routed
 led cc 75 124
-led cc 76 0             # the other three have no job
+led cc 76 124
+led cc 77 0             # the other two have no job
 wait 1600
 shot c0-routes
 cc 71 6                 # knob 1: where its sound goes
@@ -42,16 +43,18 @@ cc 74 122               # or the chosen track's while it is the chosen one
 said Plays Notes From Outside: CHOSEN
 expect rt=0/3/3/0/0
 cc 115 0                # the Move says its own speaker plays
-cc 75 6                 # knob 5: the input: first the warning, and nothing changes
+cc 76 6                 # knob 6: the monitor, its input heard through the track: first the warning, and nothing changes
 said hearing the input can howl
 expect rt=0/3/3/0/0
 shot c1-howl
-cc 75 6                 # turned again within four seconds: let in
-said Hears The Input: BOTH
+cc 76 6                 # turned again within four seconds: heard
+said Monitor: IN
 expect rt=0/3/3/0/1
-cc 75 12                # one side
-said Hears The Input: RIGHT
+expect io=0/1
+cc 75 12                # knob 5: where its input comes from: one side of the sound from outside
+said Audio From: EXT RIGHT
 expect rt=0/3/3/0/3
+expect io=2/1
 wait 1300
 shot c2-routes-set
 tap 51

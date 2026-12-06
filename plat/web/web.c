@@ -1,4 +1,6 @@
 /* SPDX-License-Identifier: MPL-2.0 */
+/* This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not
+ * distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 /* Feverdream in the browser: the core's model, sound and sequencer as one WebAssembly module, run inside an
  * AudioWorklet (web/js/worklet.js). The page has its own screen and controls, so the Move's control layer, screen and
  * lights (ctl.c, ui.c, leds.c) are left out. Everything here is called from the audio thread: the worklet takes the
@@ -66,6 +68,8 @@ static void slot_sound(int t, int s)
     int which = P.t[t].type == TY_KIT ? s & 15 : 16;
     memcpy(keep, P.t[t].slot[s].path, sizeof keep);
     if (s == 0 && mu_is_file(keep))                     /* a MULTI's instrument is named there: the page hands it over (w_multi_*) */
+        return;
+    if (P.t[t].type == TY_SYNTH && P.t[t].engine == EN_ZONES)  /* a ZONES track's places name its zones' sounds: the page hands them over too */
         return;
     if (!keep[0] && P.t[t].type == TY_SYNTH) {          /* a synth track names no sound, but for an ELASTICAT that has been given one (docs/M0-AUDIT.md 103) */
         d_sample_none(t, s);
@@ -264,10 +268,10 @@ EXPORT void w_init(void)
         free(rc_take());
     d_init();
     q_init();
-    {   /* what the engine plays is always kept, for Grab (docs/M0-AUDIT.md 100): sixteen seconds of it, which is eight
-         * bars at 120 beats a minute. The Move keeps thirty-one; this one's memory is of a fixed size */
-        static float ring[2 * 16 * FD_SR];
-        rc_ring(ring, 16 * FD_SR);
+    {   /* what the engine plays is always kept, for Grab (docs/M0-AUDIT.md 100, 130): 35 seconds of it, as the Move
+         * keeps (core/app.c), which is eight bars at 64 beats a minute however far into a bar the grab is asked for */
+        static float ring[2 * 35 * FD_SR];
+        rc_ring(ring, 35 * FD_SR);
     }
     fd_host_sounds();
     x_settle();
@@ -332,6 +336,7 @@ EXPORT int w_rec_settle(void) { return fd_rec_settle(); }
 EXPORT const float *w_sound(int t, int slot) { return d_sample_data(t, slot); }
 EXPORT const float *w_soundr(int t, int slot) { return d_sample_right(t, slot); }       /* its right channel, or 0 when it has one channel (docs/M0-AUDIT.md 85) */
 EXPORT int w_soundlen(int t, int slot) { return d_sample_frames(t & (FD_NT - 1), slot & (FD_NSLOT - 1)); }
+EXPORT int w_soundrate(int t, int slot) { return d_sample_rate(t & (FD_NT - 1), slot & (FD_NSLOT - 1)); }     /* the rate its frames are at */
 
 
 

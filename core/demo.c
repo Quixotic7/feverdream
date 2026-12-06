@@ -1,4 +1,6 @@
 /* SPDX-License-Identifier: MPL-2.0 */
+/* This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not
+ * distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 /* The demo project: three scenes of a beat, a bass and chords, named, with an arrangement to start from. Laid into an
  * empty project (m_project_init first). It was the browser shim's; it is the core's so that any platform can ask for it. */
 #include <stdio.h>

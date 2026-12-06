@@ -65,10 +65,11 @@ tap 51                  # out, to the chain
 expect in=0
 wait 1200
 cc 14 127               # the wheel back: the sequencer, whose page has the steps along its bottom
+cc 14 127               # (past the MIDI effects' +, docs/M0-AUDIT.md 140)
 wait 1500
 expect dev=1
 shot i1-seq-chain
-cc 14 2                 # past the sound to the +
+cc 14 3                 # past the MIDI effects' + and the sound to the +
 wait 1500
 expect dev=12
 shot i2-plus

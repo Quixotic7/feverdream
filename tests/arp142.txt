@@ -1,0 +1,58 @@
+# The ARP on the Move (docs/M0-AUDIT.md 142, docs/DEVICES-PLAN.md 2.1): its front is its sixteen mod steps on the
+# step buttons; hold one and the wheel is its kind, knob 1 its semitones; one hold is one step of undo. Shift + Step
+# 11 switches the track's arp on and off.
+speech 1
+tap 42                  # track 2, a synth
+expect type=0
+cc 14 127
+said Add a MIDI effect
+tap 3
+said MIDI EFFECT
+cc 14 1
+cc 14 1
+cc 14 1
+cc 14 1
+cc 14 1
+cc 14 1
+tap 3
+expect mfx=7000
+said ARP
+wait 1300
+tap 3                   # into it
+expect in=1
+cc 14 127               # the wheel, from its first page to its front
+expect page=-1
+said Its steps
+led note 18 25
+shot a0-arp-front
+hold 3 60
+said Step 3, as played
+cc 14 1
+cc 14 1
+said Step 3, tie
+cc 71 3
+said Step 3, tie, up 1
+shot a1-step-held
+note 18 0
+wait 50
+led note 18 119
+tap 56                  # undo: the hold's two changes are one step
+wait 50
+led note 18 25
+cc 49 127               # Shift + Step 11: the arp off, and on again
+step 11
+cc 49 0
+expect moff=1
+said ARP OFF
+wait 1300
+cc 49 127
+step 11
+cc 49 0
+expect moff=0
+pad 1 100
+wait 1300               # the "ARP ON" message gone first: the shot is of the arp playing (docs/M0-AUDIT.md 146)
+expect toast=-/-
+shot a2-arp-playing
+pad 1 0
+wait 50
+state end

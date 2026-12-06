@@ -1,4 +1,6 @@
 /* SPDX-License-Identifier: MPL-2.0 */
+/* This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not
+ * distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 /* The three test devices as one WebAssembly module (docs/M0-AUDIT.md 24). A module's memory is its own, so the state,
  * the values and the sound all lie inside it, and the host copies a block of sound in and out around each call. */
 #include <string.h>

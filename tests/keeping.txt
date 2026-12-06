@@ -6,7 +6,7 @@ cc 49 127               # Shift + a press on its sound: its sheet
 tap 3
 cc 49 0
 expect ov=11
-expect ovn=4
+expect ovn=10               # (LOAD CHAIN and SAVE CHAIN since docs/M0-AUDIT.md 139; MACROS and MACRO MAP since devices group 4)
 said LOAD
 shot a0-sheet
 tap 3                   # LOAD: there are none yet, and it says how one is made
@@ -56,7 +56,7 @@ cc 49 127               # Shift + a press on the effect: its options, and its pr
 tap 3
 cc 49 0
 expect ov=6
-expect ovn=7
+expect ovn=10                # (MACRO MAP on every track's effects, docs/DEVICES-PLAN.md 7.4)
 cc 14 4                 # SAVE AS, the last
 said SAVE AS
 tap 3
@@ -88,7 +88,7 @@ cc 49 127               # Shift + a press on a kit's sound: what the pad holds, 
 tap 3
 cc 49 0
 expect ov=11
-expect ovn=7
+expect ovn=11              # (LOAD CHAIN and SAVE CHAIN since docs/M0-AUDIT.md 138)
 said PAD SOUND
 shot a2-kit-sheet
 cc 14 2                 # SAVE KIT

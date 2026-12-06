@@ -1,0 +1,80 @@
+# QUARTET on the Move (docs/M0-AUDIT.md 149, docs/DEVICES-PLAN.md 5.2): put on from the list of instruments; its nine
+# pages; PATCH: a press opens its sixteen cables as a list, a cable's FROM then TO as lists of the points by module,
+# knob 1 its depth, Delete and a press pulls it out; its factory sounds after the person's own.
+speech 1
+tap 42                  # track 2, a synth
+cc 49 127               # Shift + Step 7 on its sound: the instruments it could be
+step 7
+cc 49 0
+expect ov=15
+cc 14 8                 # past SUB, FM, PLUCK, MULTI, FM TONE, ELASTICAT, ZONES and JUNE
+said QUARTET
+tap 3
+expect eng=8
+wait 1300
+tap 3                   # into it: its first page, OSC
+expect page=0
+wait 300
+shot qt0-osc
+pad 5 100               # it plays
+wait 60
+expect voices=1
+pad 5 0
+wait 900
+note 0 127              # knob 1: oscillator 1's wave
+said Oscillator 1 Wave: SAW
+note 0 0
+cc 14 1                 # TUNE
+cc 14 1                 # MIX
+expect page=2
+note 5 127              # knob 6: MODE
+said Mode: MONO
+note 5 0
+cc 14 1                 # FILTER
+expect page=3
+wait 300
+shot qt3-filter
+cc 14 1                 # ENVS
+cc 14 1                 # LFO
+cc 14 1                 # DELAY
+cc 14 1                 # ATTEN
+cc 14 1                 # PATCH: the first eight cables' depths on the knobs
+expect page=8
+wait 300
+shot qt8-patch
+tap 3                   # a press: the sixteen cables as a list
+expect ov=30
+said Patch. 16 cables
+tap 3                   # cable 1, not plugged in: its FROM
+said Cable 1, from. Pull the cable out
+cc 14 15                # to the filter envelope
+said filter envelope
+tap 3                   # its TO
+said To. L F O 1 rate
+cc 14 37                # to attenuator 1's IN
+said attenuator 1 in
+tap 3
+said Cable 1, filter envelope to attenuator 1 in, 100 percent
+shot qt-cable
+cc 71 127               # knob 1: its depth, down a little
+said Cable 1, 99 percent
+cc 14 1                 # cable 2: not plugged in
+said Cable 2, not plugged in
+cc 14 127               # back to cable 1
+cc 119 127              # Delete + a press: pulled out
+tap 3
+cc 119 0
+said Cable 1 pulled out
+tap 51                  # Back: the list closes
+expect ov=0
+tap 51                  # Back: out to the chain
+cc 49 127               # Shift + press on the sound: its rows, LOAD first
+tap 3
+cc 49 0
+tap 3                   # LOAD: the person's own (none here), then QUARTET's factory sounds
+said INIT, a factory sound
+cc 14 7
+said RING BELL, a factory sound
+tap 3
+said Loaded RING BELL on track 2
+expect eng=8

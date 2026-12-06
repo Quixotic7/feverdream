@@ -1,4 +1,6 @@
 /* SPDX-License-Identifier: MPL-2.0 */
+/* This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not
+ * distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 /* Listening (docs/M0-AUDIT.md 59): the host's whole output, as it goes to its own way out, handed to pages that ask to
  * hear it. The design is RemoteFM1 for Move's (its listen.c): the thread that makes the sound copies each finished
  * block into a ring that only it writes and only the server's thread reads, whole blocks or none; and, while a

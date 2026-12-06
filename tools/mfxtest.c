@@ -1,0 +1,1125 @@
+/* SPDX-License-Identifier: MPL-2.0 */
+/* This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not
+ * distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+/* Checks of the MIDI effect zone (docs/DEVICES-PLAN.md 1.1, 2; docs/M0-AUDIT.md 140): a track's notes pass its MIDI
+ * effects in order before its instrument, and what leaves the last is what goes on. No MIDI port: a track's notes
+ * out as MIDI are what leaves its zone, so they are what is checked, taken from the engine's queue as a host takes
+ * them. A MONITOR shows what reaches its place, which is how a check sees what another track's zone was given. */
+#define _GNU_SOURCE
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "scenes.h"
+
+static int failed;
+static char d[900];
+static void ok(const char *name, int pass, const char *detail)
+{
+    printf("%s %s%s%s\n", pass ? "ok  " : "FAIL", name, detail && detail[0] ? "  " : "", detail ? detail : "");
+    failed += !pass;
+}
+static char g_why[80];
+static int C(int op, int t, int c, int a, int b, int dd, float v)
+{
+    const fd_cmd k = { (uint16_t)op, 0, 0, (int16_t)t, (int16_t)c, -1, -1, a, b, dd, v };
+    fd_reply r;
+    const int done = fd_cmd_apply(&k, 0, 0, &r);
+    snprintf(g_why, sizeof g_why, "%s", r.err);
+    return done ? r.result : -1000;
+}
+static int CB(int op, int t, int a, int b, const char *text)
+{
+    fd_cmd k = { (uint16_t)op, 0, 0, (int16_t)t, -1, -1, -1, a, b, 0, 0 };
+    fd_reply r;
+    const int done = fd_cmd_apply(&k, (const uint8_t *)text, (int)strlen(text), &r);
+    snprintf(g_why, sizeof g_why, "%s", r.err);
+    return done ? r.result : -1000;
+}
+#define ADD(tr, kind) C(FC_MIDI_FX, tr, -1, 1, -1, kind, 0)
+#define SETV(tr, place, id, v) C(FC_PARAM_SET, tr, -1, id, -1, (int)P.t[tr].id_mfx[place], v)
+#define PAD(tr, p, v) C(FC_PAD, tr, -1, p, v, 0, 0)
+
+typedef struct { int st, d1, d2; } mev;
+static mev EV[2000];
+static int nev;
+static int tally[16][128];              /* every note out, as begun less ended, past EV's room too */
+static long unbegun;                    /* ends of notes that never began */
+static int take_max = 1 << 30;          /* what one block's take empties at most (the Move's host: 32) */
+static void take(void)
+{
+    fd_mev e[64];
+    int n, i, room = take_max;
+    while (room > 0 && (n = q_midi_out_take(e, room < 64 ? room : 64)) > 0)
+        for (room -= n, i = 0; i < n; i++) {
+            int *c = &tally[e[i].st & 15][e[i].d1 & 127];
+            if ((e[i].st & 0xF0) == 0x90 && e[i].d2)
+                ++*c;
+            else if (((e[i].st & 0xF0) == 0x80 || (e[i].st & 0xF0) == 0x90) && --*c < 0)
+                unbegun++, *c = 0;
+            else if ((e[i].st & 0xF0) == 0xB0 && e[i].d1 == 123)
+                memset(tally[e[i].st & 15], 0, sizeof tally[0]);
+            if (nev < 2000)
+                EV[nev].st = e[i].st, EV[nev].d1 = e[i].d1, EV[nev].d2 = e[i].d2, nev++;
+        }
+}
+static void run(double seconds)
+{
+    long blocks = (long)(seconds * FD_SR / 128 + 0.5), i;
+    for (i = 0; i < blocks; i++)
+        take(), w_render(128), take();
+}
+/* what went out since: "+60 -60" for a note of 60 begun and ended */
+static const char *seen(int from)
+{
+    static char s[600];
+    int i, at = 0;
+    s[0] = 0;
+    for (i = from; i < nev && at < 560; i++)
+        if ((EV[i].st & 0xF0) == 0x90 || (EV[i].st & 0xF0) == 0x80)
+            at += snprintf(s + at, sizeof s - (size_t)at, "%s%c%d", at ? " " : "", (EV[i].st & 0xF0) == 0x90 && EV[i].d2 ? '+' : '-', EV[i].d1);
+    return s;
+}
+static void fresh(void)
+{
+    int t;
+    w_init();
+    w_new();
+    w_bpm(120);
+    for (t = 0; t < 4; t++)
+        C(FC_TRACK_TYPE, t, -1, TY_SYNTH, 0, 0, 0);
+    C(FC_ROUTE, -1, -1, FD_PORT(0, PT_EV_OUT), PT_MIDI_OUT, 1, 1.0f);       /* track 1's notes out on channel 1: what leaves its zone */
+    run(0.05);
+    nev = 0, unbegun = 0, memset(tally, 0, sizeof tally);
+}
+/* what went out on one channel since */
+static const char *seen_ch(int from, int ch)
+{
+    static char s[600];
+    int i, at = 0;
+    s[0] = 0;
+    for (i = from; i < nev && at < 560; i++)
+        if (((EV[i].st & 0xF0) == 0x90 || (EV[i].st & 0xF0) == 0x80) && (EV[i].st & 15) == ch - 1)
+            at += snprintf(s + at, sizeof s - (size_t)at, "%s%c%d", at ? " " : "", (EV[i].st & 0xF0) == 0x90 && EV[i].d2 ? '+' : '-', EV[i].d1);
+    return s;
+}
+/* the beginnings alone, in order: "60 64 67" */
+static const char *ons(int from)
+{
+    static char s[600];
+    int i, at = 0;
+    s[0] = 0;
+    for (i = from; i < nev && at < 560; i++)
+        if ((EV[i].st & 0xF0) == 0x90 && EV[i].d2)
+            at += snprintf(s + at, sizeof s - (size_t)at, "%s%d", at ? " " : "", EV[i].d1);
+    return s;
+}
+static int count_ons(int from, int p)
+{
+    int i, n = 0;
+    for (i = from; i < nev; i++)
+        n += (EV[i].st & 0xF0) == 0x90 && EV[i].d2 && (p < 0 || EV[i].d1 == p);
+    return n;
+}
+static int sounding(int from)                           /* how many notes begun since are not ended */
+{
+    int i, n = 0;
+    for (i = from; i < nev; i++)
+        n += (EV[i].st & 0xF0) == 0x90 && EV[i].d2 ? 1 : ((EV[i].st & 0xF0) == 0x80 || (EV[i].st & 0xF0) == 0x90) ? -1 : 0;
+    return n;
+}
+static int BLOB(int t, int place, int i, int v)
+{
+    const fd_cmd k = { FC_DEV_BLOB, 0, 0, (int16_t)t, -1, (int16_t)(DV_MFX1 + place), -1, i, v, 0, 0 };
+    fd_reply r;
+    return fd_cmd_apply(&k, 0, 0, &r) ? r.result : -1000;
+}
+/* a key pressed and let go, a little apart */
+static const char *key(int t, int p)
+{
+    const int at = nev;
+    PAD(t, p, 100), run(0.02), PAD(t, p, 0), run(0.02);
+    return seen(at);
+}
+
+int main(void)
+{
+    /* ---- an empty zone: as before */
+    fresh();
+    ok("with no MIDI effects a key goes out as it was played", !strcmp(key(0, 60), "+60 -60"), seen(0));
+
+    /* ---- TRANSPOSE */
+    fresh();
+    {
+        const int at = ADD(0, MZ_TRANSPOSE);
+        SETV(0, 0, 0, 7), SETV(0, 0, 1, 1);
+        snprintf(d, sizeof d, "place %d: %s", at, key(0, 60));
+        ok("TRANSPOSE: semitones and an octave, the note's end with it", at == 0 && !strcmp(seen(0), "+79 -79"), d);
+        SETV(0, 0, 1, 6);
+        ok("TRANSPOSE: a note pushed past 127 is dropped, and its end with it", !strcmp(key(0, 60), ""), seen(0));
+        SETV(0, 0, 1, 0), SETV(0, 0, 2, 0);
+        ok("TRANSPOSE: CHANCE at nothing lets every note through as it came", !strcmp(key(0, 60), "+60 -60"), seen(0));
+        C(FC_MIDI_FX, 0, -1, 3, 0, 0, 0);
+        SETV(0, 0, 2, 1);
+        ok("a MIDI effect switched off passes notes as they came", !strcmp(key(0, 60), "+60 -60") && (P.t[0].moff & 1), seen(0));
+    }
+
+    /* ---- held notes, and a change while one is held */
+    fresh();
+    {
+        int at;
+        ADD(0, MZ_TRANSPOSE), SETV(0, 0, 0, 5);
+        at = nev;
+        PAD(0, 60, 100), run(0.02);
+        SETV(0, 0, 0, 2);                               /* turned while the key is down: its end still ends what it began */
+        PAD(0, 60, 0), run(0.02);
+        ok("a value turned while a key is held: the key's end ends the note it began", !strcmp(seen(at), "+65 -65"), seen(at));
+        at = nev;
+        PAD(0, 60, 100), run(0.02);
+        C(FC_MIDI_FX, 0, -1, 0, 0, 0, 0);               /* taken out while held */
+        run(0.02);
+        PAD(0, 60, 0), run(0.02);
+        snprintf(d, sizeof d, "%s; zone %d", seen(at), m_mfx_n(&P.t[0]));
+        ok("a MIDI effect taken out while a key is held: what it put out ends then", !strncmp(seen(at), "+62 -62", 7) && m_mfx_n(&P.t[0]) == 0, d);
+    }
+
+    /* ---- HARMONIZE, and two notes that come to one pitch */
+    fresh();
+    {
+        int at;
+        ADD(0, MZ_HARMONIZE);                           /* first values: the note, a fifth and an octave up */
+        ok("HARMONIZE: the note, a fifth and an octave above it, each ended with it", !strcmp(key(0, 60), "+60 +67 +72 -60 -67 -72") || !strcmp(seen(0), "+60 +67 +72 -60 -72 -67") || !strcmp(seen(0), "+60 +67 +72 -72 -67 -60"), seen(0));
+        at = nev;
+        PAD(0, 60, 100), run(0.02), PAD(0, 72, 100), run(0.02);
+        snprintf(d, sizeof d, "%s / ", seen(at));
+        at = nev;
+        PAD(0, 60, 0), run(0.02);
+        strcat(d, seen(at));
+        ok("two keys that both make 72: 72 begins again, and the first let go leaves it sounding", strstr(d, "-72 +72 +79 +84 / ") && strstr(d, "-60") && strstr(d, "-67") && !strstr(strstr(d, "/"), "-72"), d);
+        at = nev - 0;
+        PAD(0, 72, 0), run(0.02);
+        snprintf(d, sizeof d, "%s", seen(at));
+        ok(".. and it ends with the second", strstr(d, "-72") && strstr(d, "-79") && strstr(d, "-84"), d);
+        SETV(0, 0, 0, 0), SETV(0, 0, 3, -12);
+        ok("HARMONIZE without ORIGINAL: only the intervals", !strcmp(key(0, 60), "+67 +72 +48 -67 -72 -48") || (strstr(seen(nev - 6), "+48") && !strstr(seen(nev - 6), "+60")), seen(nev - 6));
+    }
+
+    /* ---- SCALE */
+    fresh();
+    {
+        ADD(0, MZ_SCALE);
+        SETV(0, 0, 0, 1), SETV(0, 0, 1, 0), SETV(0, 0, 2, 0);        /* its own: C major */
+        snprintf(d, sizeof d, "%s, ", key(0, 61)), strcat(d, key(0, 66)), strcat(d, ", "), strcat(d, key(0, 64));
+        ok("SCALE, its own C major: C# goes down to C, F# to F, E stays", !strcmp(d, "+60 -60, +65 -65, +64 -64"), d);
+        SETV(0, 0, 0, 0);                               /* FROM TRACK: the track's own scale, D minor */
+        P.t[0].ssrc = SS_TRACK, P.t[0].sroot = 2, P.t[0].sscale = 1;
+        ok("SCALE from the track: D minor takes C# down to C", !strcmp(key(0, 61), "+60 -60"), seen(nev - 2));
+        P.t[0].ssrc = SS_NONE;
+        ok("SCALE from a track with no scale: every note is in it", !strcmp(key(0, 61), "+61 -61"), seen(nev - 2));
+    }
+
+    /* ---- CHANCE, MONO */
+    fresh();
+    {
+        int at, i, n = 0;
+        ADD(0, MZ_CHANCE), SETV(0, 0, 0, 0);
+        ok("CHANCE at nothing drops every note, and its end", !strcmp(key(0, 60), ""), seen(0));
+        SETV(0, 0, 0, 0.5f);
+        at = nev;
+        for (i = 0; i < 200; i++)
+            PAD(0, 60, 100), PAD(0, 60, 0), run(0.003);
+        for (i = at; i < nev; i++)
+            n += (EV[i].st & 0xF0) == 0x90 && EV[i].d2;
+        snprintf(d, sizeof d, "%d of 200 through, %d ends", n, nev - at - n);
+        ok("CHANCE at half lets about half through, each with its end", n > 70 && n < 130 && nev - at == 2 * n, d);
+    }
+    fresh();
+    {
+        int at;
+        ADD(0, MZ_MONO);
+        at = nev;
+        PAD(0, 60, 100), run(0.02), PAD(0, 64, 100), run(0.02), PAD(0, 60, 0), run(0.02), PAD(0, 64, 0), run(0.02);
+        ok("MONO: a new note ends the one before; letting the first go then does nothing", !strcmp(seen(at), "+60 -60 +64 -64"), seen(at));
+    }
+
+    /* ---- the order of the zone */
+    fresh();
+    {
+        char a[64], b[64];
+        ADD(0, MZ_TRANSPOSE), ADD(0, MZ_SCALE);
+        SETV(0, 0, 0, 1);                               /* up a semitone, then into C major */
+        SETV(0, 1, 0, 1), SETV(0, 1, 1, 0), SETV(0, 1, 2, 0);
+        snprintf(a, sizeof a, "%s", key(0, 64));        /* E up to F: in the scale */
+        C(FC_MIDI_FX, 0, -1, 2, 1, 0, 0);               /* SCALE first, then TRANSPOSE */
+        snprintf(b, sizeof b, "%s", key(0, 64));        /* E stays E, then up to F */
+        snprintf(d, sizeof d, "%s / %s, then %s", a, b, key(0, 66));
+        ok("the zone's order is the notes' order: TRANSPOSE then SCALE, and SCALE then TRANSPOSE", !strcmp(a, "+65 -65") && !strcmp(b, "+65 -65") && P.t[0].mfx[0] == MZ_SCALE && strstr(d, "then +66 -66"), d);
+    }
+
+    /* ---- the sequencer's notes, recording what was played, a lock */
+    fresh();
+    {
+        int at, i, n61 = 0, n60 = 0;
+        ADD(0, MZ_TRANSPOSE), SETV(0, 0, 0, 1);
+        w_toggle(0, 0, 0, 60), w_toggle(0, 0, 4, 60);
+        C(FC_PARAM_SET, 0, 0, 0, 4, (int)P.t[0].id_mfx[0], 12);       /* step 5 locks SEMIS at 12 */
+        at = nev;
+        C(FC_LAUNCH, 0, 0, 0, 0, 0, 0), w_play(1), run(0.6), w_play(0), run(0.05);
+        for (i = at; i < nev; i++)
+            if ((EV[i].st & 0xF0) == 0x90 && EV[i].d2)
+                n61 += EV[i].d1 == 61, n60 += EV[i].d1 == 72;
+        snprintf(d, sizeof d, "%s", seen(at));
+        ok("the sequencer's notes pass the zone; a step's lock holds a MIDI effect's value for that step", n61 >= 1 && n60 >= 1 && !strstr(d, "+60") && !strstr(d, "-60"), d);
+        C(FC_RECORD, -1, -1, 1, 0, 0, 0), w_play(1), run(0.1);
+        PAD(0, 67, 100), run(0.05), PAD(0, 67, 0), run(0.05);
+        w_play(0), C(FC_RECORD, -1, -1, 0, 0, 0, 0), run(0.05);
+        n61 = 0;
+        for (i = 0; i < P.t[0].clip[0].nn; i++)
+            n61 += P.t[0].clip[0].n[i].pitch == 67, n60 += P.t[0].clip[0].n[i].pitch == 68;
+        snprintf(d, sizeof d, "%d notes, 67 x%d", P.t[0].clip[0].nn, n61);
+        ok("a clip records what was played, before the zone", n61 == 1, d);
+    }
+
+    /* ---- MONITOR, another track's notes, the zone's far end */
+    fresh();
+    {
+        uint8_t m[FD_ZMON];
+        int got, n, p0, v0, from0, len0;
+        C(FC_ROUTE, -1, -1, FD_PORT(0, PT_EV_OUT), FD_PORT(1, PT_EV_IN), 2, 0);   /* track 1's notes also play track 2 */
+        ADD(0, MZ_TRANSPOSE), SETV(0, 0, 0, 3);
+        ADD(1, MZ_MONITOR);
+        PAD(0, 60, 90), run(0.05);
+        got = z_monitor(1, 0, m);
+        n = m[4], p0 = m[32 + 8], v0 = m[32 + 9], from0 = m[32 + 10];
+        snprintf(d, sizeof d, "got %d, %d events, newest %d at %d from %d, sounding %d", got, n, p0, v0, from0, (m[16 + 63 / 8] >> (63 & 7)) & 1);
+        ok("another track's notes reach this one's zone as they left that one's: a MONITOR shows 63 from track 1", got && n == 1 && p0 == 63 && v0 == 90 && from0 == ZF_TRACK + 0 && ((m[16 + 63 / 8] >> (63 & 7)) & 1), d);
+        PAD(0, 60, 0), run(0.05);
+        z_monitor(1, 0, m);
+        memcpy(&len0, m + 32 + 4, 4);
+        snprintf(d, sizeof d, "length %d ticks, sounding %d", len0, (m[16 + 63 / 8] >> (63 & 7)) & 1);
+        ok("MONITOR: a note's end gives its row its length, and it no longer sounds", len0 > 0 && !((m[16 + 63 / 8] >> (63 & 7)) & 1), d);
+        SETV(1, 0, 1, 1);                               /* HOLD */
+        PAD(1, 50, 100), PAD(1, 50, 0);
+        z_monitor(1, 0, m);
+        ok("MONITOR on HOLD keeps its list as it was", m[4] == 1, "");
+        SETV(1, 0, 1, 0), SETV(1, 0, 0, 1);             /* SHOW ALL: ends are rows of their own */
+        PAD(1, 50, 100), PAD(1, 50, 0), run(0.02);
+        z_monitor(1, 0, m);
+        snprintf(d, sizeof d, "%d events, newest vel %d", m[4], m[32 + 9]);
+        ok("MONITOR showing ALL lists a note's end as an event", m[4] == 3 && m[32 + 9] == 0 && m[32 + 12 + 9] == 100 && m[32 + 1 * 12 + 10] == ZF_PAD, d);
+        C(FC_MIDI_FX, 1, -1, 4, 0, 0, 0);
+        z_monitor(1, 0, m);
+        ok("MONITOR's CLEAR forgets what it showed", m[4] == 0, "");
+        ok("a place that is no MONITOR shows nothing", !z_monitor(1, 1, m) && !z_monitor(0, 0, m), "");
+    }
+
+    /* ---- kept: undo, the project's file, a preset, a copy, refusals */
+    fresh();
+    {
+        char *text, *pre;
+        size_t n, pn;
+        static fd_project q;
+        int r1, r2, r3, ok1;
+        ADD(0, MZ_TRANSPOSE), ADD(0, MZ_HARMONIZE), SETV(0, 0, 0, -5), SETV(0, 1, 2, 4);
+        C(FC_MIDI_FX, 0, -1, 3, 1, 0, 0);
+        text = st_to_text(&P, &n);
+        ok1 = text && strstr(text, "\"role\":\"midi\"") != 0;
+        memset(&q, 0, sizeof q);
+        r1 = text && st_from_text(&q, text, n);
+        snprintf(d, sizeof d, "read %d: %d %d, values %g %g, off %d, ids %u %u / %u %u", r1, q.t[0].mfx[0], q.t[0].mfx[1], (double)q.t[0].mfxp[0][0], (double)q.t[0].mfxp[1][2], q.t[0].moff,
+                 (unsigned)q.t[0].id_mfx[0], (unsigned)q.t[0].id_mfx[1], (unsigned)P.t[0].id_mfx[0], (unsigned)P.t[0].id_mfx[1]);
+        ok("a project's file keeps its MIDI effects: kinds, values, which is off, ids", ok1 && r1 && q.t[0].mfx[0] == MZ_TRANSPOSE && q.t[0].mfx[1] == MZ_HARMONIZE && q.t[0].mfxp[0][0] == -5 && q.t[0].mfxp[1][2] == 4
+           && q.t[0].moff == 2 && q.t[0].id_mfx[0] == P.t[0].id_mfx[0] && q.t[0].id_mfx[1] == P.t[0].id_mfx[1], d);
+        free(text);
+        pre = st_preset_text(&P, 0, FD_PLACE_MFX + 1, 0, "WIDE", &pn);
+        r2 = pre ? CB(FC_PRESET_LOAD, 2, -1, 0, pre) : -2;
+        snprintf(d, sizeof d, "result %d: track 3 holds %d with NOTE 4 at %g; %s", r2, P.t[2].mfx[0], (double)P.t[2].mfxp[0][3], g_why);
+        ok("a MIDI effect's preset goes onto another track's zone", r2 == FD_PLACE_MFX && P.t[2].mfx[0] == MZ_HARMONIZE && P.t[2].mfxp[0][2] == 4, d);
+        free(pre);
+        C(FC_UNDO, -1, -1, 0, 0, 0, 0);
+        ok("undo takes the preset's MIDI effect off again", P.t[2].mfx[0] == MZ_NONE, "");
+        C(FC_TRACK_COPY, 3, -1, 0, 0, 0, 0);
+        snprintf(d, sizeof d, "%d %d, ids %u %u", P.t[3].mfx[0], P.t[3].mfx[1], (unsigned)P.t[3].id_mfx[0], (unsigned)P.t[0].id_mfx[0]);
+        ok("a track copied brings its MIDI effects as devices of its own", P.t[3].mfx[0] == MZ_TRANSPOSE && P.t[3].mfx[1] == MZ_HARMONIZE && P.t[3].id_mfx[0] && P.t[3].id_mfx[0] != P.t[0].id_mfx[0], d);
+        ADD(0, MZ_MONO), ADD(0, MZ_CHANCE);
+        r3 = ADD(0, MZ_MONITOR);
+        snprintf(d, sizeof d, "%d: %s", r3, g_why);
+        ok("a zone holds four, and a fifth is refused in words", r3 == -1000 && strstr(g_why, "four") && m_mfx_n(&P.t[0]) == 4, d);
+        C(FC_UNDO, -1, -1, 0, 0, 0, 0);
+        ok("undo takes the last MIDI effect added off again", m_mfx_n(&P.t[0]) == 3, "");
+        C(FC_TRACK_TYPE, 5, -1, TY_AUDIO, 0, 0, 0);
+        r3 = ADD(5, MZ_MONO);
+        ok("an audio track has no MIDI effects, and says why", r3 == -1000 && strstr(g_why, "audio"), g_why);
+        r3 = C(FC_DEVICE_CHOOSE, 0, -1, 7 + 2, 0, 0, 0);
+        snprintf(d, sizeof d, "%d, chosen %d", r3, P.t[0].dev_sel);
+        ok("a MIDI effect can be the track's chosen device", r3 != -1000 && P.t[0].dev_sel == 9, d);
+        r3 = C(FC_DEVICE_CHOOSE, 0, -1, 7 + 3, 0, 0, 0);
+        ok(".. but not a place the zone does not fill", r3 == -1000, "");
+    }
+
+
+    /* ---- faults a second reader found in group 1 (docs/M0-AUDIT.md 141) */
+    fresh();
+    {
+        int at;
+        C(FC_ROUTE, -1, -1, FD_PORT(0, PT_EV_OUT), FD_PORT(1, PT_EV_IN), 2, 0);       /* track 1's notes also play track 2, */
+        ADD(1, MZ_MONITOR);                             /* (what reaches track 2 is what its MONITOR sees sounding) */
+        run(0.02), at = nev;
+        PAD(0, 60, 100), run(0.02);
+        {
+            uint8_t m[FD_ZMON];
+            int was, now;
+            z_monitor(1, 0, m), was = m[16 + 60 / 8] >> (60 % 8) & 1;
+            ADD(0, MZ_TRANSPOSE), run(0.02);            /* the first MIDI effect, added while the key is down */
+            PAD(0, 60, 0), run(0.05);
+            z_monitor(1, 0, m), now = m[16 + 60 / 8] >> (60 % 8) & 1;
+            snprintf(d, sizeof d, "sounding on track 2 before %d, after %d", was, now);
+            ok("the first MIDI effect added while a key sounds leaves nothing hanging on the track its notes also play", was && !now, d);
+        }
+        (void)seen_ch;
+    }
+    fresh();
+    {
+        int at;
+        ADD(0, MZ_TRANSPOSE), SETV(0, 0, 0, 5), run(0.02);
+        at = nev;
+        PAD(0, 60, 100), run(0.02);
+        C(FC_UNDO, -1, -1, 0, 0, 0, 0), run(0.02);       /* (the semitones undone, then the TRANSPOSE itself) */
+        C(FC_UNDO, -1, -1, 0, 0, 0, 0), run(0.02);
+        PAD(0, 60, 0), run(0.05);
+        snprintf(d, sizeof d, "%s, %d sounding", seen(at), sounding(at));
+        ok("undoing a MIDI effect while a key is held ends what it put out", sounding(at) == 0 && strstr(seen(at), "+65 -65"), d);
+    }
+    fresh();
+    {
+        int at;
+        ADD(0, MZ_HARMONIZE), ADD(0, MZ_TRANSPOSE), run(0.02);       /* a fifth and an octave added, then nothing moved */
+        at = nev;
+        PAD(0, 60, 100), run(0.02), PAD(0, 72, 100), run(0.02);
+        {
+            const int at2 = nev;
+            PAD(0, 72, 0), run(0.02);
+            snprintf(d, sizeof d, "%s, then %s", seen(at), seen(at2));
+            ok("two keys that come to one pitch at a later place: the pitch sounds until the last of them ends", !strstr(seen(at2), "-72"), d);
+        }
+        PAD(0, 60, 0), run(0.02);
+        snprintf(d, sizeof d, "%s, %d sounding", seen(at), sounding(at));
+        ok(".. and ends with it, leaving nothing", sounding(at) == 0 && strstr(seen(at), "-72"), d);
+    }
+
+    /* ---- ARP (docs/DEVICES-PLAN.md 2.1): the clock runs when the transport is stopped, at the project's tempo */
+    fresh();
+    {
+        int at, a;
+        a = ADD(0, MZ_ARP);
+        at = nev;
+        PAD(0, 64, 100), PAD(0, 60, 90), PAD(0, 67, 80);
+        run(2.05);                                      /* 120 a minute, 1/8: four steps a second */
+        snprintf(d, sizeof d, "place %d: %s", a, ons(at));
+        ok("ARP: UP over two passes an octave apart, at its rate, with the clock stopped", a == 0 && !strncmp(ons(at), "60 64 67 72 76 79 60 64", 23), d);
+        snprintf(d, sizeof d, "%d notes in two seconds", count_ons(at, -1));
+        ok("ARP: four steps a second at 1/8 and 120", count_ons(at, -1) >= 7 && count_ons(at, -1) <= 9, d);
+        {
+            int i, v1 = -1, same = 1;
+            for (i = at; i < nev; i++)
+                if ((EV[i].st & 0xF0) == 0x90 && EV[i].d2) {
+                    if (v1 < 0) v1 = EV[i].d2;
+                    same &= EV[i].d2 == v1;
+                }
+            snprintf(d, sizeof d, "velocity %d, all the same %d", v1, same);
+            ok("ARP: VELOCITY FIRST plays every note at the first key's", v1 == 100 && same, d);
+        }
+        PAD(0, 64, 0), PAD(0, 60, 0), PAD(0, 67, 0);
+        run(0.5);
+        at = nev, run(1.0);
+        snprintf(d, sizeof d, "%s, %d sounding", seen(at), sounding(0));
+        ok("ARP ON: the keys let go, it stops and leaves nothing sounding", count_ons(at, -1) == 0 && sounding(0) == 0, d);
+        /* its patterns: step 2 a REST (it uses up its note), step 3 up a fifth */
+        BLOB(0, 0, 1, 1), BLOB(0, 0, 16 + 2, 7);
+        at = nev;
+        PAD(0, 60, 100), PAD(0, 64, 100), PAD(0, 67, 100);
+        run(1.05);
+        snprintf(d, sizeof d, "%s", ons(at));
+        ok("ARP: a REST in the mod pattern uses up its note; a transpose step moves its note", !strncmp(ons(at), "60 74 72", 8), d);
+        PAD(0, 60, 0), PAD(0, 64, 0), PAD(0, 67, 0), run(0.5);
+        BLOB(0, 0, 1, 0), BLOB(0, 0, 16 + 2, 0);
+        SETV(0, 0, 0, 3);                               /* HOLD */
+        at = nev;
+        PAD(0, 60, 100), PAD(0, 67, 100), run(0.01), PAD(0, 60, 0), PAD(0, 67, 0);
+        run(1.05);
+        snprintf(d, sizeof d, "%s", ons(at));
+        ok("ARP HOLD: the keys let go, it plays on", count_ons(at, -1) >= 3, d);
+        PAD(0, 48, 100), run(0.01), PAD(0, 48, 0);
+        at = nev, run(1.05);
+        snprintf(d, sizeof d, "%s", ons(at));
+        ok("ARP HOLD: a key after all were let go is a new set", count_ons(at, 67) == 0 && count_ons(at, 79) == 0 && count_ons(at, 48) >= 1, d);
+        SETV(0, 0, 0, 2);                               /* ONCE */
+        C(FC_MIDI_FX, 0, -1, 3, 0, 0, 0), C(FC_MIDI_FX, 0, -1, 3, 0, 1, 0), run(0.1);      /* (off and on: begun again) */
+        at = nev;
+        PAD(0, 60, 100), PAD(0, 64, 100), run(3.0);
+        snprintf(d, sizeof d, "%s", ons(at));
+        ok("ARP ONCE: one pass over both octaves, then it stops though the keys are held", !strcmp(ons(at), "60 64 72 76"), d);
+        PAD(0, 60, 0), PAD(0, 64, 0), run(0.5);
+        SETV(0, 0, 0, 0), SETV(0, 0, 1, 2);             /* ON, UP DOWN */
+        at = nev;
+        PAD(0, 60, 100), PAD(0, 64, 100), PAD(0, 67, 100), run(2.05);
+        snprintf(d, sizeof d, "%s", ons(at));
+        ok("ARP UP DOWN: C E G E, then the next octave", !strncmp(ons(at), "60 64 67 64 72 76 79 76", 23), d);
+        PAD(0, 60, 0), PAD(0, 64, 0), PAD(0, 67, 0), run(0.5);
+        ok("ARP: nothing left sounding", sounding(0) == 0, seen(0));
+    }
+    /* its patterns go with the project and with a preset */
+    fresh();
+    {
+        fd_project q;
+        size_t tn = 0, pn = 0;
+        char *text, *pre;
+        ADD(0, MZ_ARP), BLOB(0, 0, 4, 7), BLOB(0, 0, 16 + 4, -12);
+        text = st_to_text(&P, &tn);
+        snprintf(d, sizeof d, "%s", text && strstr(text, "\"blob\":[0,0,0,0,7") ? "kept" : "not in the file");
+        ok("an arp's patterns are written into the project's file", text && strstr(text, "\"blob\":[0,0,0,0,7,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,-12]"), d);
+        ok(".. and read back", text && st_from_text(&q, text, tn) && q.t[0].mblob[0][4] == 7 && q.t[0].mblob[0][20] == -12, "");
+        free(text);
+        pre = st_preset_text(&P, 0, FD_PLACE_MFX + 0, 0, "UPS", &pn);
+        CB(FC_PRESET_LOAD, 2, -1, 0, pre);
+        snprintf(d, sizeof d, "%d %d %d", P.t[2].mfx[0], P.t[2].mblob[0][4], P.t[2].mblob[0][20]);
+        ok("an arp's preset brings its patterns", P.t[2].mfx[0] == MZ_ARP && P.t[2].mblob[0][4] == 7 && P.t[2].mblob[0][20] == -12, d);
+        free(pre);
+        BLOB(0, 0, 4, 3);
+        C(FC_UNDO, -1, -1, 0, 0, 0, 0);
+        ok("a pattern step changed is a step of undo", P.t[0].mblob[0][4] == 7, "");
+        ok("a device with no data refuses a number of it", BLOB(1, 0, 0, 1) == -1000, "");
+    }
+
+    /* ---- REPEAT (2.2) */
+    fresh();
+    {
+        int at;
+        ADD(0, MZ_REPEAT);
+        at = nev;
+        PAD(0, 60, 100), run(1.02), PAD(0, 60, 0), run(0.5);
+        snprintf(d, sizeof d, "%s", seen(at));
+        ok("REPEAT ON: a held key struck again at 1/8 while held, its first at once", count_ons(at, 60) >= 4 && count_ons(at, 60) <= 5 && sounding(at) == 0, d);
+        SETV(0, 0, 0, 2), SETV(0, 0, 3, 3);             /* ONCE, three */
+        at = nev;
+        PAD(0, 62, 100), run(2.0), PAD(0, 62, 0), run(0.2);
+        snprintf(d, sizeof d, "%s", seen(at));
+        ok("REPEAT ONCE: so many strikes, then no more", count_ons(at, 62) == 3, d);
+        SETV(0, 0, 6, 1), SETV(0, 0, 7, 0.5f), SETV(0, 0, 8, 1.0f);       /* FADE VEL 50 to 100 % */
+        at = nev;
+        PAD(0, 62, 100), run(1.0), PAD(0, 62, 0), run(0.2);
+        snprintf(d, sizeof d, "%d %d %d", EV[at].d2, nev > at + 2 ? EV[at + 2].d2 : -1, nev > at + 4 ? EV[at + 4].d2 : -1);
+        ok("REPEAT FADE VEL: from START at the first strike to END at the last", EV[at].d2 == 50 && nev > at + 4 && EV[at + 4].d2 == 100, d);
+    }
+
+    /* ---- CHORD (2.3) */
+    fresh();
+    {
+        ADD(0, MZ_CHORD);
+        ok("CHORD: MAJOR on a key, the triad (BALANCE 40)", !strcmp(key(0, 60), "+60 +64 +67 -60 -64 -67") || (count_ons(nev - 6, -1) == 3 && sounding(0) == 0), seen(0));
+        SETV(0, 0, 1, 12);                              /* m7 */
+        nev = 0;
+        key(0, 60);
+        ok("CHORD: m7, four notes", count_ons(0, -1) == 4 && sounding(0) == 0, seen(0));
+        SETV(0, 0, 2, 0);                               /* BALANCE 0: the root alone */
+        nev = 0, key(0, 60);
+        ok("CHORD: BALANCE 0 is the root alone", !strcmp(seen(0), "+60 -60"), seen(0));
+        SETV(0, 0, 2, 40), SETV(0, 0, 1, 36);           /* CUSTOM: its own offsets */
+        BLOB(0, 0, 0, 0), BLOB(0, 0, 1, 5), BLOB(0, 0, 2, 10);
+        nev = 0, key(0, 60);
+        ok("CHORD CUSTOM: the note and its own offsets", !strncmp(ons(0), "60 65 70", 8), seen(0));
+        SETV(0, 0, 0, 1), SETV(0, 0, 3, 1), SETV(0, 0, 5, 0);       /* INTERVAL, on a scale of its own (C major), three notes */
+        nev = 0, key(0, 62);
+        ok("CHORD INTERVAL: thirds in the scale on the note's degree (D: D F A)", !strcmp(ons(0), "62 65 69"), seen(0));
+    }
+
+    /* ---- RANDOM NOTE (2.5) */
+    fresh();
+    {
+        int i, ok1 = 1, n72 = 0, at;
+        ADD(0, MZ_RANDOM), SETV(0, 0, 3, 1);            /* OCT + 1 */
+        for (i = 0; i < 40; i++) {
+            at = nev;
+            key(0, 60);
+            ok1 &= !strcmp(seen(at), "+60 -60") || !strcmp(seen(at), "+72 -72");
+            n72 += !strcmp(seen(at), "+72 -72");
+        }
+        snprintf(d, sizeof d, "%d of 40 an octave up", n72);
+        ok("RANDOM NOTE: OCT + 1 plays the note or an octave up, each ended", ok1 && n72 > 5 && n72 < 35, d);
+        SETV(0, 0, 3, 0), SETV(0, 0, 7, 16);            /* DELAY up to a whole note */
+        at = nev;
+        PAD(0, 60, 100), run(0.001);
+        i = count_ons(at, 60);
+        run(2.2), PAD(0, 60, 0), run(0.05);
+        snprintf(d, sizeof d, "%d at once; %s", i, seen(at));
+        ok("RANDOM NOTE: DELAY holds the note back, and it still ends", count_ons(at, 60) == 1 && sounding(at) == 0, d);
+    }
+
+    /* ---- SELECT (2.5) */
+    fresh();
+    {
+        int at;
+        ADD(0, MZ_SELECT), SETV(0, 0, 0, 1);            /* UP over the next two */
+        ADD(0, MZ_TRANSPOSE), SETV(0, 1, 0, 1);
+        ADD(0, MZ_TRANSPOSE), SETV(0, 2, 0, 2);
+        ADD(0, MZ_TRANSPOSE), SETV(0, 3, 0, 12);        /* after its lanes: every note */
+        at = nev;
+        key(0, 60), key(0, 60), key(0, 60);
+        snprintf(d, sizeof d, "%s", seen(at));
+        ok("SELECT UP: each note through one of the next two in turn, then on past them, each ended", !strcmp(seen(at), "+73 -73 +74 -74 +73 -73"), d);
+    }
+
+    /* ---- what the second reader found (docs/M0-AUDIT.md 142) */
+    fresh();
+    {
+        int at = nev;
+        q_emit(0, Q.tick + 10, -1, 0, 60, 100, FD_STEP * 2, 0);
+        q_emit(0, Q.tick + 10 + FD_STEP, -1, 0, 62, 100, FD_STEP, 1);
+        run(1.0);
+        snprintf(d, sizeof d, "%s", seen(at));
+        ok("a slide out as MIDI: the note slid from ends after the new one begins", !strcmp(seen(at), "+60 +62 -60 -62"), d);
+    }
+    fresh();
+    {
+        int at;
+        ADD(0, MZ_RANDOM);
+        at = nev;
+        q_emit(0, Q.tick + 10, -1, 0, 60, 100, FD_STEP * 2, 0);
+        q_emit(0, Q.tick + 10 + FD_STEP, -1, 0, 62, 100, FD_STEP, 1);
+        run(1.0);
+        snprintf(d, sizeof d, "%s", seen(at));
+        ok("a slide through RANDOM NOTE: nothing left sounding", sounding(at) == 0 && count_ons(at, -1) == 2, d);
+    }
+    fresh();
+    {
+        int at;
+        ADD(0, MZ_CHORD);
+        at = nev;
+        q_emit(0, Q.tick + 10, -1, 0, 60, 100, FD_STEP * 2, 0);
+        q_emit(0, Q.tick + 10 + FD_STEP, -1, 0, 64, 100, FD_STEP, 1);
+        run(1.0);
+        snprintf(d, sizeof d, "%s", seen(at));
+        ok("a slide from a chord to one sharing a note: nothing left sounding", sounding(at) == 0, d);
+    }
+    fresh();
+    {
+        int at, i, all60 = 1;
+        ADD(0, MZ_SELECT), SETV(0, 0, 0, 1), SETV(0, 0, 1, 2);     /* UP over ARP and a TRANSPOSE */
+        ADD(0, MZ_ARP);
+        ADD(0, MZ_TRANSPOSE), SETV(0, 2, 0, 1);
+        at = nev;
+        PAD(0, 60, 100), run(0.6), PAD(0, 60, 0), run(0.5);
+        for (i = at; i < nev; i++)
+            if ((EV[i].st & 0xF0) == 0x90 && EV[i].d2 && EV[i].d1 % 12 != 0)
+                all60 = 0;                              /* (its octaves, never the other lane's +1) */
+        snprintf(d, sizeof d, "%s", ons(at));
+        ok("an arp in a SELECT's lane: what it plays goes on past the other lane", all60 && count_ons(at, -1) >= 2 && sounding(at) == 0, d);
+    }
+    fresh();
+    {
+        int at, n1, n2;
+        ADD(0, MZ_ARP);
+        PAD(0, 60, 100), run(3.0);
+        at = nev;
+        SETV(0, 0, 2, 15), run(0.3);                    /* 1/8 to 1/64 */
+        n1 = count_ons(at, -1);
+        run(3.0);
+        SETV(0, 0, 2, 0);                               /* to a whole note */
+        at = nev, run(20.0);
+        n2 = count_ons(at, -1);
+        PAD(0, 60, 0), run(0.2);
+        snprintf(d, sizeof d, "%d in 0.3 s at 1/64, %d in 20 s at 1/1", n1, n2);
+        ok("ARP RATE turned while it runs: its steps from then at the new rate", n1 >= 8 && n1 <= 11 && n2 >= 9 && n2 <= 11, d);
+    }
+    fresh();
+    {
+        int at;
+        ADD(0, MZ_ARP), SETV(0, 0, 0, 3);               /* HOLD */
+        PAD(0, 60, 100), run(0.01), PAD(0, 60, 0), run(0.5);
+        SETV(0, 0, 0, 0);                               /* ON, no key down */
+        at = nev, run(2.0);
+        snprintf(d, sizeof d, "%d notes", count_ons(at, -1));
+        ok("ARP from HOLD to ON with no key down: it stops", count_ons(at, -1) == 0 && sounding(0) == 0, d);
+    }
+    fresh();
+    {
+        int at, i, good = 1;
+        const char *o;
+        ADD(0, MZ_SELECT), SETV(0, 0, 0, 1), SETV(0, 0, 1, 3);     /* UP over three */
+        ADD(0, MZ_TRANSPOSE), SETV(0, 1, 0, 1);
+        ADD(0, MZ_TRANSPOSE), SETV(0, 2, 0, 2);
+        ADD(0, MZ_TRANSPOSE), SETV(0, 3, 0, 3);
+        at = nev;
+        for (i = 0; i < 66; i++)
+            PAD(0, 60, 100), run(0.005), PAD(0, 60, 0), run(0.005);
+        o = ons(at);
+        for (i = 0; i < 66 && good; i++)
+            good = atoi(o) == 61 + i % 3, o = strchr(o, ' ') ? strchr(o, ' ') + 1 : "";
+        snprintf(d, sizeof d, "note %d out of turn", i);
+        ok("SELECT UP over three: in turn past 64 notes", good, d);
+    }
+    fresh();
+    {
+        size_t pn = 0;
+        char *pre, *b, *e;
+        int i;
+        ADD(0, MZ_ARP), BLOB(0, 0, 4, 7);
+        pre = st_preset_text(&P, 0, FD_PLACE_MFX + 0, 0, "PLAIN", &pn);
+        b = pre ? strstr(pre, ",\"blob\":[") : 0;
+        e = b ? strchr(b, ']') : 0;
+        if (e)
+            memmove(b, e + 1, strlen(e + 1) + 1);
+        BLOB(0, 0, 4, 9);
+        i = CB(FC_PRESET_LOAD, 0, FD_PLACE_MFX + 0, 0, pre);
+        snprintf(d, sizeof d, "%s, step 5 %d (%d %s)", b ? "no data" : "data left in", P.t[0].mblob[0][4], i, g_why);
+        ok("a preset without patterns into an arp: the arp's own, not what was there", b && P.t[0].mblob[0][4] == 0, d);
+        free(pre);
+    }
+
+    /* ---- devices group 5 (docs/M0-AUDIT.md 145): CHORALROOT, RAKE, GRIII */
+    fresh();
+    {
+        int at;
+        ADD(0, MZ_CROOT);                               /* MAJ down at first */
+        at = nev;
+        PAD(0, 60, 100), run(0.05);
+        snprintf(d, sizeof d, "%s", ons(at));
+        ok("CHORALROOT: a root with MAJ down is a major chord", !strcmp(ons(at), "60 64 67"), d);
+        PAD(0, 60, 0), run(0.05);
+        snprintf(d, sizeof d, "%s", seen(at));
+        ok("CHORALROOT: the root let go ends the chord", sounding(at) == 0, d);
+        BLOB(0, 0, 0, 2 | 32);                          /* MIN and M7 */
+        at = nev, key(0, 60);
+        snprintf(d, sizeof d, "%s", ons(at));
+        ok("CHORALROOT: MIN and M7 make a minor seventh", !strcmp(ons(at), "60 63 67 70"), d);
+        BLOB(0, 0, 0, 4), SETV(0, 0, 1, 1);             /* MAJ, VOICING +1: the lowest up */
+        at = nev, key(0, 60);
+        snprintf(d, sizeof d, "%s", ons(at));
+        ok("CHORALROOT: VOICING +1 takes the lowest note up an octave", !strcmp(ons(at), "64 67 72"), d);
+        SETV(0, 0, 1, 0), SETV(0, 0, 2, 3);             /* BASS at 0 octaves: the root an octave under */
+        at = nev, key(0, 60);
+        snprintf(d, sizeof d, "%s", ons(at));
+        ok("CHORALROOT: BASS adds the root low", !strcmp(ons(at), "48 60 64 67"), d);
+        SETV(0, 0, 2, 0), BLOB(0, 0, 0, 0), SETV(0, 0, 3, 1);       /* KEY C major, no chord key */
+        at = nev, key(0, 62);
+        snprintf(d, sizeof d, "%s", ons(at));
+        ok("CHORALROOT: KEY with no chord key plays the chord that belongs on the root (D minor in C)", !strcmp(ons(at), "62 65 69"), d);
+        at = nev, key(0, 61);
+        snprintf(d, sizeof d, "%s", ons(at));
+        ok("CHORALROOT: KEY snaps a root outside the scale down (C# to C)", !strcmp(ons(at), "60 64 67"), d);
+        SETV(0, 0, 3, 0), SETV(0, 0, 8, 2), BLOB(0, 0, 0, 4 | 8);    /* SECRET ALL, MAJ + SUS: augmented */
+        at = nev, key(0, 60);
+        snprintf(d, sizeof d, "%s", ons(at));
+        ok("CHORALROOT: SECRET lets MAJ and SUS make an augmented chord", !strcmp(ons(at), "60 64 68"), d);
+        SETV(0, 0, 8, 0), BLOB(0, 0, 0, 4), SETV(0, 0, 15, 0);       /* CHANCE none: the root alone */
+        at = nev, key(0, 60);
+        snprintf(d, sizeof d, "%s", seen(at));
+        ok("CHORALROOT: a note that fails CHANCE goes through alone", !strcmp(seen(at), "+60 -60"), d);
+    }
+    fresh();
+    {
+        int at, n1;
+        ADD(0, MZ_CROOT), SETV(0, 0, 9, 1);             /* STRUM, about 40 ms apart */
+        at = nev;
+        PAD(0, 60, 100), run(0.01);
+        n1 = count_ons(at, -1);
+        run(0.3);
+        snprintf(d, sizeof d, "%d at first; %s", n1, ons(at));
+        ok("CHORALROOT STRUM: the chord's notes one after another", n1 == 1 && !strcmp(ons(at), "60 64 67"), d);
+        PAD(0, 60, 0), run(0.05);
+        ok("CHORALROOT STRUM: let go, nothing sounds", sounding(at) == 0, seen(at));
+        SETV(0, 0, 9, 3);                               /* ARP at 1/8 */
+        at = nev;
+        PAD(0, 60, 100), run(0.9), PAD(0, 60, 0), run(0.3);
+        snprintf(d, sizeof d, "%s", ons(at));
+        ok("CHORALROOT ARP: the chord walked up at 1/8 over one octave, round again, and it stops when let go", !strcmp(ons(at), "60 64 67 60") && sounding(at) == 0, d);
+    }
+    fresh();
+    {
+        int at, n;
+        ADD(0, MZ_RAKE);
+        PAD(0, 60, 100), PAD(0, 64, 100), PAD(0, 67, 100), run(0.05);
+        PAD(0, 60, 0), PAD(0, 64, 0), PAD(0, 67, 0);
+        at = nev, run(0.3);
+        ok("RAKE: nothing plays by itself", count_ons(at, -1) == 0, seen(at));
+        BLOB(0, 0, 1, 2000), BLOB(0, 0, 0, 1);          /* a push of two turns a second; LATCH keeps the chord */
+        run(1.5);
+        n = count_ons(at, -1);
+        snprintf(d, sizeof d, "%d notes: %s", n, ons(at));
+        ok("RAKE: a push spins the pick and the notes it crosses sound", n >= 4, d);
+        BLOB(0, 0, 2, 1), run(0.05);                    /* stopped dead */
+        at = nev, run(1.5);
+        snprintf(d, sizeof d, "%s", seen(at));
+        ok("RAKE: stopped, nothing more sounds, and what sounded has ended", count_ons(at, -1) == 0 && sounding(0) == 0, d);
+    }
+    fresh();
+    {
+        int at, k, s, h;
+        ADD(0, MZ_GRIII);
+        at = nev, run(0.5);
+        ok("GRIII: stopped, it plays nothing", count_ons(at, -1) == 0, seen(at));
+        at = nev;
+        w_play(1), run(1.98);                           /* one bar at 120 */
+        k = count_ons(at, 36), s = count_ons(at, 38), h = count_ons(at, 42);
+        snprintf(d, sizeof d, "kick %d snare %d hat %d", k, s, h);
+        ok("GRIII: each voice its share of sixteen steps (8, 5 and 11 in a bar)", k == 8 && s == 5 && h == 11, d);
+        w_play(0), run(0.1);
+        ok("GRIII: stopped, nothing left sounding", sounding(at) == 0, seen(at));
+        SETV(0, 0, 8, 64);                              /* DROP at its fourth stage: all but the hats gone */
+        at = nev;
+        w_play(1), run(1.98), w_play(0), run(0.1);
+        snprintf(d, sizeof d, "kick %d snare %d hat %d perc %d", count_ons(at, 36), count_ons(at, 38), count_ons(at, 42), count_ons(at, 37));
+        ok("GRIII: DROP fades the groups out in turn", count_ons(at, 36) == 0 && count_ons(at, 38) == 0 && count_ons(at, 37) == 0 && count_ons(at, 42) == 0, d);
+        SETV(0, 0, 8, 80);                              /* the last stage: the hats back */
+        at = nev;
+        w_play(1), run(1.98), w_play(0), run(0.1);
+        snprintf(d, sizeof d, "kick %d hat %d", count_ons(at, 36), count_ons(at, 42));
+        ok("GRIII: DROP's last stage brings the hats back", count_ons(at, 36) == 0 && count_ons(at, 42) > 0, d);
+    }
+
+    /* ---- the second reader's findings on group 5 (docs/M0-AUDIT.md 145) */
+    fresh();
+    {
+        int at, i, ok1 = 1;
+        uint8_t z[FD_ZVIEW];
+        ADD(0, MZ_CROOT), SETV(0, 0, 9, 1), SETV(0, 0, 12, 2);     /* STRUM, ORDER UP DOWN */
+        at = nev, PAD(0, 60, 100), run(0.3), PAD(0, 60, 0), run(0.05);
+        snprintf(d, sizeof d, "%s", ons(at));
+        ok("CHORALROOT STRUM UP DOWN: the first strum goes up, each note once", !strcmp(ons(at), "60 64 67"), d);
+        at = nev, PAD(0, 60, 100), run(0.3), PAD(0, 60, 0), run(0.05);
+        snprintf(d, sizeof d, "%s", ons(at));
+        ok("CHORALROOT STRUM UP DOWN: the next goes down", !strcmp(ons(at), "67 64 60"), d);
+        SETV(0, 0, 12, 3);                              /* DOWN UP (two strums since: back where it began): the first down */
+        at = nev, PAD(0, 60, 100), run(0.3), PAD(0, 60, 0), run(0.05);
+        snprintf(d, sizeof d, "%s", ons(at));
+        ok("CHORALROOT STRUM DOWN UP: the first strum goes down", !strcmp(ons(at), "67 64 60"), d);
+        SETV(0, 0, 12, 0), SETV(0, 0, 9, 3), BLOB(0, 0, 6, 1);    /* ARP with HOLD: it goes on after the root is let go */
+        key(0, 60), run(0.5);
+        at = nev, run(0.6);
+        snprintf(d, sizeof d, "%d while held", count_ons(at, -1));
+        ok("CHORALROOT ARP HOLD: the arp goes on with no key down", count_ons(at, -1) > 0, d);
+        BLOB(0, 0, 6, 0), run(0.05);                    /* HOLD let go: it ends */
+        at = nev, run(0.8);
+        snprintf(d, sizeof d, "%s", seen(at));
+        ok("CHORALROOT ARP HOLD: HOLD let go with no root down ends the arp", count_ons(at, -1) == 0, d);
+        SETV(0, 0, 2, 4);                               /* BASS at the root itself, which the arp lands on */
+        at = nev;
+        PAD(0, 60, 100), run(0.45);                     /* past the first step's gate, before the fourth step */
+        for (i = at; i < nev; i++)                      /* the last word on 60 (an arp step on it strikes it anew): it is on */
+            if (((EV[i].st & 0xF0) == 0x80 || (EV[i].st & 0xF0) == 0x90) && EV[i].d1 == 60)
+                ok1 = (EV[i].st & 0xF0) == 0x90 && EV[i].d2;
+        snprintf(d, sizeof d, "%s", seen(at));
+        ok("CHORALROOT: a BASS the arp lands on is held while the root is", ok1, d);
+        PAD(0, 60, 0), run(0.3);
+        ok("CHORALROOT: and ends with it", sounding(at) == 0, seen(at));
+        (void)z;
+    }
+    fresh();
+    {
+        int at, n, p;
+        uint8_t z[FD_ZVIEW];
+        ADD(0, MZ_RAKE), SETV(0, 0, 1, 2), SETV(0, 0, 2, 4);      /* UP DOWN over four octaves: more places than the ring holds */
+        for (p = 40; p < 56; p++)
+            PAD(0, p, 100);
+        run(0.05);
+        BLOB(0, 0, 1, 3000), BLOB(0, 0, 0, 1), run(0.5);
+        n = z_view(0, 0, z) ? z[0] : -1;
+        snprintf(d, sizeof d, "%d places", n);
+        ok("RAKE: sixteen keys over four octaves stay within the ring (no writing past it)", n > 0 && n <= 32, d);
+        BLOB(0, 0, 2, 1);
+        for (p = 40; p < 56; p++)
+            PAD(0, p, 0);
+        run(0.05);
+        SETV(0, 0, 5, 0);                               /* LATCH off: the chord is what is held */
+        for (p = 40; p < 55; p++)                       /* fifteen keys, one struck again (sixteen held, fifteen in the chord), then a seventeenth */
+            PAD(0, p, 100);
+        PAD(0, 40, 100), PAD(0, 55, 100), run(0.05);
+        PAD(0, 40, 0);
+        for (p = 40; p < 56; p++)
+            PAD(0, p, 0);
+        run(0.05);
+        n = z_view(0, 0, z) ? z[0] : -1;
+        snprintf(d, sizeof d, "%d places left", n);
+        ok("RAKE: LATCH off, a seventeenth key held and let go leaves nothing on the ring", n == 0, d);
+        at = nev;
+        BLOB(0, 0, 1, 3000), BLOB(0, 0, 0, 2), run(0.5);
+        ok("RAKE: and a push then plays nothing", count_ons(at, -1) == 0, seen(at));
+    }
+    fresh();
+    {
+        int at, k;
+        ADD(0, MZ_GRIII);
+        BLOB(0, 0, 0, 8);                               /* the kick at its fastest RATE */
+        w_play(1), run(1.98);
+        BLOB(0, 0, 0, 3);                               /* then back to 1/16 */
+        at = nev, run(1.98);
+        k = count_ons(at, 36);
+        snprintf(d, sizeof d, "kick %d in the bar after", k);
+        ok("GRIII: after a RATE change from fast to slow the voice goes on at once", k == 8, d);
+        w_play(0), run(0.1);
+    }
+
+    /* ---- the lead's review of groups 1 and 2 (docs/M0-AUDIT.md 146) */
+#define AZ_PWR_T 6                                      /* (core/midifx.c's AZ_PWR and AZ_CHORD, a mod step's kinds) */
+#define AZ_CHORD_T 7
+    fresh();
+    {
+        int at, m;
+        for (m = 0; m < 2; m++) {                       /* HOLD to ON, then HOLD to ONCE, with no key down */
+            fresh();
+            ADD(0, MZ_REPEAT), SETV(0, 0, 0, 3), SETV(0, 0, 3, 16);
+            PAD(0, 60 + m, 100), run(0.02), PAD(0, 60 + m, 0), run(0.6);
+            at = nev, run(0.5);
+            snprintf(d, sizeof d, "%d strikes", count_ons(at, -1));
+            ok(m ? "REPEAT HOLD: it goes on with no key down (before ONCE)" : "REPEAT HOLD: it goes on with no key down", count_ons(at, -1) > 0, d);
+            SETV(0, 0, 0, m ? 2 : 0), run(0.05);
+            at = nev, run(1.0);
+            snprintf(d, sizeof d, "%d strikes after", count_ons(at, -1));
+            ok(m ? "REPEAT from HOLD to ONCE with no key down: it stops" : "REPEAT from HOLD to ON with no key down: it stops", count_ons(at, -1) == 0 && sounding(0) == 0, d);
+        }
+    }
+    fresh();
+    {
+        int at, pat;
+        static const char *const want[2] = { "71 67 71 64 71 60", "71 67 71 64 71 60 71 64" };
+        for (pat = 0; pat < 2; pat++) {
+            fresh();
+            ADD(0, MZ_ARP), SETV(0, 0, 1, 9 + pat), SETV(0, 0, 3, 1);           /* HI-UP, HI-UP DOWN; one pass */
+            at = nev;
+            PAD(0, 60, 100), PAD(0, 64, 100), PAD(0, 67, 100), PAD(0, 71, 100), run(2.05);
+            PAD(0, 60, 0), PAD(0, 64, 0), PAD(0, 67, 0), PAD(0, 71, 0), run(0.3);
+            snprintf(d, sizeof d, "%s", ons(at));
+            ok(pat ? "ARP HI-UP DOWN over C E G B: BGBEBCBE, as the plan has it" : "ARP HI-UP over C E G B: BGBEBC, as the plan has it", !strncmp(ons(at), want[pat], strlen(want[pat])), d);
+        }
+    }
+    fresh();
+    {
+        int at, k, i, bad;
+        for (k = 0; k < 2; k++) {                       /* a mod pattern of CHORD steps, then of PWR CHORD steps; two passes, OCT DIST 7 */
+            fresh();
+            ADD(0, MZ_ARP), SETV(0, 0, 3, 2), SETV(0, 0, 4, 7), SETV(0, 0, 11, 1), BLOB(0, 0, 0, k ? AZ_PWR_T : AZ_CHORD_T);
+            at = nev;
+            PAD(0, 60, 100), PAD(0, 64, 100), run(1.3), PAD(0, 60, 0), PAD(0, 64, 0), run(0.3);
+            bad = 0;
+            for (i = at; i < nev; i++)
+                bad |= (EV[i].st & 0xF0) == 0x90 && EV[i].d2 && (EV[i].d1 == 72 || EV[i].d1 == 76);
+            snprintf(d, sizeof d, "%s", ons(at));
+            ok(k ? "ARP PWR CHORD steps: the second pass OCT DIST up (7), not an octave" : "ARP CHORD steps: the second pass OCT DIST up (7), not an octave", !bad && count_ons(at, 67) > 0 && count_ons(at, 71) > 0, d);
+        }
+    }
+
+    /* ---- RAKE, review G (153) */
+    {
+        uint8_t z[FD_ZVIEW];
+        char ring[300];
+        int at, n, i, p, st;
+#define RING() do { int q_ = 0; ring[0] = 0; n = z_view(0, 0, z) ? z[0] : -1; \
+        for (i = 0; i < n && i < 28; i++) q_ += snprintf(ring + q_, sizeof ring - (size_t)q_, "%s%d", q_ ? " " : "", z[4 + i]); } while (0)
+        fresh();
+        ADD(0, MZ_RAKE);
+        PAD(0, 60, 100), PAD(0, 64, 100), PAD(0, 67, 100), run(0.05);
+        SETV(0, 0, 2, 3), SETV(0, 0, 1, 1), run(0.05);  /* RANGE 3, STYLE DOWN, the keys still held */
+        RING();
+        ok("RAKE: STYLE and RANGE change the ring at once, not at the next key", !strcmp(ring, "91 88 84 79 76 72 67 64 60"), ring);
+        PAD(0, 60, 0), PAD(0, 64, 0), PAD(0, 67, 0), run(0.05);
+        SETV(0, 0, 5, 0), run(0.05);                    /* LATCH off with no key down */
+        RING();
+        at = nev, BLOB(0, 0, 1, 2000), BLOB(0, 0, 0, 1), run(1.0);
+        snprintf(d, sizeof d, "%d places; a push sounds %d", n, count_ons(at, -1));
+        ok("RAKE: LATCH off with no key down empties the ring", n == 0 && count_ons(at, -1) == 0, d);
+        BLOB(0, 0, 2, 1), run(0.05);
+        PAD(0, 60, 100), PAD(0, 64, 100), run(0.05);   /* two keys held across Play and Stop */
+        w_play(1), run(0.1), w_play(0), run(0.1);
+        RING();
+        snprintf(d, sizeof d, "[%s]", ring);
+        ok("RAKE: the transport's Stop keeps the ring of the keys still held", !strcmp(ring, "88 84 76 72 64 60"), d);
+        PAD(0, 60, 0), PAD(0, 64, 0), run(0.05);
+        RING();
+        snprintf(d, sizeof d, "%d places", n);
+        ok("RAKE: and their letting go after it empties it (LATCH off)", n == 0, d);
+
+        fresh();
+        ADD(0, MZ_RAKE), SETV(0, 0, 1, 13), SETV(0, 0, 2, 1);      /* CHORD, one octave: six keys at one place */
+        for (p = 0; p < 6; p++)
+            PAD(0, 60 + 2 * p, 100);
+        run(0.05);
+        at = nev, BLOB(0, 0, 1, 3000), BLOB(0, 0, 0, 1), run(1.0), BLOB(0, 0, 2, 1), run(1.0);
+        for (p = 0, i = 0; p < 6; p++)
+            i += count_ons(at, 60 + 2 * p) > 0;
+        snprintf(d, sizeof d, "%s", ons(at));
+        ok("RAKE CHORD: the place sounds every key of the chord, not four", i == 6, d);
+
+        fresh();
+        ADD(0, MZ_RAKE), SETV(0, 0, 2, 4);              /* keys near the top over four octaves */
+        PAD(0, 110, 100), PAD(0, 115, 100), run(0.05);
+        RING();
+        ok("RAKE: notes past 127 are left off the ring, not 127 again", !strcmp(ring, "110 115 122 127"), ring);
+
+        for (st = 8; st <= 10; st++) {                  /* the arp's orders: CON & DIV, PINKY UP, PINKY UP DOWN */
+            static const char *const want[3] = { "60 71 64 67 64 71", "71 67 71 64 71 60", "71 67 71 64 71 60 71 64" };
+            fresh();
+            ADD(0, MZ_RAKE), SETV(0, 0, 1, (float)st), SETV(0, 0, 2, 1);
+            PAD(0, 60, 100), PAD(0, 64, 100), PAD(0, 67, 100), PAD(0, 71, 100), run(0.05);
+            RING();
+            snprintf(d, sizeof d, "STYLE %d: [%s], the arp's [%s]", st, ring, want[st - 8]);
+            ok("RAKE: STYLE 8 to 10 go round in the arp's order", !strcmp(ring, want[st - 8]), d);
+        }
+
+        fresh();                                        /* QUANTIZE 1/16 at 100 %: twelve places at 4.7 turns a second, many a cell */
+        ADD(0, MZ_RAKE), SETV(0, 0, 9, 2), SETV(0, 0, 10, 1.0f), SETV(0, 0, 2, 4), SETV(0, 0, 3, 0);
+        PAD(0, 60, 100), PAD(0, 64, 100), PAD(0, 67, 100), run(0.05);
+        w_play(1), run(0.01);
+        at = nev, BLOB(0, 0, 1, 4700), BLOB(0, 0, 0, 1), run(1.0);
+        n = count_ons(at, -1);
+        snprintf(d, sizeof d, "%d notes in eight sixteenths: %s", n, ons(at));
+        ok("RAKE QUANTIZE: the notes in one cell become one", n >= 7 && n <= 9, d);
+        w_play(0), run(0.1);
+#undef RING
+    }
+
+    /* ---- GRIII, review G (153) */
+    fresh();
+    {
+        uint8_t z[FD_ZVIEW];
+        uint32_t a;
+        int at, i;
+        ADD(0, MZ_GRIII), SETV(0, 0, 8, 72);            /* DROP in its fifth stage: the hats fading back in */
+        at = nev;
+        w_play(1), run(7.98), w_play(0), run(0.1);
+        snprintf(d, sizeof d, "DROP 72, four bars: kick %d snare %d hat %d perc %d", count_ons(at, 36), count_ons(at, 38), count_ons(at, 42), count_ons(at, 37));
+        ok("GRIII: DROP's fifth stage fades the hats back in, not silence", count_ons(at, 42) > 0 && count_ons(at, 36) == 0 && count_ons(at, 38) == 0 && count_ons(at, 37) == 0, d);
+        fresh();
+        ADD(0, MZ_GRIII);
+        BLOB(0, 0, 32, 1), BLOB(0, 0, 32 + 4, 255), BLOB(0, 0, 32 + 5, 0), BLOB(0, 0, 32 + 6, 16);     /* scene B: the kick on every step */
+        for (i = 1; i < 4; i++)
+            BLOB(0, 0, 32 + 4 + 3 * i, 0), BLOB(0, 0, 32 + 5 + 3 * i, 0), BLOB(0, 0, 32 + 6 + 3 * i, 16);
+        SETV(0, 0, 9, 1.0f), run(0.05);                 /* SCENE at B, the transport stopped */
+        z_view(0, 0, z), memcpy(&a, z, 4);
+        snprintf(d, sizeof d, "the kick's ring shown stopped: %08x (%d hits)", (unsigned)a, __builtin_popcount(a));
+        ok("GRIII: stopped, its rings are shown as SCENE will play them", a == 0xffffu, d);
+    }
+
+    /* ---- CHORALROOT, review G (153) */
+    fresh();
+    {
+        uint8_t z[FD_ZVIEW];
+        int at, n1, i, inr = 1;
+        ADD(0, MZ_CROOT), SETV(0, 0, 5, 2);             /* FREE, LOCK on (its first) */
+        PAD(0, 60, 100), run(0.1), PAD(0, 60, 0), run(0.1);
+        at = nev;
+        BLOB(0, 0, 0, 2), BLOB(0, 0, 1, 1), run(0.2);   /* MIN clicked with no root down: it stays down */
+        n1 = sounding(at);
+        run(1.0);
+        snprintf(d, sizeof d, "sounding %d at first, %d a second later: %s", n1, sounding(at), seen(at));
+        ok("CHORALROOT FREE with LOCK: a clicked key's chord sounds a beat, then ends", n1 == 3 && sounding(at) == 0, d);
+        SETV(0, 0, 5, 0), BLOB(0, 0, 0, 0), run(0.1);
+
+        SETV(0, 0, 9, 2), SETV(0, 0, 10, 1.0f), BLOB(0, 0, 2, 0), BLOB(0, 0, 0, 4);    /* SLOP, RATE 500 ms, AMOUNT 0; MAJ */
+        at = nev, PAD(0, 60, 100), run(0.1);
+        snprintf(d, sizeof d, "in the first 100 ms: %s", ons(at));
+        ok("CHORALROOT SLOP: the first note at once, as STRUM's", count_ons(at, 60) == 1 && count_ons(at, -1) == 1, d);
+        PAD(0, 60, 0), run(0.2);
+
+        SETV(0, 0, 9, 1), SETV(0, 0, 13, 4), SETV(0, 0, 10, 0);       /* STRUM, RANGE 4, RATE 5 ms: MAJ 6 M7 MAJ7 9 is 28 notes */
+        BLOB(0, 0, 0, 4 | 0xF0);
+        at = nev, PAD(0, 36, 100), run(1.0);
+        snprintf(d, sizeof d, "%d of 28 begun, %d sounding", count_ons(at, -1), sounding(at));
+        ok("CHORALROOT: a strum of 28 notes plays all 28", count_ons(at, -1) == 28 && sounding(at) == 28, d);
+        PAD(0, 36, 0), run(0.2);
+
+        SETV(0, 0, 9, 0), SETV(0, 0, 13, 1), SETV(0, 0, 7, 1), BLOB(0, 0, 0, 4 | 16);   /* ADD NOTE, 6TH OCTAVE UP; MAJ 6 */
+        at = nev, PAD(0, 60, 100), run(0.1);
+        BLOB(0, 0, 0, 4 | 16 | 32), run(0.1);         /* M7 added: the sixth goes up an octave */
+        snprintf(d, sizeof d, "%s; %d sounding (60 64 67 70 81)", seen(at), sounding(at));
+        ok("CHORALROOT ADD NOTE: a sixth that moves up ends where it was", sounding(at) == 5 && count_ons(at, 81) == 1, d);
+        PAD(0, 60, 0), run(0.2);
+
+        BLOB(0, 0, 0, 4), SETV(0, 0, 7, 0), SETV(0, 0, 1, -12);       /* VOICING -12 on the lowest root */
+        at = nev, PAD(0, 0, 100), run(0.1);
+        z_view(0, 0, z);
+        for (i = 0; i < z[0]; i++)
+            inr &= z[1 + i] <= 127;
+        snprintf(d, sizeof d, "played [%s], %d shown", ons(at), z[0]);
+        ok("CHORALROOT VOICING: never below 0 (the chord plays, and is shown in range)", count_ons(at, -1) == 3 && inr && z[0] == 3, d);
+        PAD(0, 0, 0), run(0.2);
+    }
+
+    {   /* CHORALROOT's chord names: one rule on the Move and in the page (web/test.mjs has the same table) (review G, 153) */
+        static const struct { int keys, root, kind; const char *want; } N[] = {
+            { 4, 60, 2, "CMAJ" },
+            { 36, 60, 2, "C7" },
+            { 34, 57, 1, "AMIN7" },
+            { 68, 65, 2, "FMAJ7" },
+            { 9, 62, 4, "D5" },
+            { 148, 67, 2, "G69" },
+            { 0, 61, -1, "C#" },
+            { 18, 64, 1, "EMIN6" },
+            { 12, 60, 5, "CAUG" },
+            { 0, 71, 0, "BDIM" } };
+        char nm[24], bad[200] = "";
+        int i, good = 1;
+        for (i = 0; i < (int)(sizeof N / sizeof N[0]); i++) {
+            z_chord_name(N[i].keys, N[i].root, N[i].kind, nm, sizeof nm);
+            if (strcmp(nm, N[i].want))
+                good = 0, snprintf(bad + strlen(bad), sizeof bad - strlen(bad), " %s for %s", nm, N[i].want);
+        }
+        ok("CHORALROOT: chord names by the shared rule (MAJ off under an extension, 7, MAJ7)", good, bad);
+    }
+    fresh();                                            /* three CHORALROOTs over four octaves: far more notes than MIDI out's queue holds (review G, 153) */
+    {
+        const long was = (long)Q.dropped;
+        int i, k;
+        for (i = 0; i < 3; i++)
+            ADD(0, MZ_CROOT), SETV(0, i, 13, 4);
+        for (k = 0; k < 12; k++) {
+            for (i = 0; i < 4; i++)
+                PAD(0, 48 + 3 * i + k % 3, 100);
+            run(0.01 + 0.01 * (k % 4));
+            for (i = 0; i < 4; i++)
+                PAD(0, 48 + 3 * i + k % 3, 0);
+            run(0.02);
+        }
+        run(1.0);
+        snprintf(d, sizeof d, "%ld notes the queue had no room for; %ld ends sent for notes that never began", (long)Q.dropped - was, unbegun);
+        ok("MIDI out: a note dropped in a flood sends no end either", (long)Q.dropped > was && unbegun == 0, d);
+    }
+    fresh();                                            /* CHORALROOT into two HARMONIZEs, eight keys at once and let go at once: every note out ends */
+    {
+        const long was = (long)Q.dropped;
+        int i, k, p, left = 0;
+        ADD(0, MZ_CROOT), SETV(0, 0, 13, 4), ADD(0, MZ_HARMONIZE), ADD(0, MZ_HARMONIZE);
+        take_max = 0;                                   /* (a host that has not taken them yet: the queue full of their beginnings) */
+        for (k = 0; k < 6; k++) {
+            for (i = 0; i < 8; i++)
+                PAD(0, 40 + 5 * i + k, 100);
+            run(0.006);                                 /* let go a block later: the queue still full of their beginnings */
+            for (i = 0; i < 8; i++)
+                PAD(0, 40 + 5 * i + k, 0);
+            run(0.05);
+        }
+        run(1.0);
+        take_max = 1 << 30, run(0.1);
+        for (i = 0; i < 16; i++)
+            for (p = 0; p < 128; p++)
+                left += tally[i][p];
+        snprintf(d, sizeof d, "%ld dropped in the flood; %d notes left on at MIDI out, %ld ends for notes never begun", (long)Q.dropped - was, left, unbegun);
+        ok("MIDI out: a flood leaves no note on", (long)Q.dropped > was && left == 0 && unbegun == 0, d);
+    }
+
+    {
+        const char *doc = fd_cmd_doc(FC_MIDI_FX);
+        char k[24];
+        int i, all = 1, miss = 0;
+        for (i = 1; i < MZ_N; i++) {                    /* "7 ARP", "14 GRIII": each kind by its number and name */
+            snprintf(k, sizeof k, "%d %s", i, FD_MFX_NAME[i]);
+            if (!doc || !strstr(doc, k))
+                all = 0, miss = miss ? miss : i;
+        }
+        snprintf(d, sizeof d, "first missing: %d", miss);
+        ok("MIDI_FX's words name every kind there is", all, d);
+    }
+
+    printf(failed ? "%d FAILED\n" : "all passed\n", failed);
+    return failed != 0;
+}

@@ -1,0 +1,24 @@
+# The second reading of the devices plan (docs/M0-AUDIT.md 153): QUARTET's delay TIME with SYNC on is shown and said as
+# a part of a beat, not in milliseconds (review D5)
+speech 1
+tap 42                  # track 2, a synth
+cc 49 127               # Shift + Step 7 on its sound: the instruments it could be
+step 7
+cc 49 0
+expect ov=15
+cc 14 8                 # past SUB, FM, PLUCK, MULTI, FM TONE, ELASTICAT, ZONES and JUNE
+said QUARTET
+tap 3
+expect eng=8
+wait 1300
+tap 3                   # into it: its first page, OSC
+cc 14 6                 # OSC, TUNE, MIX, FILTER, ENVS, LFO: DELAY
+expect page=6
+note 0 127              # knob 1, TIME, with SYNC off: milliseconds
+said Delay Time: 209 milliseconds
+note 0 0
+cc 75 6                 # knob 5: SYNC on
+said Delay Sync: on
+note 0 127              # TIME again: a part of a beat
+said Delay Time: a quarter triplet
+note 0 0

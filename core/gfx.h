@@ -1,3 +1,6 @@
+/* SPDX-License-Identifier: MPL-2.0 */
+/* This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not
+ * distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 /* The screen: 128 x 64, one bit a dot, drawn from scratch every frame (docs/ARCHITECTURE.md 7). One 5 x 7 face in
  * three sizes and no others (docs/DESIGN.md 3.1): XL four times, L twice, S its drawn size. */
 #ifndef FD_GFX_H
@@ -32,6 +35,8 @@ void g_fit(gfx *s, int x, int y, int w, const char *t, int v, int k);
 /* the small face, 3 x 5 (docs/M0-AUDIT.md 68): the device page's header and marks; returns the x after it */
 int g_tiny(gfx *s, int x, int y, const char *t, int v, int k);
 int g_tinyw(const char *t, int k);
+extern char g_drawn[2048];             /* the simulator's: each word the small face drew since it was emptied, "|" between (tests check a screen's words) */
+extern int g_drawn_on;
 void g_shade(gfx *s, int x, int y, float level);            /* a dot of a tint, 0..1 */
 void g_dash(gfx *s, int x0, int y0, int x1, int y1, int on, int off, int v);
 void g_pack(const gfx *s, uint8_t out[1024]);               /* for the panel: 8 pages x 128 columns, bit 0 the top */

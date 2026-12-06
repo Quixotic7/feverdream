@@ -1,4 +1,6 @@
 /* SPDX-License-Identifier: MPL-2.0 */
+/* This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not
+ * distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 /* Checks of what the engine costs (core/meter.c, docs/M0-AUDIT.md 32): the figures worked out of block times, the
  * project's reckoned cost, and the refusal of a device past a host's budget. The block times here are made up, so
  * that the figures expected of them are known; how long a block really takes is the benchmark's business

@@ -605,6 +605,8 @@ static void handle_event(ec_dsp_t *d, const ec_event_t *ev)
         t->idle = 0; t->quiet = 0;            /* E4: idleWake */
         if ((ev->type == EC_EV_SLICE_ON || (ev->type == EC_EV_TRIG && !is_loop_machine(t->p.machine))))
             t->mod.vel = ec_clampf(ev->velocity, 0.f, 1.f);   /* E4: modVelocity latch */
+        else if (ev->type == EC_EV_MOD_TRIG && is_loop_machine(t->p.machine) && ev->velocity > 0.f)
+            t->mod.vel = ec_clampf(ev->velocity, 0.f, 1.f);   /* Feverdream: a loop machine's note has a velocity too */
         switch (ev->type) {
         case EC_EV_MOD_TRIG:
             ec_mod_trig(&t->mod, &t->p.mod, (ev->flags & EC_TF_LFO) != 0, (ev->flags & EC_TF_MENV) != 0,
@@ -719,9 +721,19 @@ void ec_dsp_track_params(ec_dsp_t *d, int track, const ec_track_params_t *p)
     if (track < 0 || track >= EC_TRACKS || !p) return;
     ec_track_t *t = &d->tr[track];
     int old_machine = t->p.machine;
+    const ec_track_params_t was = t->p;
+    const ec_envspec_t amp0 = t->amp_spec, fenv0 = t->fenv_spec;
     t->p = *p;
     t->idle = 0; t->quiet = 0;   /* E4: a param change wakes an idle track */
     build_specs(t);
+    /* Feverdream (docs/DEVICES-PLAN.md 7.1): what sounds now follows the new values: the stage each envelope is in,
+     * the chord notes' envelopes, the mod envelope, the slice voices */
+    ec_env_respec(&t->amp_env, &amp0, &t->amp_spec, d->fs);
+    ec_env_respec(&t->fenv, &fenv0, &t->fenv_spec, d->fs);
+    ec_mod_respec(&t->mod, &was.mod, &p->mod, d->fs);
+    for (int k = 0; k < EC_CHORD_VOICES; ++k)
+        if (d->cvm[k].used && d->cvm[k].track == track) ec_env_respec(&d->cv[k].amp_env, &amp0, &t->amp_spec, d->fs);
+    ec_voice_follow(d, track, &was);
     if (old_machine != p->machine) {
         t->keys = 0;
         t->keys_span = 0;
@@ -1305,7 +1317,7 @@ void ec_dsp_track_status(const ec_dsp_t *d, int track, ec_track_status_t *st)
         if (!v->used || v->track != track) continue;
         if (st->voices < EC_MAX_VOICES_TRACK) {
             st->voice_slice[st->voices] = v->slot;
-            st->voice_pos[st->voices] = (float)(v->pos / F);
+            st->voice_pos[st->voices] = v->stealing ? -1.f : (float)(v->pos / F);   /* (feverdream: a voice another took the place of is fading out, and is shown nowhere: its slice lit before the one played) */
         }
         st->voices++;
     }

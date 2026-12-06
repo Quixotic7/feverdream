@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
+// This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not
+// distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/.
 // Checks of a project's sounds (docs/M0-AUDIT.md 21): a project points at its sounds; a sound with no source is
 // stored in the project's folder; missing sounds are said to be missing and can be found again; unused sounds can be
 // cleaned out; a project can be exported as one folder with every sound inside. No browser and no sound.

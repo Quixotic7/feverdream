@@ -1,4 +1,6 @@
 /* SPDX-License-Identifier: MPL-2.0 */
+/* This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not
+ * distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 /* What it costs to run a device that was not built into the engine (docs/M0-AUDIT.md 24). The same three devices
  * (devs.c) are run three ways, a block of 128 frames at a time, and each block is timed:
  *   loadtest built            the devices compiled into this program: what a built-in device costs

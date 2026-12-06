@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MPL-2.0
+# This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not
+# distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/.
 # Does a project survive the power going? (docs/M0-AUDIT.md 32). On this computer, with the simulator, which saves
 # through the same code as the Move (core/store.c):
 #   1. the project's file cut short, as a write the power interrupted would leave it: the one kept from the save

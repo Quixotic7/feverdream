@@ -6,9 +6,9 @@ cc 14 127
 cc 49 127
 tap 3
 cc 49 0
-cc 14 3
+cc 14 5                 # (past LOAD CHAIN and SAVE CHAIN since 138)
 tap 3
-said Kit macros 1 to 8 of 8
+said Macros 1 to 8 of 8
 cc 72 20                # knob 2: macro 2 moves
 said Macro 2
 wait 1300

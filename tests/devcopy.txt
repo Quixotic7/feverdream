@@ -1,0 +1,55 @@
+# A device copied and pasted, on the Move (docs/M0-AUDIT.md 127): Copy + a press of the wheel copies the chosen
+# device; COPY and PASTE are in every device's list. An instrument onto another track; an effect onto another's chain.
+speech 1
+tap 42                  # track 2, a synth
+cc 71 20                # its first knob, turned
+said Filter Frequency: 647 hertz
+cc 60 127               # Copy + a press: the instrument copied as it stands
+tap 3
+cc 60 0
+said SUB copied
+expect ov=0
+wait 1300
+tap 41                  # track 3
+cc 49 127               # its list: PASTE is the last
+tap 3
+cc 49 0
+expect ov=11
+cc 14 9                 # (past LOAD CHAIN and SAVE CHAIN since docs/M0-AUDIT.md 139; MACROS and MACRO MAP since devices group 4)
+said Paste: SUB, as it was copied
+tap 3
+said SUB pasted on track 3
+expect ov=0
+expect eng=0
+wait 1300
+note 0 127              # the knob touched: the value that was copied
+note 0 0
+said Filter Frequency: 647 hertz
+tap 56                  # Undo
+wait 1300
+tap 42                  # an effect on track 2
+cc 14 1
+tap 3
+tap 3
+expect fx=1
+wait 1300
+cc 72 30
+said Tone: 16.45 kilohertz
+cc 49 127               # its list: COPY
+tap 3
+cc 49 0
+expect ov=6
+cc 14 8                 # (past MACRO MAP: every track's effects reach its macros, docs/DEVICES-PLAN.md 7.4)
+said Copy: this device as it stands
+tap 3
+said DRIVE copied
+wait 1300
+tap 41                  # onto track 3, which has no effect: one more at the end of its chain
+cc 49 127
+tap 3
+cc 49 0
+cc 14 9                 # (past LOAD CHAIN and SAVE CHAIN since docs/M0-AUDIT.md 139; MACROS and MACRO MAP since devices group 4)
+said Paste: DRIVE, as it was copied
+tap 3
+said DRIVE pasted on track 3
+expect fx=1

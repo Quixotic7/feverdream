@@ -1,4 +1,6 @@
 /* SPDX-License-Identifier: MPL-2.0 */
+/* This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not
+ * distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 /* ELASTICAT (docs/M0-AUDIT.md 103). Elasticat FM-1's sound engine is in third_party/elasticat as Elasticat has it;
  * here one track of it is given this engine's notes, values and locks, and its sound is added to this engine's.
  *
@@ -7,12 +9,12 @@
  * (they are devices of this engine's own: elasti_fx.c).
  *
  * What a note does is the machine's choice, as on Elasticat:
- *   LOOP    the sound runs with the transport, from the moment play begins. A note opens the envelopes; a note above
- *           middle C is also a loop key (C sharp the first), held for as long as the note is. Stopped, a note plays
- *           the loop from its start for as long as it is held.
+ *   LOOP    the sound runs with the transport, from the moment play begins. A note opens the envelopes. Stopped, a
+ *           note plays the loop from its start for as long as it is held.
  *   TRIG    a note plays the stretch from its start, at the note's pitch (middle C: as recorded). More notes held at
  *           once are chord notes, eight at the most.
- *   SLICE   a note is a slice: middle C the first, and round again past the last. One at a time.
+ *           On both, the notes from C2 up are the loop keys, one a division (docs/M0-AUDIT.md 124): see el_on.
+ *   SLICE   a note is a slice: C2 the first, and round again past the last. One at a time.
  *   S.POLY  the same, eight at once.
  *
  * A step's locks are held from its note until the next note: the engine has one set of values a track, so a lock
@@ -288,6 +290,22 @@ typedef struct {
     float buf[2 * EL_CHUNK];
 } el_state;
 
+/* the engine begun again (d_init): every state is freed there, and none is looked at again (docs/M0-AUDIT.md 128) */
+/* the engine begun again (d_init, not on the thread that makes the sound, before the states are freed): the copies
+ * each state holds and those made and never taken are freed here, or a second set-up leaves them (docs/M0-AUDIT.md
+ * 129); then the states it knew are gone */
+void el_forget(void)
+{
+    int t, k;
+    for (t = 0; t < FD_NT; t++)
+        for (k = 0; k < EL_POOL; k++) {
+            el_state *s = EST[t];
+            if (s && s->snd[k])
+                free(s->snd[k]), s->snd[k] = 0;
+            free(__atomic_exchange_n(&NEW[t][k], (el_snd *)0, __ATOMIC_ACQ_REL));
+        }
+    memset(EST, 0, sizeof EST);
+}
 void el_bind(void *state, int t) { el_state *s = state; s->t = (int8_t)t; s->use = 0; EST[t & (FD_NT - 1)] = s; }
 void el_unbind(void *state)
 {
@@ -409,6 +427,27 @@ static int want_of(const el_state *s, const fd_inctx *x)
     return w < 0 ? 0 : w >= EL_POOL ? EL_POOL - 1 : w;
 }
 
+/* The slice a key plays, and the event that strikes it (docs/M0-AUDIT.md 124): C2 is always the first and each key up
+ * the next, round again past the last. Up to 24 slices, middle C is the first as well, so notes written from there
+ * play as they did. A slice with a line moved by hand has its own ends, in the loop's measure (docs/M0-AUDIT.md 116) */
+static int slice_ev(const el_state *s, const fd_inctx *x, int pitch, float vel, ec_event_t *e)
+{
+    const int count = vali(s, x, EL_SCOUNT), from = count <= 24 && pitch >= 60 ? pitch - 60 : pitch - 36, slice = ((from % count) + count) % count + 1;
+    const float *cut = P.t[s->t & (FD_NT - 1)].cut;
+    const int moved = (slice >= 2 && cut[slice - 2] > 0) || (slice <= count - 1 && slice - 1 < FD_NCUT && cut[slice - 1] > 0);
+    memset(e, 0, sizeof *e);
+    e->type = EC_EV_SLICE_ON, e->slice = slice, e->velocity = vel, e->pitch = (float)vali(s, x, EL_PITCH);
+    e->start = e->end = -1;
+    if (moved) {
+        const float ls = val(s, x, EL_START) * 1.28f, le = val(s, x, EL_END) * 1.28f;
+        float a = el_cut_at(cut, count, slice - 1), b = el_cut_at(cut, count, slice);
+        if (b < a + 0.002f)
+            b = a + 0.002f;
+        e->start = ls + (le - ls) * a, e->end = ls + (le - ls) * b;
+    }
+    return slice;
+}
+
 static void params(el_state *s, const fd_inctx *x)
 {
     static const int MACH[ELM_N] = { EC_MACH_LOOP, EC_MACH_LOOP_TRIG, EC_MACH_GRID_SLICE, EC_MACH_SLICE_POLY };
@@ -466,8 +505,17 @@ static void params(el_state *s, const fd_inctx *x)
 #undef V
 #undef I
     if (memcmp(&p, &s->cur, sizeof p)) {
+        const int count = s->cur.slice_count;
         s->cur = p;
-        ec_dsp_track_params(s->d, 0, &p);
+        ec_dsp_track_params(s->d, 0, &p);       /* (what sounds follows: the engine's envelopes, slices, grains) */
+        if (count != p.slice_count && (s->mach == ELM_SLICE || s->mach == ELM_POLY))
+            for (i = 0; i < NHELD; i++)         /* the slice count turned: a key held goes on in the slice it plays now */
+                if (s->held[i].on && s->held[i].kind == 2) {
+                    ec_event_t e;
+                    const int now = slice_ev(s, x, s->held[i].pitch, 1, &e);     /* (its velocity is the voice's own) */
+                    if (ec_dsp_slice_move(s->d, 0, s->held[i].n, &e))
+                        s->held[i].n = (int16_t)now;
+                }
     }
 }
 
@@ -558,7 +606,7 @@ static void el_on(void *state, const fd_inctx *x, const fd_noteon *n)
 {
     el_state *s = state;
     const float vel = (float)(n->vel < 1 ? 1 : n->vel > 127 ? 127 : n->vel) / 127;
-    const int up = n->pitch - 60;
+    const int up = n->pitch - 60, kk = n->pitch - 36;   /* (kk: slices and loop keys are counted from C2, note 36) */
     int i;
     if (!ready(s, x))
         return;
@@ -575,6 +623,19 @@ static void el_on(void *state, const fd_inctx *x, const fd_noteon *n)
         give(s, s->want);
     s->mach = (uint8_t)vali(s, x, EL_MACH);
     transport(s);
+    /* The loop keys (docs/M0-AUDIT.md 124), as Elasticat's own row of them: from C2 up, a key a division of the loop.
+     * Held, the loop plays that division; several held, from the lowest to the highest of them (the engine keeps the
+     * span). A key does not start the loop again. While the clock stands a key plays its division for as long as it
+     * is held; on TRIG it plays it from its start. The notes above the last loop key are the ones that start the loop, as before */
+    if ((s->mach == ELM_LOOP || s->mach == ELM_TRIG) && kk >= 0 && kk < 32 && kk < (vali(s, x, EL_DIV) & ~1)) {
+        params(s, x);
+        if (s->run && s->mach == ELM_LOOP && !held_n(s, 0) && !held_n(s, 3))      /* nothing sounds yet: the loop is started, once */
+            ev(s, EC_EV_TRIG, 0, 0, 0, vel, 0);
+        ev(s, EC_EV_LOOP_KEY, kk + 1, 1, s->run ? 0 : EC_TF_AUDITION, vel, 0);
+        hold(s, n->pitch, 3, kk + 1);
+        ev(s, EC_EV_MOD_TRIG, 0, 0, EC_TF_LFO | EC_TF_MENV, vel, 0);
+        return;
+    }
     switch (s->mach) {
     case ELM_LOOP:
         params(s, x);
@@ -584,12 +645,7 @@ static void el_on(void *state, const fd_inctx *x, const fd_noteon *n)
             break;
         }
         ev(s, EC_EV_TRIG, 0, 0, 0, vel, 0);
-        if (up >= 1) {
-            const int key = up > 32 ? 32 : up;
-            ev(s, EC_EV_LOOP_KEY, key, 1, 0, vel, 0);
-            hold(s, n->pitch, 3, key);
-        } else
-            hold(s, n->pitch, 0, 0);
+        hold(s, n->pitch, 0, 0);
         break;
     case ELM_TRIG:
         if (!held_n(s, 0)) {
@@ -612,10 +668,10 @@ static void el_on(void *state, const fd_inctx *x, const fd_noteon *n)
         }
         break;
     default: {
-        const int count = vali(s, x, EL_SCOUNT), slice = ((up % count) + count) % count + 1;
+        ec_event_t e;
         params(s, x);
-        ev(s, EC_EV_SLICE_ON, slice, 0, 0, vel, (float)vali(s, x, EL_PITCH));
-        hold(s, n->pitch, 2, slice);
+        hold(s, n->pitch, 2, slice_ev(s, x, n->pitch, vel, &e));
+        ec_dsp_event(s->d, &e);
         break;
     }
     }
@@ -682,6 +738,28 @@ static int el_render(void *state, const fd_inctx *x, float *l, float *r, int n)
     return st.idle ? 0 : st.voices + st.chord_voices + (st.reader_on ? 1 : 0);
 }
 
+float el_cut_at(const float *cut, int n, int k)
+{
+    if (k <= 0 || n < 1)
+        return 0;
+    if (k >= n)
+        return 1;
+    return k - 1 < FD_NCUT && cut[k - 1] > 0 && cut[k - 1] < 1 ? cut[k - 1] : (float)k / (float)n;
+}
+
+int el_mods(int t, float *m)
+{
+    const el_state *s = EST[t & (FD_NT - 1)];
+    ec_track_status_t st;
+    int i, any = 0;
+    if (!s || s->ready != 1)
+        return 0;
+    ec_dsp_track_status(s->d, 0, &st);
+    for (i = 0; i < EC_MOD_NDEST; i++)
+        m[i] = st.mod[i] < -1 ? -1 : st.mod[i] > 1 ? 1 : st.mod[i], any |= m[i] > 0.0005f || m[i] < -0.0005f;
+    return any;
+}
+
 int el_view(int t, float *out)
 {
     const el_state *s = EST[t & (FD_NT - 1)];
@@ -705,4 +783,19 @@ int el_view(int t, float *out)
     return 1;
 }
 
-const fd_inclass E_ELASTI = { DT_ELASTI, sizeof(el_state), el_on, el_off, el_all_off, el_render, 0, 0, el_lockw };
+/* for a picture (docs/DEVICES-PLAN.md 7.2): a value as the newest voice has it, a step's lock over where the track's
+ * modulators have it this block (x->v); and that voice's envelopes */
+static int el_peek(const void *state, const fd_inctx *x, int what, float *out)
+{
+    const el_state *s = state;
+    if (what != 0)
+        return -1;
+    {
+        const int id = (int)*out;
+        if (id < 0 || id >= EL_NP)
+            return 0;
+        *out = (s->lk[id >> 5] >> (id & 31)) & 1u ? s->lv[id] : x->v[id];
+        return 1;
+    }
+}
+const fd_inclass E_ELASTI = { DT_ELASTI, sizeof(el_state), el_on, el_off, el_all_off, el_render, 0, el_peek, el_lockw };

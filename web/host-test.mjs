@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
+// This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not
+// distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/.
 // Checks the engine behind a socket (plat/net, tools/host.c) with the page's own client code (js/remote.js,
 // js/cmds.js, js/model.js): make host-test. It starts a headless engine on this machine, talks to it as two pages
 // would, drops them, comes back, and looks at what it is told. No browser and no sound.

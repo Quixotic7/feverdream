@@ -1,4 +1,6 @@
 /* SPDX-License-Identifier: MPL-2.0 */
+/* This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not
+ * distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 /* The server of net.h. One thread, poll(), no library: plain HTTP/1.1 GET for files and the WebSocket upgrade of
  * RFC 6455 (which needs SHA-1 and base64, both below). Every connection has a growing buffer in and a queue out;
  * nothing here blocks. A request is answered and its connection closed, except the one that becomes a WebSocket.
@@ -241,7 +243,7 @@ static void http(int i)
         return;
     }
     if (!strcmp(path, "/engine")) {
-        char body[256];
+        char body[512];
         const int n = g_cb.about ? g_cb.about(body, sizeof body) : 0;
         reply(c, n > 0 ? "200 OK" : "404 Not Found", "application/json", body, n > 0 ? (size_t)n : 0);
         return;
@@ -260,7 +262,7 @@ static void http(int i)
         if (o && on < sizeof c->cors && (!strncmp(o, "http://localhost", 16) || !strncmp(o, "http://127.0.0.1", 16)) && (on == 16 || o[16] == ':'))
             memcpy(c->cors, o, on), c->cors[on] = 0;
     }
-    if (!strncmp(path, "/lib/", 5)) {                   /* a listing the host makes up */
+    if (!strncmp(path, "/lib/", 5) || !strcmp(path, "/report")) {      /* a listing the host makes up, or its newest SAVE REPORT (docs/DEVICES-PLAN.md 8) */
         char *body = g_cb.made ? g_cb.made(path) : 0;
         if (body)
             reply(c, "200 OK", "application/json", body, strlen(body));

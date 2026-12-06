@@ -1,4 +1,6 @@
 /* SPDX-License-Identifier: MPL-2.0 */
+/* This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not
+ * distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 /* MULTI, the multisample player (docs/M0-AUDIT.md 101): an instrument made of many recordings laid over the keys and
  * the strengths, read from an SFZ file or a DecentSampler preset. multi.c is all of it. */
 #ifndef FD_MULTI_H
@@ -53,5 +55,15 @@ int mu_service(void);                   /* 1: it had something to do */
 int mu_load(int t, const char *path);
 void mu_follow(void);                  /* the control thread, at every step: each track is asked to hold what the project says it plays */
 int mu_is_file(const char *name);       /* by its name, an instrument's file: .sfz or .dspreset */
+
+/* ZONES (docs/DEVICES-PLAN.md 4): a mark that changes when any of a ZONES track's sounds does; and the text its
+ * instrument is made from (a region a zone, each sample= its place's path), for a host that hands sounds over. Returns
+ * how many zones have a sound */
+unsigned mu_zones_sig(int t);
+int mu_zones_text(int t, char *out, int cap);
+int mu_zone_last(int t);                /* the zone that last began to sound, -1 none yet */
+unsigned mu_zone_count(int t);          /* how many times one has begun: a change says a zone began, the same one or another */
+uint64_t mu_zone_sounding(int t);       /* the zones sounding now, a bit each */
+int mu_region(int t, int i, float *z, char *name, int cap);     /* a MULTI's region i as a zone's ZF_N numbers and its sound's name; 0: none, 1 a region, 2 one of a round robin, 3 one drawn at random */
 
 #endif

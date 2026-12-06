@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: MPL-2.0
+# This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not
+# distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/.
 # Feverdream for Ableton Move: a standalone Schwung tool.
 #
 #   make sim        build/sim/fd-sim, the headless simulator for this machine
@@ -14,6 +17,9 @@ CC ?= cc
 OPT ?= -O2 -g
 
 CORE_SRC := $(wildcard core/*.c)
+# What a build says it is (docs/DEVICES-PLAN.md 8): the commit it was made from, with "+" after it when the tree had
+# changes not committed. Worked out here, on this computer, and handed to the Move's build in Docker as it is.
+FD_COMMIT ?= $(shell git rev-parse --short=7 HEAD 2>/dev/null || echo unknown)$(shell git rev-parse -q HEAD >/dev/null 2>&1 && ! git diff --quiet HEAD -- 2>/dev/null && echo +)
 PLAT_SRC := $(if $(filter move,$(TARGET)),plat/move/plat_move.c plat/move/voice.c plat/net/net.c plat/net/serve.c,plat/sim/plat_sim.c)
 BIN := $(if $(filter move,$(TARGET)),feverdream-host,fd-sim)
 # The Move's program is linked the ordinary way, not as one self-contained file: it loads devices from outside as
@@ -22,7 +28,7 @@ LIBS := -lm -lpthread $(if $(filter move,$(TARGET)),-lrt -ldl,)
 OBJ := $(addprefix $(B)/,$(notdir $(CORE_SRC:.c=.o) $(PLAT_SRC:.c=.o)))
 vpath %.c core plat/move plat/sim plat/net
 
-.PHONY: sim test move package clean web serve serve-lan web-test golden golden-update golden-wav bench bench-devices bench-move cmd-test seq-test audio-test rec-test route-test res-test lofi-test voice-test power-test dev-test sounds-test lib-test multi-test tone-test elasti-test check host host-test move-check
+.PHONY: FORCE sim test move package clean web serve serve-lan web-test golden golden-update golden-wav bench bench-devices bench-move strum-test evil-test cmd-test seq-test audio-test rec-test route-test res-test lofi-test voice-test power-test dev-test sounds-test lib-test multi-test tone-test elasti-test june-test quartet-test waves-test mfx-test mod-test live-test report-test notice-test same-test check host host-test move-check
 sim:
 	$(MAKE) TARGET=sim build/sim/fd-sim
 
@@ -37,10 +43,10 @@ DOCKER_IMAGE ?= feverdream-move-build
 move:
 	docker build -q -t $(DOCKER_IMAGE) docker
 	docker run --rm -v "$(abspath .)":/w -w /w $(DOCKER_IMAGE) \
-	    make TARGET=move CC=aarch64-linux-gnu-gcc build/move/feverdream-host build/move/feverdream-heal
+	    make TARGET=move CC=aarch64-linux-gnu-gcc FD_COMMIT='$(FD_COMMIT)' build/move/feverdream-host build/move/feverdream-heal
 
 package: move
-	scripts/package.sh
+	FD_COMMIT='$(FD_COMMIT)' scripts/package.sh
 
 $(B)/$(BIN): $(OBJ)
 	$(CC) -o $@ $^ $(LIBS)
@@ -53,12 +59,19 @@ $(B):
 $(B)/%.o: %.c $(wildcard core/*.h) $(wildcard plat/net/*.h) core/cmd.def Makefile | $(B)
 	$(CC) $(OPT) -std=gnu11 -Wall -Wextra -Icore -Iplat/net -c $< -o $@
 
+# the version and the commit, in one small file made again only when the commit changes
+$(B)/commit.txt: FORCE | $(B)
+	@echo '$(FD_COMMIT)' | cmp -s - $@ || echo '$(FD_COMMIT)' > $@
+$(B)/version.o: core/version.c core/core.h $(B)/commit.txt Makefile | $(B)
+	$(CC) $(OPT) -std=gnu11 -Wall -Wextra -Icore -DFD_COMMIT='"$(FD_COMMIT)"' -c $< -o $@
+FORCE:
+
 clean:
 	rm -rf build dist
 
 # ---- the page (web/): fd.wasm and the font from the core, then a server on this computer
 web:
-	node web/build.mjs
+	FD_COMMIT='$(FD_COMMIT)' node web/build.mjs
 serve: web
 	node web/server.mjs
 
@@ -72,7 +85,7 @@ web-test: web
 
 # ---- the safety net (docs/M0-AUDIT.md, M0b): the engine as the page runs it, built for this machine and played
 # through the page's own calls. No browser, no sound card.
-ENGINE_SRC := plat/web/web.c core/cmd.c core/view.c core/demo.c core/model.c core/mod.c core/devices.c core/registry.c core/dsp.c core/synths.c core/fx.c core/pool.c core/multi.c core/tone.c core/tone_voice.c core/tone_pool.c core/elasti.c core/elasti_eng.c core/elasti_fx.c core/seq.c core/tumble.c core/store.c core/rec.c core/meter.c
+ENGINE_SRC := plat/web/web.c core/cmd.c core/view.c core/demo.c core/model.c core/mod.c core/devices.c core/registry.c core/dsp.c core/synths.c core/fx.c core/pool.c core/multi.c core/june.c core/quartet.c core/waves.c core/strum.c core/evil.c core/tone.c core/tone_voice.c core/tone_pool.c core/elasti.c core/elasti_eng.c core/elasti_fx.c core/seq.c core/midifx.c core/modz.c core/tumble.c core/store.c core/rec.c core/meter.c
 # -ffp-contract=off: no fused multiply-adds, so the same arithmetic gives the same numbers however the compiler
 # arranges the code round it. Without it a change that only moved code could shift a recorded render by a hair.
 TOOL_CC = $(CC) -O2 -ffp-contract=off -std=gnu11 -Wall -Wextra -DFD_NO_FS -Icore -Itools
@@ -80,7 +93,7 @@ TOOL_CC = $(CC) -O2 -ffp-contract=off -std=gnu11 -Wall -Wextra -DFD_NO_FS -Icore
 build/tools/fd-golden: tools/golden.c tools/scenes.h $(ENGINE_SRC) $(wildcard core/*.h)
 	@mkdir -p build/tools
 	$(TOOL_CC) -o $@ tools/golden.c $(ENGINE_SRC) -lm
-build/tools/fd-bench: tools/bench.c tools/scenes.h $(ENGINE_SRC) $(wildcard core/*.h)
+build/tools/fd-bench: tools/bench.c tools/scenes.h tools/evilhash.h $(ENGINE_SRC) $(wildcard core/*.h)
 	@mkdir -p build/tools
 	$(TOOL_CC) -o $@ tools/bench.c $(ENGINE_SRC) -lm
 
@@ -115,6 +128,36 @@ build/tools/fd-tonetest: tools/tonetest.c tools/scenes.h $(ENGINE_SRC) $(wildcar
 # sound, a step's locks, the voice pool, the project file and a .fizzsnd file
 tone-test: build/tools/fd-tonetest
 	@build/tools/fd-tonetest
+build/tools/fd-junetest: tools/junetest.c tools/scenes.h $(ENGINE_SRC) $(wildcard core/*.h) core/cmd.def
+	@mkdir -p build/tools
+	$(TOOL_CC) -o $@ tools/junetest.c $(ENGINE_SRC) -lm
+# JUNE, the six-voice DCO synth (docs/DEVICES-PLAN.md 5.1): its pitches, filter, envelope, chorus, the hand, how the
+# six voices are given out, every preset, a step's lock, the project file
+june-test: build/tools/fd-junetest
+	@build/tools/fd-junetest
+build/tools/fd-quartettest: tools/quartettest.c tools/scenes.h $(ENGINE_SRC) $(wildcard core/*.h) core/cmd.def
+	@mkdir -p build/tools
+	$(TOOL_CC) -o $@ tools/quartettest.c $(ENGINE_SRC) -lm
+# QUARTET, four oscillators, semi-modular (docs/DEVICES-PLAN.md 5.2): its modes, filters, cables, presets, the project file
+quartet-test: build/tools/fd-quartettest
+	@build/tools/fd-quartettest
+build/tools/fd-wavestest: tools/wavestest.c tools/scenes.h $(ENGINE_SRC) $(wildcard core/*.h) core/cmd.def
+	@mkdir -p build/tools
+	$(TOOL_CC) -o $@ tools/wavestest.c $(ENGINE_SRC) -lm
+waves-test: build/tools/fd-wavestest
+	@build/tools/fd-wavestest
+# STRUM, six strings plucked and strummed (docs/DEVICES-PLAN.md 5.4): tuning, shapes, the strum row, notes in, the body
+build/tools/fd-strumtest: tools/strumtest.c tools/scenes.h $(ENGINE_SRC) $(wildcard core/*.h) core/cmd.def
+	@mkdir -p build/tools
+	$(TOOL_CC) -o $@ tools/strumtest.c $(ENGINE_SRC) -lm
+strum-test: build/tools/fd-strumtest
+	@build/tools/fd-strumtest
+build/tools/fd-eviltest: tools/eviltest.c tools/scenes.h $(ENGINE_SRC) $(wildcard core/*.h) $(wildcard core/third_party/sid/*.[ch]) tools/evilhash.h core/cmd.def
+	@mkdir -p build/tools
+	$(TOOL_CC) -o $@ tools/eviltest.c $(ENGINE_SRC) -lm
+# EVIL GENIUS (docs/DEVICES-PLAN.md 5.5): its chip in tune, PAL's frames, its own shapes, the bits, any block size, its presets
+evil-test: build/tools/fd-eviltest
+	@build/tools/fd-eviltest
 build/tools/fd-elastitest: tools/elastitest.c tools/scenes.h $(ENGINE_SRC) $(wildcard core/*.h) $(wildcard core/third_party/elasticat/*.[ch]) core/cmd.def
 	@mkdir -p build/tools
 	$(TOOL_CC) -o $@ tools/elastitest.c $(ENGINE_SRC) -lm
@@ -150,6 +193,53 @@ build/tools/fd-routetest: tools/routetest.c tools/scenes.h $(ENGINE_SRC) $(wildc
 	$(TOOL_CC) -o $@ tools/routetest.c $(ENGINE_SRC) -lm
 route-test: build/tools/fd-routetest
 	@build/tools/fd-routetest
+
+build/tools/fd-mfxtest: tools/mfxtest.c tools/scenes.h $(ENGINE_SRC) $(wildcard core/*.h) core/cmd.def
+	@mkdir -p build/tools
+	$(TOOL_CC) -o $@ tools/mfxtest.c $(ENGINE_SRC) -lm
+
+mfx-test: build/tools/fd-mfxtest
+	@build/tools/fd-mfxtest
+build/tools/fd-cleantest: tools/cleantest.c tools/scenes.h $(ENGINE_SRC) $(wildcard core/*.h) core/cmd.def
+	@mkdir -p build/tools
+	$(TOOL_CC) -o $@ tools/cleantest.c $(ENGINE_SRC) -lm
+
+clean-test: build/tools/fd-cleantest
+	@build/tools/fd-cleantest
+build/tools/fd-heldtest: tools/heldtest.c tools/scenes.h $(ENGINE_SRC) $(wildcard core/*.h) core/cmd.def
+	@mkdir -p build/tools
+	$(TOOL_CC) -o $@ tools/heldtest.c $(ENGINE_SRC) -lm
+
+held-test: build/tools/fd-heldtest
+	@build/tools/fd-heldtest
+# every picture moves with its value (docs/DEVICES-PLAN.md 7.2)
+build/tools/fd-livetest: tools/livetest.c tools/scenes.h $(ENGINE_SRC) $(wildcard core/*.h) core/cmd.def
+	@mkdir -p build/tools
+	$(TOOL_CC) -o $@ tools/livetest.c $(ENGINE_SRC) -lm
+
+live-test: build/tools/fd-livetest
+	@build/tools/fd-livetest
+# SAVE REPORT on the Move (docs/DEVICES-PLAN.md 8): the settings' rows said, and the file written read back as one JSON
+# with the build's version and commit, the project whole and the log's place
+report-test: sim
+	@mkdir -p build/report-data/reports build/shots && rm -f build/report-data/reports/REPORT-*.json build/report-data/project.json*
+	@FD_DATA=build/report-data build/sim/fd-sim tests/report8.txt build/shots
+	@python3 tools/notices.py --report build/report-data/reports '$(FD_COMMIT)'
+# the same input gives the same output: each instrument, the first thing a process plays and the same after a new project
+build/tools/fd-sametest: tools/sametest.c tools/scenes.h $(ENGINE_SRC) $(wildcard core/*.h) core/cmd.def
+	@mkdir -p build/tools
+	$(TOOL_CC) -o $@ tools/sametest.c $(ENGINE_SRC) -lm
+same-test: build/tools/fd-sametest
+	@build/tools/fd-sametest
+# the licence on every file of the project's own, the notices, the content licence, and what the package carries
+notice-test:
+	@python3 tools/notices.py
+build/tools/fd-modtest: tools/modtest.c tools/scenes.h $(ENGINE_SRC) $(wildcard core/*.h) core/cmd.def
+	@mkdir -p build/tools
+	$(TOOL_CC) -o $@ tools/modtest.c $(ENGINE_SRC) -lm
+
+mod-test: build/tools/fd-modtest
+	@build/tools/fd-modtest
 
 # what the engine costs: the meter's figures, the project's reckoned cost, the budget's refusals
 build/tools/fd-restest: tools/restest.c tools/scenes.h $(ENGINE_SRC) $(wildcard core/*.h) core/cmd.def
@@ -197,7 +287,7 @@ bench: build/tools/fd-bench
 bench-devices: build/tools/fd-bench
 	@build/tools/fd-bench --devices --scale 15
 # the same for the Move (aarch64, static): copy build/move/fd-bench to the unit and run it there
-build/move/fd-bench: tools/bench.c tools/scenes.h $(ENGINE_SRC) $(wildcard core/*.h)
+build/move/fd-bench: tools/bench.c tools/scenes.h tools/evilhash.h $(ENGINE_SRC) $(wildcard core/*.h)
 	@mkdir -p build/move
 	$(TOOL_CC) -static -o $@ tools/bench.c $(ENGINE_SRC) -lm
 bench-move:
@@ -205,7 +295,7 @@ bench-move:
 	docker run --rm -v "$(abspath .)":/w -w /w $(DOCKER_IMAGE) make CC=aarch64-linux-gnu-gcc build/move/fd-bench
 
 # ---- the engine behind a socket (docs/M0-AUDIT.md 5.9, M2a): the same engine, headless, with the server the Move uses
-HOST_SRC := tools/host.c plat/net/net.c plat/net/serve.c core/cross.c core/sounds.c core/load.c core/listen.c
+HOST_SRC := tools/host.c plat/net/net.c plat/net/serve.c core/cross.c core/sounds.c core/load.c core/listen.c core/version.c
 build/tools/fd-host: $(HOST_SRC) plat/net/net.h plat/net/serve.h $(ENGINE_SRC) $(wildcard core/*.h) core/cmd.def
 	@mkdir -p build/tools
 	$(TOOL_CC) -Iplat/net -o $@ $(HOST_SRC) $(ENGINE_SRC) -lm -lpthread
@@ -219,7 +309,7 @@ host-test: build/tools/fd-host build/devices/all web
 # everything that can be checked without a browser or the unit
 # the engine ON THE MOVE, over the network, after `scripts/deploy.sh --test 0` has started it there silent
 move-check:
-	node web/move-check.mjs
+	node web/move-check.mjs; s=$$?; scripts/deploy.sh --status || true; exit $$s
 
 # an example of a device made outside the engine, as a library for this machine (devices/README.md)
 build/devices/wobble.so build/devices/ping.so: core/device.h $(wildcard devices/*/*.c)
@@ -242,4 +332,4 @@ build/tools/fd-libtest: tools/libtest.c $(CORE_SRC) $(wildcard core/*.h) core/cm
 	$(CC) -O2 -std=gnu11 -Wall -Wextra -Icore -Itools -o $@ tools/libtest.c $(CORE_SRC) -lm -lpthread
 lib-test: build/tools/fd-libtest
 	@FD_SAMPLES=tests/lib/mine FD_CORELIB=tests/lib/core FD_COREKITS=tests/lib/kits build/tools/fd-libtest
-check: test web-test golden cmd-test seq-test audio-test smp-test multi-test tone-test elasti-test lay-test rec-test route-test res-test lofi-test voice-test power-test dev-test host-test sounds-test lib-test
+check: test web-test golden cmd-test seq-test audio-test smp-test multi-test tone-test elasti-test june-test quartet-test waves-test strum-test evil-test lay-test rec-test route-test mfx-test clean-test held-test live-test report-test notice-test same-test mod-test res-test lofi-test voice-test power-test dev-test host-test sounds-test lib-test

@@ -1,4 +1,6 @@
 /* SPDX-License-Identifier: MPL-2.0 */
+/* This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not
+ * distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 /* A headless engine on a desk, behind a socket (docs/M0-AUDIT.md 5.9): make host. It runs the same engine the page's
  * WebAssembly does and the same server the Move will (plat/net), with no sound card: the sound is made at its real
  * pace and thrown away. It is for building and checking the protocol without the unit. A page opened from it has

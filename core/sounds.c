@@ -1,4 +1,6 @@
 /* SPDX-License-Identifier: MPL-2.0 */
+/* This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not
+ * distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 /* A project's folder, on a host that has files (docs/M0-AUDIT.md 21). A project is one folder that holds everything
  * which is the project's own: project.json, and sounds/, the sounds that have no source of their own to point at.
  *
@@ -239,6 +241,18 @@ static const char *lib_root(int place)
             if ((r = realpath(m && m[0] ? m : "/data/UserData/schwung/modules/sound_generators/sfz/instruments", 0)))
                 snprintf(root[3], sizeof root[3], "%s", r), free(r);
         }
+    }
+    if (place == 4) {                                   /* the fifth: the projects, a folder each with its kept sounds in sounds/ (docs/M0-AUDIT.md 119): read, never written
+                                                         * through here. It lies beside the open project's folder, so it is asked for each time */
+        static char proj[400];
+        char up[420], *r;
+        proj[0] = 0;
+        if (g_pdir[0]) {
+            snprintf(up, sizeof up, "%s/..", g_pdir);
+            if ((r = realpath(up, 0)))
+                snprintf(proj, sizeof proj, "%s", r), free(r);
+        }
+        return proj[0] ? proj : 0;
     }
     return place >= 0 && place < 4 && root[place][0] ? root[place] : 0;
 }

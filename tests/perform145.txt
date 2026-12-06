@@ -1,0 +1,105 @@
+# Devices group 5 on the Move (docs/M0-AUDIT.md 145, docs/DEVICES-PLAN.md 2.4, 2.7, 2.8): CHORALROOT's front is its
+# eight chord keys on steps 1 to 8; RAKE's front makes the wheel its pick, a press stopping it; GRIII's front shows
+# the chosen voice's steps, the wheel choosing the voice and a press muting it.
+speech 1
+tap 42                  # track 2, a synth
+expect type=0
+cc 14 127
+said Add a MIDI effect
+tap 3
+said MIDI EFFECT
+cc 14 11
+tap 3
+expect mfx=12000
+said CHORALROOT
+wait 1300
+tap 3                   # into it
+cc 14 127               # to its front
+expect page=-1
+said Steps 1 to 8: DIM
+led note 18 125         # MAJ down at first
+led note 17 97
+step 2                  # MIN: LOCK is on, so it takes MAJ's place
+said Chord keys: MIN
+led note 17 125
+led note 18 97
+step 6                  # and the minor seventh
+said Chord keys: MIN, minor 7
+led note 21 38
+pad 1 100
+wait 300
+shot c0-croot-chord
+pad 1 0
+wait 50
+tap 56                  # undo: the seventh off again
+wait 50
+led note 21 124
+cc 14 1                 # its first page: knob 5 is LOCK
+expect page=0
+cc 75 127
+cc 75 127
+cc 75 127
+cc 75 127
+cc 75 127
+cc 75 127
+said Lock: off
+cc 14 127               # the front again: LOCK off, a key is down while held
+expect page=-1
+hold 4 100              # SUS held
+led note 19 125
+cc 14 1                 # off the front with it still down
+expect page=0
+note 19 0               # let go there: it comes up all the same (second reader, 145)
+cc 14 127
+expect page=-1
+wait 50
+led note 19 97
+tap 41                  # track 3: a RAKE
+cc 14 127
+said Add a MIDI effect
+tap 3
+cc 14 12
+tap 3
+said RAKE
+wait 1300
+tap 3
+cc 14 127
+said The wheel spins it, a press stops it
+pad 1 100
+pad 3 100
+pad 5 100
+wait 50
+pad 1 0
+pad 3 0
+pad 5 0
+cc 14 3                 # a turn of the wheel: the pick goes round
+cc 14 3
+wait 500
+shot r0-rake-spun
+tap 3
+said Stopped
+tap 40                  # track 4: GRIII
+cc 14 127
+said Add a MIDI effect
+tap 3
+cc 14 13
+tap 3
+said GRIII
+wait 1300
+tap 3
+cc 14 127
+said Steps: the kick
+cc 14 1
+said SNARE, 5 hits in 16 steps
+tap 3
+said SNARE, 5 hits in 16 steps, muted
+shot g0-griii-front
+cc 49 127               # Shift and the wheel: off the front to its pages (second reader, 145)
+cc 14 1
+cc 49 0
+expect page=0
+cc 14 127               # back to the front: the wheel is the voice again
+expect page=-1
+cc 14 1
+said HAT
+state end

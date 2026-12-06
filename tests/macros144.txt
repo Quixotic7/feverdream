@@ -1,0 +1,17 @@
+# Devices group 4 (docs/M0-AUDIT.md 144): a synth's macros on the Move, from the sound's Shift + press list, as a
+# kit's are; Shift + Step 5 stays TEMPO.
+speech 1
+tap 42                  # track 2, a synth
+expect type=0
+cc 49 127               # Shift + a press: the synth's list
+tap 3
+cc 49 0
+expect ovn=10
+cc 14 6                 # past its presets, its racks, RANDOM and HAND MAP
+said Macros: the track's macros on the knobs
+tap 3
+said Macros 1 to 8 of 8
+cc 72 20                # knob 2: macro 2 moves
+said Macro 2
+wait 1300
+shot k0-synth-macros

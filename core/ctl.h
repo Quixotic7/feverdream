@@ -1,3 +1,6 @@
+/* SPDX-License-Identifier: MPL-2.0 */
+/* This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not
+ * distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 /* The focus record (docs/ARCHITECTURE.md 6): where the player is and what is held. The control layer writes it; the
  * screen, the lights and the words are functions of it and the model. */
 #ifndef FD_CTL_H
@@ -8,15 +11,17 @@
 typedef struct { uint8_t down, held, used; uint32_t t; } btn;
 
 enum { MODE_NOTE, MODE_SESSION };
-enum { OV_NONE, OV_SETUP, OV_TEMPO, OV_BROWSE, OV_TYPE, OV_FX, OV_FXOPT, OV_RET, OV_SEQ, OV_TOOLS, OV_SRC, OV_SHEET, OV_LIB, OV_PROJ, OV_LAYOUT, OV_ENGINE, OV_PTOOLS, OV_PADFN, OV_PMENU, OV_NAME, OV_ADDI, OV_TRACK, OV_TRKTO, OV_MACRO };
+enum { OV_NONE, OV_SETUP, OV_TEMPO, OV_BROWSE, OV_TYPE, OV_FX, OV_FXOPT, OV_RET, OV_SEQ, OV_TOOLS, OV_SRC, OV_SHEET, OV_LIB, OV_PROJ, OV_LAYOUT, OV_ENGINE, OV_PTOOLS, OV_PADFN, OV_PMENU, OV_NAME, OV_ADDI, OV_TRACK, OV_TRKTO, OV_MACRO, OV_ROUTE, OV_MFX, OV_MFXOPT, OV_MOD, OV_MODOPT, OV_MODMAP, OV_PATCH, OV_WTAB };
 /* what a click on a list's row does, which the cursor at its left shows (docs/M0-AUDIT.md 89) */
 enum { CUR_BACK, CUR_OPEN, CUR_NEW, CUR_USE, CUR_DO, CUR_CHOICE, CUR_VALUE, CUR_SOUND };
 /* what the controls ask of app.c about the person's own presets and kits, which are files (docs/M0-AUDIT.md 44) */
+enum { DC_NONE, DC_SYNTH, DC_PAD, DC_SAMPLER, DC_FX, DC_MFX, DC_MOD };
 enum { LIB_NONE, LIB_SAVE_PRESET, LIB_LOAD_PRESET, LIB_SAVE_KIT, LIB_LOAD_KIT, LIB_FORGET_PRESET, LIB_FORGET_KIT };
 /* .. and about the projects, which are folders (docs/M0-AUDIT.md 45) */
 enum { PROJ_NONE, PROJ_OPEN, PROJ_NEW, PROJ_COPY, PROJ_FORGET, PROJ_SAVE, PROJ_INCR, PROJ_SAVEAS, PROJ_RENAME };
 /* the Tools belt (Shift + Step 13): what the engine's step tools do to the clip's loop (cmd.def, STEP_TOOL) */
-enum { TOOL_EUCLID, TOOL_ROTATE, TOOL_SHIFT, TOOL_REVERSE, TOOL_INVERT, TOOL_DENSITY, TOOL_QUANT, TOOL_N };
+enum { TOOL_EUCLID, TOOL_ROTATE, TOOL_SHIFT, TOOL_REVERSE, TOOL_INVERT, TOOL_DENSITY, TOOL_QUANT, TOOL_SLICE, TOOL_N };       /* TOOL_SLICE: an audio clip's one tool (docs/M0-AUDIT.md 127) */
+int c_tool_at(int i);                           /* the tool on row i of the Clip Tools list: an audio clip has its own */
 extern const char *const TOOL_NAME[TOOL_N];
 /* a lane's own values, shown as the last page of a kit's LANES sequencer: ids past the sequencer's own */
 enum { LN_LEN = SQ_NP, LN_SPEED, LN_DIR, LN_NP };
@@ -24,8 +29,14 @@ enum { LN_LEN = SQ_NP, LN_SPEED, LN_DIR, LN_NP };
 #define DV_ADD DV_ALL
 #define DV_ROUTE (DV_ALL + 2)           /* a knob's target only: one of the track's routes (docs/M0-AUDIT.md 47) */
 #define DV_MACRO (DV_ALL + 3)           /* a knob's target only: one of a kit's macros (docs/M0-AUDIT.md 99) */
+#define DV_ZONE (DV_NBELT + 1)           /* a knob's target only, past every number a device or a box of the belt has: the chosen zone of a ZONES track, or its group (docs/DEVICES-PLAN.md 4) */
+#define DV_SHAPE (DV_NBELT + 2)          /* a knob's target only: a fret of the chord STRUM's strings follow, as its shape is kept (review E8) */
+#define DV_CRP (DV_NBELT + 3)            /* a knob's target only: one of CHORALROOT's numbers kept in its data (PATTERN, SWING...; review G) */
 #define DV_STRIP (DV_ALL + 1)           /* a knob's target only: the chosen kit pad's routing (its sends, its way in, its choke group) */
-#define NCHAIN (FD_NINS + 4)            /* the most boxes a track's belt has: SEQ, the sound, its effects, the +, MIX */
+#define DV_MADD (DV_MFX4 + 1)           /* the + after a track's MIDI effects, before its sound, where one more can go (docs/DEVICES-PLAN.md 1.1.1) */
+#define DV_MODADD (DV_MOD8 + 1)         /* the + after a track's modulators, past MIX (docs/DEVICES-PLAN.md 1.2.2) */
+#define DV_NBELT (DV_MODADD + 1)        /* past every number a box of the belt has */
+#define NCHAIN (FD_NINS + FD_NMFX + FD_NMOD + 6)  /* the most boxes a track's belt has: SEQ, its MIDI effects, their +, the sound, its effects, the +, MIX, its modulators, their + */
 enum { POP_NONE, POP_ENC, POP_TEXT, POP_LOOP, POP_LAYER, POP_CLIP };    /* POP_CLIP: the track's clips, for a moment after one is chosen in Note Mode (docs/M0-AUDIT.md 98) */
     /* POP_LAYER: the chosen pad's layers, for a moment after a press among them (docs/M0-AUDIT.md 82) */
 /* Session Mode's belt, and the mixer's: the clips, the chosen track's strip, a value of every track (its level, its pan,
@@ -39,7 +50,7 @@ typedef struct { uint8_t n, nl, has; fd_note note[FD_CHORD]; fd_trig trig; fd_lo
 typedef struct {
     uint32_t now;
     int mode, trk, bank;
-    int dev[FD_NT], indev[FD_NT], page[FD_NT][DV_ALL + 1], spage[FD_NT];
+    int dev[FD_NT], indev[FD_NT], page[FD_NT][DV_NBELT], spage[FD_NT];
     int ghost;                          /* the page shown was reached with Right, past the clip's end */
     btn shift, toggle, copy, del, mute, loop, back, undo, play, plus, minus, left, right, jogc, rec;
     btn trkb[4], step[16];
@@ -49,6 +60,10 @@ typedef struct {
     int shift_latch, loop_latch, mixer;
     uint32_t shift_up, plus_rep, minus_rep;
     int trig_view, trig_ret_dev, trig_ret_in;
+    int arp_began;                                      /* an ARP's held step: its undo step named, this hold */
+    uint16_t arp_down;                                  /* the ARP's steps held on its front */
+    uint8_t cr_down, cr_t, cr_sl;                                    /* CHORALROOT's chord keys held on its front's steps (LOCK off: down while held) */
+    uint8_t gr_voice;                                   /* GRIII's voice chosen on its front: its steps on the step buttons */
     int pads_view;                                      /* Shift + Step 9: the pads' own page, off the belt: their scale, root and octave */
     int tset;                                           /* Shift + Step 3: the chosen track's settings, a page over the view */
     int ov_step;                                        /* the step whose shortcut opened the list shown; -1: none did */
@@ -70,6 +85,7 @@ typedef struct {
     char toast[2][20];
     char page_addr[40];         /* where the page is served, as the host said it; empty: this host serves none */
     uint32_t toast_until, belt_until, sbelt_until, pname_until;
+    uint32_t pad_at;                                    /* when a pad was last pressed by hand (ZONES follows what the hand plays) */
     uint32_t pflash_until, tpop_until;                  /* the page flash under a touched knob; the track popup */
     int tpop_trk;
     float belt_off, sbelt_off;
@@ -77,6 +93,7 @@ typedef struct {
     int tool_amt[TOOL_N];               /* the Tools belt: each tool's amount, as its knob left it */
     float tbelt_off;
     int fx_at;                          /* the list of effects: the place the chosen one goes to in the chain; -1: a new one, at the end */
+    int pt_src;                         /* QUARTET's PATCH: the output chosen in a cable's FROM, for its TO (docs/DEVICES-PLAN.md 5.2) */
     uint8_t fx_kind[48];                /* .. and the kinds it lists, in the registry's order */
     int scene_top, spg;
     uint8_t rpg[2];                     /* a return that holds an effect of the chains': the page of its values the knobs have (docs/M0-AUDIT.md 111) */
@@ -90,7 +107,7 @@ typedef struct {
     uint8_t last[FD_NT][FD_CHORD], lastv[FD_NT][FD_CHORD], nlast[FD_NT], chording[FD_NT];
     /* a name being written with the wheel (OV_NAME, docs/M0-AUDIT.md 92): its letters so far, the one under the wheel
      * (0: done), and what it is for (a PROJ_*) */
-    char nm[12];
+    char nm[13];                                /* (ten letters; a macro's twelve) */
     uint8_t nm_ch, nm_for;
     /* .. as it is written since docs/M0-AUDIT.md 98: the wheel moves a mark along the name (nm_pos, 0 to its length);
      * a press opens the mark's letter for the wheel (nm_edit); Right chooses the tick (nm_ok); knob 8 makes names up,
@@ -110,16 +127,28 @@ typedef struct {
     int grab, grab_ask, grab_t, grab_bars, grab_place;  /* Grab is armed; asked of app.c: one more than the place; its track; how many bars */
     int set_grab, set_count, set_clock, set_recq, set_metro;  /* the host's own settings: how many bars Grab takes (0 to 3: 1, 2, 4, 8); notes recorded put on their steps; the metronome's level, 0 to 2 */
     int tcb;                            /* a track copied with Copy and its button: one more than it; 0 none */
+    int rt_notes;                       /* the list of places a track's sound goes (0) or its notes go (1), opened from ROUTES (docs/M0-AUDIT.md 137) */
+    int8_t rt_row[FD_NT + 1];           /* .. its rows: 0 the master, 1 + u track u */
+    int trkto_for;                      /* the list of the other tracks was opened by SLICE TO KIT: how many slices; 0: by COPY TO */
+    int sline;                          /* the slice whose line the wheel last moved, shown tall for a moment */
+    uint32_t sline_until;
+    char *dcb;                          /* a device copied (docs/M0-AUDIT.md 127): its preset's text, from malloc; 0 none */
+    int dcb_n, dcb_kind, dcb_what;      /* its length; DC_*; the instrument (EN_*) or the kind of effect it is */
+    char dcb_name[16];
     uint8_t trow[8];                    /* the track's list: what each row is, TR_* */
-    int mapv, map_src[3];               /* the knobs set how far the page's values follow a source: 1 a random one, 2 the hand, 3 a macro; and the source chosen of each */
+    uint8_t mm_row[FD_NMAP];            /* MAPPINGS (a modulator's): each row's mapping, its place in the track's */
+    int mapv, map_src[ML_N];            /* the knobs set how far the page's values follow a source: 1 a random one, 2 the hand, 3 a macro, 4 a modulator; and the source chosen of each */
     int macv, mac_bank;                 /* the knobs are a kit's macros; which eight of them */
     int kit_prev, kit_row, lib_prev;    /* the kits' list: the kit under the wheel is on the pads, to be played before it is kept (its row); the load asked for is such a one */
     uint32_t lib_land;                  /* .. and when the wheel has rested long enough for it */
     int ov_col;                         /* the colour of the project under the wheel in the projects' list */
-    uint8_t sheet[10];                   /* what a device's sheet lists, SH_* */
+    uint8_t sheet[16];                   /* what a device's sheet lists, SH_* */
     int lib_kit, lib_place;             /* the list shown: kits, or presets; and the place a preset goes to: under 0 the instrument, else the effect there */
     int lib_tone;                       /* .. the presets listed are FM TONE's: after the person's own (lib_mine of them) come FIZZ's factory sounds (docs/M0-AUDIT.md 102) */
     int lib_mine;                       /* .. of the kits listed, how many are the person's own: the rows after them are the Move's (docs/M0-AUDIT.md 64) */
+    char lib_osub[48];                  /* .. racks: the other kind's folder, its racks listed after the track's own kind's, from lib_mine on (docs/DEVICES-PLAN.md 7.4) */
+    int lib_conv;                       /* .. one of those asked for: 1 + its row, until a press converts the track or Back says no */
+    int rep_ask;                        /* SAVE REPORT pressed: app.c writes the file, then c_report_done (docs/DEVICES-PLAN.md 8) */
     char lib_rel[160];                  /* .. and, asked to load one of the Move's: its folder and file among them; "" for one of the person's */
     int lib_ask, lib_t;                 /* asked of app.c: LIB_*, for that track */
     char lib_sub[48], lib_name[24];     /* .. the folder under the data folder, and the name (a new one's: what it begins with) */
@@ -142,7 +171,7 @@ typedef struct {
      * it loads onto (slot -1: an audio track, loaded only by a press) and what that held when the browser opened;
      * the row whose sound the pad holds now; and the times things are due: land, the wheel came to rest on a sound;
      * strike, the sound is to be heard once (the clock stopped); off, that note ends; moved, the list last moved */
-    struct { int place, t, slot, changed, loaded, dir, multi; char rel[400], was[160]; uint8_t kind[NBROWSE]; int8_t root[3];       /* (multi: it lists instruments for MULTI, and loads one only at a press) */
+    struct { int place, t, slot, changed, loaded, dir, multi, zones, had; char rel[400], was[160]; uint8_t kind[NBROWSE]; int8_t root[3];       /* (multi: it lists instruments for MULTI, and loads one only at a press) */
              uint32_t land, strike, off, moved; int note_t, note_p, struck; } br;
     uint32_t tap[4];
     int ntap;
@@ -158,35 +187,49 @@ int c_ret_page(int bus);                        /* the page of its values a retu
 int c_target(int enc, fd_target *o);            /* what encoder enc does now; 0: nothing, it is dark */
 int c_held_steps(int out[16]);                  /* the steps held down, as steps of the clip */
 int c_loop_mode(void);
-extern const char *const REC_NAME[RS_N];        /* what a recording is made from, for the name line */
+const char *c_rec_name(int src);                /* what a recording is made from, for the name line, and in words */
+const char *c_rec_say(int src);
 int c_samp_clip(int pad);                       /* Sampling Mode: the clip a pad records into; -1: a pad with no job */
 int c_rec_busy(void);                           /* a recording is waiting for its bar, under way, or ending at the coming bar */
 void c_rec_asked(int ok, const char *err);      /* app.c: the recording asked for was begun, or refused in those words */
 void c_proj_done(int what, int ok, const char *text);   /* app.c: what was asked of the projects is done (text: the folder), or was not (text: why) */
 void c_lib_done(int what, int ok, const char *text);    /* app.c: what was asked of the library is done (text: its name), or was not (text: why) */
+void c_report_done(int ok, const char *name);           /* app.c: SAVE REPORT's file was written under that name, or not */
 int c_pad_page(int t);                          /* is the page shown the chosen kit pad's own, PAD? */
 const char *c_pad_name(int t, int pad);         /* what a kit's pad holds, by name: its sample, or its drum synth's sound */
+const char *c_zone_name(int t, int z, char *out, int cap);      /* a ZONES zone's sound, by its file's name */
 const char *c_slot_name(int t, int slot);       /* the same of any place of a kit: a pad's own, or one of a pad's further layers */
 void c_pad_say(int t, int pad, char *out, int cap);    /* a pad said: what it holds and, when it has several layers, how many and its mode */
 int c_lay_page(int t);                          /* is the page shown the chosen kit pad's LAYERS? */
 int c_chain(int t, int out[NCHAIN]);            /* the belt's boxes in the order the sound passes them: DV_*, and DV_ADD; how many */
 const fd_dev *c_dev(int t);                     /* what the wheel stands on in track t's chain (the +: a device with no values) */
 int c_dev_off(int t, int dv);                   /* 1: that device of the track is switched off */
-int c_tumbling(int t);                          /* 1: the track's sequencer is TUMBLE: its steps have no job */
+int c_tumbling(int t);
+int c_arp_front(int t);                         /* 1: the chosen device is an ARP, at its front: its steps on the step buttons */
+int c_mfx_front(int t, int kind);               /* 1: the chosen device is a MIDI effect of that kind, at its front (CHORALROOT, RAKE, GRIII: docs/DEVICES-PLAN.md 2.4, 2.7, 2.8) */
+int c_arp_held(void);                           /* the ARP's step held there, or -1 */
+int c_ev_own(int t);                            /* EVIL GENIUS on a PAL page whose WAVE is OWN: that modulator (0..2), its steps on the step buttons; else -1 */
+extern const char *const C_ARP_KIND[14];                          /* 1: the track's sequencer is TUMBLE: its steps have no job */
 int c_step_dead(int t, const fd_clip *c, int s);        /* 1: that step has no job: past a lane's own length, a triplet page's fourth, any step under TUMBLE */
 int c_tool_has_amount(int tool);
 void c_tool_text(int tool, char *out, int cap); /* the tool and its amount, for the belt's name line: at most ten characters */
 const fd_page *c_page(int *count);              /* the device page the encoders show, or 0 */
 int c_pad_pitch(int t, int pad);                /* -1: a dead pad */
+enum { SPAD_OPEN = -2, SPAD_DOWN = -3, SPAD_UP = -4 };
+int c_strum_pad(int t, int pad);                /* STRUM's chord pads: a CHORD value, or SPAD_*; -1 none */
 int c_browse_kind(int row);                     /* a row of the sound browser: 0 Back, 1 a folder, 2 a sound; -1 none */
 int c_step_on(int t, const fd_clip *c, int s);
 fd_clip *c_clip(void);
 float c_target_get(const fd_target *g);
+float c_target_live(const fd_target *g);
+const char *c_dev_say(int t);                  /* the device in front, aloud: a modulator with its slot, "LFO 2" */         /* .. as it is heard now, a modulator's movement in it */
 /* A value that does nothing as things stand (docs/M0-AUDIT.md 70): a filter's frequency with no filter chosen, a loop's
  * end with the loop off, an envelope's part in 1-SHOT. 0, or a word or two for the screen; *why (if given): a sentence to say */
 const char *c_idle(const fd_target *g, const char **why);
 /* FM TONE's RATIO B, which is two values kept and one to the hand: 1 and its words, where g is it */
 int c_tone_pair(const fd_target *g, char *num16, char *spoken64);
+int c_ev_range(const fd_target *g, float v, char *num16, char *spoken64);    /* EVIL GENIUS: a chord on a pitch, its DEPTH as RANGE */
+int c_route_text(const fd_target *g, char *num16, char *spoken64);     /* a route to several places: all of them, M+2+3 (docs/M0-AUDIT.md 137) */
 int c_scene_playing(int scene);
 void c_ov_item(int i, char *out, int cap);
 void fd_page_addr(const char *s);                       /* the host says where its page is served: "name.local:port" */

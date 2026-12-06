@@ -1,4 +1,6 @@
 /* SPDX-License-Identifier: MPL-2.0 */
+/* This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not
+ * distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 /* Devices from outside, loaded as native libraries (docs/M0-AUDIT.md 24, 25). Every library in a folder is opened and
  * asked for its devices (device.h, fd_device); each is checked and registered (devices.c, r_register). A library is
  * never closed: its code and its descriptions are used for as long as the engine runs.

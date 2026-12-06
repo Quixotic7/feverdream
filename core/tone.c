@@ -1,4 +1,6 @@
 /* SPDX-License-Identifier: MPL-2.0 */
+/* This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not
+ * distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 /* FM TONE (docs/M0-AUDIT.md 102). FIZZ's voice and its voice pool are in third_party/fmtone as FIZZ has them; here
  * they are given this engine's notes, values and locks, and their sound is put into this engine's floats.
  *
@@ -225,6 +227,7 @@ void tn_to_blob(const float *v, uint8_t *b)
 void tn_algo(int a, uint8_t mod4[4], int *fb, int *outx, int *outy) { qd_quad_algo(a < 1 ? 1 : a > 8 ? 8 : a, mod4, fb, outx, outy); }
 
 /* ------------------------------------------------------------------ the instrument */
+typedef struct { uint16_t grp; int8_t sn, sd; } tn_place;
 typedef struct {
     uint8_t ready;
     uint8_t at;                         /* frames of the block already given out */
@@ -234,7 +237,25 @@ typedef struct {
     uint32_t serial[QD_POOL_MAX];
     int16_t patch[TN_NP];               /* the track's sound as the engine counts it, at the last block */
     float l[QD_QUAD_CTL], r[QD_QUAD_CTL];
+    tn_place place[QD_POOL_MAX][2];     /* each voice's place in its unison note: [0] the note sounding, [1] the one waiting */
+    float gl[QD_POOL_MAX], gr[QD_POOL_MAX];     /* each voice's side gains at the last block */
+    uint32_t lk[(TN_NP + 31) / 32];     /* the newest note's locks, for its picture (docs/DEVICES-PLAN.md 7.2) */
+    float lv[TN_NP];
 } tn_state;
+
+/* A unison note's voices each have a place across it, s = sn / sd from -1 to 1; the pool works out their detune and
+ * pan from it once, when the note is struck. Here the places are kept, so that a sounding note follows UNISON DETUNE
+ * and SPREAD as they are turned: each block its voices' detune and pan are worked out again, as the pool does it. */
+static int clampi(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
+static void uni_follow(qd_uni_t *u, uint32_t *udet, const tn_place *pl, const int16_t *patch, int base)
+{
+    const int32_t sn = pl->sn, sd = pl->sd, det = clampi(patch[QD_QP_UDET], 0, 127), spr = clampi(patch[QD_QP_USPR], 0, 127);
+    u->det = (uint32_t)(65536 + (sn * det * 50 * 37856) / (sd * 127 * 1000));
+    u->pan = (int8_t)clampi(base + (sn * spr * 64) / (sd * 127), -64, 63);
+    u->panon = spr != 0;
+    if (udet)
+        *udet = u->det;
+}
 
 static void ready(tn_state *s, const fd_inctx *x)
 {
@@ -252,15 +273,17 @@ static void ready(tn_state *s, const fd_inctx *x)
 static void tn_on(void *state, const fd_inctx *x, const fd_noteon *n)
 {
     tn_state *s = state;
-    int16_t p[TN_NP];
+    int16_t p[TN_NP], wide[TN_NP];
     qd_vattr_t at;
-    int i, slot, held;
+    int i, slot, held, uni;
+    uint32_t unis;
     ready(s, x);
     patch_of(x->v, p);
     memset(&at, 0, sizeof at);
+    memset(s->lk, 0, sizeof s->lk);
     for (i = 0; i < TN_NP && n->lockw; i++)             /* the step's locks: this note's own values */
         if ((n->lockw[i >> 5] >> (i & 31)) & 1u)
-            p[i] = (int16_t)tn_raw(i, n->lockv[i]), at.own[i >> 5] |= 1u << (i & 31);
+            p[i] = (int16_t)tn_raw(i, n->lockv[i]), at.own[i >> 5] |= 1u << (i & 31), s->lk[i >> 5] |= 1u << (i & 31), s->lv[i] = n->lockv[i];
     held = qd_pool_gated(&s->pool, 0);
     if (n->slide && held) {                             /* a slide: the note sounding moves, with no new attack */
         int best = -1;
@@ -272,7 +295,28 @@ static void tn_on(void *state, const fd_inctx *x, const fd_noteon *n)
             return;
         }
     }
-    slot = qd_pool_note_on_at(&s->pool, 0, &s->owner, n->pitch & 127, n->vel < 1 ? 1 : n->vel > 127 ? 127 : n->vel, p, &at);
+    uni = p[QD_QP_UNI] > 1 ? clampi(p[QD_QP_UNI], 1, 8) : 1;
+    if (uni > 1) {                                      /* a unison note: struck at the widest DETUNE, so that each voice's place can be read back */
+        memcpy(wide, p, sizeof wide);
+        wide[QD_QP_UDET] = 127, wide[QD_QP_USPR] = 127;
+    }
+    unis = s->pool.unis;
+    slot = qd_pool_note_on_at(&s->pool, 0, &s->owner, n->pitch & 127, n->vel < 1 ? 1 : n->vel > 127 ? 127 : n->vel, uni > 1 ? wide : p, &at);
+    if (uni > 1)
+        for (i = 0; i < s->pool.nvoice; i++) {         /* its voices: their places kept, then the note's own DETUNE and SPREAD */
+            qd_pool_voice_t *pv = &s->pool.v[i];
+            const uint16_t g = s->pool.grpc;
+            const int w = pv->pend && pv->pend_u.grp == g;
+            qd_uni_t *u = w ? &pv->pend_u : &pv->u;
+            int16_t *vp = w ? pv->pend_patch : pv->q.patch;
+            tn_place *pl = &s->place[i][w];
+            if (s->pool.unis == unis || (!w && !(pv->q.active && pv->u.grp == g)))
+                continue;
+            pl->grp = g, pl->sd = (int8_t)(uni - 1);
+            pl->sn = (int8_t)lround((double)((int32_t)u->det - 65536) * (uni - 1) * 127000.0 / 240385600.0);
+            vp[QD_QP_UDET] = p[QD_QP_UDET], vp[QD_QP_USPR] = p[QD_QP_USPR];
+            uni_follow(u, w ? 0 : &pv->q.udet, pl, vp, s->pool.pan[0]);
+        }
     if (slot >= 0)
         qd_pool_glide_note(&s->pool, slot, &s->owner, 0, 0, held);
 }
@@ -291,9 +335,25 @@ static void tn_lockw(void *state, const uint32_t *bits, const float *lockv)
             for (k = 0; k < s->pool.nvoice; k++)
                 if (qd_pool_used(&s->pool, k))
                     qd_pool_write(&s->pool, k, i, tn_raw(i, lockv[i]), 1);
+    for (i = 0; i < TN_NP; i++)
+        if ((bits[i >> 5] >> (i & 31)) & 1u)
+            s->lk[i >> 5] |= 1u << (i & 31), s->lv[i] = lockv[i];
 }
-
-static int clampi(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
+/* for a picture (docs/DEVICES-PLAN.md 7.2): a value as the newest voice has it, a step's lock over where the track's
+ * modulators have it this block (x->v); and that voice's envelopes */
+static int tn_peek(const void *state, const fd_inctx *x, int what, float *out)
+{
+    const tn_state *s = state;
+    if (what != 0)
+        return -1;                                      /* (four operators' envelopes: no one of them is the sound's) */
+    {
+        const int id = (int)*out;
+        if (id < 0 || id >= TN_NP)
+            return 0;
+        *out = (s->lk[id >> 5] >> (id & 31)) & 1u ? s->lv[id] : x->v[id];
+        return 1;
+    }
+}
 
 static void block(tn_state *s, const fd_inctx *x)
 {
@@ -310,6 +370,16 @@ static void block(tn_state *s, const fd_inctx *x)
         }
     s->owner.bpm = (int16_t)clampi((int)lroundf(x->bpm), 20, 300);
     qd_pool_block_begin(&s->pool);
+    for (k = 0; k < s->pool.nvoice; k++) {              /* a unison note's voices: their detune and pan from the values now */
+        qd_pool_voice_t *pv = &s->pool.v[k];
+        tn_place *pl = s->place[k];
+        if (!pv->q.active || !pv->u.grp)
+            continue;
+        if (pl[0].grp != pv->u.grp && pl[1].grp == pv->u.grp)  /* (the note that waited for this voice's fade has begun) */
+            pl[0] = pl[1];
+        if (pl[0].grp == pv->u.grp && pl[0].sd)
+            uni_follow(&pv->u, &pv->q.udet, &pl[0], pv->q.patch, s->pool.pan[0]);
+    }
     qd_quad_owner_block(&s->owner);
     for (k = 0; k < s->pool.nvoice; k++)
         if (s->pool.v[k].q.active)
@@ -318,22 +388,30 @@ static void block(tn_state *s, const fd_inctx *x)
     for (k = 0; k < s->pool.nvoice; k++) {
         qd_pool_voice_t *pv = &s->pool.v[k];
         const qd_quad_owner_t *o = pv->q.owner;
-        int pan, dr;
+        int pan, dr, fresh;
         float gl, gr;
         if (!pv->q.active)
             continue;
         memset(vb, 0, sizeof vb);
         if (!qd_pool_render(&s->pool, k, vb))
             continue;
-        if (s->serial[k] != pv->serial)                 /* a fresh note in this place: its drive from rest */
+        fresh = s->serial[k] != pv->serial;
+        if (fresh)                                      /* a fresh note in this place: its drive from rest */
             s->serial[k] = pv->serial, memset(&s->dist[k], 0, sizeof s->dist[k]);
         dr = clampi(pv->q.patch[QD_QP_DRIVE] + (o ? o->quad_fx_off[0] : 0), 0, 127);
         if (!pv->q.patch[QD_QP_DRPRE])
             qd_quad_dist(&s->dist[k], dr, vb, QD_QUAD_CTL);
         pan = clampi((pv->u.panon ? pv->u.pan : 0) + (o ? o->quad_pan_off : 0), -64, 63);       /* a unison voice's place, and the LFOs' PAN */
         gl = (float)(4096 - (pan > 0 ? 64 * pan : 0)) * (TN_GAIN / 4096), gr = (float)(4096 + (pan < 0 ? 64 * pan : 0)) * (TN_GAIN / 4096);
-        for (i = 0; i < QD_QUAD_CTL; i++)
-            s->l[i] += (float)vb[i] * gl, s->r[i] += (float)vb[i] * gr;
+        if (fresh || (gl == s->gl[k] && gr == s->gr[k]))
+            for (i = 0; i < QD_QUAD_CTL; i++)
+                s->l[i] += (float)vb[i] * gl, s->r[i] += (float)vb[i] * gr;
+        else {                                          /* its place moved (SPREAD turned, an LFO on PAN): from the last block's gains to these across the block */
+            const float dl = (gl - s->gl[k]) * (1.0f / QD_QUAD_CTL), dg = (gr - s->gr[k]) * (1.0f / QD_QUAD_CTL);
+            for (i = 0; i < QD_QUAD_CTL; i++)
+                s->l[i] += (float)vb[i] * (s->gl[k] + dl * (float)(i + 1)), s->r[i] += (float)vb[i] * (s->gr[k] + dg * (float)(i + 1));
+        }
+        s->gl[k] = gl, s->gr[k] = gr;
     }
     qd_quad_owner_publish(&s->owner);
 }
@@ -356,4 +434,22 @@ static int tn_render(void *state, const fd_inctx *x, float *l, float *r, int n)
     return qd_pool_in_use(&s->pool);
 }
 
-const fd_inclass E_TONE = { DT_TONE, sizeof(tn_state), tn_on, tn_off, tn_all_off, tn_render, 0, 0, tn_lockw };
+/* what its LFOs make of the values they are sent to, as its newest note hears them (docs/M0-AUDIT.md 113): the
+ * value's id and the value, as the project keeps one. FIZZ's own editor shows the same (qd_quad_lfo_value) */
+int tn_moved(const void *state, uint8_t *id, float *v, int cap)
+{
+    const tn_state *s = state;
+    int16_t w[3];
+    uint8_t dest[3];
+    int i, n = 0;
+    if (!s || !s->ready || !qd_quad_owner_lfos(&s->owner, w, dest))
+        return 0;
+    for (i = 0; i < TN_NP && n < cap; i++) {
+        const int h = qd_quad_lfo_value(i, s->patch[i], w, dest);
+        if (h != s->patch[i])
+            id[n] = (uint8_t)i, v[n] = tn_kept(i, h), n++;
+    }
+    return n;
+}
+
+const fd_inclass E_TONE = { DT_TONE, sizeof(tn_state), tn_on, tn_off, tn_all_off, tn_render, 0, tn_peek, tn_lockw };

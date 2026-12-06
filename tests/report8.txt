@@ -1,0 +1,23 @@
+# SAVE REPORT and the version on the Move's settings list (docs/DEVICES-PLAN.md 8): the rows are there before EXIT,
+# each said; a press on SAVE REPORT writes the one file to attach to a report and says where; a press on VERSION
+# shows it and says it with the commit. make report-test also reads the file written (one JSON: version, commit,
+# the project whole, the log).
+speech 1
+expect type=2
+cc 49 127               # Shift + Step 2: the settings
+step 2
+cc 49 0
+said SETTINGS
+expect ovn=10
+cc 14 7
+said Save report: one file of this project and the log
+tap 3
+wait 300
+said Report saved, as REPORT-
+expect toast=REPORT SAVED/IN REPORTS
+cc 14 1
+said Version 0.1.0
+tap 3
+said Version 0.1.0, built from commit
+cc 14 1
+said EXIT TO MOVE

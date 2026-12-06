@@ -146,9 +146,9 @@ cc 49 127               # Shift + Step 2: the settings. Speech is a choice chang
 step 2
 cc 49 0
 expect ov=1
-expect ovn=8
+expect ovn=10
 expect cur=5
-cc 14 7
+cc 14 9
 said EXIT TO MOVE
 expect cur=4
 tap 51
@@ -226,7 +226,7 @@ step 3                  # Shift + Step 3: the track's settings, a page of knobs 
 led note 18 120
 cc 49 0
 expect tset=1
-said Track 2, BASS, settings: where its sound goes, whether it hears the input, its MIDI channels out and in, the track its notes also play, its level and its pan
+said Track 2, BASS, settings: where its sound goes, its input and its monitor, its MIDI channels out and in, the track its notes also play, its level and its pan
 led cc 18 124
 wait 300
 shot c2-track-settings

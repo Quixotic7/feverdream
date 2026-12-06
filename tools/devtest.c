@@ -1,4 +1,6 @@
 /* SPDX-License-Identifier: MPL-2.0 */
+/* This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not
+ * distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 /* Checks of devices as things with state of their own (docs/M0-AUDIT.md 22): an effect's sound goes with the device
  * wherever it is moved, two of a kind are two, the delay and the reverb work in a track's chain, a large effect's
  * memory comes from another thread and the sound passes until it has, and what is let go is given back.
@@ -139,6 +141,14 @@ static char g_why[64];
 static int T(int op, int t, int a, const char *text)
 {
     const fd_cmd k = { (uint16_t)op, 0, 0, (int16_t)t, -1, -1, -1, a, 0, 0, 0 };
+    fd_reply r;
+    const int done = fd_cmd_apply(&k, text, (int)strlen(text), &r);
+    snprintf(g_why, sizeof g_why, "%s", r.err);
+    return done ? r.result : -1000;
+}
+static int TB(int op, int t, int b, const char *text)    /* a kit or a preset loaded with b: 1 a chain, its effects in place of the track's (docs/M0-AUDIT.md 138, 139) */
+{
+    const fd_cmd k = { (uint16_t)op, 0, 0, (int16_t)t, -1, -1, -1, -1, b, 0, 0 };
     fd_reply r;
     const int done = fd_cmd_apply(&k, text, (int)strlen(text), &r);
     snprintf(g_why, sizeof g_why, "%s", r.err);
@@ -353,10 +363,10 @@ int main(void)
         nout = 0;
         rec(2.2);
         back = peak(44100 + 22050, nout);
-        snprintf(d, sizeof d, "level %.3f as SUB, %.3f as FM, %.3f after undo; the device was %u, then %u, then %u again; %d instruments hold state throughout; SUB shows its envelope (%d), FM none (%d)",
+        snprintf(d, sizeof d, "level %.3f as SUB, %.3f as FM, %.3f after undo; the device was %u, then %u, then %u again; %d instruments hold state throughout; SUB shows its envelope (%d), FM its own (%d)",
                  sub, fm, back, (unsigned)was, (unsigned)now, (unsigned)P.t[1].id_src, after, env_sub, env_fm);
         ok("a synth swapped for another is another device with its own voices, and undo brings the first back", sub > 0.01f && fm > 0.01f && back > 0.01f && now != was && P.t[1].id_src == was && P.t[1].engine == EN_SUB
-           && after == synths && d_states() == synths && env_sub >= 0 && env_fm == -1, d);
+           && after == synths && d_states() == synths && env_sub >= 0 && env_fm >= 0, d);     /* (every instrument shows its envelope now: docs/DEVICES-PLAN.md 7.2) */
     }
     {
         const int synths = (fresh(), d_states());
@@ -630,14 +640,14 @@ int main(void)
         fresh();
         C(FC_INSERT_ADD, 0, -1, -1, IN_EQ, 0, 0);
         id0 = P.t[0].slot[0].id, id1 = P.t[0].slot[1].id, sid1 = P.t[0].slot[1].sid, notes = P.t[0].clip[0].nn;
-        left = T(FC_KIT_LOAD, 0, 0, KIT);
+        left = TB(FC_KIT_LOAD, 0, 1, KIT);                           /* as a chain: its effects too */
         go();
         rec(1);
         snprintf(d, sizeof d, "pad 1 is a drum synth at pitch %g (a new device: %s), pad 2 a sampler of %s tuned %.2f (the same device: %s) in choke group %g entering after 1 effect, pad 3 names %s and is %s; its effect is %s;"
                  " %d of the kit's devices is not installed and was left out; the clip's %d note is as it was; level %.3f", (double)P.t[0].slot[0].d[DR_PITCH], P.t[0].slot[0].id != id0 ? "yes" : "NO", d_sample_name(0, 1),
                  (double)P.t[0].slot[1].p[SM_TUNE], P.t[0].slot[1].id == id1 ? "yes" : "NO", (double)P.t[0].slot[1].strip[PS_CHOKE], P.t[0].slot[2].path, (d_missing(0) >> 2) & 1 ? "marked missing" : "NOT marked",
                  FD_INSERT_NAME[P.t[0].ins[0] % IN_N], left, P.t[0].clip[0].nn, peak(0, nout));
-        ok("a kit puts its pads, their routing and its effects on a kit track, and leaves the clips alone", left == 1 && P.t[0].slot[0].src == SRC_DRUM && P.t[0].slot[0].d[DR_PITCH] == 33 && P.t[0].slot[0].id != id0 && P.t[0].slot[0].id
+        ok("a chain puts its pads, their routing and its effects on a kit track, and leaves the clips alone", left == 1 && P.t[0].slot[0].src == SRC_DRUM && P.t[0].slot[0].d[DR_PITCH] == 33 && P.t[0].slot[0].id != id0 && P.t[0].slot[0].id
            && P.t[0].slot[1].src == SRC_SAMPLE && !strcmp(P.t[0].slot[1].path, "builtin:5") && fabsf(P.t[0].slot[1].p[SM_TUNE] - 0.61f) < 1e-4f && P.t[0].slot[1].id == id1 && P.t[0].slot[1].sid == sid1
            && P.t[0].slot[1].strip[PS_CHOKE] == 2 && P.t[0].slot[1].strip[PS_ENTRY] == 1 && !strcmp(P.t[0].slot[2].path, "/nowhere/gone.wav") && ((d_missing(0) >> 2) & 1) && !((d_missing(0) >> 1) & 1)
            && P.t[0].ins[0] == IN_DELAY && P.t[0].insp[0][0] == 4 && m_insert_n(&P.t[0]) == 1 && P.t[0].id_ins[0] && P.t[0].clip[0].nn == notes && notes == 1 && peak(0, nout) > 0.01f, d);
@@ -646,6 +656,43 @@ int main(void)
         bad2 = T(FC_KIT_LOAD, 0, 0, "{\"feverdream-preset\":1}");
         snprintf(d + strlen(d), sizeof d - strlen(d), " / %s", g_why);
         ok("a kit on a track that is not a kit, and text that is no kit, are refused in words", bad1 == -1000 && bad2 == -1000 && P.t[0].ins[0] == IN_DELAY, d);
+        P.t[0].insp[0][0] = 2;                          /* the same text as a kit alone: the track's effects stay as they are, none added */
+        left = TB(FC_KIT_LOAD, 0, 0, KIT);
+        snprintf(d, sizeof d, "%d effects, the first %s with its value at %g", m_insert_n(&P.t[0]), FD_INSERT_NAME[P.t[0].ins[0] % IN_N], (double)P.t[0].insp[0][0]);
+        ok("a kit alone leaves the track's effects as they were", left >= 0 && m_insert_n(&P.t[0]) == 1 && P.t[0].ins[0] == IN_DELAY && P.t[0].insp[0][0] == 2 && P.t[0].slot[0].d[DR_PITCH] == 33, d);
+    }
+    {   /* a synth's chain (docs/M0-AUDIT.md 139): the instrument, the track's effects and what reaches the instrument, as one */
+        char *text;
+        size_t n = 0;
+        int r1, r2, r3, r4, eng0, eng1, back, und, old;
+        float cut;
+        char w[32];
+        fresh();
+        C(FC_INSERT_ADD, 1, -1, -1, IN_REVERB, 0, 0);
+        P.t[1].synth[SY_CUT] = 0.3f;
+        r1 = C(FC_MAP, 1, -1, SY_CUT, ML_EXP + 16 * XS_VEL, (int)P.t[1].id_src, 0.5f);
+        eng0 = P.t[1].engine;
+        text = st_kit_text(&P, 1, "SYN", &n, 1);
+        C(FC_ENGINE, 1, -1, EN_FM, 0, 0, 0);                /* another instrument, and another effect after the reverb */
+        C(FC_INSERT_ADD, 1, -1, -1, IN_DELAY, 0, 0);
+        old = m_insert_n(&P.t[1]), eng1 = P.t[1].engine;
+        r2 = text ? TB(FC_PRESET_LOAD, 1, 1, text) : -1000;
+        cut = P.t[1].synth[SY_CUT];
+        back = P.t[1].engine == eng0 && fabsf(cut - 0.3f) < 1e-4f && m_insert_n(&P.t[1]) == 1 && P.t[1].ins[0] == IN_REVERB && P.t[1].id_ins[0]
+            && P.t[1].nmap == 1 && P.t[1].map[0].inst == P.t[1].id_src && P.t[1].map[0].param == SY_CUT;
+        snprintf(d, sizeof d, "the mapping made: %s; %d effects before, loaded (%d): %s with CUTOFF %.2f, %d effects, the first %s, %d mappings", r1 >= 0 ? "yes" : "NO", old, r2,
+                 dev_engine(P.t[1].engine)->name, (double)cut, m_insert_n(&P.t[1]), FD_INSERT_NAME[P.t[1].ins[0] % IN_N], P.t[1].nmap);
+        ok("a synth's chain brings its instrument, its effects in place of the track's, and what reaches the instrument", r1 >= 0 && text && strstr(text, "\"chain\":1") && r2 == -1 && back, d);
+        C(FC_UNDO, -1, -1, 0, 0, 0, 0);
+        und = P.t[1].engine == eng1 && m_insert_n(&P.t[1]) == old;
+        snprintf(w, sizeof w, "%s", dev_engine(P.t[1].engine)->name);
+        r3 = TB(FC_PRESET_LOAD, 1, 0, text);            /* read as a preset, by an engine that knows no chains: the instrument only */
+        snprintf(d, sizeof d, "undone: %s with %d effects (it had %s and %d); as a preset: %s, %d effects", w, und ? old : -1, dev_engine(eng1)->name, old, dev_engine(P.t[1].engine)->name, m_insert_n(&P.t[1]));
+        ok("undo gives the track back as it was, and the chain read as a preset is the instrument alone", und && eng1 != eng0 && r3 == -1 && P.t[1].engine == eng0 && m_insert_n(&P.t[1]) == old, d);
+        r4 = TB(FC_PRESET_LOAD, 0, 1, text);
+        snprintf(d, sizeof d, "%s", g_why);
+        ok("a synth's chain is refused on a kit, in words", r4 == -1000 && strstr(g_why, "synth track"), d);
+        free(text);
     }
     {   /* a pad's preset: a drum synth, a sampler pad with the sound it names, one whose sound is gone; and a sampler track's */
         static const char DRUMP[] = "{\"feverdream-preset\":1,\"name\":\"LOW TOM\",\"device\":{\"type\":22,\"ver\":1,\"path\":\"drum:3\",\"p\":{\"1\":31.0000,\"4\":0.6600}}}";

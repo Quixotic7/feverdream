@@ -46,3 +46,17 @@ cc 14 119
 said Elasticat, FILTER, page 8 of 18
 wait 300
 shot e6-filter
+cc 14 121               # back to SOURCE, and the machine to SLICE
+cc 71 12
+said Machine: SLICE
+pad 6 100               # a slice held: the wheel moves the line it starts at (docs/M0-AUDIT.md 128)
+cc 14 2
+said Slice
+wait 200
+shot e7-slice-line
+tap 3                   # a press with it held: back where the count has it
+said starts where the count puts it again
+pad 6 0
+cc 14 127               # with no pad held the wheel is the pages' again
+wait 300
+shot e8-slices          # the front item: a line at each slice

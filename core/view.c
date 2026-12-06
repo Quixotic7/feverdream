@@ -1,4 +1,6 @@
 /* SPDX-License-Identifier: MPL-2.0 */
+/* This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not
+ * distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 /* What a client is shown that is not the project itself (the project goes to it as its file's text and then as
  * deltas: cmd.h, store.c). Here are the things that move, which only the engine knows: the clock, playheads and
  * meters (w_state), scopes, the newest voice's envelope, a compressor's grip, a sample's outline; and the lists a
@@ -13,12 +15,15 @@
 #include "cmd.h"
 #include "core.h"
 #include "multi.h"
+#include "strum.h"
+#include "evil.h"
 #include "elasti.h"
+#include "waves.h"
 #include "view.h"
 
 #define EXPORT FD_EXPORT
 #define TS 20                   /* numbers a track in w_state */
-static float g_state[16 + FD_NT * TS];
+static float g_state[16 + FD_NT * TS + 4];   /* (after the tracks: the master's limiter, 1 when idle: docs/DEVICES-PLAN.md 7.5) */
 static char w_txt[2048];
 
 EXPORT float w_get(int t, int dv, int id) { return dev_get(t, dv, id); }
@@ -29,11 +34,12 @@ EXPORT float w_get(int t, int dv, int id) { return dev_get(t, dv, id); }
 EXPORT float *w_state(void)
 {
     float *s = g_state;
-    const int64_t tk = Q.tick < 0 ? 0 : Q.tick;        /* before the first step the clock is a tick short of zero */
+    const int64_t tk = Q.tick - q_grid0() < 0 ? 0 : Q.tick - q_grid0();     /* the song's place from where Play began (the clock runs on while stopped: docs/M0-AUDIT.md 146); before the first step it is a tick short of zero */
     int t, c;
     s[0] = (float)Q.playing, s[1] = P.bpm, s[2] = (float)(tk / FD_BAR), s[3] = (float)(tk % FD_BAR / (4 * FD_STEP)),
     s[4] = (float)(tk % (4 * FD_STEP) / FD_STEP), s[5] = d_meter(FD_NT), s[6] = (float)d_voices(), s[7] = P.master;
     s[13] = P.root, s[14] = P.scale, s[15] = 0;
+    s[16 + FD_NT * TS] = d_limit();
     for (c = 0; c < 12; c++)                            /* which of the twelve notes the key holds */
         s[15] += (float)(m_in_scale(60 + c) ? 1 << c : 0);
     /* (256 times the project's colour, 0 to 15, rides on the same number: docs/M0-AUDIT.md 100) */
@@ -137,6 +143,10 @@ EXPORT float *w_live(int t, int c)
         for (i = 0; i < FD_NLAY; i++)
             g_live[22 + i] = kit && m_lay_slot(k, pad, i) >= 0 ? (float)d_lay_hits(t, m_lay_slot(k, pad, i)) : 0;
         g_live[30] = g_live[31] = 0;
+        if (k->type == TY_SYNTH) {                      /* a synth: its newest note, a second and one more since it began, and since it was let go; 0: not */
+            float rel, age = d_note_age(t, &rel);
+            g_live[30] = age < 0 ? 0 : age + 1, g_live[31] = rel < 0 ? 0 : rel + 1;
+        }
     }
     return g_live;
 }
@@ -197,11 +207,11 @@ int w_tele(int t, int c, int from, int to, float load, uint8_t *out, int cap)
     g_wplace = c < 0 ? -1 : ((c >> 8) & 31) - 1;        /* above the clip's number: the place of an ELASTICAT's sixteen whose outline is wanted, and one; none: the one it reads */
     c = c < 0 ? 0 : c & 0xff;
     t = t < 0 ? 0 : t >= FD_NT ? FD_NT - 1 : t, c = c >= FD_NC ? FD_NC - 1 : c;
-    if (cap < 4 + (int)sizeof(float) * (176 + FD_NINS + 1 + 32 + 12 + 2 * FD_SCOPE + 2 + FD_NBALL * 4) + FD_NLANE * 8 + 132 + 96 + (int)sizeof(float) * EL_VIEW)
+    if (cap < 4 + (int)sizeof(float) * (180 + FD_NINS + 1 + 32 + 12 + 2 * FD_SCOPE + 2 + FD_NBALL * 4) + FD_NLANE * 8 + 132 + 96 + (int)sizeof(float) * EL_VIEW + 4 * FD_NOWV + 4 + FD_NMFX * FD_ZMON + FD_NMFX * FD_ZVIEW + FD_NMOD * FD_MOVIEW)
         return 0;
     out[0] = 132, out[1] = out[2] = out[3] = 0;
 #define F(src, n) memcpy(out + at, src, sizeof(float) * (n)), at += (int)sizeof(float) * (n)
-    F(w_state(), 176);
+    F(w_state(), 180);                                  /* (16, eight tracks of 20, the master's limiter and three spare) */
     F(w_insgr(t), FD_NINS);
     F(&load, 1);
     F(w_live(t, c), 32);
@@ -214,7 +224,18 @@ int w_tele(int t, int c, int from, int to, float load, uint8_t *out, int cap)
     memcpy(out + at, w_wave_in(t, c, from, to), 132), at += 132;
     g_wplace = -1;
     memcpy(out + at, w_multi(t), 96), at += 96;         /* MULTI's picture: 24 numbers */
-    memcpy(out + at, w_elasti(t), sizeof(float) * EL_VIEW), at += (int)sizeof(float) * EL_VIEW;        /* ELASTICAT's, last */
+    memcpy(out + at, w_elasti(t), sizeof(float) * EL_VIEW), at += (int)sizeof(float) * EL_VIEW;        /* ELASTICAT's */
+    memcpy(out + at, w_now(t), 4 * FD_NOWV), at += 4 * FD_NOWV;        /* what is played */
+    {                                                   /* each MONITOR in the track's MIDI effects, last (docs/DEVICES-PLAN.md 2.6): a byte of which places hold one, three of padding, then each one's list (FD_ZMON) */
+        const uint8_t *m = w_monitor(t);
+        int i;
+        memcpy(out + at, m, 4), at += 4;
+        for (i = 0; i < FD_NMFX; i++)
+            if (m[0] >> i & 1)
+                memcpy(out + at, m + 4 + i * FD_ZMON, FD_ZMON), at += FD_ZMON;
+    }
+    memcpy(out + at, w_zview(t), FD_NMFX * FD_ZVIEW), at += FD_NMFX * FD_ZVIEW;      /* what each MIDI effect that plays by itself is doing, after them */
+    memcpy(out + at, w_modview(t), FD_NMOD * FD_MOVIEW), at += FD_NMOD * FD_MOVIEW;  /* and each modulator, last (docs/DEVICES-PLAN.md 1.2) */
     return at;
 }
 
@@ -302,6 +323,45 @@ EXPORT const float *w_tumble(int t) { return q_tumble(t & (FD_NT - 1)); }
 /* MULTI's picture (docs/M0-AUDIT.md 101), 24 numbers: how it stands (MU_*), its regions, its recordings, how many are
  * read so far, how many are read from the disk as they play, how many are missing, its lowest and its highest key that
  * plays; then the keys that sound now, sixteen to a number; then the keys that play anything, the same way */
+/* what is played on a track's devices (core.h, d_now_view): FD_NOWV words */
+EXPORT const uint32_t *w_now(int t)
+{
+    static uint32_t m[FD_NOWV];
+    d_now_view(t & (FD_NT - 1), m);
+    return m;
+}
+/* the MONITORs among a track's MIDI effects (docs/DEVICES-PLAN.md 2.6): byte 0 a bit for each place that holds one,
+ * three of padding, then FD_NMFX lists of FD_ZMON bytes (core.h, z_monitor), one for each place, zero where none is */
+EXPORT const uint8_t *w_monitor(int t)
+{
+    static uint8_t m[4 + FD_NMFX * FD_ZMON];
+    int i;
+    m[0] = 0;
+    for (i = 0; i < FD_NMFX; i++)
+        if (z_monitor(t & (FD_NT - 1), i, m + 4 + i * FD_ZMON))
+            m[0] |= (uint8_t)(1u << i);
+        else
+            memset(m + 4 + i * FD_ZMON, 0, FD_ZMON);
+    return m;
+}
+/* what each of a track's MIDI effects that plays by itself is doing (core.h, z_view): FD_NMFX of FD_ZVIEW bytes */
+EXPORT const uint8_t *w_zview(int t)
+{
+    static uint8_t m[FD_NMFX * FD_ZVIEW];
+    int i;
+    for (i = 0; i < FD_NMFX; i++)
+        z_view(t & (FD_NT - 1), i, m + i * FD_ZVIEW);
+    return m;
+}
+/* what each of a track's modulators is doing (core.h, mods_view): FD_NMOD of FD_MOVIEW bytes */
+EXPORT const uint8_t *w_modview(int t)
+{
+    static uint8_t m[FD_NMOD * FD_MOVIEW];
+    int i;
+    for (i = 0; i < FD_NMOD; i++)
+        mods_view(t & (FD_NT - 1), i, m + i * FD_MOVIEW);
+    return m;
+}
 /* ELASTICAT's picture (elasti.h, el_view): where it reads its sound, the stretch it plays, its slices and its grains */
 EXPORT const float *w_elasti(int t)
 {
@@ -309,6 +369,107 @@ EXPORT const float *w_elasti(int t)
     el_view(t & (FD_NT - 1), m);
     return m;
 }
+/* WAVES' picture (waves.h, wv_view): for each oscillator its table, the position and warp it reads now (the newest
+ * voice's, or the track's values when nothing sounds), its frames, whether a voice sounds, then the cycle it reads
+ * (WVP_CYC points) and WVP_STACK frames across the table (WVP_PT points each), for the stack. 1 + 2 * WVP_OSC in all */
+#define WVP_CYC 128
+#define WVP_STACK 12
+#define WVP_PT 64
+#define WVP_OSC (5 + WVP_CYC + WVP_STACK * WVP_PT)
+EXPORT const float *w_waves(int t)
+{
+    static float m[1 + 2 * WVP_OSC];
+    float vw[WV_VIEW];
+    const int tt = t & (FD_NT - 1), on = wv_view(tt, vw) && vw[0] > 0;
+    int o, k;
+    memset(m, 0, sizeof m);
+    if (P.t[tt].type != TY_SYNTH || P.t[tt].engine != EN_WAVES)
+        return m;
+    m[0] = 1;
+    for (o = 0; o < 2; o++) {
+        float *q = m + 1 + o * WVP_OSC;
+        const float *sy = P.t[tt].synth + o * WV_OSCN;
+        const int tab = on ? (int)vw[1 + 4 * o] : (int)sy[WV_TAB];
+        const int nf = wv_frames(tt, tab);
+        q[0] = (float)tab, q[1] = on ? vw[2 + 4 * o] : sy[WV_POS], q[2] = on ? vw[3 + 4 * o] : sy[WV_AMT], q[3] = (float)nf, q[4] = (float)on;
+        if (!nf)
+            continue;
+        wv_cycle(tt, tab, q[1], q + 5, WVP_CYC);
+        for (k = 0; k < WVP_STACK; k++)
+            wv_cycle(tt, tab, (float)k / (float)(WVP_STACK - 1), q + 5 + WVP_CYC + k * WVP_PT, WVP_PT);
+    }
+    return m;
+}
+/* every table's picture for WAVES' large view: its middle frame in WVP_TH points, or the first one 9 where it is not
+ * made yet (a built-in one is made when it is chosen; a pad's sound when that place holds one) */
+#define WVP_TH 32
+EXPORT const float *w_wthumbs(int t)
+{
+    static float m[WV_NTAB * WVP_TH];
+    static int made;                                    /* the built-in ones' pictures are drawn once, a few a call */
+    int k, n = 0;
+    if (P.t[t & (FD_NT - 1)].type != TY_SYNTH || P.t[t & (FD_NT - 1)].engine != EN_WAVES)
+        return m;
+    for (k = 0; k < WV_NBUILT; k++)
+        if (k >= made)
+            m[k * WVP_TH] = 9;
+    for (; made < WV_NBUILT && n < 4; made++, n++)
+        wv_thumb_built(made, 0.5f, m + made * WVP_TH, WVP_TH);
+    for (k = WV_NBUILT; k < WV_NTAB; k++)
+        if (!wv_thumb(t & (FD_NT - 1), k, 0.5f, m + k * WVP_TH, WVP_TH))
+            m[k * WVP_TH] = 9;
+    return m;
+}
+/* STRUM's picture (strum.h, st_view): the chord the strings follow and its shape, then each string's note, fret,
+ * how loud it rings, a pluck just now, and ST_VPTS points of it as it moves. ST_VIEW in all */
+EXPORT const float *w_strum(int t)
+{
+    static float m[ST_VIEW];
+    st_view(t & (FD_NT - 1), m);
+    return m;
+}
+/* every chord's shape on STRUM's neck as it is tuned now, for the large view's chord table: ST_NS frets above the
+ * capo a chord (-1 not played), then [ST_NCHORD * ST_NS] which of them a hand has edited (1) or not (0). Found again
+ * only when the tuning, the capo, the hand or an edit changes */
+EXPORT const float *w_stshapes(int t)
+{
+    static float m[ST_NCHORD * ST_NS + ST_NCHORD];
+    static float was[3 + ST_NS];
+    static int16_t wasb[ST_BLOB];
+    static int wast = -1;
+    const fd_track *k = &P.t[t & (FD_NT - 1)];
+    float now[3 + ST_NS];
+    int c, s;
+    if (k->type != TY_SYNTH || k->engine != EN_STRUM)
+        return m;
+    now[0] = k->synth[ST_TUNING], now[1] = k->synth[ST_CAPO], now[2] = k->synth[ST_HAND];     /* (made again only when what a shape is found by changes: not for every knob turned, which the page asks about while it is dragged) */
+    for (s = 0; s < ST_NS; s++)
+        now[3 + s] = k->synth[ST_OWN0 + s];
+    if (wast == (t & (FD_NT - 1)) && !memcmp(was, now, sizeof was) && !memcmp(wasb, k->sblob, sizeof wasb))
+        return m;
+    wast = t & (FD_NT - 1), memcpy(was, now, sizeof was), memcpy(wasb, k->sblob, sizeof wasb);
+    for (c = 0; c < ST_NCHORD; c++) {
+        int8_t f[ST_NS];
+        st_shape(k->sblob, k->synth, c, f);
+        for (s = 0; s < ST_NS; s++)
+            m[c * ST_NS + s] = f[s];
+        m[ST_NCHORD * ST_NS + c] = st_edited(k->sblob, k->synth, c) >= 0;
+    }
+    return m;
+}
+/* EVIL GENIUS's picture (evil.h, ev_view): whether it sounds, its frames, its notes, CLOCK, the newest voice's note;
+ * each PAL modulator's frames about now; the chip's registers as the newest voice wrote them and how long ago each
+ * changed; the sound leaving the chip; the room under the machine (docs/DEVICES-PLAN.md 7.3): the frame clock, the
+ * beat, the newest keys' pitches with when each began and ended, and the room worked out from them (ev_room). EV_VIEW
+ * in all (385: the page reads it at fixed places, web/js/worklet.js and main.js) */
+EXPORT const float *w_evil(int t)
+{
+    static float m[EV_VIEW];
+    ev_view(t & (FD_NT - 1), m);
+    return m;
+}
+/* the hash of a note of preset k on a device of its own (evil.c ev_selftest): the page's check gives it as the Move does */
+EXPORT unsigned w_evilhash(int k) { return ev_selftest(k); }
 EXPORT const float *w_multi(int t)
 {
     static float m[24];
@@ -333,6 +494,19 @@ EXPORT const float *w_multi(int t)
             m[16 + i] = (float)bits;
         }
     }
+    return m;
+}
+
+/* ZONES' picture (docs/DEVICES-PLAN.md 4): the zone that last began to sound (-1 none), the zones sounding now (two
+ * halves of 32 bits), the mark of its sounds as the engine has them read, and how many times a zone has begun (a
+ * change: one began, the same or another) */
+EXPORT const int32_t *w_zones(int t)
+{
+    static int32_t m[5];
+    uint64_t z;
+    t &= FD_NT - 1;
+    z = mu_zone_sounding(t);
+    m[0] = mu_zone_last(t), m[1] = (int32_t)(uint32_t)z, m[2] = (int32_t)(uint32_t)(z >> 32), m[3] = (int32_t)mu_zones_sig(t), m[4] = (int32_t)mu_zone_count(t);
     return m;
 }
 

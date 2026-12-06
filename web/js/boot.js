@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
+// This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not
+// distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/.
 // The boot screen's moving picture (docs/M0-AUDIT.md 66), from the owner's own mockup of it ("Fever Dream terminal
 // boot", version 2): a one-bit picture 256 dots across, dithered, in which dark tentacles rise and lift monitors with
 // eyes in them, carry them into the face of a great creature, whose third eye opens and turns into a spiral that

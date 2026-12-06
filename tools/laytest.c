@@ -1,4 +1,6 @@
 /* SPDX-License-Identifier: MPL-2.0 */
+/* This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not
+ * distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 /* Checks of a kit pad's layers (docs/M0-AUDIT.md 82): that a pad begins with one and a file without more is as it
  * always was; the five ways a hit is shared out (STACK, VELOCITY, CYCLE, RANDOM, MORPH); a layer's level, mute and
  * solo; that MORPH takes a step's lock and a macro; that the routing stays the pad's; adding and taking away; the
@@ -412,7 +414,7 @@ int main(void)
            && m_lock_get(&k->clip[0], 2, k->slot[m_lay_slot(k, 0, 2)].id, SM_TUNE) != 0, d);
         free(text);
 
-        kit = st_kit_text(&P, 0, "LAYERED", &kn);
+        kit = st_kit_text(&P, 0, "LAYERED", &kn, 1);
         a = kit && st_kit_parse(kit, kn, &q, &left);
         same = a && !memcmp(k->lay, T0()->lay, sizeof k->lay);
         for (i = 0; i < FD_NSLOT && same; i++)
@@ -425,7 +427,7 @@ int main(void)
             int done;
             Cd(FC_TRACK_TYPE, 1, -1, TY_KIT, 0, 0, 0);
             Cd(FC_MAP, 0, -1, PS_MORPH, 2, (int)T0()->slot[0].sid, 0.2f);
-            free(kit), kit = st_kit_text(&P, 0, "LAYERED", &kn);
+            free(kit), kit = st_kit_text(&P, 0, "LAYERED", &kn, 1);
             done = fd_cmd_apply(&kl, kit, (int)kn, &r);
             for (i = FD_NPAD, b = 0; i < FD_NSLOT; i++)
                 b += P.t[1].slot[i].of && (!P.t[1].slot[i].id || P.t[1].slot[i].id == T0()->slot[i].id);

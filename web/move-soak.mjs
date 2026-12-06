@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
+// This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not
+// distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/.
 // The long run ON THE MOVE (docs/M0-AUDIT.md 32): the fullest project its budget allows, playing for a stretch, with
 // the engine's own meter read at the end. It is started silent by scripts/deploy.sh --test 0, so nothing is heard.
 //

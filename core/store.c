@@ -1,3 +1,6 @@
+/* SPDX-License-Identifier: MPL-2.0 */
+/* This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not
+ * distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 #define _GNU_SOURCE
 /* The project on disk: one plain JSON file, project.json, in the data folder (docs/ARCHITECTURE.md 5). Written under
  * a temporary name and moved into place.
@@ -18,6 +21,7 @@
 #include <dirent.h>
 #include <fcntl.h>
 #include <sys/stat.h>
+#include <time.h>
 #include <unistd.h>
 #endif
 #include <ctype.h>
@@ -122,9 +126,28 @@ static void wstr(FILE *f, const char *s)
  * is ("pad"); its place among the pad's layers is its place in the file. A pad's device or a layer says its own
  * layer values ("lay": level, the range's two ends, chance, muted, soloed) when they are not a new one's, so a file
  * of a kit without layers is as it always was */
+/* ZONES' zones (docs/DEVICES-PLAN.md 4), each after a comma: "zones":[{"path":..,"z":[its fifteen numbers]},..],
+ * "groups":[[trigger, xfade, release fade],.. eight] */
+static void write_zones(FILE *f, const fd_track *k)
+{
+    int i, j;
+    fprintf(f, ",\"zones\":[");
+    for (i = 0; i < k->nzone && i < FD_NZONE; i++) {
+        fprintf(f, "%s{\"path\":", i ? "," : "");
+        wstr(f, k->slot[i].path);
+        fprintf(f, ",\"z\":[");
+        for (j = 0; j < ZF_N; j++)
+            fprintf(f, j >= ZF_START ? "%s%.7g" : "%s%.4g", j ? "," : "", (double)k->zone[i][j]);       /* (START, END and the loop to the frame of a 6 s sound) */
+        fprintf(f, "]}");
+    }
+    fprintf(f, "],\"groups\":[");
+    for (i = 0; i < FD_NZGRP; i++)
+        fprintf(f, "%s[%d,%.4f,%.4f]", i ? "," : "", (int)k->zgrp[i][ZG_TRIG], (double)k->zgrp[i][ZG_XFADE], (double)k->zgrp[i][ZG_RFADE]);
+    fprintf(f, "],\"zsel\":%d", k->zsel);
+}
 static void write_dev(FILE *f, const fd_inst *in, const char *path, int preset, const fd_track *k)
 {
-    static const char *const ROLE[] = { "seq", "src", "pad", "ins", "mix", "fx", "strip", "layer" };
+    static const char *const ROLE[] = { "seq", "src", "pad", "ins", "mix", "fx", "strip", "layer", "midi", "mod" };
     const fd_dev *d = in->ty->dev;
     int j, first = 1;
     fprintf(f, "{\"id\":%u,\"role\":\"%s\",\"at\":%d,\"type\":%d,\"ver\":%d,\"on\":%d", (unsigned)in->id, ROLE[in->role], in->at,
@@ -152,6 +175,18 @@ static void write_dev(FILE *f, const fd_inst *in, const char *path, int preset, 
             if (d->par[j].id < in->np)
                 fprintf(f, "%s\"%d\":%.4f", first ? "" : ",", d->par[j].id, (double)in->p[d->par[j].id]), first = 0;
         fprintf(f, "}");
+    }
+    if (k && in->role == RL_SRC && k->type == TY_SYNTH && k->engine == EN_ZONES)
+        write_zones(f, k);
+    if (in->blob && in->ty->blob) {                     /* a MIDI effect's numbers beside its values (docs/DEVICES-PLAN.md 1.1.2), to the last that is not 0 */
+        int last = -1;
+        for (j = 0; j < in->ty->blob && j < FD_MBLOB; j++)
+            if (in->blob[j])
+                last = j;
+        fprintf(f, ",\"blob\":[");
+        for (j = 0; j <= last; j++)
+            fprintf(f, "%s%d", j ? "," : "", in->blob[j]);
+        fprintf(f, "]");
     }
     fprintf(f, "}");
 }
@@ -201,11 +236,12 @@ static void write_head(FILE *f, const fd_project *p)
  * source, its flags, and its two numbers. A file without them is as it always was. In a kit's own text (kit) a
  * mapping names its device by where it sits instead, since a kit loaded is new devices: eight numbers, the first two
  * what it is (0 a pad's device, 1 its routing, 2 an effect) and its place */
+/* kit: 0 a project's track; 1 a kit with the track's effects (a chain); 2 a kit alone, whose maps into effects stay behind */
 static void write_maps(FILE *f, const fd_project *p, int t, int kit)
 {
     const fd_track *k = &p->t[t];
     int i, any = 0, first = 1;
-    if (k->type == TY_KIT) {
+    if (k->type != TY_EMPTY) {                          /* every track's macros (docs/DEVICES-PLAN.md 1.3) */
         fprintf(f, "\"nmac\":%d,\"mac\":[", k->nmac);
         for (i = 0; i < k->nmac && i < FD_NMAC; i++)
             fprintf(f, "%s%.4f", i ? "," : "", (double)k->mac[i]), any |= k->macname[i][0];
@@ -224,9 +260,14 @@ static void write_maps(FILE *f, const fd_project *p, int t, int kit)
         const fd_map *m = &k->map[i];
         if (kit) {
             fd_inst in;
-            if (!r_find((fd_project *)p, t, m->inst, &in) || (in.role != RL_PAD && in.role != RL_STRIP && in.role != RL_INS && in.role != RL_LAY))
+            const int rack = kit == 1;                  /* a rack (docs/DEVICES-PLAN.md 1.3) holds its MIDI effects, modulators and mix: what they move and what moves them goes along */
+            if (m->layer == ML_MOD && !rack)            /* a modulator's: a kit's text holds no modulators for it to name */
                 continue;
-            fprintf(f, "%s[%d,%d,", first ? "" : ",", in.role == RL_PAD ? 0 : in.role == RL_STRIP ? 1 : in.role == RL_LAY ? 3 : 2, in.at);
+            if (!r_find((fd_project *)p, t, m->inst, &in) || (in.role != RL_PAD && in.role != RL_STRIP && in.role != RL_INS && in.role != RL_LAY && in.role != RL_SRC
+                                                              && (!rack || (in.role != RL_MFX && in.role != RL_MOD && in.role != RL_MIX))) || (kit == 2 && in.role == RL_INS))
+                continue;                               /* (a synth's chain: 0 is its instrument, docs/M0-AUDIT.md 139) */
+            fprintf(f, "%s[%d,%d,", first ? "" : ",", in.role == RL_PAD || in.role == RL_SRC ? 0 : in.role == RL_STRIP ? 1 : in.role == RL_LAY ? 3 : in.role == RL_MFX ? 4 : in.role == RL_MOD ? 5 : in.role == RL_MIX ? 6 : 2,
+                    in.role == RL_SRC || in.role == RL_MIX ? 0 : in.at);
         } else
             fprintf(f, "%s[%u,", first ? "" : ",", (unsigned)m->inst);
         fprintf(f, "%d,%d,%d,%d,%.4f,%.4f]", m->param, m->layer, m->src, m->flags, (double)m->a, (double)m->b), first = 0;
@@ -250,7 +291,9 @@ static void write_track(FILE *f, const fd_project *p, int t)
     if (k->ssrc)                                        /* (a track that follows the project's scale writes nothing: older files stay as they were) */
         fprintf(f, ",\"ssrc\":%d,\"sroot\":%d,\"sscale\":%d", k->ssrc, k->sroot, k->sscale);
     fprintf(f, ",\"layout\":%d,\"oct\":%d,\"mute\":%d,\"solo\":%d,\"pad\":%d,\"clip\":%d,\"dev\":%d,\"out\":%d,\"evto\":%d,", k->layout, k->oct, k->mute, k->solo, k->pad_sel, k->clip_sel, k->dev_sel,
-            k->out_to, k->ev_to);
+            k->nomst ? m_route_first(k->outs) : 0, m_route_first(k->evs));    /* (the first of each, for files read by an older engine) */
+    if (k->outs || k->evs)                              /* where its sound and notes go, a bit a track (docs/M0-AUDIT.md 136) */
+        fprintf(f, "\"outs\":%u,\"nomst\":%d,\"evs\":%u,", (unsigned)k->outs, k->nomst, (unsigned)k->evs);
     if (k->pmute || k->psolo)                           /* a kit's pads muted and soloed, a bit a pad: a file without them is as it always was */
         fprintf(f, "\"pmute\":%u,\"psolo\":%u,", (unsigned)k->pmute, (unsigned)k->psolo);
     if (k->lay_sel)                                     /* which of the chosen pad's layers is shown, when not its first */
@@ -258,11 +301,24 @@ static void write_track(FILE *f, const fd_project *p, int t)
     write_maps(f, p, t, 0);
     if (k->mo || k->mi || k->ain)                       /* its routes to and from outside, where it has any: a file without them is as it always was */
         fprintf(f, "\"mo\":%d,\"mi\":%d,\"ain\":%d,", k->mo, k->mi, k->ain);
-    if (k->type == TY_AUDIO || (k->type == TY_SYNTH && k->engine == EN_ELASTI)) {      /* an audio track's sixteen sounds, by place: its clips name them so. An ELASTICAT's sixteen too (docs/M0-AUDIT.md 110) */
+    if (k->afrom || k->mon)                             /* where its own input comes from and when it is heard (docs/M0-AUDIT.md 126) */
+        fprintf(f, "\"afrom\":%d,\"mon\":%d,", k->afrom, k->mon);
+    if (k->type == TY_AUDIO || (k->type == TY_SYNTH && (k->engine == EN_ELASTI || k->engine == EN_WAVES))) {      /* an audio track's sixteen sounds, by place: its clips name them so. An ELASTICAT's sixteen too (docs/M0-AUDIT.md 110), and a WAVES' (its sounds made tables) */
         fprintf(f, "\"sounds\":[");
         for (i = 0; i < 16; i++)
             fprintf(f, "%s", i ? "," : ""), wstr(f, k->slot[i].path);
         fprintf(f, "],");
+        if (k->type == TY_SYNTH) {                      /* an ELASTICAT's slices moved by hand, where any is (docs/M0-AUDIT.md 116) */
+            int any = 0;
+            for (i = 0; i < FD_NCUT; i++)
+                any |= k->cut[i] > 0;
+            if (any) {
+                fprintf(f, "\"cuts\":[");
+                for (i = 0; i < FD_NCUT; i++)
+                    fprintf(f, "%s%.5g", i ? "," : "", (double)k->cut[i]);
+                fprintf(f, "],");
+            }
+        }
     }
     fprintf(f, "\"arr\":[");                           /* the arrangement: bar, bars, clip for each item */
     for (i = 0; i < k->na; i++)
@@ -467,7 +523,7 @@ char *st_to_text(const fd_project *p, size_t *n)
 
 /* A preset's text (docs/M0-AUDIT.md 28): one device of track t, written as the project's file writes it, under a
  * name. place under 0: the track's instrument (a synth's, a sampler's, or on a kit the device in place `pad`: a pad's
- * own, or one of its further layers'); else the effect at that place. From malloc. 0: there is nothing there to save */
+ * own, or one of its further layers'); else the effect at that place, or FD_PLACE_MFX more: the MIDI effect at that place. From malloc. 0: there is nothing there to save */
 char *st_preset_text(const fd_project *p, int t, int place, int pad, const char *name, size_t *n)
 {
     const fd_track *k = &p->t[t];
@@ -478,7 +534,7 @@ char *st_preset_text(const fd_project *p, int t, int place, int pad, const char 
     int i;
     for (i = 0; i < cnt; i++) {
         const fd_inst *q = &in[i];
-        if (place >= 0 ? q->role == RL_INS && q->at == place : k->type == TY_KIT ? (q->role == RL_PAD || q->role == RL_LAY) && q->at == pad : q->role == RL_SRC && k->type != TY_AUDIO)
+        if (place >= FD_PLACE_MOD ? q->role == RL_MOD && q->at == place - FD_PLACE_MOD : place >= FD_PLACE_MFX ? q->role == RL_MFX && q->at == place - FD_PLACE_MFX : place >= 0 ? q->role == RL_INS && q->at == place : k->type == TY_KIT ? (q->role == RL_PAD || q->role == RL_LAY) && q->at == pad : q->role == RL_SRC && k->type != TY_AUDIO)
             break;
     }
     if (i == cnt || !(f = open_memstream(&b, n)))
@@ -490,6 +546,8 @@ char *st_preset_text(const fd_project *p, int t, int place, int pad, const char 
         in[i].role = RL_PAD, in[i].at = 0;
     write_dev(f, &in[i], in[i].role == RL_PAD ? k->slot[k->type == TY_KIT ? pad & (FD_NSLOT - 1) : 0].path : in[i].role == RL_SRC && (k->type == TY_SAMPLER || (k->type == TY_SYNTH && k->engine == EN_ELASTI)) ? k->slot[0].path : 0,
               in[i].role == RL_SRC && k->type == TY_SYNTH ? k->preset : -1, 0);
+    if (in[i].role == RL_SRC && k->type == TY_SYNTH && k->engine == EN_ZONES)  /* ZONES': its zones, so a preset, a rack and a copy carry them (second reader 147) */
+        write_zones(f, k);
     if (in[i].role == RL_SRC && k->type == TY_SYNTH && k->engine == EN_ELASTI) {       /* an ELASTICAT's: all sixteen of its sounds, by place (docs/M0-AUDIT.md 111) */
         int s2;
         fprintf(f, ",\"pool\":[");
@@ -504,8 +562,41 @@ char *st_preset_text(const fd_project *p, int t, int place, int pad, const char 
     }
     return b;
 }
-/* A kit's text: kit track t's pads with their layers, each pad's routing and the track's effects. 0: it is no kit track */
-char *st_kit_text(const fd_project *p, int t, const char *name, size_t *n)
+/* A synth's chain (docs/M0-AUDIT.md 139): its instrument's preset, with the track's effects after it and what reaches
+ * either, marked "chain". An engine that knows no chains reads it as the instrument's preset. 0: nothing to save */
+static char *synth_chain_text(const fd_project *p, int t, const char *name, size_t *n)
+{
+    fd_inst in[FD_NINST];
+    const int cnt = r_list((fd_project *)p, t, in, FD_NINST);
+    size_t n0 = 0;
+    char *head = st_preset_text(p, t, -1, 0, name, &n0), *b = 0;
+    FILE *f;
+    int i, first = 1;
+    if (!head || n0 < 2 || head[n0 - 1] != '}' || !(f = open_memstream(&b, n))) {
+        free(head);
+        return 0;
+    }
+    fwrite(head, 1, n0 - 1, f);                         /* the preset as it is, without its closing brace */
+    free(head);
+    fprintf(f, ",\"chain\":1,\"rack\":1,\"devices\":[");          /* a rack: the chain with its MIDI effects, modulators and macros (docs/DEVICES-PLAN.md 1.3) */
+    for (i = 0; i < cnt; i++)
+        if (in[i].role == RL_INS || in[i].role == RL_MFX || in[i].role == RL_MOD) {
+            fprintf(f, "%s\n", first ? "" : ","), first = 0;
+            write_dev(f, &in[i], 0, -1, 0);
+        }
+    fprintf(f, "],");
+    write_maps(f, p, t, 1);
+    fprintf(f, "\"end\":1}");
+    if (fclose(f) != 0) {
+        free(b);
+        return 0;
+    }
+    return b;
+}
+/* A kit's text: kit track t's pads with their layers and each pad's routing; with chain, the track's effects as well,
+ * marked "chain" (docs/M0-AUDIT.md 138: a kit is the drum rack alone, as Live's is; a chain is the rack and what comes
+ * after it). On a synth track, with chain, the synth's chain (139). 0: it is neither */
+char *st_kit_text(const fd_project *p, int t, const char *name, size_t *n, int chain)
 {
     const fd_track *k = &p->t[t];
     fd_inst in[FD_NINST];
@@ -513,20 +604,22 @@ char *st_kit_text(const fd_project *p, int t, const char *name, size_t *n)
     char *b = 0;
     FILE *f;
     int i, first = 1;
+    if (k->type == TY_SYNTH && chain)
+        return synth_chain_text(p, t, name, n);
     if (k->type != TY_KIT || !(f = open_memstream(&b, n)))
         return 0;
-    fprintf(f, "{\"feverdream-kit\":1,\"name\":");
+    fprintf(f, "{\"feverdream-kit\":1,%s\"name\":", chain ? "\"chain\":1,\"rack\":1," : "");     /* (a chain is a rack since docs/DEVICES-PLAN.md 1.3) */
     wstr(f, name);
     fprintf(f, ",\"devices\":[");
     for (i = 0; i < cnt; i++) {
         const fd_inst *q = &in[i];
-        if (q->role != RL_PAD && q->role != RL_STRIP && q->role != RL_INS && q->role != RL_LAY)
+        if (q->role != RL_PAD && q->role != RL_STRIP && ((q->role != RL_INS && q->role != RL_MFX && q->role != RL_MOD) || !chain) && q->role != RL_LAY)
             continue;
         fprintf(f, "%s\n", first ? "" : ","), first = 0;
         write_dev(f, q, q->role == RL_PAD || q->role == RL_LAY ? k->slot[q->at].path : 0, -1, k);
     }
     fprintf(f, "],");
-    write_maps(f, p, t, 1);                             /* its macros, and what they and its pads' own sources reach */
+    write_maps(f, p, t, chain ? 1 : 2);                 /* its macros, and what they and its pads' own sources reach */
     fprintf(f, "\"end\":1}");
     if (fclose(f) != 0) {
         free(b);
@@ -642,6 +735,41 @@ static int jarr(const jn *a, double *out, int max)
     return n;
 }
 
+/* ZONES' zones read back (write_zones) into a track that is ZONES already */
+static void read_zones(const jn *d, fd_track *k)
+{
+    const jn *a = jget(d, "zones"), *g = jget(d, "groups"), *c;
+    double v[ZF_N];
+    int i = 0, j, n;
+    for (c = a && a->type == '[' ? a->child : 0; c && i < FD_NZONE; c = c->next) {
+        if (c->type != '{')
+            continue;
+        m_zone_default(k->zone[i], 60, 60, 60);
+        n = jarr(jget(c, "z"), v, ZF_N);
+        for (j = 0; j < n; j++)
+            k->zone[i][j] = m_zone_clamp(j, (float)v[j]);
+        if (k->zone[i][ZF_LO] > k->zone[i][ZF_HI]) {    /* a range read with its ends the wrong way round: put in order, as ZONE keeps them (review C7) */
+            const float w = k->zone[i][ZF_LO];
+            k->zone[i][ZF_LO] = k->zone[i][ZF_HI], k->zone[i][ZF_HI] = w;
+        }
+        if (k->zone[i][ZF_VLO] > k->zone[i][ZF_VHI]) {
+            const float w = k->zone[i][ZF_VLO];
+            k->zone[i][ZF_VLO] = k->zone[i][ZF_VHI], k->zone[i][ZF_VHI] = w;
+        }
+        memset(&k->slot[i], 0, sizeof k->slot[i]);
+        jstr(c, "path", k->slot[i].path, sizeof k->slot[i].path);
+        i++;
+    }
+    k->nzone = (uint8_t)i;
+    for (c = g && g->type == '[' ? g->child : 0, i = 0; c && i < FD_NZGRP; c = c->next, i++) {
+        n = jarr(c, v, ZG_N);
+        k->zgrp[i][ZG_TRIG] = n > 0 && v[0] >= 0 && v[0] < ZT_N ? (float)(int)v[0] : 0;
+        k->zgrp[i][ZG_XFADE] = n > 1 && v[1] > 0 ? (float)(v[1] > 1 ? 1 : v[1]) : 0;
+        k->zgrp[i][ZG_RFADE] = n > 2 && v[2] > 0 ? (float)(v[2] > 10 ? 10 : v[2]) : 0;
+    }
+    j = (int)jnum(d, "zsel", 0);
+    k->zsel = (uint8_t)(j < 0 || j >= k->nzone ? 0 : j);
+}
 static uint32_t g_top;                                  /* the highest device id the read has met, known kind or not */
 static int g_fmt, g_notes;                              /* the format of the file being read; what was changed on the way in (st_notes) */
 static float g_s3[FD_NT];                               /* an older file's sends to its third return, a track each */
@@ -683,6 +811,7 @@ static void read_values(const jn *d, const fd_devtype *ty, float *out, int cap)
 
 /* a list of devices into track t (or, with t under 0, into the project: its returns and master) */
 static void read_maps(const jn *tk, fd_track *k, int kit);
+static int read_blob(const jn *d, const fd_devtype *ty, int16_t *b);
 static void read_devices(fd_project *p, int t, const jn *list)
 {
     fd_track *k = t >= 0 ? &p->t[t] : 0;
@@ -732,8 +861,11 @@ static void read_devices(fd_project *p, int t, const jn *list)
             if (k->type == TY_SYNTH && ty->kind >= 0) {
                 m_engine_set(k, ty->kind, (int)jnum(d, "preset", 0));
                 read_values(d, ty, k->synth, FD_NSYNV);
+                read_blob(d, ty, k->sblob);             /* (its numbers beside its values: STRUM's edited shapes) */
                 if (ty->kind == EN_MULTI || ty->kind == EN_ELASTI)  /* the instrument (or the sound an ELASTICAT reads) it plays: a file's name, where a sampler's sound is named */
                     jstr(d, "path", k->slot[0].path, sizeof k->slot[0].path);
+                if (ty->kind == EN_ZONES)
+                    read_zones(d, k);
             } else if (k->type == TY_AUDIO && ty->type == DT_LOOP) {
                 read_values(d, ty, k->synth, LP_NP);
             } else if (k->type == TY_SAMPLER && ty->type == DT_SAMPLER) {
@@ -771,6 +903,17 @@ static void read_devices(fd_project *p, int t, const jn *list)
             read_values(d, ty, k->insp[at], FD_INSP);
             k->id_ins[at] = id;
             k->off = (uint8_t)(on ? k->off & ~(OFF_INS << at) : k->off | (OFF_INS << at));
+        } else if (!strcmp(role, "midi") && ty->category == CAT_MIDI && at >= 0 && at < FD_NMFX && k->type != TY_AUDIO) {
+            m_mfx_set(k, at, ty->kind);                 /* a MIDI effect (docs/DEVICES-PLAN.md 1.1): its kind's first values, then the file's */
+            read_values(d, ty, k->mfxp[at], FD_INSP);
+            read_blob(d, ty, k->mblob[at]);
+            k->id_mfx[at] = id;
+            k->moff = (uint8_t)(on ? k->moff & ~(1u << at) : k->moff | (1u << at));
+        } else if (!strcmp(role, "mod") && ty->category == CAT_MOD && at >= 0 && at < FD_NMOD) {
+            m_mod_set(k, at, ty->kind);                 /* a modulator (docs/DEVICES-PLAN.md 1.2): its kind's first values, then the file's */
+            read_values(d, ty, k->modp[at], FD_INSP);
+            k->id_mod[at] = id;
+            k->modoff = (uint8_t)(on ? k->modoff & ~(1u << at) : k->modoff | (1u << at));
         } else if (!strcmp(role, "mix") && ty->type == DT_MIX) {
             const jn *third = g_fmt < 3 ? jget(jget(d, "p"), "4") : 0;       /* an older file's send to the third return */
             read_values(d, ty, &k->level, MX_NP);
@@ -836,15 +979,94 @@ static void migrate_returns(fd_project *p)
             else
                 k->insp[at][0] = p->fx[FX_CH_RATE], k->insp[at][1] = p->fx[FX_CH_DEPTH], k->insp[at][2] = mix > 1 ? 1 : mix;
         }
-        for (i = 0; i < FD_NT && k->out_to; i++)        /* a route that would close a loop is dropped */
-            if (m_route_why(p, FD_PORT(t, PT_AU_OUT), FD_PORT(k->out_to - 1, PT_AU_IN))) {
-                k->out_to = 0;
-                break;
-            }
+        m_route_fix(k, t);
+        for (i = 0; i < FD_NT; i++)                     /* a route that would close a loop is dropped */
+            if ((k->outs >> i & 1) && m_route_why(p, FD_PORT(t, PT_AU_OUT), FD_PORT(i, PT_AU_IN)))
+                k->outs &= (uint8_t)~(1u << i);
+        for (i = 0; i < FD_NT; i++)                     /* notes only into an instrument */
+            if ((k->evs >> i & 1) && (k->type == TY_AUDIO || p->t[i].type == TY_AUDIO))
+                k->evs &= (uint8_t)~(1u << i);
+        m_route_fix(k, t);
     }
 }
 
 /* text: a project file's contents ended with a 0, from malloc; it is freed here. 0: not a project, and p is untouched */
+/* every step's lock held to what its value can be, as a value turned by hand is (review A3): a file written by hand,
+ * or by another program, could lock a choice at ten million, and an engine reading a table by it would read past
+ * its end. A lock whose device is gone is kept as it is: it plays nothing */
+static void locks_fix(fd_project *p)
+{
+    int t, c, i;
+    for (t = 0; t < FD_NT; t++)
+        for (c = 0; c < FD_NC; c++) {
+            fd_clip *q = &p->t[t].clip[c];
+            for (i = 0; i < q->nl && i < FD_NL; i++) {
+                fd_lock *l = &q->l[i];
+                fd_inst in;
+                const fd_param *pr = l->inst && r_find(p, t, l->inst, &in) && in.ty && in.ty->dev ? dev_param(in.ty->dev, l->param) : 0;
+                float v = l->v;
+                if (!pr) {
+                    if (!(v == v) || v > 1e6f || v < -1e6f)
+                        l->v = 0;
+                    continue;
+                }
+                if (!(v == v))
+                    v = pr->def;
+                if (pr->kind == K_CONT)
+                    v = v < 0 ? 0 : v > 1 ? 1 : v;
+                else
+                    v = v < pr->min ? pr->min : v > pr->max ? pr->max : v;
+                l->v = v;
+            }
+        }
+}
+/* A mapping read from a file is held to what one made here may be (review B6): a source that is there, a device on
+ * the track, a value that turns smoothly, no two of a kind on one value, no more than four modulators on one. What
+ * fails is left out, as a mapping onto a device taken away is. */
+static void maps_fix(fd_project *p)
+{
+    int t, i, j;
+    for (t = 0; t < FD_NT; t++) {
+        fd_track *k = &p->t[t];
+        fd_map all[FD_NMAP];
+        const int n = k->nmap < FD_NMAP ? k->nmap : FD_NMAP;
+        memcpy(all, k->map, sizeof all[0] * (size_t)n);
+        k->nmap = 0;
+        for (i = 0; i < n; i++) {
+            const fd_map *m = &all[i];
+            j = m->layer == ML_MOD ? m_map_find_mod(k, m->inst, m->param, m->src) : m_map_find(k, m->inst, m->param, m->layer);
+            if (j >= 0 || m_map_why(p, t, m->inst, m->param, m->layer, m->src))
+                continue;
+            k->map[k->nmap++] = *m;
+        }
+    }
+}
+/* A track copied by an earlier version kept its modulators' ids, the ones on the track it was copied from (review
+ * B2): such a modulator gives its id up here, and its own track's mappings and locks follow it to the new one that
+ * m_ids_fix gives */
+static void mod_ids_fix(fd_project *p)
+{
+    int t, s, t2, s2, i, c;
+    for (t = 1; t < FD_NT; t++)
+        for (s = 0; s < FD_NMOD; s++) {
+            fd_track *k = &p->t[t];
+            const uint32_t id = k->id_mod[s];
+            int dup = 0;
+            for (t2 = 0; t2 < t && id && !dup; t2++)
+                for (s2 = 0; s2 < FD_NMOD; s2++)
+                    dup |= p->t[t2].id_mod[s2] == id;
+            if (!dup)
+                continue;
+            k->id_mod[s] = p->next_id < 1 ? (p->next_id = 2, 1u) : p->next_id++;
+            for (i = 0; i < k->nmap; i++)
+                if (k->map[i].inst == id)
+                    k->map[i].inst = k->id_mod[s];
+            for (c = 0; c < FD_NC; c++)
+                for (i = 0; i < k->clip[c].nl; i++)
+                    if (k->clip[c].l[i].inst == id)
+                        k->clip[c].l[i].inst = k->id_mod[s];
+        }
+}
 static int parse(fd_project *p, char *text, long sz)
 {
     const jn *root, *tk, *x, *y;
@@ -907,7 +1129,14 @@ static int parse(fd_project *p, char *text, long sz)
         k->mute = (uint8_t)jnum(tk, "mute", 0), k->solo = (uint8_t)jnum(tk, "solo", 0);
         k->pmute = (uint32_t)jnum(tk, "pmute", 0), k->psolo = (uint32_t)jnum(tk, "psolo", 0);
         read_maps(tk, k, 0);
-        if (k->type == TY_AUDIO || (k->type == TY_SYNTH && k->engine == EN_ELASTI)) {
+        if (k->type == TY_SYNTH && k->engine == EN_ELASTI) {
+            const jn *cn = jget(tk, "cuts") ? jget(tk, "cuts")->child : 0;
+            int ci;
+            memset(k->cut, 0, sizeof k->cut);
+            for (ci = 0; cn && ci < FD_NCUT; cn = cn->next, ci++)
+                k->cut[ci] = cn->type == 'n' && cn->num > 0 && cn->num < 1 ? (float)cn->num : 0;
+        }
+        if (k->type == TY_AUDIO || (k->type == TY_SYNTH && (k->engine == EN_ELASTI || k->engine == EN_WAVES))) {
             const jn *sn = jget(tk, "sounds") ? jget(tk, "sounds")->child : 0;
             int si, sk, sj;
             for (si = 0; sn && si < 16; sn = sn->next, si++)
@@ -920,14 +1149,22 @@ static int parse(fd_project *p, char *text, long sz)
                     k->slot[si].path[sk] = 0;
                 }
         }
-        i = (int)jnum(tk, "out", 0), k->out_to = (uint8_t)(i > 0 && i <= FD_NT && i - 1 != t ? i : 0);
-        i = (int)jnum(tk, "evto", 0), k->ev_to = (uint8_t)(i > 0 && i <= FD_NT && i - 1 != t ? i : 0);
+        if (jnum(tk, "outs", -1) >= 0) {                /* where its sound and notes go, a bit a track (docs/M0-AUDIT.md 136) */
+            k->outs = (uint8_t)jnum(tk, "outs", 0), k->nomst = jnum(tk, "nomst", 0) != 0, k->evs = (uint8_t)jnum(tk, "evs", 0);
+        } else {                                        /* a file from before: one place each */
+            i = (int)jnum(tk, "out", 0), k->outs = (uint8_t)(i > 0 && i <= FD_NT ? 1u << (i - 1) : 0), k->nomst = k->outs != 0;
+            i = (int)jnum(tk, "evto", 0), k->evs = (uint8_t)(i > 0 && i <= FD_NT ? 1u << (i - 1) : 0);
+        }
+        m_route_fix(k, t);
         i = (int)jnum(tk, "mo", 0), k->mo = (uint8_t)(i >= 1 && i <= 16 && k->type != TY_AUDIO ? i : 0);
         i = (int)jnum(tk, "mi", 0), k->mi = (uint8_t)(i >= 1 && i <= 17 && k->type != TY_AUDIO ? i : 0);
         i = (int)jnum(tk, "ain", 0), k->ain = (uint8_t)(i >= 1 && i <= 3 ? i : 0);
+        i = (int)jnum(tk, "afrom", -1), k->afrom = (uint8_t)(i >= 0 && i <= AF_NONE && i != AF_TRACK + t ? i : k->ain ? k->ain - 1 : 0);
+        i = (int)jnum(tk, "mon", -1), k->mon = (uint8_t)(i >= 0 && i <= MON_AUTO ? i : k->ain ? MON_IN : MON_OFF);     /* (an older file: the outside sound heard, or nothing) */
+        k->ain = (uint8_t)(k->mon == MON_IN && k->afrom <= 2 ? k->afrom + 1 : 0);
         k->pad_sel = (uint8_t)jnum(tk, "pad", 0) & (FD_NPAD - 1), k->clip_sel = (uint8_t)jnum(tk, "clip", 0) % FD_NC;
         k->lay_sel = (uint8_t)jnum(tk, "laysel", 0) % FD_NLAY;     /* (m_lay_fix, once the devices are read, keeps it among the layers the pad has) */
-        k->dev_sel = (uint8_t)jnum(tk, "dev", 1) % 7;
+        k->dev_sel = (uint8_t)jnum(tk, "dev", 1) % (7 + FD_NMFX + FD_NMOD);
         k->deflen = (uint16_t)jnum(tk, "deflen", FD_SUB);
         if (jarr(jget(tk, "deftrig"), v, 6) == 6)
             k->deftrig.chance = (uint8_t)v[0], k->deftrig.cond = (uint8_t)v[1], k->deftrig.ratch = (uint8_t)v[2],
@@ -944,7 +1181,7 @@ static int parse(fd_project *p, char *text, long sz)
         k->seq = (uint8_t)jnum(tk, "seq", k->seq) % SQ_N;
         } else
             read_devices(p, t, jget(tk, "devices")), m_lay_fix(k);
-        m_insert_pack(k);
+        m_insert_pack(k), m_mfx_pack(k), m_mod_pack(k);
         {
             double av[FD_NARR * 3];
             const int an = jarr(jget(tk, "arr"), av, FD_NARR * 3);
@@ -1066,9 +1303,12 @@ static int parse(fd_project *p, char *text, long sz)
         } else if (p->ret[0] == p->ret[1])
             p->ret[1] = (uint8_t)((p->ret[0] + 1) % 3), p->id_fx[1] = 0;
     }
+    mod_ids_fix(p);
     m_ids_fix(p);
     if (fmt == 1)
         migrate_v1(p);
+    locks_fix(p);
+    maps_fix(p);
     free(g_pool), free(text);
     g_pool = 0;
     return 1;
@@ -1128,6 +1368,29 @@ static int fizz_sound(const jn *root, float *vals, char *why, int cap)
     }
     return 1;
 }
+/* a device's numbers beside its values, where the file has them: 1, and b holds them (the rest 0); 0: the file says none */
+static int read_blob(const jn *d, const fd_devtype *ty, int16_t *b)
+{
+    static double v[FD_MBLOB];
+    const jn *a = jget(d, "blob");
+    int n, j;
+    if (!a || a->type != '[' || !ty->blob)
+        return 0;
+    n = jarr(a, v, ty->blob < FD_MBLOB ? ty->blob : FD_MBLOB);
+    memset(b, 0, sizeof(int16_t) * FD_MBLOB);
+    for (j = 0; j < n; j++)
+        b[j] = (int16_t)(!(v[j] == v[j]) ? 0 : v[j] < -32768 ? -32768 : v[j] > 32767 ? 32767 : v[j]);
+    return 1;
+}
+int st_preset_blob(const char *text, size_t n, int16_t *b)
+{
+    char *keep, uid[40];
+    const jn *root = jopen(text, n, &keep), *d = root && root->type == '{' ? jget(root, "device") : 0;
+    const fd_devtype *ty = d && d->type == '{' ? type_named(d, uid, sizeof uid) : 0;
+    const int ok = ty && read_blob(d, ty, b);
+    jdone(keep);
+    return ok;
+}
 int st_preset_parse(const char *text, size_t n, const void **type, float *vals, int *preset, char *path, int pathcap, char *why, int cap)
 {
     char *keep, uid[40];
@@ -1149,7 +1412,7 @@ int st_preset_parse(const char *text, size_t n, const void **type, float *vals, 
         snprintf(why, (size_t)cap, "That is not a Feverdream preset");
     else if (!ty)
         snprintf(why, (size_t)cap, "That preset's device is not installed here: %.24s", uid[0] ? uid : "an unknown kind");
-    else if (!((ty->category == CAT_INSTRUMENT && ty->kind >= 0) || ty->category == CAT_FX || ty->category == CAT_RETURN || ty->category == CAT_PAD || ty->type == DT_SAMPLER))
+    else if (!((ty->category == CAT_INSTRUMENT && ty->kind >= 0) || ty->category == CAT_FX || ty->category == CAT_MIDI || ty->category == CAT_MOD || ty->category == CAT_RETURN || ty->category == CAT_PAD || ty->type == DT_SAMPLER))
         snprintf(why, (size_t)cap, "Presets are for synths, pads and effects: not for %.14s", ty->dev->name);
     else {
         memset(vals, 0, sizeof(float) * FD_NSYNV);
@@ -1161,6 +1424,18 @@ int st_preset_parse(const char *text, size_t n, const void **type, float *vals, 
         }
         *preset = (int)jnum(d, "preset", 0), *type = ty, ok = 1;
     }
+    jdone(keep);
+    return ok;
+}
+/* the zones a ZONES preset holds, into k's zones, groups and places: 1 where the text has them, else 0 */
+int st_preset_zones(const char *text, size_t n, void *track)
+{
+    fd_track *k = track;
+    char *keep;
+    const jn *root = jopen(text, n, &keep);
+    const int ok = root && root->type == '{' && jget(root, "zones") != 0;      /* (beside the device, as an ELASTICAT's pool is) */
+    if (ok)
+        read_zones(root, k);
     jdone(keep);
     return ok;
 }
@@ -1224,11 +1499,46 @@ static void read_maps(const jn *tk, fd_track *k, int kit)
         if (jarr(x, q, 8) != o + 6 || q[0] < 0 || q[o] < 0 || q[o] > 255 || q[o + 1] < 0 || q[o + 1] >= ML_N || q[o + 2] < 0 || q[o + 2] > 63)
             continue;
         memset(m, 0, sizeof *m);
-        m->inst = kit ? FD_MAP_PLACE | ((uint32_t)q[0] & 3u) << 8 | ((uint32_t)q[1] & 255u) : (uint32_t)q[0];
+        m->inst = kit ? FD_MAP_PLACE | ((uint32_t)q[0] & 7u) << 8 | ((uint32_t)q[1] & 255u) : (uint32_t)q[0];
         m->param = (uint8_t)q[o], m->layer = (uint8_t)q[o + 1], m->src = (uint8_t)q[o + 2], m->flags = (uint8_t)((int)q[o + 3] & (MF_OFF | MF_BI));
         m->a = (float)(q[o + 4] < -1 ? -1 : q[o + 4] > 1 ? 1 : q[o + 4]), m->b = (float)(q[o + 5] < 0 ? 0 : q[o + 5] > 1 ? 1 : q[o + 5]);
         k->nmap++;
     }
+}
+
+/* A kit's, a chain's or a rack's devices packed from the front, as a track holds them (a device of a kind not
+ * installed here leaves a gap where it stood), and its mappings, which name a device by place, follow them */
+static void place_pack(fd_track *k)
+{
+    int wi[FD_NINS], wm[FD_NMFX], wo[FD_NMOD], i, n;
+    for (i = 0, n = 0; i < FD_NINS; i++)
+        wi[i] = k->ins[i] != IN_NONE ? n++ : -1;
+    for (i = 0, n = 0; i < FD_NMFX; i++)
+        wm[i] = k->mfx[i] != MZ_NONE ? n++ : -1;
+    for (i = 0, n = 0; i < FD_NMOD; i++)
+        wo[i] = k->mod[i] != MO_NONE ? n++ : -1;
+    for (i = 0, n = 0; i < k->nmap; i++) {
+        fd_map m = k->map[i];
+        if (m.inst & FD_MAP_PLACE) {
+            const int what = FD_MAP_WHAT(m.inst), at = (int)(m.inst & 255u);
+            const int to = what == 2 ? (at < FD_NINS ? wi[at] : -1) : what == 4 ? (at < FD_NMFX ? wm[at] : -1) : what == 5 ? (at < FD_NMOD ? wo[at] : -1) : at;
+            if (to < 0)
+                continue;                               /* (what reached a device left out goes with it) */
+            m.inst = (m.inst & ~255u) | (uint32_t)to;
+        }
+        k->map[n++] = m;
+    }
+    k->nmap = (uint8_t)n;
+    m_insert_pack(k), m_mfx_pack(k), m_mod_pack(k);     /* (m_mod_pack carries a modulator's mappings by its slot) */
+}
+
+int st_text_rack(const char *text, size_t n)
+{
+    char *keep;
+    const jn *root = jopen(text, n, &keep);
+    const int r = root && root->type == '{' && jnum(root, "rack", 0) == 1;
+    jdone(keep);
+    return r;
 }
 
 int st_kit_parse(const char *text, size_t n, fd_project *p, int *left_out)
@@ -1248,7 +1558,33 @@ int st_kit_parse(const char *text, size_t n, fd_project *p, int *left_out)
     read_devices(p, 0, list), m_lay_fix(&p->t[0]);
     read_maps(root, &p->t[0], 1);
     p->nattic = 0;
-    m_insert_pack(&p->t[0]);
+    place_pack(&p->t[0]);
+    *left_out = left;
+    jdone(keep);
+    return 1;
+}
+
+/* A synth's chain's effects and mappings (docs/M0-AUDIT.md 139), into p's first track, a synth: its instrument is the
+ * preset's, read by st_preset_parse. 0: the text is no chain; left_out: its effects of kinds this engine has not */
+int st_chain_parse(const char *text, size_t n, fd_project *p, int *left_out)
+{
+    char *keep, uid[40];
+    const jn *root = jopen(text, n, &keep), *list = root && root->type == '{' && jnum(root, "feverdream-preset", 0) == 1 && jnum(root, "chain", 0) == 1 ? jget(root, "devices") : 0, *d;
+    int left = 0;
+    if (!list || list->type != '[') {
+        jdone(keep);
+        return 0;
+    }
+    m_project_init(p);
+    m_track_init(&p->t[0], 0, TY_SYNTH);
+    memset(p->t[0].ins, 0, sizeof p->t[0].ins);         /* (only what the chain holds) */
+    for (d = list->child; d; d = d->next)
+        left += d->type == '{' && !type_named(d, uid, sizeof uid);
+    g_lost = 0, g_top = 0, g_fmt = 3, g_notes = 0;
+    read_devices(p, 0, list);
+    read_maps(root, &p->t[0], 1);
+    p->nattic = 0;
+    place_pack(&p->t[0]);
     *left_out = left;
     jdone(keep);
     return 1;
@@ -1776,6 +2112,79 @@ int st_list_samples(char names[][160], int max)
     qsort(names, (size_t)n, 160, cmp);
     return n;
 }
+
+/* SAVE REPORT's file (docs/DEVICES-PLAN.md 8): <data>/reports/REPORT-<date>-<time>.json, a new name each time, written
+ * under a temporary name and moved into place as the project is. name: the file's name, for the words */
+int st_report_write(const char *text, size_t n, char *name, int cap)
+{
+    char dir[300], path[400], tmp[410], stamp[32];
+    const time_t now = time(0);
+    struct tm tm;
+    FILE *f;
+    int i, ok;
+    if (!g_dir[0] || !text)
+        return 0;
+    snprintf(dir, sizeof dir, "%s/reports", g_dir);
+    mkdir(dir, 0755);
+    localtime_r(&now, &tm);
+    strftime(stamp, sizeof stamp, "%Y%m%d-%H%M%S", &tm);
+    for (i = 0; i < 100; i++) {
+        if (i) snprintf(name, (size_t)cap, "REPORT-%s-%d.json", stamp, i);
+        else snprintf(name, (size_t)cap, "REPORT-%s.json", stamp);
+        snprintf(path, sizeof path, "%s/%s", dir, name);
+        if (access(path, F_OK) != 0)
+            break;
+    }
+    if (i == 100)
+        return 0;
+    snprintf(tmp, sizeof tmp, "%s.tmp", path);
+    if (!(f = fopen(tmp, "w")))
+        return 0;
+    ok = fwrite(text, 1, n, f) == n;
+    ok = fflush(f) == 0 && fsync(fileno(f)) == 0 && ok;
+    ok = fclose(f) == 0 && ok;
+    if (!ok || rename(tmp, path) != 0) {
+        unlink(tmp);
+        return 0;
+    }
+    return 1;
+}
+char *st_report_newest(void)
+{
+    char dir[300], best[96] = "", path[400], *text = 0;
+    DIR *d;
+    struct dirent *e;
+    FILE *f;
+    long sz;
+    if (!g_dir[0])
+        return 0;
+    snprintf(dir, sizeof dir, "%s/reports", g_dir);
+    if (!(d = opendir(dir)))
+        return 0;
+    while ((e = readdir(d))) {                          /* by the date and time in its name; a second in the same second after */
+        const size_t n = strlen(e->d_name);
+        int c;
+        if (n >= sizeof best || n < 27 || strncmp(e->d_name, "REPORT-", 7) || strcmp(e->d_name + n - 5, ".json"))
+            continue;
+        c = best[0] ? strncmp(e->d_name, best, 22) : 1;
+        if (c > 0 || (c == 0 && (n > strlen(best) || (n == strlen(best) && strcmp(e->d_name, best) > 0))))
+            snprintf(best, sizeof best, "%s", e->d_name);
+    }
+    closedir(d);
+    if (!best[0])
+        return 0;
+    snprintf(path, sizeof path, "%s/%s", dir, best);
+    if (!(f = fopen(path, "rb")))
+        return 0;
+    fseek(f, 0, SEEK_END), sz = ftell(f), fseek(f, 0, SEEK_SET);
+    if (sz > 0 && sz < (8L << 20) && (text = malloc((size_t)sz + 1)))
+        text[fread(text, 1, (size_t)sz, f)] = 0;
+    fclose(f);
+    return text;
+}
+#else
+int st_report_write(const char *text, size_t n, char *name, int cap) { (void)text, (void)n, (void)name, (void)cap; return 0; }     /* (no files here: the page hands its own report over) */
+char *st_report_newest(void) { return 0; }
 #endif
 
 /* ------------------------------------------------------------------ the Move's own kits (docs/M0-AUDIT.md 64)
@@ -1914,7 +2323,7 @@ char *st_movekit_text(const char *abl, size_t n, const char *name, int (*find)(c
     jdone(keep);
     if (got) {
         m_ids_fix(p);
-        text = st_kit_text(p, 0, name, out_n);
+        text = st_kit_text(p, 0, name, out_n, 0);
     }
     free(p);
     if (left_out)

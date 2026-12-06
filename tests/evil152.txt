@@ -1,0 +1,86 @@
+# EVIL GENIUS on the Move (docs/M0-AUDIT.md 152, docs/DEVICES-PLAN.md 5.5): put on from the list of instruments; its
+# front item is the brain in its jar, laughing while a note sounds; its twelve pages; a knob's card shows the PAL
+# modulator's frames as stairs, an oscillator's wave bits, the filter's curve.
+speech 1
+tap 42                  # track 2, a synth
+cc 49 127               # Shift + Step 7 on its sound: the instruments it could be
+step 7
+cc 49 0
+expect ov=15
+cc 14 11                # past SUB ... STRUM
+said EVIL GENIUS
+tap 3
+expect eng=11
+wait 600
+tap 3                   # into it: its first page; one turn back, its front item
+cc 14 127
+expect page=-1
+said Evil Genius, sound, INIT
+wait 300
+shot ev-front
+pad 8 110               # a note: the brain laughs, the spark jumps
+wait 340
+shot ev-laugh
+peak 300
+pad 8 0
+wait 1500
+cc 14 1                 # PAL 1
+expect page=0
+note 1 127              # WAVE's card: the stairs
+wait 300
+shot ev-pal-wave
+note 1 0
+cc 14 1
+cc 14 1
+cc 14 1                 # OSC 1
+expect page=3
+note 0 127              # WAVE's card: the wave bits
+wait 300
+shot ev-osc-wave
+cc 71 6                 # one on: PUL to NOI (a stepped knob: six clicks a step)
+wait 100
+said Oscillator 1 Wave: noise
+note 0 0
+cc 14 1
+cc 14 1
+cc 14 1                 # FILTER
+expect page=6
+note 2 127              # MODE's card: the curve
+cc 73 6                 # one on: OFF to LP
+wait 300
+shot ev-filter-mode
+said Filter Mode: low pass
+note 2 0
+note 2 0
+cc 14 127               # back to PAL 1
+cc 14 127
+cc 14 127
+cc 14 127
+cc 14 127
+cc 14 127
+expect page=0
+cc 72 42                # WAVE to OWN, the eighth of the list (seven steps, six clicks each): the triangle sounding is copied in
+wait 100
+said PAL 1 Wave: own shape
+cc 14 1                 # off the page and back: its steps are the step buttons now
+cc 14 127
+said hold one and turn the wheel
+led note 16 125         # step 1: in the shape, moving (blue)
+led note 18 97          # step 3: in it, at 0 (dim blue)
+led note 24 0           # step 9: past its eight
+hold 3 200              # step 3 held: the wheel its value
+said Step 3, 0
+cc 14 127               # a semitone down: on a pitch a step is in semitones
+said Step 3, minus 1
+cc 71 6                 # knob 1: LENGTH, one in three clicks
+said Length: 10 steps
+cc 72 3                 # knob 2: LOOP
+said Loop: from step 2
+shot ev-own
+step 3
+led note 17 38          # step 2: the loop, amber
+cc 14 1                 # PAL 3: a major chord on PITCH
+cc 14 1
+expect page=2
+cc 75 1                 # knob 5, DEPTH: a chord on a pitch moves by octaves, so it is said as its RANGE
+said PAL 3 Range: up

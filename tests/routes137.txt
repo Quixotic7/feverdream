@@ -1,0 +1,72 @@
+# Routes to several places, on the Move (docs/M0-AUDIT.md 137): on ROUTES a wheel press opens the places a track's
+# sound goes, one row each, on or off; with the notes knob touched, the tracks its notes also play. The knob itself
+# still makes one place the only one.
+speech 1
+tap 43                  # track 1, the kit
+cc 14 2                 # the wheel: past the + to MIX
+expect dev=3
+tap 3                   # into it
+cc 14 1                 # its second page
+said Press the wheel to send it to several places
+tap 3                   # the list of places its sound goes
+said Its sound goes to these places
+expect ovn=8
+expect cur=5
+wait 400
+shot r0-list
+cc 14 1                 # the master, then track 2
+said Track 2, BASS: off
+tap 3                   # on: into track 2, and still the master
+said also goes into track 2
+expect rts=2/0/0
+cc 14 1
+cc 71 6                 # knob 1 on the row: track 3 on, no click
+said also goes into track 3
+expect rts=6/0/0
+cc 14 1
+tap 3                   # and track 4
+expect rts=14/0/0
+wait 400
+shot r1-three
+cc 14 127               # back up the list to the master
+cc 14 127
+cc 14 127
+said Master: on
+tap 3                   # the master taken away: heard through the three
+said no longer goes to the master
+expect rts=14/1/0
+cc 14 1
+tap 3                   # track 2 off: two left
+said no longer goes into track 2
+expect rts=12/1/0
+tap 51                  # Back: the list closed, the knob card says all of them
+expect ovn=0
+note 0 127              # knob 1 touched
+said Sound Goes To: tracks 3 and 4
+note 0 0
+cc 71 122               # turned: one place only, as before
+said Sound Goes To: TRACK 2
+expect rts=2/1/0
+cc 71 122               # and the next that way, past itself: the master alone
+said Sound Goes To: MASTER
+expect rts=0/0/0
+note 1 127              # the notes knob touched, then the wheel: the tracks its notes play
+tap 3
+note 1 0
+said Its notes also play these tracks
+expect ovn=7
+tap 3                   # track 2's instrument
+said notes also play track 2
+cc 14 1
+tap 3                   # and track 3's
+expect rts=0/0/6
+tap 51
+note 1 127
+said Notes Also Play: tracks 2 and 3
+note 1 0
+tap 3                   # the sound list again: the master alone is on, and taking it away is refused in words
+said Its sound goes to these places
+tap 3
+said send it into a track first
+expect rts=0/0/6
+tap 51

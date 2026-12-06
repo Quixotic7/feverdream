@@ -1,4 +1,6 @@
 /* SPDX-License-Identifier: MPL-2.0 */
+/* This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not
+ * distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 /* What a client is shown that is not the project itself: see view.c. */
 #ifndef FD_VIEW_H
 #define FD_VIEW_H
@@ -24,6 +26,11 @@ const char *w_keynames(void);
 int w_seqof(int t);
 const float *w_tumble(int t);           /* 2 + 12 * 4 numbers */
 const float *w_multi(int t);            /* 24 numbers: MULTI's picture */
+const int32_t *w_zones(int t);          /* 5 numbers: ZONES' picture, and how many times a zone has begun */
+const uint8_t *w_zview(int t);
+const uint8_t *w_modview(int t);       /* what each of its modulators is doing: FD_MOVIEW bytes a slot (core.h, mods_view) */         /* what each of its MIDI effects that plays by itself is doing: FD_ZVIEW bytes a place */
+const uint8_t *w_monitor(int t);       /* the MONITORs of a track's MIDI effects: a byte of places, then FD_ZMON bytes each */
+const uint32_t *w_now(int t);           /* FD_NOWV words: what is played on its devices (core.h, d_now_view) */
 const float *w_elasti(int t);           /* 62 numbers: ELASTICAT's (elasti.h, EL_VIEW) */
 int w_tele(int t, int c, int from, int to, float load, uint8_t *out, int cap);    /* all of the above for one track and clip, as bytes */
 float *w_insgr(int t);                  /* FD_NINS numbers */
