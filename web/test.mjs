@@ -608,6 +608,62 @@ const KICK = [0, 8], SNARE = [4, 12], HAT = [2, 6, 10, 14];
   x.w_engine(1, 0, 0); x.w_insert(1, 0, 0); x.w_render(128);
   ok("swapped in and out a hundred times it leaves no state behind in its memory", e.live() === 0, e.live() + " states exist");
 }
+// ---------------------------------------------------------------- draft 1 of the interface, in the page's own engine (devices/README.md): MODAL, in C++, forty values, on a pad
+{
+  const here = dirname(fileURLToPath(import.meta.url)), bytes = readFileSync(join(here, "devices/modal.wasm"));
+  const d = openDevice(bytes).descs[0];
+  const mk = () => {
+    const e = startEngine(wasm, [{ name: "MODAL", bytes }]), x = { ...e.x }, tx = sender(x);
+    for (const name of Object.keys(CALLS)) x[name] = (...a) => { const m = command(name, a, { lock: { c: 0, step: -1 }, inst: () => 0 }); x.last = tx(m.name, m.k, m.blob); return name === "w_load" ? +x.last.ok : x.last.result; };
+    x.str = (p) => { const u = new Uint8Array(x.memory.buffer); let s = ""; for (let i = p; u[i]; i++) s += String.fromCharCode(u[i]); return s; };
+    x.text = () => Buffer.from(new Uint8Array(x.memory.buffer, x.w_save(), x.w_savelen())).toString("latin1");
+    x.model = () => JSON.parse(x.text());
+    x.out = []; x.rec = (blocks) => { for (let b = 0; b < blocks; b++) { const f = new Float32Array(x.memory.buffer, x.w_render(128), 128); for (let i = 0; i < 128; i++) x.out.push(f[i]); } };
+    x.peak = (a, b) => { let p = 0; for (let i = a; i < b && i < x.out.length; i++) p = Math.max(p, Math.abs(x.out[i])); return p; };
+    x.set = (t, c, id, step, dev, v) => tx("PARAM_SET", { t, c, dv: -1, pad: -1, a: id, b: step, d: dev, v });
+    x.play = (t) => { x.rec(344 * 3); x.w_play(0); x.rec(344); x.out.length = 0; x.w_launch(t, 0); x.rec(655); };
+    return { e, x };
+  };
+  const { e, x } = mk(), cat = catalogFrom(x.str(x.w_catalog())), y = cat.engines.find((q) => q.name === "MODAL"), row = y && cat.byType.get(y.type);
+  ok("a C++ device's module describes itself as draft 1 has it: forty values, its version, a place on a pad; and it takes nothing from outside", d.api === 1 && d.uid === "feverdream.modal" && d.vals.length === 40 && d.version === 1 && d.pad
+    && d.lockw > 0 && WebAssembly.Module.imports(new WebAssembly.Module(bytes)).length === 0 && e.loaded.length === 1 && !!y && row.params.length === 40 && row.pages.length === 5 && row.pad === 1 && row.dver === 1,
+    d.name + " (" + d.uid + "), " + d.vals.length + " values, version " + d.version + ", pad " + d.pad + "; in the catalog " + (row ? row.params.length + " values on " + row.pages.length + " pages, pad " + row.pad : "missing"));
+  x.w_new(); x.w_master(0.5);
+  x.w_toggle(1, 0, 0, 60); x.w_note(1, 0, 0, 60, 100, 4);
+  x.w_toggle(1, 0, 8, 60); x.w_note(1, 0, 8, 60, 100, 4);
+  x.w_engine(1, y.kind, 0);
+  const src = () => find(x.model().tracks[1].devices, "src");
+  x.set(1, -1, 2, -1, src().id, 1);                     // the first mode's decay at its longest, so a note rings past its step
+  x.set(1, 0, 34, 8, src().id, 0);                      // LEVEL, value 34, locked at nothing on the second note
+  x.play(1);
+  const first = x.peak(0, 4000), ring = x.peak(12000, 20000), second = x.peak(44100, 50100);
+  ok("on a synth track it plays, and a step's lock on its 35th value crosses with the note (every word of the locks, lockw)", first > 0.02 && ring > 0.003 && second < 0.0005 && e.live() === 1,
+    "the first note at " + first.toFixed(4) + ", still " + ring.toFixed(4) + " a third of a second on; the second, LEVEL locked at nothing, at " + second.toFixed(5));
+  x.set(1, 0, 34, 2, src().id, 0);                      // .. and on step 2, where no note is: what sounds takes it (the trigless lock, through lockw)
+  x.play(1);
+  const first2 = x.peak(0, 4000), ring2 = x.peak(12000, 20000);
+  ok("a step's lock with no note reaches what is sounding", first2 > 0.02 && ring2 < 0.0005, "the note at " + first2.toFixed(4) + ", after the step that locks LEVEL at nothing " + ring2.toFixed(5) + " (" + ring.toFixed(4) + " without)");
+  const kt = x.model().tracks.findIndex((T) => T.type === 2), pad = 4, note = 36 + pad;
+  x.w_engine(1, 0, 0); x.w_toggle(1, 0, 0, 60); x.w_toggle(1, 0, 8, 60); x.rec(8);      // (the synth track's notes out: the checks hear the pad alone)
+  const r = x.w_padsrc(kt, pad, 2, y.kind), dev = () => find(x.model().tracks[kt].devices, "pad", pad);
+  x.w_toggle(kt, 0, 0, note); x.w_note(kt, 0, 0, note, 110, 4);
+  x.w_toggle(kt, 0, 8, note); x.w_note(kt, 0, 8, note, 110, 4);
+  x.set(kt, 0, 34, 8, dev().id, 0);
+  x.set(kt, -1, 38, -1, dev().id, 0.25);                // BASE turned, to find in the file
+  x.play(kt);
+  const hit = x.peak(0, 6000), hit2 = x.peak(44100, 50100);
+  ok("on a kit's pad it is the pad's sound, and a lock on its 35th value comes with the hit", r === pad && dev().uid === "feverdream.modal" && dev().type === y.type && hit > 0.02 && hit2 < 0.0005 && e.live() === 1,
+    "PAD_SOURCE gave " + r + "; the pad holds " + (dev() ? dev().uid : "?") + "; the first hit at " + hit.toFixed(4) + ", the second (LEVEL locked at nothing) at " + hit2.toFixed(5) + "; " + e.live() + " state exists");
+  const text = x.text(), b = mk().x;
+  b.w_load(new Uint8Array(Buffer.from(text, "latin1")));
+  const bd = find(b.model().tracks[kt].devices, "pad", pad);
+  b.play(kt);
+  const again = b.peak(0, 6000), again2 = b.peak(44100, 50100);
+  ok("a project keeps the pad's instrument by its uid and version, and opened in another page it plays as it did", text.includes('"role":"pad","at":4,"type":' + y.type + ',"ver":1,"on":1,"uid":"feverdream.modal"') && b.last.ok && !!bd && bd.uid === "feverdream.modal"
+    && Math.abs(bd.p[38] - 0.25) < 1e-4 && Math.abs(again - hit) < hit * 0.05 && again2 < 0.0005, "opened: the pad holds " + (bd ? bd.uid : "?") + " with BASE " + (bd ? bd.p[38] : "?") + "; the first hit at " + again.toFixed(4) + " (" + hit.toFixed(4) + " before), the second at " + again2.toFixed(5));
+  for (let i = 0; i < 50; i++) { x.w_padsrc(kt, pad, 2, y.kind); x.rec(2); x.w_padsrc(kt, pad, 0, 0); x.rec(2); }
+  ok("put on a pad and taken off fifty times it leaves no state behind in its memory", e.live() === 0, e.live() + " states exist");
+}
 { // FM TONE (docs/M0-AUDIT.md 102): FIZZ's voice as an instrument; a sound of FIZZ's, as FIZZ's own pages write its file, is a preset of it
   const x = engine(), cat = x.cat, M = () => x.model(), src = (t) => find(M().tracks[t].devices, "src");
   const t = M().tracks.findIndex((T) => T.type === 0), y = cat.types.find((q) => q.name === "FM TONE"), kind = cat.engines.findIndex((q) => q.name === "FM TONE");

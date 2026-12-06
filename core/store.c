@@ -172,8 +172,8 @@ static void write_dev(FILE *f, const fd_inst *in, const char *path, int preset, 
     static const char *const ROLE[] = { "seq", "src", "pad", "ins", "mix", "fx", "strip", "layer", "midi", "mod" };
     const fd_dev *d = in->ty->dev;
     int j, first = 1;
-    fprintf(f, "{\"id\":%u,\"role\":\"%s\",\"at\":%d,\"type\":%d,\"ver\":%d,\"on\":%d", (unsigned)in->id, ROLE[in->role], in->at,
-            in->ty->type, in->ty->version, in->on);
+    fprintf(f, "{\"id\":%u,\"role\":\"%s\",\"at\":%d,\"type\":%d,\"ver\":%u,\"on\":%d", (unsigned)in->id, ROLE[in->role], in->at,
+            in->ty->type, (unsigned)r_ver(in->ty), in->on);     /* (one from outside: the version it says it is, device.h) */
     if (r_uid(in->ty))                                  /* a device from outside: its number is this run's only; this is what it is called */
         fprintf(f, ",\"uid\":\"%s\"", r_uid(in->ty));
     if (preset >= 0)
@@ -962,7 +962,8 @@ static void read_devices(fd_project *p, int t, const jn *list)
                 continue;                               /* not an instrument this kind of track holds */
             k->id_src = id;
             k->off = (uint8_t)(on ? k->off & ~OFF_SOUND : k->off | OFF_SOUND);
-        } else if (((!strcmp(role, "pad") && at >= 0 && at < FD_NPAD) || (!strcmp(role, "layer") && at >= FD_NPAD && at < FD_NSLOT)) && ty->category == CAT_PAD && k->type == TY_KIT) {
+        } else if (((!strcmp(role, "pad") && at >= 0 && at < FD_NPAD) || (!strcmp(role, "layer") && at >= FD_NPAD && at < FD_NSLOT)) && k->type == TY_KIT
+                   && (ty->category == CAT_PAD || (ty->category == CAT_INSTRUMENT && r_padable(ty->kind)))) {     /* (or an instrument from outside that may be a pad's sound: device.h, FD_DEV_PAD) */
             fd_slot *s = &k->slot[at];
             double lv[6], after;
             if (at >= FD_NPAD) {                        /* a pad's further layer (docs/M0-AUDIT.md 82): the next of that pad's, in the file's order. One with no pad to go to, or no room there, is left out */
@@ -972,9 +973,15 @@ static void read_devices(fd_project *p, int t, const jn *list)
                 m_pad_clear(s);
                 k->lay[pad][n - 1] = (uint8_t)at, s->of = (uint8_t)(pad + 1);
             }
-            s->src = (uint8_t)(ty->type == DT_DRUM ? SRC_DRUM : SRC_SAMPLE), s->id = id;
-            jstr(d, "path", s->path, sizeof s->path);
-            read_values(d, ty, s->src == SRC_DRUM ? s->d : s->p, s->src == SRC_DRUM ? DR_NP : SM_NP);
+            if (ty->category == CAT_INSTRUMENT) {
+                m_pad_ext(s, ty->kind);                 /* its first values, then the file's over them */
+                s->id = id;
+                read_values(d, ty, s->x, FD_NSYNV);
+            } else {
+                s->src = (uint8_t)(ty->type == DT_DRUM ? SRC_DRUM : SRC_SAMPLE), s->id = id;
+                jstr(d, "path", s->path, sizeof s->path);
+                read_values(d, ty, s->src == SRC_DRUM ? s->d : s->p, s->src == SRC_DRUM ? DR_NP : SM_NP);
+            }
             after = jnum(d, "after", 0);
             s->lay[LA_AFTER] = (float)(after < 0 || !(after == after) ? 0 : after > 1 ? 1 : after);
             if (jarr(jget(d, "lay"), lv, 6) == 6) {

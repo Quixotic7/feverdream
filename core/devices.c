@@ -1419,12 +1419,14 @@ static const fd_devtype TYPES[] = {
 _Static_assert((int)FD_V_CONT == (int)K_CONT && (int)FD_V_TOGGLE == (int)K_TOGGLE && (int)FD_C_LIN == (int)CV_LIN && (int)FD_C_GAIN == (int)CV_GAIN && (int)FD_U_NONE == (int)U_NONE && (int)FD_U_SEMI == (int)U_SEMI, "device.h and core.h number a value's kind, curve and unit alike");
 static fd_devtype EXT[FD_NEXT];
 static fd_dev EXTDEV[FD_NEXT];
-static fd_param EXTPAR[FD_NEXT][SY_NP];                 /* an effect has up to FD_INSP values, an instrument up to SY_NP: the room a track has for them */
-static fd_page EXTPAGE[FD_NEXT][4];
+#define EXT_NPAGE (FD_NINSTV / 8)
+static fd_param EXTPAR[FD_NEXT][FD_NINSTV];             /* an effect has up to FD_INSP values, an instrument up to FD_NINSTV: the room a track (or a kit's pad) has for them */
+static fd_page EXTPAGE[FD_NEXT][EXT_NPAGE];             /* eight to a page, as the Move's screen shows them */
 static char EXTUID[FD_NEXT][32];
 static const struct fd_fxclass *EXTFX[FD_NEXT];
 static const struct fd_inclass *EXTIN[FD_NEXT];
-_Static_assert(SY_NP <= 32 && FD_INSP <= SY_NP, "a page of eight values, four pages at most");
+static uint32_t EXTVER[FD_NEXT], EXTFLAGS[FD_NEXT];
+_Static_assert(FD_NINSTV <= FD_NSYNV && FD_NINSTV <= 256 && FD_INSP <= FD_NINSTV && FD_NINSTV % 8 == 0, "an instrument's values fit a track's room for them, and an id is a byte");
 static int g_next;
 
 static int refuse(char *why, int cap, const char *text)
@@ -1454,11 +1456,13 @@ int r_register(const fd_devdesc *d, char *why, int cap)
         return refuse(why, cap, "an effect needs a process call and a state of 1 byte to 32 megabytes");
     if (d->in && (!d->in->note_on || !d->in->note_off || !d->in->all_off || !d->in->render || d->in->state_size < 1 || d->in->state_size > 32u * 1024 * 1024))
         return refuse(why, cap, "an instrument needs its four calls (note on, note off, all off, render) and a state of 1 byte to 32 megabytes");
-    if (d->nval > (d->in ? SY_NP : FD_INSP) || (d->nval && !d->val))
-        return refuse(why, cap, d->in ? "an instrument has at most twenty-seven values" : "an effect has at most sixteen values");
+    if (d->nval > (d->in ? FD_NINSTV : FD_INSP) || (d->nval && !d->val))
+        return refuse(why, cap, d->in ? "an instrument has at most 128 values" : "an effect has at most sixteen values");
+    if ((d->flags & ~(uint32_t)FD_DEV_PAD) || ((d->flags & FD_DEV_PAD) && !d->in))
+        return refuse(why, cap, "it asks for something this draft does not know, or an effect asks to be a pad's sound");
     for (i = 0; i < d->nval; i++) {
         const fd_valdesc *q = &d->val[i];
-        if (q->id >= (d->in ? SY_NP : FD_INSP) || !q->name || !q->label || !q->label[0] || strlen(q->label) > 10 || q->kind > FD_V_TOGGLE || q->curve > FD_C_GAIN || q->unit > FD_U_SEMI)
+        if (q->id >= (d->in ? FD_NINSTV : FD_INSP) || !q->name || !q->label || !q->label[0] || strlen(q->label) > 10 || q->kind > FD_V_TOGGLE || q->curve > FD_C_GAIN || q->unit > FD_U_SEMI)
             return refuse(why, cap, "a value needs an id inside the row, a name, a label of at most ten, and a kind, curve and unit the engine knows");
         if (!(q->max > q->min) || (q->kind == FD_V_CONT && (q->def < 0 || q->def > 1)) || (q->kind != FD_V_CONT && (q->def < q->min || q->def > q->max)))
             return refuse(why, cap, "a value's max must be above its min, and what it starts at must lie inside");
@@ -1478,8 +1482,9 @@ int r_register(const fd_devdesc *d, char *why, int cap)
         EXTPAGE[k][i / 8].n = (uint8_t)(i % 8 + 1);
     }
     {
-        static const char *const PAGE[4] = { "MAIN", "PAGE 2", "PAGE 3", "PAGE 4" };
-        for (i = 0; i < 4; i++)
+        static const char *const PAGE[EXT_NPAGE] = { "MAIN", "PAGE 2", "PAGE 3", "PAGE 4", "PAGE 5", "PAGE 6", "PAGE 7", "PAGE 8",
+                                                     "PAGE 9", "PAGE 10", "PAGE 11", "PAGE 12", "PAGE 13", "PAGE 14", "PAGE 15", "PAGE 16" };
+        for (i = 0; i < EXT_NPAGE; i++)
             EXTPAGE[k][i].name = PAGE[i];
     }
     if (pool_of(d->in ? d->in->state_size : d->fx->state_size) < 0)    /* where its state will come from (pool.c): no room for another size, it cannot have one */
@@ -1487,6 +1492,7 @@ int r_register(const fd_devdesc *d, char *why, int cap)
     EXTDEV[k].name = d->name, EXTDEV[k].say = d->say, EXTDEV[k].par = EXTPAR[k], EXTDEV[k].npar = d->nval, EXTDEV[k].page = EXTPAGE[k], EXTDEV[k].npage = d->nval ? (d->nval + 7) / 8 : 1, EXTDEV[k].front = 0;
     snprintf(EXTUID[k], sizeof EXTUID[k], "%s", d->uid);
     EXTFX[k] = d->fx, EXTIN[k] = d->in;
+    EXTVER[k] = d->version ? d->version : 1, EXTFLAGS[k] = d->flags;
     memset(&EXT[k], 0, sizeof EXT[k]);
     EXT[k].type = (uint16_t)(1000 + k), EXT[k].version = 1, EXT[k].dev = &EXTDEV[k];
     EXT[k].cost = (uint8_t)(d->cost < 1 ? 1 : d->cost > 3 ? 3 : d->cost), EXT[k].lock = 1, EXT[k].panel = "";
@@ -1506,6 +1512,8 @@ const fd_devtype *r_type_uid(const char *uid)
     return 0;
 }
 const char *r_uid(const fd_devtype *y) { return y >= EXT && y < EXT + g_next ? EXTUID[y - EXT] : 0; }
+uint32_t r_ver(const fd_devtype *y) { return y >= EXT && y < EXT + g_next ? EXTVER[y - EXT] : y ? y->version : 0; }
+int r_padable(int engine) { return engine >= EN_N && engine < EN_N + g_next && EXTIN[engine - EN_N] && (EXTFLAGS[engine - EN_N] & FD_DEV_PAD); }
 const struct fd_fxclass *r_fxclass(int kind) { return kind >= IN_N && kind < IN_N + g_next ? EXTFX[kind - IN_N] : 0; }
 const struct fd_inclass *r_inclass(int engine) { return engine >= EN_N && engine < EN_N + g_next ? EXTIN[engine - EN_N] : 0; }
 int r_engines(void) { return EN_N + g_next; }           /* one past the last number an instrument may have; not every number past the engine's own is one */
@@ -1583,7 +1591,7 @@ const fd_dev *dev_of(int track, int dv)
         if (ty == TY_SYNTH)
             return dev_engine(P.t[track].engine);
         if (ty == TY_KIT)
-            return P.t[track].slot[m_cur_slot(&P.t[track])].src == SRC_DRUM ? &DR_DEV : &KIT_DEV;
+            return P.t[track].slot[m_cur_slot(&P.t[track])].src == SRC_DRUM ? &DR_DEV : P.t[track].slot[m_cur_slot(&P.t[track])].src == SRC_EXT ? dev_engine(P.t[track].slot[m_cur_slot(&P.t[track])].eng) : &KIT_DEV;
         if (ty == TY_AUDIO)
             return &LOOP_DEV;
         if (ty == TY_EMPTY)
@@ -1632,6 +1640,8 @@ float dev_get(int track, int dv, int id)
     case DV_SOUND:
         if (t->type == TY_SYNTH || t->type == TY_AUDIO)
             return t->synth[id % FD_NSYNV];
+        if (t->type == TY_KIT && t->slot[slot_of(t)].src == SRC_EXT)
+            return t->slot[slot_of(t)].x[id % FD_NSYNV];
         return t->slot[slot_of(t)].src == SRC_DRUM && t->type == TY_KIT ? t->slot[slot_of(t)].d[id % DR_NP] : t->slot[slot_of(t)].p[id % SM_NP];
     case DV_MIX:
         return id == MX_LEVEL ? t->level : id == MX_PAN ? t->pan : t->send[(id - MX_S1) & 1];
@@ -1690,6 +1700,7 @@ void dev_set(int track, int dv, int id, float v)
     case DV_SOUND:
         if (t->type == TY_SYNTH || t->type == TY_AUDIO) t->synth[id % FD_NSYNV] = v;
         else if (t->type == TY_KIT && t->slot[slot_of(t)].src == SRC_DRUM) t->slot[slot_of(t)].d[id % DR_NP] = v;
+        else if (t->type == TY_KIT && t->slot[slot_of(t)].src == SRC_EXT) t->slot[slot_of(t)].x[id % FD_NSYNV] = v;
         else t->slot[slot_of(t)].p[id % SM_NP] = v;
         break;
     case DV_MIX:

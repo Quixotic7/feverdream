@@ -11,8 +11,10 @@
 //   fd_ext_fx(dev, handle, ..)       a stretch of sound: copied into the device's memory, run, copied back
 //   fd_ext_meter(dev, handle)        what it shows of itself
 // and, for an instrument,
-//   fd_ext_note(dev, handle, ..)     a note begins, ends, or all end
+//   fd_ext_note(dev, handle, ..)     a note begins, ends, or all end; or a step's locks with no note
 //   fd_ext_render(dev, handle, ..)   a stretch of its sound, added to what is there
+// Each is handed the context as the engine has it (core/device.h, fd_fxctx and fd_inctx), and what is in it is copied
+// across as it is: the rate the engine runs at, the tempo, the clock, every value and every lock.
 // The device describes itself exactly as it does to the Move (core/device.h, fd_devdesc). The description is read
 // here, out of the device's memory, and handed to the engine as text (plat/web/web.c, w_ext_add).
 //
@@ -24,7 +26,9 @@
 // memory has grown.
 
 const NEEDS = ["memory", "fd_device", "malloc", "free", "__indirect_function_table"];
-const API = 0;                                          // core/device.h, FD_DEVICE_API
+const API = 1;                                          // core/device.h, FD_DEVICE_API
+const NINSTV = 128;                                     // core/device.h, FD_NINSTV: the most values an instrument has
+const PAD = 1;                                          // core/device.h, FD_DEV_PAD: an instrument that may be a kit pad's sound
 
 // One device module opened: { ex, descs }. Throws, in words, if it is not a device.
 export function openDevice(bytes) {
@@ -42,8 +46,10 @@ export function openDevice(bytes) {
     const p = ex.fd_device(i);
     if (!p) break;
     const v = view(), api = v.getUint32(p, true), nval = v.getUint8(p + 17), val = v.getUint32(p + 20, true), fx = v.getUint32(p + 24, true), ins = v.getUint32(p + 28, true);
+    const later = api >= 1;                             // (draft 0's description ends at its instrument's calls: no version, no flags)
     const d = { api, uid: str(v.getUint32(p + 4, true)), name: str(v.getUint32(p + 8, true)), say: str(v.getUint32(p + 12, true)), cost: v.getUint8(p + 16), vals: [], isInstrument: !!ins, size: 0, process: 0, meter: 0,
-      on: 0, off: 0, allOff: 0, render: 0 };
+      on: 0, off: 0, allOff: 0, render: 0, lock: 0, lockw: 0, version: later ? v.getUint32(p + 32, true) || 1 : 1, flags: later ? v.getUint32(p + 36, true) : 0 };
+    d.pad = !!(d.flags & PAD);
     for (let j = 0; j < nval && val; j++) {             // fd_valdesc: 36 bytes each
       const q = val + j * 36, kind = v.getUint8(q + 12), max = v.getFloat32(q + 20, true), cp = v.getUint32(q + 32, true), choices = [];
       for (let k = 0; kind === 2 && cp && k <= max && k < 32; k++) choices.push(str(v.getUint32(cp + k * 4, true)));
@@ -51,14 +57,15 @@ export function openDevice(bytes) {
         curve: v.getUint8(q + 28), unit: v.getUint8(q + 29), choices });
     }
     if (fx) { d.size = v.getUint32(fx + 4, true); d.process = v.getUint32(fx + 8, true); d.meter = v.getUint32(fx + 12, true); }      // fd_fxclass
-    if (ins) { d.size = v.getUint32(ins + 4, true); d.on = v.getUint32(ins + 8, true); d.off = v.getUint32(ins + 12, true); d.allOff = v.getUint32(ins + 16, true); d.render = v.getUint32(ins + 20, true); }      // fd_inclass
+    if (ins) { d.size = v.getUint32(ins + 4, true); d.on = v.getUint32(ins + 8, true); d.off = v.getUint32(ins + 12, true); d.allOff = v.getUint32(ins + 16, true); d.render = v.getUint32(ins + 20, true);
+      d.lock = v.getUint32(ins + 24, true); d.lockw = v.getUint32(ins + 32, true); }      // fd_inclass: type, state_size, note_on, note_off, all_off, render, lock, peek, lockw
     descs.push(d);
   }
   return { ex, descs };
 }
 // a description as the text the engine takes: a line for the device, then a line a value; fields parted by tabs
 const clean = (s) => String(s).replace(/[\t\n|]/g, " ");
-export const describe = (d) => [clean(d.uid), clean(d.name), clean(d.say), d.cost, d.meter ? 1 : 0, d.isInstrument ? 1 : 0].join("\t") + "\n"
+export const describe = (d) => [clean(d.uid), clean(d.name), clean(d.say), d.cost, d.meter ? 1 : 0, d.isInstrument ? 1 : 0, d.version >>> 0, d.flags >>> 0, d.lock || d.lockw ? 1 : 0].join("\t") + "\n"
   + d.vals.map((q) => [q.id, clean(q.name), clean(q.label), q.kind, q.min, q.max, q.def, q.curve, q.unit, q.choices.map(clean).join("|")].join("\t")).join("\n");
 
 // The engine started, with the four calls it needs, and each device module in `devices` (bytes, or modules) opened
@@ -66,8 +73,18 @@ export const describe = (d) => [clean(d.uid), clean(d.name), clean(d.say), d.cos
 // refused: [words] }. log is told each line of what happened.
 export function startEngine(wasmModule, devices = [], log = () => {}) {
   const devs = [];                                      // by the number the engine knows each stand-in by
-  let x = null, EF = null, live = 0;
-  const ef = () => (EF && EF.buffer === x.memory.buffer ? EF : (EF = new Float32Array(x.memory.buffer)));
+  let x = null, EF = null, ED = null, EI = null, live = 0;
+  // the engine's memory as numbers of each width, remade only when it has grown
+  const ev = () => { if (!EF || EF.buffer !== x.memory.buffer) { EF = new Float32Array(x.memory.buffer); ED = new Float64Array(x.memory.buffer); EI = new Int32Array(x.memory.buffer); } };
+  // .. and a device's
+  const dv = (d) => { const buf = d.ex.memory.buffer; if (!d.F || d.F.buffer !== buf) { d.F = new Float32Array(buf); d.D = new Float64Array(buf); d.I = new Int32Array(buf); } };
+  // an instrument's context (core/device.h, fd_inctx: rate, bpm, beats, v, ain[2], playing) from the engine's into the device's
+  // memory: the rate the engine runs at, the tempo, the clock and whether the song runs, and its values, all FD_NINSTV of them
+  const inctx = (d, xP) => {
+    const F = d.F, I = d.I, c = d.ctx >> 2, e = xP >> 2, vP = EI[e + 4] >> 2, dvv = d.v >> 2;
+    F[c] = EF[e]; F[c + 1] = EF[e + 1]; d.D[(d.ctx + 8) >> 3] = ED[(xP + 8) >> 3]; I[c + 4] = d.v; I[c + 5] = 0; I[c + 6] = 0; I[c + 7] = EI[e + 7];
+    for (let i = 0; i < NINSTV; i++) F[dvv + i] = EF[vP + i];
+  };
   const env = {
     fd_ext_new: (dev) => {
       const d = devs[dev];
@@ -77,47 +94,58 @@ export function startEngine(wasmModule, devices = [], log = () => {}) {
       return h;
     },
     fd_ext_free: (dev, h) => { const d = devs[dev]; if (d && h) { d.ex.free(h); live--; } },
-    fd_ext_fx: (dev, h, vP, lP, rP, n, bpm, beats, wet) => {
+    // an effect's stretch of sound: its values, its context (fd_fxctx: rate, bpm, beats, wet_only, blob) and the sound copied in, run, copied back
+    fd_ext_fx: (dev, h, vP, xP, lP, rP, n) => {
       const d = devs[dev];
       if (!d || n > 64) return;
-      const buf = d.ex.memory.buffer;
-      if (!d.F || d.F.buffer !== buf) { d.F = new Float32Array(buf); d.D = new Float64Array(buf); d.I = new Int32Array(buf); }
-      const E = ef(), F = d.F, el = lP >> 2, er = rP >> 2, ev = vP >> 2, dl = d.l >> 2, dr = d.r >> 2, dv = d.v >> 2;
-      for (let i = 0; i < n; i++) { F[dl + i] = E[el + i]; F[dr + i] = E[er + i]; }
-      for (let i = 0; i < 16; i++) F[dv + i] = E[ev + i];
-      F[d.ctx >> 2] = 44100; F[(d.ctx >> 2) + 1] = bpm; d.D[(d.ctx + 8) >> 3] = beats; d.I[(d.ctx + 16) >> 2] = wet;      // fd_fxctx
+      ev(); dv(d);
+      const F = d.F, el = lP >> 2, er = rP >> 2, evv = vP >> 2, dl = d.l >> 2, dr = d.r >> 2, dvv = d.v >> 2, c = d.ctx >> 2, e = xP >> 2;
+      for (let i = 0; i < n; i++) { F[dl + i] = EF[el + i]; F[dr + i] = EF[er + i]; }
+      for (let i = 0; i < 16; i++) F[dvv + i] = EF[evv + i];
+      F[c] = EF[e]; F[c + 1] = EF[e + 1]; d.D[(d.ctx + 8) >> 3] = ED[(xP + 8) >> 3]; d.I[c + 4] = EI[e + 4]; d.I[c + 5] = 0;
       d.process(h, d.v, d.ctx, d.l, d.r, n);
-      const G = d.F.buffer === d.ex.memory.buffer ? d.F : (d.F = new Float32Array(d.ex.memory.buffer)), E2 = ef();
-      for (let i = 0; i < n; i++) { E2[el + i] = G[dl + i]; E2[er + i] = G[dr + i]; }
+      dv(d); ev();
+      const G = d.F;
+      for (let i = 0; i < n; i++) { EF[el + i] = G[dl + i]; EF[er + i] = G[dr + i]; }
     },
     fd_ext_meter: (dev, h) => { const d = devs[dev]; return d && d.meter ? d.meter(h) : 1; },
-    // an instrument's note: its values, and the step's locks on it, are copied into the device's memory for the call
-    fd_ext_note: (dev, h, op, pitch, vel, slide, lockmask, lockP, vP) => {
+    // an instrument's note (op 1 begins, 0 ends, 2 all end, 3 a step's locks with no note): its values, its context, and
+    // the step's locks on it (a bit a value in lockw, FD_NINSTV of them, and what each is locked at) copied into the device's memory
+    fd_ext_note: (dev, h, op, pitch, vel, slide, lockwP, lockP, xP) => {
       const d = devs[dev];
       if (!d || !d.on) return;
       if (op === 2) { d.allOff(h); return; }
-      const buf = d.ex.memory.buffer;
-      if (!d.F || d.F.buffer !== buf) { d.F = new Float32Array(buf); d.D = new Float64Array(buf); d.I = new Int32Array(buf); }
-      const E = ef(), F = d.F, I = d.I, ev = vP >> 2, dv = d.v >> 2, el = lockP >> 2, dk = d.lock >> 2;
-      for (let i = 0; i < 27; i++) F[dv + i] = E[ev + i];
-      F[d.ctx >> 2] = 44100; F[(d.ctx >> 2) + 1] = 120; d.D[(d.ctx + 8) >> 3] = 0; I[(d.ctx + 16) >> 2] = d.v;      // fd_inctx: rate, bpm, beats, its values
+      ev(); dv(d);
+      const F = d.F, I = d.I, dk = d.lock >> 2, dw = d.lockw_ >> 2;
+      if (op === 1 || op === 3) {
+        const w = lockwP >> 2, l = lockP >> 2;
+        for (let j = 0; j < NINSTV / 32; j++) {
+          const bits = lockwP ? EI[w + j] : 0;
+          I[dw + j] = bits;
+          for (let i = 0; bits && i < 32; i++) if ((bits >>> i) & 1) F[dk + j * 32 + i] = EF[l + j * 32 + i];
+        }
+      }
+      if (op === 3) {                                   // a step's locks, no note: its lockw if it has one, else its lock with the first 32
+        if (d.lockw) d.lockw(h, d.lockw_, d.lock); else if (d.lock1 && I[dw]) d.lock1(h, I[dw], d.lock);
+        return;
+      }
+      inctx(d, xP);
       if (op === 0) { d.off(h, d.ctx, pitch); return; }
-      if (lockmask) for (let i = 0; i < 32; i++) F[dk + i] = E[el + i];
-      I[d.note >> 2] = pitch; I[(d.note >> 2) + 1] = vel; I[(d.note >> 2) + 2] = slide; I[(d.note >> 2) + 3] = lockmask; I[(d.note >> 2) + 4] = d.lock;      // fd_noteon
+      const nt = d.note >> 2;
+      I[nt] = pitch; I[nt + 1] = vel; I[nt + 2] = slide; I[nt + 3] = I[dw]; I[nt + 4] = d.lock; I[nt + 5] = d.lockw_;      // fd_noteon
       d.on(h, d.ctx, d.note);
     },
-    fd_ext_render: (dev, h, vP, lP, rP, n, bpm, beats) => {
+    fd_ext_render: (dev, h, xP, lP, rP, n) => {
       const d = devs[dev];
       if (!d || !d.render || n > 64) return 0;
-      const buf = d.ex.memory.buffer;
-      if (!d.F || d.F.buffer !== buf) { d.F = new Float32Array(buf); d.D = new Float64Array(buf); d.I = new Int32Array(buf); }
-      const E = ef(), F = d.F, el = lP >> 2, er = rP >> 2, ev = vP >> 2, dl = d.l >> 2, dr = d.r >> 2, dv = d.v >> 2;
+      ev(); dv(d);
+      const F = d.F, el = lP >> 2, er = rP >> 2, dl = d.l >> 2, dr = d.r >> 2;
       for (let i = 0; i < n; i++) { F[dl + i] = 0; F[dr + i] = 0; }
-      for (let i = 0; i < 27; i++) F[dv + i] = E[ev + i];
-      F[d.ctx >> 2] = 44100; F[(d.ctx >> 2) + 1] = bpm; d.D[(d.ctx + 8) >> 3] = beats; d.I[(d.ctx + 16) >> 2] = d.v;
+      inctx(d, xP);
       const live = d.render(h, d.ctx, d.l, d.r, n);
-      const G = d.F.buffer === d.ex.memory.buffer ? d.F : (d.F = new Float32Array(d.ex.memory.buffer)), E2 = ef();
-      for (let i = 0; i < n; i++) { E2[el + i] += G[dl + i]; E2[er + i] += G[dr + i]; }      // added to what is there
+      dv(d); ev();
+      const G = d.F;
+      for (let i = 0; i < n; i++) { EF[el + i] += G[dl + i]; EF[er + i] += G[dr + i]; }      // added to what is there
       return live;
     },
   };
@@ -142,9 +170,11 @@ export function startEngine(wasmModule, devices = [], log = () => {}) {
         const k = x.w_ext_add(p);
         if (k < 0) why = cstr(x.w_ext_why());
         else {
-          const table = dev.ex.__indirect_function_table, mem = dev.ex.malloc(1024), fn = (i) => (i ? table.get(i) : null);     // where a stretch of sound, the values, a note's locks, the context and a note lie in the device's memory
-          devs[k] = { ex: dev.ex, size: d.size, process: fn(d.process), meter: fn(d.meter), on: fn(d.on), off: fn(d.off), allOff: fn(d.allOff), render: fn(d.render),
-            l: mem, r: mem + 256, v: mem + 512, lock: mem + 640, ctx: mem + 768, note: mem + 800, F: null, D: null, I: null };
+          // where a stretch of sound (64 frames a side), the values (FD_NINSTV), a note's locks and their bits, the context and a note lie in the device's memory
+          const table = dev.ex.__indirect_function_table, mem = dev.ex.malloc(2048), fn = (i) => (i ? table.get(i) : null);
+          new Uint8Array(dev.ex.memory.buffer, mem, 2048).fill(0);
+          devs[k] = { ex: dev.ex, size: d.size, process: fn(d.process), meter: fn(d.meter), on: fn(d.on), off: fn(d.off), allOff: fn(d.allOff), render: fn(d.render), lock1: fn(d.lock), lockw: fn(d.lockw),
+            l: mem, r: mem + 256, v: mem + 512, lock: mem + 1024, lockw_: mem + 1536, ctx: mem + 1552, note: mem + 1584, F: null, D: null, I: null };
           out.loaded.push({ uid: d.uid, name: d.name }); made++;
           log(from + ": " + d.name + " (" + d.uid + ") is loaded");
         }
