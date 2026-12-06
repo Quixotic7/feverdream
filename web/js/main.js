@@ -2299,7 +2299,10 @@ function deviceMenu(key, title) {
     { label: "COPY", tip: "Remember " + title.replace("  ", " ") + " as it stands, to paste it on another track. " + CMDKEY + "+C does the same", pick: () => copyDevice(rack ? "kit" : key.startsWith("ins") ? +key.slice(3) : -1) },
     { label: "PASTE", tip: clipboard && (clipboard.kind === "device" || clipboard.kind === "kit") ? "Put the copied " + (clipboard.kind === "kit" ? "kit" : clipboard.entry.device) + " on " + trackName(sel.t) : "No device is copied yet", pick: () => { if (!clipboard || (clipboard.kind !== "device" && clipboard.kind !== "kit")) return say("NO DEVICE IS COPIED YET."); pasteChosen(); } },
     ...presetsFor(key),
-    ...(inst ? [{ label: "DELETE", tip: (rack ? "Take the Drum Rack out whole" : "Take the instrument out") + ": the track is left empty, for another device. Its clips, effects and mix are kept. Undo brings it back", pick: () => removeDevice(sel.t) }] : [])]);
+    ...(inst ? [{ label: "DELETE", tip: (rack ? "Take the Drum Rack out whole" : "Take the instrument out") + ": the track is left empty, for another device. Its clips, effects and mix are kept. Undo brings it back", pick: () => removeDevice(sel.t) }]
+      : key.startsWith("ins") ? [{ label: "DELETE", tip: "Take " + title.replace("  ", " ") + " out: the sound passes on without it. Undo brings it back. The Delete key does the same", pick: () => fxRemove(sel.t, +key.slice(3), title.split("  ")[0]) }]
+      : key === "sound" && ty === 2 ? [{ label: "DELETE", tip: laysOf(sel.t, curPad()).length > 1 ? "Take this layer off pad " + (curPad() + 1) + ": its other layers stay. Undo brings it back" : "Empty pad " + (curPad() + 1) + ": its sound and settings go. Undo brings them back. The Delete key does the same",
+          pick: () => { if (laysOf(sel.t, curPad()).length > 1) layRemove(sel.t, curPad(), curLay()); else padEmpty(sel.t, curPad()); } }] : [])]);
 }
 // ---------------------------------------------------------------- copy and paste (docs/M0-AUDIT.md 110)
 // One thing is remembered at a time: a clip, a track, a device as it stands (with the sound it plays) or a kit. Cmd or
@@ -4202,6 +4205,11 @@ function mfxAdd(t, kind, name, at = -1) {
   mfxGuess = { t, rev: model.rev, n: n + 1 };
   if (t === sel.t) seldev = "mfx" + (at < 0 || at > n ? n : at);
   say("ADDED " + name + " TO " + trackName(t) + ": MIDI EFFECT " + ((at < 0 || at > n ? n : at) + 1) + " OF " + (n + 1) + ".");
+}
+function fxRemove(t, at, title) {                      // an effect taken out of the chain; the sound passes on without it (undo brings it back)
+  send("w_insert", t, at, 0);
+  if (t === sel.t) { if (seldev === "ins" + at) seldev = ""; if (bigKey === "ins" + at) bigKey = ""; }
+  say((title || "THE EFFECT") + " TAKEN OUT. UNDO BRINGS IT BACK.");
 }
 function mfxRemove(t, at) {
   const d = find(model.tracks[t].devices, "midi", at), y = d && CAT.byType.get(d.type);
@@ -11105,7 +11113,7 @@ addEventListener("keydown", (e) => {
     if (seldev === "sound" && tr(sel.t).type !== 4) { removeDevice(sel.t); return; }      // a synth, a sampler, the audio player: taken out whole, the track left empty (a Drum Rack: from its menu)
     if (seldev.startsWith("mfx")) { mfxRemove(sel.t, +seldev.slice(3)); return; }
     if (!seldev.startsWith("ins")) { say("ONLY AN INSTRUMENT OR AN EFFECT CAN BE TAKEN OUT. SWAP THIS ONE FOR ANOTHER WITH ITS SWAP BUTTON."); return; }
-    send("w_insert", sel.t, +seldev.slice(3), 0); seldev = "";
+    fxRemove(sel.t, +seldev.slice(3));
     return;
   }
   // The arrows go by what is in hand (docs/M0-AUDIT.md 111). A step chosen for locks: left and right choose the one
