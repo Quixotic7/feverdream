@@ -2675,20 +2675,27 @@ function drawTop() {
   button(288, 5, 18, 13, (cc) => icon(294, 8, "metro", cc), metro, { tip: metro ? "The metronome is on: a click on every beat while it plays. Click to turn it off" : "Metronome: a click on every beat while it plays", click: () => send("w_metro", metro ? 0 : 1) });
   if (arrange) text(312, 8, (s[9] + 1) + "." + (Math.floor(s[12] * 4) + 1) + "." + (Math.floor(s[12] * 16) % 4 + 1));      // where the timeline is
   else text(312, 8, playing ? (s[2] + 1) + "." + (s[3] + 1) + "." + (s[4] + 1) : "1.1.1");   // the clock runs on while stopped
-  const root = s[13] | 0, scale = s[14] | 0, rn = NOTEN[root] || "C", sn = SCALEN[scale] || "";
+  const root = s[13] | 0, scale = s[14] | 0, rn = NOTEN[root] || "C", sn0 = SCALEN[scale] || "";
+  // From the right: the Move, the audio thread's load, the two views, and LISTEN left of them. On a narrow screen
+  // (640 dots, a window under about 1500 points wide) the two halves of the bar would run into each other: there
+  // the CPU meter loses its word (it turns amber instead) and LISTEN its word (a light alone), and the scale's name
+  // is cut to the room left. The key hint between the halves is shown only where it fits whole.
+  // LISTEN keeps its place when clicked: SPK, shown while it listens, comes to its right, or on a narrow screen to its left.
+  const leftEnd = 384 + tw(sn0) + 8, tight = W - 200 - (engine ? 78 : 0) - 6 < leftEnd, xm = W - 50, xc = xm - 30, xs = tight ? xc - 4 - 93 : xc - 26 - 94;
+  const lw = tight ? 18 : 50, lx = tight ? xs - 2 - lw : xs - 78, spx = tight ? lx - 26 : lx + 52, rightStart = !engine ? xs : tight && lis.want ? spx : lx;
+  const sn = tw(sn0) + 8 > rightStart - 6 - 384 ? fitw(sn0, rightStart - 6 - 384 - 7) : sn0;
   button(360, 5, 22, 13, rn, false, { tip: "The key's note is " + rn + ". Click to choose. The clip editor marks the notes outside the key",
     click: () => openMenu(360, 22, "THE KEY'S NOTE", NOTEN.map((nm, i) => ({ label: nm, on: i === root, pick: () => send("w_key", i, scale) }))) });
-  button(384, 5, tw(sn) + 8, 13, sn, false, { tip: "The scale is " + sn + ". Click to choose",
+  button(384, 5, tw(sn) + 8, 13, sn, false, { tip: "The scale is " + sn0 + ". Click to choose",
     click: () => openMenu(384, 22, "THE SCALE", SCALEN.map((nm, i) => ({ label: nm, on: i === scale, pick: () => send("w_key", root, i) }))) });
-  // from the right: the Move, the audio thread's load, the two views
-  const xm = W - 50, xc = xm - 30, xs = xc - 26 - 94, cpu = Math.max(0, Math.min(1, S.cpu || 0));
+  const cpu = Math.max(0, Math.min(1, S.cpu || 0));
   if (engine) {                                         // left of the views: hear the engine's host on this page
-    const on = lis.want, dry = on && performance.now() - lis.dryAt < 5000, st = lis.said, lx = xs - 78;
-    button(lx, 5, 50, 13, (cc) => { rect(lx + 4, 9, 5, 5, !on ? cc : lis.state === "on" && !dry ? ACC.ok : ACC.warn); text(lx + 12, 8, "LISTEN", cc); }, on,
+    const on = lis.want, dry = on && performance.now() - lis.dryAt < 5000, st = lis.said;
+    button(lx, 5, lw, 13, (cc) => { const lc = !on ? cc : lis.state === "on" && !dry ? ACC.ok : ACC.warn; if (tight) rect(lx + 6, 9, 6, 5, lc); else { rect(lx + 4, 9, 5, 5, lc); text(lx + 12, 8, "LISTEN", cc); } }, on,
       { tip: on ? "Listening to " + engineName().toLowerCase() + " here" + (lis.state === "on" ? "" : ": WAITING, nothing is heard now") + ". Pieces arriving: " + lis.rate + " a second (50 are due)" + (st ? "; " + st.ms + " milliseconds in store; run dry " + st.dry + (st.dry === 1 ? " time" : " times") : "; the player has not reported yet")
           + "; this browser's sound is " + (lis.ctx ? lis.ctx.state : "not started") + (lis.asks || lis.wakes ? "; put right by itself " + (lis.asks + lis.wakes) + (lis.asks + lis.wakes === 1 ? " time" : " times") + ", the last because " + lis.why.toLowerCase() : "") + ". Click to stop, and give it its own sound back"
         : "Hear " + engineName().toLowerCase() + "'s sound on this computer. About a quarter of a second behind: for listening, not for playing in time. It is quiet itself meanwhile, unless SPK is on", click: () => { if (lis.want) listenStop(); else listenStart(); } }, ACC.browser);
-    if (on) button(lx + 52, 5, 24, 13, "SPK", listenSpk(), { tip: listenSpk() ? engineName() + " plays on too while this page listens. Click to make it quiet" : engineName() + " is quiet while this page listens. Click to let it play on too", click: () => { ui.spk = !listenSpk(); keep(); listenTell(); say(listenSpk() ? engineName() + " PLAYS ON TOO." : engineName() + " IS QUIET WHILE THIS PAGE LISTENS."); } }, ACC.browser);
+    if (on) button(spx, 5, 24, 13, "SPK", listenSpk(), { tip: listenSpk() ? engineName() + " plays on too while this page listens. Click to make it quiet" : engineName() + " is quiet while this page listens. Click to let it play on too", click: () => { ui.spk = !listenSpk(); keep(); listenTell(); say(listenSpk() ? engineName() + " PLAYS ON TOO." : engineName() + " IS QUIET WHILE THIS PAGE LISTENS."); } }, ACC.browser);
   }
   if (engine) button(xm, 5, 46, 13, link === "up" ? (engine.host === "move" ? "MOVE ON" : "DESK ON") : "LOST", link === "up", { tip: link === "up" ? "The engine is on " + engineName().toLowerCase() + ". This page controls it; closing the page stops nothing" : "The engine is out of reach. It plays on by itself; the page is looking for it",
     click: () => say(link === "up" ? "THE ENGINE IS ON " + engineName() + ". THIS PAGE CONTROLS IT. CLOSING THE PAGE STOPS NOTHING." : "THE ENGINE ON " + engineName() + " IS OUT OF REACH. IT PLAYS ON BY ITSELF.") });
@@ -2696,15 +2703,15 @@ function drawTop() {
     click: () => openMenu(xm - 60, 22, "PLAYED FROM OUTSIDE", [{ label: "USE MIDI KEYBOARDS", on: midiN > 0, tip: "Let MIDI keyboards plugged into this computer play the chosen track", pick: midiOn },
       { label: "THE MOVE: NOT YET", tip: "Linking a Move comes after the web version", pick: () => say("NO MOVE IS LINKED. THAT COMES AFTER THE WEB VERSION.") }]) });
   const rs = S.res || [], dear = rs[10] > 700;         // the project reckoned at more than a Move can play
-  hit(xc - 20, 5, 46, 13, { tip: "The audio thread is busy " + Math.round(cpu * 100) + " percent of the time. " + s[6] + (s[6] === 1 ? " voice sounds" : " voices sound") + (dear ? ". This project is more than a Move can play" : "") + ". Click for the meter",
+  hit(tight ? xc : xc - 20, 5, tight ? 26 : 46, 13, { tip: "The audio thread is busy " + Math.round(cpu * 100) + " percent of the time. " + s[6] + (s[6] === 1 ? " voice sounds" : " voices sound") + (dear ? ". This project is more than a Move can play" : "") + ". Click for the meter",
     click: () => { showRes = !showRes; } });
-  text(xc - 20, 8, "CPU", dear ? ACC.warn : showRes ? INK : DIM);
-  well(xc, 7, 24, 9); for (let i = 0; i < 7; i++) rect(xc + 2 + i * 3, 9, 2, 5, i < Math.round(cpu * 7) ? (cpu > 0.8 ? REC : ACC.ok) : OFF);
+  if (!tight) text(xc - 20, 8, "CPU", dear ? ACC.warn : showRes ? INK : DIM);
+  well(xc, 7, 24, 9); for (let i = 0; i < 7; i++) rect(xc + 2 + i * 3, 9, 2, 5, i < Math.round(cpu * 7) ? (cpu > 0.8 ? REC : ACC.ok) : tight && dear ? ACC.warn : OFF);
   ["SESSION", "ARRANGE"].forEach((nm, i) => button(xs + i * 47, 5, 46, 13, nm, arrange === !!i, { tip: arrange === !!i ? nm + " view is shown" : i ? "The arrange view: the clips along a timeline, which then plays" : "The session view: clips to launch by hand",
     click: () => setArrange(!!i) }, ACC.top));
   if (s[8] & 8) { rect(xs + 47 + 39, 7, 3, 5, REC); rect(xs + 47 + 38, 8, 5, 3, REC); }      // the session is being written into the arrangement
   const keys = "SPACE PLAY   TAB NOTES OR DEVICES   A TO K KEYS", kx = 392 + tw(sn) + 12;
-  if (xs - kx > tw(keys) + 12) text(kx + ((xs - kx - tw(keys)) >> 1), 8, keys, DIM);
+  if (rightStart - kx > tw(keys) + 12) text(kx + ((rightStart - kx - tw(keys)) >> 1), 8, keys, DIM);     // only where it fits between the two halves
   rect(0, 23, W, 1, LINE);
 }
 // the project as a file: saved from the audio thread's copy, opened into it
@@ -2768,7 +2775,7 @@ function layout() {
   if (rowSeen !== sel.t * 16 + sel.c) { rowSeen = sel.t * 16 + sel.c; showRow(sel.c); }      // the chosen clip is brought into view once, when it is chosen
   rowTop = Math.max(0, Math.min(Math.max(0, slots - VIS), rowTop));
   SCW = W >= 640 ? 96 : 60;
-  CW = Math.max(54, Math.min(150, Math.floor((W - SCW) / 8)));
+  CW = Math.max(44, Math.min(150, Math.floor((W - SCW) / 8)));     // narrower than 54 only where the eight and the scenes would otherwise run off the right (a 640-dot screen beside a wide browser)
 }
 function drawSession() {
   const blink = Math.floor(now / 180) % 2, tall = MIXH >= 80, by = tall ? TABY - 19 : MIXY + 18, ty = (ROW - 8) >> 1;
