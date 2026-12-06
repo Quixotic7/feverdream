@@ -1,0 +1,136 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: MPL-2.0 -->
+<!-- This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not
+     distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/. -->
+<!-- The help editor: what the Info box says about each device and control, kept in web/js/help.js. Open it from
+     `make serve` (node web/server.mjs) at http://localhost:7730/help-editor.html; SAVE writes the file there. It is
+     not part of a release. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Feverdream help editor</title>
+<style>
+  :root { --paper: #0f1219; --panel: #1a1e2a; --well: #0b0d13; --line: #2c3242; --ink: #eae6d4; --dim: #9aa1b5; --acc: #36c5d6; --warn: #f2c230; --bad: #ef4b3f; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--paper); color: var(--ink); font: 13px/1.4 ui-monospace, Menlo, monospace; display: grid; grid-template-columns: 280px 1fr 300px; height: 100vh; }
+  aside, main, section { padding: 12px; overflow: auto; }
+  aside { border-right: 1px solid var(--line); }
+  section { border-left: 1px solid var(--line); }
+  h1 { font-size: 13px; color: var(--acc); margin: 0 0 8px; letter-spacing: 1px; }
+  h2 { font-size: 11px; color: var(--dim); margin: 14px 0 4px; letter-spacing: 1px; }
+  input, textarea, button { font: inherit; color: var(--ink); background: var(--well); border: 1px solid var(--line); border-radius: 4px; }
+  input { width: 100%; padding: 5px 7px; }
+  textarea { width: 100%; height: calc(100vh - 210px); padding: 8px; resize: none; line-height: 1.5; }
+  button { padding: 5px 10px; cursor: pointer; background: var(--panel); }
+  button.go { border-color: var(--acc); color: var(--acc); }
+  ul { list-style: none; margin: 0; padding: 0; }
+  li { padding: 2px 6px; cursor: pointer; border-radius: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  li:hover { background: var(--panel); }
+  li.on { background: var(--acc); color: var(--paper); }
+  li .n { float: right; color: var(--dim); font-size: 11px; }
+  li.on .n { color: var(--paper); }
+  .row { display: flex; gap: 6px; align-items: center; margin: 6px 0; }
+  .key { color: var(--acc); }
+  .msg { color: var(--dim); min-height: 1.4em; }
+  .warn { color: var(--warn); } .bad { color: var(--bad); }
+  /* the preview: as the Info box draws it, 24 letters a line, in capitals */
+  .info { background: var(--panel); border-radius: 6px; padding: 8px 10px; width: 260px; text-transform: uppercase; font-size: 12px; letter-spacing: 1px; }
+  .info .t { color: var(--ink); border-bottom: 1px solid var(--acc); padding-bottom: 3px; margin-bottom: 4px; }
+  .info .s { color: var(--ink); margin-bottom: 3px; }
+  .info .h { color: var(--acc); margin-top: 7px; }
+  .info .b { color: var(--dim); padding-left: 12px; text-indent: -10px; }
+  .info .b::before { content: "\25aa"; color: var(--acc); margin-right: 4px; }
+  .info .p { color: var(--dim); margin-bottom: 3px; }
+  .help { color: var(--dim); font-size: 12px; }
+  code { color: var(--ink); }
+</style>
+</head>
+<body>
+<aside>
+  <h1>FEVERDREAM HELP</h1>
+  <input id="find" placeholder="find a key">
+  <h2>DEVICES</h2><ul id="devs"></ul>
+  <h2>CONTROLS</h2><ul id="ctls"></ul>
+  <div class="row"><input id="newkey" placeholder="DRIVE/TONE"><button id="add">ADD</button></div>
+  <p class="help">A control's key is its device's name and its label, as the page shows them. Open the page with <code>?helpkeys</code> and point at a control: the Info box shows its key.</p>
+</aside>
+<main>
+  <div class="row"><span class="key" id="key">choose a key</span><span style="flex:1"></span><button id="del">FORGET THIS CONTROL'S WORDS</button><button class="go" id="save">SAVE</button></div>
+  <textarea id="text" spellcheck="true" disabled></textarea>
+  <div class="msg" id="msg"></div>
+</main>
+<section>
+  <h1>AS THE INFO BOX SHOWS IT</h1>
+  <div class="info" id="prev"></div>
+  <p class="msg" id="budget"></p>
+  <h2>THE SHAPE</h2>
+  <p class="help">Line 1: one sentence, what it is (80 letters at most).<br><code># HEADING</code> starts a section (14 letters).<br><code>- point</code> a point under it (60 letters).<br>Any other line: a paragraph.<br>Aim for 12 lines or fewer: the box should rarely need scrolling.</p>
+</section>
+<script type="module">
+const $ = (id) => document.getElementById(id);
+let help = { devices: {}, controls: {} }, cur = null, dirty = false;
+async function load() {
+  const text = await (await fetch("./js/help.js", { cache: "no-store" })).text();
+  const at = text.indexOf("\nexport default ");
+  help = JSON.parse(text.slice(at + "\nexport default ".length).trim().replace(/;$/, ""));
+  help.devices ||= {}; help.controls ||= {};
+  list();
+}
+function list() {
+  const f = $("find").value.trim().toLowerCase();
+  for (const [ul, group] of [[$("devs"), "devices"], [$("ctls"), "controls"]]) {
+    ul.innerHTML = "";
+    for (const k of Object.keys(help[group]).sort()) {
+      if (f && !k.toLowerCase().includes(f) && !help[group][k].toLowerCase().includes(f)) continue;
+      const li = document.createElement("li"), n = help[group][k].split("\n").filter((l) => l.trim()).length;
+      li.textContent = k; li.title = k;
+      const s = document.createElement("span"); s.className = "n"; s.textContent = n + " lines"; li.prepend(s);
+      if (cur && cur.group === group && cur.key === k) li.className = "on";
+      li.onclick = () => pick(group, k);
+      ul.append(li);
+    }
+  }
+}
+function pick(group, key) {
+  cur = { group, key };
+  $("key").textContent = (group === "devices" ? "device " : "control ") + key;
+  $("text").disabled = false; $("text").value = help[group][key] || "";
+  $("del").style.visibility = group === "controls" ? "visible" : "hidden";
+  preview(); list();
+}
+function preview() {
+  const v = $("text").value, lines = v.split("\n").filter((l) => l.trim()), out = [], warn = [];
+  out.push('<div class="t">' + esc(cur ? cur.key.replace(/^[a-z]+:/, "") : "") + "</div>");
+  lines.forEach((l, i) => {
+    l = l.trim();
+    if (l.startsWith("# ")) { out.push('<div class="h">' + esc(l.slice(2)) + "</div>"); if (l.length - 2 > 14) warn.push("heading over 14: " + l); }
+    else if (l.startsWith("- ")) { out.push('<div class="b">' + esc(l.slice(2)) + "</div>"); if (l.length > 60) warn.push("point over 60: " + l.slice(0, 30) + "..."); }
+    else { out.push('<div class="' + (i === 0 ? "s" : "p") + '">' + esc(l) + "</div>"); if (i === 0 && l.length > 80) warn.push("summary over 80 letters"); }
+  });
+  $("prev").innerHTML = out.join("");
+  const n = lines.length;
+  $("budget").innerHTML = '<span class="' + (n > 14 ? "bad" : n > 12 ? "warn" : "") + '">' + n + " lines</span>" + (warn.length ? '<br><span class="warn">' + warn.map(esc).join("<br>") + "</span>" : "");
+}
+const esc = (s) => s.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c]);
+$("text").oninput = () => { if (!cur) return; help[cur.group][cur.key] = $("text").value; dirty = true; $("msg").textContent = "Not saved yet."; preview(); };
+$("find").oninput = list;
+$("add").onclick = () => {
+  const k = $("newkey").value.trim().toUpperCase();
+  if (!/^[^/]+\/.+$/.test(k)) { $("msg").textContent = "A control's key is DEVICE/LABEL, for example DRIVE/TONE."; return; }
+  if (!(k in help.controls)) help.controls[k] = "";
+  $("newkey").value = ""; dirty = true; pick("controls", k);
+};
+$("del").onclick = () => { if (!cur || cur.group !== "controls") return; delete help.controls[cur.key]; cur = null; $("text").value = ""; $("text").disabled = true; $("key").textContent = "choose a key"; dirty = true; $("msg").textContent = "Not saved yet."; preview(); list(); };
+$("save").onclick = async () => {
+  const keep = { devices: help.devices, controls: Object.fromEntries(Object.entries(help.controls).filter(([, v]) => v.trim())) };
+  try {
+    const r = await fetch("./help-save", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(keep) }), j = await r.json();
+    if (!j.ok) throw new Error(j.why || r.status);
+    dirty = false; $("msg").textContent = "Saved to web/js/help.js: " + j.devices + " devices, " + j.controls + " controls. Reload the page to see it.";
+  } catch (e) { $("msg").textContent = "Not saved: " + (e.message || e) + ". Is this page open from make serve, at localhost?"; }
+};
+addEventListener("beforeunload", (e) => { if (dirty) e.preventDefault(); });
+load();
+</script>
+</body>
+</html>
