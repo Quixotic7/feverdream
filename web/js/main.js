@@ -3859,7 +3859,7 @@ function browserItems(cat) {
     } });
     PADS.forEach((label, i) => list.push(sampleItem(label, { builtin: i }, drumTag(label))));
   }
-  if (cat === "MIDI FX") mfxKinds().forEach((k) => list.push({ label: k.name, kind: "midi effect", tag: k.name === "MONITOR" ? "TOOL" : "NOTES", tip: helpFlat(MFX_HELP[k.panel]), load: (t) => mfxAdd(t, k.kind, k.name) }));
+  if (cat === "MIDI FX") mfxKinds().forEach((k) => list.push({ label: k.name, kind: "midi effect", tag: k.name === "MONITOR" ? "TOOL" : "NOTES", tip: helpFlat(MFX_HELP[k.panel]), load: (t, at = -1) => mfxAdd(t, k.kind, k.name, at) }));
   if (cat === "AUDIO FX") INSERTS.slice(1).forEach((label, i) => list.push({ label, kind: "effect", tag: FX_TAG[label] || "OTHER", load: (t, at = -1) => {
     if (tr(t).ins.indexOf(0) < 0) return say(nm(t) + " HAS FOUR EFFECTS, WHICH IS ALL IT HOLDS. TAKE ONE OUT FIRST.");
     send("w_insadd", t, at, i + 1); say("ADDED " + label + " TO " + nm(t));
@@ -4157,7 +4157,7 @@ function drawBrowser() {                                // returns its width
         if (me && it.kit && kitHear && kitHear.key === key) { renameWait = setTimeout(() => { if (bsel === key && !drag) kitTryCancel(); }, 300); return; }      // the kit being heard clicked again: the track as it was, unless the click is half a double-click
         if (me && it.rename) renameWait = setTimeout(() => { if (bsel === key && !drag) it.rename(); }, 430);      // a second click on the one chosen: its name is typed over, unless a third makes it a double-click
         bsel = key; hearChoose(it, ui.hear !== false); if (it.fold != null && mouse.x < rx + 11) it.toggle(); }, dbl: () => { clearTimeout(renameWait); bsel = key; it.load(sel.t); }, drag: () => { bsel = key; carry = it; }, end: () => { carry = null; }, ...(it.menu ? { menu: () => { bsel = key; it.menu(); } } : {}),
-      drop: (t) => { if (t < 0) return; const at = t === sel.t ? insertAt() : -1, pr = t === sel.t && padRects.find((r) => mouse.x >= r.x && mouse.x < r.x + r.w && mouse.y >= r.y && mouse.y < r.y + r.h);
+      drop: (t) => { if (t < 0) return; const at = t === sel.t ? (it.kind === "midi effect" ? mfxAt() : insertAt()) : -1, pr = t === sel.t && padRects.find((r) => mouse.x >= r.x && mouse.x < r.x + r.w && mouse.y >= r.y && mouse.y < r.y + r.h);
         if (pr) { lastPitch = 36 + pr.l; send("w_padsel", t, pr.l); layChoose(t, pr.l, 0); }       /* let go over a pad of the drum rack: that pad takes it, as its first layer */
         const padish = it.kind === "sample" || it.kind === "drum synth" || (it.tag === "PAD" && String(it.kind).endsWith(" preset"));
         const lr = t === sel.t && !pr && padish && layRects.find((r) => mouse.x >= r.x && mouse.x < r.x + r.w && mouse.y >= r.y && mouse.y < r.y + r.h);
@@ -5474,6 +5474,7 @@ let devCheck = new URLSearchParams(location.search).has("selftest") ? { found: n
     if (out.left + out.right + out.top + out.bottom > 0) this.found.set(title.split("  ")[0], out); } } : null;
 if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
   cmd: (...a) => send(...a),                            // (a command from the console, as the page sends it)
+  peek: () => ({ model, mfxp }),                        // (what the page holds, for a check from the console)
   // every device in turn on track 2, each one's picture posted to to (a local receiver: name, then a PNG data URL), for a
   // person to look over
   shots: async (to = "http://127.0.0.1:7799/") => {
@@ -10377,6 +10378,7 @@ function drawBarIn() {
         add("mfx", i, device(x, y, ip.w, h, "mfx" + i, mtitle, (bx, by) => { noChance = !!chp; try { ip.draw(bx, by, dvm, mfxp[i]); } finally { noChance = false; } }, { acc: MIDIC, mslot: i, help: MFX_HELP[pn] || "", tools: mtools, glue: chp ? 1 : 0,
           power: { on, set: (v) => { send("w_mfx", t, 3, i, v ? 1 : 0); say(ip.name + (v ? " IS ON." : " IS OFF: NOTES PASS IT AS THEY CAME.")); } },
           big: BIGS[pn] ? { open: bigKey === "mfx" + i, what: BIGS[pn].what, toggle: () => bigToggle("mfx" + i) } : null }));      // (no swap button: the pictures have none, and the narrow ones have no room. Its right-click lists the others)
+        devRects[devRects.length - 1].lead = chw;      // (its CHANCE bar, glued on before it: a slot line goes in the gap before that)
       }
       if (L.length < 4) {                             // the dotted pink +: one more MIDI effect
         fits(18);
@@ -10482,9 +10484,9 @@ function drawBarIn() {
     }
     fits(4 * GW + 8);
     add("mix", 0, device(x, y, 4 * GW + 8, h, "mix", "MIX", (bx, by) => { [...mix.values()].forEach((p, i) => knobCell(3, p, bx + i * GW, by, sendName(p.label), GW)); }, { acc: ACC.mix, help: helpText("mix") }));
-    if (carry && drag && drag.moved && carry.mmove != null) {      // where the carried MIDI effect would land
+    if (carry && drag && drag.moved && (carry.mmove != null || carry.kind === "midi effect")) {      // where the carried MIDI effect would land: moved along, or brought from the browser
       const at = mfxAt(), next = devRects.find((d) => (d.kind === "mfx" && d.slot >= at) || d.kind === "madd" || d.kind === "sound");
-      if (at >= 0 && next) rect(next.x - ox - 3, next.y, 2, next.h, MIDIC);
+      if (at >= 0 && next) rect(next.x - ox - (next.lead || 0) - 3, next.y, 2, next.h, MIDIC);
     }
     if (carry && drag && drag.moved && (carry.move != null || carry.kind === "effect")) {      // where the carried effect would land
       const at = insertAt(), next = devRects.find((d) => (d.kind === "ins" && d.slot >= at) || d.kind === "add" || d.kind === "mix");
@@ -11184,7 +11186,7 @@ function drawStatus() {
   const prompt = edit && edit.save !== undefined ? "NAME YOUR " + edit.what + ". RETURN SAVES IT, ESCAPE DOES NOT." : edit ? "RENAMING TRACK " + (edit.t + 1) + ". RETURN KEEPS THE NAME, ESCAPE LEAVES IT AS IT WAS."
     : drag && carry && carry.pad != null ? "CARRYING PAD " + (carry.pad + 1) + " " + carry.label + ". LET GO ON ANOTHER PAD TO MOVE IT THERE; THE TWO CHANGE PLACES IF THAT ONE HOLDS A SOUND. HOLD ALT TO COPY IT."
     : drag && carry && carry.sound ? "CARRYING " + carry.label + ". LET GO ON AN AUDIO TRACK'S CLIP, OR IN MY SAMPLES IN THE BROWSER TO KEEP IT AS A FILE THERE."
-    : drag && carry ? (carry.move != null ? "MOVING " + carry.label + ". LET GO WHERE IT SHOULD SIT IN THE CHAIN." : "CARRYING " + carry.label + ". LET GO OVER A TRACK" + (carry.kind === "effect" ? ", OR IN THE CHAIN OF DEVICES." : ".")) : "";
+    : drag && carry ? (carry.move != null ? "MOVING " + carry.label + ". LET GO WHERE IT SHOULD SIT IN THE CHAIN." : "CARRYING " + carry.label + ". LET GO OVER A TRACK" + (carry.kind === "effect" || carry.kind === "midi effect" ? ", OR IN THE CHAIN OF DEVICES." : ".")) : "";
   const flashing = now < flash.until, pointed = prompt || (over ? over.tip : "");
   status = flashing ? flash.text : PHONE || !infoOn() ? helpFlat(pointed) || "READY." : "";
   {                                                     // at the lower left: the Info box's switch
