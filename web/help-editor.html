@@ -20,7 +20,7 @@
   h2 { font-size: 11px; color: var(--dim); margin: 14px 0 4px; letter-spacing: 1px; }
   input, textarea, button { font: inherit; color: var(--ink); background: var(--well); border: 1px solid var(--line); border-radius: 4px; }
   input { width: 100%; padding: 5px 7px; }
-  textarea { width: 100%; height: calc(100vh - 210px); padding: 8px; resize: none; line-height: 1.5; }
+  textarea { width: 100%; height: calc(100vh - 300px); padding: 8px; resize: none; line-height: 1.5; }
   button { padding: 5px 10px; cursor: pointer; background: var(--panel); }
   button.go { border-color: var(--acc); color: var(--acc); }
   ul { list-style: none; margin: 0; padding: 0; }
@@ -42,20 +42,27 @@
   .info .b::before { content: "\25aa"; color: var(--acc); margin-right: 4px; }
   .info .p { color: var(--dim); margin-bottom: 3px; }
   .help { color: var(--dim); font-size: 12px; }
+  .tabs { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 0 8px; }
+  .tab { padding: 3px 7px; border: 1px solid var(--line); border-radius: 4px; cursor: pointer; font-size: 12px; color: var(--dim); background: var(--well); }
+  .tab.has { color: var(--ink); border-color: #3c4458; }
+  .tab.on { background: var(--acc); color: var(--paper); border-color: var(--acc); }
+  .tab.first { border-color: var(--acc); }
+  .meta { color: var(--dim); font-size: 12px; min-height: 1.4em; }
   code { color: var(--ink); }
 </style>
 </head>
 <body>
 <aside>
   <h1>FEVERDREAM HELP</h1>
-  <input id="find" placeholder="find a key">
+  <input id="find" placeholder="find a device or words">
   <h2>DEVICES</h2><ul id="devs"></ul>
-  <h2>CONTROLS</h2><ul id="ctls"></ul>
-  <div class="row"><input id="newkey" placeholder="DRIVE/TONE"><button id="add">ADD</button></div>
-  <p class="help">A control's key is its device's name and its label, as the page shows them. Open the page with <code>?helpkeys</code> and point at a control: the Info box shows its key.</p>
+  <h2>OTHER CONTROLS</h2><ul id="ctls"></ul>
+  <p class="help">A number beside a device: how many of its controls have words. Its controls are read from the engine's own catalog.</p>
 </aside>
 <main>
-  <div class="row"><span class="key" id="key">choose a key</span><span style="flex:1"></span><button id="del">FORGET THIS CONTROL'S WORDS</button><button class="go" id="save">SAVE</button></div>
+  <div class="row"><span class="key" id="key">choose a device</span><span style="flex:1"></span><button id="del">FORGET THIS CONTROL'S WORDS</button><button class="go" id="save">SAVE</button></div>
+  <div class="tabs" id="tabs"></div>
+  <div class="meta" id="meta"></div>
   <textarea id="text" spellcheck="true" disabled></textarea>
   <div class="msg" id="msg"></div>
 </main>
@@ -64,43 +71,102 @@
   <div class="info" id="prev"></div>
   <p class="msg" id="budget"></p>
   <h2>THE SHAPE</h2>
-  <p class="help">Line 1: one sentence, what it is (72 letters at most).<br><code># HEADING</code> starts a section (14 letters).<br><code>- point</code> a point under it (38 letters, one line in the box).<br>Any other line: a paragraph.<br>11 lines or fewer: then it fits the box at the usual window size without scrolling.</p>
+  <p class="help" id="shape"></p>
 </section>
 <script type="module">
+import { startEngine } from "./js/extdev.js";
+import { catalogFrom } from "./js/devices.js";
 const $ = (id) => document.getElementById(id);
-let help = { devices: {}, controls: {} }, cur = null, dirty = false;
+const SHAPE_DEV = 'A device\'s help. Line 1: one sentence, what it is (72 letters at most).<br><code># WIDGET</code> starts a section (14 letters): what dragging its picture does.<br><code>- point</code> a point under it (38 letters, one line in the box).<br>Any other line: a paragraph.<br>11 lines or fewer: then it fits the box at the usual window size without scrolling.';
+const SHAPE_CTL = "A control's words: what it does to the sound, its range where it helps, what its ends do. One or two sentences, about 60 to 220 letters. No need to say how a knob is turned.";
+let help = { devices: {}, controls: {} }, cur = null, dirty = false, byKey = new Map();
+// the help's device keys, each with the devices of the catalog it speaks for and their controls (as main.js names them: catPanel)
+async function catalog() {
+  try {
+    const wasm = new WebAssembly.Module(await (await fetch("./fd.wasm")).arrayBuffer());
+    const x = startEngine(wasm).x, u = () => new Uint8Array(x.memory.buffer), p = x.w_catalog();
+    let s = ""; for (let i = p; u()[i]; i++) s += String.fromCharCode(u()[i]);
+    const cat = catalogFrom(s);
+    const pre = { effect: "fx:", instrument: "inst:", pad: "inst:", midi: "mfx:", sequencer: "seq:", modulator: "mod:", return: "ret:" };
+    for (const y of cat.types) {
+      const tag = y.panel || String(y.name || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+      let key = y.cat === "mix" ? "mix" : y.cat === "strip" ? "strip" : y.name === "DRUM RACK" ? "kit:pads" : (pre[y.cat] || "") + (y.cat === "return" ? String(y.name).toLowerCase() : tag);
+      if (y.cat === "modulator" && !help.devices[key]) key = "mod:" + ({ random: "modrandom" }[tag] || tag);
+      const e = byKey.get(key) || { names: [], ctls: [] };
+      e.names.push(y.name);
+      // a control a tab: by its label; where two share a label, the label's tab speaks for all of them and each has a tab of its own too, by its full name
+      const n = {}; for (const q of y.params || []) n[q.label] = (n[q.label] || 0) + 1;
+      for (const q of y.params || []) {
+        const k = y.name + "/" + q.label;
+        if (!e.ctls.some((c) => c.key === k)) e.ctls.push({ key: k, label: q.label + (n[q.label] > 1 ? " (ALL)" : ""), name: n[q.label] > 1 ? "every control labelled " + q.label + ", unless one has words of its own" : q.name });
+        if (n[q.label] > 1) e.ctls.push({ key: y.name + "/" + q.name, label: q.name.toUpperCase(), name: q.name + ": its own words, in place of " + q.label + "'s", own: true });
+      }
+      byKey.set(key, e);
+    }
+  } catch (err) { $("msg").textContent = "The engine's catalog could not be read (" + (err.message || err) + "): only the devices' words can be edited."; }
+}
 async function load() {
   const text = await (await fetch("./js/help.js", { cache: "no-store" })).text();
   const at = text.indexOf("\nexport default ");
   help = JSON.parse(text.slice(at + "\nexport default ".length).trim().replace(/;$/, ""));
   help.devices ||= {}; help.controls ||= {};
+  await catalog();
   list();
 }
+const ctlsOf = (key) => (byKey.get(key) || { ctls: [] }).ctls;
+const owned = () => new Set([...byKey.values()].flatMap((e) => e.ctls.map((c) => c.key)));
 function list() {
-  const f = $("find").value.trim().toLowerCase();
-  for (const [ul, group] of [[$("devs"), "devices"], [$("ctls"), "controls"]]) {
-    ul.innerHTML = "";
-    for (const k of Object.keys(help[group]).sort()) {
-      if (f && !k.toLowerCase().includes(f) && !help[group][k].toLowerCase().includes(f)) continue;
-      const li = document.createElement("li"), n = help[group][k].split("\n").filter((l) => l.trim()).length;
-      li.textContent = k; li.title = k;
-      const s = document.createElement("span"); s.className = "n"; s.textContent = n + " lines"; li.prepend(s);
-      if (cur && cur.group === group && cur.key === k) li.className = "on";
-      li.onclick = () => pick(group, k);
-      ul.append(li);
-    }
+  const f = $("find").value.trim().toLowerCase(), mine = owned();
+  const ul = $("devs"); ul.innerHTML = "";
+  for (const k of Object.keys(help.devices).sort()) {
+    const cs = ctlsOf(k), words = (t) => t && t.toLowerCase().includes(f);
+    if (f && !k.toLowerCase().includes(f) && !words(help.devices[k]) && !cs.some((c) => c.key.toLowerCase().includes(f) || words(help.controls[c.key]))) continue;
+    const req = cs.filter((c) => !c.own), li = document.createElement("li"), n = req.filter((c) => (help.controls[c.key] || "").trim()).length;     // (a control's own words beside its shared label's are not counted)
+    li.textContent = k; li.title = k + (byKey.get(k) ? ": " + byKey.get(k).names.join(", ") : "");
+    const s = document.createElement("span"); s.className = "n"; s.textContent = req.length ? n + "/" + req.length : ""; li.prepend(s);
+    if (cur && cur.dev === k) li.className = "on";
+    li.onclick = () => pick(k, null);
+    ul.append(li);
+  }
+  const uc = $("ctls"); uc.innerHTML = "";              // words kept for a control no device of the catalog has (a label since renamed)
+  for (const k of Object.keys(help.controls).sort().filter((k) => !mine.has(k) && (!f || k.toLowerCase().includes(f)))) {
+    const li = document.createElement("li"); li.textContent = k; li.title = k;
+    if (cur && cur.ctl === k && !cur.dev) li.className = "on";
+    li.onclick = () => pick(null, k);
+    uc.append(li);
   }
 }
-function pick(group, key) {
-  cur = { group, key };
-  $("key").textContent = (group === "devices" ? "device " : "control ") + key;
-  $("text").disabled = false; $("text").value = help[group][key] || "";
-  $("del").style.visibility = group === "controls" ? "visible" : "hidden";
-  preview(); list();
+function tabs() {
+  const box = $("tabs"); box.innerHTML = "";
+  if (!cur.dev) return;
+  const mk = (label, ctl, cls) => { const b = document.createElement("span"); b.className = "tab " + cls + (cur.ctl === ctl ? " on" : ""); b.textContent = label; b.onclick = () => pick(cur.dev, ctl); box.append(b); return b; };
+  mk("DEVICE HELP", null, "first" + (help.devices[cur.dev] ? " has" : ""));
+  for (const c of ctlsOf(cur.dev)) mk(c.label, c.key, (help.controls[c.key] || "").trim() ? "has" : "").title = c.key + ": " + c.name;
+}
+function pick(dev, ctl) {
+  cur = { dev, ctl };
+  const t = $("text");
+  t.disabled = false;
+  if (ctl) {
+    const c = ctlsOf(dev).find((q) => q.key === ctl);
+    $("key").textContent = "control " + ctl; $("meta").textContent = c ? c.name : "";
+    t.value = help.controls[ctl] || "";
+  } else { $("key").textContent = "device " + dev; $("meta").textContent = byKey.get(dev) ? "speaks for " + byKey.get(dev).names.join(", ") : ""; t.value = help.devices[dev] || ""; }
+  $("del").style.visibility = ctl ? "visible" : "hidden";
+  $("shape").innerHTML = ctl ? SHAPE_CTL : SHAPE_DEV;
+  tabs(); preview(); list(); t.focus();
 }
 function preview() {
-  const v = $("text").value, lines = v.split("\n").filter((l) => l.trim()), out = [], warn = [];
-  out.push('<div class="t">' + esc(cur ? cur.key.replace(/^[a-z]+:/, "") : "") + "</div>");
+  if (!cur) return;
+  const v = $("text").value, warn = [];
+  if (cur.ctl) {
+    const c = ctlsOf(cur.dev).find((q) => q.key === cur.ctl), n = v.trim().length;
+    $("prev").innerHTML = '<div class="t">' + esc(c ? c.label : cur.ctl.split("/")[1]) + '  50 %</div><div class="p">' + esc(v.trim()) + "</div>";
+    $("budget").innerHTML = '<span class="' + (n > 260 ? "warn" : "") + '">' + n + " letters</span>";
+    return;
+  }
+  const lines = v.split("\n").filter((l) => l.trim()), out = [];
+  out.push('<div class="t">' + esc(cur.dev.replace(/^[a-z]+:/, "")) + "</div>");
   lines.forEach((l, i) => {
     l = l.trim();
     if (l.startsWith("# ")) { out.push('<div class="h">' + esc(l.slice(2)) + "</div>"); if (l.length - 2 > 14) warn.push("heading over 14 letters: " + l); }
@@ -112,17 +178,15 @@ function preview() {
   $("budget").innerHTML = '<span class="' + (n > 13 ? "bad" : n > 11 ? "warn" : "") + '">' + n + " lines</span>" + (warn.length ? '<br><span class="warn">' + warn.map(esc).join("<br>") + "</span>" : "");
 }
 const esc = (s) => s.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c]);
-$("text").oninput = () => { if (!cur) return; help[cur.group][cur.key] = $("text").value; dirty = true; $("msg").textContent = "Not saved yet."; preview(); };
-$("find").oninput = list;
-$("add").onclick = () => {
-  const k = $("newkey").value.trim().toUpperCase();
-  if (!/^[^/]+\/.+$/.test(k)) { $("msg").textContent = "A control's key is DEVICE/LABEL, for example DRIVE/TONE."; return; }
-  if (!(k in help.controls)) help.controls[k] = "";
-  $("newkey").value = ""; dirty = true; pick("controls", k);
+$("text").oninput = () => {
+  if (!cur) return;
+  if (cur.ctl) help.controls[cur.ctl] = $("text").value; else help.devices[cur.dev] = $("text").value;
+  dirty = true; $("msg").textContent = "Not saved yet."; preview(); tabs();
 };
-$("del").onclick = () => { if (!cur || cur.group !== "controls") return; delete help.controls[cur.key]; cur = null; $("text").value = ""; $("text").disabled = true; $("key").textContent = "choose a key"; dirty = true; $("msg").textContent = "Not saved yet."; preview(); list(); };
+$("find").oninput = list;
+$("del").onclick = () => { if (!cur || !cur.ctl) return; delete help.controls[cur.ctl]; $("text").value = ""; dirty = true; $("msg").textContent = "Not saved yet."; preview(); tabs(); list(); };
 $("save").onclick = async () => {
-  const keep = { devices: help.devices, controls: Object.fromEntries(Object.entries(help.controls).filter(([, v]) => v.trim())) };
+  const keep = { devices: help.devices, controls: Object.fromEntries(Object.entries(help.controls).filter(([, v]) => v.trim()).sort()) };
   try {
     const r = await fetch("./help-save", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(keep) }), j = await r.json();
     if (!j.ok) throw new Error(j.why || r.status);

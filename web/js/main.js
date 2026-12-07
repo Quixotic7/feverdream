@@ -665,9 +665,12 @@ function resetPar(dv, p) {                              // a double click: back 
 let helpDev = "";
 const HELPKEYS = new URLSearchParams(location.search).has("helpkeys");
 function turn(dv, p, x, y, w, h, what, idle) {    // drag up and down to turn it. idle: why it does nothing as things stand, if it does nothing
-  const hk = (helpDev || "TRACK") + "/" + p.label, own = HELP.controls && HELP.controls[hk];
-  const use = "\n# USING IT\n" + (lockStep >= 0 && p.lock ? (p.lock === 2 ? "- Locked on step " + (lockStep + 1) + ": Alt-click to take the lock off" : "- Drag to lock it on step " + (lockStep + 1)) : "- Drag up or down to turn it")
-    + "\n- Double-click: its first value\n- Hold " + CMDKEY + ": snap to common values";
+  // by the device's name in the catalog, so every copy of it says the same; first by the control's full name ("QUARTET/Delay
+  // Spacing"), for a label two of a device's controls share, then by its label
+  const dk = p.dev || helpDev || "TRACK", hk = dk + "/" + p.label, nk = p.name ? dk + "/" + p.name : "", own = HELP.controls && ((nk && HELP.controls[nk]) || HELP.controls[hk]);
+  // what it does is the help's (web/js/help.js, "DEVICE/LABEL"); how a knob is turned is not repeated on every knob. Only a step
+  // chosen for locks changes what turning it does, and that is said
+  const use = lockStep >= 0 && p.lock ? "\n# LOCK\n" + (p.lock === 2 ? "- Locked on step " + (lockStep + 1) + ": Alt-click or REMOVE LOCK takes it off" : "- Turn it to lock it on step " + (lockStep + 1)) : "";
   const tip = (what || p.label) + "  " + p.text + (own ? "\n" + own : "") + (idle ? "\n- It does nothing now: " + idle : "") + use + (HELPKEYS ? "\n# HELP KEY\n- " + hk : "");
   const cl = claimed(dv, p, x, y, w, h, what || p.label, undefined, false);      // (a knob: knobCell boxes it)
   if (cl) return cl.over;
@@ -4217,7 +4220,20 @@ function drawMenu(again) {                              // a list to choose from
 }
 // a device's fold is its track's: the chosen track's devices fold apart from another's at the same place (the master's, its own)
 function fkey(key) { return (showMaster ? "M:" : sel.t + ":") + key; }
+// What a device paints is measured while its body is drawn (the canvas's own calls are watched): a device whose picture
+// or controls reach past its frame is made that much wider, so nothing of it is drawn over its edge (devWiden, by name)
+const devWiden = new Map();
+let paintBox = null;
+{
+  const fr = g.fillRect.bind(g), di = g.drawImage.bind(g);
+  const note = (x, y, w, h) => { const b = paintBox; if (!b) return; const t = g.getTransform(), X0 = (t.a * x + t.e) / SS, Y0 = (t.d * y + t.f) / SS, X1 = X0 + (t.a * w) / SS, Y1 = Y0 + (t.d * h) / SS;
+    if (X0 < b.l) b.l = X0; if (X1 > b.r) b.r = X1; if (Y0 < b.t) b.t = Y0; if (Y1 > b.b) b.b = Y1; };
+  g.fillRect = (x, y, w, h) => { note(x, y, w, h); fr(x, y, w, h); };
+  g.drawImage = (...a) => { if (paintBox) { if (a.length >= 5) note(a[a.length - 4], a[a.length - 3], a[a.length - 2], a[a.length - 1]); else note(a[1], a[2], a[0].width, a[0].height); } di(...a); };
+}
 function device(x, y, w, h, key, title, body, o = {}) {     // returns its width
+  const wk = title.split("  ")[0];
+  w += devWiden.get(wk) || 0;
   const c = PAL[sel.t], acc = o.acc || ACC.dev, closed = shut[fkey(key)], on = !o.power || o.power.on, me = (seldev === key || seldev === "track") && !showMaster, edge = me ? acc : fade(acc, 0.5);
   if (me) devHeadAt = { x: x + OX + 10, y: y + 1 };
   if (closed) {
@@ -4269,9 +4285,17 @@ function device(x, y, w, h, key, title, body, o = {}) {     // returns its width
     xr -= 2;
   }
   if (o.tools) o.tools(xr, y + 2);
-  if (o.help) hit(x + 1, y + DH, w - 2, h - DH - 1, { tip: name + "\n" + (String(o.help).includes("\n") ? o.help : "- " + o.help) });      // what it has to explain: the Info box's, not written on it
+  // (its help is its title bar's alone: the panel's empty ground between its controls says nothing, so the Info box is not
+  // changed by the pointer crossing it on the way from one control to the next)
   FG = DACC = acc;                                      // its picture is drawn in its own colour
+  paintBox = { l: 1e9, r: -1e9, t: 1e9, b: -1e9 };
   helpDev = title.split("  ")[0].replace(/\s+\d+$/, ""); body(x + 4, y + DH + 4); helpDev = "";      // (helpDev: whose controls these are, for their words in web/js/help.js)
+  { // what it painted reaches past its frame (a picture, a row of buttons): it is made that much wider from the next frame on
+    const b = paintBox; paintBox = null;
+    const over = b.l <= b.r ? Math.ceil(b.r - (x + OX + w - 3)) : 0;
+    if (over > 0) devWiden.set(wk, Math.min(24, (devWiden.get(wk) || 0) + over));
+    if (devCheck) devCheck.end(title, b, x + OX, y, w - 3, h);
+  }
   FG = INK;
   if (!on) dith(x + 1, y + DH + 1, w - 2, h - DH - 2, "d75", PAPER);      // switched off: its picture fades
   return w;
@@ -5153,8 +5177,7 @@ const plainW = (m) => Math.max(2, Math.ceil(m.size / 3)) * GW + 8;
 function drawPlain(x, y, dv, m) {
   const list = [...m.values()], cols = Math.max(2, Math.ceil(list.length / 3));
   list.forEach((p, i) => knobCell(dv, p, x + (i % cols) * GW, y + Math.floor(i / cols) * 38, p.label, GW));
-  text(x, y + Math.ceil(list.length / cols) * 38 + 2, "PLAIN PANEL", DIM);
-  hit(x, y + Math.ceil(list.length / cols) * 38, cols * GW, 10, { tip: "This device has no picture of its own yet. Its values are these knobs: drag one up or down" });
+  // (no "plain panel" words on it: what it is, is its title bar's help)
 }
 // A kit pad's routing (docs/M0-AUDIT.md 16). The picture is the track's chain of effects, left to right, with a
 // node before each effect and one past the last: the pad's sound comes in at the bright node and passes what lies to
@@ -5429,7 +5452,58 @@ function qtRelease(view) {
 // its expanded view in turn, every output dragged to every input that can be seen, through the page's own pointer
 // handlers, a frame drawn at each step; each time the cable made must be the pair that was lit, and its rope's ends on
 // their points. It answers in the console and in window.fdSelfTest.result.
+// ?selftest: which devices paint past their frames (paintBox, below), kept by device
+let devCheck = new URLSearchParams(location.search).has("selftest") ? { found: new Map(), seen: new Set(),
+  end(title, b, x, y, w, h) { this.seen.add(title.split("  ")[0]); if (!b || b.l > b.r) return;
+    const out = { left: Math.max(0, Math.round(x - b.l)), right: Math.max(0, Math.round(b.r - (x + w))), top: Math.max(0, Math.round(y - b.t)), bottom: Math.max(0, Math.round(b.b - (y + h))) };
+    if (out.left + out.right + out.top + out.bottom > 0) this.found.set(title.split("  ")[0], out); } } : null;
 if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
+  cmd: (...a) => send(...a),                            // (a command from the console, as the page sends it)
+  // every device in turn on track 2, each one's picture posted to to (a local receiver: name, then a PNG data URL), for a
+  // person to look over
+  shots: async (to = "http://127.0.0.1:7799/") => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), frame1 = () => draw(performance.now());
+    select(1, 0); bigKey = "";
+    const shoot = async (kind, slot, name) => {
+      await wait(300); scrollX = 0; frame1();
+      let r = devRects.find((d) => d.kind === kind && d.slot === slot);
+      if (!r) return;
+      if (r.x < OX || r.x + r.w > FW) {                 // (devRects' places are the screen's, from its left edge) not all of it in sight: brought in
+        scrollX = Math.max(0, r.x - OX + scrollX - 6); frame1(); frame1();
+        r = devRects.find((d) => d.kind === kind && d.slot === slot);
+      }
+      const X = Math.max(0, r.x - 3) * SS, Y = (r.y - 3) * SS, Wd = Math.min(FW * SS - X, (r.w + 6) * SS), Hd = (r.h + 6) * SS, c = document.createElement("canvas");
+      c.width = Wd; c.height = Hd; c.getContext("2d").drawImage(cv, X, Y, Wd, Hd, 0, 0, Wd, Hd);
+      await fetch(to + name.replace(/[^A-Z0-9]+/gi, "_") + ".png", { method: "POST", body: c.toDataURL("image/png") }).catch(() => {});
+    };
+    send("w_tracktype", 1, 0, 1); await wait(400);
+    for (let ei = 0; ei < 14; ei++) { send("w_engine", 1, ei, 0); await shoot("sound", 0, "inst_" + ei + "_" + (ENGINES[ei] || ei)); }
+    send("w_tracktype", 1, 2); await wait(400); await shoot("sound", 0, "kit_rack"); await shoot("sound", 1, "kit_pad");
+    send("w_tracktype", 1, 1); await shoot("sound", 0, "sampler");
+    send("w_tracktype", 1, 0, 1); await wait(400);
+    for (const [nm, k] of effectKinds()) { send("w_insert", 1, 0, k); await shoot("ins", 0, "fx_" + nm); }
+    send("w_insert", 1, 0, 0);
+    send("w_mfx", 1, 1, 0, mfxKinds()[0].kind); await wait(300);
+    for (const k of mfxKinds()) { send("w_mfx", 1, 0, 0, k.kind); await shoot("mfx", 0, "mfx_" + k.name); }
+    await shoot("seq", 0, "seq"); await shoot("mix", 0, "mix");
+    return "done";
+  },
+  // every device in turn on track 2, drawn: which paint past their frames (devCheck)
+  overflow: async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), frame1 = () => draw(performance.now());
+    devCheck.found.clear(); devCheck.seen.clear(); select(1, 0); bigKey = "";
+    const show = async () => { await wait(250); for (let i = 0; i < 6; i++) { scrollX = i * 200; frame1(); } scrollX = 0; frame1(); };
+    send("w_tracktype", 1, 0, 1); await show();
+    for (let ei = 0; ei < 16; ei++) { send("w_engine", 1, ei, 0); await show(); }
+    send("w_tracktype", 1, 2); await show();            // a kit: the rack, a pad's sampler and its drum synth
+    send("w_tracktype", 1, 1); await show();            // a sampler
+    send("w_tracktype", 1, 0, 1);
+    for (const [, k] of effectKinds()) { send("w_insert", 1, 0, k); await show(); }
+    send("w_insert", 1, 0, 0);
+    for (const k of mfxKinds()) { send("w_mfx", 1, 0, 0, k.kind); await show(); send("w_mfx", 1, 1, 0, k.kind); await show(); }
+    const r = { over: Object.fromEntries(devCheck.found), seen: [...devCheck.seen] };
+    window.fdSelfTest.overflowResult = r; console.log("overflow", JSON.stringify(r)); return r;
+  },
   // every help in web/js/help.js as a device's title bar shows it (the help and the bar's own lines), laid out at the
   // Info box's size now: which would need the wheel. Run it at the smallest window to find what is too long
   helpFit() {
@@ -6115,7 +6189,7 @@ function drawWaves(x, y) {
       fillr(x + ox, y + 52, 98, 10, over ? GREY : OFF); text(x + ox + 3, y + 54, fitw(wvTabName(k), 86), col); for (let i = 0; i < 3; i++) rect(x + ox + 90 + i, y + 56 + i, 5 - 2 * i, 1, col); }
     wvList(P(b + 2), x + ox + 102, y + 52, 47, WV_WARPW, col, "OSCILLATOR " + "AB"[o] + " WARP");
     FG = col;
-    [[1, "POS", 19], [3, "WARP", 51], [7, "UNISON", 90], [8, "DETUNE", 123]].forEach(([id, l, cx]) => K(b + id, ox + cx, 65, l, id === 7 || id === 8 ? 36 : 32));
+    [[1, "POS", 8], [3, "WARP", 40], [7, "UNISON", 72], [8, "DETUNE", 110]].forEach(([id, l, cx]) => K(b + id, ox + cx, 65, l, id === 7 || id === 8 ? 38 : 32));      // (cells side by side: UNISON and DETUNE ran into each other)
     [[4, "OCT", 0, 24], [5, "SEMI", 25, 30], [6, "FINE", 56, 29], [9, "SPREAD", 86, 40], [11, "PAN", 128, 22]].forEach(([id, l, nx, nw]) => numCell(2, P(b + id), x + ox + nx, y + 108, nw, l, col));
   });
   { const mx = x + 318; section(mx, y, 93, "MIX", GN, 128); FG = GN;      // MIX: A, B, SUB; SUB WAVE and SUB OCT as lists
@@ -6337,9 +6411,9 @@ function drawStrum(x, y) {
   const P = (i) => par.get(i), c = PAL[sel.t], K = (id, kx, ky, l, cw = 38) => knobCell(2, P(id), kx, ky, l, cw);
   if (!P(27)) return;
   const DEVC = ACC.dev, GN = PAL[2] || "#4bd26b", Y = "#f2d22e", O = "#f07a28", PK = "#f25fa7";
-  const keys = (kx, ky, p, words, col, w) => {           // a row of keys, the one in use lit (brow)
+  const keys = (kx, ky, p, words, col, w, pad = 8) => {  // a row of keys, the one in use lit (brow); each as wide as its word and pad, or w
     let bx = kx;
-    words.forEach((wd, i) => { const bw = w || tw(wd) + 8, on = val(p) - p.min === i;
+    words.forEach((wd, i) => { const bw = w || tw(wd) + pad, on = val(p) - p.min === i;
       button(bx, ky, bw, 10, wd, on, { tip: p.label + ": " + wd + (on ? ", as it is" : ". Click for it"), click: () => { setInt(2, p, p.min + i); say(p.label + " " + wd + "."); }, menu: (pt) => modWithMenu(2, p, pt) }, col); bx += bw + 1; });
   };
   const tu = val(P(0)), ch = val(P(16));
@@ -6371,7 +6445,7 @@ function drawStrum(x, y) {
   text(x, y + 51, "FORCE BY", DIM); keys(x, y + 61, P(27), ["VEL", "PRESS"], Y);
   x += 85;
   section(x, y, 78, "BODY", O, 128);
-  keys(x, y + 11, P(8), ["WOOD", "STEEL", "BOX"], O, 24);
+  keys(x, y + 11, P(8), ["WOOD", "STEEL", "BOX"], O, 0, 4);      // (each its own width: STEEL did not fit a fixed one, and ran into its neighbours)
   K(9, x, y + 25, "SIZE"); K(11, x + 38, y + 25, "AMP"); K(10, x, y + 63, "MIX"); K(12, x + 38, y + 63, "DRIVE");      // (MIX and DRIVE a row under SIZE and AMP: the lead, 11.14)
   x += 85;
   section(x, y, 76, "STRUM", PK, 128);
@@ -6731,8 +6805,9 @@ function drawEvil(x, y) {
   const GN = ACC.ok, DV = ACC.dev, O = ACC.fx, YE = ACC.clip;
   // PAL: the machine, the clock, then the chosen modulator
   let sx = x;
-  section(sx, y, 282, "PAL", GN);
-  text(sx, y + 125, "CLOCK", DIM); choice(sx + 32, y + 123, 68, 2, P(EV.CLOCK), ["50", "X2", "X4"], GN);      // (under the machine and its room: 11.11)
+  const SH = 136;                                       // (its sections a little taller than most, so the clock's row under the machine sits inside PAL's frame)
+  section(sx, y, 282, "PAL", GN, SH);
+  text(sx, y + 126, "CLOCK", DIM); choice(sx + 32, y + 124, 68, 2, P(EV.CLOCK), ["50", "X2", "X4"], GN);      // (under the machine and its room: 11.11)
   well(sx, Y(13), 104, EVR.H + 4, GN); evMachine(sx + 2, Y(15), 1, V); evRoom(sx + 2, Y(15), 1, V, false);
   hit(sx, Y(13), 104, EVR.H + 4, { tip: "The Evil Genius: the SID chip's brain. Its liquid boils by PAL's frame clock; it laughs while a note sounds; the left screen is the wave leaving the chip, the right one modulator " + (evMod + 1) });
   const x0 = sx + 110, k = evMod, w = val(P(EV.PAL(k, 0))), to = val(P(EV.PAL(k, 1))), chord = w >= 8, own = w === 7;
@@ -6752,7 +6827,7 @@ function drawEvil(x, y) {
   K(EV.PAL(k, 2), x0, Y(80), "SPEED", 43); if (chord && evPitch(to)) { const dp = P(EV.PAL(k, 3)), r = evRange(dp.v); knobCell(2, { ...dp, text: r ? (r > 0 ? "UP " : "DOWN ") + Math.abs(r) : "OFF" }, x0 + 43, Y(80), "RANGE", 43); } else K(EV.PAL(k, 3), x0 + 43, Y(80), "DEPTH", 43); K(EV.PAL(k, 4), x0 + 86, Y(80), "PHASE", 43); K(EV.PAL(k, 5), x0 + 129, Y(80), "FADE", 43);
   text(x0, Y(119), "TRIG", DIM); choice(x0 + 26, Y(117), 112, 2, P(EV.PAL(k, 6)), ["FREE", "NOTE", "ONCE", "HOLD"], GN);
   // OSC: the three oscillators' waves side by side, the chosen one framed; S or R where one syncs or rings the next
-  sx += 291; section(sx, y, 150, "OSC", DV);
+  sx += 291; section(sx, y, 150, "OSC", DV, SH);
   for (let n = 0; n < 3; n++) {
     const wx = sx + n * 51, me = n === evOsc, b = EV_BITS[val(P(EV.OSC(n, 0)))], md = val(P(EV.OSC(n, 4)));
     well(wx, Y(13), 48, 38, me ? INK : GREY); evOscWave(wx + 10, Y(17), 35, 30, b, P(EV.OSC(n, 3)).v, me ? DV : DIM);
@@ -6768,7 +6843,7 @@ function drawEvil(x, y) {
   evBits(sx + 97, Y(64), ["SYNC", "RING"], om, EV_PK, 26, (l, on) => l + " by oscillator " + by + ", " + (on ? "on" : "off") + (l === "RING" ? ": rings on its triangle" : ": begins again with it"), (nb) => setInt(2, P(EV.OSC(evOsc, 4)), nb & 3));
   K(EV.OSC(evOsc, 1), sx, Y(78), "COARSE"); K(EV.OSC(evOsc, 2), sx + 37, Y(78), "FINE"); K(EV.OSC(evOsc, 3), sx + 74, Y(78), "WIDTH"); K(EV.DETUNE, sx + 111, Y(78), "DETUNE");
   // FILTER: the curve the bits make, the bits, and which oscillators pass through it
-  sx += 159; section(sx, y, 130, "FILTER", O);
+  sx += 159; section(sx, y, 130, "FILTER", O, SH);
   const mode = val(P(EV.MODE)), fin = val(P(EV.IN));
   const evCut = S.live && S.live.length > 32 && S.live[32] >= 0 ? S.live[32] : P(EV.FREQ).v;      // the cutoff the newest voice has now, its envelope, key and PAL in it (9.5)
   well(sx, Y(13), 130, 40, O); evFilterCurve(sx + 1, Y(14), 128, 38, mode, evCut, P(EV.RES).v, O); text(sx + 3, Y(15), String(val(P(EV.FREQ))), INK);
@@ -6779,7 +6854,7 @@ function drawEvil(x, y) {
   K(EV.FREQ, sx, Y(72), "FREQ", 32); K(EV.RES, sx + 32, Y(72), "RES", 32); K(EV.FENV, sx + 64, Y(72), "ENV", 32); K(EV.KEY, sx + 96, Y(72), "KEY", 32);
   text(sx, Y(114), "CHIP", DIM); choice(sx + 26, Y(112), 70, 2, P(EV.CHIP), ["6581", "8580"], O);
   // ENV: the chip's three envelopes and the filter's, a tab each
-  sx += 139; section(sx, y, 104, "ENV", YE);
+  sx += 139; section(sx, y, 104, "ENV", YE, SH);
   ["1", "2", "3", "FILTER"].forEach((l, i) => button(sx + [0, 15, 30, 45][i], Y(13), i < 3 ? 14 : 40, 11, l, i === evEnv, { tip: i < 3 ? "The chip's envelope " + l + ", for oscillator " + l : "The filter's envelope, a software one: the chip has none", click: () => { evEnv = i; } }, YE));
   const ids = evEnv < 3 ? [0, 1, 2, 3].map((f) => EV.ENV(evEnv, f)) : [EV.FA, EV.FD, EV.FS, EV.FR], ps = ids.map(P);
   well(sx, Y(26), 104, 34, YE); envPic(sx + 1, Y(27), 102, 32, ps[0].v, ps[1].v, ps[2].v, ps[3].v, evEnv === 3 ? (S.live ? [S.live[1], S.live[2]] : null) : NOTE, 2, ps,
@@ -6789,7 +6864,7 @@ function drawEvil(x, y) {
   if (evEnv === 1 || evEnv === 2) { const lp = P(evEnv === 1 ? EV.LINK2 : EV.LINK3), on = val(lp) > 0; button(sx + 64, Y(107), 40, 11, "LINK", on, { tip: "Envelope " + (evEnv + 1) + (on ? " follows envelope 1. Click to give it its own" : " is its own. Click for it to follow envelope 1"), click: () => setInt(2, lp, on ? 0 : 1) }, YE); }
   if (evEnv === 3) K(EV.FENV, sx + 64, Y(98), "ENV", 40);
   // VOICE
-  sx += 113; section(sx, y, 111, "VOICE", EV_VI);
+  sx += 113; section(sx, y, 111, "VOICE", EV_VI, SH);
   choice(sx, Y(13), 70, 2, P(EV.VMODE), ["POLY", "MONO"], EV_VI);
   K(EV.UNISON, sx, Y(27), "UNISON"); K(EV.UDET, sx + 37, Y(27), "DETUNE"); K(EV.SPREAD, sx + 74, Y(27), "SPREAD");
   K(EV.PORTA, sx, Y(65), "PORTA"); K(EV.VEL, sx + 37, Y(65), "VEL"); K(EV.LEVEL, sx + 74, Y(65), "LEVEL");
@@ -7558,7 +7633,8 @@ function drawEcf(k, x, y, dv, m) {
     pad2(x, y, W, H, dv, P(0), P(1), "Limiter: nothing passes the two lines. Drag across for the gain into it, " + P(0).text + ", up and down for the ceiling, " + P(1).text + ". The bar beside it is how much it is holding back"); }
   }
   let kx = x;
-  lab.forEach((l, i) => { const q = P(i), cw = ecfCell(k, i); if (cw > 34) numCell(dv, q, kx, y + 80, cw - 2, l, c); else knobCell(dv, q, kx, y + 76, l, 34); kx += cw; });
+  // a value in words (a time, a mode) as a number under its name, its name on the knobs' row and kept clear of the knob before it
+  lab.forEach((l, i) => { const q = P(i), cw = ecfCell(k, i); if (cw > 34) numCell(dv, q, kx + 6, y + 76, cw - 8, l, c); else knobCell(dv, q, kx, y + 76, l, 34); kx += cw; });
 }
 
 // ---- MULTI, the multisample player (docs/M0-AUDIT.md 101). Where the engine has files (the Move, the desk host) an
@@ -10788,14 +10864,30 @@ function infoRows(words, cols, c = ACC.browser) {
   }
   return rows;
 }
-function drawInfo(tip) {
+// The Info box takes what the pointer is on only once it rests there: on the same thing for INFO_REST ms, the pointer
+// moving slowly the while; crossing other things on the way does not change it. A press, a drag and a finger change it
+// at once, and once it has settled on a thing it follows that thing's words as they change (a value turned)
+const INFO_REST = 150, INFO_FAST = 0.25;                // ms; points a millisecond: faster than this is passing over
+let infoWho = "", infoWhoAt = 0, infoSettled = "", infoNow = false, infoFastAt = 0, infoLast = null;
+function infoPointer(e) {                               // a pointer's move: how fast it goes
+  const t = performance.now(), l = infoLast;
+  infoLast = { x: e.clientX, y: e.clientY, t };
+  if (l && t > l.t && Math.hypot(e.clientX - l.x, e.clientY - l.y) / (t - l.t) > INFO_FAST) infoFastAt = t;
+}
+function drawInfo(tip, who = "") {
   if (!infoOn()) return;
   const y = infoTop(), h = H - STAT - y, w = BWID, c = ACC.browser, inside = mouse.x >= 0 && mouse.x < w && mouse.y >= y && mouse.y < y + h;
   panel(0, y + 1, w - 2, h - 2, GREY);
   const oc = hit(1, y + 1, 12, 10, { tip: "Shut the Info box. The ? at the lower left opens it again", click: () => { ui.info = false; keep(); } });
   fillr(3, y + 3, 10, 9, oc ? GREY : OFF); rect(5, y + 7, 6, 1, INK);
   text(17, y + 4, "?", c); text(28, y + 4, "INFO", INK);
-  if (tip && !inside) infoText = tip;
+  if (tip && !inside) {
+    if (who !== infoWho) { infoWho = who; infoWhoAt = performance.now(); }
+    const t = performance.now(), rested = t - infoWhoAt >= INFO_REST && t - infoFastAt >= INFO_REST;
+    const held = drag && drag.r && who === drag.r.x + "," + drag.r.y + "," + drag.r.w + "," + drag.r.h;      // (what is being dragged, not what the pointer crosses meanwhile)
+    if (infoNow || held || who === infoSettled || who.startsWith("!") || (rested && !drag)) { infoText = tip; infoSettled = who; }
+  }
+  infoNow = false;
   const words = (infoText || "Point at anything to read what it is and what it does.\nThis box shuts with the ? at the lower left.").toUpperCase();
   const rows = infoRows(words, Math.max(48, w - 13), c);
   const total = rows.reduce((a, r) => a + r[2], 0), view = total > h - 22 ? h - 32 : h - 22, over = Math.max(0, total - view);     // (the last row kept for MORE when it does not all fit)
@@ -10840,7 +10932,7 @@ function drawStatus() {
   text(PHONE ? 4 : 18, H - 10, fitw(status, W - (PHONE ? 8 : 22)));
   const heard = flashing ? flash.text : helpFlat(pointed) || "READY.";
   if (heard !== said) { said = heard; words.textContent = heard; }
-  drawInfo(prompt || (over && !(drag && carry) ? over.tip : null));
+  drawInfo(prompt || (over && !(drag && carry) ? over.tip : null), prompt ? "!" + prompt.slice(0, 24) : over ? over.x + "," + over.y + "," + over.w + "," + over.h : "");
   if (menu && infoOn()) drawMenu(true);                 // a list that reaches down over the Info box stays whole
   const cur = drag && drag.r.cursor ? drag.r.cursor : !drag && topHit && topHit.cursor ? topHit.cursor : "default";
   if (cv.style.cursor !== cur) cv.style.cursor = cur;
@@ -11143,6 +11235,7 @@ cv.addEventListener("pointerdown", (e) => {
   cv.focus();
   gest.begin();
   lastPtr = e.pointerType || "mouse";
+  infoNow = true;                                       // (a press: the Info box takes what is under it at once)
   if (touchDown(e)) return;                             // a second finger: Cmd held, or the start of a two-finger gesture
   const p = at(e);
   mouse = p;
@@ -11179,6 +11272,7 @@ function holdWatch() {                                  // a press kept still fo
 }
 cv.addEventListener("pointermove", (e) => {
   if (touchMove(e)) return;                             // a second finger's, or a two-finger gesture's
+  infoPointer(e);
   mouse = at(e); altHeld = e.altKey; cmdHeld = e.metaKey || e.ctrlKey || touchCmd();
   if (!drag || drag.dead) return;
   const d = { dx: mouse.x - drag.p.x, dy: mouse.y - drag.p.y };
@@ -11457,3 +11551,8 @@ addEventListener("keyup", (e) => { const h = held.get(e.code || e.key); if (h) {
 addEventListener("resize", fit);
 fit();
 requestAnimationFrame(frame);
+
+// ?selftest&shots: the devices' pictures taken by themselves once the page is in (fdSelfTest.shots)
+if (window.fdSelfTest && new URLSearchParams(location.search).has("shots")) {
+  const go = setInterval(() => { if (S && view === "main" && CAT) { clearInterval(go); setTimeout(() => window.fdSelfTest.shots().then((r) => { window.fdSelfTest.shotsResult = r; console.log("shots", r); }), 1500); } }, 500);
+}

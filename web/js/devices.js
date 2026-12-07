@@ -81,7 +81,7 @@ export function params(cat, dev, locked, played) {
     const at = pl ? (pl.abs !== undefined ? pl.abs : base + (pl.off || 0)) + (pl.over || 0) : 0;      // (what a source adds does not reach a value its step locked; ELASTICAT's own matrix does)
     const lk = q.lock && locked ? locked(q.id) : !pl ? undefined : q.kind === K_CONT ? Math.max(0, Math.min(1, at)) : Math.max(q.min, Math.min(q.max, Math.round(at))), raw = lk !== undefined ? lk : base;
     const stepLk = lk !== undefined && (!pl || pl.step);      // a step's lock, drawn as one; a value a source moves is not (docs/DEVICES-PLAN.md 7.2)
-    m.set(q.id, { id: q.id, label: q.label, name: q.name, v: norm(q, raw), text: words(cat, q, raw), kind: q.kind, min: q.min, max: q.max, lock: stepLk ? 2 : q.lock ? 1 : 0, live: lk !== undefined && !stepLk, def: norm(q, q.def), unit: q.unit, q });
+    m.set(q.id, { id: q.id, label: q.label, name: q.name, v: norm(q, raw), text: words(cat, q, raw), kind: q.kind, min: q.min, max: q.max, lock: stepLk ? 2 : q.lock ? 1 : 0, live: lk !== undefined && !stepLk, def: norm(q, q.def), unit: q.unit, q, dev: y.name });      // dev: its device's name in the catalog, which its words in web/js/help.js go by
   }
   return m;
 }
