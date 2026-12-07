@@ -986,15 +986,17 @@ function modWithMenu(dv, p, pt) {
   const n = modN(), inst = instOf(sel.t, dv), nm = p.label, T = model.tracks[sel.t];
   const cap = p.kind !== 0 ? 0 : dv >= DV_MOD1 ? Math.min(n, dv - DV_MOD1) : n, reach = dv !== 1 && !(dv >= 6 && dv <= 9) && dv !== 16 && dv !== 17 && !(dv === 2 && T.type === 3);
   const mac = !!inst && T.type !== 4 && macReach(dv) ? [{ label: "MAP TO MACRO", tip: "The track's macros: one of them holds " + nm + " and moves it", pick: () => setTimeout(() => macroMenu(dv, p, pt), 0) }] : [];
-  if (!inst || (!reach && !mac.length)) return;
-  if (!reach || p.kind !== 0) return mac.length ? openMenu(pt.x, pt.y, fitw(nm, 80), mac) : undefined;
+  // Alt's action, for a finger that has no Alt: the value's lock off the chosen steps
+  const alt = lockStep >= 0 && p.lock ? [{ label: "REMOVE LOCK", tip: "Take " + nm + "'s lock off " + lockWords().toLowerCase() + ". Alt-click does the same", pick: () => unlockPar(dv, p) }, { sep: true }] : [];
+  if (!inst || (!reach && !mac.length)) return alt.length ? openMenu(pt.x, pt.y, fitw(nm, 80), alt.slice(0, 1)) : undefined;
+  if (!reach || p.kind !== 0) return mac.length || alt.length ? openMenu(pt.x, pt.y, fitw(nm, 80), [...alt, ...mac].filter((it, i, a) => !(it.sep && i === a.length - 1))) : undefined;
   const items = Array.from({ length: cap }, (_, i) => {
     const m = mapFor(inst, p.id, ML_MOD, i), sn = modName(i);
     return { label: sn + (m ? "  " + pc(m[5]) : ""), on: !!m, tip: m ? sn + " moves " + nm + " " + pc(m[5]) + ". Click to take that away" : "Have " + sn + " move " + nm + " by half its turn: drag the knob while " + sn + " is mapped for another depth",
       pick: () => { send("w_map", sel.t, inst, p.id, ML_MOD, i, m ? 4 : 0, m ? 0 : 0.5); say(m ? nm + " NO LONGER FOLLOWS " + sn + "." : sn + " MOVES " + nm + " +50 %."); } };
   });
   if (!items.length) items.push({ label: "OPEN THE MODULATORS", tip: "This track has no modulator yet: the track bar's second tab holds them", pick: () => { ui.side = "mod"; keep(); say(modWords()); } });
-  openMenu(pt.x, pt.y, "MODULATE " + fitw(nm, 80) + " WITH", [...mac, ...items]);
+  openMenu(pt.x, pt.y, alt.length ? fitw(nm, 80) : "MODULATE " + fitw(nm, 80) + " WITH", [...alt, ...mac, ...items]);
 }
 // LFO: one cycle of its wave as SHAPE and BEND make it, the dot where it is now
 function lfoAt(shape, bend, p) {
@@ -4085,7 +4087,7 @@ function drawBrowser() {                                // returns its width
   else if (yours && items.length < 2) text(rx + 3, ly + RH + 2, "NONE YET.", DIM);
   if (total > lh) { const th = Math.max(8, Math.round(lh * lh / total)); rect(bw - 5, ly + Math.round(bscroll / (total - lh) * (lh - th)), 2, th, fade(c, 0.7)); }
   else if (lh - total > 78 && rw >= 100 && !ph) sunset(rx + 2, bot - 74, rw - 6, 70);
-  hits.push({ x: rx, y: ly, w: rw, h: lh, wheel: (dx, dy) => { bscroll += dy; }, pan: { start: () => bscroll, drag: (d, v0) => { bscroll = v0 - d.dy; } } });
+  hits.push({ x: rx, y: ly, w: rw, h: lh, list: true, wheel: (dx, dy) => { bscroll += dy; }, pan: { start: () => bscroll, drag: (d, v0) => { bscroll = v0 - d.dy; } } });
   if (ph) drawHear(rx, bot - 2 - ph, rw + 1, ph, c, chosen);
   const overS = grip(bw - 4, top, 8, bot - top, { tip: "Drag to resize the browser", cursor: "ew-resize", start: () => bw, drag: (d, v0) => { ui.bw2 = Math.max(190, Math.min(max, v0 + d.dx)); } });
   if (overS || (drag && drag.r.cursor === "ew-resize")) rect(bw - 1, top, 1, bot - top, c);
@@ -4109,7 +4111,7 @@ function swapIcon(x, y, c) { rect(x, y + 1, 7, 1, c); rect(x + 5, y, 1, 3, c); r
 // has one, and a list made straight from INSERTS had an empty place in it there: a list with one could not be measured,
 // and was not drawn
 const effectKinds = () => INSERTS.map((nm, k) => [nm, k]).filter(([nm, k]) => k && nm);
-function openMenu(x, y, title, items) { menu = { x, y, title, items }; }
+function openMenu(x, y, title, items) { menu = { x, y, title, items, finger: lastPtr !== "mouse" }; }     // (opened by a finger: its rows are spaced for one)
 function drawMenu(again) {                              // a list to choose from, over everything; a click elsewhere shuts it. again: painted once more, over the Info box, which is drawn after it
   if (again && !menu) return;
   const hitm = again ? (x, y, w, h) => mouse.x >= x && mouse.x < x + w && mouse.y >= y && mouse.y < y + h : hit;
@@ -4117,18 +4119,21 @@ function drawMenu(again) {                              // a list to choose from
   if (!menu && askBox) return drawAskBox();
   if (!menu) return;
   // A divider ({ sep: true }) is a thin line between groups, 5 dots high, and is not a choice
-  const SEPH = 5, rows = menu.items, c = PAL[sel.t], w = Math.max(tw(menu.title) + 8, ...rows.filter((i) => !i.sep).map((i) => tw(i.label) + 20)), h = 14 + rows.reduce((a, i) => a + (i.sep ? SEPH : 11), 0);
+  // Opened by a finger, a row is up to twice as tall, as much as the screen's height allows
+  const SEPH = 5, rows = menu.items, c = PAL[sel.t], w = Math.max(tw(menu.title) + 8, ...rows.filter((i) => !i.sep).map((i) => tw(i.label) + 20)), nr = rows.filter((i) => !i.sep).length, ns = rows.length - nr;
+  const RH = menu.finger ? Math.max(11, Math.min(22, Math.floor((H - STAT - SY - 18 - ns * SEPH) / Math.max(1, nr)))) : 11, TY = (RH - 7) >> 1, h = 14 + rows.reduce((a, i) => a + (i.sep ? SEPH : RH), 0);
   const x = Math.max(2, Math.min(FW - w - 2, menu.x)), y = Math.max(SY, Math.min(H - STAT - h - 1, menu.y));
   hitm(0, 0, FW, H, { tip: "Click away to shut the list", click: () => { menu = null; } });
   panel(x - 2, y - 2, w + 4, h + 4, c); fillr(x, y, w, 11, c); text(x + 4, y + 2, menu.title, PAPER);
   let ry = y + 12;
   rows.forEach((it) => {
     if (it.sep) { rect(x + 6, ry + 2, w - 12, 1, LINE); ry += SEPH; return; }
-    const iy = ry; ry += 11;
-    const over = hitm(x + 1, iy, w - 2, 11, { tip: it.tip || it.label + (it.on ? ", in use now" : ""), click: () => { menu = null; it.pick(); } });
-    if (over) fillr(x + 1, iy, w - 2, 11, OFF);
-    if (it.on) rect(x + 5, iy + 3, 5, 5, c);
-    text(x + 14, iy + 2, it.label, over || it.on ? INK : DIM);
+    const iy = ry; ry += RH;
+    const over = hitm(x + 1, iy, w - 2, RH, { tip: it.tip || it.label + (it.on ? ", in use now" : ""), click: () => { menu = null; it.pick(); } });
+    if (over) fillr(x + 1, iy, w - 2, RH, OFF);
+    if (RH > 11 && ry < y + h - 2) rect(x + 6, ry - 1, w - 12, 1, fade(LINE, 0.6));     // spaced for a finger: a faint line between rows
+    if (it.on) rect(x + 5, iy + TY + 1, 5, 5, c);
+    text(x + 14, iy + TY, it.label, over || it.on ? INK : DIM);
   });
 }
 // a device's fold is its track's: the chosen track's devices fold apart from another's at the same place (the master's, its own)
@@ -9497,7 +9502,7 @@ function drawSteps(x, y0, kit) {
         const s = p0 + k, sx = x + 54 + k * CS, on = padAt16(r, s), dead = s >= LL, play = lp;
         const locked = lk.has(r * 256 + s), me = lockSet.has(s) && lastPitch === 36 + r;
         const o2 = !dead && hit(sx, ry, CS - 1, CS - 1, { tip: name + " step " + (s + 1) + (on ? ", on" : locked ? ", a ghost step: no note, and its locks move what is sounding" : ", off") + (locked ? ", with locks" : "") + ". Click to turn it " + (on ? "off" : "on") + LOCKTIP,
-          click: () => { if (mods.shift || mods.cmd) pickStep(s, 36 + r, true); else send("w_toggle", sel.t, sel.c, s, 36 + r); }, hold: () => pickStep(s, 36 + r, false) });
+          click: () => { if (mods.shift || mods.cmd) pickStep(s, 36 + r, true); else send("w_toggle", sel.t, sel.c, s, 36 + r); }, hold: () => pickStep(s, 36 + r, false), sweep: () => pickStep(s, 36 + r, true) });
         if (dead) fillr(sx, ry, CS - 1, CS - 1, WELL);
         else {
           fillr(sx, ry, CS - 1, CS - 1, on ? (s === play ? INK : c) : s === play ? DIM : k % 4 ? OFF : GREY);
@@ -9512,7 +9517,7 @@ function drawSteps(x, y0, kit) {
   for (let k = 0; k < 16; k++) {
     const s = p0 + k, sx = x + k * CS, o = 4 + s * 4, n = s < len ? S.steps[o] : 0, pitch = S.steps[o + 1], dead = s >= len;
     const over = !dead && hit(sx, y, CS - 1, 60, { tip: "Step " + (s + 1) + (n ? ", " + n + (n > 1 ? " notes" : " note") + ". Click to change it" : ", empty. Click to add the last note played") + LOCKTIP,
-      click: () => { if (mods.shift || mods.cmd) pickStep(s, -1, true); else send("w_toggle", sel.t, sel.c, s, n ? pitch : lastPitch); }, hold: () => pickStep(s, -1, false) });
+      click: () => { if (mods.shift || mods.cmd) pickStep(s, -1, true); else send("w_toggle", sel.t, sel.c, s, n ? pitch : lastPitch); }, hold: () => pickStep(s, -1, false), sweep: () => pickStep(s, -1, true) });
     if (dead) { fillr(sx, y, CS - 1, 60, WELL); continue; }
     fillr(sx, y, CS - 1, 60, s === play ? GREY : k % 4 ? WELL : fade(GREY, 0.5));       // a column a step: its note stands in it, taller for a higher one
     if (lockSet.has(s)) { box(sx, y, CS - 1, 60, INK); box(sx + 1, y + 1, CS - 3, 58, INK); } else if (over) box(sx, y, CS - 1, 60, INK);
@@ -9549,10 +9554,10 @@ function drawStrip() {
     if (dead) { dith(sx, y + 3, cw - 2, 24, "d12"); continue; }
     const pick = (add) => { lockPick(s, add === true); send("w_lockstep", sel.c, lockStep); if (lockSet.size > 1) say(lockWords() + " CHOSEN: A VALUE TURNED IS LOCKED ON EACH. ESCAPE LETS GO."); };
     const over = hit(sx, y + 3, cw - 2, 16, { tip: "Step " + (s + 1) + (on ? ", on" : ", off") + ". Click to turn it " + (on ? "off" : "on") + ". Hold it, or click with Shift or " + (MAC ? "Cmd" : "Ctrl") + ", to choose it for locks",
-      click: () => { if (mods.shift || mods.cmd) pick(true); else send("w_toggle", sel.t, sel.c, s, kit ? 36 + row : S.steps[o] ? S.steps[o + 1] : lastPitch); }, hold: () => pick(false) });
+      click: () => { if (mods.shift || mods.cmd) pick(true); else send("w_toggle", sel.t, sel.c, s, kit ? 36 + row : S.steps[o] ? S.steps[o + 1] : lastPitch); }, hold: () => pick(false), sweep: () => pick(true) });
     const goneWords = gone ? ". " + gone + (gone > 1 ? " are" : " is") + " unresolved: " + (gone > 1 ? "their" : "its") + " device is gone. Undo brings it back" : "";
     const overTab = hit(sx, y + 19, cw - 2, 8, { tip: (me ? "Step " + (s + 1) + " is chosen: knobs lock on it. Click to let go" : "Choose step " + (s + 1) + " to lock knobs on it" + (locks ? ". It has " + locks + (locks > 1 ? " locks" : " lock") : "")) + goneWords,
-      click: () => pick(mods.shift || mods.cmd) });
+      click: () => pick(mods.shift || mods.cmd), sweep: () => pick(true) });
     fillr(sx, y + 3, cw - 2, 15, on ? (s === play ? INK : c) : s === play ? DIM : k % 4 ? OFF : GREY);     // a block a step: its track's colour when on, white as the playhead passes
     if (me || over) box(sx, y + 3, cw - 2, 15, INK);
     text(sx + 3, y + 7, k + 1, on || s === play ? PAPER : k % 4 ? DIM : INK);
@@ -10721,7 +10726,7 @@ function drawInfo(tip) {
   const total = rows.reduce((a, r) => a + r[2], 0), view = total > h - 22 ? h - 32 : h - 22, over = Math.max(0, total - view);     // (the last row kept for MORE when it does not all fit)
   if (infoText !== infoSeen) { infoSeen = infoText; infoScroll = 0; }
   infoScroll = Math.max(0, Math.min(over, infoScroll));
-  if (over > 0) hits.push({ x: 0, y, w, h, wheel: (dx, dy) => { infoScroll = Math.max(0, Math.min(over, infoScroll + dy)); } });
+  if (over > 0) hits.push({ x: 0, y, w, h, list: true, wheel: (dx, dy) => { infoScroll = Math.max(0, Math.min(over, infoScroll + dy)); }, pan: { start: () => infoScroll, drag: (d, v0) => { infoScroll = Math.max(0, Math.min(over, v0 - d.dy)); } } });
   g.save(); g.beginPath(); g.rect(0, y + 16, w, view + 2); g.clip();
   let ly = y + 18 - infoScroll;
   rows.forEach(([l, col, rh, ix]) => {
@@ -10776,7 +10781,8 @@ function drawStatus() {
 
 // ---------------------------------------------------------------- a phone held upright
 // Too narrow for the desk's layout, so its own: the transport, a row of the eight tracks, a row of the chosen track's
-// clips, then one of four pages chosen along the bottom. CLIPS is every track's clips with the mixer under them;
+// clips (not on CLIPS, whose grid launches them all), then one of four pages chosen along the bottom. The tracks'
+// names stand over the grid's columns, which leave room at the right for the scenes, on every page. CLIPS is every track's clips with the mixer under them;
 // ARRANGE the timeline; SOUND the chosen track's devices, its clip's steps and something to play it with; NOTES the
 // clip editor. There is no browser here: a device's swap list and its add list stand in for it.
 let PHONE = false;
@@ -10786,7 +10792,7 @@ function phoneNotes() {                                 // the notes a synth's t
   return out;
 }
 function drawPhone() {
-  const s = S.state, playing = s[0] > 0, rec = (s[8] & 2) > 0, metro = (s[8] & 4) > 0, t = sel.t, T = tr(t), c = PAL[t], cw = Math.floor(W / 8), top = 58, tabsY = H - STAT - 22, ptab = ui.ptab | 0, blink = Math.floor(now / 180) % 2;
+  const s = S.state, playing = s[0] > 0, rec = (s[8] & 2) > 0, metro = (s[8] & 4) > 0, t = sel.t, T = tr(t), c = PAL[t], cw = Math.floor((W - 34) / 8), ptab = ui.ptab | 0, top = ptab === 0 ? 40 : 58, tabsY = H - STAT - 22, blink = Math.floor(now / 180) % 2;
   // the transport
   button(2, 2, 24, 16, (cc) => tri(12, 8, playing ? cc : ACC.top), playing, { tip: playing ? "Playing. Tap to stop" : "Play", click: () => send("w_play", playing ? 0 : 1) });
   button(28, 2, 24, 16, (cc) => rect(38, 8, 5, 5, cc), false, { tip: arrange && !playing ? "Back to bar 1" : "Stop", click: () => { if (arrange && !playing) send("w_arrseek", 0); else send("w_play", 0); } });
@@ -10802,21 +10808,21 @@ function drawPhone() {
   rect(0, 19, W, 1, LINE);
   for (let k = 0; k < 8; k++) {                         // the tracks
     const x = k * cw, K = tr(k), me = k === t && !showMaster, name = names[k] || "";
-    hit(x, 20, cw, 18, { tip: "Track " + (k + 1) + " " + name, click: () => select(k, K.clip >= 0 ? K.clip : k === t ? sel.c : 0), dbl: () => rename(k, Math.min(x, W - 88), 21) });
+    hit(x, 20, cw, 18, { tip: "Track " + (k + 1) + " " + name, click: () => select(k, K.clip >= 0 ? K.clip : k === t ? sel.c : 0), dbl: () => rename(k, Math.min(x, W - 88), 21), menu: () => trackMenu(k) });
     fillr(x + 1, 21, cw - 2, 16, me ? PAL[k] : fade(PAL[k], 0.45));
     if (me) box(x, 20, cw, 18, INK);
     ntext(x + 3, 26, (k + 1) + name, PAPER, cw - 4);
   }
-  for (let k = 0; k < 8; k++) {                         // the chosen track's clips: tap to choose, tap the chosen one to play or stop it
+  for (let k = 0; k < 8 && ptab !== 0; k++) {           // the chosen track's clips: tap to choose, tap the chosen one to play or stop it
     const x = k * cw, used = T.used >> k & 1, on = T.clip === k, cue = T.queued === k, me = sel.c === k, lit = on || (cue && blink);
     hit(x, 38, cw, 18, { tip: (used ? clipName(t, k) : "Empty slot") + (me ? (used ? ", chosen. Tap again to " + (on ? "stop" : "play") + " it" : ", chosen") : ". Tap to choose it"),
-      click: () => { if (me && used) send("w_launch", t, on ? -1 : k); else select(t, k); }, dbl: () => { select(t, k); ui.ptab = 3; if (arrange) setArrange(false); } });
+      click: () => { if (me && used) send("w_launch", t, on ? -1 : k); else select(t, k); }, dbl: () => { select(t, k); ui.ptab = 3; if (arrange) setArrange(false); }, menu: () => clipMenu(t, k) });
     if (lit) fillr(x + 1, 39, cw - 2, 16, c); else if (used) box(x + 1, 39, cw - 2, 16, fade(c, 0.6));
     if (me) box(x, 38, cw, 18, INK);
     if (used) { if (on) rect(x + 4, 44, 5, 5, PAPER); else tri(x + 4, 44, lit ? PAPER : c); ntext(x + 12, 44, String((cnames[t] && cnames[t][k]) || k + 1), lit ? PAPER : INK, cw - 14); }
     else text(x + (cw >> 1) - 2, 44, "+", GREY);
   }
-  rect(0, 56, W, 1, LINE);
+  rect(0, top - 2, W, 1, LINE);
   BOT = tabsY; kitPads = kit;
   if (ptab === 0) { TABY = H; phoneClips(top, tabsY); }
   else if (ptab === 1) { TABY = tabsY; drawArrange(); }
@@ -10838,7 +10844,7 @@ function phoneClips(y0, y1) {                           // every track's clips i
     for (let k = 0; k < 8; k++) {
       const y = y0 + k * rh, used = T.used >> k & 1, on = T.clip === k, cue = T.queued === k, me = sel.t === t && sel.c === k, lit = on || (cue && blink);
       hit(x, y, cw, rh, { tip: (used ? clipName(t, k) + " of " + (names[t] || "") : "Empty slot") + (me && used ? ", chosen. Tap again to " + (on ? "stop" : "play") + " it" : ". Tap to choose it"),
-        click: () => { if (me && used) send("w_launch", t, on ? -1 : k); else select(t, k); } });
+        click: () => { if (me && used) send("w_launch", t, on ? -1 : k); else select(t, k); }, menu: () => clipMenu(t, k) });
       fillr(x + 1, y + 1, cw - 2, rh - 2, used ? (lit ? c : fade(c, 0.68)) : OFF);       // a clip is a block of its track's colour; an empty slot a dark one
       if (on && used) box(x + 1, y + 1, cw - 2, rh - 2, INK);
       if (me) { box(x, y, cw, rh, INK); box(x + 1, y + 1, cw - 2, rh - 2, INK); }
@@ -10852,7 +10858,7 @@ function phoneClips(y0, y1) {                           // every track's clips i
     button(x + 1, y1 - 17, cw - 2, 15, String(t + 1), !T.mute, { tip: (names[t] || "") + (T.mute ? " is muted. Tap to unmute" : " is on. Tap to mute"), click: () => send("w_mute", t, T.mute ? 0 : 1) }, c);
   }
   const x = 8 * cw + 1;
-  for (let k = 0; k < 8; k++) button(x, y0 + k * rh + 1, W - x - 1, rh - 2, (cc) => { tri(x + 4, y0 + k * rh + 8, cc); ntext(x + 12, y0 + k * rh + 7, String(snames[k] || k + 1).slice(0, 3), cc); }, false, { tip: "Launch scene " + (k + 1) + (snames[k] ? ", " + snames[k] : ""), click: () => send("w_scene", k) }, ACC.top);
+  for (let k = 0; k < 8; k++) button(x, y0 + k * rh + 1, W - x - 1, rh - 2, (cc) => { tri(x + 4, y0 + k * rh + 8, cc); ntext(x + 12, y0 + k * rh + 7, String(snames[k] || k + 1).slice(0, 3), cc); }, false, { tip: "Launch scene " + (k + 1) + (snames[k] ? ", " + snames[k] : ""), click: () => send("w_scene", k), menu: () => sceneMenu(k) }, ACC.top);
   if (mh < 30) return;
   meter(x + 2, my, 7, mh, S.state[5] * 1.4);
   const ov = hit(x + 10, my, W - x - 11, mh, { tip: "Volume " + Math.round(S.state[7] * 100) + ". Drag up or down", start: () => S.state[7], drag: (d, v0) => send("w_master", Math.max(0, Math.min(1, v0 - d.dy / (mh - 5)))) });
@@ -10941,6 +10947,7 @@ let SS = 1;                                             // the canvas's pixels a
 function fit() {
   const iw = innerWidth, ih = innerHeight, dpr = devicePixelRatio || 1, boot = view === "boot" || !S;
   PHONE = !boot && iw < 600 && ih > iw;                 // a phone held upright: its own layout, 260 dots across
+  if ((PHONE || boot) && zoom.z !== 1) setZoom(1, 0, 0);     // (the desk's layout pinched larger: not on these)
   SY = PHONE ? 56 : 24;
   bootS = iw >= 544 && ih >= 352 ? 2 : 1;               // the boot picture's dots: two of the page's across, where the window has room
   let k = boot ? (bootS === 2 ? Math.min(iw / 544, ih / 352) : Math.min(iw / 272, ih / 176)) : PHONE ? Math.max(1, Math.min(2, iw / 260)) : Math.min(Math.max(2, Math.ceil(ih / 800)), iw / 640, ih / 412);
@@ -10961,10 +10968,107 @@ function fit() {
 }
 function at(e) { const r = cv.getBoundingClientRect(); return { x: Math.floor((e.clientX - r.left) * FW / r.width), y: Math.floor((e.clientY - r.top) * H / r.height) }; }
 const under = (p, f) => [...hits].reverse().find((r) => f(r) && p.x >= r.x && p.x < r.x + r.w && p.y >= r.y && p.y < r.y + r.h);
+// ---------------------------------------------------------------- fingers
+// A finger does what the mouse does, and more where a mouse has a button or a key a finger has not:
+// - held still for the hold window on a thing with no hold of its own: the thing's right-click list, its rows taller;
+// - drawn up or down a list (the browser's, the Info box): scrolls it. Sideways, what it pressed is carried as before;
+// - drawn across steps: chooses each it passes, as Shift+click does;
+// - lifted: the Info box keeps the words of what it touched last, as there is no pointer to hover;
+// - a small thing answers a finger that lands just beside it.
+// A second finger held down while the first works is Cmd (snapping, more layers for a carried pad). Two fingers put
+// down together: a tap opens the list of the thing under the first, with Alt's actions in it (REMOVE LOCK); moved,
+// they scroll the view under them; pinched, on the desk's layout, they zoom the whole screen, and moved while zoomed
+// they move round it. A second two-finger tap soon after zooms back out.
+let lastPtr = "mouse";
+const fingers = new Map();                              // the fingers down: pointer id -> where, in the window's points
+let two = null, cmdFinger = -1, lastTwoTap = 0;
+const zoom = { z: 1, tx: 0, ty: 0 };
+const touchCmd = () => cmdFinger >= 0;
+function nearby(p, f) {                                 // what a finger means: the thing under it, or the nearest within about 10 points
+  const r0 = under(p, f);
+  if (r0) return r0;
+  const R = Math.max(2, Math.round(10 * FW / cv.getBoundingClientRect().width));
+  for (let d = 1; d <= R; d++) for (const [dx, dy] of [[d, 0], [-d, 0], [0, d], [0, -d], [d, d], [-d, d], [d, -d], [-d, -d]]) { const q = under({ x: p.x + dx, y: p.y + dy }, f); if (q) return q; }
+  return null;
+}
+function setZoom(z, tx, ty) {
+  const w = cv.offsetWidth, h = cv.offsetHeight;
+  if (z <= 1.02) { z = 1; tx = 0; ty = 0; }
+  zoom.z = z; zoom.tx = Math.max(w * (1 - z), Math.min(0, tx)); zoom.ty = Math.max(h * (1 - z), Math.min(0, ty));
+  cv.style.transformOrigin = "0 0";
+  cv.style.transform = z === 1 ? "" : "translate(" + zoom.tx + "px," + zoom.ty + "px) scale(" + z + ")";
+}
+function twoMid() { const [a, b] = [...fingers.values()]; return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, d: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)) }; }
+function touchDown(e) {                                 // true: this finger is not a press of its own
+  if (e.pointerType !== "touch") return false;
+  fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (fingers.size === 1) return false;
+  try { cv.setPointerCapture(e.pointerId); } catch {}
+  if (fingers.size > 2 || two || cmdFinger >= 0) return true;      // a third finger is not heard
+  if (drag && drag.finger && (drag.moved || performance.now() - drag.t0 > 250)) {     // the first is at work already: this one is Cmd, held
+    cmdFinger = e.pointerId; cmdHeld = true; mods.cmd = true;
+    return true;
+  }
+  const first = [...fingers.values()][0], p0 = at({ clientX: first.x, clientY: first.y });
+  drag = null;                                          // put down together: what the first began is not a press
+  const m = twoMid(), p = at({ clientX: m.x, clientY: m.y }), rc = cv.getBoundingClientRect();
+  // the views under them that can be carried, the front one first: one that cannot move (it all fits) passes them to the one behind
+  const views = [...hits].reverse().filter((q) => q.pan && p.x >= q.x && p.x < q.x + q.w && p.y >= q.y && p.y < q.y + q.h), wheel = views.length ? null : hits.filter((q) => q.wheel && p.x >= q.x && p.x < q.x + q.w && p.y >= q.y && p.y < q.y + q.h).sort((a, b) => a.w * a.h - b.w * b.h)[0];
+  two = { t0: performance.now(), m0: m, last: m, moved: false, pinch: false, p0, views, vi: 0, base: m, v0: views.length ? views[0].pan.start() : 0, wheel,
+    z0: zoom.z, tx0: zoom.tx, ty0: zoom.ty, ox: rc.left - zoom.tx, oy: rc.top - zoom.ty };
+  return true;
+}
+function touchMove(e) {                                 // true: this move is the gesture's, not a drag's
+  if (e.pointerType !== "touch" || !fingers.has(e.pointerId)) return false;
+  fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (cmdFinger >= 0) return e.pointerId === cmdFinger;     // the Cmd finger's moves mean nothing
+  if (!two) return false;
+  if (fingers.size < 2) return true;
+  (two.seen ||= new Set()).add(e.pointerId);
+  if (two.seen.size < 2) return true;                   // both fingers' moves, as one step: one a little ahead of the other is not a pinch
+  two.seen.clear();
+  const m = twoMid(), spread = Math.abs(m.d - two.m0.d), went = Math.hypot(m.x - two.m0.x, m.y - two.m0.y);
+  if (!two.moved && (spread > 24 || went > 10)) { two.moved = true; two.pinch = !PHONE && (zoom.z > 1 || spread > went); }
+  if (!two.moved) return true;
+  if (two.pinch) {                                      // the screen's point under the fingers stays under them
+    const z = Math.max(1, Math.min(4, two.z0 * m.d / two.m0.d)), cx = (two.m0.x - two.ox - two.tx0) / two.z0, cy = (two.m0.y - two.oy - two.ty0) / two.z0;
+    setZoom(z, m.x - two.ox - cx * z, m.y - two.oy - cy * z);
+  } else {                                              // the view under them is carried along, as the middle button carries it
+    const k = FW / cv.getBoundingClientRect().width;
+    const v = two.views[two.vi];
+    if (v) {
+      v.pan.drag({ dx: (m.x - two.base.x) * k, dy: (m.y - two.base.y) * k }, two.v0);
+      draw(now);                                        // (a view's scroll is held in bounds as it is drawn)
+      const moved = JSON.stringify(v.pan.start()) !== JSON.stringify(two.v0);
+      if (!moved && Math.hypot(m.x - two.base.x, m.y - two.base.y) > 16 && two.vi + 1 < two.views.length) { two.vi++; two.base = m; const w = two.views[two.vi]; two.v0 = w.pan.start(); }
+    }
+    else if (two.wheel) two.wheel.wheel(-(m.x - two.last.x) * k, -(m.y - two.last.y) * k, { shiftKey: false });
+  }
+  two.last = m;
+  return true;
+}
+function touchUp(e, cancelled) {                        // true: this lift ends no press
+  if (e.pointerType !== "touch") return false;
+  fingers.delete(e.pointerId);
+  if (e.pointerId === cmdFinger) { cmdFinger = -1; cmdHeld = false; mods.cmd = false; return true; }
+  if (!two) return false;
+  if (!fingers.size) {
+    const t = performance.now();
+    if (!two.moved && !cancelled && t - two.t0 < 400) {
+      if (zoom.z > 1 && t - lastTwoTap < 450) { setZoom(1, 0, 0); menu = null; lastTwoTap = 0; }
+      else { lastTwoTap = t; if (S && view === "main" && !edit) { mouse = two.p0; openListAt(two.p0); } }
+    }
+    two = null;
+  }
+  return true;
+}
+function touchEnd(e) { if (e.pointerType === "touch") fingers.delete(e.pointerId); if (!fingers.size) { cmdFinger = -1; two = null; } }
 let lastClick = { key: "", t: 0 };
 cv.addEventListener("pointerdown", (e) => {
   cv.focus();
   gest.begin();
+  lastPtr = e.pointerType || "mouse";
+  if (touchDown(e)) return;                             // a second finger: Cmd held, or the start of a two-finger gesture
   const p = at(e);
   mouse = p;
   draw(now);                                            // so the press lands on what is there now, not on the last frame's picture
@@ -10978,25 +11082,40 @@ cv.addEventListener("pointerdown", (e) => {
     return;
   }
   if (e.button > 0 || (e.ctrlKey && MAC)) return;       // the other button: its list opens on the browser's own event for it, below
-  const r = under(p, (r) => r.click || r.drag || r.dbl);
+  const finger = e.pointerType !== "mouse";
+  let r = finger ? nearby(p, (r) => r.click || r.drag || r.dbl) : under(p, (r) => r.click || r.drag || r.dbl);
+  const lst = finger ? under(p, (q) => q.list && q.pan) : null;     // a list a finger can scroll: the browser's, the Info box
+  if (!r && finger) r = under(p, (q) => q.menu) || (lst && { x: lst.x, y: lst.y, w: lst.w, h: lst.h });     // a finger's press on something with only a list, or on a list's empty part: its hold opens the list, its drag scrolls
   if (!r) return;
   if (!menu) nameSpot = r;                              // (a list's own rows are not what is named: the thing the list was opened on is)
   if (!menu && S && view === "main" && p.x >= BWID && p.y >= SY) focusKind = p.y >= TABY ? (ui.tab === 0 ? "device" : "clip") : arrange ? "track" : p.y < SY + HEAD ? "track" : p.y < MIXY ? "clip" : "track";      // what Cmd+C means now
   gridFocus = !menu && !!S && view === "main" && p.x >= BWID && p.y >= SY + HEAD && p.y < MIXY && !arrange;
   try { cv.setPointerCapture(e.pointerId); } catch {}
   mods = { shift: e.shiftKey, cmd: e.metaKey || (e.ctrlKey && !MAC) }; cmdHeld = e.metaKey || e.ctrlKey; altHeld = e.altKey;
-  drag = { r, p, v0: r.start ? r.start(p) : 0, moved: false, id: r.id, cx: e.clientX, cy: e.clientY, t0: performance.now(), held: false };
+  drag = { r, p, v0: r.start ? r.start(p) : 0, moved: false, id: r.id, cx: e.clientX, cy: e.clientY, t0: performance.now(), held: false, pid: e.pointerId, finger,
+    list: lst && { pan: lst.pan, v0: lst.pan.start() } };
+  setTimeout(holdWatch, 310);                           // the hold comes on time though no frame is drawn just then
 });
 let mods = { shift: false, cmd: false };                // what was held on the keyboard as the press began
 function holdWatch() {                                  // a press kept still for the hold window (300 ms, as the Move's): the thing's hold, if it has one, and no click at the release
-  if (drag && drag.r.hold && !drag.held && !drag.moved && performance.now() - drag.t0 >= 300) { drag.held = true; drag.r.hold(drag.p); }
+  if (!drag || drag.held || drag.moved || performance.now() - drag.t0 < 300) return;
+  if (drag.r.hold) { drag.held = true; drag.r.hold(drag.p); }
+  else if (drag.finger && S && view === "main" && !edit) { drag.held = true; if (openListAt(drag.p)) drag.dead = true; }      // a finger held on a thing with no hold of its own: its right-click list
 }
 cv.addEventListener("pointermove", (e) => {
-  mouse = at(e); altHeld = e.altKey; cmdHeld = e.metaKey || e.ctrlKey;
-  if (!drag) return;
+  if (touchMove(e)) return;                             // a second finger's, or a two-finger gesture's
+  mouse = at(e); altHeld = e.altKey; cmdHeld = e.metaKey || e.ctrlKey || touchCmd();
+  if (!drag || drag.dead) return;
   const d = { dx: mouse.x - drag.p.x, dy: mouse.y - drag.p.y };
   // a finger never rests still: a touch is a tap until it has gone 8 points, a mouse 2
-  if (Math.abs(e.clientX - drag.cx) + Math.abs(e.clientY - drag.cy) > (e.pointerType === "mouse" ? 2 : 8)) drag.moved = true;
+  if (!drag.moved && Math.abs(e.clientX - drag.cx) + Math.abs(e.clientY - drag.cy) > (e.pointerType === "mouse" ? 2 : 8)) {
+    drag.moved = true;
+    // a finger on a list: up or down scrolls it, unless what it pressed is carried sideways out of it
+    if (drag.list && (!drag.r.drag || Math.abs(e.clientY - drag.cy) > Math.abs(e.clientX - drag.cx))) drag.scroll = true;
+    if (drag.finger && drag.r.sweep && !drag.r.drag) { drag.swept = new Set([drag.r]); drag.r.sweep(); }      // a finger drawn across steps chooses each it passes, as Shift+click does
+  }
+  if (drag.scroll) { drag.list.pan.drag(d, drag.list.v0); return; }
+  if (drag.swept) { const q = under(mouse, (q) => q.sweep); if (q && !drag.swept.has(q)) { drag.swept.add(q); q.sweep(); } return; }
   if (drag.r.drag && drag.moved) drag.r.drag(d, drag.v0);
 });
 function release(cancelled) {                           // a click, a second click soon after on the same thing, or the end of a drag
@@ -11004,7 +11123,7 @@ function release(cancelled) {                           // a click, a second cli
   drag = null;
   if (!d) return;
   const r = d.r, t = performance.now(), key = r.x + "," + r.y + "," + r.w + "," + r.h;
-  if (!cancelled && d.moved) { if (r.drop) r.drop(dropTrack()); }
+  if (!cancelled && d.moved) { if (r.drop && !d.scroll && !d.swept) r.drop(dropTrack()); }
   else if (!cancelled && !d.held) {
     if (r.dbl && lastClick.key === key && t - lastClick.t < 400) { lastClick = { key: "", t: 0 }; r.dbl(d.p); }
     else { lastClick = { key, t }; if (r.click) r.click(d.p); }
@@ -11024,13 +11143,17 @@ cv.addEventListener("contextmenu", (e) => {             // a right-click: the li
   e.preventDefault();
   if (!S || view !== "main" || edit) return;
   mouse = at(e);
-  draw(now);
-  const r = under(mouse, (r) => r.menu || r.click || r.dbl);     // the thing on top there: something lying over a header keeps its list from opening through it
-  if (r && r.menu) { menu = null; nameSpot = r; r.menu(mouse); }
+  openListAt(mouse);
 });
-cv.addEventListener("pointerup", (e) => { altHeld = e.altKey; cmdHeld = e.metaKey || e.ctrlKey; release(false); });     // (what is held as the thing is let go decides: a copy, or more layers)
-cv.addEventListener("pointercancel", () => release(true));
-cv.addEventListener("pointerleave", () => { if (!drag) mouse = { x: -1, y: -1 }; });
+function openListAt(p) {                                // the right-click list of the thing at p, if it has one; a finger's hold and two-finger tap open it too
+  draw(now);
+  const r = under(p, (r) => r.menu || r.click || r.dbl);     // the thing on top there: something lying over a header keeps its list from opening through it
+  if (r && r.menu) { menu = null; nameSpot = r; r.menu(p); return true; }
+  return false;
+}
+cv.addEventListener("pointerup", (e) => { if (touchUp(e)) return; altHeld = e.altKey; cmdHeld = e.metaKey || e.ctrlKey || touchCmd(); release(false); touchEnd(e); });     // (what is held as the thing is let go decides: a copy, or more layers)
+cv.addEventListener("pointercancel", (e) => { if (touchUp(e, true)) return; release(true); touchEnd(e); });
+cv.addEventListener("pointerleave", (e) => { if (!drag && e.pointerType === "mouse") mouse = { x: -1, y: -1 }; });     // (a finger lifted leaves the Info box on what it touched last)
 cv.addEventListener("wheel", (e) => {
   if (drag) { e.preventDefault(); return; }             // a mouse's wheel is also its middle button: rolled a little while it is held, it must not fight the drag
   const pw = at(e), r = hits.filter((q) => q.wheel && pw.x >= q.x && pw.x < q.x + q.w && pw.y >= q.y && pw.y < q.y + q.h).sort((a, b) => a.w * a.h - b.w * b.h)[0];     // the smallest thing there that takes the wheel: a picture inside a strip that scrolls
@@ -11039,7 +11162,11 @@ cv.addEventListener("wheel", (e) => {
   r.wheel(e.deltaX * unit, e.deltaY * unit, e);
   e.preventDefault();
 }, { passive: false });
-cv.addEventListener("mousedown", (e) => { if (e.button === 1) e.preventDefault(); });     // no browser auto-scroll on the middle button
+cv.addEventListener("mousedown", (e) => { if (e.button === 1) e.preventDefault(); });
+// iOS: a finger held still starts the browser's own text choosing and its magnifier, though nothing here is text. The
+// touch's own events are kept from the browser; the pointer events Feverdream reads still come
+cv.addEventListener("touchstart", (e) => e.preventDefault(), { passive: false });
+addEventListener("selectstart", (e) => { if (e.target === cv || e.target === document.body) e.preventDefault(); });     // no browser auto-scroll on the middle button
 cv.addEventListener("auxclick", (e) => e.preventDefault());
 // a sound file, from the picker or dropped on the page: decoded here, at most a minute, folded to one channel
 const picker = document.createElement("input");
