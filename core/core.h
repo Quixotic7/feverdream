@@ -166,8 +166,10 @@ extern const char *const FD_ZF_NAME[ZF_N];
 enum { FM_RATIO, FM_FINE, FM_INDEX, FM_FB, FM_IENV, FM_IDEC, FM_ISUS, FM_RATIO2, FM_INDEX2, FM_VELIDX, FM_AA, FM_AD, FM_AS,
        FM_AR, FM_VEL, FM_LEVEL, FM_LRATE, FM_LPITCH, FM_NP };
 enum { PL_TONE, PL_DAMP, PL_DECAY, PL_POS, PL_UNISON, PL_DETUNE, PL_RELEASE, PL_DRIVE, PL_VEL, PL_LEVEL, PL_NP };
-/* a kit pad holds a sample or a drum synth; the drum synth's pitch is its own, whatever pad it is on */
-enum { SRC_SAMPLE, SRC_DRUM };
+/* a kit pad holds a sample or a drum synth; the drum synth's pitch is its own, whatever pad it is on. Or an instrument
+ * from outside that says it may be a pad's sound (device.h, FD_DEV_PAD): its engine's number in fd_slot.eng, its
+ * values in fd_slot.x */
+enum { SRC_SAMPLE, SRC_DRUM, SRC_EXT };
 enum { DR_WAVE, DR_PITCH, DR_SWEEP, DR_SWEEPT, DR_DECAY, DR_NOISE, DR_NDECAY, DR_NTONE, DR_DRIVE, DR_PAN, DR_LEVEL, DR_NP };
 /* effects: two inserts a track, each of a kind with up to four values; three returns and the master for the project */
 enum { IN_NONE, IN_DRIVE, IN_CRUSH, IN_FILTER, IN_COMP, IN_EQ, IN_TREM, IN_CHORUS, IN_GATE, IN_DELAY, IN_REVERB, IN_LOFI,
@@ -323,9 +325,11 @@ enum { LA_LEVEL, LA_LO, LA_HI, LA_CHANCE, LA_MUTE, LA_SOLO, LA_AFTER, LA_NP };
 #define FD_LAY_AFTER_S 5.0f     /* SEQUENCE: how long after the hit a layer sounds with LA_AFTER at 1, in seconds */
 #define FD_LAY_UNITY 0.8f       /* a layer's level as a new one has it: as loud as it is made (the track fader's curve, CV_GAIN) */
 extern const char *const FD_PM_NAME[PM_N];
-/* id: the device a kit pad holds (a sampler or a drum synth); sid: the pad's own routing, a device of its own kind.
- * of: a layer's place only: one more than the pad whose layer it is; 0: nobody's (m_lay_fix keeps it) */
-typedef struct { char path[160]; float p[SM_NP]; uint8_t src; float d[DR_NP]; uint32_t id; float strip[PS_NP]; uint32_t sid; float lay[LA_NP]; uint8_t of; } fd_slot;
+/* id: the device a kit pad holds (a sampler, a drum synth, an instrument from outside); sid: the pad's own routing, a
+ * device of its own kind. of: a layer's place only: one more than the pad whose layer it is; 0: nobody's (m_lay_fix
+ * keeps it). eng, x: an instrument from outside's (SRC_EXT): its engine's number (EN_N and up) and its values by id */
+typedef struct { char path[160]; float p[SM_NP]; uint8_t src; float d[DR_NP]; uint32_t id; float strip[PS_NP]; uint32_t sid; float lay[LA_NP]; uint8_t of;
+                 uint8_t eng; float x[FD_NSYNV]; } fd_slot;
 
 /* the arrangement: a track's clips laid along a timeline counted in bars. An item is one of the track's clips, from
  * a bar, for a number of bars; the clip loops inside it. A track's items never overlap. */
@@ -487,6 +491,7 @@ int m_pad_heard(const fd_track *t, int pad);            /* 1: that kit pad's not
 int m_pad_empty(const fd_slot *s);                      /* 1: a kit's pad that holds nothing: a sampler with no sound named */
 int m_pad_listed(const fd_track *t, int pad);           /* 1: that pad is among the track's devices: any of the first bank, and one of the second that holds something */
 void m_pad_sample(fd_slot *s);                          /* makes the pad a drum sampler, with a sampler's first values, if it was not one */
+int m_pad_ext(fd_slot *s, int engine);                  /* makes the pad that instrument from outside, at its first values, if it was not it already; 0: it may not be a pad's sound */
 /* a pad's layers (above). A place is a number into fd_track.slot: under FD_NPAD a pad's own, which is its first layer */
 int m_lay_n(const fd_track *t, int pad);                /* how many that pad has: one at the least */
 int m_lay_slot(const fd_track *t, int pad, int i);      /* the place of its layer i (0: the pad's own); -1: it has no such layer */
@@ -767,6 +772,8 @@ struct fd_fxclass;
 int r_register(const struct fd_devdesc *d, char *why, int cap);
 const fd_devtype *r_type_uid(const char *uid);          /* 0: no such device is loaded */
 const char *r_uid(const fd_devtype *y);                 /* 0: it is one of the engine's own */
+uint32_t r_ver(const fd_devtype *y);                    /* the version a project keeps beside it: one from outside says its own (device.h), else its type's */
+int r_padable(int engine);                              /* 1: that instrument from outside may be a kit pad's sound (device.h, FD_DEV_PAD) */
 const struct fd_fxclass *fx_class(int kind);            /* the engine's own kind of effect (core/fx.c), for the checks */
 const struct fd_fxclass *r_fxclass(int kind);           /* the calls of an effect from outside, by its kind */
 struct fd_inclass;

@@ -431,7 +431,7 @@ int main(void)
         float lo, hi, open_lo = 9, open_hi = -9;
         int at;
         snprintf(d, sizeof d, "%d loaded: %s", g_loaded, g_log);
-        ok("the example device is loaded from its library and is a kind of effect like any other", g_loaded == 2 && w && !strcmp(w->dev->name, "WOBBLE") && w->dev->npar == 4 && w->category == CAT_FX && w->kind >= IN_N
+        ok("the example devices are loaded from their libraries, and WOBBLE is a kind of effect like any other", g_loaded == 3 && w && !strcmp(w->dev->name, "WOBBLE") && w->dev->npar == 4 && w->category == CAT_FX && w->kind >= IN_N
            && r_type_ins(w->kind) == w && r_type(w->type) == w && strstr(w_catalog(), "\"uid\":\"feverdream.wobble\"") && strstr(w_catalog(), "\"choices\":[\"1 BAR\""), d);
         if (w) {
             fresh();
@@ -498,7 +498,7 @@ int main(void)
     }
     {
         char why[5][160];
-        const fd_devdesc good = { FD_DEVICE_API, "test.big", "BIG", "Big state", 2, 1, BIGV, &BIG, 0 };
+        const fd_devdesc good = { FD_DEVICE_API, "test.big", "BIG", "Big state", 2, 1, BIGV, &BIG, 0, 1, 0 };
         fd_devdesc bad = good;
         int r[5], kind, before;
         bad.api = 99, r[0] = r_register(&bad, why[0], 160);
@@ -581,6 +581,114 @@ int main(void)
             w_render(128);
             snprintf(d, sizeof d, "after undo the track holds engine %d again, device %u; %d instruments hold state", P.t[1].engine, (unsigned)P.t[1].id_src, d_states());
             ok("undo puts the engine's own instrument back", P.t[1].engine == EN_SUB && P.t[1].id_src == was && d_states() == synths && !d_waiting(), d);
+        }
+    }
+
+    /* ---- draft 1 of the interface (devices/README.md): an instrument of up to 128 values, on a kit's pad, in C++, with a version */
+    {
+        const fd_devtype *m = r_type_uid("feverdream.modal");
+        static fd_valdesc wide[129];
+        static char wl[129][8];
+        char why[4][160];
+        int r[4], k;
+        for (k = 0; k < 129; k++)
+            snprintf(wl[k], sizeof wl[k], "W%d", k), wide[k] = (fd_valdesc){ (uint8_t)k, wl[k], wl[k], FD_V_CONT, 0, 100, 0.5f, FD_C_LIN, FD_U_PCT, 0 };
+        snprintf(d, sizeof d, "MODAL is %s, engine %d, %d values on %d pages, version %u, a pad's sound: %s",
+                 m ? "loaded" : "NOT LOADED", m ? m->kind : -1, m ? m->dev->npar : 0, m ? m->dev->npage : 0, m ? (unsigned)r_ver(m) : 0, m && r_padable(m->kind) ? "yes" : "no");
+        ok("the C++ example instrument is loaded, with its forty values on five pages, its version, and a place on a pad", m && m->category == CAT_INSTRUMENT && m->dev->npar == 40 && m->dev->npage == 5
+           && r_ver(m) == 1 && r_padable(m->kind) && !r_padable(r_type_uid("feverdream.ping")->kind) && strstr(w_catalog(), "\"uid\":\"feverdream.modal\",\"dver\":1,\"pad\":1"), d);
+        if (m) {
+            fd_devdesc wd = { FD_DEVICE_API, "test.wide", "WIDE", "Every value", 1, 128, wide, 0, r_inclass(m->kind), 3, FD_DEV_PAD };
+            fd_devdesc bad = wd;
+            const fd_devtype *w;
+            bad.uid = "test.wider", bad.nval = 129, r[0] = r_register(&bad, why[0], 160);        /* (nval is a byte: 129 is a real count) */
+            bad = wd, bad.uid = "test.flagged", bad.flags = 2, r[1] = r_register(&bad, why[1], 160);
+            bad = wd, bad.uid = "test.padfx", bad.in = 0, bad.fx = &BIG, bad.nval = 1, bad.val = BIGV, r[2] = r_register(&bad, why[2], 160);
+            r[3] = r_register(&wd, why[3], 160);
+            w = r_type_uid("test.wide");
+            snprintf(d, sizeof d, "129 values: %s / a flag it does not know: %s / an effect on a pad: %s; 128 values: %s, %d pages, the last \"%s\", version %u",
+                     why[0], why[1], why[2], r[3] ? "registered" : why[3], w ? w->dev->npage : 0, w ? w->dev->page[15].name : "", w ? (unsigned)r_ver(w) : 0);
+            ok("an instrument may have 128 values, sixteen pages of eight; more, a flag it does not know, or an effect on a pad are refused", !r[0] && !r[1] && !r[2] && r[3] && w && w->dev->npage == 16
+               && w->dev->page[15].n == 8 && w->dev->page[15].ids[7] == 127 && r_ver(w) == 3 && !r_type_uid("test.wider") && !r_type_uid("test.padfx"), d);
+        }
+        if (m) {                                        /* on a synth track: a lock on a value past the thirty-second */
+            float early, second;
+            fresh();
+            C(FC_NOTE_TOGGLE, 0, 0, 0, HIT, 0, 0);      /* (the kit's note out: this track alone) */
+            C(FC_ENGINE, 1, -1, m->kind, 0, 0, 0);
+            C(FC_NOTE_TOGGLE, 1, 0, 0, 60, 0, 0), C(FC_NOTE_SET, 1, 0, 0, 60, 100, 4);
+            C(FC_NOTE_TOGGLE, 1, 0, 8, 60, 0, 0), C(FC_NOTE_SET, 1, 0, 8, 60, 100, 4);
+            ival(1, 34, 0, 8);                          /* LEVEL, value 34, at nothing on the second note's step */
+            for (i = 0; i < 344 * 3; i++)
+                w_render(128);
+            K(FC_LAUNCH, 1, 0, -1, 0, 0, 0, 0), w_play(1);
+            nout = 0, rec(1.9);
+            early = peak(0, 6000), second = peak(44100, 50100);
+            snprintf(d, sizeof d, "the first note at %.4f; the second, whose step locks LEVEL (value 34) at nothing, at %.5f; %d locks", early, second, P.t[1].clip[0].nl);
+            ok("on a synth track it plays, and a step's lock on its 35th value comes with the note", P.t[1].engine == m->kind && early > 0.02f && second < 0.0005f && P.t[1].clip[0].nl == 1
+               && P.t[1].clip[0].l[0].param == 34, d);
+        }
+        if (m) {                                        /* on a kit's pad */
+            const int pad = 4, note = 36 + pad;
+            int states, r1, r2;
+            uint32_t id;
+            float early, second, alone;
+            fresh();
+            C(FC_NOTE_TOGGLE, 0, 0, 0, HIT, 0, 0);
+            states = d_states();
+            r1 = C(FC_PAD_SOURCE, 0, -1, pad, SRC_EXT, m->kind, 0);
+            r2 = C(FC_PAD_SOURCE, 0, -1, pad + 1, SRC_EXT, r_type_uid("feverdream.ping")->kind, 0);  /* PING does not say it may be one */
+            id = P.t[0].slot[pad].id;
+            C(FC_NOTE_TOGGLE, 0, 0, 0, note, 0, 0), C(FC_NOTE_SET, 0, 0, 0, note, 110, 4);
+            C(FC_NOTE_TOGGLE, 0, 0, 8, note, 0, 0), C(FC_NOTE_SET, 0, 0, 8, note, 110, 4);
+            {
+                const fd_cmd q = { FC_PARAM_SET, 0, 0, 0, 0, -1, -1, 34, 8, (int32_t)id, 0 };        /* the pad's LEVEL locked at nothing on the second note */
+                const fd_cmd b = { FC_PARAM_SET, 0, 0, 0, -1, -1, -1, 38, -1, (int32_t)id, 0.25f };  /* and its BASE turned, to find in the file */
+                fd_cmd_apply(&q, 0, 0, 0), fd_cmd_apply(&b, 0, 0, 0);
+            }
+            go();
+            rec(1.9);
+            early = peak(0, 6000), second = peak(44100, 50100);
+            snprintf(d, sizeof d, "PAD_SOURCE gave %d (PING's: %d); pad %d holds %s, device %u; %d instruments hold state (%d before); the first hit at %.4f, the second (LEVEL, value 34, locked at nothing) at %.5f",
+                     r1, r2, pad + 1, P.t[0].slot[pad].src == SRC_EXT ? dev_engine(P.t[0].slot[pad].eng)->name : "something else", (unsigned)id, d_states(), states, early, second);
+            ok("on a kit's pad it is the pad's sound, with a state of its own, and a lock on its 35th value comes with the hit", r1 == pad && r2 == -1000 && P.t[0].slot[pad].src == SRC_EXT && P.t[0].slot[pad].eng == m->kind
+               && id && d_states() == states + 1 && early > 0.02f && second < 0.0005f && fabsf(P.t[0].slot[pad].x[38] - 0.25f) < 1e-6f, d);
+            {
+                static fd_project a, b;
+                size_t na = 0, nb = 0;
+                char *ta, *tb, want[200];
+                int same, opened, hasver;
+                a = P;
+                ta = st_to_text(&a, &na);
+                opened = st_from_text(&b, ta, na);
+                tb = st_to_text(&b, &nb);
+                same = opened && na == nb && !memcmp(ta, tb, na);
+                snprintf(want, sizeof want, "\"role\":\"pad\",\"at\":%d,\"type\":%d,\"ver\":1,\"on\":1,\"uid\":\"feverdream.modal\"", pad, m->type);
+                hasver = strstr(ta, want) != 0;
+                snprintf(d, sizeof d, "the pad in the file as %s: %s; opened: pad %d holds %s, device %u, BASE %.2f, the lock %s; saved again, the same text: %s",
+                         want, hasver ? "yes" : "NO", pad + 1, b.t[0].slot[pad].src == SRC_EXT ? "MODAL" : "another", (unsigned)b.t[0].slot[pad].id, (double)b.t[0].slot[pad].x[38],
+                         b.t[0].clip[0].nl == 1 && b.t[0].clip[0].l[0].param == 34 && b.t[0].clip[0].l[0].inst == id ? "kept" : "LOST", same ? "yes" : "NO");
+                ok("a project keeps the pad's instrument by its uid and version, its values and its lock, and reads them back", hasver && same && b.t[0].slot[pad].src == SRC_EXT && b.t[0].slot[pad].eng == m->kind
+                   && b.t[0].slot[pad].id == id && fabsf(b.t[0].slot[pad].x[38] - 0.25f) < 1e-4f && b.t[0].clip[0].nl == 1 && b.t[0].clip[0].l[0].param == 34 && !st_lost(), d);
+                P = b;                                  /* .. and plays them as it did */
+                go();
+                rec(1.9);
+                alone = peak(0, 6000), second = peak(44100, 50100);
+                snprintf(d, sizeof d, "reopened: the first hit at %.4f (%.4f before), the second at %.5f", alone, early, second);
+                ok("the project reopened plays the pad as it did", alone > 0.02f && fabsf(alone - early) < early * 0.05f && second < 0.0005f, d);
+                free(ta), free(tb);
+            }
+            fresh();
+            C(FC_NOTE_TOGGLE, 0, 0, 0, HIT, 0, 0);
+            C(FC_PAD_SOURCE, 0, -1, pad, SRC_EXT, m->kind, 0);
+            for (i = 0; i < 8; i++)
+                w_render(128);
+            r1 = d_states();
+            C(FC_UNDO, -1, -1, 0, 0, 0, 0);
+            for (i = 0; i < 8; i++)
+                w_render(128);
+            snprintf(d, sizeof d, "with MODAL on the pad %d instruments hold state; undone, the pad holds %s and %d do", r1, P.t[0].slot[pad].src == SRC_SAMPLE ? "a sampler" : "something else", d_states());
+            ok("undo puts the pad's sampler back and the instrument gives its state back", P.t[0].slot[pad].src == SRC_SAMPLE && d_states() == r1 - 1 && !d_waiting(), d);
         }
     }
 

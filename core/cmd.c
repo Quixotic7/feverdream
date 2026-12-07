@@ -1710,6 +1710,7 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
             memcpy(tr->slot[sb].path, tr->slot[sa].path, sizeof tr->slot[sb].path), memcpy(tr->slot[sb].p, tr->slot[sa].p, sizeof tr->slot[sb].p);
             memcpy(tr->slot[sb].d, tr->slot[sa].d, sizeof tr->slot[sb].d), memcpy(tr->slot[sb].lay, tr->slot[sa].lay, sizeof tr->slot[sb].lay);
             tr->slot[sb].src = tr->slot[sa].src, tr->slot[sb].id = 0;       /* a device of its own: m_ids_fix gives it its id */
+            tr->slot[sb].eng = tr->slot[sa].eng, memcpy(tr->slot[sb].x, tr->slot[sa].x, sizeof tr->slot[sb].x);
             d_sample_copy(t, sa, sb, dup, frames);
             m_ids_fix(&P);
             m_map_copy(&P, t, tr->slot[sa].id, tr->slot[sb].id);
@@ -2579,11 +2580,23 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         fd_slot *s;
         if (P.t[t].type != TY_KIT)
             return refuse(r, "Only a kit has pads to put a device on");
+        if (k->b == SRC_EXT && !r_padable(k->d))
+            return refuse(r, "That is not an instrument that can be a pad's sound");
+        if (k->b == SRC_EXT) {                          /* (what it costs past what the place holds now: a kit's pad a quarter of a device) */
+            const fd_slot *o = k->a >= 0 && k->a < FD_NSLOT ? &P.t[t].slot[k->a] : 0;      /* (one more layer: nothing yet) */
+            const int old = !o ? 0 : o->src == SRC_EXT ? rm_class_cost(r_type_engine(o->eng)->cost, 1) : rm_class_cost(r_type(o->src == SRC_DRUM ? DT_DRUM : DT_PADSMP)->cost, 1);
+            if (!room(rm_class_cost(r_type_engine(k->d)->cost, 1) - old))
+                return refuse(r, NO_ROOM);
+        }
         if ((at = kit_place(t, k->a, &why)) < 0)        /* a pad, a layer's place, or one more layer on a pad (docs/M0-AUDIT.md 82) */
             return refuse(r, why);
-        place_keep(k, k->b == SRC_DRUM ? "DRUM SYNTH" : "SAMPLE", t, at);
+        place_keep(k, k->b == SRC_DRUM ? "DRUM SYNTH" : k->b == SRC_EXT ? dev_engine(k->d)->name : "SAMPLE", t, at);
         s = &P.t[t].slot[at];
-        if (k->b == SRC_DRUM) {
+        if (k->b == SRC_EXT) {                          /* an instrument from outside (device.h, FD_DEV_PAD): d is its engine's number */
+            if (s->src != SRC_EXT || s->eng != k->d)
+                d_sample_none(t, at);                   /* (the sound the place held is not its) */
+            m_pad_ext(s, k->d);
+        } else if (k->b == SRC_DRUM) {
             m_drum_preset(s, k->d);
             if (at >= FD_NPAD)
                 d_sample_none(t, at);                   /* (a place that held a sound holds none now) */

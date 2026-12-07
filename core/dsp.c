@@ -366,6 +366,11 @@ void mu_tick(void);
  * come the track is silent. The Drum Rack, the sampler and the loop player are the engine's own and are not here. */
 typedef struct { uint32_t id; const fd_inclass *cls; void *st; } in_at;
 static in_at PLT[FD_NT];
+/* a kit's pads' instruments from outside, a place each (below, xp) */
+static in_at XPT[FD_NT][FD_NSLOT];
+static uint8_t XPN[FD_NT][FD_NSLOT];                    /* one more than the pitch it was last struck at, while that note is held; 0: none */
+static float XPG[FD_NT][FD_NSLOT];                      /* its share of the last hit (a layer's, docs/M0-AUDIT.md 82): how loud it is heard */
+static in_at *xp(int t, int s);
 static const fd_inclass *class_of(const fd_track *k) { return k->type != TY_SYNTH ? 0 : k->engine >= EN_N ? r_inclass(k->engine) : k->engine == EN_FM ? &E_FM : k->engine == EN_PLUCK ? &E_PLUCK : k->engine == EN_TONE ? &E_TONE : k->engine == EN_ELASTI ? &E_ELASTI : k->engine == EN_JUNE ? &E_JUNE : k->engine == EN_QUARTET ? &E_QUARTET : k->engine == EN_WAVES ? &E_WAVES : k->engine == EN_STRUM ? &E_STRUM : k->engine == EN_EVIL ? &E_EVIL : k->engine == EN_MULTI || k->engine == EN_ZONES ? &E_MULTI : &C_SUB; }
 void (*d_drop_hook)(const fd_inclass *c, void *state);
 /* An analog synth's output passes a capacitor, which lets no steady offset through. JUNE's, QUARTET's and WAVES'
@@ -456,22 +461,35 @@ int d_plan(void)
     int t, waiting = 0;
     for (t = 0; t < FD_NT; t++) {
         const in_at *q = inst(t);
+        int sl;
         waiting |= q->cls && !q->st;
+        for (sl = 0; sl < FD_NSLOT; sl++) {             /* (a kit's pads' instruments from outside) */
+            const in_at *x = xp(t, sl);
+            waiting |= x->cls && !x->st;
+        }
     }
     return waiting;
 }
 int d_states(void)                                      /* how many instruments hold state now */
 {
     int t, n = 0;
-    for (t = 0; t < FD_NT; t++)
+    for (t = 0; t < FD_NT; t++) {
+        int sl;
         n += PLT[t].st != 0;
+        for (sl = 0; sl < FD_NSLOT; sl++)
+            n += XPT[t][sl].st != 0;
+    }
     return n;
 }
 int d_waiting(void)                                     /* 1: an instrument's memory has not come yet. Only looks: any thread may ask */
 {
     int t, w = 0;
-    for (t = 0; t < FD_NT; t++)
+    for (t = 0; t < FD_NT; t++) {
+        int sl;
         w |= PLT[t].cls && !PLT[t].st;
+        for (sl = 0; sl < FD_NSLOT; sl++)
+            w |= XPT[t][sl].cls && !XPT[t][sl].st;
+    }
     return w;
 }
 static fd_inctx ctx_of(int t)
@@ -1495,12 +1513,137 @@ static int sq_waits(int t, int pad)
         n += SQ[i].t == t && m_slot_pad(&P.t[t], SQ[i].slot) == pad;
     return n;
 }
+/* ------------------------------------------------------------------ an instrument from outside on a kit's pad (device.h, FD_DEV_PAD)
+ * Each place of a kit that holds one (SRC_EXT) has a state of its own, found by the device's id as a synth track's is,
+ * taken from memory made ready by another thread (pool.c) and given back when the place holds another device. A hit is
+ * a note on it: 60 moved by the pad's PITCH, with the step's locks on it and what follows a source, as a synth track's
+ * note has them; the pad's note ending ends it. What it makes goes out the pad's way (d_pad_out), as a drum synth's. */
+static const fd_inclass *xp_class(const fd_track *k, int s) { return k->type == TY_KIT && k->slot[s].src == SRC_EXT ? r_inclass(k->slot[s].eng) : 0; }
+static in_at *xp(int t, int s)
+{
+    const fd_track *k = &P.t[t];
+    const fd_inclass *c = xp_class(k, s);
+    in_at *q = &XPT[t][s];
+    if (q->cls == c && q->id == k->slot[s].id && (q->st || !c))
+        return q;
+    if (q->st) {                                        /* another device now: the one before gives its state back */
+        if (d_drop_hook)
+            d_drop_hook(q->cls, q->st);
+        d_trash(q->st), q->st = 0;
+    }
+    q->cls = c, q->id = k->slot[s].id, XPN[t][s] = 0;
+    if (c)
+        q->st = pool_take(pool_of(c->state_size));
+    return q;
+}
+static fd_inctx xp_ctx(int t, int s)
+{
+    static float G[FD_NSYNV];                           /* (its values where the track's modulators have them now: good for the one call) */
+    const fd_slot *sl = &P.t[t].slot[s];
+    fd_inctx x = { FD_SR, P.bpm, 0, sl->x, { 0, 0 }, q_song_tick() >= 0 };
+    x.beats = x.playing ? x_beats() : 0;
+    memcpy(G, sl->x, sizeof G);
+    if (md_mod(t, sl->id, G, FD_NSYNV))
+        x.v = G;
+    return x;
+}
+static void xp_on(int t, int s, int vel, float share, const fd_clip *c, int step)
+{
+    const in_at *q = xp(t, s);
+    const fd_slot *sl = &P.t[t].slot[s];
+    float lv[FD_NINSTV], add[FD_NINSTV];
+    uint32_t lw[FD_NINSTV / 32], mw[FD_NINSTV / 32];
+    const int p = 60 + (int)lroundf(fd_kit_semis), pitch = p < 0 ? 0 : p > 127 ? 127 : p;
+    int i;
+    if (!q->st)
+        return;
+    locks_of(c, step, sl->id, lv, lw);
+    md_offs_wide(add, FD_NINSTV), d_now_note(t, sl->id, c, step, add, FD_NINSTV, 0);
+    md_wide(t, sl->id, add, FD_NINSTV, mw);
+    for (i = 0; i < FD_NINSTV; i++)                     /* what follows a source lands where the source puts it, for this note; a step's own lock comes first */
+        if (((mw[i >> 5] & ~lw[i >> 5]) >> (i & 31)) & 1u) {
+            const float v = sl->x[i] + add[i];
+            lv[i] = v < 0 ? 0 : v > 1 ? 1 : v, lw[i >> 5] |= 1u << (i & 31);
+        }
+    {
+        const fd_noteon on = { pitch, vel < 1 ? 1 : vel > 127 ? 127 : vel, 0, lw[0], lv, lw };
+        const fd_inctx x = xp_ctx(t, s);
+        if (XPN[t][s] && XPN[t][s] - 1 != pitch)        /* (struck again at another pitch: the note before is let go, or nothing would end it) */
+            q->cls->note_off(q->st, &x, XPN[t][s] - 1);
+        XPG[t][s] = share, XPN[t][s] = (uint8_t)(pitch + 1);
+        q->cls->note_on(q->st, &x, &on);
+    }
+}
+static void xp_off(int t, int pad)                      /* the pad's note ends: each of its places' */
+{
+    int i;
+    for (i = 0; i < m_lay_n(&P.t[t], pad); i++) {
+        const int s = m_lay_slot(&P.t[t], pad, i);
+        const in_at *q = s >= 0 ? &XPT[t][s] : 0;
+        if (q && q->st && XPN[t][s]) {
+            const fd_inctx x = xp_ctx(t, s);
+            q->cls->note_off(q->st, &x, XPN[t][s] - 1);
+            XPN[t][s] = 0;
+        }
+    }
+}
+/* how: -1 every place of the track's; -2 those of pads not heard; else those of the pads of choke group how % 64 but pad (how / 64 - 1) */
+static void xp_hush(int t, int how)
+{
+    int s;
+    for (s = 0; s < FD_NSLOT; s++) {
+        const in_at *q = &XPT[t][s];
+        const int pad = m_slot_pad(&P.t[t], s);
+        if (!q->st)
+            continue;
+        if (how == -1 || (how == -2 && pad >= 0 && !m_pad_heard(&P.t[t], pad))
+            || (how >= 0 && pad >= 0 && pad != how / 64 - 1 && (int)(P.t[t].slot[pad].strip[PS_CHOKE] + 0.5f) == how % 64))
+            q->cls->all_off(q->st), XPN[t][s] = 0;
+    }
+}
+static void xp_trigless(int t, const fd_clip *c, int step)       /* a step's locks with no note: what its places are sounding takes them */
+{
+    int s;
+    for (s = 0; s < FD_NSLOT; s++) {
+        const in_at *q = &XPT[t][s];
+        float lv[FD_NINSTV];
+        uint32_t lw[FD_NINSTV / 32], m;
+        if (!q->st || (!q->cls->lock && !q->cls->lockw))
+            continue;
+        m = locks_of(c, step, P.t[t].slot[s].id, lv, lw);
+        if (q->cls->lockw) {
+            if (locks_any(lw))
+                q->cls->lockw(q->st, lw, lv);
+        } else if (m)
+            q->cls->lock(q->st, m, lv);
+    }
+}
+static int xp_render(int t, int n)
+{
+    static float one[2][MAXN];
+    int s, i, live = 0;
+    for (s = 0; s < FD_NSLOT; s++) {
+        const in_at *q = xp(t, s);                      /* (a place that holds another device now gives its state back here) */
+        fd_inctx x;
+        if (!q->st)
+            continue;
+        memset(one[0], 0, sizeof(float) * (size_t)n), memset(one[1], 0, sizeof(float) * (size_t)n);
+        x = xp_ctx(t, s);
+        live += q->cls->render(q->st, &x, one[0], one[1], n);
+        if (XPG[t][s] < 0.999f)
+            for (i = 0; i < n; i++)
+                one[0][i] *= XPG[t][s], one[1][i] *= XPG[t][s];
+        d_pad_out(t, s, one[0], one[1], n);
+    }
+    return live;
+}
 static void lay_one(int t, int slot, int pitch, int vel, float share, const fd_clip *c, int step)
 {
     const fd_track *tr = &P.t[t];
     g_lhits[t][slot]++;
     md_note(t, slot, tr->slot[slot].id, &vel);
     if (tr->slot[slot].src == SRC_DRUM) e_drum(t, slot, vel, share, c, step);
+    else if (tr->slot[slot].src == SRC_EXT) xp_on(t, slot, vel, share, c, step);
     else smp_on(t, slot, pitch, vel, share, c, step);
 }
 /* the pad's own pitch as this hit finds it: what its step locked, else where it stands. Semitones */
@@ -1532,7 +1675,7 @@ static void kit_hit(int t, int pad, int pitch, int vel, const fd_clip *c, int st
     g_hits[t][pad]++, g_lvel[t][pad] = (uint8_t)vel;
     d_now_note(t, ps->sid, c, step, 0, 0, 0);
     if (group)                                          /* its choke group's other pads fall silent */
-        smp_choke(t, group, pad), e_choke(t, group, pad), sq_drop(t, (pad + 1) * 64 + (group & 63));
+        smp_choke(t, group, pad), e_choke(t, group, pad), xp_hush(t, (pad + 1) * 64 + (group & 63)), sq_drop(t, (pad + 1) * 64 + (group & 63));
     nl = lay_live(tr, pad, live);
     for (i = 0; i < n; i++)
         solo |= tr->slot[m_lay_slot(tr, pad, i)].lay[LA_SOLO] > 0.5f;
@@ -1722,7 +1865,7 @@ void d_note_on(int t, int pitch, int vel, const fd_clip *c, int step, int slide)
             uint32_t lw[FD_NINSTV / 32], lm = locks_of(c, step, tr->id_src, lv, lw), mm;
             int i;
             md_note(t, 0, tr->id_src, &vel);            /* what follows a source lands where the source puts it, for this note (docs/M0-AUDIT.md 80): as a lock would, and a step's own lock comes first */
-            if (tr->engine == EN_TONE || tr->engine == EN_ELASTI || (tr->engine >= EN_JUNE && tr->engine < EN_N)) {     /* more values than SUB's (JUNE has 30, the rest more than 32): a bit for each of them. (Only a value that turns smoothly is mapped, and those are kept 0..1 here as everywhere) */
+            if (tr->engine == EN_TONE || tr->engine == EN_ELASTI || tr->engine >= EN_JUNE) {     /* more values than SUB's (JUNE has 30, the rest more than 32, one from outside up to 128): a bit for each of them. (Only a value that turns smoothly is mapped, and those are kept 0..1 here as everywhere) */
                 uint32_t mw[FD_NINSTV / 32];
                 md_offs_wide(add, FD_NINSTV), d_now_note(t, tr->id_src, c, step, add, FD_NINSTV, 0);
                 md_wide(t, tr->id_src, add, FD_NINSTV, mw);
@@ -1767,8 +1910,11 @@ void d_note_off(int t, int pitch)
         const fd_inctx x = ctx_of(t);
         if (q->st)
             q->cls->note_off(q->st, &x, pitch);
-    } else
+    } else {
         smp_off(t, pitch);
+        if (P.t[t].type == TY_KIT)
+            xp_off(t, (pitch - 36) & (FD_NPAD - 1));
+    }
 }
 
 void d_all_off(int t)
@@ -1778,6 +1924,7 @@ void d_all_off(int t)
         PLT[t].cls->all_off(PLT[t].st);
     lp_down(&LP[t]);
     sq_drop(t, -1);
+    xp_hush(t, -1);
     x_lock_clear(t);                                    /* nothing a step locked on its effects outlives the notes */
     memset(NOWT[t], 0, sizeof NOWT[t]);
     if (g_non[t] && !g_noff[t])
@@ -1796,6 +1943,7 @@ void d_pad_hush(int t)
         if (SMP[t].v[k].on && m_slot_pad(&P.t[t], SMP[t].v[k].slot) >= 0 && !m_pad_heard(&P.t[t], m_slot_pad(&P.t[t], SMP[t].v[k].slot)))
             SMP[t].v[k].gate = 0, SMP[t].v[k].stage = 2, SMP[t].v[k].mode = 0;     /* gone in a few milliseconds, without a click */
     e_hush(t);
+    xp_hush(t, -2);
     sq_drop(t, -2);
 }
 
@@ -1852,6 +2000,7 @@ void d_trigless(int t, const fd_clip *c, int step)
                 smp_set(v, &SAM[t][v->slot], p, 0);
             }
         }
+        xp_trigless(t, c, step);
         return;
     }
     if (!q->st || (!q->cls->lock && !q->cls->lockw))
@@ -2121,6 +2270,7 @@ void d_render(float *l, float *r, int n)
             smp_render(t, tl, tr, n);
         if (k->type == TY_KIT)
             g_voices += e_render(t, tl, tr, n);         /* its pads' drum synths */
+        g_voices += xp_render(t, n);                    /* .. and its pads' instruments from outside (on another kind of track: their states given back) */
         if (!ain_taken)                                 /* the track's inputs, after the instrument and before its effects */
             for (i = 0; i < n; i++)
                 tl[i] += AIN[0][i], tr[i] += AIN[1][i];
@@ -2331,9 +2481,13 @@ void d_init(void)
         int t;
         el_forget();                                    /* first: it frees what the states it knew still hold */
         wv_forget(), st_forget(), ev_forget();
-        for (t = 0; t < FD_NT; t++)                     /* not on the thread that makes the sound: an instrument's state is simply freed */
+        for (t = 0; t < FD_NT; t++) {                   /* not on the thread that makes the sound: an instrument's state is simply freed */
+            int sl;
             free(PLT[t].st);
-        memset(PLT, 0, sizeof PLT);
+            for (sl = 0; sl < FD_NSLOT; sl++)
+                free(XPT[t][sl].st);
+        }
+        memset(PLT, 0, sizeof PLT), memset(XPT, 0, sizeof XPT), memset(XPN, 0, sizeof XPN);
         pool_of(sizeof(syn_t)), pool_of(E_FM.state_size), pool_of(E_PLUCK.state_size), pool_of(E_TONE.state_size), pool_of(E_ELASTI.state_size), pool_of(E_JUNE.state_size), pool_of(E_QUARTET.state_size), pool_of(E_WAVES.state_size), pool_of(E_STRUM.state_size), pool_of(E_EVIL.state_size);
     }
     memset(SMP, 0, sizeof SMP);
@@ -2749,6 +2903,8 @@ void d_sample_set2(int t, int slot, float *d, int n, int ch, float rate, const c
     smp_kill(t, slot);
     SAM[t][slot] = s;
     d_sample_missing(t, slot, 0);
+    if (P.t[t].slot[slot].src == SRC_EXT)
+        P.t[t].slot[slot].id = 0;                       /* (an instrument from outside was there: a sampler is another device) */
     P.t[t].slot[slot].src = SRC_SAMPLE;
     snprintf(P.t[t].slot[slot].path, sizeof P.t[t].slot[slot].path, "page:%s", name);
     if (old.own)
@@ -2767,6 +2923,8 @@ void d_sample_lend(int t, int slot, float *d, int n, const char *name)
     smp_kill(t, slot);
     SAM[t][slot] = s;
     d_sample_missing(t, slot, 0);
+    if (P.t[t].slot[slot].src == SRC_EXT)
+        P.t[t].slot[slot].id = 0;                       /* (an instrument from outside was there: a sampler is another device) */
     P.t[t].slot[slot].src = SRC_SAMPLE;
     snprintf(P.t[t].slot[slot].path, sizeof P.t[t].slot[slot].path, "page:%s", name);
     if (old.own)

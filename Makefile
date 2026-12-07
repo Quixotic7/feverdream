@@ -329,7 +329,10 @@ move-check:
 build/devices/wobble.so build/devices/ping.so: core/device.h $(wildcard devices/*/*.c)
 	@mkdir -p build/devices
 	$(CC) -O2 -std=gnu11 -Wall -Wextra -shared -fPIC -Icore -o $@ devices/$(basename $(notdir $@))/$(basename $(notdir $@)).c -lm
-build/devices/all: build/devices/wobble.so build/devices/ping.so
+# .. and one in C++ (devices/build.sh says how it is built: no exceptions, no RTTI, no C++ library)
+build/devices/modal.so: core/device.h devices/build.sh $(wildcard devices/modal/*.cpp)
+	@devices/build.sh modal >/dev/null
+build/devices/all: build/devices/wobble.so build/devices/ping.so build/devices/modal.so
 	@touch $@
 build/tools/fd-devtest: tools/devtest.c tools/scenes.h $(ENGINE_SRC) core/load.c $(wildcard core/*.h) core/cmd.def build/devices/all
 	@mkdir -p build/tools

@@ -384,9 +384,21 @@ void m_slot_swap(fd_slot *a, fd_slot *b)
 {
     fd_slot x = *a;
     memcpy(a->path, b->path, sizeof a->path), memcpy(a->p, b->p, sizeof a->p), memcpy(a->d, b->d, sizeof a->d), memcpy(a->lay, b->lay, sizeof a->lay);
-    a->src = b->src, a->id = b->id;
+    a->src = b->src, a->id = b->id, a->eng = b->eng, memcpy(a->x, b->x, sizeof a->x);
     memcpy(b->path, x.path, sizeof b->path), memcpy(b->p, x.p, sizeof b->p), memcpy(b->d, x.d, sizeof b->d), memcpy(b->lay, x.lay, sizeof b->lay);
-    b->src = x.src, b->id = x.id;
+    b->src = x.src, b->id = x.id, b->eng = x.eng, memcpy(b->x, x.x, sizeof b->x);
+}
+int m_pad_ext(fd_slot *s, int engine)
+{
+    if (!r_padable(engine))
+        return 0;
+    if (s->src == SRC_EXT && s->eng == engine)
+        return 1;
+    s->id = 0;                                          /* the pad holds another device now */
+    s->src = SRC_EXT, s->eng = (uint8_t)engine, s->path[0] = 0;
+    memset(s->x, 0, sizeof s->x);
+    dev_defaults(dev_engine(engine), s->x, FD_NSYNV);
+    return 1;
 }
 void m_pad_sample(fd_slot *s)
 {

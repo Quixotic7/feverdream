@@ -187,7 +187,7 @@ static const fd_dev *seq_dev(int t) { return c_tumbling(t) ? dev_tumble() : lani
  * sends, where it joins the track's effects and its choke group are the pad's routing (core/devices.c, STRIP), kept
  * with the pad whatever it holds: those four are numbered from KP here, their knobs' target is DV_STRIP, and they
  * reach the engine as a page's do, by the routing's own id */
-#define KP 32
+#define KP FD_NSYNV        /* (past every value a pad's device may have: an instrument from outside has up to 128, device.h) */
 /* A sampler's knobs go with its mode (docs/M0-AUDIT.md 70): where 1-SHOT has its fade in and its fade out, CLASSIC has
  * the envelope's attack and decay: the fourth and fifth knobs of MAIN, and the first two of SHAPE. pg: its three pages, a copy */
 static void smp_pages(fd_page *pg, int classic)
@@ -204,20 +204,24 @@ static void smp_fx_names(fd_param *par, const float *p)
 }
 static const fd_dev *kit_dev(int t)
 {
-    static fd_param par[2][KP + PS_NP];                 /* the device's own values (a sampler has 31) and the routing's nine */
-    static fd_page page[2][7];
-    static fd_dev dev[2];
+    static fd_param par[3][KP + PS_NP];                 /* the device's own values (a sampler has 31, one from outside up to 128) and the routing's nine */
+    static fd_page page[3][FD_NSYNV / 8 + 2];
+    static fd_dev dev[3];
+    static int ext_eng = -1;                            /* which instrument from outside dev[2] was made for */
     const fd_slot *cur = &P.t[t].slot[m_cur_slot(&P.t[t])];    /* what the chosen pad's chosen layer holds (docs/M0-AUDIT.md 82) */
-    const int drum = cur->src == SRC_DRUM;
-    if (!dev[drum].name) {
+    const int drum = cur->src == SRC_EXT ? 2 : cur->src == SRC_DRUM;
+    if (!dev[drum].name || (drum == 2 && ext_eng != cur->eng)) {
         const fd_dev *src = dev_of(t, DV_SOUND), *strip = r_type(DT_PADSTRIP)->dev;
         int i, n = src->npar > KP ? KP : src->npar;
         memcpy(par[drum], src->par, sizeof(fd_param) * (size_t)n);
         for (i = 0; i < strip->npar && n < KP + PS_NP; i++, n++)
             par[drum][n] = strip->par[i], par[drum][n].id = KP + strip->par[i].id;
-        for (i = 0; i < src->npage && i < 5; i++)
+        for (i = 0; i < src->npage && i < (drum == 2 ? FD_NSYNV / 8 : 5); i++)
             page[drum][i] = src->page[i];
-        page[drum][i] = (fd_page){ "PAD", 7, { drum ? DR_LEVEL : SM_LEVEL, drum ? DR_PAN : SM_PAN, KP + PS_S1, KP + PS_S2, KP + PS_ENTRY, KP + PS_CHOKE, KP + PS_FX } };
+        if (drum == 2)                                  /* (one from outside: its level and pan are its own business, among its values) */
+            page[drum][i] = (fd_page){ "PAD", 5, { KP + PS_S1, KP + PS_S2, KP + PS_ENTRY, KP + PS_CHOKE, KP + PS_FX } }, ext_eng = cur->eng;
+        else
+            page[drum][i] = (fd_page){ "PAD", 7, { drum ? DR_LEVEL : SM_LEVEL, drum ? DR_PAN : SM_PAN, KP + PS_S1, KP + PS_S2, KP + PS_ENTRY, KP + PS_CHOKE, KP + PS_FX } };
         page[drum][i + 1] = (fd_page){ "LAYERS", 4, { KP + PS_MODE, KP + PS_MORPH, KP + PS_FADE, KP + PS_NOREP } };      /* how a hit is shared among the pad's layers */
         dev[drum] = *src;
         dev[drum].par = par[drum], dev[drum].npar = n, dev[drum].page = page[drum], dev[drum].npage = i + 2;
@@ -536,14 +540,14 @@ const char *c_slot_name(int t, int slot)
     const fd_slot *s = &P.t[t].slot[slot & (FD_NSLOT - 1)];
     if (P.t[t].type == TY_KIT && m_pad_empty(s))
         return "EMPTY";
-    return s->src == SRC_DRUM ? m_drum_preset_name(!strncmp(s->path, "drum:", 5) ? atoi(s->path + 5) : 0) : d_sample_name(t, slot & (FD_NSLOT - 1));
+    return s->src == SRC_DRUM ? m_drum_preset_name(!strncmp(s->path, "drum:", 5) ? atoi(s->path + 5) : 0) : s->src == SRC_EXT ? dev_engine(s->eng)->name : d_sample_name(t, slot & (FD_NSLOT - 1));
 }
 const char *c_pad_name(int t, int pad)
 {
     const fd_slot *s = &P.t[t].slot[pad & (FD_NPAD - 1)];
     if (P.t[t].type == TY_KIT && m_pad_empty(s))        /* a pad that holds nothing (docs/M0-AUDIT.md 50) */
         return "EMPTY";
-    return s->src == SRC_DRUM ? m_drum_preset_name(!strncmp(s->path, "drum:", 5) ? atoi(s->path + 5) : 0) : d_sample_name(t, pad & (FD_NPAD - 1));
+    return s->src == SRC_DRUM ? m_drum_preset_name(!strncmp(s->path, "drum:", 5) ? atoi(s->path + 5) : 0) : s->src == SRC_EXT ? dev_engine(s->eng)->name : d_sample_name(t, pad & (FD_NPAD - 1));
 }
 /* what the device in front is called aloud: a modulator by its kind and its slot, "LFO 2", so two of a kind are told
  * apart (review B5); any other by its own word */

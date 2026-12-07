@@ -31,6 +31,10 @@ static int put(fd_inst *o, int n, int max, uint32_t id, const fd_devtype *ty, in
     return n + 1;
 }
 
+/* what a kit's place holds: a drum synth, a sampler, or an instrument from outside (core.h, SRC_EXT), and its values */
+static const fd_devtype *pad_type(const fd_slot *s) { return s->src == SRC_DRUM ? r_type(DT_DRUM) : s->src == SRC_EXT ? (r_padable(s->eng) ? r_type_engine(s->eng) : 0) : r_type(DT_PADSMP); }
+static float *pad_vals(fd_slot *s) { return s->src == SRC_DRUM ? s->d : s->src == SRC_EXT ? s->x : s->p; }
+static int pad_np(const fd_slot *s) { return s->src == SRC_DRUM ? DR_NP : s->src == SRC_EXT ? FD_NSYNV : SM_NP; }
 int r_list(fd_project *p, int t, fd_inst *o, int max)
 {
     fd_track *k;
@@ -69,17 +73,16 @@ int r_list(fd_project *p, int t, fd_inst *o, int max)
     else {
         n = put(o, n, max, k->id_src, r_type(DT_KIT), RL_SRC, 0, !(k->off & OFF_SOUND), 0, 0);
         for (i = 0; i < FD_NPAD; i++) {
-            const int drum = k->slot[i].src == SRC_DRUM;
             if (!m_pad_listed(k, i))
                 continue;
-            n = put(o, n, max, k->slot[i].id, r_type(drum ? DT_DRUM : DT_PADSMP), RL_PAD, i, 1, drum ? k->slot[i].d : k->slot[i].p, drum ? DR_NP : SM_NP);
+            n = put(o, n, max, k->slot[i].id, pad_type(&k->slot[i]), RL_PAD, i, 1, pad_vals(&k->slot[i]), pad_np(&k->slot[i]));
             n = put(o, n, max, k->slot[i].sid, r_type(DT_PADSTRIP), RL_STRIP, i, 1, k->slot[i].strip, PS_NP);      /* the pad's routing: its own, whatever it holds */
         }
         for (i = 0; i < FD_NPAD; i++) {                 /* the pads' further layers, pad by pad in their order: each a device as a pad's is (docs/M0-AUDIT.md 82) */
             int j;
             for (j = 1; j < m_lay_n(k, i); j++) {
-                const int s = m_lay_slot(k, i, j), drum = k->slot[s].src == SRC_DRUM;
-                n = put(o, n, max, k->slot[s].id, r_type(drum ? DT_DRUM : DT_PADSMP), RL_LAY, s, 1, drum ? k->slot[s].d : k->slot[s].p, drum ? DR_NP : SM_NP);
+                const int s = m_lay_slot(k, i, j);
+                n = put(o, n, max, k->slot[s].id, pad_type(&k->slot[s]), RL_LAY, s, 1, pad_vals(&k->slot[s]), pad_np(&k->slot[s]));
             }
         }
     }
@@ -149,8 +152,8 @@ char *r_catalog(size_t *n)
         const fd_dev *d = y->dev;
         fprintf(f, "%s\n{\"type\":%d,\"ver\":%d,\"cat\":\"%s\",\"name\":\"%s\",\"say\":\"%s\",\"panel\":\"%s\",\"lock\":%d,\"cost\":%d,\"voices\":%d,\"kind\":%d,",
                 i ? "," : "", y->type, y->version, CATS[y->category % CAT_N], d->name, d->say, y->panel, y->lock, y->cost, y->voices, y->kind);
-        if (r_uid(y))                                   /* it came from outside the engine */
-            fprintf(f, "\"uid\":\"%s\",", r_uid(y));
+        if (r_uid(y))                                   /* it came from outside the engine: what it is called, its own version, and whether it may be a kit pad's sound */
+            fprintf(f, "\"uid\":\"%s\",\"dver\":%u,\"pad\":%d,", r_uid(y), (unsigned)r_ver(y), y->category == CAT_INSTRUMENT && r_padable(y->kind));
         fprintf(f, "\"ports\":[%d,%d,%d,%d],\"params\":[", y->ev_in, y->ev_out, y->audio_in, y->audio_out);
         for (j = 0; j < d->npar; j++) {
             const fd_param *q = &d->par[j];
