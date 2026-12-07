@@ -443,7 +443,7 @@ int main(void)
         set(JU_VCABY, 1);
         note(60, 100), rec(0.3), note(60, 0), rec(0.3), tailgate = rms(0.45, 0.6);
         snprintf(d, sizeof d, "ATTACK 800 ms: %.4f then %.3f; RELEASE 3 s, after the key %.3f; by GATE %.5f", a0, a1, tailenv, tailgate);
-        ok("ATTACK rises; RELEASE rings on; VCA BY GATE ends with the key", a0 < a1 * 0.2 && tailenv > 0.02 && tailgate < 1e-4, d);
+        ok("ATTACK rises; RELEASE rings on; VCA BY GATE ends with the key", a0 < a1 * 0.2 && tailenv > 0.01 && tailgate < 1e-4, d);      /* (0.01: JUNE's level is 6 dB under what it was, JU_OUT) */
     }
     plain();
     hush();

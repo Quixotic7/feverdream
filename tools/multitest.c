@@ -389,8 +389,8 @@ int main(int argc, char **argv)
             fd_inst q;
             const int found = r_find(&P, 1, P.t[1].id_src, &q);
             note(69, 100), rec(0.2, 1), note(69, 0);
-            snprintf(d, sizeof d, "engine %d, device %s with %d values; %d zones; peak %.4f", P.t[1].engine, found ? q.ty->dev->name : "none", found ? q.ty->dev->npar : 0, P.t[1].nzone, (double)peak(0, 0.2));
-            ok("ZONES is an instrument of its own, with its fifteen values; with no zones it is silent", P.t[1].engine == EN_ZONES && found && q.ty->type == DT_ZONES && q.ty->dev->npar == ZN_NP && !P.t[1].nzone && peak(0, 0.2) == 0, d);
+            snprintf(d, sizeof d, "engine %d, device %s with %d values; %d zones; peak %.4f", P.t[1].engine, found ? q.ty->dev->name : "none", found ? q.ty->dev->npar : 0, P.t[1].nzone, (double)peak(FD_OUT_LATE / (double)FD_SR, 0.2));
+            ok("ZONES is an instrument of its own, with its fifteen values; with no zones it is silent", P.t[1].engine == EN_ZONES && found && q.ty->type == DT_ZONES && q.ty->dev->npar == ZN_NP && !P.t[1].nzone && peak(FD_OUT_LATE / (double)FD_SR, 0.2) == 0, d);     /* (from FD_OUT_LATE on: the instrument before, cut by the change, still has its last frames in the master's look-ahead) */
         }
         z0 = zc(1, 60, 71, 0, a440);
         zc(0, z0, ZF_ROOT, 69, 0);

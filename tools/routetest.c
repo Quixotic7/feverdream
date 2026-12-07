@@ -246,7 +246,8 @@ int main(void)
             nout = 0;
             run(0.3);
             for (i = 2000; i < nout; i++) {
-                const double want = side == 0 ? ((double)INL[i] + INR[i]) * 0.5 : side == 1 ? INL[i] : INR[i], e = fabs((double)PRE[i] - want * g);
+                const long j = i - FD_OUT_LATE;         /* (the way out is FD_OUT_LATE frames behind the way in) */
+                const double want = side == 0 ? ((double)INL[j] + INR[j]) * 0.5 : side == 1 ? INL[j] : INR[j], e = fabs((double)PRE[i] - want * g);
                 num += (double)PRE[i] * want, den += want * want, worst = e > worst ? e : worst;
             }
             snprintf(d, sizeof d, "%s: what comes out is %.4f of the input (the track's fader is %.4f); the furthest frame %.2g off", SIDE[side], den > 0 ? num / den : 0, g, worst);

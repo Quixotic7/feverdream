@@ -62,8 +62,9 @@ static void run(double seconds)
                 in[k] = in_l(g_frame + k), in[128 + k] = in_r(g_frame + k);
         }
         o = w_render(128);
-        for (k = 0; k < 128 && nout < NOUT; k++)
-            PRE[nout++] = (float)((unceil(o[k]) + unceil(o[128 + k])) * 0.5 / g_mg);
+        for (k = 0; k < 128 && nout < NOUT; k++, nout++)     /* (kept at the frame it was made at: the way out is FD_OUT_LATE frames late) */
+            if (nout >= FD_OUT_LATE)
+                PRE[nout - FD_OUT_LATE] = (float)((unceil(o[k]) + unceil(o[128 + k])) * 0.5 / g_mg);
         g_frame += 128;
     }
 }
@@ -111,7 +112,7 @@ int main(void)
             run(128.0 / 44100);
         landed = nout;
         n = q->sound_n, b = snd(slot), steps = P.t[AT].clip[0].len;
-        for (i = 0; i < n && began + i < landed; i++) {
+        for (i = 0; i < n && began + i < landed - FD_OUT_LATE; i++) {
             const double e = fabs((double)b[i] - (double)PRE[began + i]);
             worst = e > worst ? e : worst, bad += e > 2e-5;
         }
@@ -125,7 +126,7 @@ int main(void)
             const float pos0 = d_loop_pos(AT);
             const int did = w_rec_settle(), again = w_rec_settle(), same = snd(slot) != lent && d_sample_frames(AT, slot) == n;
             long diff = 0;
-            for (i = 0; i < n && same; i++)
+            for (i = 0; i < n && same && began + i < landed - FD_OUT_LATE; i++)
                 diff += snd(slot)[i] != PRE[began + i] && fabs((double)snd(slot)[i] - (double)PRE[began + i]) > 2e-5;
             run(0.3);
             snprintf(d, sizeof d, "settled %d then %d; the sound moved to memory of its own: %s; %ld frames differ; the player was at %.4f of it and is at %.4f; state %d; the project calls it %s",

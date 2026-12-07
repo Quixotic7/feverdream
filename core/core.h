@@ -979,6 +979,7 @@ void rc_jack_set(int which, int v);                     /* the host: which 0 the
 int rc_jack(int which);            /* the input for the stretch being made: 0 when the host gave none */
 /* Notes on their way out of the engine (seq.c): a note of a track whose notes go out as MIDI, with the frame of the
  * block it falls in. The host takes them after each block and sends them where it can */
+#define FD_OUT_LATE 64                  /* frames the engine's way out is late: its master limiter looks that far ahead (core/dsp.c) */
 typedef struct { uint16_t frame; uint8_t st, d1, d2; int8_t t; } fd_mev;      /* t: the track it is from; -1 the clock */
 int q_midi_out_take(fd_mev *out, int max);              /* up to max of them, oldest first; what is left waits for the next call */
 int q_midi_page_take(fd_mev *out, int max);             /* the pages' share, on a host that splits (q_midi_split): for a device of a page's computer */

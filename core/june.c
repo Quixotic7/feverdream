@@ -25,7 +25,9 @@
 #define SUBN 16                 /* frames between the controls' updates */
 #define CHN 1024                /* the chorus's line: 23 ms, more than it reaches back */
 #define PI 3.14159265358979f
-#define JU_OUT 0.88f            /* a note's level out: six at velocity 127 peak near -7 dB, room left on the master (7.6 item 9) */
+#define JU_OUT 0.44f            /* a note's level out: six at velocity 127 peak near -13 dB (7.6 item 9), and 6 dB more room than that, as the
+                                 * machine's own output has: its resonant peak lifts a note with harmonics near the cutoff by up to
+                                 * about 8 dB, and a chord of such notes reached the master's ceiling (the owner's "Juno Crackl") */
 #define JU_RESIN 0.62f          /* how much of the input the resonance's amplifier takes in with what it feeds back (7.6 item 5) */
 #define JU_HISS_ST 3.40e-4f     /* the chorus's steady hiss and its swish (per ms of the mode's depth), at HISS 20 % (7.6 item 8) */
 #define JU_HISS_SW 1.502e-3f

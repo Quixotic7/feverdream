@@ -394,6 +394,9 @@ static float out_trim(int engine)
     }
 }
 #define LIM_T 0.891f                    /* -1 dB: where the master's limiter begins */
+#define LIM_LA FD_OUT_LATE               /* the limiter looks 1.45 ms ahead: the way out is that late, and a peak is turned down before it gets there */
+static float g_lal[LIM_LA], g_lar[LIM_LA], g_lahold = 1.0f;
+static int g_laat, g_lacount;
 #define LIM_ATT 0.044f                  /* about half a millisecond to turn down */
 #define LIM_REL 0.00019f                /* about 120 ms to let go */
 static float lim_knee(float x)          /* past -1 dB, bent softly toward 0 dB: never over it, and no corner */
@@ -2357,10 +2360,23 @@ void d_render(float *l, float *r, int n)
              * past it turns both sides down together within half a millisecond and lets go over about 120 ms, and what
              * gets past in that half millisecond is bent softly into the last decibel, never cut */
             {
-                const float m = fabsf(a) > fabsf(b) ? fabsf(a) : fabsf(b), want = m * g_lim > LIM_T ? LIM_T / m : 1.0f;
-                g_lim += (want - g_lim) * (want < g_lim ? LIM_ATT : LIM_REL);
+                /* It looks ahead: what comes in now is let out LIM_LA frames later, and the gain is set by what comes in. The
+                 * smallest gain wanted is held for as long as that sample takes to get out, and the gain reaches it within
+                 * half a millisecond, so a peak meets a gain already down: no overshoot to bend, no crackle on a low note
+                 * held over the ceiling (the owner's "Juno Crackl", a JUNE chord). The knee is kept for what still gets by */
+                const float m = fabsf(a) > fabsf(b) ? fabsf(a) : fabsf(b), want = m > LIM_T ? LIM_T / m : 1.0f;
+                float da, db;
+                if (want <= g_lahold)
+                    g_lahold = want, g_lacount = LIM_LA;
+                else if (g_lacount > 0)
+                    g_lacount--;
+                else
+                    g_lahold = want;
+                g_lim += (g_lahold - g_lim) * (g_lahold < g_lim ? LIM_ATT * 2.5f : LIM_REL);
                 if (g_lim < lo) lo = g_lim;
-                a = lim_knee(a * g_lim), b = lim_knee(b * g_lim);
+                da = g_lal[g_laat], db = g_lar[g_laat];
+                g_lal[g_laat] = a, g_lar[g_laat] = b, g_laat = (g_laat + 1) % LIM_LA;
+                a = lim_knee(da * g_lim), b = lim_knee(db * g_lim);
             }
             l[i] = a, r[i] = b;
         }
@@ -2470,7 +2486,7 @@ static void gen_all(void)
 void d_fresh(void)
 {
     memset(g_gl, 0, sizeof g_gl), memset(g_gr, 0, sizeof g_gr), memset(g_meter, 0, sizeof g_meter);
-    g_lim = g_limshow = 1.0f, memset(g_dc, 0, sizeof g_dc), memset(g_mg, 0, sizeof g_mg);
+    g_lim = g_limshow = g_lahold = 1.0f, g_lacount = g_laat = 0, memset(g_lal, 0, sizeof g_lal), memset(g_lar, 0, sizeof g_lar), memset(g_dc, 0, sizeof g_dc), memset(g_mg, 0, sizeof g_mg);
     e_init();
 }
 void d_init(void)
@@ -2497,7 +2513,7 @@ void d_init(void)
     memset(g_miss, 0, sizeof g_miss);
     memset(g_mg, 0, sizeof g_mg);
     memset(g_gl, 0, sizeof g_gl), memset(g_gr, 0, sizeof g_gr), memset(g_meter, 0, sizeof g_meter);     /* the faders come up from nothing, as at the very first start: an engine begun again sounds as one begun once */
-    g_lim = g_limshow = 1.0f, memset(g_dc, 0, sizeof g_dc);
+    g_lim = g_limshow = g_lahold = 1.0f, g_lacount = g_laat = 0, memset(g_lal, 0, sizeof g_lal), memset(g_lar, 0, sizeof g_lar), memset(g_dc, 0, sizeof g_dc);
     {
         int t;
         memset(g_rg, 0, sizeof g_rg), memset(g_fed, 1, sizeof g_fed);      /* every track to the master, as at the very first start */

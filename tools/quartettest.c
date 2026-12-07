@@ -144,7 +144,7 @@ static double cents(double f, double want) { return f > 0 ? 1200 * log2(f / want
  * the file keeps four decimals, so it is the values that are compared, not a render that drifts by those decimals. */
 static void old_stereo(void)
 {
-    static float ref[2 * 44032], got[2 * 44032], mine[FD_INSP + 128];
+    static float ref[2 * 44032], got[2 * (44032 + 128)], mine[FD_INSP + 128];
     char d[300], *text = 0;
     FILE *fp = fopen("tests/fixtures/quartet-stereo-space-v1.f32", "rb"), *fj = fopen("tests/fixtures/quartet-stereo-space-v1.json", "rb");
     size_t nref = 0;
@@ -170,13 +170,13 @@ static void old_stereo(void)
         const fd_cmd c = { FC_PAD, 0, 0, 0, -1, -1, -1, 48, 100, 0, 0 };
         fd_cmd_apply(&c, 0, 0, &rp);
     }
-    for (j = 0; j < 44032 / 128; j++) {
+    for (j = 0; j < 44032 / 128 + 1; j++) {          /* (a block more: the way out is FD_OUT_LATE frames late, and what was recorded was not) */
         const float *o = w_render(128);
         for (k = 0; k < 128; k++)
             got[2 * (j * 128 + k)] = o[k], got[2 * (j * 128 + k) + 1] = o[128 + k];
     }
     for (j = 0; j < (int)nref; j++)
-        diff += ((double)got[j] - ref[j]) * ((double)got[j] - ref[j]), all += (double)ref[j] * ref[j];
+        diff += ((double)got[j + 2 * FD_OUT_LATE] - ref[j]) * ((double)got[j + 2 * FD_OUT_LATE] - ref[j]), all += (double)ref[j] * ref[j];
     snprintf(d, sizeof d, "STEREO SPACE, a second of C3: what differs from the old engine's is %.1f dB under it (%.4f rms, %d samples)",
              10 * log10((diff + 1e-30) / (all + 1e-30)), sqrt(all / (nref ? nref : 1)), (int)nref);
     ok("an old STEREO preset sounds as it did: CUTOFF and SPACING carried across (9.17)", p >= 0 && nref == 2 * 44032 && all > 1 && diff < all * 1e-6, d);

@@ -233,7 +233,7 @@ int main(void)
     {
         long worst = 0;
         for (i = 0; i < n; i++) {
-            const long e = labs(on[i] - (long)(i * 29400.0 + 0.5));
+            const long e = labs(on[i] - FD_OUT_LATE - (long)(i * 29400.0 + 0.5));     /* (the way out is FD_OUT_LATE frames late) */
             worst = e > worst ? e : worst;
         }
         for (i = 0; i < n && getenv("FD_DEBUG"); i++)
@@ -325,7 +325,7 @@ int main(void)
     {
         long worst = 0;
         for (i = 0; i < n; i++) {
-            const long e = labs(on[i] - (long)(i * 29400.0 + 0.5));
+            const long e = labs(on[i] - FD_OUT_LATE - (long)(i * 29400.0 + 0.5));     /* (the way out is FD_OUT_LATE frames late) */
             worst = e > worst ? e : worst;
         }
         snprintf(d, sizeof d, "%d bursts, the furthest %ld frames from its beat (a beat at 90 is 29400; a grain may start 256 either side)", n, worst);
@@ -379,7 +379,7 @@ int main(void)
     rec(4);
     n = onsets(0, nout, peak(0, nout) * 0.2f, 2000, on, 64);
     snprintf(d, sizeof d, "%d bursts in four seconds, the first at %ld, the next %ld later", n, n ? on[0] : -1, n > 1 ? on[1] - on[0] : -1);
-    ok("a clip plays only the stretch between its two points", n == 8 && on[0] < 40 && labs(on[1] - on[0] - 22050) <= 40, d);
+    ok("a clip plays only the stretch between its two points", n == 8 && on[0] - FD_OUT_LATE < 40 && labs(on[1] - on[0] - 22050) <= 40, d);
     C(FC_AUDIO_CLIP, AT, 0, 1, 0, 0, 0.7f);
     C(FC_UNDO, -1, -1, 0, 0, 0, 0);
     snprintf(d, sizeof d, "moved to 0.7, undone: it starts at %.3f again", (double)P.t[AT].clip[0].as);

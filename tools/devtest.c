@@ -289,7 +289,7 @@ int main(void)
     rec(1.95);
     n = onsets(0, nout, pk * 0.2f, 3000, on, 16);
     snprintf(d, sizeof d, "%d sounds in the bar: at 0, %ld and %ld; none at 66150, where the second strike's echo would be", n, n > 1 ? on[1] : -1, n > 2 ? on[2] : -1);
-    ok("a step can lock an effect's fifth value", n == 3 && labs(on[1] - 22050) <= 40 && labs(on[2] - 44100) <= 40 && P.t[0].clip[0].nl == 1, d);
+    ok("a step can lock an effect's fifth value", n == 3 && labs(on[1] - FD_OUT_LATE - 22050) <= 40 && labs(on[2] - FD_OUT_LATE - 44100) <= 40 && P.t[0].clip[0].nl == 1, d);     /* (the way out is FD_OUT_LATE frames late) */
 
     /* ---- the file */
     {
