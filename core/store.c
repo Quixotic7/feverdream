@@ -110,6 +110,7 @@ int st_dirty(uint32_t now)                              /* 1: save now. Three se
 #endif
 
 /* ------------------------------------------------------------------ writing */
+static int g_midi_old;          /* the file being read is from before MIDI From and Monitor for notes (no "midi": 2) */
 static void wstr(FILE *f, const char *s)
 {
     fputc('"', f);
@@ -240,6 +241,7 @@ static void write_head(FILE *f, const fd_project *p)
     wstr(f, p->name);
     if (p->col)
         fprintf(f, ",\"col\":%d", p->col & 15);
+    fprintf(f, ",\"midi\":2,\"ctlch\":%d", p->ctlch ? p->ctlch : 16);     /* (MIDI From and Monitor for notes, as Live's: a file without it is read as before) */
     fprintf(f, ",\"bpm\":%.2f,\"master\":%.4f,\"root\":%d,\"scale\":%d,\"metro\":%d,\"speech\":%d,\"trk\":%d,\"loopa\":%d,\"loopn\":%d,\"nextid\":%u,\n\"devices\":[", (double)p->bpm,
             (double)p->master, p->root, p->scale, p->metro, p->speech, p->trk, p->loop_a, p->loop_n, (unsigned)p->next_id);
     for (i = 0; i < n; i++) {
@@ -325,6 +327,10 @@ static void write_track(FILE *f, const fd_project *p, int t)
     write_maps(f, p, t, 0);
     if (k->mo || k->mi || k->ain)                       /* its routes to and from outside, where it has any: a file without them is as it always was */
         fprintf(f, "\"mo\":%d,\"mi\":%d,\"ain\":%d,", k->mo, k->mi, k->ain);
+    if (k->mfrom[0])                                    /* MIDI From's source and MIDI To's device, by name, where one is chosen */
+        fprintf(f, "\"mfrom\":"), wstr(f, k->mfrom), fprintf(f, ",");
+    if (k->mto[0])
+        fprintf(f, "\"mto\":"), wstr(f, k->mto), fprintf(f, ",");
     if (k->afrom || k->mon)                             /* where its own input comes from and when it is heard (docs/M0-AUDIT.md 126) */
         fprintf(f, "\"afrom\":%d,\"mon\":%d,", k->afrom, k->mon);
     if (k->type == TY_AUDIO || (k->type == TY_SYNTH && (k->engine == EN_ELASTI || k->engine == EN_WAVES))) {      /* an audio track's sixteen sounds, by place: its clips name them so. An ELASTICAT's sixteen too (docs/M0-AUDIT.md 110), and a WAVES' (its sounds made tables) */
@@ -1190,6 +1196,8 @@ static int parse(fd_project *p, char *text, long sz)
     p->bpm = (float)jnum(root, "bpm", 120), p->master = (float)jnum(root, "master", 0.8);
     p->root = (uint8_t)jnum(root, "root", 0) % 12, p->scale = (uint8_t)jnum(root, "scale", 1) % FD_NSCALE;
     p->metro = (uint8_t)jnum(root, "metro", 0), p->speech = (uint8_t)jnum(root, "speech", 0) % 3;
+    g_midi_old = jnum(root, "midi", 0) < 2;
+    i = (int)jnum(root, "ctlch", 16), p->ctlch = (uint8_t)(i >= 1 && i <= 16 ? i : 16);
     p->trk = (uint8_t)jnum(root, "trk", 0) % FD_NT;
     p->col = (uint8_t)jnum(root, "col", 0) & 15;
     p->loop_a = (uint16_t)jnum(root, "loopa", 0), p->loop_n = (uint16_t)jnum(root, "loopn", 0);
@@ -1254,10 +1262,20 @@ static int parse(fd_project *p, char *text, long sz)
         }
         m_route_fix(k, t);
         i = (int)jnum(tk, "mo", 0), k->mo = (uint8_t)(i >= 1 && i <= 16 && k->type != TY_AUDIO ? i : 0);
-        i = (int)jnum(tk, "mi", 0), k->mi = (uint8_t)(i >= 1 && i <= 17 && k->type != TY_AUDIO ? i : 0);
+        i = (int)jnum(tk, "mi", 0), k->mi = (uint8_t)(i >= 1 && i <= 16 && k->type != TY_AUDIO ? i : 0);
+        jstr(tk, "mfrom", k->mfrom, sizeof k->mfrom), jstr(tk, "mto", k->mto, sizeof k->mto);
         i = (int)jnum(tk, "ain", 0), k->ain = (uint8_t)(i >= 1 && i <= 3 ? i : 0);
         i = (int)jnum(tk, "afrom", -1), k->afrom = (uint8_t)(i >= 0 && i <= AF_NONE && i != AF_TRACK + t ? i : k->ain ? k->ain - 1 : 0);
         i = (int)jnum(tk, "mon", -1), k->mon = (uint8_t)(i >= 0 && i <= MON_AUTO ? i : k->ain ? MON_IN : MON_OFF);     /* (an older file: the outside sound heard, or nothing) */
+        if (g_midi_old && k->type != TY_AUDIO) {        /* a file from before MIDI From and Monitor (midi 2): it plays as it did */
+            const int was = (int)jnum(tk, "mi", 0), heard = k->mon == MON_IN;
+            if (was >= 1 && was <= 17) {                /* it listened always, to a channel or to every one: its monitor is IN now, with no sound let in that was not */
+                k->mi = (uint8_t)(was <= 16 ? was : 0), k->mon = MON_IN;
+                if (!heard)
+                    k->afrom = AF_NONE;
+            } else if (k->mon == MON_OFF)               /* it played while chosen: AUTO */
+                k->mon = MON_AUTO;
+        }
         k->ain = (uint8_t)(k->mon == MON_IN && k->afrom <= 2 ? k->afrom + 1 : 0);
         k->pad_sel = (uint8_t)jnum(tk, "pad", 0) & (FD_NPAD - 1), k->clip_sel = (uint8_t)jnum(tk, "clip", 0) % FD_NC;
         k->lay_sel = (uint8_t)jnum(tk, "laysel", 0) % FD_NLAY;     /* (m_lay_fix, once the devices are read, keeps it among the layers the pad has) */

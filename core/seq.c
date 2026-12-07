@@ -133,17 +133,28 @@ int q_plays(int t) { return !(P.t[t].off & OFF_SOUND); }
  * begins is refused when the queue is three quarters full; a note that ends is taken until it is quite full, so
  * that under a flood a note is dropped whole rather than left sounding on someone's synth. */
 #define NMO 192
-static fd_mev MO[NMO];
-static int nmo, g_at;                   /* how many wait; the frame of the block the stretch being made begins at */
+static fd_mev MO[NMO], MP[NMO];
+static int nmo, nmp, g_at;              /* how many wait; the frame of the block the stretch being made begins at */
 static uint8_t MOC[16][128];             /* each channel's notes out that have begun and not ended */
-static int mo_put(int st, int d1, int d2, int must)
+static int g_split, g_pages;             /* the host has a socket of its own and pages beside it (the Move); a page is there to take its share */
+void q_midi_split(int on) { g_split = on; }
+void q_midi_pages(int on) { g_pages = on; if (!on) nmp = 0; }
+/* A message goes to the host's queue, and on a host with pages beside it, to theirs, by the track's MIDI To: every
+ * output (both), the Move's own socket (the host's), or a device of a page's computer (the pages'). A host without
+ * pages beside it (the browser's own engine) takes all of it, and its page picks the device. t: the track, or -1
+ * (the clock): the host's alone */
+static int mo_put(int t, int st, int d1, int d2, int must)
 {
-    if (nmo >= (must ? NMO : NMO * 3 / 4)) {
+    const char *to = t >= 0 ? P.t[t].mto : FD_MIDI_MOVE;
+    const int host = !g_split || !to[0] || !strcmp(to, FD_MIDI_MOVE), page = g_split && g_pages && t >= 0 && strcmp(to, FD_MIDI_MOVE);
+    if ((host && nmo >= (must ? NMO : NMO * 3 / 4)) || (page && nmp >= (must ? NMO : NMO * 3 / 4))) {
         Q.dropped++;
         return 0;
     }
-    MO[nmo].frame = (uint16_t)g_at, MO[nmo].st = (uint8_t)st, MO[nmo].d1 = (uint8_t)(d1 & 127), MO[nmo].d2 = (uint8_t)(d2 & 127);
-    nmo++;
+    if (host)
+        MO[nmo].frame = (uint16_t)g_at, MO[nmo].st = (uint8_t)st, MO[nmo].d1 = (uint8_t)(d1 & 127), MO[nmo].d2 = (uint8_t)(d2 & 127), MO[nmo].t = (int8_t)t, nmo++;
+    if (page)
+        MP[nmp].frame = (uint16_t)g_at, MP[nmp].st = (uint8_t)st, MP[nmp].d1 = (uint8_t)(d1 & 127), MP[nmp].d2 = (uint8_t)(d2 & 127), MP[nmp].t = (int8_t)t, nmp++;
     return 1;
 }
 /* a note of track t goes out, or ends (vel 0), if its notes go out at all. An end whose beginning never went out (the
@@ -156,9 +167,9 @@ static void mo_note(int t, int pitch, int vel)
         return;
     c = &MOC[ch - 1][pitch & 127];
     if (vel) {
-        if (mo_put(0x90 | (ch - 1), pitch, vel, 0) && *c < 255)
+        if (mo_put(t, 0x90 | (ch - 1), pitch, vel, 0) && *c < 255)
             ++*c;
-    } else if (*c && mo_put(0x80 | (ch - 1), pitch, 0, 1))
+    } else if (*c && mo_put(t, 0x80 | (ch - 1), pitch, 0, 1))
         --*c;
 }
 /* every note of track t out there ends: the ones the sequencer knows of one by one, and then the message that ends
@@ -166,7 +177,7 @@ static void mo_note(int t, int pitch, int vel)
 static void mo_hush(int t)
 {
     const int ch = P.t[t].mo;
-    if (ch >= 1 && ch <= 16 && mo_put(0xB0 | (ch - 1), 123, 0, 1))
+    if (ch >= 1 && ch <= 16 && mo_put(t, 0xB0 | (ch - 1), 123, 0, 1))
         memset(MOC[ch - 1], 0, sizeof MOC[ch - 1]);
 }
 int q_midi_out_take(fd_mev *out, int max)
@@ -175,6 +186,14 @@ int q_midi_out_take(fd_mev *out, int max)
     memcpy(out, MO, sizeof(fd_mev) * (size_t)n);
     memmove(MO, MO + n, sizeof(fd_mev) * (size_t)(nmo - n));
     nmo -= n;
+    return n;
+}
+int q_midi_page_take(fd_mev *out, int max)
+{
+    const int n = nmp < max ? nmp : max < 0 ? 0 : max;
+    memcpy(out, MP, sizeof(fd_mev) * (size_t)n);
+    memmove(MP, MP + n, sizeof(fd_mev) * (size_t)(nmp - n));
+    nmp -= n;
     return n;
 }
 /* Where a note out of a track's MIDI effects goes, or a note of a track that has none (core/midifx.c): its own
@@ -393,7 +412,7 @@ void q_play(int on)
         return;
     }
     if (g_clk && on != Q.playing)
-        mo_put(on ? 0xFA : 0xFC, 0, 0, 1);
+        mo_put(-1, on ? 0xFA : 0xFC, 0, 0, 1);
     if (on) {
         g_origin = Q.tick;
         if (Q.arr) {                                    /* from the bar the arrangement is on */
@@ -878,7 +897,7 @@ void q_process(float *l, float *r, int frames)
         if (Q.playing && g_clk) {                       /* the clock out: a pulse every 192 ticks from where Play began */
             int64_t k = (Q.tick - g_origin + 191) / 192;
             for (; g_origin + k * 192 < t1; k++)
-                mo_put(0xF8, 0, 0, 1);
+                mo_put(-1, 0xF8, 0, 0, 1);
         }
         if (Q.playing) {
             if (P.metro) {
@@ -1174,10 +1193,23 @@ void q_audition(int t, const fd_clip *c, int step, int pitch)    /* pitch: that 
             push(1, Q.tick, t, (int)(c - P.t[t].clip), step, c->n[i].pitch, c->n[i].vel, c->n[i].len * unit, 0);
 }
 
-/* A note from outside the engine (a keyboard on the host's MIDI input). chosen: the track the host's player has
- * chosen, or -1. A track takes it if it listens for that channel, or for every channel, or if it is the chosen one
- * and listens for nothing in particular. An audio track has no notes to play */
-void q_midi_in(int chosen, int st, int d1, int d2)
+/* Whether track t hears MIDI from outside, from device src on channel ch (1..16), as Live's MIDI From and Monitor:
+ * its source is that device or all of them, its channel that one or every one, and its monitor lets it in (IN
+ * always, AUTO while it is the chosen track). Apart from that the project's control channel plays the chosen track.
+ * An audio track has no notes to play */
+static int hears(int t, int chosen, const char *src, int ch)
+{
+    const fd_track *k = &P.t[t];
+    if (k->type == TY_AUDIO)
+        return 0;
+    if (t == chosen && ch == (P.ctlch ? P.ctlch : 16))
+        return 1;
+    return (!k->mfrom[0] || !strcmp(k->mfrom, src)) && (!k->mi || k->mi == ch) && (k->mon == MON_IN || (k->mon == MON_AUTO && t == chosen));
+}
+/* A note from outside the engine (a keyboard on the host's MIDI input, or one of the page's). chosen: the track the
+ * player has chosen, or -1. src: the device it came from (FD_MIDI_MOVE: the Move's own socket). Every track that
+ * hears it plays it */
+void q_midi_in(int chosen, int st, int d1, int d2, const char *src)
 {
     const int kind = st & 0xF0, ch = (st & 15) + 1, vel = kind == 0x90 ? d2 & 127 : 0;
     /* what the hand does besides notes (docs/M0-AUDIT.md 80): the pitch wheel, the mod wheel, pressure on the keys or on one of them */
@@ -1186,8 +1218,7 @@ void q_midi_in(int chosen, int st, int d1, int d2)
     int t;
     if (kind == 0xB0 && (d1 & 127) == 11) {             /* expression, controller 11: kept for QUARTET's EXP point (9.17 #14) */
         for (t = 0; t < FD_NT; t++) {
-            const int mi = P.t[t].mi;
-            if (P.t[t].type != TY_AUDIO && (mi == 0 ? t == chosen : mi == 17 || mi == ch))
+            if (hears(t, chosen, src, ch))
                 md_cc11_set(t, (float)(d2 & 127) / 127.0f);
         }
         return;
@@ -1195,10 +1226,8 @@ void q_midi_in(int chosen, int st, int d1, int d2)
     if (kind != 0x90 && kind != 0x80 && xs < 0)
         return;
     for (t = 0; t < FD_NT; t++) {
-        const int mi = P.t[t].mi;
-        if (P.t[t].type == TY_AUDIO)
-            continue;
-        if (mi == 0 ? t == chosen : mi == 17 || mi == ch) {
+        if (hears(t, chosen, src, ch)) {
+            Q.heard[t]++;                               /* (its light on the page: a count that moves when MIDI comes in for it) */
             if (xs >= 0) md_expr_set(t, xs, xv);
             else g_from = ZF_MIDI, q_pad(t, d1 & 127, vel), g_from = ZF_PAD;
         }

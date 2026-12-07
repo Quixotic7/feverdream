@@ -133,7 +133,7 @@ class Feverdream extends AudioWorkletProcessor {
     o[0].set(f.subarray(0, 128));
     if (o[1]) o[1].set(f.subarray(128, 256));
     const nm = x.w_midioutn();              // notes on their way out as MIDI: to the page, which has the ports, with the time this block begins
-    if (nm) { const q = new Uint16Array(x.memory.buffer, x.w_midiout(), nm * 4).slice(); this.port.postMessage({ midi: q, at: currentTime }, [q.buffer]); }
+    if (nm) { const q = new Uint16Array(x.memory.buffer, x.w_midiout(), nm * 5).slice(); this.port.postMessage({ midi: q, at: currentTime }, [q.buffer]); }
     // how busy this thread is: the clock here is coarse (a millisecond), so it is summed over about a second of blocks
     const took = Date.now() - began;
     this.busy += took;
@@ -145,7 +145,7 @@ class Feverdream extends AudioWorkletProcessor {
       x.w_rec_settle();                   // a recording that has ended is put away here: there is no other thread in a page's engine
       this.tell(false);                   // what changed in the project since the last look (this may grow the memory: views are made after it)
       const mem = x.memory.buffer;
-      const state = this.state = new Float32Array(mem, x.w_state(), 180).slice();
+      const state = this.state = new Float32Array(mem, x.w_state(), 188).slice();
       const fxv = {};
       if (x.w_fxview) for (const [s, n] of this.fxw) { const ptr = x.w_fxview(t, s, n), k = ptr ? new Float32Array(mem, ptr, 1)[0] : 0; if (k > 0) fxv[s] = new Float32Array(mem, ptr + 4, k).slice(); }
       this.port.postMessage({ state, fxv, insgr: new Float32Array(mem, x.w_insgr(t), 4).slice(), cpu: this.cpu, late: this.late, gps: this.gps, lanes: new Uint8Array(mem, x.w_lanes(t, c), 256).slice(),

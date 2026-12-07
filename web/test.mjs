@@ -1309,7 +1309,7 @@ const KICK = [0, 8], SNARE = [4, 12], HAT = [2, 6, 10, 14];
 }
 { // routes to and from outside (docs/M0-AUDIT.md 31), by the page's own commands and the calls its audio thread makes
   const x = engine(), M = () => x.model(), out = [];
-  const take = (block) => { const n = x.w_midioutn(), q = new Uint16Array(x.memory.buffer, x.w_midiout(), n * 4); for (let i = 0; i < n; i++) out.push({ at: block * 128 + q[i * 4], st: q[i * 4 + 1], d1: q[i * 4 + 2], d2: q[i * 4 + 3] }); };
+  const take = (block) => { const n = x.w_midioutn(), q = new Uint16Array(x.memory.buffer, x.w_midiout(), n * 5); for (let i = 0; i < n; i++) out.push({ at: block * 128 + q[i * 5], st: q[i * 5 + 1], d1: q[i * 5 + 2], d2: q[i * 5 + 3], t: q[i * 5 + 4] }); };
   let blk = 0;
   const run = (blocks, feed) => { for (let b = 0; b < blocks; b++, blk++) { if (feed) { const g = new Float32Array(x.memory.buffer, x.w_in(), 256); for (let i = 0; i < 128; i++) { g[i] = feed(blk * 128 + i); g[128 + i] = 0; } } take(blk); x.w_render(128); take(blk); } };
   x.w_new(); x.w_master(0.8);
@@ -1326,12 +1326,35 @@ const KICK = [0, 8], SNARE = [4, 12], HAT = [2, 6, 10, 14];
   x.w_play(0); run(4);
   ok("stopping ends what is out there", out.some((e) => e.st === 0xB3 && e.d1 === 123), "the message that ends every note on channel 4 was sent");
   out.length = 0;
-  x.w_route(36, 3 * 4, 1, 9); x.w_route(3 * 4 + 1, 35, 1, 2);      // track 4 listens for channel 9 always, and sends on channel 2: so it can be seen to play
+  x.w_route(36, 3 * 4, 1, 9); x.w_audiofrom(3, -1, 1); x.w_route(3 * 4 + 1, 35, 1, 2);      // track 4 hears channel 9, always (Monitor IN), and sends on channel 2: so it can be seen to play
   x.w_midiin(1, 0x98, 64, 90); run(2);
   x.w_midiin(1, 0x88, 64, 0); run(2);
   x.w_midiin(-1, 0x91, 65, 90); run(2);
   ok("a note that comes in is played by the chosen track and by a track that listens for its channel", out.filter((e) => e.st === 0x93 && e.d1 === 64).length === 1 && out.filter((e) => e.st === 0x91 && e.d1 === 64).length === 1 && out.filter((e) => e.st === 0x81).length === 1
-    && !out.some((e) => e.d1 === 65) && M().tracks[3].mi === 9, "channel 9 with track 2 chosen: out again on channel 4 (track 2) and channel 2 (track 4); channel 2 with nothing chosen: nobody");
+    && !out.some((e) => e.d1 === 65) && M().tracks[3].mi === 9 && M().tracks[3].mon === 1, "channel 9 with track 2 chosen: out again on channel 4 (track 2, Monitor AUTO) and channel 2 (track 4, Monitor IN); channel 2 with nothing chosen: nobody");
+  { // MIDI From's source, the control channel, Monitor OFF, MIDI To's device (as Live's In/Out), and a file from before them
+    const n4 = () => out.filter((e) => e.st === 0x91 && e.d2 > 0).length, hit = (src, st = 0x98) => { out.length = 0; x.w_midiin(-1, st, 70, 90, src); run(2); x.w_midiin(-1, st & 0xEF, 70, 0, src); run(2); return n4(); };
+    x.w_mididev(3, 0, "KEYSTEP 37");
+    const fromKey = hit("KEYSTEP 37"), fromOther = hit("MINILOGUE XD"), fromMove = hit("");
+    x.w_midictl(5);
+    out.length = 0; x.w_midiin(3, 0x94, 71, 90, "MINILOGUE XD"); run(2); x.w_midiin(3, 0x84, 71, 0, "MINILOGUE XD"); run(2);
+    const ctl = out.filter((e) => e.st === 0x91 && e.d1 === 71 && e.d2 > 0).length, ctlNot = (out.length = 0, x.w_midiin(-1, 0x94, 72, 90, "KEYSTEP 37"), run(2), x.w_midiin(-1, 0x84, 72, 0, "KEYSTEP 37"), run(2), out.filter((e) => e.d1 === 72 && e.d2 > 0).length);
+    ok("a track hears only its MIDI From's source, and the control channel plays the chosen track from any device", fromKey === 1 && fromOther === 0 && fromMove === 0 && ctl === 1 && ctlNot === 0 && M().ctlch === 5 && M().tracks[3].mfrom === "KEYSTEP 37",
+      "from its source " + fromKey + ", from another " + fromOther + ", from the Move's socket " + fromMove + "; on control channel 5 with track 4 chosen " + ctl + ", with none chosen " + ctlNot);
+    x.w_audiofrom(3, -1, 0);
+    const off = hit("KEYSTEP 37");
+    x.w_audiofrom(3, -1, 1); x.w_mididev(3, 1, "MINILOGUE XD");
+    out.length = 0; x.w_midiin(-1, 0x98, 73, 90, "KEYSTEP 37"); run(2);
+    const tagged = out.filter((e) => e.st === 0x91 && e.d1 === 73);
+    ok("Monitor OFF hears nothing, and a note out names its track, whose MIDI To picks the device", off === 0 && tagged.length === 1 && tagged[0].t === 3 && M().tracks[3].mto === "MINILOGUE XD", "Monitor OFF: " + off + "; out with track " + (tagged[0] ? tagged[0].t : "-"));
+    x.w_midiin(-1, 0x88, 73, 0, "KEYSTEP 37"); run(2);
+    const old = JSON.parse(x.text());
+    delete old.midi; old.tracks[3].mon = 0; old.tracks[3].mi = 17; old.tracks[2].mon = 0; delete old.tracks[3].mfrom; delete old.tracks[3].afrom; old.tracks[3].ain = 0;
+    x.load(JSON.stringify(old));
+    const k3 = M().tracks[3], k2 = M().tracks[2];
+    ok("a file from before MIDI From and Monitor plays as it did", k3.mon === 1 && (k3.mi | 0) === 0 && k3.afrom === 12 && (k3.ain | 0) === 0 && k2.mon === 2 && M().midi === 2,
+      "a track that listened always: Monitor " + k3.mon + ", every channel, no sound let in (" + k3.afrom + "); one that played while chosen: Monitor " + k2.mon);
+  }
   // the input into a track
   const wave = (i) => 0.25 * Math.sin(i / 13);
   let pk0 = 0, pk1 = 0, pk2 = 0;

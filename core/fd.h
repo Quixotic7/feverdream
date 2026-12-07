@@ -24,6 +24,8 @@ void fd_res_line(char *out, int cap);                   /* any thread: the meter
 void fd_page_addr(const char *s);
 void fd_multi_thread(void);             /* a host with threads: MULTI reads the disk on one of its own from now on */                       /* where this host serves the page, "name.local:port", for the settings to show and say */
 int fd_midi_out_take(uint8_t out[][4], int max);        /* the audio thread, after fd_audio: notes for the host's MIDI output, as USB-MIDI packets with no cable set */
+void fd_midi_split(int on);                             /* once, at start: the host has its own MIDI socket and pages beside it (the Move): MIDI To splits between them */
+int fd_midi_page_take(uint8_t out[][4], int max, int pages);    /* any thread: the pages' share, each its track then its three bytes; pages: a page is there to take them */
 void fd_audio_in(const int16_t *stereo, int frames);    /* before fd_audio: the input for that block, for the recorder. Not called: silence */
 int fd_leds_take(uint8_t out[][4], int max);            /* packets for the surface; returns how many */
 int fd_ui_step(uint32_t now_ms);                        /* 1: the player asked to leave (back to Move) */

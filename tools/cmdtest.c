@@ -227,6 +227,8 @@ static void session(void)
     C(FC_MOD, 2, -1, 1, -1, MO_ENV, 0);
     C(FC_MOD, 2, -1, 2, 1, 0, 0);
     C(FC_MOD, 2, -1, 3, 1, 0, 0);
+    C(FC_ENGINE, 2, -1, EN_QUARTET, 0, 0, 0);           /* QUARTET's REST (docs/DEVICES-PLAN.md 9.12), before ZONES takes its place */
+    C(FC_QT_SEQ, 2, -1, 1, 0, 0, 0);
     C(FC_ENGINE, 2, -1, EN_ZONES, 0, 0, 0);             /* ZONES (docs/DEVICES-PLAN.md 4): two zones, one changed, a group's trigger, one copied and one taken out */
     cmd(FC_ZONE, 2, -1, -1, -1, 1, 48, 59, 0, "mine/low.wav", 12, 0);
     cmd(FC_ZONE, 2, -1, -1, -1, 1, 60, 72, 0, "mine/high.wav", 13, 0);
@@ -272,6 +274,10 @@ static void session(void)
     C(FC_TRACK_CLEAR, 3, -1, 1, 0, 0, 0);
     C(FC_TRACK_CLEAR, 3, -1, 0, 0, 0, 0);
     C(FC_GRAB, 6, -1, 2, 1, 0, 0);
+    /* a track's MIDI From and MIDI To by device, and the control channel */
+    cmd(FC_MIDI_DEV, 2, -1, -1, -1, 0, 0, 0, 0, "KEYSTEP", 7, 0);
+    cmd(FC_MIDI_DEV, 2, -1, -1, -1, 1, 0, 0, 0, FD_MIDI_MOVE, 4, 0);
+    C(FC_MIDI_CTL, -1, -1, 5, 0, 0, 0);
     /* an ELASTICAT, and the line after its first slice moved by hand (docs/M0-AUDIT.md 116) */
     C(FC_ENGINE, 1, -1, EN_ELASTI, 0, 0, 0);
     C(FC_EL_CUT, 1, -1, 0, 0, 0, 0.1f);

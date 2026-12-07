@@ -810,6 +810,9 @@ void m_track_init(fd_track *t, int idx, int type)
     dev_defaults(dev_tumble(), t->seqp, TB_NP);         /* TUMBLE's shape, for when it is chosen */
     t->level = 0.72f, t->pan = 0.5f, t->send[0] = t->send[1] = 0;
     t->layout = LY_INKEY;
+    /* as Live's: a track with notes hears MIDI from every device and channel while it is chosen (its monitor AUTO), and
+     * takes no sound from outside until one is chosen for it; an audio track takes the input, heard only when asked */
+    t->mon = type == TY_AUDIO ? MON_OFF : MON_AUTO, t->afrom = type == TY_AUDIO ? 0 : AF_NONE;
     t->oct = type == TY_SYNTH && idx % 4 == 1 ? 0 : 1;
     memcpy(t->synth, SYN_INIT[idx % 4 == 1 ? 0 : idx % 4 == 2 ? 1 : idx % 4 == 3 ? 3 : 2], sizeof SYN_INIT[0]);
     if (type == TY_AUDIO)
@@ -860,6 +863,8 @@ int m_track_type(fd_track *t, int idx, int type)
         m_engine_set(t, EN_SUB, 0);
     else if (type == TY_AUDIO) {
         memset(t->synth, 0, sizeof t->synth), dev_defaults(dev_loop(), t->synth, FD_NSYNV);
+        if (t->afrom == AF_NONE && t->mon == MON_AUTO)   /* (a track that had notes, as it was made: an audio track's own way) */
+            t->afrom = 0, t->mon = MON_OFF, t->ain = 0;
         memset(t->mfx, 0, sizeof t->mfx), memset(t->id_mfx, 0, sizeof t->id_mfx), t->moff = 0;     /* an audio track has no notes: no MIDI effects (docs/DEVICES-PLAN.md 1.1) */
     }
     for (i = 0; i < FD_NPAD && (type == TY_KIT || type == TY_SAMPLER); i++) {  /* the starter sounds, as a new track of that kind has; a kit's second bank empty */
@@ -1192,7 +1197,7 @@ void m_project_init(fd_project *p)
     int i;
     memset(p, 0, sizeof *p);
     snprintf(p->name, sizeof p->name, "FEVERDREAM");
-    p->bpm = 120, p->master = 0.8f, p->root = 0, p->scale = 1, p->speech = SP_OFF;
+    p->bpm = 120, p->master = 0.8f, p->root = 0, p->scale = 1, p->speech = SP_OFF, p->ctlch = 16;
     p->ret[0] = 0, p->ret[1] = 1;                       /* return A the delay, return B the reverb */
     m_fx_init(p);
     for (i = 0; i < FD_NT; i++)

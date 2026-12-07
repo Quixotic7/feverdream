@@ -382,6 +382,16 @@ static void tick(void)
     size_t dn = 0;
     int i, all = 0, last = -1;
     reap(0);
+    if (H.midi) {                                       /* a track's notes for a device of a page's computer (MIDI To): to every page, at once; each page holds them a moment so the network's wobble does not show */
+        uint8_t m[64][4], msg[1 + 64 * 4];
+        int n, k2, any = 0;
+        for (k2 = 0; k2 < MAXC; k2++)
+            any |= K[k2].on && !K[k2].fresh;
+        while ((n = H.midi(m, 64, any)) > 0)
+            for (k2 = 0; k2 < MAXC; k2++)
+                if (K[k2].on && !K[k2].fresh)
+                    memcpy(msg, m, (size_t)n * 4), put(k2, 138, msg, n * 4);
+    }
     if (sync_copy(g_have ? 20 : 250) && g_sync.any) {   /* what changed is in the copy now: its text is written here, from the copy */
         all = g_sync.dirty.all;
         if (!all)

@@ -480,6 +480,7 @@ int main(int argc, char **argv)
     logf_("feverdream-host: SPI open, data %s", FD_DATA_DIR);
     live_open();
     fd_init(FD_DATA_DIR);
+    fd_midi_split(1);                                   /* its USB socket is its own: a track's notes for a page's device go to the page */
     {   /* The way out as Schwung last saw it (it keeps the surface's word in a file: 0 the speaker, else a jack). The
          * surface only speaks again when a jack goes in or out, so without this the first word could be long in coming */
         FILE *jf = fopen("/data/UserData/schwung/jack_state", "r");
@@ -509,7 +510,7 @@ int main(int argc, char **argv)
 
     {   /* the page and its socket, to the local network: a thread of its own, kept off the sound's core (serve.c).
          * There is no password yet: anyone on the network who finds the port can change the project */
-        static const serve_host H = { "move", host_load, host_idle, fd_leave_ask };
+        static const serve_host H = { "move", host_load, host_idle, fd_leave_ask, fd_midi_page_take };
         char www[600];
         snprintf(www, sizeof www, "%s/web", g_dir);
         if (serve_start(&H, "0.0.0.0", FD_PORT, www)) {

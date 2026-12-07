@@ -23,7 +23,7 @@
 
 #define EXPORT FD_EXPORT
 #define TS 20                   /* numbers a track in w_state */
-static float g_state[16 + FD_NT * TS + 4];   /* (after the tracks: the master's limiter, 1 when idle: docs/DEVICES-PLAN.md 7.5) */
+static float g_state[16 + FD_NT * TS + 4 + FD_NT];   /* (after the tracks: the master's limiter, 1 when idle: docs/DEVICES-PLAN.md 7.5; three spare; then a count a track of the MIDI it has heard from outside) */
 static char w_txt[2048];
 
 EXPORT float w_get(int t, int dv, int id) { return dev_get(t, dv, id); }
@@ -40,6 +40,8 @@ EXPORT float *w_state(void)
     s[4] = (float)(tk % (4 * FD_STEP) / FD_STEP), s[5] = d_meter(FD_NT), s[6] = (float)d_voices(), s[7] = P.master;
     s[13] = P.root, s[14] = P.scale, s[15] = 0;
     s[16 + FD_NT * TS] = d_limit();
+    for (t = 0; t < FD_NT; t++)
+        s[16 + FD_NT * TS + 4 + t] = (float)Q.heard[t];
     for (c = 0; c < 12; c++)                            /* which of the twelve notes the key holds */
         s[15] += (float)(m_in_scale(60 + c) ? 1 << c : 0);
     /* (256 times the project's colour, 0 to 15, rides on the same number: docs/M0-AUDIT.md 100) */
@@ -238,11 +240,11 @@ int w_tele(int t, int c, int from, int to, float load, uint8_t *out, int cap)
     g_wplace = c < 0 ? -1 : ((c >> 8) & 31) - 1;        /* above the clip's number: the place of an ELASTICAT's sixteen whose outline is wanted, and one; none: the one it reads */
     c = c < 0 ? 0 : c & 0xff;
     t = t < 0 ? 0 : t >= FD_NT ? FD_NT - 1 : t, c = c >= FD_NC ? FD_NC - 1 : c;
-    if (cap < 4 + (int)sizeof(float) * (180 + FD_NINS + 1 + 36 + 12 + 2 * FD_SCOPE + 2 + FD_NBALL * 4) + FD_NLANE * 8 + 132 + 96 + (int)sizeof(float) * EL_VIEW + 4 * FD_NOWV + 4 + FD_NMFX * FD_ZMON + FD_NMFX * FD_ZVIEW + FD_NMOD * FD_MOVIEW + 4 + (int)sizeof(float) * TELE_DEV_MAX)
+    if (cap < 4 + (int)sizeof(float) * (188 + FD_NINS + 1 + 36 + 12 + 2 * FD_SCOPE + 2 + FD_NBALL * 4) + FD_NLANE * 8 + 132 + 96 + (int)sizeof(float) * EL_VIEW + 4 * FD_NOWV + 4 + FD_NMFX * FD_ZMON + FD_NMFX * FD_ZVIEW + FD_NMOD * FD_MOVIEW + 4 + (int)sizeof(float) * TELE_DEV_MAX)
         return 0;
     out[0] = 132, out[1] = out[2] = out[3] = 0;
 #define F(src, n) memcpy(out + at, src, sizeof(float) * (n)), at += (int)sizeof(float) * (n)
-    F(w_state(), 180);                                  /* (16, eight tracks of 20, the master's limiter and three spare) */
+    F(w_state(), 188);                                  /* (16, eight tracks of 20, the master's limiter and three spare, the MIDI heard a track) */
     F(w_insgr(t), FD_NINS);
     F(&load, 1);
     F(w_live(t, c), 36);

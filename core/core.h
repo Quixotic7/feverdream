@@ -243,6 +243,8 @@ enum { LK_VEL, LK_BOTH, LK_LAYERS, LK_PITCH, LK_N };
 extern const char *const FD_TYPE_NAME[TY_N];
 extern const char *const FD_LAYOUT_NAME[LY_N];
 
+#define FD_MIDI_DEV 24                                  /* a MIDI device's name, as a track keeps it (mfrom, mto) */
+#define FD_MIDI_MOVE "MOVE"                             /* the name that means the Move's own USB socket */
 typedef struct { uint8_t step; int8_t micro; uint8_t pitch, vel; uint16_t len; } fd_note;
 enum { TF_SLIDE = 1, TF_MUTE = 2 };
 typedef struct { uint8_t chance, cond, ratch, func; int8_t amt; uint8_t flags; } fd_trig;
@@ -384,11 +386,15 @@ typedef struct {
      * nomst is set only with a bit in outs. Where its notes also go: the instrument of each track whose bit is set in
      * evs. Each is checked when set: no loops. */
     uint8_t outs, nomst, evs;
-    /* Routes to and from outside the engine (docs/M0-AUDIT.md 31). mo: its notes also go out as MIDI, on that
-     * channel (1..16); 0: they do not. mi: which notes from outside it plays: 0 those meant for the chosen track,
-     * while it is the chosen one; 1..16 that channel's, always; 17 every channel's, always. ain: the sound coming
-     * in from outside is let into it, before its effects: 0 not, 1 both sides, 2 the left as both, 3 the right */
+    /* Routes to and from outside the engine (docs/M0-AUDIT.md 31), as Live's MIDI From and MIDI To. mo: its notes
+     * also go out as MIDI, on that channel (1..16); 0: they do not. mto: to which device: "" every output there is,
+     * FD_MIDI_MOVE the Move's own USB socket, else a device of the page's computer by the name it gives. mi: which
+     * channel from outside it hears: 0 every one, 1..16 that one; mfrom: from which device, "" all of them. It hears
+     * them as its monitor says (mon): IN always, AUTO while it is the chosen track, OFF never. Apart from that the
+     * project's control channel (ctlch) plays the chosen track. ain: the sound coming in from outside is let into
+     * it, before its effects: 0 not, 1 both sides, 2 the left as both, 3 the right */
     uint8_t mo, mi, ain;
+    char mfrom[FD_MIDI_DEV], mto[FD_MIDI_DEV];
     /* Where its own input comes from and when that is heard, as Live's Audio From and Monitor (docs/M0-AUDIT.md 126).
      * afrom: 0 the sound from outside, both sides; 1 its left as both; 2 its right; AF_MIX the engine's own mix
      * (recorded, never heard through the track); AF_TRACK + n track n's sound as it leaves its fader, which goes on
@@ -446,6 +452,7 @@ typedef struct fd_project {
     char name[24];
     float bpm, master;
     uint8_t root, scale, metro, speech;
+    uint8_t ctlch;              /* the control channel, 1..16: MIDI from outside on it plays the chosen track, whatever the tracks' MIDI From says */
     uint8_t col;                /* its colour, 0 to 15 (FD_PROJ_RGB), for a host that shows projects in colours (docs/M0-AUDIT.md 99) */
     uint8_t trk;                /* the chosen track: the one every client and the Move's own controls show (docs/M0-AUDIT.md 49) */
     float fx[FX_NP];            /* the returns and the master, 0..1 or a choice's number */
@@ -972,9 +979,12 @@ void rc_jack_set(int which, int v);                     /* the host: which 0 the
 int rc_jack(int which);            /* the input for the stretch being made: 0 when the host gave none */
 /* Notes on their way out of the engine (seq.c): a note of a track whose notes go out as MIDI, with the frame of the
  * block it falls in. The host takes them after each block and sends them where it can */
-typedef struct { uint16_t frame; uint8_t st, d1, d2; } fd_mev;
+typedef struct { uint16_t frame; uint8_t st, d1, d2; int8_t t; } fd_mev;      /* t: the track it is from; -1 the clock */
 int q_midi_out_take(fd_mev *out, int max);              /* up to max of them, oldest first; what is left waits for the next call */
-void q_midi_in(int chosen, int st, int d1, int d2);     /* a note from outside: played by the tracks that listen for it (fd_track.mi) */
+int q_midi_page_take(fd_mev *out, int max);             /* the pages' share, on a host that splits (q_midi_split): for a device of a page's computer */
+void q_midi_split(int on);                              /* the host has a socket of its own and pages beside it: MIDI To splits between them */
+void q_midi_pages(int on);                              /* a page is there to take its share */
+void q_midi_in(int chosen, int st, int d1, int d2, const char *src);     /* a note from outside, from device src: played by the tracks that hear it (fd_track.mfrom, mi, mon; the control channel) */
 
 /* What moves a note's values (mod.c, docs/M0-AUDIT.md 80), all the audio thread's.
  *   md_note   a note begins on device inst of track t (slot: its kit pad, else 0): its random sources take new
@@ -1096,6 +1106,7 @@ typedef struct {
     double frac;
     fd_play tr[FD_NT];
     uint32_t rng;
+    uint16_t heard[FD_NT];      /* a count a track, moved each time MIDI from outside comes in for it: the page's light */
 } fd_seq;
 extern fd_seq Q;
 

@@ -1679,6 +1679,7 @@ async function run() {
         }
         if (e.data.multi) { const f = muAsks.get(e.data.multi.ask); muAsks.delete(e.data.multi.ask); if (f) f(e.data.multi); }     // the engine's answer about an instrument handed to it
         if (e.data.midi) midiSend(e.data.midi, e.data.at);  // notes on their way out as MIDI
+        if (e.data.midiPage) midiPage(e.data.midiPage);   // notes the Move's engine sends to a device of this computer
         if (e.data.sound && e.data.sound.ask) { const f = soundAsks.get(e.data.sound.ask); soundAsks.delete(e.data.sound.ask); if (f) f(e.data.sound); }
         else if (e.data.sound) gotSound(e.data.sound);           // a place's sound out of the engine: what was just recorded, for this page to keep
         if (e.data.names) names = e.data.names;
@@ -2466,39 +2467,115 @@ async function exportWav(bytes) {
     say("EXPORTED " + (n / 44100).toFixed(1) + " SECONDS AS FEVERDREAM.WAV: " + (end ? end + " BARS OF THE ARRANGEMENT" : "8 BARS OF THE SESSION") + ", PEAK " + Math.round(peak * 100) + " PERCENT.");
   } catch (err) { say("COULD NOT EXPORT: " + String(err.message || err).toUpperCase().slice(0, 60)); }
 }
-// MIDI keyboards, where the browser has Web MIDI: they play the chosen track, as the computer's keys do
+// MIDI devices of this computer, where the browser has Web MIDI. What comes in goes to the engine named by the device
+// it came from: the engine plays it on every track that hears it (a track's MIDI From and Monitor, and the control
+// channel, which plays the chosen track). What a track sends out (its MIDI To) goes to its device, or to every one
 let midi = null, midiN = 0;
+const MIDI_MOVE = "MOVE";                               // (core/core.h FD_MIDI_MOVE: the Move's own USB socket)
+const portName = (p) => String((p && p.name) || "MIDI").replace(/[^ -~]/g, "").trim().slice(0, 23) || "MIDI";     // a device as a track keeps it: 23 plain letters at most
+const midiIns = () => (midi ? [...midi.inputs.values()].map(portName) : []);
+const midiOutNames = () => (midi ? [...midi.outputs.values()].map(portName) : []);
+const devWord = (name) => name === MIDI_MOVE ? "MOVE'S USB PORT" : String(name).toUpperCase();
 function onMidi(e) {
-  const st = e.data[0] & 0xf0, d1 = e.data[1], d2 = e.data[2];
+  const st = e.data[0] & 0xf0, d1 = e.data[1], d2 = e.data[2], src = portName(e.target);
   if (!S || view !== "main" || edit) return;
-  // The engine decides which tracks play it (the ROUTES tab: the chosen track, and any track that listens for its
-  // channel). Under TUMBLE the chosen track takes a key as a note thrown in, not played: it is left out of the count
+  // The engine decides which tracks play it. Under TUMBLE the chosen track takes a key as a note thrown in, not
+  // played: it is left out of the count
   const chosen = S.seq[sel.t] === 2 ? -1 : sel.t;
   if (st === 0x90 && d2 > 0) {
     lastPitch = d1; trig = now;
     if (tr(sel.t).type === 2 && d1 >= 36 && d1 < 52) send("w_padsel", sel.t, d1 - 36);
     if (S.seq[sel.t] === 2) dropNote(sel.t, d1);
-    send("w_midiin", chosen, e.data[0], d1, d2);
-  } else if (st === 0x80 || (st === 0x90 && d2 === 0)) send("w_midiin", chosen, 0x80 | (e.data[0] & 15), d1, 0);
-  else if (st === 0xe0 || st === 0xd0 || st === 0xa0 || (st === 0xb0 && d1 === 1)) send("w_midiin", chosen, e.data[0], d1, d2 || 0);     // the pitch wheel, pressure, the mod wheel: what the expression mapper follows
+    send("w_midiin", chosen, e.data[0], d1, d2, src);
+  } else if (st === 0x80 || (st === 0x90 && d2 === 0)) send("w_midiin", chosen, 0x80 | (e.data[0] & 15), d1, 0, src);
+  else if (st === 0xe0 || st === 0xd0 || st === 0xa0 || (st === 0xb0 && (d1 === 1 || d1 === 11))) send("w_midiin", chosen, e.data[0], d1, d2 || 0, src);     // the pitch wheel, pressure, the mod wheel, expression: what the expression mapper follows
 }
-// Notes on their way out of the engine, to every MIDI output this browser has. Each carries the frame of its block:
-// it is sent to sound when that frame is heard, not when the message happened to arrive here.
+// the outputs a track's notes go to: its MIDI To's device, or every one ("" or the clock); the Move's own socket is none of this page's
+function outsFor(t) {
+  if (!midi) return [];
+  const to = t >= 0 && t < 8 && model && model.tracks[t] ? model.tracks[t].mto || "" : "";
+  if (to === MIDI_MOVE) return [];
+  return [...midi.outputs.values()].filter((o) => !to || portName(o) === to);
+}
+// Notes on their way out of this page's own engine, five numbers each: the frame of its block, three bytes, the
+// track. It is sent to sound when that frame is heard, not when the message happened to arrive here.
 function midiSend(q, at) {
   if (!midi || !ac) return;
   let base = performance.now();
   try { const ts = ac.getOutputTimestamp(); base = ts.performanceTime + (at - ts.contextTime) * 1000; } catch { base += (at - ac.currentTime) * 1000 + (ac.outputLatency || 0) * 1000; }
-  for (let i = 0; i + 3 < q.length; i += 4) for (const out of midi.outputs.values()) { try { out.send([q[i + 1], q[i + 2], q[i + 3]], Math.max(performance.now(), base + q[i] / 44.1)); } catch {} }
+  for (let i = 0; i + 4 < q.length + 1; i += 5) for (const out of outsFor(q[i + 4] === 255 ? -1 : q[i + 4])) { try { out.send([q[i + 1], q[i + 2], q[i + 3]], Math.max(performance.now(), base + q[i] / 44.1)); } catch {} }
+}
+// Notes the Move's engine sends to a device of this computer: each held a fixed 30 ms, so the network's wobble does not
+// show as uneven timing (the synth sounds that much after the Move)
+const MIDI_HOLD = 30;
+function midiPage(b) {
+  if (!midi) return;
+  const at = performance.now() + MIDI_HOLD;
+  for (let i = 0; i + 3 < b.length; i += 4) for (const out of outsFor(b[i])) { try { out.send([b[i + 1], b[i + 2], b[i + 3]], at); } catch {} }
 }
 const midiOuts = () => (midi ? [...midi.outputs.values()].length : 0);
-async function midiOn() {
-  if (!navigator.requestMIDIAccess) { say("THIS BROWSER HAS NO WEB MIDI. CHROME AND EDGE DO."); return; }
+async function midiOn(quiet = false) {
+  // a browser lets a page use MIDI only over a secure connection (HTTPS, or this computer itself): the Move serves plain HTTP
+  if (!navigator.requestMIDIAccess) { say(!window.isSecureContext ? "THE BROWSER KEEPS MIDI FROM A PAGE THAT IS NOT ON HTTPS. IN CHROME OR BRAVE, LET " + location.origin.toUpperCase() + " IN AT CHROME://FLAGS, \"INSECURE ORIGINS TREATED AS SECURE\"." : "THIS BROWSER HAS NO WEB MIDI. CHROME AND EDGE DO, AND ON AN IPHONE OR IPAD A WEB MIDI BROWSER APP."); return false; }
+  if (midi) return true;
   try {
     midi = await navigator.requestMIDIAccess();
     const hook = () => { midiN = 0; for (const inp of midi.inputs.values()) { midiN++; inp.onmidimessage = onMidi; } };
     hook(); midi.onstatechange = hook;
-    say(midiN ? "LISTENING TO " + midiN + " MIDI INPUT" + (midiN > 1 ? "S" : "") + ". THEY PLAY THE CHOSEN TRACK." : "NO MIDI INPUT IS PLUGGED IN YET. PLUG ONE IN AND IT WILL BE HEARD.");
-  } catch { say("MIDI WAS NOT ALLOWED."); }
+    if (!quiet) say(midiN ? "LISTENING TO " + midiN + " MIDI INPUT" + (midiN > 1 ? "S" : "") + ". EACH TRACK'S MIDI FROM SAYS WHICH IT HEARS." : "NO MIDI INPUT IS PLUGGED IN YET. PLUG ONE IN AND IT WILL BE HEARD.");
+    return true;
+  } catch { if (!quiet) say("MIDI WAS NOT ALLOWED."); return false; }
+}
+// a track's light: MIDI from outside came in for it in the last 150 ms (the engine counts what each track hears)
+const heardSeen = new Array(8).fill(-1), heardAt = new Array(8).fill(-1e9);
+function heardLit(t) {
+  const n = S && S.state.length > 180 + t ? S.state[180 + t] : 0;
+  if (n !== heardSeen[t]) { if (heardSeen[t] >= 0) heardAt[t] = now; heardSeen[t] = n; }
+  return now - heardAt[t] < 150;
+}
+// a name too long for its place ends in "..."
+const dots = (s, w) => { s = String(s); if (tw(s) <= w) return s; let t = s; while (t.length > 1 && tw(t + "...") > w) t = t.slice(0, -1); return t.trimEnd() + "..."; };
+// MIDI From's source and MIDI To's device: the devices there are, in a list. Picking one opens the channel list after it
+async function midiDevMenu(t, which, x, y) {
+  await midiOn(true);                                  // (the browser asks once whether the page may use MIDI)
+  const name = trackName(t), k = model.tracks[t], cur = (which ? k.mto : k.mfrom) || "";
+  const here = which ? midiOutNames() : midiIns(), seen = new Set(here);
+  const pick = (dev, words) => () => { send("w_mididev", t, which, dev); say(name + (which ? "'S NOTES GO TO " : " HEARS ") + words + "."); setTimeout(() => midiChMenu(t, which, x, y), 0); };
+  const items = [{ label: which ? "EVERY OUTPUT" : "ALL INS", on: !cur, tip: which ? "Every MIDI output there is: the Move's socket and this computer's devices" : "Every device: the Move's socket and this computer's", pick: pick("", which ? "EVERY OUTPUT" : "EVERY DEVICE") }, { sep: true }];
+  if (engine) items.push({ label: "MOVE'S USB PORT", on: cur === MIDI_MOVE, tip: which ? "The USB socket on the Move: a synth plugged in there. Exact timing" : "A keyboard plugged into the Move itself", pick: pick(MIDI_MOVE, "THE MOVE'S USB PORT") });
+  for (const d of here) items.push({ label: dots(d.toUpperCase(), 150), on: cur === d, tip: d + (engine ? ", plugged into this computer" + (which ? ". Its notes arrive about 30 ms after the Move sounds" : "") : ""), pick: pick(d, d.toUpperCase()) });
+  if (cur && cur !== MIDI_MOVE && !seen.has(cur)) items.push({ label: dots(cur.toUpperCase(), 110) + "  NOT HERE", on: true, tip: cur + " was chosen and is not connected now. It is kept: the track carries on when it comes back", pick: () => {} });
+  if (!midi) items.push({ label: "LET THIS PAGE USE MIDI", tip: "The browser asks once", pick: () => midiOn() });
+  if (!which) {                                          // and other tracks' notes, which play this one as well (each on or off; ROUTES' ITS NOTES ALSO PLAY)
+    const from = notesFrom(t), others = [0, 1, 2, 3, 4, 5, 6, 7].filter((i) => i !== t && tr(i).type !== 4 && tr(i).type !== 3);
+    if (others.length) items.push({ sep: true });
+    for (const i of others) {
+      const on = from.includes(i), far = trackName(i);
+      items.push({ label: "NOTES OF " + (i + 1) + " " + far, on, tip: on ? far + "'s notes also play " + name + ". Click to stop that" : "Let " + far + "'s clips and pads play " + name + " as well",
+        pick: () => { send("w_route", i * 4 + 1, t * 4, on ? 0 : 2); say(on ? far + "'S NOTES NO LONGER PLAY " + name + "." : far + "'S NOTES NOW ALSO PLAY " + name + "."); } });
+    }
+  }
+  openMenu(x, y, name + (which ? "'S MIDI TO" : "'S MIDI FROM"), items);
+}
+function midiChMenu(t, which, x, y) {
+  const name = trackName(t), k = model.tracks[t], cur = which ? k.mo | 0 : k.mi | 0;
+  const set = (n) => () => {
+    if (which) { send("w_route", t * 4 + 1, 35, n ? 1 : 0, n); say(n ? name + "'S NOTES GO OUT ON CHANNEL " + n + "." : name + "'S NOTES NO LONGER GO OUT AS MIDI."); }
+    else { send("w_route", 36, t * 4, n ? 1 : 0, n); say(name + " HEARS " + (n ? "CHANNEL " + n : "EVERY CHANNEL") + "."); }
+  };
+  openMenu(x, y, name + (which ? "'S CHANNEL OUT" : "'S CHANNEL IN"), [
+    which ? { label: "NONE", on: !cur, tip: "Its notes stay inside Feverdream", pick: set(0) } : { label: "ALL CHANNELS", on: !cur, tip: "Every channel the source sends", pick: set(0) }, { sep: true },
+    ...Array.from({ length: 16 }, (_, i) => ({ label: "CHANNEL " + (i + 1), on: cur === i + 1, pick: set(i + 1) }))]);
+}
+// MIDI from outside, for the whole project: this computer's devices let in, and the control channel
+function midiMenu(x, y) {
+  const ch = (model && model.ctlch) || 16;
+  openMenu(x, y, "MIDI", [{ label: "USE THIS COMPUTER'S MIDI", on: !!midi, tip: "Let MIDI devices plugged into this computer play and be played. Each track's MIDI From and MIDI To (ROUTES) say which", pick: () => midiOn() },
+    { label: "CONTROL CHANNEL " + ch, tip: "MIDI on channel " + ch + " plays the chosen track, from any device. Click to choose another", pick: () => setTimeout(() => ctlChMenu(x, y), 0) }]);
+}
+function ctlChMenu(x, y) {
+  const cur = (model && model.ctlch) || 16;
+  openMenu(x, y, "CONTROL CHANNEL", Array.from({ length: 16 }, (_, i) => ({ label: "CHANNEL " + (i + 1), on: cur === i + 1, tip: "MIDI on channel " + (i + 1) + " plays the chosen track, from any device", pick: () => { send("w_midictl", i + 1); say("CONTROL CHANNEL " + (i + 1) + ": IT PLAYS THE CHOSEN TRACK."); } })));
 }
 
 // The meter (docs/M0-AUDIT.md 32): what the engine costs, measured where the engine can time its blocks, and what the
@@ -2746,10 +2823,9 @@ function drawTop() {
     if (on) button(spx, 5, 24, 13, "SPK", listenSpk(), { tip: listenSpk() ? engineName() + " plays on too while this page listens. Click to make it quiet" : engineName() + " is quiet while this page listens. Click to let it play on too", click: () => { ui.spk = !listenSpk(); keep(); listenTell(); say(listenSpk() ? engineName() + " PLAYS ON TOO." : engineName() + " IS QUIET WHILE THIS PAGE LISTENS."); } }, ACC.browser);
   }
   if (engine) button(xm, 5, 46, 13, link === "up" ? (engine.host === "move" ? "MOVE ON" : "DESK ON") : "LOST", link === "up", { tip: link === "up" ? "The engine is on " + engineName().toLowerCase() + ". This page controls it; closing the page stops nothing" : "The engine is out of reach. It plays on by itself; the page is looking for it",
-    click: () => say(link === "up" ? "THE ENGINE IS ON " + engineName() + ". THIS PAGE CONTROLS IT. CLOSING THE PAGE STOPS NOTHING." : "THE ENGINE ON " + engineName() + " IS OUT OF REACH. IT PLAYS ON BY ITSELF.") });
+    click: () => { say(link === "up" ? "THE ENGINE IS ON " + engineName() + ". THIS PAGE CONTROLS IT. CLOSING THE PAGE STOPS NOTHING." : "THE ENGINE ON " + engineName() + " IS OUT OF REACH. IT PLAYS ON BY ITSELF."); midiMenu(xm - 60, 22); } });
   else button(xm, 5, 46, 13, midiN ? "MIDI " + midiN : "MOVE --", midiN > 0, { tip: midiN ? midiN + " MIDI input" + (midiN > 1 ? "s play" : " plays") + " the chosen track" : "The engine is in this browser. Click for MIDI keyboards",
-    click: () => openMenu(xm - 60, 22, "PLAYED FROM OUTSIDE", [{ label: "USE MIDI KEYBOARDS", on: midiN > 0, tip: "Let MIDI keyboards plugged into this computer play the chosen track", pick: midiOn },
-      { label: "THE MOVE: NOT YET", tip: "Linking a Move comes after the web version", pick: () => say("NO MOVE IS LINKED. THAT COMES AFTER THE WEB VERSION.") }]) });
+    click: () => midiMenu(xm - 60, 22) });
   const rs = S.res || [], dear = rs[10] > 700;         // the project reckoned at more than a Move can play
   hit(tight ? xc : xc - 20, 5, tight ? 26 : 46, 13, { tip: "The audio thread is busy " + Math.round(cpu * 100) + " percent of the time. " + s[6] + (s[6] === 1 ? " voice sounds" : " voices sound") + (dear ? ". This project is more than a Move can play" : "") + ". Click for the meter",
     click: () => { showRes = !showRes; } });
@@ -2813,7 +2889,7 @@ function layout() {
   TABY = bottom - botH; BARY = TABY + TABH;
   STRIPY = ui.tab === 0 ? bottom - STRIPH : bottom;
   BOT = bottom;
-  IOH = ui.io ? 116 : 0;                                 // the In/Out section, shown or not (docs/M0-AUDIT.md 126)
+  IOH = ui.io ? 142 : 0;                                 // the In/Out section, shown or not (docs/M0-AUDIT.md 126)
   const area = TABY - top - IOH;
   ROWS = rowsWanted();
   const slots = ROWS + (ROWS < MAXROW ? 1 : 0), need = slots + 1;       // the rows, the slot that adds one, and the row that stops
@@ -10097,29 +10173,7 @@ function drawBarIn() {
 // The routes (docs/M0-AUDIT.md 17, 31). A row a track. Where its sound goes and which tracks its notes also play,
 // as before; then the three ends outside the engine: its notes out as MIDI, which keys from outside it plays, and
 // whether it hears the sound coming in.
-const MIDI_IN_WORD = (mi) => mi === 17 ? "ALL" : mi ? "CH " + mi : "CHOSEN";
-function routeOutMenu(t, x, y) {                         // a track's notes out as MIDI: not, or on a channel
-  const name = trackName(t), mo = model.tracks[t].mo | 0;
-  openMenu(x, y, name + "'S NOTES GO OUT", [{ label: "NOT AS MIDI", on: !mo, tip: name + "'s notes stay inside Feverdream", pick: () => { send("w_route", t * 4 + 1, 35, 0); say(name + "'S NOTES NO LONGER GO OUT AS MIDI."); } },
-    ...Array.from({ length: 16 }, (_, i) => ({ label: "MIDI CHANNEL " + (i + 1), on: mo === i + 1, tip: name + "'s notes also go out as MIDI on channel " + (i + 1) + ", whether or not its own instrument is on", pick: () => {
-      send("w_route", t * 4 + 1, 35, 1, i + 1);
-      if (engine) return say(name + "'S NOTES NOW GO OUT OF " + engineName() + "'S MIDI PORT ON CHANNEL " + (i + 1) + ".");
-      const told = () => say(name + "'S NOTES NOW GO OUT ON CHANNEL " + (i + 1) + (midiOuts() ? ", TO " + midiOuts() + " MIDI OUTPUT" + (midiOuts() > 1 ? "S." : ".") : ". THIS BROWSER SHOWS NO MIDI OUTPUT YET: PLUG ONE IN."));
-      if (midi) told(); else midiOn().then(told);      // the browser asks once whether the page may use MIDI
-    } }))]);
-}
 const notesFrom = (t) => (model ? model.tracks.map((k, i) => (i !== t && (evsOf(k) >> t) & 1 && k.type !== 3 && k.type !== 4 ? i : -1)).filter((i) => i >= 0) : []);      // the tracks whose notes also play this one
-function routeKeysMenu(t, x, y) {                        // which notes a track plays: the keys from outside, and other tracks' (docs/M0-AUDIT.md 127)
-  const name = trackName(t), mi = model.tracks[t].mi | 0, from = notesFrom(t);
-  openMenu(x, y, "MIDI FROM", [
-    ...[0, 1, 2, 3, 4, 5, 6, 7].filter((i) => i !== t && tr(i).type !== 4 && tr(i).type !== 3).map((i) => {
-      const on = from.includes(i), far = trackName(i);
-      return { label: (i + 1) + " " + far, on, tip: on ? far + "'s notes also play " + name + ". Click to stop that" : "Let " + far + "'s clips and pads play " + name + " as well as its own instrument, and wherever else they go",
-        pick: () => { send("w_route", i * 4 + 1, t * 4, on ? 0 : 2); say(on ? far + "'S NOTES NO LONGER PLAY " + name + "." : far + "'S NOTES NOW ALSO PLAY " + name + "."); } };
-    }),{ label: "WHILE IT IS THE CHOSEN TRACK", on: !mi, tip: "A MIDI keyboard plays " + name + " while it is the chosen track, as every track does unless told otherwise", pick: () => { send("w_route", 36, t * 4, 0); say(name + " PLAYS OUTSIDE KEYS ONLY WHILE IT IS CHOSEN."); } },
-    { label: "ALWAYS, EVERY CHANNEL", on: mi === 17, tip: name + " plays every note that comes in, chosen or not", pick: () => { send("w_route", 36, t * 4, 1, 0); say(name + " NOW PLAYS EVERY NOTE THAT COMES IN."); if (!midi && !engine) midiOn(); } },
-    ...Array.from({ length: 16 }, (_, i) => ({ label: "ALWAYS, CHANNEL " + (i + 1), on: mi === i + 1, tip: name + " plays the notes that come in on MIDI channel " + (i + 1) + ", chosen or not", pick: () => { send("w_route", 36, t * 4, 1, i + 1); say(name + " NOW PLAYS THE NOTES THAT COME IN ON CHANNEL " + (i + 1) + "."); if (!midi && !engine) midiOn(); } }))]);
-}
 // The In/Out section of a track (docs/M0-AUDIT.md 126), laid out as Live's: where its input comes from, whether that
 // is heard, and where its sound goes. An instrument's shows its notes' two ends instead of the first two
 function audioFromMenu(t, x, y) {
@@ -10139,13 +10193,14 @@ function audioFromMenu(t, x, y) {
     { label: "NO INPUT", on: a === AF_NONE, tip: name + " has no input of its own. A track sent into it with Audio To is still heard through it" + (tr(t).type === 3 ? ", and recorded" : ""), pick: () => { send("w_audiofrom", t, AF_NONE, -1); say(name + " HAS NO INPUT OF ITS OWN NOW."); } }]);
 }
 function monitorSet(t, m) {
-  const name = trackName(t), ext = afOf(t) <= 2;
+  const name = trackName(t), audio = tr(t).type === 3, ext = afOf(t) <= 2 && (audio ? m > 0 : m === 1);     // (on a track with notes, only IN lets its audio input in)
   const go = async () => {
-    if (m && ext && !engine && !(await micOpen())) return;
+    if (ext && !engine && !(await micOpen())) return;
     send("w_audiofrom", t, -1, m);
-    const j = S.state[8] | 0, howl = m && ext && engine && (j & 32) > 0 && ((j & 128) > 0 || !(j & 64));
-    say(name + ": MONITOR " + MON_WORD[m] + (m === 0 ? ". ITS INPUT IS NOT HEARD THROUGH IT, AND IS STILL RECORDED." : m === 1 ? ". ITS INPUT IS ALWAYS HEARD THROUGH IT." : ". ITS INPUT IS HEARD WHILE IT RECORDS.")
-      + (howl ? " " + engineName() + " IS ON ITS OWN SPEAKER BESIDE ITS MICROPHONE: IT WILL HOWL UNLESS ITS VOLUME IS LOW." : m && ext ? " USE HEADPHONES: A SPEAKER NEAR A MICROPHONE HOWLS." : ""));
+    const j = S.state[8] | 0, howl = ext && engine && (j & 32) > 0 && ((j & 128) > 0 || !(j & 64));
+    say(name + ": MONITOR " + MON_WORD[m] + (!audio ? (m === 0 ? ". IT HEARS NO MIDI FROM; THE CONTROL CHANNEL STILL PLAYS IT WHILE IT IS CHOSEN." : m === 1 ? ". IT ALWAYS HEARS ITS MIDI FROM" + (afOf(t) !== AF_NONE ? ", AND ITS AUDIO INPUT." : ".") : ". IT HEARS ITS MIDI FROM WHILE IT IS THE CHOSEN TRACK.")
+      : m === 0 ? ". ITS INPUT IS NOT HEARD THROUGH IT, AND IS STILL RECORDED." : m === 1 ? ". ITS INPUT IS ALWAYS HEARD THROUGH IT." : ". ITS INPUT IS HEARD WHILE IT RECORDS.")
+      + (howl ? " " + engineName() + " IS ON ITS OWN SPEAKER BESIDE ITS MICROPHONE: IT WILL HOWL UNLESS ITS VOLUME IS LOW." : ext ? " USE HEADPHONES: A SPEAKER NEAR A MICROPHONE HOWLS." : ""));
   };
   go();
 }
@@ -10170,34 +10225,44 @@ function drawIO(t, x, y0) {
   const T = tr(t), k = model && model.tracks[t], c = PAL[t], name = trackName(t), audio = T.type === 3, w = CW - 5, mx = Math.min(x, W - 130) + OX;
   rect(x, y0, CW, 1, LINE);
   if (!k || T.type === 4) return;
-  const cell = (i, label, value, lit, tip, click) => {
-    const yy = y0 + 4 + i * 22;
-    text(x + 3, yy, fitw(label, w), DIM);
-    const ov = hit(x + 2, yy + 8, w, 11, { tip: tip + ". Click to choose", click: () => click(mx, yy + 20) });
-    fillr(x + 2, yy + 8, w, 11, ov ? GREY : OFF);
-    ntext(x + 5, yy + 10, value, lit ? c : INK, w - 12);
-    rect(x + w - 6, yy + 12, 5, 1, ov ? INK : DIM); rect(x + w - 5, yy + 13, 3, 1, ov ? INK : DIM); rect(x + w - 4, yy + 14, 1, 1, ov ? INK : DIM);     // a list opens
+  // a field that opens a list. ch: the channel under it, as Live stacks them (a field of its own); light: MIDI From's light at its left
+  const at = (i) => y0 + 4 + i * 22 + (i > 0 ? 13 : 0);
+  const arrow = (ax, ay, ov) => { rect(ax - 6, ay + 4, 5, 1, ov ? INK : DIM); rect(ax - 5, ay + 5, 3, 1, ov ? INK : DIM); rect(ax - 4, ay + 6, 1, 1, ov ? INK : DIM); };
+  const field = (fx, fy, fw, value, lit, tip, click) => {
+    const ov = hit(fx, fy, fw, 11, { tip: tip + ". Click to choose", click: () => click(mx, fy + 12) });
+    fillr(fx, fy, fw, 11, ov ? GREY : OFF);
+    text(fx + 3, fy + 2, dots(value, fw - 12), lit ? c : INK);
+    arrow(fx + fw, fy, ov);
   };
-  // five rows, each at the same height on every track: an audio track has no notes, so its first and last are bare
-  const outs = bitsOf(outsOf(k)), mst = toMaster(k), sent = sentTo(t), a = afOf(t), m = monOf(t), mi = k.mi | 0, mo = k.mo | 0, from = notesFrom(t);
+  const cell = (i, label, value, lit, tip, click, ch, light) => {
+    const yy = at(i), lx = light === undefined ? 0 : 6;
+    text(x + 3, yy, fitw(label, w), DIM);
+    if (light !== undefined) fillr(x + 2, yy + 12, 4, 4, light ? c : OFF);
+    field(x + 2 + lx, yy + 8, w - lx, value, lit, tip, click);
+    if (ch) field(x + 2 + lx, yy + 21, w - lx, ch.value, ch.lit, ch.tip, ch.click);
+  };
+  const chWord = (n, none) => !n ? none : tw("CHANNEL " + n) <= w - 18 ? "CHANNEL " + n : "CH " + n;
+  // five rows at the same height on every track: an audio track has no notes, so its first and last are bare
+  const outs = bitsOf(outsOf(k)), mst = toMaster(k), sent = sentTo(t), a = afOf(t), m = monOf(t), mi = k.mi | 0, mo = k.mo | 0, from = notesFrom(t), src = k.mfrom || "", dst = k.mto || "";
   if (!audio)
-    cell(0, "MIDI FROM", from.length ? from.map((i) => i + 1).join("+") + " " + (from.length === 1 ? trackName(from[0]) : "") : mi === 17 ? "ALL CH" : mi ? "CH " + mi : "ALL INS", mi > 0 || from.length > 0,
-      name + " plays the keys from outside " + (mi === 17 ? "always, on every channel" : mi ? "always, on channel " + mi : "while it is the chosen track") + (from.length ? ", and the notes of " + from.map((i) => trackName(i)).join(" and ") : ""), (px, py) => routeKeysMenu(t, px, py));
+    cell(0, "MIDI FROM", src ? devWord(src) : "ALL INS", !!src, name + " hears MIDI from " + (src ? devWord(src).toLowerCase() : "every device") + (mi ? " on channel " + mi : "") + ", " + ["never (Monitor OFF)", "always (Monitor IN)", "while it is the chosen track (Monitor AUTO)"][m] + (from.length ? ", and the notes of " + from.map((i) => trackName(i)).join(" and ") : ""),
+      (px, py) => midiDevMenu(t, 0, px, py), { value: chWord(mi, tw("ALL CHANNELS") <= w - 18 ? "ALL CHANNELS" : "ALL CH"), lit: mi > 0, tip: "The channel " + name + " hears", click: (px, py) => midiChMenu(t, 0, px, py) }, heardLit(t));
   cell(1, "AUDIO FROM", afWord(t), a > 0 && a !== AF_NONE, audio ? name + " takes its input from " + recWords(t).toLowerCase() + (sent.length ? " (" + sent.map((i) => trackName(i)).join(" and ") + " sent into it)" : "") + ": that is what it records"
     : name + " can take in " + (a === AF_NONE ? "nothing of its own" : a >= 4 ? trackName(a - 4) : AF_SAY[Math.min(a, 3)].toLowerCase()) + ", heard through its effects when Monitor is IN", (px, py) => audioFromMenu(t, px, py));
   {
-    const yy = y0 + 4 + 2 * 22, bw = Math.floor((w - 4) / 3);
+    // three buttons as wide as their words, sharing what is left over; on a narrow column, their first letters
+    const yy = at(2), words = ["IN", "AUTO", "OFF"], need = words.reduce((n, wd) => n + tw(wd) + 2, 0), spare = w - 4 - need, short = spare < 0;
+    const bws = words.map((wd) => short ? Math.floor((w - 4) / 3) : tw(wd) + 2 + Math.floor(spare / 3));
     text(x + 3, yy, "MONITOR", DIM);
-    [[1, "IN", "always heard through " + name], [2, "AUTO", audio ? "heard through " + name + " while it records" : "heard through " + name + " while an audio track records it"], [0, "OFF", "not heard through " + name + (audio ? ", and still recorded" : "")]]
-      .filter(([v]) => audio || v !== 2).forEach(([v, label, tip], i, all) => {
-        const bw2 = all.length === 3 ? bw : Math.floor((w - 2) / 2);
-        button(x + 2 + i * (bw2 + 2), yy + 8, bw2, 11, label, m === v || (!audio && v === 0 && m === 2), { tip: "Monitor " + label + ": its input is " + tip + (a === 3 ? ". The mix is never heard through a track" : a === AF_NONE ? ". It has no input now" : ""), click: () => monitorSet(t, v) }, c);
-      });
+    [[1, "IN", audio ? "its input always heard through " + name : "its MIDI From always heard, and its audio input"], [2, "AUTO", audio ? "its input heard through " + name + " while it records" : "its MIDI From heard while it is the chosen track"],
+     [0, "OFF", audio ? "its input not heard through " + name + ", and still recorded" : "its MIDI From not heard; the control channel still plays it while it is chosen"]]
+      .forEach(([v, label, tip], i) => button(x + 2 + bws.slice(0, i).reduce((n, b) => n + b + 2, 0), yy + 8, bws[i], 11, short ? label[0] : label, m === v, { tip: "Monitor " + label + ": " + tip, click: () => monitorSet(t, v) }, c));
   }
   cell(3, "AUDIO TO", !outs.length ? "MASTER" : outs.length === 1 && !mst ? outs[0] + 1 + " " + trackName(outs[0]) : (mst ? ["M"] : []).concat(outs.map((i) => i + 1)).join("+"), outs.length > 0,
     name + "'s sound goes to " + (mst ? ["the master"] : []).concat(outs.map((i) => trackName(i))).join(" and "), (px, py) => audioToMenu(t, px, py));
   if (!audio)
-    cell(4, "MIDI TO", mo ? "CH " + mo : "NONE", mo > 0, name + "'s notes " + (mo ? "also go out as MIDI on channel " + mo : "stay inside Feverdream"), (px, py) => routeOutMenu(t, px, py));
+    cell(4, "MIDI TO", dst ? devWord(dst) : mo ? "EVERY OUTPUT" : "NONE", mo > 0, name + "'s notes " + (mo ? "go out to " + (dst ? devWord(dst).toLowerCase() : "every MIDI output") + " on channel " + mo : "stay inside Feverdream"),
+      (px, py) => midiDevMenu(t, 1, px, py), { value: chWord(mo, "NONE"), lit: mo > 0, tip: "The channel " + name + "'s notes go out on", click: (px, py) => midiChMenu(t, 1, px, py) });
 }
 // the input stays open while a track hears it; with nothing hearing it and nothing recording it, it is let go
 function inputWatch() {
@@ -10206,12 +10271,14 @@ function inputWatch() {
   if (!hears && mic && recState() === 0) micClose();
 }
 function drawRoutes() {
-  const y0 = TABY + TABH + 5, rh = Math.max(11, Math.min(16, Math.floor((H - STAT - y0 - 34) / 8))), wide = 44, fw = 62, mw = 38, cw = Math.max(14, Math.min(28, Math.floor((W - 96 - 44 - 2 * (wide + 2) - fw - mw - 4) / 17)));
-  const lx = 92, nx = lx + 9 * cw + 12, ox2 = nx + 8 * cw + 2, kx = ox2 + wide + 12, ix = kx + wide + 12, mx2 = ix + fw + 2, ty = (rh - 9) >> 1, port = (t, k2) => t * 4 + k2;
-  text(lx, y0, "ITS SOUND GOES TO", DIM); text(nx, y0, "ITS NOTES ALSO PLAY", DIM); text(kx, y0, "OUTSIDE", DIM);
+  // MIDI From (a light, its source, its channel) comes before MIDI To (its device, its channel), as Live's In/Out
+  const y0 = TABY + TABH + 5, rh = Math.max(11, Math.min(16, Math.floor((H - STAT - y0 - 34) / 8))), sw = 50, chw = 22, lw = 7, fw = 58, mw = 30, cw = Math.max(14, Math.min(28, Math.floor((W - 96 - 44 - lw - 2 * (sw + chw) - 12 - fw - mw - 4) / 17)));
+  const lx = 92, nx = lx + 9 * cw + 12, lgx = nx + 8 * cw + 2, kx = lgx + lw, kcx = kx + sw, ox2 = kcx + chw + 10, ocx = ox2 + sw, ix = ocx + chw + 10, mx2 = ix + fw + 2, ty = (rh - 9) >> 1, port = (t, k2) => t * 4 + k2;
+  const RX = OX;                                        // (where this is drawn: a list opened from it opens under the cell, wherever the browser's edge is)
+  text(lx, y0, "ITS SOUND GOES TO", DIM); text(nx, y0, "ITS NOTES ALSO PLAY", DIM); text(lgx, y0, "MIDI FROM", DIM); text(ox2, y0, "MIDI TO", DIM);
   for (let d = 0; d <= 8; d++) text(lx + d * cw + (d ? ((cw - 8) >> 1) : 1), y0 + 10, d ? d : cw >= 22 ? "MST" : "M", d ? PAL[d - 1] : INK);
   for (let d = 1; d <= 8; d++) text(nx + (d - 1) * cw + ((cw - 8) >> 1), y0 + 10, d, PAL[d - 1]);
-  text(ox2 + 2, y0 + 10, "MIDI OUT", INK); text(kx + 2, y0 + 10, "KEYS", INK); text(ix, y0, "ITS INPUT", DIM); text(ix + 2, y0 + 10, "AUDIO FROM", INK); text(mx2 + 2, y0 + 10, "MON", INK);
+  text(kx + 2, y0 + 10, "SOURCE", INK); text(kcx + 2, y0 + 10, "CH", INK); text(ox2 + 2, y0 + 10, "DEVICE", INK); text(ocx + 2, y0 + 10, "CH", INK); text(ix, y0, "ITS INPUT", DIM); text(ix + 2, y0 + 10, "AUDIO FROM", INK); text(mx2 + 2, y0 + 10, "MON", INK);
   const cell = (cx, y, w, label, lit, c, o) => {
     const over = hit(cx, y, w - 2, rh - 2, o);
     fillr(cx, y, w - 2, rh - 2, lit ? c : over ? GREY : OFF);
@@ -10235,21 +10302,24 @@ function drawRoutes() {
       cell(cx, y, cw, "", me, c, { tip: me ? name + "'s notes also play " + far + "'s instrument. Click to stop that" : "Let " + name + "'s notes play " + far + "'s instrument as well as its own",
         click: () => { send("w_route", port(t, 1), port(d - 1, 0), me ? 0 : 2); say(me ? name + "'S NOTES NO LONGER PLAY " + far + "." : name + "'S NOTES NOW ALSO PLAY " + far + "."); } });
     }
-    if (audio) { fillr(ox2, y, wide - 2, rh - 2, WELL); fillr(kx, y, wide - 2, rh - 2, WELL); }
+    if (audio) fillr(lgx, y, ix - lgx - 10, rh - 2, WELL);      // an audio track has no notes to take in or send out
     else {
-      cell(ox2, y, wide, mo ? "CH " + mo : "OFF", mo > 0, c, { tip: mo ? name + "'s notes also go out as MIDI on channel " + mo + ". Click to change that" : "Send " + name + "'s notes out as MIDI too: to a synth or a computer outside. Click to choose a channel",
-        click: () => routeOutMenu(t, OX + ox2, y + rh) });
-      cell(kx, y, wide, MIDI_IN_WORD(mi), mi > 0, c, { tip: mi ? name + " always plays the notes that come in from outside" + (mi === 17 ? "" : " on channel " + mi) + ". Click to change that" : "A keyboard from outside plays " + name + " while it is the chosen track. Click to make it listen always, on a channel or on all",
-        click: () => routeKeysMenu(t, OX + kx, y + rh) });
+      const src = k.mfrom || "", dst = k.mto || "";
+      const pcell = (cx, w, label, lit, o) => { cell(cx, y, w, "", lit, c, o); text(cx + 3, y + ty, dots(label, w - 5), lit ? PAPER : DIM); };
+      fillr(lgx, y + ((rh - 2) >> 1) - 2, 4, 4, heardLit(t) ? c : OFF);       // MIDI from outside came in for it just now
+      pcell(kx, sw, src ? devWord(src) : "ALL INS", !!src, { tip: name + " hears MIDI from " + (src ? devWord(src).toLowerCase() : "every device") + ", " + ["never (Monitor OFF)", "always (Monitor IN)", "while it is the chosen track (Monitor AUTO)"][monOf(t)] + ". Click to choose the device", click: () => midiDevMenu(t, 0, RX + kx, y + rh) });
+      pcell(kcx, chw, mi ? String(mi) : "ALL", mi > 0, { tip: mi ? name + " hears channel " + mi : name + " hears every channel", click: () => midiChMenu(t, 0, RX + kcx, y + rh) });
+      pcell(ox2, sw, dst ? devWord(dst) : mo ? "EVERY OUTPUT" : "NONE", mo > 0, { tip: mo ? name + "'s notes go out to " + (dst ? devWord(dst).toLowerCase() : "every MIDI output") + " on channel " + mo : name + "'s notes stay inside Feverdream. Click to choose a device", click: () => midiDevMenu(t, 1, RX + ox2, y + rh) });
+      pcell(ocx, chw, mo ? String(mo) : "-", mo > 0, { tip: mo ? "Channel " + mo : "No channel: nothing goes out", click: () => midiChMenu(t, 1, RX + ocx, y + rh) });
     }
     if (k.type === 4) { fillr(ix, y, fw - 2, rh - 2, WELL); fillr(mx2, y, mw - 2, rh - 2, WELL); }
     else {                                              // its own input and when it is heard: the In/Out section's two, here as well (docs/M0-AUDIT.md 127)
       const af = afOf(t), mon = monOf(t);
       cell(ix, y, fw, afWord(t), af > 0 && af !== AF_NONE, c, { tip: name + "'s input is " + (af === AF_NONE ? "nothing of its own" : af >= 4 ? trackName(af - 4) : AF_SAY[af].toLowerCase()) + (audio ? ": what it records" : ", heard through its effects when its monitor is IN") + ". Click to choose",
-        click: () => audioFromMenu(t, OX + ix - 20, y + rh) });
-      cell(mx2, y, mw, MON_WORD[audio || mon !== 2 ? mon : 0], mon === 1 || (audio && mon === 2), c, { tip: "Monitor: " + name + "'s input is " + (mon === 1 ? "always heard through it" : mon === 2 && audio ? "heard through it while it records" : "not heard through it") + ". Click to choose",
-        click: () => openMenu(OX + mx2 - 30, y + rh, "MONITOR", [[1, "IN", "Always heard through " + name + ". Use headphones: a speaker near a microphone howls"], [2, "AUTO", "Heard through " + name + " while it records"], [0, "OFF", "Not heard through " + name + (audio ? ", and still recorded" : "")]]
-          .filter(([v]) => audio || v !== 2).map(([v, label, tip]) => ({ label, on: mon === v, tip, pick: () => monitorSet(t, v) }))) });
+        click: () => audioFromMenu(t, RX + ix - 20, y + rh) });
+      cell(mx2, y, mw, MON_WORD[mon], mon > 0, c, { tip: "Monitor " + MON_WORD[mon] + ": " + (audio ? (mon === 1 ? "its input always heard" : mon === 2 ? "its input heard while it records" : "its input not heard") : mon === 1 ? "its MIDI From always heard, and its audio input" : mon === 2 ? "its MIDI From heard while it is the chosen track" : "its MIDI From not heard") + ". Click to choose",
+        click: () => openMenu(RX + mx2 - 30, y + rh, "MONITOR", [[1, "IN", audio ? "Always heard through " + name + ". Use headphones: a speaker near a microphone howls" : "Its MIDI From always heard, chosen or not, and its audio input"], [2, "AUTO", audio ? "Heard through " + name + " while it records" : "Its MIDI From heard while it is the chosen track"], [0, "OFF", audio ? "Not heard through " + name + ", and still recorded" : "Its MIDI From not heard; the control channel still plays it while it is chosen"]]
+          .map(([v, label, tip]) => ({ label, on: mon === v, tip, pick: () => monitorSet(t, v) }))) });
     }
   }
   const hint = !engine && model.tracks.some((k) => k.ain) && !mic ? "A TRACK IS SET TO HEAR THE INPUT, BUT THIS PAGE HAS NOT BEEN LET TO HEAR IT YET: CLICK ITS INPUT AND CHOOSE AGAIN."
@@ -10807,7 +10877,7 @@ function drawPhone() {
   text(122, 7, arrange ? (s[9] + 1) + "." + (Math.floor(s[12] * 4) + 1) : playing ? (s[2] + 1) + "." + (s[3] + 1) + "." + (s[4] + 1) : "1.1.1");
   button(W - 26, 2, 24, 16, (cc) => { for (let i = 0; i < 3; i++) rect(W - 20, 6 + i * 4, 12, 1, cc); }, false, { tip: "Menu: file, edit, metronome, MIDI, help",
     click: () => openMenu(W - 132, 20, "MENU", [{ label: "FILE", pick: () => fileMenu(W - 150) }, { label: "EDIT", pick: () => editMenu(W - 150) },
-      { label: "METRONOME", on: metro, pick: () => send("w_metro", metro ? 0 : 1) }, { label: "MIDI KEYBOARDS", on: midiN > 0, pick: midiOn },
+      { label: "METRONOME", on: metro, pick: () => send("w_metro", metro ? 0 : 1) }, { label: "MIDI", on: midiN > 0, pick: () => setTimeout(() => midiMenu(W - 150, 20), 0) },
       { label: "MASTER DEVICES", on: showMaster, pick: () => { showMaster = !showMaster; ui.ptab = 2; scrollX = 0; if (arrange) setArrange(false); } },
       { label: "HELP", pick: () => helpMenu(W - 150) }]) });
   rect(0, 19, W, 1, LINE);

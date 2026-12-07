@@ -322,6 +322,20 @@ int fd_midi_out_take(uint8_t out[][4], int max)
     return n;
 }
 
+void fd_midi_split(int on) { q_midi_split(on); }
+int fd_midi_page_take(uint8_t out[][4], int max, int pages)
+{
+    fd_mev ev[32];
+    int n, i;
+    pthread_mutex_lock(&g_mu);
+    q_midi_pages(pages);
+    n = pages ? q_midi_page_take(ev, max < 32 ? max : 32) : 0;
+    pthread_mutex_unlock(&g_mu);
+    for (i = 0; i < n; i++)
+        out[i][0] = (uint8_t)ev[i].t, out[i][1] = ev[i].st, out[i][2] = ev[i].d1, out[i][3] = ev[i].d2;
+    return n;
+}
+
 /* the input for the block fd_audio is about to make: frames of both sides, as the converter gives them */
 void fd_audio_in(const int16_t *stereo, int frames)
 {

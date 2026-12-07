@@ -15,6 +15,8 @@ typedef struct {
     void (*idle)(const void *project, uint32_t rev);  /* 0, or: called by the server's thread every few milliseconds, for work that may take a while. project: this thread's own
                                            copy of the project (an fd_project), current to within a tick, or 0 before it has one. The Move saves from it */
     void (*leave)(void);        /* 0, or: a page asked to leave (message 7), as Setup's EXIT does. Called on the server's thread: it may only raise a flag */
+    int (*midi)(uint8_t out[][4], int max, int pages);  /* 0, or: the notes a track sends to a device of a page's computer (MIDI To), each its track, then
+                                           its three bytes; pages: whether a page is there to take them. Sent to every page (message 138) */
 } serve_host;
 
 /* addr "127.0.0.1": this machine only; "0.0.0.0": the local network. 0: could not listen. Starts its own thread. */

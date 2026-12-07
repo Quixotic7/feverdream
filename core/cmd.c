@@ -923,9 +923,15 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         for (i = 0; i < FD_NT; i++)
             q_launch(i, -1, 0);
         break;
-    case FC_MIDI_IN:                                    /* a note from outside: to whichever tracks listen for it */
-        q_midi_in(t, k->a, k->b, k->d);
+    case FC_MIDI_IN: {                                  /* a note from outside: to whichever tracks hear it. Named by the device it came from; none: the Move's own socket */
+        char src[FD_MIDI_DEV];
+        if (blob && nblob > 0)
+            name_from(src, sizeof src, blob, nblob);
+        else
+            strcpy(src, FD_MIDI_MOVE);
+        q_midi_in(t, k->a, k->b, k->d, src);
         break;
+    }
     case FC_PAD:
         if (k->d > 0 && k->b > 0 && P.t[t].type == TY_SYNTH && P.t[t].engine == EN_STRUM)
             st_pick_at(t, k->d);                        /* (a string clicked on the page: picked where it was clicked) */
@@ -1074,7 +1080,8 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         ts = track_keep(t, ~(uint64_t)0 >> (64 - FD_NSLOT));
         *d = P.t[a];
         m_route_fix(d, t);                              /* (it does not send itself its own sound or notes) */
-        if (d->mi && d->mi < 17) d->mi = 0;             /* (two tracks do not both answer one channel from outside unasked) */
+        if (d->mon == MON_IN && d->type != TY_AUDIO)     /* (two tracks do not both play what comes in from outside unasked: the copy hears it while it is chosen) */
+            d->mon = MON_AUTO;
         /* devices of its own: every id it came with is given up, and its clips' locks and its mappings follow the new ones */
         was[n++] = d->id_seq, was[n++] = d->id_src, was[n++] = d->id_mix;
         for (j = 0; j < FD_NINS; j++)
@@ -1574,6 +1581,20 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         break;
 
     /* ---------------------------------------------------------------- a track and its devices */
+    case FC_MIDI_DEV:                                   /* MIDI From's source or MIDI To's device: a name, or none for all of them */
+        if (P.t[t].type == TY_AUDIO)
+            return refuse(r, "An audio track has no notes to take in or send out");
+        if (k->a == 1)
+            q_hush(t);                                  /* (what sounds on the device it played ends there) */
+        name_from(k->a == 1 ? P.t[t].mto : P.t[t].mfrom, FD_MIDI_DEV, blob, nblob);
+        touch_track(t);
+        break;
+    case FC_MIDI_CTL:
+        if (k->a < 1 || k->a > 16)
+            return refuse(r, "A channel is 1 to 16");
+        P.ctlch = (uint8_t)k->a;
+        touch_project();
+        break;
     case FC_TRACK_NAME:
         name_from(P.t[t].name, sizeof P.t[t].name, blob, nblob);
         touch_track(t);
@@ -2643,7 +2664,7 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
             for (i = FD_NPAD; i < FD_NSLOT; i++)        /* no pad has further layers now: their sounds are let go */
                 d_sample_none(t, i);
             if (k->a == TY_AUDIO)                       /* it has no notes to send anywhere, and none are sent to it */
-                P.t[t].evs = 0, P.t[t].mo = 0, P.t[t].mi = 0;
+                P.t[t].evs = 0, P.t[t].mo = 0, P.t[t].mi = 0, P.t[t].mfrom[0] = P.t[t].mto[0] = 0;
             for (i = 0; i < FD_NT && k->a == TY_AUDIO; i++)
                 if (P.t[i].evs >> t & 1)
                     P.t[i].evs &= (uint8_t)~(1u << t), touch_track(i);
@@ -3178,8 +3199,8 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         const int n = (int)(k->v + 0.5f);               /* which channel, or which side */
         if (why)
             return refuse(r, why);
-        if (k->a == PT_MIDI_IN) {                       /* which notes from outside a track plays: a channel's, every channel's, or (off) the chosen track's while it is chosen */
-            P.t[k->b / 4].mi = (uint8_t)(!k->d ? 0 : n >= 1 && n <= 16 ? n : 17);
+        if (k->a == PT_MIDI_IN) {                       /* which channel from outside a track hears: one, or (off) every one */
+            P.t[k->b / 4].mi = (uint8_t)(!k->d ? 0 : n >= 1 && n <= 16 ? n : 0);
             touch_track(k->b / 4);
             break;
         }

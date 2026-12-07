@@ -489,7 +489,7 @@ static const fd_dev *mix_dev(int t)
     static const char *const TO[FD_NT + 1] = { "MASTER", "TRACK 1", "TRACK 2", "TRACK 3", "TRACK 4", "TRACK 5", "TRACK 6", "TRACK 7", "TRACK 8" };
     static const char *const ALSO[FD_NT + 1] = { "NONE", "TRACK 1", "TRACK 2", "TRACK 3", "TRACK 4", "TRACK 5", "TRACK 6", "TRACK 7", "TRACK 8" };
     static const char *const CH[18] = { "OFF", "CH 1", "CH 2", "CH 3", "CH 4", "CH 5", "CH 6", "CH 7", "CH 8", "CH 9", "CH 10", "CH 11", "CH 12", "CH 13", "CH 14", "CH 15", "CH 16", "ALL" };
-    static const char *const CHIN[18] = { "CHOSEN", "CH 1", "CH 2", "CH 3", "CH 4", "CH 5", "CH 6", "CH 7", "CH 8", "CH 9", "CH 10", "CH 11", "CH 12", "CH 13", "CH 14", "CH 15", "CH 16", "ALL" };
+    static const char *const CHIN[17] = { "ALL", "CH 1", "CH 2", "CH 3", "CH 4", "CH 5", "CH 6", "CH 7", "CH 8", "CH 9", "CH 10", "CH 11", "CH 12", "CH 13", "CH 14", "CH 15", "CH 16" };
     static const char *const SIDE[4] = { "OFF", "BOTH", "LEFT", "RIGHT" };
     static const char *const FROM[AF_NONE + 1] = { "EXT IN", "EXT LEFT", "EXT RIGHT", "THE MIX", "TRACK 1", "TRACK 2", "TRACK 3", "TRACK 4", "TRACK 5", "TRACK 6", "TRACK 7", "TRACK 8", "NO INPUT" };
     static const char *const MON[3] = { "OFF", "IN", "AUTO" };
@@ -503,7 +503,7 @@ static const fd_dev *mix_dev(int t)
         par[MX_NP + 0] = (fd_param){ RT_OUT, "Sound Goes To", "OUTPUT", K_CHOICE, 0, FD_NT, 0, 0, 0, PIC_RT_OUT, 0, TO };
         par[MX_NP + 1] = (fd_param){ RT_NOTES, "Notes Also Play", "NOTES TO", K_CHOICE, 0, FD_NT, 0, 0, 0, PIC_RT_NOTES, 0, ALSO };
         par[MX_NP + 2] = (fd_param){ RT_MOUT, "Notes Out As MIDI", "MIDI OUT", K_CHOICE, 0, 16, 0, 0, 0, PIC_RT_MOUT, 0, CH };
-        par[MX_NP + 3] = (fd_param){ RT_MIN, "Plays Notes From Outside", "MIDI IN", K_CHOICE, 0, 17, 0, 0, 0, PIC_RT_MIN, 0, CHIN };
+        par[MX_NP + 3] = (fd_param){ RT_MIN, "MIDI From Channel", "MIDI IN", K_CHOICE, 0, 16, 0, 0, 0, PIC_RT_MIN, 0, CHIN };
         par[MX_NP + 4] = (fd_param){ RT_IN, "Hears The Input", "INPUT", K_CHOICE, 0, 3, 0, 0, 0, PIC_RT_IN, 0, SIDE };
         par[MX_NP + 5] = (fd_param){ RT_FROM, "Audio From", "AUDIO FROM", K_CHOICE, 0, AF_NONE, 0, 0, 0, PIC_RT_IN, 0, FROM };
         par[MX_NP + 6] = (fd_param){ RT_MON, "Monitor", "MONITOR", K_CHOICE, 0, 2, 0, 0, 0, PIC_RT_IN, 0, MON };
@@ -528,7 +528,7 @@ static void route_ports(int t, int id, int v, int *a, int *b, int *make, float *
     case RT_OUT: *a = 4 * t + PT_AU_OUT, *b = v ? 4 * (v - 1) + PT_AU_IN : PT_MASTER, *make = 1; break;
     case RT_NOTES: *a = 4 * t + PT_EV_OUT, *b = 4 * ((v ? v : k->evs ? m_route_first(k->evs) : 1) - 1) + PT_EV_IN, *make = v != 0; break;
     case RT_MOUT: *a = 4 * t + PT_EV_OUT, *b = PT_MIDI_OUT, *make = v != 0, *n = (float)v; break;
-    case RT_MIN: *a = PT_MIDI_IN, *b = 4 * t + PT_EV_IN, *make = v != 0, *n = (float)(v > 16 ? 0 : v); break;
+    case RT_MIN: *a = PT_MIDI_IN, *b = 4 * t + PT_EV_IN, *make = v != 0, *n = (float)v; break;
     default: *a = PT_AUDIO_IN, *b = 4 * t + PT_AU_IN, *make = v != 0, *n = (float)(v > 0 ? v - 1 : 0); break;
     }
 }
@@ -5278,7 +5278,8 @@ static void enc_turn(int i, int d)
                 v += dir;
             if (v < g.p->min || v > g.p->max)
                 return;
-            if (!from && v != MON_OFF && (int)lroundf(cur) == MON_OFF && P.t[t].afrom <= 2 && rc_jack(0) == 0 && rc_jack(1) != 1 && C.now >= C.howl_until) {
+            const int au = P.t[t].type == TY_AUDIO, was = (int)lroundf(cur), hears = v == MON_IN || (au && v == MON_AUTO), heard = was == MON_IN || (au && was == MON_AUTO);
+            if (!from && hears && !heard && P.t[t].afrom <= 2 && rc_jack(0) == 0 && rc_jack(1) != 1 && C.now >= C.howl_until) {      /* (a track with notes lets its input in only at IN) */
                 C.howl_until = C.now + 4000u;
                 toast("HOWL RISK", "TURN AGAIN");
                 say("The Move's own speaker is playing beside its microphone, and hearing the input can howl. Turn the volume down or plug headphones in. Turn again to hear it anyway");

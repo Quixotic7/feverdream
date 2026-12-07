@@ -142,7 +142,9 @@ export const CALLS = {
   w_zone: ["ZONE", (t, what, b = 0, d = 0, v = 0, path = "") => F(t, -1, what, b, d, v, path ? { blob: new TextEncoder().encode(path) } : {})],
   w_route: ["ROUTE", (from, to, on, n = 0) => F(-1, -1, from, to, on, n)],
   // a note from outside (a MIDI keyboard): its first byte, its pitch and velocity; t the chosen track, or -1
-  w_midiin: ["MIDI_IN", (t, st, pitch, vel) => F(t, -1, st, pitch, vel)],
+  w_midiin: ["MIDI_IN", (t, st, pitch, vel, src = "") => F(t, -1, st, pitch, vel, 0, src ? { blob: ascii(src, 23) } : {})],     // src: the device it came from, by name
+  w_mididev: ["MIDI_DEV", (t, which, name) => F(t, -1, which, 0, 0, 0, name ? { blob: ascii(name, 23) } : {})],      // which 0: MIDI From's source, 1: MIDI To's device; no name: all of them, or every output
+  w_midictl: ["MIDI_CTL", (ch) => F(-1, -1, ch)],         // the control channel, 1..16
   // what the hand does to a track, moved from the page: src 1 the pitch wheel (a half: at rest), 2 the mod wheel, 3 pressure
   w_elcut: ["EL_CUT", (t, i, v, how = 0) => F(t, -1, i, how, 0, v)],      // how 1: a new line at v, one more slice; 2: line i taken out      // an ELASTICAT's slice line i put at v along the loop; v 0: back where the count puts it; i -1: all of them
   w_expr: ["EXPR", (t, src, v) => F(t, -1, src, 0, 0, v)],

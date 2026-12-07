@@ -73,7 +73,8 @@ export class RemotePort {
       case 133: this.give({ refused: str(body) }); break;
       case 134: { const n = body[0]; this.give({ project: body.slice(1 + n), why: str(body.subarray(1, 1 + n)) }); break; }
       case 135: { const wn = body[1], nn = body[2 + wn]; this.give({ loaded: body[0] >= 1, notes: body[0], why: str(body.subarray(2, 2 + wn)), name: str(body.subarray(3 + wn, 3 + wn + nn)) }); break; }
-      case 136: this.give({ catalog: str(body) }); break;       // every kind of device there is: once, after hello
+      case 136: this.give({ catalog: str(body) }); break;
+      case 138: this.give({ midiPage: body.slice() }); break;   // a track's notes for a device of this computer (MIDI To): its track, then three bytes, each       // every kind of device there is: once, after hello
       case 137: {                                       // sound: a piece's number, its frames, its rate, then two 16-bit channels
         const v = new DataView(b.buffer, b.byteOffset + 1, 10), frames = v.getUint16(4, true), at = b.byteOffset + 11;
         if (b.byteLength >= 11 + frames * 4) this.give({ sound: new Int16Array(b.buffer.slice(at, at + frames * 4)), seq: v.getUint32(0, true), rate: v.getUint32(6, true) });
@@ -86,7 +87,7 @@ export class RemotePort {
     const buf = b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength);
     let at = 4;
     const f = (n) => { const a = new Float32Array(buf, at, n); at += n * 4; return a; };
-    const state = f(180), insgr = f(4), cpu = f(1)[0], live = f(36), res = f(12), scope = f(512), mscope = f(512), tum = f(50);
+    const state = f(188), insgr = f(4), cpu = f(1)[0], live = f(36), res = f(12), scope = f(512), mscope = f(512), tum = f(50);
     const lanes = new Uint8Array(buf, at, 256); at += 256;        // thirty-two lanes, eight bytes each
     const wave = new Uint8Array(buf, at, 132); at += 132;
     const mview = at + 96 <= buf.byteLength ? new Float32Array(buf, at, 24) : new Float32Array(24);       // MULTI's picture
