@@ -597,6 +597,10 @@ function gotCatalog(text) {
 // While a value is being dragged its knob stands where the hand has put it, at once; its words are the engine's own,
 // a moment later. inHand: the values the drag in hand has given, by device and id.
 const inHand = new Map();
+// A value set by a click (a wave key, a mode) stands where it was put until the project the engine sends back says so
+// too, or half a second has gone: else the next frame, made from the page's copy before the change came back, showed
+// the old value for a frame or two (a picture that jumped back and forth). By device and id: { dv, id, v, until }
+const clickHand = new Map();
 const mapOfDv = (dv) => dv === 1 ? seqPar : dv === 2 ? par : dv === 3 ? mix : dv === 4 || dv === 5 ? ins[dv - 4] : dv === 10 || dv === 11 ? ins[dv - 8] : dv >= 6 && dv <= 9 ? fx[dv - 6] : dv === 12 ? stripPar : dv >= 18 && dv <= 21 ? mfxp[dv - 18] : dv >= DV_MOD1 && dv < DV_MOD1 + NMOD ? modp[dv - DV_MOD1] : null;
 // What the hand does to any value (docs/M0-AUDIT.md 110), whichever control turns it. With Cmd or Ctrl held it goes to
 // the nearest common value: an eighth of its turn (so the middle, the ends, the quarters), or where a new device has it;
@@ -643,6 +647,7 @@ function setPar(dv, p, v) {
   if (cmdHeld && drag) v = snapV(p, v);
   p.v = v;
   if (drag) inHand.set(dv + ":" + p.id, { dv, id: p.id, v });
+  else clickHand.set(dv + ":" + p.id, { dv, id: p.id, v, until: performance.now() + 500 });
   if (recCheck(dv, p)) { recTurn = true; recStep = tr(sel.t).step; }
   const nv = p.kind === 0 ? v : Math.round(p.min + v * (p.max - p.min));
   if (dv === 2 && isEvil(sel.t) && p.id >= 1 && p.id < 22 && (p.id - 1) % 7 === 0 && nv === 7) {     // EVIL's OWN chosen, never drawn: the shape is drawn in and DEPTH goes to 100 % (core/cmd.c): said (review F7)
@@ -1721,6 +1726,11 @@ async function run() {
       fromModel();                                        // the devices' values, worded here from the page's copy of the project
       if (!drag) { inHand.clear(); layHand.clear(); }
       for (const h of inHand.values()) { const m = mapOfDv(h.dv), q = m && m.get(h.id); if (q) q.v = h.v; }     // a knob being dragged stands where the hand put it
+      for (const [k, h] of clickHand) {                   // .. and a value a click set, until the project says so too
+        const m = mapOfDv(h.dv), q = m && m.get(h.id);
+        if (!q || performance.now() > h.until || Math.abs(q.v - h.v) < 1e-4) clickHand.delete(k);
+        else q.v = h.v;
+      }
       if (drag && recTurn && recArmed() && tr(sel.t).step !== recStep) {      // held still while Record is on: its lock goes on each step that plays (docs/M0-AUDIT.md 111)
         recStep = tr(sel.t).step;
         for (const h of inHand.values()) { const m = mapOfDv(h.dv), q = m && m.get(h.id); if (q && q.lock && LOCKDV.has(h.dv)) send("w_set", sel.t, h.dv, h.id, q.kind === 0 ? h.v : Math.round(q.min + h.v * (q.max - q.min))); }
@@ -6782,12 +6792,39 @@ function evLbtn(x, y, w, label, on, c, o) {              // a value chosen from 
 function evBits(x, y, labels, bits, c, w, tip, set) {   // the chip's bits as buttons: light more than one and the chip combines them
   labels.forEach((l, i) => button(x + i * (w + 1), y, w, 11, l, (bits >> i) & 1, { tip: tip(l, (bits >> i) & 1), click: () => set(bits ^ (1 << i)) }, c));
 }
-function evOscWave(x, y, w, h, bits, pw, c) {           // an oscillator's wave bits drawn over one another, noise as specks
+// The wave an oscillator makes, as the chip makes it (core/third_party/sid/sid.c): waves chosen together are one wave, a
+// bit high only where every chosen wave sets it and its neighbours do not pull it down (harder on the 6581 than the
+// 8580); with the pulse among them, nothing while the pulse is low. Noise puts the others out: specks
+const EV_COMB = [{}, {}];
+function evComb(model, set) {                            // the combined output for every place of the accumulator's top 12 bits
+  if (EV_COMB[model][set]) return EV_COMB[model][set];
+  const W = [16, 8, 4, 2, 1], thr = model === 0 ? 205 : 172, out = new Uint16Array(4096);
+  for (let idx = 0; idx < 4096; idx++) {
+    const comp = [];
+    if (set & 1) comp.push(((idx & 0x800) ? idx ^ 0xfff : idx) << 1 & 0xffe);
+    if (set & 2) comp.push(idx);
+    if (set & 4) comp.push(0xfff);
+    const nc = comp.length, cnt = Array.from({ length: 12 }, (_, i) => comp.reduce((a, v) => a + (v >> i & 1), 0));
+    let o = 0;
+    for (let i = 0; i < 12; i++) {
+      if (cnt[i] !== nc) continue;
+      let num = 0, den = 0;
+      for (let d = -4; d <= 4; d++) { const j = i + d; if (j < 0 || j > 11) continue; num += W[Math.abs(d)] * cnt[j]; den += W[Math.abs(d)]; }
+      if (num * 256 >= thr * den * nc) o |= 1 << i;
+    }
+    out[idx] = o;
+  }
+  return (EV_COMB[model][set] = out);
+}
+function evOscWave(x, y, w, h, bits, pw, c, model = 0) { // two turns of the wave the oscillator makes (model: 0 the 6581, 1 the 8580)
   if (!bits) { for (let k = 0; k < w; k += 4) rect(x + k, y + (h >> 1), 2, 1, GREY); return; }
-  if (bits & 1) curve(x, y, w, h, (u) => 1 - 4 * Math.abs(((u * 2) % 1) - 0.5), c);
-  if (bits & 2) curve(x, y, w, h, (u) => ((u * 2) % 1) * 2 - 1, c);
-  if (bits & 4) curve(x, y, w, h, (u) => ((u * 2) % 1) < pw ? 0.85 : -0.85, c);
-  if (bits & 8) for (let k = 0; k < w; k += 2) rect(x + k, y + ((k * 2654435761 + (performance.now() / 60 | 0)) >>> 0) % h, 1, 1, c);
+  if (bits & 8) { for (let k = 0; k < w; k += 2) rect(x + k, y + ((k * 2654435761 + (performance.now() / 60 | 0)) >>> 0) % h, 1, 1, c); return; }
+  const set = bits & 7, one = set === 1 || set === 2 || set === 4, tab = one ? null : evComb(model, set);
+  curve(x, y, w, h, (u) => {
+    const idx = Math.min(4095, Math.floor(((u * 2) % 1) * 4096)), high = idx >= Math.round(pw * 4095);       // (the pulse is high past its width, as the chip compares)
+    const v = set === 1 ? ((idx & 0x800) ? idx ^ 0xfff : idx) << 1 & 0xffe : set === 2 ? idx : set === 4 ? (high ? 0xfff : 0) : (set & 4) && !high ? 0 : tab[idx];
+    return (v / 4095) * 1.7 - 0.85;
+  }, c);
 }
 function evFilterCurve(x, y, w, h, bits, cut, res, c) {  // the filter's bits as the curve they make; LP + HP the notch
   if (!bits) { rect(x, y + (h >> 1), w, 1, c); return; }
@@ -6830,7 +6867,7 @@ function drawEvil(x, y) {
   sx += 291; section(sx, y, 150, "OSC", DV, SH);
   for (let n = 0; n < 3; n++) {
     const wx = sx + n * 51, me = n === evOsc, b = EV_BITS[val(P(EV.OSC(n, 0)))], md = val(P(EV.OSC(n, 4)));
-    well(wx, Y(13), 48, 38, me ? INK : GREY); evOscWave(wx + 10, Y(17), 35, 30, b, P(EV.OSC(n, 3)).v, me ? DV : DIM);
+    well(wx, Y(13), 48, 38, me ? INK : GREY); evOscWave(wx + 10, Y(17), 35, 30, b, P(EV.OSC(n, 3)).v, me ? DV : DIM, val(P(EV.CHIP)));
     fillr(wx, Y(13), 8, 9, me ? DV : GREY); text(wx + 2, Y(14), String(n + 1), PAPER);
     if (md) { text(wx + 2, Y(41), md === 1 ? "S" : md === 2 ? "R" : "SR", EV_PK); for (const [dx, dy] of [[-1, 0], [-2, -1], [-2, 1], [-3, -2], [-3, 2]]) rect(wx + dx, Y(44) + dy, 1, 1, EV_PK); }
     if (me) pad2(wx, Y(13), 48, 38, 2, P(EV.OSC(n, 3)), P(EV.OSC(n, 1)), "Oscillator " + (n + 1) + ": " + P(EV.OSC(n, 0)).text + ". Drag across for WIDTH, up and down for COARSE");
@@ -6899,7 +6936,7 @@ function drawEvilBig(x, top, Wd, h) {
   text(cx, top + 4, "THE CHIP", DIM);
   for (let n = 0; n < 3; n++) {
     const oy = top + 16 + n * 27, b = EV_BITS[val(P(EV.OSC(n, 0)))];
-    fillr(cx, oy, 62, 23, OFF); box(cx, oy, 62, 23, DV); text(cx + 3, oy + 2, String(n + 1), DV); evOscWave(cx + 14, oy + 3, 44, 17, b, P(EV.OSC(n, 3)).v, DV);
+    fillr(cx, oy, 62, 23, OFF); box(cx, oy, 62, 23, DV); text(cx + 3, oy + 2, String(n + 1), DV); evOscWave(cx + 14, oy + 3, 44, 17, b, P(EV.OSC(n, 3)).v, DV, val(P(EV.CHIP)));
     const through = (fin >> n) & 1 && mode, ly = oy + 11;
     rect(cx + 62, ly, through ? 20 : 138, 1, through ? DV : fade(DV, 0.6));
     if (through) rect(cx + 82, Math.min(ly, top + 40), 1, Math.abs(ly - (top + 40)) + 1, DV);
