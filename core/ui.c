@@ -576,6 +576,12 @@ static void ic_chordz(gfx *s, int x, int y)             /* one key goes in, thre
     }
     g_vl(s, x + 1, y, 4, 1);
 }
+static void ic_hscope(gfx *s, int x, int y)             /* HARMONOSCOPE: a lens over a chord's three notes */
+{
+    g_circ(s, x + 7, y + 7, 7, 1);
+    g_fill(s, x + 4, y + 9, 3, 2, 1), g_fill(s, x + 7, y + 6, 3, 2, 1), g_fill(s, x + 10, y + 3, 3, 2, 1);
+    g_line(s, x + 12, y + 12, x + 17, y + 17, 1), g_line(s, x + 13, y + 12, x + 18, y + 17, 1);
+}
 static void ic_rnote(gfx *s, int x, int y)              /* a note, and a cloud of notes it might be */
 {
     head(s, x, y + 13);
@@ -640,8 +646,8 @@ static icon_fn mod_icon(int kind) { return kind == MO_RANDOM ? ic_mrand : kind =
 
 static icon_fn mfx_icon(int kind)
 {
-    static const icon_fn MZ[MZ_N] = { ic_plug, ic_monitor, ic_transpose, ic_scale, ic_chancez, ic_mono, ic_harm, ic_arp, ic_repeat, ic_chordz, ic_rnote, ic_select, ic_croot, ic_rake, ic_griii };
-    return kind > MZ_NONE && kind < MZ_N ? MZ[kind] : ic_plug;
+    static const icon_fn MZ[MZ_N] = { ic_plug, ic_monitor, ic_transpose, ic_scale, ic_chancez, ic_mono, ic_harm, ic_arp, ic_repeat, ic_chordz, ic_rnote, ic_select, ic_croot, ic_rake, ic_griii, ic_hscope };
+    return kind > MZ_NONE && kind < MZ_N && MZ[kind] ? MZ[kind] : ic_plug;      /* (a kind with no icon yet: the plug, never nothing) */
 }
 
 static icon_fn fx_icon(int kind)                        /* a kind of effect's picture; a plug for one made outside the engine */
