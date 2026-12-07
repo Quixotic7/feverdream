@@ -526,10 +526,10 @@ int main(void)
         SETV(0, 0, 2, 0);                               /* BALANCE 0: the root alone */
         nev = 0, key(0, 60);
         ok("CHORD: BALANCE 0 is the root alone", !strcmp(seen(0), "+60 -60"), seen(0));
-        SETV(0, 0, 2, 40), SETV(0, 0, 1, 36);           /* CUSTOM: its own offsets */
+        SETV(0, 0, 2, 40), SETV(0, 0, 0, 2);            /* MANUAL (CUSTOM, its own mode now: docs/HARMONOSCOPE.md): its own offsets */
         BLOB(0, 0, 0, 0), BLOB(0, 0, 1, 5), BLOB(0, 0, 2, 10);
         nev = 0, key(0, 60);
-        ok("CHORD CUSTOM: the note and its own offsets", !strncmp(ons(0), "60 65 70", 8), seen(0));
+        ok("CHORD MANUAL: the note and its own offsets", !strncmp(ons(0), "60 65 70", 8), seen(0));
         SETV(0, 0, 0, 1), SETV(0, 0, 3, 1), SETV(0, 0, 5, 0);       /* INTERVAL, on a scale of its own (C major), three notes */
         nev = 0, key(0, 62);
         ok("CHORD INTERVAL: thirds in the scale on the note's degree (D: D F A)", !strcmp(ons(0), "62 65 69"), seen(0));

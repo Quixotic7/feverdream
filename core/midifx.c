@@ -33,6 +33,7 @@ typedef struct {
     zpair pr[NPAIR];                                    /* which notes each note into it put out */
     int npr;
     uint8_t kind;                                       /* the kind its state is of: another kind there begins with nothing */
+    uint8_t rres, rcount;                               /* its last CHANCE roll (1 hit, 2 miss, 0 none) and how many (z_view, 48 and 49) */
     int8_t lclip;                                       /* the last note begun into it: its clip and step (-1: a key), whose */
     int16_t lstep;                                      /* locks its ends and its clock keep (what a step locks lasts its note) */
 } zslot;
@@ -52,14 +53,14 @@ static uint32_t rnd(void)
     g_rng ^= g_rng << 13, g_rng ^= g_rng >> 17, g_rng ^= g_rng << 5;
     return g_rng;
 }
-/* CHANCE, 0..1: whether a note is acted on. All of it always, none of it never */
+/* CHANCE, 0..1: whether a note is acted on. All of it always, none of it never. The place being run keeps how it fell */
+static zslot *g_rolling;
 static int roll(float ch)
 {
-    if (ch >= 0.9995f)
-        return 1;
-    if (ch <= 0.0005f)
-        return 0;
-    return (float)(rnd() % 10000u) < ch * 10000.0f;
+    const int hit = ch >= 0.9995f ? 1 : ch <= 0.0005f ? 0 : (float)(rnd() % 10000u) < ch * 10000.0f;
+    if (g_rolling)
+        g_rolling->rres = (uint8_t)(hit ? 1 : 2), g_rolling->rcount++;
+    return hit;
 }
 
 static int slot_on(const fd_track *k, int s) { return s >= 0 && s < FD_NMFX && k->mfx[s] != MZ_NONE && !(k->moff >> s & 1) && r_type_mfx(k->mfx[s]); }
@@ -205,8 +206,10 @@ static void run(fd_zout *ctx, int s, const fd_znote *n)
     lvals(ctx->t, s, v);
     if (n->vel && ctx->entry && z->npr)
         end_in(ctx, s, n->pitch, 1);                    /* the same key again into the zone: what it put out before ends */
+    g_rolling = n->vel ? z : 0;
     if (y && y->mfx && y->mfx->note)
         y->mfx->note(z->st, v, n, &o);
+    g_rolling = 0;
     if (!n->vel)
         end_in(ctx, s, n->pitch, 0);
 }
@@ -373,6 +376,7 @@ int z_view(int t, int s, uint8_t *out)
     if (t < 0 || t >= FD_NT || s < 0 || s >= FD_NMFX || P.t[t].mfx[s] == MZ_NONE)
         return 0;
     y = r_type_mfx(P.t[t].mfx[s]);
+    out[48] = zs(t, s)->rres, out[49] = zs(t, s)->rcount;
     return y && y->mfx && y->mfx->view ? y->mfx->view(zs(t, s)->st, out) : 0;
 }
 static const int16_t *blob_of(const fd_zout *o) __attribute__((unused));
@@ -1114,8 +1118,8 @@ static void cd_note(void *st, const float *v, const fd_znote *in, fd_zout *out)
         return;
     }
     cs->n = 0;
-    if ((int)lroundf(v[CV_TYPE]) == 0) {                /* BASIC */
-        const int c = (int)lroundf(v[CV_CHORD]), bal = (int)lroundf(v[CV_BAL]), row = bal / 10 > 22 ? 22 : bal / 10;
+    if ((int)lroundf(v[CV_TYPE]) != 1) {                /* BASIC; MANUAL: CUSTOM's six notes, its own mode */
+        const int c = (int)lroundf(v[CV_TYPE]) == 2 ? NCHORD - 1 : (int)lroundf(v[CV_CHORD]), bal = (int)lroundf(v[CV_BAL]), row = bal / 10 > 22 ? 22 : bal / 10;
         const float t = (float)(bal - row * 10) / 10.0f;
         int nt[6], m = 0;
         nt[m++] = in->pitch;
@@ -2263,6 +2267,112 @@ static int gr_view(const void *st, uint8_t *o)          /* 0.. each voice's step
     return 1;
 }
 
+/* ------------------------------------------------------------------ HARMONOSCOPE (docs/HARMONOSCOPE.md): every note goes
+ * through as it came; it keeps which notes make the chord now, for its name (core/hscope.c names it). A chord is the
+ * notes held, with the notes begun within HS_JOIN of the newest (an arpeggio named as it builds); it settles HS_SETTLE
+ * after its last change and goes into the history, newest first. HOLD off: nothing is shown once no note makes it */
+enum { HV_FMT, HV_HOLD, HV_DO, HV_HIST, HV_CHANCE };
+#define HS_JOIN 300
+#define HS_SETTLE 250
+#define HS_REC 16
+#define HS_HIST 16
+typedef struct {
+    uint8_t held[128];                                  /* how many times each pitch is held */
+    uint8_t rp[HS_REC]; uint32_t rms[HS_REC]; int nrec; /* the notes begun lately, newest last */
+    uint32_t newest, changed;                           /* when the newest note began; when the chord last changed */
+    uint8_t cur[12], ncur;                              /* the chord now: its pitches, lowest first (12 at most) */
+    uint8_t shown[8], nshown, settled, said;            /* what is shown: the chord now, or (HOLD) the last one settled */
+    uint16_t hist[HS_HIST]; uint8_t nhist;              /* settled chords, newest first: the pitch classes (12 bits) and the bass's << 12 */
+    uint8_t hold;
+} hs_st;
+static uint16_t hs_key(const uint8_t *p, int n)
+{
+    uint16_t m = 0;
+    int i;
+    for (i = 0; i < n; i++)
+        m |= (uint16_t)(1u << (p[i] % 12));
+    return n ? (uint16_t)(m | (p[0] % 12) << 12) : 0;
+}
+static void hs_now(hs_st *h)
+{
+    const uint32_t now = q_ms();
+    uint8_t on[128], c[12];
+    int i, n = 0;
+    memset(on, 0, sizeof on);
+    for (i = 0; i < 128; i++)
+        on[i] = h->held[i] > 0;
+    for (i = 0; i < h->nrec; i++)
+        if (h->newest - h->rms[i] <= HS_JOIN && now - h->newest <= HS_JOIN + HS_SETTLE)
+            on[h->rp[i]] = 1;
+    for (i = 0; i < 128 && n < 12; i++)
+        if (on[i])
+            c[n++] = (uint8_t)i;
+    if (n != h->ncur || memcmp(c, h->cur, (size_t)n)) {
+        memcpy(h->cur, c, (size_t)n), h->ncur = (uint8_t)n, h->changed = now, h->settled = 0;
+        if (n || !h->hold) {
+            h->nshown = (uint8_t)(n > 8 ? 8 : n);
+            memcpy(h->shown, c, h->nshown);
+        }
+    }
+    if (!n && !h->hold)
+        h->nshown = 0;
+    if (n && !h->settled && now - h->changed >= HS_SETTLE) {   /* it settles: into the history, unless it is the newest there */
+        const uint16_t key = hs_key(c, n);
+        h->settled = 1;
+        if (!h->nhist || h->hist[0] != key) {
+            memmove(h->hist + 1, h->hist, sizeof h->hist[0] * (HS_HIST - 1));
+            h->hist[0] = key;
+            if (h->nhist < HS_HIST)
+                h->nhist++;
+            h->said++;
+        }
+    }
+}
+static void hs_note(void *st, const float *v, const fd_znote *in, fd_zout *out)
+{
+    hs_st *h = st;
+    h->hold = v[HV_HOLD] >= 0.5f;
+    if (!in->vel) {
+        if (h->held[in->pitch])
+            h->held[in->pitch]--;
+        hs_now(h);
+        return;
+    }
+    z_put(out, in);                                     /* it changes no note */
+    if (!roll(v[HV_CHANCE]))                            /* one that misses is not counted */
+        return;
+    if (h->held[in->pitch] < 255)
+        h->held[in->pitch]++;
+    if (h->nrec == HS_REC)
+        memmove(h->rp, h->rp + 1, HS_REC - 1), memmove(h->rms, h->rms + 1, sizeof h->rms[0] * (HS_REC - 1)), h->nrec--;
+    h->newest = q_ms();
+    h->rp[h->nrec] = in->pitch, h->rms[h->nrec] = h->newest, h->nrec++;
+    hs_now(h);
+}
+static void hs_tick(void *st, const float *v, int64_t from, int64_t to, fd_zout *out)
+{
+    hs_st *h = st;
+    (void)from, (void)to, (void)out;
+    h->hold = v[HV_HOLD] >= 0.5f;
+    hs_now(h);
+}
+static void hs_reset(void *st) { memset(st, 0, sizeof(hs_st)); }
+/* 0 'H'; 1 a chord is shown (1), notes make one now (2), it has settled (4); 2 how many pitches shown; 3..10 them,
+ * lowest first; 11 how many in the history; 12..43 the history, two bytes each, newest first (pitch classes, bass << 12);
+ * 44 how many chords have settled, modulo 256 (the Move says each one) */
+static int hs_view(const void *st, uint8_t *o)
+{
+    const hs_st *h = st;
+    int i;
+    o[0] = 'H', o[1] = (uint8_t)((h->nshown ? 1 : 0) | (h->ncur ? 2 : 0) | (h->settled ? 4 : 0)), o[2] = h->nshown;
+    memcpy(o + 3, h->shown, h->nshown);
+    o[11] = h->nhist;
+    for (i = 0; i < h->nhist; i++)
+        o[12 + 2 * i] = (uint8_t)(h->hist[i] & 0xff), o[13 + 2 * i] = (uint8_t)(h->hist[i] >> 8);
+    o[44] = h->said;
+    return 1;
+}
+
 const fd_mfxops Z_OPS[MZ_N] = {
     { 0, 0, 0, 0 },
     { mon_note, 0, mon_reset, 0 },
@@ -2279,6 +2389,7 @@ const fd_mfxops Z_OPS[MZ_N] = {
     { cr_note, cr_tick, cr_reset, cr_view },
     { rk_note, rk_tick, rk_reset, rk_view },
     { gr_note, gr_tick, gr_reset, gr_view },
+    { hs_note, hs_tick, hs_reset, hs_view },
 };
 
 /* a new one's numbers beside its values (docs/DEVICES-PLAN.md 1.1.2) */

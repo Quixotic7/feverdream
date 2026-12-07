@@ -1050,7 +1050,7 @@ static const fd_dev PADSMP_DEV = { "DRUM SAMPLER", "Drum sampler", SMP_PAR, SM_N
 /* ------------------------------------------------------------------ MIDI effects (docs/DEVICES-PLAN.md 2, core/midifx.c)
  * Each has CHANCE, how many of the notes it acts on: one that fails the roll goes through as it came (CHANCE's own:
  * it is dropped). Their values are a track's row of FD_INSP, as an effect's are */
-const char *const FD_MFX_NAME[MZ_N] = { "", "MONITOR", "TRANSPOSE", "SCALE", "CHANCE", "MONO", "HARMONIZE", "ARP", "REPEAT", "CHORD", "RANDOM NOTE", "SELECT", "CHORALROOT", "RAKE", "GRIII" };
+const char *const FD_MFX_NAME[MZ_N] = { "", "MONITOR", "TRANSPOSE", "SCALE", "CHANCE", "MONO", "HARMONIZE", "ARP", "REPEAT", "CHORD", "RANDOM NOTE", "SELECT", "CHORALROOT", "RAKE", "GRIII", "HARMONOSCOPE" };
 static const char *const MZSHOW[] = { "NOTES", "ALL" };
 static const char *const MZFROM[] = { "TRACK", "OWN" };
 static const char *const MZOFF[49] = { [24] = "OFF" };     /* a harmony's interval: 0 is none */
@@ -1130,14 +1130,14 @@ static const fd_param MZ_RP_PAR[] = {
 };
 static const fd_page MZ_RP_PAGE[] = { { "REPEAT", 6, { 0, 1, 3, 4, 12, 2 } }, { "FADE", 8, { 6, 7, 8, 9, 10, 11, 13, 14 } }, { "MORE", 1, { 5 } } };
 /* CHORD (2.3): the firmware's 37 chords, in its order */
-static const char *const CDTYPE[] = { "BASIC", "INTERVAL" };
+static const char *const CDTYPE[] = { "BASIC", "INTERVAL", "MANUAL" };      /* (MANUAL: CUSTOM's six notes, its own mode: docs/HARMONOSCOPE.md) */
 static const char *const CDNAME[] = { "MAJOR", "MINOR", "SUS2", "SUS4", "M B5", "MAJ B5", "MAJ #5", "M9 NO5", "DIM7", "M7 B5", "M B6", "M6",
     "M7", "M MAJ7", "M ADD9", "M7 #5", "M7 B9 NO5", "M9 NO5", "6 ADD4 NO5", "7 B5", "MAJ7 B5", "ADD9 B5", "ADD B5", "6",
-    "7", "MAJ7", "ADD9", "7 #5", "7 B9 NO5", "MAJ9 NO5", "MAJ7/6 NO5", "SUS4 ADD#5", "7 SUS4", "SUS4 #5 B9", "FOURTHS", "FIFTH", "CUSTOM" };
+    "7", "MAJ7", "ADD9", "7 #5", "7 B9 NO5", "MAJ9 NO5", "MAJ7/6 NO5", "SUS4 ADD#5", "7 SUS4", "SUS4 #5 B9", "FOURTHS", "FIFTH" };
 static const char *const CDVOICE[] = { "NONE", "POWER", "SUS2", "SUS4", "SUS24", "+6", "+6+9", "KB11" };
 static const fd_param MZ_CD_PAR[] = {
-    { 0, "Type", "TYPE", K_CHOICE, 0, 1, 0, 0, 0, PIC_MODE, PF_LOCK, CDTYPE },
-    { 1, "Chord", "CHORD", K_CHOICE, 0, 36, 0, 0, 0, PIC_KEY, PF_LOCK, CDNAME },
+    { 0, "Type", "TYPE", K_CHOICE, 0, 2, 0, 0, 0, PIC_MODE, PF_LOCK, CDTYPE },
+    { 1, "Chord", "CHORD", K_CHOICE, 0, 35, 0, 0, 0, PIC_KEY, PF_LOCK, CDNAME },
     { 2, "Balance", "BALANCE", K_INT, 0, 220, 40, 0, 0, PIC_LEVEL, PF_LOCK, 0 },
     { 3, "Scale From", "SCALE FROM", K_CHOICE, 0, 1, 0, 0, 0, PIC_SCALE, 0, MZFROM },
     { 4, "Root", "ROOT", K_CHOICE, 0, 11, 0, 0, 0, PIC_KEY, PF_LOCK, FD_NOTE_NAME },
@@ -1247,6 +1247,17 @@ static const fd_param MZ_GR_PAR[] = {
     { 12, "Map Y", "MAP Y", K_INT, 0, 255, 128, 0, 0, PIC_AMOUNT, PF_LOCK, 0 },
 };
 static const fd_page MZ_GR_PAGE[] = { { "DENSITY", 8, { 0, 1, 2, 3, 11, 12, 4, 9 } }, { "FEEL", 5, { 10, 5, 6, 7, 8 } } };      /* (MODE first, then HUMANIZE, SWING, FILL, DROP: the lead, 11.15) */
+/* HARMONOSCOPE (docs/HARMONOSCOPE.md): names the chord its notes make, and changes none. DO shows only in SOLFEGE */
+static const char *const HSFMT[] = { "NAME", "NOTES", "DEGREES", "ROMAN", "SOLFEGE" };
+static const char *const HSDO[] = { "MOVABLE", "FIXED" };
+static const fd_param MZ_HS_PAR[] = {
+    { 0, "Format", "FORMAT", K_CHOICE, 0, 4, 0, 0, 0, PIC_MODE, 0, HSFMT },
+    { 1, "Hold", "HOLD", K_TOGGLE, 0, 1, 1, 0, 0, PIC_REPEAT, 0, 0 },
+    { 2, "Solfege Do", "DO", K_CHOICE, 0, 1, 0, 0, 0, PIC_KEY, 0, HSDO },
+    { 3, "History", "HISTORY", K_INT, 0, 15, 0, 0, 0, PIC_REPEAT, 0, 0 },
+    MZ_CH(4),
+};
+static const fd_page MZ_HS_PAGE[] = { { "HARMONOSCOPE", 4, { 0, 1, 3, 2 } } };
 static const fd_dev MFX_DEV[MZ_N] = {
     { "", "", 0, 0, 0, 0, 0 },
     { "MONITOR", "Monitor", MZ_MON_PAR, 2, MZ_MON_PAGE, 1, 1 },
@@ -1263,6 +1274,7 @@ static const fd_dev MFX_DEV[MZ_N] = {
     { "CHORALROOT", "Choral Root", MZ_CR_PAR, 16, MZ_CR_PAGE, 2, 1 },
     { "RAKE", "Rake", MZ_RK_PAR, 12, MZ_RK_PAGE, 2, 1 },
     { "GRIII", "Gree", MZ_GR_PAR, 13, MZ_GR_PAGE, 2, 1 },        /* (spoken "gree": the owner, 11.15) */
+    { "HARMONOSCOPE", "Harmonoscope", MZ_HS_PAR, 5, MZ_HS_PAGE, 1, 1 },
 };
 const fd_dev *dev_mfx(int kind) { return &MFX_DEV[kind > MZ_NONE && kind < MZ_N ? kind : 0]; }
 
@@ -1399,12 +1411,13 @@ static const fd_devtype TYPES[] = {
     { DT_HARMONIZE, 1, CAT_MIDI, &MFX_DEV[MZ_HARMONIZE], 1, 1, 0, 0, 0, 0, 1, MZ_HARMONIZE, "harmonize", 0, &Z_OPS[MZ_HARMONIZE], 0 },
     { DT_ARP, 1, CAT_MIDI, &MFX_DEV[MZ_ARP], 1, 1, 0, 0, 0, 0, 1, MZ_ARP, "arp", 0, &Z_OPS[MZ_ARP], 32 },         /* its patterns: 16 mod steps, 16 transpose steps */
     { DT_REPEAT, 1, CAT_MIDI, &MFX_DEV[MZ_REPEAT], 1, 1, 0, 0, 0, 0, 1, MZ_REPEAT, "repeat", 0, &Z_OPS[MZ_REPEAT], 0 },
-    { DT_CHORD, 1, CAT_MIDI, &MFX_DEV[MZ_CHORD], 1, 1, 0, 0, 0, 0, 1, MZ_CHORD, "chord", 0, &Z_OPS[MZ_CHORD], 6 },    /* CUSTOM's six offsets */
+    { DT_CHORD, 2, CAT_MIDI, &MFX_DEV[MZ_CHORD], 1, 1, 0, 0, 0, 0, 1, MZ_CHORD, "chord", 0, &Z_OPS[MZ_CHORD], 6 },    /* CUSTOM's six offsets */
     { DT_RANDOM, 1, CAT_MIDI, &MFX_DEV[MZ_RANDOM], 1, 1, 0, 0, 0, 0, 1, MZ_RANDOM, "randomnote", 0, &Z_OPS[MZ_RANDOM], 0 },
     { DT_SELECT, 1, CAT_MIDI, &MFX_DEV[MZ_SELECT], 1, 1, 0, 0, 0, 0, 1, MZ_SELECT, "select", 0, &Z_OPS[MZ_SELECT], 0 },
     { DT_CROOT, 1, CAT_MIDI, &MFX_DEV[MZ_CROOT], 1, 1, 0, 0, 0, 0, 1, MZ_CROOT, "choralroot", 0, &Z_OPS[MZ_CROOT], 208 },     /* the chord keys, the modes' own values, 64 chord pads */
     { DT_RAKE, 1, CAT_MIDI, &MFX_DEV[MZ_RAKE], 1, 1, 0, 0, 0, 0, 1, MZ_RAKE, "rake", 0, &Z_OPS[MZ_RAKE], 4 },                 /* the hand's pushes and stops */
     { DT_GRIII, 2, CAT_MIDI, &MFX_DEV[MZ_GRIII], 1, 1, 0, 0, 0, 0, 1, MZ_GRIII, "griii", 0, &Z_OPS[MZ_GRIII], 50 },           /* each voice's values, scene B (its map's X and Y last: 11.15) */
+    { DT_HSCOPE, 1, CAT_MIDI, &MFX_DEV[MZ_HSCOPE], 1, 1, 0, 0, 0, 0, 0, MZ_HSCOPE, "harmonoscope", 0, &Z_OPS[MZ_HSCOPE], 0 },
     /* the modulators: no ports, a number a stretch. Cost class 0: a few sums a stretch (docs/DEVICES-PLAN.md 3) */
     { DT_LFO, 1, CAT_MOD, &MOD_DEV[MO_LFO], 0, 0, 0, 0, 0, 0, 0, MO_LFO, "lfo", 0, 0, 0 },
     { DT_MRANDOM, 1, CAT_MOD, &MOD_DEV[MO_RANDOM], 0, 0, 0, 0, 0, 0, 0, MO_RANDOM, "modrandom", 0, 0, 0 },

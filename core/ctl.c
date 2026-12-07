@@ -93,6 +93,32 @@ int c_mfx_front(int t, int kind)
     return s >= 0 && C.indev[t] && C.page[t][C.dev[t]] < 0 && P.t[t].mfx[s] == kind && C.mode == MODE_NOTE && !C.trig_view && !C.pads_view && !C.mixer;
 }
 int c_arp_front(int t) { return c_mfx_front(t, MZ_ARP); }
+/* the chord a HARMONOSCOPE at place sl shows (docs/HARMONOSCOPE.md): the one HISTORY points back to, or the one now
+ * (HOLD: the last one); its pitches into p (8 at most). 0: none shown */
+int c_hs_chord(int t, int sl, hs_chord *c, uint8_t *p, int *np)
+{
+    uint8_t v[FD_ZVIEW];
+    const float *pv = P.t[t].mfxp[sl];
+    const int back = (int)lroundf(pv[3]), fixed = pv[2] >= 0.5f;
+    int i, key = 0;
+    *np = 0;
+    if (z_view(t, sl, v) == 0 || v[0] != 'H')
+        return 0;
+    if (back > 0 && back < v[11]) {
+        int b;
+        key = v[12 + 2 * back] | v[13 + 2 * back] << 8, b = key >> 12 & 15;
+        hs_name(key & 0xfff, b, P.root, P.scale, fixed, c);
+        for (i = 0; i < c->n && i < 8; i++)
+            p[i] = (uint8_t)(48 + b + (c->pc[i] - b + 12) % 12), (*np)++;
+        return c->ok;
+    }
+    if (!(v[1] & 1))
+        return 0;
+    for (i = 0; i < v[2] && i < 8; i++)
+        p[i] = v[3 + i], key |= 1 << (v[3 + i] % 12), (*np)++;
+    hs_name(key, v[3] % 12, P.root, P.scale, fixed, c);
+    return c->ok;
+}
 /* EVIL GENIUS's OWN (docs/DEVICES-PLAN.md 5.5): on a PAL page whose WAVE is OWN, the sixteen steps are its steps; a
  * step held, the wheel is its value, knob 1 LENGTH and knob 2 LOOP */
 int c_ev_own(int t)
@@ -871,6 +897,8 @@ const fd_page *c_page(int *count)
     if (C.trig_view || C.pads_view || !C.indev[t])     /* at the chain: the chosen device's first page, its main one */
         return &d->page[0];
     pg = C.page[t][dv];
+    if (pg < 0 && DV_MFX_SLOT(dv) >= 0 && P.t[t].mfx[DV_MFX_SLOT(dv)] == MZ_HSCOPE)
+        return &d->page[0];                             /* HARMONOSCOPE's front is where its knobs are: FORMAT, HOLD, HISTORY, DO (docs/HARMONOSCOPE.md) */
     return pg < 0 ? 0 : &d->page[pg >= d->npage ? d->npage - 1 : pg];
 }
 
@@ -977,6 +1005,8 @@ int c_target(int i, fd_target *o)
     pg = c_page(0);
     if (!pg || i >= pg->n)
         return 0;
+    if (i == 3 && DV_MFX_SLOT(cur_dv()) >= 0 && P.t[t].mfx[DV_MFX_SLOT(cur_dv())] == MZ_HSCOPE && lroundf(P.t[t].mfxp[DV_MFX_SLOT(cur_dv())][0]) != 4)
+        return 0;                                       /* HARMONOSCOPE's DO: only while it shows SOLFEGE (docs/HARMONOSCOPE.md) */
     o->track = t, o->dv = cur_dv(), o->d = o->dv == DV_SEQ && !C.trig_view ? seq_dev(t) : o->dv == DV_SOUND ? sound_dev(t) : o->dv == DV_MIX ? mix_dev(t) : mfx_dev(t, o->dv), o->p = dev_param(o->d, pg->ids[i]), o->trig = 0;
     if (!o->p)
         return 0;

@@ -879,6 +879,12 @@ static void read_values(const jn *d, const fd_devtype *ty, float *out, int cap)
         float v = (float)c->num;
         if (!q || id >= cap || c->type != 'n' || !(v == v))
             continue;
+        if (ty->type == DT_CHORD && id == 1 && v > 35.5f && jnum(d, "ver", 1) < 2) {
+            out[0] = 2, out[1] = 0;                     /* an old CHORD's CUSTOM: MANUAL, its own mode now (docs/HARMONOSCOPE.md) */
+            continue;
+        }
+        if (ty->type == DT_CHORD && id == 0 && out[0] > 1.5f)
+            continue;                                   /* (MANUAL already: its CUSTOM came first) */
         if (scold && id < 9) {                          /* an old SCOPE's: as written, sc_old puts each where it belongs */
             out[id] = v;
             continue;

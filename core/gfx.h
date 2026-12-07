@@ -30,6 +30,7 @@ void g_disc(gfx *s, int cx, int cy, int r, int v);
 int g_text(gfx *s, int x, int y, const char *t, int v, int k);
 int g_textw(const char *t, int k);
 void g_textc(gfx *s, int xc, int y, const char *t, int v, int k);
+int g_texta(gfx *s, int x, int y, const char *t, int v, int k);    /* small letters kept, and HS_FLAT..HS_DIM drawn */
 /* a line that must fit w dots: the size k if it fits, else the next smaller */
 void g_fit(gfx *s, int x, int y, int w, const char *t, int v, int k);
 /* the small face, 3 x 5 (docs/M0-AUDIT.md 68): the device page's header and marks; returns the x after it */

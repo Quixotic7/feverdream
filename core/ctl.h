@@ -207,6 +207,7 @@ const fd_dev *c_dev(int t);                     /* what the wheel stands on in t
 int c_dev_off(int t, int dv);                   /* 1: that device of the track is switched off */
 int c_tumbling(int t);
 int c_arp_front(int t);                         /* 1: the chosen device is an ARP, at its front: its steps on the step buttons */
+int c_hs_chord(int t, int sl, hs_chord *c, uint8_t *p, int *np);     /* the chord a HARMONOSCOPE shows, and its pitches (docs/HARMONOSCOPE.md) */
 int c_mfx_front(int t, int kind);               /* 1: the chosen device is a MIDI effect of that kind, at its front (CHORALROOT, RAKE, GRIII: docs/DEVICES-PLAN.md 2.4, 2.7, 2.8) */
 int c_arp_held(void);                           /* the ARP's step held there, or -1 */
 int c_qt_rec(int t);                            /* 1: QUARTET's ARP SEQ page showing with MODE at REC: steps 14 to 16 are REST, TIE and RATCHET (docs/DEVICES-PLAN.md 9.17) */

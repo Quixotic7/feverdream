@@ -1,0 +1,63 @@
+# HARMONOSCOPE on the Move (docs/HARMONOSCOPE.md): its front names the chord the pads play, three times the face's
+# size, with two octaves of keys; knob 1 its format, knob 4 (DO) only in SOLFEGE; the pads light the chord's notes.
+speech 1
+tap 42                  # track 2, a synth
+expect type=0
+cc 14 127
+said Add a MIDI effect
+tap 3
+said MIDI EFFECT
+cc 14 14
+tap 3
+said HARMONOSCOPE
+wait 1300
+tap 3                   # into it
+cc 14 127               # to its front
+expect page=-1
+said No chord yet
+pad 1 100
+pad 3 100
+pad 5 100
+wait 400
+shot hs0-front
+pad 1 0
+pad 3 0
+pad 5 0
+wait 700
+shot hs1-held
+said C minor
+cc 71 1                 # knob 1: NOTES (a stepped knob: six clicks a step)
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+wait 50
+said NOTES
+shot hs2-notes
+cc 74 1                 # knob 4, DO: nothing outside SOLFEGE
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1                 # SOLFEGE
+wait 50
+said SOLFEGE
+shot hs3-solfege
+wait 1500
+cc 73 1                 # knob 3: HISTORY, one back
+wait 50
+shot hs4-history

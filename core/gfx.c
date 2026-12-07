@@ -138,6 +138,23 @@ int g_textw(const char *t, int k)
 }
 
 void g_textc(gfx *s, int xc, int y, const char *t, int v, int k) { g_text(s, xc - g_textw(t, k) / 2, y, t, v, k); }
+/* as typed, small letters kept, and the signs HARMONOSCOPE's names use (core.h, HS_FLAT..HS_DIM) */
+static const unsigned char HS_GLYPH[4][5] = { { 0x7F, 0x48, 0x24, 0x18, 0x00 }, { 0x14, 0x7F, 0x14, 0x7F, 0x14 },
+                                              { 0x5C, 0x32, 0x2A, 0x26, 0x1D }, { 0x06, 0x09, 0x09, 0x06, 0x00 } };
+int g_texta(gfx *s, int x, int y, const char *t, int v, int k)
+{
+    for (; t && *t; t++) {
+        const int ch = (unsigned char)*t;
+        const unsigned char *gl = ch >= 1 && ch <= 4 ? HS_GLYPH[ch - 1] : FD_FONT5[(ch < 32 || ch > 126 ? 32 : ch) - 32];
+        int c, r;
+        for (c = 0; c < 5; c++)
+            for (r = 0; r < 8; r++)
+                if (gl[c] & (1 << r))
+                    g_fill(s, x + c * k, y + r * k, k, k, v);
+        x += 6 * k;
+    }
+    return x;
+}
 
 void g_fit(gfx *s, int x, int y, int w, const char *t, int v, int k)
 {

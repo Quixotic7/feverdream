@@ -179,7 +179,7 @@ enum { IN_NONE, IN_DRIVE, IN_CRUSH, IN_FILTER, IN_COMP, IN_EQ, IN_TREM, IN_CHORU
 enum { OFF_SEQ = 1, OFF_SOUND = 2, OFF_INS = 4 };
 /* the MIDI effects there are (docs/DEVICES-PLAN.md 2): a track's zone holds up to FD_NMFX, each of one of these */
 enum { MZ_NONE, MZ_MONITOR, MZ_TRANSPOSE, MZ_SCALE, MZ_CHANCE, MZ_MONO, MZ_HARMONIZE, MZ_ARP, MZ_REPEAT, MZ_CHORD, MZ_RANDOM, MZ_SELECT,
-       MZ_CROOT, MZ_RAKE, MZ_GRIII, MZ_N };     /* (the last three: devices group 5, docs/DEVICES-PLAN.md 2.4, 2.7, 2.8) */
+       MZ_CROOT, MZ_RAKE, MZ_GRIII, MZ_HSCOPE, MZ_N };     /* (HARMONOSCOPE: docs/HARMONOSCOPE.md) */     /* (the last three: devices group 5, docs/DEVICES-PLAN.md 2.4, 2.7, 2.8) */
 extern const char *const FD_MFX_NAME[MZ_N];
 #define FD_NINS 4
 #define FD_INSP 16              /* values an effect has room for: device.h, FD_NVAL */
@@ -657,7 +657,7 @@ enum { DT_STEP = 1, DT_LANES = 2, DT_TUMBLE = 3, DT_SUB = 16, DT_FM = 17, DT_PLU
        DT_REVERB = 49, DT_CHORUS = 50, DT_MASTER = 51, DT_MIX = 64,
        DT_ECF = 80,             /* 80..96: Elasticat's effects, in its machines' order */
        DT_MONITOR = 112, DT_TRANSPOSE = 113, DT_SCALE = 114, DT_CHANCE = 115, DT_MONO = 116, DT_HARMONIZE = 117,
-       DT_ARP = 118, DT_REPEAT = 119, DT_CHORD = 120, DT_RANDOM = 121, DT_SELECT = 122, DT_CROOT = 123, DT_RAKE = 124, DT_GRIII = 125,
+       DT_ARP = 118, DT_REPEAT = 119, DT_CHORD = 120, DT_RANDOM = 121, DT_SELECT = 122, DT_CROOT = 123, DT_RAKE = 124, DT_GRIII = 125, DT_HSCOPE = 126,
        DT_LFO = 128, DT_MRANDOM = 129, DT_ENV = 130 };  /* modulators (docs/DEVICES-PLAN.md 3) */      /* MIDI effects (docs/DEVICES-PLAN.md 2) */
 typedef struct {
     uint16_t type;              /* DT_* */
@@ -730,11 +730,21 @@ void q_route(int t, int *own, unsigned *fars, int *out);      /* where what a tr
 int64_t q_grid0(void);                                  /* the tick the clock's lines count from: where Play began, or 0 stopped */                  /* each stretch of the clock: the MIDI effects that play by themselves (seq.c) */
 /* what a MIDI effect that plays by itself is doing, for a page or the Move (FD_ZVIEW bytes): an arp's step, its keys
  * in the order they play; a SELECT's lane just taken. 0: nothing to show there */
-#define FD_ZVIEW 48
+#define FD_ZVIEW 52                                     /* (the last 4 are the zone's own: a device writes 0..47. 48: its last CHANCE roll, 1 hit 2 miss, 0 none; 49: how many rolls, modulo 256) */
 int z_view(int t, int slot, uint8_t *out);
 /* CHORALROOT's chord by name, "FMAJ7": the root's letter, the type as it sounds (kind 0 DIM .. 6 MIN4; -1 a single note:
  * the letter alone), the extension keys (keys >> 4). The page's crName is the same rule (web/js/devices.js chordName) */
 void z_chord_name(int keys, int root, int kind, char *out, int cap);
+/* HARMONOSCOPE's names (core/hscope.c, docs/HARMONOSCOPE.md): pitch classes (12 bits) and the bass, named in a key.
+ * Strings hold HS_FLAT, HS_SHARP, HS_HALF (o-slash) and HS_DIM (degree sign) for signs the 5x7 face lacks (g_texta) */
+enum { HS_FLAT = 1, HS_SHARP = 2, HS_HALF = 3, HS_DIM = 4 };
+typedef struct {
+    int ok, root, bass, tmpl, n, out;                   /* out: its root is outside the key */
+    int pc[12];                                         /* its notes from the bass up, as pitch classes */
+    char deg[12][6], note[12][6], solf[12][4];          /* each one's degree (R, b3), spelled name, syllable */
+    char name[48], shortn[20], roman[20], words[72], rwords[96];   /* Dm7b5, the history's form, iio7, said aloud */
+} hs_chord;
+void hs_name(int mask, int bass, int keyroot, int keyscale, int fixed_do, hs_chord *c);
 const fd_devtype *r_type_mfx(int kind);                 /* a MIDI effect's (MZ_*) */
 const fd_devtype *r_type_mod(int kind);                 /* a modulator's (MO_*) */
 extern const fd_mfxops Z_OPS[MZ_N];

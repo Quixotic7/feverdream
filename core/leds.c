@@ -144,6 +144,24 @@ static uint8_t pad_led(int pad, int blink)
             if (c->n[idx[i]].pitch == pitch && (k->type != TY_KIT || col < 4 || m_kit_both(k)))
                 return C_WHITE;
     }
+    if (k->type != TY_KIT && c_mfx_front(t, MZ_HSCOPE)) {      /* HARMONOSCOPE's front: the chord's notes, the root white (docs/HARMONOSCOPE.md) */
+        static uint32_t at;
+        static int mask, root = -1;
+        if (at != q_ms() / 20) {
+            hs_chord hc;
+            uint8_t hp[8];
+            int hn, j;
+            at = q_ms() / 20, mask = 0, root = -1;
+            if (c_hs_chord(t, DV_MFX_SLOT(C.dev[t]), &hc, hp, &hn)) {
+                for (j = 0; j < hc.n; j++)
+                    mask |= 1 << hc.pc[j];
+                root = hc.root;
+            }
+        }
+        if (mask >> (pitch % 12) & 1)
+            return pitch % 12 == root ? C_WHITE : FD_TRACK_COL[t];
+        return m_t_in_scale(k, pitch) ? C_DGREY : C_OFF;
+    }
     if (k->type == TY_KIT) {
         if (col < 4 || m_kit_both(k))
             return pitch - 36 == k->pad_sel ? FD_TRACK_COL[t] : FD_TRACK_DIM[t];

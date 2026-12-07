@@ -102,8 +102,8 @@ export class RemotePort {
       mon = new Uint8Array(4 + 4 * ZM); mon[0] = bits; at += 4;
       for (let i = 0; i < 4; i++) if (bits >> i & 1 && at + ZM <= buf.byteLength) { mon.set(new Uint8Array(buf, at, ZM), 4 + i * ZM); at += ZM; }
     }
-    const zv = at + 192 <= buf.byteLength ? new Uint8Array(buf, at, 192).slice() : null;      // what each MIDI effect that plays by itself is doing (view.c, w_zview)
-    at += 192;
+    const zv = at + 208 <= buf.byteLength ? new Uint8Array(buf, at, 208).slice() : null;      // what each MIDI effect that plays by itself is doing (view.c, w_zview)
+    at += 208;
     const mv = at + 32 <= buf.byteLength ? new Uint8Array(buf, at, 32).slice() : null;       // and each modulator (view.c, w_modview: 4 bytes a slot)
     at += 32;
     // last, the track's instrument's own picture, for those the engine draws (view.c, w_tele; docs/DEVICES-PLAN.md 9.4):

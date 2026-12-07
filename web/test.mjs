@@ -14,6 +14,7 @@ import { catalogFrom, chordName, find, locksOf, params, soundName, words } from 
 import { describe, openDevice, startEngine } from "./js/extdev.js";
 import { chainOf, kitKind, kitOf, libraryFrom, libraryZip, merge, presetInfo, presetOf } from "./js/library.js";
 import { bundle, refsOf, unbundle, wavFloat, wavRead } from "./js/bundle.js";
+import { hsName } from "./js/harmon.js";
 import { pickPoint, Rope, REACH } from "./js/qtpatch.js";
 
 const wasm = new WebAssembly.Module(readFileSync(join(dirname(fileURLToPath(import.meta.url)), "fd.wasm")));
@@ -1773,6 +1774,17 @@ const KICK = [0, 8], SNARE = [4, 12], HAT = [2, 6, 10, 14];
   let woke = r.step([12, 10], b, 60);
   ok("a cable is a rope: pinned on its points, hanging under them, never below the panel, still at rest and stirred when an end moves (9.9)", ends < 1e-6 && low[1] > 30 && !below && moved < 600 && woke,
     "ends off their points by " + ends.toFixed(6) + "; lowest at " + low[1].toFixed(1) + " (ends at 10 and 30, floor 60); worked out in " + moved + " of 600 frames before it rested; moved again when an end moved: " + woke);
+}
+{ // HARMONOSCOPE's names (docs/HARMONOSCOPE.md; core/hscope.c is the same rule): the board's progression in C minor
+  const CMIN = [0, 2, 3, 5, 7, 8, 10], key = (ps) => [ps.reduce((m, p) => m | 1 << (p % 12), 0), ps[0] % 12];
+  const want = [[[48, 51, 55, 58, 62], "Cm9", "i9", "DO RE ME SOL TE"], [[44, 48, 51, 55, 62], "A♭maj7♯11", "VImaj7♯11", "LE DO RE ME SOL"],
+    [[50, 53, 56, 60], "Dm7♭5", "iiø7", "RE FA LE DO"], [[43, 47, 50, 53, 56], "G7♭9", "V7♭9", "SOL LE TI RE FA"], [[46, 51, 55], "E♭/B♭", "III6/4", "TE ME SOL"],
+    [[47, 51, 54, 58], "Bmaj7", "out of key", "TI RI FI LI"], [[48, 52, 55, 57], "C6", "Iadd6", "DO MI SOL LA"]];
+  const bad = want.filter(([ps, nm, ro, so]) => { const [m, b] = key(ps), c = hsName(m, b, 0, CMIN, false); return c.name !== nm || c.roman !== ro || c.solf.join(" ") !== so; })
+    .map(([ps, nm]) => { const [m, b] = key(ps), c = hsName(m, b, 0, CMIN, false); return nm + " came out " + c.name + " " + c.roman + " " + c.solf.join(" "); });
+  const g = hsName(key([50, 53, 56, 60])[0], 2, 7, [0, 2, 4, 5, 7, 9, 11], true);
+  ok("HARMONOSCOPE names chords in the project's key: names, Roman numerals, notes spelled by degree, solfege movable and fixed", !bad.length && g.solf.join(" ") === "RE FA LE DO",
+    bad.join("; ") || "all " + want.length + " named as the board has them; in G major with FIXED DO, Dm7♭5 is " + g.solf.join(" "));
 }
 console.log(failed ? failed + " FAILED" : "all passed");
 process.exit(failed ? 1 : 0);

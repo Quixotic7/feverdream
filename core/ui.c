@@ -117,6 +117,50 @@ static void steps_row_at(gfx *s, int y, int ph)
 
 static void steps_row(gfx *s, int y) { steps_row_at(s, y, q_step(C.trk)); }
 
+static void hs_line(const hs_chord *c, int f, char *o, int cap);
+/* a HARMONOSCOPE knob's card (docs/HARMONOSCOPE.md): FORMAT, the chord written as that value writes it; HISTORY, the
+ * chord that far back, twice the size. Both with its notes on one octave of keys. num: -n for HISTORY */
+static void hs_card(gfx *s, const fd_target *g, float raw, char *num, int cap)
+{
+    hs_chord c;
+    uint8_t p[8];
+    int n, i, x, w = 0, pcs = 0;
+    char ln[96];
+    const int sl = DV_MFX_SLOT(g->dv), back = (int)lroundf(raw);
+    if (g->p->id == 3) {
+        float *pv = P.t[g->track].mfxp[sl], was = pv[3];
+        snprintf(num, (size_t)cap, back ? "-%d" : "NOW", back);
+        pv[3] = (float)back;                            /* (the chord that far back, as the knob has it now) */
+        n = c_hs_chord(g->track, sl, &c, p, &w);
+        pv[3] = was;
+    } else
+        n = c_hs_chord(g->track, sl, &c, p, &w);
+    if (!n) {
+        g_text(s, 4, 26, "NO CHORD", 1, 1);
+        return;
+    }
+    if (g->p->id == 3) {
+        const int k = (int)strlen(c.shortn) * 12 - 2 <= 60 ? 2 : 1;
+        g_texta(s, 4, 14, c.shortn, 1, k);
+    } else {
+        hs_line(&c, back % 5, ln, sizeof ln);
+        if ((int)strlen(ln) > 10)
+            ln[10] = 0;
+        g_texta(s, 4, 18, ln, 1, 1);
+    }
+    for (i = 0; i < c.n; i++)
+        pcs |= 1 << c.pc[i];
+    for (i = 0, x = 0; i < 12; i++)                     /* one octave of keys: a lit white key filled, a lit black one hollow */
+        if (!((0x54a >> i) & 1)) {
+            if (pcs >> i & 1) g_fill(s, 4 + x * 8, 36, 7, 16, 1); else g_rect(s, 4 + x * 8, 36, 7, 16, 1);
+            x++;
+        }
+    for (i = 0, x = 0; i < 12; i++) {
+        if (!((0x54a >> i) & 1)) { x++; continue; }
+        g_fill(s, 4 + x * 8 - 4, 36, 7, 10, 0);
+        if (pcs >> i & 1) g_rect(s, 4 + x * 8 - 3, 36, 5, 9, 1); else g_fill(s, 4 + x * 8 - 3, 36, 5, 9, 1);
+    }
+}
 static void corner(gfx *s)
 {
     const int x = 117, y = 33;
@@ -2138,7 +2182,11 @@ static int dv_focus(gfx *s)
         }
     }
     b = g.trig ? BL_NONE : dv_block(g.d, g.p->picto);
-    if (b) {
+    if (DV_MFX_SLOT(g.dv) >= 0 && P.t[g.track].mfx[DV_MFX_SLOT(g.dv)] == MZ_HSCOPE && (g.p->id == 0 || g.p->id == 3)) {
+        hs_card(s, &g, raw, num, sizeof num);           /* HARMONOSCOPE's FORMAT and HISTORY: the chord, as that value shows it */
+        dv_value(s, 68, 0, 17, 58, num, g.p->id == 3 ? "" : unit);
+        dv_bar(s, 68, 37, 58, 9, g.p, v, raw);
+    } else if (b) {
         sc_block(s, b, 2, 12, b == BL_OSC || b == BL_LFO ? 72 : 74, 39, &g, g.p->picto);
         dv_value(s, 0, 126, 18, 46, num, unit);
         dv_bar(s, 80, 38, 46, 8, g.p, v, raw);
@@ -3196,6 +3244,75 @@ static void draw_croot(gfx *s, int t, int sl)
         else g_rect(s, x, y, 13, 9, 1);
     }
 }
+/* HARMONOSCOPE's front (docs/HARMONOSCOPE.md): its header lit with the format at the right; the chord three times the
+ * face's size, running along and back when too long (never smaller); two octaves of keys, a lit white key filled, a lit
+ * black one hollow. Each chord that settles is said */
+static void hs_line(const hs_chord *c, int f, char *o, int cap)
+{
+    int i, at = 0;
+    o[0] = 0;
+    if (f == 0 || f == 3) {
+        snprintf(o, (size_t)cap, "%s", f == 0 ? c->name : c->roman);
+        return;
+    }
+    for (i = 0; i < c->n && at < cap - 8; i++)
+        at += snprintf(o + at, (size_t)(cap - at), "%s%s", i ? " " : "", f == 1 ? c->note[i] : f == 2 ? c->deg[i] : c->solf[i]);
+}
+static uint8_t g_hs_said[FD_NT][FD_NMFX];
+static void draw_hscope(gfx *s, int t, int sl)
+{
+    static const char *const FMT[5] = { "NAME", "NOTES", "DEGREES", "ROMAN", "SOLFEGE" };
+    const int f = (int)lroundf(P.t[t].mfxp[sl][0]) % 5;
+    hs_chord c;
+    uint8_t p[8], v[FD_ZVIEW], on[128];
+    int np = 0, i, n = 0, x;
+    char line[96];
+    g_fill(s, 0, 0, 128, 9, 1);
+    g_text(s, 2, 1, "HARMONOSCOPE", 0, 1);
+    g_text(s, 126 - g_textw(FMT[f], 1), 1, FMT[f], 0, 1);
+    z_view(t, sl, v);
+    if (v[0] == 'H' && v[44] != g_hs_said[t][sl]) {   /* a chord settled: said in words */
+        hs_chord sc;
+        const int key = v[12] | v[13] << 8;
+        g_hs_said[t][sl] = v[44];
+        if (v[11]) {
+            hs_name(key & 0xfff, key >> 12 & 15, P.root, P.scale, P.t[t].mfxp[sl][2] >= 0.5f, &sc);
+            say("%s", f == 3 ? sc.rwords : sc.words);
+        }
+    }
+    memset(on, 0, sizeof on);
+    if (c_hs_chord(t, sl, &c, p, &np)) {
+        int w;
+        hs_line(&c, f, line, sizeof line);
+        w = (int)strlen(line) * 18 - 3;
+        if (w <= 124)
+            g_texta(s, 64 - w / 2, 12, line, 1, 3);
+        else {                                          /* too long: it runs along and back, resting at each end */
+            const int span = w - 124, per = span * 30 + 1200, u = (int)(q_ms() % (uint32_t)(2 * per + 1600));
+            const int off = u < 800 ? 0 : u < 800 + per ? (u - 800) * span / per : u < 1600 + per ? span : span - (u - 1600 - per) * span / per;
+            g_texta(s, 2 - off, 12, line, 1, 3);
+            g_fill(s, 0, 10, 2, 26, 0), g_fill(s, 126, 10, 2, 26, 0);
+        }
+        for (i = 0; i < np; i++) {
+            int q = p[i];
+            while (q < 48) q += 12;
+            while (q > 71) q -= 12;
+            on[q] = 1;
+        }
+    } else
+        g_textc(s, 64, 18, "PLAY A CHORD", 1, 1);
+    for (i = 48, n = 0; i <= 71; i++)                   /* the white keys, then the black ones over them */
+        if (!((0x54a >> (i % 12)) & 1)) {
+            x = 1 + n * 9, n++;
+            if (on[i]) g_fill(s, x, 39, 8, 24, 1); else g_rect(s, x, 39, 8, 24, 1);
+        }
+    for (i = 48, n = 0; i <= 71; i++) {
+        if (!((0x54a >> (i % 12)) & 1)) { n++; continue; }
+        x = 1 + n * 9 - 3;
+        g_fill(s, x - 1, 39, 7, 15, 0);
+        if (on[i]) g_rect(s, x, 39, 5, 14, 1); else g_fill(s, x, 39, 5, 14, 1);
+    }
+}
 /* RAKE: the ring of the chord's notes, the pick going round it */
 static void draw_rake(gfx *s, int t, int sl)
 {
@@ -3283,9 +3400,10 @@ static void draw_note(gfx *s)
         draw_arp(s, t, DV_MFX_SLOT(C.dev[t]));
         corner(s);
         return;
-    } else if (c_mfx_front(t, MZ_CROOT) || c_mfx_front(t, MZ_RAKE) || c_mfx_front(t, MZ_GRIII)) {
+    } else if (c_mfx_front(t, MZ_CROOT) || c_mfx_front(t, MZ_RAKE) || c_mfx_front(t, MZ_GRIII) || c_mfx_front(t, MZ_HSCOPE)) {
         const int sl = DV_MFX_SLOT(C.dev[t]), kd = P.t[t].mfx[sl];
-        if (kd == MZ_CROOT) draw_croot(s, t, sl);
+        if (kd == MZ_HSCOPE) draw_hscope(s, t, sl);
+        else if (kd == MZ_CROOT) draw_croot(s, t, sl);
         else if (kd == MZ_RAKE) draw_rake(s, t, sl);
         else draw_griii(s, t, sl);
         corner(s);
@@ -3590,6 +3708,15 @@ void ui_words(char *out, int cap)
             snprintf(m, sizeof m, ". Steps 1 to 8: DIM, MIN, MAJ, SUS, 6, minor 7, major 7, 9");
         else if (c_mfx_front(t, MZ_RAKE))
             snprintf(m, sizeof m, ". The wheel spins it, a press stops it, Shift and the wheel turn pages");
+        else if (c_mfx_front(t, MZ_HSCOPE)) {          /* HARMONOSCOPE: the chord it shows, in words */
+            hs_chord hc;
+            uint8_t hp[8];
+            int hn;
+            if (c_hs_chord(t, at, &hc, hp, &hn))
+                snprintf(m, sizeof m, ". %s. Knob 1 format, 2 hold, 3 history", (int)lroundf(k->mfxp[at][0]) == 3 ? hc.rwords : hc.words);
+            else
+                snprintf(m, sizeof m, ". No chord yet. Knob 1 format, 2 hold, 3 history");
+        }
         else if (c_mfx_front(t, MZ_GRIII))
             snprintf(m, sizeof m, ". Steps: the %s. Wheel: voice, press: mute, Shift and wheel: pages", (const char *[]){ "kick", "snare", "hat", "perc" }[C.gr_voice & 3]);
         if (k->mfx[at] == MZ_MONITOR) {                 /* MONITOR: the last note played */

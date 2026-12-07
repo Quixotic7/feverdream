@@ -12,6 +12,7 @@ import { clipOf, derive, state as stateOf } from "./view.js";
 import { catalogFrom, chordName, find, locksOf, params, soundName, words as wordsOf } from "./devices.js";
 import { RemotePort, findEngine } from "./remote.js";
 import { startEngine } from "./extdev.js";
+import { hsName, IVNAME } from "./harmon.js";
 import { pickPoint, Rope, seated } from "./qtpatch.js";
 import { bundle, fileFor, isZip, nameOf, poolOf, refsOf, unbundle, unusedOf, wavFloat, wavRead } from "./bundle.js";
 import { bootScene } from "./boot.js";
@@ -857,6 +858,7 @@ function band(x, y, n, md) {                            // round a knob of n dot
 }
 // a tab's picture, nine dots square: a die, a press, a knob
 const TABI = {
+  pct: ["##.....#.", "##....#..", ".....#...", "....#....", "...#.....", "..#......", ".#.....##", "#......##", "........."],      // CHANCE (docs/HARMONOSCOPE.md)
   rnd: [".#######.", "#.......#", "#.#...#.#", "#.......#", "#...#...#", "#.......#", "#.#...#.#", "#.......#", ".#######."],
   exp: ["....#....", "....#....", "....#....", ".#..#..#.", "..#.#.#..", "...###...", "....#....", ".........", "#########"],
   mac: ["..#####..", ".#.....#.", "#.....#.#", "#....#..#", "#...#...#", "#.......#", "#.......#", ".#.....#.", "..#####.."],
@@ -4299,6 +4301,7 @@ function device(x, y, w, h, key, title, body, o = {}) {     // returns its width
   // changed by the pointer crossing it on the way from one control to the next)
   FG = DACC = acc;                                      // its picture is drawn in its own colour
   paintBox = { l: 1e9, r: -1e9, t: 1e9, b: -1e9 };
+  hit(x + 1, y + DH, w - 2, h - DH - 1, { click: () => { if (seldev !== key) { seldev = key; selArr = null; } } });      // a click on its body chooses it, as in Live (so Delete takes it out); its controls, drawn over, keep their own
   helpDev = title.split("  ")[0].replace(/\s+\d+$/, ""); body(x + 4, y + DH + 4); helpDev = "";      // (helpDev: whose controls these are, for their words in web/js/help.js)
   { // what it painted reaches past its frame (a picture, a row of buttons): it is made that much wider from the next frame on
     const b = paintBox; paintBox = null;
@@ -4401,8 +4404,10 @@ function fitv(s, w) {                                  // a value in the room it
   let n2 = num; while (n2 && tw(n2) >= w) n2 = n2.slice(0, -1);       // (cut here, not by fitw: a value shortened on purpose is not a label cut, which the large views' check counts)
   return n2;
 }
+let noChance = false;                                  // while a MIDI effect's body is drawn: its CHANCE is in its tab, not on it
+const chOpen = new Set();                               // the MIDI effects whose CHANCE strip is pulled out, "track:id"
 function knobCell(dv, p, x, y, label, cw = 38, idle = "", n = 13, what = "") {      // what: its name in the Info box, where that is not the engine's
-  if (!p) return;
+  if (!p || (noChance && p.label === "CHANCE")) return;
   const over = turn(dv, p, x, y, cw, n + 21, what || (label === p.label ? "" : p.label), idle), kx = x + ((cw - n) >> 1);
   const hb = heldBy(dv, p), bd = bandOf(dv, p), mine = bd && bd.mine;      // held by a macro; and its reach under the source in view
   const l = fitw(label || p.label, cw - 2), v = mine ? fitv(bd.words, cw - 2) : fitv(cw < 36 ? p.text.replace(" DB", "") : p.text, cw - 2);
@@ -4904,7 +4909,7 @@ function curve(x, y, w, h, fn, c = FG) {                // a line: fn(u) is -1..
   for (let i = 0; i < w; i++) { const q = y + Math.round((1 - Math.max(-1, Math.min(1, fn(i / (w - 1))))) / 2 * (h - 1)); if (py === null) py = q; rect(x + i, Math.min(py, q), 1, Math.abs(py - q) + 1, c); py = q; }
 }
 function numCell(dv, p, x, y, w, label, col, idle = "", what = "") {      // a value as a number under its name, dragged up and down
-  if (!p) return;
+  if (!p || (noChance && p.label === "CHANCE")) return;
   const over = turn(dv, p, x, y, w, 17, what || (label === p.label ? "" : p.label), idle);
   const hb = heldBy(dv, p), bd = bandOf(dv, p), v = fitv(bd && bd.mine ? bd.words : p.text, w - 1);
   text(x, y, fitw(label, w - 1), bd && bd.mine ? bd.c : idle ? GREY : over ? INK : DIM); text(x, y + 9, v, hb >= 0 ? MACC : bd && bd.mine ? bd.c : idle ? GREY : p.lock === 2 ? INK : col);
@@ -6995,6 +7000,7 @@ const PANELS = {
   select: { w: 94, draw: (x, y, dv, m) => drawSelect(x, y, dv, m) },
   choralroot: { w: 406, draw: (x, y, dv, m) => drawChoralRoot(x, y, dv, m) }, rake: { w: 196, draw: (x, y, dv, m) => drawRake(x, y, dv, m) },      // group 5 (2.4, 2.7, 2.8)
   griii: { w: 254, draw: (x, y, dv, m) => drawGriii(x, y, dv, m) },
+  harmonoscope: { w: 262, draw: (x, y, dv, m) => drawHarmonoscope(x, y, dv, m) },      // docs/HARMONOSCOPE.md
   utility: { w: 232, draw: (x, y, dv, m) => drawUtility(x, y, dv, m) }, widthfx: { w: 230, draw: (x, y, dv, m) => drawWidthFx(x, y, dv, m) },      // the basics (10.7)
   scope: { w: (dev) => (dev && dev.blob && dev.blob[0] ? 393 : 315), draw: (x, y, dv, m) => drawScopeFx(x, y, dv, m) },      // (315 folded, 393 with OPTIONS open: 10.11)
   spectrum: { w: 408, draw: (x, y, dv, m) => drawSpectrumFx(x, y, dv, m) },
@@ -8777,7 +8783,7 @@ const mfxOf = (t) => model && model.tracks[t] ? model.tracks[t].devices.filter((
 const mfxKinds = () => CAT ? CAT.types.filter((y) => y.cat === "midi").sort((a, b) => a.kind - b.kind) : [];      // the kinds there are, each with its number for MIDI_FX
 const chosenMfx = () => seldev.startsWith("mfx") && !showMaster ? +seldev.slice(3) : -1;
 const MFX_HELP = new Proxy({}, { get: (_, k) => helpText("mfx:" + String(k)) });     // the MIDI effects' help: web/js/help.js
-const MFX_W = { monitor: 146, transpose: 96, scale: 112, chance: 96, mono: 96, harmonize: 122, arp: 370, repeat: 176, chord: 130, randomnote: 150, select: 94, choralroot: 402, rake: 196, griii: 250 };
+const MFX_W = { monitor: 146, transpose: 96, scale: 112, chance: 96, mono: 96, harmonize: 122, arp: 370, repeat: 176, chord: 130, randomnote: 150, select: 94, choralroot: 402, rake: 196, griii: 250, harmonoscope: 262 };
 const mfxSlot = (dv) => dv - 18;
 const iv = (p) => p ? val(p) : 0;
 function keyStrip(x, y, n, kw, h, first, lit) {          // a strip of keys: the black ones dark, a lit one in its colour
@@ -8887,8 +8893,9 @@ function drawHarmonize(x, y, dv, m) {
   knobCell(dv, P(8), x + 84, y + 94, "CHANCE");
 }
 // ---- group 2's MIDI effects (docs/DEVICES-PLAN.md 2.1 to 2.5; pictures 01, 02 and 04)
-// what a MIDI effect that plays by itself is doing, from the engine (core/view.c, w_zview): 48 bytes a place
-const zView = (slot) => { const z = S && S.zv; return z && z.length >= 192 ? z.subarray(slot * 48, slot * 48 + 48) : null; };
+// what a MIDI effect that plays by itself is doing, from the engine (core/view.c, w_zview): 52 bytes a place (the last 4
+// the zone's own: 48 its last CHANCE roll, 1 hit 2 miss; 49 how many rolls)
+const zView = (slot) => { const z = S && S.zv; return z && z.length >= 208 ? z.subarray(slot * 52, slot * 52 + 52) : null; };
 // a MIDI effect's numbers beside its values (DEVICES-PLAN.md 1.1.2): the ARP's two patterns, CHORD's CUSTOM
 const mfxDev = (slot) => model && find(model.tracks[sel.t].devices, "midi", slot);
 const blobOf = (slot) => { const d = mfxDev(slot); return (i) => d && d.blob ? d.blob[i] | 0 : 0; };
@@ -9030,7 +9037,32 @@ function drawArpBig(x, top, Wd, h, d) {
 // MORE (docs/DEVICES-PLAN.md 11.14): a titled box in the device's colour holding the named values in order, each of
 // its kind (smooth or a number: a knob cell; a choice of up to four: a row of keys; a longer one: a popup list; on or
 // off: a key), cells 37 wide, two rows at most. items: [param, label, idle] or ["b", slot, i, lo, hi, label, fmt, idle]
+// A MIDI effect's CHANCE (docs/HARMONOSCOPE.md): a bar of one tab glued to its left edge, which pulls out a strip with
+// the amount as a slider and the last roll as a die. Returns how wide they are (the device is glued on after them)
+const DIE = [[4, 4], [14, 4], [9, 9], [4, 14], [14, 14]];
+function chanceTab(x, y, h, t, d, dv, p, name) {
+  const key = t + ":" + d.id, open = chOpen.has(key), live = p.v < 0.9995, slot = d.at;
+  gluedPanel(x, y, 17, h, GREY, 2);
+  sideTab(x + 2, y + 2, "pct", ACC.warn, open, live, "CHANCE of " + name + ": " + p.text + " of the notes are acted on; a note that misses goes on past it as it came" + (open ? ". Click to put it away" : ". Click to pull it out"),
+    () => { if (open) chOpen.delete(key); else chOpen.add(key); say("CHANCE OF " + name + (open ? " IS PUT AWAY: " : " IS OUT: ") + p.text + "."); });
+  if (!open) return 16;
+  const sx = x + 16, w = 44, z = zView(slot), res = z ? z[48] : 0;
+  gluedPanel(sx, y, w, h, GREY, 3);
+  text(sx + ((w - tw("CHANCE")) >> 1), y + 3, "CHANCE", INK);
+  const over = turn(dv, p, sx + 6, y + 14, w - 12, 94, "", "");
+  well(sx + 8, y + 16, w - 16, 90, ACC.warn);
+  const fh = Math.round(86 * p.v);
+  rect(sx + 10, y + 18 + 86 - fh, w - 20, fh, ACC.warn); rect(sx + 9, y + 18 + 86 - fh, w - 18, 2, over ? PAL[sel.t] : INK);
+  const v = fitw(p.text, w - 4); text(sx + ((w - tw(v)) >> 1), y + 111, v, INK);
+  const dx = sx + (w >> 1) - 10, dy = y + 124;      // the last roll: a die, lit on a hit; dark, and MISS, on a miss
+  fillr(dx, dy, 20, 20, res === 1 ? ACC.warn : OFF);
+  for (const [ex, ey] of DIE) rect(dx + ex - 1, dy + ey - 1, 3, 3, res === 1 ? PAPER : DIM);
+  if (res === 2) text(sx + ((w - tw("MISS")) >> 1), y + 146, "MISS", ACC.warn);
+  hit(dx, dy, 20, 20, { tip: res === 1 ? "The last note it rolled for was acted on" : res === 2 ? "The last note it rolled for missed: it went on as it came" : "No note has come yet" });
+  return 16 + w - 1;
+}
 function moreBox(dv, x, y, items, c = MIDIC) {
+  items = items.filter((it) => !(noChance && it.includes("CHANCE")));
   const cols = Math.ceil(items.length / 2), w = cols * 37;
   section(x, y, w, "MORE", c, 72);
   items.forEach((it, k) => {
@@ -9091,29 +9123,219 @@ function chordOnC(ch, bal, B) {                          // [semitones from the 
 function drawChord(x, y, dv, m) {
   const P = (i) => m.get(i), c = MIDIC, slot = mfxSlot(dv), z = zView(slot), B = blobOf(slot);
   if (!P(15)) return;
-  const basic = val(P(0)) === 0, wh = basic ? 56 : 34;      // (BASIC as mock-up 04 draws it: the picture 56 high; 11.9)
-  choice(x, y, 100, dv, P(0), ["BASIC", "INTERVAL"], MIDIC);
-  well(x, y + 14, 122, wh, c);
-  const lo = -12, nk = 40, kw = 3, kx = (st) => x + 1 + (st - lo) * kw, ky = y + 14 + wh - 12;
-  keyStrip(x + 1, ky, nk, kw, 10, 0, (i) => i === -lo ? GREY : null);
-  const tones = basic ? chordOnC(val(P(1)), val(P(2)), B) : z && z[0] ? Array.from({ length: z[0] }, (_, i) => [z[1 + i] - z[1], z[7 + i] / 127]) : [];
-  tones.forEach(([st, v]) => { if (st >= lo && st < lo + nk) { const hh = Math.max(2, Math.round(v * (wh - 18))); rect(kx(st), ky - 2 - hh, kw - 1, hh, st === 0 ? INK : c); } });
-  if (!basic && !tones.length) text(x + 4, y + 18, "PLAY A NOTE", GREY);
-  if (basic) pad2(x, y + 14, 122, wh, dv, P(1), null, "CHORD " + P(1).text + ". Drag across for another");
-  else hit(x, y + 14, 122, wh, { tip: "INTERVAL: the last chord made, its first note on the white key" });
-  if (basic) {
-    numCell(dv, P(1), x, y + 76, 58, "CHORD", c);
-    text(x + 60, y + 76, "ROOT", DIM); text(x + 60, y + 85, "FROM NOTE", c); hit(x + 60, y + 76, 66, 17, { tip: "ROOT: in BASIC the chord is built on the note played" });
-    knobCell(dv, P(2), x, y + 98, "BALANCE", 60); knobCell(dv, P(15), x + 66, y + 98, "CHANCE", 44);      // (BALANCE a knob: 11.9)
-    const cu = val(P(1)) === 36, sv = (v) => (v > 0 ? "+" : "") + v;      // CUSTOM's six notes, in MORE at the right (11.14: they stay)
-    moreBox(dv, x + 141, y + 3, [0, 1, 2, 3, 4, 5].map((k) => ["b", slot, k, -48, 48, "N" + (k + 1), sv, cu ? "" : "CHORD is not CUSTOM"]));
-  } else {
-    [[6, "NOTES"], [7, "DEGREE"], [8, "OCT"], [9, "TRANSP"], [10, "SPREAD"], [11, "ROTATE"], [12, "VOICING"], [3, "SCALE"]].forEach(([id, l], k) => numCell(dv, P(id), x + (k % 4) * 31, y + 52 + Math.floor(k / 4) * 19, 30, l, c));
-    numCell(dv, P(4), x, y + 90, 30, "ROOT", c, val(P(3)) ? "" : "it follows the track"); numCell(dv, P(5), x + 31, y + 90, 30, "SC", c, val(P(3)) ? "" : "it follows the track", "SCALE");
-    button(x + 62, y + 92, 30, 11, "U/D", val(P(13)) === 1, { tip: "UP DOWN: every other note an octave up, the rest an octave down", click: () => setInt(dv, P(13), val(P(13)) ? 0 : 1) }, c);
-    button(x + 93, y + 92, 29, 11, "4THS", val(P(14)) === 1, { tip: "QUARTAL: the chord spread in fourths", click: () => setInt(dv, P(14), val(P(14)) ? 0 : 1) }, c);
-    numCell(dv, P(15), x, y + 109, 60, "CHANCE", c);
+  const mode = val(P(0)), wh = mode === 1 ? 40 : 66;      // three modes as one bar (docs/HARMONOSCOPE.md); the keys' well the full width
+  segBar(x, y, [38, 54, 48], ["BASIC", "INTERVAL", "MANUAL"], mode, ["BASIC: one of 36 named chords on each note", "INTERVAL: thirds stacked in a scale from the note's degree", "MANUAL: six notes you set, in semitones from the note"],
+    (i) => { setInt(dv, P(0), i); say("CHORD IS " + ["BASIC", "INTERVAL", "MANUAL"][i] + "."); });
+  well(x, y + 14, 243, wh, c);
+  // what it plays: the last chord it made, or (none yet) the chord it makes on C
+  const tones = mode === 0 ? chordOnC(val(P(1)), val(P(2)), B).map(([st]) => st) : mode === 2 ? chordOnC(36, 0, B).map(([st]) => st) : [];
+  const pitches = z && z[0] ? Array.from({ length: z[0] }, (_, i) => z[1 + i]) : tones.map((st) => 48 + st);
+  const sh = { c: null, pitches, ivs: SCALE_IV[S.state[14] | 0] || SCALE_IV[0], root: S.state[13] | 0 };
+  if (pitches.length) {
+    const lo = Math.min(...pitches);
+    let mask = 0;
+    for (const q of pitches) mask |= 1 << (q % 12);
+    sh.c = hsName(mask | (lo % 12) << 12, lo % 12, sh.root, sh.ivs, false);
   }
+  if (sh.c) htext(x + 4, y + 17, sh.c.name, INK); else text(x + 4, y + 17, "PLAY A NOTE", GREY);
+  hsKeys(x + 6, y + 27, 36, 71, 11, wh === 66 ? 26 : 12, sh, c, wh === 66);
+  hit(x, y + 14, 243, wh, { tip: sh.c ? "CHORD makes " + sh.c.words.toUpperCase() + (z && z[0] ? ": the last chord it made" : ": its chord on C, before a note comes") : "INTERVAL: the last chord made shows here" });
+  if (mode === 0) {
+    numCell(dv, P(1), x, y + 84, 90, "CHORD", c);
+    text(x + 96, y + 84, "ROOT", DIM); text(x + 96, y + 93, "FROM NOTE", c); hit(x + 96, y + 84, 66, 17, { tip: "ROOT: in BASIC the chord is built on the note played" });
+    knobCell(dv, P(2), x + 180, y + 96, "BALANCE", 60);
+    text(x, y + 124, "36 NAMED CHORDS", DIM);
+  } else if (mode === 2) {
+    const sv = (v) => (v > 0 ? "+" : "") + v;
+    for (let k = 0; k < 6; k++) tknobB(slot, k, x + k * 40, y + 90, "N" + (k + 1), -24, 24, k && !B(k) ? "OFF" : sv(B(k)), "", 40);
+  } else {
+    [[6, "NOTES"], [7, "DEGREE"], [8, "OCT"], [9, "TRANSP"], [10, "SPREAD"], [11, "ROTATE"], [12, "VOICING"], [3, "SCALE"]].forEach(([id, l], k) => numCell(dv, P(id), x + (k % 4) * 60, y + 58 + Math.floor(k / 4) * 19, 58, l, c));
+    numCell(dv, P(4), x, y + 96, 58, "ROOT", c, val(P(3)) ? "" : "it follows the track"); numCell(dv, P(5), x + 60, y + 96, 58, "SC", c, val(P(3)) ? "" : "it follows the track", "SCALE");
+    button(x + 120, y + 98, 40, 11, "U/D", val(P(13)) === 1, { tip: "UP DOWN: every other note an octave up, the rest an octave down", click: () => setInt(dv, P(13), val(P(13)) ? 0 : 1) }, c);
+    button(x + 164, y + 98, 40, 11, "4THS", val(P(14)) === 1, { tip: "QUARTAL: the chord spread in fourths", click: () => setInt(dv, P(14), val(P(14)) ? 0 : 1) }, c);
+    numCell(dv, P(15), x, y + 115, 60, "CHANCE", c);
+  }
+}
+// ---- HARMONOSCOPE (docs/HARMONOSCOPE.md): it changes no note; it names the chord its notes make, in the project's key,
+// and says how it is built. Names in the 5x7 face with small letters (Dm7 is not DM7), with ♭ ♯ ø ° drawn to match
+const HGLYPH = { "♭": ["#...", "#...", "#.#.", "##.#", "#..#", "#.#.", "##.."], "♯": [".#.#.", ".#.#.", "#####", ".#.#.", "#####", ".#.#.", ".#.#."],
+  "ø": ["....#", ".###.", "#..##", "#.#.#", "##..#", ".###.", "#...."], "°": [".##.", "#..#", "#..#", ".##."] };
+function htw(s, k = 1) {                                // how wide a name is in the 5x7 face, signs and all
+  let w = 0;
+  for (const part of String(s).split(/([♭♯ø°])/)) if (part) w += HGLYPH[part] ? (HGLYPH[part][0].length + 1) * k : inFace(SANS, () => cased(() => tw(part, k))) + k;
+  return Math.max(0, w - k);
+}
+function htext(x, y, s, c = INK, k = 1) {               // a name as written, in the 5x7 face; returns where it ends
+  for (const part of String(s).split(/([♭♯ø°])/)) {
+    if (!part) continue;
+    const gl = HGLYPH[part];
+    if (gl) { gl.forEach((row, r) => { for (let i = 0; i < row.length; i++) if (row[i] === "#") rect(x + i * k, y + r * k, k, k, c); }); x += (gl[0].length + 1) * k; }
+    else { inFace(SANS, () => cased(() => text(x, y, part, c, k))); x += inFace(SANS, () => cased(() => tw(part, k))) + k; }
+  }
+  return x;
+}
+// a mode group: one bar split into segments, only its outer ends round (the owner, 7 December 2026)
+function segBar(x, y, ws, labels, cur, tips, pick, col = MIDIC) {
+  let sx = x;
+  labels.forEach((l, i) => {
+    const w = ws[i], on = cur === i, over = hit(sx, y, w, 11, { tip: tips[i], click: () => pick(i) });
+    rect(sx, y, w, 11, on ? col : OFF);
+    if (i) rect(sx, y, 1, 11, PANEL);
+    if (over && !on) box(sx + (i ? 1 : 0), y, w - (i ? 1 : 0), 11, INK);
+    text(sx + ((w - tw(l)) >> 1) + (i ? 1 : 0), y + 2, l, on ? PAPER : col);
+    sx += w;
+  });
+  for (const [cx, cy] of [[x, y], [x, y + 10], [sx - 1, y], [sx - 1, y + 10]]) rect(cx, cy, 1, 1, PANEL);
+}
+const HS_FMT = ["NAME", "NOTES", "DEGREES", "ROMAN", "SOLFEGE"];
+const HS_FMTW = ["the chord's name, like Dm7♭5", "its notes, spelled from its root", "each note's degree over the root, like R ♭3 ♭5 ♭7", "its place in the project's key, like iiø7", "its notes sung: DO is the key's tonic (MOVABLE) or C (FIXED)"];
+const PIN = ["..###..", "..###..", "..###..", ".#####.", "#######", "...#...", "...#...", "...#...", "...#..."];
+// the chord a HARMONOSCOPE shows, from the engine's view (core/midifx.c, hs_view): { c (named), pitches, hist[] }
+function hsShown(slot, m) {
+  const z = zView(slot), P = (i) => m.get(i), out = { c: null, pitches: [], hist: [], back: P(3) ? val(P(3)) : 0 };
+  if (!z || z[0] !== 72) return out;
+  const root = S.state[13] | 0, ivs = SCALE_IV[S.state[14] | 0] || SCALE_IV[0], fixed = P(2) ? val(P(2)) === 1 : false;
+  for (let i = 0; i < z[11]; i++) { const k = z[12 + 2 * i] | z[13 + 2 * i] << 8; out.hist.push(k); }
+  const name = (key) => hsName(key & 0xfff, key >> 12 & 15, root, ivs, fixed);
+  if (out.back > 0 && out.hist[out.back]) {
+    const k = out.hist[out.back], b = k >> 12 & 15;
+    out.c = name(k);
+    out.pitches = out.c.pc.map((pc) => 48 + ((pc - b + 12) % 12) + b);
+  } else if (z[1] & 1) {
+    for (let i = 0; i < z[2]; i++) out.pitches.push(z[3 + i]);
+    let mask = 0;
+    for (const p of out.pitches) mask |= 1 << (p % 12);
+    out.c = name(mask | (out.pitches[0] % 12) << 12);
+  }
+  out.name = name; out.root = root; out.ivs = ivs;
+  return out;
+}
+function hsLine(c, f) { return !c ? "" : [c.name, c.note.join(" "), c.deg.join(" "), c.roman, c.solf.join(" ")][f]; }
+// the Info box's words for a chord: what it is, each note, why it has its name, how to play it by hand
+function hsWhy(c, keyName) {
+  if (!c || !c.ok) return "";
+  const has = (d) => c.deg.includes(d), lines = [];
+  if (c.n === 1) return c.words.toUpperCase() + ": ONE NOTE, NOT A CHORD.";
+  if (has("♭3") && has("♭5")) lines.push("A MINOR THIRD AND A FLAT FIFTH MAKE IT DIMINISHED.");
+  else if (has("♭3")) lines.push("THE MINOR THIRD (3 SEMITONES UP) MAKES IT MINOR.");
+  else if (has("3") && has("♯5")) lines.push("A MAJOR THIRD AND A SHARP FIFTH MAKE IT AUGMENTED.");
+  else if (has("3")) lines.push("THE MAJOR THIRD (4 SEMITONES UP) MAKES IT MAJOR.");
+  else if (has("4")) lines.push("NO THIRD: THE FOURTH STANDS IN ITS PLACE (SUS4).");
+  else if (has("2")) lines.push("NO THIRD: THE SECOND STANDS IN ITS PLACE (SUS2).");
+  if (has("♭7") && has("♭3") && has("♭5")) lines.push("WITH A MINOR SEVENTH IT IS HALF-DIMINISHED, WRITTEN ø.");
+  else if (has("♭7")) lines.push("THE MINOR SEVENTH MAKES IT A SEVENTH CHORD." + (has("3") ? " MAJOR THIRD AND MINOR SEVENTH: A DOMINANT SEVENTH, WHICH WANTS TO RESOLVE." : ""));
+  if (has("7")) lines.push("MAJ7 IS A MAJOR SEVENTH: ONE SEMITONE UNDER THE OCTAVE.");
+  if (has("♭♭7")) lines.push("THE SEVENTH LOWERED TWICE: A DIMINISHED SEVENTH, EVERY NOTE 3 SEMITONES APART.");
+  if (has("6")) lines.push("THE 6 IS THE SIXTH NOTE OF THE ROOT'S MAJOR SCALE.");
+  for (const d of c.deg) {
+    const n = parseInt(d.replace(/[♭♯]/g, ""), 10);
+    if (n >= 9) lines.push(d + " IS THE " + ({ 9: "SECOND", 11: "FOURTH", 13: "SIXTH" }[n] || n) + " NOTE AN OCTAVE UP" + (d[0] === "♭" ? ", LOWERED A SEMITONE" : d[0] === "♯" ? ", RAISED A SEMITONE" : "") + ".");
+  }
+  if (c.root !== c.bass) lines.push("THE SLASH NAMES THE BASS NOTE: CHORD / BASS.");
+  if (c.out) lines.push("ITS ROOT IS NOT IN " + keyName + ": A COLOUR FROM ANOTHER KEY.");
+  return lines.join(" ");
+}
+function hsInfo(c, keyName) {
+  if (!c || !c.ok) return "";
+  const ri = c.pc.indexOf(c.root), order = c.pc.map((pc, i) => { const d = c.deg[i], n = d === "R" ? 1 : parseInt(d.replace(/[♭♯]/g, ""), 10), s = (pc - c.root + 12) % 12; return { i, s: n >= 9 ? s + 12 : s }; }).sort((a, b) => a.s - b.s);
+  const steps = order.slice(1).map((o, k) => o.s - order[k].s);
+  return c.words.toUpperCase() + "\nNOTES: " + c.note.join(" ") + "\nSOLFEGE: " + c.solf.join(" ") + "\n\n" +
+    order.map((o) => "- " + c.deg[o.i] + " " + c.note[o.i] + " +" + o.s + ": " + (IVNAME[c.deg[o.i]] || "")).join("\n") + "\n\n" + hsWhy(c, keyName) +
+    (c.n > 1 ? "\n\nTO PLAY IT: " + c.note[ri] + (steps.length ? ", THEN UP " + steps.join(", ") + " SEMITONES" : "") + "." : "");
+}
+const hsKeyName = () => (NOTEN[S.state[13] | 0] || "C") + " " + (SCALEN[S.state[14] | 0] || "MAJOR");
+function hsKeys(x, y, lo, hi, kw, kh, sh, col, labels) {    // a keyboard, its lit keys the track's colour, each one's degree under it
+  const isB = (m) => [1, 3, 6, 8, 10].includes(m % 12), wx = {}, lit = new Map();
+  let n = 0;
+  for (let m = lo; m <= hi; m++) if (!isB(m)) { wx[m] = x + n * kw; n++; }
+  if (sh.c) sh.pitches.forEach((p, i) => { let q = p; while (q < lo) q += 12; while (q > hi) q -= 12; const k = sh.c.pc.indexOf(p % 12); lit.set(q, k); });
+  for (let m = lo; m <= hi; m++) if (!isB(m)) rect(wx[m], y, kw - 1, kh, lit.has(m) ? col : "#c9c5b6");
+  const bw = Math.max(3, Math.round(kw * 0.6)), bh = Math.round(kh * 0.6);
+  for (let m = lo; m <= hi; m++) if (isB(m)) { const bx = wx[m - 1] + kw - (bw >> 1) - 1; rect(bx, y, bw, bh, lit.has(m) ? col : WELL); wx[m] = bx - ((kw - bw) >> 1); }
+  if (!labels || !sh.c) return;
+  let last = -99, row = 0;
+  [...lit.entries()].sort((a, b) => a[0] - b[0]).forEach(([m, k]) => {
+    const cx = wx[m] + (kw >> 1), d = sh.c.deg[k], out = !sh.ivs.includes(((sh.c.pc[k] - sh.root) % 12 + 12) % 12);
+    row = cx - last < 14 ? 1 - row : 0; last = cx;
+    htext(cx - (htw(d) >> 1), y + kh + 3 + row * 9, d, out ? ACC.warn : INK);
+  });
+}
+function drawHarmonoscope(x, y, dv, m) {
+  const P = (i) => m.get(i), c = MIDIC, slot = mfxSlot(dv);
+  if (!P(4)) return;
+  const sh = hsShown(slot, m), f = val(P(0)), hold = val(P(1)) === 1, kn = hsKeyName(), ch = sh.c;
+  well(x, y, 250, 34, c);
+  const line = ch ? hsLine(ch, f) : "", big = line && htw(line, 2) <= 236 ? 2 : 1;
+  if (ch) htext(x + 6, y + (big === 2 ? 4 : 8), line, INK, big); else text(x + 6, y + 8, "PLAY A CHORD", GREY);
+  if (ch) htext(x + 6, y + 24, f === 1 ? ch.solf.join(" ") : ch.note.join(" "), DIM);
+  text(x + 244 - tw("IN " + kn), y + 24, "IN " + kn, DIM);
+  hit(x, y, 250, 34, { tip: ch ? hsInfo(ch, kn) : "HARMONOSCOPE names the chord its notes make, in " + kn + ". Play a chord, or put it after a CHORD or an ARP" });
+  well(x, y + 38, 250, 52, GREY);
+  hsKeys(x + 9, y + 42, 36, 71, 11, 24, sh, PAL[sel.t], true);
+  segBar(x, y + 94, [50, 50, 50, 50, 50], HS_FMT, f, HS_FMTW.map((w) => "Show " + w), (i) => { setInt(dv, P(0), i); say("HARMONOSCOPE SHOWS " + HS_FMT[i] + "."); });
+  text(x, y + 110, "HISTORY", DIM);
+  if (f === 4) {                                       // DO, only with SOLFEGE
+    const fx = val(P(2)) === 1, l = fx ? "FIXED DO" : "MOVABLE DO";
+    button(x + 250 - 64, y + 107, 64, 11, l, false, { tip: fx ? "FIXED DO: C is always DO. Click for MOVABLE" : "MOVABLE DO: DO is the key's tonic. Click for FIXED", click: () => { setInt(dv, P(2), fx ? 0 : 1); say(fx ? "MOVABLE DO." : "FIXED DO."); } }, c);
+  }
+  for (let i = 0; i < 4; i++) {                        // the last four chords, the newest on the right; one clicked is held
+    const j = 3 - i, key = sh.hist[j], hx = x + i * 57;
+    if (key === undefined) { rect(hx, y + 120, 55, 15, OFF); continue; }
+    const hc = sh.name(key), now = sh.back === j;
+    const over = hit(hx, y + 120, 55, 15, { tip: hc.words.toUpperCase() + (j ? ", " + j + " BACK. Click to hold it" : ", the newest") + (sh.back === j && j ? ". Click again to follow the playing" : ""),
+      click: () => { setInt(dv, P(3), sh.back === j ? 0 : j); say(sh.back === j ? "HARMONOSCOPE FOLLOWS THE PLAYING." : hc.words.toUpperCase() + "."); } });
+    rect(hx, y + 120, 55, 15, "#232837");
+    if (now || over) box(hx, y + 120, 55, 15, INK);
+    const sn = hc.shortn;
+    htext(hx + ((55 - htw(sn)) >> 1), y + 124, sn, now ? INK : DIM);
+  }
+  const px = x + 235, py = y + 120, pov = hit(px, py, 15, 15, { tip: hold ? "HOLD is on: the last chord stays shown after the keys are let go, until the next. Click for off" : "HOLD is off: the chord clears when the notes end. Click for on",
+    click: () => { setInt(dv, P(1), hold ? 0 : 1); say(hold ? "HOLD IS OFF." : "HOLD IS ON."); } });
+  rect(px, py, 15, 15, hold ? c : OFF);
+  if (pov) box(px, py, 15, 15, INK);
+  PIN.forEach((row, r) => { for (let i = 0; i < 7; i++) if (row[i] === "#") rect(px + 4 + i, py + 3 + r, 1, 1, hold ? PAPER : c); });
+}
+// its large view: the chord taken apart (the ladder), three octaves of keys, the last ten chords as a progression
+function drawHarmonoscopeBig(x, top, Wd, h, d) {
+  const slot = d.at, m = mfxp[slot], P = (i) => m.get(i), dv = 18 + slot, c = MIDIC;
+  if (!P(4)) return;
+  const sh = hsShown(slot, m), ch = sh.c, f = val(P(0)), kn = hsKeyName();
+  well(x, top, 330, 60, c);
+  if (ch) { htext(x + 8, top + 6, ch.name, INK, 3); htext(x + 8, top + 34, ch.note.join(" "), DIM); htext(x + 8, top + 46, "SOLFEGE: " + ch.solf.join(" "), DIM); htext(x + 322 - htw(ch.roman), top + 34, ch.roman, ch.out ? ACC.warn : c); }
+  else text(x + 8, top + 8, "PLAY A CHORD", GREY);
+  text(x + 322 - tw("IN " + kn), top + 6, "IN " + kn, DIM);
+  hit(x, top, 330, 60, { tip: ch ? hsInfo(ch, kn) : "Play a chord" });
+  well(x, top + 64, 330, 82, GREY);
+  hsKeys(x + 6, top + 68, 36, 71, 15, 52, sh, PAL[sel.t], true);
+  well(x + 336, top, Math.max(180, Wd - 342), 146, GREY);
+  text(x + 342, top + 4, "THE LADDER", DIM);
+  if (ch) {
+    const order = ch.pc.map((pc, i) => { const dd = ch.deg[i], n = dd === "R" ? 1 : parseInt(dd.replace(/[♭♯]/g, ""), 10), s = (pc - ch.root + 12) % 12; return { i, s: n >= 9 ? s + 12 : s }; }).sort((a, b) => a.s - b.s);
+    order.slice(0, 6).forEach((o, k) => {
+      const yy = top + 14 + k * 22, out = !sh.ivs.includes(((ch.pc[o.i] - sh.root) % 12 + 12) % 12);
+      rect(x + 340, yy, Math.max(172, Wd - 350), 20, "#141824");
+      htext(x + 346, yy + 4, ch.deg[o.i], out ? ACC.warn : c, 2);
+      htext(x + 392, yy + 3, ch.note[o.i], INK); text(x + 422, yy + 3, "+" + o.s + " SEMITONES", DIM);
+      text(x + 392, yy + 12, IVNAME[ch.deg[o.i]] || "", DIM); text(x + 336 + Math.max(180, Wd - 342) - 10 - tw(ch.solf[o.i]), yy + 3, ch.solf[o.i], DIM);
+    });
+  }
+  text(x, top + 150, "PROGRESSION", DIM);
+  for (let i = 0; i < 10; i++) {
+    const j = 9 - i, key = sh.hist[j], hx = x + i * 55;
+    rect(hx, top + 160, 51, 34, OFF);
+    if (key === undefined) continue;
+    const hc = sh.name(key), now = sh.back === j;
+    hit(hx, top + 160, 51, 34, { tip: hc.words.toUpperCase() + ". Click to hold it", click: () => setInt(dv, P(3), sh.back === j ? 0 : j) });
+    if (now) box(hx, top + 160, 51, 34, INK);
+    const rn = hc.out ? "out" : hc.roman.replace(/maj7♯11|maj7|♯11/g, "");
+    htext(hx + ((51 - htw(rn)) >> 1), top + 164, rn, hc.out ? ACC.warn : c);
+    htext(hx + ((51 - htw(hc.shortn)) >> 1), top + 178, hc.shortn, now ? INK : DIM);
+  }
+  segBar(x, top + 200, [62, 62, 62, 62, 62], HS_FMT, f, HS_FMTW.map((w) => "Show " + w), (i) => setInt(dv, P(0), i));
+  const hold = val(P(1)) === 1, px = x + 315, py = top + 198;
+  hit(px, py, 15, 15, { tip: hold ? "HOLD is on. Click for off" : "HOLD is off. Click for on", click: () => setInt(dv, P(1), hold ? 0 : 1) });
+  rect(px, py, 15, 15, hold ? c : OFF);
+  PIN.forEach((row, r) => { for (let i = 0; i < 7; i++) if (row[i] === "#") rect(px + 4 + i, py + 3 + r, 1, 1, hold ? PAPER : c); });
 }
 // RANDOM NOTE (2.5): the cloud of notes a note may become, the ones sounding lit
 function drawRandomNote(x, y, dv, m) {
@@ -9229,11 +9451,11 @@ function crBankHit(x, y, w) {                            // "BANK 1", right-alig
 // the values a perform mode has: [kind, id or data number, label, low, high, words]; kind "p" a value, "b" its data
 function crModeCells(pf) {
   const pct = (n) => n + " %", sgn = (n) => (n > 0 ? "+" : "") + n;
-  return pf === 2 ? [["p", 10, "RATE"], ["p", 12, "DIR"], ["p", 13, "RANGE"], ["b", 2, "AMOUNT", 0, 100, pct], ["p", 15, "CHANCE"]]
-    : pf === 3 ? [["p", 11, "DIV"], ["p", 12, "ORDER"], ["p", 13, "RANGE"], ["p", 14, "GATE"], ["b", 3, "SWING", 50, 75, pct], ["p", 15, "CHANCE"]]
-    : pf === 4 ? [["p", 11, "DIV"], ["b", 4, "PATTERN", 1, 12], ["p", 13, "RANGE"], ["p", 14, "GATE"], ["b", 5, "ROTATE", -5, 6, sgn], ["b", 3, "SWING", 50, 75, pct], ["p", 15, "CHANCE"]]
-    : pf === 5 ? [["p", 10, "RATE"], ["p", 12, "DIR"], ["p", 13, "RANGE"], ["p", 14, "GATE"], ["p", 15, "CHANCE"]]
-    : [["p", 10, "RATE"], ["p", 12, "DIR"], ["p", 13, "RANGE"], ["p", 15, "CHANCE"]];
+  return pf === 2 ? [["p", 10, "RATE"], ["p", 12, "DIR"], ["p", 13, "RANGE"], ["b", 2, "AMOUNT", 0, 100, pct]]
+    : pf === 3 ? [["p", 11, "DIV"], ["p", 12, "ORDER"], ["p", 13, "RANGE"], ["p", 14, "GATE"], ["b", 3, "SWING", 50, 75, pct]]
+    : pf === 4 ? [["p", 11, "DIV"], ["b", 4, "PATTERN", 1, 12], ["p", 13, "RANGE"], ["p", 14, "GATE"], ["b", 5, "ROTATE", -5, 6, sgn], ["b", 3, "SWING", 50, 75, pct]]
+    : pf === 5 ? [["p", 10, "RATE"], ["p", 12, "DIR"], ["p", 13, "RANGE"], ["p", 14, "GATE"]]
+    : [["p", 10, "RATE"], ["p", 12, "DIR"], ["p", 13, "RANGE"]];
 }
 function crCell(dv, slot, P, e, x, y, w, idle) {
   if (e[0] === "p") numCell(dv, P(e[1]), x, y, w, e[2], MIDIC, idle); else blobNum(slot, e[1], x, y, w, e[2], e[3], e[4], MIDIC, e[5], idle);
@@ -9582,6 +9804,7 @@ function drawMonitorBig(x, top, Wd, h, d) {
 // ELASTICAT's is drawn by itself (drawElastiBig) and opened by the same button on its head.
 const BIGS = { choralroot: { draw: drawChoralRootBig, what: "the chord keys, the chord's name and pads, and every perform mode at a size to play", open: "LARGE VIEW: CHORALROOT'S KEYS, ITS CHORD AND PADS, AND EVERY PERFORM MODE." },
   rake: { draw: drawRakeBig, what: "the ring large enough to play, its notes named", open: "LARGE VIEW: RAKE'S RING, LARGE ENOUGH TO PLAY. DRAG ROUND IT TO SPIN." },
+  harmonoscope: { draw: drawHarmonoscopeBig, what: "the chord taken apart: each note's step from the root, three octaves of keys, and the last ten chords as a progression", open: "LARGE VIEW: HARMONOSCOPE'S CHORD TAKEN APART, AND THE PROGRESSION." },
   griii: { draw: drawGriiiBig, what: "the four rings large, each voice's numbers under it", open: "LARGE VIEW: GRIII'S FOUR RINGS, EACH VOICE'S NUMBERS UNDER IT." },
   arp: { draw: drawArpBig, what: "its two patterns at full width, and the keys held in the order they play", open: "LARGE VIEW: THE ARP'S TWO PATTERNS, AND THE KEYS HELD IN THE ORDER THEY PLAY." },
   june: { draw: drawJuneBig, tall: () => 6 + 210 + 6, what: "the whole instrument on one face, in the order of the instrument it is modelled on, with sliders, keys and switches", open: "EXPANDED: JUNE ON ONE FACE, PLAY, LFO, DCO, HPF, VCF, VCA, ENV, CHORUS." },
@@ -10146,10 +10369,12 @@ function drawBarIn() {
       const L = mfxOf(t);
       for (const d of L) {
         const i = d.at, y2 = CAT.byType.get(d.type), pn = y2 ? y2.panel : "", ip = panelOf(d, mfxp[i]), dvm = 18 + i, on = d.on !== 0 && d.on !== false;
-        fits(ip.w);
+        const chp = pn !== "chance" && mfxp[i] ? [...mfxp[i].values()].find((q) => q && q.label === "CHANCE") : null, chw = chp ? (chOpen.has(t + ":" + d.id) ? 59 : 16) : 0;
+        fits(ip.w + chw);
+        if (chp) x += chanceTab(x, y, h, t, d, dvm, chp, ip.name);
         const mtitle = pn === "arp" ? ip.name + " > " + (mfxPName[t + ":" + d.id] || "INIT") : ip.name;      // (ARP's head "ARP > INIT" with PRESETS: 11.9)
         const mtools = pn === "arp" ? (xr, ty) => hbtn(xr - 46, ty, 46, "PRESETS", { tip: "Your presets for " + ip.name, click: () => { const L2 = presetsFor("mfx" + i).map((q) => ({ ...q, pick: () => { mfxPName[t + ":" + d.id] = q.label.replace(/^YOURS  /, ""); q.pick(); } })); if (!L2.length) return say("YOU HAVE NO PRESETS FOR " + ip.name + " YET. RIGHT-CLICK ITS HEADER TO SAVE ONE."); openMenu(mouse.x, mouse.y, ip.name + " PRESETS", L2); } }) : null;
-        add("mfx", i, device(x, y, ip.w, h, "mfx" + i, mtitle, (bx, by) => ip.draw(bx, by, dvm, mfxp[i]), { acc: MIDIC, mslot: i, help: MFX_HELP[pn] || "", tools: mtools,
+        add("mfx", i, device(x, y, ip.w, h, "mfx" + i, mtitle, (bx, by) => { noChance = !!chp; try { ip.draw(bx, by, dvm, mfxp[i]); } finally { noChance = false; } }, { acc: MIDIC, mslot: i, help: MFX_HELP[pn] || "", tools: mtools, glue: chp ? 1 : 0,
           power: { on, set: (v) => { send("w_mfx", t, 3, i, v ? 1 : 0); say(ip.name + (v ? " IS ON." : " IS OFF: NOTES PASS IT AS THEY CAME.")); } },
           big: BIGS[pn] ? { open: bigKey === "mfx" + i, what: BIGS[pn].what, toggle: () => bigToggle("mfx" + i) } : null }));      // (no swap button: the pictures have none, and the narrow ones have no room. Its right-click lists the others)
       }
