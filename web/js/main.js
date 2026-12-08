@@ -11,7 +11,7 @@ import { applyDelta, fromSnapshot } from "./model.js";
 import { clipOf, derive, state as stateOf } from "./view.js";
 import { catalogFrom, chordName, find, locksOf, params, soundName, words as wordsOf } from "./devices.js";
 import { RemotePort, findEngine } from "./remote.js";
-import { startEngine } from "./extdev.js";
+import { prebuiltWhy, startEngine } from "./extdev.js";
 import { hsName, IVNAME } from "./harmon.js";
 import { pickPoint, Rope, seated } from "./qtpatch.js";
 import { bundle, fileFor, isZip, nameOf, poolOf, refsOf, unbundle, unusedOf, wavFloat, wavRead } from "./bundle.js";
@@ -476,7 +476,7 @@ function selSync() {
 }
 // ---------------------------------------------------------------- devices, from the page's own copy of the project
 // what a pad is called: what it holds, or, holding nothing, its note
-function padLabel(l) { const k = kit[l]; return k ? (k.empty ? noteName(36 + l) : k.name || PADS[l & 15]) : PADS[l] || noteName(36 + l); }
+function padLabel(l) { const k = kit[l]; return k ? (k.needs || (k.empty ? noteName(36 + l) : k.name || PADS[l & 15])) : PADS[l] || noteName(36 + l); }
 const curPad = () => Math.max(0, Math.min(NPAD - 1, lastPitch - 36));         // the kit pad the page has chosen
 // A kit pad's layers (docs/M0-AUDIT.md 82). A pad holds up to eight: its first is the pad's own device, each further
 // one a device of role "layer" at a place of its own past the pads' (32 to 63), in the pad's order. layFor: which of
@@ -579,13 +579,14 @@ function fromModel() {
     if (y.cat === "effect") { if (d.at < 2) { retDev[d.at] = d; retPar[d.at] = params(CAT, d); } }      // an effect of the chains' on a return: its kind is no return's number
     else { fx[y.kind] = params(CAT, d); if (d.at < 2) ret[d.at] = y.kind; }
   }
-  const rack = find(L, "src"), y = rack && CAT.byType.get(rack.type);
-  sound = T.type === 0 ? [y ? y.name : "", (CAT.presets[y ? y.kind : 0] || [])[rack.preset || 0] || ""] : T.type === 3 ? ["LOOP", q.au ? soundName(CAT, (T.sounds || [])[q.au[0] - 1]) : "NO SOUND"]
+  const rack = find(L, "src"), y = rack && CAT.byType.get(rack.type), gone = T.type === 0 && L.find((q) => q.role === "src" && missingDev(q));
+  sound = gone ? [needsLabel(gone), ""] : T.type === 0 ? [y ? y.name : "", (CAT.presets[y ? y.kind : 0] || [])[rack.preset || 0] || ""] : T.type === 3 ? ["LOOP", q.au ? soundName(CAT, (T.sounds || [])[q.au[0] - 1]) : "NO SOUND"]
     : T.type === 4 ? ["EMPTY", ""] : [isKit ? "KIT" : "SAMPLER", soundName(CAT, isKit ? (find(L, "pad", 0) || {}).path : (rack || {}).path)];
   const lays = isKit ? L.filter((q) => q.role === "layer") : [], full = (q) => !!q && (q.type === 22 || !!q.path || padExt(q));
   kit = isKit ? Array.from({ length: NPAD }, (_, i) => { const LS = [find(L, "pad", i), ...lays.filter((q) => q.pad === i)], d = LS.find(full) || {}, s = (find(L, "strip", i) || {}).p || {}, empty = !full(d);     // (a pad of the second bank that holds nothing is not in the list at all). A pad is what its first layer that holds something is
     const bit = 2 ** i, pm = T.pmute || 0, ps = T.psolo || 0, mute = Math.floor(pm / bit) % 2 === 1, solo = Math.floor(ps / bit) % 2 === 1;     // (a bit a pad, thirty-two of them: past what << can count)
-    return { src: d.type === 22 ? 1 : padExt(d) ? 2 : 0, empty, name: empty ? "" : padName(d), choke: s[0] | 0, entry: s[1] | 0, sends: (s[2] > 0.001) + (s[3] > 0.001), mute, solo, heard: !mute && (!ps || solo), lays: LS.length, mode: s[5] | 0 }; }) : [];
+    const gone = L.find((q) => q.role === "pad" && q.at === i && missingDev(q));     // (a device not loaded here, in the place of the pad's sound: what plays there now is not what the project wants)
+    return { src: d.type === 22 ? 1 : padExt(d) ? 2 : 0, empty, needs: gone ? needsLabel(gone) : "", name: empty ? "" : padName(d), choke: s[0] | 0, entry: s[1] | 0, sends: (s[2] > 0.001) + (s[3] > 0.001), mute, solo, heard: !mute && (!ps || solo), lays: LS.length, mode: s[5] | 0 }; }) : [];
 }
 function gotCatalog(text) {
   CAT = catalogFrom(text);
@@ -1268,7 +1269,11 @@ const PMTIP = ["Stack: every layer sounds on every hit", "Velocity: a layer soun
 let layRects = [], laySeen = { key: "", n: new Uint8Array(NLAY) };
 const layLit = new Float64Array(NLAY), layHand = new Map();
 // a pad's device that is an instrument from outside (core/device.h, FD_DEV_PAD): it holds a sound of its own, and goes by its name
-const padExt = (d) => !!d && !!d.uid && !!CAT && !!CAT.byType.get(d.type) && CAT.byType.get(d.type).cat === "instrument";
+const padExt = (d) => { const y = d && d.uid && CAT && CAT.byType.get(d.type); return !!y && y.cat === "instrument" && y.uid === d.uid; };     // (an outside device's number is its run's only: the uid says which it is)
+// A device the project names that is not loaded here (an outside one, or a later version's own): the engine keeps it as
+// text and writes it back unchanged, and it plays nothing. Its place says so (store.c, st_missing; the Move: c_needs)
+const missingDev = (d) => !!d && !!CAT && (d.uid ? !CAT.types.some((y) => y.uid === d.uid) : !CAT.byType.get(d.type));
+const needsLabel = (d) => d.uid ? "NEEDS " + String(d.name || d.uid).toUpperCase() + " (" + d.uid + " v" + (d.ver || 1) + ")" : "NEEDS A DEVICE OF A LATER VERSION (type " + d.type + " v" + (d.ver || 1) + ")";
 const padName = (d) => padExt(d) ? CAT.byType.get(d.type).name : soundName(CAT, d.path);
 const layFull = (d) => !!d && (d.type === 22 || !!d.path || padExt(d)), layName = (d) => layFull(d) ? padName(d) : "EMPTY";
 const layVal = (d, which) => { const hd = d ? layHand.get(d.at + ":" + which) : undefined; return hd !== undefined ? hd : which === 6 ? (d && d.after) || 0 : d && d.lay && d.lay[which] !== undefined ? d.lay[which] : LAYDEF[which]; };
@@ -1487,13 +1492,23 @@ function drawMapList(top, bot, w, max) {                // in the browser's plac
 // FILE > LOAD A DEVICE takes one from this computer. With the engine on the Move or the desk host this is not used:
 // that engine loads its devices itself, as native libraries.
 let extDevices = [];
+// the devices the page loads at start: those built from devices/ and those sent to us built (devices/prebuilt), the
+// second only when its sha256 is the one written beside it. One refused is said, with why, when the engine reports
+let preRefused = [], devWarn = "";
 async function findDevices() {
   const out = [];
+  preRefused = [];
   try {
     const list = await (await fetch("./devices/index.json", { cache: "no-store" })).json();
     for (const name of Array.isArray(list) ? list : []) {
-      const r = await fetch("./devices/" + encodeURIComponent(name), { cache: "no-store" });
-      if (r.ok) out.push({ name: String(name).replace(/\.wasm$/, "").toUpperCase(), bytes: await r.arrayBuffer() });
+      const path = String(name).split("/").map(encodeURIComponent).join("/"), r = await fetch("./devices/" + path, { cache: "no-store" });
+      if (!r.ok) continue;
+      const bytes = await r.arrayBuffer(), label = String(name).replace(/^prebuilt\//, "").replace(/\.wasm$/, "").toUpperCase();
+      if (String(name).startsWith("prebuilt/")) {
+        const s = await fetch("./devices/" + path + ".sha256", { cache: "no-store" }).catch(() => null), why = prebuiltWhy(bytes, s && s.ok ? await s.text() : null);
+        if (why) { preRefused.push(label + " (prebuilt) is not loaded: " + why); continue; }
+      }
+      out.push({ name: label, bytes });
     }
   } catch {}
   return out;
@@ -1683,8 +1698,8 @@ async function run() {
         if (e.data.delta && model && !applyDelta(model, JSON.parse(utf8.decode(e.data.delta)))) node.port.postMessage({ want: "snapshot" });
         if (e.data.catalog) gotCatalog(e.data.catalog);     // every kind of device there is: once, and again when a device from outside is added
         if (e.data.devices) {                               // devices from outside: what was loaded beside the engine, and what was refused and why
-          const dv = e.data.devices;
-          if (dv.refused.length) say(String(dv.refused[0]).toUpperCase().slice(0, 150) + ".");
+          const dv = e.data.devices, refused = [...preRefused.splice(0), ...dv.refused];     // (a prebuilt one refused before the engine started: said with the first report)
+          if (refused.length) { devWarn = String(refused[0]).toUpperCase().slice(0, 150) + "." + (refused.length > 1 ? " AND " + (refused.length - 1) + " MORE." : ""); say(devWarn); refused.slice(1).forEach((w) => pageLog(w)); }
           else if (dv.added) say("LOADED " + dv.loaded.map((q) => q.name).join(", ") + ". " + (dv.added === 1 ? "IT IS" : "THEY ARE") + " IN THE LIST OF EFFECTS.");
         }
         if (e.data.multi) { const f = muAsks.get(e.data.multi.ask); muAsks.delete(e.data.multi.ask); if (f) f(e.data.multi); }     // the engine's answer about an instrument handed to it
@@ -1707,7 +1722,9 @@ async function run() {
               : nb & 2 ? "OPENED, BUT IT HOLDS DEVICES THIS VERSION DOES NOT KNOW, AND NOT ALL COULD BE KEPT. SAVE IT UNDER ANOTHER NAME."
               : nb & 8 ? "OPENED. ITS THIRD RETURN, THE CHORUS, IS GONE: TRACKS THAT SENT TO IT HAVE A CHORUS OF THEIR OWN NOW, BUT NOT EVERY ONE HAD ROOM."
               : nb & 4 ? "OPENED. ITS THIRD RETURN, THE CHORUS, IS NOW A CHORUS ON EACH TRACK THAT SENT TO IT. IT SOUNDS THE SAME."
+              : devWarn ? devWarn                         // (a device refused at start is said over the project's greeting, which would hide it)
               : back ? "YOUR PROJECT IS BACK AS YOU LEFT IT. FILE HAS THE DEMO AND A NEW ONE." : "OPENED " + String(e.data.name || "").toUpperCase().slice(0, 40));
+            devWarn = "";
           } else if (!back) say("THAT FILE IS NOT A FEVERDREAM PROJECT. NOTHING WAS CHANGED.");
         }
         if (e.data.keynames) { const [a, b] = e.data.keynames.split("\n"); NOTEN = a.split("|"); SCALEN = (b || "").split("|"); }
@@ -10261,7 +10278,7 @@ function drawRack(bx, by, t, cur, ox) {
     const l = rackBank * 16 + i, x = gx + (i % 4) * PW, y = by + (3 - (i >> 2)) * PH, k = kit[l] || { src: 0, empty: true, name: "" }, name = padLabel(l), me = l === cur;
     const sounding = T.type === 2 && !k.empty && performance.now() - padAt[l] < 110, recing = padRecording(t, l);
     const routed = (k.choke ? ", choke group " + k.choke : "") + (k.entry ? ", enters past " + (k.entry > 3 ? "every effect" : k.entry + (k.entry > 1 ? " effects" : " effect")) : "") + (k.sends ? ", with sends of its own" : "");
-    const over = hit(x, y, PW - 1, PH - 1, { tip: "Pad " + (l + 1) + ", " + noteName(36 + l) + ": " + (recing ? "RECORDING INTO IT. Press record, or R, to end it; the pad then holds what was recorded. " : "") + (k.empty ? "empty. Drop a sound on it from the browser, or carry another pad here. Press to choose it. Right-click to record into it"
+    const over = hit(x, y, PW - 1, PH - 1, { tip: "Pad " + (l + 1) + ", " + noteName(36 + l) + ": " + (recing ? "RECORDING INTO IT. Press record, or R, to end it; the pad then holds what was recorded. " : "") + (k.needs ? k.needs + ": a device this project names that is not loaded here. It is kept in the project as it was and plays nothing. " : "") + (k.empty ? "empty. Drop a sound on it from the browser, or carry another pad here. Press to choose it. Right-click to record into it"
         : name + (k.lays > 1 ? ", " + k.lays + " layers in " + PMODE[k.mode].toLowerCase() + " mode" : (k.src === 2 ? ", an instrument from outside" : ", a drum " + (k.src ? "synth" : "sampler"))) + (!k.src && missing(t, l) ? ". ITS SOUND IS MISSING, and a starter sound plays instead: load it again, or File > Find missing sounds" : "") + routed + ". Press to choose it" + (ui.padHear ? ", and hear it: Pad Preview is on" : "; its triangle plays it") + ". Drag it onto another pad to move it, with Alt held to copy it, or with " + CMDKEY + " held to add it to that pad as more layers. Right-click to bake it into one sound. Delete empties it"),
       menu: (pt) => padMenu(pt, t, l),
       start: () => { seldev = "rack"; selArr = null; if (l !== cur && ui.lay) say(layWords(t, l)); lastPitch = 36 + l; send("w_padsel", t, l); if (!k.empty && ui.padHear) { trig = now; send("w_pad", t, 36 + l, 100); } return 0; },

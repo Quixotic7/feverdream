@@ -200,6 +200,7 @@ int c_pad_page(int t);                          /* is the page shown the chosen 
 const char *c_pad_name(int t, int pad);         /* what a kit's pad holds, by name: its sample, or its drum synth's sound */
 const char *c_zone_name(int t, int z, char *out, int cap);      /* a ZONES zone's sound, by its file's name */
 const char *c_slot_name(int t, int slot);       /* the same of any place of a kit: a pad's own, or one of a pad's further layers */
+const char *c_needs(int t, int pad, int brief);  /* the device the project names in track t's instrument's place (pad -1) or a pad's that is not loaded here: "NEEDS MYCELIUM (mycelium.engine v1)"; brief "NEED MYCELIUM"; 0 none */
 void c_pad_say(int t, int pad, char *out, int cap);    /* a pad said: what it holds and, when it has several layers, how many and its mode */
 int c_lay_page(int t);                          /* is the page shown the chosen kit pad's LAYERS? */
 int c_chain(int t, int out[NCHAIN]);            /* the belt's boxes in the order the sound passes them: DV_*, and DV_ADD; how many */

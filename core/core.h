@@ -1187,6 +1187,8 @@ char *st_to_text(const fd_project *p, size_t *n);        /* the project as its f
 int st_from_text(fd_project *p, const char *s, size_t n);   /* 0: it was not a project, and p is untouched */
 int st_lost(void);                                      /* devices of kinds unknown here that the last read could not keep */
 int st_notes(void);                                     /* about the last read. 4: it had a third return, whose sends became a chorus on each track; 8: and not all of them could be kept */
+int st_missing(const fd_project *p, int t, const char *role, int at, char *out, int cap);  /* devices of track t (-1: the project's) not loaded here, kept as text, of that role ("src", "pad", "layer"; 0 any) and place (-1 any): how many; the first's label in out, "NEEDS MYCELIUM (mycelium.engine v1)" */
+char *st_check(const char *s, size_t n, int *counts);   /* a project's text read, written back and compared (tools/check.c): the report, from malloc. counts[4]: left out, changed, devices missing, not a project */
 int st_list_samples(char names[][160], int max);
 /* listen.c: the host's whole output, for pages that ask to hear it (docs/M0-AUDIT.md 59) */
 void fd_listen_tap(int16_t *stereo, int frames);        /* the audio thread: the block as it goes out; silenced for the host while a listener asks */

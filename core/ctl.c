@@ -560,10 +560,29 @@ static void route_ports(int t, int id, int v, int *a, int *b, int *make, float *
 }
 int c_pad_page(int t) { return P.t[t].type == TY_KIT && C.dev[t] == DV_SOUND && C.indev[t] && !C.trig_view && !C.pads_view && C.page[t][DV_SOUND] == kit_dev(t)->npage - 2; }
 int c_lay_page(int t) { return P.t[t].type == TY_KIT && C.dev[t] == DV_SOUND && C.indev[t] && !C.trig_view && !C.pads_view && C.page[t][DV_SOUND] >= kit_dev(t)->npage - 1; }
+/* A device the project names that is not loaded here, in the place of track t's instrument (pad -1) or of a kit's
+ * pad (store.c, st_missing): "NEEDS MYCELIUM (mycelium.engine v1)", or brief, for the screen's narrow places, "NEED
+ * MYCELIUM". 0: none. (A project without any such device costs nothing here) */
+const char *c_needs(int t, int pad, int brief)
+{
+    static char b[2][96];
+    char *o = b[brief != 0];
+    if (!P.nattic || t < 0 || t >= FD_NT || !st_missing(&P, t, pad < 0 ? "src" : "pad", pad < 0 ? 0 : pad, o, (int)sizeof b[0]))
+        return 0;
+    if (brief) {                                        /* "NEEDS NAME (uid vN)": the name alone */
+        char *cut = strstr(o, " (");
+        if (cut)
+            *cut = 0;
+        memmove(o + 4, o + 5, strlen(o + 5) + 1);       /* (NEEDS to NEED) */
+    }
+    return o;
+}
 /* what a place of a kit holds, by name: a pad's own place, or one of a pad's further layers */
 const char *c_slot_name(int t, int slot)
 {
     const fd_slot *s = &P.t[t].slot[slot & (FD_NSLOT - 1)];
+    if (P.t[t].type == TY_KIT && (slot & (FD_NSLOT - 1)) < FD_NPAD && c_needs(t, slot & (FD_NSLOT - 1), 0))
+        return c_needs(t, slot & (FD_NSLOT - 1), 0);    /* a device not loaded here in its place: what plays there is not what the project wants */
     if (P.t[t].type == TY_KIT && m_pad_empty(s))
         return "EMPTY";
     return s->src == SRC_DRUM ? m_drum_preset_name(!strncmp(s->path, "drum:", 5) ? atoi(s->path + 5) : 0) : s->src == SRC_EXT ? dev_engine(s->eng)->name : d_sample_name(t, slot & (FD_NSLOT - 1));
@@ -571,6 +590,8 @@ const char *c_slot_name(int t, int slot)
 const char *c_pad_name(int t, int pad)
 {
     const fd_slot *s = &P.t[t].slot[pad & (FD_NPAD - 1)];
+    if (P.t[t].type == TY_KIT && c_needs(t, pad & (FD_NPAD - 1), 0))      /* a device not loaded here in its place (c_needs) */
+        return c_needs(t, pad & (FD_NPAD - 1), 0);
     if (P.t[t].type == TY_KIT && m_pad_empty(s))        /* a pad that holds nothing (docs/M0-AUDIT.md 50) */
         return "EMPTY";
     return s->src == SRC_DRUM ? m_drum_preset_name(!strncmp(s->path, "drum:", 5) ? atoi(s->path + 5) : 0) : s->src == SRC_EXT ? dev_engine(s->eng)->name : d_sample_name(t, pad & (FD_NPAD - 1));

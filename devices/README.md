@@ -79,7 +79,9 @@ header-only maths that does not allocate are all fine. The Move's build needs th
 has the C++ front end (`docker/Dockerfile`); `FD_MOVE_IMAGE` names another.
 
 In the page, FILE > LOAD A DEVICE takes the `.wasm`; it joins the list of effects until the page is closed. A
-device whose folder is in `devices/` is also built by `make web` and loaded by the page when it starts.
+device whose folder is in `devices/` is also built by `make web` and loaded by the page when it starts. So is one
+sent to us already built: its `.wasm` in `devices/prebuilt/`, with its sha256 beside it, loaded only while the two
+agree (`devices/prebuilt/README.md`).
 
 On the Move, copy the library into `/data/UserData/feverdream/devices/` and start Feverdream; its log says what
 was loaded, or why not. The desk host takes a folder: `build/tools/fd-host --devices build/devices`.
@@ -91,7 +93,17 @@ with its values by id. A later build of the device that renames or moves values 
 versions wrote them; for now the engine reads them by id as they are (a call that hands an older version's values to
 the device, to carry over, is for a later draft, when a device needs it). Opened where that device is not installed,
 the project plays without it, keeps what it knew of it to the letter, and writes it back on saving: install the
-device, open the project again, and it is there with its values, on its track or its pad.
+device, open the project again, and it is there with its values, on its track or its pad. Meanwhile its place says
+what it needs, in the page and on the Move: `NEEDS MYCELIUM (mycelium.engine v1)`, from the file's `"name"`, `"uid"`
+and `"ver"`. A project written by Feverdream gives an outside device's `"name"` (since this draft); a project made
+elsewhere should too, or the label shows the uid.
+
+To see what Feverdream makes of a project without opening it: `make build/tools/fd-check`, then
+`build/tools/fd-check [--devices DIR] project.json`. It reads the file as the engine does, writes it back and compares:
+it names every value left out (past a limit: notes, locks, trigs, arrangement items, mappings; a place that does not
+exist; a key the engine does not read), every one changed on the way in (clamped to what it can be), and every device
+the file names that is not loaded, and exits 1 if there is any (2: not a project). `--devices` loads a folder of
+libraries first, as the Move does. `fd-check --empty` writes the empty project as this version saves it.
 
 ## What changed from draft 0
 
