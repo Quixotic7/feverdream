@@ -897,6 +897,8 @@ static void read_values(const jn *d, const fd_devtype *ty, float *out, int cap)
     }
     if (ty->type == DT_QUARTET && cap >= QT_NP && jnum(d, "ver", 1) < 2)
         qt_old(out);                                    /* a QUARTET from before the panel (docs/DEVICES-PLAN.md 9.17): it sounds as it did */
+    if (ty->type == DT_QUARTET && cap >= QT_NP && jnum(d, "ver", 1) < 3)
+        qt_lfo_old(out);                                /* .. and from before the instrument's six LFO shapes (7 December 2026) */
     g_sc_ms = -1;
     if (scold)
         sc_old(out);

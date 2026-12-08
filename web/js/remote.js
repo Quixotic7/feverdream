@@ -36,6 +36,10 @@ export class RemotePort {
   sendFocus() { const b = new Uint8Array(9), v = new DataView(b.buffer), f = this.focus; b[0] = 2; v.setInt16(1, f.t, true); v.setInt16(3, f.c | ((f.wp | 0) << 8), true);
     v.setInt16(5, f.wb > f.wa ? Math.round(f.wa * 32767) : 0, true); v.setInt16(7, f.wb > f.wa ? Math.round(f.wb * 32767) : -1, true); this.raw(b); }
 
+  // the effects' pictures on the screen ([slot, size] each), so the host sends them after what moves (serve.c, 8)
+  sendFx() { const w = (this.fxw || []).slice(0, 6), b = new Uint8Array(2 + 6 * w.length), v = new DataView(b.buffer); b[0] = 8; b[1] = w.length;
+    w.forEach(([s, n], i) => { v.setInt16(2 + i * 6, s, true); v.setInt32(4 + i * 6, n | 0, true); }); if (this.ws.readyState === 1 && this.ops) this.ws.send(b); }
+
   // what the page posts to its engine
   postMessage(m) {
     if (m.k && this.met && !this.up) {                  // the engine is out of reach: a change made now would land late, or not at all. It is not kept
@@ -47,6 +51,9 @@ export class RemotePort {
       const later = () => { const b = new Uint8Array(33 + (blob ? blob.length : 0)); b[0] = 1; pack(new DataView(b.buffer), 1, this.ops[m.name], m.flags ?? 1, ++this.seq, m.k); if (blob) b.set(blob, 33); return b; };
       if (this.ops && this.ws.readyState === 1) this.ws.send(later()); else this.waiting.push(later);
     } else if (m.sel) { this.focus.t = m.sel.t; this.focus.c = m.sel.c; this.focus.wa = m.sel.wa || 0; this.focus.wb = m.sel.wb || 0; this.focus.wp = m.sel.wp || 0; this.sendFocus(); }
+    else if (m.fxw) { this.fxw = m.fxw; this.sendFx(); }
+    else if (m.projList) this.raw(new Uint8Array([9]));      // the projects kept on the host, please
+    else if (m.projDo) this.raw(join([10, m.projDo.what & 255], ascii(String(m.projDo.name || "").slice(0, 60))));     // do this to one (core/ctl.h PROJ_OPEN .. PROJ_RENAME)
     else if (m.want === "snapshot") this.raw(new Uint8Array([3]));
     else if (m.save) this.raw(join([4], ascii(String(m.save))));
     else if (m.leave) this.raw(new Uint8Array([7]));     // leave: Feverdream closes on the Move, and Move comes back
@@ -62,8 +69,8 @@ export class RemotePort {
       case 129: {                                       // hello: who it is, and the lists of names
         const j = JSON.parse(str(body));
         this.ops = opsFrom(j.cmds); this.up = true; this.met = true;
-        this.give({ link: "up", host: j.host, trignames: j.trignames, fninfo: j.fninfo, keynames: j.keynames });
-        this.sendFocus();
+        this.give({ link: "up", host: j.host, hostProjects: !!j.projects, trignames: j.trignames, fninfo: j.fninfo, keynames: j.keynames });
+        this.sendFocus(); this.sendFx();
         for (const w of this.waiting.splice(0)) this.ws.send(typeof w === "function" ? w() : w);
         break;
       }
@@ -71,6 +78,7 @@ export class RemotePort {
       case 131: this.give({ delta: body.slice() }); break;
       case 132: this.give(this.tele(b)); break;
       case 133: this.give({ refused: str(body) }); break;
+      case 139: try { this.give({ projects: JSON.parse(str(body)) }); } catch {} break;      // the projects kept on the host (serve.c 9, 10)
       case 134: { const n = body[0]; this.give({ project: body.slice(1 + n), why: str(body.subarray(1, 1 + n)) }); break; }
       case 135: { const wn = body[1], nn = body[2 + wn]; this.give({ loaded: body[0] >= 1, notes: body[0], why: str(body.subarray(2, 2 + wn)), name: str(body.subarray(3 + wn, 3 + wn + nn)) }); break; }
       case 136: this.give({ catalog: str(body) }); break;
@@ -111,7 +119,17 @@ export class RemotePort {
     const kind = at + 4 <= buf.byteLength ? new Uint8Array(buf, at, 1)[0] : 0, pic = (n) => { const a = at + n * 4 <= buf.byteLength ? new Float32Array(buf, at, n).slice() : null; at += n * 4; return a; };
     at += 4;
     const evview = kind === 1 ? pic(385) : null, sview = kind === 2 ? pic(1 + 6 + 6 * 28 + 2) : null, sshapes = kind === 2 ? pic(121 * 7) : null, wview = kind === 3 ? pic(1 + 2 * (5 + 128 + 12 * 64)) : null;
-    return { state, insgr, cpu: cpu < 0 ? 0 : cpu, live, res, scope, mscope, lanes, wave, tum, mview, eview, now, mon, zv, mv, evview, sview, sshapes, wview };
+    // then the effects' pictures asked for (view.c, w_tele_fx): a count, then each one's slot, size and numbers
+    const fxv = {};
+    if (at + 4 <= buf.byteLength) {
+      const dv = new DataView(buf), cnt = dv.getInt32(at, true); at += 4;
+      for (let i = 0; i < cnt && at + 8 <= buf.byteLength; i++) {
+        const s = dv.getInt32(at, true), k = dv.getInt32(at + 4, true); at += 8;
+        if (k > 0 && at + k * 4 <= buf.byteLength) fxv[s] = new Float32Array(buf, at, k).slice();
+        at += k * 4;
+      }
+    }
+    return { state, insgr, cpu: cpu < 0 ? 0 : cpu, live, res, scope, mscope, lanes, wave, tum, mview, eview, now, mon, zv, mv, evview, sview, sshapes, wview, fxv };
   }
 }
 

@@ -51,7 +51,7 @@ export function words(cat, q, v) {
     case U_FADE: { const a = Math.abs(r); return a < 5 ? "OFF" : (r < 0 ? "IN " : "OUT ") + (a >= 999.5 ? fixed(a / 1000, 1) + " S" : fixed(a) + " MS"); }     // EVIL's FADE: in or out over a time
     case U_DB: return r < 0.0001 ? "-INF DB" : signed(20 * Math.log10(r), 1) + " DB";
     case U_PAN: { const pv = Math.round(r); return pv === 0 ? "C" : (pv < 0 ? "L" : "R") + Math.abs(pv); }
-    case U_SEMI: return signed(r) + " ST";
+    case U_SEMI: { const f = Math.fround(r); return signed(r, q.kind === K_CONT && Math.abs(f - Math.round(f)) >= Math.fround(0.005) ? 2 : 0) + " ST"; }     // a turned one to a hundredth (QUARTET's FREQ)
     case U_CENT: return fixed(r) + " CT";
     case U_PCT: return fixed(r) + " %";
     case U_STEPS: return i + " STEPS";

@@ -17,6 +17,8 @@ typedef struct {
     void (*leave)(void);        /* 0, or: a page asked to leave (message 7), as Setup's EXIT does. Called on the server's thread: it may only raise a flag */
     int (*midi)(uint8_t out[][4], int max, int pages);  /* 0, or: the notes a track sends to a device of a page's computer (MIDI To), each its track, then
                                            its three bytes; pages: whether a page is there to take them. Sent to every page (message 138) */
+    int (*proj)(int what, const char *name, char *out, int cap);    /* 0, or: the projects kept on the host (messages 9, 10): what 0 lists them as JSON
+                                           into out, its length returned; 1 to 8 asks for one thing done to one (core/app.c fd_proj_page) */
 } serve_host;
 
 /* addr "127.0.0.1": this machine only; "0.0.0.0": the local network. 0: could not listen. Starts its own thread. */

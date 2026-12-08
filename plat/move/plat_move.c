@@ -510,7 +510,7 @@ int main(int argc, char **argv)
 
     {   /* the page and its socket, to the local network: a thread of its own, kept off the sound's core (serve.c).
          * There is no password yet: anyone on the network who finds the port can change the project */
-        static const serve_host H = { "move", host_load, host_idle, fd_leave_ask, fd_midi_page_take };
+        static const serve_host H = { "move", host_load, host_idle, fd_leave_ask, fd_midi_page_take, fd_proj_page };
         char www[600];
         snprintf(www, sizeof www, "%s/web", g_dir);
         if (serve_start(&H, "0.0.0.0", FD_PORT, www)) {

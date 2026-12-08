@@ -33,6 +33,7 @@ const uint8_t *w_monitor(int t);       /* the MONITORs of a track's MIDI effects
 const uint32_t *w_now(int t);           /* FD_NOWV words: what is played on its devices (core.h, d_now_view) */
 const float *w_elasti(int t);           /* 62 numbers: ELASTICAT's (elasti.h, EL_VIEW) */
 int w_tele(int t, int c, int from, int to, float load, uint8_t *out, int cap);    /* all of the above for one track and clip, as bytes */
+int w_tele_fx(int t, int nfx, const int *slot, const int *n, uint8_t *out, int cap);     /* .. then the effects' pictures the page has on its screen */
 float *w_insgr(int t);                  /* FD_NINS numbers */
 
 #endif

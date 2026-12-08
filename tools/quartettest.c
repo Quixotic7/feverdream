@@ -175,6 +175,12 @@ static void old_stereo(void)
         for (k = 0; k < 128; k++)
             got[2 * (j * 128 + k)] = o[k], got[2 * (j * 128 + k) + 1] = o[128 + k];
     }
+    if (getenv("QT_REWRITE")) {                         /* QT_REWRITE=1: the reference made again from this engine (when the sound is meant to change: the Matriarch's own waves, 7 December 2026) */
+        FILE *fw = fopen("tests/fixtures/quartet-stereo-space-v1.f32", "wb");
+        if (fw)
+            fwrite(got + 2 * FD_OUT_LATE, sizeof(float), 2 * 44032, fw), fclose(fw);
+        memcpy(ref, got + 2 * FD_OUT_LATE, sizeof(float) * 2 * 44032), nref = 2 * 44032;
+    }
     for (j = 0; j < (int)nref; j++)
         diff += ((double)got[j + 2 * FD_OUT_LATE] - ref[j]) * ((double)got[j + 2 * FD_OUT_LATE] - ref[j]), all += (double)ref[j] * ref[j];
     snprintf(d, sizeof d, "STEREO SPACE, a second of C3: what differs from the old engine's is %.1f dB under it (%.4f rms, %d samples)",
@@ -229,7 +235,7 @@ int main(void)
                 lab &= strlen(ty->dev->par[i].label) <= 10 && ty->dev->par[i].id == i;
         }
         snprintf(d, sizeof d, "%d values, %d on pages, %d outputs and %d inputs, %d presets", ty ? ty->dev->npar : 0, n, QO_N - 1, QI_N - 1, m_preset_n(EN_QUARTET));
-        ok("QUARTET: 63 values each on a page once, sixteen cables, 99 points (9.17's outputs and inputs, MULT's eight and eight), twelve presets or more", ty && ty->dev->npar == QT_NP && QT_NP == 111 && once && lab
+        ok("QUARTET: 63 values each on a page once, sixteen cables, 99 points (9.17's outputs and inputs, MULT's eight and eight), twelve presets or more", ty && ty->dev->npar == QT_NP && QT_NP == 112 && once && lab
            && QO_N - 1 == 41 && QI_N - 1 == 58 && m_preset_n(EN_QUARTET) >= 12 && r_type_engine(EN_QUARTET) == ty && !strcmp(FD_ENGINE_NAME[EN_QUARTET], "QUARTET"), d);
     }
     {   /* a cable's words: its ends by name, its depth both ways */

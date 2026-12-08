@@ -88,6 +88,19 @@ try {
 
   A.send("w_scene", 1);
   ok("it plays, and says so", await until(() => A.tele.state[0] === 1 && B.tele.state[0] === 1), "bar " + (A.tele.state[2] + 1));
+
+  { // the effects' pictures reach a page linked to the host: WIDTH and SCOPE stood still on the Move's page (the owner, 7 December 2026)
+    A.send("w_insadd", 5, -1, 30); A.send("w_insadd", 5, -1, 31);      // WIDTH, then SCOPE (core.h IN_WIDTH, IN_SCOPE), on a track with room
+    const at = (ty) => A.model.tracks[5].devices.filter((d) => d.role === "ins").findIndex((d) => d.type === ty);
+    await until(() => at(54) >= 0);
+    const ws = at(53), ss = at(54), was = { ...A.port.focus };
+    A.port.postMessage({ sel: { t: 5, c: 0 } }); A.port.postMessage({ fxw: [[ws, 0], [ss, 0]] });
+    const got = await until(() => A.tele.fxv && A.tele.fxv[ws] && A.tele.fxv[ss], 3000), w = got ? A.tele.fxv[ws] : [], sc = got ? A.tele.fxv[ss] : [];
+    const none = await until(() => B.tele && B.tele.fxv && Object.keys(B.tele.fxv).length === 0, 1000);
+    ok("a page is sent the pictures of the effects it has on its screen, and one that asks for none is sent none", got && w.length === 321 && sc.length > 100 && none,
+      "WIDTH at place " + (ws + 1) + ": " + w.length + " numbers, folds " + (w[0] !== undefined ? w[0].toFixed(2) : "-") + "; SCOPE at " + (ss + 1) + ": " + sc.length);
+    A.port.postMessage({ fxw: [] }); A.port.postMessage({ sel: was });      // (the track it had in view before)
+  }
   { // TUMBLE is the engine's now: a client far from it swaps a track to it, drops a note in, and watches it fall
     A.send("w_seqtype", 1, 2); A.send("w_tumble", 1, 0, 0, 60, 0); A.send("w_launch", 1, 0);
     await until(() => A.tele.tum && A.tele.tum[1] === 1);

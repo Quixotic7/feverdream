@@ -22,6 +22,7 @@ enum { QT_W1, QT_W2, QT_W3, QT_W4,                      /* each oscillator's wav
        QT_RES2 = QT_C0 + 3 * QT_NCABLE,                  /* the panel's (docs/DEVICES-PLAN.md 9.10 to 9.17), after the cables so older files keep their ids: */
        QT_MTRIG, QT_PPONG, QT_SYNCEN, QT_L1PW, QT_FINE,  /* RES 2; MULTI TRIG; PING PONG; SYNC ENABLE; LFO 1 to pulse width; FINE TUNE */
        QT_PLAY, QT_HOLD, QT_ARATE, QT_AMODE, QT_ADIR, QT_AOCT, QT_ASEQ,      /* ARP / SEQ (9.12) */
+       QT_L1ASGN,                                       /* LFO 1's PITCH MOD ASSIGN: 1 & 3, ALL, 2 & 4 (as the instrument's own: the owner, 7 December 2026) */
        QT_NP };
 enum { QT_SERIES, QT_PARALLEL, QT_STEREO };            /* FMODE: SERIES high-pass into low-pass, PARALLEL the two summed, STEREO both low-pass, a side each (9.17) */
 enum { QV_AMP, QV_SPLIT, QV_DRONE };                   /* VCA MODE (the value once called SPLIT) */
@@ -29,7 +30,7 @@ enum { QA_ARP, QA_SEQ, QA_REC };                       /* ARP / SEQ MODE */
 enum { QD_ORD, QD_FWBW, QD_RND };                      /* its DIRECTION */
 enum { QT_MONO, QT_DUO, QT_PARA };                     /* MODE */
 enum { QW_TRI, QW_SAW, QW_SQR, QW_NARROW };            /* an oscillator's wave */
-enum { QL_SINE, QL_TRI, QL_SQR, QL_SAW, QL_RAMP };    /* LFO 1's WAVE out, as its knob chooses (SINE first: 9.17; a file from before is moved up one) */
+enum { QL_SINE, QL_SAW, QL_RAMP, QL_SQR, QL_STEP, QL_RAND };    /* LFO 1's WAVE, as the instrument's own (the owner, 7 December 2026): SAW rises, RAMP falls; STEPPED and RANDOM from the sample and hold. qt_lfo_old moves a file from before */    /* LFO 1's WAVE out, as its knob chooses (SINE first: 9.17; a file from before is moved up one) */
 
 /* the outputs, a cable's source (0: none) */
 enum { QO_NONE, QO_PITCH, QO_GATE, QO_VEL, QO_PRESS, QO_L1WAVE, QO_L1SH, QO_L1NOISE, QO_OSC1, QO_OSC2, QO_OSC3, QO_OSC4,
@@ -79,6 +80,7 @@ void qt_preset(int i, float *v);
 /* a QUARTET's values as a file from before the panel kept them (version 1), made to sound as they did (9.17): CUTOFF
  * is filter 2's now (old CUTOFF moved by old SPACING), SPACING turned round, RES 2 takes RES, LFO 1's wave a place up */
 void qt_old(float *v);
+void qt_lfo_old(float *v);                              /* a version 2 file's LFO 1 WAVE onto the six shapes */
 enum { QR_NOTE, QR_REST, QR_TIE, QR_RATCHET };          /* what REC puts in (qt_rec_put) */
 /* REC: into track k's (an fd_track) sequence seqi (0..11), a step of n notes at vel (QR_NOTE), a silent step (QR_REST), the last
  * step tied on one more (QR_TIE) or repeated once more in its step, 1 to 4 and round (QR_RATCHET) */

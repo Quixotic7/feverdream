@@ -434,6 +434,7 @@ static void power_feed(const uint8_t p[4])
  * under the sound's lock. If the engine refuses it the host is pointed back. A new project is the same with the
  * engine's own empty one. A copy saves the open project and copies its folder; forgetting takes a folder away, never
  * the open one's. Nothing of this happens while a recording is under way or waiting to be put away. */
+static struct { unsigned seq; int ok, what; char msg[96]; } g_pj;     /* how the last thing asked of the projects went, for the page */
 static void proj_step(void)
 {
     const int what = C.proj_ask;
@@ -554,7 +555,49 @@ static void proj_step(void)
     pthread_mutex_lock(&g_mu);
     C.proj_ask = PROJ_NONE;
     c_proj_done(what, ok, ok ? name : why);
+    g_pj.ok = ok, g_pj.what = what, snprintf(g_pj.msg, sizeof g_pj.msg, "%s", ok ? name : why), g_pj.seq++;
     pthread_mutex_unlock(&g_mu);
+}
+
+/* The page's projects on the Move (the owner, 7 December 2026: name, save and open projects kept on the Move from the
+ * page's browser). what 0: the list, as a line of JSON: the open one, every one, and how the last thing asked of them
+ * went. what 1 to 8: one of PROJ_OPEN .. PROJ_RENAME asked, as the Move's own PROJECTS list asks it; name: the
+ * project's folder, or the new name for SAVE AS and RENAME (a space becomes an underscore). The work is proj_step's,
+ * on the app's thread. Returns the list's length; or 1 asked, 0 refused (something else is being done) */
+int fd_proj_page(int what, const char *name, char *out, int cap)
+{
+    if (what == 0) {
+        static char names[64][160];
+        int n, i, at;
+        pthread_mutex_lock(&g_mu);
+        n = st_project_list(names, 64);
+        at = snprintf(out, (size_t)cap, "{\"open\":\"%s\",\"seq\":%u,\"ok\":%d,\"what\":%d,\"busy\":%d,\"msg\":\"", st_project_name(), g_pj.seq, g_pj.ok, g_pj.what, C.proj_ask != PROJ_NONE);
+        for (i = 0; g_pj.msg[i] && at < cap - 8; i++)
+            if (g_pj.msg[i] != '"' && g_pj.msg[i] != '\\' && (unsigned char)g_pj.msg[i] >= 32)
+                out[at++] = g_pj.msg[i];
+        pthread_mutex_unlock(&g_mu);
+        at += snprintf(out + at, (size_t)(cap - at), "\",\"list\":[");
+        for (i = 0; i < n && at < cap - 64; i++)
+            at += snprintf(out + at, (size_t)(cap - at), "%s\"%s\"", i ? "," : "", names[i]);
+        at += snprintf(out + at, (size_t)(cap - at), "]}");
+        return at < cap ? at : cap - 1;
+    }
+    if (what < PROJ_OPEN || what > PROJ_RENAME)
+        return 0;
+    {
+        char nm[64];
+        int i, ok = 0;
+        for (i = 0; name && name[i] && i < 63; i++)
+            nm[i] = name[i] == ' ' ? '_' : name[i];
+        nm[i] = 0;
+        pthread_mutex_lock(&g_mu);
+        if (C.proj_ask == PROJ_NONE) {
+            snprintf(C.proj_name, sizeof C.proj_name, "%s", what == PROJ_NEW || what == PROJ_COPY || what == PROJ_SAVE || what == PROJ_INCR ? "" : nm);
+            C.proj_ask = what, ok = 1;
+        }
+        pthread_mutex_unlock(&g_mu);
+        return ok;
+    }
 }
 
 /* SAVE REPORT (docs/DEVICES-PLAN.md 8): one file to attach to a report of a fault. What this build is, the open

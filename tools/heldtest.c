@@ -427,6 +427,7 @@ static const fd_excuse EXCUSED[] = {
     { EN_QUARTET, "Glide", "glide time: acts only when a note moves to a new key" },
     { EN_QUARTET, "Multi Trigger", "whether a new key starts the envelopes again: acts only when a key comes" },
     { EN_QUARTET, "Hold", "keeps the keys for ARP / SEQ when they are let go: acts only then" },
+    { EN_QUARTET, "L F O 1 Pitch Assign", "chooses which oscillators LFO 1's PITCH moves: heard only with PITCH up, which a new sound has at nothing" },
     { EN_QUARTET, "Ping Pong", "crosses what the delay's lines write: heard a delay's time after it is turned (20 ms at the least), past the 12 ms judged" },
     { EN_QUARTET, "Arp Seq Rate", "ARP / SEQ's clock: a new rate takes over at its next step" },
     { EN_QUARTET, "Direction", "ARP / SEQ's order: read at its next step" },
