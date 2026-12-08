@@ -286,6 +286,33 @@ int w_tele(int t, int c, int from, int to, float load, uint8_t *out, int cap)
     return at;
 }
 
+/* After w_tele, the effects' pictures a page linked to a host has on its screen (WIDTH, SCOPE, SPECTRUM, UTILITY, EQ 8:
+ * without them those panels stood still on the Move's page). A count, then each: its slot, how many numbers, the
+ * numbers, as x_fx_view gives them to the page's own engine. One that does not fit is sent with none. */
+int w_tele_fx(int t, int nfx, const int *slot, const int *n, uint8_t *out, int cap)
+{
+    int32_t h[2];
+    int at = 4, i, got = 0;
+    if (cap < 4)
+        return 0;
+    for (i = 0; i < nfx; i++) {
+        const float *v = slot[i] >= 0 && slot[i] < FD_NINS ? x_fx_view(t, slot[i], n[i]) : 0;
+        int k = v ? (int)v[0] : 0;
+        if (at + 8 > cap)
+            break;
+        if (at + 8 + k * 4 > cap)
+            k = 0;
+        h[0] = slot[i], h[1] = k;
+        memcpy(out + at, h, 8), at += 8;
+        if (k > 0)
+            memcpy(out + at, v + 1, sizeof(float) * (size_t)k), at += (int)sizeof(float) * k;
+        got++;
+    }
+    h[0] = got;
+    memcpy(out, h, 4);
+    return at;
+}
+
 /* every command, a line each: "number|NAME" (core/cmd.def) */
 EXPORT const char *w_cmds(void)
 {

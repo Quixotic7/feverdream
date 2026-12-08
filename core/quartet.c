@@ -31,7 +31,7 @@ typedef struct {
     float sd[4];                                        /* a synced oscillator's sample, given out one late so its reset can be smoothed both sides (review D6) */
     float last[4];                                      /* each oscillator's sound the frame before, for SYNC */
     int keys[NKEY], nkey, rr, gate, slid, pnew;         /* keys held, the last on top; PARA's next oscillator; bending to a slide's key; PARA's oscillator given the newest key */
-    float vel, l1ph, l1sh, l2ph, l1sync;
+    float vel, l1ph, l1sh, l2ph, l1sync, l1shp, l1shs; /* l1shp: the sample and hold before, for RANDOM's glide to the next; l1shs: it slewed */
     float ksemi, lastkey;                               /* the newest key as it glides (PITCH's output), and that key, kept when it is let go */
     float opk;                                          /* how loud it has been lately: it rests once this has fallen away */
     int dquiet, begun;                                  /* the delay skipped (MIX at nothing): its line is emptied once; begun: run before */
@@ -44,7 +44,7 @@ typedef struct {
     float cutk;                                         /* the first filter's cutoff now, in CUTOFF's measure (0..1), for the picture (docs/DEVICES-PLAN.md 9.5) */
     float dl[2][DLN], dlp[2], dtime[2], dcx[2], dcy[2], dfx[2];         /* dcx, dcy: what keeps a steady offset out of the delay's loop (review D4) */
     int dw;
-    uint32_t rng, idle;
+    uint32_t rng, idle, npos;                           /* npos: where in the recorded noise it is */
     uint32_t lockw[(FD_NINSTV + 31) / 32];              /* a step's locks on this note */
     float lv[QT_NP];
     /* ARP / SEQ (docs/DEVICES-PLAN.md 9.12, 9.17 #12, #13) */
@@ -107,20 +107,101 @@ static float noise(uint32_t *r)
     *r = *r * 1664525u + 1013904223u;
     return (float)(int32_t)*r / 2147483648.0f;
 }
-static float blep(float t, float dt)
+/* QUARTET's waves are the owner's own recordings of a Moog Matriarch (tools/matriarch.py, core/qt_waves.h; 7 December
+ * 2026). TRI and SAW are a recorded cycle each, kept at eleven bandwidths an octave apart, so that a note's harmonics
+ * stay under half the sample rate; between two the nearer two are mixed. A pulse of any width is two SAWs that far
+ * apart (within 4% of the recorded SQR and NARROW). The noise is the recorded noise, played round; LFO 1's SINE, SAW,
+ * RAMP and SQR, and LFO 2's SQR, are the recorded LFO's */
+#include "qt_waves.h"
+#define QT_ML 11
+static float g_qwt[2][QT_ML][QT_WN + 1];                /* TRI, SAW: each bandwidth, one sample over for the reading between */
+static void qt_fft(float *re, float *im, int n, int inv)
 {
-    if (t < dt) {
-        t /= dt;
-        return t + t - t * t - 1;
+    int i, j, len;
+    for (i = 1, j = 0; i < n; i++) {
+        int bit = n >> 1;
+        for (; j & bit; bit >>= 1)
+            j ^= bit;
+        j ^= bit;
+        if (i < j) {
+            float t = re[i]; re[i] = re[j], re[j] = t;
+            t = im[i], im[i] = im[j], im[j] = t;
+        }
     }
-    if (t > 1 - dt) {
-        t = (t - 1) / dt;
-        return t * t + t + t + 1;
+    for (len = 2; len <= n; len <<= 1) {
+        const double a = (inv ? 2 : -2) * 3.14159265358979323846 / len;
+        for (i = 0; i < n; i += len)
+            for (j = 0; j < len / 2; j++) {
+                const float wr = (float)cos(a * j), wi = (float)sin(a * j);
+                const float ur = re[i + j], ui = im[i + j];
+                const float vr = re[i + j + len / 2] * wr - im[i + j + len / 2] * wi, vi = re[i + j + len / 2] * wi + im[i + j + len / 2] * wr;
+                re[i + j] = ur + vr, im[i + j] = ui + vi, re[i + j + len / 2] = ur - vr, im[i + j + len / 2] = ui - vi;
+            }
     }
-    return 0;
 }
-/* an oscillator's wave as it is, no smoothing: what a synced one is made from */
-static float naive(int w, float ph, float pw) { return w == QW_TRI ? 4 * fabsf(ph - 0.5f) - 1 : w == QW_SAW ? 2 * ph - 1 : ph < pw ? 1.0f : -1.0f; }
+static void qt_mips(void)                               /* made once, the first time a QUARTET sounds */
+{
+    static int done;
+    static float re[QT_WN], im[QT_WN];
+    int w, l, i;
+    if (done)
+        return;
+    for (w = 0; w < 2; w++)
+        for (l = 0; l < QT_ML; l++) {
+            const int16_t *src = w ? QT_SAW : QT_TRI;
+            const int top = (QT_WN / 2) >> l;           /* the highest harmonic kept */
+            for (i = 0; i < QT_WN; i++)
+                re[i] = src[i] / 32767.0f, im[i] = 0;
+            qt_fft(re, im, QT_WN, 0);
+            for (i = 1; i < QT_WN; i++)
+                if ((i < QT_WN - i ? i : QT_WN - i) > top)
+                    re[i] = im[i] = 0;
+            qt_fft(re, im, QT_WN, 1);
+            for (i = 0; i < QT_WN; i++)
+                g_qwt[w][l][i] = re[i] / QT_WN;
+            g_qwt[w][l][QT_WN] = g_qwt[w][l][0];
+        }
+    done = 1;
+}
+static float qt_read(const float *t, float ph)
+{
+    const float x = ph * QT_WN;
+    int i = (int)x;
+    const float f = x - (float)i;
+    i &= QT_WN - 1;
+    return t[i] + (t[i + 1] - t[i]) * f;
+}
+static float qt_wt(int w, float ph, float dt)             /* TRI (0) or SAW (1) at phase ph, a step of dt a sample */
+{
+    const float fl = log2f(QT_WN * fabsf(dt) + 1e-9f);
+    int l;
+    float fr;
+    if (fl < 0)
+        return qt_read(g_qwt[w][0], ph);
+    l = (int)fl + 1, fr = fl - floorf(fl);
+    if (l >= QT_ML - 1)
+        return qt_read(g_qwt[w][QT_ML - 1], ph);
+    return qt_read(g_qwt[w][l], ph) * (1 - fr) + qt_read(g_qwt[w][l + 1], ph) * fr;
+}
+/* an oscillator's wave at ph: TRI, SAW, or a pulse pw wide (two SAWs pw apart) */
+static float qt_osc(int w, float ph, float pw, float dt)
+{
+    float p2;
+    if (w == QW_TRI)
+        return qt_wt(0, ph, dt);
+    if (w == QW_SAW)
+        return qt_wt(1, ph, dt);
+    p2 = ph - pw;
+    p2 -= floorf(p2);
+    return qt_wt(1, ph, dt) - qt_wt(1, p2, dt);
+}
+static float qt_lfo(const int16_t *t, float p)          /* a recorded LFO shape at p, 0..1 */
+{
+    const float x = p * QT_WN;
+    const int i = (int)x & (QT_WN - 1), j = (i + 1) & (QT_WN - 1);
+    const float f = x - floorf(x);
+    return (t[i] + (t[j] - t[i]) * f) / 32767.0f;
+}
 static float coef(float ms, float sr, float n) { return 1.0f - expf(-n / (ms * 0.001f * sr)); }
 /* a ladder, as JUNE's: the feedback solved for the frame, the drive into it bent */
 static float ladder_run(ladder *f, float x, float G, float k)
@@ -537,8 +618,10 @@ static void qt_lockw(void *state, const uint32_t *bits, const float *lv)
 static int qt_run(void *state, const fd_inctx *x, float *l, float *r, int n)
 {
     quartet_t *z = state;
+    qt_mips();
     const float *b = x->v;
     const float sr = x->rate > 0 ? x->rate : (float)FD_SR;
+    const float shslew = 1.0f - expf(-1.0f / (sr * 0.002f));     /* (the sample and hold's slew, per frame) */
     const int t = z->track - 1;
     float in[QI_N];
     int src[QT_NCABLE], dst[QT_NCABLE], nc = 0, has[QI_N], used[QO_N];
@@ -576,6 +659,7 @@ static int qt_run(void *state, const fd_inctx *x, float *l, float *r, int n)
         const float aa = coef(expmap(QT_T_LO, QT_T_HI, V(QT_AA)), sr, 1.466f), ad = coef(expmap(QT_T_LO, QT_T_HI, V(QT_AD)), sr, 4.6f), as = V(QT_AS), ar = coef(expmap(QT_T_LO, QT_T_HI, V(QT_AR)), sr, 4.6f);
         const float l1rate = expmap(QT_L1_LO, QT_L1_HI, V(QT_L1RATE)), l2rate = expmap(QT_L2_LO, QT_L2_HI, V(QT_L2RATE));
         const float l1p = V(QT_L1PITCH) * V(QT_L1PITCH), l1c = V(QT_L1CUT) * 4;
+        const int asgn = (int)lroundf(V(QT_L1ASGN));
         const float att[3] = { V(QT_AT1) * 2 - 1, V(QT_AT2) * 2 - 1, V(QT_AT3) * 2 - 1 };
         const float lvl = powf(10.0f, ((V(QT_LEVEL) * 2 - 1) * 12) / 20.0f);
         const float dspace = V(QT_DSPACE) * 2 - 1, dfb = V(QT_DFB), dmix = V(QT_DMIX);
@@ -592,7 +676,7 @@ static int qt_run(void *state, const fd_inctx *x, float *l, float *r, int n)
             wave[k] = (int)V(QT_W1 + k) & 3;
             fine[k] = (k ? (V(QT_F2 + k - 1) * 2 - 1) * 7 : 0) + 12 * ((int)V(QT_O1 + k) - 2) + finec;
             sync[k] = k && syncen && V(QT_S2 + k - 1) >= 0.5f;     /* (SYNC ENABLE off: none acts, each keeps its setting) */
-            pw0[k] = wave[k] == QW_NARROW ? 0.1f : 0.5f;
+            pw0[k] = wave[k] == QW_NARROW ? 0.15f : 0.5f;  /* (NARROW 15% wide, as the recording measures) */
             mixl[k] = V(QT_M1 + k);
             z->semi[k] += (z->target[k] - z->semi[k]) * glide;
         }
@@ -640,15 +724,20 @@ static int qt_run(void *state, const fd_inctx *x, float *l, float *r, int n)
             z->l1sync = in[QI_L1SYNC];
             z->l1ph += l1rate * (has[QI_L1RATE] ? exp2f(in[QI_L1RATE] * 4) : 1) / sr;
             if (z->l1ph >= 1)
-                z->l1ph -= (float)(int)z->l1ph, z->l1sh = noise(&z->rng);
+                z->l1ph -= (float)(int)z->l1ph, z->l1shp = z->l1sh, z->l1sh = noise(&z->rng);
+            z->l1shs += (z->l1sh - z->l1shs) * shslew;  /* the sample and hold's step slewed over about 2 ms, as the instrument's own is: a step into an audio input is not a click (the owner, 7 December 2026) */
             {
                 const float p = z->l1ph;
-                z->out[QO_L1WAVE] = l1w == QL_SINE ? sinf(2 * PI * p) : l1w == QL_TRI ? 4 * fabsf(p - 0.5f) - 1 : l1w == QL_SQR ? (p < 0.5f ? 1.0f : -1.0f) : l1w == QL_SAW ? 1 - 2 * p : 2 * p - 1;
+                const float sm = p * p * (3 - 2 * p);   /* (RANDOM: from the last held value to the newest, smoothly over the cycle) */
+                z->out[QO_L1WAVE] = l1w == QL_SINE ? qt_lfo(QT_LSIN, p) : l1w == QL_SAW ? qt_lfo(QT_LRAMP, p) : l1w == QL_RAMP ? qt_lfo(QT_LSAW, p) : l1w == QL_SQR ? qt_lfo(QT_LSQR, p)
+                    : l1w == QL_STEP ? z->l1shs : z->l1shp + (z->l1sh - z->l1shp) * sm;      /* (the recordings: QT_LRAMP rises, QT_LSAW falls) */
             }
-            z->out[QO_L1SH] = z->l1sh, z->out[QO_L1NOISE] = noise(&z->rng);
+            if (!z->npos)
+                z->npos = 1 + (z->rng >> 8);            /* (each voice from its own place in the recording) */
+            z->out[QO_L1SH] = z->l1shs, z->out[QO_L1NOISE] = QT_NOISE[z->npos++ & (QT_NOISEN - 1)] * (QT_NOISEPK / 32767.0f);
             z->l2ph += l2rate * (has[QI_L2RATE] ? exp2f(in[QI_L2RATE] * 4) : 1) / sr;
             z->l2ph -= (float)(int)z->l2ph;
-            z->out[QO_L2TRI] = 4 * fabsf(z->l2ph - 0.5f) - 1, z->out[QO_L2SQR] = z->l2ph < 0.5f ? 1.0f : -1.0f;
+            z->out[QO_L2TRI] = 4 * fabsf(z->l2ph - 0.5f) - 1, z->out[QO_L2SQR] = qt_lfo(QT_LSQR, z->l2ph);
             /* the attenuators: IN (a steady level with none), the knob, CV (with a cable, a ring modulator) */
             for (k = 0; k < 3; k++)
                 z->out[QO_ATT1 + k] = (has[QI_A1IN + 2 * k] ? in[QI_A1IN + 2 * k] : 1) * att[k] * (has[QI_A1CV + 2 * k] ? in[QI_A1CV + 2 * k] : 1);
@@ -665,7 +754,7 @@ static int qt_run(void *state, const fd_inctx *x, float *l, float *r, int n)
                     float semis, dt, ph, o, pw;
                     if (has[QI_P1 + 3 * k])
                         carry = in[QI_P1 + 3 * k] * 12, cab = 1;
-                    semis = (cab ? 60 + carry : z->semi[k] + bend) + fine[k] + l1p * 12 * z->out[QO_L1WAVE];
+                    semis = (cab ? 60 + carry : z->semi[k] + bend) + fine[k] + (asgn == 1 || (asgn == 0 ? !(k & 1) : (k & 1)) ? l1p * 12 * z->out[QO_L1WAVE] : 0);      /* (PITCH MOD ASSIGN: 1 & 3, ALL or 2 & 4) */
                     dt = 440.0f * exp2f((semis - 69) / 12.0f) / sr;
                     if (has[QI_FM1 + 3 * k])
                         dt *= 1 + in[QI_FM1 + 3 * k];   /* (doubled at the top, as the plan says: review D2, it tripled) */
@@ -679,22 +768,17 @@ static int qt_run(void *state, const fd_inctx *x, float *l, float *r, int n)
                         if (wrapped) {
                             float pe = ph0 + dt * (1 - wf);
                             pe -= floorf(pe);
-                            h = naive(wave[k], 0, pw) - naive(wave[k], pe, pw), f = wf;
+                            h = qt_osc(wave[k], 0, pw, adt) - qt_osc(wave[k], pe, pw, adt), f = wf;
                             pre += h * f * f * 0.5f, cur -= h * (1 - f) * (1 - f) * 0.5f;
                             ph = dt * wf;
-                        } else {
-                            if (wave[k] != QW_TRI && ph >= 1)       /* its own wrap */
-                                h = wave[k] == QW_SAW ? -2.0f : 2.0f, f = (ph - 1) / adt, f = f > 1 ? 1 : f, pre += h * f * f * 0.5f, cur -= h * (1 - f) * (1 - f) * 0.5f;
-                            if (wave[k] >= QW_SQR && ph0 < pw && ph - floorf(ph) >= pw && ph < 1 + pw)      /* a pulse's fall */
-                                f = (ph - pw) / adt, f = f > 1 ? 1 : f, pre -= f * f, cur += (1 - f) * (1 - f);
-                        }
+                        }                               /* (its own wraps and a pulse's fall: smooth in the tables already) */
                         wrapped = ph >= 1 || ph < 0;
                         wf = !wrapped ? 0 : dt < 0 ? (1 - (ph - floorf(ph))) / adt : (ph - floorf(ph)) / adt;
                         wf = wf > 1 ? 1 : wf;
                         ph -= floorf(ph);
                         z->ph[k] = ph;
                         o = z->sd[k] + pre;
-                        z->sd[k] = naive(wave[k], ph, pw) + cur;
+                        z->sd[k] = qt_osc(wave[k], ph, pw, adt) + cur;
                         z->out[QO_OSC1 + k] = o;
                         continue;
                     }
@@ -706,18 +790,7 @@ static int qt_run(void *state, const fd_inctx *x, float *l, float *r, int n)
                     wf = wf > 1 ? 1 : wf;
                     ph -= floorf(ph);
                     z->ph[k] = ph;
-                    {
-                        const float adt = fabsf(dt) < 1e-6f ? 1e-6f : fabsf(dt);
-                        if (wave[k] == QW_TRI)
-                            o = 4 * fabsf(ph - 0.5f) - 1;
-                        else if (wave[k] == QW_SAW)
-                            o = 2 * ph - 1 - blep(ph, adt);
-                        else {
-                            float p2 = ph - pw;
-                            p2 += p2 < 0 ? 1 : 0;
-                            o = (ph < pw ? 1.0f : -1.0f) + blep(ph, adt) - blep(p2, adt);
-                        }
-                    }
+                    o = qt_osc(wave[k], ph, pw, dt);
                     z->out[QO_OSC1 + k] = o;
                 }
             }
@@ -736,7 +809,7 @@ static int qt_run(void *state, const fd_inctx *x, float *l, float *r, int n)
             {   /* CUTOFF is filter 2's: the envelope, the key and LFO 1 move it, and filter 1 SPACING from it; CUT 1 and CUT 2 each their own (9.17) */
                 const float ce = famt * 8 * fenv + key * z->out[QO_PITCH] + l1c * z->out[QO_L1WAVE];
                 c2 = cut * exp2f(ce + (has[QI_CUT2] ? in[QI_CUT2] * 5 : 0));
-                z->cutk = V(QT_CUT) + ce * (1.0f / 9.9658f);   /* (CUTOFF spans log2(20000 / 20) octaves) */
+                z->cutk = V(QT_CUT) + (ce + (has[QI_CUT2] ? in[QI_CUT2] * 5 : 0)) * (1.0f / 9.9658f);   /* (CUTOFF spans log2(20000 / 20) octaves; a cable into CUT 2 moves it too) */
             }
             c1 = cut * exp2f(famt * 8 * fenv + key * z->out[QO_PITCH] + l1c * z->out[QO_L1WAVE] + space + (has[QI_CUT1] ? in[QI_CUT1] * 5 : 0));
             c1 = c1 < 10 ? 10 : c1 > 0.42f * sr ? 0.42f * sr : c1;
@@ -803,7 +876,7 @@ static int qt_run(void *state, const fd_inctx *x, float *l, float *r, int n)
             if (!isfinite(wl) || !isfinite(wr)) {       /* (never: but a patch that has gone wrong is put right, not kept or heard) */
                 memset(z->f, 0, sizeof z->f), memset(z->dl, 0, sizeof z->dl), memset(z->dlp, 0, sizeof z->dlp), memset(z->dcx, 0, sizeof z->dcx), memset(z->dcy, 0, sizeof z->dcy);
                 memset(z->out, 0, sizeof z->out), memset(z->ph, 0, sizeof z->ph), memset(z->sd, 0, sizeof z->sd), memset(z->last, 0, sizeof z->last);
-                z->l1ph = z->l2ph = z->l1sh = z->l1sync = 0, z->fe.v = z->ae.v = 0, z->dtime[0] = z->dtime[1] = -1;
+                z->l1ph = z->l2ph = z->l1sh = z->l1shs = z->l1sync = 0, z->fe.v = z->ae.v = 0, z->dtime[0] = z->dtime[1] = -1;
                 wl = wr = 0;
             }
             wl = 4 * sat(wl * 0.25f), wr = 4 * sat(wr * 0.25f);     /* never louder than about four, however it is patched */
@@ -931,6 +1004,14 @@ void qt_old(float *v)
 {
     qt_turn(v);
     v[QT_L1WAVE] = v[QT_L1WAVE] + 1 > 4 ? 4 : v[QT_L1WAVE] + 1;
+}
+/* a file from before the instrument's six shapes (version 2: SINE, TRI, SQR, SAW falling, RAMP rising): each to the
+ * nearest of SINE, SAW rising, RAMP falling, SQR, STEPPED, RANDOM. TRI, which the instrument has not, to SINE */
+void qt_lfo_old(float *v)
+{
+    static const uint8_t TO[5] = { QL_SINE, QL_SINE, QL_SQR, QL_RAMP, QL_SAW };
+    const int w = (int)lroundf(v[QT_L1WAVE]);
+    v[QT_L1WAVE] = TO[w < 0 ? 0 : w > 4 ? 4 : w];
 }
 void qt_preset(int i, float *v)
 {

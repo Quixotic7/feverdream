@@ -12,6 +12,11 @@
  *     6  let me hear what the host plays: a byte, 1 yes or 0 no; a byte, 1 the host plays on too. Said again every second
  *        while it listens: a listener not heard from for six seconds is let go (docs/M0-AUDIT.md 59). A page says it
  *        from its player's report, which a hidden page still gets on time, so six seconds is five beats missed
+ *     8  the effects' pictures on my screen: a count byte, then each one's slot (two bytes) and size (four), as the
+ *        page's own engine is asked for them (core/fx.c x_fx_view). They come after what moves (132)
+ *     9  the projects kept on the host, please (where the host keeps any: the Move): answered with 139
+ *    10  do this to a project: a byte (core/ctl.h PROJ_OPEN .. PROJ_RENAME), then the project's name, or the new name for
+ *        SAVE AS and RENAME. Answered with 139: the list, saying whether it was taken
  *     7  leave: Feverdream closes and Move comes back, as Setup's EXIT does (the page's FILE > EXIT TO MOVE). Only
  *        where the host gives serve_host.leave (the Move); a desk host does nothing with it
  *
@@ -24,6 +29,8 @@
  *     134  the project as a file: a length byte and the word that asked for it, then the text
  *     135  a project was opened or not: 0, or 1 and the bits PROJECT_LOAD gives (core/cmd.def); then the word and the name as they came
  *     136  the catalog: every kind of device there is, as JSON (core/registry.c). Sent once, after hello
+ *     139  the projects kept on the host, as a line of JSON (core/app.c fd_proj_page): the open one, every one, and how the
+ *          last thing asked of them went
  *     137  sound: the number of this piece (four bytes), its frames (two), 44100 (four), then that many frames of two
  *          16-bit channels, least significant byte first. Twenty milliseconds a piece, to those that asked (6)
  *
@@ -56,7 +63,7 @@
 #define TICK_MS 33
 #define SLOW (512 * 1024)       /* a client this far behind is sent no telemetry until it catches up */
 
-typedef struct { int on, fresh; int16_t t, c, wa, wb; int listen, spk; long heard; uint32_t lseq; } client;     /* listen: it hears the host's output; spk: and wants the host to go on playing; heard: when it last said so */
+typedef struct { int on, fresh; int16_t t, c, wa, wb; int listen, spk; long heard; uint32_t lseq; int nfx, fxs[FD_TELE_FX], fxn[FD_TELE_FX]; } client;     /* nfx..: the effects' pictures on its screen (8) */     /* listen: it hears the host's output; spk: and wants the host to go on playing; heard: when it last said so */
 static client K[MAXC];
 static serve_host H;
 static pthread_t g_thread;
@@ -118,7 +125,7 @@ static void hello(int cl)
     at = addstr(j, at, sizeof j, w_keynames());
     at += snprintf(j + at, sizeof j - (size_t)at, "\",\"cmds\":\"");
     at = addstr(j, at, sizeof j, w_cmds());
-    at += snprintf(j + at, sizeof j - (size_t)at, "\"}");
+    at += snprintf(j + at, sizeof j - (size_t)at, "\",\"projects\":%d}", H.proj != 0);      /* (whether the host keeps projects the page may open and save: 9, 10) */
     put(cl, 129, j, at);
     {                                                   /* the catalog is the same for the life of the engine: made once */
         static char *cat;
@@ -303,6 +310,37 @@ static void on_message(int cl, const uint8_t *d, int n)
     case 3:
         whole(cl);
         break;
+    case 9:
+    case 10: {
+        static char j[16384];
+        char nm[64];
+        int k = 0, took = -1;
+        uint8_t head[1] = { 139 };
+        if (!H.proj)
+            break;
+        if (d[0] == 10 && n >= 2) {
+            const int nn = n - 2 > 63 ? 63 : n - 2;
+            memcpy(nm, d + 2, (size_t)nn), nm[nn] = 0;
+            took = H.proj(d[1], nm, 0, 0);
+        }
+        k = H.proj(0, 0, j, (int)sizeof j - 16);
+        if (k > 1 && took >= 0)                         /* (the list's own closing brace: whether this ask was taken, before it) */
+            k += snprintf(j + k - 1, 16, ",\"took\":%d}", took) - 1;
+        net_send(cl, head, 1, (const uint8_t *)j, k);
+        break;
+    }
+    case 8: {
+        int i, m = n > 1 ? d[1] : 0;
+        m = m > FD_TELE_FX ? FD_TELE_FX : m;
+        for (i = 0; i < m && 2 + i * 6 + 6 <= n; i++) {
+            int16_t s;
+            int32_t z;
+            memcpy(&s, d + 2 + i * 6, 2), memcpy(&z, d + 4 + i * 6, 4);
+            K[cl].fxs[i] = s, K[cl].fxn[i] = z;
+        }
+        K[cl].nfx = i;
+        break;
+    }
     case 7:
         if (H.leave)
             H.leave();
@@ -376,7 +414,7 @@ static int on_about(char *out, int cap)
 /* thirty times a second: what changed to everyone, then what moves to each */
 static void tick(void)
 {
-    static uint8_t buf[MAXC][24576];                    /* a client's telemetry: about 7 KB each, 10 with four MONITORs, 7 more for WAVES' picture */
+    static uint8_t buf[MAXC][65536];                    /* a client's telemetry: about 7 KB each, 10 with four MONITORs, 7 more for WAVES' picture, and the effects' (8) */
     static fd_job tj[MAXC];
     char *delta = 0;
     size_t dn = 0;
@@ -413,6 +451,7 @@ static void tick(void)
         if (K[i].on && !K[i].fresh && net_backlog(i) < SLOW && (tj[i].done || !tj[i].out)) {
             memset(&tj[i], 0, sizeof tj[i]);
             tj[i].kind = XJ_TELE, tj[i].t = K[i].t, tj[i].c = K[i].c, tj[i].wa = K[i].wa, tj[i].wb = K[i].wb, tj[i].load = H.load ? H.load() : -1, tj[i].out = buf[i], tj[i].cap = (int)sizeof buf[i];
+            tj[i].nfx = K[i].nfx, memcpy(tj[i].fxs, K[i].fxs, sizeof tj[i].fxs), memcpy(tj[i].fxn, K[i].fxn, sizeof tj[i].fxn);
             if (fd_post(&tj[i]))
                 last = i;
             else

@@ -1713,9 +1713,13 @@ void c_more_set(int v)
 }
 static int setup_n(int row) { return row == ST_SPEECH || row == ST_METRO || row == ST_COUNT ? 3 : row == ST_RECQ || row == ST_CLOCK ? 2 : row == ST_GRAB ? 4 : 0; }
 static int setup_get(int row) { return row == ST_SPEECH ? P.speech % 3 : row == ST_METRO ? C.set_metro : row == ST_RECQ ? C.set_recq : row == ST_GRAB ? C.set_grab : row == ST_COUNT ? C.set_count : row == ST_CLOCK ? C.set_clock : 0; }
-static void setup_say(int row)
+static void setup_say2(int row, int changed);
+static void setup_say(int row) { setup_say2(row, 0); }
+/* changed: the value was just turned. Only the Speech setting's own change is said with speech off (core/say.c '!'):
+ * landing on its row is not, or opening Shift + step 2 spoke with speech off (the owner, 7 December 2026) */
+static void setup_say2(int row, int changed)
 {
-    if (row == ST_SPEECH) say("!Speech %s", P.speech == SP_OFF ? "off" : P.speech == SP_ON ? "on" : "jog wheel");
+    if (row == ST_SPEECH) say(changed ? "!Speech %s" : "Speech %s", P.speech == SP_OFF ? "off" : P.speech == SP_ON ? "on" : "jog wheel");
     else if (row == ST_METRO) say("Metronome level: %s", C.set_metro == 0 ? "quiet" : C.set_metro == 2 ? "loud" : "normal");
     else if (row == ST_RECQ) say(C.set_recq ? "Record quantize: on. Notes recorded go on their steps exactly" : "Record quantize: off. Notes recorded stay where they were played");
     else if (row == ST_GRAB) say("Grab takes the last %s", C.set_grab == 0 ? "bar" : C.set_grab == 1 ? "2 bars" : C.set_grab == 2 ? "4 bars" : "8 bars");
@@ -1752,7 +1756,7 @@ static void setup_put(int row, int v)
     else if (row == ST_COUNT) C.set_count = v, cmd(FC_HOST_SET, -1, -1, 2, v, 0, 0);
     else if (row == ST_CLOCK) C.set_clock = v, cmd(FC_HOST_SET, -1, -1, 3, v, 0, 0);
     else C.set_grab = v;
-    setup_say(row);
+    setup_say2(row, 1);
 }
 void c_report_done(int ok, const char *name)
 {

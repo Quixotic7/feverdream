@@ -36,7 +36,7 @@ export class Rope {
     this.a = [...a]; this.b = [...b];
     if (moved) this.still = 0;
     if (this.still > 40) return false;
-    const n = this.n, len = Math.hypot(b[0] - a[0], b[1] - a[1]) * 1.06 + 12, seg = len / (n - 1);
+    const n = this.n, d = Math.hypot(b[0] - a[0], b[1] - a[1]), len = d + 3 + 22 / (1 + d / 70), seg = len / (n - 1);      // (stretchy: the further apart its ends, the less it hangs; a short one droops, a long one pulls nearly straight: the owner, 7 December 2026)
     let mv = 0;
     for (let i = 1; i < n - 1; i++) {                    // inertia, a little damped, and gravity
       const P = this.p[i], Q = this.q[i], vx = (P[0] - Q[0]) * 0.96, vy = (P[1] - Q[1]) * 0.96;

@@ -28,6 +28,7 @@
 #define FD_NRNG 160             /* the most pieces one copy can be in: the project's own values, 8 tracks twice, 128 clips */
 
 enum { XJ_CMD, XJ_SYNC, XJ_TELE };
+#define FD_TELE_FX 6            /* the most effects' pictures one page is sent at a time */
 typedef struct fd_job {
     int kind;
     volatile int done;          /* set by the audio thread when the job is finished: until then the job is its */
@@ -49,6 +50,7 @@ typedef struct fd_job {
     int t, c, cap, n;           /* which track and clip; how big out is; how much was written */
     float load;
     int wa, wb;                 /* .. and the stretch of the sample's outline wanted, each end 0..32767 of the sound; none (wb not past wa): the whole */
+    int nfx, fxs[FD_TELE_FX], fxn[FD_TELE_FX];      /* the effects' pictures on the page's screen: each one's slot and size (core/fx.c x_fx_view) */
     uint8_t *out;
 } fd_job;
 

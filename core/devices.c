@@ -286,11 +286,12 @@ static const char *const QT_WAVEW[] = { "TRI", "SAW", "SQR", "NARROW" };
 static const char *const QT_OCTW[] = { "32'", "16'", "8'", "4'", "2'" };
 static const char *const QT_FMODEW[] = { "SERIES", "PARALLEL", "STEREO" };
 static const char *const QT_MODEW[] = { "MONO", "DUO", "PARA" };
-static const char *const QT_L1W[] = { "SINE", "TRI", "SQR", "SAW", "RAMP" };
+static const char *const QT_L1W[] = { "SINE", "SAW", "RAMP", "SQR", "STEPPED", "RANDOM" };
 static const char *const QT_VCAW[] = { "AMP ENV", "SPLIT", "DRONE" };
 static const char *const QT_AMODEW[] = { "ARP", "SEQ", "REC" };
 static const char *const QT_ADIRW[] = { "ORD", "FW/BW", "RND" };
 static const char *const QT_ADIVW[] = { "1/32", "1/16", "1/8T", "1/8", "1/4T", "1/4", "1/2", "1 BAR" };
+static const char *const QT_L1AW[] = { "1 & 3", "ALL", "2 & 4" };
 static const fd_param QT_PAR[QT_NP] = {
     { QT_W1, "Oscillator 1 Wave", "WAVE 1", K_CHOICE, 0, 3, 1, 0, 0, PIC_QWAVE, L, QT_WAVEW },
     { QT_W2, "Oscillator 2 Wave", "WAVE 2", K_CHOICE, 0, 3, 1, 0, 0, PIC_QWAVE, L, QT_WAVEW },
@@ -327,7 +328,7 @@ static const fd_param QT_PAR[QT_NP] = {
     { QT_AR, "Amp Release", "A RELEASE", K_CONT, QT_T_LO, QT_T_HI, 0.5f, CV_EXP, U_MS, PIC_AR, L, 0 },
     { QT_SPLIT, "V C A Mode", "VCA MODE", K_CHOICE, 0, 2, 0, 0, 0, PIC_MODE, L, QT_VCAW },      /* (once SPLIT, off and on: AMP ENV and SPLIT, 9.17 #3) */
     { QT_L1RATE, "L F O 1 Rate", "LFO RATE", K_CONT, QT_L1_LO, QT_L1_HI, 0.45f, CV_EXP, U_HZ, PIC_LRATE, L, 0 },
-    { QT_L1WAVE, "L F O 1 Wave", "LFO WAVE", K_CHOICE, 0, 4, 1, 0, 0, PIC_LWAVE, L, QT_L1W },      /* (TRI as before: SINE is new and first, 9.17 #9) */
+    { QT_L1WAVE, "L F O 1 Wave", "LFO WAVE", K_CHOICE, 0, 5, 0, 0, 0, PIC_LWAVE, L, QT_L1W },      /* (the instrument's six: 7 December 2026) */
     { QT_L1PITCH, "L F O 1 to Pitch", "LFO PITCH", K_CONT, 0, 100, 0, CV_LIN, U_PCT, PIC_LPITCH, L, 0 },
     { QT_L1CUT, "L F O 1 to Cutoff", "LFO CUT", K_CONT, 0, 100, 0, CV_LIN, U_PCT, PIC_LCUT, L, 0 },
     { QT_L2RATE, "L F O 2 Rate", "LFO2 RATE", K_CONT, QT_L2_LO, QT_L2_HI, 0.5f, CV_EXP, U_HZ, PIC_LRATE, L, 0 },
@@ -403,6 +404,7 @@ static const fd_param QT_PAR[QT_NP] = {
     { QT_ADIR, "Direction", "DIRECTION", K_CHOICE, 0, 2, 0, 0, 0, PIC_MODE, L, QT_ADIRW },
     { QT_AOCT, "Octaves Or Bank", "OCT / BANK", K_INT, 1, 3, 1, 0, 0, PIC_OCTAVE, L, 0 },
     { QT_ASEQ, "Sequence", "SEQUENCE", K_INT, 1, 4, 1, 0, 0, PIC_MODE, L, 0 },
+    { QT_L1ASGN, "L F O 1 Pitch Assign", "PITCH TO", K_CHOICE, 0, 2, 1, 0, 0, PIC_MODE, L, QT_L1AW },
 };
 static const fd_page QT_PAGE[] = {
     { "OSC", 8, { QT_W1, QT_W2, QT_W3, QT_W4, QT_O1, QT_O2, QT_O3, QT_O4 } },
@@ -410,7 +412,7 @@ static const fd_page QT_PAGE[] = {
     { "MIX", 8, { QT_M1, QT_M2, QT_M3, QT_M4, QT_MN, QT_MODE, QT_LEVEL, QT_MTRIG } },
     { "FILTER", 8, { QT_CUT, QT_RES, QT_SPACE, QT_FMODE, QT_FENV, QT_KEY, QT_SPLIT, QT_RES2 } },
     { "ENVS", 8, { QT_FA, QT_FD, QT_FS, QT_FR, QT_AA, QT_AD, QT_AS, QT_AR } },
-    { "LFO", 6, { QT_L1RATE, QT_L1WAVE, QT_L1PITCH, QT_L1CUT, QT_L1PW, QT_L2RATE } },
+    { "LFO", 7, { QT_L1RATE, QT_L1WAVE, QT_L1PITCH, QT_L1ASGN, QT_L1CUT, QT_L1PW, QT_L2RATE } },
     { "DELAY", 6, { QT_DTIME, QT_DSPACE, QT_DFB, QT_DMIX, QT_DSYNC, QT_PPONG } },
     { "ATTEN", 4, { QT_AT1, QT_AT2, QT_AT3, QT_SYNCEN } },
     { "ARP SEQ", 7, { QT_PLAY, QT_AMODE, QT_ADIR, QT_AOCT, QT_ASEQ, QT_ARATE, QT_HOLD } },
@@ -1351,7 +1353,7 @@ static const fd_devtype TYPES[] = {
     { DT_MULTI, 1, CAT_INSTRUMENT, &MULTI_DEV, 1, 0, 0, 1, 2, 16, 1, EN_MULTI, "multi", 0, 0, 0 },
     { DT_ZONES, 1, CAT_INSTRUMENT, &ZONES_DEV, 1, 0, 0, 1, 2, 16, 1, EN_ZONES, "zones", 0, 0, 0 },     /* (its cost: MULTI's, until fd-bench says) */
     { DT_JUNE, 1, CAT_INSTRUMENT, &JUNE_DEV, 1, 0, 0, 1, 1, 6, 1, EN_JUNE, "june", 0, 0, 0 },           /* fd-bench on the Move: 11.5 us a note, about 92 us (3 % of a block) with all six sounding */
-    { DT_QUARTET, 2, CAT_INSTRUMENT, &QUARTET_DEV, 1, 0, 0, 1, 3, 4, 1, EN_QUARTET, "quartet", 0, 0, 0 },        /* fd-bench on the Move: 88 us with no cable, 126 us (4.3 % of a block) with all sixteen at audio rate */
+    { DT_QUARTET, 3, CAT_INSTRUMENT, &QUARTET_DEV, 1, 0, 0, 1, 3, 4, 1, EN_QUARTET, "quartet", 0, 0, 0 },        /* fd-bench on the Move: 88 us with no cable, 126 us (4.3 % of a block) with all sixteen at audio rate */
     { DT_WAVES, 1, CAT_INSTRUMENT, &WAVES_DEV, 1, 0, 0, 1, 2, 6, 1, EN_WAVES, "waves", 0, 0, 0 },        /* fd-bench on the Move: 134 us with eight keys as it comes, 301 us (10.4 % of a block) at its worst; six voices, 16 readers */
     { DT_STRUM, 1, CAT_INSTRUMENT, &STRUM_DEV, 1, 0, 0, 1, 2, 6, 1, EN_STRUM, "strum", 0, 0, ST_BLOB },        /* fd-bench on the Move: 45 us as it comes, 55 us (1.9 % of a block) at its worst, the whole instrument */
     { DT_EVIL, 1, CAT_INSTRUMENT, &EVIL_DEV, 1, 0, 0, 1, 2, EV_NV, 1, EN_EVIL, "evil", 0, 0, EV_BLOB },        /* fd-bench on the Move: 130 us with eight keys as it comes, 162 us (5.6 % of a block) at its worst, every chip on */
@@ -1899,7 +1901,12 @@ void par_text(const fd_param *p, float v, char *num, char *unit, char *spoken)
         snprintf(spoken, 64, pv == 0 ? "%s: centre" : pv < 0 ? "%s: %d left" : "%s: %d right", p->name, pv < 0 ? -pv : pv);
         break;
     }
-    case U_SEMI:
+    case U_SEMI:                                        /* a turned one (QUARTET's FREQ) to a hundredth: tuned finer than a semitone */
+        if (p->kind == K_CONT && fabsf(r - roundf(r)) >= 0.005f) {
+            snprintf(num, 16, "%+.2f", r), strcpy(unit, "ST");
+            snprintf(spoken, 64, "%s: %.2f semitones", p->name, r);
+            break;
+        }
         snprintf(num, 16, "%+.0f", r), strcpy(unit, "ST");
         snprintf(spoken, 64, "%s: %.0f semitones", p->name, r);
         break;
