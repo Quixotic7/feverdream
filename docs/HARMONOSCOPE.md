@@ -6,13 +6,17 @@ owner on 7 December 2026. This file is the build's checklist; the board is the p
 ## HARMONOSCOPE (a new MIDI effect)
 
 - Changes no note: every note goes through as it came. It names the chord the notes make.
-- A chord is the notes held together, plus notes begun within 300 ms of each other (an arpeggio is named as it
-  builds). It settles 250 ms after its last change; a settled chord goes into the history and is spoken.
+- What sounds is the notes held, plus notes begun within 300 ms of each other (an arpeggio is named as it builds).
+  The chord is the fullest of that: it grows as notes are added and stays whole as they are let go one by one. It
+  ends when nothing sounds, or when a note comes that it lacks while one of its own has gone; an ended chord of two
+  notes or more goes into the history (never a half-built or half-released one). It is said once it has stood
+  250 ms (the owner's report, 7 December 2026: halves filled the history and HOLD kept only the last note).
 - Read in the project's key (the page's top bar; P.root, P.scale).
 - Values: FORMAT (NAME, NOTES, DEGREES, ROMAN, SOLFEGE), HOLD (on by default: the last chord stays shown after the
   keys are let go, until the next; off: it clears when the notes end), DO (MOVABLE, FIXED; shown only while FORMAT is
   SOLFEGE), HISTORY (0 now, 1 to 15 back), CHANCE (its tab).
-- Names in the page's 5x7 face, which has small letters: Cm9, A♭maj7♯11, Dm7♭5, G7♭9, E♭/B♭. History chips use a
+- Names in the page's 5x7 face, which has small letters: Cmaj, Cm9, A♭maj7♯11, Dm7♭5, G7♭9, E♭maj/B♭ (a major triad
+  is "maj", so it is not read as a single note). History chips use a
   short form (A♭M7♯11). Roman numerals: capitals for a major third, small letters for minor; ø7, °, °7, +;
   inversions 6, 6/4 (triads), 6/5, 4/3, 4/2 (sevenths); a root outside the key: "out of key" (yellow).
 - Notes spelled from the chord's root by degree (A♭ in Dm7♭5, D♯ in Bmaj7); the root by the key's signature.

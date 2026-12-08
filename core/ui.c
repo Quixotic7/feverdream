@@ -3277,13 +3277,16 @@ static void draw_hscope(gfx *s, int t, int sl)
     g_text(s, 2, 1, "HARMONOSCOPE", 0, 1);
     g_text(s, 126 - g_textw(FMT[f], 1), 1, FMT[f], 0, 1);
     z_view(t, sl, v);
-    if (v[0] == 'H' && v[44] != g_hs_said[t][sl]) {   /* a chord settled: said in words */
+    if (v[0] == 'H' && v[44] != g_hs_said[t][sl]) {   /* a chord has stood a moment: said in words */
         hs_chord sc;
-        const int key = v[12] | v[13] << 8;
+        int key = 0;
         g_hs_said[t][sl] = v[44];
-        if (v[11]) {
-            hs_name(key & 0xfff, key >> 12 & 15, P.root, P.scale, P.t[t].mfxp[sl][2] >= 0.5f, &sc);
-            say("%s", f == 3 ? sc.rwords : sc.words);
+        for (i = 0; i < v[2]; i++)
+            key |= 1 << (v[3 + i] % 12);
+        if (v[2]) {
+            hs_name(key, v[3] % 12, P.root, P.scale, P.t[t].mfxp[sl][2] >= 0.5f, &sc);
+            if (sc.tmpl >= 0)                           /* (a chord with a name: two notes that make none are not said) */
+                say("%s", f == 3 ? sc.rwords : sc.words);
         }
     }
     memset(on, 0, sizeof on);

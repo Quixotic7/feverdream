@@ -1,0 +1,44 @@
+# HARMONOSCOPE keeps the fullest chord (the owner, 7 December 2026: a chord built note by note and let go note by note
+# must not fill the history with its halves, and HOLD must keep the whole chord, not the last note let go).
+speech 1
+tap 42                  # track 2, a synth
+cc 14 127
+tap 3
+cc 14 14
+tap 3
+said HARMONOSCOPE
+wait 1300
+tap 3                   # into it
+cc 14 127               # to its front
+pad 1 100               # built one note at a time
+wait 400
+pad 3 100
+wait 400
+pad 5 100
+wait 400
+said C minor
+shot hs5-built
+pad 5 0                 # let go one at a time: the chord stays
+wait 700
+shot hs6-releasing
+pad 3 0
+wait 700
+pad 1 0
+wait 700
+shot hs7-held
+pad 2 100               # another chord, played at once
+pad 4 100
+pad 6 100
+wait 400
+pad 2 0
+pad 4 0
+pad 6 0
+wait 800
+cc 73 1                 # knob 3: one back in the history is the first chord, whole (six clicks a step)
+cc 73 1
+cc 73 1
+cc 73 1
+cc 73 1
+cc 73 1
+wait 50
+shot hs8-history

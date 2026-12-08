@@ -5,7 +5,7 @@
 // the real ones (♭ ♯ ø °); the page's 5x7 face draws them.
 const F = "♭", S = "♯";
 const T = [
-  ["", "", "major", "", "major", 0, [0, 4, 7], ["R", "3", "5"]],
+  ["maj", "maj", "major", "", "major", 0, [0, 4, 7], ["R", "3", "5"]],
   ["m", "m", "minor", "", "minor", 1, [0, 3, 7], ["R", F + "3", "5"]],
   ["dim", "dim", "diminished", "°", "diminished", 1, [0, 3, 6], ["R", F + "3", F + "5"]],
   ["aug", "aug", "augmented", "+", "augmented", 0, [0, 4, 8], ["R", "3", S + "5"]],

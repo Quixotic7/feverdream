@@ -20,7 +20,7 @@ typedef struct { const char *name, *shortn, *words, *rsuf, *rwords; uint8_t low,
 #define F_ "\x01"
 #define S_ "\x02"
 static const hs_tmpl T[] = {
-    { "", "", "major", "", "major", 0, 3, { 0, 4, 7 }, { "R", "3", "5" } },
+    { "maj", "maj", "major", "", "major", 0, 3, { 0, 4, 7 }, { "R", "3", "5" } },
     { "m", "m", "minor", "", "minor", 1, 3, { 0, 3, 7 }, { "R", F_ "3", "5" } },
     { "dim", "dim", "diminished", "\x04", "diminished", 1, 3, { 0, 3, 6 }, { "R", F_ "3", F_ "5" } },
     { "aug", "aug", "augmented", "+", "augmented", 0, 3, { 0, 4, 8 }, { "R", "3", S_ "5" } },

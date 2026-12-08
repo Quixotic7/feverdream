@@ -2268,9 +2268,12 @@ static int gr_view(const void *st, uint8_t *o)          /* 0.. each voice's step
 }
 
 /* ------------------------------------------------------------------ HARMONOSCOPE (docs/HARMONOSCOPE.md): every note goes
- * through as it came; it keeps which notes make the chord now, for its name (core/hscope.c names it). A chord is the
- * notes held, with the notes begun within HS_JOIN of the newest (an arpeggio named as it builds); it settles HS_SETTLE
- * after its last change and goes into the history, newest first. HOLD off: nothing is shown once no note makes it */
+ * through as it came; it keeps which notes make the chord, for its name (core/hscope.c names it). What sounds now is the
+ * notes held, with the notes begun within HS_JOIN of the newest (an arpeggio named as it builds). The chord is the fullest
+ * of that: it grows as notes are added and stays as they are let go, one by one; it ends when nothing sounds or when a
+ * note comes that it does not hold while one it held has gone. An ended chord of two notes or more goes into the
+ * history, newest first (so no half-built or half-released chord does). It is said once it has stood HS_SETTLE.
+ * Shown: the chord, while any note sounds; with HOLD, until the next one */
 enum { HV_FMT, HV_HOLD, HV_DO, HV_HIST, HV_CHANCE };
 #define HS_JOIN 300
 #define HS_SETTLE 250
@@ -2279,10 +2282,10 @@ enum { HV_FMT, HV_HOLD, HV_DO, HV_HIST, HV_CHANCE };
 typedef struct {
     uint8_t held[128];                                  /* how many times each pitch is held */
     uint8_t rp[HS_REC]; uint32_t rms[HS_REC]; int nrec; /* the notes begun lately, newest last */
-    uint32_t newest, changed;                           /* when the newest note began; when the chord last changed */
-    uint8_t cur[12], ncur;                              /* the chord now: its pitches, lowest first (12 at most) */
-    uint8_t shown[8], nshown, settled, said;            /* what is shown: the chord now, or (HOLD) the last one settled */
-    uint16_t hist[HS_HIST]; uint8_t nhist;              /* settled chords, newest first: the pitch classes (12 bits) and the bass's << 12 */
+    uint32_t newest, changed;                           /* when the newest note began; when the chord last grew */
+    uint8_t peak[12], npeak, ended, spoken, said;       /* the chord: its pitches, lowest first; it has ended; it has been said */
+    uint8_t sounding;                                   /* how many pitches sound now */
+    uint16_t hist[HS_HIST]; uint8_t nhist;              /* ended chords, newest first: the pitch classes (12 bits) and the bass's << 12 */
     uint8_t hold;
 } hs_st;
 static uint16_t hs_key(const uint8_t *p, int n)
@@ -2292,6 +2295,30 @@ static uint16_t hs_key(const uint8_t *p, int n)
     for (i = 0; i < n; i++)
         m |= (uint16_t)(1u << (p[i] % 12));
     return n ? (uint16_t)(m | (p[0] % 12) << 12) : 0;
+}
+static int hs_within(const uint8_t *a, int na, const uint8_t *b, int nb)     /* every pitch of a is in b */
+{
+    int i, j;
+    for (i = 0; i < na; i++) {
+        for (j = 0; j < nb && b[j] != a[i]; j++)
+            ;
+        if (j == nb)
+            return 0;
+    }
+    return 1;
+}
+static void hs_end(hs_st *h)                            /* the chord ends: into the history, unless it is the newest there */
+{
+    const uint16_t key = hs_key(h->peak, h->npeak);
+    if (h->ended)
+        return;
+    h->ended = 1;
+    if (h->npeak < 2 || (h->nhist && h->hist[0] == key))
+        return;
+    memmove(h->hist + 1, h->hist, sizeof h->hist[0] * (HS_HIST - 1));
+    h->hist[0] = key;
+    if (h->nhist < HS_HIST)
+        h->nhist++;
 }
 static void hs_now(hs_st *h)
 {
@@ -2307,26 +2334,19 @@ static void hs_now(hs_st *h)
     for (i = 0; i < 128 && n < 12; i++)
         if (on[i])
             c[n++] = (uint8_t)i;
-    if (n != h->ncur || memcmp(c, h->cur, (size_t)n)) {
-        memcpy(h->cur, c, (size_t)n), h->ncur = (uint8_t)n, h->changed = now, h->settled = 0;
-        if (n || !h->hold) {
-            h->nshown = (uint8_t)(n > 8 ? 8 : n);
-            memcpy(h->shown, c, h->nshown);
-        }
+    h->sounding = (uint8_t)n;
+    if (!n) {
+        if (h->npeak)
+            hs_end(h);
+    } else if (!h->ended && h->npeak && hs_within(c, n, h->peak, h->npeak)) {
+        ;                                               /* notes let go: the chord stays as it was */
+    } else {                                            /* a new chord, or this one grown */
+        if (h->npeak && !h->ended && !hs_within(h->peak, h->npeak, c, n))
+            hs_end(h);                                  /* (a note it did not hold, and one it held gone: the one before has ended) */
+        memcpy(h->peak, c, (size_t)n), h->npeak = (uint8_t)n, h->changed = now, h->spoken = 0, h->ended = 0;
     }
-    if (!n && !h->hold)
-        h->nshown = 0;
-    if (n && !h->settled && now - h->changed >= HS_SETTLE) {   /* it settles: into the history, unless it is the newest there */
-        const uint16_t key = hs_key(c, n);
-        h->settled = 1;
-        if (!h->nhist || h->hist[0] != key) {
-            memmove(h->hist + 1, h->hist, sizeof h->hist[0] * (HS_HIST - 1));
-            h->hist[0] = key;
-            if (h->nhist < HS_HIST)
-                h->nhist++;
-            h->said++;
-        }
-    }
+    if (h->npeak >= 2 && !h->ended && !h->spoken && now - h->changed >= HS_SETTLE)
+        h->spoken = 1, h->said++;
 }
 static void hs_note(void *st, const float *v, const fd_znote *in, fd_zout *out)
 {
@@ -2359,13 +2379,14 @@ static void hs_tick(void *st, const float *v, int64_t from, int64_t to, fd_zout 
 static void hs_reset(void *st) { memset(st, 0, sizeof(hs_st)); }
 /* 0 'H'; 1 a chord is shown (1), notes make one now (2), it has settled (4); 2 how many pitches shown; 3..10 them,
  * lowest first; 11 how many in the history; 12..43 the history, two bytes each, newest first (pitch classes, bass << 12);
- * 44 how many chords have settled, modulo 256 (the Move says each one) */
+ * 44 how many chords have been said, modulo 256 (the Move says the one shown each time it changes) */
 static int hs_view(const void *st, uint8_t *o)
 {
     const hs_st *h = st;
     int i;
-    o[0] = 'H', o[1] = (uint8_t)((h->nshown ? 1 : 0) | (h->ncur ? 2 : 0) | (h->settled ? 4 : 0)), o[2] = h->nshown;
-    memcpy(o + 3, h->shown, h->nshown);
+    const int shown = h->npeak && (h->sounding || h->hold) ? (h->npeak > 8 ? 8 : h->npeak) : 0;
+    o[0] = 'H', o[1] = (uint8_t)((shown ? 1 : 0) | (h->sounding ? 2 : 0) | (h->spoken ? 4 : 0)), o[2] = (uint8_t)shown;
+    memcpy(o + 3, h->peak, (size_t)shown);
     o[11] = h->nhist;
     for (i = 0; i < h->nhist; i++)
         o[12 + 2 * i] = (uint8_t)(h->hist[i] & 0xff), o[13 + 2 * i] = (uint8_t)(h->hist[i] >> 8);
