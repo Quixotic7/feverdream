@@ -1,4 +1,6 @@
 /* SPDX-License-Identifier: MPL-2.0 */
+/* This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not
+ * distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 /* What moves a note's values (docs/M0-AUDIT.md 80): a device's random sources, given new numbers by each note, and
  * what the hand does to a track (how hard a note is struck, the two wheels, pressure). The mappings themselves are
  * the project's (core.h, fd_map); this is the part that reads them as a note starts and as it sounds. A kit's macros
@@ -12,6 +14,7 @@
 
 static float g_x[FD_NT][XS_N];                          /* what the hand is doing on each track, 0..1; the pitch wheel rests at a half */
 static float g_roll[FD_NT][FD_NSLOT][FD_NRND];           /* each device's random sources as its newest note found them */
+static float g_froll[FD_NT][FD_NRND];                   /* the track's random sources as its newest note found them, for the devices no note carries (review B6) */
 static uint8_t g_pre[FD_NT][FD_NSLOT];                   /* its sources were given numbers for a note that has yet to sound (md_late) */
 static uint32_t g_rng;
 static struct { int t; uint32_t inst; const float *roll; float vel; } g_cur;     /* the note md_note was last told of */
@@ -25,7 +28,7 @@ static float rnd01(void)
 void md_init(void)
 {
     int t;
-    memset(g_x, 0, sizeof g_x), memset(g_roll, 0, sizeof g_roll), memset(g_pre, 0, sizeof g_pre);
+    memset(g_x, 0, sizeof g_x), memset(g_roll, 0, sizeof g_roll), memset(g_pre, 0, sizeof g_pre), memset(g_froll, 0, sizeof g_froll);
     for (t = 0; t < FD_NT; t++)
         g_x[t][XS_BEND] = 0.5f;
     g_rng = 0x9E3779B9u;
@@ -33,12 +36,16 @@ void md_init(void)
     g_cur.roll = g_roll[0][0];
 }
 
+static float g_cc11[FD_NT];
+float md_cc11(int t) { return t >= 0 && t < FD_NT ? g_cc11[t] : 0; }
+void md_cc11_set(int t, float v) { if (t >= 0 && t < FD_NT) g_cc11[t] = v < 0 ? 0 : v > 1 ? 1 : v; }
 void md_expr_set(int t, int src, float v)
 {
     if (t >= 0 && t < FD_NT && src > XS_VEL && src < XS_N)
         g_x[t][src] = v < 0 ? 0 : v > 1 ? 1 : v;
 }
 float md_expr(int t, int src) { return t >= 0 && t < FD_NT && src >= 0 && src < XS_N ? g_x[t][src] : 0; }
+float md_far_rnd(int t, int src) { return t >= 0 && t < FD_NT && src >= 0 && src < FD_NRND ? g_froll[t][src] : 0; }
 const float *md_rolled(int t, int slot) { return g_roll[t & (FD_NT - 1)][slot & (FD_NSLOT - 1)]; }
 
 /* a random source as a mapping reads it: 0..1, or both ways about nothing */
@@ -52,13 +59,17 @@ static int on_rnd(const fd_map *m, uint32_t inst) { return m->inst == inst && m-
 void md_note(int t, int slot, uint32_t inst, int *vel)
 {
     const fd_track *k = &P.t[t];
-    int i, any = 0;
+    int i, any = 0, far = 0;
     slot &= FD_NSLOT - 1;
+    for (i = 0; i < k->nmap && !far; i++)               /* a random source on a device no note carries: the same number there, each note (review B6) */
+        far = k->map[i].layer == ML_RND && !(k->map[i].flags & MF_OFF) && m_map_far(k, k->map[i].inst);
     for (i = 0; i < k->nmap && !any; i++)
         any = on_rnd(&k->map[i], inst);
-    if (any && !g_pre[t][slot])
+    if ((any || far) && !g_pre[t][slot])
         for (i = 0; i < FD_NRND; i++)
             g_roll[t][slot][i] = rnd01();
+    if (far)
+        memcpy(g_froll[t], g_roll[t][slot], sizeof g_froll[t]);
     g_pre[t][slot] = 0;
     g_cur.t = t, g_cur.inst = inst, g_cur.roll = g_roll[t][slot];
     for (i = 0; i < k->nmap && any; i++)
@@ -116,6 +127,7 @@ static uint32_t live(int t, uint32_t inst, float *add, int np, uint32_t *w)
 
 uint32_t md_offs(float *add, int np) { return offs(add, np, 0); }
 uint32_t md_live(int t, uint32_t inst, float *add, int np) { return live(t, inst, add, np, 0); }
+void md_offs_wide(float *add, int np) { uint32_t w[FD_NINSTV / 32] = { 0 }; offs(add, np, w); }
 void md_wide(int t, uint32_t inst, float *add, int np, uint32_t *w)
 {
     memset(w, 0, sizeof(uint32_t) * (FD_NINSTV / 32));

@@ -1,9 +1,12 @@
 /* SPDX-License-Identifier: MPL-2.0 */
+/* This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not
+ * distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 /* PING: an example of an instrument made outside the engine (devices/README.md).
  *
  * A struck tone: a sine and one partial above it, both dying away. Eight notes at once. Everything it needs of
  * Feverdream is core/device.h. A note comes with whatever a step locked on it already found: the mask says which of
- * its values, and the note keeps those for as long as it sounds. */
+ * its values, and the note keeps those for as long as it sounds. (With five values the first word of the locks,
+ * lockmask, is all of them; devices/modal reads every word, lockw, for its forty.) */
 #include <math.h>
 #include <string.h>
 
@@ -83,7 +86,7 @@ static int ping_render(void *state, const fd_inctx *x, float *l, float *r, int n
     return live;
 }
 
-static const fd_inclass PING = { 0, sizeof(ping_t), ping_on, ping_off, ping_all_off, ping_render, 0, 0 };
+static const fd_inclass PING = { 0, sizeof(ping_t), ping_on, ping_off, ping_all_off, ping_render, 0, 0, 0 };
 static const fd_valdesc VALUES[P_N] = {
     { P_DECAY, "Decay", "DECAY", FD_V_CONT, 50, 4000, 0.6f, FD_C_EXP, FD_U_MS, 0 },
     { P_PARTIAL, "Partial", "PARTIAL", FD_V_CHOICE, 0, 2, 2, 0, 0, PARTIALS },
@@ -91,6 +94,7 @@ static const fd_valdesc VALUES[P_N] = {
     { P_RELEASE, "Release", "RELEASE", FD_V_CONT, 10, 1000, 0.5f, FD_C_EXP, FD_U_MS, 0 },
     { P_LEVEL, "Level", "LEVEL", FD_V_CONT, 0, 100, 0.8f, FD_C_LIN, FD_U_PCT, 0 },
 };
-static const fd_devdesc DEVICE = { FD_DEVICE_API, "feverdream.ping", "PING", "Ping, a struck tone", 1, P_N, VALUES, 0, &PING };
+/* version 1: a project keeps it beside the uid. flags 0: a synth track's instrument only, not a kit pad's sound */
+static const fd_devdesc DEVICE = { FD_DEVICE_API, "feverdream.ping", "PING", "Ping, a struck tone", 1, P_N, VALUES, 0, &PING, 1, 0 };
 
 const fd_devdesc *fd_device(int i) { return i == 0 ? &DEVICE : 0; }

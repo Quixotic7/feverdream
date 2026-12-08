@@ -1,0 +1,23 @@
+# STRUM: a key its strings cannot play is shown and said, not left silent with no word (review E7). E1 lies below the
+# low E string; E2 is its open note and plays.
+speech 1
+tap 42                  # track 2, a synth
+cc 49 127               # Shift + Step 7 on its sound: the instruments it could be
+step 7
+cc 49 0
+expect ov=15
+cc 14 10                # past SUB ... QUARTET and WAVES
+said STRUM
+tap 3
+expect eng=10
+wait 1300
+page key 2 28           # E1: no string reaches it
+wait 100
+said E1: no string can play it
+page key 2 0
+page key 2 40           # E2, the low string open: it plays
+wait 300
+peak 30
+page key 2 99           # D#7: past the high string's twentieth fret
+wait 100
+said D#7: no string can play it

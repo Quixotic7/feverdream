@@ -1,0 +1,121 @@
+# JUNE on the Move (docs/M0-AUDIT.md 148, docs/DEVICES-PLAN.md 5.1): put on from the list of instruments; its six
+# pages, every value spoken, the chorus and ASSIGN as stepped values, PORTA's OFF; its factory sounds after the
+# person's own; a pad's pressure is the pressure JUNE's MOD LFO answers.
+speech 1
+tap 42                  # track 2, a synth
+cc 49 127               # Shift + Step 7 on its sound: the instruments it could be
+step 7
+cc 49 0
+expect ov=15
+cc 14 7                 # past SUB, FM, PLUCK, MULTI, FM TONE, ELASTICAT and ZONES
+said JUNE
+tap 3
+expect eng=7
+wait 1300
+tap 3                   # into it: its first page, DCO
+expect page=0
+wait 300
+shot ju0-dco
+pad 5 100               # it plays
+wait 60
+expect voices=1
+pad 5 0
+wait 600
+note 0 127              # knob 1: RANGE
+said Range: 8'
+note 0 0
+cc 71 1                 # a stepped value: six clicks a step
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+said Range: 4'
+cc 71 127
+cc 71 127
+cc 71 127
+cc 71 127
+cc 71 127
+cc 71 127
+said Range: 8'
+cc 14 1                 # FILTER
+expect page=1
+wait 300
+shot ju1-filter
+note 2 127              # knob 3: the filter's ENV, both ways about nothing
+said Filter Envelope: 0
+note 2 0
+cc 14 1                 # ENV
+expect page=2
+wait 300
+shot ju2-env
+note 4 127              # knob 5: VCA BY
+said Level By: ENV
+note 4 0
+cc 14 1                 # LFO
+cc 14 1                 # CHORUS
+expect page=4
+note 0 127
+said Chorus: I
+note 0 0
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+said Chorus: I+II
+cc 14 1                 # PLAY
+expect page=5
+wait 300
+shot ju5-play
+note 1 127              # knob 2: PORTA, OFF at its bottom
+said Portamento: off
+note 1 0
+note 0 127              # knob 1: ASSIGN
+said Assign: POLY 1
+note 0 0
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+said Assign: POLY 2
+pad 5 100               # a pad's pressure is the track's pressure, while the pad is down
+press 5 90
+expect xp=90
+press 5 40
+expect xp=40
+pad 5 0
+expect xp=0
+wait 600
+tap 51                  # Back: out to the chain
+cc 49 127               # Shift + press on the sound: its rows, LOAD first
+tap 3
+cc 49 0
+tap 3                   # LOAD: the person's own (none here), then JUNE's factory sounds
+said INIT, a factory sound
+cc 14 3
+said HOOVER, a factory sound
+tap 3
+said Loaded HOOVER on track 2
+expect eng=7
+tap 3                   # into it again, at PLAY: HOOVER's ASSIGN is UNISON
+wait 300
+expect page=5
+note 0 127
+said Assign: UNISON
+note 0 0

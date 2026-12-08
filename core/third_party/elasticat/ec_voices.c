@@ -111,6 +111,22 @@ static int pool_alloc(ec_dsp_t *d)
     return best;
 }
 
+/* a slice voice's envelope, from the track's amp values */
+static void voice_spec(const ec_track_params_t *p, ec_envspec_t *sp)
+{
+    sp->mode = EC_ENV_ADSR;
+    sp->atk = p->env_attack > 0.0001f ? p->env_attack : 0.0001f;
+    if (p->env_mode == EC_ENV_AHR) { sp->dec = 0.0001f; sp->sus = 1.f; }
+    else {
+        sp->dec = p->env_decay > 0.0001f ? p->env_decay : 0.0001f;
+        sp->sus = ec_clampf(p->env_sustain, 0.f, 1.f);
+    }
+    /* 0.6.32 (owner): an infinite amp release (the loop's default) is not for a slice voice: it would ring on for the
+     * 2 s clamp after a 1SHOT reached its end or a HOLD let go; a short release instead */
+    sp->rel = p->env_release >= EC_ENV_INF_SECONDS / 10.f ? 0.02f : ec_clampf(p->env_release, 0.0001f, 2.f);
+    sp->hold = 0.f;
+}
+
 void ec_voice_slice_on(ec_dsp_t *d, int track, const ec_event_t *ev)
 {
     if (track < 0 || track >= EC_TRACKS) return;
@@ -173,6 +189,7 @@ void ec_voice_slice_on(ec_dsp_t *d, int track, const ec_event_t *ev)
     double lo = ec_clampd(sf < ef ? sf : ef, 0.0, F - 2.0);
     double hi = ec_clampd(sf > ef ? sf : ef, lo + 1.0, F - 1.0);
     int cont = (mode == 3 || mode == 5);
+    v->slo = lo, v->shi = hi;                  /* (Feverdream: the slice's own ends, for a play mode changed later) */
     v->read_lo = cont ? 0.0 : lo;
     v->read_hi = cont ? F - 1.0 : hi;
     v->reset_frame = ec_clampd(rev ? ef : sf, v->read_lo, v->read_hi);
@@ -193,17 +210,7 @@ void ec_voice_slice_on(ec_dsp_t *d, int track, const ec_event_t *ev)
     v->sweep = 0.0;
     v->pos = v->reset_frame;
 
-    v->spec.mode = EC_ENV_ADSR;
-    v->spec.atk = p->env_attack > 0.0001f ? p->env_attack : 0.0001f;
-    if (p->env_mode == EC_ENV_AHR) { v->spec.dec = 0.0001f; v->spec.sus = 1.f; }
-    else {
-        v->spec.dec = p->env_decay > 0.0001f ? p->env_decay : 0.0001f;
-        v->spec.sus = ec_clampf(p->env_sustain, 0.f, 1.f);
-    }
-    /* 0.6.32 (owner): an infinite amp release (the loop's default) is not for a slice voice: it would ring on for the
-     * 2 s clamp after a 1SHOT reached its end or a HOLD let go; a short release instead */
-    v->spec.rel = p->env_release >= EC_ENV_INF_SECONDS / 10.f ? 0.02f : ec_clampf(p->env_release, 0.0001f, 2.f);
-    v->spec.hold = 0.f;
+    voice_spec(p, &v->spec);
     ec_env_reset(&v->env);
     ec_env_trigger(&v->env, &v->spec, -1, 0, fs);
 
@@ -323,4 +330,118 @@ void ec_voices_process(ec_dsp_t *d, int track, float *L, float *R, int n)
             }
         }
     }
+}
+
+/* ------------------------------------------------------------ Feverdream: a sounding slice follows its values
+ * (docs/DEVICES-PLAN.md 7.1). A voice took its rate, direction, play mode and envelope at the strike; now a value
+ * turned while it sounds changes it within the chunk, the read going on from where it is (no jump, so no click). */
+
+/* the read rate's factor from SYNC and RATE (as at the strike) */
+static double voice_rr(const ec_dsp_t *d, const ec_track_t *t, const ec_voice_t *v, const ec_track_params_t *p)
+{
+    const int tempo_mode = t->mode == EC_WARP_TEMPO_VARISPEED;
+    const double synced = (v->kind == 0 && !tempo_mode) ? 1.0 : (double)d->bpm / (t->src_bpm > 1.0 ? t->src_bpm : 1.0);
+    return p->slice_sync ? synced : (p->slice_rate > 0.03125f ? p->slice_rate : 0.03125);
+}
+
+/* the voice reads at frame `at` from here on, in its play mode */
+static void voice_place(ec_voice_t *v, double at)
+{
+    switch (v->play_mode) {
+    case 2: case 5: v->loop_pos = at; break;
+    case 4: v->sweep = at - v->read_lo; break;
+    default:
+        if (v->play_mode == 0) {                       /* (a 1SHOT ends when it has read its slice's length) */
+            const double togo = v->reverse ? at - v->read_lo : v->read_hi - at;
+            v->sweep = v->range - togo;
+        }
+        v->reset_frame = v->reverse ? at + v->sweep : at - v->sweep;
+        break;
+    }
+    v->pos = at;
+}
+
+/* a copy of voice vi takes its place and slot; vi fades out as a stolen voice does (20 ms). The copy's index, or vi */
+static int voice_copy(ec_dsp_t *d, int vi)
+{
+    ec_track_t *t = &d->tr[d->v[vi].track];
+    const int slot = d->v[vi].slot, nv = pool_alloc(d);
+    if (nv == vi || !d->v[vi].used) return vi;
+    d->v[nv] = d->v[vi];
+    voice_steal(d, vi);
+    d->v[nv].serial = ++d->serial;
+    if (slot >= 1 && slot <= 32) t->slot_voice[slot] = (int16_t)nv;
+    return nv;
+}
+
+void ec_voice_follow(ec_dsp_t *d, int track, const ec_track_params_t *was)
+{
+    ec_track_t *t = &d->tr[track];
+    const ec_track_params_t *p = &t->p;
+    const int wm = ec_clampi(was->slice_play_mode - 1, 0, 5), m = ec_clampi(p->slice_play_mode - 1, 0, 5);
+    const double dp = ec_midiratio(ec_clampf(p->pitch, -48.f, 48.f) - ec_clampf(was->pitch, -48.f, 48.f));
+    for (int vi = 0; vi < EC_VOICE_POOL; ++vi) {
+        ec_voice_t *v = &d->v[vi];
+        if (!v->used || v->track != track || v->stealing) continue;
+        {                                              /* the envelope: the stage it is in */
+            ec_envspec_t sp;
+            voice_spec(p, &sp);
+            ec_env_respec(&v->env, &v->spec, &sp, d->fs);
+            v->spec = sp;
+        }
+        {                                              /* the rate: SYNC, RATE, and the track's PITCH moved since */
+            const double k = voice_rr(d, t, v, p) / voice_rr(d, t, v, was);
+            v->rate *= k * (v->kind == 0 && t->mode != EC_WARP_TEMPO_VARISPEED ? dp : 1.0);
+            if (v->kind == 1) v->grate *= dp;
+        }
+        if ((p->slice_reverse ? 1 : 0) != v->reverse) {          /* the other way, from where it is */
+            const double at = voice_pos(v);
+            v->reverse ^= 1;
+            v->rate = -v->rate;
+            voice_place(v, at);
+        }
+        if (m != v->play_mode && wm == v->play_mode) {         /* another play mode, from where it is */
+            const double at = voice_pos(v), F = t->frames;
+            const int cont = m == 3 || m == 5;
+            const double lo = cont ? 0.0 : v->slo, hi = cont ? F - 1.0 : v->shi;
+            if (at < lo || at > hi) v = &d->v[vi = voice_copy(d, vi)];   /* (outside the new bounds: a crossfade to its start) */
+            v->play_mode = m;
+            v->read_lo = lo, v->read_hi = hi;
+            v->range = hi - lo > 1.0 ? hi - lo : 1.0;
+            v->reset_frame = v->reverse ? v->shi : v->slo;
+            voice_place(v, at < lo || at > hi ? v->reset_frame : at);
+            if (at < lo || at > hi) { v->sweep = 0.0; v->loop_pos = v->reset_frame; }
+        }
+        if (v->kind == 1) {                            /* a grain cloud's next grains */
+            v->gsize = ec_clampf(p->grain_size, 0.002f, 0.5f);
+            v->goverlap = ec_clampf(p->grain_density, 1.f, 64.f);
+            v->grandom = ec_clampf(p->grain_jitter + p->mode_macro * 0.03f, 0.f, 0.25f);
+        }
+    }
+}
+
+/* Feverdream: the slice a held key plays has moved (its count turned): the voice in slot `from` goes on in the new
+ * slice `ev` names, at the same share of it, with its envelope where it was; the old read fades out over 20 ms */
+int ec_dsp_slice_move(ec_dsp_t *d, int track, int from, const ec_event_t *ev)
+{
+    if (track < 0 || track >= EC_TRACKS || from < 1 || from > 32) return 0;
+    ec_track_t *t = &d->tr[track];
+    const int vi = t->slot_voice[from];
+    if (vi < 0 || !d->v[vi].used) return 0;
+    ec_voice_t *o = &d->v[vi];
+    const double sw = o->shi - o->slo > 1.0 ? o->shi - o->slo : 1.0;
+    const double share = ec_clampd((voice_pos(o) - o->slo) / sw, 0.0, 1.0);
+    const ec_env_t env = o->env;
+    const int32_t left = o->slot_left;
+    const float vel = o->vel;
+    voice_steal(d, vi);
+    ec_voice_slice_on(d, track, ev);
+    const int nv = t->slot_voice[ec_clampi(ev->slice, 1, 32)];
+    if (nv < 0 || nv == vi) return 0;
+    ec_voice_t *v = &d->v[nv];
+    v->env = env;
+    v->slot_left = left;
+    v->vel = vel;
+    voice_place(v, v->slo + share * (v->shi - v->slo));
+    return 1;
 }

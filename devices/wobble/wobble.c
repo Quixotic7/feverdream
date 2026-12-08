@@ -1,4 +1,6 @@
 /* SPDX-License-Identifier: MPL-2.0 */
+/* This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not
+ * distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 /* WOBBLE: an example of a device made outside the engine (devices/README.md).
  *
  * It is a low-pass filter whose cutoff swings up and down in time with the clock. Everything it needs of Feverdream
@@ -49,6 +51,6 @@ static const fd_valdesc VALUES[W_NV] = {
     { W_CUTOFF, "Cutoff", "CUTOFF", FD_V_CONT, 60, 18000, 0.8f, FD_C_EXP, FD_U_HZ, 0 },
     { W_RES, "Resonance", "RESONANCE", FD_V_CONT, 0, 100, 0.4f, FD_C_LIN, FD_U_PCT, 0 },
 };
-static const fd_devdesc DEVICE = { FD_DEVICE_API, "feverdream.wobble", "WOBBLE", "Wobble filter", 1, W_NV, VALUES, &WOBBLE, 0 };
+static const fd_devdesc DEVICE = { FD_DEVICE_API, "feverdream.wobble", "WOBBLE", "Wobble filter", 1, W_NV, VALUES, &WOBBLE, 0, 1, 0 };     /* version 1, no flags */
 
 const fd_devdesc *fd_device(int i) { return i == 0 ? &DEVICE : 0; }

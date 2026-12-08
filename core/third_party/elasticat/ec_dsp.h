@@ -499,6 +499,8 @@ float ec_xf_env_seconds(float v, int env_range);
 int ec_dsp_note_on(ec_dsp_t *dsp, int offset, int track, int length);
 int ec_dsp_loop_key(ec_dsp_t *dsp, int offset, int track, int key, int pressed, int flags);
 int ec_dsp_transport(ec_dsp_t *dsp, int offset, int start, int reset);
+/* Feverdream: the voice in slice slot `from` goes on as the slice ev names (a held key's slice moved), 1 if one did */
+int ec_dsp_slice_move(ec_dsp_t *dsp, int track, int from, const ec_event_t *ev);
 
 #ifdef __cplusplus
 }

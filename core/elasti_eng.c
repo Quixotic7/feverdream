@@ -1,4 +1,6 @@
 /* SPDX-License-Identifier: MPL-2.0 */
+/* This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not
+ * distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 /* Elasticat's sound engine (docs/M0-AUDIT.md 103), built as one piece with one track to an engine. Its files are in
  * third_party/elasticat as Elasticat FM-1 has them, but for a licence line and the guard that lets EC_TRACKS be set. */
 #define EC_TRACKS 1

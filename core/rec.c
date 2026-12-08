@@ -1,4 +1,6 @@
 /* SPDX-License-Identifier: MPL-2.0 */
+/* This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not
+ * distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 /* The recorder (docs/M0-AUDIT.md 29): sound written into an audio track's clip as it arrives.
  *
  * What it writes is one of four things: the input the host hands over (both sides as one, the left alone, the right
@@ -26,6 +28,8 @@
 static fd_rec R;
 static const float *g_inl, *g_inr;      /* the host's input for the block being made; 0: none */
 static const float *g_cl, *g_cr;        /* the same, for the stretch being made */
+static const float *g_tl, *g_tr;        /* what comes into the track that records (RS_TRACK), for the stretch being made; 0: nothing */
+void rc_feed(const float *l, const float *r) { g_tl = l, g_tr = r; }
 static float g_peak;
 static int g_count, g_landing;
 static int64_t g_max;                   /* the tick a recording on the bar is ended at whatever is asked: sixteen bars */
@@ -43,7 +47,7 @@ int rc_start(int t, int c, int slot, int src, int lat, float *buf, int cap)
         return 0;
     memset(&R, 0, sizeof R);
     R.t = t, R.c = c, R.slot = slot, R.src = src, R.buf = buf, R.cap = cap;
-    R.lat = src == RS_MIX || lat < 0 ? 0 : lat > FD_SR / 2 ? FD_SR / 2 : lat;
+    R.lat = src == RS_MIX || src > RS_TRACK || (src == RS_TRACK && P.t[t].afrom > 2) || lat < 0 ? 0 : lat > FD_SR / 2 ? FD_SR / 2 : lat;       /* (only what comes through a converter is late) */
     R.end = -1;
     g_count = g_count % 99 + 1;
     R.name[0] = 'R', R.name[1] = 'E', R.name[2] = 'C', R.name[3] = ' ';
@@ -157,6 +161,12 @@ void rc_tap(const float *l, const float *r, int n)
 {
     const float *a = R.src == RS_MIX ? l : R.src == RS_RIGHT ? g_cr : g_cl, *b = R.src == RS_MIX ? r : R.src == RS_LEFT ? g_cl : g_cr;
     int i;
+    if (R.src == RS_TRACK) {                            /* the track's own input: the mix, or what dsp.c handed over for this stretch */
+        const int mix = P.t[R.t & (FD_NT - 1)].afrom == AF_MIX;
+        a = mix ? l : g_tl, b = mix ? r : g_tr;
+    } else if (R.src > RS_TRACK)                        /* a track as it left its fader */
+        a = g_tl, b = g_tr;
+    g_tl = g_tr = 0;
     ring_write(l, r, n);
     if (g_cl) {
         float pk = g_peak * 0.996f;

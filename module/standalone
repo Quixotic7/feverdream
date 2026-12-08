@@ -1,5 +1,7 @@
 #!/bin/sh
 # SPDX-License-Identifier: MPL-2.0
+# This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not
+# distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/.
 # Installed as <module dir>/standalone: what Schwung's Tools menu runs (through its launch-standalone.sh, which has
 # stopped Move by now and starts it again when this exits). After movy's launcher (schwung-movy standalone/launch.sh).
 DIR="$(cd "$(dirname "$0")" && pwd)"

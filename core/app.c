@@ -1,3 +1,6 @@
+/* SPDX-License-Identifier: MPL-2.0 */
+/* This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not
+ * distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 /* The app: the core's parts tied together and kept apart across the two threads (docs/ARCHITECTURE.md 3).
  * For now one mutex with priority inheritance; see core.h. Files are only ever touched outside it. */
 #include <dirent.h>
@@ -94,10 +97,12 @@ int fd_led(int is_cc, int n) { return (int)(is_cc ? g_lcc[n & 127] : g_lnote[n &
 static int load_slot(int t, int s)                      /* 0: its file could not be read */
 {
     char path[160];
+    int zones;
     app_lock();
     memcpy(path, P.t[t].slot[s].path, sizeof path);
+    zones = P.t[t].type == TY_SYNTH && P.t[t].engine == EN_ZONES;
     app_unlock();
-    if (s == 0 && mu_is_file(path))                     /* a MULTI's instrument is named there: no sound of this kind, and multi.c reads it */
+    if ((s == 0 && mu_is_file(path)) || zones)          /* a MULTI's instrument is named there, or a ZONES track's zones' sounds: multi.c reads them */
         return 1;
     if (!path[0] && (P.t[t].type == TY_KIT || P.t[t].type == TY_EMPTY || P.t[t].type == TY_SYNTH)) {       /* (a synth track names a sound only for an ELASTICAT: docs/M0-AUDIT.md 103) */            /* a kit's pad that holds nothing: no sound, and nothing missing */
         d_sample_none(t, s);
@@ -228,8 +233,10 @@ void fd_init(const char *data_dir)
         c_more_set(st_setting_more());
         g_more_kept = c_more_pack();
     }
-    {   /* what the engine plays is always kept, the last half minute of it, for Grab (docs/DESIGN.md 10): eight bars at 64 beats a minute and faster */
-        const int frames = FD_SR * 31;
+    {   /* what the engine plays is always kept, the last 35 seconds of it, for Grab (docs/DESIGN.md 10): eight bars at 64
+         * beats a minute and faster, with the part of a bar played since the last bar line, which a grab leaves out
+         * (docs/M0-AUDIT.md 130: 31 seconds held eight bars for certain only from about 70) */
+        const int frames = FD_SR * 35;
         float *ring = calloc((size_t)frames * 2, sizeof(float));
         rc_ring(ring, ring ? frames : 0);
     }
@@ -312,6 +319,20 @@ int fd_midi_out_take(uint8_t out[][4], int max)
     pthread_mutex_unlock(&g_mu);
     for (i = 0; i < n; i++)
         out[i][0] = (uint8_t)(ev[i].st >> 4), out[i][1] = ev[i].st, out[i][2] = ev[i].d1, out[i][3] = ev[i].d2;
+    return n;
+}
+
+void fd_midi_split(int on) { q_midi_split(on); }
+int fd_midi_page_take(uint8_t out[][4], int max, int pages)
+{
+    fd_mev ev[32];
+    int n, i;
+    pthread_mutex_lock(&g_mu);
+    q_midi_pages(pages);
+    n = pages ? q_midi_page_take(ev, max < 32 ? max : 32) : 0;
+    pthread_mutex_unlock(&g_mu);
+    for (i = 0; i < n; i++)
+        out[i][0] = (uint8_t)ev[i].t, out[i][1] = ev[i].st, out[i][2] = ev[i].d1, out[i][3] = ev[i].d2;
     return n;
 }
 
@@ -413,6 +434,7 @@ static void power_feed(const uint8_t p[4])
  * under the sound's lock. If the engine refuses it the host is pointed back. A new project is the same with the
  * engine's own empty one. A copy saves the open project and copies its folder; forgetting takes a folder away, never
  * the open one's. Nothing of this happens while a recording is under way or waiting to be put away. */
+static struct { unsigned seq; int ok, what; char msg[96]; } g_pj;     /* how the last thing asked of the projects went, for the page */
 static void proj_step(void)
 {
     const int what = C.proj_ask;
@@ -533,6 +555,119 @@ static void proj_step(void)
     pthread_mutex_lock(&g_mu);
     C.proj_ask = PROJ_NONE;
     c_proj_done(what, ok, ok ? name : why);
+    g_pj.ok = ok, g_pj.what = what, snprintf(g_pj.msg, sizeof g_pj.msg, "%s", ok ? name : why), g_pj.seq++;
+    pthread_mutex_unlock(&g_mu);
+}
+
+/* The page's projects on the Move (the owner, 7 December 2026: name, save and open projects kept on the Move from the
+ * page's browser). what 0: the list, as a line of JSON: the open one, every one, and how the last thing asked of them
+ * went. what 1 to 8: one of PROJ_OPEN .. PROJ_RENAME asked, as the Move's own PROJECTS list asks it; name: the
+ * project's folder, or the new name for SAVE AS and RENAME (a space becomes an underscore). The work is proj_step's,
+ * on the app's thread. Returns the list's length; or 1 asked, 0 refused (something else is being done) */
+int fd_proj_page(int what, const char *name, char *out, int cap)
+{
+    if (what == 0) {
+        static char names[64][160];
+        int n, i, at;
+        pthread_mutex_lock(&g_mu);
+        n = st_project_list(names, 64);
+        at = snprintf(out, (size_t)cap, "{\"open\":\"%s\",\"seq\":%u,\"ok\":%d,\"what\":%d,\"busy\":%d,\"msg\":\"", st_project_name(), g_pj.seq, g_pj.ok, g_pj.what, C.proj_ask != PROJ_NONE);
+        for (i = 0; g_pj.msg[i] && at < cap - 8; i++)
+            if (g_pj.msg[i] != '"' && g_pj.msg[i] != '\\' && (unsigned char)g_pj.msg[i] >= 32)
+                out[at++] = g_pj.msg[i];
+        pthread_mutex_unlock(&g_mu);
+        at += snprintf(out + at, (size_t)(cap - at), "\",\"list\":[");
+        for (i = 0; i < n && at < cap - 64; i++)
+            at += snprintf(out + at, (size_t)(cap - at), "%s\"%s\"", i ? "," : "", names[i]);
+        at += snprintf(out + at, (size_t)(cap - at), "]}");
+        return at < cap ? at : cap - 1;
+    }
+    if (what < PROJ_OPEN || what > PROJ_RENAME)
+        return 0;
+    {
+        char nm[64];
+        int i, ok = 0;
+        for (i = 0; name && name[i] && i < 63; i++)
+            nm[i] = name[i] == ' ' ? '_' : name[i];
+        nm[i] = 0;
+        pthread_mutex_lock(&g_mu);
+        if (C.proj_ask == PROJ_NONE) {
+            snprintf(C.proj_name, sizeof C.proj_name, "%s", what == PROJ_NEW || what == PROJ_COPY || what == PROJ_SAVE || what == PROJ_INCR ? "" : nm);
+            C.proj_ask = what, ok = 1;
+        }
+        pthread_mutex_unlock(&g_mu);
+        return ok;
+    }
+}
+
+/* SAVE REPORT (docs/DEVICES-PLAN.md 8): one file to attach to a report of a fault. What this build is, the open
+ * project whole, as its own file has it, and the end of the host's log, in one JSON file in the data folder's
+ * reports/. The project is copied under the lock and written out here, outside it, as a save is. */
+static void json_str(FILE *f, const char *s, size_t n)
+{
+    size_t i;
+    fputc('"', f);
+    for (i = 0; i < n; i++) {
+        const unsigned char c = (unsigned char)s[i];
+        if (c == '"' || c == '\\') fputc('\\', f), fputc(c, f);
+        else if (c == '\n') fputs("\\n", f);
+        else if (c < 32 || c == 127) fprintf(f, "\\u%04x", c);
+        else if (c > 127) fputc('?', f);                  /* (the log's start may cut a letter in two: what is written stays JSON) */
+        else fputc(c, f);
+    }
+    fputc('"', f);
+}
+static void report_step(void)
+{
+    enum { LOGMAX = 262144 };
+    fd_project *cp;
+    char *proj = 0, *text = 0, *log = 0, name[64] = "", made[32], pname[64];
+    size_t pn = 0, tn = 0, ln = 0;
+    const char *lp = fd_host_log_path();
+    const time_t now = time(0);
+    struct tm tm;
+    int ok = 0;
+    FILE *f;
+    if (!C.rep_ask)
+        return;
+    if ((cp = malloc(sizeof *cp))) {
+        pthread_mutex_lock(&g_mu);
+        *cp = P;
+        pthread_mutex_unlock(&g_mu);
+        proj = st_to_text(cp, &pn);
+        free(cp);
+    }
+    if (lp && (f = fopen(lp, "rb"))) {                  /* the log's end: the newest of it is what a fault left */
+        long sz;
+        fseek(f, 0, SEEK_END), sz = ftell(f);
+        if (sz > LOGMAX)
+            fseek(f, sz - LOGMAX, SEEK_SET), sz = LOGMAX;
+        else
+            fseek(f, 0, SEEK_SET);
+        if (sz > 0 && (log = malloc((size_t)sz)))
+            ln = fread(log, 1, (size_t)sz, f);
+        fclose(f);
+    }
+    localtime_r(&now, &tm);
+    strftime(made, sizeof made, "%Y-%m-%d %H:%M:%S", &tm);
+    snprintf(pname, sizeof pname, "%s", st_project_name());
+    if (proj && (f = open_memstream(&text, &tn))) {
+        fprintf(f, "{\"feverdream-report\": 1,\n\"version\": \"%s\",\n\"commit\": \"%s\",\n\"made\": \"%s\",\n\"host\": \"%s\",\n\"project-name\": ",
+                fd_version(), fd_commit(), made, lp ? "move" : "desk");
+        json_str(f, pname, strlen(pname));
+        fputs(",\n\"project\": ", f);
+        fwrite(proj, 1, pn, f);
+        fputs(",\n\"log\": ", f);
+        if (log) json_str(f, log, ln);
+        else fputs("null", f);
+        fputs("\n}\n", f);
+        if (fclose(f) == 0)
+            ok = st_report_write(text, tn, name, sizeof name);
+    }
+    free(proj), free(log), free(text);
+    pthread_mutex_lock(&g_mu);
+    C.rep_ask = 0;
+    c_report_done(ok, name);
     pthread_mutex_unlock(&g_mu);
 }
 
@@ -551,6 +686,7 @@ static void lib_step(void)
     if (!what)
         return;
     snprintf(sub, sizeof sub, "%s", C.lib_sub), snprintf(name, sizeof name, "%s", C.lib_name);
+    const int chain = kit && (!strcmp(sub, "chains") || !strcmp(sub, "synth-chains"));      /* a kit with the track's effects, kept in a folder of its own (docs/M0-AUDIT.md 138); a synth's (139) */
     if (what == LIB_SAVE_PRESET || what == LIB_SAVE_KIT) {
         char base[24];
         snprintf(base, sizeof base, "%.23s", name);
@@ -558,7 +694,7 @@ static void lib_step(void)
         if (!ok)
             snprintf(why, sizeof why, "There is no room for another name");
     }
-    snprintf(ksub, sizeof ksub, "kits/%.30s", name);
+    snprintf(ksub, sizeof ksub, "%s/%.30s", chain ? sub : "kits", name);
     if (!st_lib_dir(ksub, sdir, (int)sizeof sdir - 8))
         sdir[0] = 0;
     strcat(sdir, "/sounds");
@@ -568,7 +704,7 @@ static void lib_step(void)
         if (!ok)
             break;
         pthread_mutex_lock(&g_mu);
-        text = kit ? st_kit_text(&P, t, name, &n) : st_preset_text(&P, t, place, m_cur_slot(&P.t[t]), name, &n);
+        text = kit ? st_kit_text(&P, t, name, &n, chain) : st_preset_text(&P, t, place, m_cur_slot(&P.t[t]), name, &n);
         for (i = 0; i < FD_NSLOT && kit; i++)           /* the sounds the project stores for this kit's pads and their layers */
             if (P.t[t].slot[i].src == SRC_SAMPLE && !strncmp(P.t[t].slot[i].path, "proj:", 5) && strlen(P.t[t].slot[i].path) < 64)
                 snprintf(refs[nrefs++], 64, "%s", P.t[t].slot[i].path);
@@ -597,7 +733,9 @@ static void lib_step(void)
             fd_prep p;
             fd_reply r;
             memset(&k, 0, sizeof k), memset(&r, 0, sizeof r);
-            k.op = (uint16_t)(kit ? FC_KIT_LOAD : FC_PRESET_LOAD), k.t = (int16_t)t, k.c = -1, k.dv = -1, k.pad = -1, k.a = place;
+            const int synth = chain && !strcmp(sub, "synth-chains");        /* a synth's chain is its instrument's preset with more (docs/M0-AUDIT.md 139) */
+            const int conv = chain && C.lib_conv != 0;                      /* .. and one of the other kind's makes the track that kind, asked first (docs/DEVICES-PLAN.md 7.4) */
+            k.op = (uint16_t)(kit && !synth ? FC_KIT_LOAD : FC_PRESET_LOAD), k.t = (int16_t)t, k.c = -1, k.dv = -1, k.pad = -1, k.a = synth ? -1 : place, k.b = chain | conv << 1;
             fd_cmd_prepare(&k, text, (int)n, &p);
             pthread_mutex_lock(&g_mu);
             ok = fd_cmd_apply2(&k, text, (int)n, &p, &r);
@@ -608,7 +746,7 @@ static void lib_step(void)
         }
         break;
     default:
-        ok = st_lib_remove(kit ? "kits" : sub, name, kit);
+        ok = st_lib_remove(kit ? (chain ? sub : "kits") : sub, name, kit);
         if (!ok)
             snprintf(why, sizeof why, "It could not be taken away");
         break;
@@ -629,10 +767,12 @@ static void lib_step(void)
 static struct { int row, dir, n, at, stage; char file[NWARM][520]; } g_warm = { -1, 0, 0, 0, 0, { { 0 } } };
 static void warm_list(int row)                          /* the files of the kit on that row of the list */
 {
-    const int moves = row >= C.lib_mine;
+    const int moves = C.lib_kit == 1 && row >= C.lib_mine, other = C.lib_kit == 2 && row >= C.lib_mine;
     char name[48], rel[160], *text = 0;
     size_t n = 0;
+    char sub[48];
     pthread_mutex_lock(&g_mu);
+    snprintf(sub, sizeof sub, "%s", other ? C.lib_osub : C.lib_sub);     /* kits, chains or a synth's chains (docs/M0-AUDIT.md 139); the other kind's racks (7.4) */
     c_ov_item(row, name, sizeof name);
     snprintf(rel, sizeof rel, "%s", moves ? C.browse[row % NBROWSE] : "");
     if (!moves)
@@ -650,7 +790,7 @@ static void warm_list(int row)                          /* the files of the kit 
         free(k), free(text);
     } else {                                            /* one of the person's own: the sounds kept beside it */
         char ksub[96], sdir[400];
-        snprintf(ksub, sizeof ksub, "kits/%.30s", name);
+        snprintf(ksub, sizeof ksub, "%s/%.30s", sub, name);
         if (st_lib_dir(ksub, sdir, (int)sizeof sdir - 8)) {
             DIR *d;
             struct dirent *e;
@@ -818,6 +958,7 @@ static int intro_draw(gfx *s, uint32_t now)
     return 1;
 }
 
+static volatile int g_leave_ask;                        /* the page asked to leave (fd_leave_ask) */
 int fd_ui_step(uint32_t now_ms)
 {
     uint8_t p[4];
@@ -896,6 +1037,7 @@ int fd_ui_step(uint32_t now_ms)
     lib_step();
     warm_step();
     proj_step();
+    report_step();
     if (g_speech_kept != P.speech || g_pads_kept != c_padfn_pack() || g_more_kept != c_more_pack()) {                    /* how it speaks is the host's own and no project's (docs/M0-AUDIT.md 46): kept in a file of
                                                            its own when it changes, whoever changed it, here where files may be written */
         const int mode = P.speech;
@@ -929,8 +1071,12 @@ int fd_ui_step(uint32_t now_ms)
             pthread_mutex_unlock(&g_wmu);
         }
     }
-    return c_leave();
+    return c_leave() ? c_leave() : g_leave_ask;
 }
+/* The page's EXIT TO MOVE (plat/net/serve.c, message 7). The server's thread never touches the engine or the control
+ * state: it only raises this, and the control thread's next step leaves as Setup's EXIT does (the project kept as
+ * every leaving keeps it). */
+void fd_leave_ask(void) { g_leave_ask = 1; }
 
 int fd_frame(uint8_t packed[1024], uint32_t now_ms)
 {

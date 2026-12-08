@@ -1,3 +1,6 @@
+/* SPDX-License-Identifier: MPL-2.0 */
+/* This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not
+ * distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 /* The desk's platform: the app run headless on a simulated clock from a script of surface gestures, the screen
  * written as PGM pictures (4x), the sound as a WAV, the words as lines. No hardware, no threads: the audio and the
  * control take turns. After EvilGenius for Move's simulator, the same author's.
@@ -16,6 +19,7 @@
  *     state NAME             the state line, printed
  *     expect WORD            the state line must contain WORD (name=value), or the run fails
  *     said TEXT              something said since the last 'said' must contain TEXT, or the run fails
+ *     nosaid [TEXT]          nothing said since the last 'said' or 'nosaid' (or nothing containing TEXT), or the run fails
  *     led note|cc N V        that control's light must be V, or the run fails
  *     peak MIN               the loudest sample since the last 'peak' must be at least MIN (0: must be silent)
  *     wav PATH               the sound from here on into PATH */
@@ -25,6 +29,8 @@
 
 #include "cmd.h"
 #include "fd.h"
+extern char g_drawn[2048];             /* (core/gfx.c: the small face's words, while g_drawn_on) */
+extern int g_drawn_on;
 
 static uint32_t now;
 static uint64_t frames_done;
@@ -116,6 +122,7 @@ int main(int argc, char **argv)
         else if (!strcmp(cmd, "tap")) { midi(0xB0, atoi(a), 127); run(30); midi(0xB0, atoi(a), 0); run(30); }
         else if (!strcmp(cmd, "step")) { midi(0x90, 15 + atoi(a), 100); run(40); midi(0x80, 15 + atoi(a), 0); run(40); }
         else if (!strcmp(cmd, "hold")) { midi(0x90, 15 + atoi(a), 100); run((uint32_t)atoi(b)); }
+        else if (!strcmp(cmd, "press")) { midi(0xA0, 67 + atoi(a), atoi(b)); run(2); }     /* a pad's pressure: press PAD VALUE */
         else if (!strcmp(cmd, "pad")) { midi(atoi(b) ? 0x90 : 0x80, 67 + atoi(a), atoi(b)); run(2); }
         else if (!strcmp(cmd, "speech")) fd_test_speech(atoi(a));
         else if (!strcmp(cmd, "intro")) {               /* the picture at launch, from its file, starting now; "intro on|off": is it showing? */
@@ -123,7 +130,24 @@ int main(int argc, char **argv)
             else if (!fd_intro_file(a)) { printf("FAIL line %d: no picture in %s\n", ln, a); fails++; }
         }
         else if (!strcmp(cmd, "shot")) printf("shot %-18s %5d dots lit, %u ms\n", a, shot(argv[2], a), (unsigned)now);
-        else if (!strcmp(cmd, "state")) {
+        else if (!strcmp(cmd, "drew") || !strcmp(cmd, "nodrew")) {    /* drew WORDS: the screen now shows them, whole, in the small face (nodrew: it does not) */
+            const char *want = strstr(line, "drew") + 5;
+            char w[120];
+            int had;
+            snprintf(w, sizeof w, "|%s", want);
+            w[strcspn(w, "\r\n")] = 0;
+            for (char *e = w + strlen(w); e > w && e[-1] == ' '; )
+                *--e = 0;
+            strcat(w, "|");
+            snprintf(g_drawn, sizeof g_drawn, "|"), g_drawn_on = 1;
+            fd_frame(screen, now);
+            g_drawn_on = 0;
+            had = strstr(g_drawn, w) != 0;
+            if (had != !strcmp(cmd, "drew")) {
+                printf("FAIL line %d: %s %s in: %.600s\n", ln, cmd, w, g_drawn);
+                fails++;
+            }
+        } else if (!strcmp(cmd, "state")) {
             fd_describe(d, sizeof d);
             printf("state %-12s %s\n", a, d);
         } else if (!strcmp(cmd, "expect")) {
@@ -135,6 +159,18 @@ int main(int argc, char **argv)
                 printf("FAIL line %d: expected %s in: %s\n", ln, a, d);
                 fails++;
             }
+        } else if (!strcmp(cmd, "nosaid")) {            /* nothing said since the last check, or nothing with TEXT in it */
+            const char *want = strstr(line, "nosaid") + 6;
+            char w[200];
+            while (*want == ' ') want++;
+            snprintf(w, sizeof w, "%s", want);
+            while (strlen(w) && (w[strlen(w) - 1] == '\n' || w[strlen(w) - 1] == ' '))
+                w[strlen(w) - 1] = 0;
+            if (w[0] ? strstr(said, w) != 0 : said[0] != 0) {
+                printf("FAIL line %d: said: %.300s\n", ln, said);
+                fails++;
+            }
+            said[0] = 0;
         } else if (!strcmp(cmd, "said")) {
             const char *want = strstr(line, "said") + 5;
             char w[200];
@@ -175,10 +211,12 @@ int main(int argc, char **argv)
                 printf("FAIL line %d: led %s %s is %d, expected %s\n", ln, a, b, fd_led(!strcmp(a, "cc"), atoi(b)), c);
                 fails++;
             }
-        } else if (!strcmp(cmd, "page")) {              /* what a page beside the unit would do: page track N | page device T CODE | page pad T N (all from 1, CODE from 0) */
+        } else if (!strcmp(cmd, "page")) {              /* what a page beside the unit would do: page track N | page device T CODE | page pad T N | page key T NOTE (all from 1, CODE and NOTE from 0) */
             if (!strcmp(a, "track")) fd_test_cmd(73, -1, -1, atoi(b) - 1, 0);
             else if (!strcmp(a, "device")) fd_test_cmd(74, atoi(b) - 1, -1, atoi(c), 0);
             else if (!strcmp(a, "pad")) fd_test_cmd(35, atoi(b) - 1, -1, atoi(c) - 1, 0);
+            else if (!strcmp(a, "key")) fd_test_cmd(FC_PAD, atoi(b) - 1, -1, atoi(c), 100);
+            else if (!strcmp(a, "mfxdel")) fd_test_cmd(FC_MIDI_FX, atoi(b) - 1, -1, 0, atoi(c) - 1);      /* page mfxdel T PLACE: the page takes the MIDI effect at that place out (from 1) */      /* page key T NOTE: a key played on the page's keyboard into track T */
             run(40);
         } else if (!strcmp(cmd, "rgb")) {               /* a light given an exact colour: rgb note 68 RRGGBB (in sixteens) */
             const int want = 0x1000000 | (int)strtol(c, 0, 16);

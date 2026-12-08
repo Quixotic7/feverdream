@@ -1,12 +1,51 @@
+/* SPDX-License-Identifier: MPL-2.0 */
+/* This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not
+ * distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 /* The lights (docs/DESIGN.md 3.2): a function from the focus record, the model and the transport to a colour a
  * control, sent only where it changed (app.c). A control with nothing to do is dark (rules R1, R3, R4). */
 #include <math.h>
 #include <string.h>
 
 #include "ctl.h"
+#include "strum.h"
+#include "evil.h"
 
 static uint8_t white(int on) { return (uint8_t)(on ? 124 : 16); }
 
+/* STRUM's pads (docs/DEVICES-PLAN.md 5.4). The strings: its track's colour, white as one rings or is held, dark where
+ * the chord leaves a string out; MUTE ALL red, STRUM ALL light grey (white while held). The chords: the one fretted
+ * white, the triads its colour, the sevenths blue, the sus amber; OPEN green, the capo grey (light when it is on) */
+static uint8_t strum_led(int t, int pad)
+{
+    const fd_track *k = &P.t[t];
+    const int r = pad / 8, col = pad % 8;
+    if (!r) {
+        static float v[ST_VIEW];
+        static uint32_t at;
+        const int s = col - 1;
+        if (col == 0)
+            return C.padpitch[pad] >= 0 ? C_WHITE : C_RED;
+        if (col == 7)
+            return C.padpitch[pad] >= 0 ? C_WHITE : C_LGREY;
+        if (at != C.now)                                /* (the picture read once a pass over the pads) */
+            st_view(t, v), at = C.now;
+        if (s >= st_strings((int)lroundf(k->synth[ST_TUNING])))
+            return C_OFF;
+        if (C.padpitch[pad] >= 0 || (v[1 + ST_NS + s * ST_VSTR] >= 0 && v[1 + ST_NS + s * ST_VSTR + 2] > 0.02f))
+            return C_WHITE;
+        return v[1 + s] < 0 ? C_DGREY : FD_TRACK_COL[t];
+    }
+    {
+        const int ch = c_strum_pad(t, pad), now = (int)lroundf(k->synth[ST_CHORD]);
+        if (ch == SPAD_OPEN)
+            return now == 0 ? C_WHITE : C_GREEN;
+        if (ch == SPAD_UP || ch == SPAD_DOWN)
+            return k->synth[ST_CAPO] > 0.5f ? C_LGREY : C_GREY;
+        if (ch == now)
+            return C_WHITE;
+        return r == 1 ? FD_TRACK_COL[t] : r == 2 ? C_BLUE : C_AMBER;
+    }
+}
 static uint8_t pad_led(int pad, int blink)
 {
     const int t = C.trk, r = pad / 8, col = pad % 8;
@@ -91,6 +130,8 @@ static uint8_t pad_led(int pad, int blink)
             return col == c->dir ? C_WHITE : C_AMBER;
         return col == 6 + c->feel ? C_WHITE : col >= 6 ? C_BLUE : C_OFF;
     }
+    if (k->type == TY_SYNTH && k->engine == EN_STRUM && k->layout == LY_STRUM)
+        return strum_led(t, pad);
     pitch = c_pad_pitch(t, pad);
     if (pitch < 0)
         return C_OFF;
@@ -102,6 +143,24 @@ static uint8_t pad_led(int pad, int blink)
         for (i = 0; i < n; i++)
             if (c->n[idx[i]].pitch == pitch && (k->type != TY_KIT || col < 4 || m_kit_both(k)))
                 return C_WHITE;
+    }
+    if (k->type != TY_KIT && c_mfx_front(t, MZ_HSCOPE)) {      /* HARMONOSCOPE's front: the chord's notes, the root white (docs/HARMONOSCOPE.md) */
+        static uint32_t at;
+        static int mask, root = -1;
+        if (at != q_ms() / 20) {
+            hs_chord hc;
+            uint8_t hp[8];
+            int hn, j;
+            at = q_ms() / 20, mask = 0, root = -1;
+            if (c_hs_chord(t, DV_MFX_SLOT(C.dev[t]), &hc, hp, &hn)) {
+                for (j = 0; j < hc.n; j++)
+                    mask |= 1 << hc.pc[j];
+                root = hc.root;
+            }
+        }
+        if (mask >> (pitch % 12) & 1)
+            return pitch % 12 == root ? C_WHITE : FD_TRACK_COL[t];
+        return m_t_in_scale(k, pitch) ? C_DGREY : C_OFF;
     }
     if (k->type == TY_KIT) {
         if (col < 4 || m_kit_both(k))
@@ -256,6 +315,48 @@ static uint8_t step_led(int i, int blink, int fast, int shift)
             return C_WHITE;
         return P.t[tt].solo ? C_BLUE : tt == t ? C_WHITE : P.t[tt].mute ? FD_TRACK_DIM[tt] : FD_TRACK_COL[tt];
     }
+    if (c_mfx_front(t, MZ_CROOT)) {                     /* CHORALROOT's front: its chord keys, types blue, extensions amber, lit when down (2.4) */
+        const int sl = DV_MFX_SLOT(C.dev[t]), k = P.t[t].mblob[sl][0];
+        if (i >= 8)
+            return C_OFF;
+        return k >> i & 1 ? (i < 4 ? C_BLUE : C_AMBER) : (i < 4 ? C_DBLUE : C_DGREY);
+    }
+    if (c_mfx_front(t, MZ_GRIII)) {                     /* GRIII's front: the chosen voice's first sixteen steps, the one playing green (2.8) */
+        const int sl = DV_MFX_SLOT(C.dev[t]), v = C.gr_voice & 3;
+        uint8_t zv[FD_ZVIEW];
+        uint32_t bits;
+        z_view(t, sl, zv);
+        memcpy(&bits, zv + 4 * v, 4);
+        if (i >= zv[20 + v])
+            return C_OFF;
+        if (Q.playing && zv[16 + v] == i)
+            return C_GREEN;
+        return P.t[t].mblob[sl][8 * v + 7] ? (bits >> i & 1 ? C_GREY : C_DGREY) : bits >> i & 1 ? C_PINK : C_DGREY;
+    }
+    if (c_qt_rec(t))                                    /* QUARTET recording: REST, TIE, RATCHET on steps 14 to 16, dim yellow, bright while pressed (9.17) */
+        return i < 13 ? C_OFF : C.arp_down >> i & 1 ? 40 : 77;
+    if (c_ev_own(t) >= 0) {                             /* EVIL GENIUS's OWN: its steps lit to LENGTH, a step that moves brighter, the LOOP step amber (5.5) */
+        const int16_t *o = P.t[t].sblob + c_ev_own(t) * EV_OWNN;
+        if (C.arp_down >> i & 1)
+            return C_WHITE;
+        if (i >= ev_own_len(o))
+            return C_OFF;
+        if (i + 1 == ev_own_loop(o) && i > 0)
+            return C_AMBER;
+        return o[i] ? C_BLUE : C_DBLUE;
+    }
+    if (c_arp_front(t)) {                               /* an ARP's front: its sixteen steps, each by its kind (docs/DEVICES-PLAN.md 2.1) */
+        const int sl = DV_MFX_SLOT(C.dev[t]), k = P.t[t].mblob[sl][i];
+        uint8_t zv[FD_ZVIEW];
+        z_view(t, sl, zv);
+        if (C.arp_down >> i & 1)
+            return C_WHITE;
+        if (i >= (int)lroundf(P.t[t].mfxp[sl][11]))
+            return C_OFF;
+        if (zv[0] == i + 1)
+            return C_GREEN;
+        return k == 0 ? (P.t[t].mblob[sl][16 + i] ? C_BLUE : C_PINK) : k == 1 ? C_DGREY : k == 2 ? C_GREY : C_AMBER;
+    }
     if (C.loop_latch || (C.loop.down && (C.loop.held || C.loop.used) && !Q.fill)) {     /* the steps are the pages */
         const int e = m_clip_end(c);
         if (C.step[i].down)
@@ -353,8 +454,8 @@ void leds_update(uint32_t now)
             continue;
         }
         v = par_norm(g.p, c_target_get(&g));
-        if (g.dv == DV_SOUND && !c_held_steps(0) && !C.touch[i])   /* as the sound has it: modulation pulses it */
-            v = par_norm(g.p, d_live(g.track, g.p->id));
+        if (!c_held_steps(0) && !C.touch[i])             /* as it is heard: modulation pulses it, on any device (review B5) */
+            v = par_norm(g.p, c_target_live(&g));
         if (g.p->curve == CV_BI || g.p->unit == U_PAN)  /* from the middle: dimmest there, brighter either way */
             v = fabsf(v - 0.5f) * 2;
         k = (int)(v * 4);

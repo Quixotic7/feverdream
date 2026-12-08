@@ -112,6 +112,16 @@ void ec_mod_note_off(ec_mod_t *m, const ec_mod_params_t *p, float fs)
     ec_env_note_off(&m->env, &sp, fs);
 }
 
+/* Feverdream (docs/DEVICES-PLAN.md 7.1): the mod envelope's times turned while it runs change the stage it is in */
+void ec_mod_respec(ec_mod_t *m, const ec_mod_params_t *o, const ec_mod_params_t *n, float fs)
+{
+    ec_envspec_t a, b;
+    if (!m->alive) return;
+    menv_spec(o, &a);
+    menv_spec(n, &b);
+    ec_env_respec(&m->env, &a, &b, fs);
+}
+
 void ec_mod_tick(ec_mod_t *m, const ec_mod_params_t *p, float bpm, float fs, const float *lag01, int n,
                  float *out)
 {

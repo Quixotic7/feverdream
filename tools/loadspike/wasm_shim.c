@@ -1,4 +1,6 @@
 /* SPDX-License-Identifier: MPL-2.0 */
+/* This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not
+ * distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 /* The three test devices as one WebAssembly module (docs/M0-AUDIT.md 24). A module's memory is its own, so the state,
  * the values and the sound all lie inside it, and the host copies a block of sound in and out around each call. */
 #include <string.h>
@@ -17,7 +19,7 @@ EXPORT float *w_v(void) { return V; }
 EXPORT void w_reset(void) { memset(ST, 0, sizeof ST); }
 EXPORT void w_fx(int which, int n, float bpm)
 {
-    const fd_fxctx x = { 44100, bpm, 0, 0 };
+    const fd_fxctx x = { 44100, bpm, 0, 0, 0 };
     (which ? &SPIKE_DELAY : &SPIKE_DRIVE)->process(ST[which ? 1 : 0].b, V, &x, L, R, n);
 }
 EXPORT void w_note(int pitch, int vel)

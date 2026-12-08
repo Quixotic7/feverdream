@@ -1,3 +1,6 @@
+/* SPDX-License-Identifier: MPL-2.0 */
+/* This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not
+ * distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 /* The starter engines past the sub synth and the sampler (dsp.c): a two-modulator FM voice, a plucked string, and the
  * drum synth a kit pad can hold. FM and the string are instruments written to the device interface (device.h): each
  * is a block of state holding its own eight voices, handed to it with its values; it knows nothing of tracks.
@@ -20,12 +23,13 @@ typedef struct {
     float vel, freq, lv[SY_NP];
     float pc, pm, pm2, fbz, ienv, aenv;                 /* FM: three phases, the feedback's last value, the envelopes */
     int wp;                                             /* the string: where it writes */
-    float lp[2], peak;
+    float lp[2], peak, amp0, uni0;                      /* (amp0, uni0: its level and the second string's at the last stretch's end) */
     float t, ph, mph[6], nlp, dp[DR_NP], gl, gr;        /* the drum: its clock, phases, noise filter, values, pan */
     float fade;                                         /* the drum, choked: what is left of it, falling; 0: not choked */
 } e_voice;
 
-typedef struct { e_voice v[NEV]; float lfo, lfo_ph; } ev_t;     /* FM's state: its voices and its vibrato; and the head of the string's and of a rack's drums */
+typedef struct { e_voice v[NEV]; float lfo, lfo_ph; e_voice gh; int ghn; } ev_t;     /* (gh: an FM voice taken for a new note, fading out over ghn frames more: DEVICES-PLAN 7.5) */
+#define TAKE_FADE 132                   /* 3 ms */     /* FM's state: its voices and its vibrato; and the head of the string's and of a rack's drums */
 typedef struct { ev_t e; float line[NEV][2][PLN]; } pluck_t;    /* the string's: its voices, and two lines a voice */
 static ev_t DRUMS[FD_NT];                               /* the racks' drum voices */
 static uint32_t g_age, g_rng = 9001;
@@ -38,7 +42,7 @@ static float frand(void)
 static float expmap(float lo, float hi, float v) { return lo * powf(hi / lo, v < 0 ? 0 : v > 1 ? 1 : v); }
 static float env_coef(float ms) { return 1.0f - expf(-3.0f / (ms * 0.001f * FD_SR)); }
 
-void e_init(void) { memset(DRUMS, 0, sizeof DRUMS); }
+void e_init(void) { memset(DRUMS, 0, sizeof DRUMS), g_rng = 9001, g_age = 0; }     /* (the noise begun again too: an engine begun again plucks as one begun once) */
 
 static e_voice *take(ev_t *z, int kind, int slot)
 {
@@ -58,6 +62,8 @@ static e_voice *take(ev_t *z, int kind, int slot)
         for (v = &EV[0], k = 1; k < NEV; k++)
             if (EV[k].age < v->age)
                 v = &EV[k];
+    if (kind == K_FM && v->on && v->aenv > 0.0005f)     /* still sounding: it fades out beside the new note, not cut */
+        z->gh = *v, z->ghn = TAKE_FADE;
     memset(v, 0, sizeof *v);
     v->on = 1, v->gate = 1, v->kind = kind, v->slot = slot, v->age = ++g_age;
     return v;
@@ -111,13 +117,14 @@ void e_drum(int t, int slot, int vel, float share, const fd_clip *c, int step)
     e_voice *v = take(&DRUMS[t], K_DRUM, slot);
     int i;
     memcpy(v->dp, P.t[t].slot[slot].d, sizeof v->dp);
+    md_mod(t, P.t[t].slot[slot].id, v->dp, DR_NP);      /* where the track's modulators have it now; a lock over that */
     if (c)
         for (i = 0; i < c->nl; i++)
             if (c->l[i].step == step && c->l[i].inst == P.t[t].slot[slot].id && c->l[i].param < DR_NP)
                 v->dp[c->l[i].param] = c->l[i].v, v->mask |= 1u << c->l[i].param;
     {                                                   /* what follows a source lands where the source puts it, for this note (docs/M0-AUDIT.md 80) */
         float add[DR_NP];
-        const uint32_t mm = (md_offs(add, DR_NP) | md_live(t, P.t[t].slot[slot].id, add, DR_NP)) & ~v->mask;
+        const uint32_t mm = (md_offs(add, DR_NP), d_now_note(t, P.t[t].slot[slot].id, c, step, add, DR_NP, 0), md_offs(add, DR_NP) | md_live(t, P.t[t].slot[slot].id, add, DR_NP)) & ~v->mask;
         for (i = 0; i < DR_NP && mm; i++)
             if ((mm >> i) & 1u) {
                 const float x = v->dp[i] + add[i];
@@ -148,6 +155,18 @@ static void ev_all_off(void *state)
     for (k = 0; k < NEV; k++)
         if (EV[k].on)
             EV[k].gate = 0, EV[k].stage = 2;
+}
+
+/* a step that holds locks and no note: the voices sounding take the values, as the sub synth's do */
+static void ev_lock(void *state, uint32_t mask, const float *lv)
+{
+    e_voice *const EV = ((ev_t *)state)->v;
+    int k, i;
+    for (i = 0; i < SY_NP; i++)
+        if ((mask >> i) & 1u)
+            for (k = 0; k < NEV; k++)
+                if (EV[k].on)
+                    EV[k].mask |= 1u << i, EV[k].lv[i] = lv[i];
 }
 
 /* ------------------------------------------------------------------ FM: carrier, a modulator with feedback, a second above */
@@ -193,14 +212,18 @@ static void pluck_render(pluck_t *z, const float *base, e_voice *v, float *l, fl
     const float c = 0.3f + 0.7f * SP(PL_DAMP), uni = SP(PL_UNISON), drive = 1.0f + SP(PL_DRIVE) * SP(PL_DRIVE) * 12.0f;
     const float t60 = v->gate ? expmap(0.15f, 14.0f, SP(PL_DECAY)) : expmap(0.03f, 3.0f, SP(PL_RELEASE));
     const float amp = SP(PL_LEVEL) * SP(PL_LEVEL) * 0.85f / (drive > 2 ? sqrtf(drive * 0.5f) : 1.0f);
+    const float inv = 1.0f / (float)(n > 0 ? n : 1);
     float pk = 0;
     int s, i;
+    if (!v->len)                                        /* the first stretch: the level as it is; after, a turn is come to across a stretch, not stepped */
+        v->amp0 = amp, v->uni0 = uni;
     for (s = 0; s < 2; s++) {
         const float f = v->freq * (s ? powf(2.0f, SP(PL_DETUNE) * 40.0f / 1200.0f) : 1.0f);
-        const float g = powf(10.0f, -3.0f / (t60 * f)), mixg = s ? uni : 1.0f;
+        const float g = powf(10.0f, -3.0f / (t60 * f));
+        const float m0 = v->amp0 * (s ? v->uni0 : 1.0f), dm = (amp * (s ? uni : 1.0f) - m0) * inv;
+        const int quiet = m0 == 0 && dm == 0;               /* (unheard now: it rings on, and adds nothing) */
         float d = FD_SR / f - (1 - c) / c, *b = z->line[k][s];     /* less the loop filter's own delay, to stay in tune */
-        if (s && uni < 0.001f)
-            break;
+        /* (the second string rings at no level too, so that turned up it is heard where the first is: plucked with it) */
         if (d > PLN - 4) d = PLN - 4;
         if (d < 2) d = 2;
         for (i = 0; i < n; i++) {
@@ -211,12 +234,15 @@ static void pluck_render(pluck_t *z, const float *base, e_voice *v, float *l, fl
             float y;
             v->lp[s] += (x - v->lp[s]) * c;
             b[w] = v->lp[s] * g;
-            y = drive > 1.01f ? tanhf(x * drive) : x;
-            y *= amp * mixg;
-            l[i] += y, r[i] += y;
+            if (quiet)                                  /* (and it is not counted in how loud the voice still is) */
+                continue;
             if (fabsf(x) > pk) pk = fabsf(x);
+            y = drive > 1.01f ? tanhf(x * drive) : x;
+            y *= m0 + dm * (float)(i + 1);
+            l[i] += y, r[i] += y;
         }
     }
+    v->amp0 = amp, v->uni0 = uni;
     v->wp = (v->wp + n) & (PLN - 1);
     v->peak = pk > v->peak ? pk : v->peak * 0.9f + pk * 0.1f;
     if (!v->gate && v->peak < 0.0006f)
@@ -304,6 +330,17 @@ static int fm_run(void *state, const fd_inctx *x, float *l, float *r, int n)
     for (k = 0; k < NEV; k++)
         if (z->v[k].on)
             live++, fm_render(z, x->v, &z->v[k], l, r, n);
+    if (z->ghn > 0 && z->gh.on) {                       /* the voice taken last, fading out */
+        float gl[128], gr[128];
+        const int m = n < z->ghn ? (n < 128 ? n : 128) : z->ghn;
+        memset(gl, 0, sizeof(float) * (size_t)m), memset(gr, 0, sizeof(float) * (size_t)m);
+        fm_render(z, x->v, &z->gh, gl, gr, m);
+        for (k = 0; k < m; k++) {
+            const float f = (float)(z->ghn - k) / TAKE_FADE;
+            l[k] += gl[k] * f, r[k] += gr[k] * f;
+        }
+        z->ghn -= m;
+    }
     return live;
 }
 static int pluck_run(void *state, const fd_inctx *x, float *l, float *r, int n)
@@ -315,8 +352,36 @@ static int pluck_run(void *state, const fd_inctx *x, float *l, float *r, int n)
             live++, pluck_render(z, x->v, &z->e.v[k], l, r, n);
     return live;
 }
-const fd_inclass E_FM = { DT_FM, sizeof(ev_t), fm_on, ev_off, ev_all_off, fm_run, 0, 0, 0 };
-const fd_inclass E_PLUCK = { DT_PLUCK, sizeof(pluck_t), pluck_on, ev_off, ev_all_off, pluck_run, 0, 0, 0 };
+/* for a picture (docs/DEVICES-PLAN.md 7.2): a value as the newest voice has it, a step's lock over where the track's
+ * modulators have it this block (x->v); and that voice's envelopes */
+static int ev_peek(const void *state, const fd_inctx *x, int what, float *out)
+{
+    const ev_t *z = state;
+    const e_voice *b = 0;
+    int k;
+    for (k = 0; k < NEV; k++)
+        if (z->v[k].on && (!b || z->v[k].age > b->age))
+            b = &z->v[k];
+    if (what == 0) {
+        const int id = (int)*out;
+        if (id < 0 || id >= SY_NP)
+            return 0;
+        *out = b && (b->mask >> id & 1u) ? b->lv[id] : x->v[id];
+        return 1;
+    }
+    if (!b || what >= 3)                                /* (no filter) */
+        return -1;
+    *out = what == 2 ? b->aenv : b->ienv;               /* (FM's second envelope is its brightness's, the modulator's depth) */
+    return b->stage;                                    /* 0 rising, 1 to the sustain, 2 let go: as core.h has it */
+}
+static int pluck_peek(const void *state, const fd_inctx *x, int what, float *out)
+{
+    if (what == 0)
+        return ev_peek(state, x, 0, out);
+    return -1;                                          /* a string has no envelope: it rings down by itself */
+}
+const fd_inclass E_FM = { DT_FM, sizeof(ev_t), fm_on, ev_off, ev_all_off, fm_run, ev_lock, ev_peek, 0 };
+const fd_inclass E_PLUCK = { DT_PLUCK, sizeof(pluck_t), pluck_on, ev_off, ev_all_off, pluck_run, ev_lock, pluck_peek, 0 };
 
 /* a rack's drum voices, each made by itself for the rack to route (dsp.c, d_pad_out) */
 int e_render(int t, float *l, float *r, int n)
@@ -333,7 +398,11 @@ int e_render(int t, float *l, float *r, int n)
         memset(one[0], 0, sizeof(float) * (size_t)m), memset(one[1], 0, sizeof(float) * (size_t)m);
         {                                               /* a value turned while it sounds is taken now, but for the ones its step locked (docs/M0-AUDIT.md 77) */
             const float *base = P.t[t].slot[slot & (FD_NSLOT - 1)].d;
+            float bm[DR_NP];
             int j;
+            memcpy(bm, base, sizeof bm);
+            if (md_mod(t, P.t[t].slot[slot & (FD_NSLOT - 1)].id, bm, DR_NP))
+                base = bm;
             for (j = 0; j < DR_NP; j++)
                 if (!((v->mask >> j) & 1u))
                     v->dp[j] = base[j];

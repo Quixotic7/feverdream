@@ -1,4 +1,6 @@
 /* SPDX-License-Identifier: MPL-2.0 */
+/* This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not
+ * distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 /* A small HTTP and WebSocket server for one thread: it serves a folder of files (the page) and carries binary
  * messages to and from WebSocket clients at /ws. It knows nothing of Feverdream; serve.c gives the messages meaning. */
 #ifndef FD_NET_H

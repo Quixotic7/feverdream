@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: MPL-2.0
+# This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not
+# distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/.
 """Builds the data for the design site (design/site): python3 design/tools/site.py
 
 The site's page and script are written by hand (design/site/index.html, app.js). This writes data.js beside them
@@ -58,6 +61,8 @@ def main():
     site = os.path.join(ROOT, "design", "site")
     os.makedirs(site, exist_ok=True)
     with open(os.path.join(site, "data.js"), "w") as f:
+        f.write("// SPDX-License-Identifier: MPL-2.0\n// This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not\n"
+                "// distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/.\n")
         f.write("window.FD = " + json.dumps(data, separators=(",", ":")) + ";\n")
     print("wrote design/site/data.js: %d screens, %d layouts, %d decided, %d open, %d kB"
           % (len(screens), len(layouts), len(decided), len(opens), os.path.getsize(os.path.join(site, "data.js")) // 1024))

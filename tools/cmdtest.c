@@ -1,4 +1,6 @@
 /* SPDX-License-Identifier: MPL-2.0 */
+/* This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not
+ * distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 /* The command layer's own checks (docs/M0-AUDIT.md, M1): make cmd-test.
  *
  *   1. A session is built, and every command is written down as it
@@ -189,6 +191,7 @@ static void session(void)
     cmd(FC_PAD_SAMPLE, 7, -1, -1, -1, 9, 0, 0, 0, sample, (int)sizeof sample, 0);     /* a sound no clip plays .. */
     C(FC_SOUNDS_CLEAN, -1, -1, 0, 0, 0, 0);             /* .. is let go when the project is cleaned */
     C(FC_TRACK_TYPE, 6, -1, TY_KIT, 0, 0, 0);           /* and another a kit, with the starter sounds */
+    C(FC_AUDIO_SLICE, 7, 1, 6, 5, 4 * 256 + 1, 0);      /* the second of four slices of the audio clip's stretch onto the kit's sixth pad (docs/M0-AUDIT.md 122) */
     {                                                   /* a preset into a synth and one added as an effect; a kit onto the new kit track */
         static const char PRE[] = "{\"feverdream-preset\":1,\"name\":\"A\",\"device\":{\"type\":17,\"ver\":1,\"p\":{\"2\":0.7000}}}";
         static const char FXP[] = "{\"feverdream-preset\":1,\"name\":\"B\",\"device\":{\"type\":34,\"ver\":1,\"p\":{\"0\":0.3000}}}";
@@ -210,6 +213,31 @@ static void session(void)
     C(FC_ROUTE, -1, -1, PT_AUDIO_IN, FD_PORT(7, PT_AU_IN), 1, 1);     /* and one that hears the input's left side */
     C(FC_MIDI_IN, 2, -1, 0x93, 61, 90, 0);              /* a note from outside, and its end */
     C(FC_MIDI_IN, 2, -1, 0x83, 61, 0, 0);
+    C(FC_AUDIO_FROM, 7, -1, AF_TRACK + 1, MON_AUTO, 0, 0);     /* the audio track takes its input from track 2, heard while it records (docs/M0-AUDIT.md 126) */
+    C(FC_MIDI_FX, 2, -1, 1, -1, MZ_TRANSPOSE, 0);       /* a track's MIDI effects (docs/DEVICES-PLAN.md 1.1): two added, one put first, one switched off, */
+    C(FC_MIDI_FX, 2, -1, 1, -1, MZ_HARMONIZE, 0);
+    C(FC_MIDI_FX, 2, -1, 2, 1, 0, 0);
+    C(FC_MIDI_FX, 2, -1, 3, 1, 0, 0);
+    C(FC_MIDI_FX, 2, -1, 0, 1, MZ_MONO, 0);             /* one swapped for another, */
+    C(FC_MIDI_FX, 2, -1, 4, 0, 0, 0);
+    C(FC_MIDI_FX, 2, -1, 1, -1, MZ_ARP, 0);             /* an arp, and a step of its patterns: a TIE, and up a fifth (docs/DEVICES-PLAN.md 1.1.2) */
+    cmd(FC_DEV_BLOB, 2, -1, DV_MFX1 + 2, -1, 3, 2, 0, 0, 0, 0, 0);
+    cmd(FC_DEV_BLOB, 2, -1, DV_MFX1 + 2, -1, 16 + 3, 7, 0, 0, 0, 0, 0);
+    C(FC_MOD, 2, -1, 1, -1, MO_LFO, 0);                 /* a track's modulators (docs/DEVICES-PLAN.md 1.2): two added, the second put first, one switched off */
+    C(FC_MOD, 2, -1, 1, -1, MO_ENV, 0);
+    C(FC_MOD, 2, -1, 2, 1, 0, 0);
+    C(FC_MOD, 2, -1, 3, 1, 0, 0);
+    C(FC_ENGINE, 2, -1, EN_QUARTET, 0, 0, 0);           /* QUARTET's REST (docs/DEVICES-PLAN.md 9.12), before ZONES takes its place */
+    C(FC_QT_SEQ, 2, -1, 1, 0, 0, 0);
+    C(FC_ENGINE, 2, -1, EN_ZONES, 0, 0, 0);             /* ZONES (docs/DEVICES-PLAN.md 4): two zones, one changed, a group's trigger, one copied and one taken out */
+    cmd(FC_ZONE, 2, -1, -1, -1, 1, 48, 59, 0, "mine/low.wav", 12, 0);
+    cmd(FC_ZONE, 2, -1, -1, -1, 1, 60, 72, 0, "mine/high.wav", 13, 0);
+    cmd(FC_ZONE, 2, -1, -1, -1, 0, 1, ZF_TUNE, 0.5f, 0, 0, 0);
+    cmd(FC_ZONE, 2, -1, -1, -1, 0, 1, ZF_GRP, 2, 0, 0, 0);
+    cmd(FC_ZONE, 2, -1, -1, -1, 3, 2, ZG_TRIG, ZT_RR, 0, 0, 0);
+    cmd(FC_ZONE, 2, -1, -1, -1, 3, 2, ZG_RFADE, 2.5f, 0, 0, 0);
+    cmd(FC_ZONE, 2, -1, -1, -1, 4, 1, 0, 0, 0, 0, 0);
+    cmd(FC_ZONE, 2, -1, -1, -1, 2, 0, 0, 0, 0, 0, 0);
     C(FC_AUDIO_REC, 7, 4, 1, RS_MIX, 0, 0);             /* a recording begun and dropped: what one records comes by the clock, not by a command, so none is kept here */
     C(FC_AUDIO_REC, 7, 4, 2, 0, 0, 0);
     fd_rec_settle();                                    /* the host's part: its memory let go */
@@ -246,6 +274,13 @@ static void session(void)
     C(FC_TRACK_CLEAR, 3, -1, 1, 0, 0, 0);
     C(FC_TRACK_CLEAR, 3, -1, 0, 0, 0, 0);
     C(FC_GRAB, 6, -1, 2, 1, 0, 0);
+    /* a track's MIDI From and MIDI To by device, and the control channel */
+    cmd(FC_MIDI_DEV, 2, -1, -1, -1, 0, 0, 0, 0, "KEYSTEP", 7, 0);
+    cmd(FC_MIDI_DEV, 2, -1, -1, -1, 1, 0, 0, 0, FD_MIDI_MOVE, 4, 0);
+    C(FC_MIDI_CTL, -1, -1, 5, 0, 0, 0);
+    /* an ELASTICAT, and the line after its first slice moved by hand (docs/M0-AUDIT.md 116) */
+    C(FC_ENGINE, 1, -1, EN_ELASTI, 0, 0, 0);
+    C(FC_EL_CUT, 1, -1, 0, 0, 0, 0.1f);
 }
 
 int main(void)

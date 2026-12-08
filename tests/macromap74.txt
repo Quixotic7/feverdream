@@ -1,0 +1,28 @@
+# A macro reaches every device on the track (docs/DEVICES-PLAN.md 7.4): MACRO MAP is in an effect's list on a synth
+# track (not a kit's only), and a macro takes a value that moves in steps, as the page's does: DELAY's TIME
+speech 1
+tap 42                  # track 2, a synth
+expect type=0
+cc 14 1                 # the wheel, from the sound: the + after it
+tap 3                   # an effect: DELAY
+cc 14 8
+tap 3
+expect fx=1
+said DELAY ADDED
+wait 1300
+cc 49 127               # Shift + a press: what can be done with the delay
+tap 3
+cc 49 0
+expect ovn=11                # (and the track's MACROS since docs/DEVICES-PLAN.md 9.2)
+cc 14 7                 # MACRO MAP
+tap 3
+expect mapv=3
+said Mapping MACRO 1
+cc 71 1                 # TIME, a choice of nine: macro 1 holds it, a step for four clicks (9.8)
+cc 71 1
+cc 71 1
+expect nmap=0
+cc 71 1
+expect nmap=1
+said follows MACRO 1 from
+state

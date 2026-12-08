@@ -35,6 +35,7 @@ expect ov=0
 tap 56                  # Undo takes back the last tool
 said UNDO REVERSE
 cc 14 127               # the wheel back to SEQ, which on a kit is LANES from the start
+cc 14 127               # (past the MIDI effects' +, docs/M0-AUDIT.md 140)
 said Lane sequencer
 wait 400
 shot 73-belt-lanes
@@ -64,6 +65,7 @@ shot 75-lane-steps
 tap 42                  # track 2, a synth, which has STEP: swapped for TUMBLE
 wait 1200
 cc 14 127
+cc 14 127               # (past the MIDI effects' +, docs/M0-AUDIT.md 140)
 said Sequencer
 cc 49 127
 tap 3

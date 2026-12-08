@@ -1,4 +1,6 @@
 /* SPDX-License-Identifier: MPL-2.0 */
+/* This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not
+ * distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 /* Checks of audio tracks and the pulse gate (docs/M0-AUDIT.md 20). No sound card: every check plays into memory and
  * measures what came out: how fast the sound was read, where its pieces began, how big the largest step between two
  * frames was, whether the player is where the clock says. */
@@ -231,7 +233,7 @@ int main(void)
     {
         long worst = 0;
         for (i = 0; i < n; i++) {
-            const long e = labs(on[i] - (long)(i * 29400.0 + 0.5));
+            const long e = labs(on[i] - FD_OUT_LATE - (long)(i * 29400.0 + 0.5));     /* (the way out is FD_OUT_LATE frames late) */
             worst = e > worst ? e : worst;
         }
         for (i = 0; i < n && getenv("FD_DEBUG"); i++)
@@ -262,6 +264,112 @@ int main(void)
            fabs(period(4410, 80000) - 100.0) < 0.02 && peak(89000, bar - 500) < 1e-4f && peak(bar + 500, bar + 5000) > 0.02f, d);
     }
 
+    /* a change is heard at once, not when the clip comes round (docs/M0-AUDIT.md 125) */
+    fresh(90);
+    set(AT, src(), LP_MODE, LM_FREE);
+    go();
+    rec(0.5);
+    set(AT, src(), LP_PITCH, 12);
+    rec(0.5);
+    snprintf(d, sizeof d, "a wave every %.3f frames before PITCH was turned, %.3f in the half second after", period(4410, 20000), period(24000, 40000));
+    ok("FREE takes another pitch where it is playing", fabs(period(4410, 20000) - 100.0) < 0.05 && fabs(period(24000, 40000) - 50.0) < 0.05, d);
+    fresh(90);
+    set(AT, src(), LP_MODE, LM_REPITCH);
+    go();
+    rec(0.5);
+    set(AT, src(), LP_MODE, LM_FREE);
+    rec(0.5);
+    snprintf(d, sizeof d, "REPITCH for half a second, then FREE: its level in the next half second %.4f, a wave every %.3f frames", (double)peak(24000, 40000), period(24000, 40000));
+    ok("FREE chosen while the clip plays goes on from where it was", peak(24000, 40000) > 0.02f && fabs(period(24000, 40000) - 100.0) < 0.05, d);
+
+    /* ---- WARP (docs/M0-AUDIT.md 123): the clip's length and the sound's own pitch */
+    fresh(90);
+    set(AT, src(), LP_MODE, LM_WARP);
+    go();
+    rec(8);
+    {
+        float lo = 1e9f, hi = 0;
+        long w;
+        for (w = 8820; w + 4410 < nout; w += 4410) {    /* its level, a tenth of a second at a time: no holes between the grains */
+            const float p = peak(w, w + 4410);
+            lo = p < lo ? p : lo, hi = p > hi ? p : hi;
+        }
+        snprintf(d, sizeof d, "a wave every %.3f frames at 90, the tempo it was not recorded at; its level between %.3f and %.3f", period(4410, nout), (double)lo, (double)hi);
+        ok("WARP keeps the sound's own pitch at another tempo, with no holes", fabs(period(4410, nout) - 100.0) < 0.3 && lo > 0.8f * hi && hi > 0.02f, d);
+    }
+    set(AT, src(), LP_PITCH, 12);
+    nout = 0;
+    rec(4);
+    snprintf(d, sizeof d, "a wave every %.3f frames, an octave up of 100", period(8820, nout));
+    ok("and PITCH moves its pitch without moving its time", fabs(period(8820, nout) - 50.0) < 0.3, d);
+    fresh(120);
+    set(AT, src(), LP_MODE, LM_WARP);
+    go();
+    rec(4);
+    {
+        float lo = 1e9f, hi = 0;
+        long w;
+        for (w = 8820; w + 4410 < nout; w += 4410) {
+            const float p = peak(w, w + 4410);
+            lo = p < lo ? p : lo, hi = p > hi ? p : hi;
+        }
+        snprintf(d, sizeof d, "at its own tempo: a wave every %.4f frames, its level between %.4f and %.4f", period(4410, nout), (double)lo, (double)hi);
+        ok("at the tempo it was recorded at WARP plays the sound as it is", fabs(period(4410, nout) - 100.0) < 0.01 && lo > 0.97f * hi, d);
+    }
+    fresh(90);
+    C(FC_AUDIO_CLIP, AT, 0, 0, 1, 0, 0);                /* the bursts */
+    set(AT, src(), LP_MODE, LM_WARP);
+    go();
+    rec(8);
+    n = onsets(0, nout, peak(0, nout) * 0.2f, 2000, on, 64);
+    {
+        long worst = 0;
+        for (i = 0; i < n; i++) {
+            const long e = labs(on[i] - FD_OUT_LATE - (long)(i * 29400.0 + 0.5));     /* (the way out is FD_OUT_LATE frames late) */
+            worst = e > worst ? e : worst;
+        }
+        snprintf(d, sizeof d, "%d bursts, the furthest %ld frames from its beat (a beat at 90 is 29400; a grain may start 256 either side)", n, worst);
+        ok("WARP keeps each beat of the sound on the clip's beat", n >= 11 && worst <= 700, d);
+    }
+
+    /* the searches of eight WARP clips spread over blocks, and the sound the same as when each searches when due
+     * (docs/M0-AUDIT.md 129) */
+    {
+        static float first[44100 * 8];
+        int most[2] = { 0, 0 }, pass, t;
+        long w, nfirst = 0;
+        float diff = 0;
+        for (pass = 0; pass < 2; pass++) {
+            fresh(90);
+            d_wp_each(pass ? 2 : 0);
+            for (t = 0; t < FD_NT; t++) {
+                if (t != AT) {
+                    C(FC_TRACK_TYPE, t, -1, TY_AUDIO, 0, 0, 0);
+                    sound(t, 0, TICKS, NSND, "TICKS");
+                    C(FC_AUDIO_CLIP, t, 0, 0, 0, 0, 0);
+                }
+                C(FC_AUDIO_CLIP, t, 0, 0, 1, 0, 0);
+                set(t, P.t[t].id_src, LP_MODE, LM_WARP);
+                K(FC_LAUNCH, t, 0, -1, 0, 0, 0, 0);
+            }
+            w_play(1);
+            for (w = 0; w < 44100 * 8 / 128; w++) {
+                const float *o = w_render(128);
+                int k;
+                most[pass] = d_wp_searches() > most[pass] ? d_wp_searches() : most[pass];
+                for (k = 0; k < 128; k++) {
+                    if (!pass)
+                        first[nfirst++] = o[k];
+                    else if (fabsf(o[k] - first[w * 128 + k]) > diff)
+                        diff = fabsf(o[k] - first[w * 128 + k]);
+                }
+            }
+        }
+        d_wp_each(2);
+        snprintf(d, sizeof d, "the most searches in one block: %d each when due, %d spread; the two differ by at most %.6f", most[0], most[1], (double)diff);
+        ok("eight WARP clips search in different blocks and sound the same", most[0] >= 8 && most[1] <= 2 && diff < 1e-4f, d);
+    }
+
     /* ---- the stretch */
     fresh(120);
     C(FC_AUDIO_CLIP, AT, 0, 0, 1, 0, 0);
@@ -271,7 +379,7 @@ int main(void)
     rec(4);
     n = onsets(0, nout, peak(0, nout) * 0.2f, 2000, on, 64);
     snprintf(d, sizeof d, "%d bursts in four seconds, the first at %ld, the next %ld later", n, n ? on[0] : -1, n > 1 ? on[1] - on[0] : -1);
-    ok("a clip plays only the stretch between its two points", n == 8 && on[0] < 40 && labs(on[1] - on[0] - 22050) <= 40, d);
+    ok("a clip plays only the stretch between its two points", n == 8 && on[0] - FD_OUT_LATE < 40 && labs(on[1] - on[0] - 22050) <= 40, d);
     C(FC_AUDIO_CLIP, AT, 0, 1, 0, 0, 0.7f);
     C(FC_UNDO, -1, -1, 0, 0, 0, 0);
     snprintf(d, sizeof d, "moved to 0.7, undone: it starts at %.3f again", (double)P.t[AT].clip[0].as);
@@ -314,7 +422,7 @@ int main(void)
         C(FC_TRACK_MUTE, AT, -1, 1, 0, 0, 0);
         rec(1.1);
         snprintf(d, sizeof d, "level %.5f while muted; %d voices sounding", peak(a + 200, nout), d_voices());
-        ok("a muted audio track is silent and costs nothing", peak(a + 200, nout) < 1e-5f && d_voices() == 0, d);
+        ok("a muted audio track is silent, and plays on unheard so its meter moves", peak(a + 200, nout) < 1e-5f && d_voices() > 0, d);    /* (docs/M0-AUDIT.md 135) */
         C(FC_TRACK_MUTE, AT, -1, 0, 0, 0, 0);
         rec(0.3);
         e = fabs((double)d_loop_pos(AT) - want_pos(t0, 0)) * NSND;

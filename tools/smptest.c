@@ -1,4 +1,6 @@
 /* SPDX-License-Identifier: MPL-2.0 */
+/* This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not
+ * distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 /* Checks of the sampler (docs/M0-AUDIT.md 69): where it starts and ends, its two modes, its loop, its filter, played
  * backwards, and that a sampler written before all that is read as it sounded. No sound card: a pad of a kit is
  * struck, what comes out is kept in memory, and that is measured. */
@@ -292,7 +294,7 @@ int main(void)
         fresh(TONE, "TONE");
         V()[SM_START] = 0.2f, V()[1] = 0.5f, V()[SM_CUT] = 0.5f, V()[SM_MODE] = 1, V()[SM_DEC] = 0.4f, V()[SM_SUS] = 0.3f, V()[SM_REL] = 0.9f, V()[SM_LOOP] = 1;
         P.t[0].slot[1].p[SM_DEC] = 1;                   /* (an untouched pad's decay stood at the top of its knob then: none) */
-        text = st_kit_text(&P, 0, "OLD", &n);
+        text = st_kit_text(&P, 0, "OLD", &n, 0);
         okp = text && st_kit_parse(text, n, &q, &left);
         snprintf(d, sizeof d, "as written now: end %.3f, sustain %.3f, loop %g", (double)q.t[0].slot[0].p[SM_END], (double)q.t[0].slot[0].p[SM_SUS], (double)q.t[0].slot[0].p[SM_LOOP]);
         ok("a kit written now is read back value for value", okp && q.t[0].slot[0].p[SM_END] == 0.5f && q.t[0].slot[0].p[SM_SUS] == 0.3f && q.t[0].slot[0].p[SM_LOOP] == 1, d);
@@ -320,7 +322,7 @@ int main(void)
         fresh(TONE, "TONE");
         V()[SM_ATT] = 0.3f, V()[SM_DEC] = 0.4f;         /* pad 1: a rise and a fall, played out */
         P.t[0].slot[1].p[SM_ATT] = 0.3f, P.t[0].slot[1].p[SM_DEC] = 1;      /* pad 2: a rise only (its decay at the top of its knob, as it stood then: none) */
-        text = st_kit_text(&P, 0, "OLD", &n);
+        text = st_kit_text(&P, 0, "OLD", &n, 0);
         for (at = text; text && (at = strstr(at, "\"type\":21,\"ver\":4")); at++)
             at[16] = '2';
         okp = text && st_kit_parse(text, n, &q, &left);
@@ -351,7 +353,7 @@ int main(void)
         int left = -1, okp;
         fresh(TONE, "TONE");
         V()[SM_MODE] = 1, V()[SM_ATT] = 0.5f, V()[SM_DEC] = 0.5f, V()[SM_REL] = 0.5f, V()[SM_FIN] = 0.5f;
-        text = st_kit_text(&P, 0, "V3", &n);
+        text = st_kit_text(&P, 0, "V3", &n, 0);
         for (at = text; text && (at = strstr(at, "\"type\":21,\"ver\":4")); at++)
             at[16] = '3';
         okp = text && st_kit_parse(text, n, &q, &left);
@@ -552,7 +554,7 @@ int main(void)
             nout = 0, d_note_on(0, 36, 100, k, 0, 0), rec(0.7), x = peak(0, 0.005);        /* (played out before the next, so that the two are not heard together) */
             nout = 0, d_note_on(0, 36, 100, k, 1, 0), rec(0.3), y = peak(0, 0.005);
             V()[SM_FX] = SFX_SUB;
-            text = st_kit_text(&P, 0, "FX", &n);
+            text = st_kit_text(&P, 0, "FX", &n, 0);
             okp = okp && text && st_kit_parse(text, n, &q, &left) && q.t[0].slot[0].p[SM_FX] == SFX_SUB && q.t[0].slot[0].p[SM_FXA] == 1;
             free(text);
             snprintf(d, sizeof d, "the first 5 ms of a note whose step locks the effect to PUNCH: %.4f; of the next step's, with none: %.4f; a lock of the kind taken as a command, and the kind kept in a saved kit: %s", (double)x, (double)y, okp ? "yes" : "no");
@@ -635,7 +637,7 @@ int main(void)
             text = st_to_text(&P, &n);
             projok = text && st_from_text(&q, text, n) && q.t[0].nmap == 2 && q.t[0].nmac == 8 && fabsf(q.t[0].mac[0] - 0.5f) < 1e-3f && q.t[0].map[0].inst == (uint32_t)id && fabsf(q.t[0].map[0].b - 0.4f) < 1e-3f;
             free(text);
-            text = st_kit_text(&P, 0, "MAC", &n);
+            text = st_kit_text(&P, 0, "MAC", &n, 0);
             kitok = text && st_kit_parse(text, n, &q, &left) && q.t[0].nmap == 2 && (q.t[0].map[0].inst & FD_MAP_PLACE) && q.t[0].map[1].inst == (FD_MAP_PLACE | 1u << 8);
             C(FC_MAP, 0, -1, SM_LEVEL, MAPB(ML_MAC, 0, 3), id, 0);              /* switched off: back at its MIN, and the hand's */
             freed = fabsf(V()[SM_LEVEL] - 0.2f) < 1e-4f && C(FC_PARAM_SET, 0, -1, SM_LEVEL, -1, id, 0.9f) >= 0 && fabsf(V()[SM_LEVEL] - 0.9f) < 1e-4f;
@@ -659,14 +661,14 @@ int main(void)
 
         fresh(TONE, "TONE");                            /* what may be mapped */
         r1 = C(FC_MAP, 0, -1, SM_FX, MAPB(ML_EXP, XS_VEL, 0), id, 0.5f);        /* a choice */
-        r2 = C(FC_MAP, 1, -1, SY_CUT, MAPB(ML_MAC, 0, 0), (int)P.t[1].id_src, 0.5f);       /* a macro off a kit */
+        r2 = C(FC_MAP, 1, -1, SY_CUT, MAPB(ML_MAC, 0, 0), (int)P.t[1].id_src, 0.5f);       /* a macro on a synth: every track has macros since devices group 4 */
         r3 = C(FC_MAP, 1, -1, SY_CUT, MAPB(ML_EXP, XS_VEL, 0), (int)P.t[1].id_src, 0.5f);  /* a synth's cutoff from how hard */
         C(FC_PAD_COPY, 0, -1, 0, 20, 0, 0);
         okp = C(FC_MAP, 0, -1, SM_TUNE, MAPB(ML_RND, 0, 0), id, 0.2f) >= 0 && C(FC_MAP, 0, -1, SM_TUNE, MAPB(ML_RND, 0, 5), id, 1) >= 0 && (P.t[0].map[0].flags & MF_BI);
         C(FC_PAD_COPY, 0, -1, 0, 21, 0, 0);
         okp = okp && m_map_find(&P.t[0], P.t[0].slot[21].id, SM_TUNE, ML_RND) >= 0 && m_map_find(&P.t[0], P.t[0].slot[20].id, SM_TUNE, ML_RND) < 0;
         snprintf(d, sizeof d, "a choice mapped: %d; a macro on a synth track: %d; a synth's cutoff from how hard it is struck: %d (track 2 is of type %d); a source made to reach both ways, and a pad copied with its mapping: %s", r1, r2, r3, P.t[1].type, okp ? "yes" : "NO");
-        ok("only a smooth value can be mapped, only a kit has macros, a synth's values can follow the hand, and a copied pad follows what the first follows", r1 == -1000 && r2 == -1000 && (P.t[1].type != TY_SYNTH || r3 >= 0) && okp, d);
+        ok("only a smooth value can be mapped, a synth has macros too, a synth's values can follow the hand, and a copied pad follows what the first follows", r1 == -1000 && (P.t[1].type != TY_SYNTH || r2 >= 0) && (P.t[1].type != TY_SYNTH || r3 >= 0) && okp, d);
 #undef MAPB
     }
     printf(failed ? "%d FAILED\n" : "all passed\n", failed);

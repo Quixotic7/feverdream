@@ -1,10 +1,14 @@
 // SPDX-License-Identifier: MPL-2.0
+// This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not
+// distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/.
 // Checks the engine running ON THE MOVE, over the network, with the page's own client code (web/js/remote.js).
 // It is started silent by scripts/deploy.sh --test, so nothing here makes a sound.
 //
 //   scripts/deploy.sh --test 0        first: copies the build and starts it on the Move, silent. It refuses if another
 //                                     standalone tool is running there
 //   node web/move-check.mjs [SECONDS] then this; SECONDS is how long it watches for late transfers (default 60)
+//   scripts/deploy.sh --leave         LAST: the hook cleared and Feverdream started plainly. A build left for the owner
+//                                     is never left in test mode (`make move-check` says so loudly when it is)
 //
 // It changes the project on the Move (it loads the demo into it): keep a copy of /data/UserData/feverdream/project.json
 // first if that project matters, and put it back after stopping Feverdream.

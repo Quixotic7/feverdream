@@ -1,0 +1,56 @@
+# STRUM on the Move edits and forgets a chord's shape, as the page's neck does (review E8): its SHAPE page, a knob a
+# string's fret and one for the shape itself, YOURS while an edit is kept and FOUND to forget it.
+speech 1
+tap 42                  # track 2, a synth
+cc 49 127               # Shift + Step 7 on its sound: the instruments it could be
+step 7
+cc 49 0
+expect ov=15
+cc 14 10                # past SUB ... QUARTET and WAVES
+said STRUM
+tap 3
+expect eng=10
+wait 1300
+pad 9 100               # the first chord pad: C minor
+said C minor
+pad 9 0
+tap 3                   # into it: its first page, then on to SHAPE, the fifth
+cc 14 1
+cc 14 1
+cc 14 1
+cc 14 1
+expect page=4
+note 1 127              # string 2's knob touched: its fret in the shape found
+said String 2 Fret: 3
+note 1 0
+note 6 127              # SHAPE: the one found
+said Shape: FOUND
+note 6 0
+cc 72 1                 # string 2 up a fret: the shape is the hand's own now
+cc 72 1
+cc 72 1
+cc 72 1
+cc 72 1
+cc 72 1
+wait 300
+note 1 127
+said String 2 Fret: 4
+note 1 0
+note 6 127
+said Shape: YOURS
+note 6 0
+cc 77 127               # SHAPE turned to FOUND: forgotten, the shape found is back
+cc 77 127
+cc 77 127
+cc 77 127
+cc 77 127
+cc 77 127
+wait 300
+note 1 127
+said String 2 Fret: 3
+note 1 0
+tap 56                  # Undo: the edit is back
+wait 200
+note 1 127
+said String 2 Fret: 4
+note 1 0

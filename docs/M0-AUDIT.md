@@ -6692,3 +6692,1805 @@ Pitch: 3 semitones".
 **Not done.** A device copied and pasted on the Move (a track is, since 99: Copy and two track buttons). The
 stretch warp's cost measured on the Move. Not checked: the return's page marks by eye, a kit strip's recorded
 locks in a browser, anything by ear.
+
+## 112. A value shows what is played, not where its knob stands (4 December 2026)
+
+Asked for: with ELASTICAT's range locked on steps, the box in its picture did not move while the clip played (the
+loop's lit part did); and every device's values and pictures (a filter's curve, an envelope) should show where they
+are being played while the clock runs, unless a step is chosen: step locks, LFOs, macros, expression.
+
+**What is played is the engine's to say** (`core.h`, `d_now_note`, `d_now_view`; `core/dsp.c`). Each note that
+starts leaves a record for its device: what its step locks, and what its own sources (the random ones, how hard
+it was struck) add. A step with locks and no note adds to what holds. Sixteen devices a track are kept; a note
+that moves nothing takes no place. The view adds what the last trig holds on the track's effects, what the hand
+is doing now (the wheels, pressure) to every value mapped to them, and ELASTICAT's own matrix (its two LFOs, its
+envelope) on pitch, cutoff, resonance, level and pan, in each value's own measure. It travels with the rest of
+what moves (`w_now`; `w_tele` is 1156 bytes longer).
+
+**The page shows it** (`web/js/main.js`, `fromModel`; `web/js/devices.js`, `params`). With no step chosen and the
+clock running, a value on a panel is the played one, marked as a lock is; every picture is drawn from the same
+values, so a filter's curve, an envelope and ELASTICAT's range box move with them. A knob in the hand stands
+where the hand put it. With a step chosen, the panel shows that step's locks, as before. Stopped, the knobs.
+
+**Checked**
+
+- `make check`: 19 suites, none failing; one new check: ELASTICAT's PITCH locked on two steps is told as played at
+  both, the panel words them (+7 ST, +12 ST), and the knob itself still stands at 0. `make test` passes.
+- In a browser, silent: the bass's cutoff locked at 9.34 kHz on step 9 over a knob at 164 Hz. Playing, the filter's
+  picture and its resonance read the lock on steps 9 to 11 and the knob on the others.
+
+**Not done**
+
+- **LFOs inside the other instruments** (SUB, FM, TONE, MULTI) are made inside each voice and are not told. Only
+  ELASTICAT's matrix is.
+- **ELASTICAT's matrix was not seen by eye**, nor its range box moving in a browser: both rest on the same values
+  the check and the bass's filter showed.
+- **The Move's screen** still shows where the knobs stand.
+- A kit's macros write the values they hold, so they show already; that was not checked again here.
+
+## 113. An instrument's own LFO shows on what it moves; a value in the hand shows the hand (4 December 2026)
+
+Asked for: the LFOs 112 left out, and that a value being changed (a knob turned on the Move, a drag in the page)
+shows the value it is being given, not go on moving with what is played.
+
+**LFOs** (`core/dsp.c`, `d_now_view`; `core/tone.c`, `tn_moved`). Told with the rest of what is played:
+
+- **SUB**: its LFO on the cutoff, while a note sounds.
+- **A sampler and a kit's pads**: each sound's newest voice, on tune, level, pan and filter.
+- **FM TONE**: its three LFOs, each on the value its DEST names, by FIZZ's own rule for showing them
+  (`qd_quad_lfo_value`).
+- **ELASTICAT**: its matrix, from 112.
+- **Not shown, having no knob to show on**: SUB's and FM's LFO to pitch (neither has a tune value). MULTI and PLUCK
+  have no LFO.
+
+**A value in the hand** (`web/js/main.js`, `fromModel`). A played value whose knob is being moved shows where the
+knob is being put: for as long as a drag lasts, and for a second and a half after its last change, from this page,
+another page or the Move. Then it shows what is played again.
+
+**Checked**: `make check`, 19 suites, none failing, three new checks: SUB's cutoff told moving a third of its travel
+either way and nothing told while the LFO is sent nowhere; a sampler's pan told across its whole width; FM TONE's
+first LFO moving the value its DEST names. `make test` passes.
+
+**Not done**: none of 113 was seen in a browser or on the Move; it rests on the checks above and on the path 112
+showed in a browser. A drag on a moving value starts from where the value is shown, not from where its knob
+stood. The Move's own screen shows where the knobs stand, as before.
+
+**A drag has the pointer to itself** (`web/js/main.js`, `hit`). Asked for while 113 was made: a value dragged across
+the page lit every knob and button the pointer passed over. While something is dragged, a thing is lit only where
+the press began; a thing carried to be dropped (a sound, a device, a clip in the arrangement) still shows where it
+would land. The page drew a drag across three knobs with no error; that only the held one stayed lit was not made
+out in the picture taken, which was too small to read.
+
+## 114. The mappings take the browser's place at the browser's width (4 December 2026)
+
+Asked for: the list of mappings that opens at the left while a source is mapped was a width of its own (290) and
+could not be resized. It is now drawn at the browser's width and resized by the same edge, and the width is the one
+the browser keeps (`web/js/main.js`, `drawMapList`); its five columns share whatever width that is. Seen in a
+browser: opened at the browser's width, dragged narrower, and the browser came back at that width. At the narrowest
+(190) a column's heading and long values are cut short.
+
+## 115. A line along the envelopes; SUB's filter moves as ELASTICAT's does; ELASTICAT trims to its range (4 December 2026)
+
+**A line that follows an envelope** (`web/js/main.js`, `envPic`). Every envelope picture now has a line down it
+where the track's newest note is, and a dot where the line meets the curve. SUB's goes by what the engine says of
+the envelope itself, as its dot did. The others go by time: the engine tells how long ago a synth track's newest
+note began and was let go (`core/dsp.c`, `d_note_age`; `w_live` 30 and 31), and the page lays that along the
+picture by the times the knobs read. FM, ELASTICAT's amp, filter and mod envelopes have it. **FM TONE's do not:**
+its times are steps of FIZZ's own, 0 to 127, and what a step is in seconds is not told. ELASTICAT's attack, hold
+and release picture (AHR) has none either.
+
+**SUB's filter** (`filterPic`). The dashed line that showed where a sounding note had the cutoff is gone: the curve
+itself is drawn there, as ELASTICAT's is, and the handle stays where the knob stands.
+
+**ELASTICAT: TRIM TO RANGE** (`core/cmd.c`, SAMPLE_EDIT; `core/dsp.c`, `d_sample_points`). TRIM read a sampler's
+start and end, which an ELASTICAT's sound does not have, so it found nothing to trim and said so. It now cuts to the
+range (the box), which is then the whole of the new sound; the loop stays where it was inside it. The list's item
+reads TRIM TO RANGE on an ELASTICAT. Undo did nothing for a synth track's sound, trimmed or normalized: it now
+brings back an ELASTICAT's sound and its range.
+
+**Checked**: `make check`, 19 suites, none failing, two new checks: two seconds with a range of a quarter to three
+quarters is trimmed to one second with a range of the whole, undo brings back both, and a whole range is refused;
+a note is told one second after it began, and half a second after it was let go. `make test` passes.
+
+**Not seen**: the line and SUB's curve were not made out in a browser: the picture taken was too small to read.
+
+## 116. ELASTICAT's slices: the count where the machine is chosen, and lines moved, cut and taken out by hand
+
+Asked for: "Elasticat Slice has no way to set number of slices or to manually slice. Slice points should be
+adjustable inside the waveform box."
+
+What was there: the count was a knob (COUNT) on the PLAY tab only, and every slice was the same length.
+
+Now:
+
+- The count shows as SLICES beside STEPS in the MACHINE section whenever SLICE or S.POLY is chosen.
+- A track keeps up to 31 lines (`fd_track.cut`, `FD_NCUT`), each 0..1 along the loop; 0 means "where the count puts
+  it". `el_cut_at` (core/elasti.c) is the one rule for where line k lies; a slice with a moved line is played by its
+  own start and end (`EC_EV_SLICE_ON` with `start` and `end`), any other as before.
+- One command, `EL_CUT` (98): a line moved (kept 0.004 inside its neighbours), put back, all put back (a = -1), a new
+  line cut at v (b = 1: one more slice, every other line where it lay) or line a taken out (b = 2).
+- Setting another count by hand clears the lines: they were lines of the old count.
+- The page: a line is dragged by its foot at the bottom of the picture; a moved line stands taller on a foot.
+  Double-click a foot to put it back, double-click the foot of the picture between lines to cut a new slice,
+  right-click a foot to take the line out or put one or all back.
+- The project file keeps them as `"cuts"` on the track, written only when one is set.
+
+Limits, as built: like a knob turn these are not undoable; a preset does not carry the lines; the Move has no
+control for them yet (it plays them); a step that locks COUNT to another number plays against lines of the track's
+own count.
+
+Tests: web/test.mjs (a moved line moves where the second slice begins; kept by the project; clamped; put back; cut
+and taken out; cleared by another count), tools/cmdtest.c (the command is in the every-command session).
+
+## 117. ELASTICAT's sixteen sounds stand down the left
+
+Asked for: "add the sample slot buttons stacked vertically on the left side so the sample view is larger".
+
+The sixteen cells are two columns of eight down the device's left edge (1 to 8, then 9 to 16), the full height of
+the device. The picture takes the row they stood in: 44 dots tall, from 34. The device is 30 dots wider (664).
+A single column of sixteen would have left each cell seven dots tall, less than a number needs.
+
+## 118. ELASTICAT's large view
+
+Asked for: a button in the device's header that opens a large view of the sample over the clips and the mixer, as
+Live's Wavetable opens, with the slicing controls and the loop keys.
+
+- EXPAND on the header (CLOSE while open; CLOSE also in the view's corner). The view is the page's, not the
+  project's: it is not kept, and it shows only while an ELASTICAT's track is chosen.
+- The picture is the device's own (`elWave`, one function for both sizes), as wide as the page: the same drags,
+  flags, slice feet, zoom and right-click list. Slices are numbered.
+- Under it a row of keys that lie under what they play: a key under each slice (pressed, it plays that slice: the
+  note 60 + its number), or for LOOP a LOOP key that holds middle C until clicked again and a key under each
+  division (61 and up), or for TRIG one PLAY key.
+- Under that: MACHINE, START, END, RANGE, TO; for slices SLICES, PLAY, EVEN (every line back), REVERSE, SYNC; for
+  LOOP DIVISION, RETURN, STEPS. They wrap onto a second row on a narrow page.
+
+Limits: the outline is still the engine's 128 columns, so at this width each is several dots wide until the picture
+is drawn in closer; the Move has no such view.
+
+## 119. PROJECTS in the sample browser
+
+Asked for: after a trim, Find in Browser no longer found the sound ("it should have saved in the project; the
+browser needs a filter for browsing the samples inside the project"), and "You should also be able to browse
+samples inside of other projects".
+
+- SAMPLES has a fourth place, PROJECTS. THIS PROJECT lists the sounds the open project keeps itself (references
+  that begin `page:` or `proj:`), each once, from the page's own copy of the project: it needs no host. One can be
+  heard there and loaded onto another track (it is fetched from whoever holds it and loaded as a file is).
+- Find in Browser on such a sound opens PROJECTS > THIS PROJECT with it chosen.
+- Other projects: the host lists `<data>/projects` as library place 4 (`lib_root`, read only, the same path checks
+  as the other places), so each project is a folder and its `sounds` are inside. The page skips the `sounds` level.
+  A sound loaded from another project is always fetched and kept by the project that loads it (a copy): pointing
+  at a file inside another project would break when that project cleans up or is forgotten.
+- Where the host has no projects folder (the page running its own engine with no host) only THIS PROJECT shows.
+
+Tests: tools/libtest.c (both projects listed, the copy's sound inside, paths that lead out refused).
+Not checked by eye: other projects' listing against a real Move (the page side of it), and loading from one.
+
+## 120. Sound files dropped on the browser are copied to MY SAMPLES
+
+Asked for: "I should also be able to drag in samples and drop them in the sample browser to copy them to my Move".
+
+Files dropped from the computer on the browser while it shows SAMPLES are copied into MY SAMPLES on the engine's
+host (the Move when the page is joined to it): into the folder shown when MY SAMPLES is the place shown, or the
+folder they are let go on; otherwise into its top. Several at once are taken. A WAV goes as it is; AIFF, MP3, M4A,
+FLAC or OGG is read by the browser and written as a WAV (the host takes only WAV). Nothing is written over: a name
+that is there gets a number. Dropped anywhere else a file loads onto the chosen track, as before.
+
+Not tested against a real host from the browser: a drop of files cannot be made by the test tools. The write is
+the same call a sampler's sound carried to MY SAMPLES already uses.
+
+## 121. An audio clip's sound trimmed and normalized
+
+Asked for: "Audio clips should have similar tools to trim the audio, normalize".
+
+`SAMPLE_EDIT` now takes an audio track: t and c name the clip, b 0 trims to the stretch the clip plays, b 1
+normalizes. Unlike a sampler's, the new sound does not take the old one's place: it goes into a place of the
+track's sixteen that no clip names, and the clip is pointed at it (trimmed: its stretch is then the whole of it).
+So other clips that play the old sound are left alone, and undo has only the clip to put back; the edit is always
+a step of undo of its own. Refused when every place is in use, when the clip already plays the whole sound (trim),
+or when it is as loud as it can be (normalize).
+
+The page: SOUND... at the left of the clip editor, and a right-click on the picture, open the list. The Move: the
+sound tools list (Shift + step 12) does the same for the chosen clip of an audio track, and says so.
+
+The old sound stays in its place until FILE > CLEAN lets it go, as any unused sound does.
+
+Tests: web/test.mjs (trimmed length, a place of its own, the other clip untouched, a second trim refused,
+normalized into another place, two undos back to the start).
+
+## 122. An audio clip sliced onto a kit
+
+Asked for: "a feature to slice to kit".
+
+- The engine: `AUDIO_SLICE` (99) puts one slice of a clip's stretch (slice i of n equal ones) on one pad of a kit
+  on another track, as a sound of the project's own named "<SOUND> <number>". It is refused for a track that is no
+  kit and a clip with no sound. It writes no notes: whoever sends it does.
+- The page: SOUND... > SLICE TO KIT asks how many slices (2, 4, 8, 16 or 32, those that divide the clip's length so
+  every slice starts on a step), then which track: a kit (its first pads are replaced) or a track with no
+  instrument (it becomes a kit). It then sends a slice a pad, and writes a clip on the kit's track, the same
+  length, with a note a slice in order, each as long as its slice. The notes go in the row of the audio clip if
+  that clip of the kit is empty, else its first empty one.
+
+Limits, as built: the slices are equal, not at the sound's own hits; putting a sound on a pad is not a step of undo
+(as loading one never was), though the notes are; the Move has the engine command and no control for it yet.
+
+Tests: web/test.mjs (four slices of half a second are an eighth each, named and numbered, one a pad; the refusals),
+tools/cmdtest.c (in the every-command session).
+Not checked by eye in the browser: the two lists and the clip the page writes.
+
+## 123. WARP: an audio clip at the clip's length and its own pitch
+
+Asked for: "a solid warp algorithm that allowed for independent pitch and time stretching".
+
+LOOP has a fourth mode, WARP. The stretch lasts the clip's length, as REPITCH's does, and keeps its own pitch;
+PITCH then moves the pitch by semitones without moving the time. So time is the clip's length (and the tempo), pitch
+is PITCH, and neither moves the other.
+
+How (core/dsp.c, `lp_render`): waveform similarity overlap-add. Two grains of 35 ms, half a grain apart, each under
+a raised cosine so the two always sum to one. A grain reads the sound at the pitch's speed, starting near where the
+clock says the stretch should be; of the places within 6 ms of that, it starts at the one whose wave is most like
+what the grain before would have gone on to play (`wp_find`). At the sound's own tempo and pitch that place is the
+very next frame, so the sound comes out as it went in. The first grain of a clip starts whole, so the first hit is
+not faded in. It was written here rather than taken from ELASTICAT's engine: that engine is bound to a synth
+track's voices and its cost on the Move is still unmeasured, and this is about a hundred lines with a known cost
+(about 50 thousand multiplies a grain, 57 grains a second).
+
+Measured (tools/audiotest.c): a 441 Hz tone recorded at 120 and played at 90 keeps a wave every 100.000 frames with
+a level that does not move; PITCH +12 gives a wave every 50.000; at its own tempo the sound is as it was; bursts a
+beat apart land within 95 frames (2 ms) of the clip's beats at 90.
+
+Limits: one grain size for every sound, so far from the sound's own tempo drums can smear or double and long notes
+can flutter; not heard by me, only measured; its cost on the Move is reckoned, not measured there.
+
+
+## 124. ELASTICAT's keys: C2 is the first, loop keys as its own row, and the large view's picture is the keys
+
+Asked for: slice 1 "should always start on like C2"; a slice played lit the one before it first; the loop keys of
+the large view could not be locked on a step and did not behave on LOOP or TRIG as Elasticat's white row does;
+several loop keys at once; the large view cropped to the range, not zoomable, its sections the keys (as Samplr).
+
+Which note does what (core/elasti.c, `el_on`):
+
+- SLICE and S.POLY: C2 (36) is slice 1, each key up the next, round again past the last. Before, slices were counted
+  from middle C and wrapped downward, so with 16 slices C3 was slice 5 and with 12 it was slice 1. Up to 24 slices
+  middle C is slice 1 as well, so notes written from there play as they did.
+- LOOP and TRIG: the keys from C2 are the loop keys, one for each DIVISION of the range (2 to 32), as Elasticat's
+  row is (norns source, lib/elasticat.lua; the engine's `ev_loop_key`). Held, the loop is that division; several
+  held, from the lowest to the highest. A key does not start the loop again. While the clock stands a key plays its
+  division for as long as it is held; on TRIG it plays it from its start. Keys above the last loop key do what they
+  did: start the loop, or on TRIG play the stretch at the note's pitch.
+- So on TRIG the pitches from C2 up to the last division are no longer pitched notes, and LOOP's old loop keys
+  (above middle C) are now plain notes. Clips written for either play differently.
+
+The slice lit before the one played was the last slice's voice, fading out under the new one and reported as
+playing. A voice another took the place of is now reported nowhere (third_party/elasticat/ec_dsp.c, one line).
+
+The large view (web/js/main.js, `drawElastiBig`): the picture shows the range and nothing else, with an outline of
+its own (512 columns, web/js/worklet.js `wave2`); it is not drawn closer or further, and the device's picture is as
+it was. The row of keys under it is gone: each slice, or each division, is the part of the picture it plays.
+Pressed, it plays. Dragged across: on LOOP and TRIG everything from the first key to where the hand is; on the
+slice machines the next slice. With Shift or Cmd (Ctrl elsewhere) a key stays held until clicked again, and several
+can be; a plain press lets them go. With a step chosen, a loop key pressed locks that step's START and END to its
+division (dragged, to the span), and a slice pressed puts that slice's note on the step. The loop's two edges and
+the slice lines' feet are dragged as before. The LOOP button is gone: a loop key starts the sound by itself.
+
+On ELASTICAT the computer's A key is C2. A key played with Record on while the track's clip plays is written into
+the clip (web/test.mjs); with no clip playing on that track nothing is written, as for any instrument.
+
+Checked: web/test.mjs (keys from C2, two held, stopped, recorded; which slice a key plays for 5, 16 and 32; a slice
+after another shows alone); in the browser the held keys, the drag across with a step chosen, and slices held.
+Not done: the Move has no large view; Elasticat's "same key again locks the start only" is not here.
+
+## 125. An audio clip on FREE takes a change at once
+
+Reported: on FREE another PITCH was not heard until the clip came round, and FREE chosen while the clip played was
+silent until then. FREE's head was started only on the clip's first beat. Now its own head takes another pitch where
+it is, and a turn of the clip that has no head of FREE's yet is given one at once: where the head before it had
+reached, or with none where the clock puts it (core/dsp.c, `lp_render`). A sound that has played to its end on
+FREE still waits for the clip to come round. Checked in tools/audiotest.c: the wave is 100 frames long before PITCH
++12 and 50 in the half second after; REPITCH for half a second then FREE plays on at the sound's own pitch.
+
+## 126. A track's In and Out, as Live has them: Audio From, Monitor, Audio To
+
+Reported: a bass track was sent to audio track 5 and record pressed on a clip there; something was recorded, but
+not track 5. The clip's recording had its own source (the outside input by default), which had nothing to do with
+what was sent into the track, and nothing on the screen said so. Asked for: routing laid out as Live lays it out.
+
+The model (core/core.h, core/dsp.c):
+
+- Every track has **Audio To** (as before: MASTER or a track), and an audio track has **Audio From** (`afrom`: the
+  outside input, its left or right alone, the whole mix, or another track as it leaves its fader) and **Monitor**
+  (`mon`: IN, AUTO, OFF).
+- **A clip on an audio track records what comes into the track** (`RS_TRACK`): its Audio From, plus every track
+  whose Audio To is this track. The record source of old is no longer asked for.
+- A track sent in with Audio To is always heard, through this track's effects and fader. Audio From is heard on
+  IN, and on AUTO while the track records. The mix is never heard through a track.
+- Where other tracks are sent in and Monitor is OFF, the outside sound is left out of the recording: a track sent
+  here to be recorded is recorded alone, with no microphone under it. Set Monitor to IN or AUTO to have both.
+- Monitor begins OFF. The Move's microphone sits beside its speaker; a new audio track must not howl.
+- A track cannot take its sound from itself, nor from a track it feeds, however far round (`io_reaches`); both
+  commands refuse. A track another takes from is rendered before it (`order_make`).
+- Old projects: `ain` of old loads as Monitor IN with that side of the input.
+
+The page: an **IO** button beside MASTER opens an In/Out section over the mixer, as Live's. An audio track shows
+AUDIO FROM, MONITOR (IN / AUTO / OFF) and AUDIO TO; the others MIDI FROM, AUDIO TO and MIDI TO. A record button's
+words say what will be recorded ("BASS, FROM THE NEXT BAR"). The microphone is asked for only when the outside
+sound is part of it. The clip editor's FROM button opens the same Audio From list.
+
+The Move: ROUTES and the track's settings (Shift + Step 3) have Audio From and Monitor knobs, spoken; turning
+Monitor up from OFF with the outside input warns of the howl. A new clip on a track that is fed, or that takes a
+track, records the track's input.
+
+Found on the way: the monitor's gain stepped between 1 and 127/128 once up (heard as nothing, measured by
+tools/routetest.c as 0.4 % low); and it was not put back to nothing when the engine began again.
+
+Checked: tools/rectest.c (the outside sound recorded whole; a track sent in recorded with 0.011 of the input
+under it and Monitor OFF; a track taken with Audio From, Monitor OFF and IN; the refusals), web/test.mjs (the
+round trip), tests/routes.txt and tests/shiftmap.txt, and by hand in the page: BASS sent to track 5, record on
+its second slot, six bars of the bass in the clip, no microphone asked for.
+
+Not done here, done in 127: the ROUTES tab's INPUT cell, "No Input", the In/Out section on tracks that are not
+audio, tracks on the Move's sampling wheel, MIDI From another track.
+
+## 127. What 126 and 124 left: No Input, every track's In/Out, tracks to sample from, and three things on the Move
+
+Asked: the items left undone, with four answers from the owner: Audio From and Monitor on every track; the pad
+sampling wheel kept, with the tracks added to it; MIDI From to offer another track; and of the older leftovers,
+device copy and paste on the Move, Elasticat's slices on the Move, and "the same key again locks the start only".
+
+Routing:
+
+- **NO INPUT** (`AF_NONE`, the last choice of Audio From): the track has no input of its own. What is sent into it
+  is still heard and recorded. It is a choice, not the default: a new audio track still takes the outside sound.
+- **Every track's In/Out** (web/js/main.js, `drawIO`): five rows at the same height on every track: MIDI FROM,
+  AUDIO FROM, MONITOR, AUDIO TO, MIDI TO. An audio track has no notes, so its first and last are bare. A track that
+  is not audio has no AUTO (it never records): IN and OFF. Its input is heard through its effects on IN.
+- **The ROUTES tab**: the INPUT cell of old is two, AUDIO FROM and MON, which open the In/Out section's own lists.
+  The one-knob list (`routeInMenu`) and the record-source list nothing used are gone.
+- **MIDI FROM a track**: the list begins with the tracks that have notes. Choosing one is that track's "notes also
+  play" set to this one: the same link from the other end, so a track's notes still go to one other track.
+- **A recording made from a track** (`RS_OF(n)`, core/rec.c, core/dsp.c): track n as it leaves its fader, whatever
+  the recording track's own input is. On the Move the Sampling wheel goes on past THE MIX to each track that holds
+  something (not the track itself), for a kit's pad and for a clip; the level bar shows that track.
+
+The Move:
+
+- **Device copy and paste** (core/ctl.c, `dev_copy`, `dev_paste`), as the page does it: the device is written as a
+  preset's text and kept; pasting loads it. Copy + a press of the wheel copies the chosen device (an instrument, a
+  kit's chosen pad, an effect). COPY and PASTE are the last two rows of every device's list (Shift + a press); an
+  audio track's player has PASTE alone. An instrument pasted on a track with another instrument, or none, makes it
+  that instrument first; an effect goes into the effect the list was opened on when that is its kind, else at the
+  end of the chain; a pad goes on a kit's chosen pad. Opening another project lets the copy go.
+- **SLICE TO KIT** (`slice_to_kit`): an audio track's Clip Tools (Shift + Step 16) is that one tool. Knob 1 is how
+  many (2 to 32); a press cuts the chosen clip onto the pads of a new kit on the first track that holds nothing,
+  with a clip of notes there in the same row. A kit that is there already is not written over from the Move.
+- **Elasticat's slice lines** (core/ui.c, `draw_elasti`): each line where it lies, by hand or by the count,
+  dotted from top to bottom up to 16 slices, with a foot that is taller when the hand placed it.
+
+The page: on LOOP and TRIG, with a step chosen, the loop key pressed a second time takes the lock off the END, so
+the step is locked to that key's start alone; pressed again it locks both.
+
+Found on the way: none in old code.
+
+Checked: tools/rectest.c (NO INPUT records silence; a recording from a track holds that track and 0.007 of the
+input), web/test.mjs (NO INPUT and an instrument's Audio From kept in the file; two tracks cannot take each
+other), tests/devcopy.txt (an instrument and an effect copied and pasted), tests/sampling.txt (the wheel's tracks,
+a clip recorded from track 1, SLICE TO KIT), tests/keeping.txt; in the browser the five rows, the ROUTES cells,
+MIDI FROM a track and NO INPUT.
+
+Not checked by hand: the start-alone lock in the large view (written, not pressed); the slice lines' look on the
+Move's own screen. Not done: the Move cannot move a slice line; SLICE TO KIT from the Move does not choose the
+track; the page has no pad sampling of its own to add the tracks to; STRTCH and WARP's cost on the Move is
+unmeasured (not asked for this round).
+
+## 128. What 127 left: the Move's slice line and target track, the page's pad sampling, and what warping costs
+
+Asked for: the pieces 127 listed as not done.
+
+- **SLICE TO KIT asks which track** (core/ctl.c, `slice_ok`, `slice_to_kit(n, to)`): the press opens the track list
+  (OV_TRKTO, titled SLICE ONTO) on the first track that holds nothing. An empty track becomes a kit; a kit that is
+  there has its first pads replaced, which undo puts back; a synth, a sampler or an audio track is refused in
+  words. The notes go in the clip's own row there when it is free, the first free row when it is not.
+- **A slice line moved from the Move** (`slice_held`, `slice_line`): on Elasticat's SLICE and S.POLY, with a pad
+  held, the wheel moves the line that pad starts at (half a percent a click, a tenth with Shift) and says where it
+  is; the wheel pressed puts it back where the count has it. The screen draws the moved line solid for a moment.
+  Pad and wheel are in different hands.
+- **Pad sampling in the page** (web/js/main.js, `padRecMenu`, `padRecAsk`; `w_padrec`): a pad's right-click list
+  begins RECORD INTO..., with the input, its sides, the mix and every track that holds something. The record
+  button or R ends it, as does END THE RECORDING in the same list.
+- **The cost of warping, measured** (tools/bench.c, `fd-bench --stretch`): on the Move a block is 2902 us and an
+  empty project takes 75. An audio clip costs, mean, 6.4 us at REPITCH, 3.8 SLICE, 3.4 FREE, 8.9 WARP. An Elasticat
+  voice costs 45 to 98 us by warp: TAPE 54, STRTCH 60 (2.1 % of a block, worst 268), GRAIN 98 (3.4 %). Nothing
+  there needs a limit.
+- **WARP's splice search made cheaper** (core/dsp.c, `wp_dot`, `wp_find`, `wp_run`): the mean was small but the
+  worst block was not: eight warped clips splicing in one block took 1263 us. The correlation is now NEON on the
+  Move (the same four sums in C elsewhere, so the page and the tests hear the same), the energy is kept running
+  rather than summed again, and the reads between splices step without a modulo each. Worst block: 548 us.
+
+Found on the way:
+
+- **Elasticat kept freed state over a second `d_init`** (core/elasti.c): `fd-bench --devices` crashed on the Move.
+  The address checker showed `sound()` reading a state freed when the engine was set up again. `el_forget()` clears
+  the table in `d_init`. The host sets up once, so the unit itself was not at risk; the bench and any test that
+  sets up twice were.
+- **The large view's keys were pressed some keys to the right** (web/js/main.js, `drawElastiBig`): the press and
+  the drag read the pointer against the full page, the picture against the part right of the Info column, so key
+  3 pressed was key 8 played and locked. From 124. The view's own left edge is kept for both now.
+
+Checked: tests/sampling.txt (the track list, an empty track becoming a kit, the clip of notes),
+tests/elasti103.txt (a pad held and the wheel: the line at 51.0 percent, the press that puts it back, and the
+picture), web/test.mjs (a kit pad sampled from a track: 7680 frames, loudest 0.177), all 19 suites and the Move
+scripts after the dsp change. By hand in the browser: RECORD INTO on a pad; in the large view, step 1 chosen, key
+3 pressed (START 12 %, END 19 %) and pressed again (START 12 % alone, END 100 %).
+
+Not done: the page's pad shows no mark of its own while it records (the record button and the status line do);
+the splice searches of several warped clips are not spread over blocks, so the worst case grows with the count
+(eight is 19 % of a block); `fd-bench` leaks what a second set-up leaves, which is the tool's alone. Not tried on
+the unit by hand: the slice line under a real finger and the SLICE ONTO list, which the simulator scripts cover.
+
+## 129. What 128 left: WARP's searches spread over blocks, a pad that shows it is recording, and the bench's leak
+
+Asked for: the three pieces 128 left, in this order.
+
+- **WARP's splice searches spread over blocks** (core/dsp.c, `wp_ahead`, `wp_next`, `d_block`): a WARP clip starts a
+  grain every 768 frames, six blocks, and clips launched together searched for their grains in the same block, with
+  nothing to do in the five after. Where a grain will start is known before it is due: the clock's place then, and
+  where the grain before will have read to. So a clip whose next grain falls in a later block searches for it at
+  once, if the block has not done two such searches already, and keeps what it found as a distance from the
+  clock's place. When the grain is due, the kept search is used if the tempo, the pitch and the stretch are as they
+  were and the clock's place is within a frame of the one foreseen; anything else is searched there and then, as
+  before. The count is per whole block of 128 frames (`d_block`, from `q_process`), not per piece of it the clock
+  cuts. Eight warped clips now search at most two a block, and sound to the last bit as they did. On the Move,
+  eight warped clips, the same build run both ways twice (`fd-bench --stretch --spread 0` and `2`): the engine's
+  slowest block in a hundred 571 and 537 us searching when due, 254 and 256 spread; the slowest of all 697 and 593,
+  333 and 460 (that one is the machine's noise as much as the engine's: REPITCH's own reads 242 to 378). The bench's
+  "us" column for WARP reads 7.6 one way and 14.7 the other. It is the mean of the quicker four fifths of blocks,
+  and the searches used to fall in the slow fifth. The work is the same. It is now spread out where the mean can see it.
+- **A pad being recorded into is red** (web/js/main.js, `padRecording`, `drawRack`): from the moment RECORD INTO's
+  track is chosen until the recording ends, the pad is filled with the record colour and pulses, as a clip slot
+  being recorded into does; an empty pad also gets the round record dot. Its little square in the bank's picture
+  pulses the same way, so it shows when the other bank is open. Its tip begins RECORDING INTO IT.
+- **`fd-bench` leaked a second set-up's sounds** (core/elasti.c, `el_forget`; core/dsp.c, `d_init`): each
+  ELASTICAT holds an engine copy of its sound (432 KB for the bench's), and `d_init` freed the states without them.
+  `el_forget` now frees each state's copies and any made and never taken, and runs before the states are freed.
+  `leaks` finds nothing left by `fd-bench --stretch` or `--devices` (13 blocks, 5.7 MB, before). The host sets up
+  once, so the unit never had it.
+
+Found on the way:
+
+- **An empty pad had no right-click list** (web/js/main.js, `padMenu`), so RECORD INTO and GRAB could only replace a
+  sound, never fill an empty pad, which is where sampling usually goes. An empty pad's list now has RECORD INTO...
+  and GRAB...; BAKE is left out, as there is nothing to bake. Its tip says so.
+- `fd-bench --stretch` now has a WORST column beside the 99th percentile, and `--spread N` to set how many
+  searches a block does early.
+
+Checked: tools/audiotest.c (eight WARP clips: at most 8 searches in a block when each searches when due, at most 2
+spread, the two outputs identical), all 19 suites, the Move scripts, `leaks` over the bench. By hand in the browser:
+KICK LONG recorded from BASS (red and pulsing while it recorded, still red after two seconds; R ended it and the
+page said RECORDED INTO PAD 15), and the empty pad 17 recorded from KIT through its new list (red with the dot, then REC 2).
+
+Not done: nothing of what 128 left. Still not tried on the unit by hand: the slice line under a real finger and the
+SLICE ONTO list.
+
+## 130. Grab on the page, as the Move has it
+
+Asked for: Grab in the page wherever the Move has it (100 left it on a kit's pad alone, with sixteen seconds kept).
+
+- **A sampler and an audio track's clip** (web/js/main.js, `grabMenu`, `grabWatch`): the sampler's right-click list
+  and an audio track's clip slot's right-click list have GRAB..., with the pad's list of 1, 2, 4 or 8 bars. On an
+  audio track the bars go into a place of the track's sixteen that no clip plays (`grabPlace`, the Move's rule), and
+  once they have arrived the clip is given that place and made as long as the sound (`pendingFit`). Every sound of
+  the track played by a clip: refused in words before anything is sent.
+- **What is said waits for the sound** (`grabWait`): the words used to be said when the menu was clicked, before the
+  engine had done or refused anything. Now they come when the place's sound has changed: "THE LAST 2 BARS ARE IN
+  CLIP 2 OF AUDIO", "GRABBED THE LAST BAR ONTO THE SAMPLER OF SAMPLE". A refusal is the engine's own sentence, as
+  before.
+- **The grabbed sound is kept with the project**: with the engine in the page nothing fetched a grabbed sound, so
+  a pad grabbed in the browser was in the engine and in no saved project. It is fetched as a recording's is.
+- **35 seconds kept, on the Move and in the page** (core/app.c, plat/web/web.c): a grab ends on the bar line last
+  passed, so eight bars need up to a ninth behind them. The Move's 31 seconds held eight bars for certain only from
+  about 70 beats a minute, not the 64 the comment promised; the page's sixteen from about 137. Both keep 35 now (12.3 MB on the Move), which
+  is eight bars at 64 wherever in the bar the grab comes. The page counts the bars it will get the same way
+  (`grabFits`) for what it says.
+
+Found on the way: none in old code beyond the two above (the fetch, and the length). A pad's list opened in the same
+moment its track was chosen read the track before's pads and could say EMPTY; it is right a frame later, and was left.
+
+Checked: web/test.mjs (at 70 beats a minute with the master at nothing, as a quiet page has it: eight bars onto a
+sampler and onto an audio track's place, 1209600 frames each, loudest 0.177, every column of the sampler's picture
+lit; the clip given the place; undo takes it back out of the clip), all 19 suites and the Move scripts. By hand in
+the browser, silent: the sampler of SAMPLE took the last bar (GRAB 3, its picture the song); track 8 made an audio
+track, clip 2 took the last 2 bars, 4.00 seconds, the clip two bars long, at its own speed and pitch; Cmd+Z twice
+took the clip's sound out and made the track BELL again. A first grab with the transport running and no clip
+launched was silence, which is right.
+
+Not done here, done in 131: a sampler's grab could not be undone. Not tried on the unit by hand: a grab of eight bars
+at a slow tempo.
+
+## 131. A sampler's grab is a step of undo
+
+Asked for: a grab onto a sampler undone as a pad's is.
+
+- **The sampler's sound and values kept before a grab** (core/cmd.c, `FC_GRAB`): the step that keeps a place's sound
+  when it is trimmed or made louder (`slot_keep`, undone by `u_pad_swap`) now keeps the sampler's before a grab
+  replaces it. Undo puts back the sound and the place's values (start, end, loop), redo the grab. It is the
+  engine's, so the Move's Undo does it as the page's does. In the page the sampler's sound is fetched again after an
+  undo, as a kit's pads are (`padsResync`).
+- The sampler's GRAB tip and the words after a grab say that undo brings the sound back.
+
+Not changed: an audio track's grab goes into a place no clip plays, so undo there is the clip's own step, which gives
+the clip back what it played; the grabbed sound stays in its place, unplayed, until CLEAN OUT UNUSED SOUNDS.
+
+Checked: web/test.mjs (a sampler's grab of eight bars at 70, undone: 110250 frames again, as before; redone: the
+1209600 of the grab; the audio clip beside it unchanged), all 19 suites and the Move scripts. By hand in the browser,
+silent: SAMPLE's sampler held KEYS, took the last bar (GRAB 1, its picture the song), Cmd+Z showed KEYS again with
+its own picture, Cmd+Shift+Z GRAB 1. Not tried on the unit by hand.
+
+## 132. Every place's sound is a step of undo
+
+Asked for: undo for the other places, audio tracks' too, as a sampler's grab has it since 131.
+
+- **A sound into any place keeps what the place held** (core/cmd.c, `place_keep`): a built-in sound, a sound sent
+  from a page, a file named, a drum synth or a sample chosen for a pad (PAD_BUILTIN, PAD_SAMPLE, PAD_FILE,
+  PAD_SOURCE) and a grab onto a sampler or an audio track (GRAB) now keep the place's sound and values first, as a
+  trim does (`slot_keep`, undone by `u_pad_swap`). That is every kind of track with places: a kit's pads and layers,
+  a sampler, an ELASTICAT's sixteen (its range goes with its sound) and an audio track's sixteen, which `u_pad_swap`
+  turned away until now. A kit's grab keeps the whole pad, as before. It is the engine's, so the Move's Undo does it
+  as the page's does.
+- **Sounds loaded one after another into one place are one step** (`u_place_newest`): while the newest step is that
+  place's, a further load keeps nothing more, so a browser that loads each sound it rests on (the Move's, the drum
+  synth's arrows) makes one step, and undo gives back what the place had before the browsing.
+- **An audio track's place and the clip given its sound are one step** (core/model.c, `u_join_clip`, a step of kind
+  -6; `FC_AUDIO_CLIP`): a clip given the sound of the place the newest step is of joins that step, which keeps the
+  clip as it was too. One undo gives the clip back what it played and the place what it held; redo both. The step
+  takes the clip's name where the Move gives one (UNDO CLIP SOUND). When undo forgets the step, or the track becomes
+  another kind, the clip's part stays, as a clip's step.
+- **A sound put back makes no step** (core/cmd.h, `FD_CF_BACK`; web/js/main.js, `sendBack`): the sounds a page gives
+  its engine at start, a project's own sounds when it is opened with them, a kit's or a preset's sounds and missing
+  sounds found again are what the places already name, so they go with the new flag and keep nothing.
+- **The Move's sound browser gives the pad back by undo** (core/ctl.c, `br_back`): leaving with Back undoes the step
+  the browsing made, so the pad has the very sound it had, trimmed as it was, where the file was read again before.
+  If the newest step was already that place's when the browser opened, it reads the file again, as before.
+- In the page, after undo or redo, an audio track's sounds that the page holds are fetched again, as a kit's and a
+  sampler's are (`padsResync`). The words after an audio track's grab say one undo gives back both.
+
+Found on the way: an unused variable in `wp_find` (129) warned in the build.
+
+Checked: web/test.mjs (an audio track's place and clip undone in one step, redone; three loads onto a sampler one
+step; a kit's pad loaded undone; a sound put back left alone by undo; the test of an emptied pad given its pads as a
+project opened has them), all 19 suites and the Move scripts (sampling.txt's UNDO CLIP SOUND now undoes the place
+too). By hand in the browser, silent: STRING made an audio track, the last 2 bars grabbed onto its clip 1 (GRAB 1),
+Cmd+Z once left the clip with no sound and the track still AUDIO, Cmd+Shift+Z brought GRAB 1 back with its picture.
+
+Not done: two sounds dropped one after another onto the same place in the page are one step too, as a browser's
+are. Not tried on the unit by hand.
+
+## 133. A kit loads without asking, is undone, and is tried by a click
+
+Asked for: in the browser, a kit loaded and undone with no warning first, and a kit clicked heard at once, playing
+with the sequencer as it is.
+
+- **No question before a kit** (web/js/main.js, `loadKit`, `kitPut`): the page asked LOAD ... ON ...? with YES. THIS
+  CANNOT BE UNDONE, which was no longer so: the engine keeps the track as it was, its sounds too, as one step of undo
+  since 99 (`FC_KIT_LOAD`, LOAD KIT). A double-click, LOAD ON, a drag, a paste or the rack's own list now load it at
+  once, and the words say undo brings back the pads it had. Undo does it; the page fetches the old pads' own sounds
+  again (`padsResync`). The sounds a kit brings with it go in as sounds put back (132), so they are no further steps.
+- **A kit is tried by a click** (`kitTryOn`, `kitTryOff`, `kitTryWatch`), as the Move's list of kits does it (99): a
+  kit chosen in the browser, yours or the Move's, is put on the chosen kit track and heard there with the track's
+  own clip and the song around it. If the track plays no clip its chosen one is launched, which starts the clock if
+  it was stopped. Another kit chosen takes this one off first; a double-click keeps it; anything else chosen in the
+  browser, the browser shut or another track chosen takes it off, and stops what was started for it. With PREVIEW
+  off a click only chooses, as for sounds. A Move kit read for trying is not read again when it is kept
+  (`fetchMoveKit`).
+- **An undo only for a kit tried** (core/cmd.c, `FC_UNDO` with b 1; core/model.c, `u_newest_is`; web/js/cmds.js,
+  `w_kittryback`): taking a kit off is an undo the engine does only while the newest step is that track's LOAD KIT
+  with nothing to redo, so a step put in a clip while trying keeps the kit on rather than undoing the step.
+
+Checked: web/test.mjs (a kit tried and taken off gives the pads back; after an edit of its own the same undo does
+nothing and the kit stays; two undos then give the pads back), all 19 suites and the Move scripts. By hand in the
+browser, silent: the demo's rack kept as ORIG, its kick made a drum synth and kept as SYNKICK. A click on ORIG put
+ORIG on KIT and started its clip; SYNKICK chosen, then SOUNDS: SYNKICK's pads again, the clock stopped. ORIG tried
+again and double-clicked: kept with no question, still there after leaving the list; Cmd+Z (after a step I had put
+in by mistake) gave back SYNKICK's pads.
+
+Not done: when an edit made while trying keeps the kit on, the page still says the track has its own pads again.
+Not tried on the unit by hand.
+
+## 134. Kits tried one after another, by click and by arrow keys
+
+Asked for: clicking the next kit hears that kit, where playback stopped; the kit being heard clicked again gives the
+track back as it was; once something in the browser is chosen, up and down arrows move through the list and hear
+each, Escape gives back what the track had; a kit is kept by a double-click, a drag onto a device or a change made
+to it while heard; the device shows that it is being heard.
+
+- **One time of hearing for any number of kits** (web/js/main.js, `kitHear`, `kitTryOn`, `kitTryEnd`): each kit tried
+  stopped what it had started before the next began, so the second click found the clock stopping. A time of
+  hearing now remembers once whether it started the clock or launched a clip, and only its end (Escape, a second
+  click, leaving the list) stops them; kits tried in between each replace the one before on a track that keeps
+  playing. A stale fetch of a Move kit is dropped (`kitSeq`), and the last four read are kept (`fetchMoveKit`).
+- **The kit being heard, clicked again, is taken off** (`kitTryCancel`): after a short wait, so a double-click still
+  keeps it. The track gets back its own pads and the clock is as it was.
+- **Arrow keys in the browser** (`browKey`): a row clicked gives the browser the keys; up and down choose the row
+  above or below, keep it in view and hear it as a click does (kits on the track, sounds and presets by their own
+  preview), Enter loads it, Escape gives back the kit the track had or stops the sound heard.
+- **A change keeps the kit** (`send1`, `KIT_HEAR_OK`): any change to the track being tried, other than its mute and
+  solo, keeps the kit on and says so, with undo still giving back the pads it had (133's not done).
+- **PREVIEW on the device** (`device`, `o.preview`): while a kit is being heard the rack's title reads PREVIEW, its
+  frame pulses in the accent colour, and its tip says how to keep it or give it back.
+
+Checked: web/test.mjs, all 19 suites and the Move scripts. By hand in the browser, silent: ORIG clicked and heard
+with its clip; Arrow Down to SYNKICK, still playing, SYNKICK's pads; SYNKICK clicked again: SYN SNARE's own pads
+back, the clock stopped; tried again and Escape: the same. CLASSIC chosen on the rack while ORIG was heard: ORIG
+kept, with the words. Arrow keys on SOUNDS heard each sound in turn.
+
+Not done: the Move's kit list already hears each kit as it is turned to (99); nothing changed there. Not tried on the
+unit by hand.
+
+## 135. A muted track's meter still moves, in grey
+
+Asked for: a track muted, or silent because another is soloed, still shows its meter, greyed, so it can be seen to
+play.
+
+- **A track silenced still plays** (core/seq.c, `q_plays`; core/dsp.c): mute and solo used to stop a track's
+  sequencer starting notes at all. Now a track plays whenever its instrument is on; the gate (`q_open`) only lets its
+  fader down to nothing, so it is unheard but its voices sound and are measured. The meter takes the level it would
+  have at its fader and pan (`ml`, `mr`), so it reads as it would if heard. Muted and soloed tracks therefore cost
+  what playing tracks do.
+- **The meter is drawn grey and striped while unheard**: on the Move (core/ui.c, `meter_fill`, every other line when
+  not `q_heard`) and in the page (web/js/main.js, `unheard`, `meter`, `mixMeter`), in the track's strip, the mixer and
+  its small pan meter. The page's `unheard` follows the engine's gate, routes and all (136).
+- Layers of a pad heard (`q_pad`) and notes sent on to another track follow `q_plays` too.
+
+Checked: tools/seqtest.c and tools/audiotest.c changed from "a muted track starts no voices" to "a muted track plays
+on unheard: voices, its meter moves, the master silent"; web/test.mjs (a muted track's meter moves while the master is
+silent); all 19 suites. By hand in the browser, silent: track 1 muted while playing, its meter moving in grey beside
+the coloured ones.
+
+Not done: not tried on the unit by hand.
+
+## 136. A track's sound and notes go to several places at once
+
+Asked for: in ROUTES, route a track's sound and notes to several places, for example the kit on track 1 into all the
+other seven tracks.
+
+- **Routes are sets** (core/core.h, `fd_track.outs`, `nomst`, `evs`): a track's sound goes into any of the other
+  tracks (a bit a track) and to the master unless that is taken away (`nomst`, only while it goes somewhere else); its
+  notes go to any of the others (`evs`). `out_to` and `ev_to` are gone.
+- **ROUTE takes d 2 for "as well"** (core/cmd.c, `FC_ROUTE`; core/cmd.def): d 1 makes a route the only one, as the
+  Move's knob does; d 2 adds it; d 0 takes it away. Taking the last track away gives the master back (`m_route_fix`);
+  taking the master from a track that goes nowhere else is refused in words. Notes sounding are ended before their
+  places change (`q_hush`, before the change, where it used to run after and miss the place taken away).
+- **Loops looked for over every way** (core/model.c, `m_route_why`; core/cmd.c, `io_reaches`): from the far track,
+  every track its sound reaches by any route; a track's input from another is followed the same way.
+- **Each route its own level** (core/dsp.c, `g_rg`, `g_live`, `want_outs`, `order_make`): a track's sound is added to
+  the master and to each track it goes into, each route let up and down over a few milliseconds, so routes made and
+  taken away while playing do not click; the tracks are made in an order where each comes before every track it
+  feeds.
+- **Mute and solo over every way** (core/seq.c, `below`, `open_out`, `gate`): a track is silent when every way to the
+  master has something muted on it; a soloed track is heard through every track it feeds. Notes go to every track in
+  `evs` (`note_off`, `q_hush`, the sequencer, `q_pad`).
+- **Saved as sets, older files read** (core/store.c): "outs", "nomst" and "evs" are written beside "out" and "evto"
+  (the first of each, so an older engine opens the file with one route); a file without them gets its one route. A
+  route that would loop, or notes to or from an audio track, are dropped on opening.
+- **The matrix toggles** (web/js/main.js, `drawRoutes`, `routeSound`, `outsOf`, `toMaster`, `evsOf`): each cell is a
+  place of its own, the master among them; a click adds or takes it away and says so. The In/Out section's AUDIO TO
+  and MIDI FROM lists toggle the same way and name all places (M+2+3). The words under the matrix say sound and notes
+  can go to several places.
+- The Move (core/ctl.c): its ROUTES knobs show the first place, and turning one makes that the only place, as before.
+
+Checked: tools/seqtest.c (a track's sound into all seven others: each meter moves, the master louder; a loop refused;
+the master taken away and still heard through the seven; all taken away: back at the master alone; the master not
+taken from a track with nowhere else; notes to two tracks, one taken away), web/test.mjs (saved and opened, an older
+file's one route, one taken away leaves the rest), all 19 suites and the Move scripts. By hand in the browser,
+silent: KIT into 2 to 8 by seven clicks, then the master taken away; KEYS into KIT refused ("THAT WOULD MAKE A LOOP:
+KIT ALREADY FEEDS KEYS"); BASS's notes to 3 and 4; the master taken from KEYS refused in words.
+
+Not done: on the Move a track's sound and notes still go to one place at a time (137 adds the rest). Not tried on the
+unit by hand.
+
+## 137. Several places on the Move too
+
+Asked for: the Move's ROUTES able to add a second place, as the page does (136).
+
+- **A wheel press on ROUTES opens the places** (core/ctl.c, `wheel_press`, `OV_ROUTE`, `rt_on`, `rt_set`): the
+  places a track's sound goes, the master first, then every other track that holds something; with the Notes Also
+  Play knob touched, the tracks whose instruments its notes also play. Each row is a setting, as SETTINGS and PAD
+  FUNCTIONS have them: the track's number and name small, ON or OFF large at the right. The wheel walks the rows, a
+  press or knob 1 (right on, left off, six clicks) puts the chosen one on or off, Back leaves. Each change is said
+  (KIT also goes into track 3, LEAD; KIT no longer goes to the master: it is heard through the tracks it goes into).
+  The engine's refusals are said as they are: a loop, the master taken from a track that goes nowhere else.
+- **The knob shows all of them** (`c_route_text`, called where the knob's card is drawn and said): with several places
+  the card reads M+3+4 and says "Sound Goes To: the master and tracks 3 and 4". Turning the knob still makes one place
+  the only one, as before.
+- The ROUTES page says, when reached, that a wheel press sends to several places (core/ui.c).
+- The Move's state line for the scripts gives the sets (rts=outs/nomst/evs).
+- The engine's words for the master taken from a track with nowhere else are shorter, so they are not cut at 64
+  characters.
+
+Checked: tests/routes137.txt (the list opened, tracks 2, 3 and 4 put on by press and by knob 1, the master taken away,
+track 2 off; the knob card saying tracks 3 and 4; turning the knob back to one place and the master; the notes list
+with the notes knob touched, two tracks on; the master refused), all suites and the Move scripts, web/test.mjs.
+
+Not done: not tried on the unit by hand.
+
+## 138. A kit alone, and a chain with its effects
+
+Asked for: device presets and whole-rack presets told apart, so that a kit can be swapped without losing the
+track's effects. Chosen: Live's way. A kit is the drum rack alone (its pads, their layers and routing, its macros);
+loaded, the track's effects stay. A chain is the kit with the track's effects after it, saved and listed apart.
+Also asked: whether a muted track's meter could stay while costing less. Chosen: left as it is (below).
+
+- **The engine** (core/cmd.c, `FC_KIT_LOAD`): b 1 loads a chain, whose effects and what reaches them take the place
+  of the track's, as every kit did before. Without it the track's effects, their values, their ids and on/off stay,
+  and so do the mappings that reach them; the kit's own mappings into effects are left out. Undo is one step either
+  way.
+- **What is written** (core/store.c, `st_kit_text` with `chain`, `write_maps` mode 2): a kit holds no effects and no
+  mappings into them; a chain says `"chain":1` and holds both. The Move kits converted for the page are kits.
+- **The page** (web/js/library.js `kitOf(..., chain)`, `kitKind`; web/js/main.js `saveKitAsk`, `kitPut`, `loadKit`):
+  the browser has CHAINS under KITS. EDIT and the rack's right-click menu have SAVE THE KIT and SAVE THE CHAIN. A
+  click hears a chain as it hears a kit (134); loaded, it says "WITH ITS EFFECTS", a kit "ITS EFFECTS STAYED". A kit
+  saved before this that holds effects is listed under CHAINS, so nothing it held is lost.
+- **The Move** (core/ctl.c, core/app.c `lib_step`): the kit sheet (Shift + press on a kit track) has LOAD CHAIN and
+  SAVE CHAIN after LOAD KIT and SAVE KIT, each spoken as what it keeps. Chains are kept in `<data>/chains/<NAME>/`.
+- The Move scripts that walk the kit sheet by count go two rows further (tests/keeping.txt, more99.txt,
+  more100.txt).
+- **A muted track's cost, left as it is.** A muted track keeps playing silently so its meter moves (135). The CPU
+  budget always counted every track as playing, so muting never freed room for more, and the busiest moment
+  (everything unmuted) costs the same. Stopping a muted track's sound would lose its meter and its effect tails, and
+  Live does the same as this.
+
+Checked: tests/chains138.txt (a reverb added, a chain and a kit saved, the reverb removed, the chain loaded: the
+reverb back; the kit loaded: the reverb stays; undo), tools/devtest.c (the same text as a chain and as a kit alone:
+effects put in, then left as they were), web/test.mjs (a kit holds no effects; a kit alone leaves the track's
+effects; a chain onto a track with effects replaces them, none added), all 19 suites and the Move scripts. By hand
+in the browser, silent: SAVE THE CHAIN with one reverb; the chain loaded gave one reverb; the kit loaded kept it
+("ITS EFFECTS STAYED"); undo brought back each before. The save's words said "1 EFFECTS" and now say "1 EFFECT" and,
+with none, "NO EFFECTS" (seen).
+
+Not done: chains for synth tracks (an instrument with its effects): the option chosen named them, and only kit
+chains are built. On the Move, a kit saved before this that holds effects is not listed under LOAD CHAIN (the page
+lists it). Not tried on the unit by hand.
+
+## 139. A synth's chain
+
+Asked for: the chains of 138 for synth tracks as well, as the option chosen there said ("for kit and synth tracks
+alike"): an instrument with the track's effects, saved and loaded as one.
+
+- **What is written** (core/store.c, `synth_chain_text`, reached by `st_kit_text` with chain on a synth track): the
+  instrument's preset as it is (`st_preset_text`, an ELASTICAT's sixteen sounds with it), then `"chain":1`, the
+  track's effects in `"devices"`, and the mappings that reach the instrument or an effect (`write_maps`: a mapping
+  names the instrument as 0, an effect as 2 and its place). An engine that knows no chains reads it as the
+  instrument's preset. A synth has no macros (only a kit has), so a synth's chain has none.
+- **Read** (core/store.c, `st_chain_parse`): its effects and mappings into a track of a project of its own, as a kit
+  is read.
+- **Loaded** (core/cmd.c, `FC_PRESET_LOAD` with b 1): the instrument as a preset puts it, then the chain's effects in
+  place of the track's, as new devices, and its mappings onto the instrument and the effects. The track as it was,
+  with its mappings and (for an ELASTICAT) its sounds, is one step of undo, LOAD CHAIN (`track_keep`). A chain is
+  refused on a kit and on any track that is not a synth, in words.
+- **The Move** (core/ctl.c, core/app.c `lib_step`): a synth's sheet (Shift + press on its sound) has LOAD CHAIN and
+  SAVE CHAIN after LOAD and SAVE AS, each said as what it keeps. A synth's chains are kept in
+  `<data>/synth-chains/<NAME>/`, apart from the kits' chains, so each list holds only what goes on the track. As with a
+  kit's chains, the one the wheel rests on is heard on the pads before a press keeps it.
+- **The page** (web/js/library.js `chainOf`; web/js/main.js `saveChainAsk`, `saveChain`, `loadChain`): the synth's
+  right-click menu and EDIT have SAVE THE CHAIN. A synth's chain is kept among your presets, marked a chain: it is
+  listed under CHAINS (tagged INSTRUMENT, the kits' chains tagged KIT), not under PRESETS, and in the instrument's
+  SWAP FOR list as YOUR CHAIN. Its library file and export are a preset's. A preset and a chain may share a name.
+- The Move scripts that walk a synth's sheet by count go two rows further (tests/keeping.txt, devcopy.txt).
+
+Checked: tests/synthchains139.txt (a reverb on track 2, a chain saved, the reverb taken out, the chain loaded: the
+reverb back; undo; on the kit, LOAD CHAIN finds none, as the synth's are apart), tools/devtest.c (a chain of SUB with a
+reverb and a velocity mapping, loaded over FM with two effects: SUB, its cutoff, the reverb alone, the mapping on the
+new instrument; undo gives back FM and its two effects; read as a preset, the instrument alone; refused on a kit),
+web/test.mjs (the same from the page's copy, and the merge of a preset and a chain of one name), all 19 suites and the
+Move scripts. By hand in the browser, silent: REVERB on BASS, SAVE THE CHAIN from the instrument's menu ("SAVED YOUR
+CHAIN WARM: SUB WITH 1 EFFECT"), the reverb undone, the chain loaded from CHAINS: the reverb back; undo took it off.
+
+Not done: a click in the page's CHAINS list hears a kit's chain on the track (134) but not a synth's, which loads on a
+double-click; on the Move both are heard on the wheel. On the Move, a kit saved before 138 that holds effects is still
+not listed under LOAD CHAIN. Not tried on the unit by hand.
+
+## 140. MIDI effects (devices group 1)
+
+Asked for: group 1 of docs/DEVICES-PLAN.md, from the approved pictures 01, 03 and 04 in docs/mockups/devices/: the MIDI
+effect zone (plan 1.1, 1.1.1, 1.1.2), MONITOR, TRANSPOSE, SCALE, CHANCE, MONO and HARMONIZE, and the large view
+open to any device (1.4) with MONITOR's the first. The plan was read against the code first; where it could not be
+done as written it now says so in place, marked *Changed in group 1* or *Group 1*.
+
+- **The zone** (core/midifx.c, new). Every note for a track's instrument passes its MIDI effects in order: from its
+  sequencer, the pads, MIDI in and other tracks whose notes also play it (`z_on`, `z_off`, from seq.c's `q_pad`,
+  the step player and MIDI in). Four places a track (`FD_NMFX`), each a kind, its values (`mfxp`, sixteen, as an
+  effect's), an id, and on or off (`moff`). A place keeps which notes in made which notes out (64 pairs), so an
+  input's end ends exactly what it began whatever a value did meanwhile; the far end keeps a count per pitch, so a
+  pitch made twice sounds once more and ends when the last of its makers ends (a re-arrival ends the old note
+  first, "-72 +72"). An end the zone does not know is dropped. A track with no MIDI effect on (`z_active`) goes
+  straight to the instrument, as before. A clip records what was played, before the zone (as Live); what goes out
+  as MIDI is what the track's own clip, pads and MIDI in made, as before. Any change to the zone (add, take out,
+  move, swap, on or off) ends the track's sounding notes (`z_hush`); stop and a project opened clear it
+  (`z_reset`); seq.c's `silence` no longer sends a stray MIDI end for a track with a zone. A device is a
+  `fd_mfxops` (note, tick, reset) with a fixed state of FD_ZST (2048) bytes; the note is `fd_znote` (the plan's
+  `fd_note` is a clip's note already). The tick op is in the contract but none of the six needs it; the arp
+  (group 2) is its first user, with the clock of its own when stopped.
+- **The six** (core/midifx.c, core/devices.c `MFX_DEV`, category `CAT_MIDI`, catalog "midi"): MONITOR (SHOW
+  NOTES/ALL, HOLD; keeps the last 64 events and what sounds; `z_monitor` reads them out as FD_ZMON bytes,
+  `z_monitor_clear`), TRANSPOSE (SEMIS -24..24, OCTAVE -6..6, CHANCE; a note pushed past 0..127 is dropped), SCALE
+  (FROM TRACK/OWN, ROOT, SCALE from the project's twelve, CHANCE; a note out of the scale goes down to the nearest
+  in it), CHANCE (a note that fails is dropped), MONO (a new note ends the one before), HARMONIZE (ORIGINAL, NOTE 2
+  to NOTE 8 each OFF or -24..24, CHANCE; a new one has +7 and +12 so it is heard at once; a note that fails CHANCE
+  plays alone). Every value but MONITOR's can be locked on a step.
+- **Command and file** (core/cmd.def MIDI_FX 101, core/cmd.c): set or take out, add at a place, move, on/off,
+  MONITOR's clear; each but the clear one step of undo. PARAM_SET reaches the values by id or dv 18 to 21. The
+  project file keeps them under the track as devices of their own (core/store.c); presets of a MIDI effect use
+  place 64 + n (`FD_PLACE_MFX`). The cost class is 0 for all six (fd-bench below).
+- **The page** (web/js/main.js, cmds.js, library.js, remote.js, worklet.js; core/view.c `w_monitor`). The MIDI
+  effects sit after the sequencer and before the instrument, pink, each with its own picture from 01, 03 and 04:
+  MONITOR's list of the last eight and its sounding keys, TRANSPOSE's strip (drag a key a semitone), SCALE's twelve
+  cells, CHANCE's sixteen dots, MONO's two notes, HARMONIZE's marks over keys (drag a mark; drag one up and out for
+  OFF). A dotted pink + after them lists the six. A header drag moves a MIDI effect among the MIDI effects; power,
+  Delete, right-click (SWAP FOR, copy, paste, presets, save) as the effects have. The Info box carries each one's
+  help. The browser has a MIDI FX group. MONITOR's events reach a remote page in the telemetry (`mon`).
+- **The large view** (web/js/main.js `BIGS`, `bigDev`, `drawBig`): any device type may have one, opened by EXPAND
+  in its header and shut by CLOSE, drawn in the clips' and the mixer's place and not stored. ELASTICAT's moved onto
+  it. MONITOR's is the first: the last 64 with time in bars, beats and 96ths, length, from where, SOUNDING NOW on
+  a strip of keys, notes a second, SHOW and HOLD, and CLEAR. Its columns scale with the width.
+- **The Move** (core/ctl.c, core/ui.c). The belt is SEQ, the MIDI effects, a + of their own (`DV_MADD`), the
+  sound, the effects, the +, MIX (not on an audio track). The left + lists the six; Shift + Step 7 on a MIDI effect
+  or on that + gives the list with REPLACE, LOAD/SAVE PRESET, COPY, PASTE and (MONITOR) CLEAR. Mute + press switches
+  one off, Delete + press takes it out, Shift + the wheel moves it among the MIDI effects ("Transpose, MIDI effect 1
+  of 2"). Each kind has its own box on the belt (a screen with a note, a note and an arrow up, steps with one left
+  out, a die, two notes the first cut short, a chord). Its values are a page of knobs as an effect's. MONITOR, at
+  the chain and on its front, draws the notes sounding large with each one's velocity as a bar under it, up to
+  four side by side; nothing sounding, the last one greyed; none yet, its box. It does not speak each note; the
+  page's words (the wheel touched, the track pressed) say "MIDI effect 2 of 2, Monitor. Last note, C1, velocity 96".
+- The plan's clock was 96 ticks a quarter; seq.c counts 4608 (corrected in the plan). The plan's 1.1.2 (data beside
+  the values) is left for group 2, its first user, the arp. The plan's one + that asks which kind is two + boxes on
+  the Move, one each side of the sound, so nothing needs asking.
+- The Move scripts that walk from the sound to SEQ by count go one step further (tests/chosen.txt, devpage.txt,
+  seqs.txt).
+
+Checked: tools/mfxtest.c (new, `make mfx-test`, in the check: each device's notes out through MIDI out, pairs and
+counts, unknown ends, locks, chance, power, move, swap, undo, store and read back, presets), tools/cmdtest.c (the
+six MIDI_FX forms), tests/midifx140.txt (on the Move: the left + lists them, TRANSPOSE then MONITOR added, the
+place spoken, a pad shown large on MONITOR with its velocity, a knob on TRANSPOSE, Delete and undo, Mute), web
+tests, all 20 suites and the Move scripts. By hand in the browser, silent: each of the six added from the + and from
+the browser, dragged in its picture, moved, switched off, swapped and deleted; MONITOR's large view with notes from
+the pads and the clip, CLEAR, HOLD; TRANSPOSE saved as a preset at +6, swapped away, and loaded back from PRESETS at
++6; with Record on and BEAT A playing, a drag on TRANSPOSE recorded as locks on the steps that played, its own value
+back after. That last needed a fix found here: the page's list of what a turn may record (`LOCKDV`, and
+`mapOfDv`) left the MIDI effects out, so it said "SEMIS IS NOT A VALUE A STEP CAN LOCK" though the engine locks it.
+
+fd-bench on the Move (`--devices`, its device table now times the MIDI effects too: four of a kind before a SUB
+holding four notes, HARMONIZE with its intervals OFF so the synth's extra notes are not counted): all six 0.00 us a
+block, under the noise of the measure; class none, as registered. On this machine CHANCE 0.04 us at most.
+
+Not done: the arp and the rest of group 2; the clock of its own when stopped; 1.1.2's data block; Shift + Step 11
+(DESIGN.md 7.6) for an arp or Repeat. A MIDI effect's values cannot yet be given to a modulator, macro, random or
+the expression mapper (group 3). In the page a MIDI effect dropped from the browser goes to the end, not to where
+it is dropped. Not tried on the unit by hand.
+
+## 141. The zone, read a second time
+
+Asked for: the owner, "do initial review and keep building all the groups". A second reader went over 140's MIDI
+effect zone before group 2 leaned on it. What it found, each fixed in core/midifx.c and core/seq.c and each with a
+check in tools/mfxtest.c:
+
+- The first MIDI effect added while a note sounded on a track whose notes also play another left that note
+  stuck: its end went into the new zone, which did not know it. Every note now passes `fin` at the far end, even
+  with no MIDI effect on, so the zone knows every note sounding; an end it does not know is dropped.
+- Undo of a change to the zone (add, take out, move, swap) did not hush the track: `cmd.c` now calls `q_hush` when
+  a chain was undone.
+- A pitched kit pad's release never ended its note (`g_pitched`: such a release goes straight to `d_note_off`).
+- A slide left the zone holding the slid note's old record (`z_slid` clears it).
+- Two sources reaching one pitch shared its targets, so the first end ended the other's note: the far end keeps
+  the union of targets for each pitch and a count, and ends a pitch when its last maker ends.
+- The same pitch made twice at a later place merged into one pair: pairs count (`n`), each event has a serial
+  (`ev`) so one note is never counted twice, and a device's restart happens only where the note enters.
+- A place whose kind changed kept the old kind's state; `z_reset` was never called. The state is reset when the
+  kind changes, and `z_reset` runs when a project is opened or a new one made.
+- A track receiving another's notes sent a stray MIDI end (`q_deliver` sends MIDI out only for its own).
+
+tools/routetest.c's flood check counted every note-on and off; with one key one note it now checks the property
+(no more ons than keys, every on ended, the rest dropped). All checks pass.
+
+## 142. The arp and the other MIDI effects (devices group 2)
+
+Asked for: group 2 of docs/DEVICES-PLAN.md from the approved pictures 01, 02 and 04: ARP with its two patterns and
+large view (2.1), REPEAT (2.2), CHORD (2.3), RANDOM NOTE and SELECT (2.5), the data beside the values (1.1.2), and
+Shift + Step 11 for an arp or Repeat (DESIGN.md 7.6). Where the plan could not be done as written, or a choice was
+made, it now says so in place, marked *Changed in group 2*.
+
+- **Data beside the values** (1.1.2): each MIDI effect place keeps 256 numbers (`mblob`); a type says how many it
+  uses (the arp 32: sixteen mod steps, sixteen transpose steps; CHORD 6, CUSTOM's offsets). Command `DEV_BLOB`
+  (102) writes one, a step of undo at the start of a gesture. The file stores it under the device as `"blob"`;
+  presets, copy, move, swap and undo carry it.
+- **The clock for MIDI effects**: each device that plays by itself has a tick (`z_tick`, every 32 frames after
+  the sequencer has fired), on the transport's grid when it runs and on a clock of its own when it is stopped, so
+  an arp plays from the pads with the transport stopped. Notes a device plays itself are marked `ZIN_SELF` and end
+  through the zone like any other.
+- **ARP** (core/midifx.c `ar_*`): the OMX-27 arp's seventeen patterns, OCTAVES and OCT DIST, RATE, GATE, SWING,
+  RESET, QUANT, VELOCITY, the modes ON, 1-SHOT, ONCE and HOLD, and the two patterns (mod: PLAY, REST, TIE, REPEAT,
+  an octave down or up, POWER, CHORD, NOTE 1 to 6; transpose: -48 to +48), each with its own length.
+- **REPEAT** (`rp_*`): each held note struck at its own clock, at a rate of the arp's list or in Hz, REPEATS times
+  in ONCE and 1-SHOT, on and on in ON and HOLD; velocity and rate fades from START to END.
+- **CHORD** (`cd_*`): the firmware's 37 chords with its BALANCE table, CUSTOM from the data; INTERVAL's thirds
+  stacked from the note's degree in a scale, with voicings, quartal, up-down, spread, rotate and transpose.
+- **RANDOM NOTE** (`rn_*`): a note moved by chance within its ranges, held back (DELAY) and held longer
+  (LENGTH); it plays what it makes itself. **SELECT** (`se_*`): each note down one of the next COUNT MIDI effects,
+  in turn or by chance, then past them all.
+- **What each is doing** reaches the page and the Move through `z_view` (32 bytes a place; `w_zview`, and the
+  telemetry after MONITOR's lists): the arp's step in each pattern, the keys it holds and their order; REPEAT's
+  strikes; CHORD's last chord; RANDOM NOTE's notes sounding; SELECT's lane.
+- **The page** (web/js/main.js): ARP's panel from 01 (the pattern as the path its notes take, dragged across for
+  another; ON, 1-SHOT, ONCE, HOLD; RESET, QUANT, VELOCITY; the mod row's glyphs, clicked for a list of the kinds;
+  the transpose bars, dragged; each length; the PLAY knobs) and its large view from 02 (both patterns at full
+  width, the keys held numbered in the order they play, fitted to the height there is). REPEAT's strikes as bars,
+  CHORD's keys with the chord on C (BASIC) or the last chord (INTERVAL), RANDOM NOTE's cloud, SELECT's lanes, from
+  01 and 04. Each has its help in the Info box. `w_mblob` sends DEV_BLOB.
+- **The Move** (core/ctl.c, leds.c, ui.c): the ARP has a front item: its sixteen mod steps on the step buttons,
+  each lit by its kind (pink a note, blue a note transposed, dim a rest, grey a tie, amber the rest, green the one
+  playing, dark past the length). Hold a step: the wheel is its kind ("Step 3, tie"), knob 1 its semitones, one
+  every three clicks ("Step 3, tie, up 7"); one hold is one step of undo. The screen draws the keys the arp is
+  walking as a path, or its pattern's name with its box when no key is held, and its sixteen steps along the
+  bottom; a step held fills it with that step's kind and semitones. Shift + Step 11 switches the track's first ARP
+  or REPEAT on and off and is lit while it is on. The five have boxes of their own on the belt.
+
+Checked: tools/mfxtest.c (the arp's patterns over two passes, rate, VELOCITY FIRST, ON stopping, REST with a
+transpose, HOLD and a new set, ONCE, UP DOWN; the data stored and read back, carried by a preset, undone, refused
+on a device without data; REPEAT ON, ONCE and FADE VEL; CHORD major, m7, balance 0, CUSTOM, INTERVAL; RANDOM NOTE's
+octave and delay; SELECT's lanes), tools/cmdtest.c (DEV_BLOB), all suites, web/test.mjs and the page engine tests.
+By hand in the browser, silent: each of the five added from the browser, the arp's mod step set from its list and
+a transpose bar dragged, the arp run from a clip with its step lit, its large view opened, CHORD switched to
+INTERVAL showing the chord the clip made, RANDOM NOTE's box following its ranges.
+
+fd-bench on the Move (`--devices`, 10 s; CHORD timed with BALANCE 0 so the synth's extra notes are not counted), in
+µs for one device and its share of a 2902 µs block: MONITOR 0.72 (0.02%), TRANSPOSE 1.25 (0.04%), REPEAT 4.90 (0.17%),
+CHORD 0.93 (0.03%), RANDOM NOTE 3.19 (0.11%), SELECT 1.01 (0.03%), ARP 0.00. Each is timed as four of a kind before
+the sub synth's four notes, less the four notes alone, so the figure is mostly the synth's notes each makes: four
+arps in a row play one note at a time where the chord plays four, so ARP is under nothing; REPEAT's and RANDOM
+NOTE's are the strikes and octaves they add. None is near a cost of its own.
+
+A second reader went over the group before it went on the unit. What it found, each fixed, most with a check in
+tools/mfxtest.c:
+
+- A slide left notes hanging where the voice did not slide: MIDI out, the tracks a track's notes go to, a sampler's
+  voice, and a slide onto a pitch another note held. The far end now counts every note-on, a slid-from note ends
+  after the new one begins (`z_slid`, in turn, through the zone), and a slide onto a pitch sounding is one more
+  maker of it, not a second beginning. Checks: a slide out as MIDI, through RANDOM NOTE, from a chord to one that
+  shares a note.
+- ARP RATE turned while it ran burst or stalled: its steps were counted from where it began. They now count again
+  from the step to come.
+- The notes a device plays by itself (an arp, a repeat, a note held back) in a SELECT's lane went on into the next
+  lane: they now go on past the SELECT's lanes like the notes it was given.
+- An arp turned from HOLD to ON (or ONCE) with no key down played on for ever: it stops at its next step, and a
+  mode or pattern turned to makes its list again from the keys it now reads.
+- What a step locks on a MIDI effect lasted only the note's beginning: its end and the device's own clock read the
+  unlocked values. The zone keeps the last note's clip and step for both.
+- SELECT's turn wrapped at 64 notes, playing one lane twice when COUNT did not divide 64; it is counted within its
+  lanes.
+- A preset with no patterns put into an arp kept the old ones; it now has a new arp's.
+- On the Move, a step let go while a list was open stayed held for the arp front, and a clip's held step counted as
+  the arp's: the front keeps its own held steps (`arp_down`), and a release always counts.
+- The telemetry's size check left out the MIDI effects' views (not reachable: the buffer is larger).
+
+tests/arp142.txt drives the arp front on the simulated Move: an ARP added from the left +, its front, a step held and
+turned to a tie and up one, its lights, one hold one undo step, Shift + Step 11 off and on, a pad played into it.
+
+Not done: the five's values cannot yet be given to a modulator, macro or the expression mapper (group 3). The
+page's mod cells are chosen from a list, not dragged through. Installed on the unit and started; not played there by
+hand.
+
+## 143. Modulators (devices group 3)
+
+Asked for: group 3 of docs/DEVICES-PLAN.md (1.2 to 1.2.2), from the approved pictures 09, 10 and 12: eight
+modulator slots on a track, LFO, RANDOM and ENVELOPE, the side bar's MODULATORS tab, and mapping on the Move. Where
+the plan could not be done as written, or a choice was made, it now says so in place, marked *Changed in group 3*.
+
+- **The slots** (core/core.h, model.c): each track has eight (`mod`, `modp`, `id_mod`, `modoff`), packed from the
+  top. Command `MOD` (103) adds, replaces, removes, moves and switches one off; each but the last is a step of
+  undo, which brings back the modulator with what it moved. The file stores them as devices of role `"mod"`; a
+  modulator's preset loads into its slot or after the others, on any track.
+- **Mapping** (layer `ML_MOD`): a mapping names its modulator by slot, and a value may have up to four. A modulator
+  reaches the instrument, a kit's pads and their routing, the effects, the MIDI effects, the mix and any modulator
+  below it; never the sequencer, never itself, never an audio track's player. Slots moved, added or removed carry
+  their mappings, and what each modulator was doing (its phase, its stage). FD_NMAP is now 128.
+- **The three** (core/modz.c, in the audio thread every 32 frames, only on a track with a mapping on): LFO
+  (seven shapes, BEND, PHASE, FADE IN, RETRIGGER free, by note or by bar, Hz or on the clock); RANDOM (STEP, GLIDE,
+  DRIFT, a new value each NOTE; SMOOTH, SPREAD, a SEED that repeats from Play); ENVELOPE (ADSR, AHR, ADHSR, CURVE,
+  VEL, each note, LEGATO, or LOOP; HOLD at its top is HELD). Each has DEPTH and POLARITY.
+- **Where the values move**: a synth's values once a block; a sampler's and a drum's at the note's start and each
+  block; the effects, the MIDI effects (at each note) and the mix each block. A value moved is what its knob says
+  plus the depth times the modulator, kept within its range.
+- **What each is doing** reaches the page and the Move (`mods_view`, four bytes a slot after the zone's view in the
+  telemetry): the number now, an envelope's stage and level, an LFO's phase.
+- **The page**: the side bar's third tab, MODULATORS, on an instrument (pictures 09, 10, 12): the eight slots down
+  the left, a + to add one, right-click for MAP, SWITCH OFF, REPLACE, MOVE, REMOVE; beside them the chosen one's
+  picture (the LFO's wave with a dot, RANDOM's line scrolling, the ENVELOPE's corners to drag with a dot), its
+  shapes, knobs and values, MAP, and what it moves with how far (click switches one off, right-click takes it
+  away). Any knob's right-click has MODULATE WITH, which lists the track's modulators.
+- **The Move**: the modulators ride the belt past MIX, then a +. The + lists the three; a press on one goes into
+  its pages; Copy, Mute and Delete with a press copy, switch off and remove it; Shift and a press opens its list:
+  MAP, MAPPINGS, REPLACE, SWITCH OFF, REMOVE, COPY, PASTE. MAP ("Mapping LFO 1. Go to a device and turn a
+  knob ..."): the wheel walks the devices and the mapping stays, each knob is how far its value follows ("LFO 1 to
+  Track Level, 6 percent"), a press of the wheel is the next modulator, Back ends it. MAPPINGS lists what it moves,
+  name small and how far large; knob 1 the depth, a press off and on, Delete and a press takes one away. At the
+  chain the screen shows the modulator's shape and where it is now, and says which it is and how much it moves.
+
+Checked: tools/modtest.c (new: slots and their limit; the LFO's range, polarity, depth, the clock, square, off,
+retrigger; a fader following it through silence; a synth's cutoff, an effect's value, the sequencer refused;
+modulator to modulator, moved, removed, undone, four to a value; ADSR, AHR, a note let go as soon as struck under
+ADHSR HELD, LEGATO, LOOP, VEL; RANDOM's steps, spread, seed and NOTE; the file and a preset; undo and a kit loaded
+keeping the right mappings), tools/cmdtest.c (MOD), tests/mods143.txt (the belt's +, adding, the list, MAP walking
+to MIX and setting a depth, MAPPINGS, off, taken away, removed, undone), all suites, the page's tests. By hand in
+the browser, silent: the tab opened, an LFO, a RANDOM and an ENVELOPE added, MAP and a drag on PAN, the dot running
+with the transport, MODULATE WITH on LEVEL, the three pictures.
+
+fd-bench on the Move (`--devices`, 10 s; eight of a kind on the sub synth's track, each moving the next one's depth
+and the last the cutoff), in µs for one modulator and its share of a 2902 µs block: LFO 0.66 (0.02%), RANDOM 0.13
+(0.00%), ENVELOPE 1.34 (0.05%).
+
+A second reader went over the group before it went on the unit. What it found, each fixed, most with a check:
+- Undoing any change of the chain put back every mapping as it was then, losing a random source's or a macro's
+  mapping made since. Now only the modulators' mappings go back, and only when the step changed the modulators.
+- Loading a kit or a synth chain dropped what the modulators moved on the mix and the MIDI effects; a kit's text
+  carried modulator mappings to tracks without modulators. Now a kit's or a chain's text holds none, and a load
+  keeps those on the devices that stay.
+- ADHSR with HOLD at its top stayed at its sustain after a note let go in the same moment it was struck.
+- An audio track's player took a modulator that did nothing; now refused, in the engine and the page.
+- The Move's MAPPINGS rows could point at another mapping after the page changed them; rows are worked out afresh
+  each time. Its words now say which pad, effect or modulator a value is of; HOLD's top reads HELD.
+- After a move or a removal: the page's mapping follows the modulator moved, the page's choice and the Move's source
+  and wheel follow the one removed; each modulator's running state moves with its slot.
+
+On the Move: backed up to BackupSets/feverdream-move-20261205-before-143, installed, running.
+
+## 144. Macros on every track, and racks (devices group 4)
+
+Asked for: group 4 of docs/DEVICES-PLAN.md (1.3, "the track is the rack"): a kit's macros on every track, and rack
+presets. Where the plan could not be done as written, or a choice was made, it now says so in place, marked
+*Changed in group 4*.
+
+- **Macros on every track** (core/model.c, cmd.c, store.c): `MACRO`, the macro layer (`ML_MAC`) and the file's
+  `nmac`/`mac`/`macn` are open to synth, sampler and audio tracks; only an empty track has none. A macro reaches
+  any smooth value of the track but its sequencer's: the instrument, a kit's pads and routing, the effects, the
+  MIDI effects, the modulators and the mix.
+- **The page**: the macro bar and its eight (to sixteen) knobs at the left of every track's instrument, as a
+  kit's; the kit's bar keeps its pads' layers tab. Mapping, holding and the words say "track" where they said
+  "kit".
+- **The Move**: the sound's Shift + press list has MACROS and MACRO MAP on every track (Shift + Step 5 stays
+  TEMPO); the macro screen says "Macros 1 to 8 of 8".
+- **Racks** (core/store.c, cmd.c; web/js/library.js): a kit's chain and a synth's chain are racks: their text says
+  `"rack":1` and holds the track's MIDI effects (with their data, the arp's patterns, a chord) and modulators,
+  its macros, and every mapping by place (what 0 to 6: instrument or pad, routing, effect, layer, MIDI effect,
+  modulator, mix; `FD_MAP_WHAT`). Loaded (KIT_LOAD or PRESET_LOAD with b = 1), all of it takes the place of the
+  track's, as one step of undo; the modulators start afresh. A chain saved before loads as it did, and leaves the
+  track's MIDI effects, modulators and macros with what they hold on the devices that stay. A device of a kind not
+  installed here is left out, and the rest close up with their mappings.
+- **Names**: SAVE CHAIN and LOAD CHAIN are SAVE RACK and LOAD RACK, on the Move and in the page; the page's browser
+  has RACKS; the track header's right-click has SAVE AS A RACK and LOAD A RACK. The folders on the Move stay
+  `chains/` and `synth-chains/`.
+
+Checked: tools/modtest.c (new: a synth's rack onto another synth track brings its MIDI effect and its data,
+modulators, macros and their mappings; undo takes it off whole; an older chain keeps the track's modulators, MIDI
+effects and macro mappings; a kit's rack brings its modulator and what it moves on a pad), tools/smptest.c (a
+synth has macros), the Move's tests for the longer sound list and the new words (devcopy, keeping, more99,
+more100, chains138, synthchains139), all suites, the page's tests. By hand in the browser, silent: a synth's,
+a sampler's, a kit's and an audio track's macro bar; a synth's macro mapped to PULSE W and turned (51 % put it at
+62 %, between 50 and 73); SAVE AS A RACK from the track header, LOAD A RACK onto another synth track, undo.
+Also tests/macros144.txt: a synth's macros opened from its Shift + press list, a knob turning one.
+
+fd-bench on the Move (10 s; no new device in this group, so the scenes as a whole, with flush-to-zero): the demo
+135 µs a block on average (7.4 %), everything 767 µs (30.8 %); a macro costs nothing until it is turned.
+
+A second reader went over the group before it went on the unit. What it found, each fixed:
+- A rack's MIDI effects lost their own data (the arp's patterns, a chord) in the engine, and the page's racks
+  never wrote it; now both carry it, with a check.
+- The page drew no macros on an audio track, which the engine and the Move allowed; now it does.
+- Loading an older synth chain dropped the track's own macros' mappings on the mix, MIDI effects and modulators;
+  now kept, with a check. Loading a kit alone no longer keeps the old macros' mappings on the effects, since the
+  kit's macros take their place.
+- A device of a kind not installed here left a gap among a rack's MIDI effects or modulators; now they close up,
+  and the mappings by place follow (an effect's did not before either).
+- The page's words for a refused macro mapping were the kit's.
+Left as they are: loading a synth's rack onto an empty track is two steps of undo (the track's kind, then the
+rack), as loading an instrument's preset there always was.
+
+
+## 145. CHORALROOT, RAKE and GRIII (devices group 5)
+
+Three MIDI effects that play notes of their own (docs/DEVICES-PLAN.md 2.4, 2.7, 2.8; what was done otherwise is
+its *Changed in group 5* note). All three keep what they play themselves in a list with its end and what they
+mean to play later in a queue (core/midifx.c, `pv_*`, `pq_*`), so every note they begin they also end: on the
+key going up, at its length, on the transport stopping, on a reset.
+
+- **CHORALROOT** (core/midifx.c `cr_*`): a note in is a root; the eight chord keys in its data (DIM, MIN, MAJ,
+  SUS over 6, M7, MAJ7, 9) build the chord. VOICING, BASS, KEY (snapping roots to the scale; a root with no key
+  plays the chord that belongs on it), STYLE, EXT, 6TH, SECRET (the three type pairs), and PERFORM: STRUM, SLOP,
+  HARP one note after another, ARP and PATTERN on the clock at DIV with GATE, SWING, HOLD and RETRIG. Sixty-four
+  chord pads in eight banks are in its data (keys, root, voicing). A note that fails CHANCE goes through alone.
+- **RAKE** (`rk_*`): the held chord round a ring in STYLE's order over RANGE octaves (32 markers at most); a pick
+  with momentum, slowed by FRICTION and swung by its LFO, sounds each marker it crosses as hard as it goes; WALL
+  turns it back, CHIMES and WIND hang each marker as a pendulum that sounds when two meet; QUANTIZE pulls each
+  note toward the grid by AMOUNT; LATCH keeps the chord. The hand pushes it through its data (a count, how much,
+  whether the push sets the speed or adds to it, a stop count); those four numbers make no step of undo
+  (core/cmd.c), and a count that goes back (by undo) is no push.
+- **GRIII** (`gr_*`), the Euclid engine alone: four voices, each a ring of LENGTH steps with its density's share
+  hit, turned by ROTATE, at RATE times the sixteenths; CHAOS, HUMANIZE, SWING, FILL, DROP (its five stages) and
+  SCENE (toward a kept B). It plays with the transport; notes that come in go through.
+- **The page** (web/js/main.js): each a panel after the mockup (CHORALROOT's three parts, RAKE's ring dragged to
+  spin, GRIII's four rings), each a large view, and a help text in the Info box.
+- **The Move**: CHORALROOT's front is its chord keys on steps 1 to 8 with the chord's name large and spoken;
+  RAKE's front makes the wheel the pick and a press stops it, the ring on the screen; GRIII's front shows the
+  chosen voice's steps and ring, the wheel choosing the voice and a press muting it. Each has its icon.
+
+Checked: tools/mfxtest.c (new: CHORALROOT's major, minor seventh, VOICING, BASS, KEY with no key and a root
+outside the scale, SECRET's augmented, CHANCE, STRUM, ARP; RAKE silent until pushed, a push sounding what it
+crosses, a stop ending all; GRIII silent while stopped, 8, 5 and 11 hits in a bar, DROP's stages), tests/
+perform145.txt (CHORALROOT's keys on the steps with their lights, spoken, and undone; RAKE spun with the wheel and
+stopped; GRIII's voice and mute; their screens looked at), web/test.mjs (the three added with their data; a chord
+key is a step of undo, a push of RAKE's is not), all suites. By hand in the browser, silent: the three panels and
+large views, RAKE dragged and spinning, GRIII's playhead going round with the transport, CHORALROOT's keys,
+modes and pads.
+
+fd-bench on the Move (`--devices`, 10 s, with flush-to-zero; four of a kind before the sub synth's four notes, less
+the notes alone), in µs for one device and its share of a 2902 µs block: CHORALROOT 0.97 (0.03%), RAKE 0.00 (it
+plays nothing until pushed), GRIII 6.08 (0.21%). GRIII's figure is mostly the synth's notes it plays itself, as
+REPEAT's 5.63 is; both stay registered at class none, as group 2 left REPEAT.
+
+A second reader went over the group before it went on the unit. What it found, each fixed, with a check that fails
+on the code as it was (the engine's in tools/mfxtest.c; the Move's in tests/perform145.txt):
+- RAKE's UP DOWN and DOWN UP orders wrote past the end of their list with many keys over four octaves (sixteen
+  keys, RANGE 4: 94 places in room for 64). Now bounded; AddressSanitizer found it on the old code.
+- RAKE's and GRIII's fronts kept the wheel for themselves, so there was no way to their pages by the wheel, and
+  it came before a held step's length and the loop's. Now the wheel is theirs only without Shift, and only after
+  those; Shift and the wheel turns their pages, as the spoken description says.
+- GRIII counted its steps by number, so after a change of RATE from fast to slow a voice waited for its count to
+  catch up (eight bars from 1/128 to 1/16). Now it keeps the time of its last step.
+- CHORALROOT's ARP with HOLD played on for ever once HOLD was let go with no key down. Now it ends.
+- CHORALROOT's STRUM, SLOP and HARP with UP DOWN played up and down in one strum. Now each strum goes one way, the
+  next the other: UP DOWN up first, DOWN UP down first.
+- A chord key held with LOCK off and let go after leaving CHORALROOT's front stayed down. Now it comes up on the
+  CHORALROOT it was pressed on, wherever the Move is.
+- Smaller: a BASS that an ARP's step lands on was ended at the step's length although the root was still down
+  (now it stays held); RAKE took a seventeenth key into its chord but not into what it held, so letting go left
+  it on the ring (now not taken); GRIII's large view and the Move's screen took its "just struck" flags from each
+  other (now each stroke shows for a step to every reader).
+Left as they are: a RAKE push marks the track as changed (it is saved with it, as a knob's turn is); a push undone
+and redone is not played again.
+
+## 146. Groups 1 and 2, read again by the lead
+
+The lead session read devices groups 1 and 2 (140, 142) again and sent eight findings at the owner's word. Each is
+fixed. Where the engine was wrong the check fails on the code as it was and passes now (tools/mfxtest.c, web/
+test.mjs, tests/arp142.txt); what is only drawn in the page was looked at in the browser, silent, after the fix (the
+fault as the lead found it), since the page's drawing has no tests of its own.
+
+- **REPEAT went on for ever** when its MODE went from HOLD to ON or ONCE with no key down: ON and ONCE stop strikes
+  when the key goes up, and no key went up. Now each tick stops what ON or ONCE would have stopped by then: in ON
+  every strike whose key is not down, in ONCE all of them once no key is (core/midifx.c `rp_tick`). Checks: HOLD
+  to ON and HOLD to ONCE, each with no key down, strike no more.
+- **ARP's HI-UP and HI-UP DOWN** walked from the bottom up after each top note (B C B E B G); the plan has them from
+  the top down (B G B E B C, and B G B E B C B E). Now as the plan has them; LOW-UP is unchanged (C E C G C B). With
+  no firmware to listen to in this checkout, the plan decides; it is a question for the owner in the final report.
+- **ARP's CHORD and PWR CHORD steps** went up an octave each pass whatever OCT DIST said; every other step goes up by
+  OCT DIST. Now they do too, as the plan's rule has it (the pitch is the key, the transpose step and the pass times
+  OCT DIST). The same owner question goes with it. Checks: a mod pattern of CHORD steps, then of PWR CHORD steps,
+  two passes at OCT DIST 7: 67 and 71 on the second pass, never 72 and 76.
+- **Cut labels**: RANDOM NOTE's LENGTH and CHANCE showed as LENGT and CHANC, REPEAT's V START and R START as V STAR
+  and R STAR. Their cells are wider now (RANDOM NOTE 36 dots, REPEAT 42; the panels 150 and 176 wide), REPEAT's
+  buttons and knobs spread to match. Seen whole in the browser.
+- **The lit choice** of SCALE (TRACK, OWN), MONITOR (NOTES, ALL), CHORD (BASIC, INTERVAL) and SELECT (RND, UP, DOWN)
+  was in the track's colour; a MIDI effect's own colour is pink. `choice()` takes the colour now, and those four
+  give theirs. Seen in the browser.
+- **MIDI_FX's words** in core/cmd.def named kinds 1 to 6; now all fourteen. Check: each kind's number and name is in
+  them (the old words lack "7 ARP").
+- **A device's fold** was kept by its place alone, so folding the first MIDI effect on one track folded the first on
+  every track. Now it is kept by track and place (the master's apart), and moving a device carries its fold within
+  its track. Seen in the browser: track 2's SCALE folded, track 3's CHORD at the same place open, track 2's still
+  folded on going back.
+- **tests/arp142.txt's last shot** caught the "ARP ON" message rather than the arp playing. It waits for the message
+  to go now, and says so: `expect toast=-/-` fails on the wait it had.
+- **The page's song place** (the lead's cheap extra): after Play it did not start at 1.1.1, since the engine sent the
+  clock's place and the clock runs on while stopped. Now it counts from where Play began (core/view.c). Check in
+  web/test.mjs: after a stop of more than half a bar, Play reads 1.1.1, and a bar on 2.1 (it read 1.3.2 and 2.3).
+
+Noted and left, as the lead said: `z_slid` does what `z_off` does and `quiet` is never set; the arp and REPEAT step
+on 32-frame chunks.
+
+## 147. Devices group 6: ZONES, the multisampler built by hand
+
+docs/DEVICES-PLAN.md 4. ZONES is an instrument of its own (EN_ZONES, DT_ZONES, panel "zones") that plays through
+MULTI's voices (core/multi.c) and reads its sounds as MULTI reads an instrument's.
+
+**Where the zones are kept.** In the track, beside its 64 places: `nzone`, `zsel`, `zone[64][ZF_N]` and
+`zgrp[8][ZG_N]`. Zone n's sound is named in the track's place n (as a kit's pad's is), so the sample rule holds
+unchanged: a zone points at its source. A project keeps them in the instrument's entry (`"zones"`, `"groups"`,
+`"zsel"`, core/store.c); a copied track and undo keep them with the track. Presets and racks do not yet.
+
+**One command, ZONE** (core/cmd.def 104): 0 a zone's number set (a range's other end goes with it rather than pass
+it, so LOW never stands above HIGH), 1 a zone added with a sound, 2 one taken out, 3 a group's setting, 4 one
+copied, 5 one chosen (no step of undo), 6 the track's MULTI opened as ZONES (its first 64 regions). Every op but 5
+is a step of undo; 0 and 3 not again within one gesture.
+
+**How it plays.** The zones become SFZ text, one region each, with `fd_zone=n`; only a change of the sounds reads it
+again (a mark over the zones' paths). Every other number of a zone is read at each note from the project, so a
+change is heard at the next note with nothing read. Each group chooses among the zones that fit by its TRIGGER:
+STACK all; VELOCITY the one whose range holds the note, XFADE blending neighbours at their inner edges; ROUND ROBIN
+in turn; RANDOM never the same twice running; CYCLE in turn, from the first again on each bar of the clock. A zone
+ON RELEASE plays when the key comes up, quieter the longer it was held (RELEASE FADE, a straight fall). Its own
+values: MULTI's eight with DECAY, SUSTAIN, FILTER ENV (the level's envelope moving the cutoff, ±6 octaves), GLIDE
+(from the last note), and an LFO with RATE, PITCH (±2 semitones) and FILTER (±3 octaves). Sounds are read whole up to
+6 seconds; a loop ending past that is dropped and the sound plays once through.
+
+**The page.** A panel with the zones' map (blocks as wide as their keys, as tall as their velocities, coloured by
+group), the chosen zone's line and eight knobs; the large view with the map at full width (block edges dragged for
+ranges, the middle dragged to move), group tabs with TRIGGER, XFADE and REL FADE, the chosen zone's wave with START,
+END and loop points as numbers, and the seven knobs the panel lacks. Right-click a zone: SET ROOT FROM THE KEY, ON
+RELEASE / ON PRESS, LOOP, INTO GROUP n, DUPLICATE, REMOVE; right-click the map: ADD A SAMPLE, SPREAD EVENLY (roots
+kept), ONE ZONE A KEY, VELOCITY LAYERS FROM THE CHOSEN. Sounds dropped from the browser land on the key under the
+pointer, or by a note name or key number their name ends in. Files from the computer are kept in the browser
+(`page:NAME`) when the page's own engine plays; with the Move's or the host's engine they are refused with words
+saying to copy them to MY SAMPLES first. The chosen zone follows the one that last sounded. A MULTI's menu has OPEN AS
+ZONES.
+
+**The Move.** ZONES' pages are SOUND, FILTER, ENVELOPE, then ZONE (the chosen zone's LOW KEY, HIGH KEY, ROOT, TUNE,
+LEVEL, VEL LOW, VEL HIGH, PAN) and PLAY (its GROUP, PLAYS on press or release, LOOP, and its group's TRIGGER, XFADE,
+REL FADE). These are no device's values: their knobs' target is DV_ZONE, each turn begun is a step of undo, and no
+step can lock them. Keys are shown and said by name (C4); LEVEL in decibels (a new unit, U_DBV, as U_DB is a gain).
+The front item draws the zones as blocks over the octaves they cover, the chosen one filled and a sounding one
+ringed, and its sound's name under it; touched, it says how many zones there are and the chosen one's sound, keys
+and root. A press opens the sound browser (at the places: a starter sound lives in the program and cannot be a zone,
+and pressing one says so); a press there adds the sound as a zone on the key its name ends in, else past the highest
+zone. Shift + press on the front: ADD SOUND and REMOVE ZONE before the synth's rows; Delete + press takes the chosen
+zone out. The chosen zone follows a zone that a pad pressed by hand made sound (MULTI counts each start, so the same
+zone again is seen), not the clock's notes, so a knob turned while a clip plays stays on its zone. A sound that
+cannot be found is said once its reading is done; a reading that finds them all says nothing.
+
+**Checks.** tools/multitest.c: fourteen for ZONES (silent with no zones; a zone at its root; outside its keys; ROOT
+changed with nothing read again; LEVEL in decibels; ROUND ROBIN, STACK, RANDOM; VELOCITY with XFADE; a release
+zone and RELEASE FADE; GLIDE; saved and read back; removed and undone; a MULTI opened as ZONES plays). tools/
+cmdtest.c's session has ZONE lines. web/test.mjs: zones added, set, grouped, kept. tests/zones147.txt on the Move:
+the instrument put on, the front with none, a starter sound refused, two sounds added from the user library with
+their keys, a pad sounding one and a pad with none, HIGH and LOW moved together, undo, LEVEL in decibels, the chosen
+zone following the hand, TRIGGER, the sheet's rows, remove, undo, Delete + press.
+
+**The second reader** found these; each is fixed, the sound and data ones with a check that fails on the code as it
+was (tools/multitest.c, tests/zones147.txt):
+
+- **A zone ON RELEASE with LOOP on never stopped**: no key is held to end it. A release zone now plays once through
+  whatever LOOP says. Check: 2.5 s after a tap it is silent.
+- **LOOP did nothing with a new zone's loop points** (the whole sound): the voice reached the sound's end, and
+  stopped, a frame before the loop would have wrapped. The loop now ends a frame before the end. Check: held, it
+  sounds on past the sound's length, and stops when let go.
+- **Presets, racks and COPY / PASTE lost every zone.** A ZONES preset's text now has its zones and groups beside the
+  device (as an ELASTICAT's pool is), and loading one brings them, in one step of undo. Check: a preset of the
+  track loaded on another synth track has the same zones, sounds and groups.
+- **OPEN AS ZONES named sounds the engine could not open**: a library may name a file in other capitals or folders
+  up, which MULTI finds and ZONES did not look for. On the Move a zone now names the file MULTI found. In the page,
+  an instrument kept in the browser names its zones' sounds under itself (`page:X.sfz/…`), where the page finds them.
+- **The key from a sound's name** differed: "hat_b3" was B3 in the page and no key on the Move (the `b` read as a
+  flat). The Move now tries the letter without the flat too; eleven names give the same key in both.
+- **In the page the chosen zone followed the clock's notes**, and choosing could take the gesture's step of undo.
+  The page now counts zone starts as the Move does (the view's fifth number) and follows only within 300 ms of a note
+  played by hand; choosing a zone is no edit to a gesture.
+- **Taking out a zone below the chosen one** chose the next. The same zone stays chosen now. Check.
+- **START, END and the loop points were saved to four figures**, up to 13 frames off on a 6 s sound; seven now. Check.
+- Smaller: a ZONES sheet filled its list exactly (room for sixteen rows now); ADD SOUND shows the cursor of a list
+  that opens; MACRO MAP on a zone's knob says a zone's numbers cannot follow a source; with no zones, a ZONE or PLAY
+  knob says so when touched or turned (Move test); a refused REMOVE leaves no step of undo waiting.
+
+Left, and said: the Move has no OPEN AS ZONES or DUPLICATE (the page has both); a page that plays on the Move's
+engine does not follow the Move's zone starts (its view has no ZONES numbers); each sound is kept whole up to 6 s,
+so 64 long stereo zones hold about 68 MB on one track.
+
+## 148. Devices group 7: JUNE, the six-voice DCO synth
+
+docs/DEVICES-PLAN.md 5.1. JUNE is an instrument of the engine's own (EN_JUNE, DT_JUNE 29, panel "june"), written to
+the device interface (core/device.h) in core/june.c: one block of state with six voices, the LFO they share, the
+high-pass after them and the chorus. Its thirty values are core/june.h's `JU_*`, with their ranges there too, so the
+engine, its description (core/devices.c) and its presets read the same figures.
+
+**A voice.** A saw and a pulse from one phase, so they stay locked; a square an octave down that flips at each turn of
+that phase; noise. Each jump is smoothed (polyBLEP), the sub's too. Then a four-pole ladder: four one-poles with the
+feedback around them solved for each frame, and the drive into it bent (a cheap tanh) so that at the top of RES it
+sings by itself without running away; a breath of noise (-100 dB) is always there for it to sing from. One envelope
+moves the filter and the level; VCA BY GATE takes the level from the key instead (a 1 ms edge). Each voice has a
+small difference of its own: its tuning (up to 3.4 cents), its cutoff (up to 0.017 octave), its envelope's speed (up
+to 7 %), where its wave starts.
+
+**The six.** POLY 1: a voice at rest (the one that has rested longest), else the oldest let go, else the oldest; PORTA
+slides from what that voice played last. POLY 2: every release still sounding is cut short (about 20 ms) at the next
+key, voices are taken in turn, and PORTA slides from the key struck last. UNISON: all six on the last key, the keys
+held kept in order; letting the last go returns to one still held with no new attack. A slide (a step's SLIDE) moves
+the newest held voice to the new key with no attack.
+
+**One for all.** The LFO is a triangle shared by the six: DELAY begins again only from a key struck with none held,
+lets nothing through for its first half and brings the LFO in over the second. The high-pass is one filter after the
+voices (0 a shelf lifting the bass, 1 nothing, 2 and 3 high-passes from 240 and 720 Hz), then LEVEL (±12 dB, with a
+gentle overdrive near its top), then the chorus: one line read at two places moving opposite ways, I slow, II a little
+faster, I+II fast and shallow, with its own hiss while there is sound. A JUNE that has been silent a quarter of a
+second does no work.
+
+**The hand.** JUNE reads the pitch wheel, the mod wheel and pressure itself (`md_expr`, bound to its track as MULTI
+and ELASTICAT are): BEND in semitones, BEND VCF up to ±4 octaves, MOD LFO the vibrato the mod wheel or pressure
+brings, whichever is more. The Move sent no pressure until now: a pad's pressure is now the pressure of the track it
+plays (the most of the pads held there), so JUNE's MOD LFO and every hand map's PRESSURE answer the pads.
+
+**Presets.** Fifteen, made by ear, INIT first: INIT, JUNE PAD, BRASS, HOOVER, SUB BASS, PWM STRINGS, ORGAN, PLUCK,
+LEAD, WHISTLE (the filter alone, singing), WIND (noise), CLAV, WARM KEYS, SWEEP PAD, UNISON BASS. In the page they are
+in the browser by the engine's name, as every engine's are; on the Move they come after the person's own in LOAD, as
+FM TONE's factory sounds do (the list is now any engine from JUNE on that has presets of its own).
+
+**Words.** PORTA's bottom is OFF: a new flag, `PF_BOT`, a word for a continuous value's bottom as `PF_TOP` is for its
+top, in the Move's words, the registry and the page's (`bot`). LEVEL is in decibels; the page had no words for that
+unit (U_DBV, ZONES' zone level) and has now. The chorus's steps are OFF, I, II, I+II; ASSIGN's POLY 1, POLY 2, UNISON.
+
+**The page.** A panel as the picture 09-june-lfo has it: DCO (the wave being made, saw and pulse and sub added, the
+pulse's width moving with its LFO or envelope; PULSE and SAW as buttons, RANGE as 16' 8' 4', PWM, SUB, NOISE, LFO,
+PWM BY), VCF (the curve, dragged for FREQ and RES; ENV, LFO, KEY, HPF 0 to 3), ENV (the envelope with its handles and
+the newest voice on it; VCA ENV or GATE), LFO (RATE, DELAY, a dot going to and fro), CHORUS (I and II as two large
+buttons: both on is I+II), PLAY (ASSIGN as three buttons; PORTA, BEND, BEND VCF, MOD LFO, VEL, LEVEL). Its words are in
+the Info box. No large view: the panel is whole.
+
+**The Move.** Pages DCO, FILTER, ENV, LFO, CHORUS, PLAY; no front item. The pictures come from each value's pictogram
+as for every device: the DCO page draws JUNE's own sum of saw, pulse and sub, FILTER the curve, ENV the envelope.
+Every value is spoken ("Range: 8'", "Portamento: off", "Assign: POLY 2", "Chorus: I+II").
+
+**Checks.** tools/junetest.c (make june-test, in make check): thirty values each on a page once and fifteen presets;
+the words; RANGE and SUB in tune; the pitch wheel by BEND, vibrato from the mod wheel and from pressure; LFO DELAY;
+FREQ, and the filter singing alone and following the key; ATTACK, RELEASE, VCA GATE; the chorus's sides; HPF 3 and 0;
+PORTA off and on; six voices at most, UNISON on one key and back, POLY 2 cutting and POLY 1 keeping a release; every
+preset sounding a chord under full scale and falling silent; a step's lock; the project file. tests/june148.txt on
+the Move: put on from the list, its pages, stepped values in six clicks, the words, a pad's pressure, LOAD with the
+factory sounds after the person's own, a factory sound loaded.
+
+**Measured** (fd-bench --devices on the Move, build/bench148.log): 11.5 µs a block for each note held, so about 92 µs,
+3 % of a block, with all six voices sounding; the plan allows 12 %. Its class is light. (SUB 5.3, FM TONE 8.3, ELASTICAT
+6.7 in the same run.)
+
+**Left, and said:** the `.syx` import of the instrument's own patches (5.1's last item, the owner's to strike) is not
+built: its bits are to be checked against a real dump first. The hold pedal is still the engine's gap for every
+instrument (5.1).
+
+**A second reader** went over the group before it went on the Move, and found six things, all mended:
+- Six values the six voices share (LFO RATE and DELAY, HPF, LEVEL, CHORUS, HISS) could be locked on a step and shown
+  locked, but the lock was not heard. Now they follow the newest note's lock, as the page and the Move show.
+- A mapping on JUNE's last three values (BEND VCF, MOD LFO, VEL) was never applied: the note's mappings stopped at
+  SUB's twenty-seven. Every engine from JUNE on now takes the wide path FM TONE and ELASTICAT take.
+- The keys held were kept in order only while ASSIGN was UNISON, so turning ASSIGN while a key was held could leave
+  all six droning on a key long let go. The order is now kept whatever ASSIGN is.
+- WHISTLE was 79 cents flat; it is in tune.
+- A slide with PORTA off jumped; it now bends in 60 ms, as SUB's does.
+- Smaller: a pad's pressure is sent again when another hand (a keyboard, a recording) changed the track's pressure
+  since; the tail no longer runs into numbers so small they cost time.
+june-test has five checks more for these (twenty in all).
+
+## 149. Devices group 8: QUARTET, four oscillators, semi-modular
+
+docs/DEVICES-PLAN.md 5.2. QUARTET is an instrument of the engine's own (EN_QUARTET, DT_QUARTET 30, panel "quartet"),
+written to the device interface (core/device.h) in core/quartet.c: one voice of four oscillators, a mixer, two
+ladder filters, two envelopes, two LFOs, three attenuators, two amplifiers and a stereo delay, joined inside as the
+plan's table says, and sixteen cables between its 23 outputs and 44 inputs (67 points). Its fifty values and the
+cables' 48 are core/quartet.h's `QT_*`; its points are `QO_*` and `QI_*`, with their names, their spoken names and
+their module beside them, so the engine, the Move and the page read the same words.
+
+**A cable.** Each is three values: where from, where to (both choices by the points' names) and a depth from -100 to
++100 %. So a preset carries its patch, a step can lock a depth (QUARTET has 98 values: its locks go by `lockw`, as FM
+TONE's do) and a project keeps it. A cable is read one frame late, every module's outputs as they were the frame
+before, so any output can go to any input, a loop included, with nothing to put in order. Into a sound's input it
+takes the place of what was joined there; into a control it is added to the knob. Full strength is an octave into a
+pitch, five octaves into a cutoff, the speed doubled into LIN FM, the width from 5 to 95 % into PWM, two octaves
+into a delay's time, four into an LFO's rate.
+
+**Joined inside.** As 5.2 says: the keys' pitch into oscillator 1, passed on down the four (a cable into PITCH 2
+takes 2, 3 and 4 off the key); each oscillator and LFO 1's noise on their mixer channels; the mixer into filter 1,
+and into filter 2 as SERIES, PARALLEL or STEREO says; CUT 1 on to CUT 2; the filters into the two amplifiers, the amp
+envelope on both CVs (SPLIT: the filter envelope on 1); the amplifiers into the delay, FB 1 on to FB 2; GATE into
+both envelopes' TRIG. An attenuator with nothing in IN gives a steady level, with a cable in CV rings; with nothing
+taken from ATT 1, it is added into ATT 2. TRIG with a cable is struck: a rise starts the envelope and its attack runs
+to the top; END, high once it has run out, loops it when patched into its own TRIG.
+
+**The sound.** Four oscillators, each TRIANGLE, SAW, SQUARE or NARROW, smoothed at their jumps (polyBLEP), with an
+octave switch from 32' to 2', FINE on 2 to 4 (±7 semitones) and SYNC of each to the one before. MONO puts all four on
+the last key; DUO 3 and 4 on the key before; PARA gives each new key the next oscillator, all four through the one
+pair of filters and envelopes. GLIDE slides from where each was; a slide bends in 60 ms even with GLIDE off. The
+mixer's levels drive the filters by their square, bent softly when pushed. The two ladders are JUNE's, one cutoff
+for both and the second SPACING from it (±3 octaves). The delay: two sides, SPACING between their times, FEEDBACK
+through a gentle low-pass, MIX, SYNC to a 32nd up to a bar; a time that moves glides there, as tape does. A QUARTET
+with no cable rests three seconds after its amp envelope ends; with a cable it never rests (an END loop may be going).
+
+**Presets.** Thirteen, INIT first, six of them patched: INIT, BIG UNISON, PARA STRINGS, DUO LEAD, SYNC SWEEP (the
+filter envelope into PITCH 2), SERIES BASS, STEREO SPACE, RING BELL (two triangles ringing in ATT 1), LOOPING PULSE
+(END into TRIG), PWM PAD (LFO 2 on all four widths), FM GROWL, S&H BURBLE, DRONE.
+
+**The Move.** Pages OSC, TUNE, MIX, FILTER, ENVS, LFO, DELAY, ATTEN and PATCH. The wave knobs draw QUARTET's own four
+waves (a new pictogram, `PIC_QWAVE`). On PATCH the knobs are cables 1 to 8's depths, and a press opens the sixteen as
+a list (`OV_PATCH`): each row the cable's ends small and its depth large, knob 1 the depth, Delete and a press pulls
+it out. A press on a cable opens FROM, the 23 outputs grouped by module (the module small, the point large; the first
+row pulls the cable out), then TO, the 44 inputs the same way; Back goes back a list. Spoken: "Cable 1, filter
+envelope to attenuator 1 in, 100 percent". Its factory sounds come after the person's own in LOAD.
+
+**The page.** The front, as 5.2 lists it: the four oscillators (the wave drawn at its octave, a click for the next
+wave, OCT, FINE, SYNC; GLIDE under oscillator 1), the mixer with MODE and LEVEL, the two filter curves with the
+space between them (dragged for the cutoff and resonance), the two envelopes with their handles, LFO 1 with a dot
+going round and LFO 2's rate, the delay, and PATCH: the cables in use, each dragged up or down for its depth. FLIP
+turns it to its back: ten sections with their points, outputs' names on filled chips, cables hanging between them in
+their colours (the stronger, the brighter), never below the panel. A cable is made by dragging from a point to one
+of the other kind, pulled out by dragging its input end away, moved by dragging that end to another input; the
+middle of a cable is dragged for its depth. EXPAND opens the back large, what is joined inside drawn dotted (gone
+where a cable takes its place), the cables in use as a row of chips under it; narrower than one row needs, it folds
+into two.
+
+**Checks.** tools/quartettest.c (make quartet-test, in make check), sixteen at first (twenty with the second reading's): the device (98 values, each of the fifty
+on a page once, 67 points); a cable's words; middle C, the octave switch and FINE; MONO, DUO and PARA with two keys;
+CUTOFF and SPACING; PITCH passed down, cut by a cable into PITCH 2; a cable into a mixer input; LFO 2 silent until
+patched; END into TRIG looping; ring modulation in an attenuator; a step's lock on a cable's depth (a value past 32)
+heard; a slide with GLIDE off; sixteen cables fed back on themselves staying a sound; every preset sounding and falling
+silent, the delay's tail too; the project file. tests/quartet149.txt on the Move: put on from the list, its pages, the
+PATCH list, a cable made from FROM and TO, its depth by knob 1, pulled out by Delete, a factory sound loaded.
+
+**Measured** (fd-bench --devices on the Move, build/bench149.log; QUARTET is timed whole, as the one voice it is, four
+keys held in PARA, after the second reading's mending, build/bench149b.log): 88 µs a block with no cable, 126 µs (4.3 %
+of a block) with all sixteen cables at audio rate,
+feeding filters, FM, PWM, the delay and the attenuators. The plan allows 12 %: the Move holds sixteen, so the count
+is kept. Its class is heavy, as measured. Most of it is the per-frame work every voice of four does whatever is
+patched (four oscillators' pitches, two ladders' cutoffs, the delay's two times); a cable adds little.
+
+**A second reading** (an agent of its own, reading the code against the plan and trying it with programs of its own)
+found thirteen things, each now mended:
+- A loop that fed itself (ATT 1 into its own IN, into AMP IN 1) grew until it was no number at all, and the guard
+  against that missed an infinite one and came after the sample was heard. Now what comes into an input, and what
+  an attenuator gives, is held within eight; the sound is bent softly so it is never louder than about four; a
+  wrong number is caught before it is heard, and everything that moves is put back to rest. Checked.
+- PARA from silence left oscillators 2 to 4 where they had been: from nothing, all four now start on the key, and a
+  new key takes an oscillator whose key is let go before one still held. Checked.
+- QUARTET rested three seconds after its amp envelope, cutting a long delay's tail. It now rests once what it makes
+  has fallen away (and with a cable into a TRIG, an amplifier's CV or IN, or a delay's IN, it never does). Checked.
+  So a patched QUARTET with nothing of those (PWM PAD) rests too, which the first build did not.
+- PITCH fell to middle C when the key was let go. It is now the newest key as it glides and bends, kept after it
+  is let go. Checked. A cable into PITCH n still takes the oscillators from n on off the key, as 5.2 says; SYNC
+  SWEEP patches PITCH back in beside its envelope, so it follows the keys.
+- A slide in PARA bent only if oscillators 1 and 4 moved: all four are looked at.
+- A key started the envelopes again even when a cable into its TRIG drives them: it no longer does.
+- DRONE's and FM GROWL's cables did nothing (an attenuator left at nothing; an output that went nowhere). Both
+  patched again. DRONE now goes on sounding with no key, ATT 3 holding the amplifiers a little open: a drone.
+- FB 1 passes on to side 2 only when FB 2 has no cable, as TIME does; a new delay starts at its time instead of
+  sweeping up from nothing; at MIX nothing, with nothing patched into it, the delay is skipped.
+- The page: the dotted joins in the large view follow FILT MODE and SPLIT; an input's cable picked up and dropped
+  on an output is pulled out (a second cable into a used input is drawn from an output, as its tip says).
+Four new checks (twenty in all): the loop held, PARA from silence, PITCH kept, the delay's tail.
+
+## 150. Devices group 9: WAVES, two wavetable oscillators
+
+docs/DEVICES-PLAN.md 5.3. WAVES is an instrument of the engine's own (EN_WAVES, DT_WAVES 31, panel "waves"), written
+to the device interface in core/waves.c: six voices (see Measured), each two wavetable oscillators with UNISON up to five, a sub,
+two filters in SERIES or PARALLEL, three envelopes, two LFOs and a matrix of eight rows. Its 89 values are
+core/waves.h's `WV_*`: an oscillator's twelve from 0 (A) and 12 (B), the sub, the filters, routing, the envelopes,
+the LFOs, MODE, GLIDE, LEVEL, VEL, TABLE CUT, then the matrix's 24. More than 32 values: its locks go by `lockw`.
+
+**Tables.** Forty built in (BASIC, SINE TO SAW, PWM, the syncs, folds, FM ratios, VOWELS, FORMANT, harmonic series,
+BELL, GLASS, COMB, PHASE DIST, the resonant ones, bit patterns, NOISE CYCLES, CHEBYSHEV ... RIPPLE), each 64 frames
+made by code from a spectrum. A table is kept in ten copies, the first with 512 harmonics in 2048 samples and each
+next with half as many (never fewer than 64 samples), whole numbers with one scale; a note reads the copy whose top
+harmonic stays under half the sample rate, so it does not fold back. A built-in table is made the first time
+anything names it: on the Move by the thread that loads sounds (`wv_serve`, from x_provide), in the page and the
+tests at the next command (`wv_settle`). Made tables are never let go. The track's sixteen sounds are its other
+sixteen tables (SOUND 1 to 16): each is cut as TABLE CUT says, FRAMES (frames of 2048, at most 256) or CYCLES (64
+places, a cycle found at each by its period and fitted to a frame), on the same thread, and handed to the voice the
+way ELASTICAT's sounds are (asked, made, swapped in, the old one put in the bin). A place holding the starter sound
+is nothing. A project lists the sounds (store.c "sounds"), as ELASTICAT's do.
+
+**A voice.** Each oscillator reads its table at POSITION between two frames, through a WARP (BEND, MIRROR, SYNC,
+FOLD, PWM, FM from the other oscillator) by AMOUNT; OCT, SEMI, FINE; UNISON 1 to 5 spread by DETUNE in pitch and
+SPREAD across the stereo; LEVEL, PAN. The sub (SINE, TRI, SQUARE, an octave or two down). Two filters (LOW, BAND,
+HIGH, NOTCH as a state-variable filter, 12 or 24 dB, DRIVE; COMB as a delay line tuned by CUTOFF, its SLOPE the sign of
+its feedback). ENV 1 is the level's; ENV 2, ENV 3, LFO 1 and LFO 2 (SINE, TRI, SAW, SQUARE, S&H; FREE or KEY), the
+velocity, the key, the mod wheel, pressure and a random value per note go through the matrix to 18 targets (each
+oscillator's position, amount, pitch and level, the pitch, the sub, both cutoffs and resonances, pan, level, the LFOs'
+rates). The track's modulators move any value on top. POLY, MONO, LEGATO, GLIDE.
+
+**The Move.** Pages OSC A, OSC B, UNISON, SUB + MIX, FILTER 1, FILTER 2, ENVS 1-2, ENV 3, LFOS, MATRIX 1-2, 3-4, 5-6,
+7-8. TABLE and POSITION draw the cycle being read (new pictograms `PIC_WCYCA`, `PIC_WCYCB`): the newest voice's while
+one sounds, else the track's values; a table not made yet is a dashed line. On OSC A or OSC B a press of the wheel
+opens the 56 tables as a list (`OV_WTAB`), the name large, opening on the one in use; a press puts one on, the list
+stays, Back leaves. Spoken: "Table A. 56 tables, BASIC now", then each name; a sound's "Made from pad sound 1".
+
+**The page.** The two oscillators always in sight: each table drawn from the side as a stack of twelve frames, the
+cycle being read bright where it is read (white while a note sounds), dragged up and down for POSITION and across for
+AMOUNT; its name above with arrows for the table before and after, a click opening the large view; WARP, AMOUNT, OCT,
+SEMI, FINE, LEVEL, UNISON, DETUNE, SPREAD and PAN under it. Five tabs for the rest: FILTERS (both curves, the comb as
+its teeth, ROUTING with the shares), ENVS (three, with handles), LFOS (the wave with a dot going round), MATRIX (eight
+rows; a click on a source or target opens its list, the depth dragged) and PLAY (the sub, MODE, GLIDE, LEVEL, VEL,
+TABLE CUT). The large view: one oscillator's table at full size, the cycle being read under it, every table as a
+cell with its picture (its middle frame, drawn from its spectrum without making the table, `w_wthumbs`), scrolled by
+the wheel, a click putting it on the oscillator shown; and the place to drop a sound file. A sound file dropped on an
+oscillator, or on the large view, goes into the place its table reads or the first empty one and becomes its table.
+Cleaning unused sounds keeps a WAVES track's.
+
+**Checks.** tools/wavestest.c (make waves-test, in make check), fourteen: the device (89 values on 13 pages, 16
+presets); forty tables made; middle C, OCT, SEMI, FINE; no folding back high up (the energy off the harmonics); POSITION
+and WARP brighten; every warp sounds; UNISON spreads and the cap holds; the filters (a C5 saw through each, the comb
+ringing at C5 on a C2 saw); the matrix; MONO; a step's lock on a matrix depth heard; a sound made a table both ways,
+played at the key; every preset sounding, under full scale and falling silent; the project file. tests/waves150.txt
+on the Move: put on from the list, its pages, the table list opened from OSC A and OSC B, VOWELS put on and kept, a
+sound's table found, a press on another page opening nothing, a factory sound loaded.
+
+**Measured** (fd-bench --devices on the Move; WAVES is timed with eight keys struck, as it comes, then at its worst:
+both oscillators at UNISON 5, A's warp FM and B's FOLD, PARALLEL with B into filter 2, filter 1 at 24 dB with DRIVE,
+filter 2 the comb at 24, all eight matrix rows busy). The first build, eight voices and a cap of 32 readers: 238 µs as
+it comes, 573 µs at its worst, 19.7 % of a block, over the plan's 12 %. Each voice worked out its envelopes', LFOs',
+glide's, tuning's and level's exp and pow at every 16 samples: those are now done once a block (the values a voice
+plays with do not change inside one), 539 µs. FOLD's sinf for each reader is now a polynomial (within 0.1 %), the cap
+24: 400 µs, 13.8 %. Below that the cap no longer helps eight voices (two readers a voice is the least), and what is
+left is the work a voice does each sample (two readers, two stereo filters, the comb). So, as 5. says, the voices came
+down before the sound: six voices and 16 readers, 134 µs as it comes and 301 µs at its worst, 10.4 % of a block. Its
+class is medium, as the registry had it. When the cap holds a voice's UNISON to one reader in the middle, that one is
+made as loud on each side as the spread ones it stands for (it was 1.8 dB louder).
+
+While measuring: the comb's write place counted up for ever and was read as a float, which stops being exact after
+about six minutes of one note (and the count would overflow after thirteen hours); it now wraps round the line.
+
+
+**Second reading** (a second reader went through the engine, the Move and the page before install). Fixed: in MONO or
+LEGATO a note let go while an older voice of the same key still sounded left that one hanging (`wv_off` now lets every
+voice of the key go); a step's lock on UNISON went round the reader cap (the cap is now worked out from each sounding
+voice's own values, locks in, and counts only an oscillator that is heard, its LEVEL or a matrix row on it); on the
+Move both the sound-loading thread and a command could make the same table at once (making now goes under the bin's
+hold, and the loading thread makes one table a call); CYCLES read before the start of a sound when a cycle was found
+in its first samples; MIRROR at a high AMOUNT folded back (its speed is now bounded both ways). Tables are now matched
+by loudness (RMS 0.5 over the top copy) rather than by peak, so a narrow pulse and a sine sound alike; FORMANT PLUCK,
+quieter that way, gained 6 dB. Pictures are drawn by their own peak (the Move's cycle, the page's stack, cycle and
+thumbnails). The Move's pictograms for the LFO's wave, the filter's type and its slope were QUARTET's or the synth's
+and drew the wrong choices: WAVES has its own now (`PIC_WLWAVE`, `PIC_WFTYPE`, `PIC_WSLOPE`), and the page's LFO
+picture draws TRI and SAW the way the engine makes them. The table list says "Pad sound 1, which holds nothing yet"
+for an empty place.
+
+Not fixed, a known limit: in the page, tables are made on the audio thread at the next command, as ELASTICAT's
+sounds' slices are there. The first touch of a built-in table, or a TABLE CUT change with many sounds (about 0.8 s
+for sixteen), can drop a block or several. On the Move they are made off the audio thread. Moving the page's making
+into a worker is in the final report as a question.
+Measured again on the Move after the second reading: 133 µs as it comes, 301 µs at its worst, as before.
+
+## 151. Devices group 10: STRUM, six plucked strings
+
+docs/DEVICES-PLAN.md 5.4. STRUM is an instrument of the engine's own (EN_STRUM, DT_STRUM 43, panel "strum"), written
+to the device interface in core/strum.c: one neck of six strings (four for BASS), a body and a small amp. Its 27
+values are core/strum.h's `ST_*`: TUNING, CAPO, DECAY, DAMPING, STIFFNESS, PICK POSITION, PICK HARDNESS, SYMPATHY,
+BODY, SIZE, BODY MIX, AMP, DRIVE, STRUM TIME, DIRECTION, HUMAN, CHORD, HAND, STRING, VEL, LEVEL and OWN's six notes.
+
+**A string.** A waveguide: a delay line of up to 2048 samples read with a fractional delay for tuning, a one-pole
+loss filter (DAMPING, and more when a hand lies on it), a first-order all-pass for STIFFNESS (thick strings a little
+sharp in their partials), the delay corrected for both. DECAY is its time to fall 60 dB at 110 Hz, shorter higher up.
+A pluck adds a triangle at PICK POSITION (from near the bridge to the middle), smoothed by PICK HARDNESS, with a
+little scratch of the pick, onto what the string is already doing (it keeps 55 % of it): a string plucked while it
+rings is plucked into its motion, which is what makes a strum sound like one. SYMPATHY feeds each string what the
+bridge carries from the others; a string not plucked rests at its open note, so it rings along with notes it shares.
+
+**The body and the amp.** The strings, panned low to the left, feed a body of eight resonances in three sets (WOOD,
+STEEL, BOX) scaled by SIZE and mixed by BODY MIX; then, at AMP ON, a drive, a high-pass at 90 Hz and a speaker's
+roll-off at 3.8 kHz.
+
+**Chords and shapes.** CHORD is 0 (the open strings) or one of 120: twelve roots in ten colours (major, minor,
+diminished, seventh, major seventh, minor seventh, minor seventh flat five, sus4, sus2, add9). Its shape is not looked
+up in a table: it is found on the neck near HAND, as a guitarist finds one. Of every way to fret frets HAND to HAND + 4
+(open strings when the hand is at the nut), the one kept sounds the most strings, has every note of the chord (a
+seventh's fifth may go), the root in the bass, no string left out between two that sound and at most four fingers
+(more needs a barre: one finger across the lowest fret with no open string under it). A shape edited by hand is kept
+for that chord in that tuning and capo, up to 31 of them, in the track's instrument blob (the first instrument to use
+one; DEVICES-PLAN.md 1.1.2): `int16_t sblob[FD_MBLOB]` on the track, saved as the src device's "blob", carried by
+presets, by undo and by the chain. A strummed chord goes across STRUM TIME, low first going DOWN, high first going UP,
+each in turn at ALTERNATE, HUMAN making it uneven in time and force; the gap counts only between the strings it plays.
+
+**Played three ways.** Notes in (a clip, another layout, MIDI) go to the string nearest the hand that can play them,
+or to STRING when it is set (a step can lock it). A note's off lets a fretted string go (it is damped); an open string
+rings on. Notes below 12 are the strum row's: 0 to 5 pluck a string at its fret in the chord, 6 is MUTE ALL (a hand
+across all six while held), 7 is STRUM ALL. A clip keeps them as notes. A lock on CHORD holds from its step until the
+next lock or a change of CHORD, as a chord change does.
+
+**The Move.** STRUM sets its own pad layout when it is put on (`LY_STRUM`, listed fifth under Shift + Step 8); leaving
+STRUM goes back to IN KEY. The bottom row: MUTE ALL, the six strings, STRUM ALL. The three rows above: the scale's seven
+degrees across, triads on the first row, sevenths on the second, sus4 on the third (sus2 where the scale's fourth is
+not perfect); the last column OPEN, CAPO down, CAPO up. A chord pad frets the strings and stays (it latches; on a held
+step it is locked there, "STEP CHORD"). Pressure on a strum-row pad damps that string. LEDs: MUTE ALL red, STRUM ALL
+light grey, the strings in the track's colour (white while ringing, dark where the chord leaves them out); the chosen
+chord white, triads in the track's colour, sevenths blue, sus amber, OPEN green. A front item draws the six strings
+shaking as they sound, dashed where the chord leaves them out, the chord's name large in a box for a second and a half
+after it changes, its name and CAPO under them. The wheel's touch, or a press on the front item, says the chord string
+by string ("C minor. not played, 3, 1, open, 1, 3"); a chord pad speaks only when nothing plays. Pages STRINGS (TUNING,
+CAPO, CHORD, HAND, DECAY, DAMPING, STIFFNESS, LEVEL), PICK, BODY, OWN TUNING. New pictograms: the chord as a chord
+chart (`PIC_SCHORD`), the pick pulling the string (`PIC_SPICK`), the tuning's strings spaced by their notes
+(`PIC_STUNE`), the string chosen (`PIC_SSTRING`), the capo clamped on the neck (`PIC_SCAPO`) and the hand's four frets
+(`PIC_SHAND`).
+
+**The page.** The six strings across the panel, as the engine moves them (`w_strum`), each with the note it plays: a
+click plucks one, a drag across strums, each string as the pointer crosses it, harder the faster. MUTE ALL (held) and
+STRUM ALL under them, with DIRECTION. The chord: its chart, its name large, the twelve roots and ten colours, OPEN; the
+keys 1 to 7 fret the triad on that degree of the project's scale. NECK (TUNING as a list, CAPO, HAND, STRING, VEL,
+STRUM TIME, HUMAN, LEVEL; OWN's six notes when TUNING is OWN), STRING & PICK, BODY & AMP. The large view: the neck with
+thirteen frets and the chord's fingers, the capo; a click on a string at a fret puts a finger there (again takes it
+off), at the nut leaves the string out or puts it back; the edit is kept for that chord, tuning and capo, FORGET puts
+back the shape found; beside it every chord as a cell, those with a kept shape marked (`w_stshapes`).
+
+**Checks.** tools/strumtest.c (make strum-test, in make check), fifteen: the device; the tunings; shapes (C x32010,
+G 320003, Am x02210, E 022100, D xx0232, F 133211, Bm x20402, A5 577655); every chord found, root in the bass in at
+least nine of ten; in tune (with the capo, with a bend); the nearest string; a chord strummed down and up; the strum
+row and MUTE ALL; a string plucked into its ringing and a chord change while it rings; note off; sympathy; the body and
+the amp; a step's lock on CHORD; an edited shape kept in the project and undone; every preset sounding.
+tests/strum151.txt on the Move: put on from the list, its LEDs, a chord pad and its words, STRUM ALL heard, the front
+item, MUTE ALL stopping them in about a tenth of a second, the wheel's touch, a seventh, the capo pads, a string alone,
+its pages and cards, the layout list.
+
+**Measured** (fd-bench --devices on the Move; STRUM timed whole, a C major seventh strummed again every 32 blocks):
+42 µs as it comes, 51 µs at its worst (SYMPATHY, BODY MIX, AMP, DRIVE, STIFFNESS and DECAY full), 1.76 % of a block:
+medium, as its row says. Once one string rings with SYMPATHY up all six are worked, so the cost hardly depends on how
+many sound; it is a little under nine PLUCK voices.
+
+**Found on the way.** The pool of state memory (core/pool.c) kept at most sixteen sizes of block; STRUM's state was
+the sixteenth, and a device from outside asked for its size and quietly got none (tools/devtest.c caught it: six
+effects of 273 KB made no state). It now keeps 32, and a device from outside whose size finds no room is refused, in
+words, when it is registered.
+
+**The second reading** found nine faults, each fixed and most now checked. An edited shape was clipped at fret 15
+while the search reaches 19 (HAND 12, three more, a span of four): now 19, and the large view's neck moves up to show
+a shape that high. A note pressed and let go in one block (a MIDI trig of no length) went wrong: MUTE ALL stayed on
+for good, a note in rang on; a let-go now finds its press still waiting and is played after it. The page's table of
+shapes was made again whenever any value moved, 121 searches at each look while a knob was dragged: now only when
+TUNING, CAPO, HAND, OWN or the edits change. A fresh STRUM on WOOD at SIZE 0 had no body (its key matched the zeroed
+one). Stopping half way through a strum still played the rest. A step's lock on CHORD carried over the clip's end,
+so the second pass began on the last lock: it now ends when the clip comes round to its first step (seq.c, st_top).
+Pressure damped every strum-row string, STRUM ALL's own strum too: now only the strings whose pads are held. STRUM's
+layout was not put on when STRUM was added to an empty track, nor put back by undo: both now. With DAMPING high the
+strings went sharp high up (the loss filter's delay at DC was taken off the loop, not its delay at the note): E5 at
+full DAMPING was 23 cents sharp, now 4 flat; a very short string still takes the pick. Smaller: the body's and the
+amp's states are cleared when they ring down to nothing (no very small numbers in the page), the shape's key is
+unsigned, the chord name a size smaller where it would not fit, OWN's tuning picture kept inside its box, and the
+page's keys 1 to 7 read the track's scale and colour a chord as its pads do.
+
+## 152. Devices group 11: EVIL GENIUS, a SID chip a voice
+
+docs/DEVICES-PLAN.md 5.5. EVIL GENIUS is an instrument of the engine's own (EN_EVIL, DT_EVIL 44, panel "evil"),
+written to the device interface in core/evil.c: eight voices, each a whole SID chip (core/third_party/sid, FM-1 SID's
+model of the 6581 and the 8580, BSD-2-Clause, named in THIRD_PARTY_LICENSES.md) with its three oscillators, its three
+envelopes and its filter, and three PAL modulators inside each voice. It is a port of the owner's SID TONE from
+EvilGenius for Move: how a voice writes its chip, its gate edge and hard restart, its software filter envelope, its
+chords and shapes. Its 72 values are core/evil.h's `EV_*`; its blob of 54 holds OWN, a shape of one's own for each
+of the three modulators (sixteen steps, LENGTH, LOOP). Speech (SAM) is left out, at the owner's word.
+
+**The frames.** A C64 tune's player runs once a television frame and writes the chip then and at no other time; every
+PAL modulator here steps on that frame, so a chord is one voice jumping through its notes a frame at a time. CLOCK is
+50 frames a second, X2 or X4. Time is counted in samples (a frame is 882 at 44.1 kHz), so two runs give the same
+samples whatever the blocks. A modulator's WAVE is one of seven shapes, OWN, or one of nine chords; TO is what it
+moves (a pitch, a width, the filter, the level); SPEED is 1 to 16 frames a step or a step of the tempo; TRIG is FREE
+(the device's frames, every note in step), NOTE, ONCE (ends on its last step) or HOLD.
+
+**OWN.** Chosen the first time, by hand or by the engine, OWN takes in what the modulator was doing: a chord's notes
+as semitones, a shape's steps, at DEPTH 100 % (a shape at DEPTH 0 is taken at a quarter for a chord, a half for a
+pitch, whole otherwise, and DEPTH set to match). This is done in the engine (ev_own_seed, in cmd.c's FC_PARAM_SET),
+so the page and the Move seed alike; like the value set that brings it, the seed is not a step of undo. Chosen again, it keeps what is there.
+
+**The Move.** Put on from the list of instruments. Its front item is the brain in its jar, drawn from the owner's
+art: the bubbles rise with the frames, the jaw opens and the lightning plays while a note sounds, a spark for a
+quarter of a second at each new note; the left monitor is the wave, the right the first modulator in use. No words on
+it. Its twelve pages are flat (PAL 1 to 3, OSC 1 to 3, FILTER, FILTER ENV, ENV 1 to 3, VOICE). New pictograms: a PAL
+modulator's frames as stairs (dotted where its shape is flat), an oscillator's wave bits drawn over one another, its
+SYNC and RING, the filter's curve (rough on the 6581), its IN as three boxes, LINK, VOICE MODE, HARD RESTART and
+UNISON. On a page whose WAVE is OWN, the step buttons are its sixteen steps: a held step's value turns on the wheel
+(in semitones on a pitch, else 5 %, 1 % with Shift), and with a step held knob 1 is LENGTH and knob 2 is LOOP, one
+value in three clicks. Their LEDs: held white, a step with a value blue, at 0 dim blue, the LOOP step amber, past
+LENGTH off. Every change is spoken ("Step 3, minus 1", "Length: 10 steps", "Loop: from step 2").
+
+**The page.** The panel as the mockup draws it: PAL with the machine and its stairs, OSC, FILTER, ENV and VOICE.
+OWN's steps are dragged by column, LENGTH and LOOP marked at their foot. The large view: the machine, then the frames
+(a row a modulator, 48 across, OWN drawn with room), then the chip (its oscillators, which pass the filter, its
+volume) and its registers as the newest voice last wrote them, a number bright in the frame it changed. The page
+reads the engine's picture of it (`w_evil`, 278 numbers).
+
+**Checks.** tools/eviltest.c (make evil-test, in make check): the device and its values; a note in tune; a chord on
+PITCH giving its semitones a frame each; FREE and NOTE; ONCE and HOLD; X2 and X4; OWN's steps, LOOP and LENGTH, kept
+and undone; OWN seeded from the chord sounding, and by hand only the first time; the wave, mode and IN bits; the same
+samples whatever the blocks; a note's samples hashed (tools/evilhash.h) for the page and the Move to give the same;
+every preset sounding. tests/evil152.txt on the Move: put on from the list, its front item and its laugh, the cards of
+PAL WAVE, an oscillator's WAVE and the filter's MODE, OWN chosen and spoken, its step LEDs, a step held and turned,
+LENGTH and LOOP.
+
+**Measured** (fd-bench --devices on the Move, eight keys pressed again every 32 blocks): 130 µs as it comes, 162 µs
+at its worst (UNISON 8 so every chip runs whatever is held, all three oscillators on PULSE + TRIANGLE + SAW with SYNC
+and RING, the filter on all three as the notch, the 8580, CLOCK X4 with all three PAL modulators moving every frame),
+5.6 % of a block: about 20 µs a voice, medium, as its row says, and well under the 12 % at which the plan would have
+taken voices away. The bench also runs the self-test on the Move: its two hashes are the build's (eea0e075, 6a384d43),
+so the Move sounds as the page and the Mac do.
+
+**The second reading** found three faults that mattered, four smaller ones and a few slight; all are fixed but the two said at the end. The page's OWN
+editor read the pointer against the wrong edge when the browser or the Info box was open (OX is 0 when a press
+arrives; it is now kept from the drawing, as QUARTET does), and it drew an even LOOP one step late (`| 1` for `|| 1`).
+A step of the tempo (1/64 to 1 bar) went at 120 on NOTE, ONCE and HOLD, whatever the tempo: the voice now steps by the
+block's tempo, the picture too, and tools/eviltest.c checks a 1/16 at 150 on NOTE and on FREE. That check found one more:
+steps summed a frame at a time came out a hair short of whole (60 / 150 is not exact), so FREE's step was a frame long;
+the step is now floored with an allowance of 10⁻⁷, far under a frame's share. A shape never drawn (LENGTH 0) was read
+three ways (sixteen steps by the engine, none by the lights, one by the knob and the page): one rule now, in
+core/evil.h, sixteen. Turning WAVE on past OWN (a stepped knob passes it between RMP and OCT) seeded it and left DEPTH at
+100 %: DEPTH now comes back as it was when WAVE leaves OWN, unless it was turned in the meantime. S&H was seeded flat
+(one value a cycle): now a cycle a step. A chord's DEPTH on a pitch is said and shown as its RANGE ("PAL 1 Range: up 2
+octaves", "UP 2"), on the Move and in the page. Left as they are, and said here: OWN on a pitch is whole semitones
+within two octaves, so a vibrato under half a semitone seeds as nothing and a chord's notes above 24 semitones (RANGE 3)
+are held at 24; a step pressed on OWN speaks at once, as the ARP's steps do. Smaller: the picture's wave counters are
+unsigned, and the registry's cost notes are right again for STRUM and EVIL GENIUS.
+
+## 153. The review of the eleven device groups, fixed
+
+A review of groups 1 to 11 (sections 142 to 152) found faults in each, lettered A to H. Each fault fixed has a check
+in `make check` that fails on the code before it and passes after (the C tests in tools/, the Move scripts
+tests/review153*.txt, web/test.mjs). Where a fix needed a choice the plan did not make, it is Live's, and is listed
+in the owner's report.
+
+**A, the rack and its files.** A step's lock read from a file is held to what its value can be, as a value turned by
+hand is, and QUARTET's TIME to its table (A3). What the track's macros hold stays where they hold it through a
+device added, removed, moved or swapped, and through undo: a macro is not a step of undo (A4). A mapping turned on
+the Move stops at one percent and steps over nothing to the other side, as the page's does (A5). JUNE, QUARTET,
+WAVES and STRUM pass a high-pass at 5 Hz, as an analog synth's output capacitor, so the steady offset of a pulse not at
+a half, or of STRUM's soft pick, is not let through (A6). Exporting with
+sounds bundles a ZONES' sounds too (A2). Not faults: undo after CLEAN (CLEAN clears undo on purpose, A1), and the
+page's mapping drag taking a mapping away at nothing (A5).
+
+**B, modulators and macros.** A modulator's bars are counted from where Play began, though the clock runs on while
+stopped (B1); a duplicated track's modulators get ids of their own, and its locks and mappings follow them (B2); a modulator's steps do not hang on the size of the blocks
+(B3); a mapping onto a modulator comes and goes with it (B4). A knob's light shows the value as it is heard,
+modulation included, and Shift on a modulator moves among the modulators keeping what it moves (B5). B6: CLEAR in a
+macro's list lets go of everything it holds, each back at its MIN; a macro's name is twelve capitals; RANDOM and the
+hand reach a device no note carries (the track's newest note's numbers); a mapping read from a file is held to what
+one made here may be.
+
+**C, ZONES.** ELASTICAT's places past the first keep their sounds (C1); release zones take their own round-robin
+turns (C2); a loop that ends at the last frame wraps there (C3). The Move holds an instrument's sounds whole up to
+32 MB, as the page does, and the page says how many zones it leaves silent (C4). OPEN AS ZONES keeps the values
+MULTI shares with ZONES, and puts round-robin regions in group 2, random ones in group 3 (C5). A voice taken for
+another note fades in a few milliseconds instead of clicking (C6). START and END stay 64 frames apart; past a loop's
+end is its start, however short; a zone name too long is refused with words; a range read the wrong way round is put
+in order; a region whose zone has moved on is silent (C7). The Move gains a sixth page, POINTS (C8).
+
+**D, QUARTET and JUNE.** QUARTET's voices glide from where they were (D1); FM doubles at the top, as the plan says,
+not triples (D2); a QUARTET never run is quiet (D3); its delay keeps a steady offset out of its loop (D4); TIME with
+SYNC is a part of a beat, named and said (D5); a synced oscillator's reset is smoothed (D6). JUNE's LFO DELAY holds
+the LFO back from the pulse's width too (D7); a new JUNE is its INIT preset (D8); SUSTAIN 0 falls to nothing and
+stays there, not on denormal numbers (D9).
+
+**E, WAVES and STRUM.** WAVES' FM from B takes B as it is read, before B's LEVEL (E1); the comb's peak is no louder
+than what comes in (E2); the voice cap fades a voice out, not off (E3); tables are read through their corners, not a
+line through two, whose corners fold back as noise (E4); a table keeps its file's rate (E5). STRUM finds whole
+shapes first and the best that leaves one note out after (E6: every ADD9 in STANDARD lacked its third); a key no
+string can play is shown and said (E7); a page more on the Move, SHAPE, edits the chord's shape (E8).
+
+**F, EVIL GENIUS.** An edge that falls on a frame lands on it (F1). FADE is IN over a time, OFF, or OUT over a time,
+shown and said so, not a percent (F2). A voice fades in over 64 samples and out over 256, so neither its start nor
+its end is a step (F3). FREE moves on the device's frames alone, its FADE with it (F4). F5: UNISON takes chips a
+whole note at a time, as Live steals a whole voice; what is left of a stolen note's stack fades (tools/eviltest.c: a
+part stack rang at 0.075 after its key was let go, now nothing). F6: RESTART 0 is the SID's own ADSR fault, modelled
+on purpose; a new EVIL's RESTART is now 2 ms, as the firmware rests it. OWN chosen draws the shape in and sets DEPTH
+to 100 %, said (F7).
+
+**G, the MIDI effects.** RAKE: STYLE and RANGE change the ring at once; LATCH off empties it to what is held, and
+letting go empties it; Stop keeps it, as an arpeggiator keeps its notes; CHORD plays every note of the chord at each
+octave; a note past 127 is no marker; CON & DIV, PINKY and THUMB walk as the arp's styles; QUANTIZE merges a cell's
+notes into one, the loudest. CHORALROOT: FREE with LOCK sounds a beat (a click has no letting go); SLOP's first note
+is at once; a strum of seven notes over four octaves (28, and its bass) all sound (lists of 40); ADD NOTE ends a held
+note the new chord no longer has; VOICING and KEY stop at 0 and 127. Chords are named by one rule on the Move and in
+the page (`z_chord_name`, `chordName`: MAJ left off under an extension, 7 the minor seventh, MAJ7 the major), checked
+against one table; KEY ON brings back the tonic it had. On the Move a PLAY page holds the perform modes' numbers
+(AMOUNT, SWING, PATTERN, ROTATE, HOLD, RETRIG), NOT USED where the chosen mode has no use for one. GRIII: DROP's
+fifth stage fades the hats back in; stopped, its rings show SCENE as it will play. MIDI out: a note dropped because
+the queue was full sends no end either (core/seq.c), so a flood of CHORALROOT into two HARMONIZEs leaves nothing on.
+Not faults: the BASS labels (the plan's 0 is the bass's home, an octave under the root), GRIII's SWING 0 to 75 %
+(the plan's; CHORALROOT's 50 to 75 % is a pair's share, a different scale). The reviewer's "three notes left on" in
+the flood did not come back; the flood itself is real from about six keys and is handled.
+
+**H, words.** On the Move a long knob name is written in its short form (FILTER ENV as FLT ENV, ATTACK as ATK,
+SUB LEVEL as SUB LVL) before any letter is dropped, keeping the space between words (`lab_fit`); a device of many
+pages (WAVES has 13) draws smaller page marks, and gives up its own name in the header before the page's (they were
+"SU" for SUB + MIX; tests/review153h.txt reads what the screen drew, with the simulator's new `drew` and `nodrew`).
+In the page: a time with no room is written in seconds ("0.30S", "1.00S"), not cut to "300M" or "1000"; STRUM's
+STRING has room for NEAREST; CHORALROOT's perform values are named whole (CHANCE, PATTERN, AMOUNT); RAKE's STYLE and
+QUANT stand apart from their values; GRIII's KEEP B is inside its panel (web/test.mjs measures each in Silkscreen).
+EVIL's registers and QUARTET's PATCH draw no instruction: it is in the Info box.
+
+Left: other instruction sentences still drawn in the page (ZONES with no zone chosen, ARP with none, MONITOR, MAP,
+TUMBLE); DUO LEAD's sound differs a little with the size of the blocks; GRIII's voice numbers (RATE, ROTATE,
+LENGTH, NOTE, V LOW, V HIGH) cannot be set on the Move.

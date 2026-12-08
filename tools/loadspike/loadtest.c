@@ -1,4 +1,6 @@
 /* SPDX-License-Identifier: MPL-2.0 */
+/* This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not
+ * distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 /* What it costs to run a device that was not built into the engine (docs/M0-AUDIT.md 24). The same three devices
  * (devs.c) are run three ways, a block of 128 frames at a time, and each block is timed:
  *   loadtest built            the devices compiled into this program: what a built-in device costs
@@ -50,7 +52,7 @@ static void run_native(const char *how, const fd_fxclass *(*fx)(int), const fd_i
     int d, b, i;
     for (d = 0; d < 2; d++) {
         const fd_fxclass *c = fx(d);
-        const fd_fxctx x = { 44100, 120, 0, 0 };
+        const fd_fxctx x = { 44100, 120, 0, 0, 0 };
         void *st = calloc(1, c->state_size);
         g_rng = 777, g_sum = 0;
         for (b = 0; b < NBLK; b++) {

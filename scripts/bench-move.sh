@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MPL-2.0
+# This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not
+# distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/.
 # The block-time benchmark on the Move itself (ableton@move.local, or $MOVE): copies build/move/fd-bench to the unit,
 # runs it, prints what it measured and takes the file away again. It makes no sound and does not take the Move from
 # its own software, which keeps running, so the figures include whatever that was doing: read the load line.

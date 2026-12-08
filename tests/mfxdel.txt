@@ -1,0 +1,19 @@
+# A MIDI effect taken out from the page while the Move shows it (the owner, 7 December 2026: Feverdream quit when
+# a device chosen on the page was deleted with the Delete key).
+speech 1
+tap 42                  # track 2, a synth
+cc 14 127
+tap 3
+cc 14 14
+tap 3
+said HARMONOSCOPE
+wait 1300
+tap 3                   # into it
+cc 14 127               # to its front
+pad 1 100
+wait 400
+pad 1 0
+wait 100
+page mfxdel 2 1
+wait 300
+shot md0-after-front

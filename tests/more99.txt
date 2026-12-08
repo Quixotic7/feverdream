@@ -34,7 +34,7 @@ cc 14 1
 said Grab takes the last 4 bars
 wait 300
 shot c1-settings
-cc 14 4
+cc 14 8
 said EXIT TO MOVE
 tap 51
 wait 1200
@@ -131,12 +131,12 @@ cc 49 127
 tap 3
 cc 49 0
 said KIT
-cc 14 3
+cc 14 5                 # (past LOAD CHAIN and SAVE CHAIN since 138)
 said Macros
 wait 300
 shot c6-sheet
 tap 3
-said Kit macros 1 to 8 of 8
+said Macros 1 to 8 of 8
 cc 71 20
 said Macro 1
 wait 1200
@@ -183,7 +183,7 @@ wait 1200
 cc 49 127               # .. and MAP MACRO: knob 1's value held by the macro turned last
 tap 3
 cc 49 0
-cc 14 6
+cc 14 8                 # (past LOAD CHAIN and SAVE CHAIN since 138)
 said Macro map
 tap 3
 said Mapping

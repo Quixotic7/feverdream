@@ -1,4 +1,6 @@
 /* SPDX-License-Identifier: MPL-2.0 */
+/* This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not
+ * distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 /* ELASTICAT as an instrument of this engine's (docs/M0-AUDIT.md 103): Elasticat FM-1's sound engine, its files in
  * third_party/elasticat, one track of it to a synth track here. It plays a sound of its track's: one of the first
  * sixteen places, the one its SAMPLE value names, which a step can lock (docs/M0-AUDIT.md 110). A place past the first
@@ -35,6 +37,7 @@ struct fd_inclass;
 struct fd_param_s;
 extern const struct fd_inclass E_ELASTI;
 
+void el_forget(void);                           /* the engine begun again: the states it knew are gone */
 void el_setup(void);                            /* once, before anything asks: the eight slots' values are named */
 void el_bind(void *state, int t);               /* dsp.c: whose sound it reads */
 void el_unbind(void *state);
@@ -46,7 +49,12 @@ void el_settle(void);                          /* where one thread does everythi
  * [2] [3] the stretch it plays, [4] how many slice voices, [5..12] where each reads (-1: none), [13] how many grains,
  * then for each of 16 grains where, how long, how loud. EL_VIEW numbers in all. 0: no ELASTICAT there */
 #define EL_VIEW 62
+/* where line k of n slices lies, 0..1 along the loop: 0 the loop's start, n its end, and between them where the
+ * hand put it (cut[k - 1], docs/M0-AUDIT.md 116) or where the count does */
+float el_cut_at(const float *cut, int n, int k);
 int el_view(int t, float *out);
+/* what its matrix (the two LFOs, the envelope, the hand) adds now to pitch, cutoff, resonance, level and pan: each -1..1. 0: nothing */
+int el_mods(int t, float *m);
 /* the place of the track's sixteen its SAMPLE value names, 0 to 15: synth is the track's values */
 static inline int el_place(const float *synth) { const int w = synth[EL_SAMPLE] >= 1.5f ? (int)(synth[EL_SAMPLE] + 0.5f) - 1 : 0; return w >= EL_POOL ? EL_POOL - 1 : w; }
 const char *el_warp_name(int i);                /* a warp's name in full: "TEMPO VARISPEED" */

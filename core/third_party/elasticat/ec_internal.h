@@ -177,6 +177,8 @@ void  ec_env_trigger(ec_env_t *e, const ec_envspec_t *sp, int32_t gate_samples,
 void  ec_env_note_off(ec_env_t *e, const ec_envspec_t *sp, float fs);
 void  ec_env_gate_off(ec_env_t *e, const ec_envspec_t *sp, float fs); /* any window */
 void  ec_env_next(ec_env_t *e, const ec_envspec_t *sp, float fs);     /* segment ended */
+/* Feverdream: the stage sounding takes a new spec (o: the one it began with) */
+void  ec_env_respec(ec_env_t *e, const ec_envspec_t *o, const ec_envspec_t *n, float fs);
 
 static inline float ec_env_tick(ec_env_t *e, const ec_envspec_t *sp, float fs)
 {
@@ -247,6 +249,7 @@ typedef struct {
     double ramp;          /* 0..1 loop ramp */
     double imp;           /* step impulse phase 0..1 */
     int    primed;        /* first impulse fires at phase 0 */
+    float  atk0, rel0, sus0;   /* Feverdream: the times the heads run with (a change reaches them) */
 } ec_chop_t;
 
 /* ---------------------------------------------------------- slice voices */
@@ -261,6 +264,7 @@ typedef struct {
     double   pos;         /* current read (for UI) */
     float    vel, steal_gain, steal_dec;
     int32_t  slot_left;   /* samples until the gate Routine fires (-1 none) */
+    double   slo, shi;    /* Feverdream: the slice's own ends (read_lo / read_hi are the whole sound in CONT) */
     ec_envspec_t spec;
     ec_env_t env;
     /* grain cloud (Warp1-like) */
@@ -328,6 +332,7 @@ typedef struct {
 void ec_mod_init(ec_mod_t *m, uint32_t seed);
 void ec_mod_trig(ec_mod_t *m, const ec_mod_params_t *p, int lfo, int env, int32_t gate, float fs);
 void ec_mod_note_off(ec_mod_t *m, const ec_mod_params_t *p, float fs);
+void ec_mod_respec(ec_mod_t *m, const ec_mod_params_t *o, const ec_mod_params_t *n, float fs);   /* Feverdream */
 void ec_mod_tick(ec_mod_t *m, const ec_mod_params_t *p, float bpm, float fs, const float *lag01, int n,
                  float *out);
 
@@ -496,6 +501,7 @@ void ec_voice_release_slot(ec_dsp_t *dsp, int track, int slot);
 void ec_voice_release_all(ec_dsp_t *dsp, int track);
 void ec_voice_steal_all(ec_dsp_t *dsp, int track);   /* track < 0: every track */
 void ec_voice_kill_track(ec_dsp_t *dsp, int track);  /* immediate (sample swap) */
+void ec_voice_follow(ec_dsp_t *dsp, int track, const ec_track_params_t *was);   /* Feverdream: values changed */
 void ec_voices_process(ec_dsp_t *dsp, int track, float *L, float *R, int n);
 
 /* chop.c */

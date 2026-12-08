@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
+// This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not
+// distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/.
 // LOFI ON THE MOVE (docs/M0-AUDIT.md 37): as many as the budget takes, every one with everything in it at work, under
 // a playing scene, with the engine's own meter read at the end. Started silent by scripts/deploy.sh --test 0.
 //

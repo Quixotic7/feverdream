@@ -1,0 +1,46 @@
+# The second reading of the devices plan (docs/M0-AUDIT.md 153): the Move sets where in its sound a zone starts, ends
+# and loops, as the page does: a sixth page, POINTS (review C8)
+speech 1
+tap 42                  # track 2, a synth
+cc 49 127               # Shift + Step 7 on its sound: the instruments it could be
+step 7
+cc 49 0
+expect ov=15
+cc 14 6                 # past SUB, FM, PLUCK, MULTI, FM TONE and ELASTICAT
+said ZONES
+tap 3
+expect eng=6
+tap 3                   # into it
+cc 14 127
+expect page=-1
+expect page=-1
+tap 3                   # a press: the sounds
+expect ov=3
+said Starter sounds     # (from the top: a zone holds no starter sound)
+tap 3                   # the starter sounds: a zone cannot hold one
+said KICK
+tap 3
+said ZONES plays sound files: choose one from your own samples or the Move's library
+expect zn=0/0/0/0/0
+tap 51                  # Back: up to the places
+cc 14 1                 # the person's own samples
+said User library, your own samples
+tap 3                   # into it
+said My Kicks, folder
+cc 14 1
+said Loose One
+tap 3                   # a press: Loose One as zone 1, on middle C, since its name has no key in it
+said Loose One added as zone 1, on C4. Zones: 1
+expect zn=1/0/60/60/60
+expect ov=0
+expect toast=ADDED/Loose
+wait 1000
+cc 14 6                 # past SOUND, FILTER, ENVELOPE, ZONE and PLAY: POINTS
+expect page=5
+said POINTS, page 6 of 6
+cc 72 122               # knob 2: END comes in
+cc 72 122
+cc 72 122
+said End: 91%
+cc 73 6                 # knob 3: LOOP START moves on
+said Loop Start: 3%

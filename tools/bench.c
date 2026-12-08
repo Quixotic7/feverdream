@@ -1,4 +1,6 @@
 /* SPDX-License-Identifier: MPL-2.0 */
+/* This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not
+ * distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 /* The block-time benchmark (docs/M0-AUDIT.md, M0b). It plays each scene of tools/scenes.h through the engine, with
  * no sound card, and times every block of 128 frames. A block lasts 2902 microseconds at 44.1 kHz, which is all the
  * time the audio thread has to make it; the design's proposed gate is the 99th percentile under 70% of that.
@@ -12,6 +14,11 @@
  *   --core N      Linux only: stay on that processor core
  *
  *   fd-bench --devices [--scale X]                     what one of each kind of device costs, and its cost class
+ *   fd-bench --instruments [--seconds N] [--ftz]       each instrument alone, eight keys held at its defaults: its blocks'
+ *                                                      mean, p99 and longest, and how many were over the block's time
+ *                                                      (docs/DEVICES-PLAN.md 7.5: which instrument is over its budget)
+ *   fd-bench --stretch [--scale X] [--spread N]        what an audio clip's modes and ELASTICAT's warps cost; N WARP
+ *                                                      searches a block done early (2; 0 for each when due)
  *
  *   A kind's cost is measured against the same session without it: an instrument holding eight notes, a kit's
  *   sixteen pads all struck, four of an effect on a track that is sounding. --scale multiplies the times before
@@ -37,6 +44,12 @@
 #endif
 
 #include "scenes.h"
+#include "quartet.h"
+#include "waves.h"
+#include "strum.h"
+#include "evil.h"
+#include "evilhash.h"
+#include "elasti.h"
 
 #define BLOCK_US (128.0 * 1e6 / FD_SR)
 
@@ -116,7 +129,49 @@ static int one(const fd_scene *sc, double seconds, int ftz, int core)
     return 0;
 }
 
+/* ------------------------------------------------------------------ each instrument, eight keys held (7.5) */
+static int instruments(double seconds)
+{
+    static const struct { int en; const char *name; } EN[] = {
+        { EN_SUB, "SUB" }, { EN_FM, "FM" }, { EN_PLUCK, "PLUCK" }, { EN_TONE, "FM TONE" }, { EN_ELASTI, "ELASTICAT" },
+        { EN_JUNE, "JUNE" }, { EN_QUARTET, "QUARTET" }, { EN_WAVES, "WAVES" }, { EN_STRUM, "STRUM" }, { EN_EVIL, "EVIL GENIUS" },
+    };
+    static const int KEYS[8] = { 48, 52, 55, 59, 62, 64, 67, 71 };
+    const long blocks = (long)(seconds * FD_SR / 128);
+    float *us = malloc(sizeof(float) * (size_t)blocks);
+    int e, k, over_any = 0;
+    printf("a block lasts %.0f us; each instrument alone on track 2, eight keys held at velocity 110, %.0f s\n", BLOCK_US, seconds);
+    printf("%-12s %8s %8s %8s %8s %6s %6s\n", "instrument", "mean", "p99", "longest", "of block", ">70%", "late");
+    for (e = 0; e < (int)(sizeof EN / sizeof EN[0]); e++) {
+        long i, n70 = 0, late = 0;
+        double m = 0;
+        w_init(), w_new(), w_master(0.3f);
+        K(FC_TRACK_TYPE, 1, -1, -1, TY_SYNTH, 0, 0, 0);
+        K(FC_ENGINE, 1, -1, -1, EN[e].en, 0, 0, 0);
+        for (k = 0; k < 8; k++)
+            K(FC_PAD, 1, -1, -1, KEYS[k], 110, 0, 0);
+        for (i = 0; i < 100; i++)                       /* (past the attacks' first blocks and the first touch of memory) */
+            w_render(128);
+        for (i = 0; i < blocks; i++) {
+            const double t0 = now_us();
+            w_render(128);
+            us[i] = (float)(now_us() - t0);
+            m += us[i];
+            n70 += us[i] > BLOCK_US * 0.7;
+            late += us[i] > BLOCK_US;
+        }
+        m /= (double)blocks;
+        qsort(us, (size_t)blocks, sizeof(float), cmp);
+        printf("%-12s %8.1f %8.1f %8.1f %7.1f%% %6ld %6ld\n", EN[e].name, m, (double)us[blocks * 99 / 100], (double)us[blocks - 1],
+               100 * (double)us[blocks * 99 / 100] / BLOCK_US, n70, late);
+        over_any |= late > 0;
+    }
+    free(us);
+    return over_any;
+}
+
 /* ------------------------------------------------------------------ one of each kind of device */
+static double g_p99, g_max;                             /* the last timing's 99th percentile and slowest block, for what must not be late */
 static double block_us(long blocks, void (*each)(long))
 {
     float *us = malloc(sizeof(float) * (size_t)blocks);
@@ -131,7 +186,10 @@ static double block_us(long blocks, void (*each)(long))
         if (i >= 300)
             us[n++] = (float)(now_us() - t0);
     }
-    qsort(us, (size_t)n, sizeof(float), cmp);            /* the mean of the quicker four fifths: finer than the clock's own step, and */
+    qsort(us, (size_t)n, sizeof(float), cmp);
+    g_p99 = n ? (double)us[n * 99 / 100] : 0;
+    g_max = n ? (double)us[n - 1] : 0;
+    /* the mean of the quicker four fifths: finer than the clock's own step, and */
     for (i = 0, m = 0; i < n * 4 / 5; i++)              /* without the blocks the rest of the machine got in the way of */
         m += (double)us[i];
     m /= (double)(n * 4 / 5);
@@ -158,7 +216,7 @@ static int devices(double scale)
     static const char *const CLASS[4] = { "none", "light", "medium", "heavy" };
     const long blocks = 4000;
     double quiet, chord;
-    int i, k, differ = 0;
+    int i, j, k, differ = 0;
     session(1, 0, 48);
     quiet = block_us(blocks, strike);                  /* an empty project: the returns and the master run all the time */
     session(1, 4, 48);
@@ -169,7 +227,67 @@ static int devices(double scale)
         const fd_devtype *y = r_type_at(i);
         double us = -1;
         int cls;
-        if (y->category == CAT_INSTRUMENT && y->kind >= 0) {
+        if (y->category == CAT_INSTRUMENT && y->kind == EN_QUARTET) {       /* one voice of four oscillators, timed whole, every one of its sixteen cables at audio rate (docs/DEVICES-PLAN.md 5.2) */
+            static const int CAB[16][2] = { { QO_FOUT1, QI_FIN2 }, { QO_FOUT2, QI_CUT1 }, { QO_OSC1, QI_FM2 }, { QO_OSC2, QI_FM3 }, { QO_OSC3, QI_FM4 }, { QO_OSC4, QI_PWM1 },
+                { QO_MIX, QI_PWM2 }, { QO_L1NOISE, QI_A1IN }, { QO_OSC1, QI_A1CV }, { QO_ATT1, QI_MX2 }, { QO_FOUT1, QI_DT1 }, { QO_FOUT2, QI_DFB2 },
+                { QO_OSC2, QI_A2IN }, { QO_ATT2, QI_CUT2 }, { QO_L2TRI, QI_P2 }, { QO_FOUT2, QI_DIN2 } };
+            session(1, 4, 48);
+            w_engine(1, y->kind, 0);
+            w_set(1, DV_SOUND, QT_MODE, QT_PARA), w_set(1, DV_SOUND, QT_DMIX, 0.4f);
+            for (k = 0; k < 16; k++)
+                w_set(1, DV_SOUND, QT_C0 + 3 * k, (float)CAB[k][0]), w_set(1, DV_SOUND, QT_C0 + 3 * k + 1, (float)CAB[k][1]), w_set(1, DV_SOUND, QT_C0 + 3 * k + 2, 0.7f);
+            us = block_us(blocks, strike) - quiet;
+            session(1, 4, 48);
+            w_engine(1, y->kind, 0);
+            printf("(QUARTET with no cable: %.1f us; with all sixteen at audio rate: %.1f us)\n", block_us(blocks, strike) - quiet, us);
+        } else if (y->category == CAT_INSTRUMENT && y->kind == EN_WAVES) {  /* eight keys as it comes (six voices sound); then its worst: both oscillators at UNISON 5 (held to WV_READERS), FM and FOLD, both filters with the comb, the matrix busy (docs/DEVICES-PLAN.md 5.3) */
+            double plain;
+            session(1, 8, 48);
+            w_engine(1, y->kind, 0);
+            plain = block_us(blocks, strike) - quiet;
+            session(1, 8, 48);
+            w_engine(1, y->kind, 0);
+            w_set(1, DV_SOUND, WV_A(WV_UNI), 5), w_set(1, DV_SOUND, WV_B(WV_UNI), 5), w_set(1, DV_SOUND, WV_B(WV_OLEVEL), 0.7f);
+            w_set(1, DV_SOUND, WV_A(WV_WARP), WW_FM), w_set(1, DV_SOUND, WV_A(WV_AMT), 0.5f), w_set(1, DV_SOUND, WV_B(WV_WARP), WW_FOLD), w_set(1, DV_SOUND, WV_B(WV_AMT), 0.5f);
+            w_set(1, DV_SOUND, WV_ROUTE, WV_PARALLEL), w_set(1, DV_SOUND, WV_BSH, 1), w_set(1, DV_SOUND, WV_F1SLOPE, 1);
+            w_set(1, DV_SOUND, WV_F2TYPE, WF_COMB), w_set(1, DV_SOUND, WV_F2SLOPE, 1), w_set(1, DV_SOUND, WV_F2RES, 0.6f), w_set(1, DV_SOUND, WV_F1DRIVE, 0.5f);
+            for (k = 0; k < 8; k++) {
+                static const int ROW[8][2] = { { WM_LFO1, WT_APOS }, { WM_LFO2, WT_BPOS }, { WM_ENV2, WT_CUT1 }, { WM_ENV3, WT_CUT2 }, { WM_LFO1, WT_PAN }, { WM_VEL, WT_AAMT }, { WM_KEY, WT_BAMT }, { WM_RAND, WT_APITCH } };
+                w_set(1, DV_SOUND, WV_M0 + 3 * k, (float)ROW[k][0]), w_set(1, DV_SOUND, WV_M0 + 3 * k + 1, (float)ROW[k][1]), w_set(1, DV_SOUND, WV_M0 + 3 * k + 2, 0.7f);
+            }
+            us = (block_us(blocks, strike) - quiet) / 8;
+            printf("(WAVES, eight keys: %.1f us as it comes; %.1f us at its worst, UNISON 5 on both, which the cap holds to %d readers)\n", plain, us * 8, WV_READERS);
+        } else if (y->category == CAT_INSTRUMENT && y->kind == EN_STRUM) {  /* the whole instrument: six strings always worked once one rings with SYMPATHY up; at its worst the chord strummed again every 32 blocks, SYMPATHY full, the body loud, the amp driven (docs/DEVICES-PLAN.md 5.4) */
+            double plain;
+            session(1, 1, STP_ALL);
+            w_engine(1, y->kind, 0);
+            w_set(1, DV_SOUND, ST_CHORD, (float)st_chord(0, STC_MAJ7));
+            plain = block_us(blocks, strike) - quiet;
+            session(1, 1, STP_ALL);
+            w_engine(1, y->kind, 0);
+            w_set(1, DV_SOUND, ST_CHORD, (float)st_chord(0, STC_MAJ7)), w_set(1, DV_SOUND, ST_SYMP, 1), w_set(1, DV_SOUND, ST_BODYMIX, 1);
+            w_set(1, DV_SOUND, ST_AMP, 1), w_set(1, DV_SOUND, ST_DRIVE, 1), w_set(1, DV_SOUND, ST_STIFF, 1), w_set(1, DV_SOUND, ST_DECAY, 1);
+            us = block_us(blocks, strike) - quiet;
+            printf("(STRUM, the chord strummed over and over: %.1f us as it comes; %.1f us at its worst, sympathy, body and amp full)\n", plain, us);
+        } else if (y->category == CAT_INSTRUMENT && y->kind == EN_EVIL) {   /* eight keys, a chip each, as it comes; then its worst: UNISON 8 (every chip on, whatever is held), all three oscillators on with sync and ring, the filter on all three as the notch, the 8580, the frames at 200 a second with all three PAL modulators moving (docs/DEVICES-PLAN.md 5.5) */
+            const uint32_t h = ev_selftest(0), h26 = ev_selftest(ev_preset_n() > 26 ? 26 : 1);
+            double plain;
+            session(1, 8, 48);
+            w_engine(1, y->kind, 0);
+            plain = (block_us(blocks, strike) - quiet) / 8;
+            session(1, 8, 48);
+            w_engine(1, y->kind, 0);
+            w_set(1, DV_SOUND, EV_UNISON, EV_NV), w_set(1, DV_SOUND, EV_CLOCK, EVC_X4), w_set(1, DV_SOUND, EV_CHIP, 1);
+            for (k = 0; k < 3; k++)
+                w_set(1, DV_SOUND, EV_OSC(k, EVO_WAVE), EVOW_PTS), w_set(1, DV_SOUND, EV_OSC(k, EVO_MOD), EVM_BOTH);
+            w_set(1, DV_SOUND, EV_MODE, EVF_LP | EVF_HP), w_set(1, DV_SOUND, EV_IN, 7), w_set(1, DV_SOUND, EV_FREQ, 900), w_set(1, DV_SOUND, EV_RES, 12), w_set(1, DV_SOUND, EV_FENV, 0.8f);
+            w_set(1, DV_SOUND, EV_PAL(0, EVP_TO), EVT_WALL), w_set(1, DV_SOUND, EV_PAL(1, EVP_TO), EVT_FREQ), w_set(1, DV_SOUND, EV_PAL(2, EVP_TO), EVT_PITCH);
+            for (k = 0; k < 3; k++)
+                w_set(1, DV_SOUND, EV_PAL(k, EVP_SPEED), 0), w_set(1, DV_SOUND, EV_PAL(k, EVP_DEPTH), 0.8f);
+            us = (block_us(blocks, strike) - quiet) / 8;
+            printf("(EVIL GENIUS, eight keys: %.1f us as it comes; %.1f us at its worst, every chip on, 200 frames a second. Its sound %s: %08x %08x, the build's %08x %08x)\n",
+                   plain * 8, us * 8, h == EV_HASH_INIT && h26 == EV_HASH_P26 ? "agrees" : "DIFFERS", (unsigned)h, (unsigned)h26, EV_HASH_INIT, EV_HASH_P26);
+        } else if (y->category == CAT_INSTRUMENT && y->kind >= 0) {
             session(1, 8, 48);
             w_engine(1, y->kind, 0);
             us = (block_us(blocks, strike) - quiet) / 8;
@@ -214,6 +332,32 @@ static int devices(double scale)
                 }
             }
             us = (block_us(blocks, strike) - chord) / FD_NINS;
+        } else if (y->category == CAT_MIDI) {           /* four of a kind before the sub synth's four notes (docs/DEVICES-PLAN.md 1.1) */
+            session(1, 4, 48);
+            for (k = 0; k < FD_NMFX; k++) {
+                K(FC_MIDI_FX, 1, -1, -1, 1, -1, y->kind, 0);
+                if (y->kind == MZ_HARMONIZE)            /* its work alone: no notes added, which would time the synth */
+                    for (j = 1; j <= 7; j++)
+                        K(FC_PARAM_SET, 1, -1, -1, j, -1, (int)P.t[1].id_mfx[k], 0);
+                if (y->kind == MZ_CHORD)                /* the same: BALANCE 0 plays the note alone */
+                    K(FC_PARAM_SET, 1, -1, -1, 2, -1, (int)P.t[1].id_mfx[k], 0);
+            }
+            if (m_mfx_n(&P.t[1]) != FD_NMFX)
+                printf("(%s: only %d of %d were put in)\n", y->dev->name, m_mfx_n(&P.t[1]), FD_NMFX);
+            us = (block_us(blocks, strike) - chord) / FD_NMFX;
+            us = us < 0 ? 0 : us;                       /* (under the noise of the measure: nothing to count) */
+        } else if (y->category == CAT_MOD) {            /* eight of a kind on the sub synth's track, each moving the next one's DEPTH and the last the cutoff (docs/DEVICES-PLAN.md 1.2) */
+            const int dep = y->kind == MO_ENV ? 7 : 5;
+            session(1, 4, 48);
+            for (k = 0; k < FD_NMOD; k++)
+                K(FC_MOD, 1, -1, -1, 1, -1, y->kind, 0);
+            for (k = 0; k + 1 < FD_NMOD; k++)
+                K(FC_MAP, 1, -1, -1, dep, ML_MOD + 16 * k, (int)P.t[1].id_mod[k + 1], 0.2f);
+            K(FC_MAP, 1, -1, -1, SY_CUT, ML_MOD + 16 * (FD_NMOD - 1), (int)P.t[1].id_src, 0.3f);
+            if (m_mod_n(&P.t[1]) != FD_NMOD)
+                printf("(%s: only %d of %d were put in)\n", y->dev->name, m_mod_n(&P.t[1]), FD_NMOD);
+            us = (block_us(blocks, strike) - chord) / FD_NMOD;
+            us = us < 0 ? 0 : us;
         }
         if (us < 0) {
             printf("%-13s %-10s %9s %9s %8s  %-7s %s\n", y->dev->name, y->category == CAT_RETURN ? "return" : y->category == CAT_SEQ ? "sequencer" : "-", "-", "-", "-",
@@ -222,13 +366,71 @@ static int devices(double scale)
         }
         us = us < 0 ? 0 : us;
         cls = us * scale < BLOCK_US * 0.005 ? 1 : us * scale < BLOCK_US * 0.02 ? 2 : 3;
+        if ((y->category == CAT_MIDI || y->category == CAT_MOD) && us * scale < BLOCK_US * 0.001)
+            cls = 0;                                    /* a MIDI effect's few comparisons a note: nothing counted against the budget */
         differ += cls != y->cost;
-        printf("%-13s %-10s %9.2f %9.1f %7.2f%%  %-7s %s%s\n", y->dev->name, y->category == CAT_FX ? "effect" : y->category == CAT_PAD ? "pad" : "instrument",
+        printf("%-13s %-10s %9.2f %9.1f %7.2f%%  %-7s %s%s\n", y->dev->name, y->category == CAT_FX ? "effect" : y->category == CAT_PAD ? "pad" : y->category == CAT_MIDI ? "midi" : y->category == CAT_MOD ? "modulator" : "instrument",
                us, us * scale, us * scale / BLOCK_US * 100.0, CLASS[cls], CLASS[y->cost & 3], cls != y->cost ? "   <- differs" : "");
     }
     printf("an empty project costs %.2f us a block: the returns and the master, which always run\n", quiet);
     if (differ)
         printf("%d kinds are classed differently in the registry (core/devices.c)\n", differ);
+    return 0;
+}
+
+/* ------------------------------------------------------------------ what stretching costs (docs/M0-AUDIT.md 128)
+ * An audio clip in each of its four modes, eight tracks of it at a tempo that is not the sound's, and one ELASTICAT
+ * holding a note in each of its fourteen warps. A figure is one clip's or one ELASTICAT's, over the empty project */
+extern fd_param EL_PAR[];
+static void hold(long i)
+{
+    if (i == 0)
+        K(FC_PAD, 1, -1, -1, 48, 100, 0, 0);
+}
+static int stretch(double scale)
+{
+    static const char *const LM[LM_N] = { "REPITCH", "SLICE", "FREE", "WARP" };
+    const long blocks = 6000;
+    const int n = 88200;
+    char *blob = calloc(1, 24 + sizeof(float) * (size_t)n);
+    float *pcm = (float *)(void *)(blob + 24);
+    double quiet;
+    uint32_t z = 12345;
+    int k, m;
+    for (k = 0; k < n; k++)                             /* a tone with a click on every beat of 120, and a little noise: something to find beats in */
+        z = z * 1664525u + 1013904223u, pcm[k] = 0.2f * sinf((float)k * 0.05f) + (k % 22050 < 400 ? 0.5f : 0.0f) * sinf((float)k * 0.9f) + ((float)(z >> 8) / 8388608.0f - 1.0f) * 0.02f;
+    snprintf(blob, 24, "TONE");
+    session(1, 0, 48);
+    quiet = block_us(blocks, 0);
+    printf("a block lasts %.0f us. Times are for one, on this machine%s\n", BLOCK_US, scale != 1 ? ", then scaled" : "");
+    printf("%-22s %9s %9s %8s %10s %10s\n", "what", "us", "scaled", "of block", "p99 of 8", "worst");
+    for (m = 0; m < LM_N; m++) {
+        double us;
+        session(1, 0, 48);
+        w_bpm(97);
+        for (k = 0; k < FD_NT; k++) {
+            const fd_cmd up = { FC_PAD_SAMPLE, FD_CF_CONT, 0, (int16_t)k, -1, -1, -1, 0, 0, 0, 0 };
+            K(FC_TRACK_TYPE, k, -1, -1, TY_AUDIO, 0, 0, 0);
+            fd_cmd_apply(&up, blob, 24 + (int)sizeof(float) * n, 0);
+            K(FC_AUDIO_CLIP, k, 0, -1, 0, 0, 0, 0);
+            K(FC_PARAM_SET, k, -1, -1, LP_MODE, -1, (int)P.t[k].id_src, (float)m);
+            K(FC_LAUNCH, k, 0, -1, 0, 0, 0, 0);
+        }
+        w_play(1);
+        us = (block_us(blocks, 0) - quiet) / FD_NT;
+        printf("audio clip %-11s %9.2f %9.1f %7.2f%% %9.0f %10.0f\n", LM[m], us, us * scale, us * scale / BLOCK_US * 100.0, g_p99 * scale, g_max * scale);
+    }
+    for (m = 0; m < EL_NWARP; m++) {
+        double us;
+        session(1, 1, 48);
+        w_bpm(97);
+        w_engine(1, EN_ELASTI, 0);
+        w_set(1, DV_SOUND, EL_MODE, (float)m);
+        us = block_us(blocks, hold) - quiet;
+        printf("ELASTICAT %-12s %9.2f %9.1f %7.2f%% %9.0f %10.0f\n", EL_PAR[EL_MODE].choices[m], us, us * scale, us * scale / BLOCK_US * 100.0, g_p99 * scale, g_max * scale);
+    }
+    free(blob);
+    printf("an empty project costs %.2f us a block. The last two columns are the whole engine's slowest block in a hundred and its slowest (for the clips, all eight)\n", quiet);
     return 0;
 }
 
@@ -242,8 +444,14 @@ int main(int argc, char **argv)
     for (i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--ftz"))
             ftz = 1;
+        else if (!strcmp(argv[i], "--stretch"))
+            devs = 2;
         else if (!strcmp(argv[i], "--devices"))
             devs = 1;
+        else if (!strcmp(argv[i], "--instruments"))
+            devs = 3;
+        else if (!strcmp(argv[i], "--spread") && i + 1 < argc)
+            d_wp_each(atoi(argv[++i]));
         else if (!strcmp(argv[i], "--scale") && i + 1 < argc)
             scale = atof(argv[++i]);
         else if (!strcmp(argv[i], "--seconds") && i + 1 < argc)
@@ -258,7 +466,7 @@ int main(int argc, char **argv)
     if (devs) {
         if (ftz)
             flush_to_zero();
-        return devices(scale);
+        return devs == 3 ? instruments(seconds < 2 ? 2 : seconds > 60 ? 60 : seconds) : devs == 2 ? stretch(scale) : devices(scale);
     }
     if (seconds < 2)
         seconds = 2;

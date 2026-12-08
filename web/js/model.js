@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
+// This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not
+// distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/.
 // A client's copy of the project (docs/M0-AUDIT.md 5.1). It starts as the project file's own text, parsed, and is
 // kept up to date by the engine's deltas (core/store.c, st_delta_text): each names the pieces that changed and gives
 // each whole. The copy is never edited here: a client changes the project by sending a command and waiting to be told.

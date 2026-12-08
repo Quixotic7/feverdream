@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
+// This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not
+// distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/.
 // Checks the engine behind a socket (plat/net, tools/host.c) with the page's own client code (js/remote.js,
 // js/cmds.js, js/model.js): make host-test. It starts a headless engine on this machine, talks to it as two pages
 // would, drops them, comes back, and looks at what it is told. No browser and no sound.
@@ -86,6 +88,19 @@ try {
 
   A.send("w_scene", 1);
   ok("it plays, and says so", await until(() => A.tele.state[0] === 1 && B.tele.state[0] === 1), "bar " + (A.tele.state[2] + 1));
+
+  { // the effects' pictures reach a page linked to the host: WIDTH and SCOPE stood still on the Move's page (the owner, 7 December 2026)
+    A.send("w_insadd", 5, -1, 30); A.send("w_insadd", 5, -1, 31);      // WIDTH, then SCOPE (core.h IN_WIDTH, IN_SCOPE), on a track with room
+    const at = (ty) => A.model.tracks[5].devices.filter((d) => d.role === "ins").findIndex((d) => d.type === ty);
+    await until(() => at(54) >= 0);
+    const ws = at(53), ss = at(54), was = { ...A.port.focus };
+    A.port.postMessage({ sel: { t: 5, c: 0 } }); A.port.postMessage({ fxw: [[ws, 0], [ss, 0]] });
+    const got = await until(() => A.tele.fxv && A.tele.fxv[ws] && A.tele.fxv[ss], 3000), w = got ? A.tele.fxv[ws] : [], sc = got ? A.tele.fxv[ss] : [];
+    const none = await until(() => B.tele && B.tele.fxv && Object.keys(B.tele.fxv).length === 0, 1000);
+    ok("a page is sent the pictures of the effects it has on its screen, and one that asks for none is sent none", got && w.length === 321 && sc.length > 100 && none,
+      "WIDTH at place " + (ws + 1) + ": " + w.length + " numbers, folds " + (w[0] !== undefined ? w[0].toFixed(2) : "-") + "; SCOPE at " + (ss + 1) + ": " + sc.length);
+    A.port.postMessage({ fxw: [] }); A.port.postMessage({ sel: was });      // (the track it had in view before)
+  }
   { // TUMBLE is the engine's now: a client far from it swaps a track to it, drops a note in, and watches it fall
     A.send("w_seqtype", 1, 2); A.send("w_tumble", 1, 0, 0, 60, 0); A.send("w_launch", 1, 0);
     await until(() => A.tele.tum && A.tele.tum[1] === 1);
@@ -216,11 +231,13 @@ try {
     C.port.postMessage({ listen: { on: true, spk: true } });
     await sleep(300);
     const spk = await engineSays();
-    await sleep(3400);                                  // .. and then says nothing more: a page gone quiet is let go
+    await sleep(2700);                                  // .. and then says nothing more: still heard after three seconds
+    const held = await engineSays();
+    await sleep(3700);                                  // .. a page gone quiet for six is let go
     const gone = await engineSays(), n2 = got.length;
     await sleep(400);
-    ok("a listener that wants the host to play on leaves it playing; one not heard from for three seconds is let go, and the sending stops",
-      spk.listen === 1 && spk.quiet === 0 && gone.listen === 0 && gone.quiet === 0 && got.length === n2, "playing on too: quiet " + spk.quiet + "; after three seconds of silence from the page: " + gone.listen + " listening, " + (got.length - n2) + " pieces more");
+    ok("a listener that wants the host to play on leaves it playing; one not heard from for three seconds is kept, for six is let go, and the sending stops",
+      spk.listen === 1 && spk.quiet === 0 && held.listen === 1 && gone.listen === 0 && gone.quiet === 0 && got.length === n2, "playing on too: quiet " + spk.quiet + "; after three seconds of silence from the page: " + held.listen + " listening; after six: " + gone.listen + " listening, " + (got.length - n2) + " pieces more");
     C.port.onmessage = was;
   }
   // ---- a sample's outline, the whole of it or a stretch a page has drawn in close (docs/M0-AUDIT.md 69)

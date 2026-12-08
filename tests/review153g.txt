@@ -1,0 +1,69 @@
+# CHORALROOT on the Move reaches the numbers its perform modes keep in its data, as the page does (review G): a third
+# page, PLAY, with AMOUNT, SWING, PATTERN, ROTATE, HOLD and RETRIG. A number the chosen mode does not use says so.
+speech 1
+tap 42                  # track 2, a synth
+expect type=0
+cc 14 127
+said Add a MIDI effect
+tap 3
+said MIDI EFFECT
+cc 14 11
+tap 3
+expect mfx=12000
+said CHORALROOT
+wait 1300
+tap 3                   # into it
+cc 14 127               # to its front, then its pages: CHORD, PERFORM, PLAY
+expect page=-1
+cc 14 1
+cc 14 1
+cc 14 1
+expect page=2
+note 2 127              # PATTERN touched: PERFORM is off, so it is not used, and says whose it is
+said Pattern: 1. PATTERN is the PATTERN mode's
+note 2 0
+cc 14 127               # back to PERFORM: PATTERN mode
+expect page=1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+said Perform: PATTERN
+cc 14 1
+expect page=2
+cc 73 1                 # PATTERN 2
+cc 73 1
+cc 73 1
+cc 73 1
+cc 73 1
+cc 73 1
+said Pattern: 2
+note 1 127              # SWING held and turned up a step: one step of undo for the turn
+cc 72 1
+said Swing: 51%
+note 1 0
+tap 56                  # undo: SWING back
+wait 50
+note 1 127
+said Swing: 50%
+note 1 0

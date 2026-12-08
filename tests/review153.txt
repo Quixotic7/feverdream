@@ -1,0 +1,72 @@
+# The second reading of the devices plan, on the Move (docs/M0-AUDIT.md 153): two modulators of a kind are told
+# apart by their slots wherever they are named, and Shift and the wheel move a modulator among the others, as they
+# move a MIDI effect.
+speech 1
+tap 42                  # track 2, a synth
+cc 14 10                # past MIX, the +
+tap 3
+tap 3                   # LFO 1
+wait 1300
+cc 14 10
+tap 3
+tap 3                   # LFO 2
+wait 1300
+expect mods=11000000
+cc 14 127               # the wheel walks back to LFO 1: said with its slot
+said LFO 1
+cc 14 1
+said LFO 2
+cc 49 127               # Shift and a press on LFO 2: its list, and MAP
+tap 3
+cc 49 0
+tap 3
+said Mapping LFO 2
+cc 14 127               # while mapping, the wheel walks to LFO 1: said with its slot, not as "LFO"
+said LFO 1
+tap 51                  # Back ends the mapping, and again leaves the device for the chain
+tap 51
+cc 14 10                # the +: a RANDOM after them
+tap 3
+cc 14 1
+tap 3
+wait 1300
+expect mods=11200000
+cc 49 127               # Shift and the wheel: the RANDOM moves up one, and the wheel with it
+cc 14 127
+cc 49 0
+expect mods=12100000
+said RANDOM 2, modulator 2 of 3
+cc 49 127               # and up again, to the first
+cc 14 127
+cc 49 0
+expect mods=21100000
+said RANDOM 1, modulator 1 of 3
+# a value a modulator moves: its knob's light shows it as it is heard, on the mix as on the sound. An ENVELOPE takes
+# Track Level all the way down while a pad is held
+tap 51
+cc 14 10                # the +: an ENVELOPE, the fourth
+tap 3
+cc 14 1
+cc 14 1
+tap 3
+wait 1300
+expect mods=21130000
+cc 49 127               # Shift and a press: its list, and MAP
+tap 3
+cc 49 0
+tap 3
+said Mapping ENVELOPE 4
+cc 14 127               # the wheel walks back to MIX
+cc 14 127
+cc 14 127
+cc 14 127
+said Mix
+cc 71 78                # knob 1: Track Level follows it, all the way down
+said ENVELOPE 4 to Track Level, -100 percent
+tap 51                  # Back ends the mapping: the knobs are MIX's own again
+wait 300
+led cc 71 118           # light grey: the level as it stands
+pad 1 100
+wait 400
+led cc 71 124           # dark grey: held, the envelope has taken it down
+pad 1 0

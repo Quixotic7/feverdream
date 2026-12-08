@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MPL-2.0
+# This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not
+# distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/.
 """A FIZZ library (.fizzlib: a zip of .fizzsnd sounds) as core/tone_fizz.h: the sounds FM TONE comes with besides
 FIZZ's factory ones (docs/M0-AUDIT.md 107).   tools/fizzlib2c.py LIBRARY.fizzlib > core/tone_fizz.h"""
 import base64, json, re, sys, zipfile
@@ -18,6 +20,8 @@ for n in sorted(x for x in z.namelist() if x.lower().endswith(".fizzsnd")):
     tag = re.sub(r"[^A-Z0-9 ]", "", str((j.get("tags") or [""])[0]).upper())[:8]
     out.append((name, tag, b))
 print("/* SPDX-License-Identifier: MPL-2.0 */")
+print("/* This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not")
+print(" * distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/. */")
 print("/* Made by tools/fizzlib2c.py from a FIZZ library: do not edit. Each sound is its name, its tag and its patch as")
 print(" * FIZZ packs it (128 bytes, version 6). */")
 print("#define FZ_N %d" % len(out))

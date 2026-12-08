@@ -124,3 +124,50 @@ void ec_env_next(ec_env_t *e, const ec_envspec_t *sp, float fs)
         break;
     }
 }
+
+/* Feverdream (docs/DEVICES-PLAN.md 7.1): a time or level turned while a note sounds changes that note. The stage it is
+ * in takes the new value from where it is: a time already partly run keeps its share run (the rest is scaled by
+ * new / old), a hold or release that had no end begins counting now, a new sustain is glided to over 5 ms, and the
+ * shape (ADSR, AHR) changed in its middle goes on as the new shape would from the same level. A stage still to come
+ * reads its value when it begins, as before. o: the spec the stage was started with; n: the new one */
+static float rescale(double left, float n, float o) { return (float)(o > 0.f ? left * n / o : n); }
+void ec_env_respec(ec_env_t *e, const ec_envspec_t *o, const ec_envspec_t *n, float fs)
+{
+    ec_seg_t *g = &e->seg;
+    const double left = g->counter > 0 ? (double)g->counter / fs : -1.0;   /* seconds left in the stage; -1 none */
+    switch (e->stage) {
+    case ENV_ATK:
+        if (n->atk != o->atk && left > 0.0)
+            ec_seg_start(g, 1.f, rescale(left, n->atk, o->atk), SEG_CURVE, -4.f, fs);
+        break;
+    case ENV_DEC:
+    case ENV_SUS:
+        if (n->mode == EC_ENV_AHR && o->mode != EC_ENV_AHR) {           /* AHR now: it holds where it is */
+            e->stage = ENV_HOLD;
+            ec_seg_start(g, (float)g->level, n->hold, SEG_HOLD, 0.f, fs);
+        } else if (e->stage == ENV_DEC && (n->dec != o->dec || n->sus != o->sus) && left > 0.0)
+            ec_seg_start(g, n->sus, rescale(left, n->dec, o->dec), SEG_CURVE, -4.f, fs);
+        else if (e->stage == ENV_SUS && n->sus != o->sus)
+            ec_seg_start(g, n->sus, 0.005f, SEG_LIN, 0.f, fs);          /* (the stage stays SUS: its end holds) */
+        break;
+    case ENV_HOLD:
+        if (n->mode != EC_ENV_AHR && o->mode == EC_ENV_AHR) {           /* ADSR now: on to the decay, or let go */
+            if (e->gate) {
+                e->stage = ENV_DEC;
+                ec_seg_start(g, n->sus, n->dec, SEG_CURVE, -4.f, fs);
+            } else
+                env_release(e, n, fs);
+        } else if (n->hold != o->hold) {
+            const double run = left < 0.0 ? 0.0 : (double)o->hold - left;   /* (one with no end: counted from now) */
+            const double rest = (double)n->hold - run;
+            ec_seg_start(g, (float)g->level, (float)(rest > 0.0 ? rest : 0.0), SEG_HOLD, 0.f, fs);
+        }
+        break;
+    case ENV_REL:
+        if (n->rel != o->rel)
+            ec_seg_start(g, 0.f, left < 0.0 ? n->rel : rescale(left, n->rel, o->rel), SEG_CURVE, -4.f, fs);
+        break;
+    default:
+        break;
+    }
+}

@@ -1,0 +1,34 @@
+# The second reading of the devices plan (docs/M0-AUDIT.md 153): a macro's name holds twelve letters, as the plan
+# says (line 199), on the Move as in the page.
+speech 1
+expect type=2
+cc 14 1                 # the kit: Shift + a press, MACROS
+cc 14 127
+cc 49 127
+tap 3
+cc 49 0
+cc 14 5
+tap 3
+said Macros 1 to 8 of 8
+cc 72 20                # knob 2: macro 2 moves
+said Macro 2
+wait 1300
+tap 3                   # a press: the macros' list, then the name of the macro turned last
+tap 3
+said Name of macro 2: MACRO 2
+pad 25 100              # five letters more: twelve
+pad 25 0
+pad 25 100
+pad 25 0
+pad 25 100
+pad 25 0
+pad 25 100
+pad 25 0
+pad 25 100
+pad 25 0
+pad 25 100              # a thirteenth: no room
+pad 25 0
+expect toast=TWELVE LETTERS/IS ALL
+said A macro's name holds twelve letters
+tap 52
+said MACRO 2 MACRO 2AAAAA

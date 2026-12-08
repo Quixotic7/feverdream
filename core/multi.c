@@ -1,5 +1,7 @@
 #define _GNU_SOURCE
 /* SPDX-License-Identifier: MPL-2.0 */
+/* This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not
+ * distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 /* MULTI, the multisample player (docs/M0-AUDIT.md 101).
  *
  * An instrument is a list of regions: each a recording, the keys and strengths it answers to, and how it is played
@@ -63,6 +65,7 @@ typedef struct {
     int16_t smp;
     uint8_t lokey, hikey, lovel, hivel, root, loop, trig, seqlen, seqpos, fil, swlast, dead;
     uint16_t group, offby;
+    int16_t zone;               /* ZONES: the track's zone it is (fd_zone=), whose numbers it is read with at each note; -1 none */
     float tune, transp, keytrack, gain, pan, veltrack, lorand, hirand;
     uint32_t off, end, ls, le;  /* end: one past the last frame played; 0: the recording's own */
     float att, hold, dec, sus, rel;
@@ -87,6 +90,9 @@ static mu_info INFO[FD_NT];
 static uint32_t g_tick, g_starved;
 static uint8_t g_keys[FD_NT][16];
 static int g_nvoice[FD_NT];
+static int g_zlast[FD_NT];              /* ZONES: one more than the zone that last began to sound */
+static unsigned g_zcount[FD_NT];        /* ZONES: how many times a zone has begun to sound, so the same one again is seen */
+static uint64_t g_zmask[FD_NT];         /* .. and the zones sounding now, a bit each */
 
 #define MU_RING 32768           /* frames a ring holds; a power of two */
 static float clampf(float v, float lo, float hi) { return v < lo ? lo : v > hi ? hi : v; }
@@ -204,7 +210,7 @@ static void reg_init(mu_reg *r)
 {
     memset(r, 0, sizeof *r);
     r->smp = -1, r->hikey = 127, r->lovel = 0, r->hivel = 127, r->root = 60, r->seqlen = 1, r->seqpos = 1, r->swlast = 255;
-    r->keytrack = 100, r->gain = 1, r->veltrack = 1, r->hirand = 1, r->sus = 1, r->rel = 0.001f, r->att = 0;
+    r->keytrack = 100, r->gain = 1, r->veltrack = 1, r->hirand = 1, r->sus = 1, r->rel = 0.001f, r->att = 0, r->zone = -1;
 }
 
 typedef struct { mu_reg lvl[4], cur; int have, depth; char defpath[160]; int note_off, oct_off; uint8_t swdef, swlo, swhi; mu_inst *in; int over; } mu_parse;
@@ -239,7 +245,7 @@ static void opcode(mu_parse *z, mu_reg *r, int control, const char *k, const cha
         else if (!strcmp(k, "octave_offset")) z->oct_off = atoi(v);
         return;
     }
-    if (!strcmp(k, "sample")) {
+    if (!strcmp(k, "sample") || !strcmp(k, "fd_sample")) {
         size_t i;
         snprintf(r->sample, sizeof r->sample, "%s%s", z->defpath, v);
         for (i = 0; r->sample[i]; i++)
@@ -277,6 +283,7 @@ static void opcode(mu_parse *z, mu_reg *r, int control, const char *k, const cha
     else if (!strcmp(k, "cutoff")) r->cut = clampf(f, 20, 20000);
     else if (!strcmp(k, "resonance")) r->res = clampf(f, 0, 40);
     else if (!strcmp(k, "fil_type")) r->fil = !strncmp(v, "hpf", 3) ? 1 : !strncmp(v, "bpf", 3) ? 2 : 0;
+    else if (!strcmp(k, "fd_zone")) r->zone = (int16_t)(atoi(v) < 0 || atoi(v) >= FD_NZONE ? -1 : atoi(v));
     else if (!strcmp(k, "sw_last")) r->swlast = key7(key_of(v, 0));
     else if (!strcmp(k, "sw_default")) z->swdef = key7(key_of(v, 0));
     else if (!strcmp(k, "sw_lokey")) z->swlo = key7(key_of(v, 0));
@@ -320,9 +327,10 @@ static void parse_sfz(mu_parse *z, const char *t)
             const char *eq = strchr(p, '='), *s = eq + 1, *e = s;
             size_t n;
             snprintf(k, sizeof k, "%.*s", (int)(eq - p > 39 ? 39 : eq - p), p);
-            while (*e && *e != '\n' && *e != '<') {     /* to the next opcode, the next header, the line's end */
-                if ((*e == ' ' || *e == '\t') && is_op(e + 1))
-                    break;
+            const int own = !strcmp(k, "fd_sample");
+            while (*e && *e != '\n' && (*e != '<' || own)) {      /* to the next opcode, the next header, the line's end; ZONES' own */
+                if ((*e == ' ' || *e == '\t') && is_op(e + 1) && !own)    /* (fd_sample=) to the line's end, so a */
+                    break;                              /* name may hold " vel=" (review C7) */
                 e++;
             }
             n = (size_t)(e - s);
@@ -581,6 +589,9 @@ const mu_info *mu_about(int t) { return &INFO[t & (FD_NT - 1)]; }
 int mu_key_plays(int t, int key) { const mu_inst *in = MI[t & (FD_NT - 1)]; return in && key >= 0 && key < 128 && in->plays[key]; }
 int mu_sounding(int t, uint8_t keys[16]) { t &= FD_NT - 1; if (keys) memcpy(keys, g_keys[t], 16); return g_nvoice[t]; }
 int mu_starved(void) { return (int)g_starved; }
+int mu_zone_last(int t) { return g_zlast[t & (FD_NT - 1)] - 1; }
+unsigned mu_zone_count(int t) { return g_zcount[t & (FD_NT - 1)]; }
+uint64_t mu_zone_sounding(int t) { return g_zmask[t & (FD_NT - 1)]; }
 void mu_tick(void) { g_tick++; }
 int mu_is_file(const char *name)
 {
@@ -635,11 +646,12 @@ static void str_free(int h, uint32_t seq)
 
 /* ------------------------------------------------------------------ the voices */
 typedef struct {
-    uint8_t on, held, stage, key, once, loops, fil, starve;
+    uint8_t on, held, stage, key, once, loops, fil, starve, cont, zn, dying;   /* dying: taken for another note, fading out (review C6) */
     int16_t reg;
     int str;
-    uint32_t seq, age, hold, end;
-    double pos, inc;
+    uint32_t seq, age, hold, end, ls, le;
+    double pos, inc, inc0;      /* inc0: a ZONES voice's own, before glide and the LFO */
+    float goff;                 /* ZONES: semitones still to glide */
     float env, gl, gr, att, dec, sus, rel, cut, q;
     float z1l, z2l, z1r, z2r;
 } mu_voice;
@@ -648,6 +660,13 @@ typedef struct {
     uint32_t gen, age, rng;
     uint8_t sw, swset;
     uint8_t count[128], vel[128];
+    uint8_t zdown[16];                                  /* ZONES: keys down; each group's round robin and cycle, the presses' */
+    uint16_t zrr[2][FD_NZGRP], zcy[2][FD_NZGRP];        /* apart from the release zones' (review C2), each held under the count it turns in */
+    int16_t zlast[2][FD_NZGRP];
+    int64_t zbar[2][FD_NZGRP];
+    uint32_t clock, zat[128];   /* frames made; when each key went down */
+    float lph, lastsemi;        /* ZONES: its LFO's phase; the last note's pitch, glided from */
+    uint8_t havelast;
     mu_voice v[MU_NV];
 } mu_state;
 
@@ -683,9 +702,55 @@ static float val(const fd_inctx *x, const fd_noteon *n, int i) { return n && (n-
 static float coef(float secs) { return secs <= 0.0005f ? 1.0f : 1.0f - expf(-1.0f / (secs * (float)FD_SR)); }
 static float frand(mu_state *s) { s->rng = s->rng * 1664525u + 1013904223u; return (float)(s->rng >> 8) / 16777216.0f; }
 
-static void voice_start(mu_state *s, mu_inst *in, const fd_inctx *x, const fd_noteon *n, int ri, int key, int vel)
+/* ZONES (docs/DEVICES-PLAN.md 4): the track whose zones this state plays, plus one; 0 when it plays a MULTI's file */
+static int zones_of(const mu_state *s)
 {
-    const mu_reg *r = &in->reg[ri];
+    const int t = s->t1 - 1;
+    return t >= 0 && t < FD_NT && P.t[t].type == TY_SYNTH && P.t[t].engine == EN_ZONES ? t + 1 : 0;
+}
+/* a region as its zone has it now: keys, strengths, root, tune, level, pan, where it starts and ends, its loop and
+ * WHEN are read from the track at each note, so a change is heard at the next one with nothing read again */
+static const mu_reg *zone_reg(const mu_inst *in, int i, int t1, mu_reg *o)
+{
+    const mu_reg *r = &in->reg[i];
+    const fd_track *k;
+    const float *z;
+    const mu_smp *sm;
+    float fr;
+    if (!t1 || r->zone < 0)
+        return r;
+    k = &P.t[t1 - 1];
+    *o = *r;
+    if (r->dead || r->zone >= k->nzone) {
+        o->dead = 1;
+        return o;
+    }
+    z = k->zone[r->zone], sm = &in->smp[r->smp], fr = (float)sm->frames;
+    o->lokey = key7((int)z[ZF_LO]), o->hikey = key7((int)z[ZF_HI]), o->root = key7((int)z[ZF_ROOT]);
+    o->lovel = key7((int)z[ZF_VLO]), o->hivel = key7((int)z[ZF_VHI]);
+    o->trig = z[ZF_WHEN] >= 0.5f, o->group = o->offby = 0, o->seqlen = o->seqpos = 1, o->lorand = 0, o->hirand = 1, o->swlast = 255;
+    o->tune = z[ZF_TUNE] * 100.0f, o->transp = 0, o->keytrack = 100, o->gain = db_gain(z[ZF_LEVEL]), o->pan = clampf(z[ZF_PAN], -1, 1);
+    o->off = (uint32_t)(clampf(z[ZF_START], 0, 1) * fr), o->end = (uint32_t)(clampf(z[ZF_END], 0, 1) * fr);
+    if (o->end > sm->frames) o->end = sm->frames;
+    if (o->off + 64 > sm->frames)                       /* START and END stay 64 frames apart, as Live's markers keep apart (review C7): */
+        o->off = sm->frames > 64 ? sm->frames - 64 : 0; /* .. an END before START or close behind it is 64 frames past it */
+    if (o->end < o->off + 64)
+        o->end = o->off + 64 > sm->frames ? sm->frames : o->off + 64;
+    o->loop = z[ZF_LOOP] >= 0.5f && !o->trig ? LOOP_CONT : LOOP_NONE;     /* (a zone ON RELEASE plays once through: no key is held to end a loop, second reader 147) */
+    if (o->loop == LOOP_CONT) {
+        o->ls = (uint32_t)(clampf(z[ZF_LS], 0, 1) * fr), o->le = (uint32_t)(clampf(z[ZF_LE], 0, 1) * fr);
+        if (o->le > o->end) o->le = o->end;             /* (a loop to the very end takes in its last frame) */
+        if (o->ls + 8 >= o->le || o->le > sm->nhead)  /* no room to loop in, or its loop not all in memory: once through */
+            o->loop = LOOP_NONE;
+    }
+    if (o->lokey > o->hikey || o->lovel > o->hivel)
+        o->dead = 1;
+    return o;
+}
+static float zsecs(float v, float lo, float hi) { return lo * powf(hi / lo, clampf(v, 0, 1)); }     /* a CV_EXP value, in seconds */
+
+static void voice_start(mu_state *s, mu_inst *in, const fd_inctx *x, const fd_noteon *n, int ri, const mu_reg *r, int key, int vel, float gmul)
+{
     const mu_smp *sm = &in->smp[r->smp];
     const int limit = (int)clampf(val(x, n, MU_VOICES), 1, MU_NV);
     mu_voice *v = 0;
@@ -696,16 +761,26 @@ static void voice_start(mu_state *s, mu_inst *in, const fd_inctx *x, const fd_no
             if (s->v[k].on && r->group && in->reg[s->v[k].reg].offby == r->group && s->v[k].reg != ri)
                 s->v[k].stage = 3, s->v[k].held = 0, s->v[k].rel = coef(0.006f);
     for (k = 0; k < MU_NV; k++)
-        live += s->v[k].on;
+        live += s->v[k].on && !s->v[k].dying;
     for (k = 0; k < MU_NV && live < limit; k++)
         if (!s->v[k].on) { v = &s->v[k]; break; }
-    if (!v) {                                           /* none free: the oldest one let go already, or else the oldest */
+    if (!v) {                                           /* none free: the oldest one let go already, or else the oldest. It fades out */
+        mu_voice *o = 0;                                /* in a few milliseconds beside the new one, where there is a slot for that (review C6: a click) */
         for (k = 0; k < MU_NV; k++)
-            if (s->v[k].on && (!v || (s->v[k].stage == 3) > (v->stage == 3) || ((s->v[k].stage == 3) == (v->stage == 3) && s->v[k].age < v->age)))
-                v = &s->v[k];
-        if (!v)
-            return;
-        voice_end(v);
+            if (s->v[k].on && !s->v[k].dying && (!o || (s->v[k].stage == 3) > (o->stage == 3) || ((s->v[k].stage == 3) == (o->stage == 3) && s->v[k].age < o->age)))
+                o = &s->v[k];
+        for (k = 0; k < MU_NV && o; k++)
+            if (!s->v[k].on) { v = &s->v[k]; break; }
+        if (v)
+            o->dying = 1, o->held = 0, o->stage = 3, o->rel = coef(0.004f);
+        else {                                          /* no slot spare: the oldest, dying or not, is cut */
+            for (k = 0; k < MU_NV; k++)
+                if (s->v[k].on && (!v || s->v[k].dying > v->dying || (s->v[k].dying == v->dying && s->v[k].age < v->age)))
+                    v = &s->v[k];
+            if (!v)
+                return;
+            voice_end(v);
+        }
     }
     memset(v, 0, sizeof *v);
     v->on = 1, v->held = 1, v->key = (uint8_t)key, v->reg = (int16_t)ri, v->age = ++s->age;
@@ -720,7 +795,7 @@ static void voice_start(mu_state *s, mu_inst *in, const fd_inctx *x, const fd_no
         const float vt = r->veltrack * clampf(val(x, n, MU_VEL), 0, 1);
         velg = 1.0f - vt + vt * velg;
     }
-    g = r->gain * velg * powf(clampf(val(x, n, MU_LEVEL), 0, 1) / 0.8f, 2.0f) * 0.7f;
+    g = r->gain * velg * powf(clampf(val(x, n, MU_LEVEL), 0, 1) / 0.8f, 2.0f) * 0.7f * gmul;
     pan = r->pan;
     if (sm->ch == 2)
         v->gl = g * (pan > 0 ? 1 - pan : 1), v->gr = g * (pan < 0 ? 1 + pan : 1);
@@ -747,7 +822,17 @@ static void voice_start(mu_state *s, mu_inst *in, const fd_inctx *x, const fd_no
             v->q = 1.0f / (0.707f * db_gain(r->res) * (1.0f + 5.0f * res * res));
         }
     }
-    v->end = r->end;
+    v->end = r->end, v->ls = r->ls, v->le = r->le, v->cont = r->loop == LOOP_CONT;
+    if (r->zone >= 0 && zones_of(s)) {                 /* ZONES: its own envelope; the filter, glide and LFO are set at each block */
+        const float pitch = (float)key + r->tune / 100.0f;
+        v->zn = 1, v->inc0 = v->inc;
+        v->att = 1.0f / (zsecs(val(x, n, MU_ATT), 0.001f, 2.0f) * (float)FD_SR), v->hold = 0;
+        v->dec = coef(zsecs(val(x, n, ZN_DEC), 0.005f, 10.0f) / 4.0f), v->sus = clampf(val(x, n, ZN_SUS), 0, 1);
+        v->rel = coef(zsecs(val(x, n, MU_REL), 0.005f, 10.0f) / 4.0f);
+        v->fil = 0;
+        v->goff = s->havelast && val(x, n, ZN_GLIDE) > 0.02f ? s->lastsemi - pitch : 0;
+        s->lastsemi = pitch, s->havelast = 1;
+    }
 #ifndef FD_NO_FS
     if (r->end > sm->nhead && !(v->loops && r->le <= sm->nhead))        /* it will play past what is kept: a ring, asked for now */
         v->str = str_claim(in, r->smp, sm->nhead, &v->seq);
@@ -756,6 +841,84 @@ static void voice_start(mu_state *s, mu_inst *in, const fd_inctx *x, const fd_no
         v->end = sm->nhead;
 }
 
+/* how loud a ZONES region plays that note: 0 when it does not. xw: the velocity across which neighbours blend */
+static float zone_fit(const mu_reg *r, int key, int vel, float xw)
+{
+    const float lo = r->lovel, hi = r->hivel;
+    float g = 1;
+    if (r->dead || key < r->lokey || key > r->hikey)
+        return 0;
+    if (xw < 1)
+        return vel >= r->lovel && vel <= r->hivel;
+    if (lo > 1 && (float)vel < lo + xw / 2)
+        g = clampf(((float)vel - (lo - xw / 2)) / xw, 0, 1);
+    if (hi < 127 && (float)vel > hi - xw / 2)
+        g *= clampf((hi + xw / 2 - (float)vel) / xw, 0, 1);
+    return g;
+}
+/* a ZONES key: in each group, the zones that fit it chosen by the group's TRIGGER (docs/DEVICES-PLAN.md 4). release:
+ * the zones that sound when it comes up, after held seconds */
+/* is a region's sound the one its zone names now? (a slash either way). Until the sounds are read again after a zone
+ * is taken out or given another sound, a region whose zone has moved on is silent (review C7: it played the old one) */
+static int same_name(const char *a, const char *b)
+{
+    for (; *a && *b; a++, b++)
+        if (*a != *b && !((*a == '/' || *a == '\\') && (*b == '/' || *b == '\\')))
+            return 0;
+    return *a == *b;
+}
+static void zones_play(mu_state *s, mu_inst *in, const fd_inctx *x, const fd_noteon *n, int key, int vel, int release, float held)
+{
+    const fd_track *k = &P.t[s->t1 - 1];
+    const int64_t bar = (Q.tick - q_grid0()) / (16 * FD_STEP);
+    const int rl = release ? 1 : 0;
+    mu_reg tmp;
+    int g, i, j;
+    for (g = 0; g < FD_NZGRP; g++) {
+        const int trig = (int)clampf(k->zgrp[g][ZG_TRIG] + 0.5f, 0, ZT_N - 1);
+        const float xw = trig == ZT_VEL ? clampf(k->zgrp[g][ZG_XFADE], 0, 1) * 64.0f : 0;
+        float cg[FD_NZONE], fade = 1;
+        int16_t cand[FD_NZONE];
+        int nc = 0;
+        if (release && k->zgrp[g][ZG_RFADE] > 0.001f)  /* RELEASE FADE: the longer it was held, the softer, to nothing */
+            fade = clampf(1.0f - held / k->zgrp[g][ZG_RFADE], 0, 1);
+        if (fade <= 0)
+            continue;
+        for (i = 0; i < in->nreg && nc < FD_NZONE; i++) {
+            const mu_reg *r = &in->reg[i];
+            float f;
+            if (r->zone < 0 || r->zone >= k->nzone || (int)k->zone[r->zone][ZF_GRP] != g || !same_name(r->sample, k->slot[r->zone].path))
+                continue;
+            r = zone_reg(in, i, s->t1, &tmp);
+            if (r->trig != release || (f = zone_fit(r, key, vel, xw)) <= 0)
+                continue;
+            cand[nc] = (int16_t)i, cg[nc++] = f;
+        }
+        if (!nc)
+            continue;
+        if (trig == ZT_STACK || trig == ZT_VEL) {
+            for (j = 0; j < nc; j++)
+                voice_start(s, in, x, n, cand[j], zone_reg(in, cand[j], s->t1, &tmp), key, vel, cg[j] * fade);
+            g_zlast[s->t1 - 1] = in->reg[cand[nc - 1]].zone + 1, g_zcount[s->t1 - 1]++;
+            continue;
+        }
+        if (trig == ZT_RAND) {                          /* any, never the one before when there is another */
+            int was = -1;
+            for (j = 0; j < nc; j++)
+                if (cand[j] == s->zlast[rl][g] - 1) was = j;
+            j = was < 0 || nc < 2 ? (int)(frand(s) * (float)nc) : (was + 1 + (int)(frand(s) * (float)(nc - 1))) % nc;
+        } else if (trig == ZT_CYCLE) {                  /* the next, and the first again when a bar starts */
+            if (s->zbar[rl][g] != bar)
+                s->zbar[rl][g] = bar, s->zcy[rl][g] = 0;
+            j = s->zcy[rl][g] % nc, s->zcy[rl][g] = (uint16_t)(j + 1);
+        } else
+            j = s->zrr[rl][g] % nc, s->zrr[rl][g] = (uint16_t)(j + 1);       /* (held under nc: a count that wrapped repeated one) */
+        j = j < 0 ? 0 : j >= nc ? nc - 1 : j;
+        s->zlast[rl][g] = (int16_t)(cand[j] + 1);
+        g_zlast[s->t1 - 1] = in->reg[cand[j]].zone + 1, g_zcount[s->t1 - 1]++;
+        voice_start(s, in, x, n, cand[j], zone_reg(in, cand[j], s->t1, &tmp), key, vel, cg[j] * fade);
+    }
+}
 static void mu_on(void *state, const fd_inctx *x, const fd_noteon *n)
 {
     mu_state *s = state;
@@ -765,6 +928,11 @@ static void mu_on(void *state, const fd_inctx *x, const fd_noteon *n)
     int i, cnt;
     if (!in)
         return;
+    if (zones_of(s)) {
+        s->zdown[key >> 3] |= (uint8_t)(1u << (key & 7)), s->zat[key] = s->clock, s->vel[key] = (uint8_t)n->vel;
+        zones_play(s, in, x, n, key, n->vel, 0, 0);
+        return;
+    }
     if (!s->swset)
         s->sw = in->swdef, s->swset = 1;
     if (in->swlo != 255 && key >= in->swlo && key <= in->swhi)
@@ -782,7 +950,7 @@ static void mu_on(void *state, const fd_inctx *x, const fd_noteon *n)
             continue;
         if (r->swlast != 255 && r->swlast != s->sw)
             continue;
-        voice_start(s, in, x, n, i, key, n->vel);
+        voice_start(s, in, x, n, i, r, key, n->vel, 1);
     }
 }
 static void mu_off(void *state, const fd_inctx *x, int pitch)
@@ -796,11 +964,18 @@ static void mu_off(void *state, const fd_inctx *x, int pitch)
     for (k = 0; k < MU_NV; k++)
         if (s->v[k].on && s->v[k].key == key && s->v[k].held && !s->v[k].once)
             s->v[k].held = 0, s->v[k].stage = 3, had = 1;
+    if (zones_of(s)) {                                  /* ZONES: its release zones, whenever the key was down */
+        if (s->zdown[key >> 3] >> (key & 7) & 1) {
+            s->zdown[key >> 3] &= (uint8_t)~(1u << (key & 7));
+            zones_play(s, in, x, 0, key, s->vel[key], 1, (float)(s->clock - s->zat[key]) / (float)FD_SR);
+        }
+        return;
+    }
     if (had)                                            /* the regions that sound when a key is let go */
         for (k = 0; k < in->nreg; k++) {
             const mu_reg *r = &in->reg[k];
             if (!r->dead && r->trig && key >= r->lokey && key <= r->hikey && s->vel[key] >= r->lovel && s->vel[key] <= r->hivel)
-                voice_start(s, in, x, 0, k, key, s->vel[key]);
+                voice_start(s, in, x, 0, k, r, key, s->vel[key], 1);
         }
 }
 static void mu_all_off(void *state)
@@ -818,13 +993,28 @@ static int mu_render(void *state, const fd_inctx *x, float *l, float *r, int n)
     mu_inst *in = inst_of(s);
     const int t = s->t1 - 1;
     uint8_t keys[16];
+    uint64_t zm = 0;
     int k, i, live = 0;
-    (void)x;
+    const int zt = zones_of(s);
+    float lfo = 0, fenv = 0, lpitch = 0, lfilt = 0, devhz = 0, q = 1, gk = 1;
     memset(keys, 0, sizeof keys);
+    s->clock += (uint32_t)n;
     if (!in) {
         if (t >= 0 && t < FD_NT)
             memset(g_keys[t], 0, 16), g_nvoice[t] = 0;
         return 0;
+    }
+    if (zt) {                                           /* ZONES: its LFO, and what its values make of the filter and glide this block */
+        const float res = clampf(x->v[MU_RES], 0, 1);
+        s->lph += zsecs(x->v[ZN_LRATE], 0.1f, 20.0f) * (float)n / (float)FD_SR;
+        s->lph -= (float)(int)s->lph;
+        lfo = sinf(2.0f * (float)M_PI * s->lph);
+        fenv = (clampf(x->v[ZN_FENV], 0, 1) - 0.5f) * 2.0f * 6.0f;     /* up to six octaves either way, at the top of the envelope */
+        lpitch = clampf(x->v[ZN_LPITCH], 0, 1) * 2.0f * lfo;          /* up to two semitones */
+        lfilt = clampf(x->v[ZN_LFILT], 0, 1) * 3.0f * lfo;            /* up to three octaves */
+        devhz = 60.0f * powf(20000.0f / 60.0f, clampf(x->v[MU_CUT], 0, 1));
+        q = 1.0f / (0.707f * (1.0f + 5.0f * res * res));
+        gk = expf(-(float)n * 4.0f / (zsecs(x->v[ZN_GLIDE], 0.001f, 2.0f) * (float)FD_SR));     /* most of the way there in GLIDE's time */
     }
     for (k = 0; k < MU_NV; k++) {
         mu_voice *v = &s->v[k];
@@ -836,7 +1026,19 @@ static int mu_render(void *state, const fd_inctx *x, float *l, float *r, int n)
         if (!v->on)
             continue;
         rg = &in->reg[v->reg], sm = &in->smp[rg->smp];
-        hd = sm->head, nh = sm->nhead, two = sm->ch == 2, ls = rg->ls, le = rg->le;
+        hd = sm->head, nh = sm->nhead, two = sm->ch == 2, ls = v->ls, le = v->le;
+        if (v->zn && zt) {
+            const float hz = devhz * exp2f(fenv * v->env + lfilt);
+            v->inc = v->inc0 * pow(2.0, (double)(v->goff + lpitch) / 12.0);
+            if (v->inc > 16) v->inc = 16;
+            v->goff = fabsf(v->goff) < 0.001f ? 0 : v->goff * gk;
+            if (hz < 19000.0f) {
+                if (!v->fil)
+                    v->z1l = v->z2l = v->z1r = v->z2r = 0;
+                v->fil = 1, v->cut = tanf((float)M_PI * clampf(hz, 20, (float)FD_SR * 0.45f) / (float)FD_SR), v->q = q;
+            } else
+                v->fil = 0;
+        }
 #ifndef FD_NO_FS
         if (v->str) {
             mu_stream *q = &ST[v->str - 1];
@@ -855,20 +1057,20 @@ static int mu_render(void *state, const fd_inctx *x, float *l, float *r, int n)
         (void)ok;
         end = v->end;
         for (i = 0; i < n && v->on; i++) {
-            const int wrap = v->loops && (v->held || rg->loop == LOOP_CONT);
+            const int wrap = v->loops && (v->held || v->cont);
             uint32_t j = (uint32_t)v->pos, a[4];
             const float f = (float)(v->pos - (double)j);
             float xl[4], xr[4], ol, orr, c0, c1, c2, c3;
             int m, miss = 0;
-            if (j + 1 >= end) {                         /* its end */
+            if (j + 1 >= end && !(wrap && j < le)) {    /* its end (a loop that ends at the last frame wraps there: review C3) */
                 v->on = 0;
                 break;
             }
             a[0] = j ? j - 1 : 0, a[1] = j, a[2] = j + 1, a[3] = j + 2;
             for (m = 0; m < 4; m++) {
                 uint32_t q = a[m];
-                if (wrap && q >= le)                    /* past the loop's end is its start again */
-                    q -= le - ls;
+                if (wrap && q >= le)                    /* past the loop's end is its start again, however short the loop (review C7) */
+                    q = ls + (q - ls) % (le - ls);
                 if (q >= end)
                     xl[m] = xr[m] = 0;
                 else if (q < nh)
@@ -931,7 +1133,7 @@ static int mu_render(void *state, const fd_inctx *x, float *l, float *r, int n)
             }
             v->pos += v->inc;
             if (wrap && v->pos >= (double)le)
-                v->pos -= (double)(le - ls);
+                v->pos = (double)ls + fmod(v->pos - (double)ls, (double)(le - ls));
             v->starve = 0;
         }
         if (!v->on) {
@@ -945,10 +1147,14 @@ static int mu_render(void *state, const fd_inctx *x, float *l, float *r, int n)
                 SET(ST[v->str - 1].r, j - from - 2);
         }
 #endif
+        if (v->dying)                                   /* (a voice fading out for another: not one of the track's voices now) */
+            continue;
         keys[v->key >> 3] |= (uint8_t)(1u << (v->key & 7));
+        if (v->zn && rg->zone >= 0)
+            zm |= (uint64_t)1 << (rg->zone & 63);
         live++;
     }
-    memcpy(g_keys[t], keys, 16), g_nvoice[t] = live;
+    memcpy(g_keys[t], keys, 16), g_nvoice[t] = live, g_zmask[t] = zm;
     return live;
 }
 static int mu_peek(const void *state, const fd_inctx *x, int what, float *out)
@@ -966,7 +1172,7 @@ static int mu_peek(const void *state, const fd_inctx *x, int what, float *out)
         *out = x->v[id];
         return 1;
     }
-    if (!best)
+    if (!best || what >= 3)                             /* (its filter's cutoff is not read back yet: what 3 and 4 give none) */
         return -1;
     *out = best->env;
     return best->stage == 3 ? 3 : best->stage >= 1 ? 1 : 0;
@@ -1026,6 +1232,73 @@ int mu_commit(int t)
     old = inst_swap(t, in);
     mu_retire(old);
     return 1;
+}
+
+/* ------------------------------------------------------------------ ZONES' instrument
+ * A ZONES track's instrument is made from its zones' sounds alone: a region a zone, named by the track's place of the
+ * same number, and tied to its zone (fd_zone=) so its numbers are read from the track at each note. So it is read
+ * again only when a sound changes: the mark below names them all. */
+unsigned mu_zones_sig(int t)
+{
+    const fd_track *k = &P.t[t & (FD_NT - 1)];
+    unsigned h = 2166136261u ^ k->nzone;
+    int i;
+    const char *p;
+    for (i = 0; i < k->nzone && i < FD_NZONE; i++) {
+        for (p = k->slot[i].path; *p; p++)
+            h = (h ^ (unsigned char)*p) * 16777619u;
+        h = (h ^ 0xffu) * 16777619u;
+    }
+    return h;
+}
+int mu_zones_text(int t, char *out, int cap)
+{
+    const fd_track *k = &P.t[t & (FD_NT - 1)];
+    int i, n = 0, any = 0;
+    if (cap > 0)
+        out[0] = 0;
+    for (i = 0; i < k->nzone && i < FD_NZONE && n < cap; i++) {
+        const char *p = k->slot[i].path;
+        if (!p[0] || !strncmp(p, "builtin:", 8) || strchr(p, '<') || strchr(p, '\n'))
+            continue;
+        n += snprintf(out + n, (size_t)(cap - n), "<region> fd_zone=%d fd_sample=%s\n", i, p);
+        any++;
+    }
+    if (n >= cap && cap > 0)
+        out[cap - 1] = 0;
+    return any;
+}
+
+/* a MULTI's region i as a ZONES zone (ZONE a 6): its numbers, and its sound's name as its text has it. 0: none */
+int mu_region(int t, int i, float *z, char *name, int cap)
+{
+    const mu_inst *in = MI[t & (FD_NT - 1)];
+    const mu_reg *r;
+    const mu_smp *sm;
+    float fr;
+    if (!in || i < 0 || i >= in->nreg)
+        return 0;
+    r = &in->reg[i], sm = &in->smp[r->smp];
+    fr = sm->frames > 1 ? (float)sm->frames : 0;
+    m_zone_default(z, r->lokey, r->hikey, r->root);
+    z[ZF_VLO] = r->lovel < 1 ? 1 : r->lovel, z[ZF_VHI] = r->hivel < 1 ? 1 : r->hivel;
+    z[ZF_WHEN] = r->trig ? 1 : 0;
+    z[ZF_LOOP] = r->loop == LOOP_CONT || r->loop == LOOP_SUS;
+    z[ZF_TUNE] = m_zone_clamp(ZF_TUNE, r->tune / 100.0f + r->transp);
+    z[ZF_LEVEL] = m_zone_clamp(ZF_LEVEL, r->gain > 0 ? 20.0f * log10f(r->gain) : -60);
+    z[ZF_PAN] = m_zone_clamp(ZF_PAN, r->pan);
+    if (fr > 0) {
+        z[ZF_START] = clampf((float)r->off / fr, 0, 1), z[ZF_END] = r->end ? clampf((float)r->end / fr, 0, 1) : 1;
+        if (r->le > r->ls) z[ZF_LS] = clampf((float)r->ls / fr, 0, 1), z[ZF_LE] = clampf((float)r->le / fr, 0, 1);
+    }
+#ifndef FD_NO_FS
+    if (sm->ok && sm->file[0] == '/' && strlen(sm->file) < (size_t)cap) {     /* the file the sound was found in (a library may name it in other capitals, or folders up: find_ci): ZONES reads exactly that */
+        snprintf(name, (size_t)cap, "%s", sm->file);
+        return r->seqlen > 1 ? 2 : r->lorand > 0 || r->hirand < 1 ? 3 : 1;
+    }
+#endif
+    snprintf(name, (size_t)cap, "%s", r->sample);
+    return r->seqlen > 1 ? 2 : r->lorand > 0 || r->hirand < 1 ? 3 : 1;
 }
 
 /* ------------------------------------------------------------------ hosts with files */
@@ -1345,6 +1618,50 @@ static char *inc_file(const char *rel, void *ctx)
     return find_ci(((mu_incctx *)ctx)->dir, rel, path, sizeof path) ? read_text(path, 4L << 20) : 0;
 }
 
+/* ZONES: the track's zones' sounds read, each where the project's places name it, kept whole while the instrument
+ * holds no more than the page's engine does (MU_PAGE_BYTES), so a loop may be set anywhere in them, as in the page
+ * (review C4); past that, each whole up to six seconds, the rest read from the disk as it plays */
+static int zones_load(int t)
+{
+    enum { CAP = FD_NZONE * 200 };
+    char *text = malloc(CAP), why[96] = "";
+    mu_inst *in = 0;
+    long have = 0;
+    int i, any;
+    if (!text)
+        return 0;
+    app_lock();
+    any = mu_zones_text(t, text, CAP);
+    app_unlock();
+    snprintf(INFO[t].name, sizeof INFO[t].name, "ZONES");
+    if (any)
+        in = inst_read("ZONES", text, 0, 0, 0, why, sizeof why);
+    free(text);
+    if (!in) {                                          /* no zone has a sound: nothing to play, and nothing wrong */
+        mu_retire(inst_swap(t, 0));
+        return 1;
+    }
+    INFO[t].nreg = in->nreg, INFO[t].nsmp = in->nsmp;
+    for (i = 0; i < in->nsmp; i++) {
+        mu_smp *s = &in->smp[i];
+        char rel[420];
+        snprintf(rel, sizeof rel, "%s", s->file);
+        s->need = FD_SR * 6;
+        if (fd_host_file(rel, s->file, sizeof s->file) && smp_open(s)) {
+            const long whole = (long)s->frames * s->ch * 2;
+            if (have + whole <= MU_PAGE_BYTES)
+                s->need = s->frames;
+            s->ok = (uint8_t)smp_head(s);
+            have += (long)s->nhead * s->ch * 2;
+        }
+        INFO[t].done = i + 1;
+        if ((i & 7) == 7)
+            feed();
+    }
+    inst_settle(in);
+    mu_retire(inst_swap(t, in));
+    return 1;
+}
 int mu_load(int t, const char *path)
 {
     mu_incctx ic;
@@ -1367,6 +1684,8 @@ int mu_load(int t, const char *path)
     dot = strrchr(base, '.');
     snprintf(name, sizeof name, "%.*s", (int)(dot ? dot - base : (long)strlen(base)), base);
     snprintf(INFO[t].name, sizeof INFO[t].name, "%s", name);
+    if (!strncmp(path, "zones:", 6))
+        return zones_load(t);
     if (!fd_host_file(path, file, sizeof file) || !(text = read_text(file, 8L << 20))) {
         INFO[t].state = MU_FAILED, INFO[t].serial++;
         snprintf(INFO[t].why, sizeof INFO[t].why, "The file %.40s could not be read", base);
@@ -1432,6 +1751,9 @@ void mu_follow(void)
     for (t = 0; t < FD_NT; t++) {
         const fd_track *k = &P.t[t];
         const char *w = k->type == TY_SYNTH && k->engine == EN_MULTI && mu_is_file(k->slot[0].path) ? k->slot[0].path : "";
+        char zs[24];
+        if (k->type == TY_SYNTH && k->engine == EN_ZONES && k->nzone)  /* ZONES: its sounds, by their mark */
+            snprintf(zs, sizeof zs, "zones:%08x", mu_zones_sig(t)), w = zs;
         if (strcmp(w, has[t])) {
             snprintf(has[t], sizeof has[t], "%s", w);
             mu_ask(t, w);

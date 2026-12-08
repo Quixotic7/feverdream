@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
+// This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not
+// distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/.
 // The voice ON THE MOVE, to be heard (docs/M0-AUDIT.md 34): a few controls pressed through the test hook with Speech
 // On, then in its Jog mode. Unlike web/move-check.mjs this is meant to make a sound: start Feverdream with a little
 // output first, and keep it low, the speaker is loud.

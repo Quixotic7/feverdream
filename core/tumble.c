@@ -1,4 +1,6 @@
 /* SPDX-License-Identifier: MPL-2.0 */
+/* This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not
+ * distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 /* TUMBLE, a sequencer (core.h's contract; it was the page's own, in its audio thread, until docs/M0-AUDIT.md 15).
  * A clip's notes are dropped into a polygon that turns. Each falls, bounces off the walls, and sounds when it strikes
  * one hard enough: harder is louder. Nothing in it is left to chance: the same clip, shape and seed play the same

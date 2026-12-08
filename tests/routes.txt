@@ -10,9 +10,10 @@ said Mix, MIX, page 1 of 2
 cc 14 1                 # its second page
 said Mix, ROUTES, page 2 of 2
 expect rt=0/0/0/0/0
-led cc 71 124           # five knobs lit, dim: nothing is routed
-led cc 75 124
-led cc 76 0             # the other three have no job
+led cc 71 124           # six knobs lit, dim: nothing is routed
+led cc 75 120           # .. but a synth's input is set as Live's: no sound from outside (NONE), and MIDI heard while it is chosen (Monitor AUTO)
+led cc 76 120
+led cc 77 0             # the other two have no job
 wait 1600
 shot c0-routes
 cc 71 6                 # knob 1: where its sound goes
@@ -35,23 +36,32 @@ cc 72 18
 cc 73 18                # knob 3: its notes out as MIDI, on a channel
 said Notes Out As MIDI: CH 3
 expect rt=0/3/3/0/0
-cc 74 6                 # knob 4: which notes from outside it plays: a channel's, always
-said Plays Notes From Outside: CH 1
+cc 74 6                 # knob 4: which channel of MIDI from outside it hears: one
+said MIDI From Channel: CH 1
 expect rt=0/3/3/1/0
-cc 74 122               # or the chosen track's while it is the chosen one
-said Plays Notes From Outside: CHOSEN
+cc 74 122               # or every one
+said MIDI From Channel: ALL
 expect rt=0/3/3/0/0
+expect io=12/2
+cc 76 122               # knob 6: the monitor, from AUTO to IN: its MIDI From heard always; no sound from outside, as it takes none
+said Monitor: IN
+expect io=12/1
+cc 76 122               # and OFF
+said Monitor: OFF
+expect io=12/0
+cc 75 68                # knob 5: where its input comes from: ten back, to one side of the sound from outside
+said Audio From: EXT RIGHT
+expect rt=0/3/3/0/0
+expect io=2/0
 cc 115 0                # the Move says its own speaker plays
-cc 75 6                 # knob 5: the input: first the warning, and nothing changes
+cc 76 6                 # the monitor up to IN, its input heard through the track: first the warning, and nothing changes
 said hearing the input can howl
-expect rt=0/3/3/0/0
+expect io=2/0
 shot c1-howl
-cc 75 6                 # turned again within four seconds: let in
-said Hears The Input: BOTH
-expect rt=0/3/3/0/1
-cc 75 12                # one side
-said Hears The Input: RIGHT
+cc 76 6                 # turned again within four seconds: heard
+said Monitor: IN
 expect rt=0/3/3/0/3
+expect io=2/1
 wait 1300
 shot c2-routes-set
 tap 51

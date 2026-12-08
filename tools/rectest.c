@@ -1,4 +1,6 @@
 /* SPDX-License-Identifier: MPL-2.0 */
+/* This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not
+ * distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 /* Checks of the recorder (core/rec.c, docs/M0-AUDIT.md 29). No sound card and no microphone: the input is a wave made
  * here and handed to the engine as a host would hand it, and what the engine plays is taken from memory. A recording
  * is compared with what went in, or with what came out, frame for frame. */
@@ -39,13 +41,9 @@ static int C(int op, int t, int c, int a, int b, int dd, float v)
 static float *PRE;              /* the two sides as one, as the recorder hears the mix */
 static long nout;
 static double g_mg = 1;
-static double unceil(double y)  /* the ceiling is y = 1.5 a - 0.5 a^3 for a within one: found again by Newton's way */
+static double unceil(double y)  /* the way out was a curve once; under -1 dB it is the mix as it is now (docs/DEVICES-PLAN.md 7.5) */
 {
-    double a = y;
-    int i;
-    for (i = 0; i < 40; i++)
-        a -= (1.5 * a - 0.5 * a * a * a - y) / (1.5 - 1.5 * a * a + 1e-12);
-    return a;
+    return y;
 }
 /* the input a host would give: a wave on the left, a slower one on the right, by the frame since the engine began */
 static long g_frame;
@@ -64,8 +62,9 @@ static void run(double seconds)
                 in[k] = in_l(g_frame + k), in[128 + k] = in_r(g_frame + k);
         }
         o = w_render(128);
-        for (k = 0; k < 128 && nout < NOUT; k++)
-            PRE[nout++] = (float)((unceil(o[k]) + unceil(o[128 + k])) * 0.5 / g_mg);
+        for (k = 0; k < 128 && nout < NOUT; k++, nout++)     /* (kept at the frame it was made at: the way out is FD_OUT_LATE frames late) */
+            if (nout >= FD_OUT_LATE)
+                PRE[nout - FD_OUT_LATE] = (float)((unceil(o[k]) + unceil(o[128 + k])) * 0.5 / g_mg);
         g_frame += 128;
     }
 }
@@ -113,7 +112,7 @@ int main(void)
             run(128.0 / 44100);
         landed = nout;
         n = q->sound_n, b = snd(slot), steps = P.t[AT].clip[0].len;
-        for (i = 0; i < n && began + i < landed; i++) {
+        for (i = 0; i < n && began + i < landed - FD_OUT_LATE; i++) {
             const double e = fabs((double)b[i] - (double)PRE[began + i]);
             worst = e > worst ? e : worst, bad += e > 2e-5;
         }
@@ -127,7 +126,7 @@ int main(void)
             const float pos0 = d_loop_pos(AT);
             const int did = w_rec_settle(), again = w_rec_settle(), same = snd(slot) != lent && d_sample_frames(AT, slot) == n;
             long diff = 0;
-            for (i = 0; i < n && same; i++)
+            for (i = 0; i < n && same && began + i < landed - FD_OUT_LATE; i++)
                 diff += snd(slot)[i] != PRE[began + i] && fabs((double)snd(slot)[i] - (double)PRE[began + i]) > 2e-5;
             run(0.3);
             snprintf(d, sizeof d, "settled %d then %d; the sound moved to memory of its own: %s; %ld frames differ; the player was at %.4f of it and is at %.4f; state %d; the project calls it %s",
@@ -269,7 +268,7 @@ int main(void)
         r2 = REC(0, 0, 0), snprintf(w2, sizeof w2, "%s", g_why);
         r3 = REC(4, 0, 0), snprintf(w3, sizeof w3, "%s", g_why);
         r4 = REC(3, 0, 0), snprintf(w4, sizeof w4, "%s", g_why);
-        r5 = REC(1, 9, 0), snprintf(w5, sizeof w5, "%s", g_why);
+        r5 = REC(1, RS_LAST + 1, 0), snprintf(w5, sizeof w5, "%s", g_why);
         for (c = 0; c < 16; c++)
             C(FC_AUDIO_CLIP, AT, c, 0, c, 0, 0);
         r6 = REC(1, RS_IN, 0), snprintf(w6, sizeof w6, "%s", g_why);
@@ -299,6 +298,86 @@ int main(void)
         run(0.2);
         snprintf(d, sizeof d, "put away %d, state %d", r3, q->state);
         ok("and a new project over one that has just landed lets its memory go once", r3 == 1 && q->state == RC_IDLE, d);
+    }
+
+    /* ---- what comes into the track: its Audio From, and what other tracks send it (docs/M0-AUDIT.md 126) */
+    {
+        double num = 0, den = 0, num2 = 0, den2 = 0, off = 0, in = 0;
+        float pk = 0, pk3 = 0;
+        int i, n, n2, n3, r1, r2;
+        fresh(120);
+        g_feed = 1;
+        REC(1, RS_TRACK, 0);
+        run(0.25);
+        n = q->n;
+        for (i = 2000; i < n; i++) {
+            const double want = ((double)in_l(i) + in_r(i)) * 0.5;
+            num += (double)q->buf[i] * want, den += want * want;
+        }
+        REC(2, 0, 0), run(0.05), w_rec_settle();
+        snprintf(d, sizeof d, "%d frames, %.4f of the input", n, den > 0 ? num / den : 0);
+        ok("an audio track records its Audio From: the sound from outside, unless told otherwise", n > 8000 && den > 0 && fabs(num / den - 1) < 0.01, d);
+        C(FC_ROUTE, -1, -1, 4 * SY + PT_AU_OUT, 4 * AT + PT_AU_IN, 1, 0);       /* the synth is sent to the audio track, and a note held on it */
+        C(FC_PAD, SY, -1, 60, 100, 0, 0);
+        run(0.3);
+        g_frame = 0;
+        r1 = REC(1, RS_TRACK, 0);
+        run(0.25);
+        n2 = q->n;
+        for (i = 2000; i < n2; i++) {
+            const double want = ((double)in_l(i) + in_r(i)) * 0.5;
+            num2 += (double)q->buf[i] * want, den2 += want * want;
+            pk = fabsf(q->buf[i]) > pk ? fabsf(q->buf[i]) : pk;
+        }
+        REC(2, 0, 0), run(0.05), w_rec_settle();
+        snprintf(d, sizeof d, "asked %d: %d frames, loudest %.4f, %.4f of the input in it", r1, n2, (double)pk, den2 > 0 ? num2 / den2 : 0);
+        ok("a track sent into it (Audio To) is what it records then, without the outside sound it does not hear", r1 != -1000 && pk > 0.01f && den2 > 0 && fabs(num2 / den2) < 0.05, d);
+        C(FC_ROUTE, -1, -1, 4 * SY + PT_AU_OUT, PT_MASTER, 1, 0);
+        r1 = C(FC_AUDIO_FROM, AT, -1, AF_TRACK + SY, MON_OFF, 0, 0);
+        run(0.2), nout = 0, run(0.2);
+        for (i = 0; i < nout; i++) off += (double)PRE[i] * PRE[i];
+        r2 = REC(1, RS_TRACK, 0);
+        run(0.25);
+        n3 = r2 == -1000 ? 0 : q->n;
+        for (i = 2000; i < n3; i++) pk3 = fabsf(q->buf[i]) > pk3 ? fabsf(q->buf[i]) : pk3;
+        REC(2, 0, 0), run(0.05), w_rec_settle();
+        C(FC_AUDIO_FROM, AT, -1, -1, MON_IN, 0, 0);
+        run(0.2), nout = 0, run(0.2);
+        for (i = 0; i < nout; i++) in += (double)PRE[i] * PRE[i];
+        snprintf(d, sizeof d, "asked %d: recorded loudest %.4f; the mix with its monitor off %.5f, on IN %.5f", r1, (double)pk3, off / (nout + 1), in / (nout + 1));
+        ok("Audio From another track records that track, which plays on where it did; heard through this one too only when its monitor says", r1 != -1000 && pk3 > 0.01f && in > off * 1.5, d);
+        r1 = C(FC_AUDIO_FROM, AT, -1, AF_TRACK + AT, -1, 0, 0);
+        r2 = C(FC_ROUTE, -1, -1, 4 * AT + PT_AU_OUT, 4 * SY + PT_AU_IN, 1, 0);
+        snprintf(d, sizeof d, "itself: %d; sent to the track it takes its input from: %d (%s)", r1, r2, g_why);
+        ok("a track cannot take its own sound, nor be sent to the one it takes its input from", r1 == -1000 && r2 == -1000, d);
+        {   /* ---- no input of its own; and a recording made straight from a track (docs/M0-AUDIT.md 127) */
+            float pk4 = 0, pk5 = 0;
+            double num5 = 0, den5 = 0;
+            int n4, n5;
+            r1 = C(FC_AUDIO_FROM, AT, -1, AF_NONE, MON_IN, 0, 0);
+            g_frame = 0;
+            REC(1, RS_TRACK, 0);
+            run(0.25);
+            n4 = q->n;
+            for (i = 2000; i < n4; i++) pk4 = fabsf(q->buf[i]) > pk4 ? fabsf(q->buf[i]) : pk4;
+            REC(2, 0, 0), run(0.05), w_rec_settle();
+            snprintf(d, sizeof d, "asked %d: %d frames, loudest %.6f, with the outside sound running and a synth playing", r1, n4, (double)pk4);
+            ok("with NO INPUT and nothing sent in, a track records silence", r1 != -1000 && n4 > 8000 && pk4 < 1e-6f && P.t[AT].afrom == AF_NONE, d);
+            g_frame = 0;
+            r2 = REC(1, RS_OF(SY), 0);
+            run(0.25);
+            n5 = r2 == -1000 ? 0 : q->n;
+            for (i = 2000; i < n5; i++) {
+                const double want = ((double)in_l(i) + in_r(i)) * 0.5;
+                num5 += (double)q->buf[i] * want, den5 += want * want;
+                pk5 = fabsf(q->buf[i]) > pk5 ? fabsf(q->buf[i]) : pk5;
+            }
+            REC(2, 0, 0), run(0.05), w_rec_settle();
+            r1 = REC(1, RS_OF(AT) + 20, 0);
+            snprintf(d, sizeof d, "asked %d: %d frames, loudest %.4f, %.4f of the input in it; a source there is none of: %d", r2, n5, (double)pk5, den5 > 0 ? num5 / den5 : 0, r1);
+            ok("a recording can be made from one track as it leaves its fader, whatever the track's own input is", r2 != -1000 && pk5 > 0.01f && den5 > 0 && fabs(num5 / den5) < 0.05 && r1 == -1000, d);
+        }
+        C(FC_PAD, SY, -1, 60, 0, 0, 0);
     }
 
     /* ---- what beginning one costs the thread that asks */

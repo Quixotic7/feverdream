@@ -154,3 +154,51 @@ cc 49 0
 said Grab, the last 4 bars
 tap 51
 expect samp=0
+wait 1300
+tap 118                 # the wheel goes on past the mix to the tracks (docs/M0-AUDIT.md 127): each as it leaves its fader
+expect samp=1
+cc 14 1
+said Record from track 1
+expect rfrom=5
+cc 14 1                 # not itself: the next track that holds something
+said Record from track 3
+expect rfrom=7
+cc 14 127
+pad 19 100              # clip 7, from track 1
+pad 19 0
+said Recording track 1
+wait 1000
+pad 12 100
+pad 12 0
+said Recorded 8 steps into clip 7 of track 2
+wait 300
+tap 51
+wait 1300
+tap 41                  # track 3: its instrument taken out, so there is a track with nothing on it
+cc 119 127
+tap 3
+cc 119 0
+expect type=4
+wait 1300
+tap 42                  # the audio track's Clip Tools: one tool, which cuts the clip onto a new kit (docs/M0-AUDIT.md 127)
+cc 49 127
+step 16
+cc 49 0
+expect ov=9
+expect ovn=1
+said SLICE TO KIT 8
+cc 71 1                 # knob 1: how many
+said SLICE TO KIT 16
+cc 71 127
+tap 3                   # a press asks which track: the list of the others, opened on the first that holds nothing
+expect ov=22
+said Track 3, TRACK 3, empty: it becomes a kit
+cc 14 127               # a track that is neither a kit nor empty is refused, in words
+said Track 1, KIT, a kit: its first pads are replaced
+cc 14 1
+tap 3
+said Clip 7 is 8 slices on the first pads of track 3, a new kit, and clip 7 there plays them in order
+tap 51
+tap 41
+expect type=2
+expect snd=REC_6_1

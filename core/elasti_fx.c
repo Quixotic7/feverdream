@@ -1,4 +1,6 @@
 /* SPDX-License-Identifier: MPL-2.0 */
+/* This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not
+ * distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 /* Elasticat's effect machines as effects of this engine's (docs/M0-AUDIT.md 103).
  *
  * Elasticat keeps one slot (ec_fx_t) that runs whichever machine it is asked for, with its delay lines in memory the

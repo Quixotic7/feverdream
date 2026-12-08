@@ -1,4 +1,6 @@
 /* SPDX-License-Identifier: MPL-2.0 */
+/* This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not
+ * distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 /* Memory for devices' states, made ready off the thread that makes the sound (docs/M0-AUDIT.md 22, 23).
  *
  * A pool is a size of block. Threads that may take the time (pool_provide: a host's server thread, the Move's control
@@ -11,7 +13,7 @@
 
 #include "core.h"
 
-#define NPOOL 16
+#define NPOOL 32                /* sizes of block: each instrument and effect of the engine's own with a state of its own size, and room for those from outside */
 #define NSPARE 4
 static struct { size_t size; void *spare[NSPARE]; int want; } PO[NPOOL];
 static int g_npool;

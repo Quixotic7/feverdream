@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
+// This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not
+// distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/.
 // A project and its sounds as one thing to hand over (docs/M0-AUDIT.md 21). A project is a folder: project.json and
 // sounds/. Plain saving writes only project.json, which points at its sounds where they are. Exporting makes the
 // whole folder, with every sound the project plays copied into sounds/ and the project pointing at those copies, as
@@ -6,7 +8,7 @@
 // it is called with bytes and gives bytes, so the checks run it without a browser.
 
 const enc = new TextEncoder(), dec = new TextDecoder();
-const DT_PADSMP = 21, DT_SAMPLER = 19;
+const DT_PADSMP = 21, DT_SAMPLER = 19, DT_ZONES = 28;
 
 // ---------------------------------------------------------------- what a project plays
 // Every sound the project names that is in use and is not one of the engine's own: { t, slot, ref }. A kit's pads
@@ -14,13 +16,17 @@ const DT_PADSMP = 21, DT_SAMPLER = 19;
 // An ELASTICAT's sounds by place, "" where a place holds none: its first is the one its device names, the rest the
 // track's list. A place past the first that holds the starter sound holds nothing. [] for any other track
 export function poolOf(T) {
-  const d = T && T.type === 0 && T.devices && T.devices.find((x) => x.role === "src" && x.type === 27);
+  const d = T && T.type === 0 && T.devices && T.devices.find((x) => x.role === "src" && (x.type === 27 || x.type === 31));      // an ELASTICAT's sixteen, or a WAVES' (its sounds made tables)
   if (!d) return [];
-  return Array.from({ length: 16 }, (_, k) => { const r = k === 0 ? d.path || (T.sounds || [])[0] || "" : (T.sounds || [])[k] || ""; return k > 0 && r === "builtin:16" ? "" : r; });
+  return Array.from({ length: 16 }, (_, k) => { const r = k === 0 && d.type === 27 ? d.path || (T.sounds || [])[0] || "" : (T.sounds || [])[k] || ""; return (k > 0 || d.type === 31) && r === "builtin:16" ? "" : r; });
 }
+// a ZONES' instrument (device type 28): each zone names its sound. null for any other track
+export const zonesSrc = (T) => (T && T.type === 0 && T.devices && T.devices.find((x) => x.role === "src" && x.type === DT_ZONES)) || null;
 export function refsOf(model) {
   const out = [];
   model.tracks.forEach((T, t) => {
+    const zs = zonesSrc(T);
+    if (zs) { (zs.zones || []).forEach((q, slot) => { if (q && q.path) out.push({ t, slot, ref: q.path, zone: true }); }); return; }      // ZONES: zone n's sound, at place n (docs/DEVICES-PLAN.md 4)
     if (T.type === 2) { for (const d of T.devices) if ((d.role === "pad" || d.role === "layer") && d.type === DT_PADSMP && d.path) out.push({ t, slot: d.at, ref: d.path }); }      // (a pad's further layers too: each at a place of its own, 32 to 63)
     else if (T.type === 1) { const d = T.devices.find((x) => x.role === "src" && x.type === DT_SAMPLER); if (d && d.path) out.push({ t, slot: 0, ref: d.path }); }
     else if (T.type === 0) poolOf(T).forEach((ref, slot) => { if (ref) out.push({ t, slot, ref }); });      // an ELASTICAT's sixteen (docs/M0-AUDIT.md 110)
@@ -156,7 +162,8 @@ export function bundle(text, sounds, folder = "feverdream-project") {
     if (!s) { lost.push(r); continue; }
     files.set(s.file, s.bytes);
     const ref = "proj:" + s.file;
-    if (T.type === 3) T.sounds[r.slot] = ref;
+    if (r.zone) zonesSrc(T).zones[r.slot].path = ref;
+    else if (T.type === 3) T.sounds[r.slot] = ref;
     else if (T.type === 0) { if (!T.sounds) T.sounds = Array.from({ length: 16 }, (_, k) => k ? "builtin:16" : ""); T.sounds[r.slot] = ref; if (r.slot === 0) T.devices.find((d) => d.role === "src").path = ref; }
     else (T.type === 2 ? T.devices.find((d) => (d.role === "pad" || d.role === "layer") && d.at === r.slot) : T.devices.find((d) => d.role === "src")).path = ref;
     kept++;

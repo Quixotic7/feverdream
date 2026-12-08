@@ -1,4 +1,6 @@
 /* SPDX-License-Identifier: MPL-2.0 */
+/* This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not
+ * distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 /* Checks of the routes to and from outside the engine (docs/M0-AUDIT.md 31): a track's notes out as MIDI, notes from
  * outside into the tracks that listen, and the sound from outside let into a track. No MIDI port and no sound card:
  * the notes that would go out are taken from the engine's queue as a host takes them, and the input is a wave made
@@ -44,13 +46,9 @@ static float *PRE, *INL, *INR;
 static long nout, g_frame;
 static int g_feed;
 static double g_mg = 1;
-static double unceil(double y)
+static double unceil(double y)  /* the way out was a curve once; under -1 dB it is the mix as it is now (docs/DEVICES-PLAN.md 7.5) */
 {
-    double a = y;
-    int i;
-    for (i = 0; i < 40; i++)
-        a -= (1.5 * a - 0.5 * a * a * a - y) / (1.5 - 1.5 * a * a + 1e-12);
-    return a;
+    return y;
 }
 static void take(void)
 {
@@ -182,7 +180,8 @@ int main(void)
         run(0.02);
         snprintf(d, sizeof d, "a note for the chosen track 3: it sounds there (voices %d then %d) and goes on out of that track's channel 5; ended: %d", v0, v1, count(0x84, 0));
         ok("a note from outside plays the chosen track, and goes on where that track's notes go", r1 && v1 > v0 && count(0x84, 0) == 1, d);
-        KEYS(4, 1, 7);                                  /* track 5 listens for channel 7, always */
+        KEYS(4, 1, 7);                                  /* track 5 hears channel 7, always: its monitor IN (as Live's) */
+        C(FC_AUDIO_FROM, 4, -1, -1, MON_IN, 0, 0);
         a = nev;
         NOTE(2, 0x96, 62, 80);                          /* channel 7, the chosen track being 3: both play it */
         run(0.02);
@@ -198,16 +197,18 @@ int main(void)
         run(0.02);
         r4 = count(0x94, a) == 0 && count(0x98, a) == 1;
         NOTE(-1, 0x86, 65, 0);
-        KEYS(5, 1, 0);                                  /* track 6 listens for every channel */
+        KEYS(5, 1, 0);                                  /* track 6 hears every channel, always */
+        C(FC_AUDIO_FROM, 5, -1, -1, MON_IN, 0, 0);
         a = nev;
         NOTE(-1, 0x93, 67, 80);
         run(0.02);
-        r5 = count(0x9C, a) == 1 && count(0x98, a) == 0 && count(0x94, a) == 0 && P.t[5].mi == 17 && P.t[4].mi == 7;
+        r5 = count(0x9C, a) == 1 && count(0x98, a) == 0 && count(0x94, a) == 0 && P.t[5].mi == 0 && P.t[5].mon == MON_IN && P.t[4].mi == 7;
         NOTE(-1, 0x83, 67, 0);
         snprintf(d, sizeof d, "channel 7 with track 3 chosen: the chosen and the listener %s; channel 1: the chosen alone %s; channel 7, nothing chosen: the listener alone %s; channel 4 to one that listens to all: it alone %s",
                  r2 ? "yes" : "NO", r3 ? "yes" : "NO", r4 ? "yes" : "NO", r5 ? "yes" : "NO");
         ok("a track that listens for a channel plays it whether chosen or not, and one that listens for all plays all", r2 && r3 && r4 && r5, d);
-        KEYS(4, 0, 0), KEYS(5, 0, 0);
+        KEYS(4, 0, 0), KEYS(5, 0, 0);                   /* taken away: every channel again, heard only while chosen (monitor AUTO) */
+        C(FC_AUDIO_FROM, 4, -1, -1, MON_AUTO, 0, 0), C(FC_AUDIO_FROM, 5, -1, -1, MON_AUTO, 0, 0);
         a = nev;
         NOTE(-1, 0x96, 65, 80);
         run(0.02);
@@ -245,7 +246,8 @@ int main(void)
             nout = 0;
             run(0.3);
             for (i = 2000; i < nout; i++) {
-                const double want = side == 0 ? ((double)INL[i] + INR[i]) * 0.5 : side == 1 ? INL[i] : INR[i], e = fabs((double)PRE[i] - want * g);
+                const long j = i - FD_OUT_LATE;         /* (the way out is FD_OUT_LATE frames behind the way in) */
+                const double want = side == 0 ? ((double)INL[j] + INR[j]) * 0.5 : side == 1 ? INL[j] : INR[j], e = fabs((double)PRE[i] - want * g);
                 num += (double)PRE[i] * want, den += want * want, worst = e > worst ? e : worst;
             }
             snprintf(d, sizeof d, "%s: what comes out is %.4f of the input (the track's fader is %.4f); the furthest frame %.2g off", SIDE[side], den > 0 ? num / den : 0, g, worst);
@@ -288,12 +290,12 @@ int main(void)
         text = st_to_text(&P, &n);
         same = n == n0 && !memcmp(text, bare, n) && !strstr(text, "\"mo\"");
         free(text);
-        OUT(2, 1, 6), KEYS(4, 1, 0), HEAR(7, 1, 2);
+        OUT(2, 1, 6), KEYS(4, 1, 9), HEAR(7, 1, 2);
         text = st_to_text(&P, &n);
         st_from_text(&back, text, n);
-        snprintf(d, sizeof d, "with none, the file is the same %zu bytes as before and names none; with three, track 3 says %s; read back: out on %d, track 5 listens for %d (17: all), the audio track hears side %d",
+        snprintf(d, sizeof d, "with none, the file is the same %zu bytes as before and names none; with three, track 3 says %s; read back: out on %d, track 5 hears channel %d, the audio track hears side %d",
                  n0, strstr(text, "\"mo\":6") ? "\"mo\":6" : "nothing", back.t[2].mo, back.t[4].mi, back.t[7].ain);
-        ok("the routes are the project's: saved where there are any, and read back", same && strstr(text, "\"mo\":6,\"mi\":0,\"ain\":0") && back.t[2].mo == 6 && back.t[4].mi == 17 && back.t[7].ain == 3 && back.t[1].mo == 0, d);
+        ok("the routes are the project's: saved where there are any, and read back", same && strstr(text, "\"mo\":6,\"mi\":0,\"ain\":0") && back.t[2].mo == 6 && back.t[4].mi == 9 && back.t[7].ain == 3 && back.t[1].mo == 0, d);
         C(FC_TRACK_TYPE, 2, -1, TY_AUDIO, 0, 0, 0);
         snprintf(d, sizeof d, "made an audio track, track 3 sends on %d and listens for %d", P.t[2].mo, P.t[2].mi);
         ok("a track made an audio track lets go of its notes' routes", P.t[2].mo == 0 && P.t[2].mi == 0, d);
@@ -422,7 +424,10 @@ int main(void)
         take();
         ons = count(0x90, 0), offs = count(0x80, 0);
         snprintf(d, sizeof d, "300 notes begun and ended with nobody taking them: %d beginnings were kept and %d endings, of room for 192; %u were dropped and counted", ons, offs, (unsigned)Q.dropped);
-        ok("when nobody takes the notes the queue keeps room for endings", ons == 144 && offs == 48 && Q.dropped >= 300, d);
+        /* (a key struck again while it sounds ends first: one key, one note, docs/DEVICES-PLAN.md 1.1. So endings come
+         * between the beginnings too; beginnings stop at three quarters of the queue, endings fill the rest. Every beginning
+         * refused is counted; the end of a note that never went out is not owed, so not counted: review G, 153) */
+        ok("when nobody takes the notes the queue keeps room for endings", ons <= 144 && offs >= 48 && ons + offs == 192 && (int)Q.dropped >= 300 - ons, d);
     }
 
     printf(failed ? "%d FAILED\n" : "all passed\n", failed);

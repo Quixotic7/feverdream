@@ -1,4 +1,6 @@
 /* SPDX-License-Identifier: MPL-2.0 */
+/* This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not
+ * distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 /* From EvilGenius for Move (https://github.com/Quixotic7/evilgeniusmove, src/plat_move.c), the same author's.
  * The Move's platform: Feverdream as a standalone Schwung tool. Move's own software is stopped while this runs
  * (schwung's launch-standalone.sh does that, and starts it again when this exits), so this process owns the SPI link
@@ -199,6 +201,7 @@ static void live_open(void)
 
 /* ------------------------------------------------------------------ the audio thread --- */
 /* the share of a block's time the sound takes, over about the last second */
+const char *fd_host_log_path(void) { return "/data/UserData/schwung/feverdream-host.log"; }   /* where module/standalone sends this host's output */
 void fd_host_log(const char *line) { logf_("%s", line); }     /* the core's lines (a device loaded, or why not) into this host's log */
 static volatile float g_load;
 static float host_load(void) { return g_load; }
@@ -338,6 +341,15 @@ static void on_term(int sig) { (void)sig; g_stop = 1; }
  * SILENT, or at the percent written in /dev/shm/fd-test (scripts/deploy.sh --test [PERCENT]). The state line's
  * peak= is the level before that, so a silent run still shows that sound was made */
 static int g_test_fd = -1;
+static int test_vol(void) { return g_test_vol; }
+static void test_off(void)                              /* the settings' SOUND row: full output, the FIFO closed, the file gone (the next launch is plain) */
+{
+    g_test_vol = 100;
+    if (g_test_fd >= 0)
+        close(g_test_fd), g_test_fd = -1;
+    unlink("/dev/shm/fd-test");
+    logf_("test hook: off, by the player (settings, SOUND); output at 100%%");
+}
 
 static void test_open(void)
 {
@@ -468,6 +480,7 @@ int main(int argc, char **argv)
     logf_("feverdream-host: SPI open, data %s", FD_DATA_DIR);
     live_open();
     fd_init(FD_DATA_DIR);
+    fd_midi_split(1);                                   /* its USB socket is its own: a track's notes for a page's device go to the page */
     {   /* The way out as Schwung last saw it (it keeps the surface's word in a file: 0 the speaker, else a jack). The
          * surface only speaks again when a jack goes in or out, so without this the first word could be long in coming */
         FILE *jf = fopen("/data/UserData/schwung/jack_state", "r");
@@ -497,7 +510,7 @@ int main(int argc, char **argv)
 
     {   /* the page and its socket, to the local network: a thread of its own, kept off the sound's core (serve.c).
          * There is no password yet: anyone on the network who finds the port can change the project */
-        static const serve_host H = { "move", host_load, host_idle };
+        static const serve_host H = { "move", host_load, host_idle, fd_leave_ask, fd_midi_page_take, fd_proj_page };
         char www[600];
         snprintf(www, sizeof www, "%s/web", g_dir);
         if (serve_start(&H, "0.0.0.0", FD_PORT, www)) {
@@ -519,6 +532,7 @@ int main(int argc, char **argv)
             logf_("intro: %d frames from %s", n, intro);
     }
     test_open();
+    fd_host_test_vol = test_vol, fd_host_test_off = test_off;      /* the settings' SOUND row can see and end the test mode */
     {   /* the voice: Schwung's own, a program started here (voice.h). Without it the words are only logged */
         static const voice_cfg V = { 0, 0, 0, voice_log };
         voice_start(&V);

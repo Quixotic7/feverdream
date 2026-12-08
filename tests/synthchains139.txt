@@ -1,0 +1,73 @@
+# A synth's chain on the Move (docs/M0-AUDIT.md 139): the instrument with the track's effects, saved and loaded as one,
+# as a kit's chain is (138); kept apart from the kits' chains.
+speech 1
+tap 42                  # track 2, a synth
+expect type=0
+cc 14 1                 # the wheel, from the sound: the + after it
+tap 3                   # an effect: REVERB
+cc 14 9
+tap 3
+expect fx=1
+said REVERB ADDED
+cc 14 127               # back to the instrument
+wait 1300
+cc 49 127               # Shift + a press: the synth's sheet, its presets and then its chains
+tap 3
+cc 49 0
+expect ovn=10                # (MACROS and MACRO MAP since devices group 4)
+cc 14 3
+said Save rack: the instrument with this track's devices and macros
+wait 400
+shot s0-sheet-chain
+tap 3
+said RACK SAVED RACK 1
+wait 1300
+cc 14 1                 # the reverb taken out: no effects now
+cc 119 127
+tap 3
+cc 119 0
+expect fx=0
+cc 14 127
+wait 1300
+cc 49 127               # LOAD CHAIN: the chain brings its reverb
+tap 3
+cc 49 0
+cc 14 2
+said Load rack: an instrument with its devices and macros
+tap 3
+said RACK 1
+wait 700
+shot s1-chains
+tap 3
+said RACK LOADED RACK 1
+expect fx=1
+wait 1300
+tap 56                  # one step of undo: the track as it was, without the reverb
+said UNDO LOAD RACK
+expect fx=0
+wait 1300
+tap 43                  # track 1, the kit: its chains are its own, and there are none
+cc 49 127
+tap 3
+cc 49 0
+cc 14 3
+tap 3                   # .. but the synth's rack is listed after them, to be loaded by making the track a synth (docs/DEVICES-PLAN.md 7.4)
+said RACK 1, a synth's rack. This track is a kit
+expect type=2
+tap 3                   # asked first: the screen and the voice
+said Convert the track? Its clips stay
+expect type=2
+cc 51 127               # Back: no, and the list stays
+cc 51 0
+said Not converted. Track 1 stays a kit
+expect type=2
+tap 3
+said Convert the track?
+tap 3                   # a second press converts
+said Track 1 is a synth now: RACK 1 loaded
+expect type=0
+expect fx=1
+wait 1300
+tap 56                  # one step of undo: the kit as it was
+expect type=2
+state

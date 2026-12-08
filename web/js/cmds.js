@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
+// This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not
+// distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/.
 // The page's calls as commands (core/cmd.def, core/cmd.h). The page still says send("w_toggle", t, c, step, pitch);
 // this turns that into the one record the engine takes, whoever carries it: the audio thread in this browser now, a
 // socket to the Move later. The web checks (web/test.mjs) send through the same table.
@@ -8,7 +10,7 @@
 
 const F = (t = -1, c = -1, a = 0, b = 0, d = 0, v = 0, more) => ({ t, c, dv: -1, pad: -1, a, b, d, v, ...more });
 const ascii = (s, cap) => { const n = Math.min(s.length, cap), u = new Uint8Array(n); for (let i = 0; i < n; i++) u[i] = s.charCodeAt(i) & 127; return u; };
-const DV_SEQ = 1, DV_SOUND = 2, LOCKABLE = new Set([2, 4, 5, 10, 11, 12]);   // the sound, the four effects and a kit pad's routing (how its layers share a hit): what a step can lock
+const DV_SEQ = 1, DV_SOUND = 2, LOCKABLE = new Set([2, 4, 5, 10, 11, 12, 18, 19, 20, 21]);   // the sound, the four effects, a kit pad's routing (how its layers share a hit) and the four MIDI effects: what a step can lock
 let X = null;                                           // what the sender knows, while a call is being turned into a record
 
 // name the page uses: [the command, how its arguments fill the record]. x is what the page knows that the engine
@@ -19,12 +21,13 @@ export const CALLS = {
   w_launch: ["LAUNCH", (t, c) => F(t, c)],
   w_scene: ["SCENE", (c) => F(-1, -1, c)],
   w_stopall: ["STOP_ALL", () => F()],
-  w_pad: ["PAD", (t, pitch, vel) => F(t, -1, pitch, vel)],
+  w_pad: ["PAD", (t, pitch, vel, at = 0) => F(t, -1, pitch, vel, at)],       // at: STRUM, where a clicked string is picked, 1..100 (0: its PLACE)
   w_rec: ["RECORD", (on) => F(-1, -1, on)],
   w_arrmode: ["ARR_MODE", (on) => F(-1, -1, on)],
   w_arrseek: ["ARR_SEEK", (bar) => F(-1, -1, bar)],
   w_arrrec: ["ARR_REC", (on) => F(-1, -1, on)],
   w_bpm: ["TEMPO", (v) => F(-1, -1, 0, 0, 0, v)],
+  w_bpmtap: ["TEMPO", (v) => F(-1, -1, 0, 1, 0, v)],     // a run of TAPs' first tempo: kept for undo first; the run's later taps are plain w_bpm, so the run is one step (DEVICES-PLAN.md 9.17 #13)
   w_master: ["MASTER", (v) => F(-1, -1, 0, 0, 0, v)],
   w_key: ["KEY", (root, scale) => F(-1, -1, root, scale)],
   w_metro: ["METRONOME", (on) => F(-1, -1, on)],
@@ -36,6 +39,7 @@ export const CALLS = {
   w_demo: ["PROJECT_DEMO", () => F()],
   w_load: ["PROJECT_LOAD", (bytes) => F(-1, -1, 0, 0, 0, 0, { blob: bytes })],
   w_undo: ["UNDO", (redo) => F(-1, -1, redo)],
+  w_kittryback: ["UNDO", (t) => F(t, -1, 0, 1)],          // the kit tried on track t taken off, if it is still the newest step (docs/M0-AUDIT.md 133)
   w_mark: ["UNDO_MARK", (t, c) => F(t, c)],
   w_rename: ["TRACK_NAME", (t, name) => F(t, -1, 0, 0, 0, 0, { blob: ascii(name, 11) })],
   w_devname: ["DEVICE_NAME", (t, name) => F(t, -1, 0, 0, 0, 0, name ? { blob: ascii(name, 11) } : {})],      // what the track's instrument holds, by a name of its own
@@ -55,7 +59,9 @@ export const CALLS = {
   // the pad struck once and written down as one sound: how 0 by itself, 1 through every effect; 3 lets one under way go.
   // opt: how hard it is struck (1 to 127; 0 is 100), 256 more for two channels, 512 more to put it on the first empty pad. tail: with every effect, how many
   // seconds are kept after the pad's own sound ends; under 0, until it is silent
-  w_sedit: ["SAMPLE_EDIT", (t, slot, what) => F(t, -1, slot, what)],     // a place's sound made anew from itself: what 0 trimmed to its start and end, 1 made as loud as can be
+  w_sedit: ["SAMPLE_EDIT", (t, slot, what) => F(t, -1, slot, what)],
+  w_aslice: ["AUDIO_SLICE", (t, c, to, pad, i, n) => F(t, c, to, pad, n * 256 + i)],     // slice i of n of an audio clip's stretch onto pad `pad` of the kit on track `to` (docs/M0-AUDIT.md 122)
+  w_aedit: ["SAMPLE_EDIT", (t, c, what) => F(t, c, 0, what)],     // an audio clip's sound made anew: what 0 trimmed to the stretch the clip plays, 1 made as loud as can be (docs/M0-AUDIT.md 121)     // a place's sound made anew from itself: what 0 trimmed to its start and end, 1 made as loud as can be
   w_padbake: ["PAD_BAKE", (t, pad, how = 0, opt = 0, tail = -1) => F(t, -1, pad, how, opt, tail)],
   w_tracksel: ["TRACK_CHOOSE", (t) => F(-1, -1, t)],     // the chosen track, and a track's chosen device: every client and the Move follow them
   w_devsel: ["DEVICE_CHOOSE", (t, code) => F(t, -1, code)],
@@ -84,19 +90,21 @@ export const CALLS = {
   w_projcol: ["PROJECT_COLOUR", (col) => F(-1, -1, col)],
   w_audioclip: ["AUDIO_CLIP", (t, c, part, slot, v) => F(t, c, part, slot, 0, v)],
   // a preset into track t: a synth's makes it the track's instrument; an effect's goes into the effect at place at, or with at -1 is added
-  w_presetload: ["PRESET_LOAD", (t, at, text) => F(t, -1, at, 0, 0, 0, { blob: new TextEncoder().encode(text) })],
+  w_presetload: ["PRESET_LOAD", (t, at, text, chain = false, convert = false) => F(t, -1, at, (chain ? 1 : 0) | (convert ? 2 : 0), 0, 0, { blob: new TextEncoder().encode(text) })],      // convert: a rack makes the track a synth track first (7.4)      // chain: a synth's chain, its effects too (docs/M0-AUDIT.md 139)
   // a kit into kit track t: its pads, their routing and its effects
-  w_kitload: ["KIT_LOAD", (t, text) => F(t, -1, 0, 0, 0, 0, { blob: new TextEncoder().encode(text) })],
+  w_kitload: ["KIT_LOAD", (t, text, chain = false, convert = false) => F(t, -1, 0, (chain ? 1 : 0) | (convert ? 2 : 0), 0, 0, { blob: new TextEncoder().encode(text) })],      // convert: a rack makes the track a kit track first (7.4)      // chain: with its effects (docs/M0-AUDIT.md 138)
   // a recording into clip c of audio track t: op 1 begin (from: 0 the input, 1 its left, 2 its right, 3 the engine's own mix; late: how many frames late the input arrives), 0 end, 2 drop
   w_audiorec: ["AUDIO_REC", (t, c, op, from = 0, late = 0) => F(t, c, op, from, late)],
+  w_padrec: ["AUDIO_REC", (t, pad, from = 0, late = 0) => F(t, 0, 1, from, late, 0, { pad })],       // begun into a kit's pad (docs/M0-AUDIT.md 128): from 0..3 the input, its sides, the mix; 5 + n track n
   w_padsrc: ["PAD_SOURCE", (t, pad, src, preset) => F(t, -1, pad, src, preset)],
   w_builtin: ["PAD_BUILTIN", (t, slot, which) => F(t, -1, slot, which)],
   // a sound into a pad: 24 bytes of name, then its frames as 32-bit floats; of two channels (ch 2), the left's frames and then the right's
-  w_sample: ["PAD_SAMPLE", (t, slot, data, name, ch = 1) => {
+  // rate: the frames' own rate, where they were kept at it (a table for WAVES); 0: the engine's
+  w_sample: ["PAD_SAMPLE", (t, slot, data, name, ch = 1, rate = 0) => {
     const blob = new Uint8Array(24 + data.byteLength);
     blob.set(ascii(name || "", 23));
     blob.set(new Uint8Array(data.buffer, data.byteOffset, data.byteLength), 24);
-    return F(t, -1, slot, 0, ch === 2 ? 2 : 0, 0, { blob });
+    return F(t, -1, slot, Math.round(rate) || 0, ch === 2 ? 2 : 0, 0, { blob });
   }],
   w_toggle: ["NOTE_TOGGLE", (t, c, step, pitch) => F(t, c, step, pitch)],
   w_note: ["NOTE_SET", (t, c, step, pitch, vel, len) => F(t, c, step, pitch, vel, len)],
@@ -121,17 +129,32 @@ export const CALLS = {
   w_return: ["RETURN_SET", (bus, kind) => F(-1, -1, bus, kind)],
   // a route from one port to another, made or taken away. A track's ports: 4 * track + 0 notes in, 1 notes out, 2 sound in, 3 sound out; 32 the master
   // Three more ports lie outside the engine: 35 notes out as MIDI (n: the channel), 36 notes in (n: the channel listened for, 0 all), 37 sound in (n: 0 both sides, 1 left, 2 right)
+  w_audiofrom: ["AUDIO_FROM", (t, from, mon) => F(t, -1, from, mon)],
+  // a track's MIDI effects (docs/DEVICES-PLAN.md 1.1): what 0 the one at place `at` becomes kind (0 takes it out); 1 a new one
+  // of kind at place `at` (-1 the end); 2 the one at `at` moves to place `kind`; 3 switched on (kind 1) or off; 4 a MONITOR forgets
+  w_mfx: ["MIDI_FX", (t, what, at, kind = 0) => F(t, -1, what, at, kind)],
+  w_mod: ["MOD", (t, what, at, kind = 0) => F(t, -1, what, at, kind)],                  // a track's modulators (DEVICES-PLAN.md 1.2): what as MOD's a
+  // a MIDI effect's number i beside its values (DEVICES-PLAN.md 1.1.2): the ARP's patterns, CHORD's CUSTOM. dv 18 to 21: its place
+  w_mblob: ["DEV_BLOB", (t, dv, i, v) => F(t, -1, i, v, 0, 0, { dv })],
+  // ZONES' zones (DEVICES-PLAN.md 4), as ZONE's a: 0 zone b's number d to v; 1 a new zone with the sound named by path over keys b to d;
+  // 2 zone b out; 3 group b's setting d to v; 4 zone b copied; 5 zone b chosen; 6 a MULTI opened as ZONES
+  w_qtseq: ["QT_SEQ", (t, what) => F(t, -1, what)],      // QUARTET's REC keys: 1 REST, 2 TIE, 3 RATCHET (DEVICES-PLAN.md 9.12)
+  w_zone: ["ZONE", (t, what, b = 0, d = 0, v = 0, path = "") => F(t, -1, what, b, d, v, path ? { blob: new TextEncoder().encode(path) } : {})],
   w_route: ["ROUTE", (from, to, on, n = 0) => F(-1, -1, from, to, on, n)],
   // a note from outside (a MIDI keyboard): its first byte, its pitch and velocity; t the chosen track, or -1
-  w_midiin: ["MIDI_IN", (t, st, pitch, vel) => F(t, -1, st, pitch, vel)],
+  w_midiin: ["MIDI_IN", (t, st, pitch, vel, src = "") => F(t, -1, st, pitch, vel, 0, src ? { blob: ascii(src, 23) } : {})],     // src: the device it came from, by name
+  w_mididev: ["MIDI_DEV", (t, which, name) => F(t, -1, which, 0, 0, 0, name ? { blob: ascii(name, 23) } : {})],      // which 0: MIDI From's source, 1: MIDI To's device; no name: all of them, or every output
+  w_midictl: ["MIDI_CTL", (ch) => F(-1, -1, ch)],         // the control channel, 1..16
   // what the hand does to a track, moved from the page: src 1 the pitch wheel (a half: at rest), 2 the mod wheel, 3 pressure
+  w_elcut: ["EL_CUT", (t, i, v, how = 0) => F(t, -1, i, how, 0, v)],      // how 1: a new line at v, one more slice; 2: line i taken out      // an ELASTICAT's slice line i put at v along the loop; v 0: back where the count puts it; i -1: all of them
   w_expr: ["EXPR", (t, src, v) => F(t, -1, src, 0, 0, v)],
   // A mapping (docs/M0-AUDIT.md 80): value param of the device inst, in layer 0 random, 1 expression, 2 a kit's macro, from source src.
   // what: 0 how far (v; made if it was not there, and none at all takes it away), 1 a macro's MIN, 2 its MAX, 3 on (v 1) or off, 4 take it away, 5 a random source both ways (v 1) or one
   w_map: ["MAP", (t, inst, param, layer, src, what, v = 0) => F(t, -1, param, layer + 16 * src + 1024 * what, inst, v)],
   w_macro: ["MACRO", (t, i, v) => F(t, -1, i, 0, 0, v)],                 // a kit's macro turned
   w_macron: ["MACRO", (t, n) => F(t, -1, 0, 1, n)],                      // how many macros the kit has: even, 2 to 16
-  w_macname: ["MACRO", (t, i, name) => F(t, -1, i, 2, 0, 0, name ? { blob: ascii(name, 11) } : {})],
+  w_macname: ["MACRO", (t, i, name) => F(t, -1, i, 2, 0, 0, name ? { blob: ascii(name, 12) } : {})],
+  w_macclear: ["MACRO", (t, i) => F(t, -1, i, 3)],                       // CLEAR: the macro lets go of all it holds
   w_setinst: ["PARAM_SET", (t, inst, id, v) => F(t, -1, id, -1, inst, v)],     // a value of a device named by its id alone, wherever it sits
   w_arrput: ["ARR_PUT", (t, bar, len, clip) => F(t, -1, bar, len, clip)],
   w_arrdel: ["ARR_DEL", (t, bar) => F(t, -1, bar)],
@@ -139,8 +162,9 @@ export const CALLS = {
 };
 
 // the commands that change a clip's own content: the first of a gesture is a step for undo, the rest go on with it
-const EDITS = new Set(["NOTE_PUT", "NOTE_EDIT", "NOTE_MOVE", "NOTE_DEL", "BAKE", "NOTE_TOGGLE", "NOTE_SET", "TRIG_SET", "CLIP_LEN", "CLIP_NAME", "LANE_SET", "FN", "PARAM_UNLOCK", "TUMBLE", "STEP_TOOL", "AUDIO_CLIP"]);
+const EDITS = new Set(["NOTE_PUT", "NOTE_EDIT", "NOTE_MOVE", "NOTE_DEL", "BAKE", "NOTE_TOGGLE", "NOTE_SET", "TRIG_SET", "CLIP_LEN", "CLIP_NAME", "LANE_SET", "FN", "PARAM_UNLOCK", "TUMBLE", "STEP_TOOL", "AUDIO_CLIP", "DEV_BLOB", "ZONE"]);
 export const FLAG_CONT = 1;
+export const FLAG_BACK = 2;                           // a sound put back where it was: no step of undo (core/cmd.h, FD_CF_BACK)
 
 // A sender's memory of the gesture in hand: which clips it has already changed. begin() at a press or a key.
 export function gesture() {
@@ -149,7 +173,7 @@ export function gesture() {
     begin: () => seen.clear(),
     // the flags for a record: it goes on with the gesture if this clip was already changed in it
     flags: (name, k) => {
-      const clipEdit = EDITS.has(name) || (name === "PARAM_SET" && (k.lock || (k.dv === DV_SEQ && k.c >= 0)));
+      const clipEdit = (EDITS.has(name) && !(name === "ZONE" && k.a === 5)) || (name === "PARAM_SET" && (k.lock || (k.dv === DV_SEQ && k.c >= 0)));     // (a zone chosen is no edit: it leaves the gesture's step of undo alone)
       if (!clipEdit) return FLAG_CONT;
       const key = k.t + ":" + k.c;
       if (seen.has(key)) return FLAG_CONT;

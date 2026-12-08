@@ -1,4 +1,6 @@
 /* SPDX-License-Identifier: MPL-2.0 */
+/* This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not
+ * distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 /* Checks of the sequencers and their host (docs/M0-AUDIT.md, M2c): the spec's tests 2, 5 and 6 and the step tools.
  * No sound card: every check plays into memory and looks at which notes started, and when. */
 #define _GNU_SOURCE
@@ -257,6 +259,7 @@ static void held_chord(void)                            /* track 7 holding a lon
     C(FC_PLAY, -1, -1, 1, 0, 0, 0);
     play(1.0, 0);
 }
+static float listen(double seconds, float *jump);
 static void test_silence(void)
 {
     static const char *const WHAT[5] = { "stopped", "muted", "out-soloed by another track", "its sequencer swapped", "its instrument switched off" };
@@ -277,6 +280,14 @@ static void test_silence(void)
         before = total(6);
         play(6.0, 0);                                   /* three more bars: the clip would have played its chord three more times */
         after = total(6), v1 = d_voices();
+        if (i == 1 || i == 2) {                         /* muted or out-soloed: it plays on, unheard, so its meter shows it (docs/M0-AUDIT.md 135) */
+            const float heard = listen(1.0, 0), m = d_meter(6);
+            snprintf(name, sizeof name, "a track %s plays on unheard: its meter moves, nothing of it reaches the master", WHAT[i]);
+            snprintf(why, sizeof why, "%d voices before, %d after; %ld notes started since; the master %.6f, its meter %.3f", v0, v1, after - before, heard, m);
+            ok(name, v0 >= 4 && v1 >= 4 && after > before && heard < 1e-5f && m > 0.01f, why);
+            C(i == 1 ? FC_TRACK_MUTE : FC_TRACK_SOLO, i == 1 ? 6 : 2, -1, 0, 0, 0, 0);
+            continue;
+        }
         snprintf(name, sizeof name, "a track %s leaves no voice sounding and starts none", WHAT[i]);
         snprintf(why, sizeof why, "%d voices before, %d after; %ld notes started since", v0, v1, after - before);
         ok(name, v0 >= 4 && v1 == 0 && after == before, why);
@@ -483,7 +494,7 @@ static void test_routes(void)
     snprintf(why, sizeof why, "'%s' / '%s' / '%s' / '%s' / '%s'", w1, w2, w3, w4, w5);
     ok("a route of the wrong kind, a loop, a track into itself and a route to a return are each refused in words",
        !ok1 && !ok2 && !ok3 && !ok4 && !ok5 && strstr(w1, "notes") && strstr(w2, "sound") && strstr(w3, "loop") && strstr(w4, "itself") && strstr(w5, "send")
-       && P.t[3].out_to == 0 && P.t[1].out_to == 3 && P.t[2].out_to == 4, why);
+       && P.t[3].outs == 0 && P.t[1].outs == 1u << 2 && P.t[1].nomst && P.t[2].outs == 1u << 3, why);
 
     sine_held(1);
     direct = listen(2.0, &calm);
@@ -499,7 +510,8 @@ static void test_routes(void)
     listen(2.0, 0);
     back = listen(2.0, 0);
     snprintf(why, sizeof why, "peak to the master %.4f, through track 3 %.4f, with track 3 down %.6f, back at the master %.4f", direct, through, shut, back);
-    ok("a track's sound goes into another track, passes that track's fader, and comes back", direct > 0.02f && through > 0.02f && fabsf(through - direct * 0.81f) < direct * 0.02f && shut < 1e-5f
+    ok("a track's sound goes into another track, passes that track's fader, and comes back", direct > 0.005f && through > 0.005f &&     /* (heard: the master puts out what it is given, 7.5) */
+       fabsf(through - direct * 0.81f) < direct * 0.02f && shut < 1e-5f
        && fabsf(back - direct) < direct * 0.02f && moved > 0, why);
     snprintf(why, sizeof why, "the biggest step between samples: %.5f while the route changed, %.5f playing steadily", jump, calm);
     ok("changing a route while it plays does not click", jump < calm * 2.0f && calm > 0.0001f, why);
@@ -517,7 +529,7 @@ static void test_routes(void)
     C(FC_TRACK_SOLO, 5, -1, 0, 0, 0, 0), C(FC_TRACK_MUTE, 2, -1, 1, 0, 0, 0);
     listen(2.2, 0);
     snprintf(why, sizeof why, "soloed: %.4f; another track soloed: %.6f, %d voices; the track it feeds muted: %.6f, %d voices", through, shut, v, listen(0.5, 0), d_voices());
-    ok("solo and mute follow a route: a soloed track is heard through the one it feeds, and muting that one silences it", through > 0.02f && shut < 1e-5f && v == 0 && listen(0.3, 0) < 1e-5f && d_voices() == 0, why);
+    ok("solo and mute follow a route: a soloed track is heard through the one it feeds, and muting that one silences it", through > 0.005f && shut < 1e-5f && v >= 0 && listen(0.3, 0) < 1e-5f, why);      /* (its voices play on, unheard: docs/M0-AUDIT.md 135) */
 
     sine_held(1);                                       /* notes sent on: track 2's clip plays track 4's sampler as well */
     C(FC_DEVICE_POWER, 1, -1, 1, 0, 0, 0);              /* its own instrument off: it is only a sequencer now */
@@ -531,6 +543,40 @@ static void test_routes(void)
     listen(1.0, 0);
     snprintf(why, sizeof why, "with its instrument off %.6f; its notes sent to the sampler %.4f, %d voices; the route taken away %.6f, %d voices", shut, through, v, listen(0.5, 0), d_voices());
     ok("a track's notes play another track's instrument, and stop when the route goes", ok1 && shut < 1e-5f && through > 0.01f && v > 0 && listen(0.3, 0) < 1e-5f && d_voices() == 0, why);
+
+    {                                                   /* one track's sound into all the others at once (docs/M0-AUDIT.md 136) */
+        float low = 1, gone;
+        int u, all = 1, loop, last, alone;
+        sine_held(1);
+        direct = listen(2.0, 0);
+        for (u = 0; u < FD_NT; u++)
+            if (u != 1)
+                all &= route(AU_OUT(1), AU_IN(u), 2, 0);
+        listen(1.0, 0);
+        through = listen(1.0, 0);
+        for (u = 0; u < FD_NT; u++)
+            if (u != 1)
+                low = fminf(low, d_meter(u));
+        loop = route(AU_OUT(5), AU_IN(1), 1, w1);       /* track 6 already takes track 2's sound */
+        route(AU_OUT(1), PT_MASTER, 0, 0);              /* not to the master itself: heard through the seven */
+        listen(1.0, 0);
+        gone = listen(1.0, 0);
+        for (u = 0; u < FD_NT; u++)
+            if (u != 1)
+                route(AU_OUT(1), AU_IN(u), 0, 0);
+        last = P.t[1].outs == 0 && !P.t[1].nomst;      /* the last one taken away: back to the master */
+        listen(1.0, 0);
+        back = listen(1.0, 0);
+        alone = route(AU_OUT(1), PT_MASTER, 0, w2);     /* the master is not taken from a track that has nowhere else */
+        snprintf(why, sizeof why, "alone %.4f; into all seven %.4f, the quietest of them %.4f; without the master %.4f; back %.4f; '%s' / '%s'", direct, through, low, gone, back, w1, w2);
+        ok("one track's sound goes into every other track at once, loops are refused, and with none left it goes to the master",
+           all && through > direct * 2 && low > 0.01f && !loop && strstr(w1, "loop") && gone > 0.01f && gone < through && last && back > direct * 0.7f && back < direct * 1.05f && !alone, why);     /* (the sine's start is above its held level) */
+
+        route(EV_OUT(1), EV_IN(2), 2, 0), route(EV_OUT(1), EV_IN(3), 2, 0);
+        ok1 = P.t[1].evs == 12;
+        route(EV_OUT(1), EV_IN(2), 0, 0);
+        ok("a track's notes go to several tracks' instruments, and each can be taken away", ok1 && P.t[1].evs == 8, 0);
+    }
 }
 
 /* ------------------------------------------------------------------ the two returns */

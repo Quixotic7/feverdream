@@ -1,0 +1,86 @@
+# WAVES on the Move (docs/M0-AUDIT.md 150, docs/DEVICES-PLAN.md 5.3): put on from the list of instruments; its
+# thirteen pages; on OSC A or OSC B a press opens the tables as a list, the name large, a press puts one on;
+# its factory sounds after the person's own.
+speech 1
+tap 42                  # track 2, a synth
+cc 49 127               # Shift + Step 7 on its sound: the instruments it could be
+step 7
+cc 49 0
+expect ov=15
+cc 14 9                 # past SUB, FM, PLUCK, MULTI, FM TONE, ELASTICAT, ZONES, JUNE and QUARTET
+said WAVES
+tap 3
+expect eng=9
+wait 1300
+tap 3                   # into it: its first page, OSC A
+expect page=0
+wait 300
+shot wv0-osca
+pad 5 100               # it plays
+wait 60
+expect voices=1
+pad 5 0
+wait 900
+note 0 127              # knob 1: oscillator A's table
+said Oscillator A Table: BASIC
+note 0 0
+tap 3                   # a press: the tables as a list, on the one there
+expect ov=31
+said Table A. 56 tables, BASIC now
+cc 14 13                # to VOWELS
+said VOWELS
+wait 500
+shot wv-tables
+tap 3                   # it goes on, the list stays
+said Table A, VOWELS
+expect ov=31
+cc 14 27                # past the built-in ones to the first pad sound, empty here
+said Pad sound 1, which holds nothing yet
+tap 51                  # Back: the list closes, VOWELS kept
+expect ov=0
+note 0 127
+said Oscillator A Table: VOWELS
+note 0 0
+cc 14 1                 # OSC B
+expect page=1
+tap 3
+said Table B. 56 tables, BASIC now
+tap 51
+cc 14 1                 # UNISON
+cc 14 1                 # SUB + MIX
+cc 14 1                 # FILTER 1
+expect page=4
+wait 300
+shot wv4-filter
+note 0 127              # TYPE touched: its card, the filter's shape drawn
+wait 300
+shot wv4-type
+note 0 0
+note 1 127              # SLOPE touched
+wait 300
+shot wv4-slope
+note 1 0
+wait 300
+tap 3                   # a press on another page opens nothing
+expect ov=0
+cc 14 1                 # FILTER 2
+cc 14 1                 # ENVS 1-2
+cc 14 1                 # ENV 3
+cc 14 1                 # LFOS
+wait 300
+shot wv8-lfos
+cc 14 1                 # MATRIX 1-2
+expect page=9
+wait 300
+shot wv9-matrix
+tap 51                  # Back: out to the chain
+cc 49 127               # Shift + press on the sound: its rows, LOAD first
+tap 3
+cc 49 0
+tap 3                   # LOAD: the person's own (none here), then WAVES' factory sounds
+said INIT, a factory sound
+cc 14 1
+said SCAN PAD, a factory sound
+tap 3
+said Loaded SCAN PAD on track 2
+expect eng=9

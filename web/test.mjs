@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
+// This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not
+// distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/.
 // Tests the engine the page runs (web/fd.wasm) by the commands the page sends, built by the page's own table
 // (js/cmds.js): node web/test.mjs, or
 // make web-test. No browser and no sound: each test plays into memory and looks at what came out.
@@ -8,10 +10,12 @@ import { fileURLToPath } from "node:url";
 import { CALLS, command, sender } from "./js/cmds.js";
 import { applyDelta, canon, fromSnapshot } from "./js/model.js";
 import { clipOf, derive, state as stateOf } from "./js/view.js";
-import { catalogFrom, find, locksOf, params, soundName, words } from "./js/devices.js";
-import { describe, openDevice, startEngine } from "./js/extdev.js";
-import { kitOf, libraryFrom, libraryZip, merge, presetInfo, presetOf } from "./js/library.js";
-import { wavFloat, wavRead } from "./js/bundle.js";
+import { catalogFrom, chordName, find, locksOf, params, soundName, words } from "./js/devices.js";
+import { describe, openDevice, prebuiltWhy, sha256, startEngine } from "./js/extdev.js";
+import { chainOf, kitKind, kitOf, libraryFrom, libraryZip, merge, presetInfo, presetOf } from "./js/library.js";
+import { bundle, refsOf, unbundle, wavFloat, wavRead } from "./js/bundle.js";
+import { hsName } from "./js/harmon.js";
+import { pickPoint, Rope, REACH } from "./js/qtpatch.js";
 
 const wasm = new WebAssembly.Module(readFileSync(join(dirname(fileURLToPath(import.meta.url)), "fd.wasm")));
 const BAR = 689;                                        // blocks of 128 in a bar at 120 beats a minute, near enough
@@ -23,15 +27,17 @@ function engine() {
   x.last = null;                                        // the reply to the newest command: { ok, result, rev, err }
   x.byId = false;                                       // true: a device is named by its instance id, as the page names it; false: by its place, as an older sender did
   x.pad = 0;                                            // the kit pad the sender has chosen
+  x.fl = undefined;                                     // the flags the next commands go with: undefined, on with the step before (FLAG_CONT); 0, a step of its own, as the page's first edit of a clip; 3, a sound put back (FLAG_BACK)
+  x.fl = undefined;                                     // the flags the next commands go with: undefined, on with the step before (FLAG_CONT); 0, a step of its own, as the page's first edit of a clip; 3, a sound put back (FLAG_BACK)
   x.str = (p) => { const u = new Uint8Array(x.memory.buffer); let s = ""; for (let i = p; u[i]; i++) s += String.fromCharCode(u[i]); return s; };
   x.model = () => JSON.parse(x.text());
   x.dev = (t, dv) => { const T = x.model().tracks[t], L = T.devices, slot = { 4: 0, 5: 1, 10: 2, 11: 3 }[dv];
     return dv === 12 ? find(L, "strip", x.pad) : dv === 2 ? (T.type === 2 ? find(L, "pad", x.pad) : find(L, "src")) : dv === 3 ? find(L, "mix") : slot !== undefined ? find(L, "ins", slot) : dv >= 6 && dv <= 9 ? find(x.model().devices, "fx", dv - 6) : null; };
   const inst = (t, dv) => { const d = x.byId ? x.dev(t, dv) : null; return d ? d.id : 0; };
   for (const name of Object.keys(CALLS))                // x.w_toggle(...) and the rest: each a command, as the page sends it
-    x[name] = (...a) => { const m = command(name, a, { lock, inst }); if (!m) return 0; x.last = tx(m.name, m.k, m.blob); return name === "w_load" ? +x.last.ok : x.last.result; };
+    x[name] = (...a) => { const m = command(name, a, { lock, inst }); if (!m) return 0; x.last = tx(m.name, m.k, m.blob, x.fl); return name === "w_load" ? +x.last.ok : x.last.result; };
   x.w_lockstep = (c, step) => { lock.c = c; lock.step = step; };       // the page's own knowledge: the step rides in each command
-  x.state = () => new Float32Array(x.memory.buffer, x.w_state(), 176);
+  x.state = () => new Float32Array(x.memory.buffer, x.w_state(), 180);
   x.track = (t, i) => x.state()[16 + t * 20 + i];
   x.play = (blocks, each) => {                          // returns { peak, rms, hot: the share of samples at the ceiling, nan }
     let peak = 0, sum = 0, hot = 0, nan = 0, n = 0;
@@ -337,7 +343,7 @@ const DT_DRUM = 22, DT_FILTER = 34, DR_PITCH = 1, DV_INS1 = 4, DV_INS2 = 5;
   ok("its values are worded from the catalog alone, and it sounds", !!d && d.type === trem.type && m.size === 3 && /HZ$/.test(m.get(0).text) && /%$/.test(m.get(1).text) && m.get(0).lock === 1 && !near(before, withIt),
     [...m.values()].map((p) => p.label + " " + p.text).join(", ") + "; level " + before.rms.toFixed(4) + " to " + withIt.rms.toFixed(4));
   ok("adding a device while playing takes no new memory", grew === 0, grew + " bytes");
-  const st = stateOf(new Float32Array(176), x.model(), x.cat);
+  const st = stateOf(new Float32Array(180), x.model(), x.cat);
   ok("the page reads a track's devices from its own copy", st[16 + 20 + 10] === trem.kind && st[16 + 20 + 8] === 0 && Math.abs(st[16 + 20 + 7] - 0.72) < 1e-3 && soundName(x.cat, "builtin:0") === "KICK");
 }
 { // a project as the build before instance ids saved it (format 1) opens as format 2
@@ -449,6 +455,22 @@ const KICK = [0, 8], SNARE = [4, 12], HAT = [2, 6, 10, 14];
   x.w_return(0, 2);
   ok("routes and the returns are saved and come back", m.tracks[1].out === 3 && m.tracks[5].evto === 7 && x.cat.byType.get(find(m.devices, "fx", 1).type).name === "CHORUS" && y.text() === x.text()
     && !loop.ok && /loop/.test(loop.err) && !x.last.ok && /other return/.test(x.last.err), loop.err + " / " + x.last.err);
+}
+{ // one track's sound into all the others, and its notes to several: saved and opened; a file from before keeps its one route (docs/M0-AUDIT.md 136)
+  const x = engine();
+  x.w_new();
+  for (let u = 0; u < 8; u++) if (u !== 1) x.w_route(1 * 4 + 3, u * 4 + 2, 2);
+  x.w_route(1 * 4 + 3, 32, 0);                          // and not to the master itself
+  x.w_route(1 * 4 + 1, 2 * 4, 2); x.w_route(1 * 4 + 1, 3 * 4, 2);
+  const m = x.model(), saved = x.text(), y = engine(); y.load(saved);
+  const n = y.model(), old = engine();
+  old.load(saved.replace(/"outs":\d+,"nomst":\d+,"evs":\d+,/g, ""));     // as an older engine wrote it: the first of each, the master taken away
+  const o = old.model().tracks[1];
+  x.w_route(1 * 4 + 3, 3 * 4 + 2, 0);
+  const one = x.model().tracks[1].outs;
+  ok("a track's sound goes into all seven others and its notes to two, saved and opened; a file from before keeps its first; one taken away leaves the rest",
+    m.tracks[1].outs === 0xfd && m.tracks[1].nomst === 1 && m.tracks[1].evs === 12 && m.tracks[1].out === 1 && n.tracks[1].outs === 0xfd && y.text() === saved
+    && o.outs === 1 && o.nomst === 1 && o.evs === 4 && one === 0xf5, JSON.stringify([m.tracks[1].outs, m.tracks[1].nomst, m.tracks[1].evs, o.outs, o.nomst, o.evs, one]));
 }
 
 // ---------------------------------------------------------------- audio tracks and the pulse gate (docs/M0-AUDIT.md 20)
@@ -587,6 +609,62 @@ const KICK = [0, 8], SNARE = [4, 12], HAT = [2, 6, 10, 14];
   x.w_engine(1, 0, 0); x.w_insert(1, 0, 0); x.w_render(128);
   ok("swapped in and out a hundred times it leaves no state behind in its memory", e.live() === 0, e.live() + " states exist");
 }
+// ---------------------------------------------------------------- draft 1 of the interface, in the page's own engine (devices/README.md): MODAL, in C++, forty values, on a pad
+{
+  const here = dirname(fileURLToPath(import.meta.url)), bytes = readFileSync(join(here, "devices/modal.wasm"));
+  const d = openDevice(bytes).descs[0];
+  const mk = () => {
+    const e = startEngine(wasm, [{ name: "MODAL", bytes }]), x = { ...e.x }, tx = sender(x);
+    for (const name of Object.keys(CALLS)) x[name] = (...a) => { const m = command(name, a, { lock: { c: 0, step: -1 }, inst: () => 0 }); x.last = tx(m.name, m.k, m.blob); return name === "w_load" ? +x.last.ok : x.last.result; };
+    x.str = (p) => { const u = new Uint8Array(x.memory.buffer); let s = ""; for (let i = p; u[i]; i++) s += String.fromCharCode(u[i]); return s; };
+    x.text = () => Buffer.from(new Uint8Array(x.memory.buffer, x.w_save(), x.w_savelen())).toString("latin1");
+    x.model = () => JSON.parse(x.text());
+    x.out = []; x.rec = (blocks) => { for (let b = 0; b < blocks; b++) { const f = new Float32Array(x.memory.buffer, x.w_render(128), 128); for (let i = 0; i < 128; i++) x.out.push(f[i]); } };
+    x.peak = (a, b) => { let p = 0; for (let i = a; i < b && i < x.out.length; i++) p = Math.max(p, Math.abs(x.out[i])); return p; };
+    x.set = (t, c, id, step, dev, v) => tx("PARAM_SET", { t, c, dv: -1, pad: -1, a: id, b: step, d: dev, v });
+    x.play = (t) => { x.rec(344 * 3); x.w_play(0); x.rec(344); x.out.length = 0; x.w_launch(t, 0); x.rec(655); };
+    return { e, x };
+  };
+  const { e, x } = mk(), cat = catalogFrom(x.str(x.w_catalog())), y = cat.engines.find((q) => q.name === "MODAL"), row = y && cat.byType.get(y.type);
+  ok("a C++ device's module describes itself as draft 1 has it: forty values, its version, a place on a pad; and it takes nothing from outside", d.api === 1 && d.uid === "feverdream.modal" && d.vals.length === 40 && d.version === 1 && d.pad
+    && d.lockw > 0 && WebAssembly.Module.imports(new WebAssembly.Module(bytes)).length === 0 && e.loaded.length === 1 && !!y && row.params.length === 40 && row.pages.length === 5 && row.pad === 1 && row.dver === 1,
+    d.name + " (" + d.uid + "), " + d.vals.length + " values, version " + d.version + ", pad " + d.pad + "; in the catalog " + (row ? row.params.length + " values on " + row.pages.length + " pages, pad " + row.pad : "missing"));
+  x.w_new(); x.w_master(0.5);
+  x.w_toggle(1, 0, 0, 60); x.w_note(1, 0, 0, 60, 100, 4);
+  x.w_toggle(1, 0, 8, 60); x.w_note(1, 0, 8, 60, 100, 4);
+  x.w_engine(1, y.kind, 0);
+  const src = () => find(x.model().tracks[1].devices, "src");
+  x.set(1, -1, 2, -1, src().id, 1);                     // the first mode's decay at its longest, so a note rings past its step
+  x.set(1, 0, 34, 8, src().id, 0);                      // LEVEL, value 34, locked at nothing on the second note
+  x.play(1);
+  const first = x.peak(0, 4000), ring = x.peak(12000, 20000), second = x.peak(44100, 50100);
+  ok("on a synth track it plays, and a step's lock on its 35th value crosses with the note (every word of the locks, lockw)", first > 0.02 && ring > 0.003 && second < 0.0005 && e.live() === 1,
+    "the first note at " + first.toFixed(4) + ", still " + ring.toFixed(4) + " a third of a second on; the second, LEVEL locked at nothing, at " + second.toFixed(5));
+  x.set(1, 0, 34, 2, src().id, 0);                      // .. and on step 2, where no note is: what sounds takes it (the trigless lock, through lockw)
+  x.play(1);
+  const first2 = x.peak(0, 4000), ring2 = x.peak(12000, 20000);
+  ok("a step's lock with no note reaches what is sounding", first2 > 0.02 && ring2 < 0.0005, "the note at " + first2.toFixed(4) + ", after the step that locks LEVEL at nothing " + ring2.toFixed(5) + " (" + ring.toFixed(4) + " without)");
+  const kt = x.model().tracks.findIndex((T) => T.type === 2), pad = 4, note = 36 + pad;
+  x.w_engine(1, 0, 0); x.w_toggle(1, 0, 0, 60); x.w_toggle(1, 0, 8, 60); x.rec(8);      // (the synth track's notes out: the checks hear the pad alone)
+  const r = x.w_padsrc(kt, pad, 2, y.kind), dev = () => find(x.model().tracks[kt].devices, "pad", pad);
+  x.w_toggle(kt, 0, 0, note); x.w_note(kt, 0, 0, note, 110, 4);
+  x.w_toggle(kt, 0, 8, note); x.w_note(kt, 0, 8, note, 110, 4);
+  x.set(kt, 0, 34, 8, dev().id, 0);
+  x.set(kt, -1, 38, -1, dev().id, 0.25);                // BASE turned, to find in the file
+  x.play(kt);
+  const hit = x.peak(0, 6000), hit2 = x.peak(44100, 50100);
+  ok("on a kit's pad it is the pad's sound, and a lock on its 35th value comes with the hit", r === pad && dev().uid === "feverdream.modal" && dev().type === y.type && hit > 0.02 && hit2 < 0.0005 && e.live() === 1,
+    "PAD_SOURCE gave " + r + "; the pad holds " + (dev() ? dev().uid : "?") + "; the first hit at " + hit.toFixed(4) + ", the second (LEVEL locked at nothing) at " + hit2.toFixed(5) + "; " + e.live() + " state exists");
+  const text = x.text(), b = mk().x;
+  b.w_load(new Uint8Array(Buffer.from(text, "latin1")));
+  const bd = find(b.model().tracks[kt].devices, "pad", pad);
+  b.play(kt);
+  const again = b.peak(0, 6000), again2 = b.peak(44100, 50100);
+  ok("a project keeps the pad's instrument by its uid and version, and opened in another page it plays as it did", text.includes('"role":"pad","at":4,"type":' + y.type + ',"ver":1,"on":1,"uid":"feverdream.modal"') && b.last.ok && !!bd && bd.uid === "feverdream.modal"
+    && Math.abs(bd.p[38] - 0.25) < 1e-4 && Math.abs(again - hit) < hit * 0.05 && again2 < 0.0005, "opened: the pad holds " + (bd ? bd.uid : "?") + " with BASE " + (bd ? bd.p[38] : "?") + "; the first hit at " + again.toFixed(4) + " (" + hit.toFixed(4) + " before), the second at " + again2.toFixed(5));
+  for (let i = 0; i < 50; i++) { x.w_padsrc(kt, pad, 2, y.kind); x.rec(2); x.w_padsrc(kt, pad, 0, 0); x.rec(2); }
+  ok("put on a pad and taken off fifty times it leaves no state behind in its memory", e.live() === 0, e.live() + " states exist");
+}
 { // FM TONE (docs/M0-AUDIT.md 102): FIZZ's voice as an instrument; a sound of FIZZ's, as FIZZ's own pages write its file, is a preset of it
   const x = engine(), cat = x.cat, M = () => x.model(), src = (t) => find(M().tracks[t].devices, "src");
   const t = M().tracks.findIndex((T) => T.type === 0), y = cat.types.find((q) => q.name === "FM TONE"), kind = cat.engines.findIndex((q) => q.name === "FM TONE");
@@ -677,11 +755,42 @@ const KICK = [0, 8], SNARE = [4, 12], HAT = [2, 6, 10, 14];
   ok("ELASTICAT's preset names the sound it reads, and loaded on another track that track's ELASTICAT names it too", !!pz.ref && pz.ref === src(t).path && x.last.ok && src(o).type === el.type && src(o).path === pz.ref,
     "the preset names " + pz.ref + "; the other track's then " + src(o).path);
   const view = () => Array.from(new Float32Array(x.memory.buffer, x.w_elasti(t), 62)).slice(0, 4);
-  x.solo(t); x.w_set(t, 2, 0, 0); x.w_play(1); x.play(40); x.w_pad(t, 60, 100); x.play(60); const whole = view();
-  x.w_pad(t, 66, 100); x.play(60); const key = view();
-  x.w_pad(t, 66, 0); x.w_pad(t, 60, 0); x.w_play(0);
+  const bare = [1, 2, 3, 4, 5, 6, 7].find((c) => !clipOf(M(), t, c).notes.length);      // a clip with no notes: the notes of the first are low enough to be loop keys
+  x.solo(t); x.w_set(t, 2, 0, 0); x.w_launch(t, bare); x.w_play(1); x.play(40); x.w_pad(t, 60, 100); x.play(60); const whole = view();
+  x.w_pad(t, 41, 100); x.play(60); const key = view();
+  x.w_pad(t, 44, 100); x.play(60); const span = view();
+  x.w_pad(t, 44, 0); x.w_pad(t, 41, 0); x.w_pad(t, 60, 0); x.play(30);
+  x.w_rec(1); x.w_pad(t, 43, 100); x.play(20); x.w_pad(t, 43, 0); x.w_rec(0);
+  const recd = JSON.stringify(clipOf(M(), t, bare).notes);
+  ok("a loop key played with Record on is written into the playing clip as its note", clipOf(M(), t, bare).notes.length === 1 && recd.includes("43"), "the clip's notes: " + recd.slice(0, 120));
+  x.w_undo(0); x.w_play(0); x.play(300);
+  x.w_pad(t, 38, 100); x.play(60); const still = view(); x.w_pad(t, 38, 0); x.play(300);
+  ok("ELASTICAT's loop keys are counted from C2 (docs/M0-AUDIT.md 124): two held play from the lower to the higher, and while the clock stands a key plays its own division",
+    Math.abs((span[3] - span[2]) - 4 / 16) < 0.02 && Math.abs(span[2] - 5 / 16) < 0.02 && still[0] === 1 && Math.abs(still[2] - 2 / 16) < 0.02 && Math.abs((still[3] - still[2]) - 1 / 16) < 0.02,
+    "the sixth and ninth keys held: " + span[2].toFixed(3) + " to " + span[3].toFixed(3) + "; stopped, the third key: " + still[2].toFixed(3) + " to " + still[3].toFixed(3) + (still[0] === 1 ? ", sounding" : ", SILENT"));
   ok("the page is told the part ELASTICAT is playing: the whole stretch, and while a loop key is held the division it holds", whole[0] === 1 && whole[3] - whole[2] > 0.9 && key[3] - key[2] > 0.01 && key[3] - key[2] < 0.2,
     "playing " + whole[2].toFixed(3) + " to " + whole[3].toFixed(3) + "; with the sixth loop key held " + key[2].toFixed(3) + " to " + key[3].toFixed(3));
+}
+{ // Audio From, Monitor and what an audio track records (docs/M0-AUDIT.md 126)
+  const x = engine(), M = () => x.model(), at = 3, sy = 1;
+  x.w_tracktype(at, 3);
+  x.w_audiofrom(at, 4 + sy, 2); const set = x.last.ok, k = M().tracks[at];
+  x.w_audiofrom(at, 4 + at, -1); const self = !x.last.ok;
+  x.w_route(at * 4 + 3, sy * 4 + 2, 1); const round = !x.last.ok;
+  const txt = x.text(); x.w_load(txt); const back = M().tracks[at];
+  ok("a track's Audio From and Monitor are the project's: another track as its input, heard while it records; a track cannot take itself, nor be sent to the one it takes from",
+    set && k.afrom === 4 + sy && k.mon === 2 && self && round && back.afrom === 4 + sy && back.mon === 2, "audio from " + k.afrom + ", monitor " + k.mon + "; opened again " + back.afrom + " and " + back.mon);
+}
+{ // No Input, and an instrument track's own input (docs/M0-AUDIT.md 127)
+  const x = engine(), M = () => x.model(), at = 3, sy = 1;
+  x.w_tracktype(at, 3);
+  x.w_audiofrom(at, 12, -1); const none = x.last.ok && M().tracks[at].afrom === 12;
+  x.w_audiofrom(at, 13, -1); const past = !x.last.ok;
+  x.w_audiofrom(sy, 4 + at, 1); const inst = x.last.ok, k = M().tracks[sy];
+  x.w_audiofrom(at, 4 + sy, -1); const round = !x.last.ok;
+  const txt = x.text(); x.w_load(txt); const back = M().tracks;
+  ok("a track can have no input of its own; an instrument track takes another track as its input and hears it through its effects; two tracks cannot take each other",
+    none && past && inst && k.afrom === 4 + at && k.mon === 1 && round && back[at].afrom === 12 && back[sy].afrom === 4 + at, "no input " + none + ", past the last refused " + past + ", synth from " + k.afrom + " monitor " + k.mon + ", round refused " + round + "; opened again " + back[at].afrom + " and " + back[sy].afrom);
 }
 { // STEPS is how long ELASTICAT's range lasts (docs/M0-AUDIT.md 111): at 16 a bar, whatever part of the sound the range is
   const period = (half) => {
@@ -693,7 +802,7 @@ const KICK = [0, 8], SNARE = [4, 12], HAT = [2, 6, 10, 14];
     const ec = [1, 2, 3, 4, 5, 6, 7].find((c) => !clipOf(M(), t, c).notes.length);
     x.w_toggle(t, ec, 0, 60); x.solo(t); x.play(300); x.w_launch(t, ec); x.w_play(1);
     const hits = []; let last = -1e9;
-    for (let b = 0; b < 44100 * 7 / 128; b++) { const f = new Float32Array(x.memory.buffer, x.w_render(128), 256); let pk = 0; for (let i = 0; i < 128; i++) pk = Math.max(pk, Math.abs(f[i])); if (pk > 0.12 && b - last > 40) hits.push(b * 128 / 44100); if (pk > 0.12) last = b; }
+    for (let b = 0; b < 44100 * 7 / 128; b++) { const f = new Float32Array(x.memory.buffer, x.w_render(128), 256); let pk = 0; for (let i = 0; i < 128; i++) pk = Math.max(pk, Math.abs(f[i])); if (pk > 0.08 && b - last > 40) hits.push(b * 128 / 44100); if (pk > 0.08) last = b; }      // (the way out no longer lifts quiet sounds: 7.5)
     return hits.length > 2 ? (hits[hits.length - 1] - hits[0]) / (hits.length - 1) : 0;
   };
   const whole = period(false), half = period(true);
@@ -724,6 +833,14 @@ const KICK = [0, 8], SNARE = [4, 12], HAT = [2, 6, 10, 14];
     x.w_lockrecend(); const let_go = pv(); x.w_rec(0); x.w_play(0);
     ok("ELASTICAT's PITCH turned while Record is on is locked on each step it was turned on, and its own value comes back", got.length === 2 && got[0][0] !== got[1][0] && held === 12 && let_go === 0,
       got.length + " locks, on steps " + got.map((k) => k[0] + 1).join(" and ") + "; held " + held + ", let go " + let_go);
+    // and played back, the engine says what is played in the knob's place (docs/M0-AUDIT.md 112), which the page's panel then shows
+    const sid = find(M().tracks[t].devices, "src").id, seen = new Set(), shown = new Set();
+    const nowOf = () => { const w = new DataView(x.memory.buffer, x.w_now(t), 1156), o = []; for (let i = 0; i < w.getUint32(0, true); i++) o.push([w.getUint32(4 + 12 * i, true), w.getUint32(8 + 12 * i, true), w.getFloat32(12 + 12 * i, true)]); return o; };
+    x.w_play(1);
+    x.play(eighth * 16, (b) => { if (b % 16) return; const m = new Map(nowOf().filter((k) => k[0] === sid).map((k) => [k[1], k[2]])); if (m.has(1)) { seen.add(m.get(1)); shown.add(params(cat, find(M().tracks[t].devices, "src"), null, (id) => m.has(id) ? { abs: m.get(id) } : undefined).get(1).text); } });
+    x.w_play(0);
+    ok("a locked value played back is told as played: ELASTICAT's PITCH is told at both its locks, and the panel words them", seen.has(7) && seen.has(12) && seen.size === 2 && shown.size === 2 && pv() === 0,
+      "told " + [...seen].join(" and ") + "; worded " + [...shown].join(" and ") + "; the knob itself stands at " + pv());
   }
   { const o2 = M().tracks.findIndex((T, i) => T.type === 0 && i !== t), pz = presetOf(M(), t, -1, cat, "POOLED");
     x.w_presetload(o2, -1, pz.text);
@@ -740,6 +857,106 @@ const KICK = [0, 8], SNARE = [4, 12], HAT = [2, 6, 10, 14];
   const back = fxr(), byType = back.length === 1 && cat.byType.get(back[0].type);
   ok("a return holds any effect a chain can: the project lists it with its own type, a value of it is set by its id, and the delay comes back when asked",
     okPut && Math.abs(setv - 0.3125) < 1e-6 && byType && byType.cat !== "effect" && byType.kind === 0, "return A held type " + (r1[0] || {}).type + " (DRIVE is " + dk.type + "), its " + dk.params[0].label + " " + setv + "; then " + (byType ? byType.name : "nothing"));
+}
+{ // ELASTICAT's sound trimmed to its range, and brought back (docs/M0-AUDIT.md 115)
+  const x = engine(), cat = x.cat, M = () => x.model(), t = M().tracks.findIndex((T) => T.type === 0), kind = cat.engines.findIndex((z) => z.name === "ELASTICAT");
+  const rng = () => { const p = find(M().tracks[t].devices, "src").p || {}; return [p[6] === undefined ? 0 : p[6], p[7] === undefined ? 1 : p[7]]; };
+  x.w_engine(t, kind, 0);
+  const n = 44100 * 2, a = new Float32Array(n); for (let i = 0; i < n; i++) a[i] = 0.3 * Math.sin(i * 0.05);
+  x.w_sample(t, 0, a, "TWO S");
+  x.w_sedit(t, 0, 0); const none = !x.last.ok;
+  x.w_set(t, 2, 6, 0.25); x.w_set(t, 2, 7, 0.75);
+  x.w_sedit(t, 0, 0); const got = x.last.result, okT = x.last.ok, r1 = rng();
+  x.w_undo(0); const r2 = rng();
+  x.w_sedit(t, 0, 0); const again = x.last.result;
+  ok("ELASTICAT's sound is trimmed to its range, which is then the whole of it; undo brings back the sound and the range; a range that is the whole sound is not trimmed",
+    none && okT && Math.abs(got - n / 2) < 8 && r1[0] === 0 && r1[1] === 1 && Math.abs(r2[0] - 0.25) < 1e-6 && Math.abs(r2[1] - 0.75) < 1e-6 && Math.abs(again - n / 2) < 8,
+    "two seconds trimmed to " + (got / 44100).toFixed(2) + " s, its range then " + r1.join(" to ") + "; after undo " + r2.join(" to ") + ", and trimmed again to " + (again / 44100).toFixed(2) + " s");
+  { // its slices' lines moved by hand (docs/M0-AUDIT.md 116)
+    const ev = () => new Float32Array(x.memory.buffer, x.w_elasti(t), 62), cutsOf = () => M().tracks[t].cuts || [];
+    const b = new Float32Array(44100 * 2); for (let i = 0; i < b.length; i++) b[i] = 0.3 * Math.sin(i * 0.05);
+    x.w_sample(t, 0, b, "TWO S"); x.w_set(t, 2, 6, 0); x.w_set(t, 2, 7, 1); x.w_set(t, 2, 0, 2); x.w_set(t, 2, 28, 4);
+    const at = (key) => { x.w_pad(t, key, 100); x.play(6); const q = ev()[5]; x.w_pad(t, key, 0); x.play(200); return q; };
+    const grid = at(61);
+    x.w_elcut(t, 0, 0.4); const okC = x.last.ok, moved = at(61), kept = cutsOf()[0];
+    x.w_elcut(t, 1, 0.1); const clamped = cutsOf()[1];
+    const txt = x.text(); x.w_load(txt); const again = cutsOf()[0];
+    x.w_elcut(t, -1, 0); const none = cutsOf().length === 0 || cutsOf().every((q) => !q), back = at(61);
+    x.w_elcut(t, 5, 0.5); const refused = !x.last.ok;
+    ok("ELASTICAT's slice line moved by hand: the second of four slices then begins where the line was put, the project keeps it, a line cannot pass the one before it, and put back the slices are of one length",
+      okC && Math.abs(grid - 0.25) < 0.02 && Math.abs(moved - 0.4) < 0.02 && Math.abs(kept - 0.4) < 1e-4 && clamped > 0.4 && Math.abs(again - 0.4) < 1e-4 && none && Math.abs(back - 0.25) < 0.02 && refused,
+      "the second slice began at " + grid.toFixed(3) + " of the sound, then at " + moved.toFixed(3) + "; the next line asked for 0.1 lies at " + (clamped || 0).toFixed(3) + "; opened again the line is at " + again + "; all put back it begins at " + back.toFixed(3));
+    x.w_elcut(t, 0, 0.6, 1); const five = find(M().tracks[t].devices, "src").p[28], c5 = cutsOf().slice(0, 4).map((q) => +q.toFixed(3)).join(" ");
+    x.w_elcut(t, 0, 0, 2); const four = find(M().tracks[t].devices, "src").p[28], c4 = cutsOf().slice(0, 4).map((q) => +q.toFixed(3)).join(" ");
+    x.w_set(t, 2, 28, 8); const even = cutsOf().every((q) => !q);
+    ok("a slice is cut by hand and a line taken out: a line put at 0.6 of four even slices makes five, every other line where it lay; the first line taken out leaves four; another count cuts it evenly again",
+      five === 5 && c5 === "0.25 0.5 0.6 0.75" && four === 4 && c4 === "0.5 0.6 0.75 0" && even, "five: " + c5 + "; four: " + c4 + "; after a count of 8, lines by hand: " + (even ? "none" : "some"));
+    x.w_set(t, 2, 28, 16); const k16 = [36, 44, 60, 52].map(at).map((q) => Math.round(q * 16) + 1);
+    x.w_pad(t, 40, 100); x.play(24); x.w_pad(t, 40, 0); x.play(3); x.w_pad(t, 45, 100); x.play(1);
+    const shown = Array.from(ev().slice(5, 13)).filter((q) => q >= 0).map((q) => Math.floor(q * 16 + 1e-4) + 1); x.w_pad(t, 45, 0); x.play(200);
+    ok("a slice played straight after another shows alone: the one before, fading out under it, is not shown as playing", shown.join(" ") === "10", "the fifth then the tenth of 16: shown playing " + shown.join(" and "));
+    x.w_set(t, 2, 28, 5); const k5 = [36, 37, 41, 60].map(at).map((q) => Math.round(q * 5) + 1);
+    x.w_set(t, 2, 28, 32); const k32 = [36, 60, 67].map(at).map((q) => Math.round(q * 32) + 1);
+    ok("which slice a key plays (docs/M0-AUDIT.md 124): C2 is always the first, whatever the count, and each key up the next; up to 24 slices middle C is the first too",
+      k16.join(" ") === "1 9 1 1" && k5.join(" ") === "1 2 1 1" && k32.join(" ") === "1 25 32", "of 16, the keys C2, G sharp 2, middle C and E3 play slices " + k16.join(", ") + "; of 5, C2, C sharp 2, F2 and middle C play " + k5.join(", ") + "; of 32, C2, middle C and G4 play " + k32.join(", "));
+    x.w_set(t, 2, 0, 0);
+  }
+  { // an audio clip's sound trimmed and made loud (docs/M0-AUDIT.md 121)
+    const y = engine(); y.w_new(); y.w_tracktype(3, 3);
+    const tone = new Float32Array(88200); for (let i = 0; i < tone.length; i++) tone[i] = 0.25 * Math.sin(2 * Math.PI * 441 * i / 44100);
+    y.w_sample(3, 5, tone, "TONE"); y.w_audioclip(3, 0, 0, 5, 0); y.w_audioclip(3, 1, 0, 5, 0); y.w_audioclip(3, 0, 1, 0, 0.25); y.w_audioclip(3, 0, 2, 0, 0.75);
+    const au = (c) => clipOf(y.model(), 3, c).au;
+    y.w_aedit(3, 0, 0); const got = y.last.result, okT = y.last.ok, a1 = au(0), other = au(1), nm = soundName(y.cat, y.model().tracks[3].sounds[a1[0] - 1]);
+    y.w_aedit(3, 0, 0); const none = !y.last.ok;
+    y.w_aedit(3, 0, 1); const okN = y.last.ok, a2 = au(0);
+    y.w_undo(0); const a3 = au(0); y.w_undo(0); const a4 = au(0);
+    ok("an audio clip's sound is trimmed to the stretch the clip plays, in a place of its own: the clip then plays the whole of that, another clip of the old sound is left alone, a second trim is refused; made loud it is another place again; undo steps the clip back",
+      okT && Math.abs(got - 44100) < 8 && a1[0] !== 6 && a1[1] === 0 && a1[2] === 1 && other[0] === 6 && none && okN && a2[0] !== a1[0] && a2[0] !== 6 && a3[0] === a1[0] && a4[0] === 6 && Math.abs(a4[1] - 0.25) < 1e-6,
+      "trimmed to " + (got / 44100).toFixed(2) + " s as " + nm + " in place " + a1[0] + "; the other clip still plays place " + other[0] + "; made loud in place " + a2[0] + "; after two undos place " + a4[0] + " from " + a4[1] + " to " + a4[2]);
+  }
+  { // an audio clip sliced onto a kit's pads (docs/M0-AUDIT.md 122)
+    const y = engine(); y.w_new(); y.w_tracktype(3, 3); y.w_tracktype(4, 2);
+    const ramp = new Float32Array(44100); for (let i = 0; i < ramp.length; i++) ramp[i] = 0.5 * Math.sin(i * 0.05);
+    y.w_sample(3, 0, ramp, "RAMP"); y.w_audioclip(3, 0, 0, 0, 0); y.w_audioclip(3, 0, 2, 0, 0.5);
+    const fr = []; for (let i = 0; i < 4; i++) { y.w_aslice(3, 0, 4, i, i, 4); fr.push(y.last.ok ? y.last.result : -1); }
+    const K = y.model().tracks[4], nm = [0, 1, 2, 3].map((i) => { const d = K.devices.find((q) => q.role === "pad" && q.at === i); return d && d.path ? soundName(y.cat, d.path) : "?"; });
+    y.w_aslice(3, 0, 5, 0, 0, 4); const notKit = !y.last.ok; y.w_aslice(3, 1, 4, 0, 0, 4); const noSound = !y.last.ok;
+    ok("an audio clip's stretch is sliced onto a kit's pads: four slices of half a second of sound are each an eighth of a second, named and numbered, one a pad; a track that is no kit and a clip with no sound are refused",
+      fr.every((f) => Math.abs(f - 5512) <= 2) && nm.join(",") === "RAMP 1,RAMP 2,RAMP 3,RAMP 4" && notKit && noSound, "frames " + fr.join(" ") + "; the pads hold " + nm.join(", "));
+  }
+  // a synth's newest note: how long ago it began and was let go (the line along a page's envelopes)
+  const lv = () => new Float32Array(x.memory.buffer, x.w_live(t, 0), 32);
+  const before = lv()[30]; x.w_pad(t, 60, 100); x.play(345); const held = [lv()[30], lv()[31]]; x.w_pad(t, 60, 0); x.play(172); const let_go = [lv()[30], lv()[31]];
+  ok("a synth's newest note is told: a second after it began it reads one second and held; half a second after it is let go, that too", Math.abs(held[0] - 2) < 0.02 && held[1] === 0 && Math.abs(let_go[0] - 2.5) < 0.02 && Math.abs(let_go[1] - 1.5) < 0.02,
+    "held: began " + (held[0] - 1).toFixed(2) + " s ago; let go: began " + (let_go[0] - 1).toFixed(2) + " s ago, let go " + (let_go[1] - 1).toFixed(2) + " s ago (before any note: " + before + ")");
+}
+{ // an instrument's own LFO is told as it moves the values it is sent to (docs/M0-AUDIT.md 113)
+  const x = engine(), cat = x.cat, M = () => x.model(), src = (t) => find(M().tracks[t].devices, "src");
+  const nowOf = (t) => { const w = new DataView(x.memory.buffer, x.w_now(t), 1156), o = []; for (let i = 0; i < w.getUint32(0, true); i++) o.push([w.getUint32(4 + 12 * i, true), w.getUint32(8 + 12 * i, true), w.getFloat32(12 + 12 * i, true)]); return o; };
+  const idOf = (t, label, nth = 0) => cat.byType.get(src(t).type).params.filter((q) => q.label === label)[nth].id;
+  const watch = (t, blocks) => { const got = new Map(); x.play(blocks, (b) => { if (b % 8) return; for (const k of nowOf(t)) if (k[0] === src(t).id) { const kk = k[1] & ~1024, a = got.get(kk) || got.set(kk, []).get(kk); a.push(k[2]); /* (1024: worked out afresh, 7.2) */ } }); return got; };
+  const span = (a) => a && a.length ? Math.max(...a) - Math.min(...a) : 0;
+  // SUB: LFO CUTOFF
+  x.w_engine(1, 0, 0); const cu = idOf(1, "CUTOFF"), lc = idOf(1, "LFO CUTOFF"), lr = idOf(1, "LFO RATE");
+  x.w_pad(1, 48, 100); const still = watch(1, 200); x.w_set(1, 2, lc, 1); x.w_set(1, 2, lr, 0.8); const sub = watch(1, 600); x.w_pad(1, 48, 0);
+  const sa = sub.get(cu | 512) || [];
+  ok("SUB's LFO sent to its cutoff is told as the cutoff moving both ways, and nothing is told while it is sent nowhere", !still.size && sa.length > 10 && Math.min(...sa) < -0.2 && Math.max(...sa) > 0.2,
+    sa.length + " tellings, from " + (sa.length ? Math.min(...sa).toFixed(2) : "-") + " to " + (sa.length ? Math.max(...sa).toFixed(2) : "-") + " of the knob's travel");
+  // a sampler: LFO PAN
+  const st = M().tracks.findIndex((T) => T.type === 1), pn = idOf(st, "PAN"), lp = idOf(st, "LFO PAN"), slr = idOf(st, "LFO RATE");
+  x.w_set(st, 2, lp, 1); x.w_set(st, 2, slr, 0.9); x.w_pad(st, 60, 100); const sm = watch(st, 300); x.w_pad(st, 60, 0);
+  const pa = sm.get(pn | 512) || [];
+  ok("a sampler's LFO sent to its pan is told as the pan moving both ways", pa.length > 5 && Math.min(...pa) < -0.15 && Math.max(...pa) > 0.15, pa.length + " tellings, spanning " + span(pa).toFixed(2));
+  // FM TONE: its first LFO, sent to each thing in turn until one moves
+  const tk = cat.engines.findIndex((z) => z.name === "FM TONE");
+  x.w_engine(1, tk, 0); const dst = idOf(1, "DEST"), dep = idOf(1, "DEPTH"), dq = cat.byType.get(src(1).type).params.find((q) => q.id === dst);
+  let moved = null;
+  for (let d = 1; d <= dq.max && !moved; d++) {
+    x.w_set(1, 2, dst, d); x.w_set(1, 2, dep, 1); x.w_pad(1, 48, 100); const g = watch(1, 300); x.w_pad(1, 48, 0); x.play(40);
+    for (const [k, a] of g) if (k < 256 && span(a) > 0) moved = { d, id: k, a };
+  }
+  const mq = moved && cat.byType.get(src(1).type).params.find((q) => q.id === moved.id);
+  ok("FM TONE's first LFO, sent to a value, is told as that value moving", !!moved && !!mq, moved ? "DEST " + moved.d + " moves " + (mq ? mq.label : moved.id) + " over " + span(moved.a).toFixed(2) : "nothing moved for any DEST");
 }
 { // presets and kits (docs/M0-AUDIT.md 28): made by the page from its own copy of the project (js/library.js), put in by a command
   const x = engine(), cat = x.cat, M = () => x.model(), src = (t) => find(M().tracks[t].devices, "src"), ins = (t, at) => find(M().tracks[t].devices, "ins", at);
@@ -766,24 +983,59 @@ const KICK = [0, 8], SNARE = [4, 12], HAT = [2, 6, 10, 14];
   const no1 = !x.last.ok && x.last.err;
   x.w_presetload(b, -1, "{\"feverdream-preset\":1,\"name\":\"X\",\"device\":{\"type\":1000,\"uid\":\"someone.else\",\"p\":{}}}");
   ok("a synth's preset is refused on a kit, and one for a device not installed is refused by its name", !!no1 && !x.last.ok && /someone\.else/.test(x.last.err), JSON.stringify(no1) + "; " + JSON.stringify(x.last.err));
+  {                                                     // a synth's chain (docs/M0-AUDIT.md 139): the instrument, the track's effects and what reaches the instrument
+    const fxOf = (t) => canon(M().tracks[t].devices.filter((q) => q.role === "ins").map(({ id, ...q }) => q)), q = cat.byType.get(src(a).type).params.find((y) => y.kind === 0 && y.id < 200);
+    x.w_map(a, src(a).id, q.id, 0, 0, 0, 0.5);        // the first random source throws one of its values
+    const c = chainOf(M(), a, cat, "Lead Chain"), j = JSON.parse(c.text), fxA = fxOf(a);
+    x.w_engine(b, 0, 0);
+    const fxB = fxOf(b), typeB = src(b).type;
+    x.w_presetload(b, -1, c.text, true);
+    const T = M().tracks[b], mp = (T.maps || [])[0];
+    ok("a synth's chain, made from the page's copy, brings its instrument, its effects in place of the track's, and its mapping", x.last.ok && kitKind(c.text).chain && c.kind === "chain" && j.devices.length === 1 && src(b).type === src(a).type && fxOf(b) === fxA && fxA !== fxB
+      && (T.maps || []).length === 1 && mp[0] === src(b).id && mp[1] === q.id, c.name + ": " + j.devices.length + " effect; track " + (b + 1) + " has " + T.devices.filter((d) => d.role === "ins").length + " effects and maps " + JSON.stringify(T.maps));
+    x.w_undo(0);
+    const und = fxOf(b) === fxB && src(b).type === typeB;
+    x.w_presetload(b, -1, c.text);                      // read as a preset: the instrument alone, the track's effects stay
+    ok("one undo gives the track back, and the chain loaded as a preset is the instrument alone", und && x.last.ok && src(b).type === src(a).type && fxOf(b) === fxB, "undone: " + und);
+    x.w_undo(0);
+    x.w_presetload(0, -1, c.text, true);
+    ok("a synth's chain is refused on a kit, in words", !x.last.ok && /synth track/.test(x.last.err), JSON.stringify(x.last.err));
+    const lib = { presets: [{ name: "X", device: p.device, text: p.text }], kits: [] };
+    merge(lib, { presets: [{ name: "X", device: p.device, kind: "chain", text: chainOf(M(), a, cat, "X").text }], kits: [] });
+    ok("a synth's preset and its chain may share a name", lib.presets.length === 2);
+  }
   ok("a preset's text says what it is for without being loaded", presetInfo(p.text).type === src(a).type && presetInfo("{\"feverdream-kit\":1}") === null && presetInfo("nonsense") === null);
 
   // a kit: the demo's rack with a drum synth on one pad, a sound of the page's own on another, a routing and an effect
   const wave = new Float32Array(2000).map((_, i) => Math.sin(i / 9) * (1 - i / 2000)), k2 = synths[2];
   x.w_padsrc(0, 3, 1, 2); x.w_sample(0, 5, wave, "MINE"); x.pad = 5; x.w_set(0, 2, 2, 0.875); x.pad = 0;
   x.w_insadd(0, -1, kind);
-  const k = kitOf(M(), 0, "House Kit");
+  const k = kitOf(M(), 0, "House Kit", true);            // a chain: the kit with the track's effects (docs/M0-AUDIT.md 138)
   x.w_tracktype(k2, 2);
   x.w_toggle(k2, 0, 0, 36);
   const padsOf = (t) => M().tracks[t].devices.filter((q) => q.role === "pad" || q.role === "strip" || q.role === "ins").map(({ id, ...q }) => q), before = M().tracks[k2];
-  x.w_kitload(k2, k.text);
+  x.w_kitload(k2, k.text, true);
   x.play(4);
   const after = M().tracks[k2], miss = x.track(k2, 19) | 0;
-  ok("a kit, made from the page's copy, makes another kit track that rack: pads, routing and effects", x.last.ok && x.last.result === 0 && k.name === "House Kit" && canon(padsOf(k2)) === canon(padsOf(0)) && canon(after.clips) === canon(before.clips) && canon(find(after.devices, "mix")) === canon(find(before.devices, "mix")),
+  ok("a chain, made from the page's copy, makes another kit track that rack: pads, routing and effects", x.last.ok && x.last.result === 0 && k.name === "House Kit" && canon(padsOf(k2)) === canon(padsOf(0)) && canon(after.clips) === canon(before.clips) && canon(find(after.devices, "mix")) === canon(find(before.devices, "mix")),
     padsOf(k2).length + " devices the same as track 1's; its clip and its mix are as they were");
   ok("the kit names the sound only the page holds, and the engine says that pad's sound is missing", k.refs.length === 1 && k.refs[0].slot === 5 && k.refs[0].ref === "page:MINE" && miss === 1 << 5, "refs " + JSON.stringify(k.refs) + "; missing bits " + miss.toString(2));
   x.w_sample(k2, 5, wave, "MINE"); x.play(2);
   ok("handed the kit's own copy, nothing is missing", (x.track(k2, 19) | 0) === 0 && find(M().tracks[k2].devices, "pad", 5).path === "page:MINE");
+  {                                                     // a kit alone (docs/M0-AUDIT.md 138): the drum rack, and the track's effects stay as they are
+    const fxOf = (t) => canon(M().tracks[t].devices.filter((q) => q.role === "ins").map(({ id, ...q }) => q)), had = fxOf(k2), plain = kitOf(M(), 0, "Plain Kit");
+    x.w_padsrc(0, 7, 1, 3);                             // track 1's pad 8 a drum synth, so the kit differs
+    const plain2 = kitOf(M(), 0, "Plain Kit");
+    x.w_kitload(k2, plain2.text);
+    const fxKept = fxOf(k2) === had && had !== "[]", padIn = find(M().tracks[k2].devices, "pad", 7).type === find(M().tracks[0].devices, "pad", 7).type;
+    x.w_undo();
+    ok("a kit alone holds no effects, and loaded it leaves the track's effects where they were; a chain says it is one",
+      !kitKind(plain.text).chain && !kitKind(plain.text).fx && kitKind(k.text).chain && kitKind(k.text).fx && fxKept && padIn && x.last.ok && fxOf(k2) === had, had.length + " characters of effects; kept " + fxKept + ", the pad came " + padIn);
+    x.w_kitload(k2, k.text, true);                      // the chain again, onto a track that has its effects already: they are replaced, not added to
+    const nfx = (t) => M().tracks[t].devices.filter((q) => q.role === "ins").length, again = nfx(k2);
+    x.w_undo();
+    ok("a chain loaded onto a track with effects puts its own in their place, none added", x.last.ok && again === nfx(0) && again > 0 && fxOf(k2) === had, again + " effects after, " + nfx(0) + " in the chain");
+  }
   x.w_kitload(a, k.text);
   ok("a kit is refused on a synth track", !x.last.ok && /kit/i.test(x.last.err), JSON.stringify(x.last.err));
 
@@ -809,6 +1061,14 @@ const KICK = [0, 8], SNARE = [4, 12], HAT = [2, 6, 10, 14];
     x.w_macron(0, 2);
     ok("macros taken away let go of what they held: the value is back where it stood", x.last.ok && (M().tracks[0].maps || []).every((m) => m[2] !== 2) && Math.abs(at(0) - base) < 0.001, q.label + " " + at(0).toFixed(2));
     x.w_macron(0, 8);
+    // (review B6) a macro's name holds twelve letters, and CLEAR lets go of all a macro holds
+    x.w_macname(0, 1, "Twelveletter");
+    const nm12 = (M().tracks[0].macn || [])[1];
+    x.w_map(0, padOf(0).id, q.id, 2, 1, 0, 0.25);
+    const had = (M().tracks[0].maps || []).filter((m) => m[2] === 2 && m[3] === 1).length;
+    x.w_macclear(0, 1);
+    const left = (M().tracks[0].maps || []).filter((m) => m[2] === 2 && m[3] === 1).length;
+    ok("a macro's name holds twelve letters, and CLEAR takes all its mappings away", nm12 === "Twelveletter" && had === 1 && x.last.ok && left === 0, JSON.stringify(nm12) + "; " + had + " mapping, " + left + " after CLEAR");
   }
 
   // (docs/M0-AUDIT.md 82) a pad's layers: made, set, shared out and locked by the page's own commands, and kept in the kit the page makes
@@ -907,6 +1167,94 @@ const KICK = [0, 8], SNARE = [4, 12], HAT = [2, 6, 10, 14];
   x.w_audiorec(1, 0, 1, 0, 0);
   ok("a synth track's clip is not recorded into", !x.last.ok && /audio track/.test(x.last.err), JSON.stringify(x.last.err));
 }
+{ // a kit's pad sampled from one track (docs/M0-AUDIT.md 128): the page's RECORD INTO, as the Move's Sampling wheel
+  const x = engine(), live = () => new Float32Array(x.memory.buffer, x.w_live(0, 0), 12);
+  const sound = (slot) => new Float32Array(x.memory.buffer, x.w_sound(0, slot), x.w_soundlen(0, slot)).slice();
+  const was = x.w_soundlen(0, 5);
+  x.w_pad(1, 48, 110); x.play(4);                       // the bass holds a note; the kit is silent
+  const pad = x.w_padrec(0, 5, 5 + 1, 0), began = live()[6];
+  x.play(60);
+  x.w_audiorec(0, 0, 0); x.play(2); x.w_rec_settle();
+  x.w_pad(1, 48, 0);
+  const snd = sound(5), pk = snd.reduce((m, v) => Math.max(m, Math.abs(v)), 0), now = snd.length;
+  x.w_padrec(0, 5, 5 + 20, 0); const none = !x.last.ok;
+  ok("a kit's pad is sampled from one track as it leaves its fader: it begins at once, and the pad holds what that track played",
+    pad === 5 && began === 2 && snd.length > 6000 && pk > 0.02 && now !== was && none, "began in state " + began + ", " + snd.length + " frames, loudest " + pk.toFixed(3) + "; the pad held " + was + " frames and holds " + now + "; a track there is none of: refused " + none);
+}
+{ // Grab from the page onto a sampler and an audio track's clip (docs/M0-AUDIT.md 130, 131): the page's engine keeps
+  // 35 seconds, as the Move does, so eight bars are whole at 70; a sampler's grab is a step of undo. (This sender sends
+  // every command on with the step before it, so a clip's own step is not made here: the page makes it, and was tried)
+  const x = engine(), len = (t, s) => x.w_soundlen(t, s);
+  x.w_bpm(70); x.w_master(0); x.w_tracktype(3, 1, 0); x.w_tracktype(5, 3, 0);       // the master all the way down, as a quiet page has it: the ring is before it
+  x.w_pad(1, 48, 110); x.w_play(1); x.play(Math.round(BAR * 120 / 70 * 10.9));
+  const sWas = len(3, 0), want = Math.round(44100 * 240 / 70 * 8);
+  const toA = x.w_grab(5, 2, 8), aLen = len(5, 2);
+  x.w_audioclip(5, 0, 0, 2, 0);
+  const q = x.model().tracks[5].clips.find((k) => k.i === 0);
+  const toS = x.w_grab(3, 0, 8), sLen = len(3, 0), sPk = new Float32Array(x.memory.buffer, x.w_sound(3, 0), sLen).reduce((m, v) => Math.max(m, Math.abs(v)), 0);
+  const pic = new Uint8Array(x.memory.buffer, x.w_wave(3, 0), 132).slice(4), lit = pic.filter((v) => v > 2).length;      // the sampler's picture
+  x.w_undo(0); const sAfter = len(3, 0), q2 = x.model().tracks[5].clips.find((k) => k.i === 0);
+  x.w_undo(1); const sRedo = len(3, 0);
+  x.w_pad(1, 48, 0);
+  ok("Grab from the page fills a sampler and an audio track's place, eight bars at 70; undo gives the sampler its sound back, redo the grab",
+    toS === 8 && toA === 8 && sPk > 0.01 && lit > 64 && Math.abs(sLen - want) < 64 && Math.abs(aLen - want) < 64 && q && q.au && q.au[0] === 3 && sWas !== sLen && sAfter === sWas && q2 && q2.au && q2.au[0] === 3 && sRedo === sLen,
+    "sampler: " + toS + " bars, " + sLen + " frames, loudest " + sPk.toFixed(3) + ", " + lit + " of its picture's 128 columns lit (8 bars at 70 is " + want + "); audio place 3: " + toA + " bars, " + aLen + " frames, played by the clip; undone, the sampler holds " + sAfter + " frames as before (" + sWas + ") and the clip still plays place " + (q2 && q2.au ? q2.au[0] : "none") + "; redone, " + sRedo);
+}
+{ // A sound into any place is a step of undo (docs/M0-AUDIT.md 132): an audio track's place and the clip given it are
+  // one step; sounds loaded one after another into one place are one step, as a browser rests on each; a sound a page
+  // puts back is none; a kit's pad and a sampler as before
+  const x = engine(), len = (t, s) => x.w_soundlen(t, s), au = (t, c) => { const q = x.model().tracks[t].clips.find((k) => k.i === c); return q && q.au ? q.au[0] : 0; };
+  x.w_tracktype(5, 3, 0); x.w_tracktype(3, 1, 0);
+  const a0 = len(5, 2), c0 = au(5, 0);
+  x.w_builtin(5, 2, 3); x.fl = 0; x.w_audioclip(5, 0, 0, 2, 0); x.fl = undefined;
+  const a1 = len(5, 2), c1 = au(5, 0);
+  x.w_undo(0); const a2 = len(5, 2), c2 = au(5, 0);
+  x.w_undo(1); const a3 = len(5, 2), c3 = au(5, 0);
+  ok("an audio track: a sound into a place and the clip given it are one step of undo",
+    a1 > 0 && a1 !== a0 && c1 === 3 && a2 === a0 && c2 === c0 && a3 === a1 && c3 === 3, "place 3 held " + a0 + " frames, then " + a1 + ", undone " + a2 + ", redone " + a3 + "; the clip played " + c0 + ", " + c1 + ", " + c2 + ", " + c3);
+  const s0 = len(3, 0);
+  x.w_builtin(3, 0, 2); x.w_builtin(3, 0, 5); x.w_builtin(3, 0, 7);
+  const s1 = len(3, 0);
+  x.w_undo(0); const s2 = len(3, 0);
+  x.w_undo(1); const s3 = len(3, 0);
+  ok("three sounds loaded one after another onto a sampler are one step: undo gives back what it had before them",
+    s1 !== s0 && s2 === s0 && s3 === s1, "the sampler held " + s0 + " frames, " + s1 + " after three loads, " + s2 + " undone, " + s3 + " redone");
+  const k0 = len(0, 5);
+  x.w_builtin(0, 5, 4); const k1 = len(0, 5);
+  x.fl = 3; x.w_sample(0, 6, new Float32Array(1000), "PUT BACK", 1); x.fl = undefined;
+  x.w_undo(0); const k2 = len(0, 5), back = len(0, 6);
+  ok("a kit's pad loaded is a step of undo; a sound put back where it was is none",
+    k1 !== k0 && k2 === k0 && back === 1000, "pad 6 held " + k0 + " frames, " + k1 + " loaded, " + k2 + " undone; pad 7, put back, holds " + back + " after the undo");
+}
+{ // A kit tried in the browser (docs/M0-AUDIT.md 133): loaded, it is one step of undo; taken off by the undo that is
+  // only for it, the track's pads are as they were; with an edit made after it, that undo does nothing and the kit stays
+  const x = engine(), M = () => x.model(), pads = (t) => M().tracks[t].devices.filter((d) => d.role === "pad").map((d) => d.type + ":" + (d.path || "")).join(" ");
+  x.w_tracktype(3, 2);
+  x.w_padsrc(0, 0, 1, 3); x.w_padsrc(0, 1, 1, 5);       // track 1's rack made unlike a new kit's
+  const k = kitOf(M(), 0, "TRY ME"), before = pads(3);
+  x.w_kitload(3, k.text); const tried = pads(3);
+  x.w_kittryback(3); const off = x.last.result, back = pads(3);
+  x.w_kitload(3, k.text);
+  x.fl = 0; x.w_toggle(3, 0, 5, 38); x.fl = undefined;  // a step put in the clip: an edit of its own
+  x.w_kittryback(3); const kept = x.last.result, stays = pads(3);
+  x.w_undo(0); x.w_undo(0); const undone = pads(3);
+  ok("a kit tried is taken off by its own undo, which leaves it on once something else was changed after it",
+    tried !== before && off === 1 && back === before && kept === 0 && stays === tried && undone === before, "before " + before.slice(0, 40) + "; tried " + tried.slice(0, 40) + "; taken off " + off + "; after an edit, taken off " + kept + "; two undos give back " + (undone === before ? "the pads it had" : undone.slice(0, 40)));
+}
+{ // A track muted, or left out by another's solo, plays on unheard (docs/M0-AUDIT.md 135): its meter shows what it
+  // would sound, and nothing of it reaches the master
+  const x = engine();
+  x.w_scene(1); x.play(BAR);
+  for (let t = 0; t < 8; t++) x.w_mute(t, 1);
+  x.play(BAR * 6);                                      // (the returns' echoes of what was heard die away)
+  let m0 = 0; const quiet = x.play(BAR, () => { m0 = Math.max(m0, x.track(0, 4)); });
+  for (let t = 0; t < 8; t++) x.w_mute(t, 0);
+  x.w_solo(1, 1); x.play(200);
+  let m1 = 0; x.play(BAR, () => { m1 = Math.max(m1, x.track(0, 4)); });
+  x.w_solo(1, 0);
+  ok("a muted track's meter moves while nothing of it is heard; so does one left out by another's solo",
+    m0 > 0.02 && quiet.peak < 1e-4 && m1 > 0.02, "every track muted: track 1's meter reached " + m0.toFixed(3) + ", the master's loudest " + quiet.peak.toExponential(1) + "; track 2 soloed: track 1's meter reached " + m1.toFixed(3));
+}
 { // a kit's pads are counted as they are struck, whatever strikes them: what the page lights its pads by
   const x = engine(), hits = (t) => { const L = new Uint8Array(x.memory.buffer, x.w_lanes(t, 0), 128); return Array.from({ length: 16 }, (_, l) => L[l * 8 + 7]); };
   x.w_new();
@@ -962,7 +1310,7 @@ const KICK = [0, 8], SNARE = [4, 12], HAT = [2, 6, 10, 14];
 }
 { // routes to and from outside (docs/M0-AUDIT.md 31), by the page's own commands and the calls its audio thread makes
   const x = engine(), M = () => x.model(), out = [];
-  const take = (block) => { const n = x.w_midioutn(), q = new Uint16Array(x.memory.buffer, x.w_midiout(), n * 4); for (let i = 0; i < n; i++) out.push({ at: block * 128 + q[i * 4], st: q[i * 4 + 1], d1: q[i * 4 + 2], d2: q[i * 4 + 3] }); };
+  const take = (block) => { const n = x.w_midioutn(), q = new Uint16Array(x.memory.buffer, x.w_midiout(), n * 5); for (let i = 0; i < n; i++) out.push({ at: block * 128 + q[i * 5], st: q[i * 5 + 1], d1: q[i * 5 + 2], d2: q[i * 5 + 3], t: q[i * 5 + 4] }); };
   let blk = 0;
   const run = (blocks, feed) => { for (let b = 0; b < blocks; b++, blk++) { if (feed) { const g = new Float32Array(x.memory.buffer, x.w_in(), 256); for (let i = 0; i < 128; i++) { g[i] = feed(blk * 128 + i); g[128 + i] = 0; } } take(blk); x.w_render(128); take(blk); } };
   x.w_new(); x.w_master(0.8);
@@ -979,12 +1327,35 @@ const KICK = [0, 8], SNARE = [4, 12], HAT = [2, 6, 10, 14];
   x.w_play(0); run(4);
   ok("stopping ends what is out there", out.some((e) => e.st === 0xB3 && e.d1 === 123), "the message that ends every note on channel 4 was sent");
   out.length = 0;
-  x.w_route(36, 3 * 4, 1, 9); x.w_route(3 * 4 + 1, 35, 1, 2);      // track 4 listens for channel 9 always, and sends on channel 2: so it can be seen to play
+  x.w_route(36, 3 * 4, 1, 9); x.w_audiofrom(3, -1, 1); x.w_route(3 * 4 + 1, 35, 1, 2);      // track 4 hears channel 9, always (Monitor IN), and sends on channel 2: so it can be seen to play
   x.w_midiin(1, 0x98, 64, 90); run(2);
   x.w_midiin(1, 0x88, 64, 0); run(2);
   x.w_midiin(-1, 0x91, 65, 90); run(2);
   ok("a note that comes in is played by the chosen track and by a track that listens for its channel", out.filter((e) => e.st === 0x93 && e.d1 === 64).length === 1 && out.filter((e) => e.st === 0x91 && e.d1 === 64).length === 1 && out.filter((e) => e.st === 0x81).length === 1
-    && !out.some((e) => e.d1 === 65) && M().tracks[3].mi === 9, "channel 9 with track 2 chosen: out again on channel 4 (track 2) and channel 2 (track 4); channel 2 with nothing chosen: nobody");
+    && !out.some((e) => e.d1 === 65) && M().tracks[3].mi === 9 && M().tracks[3].mon === 1, "channel 9 with track 2 chosen: out again on channel 4 (track 2, Monitor AUTO) and channel 2 (track 4, Monitor IN); channel 2 with nothing chosen: nobody");
+  { // MIDI From's source, the control channel, Monitor OFF, MIDI To's device (as Live's In/Out), and a file from before them
+    const n4 = () => out.filter((e) => e.st === 0x91 && e.d2 > 0).length, hit = (src, st = 0x98) => { out.length = 0; x.w_midiin(-1, st, 70, 90, src); run(2); x.w_midiin(-1, st & 0xEF, 70, 0, src); run(2); return n4(); };
+    x.w_mididev(3, 0, "KEYSTEP 37");
+    const fromKey = hit("KEYSTEP 37"), fromOther = hit("MINILOGUE XD"), fromMove = hit("");
+    x.w_midictl(5);
+    out.length = 0; x.w_midiin(3, 0x94, 71, 90, "MINILOGUE XD"); run(2); x.w_midiin(3, 0x84, 71, 0, "MINILOGUE XD"); run(2);
+    const ctl = out.filter((e) => e.st === 0x91 && e.d1 === 71 && e.d2 > 0).length, ctlNot = (out.length = 0, x.w_midiin(-1, 0x94, 72, 90, "KEYSTEP 37"), run(2), x.w_midiin(-1, 0x84, 72, 0, "KEYSTEP 37"), run(2), out.filter((e) => e.d1 === 72 && e.d2 > 0).length);
+    ok("a track hears only its MIDI From's source, and the control channel plays the chosen track from any device", fromKey === 1 && fromOther === 0 && fromMove === 0 && ctl === 1 && ctlNot === 0 && M().ctlch === 5 && M().tracks[3].mfrom === "KEYSTEP 37",
+      "from its source " + fromKey + ", from another " + fromOther + ", from the Move's socket " + fromMove + "; on control channel 5 with track 4 chosen " + ctl + ", with none chosen " + ctlNot);
+    x.w_audiofrom(3, -1, 0);
+    const off = hit("KEYSTEP 37");
+    x.w_audiofrom(3, -1, 1); x.w_mididev(3, 1, "MINILOGUE XD");
+    out.length = 0; x.w_midiin(-1, 0x98, 73, 90, "KEYSTEP 37"); run(2);
+    const tagged = out.filter((e) => e.st === 0x91 && e.d1 === 73);
+    ok("Monitor OFF hears nothing, and a note out names its track, whose MIDI To picks the device", off === 0 && tagged.length === 1 && tagged[0].t === 3 && M().tracks[3].mto === "MINILOGUE XD", "Monitor OFF: " + off + "; out with track " + (tagged[0] ? tagged[0].t : "-"));
+    x.w_midiin(-1, 0x88, 73, 0, "KEYSTEP 37"); run(2);
+    const old = JSON.parse(x.text());
+    delete old.midi; old.tracks[3].mon = 0; old.tracks[3].mi = 17; old.tracks[2].mon = 0; delete old.tracks[3].mfrom; delete old.tracks[3].afrom; old.tracks[3].ain = 0;
+    x.load(JSON.stringify(old));
+    const k3 = M().tracks[3], k2 = M().tracks[2];
+    ok("a file from before MIDI From and Monitor plays as it did", k3.mon === 1 && (k3.mi | 0) === 0 && k3.afrom === 12 && (k3.ain | 0) === 0 && k2.mon === 2 && M().midi === 2,
+      "a track that listened always: Monitor " + k3.mon + ", every channel, no sound let in (" + k3.afrom + "); one that played while chosen: Monitor " + k2.mon);
+  }
   // the input into a track
   const wave = (i) => 0.25 * Math.sin(i / 13);
   let pk0 = 0, pk1 = 0, pk2 = 0;
@@ -995,8 +1366,8 @@ const KICK = [0, 8], SNARE = [4, 12], HAT = [2, 6, 10, 14];
   peak(20); pk1 = peak(40);
   x.w_route(37, 5 * 4 + 2, 0);
   peak(20); pk2 = peak(40);
-  ok("the input is heard only through a track told to hear it", pk0 < 1e-5 && Math.abs(pk1 - 0.2996) < 0.005 && pk2 < 1e-5 && (M().tracks[5].ain | 0) === 0,
-    "level out " + pk0.toFixed(5) + " with no route, " + pk1.toFixed(4) + " heard through track 6 (the wave of 0.25 at the fader's 0.81 is 0.2025, which the way out bends to 0.2996), " + pk2.toFixed(5) + " with the route taken away");
+  ok("the input is heard only through a track told to hear it", pk0 < 1e-5 && Math.abs(pk1 - 0.2025) < 0.005 && pk2 < 1e-5 && (M().tracks[5].ain | 0) === 0,
+    "level out " + pk0.toFixed(5) + " with no route, " + pk1.toFixed(4) + " heard through track 6 (the wave of 0.25 at the fader's 0.81 is 0.2025, which the way out leaves as it is: 7.5), " + pk2.toFixed(5) + " with the route taken away");
   x.w_tracktype(7, 3); x.w_route(7 * 4 + 1, 35, 1, 1);
   ok("an audio track's notes cannot go out: it has none", !x.last.ok && /no notes/.test(x.last.err), JSON.stringify(x.last.err));
 }
@@ -1136,7 +1507,7 @@ const KICK = [0, 8], SNARE = [4, 12], HAT = [2, 6, 10, 14];
   const M = () => x.model(), T = () => M().tracks[0], lays = (pad) => T().devices.filter((q) => q.role === "layer" && q.pad === pad), padDev = (pad) => find(T().devices, "pad", pad);
   const what = (pad) => { const d = padDev(pad); return d ? d.path + "/" + d.id + "/" + lays(pad).length : "-"; }, all = () => [0, 1, 2, 20].map(what).join(" ");
   const loud = (pad) => { let s = 0, n = 0; x.w_pad(0, 36 + pad, 100); x.play(120, (b, f) => { for (let i = 0; i < 128; i++) { s += f[i] * f[i]; n++; } }); x.w_pad(0, 36 + pad, 0); x.play(200); return Math.sqrt(s / n); };
-  const place = x.w_layer(0, 1, 0); x.w_padsrc(0, place, 1, 6); x.w_layer(0, 1, 7, 1, 1);      // pad 2: a second layer, muted
+  x.fl = 3; const place = x.w_layer(0, 1, 0); x.w_padsrc(0, place, 1, 6); x.w_layer(0, 1, 7, 1, 1); x.fl = undefined;      // pad 2: a second layer, muted (as a project opened has it: no step of undo, docs/M0-AUDIT.md 132)
   x.w_padmute(0, 0, 1);
   const s0 = all(), l0 = loud(1), m0 = T().pmute;
   x.w_padswap(0, 0, 1);
@@ -1233,6 +1604,200 @@ const KICK = [0, 8], SNARE = [4, 12], HAT = [2, 6, 10, 14];
   ok("a new project's tracks are empty and silent; a device is added, taken out and brought back by undo, and an empty track is kept in the file",
     types === "44444444" && none && quiet === 0 && t0 === 0 && e !== e0 && loud > 0.01 && gone === 4 && nn === 1 && back === "0/true" && first === "44" && read === "02444444",
     [types, none, quiet, t0 + "/" + e + " not " + e0, loud.toFixed(3), gone, nn, back, first, read].join(" | "));
+}
+{ // devices group 5 (docs/M0-AUDIT.md 145): CHORALROOT, RAKE and GRIII as the page adds and writes them
+  const x = engine(), M = () => x.model(), D = (i) => find(M().tracks[1].devices, "midi", i), panel = (i) => { const d = D(i), y = d && x.cat.byType.get(d.type); return y ? y.panel : ""; };
+  x.w_mfx(1, 1, -1, 12); x.w_mfx(1, 1, -1, 13); x.w_mfx(1, 1, -1, 14);
+  const kinds = [0, 1, 2].map(panel).join(" "), keys = D(0).blob[0], kick = D(2).blob[3];
+  x.fl = 0; x.w_mblob(1, 18, 0, 2 | 32); x.fl = undefined;          // CHORALROOT's keys: MIN and M7, a step of undo
+  x.fl = 0; x.w_mblob(1, 19, 1, 500); x.w_mblob(1, 19, 0, 1); x.fl = undefined;     // RAKE pushed by the hand: no step of undo
+  const spun = D(1).blob[0];
+  x.w_undo(0);                                          // the last step: the chord keys, not the push
+  const after = D(0).blob[0] + "/" + ((D(1).blob || [])[0] | 0);
+  ok("CHORALROOT, RAKE and GRIII added with their data; a chord key is a step of undo, a push of RAKE's pick is not (undo after it takes back the keys)",
+    kinds === "choralroot rake griii" && keys === 4 && kick === 36 && spun === 1 && after === "4/0", [kinds, keys, kick, spun, after].join(" | "));
+}
+{ // devices group 6 (docs/M0-AUDIT.md 147): ZONES as the page adds and changes its zones
+  const x = engine(), M = () => x.model(), S2 = () => find(M().tracks[1].devices, "src"), panel = () => { const d = S2(), y = d && x.cat.byType.get(d.type); return y ? y.panel : ""; };
+  x.w_engine(1, 6, 0);                                  // ZONES (core.h EN_ZONES)
+  x.fl = 0;
+  const a = x.w_zone(1, 1, 60, 64, 0, "page:low.wav"), b = x.w_zone(1, 1, 40, 40, 0, "page:high.wav");
+  x.w_zone(1, 0, a, 1, 50);                             // HIGH set below LOW: LOW goes with it
+  x.w_zone(1, 3, 2, 0, 3);                              // group 3 chooses at random
+  x.fl = undefined;
+  const d = S2(), z0 = d.zones[0].z, view = new Int32Array(x.memory.buffer, x.w_zones(1), 4)[0];
+  x.w_undo(0);
+  const trigAfter = (S2().groups[2] || [])[0];
+  ok("ZONES is added by the page; a zone added names its sound, a range keeps its ends in order, a group's TRIGGER is kept and undone",
+    panel() === "zones" && a === 0 && b === 1 && d.zones.length === 2 && d.zones[1].path === "page:high.wav" && z0[0] === 50 && z0[1] === 50 && d.groups[2][0] === 3 && view === -1 && trigAfter === 0,
+    [panel(), a, b, d.zones.length, d.zones[1].path, z0.slice(0, 3).join(","), JSON.stringify(d.groups[2]), view, trigAfter].join(" | "));
+}
+{ // a table dropped on WAVES is kept at its file's own rate, so its frames of 2048 are the file's (review E5: the page made it 44.1 kHz first)
+  const x = engine();
+  x.w_engine(1, 9, 0);                                  // WAVES (core.h EN_WAVES)
+  const pcm = new Float32Array(2048 * 4); for (let i = 0; i < pcm.length; i++) pcm[i] = Math.sin(2 * Math.PI * (i % 2048) / 2048) * (1 + Math.floor(i / 2048)) / 4;
+  x.w_sample(1, 0, pcm, "TABLE48", 1, 48000);
+  const rate = x.w_soundrate ? x.w_soundrate(1, 0) : 44100, n = x.w_soundlen(1, 0);
+  ok("a WAVES table keeps its own rate and its frames as they were", x.last.ok && rate === 48000 && n === 2048 * 4, "rate " + rate + ", frames " + n);
+}
+{ // export with its sounds bundles a ZONES' sounds too, and the project then points at the copies (review A2)
+  const x = engine(), S2 = () => find(x.model().tracks[1].devices, "src");
+  x.w_engine(1, 6, 0); x.w_zone(1, 1, 60, 64, 0, "page:low.wav"); x.w_zone(1, 1, 40, 40, 0, "page:high.wav");
+  const text = JSON.stringify({ name: "Z", tracks: [{ type: 0, devices: [] }, { type: 0, devices: [S2()] }] }), refs = refsOf(JSON.parse(text));
+  const sounds = new Map([["1:0", { file: "LOW-00000001.wav", bytes: new Uint8Array(8) }], ["1:1", { file: "HIGH-00000002.wav", bytes: new Uint8Array(8) }]]);
+  const b = bundle(text, sounds, "z"), back = await unbundle(b.zip), zs = back ? find(back.model.tracks[1].devices, "src").zones.map((q) => q.path) : [];
+  ok("export with its sounds takes a ZONES' sounds: each zone's file is in the zip and the zone points at it", refs.length === 2 && refs.every((r) => r.zone) && b.kept === 2 && back && back.sounds.has("LOW-00000001.wav") && back.sounds.has("HIGH-00000002.wav") && zs.join() === "proj:LOW-00000001.wav,proj:HIGH-00000002.wav",
+    refs.length + " named, " + b.kept + " kept; zones now " + zs.join(", "));
+}
+{ // the song's place counts from where Play began, though the clock ran on while it was stopped (docs/M0-AUDIT.md 146)
+  const x = engine();
+  x.w_new(); x.play(Math.round(BAR * 0.6));              // stopped a while: the clock is past the second beat
+  x.w_play(1); x.play(8);
+  const s = x.state(), at = (s[2] + 1) + "." + (s[3] + 1) + "." + (s[4] + 1);
+  x.play(BAR + 20);
+  const s2 = x.state(), later = (s2[2] + 1) + "." + (s2[3] + 1);
+  x.w_play(0);
+  ok("after Play the song's place starts at 1.1.1, and a bar on is 2.1", at === "1.1.1" && later === "2.1", at + " | " + later);
+}
+{ // EVIL GENIUS (docs/DEVICES-PLAN.md 5.5): a note's samples in the page the same as the engine's own checks give, and the Move's
+  const x = engine(), h = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../tools/evilhash.h"), "utf8");
+  const want = (n) => parseInt(h.match(new RegExp(n + " 0x([0-9a-f]+)u"))[1], 16) >>> 0;
+  const a = x.w_evilhash(0) >>> 0, b = x.w_evilhash(26) >>> 0;
+  ok("EVIL GENIUS: a note's samples here are the native engine's and the Move's", a === want("EV_HASH_INIT") && b === want("EV_HASH_P26"), a.toString(16) + " " + b.toString(16) + " (tools/evilhash.h: " + want("EV_HASH_INIT").toString(16) + " " + want("EV_HASH_P26").toString(16) + ")");
+}
+{ // EVIL GENIUS's room (docs/DEVICES-PLAN.md 7.3): the page reads the engine's view (w_evil) at the places core/evil.h has
+  // them and at the length the worklet asks for; a note held, the agent stands on it, and a higher note after it stands him higher
+  const here = dirname(fileURLToPath(import.meta.url)), x = engine();
+  const len = +((/w_evil\(t\), (\d+)\)/.exec(readFileSync(join(here, "js/worklet.js"), "utf8")) || [])[1]);
+  const [RUN, ROOM, RHEAD, RPLAT, RNP] = (/RUN: (\d+), ROOM: (\d+), RHEAD: (\d+), RPLAT: (\d+), RNP: (\d+)/.exec(readFileSync(join(here, "js/main.js"), "utf8")) || []).slice(1).map(Number), NOTES = RUN + 6;
+  x.solo(1); x.w_engine(1, 11, 0);
+  const view = () => new Float32Array(x.memory.buffer, x.w_evil(1), len).slice();
+  x.w_pad(1, 48, 100); x.play(60); const a = view();
+  x.w_pad(1, 48, 0); x.play(10); x.w_pad(1, 67, 100); x.play(60); const b = view(); x.w_pad(1, 67, 0); x.play(20);
+  ok("EVIL GENIUS: the page reads the room where the engine puts it, and the agent stands higher on a higher note",
+    len === ROOM + RHEAD + RNP * RPLAT && ROOM === NOTES + 36 && a[RUN + 5] === 1 && a[NOTES] === 48 && a[NOTES + 2] === -1 && b[NOTES] === 67 && b[NOTES + 3] === 48 && a[ROOM + 8] >= 1 && b[ROOM + 1] > a[ROOM + 1],
+    "view " + len + " numbers, the room at " + ROOM + "; C3 held: " + a[RUN + 5] + " note, height " + (a[ROOM + 1] || 0).toFixed(2) + "; G4 after it: " + (b[ROOM + 1] || 0).toFixed(2));
+}
+{ // CHORALROOT's chord names: the page's rule is the Move's (review G, 153): the same table as tools/mfxtest.c checks z_chord_name with
+  const src = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../tools/mfxtest.c"), "utf8");
+  const body = src.slice(src.indexOf("const char *want; } N[] = {"), src.indexOf("};", src.indexOf("const char *want; } N[] = {")));
+  const rows = [...body.matchAll(/\{ (-?\d+), (-?\d+), (-?\d+), "([^"]*)" \}/g)];
+  const bad = rows.filter((m) => chordName(+m[1], +m[2], +m[3]) !== m[4]).map((m) => chordName(+m[1], +m[2], +m[3]) + " for " + m[4]);
+  ok("CHORALROOT: the page names chords as the Move does", rows.length >= 10 && !bad.length, rows.length + " names" + (bad.length ? ": " + bad.join(", ") : ""));
+}
+{ // no instruction drawn on a device: what to do is the Info box's (review H, 153): EVIL's registers, QUARTET's PATCH
+  const src = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "js/main.js"), "utf8");
+  const drawn = ["PLAY A NOTE TO SEE THEM WRITTEN", "FLIP TO PATCH"].filter((w) => new RegExp("text\\([^;]*\"[^\"]*" + w).test(src));
+  ok("EVIL's registers and QUARTET's PATCH draw no instruction (it is in the Info box)", !drawn.length, drawn.join(" | ") || "none drawn");
+}
+{ // words on devices are whole (review H, 153): measured in Silkscreen, the face devices are written in
+  const src = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "js/main.js"), "utf8");
+  const { SILK } = await import("./js/silk.js");
+  const cols = SILK.map((q, i) => q || SILK[i - 32]), adv = cols.map((q) => q.length + 1);
+  const tw = (s) => { s = String(s).toUpperCase(); if (!s) return -1; let w = 0; for (const ch of s) w += adv[ch.charCodeAt(0) - 32] || 6; return w - 2; };
+  const fitw = (s, w) => { s = String(s); while (s && tw(s) >= w) s = s.slice(0, -1); return s; };
+  const fsrc = /function fitv\(s, w\) \{[\s\S]*?\n\}/.exec(src);
+  const fitv = fsrc && new Function("tw", "fitw", fsrc[0] + "; return fitv;")(tw, fitw);
+  const times = fitv ? [["300 MS", "0.30S"], ["1000 MS", "1.00S"], ["5 MS", "5 MS"], ["12000 MS", "12.0S"], ["300 MS", "0.3S", 20]].filter(([v, want, w = 26]) => fitv(v, w) !== want).map(([v, want, w = 26]) => v + " -> " + fitv(v, w) + ", not " + want) : ["no fitv"];
+  ok("a time with no room is said in seconds, not cut (JUNE's ENV: 300M, 1000)", !times.length, times.join(", "));
+  const num = (re) => { const m = re.exec(src); return m ? m.slice(1).map(Number) : null; };
+  const st = /words = \["NEAREST", "STRING 1", "STRING 2", "STRING 3", "STRING 4", "STRING 5", "STRING 6"\]/.test(src) && /fitw\(cur \? "S " \+ cur : "NEAR", 31\)/.test(src);
+  ok("STRUM's STRING is a list in MORE (11.14): NEAREST and STRING 1 whole in the list, its chip's short word fits", st && tw("NEAR") < 31 && tw("S 6") < 31, st ? "the list and its chip" : "not found");
+  const cr = /const kx2 = px \+ 48 \+ \(k % 3\) \* (\d+) - (\d+), ky[\s\S]{0,200}?knobCell\(dv, P\(e\[1\]\), kx2, ky, e\[2\], (\d+),/.exec(src), longest = Math.max(...["PATTERN", "AMOUNT", "CHANCE", "ROTATE"].map(tw));
+  const crRows = [["DIV", "ORDER", "RANGE"], ["GATE", "SWING", "CHANCE"], ["DIV", "PATTERN", "RANGE"], ["GATE", "ROTATE", "SWING"], ["RATE", "DIR", "RANGE"], ["AMOUNT"], ["GATE"]];      // (SLOP, STRUM and HARP have CHANCE in the last column, a cell clear of the rest)
+  const crTouch = cr ? crRows.flatMap((r) => r.slice(1).map((l, k) => [r[k], l])).filter(([a, b]) => (tw(a) + tw(b)) / 2 + 2 > +cr[1]) : [];
+  ok("CHORALROOT's perform values are named whole, a gap between (CHANC)", cr && +cr[3] - 2 > longest && !crTouch.length, cr ? "cells " + cr[3] + " wide, " + cr[1] + " apart; touching: " + crTouch.map((q) => q.join("/")).join(", ") : "not found")
+  const rk = /inl\(dv, P\(9\), x, y \+ 116, 100, "QUANT", c(?:, (\d+))?\)/.exec(src), lw = rk ? +(rk[1] || 34) : 0;
+  ok("RAKE's STYLE and QUANT values stand apart from their names", lw - Math.max(tw("STYLE"), tw("QUANT")) >= 5, lw + " for " + tw("QUANT"));
+  const kb = num(/button\(sx \+ 52, by - 14, (\d+), 10, "KEEP B"/);      // (KEEP B moved beside the large view's scene slider: 11.14)
+  ok("GRIII's KEEP B is whole, beside the scene slider (11.14)", kb && kb[0] - 2 > tw("KEEP B"), kb ? kb[0] + " wide" : "not found")
+}
+{ // a macro is the track's, and a rack goes on any track (docs/DEVICES-PLAN.md 7.4): one macro on the synth's cutoff, the delay's
+  // time and the arp's rate (the last two move in steps); all three move with it and are heard; through a preset and undo
+  // it keeps its hold; saved as a rack and loaded onto a kit track, which becomes a synth track as one step of undo, the
+  // macro still moves all three
+  const x = engine(), cat = x.cat, M = () => x.model(), t = M().tracks.findIndex((T) => T.type === 0), kt = M().tracks.findIndex((T) => T.type === 2);
+  const dev = (tt, role) => M().tracks[tt].devices.find((d) => d.role === role), par = (d, label) => cat.byType.get(d.type).params.find((q) => q.label === label);
+  x.w_insadd(t, -1, cat.effects.find((q) => q.name === "DELAY").kind);
+  x.w_mfx(t, 1, -1, 7);
+  const three = (tt) => [[dev(tt, "src"), "CUTOFF"], [dev(tt, "ins"), "TIME"], [dev(tt, "midi"), "RATE"]].map(([d, l]) => ({ d, q: d && par(d, l) }));
+  const vals = (tt) => three(tt).map(({ d, q }) => { const n = M().tracks[tt].devices.find((e) => e.id === d.id); return n.p[q.id]; });
+  const got = three(t), have = got.every((g) => g.d && g.q);
+  if (have) got.forEach(({ d, q }) => x.w_map(t, d.id, q.id, 2, 0, 0, q.kind === 0 ? 0.6 : 0.9));
+  const mapped = have && got.every(() => x.last && x.last.ok);
+  x.w_macro(t, 0, 0); const lo = vals(t);
+  const loud = () => { let s = 0; for (let b = 0; b < 200; b++) { const f = new Float32Array(x.memory.buffer, x.w_render(128), 256); for (let i = 0; i < 256; i++) s += f[i] * f[i]; } return s; };
+  x.w_pad(t, 60, 100); const a0 = loud();
+  x.w_macro(t, 0, 1); const hi = vals(t), a1 = loud(); x.w_pad(t, 60, 0);
+  const moved = have && lo.every((v, i) => v !== hi[i]);
+  ok("one macro moves the synth's cutoff, the delay's time and the arp's rate (two of them in steps), and is heard", mapped && moved && a0 !== a1,
+    (have ? "" : "a device or value not found; ") + "at 0 " + JSON.stringify(lo) + ", at 1 " + JSON.stringify(hi) + "; heard " + a0.toFixed(2) + " / " + a1.toFixed(2));
+  const before = vals(t);
+  x.w_engine(t, M().tracks[t].engine, 1); const pre = vals(t);
+  x.w_undo(0); const und = vals(t);
+  ok("a macro keeps its hold through a preset loaded into the instrument and through undo (review A4)", JSON.stringify(pre) === JSON.stringify(before) && JSON.stringify(und) === JSON.stringify(before),
+    "held " + JSON.stringify(before) + "; after a preset " + JSON.stringify(pre) + "; after undo " + JSON.stringify(und));
+  const c = chainOf(M(), t, cat, "WARM PAD");
+  x.w_presetload(kt, -1, c.text, true); const asked = !x.last.ok;
+  const clips = JSON.stringify(M().tracks[kt].clips);
+  x.w_presetload(kt, -1, c.text, true, true);
+  const conv = x.last.ok && M().tracks[kt].type === 0 && JSON.stringify(M().tracks[kt].clips) === clips;
+  const three2 = three(kt), have2 = three2.every((g) => g.d && g.q);
+  x.w_macro(kt, 0, 0); const lo2 = have2 ? vals(kt) : []; x.w_macro(kt, 0, 1); const hi2 = have2 ? vals(kt) : [];
+  const still = have2 && lo2.every((v, i) => v !== hi2[i]);
+  x.w_undo(0);
+  ok("a synth's rack on a kit track is refused unless the track is converted; converted, its clips stay, the macro moves all three, and one undo gives the kit back",
+    asked && conv && still && M().tracks[kt].type === 2, "refused first: " + asked + "; converted: " + conv + "; at 0 " + JSON.stringify(lo2) + ", at 1 " + JSON.stringify(hi2) + "; after undo the track is type " + M().tracks[kt].type);
+}
+{ // QUARTET's patching (docs/DEVICES-PLAN.md 9.9): the one answer to "where would it go", and the rope. The page's own
+  // drag of every output to every input is ?selftest in the browser (main.js); here the rules it stands on
+  const pts = [];
+  for (let r = 0; r < 4; r++) for (let c = 0; c < 12; c++) pts.push({ key: (c % 3 ? "i" : "o") + (r * 12 + c), out: c % 3 === 0, x: 20 + c * 30, y: 20 + r * 22, vis: !(r === 3 && c > 8) });
+  let right = 0, none = 0, hidden = 0, kind = 0, n = 0;
+  for (const p of pts) for (const [dx, dy] of [[0, 0], [5, 7], [-8, 3], [9, -9]]) {
+    n++;
+    const got = pickPoint(pts, p.out, p.x + dx, p.y + dy);
+    if (!p.vis) { if (!got || got.key !== p.key) hidden++; continue; }
+    if (got && got.key === p.key) right++;
+    if (got && !!got.out !== p.out) kind++;
+  }
+  for (const p of pts) if (pickPoint(pts, !p.out, p.x, p.y) && pickPoint(pts, !p.out, p.x, p.y).key === p.key) kind++;
+  none = pickPoint(pts, false, 20 + 1.5 * 30, 20 + 11) === null ? 1 : 0;      // (between rows and columns: no point within reach)
+  const vis = pts.filter((p) => p.vis).length * 4;
+  ok("a held plug takes the nearest point of the kind it goes into, within reach, and never one that cannot be seen (9.9)", right === vis && kind === 0 && hidden === (pts.length * 4 - vis) && none === 1,
+    right + " of " + vis + " aims, up to " + REACH + " dots off, took the point aimed at; " + kind + " took a point of the wrong kind; " + hidden + " aims at hidden points took nothing there; between points: " + (none ? "nothing" : "SOMETHING"));
+  const r = new Rope(16), a = [10, 10], b = [200, 30];
+  let moved = 0;
+  for (let f = 0; f < 600; f++) if (r.step(a, b, 60)) moved++;
+  const low = r.lowest(), ends = Math.hypot(r.p[0][0] - a[0], r.p[0][1] - a[1]) + Math.hypot(r.p[15][0] - b[0], r.p[15][1] - b[1]);
+  const below = r.p.some((q) => q[1] > 60.001);
+  let woke = r.step([12, 10], b, 60);
+  ok("a cable is a rope: pinned on its points, hanging under them, never below the panel, still at rest and stirred when an end moves (9.9)", ends < 1e-6 && low[1] > 30 && !below && moved < 600 && woke,
+    "ends off their points by " + ends.toFixed(6) + "; lowest at " + low[1].toFixed(1) + " (ends at 10 and 30, floor 60); worked out in " + moved + " of 600 frames before it rested; moved again when an end moved: " + woke);
+}
+{ // HARMONOSCOPE's names (docs/HARMONOSCOPE.md; core/hscope.c is the same rule): the board's progression in C minor
+  const CMIN = [0, 2, 3, 5, 7, 8, 10], key = (ps) => [ps.reduce((m, p) => m | 1 << (p % 12), 0), ps[0] % 12];
+  const want = [[[48, 51, 55, 58, 62], "Cm9", "i9", "DO RE ME SOL TE"], [[44, 48, 51, 55, 62], "A♭maj7♯11", "VImaj7♯11", "LE DO RE ME SOL"],
+    [[50, 53, 56, 60], "Dm7♭5", "iiø7", "RE FA LE DO"], [[43, 47, 50, 53, 56], "G7♭9", "V7♭9", "SOL LE TI RE FA"], [[46, 51, 55], "E♭maj/B♭", "III6/4", "TE ME SOL"],
+    [[47, 51, 54, 58], "Bmaj7", "out of key", "TI RI FI LI"], [[48, 52, 55, 57], "C6", "Iadd6", "DO MI SOL LA"]];
+  const bad = want.filter(([ps, nm, ro, so]) => { const [m, b] = key(ps), c = hsName(m, b, 0, CMIN, false); return c.name !== nm || c.roman !== ro || c.solf.join(" ") !== so; })
+    .map(([ps, nm]) => { const [m, b] = key(ps), c = hsName(m, b, 0, CMIN, false); return nm + " came out " + c.name + " " + c.roman + " " + c.solf.join(" "); });
+  const g = hsName(key([50, 53, 56, 60])[0], 2, 7, [0, 2, 4, 5, 7, 9, 11], true);
+  ok("HARMONOSCOPE names chords in the project's key: names, Roman numerals, notes spelled by degree, solfege movable and fixed", !bad.length && g.solf.join(" ") === "RE FA LE DO",
+    bad.join("; ") || "all " + want.length + " named as the board has them; in G major with FIXED DO, Dm7♭5 is " + g.solf.join(" "));
+}
+{ // a prebuilt device (devices/prebuilt/README.md) is loaded only with the sha256 written beside it (js/extdev.js)
+  const { createHash } = await import("node:crypto"), te = new TextEncoder();
+  const here = dirname(fileURLToPath(import.meta.url)), bytes = readFileSync(join(here, "devices/modal.wasm"));
+  const vec = [["", "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"], ["abc", "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"],
+    ["abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq", "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1"]];
+  const badv = vec.filter(([t, h]) => sha256(te.encode(t)) !== h).length, len = [55, 56, 63, 64, 65, 1000].filter((n) => { const b = new Uint8Array(n).map((_, i) => i * 7); return sha256(b) !== createHash("sha256").update(b).digest("hex"); }).length;
+  const real = createHash("sha256").update(bytes).digest("hex"), good = prebuiltWhy(bytes, real + "  modal.wasm\n"), other = prebuiltWhy(bytes, "0".repeat(64) + "  modal.wasm\n");
+  const none = prebuiltWhy(bytes, null), junk = prebuiltWhy(bytes, "not a hash\n"), flipped = new Uint8Array(bytes); flipped[100] ^= 1;
+  const changed = prebuiltWhy(flipped, real + "  modal.wasm\n");
+  ok("a prebuilt device loads only when its sha256 is the one beside it: refused with why when it differs, when its bytes changed, when the file is missing or holds no hash",
+    !badv && !len && good === "" && /not the 0000/.test(other) && /no sha256 file/.test(none) && /does not begin/.test(junk) && /its sha256 is/.test(changed),
+    "test vectors " + (vec.length - badv) + "/" + vec.length + ", lengths across a block " + (6 - len) + "/6; MODAL's own: " + JSON.stringify(good) + "; another: " + other + "; one byte changed: " + changed + "; none: " + none);
 }
 console.log(failed ? failed + " FAILED" : "all passed");
 process.exit(failed ? 1 : 0);

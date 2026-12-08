@@ -1,4 +1,6 @@
 /* SPDX-License-Identifier: MPL-2.0 */
+/* This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not
+ * distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 /* The words, spoken: see voice.h. The shared memory's layout is Schwung's (tts_shm.h here restates it); the request
  * and the ring are handled as Schwung's shim side handles them (its src/host/tts_client.c). The whole is RemoteFM1's
  * announce.c, cut to what Feverdream needs. */

@@ -1,4 +1,6 @@
 /* SPDX-License-Identifier: MPL-2.0 */
+/* This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not
+ * distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 /* The recorded-render check (docs/M0-AUDIT.md, M0b). It plays each scene of tools/scenes.h through the engine and
  * compares what came out with a recording kept in tests/golden, so a change that was meant to leave the sound alone
  * can be shown to have left it alone.

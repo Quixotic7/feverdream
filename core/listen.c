@@ -1,4 +1,6 @@
 /* SPDX-License-Identifier: MPL-2.0 */
+/* This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not
+ * distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 /* Listening (docs/M0-AUDIT.md 59): the host's whole output, as it goes to its own way out, handed to pages that ask to
  * hear it. The design is RemoteFM1 for Move's (its listen.c): the thread that makes the sound copies each finished
  * block into a ring that only it writes and only the server's thread reads, whole blocks or none; and, while a
@@ -17,13 +19,14 @@
 static int16_t g_ring[LR * 2];
 static volatile uint32_t g_w, g_r;      /* frames ever written, frames ever read */
 static volatile int g_on, g_mute;
+static volatile int g_keep;             /* the player asked for the Move's own sound back (settings, SOUND): a listening page no longer quiets it, until no page listens */
 static volatile uint32_t g_tapped, g_dropped;
 static int32_t g_gain = 32768;          /* the audio thread's: what of the block the host itself plays, of 32768 */
 
 void fd_listen_tap(int16_t *out, int frames)
 {
     const int on = __atomic_load_n(&g_on, __ATOMIC_ACQUIRE);
-    const int32_t target = on && __atomic_load_n(&g_mute, __ATOMIC_ACQUIRE) ? 0 : 32768;
+    const int32_t target = on && __atomic_load_n(&g_mute, __ATOMIC_ACQUIRE) && !__atomic_load_n(&g_keep, __ATOMIC_ACQUIRE) ? 0 : 32768;
     int i;
     if (frames <= 0)
         return;
@@ -55,6 +58,8 @@ void fd_listen_set(int listeners, int mute)
     if (listeners > 0 && !was)                          /* the first listener: nothing old is heard (nothing is being written now) */
         __atomic_store_n(&g_r, __atomic_load_n(&g_w, __ATOMIC_ACQUIRE), __ATOMIC_RELEASE);
     __atomic_store_n(&g_mute, listeners > 0 && mute, __ATOMIC_RELEASE);
+    if (listeners <= 0)
+        __atomic_store_n(&g_keep, 0, __ATOMIC_RELEASE);
     __atomic_store_n(&g_on, listeners > 0, __ATOMIC_RELEASE);
 }
 
@@ -69,6 +74,23 @@ int fd_listen_read(int16_t *dst, int frames)
     memcpy(dst + first * 2, g_ring, ((uint32_t)frames - first) * 4);
     __atomic_store_n(&g_r, r + (uint32_t)frames, __ATOMIC_RELEASE);
     return 1;
+}
+
+/* What keeps the host's own sound quiet now (the settings' SOUND row): 0 nothing; 1 its test mode, at fd_host_test_vol
+ * percent; 2 a page that listens and wants it quiet. The test mode is the host's (plat/move): it gives the two hooks */
+int (*fd_host_test_vol)(void);
+void (*fd_host_test_off)(void);
+int fd_sound_held(void)
+{
+    if (fd_host_test_vol && fd_host_test_vol() < 100)
+        return 1;
+    return __atomic_load_n(&g_on, __ATOMIC_ACQUIRE) && __atomic_load_n(&g_mute, __ATOMIC_ACQUIRE) && !__atomic_load_n(&g_keep, __ATOMIC_ACQUIRE) ? 2 : 0;
+}
+void fd_sound_free(void)                                /* both let go: the test mode off, and no page keeps the host quiet */
+{
+    if (fd_host_test_off && fd_host_test_vol && fd_host_test_vol() < 100)
+        fd_host_test_off();
+    __atomic_store_n(&g_keep, 1, __ATOMIC_RELEASE);
 }
 
 void fd_listen_stats(uint32_t *tapped, uint32_t *dropped, int *on, int *mute)

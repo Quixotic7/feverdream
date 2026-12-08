@@ -1,3 +1,6 @@
+/* SPDX-License-Identifier: MPL-2.0 */
+/* This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not
+ * distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 /* The control layer: surface events in, commands and the focus record out (docs/ARCHITECTURE.md 6). It reads the
  * project and the sequencer and writes neither: every change is a command, the one a page sends for the same change
  * (docs/M0-AUDIT.md 33). The gestures are those of docs/DESIGN.md; section numbers in the comments are that document's.
@@ -16,7 +19,11 @@
 #include "ctl.h"
 #include "multi.h"
 #include "tone.h"
+#include "quartet.h"
 #include "elasti.h"
+#include "waves.h"
+#include "strum.h"
+#include "evil.h"
 
 fd_ctl C;
 
@@ -34,25 +41,142 @@ static const char *const RET_NAME[3] = { "DELAY", "REVERB", "CHORUS" };
  * added is on it at once. PADS is not on it: Shift + Step 8 */
 int c_chain(int t, int out[NCHAIN])
 {
-    const int nfx = m_insert_n(&P.t[t]);
+    const int nfx = m_insert_n(&P.t[t]), nm = m_mfx_n(&P.t[t]);
     int n = 0, s;
-    out[n++] = DV_SEQ, out[n++] = DV_SOUND;
+    out[n++] = DV_SEQ;
+    if (P.t[t].type != TY_AUDIO) {                      /* its MIDI effects, which a note passes before the sound, and their + (docs/DEVICES-PLAN.md 1.1.1) */
+        for (s = 0; s < nm; s++)
+            out[n++] = DV_MFX1 + s;
+        if (nm < FD_NMFX)
+            out[n++] = DV_MADD;
+    }
+    out[n++] = DV_SOUND;
     for (s = 0; s < nfx; s++)
         out[n++] = DV_OF_SLOT(s);
     if (nfx < FD_NINS)
         out[n++] = DV_ADD;                              /* the +: while there is room for one more */
     out[n++] = DV_MIX;
+    if (P.t[t].type != TY_EMPTY) {                      /* past MIX, its modulators and their + (docs/DEVICES-PLAN.md 1.2.2) */
+        const int nmo = m_mod_n(&P.t[t]);
+        for (s = 0; s < nmo; s++)
+            out[n++] = DV_MOD1 + s;
+        if (nmo < FD_NMOD)
+            out[n++] = DV_MODADD;
+    }
     return n;
 }
 enum { ADDI_KIT = 200, ADDI_SMP, ADDI_AUDIO };          /* in the list of what an empty track can be given, beside the synths' own numbers */
 static const char *addi_name(int e) { return e == ADDI_KIT ? "KIT" : e == ADDI_SMP ? "SAMPLER" : e == ADDI_AUDIO ? "AUDIO" : dev_engine(e)->name; }
 static const fd_dev ADD_DEV = { "ADD EFFECT", "Add an effect", 0, 0, 0, 0, 0 };
+static const fd_dev MADD_DEV = { "ADD MIDI FX", "Add a MIDI effect", 0, 0, 0, 0, 0 };
+static const fd_dev MODADD_DEV = { "ADD MOD", "Add a modulator", 0, 0, 0, 0, 0 };
+/* a preset's place (as the engine counts them, core.h FD_PLACE_MFX): the device there on the chosen track */
+static const fd_dev *place_dev(int place)
+{
+    return place < 0 ? dev_of(C.trk, DV_SOUND) : place >= FD_PLACE_MOD ? dev_mod(P.t[C.trk].mod[(place - FD_PLACE_MOD) & (FD_NMOD - 1)]) : place >= FD_PLACE_MFX ? dev_mfx(P.t[C.trk].mfx[(place - FD_PLACE_MFX) & (FD_NMFX - 1)]) : dev_insert(P.t[C.trk].ins[place & (FD_NINS - 1)]);
+}
 
 /* A track's sequencer as the wheel finds it at SEQ. STEP's is the engine's own table: the steps' values and the
  * clip's. TUMBLE's is its shape, four values that are the sequencer's own. A kit's LANES has STEP's pages and one
  * more, LANE: the length, speed and direction of the chosen pad's lane, which are the clip's (cmd.def, LANE_SET). That
  * page's values are described here, since they are no device's */
 int c_tumbling(int t) { return P.t[t].seq == SQ_TUMBLE && P.t[t].type != TY_AUDIO; }
+/* an ARP's front (docs/DEVICES-PLAN.md 2.1): its sixteen steps on the step buttons; a step held, the wheel is its kind
+ * and knob 1 its semitones */
+const char *const C_ARP_KIND[14] = { "AS PLAYED", "REST", "TIE", "REPEAT", "LO -OCT", "HI +OCT", "PWR CHORD", "CHORD",
+    "NOTE 1", "NOTE 2", "NOTE 3", "NOTE 4", "NOTE 5", "NOTE 6" };
+static const char *const ARP_SAY[14] = { "as played", "rest", "tie", "repeat", "low, an octave down", "high, an octave up", "power chord",
+    "chord", "note 1", "note 2", "note 3", "note 4", "note 5", "note 6" };
+int c_mfx_front(int t, int kind)
+{
+    const int s = DV_MFX_SLOT(C.dev[t]);
+    return s >= 0 && C.indev[t] && C.page[t][C.dev[t]] < 0 && P.t[t].mfx[s] == kind && C.mode == MODE_NOTE && !C.trig_view && !C.pads_view && !C.mixer;
+}
+int c_arp_front(int t) { return c_mfx_front(t, MZ_ARP); }
+/* the chord a HARMONOSCOPE at place sl shows (docs/HARMONOSCOPE.md): the one HISTORY points back to, or the one now
+ * (HOLD: the last one); its pitches into p (8 at most). 0: none shown */
+int c_hs_chord(int t, int sl, hs_chord *c, uint8_t *p, int *np)
+{
+    uint8_t v[FD_ZVIEW];
+    const float *pv = P.t[t].mfxp[sl];
+    const int back = (int)lroundf(pv[3]), fixed = pv[2] >= 0.5f;
+    int i, key = 0;
+    *np = 0;
+    if (z_view(t, sl, v) == 0 || v[0] != 'H')
+        return 0;
+    if (back > 0 && back < v[11]) {
+        int b;
+        key = v[12 + 2 * back] | v[13 + 2 * back] << 8, b = key >> 12 & 15;
+        hs_name(key & 0xfff, b, P.root, P.scale, fixed, c);
+        for (i = 0; i < c->n && i < 8; i++)
+            p[i] = (uint8_t)(48 + b + (c->pc[i] - b + 12) % 12), (*np)++;
+        return c->ok;
+    }
+    if (!(v[1] & 1))
+        return 0;
+    for (i = 0; i < v[2] && i < 8; i++)
+        p[i] = v[3 + i], key |= 1 << (v[3 + i] % 12), (*np)++;
+    hs_name(key, v[3] % 12, P.root, P.scale, fixed, c);
+    return c->ok;
+}
+/* EVIL GENIUS's OWN (docs/DEVICES-PLAN.md 5.5): on a PAL page whose WAVE is OWN, the sixteen steps are its steps; a
+ * step held, the wheel is its value, knob 1 LENGTH and knob 2 LOOP */
+int c_ev_own(int t)
+{
+    const fd_track *k = &P.t[t];
+    const int pg = C.page[t][DV_SOUND];
+    if (k->type != TY_SYNTH || k->engine != EN_EVIL || !C.indev[t] || C.dev[t] != DV_SOUND || pg < 0 || pg > 2 || C.mode != MODE_NOTE
+        || C.trig_view || C.pads_view || C.mixer || C.ov)
+        return -1;
+    return (int)lroundf(k->synth[EV_PAL(pg, EVP_WAVE)]) == EVW_OWN ? pg : -1;
+}
+/* QUARTET's ARP / SEQ page with MODE at REC (docs/DEVICES-PLAN.md 9.17, the lead's answer): the step buttons leave
+ * the clip, as for an ARP's front; 14 is REST, 15 TIE, 16 RATCHET, the rest dark and doing nothing. The pads go on
+ * playing notes, which is how steps are put in */
+int c_qt_seqi(int t)
+{
+    const float *v = P.t[t].synth;
+    return (((int)lroundf(v[QT_AOCT]) - 1) % 3 + 3) % 3 * 4 + (((int)lroundf(v[QT_ASEQ]) - 1) % 4 + 4) % 4;
+}
+int c_qt_rec(int t)
+{
+    const fd_track *k = &P.t[t];
+    const fd_dev *d = dev_engine(EN_QUARTET);
+    const int pg = C.page[t][DV_SOUND];
+    if (k->type != TY_SYNTH || k->engine != EN_QUARTET || !C.indev[t] || C.dev[t] != DV_SOUND || C.mode != MODE_NOTE || C.trig_view || C.pads_view || C.mixer || C.ov)
+        return 0;
+    return d && pg >= 0 && pg < d->npage && !strcmp(d->page[pg].name, "ARP SEQ") && (int)lroundf(k->synth[QT_AMODE]) == QA_REC;
+}
+static int cmdq(int op, int t, int c, int dv, int a, int b, int d, float v, const void *blob, int nblob);
+static void qt_rec_key(int t, int a)                    /* REST (1), TIE (2) or RATCHET (3) pressed: put in, and said with the step's number */
+{
+    static const char *const W[4] = { "", "Rest", "Tie", "Ratchet" };
+    const fd_track *k = &P.t[t];
+    const int si = c_qt_seqi(t), len = k->qfresh >> si & 1 ? 0 : k->qlen[si];
+    if (a > 1 && !len) {
+        say("Nothing to %s yet. Play a step first", a == 2 ? "tie" : "repeat");
+        return;
+    }
+    if (a == 1 && len >= FD_QSTEP) {
+        say("Sequence %d is full: %d steps", si % 4 + 1, FD_QSTEP);
+        return;
+    }
+    const int rat = a == 3 ? QS_RAT(k->qs[si][len - 1].meta) % 4 + 1 : 0;   /* (what it is about to become: 1, 2, 3, 4, round again) */
+    cmdq(FC_QT_SEQ, t, -1, -1, a, 0, 0, 0, 0, 0);
+    if (a == 3)                                         /* with its count: "Ratchet 2, step 5" */
+        say("Ratchet %d, step %d", rat, len);
+    else
+        say("%s, step %d", W[a], a == 1 ? len + 1 : len);
+}
+static int own_steps(int t) { return c_qt_rec(t) || c_arp_front(t) || c_mfx_front(t, MZ_CROOT) || c_mfx_front(t, MZ_GRIII) || c_ev_own(t) >= 0; }     /* a front whose steps are its own, not the clip's */
+int c_arp_held(void)                                    /* the arp's step held, or -1 (its own holds: not the clip's) */
+{
+    int i;
+    for (i = 0; i < 16; i++)
+        if (C.arp_down >> i & 1)
+            return i;
+    return -1;
+}
 static int laning(int t) { return P.t[t].seq == SQ_LANES && P.t[t].type == TY_KIT; }
 int c_laning(int t) { return laning(t); }
 static const fd_dev *lanes_dev(void)
@@ -89,7 +213,7 @@ static const fd_dev *seq_dev(int t) { return c_tumbling(t) ? dev_tumble() : lani
  * sends, where it joins the track's effects and its choke group are the pad's routing (core/devices.c, STRIP), kept
  * with the pad whatever it holds: those four are numbered from KP here, their knobs' target is DV_STRIP, and they
  * reach the engine as a page's do, by the routing's own id */
-#define KP 32
+#define KP FD_NSYNV        /* (past every value a pad's device may have: an instrument from outside has up to 128, device.h) */
 /* A sampler's knobs go with its mode (docs/M0-AUDIT.md 70): where 1-SHOT has its fade in and its fade out, CLASSIC has
  * the envelope's attack and decay: the fourth and fifth knobs of MAIN, and the first two of SHAPE. pg: its three pages, a copy */
 static void smp_pages(fd_page *pg, int classic)
@@ -106,20 +230,24 @@ static void smp_fx_names(fd_param *par, const float *p)
 }
 static const fd_dev *kit_dev(int t)
 {
-    static fd_param par[2][KP + PS_NP];                 /* the device's own values (a sampler has 31) and the routing's nine */
-    static fd_page page[2][7];
-    static fd_dev dev[2];
+    static fd_param par[3][KP + PS_NP];                 /* the device's own values (a sampler has 31, one from outside up to 128) and the routing's nine */
+    static fd_page page[3][FD_NSYNV / 8 + 2];
+    static fd_dev dev[3];
+    static int ext_eng = -1;                            /* which instrument from outside dev[2] was made for */
     const fd_slot *cur = &P.t[t].slot[m_cur_slot(&P.t[t])];    /* what the chosen pad's chosen layer holds (docs/M0-AUDIT.md 82) */
-    const int drum = cur->src == SRC_DRUM;
-    if (!dev[drum].name) {
+    const int drum = cur->src == SRC_EXT ? 2 : cur->src == SRC_DRUM;
+    if (!dev[drum].name || (drum == 2 && ext_eng != cur->eng)) {
         const fd_dev *src = dev_of(t, DV_SOUND), *strip = r_type(DT_PADSTRIP)->dev;
         int i, n = src->npar > KP ? KP : src->npar;
         memcpy(par[drum], src->par, sizeof(fd_param) * (size_t)n);
         for (i = 0; i < strip->npar && n < KP + PS_NP; i++, n++)
             par[drum][n] = strip->par[i], par[drum][n].id = KP + strip->par[i].id;
-        for (i = 0; i < src->npage && i < 5; i++)
+        for (i = 0; i < src->npage && i < (drum == 2 ? FD_NSYNV / 8 : 5); i++)
             page[drum][i] = src->page[i];
-        page[drum][i] = (fd_page){ "PAD", 7, { drum ? DR_LEVEL : SM_LEVEL, drum ? DR_PAN : SM_PAN, KP + PS_S1, KP + PS_S2, KP + PS_ENTRY, KP + PS_CHOKE, KP + PS_FX } };
+        if (drum == 2)                                  /* (one from outside: its level and pan are its own business, among its values) */
+            page[drum][i] = (fd_page){ "PAD", 5, { KP + PS_S1, KP + PS_S2, KP + PS_ENTRY, KP + PS_CHOKE, KP + PS_FX } }, ext_eng = cur->eng;
+        else
+            page[drum][i] = (fd_page){ "PAD", 7, { drum ? DR_LEVEL : SM_LEVEL, drum ? DR_PAN : SM_PAN, KP + PS_S1, KP + PS_S2, KP + PS_ENTRY, KP + PS_CHOKE, KP + PS_FX } };
         page[drum][i + 1] = (fd_page){ "LAYERS", 4, { KP + PS_MODE, KP + PS_MORPH, KP + PS_FADE, KP + PS_NOREP } };      /* how a hit is shared among the pad's layers */
         dev[drum] = *src;
         dev[drum].par = par[drum], dev[drum].npar = n, dev[drum].page = page[drum], dev[drum].npage = i + 2;
@@ -163,21 +291,234 @@ static const fd_dev *smp_dev(int t)
     smp_pages(page, P.t[t].slot[0].p[SM_MODE] > 0.5f), smp_fx_names(par, P.t[t].slot[0].p);
     return &dev;
 }
-static const fd_dev *sound_dev(int t) { return P.t[t].type == TY_KIT ? kit_dev(t) : P.t[t].type == TY_AUDIO ? loop_dev(t) : P.t[t].type == TY_SAMPLER ? smp_dev(t) : dev_of(t, DV_SOUND); }
+/* ZONES as the wheel finds it: its own three pages, then ZONE (the chosen zone's keys, strengths, tune and level),
+ * PLAY (how it plays, and its group's TRIGGER, XFADE and RELEASE FADE: docs/DEVICES-PLAN.md 4) and POINTS (where in
+ * its sound it starts, ends and loops, as the page has them: review C8). A zone's numbers are
+ * no device's values: each is set by ZONE, numbered from ZP (a zone's ZF_*) and ZPG (its group's ZG_*) here; their
+ * knobs' target is DV_ZONE, and no step can lock them */
+enum { ZP = 60, ZPG = ZP + ZF_N, ZP_END = ZPG + ZG_N };
+static const char *zone_note(int n)
+{
+    static char NOTE[128][5];
+    static const char *const NN[12] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
+    n &= 127;
+    if (!NOTE[n][0])
+        snprintf(NOTE[n], sizeof NOTE[n], "%s%d", NN[n % 12], n / 12 - 1);
+    return NOTE[n];
+}
+static const fd_dev *zones_dev(int t)
+{
+    static const char *NOTES[128];
+    static const char *const GRP[FD_NZGRP] = { "GROUP 1", "GROUP 2", "GROUP 3", "GROUP 4", "GROUP 5", "GROUP 6", "GROUP 7", "GROUP 8" };
+    static const char *const WHEN[2] = { "ON PRESS", "ON RELEASE" };
+    static const char *const OFFON[2] = { "OFF", "ON" };
+    static fd_param par[ZN_NP + ZF_N + ZG_N];
+    static fd_page page[6];
+    static fd_dev dev;
+    const fd_dev *src = dev_of(t, DV_SOUND);
+    int i, n;
+    (void)t;
+    if (!dev.name) {
+        for (i = 0; i < 128; i++)
+            NOTES[i] = zone_note(i);
+        memcpy(par, src->par, sizeof(fd_param) * src->npar);
+        n = src->npar;
+        par[n++] = (fd_param){ ZP + ZF_LO, "Lowest Key", "LOW KEY", K_CHOICE, 0, 127, 0, 0, 0, PIC_KEY, 0, NOTES };
+        par[n++] = (fd_param){ ZP + ZF_HI, "Highest Key", "HIGH KEY", K_CHOICE, 0, 127, 0, 0, 0, PIC_KEY, 0, NOTES };
+        par[n++] = (fd_param){ ZP + ZF_ROOT, "Root Key", "ROOT", K_CHOICE, 0, 127, 0, 0, 0, PIC_KEY, 0, NOTES };
+        par[n++] = (fd_param){ ZP + ZF_VLO, "Lowest Velocity", "VEL LOW", K_INT, 1, 127, 0, 0, U_NUM, PIC_VEL, 0, 0 };
+        par[n++] = (fd_param){ ZP + ZF_VHI, "Highest Velocity", "VEL HIGH", K_INT, 1, 127, 0, 0, U_NUM, PIC_VEL, 0, 0 };
+        par[n++] = (fd_param){ ZP + ZF_GRP, "Group", "GROUP", K_CHOICE, 0, FD_NZGRP - 1, 0, 0, 0, PIC_LAYOUT, 0, GRP };
+        par[n++] = (fd_param){ ZP + ZF_WHEN, "Plays", "PLAYS", K_CHOICE, 0, 1, 0, 0, 0, PIC_MODE, 0, WHEN };
+        par[n++] = (fd_param){ ZP + ZF_LOOP, "Loop", "LOOP", K_CHOICE, 0, 1, 0, 0, 0, PIC_LOOPON, 0, OFFON };
+        par[n++] = (fd_param){ ZP + ZF_TUNE, "Zone Tune", "ZONE TUNE", K_INT, -48, 48, 0, 0, U_SEMI, PIC_TUNE, 0, 0 };
+        par[n++] = (fd_param){ ZP + ZF_LEVEL, "Zone Level", "ZONE LEVEL", K_INT, -60, 12, 0, 0, U_DBV, PIC_LEVEL, 0, 0 };
+        par[n++] = (fd_param){ ZP + ZF_PAN, "Zone Pan", "ZONE PAN", K_CONT, -100, 100, 0.5f, CV_LIN, U_PAN, PIC_PAN, 0, 0 };
+        par[n++] = (fd_param){ ZP + ZF_START, "Start", "START", K_CONT, 0, 100, 0, CV_LIN, U_PCT, PIC_FADEIN, 0, 0 };          /* (where in the sound: review C8, as the page has them) */
+        par[n++] = (fd_param){ ZP + ZF_END, "End", "END", K_CONT, 0, 100, 1, CV_LIN, U_PCT, PIC_FADEOUT, 0, 0 };
+        par[n++] = (fd_param){ ZP + ZF_LS, "Loop Start", "LOOP START", K_CONT, 0, 100, 0, CV_LIN, U_PCT, PIC_LOOPA, 0, 0 };
+        par[n++] = (fd_param){ ZP + ZF_LE, "Loop End", "LOOP END", K_CONT, 0, 100, 1, CV_LIN, U_PCT, PIC_LOOPB, 0, 0 };
+        par[n++] = (fd_param){ ZPG + ZG_TRIG, "Group Trigger", "TRIGGER", K_CHOICE, 0, ZT_N - 1, 0, 0, 0, PIC_FUNC, 0, FD_ZT_NAME };
+        par[n++] = (fd_param){ ZPG + ZG_XFADE, "Velocity Crossfade", "XFADE", K_CONT, 0, 100, 0, CV_LIN, U_PCT, PIC_VEL, 0, 0 };
+        par[n++] = (fd_param){ ZPG + ZG_RFADE, "Release Fade", "REL FADE", K_CONT, 0, 10000, 0, CV_LIN, U_MS, PIC_FADEOUT, 0, 0 };
+        memcpy(page, src->page, sizeof(fd_page) * src->npage);
+        page[src->npage] = (fd_page){ "ZONE", 8, { ZP + ZF_LO, ZP + ZF_HI, ZP + ZF_ROOT, ZP + ZF_TUNE, ZP + ZF_LEVEL, ZP + ZF_VLO, ZP + ZF_VHI, ZP + ZF_PAN } };
+        page[src->npage + 1] = (fd_page){ "PLAY", 6, { ZP + ZF_GRP, ZP + ZF_WHEN, ZP + ZF_LOOP, ZPG + ZG_TRIG, ZPG + ZG_XFADE, ZPG + ZG_RFADE } };
+        page[src->npage + 2] = (fd_page){ "POINTS", 4, { ZP + ZF_START, ZP + ZF_END, ZP + ZF_LS, ZP + ZF_LE } };
+        dev = *src;
+        dev.par = par, dev.npar = n, dev.page = page, dev.npage = src->npage + 3;
+    }
+    return &dev;
+}
+/* a zone's number as its knob holds it: K_CONT ones kept 0..1 */
+static float zone_get(int t, int id)
+{
+    const fd_track *k = &P.t[t];
+    const int z = k->zsel;
+    if (!k->nzone || z < 0 || z >= k->nzone)
+        return 0;
+    if (id >= ZPG) {
+        const float *g = k->zgrp[(int)k->zone[z][ZF_GRP] & (FD_NZGRP - 1)];
+        return id == ZPG + ZG_TRIG ? g[ZG_TRIG] : id == ZPG + ZG_XFADE ? g[ZG_XFADE] : g[ZG_RFADE] / 10.0f;
+    }
+    return id == ZP + ZF_PAN ? (k->zone[z][ZF_PAN] + 1) * 0.5f : k->zone[z][id - ZP];
+}
+static int is_zones(int t) { return P.t[t].type == TY_SYNTH && P.t[t].engine == EN_ZONES; }
+/* STRUM on the Move: its own pages and one more, SHAPE, to edit the chord's shape as the page's neck does (review E8):
+ * a knob a string, its fret (X: left out, OPEN, 1 to 19), and SHAPE: YOURS while an edit is kept, FOUND to forget it.
+ * Their ids are past STRUM's own (SHP); their target is DV_SHAPE, and no step can lock them */
+enum { SHP = 80, SHP_KEEP = SHP + ST_NS, SHP_END };
+static int is_strum(int t) { return P.t[t].type == TY_SYNTH && P.t[t].engine == EN_STRUM; }
+static const fd_dev *strum_dev(int t)
+{
+    static const char *FRET[ST_FRETS + 2];
+    static char ft[ST_FRETS + 2][4];
+    static const char *const KEEP[2] = { "FOUND", "YOURS" };
+    static const char *const NAME[ST_NS] = { "String 1 Fret", "String 2 Fret", "String 3 Fret", "String 4 Fret", "String 5 Fret", "String 6 Fret" };
+    static const char *const LABEL[ST_NS] = { "STRING 1", "STRING 2", "STRING 3", "STRING 4", "STRING 5", "STRING 6" };
+    static fd_param par[ST_NP + ST_NS + 1];
+    static fd_page page[8];
+    static fd_dev dev;
+    const fd_dev *src = dev_of(t, DV_SOUND);
+    int i, n;
+    if (!dev.name) {
+        for (i = 0; i < ST_FRETS + 2; i++)
+            snprintf(ft[i], sizeof ft[i], "%d", i - 1), FRET[i] = ft[i];
+        FRET[0] = "X", FRET[1] = "OPEN";
+        memcpy(par, src->par, sizeof(fd_param) * src->npar);
+        n = src->npar;
+        for (i = 0; i < ST_NS; i++)
+            par[n++] = (fd_param){ SHP + i, NAME[i], LABEL[i], K_CHOICE, 0, ST_FRETS + 1, 0, 0, 0, PIC_KEY, 0, FRET };
+        par[n++] = (fd_param){ SHP_KEEP, "Shape", "SHAPE", K_CHOICE, 0, 1, 0, 0, 0, PIC_SCHORD, 0, KEEP };
+        memcpy(page, src->page, sizeof(fd_page) * src->npage);
+        page[src->npage] = (fd_page){ "SHAPE", 7, { SHP, SHP + 1, SHP + 2, SHP + 3, SHP + 4, SHP + 5, SHP_KEEP } };
+        dev = *src;
+        dev.par = par, dev.npar = n, dev.page = page, dev.npage = src->npage + 1;
+    }
+    return &dev;
+}
+/* CHORALROOT on the Move: its two pages and one more, PLAY, for the numbers its perform modes keep in its data (the
+ * page's AMOUNT, SWING, PATTERN, ROTATE, HOLD and RETRIG; review G). Their ids are past its own: CRB + 8 x the place +
+ * the number, its data's 2 + the number; their target is DV_CRP, and no step can lock them */
+enum { CRB = 64, CRB_N = 6 };
+static const fd_dev *mfx_dev(int t, int dv)
+{
+    static fd_param par[FD_NMFX][40];
+    static fd_page page[FD_NMFX][4];
+    static fd_dev dev[FD_NMFX];
+    static const char *const OFFON[2] = { "OFF", "ON" };
+    const int s = DV_MFX_SLOT(dv);
+    const fd_dev *src = dev_of(t, dv);
+    int n;
+    if (s < 0 || s >= FD_NMFX || P.t[t].mfx[s] != MZ_CROOT || !src || src->npar > 32 || src->npage > 3)
+        return src;
+    memcpy(par[s], src->par, sizeof(fd_param) * (size_t)src->npar);
+    n = src->npar;
+    par[s][n++] = (fd_param){ CRB + 8 * s + 0, "Slop Amount", "AMOUNT", K_INT, 0, 100, 30, 0, U_PCT, PIC_AMOUNT, 0, 0 };
+    par[s][n++] = (fd_param){ CRB + 8 * s + 1, "Swing", "SWING", K_INT, 50, 75, 50, 0, U_PCT, PIC_SPEED, 0, 0 };
+    par[s][n++] = (fd_param){ CRB + 8 * s + 2, "Pattern", "PATTERN", K_INT, 1, 12, 1, 0, 0, PIC_DIR, 0, 0 };
+    par[s][n++] = (fd_param){ CRB + 8 * s + 3, "Rotate", "ROTATE", K_INT, -5, 6, 0, 0, 0, PIC_DIR, 0, 0 };
+    par[s][n++] = (fd_param){ CRB + 8 * s + 4, "Hold", "HOLD", K_TOGGLE, 0, 1, 0, 0, 0, PIC_MODE, 0, OFFON };
+    par[s][n++] = (fd_param){ CRB + 8 * s + 5, "Retrigger", "RETRIG", K_TOGGLE, 0, 1, 1, 0, 0, PIC_MODE, 0, OFFON };
+    memcpy(page[s], src->page, sizeof(fd_page) * (size_t)src->npage);
+    page[s][src->npage] = (fd_page){ "PLAY", CRB_N, { CRB + 8 * s, CRB + 8 * s + 1, CRB + 8 * s + 2, CRB + 8 * s + 3, CRB + 8 * s + 4, CRB + 8 * s + 5 } };
+    dev[s] = *src;
+    dev[s].par = par[s], dev[s].npar = n, dev[s].page = page[s], dev[s].npage = src->npage + 1;
+    return &dev[s];
+}
+static int crp_slot(int id) { return (id - CRB) / 8; }
+static int crp_get(int t, int id)                       /* the number as its knob holds it */
+{
+    const int s = crp_slot(id), i = (id - CRB) % 8;
+    const int16_t v = s >= 0 && s < FD_NMFX ? P.t[t].mblob[s][2 + i] : 0;
+    return i >= 4 ? v & 1 : v;
+}
+static int shape_chord(int t)                           /* the chord the strings follow now */
+{
+    float v[ST_VIEW];
+    st_view(t, v);
+    return (int)v[0] < 0 ? 0 : (int)v[0] % ST_NCHORD;
+}
+static float shape_get(int t, int id)
+{
+    const fd_track *k = &P.t[t];
+    const int chord = shape_chord(t);
+    int8_t f[ST_NS];
+    if (id == SHP_KEEP)
+        return st_edited(k->sblob, k->synth, chord) >= 0 ? 1.0f : 0.0f;
+    st_shape(k->sblob, k->synth, chord, f);
+    return (float)(f[(id - SHP) % ST_NS] + 1);
+}
+/* a zone's sound by name: its file's, without the folders or the ending */
+const char *c_zone_name(int t, int z, char *out, int cap)
+{
+    const char *p = P.t[t].slot[z & (FD_NSLOT - 1)].path, *b = strrchr(p, '/'), *dot;
+    int n;
+    b = b ? b + 1 : p;
+    if (!strncmp(b, "page:", 5))
+        b += 5;
+    dot = strrchr(b, '.');
+    n = (int)(dot && dot > b ? dot - b : (long)strlen(b));
+    snprintf(out, (size_t)cap, "%.*s", n, b);
+    if (!out[0])
+        snprintf(out, (size_t)cap, "NO SOUND");
+    return out;
+}
+/* a sound's name that ends in a note's name (C3, F#2, Bb1) or a key's number: that key, as the page reads it; else -1 */
+static int zone_key_of_name(const char *path)
+{
+    const char *base = strrchr(path, '/'), *dot;
+    char b[200];
+    int n, k, oct, neg;
+    base = base ? base + 1 : path;
+    dot = strrchr(base, '.');
+    n = (int)(dot ? dot - base : (long)strlen(base));
+    if (n <= 0 || n >= (int)sizeof b)
+        return -1;
+    memcpy(b, base, (size_t)n), b[n] = 0;
+    if (isdigit((unsigned char)b[n - 1])) {
+        int i0 = n - 1, i, sharp, pass;
+        oct = b[i0] - '0';
+        neg = i0 > 0 && b[i0 - 1] == '-';
+        i0 -= neg ? 2 : 1;
+        for (pass = 0; pass < 2; pass++) {              /* with a sharp or flat before the octave, then without: "hat_b3" is B3 (as the page's pattern finds it) */
+            i = i0, sharp = 0;
+            if (pass == 0 && i >= 0 && (b[i] == '#' || b[i] == 's' || b[i] == 'b'))
+                sharp = b[i] == 'b' ? -1 : 1, i--;
+            else if (pass == 0)
+                continue;
+            if (i >= 0 && strchr("ABCDEFGabcdefg", b[i]) && (i == 0 || !isalpha((unsigned char)b[i - 1]))) {
+                static const int SEMI[7] = { 9, 11, 0, 2, 4, 5, 7 };
+                k = SEMI[toupper((unsigned char)b[i]) - 'A'] + sharp + 12 * ((neg ? -oct : oct) + 1);
+                if (k >= 0 && k < 128)
+                    return k;
+            }
+        }
+        for (i = n - 1; i >= 0 && isdigit((unsigned char)b[i]); i--)
+            ;
+        k = atoi(b + i + 1);
+        if (n - 1 - i >= 2 && n - 1 - i <= 3 && k < 128)
+            return k;
+    }
+    return -1;
+}
+static const fd_dev *sound_dev(int t) { return P.t[t].type == TY_KIT ? kit_dev(t) : P.t[t].type == TY_AUDIO ? loop_dev(t) : P.t[t].type == TY_SAMPLER ? smp_dev(t) : is_zones(t) ? zones_dev(t) : is_strum(t) ? strum_dev(t) : dev_of(t, DV_SOUND); }
 
 /* MIX as the wheel finds it: the strip's own page, and one more, ROUTES (docs/DESIGN.md 6 puts the track's output and
  * input on MIX; docs/M0-AUDIT.md 47). Where the track's sound goes, which other track its notes also play, the MIDI
  * channel its notes go out on, which notes from outside it plays, and whether it hears the sound coming in. They are
  * no device's values: each is a route, made and taken away by ROUTE. Numbered from RT here; their knobs' target is
  * DV_ROUTE. An audio track has no notes, so its page has the two that are sound */
-enum { RT = 40, RT_OUT = RT, RT_NOTES, RT_MOUT, RT_MIN, RT_IN, RT_N = 5 };
+enum { RT = 40, RT_OUT = RT, RT_NOTES, RT_MOUT, RT_MIN, RT_IN, RT_FROM, RT_MON, RT_N = 7 };     /* RT_FROM, RT_MON: where its input comes from and when it is heard (docs/M0-AUDIT.md 126); RT_IN is the older one knob for both, on no page now */
 static const fd_dev *mix_dev(int t)
 {
     static const char *const TO[FD_NT + 1] = { "MASTER", "TRACK 1", "TRACK 2", "TRACK 3", "TRACK 4", "TRACK 5", "TRACK 6", "TRACK 7", "TRACK 8" };
     static const char *const ALSO[FD_NT + 1] = { "NONE", "TRACK 1", "TRACK 2", "TRACK 3", "TRACK 4", "TRACK 5", "TRACK 6", "TRACK 7", "TRACK 8" };
     static const char *const CH[18] = { "OFF", "CH 1", "CH 2", "CH 3", "CH 4", "CH 5", "CH 6", "CH 7", "CH 8", "CH 9", "CH 10", "CH 11", "CH 12", "CH 13", "CH 14", "CH 15", "CH 16", "ALL" };
-    static const char *const CHIN[18] = { "CHOSEN", "CH 1", "CH 2", "CH 3", "CH 4", "CH 5", "CH 6", "CH 7", "CH 8", "CH 9", "CH 10", "CH 11", "CH 12", "CH 13", "CH 14", "CH 15", "CH 16", "ALL" };
+    static const char *const CHIN[17] = { "ALL", "CH 1", "CH 2", "CH 3", "CH 4", "CH 5", "CH 6", "CH 7", "CH 8", "CH 9", "CH 10", "CH 11", "CH 12", "CH 13", "CH 14", "CH 15", "CH 16" };
     static const char *const SIDE[4] = { "OFF", "BOTH", "LEFT", "RIGHT" };
+    static const char *const FROM[AF_NONE + 1] = { "EXT IN", "EXT LEFT", "EXT RIGHT", "THE MIX", "TRACK 1", "TRACK 2", "TRACK 3", "TRACK 4", "TRACK 5", "TRACK 6", "TRACK 7", "TRACK 8", "NO INPUT" };
+    static const char *const MON[3] = { "OFF", "IN", "AUTO" };
     static fd_param par[MX_NP + RT_N];
     static fd_page page[2][2];
     static fd_dev dev[2];
@@ -188,10 +529,12 @@ static const fd_dev *mix_dev(int t)
         par[MX_NP + 0] = (fd_param){ RT_OUT, "Sound Goes To", "OUTPUT", K_CHOICE, 0, FD_NT, 0, 0, 0, PIC_RT_OUT, 0, TO };
         par[MX_NP + 1] = (fd_param){ RT_NOTES, "Notes Also Play", "NOTES TO", K_CHOICE, 0, FD_NT, 0, 0, 0, PIC_RT_NOTES, 0, ALSO };
         par[MX_NP + 2] = (fd_param){ RT_MOUT, "Notes Out As MIDI", "MIDI OUT", K_CHOICE, 0, 16, 0, 0, 0, PIC_RT_MOUT, 0, CH };
-        par[MX_NP + 3] = (fd_param){ RT_MIN, "Plays Notes From Outside", "MIDI IN", K_CHOICE, 0, 17, 0, 0, 0, PIC_RT_MIN, 0, CHIN };
+        par[MX_NP + 3] = (fd_param){ RT_MIN, "MIDI From Channel", "MIDI IN", K_CHOICE, 0, 16, 0, 0, 0, PIC_RT_MIN, 0, CHIN };
         par[MX_NP + 4] = (fd_param){ RT_IN, "Hears The Input", "INPUT", K_CHOICE, 0, 3, 0, 0, 0, PIC_RT_IN, 0, SIDE };
+        par[MX_NP + 5] = (fd_param){ RT_FROM, "Audio From", "AUDIO FROM", K_CHOICE, 0, AF_NONE, 0, 0, 0, PIC_RT_IN, 0, FROM };
+        par[MX_NP + 6] = (fd_param){ RT_MON, "Monitor", "MONITOR", K_CHOICE, 0, 2, 0, 0, 0, PIC_RT_IN, 0, MON };
         page[audio][0] = src->page[0];
-        page[audio][1] = audio ? (fd_page){ "ROUTES", 2, { RT_OUT, RT_IN } } : (fd_page){ "ROUTES", 5, { RT_OUT, RT_NOTES, RT_MOUT, RT_MIN, RT_IN } };
+        page[audio][1] = audio ? (fd_page){ "ROUTES", 3, { RT_OUT, RT_FROM, RT_MON } } : (fd_page){ "ROUTES", 6, { RT_OUT, RT_NOTES, RT_MOUT, RT_MIN, RT_FROM, RT_MON } };
         dev[audio] = *src;
         dev[audio].par = par, dev[audio].npar = MX_NP + RT_N, dev[audio].page = page[audio], dev[audio].npage = 2;
     }
@@ -200,7 +543,7 @@ static const fd_dev *mix_dev(int t)
 static float route_get(int t, int id)
 {
     const fd_track *k = &P.t[t];
-    return id == RT_OUT ? k->out_to : id == RT_NOTES ? k->ev_to : id == RT_MOUT ? k->mo : id == RT_MIN ? k->mi : k->ain;
+    return id == RT_OUT ? (k->nomst ? m_route_first(k->outs) : 0) : id == RT_NOTES ? m_route_first(k->evs) : id == RT_MOUT ? k->mo : id == RT_MIN ? k->mi : id == RT_FROM ? k->afrom : id == RT_MON ? k->mon : k->ain;
 }
 /* the ROUTE command for one of them at a value: its two ports, whether it is made, and its channel or side */
 static void route_ports(int t, int id, int v, int *a, int *b, int *make, float *n)
@@ -209,30 +552,62 @@ static void route_ports(int t, int id, int v, int *a, int *b, int *make, float *
     *n = 0;
     switch (id) {
     case RT_OUT: *a = 4 * t + PT_AU_OUT, *b = v ? 4 * (v - 1) + PT_AU_IN : PT_MASTER, *make = 1; break;
-    case RT_NOTES: *a = 4 * t + PT_EV_OUT, *b = 4 * ((v ? v : k->ev_to ? k->ev_to : 1) - 1) + PT_EV_IN, *make = v != 0; break;
+    case RT_NOTES: *a = 4 * t + PT_EV_OUT, *b = 4 * ((v ? v : k->evs ? m_route_first(k->evs) : 1) - 1) + PT_EV_IN, *make = v != 0; break;
     case RT_MOUT: *a = 4 * t + PT_EV_OUT, *b = PT_MIDI_OUT, *make = v != 0, *n = (float)v; break;
-    case RT_MIN: *a = PT_MIDI_IN, *b = 4 * t + PT_EV_IN, *make = v != 0, *n = (float)(v > 16 ? 0 : v); break;
+    case RT_MIN: *a = PT_MIDI_IN, *b = 4 * t + PT_EV_IN, *make = v != 0, *n = (float)v; break;
     default: *a = PT_AUDIO_IN, *b = 4 * t + PT_AU_IN, *make = v != 0, *n = (float)(v > 0 ? v - 1 : 0); break;
     }
 }
 int c_pad_page(int t) { return P.t[t].type == TY_KIT && C.dev[t] == DV_SOUND && C.indev[t] && !C.trig_view && !C.pads_view && C.page[t][DV_SOUND] == kit_dev(t)->npage - 2; }
 int c_lay_page(int t) { return P.t[t].type == TY_KIT && C.dev[t] == DV_SOUND && C.indev[t] && !C.trig_view && !C.pads_view && C.page[t][DV_SOUND] >= kit_dev(t)->npage - 1; }
+/* A device the project names that is not loaded here, in the place of track t's instrument (pad -1) or of a kit's
+ * pad (store.c, st_missing): "NEEDS MYCELIUM (mycelium.engine v1)", or brief, for the screen's narrow places, "NEED
+ * MYCELIUM". 0: none. (A project without any such device costs nothing here) */
+const char *c_needs(int t, int pad, int brief)
+{
+    static char b[2][96];
+    char *o = b[brief != 0];
+    if (!P.nattic || t < 0 || t >= FD_NT || !st_missing(&P, t, pad < 0 ? "src" : "pad", pad < 0 ? 0 : pad, o, (int)sizeof b[0]))
+        return 0;
+    if (brief) {                                        /* "NEEDS NAME (uid vN)": the name alone */
+        char *cut = strstr(o, " (");
+        if (cut)
+            *cut = 0;
+        memmove(o + 4, o + 5, strlen(o + 5) + 1);       /* (NEEDS to NEED) */
+    }
+    return o;
+}
 /* what a place of a kit holds, by name: a pad's own place, or one of a pad's further layers */
 const char *c_slot_name(int t, int slot)
 {
     const fd_slot *s = &P.t[t].slot[slot & (FD_NSLOT - 1)];
+    if (P.t[t].type == TY_KIT && (slot & (FD_NSLOT - 1)) < FD_NPAD && c_needs(t, slot & (FD_NSLOT - 1), 0))
+        return c_needs(t, slot & (FD_NSLOT - 1), 0);    /* a device not loaded here in its place: what plays there is not what the project wants */
     if (P.t[t].type == TY_KIT && m_pad_empty(s))
         return "EMPTY";
-    return s->src == SRC_DRUM ? m_drum_preset_name(!strncmp(s->path, "drum:", 5) ? atoi(s->path + 5) : 0) : d_sample_name(t, slot & (FD_NSLOT - 1));
+    return s->src == SRC_DRUM ? m_drum_preset_name(!strncmp(s->path, "drum:", 5) ? atoi(s->path + 5) : 0) : s->src == SRC_EXT ? dev_engine(s->eng)->name : d_sample_name(t, slot & (FD_NSLOT - 1));
 }
 const char *c_pad_name(int t, int pad)
 {
     const fd_slot *s = &P.t[t].slot[pad & (FD_NPAD - 1)];
+    if (P.t[t].type == TY_KIT && c_needs(t, pad & (FD_NPAD - 1), 0))      /* a device not loaded here in its place (c_needs) */
+        return c_needs(t, pad & (FD_NPAD - 1), 0);
     if (P.t[t].type == TY_KIT && m_pad_empty(s))        /* a pad that holds nothing (docs/M0-AUDIT.md 50) */
         return "EMPTY";
-    return s->src == SRC_DRUM ? m_drum_preset_name(!strncmp(s->path, "drum:", 5) ? atoi(s->path + 5) : 0) : d_sample_name(t, pad & (FD_NPAD - 1));
+    return s->src == SRC_DRUM ? m_drum_preset_name(!strncmp(s->path, "drum:", 5) ? atoi(s->path + 5) : 0) : s->src == SRC_EXT ? dev_engine(s->eng)->name : d_sample_name(t, pad & (FD_NPAD - 1));
 }
-const fd_dev *c_dev(int t) { return C.dev[t] == DV_ADD ? &ADD_DEV : C.dev[t] == DV_SEQ ? seq_dev(t) : C.dev[t] == DV_SOUND ? sound_dev(t) : C.dev[t] == DV_MIX ? mix_dev(t) : dev_of(t, C.dev[t]); }
+/* what the device in front is called aloud: a modulator by its kind and its slot, "LFO 2", so two of a kind are told
+ * apart (review B5); any other by its own word */
+const char *c_dev_say(int t)
+{
+    static char b[24];
+    const int s = DV_MOD_SLOT(C.dev[t]);
+    if (s < 0 || P.t[t].mod[s] == MO_NONE)
+        return c_dev(t)->say;
+    snprintf(b, sizeof b, "%s %d", FD_MOD_NAME[P.t[t].mod[s] % MO_N], s + 1);
+    return b;
+}
+const fd_dev *c_dev(int t) { return C.dev[t] == DV_MODADD ? &MODADD_DEV : C.dev[t] == DV_MADD ? &MADD_DEV : C.dev[t] == DV_ADD ? &ADD_DEV : C.dev[t] == DV_SEQ ? seq_dev(t) : C.dev[t] == DV_SOUND ? sound_dev(t) : C.dev[t] == DV_MIX ? mix_dev(t) : mfx_dev(t, C.dev[t]); }
 /* a step with no job: dark, and dead to a press (R3) */
 int c_step_dead(int t, const fd_clip *c, int s)
 {
@@ -244,6 +619,10 @@ int c_step_dead(int t, const fd_clip *c, int s)
 int c_dev_off(int t, int dv)
 {
     const int slot = DV_INS_SLOT(dv);
+    if (DV_MFX_SLOT(dv) >= 0)                           /* a MIDI effect: the zone's own bits */
+        return (P.t[t].moff >> DV_MFX_SLOT(dv) & 1) != 0;
+    if (DV_MOD_SLOT(dv) >= 0)                           /* a modulator: the track's bits for them */
+        return (P.t[t].modoff >> DV_MOD_SLOT(dv) & 1) != 0;
     return (P.t[t].off & (dv == DV_SEQ ? OFF_SEQ : dv == DV_SOUND ? OFF_SOUND : slot >= 0 ? OFF_INS << slot : 0)) != 0;
 }
 /* The device the wheel stood on has gone (a page took it out, or Undo did): the wheel stands on what is there now,
@@ -255,27 +634,41 @@ static void chain_fix(void)
         int ch[NCHAIN], n = c_chain(t, ch), i, found = 0;
         for (i = 0; i < n; i++)
             found |= ch[i] == C.dev[t];
-        if (!found)
-            C.dev[t] = ch[n - 2], C.indev[t] = 0, C.page[t][C.dev[t]] = 0;
+        if (!found) {                                   /* a modulator gone: the last box of all (theirs, past MIX); else the box before MIX */
+            int im = n - 1;
+            while (im > 0 && ch[im] != DV_MIX)
+                im--;
+            C.dev[t] = DV_MOD_SLOT(C.dev[t]) >= 0 || C.dev[t] == DV_MODADD ? ch[n - 1] : ch[im > 0 ? im - 1 : 0];
+            C.indev[t] = 0, C.page[t][C.dev[t]] = 0;
+        }
         if (C.page[t][DV_SOUND] < 0 && !sound_dev(t)->front)    /* the pad chosen now holds a drum synth: it has no sample to stand on */
             C.page[t][DV_SOUND] = 0;
     }
 }
 
 static int clampi(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
+static void strum_say(int t);
 static float clampf(float v, float lo, float hi) { return v < lo ? lo : v > hi ? hi : v; }
 
 /* ------------------------------------------------------------------ what is chosen, in step with every client */
 /* The chosen track and each track's chosen device are the project's (docs/M0-AUDIT.md 49): a page shows what the unit
  * has chosen and the unit what a page has. Whichever side moved since the two last agreed wins: the unit's own move
  * is sent as a command; another's is taken up here. The + on the belt is the unit's alone and is not sent. */
-static int dev_code(int dv) { return dv == DV_SEQ ? 0 : dv == DV_SOUND ? 1 : DV_INS_SLOT(dv) >= 0 ? 2 + DV_INS_SLOT(dv) : dv == DV_MIX ? 6 : -1; }
+static int dev_code(int dv) { return dv == DV_SEQ ? 0 : dv == DV_SOUND ? 1 : DV_INS_SLOT(dv) >= 0 ? 2 + DV_INS_SLOT(dv) : dv == DV_MIX ? 6 : DV_MFX_SLOT(dv) >= 0 ? 7 + DV_MFX_SLOT(dv) : DV_MOD_SLOT(dv) >= 0 ? 7 + FD_NMFX + DV_MOD_SLOT(dv) : -1; }
 static int code_dev(int t, int code)
 {
+    if (code >= 7 && code < 7 + FD_NMFX)                /* a MIDI effect, by its place */
+        return code - 7 < m_mfx_n(&P.t[t]) && P.t[t].type != TY_AUDIO ? DV_MFX1 + code - 7 : -1;
+    if (code >= 7 + FD_NMFX && code < 7 + FD_NMFX + FD_NMOD)    /* a modulator, by its slot */
+        return code - 7 - FD_NMFX < m_mod_n(&P.t[t]) ? DV_MOD1 + code - 7 - FD_NMFX : -1;
     return code == 0 ? DV_SEQ : code == 1 ? DV_SOUND : code >= 2 && code <= 5 ? (code - 2 < m_insert_n(&P.t[t]) ? DV_OF_SLOT(code - 2) : -1) : code == 6 ? DV_MIX : -1;
 }
 static void track_select(int t);
 static int cmd(int op, int t, int c, int a, int b, int d, float v);
+static int fxopt_n(void);
+static void e8sw_text(int row, char *out, int cap);
+static void dev_copy(int place);
+static void dev_paste(int place);
 enum { BR_BACK, BR_DIR, BR_SOUND };                     /* a row of the sound browser (below) */
 static void br_say(void);
 static void sel_sync(void)
@@ -307,7 +700,7 @@ static void sel_sync(void)
             C.dev[t] = dv;
             if (C.mode == MODE_NOTE && !C.indev[t] && !C.ov && !C.sampling)
                 C.belt_until = C.now + 900u, C.belt_off = 0;   /* the belt comes up on the box now chosen, and it is said */
-            say("%s", c_dev(t)->say);
+            say("%s", c_dev_say(t));
         }
     }
 }
@@ -403,6 +796,70 @@ static int clipx(int op, int t, int c, int a, int b, int d, float v)
     return 1;
 }
 static int clip(int op, int a, int b, int d, float v) { return clipx(op, C.trk, T()->clip_sel, a, b, d, v); }
+/* STRUM's shape (review E8): a string's fret set (v 0 X, 1 OPEN, 2.. fret 1..), or SHAPE turned to FOUND (forget the
+ * one kept) or YOURS (keep the one found). Written into the track's data as the page writes it: the chord, tuning * 16
+ * + capo, six frets; forgetting moves the last kept one into its place. One step of undo for the turn */
+static int shape_set(int t, int id, int v)
+{
+    const fd_track *k = &P.t[t];
+    const int chord = shape_chord(t), key = (int)lroundf(k->synth[ST_TUNING]) * 16 + (int)lroundf(k->synth[ST_CAPO]), n = k->sblob[0] < 0 ? 0 : k->sblob[0] > ST_NEDIT ? ST_NEDIT : k->sblob[0];
+    const int ed = st_edited(k->sblob, k->synth, chord), at = ed < 0 ? n : (ed - 1) / ST_EDITN;
+    int8_t f[ST_NS];
+    int w[2 + 2 * ST_EDITN], nw = 0, i, s;          /* (index, value) pairs */
+    if (!chord) {
+        toast("NO CHORD", "");
+        say("The strings are open: choose a chord first");
+        return 0;
+    }
+    if (id == SHP_KEEP) {
+        if (v >= 1 && ed < 0) {                         /* YOURS: the shape found, kept as it is */
+            if (n >= ST_NEDIT) {
+                toast("31 SHAPES", "KEPT");
+                say("Thirty-one shapes are kept already. Forget one first");
+                return 0;
+            }
+            st_find(k->synth, chord, f);
+            w[nw++] = 1 + at * ST_EDITN, w[nw++] = chord, w[nw++] = 2 + at * ST_EDITN, w[nw++] = key;
+            for (s = 0; s < ST_NS; s++)
+                w[nw++] = 3 + at * ST_EDITN + s, w[nw++] = f[s];
+            w[nw++] = 0, w[nw++] = n + 1;
+        } else if (v < 1 && ed >= 0) {                  /* FOUND: the kept one forgotten, the last moved into its place */
+            for (i = 0; i < ST_EDITN; i++)
+                w[nw++] = 1 + at * ST_EDITN + i, w[nw++] = k->sblob[1 + (n - 1) * ST_EDITN + i];
+            w[nw++] = 0, w[nw++] = n - 1;
+        } else
+            return 1;
+    } else {
+        s = (id - SHP) % ST_NS;
+        if (s >= st_strings((int)lroundf(k->synth[ST_TUNING])))
+            return 0;
+        if (ed < 0 && n >= ST_NEDIT) {
+            toast("31 SHAPES", "KEPT");
+            say("Thirty-one shapes are kept already. Forget one first");
+            return 0;
+        }
+        st_shape(k->sblob, k->synth, chord, f);
+        f[s] = (int8_t)(v < 0 ? -1 : v > ST_FRETS + 1 ? ST_FRETS : v - 1);
+        if (ed < 0)
+            w[nw++] = 1 + at * ST_EDITN, w[nw++] = chord, w[nw++] = 2 + at * ST_EDITN, w[nw++] = key;
+        for (i = 0; i < ST_NS; i++)
+            w[nw++] = 3 + at * ST_EDITN + i, w[nw++] = f[i];
+        if (ed < 0)
+            w[nw++] = 0, w[nw++] = n + 1;
+    }
+    keep_once("SHAPE");
+    for (i = 0; i < nw; i += 2) {
+        if (!cmdq(FC_DEV_BLOB, t, -1, DV_SOUND, w[i], w[i + 1], 0, 0, 0, 0)) {
+            refused();
+            g_keep = 0;
+            return 0;
+        }
+        if (!i && g_keep && g_keep_once)
+            C.edit_open = 1;
+        g_keep = 0;
+    }
+    return 1;
+}
 /* any other change: it is no step for undo, and leaves one that is waiting to begin as it is */
 static int cmd(int op, int t, int c, int a, int b, int d, float v)
 {
@@ -446,10 +903,10 @@ static int cur_dv(void) { return C.tset ? DV_MIX : C.trig_view ? DV_SEQ : C.pads
 const fd_page *c_page(int *count)
 {
     const int t = C.trk, dv = cur_dv();
-    const fd_dev *d = dv == DV_ADD ? c_dev(t) : dv == DV_SEQ && !C.trig_view ? seq_dev(t) : dv == DV_SOUND ? sound_dev(t) : dv == DV_MIX ? mix_dev(t) : dev_of(t, dv);
+    const fd_dev *d = dv == DV_ADD || dv == DV_MADD ? c_dev(t) : dv == DV_SEQ && !C.trig_view ? seq_dev(t) : dv == DV_SOUND ? sound_dev(t) : dv == DV_MIX ? mix_dev(t) : mfx_dev(t, dv);
     int pg;
     if (C.tset) {                                       /* the track's settings (Shift + Step 3): its routes, then its level and its pan, on one page */
-        static const fd_page TS = { "TRACK", 7, { RT_OUT, RT_IN, RT_MOUT, RT_MIN, RT_NOTES, MX_LEVEL, MX_PAN } }, TSA = { "TRACK", 4, { RT_OUT, RT_IN, MX_LEVEL, MX_PAN } };
+        static const fd_page TS = { "TRACK", 8, { RT_OUT, RT_FROM, RT_MOUT, RT_MIN, RT_NOTES, MX_LEVEL, MX_PAN, RT_MON } }, TSA = { "TRACK", 5, { RT_OUT, RT_FROM, MX_LEVEL, MX_PAN, RT_MON } };
         if (count)
             *count = 1;
         return P.t[t].type == TY_AUDIO ? &TSA : &TS;
@@ -461,13 +918,15 @@ const fd_page *c_page(int *count)
     if (C.trig_view || C.pads_view || !C.indev[t])     /* at the chain: the chosen device's first page, its main one */
         return &d->page[0];
     pg = C.page[t][dv];
+    if (pg < 0 && DV_MFX_SLOT(dv) >= 0 && P.t[t].mfx[DV_MFX_SLOT(dv)] == MZ_HSCOPE)
+        return &d->page[0];                             /* HARMONOSCOPE's front is where its knobs are: FORMAT, HOLD, HISTORY, DO (docs/HARMONOSCOPE.md) */
     return pg < 0 ? 0 : &d->page[pg >= d->npage ? d->npage - 1 : pg];
 }
 
 int c_held_steps(int out[16])
 {
     int i, n = 0;
-    if (C.mode != MODE_NOTE || c_loop_mode())
+    if (C.mode != MODE_NOTE || c_loop_mode() || own_steps(C.trk))      /* (an ARP's front, CHORALROOT's, GRIII's: their steps are their own, not the clip's) */
         return 0;
     for (i = 0; i < 16; i++)
         if (C.step[i].down) {
@@ -499,13 +958,13 @@ static void use_held(void)
 
 /* A kit's macros as the eight knobs' values (docs/M0-AUDIT.md 99): each a value of its own kind, named as the kit names it */
 static fd_param g_macpar[FD_NMAC];
-static char g_macname[FD_NMAC][12], g_macsay[FD_NMAC][20];
+static char g_macname[FD_NMAC][13], g_macsay[FD_NMAC][20];
 static const fd_dev MAC_DEV = { "MACROS", "Macros", g_macpar, FD_NMAC, 0, 0, 0 };
 static const fd_param *mac_param(int t, int i)
 {
     const fd_track *k = &P.t[t];
     i &= FD_NMAC - 1;
-    if (k->macname[i][0]) snprintf(g_macname[i], sizeof g_macname[i], "%.11s", k->macname[i]), snprintf(g_macsay[i], sizeof g_macsay[i], "%.11s", k->macname[i]);
+    if (k->macname[i][0]) snprintf(g_macname[i], sizeof g_macname[i], "%.12s", k->macname[i]), snprintf(g_macsay[i], sizeof g_macsay[i], "%.12s", k->macname[i]);
     else snprintf(g_macname[i], sizeof g_macname[i], "MACRO %d", i + 1), snprintf(g_macsay[i], sizeof g_macsay[i], "Macro %d", i + 1);
     g_macpar[i] = (fd_param){ (uint8_t)i, g_macsay[i], g_macname[i], K_CONT, 0, 100, 0, CV_LIN, U_PCT, PIC_AMOUNT, 0, 0 };
     return &g_macpar[i];
@@ -526,6 +985,8 @@ int c_target(int i, fd_target *o)
         return o->p != 0;
     }
     if (i < 0 || i > 7 || C.ov || C.sampling || C.grab)           /* (Sampling Mode takes the eight knobs and has no job for them: R3) */
+        return 0;
+    if (c_e8(t) >= 0)                                   /* EQ 8's first page: the chosen band's knobs are its own (e8_knob) */
         return 0;
     if (!C.tset && (C.mode == MODE_SESSION || C.mixer)) {
         if (C.spg == SP_CLIP)                           /* the clips: the knobs have no job */
@@ -557,7 +1018,7 @@ int c_target(int i, fd_target *o)
     }
     if (C.macv) {                                       /* the kit's macros: eight of them at a time */
         const int idx = C.mac_bank * 8 + i;
-        if (P.t[t].type != TY_KIT || idx >= P.t[t].nmac || c_held_steps(0))
+        if (P.t[t].type == TY_EMPTY || idx >= P.t[t].nmac || c_held_steps(0))
             return 0;
         o->track = t, o->dv = DV_MACRO, o->d = &MAC_DEV, o->p = mac_param(t, idx), o->trig = 0;
         return 1;
@@ -565,17 +1026,25 @@ int c_target(int i, fd_target *o)
     pg = c_page(0);
     if (!pg || i >= pg->n)
         return 0;
-    o->track = t, o->dv = cur_dv(), o->d = o->dv == DV_SEQ && !C.trig_view ? seq_dev(t) : o->dv == DV_SOUND ? sound_dev(t) : o->dv == DV_MIX ? mix_dev(t) : dev_of(t, o->dv), o->p = dev_param(o->d, pg->ids[i]), o->trig = 0;
+    if (i == 3 && DV_MFX_SLOT(cur_dv()) >= 0 && P.t[t].mfx[DV_MFX_SLOT(cur_dv())] == MZ_HSCOPE && lroundf(P.t[t].mfxp[DV_MFX_SLOT(cur_dv())][0]) != 4)
+        return 0;                                       /* HARMONOSCOPE's DO: only while it shows SOLFEGE (docs/HARMONOSCOPE.md) */
+    o->track = t, o->dv = cur_dv(), o->d = o->dv == DV_SEQ && !C.trig_view ? seq_dev(t) : o->dv == DV_SOUND ? sound_dev(t) : o->dv == DV_MIX ? mix_dev(t) : mfx_dev(t, o->dv), o->p = dev_param(o->d, pg->ids[i]), o->trig = 0;
     if (!o->p)
         return 0;
     if (o->dv == DV_MIX && o->p->id >= RT)              /* a route: no device's value, and no step can lock it */
         o->dv = DV_ROUTE;
+    if (o->dv == DV_SOUND && o->p->id >= ZP && o->p->id < ZP_END && is_zones(o->track))      /* a zone's number: no device's value, and no step can lock it. (With no zones it says so: c_idle) */
+        o->dv = DV_ZONE;
+    if (o->dv == DV_SOUND && o->p->id >= SHP && o->p->id < SHP_END && is_strum(o->track))     /* a fret of the chord's shape: no device's value, and no step can lock it */
+        o->dv = DV_SHAPE;
+    if (DV_MFX_SLOT(o->dv) >= 0 && o->p->id >= CRB && P.t[o->track].mfx[DV_MFX_SLOT(o->dv)] == MZ_CROOT)   /* CHORALROOT's data: no value of its own, no lock */
+        o->dv = DV_CRP;
     if (o->dv == DV_SOUND && o->p->id >= KP && P.t[o->track].type == TY_KIT)       /* the pad's routing: not the sound's, and no step can lock it. (On a kit alone: FM TONE's values go on past the thirty-second, docs/M0-AUDIT.md 102) */
         o->dv = DV_STRIP;
     if (c_held_steps(0)) {                              /* a held step: its trig values, or a lock of the sound */
         if (o->dv == DV_SEQ && o->p->id <= TG_SLIDE)
             o->trig = 1;
-        else if (!((o->dv == DV_SOUND || DV_INS_SLOT(o->dv) >= 0 || o->dv == DV_STRIP) && (o->p->flags & PF_LOCK)))      /* (of a pad's routing, how its layers share a hit: MORPH and FADE) */
+        else if (!((o->dv == DV_SOUND || DV_INS_SLOT(o->dv) >= 0 || DV_MFX_SLOT(o->dv) >= 0 || o->dv == DV_STRIP) && (o->p->flags & PF_LOCK)))      /* (of a pad's routing, how its layers share a hit: MORPH and FADE) */
             return 0;
     }
     return 1;
@@ -710,7 +1179,19 @@ const char *c_idle(const fd_target *g, const char **why)
     const char *w = 0, *s = 0;
     if (g->trig)
         ;
-    else if (g->dv == DV_STRIP) {
+    else if (g->dv == DV_ZONE) {                        /* ZONES with no zones: nothing to set yet (second reader 147) */
+        if (!tr->nzone) w = "NO ZONES", s = "There are no zones yet: press the front to add a sound";
+    } else if (g->dv == DV_CRP) {                      /* CHORALROOT's numbers: each belongs to a perform mode */
+        const int sl = crp_slot(g->p->id), i = (g->p->id - CRB) % 8, pf = sl >= 0 && sl < FD_NMFX ? (int)lroundf(tr->mfxp[sl][9]) : 0;
+        static const uint8_t uses[CRB_N] = { 1 << 2, 1 << 3 | 1 << 4, 1 << 4, 1 << 4, 1 << 3, 1 << 3 | 1 << 4 };     /* SLOP 2, ARP 3, PATTERN 4 */
+        static const char *const why[CRB_N] = { "AMOUNT is SLOP's: how uneven", "SWING is ARP's and PATTERN's", "PATTERN is the PATTERN mode's", "ROTATE is the PATTERN mode's",
+                                                "HOLD is ARP's: it goes on with no key down", "RETRIG is ARP's and PATTERN's: a new root starts it again" };
+        if (i >= 0 && i < CRB_N && !(uses[i] >> pf & 1)) w = "NOT USED", s = why[i];
+    } else if (g->dv == DV_SHAPE) {                    /* STRUM's shape: there must be a chord, and the string */
+        if (!shape_chord(g->track)) w = "NO CHORD", s = "The strings are open: choose a chord first";
+        else if (g->p->id < SHP_KEEP && g->p->id - SHP >= st_strings((int)lroundf(tr->synth[ST_TUNING]))) w = "NO STRING", s = "The bass has four strings";
+        else if (g->p->id == SHP_KEEP && st_edited(tr->sblob, tr->synth, shape_chord(g->track)) < 0) w = "FOUND", s = "Turn a string's fret to make the shape yours";
+    } else if (g->dv == DV_STRIP) {
         const int mode = (int)(ps->strip[PS_MODE] + 0.5f);
         if (g->p->id == KP + PS_FX) {                   /* how much goes into the effects: there must be effects, and the pad must enter them */
             if (!m_insert_n(tr)) w = "NO EFFECTS", s = "The track has no effects";
@@ -756,11 +1237,17 @@ float c_target_get(const fd_target *g)
     }
     if (g->dv == DV_ROUTE)
         return route_get(g->track, g->p->id);
+    if (g->dv == DV_ZONE)
+        return zone_get(g->track, g->p->id);
+    if (g->dv == DV_SHAPE)
+        return shape_get(g->track, g->p->id);
+    if (g->dv == DV_CRP)
+        return (float)crp_get(g->track, g->p->id);
     if (nh && g->trig)
         return trig_get(c_clip(), hs[0], g->p->id);
     if (nh) {
         const int slot = DV_INS_SLOT(g->dv);           /* a lock is on a device: the track's sound, or the effect in that place */
-        const fd_lock *l = m_lock_get(c_clip(), hs[0], slot >= 0 ? P.t[g->track].id_ins[slot] : m_src_inst(&P.t[g->track], m_cur_slot(&P.t[g->track])), g->p->id);
+        const fd_lock *l = m_lock_get(c_clip(), hs[0], slot >= 0 ? P.t[g->track].id_ins[slot] : DV_MFX_SLOT(g->dv) >= 0 ? P.t[g->track].id_mfx[DV_MFX_SLOT(g->dv)] : m_src_inst(&P.t[g->track], m_cur_slot(&P.t[g->track])), g->p->id);
         if (l)
             return l->v;
     }
@@ -842,6 +1329,8 @@ int c_pad_pitch(int t, int pad)
             return 36 + (c < 4 ? 0 : 16) + r * 4 + (c & 3);
         return c < 4 ? 36 + (k->pad_sel & 16) + r * 4 + c : 36 + (k->pad_sel & (FD_NPAD - 1));     /* the chosen pad's bank, and that pad at sixteen strengths */
     }
+    if (k->layout == LY_STRUM && k->type == TY_SYNTH && k->engine == EN_STRUM)        /* STRUM's strings: the bottom row; the rows above are its chords (c_strum_pad) */
+        return r ? -1 : c == 0 ? STP_MUTE : c == 7 ? STP_ALL : STP_S1 + c - 1;
     switch (k->layout) {
     case LY_CHROM: p = 36 + 12 * k->oct + m_t_root(k) + c + 5 * r; break;
     case LY_KEYS:
@@ -853,6 +1342,29 @@ int c_pad_pitch(int t, int pad)
     default: p = 36 + 12 * k->oct + m_t_scale_pitch(k, c + 3 * r); break;
     }
     return p < 0 || p > 127 ? -1 : p;
+}
+
+/* STRUM's chord pads (docs/DEVICES-PLAN.md 5.4): the three rows above the strings, the scale's seven degrees across.
+ * The lowest row each degree's own triad (major, minor or diminished, as the scale has it), the next its seventh, the
+ * top a sus (a fourth where the scale's fourth above is perfect, else a second). The eighth column: OPEN strings,
+ * CAPO down, CAPO up. A CHORD value, or SPAD_OPEN, SPAD_DOWN, SPAD_UP; -1: not one of them */
+int c_strum_pad(int t, int pad)
+{
+    const fd_track *k = &P.t[t];
+    const int r = pad / 8, c = pad % 8;
+    if (k->type != TY_SYNTH || k->engine != EN_STRUM || k->layout != LY_STRUM || r < 1 || r > 3)
+        return -1;
+    if (c == 7)
+        return r == 1 ? SPAD_OPEN : r == 2 ? SPAD_DOWN : SPAD_UP;
+    {
+        const int p0 = m_t_scale_pitch(k, c), third = m_t_scale_pitch(k, c + 2) - p0, fifth = m_t_scale_pitch(k, c + 4) - p0;
+        const int four = m_t_scale_pitch(k, c + 3) - p0, sev = m_t_scale_pitch(k, c + 6) - p0;
+        const int minor = third == 3, dim = minor && fifth == 6;
+        const int col = r == 1 ? (dim ? STC_DIM : minor ? STC_MIN : STC_MAJ)
+                      : r == 2 ? (dim ? STC_M7B5 : minor ? STC_MIN7 : sev == 11 ? STC_MAJ7 : STC_7)
+                      : four == 5 ? STC_SUS4 : STC_SUS2;
+        return st_chord(p0, col);
+    }
 }
 
 /* ------------------------------------------------------------------ the clipboard (7.7) */
@@ -972,13 +1484,19 @@ static const fd_map *map_find(const fd_track *k, uint32_t inst, int param, int l
     return 0;
 }
 /* the device a knob's target is of, and the value, as a mapping names them; 0: none a mapping can name */
-static uint32_t map_inst(const fd_target *g, int *param)
+static uint32_t map_inst(const fd_target *g, int *param, int layer)
 {
     const fd_track *k = &P.t[g->track];
     const int slot = DV_INS_SLOT(g->dv);
     *param = g->p->id;
-    if (g->trig || g->p->kind != K_CONT)
+    if (g->trig || (g->p->kind != K_CONT && layer != ML_MAC))  /* a macro takes a value that moves in steps too, as the page's does (7.4) */
         return 0;
+    if (g->p->kind != K_CONT && !(g->p->max > g->p->min))
+        return 0;
+    if (DV_MFX_SLOT(g->dv) >= 0)                        /* a MIDI effect's values: any source's to move (docs/DEVICES-PLAN.md 1.2, 1.3; review B6) */
+        return k->id_mfx[DV_MFX_SLOT(g->dv)];
+    if (DV_MOD_SLOT(g->dv) >= 0)                        /* .. and a modulator's: another's, one below it (the engine says so if not), or any other source's */
+        return k->id_mod[DV_MOD_SLOT(g->dv)];
     if (g->dv == DV_STRIP) {
         *param = g->p->id - KP;
         return k->slot[k->pad_sel & (FD_NPAD - 1)].sid;
@@ -988,12 +1506,31 @@ static uint32_t map_inst(const fd_target *g, int *param)
     if (g->dv == DV_MIX) return k->id_mix;
     return 0;
 }
-static int map_nsrc(int layer) { return layer == ML_MAC ? (T()->nmac ? T()->nmac : 2) : layer == ML_EXP ? XS_N : FD_NRND; }
+/* a knob's value as it is heard now, where a modulator moves it (review B5: its light shows that; docs/DEVICES-PLAN.md
+ * 7.2: its pictures too): the engine's d_live_at for the sound (an instrument's newest voice, a pad's), an effect, a
+ * MIDI effect, a modulator and the mix; a pad's strip with what the track's modulators add to it */
+static int live_dv(int dv) { return dv == DV_SOUND || dv == DV_MIX || DV_INS_SLOT(dv) >= 0 || DV_MFX_SLOT(dv) >= 0 || DV_MOD_SLOT(dv) >= 0; }
+float c_target_live(const fd_target *g)
+{
+    float v = c_target_get(g), a[256];
+    int param;
+    uint32_t inst;
+    if (live_dv(g->dv))
+        return d_live_at(g->track, g->dv, g->p->id);
+    if (g->p->kind != K_CONT || !(inst = map_inst(g, &param, ML_MOD)) || param < 0 || param >= 256)
+        return v;
+    a[param] = v;
+    if (!md_mod(g->track, inst, a, param + 1))
+        return v;
+    return a[param] < 0 ? 0 : a[param] > 1 ? 1 : a[param];
+}
+static int map_nsrc(int layer) { return layer == ML_MOD ? (m_mod_n(T()) ? m_mod_n(T()) : 1) : layer == ML_MAC ? (T()->nmac ? T()->nmac : 2) : layer == ML_EXP ? XS_N : FD_NRND; }
 static void map_src_name(int layer, int src, char *out, int cap)
 {
-    if (layer == ML_RND) snprintf(out, (size_t)cap, "RANDOM %d", src + 1);
+    if (layer == ML_MOD) snprintf(out, (size_t)cap, "%s %d", FD_MOD_NAME[T()->mod[src & (FD_NMOD - 1)] % MO_N], src + 1);
+    else if (layer == ML_RND) snprintf(out, (size_t)cap, "RANDOM %d", src + 1);
     else if (layer == ML_EXP) snprintf(out, (size_t)cap, "%s", FD_XS_NAME[src % XS_N]);
-    else if (T()->macname[src % FD_NMAC][0]) snprintf(out, (size_t)cap, "%.11s", T()->macname[src % FD_NMAC]);
+    else if (T()->macname[src % FD_NMAC][0]) snprintf(out, (size_t)cap, "%.12s", T()->macname[src % FD_NMAC]);
     else snprintf(out, (size_t)cap, "MACRO %d", src + 1);
 }
 void c_map_title(char *out, int cap)
@@ -1011,9 +1548,13 @@ int c_map_amount(int enc, float *amt)
     uint32_t inst;
     int param;
     *amt = 0;
-    if (!C.mapv || !c_target(enc, &g) || !(inst = map_inst(&g, &param)))
+    if (!C.mapv || !c_target(enc, &g) || !(inst = map_inst(&g, &param, layer)))
         return 0;
-    m = map_find(&P.t[g.track], inst, param, layer);
+    if (layer == ML_MOD) {                              /* a modulator's: one of up to four on the value, found by its slot */
+        const int i = m_map_find_mod(&P.t[g.track], inst, param, C.map_src[layer]);
+        m = i >= 0 ? &P.t[g.track].map[i] : 0;
+    } else
+        m = map_find(&P.t[g.track], inst, param, layer);
     if (m && m->src == C.map_src[layer] && !(m->flags & MF_OFF))
         *amt = layer == ML_MAC ? m->b - m->a : m->a;
     return 1;
@@ -1022,9 +1563,9 @@ static void map_enter(int layer)
 {
     const int t = C.trk;
     char b[24];
-    if (layer == ML_MAC && T()->type != TY_KIT) {
-        toast("ONLY A KIT", "HAS MACROS");
-        say("Only a kit has macros");
+    if (layer == ML_MAC && T()->type == TY_EMPTY) {
+        toast("EMPTY TRACK", "NO MACROS");
+        say("An empty track has no macros");
         return;
     }
     C.mapv = layer + 1, C.macv = 0, C.indev[t] = 1, C.trig_view = C.pads_view = C.tset = 0;
@@ -1032,7 +1573,12 @@ static void map_enter(int layer)
         C.page[t][C.dev[t]] = 0;
     C.map_src[layer] = clampi(C.map_src[layer], 0, map_nsrc(layer) - 1);
     map_src_name(layer, C.map_src[layer], b, sizeof b);
-    say("Mapping, %s. Each knob sets how far its value follows %s. Press the wheel for the next source. Delete and a knob's touch lets a value go. Back leaves", c_dev(t)->say, b);
+    if (layer == ML_MOD)
+        say("Mapping %s. Go to a device and turn a knob: how far it moves that value. The wheel walks the devices; a press of it, the next modulator. Back ends it", b);
+    else if (layer == ML_MAC)
+        say("Mapping %s, on %s. Each knob sets how far its value follows the macro. The wheel walks the devices; a press of it, the next macro. Delete and a knob's touch lets a value go. Back ends it", b, c_dev_say(t));
+    else
+        say("Mapping, %s. Each knob sets how far its value follows %s. Press the wheel for the next source. Delete and a knob's touch lets a value go. Back leaves", c_dev_say(t), b);
 }
 static void map_next(int d)
 {
@@ -1052,12 +1598,38 @@ static void map_turn(int i, int d)
     char b[24], num[12];
     if (!c_target(i, &g))
         return;
-    if (!(inst = map_inst(&g, &param))) {
+    if (!(inst = map_inst(&g, &param, layer))) {
         toast("NOT ONE", "TO MAP");
-        say("Only a value that turns smoothly can follow a source");
+        say("%s", layer == ML_MOD && g.dv == DV_SEQ ? "A modulator does not reach the sequencer" : g.dv == DV_ZONE ? "A zone's numbers cannot follow a source: ZONES' own values can" : g.dv == DV_SHAPE ? "A chord's shape cannot follow a source" : g.dv == DV_CRP ? "CHORALROOT's perform numbers cannot follow a source" : layer != ML_MAC && g.trig == 0 && g.p && g.p->kind != K_CONT ? "Only a macro takes a value that moves in steps" : "Only a value that turns smoothly can follow a source");
         return;
     }
     c_map_amount(i, &cur);
+    if (layer == ML_MAC && g.p && g.p->kind != K_CONT && g.p->max > g.p->min) {
+        /* a macro on a value that moves in steps (docs/DEVICES-PLAN.md 9.8): its depth is a span of steps, from where the
+         * value stands to a far end the knob moves one step at a time (four clicks a step), both ends in its own words */
+        const fd_map *m = map_find(&P.t[g.track], inst, param, ML_MAC);
+        const int n = (int)lroundf(g.p->max - g.p->min);
+        const float from = m && m->src == src ? m->a : (dev_get(g.track, g.dv, g.p->id) - g.p->min) / (float)n;
+        const int f0 = (int)lroundf(from * (float)n);
+        int k, far;
+        char n0[16], n1[16], un[8], s0[64], s1[64], both[40];
+        C.acc[i] += d;
+        k = C.acc[i] / 4;
+        C.acc[i] -= k * 4;
+        if (!k)
+            return;
+        far = clampi(f0 + (int)lroundf(cur * (float)n) + k, 0, n);
+        nv = (float)(far - f0) / (float)n;
+        if (nv == cur || !cmd(FC_MAP, g.track, -1, param, layer + 16 * src, (int)inst, nv))
+            return;
+        map_src_name(layer, src, b, sizeof b);
+        par_text(g.p, g.p->min + (float)f0, n0, un, s0), par_text(g.p, g.p->min + (float)far, n1, un, s1);
+        snprintf(both, sizeof both, "%s>%s", n0, n1);
+        pop_text(g.p->label, nv == 0 ? "OFF" : both, "", (float)far / (float)n);
+        if (nv == 0) say("%s no longer follows %s", g.p->name, b);
+        else say("%s follows %s from %s to %s", g.p->name, b, s0, s1);
+        return;
+    }
     nv = clampf(cur + (float)d * (c_shift() ? 0.005f : 0.02f), -1, 1);
     if (fabsf(nv) < 0.012f)
         nv = 0;
@@ -1067,6 +1639,7 @@ static void map_turn(int i, int d)
     snprintf(num, sizeof num, "%+d", (int)lroundf(nv * 100.0f));
     pop_text(g.p->label, num, "%", (nv + 1) / 2);
     if (nv == 0) say("%s no longer follows %s", g.p->name, b);
+    else if (layer == ML_MOD) say("%s to %s, %d percent", b, g.p->name, (int)lroundf(nv * 100.0f));
     else say("%s follows %s by %d percent", g.p->name, b, (int)lroundf(nv * 100.0f));
 }
 static void map_drop(int i)                             /* Delete and a knob's touch: its value follows the source no longer */
@@ -1077,7 +1650,7 @@ static void map_drop(int i)                             /* Delete and a knob's t
     int param;
     float cur;
     char b[24];
-    if (!c_target(i, &g) || !(inst = map_inst(&g, &param)) || !c_map_amount(i, &cur) || cur == 0)
+    if (!c_target(i, &g) || !(inst = map_inst(&g, &param, layer)) || !c_map_amount(i, &cur) || cur == 0)
         return;
     C.del.used = 1;
     if (!cmd(FC_MAP, g.track, -1, param, layer + 16 * src + 1024 * 4, (int)inst, 0))
@@ -1112,9 +1685,9 @@ static void mac_count(int n)
 }
 static void mac_enter(void)
 {
-    if (T()->type != TY_KIT) {
-        toast("ONLY A KIT", "HAS MACROS");
-        say("Only a kit has macros");
+    if (T()->type == TY_EMPTY) {
+        toast("EMPTY TRACK", "NO MACROS");
+        say("An empty track has no macros");
         return;
     }
     C.macv = 1, C.mapv = 0, C.mac_bank = 0, C.trig_view = C.pads_view = C.tset = 0;
@@ -1126,7 +1699,8 @@ const uint8_t FD_PROJ_RGB[16][3] = { { 40, 40, 40 }, { 255, 0, 0 }, { 255, 70, 0
                                      { 0, 255, 255 }, { 0, 140, 255 }, { 0, 0, 255 }, { 90, 0, 255 }, { 170, 0, 255 }, { 255, 0, 200 }, { 255, 60, 110 }, { 255, 255, 255 } };
 const char *const FD_PROJ_COL[16] = { "NONE", "RED", "ORANGE", "AMBER", "YELLOW", "LIME", "GREEN", "MINT", "CYAN", "SKY", "BLUE", "INDIGO", "PURPLE", "PINK", "ROSE", "WHITE" };
 static const char *const GRAB_NAME[4] = { "1 BAR", "2 BARS", "4 BARS", "8 BARS" }, *const METRO_NAME[3] = { "QUIET", "NORMAL", "LOUD" };
-enum { ST_SPEECH, ST_METRO, ST_RECQ, ST_GRAB, ST_COUNT, ST_CLOCK, ST_PAGE, ST_EXIT, ST_N };
+enum { ST_SPEECH, ST_METRO, ST_RECQ, ST_GRAB, ST_COUNT, ST_CLOCK, ST_PAGE, ST_REPORT, ST_ABOUT, ST_BETA, ST_SOUND, ST_EXIT, ST_N };
+static int setup_do(int row) { return row >= ST_PAGE; }  /* a row a press does something on, not a choice: the page, SAVE REPORT, the version, EXIT */
 static const char *const COUNT_NAME[3] = { "OFF", "1", "2" };
 void fd_page_addr(const char *s) { snprintf(C.page_addr, sizeof C.page_addr, "%s", s ? s : ""); }
 int c_more_pack(void) { return (C.set_grab & 3) | (C.set_recq & 1) << 2 | (C.set_metro & 3) << 3 | (C.set_count & 3) << 5 | (C.set_clock & 1) << 7 | 1 << 8; }
@@ -1139,16 +1713,38 @@ void c_more_set(int v)
 }
 static int setup_n(int row) { return row == ST_SPEECH || row == ST_METRO || row == ST_COUNT ? 3 : row == ST_RECQ || row == ST_CLOCK ? 2 : row == ST_GRAB ? 4 : 0; }
 static int setup_get(int row) { return row == ST_SPEECH ? P.speech % 3 : row == ST_METRO ? C.set_metro : row == ST_RECQ ? C.set_recq : row == ST_GRAB ? C.set_grab : row == ST_COUNT ? C.set_count : row == ST_CLOCK ? C.set_clock : 0; }
-static void setup_say(int row)
+static void setup_say2(int row, int changed);
+static void setup_say(int row) { setup_say2(row, 0); }
+/* changed: the value was just turned. Only the Speech setting's own change is said with speech off (core/say.c '!'):
+ * landing on its row is not, or opening Shift + step 2 spoke with speech off (the owner, 7 December 2026) */
+static void setup_say2(int row, int changed)
 {
-    if (row == ST_SPEECH) say("!Speech %s", P.speech == SP_OFF ? "off" : P.speech == SP_ON ? "on" : "jog wheel");
+    if (row == ST_SPEECH) say(changed ? "!Speech %s" : "Speech %s", P.speech == SP_OFF ? "off" : P.speech == SP_ON ? "on" : "jog wheel");
     else if (row == ST_METRO) say("Metronome level: %s", C.set_metro == 0 ? "quiet" : C.set_metro == 2 ? "loud" : "normal");
     else if (row == ST_RECQ) say(C.set_recq ? "Record quantize: on. Notes recorded go on their steps exactly" : "Record quantize: off. Notes recorded stay where they were played");
     else if (row == ST_GRAB) say("Grab takes the last %s", C.set_grab == 0 ? "bar" : C.set_grab == 1 ? "2 bars" : C.set_grab == 2 ? "4 bars" : "8 bars");
     else if (row == ST_COUNT) say(C.set_count ? "Count in: %d bar%s. With Record on, Play is counted in" : "Count in: off", C.set_count, C.set_count == 1 ? "" : "s");
     else if (row == ST_CLOCK) say(C.set_clock ? "Clock out: on. The clock is sent as MIDI" : "Clock out: off");
     else if (row == ST_PAGE) say(C.page_addr[0] ? "Page: the page in a browser is at %s, while the Move is on Wi-Fi" : "Page: this one serves no page", C.page_addr);
-    else say("EXIT TO MOVE");
+    else if (row == ST_REPORT) say("Save report: one file of this project and the log, to attach to a report of a fault. Press to save it");
+    else if (row == ST_ABOUT) {                         /* the version, and the commit a letter at a time, as it is read out to someone */
+        char sp[40] = "";
+        const char *c = fd_commit();
+        int i, k = 0;
+        for (i = 0; c[i] && k < (int)sizeof sp - 3; i++)
+            sp[k++] = c[i] == '+' ? '-' : c[i], sp[k++] = ' ';
+        sp[k ? k - 1 : 0] = 0;
+        say(strcmp(c, "unknown") ? "Version %s, built from commit %s%s" : "Version %s%s%s", fd_version(), strcmp(c, "unknown") ? sp : "", strchr(c, '+') ? ", with changes not committed" : "");
+    } else if (row == ST_SOUND) {                       /* what keeps the Move's own sound quiet, if anything; a press lets it go */
+        const int h = fd_sound_held();
+        if (h == 1) say("Sound: the test mode keeps it at %d percent. Press to turn the test mode off", fd_host_test_vol ? fd_host_test_vol() : 0);
+        else if (h == 2) say("Sound: a page that listens keeps the Move quiet. Press to hear the Move again");
+        else say("Sound: on. Nothing keeps the Move quiet");
+    } else if (row == ST_BETA) {                        /* which beta: "4", or "4+" for changes made after beta 4 */
+        const char *b = fd_beta();
+        if (!b[0]) say("Beta: none. This build is from before the first beta");
+        else say("Beta %.*s%s", (int)strcspn(b, "+"), b, strchr(b, '+') ? ", with changes made after it" : "");
+    } else say("EXIT TO MOVE");
 }
 static void setup_put(int row, int v)
 {
@@ -1160,12 +1756,32 @@ static void setup_put(int row, int v)
     else if (row == ST_COUNT) C.set_count = v, cmd(FC_HOST_SET, -1, -1, 2, v, 0, 0);
     else if (row == ST_CLOCK) C.set_clock = v, cmd(FC_HOST_SET, -1, -1, 3, v, 0, 0);
     else C.set_grab = v;
-    setup_say(row);
+    setup_say2(row, 1);
+}
+void c_report_done(int ok, const char *name)
+{
+    if (ok) {
+        toast("REPORT SAVED", "IN REPORTS");
+        say("Report saved, as %s, in the reports folder beside the projects. The page opened from the Move hands it over: the Feverdream menu, the Move's newest report", name);
+    } else {
+        toast("SAVE REPORT", "NOT SAVED");
+        say("The report could not be saved");
+    }
 }
 /* The track's own list (a press of the wheel on its settings, docs/M0-AUDIT.md 99): what can be done with the track whole */
-enum { TR_NAME, TR_COPY, TR_WIPE, TR_REMOVE, TR_ADD, TR_PRESETS, TR_N };
-static const char *const TR_ROW[TR_N] = { "NAME", "COPY TO", "CLEAR", "REMOVE", "ADD", "PRESETS" };
+enum { TR_NAME, TR_COPY, TR_WIPE, TR_REMOVE, TR_ADD, TR_PRESETS, TR_LOADR, TR_SAVER, TR_N };
+static const char *const TR_ROW[TR_N] = { "NAME", "COPY TO", "CLEAR", "REMOVE", "ADD", "PRESETS", "LOAD RACK", "SAVE RACK" };
 static int trkto_at(int row) { return row < C.trk ? row : row + 1; }        /* the list of the other tracks: the track a row is */
+/* The places of a track's sound or notes, a row each, each on or off (docs/M0-AUDIT.md 137): the knob on ROUTES picks
+ * one place; this list, a wheel press there, adds and takes away one at a time */
+static int rt_on(int row)
+{
+    const fd_track *k = T();
+    const int u = C.rt_row[row % (FD_NT + 1)];
+    if (C.rt_notes)
+        return u && (k->evs >> (u - 1) & 1);
+    return u ? (k->outs >> (u - 1) & 1) : !k->nomst || !(k->outs & ~(1u << C.trk));
+}
 #define NM_MACRO 101                                    /* .. and the kit's macro turned last (docs/M0-AUDIT.md 100) */
 #define NM_TRACK 100                                    /* what a name being written is for, beside the PROJ_*: the chosen track */
 
@@ -1201,9 +1817,9 @@ static void proj_show(const char *folder, char *out, int cap)
         out[i] = out[i] == '_' ? ' ' : out[i] >= 'a' && out[i] <= 'z' ? (char)(out[i] - 32) : out[i];
 }
 /* A device's sheet (6.8), as far as it is built: what can be kept of the device under the wheel, and brought back */
-enum { SH_SRC, SH_LOADP, SH_SAVEP, SH_LOADK, SH_SAVEK, SH_MACROS, SH_RND, SH_EXP, SH_MAC, SH_N };
+enum { SH_SRC, SH_LOADP, SH_SAVEP, SH_LOADK, SH_SAVEK, SH_LOADC, SH_SAVEC, SH_MACROS, SH_RND, SH_EXP, SH_MAC, SH_COPY, SH_PASTE, SH_ZADD, SH_ZDEL, SH_N };
 /* (the sheet's own words, 6.8: Load, Save As. Each fits the list's line at its full size) */
-static const char *const SH_NAME[SH_N] = { "PAD SOUND", "LOAD", "SAVE AS", "LOAD KIT", "SAVE KIT", "MACROS", "RANDOM", "HAND MAP", "MACRO MAP" };
+static const char *const SH_NAME[SH_N] = { "PAD SOUND", "LOAD", "SAVE AS", "LOAD KIT", "SAVE KIT", "LOAD RACK", "SAVE RACK", "MACROS", "RANDOM", "HAND MAP", "MACRO MAP", "COPY", "PASTE", "ADD SOUND", "REMOVE ZONE" };
 /* Tools (Shift + Step 13, docs/M0-AUDIT.md 89): what has no button and is no edit of a clip, for the chosen pad or sound */
 enum { PT_BAKE, PT_BAKENEW, PT_TRIM, PT_NORM, PT_N };
 static const char *const PT_NAME[PT_N] = { "BAKE", "BAKE NEW", "TRIM", "NORMALIZE" };
@@ -1252,6 +1868,92 @@ static void movekit_name(const char *rel, char *out, int cap)
     }
     out[k] = 0;
 }
+/* what can be done with a MIDI effect (Shift and a press of the wheel on it): rows, then the one each row does */
+enum { MO_REPLACE, MO_POWER, MO_REMOVE, MO_LOADP, MO_SAVEP, MO_COPY, MO_PASTE, MO_MACMAP, MO_RND, MO_EXP, MO_MACROS, MO_CLEAR };     /* (RANDOM, HAND MAP, MACROS: the track's, from any device on it: docs/DEVICES-PLAN.md 9.2) */
+/* a modulator's own list (Shift and a press of the wheel on it, docs/DEVICES-PLAN.md 1.2.2) */
+enum { MD_MAP, MD_MAPS, MD_REPLACE, MD_POWER, MD_REMOVE, MD_COPY, MD_PASTE, MD_N };
+static const char *mod_name(int slot)                   /* "LFO 1": a modulator by its kind and its slot */
+{
+    static char b[16];
+    snprintf(b, sizeof b, "%s %d", FD_MOD_NAME[P.t[C.trk].mod[slot & (FD_NMOD - 1)] % MO_N], (slot & (FD_NMOD - 1)) + 1);
+    return b;
+}
+/* MAPPINGS' rows, worked out again from the track as it is now (a page or an undo may have changed its mappings) */
+static int mm_build(void)
+{
+    const fd_track *k = T();
+    const int src = C.fx_at & (FD_NMOD - 1);
+    int i, n = 0;
+    for (i = 0; i < k->nmap; i++)
+        if (k->map[i].layer == ML_MOD && k->map[i].src == src)
+            C.mm_row[n++] = (uint8_t)i;
+    C.ov_n = n;
+    C.ov_sel = n ? clampi(C.ov_sel, 0, n - 1) : 0;
+    return n;
+}
+static const fd_map *mm_at(int row)                     /* MAPPINGS' row: its mapping as it is now; 0 if there is none there now */
+{
+    return row >= 0 && row < mm_build() ? &T()->map[C.mm_row[row]] : 0;
+}
+/* a mapping's value by its device and its name: "FILTER CUTOFF"; sp: for the voice */
+static void map_where(int t, const fd_map *m, char *out, int cap, char *sp, int scap)
+{
+    fd_inst in;
+    const fd_param *q;
+    if (!r_find(&P, t, m->inst, &in) || !in.ty || !(q = dev_param(in.ty->dev, m->param))) {
+        snprintf(out, (size_t)cap, "GONE"), snprintf(sp, (size_t)scap, "a value no longer there");
+        return;
+    }
+    if (in.role == RL_PAD || in.role == RL_STRIP || in.role == RL_LAY) {      /* a pad's: which pad */
+        snprintf(out, (size_t)cap, "PAD%d %.8s", (in.at % FD_NPAD) + 1, q->label);
+        snprintf(sp, (size_t)scap, "Pad %d, %s", (in.at % FD_NPAD) + 1, q->name);
+    } else if (in.role == RL_MOD || in.role == RL_INS || in.role == RL_MFX) {   /* a modulator's, an effect's: which, by its place */
+        snprintf(out, (size_t)cap, "%.5s%d %.8s", in.ty->dev->name, in.at + 1, q->label);
+        snprintf(sp, (size_t)scap, "%s %d, %s", in.ty->dev->say, in.at + 1, q->name);
+    } else {
+        snprintf(out, (size_t)cap, "%.6s %.8s", in.ty->dev->name, q->label);
+        snprintf(sp, (size_t)scap, "%s, %s", in.ty->dev->say, q->name);
+    }
+}
+static int mfxopt_n(void) { return T()->mfx[C.fx_at & (FD_NMFX - 1)] == MZ_MONITOR ? MO_CLEAR + 1 : MO_CLEAR; }      /* a MONITOR's list has CLEAR as well */
+static const char *mfxopt_name(int i)
+{
+    switch (i) {
+    case MO_REPLACE: return "REPLACE";
+    case MO_POWER: return c_dev_off(C.trk, DV_MFX1 + (C.fx_at & (FD_NMFX - 1))) ? "TURN ON" : "TURN OFF";
+    case MO_REMOVE: return "REMOVE";
+    case MO_LOADP: return SH_NAME[SH_LOADP];
+    case MO_SAVEP: return SH_NAME[SH_SAVEP];
+    case MO_COPY: return SH_NAME[SH_COPY];
+    case MO_PASTE: return SH_NAME[SH_PASTE];
+    case MO_MACMAP: return SH_NAME[SH_MAC];
+    case MO_RND: return SH_NAME[SH_RND];
+    case MO_EXP: return SH_NAME[SH_EXP];
+    case MO_MACROS: return SH_NAME[SH_MACROS];
+    default: return "CLEAR";
+    }
+}
+/* QUARTET's PATCH (docs/DEVICES-PLAN.md 5.2): its sixteen cables as a list, knob 1 the chosen one's depth; a press
+ * opens its FROM, then its TO, each a list of the points grouped by module. C.ov_edit is which: 0 the cables, 1 FROM,
+ * 2 TO; C.fx_at the cable */
+static int pt_get(int id) { return (int)lroundf(T()->synth[id]); }
+static int pt_plugged(int k) { return pt_get(QT_C0 + 3 * k) > 0 && pt_get(QT_C0 + 3 * k + 1) > 0; }
+static int pt_depth(int k) { return (int)lroundf((T()->synth[QT_C0 + 3 * k + 2] * 2 - 1) * 100); }
+static void pt_stage(int st, int sel)
+{
+    C.ov_edit = st;
+    C.ov_n = st == 0 ? QT_NCABLE : st == 1 ? QO_N : QI_N - 1;
+    C.ov_sel = clampi(sel, 0, C.ov_n - 1);
+    C.br.moved = C.now, C.br.dir = 0;
+}
+static void pt_say_cable(int k)
+{
+    const int s = pt_get(QT_C0 + 3 * k) % QO_N, d = pt_get(QT_C0 + 3 * k + 1) % QI_N;
+    if (!pt_plugged(k))
+        say("Cable %d, not plugged in. A press chooses where it comes from", k + 1);
+    else
+        say("Cable %d, %s to %s, %d percent", k + 1, QT_OUT_SAY[s], QT_IN_SAY[d], pt_depth(k));
+}
 void c_ov_item(int i, char *out, int cap)
 {
     const char *b;
@@ -1264,6 +1966,14 @@ void c_ov_item(int i, char *out, int cap)
         else if (i == ST_COUNT) snprintf(out, (size_t)cap, "COUNT IN %s", COUNT_NAME[C.set_count % 3]);
         else if (i == ST_CLOCK) snprintf(out, (size_t)cap, "CLOCK OUT %s", C.set_clock ? "ON" : "OFF");
         else if (i == ST_PAGE) snprintf(out, (size_t)cap, "PAGE");
+        else if (i == ST_REPORT) snprintf(out, (size_t)cap, "SAVE REPORT");
+        else if (i == ST_ABOUT) snprintf(out, (size_t)cap, "VERSION %s", fd_version());
+        else if (i == ST_BETA) snprintf(out, (size_t)cap, "BETA %s", fd_beta()[0] ? fd_beta() : "NONE");
+        else if (i == ST_SOUND) {
+            const int h = fd_sound_held();
+            if (h == 1) snprintf(out, (size_t)cap, "SOUND: TEST %d%%", fd_host_test_vol ? fd_host_test_vol() : 0);
+            else snprintf(out, (size_t)cap, h == 2 ? "SOUND: PAGE" : "SOUND ON");
+        }
         else snprintf(out, (size_t)cap, "EXIT");
         break;
     case OV_MACRO:
@@ -1272,6 +1982,12 @@ void c_ov_item(int i, char *out, int cap)
         break;
     case OV_TRACK: snprintf(out, (size_t)cap, "%s", TR_ROW[C.trow[i & 7] % TR_N]); break;
     case OV_TRKTO: snprintf(out, (size_t)cap, "%d %.9s", trkto_at(i) + 1, P.t[trkto_at(i) & (FD_NT - 1)].name); break;
+    case OV_ROUTE: {
+        const int u = C.rt_row[i % (FD_NT + 1)];
+        if (u) snprintf(out, (size_t)cap, "%d %.9s %s", u, P.t[(u - 1) & (FD_NT - 1)].name, rt_on(i) ? "ON" : "OFF");
+        else snprintf(out, (size_t)cap, "MASTER %s", rt_on(i) ? "ON" : "OFF");
+        break;
+    }
     case OV_LAYOUT: snprintf(out, (size_t)cap, "%s", dev_param(dev_of(C.trk, DV_PADS), PD_LAYOUT)->choices[c_lay_at(i)]); break;
     case OV_ENGINE: snprintf(out, (size_t)cap, "%s", dev_engine(C.fx_kind[i % 48])->name); break;
     case OV_ADDI: snprintf(out, (size_t)cap, "%s", addi_name(C.fx_kind[i % 48])); break;
@@ -1294,18 +2010,45 @@ void c_ov_item(int i, char *out, int cap)
         break;
     case OV_TYPE: snprintf(out, (size_t)cap, "%s", FD_TYPE_NAME[i % TY_N]); break;
     case OV_FX: snprintf(out, (size_t)cap, "%s", dev_insert(C.fx_kind[i % 48])->name); break;
+    case OV_MFX: snprintf(out, (size_t)cap, "%s", dev_mfx(C.fx_kind[i % 48])->name); break;
+    case OV_MFXOPT: snprintf(out, (size_t)cap, "%s", mfxopt_name(i)); break;
+    case OV_MOD: snprintf(out, (size_t)cap, "%s", FD_MOD_NAME[C.fx_kind[i % 48] % MO_N]); break;
+    case OV_MODOPT: {
+        static const char *const W[MD_N] = { "MAP", "MAPPINGS", "REPLACE", "", "REMOVE", "COPY", "PASTE" };
+        snprintf(out, (size_t)cap, "%s", i == MD_POWER ? (c_dev_off(C.trk, DV_MOD1 + (C.fx_at & (FD_NMOD - 1))) ? "SWITCH ON" : "SWITCH OFF") : W[i % MD_N]);
+        break;
+    }
+    case OV_PATCH:
+        if (C.ov_edit == 1) snprintf(out, (size_t)cap, "%s", i ? QT_OUT_NAME[i % QO_N] : "PULL OUT");
+        else if (C.ov_edit == 2) snprintf(out, (size_t)cap, "%s", QT_IN_NAME[(i + 1) % QI_N]);
+        else if (pt_plugged(i)) snprintf(out, (size_t)cap, "%d %s>%s", i + 1, QT_OUT_NAME[pt_get(QT_C0 + 3 * i) % QO_N], QT_IN_NAME[pt_get(QT_C0 + 3 * i + 1) % QI_N]);
+        else snprintf(out, (size_t)cap, "%d -", i + 1);
+        break;
+    case OV_WTAB: snprintf(out, (size_t)cap, "%s", WV_TAB_NAME[i % WV_NTAB]); break;
+    case OV_MODMAP: {
+        const fd_map *m = mm_at(i);
+        char w[24], sp[64];
+        if (!m) { snprintf(out, (size_t)cap, "-"); break; }
+        map_where(C.trk, m, w, sizeof w, sp, sizeof sp);
+        snprintf(out, (size_t)cap, "%s %+d%%", w, (int)lroundf(m->a * 100.0f));
+        break;
+    }
     case OV_FXOPT:
-        snprintf(out, (size_t)cap, "%s", i == 0 ? "REPLACE" : i == 2 ? "REMOVE" : i == 3 ? SH_NAME[SH_LOADP] : i == 4 ? SH_NAME[SH_SAVEP] : i >= 5 ? SH_NAME[SH_RND + i - 5] : c_dev_off(C.trk, DV_OF_SLOT(C.fx_at)) ? "TURN ON" : "TURN OFF");
+        if (i >= 9 && i < fxopt_n())
+            e8sw_text(i, out, cap);
+        else
+            snprintf(out, (size_t)cap, "%s", i == 0 ? "REPLACE" : i == 2 ? "REMOVE" : i == 3 ? SH_NAME[SH_LOADP] : i == 4 ? SH_NAME[SH_SAVEP] : i >= fxopt_n() ? SH_NAME[SH_COPY + (i - fxopt_n() > 0)] : i == 8 ? SH_NAME[SH_MACROS] : i >= 5 ? SH_NAME[SH_RND + i - 5] : c_dev_off(C.trk, DV_OF_SLOT(C.fx_at)) ? "TURN ON" : "TURN OFF");
         break;
     case OV_RET: snprintf(out, (size_t)cap, "%s", i < 3 ? RET_NAME[i < 0 ? 0 : i] : dev_insert(C.fx_kind[(i - 3) % 48])->name); break;
     case OV_SEQ: snprintf(out, (size_t)cap, "%s", SEQ_NAME[seq_at(i)]); break;
     case OV_SRC: snprintf(out, (size_t)cap, "%s", i ? m_drum_preset_name(i - 1) : "SAMPLE"); break;
-    case OV_SHEET: snprintf(out, (size_t)cap, "%s", SH_NAME[C.sheet[i % 10] % SH_N]); break;
+    case OV_SHEET: snprintf(out, (size_t)cap, "%s", SH_NAME[C.sheet[i % 16] % SH_N]); break;
     case OV_LIB:
-        if (C.lib_kit && i >= C.lib_mine) movekit_name(C.browse[i % NBROWSE], out, cap);
+        if (C.lib_kit == 1 && i >= C.lib_mine) movekit_name(C.browse[i % NBROWSE], out, cap);
+        else if (C.lib_kit == 2 && i >= C.lib_mine) snprintf(out, (size_t)cap, "%s: %s", T()->type == TY_SYNTH ? "KIT" : "SYNTH", C.browse[i % NBROWSE]);
         else snprintf(out, (size_t)cap, "%s", C.browse[i % NBROWSE]);
         break;
-    case OV_TOOLS: c_tool_text(i, out, cap); break;
+    case OV_TOOLS: c_tool_text(c_tool_at(i), out, cap); break;
     case OV_BROWSE:                                     /* a row: a sound's name is its file's, without the ending */
         (void)b;
         snprintf(out, (size_t)cap, "%s", C.browse[i % NBROWSE]);
@@ -1328,7 +2071,7 @@ int c_ov_split(int i, char *lab, int lcap, char *val, int vcap)
         else snprintf(val, (size_t)vcap, "%s", PF_SENS[C.pf_sens % 3]);
         return 1;
     }
-    if (C.ov == OV_SETUP && i != ST_EXIT && i != ST_PAGE) {
+    if (C.ov == OV_SETUP && !setup_do(i)) {
         static const char *const L[8] = { "SPEECH", "METRO", "REC QUANT", "GRAB", "COUNT IN", "CLOCK OUT", "", "" };
         snprintf(lab, (size_t)lcap, "%s", L[i & 7]);
         snprintf(val, (size_t)vcap, "%s", i == ST_COUNT ? COUNT_NAME[C.set_count % 3] : i == ST_CLOCK ? (C.set_clock ? "ON" : "OFF") : i == ST_SPEECH ? SPEECH_NAME[P.speech % 3] : i == ST_METRO ? METRO_NAME[C.set_metro % 3] : i == ST_RECQ ? (C.set_recq ? "ON" : "OFF") : GRAB_NAME[C.set_grab & 3]);
@@ -1336,6 +2079,36 @@ int c_ov_split(int i, char *lab, int lcap, char *val, int vcap)
     }
     if (C.ov == OV_MACRO && i == 1) {
         snprintf(lab, (size_t)lcap, "COUNT"), snprintf(val, (size_t)vcap, "%d", T()->nmac);
+        return 1;
+    }
+    if (C.ov == OV_PATCH) {                             /* a cable: where from and to small, its depth large; a point: its module small, its name large */
+        if (C.ov_edit == 1) {
+            snprintf(lab, (size_t)lcap, "%s", i ? QT_MOD_NAME[QT_OUT_MOD[i % QO_N] % 13] : "CABLE");
+            snprintf(val, (size_t)vcap, "%s", i ? QT_OUT_NAME[i % QO_N] : "PULL OUT");
+        } else if (C.ov_edit == 2) {
+            snprintf(lab, (size_t)lcap, "%s", QT_MOD_NAME[QT_IN_MOD[(i + 1) % QI_N] % 13]);
+            snprintf(val, (size_t)vcap, "%s", QT_IN_NAME[(i + 1) % QI_N]);
+        } else if (pt_plugged(i)) {
+            snprintf(lab, (size_t)lcap, "%d %s>%s", i + 1, QT_OUT_NAME[pt_get(QT_C0 + 3 * i) % QO_N], QT_IN_NAME[pt_get(QT_C0 + 3 * i + 1) % QI_N]);
+            snprintf(val, (size_t)vcap, "%+d%%", pt_depth(i));
+        } else
+            snprintf(lab, (size_t)lcap, "CABLE %d", i + 1), snprintf(val, (size_t)vcap, "-");
+        return 1;
+    }
+    if (C.ov == OV_MODMAP) {                            /* a value it moves: its name small, how far large */
+        const fd_map *m = mm_at(i);
+        char sp[64];
+        if (!m) return 0;
+        map_where(C.trk, m, lab, lcap, sp, sizeof sp);
+        if (m->flags & MF_OFF) snprintf(val, (size_t)vcap, "OFF");
+        else snprintf(val, (size_t)vcap, "%+d%%", (int)lroundf(m->a * 100.0f));
+        return 1;
+    }
+    if (C.ov == OV_ROUTE) {
+        const int u = C.rt_row[i % (FD_NT + 1)];
+        if (u) snprintf(lab, (size_t)lcap, "%d %.9s", u, P.t[(u - 1) & (FD_NT - 1)].name);
+        else snprintf(lab, (size_t)lcap, "MASTER");
+        snprintf(val, (size_t)vcap, "%s", rt_on(i) ? "ON" : "OFF");
         return 1;
     }
     if (C.ov == OV_PMENU && i == 8) {
@@ -1351,14 +2124,20 @@ int c_ov_knob(float *v)
     int has = 0;
     if (C.ov == OV_PADFN)
         has = 1, x = C.ov_sel == 0 ? (float)C.pf_fixed : C.ov_sel == 1 ? (float)C.pf_level / 127.0f : (float)(C.ov_sel == 2 ? C.pf_curve : C.pf_sens) / 2.0f;
-    else if (C.ov == OV_SETUP && C.ov_sel != ST_EXIT && C.ov_sel != ST_PAGE)
+    else if (C.ov == OV_SETUP && !setup_do(C.ov_sel))
         has = 1, x = (float)setup_get(C.ov_sel) / (float)(setup_n(C.ov_sel) - 1);
     else if (C.ov == OV_PMENU && C.ov_sel == 8)
         has = 1, x = (float)(P.col & 15) / 15.0f;
     else if (C.ov == OV_MACRO && C.ov_sel == 1)
         has = 1, x = (float)(T()->nmac - 2) / 14.0f;
     else if (C.ov == OV_TOOLS)
-        has = c_tool_has_amount(C.ov_sel);
+        has = c_tool_has_amount(c_tool_at(C.ov_sel));
+    else if (C.ov == OV_ROUTE)
+        has = 1, x = (float)rt_on(C.ov_sel);
+    else if (C.ov == OV_MODMAP && mm_at(C.ov_sel))
+        has = 1, x = (mm_at(C.ov_sel)->a + 1.0f) / 2.0f;
+    else if (C.ov == OV_PATCH && !C.ov_edit && pt_plugged(C.ov_sel))
+        has = 1, x = T()->synth[QT_C0 + 3 * C.ov_sel + 2];
     if (v) *v = x;
     return has;
 }
@@ -1371,8 +2150,12 @@ const char *c_ov_title(void)
         snprintf(tb, sizeof tb, "TRACK %d", C.trk + 1);
         return tb;
     }
+    if (C.ov == OV_TRKTO && C.trkto_for)
+        return "SLICE ONTO";
     if (C.ov == OV_MACRO)
         return "KIT MACROS";
+    if (C.ov == OV_ROUTE)
+        return C.rt_notes ? "NOTES PLAY" : "SOUND GOES TO";
     if (C.ov == OV_BROWSE && C.br.multi)
         return "INSTRUMENT";
     if (C.ov == OV_NAME && C.nm_for == NM_MACRO)
@@ -1382,11 +2165,30 @@ const char *c_ov_title(void)
     if (C.ov == OV_SHEET)                               /* the device's own name over what can be done with it */
         return c_dev(C.trk)->name;
     if (C.ov == OV_LIB)
-        return C.lib_kit ? "KITS" : "PRESETS";
+        return C.lib_kit == 2 ? "RACKS" : C.lib_kit ? "KITS" : "PRESETS";
     if (C.ov == OV_FXOPT)                               /* the effect's own name over what can be done with it */
         return dev_insert(T()->ins[C.fx_at & (FD_NINS - 1)])->name;
+    if (C.ov == OV_MFXOPT)
+        return dev_mfx(T()->mfx[C.fx_at & (FD_NMFX - 1)])->name;
+    if (C.ov == OV_MFX)
+        return "MIDI EFFECT";
+    if (C.ov == OV_MOD)
+        return "MODULATOR";
+    if (C.ov == OV_MODOPT)
+        return mod_name(C.fx_at);
+    if (C.ov == OV_MODMAP) {
+        snprintf(tb, sizeof tb, "%s MOVES", mod_name(C.fx_at));
+        return tb;
+    }
+    if (C.ov == OV_PATCH) {
+        if (C.ov_edit) snprintf(tb, sizeof tb, "CABLE %d %s", C.fx_at + 1, C.ov_edit == 1 ? "FROM" : "TO");
+        else snprintf(tb, sizeof tb, "PATCH");
+        return tb;
+    }
     if (C.ov == OV_RET)
         return SP_NAME[SP_RA + (C.fx_at & 1)];
+    if (C.ov == OV_WTAB)
+        return C.fx_at ? "TABLE B" : "TABLE A";
     return N[C.ov];
 }
 
@@ -1398,7 +2200,8 @@ static const char *lay_words(int t, int lay)
              : lay == LK_LAYERS ? "16 pads on the left, and the chosen pad's layers on the right"
              : lay == LK_PITCH ? "16 pads on the left, and the chosen pad at 16 pitches on the right, a semitone a pad. Plus and Minus move them an octave"
              : "16 pads on the left, and the chosen pad at 16 strengths on the right";
-    return lay == LY_CHROM ? "Isomorphic, every semitone: a pad a semitone, a row a fourth"
+    return lay == LY_STRUM ? "Six strings along the bottom, Mute All and Strum All at its ends. Above, chords on the scale: triad, seventh, sus. Last column: open, capo down, up"
+         : lay == LY_CHROM ? "Isomorphic, every semitone: a pad a semitone, a row a fourth"
          : lay == LY_KEYS ? "Two keyboards, one over the other: white keys with the black keys above them"
          : lay == LY_OCT4 ? "Four octaves in key: a row an octave of the scale"
          : "Isomorphic, in key: only the notes of the scale";
@@ -1411,7 +2214,7 @@ int c_ov_cur(int row)
         return -1;
     switch (C.ov) {
     case OV_BROWSE: return C.br.kind[row] == BR_BACK ? CUR_BACK : C.br.kind[row] == BR_DIR ? CUR_OPEN : CUR_SOUND;
-    case OV_SETUP: return row != ST_EXIT && row != ST_PAGE ? CUR_CHOICE : CUR_DO;
+    case OV_SETUP: return !setup_do(row) ? CUR_CHOICE : CUR_DO;
     case OV_PMENU: return row == 0 ? CUR_USE : row == 5 ? CUR_NEW : row == 3 || row == 4 || row == 6 ? CUR_OPEN : row == 8 ? CUR_CHOICE : CUR_DO;
     case OV_TRACK: return C.trow[row & 7] == TR_WIPE || C.trow[row & 7] == TR_REMOVE ? CUR_DO : CUR_OPEN;
     case OV_TRKTO: return CUR_DO;
@@ -1419,7 +2222,17 @@ int c_ov_cur(int row)
     case OV_PROJ: return row == C.nbrowse ? CUR_NEW : row > C.nbrowse ? CUR_DO : !strcmp(C.browse[row % NBROWSE], st_project_name()) ? CUR_USE : CUR_OPEN;
     case OV_TYPE: return row == t->type ? CUR_USE : CUR_DO;
     case OV_FX: return C.fx_at >= 0 && t->ins[C.fx_at & (FD_NINS - 1)] == C.fx_kind[row % 48] ? CUR_USE : CUR_DO;
-    case OV_FXOPT: return row == 0 || row == 3 || row >= 5 ? CUR_OPEN : row == 1 ? CUR_CHOICE : CUR_DO;
+    case OV_MFX: return C.fx_at >= 0 && t->mfx[C.fx_at & (FD_NMFX - 1)] == C.fx_kind[row % 48] ? CUR_USE : CUR_DO;
+    case OV_MFXOPT: return row == MO_REPLACE || row == MO_LOADP || row == MO_MACMAP || row == MO_RND || row == MO_EXP || row == MO_MACROS ? CUR_OPEN : row == MO_POWER ? CUR_CHOICE : CUR_DO;
+    case OV_MOD: return C.fx_at >= 0 && t->mod[C.fx_at & (FD_NMOD - 1)] == C.fx_kind[row % 48] ? CUR_USE : CUR_DO;
+    case OV_MODOPT: return row == MD_MAP || row == MD_MAPS || row == MD_REPLACE ? CUR_OPEN : row == MD_POWER ? CUR_CHOICE : CUR_DO;
+    case OV_MODMAP: return CUR_CHOICE;
+    case OV_PATCH:
+        if (C.ov_edit == 1) return row == pt_get(QT_C0 + 3 * C.fx_at) && row ? CUR_USE : CUR_DO;
+        if (C.ov_edit == 2) return row + 1 == pt_get(QT_C0 + 3 * C.fx_at + 1) ? CUR_USE : CUR_DO;
+        return pt_plugged(row) ? CUR_CHOICE : CUR_OPEN;
+    case OV_WTAB: return row == pt_get(WV_TAB + 12 * (C.fx_at & 1)) ? CUR_USE : CUR_DO;
+    case OV_FXOPT: return row >= fxopt_n() ? CUR_DO : row >= 9 ? CUR_CHOICE : row == 0 || row == 3 || row >= 5 ? CUR_OPEN : row == 1 ? CUR_CHOICE : CUR_DO;
     case OV_RET: return (row < 3 ? !P.ret_ins[C.fx_at & 1] && P.ret[C.fx_at & 1] % 3 == row : P.ret_ins[C.fx_at & 1] == C.fx_kind[(row - 3) % 48]) ? CUR_USE : CUR_DO;
     case OV_SEQ: return seq_at(row) == t->seq ? CUR_USE : CUR_DO;
     case OV_SRC: {
@@ -1427,11 +2240,12 @@ int c_ov_cur(int row)
         const int at = sl->src == SRC_DRUM ? 1 + clampi(!strncmp(sl->path, "drum:", 5) ? atoi(sl->path + 5) : 0, 0, m_drum_preset_n() - 1) : 0;
         return row == at ? CUR_USE : CUR_DO;
     }
-    case OV_SHEET: return C.sheet[row % 10] == SH_SAVEP || C.sheet[row % 10] == SH_SAVEK ? CUR_DO : CUR_OPEN;
+    case OV_SHEET: return C.sheet[row % 16] == SH_ZADD ? CUR_OPEN : C.sheet[row % 16] == SH_SAVEP || C.sheet[row % 16] == SH_SAVEK || C.sheet[row % 16] == SH_SAVEC || C.sheet[row % 16] >= SH_COPY ? CUR_DO : CUR_OPEN;
     case OV_LAYOUT: return c_lay_at(row) == C.lay_was ? CUR_USE : CUR_DO;
     case OV_ENGINE: return C.fx_kind[row % 48] == t->engine ? CUR_USE : CUR_DO;
     case OV_ADDI: return CUR_DO;
     case OV_PADFN: return row == 1 ? CUR_VALUE : CUR_CHOICE;
+    case OV_ROUTE: return CUR_CHOICE;
     default: return CUR_DO;
     }
 }
@@ -1443,8 +2257,10 @@ static void ov_say(void)
         C.ov_col = C.ov_sel < C.nbrowse ? st_project_colour(C.browse[C.ov_sel % NBROWSE]) : 0;
     if (C.ov == OV_BROWSE)
         br_say();
-    else if (C.ov == OV_LIB && C.lib_kit && C.ov_sel >= C.lib_mine)
+    else if (C.ov == OV_LIB && C.lib_kit == 1 && C.ov_sel >= C.lib_mine)
         say("%s, a Move kit", b);
+    else if (C.ov == OV_LIB && C.lib_kit == 2 && C.ov_sel >= C.lib_mine)
+        say("%s, a %s's rack. This track is %s", C.browse[C.ov_sel % NBROWSE], T()->type == TY_SYNTH ? "kit" : "synth", T()->type == TY_SYNTH ? "a synth" : "a kit");
     else if (C.ov == OV_LIB && !C.lib_kit && C.lib_tone && C.ov_sel >= C.lib_mine)
         say("%s, a factory sound", b);                       /* one of the Move's own, after the person's */
     else if (C.ov == OV_PMENU && C.ov_sel == 0)
@@ -1456,7 +2272,30 @@ static void ov_say(void)
     else if (C.ov == OV_PADFN)
         padfn_say(C.ov_sel);
     else if (C.ov == OV_SETUP)
-        setup_say(C.ov_sel);                            /* (the row is EXIT, to fit; the voice has room for all of it) */
+        setup_say(C.ov_sel);
+    else if (C.ov == OV_PATCH && C.ov_edit == 1)
+        say("%s", C.ov_sel ? QT_OUT_SAY[C.ov_sel % QO_N] : "Pull the cable out");
+    else if (C.ov == OV_PATCH && C.ov_edit == 2)
+        say("%s", QT_IN_SAY[(C.ov_sel + 1) % QI_N]);
+    else if (C.ov == OV_PATCH)
+        pt_say_cable(C.ov_sel);
+    else if (C.ov == OV_WTAB)
+    {
+        if (C.ov_sel >= WV_NBUILT)
+            say(wv_place_holds(C.trk, C.ov_sel - WV_NBUILT) ? "Made from pad sound %d" : "Pad sound %d, which holds nothing yet", C.ov_sel - WV_NBUILT + 1);
+        else say("%s", b);
+    }
+    else if (C.ov == OV_MODMAP && mm_at(C.ov_sel)) {
+        const fd_map *m = mm_at(C.ov_sel);
+        char w[24], sp[64];
+        map_where(C.trk, m, w, sizeof w, sp, sizeof sp);
+        if (m->flags & MF_OFF) say("%s, switched off. A press switches it on; Delete and a press takes it away", sp);
+        else say("%s, %d percent. Knob 1 sets how far; a press switches it off; Delete and a press takes it away", sp, (int)lroundf(m->a * 100.0f));
+    } else if (C.ov == OV_ROUTE) {
+        const int u = C.rt_row[C.ov_sel % (FD_NT + 1)];
+        if (u) say("Track %d, %s: %s", u, P.t[(u - 1) & (FD_NT - 1)].name, rt_on(C.ov_sel) ? "on" : "off");
+        else say("Master: %s", rt_on(C.ov_sel) ? "on" : "off");
+    }                            /* (the row is EXIT, to fit; the voice has room for all of it) */
     else if (C.ov == OV_PMENU && C.ov_sel == 8)
         say("Colour: %s", FD_PROJ_COL[P.col & 15]);
     else if (C.ov == OV_PMENU && C.ov_sel == 7)
@@ -1466,14 +2305,35 @@ static void ov_say(void)
         say("Name: macro %d, %s", (C.map_src[ML_MAC] % FD_NMAC) + 1, m_mac_name(T(), C.map_src[ML_MAC] % FD_NMAC, mb));
     } else if (C.ov == OV_MACRO)
         say("Count: %d macros", T()->nmac);
-    else if (C.ov == OV_TRKTO)
+    else if (C.ov == OV_TRKTO && C.trkto_for) {
+        const fd_track *q = &P.t[trkto_at(C.ov_sel) & (FD_NT - 1)];
+        say("Track %d, %s%s", trkto_at(C.ov_sel) + 1, q->name, q->type == TY_EMPTY ? ", empty: it becomes a kit" : q->type == TY_KIT ? ", a kit: its first pads are replaced" : ", not a kit");
+    } else if (C.ov == OV_TRKTO)
         say("Track %d, %s%s", trkto_at(C.ov_sel) + 1, P.t[trkto_at(C.ov_sel) & (FD_NT - 1)].name, P.t[trkto_at(C.ov_sel) & (FD_NT - 1)].type == TY_EMPTY ? ", empty" : "");
     else if (C.ov == OV_TRACK && C.trow[C.ov_sel & 7] == TR_WIPE)
         say("Clear: every clip of the track emptied");
     else if (C.ov == OV_TRACK && C.trow[C.ov_sel & 7] == TR_REMOVE)
         say("Remove: the track left empty, with no instrument, effects or clips");
-    else if (C.ov == OV_SHEET && C.sheet[C.ov_sel % 10] >= SH_MACROS)
-        say("%s", C.sheet[C.ov_sel % 10] == SH_MACROS ? "Macros: the kit's macros on the knobs" : C.sheet[C.ov_sel % 10] == SH_RND ? "Randomize: values that follow a random source" : C.sheet[C.ov_sel % 10] == SH_EXP ? "Hand map: values that follow how hard a note is struck, the pitch wheel, the mod wheel or pressure" : "Macro map: values a macro holds");
+    else if (C.ov == OV_TRACK && C.trow[C.ov_sel & 7] == TR_LOADR)
+        say("Load rack: one of your racks in place of the whole track, its instrument or kit with its effects, MIDI effects, modulators and macros");
+    else if (C.ov == OV_TRACK && C.trow[C.ov_sel & 7] == TR_SAVER)
+        say("Save rack: the whole track, its instrument or kit with its effects, MIDI effects, modulators and macros, kept as a rack of yours");
+    else if (C.ov == OV_SHEET && C.sheet[C.ov_sel % 16] >= SH_ZADD) {    /* ZONES' own */
+        char zn[40];
+        if (C.sheet[C.ov_sel % 16] == SH_ZADD) say("Add sound: a sound file as a new zone");
+        else if (!T()->nzone) say("Remove zone: there are no zones");
+        else say("Remove zone: zone %d, %s", T()->zsel + 1, c_zone_name(C.trk, T()->zsel, zn, sizeof zn));
+    } else if ((C.ov == OV_SHEET && C.sheet[C.ov_sel % 16] >= SH_COPY && C.sheet[C.ov_sel % 16] <= SH_PASTE) || (C.ov == OV_FXOPT && C.ov_sel >= fxopt_n())) {
+        const int paste = C.ov == OV_SHEET ? C.sheet[C.ov_sel % 16] == SH_PASTE : C.ov_sel > fxopt_n();
+        if (!paste) say("Copy: this device as it stands, to paste on another track");
+        else if (C.dcb) say("Paste: %s, as it was copied", C.dcb_name);
+        else say("Paste: nothing is copied yet");
+    } else if (C.ov == OV_SHEET && C.sheet[C.ov_sel % 16] >= SH_LOADK && C.sheet[C.ov_sel % 16] <= SH_SAVEC)     /* a kit is the pads; a chain the pads and the track's effects (docs/M0-AUDIT.md 138) */
+        say("%s", C.sheet[C.ov_sel % 16] == SH_LOADK ? "Load kit: the pads only. This track's effects stay" : C.sheet[C.ov_sel % 16] == SH_SAVEK ? "Save kit: the pads, without the track's effects"
+                  : T()->type == TY_SYNTH ? (C.sheet[C.ov_sel % 16] == SH_LOADC ? "Load rack: an instrument with its devices and macros, in place of this track's" : "Save rack: the instrument with this track's devices and macros")      /* (a synth's, 139; racks, docs/DEVICES-PLAN.md 1.3) */
+                  : C.sheet[C.ov_sel % 16] == SH_LOADC ? "Load rack: a kit with its devices and macros, in place of this track's" : "Save rack: the kit with this track's devices and macros");
+    else if (C.ov == OV_SHEET && C.sheet[C.ov_sel % 16] >= SH_MACROS)
+        say("%s", C.sheet[C.ov_sel % 16] == SH_MACROS ? "Macros: the track's macros on the knobs" : C.sheet[C.ov_sel % 16] == SH_RND ? "Random: the track's random sources, and the values of any device on the track that follow them" : C.sheet[C.ov_sel % 16] == SH_EXP ? "Hand map: the track's, values of any device on the track that follow how hard a note is struck, the pitch wheel, the mod wheel or pressure" : "Macro map: values the track's macros hold");
     else if (c_ov_cur(C.ov_sel) == CUR_USE && C.ov != OV_PROJ)
         say("%s, in use", b);
     else
@@ -1486,8 +2346,8 @@ static void ov_say(void)
  * the middle. A sound is put on the pad as the wheel rests on it, so it is heard as the pad is: by the sequencer
  * while the clock runs, and struck once by the browser itself only while the clock is stopped (the owner's rule: a
  * preview only when playback is stopped). A press keeps it and leaves. The Back button goes up a folder, then to
- * the top, then leaves and gives the pad back what it held: there is no undo for a pad's sound here, which is how
- * RemoteFM1 gives it back. */
+ * the top, then leaves and gives the pad back what it held, as RemoteFM1 does: the sounds rested on are one step of
+ * undo (docs/M0-AUDIT.md 132), and leaving undoes it, so the pad has the very sound it had, trimmed as it was. */
 static void br_fill(void)
 {
     char tmp[1300];
@@ -1565,18 +2425,38 @@ static void br_seek(const char *path)
     if (C.br.place >= 0 && C.ov_n > 1)                  /* a folder: the row after Back */
         C.ov_sel = 1;
 }
+/* the chosen zone taken out: a step of undo */
+static void zone_remove(void)
+{
+    const fd_track *k = T();
+    char nm[24];
+    if (!k->nzone) {
+        toast("NO ZONES", "");
+        say("ZONES has no zones yet. Add a sound first");
+        return;
+    }
+    { char zn[40]; snprintf(nm, sizeof nm, "%.11s", c_zone_name(C.trk, k->zsel, zn, sizeof zn)); }
+    keep("ZONE");
+    if (!clipx(FC_ZONE, C.trk, -1, 2, k->zsel, 0, 0))
+        g_keep = 0;                                     /* (refused: no step of undo waits on it) */
+    else {
+        toast("REMOVED", nm);
+        say("Zone removed. Zones left: %d", k->nzone);
+    }
+}
 static void br_open(void)
 {
     const fd_track *t = T();
     C.br.t = C.trk, C.br.slot = t->type == TY_KIT ? m_cur_slot(t) : t->type == TY_SAMPLER ? 0 : t->type == TY_SYNTH && t->engine == EN_ELASTI ? el_place(t->synth) : -1;      /* (a kit: the chosen pad's chosen layer; an ELASTICAT: the one of its sixteen its SAMPLE value names, docs/M0-AUDIT.md 110) */
     C.br.multi = t->type == TY_SYNTH && t->engine == EN_MULTI;
+    C.br.zones = is_zones(C.trk);                       /* ZONES: a press adds the sound as a new zone; nothing is loaded while the wheel walks */
     if (C.br.multi)
         C.br.slot = 0, C.br.place = -1, C.br.rel[0] = 0;
-    else if (C.br.place == 4)                           /* it was last among MULTI's instruments: a sound is looked for from the top */
+    else if (C.br.place == 4 || (C.br.zones && C.br.place == 0))     /* it was last among MULTI's instruments, or ZONES among the starter sounds it cannot hold: from the top */
         C.br.place = -1, C.br.rel[0] = 0;
-    C.br.changed = 0, C.br.strike = 0;
-    snprintf(C.br.was, sizeof C.br.was, "%s", C.br.slot >= 0 ? t->slot[C.br.slot].path : "");
-    br_seek(C.br.slot >= 0 ? C.br.was : 0);
+    C.br.changed = 0, C.br.strike = 0, C.br.had = C.br.slot >= 0 && u_place_newest(C.br.t, C.br.slot);    /* (a step of that place's already: the browsing goes on with it, and Back reloads what it held) */
+    snprintf(C.br.was, sizeof C.br.was, "%s", C.br.slot >= 0 ? t->slot[C.br.slot].path : C.br.zones && t->nzone ? t->slot[t->zsel & (FD_NSLOT - 1)].path : "");
+    br_seek(C.br.slot >= 0 || (C.br.zones && C.br.was[0] && strncmp(C.br.was, "builtin:", 8)) ? C.br.was : 0);     /* (ZONES: where the chosen zone's sound lies) */
 }
 /* the row's sound onto the pad; heard once, if the clock is stopped */
 static int br_load(int row)
@@ -1649,7 +2529,9 @@ static void br_back(void)
         return;
     C.ov = OV_NONE;
     if (C.br.changed && C.br.slot >= 0) {
-        if (C.br.was[0])
+        if (!C.br.had && u_place_newest(C.br.t, C.br.slot))     /* the step the browsing made: undone, the place has what it held (docs/M0-AUDIT.md 132) */
+            cmdq(FC_UNDO, -1, -1, -1, 0, 0, 0, 0, 0, 0);
+        else if (C.br.was[0])
             cmdq(FC_PAD_FILE, C.br.t, -1, -1, C.br.slot, 0, 0, 0, C.br.was, (int)strlen(C.br.was));
         else if (P.t[C.br.t].type == TY_KIT)
             cmd(FC_PAD_CLEAR, C.br.t, -1, C.br.slot, 0, 0, 0);
@@ -1669,7 +2551,7 @@ static void br_target(int slot)
 {
     if (slot == C.br.slot || C.br.t != C.trk)
         return;
-    C.br.slot = slot, C.br.changed = 0, C.br.strike = 0;
+    C.br.slot = slot, C.br.changed = 0, C.br.strike = 0, C.br.had = u_place_newest(C.br.t, slot);
     snprintf(C.br.was, sizeof C.br.was, "%s", P.t[C.br.t].slot[slot].path);
     br_seek(C.br.was);
 }
@@ -1713,15 +2595,37 @@ static void ov_open(int ov)
         C.trow[C.ov_n++] = T()->type == TY_EMPTY ? TR_ADD : TR_REMOVE;
         if (T()->type == TY_KIT || T()->type == TY_SYNTH)
             C.trow[C.ov_n++] = TR_PRESETS;
+        if (T()->type == TY_KIT || T()->type == TY_SYNTH || T()->type == TY_EMPTY)     /* the track as a rack (docs/DEVICES-PLAN.md 9.3) */
+            C.trow[C.ov_n++] = TR_LOADR;
+        if (T()->type == TY_KIT || T()->type == TY_SYNTH)
+            C.trow[C.ov_n++] = TR_SAVER;
         break;
-    case OV_TRKTO: C.ov_n = FD_NT - 1; break;
+    case OV_TRKTO:
+        C.ov_n = FD_NT - 1;
+        if (C.trkto_for) {                              /* for slices: it opens on the first track that holds nothing */
+            int r;
+            for (r = 0; r < FD_NT - 1 && P.t[trkto_at(r)].type != TY_EMPTY; r++)
+                ;
+            C.ov_sel = r < FD_NT - 1 ? r : 0;
+        }
+        break;
     case OV_MACRO: C.ov_n = 2; break;
+    case OV_ROUTE: {                                    /* the master first for sound; then every other track that can take it */
+        int u;
+        C.ov_n = 0;
+        if (!C.rt_notes)
+            C.rt_row[C.ov_n++] = 0;
+        for (u = 0; u < FD_NT; u++)
+            if (u != C.trk && P.t[u].type != TY_EMPTY && (!C.rt_notes || P.t[u].type != TY_AUDIO))
+                C.rt_row[C.ov_n++] = (int8_t)(u + 1);
+        break;
+    }
     case OV_LAYOUT: {                                   /* the layouts this kind of track has, in the owner's order. It opens on the one the track has */
-        static const uint8_t KIT[4] = { LK_PITCH, LK_VEL, LK_LAYERS, LK_BOTH }, KEYS[4] = { LY_INKEY, LY_CHROM, LY_KEYS, LY_OCT4 };
-        const int kit = T()->type == TY_KIT;
+        static const uint8_t KIT[4] = { LK_PITCH, LK_VEL, LK_LAYERS, LK_BOTH }, KEYS[5] = { LY_INKEY, LY_CHROM, LY_KEYS, LY_OCT4, LY_STRUM };
+        const int kit = T()->type == TY_KIT, strum = T()->type == TY_SYNTH && T()->engine == EN_STRUM;
         int i;
-        C.ov_n = 4, C.lay_was = kit ? (T()->layout < LK_N ? T()->layout : LK_VEL) : T()->layout % LY_N;
-        for (i = 0; i < 4; i++) {
+        C.ov_n = strum ? 5 : 4, C.lay_was = kit ? (T()->layout < LK_N ? T()->layout : LK_VEL) : T()->layout % LY_N;    /* (STRUM's own layout, for STRUM alone) */
+        for (i = 0; i < C.ov_n; i++) {
             C.lay_row[i] = kit ? KIT[i] : KEYS[i];
             if (C.lay_row[i] == C.lay_was)
                 C.ov_sel = i;
@@ -1774,18 +2678,59 @@ static void ov_open(int ov)
             }
         break;
     }
-    case OV_FXOPT: C.ov_n = T()->type == TY_KIT ? 8 : 7; break;                   /* .. and its presets: loaded, saved */
+    case OV_FXOPT: C.ov_n = fxopt_n() + 2; break;
+    case OV_MFX: {                                      /* the MIDI effects there are (docs/DEVICES-PLAN.md 1.1) */
+        int k;
+        for (C.ov_n = 0, k = MZ_NONE + 1; k < MZ_N; k++) {
+            if (C.fx_at >= 0 && T()->mfx[C.fx_at & (FD_NMFX - 1)] == k)
+                C.ov_sel = C.ov_n;                      /* replacing: the list opens on the one that is there */
+            C.fx_kind[C.ov_n++] = (uint8_t)k;
+        }
+        break;
+    }
+    case OV_MFXOPT: C.ov_n = mfxopt_n(); break;
+    case OV_MOD: {                                      /* the modulators there are (docs/DEVICES-PLAN.md 1.2) */
+        int k;
+        for (C.ov_n = 0, k = MO_NONE + 1; k < MO_N; k++) {
+            if (C.fx_at >= 0 && T()->mod[C.fx_at & (FD_NMOD - 1)] == k)
+                C.ov_sel = C.ov_n;                      /* replacing: the list opens on the one that is there */
+            C.fx_kind[C.ov_n++] = (uint8_t)k;
+        }
+        break;
+    }
+    case OV_MODOPT: C.ov_n = MD_N; break;
+    case OV_PATCH: pt_stage(0, 0); break;
+    case OV_WTAB: C.ov_n = WV_NTAB, C.ov_sel = pt_get(WV_TAB + 12 * (C.fx_at & 1)) % WV_NTAB; break;
+    case OV_MODMAP: {                                   /* what the modulator moves, a row each */
+        if (!mm_build()) {
+            C.ov = OV_NONE;
+            toast(mod_name(C.fx_at), "MOVES NOTHING");
+            say("%s moves nothing yet. MAP, in its list, maps it", mod_name(C.fx_at));
+            return;
+        }
+        break;
+    }       /* .. and its presets: loaded, saved; and itself, copied and pasted (docs/M0-AUDIT.md 127) */
     case OV_SHEET:                                      /* a synth's presets; a kit's pad and the kit itself */
         C.ov_n = 0;
-        if (T()->type == TY_SYNTH)
-            C.sheet[C.ov_n++] = SH_LOADP, C.sheet[C.ov_n++] = SH_SAVEP;
+        if (is_zones(C.trk))                            /* ZONES: a sound as a new zone, and the chosen zone taken out (docs/DEVICES-PLAN.md 4) */
+            C.sheet[C.ov_n++] = SH_ZADD, C.sheet[C.ov_n++] = SH_ZDEL;
+        if (T()->type == TY_SYNTH)                      /* and its chains: the synth with the track's effects (docs/M0-AUDIT.md 139) */
+            C.sheet[C.ov_n++] = SH_LOADP, C.sheet[C.ov_n++] = SH_SAVEP, C.sheet[C.ov_n++] = SH_LOADC, C.sheet[C.ov_n++] = SH_SAVEC;
         else if (T()->type == TY_KIT)
-            C.sheet[C.ov_n++] = SH_SRC, C.sheet[C.ov_n++] = SH_LOADK, C.sheet[C.ov_n++] = SH_SAVEK, C.sheet[C.ov_n++] = SH_MACROS;
+            C.sheet[C.ov_n++] = SH_SRC, C.sheet[C.ov_n++] = SH_LOADK, C.sheet[C.ov_n++] = SH_SAVEK,
+            C.sheet[C.ov_n++] = SH_LOADC, C.sheet[C.ov_n++] = SH_SAVEC, C.sheet[C.ov_n++] = SH_MACROS;     /* a chain: the kit with the track's effects (docs/M0-AUDIT.md 138) */
         if (!C.tset && T()->type != TY_AUDIO && T()->type != TY_EMPTY) {       /* what its values can follow (docs/M0-AUDIT.md 99); not from the track's own list, which is of the track whole */
             C.sheet[C.ov_n++] = SH_RND, C.sheet[C.ov_n++] = SH_EXP;
             if (T()->type == TY_KIT)
                 C.sheet[C.ov_n++] = SH_MAC;
         }
+        if (!C.tset && T()->type != TY_EMPTY && T()->type != TY_KIT) {       /* every track's macros, and what they hold (docs/DEVICES-PLAN.md 1.3) */
+            C.sheet[C.ov_n++] = SH_MACROS;
+            C.sheet[C.ov_n++] = SH_MAC;
+        }
+        if (T()->type != TY_AUDIO)                      /* the device itself, to another track (an audio track's player is not copied: its effects are) */
+            C.sheet[C.ov_n++] = SH_COPY;
+        C.sheet[C.ov_n++] = SH_PASTE;
         break;
     case OV_LIB: C.ov_n = C.nbrowse; break;             /* (lib_open has read the folder) */
     case OV_RET: {                                      /* what a return can hold: its own three, then every kind of effect a chain can hold. It opens on what it holds */
@@ -1806,7 +2751,7 @@ static void ov_open(int ov)
         for (C.ov_sel = 0; C.ov_sel < C.ov_n - 1 && seq_at(C.ov_sel) != T()->seq; C.ov_sel++)
             ;
         break;
-    case OV_TOOLS: C.ov_n = TOOL_N; break;
+    case OV_TOOLS: C.ov_n = T()->type == TY_AUDIO ? 1 : TOOL_SLICE; break;       /* notes have seven; a clip of sound has one, which cuts it onto a kit */
     case OV_SRC: {                                      /* what the chosen pad can hold: a sample, or one of the drum synth's sounds. It opens on what it holds */
         const fd_slot *sl = &T()->slot[m_cur_slot(T())];
         C.ov_n = 1 + m_drum_preset_n();
@@ -1830,16 +2775,71 @@ static void ov_open(int ov)
 }
 
 /* ------------------------------------------------------------------ the sequencers, and the tools (7.6, 11) */
-const char *const TOOL_NAME[TOOL_N] = { "EUCLID", "ROTATE", "SHIFT", "REVERSE", "INVERT", "DENSITY", "QUANTIZE" };
-static const int8_t TOOL_LO[TOOL_N] = { 1, -15, -15, 0, 0, 0, 0 }, TOOL_HI[TOOL_N] = { 16, 15, 15, 0, 0, 100, 0 }, TOOL_DEF[TOOL_N] = { 4, 1, 1, 0, 0, 50, 0 };
+const char *const TOOL_NAME[TOOL_N] = { "EUCLID", "ROTATE", "SHIFT", "REVERSE", "INVERT", "DENSITY", "QUANTIZE", "SLICE TO KIT" };
+/* (SLICE TO KIT's amount is the count as a power of two: 1 to 5 are 2 to 32 slices) */
+static const int8_t TOOL_LO[TOOL_N] = { 1, -15, -15, 0, 0, 0, 0, 1 }, TOOL_HI[TOOL_N] = { 16, 15, 15, 0, 0, 100, 0, 5 }, TOOL_DEF[TOOL_N] = { 4, 1, 1, 0, 0, 50, 0, 3 };
+int c_tool_at(int i) { return T()->type == TY_AUDIO ? TOOL_SLICE : i < 0 ? 0 : i >= TOOL_SLICE ? TOOL_SLICE - 1 : i; }
 int c_tool_has_amount(int tool) { return tool >= 0 && tool < TOOL_N && TOOL_LO[tool] != TOOL_HI[tool]; }
 static int tool_amount(int tool) { return C.tool_amt[tool] ? C.tool_amt[tool] - 1000 : TOOL_DEF[tool]; }     /* (kept one thousand up: 0 is "not turned yet") */
 void c_tool_text(int tool, char *out, int cap)
 {
     tool = tool < 0 ? 0 : tool >= TOOL_N ? TOOL_N - 1 : tool;
     if (!c_tool_has_amount(tool)) snprintf(out, (size_t)cap, "%s", TOOL_NAME[tool]);
+    else if (tool == TOOL_SLICE) snprintf(out, (size_t)cap, "SLICE TO KIT %d", 1 << tool_amount(tool));
     else if (tool == TOOL_ROTATE || tool == TOOL_SHIFT) snprintf(out, (size_t)cap, "%s %+d", TOOL_NAME[tool], tool_amount(tool));
     else snprintf(out, (size_t)cap, "%s %d", TOOL_NAME[tool], tool_amount(tool));
+}
+/* An audio clip's stretch cut into n equal slices, a pad each of a kit, with a clip of notes there that plays them in
+ * order (docs/M0-AUDIT.md 122, as the page's SLICE TO KIT). The press asks which track (docs/M0-AUDIT.md 128): one
+ * that holds nothing becomes a kit; a kit's first pads are given the slices, and what they held is replaced */
+static int slice_ok(int n)
+{
+    const fd_clip *cl = &T()->clip[T()->clip_sel];
+    if (T()->type != TY_AUDIO || !cl->au) {
+        toast("NO SOUND", "IN THE CLIP");
+        say("The chosen clip holds no sound to slice");
+        return 0;
+    }
+    if (cl->len % n) {
+        toast("LENGTH", "NOT EVEN");
+        say("The clip lasts %d steps, which %d slices do not divide evenly. Turn knob 1 for another count", cl->len, n);
+        return 0;
+    }
+    return 1;
+}
+static void slice_to_kit(int n, int to)
+{
+    const int t = C.trk, c = T()->clip_sel, was = P.t[to].type;
+    const fd_clip *cl = &T()->clip[c];
+    int c2 = c, i;
+    if (!slice_ok(n))
+        return;
+    if (was != TY_EMPTY && was != TY_KIT) {
+        toast("NOT A KIT", "");
+        say("The slices go onto a kit, or a track that holds nothing. Track %d is neither", to + 1);
+        return;
+    }
+    if (c_clip_has(to, c2))                             /* the notes go in the clip's own row there if it is free, else the first that is */
+        for (c2 = 0; c2 < FD_NC && c_clip_has(to, c2); c2++)
+            ;
+    if (c2 == FD_NC) {
+        toast("NO EMPTY", "CLIP");
+        say("Track %d has no empty clip for the notes. Empty one first", to + 1);
+        return;
+    }
+    cmd(FC_UNDO_MARK, to, c2, 0, 0, 0, 0);
+    if (was == TY_EMPTY && !cmd(FC_TRACK_TYPE, to, -1, TY_KIT, 0, 0, 0))
+        return;
+    for (i = 0; i < n; i++)
+        if (!cmd(FC_AUDIO_SLICE, t, c, to, i, n * 256 + i, 0))
+            return;
+    cmd(FC_CLIP_LEN, to, c2, cl->len, 0, 0, 0);
+    for (i = 0; i < n; i++) {
+        cmd(FC_NOTE_TOGGLE, to, c2, i * cl->len / n, 36 + i, 0, 0);
+        cmd(FC_NOTE_SET, to, c2, i * cl->len / n, 36 + i, 100, (float)(cl->len / n));
+    }
+    toast("SLICED", "TO A KIT");
+    say("Clip %d is %d slices on the first pads of track %d, %s, and clip %d there plays them in order", c + 1, n, to + 1, was == TY_EMPTY ? "a new kit" : "its kit", c2 + 1);
 }
 /* The tool in the middle of the belt, done once to the chosen clip's loop. A kit's tools work on the chosen pad's row.
  * On any other track ROTATE, SHIFT, REVERSE and thinning work on every note; EUCLID and INVERT need one row of notes,
@@ -1849,6 +2849,13 @@ static void tool_apply(int tool)
     const int t = C.trk, kit = T()->type == TY_KIT, row = tool == TOOL_EUCLID || tool == TOOL_INVERT;
     const int pitch = kit ? kit_pitch() : row ? (C.nlast[t] ? C.last[t][0] : -1) : -1, amt = tool_amount(tool);
     char what[24], nm[8] = "";
+    if (tool == TOOL_SLICE) {                           /* which track: the list of the others, opened on the first that holds nothing */
+        if (!slice_ok(1 << amt))
+            return;
+        C.trkto_for = 1 << amt;
+        ov_open(OV_TRKTO);
+        return;
+    }
     if (c_tumbling(t)) {
         msg("TOOLS WORK", "ON STEPS");
         return;
@@ -1878,10 +2885,48 @@ static void device_power(int dv)
 {
     const int t = C.trk, slot = DV_INS_SLOT(dv), off = c_dev_off(t, dv);
     const char *name = dev_of(t, dv)->name;
+    if (DV_MFX_SLOT(dv) >= 0) {                         /* a MIDI effect: off, it passes notes as they came */
+        if (cmd(FC_MIDI_FX, t, -1, 3, DV_MFX_SLOT(dv), off, 0))
+            msg(name, off ? "ON" : "OFF");
+        return;
+    }
+    if (DV_MOD_SLOT(dv) >= 0) {                         /* a modulator: off, what follows it stands still at its knob */
+        char b[16];
+        snprintf(b, sizeof b, "%s %d", name, DV_MOD_SLOT(dv) + 1);
+        if (cmd(FC_MOD, t, -1, 3, DV_MOD_SLOT(dv), off, 0))
+            msg(b, off ? "ON" : "OFF");
+        return;
+    }
     if (dv != DV_SEQ && dv != DV_SOUND && slot < 0)
         return;
     if (cmd(FC_DEVICE_POWER, t, -1, dv == DV_SEQ ? 0 : dv == DV_SOUND ? 1 : 2 + slot, off, 0, 0))
         msg(name, off ? "ON" : "OFF");
+}
+/* a modulator taken out, with what followed it: Delete and a press of the wheel, or its own list. Undo brings both back */
+static void mod_remove(int slot)
+{
+    const int t = C.trk;
+    char name[16];
+    int s;
+    if (slot < 0 || slot >= m_mod_n(&P.t[t]))
+        return;
+    snprintf(name, sizeof name, "%s %d", FD_MOD_NAME[P.t[t].mod[slot]], slot + 1);
+    if (!cmd(FC_MOD, t, -1, 0, slot, 0, 0))
+        return;
+    for (s = 0; s < FD_NMOD; s++)                       /* those after it moved up a slot: none keeps another's page */
+        C.page[t][DV_MOD1 + s] = 0;
+    if (C.map_src[ML_MOD] == slot && C.mapv == ML_MOD + 1)
+        C.mapv = 0;                                     /* the one being mapped is gone: so is the mapping view */
+    if (C.map_src[ML_MOD] > slot)
+        C.map_src[ML_MOD]--;                            /* the one after it, in its new slot */
+    else if (C.map_src[ML_MOD] >= m_mod_n(&P.t[t]))
+        C.map_src[ML_MOD] = 0;
+    if (DV_MOD_SLOT(C.dev[t]) >= 0) {                   /* the wheel: on the one now in its slot; the last if it was last; MIX if none is left */
+        const int n = m_mod_n(&P.t[t]);
+        C.dev[t] = n ? DV_MOD1 + (slot < n ? slot : n - 1) : DV_MIX, C.indev[t] = 0;
+    }
+    chain_fix();
+    msg(name, "REMOVED");
 }
 /* an effect taken out of the chain: Delete and a press of the wheel, or its own list. Undo brings it back */
 static void fx_remove(int slot)
@@ -1900,14 +2945,31 @@ static void fx_remove(int slot)
     msg(name, "REMOVED");
 }
 
+/* a MIDI effect taken out of the zone: Delete and a press of the wheel, or its own list. Undo brings it back */
+static void mfx_remove(int slot)
+{
+    const int t = C.trk;
+    char name[16];
+    int s;
+    if (slot < 0 || slot >= m_mfx_n(&P.t[t]))
+        return;
+    snprintf(name, sizeof name, "%s", dev_mfx(P.t[t].mfx[slot])->name);
+    if (!cmd(FC_MIDI_FX, t, -1, 0, slot, 0, 0))
+        return;
+    for (s = 0; s < FD_NMFX; s++)
+        C.page[t][DV_MFX1 + s] = 0;
+    chain_fix();
+    msg(name, "REMOVED");
+}
+
 /* The person's own presets and kits (docs/M0-AUDIT.md 44). They are files, and no file is read or written under the
  * lock these controls work under: the list is read here as the sample browser's is, a folder's names only; the saving,
  * the loading and the forgetting are asked of app.c (C.lib_ask), which says what came of it (c_lib_done). A preset is
  * kept by its device's kind, so the list for a device shows the presets that fit it. */
 static void lib_folder(int kit, int place)
 {
-    if (kit) snprintf(C.lib_sub, sizeof C.lib_sub, "kits");
-    else snprintf(C.lib_sub, sizeof C.lib_sub, "presets/%.30s", place < 0 ? dev_of(C.trk, DV_SOUND)->name : dev_insert(T()->ins[place & (FD_NINS - 1)])->name);
+    if (kit) snprintf(C.lib_sub, sizeof C.lib_sub, "%s", kit == 2 ? (T()->type == TY_SYNTH ? "synth-chains" : "chains") : "kits");     /* 2: chains, kits with the track's effects (docs/M0-AUDIT.md 138); a synth's in a folder of their own (139) */
+    else snprintf(C.lib_sub, sizeof C.lib_sub, "presets/%.30s", place_dev(place)->name);
 }
 /* The Move's own kits (docs/M0-AUDIT.md 64), listed after the person's: a row is the kit's folder and file among
  * them ("Electronic/808 Kit.json"), folder by folder, each A to Z. n: the rows there are already; how many there are now */
@@ -1932,24 +2994,133 @@ static int lib_movekits(int n)
     }
     return n;
 }
+/* A device copied and pasted (docs/M0-AUDIT.md 127), as the page's Copy does it: the device is written as a preset's
+ * text and kept, and pasting loads that preset. place: an effect's place in the chain; under 0 the track's sound, which
+ * on a kit is the chosen pad. Copy + a press of the wheel copies; COPY and PASTE are in every device's list */
+/* EQ 8's switches in its Shift list (10.7), rows 9 to 13: MODE, EDIT, ADAPT Q, OVERSAMPLE, SPECTRUM. A press steps one
+ * on and the list stays; knob 1 turns it, one in six clicks */
+static const int E8SW_AT[5] = { E8_MODE, E8_EDIT, E8_ADQ, E8_OS, E8_SPEC }, E8SW_MAX[5] = { 2, 1, 1, 1, 2 };
+static int fx_eq8(void) { return P.t[C.trk].ins[C.fx_at & (FD_NINS - 1)] == IN_EQ8; }
+static int fxopt_n(void) { return 9 + (fx_eq8() ? 5 : 0); }     /* an effect's list, before its COPY and PASTE: MACRO MAP on every track (docs/DEVICES-PLAN.md 7.4), and the track's MACROS (9.2); EQ 8's switches */
+static void e8sw_text(int row, char *out, int cap)
+{
+    static const char *const NM[5] = { "MODE", "EDIT", "ADAPT Q", "OVERSAMPLE", "SPECTRUM" };
+    const int16_t *B = P.t[C.trk].iblob[C.fx_at & (FD_NINS - 1)];
+    const int k = row - 9, v = B[E8SW_AT[k]], mode = B[E8_MODE];
+    const char *w = k == 0 ? (v == 2 ? "M/S" : v == 1 ? "L/R" : "STEREO") : k == 1 ? (mode == 0 ? "-" : mode == 1 ? (v ? "RIGHT" : "LEFT") : (v ? "SIDE" : "MID"))
+                  : k == 4 ? (v == 2 ? "POST" : v == 1 ? "PRE" : "OFF") : v ? "ON" : "OFF";
+    snprintf(out, (size_t)cap, "%s: %s", NM[k], w);
+}
+static void e8sw_step(int row, int n)
+{
+    const int sl = C.fx_at & (FD_NINS - 1), k = row - 9, m = E8SW_MAX[k] + 1;
+    const int16_t *B = P.t[C.trk].iblob[sl];
+    char b[32];
+    if (k == 1 && !B[E8_MODE]) {
+        say("EDIT has no other set in STEREO");
+        return;
+    }
+    cmdq(FC_DEV_BLOB, C.trk, -1, DV_OF_SLOT(sl), E8SW_AT[k], ((B[E8SW_AT[k]] + n) % m + m) % m, 0, 0, 0, 0);
+    e8sw_text(row, b, sizeof b);
+    say("%s", b);
+}
+static void dev_copy(int place)
+{
+    const int t = C.trk, ty = T()->type;
+    char name[16], *text;
+    size_t n = 0;
+    if (place < 0 && (ty == TY_AUDIO || ty == TY_EMPTY)) {
+        toast("NOTHING", "TO COPY");
+        say(ty == TY_AUDIO ? "An audio track's player is not copied by itself. Copy one of its effects" : "This track holds no device to copy");
+        return;
+    }
+    snprintf(name, sizeof name, "%.15s", place >= 0 ? place_dev(place)->name : ty == TY_KIT ? c_pad_name(t, T()->pad_sel & (FD_NPAD - 1)) : dev_of(t, DV_SOUND)->name);
+    text = st_preset_text(&P, t, place, m_cur_slot(T()), name, &n);
+    if (!text) {
+        toast("NOTHING", "TO COPY");
+        say("There is no device there to copy");
+        return;
+    }
+    free(C.dcb);
+    C.dcb = text, C.dcb_n = (int)n;
+    C.dcb_kind = place >= FD_PLACE_MOD ? DC_MOD : place >= FD_PLACE_MFX ? DC_MFX : place >= 0 ? DC_FX : ty == TY_KIT ? DC_PAD : ty == TY_SAMPLER ? DC_SAMPLER : DC_SYNTH;
+    C.dcb_what = place >= FD_PLACE_MOD ? T()->mod[(place - FD_PLACE_MOD) & (FD_NMOD - 1)] : place >= FD_PLACE_MFX ? T()->mfx[(place - FD_PLACE_MFX) & (FD_NMFX - 1)] : place >= 0 ? T()->ins[place & (FD_NINS - 1)] : T()->engine;
+    snprintf(C.dcb_name, sizeof C.dcb_name, "%s", name);
+    toast(name, "COPIED");
+    say("%s copied%s. Paste is in a device's list: Shift and a press of the wheel", name, C.dcb_kind == DC_PAD ? ", the chosen pad" : "");
+}
+static void dev_paste(int place)
+{
+    const int t = C.trk, ty = T()->type;
+    int a = -1;
+    if (!C.dcb) {
+        toast("NOTHING", "COPIED");
+        say("Nothing is copied yet. Copy and a press of the wheel copies the chosen device");
+        return;
+    }
+    if (C.dcb_kind == DC_FX) {                          /* into the effect it was opened on when that is its kind; else one more at the end of the chain */
+        if (place >= 0 && place < FD_PLACE_MFX && T()->ins[place & (FD_NINS - 1)] == C.dcb_what)
+            a = place;
+    } else if (C.dcb_kind == DC_MFX) {                  /* a MIDI effect: into the one it was opened on when that is its kind; else one more at the end of the zone */
+        if (place >= FD_PLACE_MFX && place < FD_PLACE_MOD && T()->mfx[(place - FD_PLACE_MFX) & (FD_NMFX - 1)] == C.dcb_what)
+            a = place;
+    } else if (C.dcb_kind == DC_MOD) {                  /* a modulator: into the one it was opened on when that is its kind; else one more after the others */
+        if (ty == TY_EMPTY) {
+            toast("EMPTY", "TRACK");
+            say("Track %d is empty: a modulator needs something to move", t + 1);
+            return;
+        }
+        if (place >= FD_PLACE_MOD && T()->mod[(place - FD_PLACE_MOD) & (FD_NMOD - 1)] == C.dcb_what)
+            a = place;
+    } else if (C.dcb_kind == DC_PAD) {
+        if (ty != TY_KIT) {
+            toast("NOT A KIT", "");
+            say("A pad is copied, and a pad goes on a kit's pad. Track %d is not a kit", t + 1);
+            return;
+        }
+    } else if (ty == TY_AUDIO) {
+        toast("AUDIO", "TRACK");
+        say("An audio track's clips are sound: it has no instrument to replace");
+        return;
+    } else if (ty != (C.dcb_kind == DC_SAMPLER ? TY_SAMPLER : TY_SYNTH) || (C.dcb_kind == DC_SYNTH && T()->engine != C.dcb_what)) {
+        /* another instrument, or none: the track becomes that instrument first, as one chosen from the list does */
+        if (!cmd(FC_TRACK_TYPE, t, -1, C.dcb_kind == DC_SAMPLER ? TY_SAMPLER : TY_SYNTH, C.dcb_kind == DC_SYNTH ? C.dcb_what + 1 : 0, 0, 0))
+            return;
+        memset(C.page[t], 0, sizeof C.page[t]);
+    }
+    if (!cmdq(FC_PRESET_LOAD, t, -1, -1, a, 0, 0, 0, C.dcb, C.dcb_n)) {
+        refused();
+        return;
+    }
+    toast(C.dcb_name, "PASTED");
+    if (C.dcb_kind == DC_PAD) say("%s pasted on pad %d of track %d", C.dcb_name, (T()->pad_sel & (FD_NPAD - 1)) + 1, t + 1);
+    else say("%s pasted on track %d, %s%s", C.dcb_name, t + 1, T()->name, C.dcb_kind == DC_FX && a < 0 ? ", at the end of its effects" : C.dcb_kind == DC_MOD && a < 0 ? ", after its modulators" : "");
+}
 static void lib_open(int kit, int place)
 {
     C.lib_kit = kit, C.lib_place = place, C.sure = 0, C.lib_rel[0] = 0;
     C.kit_prev = 0, C.lib_land = 0, C.lib_prev = 0;
     lib_folder(kit, place);
     C.nbrowse = C.lib_mine = st_lib_list(C.lib_sub, kit, C.browse, NBROWSE);
-    if (kit)
+    C.lib_conv = 0, C.lib_osub[0] = 0;
+    if (kit == 2) {                                     /* racks: the other kind's after the track's own, to be loaded by making the track that kind (7.4) */
+        snprintf(C.lib_osub, sizeof C.lib_osub, "%s", T()->type == TY_SYNTH ? "chains" : "synth-chains");
+        C.nbrowse += st_lib_list(C.lib_osub, kit, C.browse + C.nbrowse, NBROWSE - C.nbrowse);
+    }
+    if (kit == 1)
         C.nbrowse = lib_movekits(C.nbrowse);
-    C.lib_tone = !kit && place < 0 && T()->type == TY_SYNTH && T()->engine == EN_TONE;
-    if (C.lib_tone) {                                   /* FM TONE's: the person's own, FIZZ's sound files among them, then FIZZ's factory sounds */
+    C.lib_tone = !kit && place < 0 && T()->type == TY_SYNTH && (T()->engine == EN_TONE || (T()->engine >= EN_JUNE && T()->engine < EN_N));
+    if (C.lib_tone) {                                   /* FM TONE's: the person's own, FIZZ's sound files among them, then FIZZ's factory sounds. The synths of
+                                                         * docs/DEVICES-PLAN.md 5 (JUNE on) the same way: the person's own, then the factory's */
         int i;
-        for (i = 0; i < tn_preset_n() && C.nbrowse < NBROWSE; i++)
-            snprintf(C.browse[C.nbrowse++], 160, "%s", tn_preset_name(i));
+        for (i = 0; i < m_preset_n(T()->engine) && C.nbrowse < NBROWSE; i++)
+            snprintf(C.browse[C.nbrowse++], 160, "%s", m_preset_name(T()->engine, i));
     }
     if (!C.nbrowse) {
-        toast(kit ? "NO KITS" : "NO PRESETS", "SAVE ONE");
-        if (kit) say("There are no kits of yours yet. Save Kit, in the same list, keeps this one");
-        else say("There are no presets of yours for %s yet. Save As, in the same list, keeps this one", place < 0 ? dev_of(C.trk, DV_SOUND)->say : dev_insert(T()->ins[place & (FD_NINS - 1)])->say);
+        toast(kit == 2 ? "NO RACKS" : kit ? "NO KITS" : "NO PRESETS", "SAVE ONE");
+        if (kit == 2) say("There are no racks of yours yet. Save Rack, in the same list, keeps this %s with its devices and macros", T()->type == TY_SYNTH ? "instrument" : "kit");
+        else if (kit) say("There are no kits of yours yet. Save Kit, in the same list, keeps this one");
+        else say("There are no presets of yours for %s yet. Save As, in the same list, keeps this one", place_dev(place)->say);
         return;
     }
     ov_open(OV_LIB);
@@ -1958,7 +3129,7 @@ static void lib_save(int kit, int place)                 /* under a name made re
 {
     C.lib_kit = kit, C.lib_place = place;
     lib_folder(kit, place);
-    snprintf(C.lib_name, sizeof C.lib_name, "%.8s", kit ? "KIT" : place < 0 ? dev_of(C.trk, DV_SOUND)->name : dev_insert(T()->ins[place & (FD_NINS - 1)])->name);
+    snprintf(C.lib_name, sizeof C.lib_name, "%.8s", kit == 2 ? "RACK" : kit ? "KIT" : place_dev(place)->name);
     C.lib_ask = kit ? LIB_SAVE_KIT : LIB_SAVE_PRESET, C.lib_t = C.trk;
 }
 /* app.c has done what was asked of the projects. One opened is another project altogether: the controls stand where a
@@ -1976,6 +3147,7 @@ void c_proj_done(int what, int ok, const char *text)
         int t;
         C.sampling = 0, C.rec_seen = 0, C.rec_pad = -1, C.mixer = 0, C.trig_view = 0, C.pads_view = 0, C.loop_latch = 0, C.ov = OV_NONE;
         C.mapv = C.macv = C.grab = C.tcb = 0;
+        free(C.dcb), C.dcb = 0, C.dcb_kind = DC_NONE;   /* (a device copied names sounds the project it left stores) */
         C.tset = 0;                                     /* (nothing of the hand's on the project before stays: its settings page, where its pitches stood, its last notes) */
         memset(C.pbase, 0, sizeof C.pbase), memset(C.lastsemi, 0, sizeof C.lastsemi), memset(C.nlast, 0, sizeof C.nlast);
         C.cb_n = 0, C.cb_armed = 0, C.ccb_has = 0, C.pcb_has = 0, C.edit_open = 0;
@@ -1998,8 +3170,17 @@ void c_lib_done(int what, int ok, const char *text)
         return;
     }
     C.lib_prev = 0;
+    if (ok && what == LIB_LOAD_KIT && C.lib_kit == 2 && C.lib_conv) {      /* the track converted: it is another kind of track now, from its first device */
+        const int t = C.lib_t & (FD_NT - 1);
+        C.lib_conv = 0, C.dev[t] = DV_SOUND, C.indev[t] = 0;
+        memset(C.page[t], 0, sizeof C.page[t]);
+        toast("RACK LOADED", text);
+        say("Track %d is %s now: %s loaded. Undo brings it all back", t + 1, P.t[t].type == TY_SYNTH ? "a synth" : "a kit", text);
+        return;
+    }
+    C.lib_conv = 0;
     if (ok) {
-        msg(DONE[what % 7], text);
+        msg(C.lib_kit == 2 && what == LIB_SAVE_KIT ? "RACK SAVED" : C.lib_kit == 2 && what == LIB_LOAD_KIT ? "RACK LOADED" : DONE[what % 7], text);
         if (what == LIB_LOAD_PRESET && C.lib_place < 0)
             C.page[C.lib_t & (FD_NT - 1)][DV_SOUND] = 0;
         return;
@@ -2022,9 +3203,9 @@ static int name_put(char ch)                            /* that character at the
 {
     const int n = (int)strlen(C.nm);
     if (C.nm_pos >= n) {
-        if (n >= 10) {
-            toast("TEN LETTERS", "IS ALL");
-            say("A name holds ten letters");
+        if (n >= (C.nm_for == NM_MACRO ? 12 : 10)) {    /* (a macro's name holds twelve) */
+            toast(C.nm_for == NM_MACRO ? "TWELVE LETTERS" : "TEN LETTERS", "IS ALL");
+            say(C.nm_for == NM_MACRO ? "A macro's name holds twelve letters" : "A name holds ten letters");
             return 0;
         }
         C.nm_pos = (uint8_t)n, C.nm[n] = ch, C.nm[n + 1] = 0;
@@ -2132,6 +3313,26 @@ static void name_side(int d)                            /* Left and Right: betwe
 {
     C.nm_ok = d > 0, C.nm_edit = 0, C.nm_strip = 0;
     name_say();
+}
+
+static void rt_set(int row, int on)                     /* a place in the list of ROUTES made or taken away, and said */
+{
+    const int t = C.trk, u = C.rt_row[row % (FD_NT + 1)];
+    const fd_track *k = &P.t[t];
+    if (!on == !rt_on(row))
+        return;
+    if (!cmd(FC_ROUTE, -1, -1, 4 * t + (C.rt_notes ? PT_EV_OUT : PT_AU_OUT), u ? 4 * (u - 1) + (C.rt_notes ? PT_EV_IN : PT_AU_IN) : PT_MASTER, on ? 2 : 0, 0)) {
+        refused();
+        return;
+    }
+    if (C.rt_notes)                                     /* (no card: the row itself shows it, as a setting's does) */
+        say(on ? "%s's notes also play track %d, %s" : "%s's notes no longer play track %d, %s", k->name, u, P.t[(u - 1) & (FD_NT - 1)].name);
+    else if (!u)
+        say(on ? "%s goes to the master as well" : "%s no longer goes to the master: it is heard through the tracks it goes into", k->name);
+    else if (on)
+        say("%s also goes into track %d, %s", k->name, u, P.t[u - 1].name);
+    else
+        say("%s no longer goes into track %d, %s%s", k->name, u, P.t[u - 1].name, k->outs & ~(1u << t) ? "" : ". It goes to the master");
 }
 
 static void ov_press(void)
@@ -2269,6 +3470,15 @@ static void ov_press(void)
         const int what = C.ptool[C.ov_sel % 6] % PT_N, pad = t->pad_sel & (FD_NPAD - 1), place = t->type == TY_KIT ? m_cur_slot(t) : 0;
         char a[12];
         snprintf(a, sizeof a, "PAD %d", pad + 1);
+        if (t->type == TY_AUDIO) {                      /* an audio track: the chosen clip's sound (docs/M0-AUDIT.md 121) */
+            if (what != PT_TRIM && what != PT_NORM)
+                return;
+            if (cmd(FC_SAMPLE_EDIT, C.trk, t->clip_sel, 0, what == PT_NORM, 0, 0)) {
+                toast(PT_NAME[what], "DONE");
+                say(what == PT_NORM ? "The clip's sound, made as loud as it can be" : "The clip's sound, trimmed to the stretch it plays");
+            }
+            return;
+        }
         if (t->type != TY_KIT && t->type != TY_SAMPLER) {
             C.ov = OV_NONE;
             return;
@@ -2285,6 +3495,9 @@ static void ov_press(void)
         }
         return;
     }
+    case OV_ROUTE:                                      /* a place: on, or off */
+        rt_set(C.ov_sel, !rt_on(C.ov_sel));
+        return;
     case OV_SETUP:                                      /* a choice: the next, and round */
         if (C.ov_sel == ST_PAGE) {                      /* where the page is: shown whole, and said */
             char a[20] = "NO PAGE", b[20] = "HERE";
@@ -2293,7 +3506,29 @@ static void ov_press(void)
                 snprintf(a, sizeof a, "%.*s", (int)(colon - C.page_addr > 19 ? 19 : colon - C.page_addr), C.page_addr), snprintf(b, sizeof b, "PORT %.10s", colon + 1);
             toast(a, b);
             setup_say(ST_PAGE);
-        } else if (C.ov_sel != ST_EXIT)
+        } else if (C.ov_sel == ST_REPORT) {             /* written by app.c, outside the lock; said when it is there (c_report_done) */
+            if (!C.rep_ask) {
+                C.rep_ask = 1;
+                toast("SAVE REPORT", "SAVING");
+                say("Saving the report");
+            }
+        } else if (C.ov_sel == ST_ABOUT) {              /* the version and the commit, shown whole, and said */
+            char b[20];
+            snprintf(b, sizeof b, "%.19s", fd_commit());
+            for (int i = 0; b[i]; i++)
+                b[i] = (char)toupper((unsigned char)b[i]);
+            toast(fd_version(), b);
+            setup_say(ST_ABOUT);
+        } else if (C.ov_sel == ST_BETA)
+            setup_say(ST_BETA);
+        else if (C.ov_sel == ST_SOUND) {
+            const int h = fd_sound_held();
+            fd_sound_free();
+            if (h == 1) say("Test mode off. The Move plays at full level");
+            else if (h == 2) say("The Move plays again. The page goes on listening");
+            else say("Sound: on. Nothing was keeping the Move quiet");
+        }
+        else if (C.ov_sel != ST_EXIT)
             setup_put(C.ov_sel, (setup_get(C.ov_sel) + 1) % setup_n(C.ov_sel));
         else
             C.leave = 1;
@@ -2307,9 +3542,11 @@ static void ov_press(void)
             snprintf(C.nm, sizeof C.nm, "%.10s", t->name), C.nm_ch = 0, C.nm_for = NM_TRACK;
             C.nm_pos = (uint8_t)strlen(C.nm), C.nm_edit = C.nm_ok = C.nm_hn = C.nm_hi = C.nm_strip = 0;
             say("Name of track %d: %s. The wheel moves along it, a press opens a letter for the wheel, and knob 1 changes the letter. The pads type, Delete takes a letter away, knob 8 makes a name up. Capture keeps the name, Back leaves", tk + 1, C.nm);
-        } else if (what == TR_COPY) ov_open(OV_TRKTO);
+        } else if (what == TR_COPY) C.trkto_for = 0, ov_open(OV_TRKTO);
         else if (what == TR_ADD) ov_open(OV_ADDI);
         else if (what == TR_PRESETS) ov_open(OV_SHEET);
+        else if (what == TR_LOADR) lib_open(2, -1);
+        else if (what == TR_SAVER) lib_save(2, -1);
         else if (what == TR_WIPE) {
             C.ov = OV_NONE;
             if (cmd(FC_TRACK_CLEAR, tk, -1, 1, 0, 0, 0)) {
@@ -2333,10 +3570,10 @@ static void ov_press(void)
     case OV_MACRO:
         if (C.ov_sel == 0) {                            /* the name of the macro turned last */
             const int m = C.map_src[ML_MAC] % FD_NMAC;
-            char mb[12];
+            char mb[13];
             m_mac_name(T(), m, mb);
             ov_open(OV_NAME);
-            snprintf(C.nm, sizeof C.nm, "%.11s", mb), C.nm_ch = 0, C.nm_for = NM_MACRO;
+            snprintf(C.nm, sizeof C.nm, "%.12s", mb), C.nm_ch = 0, C.nm_for = NM_MACRO;
             C.nm_pos = (uint8_t)strlen(C.nm), C.nm_edit = C.nm_ok = C.nm_hn = C.nm_hi = C.nm_strip = 0;
             say("Name of macro %d: %s. The wheel moves along it, knob 1 changes the letter, the pads type. Capture keeps the name, Back leaves", m + 1, C.nm);
         } else
@@ -2346,6 +3583,12 @@ static void ov_press(void)
         const int to = trkto_at(C.ov_sel), from = C.trk;
         char a[12];
         C.ov = OV_NONE;
+        if (C.trkto_for) {                              /* the list was asked for by SLICE TO KIT */
+            const int n = C.trkto_for;
+            C.trkto_for = 0;
+            slice_to_kit(n, to);
+            return;
+        }
         snprintf(a, sizeof a, "TRACK %d", to + 1);
         if (cmd(FC_TRACK_COPY, to, -1, from, 0, 0, 0)) {
             C.indev[to] = 0, C.nlast[to] = 0, C.spage[to] = 0, C.dev[to] = DV_SOUND;
@@ -2401,6 +3644,30 @@ static void ov_press(void)
                 msg("LOADED", b);
             return;
         }
+        if (C.br.zones && !strncmp(path, "builtin:", 8)) {     /* (a starter sound is in the program, not a file a zone can read) */
+            toast("NOT DONE", "");
+            say("ZONES plays sound files: choose one from your own samples or the Move's library");
+            return;
+        }
+        if (C.br.zones) {                               /* ZONES: the sound as a new zone, on the key its name ends in, else past the others */
+            int key = zone_key_of_name(path), z, hi = -1;
+            for (z = 0; z < t->nzone; z++)
+                hi = (int)t->zone[z][ZF_HI] > hi ? (int)t->zone[z][ZF_HI] : hi;
+            if (key < 0)
+                key = hi < 0 ? 60 : hi < 127 ? hi + 1 : 127;
+            c_ov_item(C.ov_sel, b, sizeof b);
+            keep("ZONE");
+            if (!cmdq(FC_ZONE, C.trk, -1, -1, 1, key, key, 0, path, (int)strlen(path))) {
+                g_keep = 0;
+                refused();
+                return;
+            }
+            g_keep = 0;
+            C.ov = OV_NONE;
+            toast("ADDED", b);
+            say("%s added as zone %d, on %s. Zones: %d", b, (int)R.result + 1, zone_note(key), t->nzone);
+            return;
+        }
         if (C.br.multi) {                               /* an instrument: asked for now, and said again when it has been read (multi_tick) */
             if (br_load(C.ov_sel)) {
                 c_ov_item(C.ov_sel, b, sizeof b);
@@ -2437,6 +3704,151 @@ static void ov_press(void)
         }
         return;
     }
+    case OV_MFX: {
+        const int kind = C.fx_kind[C.ov_sel % 48], at = C.fx_at;
+        const char *name = dev_mfx(kind)->name;
+        C.ov = OV_NONE;
+        if (at < 0) {                                   /* a new one, after the others: the wheel stands on it */
+            if (!cmd(FC_MIDI_FX, C.trk, -1, 1, -1, kind, 0))
+                return;
+            C.dev[C.trk] = DV_MFX1 + R.result, C.page[C.trk][C.dev[C.trk]] = 0;
+            msg(name, "ADDED");
+        } else if (kind != t->mfx[at & (FD_NMFX - 1)] && cmd(FC_MIDI_FX, C.trk, -1, 0, at, kind, 0)) {
+            C.page[C.trk][DV_MFX1 + at] = 0;
+            msg(name, "IN ITS PLACE");
+        }
+        return;
+    }
+    case OV_MOD: {
+        const int kind = C.fx_kind[C.ov_sel % 48], at = C.fx_at;
+        char b[16];
+        C.ov = OV_NONE;
+        if (at < 0) {                                   /* a new one, after the others: the wheel stands on it */
+            if (!cmd(FC_MOD, C.trk, -1, 1, -1, kind, 0))
+                return;
+            C.dev[C.trk] = DV_MOD1 + R.result, C.page[C.trk][C.dev[C.trk]] = 0;
+            snprintf(b, sizeof b, "%s %d", FD_MOD_NAME[kind], R.result + 1);
+            toast(b, "ADDED");
+            say("%s added. Shift and a press of the wheel: MAP, to have it move a value", b);
+        } else if (kind != t->mod[at & (FD_NMOD - 1)] && cmd(FC_MOD, C.trk, -1, 0, at, kind, 0)) {
+            C.page[C.trk][DV_MOD1 + at] = 0;
+            snprintf(b, sizeof b, "%s %d", FD_MOD_NAME[kind], at + 1);
+            toast(b, "IN ITS PLACE");
+            say("%s in its place. What followed the one before let go", b);
+        }
+        return;
+    }
+    case OV_MODOPT: {
+        const int at = C.fx_at & (FD_NMOD - 1), sel = C.ov_sel;
+        C.ov = OV_NONE;
+        if (sel == MD_MAP) { C.map_src[ML_MOD] = at; map_enter(ML_MOD); }
+        else if (sel == MD_MAPS) ov_open(OV_MODMAP);
+        else if (sel == MD_REPLACE) ov_open(OV_MOD);
+        else if (sel == MD_POWER) device_power(DV_MOD1 + at);
+        else if (sel == MD_REMOVE) mod_remove(at);
+        else if (sel == MD_COPY) dev_copy(FD_PLACE_MOD + at);
+        else dev_paste(FD_PLACE_MOD + at);
+        return;
+    }
+    case OV_WTAB: {                                     /* a table: the oscillator takes it, and the list stays to try the next */
+        const int id = WV_TAB + 12 * (C.fx_at & 1);
+        char b[48];
+        if (param(C.trk, DV_SOUND, id, (float)C.ov_sel, -1)) {
+            c_ov_item(C.ov_sel, b, sizeof b);
+            toast(C.fx_at ? "TABLE B" : "TABLE A", b);
+            say("Table %c, %s", C.fx_at ? 'B' : 'A', b);
+        }
+        return;
+    }
+    case OV_PATCH: {                                    /* a cable: its FROM, then its TO; with Delete, pulled out */
+        const int k = C.ov_edit ? C.fx_at & (QT_NCABLE - 1) : C.ov_sel & (QT_NCABLE - 1);
+        if (C.ov_edit == 0 && C.del.down) {
+            C.del.used = 1;
+            if (!pt_plugged(k)) { say("Cable %d is not plugged in", k + 1); return; }
+            param(C.trk, DV_SOUND, QT_C0 + 3 * k, 0, -1), param(C.trk, DV_SOUND, QT_C0 + 3 * k + 1, 0, -1);
+            toast("CABLE", "PULLED OUT");
+            say("Cable %d pulled out", k + 1);
+            return;
+        }
+        if (C.ov_edit == 0) {
+            C.fx_at = k;
+            pt_stage(1, pt_get(QT_C0 + 3 * k));
+            say("Cable %d, from. %s", k + 1, C.ov_sel ? QT_OUT_SAY[C.ov_sel % QO_N] : "Pull the cable out");
+            return;
+        }
+        if (C.ov_edit == 1 && C.ov_sel == 0) {          /* PULL OUT */
+            param(C.trk, DV_SOUND, QT_C0 + 3 * k, 0, -1), param(C.trk, DV_SOUND, QT_C0 + 3 * k + 1, 0, -1);
+            pt_stage(0, k);
+            toast("CABLE", "PULLED OUT");
+            say("Cable %d pulled out", k + 1);
+            return;
+        }
+        if (C.ov_edit == 1) {
+            C.pt_src = C.ov_sel;
+            pt_stage(2, pt_get(QT_C0 + 3 * k + 1) - 1);
+            say("To. %s", QT_IN_SAY[(C.ov_sel + 1) % QI_N]);
+            return;
+        }
+        {
+            const int dst = C.ov_sel + 1, fresh = !pt_plugged(k);
+            param(C.trk, DV_SOUND, QT_C0 + 3 * k, (float)C.pt_src, -1), param(C.trk, DV_SOUND, QT_C0 + 3 * k + 1, (float)dst, -1);
+            if (fresh)                                  /* a new cable is full strength, as a real one is */
+                param(C.trk, DV_SOUND, QT_C0 + 3 * k + 2, 1, -1);
+            pt_stage(0, k);
+            toast(QT_OUT_NAME[C.pt_src % QO_N], QT_IN_NAME[dst % QI_N]);
+            say("Cable %d, %s to %s, %d percent", k + 1, QT_OUT_SAY[C.pt_src % QO_N], QT_IN_SAY[dst % QI_N], fresh ? 100 : pt_depth(k));
+        }
+        return;
+    }
+    case OV_MODMAP: {                                   /* a press: switched off or on; with Delete, taken away */
+        const fd_map *m = mm_at(C.ov_sel);
+        const int src = C.fx_at & (FD_NMOD - 1), off = m && (m->flags & MF_OFF) != 0, del = C.del.down != 0, keep = C.ov_sel;
+        char w[24], sp[64];
+        if (!m) {                                       /* (gone meanwhile) */
+            C.ov = OV_NONE;
+            say("%s moves nothing now", mod_name(src));
+            return;
+        }
+        map_where(C.trk, m, w, sizeof w, sp, sizeof sp);
+        if (del) C.del.used = 1;
+        if (!cmd(FC_MAP, C.trk, -1, m->param, ML_MOD + 16 * src + 1024 * (del ? 4 : 3), (int)m->inst, del ? 0 : (float)off))
+            return;
+        if (del) {
+            int i, n = 0;
+            for (i = 0; i < t->nmap; i++)
+                n += t->map[i].layer == ML_MOD && t->map[i].src == src;
+            toast(w, "LET GO");
+            if (!n) {                                   /* the last: the list has nothing more to show */
+                C.ov = OV_NONE;
+                say("%s no longer follows %s, which moves nothing now", sp, mod_name(src));
+                return;
+            }
+            ov_open(OV_MODMAP);
+            C.ov_sel = clampi(keep, 0, C.ov_n - 1);
+            say("%s no longer follows %s. %d left", sp, mod_name(src), n);
+        } else {
+            toast(w, off ? "ON" : "OFF");
+            say("%s %s", sp, off ? "follows it again" : "switched off");
+        }
+        return;
+    }
+    case OV_MFXOPT: {
+        const int at = C.fx_at, sel = C.ov_sel;
+        C.ov = OV_NONE;
+        if (sel == MO_REPLACE) ov_open(OV_MFX);
+        else if (sel == MO_POWER) device_power(DV_MFX1 + at);
+        else if (sel == MO_REMOVE) mfx_remove(at);
+        else if (sel == MO_LOADP) lib_open(0, FD_PLACE_MFX + at);
+        else if (sel == MO_SAVEP) lib_save(0, FD_PLACE_MFX + at);
+        else if (sel == MO_COPY) dev_copy(FD_PLACE_MFX + at);
+        else if (sel == MO_PASTE) dev_paste(FD_PLACE_MFX + at);
+        else if (sel == MO_MACMAP) map_enter(ML_MAC);
+        else if (sel == MO_RND || sel == MO_EXP) map_enter(sel == MO_RND ? ML_RND : ML_EXP);
+        else if (sel == MO_MACROS) mac_enter();
+        else if (cmd(FC_MIDI_FX, C.trk, -1, 4, at, 0, 0))
+            msg("MONITOR", "CLEARED");
+        return;
+    }
     case OV_SRC: {                                      /* a sample where a sample is: left as it is, its sound kept */
         const int pad = m_cur_slot(t), sel = C.ov_sel, was = t->slot[pad].src == SRC_DRUM;       /* (the chosen pad's chosen layer: its place) */
         char b[12];
@@ -2462,7 +3874,7 @@ static void ov_press(void)
         return;
     }
     case OV_TOOLS:                                      /* a press does it, and the belt stays for another */
-        tool_apply(C.ov_sel);
+        tool_apply(c_tool_at(C.ov_sel));
         return;
     case OV_RET: {                                      /* the other return may hold it already: said, and nothing changes */
         const int bus = C.fx_at & 1, sel = C.ov_sel, kind = sel < 3 ? sel : FD_RET_INS + C.fx_kind[(sel - 3) % 48];
@@ -2473,24 +3885,37 @@ static void ov_press(void)
     }
     case OV_FXOPT: {
         const int at = C.fx_at, sel = C.ov_sel;
+        if (sel >= 9 && sel < fxopt_n()) {              /* EQ 8's switch: stepped on, the list stays */
+            e8sw_step(sel, 1);
+            return;
+        }
         C.ov = OV_NONE;
         if (sel == 0) ov_open(OV_FX);
         else if (sel == 1) device_power(DV_OF_SLOT(at));
         else if (sel == 2) fx_remove(at);
         else if (sel == 3) lib_open(0, at);
         else if (sel == 4) lib_save(0, at);
+        else if (sel == fxopt_n()) dev_copy(at);
+        else if (sel == fxopt_n() + 1) dev_paste(at);
+        else if (sel == 8) mac_enter();
         else map_enter(sel == 5 ? ML_RND : sel == 6 ? ML_EXP : ML_MAC);
         return;
     }
     case OV_SHEET: {
-        const int what = C.sheet[C.ov_sel % 10];
+        const int what = C.sheet[C.ov_sel % 16];
         C.ov = OV_NONE;
         if (what == SH_SRC) ov_open(OV_SRC);
+        else if (what == SH_ZADD) ov_open(OV_BROWSE);
+        else if (what == SH_ZDEL) zone_remove();
         else if (what == SH_LOADP) lib_open(0, -1);
         else if (what == SH_SAVEP) lib_save(0, -1);
         else if (what == SH_LOADK) lib_open(1, -1);
         else if (what == SH_SAVEK) lib_save(1, -1);
+        else if (what == SH_LOADC) lib_open(2, -1);
+        else if (what == SH_SAVEC) lib_save(2, -1);
         else if (what == SH_MACROS) mac_enter();
+        else if (what == SH_COPY) dev_copy(-1);
+        else if (what == SH_PASTE) dev_paste(-1);
         else {
             C.dev[C.trk] = DV_SOUND;
             map_enter(what == SH_RND ? ML_RND : what == SH_EXP ? ML_EXP : ML_MAC);
@@ -2501,17 +3926,18 @@ static void ov_press(void)
         /* A press loads. A preset's loading is a step of undo. A kit's is not, so the first press on a kit only says
          * so and a second within four seconds does it. Delete + a press forgets the one under the wheel, asked twice
          * the same way: its file is gone for good */
-        const int forget = C.del.down != 0, code = 1 + C.ov_sel + (forget ? 1000 : 0), moves = C.lib_kit && C.ov_sel >= C.lib_mine;
+        const int forget = C.del.down != 0, code = 1 + C.ov_sel + (forget ? 1000 : 0), moves = C.lib_kit == 1 && C.ov_sel >= C.lib_mine;
+        const int other = C.lib_kit == 2 && C.ov_sel >= C.lib_mine;
         char shown[48];
         c_ov_item(C.ov_sel, shown, sizeof shown);
-        if (!C.lib_kit && C.lib_tone && C.ov_sel >= C.lib_mine) {      /* one of FIZZ's factory sounds: it is in the engine, not in a file */
+        if (!C.lib_kit && C.lib_tone && C.ov_sel >= C.lib_mine) {      /* one of FIZZ's factory sounds (or JUNE's ..): it is in the engine, not in a file */
             if (forget) {
                 toast("FACTORY", "IT STAYS");
                 say("%s is a factory sound. It cannot be forgotten", shown);
                 return;
             }
             C.ov = OV_NONE;
-            if (cmd(FC_ENGINE, C.trk, -1, EN_TONE, C.ov_sel - C.lib_mine, 0, 0)) {
+            if (cmd(FC_ENGINE, C.trk, -1, T()->engine, C.ov_sel - C.lib_mine, 0, 0)) {
                 msg("LOADED", shown);
                 say("Loaded %s on track %d", shown, C.trk + 1);
             }
@@ -2529,9 +3955,22 @@ static void ov_press(void)
             return;
         }
         C.sure = 0;
+        if (other && !forget && C.lib_conv != 1 + C.ov_sel) {     /* another kind's rack: the track becomes that kind, asked first (docs/DEVICES-PLAN.md 7.4) */
+            const int syn = T()->type == TY_SYNTH;
+            C.lib_conv = 1 + C.ov_sel;
+            toast("CONVERT TRACK?", "PRESS: CONVERT");
+            say("Track %d is %s. Your rack %s is %s. Convert the track? Its clips stay; %s Undo brings it all back. Press to convert, Back for no",
+                C.trk + 1, syn ? "a synth" : "a kit", C.browse[C.ov_sel % NBROWSE], syn ? "a kit" : "a synth",
+                syn ? "its notes play the pads they fall on." : "a kit's notes play the synth's keys.");
+            return;
+        }
+        if (other)                                      /* (its file, and its sounds, are in the other kind's folder) */
+            snprintf(C.lib_sub, sizeof C.lib_sub, "%s", C.lib_osub);
+        if (!other)
+            C.lib_conv = 0;
         if (C.lib_kit && !forget && C.kit_prev && C.kit_row == C.ov_sel && !C.lib_ask) {      /* the kit on the pads already: kept. Undo brings the old one back */
             C.kit_prev = 0, C.lib_land = 0, C.ov = OV_NONE;
-            msg("KIT LOADED", shown);
+            msg(C.lib_kit == 2 ? "RACK LOADED" : "KIT LOADED", shown);
             return;
         }
         if (C.lib_kit && C.kit_prev) {                  /* another was on the pads: the track as it was first, so that undo goes back to that */
@@ -2840,6 +4279,7 @@ static void note_step_up(int i)
  * Three behaviours: a list (as the sound browser is drawn, Back leaves), a page of knobs (Back leaves), or done at
  * once. Shift may be let go as soon as the step is down. The same shortcut again closes what it opened. */
 static const uint8_t SHIFT_LIVE[16] = { 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1 };
+static int arp_slot(int t);
 int c_shift_live(int i)
 {
     const int ty = T()->type;
@@ -2847,11 +4287,21 @@ int c_shift_live(int i)
         return 0;
     if (i == 7 || i == 8) return ty != TY_AUDIO && !(i == 8 && ty == TY_KIT);     /* an audio track's pads play nothing; a kit has no scale */
     if (i == 12) return ty == TY_KIT || ty == TY_SAMPLER;
-    if (i == 10) return C.dev[C.trk] == DV_SEQ || C.dev[C.trk] == DV_SOUND || DV_INS_SLOT(C.dev[C.trk]) >= 0;
+    if (i == 10) return arp_slot(C.trk) >= 0 || C.dev[C.trk] == DV_SEQ || C.dev[C.trk] == DV_SOUND || DV_INS_SLOT(C.dev[C.trk]) >= 0 || DV_MFX_SLOT(C.dev[C.trk]) >= 0;
     return 1;
+}
+static int arp_slot(int t)                              /* the track's first ARP or REPEAT, -1: none (DEVICES-PLAN.md 1.1.1) */
+{
+    int s;
+    for (s = 0; s < FD_NMFX; s++)
+        if (P.t[t].mfx[s] == MZ_ARP || P.t[t].mfx[s] == MZ_REPEAT)
+            return s;
+    return -1;
 }
 int c_shift_open(int i)
 {
+    if (i == 10 && arp_slot(C.trk) >= 0)               /* Shift + Step 11 on a track with an arp or a Repeat: lit while it is on */
+        return !(P.t[C.trk].moff >> arp_slot(C.trk) & 1);
     return (C.ov && C.ov_step == i) || (i == 2 && C.tset) || (i == 8 && C.pads_view && !C.ov) || (i == 11 && C.mixer && !C.ov);
 }
 static void back_click(void);
@@ -2915,6 +4365,8 @@ static void shift_step(int i)
     case 6: {                                           /* what could stand in the chosen device's place */
         const int dv = C.dev[t], slot = DV_INS_SLOT(dv), ty = T()->type;
         if (slot >= 0 || dv == DV_ADD) C.fx_at = slot, ov_open(OV_FX);
+        else if (DV_MFX_SLOT(dv) >= 0 || dv == DV_MADD) C.fx_at = DV_MFX_SLOT(dv), ov_open(OV_MFX);      /* a MIDI effect, or their +: the MIDI effects */
+        else if (DV_MOD_SLOT(dv) >= 0 || dv == DV_MODADD) C.fx_at = DV_MOD_SLOT(dv), ov_open(OV_MOD);   /* a modulator, or their +: the modulators */
         else if (dv == DV_SEQ && ty != TY_AUDIO) ov_open(OV_SEQ);
         else if (dv == DV_SOUND && ty == TY_EMPTY) ov_open(OV_ADDI);
         else if (dv == DV_SOUND && ty == TY_SYNTH) ov_open(OV_ENGINE);
@@ -2933,7 +4385,7 @@ static void shift_step(int i)
         say_view();
         return;
     case 9: ov_open(OV_PADFN); break;                   /* how the pads answer the hand: the host's own */
-    case 10: device_power(C.dev[t]); return;
+    case 10: device_power(arp_slot(t) >= 0 ? DV_MFX1 + arp_slot(t) : C.dev[t]); return;     /* an arp or a Repeat on the track: it, on or off (DESIGN.md 7.6) */
     case 11:
         C.mixer = !C.mixer, C.tset = 0;
         C.spg = SP_LEVEL;
@@ -3161,8 +4613,27 @@ static void session_track_btn(int row)
  * wheel chooses what is recorded. A press of it lets the input be heard through the track, or stops that. Sampling or
  * Back leaves, ending a recording under way and keeping it. Delete + a pad drops one, and nothing of it is kept.
  * The engine records into an audio track's clip and nowhere else, so that is all this mode does yet. */
-const char *const REC_NAME[RS_N] = { "INPUT", "LEFT", "RIGHT", "THE MIX" };
-static const char *const REC_SAY[RS_N] = { "the input", "the input's left side", "the input's right side", "the mix" };
+/* what a recording is made from: the name for the screen, and the words (a track by its number and its name) */
+const char *c_rec_name(int src)
+{
+    static const char *const N[RS_N] = { "INPUT", "LEFT", "RIGHT", "THE MIX" };
+    static char b[12];
+    if (src > RS_TRACK && src <= RS_LAST) {
+        snprintf(b, sizeof b, "TRACK %d", src - RS_OF(0) + 1);
+        return b;
+    }
+    return src == RS_TRACK ? "TRACK IN" : N[src >= 0 && src < RS_N ? src : 0];
+}
+const char *c_rec_say(int src)
+{
+    static const char *const N[RS_N] = { "the input", "the input's left side", "the input's right side", "the mix" };
+    static char b[48];
+    if (src > RS_TRACK && src <= RS_LAST) {
+        snprintf(b, sizeof b, "track %d, %s", src - RS_OF(0) + 1, P.t[src - RS_OF(0)].name);
+        return b;
+    }
+    return src == RS_TRACK ? "what comes into the track" : N[src >= 0 && src < RS_N ? src : 0];
+}
 int c_rec_busy(void) { const int st = rc_get()->state; return st == RC_WAIT || st == RC_ON || st == RC_END; }
 int c_samp_clip(int pad) { return pad % 8 < 4 ? (3 - pad / 8) * 4 + pad % 8 : -1; }
 
@@ -3197,6 +4668,20 @@ static void sampling_toggle(void)
     C.toast_until = 0, C.pop = POP_NONE;                /* (its screen is not hidden behind the last thing's message) */
     say_view();
 }
+/* An audio track that another track is sent to, or that takes its input from one, records that: what comes into it
+ * (docs/M0-AUDIT.md 126). Any other records what the wheel chose here */
+static int rec_track_in(int t)
+{
+    int u;
+    if (P.t[t].type != TY_AUDIO)
+        return 0;
+    if (P.t[t].afrom >= AF_TRACK)
+        return 1;
+    for (u = 0; u < FD_NT; u++)
+        if (u != t && P.t[u].outs >> t & 1)
+            return 1;
+    return 0;
+}
 /* app.c has begun the recording a pad asked for, or the engine refused it */
 void c_rec_asked(int ok, const char *err)
 {
@@ -3206,8 +4691,8 @@ void c_rec_asked(int ok, const char *err)
         say("%s", err && err[0] ? err : "The recording could not be begun");
         return;
     }
-    if (C.rec_slot >= 0) say("Recording %s into pad %d, %s", REC_SAY[C.rec_src % RS_N], C.rec_slot + 1, c_pad_name(C.rec_t, C.rec_slot));
-    else say(Q.playing ? "Recording %s into clip %d from the next bar" : "Recording %s into clip %d", REC_SAY[C.rec_src % RS_N], C.rec_c + 1);
+    if (C.rec_slot >= 0) say("Recording %s into pad %d, %s", c_rec_say(C.rec_src), C.rec_slot + 1, c_pad_name(C.rec_t, C.rec_slot));
+    else say(Q.playing ? "Recording %s into clip %d from the next bar" : "Recording %s into clip %d", rec_track_in(C.rec_t) ? "what comes into the track" : c_rec_say(C.rec_src), C.rec_c + 1);
 }
 static void sampling_pad(int pad)
 {
@@ -3245,7 +4730,7 @@ static void sampling_pad(int pad)
         return;
     }
     cmd(FC_LAUNCH, C.trk, c, 4, 0, 0, 0);               /* the clip is chosen, and nothing launched */
-    C.rec_ask = 1 + C.rec_src, C.rec_t = C.trk, C.rec_c = c, C.rec_slot = -1, C.rec_pad = pad, C.rec_pad_t = C.now;
+    C.rec_ask = 1 + (rec_track_in(C.trk) ? RS_TRACK : C.rec_src), C.rec_t = C.trk, C.rec_c = c, C.rec_slot = -1, C.rec_pad = pad, C.rec_pad_t = C.now;
 }
 static void sampling_pad_up(int pad)
 {
@@ -3263,13 +4748,25 @@ static void sampling_turn(int d)
         say("A recording is under way: what it is made from stays");
         return;
     }
-    C.rec_src = clampi(C.rec_src + d, 0, RS_N - 1);
+    {                                                   /* the input, its sides, the mix, then each track that holds something (docs/M0-AUDIT.md 127) */
+        int v = was, n = d < 0 ? -d : d;
+        while (n-- > 0) {
+            int w = v;
+            do
+                w += d < 0 ? -1 : 1;
+            while (w == RS_TRACK || (w > RS_TRACK && w <= RS_LAST && (w - RS_OF(0) == C.trk || P.t[w - RS_OF(0)].type == TY_EMPTY)));      /* (not itself, nor a track that holds nothing) */
+            if (w < 0 || w > RS_LAST)
+                break;
+            v = w;
+        }
+        C.rec_src = v;
+    }
     if (was == C.rec_src)
         return;
     C.howl_until = 0;
-    if (T()->ain && C.rec_src != RS_MIX)                /* the track hears the input: it hears the side now chosen */
+    if (T()->ain && C.rec_src < RS_MIX)                /* the track hears the input: it hears the side now chosen */
         cmd(FC_ROUTE, -1, -1, PT_AUDIO_IN, 4 * C.trk + PT_AU_IN, 1, (float)rec_side());
-    say("Record from %s", REC_SAY[C.rec_src]);
+    say("Record from %s", c_rec_say(C.rec_src));
 }
 /* The input heard through the track. A speaker beside a microphone howls: where the Move's own speaker is playing and
  * a line is not known to be plugged in, the first press only warns, and a second within four seconds does it. It
@@ -3284,6 +4781,11 @@ static void sampling_hear(void)
     if (T()->ain) {
         if (cmd(FC_ROUTE, -1, -1, PT_AUDIO_IN, 4 * t + PT_AU_IN, 0, 0))
             msg("INPUT", "NOT HEARD");
+        return;
+    }
+    if (C.rec_src > RS_TRACK) {
+        toast("A TRACK", "IS HEARD");
+        say("That track is heard already. Choose the input with the wheel to hear it through this track");
         return;
     }
     if (C.rec_src == RS_MIX) {
@@ -3428,6 +4930,34 @@ void c_grab_done(int ok, int bars, const char *err)
     else say("The last %d bar%s the sampler's sound", bars, bars == 1 ? " is" : "s are");
 }
 
+int c_route_text(const fd_target *g, char *num, char *sp)
+{
+    const fd_track *k = &P.t[g->track];
+    const int notes = g->p->id == RT_NOTES;
+    const unsigned m = (notes ? k->evs : k->outs) & ~(1u << g->track) & 0xffu, mst = !notes && (!k->nomst || !m);
+    char n[16] = "", s[64] = "";
+    int u, many = (int)mst, i = 0;
+    if (g->dv != DV_ROUTE || (g->p->id != RT_OUT && !notes))
+        return 0;
+    for (u = 0; u < FD_NT; u++)
+        many += (int)(m >> u & 1);
+    if (many < 2)                                       /* one place: its name, as the knob's list has it */
+        return 0;
+    if (mst)
+        snprintf(n, sizeof n, "M"), snprintf(s, sizeof s, "the master and track%s", many > 2 ? "s" : "");
+    else
+        snprintf(s, sizeof s, "tracks");
+    for (u = 0; u < FD_NT; u++)
+        if (m >> u & 1) {
+            const size_t ln = strlen(n), ls = strlen(s);
+            i++;
+            snprintf(n + ln, sizeof n - ln, "%s%d", ln ? "+" : "", u + 1);
+            snprintf(s + ls, sizeof s - ls, "%s%d", i == 1 ? " " : i == many - (int)mst ? " and " : ", ", u + 1);
+        }
+    snprintf(num, 16, "%s", n), snprintf(sp, 64, "%s: %s", g->p->name, s);
+    return 1;
+}
+
 int c_tone_pair(const fd_target *g, char *num, char *sp)
 {
     const fd_track *k = &P.t[g->track];
@@ -3437,6 +4967,38 @@ int c_tone_pair(const fd_target *g, char *num, char *sp)
         return 0;
     par_text(g->p, k->synth[TN_RB1], n1, u, s1), par_text(q, k->synth[TN_RB2], n2, u, s1);
     snprintf(num, 16, "%.7s %.7s", n2, n1), snprintf(sp, 64, "Ratio B, B 2 %s, B 1 %s", n2, n1);    /* B2 first, as FIZZ and the Digitone show the pair: it is the one that steps first */
+    return 1;
+}
+
+/* EVIL GENIUS: a chord on a pitch moves by whole octaves, so its DEPTH is worded as the RANGE it is ("UP 2", docs/DEVICES-PLAN.md 5.5) */
+int c_ev_range(const fd_target *g, float v, char *num, char *sp)
+{
+    const fd_track *k = &P.t[g->track];
+    int j, r;
+    if (g->dv == DV_SOUND && k->type == TY_SYNTH && k->engine == EN_QUARTET && g->p->id == QT_DTIME && k->synth[QT_DSYNC] >= 0.5f) {
+        snprintf(num, 16, "%s", qt_div_name(v, 0)), snprintf(sp, 64, "Delay Time: %s", qt_div_name(v, 1));   /* (QUARTET's TIME with SYNC: a part of a beat, review D5) */
+        return 1;
+    }
+    if (DV_INS_SLOT(g->dv) >= 0 && k->ins[DV_INS_SLOT(g->dv)] == IN_SCOPE && g->p->id == SC_TIME && k->insp[DV_INS_SLOT(g->dv)][SC_SYNC] >= 0.5f) {
+        snprintf(num, 16, "%s", qt_div_name(v, 0)), snprintf(sp, 64, "Time: %s", qt_div_name(v, 1));     /* SCOPE's TIME with SYNC: a part of a beat (10.12) */
+        return 1;
+    }
+    if (DV_INS_SLOT(g->dv) >= 0 && k->ins[DV_INS_SLOT(g->dv)] == IN_SCOPE && g->p->id == SC_SHAPE) {     /* SCOPE's SHAPE: the kind's own three words (10.11) */
+        const int kind = (int)lroundf(k->insp[DV_INS_SLOT(g->dv)][SC_KIND]), i = (int)lroundf(v);
+        const char *w = FD_SCSHAPE[kind < 0 ? 0 : kind > 6 ? 6 : kind][i < 0 ? 0 : i > 2 ? 2 : i];
+        snprintf(num, 16, "%s", w), snprintf(sp, 64, "Shape: %s", w);
+        return 1;
+    }
+    if (g->dv != DV_SOUND || k->type != TY_SYNTH || k->engine != EN_EVIL || g->p->id < EV_PAL0 || g->p->id >= EV_OSC0 || (g->p->id - EV_PAL0) % EVP_N != EVP_DEPTH)
+        return 0;
+    j = (g->p->id - EV_PAL0) / EVP_N;
+    if ((int)lroundf(k->synth[EV_PAL(j, EVP_WAVE)]) < EVW_OCT || !ev_to_pitch((int)lroundf(k->synth[EV_PAL(j, EVP_TO)])))
+        return 0;
+    r = ev_range(v * 2.0f - 1.0f);
+    if (r)
+        snprintf(num, 16, "%s %d", r > 0 ? "UP" : "DOWN", r < 0 ? -r : r), snprintf(sp, 64, "PAL %d Range: %s %d octave%s", j + 1, r > 0 ? "up" : "down", r < 0 ? -r : r, r == 1 || r == -1 ? "" : "s");
+    else
+        snprintf(num, 16, "OFF"), snprintf(sp, 64, "PAL %d Range: off", j + 1);
     return 1;
 }
 
@@ -3453,12 +5015,143 @@ static float step_value(const fd_param *p, float cur, int d, int i)
     return clampf(cur + (float)n, p->min, p->max);
 }
 
+static void arp_edit(int what, int d);
+static void ev_own_edit(int what, int d);
+/* EQ 8 on the Move (docs/DEVICES-PLAN.md 10.7): its first page is the chosen band, BAND, ON, TYPE, FREQ, GAIN, Q, then
+ * SCALE and OUT; the band's FREQ and GAIN are values in the first set (macros reach them), numbers of its block in the
+ * second. Each turn said as "Band 3, bell, 2.4 kilohertz, plus 3 dB" */
+int c_e8(int t)                                         /* the effect's slot when EQ 8's first page is in front, else -1 */
+{
+    const int sl = DV_INS_SLOT(C.dev[t]);
+    if (C.ov || !C.indev[t] || sl < 0 || P.t[t].ins[sl] != IN_EQ8 || C.mode != MODE_NOTE || C.mixer || C.tset || C.trig_view || C.pads_view)
+        return -1;
+    return C.page[t][C.dev[t]] == 0 ? sl : -1;
+}
+static const char *const E8_KNOB[8] = { "BAND", "ON", "TYPE", "FREQ", "GAIN", "Q", "SCALE", "OUT" };
+static void e8_band_of(int t, int sl, int *b, float *f, float *g)
+{
+    const int16_t *B = P.t[t].iblob[sl];
+    const int set = B[E8_MODE] && B[E8_EDIT] ? 1 : 0, k = B[E8_BAND] & 7;
+    *b = set * 8 + k;
+    *f = set ? 20.0f * powf(2.0f, (float)B[E8_B(*b, E8_FREQ)] / 1200.0f) : 20.0f * powf(1000.0f, P.t[t].insp[sl][k]);
+    *g = set ? (float)B[E8_B(*b, E8_GAIN)] / 100.0f : -15.0f + 30.0f * P.t[t].insp[sl][8 + k];
+}
+void c_e8_text(int t, int sl, int i, char *num, int nn, char *unit, int nu, char *sp, int ns)    /* knob i of the band page, as the card and the voice have it */
+{
+    const int16_t *B = P.t[t].iblob[sl];
+    int b;
+    float f, g;
+    char fs[24];
+    e8_band_of(t, sl, &b, &f, &g);
+    const int ty = B[E8_B(b, E8_TYPE)] < 0 || B[E8_B(b, E8_TYPE)] >= E8T_N ? E8T_BELL : B[E8_B(b, E8_TYPE)];
+    unit[0] = 0;
+    if (f >= 1000) snprintf(fs, sizeof fs, "%.1f kilohertz", (double)(f / 1000)); else snprintf(fs, sizeof fs, "%.0f hertz", (double)f);
+    switch (i) {
+    case 0: snprintf(num, (size_t)nn, "%d", (b & 7) + 1); break;
+    case 1: snprintf(num, (size_t)nn, "%s", B[E8_B(b, E8_ON)] ? "ON" : "OFF"); break;
+    case 2: snprintf(num, (size_t)nn, "%s", FD_E8_TYPE[ty]); break;
+    case 3: if (f >= 1000) snprintf(num, (size_t)nn, "%.1f", (double)(f / 1000)), snprintf(unit, (size_t)nu, "KHZ"); else snprintf(num, (size_t)nn, "%.0f", (double)f), snprintf(unit, (size_t)nu, "HZ"); break;
+    case 4: snprintf(num, (size_t)nn, "%+.1f", (double)g), snprintf(unit, (size_t)nu, "DB"); break;
+    case 5: snprintf(num, (size_t)nn, "%.2f", (double)B[E8_B(b, E8_Q)] / 100.0); break;
+    case 6: snprintf(num, (size_t)nn, "%d", B[E8_SCALE]), snprintf(unit, (size_t)nu, "%%"); break;
+    default: snprintf(num, (size_t)nn, "%+.1f", (double)B[E8_OUT] / 100.0), snprintf(unit, (size_t)nu, "DB"); break;
+    }
+    if (i == 6)
+        snprintf(sp, (size_t)ns, "Scale %d percent", B[E8_SCALE]);
+    else if (i == 7)
+        snprintf(sp, (size_t)ns, "Out %+.1f dB", (double)B[E8_OUT] / 100.0);
+    else if (i == 5)
+        snprintf(sp, (size_t)ns, "Band %d, Q %.2f", (b & 7) + 1, (double)B[E8_B(b, E8_Q)] / 100.0);
+    else {
+        const int cut = ty <= E8T_LC48 || ty >= E8T_HC12 || ty == E8T_NOTCH;
+        char tl[16];
+        int j;
+        snprintf(tl, sizeof tl, "%s", FD_E8_TYPE[ty]);
+        for (j = 1; tl[j]; j++) tl[j] = (char)(tl[j] >= 'A' && tl[j] <= 'Z' ? tl[j] - 'A' + 'a' : tl[j]);
+        tl[0] = (char)(tl[0] - 'A' + 'a');
+        if (!B[E8_B(b, E8_ON)])
+            snprintf(sp, (size_t)ns, "Band %d, %s, off", (b & 7) + 1, tl);
+        else if (cut)
+            snprintf(sp, (size_t)ns, "Band %d, %s, %s", (b & 7) + 1, tl, fs);
+        else
+            snprintf(sp, (size_t)ns, "Band %d, %s, %s, %s %.1f dB", (b & 7) + 1, tl, fs, g < 0 ? "minus" : "plus", (double)fabsf(g));
+    }
+}
+static void e8_card(int t, int sl, int i)
+{
+    char num[24], unit[8], sp[96];
+    const int16_t *B = P.t[t].iblob[sl];
+    int b;
+    float f, g, u;
+    c_e8_text(t, sl, i, num, sizeof num, unit, sizeof unit, sp, sizeof sp);
+    e8_band_of(t, sl, &b, &f, &g);
+    u = i == 0 ? (float)(b & 7) / 7 : i == 1 ? (float)(B[E8_B(b, E8_ON)] != 0) : i == 2 ? (float)B[E8_B(b, E8_TYPE)] / (E8T_N - 1) : i == 3 ? log10f(f / 20) / 3
+      : i == 4 ? (g + 15) / 30 : i == 5 ? log10f((float)B[E8_B(b, E8_Q)] / 10) / log10f(180) : i == 6 ? (float)(B[E8_SCALE] + 200) / 400 : (float)(B[E8_OUT] + 1200) / 2400;
+    pop_text(E8_KNOB[i], num, unit, clampf(u, 0, 1));      /* (its place along its way, under the number) */
+    say("%s", sp);
+}
+static void e8_blob(int t, int sl, int a, int v) { cmdq(FC_DEV_BLOB, t, -1, DV_OF_SLOT(sl), a, v, 0, 0, 0, 0); }
+static void e8_knob(int i, int d)
+{
+    const int t = C.trk, sl = c_e8(t), dv = DV_OF_SLOT(sl);
+    const int16_t *B = P.t[t].iblob[sl];
+    int b;
+    float f, g;
+    e8_band_of(t, sl, &b, &f, &g);
+    if (i <= 2) {                                       /* stepped: one in six clicks */
+        int n;
+        C.acc[i] += d, n = C.acc[i] / 6, C.acc[i] -= n * 6;
+        if (!n)
+            return;
+        if (i == 0) e8_blob(t, sl, E8_BAND, clampi((B[E8_BAND] & 7) + n, 0, 7));
+        else if (i == 1) e8_blob(t, sl, E8_B(b, E8_ON), n > 0);
+        else e8_blob(t, sl, E8_B(b, E8_TYPE), clampi(B[E8_B(b, E8_TYPE)] + n, 0, E8T_N - 1));
+    } else if (i == 3) {
+        if (b < 8) param(t, dv, b, clampf(P.t[t].insp[sl][b] + (float)d * (c_shift() ? 0.0005f : 0.003f), 0, 1), -1);
+        else e8_blob(t, sl, E8_B(b, E8_FREQ), clampi(B[E8_B(b, E8_FREQ)] + d * (c_shift() ? 3 : 20), 0, 11959));
+    } else if (i == 4) {
+        if (b < 8) param(t, dv, 8 + b, clampf(P.t[t].insp[sl][8 + b] + (float)d * (c_shift() ? 0.001f : 0.005f), 0, 1), -1);
+        else e8_blob(t, sl, E8_B(b, E8_GAIN), clampi(B[E8_B(b, E8_GAIN)] + d * (c_shift() ? 3 : 15), -1500, 1500));
+    } else if (i == 5)
+    {
+        const int was = B[E8_B(b, E8_Q)];
+        int q = (int)lroundf((float)was * powf(2.0f, (float)d / (c_shift() ? 200.0f : 40.0f)));
+        if (q == was) q = was + (d > 0 ? 1 : -1);       /* (never stuck: at least a hundredth a click) */
+        e8_blob(t, sl, E8_B(b, E8_Q), clampi(q, 10, 1800));
+    }
+    else if (i == 6)
+        e8_blob(t, sl, E8_SCALE, clampi(B[E8_SCALE] + d * (c_shift() ? 1 : 2), -200, 200));
+    else
+        e8_blob(t, sl, E8_OUT, clampi(B[E8_OUT] + d * (c_shift() ? 1 : 10), -1200, 1200));
+    e8_card(t, sl, i);
+}
+
 static void enc_turn(int i, int d)
 {
     fd_target g;
     char num[16], unit[8], sp[64];
     int hs[16], nh, k;
     float cur, nv;
+    if (!C.ov && i < 2 && c_ev_own(C.trk) >= 0 && c_arp_held() >= 0) {     /* EVIL GENIUS's OWN, a step held: knob 1 its LENGTH, knob 2 its LOOP, one in three clicks */
+        C.acc[i] += d;
+        if (C.acc[i] / 3) {
+            ev_own_edit(1 + i, C.acc[i] / 3);
+            C.acc[i] -= C.acc[i] / 3 * 3;
+        }
+        return;
+    }
+    if (!C.ov && i == 0 && c_arp_front(C.trk) && c_arp_held() >= 0) {      /* an ARP's step held: knob 1 is its semitones, one in three clicks */
+        C.acc[0] += d;
+        if (C.acc[0] / 3) {
+            arp_edit(1, C.acc[0] / 3);
+            C.acc[0] -= C.acc[0] / 3 * 3;
+        }
+        return;
+    }
+    if (c_e8(C.trk) >= 0) {                             /* EQ 8's first page: the chosen band */
+        e8_knob(i, d);
+        return;
+    }
     if (C.ov == OV_NAME) {                              /* a name: knob 1 is the mark's letter, a letter in three clicks; knob 8 makes names up, one in six */
         int n;
         if (i != 0 && i != 7)
@@ -3471,7 +5164,7 @@ static void enc_turn(int i, int d)
         return;
     }
     if (C.ov == OV_TOOLS) {                             /* the Tools belt: knob 1 is how much the tool in the middle does; the rest have no job */
-        const int tool = C.ov_sel;
+        const int tool = c_tool_at(C.ov_sel);
         if (i == 0 && c_tool_has_amount(tool)) {
             char b[24];
             C.tool_amt[tool] = 1000 + clampi(C.tool_amt[tool] ? C.tool_amt[tool] - 1000 + d * (tool == TOOL_DENSITY ? 5 : 1) : TOOL_DEF[tool] + d * (tool == TOOL_DENSITY ? 5 : 1), TOOL_LO[tool], TOOL_HI[tool]);
@@ -3504,9 +5197,54 @@ static void enc_turn(int i, int d)
             mac_count(T()->nmac + 2 * n);
         return;
     }
+    if (C.ov == OV_PATCH) {                             /* knob 1 is the chosen cable's depth */
+        const int k = C.ov_sel & (QT_NCABLE - 1);
+        float nv;
+        if (i != 0 || C.ov_edit || !pt_plugged(k))
+            return;
+        nv = clampf(T()->synth[QT_C0 + 3 * k + 2] + (float)d * (c_shift() ? 0.001f : 0.005f), 0, 1);
+        if (param(C.trk, DV_SOUND, QT_C0 + 3 * k + 2, nv, -1))
+            say("Cable %d, %d percent", k + 1, (int)lroundf((nv * 2 - 1) * 100));
+        return;
+    }
+    if (C.ov == OV_MODMAP) {                            /* knob 1 is how far the chosen value follows the modulator; never to nothing, which Delete does */
+        const fd_map *m;
+        const int src = C.fx_at & (FD_NMOD - 1);
+        float nv;
+        char w[24], sp[64], num[12];
+        if (i != 0 || !(m = mm_at(C.ov_sel)))
+            return;
+        nv = clampf(m->a + (float)d * (c_shift() ? 0.002f : 0.01f), -1, 1);
+        if (fabsf(nv) < 0.01f)                          /* under one percent is no mapping at all (cmd.c, FC_MAP): it stops at one percent, and from there steps past nothing to the other side (review A5) */
+            nv = fabsf(m->a) > 0.0105f ? (m->a > 0 ? 0.01f : -0.01f) : d > 0 ? 0.01f : -0.01f;
+        if (nv == m->a || !cmd(FC_MAP, C.trk, -1, m->param, ML_MOD + 16 * src, (int)m->inst, nv))
+            return;
+        map_where(C.trk, m, w, sizeof w, sp, sizeof sp);
+        snprintf(num, sizeof num, "%+d", (int)lroundf(nv * 100.0f));
+        say("%s to %s, %d percent", mod_name(src), sp, (int)lroundf(nv * 100.0f));
+        return;
+    }
+    if (C.ov == OV_FXOPT && i == 0 && C.ov_sel >= 9 && C.ov_sel < fxopt_n()) {     /* EQ 8's switch: knob 1 turns it, one in six clicks */
+        int n;
+        C.acc[0] += d, n = C.acc[0] / 6, C.acc[0] -= n * 6;
+        if (n)
+            e8sw_step(C.ov_sel, n);
+        return;
+    }
+    if (C.ov == OV_ROUTE) {                             /* knob 1 is the chosen place: right on, left off, in six clicks */
+        int n;
+        if (i != 0)
+            return;
+        C.acc[0] += d;
+        n = C.acc[0] / 6;
+        C.acc[0] -= n * 6;
+        if (n)
+            rt_set(C.ov_sel, n > 0);
+        return;
+    }
     if (C.ov == OV_PADFN || C.ov == OV_SETUP) {         /* knob 1 is the chosen row's value, with no click: a level by ones, a choice a place in six clicks */
         int n;
-        if (i != 0 || (C.ov == OV_SETUP && (C.ov_sel == ST_EXIT || C.ov_sel == ST_PAGE)))
+        if (i != 0 || (C.ov == OV_SETUP && setup_do(C.ov_sel)))
             return;
         if (C.ov == OV_PADFN && C.ov_sel == 1) {
             C.pf_level = clampi(C.pf_level + d, 1, 127);
@@ -3588,6 +5326,27 @@ static void enc_turn(int i, int d)
         const char *why = 0;
         int v, a = 0, b = 0, make = 0, done = 0;
         float n = 0;
+        if (g.p->id == RT_FROM || g.p->id == RT_MON) {  /* where its input comes from, and when it is heard: one command for both */
+            const int from = g.p->id == RT_FROM;
+            v = (int)lroundf(nv);
+            if (from && v == AF_TRACK + t)              /* (not itself: the next one that way) */
+                v += dir;
+            if (v < g.p->min || v > g.p->max)
+                return;
+            const int au = P.t[t].type == TY_AUDIO, was = (int)lroundf(cur), hears = v == MON_IN || (au && v == MON_AUTO), heard = was == MON_IN || (au && was == MON_AUTO);
+            if (!from && hears && !heard && P.t[t].afrom <= 2 && rc_jack(0) == 0 && rc_jack(1) != 1 && C.now >= C.howl_until) {      /* (a track with notes lets its input in only at IN) */
+                C.howl_until = C.now + 4000u;
+                toast("HOWL RISK", "TURN AGAIN");
+                say("The Move's own speaker is playing beside its microphone, and hearing the input can howl. Turn the volume down or plug headphones in. Turn again to hear it anyway");
+                return;
+            }
+            if (!cmd(FC_AUDIO_FROM, t, -1, from ? v : -1, from ? -1 : v, 0, 0)) {
+                refused();
+                return;
+            }
+            C.toast_until = 0, C.howl_until = 0;
+            nv = (float)v;
+        } else {
         for (v = (int)lroundf(nv); v >= g.p->min && v <= g.p->max; v += dir) {
             route_ports(t, g.p->id, v, &a, &b, &make, &n);
             if (!(why = m_route_why(&P, a, b)))
@@ -3607,10 +5366,36 @@ static void enc_turn(int i, int d)
         done = cmd(FC_ROUTE, -1, -1, a, b, make, n);
         if (!done)
             return;
+        while (g.p->id == RT_NOTES && !v && P.t[t].evs && cmd(FC_ROUTE, -1, -1, a, 4 * (m_route_first(P.t[t].evs) - 1) + PT_EV_IN, 0, 0))
+            ;                                           /* OFF: its notes go to none of the tracks a page sent them to either (docs/M0-AUDIT.md 136) */
         nv = (float)v;
         C.toast_until = 0;                              /* (the warning, if it was up, has been answered) */
         if (g.p->id == RT_IN)
             C.howl_until = 0;
+        }
+    } else if (g.dv == DV_ZONE) {                       /* the chosen zone's number, or its group's: a step of undo for each turn begun */
+        const fd_track *k = &P.t[g.track];
+        const int grp = g.p->id >= ZPG;
+        const float rv = g.p->id == ZP + ZF_PAN ? nv * 2 - 1 : g.p->id == ZPG + ZG_RFADE ? nv * 10 : nv;
+        if (!k->nzone) {
+            toast("NO ZONES", "");
+            say("There are no zones yet: press the front to add a sound");
+            return;
+        }
+        keep_once("ZONE");
+        if (!clipx(FC_ZONE, g.track, -1, grp ? 3 : 0, grp ? (int)k->zone[k->zsel][ZF_GRP] : k->zsel, grp ? g.p->id - ZPG : g.p->id - ZP, rv))
+            return;
+    } else if (g.dv == DV_SHAPE) {                      /* the chord's shape: kept for this chord in this tuning and capo, as the page keeps it */
+        if (!shape_set(g.track, g.p->id, (int)lroundf(nv)))
+            return;
+    } else if (g.dv == DV_CRP) {                        /* CHORALROOT's perform numbers, in its data as the page writes them: a step of undo for the turn */
+        const int s = crp_slot(g.p->id), i = (g.p->id - CRB) % 8;
+        keep_once("CHORALROOT");
+        if (!cmdq(FC_DEV_BLOB, g.track, -1, DV_MFX1 + s, 2 + i, (int)lroundf(nv), 0, 0, 0, 0)) {
+            refused();
+            return;
+        }
+        g_keep = 0;
     } else if (g.dv == DV_MACRO) {                      /* one of the kit's macros: every value it holds moves with it. The one turned last is the one a mapping is made to */
         if (!cmd(FC_MACRO, g.track, -1, g.p->id, 0, 0, nv))
             return;
@@ -3630,14 +5415,27 @@ static void enc_turn(int i, int d)
         keep_once("LANE");
         clip(FC_LANE_SET, pad, g.p->id - LN_LEN, g.p->id == LN_LEN ? v : v - 1, 0);
     } else {
+        const int evd = g.dv == DV_SOUND && P.t[g.track].type == TY_SYNTH && P.t[g.track].engine == EN_EVIL && g.p->id >= EV_PAL0 && g.p->id < EV_OSC0
+                        && (g.p->id - EV_PAL0) % EVP_N == EVP_WAVE ? EV_PAL((g.p->id - EV_PAL0) / EVP_N, EVP_DEPTH) : -1;
+        const float dwas = evd >= 0 ? P.t[g.track].synth[evd] : 0;
         if (g.dv == DV_SEQ && g.p->id >= CL_SPEED)
             keep_once("CLIP VALUE");
         if (!param(g.track, g.dv, g.p->id, nv, -1)) {
             refused();
             return;
         }
+        if (evd >= 0 && P.t[g.track].synth[evd] != dwas) {     /* EVIL's OWN chosen: the shape drawn in and DEPTH set to 100 %, or OWN left and DEPTH back: said (review F7) */
+            char dn[16], du[8], ds[64];
+            par_text(g.p, nv, num, unit, sp);
+            par_text(dev_param(g.d, evd), P.t[g.track].synth[evd], dn, du, ds);
+            toast("DEPTH", dn);
+            say("%s. %s, %s", sp, ds, (int)lroundf(nv) == EVW_OWN ? "the shape drawn in to bend" : "as it was");
+            return;
+        }
     }
     par_text(g.p, nv, num, unit, sp);
+    if (c_ev_range(&g, nv, num, sp))
+        unit[0] = 0;
     if (g.dv == DV_MIX && (C.mode == MODE_SESSION || C.mixer))
         say("Track %d %s", g.track + 1, sp);
     else
@@ -3674,6 +5472,191 @@ static void volume_turn(int d)
     say("Master: %s decibels", num);
 }
 
+/* An ELASTICAT's slice lines, moved from the Move (docs/M0-AUDIT.md 128; the page drags them, 116). A pad held is a
+ * slice sounding: the wheel moves the line that slice starts at, a two-hundredth of the loop a click and a thousandth
+ * with Shift, kept between the lines either side; a press of the wheel puts it back where the count has it.
+ * slice_held: the slice of the pad held on the chosen track, or -1 */
+static int slice_held(void)
+{
+    const int t = C.trk;
+    int pad, n, mach;
+    if (C.mode != MODE_NOTE || C.ov || T()->type != TY_SYNTH || T()->engine != EN_ELASTI)
+        return -1;
+    mach = (int)lroundf(T()->synth[EL_MACH]), n = (int)lroundf(T()->synth[EL_SCOUNT]);
+    if ((mach != ELM_SLICE && mach != ELM_POLY) || n < 2)
+        return -1;
+    for (pad = 0; pad < 32; pad++)
+        if (C.padpitch[pad] >= 36 && C.padtrk[pad] == t)
+            return (n <= 24 && C.padpitch[pad] >= 60 ? C.padpitch[pad] - 60 : C.padpitch[pad] - 36) % n;
+    return -1;
+}
+static void slice_line(int sl, int d)
+{
+    const int t = C.trk, n = (int)lroundf(T()->synth[EL_SCOUNT]);
+    float at;
+    if (sl <= 0) {
+        toast("SLICE 1", "IS THE START");
+        say("Slice 1 starts where the loop does: it has no line to move");
+        return;
+    }
+    if (d == 0) {
+        if (cmd(FC_EL_CUT, t, -1, sl - 1, 0, 0, 0)) {
+            toast("SLICE LINE", "BACK");
+            say("Slice %d starts where the count puts it again, at %d percent", sl + 1, (int)lroundf(el_cut_at(T()->cut, n, sl) * 100));
+        }
+        return;
+    }
+    at = el_cut_at(T()->cut, n, sl) + (float)d * (c_shift() ? 0.001f : 0.005f);
+    if (!cmd(FC_EL_CUT, t, -1, sl - 1, 0, 0, at < 0.001f ? 0.001f : at))
+        return;
+    C.sline_until = C.now + 1200u, C.sline = sl;
+    say("Slice %d starts at %.1f percent", sl + 1, (double)(el_cut_at(T()->cut, n, sl) * 100));
+}
+/* an ARP's step: its kind and its semitones, said ("Step 3, tie, up 7") */
+static void arp_say_step(int i)
+{
+    const int t = C.trk, sl = DV_MFX_SLOT(C.dev[t]), k = P.t[t].mblob[sl][i], tr = P.t[t].mblob[sl][16 + i];
+    const int ml = (int)lroundf(P.t[t].mfxp[sl][11]);
+    char b[24];
+    if (tr) snprintf(b, sizeof b, ", %s %d", tr > 0 ? "up" : "down", tr > 0 ? tr : -tr);
+    else b[0] = 0;
+    say("Step %d, %s%s%s", i + 1, k >= 0 && k < 14 ? ARP_SAY[k] : "as played", b, i >= ml ? ", past the pattern's length" : "");
+}
+static void arp_edit(int what, int d)                   /* what 0: the held step's kind, by the wheel; 1: its semitones, by knob 1 */
+{
+    const int t = C.trk, sl = DV_MFX_SLOT(C.dev[t]), i = c_arp_held();
+    int v;
+    if (i < 0)
+        return;
+    v = what ? clampi(P.t[t].mblob[sl][16 + i] + d, -48, 48) : (P.t[t].mblob[sl][i] + d % 14 + 14) % 14;
+    if (!C.arp_began)
+        keep("PATTERN"), C.arp_began = 1;
+    cmdq(FC_DEV_BLOB, t, -1, DV_MFX1 + sl, what ? 16 + i : i, v, 0, 0, 0, 0);
+    g_keep = 0;
+    arp_say_step(i);
+}
+/* EVIL GENIUS's OWN steps: on a pitch a step is said in semitones (a 24th of two octaves is 100 / 24 of its -100..100), else in percent */
+static void ev_own_say(int t, int k, int i)
+{
+    const int16_t *o = P.t[t].sblob + k * EV_OWNN;
+    const int x = o[i], len = ev_own_len(o), pitch = ev_to_pitch((int)lroundf(P.t[t].synth[EV_PAL(k, EVP_TO)]));
+    const int n = pitch ? (int)lroundf((float)x * 24.0f / 100.0f) : x;
+    char w[24];
+    if (n) snprintf(w, sizeof w, "%s %d%s", n > 0 ? "plus" : "minus", n < 0 ? -n : n, pitch ? "" : " percent");
+    else snprintf(w, sizeof w, "0");
+    say("Step %d, %s%s", i + 1, w, i >= len ? ", past the length" : "");
+}
+static void ev_own_edit(int what, int d)                /* what 0: the held step's value, by the wheel; 1: LENGTH; 2: LOOP */
+{
+    const int t = C.trk, k = c_ev_own(t), i = c_arp_held();
+    const int16_t *o;
+    int pitch, v, len;
+    if (k < 0 || i < 0)
+        return;
+    o = P.t[t].sblob + k * EV_OWNN, len = ev_own_len(o);
+    pitch = ev_to_pitch((int)lroundf(P.t[t].synth[EV_PAL(k, EVP_TO)]));
+    if (!C.arp_began)
+        keep("OWN"), C.arp_began = 1;
+    if (what == 0) {
+        if (pitch)                                      /* a semitone a click */
+            v = (int)lroundf((float)clampi((int)lroundf((float)o[i] * 24.0f / 100.0f) + d, -24, 24) * 100.0f / 24.0f);
+        else                                            /* 5 % a click; with Shift, 1 % */
+            v = clampi(o[i] + d * (c_shift() ? 1 : 5), -100, 100);
+        cmdq(FC_DEV_BLOB, t, -1, DV_SOUND, k * EV_OWNN + i, v, 0, 0, 0, 0);
+        g_keep = 0;
+        ev_own_say(t, k, i);
+        return;
+    }
+    if (what == 1) {
+        v = clampi(len + d, 1, EV_OWNSTEPS);
+        cmdq(FC_DEV_BLOB, t, -1, DV_SOUND, k * EV_OWNN + EV_OLEN, v, 0, 0, 0, 0);
+        if (ev_own_loop(o) > v)
+            g_keep = 0, cmdq(FC_DEV_BLOB, t, -1, DV_SOUND, k * EV_OWNN + EV_OLOOP, v, 0, 0, 0, 0);
+        g_keep = 0;
+        say("Length: %d step%s", v, v > 1 ? "s" : "");
+        return;
+    }
+    v = clampi(ev_own_loop(o) + d, 1, len);
+    cmdq(FC_DEV_BLOB, t, -1, DV_SOUND, k * EV_OWNN + EV_OLOOP, v, 0, 0, 0, 0);
+    g_keep = 0;
+    say(v == 1 ? "Loop: all of it" : "Loop: from step %d", v);
+}
+/* devices group 5 on the Move (docs/DEVICES-PLAN.md 2.4, 2.7, 2.8). CHORALROOT's front: steps 1 to 8 its chord keys */
+static const char *const CR_KEY[8] = { "DIM", "MIN", "MAJ", "SUS", "6", "minor 7", "major 7", "9" };
+static void cr_say(int t, int sl)
+{
+    const int keys = P.t[t].mblob[sl][0] & 255;
+    char b[80] = "";
+    int i, n = 0;
+    for (i = 0; i < 8; i++)
+        if (keys >> i & 1)
+            n += snprintf(b + n, sizeof b - (size_t)n, "%s%s", n ? ", " : "", CR_KEY[i]);
+    say("Chord keys: %s", n ? b : "none, a root alone");
+}
+static void cr_key(int t, int sl, int i, int down)      /* a chord key on a step: LOCK on, a press puts it down or up; off, it is down while held */
+{
+    const int lock = P.t[t].mfxp[sl][0] >= 0.5f, type = i < 4;
+    int k = P.t[t].mblob[sl][0] & 255, on;
+    if (!lock && !down && !(C.cr_down >> i & 1))
+        return;
+    if (down)                                           /* where it was pressed: let go there, wherever the Move is by then (second reader, 145) */
+        C.cr_t = (uint8_t)t, C.cr_sl = (uint8_t)sl;
+    on = lock ? !(k >> i & 1) : down;
+    if (down)
+        C.cr_down |= (uint8_t)(1u << i);
+    else
+        C.cr_down &= (uint8_t)~(1u << i);
+    if (lock && !down)
+        return;
+    if (!on)
+        k &= ~(1 << i);
+    else if (type && lock && !(P.t[t].mfxp[sl][8] > 0.5f && (k & 15) && !((k & 15) & ((k & 15) - 1))))
+        k = (k & ~15) | 1 << i;                         /* a type takes the other's place, unless SECRET allows the pair */
+    else
+        k |= 1 << i;
+    keep("CHORD KEY");
+    cmdq(FC_DEV_BLOB, t, -1, DV_MFX1 + sl, 0, k, 0, 0, 0, 0);
+    if (type && on)
+        cmdq(FC_DEV_BLOB, t, -1, DV_MFX1 + sl, 1, i, 0, 0, 0, 0);
+    g_keep = 0;
+    if (lock || down)
+        cr_say(t, sl);
+}
+/* RAKE's front: the wheel is the pick, a turn adding speed either way; a press stops it dead (no step of undo: cmd.c) */
+static void rake_push(int d)
+{
+    const int t = C.trk, sl = DV_MFX_SLOT(C.dev[t]);
+    const int16_t *b = P.t[t].mblob[sl];
+    cmdq(FC_DEV_BLOB, t, -1, DV_MFX1 + sl, 3, 0, 0, 0, 0, 0);
+    cmdq(FC_DEV_BLOB, t, -1, DV_MFX1 + sl, 1, clampi(d, -8, 8) * 120, 0, 0, 0, 0);
+    cmdq(FC_DEV_BLOB, t, -1, DV_MFX1 + sl, 0, (b[0] + 1) & 0x7fff, 0, 0, 0, 0);
+}
+static void rake_stop(void)
+{
+    const int t = C.trk, sl = DV_MFX_SLOT(C.dev[t]);
+    cmdq(FC_DEV_BLOB, t, -1, DV_MFX1 + sl, 2, (P.t[t].mblob[sl][2] + 1) & 0x7fff, 0, 0, 0, 0);
+    toast("RAKE", "STOPPED");
+    say("Stopped");
+}
+/* GRIII's front: the wheel chooses the voice its steps show; a press mutes it or lets it play */
+static const char *const GR_VOICE[4] = { "KICK", "SNARE", "HAT", "PERC" };
+static void gr_say(int t, int sl)
+{
+    const int v = C.gr_voice & 3, len = clampi(P.t[t].mblob[sl][8 * v + 2], 1, 32), hits = (int)lroundf(P.t[t].mfxp[sl][v] / 255.0f * (float)len);
+    say("%s, %d hits in %d steps%s", GR_VOICE[v], hits, len, P.t[t].mblob[sl][8 * v + 7] ? ", muted" : "");
+}
+static void gr_mute(void)
+{
+    const int t = C.trk, sl = DV_MFX_SLOT(C.dev[t]), v = C.gr_voice & 3, m = !P.t[t].mblob[sl][8 * v + 7];
+    keep(m ? "MUTE" : "UNMUTE");
+    cmdq(FC_DEV_BLOB, t, -1, DV_MFX1 + sl, 8 * v + 7, m, 0, 0, 0, 0);
+    g_keep = 0;
+    toast(GR_VOICE[v], m ? "MUTED" : "PLAYS");
+    gr_say(t, sl);
+}
+static int basic_kind(int t, int *slot);
+static void spm_say(int t, int slot);
+static int basics_press(int t);
 static void wheel_turn(int d)
 {
     const int t = C.trk;
@@ -3685,6 +5668,14 @@ static void wheel_turn(int d)
         C.pop = POP_NONE;
     if (C.sampling && !C.ov) {
         sampling_turn(d);
+        return;
+    }
+    if (!C.ov && c_ev_own(t) >= 0 && c_arp_held() >= 0) {      /* EVIL GENIUS's OWN, a step held: the wheel is its value */
+        ev_own_edit(0, d);
+        return;
+    }
+    if (!C.ov && c_arp_front(t) && c_arp_held() >= 0) { /* an ARP's step held: the wheel is its kind */
+        arp_edit(0, d);
         return;
     }
     if (C.grab && !C.ov) {                              /* Grab: how many bars */
@@ -3730,8 +5721,10 @@ static void wheel_turn(int d)
             C.br.moved = C.now, C.br.dir = C.ov_sel > was ? 1 : -1;
             if (C.ov == OV_BROWSE)
                 br_moved(C.ov_sel - was);
-            if (C.ov == OV_LIB && C.lib_kit)            /* a kit: on the pads once the wheel rests on it */
+            if (C.ov == OV_LIB && C.lib_kit && !(C.lib_kit == 2 && C.ov_sel >= C.lib_mine))     /* a kit: on the pads once the wheel rests on it (not another kind's rack: that is asked first) */
                 C.lib_land = C.now + 350u;
+            if (C.ov == OV_LIB)                         /* (a rack asked about and the wheel moved on: not converted) */
+                C.lib_conv = 0;
             if (C.ov == OV_LAYOUT)                      /* the pads are laid out so at once: seen and played before it is kept */
                 param(C.trk, DV_PADS, PD_LAYOUT, (float)c_lay_at(C.ov_sel), -1);
             ov_say();
@@ -3769,6 +5762,17 @@ static void wheel_turn(int d)
     }
     if (C.tset)                                         /* the track's settings are its knobs': the wheel has no job there */
         return;
+    if (c_spm() >= 0) {                                 /* SPECTRUM's marker on: the wheel moves it along the 32 bars, said as any change is (10.10) */
+        int slot;
+        basic_kind(t, &slot);
+        C.spm = clampi(C.spm + d, 0, 31);
+        spm_say(t, slot);
+        return;
+    }
+    if (slice_held() >= 0) {                            /* an ELASTICAT's slice held: the wheel moves the line it starts at (docs/M0-AUDIT.md 128) */
+        slice_line(slice_held(), d);
+        return;
+    }
     ht = held_track();
     if (ht >= 0 && C.mode == MODE_NOTE) {               /* a track button held: its pan */
         const fd_param *p = &dev_of(ht, DV_MIX)->par[MX_PAN];
@@ -3805,6 +5809,33 @@ static void wheel_turn(int d)
     }
     if (C.trig_view || C.pads_view)
         return;
+    if ((C.mapv == ML_MOD + 1 || C.mapv == ML_MAC + 1) && !c_shift()) {       /* mapping a modulator or a macro: the wheel walks the devices and the mapping stays; Shift, their pages */
+        int ch[NCHAIN], n = c_chain(t, ch), at = 0, to;
+        for (i = 0; i < n; i++)
+            if (ch[i] == C.dev[t])
+                at = i;
+        to = at;
+        do
+            to += d > 0 ? 1 : -1;
+        while (to >= 0 && to < n && (ch[to] == DV_ADD || ch[to] == DV_MADD || ch[to] == DV_MODADD));
+        if (to < 0 || to >= n)
+            return;
+        C.dev[t] = ch[to], C.indev[t] = 1;
+        if (C.page[t][C.dev[t]] < 0)
+            C.page[t][C.dev[t]] = 0;
+        C.pname_until = C.now + 700u;
+        say("%s", c_dev_say(t));
+        return;
+    }
+    if (c_mfx_front(t, MZ_RAKE) && !c_shift()) {        /* RAKE: the wheel is the pick; Shift and the wheel, its pages */
+        rake_push(d);
+        return;
+    }
+    if (c_mfx_front(t, MZ_GRIII) && !c_shift()) {       /* GRIII: the voice its steps show; Shift and the wheel, its pages */
+        C.gr_voice = (uint8_t)((C.gr_voice + (d > 0 ? 1 : 3)) & 3);
+        gr_say(t, DV_MFX_SLOT(C.dev[t]));
+        return;
+    }
     if (!C.indev[t]) {                                  /* the chain: the belt comes up and moves a box */
         int ch[NCHAIN], n = c_chain(t, ch), at = 1, to;
         const int slot = DV_INS_SLOT(C.dev[t]);
@@ -3812,6 +5843,30 @@ static void wheel_turn(int d)
             if (ch[i] == C.dev[t])
                 at = i;
         C.belt_until = C.now + 1100u;
+        if (c_shift() && DV_MFX_SLOT(C.dev[t]) >= 0) { /* Shift on a MIDI effect: it moves among the MIDI effects, and the wheel with it */
+            const int ms = DV_MFX_SLOT(C.dev[t]), nm = m_mfx_n(&P.t[t]);
+            to = clampi(ms + d, 0, nm - 1);
+            if (to != ms && cmd(FC_MIDI_FX, t, -1, 2, ms, to, 0)) {
+                for (i = 0; i < FD_NMFX; i++)
+                    C.page[t][DV_MFX1 + i] = 0;
+                C.dev[t] = DV_MFX1 + to;
+                C.belt_off = (float)(22 * (to - ms));
+                say("%s, MIDI effect %d of %d", c_dev(t)->say, to + 1, nm);
+            }
+            return;
+        }
+        if (c_shift() && DV_MOD_SLOT(C.dev[t]) >= 0) { /* Shift on a modulator: it moves among the modulators, keeping what it moves (review B5) */
+            const int ms = DV_MOD_SLOT(C.dev[t]), nm = m_mod_n(&P.t[t]);
+            to = clampi(ms + d, 0, nm - 1);
+            if (to != ms && cmd(FC_MOD, t, -1, 2, ms, to, 0)) {
+                for (i = 0; i < FD_NMOD; i++)
+                    C.page[t][DV_MOD1 + i] = 0;
+                C.dev[t] = DV_MOD1 + to;
+                C.belt_off = (float)(22 * (to - ms));
+                say("%s, modulator %d of %d", c_dev_say(t), to + 1, nm);
+            }
+            return;
+        }
         if (c_shift() && slot >= 0) {                   /* Shift: the effect itself moves along the chain, and the wheel with it */
             const int nfx = m_insert_n(&P.t[t]);
             to = clampi(slot + d, 0, nfx - 1);
@@ -3828,7 +5883,7 @@ static void wheel_turn(int d)
         C.dev[t] = ch[to];
         if (to != at) {
             C.belt_off = (float)(22 * (to - at));
-            say(c_dev_off(t, C.dev[t]) ? "%s, off" : "%s", c_dev(t)->say);
+            say(c_dev_off(t, C.dev[t]) ? "%s, off" : "%s", c_dev_say(t));
         }
     } else {                                            /* inside a device: its pages, with no wrap */
         const fd_dev *dv = c_dev(t);
@@ -3850,6 +5905,10 @@ static void wheel_press(void)
     const int t = C.trk;
     int k;
     C.toast_until = 0;
+    if (slice_held() >= 0) {                            /* a slice held: its line back where the count puts it */
+        slice_line(slice_held(), 0);
+        return;
+    }
     for (k = 0; k < 9 && !C.touch[k]; k++)
         ;
     if (k == 9 && C.pop != POP_LOOP)
@@ -3860,6 +5919,14 @@ static void wheel_press(void)
     }
     if (C.sampling) {
         sampling_hear();
+        return;
+    }
+    if (c_mfx_front(t, MZ_RAKE)) {                      /* RAKE: stopped dead */
+        rake_stop();
+        return;
+    }
+    if (c_mfx_front(t, MZ_GRIII)) {                     /* GRIII: the chosen voice muted, or let play */
+        gr_mute();
         return;
     }
     if (C.grab) {                                       /* Grab: onto the chosen pad, the sampler or the chosen clip */
@@ -3906,6 +5973,35 @@ static void wheel_press(void)
             ov_open(OV_FX);
             return;
         }
+        if (dv == DV_MADD) {                            /* the + before the sound: the MIDI effects there are */
+            C.fx_at = -1;
+            ov_open(OV_MFX);
+            return;
+        }
+        if (dv == DV_MODADD) {                          /* the + past MIX: the modulators there are */
+            C.fx_at = -1;
+            ov_open(OV_MOD);
+            return;
+        }
+        if (DV_MOD_SLOT(dv) >= 0) {                     /* a modulator: copied, switched off, taken out, its list; else in, to its values */
+            const int ms = DV_MOD_SLOT(dv);
+            if (C.copy.down) { C.copy.used = 1; dev_copy(FD_PLACE_MOD + ms); return; }
+            if (C.mute.down) { C.mute.used = 1; device_power(dv); return; }
+            if (C.del.down) { C.del.used = 1; mod_remove(ms); return; }
+            if (c_shift()) { C.fx_at = ms; ov_open(OV_MODOPT); return; }
+        }
+        if (DV_MFX_SLOT(dv) >= 0) {                     /* a MIDI effect: copied, switched off, taken out, its list; else in, to its values */
+            const int ms = DV_MFX_SLOT(dv);
+            if (C.copy.down) { C.copy.used = 1; dev_copy(FD_PLACE_MFX + ms); return; }
+            if (C.mute.down) { C.mute.used = 1; device_power(dv); return; }
+            if (C.del.down) { C.del.used = 1; mfx_remove(ms); return; }
+            if (c_shift()) { C.fx_at = ms; ov_open(OV_MFXOPT); return; }
+        }
+        if (C.copy.down && (dv == DV_SOUND || slot >= 0)) {     /* Copy + a press: the device copied, to be pasted from a device's list */
+            C.copy.used = 1;
+            dev_copy(slot);
+            return;
+        }
         if (C.mute.down) {                              /* Mute + a press: the device switched off, or on again */
             C.mute.used = 1;
             device_power(dv);
@@ -3939,7 +6035,7 @@ static void wheel_press(void)
             ov_open(OV_SEQ);
             return;
         }
-        if (c_shift() && dv == DV_SOUND && (T()->type == TY_KIT || T()->type == TY_SYNTH || T()->type == TY_SAMPLER)) {    /* .. and on a sound: its sheet. A synth's presets; a kit's, with what the chosen pad can hold */
+        if (c_shift() && dv == DV_SOUND && (T()->type == TY_KIT || T()->type == TY_SYNTH || T()->type == TY_SAMPLER || T()->type == TY_AUDIO)) {    /* .. and on a sound: its sheet. A synth's presets; a kit's, with what the chosen pad can hold */
             ov_open(OV_SHEET);
             return;
         }
@@ -3948,21 +6044,122 @@ static void wheel_press(void)
         say_view();
         return;
     }
+    if (C.dev[t] == DV_MIX && C.page[t][DV_MIX] == 1) { /* ROUTES: the places its sound goes, or with the notes knob touched, its notes; several at once (docs/M0-AUDIT.md 137) */
+        fd_target g;
+        C.rt_notes = k < 8 && c_target(k, &g) && g.p->id == RT_NOTES;
+        ov_open(OV_ROUTE);
+        if (!C.ov_n) {
+            C.ov = OV_NONE;
+            say("No other track has an instrument to play its notes");
+            return;
+        }
+        say("%s %s. The wheel walks them, a press or knob 1 puts one on or off. Back leaves", C.rt_notes ? "Its notes also play" : "Its sound goes to", C.rt_notes ? "these tracks" : "these places");
+        return;
+    }
+    if (C.dev[t] == DV_SOUND && P.t[t].type == TY_SYNTH && P.t[t].engine == EN_QUARTET && C.page[t][DV_SOUND] >= 0
+        && !strcmp(c_dev(t)->page[C.page[t][DV_SOUND] % c_dev(t)->npage].name, "PATCH")) {    /* QUARTET's PATCH page: a press, its sixteen cables as a list (docs/DEVICES-PLAN.md 5.2) */
+        ov_open(OV_PATCH);
+        say("Patch. %d cables. The wheel walks them, knob 1 sets the depth, a press chooses where one goes. Back leaves", QT_NCABLE);
+        return;
+    }
+    if (C.dev[t] == DV_SOUND && P.t[t].type == TY_SYNTH && P.t[t].engine == EN_WAVES && C.page[t][DV_SOUND] >= 0
+        && !strncmp(c_dev(t)->page[C.page[t][DV_SOUND] % c_dev(t)->npage].name, "OSC ", 4)) {  /* WAVES' OSC A or OSC B page: a press, the tables as a list (docs/DEVICES-PLAN.md 5.3) */
+        C.fx_at = c_dev(t)->page[C.page[t][DV_SOUND] % c_dev(t)->npage].name[4] == 'B';
+        ov_open(OV_WTAB);
+        say("Table %c. %d tables, %s now. The wheel walks them, a press puts one on. Back leaves", C.fx_at ? 'B' : 'A', WV_NTAB, WV_TAB_NAME[C.ov_sel % WV_NTAB]);
+        return;
+    }
+    if (basics_press(t))                                /* SCOPE: nothing; SPECTRUM: its marker on or off (10.10) */
+        return;
     /* the front item: the sampler's sample. On a page a press does nothing: the wheel's turn already walks them */
-    if (C.page[t][C.dev[t]] < 0 && c_dev(t)->front && P.t[t].type == TY_SYNTH && P.t[t].engine == EN_TONE)
+    if (C.page[t][C.dev[t]] < 0 && is_zones(t) && C.del.down) {      /* ZONES' front: Delete + a press takes the chosen zone out; Shift + a press, its sheet */
+        C.del.used = 1;
+        zone_remove();
+    } else if (C.page[t][C.dev[t]] < 0 && is_zones(t) && c_shift())
+        ov_open(OV_SHEET);
+    else if (C.page[t][C.dev[t]] < 0 && c_dev(t)->front && P.t[t].type == TY_SYNTH && P.t[t].engine == EN_TONE)
         lib_open(0, -1);                                /* FM TONE's front item: its sounds */
-    else if (C.page[t][C.dev[t]] < 0 && c_dev(t)->front)
+    else if (C.page[t][C.dev[t]] < 0 && c_dev(t)->front && P.t[t].type == TY_SYNTH && P.t[t].engine == EN_STRUM && DV_MFX_SLOT(C.dev[t]) < 0)
+        strum_say(t);                                   /* STRUM's front: its chord, string by string */
+    else if (C.page[t][C.dev[t]] < 0 && c_dev(t)->front && DV_MFX_SLOT(C.dev[t]) < 0)     /* an ARP's front: its steps are the step buttons */
         ov_open(OV_BROWSE);
+}
+
+/* SCOPE and SPECTRUM on the Move (docs/DEVICES-PLAN.md 10.10, replacing 10.8): the wheel's quick click is no "speak this"
+ * key; speech is the global screen reader setting alone. On SPECTRUM it turns the marker on and off; on SCOPE it does
+ * nothing. The marker is on while it is on the device it was turned on at; leaving the device lets it go */
+static int basic_kind(int t, int *slot)
+{
+    const int sl = DV_INS_SLOT(C.dev[t]);
+    if (slot) *slot = sl;
+    return C.indev[t] && sl >= 0 ? P.t[t].ins[sl] : -1;
+}
+int c_spm(void)                                         /* the marker's bar, or -1: for the screen */
+{
+    if (C.spm >= 0 && (C.trk != C.spm_t || C.dev[C.trk] != C.spm_dv || basic_kind(C.trk, 0) != IN_SPECTRUM))
+        C.spm = -1;
+    return C.spm;
+}
+static void spm_say(int t, int slot)                    /* the marked bar: its frequency, note and level */
+{
+    const float *v = x_spectrum_view(t, slot, 32);
+    char nn[8];
+    float f, db;
+    int midi;
+    if (!v)
+        return;
+    f = v[6 + C.spm], db = v[6 + 32 + C.spm];
+    midi = (int)lroundf(69.0f + 12.0f * log2f((f > 1 ? f : 1) / 440.0f));
+    m_note_name(midi < 0 ? 0 : midi > 127 ? 127 : midi, nn);
+    if (f >= 1000)
+        say("%.1f kilohertz, %s, %.0f dB", (double)(f / 1000), nn, (double)db);
+    else
+        say("%.0f hertz, %s, %.0f dB", (double)f, nn, (double)db);
+}
+static int basics_press(int t)                          /* 1: the press was SCOPE's or SPECTRUM's */
+{
+    int slot;
+    const int kind = basic_kind(t, &slot);
+    if (kind == IN_SCOPE)                               /* SCOPE: the quick click does nothing (10.10) */
+        return 1;
+    if (kind == IN_SPECTRUM) {
+        if (c_spm() >= 0) {
+            C.spm = -1;
+            say("Marker off");
+        } else {
+            const float *v = x_spectrum_view(t, slot, 32);
+            int i, best = 0;
+            for (i = 1; v && i < 32; i++)               /* it starts on the loudest bar */
+                if (v[6 + 32 + i] > v[6 + 32 + best]) best = i;
+            C.spm = best, C.spm_t = t, C.spm_dv = C.dev[t];
+            say("Marker");
+            spm_say(t, slot);
+        }
+        return 1;
+    }
+    return 0;
 }
 
 static void back_click(void)
 {
     const int t = C.trk;
     if (C.ov == OV_BROWSE) { br_back(); return; }
+    if (!C.ov && c_spm() >= 0) { C.spm = -1; say("Marker off"); return; }     /* SPECTRUM's marker: Back turns it off (10.8) */
+    if (C.ov == OV_LIB && C.lib_conv) {                 /* another kind's rack asked about: no, and the list stays (docs/DEVICES-PLAN.md 7.4) */
+        C.lib_conv = 0;
+        toast("NOT DONE", "");
+        say("Not converted. Track %d stays %s", C.trk + 1, T()->type == TY_SYNTH ? "a synth" : "a kit");
+        return;
+    }
     if (C.ov == OV_NAME) {                              /* a name being written: out, with nothing kept (Delete takes a letter away) */
         C.ov = OV_NONE;
         toast("NOT", "SAVED");
         say("Left. Nothing was saved");
+        return;
+    }
+    if (C.ov == OV_PATCH && C.ov_edit) {                /* a cable's FROM or TO: back to the cables */
+        pt_stage(0, C.fx_at);
+        pt_say_cable(C.ov_sel);
         return;
     }
     if (C.ov == OV_PADFN && C.ov_edit) {                /* out of the level's row first */
@@ -4203,18 +6400,73 @@ static void lay_pad(int t, int pad, int vel)
     }
     say("Layer %d, %s%s", i + 1, c_slot_name(t, s), k->slot[s].lay[LA_MUTE] > 0.5f ? ", muted" : "");
 }
+/* STRUM's chord as words: its name, the capo, then each string low to high, its fret or "not played" */
+static void strum_say(int t)
+{
+    const fd_track *k = &P.t[t];
+    const int chord = (int)lroundf(k->synth[ST_CHORD]), capo = (int)lroundf(k->synth[ST_CAPO]), n = st_strings((int)lroundf(k->synth[ST_TUNING]));
+    char w[48], frets[96] = "";
+    int8_t f[ST_NS];
+    int s;
+    st_chord_say(chord, w, sizeof w);
+    st_shape(k->sblob, k->synth, chord, f);
+    for (s = 0; s < n; s++) {
+        char one[8];
+        snprintf(one, sizeof one, "%d", f[s]);
+        snprintf(frets + strlen(frets), sizeof frets - strlen(frets), "%s%s", s ? ", " : "", f[s] < 0 ? "not played" : f[s] == 0 ? "open" : one);
+    }
+    if (capo) say("%s, capo at %d. %s", w, capo, frets);
+    else say("%s. %s", w, frets);
+}
+/* a chord pad: the strings fretted to it, as a value (a step's lock where steps are held, as a knob's is; with Record
+ * on, a lock where the clip plays). It stays when the pad is let go. Its name shows large; it is not said while
+ * playing (the wheel's touch says it). The capo pads move CAPO a fret */
+static void strum_pad(int t, int pad)
+{
+    const int ch = c_strum_pad(t, pad);
+    int hs[16], nh = c_held_steps(hs), i;
+    if (ch == SPAD_UP || ch == SPAD_DOWN) {
+        const int capo = clampi((int)lroundf(P.t[t].synth[ST_CAPO]) + (ch == SPAD_UP ? 1 : -1), 0, 12);
+        char b[8];
+        param(t, DV_SOUND, ST_CAPO, (float)capo, -1);
+        snprintf(b, sizeof b, "%d", capo);
+        toast("CAPO", capo ? b : "NONE");
+        if (capo) say("Capo at fret %d", capo);
+        else say("No capo");
+        return;
+    }
+    {
+        const int chord = ch == SPAD_OPEN ? 0 : ch;
+        char w[48];
+        st_chord_say(chord, w, sizeof w);
+        if (nh) {                                       /* steps held: the chord on them */
+            use_held();
+            keep_once("STEP CHORD");
+            for (i = 0; i < nh; i++)
+                param(t, DV_SOUND, ST_CHORD, (float)chord, hs[i]);
+            toast("STEP CHORD", ST_CHORD_NAME[chord]);
+            say("Step %d, %s", hs[0] % 16 + 1, w);
+            return;
+        }
+        param(t, DV_SOUND, ST_CHORD, (float)chord, -1);
+        toast("CHORD", ST_CHORD_NAME[chord]);
+        if (!Q.playing)
+            say("%s", w);
+    }
+}
 static void pad_down(int pad, int vel)
 {
     const int t = C.trk;
     const fd_track *k = T();
     int pitch, hs[16], nh, i;
+    C.pad_at = C.now ? C.now : 1;                       /* (a ZONES track's chosen zone follows what the hand plays: zones_tick) */
     if (C.ov == OV_NAME) {                              /* a name being written has the pads: each types its character */
         const char ch = c_name_key(pad, C.shift.down || C.shift_latch);
         if (ch)
             name_type(ch);
         return;
     }
-    if (C.ov && C.ov != OV_LAYOUT && !((C.ov == OV_BROWSE || (C.ov == OV_LIB && C.lib_kit)) && k->type == TY_KIT && C.mode == MODE_NOTE))      /* (a kit's pads stay pads while its sounds are browsed, and while kits are; and any track's while their layout is chosen) */
+    if (C.ov && C.ov != OV_LAYOUT && !(((C.ov == OV_BROWSE || (C.ov == OV_LIB && C.lib_kit)) && k->type == TY_KIT && C.mode == MODE_NOTE) || (C.ov == OV_LIB && C.lib_kit == 2 && k->type == TY_SYNTH && C.mode == MODE_NOTE)))      /* (a kit's pads stay pads while its sounds are browsed, and while kits are, a synth's while its chains are (139); and any track's while their layout is chosen) */
         return;
     if (C.grab) {                                       /* Grab: the pad pressed takes the bars */
         grab_pad(pad);
@@ -4227,6 +6479,10 @@ static void pad_down(int pad, int vel)
     if (c_loop_mode()) {
         C.loop.used = 1;
         loop_pad(pad);
+        return;
+    }
+    if (c_strum_pad(t, pad) != -1) {                    /* STRUM's chords and capo (docs/DEVICES-PLAN.md 5.4) */
+        strum_pad(t, pad);
         return;
     }
     pitch = c_pad_pitch(t, pad);
@@ -4377,8 +6633,33 @@ static void pad_down(int pad, int vel)
     }
 }
 
+/* A pad's pressure is the hand's pressure on the track that pad plays: the most of the pads held there. It is what an
+ * instrument hears as pressure (JUNE's MOD LFO, docs/DEVICES-PLAN.md 5.1; the hand map's PRESSURE) */
+static uint8_t g_press[32];
+static void pad_press(int pad, int v)
+{
+    static int was[FD_NT];
+    int t, k, top = 0;
+    if (pad < 0 || pad >= 32 || C.padpitch[pad] < 0)
+        return;
+    t = C.padtrk[pad] & (FD_NT - 1);
+    g_press[pad] = (uint8_t)(v & 127);
+    for (k = 0; k < 32; k++)
+        if (C.padpitch[k] >= 0 && (C.padtrk[k] & (FD_NT - 1)) == t && g_press[k] > top)
+            top = g_press[k];
+    {                                                   /* (a pad sends its pressure many times a second: a change that small is not sent. Others
+                                                         * set the track's pressure too, a keyboard's or a recording's: what it is now is asked) */
+        const int now = (int)(md_expr(t, XS_PRESS) * 127.0f + 0.5f);
+        if ((top == was[t] || (top && abs(top - was[t]) < 2)) && abs(top - now) < 2 && (top || !now))
+            return;
+    }
+    was[t] = top;
+    cmd(FC_EXPR, t, -1, XS_PRESS, 0, 0, (float)top / 127.0f);
+}
 static void pad_up(int pad)
 {
+    if (C.padpitch[pad] >= 0 && g_press[pad])
+        pad_press(pad, 0);
     if (C.padlay[pad]) {                                /* a layer played alone is let go */
         cmd(FC_LAYER, C.padtrk[pad], -1, C.padlay[pad] - 1, 9, 0, 0);
         C.padlay[pad] = 0;
@@ -4678,7 +6959,43 @@ static void on_note(int n, int vel)
         const int i = n - N_STEP0;
         if (C.sampling && !C.ov)                        /* the steps have no job there */
             return;
+        if (!vel && C.arp_down >> i & 1) {              /* an arp step let go, wherever the Move is now */
+            C.arp_down &= (uint16_t)~(1u << i), C.arp_began = 0;
+            return;
+        }
+        if (!vel && i < 8 && C.cr_down >> i & 1) {      /* a chord key let go: on the CHORALROOT it was pressed on, if that is still there */
+            if (C.cr_sl < FD_NMFX && P.t[C.cr_t].mfx[C.cr_sl] == MZ_CROOT)
+                cr_key(C.cr_t, C.cr_sl, i, 0);
+            else
+                C.cr_down &= (uint8_t)~(1u << i);
+            return;
+        }
         if (vel && c_shift()) { shift_step(i); return; }
+        if (c_qt_rec(C.trk)) {                          /* QUARTET recording: steps 14 to 16 REST, TIE, RATCHET; the others do nothing */
+            if (vel && i >= 13)
+                C.arp_down |= (uint16_t)(1u << i), C.arp_began = 0, qt_rec_key(C.trk, i - 12);
+            return;
+        }
+        if (c_ev_own(C.trk) >= 0) {                     /* EVIL GENIUS's OWN: the step held, for the wheel and knobs 1 and 2 */
+            if (vel)
+                C.arp_down |= (uint16_t)(1u << i), C.arp_began = 0, ev_own_say(C.trk, c_ev_own(C.trk), i);
+            return;
+        }
+        if (!C.ov && c_arp_front(C.trk)) {             /* an ARP's front: the step held, for the wheel and knob 1 */
+            if (vel)
+                C.arp_down |= (uint16_t)(1u << i), C.arp_began = 0, arp_say_step(i);
+            return;
+        }
+        if (!C.ov && c_mfx_front(C.trk, MZ_CROOT)) {   /* CHORALROOT's front: steps 1 to 8 its chord keys; the rest have no job */
+            if (vel && i < 8)
+                cr_key(C.trk, DV_MFX_SLOT(C.dev[C.trk]), i, 1);
+            return;
+        }
+        if (!C.ov && c_mfx_front(C.trk, MZ_GRIII)) {   /* GRIII's front: its steps are shown, not edited (its voice's numbers are the page's) */
+            if (vel)
+                gr_say(C.trk, DV_MFX_SLOT(C.dev[C.trk]));
+            return;
+        }
         if (C.ov && C.ov != OV_TEMPO)
             return;
         if (C.ov)
@@ -4716,6 +7033,8 @@ static void on_note(int n, int vel)
                 else say("%s follows %s by %d percent", g.p->name, b, (int)lroundf(amt * 100.0f));
             } else if (c_target(n, &g))
                 say("%s cannot follow a source", g.p->name);
+        } else if (n < 8 && vel && c_e8(C.trk) >= 0) {    /* EQ 8's band page: the knob's card and words */
+            e8_card(C.trk, c_e8(C.trk), n);
         } else if (n < 8 && vel) {
             fd_target g;
             if (c_target(n, &g)) {
@@ -4723,7 +7042,12 @@ static void on_note(int n, int vel)
                 C.pop = POP_ENC, C.pop_enc = n, C.pop_until = C.now + 1000u, C.pop_value_at = C.now + 600u;
                 const char *why = 0;
                 par_text(g.p, c_target_get(&g), num, unit, sp);
+                if (c_ev_range(&g, c_target_get(&g), num, sp))
+                    unit[0] = 0;
                 c_tone_pair(&g, num, sp);
+                c_route_text(&g, num, sp);
+                if (g.dv == DV_ZONE && !P.t[g.track].nzone)     /* (no zone to have a value: its name alone, and why) */
+                    snprintf(sp, sizeof sp, "%s", g.p->name);
                 if (g.dv == DV_MIX && (C.mode == MODE_SESSION || C.mixer)) say("Track %d %s", g.track + 1, sp);
                 else if (c_idle(&g, &why)) say("%s. %s", sp, why);      /* a knob that does nothing as things stand says why */
                 else say("%s", sp);
@@ -4731,6 +7055,8 @@ static void on_note(int n, int vel)
                 C.pop = POP_NONE;
         } else if (n == N_VOL_TOUCH && vel)
             volume_turn(0);
+        else if (n == N_JOG_TOUCH && vel && C.mode == MODE_NOTE && !C.ov && P.t[C.trk].type == TY_SYNTH && P.t[C.trk].engine == EN_STRUM && P.t[C.trk].layout == LY_STRUM)
+            strum_say(C.trk);                           /* STRUM's pads: the chord they fret (docs/DEVICES-PLAN.md 5.4) */
         else if (n == N_JOG_TOUCH && vel)
             say_view();
     }
@@ -4753,6 +7079,7 @@ void c_midi(const uint8_t p[4])
     }
     if (st == 0x90) on_note(p[2], p[3]);
     else if (st == 0x80) on_note(p[2], 0);
+    else if (st == 0xA0 && p[2] >= N_PAD0 && p[2] < N_PAD0 + 32) pad_press(p[2] - N_PAD0, p[3]);
     else if (st == 0xB0) on_cc(p[2], p[3]);
 }
 
@@ -4772,6 +7099,14 @@ static void multi_tick(void)
         const int st = in->state;
         if (in->serial == was[t] || st == MU_LOADING)
             continue;
+        if (is_zones(t)) {                              /* ZONES reads its sounds again at each zone added: said only when some are not found */
+            if (st == MU_READY && in->missing) {
+                toast("NOT FOUND", in->missing > 1 ? "SOUNDS" : "A SOUND");
+                say("Track %d: %d of its zones' sounds could not be found", t + 1, in->missing);
+            }
+            was[t] = in->serial;
+            continue;
+        }
         if (st == MU_READY) {
             char nm[12];
             snprintf(nm, sizeof nm, "%.9s", in->name);
@@ -4787,6 +7122,48 @@ static void multi_tick(void)
         was[t] = in->serial;
     }
 }
+/* ZONES: the chosen zone is the one the hand last made sound, so its keys and values are on the knobs at once. What
+ * the clock plays moves nothing, so a knob turned while a clip plays stays on its zone */
+static void zones_tick(void)
+{
+    static unsigned was[FD_NT];
+    const int t = C.trk, z = mu_zone_last(t);
+    const unsigned n = mu_zone_count(t);
+    if (!is_zones(t) || n == was[t])
+        return;
+    was[t] = n;
+    if (z < 0 || z >= P.t[t].nzone || z == P.t[t].zsel || !C.pad_at || C.now - C.pad_at > 250u)
+        return;
+    cmdq(FC_ZONE, t, -1, -1, 5, z, 0, 0, 0, 0);
+}
+/* a key STRUM's strings cannot play (below the lowest, past the twentieth fret, or every string taken) is shown and said,
+ * not left silent with no word (review E7): once for each key, again for the same one after a few seconds */
+static void strum_tick(void)
+{
+    static int was_t = -1;
+    static float was_n;
+    static int said_key = -1;
+    static uint32_t said_at;
+    const int t = C.trk;
+    float v[ST_VIEW];
+    if (P.t[t].type != TY_SYNTH || P.t[t].engine != EN_STRUM) {
+        was_t = -1;
+        return;
+    }
+    st_view(t, v);
+    if (t != was_t) {
+        was_t = t, was_n = v[ST_VMISS], said_key = -1;
+        return;
+    }
+    if (v[ST_VMISS] == was_n)
+        return;
+    was_n = v[ST_VMISS];
+    if ((int)v[ST_VMISS + 1] == said_key && C.now - said_at < 3000)
+        return;
+    said_key = (int)v[ST_VMISS + 1], said_at = C.now;
+    toast("NO STRING", zone_note(said_key));
+    say("%s: no string can play it", zone_note(said_key));
+}
 void c_tick(uint32_t now)
 {
     int i, any = 0;
@@ -4797,6 +7174,8 @@ void c_tick(uint32_t now)
     rec_watch();
     br_tick();
     multi_tick();
+    zones_tick();
+    strum_tick();
     if (g_baking) {                                     /* a bake asked for here: said when it is done and put away */
         int bt, bp, bm, bn;
         const float *bb;
@@ -4811,7 +7190,7 @@ void c_tick(uint32_t now)
      * it is kept: the one tried before it is undone first, so one step of undo stands between the track and the kit it
      * had. The list left by anything but a press: that step is undone, and the track is as it was */
     if (C.ov == OV_LIB && C.lib_kit && C.lib_land && now >= C.lib_land && !C.lib_ask && !C.del.down) {
-        const int moves = C.ov_sel >= C.lib_mine;
+        const int moves = C.lib_kit == 1 && C.ov_sel >= C.lib_mine;
         char shown[48];
         C.lib_land = 0;
         if (C.kit_prev)
@@ -4903,6 +7282,7 @@ void c_init(void)
 {
     int t;
     memset(&C, 0, sizeof C);
+    C.spm = -1;                                         /* (SPECTRUM's marker: off) */
     memset(C.padpitch, -1, sizeof C.padpitch);
     C.last_page_click = C.last_pad_click = C.last_trk_click = C.last_step_click = -1;
     for (t = 0; t < FD_NT; t++)
@@ -4927,16 +7307,20 @@ void c_describe(char *out, int cap)
     snprintf(out, (size_t)cap,
              "mode=%s trk=%d bank=%d dev=%d in=%d page=%d spage=%d play=%d rec=%d step=%d clip=%d pclip=%d loop=%d "
              "ov=%d mixer=%d trig=%d shift=%d nn=%d nl=%d la=%d len=%d pages=%d speed=%d feel=%d bpm=%.1f voices=%d "
-             "type=%d oct=%d speech=%d fx=%d off=%d pad=%d lay=%d snd=%s osel=%d prev=%d src=%d strip=%d/%d/%d/%d samp=%d rst=%d rfrom=%d ain=%d au=%d ovn=%d eng=%d proj=%s rt=%d/%d/%d/%d/%d ret=%d/%d tset=%d cur=%d toast=%s/%s",
+             "type=%d oct=%d speech=%d fx=%d off=%d pad=%d lay=%d snd=%s osel=%d prev=%d src=%d strip=%d/%d/%d/%d samp=%d rst=%d rfrom=%d ain=%d io=%d/%d au=%d ovn=%d eng=%d proj=%s rt=%d/%d/%d/%d/%d rts=%u/%d/%u ret=%d/%d tset=%d cur=%d toast=%s/%s mfx=%d%d%d%d moff=%d mods=%d%d%d%d%d%d%d%d modoff=%d nmap=%d mapv=%d zn=%d/%d/%d/%d/%d xp=%d",
              C.mode == MODE_NOTE ? "note" : "session", C.trk + 1, C.bank, C.dev[C.trk], C.indev[C.trk],
              C.page[C.trk][C.dev[C.trk]], C.spage[C.trk], Q.playing, Q.rec, q_step(C.trk), T()->clip_sel,
              Q.tr[C.trk].clip, c_loop_mode(), C.ov, C.mixer, C.trig_view, c_shift(), c->nn, c->nl, c->la, c->len,
              c->pages, c->speed, c->feel, (double)P.bpm, d_voices(), T()->type, T()->oct, P.speech, m_insert_n(T()), T()->off,
              (T()->pad_sel & (FD_NPAD - 1)) + 1, T()->layout, snd, C.ov ? C.ov_sel : -1, C.br.struck, T()->slot[T()->pad_sel & (FD_NPAD - 1)].src, (int)lroundf(T()->slot[T()->pad_sel & (FD_NPAD - 1)].strip[PS_CHOKE]),
              (int)lroundf(T()->slot[T()->pad_sel & (FD_NPAD - 1)].strip[PS_ENTRY]), (int)lroundf(T()->slot[T()->pad_sel & (FD_NPAD - 1)].strip[PS_S1] * 100),
-             (int)lroundf(T()->slot[T()->pad_sel & (FD_NPAD - 1)].strip[PS_S2] * 100), C.sampling, rc_get()->state, C.rec_src, T()->ain, c->au, C.ov ? C.ov_n : 0, T()->engine, st_project_name(),
-             T()->out_to, T()->ev_to, T()->mo, T()->mi, T()->ain,
+             (int)lroundf(T()->slot[T()->pad_sel & (FD_NPAD - 1)].strip[PS_S2] * 100), C.sampling, rc_get()->state, C.rec_src, T()->ain, T()->afrom, T()->mon, c->au, C.ov ? C.ov_n : 0, T()->engine, st_project_name(),
+             T()->nomst ? m_route_first(T()->outs) : 0, m_route_first(T()->evs), T()->mo, T()->mi, T()->ain, (unsigned)T()->outs, T()->nomst, (unsigned)T()->evs,
              P.ret_ins[0] ? FD_RET_INS + P.ret_ins[0] : P.ret[0], P.ret_ins[1] ? FD_RET_INS + P.ret_ins[1] : P.ret[1],     /* what the returns hold, as RETURN_SET says it */
              C.tset, C.ov ? c_ov_cur(C.ov_sel) : -1,
-             C.now < C.toast_until ? C.toast[0] : "-", C.now < C.toast_until ? C.toast[1] : "-");
+             C.now < C.toast_until ? C.toast[0] : "-", C.now < C.toast_until ? C.toast[1] : "-",
+             T()->mfx[0], T()->mfx[1], T()->mfx[2], T()->mfx[3], T()->moff,
+             T()->mod[0], T()->mod[1], T()->mod[2], T()->mod[3], T()->mod[4], T()->mod[5], T()->mod[6], T()->mod[7], T()->modoff, T()->nmap, C.mapv,
+             T()->nzone, T()->zsel, (int)T()->zone[T()->zsel % FD_NZONE][ZF_LO], (int)T()->zone[T()->zsel % FD_NZONE][ZF_HI], (int)T()->zone[T()->zsel % FD_NZONE][ZF_ROOT],     /* ZONES: how many, the chosen one, its keys */
+             (int)lroundf(md_expr(C.trk, XS_PRESS) * 127));      /* the hand's pressure on the chosen track (JUNE, docs/DEVICES-PLAN.md 5.1) */
 }

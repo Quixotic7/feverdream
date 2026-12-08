@@ -1,0 +1,69 @@
+# QUARTET's ARP / SEQ on the Move (docs/DEVICES-PLAN.md 9.17 #13 and the lead's answer on REST, TIE and RATCHET): its
+# ARP SEQ page; with MODE at REC the step buttons leave the clip, 14 REST, 15 TIE, 16 RATCHET, dim yellow and bright
+# while pressed, the others dark and doing nothing; the pads put steps in; each press said with the step's number.
+speech 1
+tap 42                  # track 2, a synth
+cc 49 127               # Shift + Step 7 on its sound: the instruments it could be
+step 7
+cc 49 0
+expect ov=15
+cc 14 8                 # past SUB, FM, PLUCK, MULTI, FM TONE, ELASTICAT, ZONES and JUNE
+said QUARTET
+tap 3
+expect eng=8
+wait 1300
+tap 3                   # into it: its first page, OSC
+expect page=0
+cc 14 8                 # TUNE, MIX, FILTER, ENVS, LFO, DELAY, ATTEN, ARP SEQ
+expect page=8
+wait 300
+shot qt8-arpseq
+led note 29 79          # MODE at ARP: the steps are the clip's (an empty step, the track's dim colour)
+cc 72 1                 # knob 2, MODE: six clicks a choice
+cc 72 1
+cc 72 1
+cc 72 1
+cc 72 1
+cc 72 1
+cc 72 1
+cc 72 1
+cc 72 1
+cc 72 1
+cc 72 1
+cc 72 1
+said Arp Seq Mode: REC
+wait 300
+led note 29 77          # REST, TIE, RATCHET dim yellow
+led note 30 77
+led note 31 77
+led note 16 0           # the other thirteen dark
+led note 28 0
+step 15                 # TIE with nothing put in yet
+said Nothing to tie yet
+pad 5 100               # a step put in by a pad
+wait 60
+pad 5 0
+wait 100
+step 14
+said Rest, step 2
+step 15
+said Tie, step 2
+step 16
+said Ratchet 2, step 2
+hold 14 100             # bright while pressed (a REST more: step 3)
+said Rest, step 3
+led note 29 40
+note 29 0
+wait 60
+led note 29 77
+step 3                  # a step with no job: nothing is put in
+wait 100
+shot qt8-rec
+cc 72 127               # MODE back to SEQ: the steps are the clip's again
+cc 72 127
+cc 72 127
+cc 72 127
+cc 72 127
+cc 72 127
+wait 300
+led note 29 79

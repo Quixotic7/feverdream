@@ -1,4 +1,6 @@
 /* SPDX-License-Identifier: MPL-2.0 */
+/* This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not
+ * distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 /* Checks of the person's own presets and kits on a host's disk (docs/M0-AUDIT.md 44): the text the engine writes of a
  * device and of a kit is text it reads; a name made ready, a file written, listed, read and taken away; a kit's stored
  * sounds going with it out of one project and into another; and a name that cannot lead out of its folder.
@@ -60,12 +62,12 @@ int main(void)
         ok("a synth's preset as the Move writes it is a preset the engine reads, value for value", okp && ((const fd_devtype *)ty)->dev == dev_engine(P.t[synth].engine) && vals[SY_CUT] == 0.3125f, d);
         free(text);
         P.t[kit].slot[3].strip[PS_CHOKE] = 5;
-        text = st_kit_text(&P, kit, "HOUSE", &n);
+        text = st_kit_text(&P, kit, "HOUSE", &n, 1);
         okk = text && st_kit_parse(text, n, &q, &left);
         snprintf(d, sizeof d, "%d bytes; read back: %s, %d of its devices left out, pad 4 in choke group %g (set to 5), pad 1 holds %s", (int)n, okk ? "a kit" : "NOT READ", left, (double)q.t[0].slot[3].strip[PS_CHOKE],
                  q.t[0].slot[0].path);
         ok("a kit as the Move writes it is a kit the engine reads: its pads, their routing", okk && left == 0 && q.t[0].slot[3].strip[PS_CHOKE] == 5 && !strcmp(q.t[0].slot[0].path, P.t[kit].slot[0].path), d);
-        ok("a synth track has no kit to write, and an audio track no preset", !st_kit_text(&P, synth, "X", &m) && (P.t[synth].type = TY_AUDIO, !st_preset_text(&P, synth, -1, 0, "X", &m)), "");
+        ok("a synth track has no kit to write, and an audio track no preset", !st_kit_text(&P, synth, "X", &m, 0) && (P.t[synth].type = TY_AUDIO, !st_preset_text(&P, synth, -1, 0, "X", &m)), "");
         P.t[synth].type = TY_SYNTH;
     }
 
@@ -160,6 +162,14 @@ int main(void)
         ok("a copy of the open project is a project of its own, with the sounds it stores", r1 && r2 && !strcmp(pn, "PROJECT_1") && copied && listed == 2 && !strcmp(names[0], "default") && !strcmp(names[1], "PROJECT_1")
            && text && st_from_text(&q, text, n) && size_of(a) == size_of(b) && size_of(a) > 8000, d);
         free(text);
+        {   /* the projects' kept sounds, listed as a library is (docs/M0-AUDIT.md 119) */
+            char *all = so_lib_list(4, ""), *one = so_lib_list(4, "PROJECT_1/sounds"), out[1300];
+            const int both = all && strstr(all, "\"default\"") && strstr(all, "\"PROJECT_1\""), has = one && strstr(one, ".wav") != 0;
+            const int kept = !so_lib_path(4, "../presets", out, (int)sizeof out) && !so_lib_path(4, "PROJECT_1/../../x", out, (int)sizeof out);
+            snprintf(d, sizeof d, "the projects listed: %s; the copy's sounds: %s; a path that leads out: %s", both ? "both" : "NOT BOTH", has ? "a sound" : "NONE", kept ? "refused" : "TAKEN");
+            ok("the sounds projects keep are listed for the browser: each project a folder, its sounds inside, and nothing outside the projects' folder", both && has && kept, d);
+            free(all), free(one);
+        }
         refused = !st_project_remove("default");
         bad = !st_project_named("..") && !st_project_named("a/b") && !st_project_named("") && !st_project_named(".open") && !st_project_remove("../presets") && !st_project_open("../elsewhere", 0) && !st_project_text("../../x", &n);
         snprintf(d, sizeof d, "forgetting the open one: %s; names that lead elsewhere (.., a/b, .open, ../presets): %s; the open one is still %s", refused ? "refused" : "DONE", bad ? "refused" : "TAKEN", st_project_name());

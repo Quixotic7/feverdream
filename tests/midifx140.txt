@@ -1,0 +1,57 @@
+# MIDI effects on the Move (docs/M0-AUDIT.md 140, docs/DEVICES-PLAN.md 1.1.1): the + left of the sound lists them;
+# each is a box on the belt with its place spoken; MONITOR shows and says the notes played.
+speech 1
+tap 42
+expect type=0
+expect mfx=0000
+cc 14 127
+said Add a MIDI effect
+shot m0-madd
+tap 3
+said MIDI EFFECT
+cc 14 1
+tap 3
+expect mfx=2000
+said TRANSPOSE
+wait 1300
+cc 14 1
+said Add a MIDI effect
+tap 3
+tap 3
+expect mfx=2100
+said MONITOR
+wait 1300
+shot m1-monitor-empty
+pad 1 96
+wait 50
+shot m2-monitor-note
+pad 1 0
+wait 50
+tap 42
+said MIDI effect 2 of 2, Monitor. Last note, C1, velocity 96
+cc 14 127
+said Transpose
+cc 119 127
+tap 3
+cc 119 0
+expect mfx=1000
+wait 1300
+tap 56
+expect mfx=2100
+wait 1300
+expect dev=18
+cc 71 3
+said Semitones
+expect mfx=2100
+wait 1300
+cc 88 127
+tap 3
+cc 88 0
+expect moff=1
+said TRANSPOSE OFF
+wait 1300
+cc 14 1
+said Monitor
+wait 400
+shot m3-belt
+state end

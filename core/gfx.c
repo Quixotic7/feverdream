@@ -1,4 +1,8 @@
+/* SPDX-License-Identifier: MPL-2.0 */
+/* This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not
+ * distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 #include <stdlib.h>
+#include <stdio.h>
 #include <string.h>
 
 #include "gfx.h"
@@ -134,6 +138,23 @@ int g_textw(const char *t, int k)
 }
 
 void g_textc(gfx *s, int xc, int y, const char *t, int v, int k) { g_text(s, xc - g_textw(t, k) / 2, y, t, v, k); }
+/* as typed, small letters kept, and the signs HARMONOSCOPE's names use (core.h, HS_FLAT..HS_DIM) */
+static const unsigned char HS_GLYPH[4][5] = { { 0x7F, 0x48, 0x24, 0x18, 0x00 }, { 0x14, 0x7F, 0x14, 0x7F, 0x14 },
+                                              { 0x5C, 0x32, 0x2A, 0x26, 0x1D }, { 0x06, 0x09, 0x09, 0x06, 0x00 } };
+int g_texta(gfx *s, int x, int y, const char *t, int v, int k)
+{
+    for (; t && *t; t++) {
+        const int ch = (unsigned char)*t;
+        const unsigned char *gl = ch >= 1 && ch <= 4 ? HS_GLYPH[ch - 1] : FD_FONT5[(ch < 32 || ch > 126 ? 32 : ch) - 32];
+        int c, r;
+        for (c = 0; c < 5; c++)
+            for (r = 0; r < 8; r++)
+                if (gl[c] & (1 << r))
+                    g_fill(s, x + c * k, y + r * k, k, k, v);
+        x += 6 * k;
+    }
+    return x;
+}
 
 void g_fit(gfx *s, int x, int y, int w, const char *t, int v, int k)
 {
@@ -169,8 +190,14 @@ static uint16_t tiny_rows(char c)
     return 0;
 }
 int g_tinyw(const char *t, int k) { const int n = (int)strlen(t); return n ? (n * 4 - 1) * k : 0; }
+char g_drawn[2048];
+int g_drawn_on;
 int g_tiny(gfx *s, int x, int y, const char *t, int v, int k)
 {
+    if (g_drawn_on) {
+        const size_t n = strlen(g_drawn);
+        snprintf(g_drawn + n, sizeof g_drawn - n, "%s|", t);
+    }
     for (; *t; t++, x += 4 * k) {
         const uint16_t rows = tiny_rows(*t);
         int r, c;

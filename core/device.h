@@ -1,13 +1,18 @@
 /* SPDX-License-Identifier: MPL-2.0 */
-/* The device interface, draft 0: effects (docs/M0-AUDIT.md 22).
+/* This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not
+ * distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+/* The device interface, draft 1: effects and instruments, the engine's own and those made outside it (docs/M0-AUDIT.md 22;
+ * devices/README.md).
  *
  * This is what a kind of effect is to the engine, and all it is: a block of state of a known size, and a few calls
  * that are handed that state. An effect so written knows nothing of tracks, projects, files or threads, and the
  * engine knows nothing of what is inside it. Every built-in effect is written to this (core/fx.c), which is the
  * test of it: the day an effect made elsewhere is loaded, it is given the same calls and nothing more.
  *
- * It is a draft. It will change before anything outside the engine is asked to keep to it: instruments and
- * sequencers are not in it yet, nor is a way to load one from a file.
+ * It is a draft, and stays one until the first device written outside the engine runs on it; after that it is kept
+ * stable and FD_DEVICE_API says when it changes. Draft 1 (FD_DEVICE_API 1) over draft 0: an instrument from outside
+ * may have up to FD_NINSTV values and may be a kit pad's sound (FD_DEV_PAD); a device says its own version
+ * (fd_devdesc.version), which a project keeps beside its uid; a device may be written in C++ (devices/build.sh).
  *
  * The rules a kind of effect keeps:
  *   - Its state is plain memory. All zeros is a fresh one: the engine makes one by clearing it, and never calls a
@@ -21,7 +26,7 @@
 
 #include <stdint.h>
 
-#define FD_DEVICE_API 0
+#define FD_DEVICE_API 1
 #define FD_NVAL 16              /* the most values one device has */
 
 typedef struct {
@@ -29,6 +34,7 @@ typedef struct {
     float bpm;                  /* the tempo now */
     double beats;               /* the clock at this stretch's first frame, in quarter notes since play began */
     int wet_only;               /* it sits on a return: give back only what it makes of the sound, not the sound it was given */
+    const int16_t *blob;        /* the engine's own effects only: the numbers it keeps beside its values (EQ 8's bands); 0 none */
 } fd_fxctx;
 
 typedef struct fd_fxclass {
@@ -47,21 +53,25 @@ typedef struct fd_fxclass {
 #define FD_NINSTV 128           /* the most values an instrument has (the first 32 can be told by a bit of lockmask; all of them by lockw) */
 
 typedef struct {
-    float rate;                 /* frames a second */
+    float rate;                 /* frames a second: the engine's own rate, the same on the Move, the desk host and in a page */
     float bpm;
     double beats;               /* the clock, as for an effect */
     const float *v;             /* its values, by id: FD_NINSTV of them */
+    const float *ain[2];        /* the track's audio input this block, left and right (an instrument that takes it in, as QUARTET's INST IN: 9.17 #16); 0: none */
+    int playing;                /* the song runs: beats is its clock (QUARTET's ARP / SEQ locks to it, 9.17 #13); 0: stopped, beats 0 */
 } fd_inctx;
 
 /* A note beginning. A step's locks on this instrument come with it: a bit a value in lockmask, and what each is locked
- * at in lockv. The note keeps them for as long as it sounds; the values themselves are not changed. */
+ * at in lockv. The note keeps them for as long as it sounds; the values themselves are not changed. An instrument
+ * with more than 32 values reads lockw, which the engine always gives: bit i of lockw[i / 32] for value i.
+ * On a kit's pad (FD_DEV_PAD) a note is the pad struck: pitch is 60 moved by the pad's own PITCH, vel how hard. */
 typedef struct {
     int pitch;                  /* 60 is middle C */
     int vel;                    /* 1..127 */
     int slide;                  /* it bends from the note sounding, with no new attack, where the instrument can */
     uint32_t lockmask;
-    const float *lockv;
-    const uint32_t *lockw;      /* 0, or the same told for every value: bit i of lockw[i / 32], FD_NINSTV bits. lockmask is its first word */
+    const float *lockv;         /* FD_NINSTV of them, by id; only those with their bit set mean anything */
+    const uint32_t *lockw;      /* the same told for every value: bit i of lockw[i / 32], FD_NINSTV bits. lockmask is its first word. (The engine's own instruments may be handed 0) */
 } fd_noteon;
 
 typedef struct fd_inclass {
@@ -74,8 +84,12 @@ typedef struct fd_inclass {
     int (*render)(void *state, const fd_inctx *x, float *l, float *r, int n);
     /* 0, or: a step with locks and no note; the notes sounding take the values */
     void (*lock)(void *state, uint32_t lockmask, const float *lockv);
-    /* 0, or: something of its newest voice, for a picture. what: 0 a value as that voice has it (id in *out going in),
-     * 1 its filter envelope, 2 its level envelope: the stage is returned (-1: nothing sounds) and the level put in *out */
+    /* 0, or: something of its newest voice, for a picture. what: 0 a value as that voice has it (id in *out going in;
+     * a filter's cutoff as the voice hears it, its envelope and key and modulators in it, in the cutoff's own measure),
+     * 1 its filter envelope, 2 its level envelope: the stage is returned (-1: nothing sounds) and the level put in *out;
+     * 3 and 4 (docs/DEVICES-PLAN.md 9.5): the id of its first and second filter's cutoff, or -1 for none;
+     * 5 and 6 (9.6): its first and second LFO's phase now, 0..1 of a turn, in *out (the newest voice's, where each
+     * voice has its own): 1 if given, else 0 or less */
     int (*peek)(const void *state, const fd_inctx *x, int what, float *out);
     /* 0, or `lock` for an instrument with more than 32 values: bits as fd_noteon's lockw. Where it is given, lock is not called */
     void (*lockw)(void *state, const uint32_t *bits, const float *lockv);
@@ -91,7 +105,7 @@ enum { FD_C_LIN, FD_C_EXP, FD_C_BI, FD_C_GAIN };                /* how 0..1 is l
 enum { FD_U_NONE, FD_U_HZ, FD_U_MS, FD_U_DB, FD_U_PCT, FD_U_SEMI };    /* what is written after it */
 
 typedef struct {
-    uint8_t id;                 /* its place in the row of values: 0..FD_NVAL-1 for an effect. It is what a project file keeps */
+    uint8_t id;                 /* its place in the row of values: 0..FD_NVAL-1 for an effect, 0..FD_NINSTV-1 for an instrument. It is what a project file keeps: never renumber */
     const char *name;           /* "Wobble Rate": what is said */
     const char *label;          /* "RATE": at most ten capitals */
     uint8_t kind;               /* FD_V_* */
@@ -101,18 +115,31 @@ typedef struct {
     const char *const *choices; /* a choice's words, max + 1 of them */
 } fd_valdesc;
 
+enum { FD_DEV_PAD = 1 };       /* fd_devdesc.flags: an instrument that may also be a kit pad's sound, one of it a pad */
+
 typedef struct fd_devdesc {
     uint32_t api;               /* FD_DEVICE_API: a library made for another draft is not loaded */
     const char *uid;            /* "author.wobble": what a project file calls it. Small letters, digits, dot, dash; at most 31 */
     const char *name;           /* "WOBBLE": at most twelve capitals */
     const char *say;            /* "Wobble filter" */
     uint8_t cost;               /* its author's word for it: 1 light, 2 medium, 3 heavy */
-    uint8_t nval;
+    uint8_t nval;               /* how many values: at most FD_NVAL for an effect, FD_NINSTV for an instrument */
     const fd_valdesc *val;
     const fd_fxclass *fx;       /* an effect's calls; or .. */
-    const fd_inclass *in;       /* .. an instrument's (not loaded yet) */
+    const fd_inclass *in;       /* .. an instrument's */
+    uint32_t version;           /* its own version, 1 and up (0 is taken as 1): a project keeps it beside the uid ("ver"), so a later
+                                   build of the device knows which of its versions wrote the values it is reading */
+    uint32_t flags;             /* FD_DEV_*: 0 none */
 } fd_devdesc;
 
+/* A library written in C++ gives it as extern "C" (devices/build.sh builds it with no exceptions and no RTTI; its calls
+ * use nothing of the C++ library on the thread that makes the sound) */
+#ifdef __cplusplus
+extern "C" {
+#endif
 const fd_devdesc *fd_device(int i);
+#ifdef __cplusplus
+}
+#endif
 
 #endif

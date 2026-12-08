@@ -1,4 +1,6 @@
 /* SPDX-License-Identifier: MPL-2.0 */
+/* This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not
+ * distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 /* Three devices written the way someone outside Feverdream would write them: against core/device.h and the C maths
  * library, and nothing else of the engine. They are here to measure what it costs to run a device that was not
  * built into the engine (docs/M0-AUDIT.md 24), each in a different kind of work:

@@ -76,3 +76,13 @@ sends and the master chain, the Chords, Progression and Perform layouts, views, 
 web interface. The voice is written and tested as words but not yet wired to Schwung's screen reader on the unit:
 its lines go to the host's log. Audio and control share one lock for now, where `docs/ARCHITECTURE.md` asks for
 lock-free queues.
+
+## Licence
+
+Feverdream's code is under the Mozilla Public License 2.0 ([LICENSE](LICENSE)). Its sounds and presets are content,
+under [CONTENT-LICENSE.md](CONTENT-LICENSE.md): use them freely in music; do not give them on or sell them as a
+pack. The parts that are not Feverdream's own, and their licences, are in
+[THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).
+
+**Contributions from outside are not taken yet**: not until there is a contributor agreement. Reports of faults
+are welcome: SAVE REPORT, in the page and on the Move, makes the one file to attach.

@@ -148,8 +148,8 @@ static void ps_trigger(ec_ps_t *ps, int fsz, float ratio, float pdisp, float tdi
 {
     ps->counter = fsz >> 2;
     ps->stage = (ps->stage + 1) & 3;
-    float r = ratio;
-    if (pdisp != 0.f) r += pdisp * ec_frand2(rng);
+    float r = ratio, dr = 0.f;
+    if (pdisp != 0.f) r += (dr = pdisp * ec_frand2(rng));
     r = ec_clampf(r, 0.f, 4.f);
     float r1 = r - 1.f;
     float start = r1 < 0.f ? 2.f : (float)fsz * r1 + 2.f;
@@ -159,6 +159,7 @@ static void ps_trigger(ec_ps_t *ps, int fsz, float ratio, float pdisp, float tdi
     ec_psg_t *g = &ps->g[ps->stage];
     g->dsamp = start;
     g->dslope = -r1;
+    g->dr = dr;
     g->ramp = 0.f;
     g->rslope = slope;
     ps->g[(ps->stage + 2) & 3].rslope = -slope;
@@ -168,6 +169,14 @@ static void ps_trigger(ec_ps_t *ps, int fsz, float ratio, float pdisp, float tdi
 static void ps_run(ec_ps_t *ps, ec_w3_t *w, uint32_t wr0, int n, float ratio, int fsz, float pdisp, float tdisp,
                    float *oL, float *oR)
 {
+    /* Feverdream (docs/DEVICES-PLAN.md 7.1): a new ratio reaches the grains already sounding at once, not only the
+     * next one (a grain whose delay runs out on the way reads the newest sample until it ends); a shorter window
+     * brings the next grain no later than its own quarter */
+    if (ratio != ps->ratio) {
+        for (int k = 0; k < 4; ++k) ps->g[k].dslope = 1.f - ec_clampf(ratio + ps->g[k].dr, 0.f, 4.f);
+        ps->ratio = ratio;
+    }
+    if (ps->counter > fsz >> 2) ps->counter = fsz >> 2;
     for (int i = 0; i < n; ++i) {
         if (ps->counter <= 0) ps_trigger(ps, fsz, ratio, pdisp, tdisp, &w->rng);
         ps->counter--;
@@ -208,6 +217,11 @@ static void stage_ps(ec_dsp_t *d, ec_track_t *t, double cps, uint32_t wr0, int n
         ratio = (float)ec_clampd(t->src_bpm / (d->bpm > 1.f ? d->bpm : 1.f) * pr, 0.5, 2.0);
         win = w->win_lag * (1.f + ec_clampf(p->mode_macro, 0.f, 1.f));
         pdisp = w->disp_lag;
+        {   /* Feverdream (docs/DEVICES-PLAN.md 7.1): a window turned shorter brings the next grain within a quarter of
+             * the new one, not after the old one's (the grains' own length still glides there) */
+            const int q = ps_frame(ec_clampf(p->pv_window, 0.005f, 2.f) * (1.f + ec_clampf(p->mode_macro, 0.f, 1.f)), fs) >> 2;
+            if (w->ps.counter > q) w->ps.counter = q;
+        }
         break;
     case EC_WARP_GSTRETCH: {
         double rate = (double)w->strch_lag * (t->rate_lag > 0.001f ? t->rate_lag : 0.001f);

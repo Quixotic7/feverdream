@@ -8,7 +8,7 @@ cc 49 127               # a list: its title on a bar, and the row EXIT, which th
 step 2
 cc 49 0
 said SETTINGS
-cc 14 7
+cc 14 11
 said EXIT TO MOVE
 wait 300
 shot s0-list

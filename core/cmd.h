@@ -1,4 +1,6 @@
 /* SPDX-License-Identifier: MPL-2.0 */
+/* This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not
+ * distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 /* The command layer (docs/M0-AUDIT.md 5.2). fd_cmd_apply is the one way the project is changed from outside the
  * core: the page, a network client, a test and the Move's own controls all send these records. A command
  * carries everything it needs; none depends on one sent before it, except through the project itself. */
@@ -18,6 +20,7 @@ enum {
 
 enum {
     FD_CF_CONT = 1,             /* this goes on with a gesture already begun: no new step for undo */
+    FD_CF_BACK = 2,             /* a sound put back where it was (a page giving its engine the sounds it keeps): no change, so no step of undo (docs/M0-AUDIT.md 132) */
 };
 
 /* The record, the same bytes in C, in WebAssembly and on the wire (little-endian, 32 bytes). A place that names
@@ -66,8 +69,12 @@ typedef struct {
     char ppath[160];            /* .. and, of a pad's or a sampler's preset, the sound it names */
     char ppool[16][160];        /* .. and, of an ELASTICAT's, all sixteen of its sounds by place, where has_pool */
     int has_pool;
+    void *pzones;               /* (an fd_track) .. and a ZONES preset's zones, where it has them (its own, let go in fd_cmd_finish) */
+    int16_t pblob[256];         /* (FD_MBLOB) .. and, of a MIDI effect's, its numbers beside its values, where has_blob */
+    int has_blob;
     char pname[12];             /* PRESET_LOAD, KIT_LOAD: what the text calls itself */
     int ppreset, kit_ok, kit_left;      /* KIT_LOAD: the kit is read into proj's first track; how many of its devices are not installed */
+    int rack;                           /* .. and it is a rack: a chain with its MIDI effects, modulators and macros (docs/DEVICES-PLAN.md 1.3) */
     char why[64];
 } fd_prep;
 void fd_cmd_prepare(const fd_cmd *c, const void *blob, int nblob, fd_prep *p);
@@ -98,8 +105,12 @@ char *st_delta_text(const struct fd_project *p, const fd_dirty *d, uint32_t rev,
  * values by id over that kind's first values, and the engine's own preset it names. 0, with why, when it will not do.
  * And a kit's text read into the first track of a project of its own: 0 when it is not a kit. */
 int st_preset_pool(const char *text, size_t n, char (*pool)[160]);
+int st_preset_zones(const char *text, size_t n, void *track);
+int st_preset_qseq(const char *text, size_t n, void *track);      /* a QUARTET preset's sequences into k: 1 where it has them (else k's emptied) */     /* a ZONES preset's zones into k (its zones, groups and places): 1 where it has them */
+int st_preset_blob(const char *text, size_t n, int16_t *b);     /* a MIDI effect's preset: its numbers beside its values (1: it has them) */
 int st_preset_parse(const char *text, size_t n, const void **type, float *vals, int *preset, char *path, int pathcap, char *why, int cap);
 int st_kit_parse(const char *text, size_t n, struct fd_project *into, int *left_out);
+int st_chain_parse(const char *text, size_t n, struct fd_project *into, int *left_out);       /* a synth chain's effects and mappings (docs/M0-AUDIT.md 139) */
 void fd_host_track_sounds(int t);                       /* the platform's part: a track's pads were replaced, put a sound on each */
 
 /* The interim rule for code that still changes the project without a command (the Move's own controls, core/ctl.c):

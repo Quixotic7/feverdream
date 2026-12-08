@@ -1,4 +1,6 @@
 /* SPDX-License-Identifier: MPL-2.0 */
+/* This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not
+ * distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 /* The engine behind a socket: see serve.h. Every message is binary and begins with a byte saying what it is.
  *
  *   from a client
@@ -8,7 +10,15 @@
  *     4  the project as a file, please: the rest is a word saying why, given back with it
  *     5  open this project: a length byte and a word saying why, a length byte and the file's name, then its text
  *     6  let me hear what the host plays: a byte, 1 yes or 0 no; a byte, 1 the host plays on too. Said again every second
- *        while it listens: a listener not heard from for three seconds is let go (docs/M0-AUDIT.md 59)
+ *        while it listens: a listener not heard from for six seconds is let go (docs/M0-AUDIT.md 59). A page says it
+ *        from its player's report, which a hidden page still gets on time, so six seconds is five beats missed
+ *     8  the effects' pictures on my screen: a count byte, then each one's slot (two bytes) and size (four), as the
+ *        page's own engine is asked for them (core/fx.c x_fx_view). They come after what moves (132)
+ *     9  the projects kept on the host, please (where the host keeps any: the Move): answered with 139
+ *    10  do this to a project: a byte (core/ctl.h PROJ_OPEN .. PROJ_RENAME), then the project's name, or the new name for
+ *        SAVE AS and RENAME. Answered with 139: the list, saying whether it was taken
+ *     7  leave: Feverdream closes and Move comes back, as Setup's EXIT does (the page's FILE > EXIT TO MOVE). Only
+ *        where the host gives serve_host.leave (the Move); a desk host does nothing with it
  *
  *   to a client
  *     129  hello: a line of JSON (the host's name, the protocol's number, the lists of names the page needs)
@@ -19,6 +29,8 @@
  *     134  the project as a file: a length byte and the word that asked for it, then the text
  *     135  a project was opened or not: 0, or 1 and the bits PROJECT_LOAD gives (core/cmd.def); then the word and the name as they came
  *     136  the catalog: every kind of device there is, as JSON (core/registry.c). Sent once, after hello
+ *     139  the projects kept on the host, as a line of JSON (core/app.c fd_proj_page): the open one, every one, and how the
+ *          last thing asked of them went
  *     137  sound: the number of this piece (four bytes), its frames (two), 44100 (four), then that many frames of two
  *          16-bit channels, least significant byte first. Twenty milliseconds a piece, to those that asked (6)
  *
@@ -51,7 +63,7 @@
 #define TICK_MS 33
 #define SLOW (512 * 1024)       /* a client this far behind is sent no telemetry until it catches up */
 
-typedef struct { int on, fresh; int16_t t, c, wa, wb; int listen, spk; long heard; uint32_t lseq; } client;     /* listen: it hears the host's output; spk: and wants the host to go on playing; heard: when it last said so */
+typedef struct { int on, fresh; int16_t t, c, wa, wb; int listen, spk; long heard; uint32_t lseq; int nfx, fxs[FD_TELE_FX], fxn[FD_TELE_FX]; } client;     /* nfx..: the effects' pictures on its screen (8) */     /* listen: it hears the host's output; spk: and wants the host to go on playing; heard: when it last said so */
 static client K[MAXC];
 static serve_host H;
 static pthread_t g_thread;
@@ -113,7 +125,7 @@ static void hello(int cl)
     at = addstr(j, at, sizeof j, w_keynames());
     at += snprintf(j + at, sizeof j - (size_t)at, "\",\"cmds\":\"");
     at = addstr(j, at, sizeof j, w_cmds());
-    at += snprintf(j + at, sizeof j - (size_t)at, "\"}");
+    at += snprintf(j + at, sizeof j - (size_t)at, "\",\"projects\":%d}", H.proj != 0);      /* (whether the host keeps projects the page may open and save: 9, 10) */
     put(cl, 129, j, at);
     {                                                   /* the catalog is the same for the life of the engine: made once */
         static char *cat;
@@ -235,8 +247,9 @@ static void listen_count(void)
     fd_listen_set(n, quiet);
 }
 /* the sound that has gathered, a piece of twenty milliseconds at a time, to each listener that is keeping up. A
- * listener far behind is sent nothing until it has caught up; one not heard from for three seconds is let go, so a
- * page frozen in the background cannot leave the host silent. */
+ * listener far behind is sent nothing until it has caught up; one not heard from for six seconds is let go, so a
+ * page frozen in the background cannot leave the host silent for long. A page in the background that still runs says
+ * it once a second from its player's report, which no browser slows (docs/DEVICES-PLAN.md 9.1). */
 #define LISTEN_FRAMES 882
 static void listen_pump(void)
 {
@@ -245,7 +258,7 @@ static void listen_pump(void)
     int i, any = 0, gone = 0;
     for (i = 0; i < MAXC; i++)
         if (K[i].on && K[i].listen) {
-            if (now - K[i].heard > 3000)
+            if (now - K[i].heard > 6000)
                 K[i].listen = 0, gone = 1;
             else
                 any = 1;
@@ -296,6 +309,41 @@ static void on_message(int cl, const uint8_t *d, int n)
         break;
     case 3:
         whole(cl);
+        break;
+    case 9:
+    case 10: {
+        static char j[16384];
+        char nm[64];
+        int k = 0, took = -1;
+        uint8_t head[1] = { 139 };
+        if (!H.proj)
+            break;
+        if (d[0] == 10 && n >= 2) {
+            const int nn = n - 2 > 63 ? 63 : n - 2;
+            memcpy(nm, d + 2, (size_t)nn), nm[nn] = 0;
+            took = H.proj(d[1], nm, 0, 0);
+        }
+        k = H.proj(0, 0, j, (int)sizeof j - 16);
+        if (k > 1 && took >= 0)                         /* (the list's own closing brace: whether this ask was taken, before it) */
+            k += snprintf(j + k - 1, 16, ",\"took\":%d}", took) - 1;
+        net_send(cl, head, 1, (const uint8_t *)j, k);
+        break;
+    }
+    case 8: {
+        int i, m = n > 1 ? d[1] : 0;
+        m = m > FD_TELE_FX ? FD_TELE_FX : m;
+        for (i = 0; i < m && 2 + i * 6 + 6 <= n; i++) {
+            int16_t s;
+            int32_t z;
+            memcpy(&s, d + 2 + i * 6, 2), memcpy(&z, d + 4 + i * 6, 4);
+            K[cl].fxs[i] = s, K[cl].fxn[i] = z;
+        }
+        K[cl].nfx = i;
+        break;
+    }
+    case 7:
+        if (H.leave)
+            H.leave();
         break;
     case 6:
         if (n >= 3) {
@@ -359,19 +407,29 @@ static int on_about(char *out, int cap)
         n += K[i].on && K[i].listen;
     /* waiting: a device's memory has not reached the audio thread yet. listen: pages hearing the host; quiet: the host silent for them;
      * heard and unheard: blocks of sound handed to them, and blocks they were too far behind to be handed */
-    return snprintf(out, (size_t)cap, "{\"feverdream\":1,\"proto\":%d,\"host\":\"%s\",\"faults\":%d,\"worst_us\":%u,\"waiting\":%d,\"states\":%d,\"listen\":%d,\"quiet\":%d,\"heard\":%u,\"unheard\":%u}\n",
-                    PROTO, H.name, fd_host_faults(), fd_host_worst(), x_waiting() | d_waiting(), x_states() + d_states(), n, on && quiet, tapped, lost);
+    return snprintf(out, (size_t)cap, "{\"feverdream\":1,\"version\":\"%s\",\"commit\":\"%s\",\"proto\":%d,\"host\":\"%s\",\"faults\":%d,\"worst_us\":%u,\"waiting\":%d,\"states\":%d,\"listen\":%d,\"quiet\":%d,\"heard\":%u,\"unheard\":%u}\n",
+                    fd_version(), fd_commit(), PROTO, H.name, fd_host_faults(), fd_host_worst(), x_waiting() | d_waiting(), x_states() + d_states(), n, on && quiet, tapped, lost);
 }
 
 /* thirty times a second: what changed to everyone, then what moves to each */
 static void tick(void)
 {
-    static uint8_t buf[MAXC][8192];                     /* a client's telemetry: about 5 KB each */
+    static uint8_t buf[MAXC][65536];                    /* a client's telemetry: about 7 KB each, 10 with four MONITORs, 7 more for WAVES' picture, and the effects' (8) */
     static fd_job tj[MAXC];
     char *delta = 0;
     size_t dn = 0;
     int i, all = 0, last = -1;
     reap(0);
+    if (H.midi) {                                       /* a track's notes for a device of a page's computer (MIDI To): to every page, at once; each page holds them a moment so the network's wobble does not show */
+        uint8_t m[64][4], msg[1 + 64 * 4];
+        int n, k2, any = 0;
+        for (k2 = 0; k2 < MAXC; k2++)
+            any |= K[k2].on && !K[k2].fresh;
+        while ((n = H.midi(m, 64, any)) > 0)
+            for (k2 = 0; k2 < MAXC; k2++)
+                if (K[k2].on && !K[k2].fresh)
+                    memcpy(msg, m, (size_t)n * 4), put(k2, 138, msg, n * 4);
+    }
     if (sync_copy(g_have ? 20 : 250) && g_sync.any) {   /* what changed is in the copy now: its text is written here, from the copy */
         all = g_sync.dirty.all;
         if (!all)
@@ -393,6 +451,7 @@ static void tick(void)
         if (K[i].on && !K[i].fresh && net_backlog(i) < SLOW && (tj[i].done || !tj[i].out)) {
             memset(&tj[i], 0, sizeof tj[i]);
             tj[i].kind = XJ_TELE, tj[i].t = K[i].t, tj[i].c = K[i].c, tj[i].wa = K[i].wa, tj[i].wb = K[i].wb, tj[i].load = H.load ? H.load() : -1, tj[i].out = buf[i], tj[i].cap = (int)sizeof buf[i];
+            tj[i].nfx = K[i].nfx, memcpy(tj[i].fxs, K[i].fxs, sizeof tj[i].fxs), memcpy(tj[i].fxn, K[i].fxn, sizeof tj[i].fxn);
             if (fd_post(&tj[i]))
                 last = i;
             else
@@ -455,7 +514,7 @@ static int lib_ask(const char *path, const char *lead, int *place, char *rel, in
     const size_t ln = strlen(lead);
     const char *p = path + ln;
     int n = 0;
-    if (strncmp(path, lead, ln) || p[0] < '0' || p[0] > '3' || (p[1] != '/' && p[1] != 0))
+    if (strncmp(path, lead, ln) || p[0] < '0' || p[0] > '4' || (p[1] != '/' && p[1] != 0))
         return 0;
     *place = p[0] - '0';
     for (p += p[1] ? 2 : 1; *p && n < cap - 1; p++) {
@@ -483,13 +542,15 @@ static char *on_made(const char *path)
 {
     char rel[900];
     int place;
+    if (!strcmp(path, "/report"))                       /* the newest SAVE REPORT made on the Move, for the page to hand over (docs/DEVICES-PLAN.md 8) */
+        return st_report_newest();
     if (!strncmp(path, "/lib/kit/", 9)) {               /* one of the Move's own kits, as a kit of this engine's (docs/M0-AUDIT.md 64) */
         char name[40];
         return lib_ask(path, "/lib/kit/", &place, rel, (int)sizeof rel) && place == 2 ? so_movekit_read(rel, name, (int)sizeof name, 0, 0) : 0;
     }
     if (!strncmp(path, "/lib/inst/", 10))               /* MULTI's instruments (docs/M0-AUDIT.md 101): your own library (0) and the Multisampler module's (3) */
         return lib_ask(path, "/lib/inst/", &place, rel, (int)sizeof rel) && (place == 0 || place == 3) ? so_lib_list2(place, rel, 1) : 0;
-    return lib_ask(path, "/lib/", &place, rel, (int)sizeof rel) && place < 3 ? so_lib_list(place, rel) : 0;
+    return lib_ask(path, "/lib/", &place, rel, (int)sizeof rel) && (place < 3 || place == 4) ? so_lib_list(place, rel) : 0;      /* (4: the projects' kept sounds, docs/M0-AUDIT.md 119) */
 }
 /* POST /libmk/0/folders/name: a folder made. POST /libmv/0/folders/name with the new name as the body: that folder or
  * sound renamed where it lies. POST /libput/0/folders/name.wav with a WAV file as the body: put there. Only place 0,

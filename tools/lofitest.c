@@ -1,4 +1,6 @@
 /* SPDX-License-Identifier: MPL-2.0 */
+/* This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not
+ * distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 /* Checks of LOFI (core/fx.c, docs/M0-AUDIT.md 35): a steady wave is let into a track that holds one, and what each of
  * its eight values does to the wave is measured. Nothing here is heard: whether it sounds good is not checked. */
 #define _GNU_SOURCE

@@ -1,4 +1,6 @@
 /* SPDX-License-Identifier: MPL-2.0 */
+/* This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not
+ * distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 /* The crossing (docs/M0-AUDIT.md 19): how a thread that does not make the sound asks the one that does.
  *
  * The audio thread owns the engine: the project, the sequencer, the voices. No other thread reads or changes them,
@@ -26,6 +28,7 @@
 #define FD_NRNG 160             /* the most pieces one copy can be in: the project's own values, 8 tracks twice, 128 clips */
 
 enum { XJ_CMD, XJ_SYNC, XJ_TELE };
+#define FD_TELE_FX 6            /* the most effects' pictures one page is sent at a time */
 typedef struct fd_job {
     int kind;
     volatile int done;          /* set by the audio thread when the job is finished: until then the job is its */
@@ -47,6 +50,7 @@ typedef struct fd_job {
     int t, c, cap, n;           /* which track and clip; how big out is; how much was written */
     float load;
     int wa, wb;                 /* .. and the stretch of the sample's outline wanted, each end 0..32767 of the sound; none (wb not past wa): the whole */
+    int nfx, fxs[FD_TELE_FX], fxn[FD_TELE_FX];      /* the effects' pictures on the page's screen: each one's slot and size (core/fx.c x_fx_view) */
     uint8_t *out;
 } fd_job;
 

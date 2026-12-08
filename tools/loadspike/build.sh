@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MPL-2.0
+# This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not
+# distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/.
 # Builds the loading test (docs/M0-AUDIT.md 24) for this machine into build/loadspike.
 #   tools/loadspike/build.sh [WASM3_SOURCE_DIR]
 # With the folder of wasm3's source (github.com/wasm3/wasm3, its source/ folder; it is not kept in this repository)

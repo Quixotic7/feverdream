@@ -1,4 +1,6 @@
 /* SPDX-License-Identifier: MPL-2.0 */
+/* This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not
+ * distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 /* Made by tools/fizzlib2c.py from a FIZZ library: do not edit. Each sound is its name, its tag and its patch as
  * FIZZ packs it (128 bytes, version 6). */
 #define FZ_N 93

@@ -1,4 +1,6 @@
 /* SPDX-License-Identifier: MPL-2.0 */
+/* This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not
+ * distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 /* Checks of the Move host's voice (plat/move/voice.c, docs/M0-AUDIT.md 34) on this computer, against a stand-in for
  * Schwung's speech program (tools/faketts.c) that keeps the same contract and makes a tone where that makes speech.
  * What it shows is that Feverdream keeps its side: the sidecar started and waited for, words held back a moment and

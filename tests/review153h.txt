@@ -1,0 +1,29 @@
+# review 153 H: on the Move, WAVES' page names are whole even with 13 pages, and long knob names are short forms, not crushed
+speech 1
+tap 42
+cc 49 127
+step 7
+cc 49 0
+cc 14 9
+said WAVES
+tap 3
+wait 1300
+tap 3
+cc 14 1
+cc 14 1
+cc 14 1
+drew SUB + MIX
+drew SUB LVL
+nodrew SUBLEVL
+drew TBL CUT
+cc 14 1
+drew FILTER 1
+cc 14 1
+cc 14 1
+cc 14 1
+cc 14 1
+drew LFOS
+drew L1 WAVE
+nodrew LFO1WAV
+cc 14 1
+drew MATRIX 1-2

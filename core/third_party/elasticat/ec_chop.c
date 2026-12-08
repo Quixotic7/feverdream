@@ -44,6 +44,22 @@ void ec_chop_process(ec_dsp_t *d, ec_track_t *t, double cps, double pitch_rate,
     float sus = gate * (float)(1.0 / step_freq) - atk - rel;
     if (sus < 0.0005f) sus = 0.0005f;
     double lo = t->lo, span = t->hi - t->lo;
+    /* Feverdream (docs/DEVICES-PLAN.md 7.1): ATK, GATE and REL turned while a grain sounds change the stage it is in:
+     * the share of it already run is kept, the rest takes the new time */
+    if (c->atk0 > 0.f && (atk != c->atk0 || rel != c->rel0 || sus != c->sus0))
+        for (int k = 0; k < 2; ++k) {
+            ec_chop_head_t *h = &c->h[k];
+            const double left = h->env.counter > 0 ? (double)h->env.counter / fs : -1.0;
+            if (left < 0.0) continue;
+            if (h->stage == 1 && atk != c->atk0)
+                ec_seg_start(&h->env, 1.f, (float)(left * atk / c->atk0), SEG_SIN, 0.f, fs);
+            else if (h->stage == 2 && sus != c->sus0) {
+                const double rest = (double)sus - ((double)c->sus0 - left);
+                ec_seg_start(&h->env, 1.f, (float)(rest > 0.0 ? rest : 0.0), SEG_HOLD, 0.f, fs);
+            } else if (h->stage == 3 && rel != c->rel0)
+                ec_seg_start(&h->env, 0.f, (float)(left * rel / c->rel0), SEG_SIN, 0.f, fs);
+        }
+    c->atk0 = atk, c->rel0 = rel, c->sus0 = sus;
 
     for (int i = 0; i < n; ++i) {
         int trig = 0;

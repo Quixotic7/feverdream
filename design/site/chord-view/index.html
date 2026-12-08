@@ -1,0 +1,379 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: MPL-2.0 -->
+<!-- This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not
+     distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Feverdream: HARMONOSCOPE</title>
+<meta name="claude:search" content="A design board for a music app's chord-naming MIDI effect. Pixel-art devices play a chord progression, showing each chord's name, notes, degrees and Roman numeral on a lit keyboard, with a history strip and an explanation box. Also proposes a chord device that shows the chord name in its keyboard. Like a chord finder or music theory helper.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Silkscreen&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Direction (as the MIDI devices board)
+   PRODUCT: a design note asking the owner to approve a chord-naming MIDI effect and a new CHORD picture.
+   CHARACTER: exact, dim-lit, teaching.
+   WORLD: the page's own pixel devices: dark panels, Silkscreen, the eight track colours.
+   MOMENT: the drawn devices, playing a progression.
+   SIGNATURE: orange numbered pins tying a spot on a device to its note. */
+:root{color-scheme:dark;--deep:#07090d;--board:#0c0f15;--raise:#151821;--line:#1f2533;--ink:#eae6d4;--text:#cfd3dd;--dim:#9aa1b5;--o:#f07a28;--paper:#0f1219}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--deep);color:var(--text);font:15px/1.6 "IBM Plex Mono",ui-monospace,monospace;overflow-x:clip}
+.band{padding:32px 24px 48px;max-width:1320px;margin:0 auto}
+h1{font:28px/1.15 Silkscreen,monospace;color:var(--ink);margin:0 0 12px}h1 b{color:var(--o);font-weight:400}
+.lede{margin:0;max-width:880px}.lede strong{color:var(--ink);font-weight:500}
+.lede+.lede{color:var(--dim);margin-top:8px;font-size:14px}
+.board{background:var(--board);border:1px solid var(--line);border-radius:16px;padding:24px;margin-top:24px}
+.board h2{font:14px/1.3 Silkscreen,monospace;color:var(--ink);margin:0 0 8px}
+.sub{color:var(--dim);margin:0 0 16px;max-width:960px}
+.shot{background:var(--raise);border-radius:12px;padding:8px;box-shadow:0 0 0 1px #262b38;overflow-x:auto}
+.in{position:relative;display:inline-block}
+.in canvas,.in img{display:block;image-rendering:pixelated}
+.cap{color:var(--dim);font-size:13px;margin:8px 0 0}
+.pin{position:absolute;width:24px;height:24px;margin:-12px 0 0 -12px;border-radius:50%;background:var(--o);color:var(--paper);font:11px Silkscreen,monospace;display:grid;place-items:center;box-shadow:0 0 0 3px var(--board)}
+.notes{max-width:880px;margin-top:16px}
+.notes ol{margin:0;padding:0;list-style:none;counter-reset:n}
+.notes li{counter-increment:n;position:relative;padding:0 0 12px 36px}
+.notes li::before{content:counter(n);position:absolute;left:0;top:2px;width:24px;height:24px;border-radius:50%;background:var(--o);color:var(--paper);font:11px Silkscreen,monospace;display:grid;place-items:center}
+.notes li b,.q b{color:var(--ink);font-weight:500}
+.row{display:flex;gap:24px;flex-wrap:wrap;align-items:flex-start}
+.tag{font:11px Silkscreen,monospace;color:var(--dim);margin:0 0 8px}
+.info{width:342px;background:#1a1e2a;border:2px solid #3a4256;border-radius:6px;padding:10px 12px;font:12px/1.5 "IBM Plex Mono",monospace;color:#eae6d4;text-transform:uppercase;white-space:pre-wrap}
+.info .h{font:11px Silkscreen,monospace;color:#9aa1b5;display:block;margin-bottom:6px}
+.info .d{color:#9aa1b5}
+table{border-collapse:collapse;width:100%;max-width:1100px;font-size:14px}
+th,td{text-align:left;padding:8px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--dim);font-weight:400;font-size:13px}
+td:first-child{color:var(--ink)}
+.q td:first-child{width:32px;color:var(--o)}
+td.t{color:var(--ink);white-space:nowrap;font-variant-numeric:tabular-nums}
+@media(max-width:700px){.band{padding:24px 16px 40px}.board{padding:16px}h1{font-size:22px}.info{width:100%}}
+</style>
+</head>
+<body>
+<div class="band">
+  <h1>FEVER<b>DREAM</b>: HARMONOSCOPE</h1>
+  <p class="lede"><strong>A new MIDI effect that names every chord passing through it and explains it, a CHORD that says what it plays in three modes, and CHANCE as a tab to pull out on any device.</strong> HARMONOSCOPE changes no notes. Put it after CHORD, CHORALROOT, an arpeggiator or a keyboard, and it shows the chord's name, notes and degrees, a keyboard, and the last six chords. Point at the name and the Info box gives the chord's formula, so it can be played anywhere, on any instrument.</p>
+  <p class="lede">The devices below are drawn, in the page's look and at its size, playing a made-up progression in C minor on track 7 LEAD. "Today" is a real capture of the page.</p>
+
+  <section class="board">
+    <h2>1 IN THE RACK</h2>
+    <p class="sub">On the LEAD track: CHORD (its CHANCE tab pulled out, at 75 %), then HARMONOSCOPE, then the synth. Both devices are one height (156 dots) like every device. The progression plays by itself; click a chord in HARMONOSCOPE's history to hold it.</p>
+    <div class="shot"><div class="in" id="rackIn"><canvas id="rack"></canvas>
+      <span class="pin" style="left:5%;top:40%">1</span>
+      <span class="pin" style="left:26%;top:40%">2</span>
+      <span class="pin" style="left:53%;top:17%">3</span>
+      <span class="pin" style="left:64%;top:45%">4</span>
+      <span class="pin" style="left:58%;top:70%">5</span>
+      <span class="pin" style="left:72%;top:88%">6</span>
+    </div></div>
+    <div class="notes"><ol>
+      <li><b>CHANCE, pulled out from its tab.</b> The share of notes CHORD acts on. A note that misses goes through CHORD untouched: every fifth chord here is one note, and HARMONOSCOPE says so. See section 5.</li>
+      <li><b>CHORD now names what it plays, in three modes.</b> The chord's name sits in its keyboard's well. Under each lit key is its degree (R, 3, 5, ♭7). BASIC, INTERVAL and MANUAL are now three tabs; see section 4. CHORD has no CHANCE knob of its own.</li>
+      <li><b>The name, big.</b> Its notes are under it, and the key it is read in at the top right (the project's key, C MINOR). It is the only big thing on the device.</li>
+      <li><b>The keyboard.</b> Lit keys are the track's colour, each with its degree under it. A note outside the key (G7♭9's B) gets a yellow degree, yellow being the page's "mind" colour.</li>
+      <li><b>What the big line shows</b>, chosen in one mode group: a single bar whose outer ends alone are round, so it reads as one choice of five (CHORD's BASIC / INTERVAL / MANUAL is drawn the same way). (While SOLFEGE is chosen, and only then, a MOVABLE DO / FIXED DO button appears at the right of the HISTORY label.) NAME (Dm7♭5), NOTES (D F A♭ C), DEGREES (R ♭3 ♭5 ♭7), ROMAN (iiø7, its place in the key) or SOLFEGE (RE FA LE DO). The small line under it shows the notes, or the solfege while NOTES is chosen. HOLD (the pin at the right of the history row, lit when on): on, the last chord stays shown after every key is let go, until the next one is played; off, the name and keys clear when the notes end, so silence reads as silence. On by default.</li>
+      <li><b>History: the last four chords, with HOLD at the end of the row.</b> The newest is on the right with a white edge. Click one to hold it, read it and play it again. Clicking the newest lets the view follow the playing again.</li>
+    </ol></div>
+  </section>
+
+  <section class="board">
+    <h2>2 POINTING AT THE NAME: THE INFO BOX TEACHES IT</h2>
+    <p class="sub">No sentences on the device; they go in the Info box at the lower left, as every help does now. The text is made from the chord's intervals, so every chord gets one, including chords nobody wrote a text for.</p>
+    <div class="row">
+      <div><p class="tag">HARMONOSCOPE, LARGER</p><div class="shot"><div class="in"><canvas id="close"></canvas></div></div></div>
+      <div><p class="tag">INFO BOX</p><div class="info" id="info"></div></div>
+    </div>
+    <p class="cap">The Info box follows the chord shown. Its last line is the formula to play the chord by hand: the root, then how many semitones (keys, black and white) to each next note.</p>
+  </section>
+
+  <section class="board">
+    <h2>3 EXPANDED: THE CHORD TAKEN APART</h2>
+    <p class="sub">The device's expand button (as QUARTET and STRUM have) opens a wide view. The keyboard runs three octaves. A ladder shows each note's step from the root with its name. The history shows ten chords, each with its Roman numeral, so a progression reads as a line, like I to vi to IV to V: capitals for major chords, small letters for minor.</p>
+    <div class="shot"><div class="in"><canvas id="big"></canvas>
+      <span class="pin" style="left:76%;top:16%">1</span>
+      <span class="pin" style="left:20%;top:86%">2</span>
+    </div></div>
+    <div class="notes"><ol>
+      <li><b>The ladder.</b> One row per note: its degree, its name, the semitones from the root and the interval's name (MINOR THIRD, FLAT FIFTH). This is the "why it's called that" in one look.</li>
+      <li><b>The progression line.</b> Ten chords in Roman numerals against the key. Chords from outside the key are marked yellow. This is moongriffin's "not limited to one key": you see where the progression left the key and came back.</li>
+    </ol></div>
+  </section>
+
+  <section class="board">
+    <h2>4 CHORD: THREE MODES</h2>
+    <p class="sub">The custom chord leaves BASIC's list and becomes its own mode, MANUAL. Each tab shows only its own controls. The keyboard's well takes the full width in every mode, with the chord's name and the degrees under the keys.</p>
+    <table><thead><tr><th>Mode</th><th>What it does</th><th>Its controls</th></tr></thead><tbody>
+      <tr><td>BASIC</td><td>One of 36 named chords on each note</td><td>CHORD, BALANCE</td></tr>
+      <tr><td>INTERVAL</td><td>Stacks thirds in a scale, as today</td><td>As today: NOTES, DEGREE, OCTAVE, TRANSPOSE, SPREAD, ROTATE, VOICING, SCALE FROM, ROOT, SCALE, UP DOWN, QUARTAL</td></tr>
+      <tr><td>MANUAL</td><td>Six notes you set, in semitones from the note played (was CUSTOM in BASIC's list)</td><td>N1 to N6, each −24 to +24 or OFF</td></tr>
+    </tbody></table>
+    <div class="row" style="margin-top:16px">
+      <div><p class="tag">TODAY (CAPTURE)</p><div class="shot"><div class="in"><img src="chord_dev.png" alt="CHORD as it is today: BASIC and INTERVAL tabs, a small keyboard, and the custom notes in MORE beside it" width="528" height="320"></div></div></div>
+      <div><p class="tag">BASIC (DRAWN)</p><div class="shot"><div class="in"><canvas id="after"></canvas></div></div></div>
+      <div><p class="tag">MANUAL (DRAWN)</p><div class="shot"><div class="in"><canvas id="manual"></canvas></div></div></div>
+    </div>
+    <p class="cap">MANUAL's knobs follow the progression here, to show each chord as semitones from its root: the same numbers as the Info box's formula. CHORALROOT is left as it is; put HARMONOSCOPE after it to name its chords.</p>
+  </section>
+
+  <section class="board">
+    <h2>5 CHANCE: A TAB TO PULL OUT, ON EVERY MIDI EFFECT</h2>
+    <p class="sub">Every MIDI effect gets a narrow bar glued to its left edge with one tab, a yellow %, built like the track's bar of macros, modulators, expression and randomizer. Click the tab and the CHANCE strip pulls out between the bar and the device; click again to put it away. Glued edges are square: only the outer corners are round. Instruments and audio effects have no CHANCE tab.</p>
+    <div class="row">
+      <div><p class="tag">PUT AWAY (75 %, SO THE TAB HAS ITS DOT)</p><div class="shot"><div class="in"><canvas id="sideShut"></canvas>
+        <span class="pin" style="left:3%;top:9%">1</span></div></div></div>
+      <div><p class="tag">PULLED OUT</p><div class="shot"><div class="in"><canvas id="side"></canvas>
+        <span class="pin" style="left:12%;top:40%">2</span><span class="pin" style="left:12%;top:84%">3</span></div></div></div>
+    </div>
+    <div class="notes"><ol>
+      <li><b>The tab.</b> 9 by 9 dots like the other tabs: dark with a yellow % when put away, yellow when open. A white dot in its corner when CHANCE is under 100 %, so a device that skips notes shows it even put away, as the randomizer's tab does.</li>
+      <li><b>The amount.</b> 0 to 100 %, dragged up and down. It has a knob's light, lock and automation like any control. A new device starts at 100 %: every note acted on.</li>
+      <li><b>The last roll.</b> A die, lit yellow on a hit; dark, with MISS under it, on a miss.</li>
+      <li><b>On a MIDI effect</b> each note rolls once as it starts. A note that misses goes through the device untouched, and its end follows it.</li>
+      <li><b>Replaces each effect's own CHANCE</b> (ARP, REPEAT, CHORD, RANDOM NOTE, CHORALROOT, RAKE). Saved projects move their CHANCE to the tab, so they play the same.</li>
+    </ol></div>
+    <p class="cap">The bar costs every MIDI effect 16 dots of width, as an instrument's side bar does now. A device's own pages and controls are not changed by it.</p>
+  </section>
+
+  <section class="board">
+    <h2>6 ONE CHORD, MANY TRACKS</h2>
+    <p class="sub">With ROUTES, a CHORD on one track can feed others. HARMONOSCOPE on each shows what that track gets.</p>
+    <table><thead><tr><th>Track</th><th>Its MIDI effects</th><th>HARMONOSCOPE shows</th></tr></thead><tbody>
+      <tr><td>3 KEYS (hears the keyboard)</td><td>CHORD → HARMONOSCOPE → synth</td><td>The whole chord: A♭maj7♯11</td></tr>
+      <tr><td>7 LEAD (hears track 3)</td><td>ARP → HARMONOSCOPE → synth</td><td>The same chord, as the arpeggio's notes build it</td></tr>
+      <tr><td>2 BASS (hears track 3)</td><td>MONO → HARMONOSCOPE → synth</td><td>One note, AB, as R of the chord before it in history</td></tr>
+    </tbody></table>
+  </section>
+
+  <section class="board">
+    <h2>7 ON THE MOVE</h2>
+    <p class="sub">Drawn at the Move's size (128 by 64 dots), in its 5x7 face, which has small letters. They follow the same progression as the page. At rest: the device's header, the chord as big as it fits, and a keyboard. Knobs: K1 FORMAT, K2 HOLD, K3 HISTORY, and K4 DO (MOVABLE or FIXED) only while the format is SOLFEGE; the others do nothing. The pads light the chord's notes, so it can be played from them.</p>
+    <div class="row">
+      <div><p class="tag">AT REST: NAME</p><div class="shot"><div class="in"><canvas id="mv1"></canvas>
+        <span class="pin" style="left:50%;top:8%">1</span><span class="pin" style="left:88%;top:36%">2</span><span class="pin" style="left:50%;top:78%">3</span></div></div></div>
+      <div><p class="tag">AT REST: SOLFEGE (LONG: IT RUNS ALONG)</p><div class="shot"><div class="in"><canvas id="mv2"></canvas></div></div></div>
+      <div><p class="tag">K1 TOUCHED: FORMAT</p><div class="shot"><div class="in"><canvas id="mv3"></canvas><span class="pin" style="left:24%;top:50%">4</span></div></div></div>
+      <div><p class="tag">K3 TURNED: HISTORY, TWO BACK</p><div class="shot"><div class="in"><canvas id="mv4"></canvas><span class="pin" style="left:24%;top:50%">5</span></div></div></div>
+      <div><p class="tag">THE PADS (CHROMATIC LAYOUT)</p><div class="shot"><div class="in"><canvas id="mv5"></canvas><span class="pin" style="left:6%;top:12%">6</span></div></div></div>
+    </div>
+    <div class="notes"><ol>
+      <li><b>The header</b> says HARMONOSCOPE at the left and the format at the right (NAME, NOTES, DEGREES, ROMAN, SOLFEGE), in the small face, as every device page has.</li>
+      <li><b>The chord, three times the face's size.</b> One size always: a name too long for the screen runs along and back, never shrinks (A♭maj7♯11 fits; solfege often runs). A note alone (CHANCE missed) is just its name.</li>
+      <li><b>The keyboard</b>, two octaves, C to B. A lit white key is filled; a lit black key is hollow. Notes outside the two octaves are drawn an octave in.</li>
+      <li><b>A knob's card</b> as every knob has: its name and K1 in the bar, a picture that moves, the value at twice the size, a bar. FORMAT's picture is the chord written the way that value would write it. K2 HOLD's card says ON or OFF; its light is lit when on.</li>
+      <li><b>HISTORY</b> turns back through the last 16 chords: the card shows how far back and that chord, and the rest screen keeps it until K3 is turned back to 0 (NOW). The screen reader says it too.</li>
+      <li><b>The pads</b> light the chord's notes in the layout in use: the root white, the others the track's colour. Drawn here in the chromatic layout, rows a fourth apart. Every chord can be played straight off the pads, wherever its notes are.</li>
+    </ol></div>
+    <p class="cap">The screen reader says each new chord in words: "D minor seven flat five", "A flat major seven sharp eleven", "G seven flat nine"; with ROMAN, "two half-diminished seven". It waits for a chord to settle (the same short time that names an arpeggio as it builds), so it does not talk over every note.</p>
+  </section>
+
+  <section class="board">
+    <h2>QUESTIONS FOR YOU</h2>
+    <table class="q"><tbody>
+      <tr><td>1</td><td><b>Small letters: decided.</b> Chord names, Roman numerals and the history are written in the page's 5x7 face, which has small letters (Dm7 against DM7), with ♭, ♯ and ø drawn to match. Every other word on the devices stays Silkscreen.</td></tr>
+      <tr><td>2</td><td><b>The key it reads in: decided.</b> The project's key, at the top of the page.</td></tr>
+      <tr><td>3</td><td><b>How a note counts toward a chord: decided.</b> An arpeggio is named as it builds: notes held together, plus notes played within a short time of each other, count as one chord.</td></tr>
+      <tr><td>4</td><td><b>The name: decided.</b> HARMONOSCOPE.</td></tr>
+      <tr><td>5</td><td><b>The Move: drawn in section 7.</b> Built with the page version, or after it?</td></tr>
+      <tr><td>6</td><td><b>CHANCE on instruments and audio effects: decided.</b> None. CHANCE is a MIDI effect's tab only.</td></tr>
+      <tr><td>7</td><td><b>The CHANCE MIDI effect: decided.</b> It stays, and it drops notes. A CHANCE tab on another MIDI effect never drops a note: on a miss only that effect does not happen, and the note goes on down the chain.</td></tr>
+      <tr><td>8</td><td><b>Solfege: decided.</b> Both, as a choice on the device: MOVABLE DO (DO is the project key's tonic, with ME, LE, TE for the flat third, sixth and seventh) or FIXED DO (C is always DO). The button appears at the right of the HISTORY label on the page only while SOLFEGE is chosen; on the Move it is K4, only in SOLFEGE. In C minor, as drawn, the two give the same syllables; in any other key they differ.</td></tr>
+    </tbody></table>
+  </section>
+
+  <section class="board">
+    <h2>WHAT IT TAKES</h2>
+    <table><tbody>
+      <tr><td>Naming chords in the engine: about 60 kinds, inversions and slash chords, spelled right (A♭, not G♯, in D MIN7♭5)</td><td class="t">2–3 h</td></tr>
+      <tr><td>HARMONOSCOPE on the page: name, keyboard, formats, history, HOLD</td><td class="t">2–3 h</td></tr>
+      <tr><td>The Info box texts, made from the intervals</td><td class="t">1 h</td></tr>
+      <tr><td>The expanded view</td><td class="t">1–2 h</td></tr>
+      <tr><td>CHORD's new well and the MANUAL mode</td><td class="t">1–2 h</td></tr>
+      <tr><td>The CHANCE tab and strip on every device, moving saved CHANCE values to it</td><td class="t">3–4 h</td></tr>
+    </tbody></table>
+  </section>
+</div>
+
+<script>
+// ---------------------------------------------------------------- the page's colours (docs/DESIGN-LOOK.md)
+const PAPER="#0f1219",PANEL="#1a1e2a",WELL="#0b0d13",OFF="#2c3242",GREY="#3a4256",DIM="#9aa1b5",INK="#eae6d4",YEL="#f2d22e",TK="#f25fa7",ORA="#f07a28",CYA="#2cc6d2";
+const NN=["C","D♭","D","E♭","E","F","G♭","G","A♭","A","B♭","B"];
+// the progression: notes (MIDI), names in each format, the ladder, and the Info box's lines
+const P=[
+ {n:[48,51,55,58,62],nm:"Cm9",nt:"C E♭ G B♭ D",dg:["R","♭3","5","♭7","9"],ro:"i9",sh:"Cm9",
+  iv:[["R","C",0,"ROOT"],["♭3","E♭",3,"MINOR THIRD"],["5","G",7,"FIFTH"],["♭7","B♭",10,"MINOR SEVENTH"],["9","D",14,"NINTH (2ND + OCTAVE)"]],
+  why:"THE MINOR THIRD MAKES IT MINOR. THE MINOR SEVENTH MAKES IT A SEVENTH CHORD, AND THE 9 IS THE SECOND NOTE OF THE SCALE AN OCTAVE UP, ON TOP."},
+ {n:[44,48,51,55,62],nm:"A♭maj7♯11",nt:"A♭ C E♭ G D",dg:["R","3","5","7","♯11"],ro:"VImaj7♯11",sh:"A♭M7♯11",
+  iv:[["R","A♭",0,"ROOT"],["3","C",4,"MAJOR THIRD"],["5","E♭",7,"FIFTH"],["7","G",11,"MAJOR SEVENTH"],["♯11","D",18,"SHARP ELEVENTH"]],
+  why:"MAJ7 IS A MAJOR SEVENTH: ONE SEMITONE UNDER THE OCTAVE. ♯11 IS THE FOURTH RAISED A SEMITONE, AN OCTAVE UP: THE BRIGHT, FLOATING LYDIAN SOUND."},
+ {n:[50,53,56,60],nm:"Dm7♭5",nt:"D F A♭ C",dg:["R","♭3","♭5","♭7"],ro:"iiø7",sh:"Dm7♭5",
+  iv:[["R","D",0,"ROOT"],["♭3","F",3,"MINOR THIRD"],["♭5","A♭",6,"FLAT FIFTH"],["♭7","C",10,"MINOR SEVENTH"]],
+  why:"A MINOR THIRD AND A FLAT FIFTH MAKE A DIMINISHED TRIAD. ADD A MINOR SEVENTH AND IT IS HALF-DIMINISHED, WRITTEN ø. IT LEANS HARD TOWARD THE NEXT CHORD."},
+ {n:[43,47,50,53,56],nm:"G7♭9",nt:"G B D F A♭",dg:["R","3","5","♭7","♭9"],ro:"V7♭9",sh:"G7♭9",out:[47],
+  iv:[["R","G",0,"ROOT"],["3","B",4,"MAJOR THIRD (NOT IN C MINOR)"],["5","D",7,"FIFTH"],["♭7","F",10,"MINOR SEVENTH"],["♭9","A♭",13,"FLAT NINTH"]],
+  why:"MAJOR THIRD + MINOR SEVENTH IS A DOMINANT SEVENTH: IT WANTS TO GO HOME TO C. ITS B IS NOT IN C MINOR; BORROWING IT IS WHAT MAKES THE PULL SO STRONG."},
+ {n:[46,51,55],nm:"E♭/B♭",nt:"B♭ E♭ G",dg:["5","R","3"],ro:"III6/4",sh:"E♭/B♭",
+  iv:[["5","B♭",-5,"FIFTH, IN THE BASS"],["R","E♭",0,"ROOT"],["3","G",4,"MAJOR THIRD"]],
+  why:"AN E♭ MAJOR CHORD WITH ITS FIFTH, B♭, AT THE BOTTOM. THE SLASH NAMES THE BASS NOTE: CHORD / BASS."},
+ {n:[47,51,54,58],nm:"Bmaj7",nt:"B D♯ F♯ A♯",dg:["R","3","5","7"],ro:"OUT",sh:"Bmaj7",out:[47,54,58],
+  iv:[["R","B",0,"ROOT (NOT IN C MINOR)"],["3","D♯",4,"MAJOR THIRD"],["5","F♯",7,"FIFTH (NOT IN C MINOR)"],["7","A♯",11,"MAJOR SEVENTH (NOT IN C MINOR)"]],
+  why:"THREE OF ITS FOUR NOTES ARE OUTSIDE C MINOR: A COLOUR FROM ANOTHER KEY. ITS D♯ IS C MINOR'S E♭, SPELLED FOR B."},
+];
+let doFixed=false,at=0,held=null,hist=[],holdOn=true,fmt=0,tick=0;
+const FMT=["NAME","NOTES","DEGREES","ROMAN","SOLFEGE"];
+// solfege, movable DO with DO as the key's tonic (C here), chromatic syllables spelled from the note's name
+const SOLF={"C":"DO","C♯":"DI","D♭":"RA","D":"RE","D♯":"RI","E♭":"ME","E":"MI","F":"FA","F♯":"FI","G♭":"SE","G":"SOL","G♯":"SI","A♭":"LE","A":"LA","A♯":"LI","B♭":"TE","B":"TI"};
+const solf=(c)=>c.nt.split(" ").map((n)=>SOLF[n]||n).join(" ");
+function line(c){return [c.nm,c.nt,c.dg.join(" "),c.ro==="OUT"?"out of key":c.ro,solf(c)][fmt]}
+
+// ---------------------------------------------------------------- the page's 5x7 face (web/js/font5.js), which has small
+// letters: chord names, Roman numerals and history are written in it, as typed names are (ntext); proportional, as SANS
+const FONT5=[[0,0,0,0,0],[0,0,95,0,0],[0,7,0,7,0],[20,127,20,127,20],[36,42,127,42,18],[35,19,8,100,98],[54,73,86,32,80],[0,8,7,3,0],[0,28,34,65,0],[0,65,34,28,0],[42,28,127,28,42],[8,8,62,8,8],[0,128,112,48,0],[8,8,8,8,8],[0,0,96,96,0],[32,16,8,4,2],[62,81,73,69,62],[0,66,127,64,0],[114,73,73,73,70],[33,65,73,77,51],[24,20,18,127,16],[39,69,69,69,57],[60,74,73,73,49],[65,33,17,9,7],[54,73,73,73,54],[70,73,73,41,30],[0,0,20,0,0],[0,64,52,0,0],[0,8,20,34,65],[20,20,20,20,20],[0,65,34,20,8],[2,1,89,9,6],[62,65,93,89,78],[124,18,17,18,124],[127,73,73,73,54],[62,65,65,65,34],[127,65,65,65,62],[127,73,73,73,65],[127,9,9,9,1],[62,65,65,81,115],[127,8,8,8,127],[0,65,127,65,0],[32,64,65,63,1],[127,8,20,34,65],[127,64,64,64,64],[127,2,28,2,127],[127,4,8,16,127],[62,65,65,65,62],[127,9,9,9,6],[62,65,81,33,94],[127,9,25,41,70],[38,73,73,73,50],[3,1,127,1,3],[63,64,64,64,63],[31,32,64,32,31],[63,64,56,64,63],[99,20,8,20,99],[3,4,120,4,3],[97,89,73,77,67],[0,127,65,65,65],[2,4,8,16,32],[0,65,65,65,127],[4,2,1,2,4],[64,64,64,64,64],[0,3,7,8,0],[32,84,84,120,64],[127,40,68,68,56],[56,68,68,68,40],[56,68,68,40,127],[56,84,84,84,24],[0,8,126,9,2],[24,164,164,156,120],[127,8,4,4,120],[0,68,125,64,0],[32,64,64,61,0],[127,16,40,68,0],[0,65,127,64,0],[124,4,120,4,120],[124,8,4,4,120],[56,68,68,68,56],[252,24,36,36,24],[24,36,36,24,252],[124,8,4,4,8],[72,84,84,84,36],[4,4,63,68,36],[60,64,64,32,124],[28,32,64,32,28],[60,64,48,64,60],[68,40,16,40,68],[76,144,144,144,124],[68,100,84,76,68],[0,8,54,65,0],[0,0,119,0,0],[0,65,54,8,0],[2,1,2,4,2]];
+const EXTRA={"♭":["#...","#...","#.#.","##.#","#..#","#.#.","##.."],"♯":[".#.#.",".#.#.","#####",".#.#.","#####",".#.#.",".#.#."],"ø":["....#",".###.","#..##","#.#.#","##..#",".###.","#...."],"—":["....","....","....","####","....","....","...."]};
+function f5cols(ch){if(EXTRA[ch]){const r=EXTRA[ch];return [...Array(r[0].length)].map((_,cx)=>r.reduce((v,row,y)=>v|(row[cx]==="#"?1<<y:0),0))}
+  const i=ch.charCodeAt(0)-32,gl=FONT5[i];if(!gl||i===0)return [0,0,0];if(i>=16&&i<=25)return gl;let a=0,e=4;while(a<4&&!gl[a])a++;while(e>a&&!gl[e])e--;return gl.slice(a,e+1)}
+function f5w(s,k=1){let w=0;for(const ch of s)w+=f5cols(ch).length+1;return (w-1)*k}
+function f5(g,s,x,y,col,k=1,al="l"){if(al==="c")x=Math.round(x-f5w(s,k)/2);if(al==="r")x=Math.round(x-f5w(s,k));g.fillStyle=col;
+  for(const ch of s){const q=f5cols(ch);q.forEach((bits,cx)=>{for(let yy=0;yy<8;yy++)if(bits>>yy&1)g.fillRect(x+cx*k,y+yy*k,k,k)});x+=(q.length+1)*k}}
+// ---------------------------------------------------------------- pixel drawing, at the page's dot size
+function mk(id,w,h,s){const c=document.getElementById(id);c.width=w;c.height=h;c.style.width=w*s+"px";c.style.height=h*s+"px";const g=c.getContext("2d");g.imageSmoothingEnabled=false;c._s=s;return g}
+function rr(g,x,y,w,h,col,r=2){g.fillStyle=col;g.fillRect(x+r,y,w-2*r,h);g.fillRect(x,y+r,w,h-2*r);if(r>1){g.fillRect(x+1,y+1,w-2,h-2)}}
+function panel(g,x,y,w,h,edge){rr(g,x,y,w,h,edge);rr(g,x+1,y+1,w-2,h-2,PANEL);if(edge!==GREY){rr(g,x+1,y+1,w-2,h-2,edge);rr(g,x+2,y+2,w-4,h-4,PANEL)}}
+function well(g,x,y,w,h,edge){g.fillStyle=edge;g.fillRect(x,y,w,h);g.fillStyle=WELL;g.fillRect(x+1,y+1,w-2,h-2)}
+// ♭ and ♯ drawn as dots (Silkscreen has neither ♭ nor small letters)
+const FLAT=["1000","1000","1110","1001","1010","1100"],SHARP=["01010","11111","01010","11111","01010"];
+function glyph(g,b,x,y,sz){const k=sz/8;for(let r=0;r<b.length;r++)for(let c=0;c<b[r].length;c++)if(b[r][c]==="1")g.fillRect(x+c*k,y+(r+(b===SHARP?0.5:0))*k*(5/6)*1.2,k,k);return (b[0].length+1)*k}
+function tw(g,s,sz){g.font=sz+"px Silkscreen";let w=0;for(const ch of s){if(ch==="♭")w+=5*sz/8;else if(ch==="♯")w+=6*sz/8;else w+=g.measureText(ch).width}return w}
+function text(g,s,x,y,col,sz=8,al="l"){g.font=sz+"px Silkscreen";g.textBaseline="top";g.fillStyle=col;if(al==="c")x=Math.round(x-tw(g,s,sz)/2);if(al==="r")x=Math.round(x-tw(g,s,sz));
+  for(const ch of s){if(ch==="♭")x+=glyph(g,FLAT,x,y+sz*0.1,sz);else if(ch==="♯")x+=glyph(g,SHARP,x,y+sz*0.15,sz);else if(ch==="ø"){g.fillText("O",x,y);g.fillRect(x+1,y+sz*0.62,g.measureText("O").width-2,1);x+=g.measureText("O").width}else{g.fillText(ch,x,y);x+=g.measureText(ch).width}}}
+function button(g,x,y,w,label,on,col){if(on){rr(g,x,y,w,11,col,1);text(g,label,x+w/2,y+2,PAPER,8,"c")}else{rr(g,x,y,w,11,OFF,1);text(g,label,x+w/2,y+2,col,8,"c")}}
+function chip(g,x,y,lv){const c=[ORA,ORA,YEL,YEL,CYA,CYA];for(let i=0;i<6;i++){g.fillStyle=i<lv?c[i]:OFF;g.fillRect(x+i*4,y,3,5)}}
+function knob(g,cx,cy,v,col,lab,val){text(g,lab,cx,cy-18,DIM,8,"c");g.strokeStyle=OFF;g.lineWidth=2;g.beginPath();g.arc(cx,cy,8,0.75*Math.PI,2.25*Math.PI);g.stroke();g.strokeStyle=col;g.beginPath();g.arc(cx,cy,8,0.75*Math.PI,(0.75+1.5*v)*Math.PI);g.stroke();
+  g.fillStyle=OFF;g.beginPath();g.arc(cx,cy,5,0,7);g.fill();g.fillStyle=INK;const a=(0.75+1.5*v)*Math.PI;g.fillRect(Math.round(cx+Math.cos(a)*3)-1,Math.round(cy+Math.sin(a)*3)-1,2,2);text(g,val,cx,cy+11,INK,8,"c")}
+// a keyboard from lo to hi (MIDI), white key width kw; lit notes get their degree under them
+function keys(g,x,y,lo,hi,kw,kh,c,lab){
+  const wx={},isB=(m)=>[1,3,6,8,10].includes(m%12);let n=0;for(let m=lo;m<=hi;m++)if(!isB(m)){wx[m]=x+n*kw;n++}
+  const lit=new Set(c?c.n:[]),out=new Set(c&&c.out||[]);
+  for(let m=lo;m<=hi;m++)if(!isB(m)){g.fillStyle=lit.has(m)?TK:"#c9c5b6";g.fillRect(wx[m],y,kw-1,kh)}
+  const bw=Math.max(3,Math.round(kw*0.6)),bh=Math.round(kh*0.6);
+  for(let m=lo;m<=hi;m++)if(isB(m)){const bx=wx[m-1]+kw-Math.floor(bw/2)-1;g.fillStyle=lit.has(m)?TK:WELL;g.fillRect(bx,y,bw,bh);if(lit.has(m)){g.fillStyle=WELL;g.fillRect(bx,y+bh,bw,1)}wx[m]=bx-(kw-bw)/2}
+  if(!c||!lab)return;let last=-99,row=0;
+  c.n.forEach((m,i)=>{const cx=wx[m]+kw/2-0.5,d=c.dg[i];row=cx-last<14?1-row:0;last=cx;text(g,d,cx,y+kh+3+row*9,out.has(m)?YEL:INK,8,"c")});
+  return n*kw}
+// ---------------------------------------------------------------- the devices
+const PIN=["..###..","..###..","..###..",".#####.","#######","...#...","...#...","...#...","...#..."];
+function holdBtn(g,x,y,w,on){rr(g,x,y,15,15,on?TK:OFF,1);const ix=x+4,iy=y+3;g.fillStyle=on?PAPER:TK;PIN.forEach((row,r)=>{for(let i=0;i<7;i++)if(row[i]==="#")g.fillRect(ix+i,iy+r,1,1)})}
+// a mode group: one bar split into segments; only its two outer ends have round corners, the inner joins are square,
+// with a dark line between neighbours. widths: each segment's own width (they add up to the bar)
+function seg(g,x,y,ws,labels,sel,col,h=11){let sx=x;const W2=ws.reduce((a,b)=>a+b,0);
+  labels.forEach((t,i)=>{const w=ws[i],on=sel===i;g.fillStyle=on?col:OFF;g.fillRect(sx,y,w,h);if(i>0){g.fillStyle=PANEL;g.fillRect(sx,y,1,h)}
+    text(g,t,sx+(i>0?1:0)+(w-(i>0?1:0))/2,y+2,on?PAPER:col,8,"c");sx+=w});
+  g.fillStyle=PANEL;for(const [cx,cy] of [[x,y],[x,y+h-1],[x+W2-1,y],[x+W2-1,y+h-1]])g.fillRect(cx,cy,1,1)}
+function chordView(g,x,y,c,chosen){const W=262,H=156;panel(g,x,y,W,H,chosen?TK:GREY);
+  text(g,"♪ HARMONOSCOPE",x+6,y+3,INK);chip(g,x+W-30,y+4,c?4:0);
+  well(g,x+6,y+15,W-12,34,TK);f5(g,c?line(c):"—",x+12,y+18,INK,2);text(g,"IN C MINOR",x+W-12,y+38,DIM,8,"r");text(g,c?(fmt===1?solf(c):c.nt):"",x+12,y+38,DIM);
+  well(g,x+6,y+53,W-12,52,GREY);keys(g,x+10,y+57,36,71,11,24,c,true);
+  seg(g,x+6,y+109,[50,50,50,50,50],FMT,fmt,TK);
+  text(g,"HISTORY",x+6,y+124,DIM);if(fmt===4)button(g,x+W-70,y+121,64,doFixed?"FIXED DO":"MOVABLE DO",false,TK);
+  holdBtn(g,x+W-21,y+134,15,holdOn);for(let i=0;i<4;i++){const hx=x+6+i*57,h=hist[hist.length-4+i];rr(g,hx,y+134,55,15,h!==undefined?"#232837":OFF,1);
+    if(h!==undefined){const now=held!==null?h===held&&hist.length-4+i===hist.lastIndexOf(held):hist.length-4+i===hist.length-1;if(now){g.strokeStyle=INK;g.lineWidth=1;g.strokeRect(hx+0.5,y+134.5,54,14)}f5(g,chordOf(h).sh,hx+28,y+137,now?INK:DIM,1,"c")}}
+  return W}
+// the CHANCE tab: a 17-dot bar glued to a device's LEFT edge, as the track's tab bar is glued to the rack; its tab pulls out
+// the CHANCE strip between the bar and the device. Glued edges are square and share one line; only the outer corners round.
+// A white dot on the tab: put away, and working (under 100 %)
+const SBW=17,CSW=44,CHC=YEL,PCT=["##.....#.","##....#..",".....#...","....#....","...#.....","..#......",".#.....##","#......##","........."];
+let roll=1;
+function gp(g,x,y,w,h,edge,L,R){g.fillStyle=edge;g.fillRect(x,y,w,h);g.fillStyle=PANEL;g.fillRect(x+1,y+1,w-2,h-2);
+  if(edge!==GREY){g.fillStyle=edge;g.fillRect(x+1,y+1,w-2,1);g.fillRect(x+1,y+h-2,w-2,1);if(L)g.fillRect(x+1,y+1,1,h-2);if(R)g.fillRect(x+w-2,y+1,1,h-2)}
+  g.fillStyle=PAPER;const cut=(cx,cy,dx,dy)=>{g.fillRect(cx,cy,1,1);g.fillRect(cx+dx,cy,1,1);g.fillRect(cx,cy+dy,1,1)};
+  if(L){cut(x,y,1,1);cut(x,y+h-1,1,-1)}if(R){cut(x+w-1,y,-1,1);cut(x+w-1,y+h-1,-1,-1)}}
+function chanceBar(g,x,y,open,v){gp(g,x,y,SBW,156,GREY,true,false);
+  rr(g,x+2,y+2,SBW-4,19,open?CHC:OFF,1);PCT.forEach((row,r)=>{for(let i=0;i<9;i++)if(row[i]==="#"){g.fillStyle=open?PAPER:CHC;g.fillRect(x+4+i,y+7+r,1,1)}});
+  if(!open&&v<1){g.fillStyle=INK;g.fillRect(x+12,y+3,2,2)}
+  if(!open)return SBW-1;
+  const sx=x+SBW-1;gp(g,sx,y,CSW,156,GREY,false,false);
+  text(g,"CHANCE",sx+CSW/2,y+3,INK,8,"c");well(g,sx+8,y+16,CSW-16,90,CHC);const h=Math.round(86*v);g.fillStyle=CHC;g.fillRect(sx+10,y+18+86-h,CSW-20,h);g.fillStyle=INK;g.fillRect(sx+9,y+18+86-h,CSW-18,2);
+  text(g,Math.round(v*100)+" %",sx+CSW/2,y+111,INK,8,"c");
+  // the last roll: a die, lit on a hit; dark with MISS on a miss
+  const dx=sx+CSW/2-10;rr(g,dx,y+124,20,20,roll?CHC:OFF,2);g.fillStyle=roll?PAPER:DIM;for(const [ex,ey] of [[4,4],[14,4],[9,9],[4,14],[14,14]])g.fillRect(dx+ex-1,y+124+ey-1,3,3);
+  if(!roll)text(g,"MISS",sx+CSW/2,y+146,YEL,8,"c");
+  return SBW+CSW-2}
+function chordAfter(g,x,y,c,chosen,mode=0,side=0){const W=264,H=156,x0=x;
+  if(side)x+=chanceBar(g,x,y,side===2,0.75);
+  if(side)gp(g,x,y,W,H,chosen?TK:GREY,false,true);else panel(g,x,y,W,H,chosen?TK:GREY);
+  text(g,"♪ CHORD",x+6,y+3,INK);chip(g,x+W-30,y+4,c?5:0);
+  seg(g,x+6,y+15,[38,54,48],["BASIC","INTERVAL","MANUAL"],mode,TK);
+  well(g,x+6,y+29,252,66,TK);f5(g,c?c.nm:"",x+10,y+32,INK,1);keys(g,x+18,y+44,36,71,11,26,c,true);
+  if(mode===0){text(g,"CHORD",x+6,y+102,DIM);f5(g,P[at].nm.replace(/^[A-G][♭♯]?/,"").replace("/B♭","major")||"major",x+6,y+111,TK);
+    text(g,"ROOT",x+96,y+102,DIM);text(g,"FROM NOTE",x+96,y+111,TK);knob(g,x+226,y+130,0.18,TK,"BALANCE","40");
+    text(g,"36 NAMED CHORDS",x+6,y+136,DIM)}
+  else{const s=P[at],r=s.n[Math.max(0,s.dg.indexOf("R"))],ns=s.n.filter(m=>m!==r).map(m=>m-r);
+    for(let i=0;i<6;i++){const v=ns[i];knob(g,x+26+i*42,y+124,v===undefined?0:(v+24)/48,v===undefined?GREY:TK,"N"+(i+1),v===undefined?"OFF":(v>0?"+":"")+v)}}
+  return x+W-x0}
+function stubSynth(g,x,y,w){panel(g,x,y,w,156,GREY);text(g,"∿ SUB > LEAD",x+6,y+3,INK);well(g,x+6,y+15,w-12,40,CYA);g.strokeStyle=CYA;g.lineWidth=1;g.beginPath();for(let i=0;i<w-16;i++){g.lineTo(x+8+i,y+48-((i*3)%34))}g.stroke()}
+// ---------------------------------------------------------------- the expanded view
+function bigView(g,c){const W=560,H=300;g.fillStyle=PAPER;g.fillRect(0,0,W,H);panel(g,0,0,W,H,TK);
+  text(g,"♪ HARMONOSCOPE",6,3,INK);text(g,"⤡ CLOSE",W-8,3,DIM,8,"r");
+  well(g,6,15,330,60,TK);f5(g,c?c.nm:"",14,20,INK,3);text(g,c?c.nt:"",14,54,DIM,8);text(g,"IN C MINOR",328,22,DIM,8,"r");f5(g,c?(c.ro==="OUT"?"out of key":c.ro):"",328,54,c&&c.ro==="OUT"?YEL:TK,1,"r");
+  well(g,342,15,W-348,170,GREY);text(g,"THE LADDER",348,19,DIM);
+  if(c)c.iv.forEach((r,i)=>{const yy=34+i*28,o=c.out&&c.out.includes(c.n[i]);rr(g,348,yy,W-360,24,"#141824",1);text(g,r[0],356,yy+3,o?YEL:TK,16);text(g,r[1],400,yy+3,INK,8);text(g,SOLF[r[1]]||"",W-14,yy+3,DIM,8,"r");text(g,(r[2]>=0?"+":"")+r[2]+" SEMITONES",440,yy+3,DIM,8);text(g,r[3],400,yy+13,DIM,8)});
+  well(g,6,80,330,105,GREY);keys(g,12,86,36,71,15,62,c,true);
+  text(g,"PROGRESSION",6,192,DIM);const L=hist.slice(-10);
+  for(let i=0;i<10;i++){const hx=6+i*55,h=L[i];rr(g,hx,204,51,40,OFF,1);if(h!==undefined){const cc=chordOf(h),last=i===L.length-1;if(last){g.strokeStyle=INK;g.strokeRect(hx+0.5,204.5,50,39)}f5(g,cc.ro==="OUT"?"out":cc.ro.replace("maj7♯11",""),hx+26,209,cc.ro==="OUT"?YEL:TK,1,"c");f5(g,cc.sh,hx+26,224,last?INK:DIM,1,"c")}}
+  seg(g,6,256,[62,62,62,62,62],FMT,fmt,TK);text(g,c?"SOLFEGE: "+solf(c):"",14,64,DIM,8);holdBtn(g,W-21,254,15,holdOn);text(g,"CLICK A CHORD TO HOLD IT",6,276,DIM)}
+// ---------------------------------------------------------------- the Info box text, made from the intervals
+function info(c){if(!c)return"";const st=[];for(let i=1;i<c.iv.length;i++)st.push(c.iv[i][2]-c.iv[i-1][2]);
+  return '<span class="h">INFO</span><span style="text-transform:none">'+c.nm+'</span>'+(c.ro==="iiø7"?" (HALF-DIMINISHED, ø)":"")+"\nNOTES: "+c.nt+"\nSOLFEGE: "+solf(c)+"\n\n"+c.iv.map(r=>"- "+r[0].padEnd(4)+r[1].padEnd(3)+" "+(r[2]>=0?"+":"")+r[2]+": "+r[3]).join("\n")+"\n\n"+c.why+'\n\n<span class="d">TO PLAY IT: '+c.iv[0][1]+", THEN UP "+st.join(", ")+" SEMITONES.</span>"}
+// ---------------------------------------------------------------- frames
+const gR=mk("rack",754,164,2),gC=mk("close",270,164,4),gB=mk("big",560,300,2),gA=mk("after",270,164,2),gM=mk("manual",270,164,2),gS=mk("side",330,164,2),gK=mk("sideShut",288,164,2);
+function one(c){const i=Math.max(0,c.dg.indexOf("R")),nm=c.iv.find(r=>r[0]==="R")[1];
+  return {n:[c.n[i]],nm:nm+" (one note)",nt:nm,dg:["R"],ro:"—",sh:nm,iv:[["R",nm,0,"THE NOTE PLAYED"]],
+  why:"NOT A CHORD: CHORD'S CHANCE MISSED ITS ROLL, SO THE NOTE WENT THROUGH CHORD UNTOUCHED."}}
+function chordOf(h){return h>=0?P[h]:one(P[-1-h])}
+function frame(){const c=held!==null?chordOf(held):(roll?P[at]:one(P[at]));
+  gR.fillStyle=PAPER;gR.fillRect(0,0,999,999);chordAfter(gR,4,4,c,false,0,2);chordView(gR,334,4,c,true);stubSynth(gR,600,4,150);
+  gC.fillStyle=PAPER;gC.fillRect(0,0,999,999);chordView(gC,4,4,c,true);
+  gA.fillStyle=PAPER;gA.fillRect(0,0,999,999);chordAfter(gA,3,4,c,true,0);gM.fillStyle=PAPER;gM.fillRect(0,0,999,999);chordAfter(gM,3,4,c,true,2);gS.fillStyle=PAPER;gS.fillRect(0,0,999,999);chordAfter(gS,4,4,c,true,0,2);gK.fillStyle=PAPER;gK.fillRect(0,0,999,999);chordAfter(gK,4,4,c,true,0,1);
+  bigView(gB,c);document.getElementById("info").innerHTML=info(c)}
+let n5=0;function step(){if(held!==null)return;roll=++n5%5!==0;at=(at+1)%P.length;hist.push(roll?at:-1-at);if(hist.length>12)hist.shift();fmt=Math.floor(tick++/6)%5;frame()}
+document.getElementById("rack").addEventListener("click",(e)=>{const cv=e.currentTarget,s=cv._s,r=cv.getBoundingClientRect(),x=(e.clientX-r.left)/s-334,y=(e.clientY-r.top)/s-4;
+  if(y>=134&&y<149&&x>=6){const i=Math.floor((x-6)/57),k=hist.length-4+i;if(i<4&&hist[k]!==undefined){held=(k===hist.length-1&&held!==null)?null:hist[k];frame()}}
+  if(y>=109&&y<120&&x>=6&&x<256){fmt=Math.floor((x-6)/50);tick=fmt*6;frame()}});
+
+// ---------------------------------------------------------------- the Move: 128 x 64, one colour, the 5x7 face
+const MW=128,MH=64,ON="#e8e8e8",DK="#000";
+function mvKeys(g,y,h,c){const lo=48,hi=71,kw=9,isB=(m)=>[1,3,6,8,10].includes(m%12),pcs=new Set((c?c.n:[]).map(m=>{while(m<lo)m+=12;while(m>hi)m-=12;return m}));
+  let n=0;const wx={};for(let m=lo;m<=hi;m++)if(!isB(m)){wx[m]=1+n*kw;n++}
+  for(let m=lo;m<=hi;m++)if(!isB(m)){const x=wx[m];g.fillStyle=ON;g.fillRect(x,y,kw-1,h);if(!pcs.has(m)){g.fillStyle=DK;g.fillRect(x+1,y+1,kw-3,h-2)}}
+  for(let m=lo;m<=hi;m++)if(isB(m)){const x=wx[m-1]+kw-3,bh=Math.round(h*0.6);g.fillStyle=DK;g.fillRect(x-1,y,7,bh+1);g.fillStyle=ON;g.fillRect(x,y,5,bh);if(pcs.has(m)){g.fillStyle=DK;g.fillRect(x+1,y+1,3,bh-2)}}}
+function mvHeader(g,l,r){g.fillStyle=ON;g.fillRect(0,0,MW,9);f5(g,l,2,1,DK,1);f5(g,r,MW-2,1,DK,1,"r")}
+function mvBig(g,s,y,k,t){const w=f5w(s,k),room=MW-4;if(w<=room){f5(g,s,Math.round((MW-w)/2),y,ON,k);return}
+  const span=w-room,per=span*30+1200,u=(t%(2*per+1600));let off;               // runs along and back, resting at each end
+  if(u<800)off=0;else if(u<800+per)off=(u-800)/per*span;else if(u<1600+per)off=span;else off=span-(u-1600-per)/per*span;
+  g.save();g.beginPath();g.rect(2,y,room,8*k);g.clip();f5(g,s,2-Math.round(off),y,ON,k);g.restore()}
+function mvRest(g,c,fm,t){g.fillStyle=DK;g.fillRect(0,0,MW,MH);mvHeader(g,"HARMONOSCOPE",FMT[fm]);
+  const s=c?[c.sh,c.nt,c.dg.join(" "),c.ro==="OUT"?"out of key":c.ro,solf(c)][fm]:"—";mvBig(g,s,12,3,t);mvKeys(g,39,24,c)}
+function mvCard(g,name,kn,val,frac,pic,vk=2){g.fillStyle=DK;g.fillRect(0,0,MW,MH);mvHeader(g,name,"K"+kn);pic();
+  f5(g,val,126,vk===2?15:22,ON,vk,"r");g.fillStyle=ON;g.fillRect(66,36,60,9);g.fillStyle=DK;g.fillRect(67,37,58,7);g.fillStyle=ON;g.fillRect(68,38,Math.round(56*frac),5);
+  for(let i=0;i<8;i++){g.fillStyle=ON;if(i===kn-1)g.fillRect(12+i*15,57,9,4);else g.fillRect(12+i*15,59,9,1)}}
+function mvPads(g,c){g.fillStyle="#111";g.fillRect(0,0,g.canvas.width,g.canvas.height);const pcs=new Set((c?c.n:[]).map(m=>m%12)),root=c?c.n[Math.max(0,c.dg.indexOf("R"))]%12:-1;
+  for(let r=0;r<4;r++)for(let col=0;col<8;col++){const m=48+col+5*r,pc=m%12,x=4+col*20,y=4+(3-r)*20;
+    g.fillStyle=pc===root?"#f4f1e6":pcs.has(pc)?TK:(pc===0?"#3a3f4c":"#262a33");g.fillRect(x,y,17,17)}}
+function moveFrame(t){const c=held!==null?chordOf(held):(roll?P[at]:one(P[at]));
+  const a=document.getElementById("mv1").getContext("2d"),b=document.getElementById("mv2").getContext("2d"),k1=document.getElementById("mv3").getContext("2d"),k3=document.getElementById("mv4").getContext("2d"),pd=document.getElementById("mv5").getContext("2d");
+  mvRest(a,c,0,t);mvRest(b,c,4,t);
+  const fm=Math.floor(t/1400)%5;                                  // FORMAT's picture: the chord as each value writes it, in turn
+  mvCard(k1,"FORMAT",1,FMT[fm],fm/4,()=>{const s=[c.sh,c.nt,c.dg.join(" "),c.ro,solf(c)][fm];k1.save();k1.beginPath();k1.rect(2,12,60,42);k1.clip();f5(k1,s,4,18,ON,1);mvKeysMini(k1,4,32,c);k1.restore()},1);
+  const L=hist.length,h2=L>=3?hist[L-3]:hist[0],c2=chordOf(h2);
+  mvCard(k3,"HISTORY",3,"-2",2/15,()=>{f5(k3,c2.sh,4,16,ON,2);mvKeysMini(k3,4,36,c2)});
+  mvPads(pd,c)}
+function mvKeysMini(g,x,y,c){const pcs=new Set(c.n.map(m=>m%12)),isB=(m)=>[1,3,6,8,10].includes(m);let n=0;const wx={};
+  for(let m=0;m<12;m++)if(!isB(m)){wx[m]=x+n*8;n++}
+  for(let m=0;m<12;m++)if(!isB(m)){g.fillStyle=ON;g.fillRect(wx[m],y,7,16);if(!pcs.has(m)){g.fillStyle=DK;g.fillRect(wx[m]+1,y+1,5,14)}}
+  for(let m=0;m<12;m++)if(isB(m)){const bx=wx[m-1]+5;g.fillStyle=DK;g.fillRect(bx-1,y,7,10);g.fillStyle=ON;g.fillRect(bx,y,5,9);if(pcs.has(m)){g.fillStyle=DK;g.fillRect(bx+1,y+1,3,7)}}}
+for(const id of ["mv1","mv2","mv3","mv4"]){const c=document.getElementById(id);c.width=MW;c.height=MH;c.style.width=MW*4+"px";c.style.height=MH*4+"px";c.style.imageRendering="pixelated";c.getContext("2d").imageSmoothingEnabled=false}
+{const c=document.getElementById("mv5");c.width=168;c.height=88;c.style.width=168*2+"px";c.style.height=88*2+"px"}
+hist=[0];document.fonts.load("8px Silkscreen").then(()=>{frame();setInterval(step,1800);const tick2=(t)=>{moveFrame(t);requestAnimationFrame(tick2)};requestAnimationFrame(tick2)});
+</script>
+</body>
+</html>
