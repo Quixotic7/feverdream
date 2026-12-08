@@ -533,6 +533,20 @@ int main(void)
         SETV(0, 0, 0, 1), SETV(0, 0, 3, 1), SETV(0, 0, 5, 0);       /* INTERVAL, on a scale of its own (C major), three notes */
         nev = 0, key(0, 62);
         ok("CHORD INTERVAL: thirds in the scale on the note's degree (D: D F A)", !strcmp(ons(0), "62 65 69"), seen(0));
+        SETV(0, 0, 0, 0), SETV(0, 0, 1, 0), SETV(0, 0, 2, 40);       /* BASIC, MAJOR, the triad: a key held while BALANCE turns */
+        PAD(0, 60, 100), run(0.05);
+        {
+            int at = nev, same;
+            char was[600];
+            SETV(0, 0, 2, 45), run(0.05);               /* the same three notes, the third fading: nothing struck again */
+            same = nev == at;
+            at = nev;
+            SETV(0, 0, 2, 0), run(0.05);                /* the root alone: the chord ends and the root is struck again */
+            snprintf(was, sizeof was, "%s", seen(at));
+            ok("CHORD: a key held, its chord struck again when BALANCE changes its notes, and not when they stay", same && strstr(was, "-64") && strstr(was, "+60") && !strstr(was, "+64"), was);
+        }
+        PAD(0, 60, 0), run(0.05);
+        ok("CHORD: the key let go ends what it struck again", sounding(0) == 0, seen(0));
     }
 
     /* ---- RANDOM NOTE (2.5) */

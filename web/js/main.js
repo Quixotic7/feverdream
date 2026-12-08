@@ -9121,6 +9121,27 @@ function chordOnC(ch, bal, B) {                          // [semitones from the 
   });
   return out;
 }
+// CHORD's balance as OMX-27 draws it (omx_disp.cpp, dispChordBalance): four figures, the root and the chord's three
+// tones. Each stands as high as it is loud; an octave up it is short, an octave down it is bigger and hollow; a tone
+// that does not sound is not there. Turning BALANCE moves them
+function balanceOf(ch, bal) {                           // [{ oct, vel }] for the root and the chord's tones (oct -10: silent)
+  const row = Math.min(22, Math.floor(bal / 10)), t = (bal - row * 10) / 10, n = (CHORDT[ch] || []).length, out = [{ oct: 0, vel: 1 }];
+  for (let k = 0; k < 3; k++) {
+    if (k >= n) { out.push({ oct: -10, vel: 0 }); continue; }
+    const cur = CBAL[row][k], nx = row < 22 ? CBAL[row + 1][k] : cur, oct = t > 0 && nx > -10 ? nx : cur, v1 = cur <= -10 ? 0 : 1, v2 = nx <= -10 ? 0 : 1;
+    out.push({ oct, vel: v1 + t * (v2 - v1) });
+  }
+  return out;
+}
+function balanceFigures(x, y, tones, c) {               // 64 wide, 34 high: the four, side by side
+  tones.forEach(({ oct, vel }, i) => {
+    if (oct <= -10 || vel <= 0) return;
+    const bx = x + i * 16 + 3, by = y + 2 + Math.round((1 - vel) * 16);
+    if (oct === 0) { rect(bx, by, 10, 16, c); rect(bx + 2, by + 2, 2, 4, PANEL); rect(bx + 6, by + 2, 2, 4, PANEL); }
+    else if (oct < 0) { rect(bx - 2, by, 14, 20, c); rect(bx, by + 2, 10, 16, PANEL); rect(bx + 2, by + 4, 2, 2, c); rect(bx + 6, by + 4, 2, 2, c); }
+    else { rect(bx, by, 10, 10, c); rect(bx + 2, by + 2, 2, 4, PANEL); rect(bx + 6, by + 2, 2, 4, PANEL); }
+  });
+}
 function drawChord(x, y, dv, m) {
   const P = (i) => m.get(i), c = MIDIC, slot = mfxSlot(dv), z = zView(slot), B = blobOf(slot);
   if (!P(15)) return;
@@ -9129,8 +9150,9 @@ function drawChord(x, y, dv, m) {
     (i) => { setInt(dv, P(0), i); say("CHORD IS " + ["BASIC", "INTERVAL", "MANUAL"][i] + "."); });
   well(x, y + 14, 243, wh, c);
   // what it plays: the last chord it made, or (none yet) the chord it makes on C
-  const tones = mode === 0 ? chordOnC(val(P(1)), val(P(2)), B).map(([st]) => st) : mode === 2 ? chordOnC(36, 0, B).map(([st]) => st) : [];
-  const pitches = z && z[0] ? Array.from({ length: z[0] }, (_, i) => z[1 + i]) : tones.map((st) => 48 + st);
+  const root = z && z[0] ? z[1] : 48, made = z && z[0] ? Array.from({ length: z[0] }, (_, i) => z[1 + i]) : [];
+  const tones = mode === 0 ? chordOnC(val(P(1)), val(P(2)), B).filter(([, v]) => v > 0).map(([st]) => st) : mode === 2 ? chordOnC(36, 0, B).map(([st]) => st) : [];
+  const pitches = mode === 1 ? made : tones.map((st) => root + st);      // (BASIC and MANUAL: what it makes on the last note played, C before one, as the knobs stand now)
   const sh = { c: null, pitches, ivs: SCALE_IV[S.state[14] | 0] || SCALE_IV[0], root: S.state[13] | 0 };
   if (pitches.length) {
     const lo = Math.min(...pitches);
@@ -9140,11 +9162,13 @@ function drawChord(x, y, dv, m) {
   }
   if (sh.c) htext(x + 4, y + 17, sh.c.name, INK); else text(x + 4, y + 17, "PLAY A NOTE", GREY);
   hsKeys(x + 6, y + 27, 36, 71, 11, wh === 66 ? 26 : 12, sh, c, wh === 66);
-  hit(x, y + 14, 243, wh, { tip: sh.c ? "CHORD makes " + sh.c.words.toUpperCase() + (z && z[0] ? ": the last chord it made" : ": its chord on C, before a note comes") : "INTERVAL: the last chord made shows here" });
+  hit(x, y + 14, 243, wh, { tip: sh.c ? "CHORD makes " + sh.c.words.toUpperCase() + (mode === 1 ? ": the last chord it made" : z && z[0] ? " on the last note played, as its knobs stand" : ": its chord on C, before a note comes") : "INTERVAL: the last chord made shows here" });
   if (mode === 0) {
     numCell(dv, P(1), x, y + 84, 90, "CHORD", c);
     text(x + 96, y + 84, "ROOT", DIM); text(x + 96, y + 93, "FROM NOTE", c); hit(x + 96, y + 84, 66, 17, { tip: "ROOT: in BASIC the chord is built on the note played" });
     knobCell(dv, P(2), x + 180, y + 96, "BALANCE", 60);
+    balanceFigures(x + 100, y + 102, balanceOf(val(P(1)), val(P(2))), c);
+    hit(x + 100, y + 102, 66, 36, { tip: "BALANCE: the root and the chord's three tones, each as high as it is loud; short an octave up, bigger and hollow an octave down, gone when silent" });
     text(x, y + 124, "36 NAMED CHORDS", DIM);
   } else if (mode === 2) {
     const sv = (v) => (v > 0 ? "+" : "") + v;

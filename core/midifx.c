@@ -225,6 +225,15 @@ static void pass(fd_zout *ctx, int s, const fd_znote *n)
     fin(ctx, n);
 }
 int z_track(const fd_zout *o) { return o->t; }
+/* for a device that strikes again what a key still held made (CHORD, cd_tick): what that key put out at this place ends;
+ * then z_as_key makes what is put out next that key's, so it ends with the key */
+static void z_restrike(fd_zout *o, int key)
+{
+    fd_zout q = *o;
+    q.in = (uint8_t)key, q.lane = -1, q.entry = 0;
+    end_in(&q, o->s, key, 1);
+}
+static void z_as_key(fd_zout *o, int key) { o->in = (uint8_t)key, o->ev = ++g_ev, o->lane = -1, o->entry = 0; }
 int z_slot(const fd_zout *o) { return o->s; }
 /* where what place s puts out goes on: past a SELECT's lane, on beyond its lanes; a SELECT's choice, into its lane */
 static int next_of(const fd_zout *o)
@@ -1094,30 +1103,59 @@ static const int8_t BAL[23][3] = {
     { -1, -1, 0 }, { -1, -1, -10 }, { -1, -1, -1 }, { -10, -1, -1 }, { 0, -1, -1 }, { 0, -10, -1 }, { 0, 0, -1 }, { 0, 0, -10 },
     { 0, 0, 0 }, { -10, 0, 0 }, { 1, 0, 0 }, { 1, -10, 0 }, { 1, 1, 0 }, { 1, 1, -10 }, { 1, 1, 1 },
 };
-typedef struct { uint8_t n, p[6], v[6]; } cd_st;         /* the last chord made, for the page's picture */
+#define CD_HELD 8
+typedef struct { uint8_t pitch, vel, hit, np, p[6]; int8_t clip; int16_t step; } cd_key;      /* a key held: what it made (hit: it passed CHANCE) */
+typedef struct { uint8_t n, p[6], v[6]; cd_key held[CD_HELD]; uint8_t nheld; } cd_st;         /* the last chord made, for the page's picture; the keys held */
+static struct { uint8_t p[6]; int n; } *g_cd_dry;     /* set: the notes a chord would be are only counted here (cd_tick) */
 static void cd_put(cd_st *c, fd_zout *out, const fd_znote *in, int pitch, int vel)
 {
     fd_znote n = *in;
     if (pitch < 0 || pitch > 127 || vel < 1)
         return;
+    if (g_cd_dry) {
+        if (g_cd_dry->n < 6)
+            g_cd_dry->p[g_cd_dry->n++] = (uint8_t)pitch;
+        return;
+    }
     if (c->n < 6)
         c->p[c->n] = (uint8_t)pitch, c->v[c->n] = (uint8_t)(vel > 127 ? 127 : vel), c->n++;
     n.pitch = (uint8_t)pitch, n.vel = (uint8_t)(vel > 127 ? 127 : vel), n.from = (uint8_t)(ZF_SLOT + z_slot(out));
     z_put(out, &n);
 }
+static void cd_make(void *st, const float *v, const fd_znote *in, fd_zout *out);
 static void cd_note(void *st, const float *v, const fd_znote *in, fd_zout *out)
+{
+    cd_st *cs = st;
+    int i, hit;
+    if (!in->vel) {                                     /* a key let go: no longer held */
+        for (i = 0; i < cs->nheld; i++)
+            if (cs->held[i].pitch == in->pitch) {
+                cs->held[i] = cs->held[--cs->nheld];
+                break;
+            }
+        return;
+    }
+    hit = roll(v[CV_CHANCE]);
+    if (!hit)
+        z_put(out, in);
+    else
+        cd_make(st, v, in, out);
+    if (cs->nheld < CD_HELD) {                          /* kept, so a change of what it makes strikes the chord again (cd_tick) */
+        cd_key *h = &cs->held[cs->nheld++];
+        h->pitch = in->pitch, h->vel = in->vel, h->hit = (uint8_t)hit, h->clip = in->clip, h->step = in->step;
+        h->np = hit ? cs->n : 0;
+        memcpy(h->p, cs->p, sizeof h->p);
+    }
+}
+/* the chord a key makes, put out (or, with g_cd_dry, only counted) */
+static void cd_make(void *st, const float *v, const fd_znote *in, fd_zout *out)
 {
     const fd_track *k = &P.t[z_track(out)];
     const int16_t *b = k->mblob[z_slot(out)];
     cd_st *cs = st;
     int i;
-    if (!in->vel)
-        return;
-    if (!roll(v[CV_CHANCE])) {
-        z_put(out, in);
-        return;
-    }
-    cs->n = 0;
+    if (!g_cd_dry)
+        cs->n = 0;
     if ((int)lroundf(v[CV_TYPE]) != 1) {                /* BASIC; MANUAL: CUSTOM's six notes, its own mode */
         const int c = (int)lroundf(v[CV_TYPE]) == 2 ? NCHORD - 1 : (int)lroundf(v[CV_CHORD]), bal = (int)lroundf(v[CV_BAL]), row = bal / 10 > 22 ? 22 : bal / 10;
         const float t = (float)(bal - row * 10) / 10.0f;
@@ -1214,6 +1252,50 @@ static void cd_note(void *st, const float *v, const fd_znote *in, fd_zout *out)
     }
 }
 
+/* a key held whose chord would now be other notes (BALANCE crossing a step, another CHORD, a lock): its chord ends and
+ * is struck again as it is now (the owner, 7 December 2026: turning BALANCE retriggers each time the notes change) */
+static int cd_same(const uint8_t *a, int na, const uint8_t *b, int nb)
+{
+    int i, j;
+    if (na != nb)
+        return 0;
+    for (i = 0; i < na; i++) {
+        for (j = 0; j < nb && b[j] != a[i]; j++)
+            ;
+        if (j == nb)
+            return 0;
+    }
+    return 1;
+}
+static void cd_tick(void *st, const float *v, int64_t from, int64_t to, fd_zout *out)
+{
+    cd_st *cs = st;
+    int i;
+    (void)from, (void)to;
+    for (i = 0; i < cs->nheld; i++) {
+        cd_key *h = &cs->held[i];
+        struct { uint8_t p[6]; int n; } dry;
+        fd_znote n;
+        if (!h->hit)
+            continue;
+        memset(&n, 0, sizeof n);
+        n.pitch = h->pitch, n.vel = h->vel, n.clip = h->clip, n.step = h->step, n.tick = Q.tick, n.from = ZF_PAD;
+        dry.n = 0, g_cd_dry = (void *)&dry;
+        cd_make(st, v, &n, out);
+        g_cd_dry = 0;
+        if (cd_same(dry.p, dry.n, h->p, h->np))
+            continue;
+        z_restrike(out, h->pitch);                      /* what it made ends */
+        {
+            fd_zout q = *out;
+            z_as_key(&q, h->pitch);
+            cd_make(st, v, &n, &q);
+        }
+        h->np = cs->n;
+        memcpy(h->p, cs->p, sizeof h->p);
+    }
+}
+static void cd_reset(void *st) { memset(st, 0, sizeof(cd_st)); }
 static int cd_view(const void *st, uint8_t *o)          /* the last chord: how many, then each one's pitch and velocity */
 {
     const cd_st *c = st;
@@ -2404,7 +2486,7 @@ const fd_mfxops Z_OPS[MZ_N] = {
     { ha_note, 0, 0, 0 },
     { ar_note, ar_tick, ar_reset, ar_view },
     { rp_note, rp_tick, rp_reset, rp_view },
-    { cd_note, 0, 0, cd_view },
+    { cd_note, cd_tick, cd_reset, cd_view },
     { rn_note, rn_tick, rn_reset, rn_view },
     { se_note, 0, se_reset, se_view },
     { cr_note, cr_tick, cr_reset, cr_view },
