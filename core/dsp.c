@@ -3101,14 +3101,48 @@ float d_smp_pos(int t, int slot)
 }
 float d_sample_peak(int t, int slot, int i, int n) { return d_sample_peak_in(t, slot, i, n, 0, 1); }
 /* .. or of the stretch of it between two places, 0..1: for a picture that looks at a part of the sound closely */
+/* A picture of a sound is asked for column by column, thirty times a second, and each column reads up to 64 frames
+ * spread over its part of the sound. For a long sound none of that is in the processor's cache: with a pad of 16
+ * seconds chosen and nothing playing, the Move's longest block went from 17% of its time to 55%, the screen drawn
+ * under the lock the sound is made under (measured on the Move, docs/M0-AUDIT.md 160). So the columns are kept: the
+ * last four pictures asked for, each made whole the first time and after that a sixteenth of it afresh each time it
+ * is asked for, so a sound that is still being recorded or baked is all new again within half a second. Asked for
+ * only under that lock, or where one thread does everything. */
+#define PKN 4
+#define PKW 512
+static struct { const float *d; int n, cols; float from, to; uint32_t tick, used; float pk[PKW]; uint8_t have[PKW]; } PKC[PKN];
+static uint32_t g_pk_used;
+static float peak_col(const sample_t *s, int i, int n, float from, float to);
 float d_sample_peak_in(int t, int slot, int i, int n, float from, float to)
 {
     const sample_t *s = &SAM[t][slot];
-    float pk = 0;
-    int a, b, k, stp, f0, f1;
+    int e, old = 0;
     if (!s->d || n < 1)
         return 0;
     from = from < 0 ? 0 : from > 1 ? 1 : from, to = to < from ? from : to > 1 ? 1 : to;
+    if (n > PKW || i < 0 || i >= n)
+        return peak_col(s, i, n, from, to);
+    for (e = 0; e < PKN; e++) {
+        if (PKC[e].d == s->d && PKC[e].n == s->n && PKC[e].cols == n && PKC[e].from == from && PKC[e].to == to)
+            break;
+        if (PKC[e].used < PKC[old].used)
+            old = e;
+    }
+    if (e == PKN) {                                     /* a picture not kept: in the place of the one longest not asked for */
+        e = old;
+        PKC[e].d = s->d, PKC[e].n = s->n, PKC[e].cols = n, PKC[e].from = from, PKC[e].to = to, PKC[e].tick = 0;
+        memset(PKC[e].have, 0, sizeof PKC[e].have);
+    }
+    if (i == 0)
+        PKC[e].tick++, PKC[e].used = ++g_pk_used;
+    if (!PKC[e].have[i] || ((PKC[e].tick + (uint32_t)i) & 15u) == 0)
+        PKC[e].pk[i] = peak_col(s, i, n, from, to), PKC[e].have[i] = 1;
+    return PKC[e].pk[i];
+}
+static float peak_col(const sample_t *s, int i, int n, float from, float to)
+{
+    float pk = 0;
+    int a, b, k, stp, f0, f1;
     f0 = (int)(from * (float)s->n), f1 = (int)(to * (float)s->n);
     if (f1 - f0 < n)                                    /* closer than a frame a column: as close as that, and no closer */
         f1 = f0 + n > s->n ? s->n : f0 + n, f0 = f1 - n < 0 ? 0 : f1 - n;

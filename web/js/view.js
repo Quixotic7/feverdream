@@ -17,7 +17,10 @@ export const clipOf = (model, t, c) => model.tracks[t].clips.find((q) => q.i ===
 // Everything about clip c of track t, and the project's lists. lanePlay: the engine's thirty-two lanes of eight bytes,
 // of which only each lane's playhead (the fifth byte) is taken; without it no lane is shown as playing.
 export function derive(model, t, c, lanePlay) {
-  const tr = model.tracks[t], q = clipOf(model, t, c), len = q.len, n = Math.min(len, NS);
+  // len: how far the clip's steps reach. Its loop is `la` pages in and `q.len` steps long, and need not be all of it (a
+  // page looped alone, as the Move's Loop button does): the loop's end where that is on the clip's last page, else
+  // every page it has. With the loop the whole clip, as a clip is made, it is the loop's length
+  const tr = model.tracks[t], q = clipOf(model, t, c), lend = (q.la | 0) * 16 + q.len, pend = (q.pages | 0) * 16, len = Math.min(NS, lend > pend - 16 ? lend : pend), n = Math.min(len, NS);
 
   // a step's notes are its first eight, in the order they were put in
   const by = Array.from({ length: n }, () => []);
@@ -46,6 +49,9 @@ export function derive(model, t, c, lanePlay) {
   const trigs = new Uint8Array(n * 6);                  // a step's trig: chance, condition, ratchet, function, amount + 128, flags
   for (let s = 0; s < n; s++) { trigs[s * 6] = 100; trigs[s * 6 + 2] = 1; trigs[s * 6 + 4] = 129; }
   for (const g of q.trigs) if (g[0] < n) { const o = g[0] * 6; trigs[o] = g[1]; trigs[o + 1] = g[2]; trigs[o + 2] = g[3]; trigs[o + 3] = g[4]; trigs[o + 4] = (g[5] + 128) & 255; trigs[o + 5] = g[6]; }
+
+  const ghost = new Int16Array(n * 3);                  // a ghost step's own values: velocity, length in parts, offset (0: none)
+  for (const g of q.ghosts || []) if (g[0] < n) { const o = g[0] * 3; ghost[o] = g[1]; ghost[o + 1] = g[2]; ghost[o + 2] = g[3]; }
 
   const fl = q.fns || [], nf = fl.length / 3, fns = new Uint8Array(25);       // the live functions: how many, then kind, off, amount (two bytes)
   fns[0] = nf;
@@ -78,7 +84,7 @@ export function derive(model, t, c, lanePlay) {
   for (let i = 0; i < 8; i++) cnames += model.scenes[i] + "|";
   cnames += "\n";
 
-  return { steps, unres, rows, grid, roll, trigs, fns, lanes, arr, cnames, names: model.tracks.map((k) => k.name + "\n").join(""), at: t * 16 + c };
+  return { steps, unres, rows, grid, roll, trigs, ghost, fns, lanes, arr, cnames, names: model.tracks.map((k) => k.name + "\n").join(""), at: t * 16 + c };
 }
 
 // The numbers the page reads the transport and the tracks from. What moves (the clock, playheads, meters) is the

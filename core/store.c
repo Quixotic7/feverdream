@@ -420,6 +420,11 @@ static void write_clip(FILE *f, const fd_clip *q, int c)
                         continue;
                     fprintf(f, "%s[%d,%d,%d,%d,%d,%d,%d]", n++ ? "," : "", s, g->chance, g->cond, g->ratch, g->func, g->amt, g->flags);
                 }
+                for (s = 0, n = 0; s < FD_NS; s++) {    /* the ghost steps' own values: step, velocity, length, offset (0: none) */
+                    const fd_trig *g = &q->t[s];
+                    if (g->gvel || g->glen || g->gmicro)
+                        fprintf(f, "%s[%d,%d,%d,%d]", n++ ? "," : "],\"ghosts\":[", s, g->gvel, g->glen, g->gmicro);
+                }
                 fprintf(f, "],\"locks\":[");
                 for (i = 0; i < q->nl; i++)
                     fprintf(f, "%s[%d,%u,%d,%.4f]", i ? "," : "", q->l[i].step, (unsigned)q->l[i].inst, q->l[i].param, (double)q->l[i].v);
@@ -1421,6 +1426,12 @@ static int parse(fd_project *p, char *text, long sz)
                     fd_trig *g = &c->t[(int)v[0]];
                     g->chance = (uint8_t)v[1], g->cond = (uint8_t)v[2] % FD_NCOND, g->ratch = (uint8_t)(v[3] < 1 ? 1 : v[3]);
                     g->func = (uint8_t)v[4] % FN_N, g->amt = (int8_t)v[5], g->flags = (uint8_t)v[6];
+                }
+            for (y = jget(x, "ghosts") ? jget(x, "ghosts")->child : 0; y; y = y->next)
+                if (jarr(y, v, 4) == 4 && v[0] >= 0 && v[0] < FD_NS) {
+                    fd_trig *g = &c->t[(int)v[0]];
+                    g->gvel = (uint8_t)(v[1] < 0 ? 0 : v[1] > 127 ? 127 : v[1]), g->glen = (uint16_t)(v[2] < 0 ? 0 : v[2] > FD_NS * FD_SUB ? FD_NS * FD_SUB : v[2]);
+                    g->gmicro = (int8_t)(v[3] < -23 ? -23 : v[3] > 23 ? 23 : v[3]);
                 }
             for (y = jget(x, "locks") ? jget(x, "locks")->child : 0; y; y = y->next) {
                 const int ln = jarr(y, v, 4), pi = fmt == 1 ? 1 : 2;     /* format 1: step, parameter, value */

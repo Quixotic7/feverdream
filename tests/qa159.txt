@@ -1,0 +1,23 @@
+# What the review of 11 December found (docs/M0-AUDIT.md 159). A pad held as Sampling comes on is let go like any other
+# pad: its note ends, and it is no longer "held" once Sampling is left (every step pressed after entered that pad's
+# note, and a click could not clear a step, until the pad was pressed again).
+speech 1
+expect type=2
+pad 4 100               # a pad held ..
+wait 50
+tap 118                 # .. as Sample is pressed
+wait 100
+pad 4 0                 # let go in Sampling
+wait 100
+expect samp=1
+tap 118
+wait 1300
+expect samp=0
+expect voices=0
+step 6
+said Step 6 on
+expect nn=1
+wait 200
+step 6                  # a click clears the step again
+said Step 6 off
+expect nn=0

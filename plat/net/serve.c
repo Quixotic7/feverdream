@@ -53,6 +53,8 @@
 #include "cmd.h"
 #include "core.h"
 #include "cross.h"
+int d_trash_hold(void);                 /* core/dsp.c: while held, nothing an effect or a sound gave back is freed */
+void d_trash_release(void);
 #include "multi.h"
 #include "net.h"
 #include "serve.h"
@@ -447,6 +449,9 @@ static void tick(void)
                 put(i, 131, delta, (int)dn);
         }
     free(delta);
+    for (i = 0; i < MAXC; i++)                          /* a job the sound's thread came to too late to be sent, or whose client has gone: its pictures will not be worked out */
+        if (tj[i].out && tj[i].done)
+            fd_cross_pics_done(&tj[i]);
     for (i = 0; i < MAXC; i++)                          /* what moves: a job a client, all handed over, then waited for together */
         if (K[i].on && !K[i].fresh && net_backlog(i) < SLOW && (tj[i].done || !tj[i].out)) {
             memset(&tj[i], 0, sizeof tj[i]);
@@ -458,6 +463,18 @@ static void tick(void)
                 tj[i].out = 0;
         }
     if (last >= 0 && fd_wait(&tj[last], 20))
+        for (i = 0; i < MAXC; i++)
+            if (tj[i].out && tj[i].done && tj[i].held) {        /* the effects' pictures: worked out here, in this thread, never in the sound's (core/cross.h) */
+                x_view_asker(1);
+                if (K[i].on && tj[i].n > 0) {
+                    const int safe = d_trash_hold();    /* (and nothing put by is freed meanwhile, whatever else goes wrong; not to be had: no pictures this time) */
+                    tj[i].n += w_tele_fx(tj[i].t, safe ? tj[i].nfx : 0, tj[i].fxs, tj[i].fxn, tj[i].out + tj[i].n, tj[i].cap - tj[i].n);
+                    if (safe)
+                        d_trash_release();
+                }
+                fd_cross_pics_done(&tj[i]);
+            }
+    if (last >= 0 && tj[last].done)
         for (i = 0; i < MAXC; i++)
             if (K[i].on && tj[i].out && tj[i].done && tj[i].n) {
                 net_send(i, buf[i], tj[i].n, 0, 0);

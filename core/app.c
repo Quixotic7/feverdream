@@ -126,15 +126,55 @@ static int load_slot(int t, int s)                      /* 0: its file could not
 /* The Move's own controls change the project by commands, as a page does (docs/M0-AUDIT.md 33). ctl.c sends them
  * from inside fd_ui_step, which holds the lock the sound is made under, so the change is made at once and nothing
  * else is changing the project meanwhile. What a command leaves to be let go of waits until the lock is given back:
- * memory is never freed, nor a file touched, while the sound waits. */
+ * memory is never freed, nor a file touched, while the sound waits.
+ *
+ * Nor is a sound copied, made anew or written to its file while it waits (docs/M0-AUDIT.md 159: NORMALIZE of a
+ * minute of sound kept the blocks waiting 125 ms on a desk computer, forty blocks and more). A command whose
+ * preparing does such work (fd_cmd_heavy) is prepared with the lock given back, and the sound goes on meanwhile. The
+ * project still stands as the controls left it: a page's commands, which the sound's thread applies between two
+ * blocks, wait until this one has been (fd_cross_hold). */
+int d_trash_hold(void);                                 /* core/dsp.c: while held, nothing an effect or a sound gave back is freed */
+void d_trash_release(void);
+static void pics_wait(void)                             /* with the lock not held: until no page's pictures are being worked out (a third of a second at the most: core/cross.c) */
+{
+    const struct timespec nap = { 0, 100000 };
+    int i;
+    for (i = 0; i < 10000 && fd_cross_pics(); i++)
+        nanosleep(&nap, 0);
+}
+/* The lock, taken to apply a command that did not come through fd_ctl_cmd: not while those pictures are worked out */
+static void cmd_lock(void)
+{
+    pthread_mutex_lock(&g_mu);
+    while (fd_cross_pics()) {
+        fd_cross_hold(1);
+        pthread_mutex_unlock(&g_mu);
+        pics_wait();
+        pthread_mutex_lock(&g_mu);
+        fd_cross_hold(-1);
+    }
+}
 #define NDONE 8
 static fd_prep g_done[NDONE];
 static int g_ndone;
+static int g_in_step;                                   /* fd_ui_step holds the lock, once */
 int fd_ctl_cmd(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
 {
     fd_prep p;
     int ok;
-    fd_cmd_prepare(k, blob, nblob, &p);
+    const int heavy = fd_cmd_heavy(k);
+    if (g_in_step && (heavy || (fd_cross_pics() && !fd_cmd_plays(k)))) {     /* (a note, the clock, a value turned: at once, they change no device) */
+        fd_cross_hold(1);
+        pthread_mutex_unlock(&g_mu);
+        if (heavy)
+            fd_cmd_prepare(k, blob, nblob, &p);
+        pics_wait();                                    /* (.. and a page's pictures, being worked out from the devices as they stand, are done first: core/cross.h) */
+        pthread_mutex_lock(&g_mu);
+        fd_cross_hold(-1);
+        if (!heavy)
+            fd_cmd_prepare(k, blob, nblob, &p);
+    } else
+        fd_cmd_prepare(k, blob, nblob, &p);
     ok = fd_cmd_apply2(k, blob, nblob, &p, r);
     if (p.names || p.proj || p.pcm || p.nlp) {
         if (g_ndone < NDONE)
@@ -499,7 +539,7 @@ static void proj_step(void)
                     if (g_save_else)
                         g_hold = 1, g_hold_rev = fd_rev() + 1;
                     st_project_open(name, what == PROJ_OPEN);
-                    pthread_mutex_lock(&g_mu);
+                    cmd_lock();
                     ok = fd_cmd_apply2(&k, text, (int)n, &p, &r);
                     g_hold_rev = fd_rev();
                     pthread_mutex_unlock(&g_mu);
@@ -737,7 +777,7 @@ static void lib_step(void)
             const int conv = chain && C.lib_conv != 0;                      /* .. and one of the other kind's makes the track that kind, asked first (docs/DEVICES-PLAN.md 7.4) */
             k.op = (uint16_t)(kit && !synth ? FC_KIT_LOAD : FC_PRESET_LOAD), k.t = (int16_t)t, k.c = -1, k.dv = -1, k.pad = -1, k.a = synth ? -1 : place, k.b = chain | conv << 1;
             fd_cmd_prepare(&k, text, (int)n, &p);
-            pthread_mutex_lock(&g_mu);
+            cmd_lock();
             ok = fd_cmd_apply2(&k, text, (int)n, &p, &r);
             pthread_mutex_unlock(&g_mu);
             fd_cmd_finish(&p);
@@ -963,6 +1003,8 @@ int fd_ui_step(uint32_t now_ms)
 {
     uint8_t p[4];
     pthread_mutex_lock(&g_mu);
+    g_in_step = 1;
+    x_view_freeze(1);                                   /* (a picture the controls read, SPECTRUM's marker: the one last worked out) */
     C.now = now_ms;
     while (ring_pop(&g_in, p)) {
         if ((p[0] >> 4) == 0 && ((p[0] & 0x0F) == 0x04 || (p[0] & 0x0F) == 0x06 || (p[0] & 0x0F) == 0x07))
@@ -973,6 +1015,8 @@ int fd_ui_step(uint32_t now_ms)
     }
     c_tick(now_ms);
     mu_follow();
+    x_view_freeze(0);
+    g_in_step = 0;
     pthread_mutex_unlock(&g_mu);
     if (!g_mu_thread)                                   /* a host with one thread to spare for it: MULTI's files are read here */
         mu_service();
@@ -1011,7 +1055,7 @@ int fd_ui_step(uint32_t now_ms)
         memset(&k, 0, sizeof k), memset(&r, 0, sizeof r);
         k.op = FC_AUDIO_REC, k.flags = FD_CF_CONT, k.t = (int16_t)C.rec_t, k.c = (int16_t)C.rec_c, k.dv = -1, k.pad = (int16_t)C.rec_slot, k.a = 1, k.b = C.rec_ask - 1;
         fd_cmd_prepare(&k, 0, 0, &p);
-        pthread_mutex_lock(&g_mu);
+        cmd_lock();
         ok = fd_cmd_apply2(&k, 0, 0, &p, &r);
         C.rec_ask = 0;
         c_rec_asked(ok, r.err);
@@ -1026,7 +1070,7 @@ int fd_ui_step(uint32_t now_ms)
         memset(&k, 0, sizeof k), memset(&r, 0, sizeof r);
         k.op = FC_GRAB, k.t = (int16_t)C.grab_t, k.c = -1, k.dv = -1, k.pad = -1, k.a = C.grab_ask - 1, k.b = C.grab_bars;
         fd_cmd_prepare(&k, 0, 0, &p);
-        pthread_mutex_lock(&g_mu);
+        cmd_lock();
         fd_cmd_undo_name("GRAB");
         ok = fd_cmd_apply2(&k, 0, 0, &p, &r);
         C.grab_ask = 0;
@@ -1080,13 +1124,29 @@ void fd_leave_ask(void) { g_leave_ask = 1; }
 
 int fd_frame(uint8_t packed[1024], uint32_t now_ms)
 {
-    int changed;
+    int changed, prime;
+    /* The pictures the screen showed last time (a SPECTRUM's transform, EQ 8's, a SCOPE's wave) are worked out afresh
+     * first, with the lock given back: never while the sound waits (core/fx.c x_view_freeze, docs/M0-AUDIT.md 160).
+     * Meanwhile no page's command is applied, the devices are the project's as it stands, and nothing given back is
+     * freed, so no device is taken away under it. Where one of those does not hold, the last pictures stay a frame. */
     pthread_mutex_lock(&g_mu);
+    prime = x_view_wants() && x_plan_current();
+    if (prime) {
+        fd_cross_hold(1);
+        pthread_mutex_unlock(&g_mu);
+        if (d_trash_hold())
+            x_view_prime(), d_trash_release();
+        pthread_mutex_lock(&g_mu);
+        fd_cross_hold(-1);
+    }
+    x_view_wants_clear();
+    x_view_freeze(1);
     if (g_intro_on != 1 && g_intro_on != 2)
         ui_draw(&g_scr, now_ms);
     if (g_intro_on)                                     /* the picture at launch: whole, or dissolving over what was just drawn */
         intro_draw(&g_scr, now_ms);
     leds_update(now_ms);
+    x_view_freeze(0);
     pthread_mutex_unlock(&g_mu);
     g_pack(&g_scr, packed);
     changed = !g_have_prev || memcmp(packed, g_prev, 1024) != 0;
@@ -1104,7 +1164,7 @@ int fd_test_cmd(int op, int t, int c, int a, int b)
     int ok;
     memset(&k, 0, sizeof k);
     k.op = (uint16_t)op, k.t = (int16_t)t, k.c = (int16_t)c, k.dv = -1, k.pad = -1, k.a = a, k.b = b;
-    pthread_mutex_lock(&g_mu);
+    cmd_lock();
     ok = fd_cmd_apply(&k, 0, 0, &r);
     pthread_mutex_unlock(&g_mu);
     return ok;

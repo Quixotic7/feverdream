@@ -1,0 +1,51 @@
+# The loop's last page keeps its length as the loop is moved (the owner's, docs/M0-AUDIT.md 161): four pages with a
+# last page of 3 steps; page 2 looped alone is 3 steps; its length is set there; the whole clip again ends on a page 4
+# of that length.
+speech 1
+tap 42                  # track 2
+wait 350
+step 1
+tap 58                  # Loop Mode, latched
+note 16 100             # page 1 held ..
+wait 20
+note 19 100             # .. and page 4 pressed: four pages
+note 19 0
+note 16 0
+expect la=0
+expect len=64
+expect pages=4
+pad 11 100              # lower rows: the last page ends after 3 steps
+pad 11 0
+expect len=51
+said Loop: 3 PAGES + 3
+note 17 100             # a double click on page 2: that page alone ..
+note 17 0
+wait 60
+note 17 100
+note 17 0
+expect la=1
+expect len=3            # .. for 3 steps
+said Loop: 3 STEPS
+expect pages=4
+pad 14 100              # its length set while it loops alone: 6 steps
+pad 14 0
+expect la=1
+expect len=6
+wait 400
+note 16 100             # every page again ..
+wait 20
+note 19 100
+note 19 0
+note 16 0
+expect la=0
+expect len=54           # .. and page 4 is the one that is 6 steps long
+said Loop: 3 PAGES + 6
+note 17 100             # pages 2 and 3
+wait 20
+note 18 100
+note 18 0
+note 17 0
+expect la=1
+expect len=22
+tap 51
+expect loop=0

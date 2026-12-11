@@ -78,6 +78,8 @@ typedef struct {
     char why[64];
 } fd_prep;
 void fd_cmd_prepare(const fd_cmd *c, const void *blob, int nblob, fd_prep *p);
+int fd_cmd_plays(const fd_cmd *c);      /* 1: it plays, chooses or sets a value, and can never change which devices the project has: it need not wait for a page's pictures (core/cross.h) */
+int fd_cmd_heavy(const fd_cmd *c);      /* 1: fd_cmd_prepare reads a sound, takes memory or writes a file for it: never under the lock the sound is made under */
 int fd_cmd_apply2(const fd_cmd *c, const void *blob, int nblob, fd_prep *p, fd_reply *r);
 void fd_cmd_finish(fd_prep *p);
 

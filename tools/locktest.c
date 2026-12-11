@@ -1,0 +1,342 @@
+/* SPDX-License-Identifier: MPL-2.0 */
+/* This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not
+ * distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+/* How long the sound is kept waiting (docs/M0-AUDIT.md 159). The app as the Move runs it, with its two threads: one
+ * makes a block of sound every 2.9 ms and times each, the other is the Move's controls. Two things are asked of it
+ * that are heavy, and neither may hold a block up:
+ *
+ *   - the Move's own controls make a long sound anew (Shift + Step 13, NORMALIZE): the copy, the loudest point, the
+ *     file written. This was done under the lock the sound is made under;
+ *   - a page beside the Move asks for a device's picture (SPECTRUM, at its largest block): the transform was worked
+ *     out by the sound's thread, between two blocks. It is the asker's work now, and no command is applied while it
+ *     is done; then the two together, with the Move's own side changing the very device the picture is of.
+ *
+ *     fd-locktest DATA_DIR        (a folder named lockdata...: all in it is deleted, before and after)
+ *
+ * The times are this machine's: the Move's are several times longer. A block held up for more than 20 ms here fails. */
+#include <dirent.h>
+#include <pthread.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+#include <unistd.h>
+
+#include "cmd.h"
+#include "core.h"
+#include "cross.h"
+#include "fd.h"
+#include "view.h"
+
+static volatile int g_stop;
+static volatile unsigned g_worst;                       /* the longest one block took, in microseconds, since last set to 0 */
+static int g_fail;
+static char g_said[16384];
+
+static unsigned us_now(void)
+{
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return (unsigned)(t.tv_sec * 1000000u + t.tv_nsec / 1000u);
+}
+static void *audio(void *arg)
+{
+    int16_t blk[256];
+    (void)arg;
+    while (!g_stop) {
+        const unsigned a = us_now();
+        unsigned d;
+        fd_audio(blk, 128);
+        d = us_now() - a;
+        if (d > g_worst)
+            g_worst = d;
+        if (d < 2900)
+            usleep(2900 - d);
+    }
+    return 0;
+}
+static uint8_t g_screen[1024];
+static unsigned g_screen_at;
+static int g_screen_on;
+static int lit(void)
+{
+    int i, n = 0;
+    for (i = 0; i < 1024; i++)
+        n += __builtin_popcount(g_screen[i]);
+    return n;
+}
+static void ui(unsigned ms)                             /* the Move's control thread, for that long */
+{
+    const unsigned end = us_now() + ms * 1000u;
+    char w[200];
+    while ((int)(end - us_now()) > 0) {
+        fd_ui_step(us_now() / 1000u);
+        if (g_screen_on && us_now() - g_screen_at > 33000u)     /* the Move's screen, thirty times a second, by this thread as on the Move */
+            g_screen_at = us_now(), fd_frame(g_screen, us_now() / 1000u);
+        while (fd_say_take(w, sizeof w))
+            if (strlen(g_said) + strlen(w) + 2 < sizeof g_said)
+                strcat(g_said, w), strcat(g_said, "\n");
+        usleep(1000);
+    }
+}
+static void midi(int status, int d1, int d2)
+{
+    const uint8_t p[4] = { (uint8_t)(status >> 4), (uint8_t)status, (uint8_t)d1, (uint8_t)d2 };
+    fd_midi_in(p);
+}
+static void ok(const char *name, int pass, const char *detail)
+{
+    printf("%s %s  %s\n", pass ? "ok  " : "FAIL", name, detail);
+    if (!pass)
+        g_fail++;
+}
+static void sweep(const char *dir, int depth)           /* what an earlier run left in this run's folder: taken away, so every run starts from nothing */
+{
+    DIR *d = opendir(dir);
+    struct dirent *e;
+    char p[1024];
+    if (!d)
+        return;
+    while ((e = readdir(d))) {
+        if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, ".."))
+            continue;
+        snprintf(p, sizeof p, "%s/%s", dir, e->d_name);
+        if (unlink(p) != 0 && depth < 6)
+            sweep(p, depth + 1), rmdir(p);
+    }
+    closedir(d);
+}
+static int page_cmd(fd_job *j, int op, int t, int a, int b, int d, float v, const void *blob, int nblob)    /* as a page's command comes: prepared here, applied between two blocks */
+{
+    memset(j, 0, sizeof *j);
+    j->kind = XJ_CMD;
+    j->cmd.op = (uint16_t)op, j->cmd.t = (int16_t)t, j->cmd.c = -1, j->cmd.dv = -1, j->cmd.pad = -1, j->cmd.a = a, j->cmd.b = b, j->cmd.d = d, j->cmd.v = v;
+    j->blob = blob, j->nblob = nblob;
+    fd_cmd_prepare(&j->cmd, blob, nblob, &j->prep);
+    if (!fd_post(j) || !fd_wait(j, 5000))
+        return 0;
+    fd_cmd_finish(&j->prep);
+    return j->ok;
+}
+
+int d_trash_hold(void);
+void d_trash_release(void);
+static volatile int g_srv_stop;
+static int g_slot, g_sv_pics, g_sv_sent, g_sv_ok, g_sv_lost;
+static void *server(void *arg)                          /* as plat/net/serve.c's thread: the pictures asked for and worked out here, and a page's commands between */
+{
+    static fd_job j, c;
+    static uint8_t out[70000];
+    int i;
+    (void)arg;
+    x_view_asker(1);
+    for (i = 0; !g_srv_stop; i++) {
+        memset(&j, 0, sizeof j);
+        j.kind = XJ_TELE, j.t = 0, j.c = 0, j.out = out, j.cap = (int)sizeof out, j.nfx = 1, j.fxs[0] = g_slot, j.fxn[0] = 160;
+        if (!fd_post(&j) || !fd_wait(&j, 2000)) {
+            g_sv_lost++;
+            break;
+        }
+        if (j.held) {
+            int32_t h[3] = { 0, 0, 0 };
+            const int safe = d_trash_hold();
+            if (w_tele_fx(j.t, safe ? j.nfx : 0, j.fxs, j.fxn, j.out + j.n, j.cap - j.n) >= 12)
+                memcpy(h, j.out + j.n, 12);
+            if (safe)
+                d_trash_release();
+            g_sv_pics += h[0] == 1 && h[2] > 0;
+            fd_cross_pics_done(&j);
+        }
+        if (i % 3 == 0) {                               /* an effect put on the next track, then taken off, and so on */
+            g_sv_sent++;
+            g_sv_ok += page_cmd(&c, FC_INSERT_SET, 1, 0, (i / 3) & 1 ? 0 : IN_DRIVE, 0, 0, 0, 0);
+        }
+        usleep(2000);
+    }
+    return 0;
+}
+
+int main(int argc, char **argv)
+{
+    static fd_job j;
+    static uint8_t out[70000];
+    const int secs = 60, frames = FD_SR * secs, nblob = 24 + 8 * frames;
+    pthread_t th;
+    char d[300], *blob;
+    float *f;
+    unsigned seed = (unsigned)time(0), w0 = 0, w1, w2, w3;
+    int i, got, slot = -1;
+    if (argc < 2) {
+        fprintf(stderr, "usage: fd-locktest DATA_DIR\n");
+        return 2;
+    }
+    {                                                   /* (only a folder named for this check is emptied) */
+        const char *base = strrchr(argv[1], '/');
+        base = base ? base + 1 : argv[1];
+        if (strncmp(base, "lockdata", 8)) {
+            fprintf(stderr, "fd-locktest: the folder must be named lockdata..., and all in it is deleted\n");
+            return 2;
+        }
+        sweep(argv[1], 0);
+    }
+    fd_init(argv[1]);
+    fd_test_speech(1);
+    pthread_create(&th, 0, audio, 0);
+    ui(300);
+
+    /* a minute of quiet noise, of two channels, onto the kit's first pad: as a page sends it */
+    blob = calloc(1, (size_t)nblob);
+    snprintf(blob, 24, "LONG");
+    f = (float *)(void *)(blob + 24);
+    for (i = 0; i < 2 * frames; i++)
+        seed = seed * 1664525u + 1013904223u, f[i] = ((float)(seed >> 8) / 8388608.0f - 1.0f) * 0.4f;
+    g_worst = 0;
+    got = page_cmd(&j, FC_PAD_SAMPLE, 0, 0, 0, 2, 0, blob, nblob);
+    ui(200);
+    w1 = g_worst;
+    snprintf(d, sizeof d, "taken: %s; the longest block meanwhile %.1f ms", got ? "yes" : "NO", w1 / 1000.0);
+    ok("a minute of sound from a page is taken in while the blocks keep their time", got && w1 < 20000, d);
+
+    /* the Move's own controls: Shift + Step 13 (Tools for the chosen pad), the wheel to NORMALIZE, a press */
+    g_said[0] = 0, g_worst = 0;
+    midi(0xB0, CC_SHIFT, 127), ui(20);
+    midi(0x90, 15 + 13, 100), ui(40), midi(0x80, 15 + 13, 0), ui(40);
+    midi(0xB0, CC_SHIFT, 0), ui(20);
+    midi(0xB0, 14, 3), ui(20);
+    midi(0xB0, 3, 127), ui(30), midi(0xB0, 3, 0);
+    ui(1500);
+    w2 = g_worst;
+    if (getenv("FD_LOCKTEST_SAID"))
+        printf("%s", g_said);
+    snprintf(d, sizeof d, "said: %s; the longest block meanwhile %.1f ms (a block is 2.9 ms)", strstr(g_said, "made as loud as it can be") ? "made as loud as it can be" : "NOT DONE", w2 / 1000.0);
+    ok("the Move makes a minute of sound as loud as it can be, and no block waits for it", strstr(g_said, "made as loud as it can be") && w2 < 20000, d);
+
+    /* a page shows a SPECTRUM at its largest block: the picture is asked for, block after block. The sound's thread
+     * hands the job back held; this thread, as the server does, works the picture out, and until it says it is done
+     * no command is applied */
+    got = page_cmd(&j, FC_INSERT_ADD, 0, -1, IN_SPECTRUM, 0, 0, 0, 0);
+    slot = j.reply.result;
+    if (got && slot >= 0 && slot < FD_NINS) {
+        const int id = (int)P.t[0].id_ins[slot];
+        page_cmd(&j, FC_PARAM_SET, 0, 0, -1, id, 4.0f, 0, 0);       /* BLOCK: 16384 */
+        page_cmd(&j, FC_PARAM_SET, 0, 2, -1, id, 0.0f, 0, 0);       /* REFRESH: as often as it goes */
+    }
+    ui(100);
+    (void)fd_cross_worst();
+    for (i = 0; got && i < 20; i++) {                   /* what the page is sent with no pictures asked for: what the sound's thread spends on that alone */
+        memset(&j, 0, sizeof j);
+        j.kind = XJ_TELE, j.t = 0, j.c = 0, j.out = out, j.cap = (int)sizeof out;
+        if (fd_post(&j))
+            fd_wait(&j, 1000);
+        ui(5);
+    }
+    w0 = fd_cross_worst();
+    g_worst = 0;
+    x_view_asker(1);
+    {
+        static fd_job c;
+        int held = 0, pics = 0, waited = 0, after = 0, k = 0;
+        unsigned padms = 999;
+        int padheld = 0;
+        unsigned mine = 0;
+        for (i = 0; got && i < 60; i++) {
+            memset(&j, 0, sizeof j);
+            j.kind = XJ_TELE, j.t = 0, j.c = 0, j.out = out, j.cap = (int)sizeof out, j.nfx = 1, j.fxs[0] = slot, j.fxn[0] = 160;
+            if (!fd_post(&j) || !fd_wait(&j, 1000))
+                break;
+            held += j.held;
+            if (j.held && i == 30) {                    /* a page's command sent now waits .. */
+                memset(&c, 0, sizeof c);
+                c.kind = XJ_CMD, c.cmd.op = FC_INSERT_ADD, c.cmd.t = 1, c.cmd.c = -1, c.cmd.dv = -1, c.cmd.pad = -1, c.cmd.a = -1, c.cmd.b = IN_DRIVE;
+                fd_cmd_prepare(&c.cmd, 0, 0, &c.prep);
+                k = fd_post(&c);
+                waited = k && !fd_wait(&c, 40);
+            }
+            if (j.held && i == 40) {                    /* a pad struck on the Move while a picture is being worked out sounds at once */
+                const unsigned a = us_now();
+                midi(0x90, 68, 100), ui(3), midi(0x80, 68, 0), ui(3);
+                padms = (us_now() - a) / 1000u;
+                padheld = fd_cross_pics();
+            }
+            if (j.held) {
+                const unsigned a = us_now();
+                int32_t h[3] = { 0, 0, 0 };
+                const int n = w_tele_fx(j.t, j.nfx, j.fxs, j.fxn, j.out + j.n, j.cap - j.n);
+                if (us_now() - a > mine)
+                    mine = us_now() - a;
+                if (n >= 12)
+                    memcpy(h, j.out + j.n, 12);
+                pics += h[0] == 1 && h[2] > 6;
+                fd_cross_pics_done(&j);
+            }
+            if (k && i == 30)                           /* .. and is applied once the picture is done */
+                after = fd_wait(&c, 1000) && c.ok, fd_cmd_finish(&c.prep);
+            ui(5);
+        }
+        w3 = fd_cross_worst();
+        snprintf(d, sizeof d, "the effect put in: %s (place %d); of 60 asked, %d handed back to be worked out and %d pictures made (the longest took the asker %.2f ms); the sound's thread spent at most %.3f ms between two blocks (%.3f ms with no picture asked for), the longest block %.1f ms",
+                 got ? "yes" : "NO", slot, held, pics, mine / 1000.0, w3 / 1000.0, w0 / 1000.0, g_worst / 1000.0);
+        ok("a page's picture of a SPECTRUM is not worked out by the sound's thread", got && held == 60 && pics == 60, d);     /* (the figures are told, not judged: what is judged is that every one was handed back) */
+        snprintf(d, sizeof d, "kept waiting while the picture was worked out: %s; applied after: %s", waited ? "yes" : "NO", after ? "yes" : "NO");
+        ok("a command waits while a page's picture is worked out, and is applied when it is done", waited && after, d);
+        snprintf(d, sizeof d, "a pad down and up with a picture still held (%s): %u ms of the controls' time", padheld ? "yes" : "NO", padms);
+        ok("a pad struck on the Move is not kept waiting by a page's picture", padheld && padms < 50, d);
+    }
+
+    /* the two at once, for three seconds: a server's thread asks for the picture and sends commands, as fast as it can,
+     * while the Move's own side changes the very device the picture is of (SPECTRUM, EQ 8, SPECTRUM ..) */
+    {
+        pthread_t sv;
+        int n = 0, okn = 0;
+        g_slot = slot, g_worst = 0;
+        (void)fd_cross_worst();
+        pthread_create(&sv, 0, server, 0);
+        for (i = 0; i < 75; i++) {
+            ui(40);
+            n++, okn += fd_test_cmd(FC_INSERT_SET, 0, -1, slot, i & 1 ? IN_SPECTRUM : IN_EQ8);
+        }
+        g_srv_stop = 1;
+        pthread_join(sv, 0);
+        w3 = fd_cross_worst();
+        snprintf(d, sizeof d, "%d of %d changes of the device made; %d pictures made, %d of %d of the page's commands applied, %d jobs lost; the sound's thread at most %.3f ms between two blocks, the longest block %.1f ms",
+                 okn, n, g_sv_pics, g_sv_ok, g_sv_sent, g_sv_lost, w3 / 1000.0, g_worst / 1000.0);
+        ok("pictures, a page's commands and the Move's own changes of the same device, all at once", okn == n && g_sv_pics > 50 && g_sv_ok == g_sv_sent && g_sv_sent > 20 && !g_sv_lost && g_worst < 20000, d);
+    }
+
+    /* the Move's own screen shows a SPECTRUM at its largest block, read as often as it goes (docs/M0-AUDIT.md 160): its
+     * transform is worked out before the screen is drawn, with the lock given back. The picture is live all the same */
+    {
+        int quiet, loud;
+        g_said[0] = 0, g_screen_on = 1;
+        midi(0xB0, 51, 127), ui(30), midi(0xB0, 51, 0), ui(300);        /* Back: the Tools list, left open above, shut */
+        midi(0xB0, 41, 127), ui(30), midi(0xB0, 41, 0), ui(1200);       /* track 3, a synth */
+        midi(0xB0, 14, 1), ui(50);                                      /* the wheel: the + after the sound */
+        midi(0xB0, 3, 127), ui(30), midi(0xB0, 3, 0), ui(50);           /* a press: the effects there are */
+        midi(0xB0, 14, 31), ui(50);                                     /* SPECTRUM */
+        midi(0xB0, 3, 127), ui(30), midi(0xB0, 3, 0), ui(1300);
+        midi(0xB0, 3, 127), ui(30), midi(0xB0, 3, 0), ui(600);          /* into it */
+        midi(0xB0, 14, 1), ui(50);                                      /* its second page: BLOCK to 16384, REFRESH to 10 ms */
+        midi(0xB0, 71, 6), ui(200), midi(0xB0, 71, 6), ui(200);
+        midi(0xB0, 72, 88), ui(100), midi(0xB0, 72, 88), ui(100), midi(0xB0, 72, 88), ui(300);
+        midi(0xB0, 14, 127), ui(1500);                                  /* its first page: the picture */
+        if (getenv("FD_LOCKTEST_SAID"))
+            printf("%s", g_said);
+        quiet = lit();
+        g_worst = 0;
+        midi(0x90, 68, 110), midi(0x90, 75, 110), ui(1500);             /* two notes held: the picture moves */
+        loud = lit();
+        w3 = g_worst;
+        midi(0x80, 68, 0), midi(0x80, 75, 0), ui(200);
+        g_screen_on = 0;
+        snprintf(d, sizeof d, "BLOCK at 16384: %s; the screen had %d dots lit with nothing playing, %d with two notes held; the longest block meanwhile %.1f ms",
+                 strstr(g_said, "Block Size: 16384") ? "yes" : "NO", quiet, loud, w3 / 1000.0);
+        ok("the Move's screen shows a live SPECTRUM, its transform worked out with the lock given back", strstr(g_said, "Block Size: 16384") && loud > quiet + 20 && w3 < 20000, d);
+    }
+
+    g_stop = 1;
+    pthread_join(th, 0);
+    sweep(argv[1], 0);                                  /* (a minute of sound, twice: not left behind) */
+    free(blob);
+    printf(g_fail ? "%d FAILED\n" : "all passed\n", g_fail);
+    return g_fail ? 1 : 0;
+}

@@ -648,6 +648,35 @@ static int audio_edit(const fd_cmd *k, int *to)
     return tr->clip[k->c].au - 1;
 }
 
+/* The commands fd_cmd_prepare does anything for: a sound copied, made anew or stored in a file, memory taken, a text
+ * read. An asker that holds the lock the sound is made under gives it back for that long (core/app.c fd_ctl_cmd,
+ * docs/M0-AUDIT.md 159). Kept beside fd_cmd_prepare: a command it comes to do work for is named here too. */
+int fd_cmd_heavy(const fd_cmd *k)
+{
+    switch (k->op) {
+    case FC_PROJECT_LOAD: case FC_PAD_SAMPLE: case FC_PREVIEW: case FC_AUDIO_REC: case FC_SAMPLE_EDIT: case FC_AUDIO_SLICE:
+    case FC_PAD_BAKE: case FC_PAD_COPY: case FC_PAD_STACK: case FC_TRACK_COPY: case FC_GRAB: case FC_SOUNDS_CLEAN:
+    case FC_PRESET_LOAD: case FC_KIT_LOAD:
+        return 1;
+    default:
+        return 0;
+    }
+}
+/* The commands of playing: a note, the clock, a clip launched, a value turned, a thing chosen or muted. None can
+ * change which devices the project has, so the Move's controls give them at once, whatever a page is being shown
+ * (core/app.c fd_ctl_cmd). A command not named here waits its turn there: when in doubt it is not named. */
+int fd_cmd_plays(const fd_cmd *k)
+{
+    switch (k->op) {
+    case FC_PAD: case FC_PLAY: case FC_LAUNCH: case FC_SCENE: case FC_STOP_ALL: case FC_FILL: case FC_AUDITION: case FC_PARAM_SET:
+    case FC_TEMPO: case FC_TRACK_MUTE: case FC_TRACK_SOLO: case FC_PAD_SELECT: case FC_TRACK_CHOOSE: case FC_DEVICE_CHOOSE:
+    case FC_PAD_MUTE: case FC_PAD_SOLO:
+        return 1;
+    default:
+        return 0;
+    }
+}
+
 void fd_cmd_prepare(const fd_cmd *k, const void *blob, int nblob, fd_prep *p)
 {
     memset(p, 0, sizeof *p);
@@ -1325,7 +1354,8 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
                 return refuse(r, NO_ROOM);
             if (chain && !conv)
                 k_ts = track_keep(t, elas ? 0xFFFFu : 0);      /* (an ELASTICAT's sixteen sounds kept too) */
-            else
+            else if (!chain)                            /* (a rack onto a track made a synth's for it is LOAD RACK's one step, the track kept above: a PRESET step
+                                                         *  too was a second undo that wrote a synth's chain over the kit, docs/M0-AUDIT.md 159) */
                 u_push_chain("PRESET", t);
             if (ty->kind != P.t[t].engine)
                 d_all_off(t);                           /* another instrument: nothing of the old one is left ringing */
@@ -2830,7 +2860,11 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         if (gone)
             break;
         cl->used = 1;
-        m_note_add(cl, k->a, k->b, 100, P.t[t].deflen, 0);
+        {                                               /* the step's own values, drawn while it had no note (core.h, fd_trig): on a kit, of a step with nothing on it */
+            const fd_trig *g = &cl->t[k->a];
+            const int own = P.t[t].type != TY_KIT || !n;
+            m_note_add(cl, k->a, k->b, own && g->gvel ? g->gvel : 100, own && g->glen ? g->glen : P.t[t].deflen, own ? g->gmicro : 0);
+        }
         if (!Q.playing)
             q_audition(t, cl, k->a, P.t[t].type == TY_KIT ? k->b : -1);     /* on a kit the note put there, not its step's other pads */
         break;
@@ -2882,9 +2916,18 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         if (!has && (cl->nn >= FD_NN || there >= FD_CHORD))
             return refuse(r, "That step holds all the notes it can");
         edit(k, t, c);
-        if (!there && !m_step_locks(cl, k->a))
-            cl->t[k->a] = P.t[t].deftrig;
-        m_note_add(cl, k->a, k->b, k->d < 1 ? 1 : k->d > 127 ? 127 : k->d, len > 0 ? len : P.t[t].deflen, 0);
+        {
+            fd_trig *g = &cl->t[k->a], was = *g, fresh;
+            const int own = P.t[t].type != TY_KIT || !there;
+            m_trig_default(&fresh);
+            if (!there && !m_step_locks(cl, k->a) && was.chance == fresh.chance && was.cond == fresh.cond && was.ratch == fresh.ratch
+                && was.func == fresh.func && was.amt == fresh.amt && was.flags == fresh.flags) {     /* (a trig value set on the empty step is the step's: kept) */
+                *g = P.t[t].deftrig;
+                g->gvel = was.gvel, g->gmicro = was.gmicro, g->glen = was.glen;
+            }
+            m_note_add(cl, k->a, k->b, own && g->gvel ? g->gvel : k->d < 1 ? 1 : k->d > 127 ? 127 : k->d,
+                       own && g->glen ? g->glen : len > 0 ? len : P.t[t].deflen, own ? g->gmicro : 0);
+        }
         cl->used = 1;
         break;
     }
@@ -2904,6 +2947,21 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         fd_note *n = 0;
         if (!(k->v == k->v))
             return refuse(r, "That is not a number");
+        if (k->b == -1) {                               /* the step's own value, on a step with no note: a ghost step (core.h, fd_trig) */
+            fd_trig *g;
+            if (k->a < 0 || k->a >= FD_NS || (k->d != 0 && k->d != 1 && k->d != 3))
+                return refuse(r, "No such step, or no such value of a step with no note");
+            edit(k, t, c);
+            g = &cl->t[k->a];
+            if (k->d == 0)
+                g->gvel = (uint8_t)(v < 1 ? 0 : v > 127 ? 127 : v);
+            else if (k->d == 1)
+                g->glen = (uint16_t)(v < 1 ? 0 : v > FD_NS * FD_SUB ? FD_NS * FD_SUB : v);
+            else
+                g->gmicro = (int8_t)(v < -23 ? -23 : v > 23 ? 23 : v);
+            cl->used = 1;
+            break;
+        }
         for (i = 0; i < cl->nn && !n; i++)              /* the first of that pitch on that step: there is one, but for two notes moved onto each other */
             if (cl->n[i].step == k->a && cl->n[i].pitch == k->b)
                 n = &cl->n[i];
@@ -2930,10 +2988,10 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         }
         edit(k, t, c);
         switch (k->d) {
-        case 0: n->vel = (uint8_t)(v < 1 ? 1 : v > 127 ? 127 : v); break;
-        case 1: n->len = (uint16_t)(v < 1 ? 1 : v > FD_NS * FD_SUB ? FD_NS * FD_SUB : v); break;
+        case 0: n->vel = (uint8_t)(v < 1 ? 1 : v > 127 ? 127 : v), cl->t[n->step].gvel = 0; break;       /* (the note has its own now: the step's ghost of it is gone) */
+        case 1: n->len = (uint16_t)(v < 1 ? 1 : v > FD_NS * FD_SUB ? FD_NS * FD_SUB : v), cl->t[n->step].glen = 0; break;
         case 2: n->pitch = (uint8_t)(v < 0 ? 0 : v > 127 ? 127 : v); break;
-        default: n->micro = (int8_t)(v < -23 ? -23 : v > 23 ? 23 : v); break;
+        default: n->micro = (int8_t)(v < -23 ? -23 : v > 23 ? 23 : v), cl->t[n->step].gmicro = 0; break;
         }
         break;
     }
@@ -3217,8 +3275,18 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
             return refuse(r, "No such pitch");
         if ((k->a == TL_EUCLID || k->a == TL_INVERT || (k->a == TL_DENSITY && k->d > 100)) && k->b < 0)
             return refuse(r, "That tool works on one row of notes: say which pitch");
-        edit(k, t, c);
-        r->result = m_tool(&P.t[t], cl, k->a, k->b, k->d, 100, P.t[t].deflen);
+        {
+            int a0 = -1, n0 = 0;
+            if (k->v >= 1.0f) {                         /* one page alone: its sixteen steps, or as far as the clip goes on it */
+                const int end = cl->la * 16 + cl->len, full = cl->pages * 16, reach = end > full - 16 ? end : full;
+                a0 = ((int)k->v - 1) * 16;
+                if (a0 >= reach || a0 >= FD_NS)
+                    return refuse(r, "No such page");
+                n0 = reach - a0 < 16 ? reach - a0 : 16;
+            }
+            edit(k, t, c);
+            r->result = m_tool_span(&P.t[t], cl, k->a, k->b, k->d, 100, P.t[t].deflen, a0, n0);
+        }
         break;
     }
     case FC_FN: {

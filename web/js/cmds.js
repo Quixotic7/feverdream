@@ -115,9 +115,13 @@ export const CALLS = {
     return F(t, -1, slot, Math.round(rate) || 0, ch === 2 ? 2 : 0, 0, { blob });
   }],
   w_toggle: ["NOTE_TOGGLE", (t, c, step, pitch) => F(t, c, step, pitch)],
+  // a step heard once, as it would play, and nothing changed: the page's Step Preview, as a step held on the Move. note: on a kit, that note of the step alone
+  w_audition: ["AUDITION", (t, c, step, note = 0) => F(t, c, step, note)],
   w_note: ["NOTE_SET", (t, c, step, pitch, vel, len) => F(t, c, step, pitch, vel, len)],
   w_trig: ["TRIG_SET", (t, c, step, field, v) => F(t, c, step, field, v)],
   w_cliplen: ["CLIP_LEN", (t, c, len) => F(t, c, len)],
+  // where the clip loops: from page `la`, `len` steps long; pages: how many pages the clip has (-1: as it is)
+  w_clipspan: ["CLIP_SPAN", (t, c, la, len, pages = -1) => F(t, c, la, len, pages)],
   w_clipop: ["CLIP_OP", (t, c, op) => F(t, c, op)],
   w_clipname: ["CLIP_NAME", (t, c, name) => F(t, c, 0, 0, 0, 0, { blob: ascii(name, 11) })],
   w_clipcopy: ["CLIP_COPY", (t0, c0, t1, c1) => F(t0, c0, t1, c1)],
@@ -131,7 +135,7 @@ export const CALLS = {
   // what TUMBLE plays of a clip: op 0 drop a note of that pitch in, 1 take one out, 2 take all out, 3 its seed
   w_tumble: ["TUMBLE", (t, c, op, pitch, seed) => F(t, c, op, pitch, seed)],
   // a step tool over a clip: 0 euclid, 1 rotate, 2 shift, 3 reverse, 4 invert, 5 density; pitch -1 is every note
-  w_tool: ["STEP_TOOL", (t, c, tool, pitch, amt) => F(t, c, tool, pitch, amt)],
+  w_tool: ["STEP_TOOL", (t, c, tool, pitch, amt, page = 0) => F(t, c, tool, pitch, amt, page)],     // page: 0 the clip's loop; 1 and up: that page alone
   w_bake: ["BAKE", (t, c, bars) => F(t, c, bars)],       // what the track's sequencer plays of the clip over that many bars, as plain steps
   // what a return holds: bus 0 is A, 1 is B; kind 0 the delay, 1 the reverb, 2 the chorus
   w_return: ["RETURN_SET", (bus, kind) => F(-1, -1, bus, kind)],
@@ -170,7 +174,7 @@ export const CALLS = {
 };
 
 // the commands that change a clip's own content: the first of a gesture is a step for undo, the rest go on with it
-const EDITS = new Set(["NOTE_PUT", "NOTE_EDIT", "NOTE_MOVE", "NOTE_DEL", "BAKE", "NOTE_TOGGLE", "NOTE_SET", "TRIG_SET", "CLIP_LEN", "CLIP_NAME", "LANE_SET", "LANE_MODE", "FN", "PARAM_UNLOCK", "TUMBLE", "STEP_TOOL", "AUDIO_CLIP", "DEV_BLOB", "ZONE"]);
+const EDITS = new Set(["NOTE_PUT", "NOTE_EDIT", "NOTE_MOVE", "NOTE_DEL", "BAKE", "NOTE_TOGGLE", "NOTE_SET", "TRIG_SET", "CLIP_LEN", "CLIP_SPAN", "CLIP_NAME", "LANE_SET", "LANE_MODE", "FN", "PARAM_UNLOCK", "TUMBLE", "STEP_TOOL", "AUDIO_CLIP", "DEV_BLOB", "ZONE"]);
 export const FLAG_CONT = 1;
 export const FLAG_BACK = 2;                           // a sound put back where it was: no step of undo (core/cmd.h, FD_CF_BACK)
 

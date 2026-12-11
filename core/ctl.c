@@ -1069,7 +1069,7 @@ static int in_scope(const fd_note *n) { return T()->type != TY_KIT || n->pitch =
 static void grow(int s)                                 /* a step went in: the clip reaches it (7.4) */
 {
     const fd_clip *c = c_clip();
-    const int page = s / 16, pages = page >= c->pages ? page + 1 : -1, len = page > m_clip_end(c) ? (page - c->la + 1) * 16 : -1;
+    const int page = s / 16, pages = page >= c->pages ? page + 1 : -1, len = page > m_clip_end(c) ? (page - c->la) * 16 + m_clip_tail(c) : -1;
     if (Q.tr[C.trk].clip < 0 && Q.tr[C.trk].queued < 0)     /* a step into a stopped track: its clip plays */
         cmd(FC_LAUNCH, C.trk, T()->clip_sel, 2, 0, 0, 0);
     if (pages >= 0 || len >= 0)
@@ -4020,10 +4020,10 @@ static void lanes_follow(void)
     if (laning(C.trk))
         lane_put_k(0, 0, 2);
 }
-static void loop_set(int la, int len, const char *what)
+static void loop_set(int la, int np, const char *what)     /* the loop: np pages from page la, the last of them as long as the loop's last page was */
 {
     const fd_clip *c = c_clip();
-    const int t = C.trk;
+    const int t = C.trk, len = (np - 1) * 16 + m_clip_tail(c);
     keep(what);
     clip(FC_CLIP_SPAN, la, clampi(len, 1, (FD_NPAGE - la) * 16), -1, 0);
     lanes_follow();
@@ -4047,7 +4047,7 @@ static void loop_trim(void)                             /* Back held + Loop: the
         msg("NO STEPS", "TO TRIM TO");
         return;
     }
-    loop_set(a, (b - a + 1) * 16, "TRIM LOOP");
+    loop_set(a, b - a + 1, "TRIM LOOP");
 }
 
 static void page_show(int p)
@@ -4100,12 +4100,12 @@ static void loop_step_down(int i)
     if (other >= 0) {                                   /* a page held, another pressed: the loop is those and between */
         const int a = other < i ? other : i;
         C.step[other].used = C.step[other].held = 1;
-        loop_set(a, ((other < i ? i - other : other - i) + 1) * 16, "SET LOOP");
+        loop_set(a, (other < i ? i - other : other - i) + 1, "SET LOOP");
         b->down = 1, b->used = 1, b->held = 1, b->t = C.now;
         return;
     }
     if (dbl(&C.last_page_click, &C.t_page_click, i)) {  /* a double click: that page alone */
-        loop_set(i, 16, "LOOP PAGE");
+        loop_set(i, 1, "LOOP PAGE");
         C.spage[C.trk] = i;
         b->down = 1, b->used = 1, b->t = C.now;
         return;
@@ -6950,7 +6950,7 @@ static void on_note(int n, int vel)
     if (n >= N_PAD0 && n < N_PAD0 + 32) {
         if (C.sampling && !C.ov) {
             if (vel) sampling_pad(n - N_PAD0);
-            else sampling_pad_up(n - N_PAD0);
+            else sampling_pad_up(n - N_PAD0), pad_up(n - N_PAD0);   /* (and a pad that was held as Sampling came on is let go as any pad is: its note ends) */
         } else if (vel) pad_down(n - N_PAD0, vel);
         else pad_up(n - N_PAD0);
         return;

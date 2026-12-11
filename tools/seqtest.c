@@ -265,6 +265,49 @@ static void test_timeline(void)
        rec_n == 3 && rec_pos >= 7 && rec_pos <= 9 && near(rec_v, 0.31f) && back, why);
 }
 
+/* ------------------------------------------------------------------ a ghost step's own values (core.h, fd_trig)
+ * A velocity, a length and an offset drawn on a step with no note: nothing plays, the project file keeps them, and a
+ * note put on the step takes them. A trig value set on an empty step is kept through the note too */
+static void test_ghost(void)
+{
+    char why[300];
+    const fd_clip *c;
+    const fd_note *n = 0;
+    uint32_t h0 = 0, h1 = 0;
+    int i, back, kept, gone;
+    fresh();
+    C(FC_LAUNCH, 0, 0, 1, 0, 0, 0), w_play(1);          /* what the clip sounds like with nothing drawn */
+    play(2.0, &h0);
+    w_play(0);
+    fresh();
+    C(FC_NOTE_EDIT, 0, 0, 5, -1, 0, 40);                /* step 6 of the first track's first clip: velocity 40 */
+    C(FC_NOTE_EDIT, 0, 0, 5, -1, 1, 48);                /* two steps long */
+    C(FC_NOTE_EDIT, 0, 0, 5, -1, 3, 7);                 /* late */
+    C(FC_TRIG_SET, 0, 0, 5, 0, 30, 0);                  /* and a chance of 30 */
+    c = &P.t[0].clip[0];
+    kept = c->t[5].gvel == 40 && c->t[5].glen == 48 && c->t[5].gmicro == 7 && m_step_notes(c, 5, 0) == 0;
+    C(FC_LAUNCH, 0, 0, 1, 0, 0, 0), w_play(1);
+    play(2.0, &h1);
+    w_play(0);
+    {
+        size_t len;
+        char *all = st_to_text(&P, &len);
+        static fd_project q;
+        back = st_from_text(&q, all, len) && q.t[0].clip[0].t[5].gvel == 40 && q.t[0].clip[0].t[5].glen == 48 && q.t[0].clip[0].t[5].gmicro == 7;
+        free(all);
+    }
+    C(FC_NOTE_PUT, 0, 0, 5, 60, 100, 0);
+    for (i = 0; i < c->nn; i++)
+        if (c->n[i].step == 5)
+            n = &c->n[i];
+    C(FC_NOTE_EDIT, 0, 0, 5, 60, 0, 90);                /* the note's own velocity now: the ghost of it is gone */
+    gone = c->t[5].gvel == 0 && c->t[5].glen == 48;
+    snprintf(why, sizeof why, "kept on the empty step: %d; it plays as it did without them: %d; read again from the file: %d; the note put there: velocity %d, length %d, offset %d, chance %d; its velocity edited, the ghost of it gone: %d",
+             kept, h0 == h1, back, n ? n->vel : -1, n ? n->len : -1, n ? n->micro : -99, c->t[5].chance, gone);
+    ok("a velocity, a length and an offset drawn on a step with no note are the step's own: nothing plays, the file keeps them, and a note put there takes them, with the chance set there",
+       kept && h0 == h1 && back && n && n->len == 48 && n->micro == 7 && c->t[5].chance == 30 && gone, why);
+}
+
 /* ------------------------------------------------------------------ spec test 2: swap the sequencer, clips intact */
 static void test_swap(void)
 {
@@ -576,6 +619,28 @@ static void test_tools(void)
     C(FC_UNDO, -1, -1, 0, 0, 0, 0);
     steps_of(1, 0, 50, b);
     ok("a tool is one step of undo", !strcmp(a, b), b);
+
+    fresh();                                            /* a tool on one page alone (v: the page, 1 the first) leaves the other pages as they were */
+    C(FC_CLIP_SPAN, 1, 0, 0, 32, 2, 0);
+    C(FC_NOTE_DEL, 1, 0, -1, -1, 0, 0);
+    C(FC_STEP_TOOL, 1, 0, TL_EUCLID, 50, 4, 0);         /* over the loop's 32 steps: every eighth */
+    steps_of(1, 0, 50, a);
+    C(FC_STEP_TOOL, 1, 0, TL_EUCLID, 50, 8, 2);         /* page 2: eight in its sixteen */
+    steps_of(1, 0, 50, b);
+    {
+        const fd_clip *q = &P.t[1].clip[0];
+        int i, p2 = 0, odd = 0;
+        for (i = 0; i < q->nn; i++)
+            if (q->n[i].pitch == 50 && q->n[i].step >= 16) p2++, odd += q->n[i].step & 1;
+        snprintf(why, sizeof why, "page 1 before %s after %s, page 2 has %d (on odd steps %d)", a, b, p2, odd);
+        ok("a tool on page 2 alone works on page 2's steps and leaves page 1", !strcmp(a, "x.......x.......") && !strcmp(a, b) && p2 == 8 && odd == 0, why);
+        C(FC_STEP_TOOL, 1, 0, TL_ROTATE, -1, 1, 1);     /* page 1 turned: what passes its end comes round to its start, not onto page 2 */
+        steps_of(1, 0, 50, b);
+        for (i = 0, p2 = 0; i < q->nn; i++)
+            if (q->n[i].pitch == 50 && q->n[i].step >= 16) p2++;
+        ok("a page turned keeps its notes on the page", !strcmp(b, ".x.......x......") && p2 == 8, b);
+        ok("a tool on a page the clip does not have is refused", C(FC_STEP_TOOL, 1, 0, TL_REVERSE, -1, 0, 3) == -1000 || C(FC_STEP_TOOL, 1, 0, TL_REVERSE, -1, 0, 3) == -1, "");
+    }
 
     fresh();                                            /* a kit's lane with a length of its own is worked over that length */
     C(FC_LANE_SET, 0, 0, 2, 0, 7, 0);
@@ -894,6 +959,7 @@ int main(void)
     test_lanes();
     test_locklanes();
     test_timeline();
+    test_ghost();
     test_storm();
     test_silence();
     test_tumble();

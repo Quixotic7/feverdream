@@ -115,6 +115,7 @@ void m_note_name(int pitch, char out[8]) { snprintf(out, 8, "%s%d", FD_NOTE_NAME
 void m_trig_default(fd_trig *t)
 {
     t->chance = 100, t->cond = 0, t->ratch = 1, t->func = FN_NONE, t->amt = 1, t->flags = 0;
+    t->gvel = 0, t->gmicro = 0, t->glen = 0;
 }
 
 void m_clip_init(fd_clip *c)
@@ -1474,6 +1475,10 @@ int m_locks_at(const fd_clip *c, int step, fd_lock *out, int lanes)
 
 /* ------------------------------------------------------------------ pages and the loop */
 int m_clip_end(const fd_clip *c) { return c->la + (c->len + 15) / 16 - 1; }
+/* How many steps the loop's last page has, 1 to 16. It is the clip's own, kept as the loop is moved: whichever page the
+ * loop ends on is that long (the owner's: 4 pages with a last page of 3 steps, page 2 looped alone is 3 steps, and
+ * the whole clip again ends on a page 4 of 3). */
+int m_clip_tail(const fd_clip *c) { return c->len < 1 ? 16 : (c->len - 1) % 16 + 1; }
 int m_clip_lastlen(const fd_clip *c) { return (c->len - 1) % 16 + 1; }
 
 /* ------------------------------------------------------------------ a clip's live functions
@@ -1580,8 +1585,13 @@ static uint32_t tool_hash(uint32_t x)
 }
 int m_tool(const fd_track *k, fd_clip *c, int tool, int pitch, int amt, int vel, int notelen)
 {
-    const int lane = k->type == TY_KIT && pitch >= 36 && pitch < 36 + FD_NLANE && m_lane_own(k, c, pitch - 36);
-    const int a = lane ? 0 : c->la * 16, n = lane ? m_lane_len(c, pitch - 36) : c->len;     /* a lane with a length of its own is worked over that length */
+    return m_tool_span(k, c, tool, pitch, amt, vel, notelen, -1, 0);
+}
+/* .. over steps a0 to a0 + n0 alone (one page of the clip: the owner's, a tool on the page shown); a0 under 0: the loop */
+int m_tool_span(const fd_track *k, fd_clip *c, int tool, int pitch, int amt, int vel, int notelen, int a0, int n0)
+{
+    const int lane = a0 < 0 && k->type == TY_KIT && pitch >= 36 && pitch < 36 + FD_NLANE && m_lane_own(k, c, pitch - 36);
+    const int a = a0 >= 0 ? a0 : lane ? 0 : c->la * 16, n = a0 >= 0 ? n0 : lane ? m_lane_len(c, pitch - 36) : c->len;     /* a lane with a length of its own is worked over that length */
     int i, s;
 #define TO(st) (tool == TL_ROTATE ? a + ((((st) - a + amt) % n) + n) % n : tool == TL_SHIFT ? ((st) + amt >= a && (st) + amt < a + n ? (st) + amt : -1) : a + n - 1 - ((st) - a))
 #define MINE(q) ((q).step >= a && (q).step < a + n && (pitch < 0 || (q).pitch == pitch))

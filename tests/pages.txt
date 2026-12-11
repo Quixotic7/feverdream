@@ -31,7 +31,7 @@ note 22 100             # .. and page 7 pressed: the loop is pages 5 to 7
 note 22 0
 note 20 0
 expect la=4
-expect len=48
+expect len=37           # .. the last of them as long as the last page was: 5 steps (docs/M0-AUDIT.md 161)
 expect pages=7
 expect spage=4
 step 2                  # a tap only shows
@@ -46,10 +46,10 @@ wait 60
 note 18 100
 note 18 0
 expect la=2
-expect len=16
+expect len=5            # (and it plays those 5 steps)
 tap 56                  # Undo: the loop before
 expect la=4
-expect len=48
+expect len=37
 pad 22 100              # the speeds row: 2X is its eighth pad; 1/2X its fourth
 pad 22 0
 expect speed=5
@@ -67,17 +67,17 @@ wait 20
 tap 58
 cc 51 0
 expect la=0
-expect len=32
+expect len=21           # (page 2 is the last now, and 5 steps long)
 expect loop=1
 tap 51                  # Back leaves Loop Mode
 expect loop=0
 cc 49 127               # Shift + Step 15: double
 step 15
 cc 49 0
-expect len=64
+expect len=42
 expect nn=4
 tap 56
-expect len=32
+expect len=21
 expect nn=2
 # a later step sets the length by span, and toggles
 tap 62

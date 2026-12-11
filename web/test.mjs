@@ -690,6 +690,13 @@ const KICK = [0, 8], SNARE = [4, 12], HAT = [2, 6, 10, 14];
   const back = await libraryFrom(libraryZip({ presets: one.presets, kits: [] }));
   ok("and it goes out with the library and comes back still a FIZZ sound", back && back.presets.length === 1 && back.presets[0].name === "SUNFADE" && presetInfo(back.presets[0].text).type === y.type, "");
 }
+{ // a library from a file is untrusted: a preset's kind and device come out as words whatever the file holds (a number there
+  // broke the browser's list on every frame and froze the page: docs/M0-AUDIT.md 159)
+  const { zipStore } = await import("./js/bundle.js");
+  const bad = await libraryFrom(zipStore([{ name: "presets/a.json", data: new TextEncoder().encode(JSON.stringify({ kind: 5, of: { x: 1 }, preset: { "feverdream-preset": 1, name: "A", device: { type: 999, uid: "nope" } } })) }]));
+  const p = bad && bad.presets[0];
+  ok("a library preset whose kind and device are not words is taken in with none, not as it stands", !!p && p.kind === "" && p.device === "" && p.name === "A", p ? JSON.stringify([p.kind, p.device]) : "not taken in");
+}
 { // ELASTICAT (docs/M0-AUDIT.md 103): Elasticat's engine as an instrument that reads the sound in the track's first place
   const x = engine(), cat = x.cat, M = () => x.model(), src = (t) => find(M().tracks[t].devices, "src");
   const t = M().tracks.findIndex((T) => T.type === 0), y = cat.types.find((q) => q.name === "ELASTICAT"), kind = cat.engines.findIndex((q) => q.name === "ELASTICAT");
@@ -1829,6 +1836,45 @@ const KICK = [0, 8], SNARE = [4, 12], HAT = [2, 6, 10, 14];
   ok("a prebuilt device loads only when its sha256 is the one beside it: refused with why when it differs, when its bytes changed, when the file is missing or holds no hash",
     !badv && !len && good === "" && /not the 0000/.test(other) && /no sha256 file/.test(none) && /does not begin/.test(junk) && /its sha256 is/.test(changed),
     "test vectors " + (vec.length - badv) + "/" + vec.length + ", lengths across a block " + (6 - len) + "/6; MODAL's own: " + JSON.stringify(good) + "; another: " + other + "; one byte changed: " + changed + "; none: " + none);
+}
+{ // Step Preview's command: a step is heard once with nothing playing, an empty step is silent, and nothing is changed
+  const x = engine();
+  x.w_new();
+  x.w_toggle(1, 0, 4, 48);
+  const before = JSON.stringify(x.model().tracks[1]);
+  x.solo(1);
+  x.play(BAR * 2);                                     // (a note put on a step is heard as it goes in: let it end)
+  const quiet = x.play(Math.round(BAR / 8)).rms;
+  x.w_audition(1, 0, 4);
+  const heard = x.play(Math.round(BAR / 8)).rms;
+  x.play(BAR * 2);
+  x.w_audition(1, 0, 5);
+  const empty = x.play(Math.round(BAR / 8)).rms;
+  ok("a step chosen with Step Preview on is heard once, with nothing playing: an empty step is silent, and the project is as it was",
+    quiet < 1e-5 && heard > 0.001 && empty < heard / 50 && JSON.stringify(x.model().tracks[1]) === before, "before " + quiet.toFixed(5) + ", the step " + heard.toFixed(4) + ", an empty step " + empty.toFixed(5));
+}
+{ // A value drawn on a step with no note (a ghost step) reaches the page, and a note toggled in takes it; a page looped
+  // alone leaves the page every step of the clip to show
+  const x = engine();
+  x.w_new();
+  x.w_noteedit(1, 0, 6, -1, 0, 33);
+  x.w_noteedit(1, 0, 6, -1, 1, 72);
+  x.w_noteedit(1, 0, 6, -1, 3, -5);
+  const g = x.view(1, 0).ghost, mg = (x.model().tracks[1].clips.find((q) => q.i === 0) || {}).ghosts;
+  x.w_toggle(1, 0, 6, 50);
+  const n = x.model().tracks[1].clips.find((q) => q.i === 0).notes.find((q) => q[0] === 6);
+  ok("a velocity, a length and an offset drawn on a step with no note reach the page, in the project's text and in the copy kept by deltas, and a note toggled onto the step takes them",
+    g[18] === 33 && g[19] === 72 && g[20] === -5 && JSON.stringify(mg) === "[[6,33,72,-5]]" && n && n[3] === 33 && n[4] === 72 && n[1] === -5,
+    "the page's: " + [g[18], g[19], g[20]] + "; the delta copy's: " + JSON.stringify(mg) + "; the note: " + JSON.stringify(n));
+  x.w_clipspan(1, 0, 0, 64, 4);                         // four pages, all looped
+  const whole = x.view(1, 0).steps;
+  x.w_clipspan(1, 0, 1, 16, -1);                        // the second alone
+  const one = x.view(1, 0), q = x.model().tracks[1].clips.find((q) => q.i === 0);
+  x.w_clipspan(1, 0, 0, 20, 1);                         // one page and a bit: the loop's end is the clip's
+  const odd = x.view(1, 0).steps;
+  ok("a page looped alone still shows the page every step of the clip: four pages, the loop the second; and a loop that ends inside the last page ends the steps there",
+    (whole[0] | whole[1] << 8) === 64 && (one.steps[0] | one.steps[1] << 8) === 64 && q.la === 1 && q.len === 16 && q.pages === 4 && (odd[0] | odd[1] << 8) === 20,
+    "all looped " + (whole[0] | whole[1] << 8) + ", the second alone " + (one.steps[0] | one.steps[1] << 8) + " (la " + q.la + ", len " + q.len + ", pages " + q.pages + "), 20 steps " + (odd[0] | odd[1] << 8));
 }
 console.log(failed ? failed + " FAILED" : "all passed");
 process.exit(failed ? 1 : 0);

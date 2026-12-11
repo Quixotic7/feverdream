@@ -248,7 +248,9 @@ extern const char *const FD_LAYOUT_NAME[LY_N];
 #define FD_MIDI_MOVE "MOVE"                             /* the name that means the Move's own USB socket */
 typedef struct { uint8_t step; int8_t micro; uint8_t pitch, vel; uint16_t len; } fd_note;
 enum { TF_SLIDE = 1, TF_MUTE = 2 };
-typedef struct { uint8_t chance, cond, ratch, func; int8_t amt; uint8_t flags; } fd_trig;
+/* (gvel, gmicro, glen: a ghost step's own velocity, offset and length: drawn on a step with no note, they play nothing,
+ * and a note put on the step takes them. 0: none. Not a new step's: deftrig's are always 0. docs/M0-AUDIT.md 156) */
+typedef struct { uint8_t chance, cond, ratch, func; int8_t amt; uint8_t flags; uint8_t gvel; int8_t gmicro; uint16_t glen; } fd_trig;
 /* A lock: on that step, that parameter of that device is this value. inst is the device's instance id (below), so
  * a lock follows its device when the chain is reordered and is never pointed at another one. A lock whose device is
  * gone is kept, plays nothing, and is shown as unresolved. */
@@ -605,6 +607,7 @@ const char *m_mac_name(const fd_track *t, int i, char buf[12]);
 void m_map_copy(fd_project *p, int t, uint32_t from, uint32_t to);          /* a device copied: the copy follows what the first follows */
 uint32_t m_src_inst(const fd_track *t, int pad);        /* the device a note sounds: a kit's pad, else the track's sound */
 int m_clip_end(const fd_clip *c);                       /* the loop's last page */
+int m_clip_tail(const fd_clip *c);                      /* how many steps that page has, 1 to 16: kept as the loop is moved */
 int m_fn_add(fd_clip *c, int kind);                     /* at the end of the chain, with its usual amount. -1: full */
 void m_fn_del(fd_clip *c, int i);
 void m_fn_move(fd_clip *c, int from, int to);
@@ -631,6 +634,7 @@ int m_route_first(uint8_t mask);                        /* the first track in a 
  * and then the steps' trigs and locks go with them. 0: that tool needs a pitch */
 enum { TL_EUCLID, TL_ROTATE, TL_SHIFT, TL_REVERSE, TL_INVERT, TL_DENSITY, TL_N };
 int m_tool(const fd_track *k, fd_clip *c, int tool, int pitch, int amt, int vel, int notelen);
+int m_tool_span(const fd_track *k, fd_clip *c, int tool, int pitch, int amt, int vel, int notelen, int a0, int n0);     /* .. over n0 steps from a0 alone */
 int m_page_has(const fd_clip *c, int page);
 void m_clip_double(fd_clip *c);
 int m_dead(const fd_clip *c, int step);                 /* a triplet page's fourth steps */
@@ -903,6 +907,12 @@ enum { SC_TIME, SC_SYNC, SC_GAIN, SC_CHAN, SC_TRIG, SC_LEVEL, SC_FREEZE, SC_KIND
 enum { SCB_OPEN, SCB_TIME2 };                           /* SCOPE's block: OPTIONS open; TIME's other setting, times 30000 */
 const float *x_spectrum_view(int t, int s, int npts);
 const float *x_fx_view(int t, int s, int n);              /* any of the four's live picture for its panel, its length first */
+int x_plan_current(void);                                 /* 1: the effects' states are the project's as it stands (core/fx.c) */
+void x_view_freeze(int on);                               /* the engine's own side, while it holds the lock the sound is made under: a picture asked for is the last one worked out, and is noted (core/fx.c) */
+int x_view_wants(void);                                   /* how many pictures were noted */
+void x_view_wants_clear(void);
+void x_view_prime(void);                                  /* those worked out afresh: with that lock given back */
+void x_view_asker(int a);                                 /* who asks for pictures in this thread: 0 the engine's own side, 1 a host's server for a page beside it. Each has its own picture of a device (core/fx.c VA) */
 float d_note_age(int t, float *rel);                    /* a synth track's newest note: seconds since it began (-1: none yet), and since it was let go (-1: still held) */
 int d_env(int t, int amp, float *lvl);                  /* the newest voice's envelope: its stage (0 attack,
                                                            1 decay and sustain, 2 release) and level, or -1 */

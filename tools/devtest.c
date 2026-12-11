@@ -800,6 +800,23 @@ int main(void)
         r4 = TB(FC_PRESET_LOAD, 0, 1, text);
         snprintf(d, sizeof d, "%s", g_why);
         ok("a synth's chain is refused on a kit, in words", r4 == -1000 && strstr(g_why, "synth track"), d);
+        {   /* a rack onto a kit, the track made a synth's for it (b 3): ONE step of undo. A second undo is the step before, on
+             * another track, and leaves the kit alone (it wrote a synth's chain over the kit: docs/M0-AUDIT.md 159) */
+            static fd_track was;
+            const int n0 = m_insert_n(&P.t[1]);
+            int r5, conv, one, two;
+            C(FC_INSERT_ADD, 1, -1, -1, IN_DRIVE, 0, 0);    /* the step before the load: another track's */
+            was = P.t[0];
+            r5 = TB(FC_PRESET_LOAD, 0, 3, text);
+            conv = P.t[0].type == TY_SYNTH;
+            C(FC_UNDO, -1, -1, 0, 0, 0, 0);
+            one = P.t[0].type == TY_KIT && P.t[0].engine == was.engine && P.t[0].seq == was.seq && m_insert_n(&P.t[1]) == n0 + 1;
+            C(FC_UNDO, -1, -1, 0, 0, 0, 0);
+            two = P.t[0].type == TY_KIT && P.t[0].engine == was.engine && P.t[0].seq == was.seq && m_insert_n(&P.t[0]) == m_insert_n(&was) && !memcmp(P.t[0].synth, was.synth, sizeof was.synth);
+            snprintf(d, sizeof d, "loaded (%d), a synth track: %s; one undo: %s; a second: track 1 is type %d engine %d seq %d (it was %d, %d, %d), the other track has %d effects (%d before its step)", r5, conv ? "yes" : "NO",
+                     one ? "the kit is back" : "NOT BACK", P.t[0].type, P.t[0].engine, P.t[0].seq, was.type, was.engine, was.seq, m_insert_n(&P.t[1]), n0);
+            ok("a rack loaded onto a kit is one step of undo: a second undo leaves the kit as it was", r5 == -1 && conv && one && two && m_insert_n(&P.t[1]) == n0, d);
+        }
         free(text);
     }
     {   /* a pad's preset: a drum synth, a sampler pad with the sound it names, one whose sound is gone; and a sampler track's */

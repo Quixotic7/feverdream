@@ -8528,3 +8528,316 @@ timeline lane from the page's commands), and in the page by hand, silent. Not he
 Left: the Move has no place to choose a lane's way of playing or to see a timeline lane (it plays both); a point on
 the timeline cannot be drawn or dragged in the page, only recorded and cleared; on a kit only sampler pads follow a
 lane between notes; pressing Mute while a clip records is not written into the clip.
+
+## 155. A drag is a knob's turn, both ways; the step's card opens from a tall bar
+
+The owner's rule: every knob and number in the page takes a drag up or right for more, down or left for less
+(`upOf`, web/js/main.js). The knob itself (`turn`) took up and down only, as did the number boxes (tempo, clip
+length, lane length, zone numbers, effect numbers, a trig's fields); the small bars (a layer's level, chance and
+delay, a mixer's pan and sends, BAKE's velocity and tail, TRANSPOSE) took a drag across only. All take both now.
+What follows the pointer is left as it was: faders, markers on a waveform, X-Y pictures, bars of steps.
+
+The step's card (velocity, length, nudge, chance, ratchet): a picture was the place under the pointer; it is now
+turned as a knob is, from the value it has, and a double-click is its first value (`asKnob`). The card is opened and
+shut by a bar as tall as the device, at the right of the notes in hand (`seqCardBar`, the owner's sketch): dark with
+its arrow to the right when shut, the track's colour with its arrow back when open. The notes in hand stay where
+they are with the card open; the card no longer has a fold mark of its own.
+
+Checked in the page by hand, silent: tempo, a sampler's TUNE, and the card's five pictures, each way.
+
+In the large view every step is one colour: no lighter cell on the first step of each four, no box round a chosen
+step's cells. A bar two pixels high over a column says what it is: grey over the first of each four, bright over a
+chosen step (`seqTopMarks`), over the rows and again over the lanes. The device in the rack is as it was.
+
+## 156. The step device: ghost values, a step moved by a drag, pages that loop, the dice
+
+All the owner's, asked for one after another while the page was in hand. The page only: the Move has no screen for
+any of it yet, and its engine part (ghost values) is ready for one.
+
+**Step Preview.** An icon alone on the device's title (the loudspeaker Pad Preview has), off at first. With it on, a
+step chosen is heard once as it would play, as a step held on the Move is (`FC_AUDITION`, `w_audition`).
+
+**A value is drawn straight in, on any step.** In a row of bars (velocity, length, nudge, chance) a drag sets what it
+passes and chooses nothing. On a step with no note the value is the step's own: a ghost step. It plays nothing, it is
+drawn dimmer, and a note put on the step later takes it. The engine keeps three more values with a step's trig
+(`fd_trig`: `gvel`, `glen`, `gmicro`, 0 for none); `NOTE_EDIT` with pitch -1 sets them; `NOTE_TOGGLE` and `NOTE_PUT`
+give them to the note they add (on a kit, to the first note of an empty step); a note's own value edited takes the
+step's ghost of it away. `NOTE_PUT` no longer puts the track's first trig over a trig value set on the empty step.
+The project file has them as `"ghosts":[[step,velocity,length,offset],..]` in a clip, written only when there are
+some: a file without the key reads as before, and an older build reads a file with it and drops the key. The step's
+card shows and turns them too. Tests: `test_ghost` (tools/seqtest.c), and web/test.mjs for the page's copy.
+
+**A step dragged up or down in the NOTE row moves its notes**, a semitone every four points. With SCALE lit (Scale
+Lock, beside the row's names, shown in that row only) it moves a place of the track's scale a notch, so C E G in C
+major goes to D F A; a note outside the scale is taken as the scale's note under it. A click still fills or clears,
+a hold still chooses. With a finger a drag across still chooses steps, and up or down moves.
+
+**Pages as the Move's Loop button has them.** A click shows a page; a double-click loops it alone, and again loops the
+whole clip; a drag across pages loops just those (`CLIP_SPAN`, `w_clipspan`). A page outside the loop is drawn hollow:
+kept, written, not played. For this the page takes a clip's steps as far as they reach (js/view.js, `len`), where it
+took the loop's length; with the loop the whole clip, as every clip is made, the two are the same. On the clip's last
+page, when its loop ends there, the end under the steps' numbers is dragged: the page is that many steps long.
+Not changed: the clip editor's length box still sets the loop's length from where the loop begins.
+
+**Direction** is four pictures under the notes in hand (forward, reverse, there and back, random), the one in use lit;
+its word is gone from the step sequencer's title. A kit's lanes keep theirs where it was.
+
+**In a tall column the blocks of a condition and of a ratchet stand one over another** (`sqStack`), the first on top.
+A function has two buttons: its picture, and under it (beside it in the large view, where there is room) its amount
+when it takes one. Each is dragged as a knob; the amount's click is one more, its double-click 1.
+
+**The dice.** An icon on the title: a click rolls the row shown over the page of steps shown, a hold rolls every row,
+and the dice tumble while held. Only steps with notes; the notes move through the track's scale about where the
+page's notes are, a chord keeping its shape; a kit's notes are its pads and stay. One press is one step of undo. The
+large view shows every row, so its ROLL rolls every row.
+
+Checked in the page by hand, silent: each of the above once, on a bass track. Not checked: a kit track, a finger,
+anything by ear.
+
+## 157. The step device: what a drag is changing, the dice's two rolls, a keyboard that is played, GEN and TOOLS
+
+The owner's, on the device of 156, built as asked. Page only (web/js/main.js); nothing in the engine.
+
+**What a drag is changing is shown large** (`seqLive`): the step, what of it, and its value now, in the notes' box at
+the right of the steps and on the card's top line, while the hand is on it. Every row and every lane sets it. A step
+moved by a drag in the NOTE row is chosen by that drag, and the box shows how far: `+5 SEMITONES`, `-2 IN SCALE`. No
+outline is drawn round a column as it is painted.
+
+**In the rack every column is one colour**; every fourth step has the 2-point bar over it that the large view has
+(`seqTopMarks`), and a chosen step's bar is white.
+
+**Direction** is a row of its own, under the device's title and over the notes' box, which is that much shorter.
+
+**The dice's two rolls are told apart.** A click tumbles them for a third of a second in the track's colour. A hold
+rolls every row once: the dice turn white, a bright band crosses the steps, the notes' box says EVERY ROW, ALL,
+ROLLED, and the dice stop by themselves though the button is still held. The large view has a dice at the left of
+each row's name: a click rolls that row, a hold every row, with the same band over all the rows.
+
+**The little keyboard in the notes' box** is seven white keys and five black, every key a plain rectangle (`sqPiano`),
+and it is played: a key is heard through the engine and is the note in hand; with Shift it joins the chord in hand, or
+leaves it. With a step chosen a key goes into it or comes out, as any key does.
+
+**The card has three tabs** (mock-up 34, approved but for the keyboard): STEP, the card as it was; GEN; TOOLS. One bar
+at the card's top left; the chosen step's name is at the right end of the same line.
+
+GEN draws a shape over the page's steps and writes it to the row shown over the steps (`seqGen`, `genWrite`). Six
+shapes: RAMP (low, high, curve), WAVE (low, high, cycles, phase), STAIR (low, high, stairs, cycles), RANDOM (low,
+high), WALK (low, high, stride), EUCLID (hits, rotate). The picture in the middle is dragged, up and down for HIGH
+(Euclid: the hits), across for the shape's own turn; a click on it writes it as shown. What is turned is written at
+once; a press is one step of undo; a tab or a shape chosen writes nothing. EMPTY TOO writes steps with no note as
+ghost steps. The dice draw RANDOM and WALK again. On the NOTE row LOW and HIGH are notes and a step's chord is moved
+through the track's scale, keeping its shape; EUCLID is that row's alone and puts the notes in hand on each hit in
+place of the page's notes (a kit: the chosen pad's). FN takes RANDOM only.
+
+Read into the mock-up, where it did not say: across the picture is PHASE for the wave, CURVE for the ramp, STAIRS for
+the stair, STRIDE for the walk and nothing for RANDOM; EMPTY TOO is dark on the NOTE row (a step has no ghost note);
+a condition's LOW may be NONE; a kit's pad is not moved by a shape. Euclid on the page is done by the page with
+`NOTE_DEL` and `NOTE_PUT`, since the engine's own tool spreads one pitch over the whole loop and has no turn.
+
+TOOLS is the engine's `STEP_TOOL` over the clip's loop (`seqTools`), six cells, each with the page as it was in grey
+over the page as the tool leaves it: ROTATE and SHIFT (dragged, a step a notch), DENSITY (dragged: up fills, down
+thins, its value the share of steps with the note), EUCLID (dragged: so many notes), REVERSE and INVERT (a click, the
+lower row showing what the click will leave). Rotate, shift and reverse move whole steps; the others work on the last
+note played, or a kit's chosen pad.
+
+Checked in the page by hand, silent, on a bass track: a transpose's +5 and its chosen step, a painted velocity's
+readout, both rolls of the dice, the keyboard (a note, then a second with Shift, put on a step), a wave written to
+velocity from the picture and from two knobs, Euclid on the note row, each of the six tools, a row's dice and the GEN
+tab in the large view. Not checked: a kit track, a finger, anything by ear, the shapes other than the wave and Euclid
+on any row, the lanes' readout. The Move has none of this: it has no screen for it.
+
+## 158. A step's length to 32 steps; GEN and TOOLS on the page shown or on every page
+
+The owner's, on 157.
+
+**A step's length goes to 32 steps.** The engine always took it (`NOTE_EDIT` keeps a length up to the clip's own); the
+page stopped at four. A length now has 44 places (`LENS`, `lenIx`, web/js/main.js): a quarter of a step to four steps
+by quarters, then whole steps to 32. The LEN row's columns, the card's LEN picture and the generator's LOW and HIGH go
+by the place, so a short note is not lost at the foot of a long scale. The card's picture lays the note across four
+steps, and across eight, sixteen or 32 as it grows past them. The card's double-click now gives one step (it gave a
+sixth of one: the default went by the knob's own count).
+
+**The scope: PAGE or ALL**, one bar beside the card's tabs, shown on GEN and TOOLS and kept for both (`ui.seqScope`,
+`seqSpan`). PAGE is the page of steps shown. ALL: GEN lays its shape once over every step the clip has (cycles are
+then to the clip, hits and turn go as far as its steps), and its picture shows them all side by side, the page shown
+marked white over them; TOOLS works over the clip's loop, as the engine's tools always did.
+
+For TOOLS on one page the engine's tool takes a page: `STEP_TOOL`'s v, 0 the loop, 1 and up that page of the clip
+alone (`m_tool_span`, core/model.c): its sixteen steps, or as far as the clip goes on it. A page turned keeps its notes
+on the page. A page the clip does not have is refused. Tests: tools/seqtest.c, three under `test_tools`.
+
+Checked in the page by hand, silent, on a bass track of four pages: a wave over all four, REVERSE on page 1 alone,
+ROTATE over the loop, a length of 31 steps drawn on a step. Not checked: by ear that a note of 32 steps sounds that
+long, a kit track, a finger. The Move's Tools belt still works over the loop alone.
+
+## 159. Five faults from the review of 11 December, each seen before it was mended
+
+The review (docs/QA-REPORT-2026-12-11.md) named eight things to fix first. Its first, the socket anyone on the
+network can reach, is held back at the user's word. F2 to F6 are mended here; each was made to happen first, and the
+check that showed it is kept.
+
+**F5. A rack onto a kit left a second step of undo that spoiled the track.** `PRESET_LOAD` kept the track for undo
+(LOAD RACK) and then pushed a PRESET step as well, a synth's chain written over what was now a kit. Seen: a test in
+tools/devtest.c, a rack loaded onto a kit and undo twice, failed (the second undo undid the rack again, not the step
+before it). Now the PRESET step is pushed only for a preset that is not a chain (core/cmd.c). The test passes.
+
+**F6. A note that stuck, three ways.**
+- The page, a key held as the window loses focus: `blur` cleared its list of held keys and sent no note off. Seen in
+  the page: the key's note went out, no release followed, the track's meter stayed up. Now every held key is released
+  first (web/js/main.js).
+- The page, two fingers put down together: the second finger's arrival dropped the first's press without ending it.
+  Seen the same way, with two touch events at once. Now the first is ended as a press broken off is (`release(true)`).
+  Left as it is: a second finger later than a quarter second is the Cmd finger, so two notes cannot be played by
+  touch at all. That is the design, not this fault.
+- The Move, a pad held as Sample is pressed: in Sampling the pad's release went to Sampling alone, and its note never
+  ended. Seen on the simulator: tests/qa159.txt failed twice (a voice left sounding; the next step's press read as a
+  hold). Now the release is the pad's as well (core/ctl.c).
+
+**F2. One error while drawing froze the page for good.** The frame was drawn with nothing around it: an error left
+the canvas clipped and transformed, the frame half done, and the same error came again on every frame after. Seen: a
+library file whose preset had a number where its kind's name belongs; the browser's list threw on it at every frame
+and no click did anything again. Two changes. A library's `kind` and `of` are taken only as words
+(web/js/library.js; a check in web/test.mjs). And the frame is drawn inside a guard (`draw` around `drawAll`): an
+error is written to the page's log once, the canvas is put right, a line across the foot says part of the screen
+could not be drawn and that Cmd+S still saves, and the next frame is tried as usual. Seen with an error forced into
+the canvas's own calls: the line is spoken, and when the error stops the page goes on. The line's wording and its red
+foot are the builder's reading: there is no mock-up for them.
+
+**F4. The Move's own controls made the sound wait for a file.** `fd_ctl_cmd` prepared every command under the lock
+the sound is made under, and preparing TRIM, NORMALIZE, a slice, a bake put away or a track's copy copies the sound,
+and for the first four works it out anew and writes its file. Seen: tools/locktest.c runs the app with its two
+threads and times every block; NORMALIZE of a minute of sound from the Move's Tools list kept one block waiting
+125 ms on a desk computer (a block is 2.9 ms). Now a command whose preparing does work (`fd_cmd_heavy`, kept beside
+`fd_cmd_prepare`) is prepared with the lock given back. The project stands still meanwhile: the commands of a page,
+which the sound's thread applies between blocks, wait until this one has been (`fd_cross_hold`). After: 0.2 to 1 ms.
+
+**F3. A page's pictures were worked out by the sound's thread.** With a page beside the Move, the sound's thread
+worked out each effect's picture between two blocks: SPECTRUM's transform (to 16384 points), EQ 8's, SCOPE's kinds.
+Seen: the same test, a SPECTRUM at its largest block, 0.5 to 1 ms of the sound's thread for each picture on a desk
+computer, a third of a block; the Move is several times slower. Now the sound's thread hands the job back marked
+`held` and the server works the pictures out in its own thread (plat/net/serve.c). Two things make that safe:
+- no command is applied while a held job's pictures are worked out (`fd_cross_pics`), so no device is changed or
+  taken away under the one reading it. The Move's own side, which applies commands under the lock itself, waits for
+  it with the lock given back (`fd_ctl_cmd`, `cmd_lock` in core/app.c). The commands of playing do not wait
+  (`fd_cmd_plays`: a note, the clock, a clip launched, a value turned): they can change no device, and a pad is
+  never kept from sounding by a picture. An asker that never says it is done is given up on after 128 blocks, a
+  third of a second.
+- a job is handed back held only when the effects' states are the project's as it stands (`x_plan_current`): not in
+  a block where a device was just taken out and its state is about to be given back. And while the server works the
+  pictures out it holds the trash (`d_trash_hold`), so nothing given back is freed under it whatever else goes wrong.
+- what the asking moves (the averages, the kinds' motion) and the room it is worked out in are one for each who asks
+  (`VA`, `x_view_asker`): the Move's screen and the server no longer share them, so neither spoils the other's.
+The test runs the three together for three seconds, pictures, a page's commands and the Move's own changes of the very
+device the picture is of, and was also run once built with the address and undefined-behaviour checkers: clean.
+
+**Not mended, and known.**
+- The Move's own screen still worked its pictures out under the lock: mended next, 160.
+- In the browser the engine's pictures are still made inside the worklet's `process` (web/js/worklet.js).
+- A sound's memory read by a command being prepared is not guarded against another thread letting go of that same
+  sound at that moment (a page replacing a pad's sound while the Move trims it): as it was for a page's commands.
+- A command from the Move's controls that is not one of playing (an effect added, a preset loaded, undo) waits, at
+  the most the time a picture takes, while a page shows such pictures.
+
+Checked: `make check` (1382 ok, none failed), `make lock-test`, the page by hand, silent. On the Move, installed
+and silent: it runs, a page linked to it is sent the project and its pictures move, and no transfer came late after
+the three at launch, with the page or without. Not checked: any of it by ear; the times on the Move itself (those
+above are a desk computer's); NORMALIZE of a long sound, the held pad in Sampling, or a SPECTRUM shown by a page, on
+the Move (its project is the owner's, its chosen track a synth: nothing was added to it).
+
+## 160. The Move's own screen: its pictures no longer keep the sound waiting
+
+Left open by 159, and asked for by the owner the same day, with the Move given over to testing. All the figures here
+are the Move's own: the longest block and the 99th of a hundred, as shares of a block's 2.9 ms, read from the test
+hook's state line over ten-second windows, silent, on a new project (the owner's data set aside and put back after).
+
+**Seen first, on the Move, with the build of 159.**
+- A SPECTRUM at its largest block (16384) and fastest REFRESH open on the Move's screen, nothing playing: the 99th
+  went from 13% to 63%, the longest from 15-18% to 86%, and 28 blocks past 70% were counted in three quarters of a minute.
+- By chance, a second thing of the same family: a kit pad holding a sound of 16 seconds, chosen, nothing playing: the
+  99th 48%, the longest 55%, against 14% and 17% with the kick chosen.
+
+**The pictures (core/fx.c, core/app.c).** The Move's side draws its screen, and runs its controls, holding the lock
+the sound is made under. While it does it is frozen (`x_view_freeze`): a SCOPE's picture asked for is the one last
+worked out, a SPECTRUM's or EQ 8's is made from the last transform's reading, and what was asked for is noted. At the
+start of the next frame those are worked out afresh with the lock given back (`x_view_prime`, in `fd_frame`), guarded
+as a page's pictures are in 159: no page's command is applied meanwhile, the devices' states are the project's as it
+stands, and nothing given back is freed. Where one of those does not hold, the last picture stays a frame. Nothing is
+frozen where one thread does everything, so the page's own engine and the checks are as they were.
+
+**A sound's waveform (core/dsp.c).** `d_sample_peak_in` gives a picture one column, reading up to 64 frames spread
+over that column's part of the sound; a screen asks for 124 or 128 columns thirty times a second, and for a long
+sound none of that is in the processor's cache. The columns are now kept, for the last four pictures asked for: made
+whole the first time, then a sixteenth of the columns afresh each time, so a sound still being recorded or baked is
+all new again within half a second. The page's outline from a host (`w_tele`, worked out by the sound's thread) is
+the same function, and gains the same.
+
+**Measured after, on the Move.**
+
+| On the Move's screen or the page | 99th before | longest before | 99th after | longest after |
+|---|---|---|---|---|
+| SPECTRUM, 16384, nothing playing | 63% | 86% | 24% | 26-29% |
+| the same, two notes held | | | 24% | 26% |
+| a kit pad of 16 seconds chosen | 48% | 55% | 15% | 15-19% |
+| a page beside it showing that SPECTRUM and a SCOPE's FRACTAL, four notes held | | | 15% | 18% |
+| at rest, kick chosen | 14% | 15-18% | 11-14% | 13-17% |
+
+(With that SPECTRUM track chosen and the effects' list shown instead, the rest figure was 21-24% and 22-25%: the
+SPECTRUM on the screen now adds next to nothing to it.) No transfer came late in any of it after the one at launch.
+
+Also done on the Move, for 159, now that it could be: NORMALIZE of a grabbed sound of 16 seconds from the Tools
+list (5.6 MB written; no block past 70%, the longest 57% with that long pad still chosen, before the waveform was
+mended); the pad held as Sample is pressed (tests/qa159.txt, played on the Move: every expectation met); a page
+linked to the Move drawing the SPECTRUM's picture live from the server's thread.
+
+Checks: tools/locktest.c has one more, the Move's screen showing a live SPECTRUM (711 dots with nothing playing,
+2565 with two notes held) with its transform worked out with the lock given back. The screens' pictures in the
+simulator's scripts are dot for dot what they were.
+
+**Not mended, and known.**
+- The rest of the screen is still drawn under the lock, and EQ 8's curve (not its transform) is still worked out
+  there: small beside what is gone, not measured apart.
+- A picture's first frame, and a sound's waveform the first time it is shown, are worked out as before: once.
+- A sound being recorded or baked is drawn up to half a second behind.
+- In the browser the engine's pictures are still made inside the worklet's `process`.
+- Seen and left: after the Move starts again, the state line names a grabbed sound by its file
+  (`proj:GRAB_1_NORM-...`), not by its name. Whether the screen or the voice says it so was not looked at.
+
+Not checked: any of it by ear; EQ 8 and the SCOPE's kinds on the Move's screen, measured (they go the same way as
+SPECTRUM, and their pictures are checked in the simulator); a sound longer than 16 seconds.
+
+## 161. Lists by name, a value's locks off every step, and the last page's length kept
+
+Three things the owner asked for, after 160.
+
+**Devices and effects by name (web/js/main.js).** The browser's INSTRUMENTS (the sampler among them, each with its
+sounds under it), AUDIO FX and MIDI FX, and the lists a device's swap button and the add buttons open (an instrument's,
+an effect's, a MIDI effect's, ADD DEVICE) are in the order of their names: `byName`, and `effectKinds` and `mfxKinds`
+give them so. The drum synths and the sequencers were asked about after, and are by name too (the browser's DRUM
+SYNTHS and SEQUENCERS, a sequencer's swap list, a pad's swap list). Left as they were: the Move's own lists, the
+< and > on a drum synth's header (the next and the one before, in the engine's order), and a return's swap list,
+whose own three (DELAY, REVERB, CHORUS) stay first because three insert effects have the same names; the effects
+after them are by name.
+
+**A value's locks off every step.** With no step chosen, a right-click on a value that is locked somewhere in the
+chosen clip has REMOVE ALL LOCKS first in its list (`parLane`, `unlockAll`): the lock goes from every step of that
+clip, its lane with it, in one step of undo, and it is said with the count. With a step chosen the list is as it was
+(REMOVE LOCK, that step's). The Move has no way to take one value's lock off, by step or by clip, bar the pitch's: not
+added.
+
+**The last page's length is the clip's, and kept.** How many steps the loop's last page has (`m_clip_tail`, 1 to 16,
+read from the loop's length: nothing new is stored) now goes with the loop wherever it is put. Four pages with a last
+page of 3: page 2 looped alone plays 3 steps, the whole clip again ends on a page 4 of 3, pages 2 to 3 are 19 steps.
+- The Move (core/ctl.c): `loop_set` takes pages, so a page double-clicked, pages held together and TRIM all keep it;
+  a step put on a page past the loop reaches that page for as many steps. The two lower rows of pads in Loop Mode
+  already set the length of the loop's last page, whichever it is.
+- The page: the pages' strip (double-click, drag across, the clip's end dragged) keeps it, and says it; the handle
+  that is dragged under the steps is now on the loop's last page wherever that is, where it was only on the clip's.
+  On a page looped alone the steps past the handle are still drawn and can be written: they are kept, and play when
+  the loop is longer. Whether they should be drawn another way was not asked.
+- TRIM keeps it too, so a step on the last page past that length is outside the loop after a trim: the rule as
+  given, and worth a word if it is not what is wanted.
+
+Checks: tests/tail161.txt (the owner's case on the Move's controls, and the length set while a page loops alone),
+tests/pages.txt with the lengths the rule now gives, and in the page by hand: the same case through the strip and the
+handle (0/51 -> 1/3 -> 1/6 -> 0/54 -> 1/22), three locks of RESONANCE taken off at once and put back by one undo,
+and the lists read back in order. `make check`: 1384 ok, and again with the drum synths and sequencers sorted.
