@@ -23,7 +23,7 @@ const char *fd_beta(void);                              /* the beta it is: "4", 
 #define FD_NPAGE 16             /* pages a clip, of 16 steps */
 #define FD_NS 256
 #define FD_NN 768               /* notes a clip */
-#define FD_NL 96                /* parameter locks a clip */
+#define FD_NL 256               /* parameter locks a clip (a recorded move is a lock a step it passed) */
 #define FD_CHORD 8              /* notes a step */
 #define FD_SR 44100
 #define FD_STEP 1152            /* master ticks in a 16th note: every speed and the triplet feel divide it whole */
@@ -140,6 +140,7 @@ enum { SS_GLOBAL, SS_NONE, SS_TRACK, SS_N };
 enum { TG_MICRO, TG_RATCH, TG_CHANCE, TG_COND, TG_FUNC, TG_AMOUNT, TG_LENGTH, TG_SLIDE, CL_SPEED, CL_FEEL, CL_LEN,
        CL_DIR, SQ_NP };
 enum { MX_LEVEL, MX_PAN, MX_S1, MX_S2, MX_NP };      /* the two sends: to return A and to return B */
+#define MX_LMUTE MX_NP          /* the mixer's mute as a step locks it (1: muted). Only ever a lock: the mute itself is the track's */
 /* the starter sounds. A synth track's engine chooses which of these its values (fd_track.synth) mean */
 enum { EN_SUB, EN_FM, EN_PLUCK, EN_MULTI, EN_TONE, EN_ELASTI, EN_ZONES, EN_JUNE, EN_QUARTET, EN_WAVES, EN_STRUM, EN_EVIL, EN_N };
 /* MULTI's values (multi.c, docs/M0-AUDIT.md 101): its level; semitones up or down; time added to every region's attack;
@@ -252,6 +253,14 @@ typedef struct { uint8_t chance, cond, ratch, func; int8_t amt; uint8_t flags; }
  * a lock follows its device when the chain is reordered and is never pointed at another one. A lock whose device is
  * gone is kept, plays nothing, and is shown as unresolved. */
 typedef struct { uint8_t step, param; uint32_t inst; float v; } fd_lock;
+/* How the locks of one value of one device play in a clip: its lane (docs/mockups/32-seq-automation.png). TRIG, as
+ * ever: a lock is taken by its step's notes, or by what sounds when its step has none, and held to the next trig.
+ * The other three play by themselves, whatever the notes do: STEP for its own step only, HOLD until the next lock,
+ * GLIDE in a line from each lock to the next and from the loop's last round to its first. A clip keeps a way only
+ * for the lanes that are not TRIG */
+enum { LANE_TRIG, LANE_STEP, LANE_HOLD, LANE_GLIDE, LANE_NWAY };
+#define FD_NLM 16               /* lanes a clip that play by themselves */
+typedef struct { uint32_t inst; uint8_t param, mode, z0, z1; } fd_lmode;
 /* A kit's lanes. A lane is one pad's row of a clip. Under the LANES sequencer a lane may keep its own length, rate
  * and direction, and then runs on its own playhead beside the clip's: 0 in a field means "the clip's". */
 #define FD_NPAD 32              /* a kit's pads: two banks of sixteen (docs/M0-AUDIT.md 50). The first is notes 36 to 51, the second 52 to 67 */
@@ -281,6 +290,8 @@ typedef struct {
     fd_note n[FD_NN];
     fd_trig t[FD_NS];
     fd_lock l[FD_NL];
+    uint8_t nlm;                /* its lanes that play by themselves */
+    fd_lmode lm[FD_NLM];
     fd_lane lane[FD_NLANE];
     char name[12];              /* what its maker called it; empty: it goes by its number */
     uint8_t nf;                 /* live functions in its chain */
@@ -338,6 +349,12 @@ typedef struct { char path[160]; float p[SM_NP]; uint8_t src; float d[DR_NP]; ui
 #define FD_NARR 64
 #define FD_ATTIC 4096
 typedef struct { uint16_t bar, len; uint8_t clip; } fd_arr;
+/* A track's lanes on the timeline (docs/mockups/33-seq-record-buttons.png): its mixer's moves, written while the
+ * session is recorded into the arrangement, and played when the arrangement plays. A point is a value of one of the
+ * mixer's (MX_LEVEL, MX_PAN, MX_S1, MX_S2, or MX_LMUTE) at a sixteenth of the timeline, sixteen to a bar. A value
+ * moves in a line from point to point, and stays at the first before it and at the last after it; the mute jumps */
+#define FD_NAPT 512
+typedef struct { uint16_t pos; uint8_t param, z; float v; } fd_apt;
 
 /* Mappings (docs/M0-AUDIT.md 80): a value of one of a track's devices follows a source. Three layers of them.
  *   ML_RND  a random source of the device's own, one of FD_NRND, given a new number by each note: the value lands at
@@ -421,6 +438,8 @@ typedef struct {
     fd_clip clip[FD_NC];
     uint8_t na;                 /* items in its arrangement */
     fd_arr arr[FD_NARR];
+    uint16_t napt;              /* the points of its lanes on the timeline */
+    fd_apt apt[FD_NAPT];
     /* its devices' instance ids: the sequencer, the sound (a kit's is its rack; each pad's device has its own, in
      * its slot), each effect, the mix. 0: not given yet (m_ids_fix), or no device there */
     uint32_t id_seq, id_src, id_mix, id_ins[FD_NINS];
@@ -547,6 +566,9 @@ int m_return_holds(const fd_project *p, int kind);      /* 1: one of the returns
 int m_return_dv(const fd_project *p, int bus);          /* the DV_* that answers for what that return holds */
 const fd_dev *m_return_dev(const fd_project *p, int bus);       /* its name, values and pages */
 int m_arr_at(const fd_track *t, int bar);               /* the item that covers a bar, or -1 */
+int m_apt_set(fd_track *t, int pos, int param, float v);        /* a point of a timeline lane; 0: no room, or no such value */
+void m_apt_clear(fd_track *t, int param, int from, int to);     /* its points from `from` up to (not at) `to`; param -1: of every lane */
+int m_apt_all(const fd_track *t, float pos, float *v);          /* what its lanes hold at pos: a bit a value (MX_*), and each in v, MX_LMUTE + 1 of them */
 int m_arr_put(fd_track *t, int bar, int len, int clip); /* lays an item down, trimming what it covers. -1: full */
 void m_arr_del(fd_track *t, int idx);
 void m_arr_clear(fd_track *t, int bar);                 /* nothing lies on that bar: an item over it is cut round it */
@@ -557,6 +579,15 @@ void m_step_clear(fd_clip *c, int step);
 int m_note_add(fd_clip *c, int step, int pitch, int vel, int len, int micro);   /* -1: full */
 void m_note_del(fd_clip *c, int idx);
 const fd_lock *m_lock_get(const fd_clip *c, int step, uint32_t inst, int param);
+int m_lmode_get(const fd_clip *c, uint32_t inst, int param);          /* LANE_* */
+int m_lmode_set(fd_clip *c, uint32_t inst, int param, int mode);      /* 0: sixteen lanes already play by themselves */
+/* the lanes that play by themselves, where the playhead is: `frac` of the way (0..1) from `step` to the one after.
+ * A lock a lane, FD_NLM at most, into out; rel[i] 1: that lane holds nothing here (a STEP lane off its steps), and
+ * the value is the device's own again. Returns how many */
+int m_lanes_at(const fd_clip *c, int step, float frac, fd_lock *out, uint8_t *rel);
+/* the locks that count on a step, FD_NL at most, into out: the TRIG lanes' locks on it, and with `lanes` what each
+ * lane that plays by itself holds as the step begins. Returns how many */
+int m_locks_at(const fd_clip *c, int step, fd_lock *out, int lanes);
 int m_lock_set(fd_clip *c, int step, uint32_t inst, int param, float v);
 void m_lock_del(fd_clip *c, int step, uint32_t inst, int param);
 void m_ids_fix(fd_project *p);                          /* every device without an instance id is given one */
@@ -839,6 +870,9 @@ void d_note_off(int t, int pitch);
 void d_all_off(int t);
 void d_pad_hush(int t);                                 /* a kit's pads that are not to be heard hold no sound: what they were sounding is let go */
 void d_trigless(int t, const fd_clip *c, int step);
+/* the lanes of clip c that play by themselves, put where the playhead is (m_lanes_at): on the track's effects, its
+ * mixer and what its instrument is sounding. c 0: the track plays no clip, and nothing is held. Every stretch */
+void d_lanes(int t, const fd_clip *c, int step, float frac);
 /* What is played, not what is kept (docs/M0-AUDIT.md 112): the values the newest note of each of a track's devices was
  * given that are not where their knobs stand. d_now_note is told of a note (add: what its own sources add to each of np
  * values, or 0; merge: a step with locks and no note, which adds to what holds). d_now_view writes them as words: how
@@ -1091,6 +1125,9 @@ void x_insert_reset(int t);
  * carries locks of its own */
 void x_locks(int t, const fd_clip *c, int step);
 void x_lock_clear(int t);
+void x_lanes(int t, const fd_lock *k, const uint8_t *rel, int n);     /* what the lanes that play by themselves hold on its effects and its mixer now; n 0: nothing */
+void x_mix_arr(int t, int mask, const float *v);       /* what its lanes on the timeline hold on its mixer now: under a step's lock and a clip's lane; mask 0: nothing */
+int x_mix_held(int t, const float **v);                /* a bit a value held on its mixer (MX_*, MX_LMUTE), and what at */
 int x_lock_held(int t, int slot, const float **v);     /* a bit a value the last trig holds on the effect in that place, and what at */
 float x_insert_gain(int t, int slot);                  /* what a compressor in that place is letting through now: 1 is all of it */
 
@@ -1134,6 +1171,7 @@ float q_arr_frac(void);
 void q_arr_rec(int on);                                 /* write what the session plays into the arrangement from the bar it is on */                                 /* how far through its bar the arrangement is, 0..1 */
 void q_process(float *l, float *r, int frames);
 int q_step(int t);                                      /* the playhead's step in its clip, or -1 */
+int q_arr_pos(float *pos);                              /* the timeline's clock in sixteenths from its start; 0: neither playing nor being written */
 int q_lane_step(int t, int lane);                       /* a lane's own playhead, or the clip's when it has none */
 int q_page(int t);
 void q_pad_semis(int t, int pad, int semis, int vel);     /* a kit's pad struck so many semitones off its pitch: sounds, and is recorded so while Record is on */

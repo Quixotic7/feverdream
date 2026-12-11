@@ -10,7 +10,7 @@
 
 const F = (t = -1, c = -1, a = 0, b = 0, d = 0, v = 0, more) => ({ t, c, dv: -1, pad: -1, a, b, d, v, ...more });
 const ascii = (s, cap) => { const n = Math.min(s.length, cap), u = new Uint8Array(n); for (let i = 0; i < n; i++) u[i] = s.charCodeAt(i) & 127; return u; };
-const DV_SEQ = 1, DV_SOUND = 2, LOCKABLE = new Set([2, 4, 5, 10, 11, 12, 18, 19, 20, 21]);   // the sound, the four effects, a kit pad's routing (how its layers share a hit) and the four MIDI effects: what a step can lock
+const DV_SEQ = 1, DV_SOUND = 2, DV_MIX = 3, LOCKABLE = new Set([2, 4, 5, 10, 11, 12, 18, 19, 20, 21]);   // the sound, the four effects, a kit pad's routing (how its layers share a hit) and the four MIDI effects: what a step can lock
 let X = null;                                           // what the sender knows, while a call is being turned into a record
 
 // name the page uses: [the command, how its arguments fill the record]. x is what the page knows that the engine
@@ -19,6 +19,7 @@ let X = null;                                           // what the sender knows
 export const CALLS = {
   w_play: ["PLAY", (on) => F(-1, -1, on)],
   w_launch: ["LAUNCH", (t, c) => F(t, c)],
+  w_clipsel: ["LAUNCH", (t, c) => F(t, c, 4)],      // the chosen clip, nothing launched: every client and the Move follow it
   w_scene: ["SCENE", (c) => F(-1, -1, c)],
   w_stopall: ["STOP_ALL", () => F()],
   w_pad: ["PAD", (t, pitch, vel, at = 0) => F(t, -1, pitch, vel, at)],       // at: STRUM, where a clicked string is picked, 1..100 (0: its PLACE)
@@ -43,7 +44,9 @@ export const CALLS = {
   w_mark: ["UNDO_MARK", (t, c) => F(t, c)],
   w_rename: ["TRACK_NAME", (t, name) => F(t, -1, 0, 0, 0, 0, { blob: ascii(name, 11) })],
   w_devname: ["DEVICE_NAME", (t, name) => F(t, -1, 0, 0, 0, 0, name ? { blob: ascii(name, 11) } : {})],      // what the track's instrument holds, by a name of its own
-  w_mute: ["TRACK_MUTE", (t, on) => F(t, -1, on)],
+  w_mute: ["TRACK_MUTE", (t, on) => F(t, -1, on, X && X.arm === false ? -2 : 0)],     // (-2: knob moves are not written, so it puts no point on the timeline)
+  // a track's lanes on the timeline, the mixer's moves: what 0 a point of parameter id put at `pos` sixteenths, 1 that point taken out, 2 the whole lane (id -1: every lane)
+  w_arrlane: ["ARR_LANE", (t, what, id, pos = 0, v = 0) => F(t, -1, what, id, pos, v)],
   w_solo: ["TRACK_SOLO", (t, on) => F(t, -1, on)],
   w_padsel: ["PAD_SELECT", (t, pad) => F(t, -1, pad)],
   // a kit pad's layers (docs/M0-AUDIT.md 82). what: 0 one more, empty; 1 layer `layer` taken away; 2 it is the one shown;
@@ -69,12 +72,17 @@ export const CALLS = {
   // locking, a value of the sound or of an effect that can be locked becomes a lock on that step; a clip's own
   // values (the sequencer's speed, feel, length, direction) name the clip they mean
   w_set: ["PARAM_SET", (t, dv, id, v) => {
-    const x = X, lock = x && x.lock && x.lock.step >= 0 && LOCKABLE.has(dv) ? x.lock : null;
+    const x = X, lock = x && x.lock && x.lock.step >= 0 && (LOCKABLE.has(dv) || (dv === DV_MIX && x.sel && x.sel.t === t)) ? x.lock : null;     // (the mixer too, of the track whose step is chosen: its level, pan and sends)
     const c = lock ? lock.c : dv === DV_SEQ && x && x.sel && x.sel.t === t ? x.sel.c : -1;
-    return F(t, c, id, lock ? lock.step : -1, x && x.inst ? x.inst(t, dv) | 0 : 0, v, { dv, lock: !!lock });
+    return F(t, c, id, lock ? lock.step : x && x.arm === false ? -2 : -1, x && x.inst ? x.inst(t, dv) | 0 : 0, v, { dv, lock: !!lock });      // -2: knob moves are not written (the top bar's third record button is off), so Record does not lock it on the playing step
   }],
   // a lock off the chosen step: one (parameter id of device inst), or with id -1 every lock on the step
   w_unlock: ["PARAM_UNLOCK", (t, id, inst = 0) => X && X.lock && X.lock.step >= 0 ? F(t, X.lock.c, id, X.lock.step, inst) : null],
+  // a lock put on a step named outright, or taken off it, on the device named by its id: the lanes of locks draw and
+  // are drawn on (docs/mockups/32-seq-automation.png). It is the lock a chosen step and a turned knob make
+  w_lockput: ["PARAM_SET", (t, c, step, inst, id, v) => F(t, c, id, step, inst, v, { dv: DV_SOUND, lock: true })],
+  w_lockdel: ["PARAM_UNLOCK", (t, c, step, inst, id) => F(t, c, id, step, inst)],
+  w_lanemode: ["LANE_MODE", (t, c, inst, id, mode) => F(t, c, id, mode, inst)],     // how that value's locks play in the clip: 0 TRIG, 1 STEP, 2 HOLD, 3 GLIDE
   w_lockrecend: ["LOCK_REC_END", () => F()],             // the hand has let go of what it turned while Record was on (docs/M0-AUDIT.md 110)
   w_trackcopy: ["TRACK_COPY", (to, from) => F(to, -1, from)],     // track `to` becomes a copy of track `from`
   w_engine: ["ENGINE", (t, engine, preset) => F(t, -1, engine, preset)],
@@ -162,7 +170,7 @@ export const CALLS = {
 };
 
 // the commands that change a clip's own content: the first of a gesture is a step for undo, the rest go on with it
-const EDITS = new Set(["NOTE_PUT", "NOTE_EDIT", "NOTE_MOVE", "NOTE_DEL", "BAKE", "NOTE_TOGGLE", "NOTE_SET", "TRIG_SET", "CLIP_LEN", "CLIP_NAME", "LANE_SET", "FN", "PARAM_UNLOCK", "TUMBLE", "STEP_TOOL", "AUDIO_CLIP", "DEV_BLOB", "ZONE"]);
+const EDITS = new Set(["NOTE_PUT", "NOTE_EDIT", "NOTE_MOVE", "NOTE_DEL", "BAKE", "NOTE_TOGGLE", "NOTE_SET", "TRIG_SET", "CLIP_LEN", "CLIP_NAME", "LANE_SET", "LANE_MODE", "FN", "PARAM_UNLOCK", "TUMBLE", "STEP_TOOL", "AUDIO_CLIP", "DEV_BLOB", "ZONE"]);
 export const FLAG_CONT = 1;
 export const FLAG_BACK = 2;                           // a sound put back where it was: no step of undo (core/cmd.h, FD_CF_BACK)
 

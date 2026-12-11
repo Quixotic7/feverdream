@@ -42,10 +42,10 @@ FD_CMD(RETURN_SET,   27, N0,  "what a return holds. a: 0 return A, 1 return B. b
 
 /* ---- a track and its devices */
 FD_CMD(TRACK_NAME,   32, NT,  "the blob is the track's name, at most eleven characters")
-FD_CMD(TRACK_MUTE,   33, NT,  "a: 1 muted. A muted track's notes end and none starts until it is heard again")
+FD_CMD(TRACK_MUTE,   33, NT,  "a: 1 muted. b -2: never written onto the timeline (ARR_LANE). A muted track's notes end and none starts until it is heard again")
 FD_CMD(TRACK_SOLO,   34, NT,  "a: 1 soloed: every track that is not falls silent as a muted one does")
 FD_CMD(PAD_SELECT,   35, NT,  "a: the kit pad shown and edited, 0 to 15")
-FD_CMD(PARAM_SET,    36, NT,  "parameter a of a device becomes v. The device: d, its instance id; or with d 0, dv and pad (a kit pad's device). With c and b at 0 or more and a value that can be locked: a lock on step b of clip c instead")
+FD_CMD(PARAM_SET,    36, NT,  "parameter a of a device becomes v. The device: d, its instance id; or with d 0, dv and pad (a kit pad's device). With c and b at 0 or more and a value that can be locked: a lock on step b of clip c instead. A track's mixer (dv 3, or its id) can be locked too: its level, pan and sends, and with a 4 its mute (v 1 muted), which is only ever a lock")
 FD_CMD(PARAM_UNLOCK, 37, NTC, "take the lock on parameter a of device d off step b of clip c (d 0: the track's sound, or pad's). a -1: every lock on that step, or with d only that device's")
 FD_CMD(ENGINE,       38, NT,  "a synth track's instrument. a: engine, b: preset. Another engine is another device, with a new id. Kept for undo first")
 FD_CMD(INSERT_SET,   39, NT,  "the effect at place a becomes kind b; 0 takes it out; past the end adds one. Kept for undo first")
@@ -148,3 +148,7 @@ FD_CMD(ZONE,         104, NT, "a ZONES track's zones: each a sound (named in the
 /* ---- MIDI devices outside the engine, a track's MIDI From and MIDI To (as Live's) */
 FD_CMD(MIDI_DEV,    106, NT,  "track t's MIDI device. a: 0 MIDI From's source, 1 MIDI To's device. blob: its name; none or empty: all of them (From) or every output (To); MOVE: the Move's own USB socket")
 FD_CMD(MIDI_CTL,    107, N0,  "the control channel, a: 1 to 16. MIDI from outside on it plays the chosen track")
+
+/* ---- lanes: how a value's locks play in a clip (docs/mockups/32-seq-automation.png). The newest command: FC_END follows the last one listed */
+FD_CMD(LANE_MODE,    108, NTC, "how the locks of parameter a of device d play in clip c, its lane. b: 0 TRIG, as ever: a lock is taken by its step's notes and held to the next trig; 1 STEP: it plays by itself, for its own step only, then the device's own value again; 2 HOLD: by itself, until the next lock; 3 GLIDE: by itself, in a line from each lock to the next and from the loop's last round to its first. Sixteen lanes a clip may play by themselves. Kept for undo first. A value turned while Record is on and its clip plays (PARAM_SET) sets its lane to GLIDE, or HOLD for one that moves in steps, when it was TRIG")
+FD_CMD(ARR_LANE,     109, NT,  "track t's lanes on the timeline: its mixer's moves, played when the arrangement plays. A point is a value of parameter b (0 level, 1 pan, 2 send A, 3 send B, 4 mute: v 1 muted) at d sixteenths from the timeline's start, sixteen to a bar. a: 0 a point put there at v, or moved to v; 1 the point there taken out; 2 every point of parameter b taken out (b -1: of every lane). A value moves in a line from point to point; the mute jumps. Points are also written by the engine: while the session is recorded into the arrangement (ARR_REC), a move of the track's mixer (PARAM_SET with b -1) or of its mute (TRACK_MUTE) puts a point where the timeline's clock is, and takes out the older points it passes over. Result: how many points the track has")

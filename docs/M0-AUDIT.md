@@ -8494,3 +8494,37 @@ EVIL's registers and QUARTET's PATCH draw no instruction: it is in the Info box.
 Left: other instruction sentences still drawn in the page (ZONES with no zone chosen, ARP with none, MONITOR, MAP,
 TUMBLE); DUO LEAD's sound differs a little with the size of the blocks; GRIII's voice numbers (RATE, ROTATE,
 LENGTH, NOTE, V LOW, V HIGH) cannot be set on the Move.
+
+## 154. The sequencer boards: lanes that play by themselves, locks on the mixer, lanes on the timeline
+
+The engine part of the owner's sequencer drawings (docs/mockups/32-seq-automation.png and 33-seq-record-buttons.png);
+the page part of the six boards (28 to 33) is in web/js/main.js beside the drawings it names.
+
+**A lane's way of playing.** The locks of one value of one device in a clip are its lane, and a lane plays one of
+four ways (core.h, `LANE_*`; `fd_lmode`, sixteen a clip, only those not TRIG are kept). TRIG is what locks were: read
+when a note or a ghost step fires. STEP holds the value for its own step and lets go; HOLD holds it to the next lock;
+GLIDE moves in a line from lock to lock, round the loop. The three play by themselves, with no note: `m_lanes_at`
+gives each lane's value at the playhead, `q_process` calls `d_lanes` for every stretch of 32 frames, and it goes to
+the inserts and the mixer (`x_lanes`) and to the voices that sound (a synth's `lockw`, a kit's sampler voices). Every
+reader of locks goes through `m_locks_at`. GLIDE moves between steps only when the clip plays forward; other
+directions move a step at a time. A lane plays by itself only on the step sequencer. `LANE_MODE` (108) sets it; the
+project file keeps `"lmodes"`. A knob moved while recording sets its lane to GLIDE (HOLD for a stepped value), one
+lock a step, as the owner chose.
+
+**Locks on the mixer.** Level, pan and the two sends are lockable (`PF_LOCK`; the mixer's device type has `lock`),
+under the mixer's own id, and `MX_LMUTE` is a mute that is only ever a lock. `FD_NL` is 256 (was 96).
+
+**Lanes on the timeline.** A track has points along the arrangement (`fd_apt`, 512 a track: a sixteenth, which of
+the mixer's five, a value). While the arrangement plays, a value moves in a line from point to point and the mute
+jumps (`m_apt_all`, `x_mix_arr`), under a clip's own locks and lanes. While the session is recorded into the
+arrangement, a move of the mixer or of the mute puts a point where the timeline's clock is, and takes out the older
+points the take passes over (`arr_write`); it is not written into the clip. `ARR_LANE` (109) puts, takes out and
+clears; the project file keeps `"alane"`. In the page each lane that has points is a row under its track in the
+arrange view; a right-click clears it.
+
+Checked: tools/seqtest.c (`test_locklanes`, `test_timeline`), web/test.mjs (a lane from the page's commands; a
+timeline lane from the page's commands), and in the page by hand, silent. Not heard by ear.
+
+Left: the Move has no place to choose a lane's way of playing or to see a timeline lane (it plays both); a point on
+the timeline cannot be drawn or dragged in the page, only recorded and cleared; on a kit only sampler pads follow a
+lane between notes; pressing Mute while a clip records is not written into the clip.

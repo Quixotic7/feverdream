@@ -98,10 +98,12 @@ static void vals(int t, int s, const fd_znote *n, float *v)
     md_mod(t, k->id_mfx[s], v, FD_INSP);                /* where the track's modulators have them now (docs/DEVICES-PLAN.md 1.2); a lock over that */
     if (n->clip >= 0 && n->clip < FD_NC && k->id_mfx[s]) {
         const fd_clip *c = &k->clip[n->clip];
+        fd_lock ek[FD_NL];
+        const int en = c->nl ? m_locks_at(c, n->step, ek, 1) : 0;
         int i;
-        for (i = 0; i < c->nl; i++)
-            if (c->l[i].step == n->step && c->l[i].inst == k->id_mfx[s] && c->l[i].param < FD_INSP)
-                v[c->l[i].param] = c->l[i].v;
+        for (i = 0; i < en; i++)
+            if (ek[i].inst == k->id_mfx[s] && ek[i].param < FD_INSP)
+                v[ek[i].param] = ek[i].v;
     }
 }
 

@@ -1786,5 +1786,36 @@ const KICK = [0, 8], SNARE = [4, 12], HAT = [2, 6, 10, 14];
   ok("HARMONOSCOPE names chords in the project's key: names, Roman numerals, notes spelled by degree, solfege movable and fixed", !bad.length && g.solf.join(" ") === "RE FA LE DO",
     bad.join("; ") || "all " + want.length + " named as the board has them; in G major with FIXED DO, Dm7♭5 is " + g.solf.join(" "));
 }
+{ // lanes that play by themselves (core.h, LANE_*), by the page's own commands: a lock on the mixer's level at each end of
+  // the loop, the lane set to GLIDE, and the track is heard rising; its mute locked on a step, the lane set to STEP
+  const x = engine();
+  x.w_new();
+  const mix = find(x.model().tracks[1].devices, "mix"), q = x.cat.byType.get(mix.type).par.get(0);
+  for (let s = 0; s < 16; s += 4) x.w_toggle(1, 0, s, 48);
+  x.w_lockput(1, 0, 0, mix.id, 0, 0.05); x.w_lockput(1, 0, 15, mix.id, 0, 0.9);
+  const n = x.w_lanemode(1, 0, mix.id, 0, 3);
+  x.w_lockput(1, 0, 8, mix.id, 4, 1); x.w_lanemode(1, 0, mix.id, 4, 1);
+  const clip = clipOf(x.model(), 1, 0), lanes = JSON.stringify(clip.lmodes);
+  x.solo(1); x.w_launch(1, 0); x.w_play(1);
+  const q1 = x.play(Math.round(BAR / 4)).rms, q2 = (x.play(Math.round(BAR / 4)), x.play(Math.round(BAR / 16)).rms), q4 = (x.play(Math.round(BAR * 3 / 16)), x.play(Math.round(BAR / 4)).rms);
+  ok("a lane plays by itself from the page's commands: the mixer's level glides up through the bar, its mute holds for its step only, and the project says how each lane plays",
+    q && q.lock === 1 && n === 1 && lanes === "[[" + mix.id + ",0,3],[" + mix.id + ",4,1]]" && q4 > q1 * 3 && q2 < q4 / 100,
+    "the first quarter " + q1.toFixed(4) + ", the muted step " + q2.toFixed(5) + ", the last quarter " + q4.toFixed(4) + "; lanes " + lanes);
+}
+{ // a track's lanes on the timeline (core.h, fd_apt), by the page's own commands: two points of the level, and the
+  // arrangement plays the track rising; the points come to the page with the project, and a lane is cleared
+  const x = engine();
+  x.w_new();
+  for (let s = 0; s < 16; s += 2) x.w_toggle(1, 0, s, 48);
+  x.w_arrput(1, 0, 2, 0);
+  x.w_arrlane(1, 0, 0, 0, 0.05); const n = x.w_arrlane(1, 0, 0, 32, 0.9);
+  const pts = JSON.stringify(x.model().tracks[1].alane);
+  x.solo(1); x.w_arrmode(1); x.w_arrseek(0); x.w_play(1);
+  const a = x.play(Math.round(BAR / 2)).rms, b = (x.play(BAR), x.play(Math.round(BAR / 2)).rms);
+  x.w_play(0);
+  const left = x.w_arrlane(1, 2, 0);
+  ok("a track's lane on the timeline plays with the arrangement from the page's commands, comes to the page with the project, and is cleared",
+    n === 2 && pts === "[0,0,0.05,32,0,0.9]" && b > a * 5 && left === 0 && !x.model().tracks[1].alane, "the first half bar " + a.toFixed(4) + ", the last " + b.toFixed(4) + "; points " + pts);
+}
 console.log(failed ? failed + " FAILED" : "all passed");
 process.exit(failed ? 1 : 0);

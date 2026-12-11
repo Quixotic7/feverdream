@@ -788,10 +788,10 @@ static const fd_page STRIP_PAGE[] = { { "PAD", 6, { PS_CHOKE, PS_ENTRY, PS_S1, P
 static const fd_dev STRIP_DEV = { "PAD", "Pad routing", STRIP_PAR, PS_NP, STRIP_PAGE, 2, 0 };
 
 static const fd_param MIX_PAR[MX_NP] = {
-    { MX_LEVEL, "Track Level", "LEVEL", K_CONT, 0, 1, 0.72f, CV_GAIN, U_DB, PIC_MIXLEVEL, 0, 0 },
-    { MX_PAN, "Pan", "PAN", K_CONT, -100, 100, 0.5f, CV_BI, U_PAN, PIC_PAN, 0, 0 },
-    { MX_S1, "Send A", "SEND A", K_CONT, 0, 100, 0, CV_LIN, U_PCT, PIC_SEND1, 0, 0 },
-    { MX_S2, "Send B", "SEND B", K_CONT, 0, 100, 0, CV_LIN, U_PCT, PIC_SEND2, 0, 0 },
+    { MX_LEVEL, "Track Level", "LEVEL", K_CONT, 0, 1, 0.72f, CV_GAIN, U_DB, PIC_MIXLEVEL, PF_LOCK, 0 },
+    { MX_PAN, "Pan", "PAN", K_CONT, -100, 100, 0.5f, CV_BI, U_PAN, PIC_PAN, PF_LOCK, 0 },
+    { MX_S1, "Send A", "SEND A", K_CONT, 0, 100, 0, CV_LIN, U_PCT, PIC_SEND1, PF_LOCK, 0 },
+    { MX_S2, "Send B", "SEND B", K_CONT, 0, 100, 0, CV_LIN, U_PCT, PIC_SEND2, PF_LOCK, 0 },
 };
 static const fd_page MIX_PAGE[] = { { "MIX", 4, { MX_LEVEL, MX_PAN, MX_S1, MX_S2 } } };
 static const fd_dev MIX_DEV = { "MIX", "Mix", MIX_PAR, MX_NP, MIX_PAGE, 1, 0 };
@@ -1403,7 +1403,7 @@ static const fd_devtype TYPES[] = {
     { DT_REVERB, 1, CAT_RETURN, &REVERB_DEV, 0, 0, 1, 1, 2, 0, 0, 1, "reverb", 0, 0, 0 },
     { DT_CHORUS, 1, CAT_RETURN, &CHORUS_DEV, 0, 0, 1, 1, 1, 0, 0, 2, "chorus", 0, 0, 0 },
     { DT_MASTER, 1, CAT_RETURN, &MASTER_DEV, 0, 0, 1, 1, 1, 0, 0, 3, "master", 0, 0, 0 },
-    { DT_MIX, 1, CAT_MIX, &MIX_DEV, 0, 0, 1, 1, 0, 0, 0, -1, "mix", 0, 0, 0 },
+    { DT_MIX, 1, CAT_MIX, &MIX_DEV, 0, 0, 1, 1, 0, 0, 1, -1, "mix", 0, 0, 0 },      /* (a step can lock its level, pan and sends: core.h, LANE_*) */
     /* the MIDI effects: notes in, notes out, no sound. Cost class 0: nothing of theirs is per sample, and fd-bench finds none (docs/M0-AUDIT.md 140) */
     { DT_MONITOR, 1, CAT_MIDI, &MFX_DEV[MZ_MONITOR], 1, 1, 0, 0, 0, 0, 0, MZ_MONITOR, "monitor", 0, &Z_OPS[MZ_MONITOR], 0 },
     { DT_TRANSPOSE, 1, CAT_MIDI, &MFX_DEV[MZ_TRANSPOSE], 1, 1, 0, 0, 0, 0, 1, MZ_TRANSPOSE, "transpose", 0, &Z_OPS[MZ_TRANSPOSE], 0 },

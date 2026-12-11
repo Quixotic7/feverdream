@@ -118,10 +118,13 @@ void e_drum(int t, int slot, int vel, float share, const fd_clip *c, int step)
     int i;
     memcpy(v->dp, P.t[t].slot[slot].d, sizeof v->dp);
     md_mod(t, P.t[t].slot[slot].id, v->dp, DR_NP);      /* where the track's modulators have it now; a lock over that */
-    if (c)
-        for (i = 0; i < c->nl; i++)
-            if (c->l[i].step == step && c->l[i].inst == P.t[t].slot[slot].id && c->l[i].param < DR_NP)
-                v->dp[c->l[i].param] = c->l[i].v, v->mask |= 1u << c->l[i].param;
+    if (c && c->nl) {
+        fd_lock ek[FD_NL];
+        const int en = m_locks_at(c, step, ek, 1);
+        for (i = 0; i < en; i++)
+            if (ek[i].inst == P.t[t].slot[slot].id && ek[i].param < DR_NP)
+                v->dp[ek[i].param] = ek[i].v, v->mask |= 1u << ek[i].param;
+    }
     {                                                   /* what follows a source lands where the source puts it, for this note (docs/M0-AUDIT.md 80) */
         float add[DR_NP];
         const uint32_t mm = (md_offs(add, DR_NP), d_now_note(t, P.t[t].slot[slot].id, c, step, add, DR_NP, 0), md_offs(add, DR_NP) | md_live(t, P.t[t].slot[slot].id, add, DR_NP)) & ~v->mask;

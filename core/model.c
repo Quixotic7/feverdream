@@ -1317,6 +1317,161 @@ void m_lock_del(fd_clip *c, int step, uint32_t inst, int param)
         }
 }
 
+/* ---- a track's lanes on the timeline (core.h, fd_apt) */
+int m_apt_set(fd_track *t, int pos, int param, float v)
+{
+    int i;
+    if (param < 0 || param > MX_LMUTE || pos < 0 || pos > 65535 || !(v == v))
+        return 0;
+    v = v < 0 ? 0 : v > 1 ? 1 : v;
+    for (i = 0; i < t->napt; i++)
+        if (t->apt[i].pos == pos && t->apt[i].param == param) {
+            t->apt[i].v = v;
+            return 1;
+        }
+    if (t->napt >= FD_NAPT)
+        return 0;
+    memset(&t->apt[t->napt], 0, sizeof t->apt[0]);
+    t->apt[t->napt].pos = (uint16_t)pos, t->apt[t->napt].param = (uint8_t)param, t->apt[t->napt].v = v;
+    t->napt++;
+    return 1;
+}
+void m_apt_clear(fd_track *t, int param, int from, int to)
+{
+    int i, n = 0;
+    for (i = 0; i < t->napt; i++)
+        if (!((param < 0 || t->apt[i].param == param) && t->apt[i].pos >= from && t->apt[i].pos < to))
+            t->apt[n++] = t->apt[i];
+    memset(&t->apt[n], 0, (size_t)(t->napt - n) * sizeof t->apt[0]);
+    t->napt = (uint16_t)n;
+}
+int m_apt_all(const fd_track *t, float pos, float *v)
+{
+    const fd_apt *prev[MX_LMUTE + 1] = { 0 }, *next[MX_LMUTE + 1] = { 0 };
+    int i, m = 0;
+    for (i = 0; i < t->napt; i++) {
+        const fd_apt *q = &t->apt[i];
+        const int p = q->param;
+        if (p > MX_LMUTE)
+            continue;
+        if ((float)q->pos <= pos) {
+            if (!prev[p] || q->pos > prev[p]->pos)
+                prev[p] = q;
+        } else if (!next[p] || q->pos < next[p]->pos)
+            next[p] = q;
+    }
+    for (i = 0; i <= MX_LMUTE; i++) {
+        if (i == MX_LMUTE ? !prev[i] : !prev[i] && !next[i])
+            continue;
+        if (i == MX_LMUTE || !next[i])
+            v[i] = prev[i]->v;
+        else if (!prev[i])
+            v[i] = next[i]->v;
+        else
+            v[i] = prev[i]->v + (next[i]->v - prev[i]->v) * (pos - (float)prev[i]->pos) / (float)(next[i]->pos - prev[i]->pos);
+        m |= 1 << i;
+    }
+    return m;
+}
+
+/* ---- lanes: how one value's locks play (core.h, LANE_*) */
+int m_lmode_get(const fd_clip *c, uint32_t inst, int param)
+{
+    int i;
+    for (i = 0; i < c->nlm && i < FD_NLM; i++)
+        if (c->lm[i].inst == inst && c->lm[i].param == param)
+            return c->lm[i].mode % LANE_NWAY;
+    return LANE_TRIG;
+}
+int m_lmode_set(fd_clip *c, uint32_t inst, int param, int mode)
+{
+    int i, j;
+    mode = mode < 0 || mode >= LANE_NWAY ? LANE_TRIG : mode;
+    for (i = 0; i < c->nlm && i < FD_NLM; i++)
+        if (c->lm[i].inst == inst && c->lm[i].param == param)
+            break;
+    if (i >= c->nlm && mode == LANE_TRIG)
+        return 1;
+    if (i >= c->nlm && c->nlm >= FD_NLM) {              /* full: a lane whose locks are all gone gives its place up */
+        for (i = 0; i < FD_NLM; i++) {
+            for (j = 0; j < c->nl; j++)
+                if (c->l[j].inst == c->lm[i].inst && c->l[j].param == c->lm[i].param)
+                    break;
+            if (j >= c->nl)
+                break;
+        }
+        if (i >= FD_NLM)
+            return 0;
+        memmove(&c->lm[i], &c->lm[i + 1], (size_t)(c->nlm - i - 1) * sizeof c->lm[0]);
+        memset(&c->lm[--c->nlm], 0, sizeof c->lm[0]);
+        i = c->nlm;
+    }
+    if (mode == LANE_TRIG) {                              /* TRIG is not kept: the clip's bytes are as if the lane never played by itself */
+        memmove(&c->lm[i], &c->lm[i + 1], (size_t)(c->nlm - i - 1) * sizeof c->lm[0]);
+        memset(&c->lm[--c->nlm], 0, sizeof c->lm[0]);
+        return 1;
+    }
+    if (i >= c->nlm)
+        memset(&c->lm[c->nlm++], 0, sizeof c->lm[0]);
+    c->lm[i].inst = inst, c->lm[i].param = (uint8_t)param, c->lm[i].mode = (uint8_t)mode;
+    c->used = 1;
+    return 1;
+}
+int m_lanes_at(const fd_clip *c, int step, float frac, fd_lock *out, uint8_t *rel)
+{
+    const int a = c->la * 16, n = c->len < 1 ? 1 : c->len;
+    int i, j, k = 0;
+    frac = frac < 0 ? 0 : frac > 1 ? 1 : frac;
+    for (i = 0; i < c->nlm && i < FD_NLM; i++) {
+        const fd_lmode *m = &c->lm[i];
+        const fd_lock *prev = 0, *next = 0;
+        int dp = n + 1, dn = n + 1, r = 0;              /* steps back to the lock at or before here, and on to the one after, round the loop */
+        float v;
+        if (m->mode == LANE_TRIG || m->mode >= LANE_NWAY)
+            continue;
+        for (j = 0; j < c->nl; j++) {
+            const fd_lock *l = &c->l[j];
+            int d;
+            if (l->inst != m->inst || l->param != m->param || l->step < a || l->step >= a + n)
+                continue;
+            d = ((step - l->step) % n + n) % n;
+            if (d < dp)
+                dp = d, prev = l;
+            d = d ? n - d : n;                          /* (the lock on this very step is a whole round ahead) */
+            if (d < dn)
+                dn = d, next = l;
+        }
+        if (!prev)
+            continue;                                   /* no lock in the loop: the lane holds nothing */
+        if (m->mode == LANE_STEP)
+            v = dp ? 0 : prev->v, r = dp != 0;
+        else if (m->mode == LANE_HOLD || prev == next)
+            v = prev->v;
+        else
+            v = prev->v + (next->v - prev->v) * ((float)dp + frac) / (float)(dp + dn);
+        memset(&out[k], 0, sizeof out[k]);
+        out[k].step = (uint8_t)step, out[k].param = m->param, out[k].inst = m->inst, out[k].v = v;
+        if (rel)
+            rel[k] = (uint8_t)r;
+        k++;
+    }
+    return k;
+}
+int m_locks_at(const fd_clip *c, int step, fd_lock *out, int lanes)
+{
+    fd_lock lk[FD_NLM];
+    uint8_t rel[FD_NLM];
+    int i, n = 0, nk;
+    for (i = 0; i < c->nl && n < FD_NL; i++)
+        if (c->l[i].step == step && (!c->nlm || m_lmode_get(c, c->l[i].inst, c->l[i].param) == LANE_TRIG))
+            out[n++] = c->l[i];
+    nk = lanes && c->nlm ? m_lanes_at(c, step, 0, lk, rel) : 0;
+    for (i = 0; i < nk && n < FD_NL; i++)
+        if (!rel[i])
+            out[n++] = lk[i];
+    return n;
+}
+
 /* ------------------------------------------------------------------ pages and the loop */
 int m_clip_end(const fd_clip *c) { return c->la + (c->len + 15) / 16 - 1; }
 int m_clip_lastlen(const fd_clip *c) { return (c->len - 1) % 16 + 1; }

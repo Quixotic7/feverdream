@@ -364,6 +364,17 @@ static void arr_rec(void)
             m_arr_put(k, Q.abar, 1, clip);
     }
 }
+/* where the timeline's clock is, in sixteenths from its start: 1 while the arrangement plays, or the session is being
+ * written into it */
+int q_arr_pos(float *pos)
+{
+    float p;
+    if (!Q.playing || (!Q.arr && !Q.arec))
+        return 0;
+    p = (float)Q.abar * 16.0f + 16.0f - (float)(g_anext - Q.tick) / (float)FD_STEP;
+    *pos = p < 0 ? 0 : p;
+    return 1;
+}
 void q_arr_rec(int on)
 {
     Q.arec = on != 0;
@@ -930,6 +941,22 @@ void q_process(float *l, float *r, int frames)
                 Q.abar++, arr_rec(), g_anext += FD_BAR;
         }
         fire(t1);
+        for (t = 0; t < FD_NT; t++) {                   /* the lanes that play by themselves, where each playhead is (core.h, LANE_*) */
+            const fd_play *p = &Q.tr[t];
+            const fd_clip *c = Q.playing && p->clip >= 0 && p->clip < FD_NC && p->started && X[t].cur >= 0 && seq_of(t) == &Q_STEP
+                && !(P.t[t].off & OFF_SEQ) ? &P.t[t].clip[p->clip] : 0;
+            if (c && c->nlm) {                          /* (between two steps only when it plays forward: any other way it moves a step at a time) */
+                const float f = c->dir == DIR_FWD && p->dir > 0 && X[t].dur > 0 ? (float)(t1 - X[t].cur_t) / (float)X[t].dur : 0;
+                d_lanes(t, c, X[t].cur, f);
+            } else
+                d_lanes(t, 0, 0, 0);
+        }
+        {                                               /* and a track's lanes on the timeline, while the arrangement plays (core.h, fd_apt) */
+            float ap = 0, av[MX_LMUTE + 1];
+            const int on = Q.arr && q_arr_pos(&ap);
+            for (t = 0; t < FD_NT; t++)
+                x_mix_arr(t, on && P.t[t].napt ? m_apt_all(&P.t[t], ap, av) : 0, av);
+        }
         z_tick(Q.tick, t1);                             /* the MIDI effects that play by themselves: an arp, a repeat, a late note (docs/DEVICES-PLAN.md 1.1) */
         mods_tick(n);                                   /* the modulators, once the stretch's notes have begun (1.2) */
         d_render(l + done, r + done, n);

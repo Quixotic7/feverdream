@@ -881,19 +881,64 @@ int x_states(void)                                      /* how many effects hold
 }
 void x_clock(double beats) { g_beats = beats; }
 double x_beats(void) { return g_beats; }
-void x_insert_reset(int t) { memset(LKM[t], 0, sizeof LKM[t]); }       /* after the chain is changed: no step's hold is left on a place that now holds another effect */
-void x_lock_clear(int t) { memset(LKM[t], 0, sizeof LKM[t]); }
-int x_lock_held(int t, int slot, const float **v) { *v = LKV[t & (FD_NT - 1)][slot & (FD_NINS - 1)]; return LKM[t & (FD_NT - 1)][slot & (FD_NINS - 1)]; }
+/* what the lanes that play by themselves hold (core.h, LANE_*): on an effect a bit beside the last trig's, the value
+ * in the same place (a value is one lane's or the trigs', never both); and what is held on the track's mixer, by
+ * the last trig (MKM) or by a lane (MLM) */
+static uint16_t LNM[FD_NT][FD_NINS];
+static uint8_t MKM[FD_NT], MLM[FD_NT], MAM[FD_NT];      /* (MAM: what its lanes on the timeline hold, under the other two) */
+static float MXV[FD_NT][8], MAV[FD_NT][8], MXO[FD_NT][8];
+void x_insert_reset(int t) { memset(LKM[t], 0, sizeof LKM[t]), memset(LNM[t], 0, sizeof LNM[t]); }       /* after the chain is changed: no step's hold is left on a place that now holds another effect */
+void x_lock_clear(int t) { memset(LKM[t], 0, sizeof LKM[t]), MKM[t] = 0; }
+int x_lock_held(int t, int slot, const float **v) { *v = LKV[t & (FD_NT - 1)][slot & (FD_NINS - 1)]; return LKM[t & (FD_NT - 1)][slot & (FD_NINS - 1)] | LNM[t & (FD_NT - 1)][slot & (FD_NINS - 1)]; }
+void x_mix_arr(int t, int mask, const float *v)
+{
+    MAM[t &= FD_NT - 1] = (uint8_t)mask;
+    if (mask)
+        memcpy(MAV[t], v, sizeof(float) * (MX_LMUTE + 1));
+}
+int x_mix_held(int t, const float **v)
+{
+    int clip, all, i;
+    t &= FD_NT - 1;
+    clip = MKM[t] | MLM[t], all = clip | MAM[t];
+    for (i = 0; i <= MX_LMUTE && all; i++)
+        MXO[t][i] = clip >> i & 1 ? MXV[t][i] : MAV[t][i];
+    *v = MXO[t];
+    return all;
+}
+void x_lanes(int t, const fd_lock *k, const uint8_t *rel, int n)
+{
+    const fd_track *tr = &P.t[t &= FD_NT - 1];
+    int i, s;
+    memset(LNM[t], 0, sizeof LNM[t]), MLM[t] = 0;
+    for (i = 0; i < n; i++, k++) {
+        if (rel[i])
+            continue;
+        if (k->inst == tr->id_mix && k->param <= MX_LMUTE) {
+            MLM[t] |= (uint8_t)(1u << k->param), MXV[t][k->param] = k->v;
+            continue;
+        }
+        for (s = 0; s < FD_NINS && k->param < FD_INSP; s++)
+            if (tr->ins[s] != IN_NONE && tr->id_ins[s] == k->inst)
+                LNM[t][s] |= (uint16_t)(1u << k->param), LKV[t][s][k->param] = k->v;
+    }
+}
 /* a trig on step `step` of clip c: what the last trig held is let go, and this step's locks on the track's effects
  * are held from now. A lock finds its effect by its id, wherever in the chain it now sits. */
 void x_locks(int t, const fd_clip *c, int step)
 {
     const fd_track *tr = &P.t[t];
+    fd_lock ek[FD_NL];
+    const int en = m_locks_at(c, step, ek, 0);          /* (the step's own: what a lane that plays by itself holds is x_lanes') */
     int i, s;
-    memset(LKM[t], 0, sizeof LKM[t]);
-    for (i = 0; i < c->nl; i++) {
-        const fd_lock *k = &c->l[i];
-        if (k->step != step || k->param >= FD_INSP)
+    memset(LKM[t], 0, sizeof LKM[t]), MKM[t] = 0;
+    for (i = 0; i < en; i++) {
+        const fd_lock *k = &ek[i];
+        if (k->inst == tr->id_mix && k->param <= MX_LMUTE) {     /* a lock on its mixer: level, pan, a send, or its mute */
+            MKM[t] |= (uint8_t)(1u << k->param), MXV[t][k->param] = k->v;
+            continue;
+        }
+        if (k->param >= FD_INSP)
             continue;
         for (s = 0; s < FD_NINS; s++)
             if (tr->ins[s] != IN_NONE && tr->id_ins[s] == k->inst)

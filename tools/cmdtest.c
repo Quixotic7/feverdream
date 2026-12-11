@@ -246,6 +246,9 @@ static void session(void)
     C(FC_ARR_PUT, 0, -1, 4, 2, 5, 0);
     C(FC_ARR_MOVE, 1, -1, 3, 8, 3, 0);
     C(FC_ARR_DEL, 0, -1, 7, 0, 0, 0);
+    C(FC_ARR_LANE, 1, -1, 0, MX_LEVEL, 16, 0.5f);         /* a point of a lane on the timeline, and how a clip's lane of the mixer plays (docs/M0-AUDIT.md 154) */
+    C(FC_ARR_LANE, 1, -1, 0, MX_LMUTE, 24, 1.0f);
+    C(FC_LANE_MODE, 1, 0, MX_LEVEL, LANE_GLIDE, (int)P.t[1].id_mix, 0);
     C(FC_LAUNCH, 7, 2, 0, 0, 0, 0);
     C(FC_LAUNCH, 6, 4, 4, 0, 0, 0);
     C(FC_LAUNCH, 6, 5, 2, 0, 0, 0);

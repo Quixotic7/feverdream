@@ -112,6 +112,32 @@ static void touch_track(int t) { g_dirty.track |= (uint8_t)(1u << t), g_touched 
 void fd_touch_track(int t) { if (t >= 0 && t < FD_NT) touch_track(t); }
 static void touch_arr(int t) { g_dirty.arr |= (uint8_t)(1u << t), g_touched = 1; }
 static void touch_clip(int t, int c) { g_dirty.clip[t] |= (uint16_t)(1u << c), g_touched = 1; }
+/* A move of a track's mixer while the session is written into the arrangement (core.h, fd_apt): a point where the
+ * timeline's clock is, and the lane's older points between the last one this take wrote and this one taken out, so a
+ * second take over a stretch replaces the first */
+static int g_alast[FD_NT][MX_LMUTE + 1];
+static void arr_take(void)
+{
+    int t, i;
+    for (t = 0; t < FD_NT; t++)
+        for (i = 0; i <= MX_LMUTE; i++)
+            g_alast[t][i] = -1;
+}
+static int arr_write(int t, int param, float v)
+{
+    float ap;
+    int pos;
+    if (!Q.arec || Q.arr || !q_arr_pos(&ap) || param < 0 || param > MX_LMUTE)
+        return 0;
+    pos = (int)ap;
+    if (g_alast[t][param] >= 0 && pos > g_alast[t][param] + 1)
+        m_apt_clear(&P.t[t], param, g_alast[t][param] + 1, pos);
+    g_alast[t][param] = pos;
+    if (!m_apt_set(&P.t[t], pos, param, v))
+        return 0;
+    touch_arr(t);
+    return 1;
+}
 
 /* Undo is a journal of clips as they were. A clip is kept only if it has changed since it was last kept, so a
  * command that changes nothing leaves no step to undo. */
@@ -972,6 +998,8 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         q_arr_seek(k->a);
         break;
     case FC_ARR_REC:
+        if (k->a && !Q.arec)
+            arr_take();                                 /* a new take: nothing written yet */
         q_arr_rec(k->a);
         if (!k->a)                                      /* what it wrote while it was on */
             for (i = 0; i < FD_NT; i++)
@@ -1111,13 +1139,20 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
             now[n++] = d->id_mod[j];
         for (j = 0; j < FD_NSLOT; j++)
             now[n++] = d->slot[j].id, now[n++] = d->slot[j].sid;
-        for (c2 = 0; c2 < FD_NC; c2++)
+        for (c2 = 0; c2 < FD_NC; c2++) {
             for (i = 0; i < d->clip[c2].nl; i++)
                 for (j = 0; j < n; j++)
                     if (was[j] && d->clip[c2].l[i].inst == was[j]) {
                         d->clip[c2].l[i].inst = now[j];
                         break;
                     }
+            for (i = 0; i < d->clip[c2].nlm; i++)       /* and the ways its lanes play */
+                for (j = 0; j < n; j++)
+                    if (was[j] && d->clip[c2].lm[i].inst == was[j]) {
+                        d->clip[c2].lm[i].inst = now[j];
+                        break;
+                    }
+        }
         for (i = 0; i < d->nmap; i++)
             for (j = 0; j < n; j++)
                 if (was[j] && d->map[i].inst == was[j]) {
@@ -1610,8 +1645,11 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         break;
     case FC_TRACK_MUTE:
     case FC_TRACK_SOLO:
-        if (k->op == FC_TRACK_MUTE)
+        if (k->op == FC_TRACK_MUTE) {
             P.t[t].mute = (uint8_t)(k->a != 0);
+            if (k->b != -2)                             /* written onto the timeline while the session is recorded into it */
+                arr_write(t, MX_LMUTE, k->a ? 1.0f : 0.0f);
+        }
         else
             P.t[t].solo = (uint8_t)(k->a != 0);
         (void)i;                                        /* (a track muted or not soloed plays on, let down at its fader: docs/M0-AUDIT.md 135) */
@@ -2176,6 +2214,8 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
                         return refuse(r, "That clip has no room for another lock");
                     if (!live)
                         break;
+                    if (m_lmode_get(&tr->clip[lc], inst, k->a) == LANE_TRIG)
+                        m_lmode_set(&tr->clip[lc], inst, k->a, q->kind == K_CONT ? LANE_GLIDE : LANE_HOLD);
                     rl_hold(t, inst, k->a, in.p[q->id]);        /* recorded while it plays (docs/M0-AUDIT.md 111): heard at once, put back when the hand lets go */
                     in.p[q->id] = v;
                     touch_track(t);
@@ -2191,7 +2231,16 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
             tr->pad_sel = (uint8_t)(pad & (FD_NPAD - 1)), tr->lay_sel = (uint8_t)(lay < 0 ? 0 : lay);
         dev = dev_of(t, dv);
         p = dev ? dev_param(dev, k->a) : 0;
-        if (!p)
+        if (dv == DV_MIX && k->a == MX_LMUTE) {         /* the mixer's mute on a step: only ever a lock (core.h) */
+            if (!(c >= 0 && c < FD_NC && k->b >= 0 && k->b < FD_NS))
+                ok = refuse(r, "A mute is locked on a step: name the clip and the step");
+            else {
+                edit(k, t, c);
+                tr->clip[c].used = 1;
+                if (!m_lock_set(&tr->clip[c], k->b, tr->id_mix, MX_LMUTE, v > 0.5f ? 1.0f : 0.0f))
+                    ok = refuse(r, "That clip has no room for another lock");
+            }
+        } else if (!p)
             ok = refuse(r, "No such value on that device");
         else if (!(v == v))
             ok = refuse(r, "That is not a number");
@@ -2200,14 +2249,17 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
                 v = v < 0 ? 0 : v > 1 ? 1 : v;
             else
                 v = v < p->min ? p->min : v > p->max ? p->max : v;
-            if (lc >= 0 && lc < FD_NC && ls >= 0 && ls < FD_NS && (p->flags & PF_LOCK) && (dv == DV_SOUND || DV_INS_SLOT(dv) >= 0 || DV_MFX_SLOT(dv) >= 0)) {
+            if (lc >= 0 && lc < FD_NC && ls >= 0 && ls < FD_NS && (p->flags & PF_LOCK) && (dv == DV_SOUND || DV_INS_SLOT(dv) >= 0 || DV_MFX_SLOT(dv) >= 0 || dv == DV_MIX)
+                && !(dv == DV_MIX && live && Q.arec && !Q.arr)) {      /* (the mixer, while the session is written into the arrangement: onto the timeline, below, not into the clip) */
                 if (!inst)                              /* a lock on that step, not the device's own value */
-                    inst = dv == DV_SOUND ? m_src_inst(tr, m_cur_slot(tr)) : DV_MFX_SLOT(dv) >= 0 ? tr->id_mfx[DV_MFX_SLOT(dv)] : tr->id_ins[DV_INS_SLOT(dv)];
+                    inst = dv == DV_SOUND ? m_src_inst(tr, m_cur_slot(tr)) : dv == DV_MIX ? tr->id_mix : DV_MFX_SLOT(dv) >= 0 ? tr->id_mfx[DV_MFX_SLOT(dv)] : tr->id_ins[DV_INS_SLOT(dv)];
                 edit(k, t, lc);
                 tr->clip[lc].used = 1;
                 if (!m_lock_set(&tr->clip[lc], ls, inst, k->a, v))
                     ok = refuse(r, "That clip has no room for another lock");
                 else if (live) {                        /* recorded as it is turned: heard now, and the device's own value comes back when the hand lets go */
+                    if (m_lmode_get(&tr->clip[lc], inst, k->a) == LANE_TRIG)     /* a move written down plays by itself: in a line, or a value that moves in steps held (core.h, LANE_*) */
+                        m_lmode_set(&tr->clip[lc], inst, k->a, p->kind == K_CONT ? LANE_GLIDE : LANE_HOLD);
                     rl_hold(t, inst, k->a, dev_get(t, dv, k->a));
                     dev_set(t, dv, k->a, v);
                     touch_track(t);
@@ -2216,6 +2268,8 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
             } else {
                 if (c >= 0 && c < FD_NC)                /* which clip it means */
                     tr->clip_sel = (uint8_t)c;
+                if (dv == DV_MIX && k->b == -1 && c < 0)        /* a move of its mixer, while the session is written into the arrangement: a point on the timeline */
+                    arr_write(t, k->a, v);
                 if (dv == DV_SEQ && k->a >= CL_SPEED)
                     edit(k, t, tr->clip_sel), tr->clip[tr->clip_sel].used = 1;      /* the clip's own speed, feel, length, direction */
                 else if ((dv >= DV_DELAY && dv <= DV_MASTER) || DV_RET_BUS(dv) >= 0)
@@ -2256,6 +2310,18 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         tr->pad_sel = pad0, tr->clip_sel = clip0, tr->lay_sel = lay0;
         if (!ok)
             return 0;
+        break;
+    }
+    case FC_LANE_MODE: {
+        fd_clip *cl = &P.t[t].clip[c];
+        if (k->b < 0 || k->b >= LANE_NWAY)
+            return refuse(r, "No such way for a lane to play");
+        if (k->d <= 0 || k->a < 0 || k->a > 255)
+            return refuse(r, "Name the lane's device and its value");
+        edit(k, t, c);
+        if (!m_lmode_set(cl, (uint32_t)k->d, k->a, k->b))
+            return refuse(r, "Sixteen lanes of that clip already play by themselves");
+        r->result = cl->nlm;
         break;
     }
     case FC_PARAM_UNLOCK: {
@@ -3252,6 +3318,27 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
     }
 
     /* ---------------------------------------------------------------- the arrangement */
+    case FC_ARR_LANE: {
+        fd_track *tr = &P.t[t];
+        if (k->a < 0 || k->a > 2)
+            return refuse(r, "No such thing to do to a lane on the timeline");
+        if (k->a == 2 ? k->b < -1 || k->b > MX_LMUTE : k->b < 0 || k->b > MX_LMUTE)
+            return refuse(r, "The timeline has lanes for the level, the pan, the two sends and the mute");
+        if (k->a != 2 && (k->d < 0 || k->d > 65535))
+            return refuse(r, "No such place on the timeline");
+        if (k->a == 0) {
+            if (!(k->v == k->v))
+                return refuse(r, "That is not a number");
+            if (!m_apt_set(tr, k->d, k->b, k->b == MX_LMUTE ? (k->v > 0.5f ? 1.0f : 0.0f) : k->v))
+                return refuse(r, "That track's lanes on the timeline have no room for another point");
+        } else if (k->a == 1)
+            m_apt_clear(tr, k->b, k->d, k->d + 1);
+        else
+            m_apt_clear(tr, k->b, 0, 65536);
+        r->result = tr->napt;
+        touch_arr(t);
+        break;
+    }
     case FC_ARR_PUT:
         r->result = m_arr_put(&P.t[t], k->a, k->b, k->d);
         touch_arr(t);
