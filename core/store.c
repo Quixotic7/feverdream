@@ -25,6 +25,7 @@
 #include <unistd.h>
 #endif
 #include <ctype.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -175,8 +176,10 @@ static void write_dev(FILE *f, const fd_inst *in, const char *path, int preset, 
     int j, first = 1;
     fprintf(f, "{\"id\":%u,\"role\":\"%s\",\"at\":%d,\"type\":%d,\"ver\":%u,\"on\":%d", (unsigned)in->id, ROLE[in->role], in->at,
             in->ty->type, (unsigned)r_ver(in->ty), in->on);     /* (one from outside: the version it says it is, device.h) */
-    if (r_uid(in->ty))                                  /* a device from outside: its number is this run's only; this is what it is called */
-        fprintf(f, ",\"uid\":\"%s\"", r_uid(in->ty));
+    if (r_uid(in->ty)) {                                /* a device from outside: its number is this run's only; this is what it is called */
+        fprintf(f, ",\"uid\":\"%s\",\"name\":", r_uid(in->ty));
+        wstr(f, d->name);                               /* (and its name, for the label a project opened without it shows: st_missing) */
+    }
     if (preset >= 0)
         fprintf(f, ",\"preset\":%d", preset);
     if (path) {
@@ -1759,6 +1762,346 @@ int st_from_text(fd_project *p, const char *s, size_t n)
     text[n] = 0;
     return parse(p, text, (long)n);
 }
+/* ------------------------------------------------------------------ what a project's text names that is not loaded
+ * A device of a kind this version does not know is kept in the attic as the text it was read as (attic_add). Its
+ * place and what it is called are read back from that text here: the label a track or a pad shows in its place,
+ * "NEEDS MYCELIUM (mycelium.engine v1)". The name is the file's "name" where it has one (an outside device's, written
+ * since its version 1, write_dev), else its uid. */
+static int raw_str(const char *s, int n, const char *key, char *out, int cap)
+{
+    char k[24];
+    const char *e = s + n, *at;
+    int kl = snprintf(k, sizeof k, "\"%s\":", key), o = 0;
+    out[0] = 0;
+    for (at = s; at + kl <= e && strncmp(at, k, (size_t)kl); at++)
+        ;
+    if (at + kl > e)
+        return 0;
+    for (at += kl; at < e && *at == ' '; at++)
+        ;
+    if (at < e && *at == '"')
+        for (at++; at < e && *at != '"' && o < cap - 1; at++)
+            out[o++] = *at == '\\' && at + 1 < e ? *++at : *at;
+    else
+        for (; at < e && (*at == '-' || (*at >= '0' && *at <= '9')) && o < cap - 1; at++)
+            out[o++] = *at;
+    out[o] = 0;
+    return o > 0;
+}
+static void needs_text(const char *s, int n, char *out, int cap)
+{
+    char uid[40], name[40], ver[12], type[12];
+    raw_str(s, n, "uid", uid, sizeof uid), raw_str(s, n, "name", name, sizeof name);
+    raw_str(s, n, "ver", ver, sizeof ver), raw_str(s, n, "type", type, sizeof type);
+    for (int i = 0; name[i]; i++)
+        name[i] = (char)toupper((unsigned char)name[i]);
+    if (uid[0])
+        snprintf(out, (size_t)cap, "NEEDS %s (%s v%s)", name[0] ? name : uid, uid, ver[0] ? ver : "1");
+    else
+        snprintf(out, (size_t)cap, "NEEDS A DEVICE OF A LATER VERSION (type %s v%s)", type[0] ? type : "?", ver[0] ? ver : "1");
+}
+int st_missing(const fd_project *p, int t, const char *role, int at, char *out, int cap)
+{
+    int i = 0, n = 0;
+    if (out && cap > 0)
+        out[0] = 0;
+    while (i + 3 <= p->nattic) {
+        const int who = (uint8_t)p->attic[i], len = (uint8_t)p->attic[i + 1] | (uint8_t)p->attic[i + 2] << 8;
+        const char *s = p->attic + i + 3;
+        char r[8], a[8];
+        if (i + 3 + len > p->nattic)
+            break;
+        raw_str(s, len, "role", r, sizeof r), raw_str(s, len, "at", a, sizeof a);
+        if (who == (t < 0 ? 255 : t) && (!role || !strcmp(r, role)) && (at < 0 || atoi(a) == at)) {
+            if (!n && out && cap > 0)
+                needs_text(s, len, out, cap);
+            n++;
+        }
+        i += 3 + len;
+    }
+    return n;
+}
+
+/* ------------------------------------------------------------------ a project checked (tools/check.c)
+ * The text is read as the engine reads it, written back, and every value of the file looked for in what was
+ * written: what is not there was left out (past a limit, or a place that does not exist), what differs was clamped or
+ * changed on the way in. A key the file has and the writer leaves out is only a loss when its value is not nothing (0,
+ * "", []: the writer leaves those out). Items of a list are found by what they are: a clip by "i", a device by its
+ * role, place and kind; a list of lists (notes, trigs, locks, maps) as a bag, each found once; "arr" in threes. A
+ * trig as the engine's default is never written, so is never missing. */
+typedef struct { char *buf; int len, cap, lines, lost, changed, unread; } ck_out;
+static void ck_line(ck_out *o, const char *fmt, ...) __attribute__((format(printf, 2, 3)));
+static void ck_line(ck_out *o, const char *fmt, ...)
+{
+    va_list ap;
+    int n;
+    if (++o->lines > 400)
+        return;
+    if (o->len + 600 > o->cap) {
+        char *b = realloc(o->buf, (size_t)(o->cap = o->cap * 2 + 4096));
+        if (!b)
+            return;
+        o->buf = b;
+    }
+    va_start(ap, fmt);
+    n = vsnprintf(o->buf + o->len, (size_t)(o->cap - o->len - 2), fmt, ap);
+    va_end(ap);
+    o->len += n < o->cap - o->len - 2 ? n : o->cap - o->len - 3;
+    o->buf[o->len++] = '\n', o->buf[o->len] = 0;
+}
+static int ck_nothing(const jn *a)
+{
+    return (a->type == 'n' && a->num == 0) || (a->type == 's' && !a->slen) || ((a->type == '[' || a->type == '{') && !a->child);
+}
+static int ck_num_same(double a, double b) { const double d = a - b; return (d < 0 ? -d : d) <= 6e-5 + 1e-4 * (a < 0 ? -a : a); }
+static int ck_same(const jn *a, const jn *b)
+{
+    const jn *x, *y;
+    if (a->type != b->type)
+        return 0;
+    if (a->type == 'n')
+        return ck_num_same(a->num, b->num);
+    if (a->type == 's')
+        return a->slen == b->slen && !memcmp(a->str, b->str, (size_t)a->slen);
+    for (x = a->child, y = b->child; x && y; x = x->next, y = y->next)
+        if (!ck_same(x, y))
+            return 0;
+    for (; x; x = x->next)                              /* (what the writer leaves off the end is nothing) */
+        if (!ck_nothing(x))
+            return 0;
+    return 1;
+}
+static const char *ck_raw(const jn *a, char *b, int cap)
+{
+    int n = a->rawlen < cap - 4 ? a->rawlen : cap - 4, i, o = 0;
+    for (i = 0; i < n; i++)
+        b[o++] = a->raw[i] == '\n' ? ' ' : a->raw[i];
+    if (n < a->rawlen)
+        b[o++] = '.', b[o++] = '.', b[o++] = '.';
+    b[o] = 0;
+    return b;
+}
+static void ck_key(const jn *e, int by, char *k, int cap)        /* by 1: a clip's "i"; 2: a device's role, place and kind */
+{
+    char r[8] = "", u[40] = "";
+    if (by == 1) {
+        snprintf(k, (size_t)cap, "i=%g", jnum(e, "i", -1));
+        return;
+    }
+    jstr(e, "role", r, sizeof r), jstr(e, "uid", u, sizeof u);
+    if (u[0])
+        snprintf(k, (size_t)cap, "%s %g %s", r, jnum(e, "at", 0), u);
+    else
+        snprintf(k, (size_t)cap, "%s %g type %g", r, jnum(e, "at", 0), jnum(e, "type", 0));
+}
+static int ck_trig_default(const jn *a)
+{
+    double v[8];
+    return jarr(a, v, 8) == 7 && v[1] == 100 && !v[2] && v[3] == 1 && !v[4] && v[5] == 1 && !v[6];
+}
+static void ck_walk(ck_out *o, const jn *a, const jn *b, char *path, int plen, int top);
+static void ck_list(ck_out *o, const jn *a, const jn *b, char *path, int plen)
+{
+    const jn *x, *y, *first = a->child;
+    const int arr = plen >= 4 && !strcmp(path + plen - 4, ".arr"), trigs = plen >= 6 && !strcmp(path + plen - 6, ".trigs");
+    char raw[96];
+    int nb = 0, i;
+    for (y = b->child; y; y = y->next)
+        nb++;
+    if (!first)
+        return;
+    if (first->type == '{') {                           /* items found by what they are */
+        const int by = jget(first, "i") ? 1 : jget(first, "role") ? 2 : 0;
+        uint8_t *used = calloc((size_t)nb + 1, 1);
+        for (x = a->child, i = 0; x; x = x->next, i++) {
+            char k[64], kb[64];
+            int j = 0, n;
+            const jn *hit = 0;
+            if (by)
+                ck_key(x, by, k, sizeof k);
+            else
+                snprintf(k, sizeof k, "%d", i);
+            for (y = b->child; y; y = y->next, j++) {
+                if (used && used[j])
+                    continue;
+                if (by)
+                    ck_key(y, by, kb, sizeof kb);
+                if (by ? !strcmp(k, kb) : j == i) {
+                    hit = y;
+                    if (used) used[j] = 1;
+                    break;
+                }
+            }
+            n = snprintf(path + plen, (size_t)(255 - plen), "[%s]", k);
+            if (!hit) {
+                o->lost++;
+                ck_line(o, "left out: %s  %s", path, ck_raw(x, raw, 80));
+            } else
+                ck_walk(o, x, hit, path, plen + (n < 255 - plen ? n : 0), 0);
+            path[plen] = 0;
+        }
+        free(used);
+        return;
+    }
+    if (first->type == '[' || arr) {                    /* a bag: each of the file's found once in what was written */
+        int missed = 0, total = 0;
+        const jn *ex = 0;
+        uint8_t *used = calloc((size_t)nb + 1, 1);
+        if (arr) {                                      /* (arr is flat: bar, bars, clip; each three found in the three written) */
+            int k;
+            for (x = a->child; x; x = x->next)
+                total++;
+            total /= 3;
+            for (x = a->child; x && x->next && x->next->next; x = x->next->next->next) {
+                int found = 0;
+                for (y = b->child, k = 0; y && y->next && y->next->next && !found; y = y->next->next->next, k++)
+                    if (!(used && used[k]) && ck_num_same(x->num, y->num) && ck_num_same(x->next->num, y->next->num) && ck_num_same(x->next->next->num, y->next->next->num))
+                        found = 1, used ? used[k] = 1 : 0;
+                if (!found && !missed++)
+                    ex = x;
+            }
+            if (missed) {
+                o->lost += missed;
+                ck_line(o, "left out: %s: %d of %d items as written, the first at bar %g (%g bars, clip %g)", path, missed, total, ex->num, ex->next->num, ex->next->next->num);
+            }
+            free(used);
+            return;
+        }
+        for (x = a->child; x; x = x->next) {
+            int j = 0, found = 0;
+            total++;
+            if (trigs && ck_trig_default(x))
+                continue;
+            for (y = b->child; y && !found; y = y->next, j++)
+                if (!(used && used[j]) && ck_same(x, y))
+                    found = 1, used ? used[j] = 1 : 0;
+            if (!found && !missed++)
+                ex = x;
+        }
+        if (missed) {
+            o->lost += missed;
+            ck_line(o, "left out or changed: %s: %d of %d not kept as written, the first %s", path, missed, total, ck_raw(ex, raw, 80));
+        }
+        free(used);
+        return;
+    }
+    for (x = a->child, y = b->child, i = 0; x; x = x->next, y = y ? y->next : 0, i++) {     /* numbers and words, by place */
+        const int n = snprintf(path + plen, (size_t)(255 - plen), "[%d]", i);
+        if (!y) {
+            if (!ck_nothing(x))
+                o->lost++, ck_line(o, "left out: %s  %s", path, ck_raw(x, raw, 80));
+        } else
+            ck_walk(o, x, y, path, plen + (n < 255 - plen ? n : 0), 0);
+        path[plen] = 0;
+    }
+}
+static void ck_walk(ck_out *o, const jn *a, const jn *b, char *path, int plen, int top)
+{
+    static const char *const SKIP[] = { "feverdream", "nextid", "midi", "end", 0 };      /* the project's own: the format and the next id move on by design */
+    char ra[96], rb[96];
+    const jn *x;
+    if (a->type == '{' && b->type == '{') {
+        for (x = a->child; x; x = x->next) {
+            const jn *y;
+            char key[48];
+            int i, skip = 0, n;
+            snprintf(key, sizeof key, "%.*s", x->klen < 47 ? x->klen : 47, x->key);
+            for (i = 0; top && SKIP[i]; i++)
+                skip |= !strcmp(key, SKIP[i]);
+            if (skip)
+                continue;
+            y = jget(b, key);
+            n = snprintf(path + plen, (size_t)(255 - plen), "%s%s", plen ? "." : "", key);
+            if (!y) {
+                if (!ck_nothing(x))
+                    o->unread++, ck_line(o, "not read: %s  %s", path, ck_raw(x, ra, 80));
+            } else if (!strcmp(key, "ver") && x->type == 'n' && y->type == 'n' && y->num > x->num)
+                ck_line(o, "note: %s: version %g in the file, read as version %g (brought up to date)", path, x->num, y->num);
+            else
+                ck_walk(o, x, y, path, plen + (n < 255 - plen ? n : 0), 0);
+            path[plen] = 0;
+        }
+        return;
+    }
+    if (a->type == '[' && b->type == '[') {
+        ck_list(o, a, b, path, plen);
+        return;
+    }
+    if (!ck_same(a, b))
+        o->changed++, ck_line(o, "changed: %s: %s in the file, %s kept", path, ck_raw(a, ra, 60), ck_raw(b, rb, 60));
+}
+/* the devices of a list that are not loaded here, each a line */
+static int ck_missing(ck_out *o, const jn *list, const char *where)
+{
+    const jn *d;
+    int n = 0;
+    for (d = list ? list->child : 0; d; d = d->next) {
+        char uid[40], role[8] = "", text[120];
+        if (d->type != '{' || type_named(d, uid, sizeof uid))
+            continue;
+        jstr(d, "role", role, sizeof role);
+        needs_text(d->raw, d->rawlen, text, sizeof text);
+        ck_line(o, "missing device: %s, %s %g: %s. Kept as text and written back unchanged; it plays nothing here", where, role, jnum(d, "at", 0), text + 6);
+        n++;
+    }
+    return n;
+}
+char *st_check(const char *s, size_t n, int *counts)
+{
+    ck_out o = { 0 };
+    fd_project *p = malloc(sizeof *p);
+    char *back = 0, *ta = 0, *tb = 0, path[256] = "";
+    size_t nb = 0;
+    const jn *ra, *rb, *t;
+    int i, missing = 0;
+    counts[0] = counts[1] = counts[2] = counts[3] = 0;
+    o.buf = malloc((size_t)(o.cap = 8192)), o.buf[0] = 0;
+    if (!p || !st_from_text(p, s, n)) {
+        counts[3] = 1;
+        ck_line(&o, "not a project: the text is not a Feverdream project.json this version reads");
+        free(p);
+        return o.buf;
+    }
+    back = st_to_text(p, &nb);
+    ta = malloc(n + 1), tb = malloc(nb + 1);
+    g_cap = (int)((n + nb) / 2) + 128, g_np = 0;
+    g_pool = malloc(sizeof(jn) * (size_t)g_cap);
+    if (!back || !ta || !tb || !g_pool) {
+        counts[3] = 1;
+        ck_line(&o, "out of memory");
+        goto done;
+    }
+    memcpy(ta, s, n), ta[n] = 0, memcpy(tb, back, nb), tb[nb] = 0;
+    g_p = ta, ra = jval();
+    g_p = tb, rb = jval();
+    if (!ra || !rb) {
+        counts[3] = 1;
+        ck_line(&o, "the file could not be read as JSON past some point");
+        goto done;
+    }
+    missing += ck_missing(&o, jget(ra, "devices"), "the project");
+    for (t = jget(ra, "tracks") ? jget(ra, "tracks")->child : 0, i = 0; t; t = t->next, i++) {
+        char w[16];
+        snprintf(w, sizeof w, "track %d", i + 1);
+        missing += ck_missing(&o, jget(t, "devices"), w);
+    }
+    if (st_lost())
+        ck_line(&o, "left out: %d device%s of kinds not loaded here, past the room kept for them (%d bytes)", st_lost(), st_lost() == 1 ? "" : "s", FD_ATTIC);
+    if (st_notes() & 8)
+        ck_line(&o, "left out: not all of an older file's sends to its third return could become choruses");
+    ck_walk(&o, ra, rb, path, 0, 1);
+    counts[0] = o.lost + o.unread + (st_notes() & 8 ? 1 : 0), counts[1] = o.changed, counts[2] = missing;
+    if (o.lines > 400) {
+        const int more = o.lines - 400;
+        o.lines = 0;
+        ck_line(&o, "(and %d lines more)", more);
+    }
+done:
+    free(g_pool), g_pool = 0;
+    free(ta), free(tb), free(back), free(p);
+    return o.buf;
+}
+
 #ifndef FD_NO_FS
 static int load_file(fd_project *p, const char *path);
 /* which file the project came from at the last st_load: 0 its own, 1 the one kept from the save before (its own was

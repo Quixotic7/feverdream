@@ -11,7 +11,7 @@ import { CALLS, command, sender } from "./js/cmds.js";
 import { applyDelta, canon, fromSnapshot } from "./js/model.js";
 import { clipOf, derive, state as stateOf } from "./js/view.js";
 import { catalogFrom, chordName, find, locksOf, params, soundName, words } from "./js/devices.js";
-import { describe, openDevice, startEngine } from "./js/extdev.js";
+import { describe, openDevice, prebuiltWhy, sha256, startEngine } from "./js/extdev.js";
 import { chainOf, kitKind, kitOf, libraryFrom, libraryZip, merge, presetInfo, presetOf } from "./js/library.js";
 import { bundle, refsOf, unbundle, wavFloat, wavRead } from "./js/bundle.js";
 import { hsName } from "./js/harmon.js";
@@ -1816,6 +1816,19 @@ const KICK = [0, 8], SNARE = [4, 12], HAT = [2, 6, 10, 14];
   const left = x.w_arrlane(1, 2, 0);
   ok("a track's lane on the timeline plays with the arrangement from the page's commands, comes to the page with the project, and is cleared",
     n === 2 && pts === "[0,0,0.05,32,0,0.9]" && b > a * 5 && left === 0 && !x.model().tracks[1].alane, "the first half bar " + a.toFixed(4) + ", the last " + b.toFixed(4) + "; points " + pts);
+}
+{ // a prebuilt device (devices/prebuilt/README.md) is loaded only with the sha256 written beside it (js/extdev.js)
+  const { createHash } = await import("node:crypto"), te = new TextEncoder();
+  const here = dirname(fileURLToPath(import.meta.url)), bytes = readFileSync(join(here, "devices/modal.wasm"));
+  const vec = [["", "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"], ["abc", "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"],
+    ["abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq", "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1"]];
+  const badv = vec.filter(([t, h]) => sha256(te.encode(t)) !== h).length, len = [55, 56, 63, 64, 65, 1000].filter((n) => { const b = new Uint8Array(n).map((_, i) => i * 7); return sha256(b) !== createHash("sha256").update(b).digest("hex"); }).length;
+  const real = createHash("sha256").update(bytes).digest("hex"), good = prebuiltWhy(bytes, real + "  modal.wasm\n"), other = prebuiltWhy(bytes, "0".repeat(64) + "  modal.wasm\n");
+  const none = prebuiltWhy(bytes, null), junk = prebuiltWhy(bytes, "not a hash\n"), flipped = new Uint8Array(bytes); flipped[100] ^= 1;
+  const changed = prebuiltWhy(flipped, real + "  modal.wasm\n");
+  ok("a prebuilt device loads only when its sha256 is the one beside it: refused with why when it differs, when its bytes changed, when the file is missing or holds no hash",
+    !badv && !len && good === "" && /not the 0000/.test(other) && /no sha256 file/.test(none) && /does not begin/.test(junk) && /its sha256 is/.test(changed),
+    "test vectors " + (vec.length - badv) + "/" + vec.length + ", lengths across a block " + (6 - len) + "/6; MODAL's own: " + JSON.stringify(good) + "; another: " + other + "; one byte changed: " + changed + "; none: " + none);
 }
 console.log(failed ? failed + " FAILED" : "all passed");
 process.exit(failed ? 1 : 0);

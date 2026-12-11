@@ -1757,7 +1757,7 @@ static void dv_header(gfx *s, const fd_dev *d, const char *page, int cur)
     const int n = d->npage + (d->front ? 1 : 0);
     char tag[16], pn[12];
     int i, x, room, x0 = 128 - n * 7, step = 7, box = 5;
-    snprintf(tag, sizeof tag, "%.13s", d->name);
+    snprintf(tag, sizeof tag, "%.13s", d == dev_of(C.trk, DV_SOUND) && P.t[C.trk].type == TY_SYNTH && c_needs(C.trk, -1, 1) ? c_needs(C.trk, -1, 1) : d->name);     /* (an instrument not loaded here: its name, in its place) */
     if (!page) {                                        /* at the chain: the wheel goes from device to device, so the marks are
                                                            the chain's boxes, small, and the page has no name */
         int ch[NCHAIN];
@@ -3743,7 +3743,9 @@ void ui_words(char *out, int cap)
         snprintf(out, (size_t)cap, "Track %d, %s. MIDI effect %d of %d, %s%s%s", t + 1, k->name, rank, n, d->say, c_dev_off(t, C.dev[t]) ? ", off" : "", m);
         return;
     }
-    if (!C.indev[t])
+    if (!C.indev[t] && k->type == TY_SYNTH && C.dev[t] == DV_SOUND && c_needs(t, -1, 0))     /* its instrument is one not loaded here: said, with what it is */
+        snprintf(out, (size_t)cap, "Track %d, %s, %s. %s, not loaded here: kept in the project, it plays nothing. %s plays in its place", t + 1, k->name, FD_TYPE_NAME[k->type], c_needs(t, -1, 0), d->say);
+    else if (!C.indev[t])
         snprintf(out, (size_t)cap, "Track %d, %s, %s. %s%s", t + 1, k->name, FD_TYPE_NAME[k->type], d->say, c_dev_off(t, C.dev[t]) ? ", off" : "");
     else if (C.page[t][C.dev[t]] < 0 && k->type == TY_AUDIO)
         snprintf(out, (size_t)cap, "%s, clip %d's sound, %s. Press to choose one", d->say, k->clip_sel + 1, c_clip()->au ? d_sample_name(t, c_clip()->au - 1) : "none");

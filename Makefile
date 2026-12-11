@@ -337,6 +337,13 @@ build/devices/all: build/devices/wobble.so build/devices/ping.so build/devices/m
 build/tools/fd-devtest: tools/devtest.c tools/scenes.h $(ENGINE_SRC) core/load.c $(wildcard core/*.h) core/cmd.def build/devices/all
 	@mkdir -p build/tools
 	$(TOOL_CC) -o $@ tools/devtest.c $(ENGINE_SRC) core/load.c -lm
+# a project checked without the Move or the page: what the engine leaves out or changes reading it, and the devices
+# it names that are not loaded (tools/check.c). Exits 1 when anything was
+build/tools/fd-check: tools/check.c $(ENGINE_SRC) core/load.c $(wildcard core/*.h) core/cmd.def
+	@mkdir -p build/tools
+	$(TOOL_CC) -o $@ tools/check.c $(ENGINE_SRC) core/load.c -lm
+check-test: build/tools/fd-check build/devices/all sim
+	@sh tests/check-test.sh
 # devices with state of their own: moved, doubled, taken out, memory from another thread (docs/M0-AUDIT.md 22)
 dev-test: build/tools/fd-devtest
 	@build/tools/fd-devtest
@@ -349,4 +356,4 @@ build/tools/fd-libtest: tools/libtest.c $(CORE_SRC) $(wildcard core/*.h) core/cm
 	$(CC) -O2 -std=gnu11 -Wall -Wextra -Icore -Itools -o $@ tools/libtest.c $(CORE_SRC) -lm -lpthread
 lib-test: build/tools/fd-libtest
 	@FD_SAMPLES=tests/lib/mine FD_CORELIB=tests/lib/core FD_COREKITS=tests/lib/kits build/tools/fd-libtest
-check: test web-test golden cmd-test seq-test audio-test smp-test multi-test tone-test elasti-test june-test quartet-test waves-test strum-test evil-test lay-test rec-test route-test mfx-test clean-test held-test live-test report-test notice-test same-test mod-test res-test lofi-test basics-test voice-test power-test dev-test host-test sounds-test lib-test griii-maps-test
+check: test web-test golden cmd-test seq-test audio-test smp-test multi-test tone-test elasti-test june-test quartet-test waves-test strum-test evil-test lay-test rec-test route-test mfx-test clean-test held-test live-test report-test notice-test same-test mod-test res-test lofi-test basics-test voice-test power-test dev-test host-test sounds-test lib-test griii-maps-test check-test

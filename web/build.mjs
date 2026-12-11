@@ -4,7 +4,7 @@
 // Builds what the page needs from the core: fd.wasm (the model, sound and sequencer) and js/font5.js (the 5x7 face).
 // Run from anywhere: node web/build.mjs. Needs emcc (Emscripten) on the path.
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -48,5 +48,16 @@ mkdirSync(join(web, "devices"), { recursive: true });
 for (const n of names)
   execFileSync("emcc", ["-O2", ...(cxx(n) ? ["-x", "c++", "-std=c++17", "-fno-exceptions", "-fno-rtti", "-fno-threadsafe-statics", "-nostdlib++"] : []), "--no-entry", "-sSTANDALONE_WASM=1", "-sEXPORTED_FUNCTIONS=_fd_device,_malloc,_free", "-Wl,--export-table", "-Icore",
     "devices/" + n + "/" + n + (cxx(n) ? ".cpp" : ".c"), "-o", "web/devices/" + n + ".wasm"], { cwd: root, stdio: "inherit" });
-writeFileSync(join(web, "devices/index.json"), JSON.stringify(names.map((n) => n + ".wasm")) + "\n");
-console.log("built web/fd.wasm, web/js/font5.js, web/js/version.js (" + version + ", " + commit + ") and " + names.length + " device" + (names.length === 1 ? "" : "s") + " in web/devices");
+// .. and devices sent to us built (devices/prebuilt/README.md): NAME.wasm with NAME.wasm.sha256 beside it, copied as
+// they are into web/devices/prebuilt. The page checks each against its sha256 before it loads it (js/extdev.js,
+// prebuiltWhy); one without its sha256 file is copied too, and refused there, so its absence is seen
+const pre = join(root, "devices", "prebuilt"), pwasm = existsSync(pre) ? readdirSync(pre).filter((f) => /\.wasm$/.test(f)).sort() : [];
+rmSync(join(web, "devices", "prebuilt"), { recursive: true, force: true });
+if (pwasm.length) mkdirSync(join(web, "devices", "prebuilt"), { recursive: true });
+for (const f of pwasm) {
+  copyFileSync(join(pre, f), join(web, "devices", "prebuilt", f));
+  if (existsSync(join(pre, f + ".sha256"))) copyFileSync(join(pre, f + ".sha256"), join(web, "devices", "prebuilt", f + ".sha256"));
+}
+writeFileSync(join(web, "devices/index.json"), JSON.stringify([...names.map((n) => n + ".wasm"), ...pwasm.map((f) => "prebuilt/" + f)]) + "\n");
+console.log("built web/fd.wasm, web/js/font5.js, web/js/version.js (" + version + ", " + commit + ") and " + names.length + " device" + (names.length === 1 ? "" : "s") + " in web/devices" +
+  (pwasm.length ? ", with " + pwasm.length + " prebuilt" : ""));

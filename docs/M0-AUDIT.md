@@ -84,7 +84,7 @@ tested.
 | 2, 4 | Track types incl. audio and MIDI | PARTIAL | Synth, sampler, kit. No audio track, no external MIDI track |
 | 2, 4 | Chain of enabled, swappable devices | PARTIAL | Fold, swap, power, reorder work in the page. Underneath it is fixed slots, not instances |
 | 4 | Device contract: type id, version, ports, instance id, typed parameters, cost | PARTIAL | Parameter tables are good and reusable. No type id, version, ports, instance id, cost, or module functions |
-| 6.1 | 16 pages x 16 steps | WORKS | 256 steps, 768 notes and 96 locks a clip |
+| 6.1 | 16 pages x 16 steps | WORKS | 256 steps, 768 notes and 256 locks a clip (96 until section 154) |
 | 6.1 | Notes, length, velocity, ratchet, micro timing, slide | WORKS | Notes are events on steps with a micro offset |
 | 6.1 | Conditions, chance | WORKS | 44 conditions (ratios, fill, previous, neighbour, first) and a percent |
 | 6.1 | Directions, per-clip rate | WORKS | Forward, reverse, pendulum, random; 8 rates and a triplet feel |
