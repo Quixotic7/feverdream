@@ -80,6 +80,7 @@ export const CALLS = {
   w_unlock: ["PARAM_UNLOCK", (t, id, inst = 0) => X && X.lock && X.lock.step >= 0 ? F(t, X.lock.c, id, X.lock.step, inst) : null],
   // a lock put on a step named outright, or taken off it, on the device named by its id: the lanes of locks draw and
   // are drawn on (docs/mockups/32-seq-automation.png). It is the lock a chosen step and a turned knob make
+  w_lockdel: ["PARAM_UNLOCK", (t, c, step, inst, id = -1) => F(t, c, id, step, inst)],      // a lock off a step that need not be the chosen one. id -1: every lock that device has there
   w_lockput: ["PARAM_SET", (t, c, step, inst, id, v) => F(t, c, id, step, inst, v, { dv: DV_SOUND, lock: true })],
   w_lockdel: ["PARAM_UNLOCK", (t, c, step, inst, id) => F(t, c, id, step, inst)],
   w_lanemode: ["LANE_MODE", (t, c, inst, id, mode) => F(t, c, id, mode, inst)],     // how that value's locks play in the clip: 0 TRIG, 1 STEP, 2 HOLD, 3 GLIDE
@@ -119,6 +120,8 @@ export const CALLS = {
   w_audition: ["AUDITION", (t, c, step, note = 0) => F(t, c, step, note)],
   w_note: ["NOTE_SET", (t, c, step, pitch, vel, len) => F(t, c, step, pitch, vel, len)],
   w_trig: ["TRIG_SET", (t, c, step, field, v) => F(t, c, step, field, v)],
+  w_stepclear: ["STEP_CLEAR", (t, c, step) => F(t, c, step)],      // a step emptied: its notes, its locks, its values
+  w_stepunset: ["STEP_UNSET", (t, c, step, field, pitch = -1) => F(t, c, step, field, pitch)],     // one value of a step back to the track's own. field: 0 chance .. 6 mute, as TRIG_SET; 7 velocity, 8 length, 9 offset (pitch: of that note alone)
   w_cliplen: ["CLIP_LEN", (t, c, len) => F(t, c, len)],
   // where the clip loops: from page `la`, `len` steps long; pages: how many pages the clip has (-1: as it is)
   w_clipspan: ["CLIP_SPAN", (t, c, la, len, pages = -1) => F(t, c, la, len, pages)],
@@ -174,7 +177,7 @@ export const CALLS = {
 };
 
 // the commands that change a clip's own content: the first of a gesture is a step for undo, the rest go on with it
-const EDITS = new Set(["NOTE_PUT", "NOTE_EDIT", "NOTE_MOVE", "NOTE_DEL", "BAKE", "NOTE_TOGGLE", "NOTE_SET", "TRIG_SET", "CLIP_LEN", "CLIP_SPAN", "CLIP_NAME", "LANE_SET", "LANE_MODE", "FN", "PARAM_UNLOCK", "TUMBLE", "STEP_TOOL", "AUDIO_CLIP", "DEV_BLOB", "ZONE"]);
+const EDITS = new Set(["NOTE_PUT", "NOTE_EDIT", "NOTE_MOVE", "NOTE_DEL", "BAKE", "NOTE_TOGGLE", "NOTE_SET", "TRIG_SET", "STEP_CLEAR", "STEP_UNSET", "CLIP_LEN", "CLIP_SPAN", "CLIP_NAME", "LANE_SET", "LANE_MODE", "FN", "PARAM_UNLOCK", "TUMBLE", "STEP_TOOL", "AUDIO_CLIP", "DEV_BLOB", "ZONE"]);
 export const FLAG_CONT = 1;
 export const FLAG_BACK = 2;                           // a sound put back where it was: no step of undo (core/cmd.h, FD_CF_BACK)
 

@@ -341,6 +341,49 @@ static void scope_kinds(void)
         ok("SCOPE PLASMA at no size: its time and centre only", v && v[0] == 5 && v[7] == 3 && v[9] >= 0 && v[9] <= 1, 0, 0);
     }
 }
+/* SCOPE's FEVER DREAM (docs/M0-AUDIT.md 165): the engine draws nothing of it; it gives what moves it. The sound in
+ * three bands, the track's newest note, the song's place; its four own values at the visualizer's first settings; a
+ * project from before it reads them so */
+static void scope_fever(void)
+{
+    char d[240], *text;
+    const float *v;
+    float q0, lv, bs, md, b2, m2;
+    size_t tn = 0;
+    int c0, c1, held, pitch, off, got = 0;
+    static fd_project back;
+    engine(IN_SCOPE);
+    snprintf(d, sizeof d, "MADNESS %.2f, EVOLVE %.2f, ART %.0f, PALETTE %.0f", P.t[T].insp[0][SC_MAD], P.t[T].insp[0][SC_EVOLVE], P.t[T].insp[0][SC_ART], P.t[T].insp[0][SC_PAL]);
+    ok("SCOPE FEVER DREAM: its four values begin as the visualizer's", fabs(P.t[T].insp[0][SC_MAD] - 0.45) < 1e-4 && fabs(P.t[T].insp[0][SC_EVOLVE] - 0.5) < 1e-4 && P.t[T].insp[0][SC_ART] == 0 && P.t[T].insp[0][SC_PAL] == 0, d, 0);
+    w_set(T, DV_INS1, SC_KIND, SC_FEVER);
+    x_scope_art(T, 0, 0, 1);
+    play(441, 0, 22050), v = x_scope_art(T, 0, 0, 1), q0 = v[8];
+    play(441, 0.5, 22050), v = x_scope_art(T, 0, 0, 1), lv = v[8], bs = v[9], md = v[10];
+    play(80, 0.5, 22050), v = x_scope_art(T, 0, 0, 1), b2 = v[9], m2 = v[10];
+    snprintf(d, sizeof d, "kind %.0f, %0.f numbers; silence %.2f; 441 Hz: level %.2f bass %.2f mid %.2f; 80 Hz: bass %.2f mid %.2f", v[0], v[7], q0, lv, bs, md, b2, m2);
+    ok("SCOPE FEVER DREAM: the sound in its bands, for whoever draws it", v[0] == SC_FEVER && v[7] == 268 && q0 < 0.02 && lv > 0.6 && md > bs + 0.05 && b2 > m2 + 0.2, d, 0);
+    c0 = (int)v[12];
+    d_note_on(T, 64, 100, 0, 0, 0), v = x_scope_art(T, 0, 0, 1), c1 = (int)v[12], pitch = (int)v[13], held = (int)v[15];
+    d_note_off(T, 64), v = x_scope_art(T, 0, 0, 1), off = (int)v[15];
+    snprintf(d, sizeof d, "notes %d then %d, pitch %d, held %d then %d, beat %.1f, tempo %.0f", c0, c1, pitch, held, off, v[16], v[17]);
+    ok("SCOPE FEVER DREAM: the track's newest note, and that the song stands", c1 == c0 + 1 && pitch == 64 && held == 1 && off == 0 && v[16] == -1 && v[17] > 20, d, 0);
+    ok("SCOPE FEVER DREAM at the Move's size: the same numbers (the Move draws its own from them)", (v = x_scope_art(T, 0, 128, 51)) && v[0] == SC_FEVER && v[7] == 268, 0, 0);
+    /* a project written before it had twelve values: the four come back at their first settings, KIND and the rest as written */
+    w_set(T, DV_INS1, SC_KIND, 5), w_set(T, DV_INS1, SC_MAD, 0.9f);
+    text = st_to_text(&P, &tn);
+    {
+        char *a = text ? strstr(text, "\"type\":54,\"ver\":2") : 0, *m = a ? strstr(a, ",\"12\":") : 0, *e = m ? strchr(m, '}') : 0;
+        if (m && e) {
+            memmove(m, e, strlen(e) + 1);
+            got = st_from_text(&back, text, strlen(text)) && back.t[T].ins[0] == IN_SCOPE;
+            snprintf(d, sizeof d, "KIND %.0f, MADNESS %.2f, EVOLVE %.2f, ART %.0f, PALETTE %.0f", back.t[T].insp[0][SC_KIND], back.t[T].insp[0][SC_MAD], back.t[T].insp[0][SC_EVOLVE], back.t[T].insp[0][SC_ART], back.t[T].insp[0][SC_PAL]);
+            got = got && back.t[T].insp[0][SC_KIND] == 5 && fabs(back.t[T].insp[0][SC_MAD] - 0.45) < 1e-4 && fabs(back.t[T].insp[0][SC_EVOLVE] - 0.5) < 1e-4 && back.t[T].insp[0][SC_ART] == 0;
+        } else
+            snprintf(d, sizeof d, "no SCOPE with a thirteenth value in the written project");
+    }
+    free(text);
+    ok("SCOPE from before FEVER DREAM (twelve values): the new four at their first settings", got, d, 0);
+}
 /* SCOPE's TIME with SYNC (10.12): one value, in ms with SYNC off and a part of a beat with it on, each keeping its own
  * last setting; the Move shows and says it as a part of a beat */
 static void scope_sync(void)
@@ -588,6 +631,7 @@ int main(void)
     eq8_files();
     scope();
     scope_kinds();
+    scope_fever();
     scope_sync();
     scope_old();
     scope_files();

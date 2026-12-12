@@ -109,3 +109,55 @@ export function state(tele, model, cat) {
   });
   return s;
 }
+
+// Steps cut, copied and pasted in the page (docs/M0-AUDIT.md 164), as the Move's own step clipboard has them
+// (core/ctl.c, cb_take and cb_put): a step whole, its notes, its trig values, its own values where it has no note,
+// its locks. q: a clip of the model. -> [{ off, notes, trig, ghost, locks }], the first step's off 0
+export function stepsTake(q, steps, pad) {
+  const ss = [...steps].sort((a, b) => a - b), mine = (l) => !pad || pad.ids.includes(l[1]);
+  return ss.map((s) => ({ off: s - ss[0], ...(pad ? { pad: pad.pitch } : {}),
+    notes: (q.notes || []).filter((n) => n[0] === s && (!pad || n[2] === pad.pitch)).map((n) => [n[2], n[3], n[4], n[1]]),      // pitch, velocity, length, offset
+    trig: ((q.trigs || []).find((g) => g[0] === s) || [s, 100, 0, 1, 0, 1, 0]).slice(1, 7),       // chance, condition, ratchet, function, amount, flags
+    ghost: pad ? [0, 0, 0] : ((q.ghosts || []).find((g) => g[0] === s) || [s, 0, 0, 0]).slice(1, 4),               // a step with no note: its own velocity, length, offset
+    locks: (q.locks || []).filter((l) => l[0] === s && mine(l)).map((l) => [l[1], l[2], l[3]]) }));          // device, parameter, value
+}
+// A kit (the owner's, docs/M0-AUDIT.md 164): a step is taken, cut and pasted for one pad alone. pad: { pitch, ids }, the
+// pad's note and the ids of its own devices (what it holds, its layers, its routing). The pad's note and its own locks
+// are the pad's; the step's values (chance, ratchet and the rest) are every pad's on that step, so they come along
+// and go only where no other pad has a note there.
+const padOthers = (q, s, pitch) => (q.notes || []).some((n) => n[0] === s && n[2] !== pitch);
+function padOff(q, t, c, s, pad, out) {                 // the pad's own off a step: all of the step when nobody else is on it
+  if (!padOthers(q, s, pad.pitch)) { out.push(["w_stepclear", t, c, s]); return false; }
+  if ((q.notes || []).some((n) => n[0] === s && n[2] === pad.pitch)) out.push(["w_notedel", t, c, s, pad.pitch]);
+  for (const id of new Set((q.locks || []).filter((l) => l[0] === s && pad.ids.includes(l[1])).map((l) => l[1]))) out.push(["w_lockdel", t, c, s, id, -1]);
+  return true;
+}
+// -> the commands that clear those steps of clip q: whole, or for a kit's pad alone
+export function stepsCut(q, t, c, steps, pad) {
+  const out = [];
+  for (const s of steps) { if (pad) padOff(q, t, c, s, pad, out); else out.push(["w_stepclear", t, c, s]); }
+  return out;
+}
+// -> the commands that put them from step `at` on, each over what was there, as [name, ...arguments]. top: the clip's
+// steps; one past them is left. locks: false on another track, whose devices are not the ones the locks name.
+// kit: { pitch, ids, q } on a kit: what was taken for a pad goes onto that pad of clip q; its locks only onto the pad they were taken from
+export function stepsPut(cb, t, c, at, top, locks, kit) {
+  const out = [];
+  for (const o of cb) {
+    const s = at + o.off, g = o.trig, trig = (always) => [g[0], g[1], g[2], g[3], g[4], g[5] & 1, g[5] >> 1 & 1].forEach((v, f) => { if (always || v !== [100, 0, 1, 0, 1, 0, 0][f]) out.push(["w_trig", t, c, s, f, v]); });
+    if (s < 0 || s >= top) continue;
+    if (kit && o.pad !== undefined) {
+      const others = padOff(kit.q, t, c, s, kit, out);
+      for (const [, v, l, m] of o.notes) { out.push(["w_noteput", t, c, s, kit.pitch, v, l]); if (m) out.push(["w_noteedit", t, c, s, kit.pitch, 3, m]); }
+      if (!others && o.notes.length) trig(true);
+      if (locks && o.pad === kit.pitch) for (const [inst, param, v] of o.locks) out.push(["w_lockput", t, c, s, inst, param, v]);
+      continue;
+    }
+    out.push(["w_stepclear", t, c, s]);
+    for (const [p, v, l, m] of o.notes) { out.push(["w_noteput", t, c, s, p, v, l]); if (m) out.push(["w_noteedit", t, c, s, p, 3, m]); }
+    trig(o.notes.length > 0);       // (after the notes: the first of them gave the step the track's own. A step with no note: only what is not a new step's)
+    if (!o.notes.length) [[0, o.ghost[0]], [1, o.ghost[1]], [3, o.ghost[2]]].forEach(([f, v]) => { if (v) out.push(["w_noteedit", t, c, s, -1, f, v]); });
+    if (locks) for (const [inst, param, v] of o.locks) out.push(["w_lockput", t, c, s, inst, param, v]);
+  }
+  return out;
+}

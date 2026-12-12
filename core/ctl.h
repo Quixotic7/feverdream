@@ -45,7 +45,8 @@ enum { SP_CLIP, SP_TRACK, SP_LEVEL, SP_PAN, SP_SA, SP_SB, SP_RA, SP_RB, SP_MASTE
 extern const char *const SP_NAME[SP_N];
 #define NBROWSE 400
 
-typedef struct { uint8_t n, nl, has; fd_note note[FD_CHORD]; fd_trig trig; fd_lock lock[8]; int8_t off; } cb_step;
+/* pad: a kit's step is taken for one pad alone (docs/M0-AUDIT.md 164): which; -1: a step whole */
+typedef struct { uint8_t n, nl, has; fd_note note[FD_CHORD]; fd_trig trig; fd_lock lock[8]; int8_t off, pad; } cb_step;
 
 typedef struct {
     uint32_t now;

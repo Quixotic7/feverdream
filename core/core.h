@@ -893,6 +893,13 @@ int d_filter_id(int t, int f);
 float d_lfo_phase(int t, int k);                         /* the instrument's LFO k's phase now, 0..1; -1 none (9.6) */                          /* the instrument's first (0) or second (1) filter's cutoff id; -1 none (9.5) */
 float d_live_at(int t, int dv, int id);                 /* any value of the track's devices as it is heard now (7.2), as it is kept */
 uint64_t d_clock(void);                                 /* frames made since the engine began */
+/* FEVER DREAM for the Move's screen (core/fever.c, docs/M0-AUDIT.md 165): W by H levels, 0 (dark) .. 16 (lit), rows
+ * from the top, to be dithered four by four. key: which SCOPE (another begins the dream again); v: what x_scope_art
+ * gave for kind SC_FEVER; p: that SCOPE's values. It moves by the clock since it was last asked */
+const uint8_t *fever_levels(int key, int W, int H, const float *v, const float *p);
+/* a track's newest note of any kind (a kit's hit too): how many it has had (it only counts up), its pitch, how hard, and
+ * whether it is still held. For pictures that move with the notes (SCOPE's FEVER DREAM) */
+uint32_t d_note_last(int t, int *pitch, int *vel, int *held);
 uint64_t d_note_frame(int t);                           /* the frame a synth track's newest note began on (0: none yet) */
 /* the basics' pictures (docs/DEVICES-PLAN.md 10), worked out where they are asked for, never in the sound's thread.
  * t, s: a track's effect slot, or t FD_NT + 0 or 1 for a return. 0: no SCOPE (or SPECTRUM) there */
@@ -902,8 +909,12 @@ uint64_t d_note_frame(int t);                           /* the frame a synth tra
 #define FD_SPECV (6 + 3 * FD_SPECW)
 const float *x_scope_view(int t, int s);
 const float *x_scope_art(int t, int s, int w, int h);  /* SCOPE's five kinds for looks (10.11), at w by h (fx.c says what comes back) */
-extern const char *const FD_SCSHAPE[7][3];               /* SCOPE's SHAPE, the words for each KIND */
-enum { SC_TIME, SC_SYNC, SC_GAIN, SC_CHAN, SC_TRIG, SC_LEVEL, SC_FREEZE, SC_KIND, SC_SPEED, SC_REACT, SC_FOLLOWS, SC_SHAPE, SC_N };    /* SCOPE's twelve (10.11, 10.12) */
+/* SCOPE's sixteen (10.11, 10.12; the last four are FEVER DREAM's own, docs/M0-AUDIT.md 165: how far the picture warps,
+ * how fast one picture becomes the next, which of the visualizer's four ways of drawing, which of its six palettes) */
+enum { SC_TIME, SC_SYNC, SC_GAIN, SC_CHAN, SC_TRIG, SC_LEVEL, SC_FREEZE, SC_KIND, SC_SPEED, SC_REACT, SC_FOLLOWS, SC_SHAPE, SC_MAD, SC_EVOLVE, SC_ART, SC_PAL, SC_N };
+#define SC_KINDS 8              /* WAVE, XY, the five for looks, FEVER DREAM */
+#define SC_FEVER 7
+extern const char *const FD_SCSHAPE[SC_KINDS][3];               /* SCOPE's SHAPE, the words for each KIND */
 enum { SCB_OPEN, SCB_TIME2 };                           /* SCOPE's block: OPTIONS open; TIME's other setting, times 30000 */
 const float *x_spectrum_view(int t, int s, int npts);
 const float *x_fx_view(int t, int s, int n);              /* any of the four's live picture for its panel, its length first */

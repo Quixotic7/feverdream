@@ -19,6 +19,9 @@ NAMED = {"Makefile", "Dockerfile", "standalone"}
 NOTICE = "This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0"
 # taken from elsewhere, under their own licence (THIRD_PARTY_LICENSES.md names each)
 OTHER = {"plat/move/heal.c": "MIT", "plat/move/tts_shm.h": "MIT", "web/js/silk.js": "OFL-1.1"}
+# the owner's own work, brought in whole and kept byte for byte, so that a newer one of his replaces it: no line is put
+# into it (docs/M0-AUDIT.md 165: FEVER DREAM's visualizer). It is the project's own and goes under the project's terms
+AS_MADE = {"web/fever/dream.html"}
 
 verbose = "-v" in sys.argv
 if len(sys.argv) == 4 and sys.argv[1] == "--report":    # make report-test: the one report the Move's script wrote, read back
@@ -52,6 +55,10 @@ def files():
 n = 0
 for rel in files():
     n += 1
+    if rel in AS_MADE:
+        if verbose:
+            print("     " + rel + ": as its maker made it")
+        continue
     with open(os.path.join(ROOT, rel), encoding="utf-8", errors="replace") as f:
         head = [f.readline() for _ in range(6)]
     top = "".join(head[:3])

@@ -3027,6 +3027,38 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         edit(k, t, c);
         m_step_clear(&P.t[t].clip[c], k->a);
         break;
+    case FC_STEP_UNSET: {                               /* one value of a step, back to the track's own (docs/M0-AUDIT.md 164) */
+        fd_clip *cl = &P.t[t].clip[c];
+        const fd_trig *def = &P.t[t].deftrig;
+        fd_trig *g;
+        if (k->a < 0 || k->a >= FD_NS || k->b < 0 || k->b > 9)
+            return refuse(r, "No such step, or no such value of a step");
+        edit(k, t, c);
+        g = &cl->t[k->a];
+        switch (k->b) {
+        case 0: g->chance = def->chance; break;
+        case 1: g->cond = def->cond; break;
+        case 2: g->ratch = def->ratch; break;
+        case 3: g->func = def->func, g->amt = def->amt; break;
+        case 4: g->amt = def->amt; break;
+        case 5: g->flags = (uint8_t)((g->flags & ~TF_SLIDE) | (def->flags & TF_SLIDE)); break;
+        case 6: g->flags = (uint8_t)(g->flags & ~TF_MUTE); break;
+        default:
+            if (k->b == 7) g->gvel = 0;
+            else if (k->b == 8) g->glen = 0;
+            else g->gmicro = 0;
+            for (i = 0; i < cl->nn; i++) {
+                fd_note *n = &cl->n[i];
+                if (n->step != k->a || (k->d >= 0 && n->pitch != k->d))
+                    continue;
+                if (k->b == 7) n->vel = 100;
+                else if (k->b == 8) n->len = P.t[t].deflen;
+                else n->micro = 0;
+            }
+            break;
+        }
+        break;
+    }
     case FC_CLIP_SPAN: {
         fd_clip *cl = &P.t[t].clip[c];
         int top;

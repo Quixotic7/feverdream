@@ -1860,6 +1860,14 @@ void d_lay_hear(int t, int pad, int layer, int vel)
 /* a synth track's newest note, for a page's envelopes (docs/M0-AUDIT.md 115): the frame it began on and the frame it was let go on */
 static uint64_t g_clockf, g_non[FD_NT], g_noff[FD_NT];
 static uint8_t g_npitch[FD_NT];
+static uint32_t g_lnn[FD_NT];                           /* any track's newest note (d_note_last): how many, which, how hard, held */
+static uint8_t g_lnp[FD_NT], g_lnv[FD_NT], g_lnh[FD_NT];
+uint32_t d_note_last(int t, int *pitch, int *vel, int *held)
+{
+    t &= FD_NT - 1;
+    *pitch = g_lnp[t], *vel = g_lnv[t], *held = g_lnh[t];
+    return g_lnn[t];
+}
 float d_note_age(int t, float *rel)
 {
     t &= FD_NT - 1;
@@ -1875,6 +1883,7 @@ void d_note_on(int t, int pitch, int vel, const fd_clip *c, int step, int slide)
         g_non[t] = g_clockf + 1, g_noff[t] = 0, g_npitch[t] = (uint8_t)pitch;
     if (tr->type == TY_AUDIO || tr->type == TY_EMPTY)   /* no notes: its clips are sound already. Or no instrument to play them */
         return;
+    g_lnn[t]++, g_lnp[t] = (uint8_t)pitch, g_lnv[t] = (uint8_t)(vel < 1 ? 1 : vel > 127 ? 127 : vel), g_lnh[t] = 1;
     if (tr->type == TY_SYNTH) {
         const in_at *q = inst(t);
         if (q->st) {
@@ -1920,6 +1929,8 @@ void d_note_on(int t, int pitch, int vel, const fd_clip *c, int step, int slide)
 
 void d_note_off(int t, int pitch)
 {
+    if (g_lnp[t & (FD_NT - 1)] == (uint8_t)pitch)
+        g_lnh[t & (FD_NT - 1)] = 0;
     if (P.t[t].type == TY_SYNTH && g_non[t] && !g_noff[t] && g_npitch[t] == (uint8_t)pitch)
         g_noff[t] = g_clockf + 1;
     if (P.t[t].type == TY_SYNTH) {

@@ -156,6 +156,8 @@ static void session(void)
     C(FC_TRIG_SET, 7, 2, 12, 6, 1, 0);
     C(FC_NOTE_PUT, 7, 2, 14, 55, 100, 0);
     C(FC_STEP_CLEAR, 7, 2, 14, 0, 0, 0);                /* .. a step emptied .. */
+    C(FC_STEP_UNSET, 7, 2, 5, 0, -1, 0);                /* .. a step's chance let go, and its notes' own velocity .. */
+    C(FC_STEP_UNSET, 7, 2, 5, 7, -1, 0);
     C(FC_CLIP_SPAN, 7, 2, 1, 40, 5, 0);                 /* .. and where the clip loops */
     C(FC_CLIP_LEN, 7, 2, 24, 0, 0, 0);
     cmd(FC_CLIP_NAME, 7, 2, -1, -1, 0, 0, 0, 0, "BELLS", 5, 0);

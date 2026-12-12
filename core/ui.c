@@ -1990,6 +1990,14 @@ static int dv_basics(gfx *s, int t, int dv, int idx)
         if (!(v = x_scope_art(t, slot, 128, H)))
             return 0;
         k = (int)v[0], n = (int)v[7];
+        if (k == SC_FEVER) {                            /* FEVER DREAM: its paintings, walked (fever.c), dithered four by four as the visualizer does */
+            static const uint8_t BAY4[16] = { 0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5 };
+            const uint8_t *L = fever_levels(t * 8 + slot, 128, H, v, P.t[t].insp[slot]);
+            for (j = 0; j < H; j++)
+                for (i = 0; i < 128; i++)
+                    if (L[j * 128 + i] > BAY4[(j & 3) * 4 + (i & 3)])
+                        g_fill(s, i, Y0 + j, 1, 1, 1);
+        }
         if (k == 2 || k == 5)                           /* FRACTAL, PLASMA: each cell its dither level */
             for (j = 0; j < H; j++)
                 for (i = 0; i < 128; i++)

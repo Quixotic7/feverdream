@@ -759,6 +759,11 @@ static void do_step(int t)
         case FN_REPEAT: p->rep = (mag ? mag : 1) - 1, p->reps = 1; break;
         default: move(p, c, 1); break;
         }
+        /* A function that sends the playhead to the step it is on would hold it there for good: RESTART on the first
+         * step, a JUMP or a JUMP PG to where it stands (seen from the page's dice: one roll of the FN row in thirteen
+         * froze the clip on one step, docs/M0-AUDIT.md 162). Such a step plays and the playhead goes on. */
+        if ((fn == FN_RESTART || fn == FN_JUMP || fn == FN_JUMPPG) && a + p->pos == s && n > 1)
+            move(p, c, 1);
         guard = 4;
         while (guard-- && m_dead(c, a + p->pos))
             p->pos = (p->pos + 1) % n;

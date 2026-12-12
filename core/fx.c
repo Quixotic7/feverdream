@@ -1163,6 +1163,8 @@ static void fft(float *re, float *im, int n)            /* in place, radix 2 */
 #define SC_STARS 60
 #define SC_BARS 24
 #define SC_RINGS 12
+#define SC_FHEAD 20             /* FEVER DREAM: where the sound's newest frames begin in what comes back, and how many */
+#define SC_FWAVE 256
 #define SC_ARTMAX (8 + 320 * 200)
 static float SCARTa[2][SC_ARTMAX];
 #define SCART SCARTa[VA]
@@ -1198,6 +1200,37 @@ static float sc_hear(const tap_t *k, int what)
     y = todb((float)sqrt(sq / 1024) * (what == 0 ? 1.0f : 2.0f));
     return y < -60 ? 0 : y > 0 ? 1 : (y + 60) / 60;
 }
+/* What FEVER DREAM hears (docs/M0-AUDIT.md 165), as the visualizer took it from a browser's analyser, since it was
+ * made on one and its own code does the rest: out[0] the level (the newest 2048 frames' RMS, times 2.6), out[1..3] the
+ * bass (35 to 180 Hz), the middle (180 to 2400) and the highs (2400 to 12000): the spectrum of those frames under a
+ * Blackman window, every bin's level in dB put on -100..-30 as 0..1, and the RMS of the band's bins. All 0..1 */
+static void sc_fever_hear(const tap_t *k, float *out)
+{
+    static const float BAND[3][2] = { { 35, 180 }, { 180, 2400 }, { 2400, 12000 } };
+    const int n = 2048;
+    const float step = FD_SR / (float)n;
+    double sq = 0;
+    int i, b;
+    for (i = 0; i < n; i++) {
+        const float x = tap_ch(k, 4, k->w - (uint32_t)n + (uint32_t)i), u = 2 * PI * (float)i / (float)n;
+        sq += (double)x * x;
+        FR[i] = x * (0.42f - 0.5f * cosf(u) + 0.08f * cosf(2 * u)), FI[i] = 0;
+    }
+    out[0] = (float)sqrt(sq / n) * 2.6f, out[0] = out[0] > 1 ? 1 : out[0];
+    fft(FR, FI, n);
+    for (b = 0; b < 3; b++) {
+        int a = (int)floorf(BAND[b][0] / step), z = (int)ceilf(BAND[b][1] / step);
+        double s = 0;
+        a = a < 1 ? 1 : a, z = z > n / 2 - 1 ? n / 2 - 1 : z;
+        for (i = a; i <= z; i++) {
+            const float m = sqrtf(FR[i] * FR[i] + FI[i] * FI[i]) / (float)n;
+            float y = (20 * log10f(m > 1e-9f ? m : 1e-9f) + 100) / 70;
+            y = y < 0 ? 0 : y > 1 ? 1 : y;
+            s += (double)y * y;
+        }
+        out[1 + b] = (float)sqrt(s / (z - a + 1));
+    }
+}
 const float *x_scope_art(int t, int s, int W, int H)
 {
     static const float JC[3][2] = { { -0.4f, 0.6f }, { -0.8f, 0.156f }, { 0.36f, 0.1f } };    /* JULIA, DRAGON, DUST */
@@ -1212,7 +1245,7 @@ const float *x_scope_art(int t, int s, int W, int H)
     k = &z->tap;
     k->seen = FD_SR * 2;
     kind = (int)(p[SC_KIND] + 0.5f), shape = (int)(p[SC_SHAPE] + 0.5f), follows = (int)(p[SC_FOLLOWS] + 0.5f);
-    kind = kind < 0 ? 0 : kind > 6 ? 6 : kind, shape = shape < 0 ? 0 : shape > 2 ? 2 : shape;
+    kind = kind < 0 ? 0 : kind >= SC_KINDS ? SC_KINDS - 1 : kind, shape = shape < 0 ? 0 : shape > 2 ? 2 : shape;
     frozen = p[SC_FREEZE] > 0.5f, sync = p[SC_SYNC] > 0.5f, speed = p[SC_SPEED], react = p[SC_REACT];
     raster = W > 0 && H > 0;
     W = W < 1 ? 1 : W > 320 ? 320 : W, H = H < 1 ? 1 : H > 200 ? 200 : H;
@@ -1301,6 +1334,22 @@ const float *x_scope_art(int t, int s, int W, int H)
             }
         if (raster)
             v[7] = (float)(W * H);
+    } else if (kind == SC_FEVER) {
+        /* FEVER DREAM (docs/M0-AUDIT.md 165): the owner's visualizer. What it is moved by, for whoever draws it: the
+         * sound at the tap in its three bands, the track's newest note, the song's place. The page gives these to
+         * the visualizer itself; the Move draws its own from them (fever.c) when a picture is asked for */
+        int pitch, vel, held;
+        const uint32_t nn = t < FD_NT ? d_note_last(t, &pitch, &vel, &held) : (pitch = vel = held = 0, 0u);
+        const int64_t tk = q_song_tick();
+        const int warm = k->total > 2048 && !frozen;
+        v[8] = v[9] = v[10] = v[11] = 0;
+        if (warm)
+            sc_fever_hear(k, v + 8);
+        v[12] = (float)(nn & 0xFFFFu), v[13] = (float)pitch, v[14] = (float)vel, v[15] = (float)held;
+        v[16] = tk >= 0 ? (float)((double)tk / (FD_BAR / 4.0)) : -1, v[17] = P.bpm > 20 ? P.bpm : 120;
+        for (i = 0; i < SC_FWAVE; i++)                  /* the newest of the sound itself, every fourth frame */
+            v[SC_FHEAD + i] = tap_ch(k, 4, k->w - (uint32_t)(4 * SC_FWAVE) + (uint32_t)(4 * i));
+        v[7] = SC_FHEAD - 8 + SC_FWAVE;
     } else if (kind == 3) {                             /* TUNNEL: twelve rectangles growing toward the viewer; what is heard pushes the centre */
         const float push = 0.6f * react * fol, an = 2 * PI * z->a[VA].ph * 0.5f;
         z->a[VA].tun += dph * (SC_RINGS > 0 ? 1 : 0), z->a[VA].tun -= floorf(z->a[VA].tun);

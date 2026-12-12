@@ -7,9 +7,9 @@
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { CALLS, command, sender } from "./js/cmds.js";
+import { CALLS, command, gesture, sender } from "./js/cmds.js";
 import { applyDelta, canon, fromSnapshot } from "./js/model.js";
-import { clipOf, derive, state as stateOf } from "./js/view.js";
+import { clipOf, derive, state as stateOf, stepsCut, stepsPut, stepsTake } from "./js/view.js";
 import { catalogFrom, chordName, find, locksOf, params, soundName, words } from "./js/devices.js";
 import { describe, openDevice, prebuiltWhy, sha256, startEngine } from "./js/extdev.js";
 import { chainOf, kitKind, kitOf, libraryFrom, libraryZip, merge, presetInfo, presetOf } from "./js/library.js";
@@ -1875,6 +1875,66 @@ const KICK = [0, 8], SNARE = [4, 12], HAT = [2, 6, 10, 14];
   ok("a page looped alone still shows the page every step of the clip: four pages, the loop the second; and a loop that ends inside the last page ends the steps there",
     (whole[0] | whole[1] << 8) === 64 && (one.steps[0] | one.steps[1] << 8) === 64 && q.la === 1 && q.len === 16 && q.pages === 4 && (odd[0] | odd[1] << 8) === 20,
     "all looped " + (whole[0] | whole[1] << 8) + ", the second alone " + (one.steps[0] | one.steps[1] << 8) + " (la " + q.la + ", len " + q.len + ", pages " + q.pages + "), 20 steps " + (odd[0] | odd[1] << 8));
+}
+{ // a step's function that sends the playhead to the step it stands on does not hold it there (docs/M0-AUDIT.md 162)
+  const went = (put) => { const x = engine(); x.w_new(); for (let s = 0; s < 16; s++) x.w_noteput(1, 0, s, 48 + s, 100, 0); put(x); x.w_launch(1, 0); x.w_play(1); x.play(BAR * 2);
+    const seen = new Set(); x.play(BAR * 4, () => seen.add(x.track(1, 3))); return seen.size; };
+  const restart = went((x) => x.w_trig(1, 0, 0, 3, 1)), jump = went((x) => { x.w_trig(1, 0, 0, 3, 8); x.w_trig(1, 0, 0, 4, 1); }), jpg = went((x) => { x.w_trig(1, 0, 0, 3, 9); x.w_trig(1, 0, 0, 4, 1); });
+  const loop4 = went((x) => x.w_trig(1, 0, 3, 3, 1)), plain = went(() => {});
+  ok("RESTART, JUMP 1 and JUMP PG 1 on the first step play it and go on: the playhead is not held on one step; RESTART on step 4 still loops four",
+    restart === 16 && jump === 16 && jpg === 16 && loop4 === 4 && plain === 16, "steps visited: RESTART on 1: " + restart + ", JUMP 1 on 1: " + jump + ", JUMP PG 1 on 1: " + jpg + ", RESTART on 4: " + loop4 + ", none: " + plain);
+}
+{ // a step's value let go, a step emptied, and steps copied and pasted as the page does it (docs/M0-AUDIT.md 164)
+  const x = engine(); x.w_new(); x.byId = true;
+  const q = () => clipOf(x.model(), 1, 0), at = (s) => { const k = q(); return JSON.stringify([k.notes.filter((n) => n[0] === s).map((n) => n.slice(1)), (k.trigs.find((g) => g[0] === s) || []).slice(1), ((k.ghosts || []).find((g) => g[0] === s) || []).slice(1), k.locks.filter((l) => l[0] === s).map((l) => l.slice(1))]); };
+  x.w_noteput(1, 0, 2, 60, 77, 48); x.w_noteput(1, 0, 2, 64, 90, 12); x.w_noteedit(1, 0, 2, 60, 3, -5);
+  x.w_trig(1, 0, 2, 0, 40); x.w_trig(1, 0, 2, 2, 3); x.w_trig(1, 0, 2, 3, 4); x.w_trig(1, 0, 2, 5, 1);
+  const src = x.model().tracks[1].devices.find((d) => d.role === "src");
+  x.w_lockput(1, 0, 2, src.id, 0, 0.25); const lockOk = x.last.ok;
+  x.w_noteedit(1, 0, 5, -1, 0, 33); x.w_trig(1, 0, 5, 0, 60);      // step 6: no note, a velocity and a chance of its own
+  const two = at(2), five = at(5), deflen = (() => { x.w_noteput(1, 0, 9, 50, 100, 0); const l = q().notes.find((n) => n[0] === 9)[4]; x.w_stepclear(1, 0, 9); return l; })();
+  const cb = stepsTake(q(), [2, 5]);
+  for (const m of stepsPut(cb, 1, 0, 10, 16, true)) x[m[0]](...m.slice(1));
+  const fits = at(10) === two && at(13) === five && at(2) === two;
+  for (const m of stepsPut(cb, 1, 0, 14, 16, true)) x[m[0]](...m.slice(1));      // the second of them would be step 18 of 16: left
+  const edge = at(14) === two && q().notes.every((n) => n[0] < 16);
+  ok("steps copied and pasted are the same steps: notes, offset, trig values, a step's own values, locks; one past the clip's end is left", lockOk && fits && edge && cb.length === 2 && cb[1].off === 3, "step 3: " + two + "; step 6: " + five);
+  x.w_stepunset(1, 0, 10, 0); x.w_stepunset(1, 0, 10, 2); x.w_stepunset(1, 0, 10, 3); x.w_stepunset(1, 0, 10, 7, 60); x.w_stepunset(1, 0, 10, 8); x.w_stepunset(1, 0, 10, 9);
+  const n10 = q().notes.filter((n) => n[0] === 10).sort((a, b) => a[2] - b[2]), g10 = q().trigs.find((g) => g[0] === 10) || [10, 100, 0, 1, 0, 1, 0];
+  x.w_stepunset(1, 0, 13, 7); x.w_stepunset(1, 0, 13, 0);
+  const g13 = at(13);
+  ok("a value of a step let go is the track's own again: chance, ratchet, function, one note's velocity, the notes' length and offset; a step with no note loses its own",
+    n10.length === 2 && n10[0][3] === 100 && n10[1][3] === 90 && n10.every((n) => n[4] === deflen && n[1] === 0) && g10[1] === 100 && g10[3] === 1 && g10[4] === 0 && (g10[6] & 1) === 1 && g13 === "[[],[],[],[]]",
+    "step 11's notes " + JSON.stringify(n10) + ", its trig " + JSON.stringify(g10) + " (the track's own length " + deflen + "); step 14 " + g13);
+  x.w_stepclear(1, 0, 2);
+  ok("a step cleared has no note, no value and no lock left", at(2) === "[[],[],[],[]]", at(2));
+  { // a kit: cut, copied and pasted for one pad alone (the owner's). Track 1 of a new project is a kit
+    const y = engine(); y.w_new(); y.byId = true;
+    const L = y.model().tracks[0].devices, ctx = (pad) => ({ pitch: 36 + pad, ids: [L.find((d) => d.role === "pad" && d.at === pad), ...L.filter((d) => d.role === "layer" && d.pad === pad), L.find((d) => d.role === "strip" && d.at === pad)].filter(Boolean).map((d) => d.id) });
+    const kq = () => clipOf(y.model(), 0, 1), run = (list) => { for (const m of list) y[m[0]](...m.slice(1)); };
+    const ns = (st) => kq().notes.filter((n) => n[0] === st).map((n) => n[2] + ":" + n[3]).sort().join(" "), tg = (st) => (kq().trigs.find((g) => g[0] === st) || []).slice(1, 4).join(","), lk = (st) => kq().locks.filter((l) => l[0] === st).map((l) => l[1] + "/" + l[2]).sort().join(" ");
+    const kick = ctx(0), snare = ctx(1);
+    y.w_noteput(0, 1, 2, 36, 111, 24); y.w_noteput(0, 1, 2, 37, 90, 24); y.w_trig(0, 1, 2, 0, 40);       // step 3: the kick and the snare, a chance of 40
+    y.w_lockput(0, 1, 2, kick.ids[0], 0, 0.3); const l1 = y.last.ok; y.w_lockput(0, 1, 2, snare.ids[0], 0, 0.6); const l2 = y.last.ok;
+    y.w_noteput(0, 1, 6, 37, 80, 24); y.w_trig(0, 1, 6, 2, 3);                                          // step 7: the snare alone, three ratchets
+    const cb = stepsTake(kq(), [2], kick);
+    const took = cb[0].pad === 36 && cb[0].notes.length === 1 && cb[0].notes[0][0] === 36 && cb[0].locks.length === 1 && cb[0].locks[0][0] === kick.ids[0];
+    run(stepsPut(cb, 0, 1, 6, 16, true, { ...kick, q: kq() }));                                          // onto step 7, where the snare is: the snare and the step's values stay
+    const beside = ns(6) === "36:111 37:80" && tg(6) === "100,0,3" && lk(6) === kick.ids[0] + "/0";
+    run(stepsPut(cb, 0, 1, 10, 16, true, { ...kick, q: kq() }));                                         // onto an empty step: the step's values come too
+    const alone = ns(10) === "36:111" && tg(10) === "40,0,1" && lk(10) === kick.ids[0] + "/0";
+    run(stepsPut(cb, 0, 1, 12, 16, true, { ...snare, q: kq() }));                                        // onto another pad: its note there, the kick's lock stays behind
+    const other = ns(12) === "37:111" && lk(12) === "";
+    run(stepsCut(kq(), 0, 1, [2], kick));                                                                // cut where the snare is too: the snare, its lock and the step's chance stay
+    const cut = ns(2) === "37:90" && tg(2) === "40,0,1" && lk(2) === snare.ids[0] + "/0";
+    run(stepsCut(kq(), 0, 1, [10], kick));                                                               // cut where nobody else is: the step is empty
+    const last = ns(10) === "" && tg(10) === "" && lk(10) === "";
+    ok("a kit's step is taken, pasted and cut for one pad alone: the other pads' notes and locks stay, the step's values go and come only where no other pad plays, a lock is pasted only onto its own pad",
+      l1 && l2 && took && beside && alone && other && cut && last, JSON.stringify({ l1, l2, took, beside, alone, other, cut, last, s7: ns(6) + " | " + tg(6) + " | " + lk(6), s11: ns(10) + " | " + tg(10), s13: ns(12) + " | " + lk(12), s3: ns(2) + " | " + tg(2) + " | " + lk(2) }));
+  }
+  const g = gesture(), k = { t: 1, c: 0 };                // (seen in the page: Delete after a paste was undone with the paste, the two one step)
+  ok("a step cleared and a value let go are edits of a clip: the first of a press or a key is a step for undo, the next goes on with it",
+    g.flags("STEP_CLEAR", k) === 0 && g.flags("STEP_UNSET", k) === 1 && (g.begin(), g.flags("STEP_UNSET", k)) === 0);
 }
 console.log(failed ? failed + " FAILED" : "all passed");
 process.exit(failed ? 1 : 0);

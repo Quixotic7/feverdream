@@ -945,10 +945,12 @@ static const fd_page WIDTH_PAGE[] = { { "MAIN", 5, { 0, 1, 2, 3, 4 } } };
 static const char *const SCCHANS[] = { "L", "R", "L+R", "L AND R", "MID", "SIDE" };
 static const char *const SCTRIGS[] = { "FREE", "RISING", "FALLING", "NOTE" };
 static const char *const SCLEVW[] = { "0" };
-static const char *const SCKINDS[] = { "WAVE", "XY", "FRACTAL", "TUNNEL", "STARFIELD", "PLASMA", "BARS" };
+static const char *const SCKINDS[] = { "WAVE", "XY", "FRACTAL", "TUNNEL", "STARFIELD", "PLASMA", "BARS", "FEVER DREAM" };
+static const char *const SCARTS[] = { "ONEIRIC", "HYBRID", "CINEMA", "PROCEDURAL" };     /* the visualizer's four ways of drawing, by its own names */
+static const char *const SCPALS[] = { "AMBER", "MONO", "GOLD", "GREEN", "BONE", "RED" };  /* and its six palettes */
 static const char *const SCFOLLOWS[] = { "LEVEL", "BASS", "HIGHS", "NOTE" };
-const char *const FD_SCSHAPE[7][3] = { { "-", "-", "-" }, { "-", "-", "-" }, { "JULIA", "DRAGON", "DUST" }, { "SQUARE", "ROUND", "DIAMOND" },
-                                      { "OUT", "IN", "ACROSS" }, { "SOFT", "BANDS", "RINGS" }, { "BLOCKS", "SOLID", "MIRROR" } };
+const char *const FD_SCSHAPE[SC_KINDS][3] = { { "-", "-", "-" }, { "-", "-", "-" }, { "JULIA", "DRAGON", "DUST" }, { "SQUARE", "ROUND", "DIAMOND" },
+                                      { "OUT", "IN", "ACROSS" }, { "SOFT", "BANDS", "RINGS" }, { "BLOCKS", "SOLID", "MIRROR" }, { "-", "-", "-" } };
 static const char *const SCSHAPES[] = { "1", "2", "3" };      /* (the words are the kind's: FD_SCSHAPE, c_ev_range) */
 static const fd_param SCOPE_PAR[SC_N] = {
     { SC_TIME, "Time", "TIME", K_CONT, 1, 1000, 0.33f, CV_EXP, U_MS, PIC_LENGTH, L, 0 },      /* (with SYNC on, a part of a beat: c_ev_range) */
@@ -958,14 +960,18 @@ static const fd_param SCOPE_PAR[SC_N] = {
     { SC_TRIG, "Trigger", "TRIGGER", K_CHOICE, 0, 3, 1, 0, 0, PIC_MODE, L, SCTRIGS },
     { SC_LEVEL, "Trigger Level", "LEVEL", K_CONT, -60, 0, 0, CV_LIN, U_DBV, PIC_BAR, L | PF_BOT, SCLEVW },    /* (in dB, as picture 24 has it; at the bottom the wave's middle) */
     { SC_FREEZE, "Freeze", "FREEZE", K_TOGGLE, 0, 1, 0, 0, 0, PIC_REPEAT, L, 0 },
-    { SC_KIND, "Kind", "KIND", K_CHOICE, 0, 6, 0, 0, 0, PIC_MODE, L, SCKINDS },
+    { SC_KIND, "Kind", "KIND", K_CHOICE, 0, SC_KINDS - 1, 0, 0, 0, PIC_MODE, L, SCKINDS },
     { SC_SPEED, "Speed", "SPEED", K_CONT, 0, 100, 0.4f, CV_LIN, U_PCT, PIC_SPEED, L, 0 },
     { SC_REACT, "React", "REACT", K_CONT, 0, 100, 0.7f, CV_LIN, U_PCT, PIC_LEVEL, L, 0 },
     { SC_FOLLOWS, "Follows", "FOLLOWS", K_CHOICE, 0, 3, 0, 0, 0, PIC_MODE, L, SCFOLLOWS },
     { SC_SHAPE, "Shape", "SHAPE", K_CHOICE, 0, 2, 0, 0, 0, PIC_MODE, L, SCSHAPES },
+    { SC_MAD, "Madness", "MADNESS", K_CONT, 0, 100, 0.45f, CV_LIN, U_PCT, PIC_LEVEL, L, 0 },     /* (FEVER DREAM's four: the visualizer's own first values) */
+    { SC_EVOLVE, "Evolve", "EVOLVE", K_CONT, 0, 200, 0.5f, CV_LIN, U_PCT, PIC_SPEED, L, 0 },
+    { SC_ART, "Art", "ART", K_CHOICE, 0, 3, 0, 0, 0, PIC_MODE, L, SCARTS },
+    { SC_PAL, "Palette", "PALETTE", K_CHOICE, 0, 5, 0, 0, 0, PIC_MODE, L, SCPALS },
 };
 static const fd_page SCOPE_PAGE[] = { { "SCOPE", 8, { SC_KIND, SC_TIME, SC_GAIN, SC_CHAN, SC_TRIG, SC_LEVEL, SC_FREEZE, SC_SYNC } },
-                                      { "MOTION", 5, { SC_KIND, SC_SPEED, SC_REACT, SC_FOLLOWS, SC_SHAPE } } };
+                                      { "MOTION", 8, { SC_KIND, SC_SPEED, SC_REACT, SC_FOLLOWS, SC_SHAPE, SC_MAD, SC_EVOLVE, SC_ART } } };
 /* SPECTRUM (10.2): the frequencies, drawn; the sound passes untouched */
 static const char *const SPBLOCKS[] = { "1024", "2048", "4096", "8192", "16384" };
 static const char *const SPCHANS[] = { "L", "R", "L+R", "MID", "SIDE" };

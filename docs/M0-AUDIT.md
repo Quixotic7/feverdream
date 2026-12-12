@@ -8841,3 +8841,208 @@ Checks: tests/tail161.txt (the owner's case on the Move's controls, and the leng
 tests/pages.txt with the lengths the rule now gives, and in the page by hand: the same case through the strip and the
 handle (0/51 -> 1/3 -> 1/6 -> 0/54 -> 1/22), three locks of RESONANCE taken off at once and put back by one undo,
 and the lists read back in order. `make check`: 1384 ok, and again with the drum synths and sequencers sorted.
+
+## 162. A playhead held on one step; Shift and a click on a page
+
+The owner, after 161: playing with the step device's GEN and its tools while a clip plays, notes freeze, hold and
+repeat fast; and a run of pages can no longer be set to loop by a drag.
+
+**The freeze, seen first.** Nothing of it is in the edits: a clip rewritten while it plays, the way the generator does
+it (notes taken out, put in, moved in pitch, length and nudge, ratchets and chances set, a change every seventh
+block for sixteen bars), then emptied, leaves no note sounding on any of the twelve engines tried but two that sound the
+same with no edit at all (ELASTICAT, peak 0.23, and JUNE, 0.001: their own, not looked into here). It is in what the
+dice write on the FN row (a quarter of the steps one of the ten functions, as `seqRoll` has it). Of 200 such rolls in
+the engine, the playhead ended on ONE step for good in 15 and went round four steps or fewer in 64: RESTART on the
+first step, a JUMP or JUMP PG to where it stands. With a ratchet rolled on that step it is a note repeated fast, for
+good.
+
+**Mended (core/seq.c, `do_step`).** RESTART, JUMP or JUMP PG that would put the playhead on the step it is on plays
+the step and goes on. After: 0 of the same 200 rolls hold on one step. RESTART on step 4 still loops four steps:
+web/test.mjs has both.
+
+**Not mended, and the owner's to say.** 53 of the 200 rolls still keep the playhead on four steps or fewer: a
+RESTART or a JUMP back early in the page, two steps that send it to each other. That is what those functions do when
+they are put there by hand. Whether the dice and GEN should go on writing them is a question of the design, asked.
+
+**The pages.** The drag was not seen to fail: a drag across pages of the strip sets the loop to those pages by events
+made in the page and by the pointer itself, stopped and playing, with a whole last page and a short one (0/64 ->
+1/32 -> 0/64 -> 1/48). What the owner sees is not yet known. Shift or Cmd and a click on a page was never there; it
+is now: the loop reaches that page too, with every page between, since a loop is one run of pages.
+
+## 163. The dice held for a second and a half; FN rolled only when shown; SET ONLY
+
+The owner, on 162's question and after: the dice's hold "works too fast" (it rolled every row at the 300 ms hold
+window, so a slow click rewrote the page: the likeliest source of the functions and ratchets of 162); FN is not to be
+rolled with the rest unless it is the row in view; and Gen wants a scope of only the steps that have the row's value.
+Two questions were asked and answered: the scope is a switch of its own beside PAGE | ALL, and a roll of FN made on
+purpose may write any function.
+
+**The hold (web/js/main.js, `seqDiceBtn`, `seqCharge`, `seqChargeTick`, `seqDiceFx`).** A click still rolls the row
+shown, on the release. A hold shows nothing for the hold window, then builds until a second and a half after the
+press (`DICE_MS`), and only then rolls every row. Let go before, and nothing is rolled; it is said. While it builds:
+the dice fills from its foot in the track's colour and tumbles faster; the steps that will be rolled (those with
+notes) fill from the foot, restless; the well beside the steps says HOLD over a bar that fills. As it rolls (the
+owner, on the first version's band crossing the steps: "weak"; it "should be something flashy, quick, powerful"): the
+whole block of steps is solid white, the track's colour, white again, inside an eighth of a second, with a ring going
+out from it; then nothing. (A second version had every column split and leave after the flash; the owner: the bars
+"should be gone in an instant". They are not drawn.) The well says ROLLED. In the large view every dice whose row
+will be rolled fills, and the build stops above the FN row when FN is left.
+
+**FN.** A roll of every row leaves FN unless FN is the row shown; in the large view, unless the dice held is FN's
+own. Its ROLL button rolls every row but FN. A click on the dice with FN shown, and Gen on the FN row, write any of
+the ten functions, RESTART and the JUMPs too: the owner's choice, made knowing 162's count of short loops.
+
+**SET ONLY (`genIsSet`, `genSetAt`).** A switch beside PAGE | ALL, on the GEN tab alone. On, Gen writes only the
+steps of the page (or of every page) where the row shown has a value: a note for NOTE, VEL and LEN; a nudge off the
+grid; a chance under 100; a condition; a ratchet over 1; a function. A value on a step with no note counts. The
+steps are read as a press begins, so a function turned through NONE does not drop its step from the press. EMPTY TOO
+is dark while it is on; it is dark itself for EUCLID, which places notes. The pad draws the steps it leaves in grey.
+Tools do not take it, and the dice do not: they roll the page's steps with notes, as before.
+
+**Seen in the page** (track 2 of a new project, six steps with notes). A hold let go at 1.1 s: the clip unchanged,
+"LET GO EARLY". A hold kept: rolled 1.52 s and 1.55 s after the press. VEL shown: "EVERY ROW BUT FN", every function
+still NONE. FN shown: functions written. The build read from the page's own pixels at 0.6, 1.0 and 1.45 s: only the
+six columns with notes filled, higher each time. The roll, frame by frame with the clock held: the block solid in the
+track's colour at 55 ms with the ring round it (looked at); and by its pixels, the block filled from 10 to 100 ms after
+the roll was seen and nothing of it left from 118 ms on. Large view: VEL's own dice held leaves FN, FN's own takes it. SET ONLY with a function on two of the six
+steps: those two written, the four left; off: six. A row with nothing set: nothing written, and said so.
+
+**Not done.** The Move has no dice and no Gen yet: nothing of this is there.
+
+## 164. A step's value cleared, a step cleared, steps cut, copied and pasted in the page
+
+The owner: off the NOTE row there was no way to take a value off a step again, and no way to empty a step whole,
+since a click only takes its notes and keeps the rest (a ghost step). Asked what could be done; three things were
+chosen: a double-click clears a value, a right-click clears, and steps are cut, copied and pasted by the keys. A click
+that takes a step's notes goes on keeping its values: the owner's word.
+
+**What "cleared" is: one new command, STEP_UNSET (core/cmd.def 110, core/cmd.c).** One value of a step back to the
+track's own, as a step never set has it: chance, condition, ratchet, function (with its amount), amount, slide, mute
+from the track's default trig; velocity 100, the track's own length, no offset on the step's notes (one pitch alone
+for a kit's pad). A step with no note loses its own of the three. The page had no way to say this: the track's own
+values are the engine's.
+
+**In the page (web/js/main.js).**
+- A double-click on a step in a value's row clears that value (`seqTap` makes two clicks on two steps two clicks).
+  A bar dragged out below its row clears too, and painted across clears each step it passes.
+- A right-click on a step opens its list from every row and from the numbers, no longer the NOTE row alone. In it:
+  CLEAR and the row's name (in a value's row), CLEAR NOTES (as CLEAR was), CLEAR STEP (the engine's STEP_CLEAR, which
+  the page had never sent: notes, values, locks), CUT, COPY, PASTE. One of several chosen steps: all of them.
+- Steps chosen, then Cmd or Ctrl with C, X, V, and Delete or Backspace. A step is taken whole (web/js/view.js,
+  `stepsTake`, `stepsPut`: as the Move's cb_take and cb_put): notes with their offset, trig values, a noteless step's
+  own values, locks. Several keep their places from the first and are pasted from the first chosen step on, over
+  what is there; one past the clip's end is left; on another track the locks stay behind, and it is said.
+- Which thing the keys mean: steps, while they were what was last chosen (`stepsHeld`); a device's header or body
+  pressed after takes the keys back, and Escape lets the steps go.
+
+**Found on the way.** STEP_CLEAR and STEP_UNSET were not in the page's list of clip edits (web/js/cmds.js, `EDITS`),
+so each went on with the undo step before it: Delete after a paste was undone together with the paste. Both are in
+the list now.
+
+**Tests.** web/test.mjs: steps copied and pasted are the same steps (notes, offset, trig, own values, a lock), the one
+past the end left; each value let go is the track's own again and a noteless step is empty after; a step cleared holds
+nothing; the two commands begin a step of undo. In the page (track 2 of a new project): a velocity dragged to 116 and
+double-clicked back to 100; a ghost velocity drawn and dragged out below, gone; a chance and a function set and
+double-clicked away; two clicks on two FN steps set both; copy, paste, cut, Delete and undo by the keys, Delete undone
+by itself; two steps copied and pasted three apart; the list opened from the VEL row and from the numbers, CLEAR VEL
+and CLEAR STEP picked.
+
+**Cut did nothing (the owner, the same day: "Cutting a step does not work, the step still exists").** Reproduced on
+the kit of a new project: a step chosen in the strip under the rack by Shift and a click, then Cmd+X: "CHOOSE A STEP
+FIRST", and the step as it was. Only the numbers' row (`seqPick`) had said that steps were what was chosen; the strip
+under the rack, the lanes, the large view and the arrow keys choose through `lockPick` alone. `stepsHeld` is set in
+`lockPick` now, and the large view counts though it lies over the session (`bigKey`). Seen after: Shift-click and
+Cmd+X cuts in the strip and in the large view, undo puts it back; a hold, the arrows, copy, paste and Delete; CUT in
+the strip's right-click list.
+
+**A kit: for the chosen pad alone (asked; the owner: "on both move and the GUI it should take only the pad").** Until
+then a kit's step was taken with every pad's notes, in the page and by the Move's Copy and Delete with a step. The
+rule, the same in both (web/js/view.js `stepsTake`, `stepsCut`, `stepsPut` with a pad; core/ctl.c `cb_take_here`,
+`pad_off`, `cb_put`):
+- Taken: the chosen pad's note, the step's trig values, and the locks of the pad's own devices (what it holds, its
+  layers, its routing).
+- Cut, and in the page Delete and CLEAR STEP: the pad's note and those locks come off. Another pad on the step keeps
+  its note, its locks and the step's values, which are every pad's there. No other pad there: the step is cleared whole.
+- Pasted: onto the pad chosen now, at the step, over that pad's own. The step's values come along only where no other
+  pad has a note. The locks are pasted only onto the pad they were taken from: they name its devices.
+- On the Move, Copy or Delete with a step pastes when the chosen pad has nothing there, though another pad may.
+- A page of steps copied or moved (Loop Mode) is still every pad's.
+Mine to say, not asked: Delete and CLEAR STEP follow the same rule, so a kit has no gesture that empties every pad
+of a step at once. Tests: web/test.mjs (a kick taken beside a snare, pasted beside one, alone, and onto another pad;
+cut beside one and alone), tests/kitclip164.txt on the Move's simulator, and in the page: Cmd+X on step 5 of the new
+project's kit leaves pad 2's note and the step's chance, Cmd+V on step 6 puts the kick there, undo twice puts both back.
+
+**A click-off in the page still keeps the step's values.** The owner thought of having it clear the step whole, as the
+Move does and as Elektron's machines do (there a trig taken off loses its locks; a trig mute or a lock trig is their
+way to keep them), and decided: "Lets keep as a toggle for now".
+
+**Not the same on the Move, and left so.** There a click on a filled synth step sends STEP_CLEAR: it empties the step
+whole, where the page keeps its values. Asked; the owner: "Leave the Move". The Move has no single-value clear;
+STEP_UNSET is there for it.
+
+## 165. FEVER DREAM: the owner's visualizer as SCOPE's eighth kind
+
+Asked: the owner's own visualizer (a page of his, made with ChatGPT: `fever_dream_visualizer_v6.html`, 15.6 MB, its
+paintings inside it) "implemented and working with our scope device under a new 'Fever Dream' mode". His answers to
+four questions: "a dropdown to select the art direction", "either audio reactive or midi reactive to respond to the
+notes in the track", "a living psychedelic demoscene engine. Not a collection of Winamp-style visualizer presets, but
+an interconnected universe of hallucinations where the imagery has its own autonomous behavior and the music influences
+its consciousness"; beside SPEED and REACT a MADNESS knob, an EVOLVE knob and the colour palettes (not the buttons for
+its fits: those stay its own); on the Move "Painted pictures too"; "All four styles".
+
+**The engine (core).** SCOPE's KIND has an eighth word, FEVER DREAM (`SC_FEVER`), and SCOPE four more values, its
+sixteen now (all an effect has room for): MADNESS (0..100%, 45), EVOLVE (0..200%, 100), ART (ONEIRIC, HYBRID, CINEMA,
+PROCEDURAL: the file's own ART DIRECTION list) and PALETTE (AMBER, MONO, GOLD, GREEN, BONE, RED: its PHOSPHOR list).
+The first values are the file's. A project from before reads the four at those (tools/basicstest.c). The engine draws
+nothing of it. `x_scope_art` gives what moves it: the level and three bands as a browser's analyser gave them to the
+file (`sc_fever_hear`: 35..180, 180..2400, 2400..12000 Hz, each bin in dB on -100..-30, the band's RMS; the level the
+RMS times 2.6), the track's newest note (`d_note_last`: how many there have been, pitch, how hard, held; any track's,
+a kit's hits too), the song's beat and tempo, and 256 of the newest frames of the sound.
+
+**The page: the file itself.** Nothing of the visualizer is rewritten. It is copied as it is to `web/fever/dream.html`
+and run out of sight in a frame of its own (web/js/fever.js), loaded when a FEVER DREAM is first shown and let go a
+minute after the last. Its own loop is stopped and a frame is asked for each time SCOPE draws; its analyser is one of
+ours, so its own code reads the track; the track's notes are given to it as MIDI; its controls are set from SCOPE's
+(SPEED 0..250%, REACT as its SENSITIVITY 25..250%, MADNESS, EVOLVE, ART, PALETTE; FREEZE is its PAUSE); the song's
+beat is its clock while the song plays, so its scenes change on the bar. Its picture is made at the size it is shown
+(its own shape, 256 by 136, at most 512 across) and copied into SCOPE's well. A newer file of his goes in by replacing
+that one, if it keeps the names fever.js looks for (`frame`, `getLevels`, `pulse`, `readControls`, `midiMessage`).
+- FOLLOWS is "audio or MIDI": LEVEL gives it all three bands and the wave, BASS the bass alone, HIGHS the highs alone,
+  NOTE no sound at all, the notes only.
+- The settings column: KIND, SPEED, REACT, FOLLOWS, ART; a second column, only in this kind, MADNESS, EVOLVE, PALETTE.
+  No SHAPE and no SYNC in this kind. The device is 479 wide open (393 for the other kinds).
+- There is one of it in the page. A device and its large view in sight at once are the same dream, moved once a frame
+  at the larger size; two FEVER DREAMs in sight at once are one dream too, the first's.
+- The Move's own server sends files up to 32 MB, so it serves this one to a page opened from the Move.
+
+**The Move: its paintings, walked (core/fever.c).** The Move cannot run the file. tools/fever_bake.py takes the fifty
+paintings the file's ONEIRIC way walks between, and the 116 pairs it may walk along, and writes core/fever_art.h: each
+at 128 by 68, sixteen levels a dot (636 KB of source, 218 KB in the program; not in the page's engine). The Move's
+screen dithers them four by four in one colour, as the file dithers its own. What is kept of the file's behaviour: it
+walks by itself along the pairs, melting one painting into the next; every eight bars it leaves for another part of
+the dream; it bends all the time, further with MADNESS; the bass and level push it; a note (FOLLOWS NOTE) or a hard
+hit sends a ring out and turns its look to the note's pitch; on the fifth beat of every eight it may have a fit (a
+third eye opens, it shakes, it folds into its mirror). ART on the Move: ONEIRIC walks the pairs, HYBRID holds one of
+the fourteen first paintings at a time, CINEMA loops the twelve frames of one of the three moving paintings.
+MOTION, SCOPE's second page, is KIND, SPEED, REACT, FOLLOWS, SHAPE, MADNESS, EVOLVE, ART; each is said.
+
+**Not the same on the Move, mine to say:**
+- PROCEDURAL has no painting: the file draws it by code (about 3,000 lines, its two older engines), which is not on
+  the Move. There it walks as ONEIRIC does.
+- The walk melts by a warped fade. The file's ONEIRIC morphs along stored flow maps and grows a reaction pattern over
+  the picture; neither is on the Move.
+- PALETTE is not on the Move's pages: its screen has one colour.
+- MADNESS, EVOLVE and ART are on MOTION in every kind, and do nothing outside FEVER DREAM (the Move's pages have no
+  way to hide a value by kind; SHAPE is the same for WAVE and XY).
+
+**Size.** The page grows by 15.6 MB (the file, read only when FEVER DREAM is shown), the Move's program by 218 KB.
+
+**Seen.** The page's own check (`fdSelfTest.fever()`, on a fresh silent page): the file loads, draws and moves by
+itself; the sound's level reaches it and a note is counted, held and let go; each ART draws and moves; the six
+palettes are six colours; FREEZE holds it; 315 folded, 479 open, the four new settings in the column. By eye: the
+device, the large view in each ART, the notes moving it, and the device and large view together. The other seven
+kinds' check passes as before. The engine: tools/basicstest.c (the four values, the bands for 441 and 80 Hz, the note,
+an older project). The Move's simulator: tests/fever165.txt (KIND steps to FEVER DREAM and stops there, MOTION's eight
+said, a shot quiet, with a note, and in each ART).
+Not seen: on the Move itself, in a page opened from the Move, in a browser without WebGL 2 (the file has its own
+fallback), on a phone.
