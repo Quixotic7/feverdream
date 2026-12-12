@@ -49,6 +49,10 @@ scripts/deploy.sh --test     # .. or start it with the test hook on, SILENT (--t
 scripts/unit.sh run tests/smoke.txt     # play a simulator script on the unit; its real screens into build/unit
 ```
 
+A beta is released by its tag: `git tag -a beta-N -m "what is new"`, then `git push origin beta-N`. GitHub builds the
+module from that commit and puts `feverdream-module.tar.gz` on the Releases page as a pre-release
+(`.github/workflows/release.yml`).
+
 While it runs, Move's own software is stopped. **Shift + Step 2, then Exit to Move** leaves; the power button
 opens the same menu. The project is kept in `/data/UserData/feverdream/project.json` and saved three seconds after
 any change. WAV files in `/data/UserData/feverdream/samples/` and in Move's own Samples folder can be loaded into
