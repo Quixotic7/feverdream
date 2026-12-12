@@ -1124,15 +1124,14 @@ static void step_fill(int s, const uint8_t *pitch, const uint8_t *vel, int n)
     grow(s);
 }
 
-static void step_unfill(int s)                          /* a click on a step with notes: cleared */
+/* a click on a step with notes: cleared, its values and its locks with it. A kit's step is its chosen pad's: the pad's
+ * note and the pad's own locks, by the command the page's click sends (cmd.c, FC_NOTE_TOGGLE; docs/M0-AUDIT.md 171) */
+static void step_unfill(int s)
 {
-    if (T()->type != TY_KIT) {
+    if (T()->type != TY_KIT)
         clip(FC_STEP_CLEAR, s, 0, 0, 0);
-        return;
-    }
-    clip(FC_NOTE_DEL, s, kit_pitch(), 0, 0);
-    if (!m_step_notes(c_clip(), s, 0))
-        clip(FC_STEP_CLEAR, s, 0, 0, 0);
+    else if (c_step_on(C.trk, c_clip(), s))
+        clip(FC_NOTE_TOGGLE, s, kit_pitch(), 0, 0);
 }
 
 static float trig_get(const fd_clip *c, int s, int id)
@@ -1375,15 +1374,7 @@ int c_strum_pad(int t, int pad)
  * pad_owns: that device is the pad's own: what it holds, its routing, one of its layers */
 static int pad_owns(const fd_track *k, int pad, uint32_t inst)
 {
-    int i;
-    if (!inst)
-        return 0;
-    if (k->slot[pad].id == inst || k->slot[pad].sid == inst)
-        return 1;
-    for (i = FD_NPAD; i < FD_NSLOT; i++)
-        if (k->slot[i].of == pad + 1 && k->slot[i].id == inst)
-            return 1;
-    return 0;
+    return m_inst_pad(k, inst) == pad;
 }
 
 static int pad_others(const fd_clip *c, int s, int pitch)   /* another pad has a note on that step */

@@ -1936,5 +1936,36 @@ const KICK = [0, 8], SNARE = [4, 12], HAT = [2, 6, 10, 14];
   ok("a step cleared and a value let go are edits of a clip: the first of a press or a key is a step for undo, the next goes on with it",
     g.flags("STEP_CLEAR", k) === 0 && g.flags("STEP_UNSET", k) === 1 && (g.begin(), g.flags("STEP_UNSET", k)) === 0);
 }
+{ // a step taken off goes whole: its values and its locks with it, not kept for the next press (docs/M0-AUDIT.md 171)
+  const x = engine(); x.w_new(); x.byId = true;
+  const q = (t) => clipOf(x.model(), t, 0), at = (t, s) => { const k = q(t); return JSON.stringify([k.notes.filter((n) => n[0] === s).map((n) => n[2]).sort(), (k.trigs.find((g) => g[0] === s) || []).slice(1), ((k.ghosts || []).find((g) => g[0] === s) || []).slice(1), k.locks.filter((l) => l[0] === s).map((l) => l[1]).sort()]); };
+  const src = x.model().tracks[1].devices.find((d) => d.role === "src"), EMPTY = at(1, 15);
+  x.w_toggle(1, 0, 2, 60); x.w_trig(1, 0, 2, 0, 40); x.w_trig(1, 0, 2, 2, 3); x.w_noteedit(1, 0, 2, 60, 0, 77); x.w_lockput(1, 0, 2, src.id, 0, 0.25);
+  const full = at(1, 2), had = q(1).locks.some((l) => l[0] === 2);
+  x.w_mark(1, 0); x.w_toggle(1, 0, 2, 60); const off = at(1, 2);
+  x.w_undo(0); const back = at(1, 2);
+  x.w_mark(1, 0); x.w_toggle(1, 0, 2, 60); x.w_mark(1, 0); x.w_toggle(1, 0, 2, 60); const again = q(1).notes.find((n) => n[0] === 2), againAt = at(1, 2);
+  ok("a synth's step toggled off is empty: no note, no value of its own, no lock; toggled on again it is a new step; undo puts the old one back",
+    had && off === EMPTY && again && again[3] === 100 && !q(1).locks.some((l) => l[0] === 2) && back === full, "full " + full + "; off " + off + "; on again " + againAt + "; undone " + back);
+  x.w_noteput(1, 0, 5, 60, 100, 0); x.w_noteput(1, 0, 5, 64, 100, 0); x.w_trig(1, 0, 5, 0, 55); x.w_lockput(1, 0, 5, src.id, 0, 0.5);
+  x.w_toggle(1, 0, 5, 64); const chord = at(1, 5);
+  x.w_toggle(1, 0, 5, 60); const chordOff = at(1, 5);
+  ok("one note of a chord toggled off leaves the step its values and its lock; the last note takes them with it",
+    JSON.parse(chord)[0].length === 1 && JSON.parse(chord)[1][0] === 55 && JSON.parse(chord)[3].length === 1 && chordOff === EMPTY, "one note left " + chord + "; none " + chordOff);
+  x.w_lockput(1, 0, 9, src.id, 0, 0.7); x.w_noteput(1, 0, 9, 60, 100, 0); x.w_notedel(1, 0, 9, -1);
+  ok("a step's notes cleared by themselves leave its lock: that is still a ghost step, and asked for by name", q(1).locks.some((l) => l[0] === 9) && !q(1).notes.some((n) => n[0] === 9), at(1, 9));
+  // a kit: the pad's note and the pad's own locks; the step's values go with the last thing on it
+  const D = x.model().tracks[0].devices, padDev = (p) => D.find((d) => d.role === "pad" && d.at === p);
+  const A = padDev(0), B = padDev(2);
+  x.w_toggle(0, 0, 3, 36); x.w_toggle(0, 0, 3, 38); x.w_trig(0, 0, 3, 0, 60);
+  x.w_lockput(0, 0, 3, A.id, 0, 0.3); const okA = x.last.ok; x.w_lockput(0, 0, 3, B.id, 0, 0.6); const okB = x.last.ok;
+  x.w_toggle(0, 0, 3, 36); const one = JSON.parse(at(0, 3));
+  x.w_toggle(0, 0, 3, 38); const none = at(0, 3);
+  ok("a kit's pad toggled off a step takes its own locks with it and leaves the other pad's note, its locks and the step's values; the last pad off empties the step",
+    okA && okB && JSON.stringify(one[0]) === "[38]" && one[1][0] === 60 && JSON.stringify(one[3]) === JSON.stringify([B.id]) && none === at(0, 15), "pad 1 off " + JSON.stringify(one) + "; pad 3 off " + none);
+  x.w_toggle(0, 0, 7, 36); x.w_trig(0, 0, 7, 0, 70); x.w_lockput(0, 0, 7, B.id, 0, 0.6);      // pad 3 has no note there: a lock of its own, a ghost step of that pad's
+  x.w_toggle(0, 0, 7, 36); const kept = JSON.parse(at(0, 7));
+  ok("another pad's lock on the step is not taken by a pad toggled off: that pad's ghost step stays, with the step's values", !kept[0].length && kept[1][0] === 70 && JSON.stringify(kept[3]) === JSON.stringify([B.id]), JSON.stringify(kept));
+}
 console.log(failed ? failed + " FAILED" : "all passed");
 process.exit(failed ? 1 : 0);

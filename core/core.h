@@ -578,6 +578,7 @@ int m_step_notes(const fd_clip *c, int step, int idx[FD_CHORD]);
 int m_step_locks(const fd_clip *c, int step);
 int m_step_any(const fd_clip *c, int step);             /* notes, locks or a function on it */
 void m_step_clear(fd_clip *c, int step);
+int m_inst_pad(const fd_track *k, uint32_t inst);   /* the pad of a kit that device is the own of (what it holds, its routing, a layer of it), or -1 */
 int m_note_add(fd_clip *c, int step, int pitch, int vel, int len, int micro);   /* -1: full */
 void m_note_del(fd_clip *c, int idx);
 const fd_lock *m_lock_get(const fd_clip *c, int step, uint32_t inst, int param);

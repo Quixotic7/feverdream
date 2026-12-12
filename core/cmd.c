@@ -2857,8 +2857,30 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         for (i = 0; i < n && !gone; i++)
             if (cl->n[idx[i]].pitch == k->b)
                 m_note_del(cl, idx[i]), gone = 1;
-        if (gone)
+        if (gone) {
+            /* A step taken off goes whole, its values and its locks with it: it is not a switch that keeps them for
+             * the next press (the owner's, docs/M0-AUDIT.md 171). A chord's other notes keep the step. On a kit the
+             * pad's own locks go with its note; the step's values, which are every pad's there, go with the last
+             * thing on it: another pad's note, or another pad's lock, keeps them */
+            int left = m_step_notes(cl, k->a, 0);
+            if (P.t[t].type == TY_KIT) {
+                const int pad = k->b >= 36 && k->b < 36 + FD_NPAD ? k->b - 36 : -2;
+                for (i = cl->nl - 1; i >= 0; i--) {
+                    int of;
+                    if (cl->l[i].step != k->a)
+                        continue;
+                    of = m_inst_pad(&P.t[t], cl->l[i].inst);
+                    if (of == pad) {
+                        memmove(&cl->l[i], &cl->l[i + 1], (size_t)(cl->nl - i - 1) * sizeof cl->l[0]);
+                        cl->nl--;
+                    } else if (of >= 0)
+                        left++;
+                }
+            }
+            if (!left)
+                m_step_clear(cl, k->a);
             break;
+        }
         cl->used = 1;
         {                                               /* the step's own values, drawn while it had no note (core.h, fd_trig): on a kit, of a step with nothing on it */
             const fd_trig *g = &cl->t[k->a];

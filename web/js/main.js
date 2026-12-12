@@ -5484,6 +5484,12 @@ const ECF_LAB = [["TIME", "FDBK", "TONE", "MIX"], ["SIZE", "DAMP", "MIX"], ["BIT
   ["MODE", "FREQ", "FINE", "FDBK", "TONE", "MIX"], ["GAIN", "CEIL", "REL", "MIX"]];
 const ECF_BEATS = [0.125, 1 / 6, 0.25, 1 / 3, 0.375, 0.5, 2 / 3, 0.75, 1, 4 / 3, 1.5, 2, 3, 4, 8, 16];
 const ECF_WORD = { 0: [0], 5: [0, 3], 9: [3], 12: [0], 14: [1, 4], 15: [0] };      // which of a machine's values are words: those get a wider place
+// the machines laid out as the review's mock-ups have them (docs/mockups/fx): the panel's width, a meter beside the picture,
+// a column of settings beside it (its width), and the rows of controls under it
+const ECF_LAY = {
+  10: { pw: 208, rows: (P) => [[FXK(P(0), "LOW"), FXK(P(1), "MID"), FXK(P(2), "HIGH"), FXK(P(3), "X LOW"), FXK(P(4), "X HI"), FXK(P(5), "MIX")]] },
+  16: { pw: 169, meter: 1, rows: (P) => [[FXK(P(0), "GAIN"), FXK(P(1), "CEIL"), FXK(P(2), "REL"), FXK(P(3), "MIX")]] },
+};
 const ecfCell = (k, i) => (ECF_WORD[k] || []).includes(i) ? 46 : 34, ecfW = (k) => Math.max(150, ECF_LAB[k].reduce((w, _, i) => w + ecfCell(k, i), 0));
 // ---- QUARTET (docs/DEVICES-PLAN.md 5.2)
 // ---- QUARTET, four oscillators, paraphonic, semi-modular (docs/DEVICES-PLAN.md 5.2). Its front: the four waves, the
@@ -7621,7 +7627,7 @@ const PANELS = {
   delayfx: { w: 198, draw: (x, y, dv, m) => drawDelay(x, y, dv, m, "MIX") }, reverbfx: { w: 198, draw: (x, y, dv, m) => drawReverb(x, y, dv, m, 0, "MIX") },
   loop: { w: 250, draw: (x, y, dv, m) => drawLoop(x, y, dv, m) }, gate: { w: 160, draw: (x, y, dv, m) => drawGate(x, y, dv, m) },
   lofi: { w: 284, draw: (x, y, dv, m) => drawLofi(x, y, dv, m) }, multi: { w: 376, draw: (x, y) => drawMulti(x, y) }, zones: { w: 608, draw: (x, y) => drawZones(x, y) },
-  ...Object.fromEntries(ECF.map((nm, k) => [nm, { w: ecfW(k) + ([3, 11, 16].includes(k) ? 14 : 0), draw: (x, y, dv, m) => drawEcf(k, x, y, dv, m) }])),
+  ...Object.fromEntries(ECF.map((nm, k) => [nm, { w: ECF_LAY[k] ? ECF_LAY[k].pw : ecfW(k) + ([3, 11, 16].includes(k) ? 14 : 0), draw: (x, y, dv, m) => drawEcf(k, x, y, dv, m) }])),
   tone: { w: 734, draw: (x, y) => drawTone(x, y) }, elasti: { w: 664, draw: (x, y) => drawElasti(x, y) },
   june: { w: 698, draw: (x, y) => drawJune(x, y) }, quartet: { w: 744, draw: (x, y) => drawQuartet(x, y) },
   waves: { w: 1128, draw: (x, y) => drawWaves(x, y) },
@@ -8018,7 +8024,7 @@ function drawElastiBig() {
         if (a === b && !again && near(P(2), a / n) && near(P(3), (a + 1) / n)) { unlockPar(2, P(3)); say(lockWords() + " LOCKED TO THE START OF " + WHAT + (a + 1) + " ALONE. PRESS IT AGAIN FOR ITS END TOO."); return; }
         setPar(2, P(2), a / n); setPar(2, P(3), (b + 1) / n); say(lockWords() + " LOCKED TO " + WHAT + (a + 1) + (b > a ? " TO " + (b + 1) : "") + "."); return;
       }
-      for (const st of lockSet) { const o = 4 + st * 4, on = S.steps[o], was = S.steps[o + 1]; if (on && was === 36 + a) continue; if (on) send("w_toggle", t, sel.c, st, was); send("w_toggle", t, sel.c, st, 36 + a); }
+      for (const st of lockSet) { const o = 4 + st * 4, on = S.steps[o], was = S.steps[o + 1]; if (on && was === 36 + a) continue; if (on) send("w_notedel", t, sel.c, st, was); send("w_toggle", t, sel.c, st, 36 + a); }      // (the note alone comes off: the step is not taken away, and keeps its values and locks)
       say(lockWords() + " PLAYS SLICE " + (a + 1) + ".");
     };
     for (let i = 1; i < n; i++) rect(kx(i), py, 1, wh, fade(c, 0.45));      // the lines between the keys
@@ -8208,10 +8214,44 @@ function drawElasti(x, y) {
 
 // ---- Elasticat's effect machines (docs/M0-AUDIT.md 103, core/elasti_fx.c): seventeen effects, each a picture of
 // what it does to drag on, and under it its values in Elasticat's order with MIX last.
+// ---- the effects as the review's mock-ups lay them out (docs/mockups/fx, render/fill.py build2): a picture across the
+// top, 92 tall over one row of controls or 58 over two, the rows on one grid so a lower control sits under an upper one.
+// The page's x is the mock-up's less 8, its y the mock-up's less 20. A cell is { t, p, l, fw }: "k" a knob, "v" a list
+// (its word in a box, a click for the list), "b" a switch (txt its word), "bar" a pick-one bar (words, bw a segment's
+// width); fw a width of its own. null leaves its place empty.
+const FXK = (p, l, fw) => ({ t: "k", p, l, fw }), FXV = (p, l, c, fw) => ({ t: "v", p, l, c, fw }), FXB = (p, txt, l, c, fw) => ({ t: "b", p, txt, l, c, fw }), FXBAR = (p, l, words, bw, fw) => ({ t: "bar", p, l, words, bw, fw });
+const fxPicH = (rows) => rows.length === 2 ? 58 : 92;
+function fxGrid(x, y, dv, pw, rows, col = PAL[sel.t]) {
+  const A = pw - 6, n = Math.max(...rows.map((r) => r.length)), kys = rows.length === 2 ? [64, 101] : [99];
+  rows.forEach((row, r) => {
+    let cx = x - 2;
+    row.forEach((c, i) => { const w = (c && c.fw) || Math.floor(A / n) + (i < A % n ? 1 : 0); if (c && c.p) fxCell(cx, y + kys[r], w, dv, c, col); cx += w; });
+  });
+}
+function fxCell(x, y, w, dv, s, col) {
+  const p = s.p;
+  if (s.t === "k") return knobCell(dv, p, x, y, s.l, w);
+  const lab = s.l || "", ctr = (str) => x + ((w - tw(str)) >> 1);
+  if (lab) text(ctr(lab), y, lab, DIM);
+  if (s.t === "v") {                                    // a list: its word in a box, an arrow, the list under a click
+    const words = p.choices || [], cur = val(p) - p.min, word = words[cur] || p.text, bw = tw(word) + 16, bx = x + ((w - bw) >> 1), c = s.c || col, oxd = OX;
+    const over = hit(bx, y + 10, bw, 13, { tip: (lab || p.label) + ": " + word + ". Click for the list" + helpOf(p), click: () => openMenu(bx + oxd, y + 24, lab || p.label, words.map((wd, i) => ({ label: wd, on: i === cur, pick: () => { setInt(dv, p, p.min + i); say((lab || p.label) + " " + wd + "."); } }))), menu: pmenu(dv, p) });
+    fillr(bx, y + 10, bw, 13, c); if (over) box(bx, y + 10, bw, 13, INK);
+    text(bx + 4, y + 13, word, PAPER);
+    for (let i = 0; i < 3; i++) rect(bx + bw - 9 + i, y + 15 + i, 5 - 2 * i, 1, PAPER);
+    lockSign(p, bx + bw - 4, y + 10);
+  } else if (s.t === "b") {                             // a switch, lit when on
+    const on = val(p) === p.max, bw = tw(s.txt) + 12;
+    button(x + ((w - bw) >> 1), y + 10, bw, 13, s.txt, on, { tip: (lab || s.txt) + (on ? " is on. Click to switch it off" : " is off. Click to switch it on") + helpOf(p), click: () => { setInt(dv, p, on ? p.min : p.max); say(s.txt + (on ? " OFF." : " ON.")); }, menu: pmenu(dv, p) }, s.c || col);
+  } else if (s.t === "bar") {                           // a pick-one bar: one bar, its outer ends round
+    const n = s.words.length, tot = n * s.bw + n - 1, cur = val(p) - p.min;
+    segBar(x + ((w - tot) >> 1), y + 11, s.words.map((_, i) => s.bw + (i ? 1 : 0)), s.words, cur, s.words.map((wd) => (lab || p.label) + " " + wd + helpOf(p)), (i) => { setInt(dv, p, p.min + i); say((lab || p.label) + " " + s.words[i] + "."); }, col);
+  }
+}
 function drawEcf(k, x, y, dv, m) {
   const P = (i) => m.get(i), c = PAL[sel.t], lab = ECF_LAB[k];
   if (!P(lab.length - 1)) return;
-  const W = 150, H = 64, t = now / 1000, slot = { 4: 0, 5: 1, 10: 2, 11: 3 }[dv], gr = S.insgr && S.insgr[slot] !== undefined ? Math.max(0, Math.min(1, S.insgr[slot])) : 1;
+  const L = ECF_LAY[k], H = L ? fxPicH(L.rows(P)) : 64, W = L ? L.pw - 10 - (L.meter ? 12 : 0) - (L.side ? L.side + 12 : 0) : 150, t = now / 1000, slot = { 4: 0, 5: 1, 10: 2, 11: 3 }[dv], gr = S.insgr && S.insgr[slot] !== undefined ? Math.max(0, Math.min(1, S.insgr[slot])) : 1;
   const ix = x + 2, iy = y + 2, iw = W - 4, ih = H - 4, base = iy + ih, mid = iy + (ih >> 1), bpm = S.state[1] > 20 ? S.state[1] : 120;
   const reel = (cx, cy, r, turn) => {                   // a tape reel: a rim and three spokes, turning
     for (let a = 0; a < 20; a++) rect(Math.round(cx + Math.cos(a / 20 * TAU) * r), Math.round(cy + Math.sin(a / 20 * TAU) * r), 1, 1, c);
@@ -8241,7 +8281,7 @@ function drawEcf(k, x, y, dv, m) {
     for (let i = 0; i < ih; i += 3) rect(ix + Math.round(i * iw / ih), base - i, 1, 1, GREY);
     for (let i = 0; i < iw; i++) rect(ix + i, base - Math.round(f(i / iw) * (ih - 1)), 1, 1, c);
     rect(ix + Math.round(thr * iw), iy, 1, ih, fade(c, 0.4));
-    meter(x + W + 4, y, 8, H, (1 - gr) * 2);
+    meter(x + W + (L ? 3 : 4), y, L ? 9 : 8, H, (1 - gr) * 2);
     pad2(x, y, W, H, dv, P(0), P(1), "Compressor: what comes out for what goes in. Past the post the line leans over. Drag across for the threshold, " + P(0).text + ", up and down for the ratio, " + P(1).text + ". The bar beside it is how much it is taking away"); break; }
   case 4: { const dr = 1 + P(3).v * 8, fold = P(4).v, sat = P(5).v, cr = P(0).v, srr = P(1).v, wb = P(2).v, q = cr > 0.01 ? Math.pow(2, 1 + 6 * (1 - cr)) : 0, n = Math.round(110 - 100 * srr);
     plot(ix, iy, iw, ih, (u) => { const uu = srr > 0.01 ? Math.floor(u * n) / n : u; let v = Math.sin(TAU * (uu * 2 + t * 0.4 + wb * 0.15 * Math.sin(t * 3 + uu * 5))) * 0.6 * dr;
@@ -8277,7 +8317,7 @@ function drawEcf(k, x, y, dv, m) {
     break; }
   case 11: { const amt = P(0).v, rel = 0.1 + P(3).v * 0.6, atk = 0.02 + P(2).v * 0.15, ph = (u) => fr(u * 2 - t * bpm / 240);
     area(ix, iy, iw, ih, (u) => { const q = ph(u); return 0.95 - amt * 0.85 * (q < atk ? q / atk : Math.max(0, 1 - (q - atk) / rel)); }, c);
-    meter(x + W + 4, y, 8, H, (1 - gr) * 2);
+    meter(x + W + (L ? 3 : 4), y, L ? 9 : 8, H, (1 - gr) * 2);
     pad2(x, y, W, H, dv, P(3), P(0), "Duck: the sound dips when it is loud and comes back. Drag across for how slowly it comes back, " + P(3).text + ", up and down for how far it dips, " + P(0).text + ". The bar beside it is how far it is down now"); break; }
   case 12: { const wow = P(2).v, turn = t * (1.5 + Math.sin(t * 0.8) * wow);
     reel(ix + 14, iy + 12, 9, turn); reel(ix + iw - 15, iy + 12, 9, turn);
@@ -8307,9 +8347,10 @@ function drawEcf(k, x, y, dv, m) {
     plot(ix, iy, iw, ih, (u) => Math.max(-1, Math.min(1, Math.sin(TAU * (u * 2 + t * 0.4)) * 0.35 * g)) , GREY);
     plot(ix, iy, iw, ih, (u) => Math.max(-ceil, Math.min(ceil, Math.sin(TAU * (u * 2 + t * 0.4)) * 0.35 * g)) * 0.97, c);
     dith(ix, mid - cy2 - 1, iw, 1, "vl", INK); dith(ix, mid + cy2 + 1, iw, 1, "vl", INK);
-    meter(x + W + 4, y, 8, H, (1 - gr) * 2);
+    meter(x + W + (L ? 3 : 4), y, L ? 9 : 8, H, (1 - gr) * 2);
     pad2(x, y, W, H, dv, P(0), P(1), "Limiter: nothing passes the two lines. Drag across for the gain into it, " + P(0).text + ", up and down for the ceiling, " + P(1).text + ". The bar beside it is how much it is holding back"); }
   }
+  if (L) return fxGrid(x, y, dv, L.pw, L.rows(P), c);     // laid out as the review's mock-ups have it
   let kx = x;
   // a value in words (a time, a mode) as a number under its name, its name on the knobs' row and kept clear of the knob before it
   lab.forEach((l, i) => { const q = P(i), cw = ecfCell(k, i); if (cw > 34) numCell(dv, q, kx + 6, y + 76, cw - 8, l, c); else knobCell(dv, q, kx, y + 76, l, 34); kx += cw; });
@@ -10719,7 +10760,7 @@ function drawSteps(x, y0, kit) {
       for (let k = 0; k < 16; k++) {
         const s = p0 + k, sx = x + 54 + k * CS, on = padAt16(r, s), dead = s >= LL, play = lp;
         const locked = lk.has(r * 256 + s), me = lockSet.has(s) && lastPitch === 36 + r;
-        const o2 = !dead && hit(sx, ry, CS - 1, CS - 1, { tip: name + " step " + (s + 1) + (on ? ", on" : locked ? ", a ghost step: no note, and its locks move what is sounding" : ", off") + (locked ? ", with locks" : "") + ". Click to turn it " + (on ? "off" : "on") + LOCKTIP,
+        const o2 = !dead && hit(sx, ry, CS - 1, CS - 1, { tip: name + " step " + (s + 1) + (on ? ", on" : locked ? ", a ghost step: no note, and its locks move what is sounding" : ", off") + (locked ? ", with locks" : "") + ". Click to turn it " + (on ? "off, its locks with it" : "on") + LOCKTIP,
           click: () => { if (mods.shift || mods.cmd) pickStep(s, 36 + r, true); else send("w_toggle", sel.t, sel.c, s, 36 + r); }, hold: () => pickStep(s, 36 + r, false), sweep: () => pickStep(s, 36 + r, true) });
         if (dead) fillr(sx, ry, CS - 1, CS - 1, WELL);
         else {
@@ -10883,13 +10924,15 @@ function stepFill(t, c, s, hand) {                        // the notes in hand o
   const [p, v] = hand[hand.length - 1];
   if (v === 100) send("w_toggle", t, c, s, p); else send("w_noteput", t, c, s, p, v, 0);
 }
-// A click on a step (board 1): an empty one takes the notes in hand; a full one is cleared, all of it; with keys held
-// it becomes exactly those. A kit's step is its chosen pad's note, on or off
+// A click on a step (board 1): an empty one takes the notes in hand; a full one is cleared, all of it: its notes, its
+// values and its locks, as on the Move, and not a switch that keeps them (the owner's, docs/M0-AUDIT.md 171); with keys
+// held it becomes exactly those. A kit's step is its chosen pad's note, on or off: off, the pad's own locks go with it
+// (the engine's doing, cmd.c FC_NOTE_TOGGLE)
 function stepClick(s) {
   const t = sel.t, c = sel.c, has = seqData(t, c, true).get(s) || [], hand = handOf(t), names = namesOf(hand.map((q) => q[0]));
-  if (tr(t).type === 2) { send("w_toggle", t, c, s, lastPitch); say("STEP " + (s + 1) + (has.length ? " OFF." : " ON: " + padLabel(lastPitch - 36) + ".")); return; }
+  if (tr(t).type === 2) { send("w_toggle", t, c, s, lastPitch); say("STEP " + (s + 1) + (has.length ? " OFF: THE PAD'S NOTE AND ITS LOCKS. UNDO PUTS THEM BACK." : " ON: " + padLabel(lastPitch - 36) + ".")); return; }
   if (handHeld(t)) { if (has.length) send("w_notedel", t, c, s, -1); stepFill(t, c, s, hand); say("STEP " + (s + 1) + " IS NOW " + names + "."); }
-  else if (has.length) { send("w_notedel", t, c, s, -1); say("STEP " + (s + 1) + " OFF."); }
+  else if (has.length) { send("w_stepclear", t, c, s); say("STEP " + (s + 1) + " OFF: NOTES, VALUES AND LOCKS. UNDO PUTS THEM BACK."); }
   else { stepFill(t, c, s, hand); say("STEP " + (s + 1) + " ON: " + names + "."); }
 }
 function stepKey(t, pitch, vel) {                         // a step chosen, then a key: its note goes in, or comes out if it is there (the Move: a step held, then a pad)
@@ -11068,7 +11111,7 @@ function seqRow(x, y, kind, cw, H, G) {
     if (kind === 0) {
       if (on && kitT) { const h = Math.max(4, Math.round(ns[0][3] / 127 * span)); rect(sx + 2, base - h, w - 4, h, ink); }
       else if (on) { rect(sx + 2, base - hOf(ns[0][2]), w - 4, hOf(ns[0][2]), ink); for (const n of ns.slice(1)) rect(sx + 2, base - hOf(n[2]) - 1, w - 4, 2, ink); }     // its lowest note is the bar; each note above it a block at its own pitch
-      hit(sx, y, cw, H, { tip: "Step " + (s + 1) + ": " + (on ? (kitT ? padLabel(lastPitch - 36) : namesOf(ns.map((n) => n[2]))) : "empty") + "\n- Click: " + (on ? "clear it" : "the notes in hand go in") + (kitT ? "" : ". Keys held: those")
+      hit(sx, y, cw, H, { tip: "Step " + (s + 1) + ": " + (on ? (kitT ? padLabel(lastPitch - 36) : namesOf(ns.map((n) => n[2]))) : "empty") + "\n- Click: " + (on ? (kitT ? "clear it, the pad's locks too" : "clear it, its values and locks too") : "the notes in hand go in") + (kitT ? "" : ". Keys held: those")
         + "\n- Hold: choose it. A key then adds or takes out its note" + (on && !kitT ? "\n- Drag up or down: moves its notes, " + (ui.seqScale ? "a place of the scale a notch (Scale Lock)" : "a semitone a notch") : "") + "\n- Right-click: menu",
         click: () => { if (mods.shift || mods.cmd) seqPick(s, true); else stepClick(s); }, hold: () => seqPick(s, false), sweep: () => seqPick(s, true), menu: () => stepMenu(s),
         ...(on && !kitT ? { start: () => ({ ps: ns.map((n) => n[2]), cur: ns.map((n) => n[2]), n: 0 }),
@@ -11819,7 +11862,7 @@ function drawStrip() {
     if (dead) { dith(sx, y + 3, cw - 2, 24, "d12"); continue; }
     const pick = (add) => { lockPick(s, add === true); send("w_lockstep", sel.c, lockStep); if (lockSet.size > 1) say(lockWords() + " CHOSEN: A VALUE TURNED IS LOCKED ON EACH. ESCAPE LETS GO."); };
     const sn = on ? seqData(sel.t, sel.c).get(s) || [] : [];
-    const over = hit(sx, y + 3, cw - 2, 16, { tip: "Step " + (s + 1) + ": " + (on ? (kit ? padLabel(row) : namesOf(sn.map((n) => n[2]))) : "empty") + "\n- Click: " + (on ? "clear it" : "the notes in hand go in") + (kit ? "" : ". Keys held: those")
+    const over = hit(sx, y + 3, cw - 2, 16, { tip: "Step " + (s + 1) + ": " + (on ? (kit ? padLabel(row) : namesOf(sn.map((n) => n[2]))) : "empty") + "\n- Click: " + (on ? (kit ? "clear it, the pad's locks too" : "clear it, its values and locks too") : "the notes in hand go in") + (kit ? "" : ". Keys held: those")
         + "\n- Hold: choose it. A key then adds or takes out its note\n- Right-click: menu",
       click: () => { if (mods.shift || mods.cmd) pick(true); else stepClick(s); }, hold: () => pick(false), sweep: () => pick(true), menu: () => stepMenu(s) });
     const goneWords = gone ? ". " + gone + (gone > 1 ? " are" : " is") + " unresolved: " + (gone > 1 ? "their" : "its") + " device is gone. Undo brings it back" : "";
@@ -12985,7 +13028,7 @@ function drawLaneEd(t, c, y0, y1, IW, notes, col, ox) {
       else if (on) fillr(x + 1, y + 1, cw - 1, RH - 3, lit ? INK : col);
       else box(x + 1, y + 1, cw - 1, RH - 3, k === hk ? col : lit ? INK : st % 4 ? LINE : GREY);
     }
-    hit(gx, y, gw, RH, { menu: () => laneMenu(t, c, l), tip: hk < 0 ? "" : label + ", step " + (hk % q.len + 1) + " of " + q.len + (has(l, hk % q.len) ? ", on" : ", off") + (hk >= q.len ? ". This is the lane coming round again" : "") + ". Click to turn it " + (has(l, hk % q.len) ? "off" : "on"),
+    hit(gx, y, gw, RH, { menu: () => laneMenu(t, c, l), tip: hk < 0 ? "" : label + ", step " + (hk % q.len + 1) + " of " + q.len + (has(l, hk % q.len) ? ", on" : ", off") + (hk >= q.len ? ". This is the lane coming round again" : "") + ". Click to turn it " + (has(l, hk % q.len) ? "off, its locks with it" : "on"),
       click: (p) => { const k = kAt(p.x); if (k < 0) return; lastPitch = 36 + l; send("w_padsel", t, l); send("w_toggle", t, c, k % q.len, 36 + l); } });
     {   // where the lane's own steps end: a handle, dragged along to make the lane longer or shorter
       const ex = gx + q.len * cw - sx, grab = drag && drag.r.lane === l;
@@ -13331,7 +13374,7 @@ function phoneSteps(y) {                                // the chosen clip's fir
   for (let st = 0; st < 16; st++) {
     const x = (st % 8) * cw, yy = y + (st >> 3) * 20, o = 4 + st * 4, dead = st >= len, on = !dead && (isKit ? S.rows[row * 16 + st] : S.steps[o]);
     if (dead) { fillr(x + 1, yy, cw - 2, 18, WELL); continue; }
-    hit(x, yy, cw, 20, { tip: "Step " + (st + 1) + (on ? ", on" : ", off") + ". Tap to turn it " + (on ? "off" : "on"), click: () => send("w_toggle", sel.t, sel.c, st, isKit ? 36 + row : S.steps[o] ? S.steps[o + 1] : lastPitch) });
+    hit(x, yy, cw, 20, { tip: "Step " + (st + 1) + (on ? ", on" : ", off") + ". Tap to turn it " + (on ? "off, its locks with it" : "on"), click: () => send("w_toggle", sel.t, sel.c, st, isKit ? 36 + row : S.steps[o] ? S.steps[o + 1] : lastPitch) });
     fillr(x + 1, yy, cw - 2, 18, on ? (st === play ? INK : c) : st === play ? DIM : st % 4 ? OFF : GREY);
     text(x + 4, yy + 6, st + 1, on || st === play ? PAPER : st % 4 ? DIM : INK);
   }

@@ -1266,6 +1266,20 @@ void m_step_clear(fd_clip *c, int step)
     m_trig_default(&c->t[step]);
 }
 
+int m_inst_pad(const fd_track *k, uint32_t inst)
+{
+    int i;
+    if (!inst)
+        return -1;
+    for (i = 0; i < FD_NPAD; i++)
+        if (k->slot[i].id == inst || k->slot[i].sid == inst)
+            return i;
+    for (i = FD_NPAD; i < FD_NSLOT; i++)
+        if (k->slot[i].of && k->slot[i].id == inst)
+            return k->slot[i].of - 1;
+    return -1;
+}
+
 int m_note_add(fd_clip *c, int step, int pitch, int vel, int len, int micro)
 {
     fd_note *n;
