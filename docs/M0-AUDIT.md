@@ -9519,3 +9519,39 @@ Two things met on the way. Most of the Makefile's rules do not name the Elastica
 `core/third_party/elasticat/` alone does not rebuild them (`touch core/elasti_fx.c` does); the two rules added here
 name them. And the Move's compiler stops with an error of its own on one of the test's measuring loops when it
 widens it: the test file's own loops are left narrow by a pragma, the engine is built as always.
+
+## 173. Five faults a review of the instruments found, mended
+
+`docs/reviews/INSTRUMENTS-REVIEW.md` measured the sixteen instruments. Five of what it found were faults and not
+choices, and are mended here. `tools/insttest.c` (`make inst-test`, in `make check`) measures each; the figures are its.
+
+| Instrument | What was wrong | Before | Now |
+| --- | --- | --- | --- |
+| SAMPLER, DRUM SAMPLER | Read between samples by a line between two. A bright sound off its pitch grew tones of its own and lost its top. | -26 dB at +3, +7 and -5 semitones, -22 an octave down; 10 kHz 1.5 dB down | -66 dB at each; 10 kHz within 0.01 dB |
+| PLUCK | The line's length allowed for the loop filter's delay at the lowest pitch only, and not for the reading between two places. | A6 +1.1 cents, C7 +1.8, D#7 +3.2, more above and with DAMP down | within 0.25 cents to C8, damped or not |
+| DRUM | SQUARE and METAL had bare edges. | SQUARE at G6 -15 dB of tones not its own, METAL at C5 -19 | -31 and -35 |
+| DRUM | A pad struck again cut its last hit dead. | a step of 0.35 from one sample to the next | 0.017 (the sound's own is 0.009) |
+| FM | Nothing held the index back up high. | INDEX 100%: -18 dB of stray tones at C7, -4 at G7 | -47 and -55; C6 and under as they were |
+| STRUM | No trim: by 7.5's own rule (six keys at 127 near -6.5 dB) it was the quietest by far. | -16.4 dBFS | -6.5 dBFS |
+
+How:
+
+- **The sampler** reads by the eight samples around the place, weighed by a windowed sinc (`rd4`, a table of 1024 places
+  between two samples, made once in `d_init`). On a sample itself it is that sample to the bit, so a sound at its own
+  pitch and rate is unchanged. Its grains (STRETCH) and its loop's seam read the same way.
+- **The string's** length is the period less the filter's delay at the note's own pitch, with the place between two
+  samples moved to where a line between them delays the note by just what is wanted. Worked out when DAMP or the pitch
+  moves, not every stretch.
+- **The drum's** squares have their edges smoothed over two samples, as the sub synth's are. A pad's last hit, still
+  sounding, is kept to one side (four places a rack) and fades by the choke's own fade.
+- **FM's** index, each modulator's, is held to the deepest whose side tones fit under half the rate (`fm_fit`: an index
+  of b has about b + 2.4 b^0.27 side tones a side above -40 dB). It changes nothing where they already fit.
+- **STRUM** is trimmed +9.9 dB in `out_trim`. A project that used it plays it that much louder.
+
+Costs stay in their classes (`make bench-devices`). The goldens are re-recorded: STRUM's level, and every pitched
+sample, string, drum synth hit and high FM note in them.
+
+Left as they are, being choices or another's code: EVIL GENIUS's chip read once a sample and its top pitch (the chip's
+own), FM TONE's stray tones (FIZZ's voice, kept as FIZZ has it), JUNE's hiss, the sounds that ignore velocity at INIT.
+What the review asks for that is new (a grain size for LOOP's WARP, stereo and a ringing filter for SUB, velocity to
+brightness for PLUCK, a click and an upward sweep for DRUM, a carrier ratio for FM) waits for a design.

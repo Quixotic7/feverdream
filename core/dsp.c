@@ -390,9 +390,11 @@ static float out_trim(int engine)
     case EN_TONE: return 0.398f;        /* -8.0 dB: six notes were +1.6 */
     case EN_EVIL: return 0.923f;        /* -0.7 dB: six notes were -5.9 */
     case EN_QUARTET: return 1.585f;     /* +4.0 dB: one voice for all its keys, it was -19.3 */
+    case EN_STRUM: return 3.126f;       /* +9.9 dB: six notes were -16.4, the quietest instrument by far (docs/M0-AUDIT.md 173) */
     default: return 1.0f;
     }
 }
+#define RD_BETA 7.0
 #define LIM_T 0.891f                    /* -1 dB: where the master's limiter begins */
 #define LIM_LA FD_OUT_LATE               /* the limiter looks 1.45 ms ahead: the way out is that late, and a peak is turned down before it gets there */
 static float g_lal[LIM_LA], g_lar[LIM_LA], g_lahold = 1.0f;
@@ -691,6 +693,45 @@ static void smp_set(smp_voice *v, const sample_t *sm, const float *p, int first)
 static void smp_filt(smp_voice *v, int kind, float cut, float res);
 
 /* ------------------------------------------------------------------ the sampler */
+/* A sound read between its samples (docs/M0-AUDIT.md 173): by the eight around the place, each weighed as a sound
+ * with nothing above half its rate would have it (a windowed sinc, a row of weights for each of 1024 places between two
+ * samples, made once). A line between two let a bright sound played off its pitch grow tones of its own at -26 dB and
+ * lose 1.5 dB at 10 kHz. On a sample itself the row is that sample alone: a sound at its own pitch is as it was, to the bit */
+#define RD_PH 1024
+static float RD_W[RD_PH + 1][8];
+static void rd_setup(void)
+{
+    int p, k;
+    for (p = 0; p <= RD_PH; p++) {
+        double sum = 0, w[8];
+        for (k = 0; k < 8; k++) {
+            const double x = (double)(k - 3) - (double)p / RD_PH, u = x / 4.0, in = u * u < 1 ? sqrt(1 - u * u) : 0;
+            double i0 = 1, t = 1, q = RD_BETA * in / 2, i0b = 1, tb = 1, qb = RD_BETA / 2;
+            int j;
+            for (j = 1; j < 24; j++)
+                t *= q / j, i0 += t * t, tb *= qb / j, i0b += tb * tb;
+            w[k] = (fabs(x) < 1e-9 ? 1 : sin(M_PI * x) / (M_PI * x)) * (u * u < 1 ? i0 / i0b : 0), sum += w[k];
+        }
+        for (k = 0; k < 8; k++)
+            RD_W[p][k] = p == 0 ? (k == 3) : p == RD_PH ? (k == 4) : (float)(w[k] / sum);
+    }
+}
+static inline float rd4(const float *d, int n, int ip, float fr)
+{
+    const float *w = RD_W[(int)(fr * RD_PH + 0.5f)];
+    if (ip >= 3 && ip + 4 < n) {
+        const float *q = d + ip - 3;
+        return q[0] * w[0] + q[1] * w[1] + q[2] * w[2] + q[3] * w[3] + q[4] * w[4] + q[5] * w[5] + q[6] * w[6] + q[7] * w[7];
+    } else {                                            /* at the sound's ends: what is past them is the end itself */
+        float x = 0;
+        int k;
+        for (k = 0; k < 8; k++) {
+            const int i = ip - 3 + k;
+            x += d[i < 0 ? 0 : i >= n ? n - 1 : i] * w[k];
+        }
+        return x;
+    }
+}
 static void smp_render(int t, float *l, float *r, int n)
 {
     smp_t *s = &SMP[t];
@@ -776,9 +817,9 @@ static void smp_render(int t, float *l, float *r, int n)
             }
             if (v->fx != SFX_STRETCH) {
                 const float fr = (float)(v->pos - ip);
-                x = sm->d[ip] + (sm->d[ip + 1] - sm->d[ip]) * fr;
+                x = rd4(sm->d, sm->n, ip, fr);
                 if (sr)
-                    y = sr[ip] + (sr[ip + 1] - sr[ip]) * fr;
+                    y = rd4(sr, sm->n, ip, fr);
             } else {                                    /* two grains, half a grain apart, each rising and falling as the other falls and rises */
                 int gi;
                 x = 0;
@@ -792,9 +833,9 @@ static void smp_render(int t, float *l, float *r, int n)
                         v->gb[gi] = v->pos;
                     rd = v->gb[gi] + (v->rev ? -1.0 : 1.0) * (double)(ph * v->glen) * gstep;
                     rd = rd < 0 ? 0 : rd > sm->n - 2 ? sm->n - 2 : rd, ir = (int)rd;
-                    x += (sm->d[ir] + (sm->d[ir + 1] - sm->d[ir]) * (float)(rd - ir)) * (1.0f - fabsf(2 * ph - 1));
+                    x += rd4(sm->d, sm->n, ir, (float)(rd - ir)) * (1.0f - fabsf(2 * ph - 1));
                     if (sr)
-                        y += (sr[ir] + (sr[ir + 1] - sr[ir]) * (float)(rd - ir)) * (1.0f - fabsf(2 * ph - 1));
+                        y += rd4(sr, sm->n, ir, (float)(rd - ir)) * (1.0f - fabsf(2 * ph - 1));
                 }
                 if ((v->gph += 1.0f / v->glen) >= 1)
                     v->gph -= 1;
@@ -810,10 +851,10 @@ static void smp_render(int t, float *l, float *r, int n)
                     q = v->rev ? v->pos - (v->le - v->ls) : v->pos + (v->le - v->ls), f = 1 - (float)near / (float)v->xf;
                 if (q >= 0 && q < sm->n - 1) {
                     const int iq = (int)q;
-                    const float z = sm->d[iq] + (sm->d[iq + 1] - sm->d[iq]) * (float)(q - iq);
+                    const float z = rd4(sm->d, sm->n, iq, (float)(q - iq));
                     x += (z - x) * f;
                     if (sr)
-                        y += (sr[iq] + (sr[iq + 1] - sr[iq]) * (float)(q - iq) - y) * f;
+                        y += (rd4(sr, sm->n, iq, (float)(q - iq)) - y) * f;
                 }
             }
             if (v->fx == SFX_FM) {                      /* a sine bends the speed it is read at */
@@ -2617,6 +2658,7 @@ void d_fresh(void)
 }
 void d_init(void)
 {
+    rd_setup();
     el_setup();
     tn_setup();                                         /* FM TONE's values are described from its engine's tables, once */
     {

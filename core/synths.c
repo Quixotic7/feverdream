@@ -26,12 +26,15 @@ typedef struct {
     float lp[2], peak, amp0, uni0;                      /* (amp0, uni0: its level and the second string's at the last stretch's end) */
     float t, ph, mph[6], nlp, dp[DR_NP], gl, gr;        /* the drum: its clock, phases, noise filter, values, pan */
     float fade;                                         /* the drum, choked: what is left of it, falling; 0: not choked */
+    float dl[2], dlc[2], dlf[2];                        /* the string: each line's length, and the damping and pitch it was worked out for */
 } e_voice;
 
 typedef struct { e_voice v[NEV]; float lfo, lfo_ph; e_voice gh; int ghn; } ev_t;     /* (gh: an FM voice taken for a new note, fading out over ghn frames more: DEVICES-PLAN 7.5) */
 #define TAKE_FADE 132                   /* 3 ms */     /* FM's state: its voices and its vibrato; and the head of the string's and of a rack's drums */
 typedef struct { ev_t e; float line[NEV][2][PLN]; } pluck_t;    /* the string's: its voices, and two lines a voice */
 static ev_t DRUMS[FD_NT];                               /* the racks' drum voices */
+#define NDG 4
+static e_voice DGH[FD_NT][NDG];                         /* .. and those a pad struck again took from: each fades out beside the new hit, not cut (docs/M0-AUDIT.md 173) */
 static uint32_t g_age, g_rng = 9001;
 
 static float frand(void)
@@ -42,7 +45,7 @@ static float frand(void)
 static float expmap(float lo, float hi, float v) { return lo * powf(hi / lo, v < 0 ? 0 : v > 1 ? 1 : v); }
 static float env_coef(float ms) { return 1.0f - expf(-3.0f / (ms * 0.001f * FD_SR)); }
 
-void e_init(void) { memset(DRUMS, 0, sizeof DRUMS), g_rng = 9001, g_age = 0; }     /* (the noise begun again too: an engine begun again plucks as one begun once) */
+void e_init(void) { memset(DRUMS, 0, sizeof DRUMS), memset(DGH, 0, sizeof DGH), g_rng = 9001, g_age = 0; }     /* (the noise begun again too: an engine begun again plucks as one begun once) */
 
 static e_voice *take(ev_t *z, int kind, int slot)
 {
@@ -114,8 +117,22 @@ static void pluck_on(void *state, const fd_inctx *x, const fd_noteon *q)
 }
 void e_drum(int t, int slot, int vel, float share, const fd_clip *c, int step)
 {
-    e_voice *v = take(&DRUMS[t], K_DRUM, slot);
+    e_voice *v;
     int i;
+    for (i = 0; i < NEV; i++) {                         /* the pad's last hit, still sounding: kept to one side, to fade */
+        const e_voice *o = &DRUMS[t].v[i];
+        if (o->on && o->kind == K_DRUM && o->slot == slot) {
+            e_voice *g = &DGH[t][0];
+            int j;
+            for (j = 1; j < NDG; j++)                   /* in a free place, else the one furthest gone */
+                if (g->on && (!DGH[t][j].on || DGH[t][j].fade < g->fade))
+                    g = &DGH[t][j];
+            *g = *o;
+            if (g->fade == 0)
+                g->fade = 1;
+        }
+    }
+    v = take(&DRUMS[t], K_DRUM, slot);
     memcpy(v->dp, P.t[t].slot[slot].d, sizeof v->dp);
     md_mod(t, P.t[t].slot[slot].id, v->dp, DR_NP);      /* where the track's modulators have it now; a lock over that */
     if (c && c->nl) {
@@ -174,6 +191,20 @@ static void ev_lock(void *state, uint32_t mask, const float *lv)
 
 /* ------------------------------------------------------------------ FM: carrier, a modulator with feedback, a second above */
 static const float RATIO[13] = { 0.5f, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 14 };
+/* the deepest index, no deeper than the one asked for, whose side tones that can be heard are no more than fit: an index
+ * of b has about b + 2.4 b^0.27 of them a side (the rest are 40 dB under) */
+static float fm_fit(float idx, float fit)
+{
+    float lo = 0, hi = idx;
+    int i;
+    if (idx <= 0 || idx + 2.4f * powf(idx, 0.27f) <= fit)
+        return idx < 0 ? 0 : idx;
+    for (i = 0; i < 10; i++) {
+        const float b = (lo + hi) * 0.5f;
+        if (b + 2.4f * powf(b, 0.27f) <= fit) lo = b; else hi = b;
+    }
+    return lo;
+}
 
 static void fm_render(const ev_t *z, const float *base, e_voice *v, float *l, float *r, int n)
 {
@@ -181,8 +212,13 @@ static void fm_render(const ev_t *z, const float *base, e_voice *v, float *l, fl
     const float fine = powf(2.0f, (SP(FM_FINE) * 2 - 1) * 50.0f / 1200.0f);
     const float vib = powf(2.0f, z->lfo * SP(FM_LPITCH) * SP(FM_LPITCH) * 0.5f);
     const float dc = v->freq * vib / FD_SR, dm = dc * RATIO[r1 < 0 ? 0 : r1 > 12 ? 12 : r1] * fine, dm2 = dc * RATIO[r2 < 0 ? 0 : r2 > 12 ? 12 : r2];
-    const float idx = SP(FM_INDEX) * SP(FM_INDEX) * 9.0f * (1 - SP(FM_VELIDX) + SP(FM_VELIDX) * v->vel);
-    const float idx2 = SP(FM_INDEX2) * SP(FM_INDEX2) * 6.0f, fb = SP(FM_FB) * 1.4f, ia = SP(FM_IENV), is = SP(FM_ISUS);
+    /* Up high a deep index reaches past half the rate, and what is past it comes back as tones of no key (docs/M0-AUDIT.md
+     * 173). A modulator's index is held to the deepest whose side tones still fit under it (fm_fit). Low down nothing is
+     * held back, and no key's sound steps: the most it may be falls evenly as the key rises */
+    const float room = 0.5f - dc;
+    const float idx = fm_fit(SP(FM_INDEX) * SP(FM_INDEX) * 9.0f * (1 - SP(FM_VELIDX) + SP(FM_VELIDX) * v->vel), room / dm);
+    const float idx2 = fm_fit(SP(FM_INDEX2) * SP(FM_INDEX2) * 6.0f, room / dm2);
+    const float fb = SP(FM_FB) * 1.4f, ia = SP(FM_IENV), is = SP(FM_ISUS);
     const float id = env_coef(expmap(5, 6000, SP(FM_IDEC)));
     const float aa = env_coef(expmap(1, 8000, SP(FM_AA))), ad = env_coef(expmap(1, 8000, SP(FM_AD))), as = SP(FM_AS),
                 ar = env_coef(expmap(1, 8000, SP(FM_AR)));
@@ -225,7 +261,17 @@ static void pluck_render(pluck_t *z, const float *base, e_voice *v, float *l, fl
         const float g = powf(10.0f, -3.0f / (t60 * f));
         const float m0 = v->amp0 * (s ? v->uni0 : 1.0f), dm = (amp * (s ? uni : 1.0f) - m0) * inv;
         const int quiet = m0 == 0 && dm == 0;               /* (unheard now: it rings on, and adds nothing) */
-        float d = FD_SR / f - (1 - c) / c, *b = z->line[k][s];     /* less the loop filter's own delay, to stay in tune */
+        /* The line's length is the note's period less what the loop's filter holds the note back by: at the note's own
+         * pitch, not at the lowest (they part up high, and the top octave was sharp or flat by it: docs/M0-AUDIT.md 173).
+         * And the reading between two places of the line holds a high note back by less than the place says: the place is
+         * moved to where the note is held back by just what is wanted */
+        float d, *b = z->line[k][s];
+        if (v->dlc[s] != c || v->dlf[s] != f) {             /* (worked out when the damping or the pitch moves, not every stretch) */
+            const float om = 2 * PI * f / FD_SR, held = atan2f((1 - c) * sinf(om), 1 - (1 - c) * cosf(om)) / om, want = FD_SR / f - held;
+            const float whole = ceilf(want), te = tanf((whole - want) * om), part = te / (sinf(om) + te * (1 - cosf(om)));
+            v->dl[s] = om < 1.2f ? whole - part : want, v->dlc[s] = c, v->dlf[s] = f;
+        }
+        d = v->dl[s];
         /* (the second string rings at no level too, so that turned up it is heard where the first is: plucked with it) */
         if (d > PLN - 4) d = PLN - 4;
         if (d < 2) d = 2;
@@ -255,6 +301,18 @@ static void pluck_render(pluck_t *z, const float *base, e_voice *v, float *l, fl
 }
 
 /* ------------------------------------------------------------------ the drum synth: a swept tone and shaped noise */
+/* an edge of a square, smoothed over the two samples it falls between (as the sub synth's are: dsp.c) */
+static inline float edge(float t, float dt)
+{
+    if (t < dt) { t /= dt; return t + t - t * t - 1; }
+    if (t > 1 - dt) { t = (t - 1) / dt; return t * t + t + t + 1; }
+    return 0;
+}
+static inline float square(float ph, float dt)
+{
+    const float h = ph < 0.5f ? ph + 0.5f : ph - 0.5f;
+    return dt < 0.25f ? (ph < 0.5f ? 1.0f : -1.0f) + edge(ph, dt) - edge(h, dt) : sinf(2 * PI * ph);
+}
 static void drum_render(e_voice *v, float *l, float *r, int n)
 {
     static const float MR[6] = { 1.0f, 1.342f, 1.2312f, 1.6532f, 1.9523f, 2.1523f };
@@ -274,12 +332,12 @@ static void drum_render(e_voice *v, float *l, float *r, int n)
         if (v->ph >= 1) v->ph -= 1;
         if (wave == 0) x = sinf(2 * PI * v->ph);
         else if (wave == 1) x = 4 * fabsf(v->ph - 0.5f) - 1;
-        else if (wave == 2) x = v->ph < 0.5f ? 0.7f : -0.7f;
+        else if (wave == 2) x = 0.7f * square(v->ph, f / FD_SR);
         else {                                          /* metal: six squares that share no harmonics */
             for (x = 0, j = 0; j < 6; j++) {
                 v->mph[j] += f * MR[j] / FD_SR;
                 if (v->mph[j] >= 1) v->mph[j] -= 1;
-                x += v->mph[j] < 0.5f ? 1.0f : -1.0f;
+                x += square(v->mph[j], f * MR[j] / FD_SR);
             }
             x /= 4.0f;
         }
@@ -306,6 +364,7 @@ static void drum_render(e_voice *v, float *l, float *r, int n)
 void e_hush(int t)
 {
     int k;
+    memset(DGH[t], 0, sizeof DGH[t]);
     for (k = 0; k < NEV; k++) {
         e_voice *v = &DRUMS[t].v[k];
         if (v->on && v->kind == K_DRUM && v->fade == 0 && m_slot_pad(&P.t[t], v->slot) >= 0 && !m_pad_heard(&P.t[t], m_slot_pad(&P.t[t], v->slot)))
@@ -414,6 +473,17 @@ int e_render(int t, float *l, float *r, int n)
         }
         drum_render(v, one[0], one[1], m);
         d_pad_out(t, slot, one[0], one[1], m);
+    }
+    for (k = 0; k < NDG; k++) {                         /* a pad's hit before its last, fading: by the pad's own way out, as it was */
+        e_voice *v = &DGH[t][k];
+        static float one[2][64];
+        const int m = n > 64 ? 64 : n;
+        if (!v->on)
+            continue;
+        live++;
+        memset(one[0], 0, sizeof(float) * (size_t)m), memset(one[1], 0, sizeof(float) * (size_t)m);
+        drum_render(v, one[0], one[1], m);
+        d_pad_out(t, v->slot, one[0], one[1], m);
     }
     return live;
 }
