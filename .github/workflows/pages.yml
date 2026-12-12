@@ -1,9 +1,14 @@
-name: Design site
+name: Site
 
+# The site in site/ (home, install, manual), published to GitHub Pages: on a push to main that changes it, and after
+# a release, so the list of betas it carries is never older than the newest one.
 on:
   push:
     branches: [main]
-    paths: ['design/site/**', '.github/workflows/pages.yml']
+    paths: ['site/**', 'tools/site_data.mjs', '.github/workflows/pages.yml']
+  workflow_run:
+    workflows: [Release]
+    types: [completed]
   workflow_dispatch:
 
 permissions:
@@ -20,16 +25,16 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Assemble the site
-        run: |
-          mkdir _site
-          cp design/site/app.js design/site/data.js _site/
-          # index.html is kept as page content only; give it a document around it here
-          { printf '<!doctype html>\n<html lang="en">\n'; cat design/site/index.html; } > _site/index.html
+        with:
+          fetch-depth: 0
+      - name: Every tag, as it is on the remote
+        run: git fetch --force --tags origin
+      - name: The betas, from the tags
+        run: node tools/site_data.mjs --history
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: _site
+          path: site
 
   # its own job, as GitHub's starter does: the bundle is not always listed yet in the job that uploaded it
   deploy:
