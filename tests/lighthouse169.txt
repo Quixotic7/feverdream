@@ -1,0 +1,239 @@
+# LIGHTHOUSE on the Move (docs/M0-AUDIT.md 169): SCOPE's ninth kind, after FEVER DREAM. A film of the owner's,
+# travelled and lit. In it knob 5 of MOTION is LIGHT (BEAM, RINGS, STORM) and knob 8 FILM; page 3's PALETTE has one
+# more, CYCLE. Every change is said. The picture is shot in each LIGHT, quiet and with a note held, and frozen.
+speech 1
+tap 42                  # track 2, a synth
+wait 1200
+cc 14 1                 # the + after the sound
+expect dev=12
+tap 3
+expect ov=5
+cc 14 30                # SCOPE in the list
+tap 3
+expect fx=1
+said SCOPE ADDED
+wait 1300
+tap 3                   # into it
+expect in=1
+expect page=0
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+said Kind: LIGHTHOUSE
+note 0 127              # (ZOETROPE is after it: docs/M0-AUDIT.md 170, tests/zoetrope170.txt)
+said Kind: LIGHTHOUSE
+note 0 0
+wait 2500
+shot lighthouse-1-beam-quiet
+lit 1400                # the film is there (web/film/tunnel-white.fdm) and drawn, some 2000 dots: without it the screen says NO FILM, 845 with its title bar
+pad 20 110              # a note held: the sound reaches it
+wait 1500
+shot lighthouse-2-beam-note
+cc 14 1                 # the wheel: page 2, MOTION
+expect page=1
+note 4 127              # knob 5: in this kind it is LIGHT
+said Light: BEAM
+note 4 0
+note 7 127              # knob 8: in this kind it is FILM
+said Film: TUNNEL WHITE
+note 7 0
+cc 75 1
+cc 75 1
+cc 75 1
+cc 75 1
+cc 75 1
+cc 75 1
+said Light: RINGS
+wait 1800
+shot lighthouse-3-rings
+cc 75 1
+cc 75 1
+cc 75 1
+cc 75 1
+cc 75 1
+cc 75 1
+said Light: STORM
+wait 2600
+shot lighthouse-4-storm
+cc 75 1
+cc 75 1
+cc 75 1
+cc 75 1
+cc 75 1
+cc 75 1
+note 4 127              # past the last: it stays
+said Light: STORM
+note 4 0
+cc 75 127
+cc 75 127
+cc 75 127
+cc 75 127
+cc 75 127
+cc 75 127
+cc 75 127
+cc 75 127
+cc 75 127
+cc 75 127
+cc 75 127
+cc 75 127
+said Light: BEAM
+cc 14 1                 # page 3, DREAM: PALETTE is knob 4
+expect page=2
+note 3 127
+said Palette: AMBER
+note 3 0
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+said Palette: FADE 1 BAR
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+said Palette: FADE 16 BARS
+note 4 127              # knob 5: MADNESS, turned up: the picture bends
+said Madness
+note 4 0
+cc 75 1
+cc 75 1
+cc 75 1
+cc 75 1
+cc 75 1
+cc 75 1
+cc 75 1
+cc 75 1
+cc 75 1
+cc 75 1
+cc 75 1
+cc 75 1
+cc 75 1
+cc 75 1
+cc 75 1
+cc 75 1
+cc 75 1
+cc 75 1
+cc 75 1
+cc 75 1
+cc 75 1
+cc 75 1
+cc 75 1
+cc 75 1
+cc 75 1
+cc 75 1
+cc 75 1
+cc 75 1
+cc 75 1
+cc 75 1
+wait 2000
+shot lighthouse-5-mad
+pad 20 0
+wait 300
+hold 5 350              # step 5 held, PALETTE turned down: locked there, as any value is
+cc 74 127
+cc 74 127
+cc 74 127
+cc 74 127
+cc 74 127
+cc 74 127
+said Lock, Palette: FADE 8 BARS
+note 20 0
+wait 300
+expect nl=1

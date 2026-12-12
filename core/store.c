@@ -356,7 +356,14 @@ static void write_track(FILE *f, const fd_project *p, int t)
     fprintf(f, "\"arr\":[");                           /* the arrangement: bar, bars, clip for each item */
     for (i = 0; i < k->na; i++)
         fprintf(f, "%s%d,%d,%d", i ? "," : "", k->arr[i].bar, k->arr[i].len, k->arr[i].clip);
-    fprintf(f, "],\"deftrig\":[%d,%d,%d,%d,%d,%d],\"deflen\":%d,\n\"devices\":[", k->deftrig.chance, k->deftrig.cond,
+    fprintf(f, "],");
+    if (k->napt) {                                      /* its lanes on the timeline: sixteenth, which of the mixer's, value for each point */
+        fprintf(f, "\"alane\":[");
+        for (i = 0; i < k->napt; i++)
+            fprintf(f, "%s%d,%d,%.4f", i ? "," : "", k->apt[i].pos, k->apt[i].param, (double)k->apt[i].v);
+        fprintf(f, "],");
+    }
+    fprintf(f, "\"deftrig\":[%d,%d,%d,%d,%d,%d],\"deflen\":%d,\n\"devices\":[", k->deftrig.chance, k->deftrig.cond,
             k->deftrig.ratch, k->deftrig.func, k->deftrig.amt, k->deftrig.flags, k->deflen);
     for (i = 0; i < n; i++) {
         const fd_inst *q = &in[i];
@@ -413,10 +420,22 @@ static void write_clip(FILE *f, const fd_clip *q, int c)
                         continue;
                     fprintf(f, "%s[%d,%d,%d,%d,%d,%d,%d]", n++ ? "," : "", s, g->chance, g->cond, g->ratch, g->func, g->amt, g->flags);
                 }
+                for (s = 0, n = 0; s < FD_NS; s++) {    /* the ghost steps' own values: step, velocity, length, offset (0: none) */
+                    const fd_trig *g = &q->t[s];
+                    if (g->gvel || g->glen || g->gmicro)
+                        fprintf(f, "%s[%d,%d,%d,%d]", n++ ? "," : "],\"ghosts\":[", s, g->gvel, g->glen, g->gmicro);
+                }
                 fprintf(f, "],\"locks\":[");
                 for (i = 0; i < q->nl; i++)
                     fprintf(f, "%s[%d,%u,%d,%.4f]", i ? "," : "", q->l[i].step, (unsigned)q->l[i].inst, q->l[i].param, (double)q->l[i].v);
-                fprintf(f, "]}");
+                fprintf(f, "]");
+                if (q->nlm) {                           /* its lanes that play by themselves: device, value, way (core.h, LANE_*) */
+                    fprintf(f, ",\"lmodes\":[");
+                    for (i = 0; i < q->nlm && i < FD_NLM; i++)
+                        fprintf(f, "%s[%u,%d,%d]", i ? "," : "", (unsigned)q->lm[i].inst, q->lm[i].param, q->lm[i].mode);
+                    fprintf(f, "]");
+                }
+                fprintf(f, "}");
             }
         }
     }
@@ -477,6 +496,9 @@ char *st_delta_text(const fd_project *p, const fd_dirty *d, uint32_t rev, size_t
                 fprintf(f, "%s{\"t\":%d,\"arr\":[", any++ ? "," : ",\n\"arrs\":[", t);
                 for (i = 0; i < p->t[t].na; i++)
                     fprintf(f, "%s%d,%d,%d", i ? "," : "", p->t[t].arr[i].bar, p->t[t].arr[i].len, p->t[t].arr[i].clip);
+                fprintf(f, "],\"alane\":[");
+                for (i = 0; i < p->t[t].napt; i++)
+                    fprintf(f, "%s%d,%d,%.4f", i ? "," : "", p->t[t].apt[i].pos, p->t[t].apt[i].param, (double)p->t[t].apt[i].v);
                 fprintf(f, "]}");
             }
         if (any)
@@ -1316,6 +1338,14 @@ static int parse(fd_project *p, char *text, long sz)
             for (ai = 0; ai + 2 < an; ai += 3)
                 m_arr_put(k, (int)av[ai], (int)av[ai + 1], (int)av[ai + 2]);
         }
+        {                                               /* its lanes on the timeline */
+            static double pv[FD_NAPT * 3];
+            const int pn = jarr(jget(tk, "alane"), pv, FD_NAPT * 3);
+            int pi;
+            k->napt = 0;
+            for (pi = 0; pi + 2 < pn; pi += 3)
+                m_apt_set(k, (int)pv[pi], (int)pv[pi + 1], (float)pv[pi + 2]);
+        }
         n = fmt == 1 ? jarr(jget(tk, "synth"), v, SY_NP) : 0;
         for (i = 0; i < n; i++)
             k->synth[i] = (float)v[i];
@@ -1397,6 +1427,12 @@ static int parse(fd_project *p, char *text, long sz)
                     g->chance = (uint8_t)v[1], g->cond = (uint8_t)v[2] % FD_NCOND, g->ratch = (uint8_t)(v[3] < 1 ? 1 : v[3]);
                     g->func = (uint8_t)v[4] % FN_N, g->amt = (int8_t)v[5], g->flags = (uint8_t)v[6];
                 }
+            for (y = jget(x, "ghosts") ? jget(x, "ghosts")->child : 0; y; y = y->next)
+                if (jarr(y, v, 4) == 4 && v[0] >= 0 && v[0] < FD_NS) {
+                    fd_trig *g = &c->t[(int)v[0]];
+                    g->gvel = (uint8_t)(v[1] < 0 ? 0 : v[1] > 127 ? 127 : v[1]), g->glen = (uint16_t)(v[2] < 0 ? 0 : v[2] > FD_NS * FD_SUB ? FD_NS * FD_SUB : v[2]);
+                    g->gmicro = (int8_t)(v[3] < -23 ? -23 : v[3] > 23 ? 23 : v[3]);
+                }
             for (y = jget(x, "locks") ? jget(x, "locks")->child : 0; y; y = y->next) {
                 const int ln = jarr(y, v, 4), pi = fmt == 1 ? 1 : 2;     /* format 1: step, parameter, value */
                 if (ln == (fmt == 1 ? 3 : 4) && c->nl < FD_NL && v[0] >= 0 && v[0] < FD_NS && v[pi] >= 0 && v[pi] < FD_NSYNV) {
@@ -1405,6 +1441,9 @@ static int parse(fd_project *p, char *text, long sz)
                     c->nl++;
                 }
             }
+            for (y = jget(x, "lmodes") ? jget(x, "lmodes")->child : 0; y; y = y->next)
+                if (jarr(y, v, 3) == 3 && v[0] > 0 && v[1] >= 0 && v[1] < 256 && v[2] > 0 && v[2] < LANE_NWAY)
+                    m_lmode_set(c, (uint32_t)v[0], (int)v[1], (int)v[2]);
         }
         if (!k->clip[k->clip_sel].used)
             k->clip[k->clip_sel].used = 1;

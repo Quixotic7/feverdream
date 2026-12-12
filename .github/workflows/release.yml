@@ -1,0 +1,125 @@
+name: Release
+
+# A beta-N tag builds the Move module and puts it on the Releases page, as a pre-release:
+#
+#   git tag -a beta-13 -m "what is new"     (or a plain tag: the notes are then the commits since the beta before)
+#   git push origin beta-13
+#
+# The build is the one a computer here makes with `make web` and `make package`: the page's engine with Emscripten,
+# the Move's programs with the cross compiler in docker/Dockerfile. A push that changes this file, and a run started
+# by hand, build the module without publishing anything (it is kept with the run for a week).
+on:
+  push:
+    tags: ['beta-*']
+    branches: ['**']
+    paths: ['.github/workflows/release.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  # the Emscripten the page's engine is built with (the same as on the computer the betas were made on so far)
+  EMSDK_VERSION: 6.0.13
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      # all of the history and every tag: the build says which beta it is from the newest beta-N tag (scripts/beta.sh)
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: The tags as they are
+        run: git fetch --force --tags origin
+
+      - name: The tag is a beta's, and this tree is that beta
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          n="${GITHUB_REF_NAME#beta-}"
+          case "$n" in
+            ''|*[!0-9]*) echo "::error::$GITHUB_REF_NAME is not beta-N, N a number"; exit 1;;
+          esac
+          is="$(sh scripts/beta.sh)"
+          [ "$is" = "$n" ] || { echo "::error::this tree says it is beta '$is', not $n"; exit 1; }
+
+      - name: Emscripten
+        run: |
+          git clone --depth 1 https://github.com/emscripten-core/emsdk "$RUNNER_TEMP/emsdk"
+          "$RUNNER_TEMP/emsdk/emsdk" install "$EMSDK_VERSION"
+          "$RUNNER_TEMP/emsdk/emsdk" activate "$EMSDK_VERSION"
+
+      - name: The page (make web)
+        run: |
+          . "$RUNNER_TEMP/emsdk/emsdk_env.sh"
+          make web
+          # the build must leave the tree as it was: a changed file would make this "beta N+", not beta N
+          git diff --quiet HEAD -- || { echo "::error::make web changed files that are in the repository"; git status --short; exit 1; }
+
+      - name: The Move's programs and the module (make package)
+        run: make package
+
+      - name: What was built
+        run: |
+          ls -l dist/feverdream-module.tar.gz
+          cat dist/feverdream/SOURCE.md
+          cat web/js/version.js | tail -1
+          file dist/feverdream/feverdream-host
+          (cd dist && sha256sum feverdream-module.tar.gz | tee feverdream-module.tar.gz.sha256)
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: feverdream-module
+          path: |
+            dist/feverdream-module.tar.gz
+            dist/feverdream-module.tar.gz.sha256
+          if-no-files-found: error
+          retention-days: 7
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/beta-')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: The tags as they are
+        run: git fetch --force --tags origin
+      - uses: actions/download-artifact@v4
+        with:
+          name: feverdream-module
+          path: dist
+
+      - name: Publish it as a pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          n="${TAG#beta-}"
+          version="$(sed -n 's/^#define FD_VERSION "\(.*\)"/\1/p' core/core.h)"
+          prev="$(git describe --tags --match 'beta-*' --abbrev=0 "$TAG^" 2>/dev/null || true)"
+          {
+            echo "Feverdream $version, beta $n, for Ableton Move."
+            echo
+            echo "\`feverdream-module.tar.gz\` is the module Schwung Manager installs. Built from commit $(git rev-parse --short=7 "$TAG^{commit}")."
+            echo
+            if [ "$(git cat-file -t "refs/tags/$TAG")" = tag ]; then
+              # a tag with words of its own: they are the notes
+              git tag -l --format='%(contents)' "$TAG" | grep -v '^Co-Authored-By:' || true
+            else
+              echo "Changes${prev:+ since $prev}:"
+              echo
+              git log --format='- %s' "${prev:+$prev..}$TAG"
+            fi
+          } > notes.md
+          cat notes.md
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            # run again for a tag already published: the files are replaced, the notes kept
+            gh release upload "$TAG" dist/feverdream-module.tar.gz dist/feverdream-module.tar.gz.sha256 --clobber
+          else
+            gh release create "$TAG" dist/feverdream-module.tar.gz dist/feverdream-module.tar.gz.sha256 \
+              --verify-tag --prerelease --title "Feverdream $version beta $n" --notes-file notes.md
+          fi

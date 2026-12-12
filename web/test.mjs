@@ -7,9 +7,9 @@
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { CALLS, command, sender } from "./js/cmds.js";
+import { CALLS, command, gesture, sender } from "./js/cmds.js";
 import { applyDelta, canon, fromSnapshot } from "./js/model.js";
-import { clipOf, derive, state as stateOf } from "./js/view.js";
+import { clipOf, derive, state as stateOf, stepsCut, stepsPut, stepsTake } from "./js/view.js";
 import { catalogFrom, chordName, find, locksOf, params, soundName, words } from "./js/devices.js";
 import { describe, openDevice, prebuiltWhy, sha256, startEngine } from "./js/extdev.js";
 import { chainOf, kitKind, kitOf, libraryFrom, libraryZip, merge, presetInfo, presetOf } from "./js/library.js";
@@ -689,6 +689,13 @@ const KICK = [0, 8], SNARE = [4, 12], HAT = [2, 6, 10, 14];
     "the track was type " + was + ", then type " + y.type + " with algorithm 2");
   const back = await libraryFrom(libraryZip({ presets: one.presets, kits: [] }));
   ok("and it goes out with the library and comes back still a FIZZ sound", back && back.presets.length === 1 && back.presets[0].name === "SUNFADE" && presetInfo(back.presets[0].text).type === y.type, "");
+}
+{ // a library from a file is untrusted: a preset's kind and device come out as words whatever the file holds (a number there
+  // broke the browser's list on every frame and froze the page: docs/M0-AUDIT.md 159)
+  const { zipStore } = await import("./js/bundle.js");
+  const bad = await libraryFrom(zipStore([{ name: "presets/a.json", data: new TextEncoder().encode(JSON.stringify({ kind: 5, of: { x: 1 }, preset: { "feverdream-preset": 1, name: "A", device: { type: 999, uid: "nope" } } })) }]));
+  const p = bad && bad.presets[0];
+  ok("a library preset whose kind and device are not words is taken in with none, not as it stands", !!p && p.kind === "" && p.device === "" && p.name === "A", p ? JSON.stringify([p.kind, p.device]) : "not taken in");
 }
 { // ELASTICAT (docs/M0-AUDIT.md 103): Elasticat's engine as an instrument that reads the sound in the track's first place
   const x = engine(), cat = x.cat, M = () => x.model(), src = (t) => find(M().tracks[t].devices, "src");
@@ -1786,6 +1793,37 @@ const KICK = [0, 8], SNARE = [4, 12], HAT = [2, 6, 10, 14];
   ok("HARMONOSCOPE names chords in the project's key: names, Roman numerals, notes spelled by degree, solfege movable and fixed", !bad.length && g.solf.join(" ") === "RE FA LE DO",
     bad.join("; ") || "all " + want.length + " named as the board has them; in G major with FIXED DO, Dm7♭5 is " + g.solf.join(" "));
 }
+{ // lanes that play by themselves (core.h, LANE_*), by the page's own commands: a lock on the mixer's level at each end of
+  // the loop, the lane set to GLIDE, and the track is heard rising; its mute locked on a step, the lane set to STEP
+  const x = engine();
+  x.w_new();
+  const mix = find(x.model().tracks[1].devices, "mix"), q = x.cat.byType.get(mix.type).par.get(0);
+  for (let s = 0; s < 16; s += 4) x.w_toggle(1, 0, s, 48);
+  x.w_lockput(1, 0, 0, mix.id, 0, 0.05); x.w_lockput(1, 0, 15, mix.id, 0, 0.9);
+  const n = x.w_lanemode(1, 0, mix.id, 0, 3);
+  x.w_lockput(1, 0, 8, mix.id, 4, 1); x.w_lanemode(1, 0, mix.id, 4, 1);
+  const clip = clipOf(x.model(), 1, 0), lanes = JSON.stringify(clip.lmodes);
+  x.solo(1); x.w_launch(1, 0); x.w_play(1);
+  const q1 = x.play(Math.round(BAR / 4)).rms, q2 = (x.play(Math.round(BAR / 4)), x.play(Math.round(BAR / 16)).rms), q4 = (x.play(Math.round(BAR * 3 / 16)), x.play(Math.round(BAR / 4)).rms);
+  ok("a lane plays by itself from the page's commands: the mixer's level glides up through the bar, its mute holds for its step only, and the project says how each lane plays",
+    q && q.lock === 1 && n === 1 && lanes === "[[" + mix.id + ",0,3],[" + mix.id + ",4,1]]" && q4 > q1 * 3 && q2 < q4 / 100,
+    "the first quarter " + q1.toFixed(4) + ", the muted step " + q2.toFixed(5) + ", the last quarter " + q4.toFixed(4) + "; lanes " + lanes);
+}
+{ // a track's lanes on the timeline (core.h, fd_apt), by the page's own commands: two points of the level, and the
+  // arrangement plays the track rising; the points come to the page with the project, and a lane is cleared
+  const x = engine();
+  x.w_new();
+  for (let s = 0; s < 16; s += 2) x.w_toggle(1, 0, s, 48);
+  x.w_arrput(1, 0, 2, 0);
+  x.w_arrlane(1, 0, 0, 0, 0.05); const n = x.w_arrlane(1, 0, 0, 32, 0.9);
+  const pts = JSON.stringify(x.model().tracks[1].alane);
+  x.solo(1); x.w_arrmode(1); x.w_arrseek(0); x.w_play(1);
+  const a = x.play(Math.round(BAR / 2)).rms, b = (x.play(BAR), x.play(Math.round(BAR / 2)).rms);
+  x.w_play(0);
+  const left = x.w_arrlane(1, 2, 0);
+  ok("a track's lane on the timeline plays with the arrangement from the page's commands, comes to the page with the project, and is cleared",
+    n === 2 && pts === "[0,0,0.05,32,0,0.9]" && b > a * 5 && left === 0 && !x.model().tracks[1].alane, "the first half bar " + a.toFixed(4) + ", the last " + b.toFixed(4) + "; points " + pts);
+}
 { // a prebuilt device (devices/prebuilt/README.md) is loaded only with the sha256 written beside it (js/extdev.js)
   const { createHash } = await import("node:crypto"), te = new TextEncoder();
   const here = dirname(fileURLToPath(import.meta.url)), bytes = readFileSync(join(here, "devices/modal.wasm"));
@@ -1798,6 +1836,105 @@ const KICK = [0, 8], SNARE = [4, 12], HAT = [2, 6, 10, 14];
   ok("a prebuilt device loads only when its sha256 is the one beside it: refused with why when it differs, when its bytes changed, when the file is missing or holds no hash",
     !badv && !len && good === "" && /not the 0000/.test(other) && /no sha256 file/.test(none) && /does not begin/.test(junk) && /its sha256 is/.test(changed),
     "test vectors " + (vec.length - badv) + "/" + vec.length + ", lengths across a block " + (6 - len) + "/6; MODAL's own: " + JSON.stringify(good) + "; another: " + other + "; one byte changed: " + changed + "; none: " + none);
+}
+{ // Step Preview's command: a step is heard once with nothing playing, an empty step is silent, and nothing is changed
+  const x = engine();
+  x.w_new();
+  x.w_toggle(1, 0, 4, 48);
+  const before = JSON.stringify(x.model().tracks[1]);
+  x.solo(1);
+  x.play(BAR * 2);                                     // (a note put on a step is heard as it goes in: let it end)
+  const quiet = x.play(Math.round(BAR / 8)).rms;
+  x.w_audition(1, 0, 4);
+  const heard = x.play(Math.round(BAR / 8)).rms;
+  x.play(BAR * 2);
+  x.w_audition(1, 0, 5);
+  const empty = x.play(Math.round(BAR / 8)).rms;
+  ok("a step chosen with Step Preview on is heard once, with nothing playing: an empty step is silent, and the project is as it was",
+    quiet < 1e-5 && heard > 0.001 && empty < heard / 50 && JSON.stringify(x.model().tracks[1]) === before, "before " + quiet.toFixed(5) + ", the step " + heard.toFixed(4) + ", an empty step " + empty.toFixed(5));
+}
+{ // A value drawn on a step with no note (a ghost step) reaches the page, and a note toggled in takes it; a page looped
+  // alone leaves the page every step of the clip to show
+  const x = engine();
+  x.w_new();
+  x.w_noteedit(1, 0, 6, -1, 0, 33);
+  x.w_noteedit(1, 0, 6, -1, 1, 72);
+  x.w_noteedit(1, 0, 6, -1, 3, -5);
+  const g = x.view(1, 0).ghost, mg = (x.model().tracks[1].clips.find((q) => q.i === 0) || {}).ghosts;
+  x.w_toggle(1, 0, 6, 50);
+  const n = x.model().tracks[1].clips.find((q) => q.i === 0).notes.find((q) => q[0] === 6);
+  ok("a velocity, a length and an offset drawn on a step with no note reach the page, in the project's text and in the copy kept by deltas, and a note toggled onto the step takes them",
+    g[18] === 33 && g[19] === 72 && g[20] === -5 && JSON.stringify(mg) === "[[6,33,72,-5]]" && n && n[3] === 33 && n[4] === 72 && n[1] === -5,
+    "the page's: " + [g[18], g[19], g[20]] + "; the delta copy's: " + JSON.stringify(mg) + "; the note: " + JSON.stringify(n));
+  x.w_clipspan(1, 0, 0, 64, 4);                         // four pages, all looped
+  const whole = x.view(1, 0).steps;
+  x.w_clipspan(1, 0, 1, 16, -1);                        // the second alone
+  const one = x.view(1, 0), q = x.model().tracks[1].clips.find((q) => q.i === 0);
+  x.w_clipspan(1, 0, 0, 20, 1);                         // one page and a bit: the loop's end is the clip's
+  const odd = x.view(1, 0).steps;
+  ok("a page looped alone still shows the page every step of the clip: four pages, the loop the second; and a loop that ends inside the last page ends the steps there",
+    (whole[0] | whole[1] << 8) === 64 && (one.steps[0] | one.steps[1] << 8) === 64 && q.la === 1 && q.len === 16 && q.pages === 4 && (odd[0] | odd[1] << 8) === 20,
+    "all looped " + (whole[0] | whole[1] << 8) + ", the second alone " + (one.steps[0] | one.steps[1] << 8) + " (la " + q.la + ", len " + q.len + ", pages " + q.pages + "), 20 steps " + (odd[0] | odd[1] << 8));
+}
+{ // a step's function that sends the playhead to the step it stands on does not hold it there (docs/M0-AUDIT.md 162)
+  const went = (put) => { const x = engine(); x.w_new(); for (let s = 0; s < 16; s++) x.w_noteput(1, 0, s, 48 + s, 100, 0); put(x); x.w_launch(1, 0); x.w_play(1); x.play(BAR * 2);
+    const seen = new Set(); x.play(BAR * 4, () => seen.add(x.track(1, 3))); return seen.size; };
+  const restart = went((x) => x.w_trig(1, 0, 0, 3, 1)), jump = went((x) => { x.w_trig(1, 0, 0, 3, 8); x.w_trig(1, 0, 0, 4, 1); }), jpg = went((x) => { x.w_trig(1, 0, 0, 3, 9); x.w_trig(1, 0, 0, 4, 1); });
+  const loop4 = went((x) => x.w_trig(1, 0, 3, 3, 1)), plain = went(() => {});
+  ok("RESTART, JUMP 1 and JUMP PG 1 on the first step play it and go on: the playhead is not held on one step; RESTART on step 4 still loops four",
+    restart === 16 && jump === 16 && jpg === 16 && loop4 === 4 && plain === 16, "steps visited: RESTART on 1: " + restart + ", JUMP 1 on 1: " + jump + ", JUMP PG 1 on 1: " + jpg + ", RESTART on 4: " + loop4 + ", none: " + plain);
+}
+{ // a step's value let go, a step emptied, and steps copied and pasted as the page does it (docs/M0-AUDIT.md 164)
+  const x = engine(); x.w_new(); x.byId = true;
+  const q = () => clipOf(x.model(), 1, 0), at = (s) => { const k = q(); return JSON.stringify([k.notes.filter((n) => n[0] === s).map((n) => n.slice(1)), (k.trigs.find((g) => g[0] === s) || []).slice(1), ((k.ghosts || []).find((g) => g[0] === s) || []).slice(1), k.locks.filter((l) => l[0] === s).map((l) => l.slice(1))]); };
+  x.w_noteput(1, 0, 2, 60, 77, 48); x.w_noteput(1, 0, 2, 64, 90, 12); x.w_noteedit(1, 0, 2, 60, 3, -5);
+  x.w_trig(1, 0, 2, 0, 40); x.w_trig(1, 0, 2, 2, 3); x.w_trig(1, 0, 2, 3, 4); x.w_trig(1, 0, 2, 5, 1);
+  const src = x.model().tracks[1].devices.find((d) => d.role === "src");
+  x.w_lockput(1, 0, 2, src.id, 0, 0.25); const lockOk = x.last.ok;
+  x.w_noteedit(1, 0, 5, -1, 0, 33); x.w_trig(1, 0, 5, 0, 60);      // step 6: no note, a velocity and a chance of its own
+  const two = at(2), five = at(5), deflen = (() => { x.w_noteput(1, 0, 9, 50, 100, 0); const l = q().notes.find((n) => n[0] === 9)[4]; x.w_stepclear(1, 0, 9); return l; })();
+  const cb = stepsTake(q(), [2, 5]);
+  for (const m of stepsPut(cb, 1, 0, 10, 16, true)) x[m[0]](...m.slice(1));
+  const fits = at(10) === two && at(13) === five && at(2) === two;
+  for (const m of stepsPut(cb, 1, 0, 14, 16, true)) x[m[0]](...m.slice(1));      // the second of them would be step 18 of 16: left
+  const edge = at(14) === two && q().notes.every((n) => n[0] < 16);
+  ok("steps copied and pasted are the same steps: notes, offset, trig values, a step's own values, locks; one past the clip's end is left", lockOk && fits && edge && cb.length === 2 && cb[1].off === 3, "step 3: " + two + "; step 6: " + five);
+  x.w_stepunset(1, 0, 10, 0); x.w_stepunset(1, 0, 10, 2); x.w_stepunset(1, 0, 10, 3); x.w_stepunset(1, 0, 10, 7, 60); x.w_stepunset(1, 0, 10, 8); x.w_stepunset(1, 0, 10, 9);
+  const n10 = q().notes.filter((n) => n[0] === 10).sort((a, b) => a[2] - b[2]), g10 = q().trigs.find((g) => g[0] === 10) || [10, 100, 0, 1, 0, 1, 0];
+  x.w_stepunset(1, 0, 13, 7); x.w_stepunset(1, 0, 13, 0);
+  const g13 = at(13);
+  ok("a value of a step let go is the track's own again: chance, ratchet, function, one note's velocity, the notes' length and offset; a step with no note loses its own",
+    n10.length === 2 && n10[0][3] === 100 && n10[1][3] === 90 && n10.every((n) => n[4] === deflen && n[1] === 0) && g10[1] === 100 && g10[3] === 1 && g10[4] === 0 && (g10[6] & 1) === 1 && g13 === "[[],[],[],[]]",
+    "step 11's notes " + JSON.stringify(n10) + ", its trig " + JSON.stringify(g10) + " (the track's own length " + deflen + "); step 14 " + g13);
+  x.w_stepclear(1, 0, 2);
+  ok("a step cleared has no note, no value and no lock left", at(2) === "[[],[],[],[]]", at(2));
+  { // a kit: cut, copied and pasted for one pad alone (the owner's). Track 1 of a new project is a kit
+    const y = engine(); y.w_new(); y.byId = true;
+    const L = y.model().tracks[0].devices, ctx = (pad) => ({ pitch: 36 + pad, ids: [L.find((d) => d.role === "pad" && d.at === pad), ...L.filter((d) => d.role === "layer" && d.pad === pad), L.find((d) => d.role === "strip" && d.at === pad)].filter(Boolean).map((d) => d.id) });
+    const kq = () => clipOf(y.model(), 0, 1), run = (list) => { for (const m of list) y[m[0]](...m.slice(1)); };
+    const ns = (st) => kq().notes.filter((n) => n[0] === st).map((n) => n[2] + ":" + n[3]).sort().join(" "), tg = (st) => (kq().trigs.find((g) => g[0] === st) || []).slice(1, 4).join(","), lk = (st) => kq().locks.filter((l) => l[0] === st).map((l) => l[1] + "/" + l[2]).sort().join(" ");
+    const kick = ctx(0), snare = ctx(1);
+    y.w_noteput(0, 1, 2, 36, 111, 24); y.w_noteput(0, 1, 2, 37, 90, 24); y.w_trig(0, 1, 2, 0, 40);       // step 3: the kick and the snare, a chance of 40
+    y.w_lockput(0, 1, 2, kick.ids[0], 0, 0.3); const l1 = y.last.ok; y.w_lockput(0, 1, 2, snare.ids[0], 0, 0.6); const l2 = y.last.ok;
+    y.w_noteput(0, 1, 6, 37, 80, 24); y.w_trig(0, 1, 6, 2, 3);                                          // step 7: the snare alone, three ratchets
+    const cb = stepsTake(kq(), [2], kick);
+    const took = cb[0].pad === 36 && cb[0].notes.length === 1 && cb[0].notes[0][0] === 36 && cb[0].locks.length === 1 && cb[0].locks[0][0] === kick.ids[0];
+    run(stepsPut(cb, 0, 1, 6, 16, true, { ...kick, q: kq() }));                                          // onto step 7, where the snare is: the snare and the step's values stay
+    const beside = ns(6) === "36:111 37:80" && tg(6) === "100,0,3" && lk(6) === kick.ids[0] + "/0";
+    run(stepsPut(cb, 0, 1, 10, 16, true, { ...kick, q: kq() }));                                         // onto an empty step: the step's values come too
+    const alone = ns(10) === "36:111" && tg(10) === "40,0,1" && lk(10) === kick.ids[0] + "/0";
+    run(stepsPut(cb, 0, 1, 12, 16, true, { ...snare, q: kq() }));                                        // onto another pad: its note there, the kick's lock stays behind
+    const other = ns(12) === "37:111" && lk(12) === "";
+    run(stepsCut(kq(), 0, 1, [2], kick));                                                                // cut where the snare is too: the snare, its lock and the step's chance stay
+    const cut = ns(2) === "37:90" && tg(2) === "40,0,1" && lk(2) === snare.ids[0] + "/0";
+    run(stepsCut(kq(), 0, 1, [10], kick));                                                               // cut where nobody else is: the step is empty
+    const last = ns(10) === "" && tg(10) === "" && lk(10) === "";
+    ok("a kit's step is taken, pasted and cut for one pad alone: the other pads' notes and locks stay, the step's values go and come only where no other pad plays, a lock is pasted only onto its own pad",
+      l1 && l2 && took && beside && alone && other && cut && last, JSON.stringify({ l1, l2, took, beside, alone, other, cut, last, s7: ns(6) + " | " + tg(6) + " | " + lk(6), s11: ns(10) + " | " + tg(10), s13: ns(12) + " | " + lk(12), s3: ns(2) + " | " + tg(2) + " | " + lk(2) }));
+  }
+  const g = gesture(), k = { t: 1, c: 0 };                // (seen in the page: Delete after a paste was undone with the paste, the two one step)
+  ok("a step cleared and a value let go are edits of a clip: the first of a press or a key is a step for undo, the next goes on with it",
+    g.flags("STEP_CLEAR", k) === 0 && g.flags("STEP_UNSET", k) === 1 && (g.begin(), g.flags("STEP_UNSET", k)) === 0);
 }
 console.log(failed ? failed + " FAILED" : "all passed");
 process.exit(failed ? 1 : 0);

@@ -1,0 +1,45 @@
+# A kit's step copied, cut and pasted for the chosen pad alone (docs/M0-AUDIT.md 164; the owner: "on both move and the
+# GUI it should take only the pad"). The other pads on the step keep their notes
+speech 1
+expect type=2
+step 3                  # pad 1 on step 3
+pad 2 100               # pad 2 chosen
+pad 2 0
+wait 400
+step 3                  # pad 2 on step 3 too, and alone on step 7
+step 7
+expect nn=3
+pad 1 100               # pad 1 again
+pad 1 0
+wait 400
+state start
+cc 60 127               # Copy and step 3: pad 1's note
+step 3
+said Step 3 copied
+step 7                  # pad 1 has nothing on step 7: pasted there, beside pad 2's
+said Step 7 pasted
+cc 60 0
+wait 100
+expect nn=4
+state pasted
+cc 119 127              # Delete and step 3: pad 1's note cut. Pad 2's stays on the step
+step 3
+said Step 3 cut
+expect nn=3
+step 11                 # right after a cut: pasted here
+said Step 11 pasted
+cc 119 0
+wait 100
+expect nn=4
+state cut
+pad 2 100               # pad 2: its two notes are where they were
+pad 2 0
+wait 400
+state pad2
+cc 119 127              # Delete and step 7, for pad 2: pad 1's pasted note stays
+step 7
+said Step 7 cut
+cc 119 0
+wait 100
+expect nn=3
+state end

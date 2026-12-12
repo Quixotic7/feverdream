@@ -130,7 +130,16 @@ int main(int argc, char **argv)
             else if (!fd_intro_file(a)) { printf("FAIL line %d: no picture in %s\n", ln, a); fails++; }
         }
         else if (!strcmp(cmd, "shot")) printf("shot %-18s %5d dots lit, %u ms\n", a, shot(argv[2], a), (unsigned)now);
-        else if (!strcmp(cmd, "drew") || !strcmp(cmd, "nodrew")) {    /* drew WORDS: the screen now shows them, whole, in the small face (nodrew: it does not) */
+        else if (!strcmp(cmd, "lit")) {                 /* lit N: the screen now has N of its dots lit, or more (a picture is there, not only its words) */
+            int i, n = 0;
+            fd_frame(screen, now);
+            for (i = 0; i < 128 * 64; i++)
+                n += (screen[(i / 128 / 8) * 128 + i % 128] >> ((i / 128) & 7)) & 1;
+            if (n < atoi(a)) {
+                printf("FAIL line %d: %d dots lit, fewer than %s\n", ln, n, a);
+                fails++;
+            }
+        } else if (!strcmp(cmd, "drew") || !strcmp(cmd, "nodrew")) {    /* drew WORDS: the screen now shows them, whole, in the small face (nodrew: it does not) */
             const char *want = strstr(line, "drew") + 5;
             char w[120];
             int had;

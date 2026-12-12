@@ -156,6 +156,8 @@ static void session(void)
     C(FC_TRIG_SET, 7, 2, 12, 6, 1, 0);
     C(FC_NOTE_PUT, 7, 2, 14, 55, 100, 0);
     C(FC_STEP_CLEAR, 7, 2, 14, 0, 0, 0);                /* .. a step emptied .. */
+    C(FC_STEP_UNSET, 7, 2, 5, 0, -1, 0);                /* .. a step's chance let go, and its notes' own velocity .. */
+    C(FC_STEP_UNSET, 7, 2, 5, 7, -1, 0);
     C(FC_CLIP_SPAN, 7, 2, 1, 40, 5, 0);                 /* .. and where the clip loops */
     C(FC_CLIP_LEN, 7, 2, 24, 0, 0, 0);
     cmd(FC_CLIP_NAME, 7, 2, -1, -1, 0, 0, 0, 0, "BELLS", 5, 0);
@@ -246,6 +248,9 @@ static void session(void)
     C(FC_ARR_PUT, 0, -1, 4, 2, 5, 0);
     C(FC_ARR_MOVE, 1, -1, 3, 8, 3, 0);
     C(FC_ARR_DEL, 0, -1, 7, 0, 0, 0);
+    C(FC_ARR_LANE, 1, -1, 0, MX_LEVEL, 16, 0.5f);         /* a point of a lane on the timeline, and how a clip's lane of the mixer plays (docs/M0-AUDIT.md 154) */
+    C(FC_ARR_LANE, 1, -1, 0, MX_LMUTE, 24, 1.0f);
+    C(FC_LANE_MODE, 1, 0, MX_LEVEL, LANE_GLIDE, (int)P.t[1].id_mix, 0);
     C(FC_LAUNCH, 7, 2, 0, 0, 0, 0);
     C(FC_LAUNCH, 6, 4, 4, 0, 0, 0);
     C(FC_LAUNCH, 6, 5, 2, 0, 0, 0);

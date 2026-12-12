@@ -17,7 +17,8 @@ open http://localhost:7730/. That version is being designed first; see [docs/WEB
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | how it is built, and in what order |
 | `design/feverdream.movedesign.json` | the same design as layouts; open it in [Ableton Move Designer](https://quixotic7.github.io/abletonmovedesigner/) (Import) |
 
-| [The design site](https://quixotic7.github.io/feverdream/) (`design/site/`) | the design as an interactive site: the Move state by state, a playable device belt, screens, grammar, sequencing, architecture, decisions |
+| [The site](https://quixotic7.github.io/feverdream/) (`site/`) | what Fever Dream is, how to download and install the newest beta, every beta in short, and the manual with every device |
+| The design site (`design/site/`) | the design as an interactive site: the Move state by state, a playable device belt, screens, grammar, sequencing, architecture, decisions. Served from this folder; no longer published |
 
 ![Screens](docs/img/sheet.png)
 
@@ -28,7 +29,20 @@ python3 design/tools/site.py
 ```
 
 Then serve `design/site/` with any static server, for example `python3 -m http.server --directory design/site`.
-A push to `main` that changes `design/site/` publishes it to GitHub Pages.
+
+**The site** (`site/`) is plain files with no build step: `python3 -m http.server --directory site`. A push to
+`main` that changes `site/` publishes it to GitHub Pages, and so does a finished release. What it says about the
+devices and the betas is written from the product:
+
+```bash
+make web && node tools/site_data.mjs    # site/data: every device with its help (web/js/help.js), and the betas from the tags
+python3 -I tools/site_fonts.py          # site/fonts: the page's two pixel faces as fonts (needs fontTools)
+```
+
+Run the first again when a device or its help changes. A device's picture is `site/img/dev/<kind>-<name>.png`,
+taken from the running page a dot a pixel (`fdSelfTest.shots()` posts each device's to a local receiver); a device
+without one is shown by its words alone. The betas are also read from the tags as the site is
+published, and from GitHub as the install page opens, so a new beta shows without a commit.
 
 The screen pictures and the board are generated:
 
@@ -48,6 +62,10 @@ scripts/deploy.sh            # copy to ableton@move.local; then start it from Sc
 scripts/deploy.sh --test     # .. or start it with the test hook on, SILENT (--test 5: at 5% of the output)
 scripts/unit.sh run tests/smoke.txt     # play a simulator script on the unit; its real screens into build/unit
 ```
+
+A beta is released by its tag: `git tag -a beta-N -m "what is new"`, then `git push origin beta-N`. GitHub builds the
+module from that commit and puts `feverdream-module.tar.gz` on the Releases page as a pre-release
+(`.github/workflows/release.yml`).
 
 While it runs, Move's own software is stopped. **Shift + Step 2, then Exit to Move** leaves; the power button
 opens the same menu. The project is kept in `/data/UserData/feverdream/project.json` and saved three seconds after

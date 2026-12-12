@@ -84,7 +84,7 @@ tested.
 | 2, 4 | Track types incl. audio and MIDI | PARTIAL | Synth, sampler, kit. No audio track, no external MIDI track |
 | 2, 4 | Chain of enabled, swappable devices | PARTIAL | Fold, swap, power, reorder work in the page. Underneath it is fixed slots, not instances |
 | 4 | Device contract: type id, version, ports, instance id, typed parameters, cost | PARTIAL | Parameter tables are good and reusable. No type id, version, ports, instance id, cost, or module functions |
-| 6.1 | 16 pages x 16 steps | WORKS | 256 steps, 768 notes and 96 locks a clip |
+| 6.1 | 16 pages x 16 steps | WORKS | 256 steps, 768 notes and 256 locks a clip (96 until section 154) |
 | 6.1 | Notes, length, velocity, ratchet, micro timing, slide | WORKS | Notes are events on steps with a micro offset |
 | 6.1 | Conditions, chance | WORKS | 44 conditions (ratios, fill, previous, neighbour, first) and a percent |
 | 6.1 | Directions, per-clip rate | WORKS | Forward, reverse, pendulum, random; 8 rates and a triplet feel |
@@ -8494,3 +8494,915 @@ EVIL's registers and QUARTET's PATCH draw no instruction: it is in the Info box.
 Left: other instruction sentences still drawn in the page (ZONES with no zone chosen, ARP with none, MONITOR, MAP,
 TUMBLE); DUO LEAD's sound differs a little with the size of the blocks; GRIII's voice numbers (RATE, ROTATE,
 LENGTH, NOTE, V LOW, V HIGH) cannot be set on the Move.
+
+## 154. The sequencer boards: lanes that play by themselves, locks on the mixer, lanes on the timeline
+
+The engine part of the owner's sequencer drawings (docs/mockups/32-seq-automation.png and 33-seq-record-buttons.png);
+the page part of the six boards (28 to 33) is in web/js/main.js beside the drawings it names.
+
+**A lane's way of playing.** The locks of one value of one device in a clip are its lane, and a lane plays one of
+four ways (core.h, `LANE_*`; `fd_lmode`, sixteen a clip, only those not TRIG are kept). TRIG is what locks were: read
+when a note or a ghost step fires. STEP holds the value for its own step and lets go; HOLD holds it to the next lock;
+GLIDE moves in a line from lock to lock, round the loop. The three play by themselves, with no note: `m_lanes_at`
+gives each lane's value at the playhead, `q_process` calls `d_lanes` for every stretch of 32 frames, and it goes to
+the inserts and the mixer (`x_lanes`) and to the voices that sound (a synth's `lockw`, a kit's sampler voices). Every
+reader of locks goes through `m_locks_at`. GLIDE moves between steps only when the clip plays forward; other
+directions move a step at a time. A lane plays by itself only on the step sequencer. `LANE_MODE` (108) sets it; the
+project file keeps `"lmodes"`. A knob moved while recording sets its lane to GLIDE (HOLD for a stepped value), one
+lock a step, as the owner chose.
+
+**Locks on the mixer.** Level, pan and the two sends are lockable (`PF_LOCK`; the mixer's device type has `lock`),
+under the mixer's own id, and `MX_LMUTE` is a mute that is only ever a lock. `FD_NL` is 256 (was 96).
+
+**Lanes on the timeline.** A track has points along the arrangement (`fd_apt`, 512 a track: a sixteenth, which of
+the mixer's five, a value). While the arrangement plays, a value moves in a line from point to point and the mute
+jumps (`m_apt_all`, `x_mix_arr`), under a clip's own locks and lanes. While the session is recorded into the
+arrangement, a move of the mixer or of the mute puts a point where the timeline's clock is, and takes out the older
+points the take passes over (`arr_write`); it is not written into the clip. `ARR_LANE` (109) puts, takes out and
+clears; the project file keeps `"alane"`. In the page each lane that has points is a row under its track in the
+arrange view; a right-click clears it.
+
+Checked: tools/seqtest.c (`test_locklanes`, `test_timeline`), web/test.mjs (a lane from the page's commands; a
+timeline lane from the page's commands), and in the page by hand, silent. Not heard by ear.
+
+Left: the Move has no place to choose a lane's way of playing or to see a timeline lane (it plays both); a point on
+the timeline cannot be drawn or dragged in the page, only recorded and cleared; on a kit only sampler pads follow a
+lane between notes; pressing Mute while a clip records is not written into the clip.
+
+## 155. A drag is a knob's turn, both ways; the step's card opens from a tall bar
+
+The owner's rule: every knob and number in the page takes a drag up or right for more, down or left for less
+(`upOf`, web/js/main.js). The knob itself (`turn`) took up and down only, as did the number boxes (tempo, clip
+length, lane length, zone numbers, effect numbers, a trig's fields); the small bars (a layer's level, chance and
+delay, a mixer's pan and sends, BAKE's velocity and tail, TRANSPOSE) took a drag across only. All take both now.
+What follows the pointer is left as it was: faders, markers on a waveform, X-Y pictures, bars of steps.
+
+The step's card (velocity, length, nudge, chance, ratchet): a picture was the place under the pointer; it is now
+turned as a knob is, from the value it has, and a double-click is its first value (`asKnob`). The card is opened and
+shut by a bar as tall as the device, at the right of the notes in hand (`seqCardBar`, the owner's sketch): dark with
+its arrow to the right when shut, the track's colour with its arrow back when open. The notes in hand stay where
+they are with the card open; the card no longer has a fold mark of its own.
+
+Checked in the page by hand, silent: tempo, a sampler's TUNE, and the card's five pictures, each way.
+
+In the large view every step is one colour: no lighter cell on the first step of each four, no box round a chosen
+step's cells. A bar two pixels high over a column says what it is: grey over the first of each four, bright over a
+chosen step (`seqTopMarks`), over the rows and again over the lanes. The device in the rack is as it was.
+
+## 156. The step device: ghost values, a step moved by a drag, pages that loop, the dice
+
+All the owner's, asked for one after another while the page was in hand. The page only: the Move has no screen for
+any of it yet, and its engine part (ghost values) is ready for one.
+
+**Step Preview.** An icon alone on the device's title (the loudspeaker Pad Preview has), off at first. With it on, a
+step chosen is heard once as it would play, as a step held on the Move is (`FC_AUDITION`, `w_audition`).
+
+**A value is drawn straight in, on any step.** In a row of bars (velocity, length, nudge, chance) a drag sets what it
+passes and chooses nothing. On a step with no note the value is the step's own: a ghost step. It plays nothing, it is
+drawn dimmer, and a note put on the step later takes it. The engine keeps three more values with a step's trig
+(`fd_trig`: `gvel`, `glen`, `gmicro`, 0 for none); `NOTE_EDIT` with pitch -1 sets them; `NOTE_TOGGLE` and `NOTE_PUT`
+give them to the note they add (on a kit, to the first note of an empty step); a note's own value edited takes the
+step's ghost of it away. `NOTE_PUT` no longer puts the track's first trig over a trig value set on the empty step.
+The project file has them as `"ghosts":[[step,velocity,length,offset],..]` in a clip, written only when there are
+some: a file without the key reads as before, and an older build reads a file with it and drops the key. The step's
+card shows and turns them too. Tests: `test_ghost` (tools/seqtest.c), and web/test.mjs for the page's copy.
+
+**A step dragged up or down in the NOTE row moves its notes**, a semitone every four points. With SCALE lit (Scale
+Lock, beside the row's names, shown in that row only) it moves a place of the track's scale a notch, so C E G in C
+major goes to D F A; a note outside the scale is taken as the scale's note under it. A click still fills or clears,
+a hold still chooses. With a finger a drag across still chooses steps, and up or down moves.
+
+**Pages as the Move's Loop button has them.** A click shows a page; a double-click loops it alone, and again loops the
+whole clip; a drag across pages loops just those (`CLIP_SPAN`, `w_clipspan`). A page outside the loop is drawn hollow:
+kept, written, not played. For this the page takes a clip's steps as far as they reach (js/view.js, `len`), where it
+took the loop's length; with the loop the whole clip, as every clip is made, the two are the same. On the clip's last
+page, when its loop ends there, the end under the steps' numbers is dragged: the page is that many steps long.
+Not changed: the clip editor's length box still sets the loop's length from where the loop begins.
+
+**Direction** is four pictures under the notes in hand (forward, reverse, there and back, random), the one in use lit;
+its word is gone from the step sequencer's title. A kit's lanes keep theirs where it was.
+
+**In a tall column the blocks of a condition and of a ratchet stand one over another** (`sqStack`), the first on top.
+A function has two buttons: its picture, and under it (beside it in the large view, where there is room) its amount
+when it takes one. Each is dragged as a knob; the amount's click is one more, its double-click 1.
+
+**The dice.** An icon on the title: a click rolls the row shown over the page of steps shown, a hold rolls every row,
+and the dice tumble while held. Only steps with notes; the notes move through the track's scale about where the
+page's notes are, a chord keeping its shape; a kit's notes are its pads and stay. One press is one step of undo. The
+large view shows every row, so its ROLL rolls every row.
+
+Checked in the page by hand, silent: each of the above once, on a bass track. Not checked: a kit track, a finger,
+anything by ear.
+
+## 157. The step device: what a drag is changing, the dice's two rolls, a keyboard that is played, GEN and TOOLS
+
+The owner's, on the device of 156, built as asked. Page only (web/js/main.js); nothing in the engine.
+
+**What a drag is changing is shown large** (`seqLive`): the step, what of it, and its value now, in the notes' box at
+the right of the steps and on the card's top line, while the hand is on it. Every row and every lane sets it. A step
+moved by a drag in the NOTE row is chosen by that drag, and the box shows how far: `+5 SEMITONES`, `-2 IN SCALE`. No
+outline is drawn round a column as it is painted.
+
+**In the rack every column is one colour**; every fourth step has the 2-point bar over it that the large view has
+(`seqTopMarks`), and a chosen step's bar is white.
+
+**Direction** is a row of its own, under the device's title and over the notes' box, which is that much shorter.
+
+**The dice's two rolls are told apart.** A click tumbles them for a third of a second in the track's colour. A hold
+rolls every row once: the dice turn white, a bright band crosses the steps, the notes' box says EVERY ROW, ALL,
+ROLLED, and the dice stop by themselves though the button is still held. The large view has a dice at the left of
+each row's name: a click rolls that row, a hold every row, with the same band over all the rows.
+
+**The little keyboard in the notes' box** is seven white keys and five black, every key a plain rectangle (`sqPiano`),
+and it is played: a key is heard through the engine and is the note in hand; with Shift it joins the chord in hand, or
+leaves it. With a step chosen a key goes into it or comes out, as any key does.
+
+**The card has three tabs** (mock-up 34, approved but for the keyboard): STEP, the card as it was; GEN; TOOLS. One bar
+at the card's top left; the chosen step's name is at the right end of the same line.
+
+GEN draws a shape over the page's steps and writes it to the row shown over the steps (`seqGen`, `genWrite`). Six
+shapes: RAMP (low, high, curve), WAVE (low, high, cycles, phase), STAIR (low, high, stairs, cycles), RANDOM (low,
+high), WALK (low, high, stride), EUCLID (hits, rotate). The picture in the middle is dragged, up and down for HIGH
+(Euclid: the hits), across for the shape's own turn; a click on it writes it as shown. What is turned is written at
+once; a press is one step of undo; a tab or a shape chosen writes nothing. EMPTY TOO writes steps with no note as
+ghost steps. The dice draw RANDOM and WALK again. On the NOTE row LOW and HIGH are notes and a step's chord is moved
+through the track's scale, keeping its shape; EUCLID is that row's alone and puts the notes in hand on each hit in
+place of the page's notes (a kit: the chosen pad's). FN takes RANDOM only.
+
+Read into the mock-up, where it did not say: across the picture is PHASE for the wave, CURVE for the ramp, STAIRS for
+the stair, STRIDE for the walk and nothing for RANDOM; EMPTY TOO is dark on the NOTE row (a step has no ghost note);
+a condition's LOW may be NONE; a kit's pad is not moved by a shape. Euclid on the page is done by the page with
+`NOTE_DEL` and `NOTE_PUT`, since the engine's own tool spreads one pitch over the whole loop and has no turn.
+
+TOOLS is the engine's `STEP_TOOL` over the clip's loop (`seqTools`), six cells, each with the page as it was in grey
+over the page as the tool leaves it: ROTATE and SHIFT (dragged, a step a notch), DENSITY (dragged: up fills, down
+thins, its value the share of steps with the note), EUCLID (dragged: so many notes), REVERSE and INVERT (a click, the
+lower row showing what the click will leave). Rotate, shift and reverse move whole steps; the others work on the last
+note played, or a kit's chosen pad.
+
+Checked in the page by hand, silent, on a bass track: a transpose's +5 and its chosen step, a painted velocity's
+readout, both rolls of the dice, the keyboard (a note, then a second with Shift, put on a step), a wave written to
+velocity from the picture and from two knobs, Euclid on the note row, each of the six tools, a row's dice and the GEN
+tab in the large view. Not checked: a kit track, a finger, anything by ear, the shapes other than the wave and Euclid
+on any row, the lanes' readout. The Move has none of this: it has no screen for it.
+
+## 158. A step's length to 32 steps; GEN and TOOLS on the page shown or on every page
+
+The owner's, on 157.
+
+**A step's length goes to 32 steps.** The engine always took it (`NOTE_EDIT` keeps a length up to the clip's own); the
+page stopped at four. A length now has 44 places (`LENS`, `lenIx`, web/js/main.js): a quarter of a step to four steps
+by quarters, then whole steps to 32. The LEN row's columns, the card's LEN picture and the generator's LOW and HIGH go
+by the place, so a short note is not lost at the foot of a long scale. The card's picture lays the note across four
+steps, and across eight, sixteen or 32 as it grows past them. The card's double-click now gives one step (it gave a
+sixth of one: the default went by the knob's own count).
+
+**The scope: PAGE or ALL**, one bar beside the card's tabs, shown on GEN and TOOLS and kept for both (`ui.seqScope`,
+`seqSpan`). PAGE is the page of steps shown. ALL: GEN lays its shape once over every step the clip has (cycles are
+then to the clip, hits and turn go as far as its steps), and its picture shows them all side by side, the page shown
+marked white over them; TOOLS works over the clip's loop, as the engine's tools always did.
+
+For TOOLS on one page the engine's tool takes a page: `STEP_TOOL`'s v, 0 the loop, 1 and up that page of the clip
+alone (`m_tool_span`, core/model.c): its sixteen steps, or as far as the clip goes on it. A page turned keeps its notes
+on the page. A page the clip does not have is refused. Tests: tools/seqtest.c, three under `test_tools`.
+
+Checked in the page by hand, silent, on a bass track of four pages: a wave over all four, REVERSE on page 1 alone,
+ROTATE over the loop, a length of 31 steps drawn on a step. Not checked: by ear that a note of 32 steps sounds that
+long, a kit track, a finger. The Move's Tools belt still works over the loop alone.
+
+## 159. Five faults from the review of 11 December, each seen before it was mended
+
+The review (docs/QA-REPORT-2026-12-11.md) named eight things to fix first. Its first, the socket anyone on the
+network can reach, is held back at the user's word. F2 to F6 are mended here; each was made to happen first, and the
+check that showed it is kept.
+
+**F5. A rack onto a kit left a second step of undo that spoiled the track.** `PRESET_LOAD` kept the track for undo
+(LOAD RACK) and then pushed a PRESET step as well, a synth's chain written over what was now a kit. Seen: a test in
+tools/devtest.c, a rack loaded onto a kit and undo twice, failed (the second undo undid the rack again, not the step
+before it). Now the PRESET step is pushed only for a preset that is not a chain (core/cmd.c). The test passes.
+
+**F6. A note that stuck, three ways.**
+- The page, a key held as the window loses focus: `blur` cleared its list of held keys and sent no note off. Seen in
+  the page: the key's note went out, no release followed, the track's meter stayed up. Now every held key is released
+  first (web/js/main.js).
+- The page, two fingers put down together: the second finger's arrival dropped the first's press without ending it.
+  Seen the same way, with two touch events at once. Now the first is ended as a press broken off is (`release(true)`).
+  Left as it is: a second finger later than a quarter second is the Cmd finger, so two notes cannot be played by
+  touch at all. That is the design, not this fault.
+- The Move, a pad held as Sample is pressed: in Sampling the pad's release went to Sampling alone, and its note never
+  ended. Seen on the simulator: tests/qa159.txt failed twice (a voice left sounding; the next step's press read as a
+  hold). Now the release is the pad's as well (core/ctl.c).
+
+**F2. One error while drawing froze the page for good.** The frame was drawn with nothing around it: an error left
+the canvas clipped and transformed, the frame half done, and the same error came again on every frame after. Seen: a
+library file whose preset had a number where its kind's name belongs; the browser's list threw on it at every frame
+and no click did anything again. Two changes. A library's `kind` and `of` are taken only as words
+(web/js/library.js; a check in web/test.mjs). And the frame is drawn inside a guard (`draw` around `drawAll`): an
+error is written to the page's log once, the canvas is put right, a line across the foot says part of the screen
+could not be drawn and that Cmd+S still saves, and the next frame is tried as usual. Seen with an error forced into
+the canvas's own calls: the line is spoken, and when the error stops the page goes on. The line's wording and its red
+foot are the builder's reading: there is no mock-up for them.
+
+**F4. The Move's own controls made the sound wait for a file.** `fd_ctl_cmd` prepared every command under the lock
+the sound is made under, and preparing TRIM, NORMALIZE, a slice, a bake put away or a track's copy copies the sound,
+and for the first four works it out anew and writes its file. Seen: tools/locktest.c runs the app with its two
+threads and times every block; NORMALIZE of a minute of sound from the Move's Tools list kept one block waiting
+125 ms on a desk computer (a block is 2.9 ms). Now a command whose preparing does work (`fd_cmd_heavy`, kept beside
+`fd_cmd_prepare`) is prepared with the lock given back. The project stands still meanwhile: the commands of a page,
+which the sound's thread applies between blocks, wait until this one has been (`fd_cross_hold`). After: 0.2 to 1 ms.
+
+**F3. A page's pictures were worked out by the sound's thread.** With a page beside the Move, the sound's thread
+worked out each effect's picture between two blocks: SPECTRUM's transform (to 16384 points), EQ 8's, SCOPE's kinds.
+Seen: the same test, a SPECTRUM at its largest block, 0.5 to 1 ms of the sound's thread for each picture on a desk
+computer, a third of a block; the Move is several times slower. Now the sound's thread hands the job back marked
+`held` and the server works the pictures out in its own thread (plat/net/serve.c). Two things make that safe:
+- no command is applied while a held job's pictures are worked out (`fd_cross_pics`), so no device is changed or
+  taken away under the one reading it. The Move's own side, which applies commands under the lock itself, waits for
+  it with the lock given back (`fd_ctl_cmd`, `cmd_lock` in core/app.c). The commands of playing do not wait
+  (`fd_cmd_plays`: a note, the clock, a clip launched, a value turned): they can change no device, and a pad is
+  never kept from sounding by a picture. An asker that never says it is done is given up on after 128 blocks, a
+  third of a second.
+- a job is handed back held only when the effects' states are the project's as it stands (`x_plan_current`): not in
+  a block where a device was just taken out and its state is about to be given back. And while the server works the
+  pictures out it holds the trash (`d_trash_hold`), so nothing given back is freed under it whatever else goes wrong.
+- what the asking moves (the averages, the kinds' motion) and the room it is worked out in are one for each who asks
+  (`VA`, `x_view_asker`): the Move's screen and the server no longer share them, so neither spoils the other's.
+The test runs the three together for three seconds, pictures, a page's commands and the Move's own changes of the very
+device the picture is of, and was also run once built with the address and undefined-behaviour checkers: clean.
+
+**Not mended, and known.**
+- The Move's own screen still worked its pictures out under the lock: mended next, 160.
+- In the browser the engine's pictures are still made inside the worklet's `process` (web/js/worklet.js).
+- A sound's memory read by a command being prepared is not guarded against another thread letting go of that same
+  sound at that moment (a page replacing a pad's sound while the Move trims it): as it was for a page's commands.
+- A command from the Move's controls that is not one of playing (an effect added, a preset loaded, undo) waits, at
+  the most the time a picture takes, while a page shows such pictures.
+
+Checked: `make check` (1382 ok, none failed), `make lock-test`, the page by hand, silent. On the Move, installed
+and silent: it runs, a page linked to it is sent the project and its pictures move, and no transfer came late after
+the three at launch, with the page or without. Not checked: any of it by ear; the times on the Move itself (those
+above are a desk computer's); NORMALIZE of a long sound, the held pad in Sampling, or a SPECTRUM shown by a page, on
+the Move (its project is the owner's, its chosen track a synth: nothing was added to it).
+
+## 160. The Move's own screen: its pictures no longer keep the sound waiting
+
+Left open by 159, and asked for by the owner the same day, with the Move given over to testing. All the figures here
+are the Move's own: the longest block and the 99th of a hundred, as shares of a block's 2.9 ms, read from the test
+hook's state line over ten-second windows, silent, on a new project (the owner's data set aside and put back after).
+
+**Seen first, on the Move, with the build of 159.**
+- A SPECTRUM at its largest block (16384) and fastest REFRESH open on the Move's screen, nothing playing: the 99th
+  went from 13% to 63%, the longest from 15-18% to 86%, and 28 blocks past 70% were counted in three quarters of a minute.
+- By chance, a second thing of the same family: a kit pad holding a sound of 16 seconds, chosen, nothing playing: the
+  99th 48%, the longest 55%, against 14% and 17% with the kick chosen.
+
+**The pictures (core/fx.c, core/app.c).** The Move's side draws its screen, and runs its controls, holding the lock
+the sound is made under. While it does it is frozen (`x_view_freeze`): a SCOPE's picture asked for is the one last
+worked out, a SPECTRUM's or EQ 8's is made from the last transform's reading, and what was asked for is noted. At the
+start of the next frame those are worked out afresh with the lock given back (`x_view_prime`, in `fd_frame`), guarded
+as a page's pictures are in 159: no page's command is applied meanwhile, the devices' states are the project's as it
+stands, and nothing given back is freed. Where one of those does not hold, the last picture stays a frame. Nothing is
+frozen where one thread does everything, so the page's own engine and the checks are as they were.
+
+**A sound's waveform (core/dsp.c).** `d_sample_peak_in` gives a picture one column, reading up to 64 frames spread
+over that column's part of the sound; a screen asks for 124 or 128 columns thirty times a second, and for a long
+sound none of that is in the processor's cache. The columns are now kept, for the last four pictures asked for: made
+whole the first time, then a sixteenth of the columns afresh each time, so a sound still being recorded or baked is
+all new again within half a second. The page's outline from a host (`w_tele`, worked out by the sound's thread) is
+the same function, and gains the same.
+
+**Measured after, on the Move.**
+
+| On the Move's screen or the page | 99th before | longest before | 99th after | longest after |
+|---|---|---|---|---|
+| SPECTRUM, 16384, nothing playing | 63% | 86% | 24% | 26-29% |
+| the same, two notes held | | | 24% | 26% |
+| a kit pad of 16 seconds chosen | 48% | 55% | 15% | 15-19% |
+| a page beside it showing that SPECTRUM and a SCOPE's FRACTAL, four notes held | | | 15% | 18% |
+| at rest, kick chosen | 14% | 15-18% | 11-14% | 13-17% |
+
+(With that SPECTRUM track chosen and the effects' list shown instead, the rest figure was 21-24% and 22-25%: the
+SPECTRUM on the screen now adds next to nothing to it.) No transfer came late in any of it after the one at launch.
+
+Also done on the Move, for 159, now that it could be: NORMALIZE of a grabbed sound of 16 seconds from the Tools
+list (5.6 MB written; no block past 70%, the longest 57% with that long pad still chosen, before the waveform was
+mended); the pad held as Sample is pressed (tests/qa159.txt, played on the Move: every expectation met); a page
+linked to the Move drawing the SPECTRUM's picture live from the server's thread.
+
+Checks: tools/locktest.c has one more, the Move's screen showing a live SPECTRUM (711 dots with nothing playing,
+2565 with two notes held) with its transform worked out with the lock given back. The screens' pictures in the
+simulator's scripts are dot for dot what they were.
+
+**Not mended, and known.**
+- The rest of the screen is still drawn under the lock, and EQ 8's curve (not its transform) is still worked out
+  there: small beside what is gone, not measured apart.
+- A picture's first frame, and a sound's waveform the first time it is shown, are worked out as before: once.
+- A sound being recorded or baked is drawn up to half a second behind.
+- In the browser the engine's pictures are still made inside the worklet's `process`.
+- Seen and left: after the Move starts again, the state line names a grabbed sound by its file
+  (`proj:GRAB_1_NORM-...`), not by its name. Whether the screen or the voice says it so was not looked at.
+
+Not checked: any of it by ear; EQ 8 and the SCOPE's kinds on the Move's screen, measured (they go the same way as
+SPECTRUM, and their pictures are checked in the simulator); a sound longer than 16 seconds.
+
+## 161. Lists by name, a value's locks off every step, and the last page's length kept
+
+Three things the owner asked for, after 160.
+
+**Devices and effects by name (web/js/main.js).** The browser's INSTRUMENTS (the sampler among them, each with its
+sounds under it), AUDIO FX and MIDI FX, and the lists a device's swap button and the add buttons open (an instrument's,
+an effect's, a MIDI effect's, ADD DEVICE) are in the order of their names: `byName`, and `effectKinds` and `mfxKinds`
+give them so. The drum synths and the sequencers were asked about after, and are by name too (the browser's DRUM
+SYNTHS and SEQUENCERS, a sequencer's swap list, a pad's swap list). Left as they were: the Move's own lists, the
+< and > on a drum synth's header (the next and the one before, in the engine's order), and a return's swap list,
+whose own three (DELAY, REVERB, CHORUS) stay first because three insert effects have the same names; the effects
+after them are by name.
+
+**A value's locks off every step.** With no step chosen, a right-click on a value that is locked somewhere in the
+chosen clip has REMOVE ALL LOCKS first in its list (`parLane`, `unlockAll`): the lock goes from every step of that
+clip, its lane with it, in one step of undo, and it is said with the count. With a step chosen the list is as it was
+(REMOVE LOCK, that step's). The Move has no way to take one value's lock off, by step or by clip, bar the pitch's: not
+added.
+
+**The last page's length is the clip's, and kept.** How many steps the loop's last page has (`m_clip_tail`, 1 to 16,
+read from the loop's length: nothing new is stored) now goes with the loop wherever it is put. Four pages with a last
+page of 3: page 2 looped alone plays 3 steps, the whole clip again ends on a page 4 of 3, pages 2 to 3 are 19 steps.
+- The Move (core/ctl.c): `loop_set` takes pages, so a page double-clicked, pages held together and TRIM all keep it;
+  a step put on a page past the loop reaches that page for as many steps. The two lower rows of pads in Loop Mode
+  already set the length of the loop's last page, whichever it is.
+- The page: the pages' strip (double-click, drag across, the clip's end dragged) keeps it, and says it; the handle
+  that is dragged under the steps is now on the loop's last page wherever that is, where it was only on the clip's.
+  On a page looped alone the steps past the handle are still drawn and can be written: they are kept, and play when
+  the loop is longer. Whether they should be drawn another way was not asked.
+- TRIM keeps it too, so a step on the last page past that length is outside the loop after a trim: the rule as
+  given, and worth a word if it is not what is wanted.
+
+Checks: tests/tail161.txt (the owner's case on the Move's controls, and the length set while a page loops alone),
+tests/pages.txt with the lengths the rule now gives, and in the page by hand: the same case through the strip and the
+handle (0/51 -> 1/3 -> 1/6 -> 0/54 -> 1/22), three locks of RESONANCE taken off at once and put back by one undo,
+and the lists read back in order. `make check`: 1384 ok, and again with the drum synths and sequencers sorted.
+
+## 162. A playhead held on one step; Shift and a click on a page
+
+The owner, after 161: playing with the step device's GEN and its tools while a clip plays, notes freeze, hold and
+repeat fast; and a run of pages can no longer be set to loop by a drag.
+
+**The freeze, seen first.** Nothing of it is in the edits: a clip rewritten while it plays, the way the generator does
+it (notes taken out, put in, moved in pitch, length and nudge, ratchets and chances set, a change every seventh
+block for sixteen bars), then emptied, leaves no note sounding on any of the twelve engines tried but two that sound the
+same with no edit at all (ELASTICAT, peak 0.23, and JUNE, 0.001: their own, not looked into here). It is in what the
+dice write on the FN row (a quarter of the steps one of the ten functions, as `seqRoll` has it). Of 200 such rolls in
+the engine, the playhead ended on ONE step for good in 15 and went round four steps or fewer in 64: RESTART on the
+first step, a JUMP or JUMP PG to where it stands. With a ratchet rolled on that step it is a note repeated fast, for
+good.
+
+**Mended (core/seq.c, `do_step`).** RESTART, JUMP or JUMP PG that would put the playhead on the step it is on plays
+the step and goes on. After: 0 of the same 200 rolls hold on one step. RESTART on step 4 still loops four steps:
+web/test.mjs has both.
+
+**Not mended, and the owner's to say.** 53 of the 200 rolls still keep the playhead on four steps or fewer: a
+RESTART or a JUMP back early in the page, two steps that send it to each other. That is what those functions do when
+they are put there by hand. Whether the dice and GEN should go on writing them is a question of the design, asked.
+
+**The pages.** The drag was not seen to fail: a drag across pages of the strip sets the loop to those pages by events
+made in the page and by the pointer itself, stopped and playing, with a whole last page and a short one (0/64 ->
+1/32 -> 0/64 -> 1/48). What the owner sees is not yet known. Shift or Cmd and a click on a page was never there; it
+is now: the loop reaches that page too, with every page between, since a loop is one run of pages.
+
+## 163. The dice held for a second and a half; FN rolled only when shown; SET ONLY
+
+The owner, on 162's question and after: the dice's hold "works too fast" (it rolled every row at the 300 ms hold
+window, so a slow click rewrote the page: the likeliest source of the functions and ratchets of 162); FN is not to be
+rolled with the rest unless it is the row in view; and Gen wants a scope of only the steps that have the row's value.
+Two questions were asked and answered: the scope is a switch of its own beside PAGE | ALL, and a roll of FN made on
+purpose may write any function.
+
+**The hold (web/js/main.js, `seqDiceBtn`, `seqCharge`, `seqChargeTick`, `seqDiceFx`).** A click still rolls the row
+shown, on the release. A hold shows nothing for the hold window, then builds until a second and a half after the
+press (`DICE_MS`), and only then rolls every row. Let go before, and nothing is rolled; it is said. While it builds:
+the dice fills from its foot in the track's colour and tumbles faster; the steps that will be rolled (those with
+notes) fill from the foot, restless; the well beside the steps says HOLD over a bar that fills. As it rolls (the
+owner, on the first version's band crossing the steps: "weak"; it "should be something flashy, quick, powerful"): the
+whole block of steps is solid white, the track's colour, white again, inside an eighth of a second, with a ring going
+out from it; then nothing. (A second version had every column split and leave after the flash; the owner: the bars
+"should be gone in an instant". They are not drawn.) The well says ROLLED. In the large view every dice whose row
+will be rolled fills, and the build stops above the FN row when FN is left.
+
+**FN.** A roll of every row leaves FN unless FN is the row shown; in the large view, unless the dice held is FN's
+own. Its ROLL button rolls every row but FN. A click on the dice with FN shown, and Gen on the FN row, write any of
+the ten functions, RESTART and the JUMPs too: the owner's choice, made knowing 162's count of short loops.
+
+**SET ONLY (`genIsSet`, `genSetAt`).** A switch beside PAGE | ALL, on the GEN tab alone. On, Gen writes only the
+steps of the page (or of every page) where the row shown has a value: a note for NOTE, VEL and LEN; a nudge off the
+grid; a chance under 100; a condition; a ratchet over 1; a function. A value on a step with no note counts. The
+steps are read as a press begins, so a function turned through NONE does not drop its step from the press. EMPTY TOO
+is dark while it is on; it is dark itself for EUCLID, which places notes. The pad draws the steps it leaves in grey.
+Tools do not take it, and the dice do not: they roll the page's steps with notes, as before.
+
+**Seen in the page** (track 2 of a new project, six steps with notes). A hold let go at 1.1 s: the clip unchanged,
+"LET GO EARLY". A hold kept: rolled 1.52 s and 1.55 s after the press. VEL shown: "EVERY ROW BUT FN", every function
+still NONE. FN shown: functions written. The build read from the page's own pixels at 0.6, 1.0 and 1.45 s: only the
+six columns with notes filled, higher each time. The roll, frame by frame with the clock held: the block solid in the
+track's colour at 55 ms with the ring round it (looked at); and by its pixels, the block filled from 10 to 100 ms after
+the roll was seen and nothing of it left from 118 ms on. Large view: VEL's own dice held leaves FN, FN's own takes it. SET ONLY with a function on two of the six
+steps: those two written, the four left; off: six. A row with nothing set: nothing written, and said so.
+
+**Not done.** The Move has no dice and no Gen yet: nothing of this is there.
+
+## 164. A step's value cleared, a step cleared, steps cut, copied and pasted in the page
+
+The owner: off the NOTE row there was no way to take a value off a step again, and no way to empty a step whole,
+since a click only takes its notes and keeps the rest (a ghost step). Asked what could be done; three things were
+chosen: a double-click clears a value, a right-click clears, and steps are cut, copied and pasted by the keys. A click
+that takes a step's notes goes on keeping its values: the owner's word.
+
+**What "cleared" is: one new command, STEP_UNSET (core/cmd.def 110, core/cmd.c).** One value of a step back to the
+track's own, as a step never set has it: chance, condition, ratchet, function (with its amount), amount, slide, mute
+from the track's default trig; velocity 100, the track's own length, no offset on the step's notes (one pitch alone
+for a kit's pad). A step with no note loses its own of the three. The page had no way to say this: the track's own
+values are the engine's.
+
+**In the page (web/js/main.js).**
+- A double-click on a step in a value's row clears that value (`seqTap` makes two clicks on two steps two clicks).
+  A bar dragged out below its row clears too, and painted across clears each step it passes.
+- A right-click on a step opens its list from every row and from the numbers, no longer the NOTE row alone. In it:
+  CLEAR and the row's name (in a value's row), CLEAR NOTES (as CLEAR was), CLEAR STEP (the engine's STEP_CLEAR, which
+  the page had never sent: notes, values, locks), CUT, COPY, PASTE. One of several chosen steps: all of them.
+- Steps chosen, then Cmd or Ctrl with C, X, V, and Delete or Backspace. A step is taken whole (web/js/view.js,
+  `stepsTake`, `stepsPut`: as the Move's cb_take and cb_put): notes with their offset, trig values, a noteless step's
+  own values, locks. Several keep their places from the first and are pasted from the first chosen step on, over
+  what is there; one past the clip's end is left; on another track the locks stay behind, and it is said.
+- Which thing the keys mean: steps, while they were what was last chosen (`stepsHeld`); a device's header or body
+  pressed after takes the keys back, and Escape lets the steps go.
+
+**Found on the way.** STEP_CLEAR and STEP_UNSET were not in the page's list of clip edits (web/js/cmds.js, `EDITS`),
+so each went on with the undo step before it: Delete after a paste was undone together with the paste. Both are in
+the list now.
+
+**Tests.** web/test.mjs: steps copied and pasted are the same steps (notes, offset, trig, own values, a lock), the one
+past the end left; each value let go is the track's own again and a noteless step is empty after; a step cleared holds
+nothing; the two commands begin a step of undo. In the page (track 2 of a new project): a velocity dragged to 116 and
+double-clicked back to 100; a ghost velocity drawn and dragged out below, gone; a chance and a function set and
+double-clicked away; two clicks on two FN steps set both; copy, paste, cut, Delete and undo by the keys, Delete undone
+by itself; two steps copied and pasted three apart; the list opened from the VEL row and from the numbers, CLEAR VEL
+and CLEAR STEP picked.
+
+**Cut did nothing (the owner, the same day: "Cutting a step does not work, the step still exists").** Reproduced on
+the kit of a new project: a step chosen in the strip under the rack by Shift and a click, then Cmd+X: "CHOOSE A STEP
+FIRST", and the step as it was. Only the numbers' row (`seqPick`) had said that steps were what was chosen; the strip
+under the rack, the lanes, the large view and the arrow keys choose through `lockPick` alone. `stepsHeld` is set in
+`lockPick` now, and the large view counts though it lies over the session (`bigKey`). Seen after: Shift-click and
+Cmd+X cuts in the strip and in the large view, undo puts it back; a hold, the arrows, copy, paste and Delete; CUT in
+the strip's right-click list.
+
+**A kit: for the chosen pad alone (asked; the owner: "on both move and the GUI it should take only the pad").** Until
+then a kit's step was taken with every pad's notes, in the page and by the Move's Copy and Delete with a step. The
+rule, the same in both (web/js/view.js `stepsTake`, `stepsCut`, `stepsPut` with a pad; core/ctl.c `cb_take_here`,
+`pad_off`, `cb_put`):
+- Taken: the chosen pad's note, the step's trig values, and the locks of the pad's own devices (what it holds, its
+  layers, its routing).
+- Cut, and in the page Delete and CLEAR STEP: the pad's note and those locks come off. Another pad on the step keeps
+  its note, its locks and the step's values, which are every pad's there. No other pad there: the step is cleared whole.
+- Pasted: onto the pad chosen now, at the step, over that pad's own. The step's values come along only where no other
+  pad has a note. The locks are pasted only onto the pad they were taken from: they name its devices.
+- On the Move, Copy or Delete with a step pastes when the chosen pad has nothing there, though another pad may.
+- A page of steps copied or moved (Loop Mode) is still every pad's.
+Mine to say, not asked: Delete and CLEAR STEP follow the same rule, so a kit has no gesture that empties every pad
+of a step at once. Tests: web/test.mjs (a kick taken beside a snare, pasted beside one, alone, and onto another pad;
+cut beside one and alone), tests/kitclip164.txt on the Move's simulator, and in the page: Cmd+X on step 5 of the new
+project's kit leaves pad 2's note and the step's chance, Cmd+V on step 6 puts the kick there, undo twice puts both back.
+
+**A click-off in the page still keeps the step's values.** The owner thought of having it clear the step whole, as the
+Move does and as Elektron's machines do (there a trig taken off loses its locks; a trig mute or a lock trig is their
+way to keep them), and decided: "Lets keep as a toggle for now".
+
+**Not the same on the Move, and left so.** There a click on a filled synth step sends STEP_CLEAR: it empties the step
+whole, where the page keeps its values. Asked; the owner: "Leave the Move". The Move has no single-value clear;
+STEP_UNSET is there for it.
+
+## 165. FEVER DREAM: the owner's visualizer as SCOPE's eighth kind
+
+Asked: the owner's own visualizer (a page of his, made with ChatGPT: `fever_dream_visualizer_v6.html`, 15.6 MB, its
+paintings inside it) "implemented and working with our scope device under a new 'Fever Dream' mode". His answers to
+four questions: "a dropdown to select the art direction", "either audio reactive or midi reactive to respond to the
+notes in the track", "a living psychedelic demoscene engine. Not a collection of Winamp-style visualizer presets, but
+an interconnected universe of hallucinations where the imagery has its own autonomous behavior and the music influences
+its consciousness"; beside SPEED and REACT a MADNESS knob, an EVOLVE knob and the colour palettes (not the buttons for
+its fits: those stay its own); on the Move "Painted pictures too"; "All four styles".
+
+**The engine (core).** SCOPE's KIND has an eighth word, FEVER DREAM (`SC_FEVER`), and SCOPE four more values, its
+sixteen now (all an effect has room for): MADNESS (0..100%, 45), EVOLVE (0..200%, 100), ART (ONEIRIC, HYBRID, CINEMA,
+PROCEDURAL: the file's own ART DIRECTION list) and PALETTE (AMBER, MONO, GOLD, GREEN, BONE, RED: its PHOSPHOR list).
+The first values are the file's. A project from before reads the four at those (tools/basicstest.c). The engine draws
+nothing of it. `x_scope_art` gives what moves it: the level and three bands as a browser's analyser gave them to the
+file (`sc_fever_hear`: 35..180, 180..2400, 2400..12000 Hz, each bin in dB on -100..-30, the band's RMS; the level the
+RMS times 2.6), the track's newest note (`d_note_last`: how many there have been, pitch, how hard, held; any track's,
+a kit's hits too), the song's beat and tempo, and 256 of the newest frames of the sound.
+
+**The page: the file itself.** Nothing of the visualizer is rewritten. It is copied as it is to `web/fever/dream.html`
+and run out of sight in a frame of its own (web/js/fever.js), loaded when a FEVER DREAM is first shown and let go a
+minute after the last. Its own loop is stopped and a frame is asked for each time SCOPE draws; its analyser is one of
+ours, so its own code reads the track; the track's notes are given to it as MIDI; its controls are set from SCOPE's
+(SPEED 0..250%, REACT as its SENSITIVITY 25..250%, MADNESS, EVOLVE, ART, PALETTE; FREEZE is its PAUSE); the song's
+beat is its clock while the song plays, so its scenes change on the bar. Its picture is made at the size it is shown
+(its own shape, 256 by 136, at most 512 across) and copied into SCOPE's well. A newer file of his goes in by replacing
+that one, if it keeps the names fever.js looks for (`frame`, `getLevels`, `pulse`, `readControls`, `midiMessage`).
+- FOLLOWS is "audio or MIDI": LEVEL gives it all three bands and the wave, BASS the bass alone, HIGHS the highs alone,
+  NOTE no sound at all, the notes only.
+- The settings column: KIND, SPEED, REACT, FOLLOWS, ART; a second column, only in this kind, MADNESS, EVOLVE, PALETTE.
+  No SHAPE and no SYNC in this kind. The device is 479 wide open (393 for the other kinds).
+- There is one of it in the page. A device and its large view in sight at once are the same dream, moved once a frame
+  at the larger size; two FEVER DREAMs in sight at once are one dream too, the first's.
+- The Move's own server sends files up to 32 MB, so it serves this one to a page opened from the Move.
+
+**The Move: its paintings, walked (core/fever.c).** The Move cannot run the file. tools/fever_bake.py takes the fifty
+paintings the file's ONEIRIC way walks between, and the 116 pairs it may walk along, and writes core/fever_art.h: each
+at 128 by 68, sixteen levels a dot (636 KB of source, 218 KB in the program; not in the page's engine). The Move's
+screen dithers them four by four in one colour, as the file dithers its own. What is kept of the file's behaviour: it
+walks by itself along the pairs, melting one painting into the next; every eight bars it leaves for another part of
+the dream; it bends all the time, further with MADNESS; the bass and level push it; a note (FOLLOWS NOTE) or a hard
+hit sends a ring out and turns its look to the note's pitch; on the fifth beat of every eight it may have a fit (a
+third eye opens, it shakes, it folds into its mirror). ART on the Move: ONEIRIC walks the pairs, HYBRID holds one of
+the fourteen first paintings at a time, CINEMA loops the twelve frames of one of the three moving paintings.
+MOTION, SCOPE's second page, is KIND, SPEED, REACT, FOLLOWS, SHAPE, MADNESS, EVOLVE, ART; each is said.
+
+**Not the same on the Move, mine to say:**
+- PROCEDURAL has no painting: the file draws it by code (about 3,000 lines, its two older engines), which is not on
+  the Move. There it walks as ONEIRIC does.
+- The walk melts by a warped fade. The file's ONEIRIC morphs along stored flow maps and grows a reaction pattern over
+  the picture; neither is on the Move.
+- PALETTE is not on the Move's pages: its screen has one colour.
+- MADNESS, EVOLVE and ART are on MOTION in every kind, and do nothing outside FEVER DREAM (the Move's pages have no
+  way to hide a value by kind; SHAPE is the same for WAVE and XY).
+
+**Size.** The page grows by 15.6 MB (the file, read only when FEVER DREAM is shown), the Move's program by 218 KB.
+
+**Seen.** The page's own check (`fdSelfTest.fever()`, on a fresh silent page): the file loads, draws and moves by
+itself; the sound's level reaches it and a note is counted, held and let go; each ART draws and moves; the six
+palettes are six colours; FREEZE holds it; 315 folded, 479 open, the four new settings in the column. By eye: the
+device, the large view in each ART, the notes moving it, and the device and large view together. The other seven
+kinds' check passes as before. The engine: tools/basicstest.c (the four values, the bands for 441 and 80 Hz, the note,
+an older project). The Move's simulator: tests/fever165.txt (KIND steps to FEVER DREAM and stops there, MOTION's eight
+said, a shot quiet, with a note, and in each ART).
+Not seen: on the Move itself, in a page opened from the Move, in a browser without WebGL 2 (the file has its own
+fallback), on a phone.
+
+## 166. SCOPE's values locked on steps, and FEVER DREAM's SCENE
+
+The owner: "Also on the scope can you add a lockable option for forcing a scene change, and also a dropdown option to
+select a scene. All these should be step lockable. Also I locked the pallete and Follows parameters and while playing
+back the colors never change." And: "All the scope parameters should be lockable so you could use them to help drive
+a visual sequence."
+
+**The fault, found by doing it.** A lock put on a step through the page (step chosen, PALETTE picked from its list)
+was written, and the engine played it. What did not follow was the picture, in two ways:
+- In the page a step stays chosen after a value is locked on it, and with a step chosen the page shows that step's
+  values on a device's controls. FEVER DREAM's picture read the same values, so for as long as a step was chosen it
+  stood at that step's PALETTE and FOLLOWS however the song played: 44 readings in 44 one colour. With Escape pressed
+  first the same locks did play.
+- In the engine SCOPE's picture numbers (the wave, the looks, what FEVER DREAM is given, the Move's own drawing) were
+  made from where the values stand, never from what a lock holds: a lock on KIND, SHAPE, SPEED, REACT, FOLLOWS, FREEZE,
+  TIME, GAIN, CHANNEL or TRIGGER changed no picture anywhere.
+
+**Now.** Every one of SCOPE's sixteen values, locked on a step, reaches the picture while the lock holds.
+- The engine: `x_ins_now(track, place)` gives an effect's values as they play (what a step's lock or a lane holds,
+  over where they stand). SCOPE's two picture makers, the choice between them (KIND), and the Move's FEVER DREAM read
+  that. A lock on KIND draws that kind for as long as it holds.
+- The page: SCOPE's picture reads what plays (locks, lanes, the track's modulators) while the song runs, a step chosen
+  or not. The song stopped, it reads the controls, so a chosen step shows what it will look like. Its KIND is the
+  engine's at every moment (the engine draws the other kinds).
+- A lock holds as every effect lock does: from its step to the track's next trig (a note, or another step with locks).
+  The page was told an effect's lock from a note-less step for as long as the song ran, after the engine had let it
+  go (a control stood at RED while the sound and picture were back at AMBER): it is told what holds now.
+
+**SCENE.** SCOPE has sixteen values, which is all an effect holds, and FEVER DREAM uses none for SHAPE. So in FEVER
+DREAM SHAPE's value is SCENE, one list for both things asked: AUTO, NEXT, then the visualizer's twenty-nine scenes by
+their own names, THE AWAKENING to IMPOSSIBLE FOLD.
+- AUTO: it wanders by itself, a new scene every eight bars (as before).
+- A scene by name: it goes there and stays (in the page this is a click on that scene in the visualizer's own bank,
+  which ends its AUTO there too).
+- NEXT: it leaves for another scene, once each time NEXT comes: picked from the list or pressed on the NEXT key, or a
+  step's lock playing. Two steps running locked to NEXT are two changes (the engine counts each, `SC_FNEXT`). At NEXT
+  it goes on wandering as AUTO does.
+- Locked on a step: NEXT changes the scene each time that step plays; a name goes to that scene there. When the lock
+  lets go the value is the stored one again (AUTO wanders on from where it is; a stored name is gone back to).
+- The page: SCENE's list under PALETTE, a NEXT key beside FREEZE (with a step chosen it locks NEXT there). The scene
+  it is in now is named in the picture's help.
+- The Move: knob 5 of MOTION is labelled and said SCENE in this kind ("Scene: THE HUNGER"). A third page, DREAM,
+  holds FEVER DREAM's own together: KIND, SCENE, ART, PALETTE, MADNESS, EVOLVE, FOLLOWS, FREEZE. PALETTE is there so
+  it can be locked from the Move (its own screen has one colour; a page shows it).
+- In the other kinds SHAPE has its three as before; out of FEVER DREAM with a scene chosen it is the new kind's first.
+
+**Mine to say.**
+- "A lockable option for forcing a scene change" and "a dropdown to select a scene" are one list here, not two
+  values: there is no seventeenth value to give (an effect's values are sixteen in the project file, the locks' mask
+  and the outside devices' ABI).
+- On the Move a scene by name begins at the painting the visualizer begins it at. Its first eleven have their own;
+  the other eighteen begin at the face there too, and what sets them apart in the file is drawn by code, which is not
+  on the Move. They look alike on its screen.
+- The scenes' names are written in the engine and the page (`FD_SCSCENE`, `SC_SCENEW`). A newer file of the owner's
+  with other scenes needs both lists changed with it.
+- NEXT in the page is the file's own next (it has SHUFFLE on, so the next is another at random); on the Move it is a
+  painting of another part of the dream.
+- Seen and left: a lane that plays by itself reaches an effect's picture and what the page is told, and does not
+  reach its sound (`x_insert_one` reads a trig's hold only). Not looked into here.
+
+**Seen.** The engine (tools/basicstest.c, eleven checks): PALETTE, FOLLOWS and MADNESS locked are the values while the
+step holds and are let go at the next trig; the page is told once, then not at all; KIND locked draws PLASMA and its
+third shape, then FEVER DREAM again; thirty-one scenes by name, three shapes in another kind; NEXT by hand counts
+each time, NEXT on two steps running counts twice, a name counts none. The page (`fdSelfTest.scopeLocks()`, a fresh
+silent page, every lock made by presses on the step row, the lists and the key): three PALETTE locks with the last
+step still chosen play as six colour readings, not one; stopped, the chosen step's BONE is shown; SCENE's list has
+thirty-one; THE HUNGER by name; NEXT twice gives two other scenes; NEXT locked on steps 1 and 9 gives six scenes in
+two bars; names locked on steps 3 and 11 give those two. The Move's simulator (tests/scopelock166.txt): "Scene:" said
+on MOTION, a scene by name shot, DREAM's eight, three locks made with a step held ("Lock, Palette: MONO", "Lock,
+Scene: NEXT", "Lock, Scene: THOUSAND EYES"), played.
+Not seen: on the Move itself, in a page opened from the Move, a lock made on the Move showing its colour in a page.
+
+## 167. A lock is shown on every kind of control, a step chosen or not
+
+The owner: "If I lock a button or enum it needs to visually communicate that it is locked, otherwise there's no way
+to tell to the end user." And: "knobs are good at presenting that they have a lock on a step, but if you have no
+steps selected, there's no visual communication to say that a knob has a lock on one of the steps in the current
+clip which would also be helpful."
+
+**Before.** A knob locked on the chosen step had a small square in the track's colour beside it and its value in
+that colour. A key (FREEZE) or a list (PALETTE) locked on the chosen step looked as it always does. With no step
+chosen nothing in a device said that any of its values was locked anywhere in the clip.
+
+**Now, one sign for all of them** (docs/shots167/lock-signs.png): a square four dots a side, in the track's colour.
+- FILLED: the value shown is a lock's: the chosen step's, or with no step chosen the one playing at this moment.
+- HOLLOW: the value is locked on some step of this clip, and what is shown is where it stands. So with no step
+  chosen every locked control has the hollow sign, and with a step chosen the ones locked elsewhere have it.
+- Where: beside a knob (as before), at a slider's top, in the top right corner of a key or a list. Of a row of keys
+  the lit one has it; a switch has it lit or not. On a lit key it has a corner of the paper's colour under it.
+- Said, in the control's help in the Info box: "Locked on step 3: Alt-click or REMOVE LOCK takes it off", "Set it to
+  lock it on step 5", "Locked in this clip on step 3", and with no step chosen "Locked on steps 3 and 11 of this
+  clip. Choose a step to see or change its lock". Knobs say the same.
+- Alt-click on a key or a list takes its lock off the chosen step, as it does on a knob (REMOVE LOCK in the
+  right-click list was there already).
+- How: a control's right-click list now says whose it is (`pmenu`), and the page's two shared drawers (`hit`,
+  `button`) show and say the lock from that: forty-three keys and lists across the devices in one place, with the
+  seven lists that draw themselves. `params` gives each value the steps that lock it (`at`).
+
+**Mine to say.**
+- A device's own drawn controls that are neither a knob, a slider, a key nor a list (a picture dragged on, EQ8's
+  bands, GRIII's XY) have no sign yet where they had none before.
+- The Move's screen marks a step that holds locks (a triangle, a tick, their count) and has no sign on a value.
+  Not changed here: what the Move's knob row should show is the owner's to say.
+
+**Seen.** The page's own check (`fdSelfTest.lockSigns()`, a fresh silent page, a SCOPE's PALETTE list, FREEZE key and
+MADNESS knob locked on step 3 by presses): none before; filled on all three with step 3 chosen; hollow on all three
+with step 5 chosen and with none chosen; the three helps say where; Alt-click on PALETTE takes its lock off and
+opens no list. KIND, not locked, has no sign throughout. `fdSelfTest.scopeLocks()`, `fever()` and `scope()` pass as
+before. Not seen: each of the forty-three sites by eye (they share the two drawers), a phone.
+
+## 168. The lock sign is faint, but for a lock on the chosen step
+
+The owner, of 167's signs: "can you make it a different color when I don't have a step selected, make it maybe 30 %
+transparent so it doesn't pop out and theres an obvious difference when I do have a step selected". And then: "when I
+have a step selected, the parameter lock icon should remain faint unless it has a lock on the selected step".
+
+**Now** (docs/shots168/lock-signs-faint.png: step 3 chosen, where the three are locked; step 5 chosen; none chosen).
+A lock sign has all of its colour in one case only: a step is chosen and this value is locked on it (the filled
+sign). In every other case, locked on other steps with a step chosen, or no step chosen, it is drawn with three
+tenths of its colour, the rest the panel showing through. Filled and hollow mean what they meant. One number
+(`LOCK_FAINT`).
+
+**Mine to say.** "30 % transparent" read to the letter is seven tenths of the colour left. Both were drawn and looked
+at: at seven tenths the sign is nearly as bright as the full one, which is not the "obvious difference" asked for, so
+three tenths was taken; the owner on seeing it: "That's good". `fdSelfTest.lockFaint(0.7)` shows the other on a
+running page.
+
+**Seen.** `fdSelfTest.lockSigns()` on a fresh silent page: all of 167's readings, and the sign's dot both with step 5
+chosen and with no step chosen under seven tenths as bright as with step 3 chosen.
+
+## 169. LIGHTHOUSE: a film of the owner's as SCOPE's ninth kind
+
+The owner, of a film he made with his Dreamloop (a journey down a tunnel of pictures that become one another, in two
+tones): "I created this evolving morphing animation which I would like to turn into a visualizer for the scope device.
+It should react to audio or notes, and also be able to morph between colors. The whole animation is two tones." Asked
+how it should react: "I want you to get creative, takes this imagery and use it to create something new and dynamic."
+Colours: a palette that glides when changed by hand or by a step's lock, and one entry that goes through them all by
+itself. Its name: LIGHTHOUSE. "I will have more of these", this one film for now. "Pixel resolution should be 512×272".
+
+**Now** (docs/shots169/lighthouse-page.png: the large view, BEAM in MONO, RINGS in GREEN, STORM in RED, BEAM in AMBER;
+docs/shots169/lighthouse-move.png: the Move's screen, tests/lighthouse169.txt's five shots).
+SCOPE's KIND has a ninth, LIGHTHOUSE. The film is not played back: it is travelled and lit.
+- **The journey.** It goes forward by itself at SPEED. What FOLLOWS hears (the level, the bass, the highs, or the
+  track's notes) pushes it on, by REACT; a hit sends it forward in a rush. The film's end is joined to its start.
+- **LIGHT** (in SHAPE's place): BEAM, two beams turning about the middle, once every two bars while the song plays;
+  RINGS, a ring of light sent out from the middle by each hit; STORM, dark, each hit lightning, a hard one turning ink
+  and paper about for a moment. With nothing heard for two and a half seconds it makes a light of its own.
+- **MADNESS** bends it: a hit pulls the picture nearer, it breathes, past a fifth it ripples outward, and past two
+  thirds it folds into its own mirror every other two bars.
+- **PALETTE**: its two tones are a pair, AMBER, MONO (the film's own, from his look), GOLD, GREEN, BONE, RED. Changed,
+  by hand or by a step's lock (166), the picture glides from one pair to the next, EVOLVE setting how fast. A seventh,
+  CYCLE, goes through them all by itself, a pair every four bars. Only LIGHTHOUSE has CYCLE: put into FEVER DREAM the
+  palette is its first again.
+- **FILM** (in ART's place): TUNNEL WHITE, the one film; the list is there for the next.
+- It stays two tones whatever is done to it: the film is kept grey, with the look he chose in Dreamloop baked in, and
+  is dithered last, four by four, at the size it is shown.
+- **Its size.** It fills the room it is given, in the device's well and in the large view (below, "It fills").
+- **The Move** draws the same journey, lamp and bending from a small copy of its own (128 by 68, sixteen greys, six
+  pictures a second, crossfaded), lifted in brightness for a screen of few dots. PALETTE is said and kept, and shows
+  nothing on a screen of one colour. Without its film file the screen says NO FILM.
+- The Info box says what it is doing, and every change is spoken: "Light: RINGS", "Film: TUNNEL WHITE", "Palette:
+  CYCLE".
+
+**How a film is brought in.** `python3 tools/film_bake.py CLIP_FOLDER NAME` reads a Dreamloop clip folder (its grey
+frames, its look) and writes `web/film/NAME.mp4` for the page (every frame, grey, 512 by 272, shown by seeking, never
+played) and `web/film/NAME.fdm` for the Move. One line then in the engine's table (`FD_SCFILM`, `FD_SCFILMFILE`,
+`SC_FILMS`) and one in the page's (`SC_FILMW`, `LIGHT_FILMS`). This film: 768 frames at 12 a second, 9.2 MB and 1.7 MB.
+
+**Mine to say.** The owner left how it reacts to me: the journey, the three lights, what MADNESS does, a light of its
+own in silence, are mine, and his to change. So are: LIGHT in SHAPE's place and FILM in ART's; the name TUNNEL WHITE,
+from the file's; CYCLE's four bars a pair; the brightness lift on the Move (1.7 times). The film is his own work; what
+terms it goes out under is his to say, as FEVER DREAM's paintings are (165), and no licence text was written for it.
+The package grows by about 11 MB.
+
+**Seen.** `fdSelfTest.lighthouse()` on a fresh silent page: the film loads (768 frames); every dot of the picture is
+one of two colours, MONO's being his look's ink and paper to the number; it goes forward by itself and stands under
+FREEZE; with FOLLOWS at NOTE four notes are five hits and the journey 48 frames in the time it went 14 alone; each
+LIGHT draws and moves; the six pairs are six colours and a change is seen part way; CYCLE is PALETTE's seventh of
+seven; KIND has nine; the device is 479 wide open. `fdSelfTest.fever()` after it, on a fresh page: passes, six
+palettes. `tools/basicstest.c`: six lines on the kind, its words, its limits, what moves it, a lock.
+`tests/lighthouse169.txt` in the simulator: the kind reached and said, past the last it stays, the film drawn (the
+new `lit` check: 2048 dots; with the film taken away 845 and the check fails), each LIGHT said and shot, PALETTE to
+CYCLE, MADNESS, a lock of PALETTE on a step. Not seen: an iPhone or iPad (a film's frames are given to a picture
+there only once it has been started, which the page does, silent; untried), and Safari.
+`make check`: 1416 ok, all passed.
+
+**It fills** (docs/shots169/lighthouse-fill.png: the large view; the device's well, twice its size; the well under an
+open large view. lighthouse-page.png is of before this). First it was shown whole, in the film's own shape, 512 by
+272 in the large view, with dark at its sides. The owner: "When expanding, the image should fill up the space, it's
+fine if it gets cropped a bit", and: "the image doesn't fill in the device. Let me know if there's a better resolution
+I could render these at so it fills the device box." Now the film covers its place, in both: its middle is kept and
+what is over at the top and bottom is left out. Each place gets a picture of its own, made and dithered at that
+place's size, of the one journey (a dithered picture made smaller is no longer one: the well under an open large
+view was such, and is its own now).
+- What is left out of this film, 512 by 272 (1.88 to 1): in the device's well, 298 by 122 dots (2.44 to 1), 23
+  hundredths of its height; in the large view, 274 dots high and as wide as the window gives, 21 hundredths with
+  OPTIONS open and 37 with it folded, in a window 1100 dots wide.
+- The answer given him: a film made at 640 by 264 (2.42 to 1, both numbers whole eights) fills the device's well
+  with two of its rows left out, and nearly fills the Move's picture (128 by 51, 2.51 to 1). The large view is as
+  wide as the window, so no one size fills it at every width.
+- `tools/film_bake.py` took only a film that came down to 128 by 68 by whole dots. It takes any size now (the
+  Move's copy 128 across, brought down by area): a 640 by 264 clip of eight frames, made for the purpose, baked to a
+  640 by 264 film and a 128 by 53 one; both then removed.
+
+`fdSelfTest.lighthouse()` again on a fresh page, filled: passes, two colours and no more. `make check`: 1416 ok, all
+passed.
+
+**FADE, in place of CYCLE.** The owner: "Can you add an option where it will auto fade the pallete over some amount of
+bars?" CYCLE went from pair to pair every four bars, the number fixed, each change a glide at EVOLVE's speed. In its
+place PALETTE has five entries after the six: FADE 1 BAR, FADE 2 BARS, FADE 4 BARS, FADE 8 BARS, FADE 16 BARS. In
+one of them the two tones go through all six pairs by themselves, evenly from each pair to the next in that many
+bars: by the song's place while it plays, at its tempo while it stands. It is still two tones at every moment. Being
+PALETTE's values they are locked on a step as any is, and said ("Palette: FADE 4 BARS"). Wherever CYCLE is written
+above, read these. Mine to say: that the bars are entries of PALETTE and not a control of their own (SCOPE's sixteen
+values are all taken; `FD_INSP` is 16), the five lengths, a bar counted as four beats, and that it goes through all
+six in their order and not between two chosen ones.
+Seen: `fdSelfTest.lighthouse()` on a fresh page: in FADE 1 BAR, the song standing at 120, the ink a third of a
+second, a second and 1.6 seconds in is 248,183,96, then 241,205,151, then 233,226,214, on its way from AMBER to
+MONO, and every dot still one of two colours; PALETTE's list has eleven, the last FADE 16 BARS, which fits its
+button. `tests/lighthouse169.txt`: each of the five said in turn, FADE 8 BARS locked on a step.
+`tools/basicstest.c`: eleven in LIGHTHOUSE and six in FEVER DREAM, a FADE put into FEVER DREAM is its first palette.
+`make check`: 1416 ok, all passed.
+
+## 170. ZOETROPE: the owner's loops as SCOPE's tenth kind
+
+The owner, of nineteen clips he made with his Dreamloop: "I have a number of short 2 or 4 bar loops rendered at
+640×264 in the sega genesis palette using full colors with a pixel size of 2x. I'd like to add another scope mode that
+reacts to audio and notes, in which case it should change randomly change which loop is playing. Also maybe provide
+options to remap to other palettes. And also maybe options to change the speed of the loops. Please get creative with
+this and have fun."
+
+**Now** (docs/shots170/zoetrope-loops.png: the nineteen; zoetrope-page.png: the device; zoetrope-palettes.png: two
+loops in their own colours, then one in AMBER, HEAT, ICE, NEON, NEGATIVE and HUE SPIN; zoetrope-large.png: the large
+view; zoetrope-move.png: the Move's screen, tests/zoetrope170.txt's five shots).
+SCOPE's KIND has a tenth, ZOETROPE. One loop plays at a time, round and round, in colour, and fills its place as
+LIGHTHOUSE does (169).
+- **LOOP** (in SHAPE's place): AUTO, NEXT, then each loop by name. In AUTO a hit of what FOLLOWS hears (the level,
+  the bass, the highs, or the track's notes) changes the loop for another, by chance, none coming twice before all
+  have come. NEXT goes to the one after, each time NEXT comes: by hand (the list, or the NEXT button), or a step's
+  lock, which changes the loop each time that step plays (as FEVER DREAM's scene, 166). A loop named stays, whatever
+  is heard; a step's lock on a name shows that loop while the step holds.
+- **REACT** is how readily a hit changes it: at 100 % every hit, lower a hit only after the loop has played a while
+  (at 70 %, as first set, most of a beat; at 50 %, two beats), at 0 % never.
+- **EVOLVE** changes it by itself: OFF, or every 16, 8, 4 (as first set), 2 or 1 bars, by the song's place while it
+  plays and at its tempo while it stands.
+- **SPEED** is one of five rates: 1/4X, 1/2X, 1X (as first set: as he made it), 2X, 4X.
+- **SYNC** keeps a loop's bars the song's, at any tempo: where the song is says where the loop is. Off, a loop plays
+  at its own twelve frames a second. A loop's bars are its length at 120 beats a minute: 1, 2, 4 or 8.
+- **CUT** (in ART's place) is how one loop gives way to the next: CUT at once, DISSOLVE dot by dot, BLINDS in upright
+  strips, SCATTER in blocks; the three in a fifth of a second.
+- **MADNESS**: a hit pulls the picture nearer, tears rows of it sideways and pulls its red and blue apart; past 40 %
+  a hit may turn the loop to run backward (the next such turns it back); past two thirds a hard hit shows it in
+  negative for a moment.
+- **PALETTE**, its own twelve: OWN, the loops' colours as he made them; AMBER, MONO, GOLD, GREEN, BONE, RED, the six
+  pairs, in two tones by how light a dot is; HEAT, ICE, NEON, a run of colours from dark to light; NEGATIVE; HUE SPIN,
+  the colours turned round the wheel, once in eight bars, a hit pushing it on.
+- **FREEZE** holds it.
+- **The Move** plays the same loops from a small copy of its own (128 across, sixteen greys, six pictures a second,
+  crossfaded), each loop's greys spread over dark to light for a screen of one colour. The loop, the cut, the speed,
+  SYNC, the tearing, the run backward are the same; of PALETTE it shows NEGATIVE. Its own choice of loop is its own:
+  the page and the Move each take their chances. Without the loops' file the screen says NO LOOPS.
+- The Info box says which loop is playing and what each setting is doing. Every change is spoken: "Loop: SKULL",
+  "Cut: DISSOLVE", "Speed: double", "Evolve: every 4 bars", "Palette: HEAT".
+
+**His look, kept.** His export does three things to a picture: makes its pixels (size 2), changes its tone, and puts
+each channel to eight levels through a four by four pattern. The loops' film has the first two in it and is kept in
+smooth colour (one film of all nineteen, 320 by 132, 2016 frames); the page does the third itself, at the size it
+shows, after PALETTE has changed the colours. So every palette but the six pairs is in the machine's eight levels a
+channel, as his own is, and a picture is patterned in the page's own dots at any size. Compared with his export of
+the same frame, the page's OWN differs only in which of two neighbouring levels a dot near a threshold falls to (the
+film is compressed): seen side by side, not told apart.
+
+**How loops are brought in.** `tools/loops.json` lists the clips and their names, in order. `python3
+tools/loops_bake.py CLIPS_FOLDER` (it needs numpy and PIL) reads each clip's frames and look and writes
+`web/loops/loops.mp4` (the page's, 8.9 MB), `web/loops/loops.fdz` (the Move's, 3.3 MB), `web/js/zoetab.js` and
+`core/zoe_tab.h` (the loops' table for each). A loop is whole bars of 24 frames; a clip made at another pixel size
+keeps its larger blocks. To add or take away a loop: change the list, bake, build. Thirty-one names is the most
+(`SC_SHAPEMAX`); nineteen are in.
+
+**Mine to say.** He left the design to me ("get creative"), so all of this is his to change: the name ZOETROPE; the
+loops' names (from what each shows; his files are named by time and motion); LOOP in SHAPE's place and CUT in ART's;
+what REACT, EVOLVE and MADNESS mean here; the four cuts; the five rates and that SPEED is steps; SYNC; a loop's bars
+taken from its length at 120 and not from the bars written in the clip (some were made at 240, where two bars are
+two seconds); the twelve palettes and their order; that no machine's name is in the product (his own colours are
+OWN); the levelling of the Move's greys. The loops are his own work; what terms they go out under is his to say, as
+the film's (169), and no licence text was written for them. The package grows by about 12 MB.
+Not done: SPEED has no setting that runs backward by choice (MADNESS does it by chance); palettes do not fade from
+one to the next as LIGHTHOUSE's do.
+
+**Seen.** `fdSelfTest.zoetrope()` on a fresh silent page, all passing: the loops load (2016 frames); VINYL named is
+the loop in the picture; every dot of OWN is one of the eight levels in each channel; it plays at 12 frames a second,
+48 at 4X and 3 at 1/4X, and stands under FREEZE; each of the six pairs is two colours and no more, the other six in
+the eight levels, NEGATIVE as light as OWN is dark; a loop named stays under four notes (four hits); in AUTO with
+REACT at 100 % four notes are four changes to four other loops, and with REACT at 0 % none; NEXT goes to the one
+after; DISSOLVE is seen part way and ends on the new loop; EVOLVE at 1 BAR changes it by itself in two and a half
+seconds; SYNC on, it moves; the lists have 21, 12, 4 and 10; the device is 479 wide open. The pictures above were
+taken from that page and looked at. `tools/basicstest.c`: six lines on the kind, its words, its limits, the rates and
+bars, NEXT counted twice, a loop not carried into FEVER DREAM nor a scene into ZOETROPE. `tests/zoetrope170.txt` in
+the simulator: the kind reached and said, past the last it stays, a loop drawn (`lit`), a note changes it, LOOP to
+NEXT, STATION and SKULL, CUT, SPEED and EVOLVE said in their own words, PALETTE to NEGATIVE (shot) and HUE SPIN, a
+lock of PALETTE on a step. `tests/lighthouse169.txt` no longer turns KIND past LIGHTHOUSE: ZOETROPE is there.
+Not seen: on the Move's own screen (the simulator's only); an iPhone or iPad; Safari; a long session's memory.
+`make check`: 1423 ok, all passed.
+
+### 170b. More of it, the owner's asks the same night
+
+The owner, of the first build: "There should be an option to randomly select the cut mode and also some morphing
+palette modes, differentiating the 1-bit modes and the hue modes. Also options so like a note would cause color change
+and a chord would cause the loop to jump. There should also be a random loop mode so it plays them randomly instead of
+just cycling. There should also be a mode that both tracks notes and frequency." Then: "The options label should be an
+icon which would look more nice." And: "When using the own pallete, it looks like there may be some anti-aliasing,
+blurring on the video, the video should use a nearest neighbor algo to keep it looking chunky pixeling. And maybe offer
+option to make more chunky pixely."
+
+What was built. SCOPE has sixteen values and no room for more, so three of WAVE's, which ZOETROPE had no use for, are
+its own in this kind (their ranges were already right): TRIGGER is HITS, CHANNEL is MORPH, GAIN is PIXEL.
+
+- **CUT** has a fifth, RANDOM: each change takes one of the four by chance.
+- **LOOP** has a third, RANDOM (after AUTO and NEXT, before the names): as AUTO, and each time the loop has played its
+  length another plays by chance. A loop saved by name in the build of a few hours before is now the loop one before it
+  (the list grew by one in front of the names; no project of that build is known to exist but the owner's own tries).
+- **HITS** (COLOUR, LOOP, BOTH, CHORD; LOOP is as it was): what a hit changes. In CHORD the track's notes are heard
+  whatever FOLLOWS says and are waited on a twentieth of a second: one note changes the colour, two or more together
+  the loop; the sound's hits then change nothing (they still bend the picture).
+- A **change of colour**: a two-tone palette goes to the next pair, a colour palette is turned a sixth of the way round
+  the wheel, both glided. On the Move's one colour, light and dark turn about. Choosing a palette, or HITS put back to
+  LOOP, lets those changes go: OWN is his colours again.
+- **PALETTE** has two more: MORPH 1 BIT (through the six pairs) and MORPH HUE (through OWN, HEAT, ICE, NEON), each to
+  the next in **MORPH**'s bars (1 to 32, 4 as first set). HUE SPIN turns once in twice MORPH's bars (eight as before, at
+  4). A strip under the two lists shows the colours as they are now.
+- **FOLLOWS** has a fifth in this kind only, ALL: the notes are hits, and the bass and the highs are each watched for
+  hits by themselves; the bass pulls the picture nearer and the highs tear it and pull its colours apart.
+- **PIXEL** (1X, 2X, 4X, 8X; on the Move 1 to 4 dots): how large the pixels are. Each is one colour, hard-edged, and
+  the pattern is by pixel, so on the Move a pixel is all lit or all dark.
+- **Hard pixels.** The blur he saw was real and had two causes: the film was 320 by 132, where a film keeps colour at
+  half its size, and the page drew it at whatever size the box was, smoothed. Now the film is each of the loops'
+  pixels two by two (640 by 264; 18 MB where it was 9), the page reads it back to 320 by 132, does the palette and the
+  pattern pixel by pixel, and draws each pixel as a whole number of dots, never smoothed: one dot a pixel in the device
+  at 1X, the middle kept and the edges left out where the room is not a whole number of them.
+- **OPTIONS** is three small sliders and the fold arrow, in every SCOPE kind, where the word was written downward.
+- The settings are three columns under five knobs (what is heard and what a hit does; the loops; the colours); the
+  device is 543 wide open, which is what fits beside a sound's devices in the page as tested.
+
+A fault found by its own test and mended: with the loop running backward (MADNESS), RANDOM changed the loop every
+frame; a round is now the loop's length played, either way.
+
+Mine to say, not asked: HITS, MORPH and PIXEL sit on WAVE's values (a preset or lock of TRIGGER, CHANNEL or GAIN made
+in WAVE means something else if KIND is then turned to ZOETROPE); a chord is two or more notes within a twentieth of a
+second; a change of colour is let go when a palette is chosen; PIXEL on the Move counts dots (1 to 4), not the page's
+1, 2, 4, 8.
+
+Tests: `tools/basicstest.c` `scope_zoe` (seven lines: the new words and counts, HITS, MORPH, PIXEL, FOLLOWS's fifth
+here and nowhere else); `tests/zoetrope170.txt` hears HITS, MORPH, PIXEL (and shoots it large), FOLLOWS to ALL, LOOP
+RANDOM, CUT RANDOM, PALETTE to MORPH HUE; the page's `fdSelfTest.zoetrope()` adds: COLOUR changes the colour and not
+the loop, CHORD tells one note from three, ALL's menu and hits, RANDOM's rounds (a few, not one a frame), RANDOM cut's
+ways, both morphs moving, 8X's rows a third as busy and no run under eight dots, the lists and the strip. Pictures:
+`docs/shots170/zoetrope-options.png`, `zoetrope-move-pixel.png`.
+Not seen: the Move's own screen; an iPhone or iPad; Safari; how the 18 MB film loads over the Move's Wi-Fi.
+`make check`: 1424 ok, all passed.

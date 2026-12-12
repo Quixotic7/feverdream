@@ -1,0 +1,136 @@
+# FEVER DREAM on the Move (docs/M0-AUDIT.md 165): SCOPE's eighth kind, after BARS. The screen at rest shows the
+# paintings, walked. Page 2 (MOTION) is KIND, SPEED, REACT, FOLLOWS, SHAPE, MADNESS, EVOLVE, ART; every change is said.
+# The picture is shot quiet, with a note held, in each ART, and frozen.
+speech 1
+tap 42                  # track 2, a synth
+wait 1200
+cc 14 1                 # the + after the sound
+expect dev=12
+tap 3
+expect ov=5
+cc 14 30                # SCOPE in the list
+tap 3
+expect fx=1
+said SCOPE ADDED
+wait 1300
+tap 3                   # into it
+expect in=1
+expect page=0
+cc 71 127               # KIND: down from WAVE does nothing (it does not wrap)
+cc 71 127
+cc 71 127
+cc 71 127
+cc 71 127
+cc 71 127
+note 0 127
+said Kind: WAVE
+note 0 0
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+said Kind: XY
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+said Kind: FRACTAL
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+said Kind: TUNNEL
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+said Kind: STARFIELD
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+said Kind: PLASMA
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+said Kind: BARS
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+said Kind: FEVER DREAM
+# (it was the last kind; LIGHTHOUSE comes after it now, and tests/lighthouse169.txt turns past the last)
+note 0 127
+said Kind: FEVER DREAM
+note 0 0
+wait 2500
+shot fever-1-quiet
+pad 20 110              # a note held: the sound reaches it
+wait 2500
+shot fever-2-note
+cc 14 1                 # the wheel: page 2
+expect page=1
+note 5 127              # knob 6: MADNESS
+said Madness
+note 5 0
+note 6 127              # knob 7: EVOLVE
+said Evolve
+note 6 0
+note 7 127              # knob 8: ART
+said Art: ONEIRIC
+note 7 0
+cc 76 127               # MADNESS turned down
+said Madness
+cc 77 1                 # EVOLVE turned up
+said Evolve
+wait 4000
+shot fever-3-later
+cc 78 1
+cc 78 1
+cc 78 1
+cc 78 1
+cc 78 1
+cc 78 1
+said Art: HYBRID
+wait 2500
+shot fever-4-hybrid
+cc 78 1
+cc 78 1
+cc 78 1
+cc 78 1
+cc 78 1
+cc 78 1
+said Art: CINEMA
+wait 2500
+shot fever-5-cinema
+cc 78 1
+cc 78 1
+cc 78 1
+cc 78 1
+cc 78 1
+cc 78 1
+said Art: PROCEDURAL
+wait 2500
+shot fever-6-procedural
+note 3 127              # knob 4: FOLLOWS
+said Follows: LEVEL
+note 3 0
+note 4 127              # knob 5: in this kind SHAPE is SCENE (docs/M0-AUDIT.md 166)
+said Scene: AUTO
+note 4 0
+pad 20 0

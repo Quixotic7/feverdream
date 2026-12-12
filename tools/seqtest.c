@@ -108,6 +108,206 @@ static char *clips_of(int t)
     return out;
 }
 
+/* ------------------------------------------------------------------ lanes that play by themselves (core.h, LANE_*)
+ * A value's locks in a clip play as its lane says: TRIG as ever, STEP for the step, HOLD to the next lock, GLIDE in a
+ * line. Checked on an effect and on the mixer, where what is held can be read: a lock at 0.2 on step 1 and at 1.0 on
+ * step 9 of sixteen, one note on step 1 */
+static int lock_at(int t, int c, int dv, int id, int step, float v)
+{
+    const fd_cmd k = { FC_PARAM_SET, 0, 0, (int16_t)t, (int16_t)c, (int16_t)dv, -1, id, step, 0, v };
+    return fd_cmd_apply(&k, 0, 0, 0);
+}
+static float ins_held(int t, int id)                    /* what is held on its first effect's value: -1 nothing */
+{
+    const float *hv;
+    return x_lock_held(t, 0, &hv) >> id & 1 ? hv[id] : -1;
+}
+static float mix_at(int t, int id)
+{
+    const float *hv;
+    return x_mix_held(t, &hv) >> id & 1 ? hv[id] : -1;
+}
+static void again(void)                                 /* from the top */
+{
+    w_play(0);
+    play(0.05, 0);
+    w_play(1);
+}
+static int near(float a, float b) { return fabsf(a - b) < 0.06f; }
+static void test_locklanes(void)
+{
+    char why[300], *txt;
+    float g[3], h[2], s[2], m[2], mu[2], tr[2], off, moff;
+    uint32_t id;
+    int mode_live, n0, loaded;
+    fresh();
+    w_bpm(120);                                         /* a step an eighth of a second */
+    w_insadd(1, -1, IN_DRIVE);
+    id = P.t[1].id_ins[0];
+    C(FC_NOTE_PUT, 1, 0, 0, 48, 100, 0);
+    lock_at(1, 0, DV_INS1, 0, 0, 0.2f);
+    lock_at(1, 0, DV_INS1, 0, 8, 1.0f);
+    C(FC_LAUNCH, 1, 0, 1, 0, 0, 0);
+    settle();
+    /* TRIG: the note's step, then the step with locks and no note */
+    again(), play(0.5, 0), tr[0] = ins_held(1, 0), play(1.0, 0), tr[1] = ins_held(1, 0);
+    /* GLIDE: half way up at step 5, the top at 9, half way down again at 13 (the loop's end to its first) */
+    C(FC_LANE_MODE, 1, 0, 0, LANE_GLIDE, (int)id, 0);
+    again(), play(0.5, 0), g[0] = ins_held(1, 0), play(0.5, 0), g[1] = ins_held(1, 0), play(0.5, 0), g[2] = ins_held(1, 0);
+    C(FC_LANE_MODE, 1, 0, 0, LANE_HOLD, (int)id, 0);
+    again(), play(0.5, 0), h[0] = ins_held(1, 0), play(1.0, 0), h[1] = ins_held(1, 0);
+    C(FC_LANE_MODE, 1, 0, 0, LANE_STEP, (int)id, 0);
+    again(), play(0.06, 0), s[0] = ins_held(1, 0), play(0.44, 0), s[1] = ins_held(1, 0);
+    snprintf(why, sizeof why, "TRIG %.2f %.2f; GLIDE %.2f %.2f %.2f; HOLD %.2f %.2f; STEP %.2f %.2f", (double)tr[0], (double)tr[1],
+             (double)g[0], (double)g[1], (double)g[2], (double)h[0], (double)h[1], (double)s[0], (double)s[1]);
+    ok("an effect's lane plays as it is set: TRIG, GLIDE in a line round the loop, HOLD to the next lock, STEP for its step only",
+       near(tr[0], 0.2f) && near(tr[1], 1.0f) && near(g[0], 0.6f) && near(g[1], 1.0f) && near(g[2], 0.6f) && near(h[0], 0.2f) && near(h[1], 1.0f)
+       && near(s[0], 0.2f) && s[1] < 0, why);
+    w_play(0), play(0.05, 0), off = ins_held(1, 0);
+
+    /* the mixer: its level in a line, its mute for one step */
+    lock_at(1, 0, DV_MIX, MX_LEVEL, 0, 0.1f);
+    lock_at(1, 0, DV_MIX, MX_LEVEL, 8, 0.9f);
+    lock_at(1, 0, DV_MIX, MX_LMUTE, 4, 1.0f);
+    C(FC_LANE_MODE, 1, 0, MX_LEVEL, LANE_GLIDE, (int)P.t[1].id_mix, 0);
+    C(FC_LANE_MODE, 1, 0, MX_LMUTE, LANE_STEP, (int)P.t[1].id_mix, 0);
+    again(), play(0.25, 0), mu[0] = mix_at(1, MX_LMUTE), play(0.25, 0), m[0] = mix_at(1, MX_LEVEL), m[1] = d_live_at(1, DV_MIX, MX_LEVEL);
+    play(0.03, 0), mu[1] = mix_at(1, MX_LMUTE);
+    w_play(0), play(0.05, 0), moff = mix_at(1, MX_LEVEL);
+    snprintf(why, sizeof why, "level at step 5: %.2f, as the pictures read it %.2f; mute at step 3: %.0f, at step 5: %.0f; stopped: %.0f and the effect %.0f; the fader itself %.2f",
+             (double)m[0], (double)m[1], (double)mu[0], (double)mu[1], (double)moff, (double)off, (double)P.t[1].level);
+    ok("the mixer is locked as an effect is: its level in a line, its mute for a step; stopped, nothing is held and the fader is where it was",
+       near(m[0], 0.5f) && near(m[1], 0.5f) && mu[0] < 0 && mu[1] == 1 && moff < 0 && off < 0, why);
+
+    /* a value turned while Record is on and the clip plays: locked on the step it passes, and its lane set to GLIDE */
+    w_insadd(1, -1, IN_FILTER);
+    n0 = P.t[1].clip[0].nl;
+    w_play(1), play(0.3, 0);
+    C(FC_RECORD, -1, -1, 1, 0, 0, 0);
+    set(1, -1, DV_INS1 + 1, 0, 0.33f);
+    mode_live = m_lmode_get(&P.t[1].clip[0], P.t[1].id_ins[1], 0);
+    C(FC_RECORD, -1, -1, 0, 0, 0, 0);
+    w_play(0);
+    txt = clips_of(1);
+    loaded = strstr(txt, "\"lmodes\":[[") != 0;
+    snprintf(why, sizeof why, "locks %d then %d; its lane's way %d; the file names the lanes: %d", n0, P.t[1].clip[0].nl, mode_live, loaded);
+    ok("a value turned while Record is on is locked where the playhead is and its lane plays in a line; the project file keeps each lane's way",
+       P.t[1].clip[0].nl == n0 + 1 && mode_live == LANE_GLIDE && loaded, why);
+    free(txt);
+    {                                                   /* written and read again: the same lanes */
+        size_t n;
+        char *all = st_to_text(&P, &n);
+        static fd_project q;
+        const int nlm = P.t[1].clip[0].nlm;
+        const int back = st_from_text(&q, all, n) && q.t[1].clip[0].nlm == nlm && !memcmp(q.t[1].clip[0].lm, P.t[1].clip[0].lm, sizeof q.t[1].clip[0].lm);
+        snprintf(why, sizeof why, "%d lanes", nlm);
+        ok("a project written and read again has the same lanes", back && nlm == 4, why);
+        free(all);
+    }
+}
+
+/* ------------------------------------------------------------------ a track's lanes on the timeline (core.h, fd_apt)
+ * The mixer's moves as points along the arrangement: played when the arrangement plays, in a line from point to point;
+ * written when a fader is moved while the session is recorded into the arrangement */
+static int alane(int t, int what, int id, int pos, float v) { return C(FC_ARR_LANE, t, -1, what, id, pos, v); }
+static void test_timeline(void)
+{
+    char why[300];
+    float lv[2], mu[3], rec_v = -1;
+    int n, rec_n, rec_pos = -1, back, i, sess;
+    fresh();
+    w_bpm(120);                                         /* a bar two seconds, a sixteenth an eighth of a second */
+    alane(1, 0, MX_LEVEL, 0, 0.2f);
+    alane(1, 0, MX_LEVEL, 16, 1.0f);
+    alane(1, 0, MX_LMUTE, 8, 1.0f);
+    n = alane(1, 0, MX_LMUTE, 12, 0.0f);
+    C(FC_ARR_MODE, -1, -1, 1, 0, 0, 0);
+    C(FC_ARR_SEEK, -1, -1, 0, 0, 0, 0);
+    w_play(1);
+    play(0.5, 0), lv[0] = mix_at(1, MX_LEVEL), mu[0] = mix_at(1, MX_LMUTE);
+    play(0.625, 0), mu[1] = mix_at(1, MX_LMUTE);
+    play(0.5, 0), mu[2] = mix_at(1, MX_LMUTE);
+    play(1.5, 0), lv[1] = mix_at(1, MX_LEVEL);
+    w_play(0);
+    C(FC_ARR_MODE, -1, -1, 0, 0, 0, 0);
+    w_play(1), play(0.3, 0), sess = mix_at(1, MX_LEVEL) < 0;
+    w_play(0);
+    snprintf(why, sizeof why, "%d points; level at a quarter of bar 1: %.2f, in bar 2: %.2f; mute before its first point %.0f, on it %.0f, after its second %.0f; the session holds nothing: %d",
+             n, (double)lv[0], (double)lv[1], (double)mu[0], (double)mu[1], (double)mu[2], sess);
+    ok("a track's lanes on the timeline play with the arrangement: its level in a line and then held, its mute from its points; the session is left alone",
+       n == 4 && near(lv[0], 0.4f) && near(lv[1], 1.0f) && mu[0] < 0 && mu[1] == 1 && mu[2] == 0 && sess, why);
+
+    /* written: the session recorded into the arrangement, a fader moved a second in */
+    alane(1, 2, -1, 0, 0);
+    C(FC_ARR_SEEK, -1, -1, 0, 0, 0, 0);
+    C(FC_ARR_REC, -1, -1, 1, 0, 0, 0);
+    w_play(1), play(1.0, 0);
+    set(1, -1, DV_MIX, MX_LEVEL, 0.31f);
+    play(0.5, 0);
+    set(1, -1, DV_MIX, MX_PAN, 0.8f);
+    C(FC_TRACK_MUTE, 1, -1, 1, 0, 0, 0);
+    C(FC_TRACK_MUTE, 1, -1, 0, 0, 0, 0);
+    C(FC_ARR_REC, -1, -1, 0, 0, 0, 0);
+    w_play(0);
+    rec_n = P.t[1].napt;
+    for (i = 0; i < P.t[1].napt; i++)
+        if (P.t[1].apt[i].param == MX_LEVEL)
+            rec_pos = P.t[1].apt[i].pos, rec_v = P.t[1].apt[i].v;
+    {
+        size_t len;
+        char *all = st_to_text(&P, &len);
+        static fd_project q;
+        back = st_from_text(&q, all, len) && q.t[1].napt == P.t[1].napt && !memcmp(q.t[1].apt, P.t[1].apt, sizeof(fd_apt) * P.t[1].napt);
+        free(all);
+    }
+    snprintf(why, sizeof why, "%d points; the level's at sixteenth %d, %.2f; the fader itself %.2f; read again the same: %d", rec_n, rec_pos, (double)rec_v, (double)P.t[1].level, back);
+    ok("a fader, a pan and a mute moved while the session is recorded into the arrangement are points where the clock was, and the project file keeps them",
+       rec_n == 3 && rec_pos >= 7 && rec_pos <= 9 && near(rec_v, 0.31f) && back, why);
+}
+
+/* ------------------------------------------------------------------ a ghost step's own values (core.h, fd_trig)
+ * A velocity, a length and an offset drawn on a step with no note: nothing plays, the project file keeps them, and a
+ * note put on the step takes them. A trig value set on an empty step is kept through the note too */
+static void test_ghost(void)
+{
+    char why[300];
+    const fd_clip *c;
+    const fd_note *n = 0;
+    uint32_t h0 = 0, h1 = 0;
+    int i, back, kept, gone;
+    fresh();
+    C(FC_LAUNCH, 0, 0, 1, 0, 0, 0), w_play(1);          /* what the clip sounds like with nothing drawn */
+    play(2.0, &h0);
+    w_play(0);
+    fresh();
+    C(FC_NOTE_EDIT, 0, 0, 5, -1, 0, 40);                /* step 6 of the first track's first clip: velocity 40 */
+    C(FC_NOTE_EDIT, 0, 0, 5, -1, 1, 48);                /* two steps long */
+    C(FC_NOTE_EDIT, 0, 0, 5, -1, 3, 7);                 /* late */
+    C(FC_TRIG_SET, 0, 0, 5, 0, 30, 0);                  /* and a chance of 30 */
+    c = &P.t[0].clip[0];
+    kept = c->t[5].gvel == 40 && c->t[5].glen == 48 && c->t[5].gmicro == 7 && m_step_notes(c, 5, 0) == 0;
+    C(FC_LAUNCH, 0, 0, 1, 0, 0, 0), w_play(1);
+    play(2.0, &h1);
+    w_play(0);
+    {
+        size_t len;
+        char *all = st_to_text(&P, &len);
+        static fd_project q;
+        back = st_from_text(&q, all, len) && q.t[0].clip[0].t[5].gvel == 40 && q.t[0].clip[0].t[5].glen == 48 && q.t[0].clip[0].t[5].gmicro == 7;
+        free(all);
+    }
+    C(FC_NOTE_PUT, 0, 0, 5, 60, 100, 0);
+    for (i = 0; i < c->nn; i++)
+        if (c->n[i].step == 5)
+            n = &c->n[i];
+    C(FC_NOTE_EDIT, 0, 0, 5, 60, 0, 90);                /* the note's own velocity now: the ghost of it is gone */
+    gone = c->t[5].gvel == 0 && c->t[5].glen == 48;
+    snprintf(why, sizeof why, "kept on the empty step: %d; it plays as it did without them: %d; read again from the file: %d; the note put there: velocity %d, length %d, offset %d, chance %d; its velocity edited, the ghost of it gone: %d",
+             kept, h0 == h1, back, n ? n->vel : -1, n ? n->len : -1, n ? n->micro : -99, c->t[5].chance, gone);
+    ok("a velocity, a length and an offset drawn on a step with no note are the step's own: nothing plays, the file keeps them, and a note put there takes them, with the chance set there",
+       kept && h0 == h1 && back && n && n->len == 48 && n->micro == 7 && c->t[5].chance == 30 && gone, why);
+}
+
 /* ------------------------------------------------------------------ spec test 2: swap the sequencer, clips intact */
 static void test_swap(void)
 {
@@ -419,6 +619,28 @@ static void test_tools(void)
     C(FC_UNDO, -1, -1, 0, 0, 0, 0);
     steps_of(1, 0, 50, b);
     ok("a tool is one step of undo", !strcmp(a, b), b);
+
+    fresh();                                            /* a tool on one page alone (v: the page, 1 the first) leaves the other pages as they were */
+    C(FC_CLIP_SPAN, 1, 0, 0, 32, 2, 0);
+    C(FC_NOTE_DEL, 1, 0, -1, -1, 0, 0);
+    C(FC_STEP_TOOL, 1, 0, TL_EUCLID, 50, 4, 0);         /* over the loop's 32 steps: every eighth */
+    steps_of(1, 0, 50, a);
+    C(FC_STEP_TOOL, 1, 0, TL_EUCLID, 50, 8, 2);         /* page 2: eight in its sixteen */
+    steps_of(1, 0, 50, b);
+    {
+        const fd_clip *q = &P.t[1].clip[0];
+        int i, p2 = 0, odd = 0;
+        for (i = 0; i < q->nn; i++)
+            if (q->n[i].pitch == 50 && q->n[i].step >= 16) p2++, odd += q->n[i].step & 1;
+        snprintf(why, sizeof why, "page 1 before %s after %s, page 2 has %d (on odd steps %d)", a, b, p2, odd);
+        ok("a tool on page 2 alone works on page 2's steps and leaves page 1", !strcmp(a, "x.......x.......") && !strcmp(a, b) && p2 == 8 && odd == 0, why);
+        C(FC_STEP_TOOL, 1, 0, TL_ROTATE, -1, 1, 1);     /* page 1 turned: what passes its end comes round to its start, not onto page 2 */
+        steps_of(1, 0, 50, b);
+        for (i = 0, p2 = 0; i < q->nn; i++)
+            if (q->n[i].pitch == 50 && q->n[i].step >= 16) p2++;
+        ok("a page turned keeps its notes on the page", !strcmp(b, ".x.......x......") && p2 == 8, b);
+        ok("a tool on a page the clip does not have is refused", C(FC_STEP_TOOL, 1, 0, TL_REVERSE, -1, 0, 3) == -1000 || C(FC_STEP_TOOL, 1, 0, TL_REVERSE, -1, 0, 3) == -1, "");
+    }
 
     fresh();                                            /* a kit's lane with a length of its own is worked over that length */
     C(FC_LANE_SET, 0, 0, 2, 0, 7, 0);
@@ -735,6 +957,9 @@ int main(void)
     test_bake();
     test_swap();
     test_lanes();
+    test_locklanes();
+    test_timeline();
+    test_ghost();
     test_storm();
     test_silence();
     test_tumble();

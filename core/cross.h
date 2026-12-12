@@ -51,12 +51,21 @@ typedef struct fd_job {
     float load;
     int wa, wb;                 /* .. and the stretch of the sample's outline wanted, each end 0..32767 of the sound; none (wb not past wa): the whole */
     int nfx, fxs[FD_TELE_FX], fxn[FD_TELE_FX];      /* the effects' pictures on the page's screen: each one's slot and size (core/fx.c x_fx_view) */
+    int held;                   /* set by the audio thread: the asker is to work those pictures out itself (w_tele_fx, after out's first n bytes), then say so with fd_cross_pics_done */
     uint8_t *out;
 } fd_job;
 
 int fd_post(fd_job *j);                 /* hand a job over. 0: too many are waiting already, and this one was not taken */
 int fd_wait(const fd_job *j, int ms);   /* wait for it. 0: the audio thread did not come to it in that time */
 void fd_cross_run(void);                /* the audio thread, before each block */
+void fd_cross_hold(int by);             /* under the lock fd_cross_run is called under, +1 then -1: while held, it applies no command (they wait their turn) and
+                                           hands no pictures over, so the project stands still for one who reads it outside that lock */
+/* The effects' pictures (SPECTRUM's transform, EQ 8's, SCOPE's kinds) are never worked out by the audio thread
+ * (docs/M0-AUDIT.md 159). It marks the job held and goes on; the asker works them out in its own thread, from the
+ * devices as they stand, and no command is applied until it has said it is done: no device is changed or taken away
+ * under it. One who applies commands under the lock itself (core/app.c) waits for fd_cross_pics to be 0 first. */
+int fd_cross_pics(void);                /* how many jobs' pictures are being worked out now */
+void fd_cross_pics_done(fd_job *j);     /* the asker, when a held job's pictures are done, or will not be */
 unsigned fd_cross_worst(void);          /* the longest fd_cross_run took, in microseconds, since this was last asked */
 
 #endif

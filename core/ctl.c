@@ -1069,7 +1069,7 @@ static int in_scope(const fd_note *n) { return T()->type != TY_KIT || n->pitch =
 static void grow(int s)                                 /* a step went in: the clip reaches it (7.4) */
 {
     const fd_clip *c = c_clip();
-    const int page = s / 16, pages = page >= c->pages ? page + 1 : -1, len = page > m_clip_end(c) ? (page - c->la + 1) * 16 : -1;
+    const int page = s / 16, pages = page >= c->pages ? page + 1 : -1, len = page > m_clip_end(c) ? (page - c->la) * 16 + m_clip_tail(c) : -1;
     if (Q.tr[C.trk].clip < 0 && Q.tr[C.trk].queued < 0)     /* a step into a stopped track: its clip plays */
         cmd(FC_LAUNCH, C.trk, T()->clip_sel, 2, 0, 0, 0);
     if (pages >= 0 || len >= 0)
@@ -1368,10 +1368,66 @@ int c_strum_pad(int t, int pad)
 }
 
 /* ------------------------------------------------------------------ the clipboard (7.7) */
+/* A kit (the owner's, docs/M0-AUDIT.md 164: "on both move and the GUI it should take only the pad"): a step is copied,
+ * cut and pasted for the chosen pad alone, as the page does it (web/js/view.js, stepsTake, stepsCut, stepsPut). The
+ * pad's note and its own locks are the pad's; the step's values (chance, ratchet and the rest) are every pad's on
+ * that step, so they come along and go only where no other pad has a note there.
+ * pad_owns: that device is the pad's own: what it holds, its routing, one of its layers */
+static int pad_owns(const fd_track *k, int pad, uint32_t inst)
+{
+    int i;
+    if (!inst)
+        return 0;
+    if (k->slot[pad].id == inst || k->slot[pad].sid == inst)
+        return 1;
+    for (i = FD_NPAD; i < FD_NSLOT; i++)
+        if (k->slot[i].of == pad + 1 && k->slot[i].id == inst)
+            return 1;
+    return 0;
+}
+
+static int pad_others(const fd_clip *c, int s, int pitch)   /* another pad has a note on that step */
+{
+    int i;
+    for (i = 0; i < c->nn; i++)
+        if (c->n[i].step == s && c->n[i].pitch != pitch)
+            return 1;
+    return 0;
+}
+
+/* the chosen pad's own off a step: all of the step when nobody else is on it. -> another pad is */
+static int pad_off(int s)
+{
+    const fd_clip *c = c_clip();
+    const int pad = T()->pad_sel & (FD_NPAD - 1), pitch = kit_pitch();
+    uint32_t done[8];
+    int i, j, nd = 0;
+    if (!pad_others(c, s, pitch)) {
+        clip(FC_STEP_CLEAR, s, 0, 0, 0);
+        return 0;
+    }
+    for (i = 0; i < c->nl; i++) {                       /* its devices with a lock there, found before anything is taken off */
+        if (c->l[i].step != s || !pad_owns(T(), pad, c->l[i].inst))
+            continue;
+        for (j = 0; j < nd && done[j] != c->l[i].inst; j++)
+            ;
+        if (j == nd && nd < 8)
+            done[nd++] = c->l[i].inst;
+    }
+    for (i = 0; i < c->nn && !(c->n[i].step == s && c->n[i].pitch == pitch); i++)
+        ;
+    if (i < c->nn)
+        clip(FC_NOTE_DEL, s, pitch, 0, 0);
+    for (j = 0; j < nd; j++)                            /* every lock that device has on the step */
+        clip(FC_PARAM_UNLOCK, -1, s, (int)done[j], 0);
+    return 1;
+}
+
 static void cb_take(const fd_clip *c, int s, cb_step *o)
 {
     int i;
     memset(o, 0, sizeof *o);
+    o->pad = -1;
     o->trig = c->t[s];
     for (i = 0; i < c->nn && o->n < FD_CHORD; i++)
         if (c->n[i].step == s)
@@ -1382,22 +1438,61 @@ static void cb_take(const fd_clip *c, int s, cb_step *o)
     o->has = 1;
 }
 
+static void cb_take_here(const fd_clip *c, int s, cb_step *o)   /* as the track has it: a kit's for the chosen pad alone */
+{
+    const int pad = T()->pad_sel & (FD_NPAD - 1);
+    int i;
+    if (T()->type != TY_KIT) {
+        cb_take(c, s, o);
+        return;
+    }
+    memset(o, 0, sizeof *o);
+    o->pad = (int8_t)pad;
+    o->trig = c->t[s];
+    for (i = 0; i < c->nn && !o->n; i++)
+        if (c->n[i].step == s && c->n[i].pitch == kit_pitch())
+            o->note[o->n++] = c->n[i];
+    for (i = 0; i < c->nl && o->nl < 8; i++)
+        if (c->l[i].step == s && pad_owns(T(), pad, c->l[i].inst))
+            o->lock[o->nl++] = c->l[i];
+    o->has = 1;
+}
+
+static void cb_trig(int s, const fd_trig *g)
+{
+    clip(FC_TRIG_SET, s, 0, g->chance, 0);
+    clip(FC_TRIG_SET, s, 1, g->cond, 0);
+    clip(FC_TRIG_SET, s, 2, g->ratch, 0);
+    clip(FC_TRIG_SET, s, 3, g->func, 0);
+    clip(FC_TRIG_SET, s, 4, g->amt, 0);
+    clip(FC_TRIG_SET, s, 5, (g->flags & TF_SLIDE) != 0, 0);
+    clip(FC_TRIG_SET, s, 6, (g->flags & TF_MUTE) != 0, 0);
+}
+
 static void cb_put(int s, const cb_step *o)
 {
     int i;
+    if (o->pad >= 0 && T()->type == TY_KIT) {           /* taken for a pad: onto the chosen pad, the others on the step left alone */
+        const int others = pad_off(s), same = (T()->pad_sel & (FD_NPAD - 1)) == o->pad;
+        if (o->n) {
+            clip(FC_NOTE_PUT, s, kit_pitch(), o->note[0].vel, (float)o->note[0].len);
+            if (o->note[0].micro)
+                clip(FC_NOTE_EDIT, s, kit_pitch(), 3, (float)o->note[0].micro);
+            if (!others)
+                cb_trig(s, &o->trig);
+        }
+        for (i = 0; same && i < o->nl; i++)             /* its locks name that pad's devices: only onto the pad they were taken from */
+            cmdq(FC_PARAM_SET, C.trk, T()->clip_sel, -1, o->lock[i].param, s, (int)o->lock[i].inst, o->lock[i].v, 0, 0);
+        grow(s);
+        return;
+    }
     clip(FC_STEP_CLEAR, s, 0, 0, 0);
     for (i = 0; i < o->n; i++) {
         clip(FC_NOTE_PUT, s, o->note[i].pitch, o->note[i].vel, (float)o->note[i].len);
         if (o->note[i].micro)
             clip(FC_NOTE_EDIT, s, o->note[i].pitch, 3, (float)o->note[i].micro);
     }
-    clip(FC_TRIG_SET, s, 0, o->trig.chance, 0);         /* after the notes: the first of them gave the step the track's own */
-    clip(FC_TRIG_SET, s, 1, o->trig.cond, 0);
-    clip(FC_TRIG_SET, s, 2, o->trig.ratch, 0);
-    clip(FC_TRIG_SET, s, 3, o->trig.func, 0);
-    clip(FC_TRIG_SET, s, 4, o->trig.amt, 0);
-    clip(FC_TRIG_SET, s, 5, (o->trig.flags & TF_SLIDE) != 0, 0);
-    clip(FC_TRIG_SET, s, 6, (o->trig.flags & TF_MUTE) != 0, 0);
+    cb_trig(s, &o->trig);                               /* after the notes: the first of them gave the step the track's own */
     for (i = 0; i < o->nl; i++)                         /* a lock of a device that has gone since is not pasted */
         cmdq(FC_PARAM_SET, C.trk, T()->clip_sel, -1, o->lock[i].param, s, (int)o->lock[i].inst, o->lock[i].v, 0, 0);
     grow(s);
@@ -1426,7 +1521,7 @@ static void marks_clear(void)
 static void step_copy(int s)
 {
     const fd_clip *c = c_clip();
-    if (!m_step_any(c, s)) {                            /* an empty step: the clipboard pasted there */
+    if (T()->type == TY_KIT ? !c_step_on(C.trk, c, s) : !m_step_any(c, s)) {     /* an empty step (a kit: the chosen pad's): the clipboard pasted there */
         cb_paste(s);
         return;
     }
@@ -1436,7 +1531,7 @@ static void step_copy(int s)
         C.cb_hold = 1;
     }
     if (C.cb_n < 16) {
-        cb_take(c, s, &C.cb[C.cb_n]);
+        cb_take_here(c, s, &C.cb[C.cb_n]);
         C.cb[C.cb_n].off = (int8_t)(C.cb_n ? s - C.cb_trk : 0);
         if (!C.cb_n)
             C.cb_trk = s;
@@ -1456,15 +1551,18 @@ static void step_delete(int s)
         C.cb_cut = 0;
         return;
     }
-    if (!m_step_any(c, s)) {
+    if (T()->type == TY_KIT ? !c_step_on(C.trk, c, s) : !m_step_any(c, s)) {
         cb_paste(s);
         return;
     }
     keep_once("CUT STEP");
     marks_clear();
-    cb_take(c, s, &C.cb[0]);
+    cb_take_here(c, s, &C.cb[0]);
     C.cb[0].off = 0, C.cb_n = 1, C.cb_trk = s;
-    clip(FC_STEP_CLEAR, s, 0, 0, 0);
+    if (T()->type == TY_KIT)                            /* the pad's own: the other pads on the step keep theirs */
+        pad_off(s);
+    else
+        clip(FC_STEP_CLEAR, s, 0, 0, 0);
     C.cb_cut = 1;
     C.edit_open = 0;
     say("Step %d cut", s % 16 + 1);
@@ -4020,10 +4118,10 @@ static void lanes_follow(void)
     if (laning(C.trk))
         lane_put_k(0, 0, 2);
 }
-static void loop_set(int la, int len, const char *what)
+static void loop_set(int la, int np, const char *what)     /* the loop: np pages from page la, the last of them as long as the loop's last page was */
 {
     const fd_clip *c = c_clip();
-    const int t = C.trk;
+    const int t = C.trk, len = (np - 1) * 16 + m_clip_tail(c);
     keep(what);
     clip(FC_CLIP_SPAN, la, clampi(len, 1, (FD_NPAGE - la) * 16), -1, 0);
     lanes_follow();
@@ -4047,7 +4145,7 @@ static void loop_trim(void)                             /* Back held + Loop: the
         msg("NO STEPS", "TO TRIM TO");
         return;
     }
-    loop_set(a, (b - a + 1) * 16, "TRIM LOOP");
+    loop_set(a, b - a + 1, "TRIM LOOP");
 }
 
 static void page_show(int p)
@@ -4100,12 +4198,12 @@ static void loop_step_down(int i)
     if (other >= 0) {                                   /* a page held, another pressed: the loop is those and between */
         const int a = other < i ? other : i;
         C.step[other].used = C.step[other].held = 1;
-        loop_set(a, ((other < i ? i - other : other - i) + 1) * 16, "SET LOOP");
+        loop_set(a, (other < i ? i - other : other - i) + 1, "SET LOOP");
         b->down = 1, b->used = 1, b->held = 1, b->t = C.now;
         return;
     }
     if (dbl(&C.last_page_click, &C.t_page_click, i)) {  /* a double click: that page alone */
-        loop_set(i, 16, "LOOP PAGE");
+        loop_set(i, 1, "LOOP PAGE");
         C.spage[C.trk] = i;
         b->down = 1, b->used = 1, b->t = C.now;
         return;
@@ -4970,6 +5068,18 @@ int c_tone_pair(const fd_target *g, char *num, char *sp)
     return 1;
 }
 
+/* a value's label on the screen: its own, but SCOPE's SHAPE in FEVER DREAM, which is its SCENE (docs/M0-AUDIT.md 166) */
+const char *c_par_label(const fd_target *g)
+{
+    const int s = DV_INS_SLOT(g->dv);
+    if (s >= 0 && g->track >= 0 && g->track < FD_NT && P.t[g->track].ins[s] == IN_SCOPE && g->p->id == SC_SHAPE && (int)lroundf(P.t[g->track].insp[s][SC_KIND]) == SC_FEVER)
+        return "SCENE";
+    if (s >= 0 && g->track >= 0 && g->track < FD_NT && P.t[g->track].ins[s] == IN_SCOPE && (int)lroundf(P.t[g->track].insp[s][SC_KIND]) == SC_LIGHT && (g->p->id == SC_SHAPE || g->p->id == SC_ART))
+        return g->p->id == SC_SHAPE ? "LIGHT" : "FILM";         /* (LIGHTHOUSE's own names for them: 169) */
+    if (s >= 0 && g->track >= 0 && g->track < FD_NT && P.t[g->track].ins[s] == IN_SCOPE && (int)lroundf(P.t[g->track].insp[s][SC_KIND]) == SC_ZOE && (g->p->id == SC_SHAPE || g->p->id == SC_ART || g->p->id == SC_TRIG || g->p->id == SC_CHAN || g->p->id == SC_GAIN))
+        return g->p->id == SC_SHAPE ? "LOOP" : g->p->id == SC_ART ? "CUT" : g->p->id == SC_TRIG ? "HITS" : g->p->id == SC_CHAN ? "MORPH" : "PIXEL";       /* (and ZOETROPE's: 170; the last three are WAVE's TRIGGER, CHANNEL and GAIN, which it has no use for) */
+    return g->p->label;
+}
 /* EVIL GENIUS: a chord on a pitch moves by whole octaves, so its DEPTH is worded as the RANGE it is ("UP 2", docs/DEVICES-PLAN.md 5.5) */
 int c_ev_range(const fd_target *g, float v, char *num, char *sp)
 {
@@ -4985,9 +5095,51 @@ int c_ev_range(const fd_target *g, float v, char *num, char *sp)
     }
     if (DV_INS_SLOT(g->dv) >= 0 && k->ins[DV_INS_SLOT(g->dv)] == IN_SCOPE && g->p->id == SC_SHAPE) {     /* SCOPE's SHAPE: the kind's own three words (10.11) */
         const int kind = (int)lroundf(k->insp[DV_INS_SLOT(g->dv)][SC_KIND]), i = (int)lroundf(v);
-        const char *w = FD_SCSHAPE[kind < 0 ? 0 : kind > 6 ? 6 : kind][i < 0 ? 0 : i > 2 ? 2 : i];
-        snprintf(num, 16, "%s", w), snprintf(sp, 64, "Shape: %s", w);
+        const char *w = fd_sc_shape(kind, i);
+        snprintf(num, 16, "%s", w), snprintf(sp, 64, "%s: %s", kind == SC_FEVER ? "Scene" : kind == SC_LIGHT ? "Light" : kind == SC_ZOE ? "Loop" : "Shape", w);      /* (FEVER DREAM's SHAPE is its SCENE: docs/M0-AUDIT.md 166; LIGHTHOUSE's its LIGHT: 169) */
         return 1;
+    }
+    if (DV_INS_SLOT(g->dv) >= 0 && k->ins[DV_INS_SLOT(g->dv)] == IN_SCOPE && g->p->id == SC_ART && (int)lroundf(k->insp[DV_INS_SLOT(g->dv)][SC_KIND]) == SC_LIGHT) {
+        const char *w = fd_sc_art(SC_LIGHT, (int)lroundf(v));      /* LIGHTHOUSE's ART is its FILM (169) */
+        snprintf(num, 16, "%s", w), snprintf(sp, 64, "Film: %s", w);
+        return 1;
+    }
+    if (DV_INS_SLOT(g->dv) >= 0 && k->ins[DV_INS_SLOT(g->dv)] == IN_SCOPE && (int)lroundf(k->insp[DV_INS_SLOT(g->dv)][SC_KIND]) == SC_ZOE) {      /* ZOETROPE's own words (170) */
+        static const char *const RN[5] = { "1/4X", "1/2X", "1X", "2X", "4X" }, *const RS[5] = { "a quarter", "half", "normal", "double", "4 times" };
+        if (g->p->id == SC_ART) {
+            const char *w = fd_sc_art(SC_ZOE, (int)lroundf(v));
+            snprintf(num, 16, "%s", w), snprintf(sp, 64, "Cut: %s", w);
+            return 1;
+        }
+        if (g->p->id == SC_PAL) {
+            const char *w = fd_sc_pal(SC_ZOE, (int)lroundf(v));
+            snprintf(num, 16, "%s", w), snprintf(sp, 64, "Palette: %s", w);
+            return 1;
+        }
+        if (g->p->id == SC_TRIG) {
+            const int i = (int)lroundf(v);
+            snprintf(num, 16, "%s", FD_ZOEHIT[i < 0 ? 0 : i > 3 ? 3 : i]), snprintf(sp, 64, "Hits: %s", num);
+            return 1;
+        }
+        if (g->p->id == SC_GAIN) {
+            snprintf(num, 16, "%dX", 1 << fd_zoe_pixel(v)), snprintf(sp, 64, "Pixel: size %d", 1 << fd_zoe_pixel(v));
+            return 1;
+        }
+        if (g->p->id == SC_CHAN) {
+            const int n = fd_zoe_morph(v);
+            snprintf(num, 16, n > 1 ? "%d BARS" : "%d BAR", n), snprintf(sp, 64, n > 1 ? "Morph: %d bars" : "Morph: %d bar", n);
+            return 1;
+        }
+        if (g->p->id == SC_SPEED) {
+            snprintf(num, 16, "%s", RN[fd_zoe_rate(v)]), snprintf(sp, 64, "Speed: %s", RS[fd_zoe_rate(v)]);
+            return 1;
+        }
+        if (g->p->id == SC_EVOLVE) {
+            const int n = fd_zoe_every(v);
+            if (!n) snprintf(num, 16, "OFF"), snprintf(sp, 64, "Evolve: Off");
+            else snprintf(num, 16, n > 1 ? "%d BARS" : "%d BAR", n), snprintf(sp, 64, n > 1 ? "Evolve: every %d bars" : "Evolve: every bar", n);
+            return 1;
+        }
     }
     if (g->dv != DV_SOUND || k->type != TY_SYNTH || k->engine != EN_EVIL || g->p->id < EV_PAL0 || g->p->id >= EV_OSC0 || (g->p->id - EV_PAL0) % EVP_N != EVP_DEPTH)
         return 0;
@@ -6950,7 +7102,7 @@ static void on_note(int n, int vel)
     if (n >= N_PAD0 && n < N_PAD0 + 32) {
         if (C.sampling && !C.ov) {
             if (vel) sampling_pad(n - N_PAD0);
-            else sampling_pad_up(n - N_PAD0);
+            else sampling_pad_up(n - N_PAD0), pad_up(n - N_PAD0);   /* (and a pad that was held as Sampling came on is let go as any pad is: its note ends) */
         } else if (vel) pad_down(n - N_PAD0, vel);
         else pad_up(n - N_PAD0);
         return;

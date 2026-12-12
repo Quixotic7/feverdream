@@ -341,6 +341,192 @@ static void scope_kinds(void)
         ok("SCOPE PLASMA at no size: its time and centre only", v && v[0] == 5 && v[7] == 3 && v[9] >= 0 && v[9] <= 1, 0, 0);
     }
 }
+/* SCOPE's FEVER DREAM (docs/M0-AUDIT.md 165): the engine draws nothing of it; it gives what moves it. The sound in
+ * three bands, the track's newest note, the song's place; its four own values at the visualizer's first settings; a
+ * project from before it reads them so */
+static void scope_fever(void)
+{
+    char d[240], *text;
+    const float *v;
+    float q0, lv, bs, md, b2, m2;
+    size_t tn = 0;
+    int c0, c1, held, pitch, off, got = 0;
+    static fd_project back;
+    engine(IN_SCOPE);
+    snprintf(d, sizeof d, "MADNESS %.2f, EVOLVE %.2f, ART %.0f, PALETTE %.0f", P.t[T].insp[0][SC_MAD], P.t[T].insp[0][SC_EVOLVE], P.t[T].insp[0][SC_ART], P.t[T].insp[0][SC_PAL]);
+    ok("SCOPE FEVER DREAM: its four values begin as the visualizer's", fabs(P.t[T].insp[0][SC_MAD] - 0.45) < 1e-4 && fabs(P.t[T].insp[0][SC_EVOLVE] - 0.5) < 1e-4 && P.t[T].insp[0][SC_ART] == 0 && P.t[T].insp[0][SC_PAL] == 0, d, 0);
+    w_set(T, DV_INS1, SC_KIND, SC_FEVER);
+    x_scope_art(T, 0, 0, 1);
+    play(441, 0, 22050), v = x_scope_art(T, 0, 0, 1), q0 = v[8];
+    play(441, 0.5, 22050), v = x_scope_art(T, 0, 0, 1), lv = v[8], bs = v[9], md = v[10];
+    play(80, 0.5, 22050), v = x_scope_art(T, 0, 0, 1), b2 = v[9], m2 = v[10];
+    snprintf(d, sizeof d, "kind %.0f, %0.f numbers; silence %.2f; 441 Hz: level %.2f bass %.2f mid %.2f; 80 Hz: bass %.2f mid %.2f", v[0], v[7], q0, lv, bs, md, b2, m2);
+    ok("SCOPE FEVER DREAM: the sound in its bands, for whoever draws it", v[0] == SC_FEVER && v[7] == 268 && q0 < 0.02 && lv > 0.6 && md > bs + 0.05 && b2 > m2 + 0.2, d, 0);
+    c0 = (int)v[12];
+    d_note_on(T, 64, 100, 0, 0, 0), v = x_scope_art(T, 0, 0, 1), c1 = (int)v[12], pitch = (int)v[13], held = (int)v[15];
+    d_note_off(T, 64), v = x_scope_art(T, 0, 0, 1), off = (int)v[15];
+    snprintf(d, sizeof d, "notes %d then %d, pitch %d, held %d then %d, beat %.1f, tempo %.0f", c0, c1, pitch, held, off, v[16], v[17]);
+    ok("SCOPE FEVER DREAM: the track's newest note, and that the song stands", c1 == c0 + 1 && pitch == 64 && held == 1 && off == 0 && v[16] == -1 && v[17] > 20, d, 0);
+    ok("SCOPE FEVER DREAM at the Move's size: the same numbers (the Move draws its own from them)", (v = x_scope_art(T, 0, 128, 51)) && v[0] == SC_FEVER && v[7] == 268, 0, 0);
+    /* a project written before it had twelve values: the four come back at their first settings, KIND and the rest as written */
+    w_set(T, DV_INS1, SC_KIND, 5), w_set(T, DV_INS1, SC_MAD, 0.9f);
+    text = st_to_text(&P, &tn);
+    {
+        char *a = text ? strstr(text, "\"type\":54,\"ver\":2") : 0, *m = a ? strstr(a, ",\"12\":") : 0, *e = m ? strchr(m, '}') : 0;
+        if (m && e) {
+            memmove(m, e, strlen(e) + 1);
+            got = st_from_text(&back, text, strlen(text)) && back.t[T].ins[0] == IN_SCOPE;
+            snprintf(d, sizeof d, "KIND %.0f, MADNESS %.2f, EVOLVE %.2f, ART %.0f, PALETTE %.0f", back.t[T].insp[0][SC_KIND], back.t[T].insp[0][SC_MAD], back.t[T].insp[0][SC_EVOLVE], back.t[T].insp[0][SC_ART], back.t[T].insp[0][SC_PAL]);
+            got = got && back.t[T].insp[0][SC_KIND] == 5 && fabs(back.t[T].insp[0][SC_MAD] - 0.45) < 1e-4 && fabs(back.t[T].insp[0][SC_EVOLVE] - 0.5) < 1e-4 && back.t[T].insp[0][SC_ART] == 0;
+        } else
+            snprintf(d, sizeof d, "no SCOPE with a thirteenth value in the written project");
+    }
+    free(text);
+    ok("SCOPE from before FEVER DREAM (twelve values): the new four at their first settings", got, d, 0);
+}
+/* SCOPE's values locked on steps (docs/M0-AUDIT.md 166): every one of them reaches the picture while its lock holds,
+ * KIND included; a lock is let go at the track's next trig; FEVER DREAM's SCENE is SHAPE's value there, and each NEXT
+ * that comes (by hand, or a step's lock, the next step's too) is counted for whoever draws it */
+static void scope_locks(void)
+{
+    char d[240];
+    fd_clip *c;
+    const float *v, *now;
+    uint32_t id;
+    uint32_t out[FD_NOWV];
+    int n0, n1, n2, n3, i, n, stale = 0, told = 0;
+    engine(IN_SCOPE);
+    c = &P.t[T].clip[0], id = P.t[T].id_ins[0];
+    w_set(T, DV_INS1, SC_KIND, SC_FEVER);
+    m_lock_set(c, 2, id, SC_PAL, 5), m_lock_set(c, 2, id, SC_FOLLOWS, 3), m_lock_set(c, 2, id, SC_MAD, 0.9f);
+    m_lock_set(c, 6, id, SC_KIND, 5), m_lock_set(c, 6, id, SC_SHAPE, 2);
+    now = x_ins_now(T, 0);
+    ok("SCOPE's locks: none held, its values are where they stand", now[SC_PAL] == 0 && now[SC_FOLLOWS] == 0 && now[SC_KIND] == SC_FEVER, 0, 0);
+    x_locks(T, c, 2), now = x_ins_now(T, 0), v = x_scope_art(T, 0, 0, 1);
+    snprintf(d, sizeof d, "PALETTE %.0f, FOLLOWS %.0f, MADNESS %.2f, KIND %.0f; stored PALETTE %.0f", now[SC_PAL], now[SC_FOLLOWS], now[SC_MAD], now[SC_KIND], P.t[T].insp[0][SC_PAL]);
+    ok("SCOPE's locks: PALETTE, FOLLOWS and MADNESS locked on a step are its values while that step holds", now[SC_PAL] == 5 && now[SC_FOLLOWS] == 3 && fabs(now[SC_MAD] - 0.9) < 1e-4 && P.t[T].insp[0][SC_PAL] == 0 && v && v[0] == SC_FEVER, d, 0);
+    n = d_now_view(T, out);
+    for (i = 0; i < n; i++)
+        told += out[1 + 3 * i] == id && (out[2 + 3 * i] & 255) == SC_PAL;
+    ok("SCOPE's locks: the page is told the PALETTE that plays, once", told == 1, "told %.0f times", told);
+    x_locks(T, c, 3), now = x_ins_now(T, 0);
+    n = d_now_view(T, out);
+    for (i = 0; i < n; i++)
+        stale += out[1 + 3 * i] == id;
+    snprintf(d, sizeof d, "PALETTE %.0f, FOLLOWS %.0f; the page told of %d of its values", now[SC_PAL], now[SC_FOLLOWS], stale);
+    ok("SCOPE's locks: let go at the next trig, in the picture and in what the page is told", now[SC_PAL] == 0 && now[SC_FOLLOWS] == 0 && stale == 0, d, 0);
+    x_locks(T, c, 6), v = x_scope_art(T, 0, 0, 1);
+    snprintf(d, sizeof d, "kind %.0f, shape %.0f", v ? v[0] : -1, v ? v[4] : -1);
+    ok("SCOPE's locks: KIND locked on a step draws that kind for as long as it holds (PLASMA, its third shape)", v && v[0] == 5 && v[4] == 2, d, 0);
+    x_locks(T, c, 7), v = x_scope_art(T, 0, 0, 1);
+    ok("SCOPE's locks: and the kind it stands at again after", v && v[0] == SC_FEVER, "kind %.0f", v ? v[0] : -1);
+    /* SCENE: SHAPE in FEVER DREAM */
+    w_set(T, DV_INS1, SC_SHAPE, 30);
+    ok("FEVER DREAM's SCENE: thirty-one to choose from (AUTO, NEXT, twenty-nine scenes)", P.t[T].insp[0][SC_SHAPE] == 30 && fd_sc_shapes(SC_FEVER) == 31 && !strcmp(fd_sc_shape(SC_FEVER, 30), "IMPOSSIBLE FOLD") && !strcmp(fd_sc_shape(SC_FEVER, 0), "AUTO") && !strcmp(fd_sc_shape(SC_FEVER, 1), "NEXT") && !strcmp(fd_sc_shape(SC_FEVER, 2), "THE AWAKENING"), "stored %.0f", P.t[T].insp[0][SC_SHAPE]);
+    w_set(T, DV_INS1, SC_KIND, 3);
+    ok("SCOPE's SHAPE out of FEVER DREAM: the new kind's first of three", P.t[T].insp[0][SC_SHAPE] == 0 && fd_sc_shapes(3) == 3, "stored %.0f", P.t[T].insp[0][SC_SHAPE]);
+    w_set(T, DV_INS1, SC_SHAPE, 9);
+    ok("SCOPE's SHAPE in another kind: no more than its three", P.t[T].insp[0][SC_SHAPE] == 2, "stored %.0f", P.t[T].insp[0][SC_SHAPE]);
+    w_set(T, DV_INS1, SC_KIND, SC_FEVER), w_set(T, DV_INS1, SC_SHAPE, 0);
+    v = x_scope_art(T, 0, 0, 1), n0 = (int)v[SC_FNEXT];
+    w_set(T, DV_INS1, SC_SHAPE, 1), v = x_scope_art(T, 0, 0, 1), n1 = (int)v[SC_FNEXT];
+    w_set(T, DV_INS1, SC_SHAPE, 1), v = x_scope_art(T, 0, 0, 1), n2 = (int)v[SC_FNEXT];
+    snprintf(d, sizeof d, "count %d, %d, %d", n0, n1, n2);
+    ok("FEVER DREAM's SCENE put to NEXT by hand: counted each time it is put there", n1 == n0 + 1 && n2 == n0 + 2, d, 0);
+    w_set(T, DV_INS1, SC_SHAPE, 0);
+    m_lock_set(c, 8, id, SC_SHAPE, 1), m_lock_set(c, 9, id, SC_SHAPE, 1), m_lock_set(c, 10, id, SC_SHAPE, 4);
+    x_locks(T, c, 8), v = x_scope_art(T, 0, 0, 1), n1 = (int)v[SC_FNEXT];
+    x_locks(T, c, 9), v = x_scope_art(T, 0, 0, 1), n3 = (int)v[SC_FNEXT];
+    x_locks(T, c, 10), now = x_ins_now(T, 0), v = x_scope_art(T, 0, 0, 1);
+    snprintf(d, sizeof d, "count %d, then %d, then %d; then SCENE %.0f (%s), count %d", n2, n1, n3, now[SC_SHAPE], fd_sc_shape(SC_FEVER, (int)now[SC_SHAPE]), (int)v[SC_FNEXT]);
+    ok("FEVER DREAM's SCENE locked: NEXT on two steps running counts twice; a scene by name is its value there, and no NEXT", n1 == n2 + 1 && n3 == n2 + 2 && now[SC_SHAPE] == 4 && (int)v[SC_FNEXT] == n3 && v[7] == 268, d, 0);
+}
+/* SCOPE's LIGHTHOUSE (docs/M0-AUDIT.md 169): the ninth kind. The engine draws nothing of it either: it keeps its
+ * values, gives what moves it as it does FEVER DREAM's, and knows its words. LIGHT is SHAPE's three, FILM is ART (one
+ * film), PALETTE has five FADEs after the six; a value past what a kind has does not stay when the kind is changed */
+/* ZOETROPE (docs/M0-AUDIT.md 170): SCOPE's tenth kind, the owner's loops. Its words and how many of each it has, its
+ * rates and bars, NEXT counted, and a loop not carried into another kind */
+static void scope_zoe(void)
+{
+    char d[240];
+    const float *v;
+    float *p;
+    int a, b, e, f, n0, n1;
+    engine(IN_SCOPE);
+    p = P.t[T].insp[0];
+    w_set(T, DV_INS1, SC_KIND, 99);
+    ok("SCOPE ZOETROPE: the tenth and last kind", SC_KINDS == 10 && p[SC_KIND] == SC_ZOE && SC_ZOE == 9, "stored %.0f", p[SC_KIND]);
+    snprintf(d, sizeof d, "%d loops (%s, %s, %s .. %s), %d cuts (%s .. %s), %d palettes (%s .. %s)", fd_sc_shapes(SC_ZOE), fd_sc_shape(SC_ZOE, 0), fd_sc_shape(SC_ZOE, 1), fd_sc_shape(SC_ZOE, 2), fd_sc_shape(SC_ZOE, 99),
+             fd_sc_arts(SC_ZOE), fd_sc_art(SC_ZOE, 0), fd_sc_art(SC_ZOE, 4), fd_sc_pals(SC_ZOE), fd_sc_pal(SC_ZOE, 0), fd_sc_pal(SC_ZOE, 13));
+    ok("SCOPE ZOETROPE: its words. LOOP: AUTO, NEXT, RANDOM, then the loops by name; CUT: four and RANDOM; PALETTE: its own fourteen, OWN first, the two morphs last", fd_sc_shapes(SC_ZOE) == SC_ZOELOOP0 + ZOE_LOOPS && SC_ZOELOOP0 == 3 && ZOE_LOOPS == 19 && !strcmp(fd_sc_shape(SC_ZOE, 0), "AUTO")
+       && !strcmp(fd_sc_shape(SC_ZOE, 1), "NEXT") && !strcmp(fd_sc_shape(SC_ZOE, 2), "RANDOM") && !strcmp(fd_sc_shape(SC_ZOE, 3), "STATION") && !strcmp(fd_sc_shape(SC_ZOE, 99), "HOLOGRAM") && fd_sc_arts(SC_ZOE) == 5 && !strcmp(fd_sc_art(SC_ZOE, 0), "CUT")
+       && !strcmp(fd_sc_art(SC_ZOE, 3), "SCATTER") && !strcmp(fd_sc_art(SC_ZOE, SC_ZOECUT_RND), "RANDOM") && fd_sc_pals(SC_ZOE) == 14 && !strcmp(fd_sc_pal(SC_ZOE, 0), "OWN") && !strcmp(fd_sc_pal(SC_ZOE, SC_ZOEPAL_NEG), "NEGATIVE") && !strcmp(fd_sc_pal(SC_ZOE, 11), "HUE SPIN")
+       && !strcmp(fd_sc_pal(SC_ZOE, 12), "MORPH 1 BIT") && !strcmp(fd_sc_pal(SC_ZOE, 13), "MORPH HUE")
+       && !strcmp(fd_sc_pal(SC_LIGHT, 10), "FADE 16 BARS") && !strcmp(fd_sc_pal(SC_FEVER, 99), "RED"), d, 0);
+    w_set(T, DV_INS1, SC_PAL, 99), a = (int)p[SC_PAL];
+    w_set(T, DV_INS1, SC_ART, 9), b = (int)p[SC_ART];
+    w_set(T, DV_INS1, SC_SHAPE, 99), e = (int)p[SC_SHAPE];
+    snprintf(d, sizeof d, "PALETTE %d, CUT %d, LOOP %d", a, b, e);
+    ok("SCOPE ZOETROPE: no more than it has. PALETTE to MORPH HUE, CUT to RANDOM, LOOP to the last loop", a == 13 && b == 4 && e == SC_ZOELOOP0 + ZOE_LOOPS - 1, d, 0);
+    /* three of WAVE's values are its own: TRIGGER is HITS, CHANNEL is MORPH in bars, GAIN is PIXEL; and FOLLOWS has a fifth in it, ALL, which no other kind has */
+    w_set(T, DV_INS1, SC_FOLLOWS, 9), a = (int)p[SC_FOLLOWS];
+    w_set(T, DV_INS1, SC_KIND, SC_LIGHT), b = (int)p[SC_FOLLOWS], w_set(T, DV_INS1, SC_FOLLOWS, 9), e = (int)p[SC_FOLLOWS], w_set(T, DV_INS1, SC_KIND, SC_ZOE), w_set(T, DV_INS1, SC_FOLLOWS, 0);
+    snprintf(d, sizeof d, "hits %s %s %s %s; morph %d %d %d %d %d %d bars; pixel %d %d %d %d; FOLLOWS past the last: %d here, into LIGHTHOUSE %d, past the last there %d", FD_ZOEHIT[ZH_COLOUR], FD_ZOEHIT[ZH_LOOP], FD_ZOEHIT[ZH_BOTH], FD_ZOEHIT[ZH_CHORD],
+             fd_zoe_morph(0), fd_zoe_morph(1), fd_zoe_morph(2), fd_zoe_morph(3), fd_zoe_morph(4), fd_zoe_morph(5), fd_zoe_pixel(0), fd_zoe_pixel(0.34f), fd_zoe_pixel(0.66f), fd_zoe_pixel(1), a, b, e);
+    ok("SCOPE ZOETROPE: HITS is COLOUR, LOOP, BOTH or CHORD; MORPH 1 to 32 bars; PIXEL one of four sizes; FOLLOWS has ALL here and nowhere else", !strcmp(FD_ZOEHIT[0], "COLOUR") && !strcmp(FD_ZOEHIT[1], "LOOP") && !strcmp(FD_ZOEHIT[2], "BOTH")
+       && !strcmp(FD_ZOEHIT[3], "CHORD") && fd_zoe_morph(0) == 1 && fd_zoe_morph(2) == 4 && fd_zoe_morph(5) == 32 && fd_zoe_morph(9) == 32 && fd_zoe_pixel(0) == 0 && fd_zoe_pixel(0.34f) == 1 && fd_zoe_pixel(0.66f) == 2 && fd_zoe_pixel(1) == 3
+       && fd_sc_follows(SC_ZOE) == 5 && fd_sc_follows(SC_LIGHT) == 4 && a == 4 && b == 0 && e == 3, d, 0);
+    snprintf(d, sizeof d, "rates %d %d %d %d %d, bars %d %d %d %d %d %d", fd_zoe_rate(0), fd_zoe_rate(0.25f), fd_zoe_rate(0.4f), fd_zoe_rate(0.75f), fd_zoe_rate(1), fd_zoe_every(0), fd_zoe_every(0.2f), fd_zoe_every(0.4f), fd_zoe_every(0.5f), fd_zoe_every(0.8f), fd_zoe_every(1));
+    ok("SCOPE ZOETROPE: SPEED is one of five rates (as it is first set, its own), EVOLVE never or every 16, 8, 4, 2 or 1 bars (as first set, 4)", fd_zoe_rate(0) == 0 && fd_zoe_rate(0.25f) == 1 && fd_zoe_rate(0.4f) == 2 && fd_zoe_rate(0.75f) == 3
+       && fd_zoe_rate(1) == 4 && fd_zoe_every(0) == 0 && fd_zoe_every(0.2f) == 16 && fd_zoe_every(0.4f) == 8 && fd_zoe_every(0.5f) == 4 && fd_zoe_every(0.8f) == 2 && fd_zoe_every(1) == 1, d, 0);
+    v = x_scope_art(T, 0, 128, 51), n0 = v ? (int)v[SC_FNEXT] : -1, a = v && v[0] == SC_ZOE && v[7] == 268;
+    w_set(T, DV_INS1, SC_SHAPE, 1), w_set(T, DV_INS1, SC_SHAPE, 1);
+    v = x_scope_art(T, 0, 128, 51), n1 = v ? (int)v[SC_FNEXT] : -1;
+    snprintf(d, sizeof d, "kind %.0f, %.0f numbers; NEXT %d then %d", v ? v[0] : -1, v ? v[7] : -1, n0, n1);
+    ok("SCOPE ZOETROPE: what moves it, as FEVER DREAM's; LOOP put to NEXT twice is counted twice", a && n1 == n0 + 2, d, 0);
+    w_set(T, DV_INS1, SC_SHAPE, 12), w_set(T, DV_INS1, SC_PAL, 13), w_set(T, DV_INS1, SC_KIND, SC_FEVER), a = (int)p[SC_SHAPE], b = (int)p[SC_PAL];
+    w_set(T, DV_INS1, SC_SHAPE, 25), w_set(T, DV_INS1, SC_KIND, SC_ZOE), e = (int)p[SC_SHAPE];
+    w_set(T, DV_INS1, SC_SHAPE, 4), w_set(T, DV_INS1, SC_KIND, SC_ZOE), f = (int)p[SC_SHAPE];
+    snprintf(d, sizeof d, "a loop and MORPH HUE into FEVER DREAM: SCENE %d, PALETTE %d; a scene into ZOETROPE: LOOP %d; KIND set to what it is: LOOP %d", a, b, e, f);
+    ok("SCOPE ZOETROPE: a loop is no scene and a scene no loop (into the other kind: AUTO); a palette past the other's is its first; KIND set again changes nothing", a == 0 && b == 0 && e == 0 && f == 4, d, 0);
+    w_set(T, DV_INS1, SC_SHAPE, 0);      /* (its picture for the Move, from the loops' file: tests/zoetrope170.txt) */
+}
+static void scope_light(void)
+{
+    char d[240];
+    fd_clip *c;
+    const float *v, *now;
+    uint32_t id;
+    float *p;
+    int a, b, e, f;
+    engine(IN_SCOPE);
+    c = &P.t[T].clip[0], id = P.t[T].id_ins[0], p = P.t[T].insp[0];
+    w_set(T, DV_INS1, SC_KIND, SC_LIGHT);
+    ok("SCOPE LIGHTHOUSE: the ninth kind", p[SC_KIND] == SC_LIGHT && SC_LIGHT == 8, "stored %.0f", p[SC_KIND]);
+    snprintf(d, sizeof d, "%d lights (%s, %s, %s), %d film (%s), %d palettes; FEVER DREAM %d and %d", fd_sc_shapes(SC_LIGHT), fd_sc_shape(SC_LIGHT, 0), fd_sc_shape(SC_LIGHT, 1), fd_sc_shape(SC_LIGHT, 2),
+             fd_sc_arts(SC_LIGHT), fd_sc_art(SC_LIGHT, 0), fd_sc_pals(SC_LIGHT), fd_sc_arts(SC_FEVER), fd_sc_pals(SC_FEVER));
+    ok("SCOPE LIGHTHOUSE: its words. LIGHT: BEAM, RINGS, STORM; FILM: TUNNEL WHITE; eleven palettes (the five FADEs after the six: tests/lighthouse169.txt hears them)", fd_sc_shapes(SC_LIGHT) == 3 && !strcmp(fd_sc_shape(SC_LIGHT, 0), "BEAM") && !strcmp(fd_sc_shape(SC_LIGHT, 1), "RINGS")
+       && !strcmp(fd_sc_shape(SC_LIGHT, 2), "STORM") && fd_sc_arts(SC_LIGHT) == SC_FILMS && !strcmp(fd_sc_art(SC_LIGHT, 0), "TUNNEL WHITE") && !strcmp(FD_SCFILMFILE[0], "tunnel-white") && fd_sc_pals(SC_LIGHT) == 11
+       && fd_sc_arts(SC_FEVER) == 4 && fd_sc_pals(SC_FEVER) == 6, d, 0);
+    w_set(T, DV_INS1, SC_PAL, 99), a = (int)p[SC_PAL];
+    w_set(T, DV_INS1, SC_ART, 3), b = (int)p[SC_ART];
+    w_set(T, DV_INS1, SC_SHAPE, 9), e = (int)p[SC_SHAPE];
+    snprintf(d, sizeof d, "PALETTE %d, FILM %d, LIGHT %d", a, b, e);
+    ok("SCOPE LIGHTHOUSE: no more than it has. PALETTE to its last FADE, FILM the one, LIGHT the third", a == 10 && b == 0 && e == 2, d, 0);
+    v = x_scope_art(T, 0, 0, 1), a = v && v[0] == SC_LIGHT && v[7] == 268;
+    v = x_scope_art(T, 0, 128, 51);
+    snprintf(d, sizeof d, "kind %.0f, %.0f numbers", v ? v[0] : -1, v ? v[7] : -1);
+    ok("SCOPE LIGHTHOUSE: what moves it, as FEVER DREAM's (the page and the Move each draw their own from it)", a && v && v[0] == SC_LIGHT && v[7] == 268, d, 0);
+    w_set(T, DV_INS1, SC_KIND, SC_FEVER), a = (int)p[SC_PAL];
+    w_set(T, DV_INS1, SC_PAL, 9), b = (int)p[SC_PAL];
+    w_set(T, DV_INS1, SC_ART, 3), w_set(T, DV_INS1, SC_PAL, 4), w_set(T, DV_INS1, SC_KIND, SC_LIGHT), e = (int)p[SC_ART], f = (int)p[SC_PAL];
+    snprintf(d, sizeof d, "a FADE into FEVER DREAM: PALETTE %d; FEVER DREAM's PALETTE put past its six: %d; ART 3 and PALETTE 4 into LIGHTHOUSE: FILM %d, PALETTE %d", a, b, e, f);
+    ok("SCOPE LIGHTHOUSE: a FADE does not stay in FEVER DREAM, whose PALETTE keeps its six; a fourth ART is not a film; a palette both have stays", a == 0 && b == 5 && e == 0 && f == 4, d, 0);
+    m_lock_set(c, 3, id, SC_PAL, 8), m_lock_set(c, 3, id, SC_SHAPE, 2);
+    x_locks(T, c, 3), now = x_ins_now(T, 0);
+    snprintf(d, sizeof d, "now PALETTE %.0f LIGHT %.0f, stored PALETTE %.0f", now[SC_PAL], now[SC_SHAPE], p[SC_PAL]);
+    ok("SCOPE LIGHTHOUSE: a FADE and a LIGHT locked on a step are its values while that step holds", now[SC_PAL] == 8 && now[SC_SHAPE] == 2 && p[SC_PAL] == 4, d, 0);
+}
 /* SCOPE's TIME with SYNC (10.12): one value, in ms with SYNC off and a part of a beat with it on, each keeping its own
  * last setting; the Move shows and says it as a part of a beat */
 static void scope_sync(void)
@@ -588,6 +774,10 @@ int main(void)
     eq8_files();
     scope();
     scope_kinds();
+    scope_fever();
+    scope_locks();
+    scope_light();
+    scope_zoe();
     scope_sync();
     scope_old();
     scope_files();

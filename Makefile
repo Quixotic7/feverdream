@@ -35,7 +35,7 @@ vpath %.c core plat/move plat/sim plat/net
 griii-maps-test:
 	@python3 tools/griii_maps.py | cmp -s - core/griii_maps.h && echo "ok   GRIII's maps are what tools/griii_maps.py makes" || (echo "FAIL core/griii_maps.h is not what tools/griii_maps.py makes"; exit 1)
 
-.PHONY: griii-maps-test FORCE sim test move package clean web serve serve-lan web-test golden golden-update golden-wav bench bench-devices bench-move strum-test evil-test cmd-test seq-test audio-test rec-test route-test res-test lofi-test basics-test voice-test power-test dev-test sounds-test lib-test multi-test tone-test elasti-test june-test quartet-test waves-test mfx-test mod-test live-test report-test notice-test same-test check host host-test move-check
+.PHONY: griii-maps-test lock-test FORCE sim test move package clean web serve serve-lan web-test golden golden-update golden-wav bench bench-devices bench-move strum-test evil-test cmd-test seq-test audio-test rec-test route-test res-test lofi-test basics-test voice-test power-test dev-test sounds-test lib-test multi-test tone-test elasti-test june-test quartet-test waves-test mfx-test mod-test live-test report-test notice-test same-test check host host-test move-check
 sim:
 	$(MAKE) TARGET=sim build/sim/fd-sim
 
@@ -279,6 +279,14 @@ build/tools/fd-voicetest: tools/voicetest.c plat/move/voice.c plat/move/voice.h 
 voice-test: build/tools/fd-voicetest build/tools/fd-faketts
 	@build/tools/fd-voicetest build/tools/fd-faketts
 
+# how long the sound is kept waiting (docs/M0-AUDIT.md 159): the app as the Move runs it, with its threads; the Move's
+# own heavy commands, and a page's pictures of the devices
+build/sim/fd-locktest: tools/locktest.c sim
+	$(CC) $(OPT) -std=gnu11 -Wall -Wextra -Icore -Iplat/net -o $@ tools/locktest.c $(filter-out build/sim/plat_sim.o,$(OBJ)) $(LIBS)
+lock-test: build/sim/fd-locktest
+	@mkdir -p build/lockdata
+	@FD_SAMPLES=tests/lib/mine FD_CORELIB=tests/lib/core FD_COREKITS=tests/lib/kits FD_MULTILIB=tests/lib/sfz build/sim/fd-locktest build/lockdata
+
 # does a project survive the power going: a file cut short, gone, spoiled; the program killed while it saves
 power-test: sim
 	@scripts/powerloss.sh
@@ -356,4 +364,4 @@ build/tools/fd-libtest: tools/libtest.c $(CORE_SRC) $(wildcard core/*.h) core/cm
 	$(CC) -O2 -std=gnu11 -Wall -Wextra -Icore -Itools -o $@ tools/libtest.c $(CORE_SRC) -lm -lpthread
 lib-test: build/tools/fd-libtest
 	@FD_SAMPLES=tests/lib/mine FD_CORELIB=tests/lib/core FD_COREKITS=tests/lib/kits build/tools/fd-libtest
-check: test web-test golden cmd-test seq-test audio-test smp-test multi-test tone-test elasti-test june-test quartet-test waves-test strum-test evil-test lay-test rec-test route-test mfx-test clean-test held-test live-test report-test notice-test same-test mod-test res-test lofi-test basics-test voice-test power-test dev-test host-test sounds-test lib-test griii-maps-test check-test
+check: test web-test golden cmd-test seq-test audio-test smp-test multi-test tone-test elasti-test june-test quartet-test waves-test strum-test evil-test lay-test rec-test route-test mfx-test clean-test held-test live-test report-test notice-test same-test mod-test res-test lofi-test basics-test voice-test power-test lock-test dev-test host-test sounds-test lib-test griii-maps-test check-test

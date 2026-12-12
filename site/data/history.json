@@ -1,0 +1,175 @@
+{
+ "repo": "Quixotic7/feverdream",
+ "betas": [
+  {
+   "n": 13,
+   "tag": "beta-13",
+   "day": "2026-12-12",
+   "title": "LIGHTHOUSE and ZOETROPE in SCOPE; releases built by GitHub",
+   "summary": [
+    "LIGHTHOUSE and ZOETROPE in SCOPE",
+    "releases built by GitHub"
+   ],
+   "points": [
+    "SCOPE has two new kinds. LIGHTHOUSE is a film in two tones, travelled and lit by the music: LIGHT (BEAM, RINGS, STORM), eleven palettes, FADEs.",
+    "ZOETROPE plays nineteen short loops, one at a time, and the music changes which. LOOP (AUTO, NEXT, RANDOM, or one by name), CUT (four ways and RANDOM), HITS (COLOUR, LOOP, BOTH, CHORD), FOLLOWS with ALL, fourteen palettes with MORPH 1 BIT and MORPH HUE, five SPEEDs, EVOLVE in bars, SYNC and PIXEL. Its pixels are hard-edged, never smoothed.",
+    "Both draw on the Move's screen too, and every change is said.",
+    "SCOPE's OPTIONS tab is an icon.",
+    "From this beta on, a beta-N tag is built by GitHub and published here."
+   ],
+   "download": true
+  },
+  {
+   "n": 12,
+   "tag": "beta-12",
+   "day": "2026-12-11",
+   "title": "SCOPE's values locked on steps, FEVER DREAM's SCENE, a lock sign on every control",
+   "summary": [
+    "SCOPE's values locked on steps",
+    "FEVER DREAM's SCENE",
+    "a lock sign on every control"
+   ],
+   "points": [
+    "SCOPE: a step's lock on any of its values drives the picture, in the page (also with a step chosen) and on the Move. SHAPE in FEVER DREAM is SCENE: AUTO, NEXT, or one of the 29 scenes by name; NEXT by hand, by a lock or by a lane sends the dream to another scene. A DREAM page on the Move with PALETTE.",
+    "An effect's lock with no trig is no longer reported as held for the whole run.",
+    "The page: a key, a list, a knob and a slider show a lock sign. Filled and in full colour, locked on the chosen step; hollow and faint, locked on another step of the clip, or no step chosen. The control's help names the steps; Alt-click on a key or a list takes its lock off the chosen step."
+   ],
+   "download": false
+  },
+  {
+   "n": 11,
+   "tag": "beta-11",
+   "day": "2026-12-11",
+   "title": "FEVER DREAM in SCOPE, the step device (ghost values, dice, GEN and TOOLS, lengths to 32, cut, copy and paste), lanes that play by themselves and locks on the mixer, the Move's screen off the audio lock, fixes",
+   "summary": [
+    "FEVER DREAM in SCOPE",
+    "the step device (ghost values, dice, GEN and TOOLS, lengths to 32, cut, copy and paste)",
+    "lanes that play by themselves and locks on the mixer",
+    "the Move's screen off the audio lock",
+    "fixes"
+   ],
+   "points": [],
+   "download": false
+  },
+  {
+   "n": 10,
+   "tag": "beta-10",
+   "day": "2026-12-07",
+   "title": "QUARTET's sound made anew; projects on the Move opened from the page; effect pictures on the Move's page",
+   "summary": [
+    "QUARTET's sound made anew",
+    "projects on the Move opened from the page",
+    "effect pictures on the Move's page"
+   ],
+   "points": [],
+   "download": false
+  },
+  {
+   "n": 9,
+   "tag": "beta-9",
+   "day": "2026-12-07",
+   "title": "HARMONOSCOPE keeps whole chords; CHORD's balance redrawn, and struck again when its notes change; fixes",
+   "summary": [
+    "HARMONOSCOPE keeps whole chords",
+    "CHORD's balance redrawn",
+    "and struck again when its notes change",
+    "fixes"
+   ],
+   "points": [],
+   "download": false
+  },
+  {
+   "n": 8,
+   "tag": "beta-8",
+   "day": "2026-12-07",
+   "title": "HARMONOSCOPE (chord names, degrees, Roman numerals, solfege), CHORD's three modes, CHANCE as a tab, devices chosen by a click on their body, MIDI effects dropped where they are let go",
+   "summary": [
+    "HARMONOSCOPE (chord names, degrees, Roman numerals, solfege)",
+    "CHORD's three modes",
+    "CHANCE as a tab",
+    "devices chosen by a click on their body",
+    "MIDI effects dropped where they are let go"
+   ],
+   "points": [],
+   "download": false
+  },
+  {
+   "n": 7,
+   "tag": "beta-7",
+   "day": "2026-12-07",
+   "title": "MIDI devices by track, help for every control, a calmer Info box, devices inside their frames, JUNE and the limiter",
+   "summary": [
+    "MIDI devices by track",
+    "help for every control",
+    "a calmer Info box",
+    "devices inside their frames",
+    "JUNE and the limiter"
+   ],
+   "points": [],
+   "download": false
+  },
+  {
+   "n": 6,
+   "tag": "beta-6",
+   "day": "2026-12-06",
+   "title": "touch, the help reworked, outside devices with MODAL",
+   "summary": [
+    "touch",
+    "the help reworked",
+    "outside devices with MODAL"
+   ],
+   "points": [],
+   "download": false
+  },
+  {
+   "n": 5,
+   "tag": "beta-5",
+   "day": "2026-12-06",
+   "title": "menus in groups, EXIT TO MOVE, the Info box in paragraphs, the beta shown, SOUND",
+   "summary": [
+    "menus in groups",
+    "EXIT TO MOVE",
+    "the Info box in paragraphs",
+    "the beta shown",
+    "SOUND"
+   ],
+   "points": [],
+   "download": false
+  },
+  {
+   "n": 4,
+   "tag": "beta-4",
+   "day": "2026-12-06",
+   "title": "the MIX view",
+   "summary": [
+    "the MIX view"
+   ],
+   "points": [],
+   "download": false
+  },
+  {
+   "n": 3,
+   "tag": "beta-3",
+   "day": "2026-12-06",
+   "title": "the page's top bar and session view fit a narrow screen",
+   "summary": [
+    "the page's top bar and session view fit a narrow screen"
+   ],
+   "points": [],
+   "download": false
+  },
+  {
+   "n": 2,
+   "tag": "beta-2",
+   "day": "2026-12-06",
+   "title": "SCOPE redrawn, the basic effects, QUARTET's panel and fixes",
+   "summary": [
+    "SCOPE redrawn",
+    "the basic effects",
+    "QUARTET's panel and fixes"
+   ],
+   "points": [],
+   "download": false
+  }
+ ]
+}

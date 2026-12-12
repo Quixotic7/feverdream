@@ -17,7 +17,7 @@ export function applyDelta(model, d) {
     const { t, ...rest } = tr;
     model.tracks[t] = { ...rest, clips: model.tracks[t].clips };
   }
-  for (const a of d.arrs || []) model.tracks[a.t].arr = a.arr;
+  for (const a of d.arrs || []) { const T = model.tracks[a.t]; T.arr = a.arr; if (a.alane && a.alane.length) T.alane = a.alane; else delete T.alane; }      // (alane: its lanes on the timeline, the mixer's moves)
   for (const q of d.clips || []) {                      // a clip whole, or gone; a track's clips are kept in the order of their places
     const list = model.tracks[q.t].clips, at = list.findIndex((c) => c.i === q.clip.i);
     if (q.clip.gone) { if (at >= 0) list.splice(at, 1); }

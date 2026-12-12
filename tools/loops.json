@@ -1,0 +1,80 @@
+{
+ "loops": [
+  {
+   "clip": "20261212-000343-orbit",
+   "name": "STATION"
+  },
+  {
+   "clip": "20261212-001027-tunnel",
+   "name": "CITY"
+  },
+  {
+   "clip": "20261212-001442-drift",
+   "name": "SKULL"
+  },
+  {
+   "clip": "20261212-001715-look",
+   "name": "GREENHOUSE"
+  },
+  {
+   "clip": "20261212-001926-orbit",
+   "name": "VINYL"
+  },
+  {
+   "clip": "20261212-002233-drift",
+   "name": "SYNTH"
+  },
+  {
+   "clip": "20261212-002445-retreat",
+   "name": "LAGOON"
+  },
+  {
+   "clip": "20261212-002707-orbit",
+   "name": "LANTERNS"
+  },
+  {
+   "clip": "20261212-002952-tunnel",
+   "name": "STAIRWAY"
+  },
+  {
+   "clip": "20261212-003239-spiral",
+   "name": "EYE"
+  },
+  {
+   "clip": "20261212-003401-still",
+   "name": "BEAST"
+  },
+  {
+   "clip": "20261212-004147-tunnel",
+   "name": "SKATER"
+  },
+  {
+   "clip": "20261212-004406-breathe",
+   "name": "VORTEX"
+  },
+  {
+   "clip": "20261212-004852-still",
+   "name": "SHRINE"
+  },
+  {
+   "clip": "20261212-005117-tunnel",
+   "name": "RUINS"
+  },
+  {
+   "clip": "20261212-005301-look",
+   "name": "SPEAKERS"
+  },
+  {
+   "clip": "20261212-005457-drift",
+   "name": "TREEHOUSE"
+  },
+  {
+   "clip": "20261212-010130-spiral",
+   "name": "PORTRAIT"
+  },
+  {
+   "clip": "20261212-010810-still",
+   "name": "HOLOGRAM"
+  }
+ ]
+}

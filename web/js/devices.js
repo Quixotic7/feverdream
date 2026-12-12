@@ -73,7 +73,8 @@ export function words(cat, q, v) {
 // lock's. locked(id) gives the lock's value on the chosen step, or undefined.
 // locked(id): what a chosen step locks a value at. played(id): what is being played in its place while the clock
 // runs: { abs: put in its place, off: added to where it stands, over: added to either } (docs/M0-AUDIT.md 112)
-export function params(cat, dev, locked, played) {
+// where(id): the steps of the clip that lock it, in order (-> at; docs/M0-AUDIT.md 167), or nothing
+export function params(cat, dev, locked, played, where) {
   const m = new Map(), y = dev && cat ? cat.byType.get(dev.type) : null;
   if (!y) return m;
   for (const q of y.params) {
@@ -81,7 +82,7 @@ export function params(cat, dev, locked, played) {
     const at = pl ? (pl.abs !== undefined ? pl.abs : base + (pl.off || 0)) + (pl.over || 0) : 0;      // (what a source adds does not reach a value its step locked; ELASTICAT's own matrix does)
     const lk = q.lock && locked ? locked(q.id) : !pl ? undefined : q.kind === K_CONT ? Math.max(0, Math.min(1, at)) : Math.max(q.min, Math.min(q.max, Math.round(at))), raw = lk !== undefined ? lk : base;
     const stepLk = lk !== undefined && (!pl || pl.step);      // a step's lock, drawn as one; a value a source moves is not (docs/DEVICES-PLAN.md 7.2)
-    m.set(q.id, { id: q.id, label: q.label, name: q.name, v: norm(q, raw), text: words(cat, q, raw), kind: q.kind, min: q.min, max: q.max, lock: stepLk ? 2 : q.lock ? 1 : 0, live: lk !== undefined && !stepLk, def: norm(q, q.def), unit: q.unit, q, dev: y.name });      // dev: its device's name in the catalog, which its words in web/js/help.js go by
+    m.set(q.id, { id: q.id, label: q.label, name: q.name, v: norm(q, raw), text: words(cat, q, raw), kind: q.kind, min: q.min, max: q.max, lock: stepLk ? 2 : q.lock ? 1 : 0, at: (where && q.lock && where(q.id)) || null, live: lk !== undefined && !stepLk, def: norm(q, q.def), unit: q.unit, q, dev: y.name });      // dev: its device's name in the catalog, which its words in web/js/help.js go by
   }
   return m;
 }

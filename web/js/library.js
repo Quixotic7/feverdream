@@ -130,7 +130,7 @@ export async function libraryFrom(bytes) {
       if (/\.fizzsnd$/i.test(name)) { const fz = fizzPreset(dec.decode(data)); if (fz) out.presets.push(fz); }       // a FIZZ library, or FIZZ sounds put in any zip
       else if (/^presets\/[^/]+\.json$/.test(name)) {
         const j = JSON.parse(dec.decode(data)), info = presetInfo(JSON.stringify(j.preset)), wav = j.sound ? all.get(name.slice(0, -5) + ".wav") : null;
-        if (info) out.presets.push({ name: info.name, kind: j.kind || "", device: j.of || "", text: JSON.stringify(j.preset), ...(wav ? { sound: { name: j.sound, wav } } : {}),
+        if (info) out.presets.push({ name: info.name, kind: typeof j.kind === "string" ? j.kind : "", device: typeof j.of === "string" ? j.of : "", text: JSON.stringify(j.preset), ...(wav ? { sound: { name: j.sound, wav } } : {}),     // (kind and device: words, whatever the file holds. A number there broke the browser's list, docs/M0-AUDIT.md 159)
           ...(Array.isArray(j.sounds) ? { sounds: j.sounds.map((q) => ({ slot: q.slot, name: q.name, wav: all.get(name.slice(0, -5) + "." + q.slot + ".wav") })).filter((q) => q.wav) } : {}) });
       }
       else if (/^kits\/[^/]+\/kit\.json$/.test(name)) {

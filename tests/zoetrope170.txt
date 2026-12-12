@@ -1,0 +1,449 @@
+# ZOETROPE on the Move (docs/M0-AUDIT.md 170): SCOPE's tenth kind, after LIGHTHOUSE. The owner's loops, one playing at
+# a time; what is heard changes which. In it knob 5 of MOTION is LOOP (AUTO, NEXT, RANDOM, then each by name), knob 8
+# CUT (four and RANDOM), knob 2 SPEED one of five rates, knob 7 EVOLVE in bars, knob 4 FOLLOWS with a fifth, ALL; page
+# 3's PALETTE has its own fourteen; and on page 1 three of WAVE's knobs are its own: knob 5 HITS, knob 4 MORPH in bars,
+# knob 3 PIXEL. Every change is said. The picture is shot by itself, with a note held, in large pixels, on a loop
+# named, and in NEGATIVE.
+speech 1
+tap 42                  # track 2, a synth
+wait 1200
+cc 14 1                 # the + after the sound
+expect dev=12
+tap 3
+expect ov=5
+cc 14 30                # SCOPE in the list
+tap 3
+expect fx=1
+said SCOPE ADDED
+wait 1300
+tap 3                   # into it
+expect in=1
+expect page=0
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+said Kind: ZOETROPE
+cc 71 1                 # past the last: it stays
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+note 0 127
+said Kind: ZOETROPE
+note 0 0
+wait 2500
+shot zoetrope-1-quiet
+lit 1400                # the loops are there (web/loops/loops.fdz) and one is drawn: without them the screen says NO LOOPS
+pad 20 110              # a note held: the sound reaches it
+wait 1500
+shot zoetrope-2-note
+note 4 127              # page 1, knob 5: in this kind it is HITS, what a hit changes
+said Hits: LOOP
+note 4 0
+cc 75 1
+cc 75 1
+cc 75 1
+cc 75 1
+cc 75 1
+cc 75 1
+said Hits: BOTH
+cc 75 1
+cc 75 1
+cc 75 1
+cc 75 1
+cc 75 1
+cc 75 1
+said Hits: CHORD
+cc 75 127
+cc 75 127
+cc 75 127
+cc 75 127
+cc 75 127
+cc 75 127
+cc 75 127
+cc 75 127
+cc 75 127
+cc 75 127
+cc 75 127
+cc 75 127
+said Hits: LOOP
+note 3 127              # knob 4: MORPH, the bars a morphing palette takes from one to the next
+said Morph: 4 bars
+note 3 0
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+said Morph: 32 bars
+cc 74 127
+cc 74 127
+cc 74 127
+cc 74 127
+cc 74 127
+cc 74 127
+cc 74 127
+cc 74 127
+cc 74 127
+cc 74 127
+cc 74 127
+cc 74 127
+cc 74 127
+cc 74 127
+cc 74 127
+cc 74 127
+cc 74 127
+cc 74 127
+said Morph: 4 bars
+note 2 127              # knob 3: PIXEL, one of four sizes
+said Pixel: size 1
+note 2 0
+cc 73 60
+cc 73 60
+cc 73 60
+cc 73 60
+said Pixel: size 8
+wait 1600
+shot zoetrope-6-pixel
+cc 73 68
+cc 73 68
+cc 73 68
+cc 73 68
+said Pixel: size 1
+cc 14 1                 # the wheel: page 2, MOTION
+expect page=1
+note 3 127              # knob 4: FOLLOWS; here it has a fifth
+said Follows: LEVEL
+note 3 0
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+said Follows: ALL
+cc 74 127
+cc 74 127
+cc 74 127
+cc 74 127
+cc 74 127
+cc 74 127
+cc 74 127
+cc 74 127
+cc 74 127
+cc 74 127
+cc 74 127
+cc 74 127
+cc 74 127
+cc 74 127
+cc 74 127
+cc 74 127
+cc 74 127
+cc 74 127
+cc 74 127
+cc 74 127
+cc 74 127
+cc 74 127
+cc 74 127
+cc 74 127
+cc 74 127
+cc 74 127
+cc 74 127
+cc 74 127
+cc 74 127
+cc 74 127
+said Follows: LEVEL
+note 4 127              # knob 5: in this kind it is LOOP
+said Loop: AUTO
+note 4 0
+note 7 127              # knob 8: in this kind it is CUT
+said Cut: CUT
+note 7 0
+note 1 127              # knob 2: SPEED, one of five rates
+said Speed: normal
+note 1 0
+note 6 127              # knob 7: EVOLVE, in bars
+said Evolve: every 4 bars
+note 6 0
+cc 75 1
+cc 75 1
+cc 75 1
+cc 75 1
+cc 75 1
+cc 75 1
+said Loop: NEXT
+cc 75 1
+cc 75 1
+cc 75 1
+cc 75 1
+cc 75 1
+cc 75 1
+said Loop: RANDOM
+cc 75 1
+cc 75 1
+cc 75 1
+cc 75 1
+cc 75 1
+cc 75 1
+said Loop: STATION
+wait 1200
+shot zoetrope-3-station
+cc 75 1
+cc 75 1
+cc 75 1
+cc 75 1
+cc 75 1
+cc 75 1
+cc 75 1
+cc 75 1
+cc 75 1
+cc 75 1
+cc 75 1
+cc 75 1
+said Loop: SKULL
+wait 1200
+shot zoetrope-4-skull
+cc 78 1
+cc 78 1
+cc 78 1
+cc 78 1
+cc 78 1
+cc 78 1
+said Cut: DISSOLVE
+cc 78 1
+cc 78 1
+cc 78 1
+cc 78 1
+cc 78 1
+cc 78 1
+cc 78 1
+cc 78 1
+cc 78 1
+cc 78 1
+cc 78 1
+cc 78 1
+said Cut: SCATTER
+cc 78 1
+cc 78 1
+cc 78 1
+cc 78 1
+cc 78 1
+cc 78 1
+cc 78 1
+cc 78 1
+cc 78 1
+cc 78 1
+cc 78 1
+cc 78 1
+said Cut: RANDOM
+cc 14 1                 # page 3, DREAM: PALETTE is knob 4
+expect page=2
+note 3 127
+said Palette: OWN
+note 3 0
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+said Palette: NEGATIVE
+wait 1600
+shot zoetrope-5-negative
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+said Palette: HUE SPIN
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+said Palette: MORPH HUE
+cc 74 127
+cc 74 127
+cc 74 127
+cc 74 127
+cc 74 127
+cc 74 127
+cc 74 127
+cc 74 127
+cc 74 127
+cc 74 127
+cc 74 127
+cc 74 127
+said Palette: HUE SPIN
+pad 20 0
+wait 300
+hold 5 350              # step 5 held, PALETTE turned down: locked there, as any value is
+cc 74 127
+cc 74 127
+cc 74 127
+cc 74 127
+cc 74 127
+cc 74 127
+said Lock, Palette: NEGATIVE
+note 20 0
+wait 300
+expect nl=1

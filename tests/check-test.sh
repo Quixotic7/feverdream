@@ -22,14 +22,14 @@ python3 - "$D" <<'EOF'
 import json, sys, copy
 d = sys.argv[1]
 e = json.load(open(d + "/empty.json"))
-# past the limits: 801 notes (768 kept, one past the clip's 256 steps), 100 locks (96 kept), 70 arrangement items
+# past the limits: 801 notes (768 kept, one past the clip's 256 steps), 260 locks (256 kept), 70 arrangement items
 # (64 kept), a value past what it can be, and a key the engine does not read
 p = copy.deepcopy(e)
 t = p["tracks"][1]
 src = next(x for x in t["devices"] if x["role"] == "src")
 c = t["clips"][0]
 c["notes"] = [[i % 256, 0, 60, 100, 1] for i in range(800)] + [[300, 0, 60, 100, 1]]
-c["locks"] = [[0, src["id"], 1, 99.0]] + [[i % 256, src["id"], 0, 0.5] for i in range(99)]
+c["locks"] = [[0, src["id"], 1, 99.0]] + [[i, src["id"], 0, 0.5] if i < 256 else [i - 255, src["id"], 1, 0.5] for i in range(259)]
 src["p"]["0"] = 99.0
 t["arr"] = sum(([b * 4, 4, 0] for b in range(70)), [])
 t["comment"] = "made by hand"
@@ -54,7 +54,7 @@ EOF
 $C "$D/over.json" > "$D/over.out"; st=$?
 ok "a project past the limits: exit 1" $([ $st = 1 ]; echo $?)
 ok "  the notes past 768 a clip and past its steps are counted" $(has "$D/over.out" "tracks[1].clips[i=0].notes: 33 of 801 not kept as written")
-ok "  the locks past 96 a clip, and one clamped, are counted" $(has "$D/over.out" "tracks[1].clips[i=0].locks: 5 of 100 not kept as written, the first [0, ")
+ok "  the locks past 256 a clip, and one clamped, are counted" $(has "$D/over.out" "tracks[1].clips[i=0].locks: 5 of 260 not kept as written, the first [0, ")
 ok "  a value past what it can be is clamped" $(has "$D/over.out" "changed: tracks[1].devices[src 0 type 16].p.0: 99.0 in the file")
 ok "  the arrangement past 64 items is counted" $(has "$D/over.out" "tracks[1].arr: 6 of 70 items as written")
 ok "  a key the engine does not read is named" $(has "$D/over.out" "not read: tracks[1].comment")

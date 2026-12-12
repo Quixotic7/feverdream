@@ -100,27 +100,50 @@ static int sync_step(fd_job *j, uint32_t *left)
     return 1;
 }
 
+static int g_hold;
+void fd_cross_hold(int by) { g_hold += by; }
+static int g_pics, g_pics_age;                          /* jobs whose pictures their asker is working out; for how many blocks there have been any */
+int fd_cross_pics(void) { return __atomic_load_n(&g_pics, __ATOMIC_ACQUIRE); }
+void fd_cross_pics_done(fd_job *j)
+{
+    if (!j->held)
+        return;
+    j->held = 0;
+    if (__atomic_sub_fetch(&g_pics, 1, __ATOMIC_ACQ_REL) < 0)       /* (it had been given up on, below) */
+        __atomic_store_n(&g_pics, 0, __ATOMIC_RELEASE);
+}
+
 void fd_cross_run(void)
 {
     uint32_t left = XB_BYTES;
     int cmds = 0, tele = 0;
     struct timespec a, b;
     unsigned us;
+    /* An asker that never says its pictures are done (it stopped, or lost its way) must not keep commands waiting
+     * for ever: after a third of a second they are applied again */
+    if (!fd_cross_pics())
+        g_pics_age = 0;
+    else if (++g_pics_age > 128)
+        __atomic_store_n(&g_pics, 0, __ATOMIC_RELEASE), g_pics_age = 0;
     if (g_tail == __atomic_load_n(&g_head, __ATOMIC_ACQUIRE))
         return;
     clock_gettime(CLOCK_MONOTONIC, &a);
     while (g_tail != __atomic_load_n(&g_head, __ATOMIC_ACQUIRE)) {
         fd_job *j = g_q[g_tail];
         if (j->kind == XJ_CMD) {
-            if (cmds++ >= XB_CMDS)
+            if (g_hold || fd_cross_pics() || cmds++ >= XB_CMDS)     /* (held: the Move's controls are preparing a command of their own, core/app.c fd_ctl_cmd; or a page's pictures are being worked out) */
                 break;
             j->ok = fd_cmd_apply2(&j->cmd, j->blob, j->nblob, &j->prep, &j->reply);
         } else if (j->kind == XJ_TELE) {
             if (tele++ >= XB_TELE)
                 break;
             j->n = w_tele(j->t, j->c, j->wa, j->wb, j->load, j->out, j->cap);
-            if (j->n > 0)
-                j->n += w_tele_fx(j->t, j->nfx, j->fxs, j->fxn, j->out + j->n, j->cap - j->n);
+            /* the effects' pictures: not here. A transform of 16384 points took this thread a millisecond on a desk
+             * computer, a third of a block, for each one asked for (docs/M0-AUDIT.md 159). The asker works them out */
+            if (j->n > 0 && j->nfx > 0 && !g_hold && x_plan_current())      /* (not in a block where a device may be about to be given back: the next) */
+                j->held = 1, __atomic_add_fetch(&g_pics, 1, __ATOMIC_ACQ_REL);
+            else if (j->n > 0)                          /* (none asked for, or none handed over just now: the count alone, and the page's panels stand as they were) */
+                j->n += w_tele_fx(j->t, 0, j->fxs, j->fxn, j->out + j->n, j->cap - j->n);
         } else if (!sync_step(j, &left))
             break;                                      /* the rest of the copy next block; what is behind it waits */
         __atomic_store_n(&j->done, 1, __ATOMIC_RELEASE);
