@@ -1,161 +1,200 @@
 /* SPDX-License-Identifier: MPL-2.0
  * Fever Dream's site, in the page's own look (docs/DESIGN-LOOK.md): flat blocks of colour on dark panels, every
  * panel with an edge, a corner two dots round and its name top left; a picture in a well; off a dark block, on a
- * block of colour; white says now. A dot is 2 px, and everything sits on that grid: sizes are even numbers, type is
- * 16, 24, 32 or 48 px (a dot of 2, 3, 4 or 6 px). No gradients, no glows, no thin lines, nothing smoothed. */
+ * block of colour; white says now. A dot is 2 px; spaces are whole steps of 4 px (two dots); type is 16, 24, 32 or
+ * 48 px (a dot of 2, 3, 4 or 6 px). No gradients, no glows, no thin lines, nothing smoothed.
+ *
+ * Colour is kept for what it means. The frame of the site is grey and ink with one accent, the top bar's own orange,
+ * on the thing to press and the thing chosen. A colour other than that is a kind of device (the app's own: orange an
+ * effect, pink a MIDI effect, yellow a sequencer, green the mix) or a track's lane, and the pictures bring the rest. */
 @font-face { font-family: "FD Pixel"; src: url("../fonts/fd-pixel.woff") format("woff"); font-display: block; }
 @font-face { font-family: "FD Silk"; src: url("../fonts/fd-silk.woff") format("woff"); font-display: block; }
 
 :root {
-  --paper: #0f1219; --panel: #1a1e2a; --well: #0b0d13; --off: #2c3242; --grey: #3a4256; --dim: #9aa1b5; --ink: #eae6d4; --rec: #ef4b3f;
+  --paper: #0f1219; --panel: #1a1e2a; --well: #0b0d13; --off: #2c3242; --grey: #3a4256; --ink: #eae6d4; --dim: #9aa1b5; --mute: #7a8296; --rec: #ef4b3f; --ok: #4bd26b;
   --t1: #f07a28; --t2: #f2d22e; --t3: #4bd26b; --t4: #2cc6d2; --t5: #4c8df6; --t6: #9b7bff; --t7: #f25fa7; --t8: #a8d24b;
   --acc: var(--t1);
   /* a corner two dots round, as panel() draws it: the three corner dots cut away, each way */
   --stair: polygon(0 4px, 2px 4px, 2px 2px, 4px 2px, 4px 0, calc(100% - 4px) 0, calc(100% - 4px) 2px, calc(100% - 2px) 2px, calc(100% - 2px) 4px, 100% 4px,
     100% calc(100% - 4px), calc(100% - 2px) calc(100% - 4px), calc(100% - 2px) calc(100% - 2px), calc(100% - 4px) calc(100% - 2px), calc(100% - 4px) 100%,
     4px 100%, 4px calc(100% - 2px), 2px calc(100% - 2px), 2px calc(100% - 4px), 0 calc(100% - 4px));
-  /* a corner one dot round, for small blocks: buttons, steps, chips */
+  /* a corner one dot round, for small blocks: buttons, steps, keys */
   --nick: polygon(0 2px, 2px 2px, 2px 0, calc(100% - 2px) 0, calc(100% - 2px) 2px, 100% 2px, 100% calc(100% - 2px), calc(100% - 2px) calc(100% - 2px), calc(100% - 2px) 100%, 2px 100%, 2px calc(100% - 2px), 0 calc(100% - 2px));
 }
 * { box-sizing: border-box; scrollbar-color: var(--grey) var(--well); scrollbar-width: thin; }
-html { background: var(--paper); color: var(--ink); scroll-behavior: smooth; scroll-padding-top: 64px; }
-body { margin: 0; font: 16px/22px "FD Pixel", ui-monospace, Menlo, Consolas, monospace; -webkit-font-smoothing: none; font-smooth: never; text-rendering: optimizeSpeed; }
+html { background: var(--paper); color: var(--ink); scroll-behavior: smooth; scroll-padding-top: 72px; }
+body { margin: 0; font: 16px/24px "FD Pixel", ui-monospace, Menlo, Consolas, monospace; -webkit-font-smoothing: none; font-smooth: never; text-rendering: optimizeSpeed; }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
 img { image-rendering: pixelated; display: block; }
-a { color: var(--t4); text-decoration: none; border-bottom: 2px solid var(--off); }
-a:hover, a:focus-visible { color: var(--ink); border-bottom-color: var(--ink); }
+a { color: var(--ink); text-decoration: none; border-bottom: 2px solid var(--acc); }
+a:hover, a:focus-visible { color: var(--acc); }
 :focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
-p { margin: 0 0 12px; max-width: 760px; }
-ul, ol { margin: 0 0 12px; padding-left: 24px; max-width: 760px; }
+p { margin: 0 0 12px; max-width: 720px; }
+ul, ol { margin: 0 0 12px; padding-left: 24px; max-width: 720px; }
 li { margin-bottom: 4px; }
 ul { list-style: square; }
-li::marker { color: var(--acc); }
-code, kbd { font: inherit; color: var(--t2); background: var(--well); padding: 0 4px; }
-kbd { color: var(--ink); background: var(--off); clip-path: var(--nick); padding: 2px 6px; white-space: nowrap; }
-strong { color: var(--t2); font-weight: normal; }
+li::marker { color: var(--mute); }
+/* a file's name or a path: ink in a well. A key of the Move or of a keyboard: a keycap. A word as a screen writes it: capitals. */
+code { font: inherit; color: var(--ink); background: var(--well); padding: 0 4px; }
+kbd { font: inherit; color: var(--ink); background: var(--off); clip-path: var(--nick); padding: 0 8px; white-space: nowrap; }
+strong { font: 16px/24px "FD Silk", monospace; font-weight: normal; text-transform: uppercase; color: var(--ink); }
 h1, h2, h3, .silk { font-family: "FD Silk", "FD Pixel", monospace; font-weight: normal; text-transform: uppercase; margin: 0; }
 h1 { font-size: 48px; line-height: 48px; }
 h2 { font-size: 32px; line-height: 36px; margin: 0 0 12px; }
-h3 { font-size: 16px; line-height: 16px; color: var(--acc); margin: 0 0 8px; }
+h2.sub { font-size: 24px; line-height: 28px; margin: 40px 0 12px; }
+h3 { font-size: 16px; line-height: 24px; color: var(--ink); margin: 0 0 4px; }
 .dim { color: var(--dim); }
-.wrap { max-width: 1148px; margin: 0 auto; padding: 0 16px; }
-.wrap.wide { max-width: 1380px; }
-.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.mute { color: var(--mute); }
+.wrap { max-width: 1148px; margin: 0 auto; padding: 0 24px; }
+.wrap.wide { max-width: 1396px; }
+.mt8 { margin-top: 8px; } .mt12 { margin-top: 12px; } .mt16 { margin-top: 16px; } .mt24 { margin-top: 24px; }
+.mb12 { margin-bottom: 12px; }
 
-/* the bar across the top, as the page has one */
+/* the bar across the top, as the page has one: the name, the views as one bar of which one is lit, and a quiet way out */
 .bar { position: sticky; top: 0; z-index: 20; background: var(--panel); border-bottom: 2px solid var(--grey); }
-.bar .wrap { display: flex; align-items: center; gap: 8px; height: 48px; }
-.logo { font: 24px/24px "FD Silk", monospace; color: var(--ink); border: 0; margin-right: 8px; white-space: nowrap; }
-.logo b { color: var(--t1); font-weight: normal; }
-.bar nav { display: flex; gap: 4px; flex: 1; }
-.chip { display: flex; gap: 2px; }
-.chip i { width: 6px; height: 10px; background: var(--off); }
-.chip i.l1 { background: var(--t1); } .chip i.l2 { background: var(--t2); } .chip i.l3 { background: var(--t4); }
+.bar .wrap { display: flex; align-items: center; gap: 24px; height: 56px; }
+.logo { font: 24px/24px "FD Silk", monospace; color: var(--ink); border: 0; white-space: nowrap; }
+.logo:hover, .logo:focus-visible { color: var(--ink); }
+.logo b { color: var(--acc); font-weight: normal; }
+.bar nav { flex: 1; }
+.bar .out { font: 16px/24px "FD Silk", monospace; text-transform: uppercase; color: var(--dim); border: 0; }
+.bar .out:hover, .bar .out:focus-visible { color: var(--ink); }
 
-/* a button: off, a dark block with its label in its colour; on, a block of its colour; a white edge under the pointer */
-.btn { display: inline-block; font: 16px/16px "FD Silk", monospace; text-transform: uppercase; color: var(--acc); background: var(--off); border: 2px solid var(--off); padding: 6px 10px; clip-path: var(--nick); cursor: pointer; white-space: nowrap; }
-.btn:hover, .btn:focus-visible { border-color: var(--ink); color: var(--acc); }
-.btn.on, .btn[aria-current="page"], .btn[aria-pressed="true"], .btn[aria-selected="true"] { background: var(--acc); border-color: var(--acc); color: var(--well); }
-.btn.on:hover, .btn[aria-current="page"]:hover, .btn[aria-pressed="true"]:hover, .btn[aria-selected="true"]:hover, .btn.on:focus-visible { border-color: var(--ink); color: var(--well); }
-.btn.big { font-size: 32px; line-height: 32px; padding: 12px 20px; }
-.btn.mid { font-size: 24px; line-height: 24px; padding: 8px 14px; }
+/* a button: a dark block with its label in ink; chosen, or the one thing to press, a block of the accent; a white
+   edge under the pointer. A button of a kind of device carries that kind's colour as its label. */
+.btn { display: inline-block; font: 16px/16px "FD Silk", monospace; text-transform: uppercase; color: var(--ink); background: var(--off); border: 2px solid var(--off); padding: 6px 12px; clip-path: var(--nick); cursor: pointer; white-space: nowrap; }
+.btn:hover, .btn:focus-visible { border-color: var(--ink); color: var(--ink); outline: none; }
+.btn.kind { color: var(--acc); }
+.btn.go, .btn[aria-current], .btn[aria-pressed="true"], .btn[aria-selected="true"] { background: var(--acc); border-color: var(--acc); color: var(--well); }
+.btn.go:hover, .btn.go:focus-visible, .btn[aria-current]:hover, .btn[aria-current]:focus-visible, .btn[aria-pressed="true"]:hover, .btn[aria-pressed="true"]:focus-visible, .btn[aria-selected="true"]:hover, .btn[aria-selected="true"]:focus-visible { border-color: var(--ink); color: var(--well); }
+.btn.mid { font-size: 24px; line-height: 24px; padding: 6px 16px; }
+.btn.big { font-size: 32px; line-height: 32px; padding: 6px 20px; }
 button.btn { appearance: none; }
+/* a row of which one is chosen is one bar: its blocks touch, and only the bar's outer corners are cut */
+.seg { display: inline-flex; flex-wrap: wrap; gap: 2px; clip-path: var(--nick); vertical-align: top; }
+.seg .btn { clip-path: none; }
 
 /* a panel: a slab with its rim, its corners two dots round, its name top left in ink */
-.panel { position: relative; border: 2px solid var(--edge, var(--grey)); padding: 14px 16px 16px; clip-path: var(--stair);
+.panel { position: relative; border: 2px solid var(--edge, var(--grey)); padding: 16px; clip-path: var(--stair);
   background: linear-gradient(var(--edge, var(--grey)), var(--edge, var(--grey))) left top / 2px 2px no-repeat, linear-gradient(var(--edge, var(--grey)), var(--edge, var(--grey))) right top / 2px 2px no-repeat,
     linear-gradient(var(--edge, var(--grey)), var(--edge, var(--grey))) left bottom / 2px 2px no-repeat, linear-gradient(var(--edge, var(--grey)), var(--edge, var(--grey))) right bottom / 2px 2px no-repeat, var(--panel); }
-.panel > .name { display: flex; align-items: center; justify-content: space-between; gap: 8px; font: 16px/16px "FD Silk", monospace; text-transform: uppercase; color: var(--ink); margin: -4px 0 12px; }
-.panel > .name .tag { color: var(--acc); }
-.panel p:last-child, .panel ul:last-child, .panel ol:last-child { margin-bottom: 0; }
+.panel > .name { display: flex; align-items: center; justify-content: space-between; gap: 8px; font: 16px/16px "FD Silk", monospace; text-transform: uppercase; color: var(--ink); margin: 0 0 12px; }
+.panel > .name .tag { color: var(--mute); }
+.panel p:last-child, .panel ul:last-child, .panel ol:last-child, .panel dl:last-child { margin-bottom: 0; }
+.panel p, .panel li, .panel dd { color: var(--dim); }
+.panel p.big, .panel ul.lead li { color: var(--ink); }
+/* a colour: a track's, or a kind of device's. Only what is of that track or kind wears it. */
 .c1 { --acc: var(--t1); } .c2 { --acc: var(--t2); } .c3 { --acc: var(--t3); } .c4 { --acc: var(--t4); } .c5 { --acc: var(--t5); } .c6 { --acc: var(--t6); } .c7 { --acc: var(--t7); } .c8 { --acc: var(--t8); }
 .panel.lit { --edge: var(--acc); }
-/* a well: the darker box a picture or a readout sits in, edged in the colour of what it shows */
-.well { background: var(--well); border: 2px solid var(--acc); overflow: auto; max-width: 100%; }
+.panel.lit h3 { color: var(--acc); }
+/* a well: the darker box a picture sits in. The picture brings the colour. */
+.well { background: var(--well); border: 2px solid var(--grey); overflow: auto; max-width: 100%; }
 .well img { max-width: none; }
 .well.mid img { margin: 0 auto; }               /* a picture narrower than its well sits in the middle; a wider one scrolls */
 
 .grid { display: grid; gap: 12px; }
 .grid > * { min-width: 0; }
+.g2 { grid-template-columns: repeat(2, 1fr); } .g3 { grid-template-columns: repeat(3, 1fr); }
 .gpic { grid-template-columns: minmax(0, 1fr) auto; gap: 24px; align-items: start; }   /* words, and a picture at its own size */
-.g2 { grid-template-columns: repeat(2, 1fr); } .g3 { grid-template-columns: repeat(3, 1fr); } .g4 { grid-template-columns: repeat(4, 1fr); }
-section { padding: 32px 0 8px; }
-.kicker { font: 16px/16px "FD Silk", monospace; color: var(--acc); margin-bottom: 8px; text-transform: uppercase; }
-.big { font-size: 24px; line-height: 30px; }
-.num { font: 48px/48px "FD Silk", monospace; color: var(--acc); }
+.gwide { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 24px; align-items: start; }
+section { padding: 56px 0 0; }
+.big { font-size: 24px; line-height: 32px; }
+.num { font: 48px/48px "FD Silk", monospace; color: var(--acc); font-variant-numeric: tabular-nums; }
 .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-.note { border-left: 4px solid var(--t2); background: var(--well); padding: 8px 12px; margin: 0 0 12px; max-width: 760px; }
-.note.red { border-color: var(--rec); }
 table { border-collapse: collapse; margin: 0 0 12px; width: 100%; max-width: 900px; }
-th { font: 16px/16px "FD Silk", monospace; text-transform: uppercase; color: var(--dim); text-align: left; padding: 6px 8px; border-bottom: 2px solid var(--grey); font-weight: normal; }
-td { padding: 6px 8px; border-bottom: 2px solid var(--off); vertical-align: top; }
-td:first-child { color: var(--t2); white-space: nowrap; }
+th { font: 16px/16px "FD Silk", monospace; text-transform: uppercase; color: var(--mute); text-align: left; padding: 8px; border-bottom: 2px solid var(--grey); font-weight: normal; }
+td { padding: 8px; border-bottom: 2px solid var(--off); vertical-align: top; color: var(--dim); }
+td:first-child { color: var(--ink); white-space: nowrap; }
 .scroll-x { overflow-x: auto; }
-input[type="search"], input[type="text"] { font: 16px/20px "FD Pixel", monospace; color: var(--ink); background: var(--well); border: 2px solid var(--grey); padding: 6px 8px; width: 100%; max-width: 360px; }
-input[type="search"]:focus, input[type="text"]:focus { outline: none; border-color: var(--ink); }
-input::placeholder { color: var(--dim); }
+input[type="search"] { font: 16px/20px "FD Pixel", monospace; color: var(--ink); background: var(--well); border: 2px solid var(--grey); padding: 4px 8px; width: 100%; max-width: 360px; }
+input[type="search"]:focus { outline: none; border-color: var(--ink); }
+input::placeholder { color: var(--mute); }
+/* a name and what is said of it, a row each: the controls of a device, what you need, the words for a press */
+.ctl { display: grid; grid-template-columns: 160px 1fr; gap: 8px 16px; margin: 0 0 12px; max-width: 900px; }
+.ctl dt { font: 16px/24px "FD Silk", monospace; color: var(--ink); text-transform: uppercase; }
+.ctl dd { margin: 0; color: var(--dim); }
+.lit .ctl dt { color: var(--acc); }
 
-footer { margin-top: 40px; border-top: 2px solid var(--grey); background: var(--panel); padding: 20px 0 28px; color: var(--dim); }
-footer p { max-width: none; margin-bottom: 6px; }
+footer { margin-top: 64px; border-top: 2px solid var(--grey); background: var(--panel); padding: 24px 0 32px; color: var(--mute); }
+footer p { max-width: none; margin-bottom: 4px; }
+footer a { color: var(--dim); border-bottom-color: var(--grey); }
 
 /* ---- home */
-.hero { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; align-items: center; padding-top: 40px; }
-.hero h1 { font-size: 96px; line-height: 88px; }
-.hero h1 b { color: var(--t1); font-weight: normal; display: block; }
+.hero { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 32px; align-items: center; padding-top: 64px; }
+.hero p.big { color: var(--dim); max-width: 520px; }
 .steps16 { display: grid; grid-template-columns: repeat(16, 1fr); gap: 4px; }
-.lane { display: grid; grid-template-columns: 76px 1fr; gap: 8px; align-items: center; margin-bottom: 4px; }
+.lane { display: grid; grid-template-columns: 72px 1fr; gap: 8px; align-items: center; margin-bottom: 4px; }
 .lane .silk { font-size: 16px; line-height: 16px; color: var(--acc); }
-.step { height: 26px; background: var(--off); border: 0; padding: 0; clip-path: var(--nick); cursor: pointer; }
+.step { height: 28px; background: var(--off); border: 0; padding: 0; clip-path: var(--nick); cursor: pointer; }
 .step.q { background: var(--grey); }              /* every fourth off step a shade lighter */
 .step.on { background: var(--acc); }
 .step.now { box-shadow: inset 0 0 0 2px var(--ink); }
 .step:hover, .step:focus-visible { box-shadow: inset 0 0 0 2px var(--ink); outline: none; }
+/* what is in it: a figure, its name, and what it counts, a row each */
+.tally { margin: 0; }
+.tally > div { display: grid; grid-template-columns: 72px 176px minmax(0, 1fr); gap: 16px; align-items: center; padding: 12px 0; border-bottom: 2px solid var(--off); }
+.tally > div:first-child { border-top: 2px solid var(--off); }
+.tally .num { text-align: right; }
+.tally dt { font: 16px/24px "FD Silk", monospace; text-transform: uppercase; }
+.tally dd { margin: 0; color: var(--dim); }
+.plays h3 { margin-top: 16px; }
+.plays h3:first-of-type { margin-top: 0; }
 .belt { display: flex; gap: 8px; overflow-x: auto; padding: 8px; }
 .belt a { border: 0; flex: none; }
 .belt a:hover img, .belt a:focus-visible img { outline: 2px solid var(--ink); }
 
 /* ---- install */
 .todo { list-style: none; padding: 0; max-width: none; counter-reset: n; }
-.todo > li { counter-increment: n; display: grid; grid-template-columns: 44px 1fr; gap: 12px; margin-bottom: 12px; }
-.todo > li > .tick { width: 44px; height: 44px; font: 32px/40px "FD Silk", monospace; text-align: center; color: var(--acc); background: var(--off); border: 2px solid var(--off); clip-path: var(--nick); cursor: pointer; padding: 0; }
+.todo > li { counter-increment: n; display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 12px; margin-bottom: 12px; }
+.todo > li > .tick { width: 44px; height: 44px; font: 32px/40px "FD Silk", monospace; text-align: center; color: var(--ink); background: var(--off); border: 2px solid var(--off); clip-path: var(--nick); cursor: pointer; padding: 0; }
 .todo > li > .tick::before { content: counter(n); }
-.todo > li > .tick:hover, .todo > li > .tick:focus-visible { border-color: var(--ink); }
-.todo > li.done > .tick { background: var(--t3); border-color: var(--t3); color: var(--well); }
+.todo > li > .tick:hover, .todo > li > .tick:focus-visible { border-color: var(--ink); outline: none; }
+.todo > li.done > .tick { background: var(--ok); border-color: var(--ok); color: var(--well); }
 .todo > li.done > .tick::before { content: "OK"; font-size: 16px; }
-.todo > li.done > .panel { --edge: var(--t3); }
+.todo > li.done > .panel { --edge: var(--ok); }
 .line { display: flex; gap: 4px; overflow-x: auto; padding: 8px; }
 .line .btn { flex: none; }
-.rel { display: grid; grid-template-columns: 200px 1fr; gap: 16px; }
-.rel .num { font-size: 64px; line-height: 64px; }
+.rel { display: grid; grid-template-columns: 176px minmax(0, 1fr); gap: 16px; }
 
 /* ---- manual */
-.manual { display: grid; grid-template-columns: 208px minmax(0, 1fr); gap: 24px; align-items: start; padding-top: 24px; }
-.side { position: sticky; top: 64px; display: grid; gap: 4px; max-height: calc(100vh - 80px); overflow-y: auto; }
+.manual section:first-child { padding-top: 0; }
+.manual { display: grid; grid-template-columns: 208px minmax(0, 1fr); gap: 32px; align-items: start; padding-top: 32px; }
+.side { position: sticky; top: 88px; display: grid; gap: 4px; }
 .side .btn { text-align: left; }
 .chain { display: flex; flex-wrap: wrap; gap: 4px; align-items: stretch; margin-bottom: 12px; }
-.chain .btn { padding: 14px 10px; }
-.chain .arrow { align-self: center; color: var(--dim); font: 16px/16px "FD Silk", monospace; }
+.chain .btn { padding: 12px; }
+.chain .arrow { align-self: center; color: var(--mute); font: 16px/16px "FD Silk", monospace; }
 .shot { position: relative; display: inline-block; line-height: 0; }
 .shot .spot { position: absolute; background: transparent; border: 2px solid transparent; cursor: pointer; padding: 0; }
 .shot .spot:hover, .shot .spot:focus-visible { border-color: var(--ink); outline: none; }
-.shot .spot[aria-pressed="true"] { border-color: var(--t2); background: rgba(242, 210, 46, 0.14); }
-.shift { display: grid; grid-template-columns: repeat(8, 1fr); gap: 4px; margin-bottom: 12px; }
-.shift .btn { padding: 12px 0; text-align: center; font-size: 24px; line-height: 24px; }
+.shot .spot[aria-pressed="true"] { border-color: var(--acc); background: rgba(240, 122, 40, 0.14); }
+/* Shift and a step: the Move's sixteen steps in their row, every fourth a shade lighter, the chosen one lit */
+.shift { display: grid; grid-template-columns: repeat(16, 1fr); gap: 4px; margin-bottom: 12px; }
+.shift .btn { padding: 12px 0; text-align: center; color: var(--dim); }
+.shift .btn:nth-child(4n + 1) { background: var(--grey); border-color: var(--grey); }
+.shift .btn:hover, .shift .btn:focus-visible { border-color: var(--ink); }
+.shift .btn[aria-selected="true"] { background: var(--acc); border-color: var(--acc); color: var(--well); }
 .devlist { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 12px; }
-.ctl { display: grid; grid-template-columns: 148px 1fr; gap: 4px 12px; margin: 0; }
-.ctl dt { font: 16px/22px "FD Silk", monospace; color: var(--acc); text-transform: uppercase; }
-.ctl dd { margin: 0 0 6px; }
 .hide { display: none !important; }
 
 @media (max-width: 900px) {
-  .hero, .g2, .g3, .g4, .gpic, .manual, .rel { grid-template-columns: minmax(0, 1fr); }
-  .hero h1 { font-size: 64px; line-height: 60px; }
+  .hero, .g2, .g3, .gpic, .gwide, .manual, .rel { grid-template-columns: minmax(0, 1fr); }
+  .hero { padding-top: 40px; }
+  .wrap { padding: 0 16px; }
+  h1 { font-size: 32px; line-height: 36px; }
   h2 { font-size: 24px; line-height: 28px; }
-  .side { position: static; display: flex; flex-wrap: wrap; max-height: none; }
-  .bar .wrap { height: auto; flex-wrap: wrap; padding-top: 8px; padding-bottom: 8px; }
-  .chip { display: none; }
-  .ctl { grid-template-columns: 1fr; }
-  .lane { grid-template-columns: 52px 1fr; }
-  .shift { grid-template-columns: repeat(4, 1fr); }
-  .btn.big { font-size: 24px; line-height: 24px; padding: 10px 14px; }
+  section { padding-top: 40px; }
+  .side { position: static; display: flex; flex-wrap: wrap; }
+  .bar .wrap { height: auto; flex-wrap: wrap; justify-content: space-between; gap: 8px 16px; padding-top: 12px; padding-bottom: 12px; }
+  .bar nav { order: 3; flex: 0 0 100%; }          /* the views get a row of their own, whole */
+  .bar .seg { flex-wrap: nowrap; }
+  .ctl { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .ctl dd { margin-bottom: 12px; }
+  .tally > div { grid-template-columns: 72px minmax(0, 1fr); }
+  .tally dd { grid-column: 1 / -1; }
+  .lane { grid-template-columns: 48px 1fr; }
+  .shift { grid-template-columns: repeat(8, 1fr); }
+  .shift .btn:nth-child(4n + 1) { background: var(--off); border-color: var(--off); }
+  .shift .btn[aria-selected="true"] { background: var(--acc); border-color: var(--acc); }
+  .btn.big { font-size: 24px; line-height: 24px; padding: 8px 16px; }
 }

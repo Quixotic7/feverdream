@@ -14,7 +14,7 @@ function tabs(host, items, label, colour, show, big) {
     show(items[at], at);
   };
   items.forEach((it, i) => {
-    const b = el("button", { class: "btn " + (colour(it, i) || ""), role: "tab", "aria-selected": "false" }, label(it, i));
+    const b = el("button", { class: ("btn " + (colour(it, i) || "")).trim(), role: "tab", "aria-selected": "false" }, label(it, i));
     b.addEventListener("click", () => pick(i));
     host.append(b);
     if (big && i < items.length - 1) host.append(el("span", { class: "arrow", "aria-hidden": "true" }, ">"));
@@ -26,21 +26,21 @@ function tabs(host, items, label, colour, show, big) {
 
 // ---- a track's chain
 const CHAIN = [
-  { name: "SEQUENCER", c: "c3", group: "sequencer", text: "What plays the track's clip. STEP plays notes on steps. LANES gives every pad of a kit a lane with a length and a speed of its own. TUMBLE bounces notes inside a turning shape. A track has one, and it can be swapped for another without losing the clip." },
-  { name: "MIDI EFFECTS", c: "c6", group: "midi", text: "They work on the notes, before any sound is made: an arpeggio, a chord from one note, a scale to hold notes to, chance, repeats, a strum. They take the notes from the sequencer and from your hands alike." },
-  { name: "INSTRUMENT", c: "c1", group: "instrument", text: "What makes the sound. A synth, a sampler, a Drum Rack of pads, or LOOP on an audio track. The kind of track says which it can be. On a kit, each pad holds a sound of its own with its own controls." },
-  { name: "EFFECTS", c: "c4", group: "effect", text: "The track's own effects, one after another. Drag one's header to move it along the chain. SCOPE sits here too: it changes nothing you hear, and draws the sound." },
-  { name: "MIX", c: "c2", group: "mix", text: "The track's level, its pan, and how much of it is sent to returns A and B. The sends are after the fader, so the fader moves them too. The MIX view shows every track's mix side by side." },
+  { name: "SEQUENCER", c: "c2", group: "sequencer", text: "What plays the track's clip. STEP plays notes on steps. LANES gives every pad of a kit a lane with a length and a speed of its own. TUMBLE bounces notes inside a turning shape. A track has one, and it can be swapped for another without losing the clip." },
+  { name: "MIDI EFFECTS", c: "c7", group: "midi", text: "They work on the notes, before any sound is made: an arpeggio, a chord from one note, a scale to hold notes to, chance, repeats, a strum. They take the notes from the sequencer and from your hands alike." },
+  { name: "INSTRUMENT", c: "c4", group: "instrument", text: "What makes the sound. A synth, a sampler, a Drum Rack of pads, or LOOP on an audio track. The kind of track says which it can be. On a kit, each pad holds a sound of its own with its own controls." },
+  { name: "EFFECTS", c: "c1", group: "effect", text: "The track's own effects, one after another. Drag one's header to move it along the chain. SCOPE sits here too: it changes nothing you hear, and draws the sound." },
+  { name: "MIX", c: "c3", group: "mix", text: "The track's level, its pan, and how much of it is sent to returns A and B. The sends are after the fader, so the fader moves them too. The MIX view shows every track's mix side by side." },
   { name: "RETURNS", c: "c5", group: "return", text: "Two effects shared by every track, A and B. Each track sends as much as it wants to each. One reverb for the whole song costs far less than one a track." },
-  { name: "MASTER", c: "c7", group: "return", text: "The way out: every track and both returns end here. DRIVE pushes the sum harder, GLUE holds its peaks together, and last a limiter lets no peak past 0 dB." },
+  { name: "MASTER", c: "c5", group: "return", text: "The way out: every track and both returns end here. DRIVE pushes the sum harder, GLUE holds its peaks together, and last a limiter lets no peak past 0 dB." },
 ];
 // ---- the kinds of track
 const KINDS = [
-  { name: "SYNTH", c: "c1", text: "One instrument from the list: subtractive, FM, wavetable, plucked and strummed strings and more. Its pads play notes in the song's scale, laid out as you choose (Shift + Step 8)." },
-  { name: "SAMPLER", c: "c4", text: "The SAMPLER plays one sound across the pads, from its start to its end, with a filter, an LFO and effects of its own. 1-SHOT plays the sound out; CLASSIC sounds while the pad is held, and loops." },
-  { name: "KIT", c: "c2", text: "A DRUM RACK: 32 pads in two banks of sixteen, each one a drum sampler or a drum synth with its own controls. A pad can hold layers. A kit usually plays under LANES, a lane a pad." },
-  { name: "AUDIO", c: "c3", text: "Its clips hold sound instead of notes, and LOOP plays them in time. MODE says how a sound follows the tempo: REPITCH (its pitch moves), SLICE (cut on a grid, each piece on its beat), FREE (its own speed) or WARP." },
-  { name: "EMPTY", c: "c6", text: "A track with no instrument. Its notes can still play other tracks, or go out as MIDI: see ROUTES." },
+  { name: "SYNTH", text: "One instrument from the list: subtractive, FM, wavetable, plucked and strummed strings and more. Its pads play notes in the song's scale, laid out as you choose (Shift + Step 8)." },
+  { name: "SAMPLER", text: "The SAMPLER plays one sound across the pads, from its start to its end, with a filter, an LFO and effects of its own. 1-SHOT plays the sound out; CLASSIC sounds while the pad is held, and loops." },
+  { name: "KIT", text: "A DRUM RACK: 32 pads in two banks of sixteen, each one a drum sampler or a drum synth with its own controls. A pad can hold layers. A kit usually plays under LANES, a lane a pad." },
+  { name: "AUDIO", text: "Its clips hold sound instead of notes, and LOOP plays them in time. MODE says how a sound follows the tempo: REPITCH (its pitch moves), SLICE (cut on a grid, each piece on its beat), FREE (its own speed) or WARP." },
+  { name: "EMPTY", text: "A track with no instrument. Its notes can still play other tracks, or go out as MIDI: see ROUTES." },
 ];
 // ---- the parts of the page, on its picture (img/page.png, 1100 by 550): x, y, w, h in its pixels
 const SPOTS = [
@@ -79,16 +79,16 @@ const chainShow = (it) => {
   const card = $("chainCard"); card.className = "panel lit " + it.c;
   $("chainName").textContent = it.name; $("chainText").textContent = it.text;
   const n = counts[it.group]; $("chainCount").textContent = n && it.name !== "MASTER" && it.name !== "MIX" ? n + " to choose from" : "";
-  const a = $("chainLink"); a.className = "btn " + it.c; a.textContent = "See " + (it.name === "MIX" ? "MIX" : it.name === "MASTER" ? "MASTER" : "them") + " under Devices";
+  const a = $("chainLink"); a.textContent = "See " + (it.name === "MIX" ? "MIX" : it.name === "MASTER" ? "MASTER" : "them") + " under Devices";
   a.onclick = (e) => { e.preventDefault(); openGroup(it.group, it.name === "MASTER" ? "MASTER" : ""); $("devices").scrollIntoView(); };
 };
-tabs($("chain"), CHAIN, (it) => it.name, (it) => it.c, chainShow, true);
-tabs($("kinds"), KINDS, (it) => it.name, (it) => it.c, (it) => { $("kindCard").className = "panel lit " + it.c; $("kindName").textContent = it.name + " TRACK"; $("kindText").textContent = it.text; });
-tabs($("shift"), SHIFT, (it, i) => String(i + 1), () => "c7", (it, i) => { $("shiftName").textContent = "SHIFT + STEP " + (i + 1) + ": " + it[0]; $("shiftKind").textContent = KINDW[it[1]]; $("shiftText").textContent = it[2]; });
+tabs($("chain"), CHAIN, (it) => it.name, (it) => "kind " + it.c, chainShow, true);
+tabs($("kinds"), KINDS, (it) => it.name, () => "", (it) => { $("kindName").textContent = it.name + " TRACK"; $("kindText").textContent = it.text; });
+tabs($("shift"), SHIFT, (it, i) => String(i + 1), () => "", (it, i) => { $("shiftName").textContent = "SHIFT + STEP " + (i + 1) + ": " + it[0]; $("shiftKind").textContent = KINDW[it[1]]; $("shiftText").textContent = it[2]; });
 
 // the page's parts: a spot on the picture and a name under it choose the same thing
 const shot = $("shot"), marks = [];
-const spotPick = tabs($("spots"), SPOTS, (it) => it.name, () => "c4", (it, i) => {
+const spotPick = tabs($("spots"), SPOTS, (it) => it.name, () => "", (it, i) => {
   $("spotName").textContent = it.name; $("spotText").replaceChildren(...it.text.map((t) => el("p", {}, t)));
   marks.forEach((m, k) => m.setAttribute("aria-pressed", k === i ? "true" : "false"));
 });
@@ -110,7 +110,8 @@ if ("IntersectionObserver" in window) {
 }
 
 // ---- the devices
-const COL = { instrument: "c1", pad: "c2", effect: "c4", midi: "c6", sequencer: "c3", modulator: "c8", return: "c5", mix: "c2" };
+// a kind of device has a colour, the app's own where it has one: an effect orange, a MIDI effect pink, a sequencer yellow, the mix green
+const COL = { instrument: "c4", pad: "c4", effect: "c1", midi: "c7", sequencer: "c2", modulator: "c6", return: "c5", mix: "c3" };
 let groups = [], g = 0, d = 0, shown = [], openGroup = () => {};
 const devId = (grp, v) => "dev-" + grp.id + "-" + slug(v.name);
 function showDev(i, quiet) {
@@ -121,7 +122,7 @@ function showDev(i, quiet) {
   const v = shown[d], q = $("find").value.trim().toLowerCase();
   [...$("devlist").children].forEach((b, k) => b.setAttribute("aria-pressed", k === d ? "true" : "false"));
   $("devCard").className = "panel lit " + COL[v.grp.id];
-  $("devName").textContent = v.name; $("devGroup").textContent = v.grp.title; $("devSummary").textContent = v.summary ? v.summary + "." : "";
+  $("devName").textContent = v.name; $("devGroup").textContent = v.grp.title; $("devSummary").textContent = v.summary || "";
   const well = $("devPicWell"), pic = $("devPic");
   well.classList.toggle("hide", !v.pic);
   if (v.pic) { pic.src = v.pic.src; pic.width = v.pic.w * 2; pic.height = v.pic.h * 2; pic.alt = v.name + " as the page draws it."; well.scrollLeft = 0; }
@@ -140,7 +141,7 @@ function listDevs(keep) {
   $("groupBlurb").textContent = q ? shown.length + (shown.length === 1 ? " device" : " devices") + " with \"" + q + "\", from every kind." : grp.blurb;
   [...$("groups").children].forEach((b, k) => b.setAttribute("aria-selected", !q && k === g ? "true" : "false"));
   $("noDev").classList.toggle("hide", shown.length > 0);
-  $("devlist").replaceChildren(...shown.map((v, i) => { const b = el("button", { class: "btn " + COL[v.grp.id], "aria-pressed": "false" }, v.name); b.addEventListener("click", () => showDev(i)); return b; }));
+  $("devlist").replaceChildren(...shown.map((v, i) => { const b = el("button", { class: "btn kind " + COL[v.grp.id], "aria-pressed": "false" }, v.name); b.addEventListener("click", () => showDev(i)); return b; }));
   showDev(keep ? d : 0, true);
 }
 getJSON("data/devices.json").then((data) => {
@@ -149,7 +150,7 @@ getJSON("data/devices.json").then((data) => {
   const total = groups.reduce((n, x) => n + x.devices.length, 0), ctl = groups.reduce((n, x) => n + x.devices.reduce((m, v) => m + v.controls.filter((c) => c.text).length, 0), 0);
   $("devTotal").textContent = total + " devices and " + ctl + " controls.";
   groups.forEach((x, i) => {
-    const b = el("button", { class: "btn " + COL[x.id], role: "tab", "aria-selected": "false" }, x.title + " " + x.devices.length);
+    const b = el("button", { class: "btn kind " + COL[x.id], role: "tab", "aria-selected": "false" }, x.title + " " + x.devices.length);
     b.addEventListener("click", () => { $("find").value = ""; g = i; listDevs(); showDev(0); });
     $("groups").append(b);
   });
