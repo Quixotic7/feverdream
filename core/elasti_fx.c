@@ -109,6 +109,7 @@ static const ecf_kind KIND[ECF_N] = {
 
 typedef struct {
     int ready;
+    double beats;                                       /* the clock at the last stretch (MOTION: has it moved since) */
     ec_fx_t fx;
     _Alignas(16) float mem[EC_FX_MEM_FLOATS];
 } ecf_state;
@@ -147,9 +148,18 @@ static void run(int k, void *state, const float *v, const fd_fxctx *x, float *l,
         if (q->machine == EC_FX_DUCK) {                 /* DUCK listens to the sound as it came in (here there is no other to listen to: docs/M0-AUDIT.md 103) */
             memcpy(kl, l + at, sizeof(float) * (size_t)m), memcpy(kr, r + at, sizeof(float) * (size_t)m);
             ec_fx_process(&s->fx, &p, x->bpm, kl, kr, l + at, r + at, m);
-        } else
+        } else {
+            /* MOTION goes by the song's place, as GATE does, while the clock moves: its cycle then begins where a
+             * bar does and falls in the same place every time (it took only the tempo, and its dip landed wherever
+             * the device happened to be: docs/M0-AUDIT.md 172). With the clock still it runs on by itself */
+            if (q->machine == EC_FX_MOTION && x->beats != s->beats) {
+                const double cyc = (x->beats + (double)at * x->bpm / 60.0 / x->rate) / p.motion_beats;
+                ec_fx_motion_phase(&s->fx, (float)(cyc - floor(cyc)));
+            }
             ec_fx_process(&s->fx, &p, x->bpm, 0, 0, l + at, r + at, m);
+        }
     }
+    s->beats = x->beats;
 }
 /* how much a compressor, a ducker or a limiter lets through, 0..1 */
 static float meter(const void *state)

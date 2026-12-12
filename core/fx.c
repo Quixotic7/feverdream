@@ -38,8 +38,8 @@ static float expmap(float lo, float hi, float v) { return lo * powf(hi / lo, v <
 /* ------------------------------------------------------------------ the kinds of effect */
 typedef struct { float ic1[2], ic2[2], hold[2], ph, lp[2], env, gain, bq[3][2][2]; } ins_t;    /* what the small ones keep */
 typedef struct { float buf[2][CHN], ph; int w; } chor_t;
-typedef struct { float dl[2][DLN], lp[2], time; int w; } delay_t;
-typedef struct { float comb[2][NCOMB][CMAX], clp[2][NCOMB], ap[2][2][600], pre[PREN]; int ci[2][NCOMB], api[2][2], prew; } reverb_t;
+typedef struct { float dl[2][DLN], lp[2]; double time; int w; } delay_t;      /* time: in frames, a double: a float stopped short of a long time, as far as 39 frames */
+typedef struct { float comb[2][NCOMB][CMAX], clp[2][NCOMB], ap[2][2][600], pre[PREN], cl[2][NCOMB]; int cw, api[2][2], prew; } reverb_t;   /* cl: each comb's length now, on its way to the one SIZE asks for; cw: where the combs are written */
 /* LOFI's: buf is the sound as it came in, written only while nothing is frozen, so that a frozen piece stays as it was */
 #define LFN 65536               /* a second and a half a side: a quarter note, down to 41 beats a minute */
 typedef struct {
@@ -85,13 +85,18 @@ static void crush_run(void *state, const float *p, const fd_fxctx *x, float *l, 
 {                                                       /* BITS, RATE, MIX */
     ins_t *z = state;
     const float q = powf(2.0f, 1.0f + 15.0f * (1.0f - p[0])), step = expmap(1.0f, 0.01f, p[1]);
+    /* The levels lie either side of nothing, as LOFI's do, so a quiet sound is still one of the two nearest and is not
+     * rounded away to silence (it was: with few levels left the device was a gate; docs/M0-AUDIT.md 172). Silence
+     * stays silence: under `dead` nothing comes out, which with many levels is the half step it always was */
+    const float dead = 0.5f / q < 0.002f ? 0.5f / q : 0.002f;
     int i;
     (void)x;
     for (i = 0; i < n; i++) {
         z->ph += step;
         if (z->ph >= 1) {
             z->ph -= 1;
-            z->hold[0] = floorf(l[i] * q + 0.5f) / q, z->hold[1] = floorf(r[i] * q + 0.5f) / q;
+            z->hold[0] = fabsf(l[i]) < dead ? 0 : (floorf(l[i] * q) + 0.5f) / q;
+            z->hold[1] = fabsf(r[i]) < dead ? 0 : (floorf(r[i] * q) + 0.5f) / q;
         }
         l[i] += (z->hold[0] - l[i]) * p[2], r[i] += (z->hold[1] - r[i]) * p[2];
     }
@@ -301,7 +306,7 @@ static void delay_run(void *state, const float *f, const fd_fxctx *x, float *l, 
 {
     delay_t *z = state;
     const int ti = (int)f[0];
-    const float want = DL_STEPS[ti < 0 ? 0 : ti > 8 ? 8 : ti] * 15.0f / x->bpm * FD_SR;
+    const float want = floorf(DL_STEPS[ti < 0 ? 0 : ti > 8 ? 8 : ti] * 15.0f / x->bpm * FD_SR);       /* whole frames, as it always read them */
     const float fb = f[1] * 0.95f, tc = 1.0f - expf(-2 * PI * expmap(300, 18000, f[2]) / FD_SR);
     const float w = f[3], lvl = f[4] * f[4] * 1.5625f;
     int i;
@@ -309,14 +314,21 @@ static void delay_run(void *state, const float *f, const fd_fxctx *x, float *l, 
         z->time = want;
     for (i = 0; i < n; i++) {
         const float in0 = l[i], in1 = r[i];
-        float a, b, d;
-        int i0;
-        z->time += (want - z->time) * 0.0004f;          /* a change of time bends, never clicks */
-        d = z->time > DLN - 4 ? DLN - 4 : z->time;
-        i0 = (z->w - (int)d + DLN) & (DLN - 1);
-        a = z->dl[0][i0], b = z->dl[1][i0];
+        float a, b, d, fr;
+        int i0, i1;
+        z->time += ((double)want - z->time) * 0.0004;   /* a change of time bends, never clicks */
+        if (fabs((double)want - z->time) < 0.01)
+            z->time = want;                             /* .. and arrives: whole frames again, read as they are */
+        d = z->time > DLN - 4 ? DLN - 4 : (float)z->time;
+        i0 = (z->w - (int)d + DLN) & (DLN - 1), i1 = (i0 - 1 + DLN) & (DLN - 1), fr = d - (float)(int)d;
+        /* while the time moves the place read lies between two frames: read there, not at the nearer one, which was
+         * a step each time it passed a frame and made a hash over a held note (docs/M0-AUDIT.md 172) */
+        a = z->dl[0][i0] + (z->dl[0][i1] - z->dl[0][i0]) * fr, b = z->dl[1][i0] + (z->dl[1][i1] - z->dl[1][i0]) * fr;
         z->lp[0] += (a - z->lp[0]) * tc, z->lp[1] += (b - z->lp[1]) * tc;
-        z->dl[0][z->w] = in0 + (z->lp[0] * (1 - w) + z->lp[1] * w) * fb;
+        /* As WIDTH opens the right side's sound goes into the left's line with the left's, a half each, and crosses
+         * from there. (The right's was only turned down: at full WIDTH a sound on the right had no echo at all.)
+         * A sound in the middle goes in as it always did */
+        z->dl[0][z->w] = in0 * (1 - 0.5f * w) + in1 * 0.5f * w + (z->lp[0] * (1 - w) + z->lp[1] * w) * fb;
         z->dl[1][z->w] = in1 * (1 - w) + (z->lp[1] * (1 - w) + z->lp[0] * w) * fb;
         z->w = (z->w + 1) & (DLN - 1);
         if (x->wet_only)
@@ -333,6 +345,10 @@ static void reverb_run(void *state, const float *f, const fd_fxctx *x, float *l,
     const int pre = 1 + (int)(f[3] * (PREN - 2));
     const float lvl = f[4] * f[4] * 1.5625f * 0.12f;
     int i, c, k;
+    /* A comb is a ring written at one place and read its length behind. With SIZE at rest the length is whole frames
+     * and this is the reverb it always was. Turned, each length goes to its new one over a fifth of a second at the
+     * most and the line is read between frames on the way: the tail bends, where the lengths used to jump at once
+     * and click (docs/M0-AUDIT.md 172) */
     for (i = 0; i < n; i++) {
         const float in = z->pre[(z->prew - pre + PREN) % PREN], dry[2] = { l[i], r[i] };
         z->pre[z->prew] = (dry[0] + dry[1]) * 0.5f;
@@ -340,12 +356,18 @@ static void reverb_run(void *state, const float *f, const fd_fxctx *x, float *l,
         for (c = 0; c < 2; c++) {
             float out = 0;
             for (k = 0; k < NCOMB; k++) {
-                const int len = (int)((float)(COMB[k] + c * 23) * size) < CMAX ? (int)((float)(COMB[k] + c * 23) * size) : CMAX - 1;
-                float *b = z->comb[c][k];
-                const float y = b[z->ci[c][k] % len];
+                const int to = (int)((float)(COMB[k] + c * 23) * size) < CMAX - 2 ? (int)((float)(COMB[k] + c * 23) * size) : CMAX - 2;
+                const float step = (float)COMB[k] * 0.0001f;
+                float *b = z->comb[c][k], y, lf = z->cl[c][k];
+                int len, at;
+                if (lf != (float)to)
+                    lf = z->cl[c][k] = lf < 1 ? (float)to : (float)to > lf + step ? lf + step : (float)to < lf - step ? lf - step : (float)to;
+                len = (int)lf, at = (z->cw - len + CMAX) % CMAX;
+                y = b[at];
+                if (lf != (float)len)
+                    y += (b[(at - 1 + CMAX) % CMAX] - y) * (lf - (float)len);
                 z->clp[c][k] = y * (1 - damp) + z->clp[c][k] * damp;
-                b[z->ci[c][k] % len] = in + z->clp[c][k] * fb;
-                z->ci[c][k] = (z->ci[c][k] + 1) % len;
+                b[z->cw] = in + z->clp[c][k] * fb;
                 out += y;
             }
             for (k = 0; k < 2; k++) {
@@ -358,6 +380,7 @@ static void reverb_run(void *state, const float *f, const fd_fxctx *x, float *l,
             }
             (c ? r : l)[i] = x->wet_only ? out * lvl : dry[c] + out * lvl;
         }
+        z->cw = (z->cw + 1) % CMAX;
     }
 }
 

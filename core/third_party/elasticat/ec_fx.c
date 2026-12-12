@@ -357,11 +357,12 @@ const char *ec_fx_name(int m)
 
 /* ------------------------------------------------------------ derive */
 
+/* Feverdream (docs/M0-AUDIT.md 172): how far LIMIT looks ahead, in frames: 1.5 ms, whatever RELEASE is. (It was the
+ * SC Limiter's dur, RELEASE itself: the sound came out late by twice it, up to 200 ms.) */
 static int32_t limit_size(const ec_fx_t *fx)
 {
-    float dur = fx_linexp(fx->pc.limit_release, 0.f, 1.f, 0.002f, 0.1f);
-    int32_t s = (int32_t)ceilf(dur * fx->fs);
-    return s < 1 ? 1 : s;
+    int32_t s = (int32_t)ceilf(0.0015f * fx->fs);
+    return s < 1 ? 1 : s > 250 ? 250 : s;
 }
 
 static void derive(ec_fx_t *fx)
@@ -475,6 +476,8 @@ static void derive(ec_fx_t *fx)
         ec_fxm_eq_t *q = &u->eq;
         lpf_coef(&q->lp, fx_linexp(fx_clip(p->eq_xlow, 0.f, 1.f), 0.f, 1.f, 80.f, 500.f), fs);
         hpf_coef(&q->hp, fx_linexp(fx_clip(p->eq_xhi, 0.f, 1.f), 0.f, 1.f, 1000.f, 8000.f), fs);
+        hpf_coef(&q->hp1, fx_linexp(fx_clip(p->eq_xlow, 0.f, 1.f), 0.f, 1.f, 80.f, 500.f), fs);
+        lpf_coef(&q->lp2, fx_linexp(fx_clip(p->eq_xhi, 0.f, 1.f), 0.f, 1.f, 1000.f, 8000.f), fs);
         q->gl = fx_clip(1.f + fx_clip(p->eq_low, -1.f, 1.f), 0.f, 2.f);
         q->gm = fx_clip(1.f + fx_clip(p->eq_mid, -1.f, 1.f), 0.f, 2.f);
         q->gh = fx_clip(1.f + fx_clip(p->eq_high, -1.f, 1.f), 0.f, 2.f);
@@ -533,8 +536,8 @@ static void derive(ec_fx_t *fx)
         l->g = fx_dbamp(fx_linlin(p->limit_gain, 0.f, 1.f, 0.f, 18.f));
         l->ceil = fx_dbamp(fx_linlin(p->limit_ceil, 0.f, 1.f, -12.f, 0.f));
         l->mc = fx_exp2(FX_LOG2_01 / (0.01f * fs));
-        int32_t s = limit_size(fx);
-        if (l->lim[0].size && s != l->lim[0].size) fx->restart_req = 1;  /* SC: dur is init-rate */
+        /* RELEASE: how fast the gain comes back, 2 to 100 ms to come most of the way. Turned, nothing restarts */
+        l->rc = 1.f - fx_exp2(-1.44269504f / (fx_linexp(fx_clip(p->limit_release, 0.f, 1.f), 0.f, 1.f, 0.002f, 0.1f) * fs));
     } break;
     default: break;
     }
@@ -616,10 +619,16 @@ static void m_start(ec_fx_t *fx)
         break;
     case EC_FX_LIMIT: {
         int32_t s = limit_size(fx);
-        lim_carve(&u->lm.lim[0], mem, &off, s);
-        lim_carve(&u->lm.lim[1], mem, &off, s);
-        fx->prime = 2 * s;
+        ec_fxm_limit_t *l = &u->lm;
+        l->la = s; l->pos = 0; l->e = 1.f; l->qh = 0; l->qn = 0; l->t = 0; l->sum = (float)(s + 1);
+        l->dl[0] = mem + off; l->dl[1] = l->dl[0] + (s + 1); l->mn = l->dl[1] + (s + 1);
+        off += 3u * (uint32_t)(s + 1);
+        for (int32_t i = 0; i <= s; ++i) { l->dl[0][i] = 0.f; l->dl[1][i] = 0.f; l->mn[i] = 1.f; }
+        fx->prime = s;
     } break;
+    case EC_FX_DJ_EQ:
+        u->eq.flat = 1.f;                   /* it begins as the sound itself and goes to its bands from there */
+        break;
     default: break;
     }
     derive(fx);
@@ -782,6 +791,9 @@ static void m_destroy(ec_fx_t *fx, const float *in[2], float *wet[2], int n)
         trig = z;
     }
     d->ph = ph; d->trig = trig;
+    /* Feverdream (docs/M0-AUDIT.md 172): the drive's curve is pushed off its middle for the uneven harmonics, and what
+     * that gives with nothing coming in is taken off again. It was left in: silence in, a steady level out. */
+    const float dbias = d->driv > 0.f ? ec_tanh(d->dofs) : 0.f;
     for (int ch = 0; ch < 2; ++ch) {
         ec_fxline_t *ln = &d->ln[ch];
         float ds = d->ds[ch], di = (d1[ch] - ds) / (float)n;
@@ -790,7 +802,7 @@ static void m_destroy(ec_fx_t *fx, const float *in[2], float *wet[2], int n)
             ds += di;
             line_write(ln, in[ch][i]);
             float x = line_cubic(ln, ds);
-            if (d->driv > 0.f) x = d->dga * x + d->dgb * ec_tanh(x * d->dk + d->dofs);
+            if (d->driv > 0.f) x = d->dga * x + d->dgb * (ec_tanh(x * d->dk + d->dofs) - dbias);
             if (d->fgb > 0.f) x = d->fga * x + d->fgb * sc_fold1(x * d->fk);
             if (d->sgb > 0.f) x = d->sga * x + d->sgb * ec_tanh(x * d->sk);
             if (d->cgb > 0.f) x = d->cga * x + d->cgb * (floorf(x * d->cinv + 0.5f) * d->cstep);
@@ -828,8 +840,12 @@ static void m_echo(ec_fx_t *fx, float bpm, const float *in[2], float *wet[2], in
     for (int i = 0; i < n; ++i) {
         ds0 += di0; ds1 += di1;
         float fl = e->mode ? f1 : f0, fr = e->mode ? f0 : f1;
-        line_write(&e->ln[0], fz(in[0][i] + fl * e->fbg));
-        line_write(&e->ln[1], fz(in[1][i] + fr * e->fbg));
+        /* Feverdream (docs/M0-AUDIT.md 172): in PING both sides' sound goes into the left line and crosses from
+         * there. Each side used to go into its own, so a sound in the middle gave the same echo on both sides and
+         * nothing bounced. (0.7071: a sound in the middle echoes as loud as it did.) */
+        float il = e->mode ? (in[0][i] + in[1][i]) * 0.70710678f : in[0][i], ir = e->mode ? 0.f : in[1][i];
+        line_write(&e->ln[0], fz(il + fl * e->fbg));
+        line_write(&e->ln[1], fz(ir + fr * e->fbg));
         f0 = sc_softclip(lpf_tick(&e->lp, &e->lps[0], line_cubic(&e->ln[0], ds0)));
         f1 = sc_softclip(lpf_tick(&e->lp, &e->lps[1], line_cubic(&e->ln[1], ds1)));
         wet[0][i] = f0; wet[1][i] = f1;
@@ -966,20 +982,37 @@ static void m_phaser(ec_fx_t *fx, const float *in[2], float *wet[2], int n)
     h->c = c;
 }
 
+/* Feverdream (docs/M0-AUDIT.md 172). The SC took a 12 dB low-pass and a 12 dB high-pass off the sound and called
+ * the rest the mids. What is left when such a band is taken away falls off far too slowly: LOW all the way down took
+ * 4 dB off 60 Hz. Here the sound is split in three by 24 dB crossovers (each a 12 dB filter twice), whose bands add
+ * back to the sound at an even level; the lows pass the upper crossover's two halves so that they stay in step with
+ * the other two. With every band at unity the sound passes as it came, to the bit, and the change between that and
+ * the split is spread over 10 ms. */
 static void m_djeq(ec_fx_t *fx, const float *in[2], float *wet[2], int n)
 {
     ec_fxm_eq_t *q = &fx->u.eq;
-    float dl = q->gl - q->gm, dh = q->gh - q->gm;
+    const int unity = q->gl == 1.f && q->gm == 1.f && q->gh == 1.f;
+    const float fstep = (unity ? 1.f : -1.f) / (0.01f * fx->fs);
+    float flat = q->flat;
     for (int ch = 0; ch < 2; ++ch) {
+        ec_fxbqs_t *s = q->s[ch];
+        flat = q->flat;
         for (int i = 0; i < n; ++i) {
             float x = in[ch][i];
-            float lo = lpf_tick(&q->lp, &q->lps[ch], x);
-            float hi = hpf_tick(&q->hp, &q->hps[ch], x);
-            /* low*gL + (x - low - high)*gM + high*gH, exact x at unity */
-            wet[ch][i] = x * q->gm + lo * dl + hi * dh;
+            float lo = lpf_tick(&q->lp, &s[1], lpf_tick(&q->lp, &s[0], x));
+            float r = hpf_tick(&q->hp1, &s[3], hpf_tick(&q->hp1, &s[2], x));
+            float mid = lpf_tick(&q->lp2, &s[5], lpf_tick(&q->lp2, &s[4], r));
+            float hi = hpf_tick(&q->hp, &s[7], hpf_tick(&q->hp, &s[6], r));
+            lo = lpf_tick(&q->lp2, &s[9], lpf_tick(&q->lp2, &s[8], lo)) + hpf_tick(&q->hp, &s[11], hpf_tick(&q->hp, &s[10], lo));
+            float y = lo * q->gl + mid * q->gm + hi * q->gh;
+            flat += fstep;
+            if (flat > 1.f) flat = 1.f;
+            if (flat < 0.f) flat = 0.f;
+            wet[ch][i] = flat >= 1.f ? x : y + (x - y) * flat;
         }
-        bq_flush(&q->lps[ch]); bq_flush(&q->hps[ch]);
+        for (int k = 0; k < 12; ++k) bq_flush(&s[k]);
     }
+    q->flat = flat;
 }
 
 static void m_duck(ec_fx_t *fx, const float *kl, const float *kr, const float *in[2], float *wet[2], int n)
@@ -1152,16 +1185,47 @@ static void m_rings(ec_fx_t *fx, const float *in[2], float *wet[2], int n)
 
 static void m_limit(ec_fx_t *fx, const float *in[2], float *wet[2], int n)
 {
+    /* Feverdream (docs/M0-AUDIT.md 172). The SC Limiter looked ahead by its dur, which here was RELEASE: the sound
+     * came out late by twice it (4 to 200 ms), each side was limited by itself, and a turn of RELEASE restarted it.
+     * This one looks 1.5 ms ahead at any RELEASE and holds both sides by the louder. The gain asked for falls at
+     * once and comes back at RELEASE's rate (e); the least of it over the look ahead (mn), averaged over the same
+     * stretch, is the gain: it is down in full by the time the peak that asked for it comes out, so the ceiling is
+     * exact, and it gets there along a slope, not a step. */
     ec_fxm_limit_t *l = &fx->u.lm;
-    float ai = l->amp_in, ao = l->amp_out;
+    float ai = l->amp_in, ao = l->amp_out, e = l->e, sum = l->sum;
+    const int32_t W = l->la + 1;
+    const float inv = 1.f / (float)W;
+    int32_t pos = l->pos, qh = l->qh, qn = l->qn;
+    uint32_t t = l->t;
     for (int i = 0; i < n; ++i) {
         float a = in[0][i] * l->g, b = in[1][i] * l->g;
-        float ya = lim_tick(&l->lim[0], a, l->ceil);
-        float yb = lim_tick(&l->lim[1], b, l->ceil);
-        ai = follow(ai, fabsf(a), l->mc, l->mc);
-        ao = follow(ao, fabsf(ya), l->mc, l->mc);
+        float key = fabsf(a) > fabsf(b) ? fabsf(a) : fabsf(b);
+        float want = key > l->ceil ? l->ceil / key : 1.f;
+        e += (1.f - e) * l->rc;
+        if (want < e) e = want;
+        /* the least over the look ahead, without looking through it: one that is no lower than a later one can
+         * never be the least again and is dropped, so the least is always the first of those kept */
+        while (qn && l->qv[(qh + qn - 1) & 255] >= e) qn--;
+        l->qv[(qh + qn) & 255] = e; l->qt[(qh + qn) & 255] = t; qn++;
+        if (t - l->qt[qh] >= (uint32_t)W) { qh = (qh + 1) & 255; qn--; }
+        float m = l->qv[qh];
+        sum += m - l->mn[pos];
+        l->mn[pos] = m;
+        l->dl[0][pos] = a; l->dl[1][pos] = b;
+        ++t;
+        if (++pos >= W) {                   /* once round, the sum is added up afresh: it does not drift */
+            pos = 0; sum = 0.f;
+            for (int32_t k = 0; k < W; ++k) sum += l->mn[k];
+        }
+        float g = sum * inv;
+        if (g > 0.99999f) g = 1.f;          /* (nothing held: the sound passes as it came, not by a sum's rounding) */
+        float ya = l->dl[0][pos] * g, yb = l->dl[1][pos] * g;          /* the sound of a look ahead ago */
+        ai = follow(ai, key, l->mc, l->mc);
+        ao = follow(ao, fabsf(ya) > fabsf(yb) ? fabsf(ya) : fabsf(yb), l->mc, l->mc);
         wet[0][i] = ya; wet[1][i] = yb;
     }
+    FL(e);
+    l->e = e; l->pos = pos; l->qh = qh; l->qn = qn; l->t = t; l->sum = sum;
     FL(ai); FL(ao);
     l->amp_in = ai; l->amp_out = ao;
     fx->meter.gr_db = fx_ampdb(fx_clip(ao / (ai + 0.0001f), 0.0001f, 1.f));
@@ -1297,6 +1361,16 @@ static void chunk(ec_fx_t *fx, float bpm, const float *kl, const float *kr, floa
     run_machine(fx, bpm, kl, kr, in, wet, n);
 
     const int mixm = FX_HAS_MIX[fx->running] || fx->wetmix;
+    /* Feverdream (docs/M0-AUDIT.md 172): CASSETTE's sound is always 12 ms late (the tape's wow needs the room), and
+     * the dry sound it is blended with was not: under 100% MIX the two cut holes in the lows. The dry sound now
+     * waits the same 12 ms, read from the machine's own line, which holds what came in. */
+    if (fx->running == EC_FX_CASSETTE && mixm && (fx->gd != 0.f || fx->gd_t != 0.f)) {
+        const int32_t late = (int32_t)(0.012f * fx->fs + 0.5f);
+        for (int i = 0; i < n; ++i) {
+            L[i] = line_age(&fx->u.cs.ln[0], n - 1 - i + late);
+            R[i] = line_age(&fx->u.cs.ln[1], n - 1 - i + late);
+        }
+    }
     if (fx->wetmix == 1) fx->wetmix = 0;
     float gd = fx->gd, gw = fx->gw;
     const float inv = 1.f / (float)n;
@@ -1386,6 +1460,13 @@ void ec_fx_process(ec_fx_t *fx, const ec_fx_params_t *p, float bpm,
     }
     int r = fx->running;
     if (r != EC_FX_COMP && r != EC_FX_DUCK && r != EC_FX_LIMIT) fx->meter.valid = 0;
+}
+
+/* Feverdream (docs/M0-AUDIT.md 172): where MOTION's cycle stands at the next frame, 0..1, from the song's own place,
+ * so its dip falls on the grid and in the same place each time the song is played. Not called: it runs free. */
+void ec_fx_motion_phase(ec_fx_t *fx, float ph)
+{
+    if (fx->running == EC_FX_MOTION && ph == ph) fx->u.mo.ph = ph - floorf(ph);
 }
 
 void ec_fx_clear(ec_fx_t *fx)

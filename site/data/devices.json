@@ -3288,7 +3288,7 @@
       },
       {
        "label": "MIX",
-       "text": "Crossfades the dry sound with the effect at equal power. At 0% only the dry sound is heard, at 100% only the effect; on a return it is always 100%."
+       "text": "Crossfades the dry sound with the effect at equal power. At 0% only the dry sound is heard, at 100% only the effect; on a return it is always 100%. The tape runs 12 ms late, and under 100% the dry sound is held back as long, so the two stay in step."
       }
      ],
      "pic": {
@@ -3701,7 +3701,7 @@
       },
       {
        "label": "WIDTH",
-       "text": "Sets how much the echoes cross between left and right. At 0% each side echoes itself; at 100% the echoes ping-pong from side to side."
+       "text": "Sets how much the echoes cross between left and right. At 0% each side echoes itself; at 100% both sides' sound goes in on the left and the echoes ping-pong from side to side."
       },
       {
        "label": "MIX",
@@ -3985,7 +3985,7 @@
       },
       {
        "label": "MODE",
-       "text": "Chooses how the echoes travel. STEREO keeps each side's echoes on that side; PING sends each echo back on the other side, so they bounce left and right."
+       "text": "Chooses how the echoes travel. STEREO keeps each side's echoes on that side; PING puts both sides' sound in on the left and sends each echo back on the other side, so they bounce left and right, a sound in the middle too."
       },
       {
        "label": "TONE",
@@ -4326,11 +4326,11 @@
       },
       {
        "label": "RELEASE",
-       "text": "Sets how quickly the limiter lets go, from 2 to 100 ms; it is also how far it looks ahead. Short times are louder but can distort."
+       "text": "Sets how quickly the limiter lets go, from 2 to 100 ms. Short times are louder but can distort. It looks 1.5 ms ahead at any setting, and holds both sides together."
       },
       {
        "label": "MIX",
-       "text": "Crossfades the dry sound with the effect at equal power. At 0% only the dry sound is heard, at 100% only the effect; on a return it is always 100%. The limited sound runs a little late, so values under 100% can comb."
+       "text": "Crossfades the dry sound with the effect at equal power. At 0% only the dry sound is heard, at 100% only the effect; on a return it is always 100%. The limited sound runs 1.5 ms late, so values under 100% can comb."
       }
      ],
      "pic": {
@@ -4829,7 +4829,7 @@
       },
       {
        "label": "FEEDBACK",
-       "text": "Sets how much of each echo is fed back to make the next, up to 95%. High values give long trails that wear down as they repeat."
+       "text": "Sets how much of each echo is fed back to make the next, up to 95%. High values give long trails that wear down as they repeat; in the top quarter, with Sat up, the echoes feed themselves and go on at a steady level until it is turned down."
       },
       {
        "label": "WOW",
@@ -6027,6 +6027,7 @@
        "title": "WIDGET",
        "points": [
         "Click a block: pad on or off there",
+        "Off: the pad's locks go too",
         "Click a pad name: hear, choose it",
         "Hold a block, or Shift-click: lock"
        ]
@@ -6106,6 +6107,7 @@
        "points": [
         "The bar above: what columns show",
         "Notes: click a step, fill or clear",
+        "Cleared: values, locks go too",
         "A value: drag in a column to set",
         "Drag across columns: paints",
         "A step's number chooses it",
@@ -6553,7 +6555,7 @@
       },
       {
        "label": "WIDTH",
-       "text": "Sets how much the echoes cross between left and right. At 0% each side echoes itself; at 100% the echoes ping-pong from side to side."
+       "text": "Sets how much the echoes cross between left and right. At 0% each side echoes itself; at 100% both sides' sound goes in on the left and the echoes ping-pong from side to side."
       },
       {
        "label": "RETURN",

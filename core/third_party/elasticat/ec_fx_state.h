@@ -74,9 +74,12 @@ typedef struct {                       /* PHASER */
     float ph, rate, lo, hi, fbamt, c; int sel, nst;
 } ec_fxm_phaser_t;
 
-typedef struct {                       /* DJ EQ */
+typedef struct {                       /* DJ EQ. Feverdream: three steep bands (ec_fx.c, m_djeq) */
     ec_fxbq_t lp, hp; ec_fxbqs_t lps[2], hps[2];
     float gl, gm, gh;
+    ec_fxbq_t hp1, lp2;                /* the high-pass at X LOW and the low-pass at X HIGH (lp, hp: the other two) */
+    ec_fxbqs_t s[2][12];
+    float flat;                        /* 1: every band at unity, the sound passes as it came */
 } ec_fxm_eq_t;
 
 typedef struct {                       /* DUCK */
@@ -104,8 +107,12 @@ typedef struct {                       /* RINGS */
     ec_fxbq_t lp; ec_fxbqs_t lps[2];
 } ec_fxm_rings_t;
 
-typedef struct {                       /* LIMIT */
-    ec_fxlim_t lim[2]; float g, ceil, amp_in, amp_out, mc;
+typedef struct {                       /* LIMIT. Feverdream: a short look ahead, both sides held together (ec_fx.c, m_limit) */
+    float *dl[2], *mn;                 /* the sound on its way, and the least gain asked for over each look ahead */
+    int32_t la, pos, qh, qn;
+    uint32_t t, qt[256];               /* qv, qt: the gains asked for that may yet be the least, the least first, and when */
+    float qv[256];
+    float g, ceil, amp_in, amp_out, mc, rc, e, sum;
 } ec_fxm_limit_t;
 
 typedef union {

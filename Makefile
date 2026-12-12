@@ -35,7 +35,7 @@ vpath %.c core plat/move plat/sim plat/net
 griii-maps-test:
 	@python3 tools/griii_maps.py | cmp -s - core/griii_maps.h && echo "ok   GRIII's maps are what tools/griii_maps.py makes" || (echo "FAIL core/griii_maps.h is not what tools/griii_maps.py makes"; exit 1)
 
-.PHONY: griii-maps-test lock-test FORCE sim test move package clean web serve serve-lan web-test golden golden-update golden-wav bench bench-devices bench-move strum-test evil-test cmd-test seq-test audio-test rec-test route-test res-test lofi-test basics-test voice-test power-test dev-test sounds-test lib-test multi-test tone-test elasti-test june-test quartet-test waves-test mfx-test mod-test live-test report-test notice-test same-test check host host-test move-check
+.PHONY: griii-maps-test lock-test FORCE sim test move package clean web serve serve-lan web-test golden golden-update golden-wav bench bench-devices bench-move strum-test evil-test cmd-test seq-test audio-test rec-test route-test res-test lofi-test basics-test fxfix-test fxfix-move voice-test power-test dev-test sounds-test lib-test multi-test tone-test elasti-test june-test quartet-test waves-test mfx-test mod-test live-test report-test notice-test same-test check host host-test move-check
 sim:
 	$(MAKE) TARGET=sim build/sim/fd-sim
 
@@ -269,6 +269,20 @@ build/tools/fd-basicstest: tools/basicstest.c $(ENGINE_SRC) $(wildcard core/*.h)
 basics-test: build/tools/fd-basicstest
 	@build/tools/fd-basicstest
 
+# the effects' faults a review found, and their mending: each effect run alone on waves (docs/M0-AUDIT.md 172)
+build/tools/fd-fxfixtest: tools/fxfixtest.c $(ENGINE_SRC) $(wildcard core/*.h) $(wildcard core/third_party/elasticat/*.[ch]) core/cmd.def
+	@mkdir -p build/tools
+	$(TOOL_CC) -o $@ tools/fxfixtest.c $(ENGINE_SRC) -lm
+fxfix-test: build/tools/fd-fxfixtest
+	@build/tools/fd-fxfixtest
+# the same for the Move (aarch64, static): copy build/move/fd-fxfixtest to the unit and run it there; it makes no sound
+build/move/fd-fxfixtest: tools/fxfixtest.c $(ENGINE_SRC) $(wildcard core/*.h) $(wildcard core/third_party/elasticat/*.[ch]) core/cmd.def
+	@mkdir -p build/move
+	$(TOOL_CC) -static -o $@ tools/fxfixtest.c $(ENGINE_SRC) -lm
+fxfix-move:
+	docker build -q -t $(DOCKER_IMAGE) docker
+	docker run --rm -v "$(abspath .)":/w -w /w $(DOCKER_IMAGE) make CC=aarch64-linux-gnu-gcc build/move/fd-fxfixtest
+
 # the Move host's voice, against a stand-in for Schwung's speech program (docs/M0-AUDIT.md 34)
 build/tools/fd-faketts: tools/faketts.c plat/move/tts_shm.h
 	@mkdir -p build/tools
@@ -364,4 +378,4 @@ build/tools/fd-libtest: tools/libtest.c $(CORE_SRC) $(wildcard core/*.h) core/cm
 	$(CC) -O2 -std=gnu11 -Wall -Wextra -Icore -Itools -o $@ tools/libtest.c $(CORE_SRC) -lm -lpthread
 lib-test: build/tools/fd-libtest
 	@FD_SAMPLES=tests/lib/mine FD_CORELIB=tests/lib/core FD_COREKITS=tests/lib/kits build/tools/fd-libtest
-check: test web-test golden cmd-test seq-test audio-test smp-test multi-test tone-test elasti-test june-test quartet-test waves-test strum-test evil-test lay-test rec-test route-test mfx-test clean-test held-test live-test report-test notice-test same-test mod-test res-test lofi-test basics-test voice-test power-test lock-test dev-test host-test sounds-test lib-test griii-maps-test check-test
+check: test web-test golden cmd-test seq-test audio-test smp-test multi-test tone-test elasti-test june-test quartet-test waves-test strum-test evil-test lay-test rec-test route-test mfx-test clean-test held-test live-test report-test notice-test same-test mod-test res-test lofi-test basics-test fxfix-test voice-test power-test lock-test dev-test host-test sounds-test lib-test griii-maps-test check-test

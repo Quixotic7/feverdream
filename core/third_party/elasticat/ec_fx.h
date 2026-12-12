@@ -119,7 +119,8 @@ void ec_fx_init(ec_fx_t *fx, float *mem, float fs, int is_send, uint32_t seed);
 void ec_fx_process(ec_fx_t *fx, const ec_fx_params_t *p, float bpm,
                    const float *keyL, const float *keyR, float *L, float *R, int n);
 
-void ec_fx_clear(ec_fx_t *fx);           /* drop every tail now (panic / double stop) */
+void ec_fx_clear(ec_fx_t *fx);
+void ec_fx_motion_phase(ec_fx_t *fx, float ph);     /* Feverdream: MOTION's cycle set from the song's place (0..1) */           /* drop every tail now (panic / double stop) */
 /* 0.6.1: 1 when the slot is an empty insert at rest (machine NONE asked for and running, no swap fading): its
  * ec_fx_process would pass the signal through untouched, so the caller may skip the call (no state touched) */
 int  ec_fx_bypassed(const ec_fx_t *fx, const ec_fx_params_t *p);

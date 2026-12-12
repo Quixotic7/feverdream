@@ -8974,7 +8974,7 @@ project's kit leaves pad 2's note and the step's chance, Cmd+V on step 6 puts th
 
 **A click-off in the page still keeps the step's values.** The owner thought of having it clear the step whole, as the
 Move does and as Elektron's machines do (there a trig taken off loses its locks; a trig mute or a lock trig is their
-way to keep them), and decided: "Lets keep as a toggle for now".
+way to keep them), and decided: "Lets keep as a toggle for now". (Changed the next day: 171.)
 
 **Not the same on the Move, and left so.** There a click on a filled synth step sends STEP_CLEAR: it empties the step
 whole, where the page keeps its values. Asked; the owner: "Leave the Move". The Move has no single-value clear;
@@ -9406,3 +9406,116 @@ ways, both morphs moving, 8X's rows a third as busy and no run under eight dots,
 `docs/shots170/zoetrope-options.png`, `zoetrope-move-pixel.png`.
 Not seen: the Move's own screen; an iPhone or iPad; Safari; how the 18 MB film loads over the Move's Wi-Fi.
 `make check`: 1424 ok, all passed.
+
+## 171. A step taken off goes whole: its values and its locks with it
+
+The owner, 2026-12-12: "I've decided removing a step should clear the locks instead of a toggle like Elektron which
+will make it less confusing for users." This takes back 164's "Lets keep as a toggle for now".
+
+What a click on a step that is on does now, in the page and on the Move alike:
+
+- **A synth, a sampler, an audio track's steps**: the step is emptied whole: its notes, its own values (chance,
+  condition, ratchet, function, slide, the velocity, length and offset drawn on it) and every lock on it. A click on it
+  again is a new step with the track's own values. The Move did this already (STEP_CLEAR); the page sent NOTE_DEL and
+  kept the rest, and now sends STEP_CLEAR.
+- **A kit**: the step is the chosen pad's. Its note goes, and the locks of the pad's own devices (what it holds, its
+  routing, its layers) with it. Another pad's note on the step stays, with its locks and with the step's values, which
+  are every pad's there. The last pad off empties the step. The Move took the note and left the pad's locks while
+  another pad was on the step; that is mended.
+- **One note of a chord** taken out (the piano roll, a key with the step chosen) leaves the step as it is. The last
+  note out by a toggle takes the step with it.
+
+One rule in one place: `core/cmd.c`, NOTE_TOGGLE's taking-off. The page's kit steps, LANES, the clip's lanes, the
+phone's steps and a note double-clicked in the piano roll all send it; the Move's kit click sends it now too
+(`core/ctl.c`, `step_unfill`). `m_inst_pad` (`core/model.c`) says whose a device is.
+
+Left as they were, each a different act from taking a step off:
+
+- **A ghost step** is still made by holding an empty step and turning a value, and a hold still never clears a step.
+- **CLEAR NOTES** in a step's right-click list takes the notes alone and says its values and locks stay.
+- **A sliced sample's key pressed with steps chosen** changes which slice the step plays; the step keeps its values
+  and locks (it sent two toggles; the first is a NOTE_DEL now).
+- **Keys held, then a click** makes the step exactly those notes; in the page its values and locks stay, on the Move
+  they go (STEP_CLEAR first), as before.
+
+Mine to say, not asked: he said "the locks"; the step's own values go too, because the Move's click already took them
+and a step that came back with an old chance or ratchet on it is the same surprise. On a kit, another pad's lock on a
+step with no note of its own (that pad's ghost step) is not taken by a pad toggled off beside it; Delete and CLEAR
+STEP still empty such a step whole (164).
+
+The words: the step's tip ("clear it, its values and locks too"; a kit's: "the pad's locks too"), what is said ("STEP
+3 OFF: NOTES, VALUES AND LOCKS. UNDO PUTS THEM BACK."), a line each in SEQ's and LANES's help.
+
+Tests: `web/test.mjs` (a synth's step off is empty and undo puts it back; a chord; CLEAR NOTES still leaves a ghost
+step; a kit's pad beside another pad; another pad's ghost step beside it), `tests/stepoff171.txt` on the Move's
+simulator (it fails on the old code at the pad's lock).
+
+## 172. Nine faults a review of the effects found, mended
+
+`docs/reviews/AUDIO-FX-REVIEW.md` is a review of every audio effect, written in a critic's voice by another session
+that measured each device on a native build. Asked: "The review seems to have found some real faults. Can you fix
+these and test and verify on the Move?" Each fault below was first measured again here, on the code as it stood
+(`tools/fxfixtest.c` built against the last commit: 14 of its 23 checks fail there), then mended.
+
+| Device | What was wrong | Before | Now |
+| --- | --- | --- | --- |
+| CRUSH | with few levels left a quiet sound was rounded to nothing: a gate | a -12 dBFS sine at full BITS: silence | 0.249 out; silence in is still silence out |
+| DELAY | as WIDTH opened the right side's sound was turned down, not crossed | right-only at full WIDTH: no echo; at 70 %: 10.5 dB under the left | the same echo as the left; at 70 %: 2.5 dB |
+| DELAY | TIME turned under a held note read the line at whole frames | hash 49 dB under the note | 92 dB under |
+| REVERB | SIZE turned jumped every comb's length at once | clicks 38 dB under a held note | 85 dB under (89 at rest) |
+| DESTROY | DRIVE's curve is pushed off its middle and the push was left in | silence in: a steady 0.048 out, 0.36 at full DRIVE | 0 |
+| DJ EQ | a band was what was left when a 12 dB filter was taken away | LOW killed: 60 Hz -4 dB; HIGH killed: 8 kHz -3 dB | -29 dB and -25 dB; an octave on, -53 and -67 |
+| MOTION | took the tempo and not the song's place | its dip at 0.25, 0.62 or 0.06 of the beat by where it began | 0.25 every time |
+| LIMIT | looked ahead by RELEASE: late by twice it; each side by itself; a turn of RELEASE restarted it | up to 200 ms late; the right untouched by a loud left; a 12.6 dB dip | 1.5 ms at any RELEASE; the right falls with the left; 0.1 dB |
+| ECHO | PING fed each side's sound to its own line | a sound in the middle: the same echo on both sides | first echo left, second right |
+| CASSETTE | the tape is 12 ms late and the dry sound it is blended with was not | 50 % MIX: -19.8 dB at 215 Hz | no hole (the dry sound waits 12 ms too) |
+
+How, where it is not plain from the table:
+
+- **CRUSH** (`core/fx.c`, `crush_run`) rounds as LOFI does: the levels lie either side of nothing, and under a small
+  floor nothing comes out. This is the one mend that changes the sound at every setting, a little: the recorded
+  scenes with CRUSH in them moved by 0.34 % of level at the most (3 % in a dying tail) and were recorded again
+  (`make golden-update`). Nobody has listened to the new recording; `make golden-wav` writes it to `build/golden`.
+  With CRUSH's old rounding put back for one run every scene was as recorded, to 0.0000 %: nothing else here moves
+  a sound at rest.
+- **DELAY** (`delay_run`): the left line takes `left * (1 - w/2) + right * w/2`; a sound in the middle goes in as it
+  did. A sound hard on the left echoes 6 dB quieter at full WIDTH than it did (it and the right now share the line).
+  The time is a double and arrives at whole frames (a float stopped short of a long time).
+- **REVERB** (`reverb_run`): each comb is a ring with its length on the way to the one SIZE asks for, read between
+  frames on the way, a fifth of a second at the most. At rest it is bit for bit the reverb it was.
+- **DJ EQ** (`m_djeq`): three bands by 24 dB crossovers that add back to the sound (all three at half: 6.02 dB down
+  at every pitch, to 0.01 dB). With every band at unity the sound passes as it came, and the change between that and
+  the split takes 10 ms.
+- **MOTION**: `ec_fx_motion_phase` (new, `ec_fx.c`), called from `core/elasti_fx.c` while the clock moves, as GATE
+  goes by `x->beats`. With the clock still it runs on by itself.
+- **LIMIT** (`m_limit`): the gain asked for falls at once and comes back at RELEASE's rate; the least of it over
+  1.5 ms, averaged over the same, is the gain. The ceiling is exact (+18 dB into -6 dB: 0.5012 of 0.5012).
+
+The Elasticat machines (DESTROY, DJ EQ, MOTION, LIMIT, ECHO, CASSETTE) are mended in this repository's copy,
+`core/third_party/elasticat/`, each with a comment that says "Feverdream"; the Elasticat repository does not have
+these changes.
+
+Words: LIMIT's RELEASE and MIX, ECHO's MODE, CASSETTE's MIX, and TAPE ECHO's FEEDBACK, which now says that in its
+top quarter with SAT up the echoes feed themselves (the review's "runaway": left as the device's character, the
+words made true).
+
+Not touched, each a decision and not a fault: whether CAT LOFI, CAT DELAY, CAT COMP, CAT CHOR and TREMOLO earn
+their place beside the devices that do the same; DUCK keyed from another track (it needs routing and a way to choose
+the track); PHASER's stage choices and default MIX; BLACKHOLE's range; REVERB's grain; the loudness of DRIVE, LOFI
+and DESTROY as they come; longer times for DELAY.
+
+Tests: `make fxfix-test` (23 checks, in `make check`); `make fxfix-move` builds the same for the Move.
+
+What they cost, a block of 128 frames on this machine, before and now: LIMIT 0.48 and 0.59 us (its look ahead is
+searched without looking through it); DJ EQ 0.63 and 2.91 us (twelve filters a side for two; 1.5 % of a block at the
+Move's scale, inside the "medium" the registry already gave it); the rest within a tenth.
+
+On the Move: `build/move/fd-fxfixtest` (the same test, built by the Move's compiler) was copied to the unit's memory
+disk and run there: 23 of 23, the same numbers as here. Then the build was installed and started plainly
+(`scripts/deploy.sh --launch`; backup `BackupSets/feverdream-move-20261212-before-172`); its log shows no "test
+hook: on". Not done: nobody has listened to any of it, on the Move or in the page.
+
+Two things met on the way. Most of the Makefile's rules do not name the Elasticat sources, so a change inside
+`core/third_party/elasticat/` alone does not rebuild them (`touch core/elasti_fx.c` does); the two rules added here
+name them. And the Move's compiler stops with an error of its own on one of the test's measuring loops when it
+widens it: the test file's own loops are left narrow by a pragma, the engine is built as always.
