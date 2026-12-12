@@ -33,6 +33,7 @@ int fd_proj_page(int what, const char *name, char *out, int cap);    /* the page
 void fd_leave_ask(void);                                /* the page asked to leave, as Setup's EXIT does: the next fd_ui_step says 1. Any thread */
 int fd_frame(uint8_t packed[1024], uint32_t now_ms);    /* the screen now, packed for the panel; 1: it changed */
 int fd_intro_file(const char *path);                    /* the picture shown at launch, from its file (module/intro.fdl): how many frames it has; 0: none, and nothing is shown */
+void fd_film_dir(const char *dir);                      /* the folder LIGHTHOUSE's films are in (the page's web/film); not called: web/film from where it runs */
 int fd_intro_showing(void);                             /* that picture now: 0 gone, 1 or 2 on the screen, 3 dissolving */
 int fd_say_take(char *out, int cap);                    /* the next words to speak; 0: none, 2: to be said whatever the Speech setting (its own change) */
 int fd_speech_open(void);                               /* may words be spoken now: the Speech setting, and in its Jog mode the wheel touched */

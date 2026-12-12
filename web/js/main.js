@@ -10,6 +10,9 @@ import { FLAG_BACK, FLAG_CONT, command, gesture, sender } from "./cmds.js";
 import { applyDelta, fromSnapshot } from "./model.js";
 import { clipOf, derive, state as stateOf, stepsCut, stepsPut, stepsTake } from "./view.js";
 import { FEVER_ARTS, FEVER_PALS, feverFrame, feverReady, feverScene, feverState, feverTick } from "./fever.js";
+import { lightFrame, lightLook, lightState, lightTick } from "./lighthouse.js";
+import { zoeFrame, zoeLook, zoeState, zoeSwatch, zoeTick } from "./zoetrope.js";
+import { ZOE_LOOPS } from "./zoetab.js";
 import { catalogFrom, chordName, find, locksOf, params, soundName, words as wordsOf } from "./devices.js";
 import { RemotePort, findEngine } from "./remote.js";
 import { prebuiltWhy, startEngine } from "./extdev.js";
@@ -6025,6 +6028,164 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
   },
   // FEVER DREAM in SCOPE (docs/M0-AUDIT.md 165), on a fresh page: the owner's file loads and draws, it moves by itself,
   // the sound and the notes reach it, each ART and PALETTE draws its own, FREEZE holds it, the device widens
+  // LIGHTHOUSE in SCOPE (docs/M0-AUDIT.md 169), on a fresh page: the film loads and is drawn in two tones and no more,
+  // it goes forward by itself and stands under FREEZE, a note sends it on, each LIGHT draws, PALETTE's pairs are its
+  // two tones and it glides from one to the next, the FADEs are there and fade, the lists hold what they should. -> fdSelfTest.lightResult
+  lighthouse: async () => {
+    const W2 = (ms) => new Promise((r) => { const ch = new MessageChannel(), t0 = performance.now(); ch.port1.onmessage = () => (performance.now() - t0 >= ms ? r() : ch.port2.postMessage(0)); ch.port2.postMessage(0); });
+    const T = window.fdSelfTest, out = { lights: {}, pals: {} }, t = 1, dv = 4;
+    T.lightResult = null;
+    T.ins(["SCOPE"], t); await W2(1200); T.insSet(0, 7, 8); await W2(500);
+    T.wellLook(0);
+    const one = (word) => T.hitsOf(word)[0], tap = async (q, dx = 5, dy = 4) => { T.press(q.x + dx, q.y + dy); await W2(280); };
+    const P = (i) => ins[0].get(i), frame1 = () => draw(performance.now()), run = async (n, ms = 50) => { for (let i = 0; i < n; i++) { frame1(); await W2(ms); } };
+    if (!one("LIGHT: ")) await tap(one("OPTIONS: click to open"), 3, 40);
+    T.wellLook(0);
+    out.kind = one("KIND: ") ? one("KIND: ").tip.split(".")[0] : "";
+    const t0 = performance.now();
+    while (lightState().state !== "ready" && lightState().state !== "failed" && performance.now() - t0 < 40000) { frame1(); await W2(200); }
+    out.state = lightState().state; out.why = lightState().why; out.frames = lightState().frames; out.loadMs = Math.round(performance.now() - t0);
+    await run(30); out.wOpen = devRects.find((d) => d.kind === "ins" && d.slot === 0).w;
+    // two tones and no more: every dot of the picture is the ink or the paper
+    const tones = () => { frame1(); const wl = hits.filter((q) => String(q.tip || "").startsWith("LIGHTHOUSE, the film")).pop(), k = cv.width / FW, d = g.getImageData(Math.round((wl.x + 40) * k), Math.round((wl.y + 6) * k), Math.round(180 * k), Math.round(100 * k)).data, m = new Map();
+      for (let i = 0; i < d.length; i += 4) { const key = d[i] + "," + d[i + 1] + "," + d[i + 2]; m.set(key, (m.get(key) || 0) + 1); } return [...m].sort((a, b) => b[1] - a[1]); };
+    send("w_set", t, dv, 13, 1); await W2(200); setInt(dv, P(15), 1); await run(60);        // MONO, the film's own, EVOLVE at its top: there in a moment
+    const tn = tones(); out.tones = tn.length; out.mono = tn.slice(0, 2).map((x) => x[0]).sort().join(" ");
+    const a = lightLook().pos; await run(20); const b = lightLook().pos; out.moves = b !== a; out.seeks = lightState().frame >= 0;
+    setInt(dv, P(6), 1); await W2(300); await run(4); const f1 = lightLook().pos, h1 = T.wellLook(0).h; await run(10); out.frozenHolds = lightLook().pos === f1 && T.wellLook(0).h === h1;
+    setInt(dv, P(6), 0); await W2(200);
+    // a note sends it on: FOLLOWS NOTE, its hits counted and the journey further than by itself in the same time
+    setInt(dv, P(10), 3); await W2(300); await run(10);
+    const q0 = lightLook().pos, hits0 = lightLook().hits; await run(20); const alone = (lightLook().pos - q0 + out.frames) % out.frames;
+    const q1 = lightLook().pos;
+    for (let i = 0; i < 4; i++) { send("w_pad", t, 60 + i, 120); await run(3); send("w_pad", t, 60 + i, 0); await run(2); }
+    const pushed = (lightLook().pos - q1 + out.frames) % out.frames; out.alone = +alone.toFixed(1); out.pushed = +pushed.toFixed(1); out.noteHits = lightLook().hits - hits0;
+    setInt(dv, P(10), 0); await W2(200);
+    for (let k = 0; k < 3; k++) { setInt(dv, P(11), k); await W2(250); await run(12); const x1 = T.wellLook(0); await run(8); out.lights[SC_SHAPE[SC_LIGHT][k]] = { drawn: x1.n, moves: x1.h !== T.wellLook(0).h }; }
+    setInt(dv, P(11), 0); await W2(200);
+    // PALETTE: each pair is its two tones; from one to the next it glides (EVOLVE low: seen on the way)
+    for (let k = 0; k < 6; k++) { setInt(dv, P(15), k); await run(40); out.pals[SC_PALW[k]] = lightLook().ink.join(","); }
+    send("w_set", t, dv, 13, 0.02); await W2(200); setInt(dv, P(15), 1); await run(6); const mid = lightLook().ink; await run(6); const mid2 = lightLook().ink;
+    out.glides = mid.join(",") !== out.pals.RED && mid.join(",") !== out.pals.MONO && mid2.join(",") !== mid.join(",");
+    send("w_set", t, dv, 13, 0.5); await W2(200);
+    // FADE 1 BAR: by itself, from pair to pair (the song stands: a bar at its tempo, two seconds at 120)
+    setInt(dv, P(15), 6); await W2(300); await run(8); const fa = lightLook().ink.join(","); await run(12); const fb = lightLook().ink.join(","); await run(12); const fc = lightLook().ink.join(",");
+    out.fades = new Set([fa, fb, fc]).size === 3 && [fa, fb, fc].filter((x) => Object.values(out.pals).includes(x)).length <= 1; out.fadeInks = [fa, fb, fc];
+    out.fadeTones = tones().length;
+    setInt(dv, P(15), 10); await W2(300); frame1(); out.cycle = one("PALETTE: ").tip.split(".")[0];
+    await tap(one("PALETTE: ")); out.palMenu = T.menuOf().length; window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); await W2(200);
+    await tap(one("KIND: ")); out.kindMenu = T.menuOf().length; window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); await W2(200);
+    await tap(one("FILM: ")); out.filmMenu = T.menuOf().join(","); window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); await W2(200);
+    await tap(one("LIGHT: ")); out.lightMenu = T.menuOf().join(","); window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); await W2(200);
+    setInt(dv, P(15), 0); await W2(200);
+    out.pass = out.kind === "KIND: LIGHTHOUSE" && out.wOpen === 479 && out.state === "ready" && out.frames === 768 && out.tones === 2 && out.mono === "12,15,21 230,233,236" && out.moves && out.seeks && out.frozenHolds
+      && out.noteHits >= 3 && out.pushed > out.alone * 1.3 && Object.values(out.lights).every((x) => x.drawn > 200 && x.moves) && new Set(Object.values(out.pals)).size === 6 && out.glides
+      && out.fades && out.fadeTones === 2 && out.cycle === "PALETTE: FADE 16 BARS" && out.palMenu === 11 && out.kindMenu === 10 && out.filmMenu === "TUNNEL WHITE" && out.lightMenu === "BEAM,RINGS,STORM";
+    T.lightResult = out; console.log("LIGHTHOUSE page check", JSON.stringify(out));
+    return out;
+  },
+  // ZOETROPE (docs/M0-AUDIT.md 170): the loops load and one plays, in the eight levels a channel of his look; a loop
+  // named stays under hits, AUTO changes with them (REACT at full) and not at all (REACT at nothing), NEXT goes to the
+  // one after, EVOLVE changes it by itself; SPEED's rates, FREEZE, a CUT that takes time, the twelve palettes, the
+  // lists and the knobs' words. -> fdSelfTest.zoeResult
+  zoetrope: async () => {
+    const W2 = (ms) => new Promise((r) => { const ch = new MessageChannel(), t0 = performance.now(); ch.port1.onmessage = () => (performance.now() - t0 >= ms ? r() : ch.port2.postMessage(0)); ch.port2.postMessage(0); });
+    const T = window.fdSelfTest, out = { pals: {} }, t = 1, dv = 4;
+    T.zoeResult = null;
+    T.ins(["SCOPE"], t); await W2(1200); T.insSet(0, 7, 9); await W2(500);
+    T.wellLook(0);
+    const one = (word) => { const h = T.hitsOf(word); return h.find((q) => q.tip.startsWith(word)) || (/: $/.test(word) ? undefined : h[0]); }, tap = async (q, dx = 5, dy = 4) => { T.press(q.x + dx, q.y + dy); await W2(280); };      // (a control by the start of its words: the picture's own words name the controls too)
+    const P = (i) => ins[0].get(i), frame1 = () => draw(performance.now()), run = async (n, ms = 50) => { for (let i = 0; i < n; i++) { frame1(); await W2(ms); } };
+    const esc = async () => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); await W2(200); };
+    if (!one("LOOP: ")) await tap(one("OPTIONS: click to open"), 3, 40);
+    T.wellLook(0);
+    out.kind = one("KIND: ") ? one("KIND: ").tip.split(".")[0] : "";
+    const t0 = performance.now();
+    while ((zoeState().state !== "ready" || zoeState().frame < 0) && zoeState().state !== "failed" && performance.now() - t0 < 40000) { frame1(); await W2(200); }
+    out.state = zoeState().state; out.why = zoeState().why; out.frames = zoeState().frames; out.loadMs = Math.round(performance.now() - t0);
+    await run(20); out.wOpen = devRects.find((d) => d.kind === "ins" && d.slot === 0).w;
+    const tones = () => { frame1(); const wl = hits.filter((q) => String(q.tip || "").startsWith("ZOETROPE")).pop(), k = cv.width / FW, d = g.getImageData(Math.round((wl.x + 40) * k), Math.round((wl.y + 6) * k), Math.round(180 * k), Math.round(100 * k)).data, m = new Map();
+      let sum = 0, lv = true; const L8 = new Set([0, 36, 73, 109, 146, 182, 219, 255]);
+      for (let i = 0; i < d.length; i += 4) { const key = d[i] + "," + d[i + 1] + "," + d[i + 2]; m.set(key, (m.get(key) || 0) + 1); sum += d[i] + d[i + 1] + d[i + 2]; if (!L8.has(d[i]) || !L8.has(d[i + 1]) || !L8.has(d[i + 2])) lv = false; }
+      return { n: m.size, top: [...m].sort((a, b) => b[1] - a[1]).slice(0, 2).map((x) => x[0]).sort().join(" "), mean: sum / (d.length / 4 * 3), levels8: lv }; };
+    const pads = async (n) => { for (let i = 0; i < n; i++) { send("w_pad", t, 60 + i, 120); await run(4); send("w_pad", t, 60 + i, 0); await run(4); } };
+    send("w_set", t, dv, 13, 0); send("w_set", t, dv, 12, 0); await W2(200);       // EVOLVE off, MADNESS at nothing: nothing changes it but what is asked
+    // a loop named: it is the one, it plays, FREEZE holds it, and hits do not change it
+    setInt(dv, P(11), SC_ZFREE + 4); setInt(dv, P(10), 3); await run(30);
+    out.named = zoeLook().name; out.live = zoeLook().live;
+    const own = tones(); out.own = { n: own.n, levels8: own.levels8 };
+    const a = zoeLook().pos; await run(10); const b = zoeLook().pos; out.moves = a !== b;
+    const adv = async (ms) => { const n = ZOE_LOOPS[zoeLook().loop][2], p0 = zoeLook().pos, w0 = performance.now(); await run(10, 50); return ((zoeLook().pos - p0 + n) % n) / ((performance.now() - w0) / 1000); };
+    out.fps1 = +(await adv()).toFixed(1);
+    send("w_set", t, dv, 8, 1); await W2(200); await run(3); out.fps4 = +(await adv()).toFixed(1); out.speedWord4 = one("SPEED  ") ? one("SPEED  ").tip.split("\n")[0] : "";
+    send("w_set", t, dv, 8, 0); await W2(200); await run(3); out.fpsQ = +(await adv()).toFixed(1);
+    send("w_set", t, dv, 8, 0.4); await W2(200); await run(3); out.speedWord1 = one("SPEED  ") ? one("SPEED  ").tip.split("\n")[0] : "";
+    setInt(dv, P(6), 1); await W2(300); await run(4); const f1 = zoeLook().pos, h1 = T.wellLook(0).h; await run(8); out.frozenHolds = zoeLook().pos === f1 && T.wellLook(0).h === h1;
+    // the twelve palettes, on the held picture: OWN and the runs in the eight levels, the six in two tones, NEGATIVE the other way about
+    for (let k = 0; k < 14; k++) { setInt(dv, P(15), k); await W2(150); await run(8); const x = tones(); out.pals[SC_PALWZ[k]] = { n: x.n, levels8: x.levels8, mean: Math.round(x.mean), top: k >= 1 && k <= 6 ? x.top : "" }; }
+    setInt(dv, P(15), 0); setInt(dv, P(6), 0); await W2(200);
+    const c0 = zoeLook().changes, h0 = zoeLook().hits; await pads(4); out.namedStays = zoeLook().name === out.named && zoeLook().changes === c0; out.noteHits = zoeLook().hits - h0;
+    // AUTO: REACT at full, each note changes it; at nothing, none does
+    setInt(dv, P(11), 0); send("w_set", t, dv, 9, 1); await W2(200); await run(4);
+    const c1 = zoeLook().changes, seen = new Set([zoeLook().name]); for (let i = 0; i < 4; i++) { await pads(1); await run(6); seen.add(zoeLook().name); }
+    out.autoChanges = zoeLook().changes - c1; out.autoLoops = seen.size;
+    send("w_set", t, dv, 9, 0); await W2(200); const c2 = zoeLook().changes; await pads(3); out.deafChanges = zoeLook().changes - c2;
+    // NEXT: the one after
+    const l0 = zoeLook().loop; await tap(one("NEXT: goes")); await run(8); out.next = zoeLook().loop === (l0 + 1) % ZOE_LOOPS.length; out.loopWord = one("LOOP: ") ? one("LOOP: ").tip.split(".")[0] : "";
+    // a CUT that takes time: DISSOLVE, the old still in part of the picture for a moment
+    setInt(dv, P(14), 1); await W2(200); setInt(dv, P(11), SC_ZFREE + 9); let low = 1; for (let i = 0; i < 16; i++) { frame1(); await W2(40); low = Math.min(low, zoeLook().trans); }
+    await run(10); out.dissolves = low < 1 && zoeLook().trans >= 1 && zoeLook().live === 9; out.transLow = +low.toFixed(2);
+    setInt(dv, P(14), 0); setInt(dv, P(11), 0); await W2(200);
+    // EVOLVE: by itself, every bar (the song stands: a bar at its tempo, two seconds at 120)
+    send("w_set", t, dv, 13, 1); await W2(200); await run(4); const c3 = zoeLook().changes; await run(50); out.evolves = zoeLook().changes - c3; out.evolveWord = one("EVOLVE  ") ? one("EVOLVE  ").tip.split("\n")[0] : "";
+    send("w_set", t, dv, 13, 0.5); send("w_set", t, dv, 9, 0.7); send("w_set", t, dv, 12, 0.45); await W2(200);
+    await tap(one("SYNC is off")); await run(6); out.sync = !!one("SYNC is on") && val(P(1)) === 1; const s0 = zoeLook().pos; await run(8); out.syncMoves = zoeLook().pos !== s0; await tap(one("SYNC is on")); await run(2);
+    // HITS: COLOUR, each note a change of colour and the loop left; CHORD, one note the colour and two together the loop
+    send("w_set", t, dv, 13, 0); send("w_set", t, dv, 9, 1); setInt(dv, P(11), 0); setInt(dv, P(4), 0); await W2(200); await run(4);
+    { const c5 = zoeLook().changes, k5 = zoeLook().colours; await pads(3); out.hitColour = { changes: zoeLook().changes - c5, colours: zoeLook().colours - k5 }; }
+    setInt(dv, P(4), 3); await W2(200); await run(4);
+    { const c6 = zoeLook().changes, k6 = zoeLook().colours, ch6 = zoeLook().chords; await pads(1); await run(4); const oneNote = { changes: zoeLook().changes - c6, colours: zoeLook().colours - k6 };
+      const c7 = zoeLook().changes, k7 = zoeLook().colours; send("w_pad", t, 60, 120); send("w_pad", t, 64, 120); send("w_pad", t, 67, 120); await run(6); send("w_pad", t, 60, 0); send("w_pad", t, 64, 0); send("w_pad", t, 67, 0); await run(4);
+      out.hitChord = { oneNote, chord: { changes: zoeLook().changes - c7, colours: zoeLook().colours - k7, chords: zoeLook().chords - ch6 } }; }
+    setInt(dv, P(4), 1); await W2(200);
+    // FOLLOWS ALL: the fifth; notes are still hits in it
+    setInt(dv, P(10), 4); await W2(200); await run(3); out.followsWord = one("FOLLOWS: ") ? one("FOLLOWS: ").tip.split(".")[0] : ""; { const h8 = zoeLook().hits; await pads(2); out.allHits = zoeLook().hits - h8; }
+    await tap(one("FOLLOWS: ")); out.followsMenu = T.menuOf().join(","); await esc(); setInt(dv, P(10), 3); await W2(200);
+    // LOOP RANDOM: each time it comes round, another (REACT at nothing, EVOLVE off, 4X: the longest loop is round in four seconds)
+    send("w_set", t, dv, 9, 0); send("w_set", t, dv, 8, 1); send("w_set", t, dv, 12, 1); await pads(3); setInt(dv, P(11), 2); await W2(200); await run(4); { const c9 = zoeLook().changes; await run(100); out.randomRounds = zoeLook().changes - c9; } send("w_set", t, dv, 12, 0.45);
+    send("w_set", t, dv, 8, 0.4); setInt(dv, P(11), 0); await W2(200);
+    // CUT RANDOM: one of the four each time
+    setInt(dv, P(14), 4); await W2(200); { const ways = new Set(); for (let i = 0; i < 6; i++) { setInt(dv, P(11), SC_ZFREE + i); await run(8); ways.add(zoeLook().way); } out.cutWays = [...ways].sort().join(""); out.cutWord = one("CUT: ") ? one("CUT: ").tip.split(".")[0] : ""; }
+    setInt(dv, P(14), 0); setInt(dv, P(11), SC_ZFREE + 11); await W2(200); await run(10);
+    // the morphs, a bar each (the song stands: two seconds at 120): MORPH 1 BIT is two tones on their way between pairs; MORPH HUE in the eight levels, part one colouring and part the next
+    setInt(dv, P(3), 0); setInt(dv, P(15), 12); await W2(200); await run(12); { const i1 = zoeLook().ink.join(","); await run(10); const i2 = zoeLook().ink.join(","); const x = tones(); out.morph1 = { moves: i1 !== i2, n: x.n, i1, i2 }; }
+    setInt(dv, P(15), 13); await W2(200); await run(6); { const p1 = zoeLook().part; await run(8); const p2 = zoeLook().part; const x = tones(); out.morphHue = { moves: p1 !== p2 && p2 > 0 && p2 < 1, levels8: x.levels8, n: x.n }; }
+    out.morphWord = one("MORPH: ") ? one("MORPH: ").tip.split(".")[0] : ""; setInt(dv, P(3), 2); setInt(dv, P(15), 0); await W2(200);
+    // PIXEL: at 8X the picture is of few, large pixels: far fewer changes of colour along a row than at 1X; and a pixel is whole dots, hard-edged
+    const edges = () => { frame1(); const wl = hits.filter((q) => String(q.tip || "").startsWith("ZOETROPE")).pop(), k = cv.width / FW, d = g.getImageData(Math.round((wl.x + 20) * k), Math.round((wl.y + 60) * k), Math.round(256 * k), 1).data; let n = 0, runs = [], len = 1;
+      for (let i = 4; i < d.length; i += 4) { if (d[i] !== d[i - 4] || d[i + 1] !== d[i - 3] || d[i + 2] !== d[i - 2]) { n++; runs.push(len); len = 1; } else len++; } return { n, k, least: runs.length > 2 ? Math.min(...runs.slice(1)) : 0 }; };
+    setInt(dv, P(6), 1); await W2(200); await run(3); const e1 = edges(); send("w_set", t, dv, 2, 1); await W2(200); await run(3); const e8 = edges(); out.pixel = { edges1: e1.n, edges8: e8.n, least8: e8.least / e8.k, word: one("PIXEL  ") ? one("PIXEL  ").tip.split("\n")[0] : "" };
+    send("w_set", t, dv, 2, 0); setInt(dv, P(6), 0); send("w_set", t, dv, 13, 0.5); send("w_set", t, dv, 9, 0.7); await W2(200); await run(3);
+    await tap(one("HITS: ")); out.hitsMenu = T.menuOf().join(","); await esc();
+    await tap(one("MORPH: ")); out.morphMenu = T.menuOf().length; await esc();
+    out.swatch = !!one("The colours now");
+    await tap(one("LOOP: ")); out.loopMenu = T.menuOf().length; out.loopMenu3 = T.menuOf().slice(0, 3).join(","); await esc();
+    await tap(one("PALETTE: ")); out.palMenu = T.menuOf().join(","); await esc();
+    await tap(one("CUT: ")); out.cutMenu = T.menuOf().join(","); await esc();
+    await tap(one("KIND: ")); out.kindMenu = T.menuOf().length; await esc();
+    setInt(dv, P(10), 0); await W2(200);
+    const two = ["AMBER", "MONO", "GOLD", "GREEN", "BONE", "RED"], full = ["OWN", "HEAT", "ICE", "NEON", "NEGATIVE", "HUE SPIN", "MORPH HUE"];
+    out.more = out.hitColour.changes === 0 && out.hitColour.colours === 3 && out.hitChord.oneNote.changes === 0 && out.hitChord.oneNote.colours === 1 && out.hitChord.chord.changes === 1 && out.hitChord.chord.colours === 0 && out.hitChord.chord.chords === 1
+      && out.followsWord === "FOLLOWS: ALL" && out.allHits >= 2 && out.followsMenu === SC_FOLZ.join(",") && out.randomRounds >= 1 && out.randomRounds <= 12 && /^[0-3]{2,4}$/.test(out.cutWays) && out.cutWord === "CUT: RANDOM" && out.morph1.moves && out.morph1.n === 2 && out.pals["MORPH 1 BIT"].n === 2
+      && out.morphHue.moves && out.morphHue.levels8 && out.morphWord === "MORPH: 1 BAR" && out.pixel.edges8 * 3 < out.pixel.edges1 && out.pixel.least8 >= 8 && out.pixel.word === "PIXEL  8X" && out.hitsMenu === SC_HITW.join(",") && out.morphMenu === 6 && out.swatch;
+    out.pass = out.more && out.kind === "KIND: ZOETROPE" && out.wOpen === 543 && out.state === "ready" && out.frames === 2016 && out.named === "VINYL" && out.live === 4 && out.own.levels8 && out.own.n > 12 && out.moves
+      && out.fps1 > 9 && out.fps1 < 15 && out.fps4 > out.fps1 * 2.5 && out.fpsQ < out.fps1 * 0.45 && out.speedWord4 === "SPEED  4X" && out.speedWord1 === "SPEED  1X" && out.frozenHolds
+      && two.every((k) => out.pals[k].n === 2) && new Set(two.map((k) => out.pals[k].top)).size === 6 && full.every((k) => out.pals[k].levels8 && out.pals[k].n > 4) && Math.abs(out.pals.OWN.mean + out.pals.NEGATIVE.mean - 255) < 16
+      && out.namedStays && out.noteHits >= 3 && out.autoChanges >= 3 && out.autoLoops >= 3 && out.deafChanges === 0 && out.next && out.loopWord === "LOOP: NEXT" && out.dissolves && out.evolves >= 1 && out.evolveWord === "EVOLVE  1 BAR"
+      && out.sync && out.syncMoves && out.loopMenu === SC_ZFREE + ZOE_LOOPS.length && out.loopMenu3 === "AUTO,NEXT,RANDOM" && out.palMenu === SC_PALWZ.join(",") && out.cutMenu === SC_CUTW.join(",") && out.kindMenu === 10;
+    T.zoeResult = out; console.log("ZOETROPE page check", JSON.stringify(out));
+    return out;
+  },
   // The lock signs (docs/M0-AUDIT.md 167): a list, a key and a knob locked on a step show FILLED with that step chosen,
   // HOLLOW with another step or none chosen, and say where; Alt-click takes a list's lock off. -> fdSelfTest.lockSignResult
   lockSigns: async () => {
@@ -6126,7 +6287,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     };
     const tele = () => (S.fxv && S.fxv[slot] ? [...S.fxv[slot].slice(0, 20)] : []);
     scrollX = Math.max(0, at().x + scrollX - 40); frame1();
-    out.hasParams = !!P(15) && P(7).max === 7;
+    out.hasParams = !!P(15) && P(7).max === 9;
     setInt(dv, P(7), 7); await W2(400); frame1();
     const t0 = performance.now();
     while (!feverReady() && feverState().state !== "failed" && performance.now() - t0 < 40000) { frame1(); await W2(250); }
@@ -7476,7 +7637,7 @@ const PANELS = {
   griii: { w: 254, draw: (x, y, dv, m) => drawGriii(x, y, dv, m) },
   harmonoscope: { w: 262, draw: (x, y, dv, m) => drawHarmonoscope(x, y, dv, m) },      // docs/HARMONOSCOPE.md
   utility: { w: 232, draw: (x, y, dv, m) => drawUtility(x, y, dv, m) }, widthfx: { w: 230, draw: (x, y, dv, m) => drawWidthFx(x, y, dv, m) },      // the basics (10.7)
-  scope: { w: (dev, m) => (dev && dev.blob && dev.blob[0] ? (scFeverDev(m) ? 479 : 393) : 315), draw: (x, y, dv, m) => drawScopeFx(x, y, dv, m) },      // (315 folded, 393 with OPTIONS open: 10.11)
+  scope: { w: (dev, m) => (dev && dev.blob && dev.blob[0] ? (scFeverDev(m) ? (val(m.get(7)) === SC_ZOE ? 543 : 479) : 393) : 315), draw: (x, y, dv, m) => drawScopeFx(x, y, dv, m) },      // (315 folded, 393 with OPTIONS open: 10.11)
   spectrum: { w: 408, draw: (x, y, dv, m) => drawSpectrumFx(x, y, dv, m) },
   eq8: { w: 520, draw: (x, y, dv, m) => drawEq8(x, y, dv, m) },
 };
@@ -8920,11 +9081,23 @@ function drawWidthFx(x, y, dv, m) {                      // 10.3: the stereo pic
 // x_scope_view, x_scope_art) as on the Move; FRACTAL and PLASMA come as what they are made from and are drawn here, in
 // the page's own thread. OPTIONS at the picture's right edge folds a column of settings in and out: whether it is open
 // is the first number of SCOPE's block, so it is kept with the device
-const SC_KINDS = ["WAVE", "XY", "FRACTAL", "TUNNEL", "STARFIELD", "PLASMA", "BARS", "FEVER DREAM"];
+const SC_KINDS = ["WAVE", "XY", "FRACTAL", "TUNNEL", "STARFIELD", "PLASMA", "BARS", "FEVER DREAM", "LIGHTHOUSE", "ZOETROPE"];
 // an effect's own words for the Info box (10.12 gives SCOPE's)
 const FX_HELP = new Proxy({}, { get: (_, k) => helpText("fx:" + String(k)) });     // the effects' help: web/js/help.js
-const SC_SHAPE = [null, null, ["JULIA", "DRAGON", "DUST"], ["SQUARE", "ROUND", "DIAMOND"], ["OUT", "IN", "ACROSS"], ["SOFT", "BANDS", "RINGS"], ["BLOCKS", "SOLID", "MIRROR"], null];
+const SC_SHAPE = [null, null, ["JULIA", "DRAGON", "DUST"], ["SQUARE", "ROUND", "DIAMOND"], ["OUT", "IN", "ACROSS"], ["SOFT", "BANDS", "RINGS"], ["BLOCKS", "SOLID", "MIRROR"], null, ["BEAM", "RINGS", "STORM"], null];
 const SC_FEVER = 7, SC_ARTW = ["ONEIRIC", "HYBRID", "CINEMA", "PROCEDURAL"], SC_PALW = ["AMBER", "MONO", "GOLD", "GREEN", "BONE", "RED"];
+// LIGHTHOUSE (docs/M0-AUDIT.md 169; the engine's SC_LIGHT): its films by name (FD_SCFILM), and PALETTE with the five FADEs after
+// the six: the two tones fade from each pair to the next by themselves, in that many bars (SC_FADEBARS)
+const SC_LIGHT = 8, SC_FILMW = ["TUNNEL WHITE"], SC_FADEBARS = [1, 2, 4, 8, 16], SC_PALWL = [...SC_PALW, ...SC_FADEBARS.map((b) => "FADE " + b + (b > 1 ? " BARS" : " BAR"))];
+// ZOETROPE (docs/M0-AUDIT.md 170; the engine's SC_ZOE): its LOOP (the engine's SHAPE: AUTO, NEXT, RANDOM, then each loop
+// by name, FD_ZOELOOP), its CUT (the engine's ART), its own fourteen of PALETTE; SPEED is one of five rates and EVOLVE
+// a number of bars (the engine's fd_zoe_rate and fd_zoe_every). Three of WAVE's values are its own: TRIGGER is HITS,
+// CHANNEL is MORPH (bars: fd_zoe_morph), GAIN is PIXEL (fd_zoe_pixel). FOLLOWS has a fifth here, ALL
+const SC_ZOE = 9, SC_ZFREE = 3, SC_LOOPW = ["AUTO", "NEXT", "RANDOM", ...ZOE_LOOPS.map((l) => l[0])], SC_CUTW = ["CUT", "DISSOLVE", "BLINDS", "SCATTER", "RANDOM"];
+const SC_PALWZ = ["OWN", "AMBER", "MONO", "GOLD", "GREEN", "BONE", "RED", "HEAT", "ICE", "NEON", "NEGATIVE", "HUE SPIN", "MORPH 1 BIT", "MORPH HUE"];
+const SC_HITW = ["COLOUR", "LOOP", "BOTH", "CHORD"], SC_MORPHW = ["1 BAR", "2 BARS", "4 BARS", "8 BARS", "16 BARS", "32 BARS"], SC_FOLZ = ["LEVEL", "BASS", "HIGHS", "NOTE", "ALL"], zoePixel = (v) => Math.max(0, Math.min(3, Math.round(v * 3)));
+const SC_RATEW = ["1/4X", "1/2X", "1X", "2X", "4X"], zoeRate = (v) => Math.max(0, Math.min(4, Math.round(v * 4))), zoeEvery = (v) => [0, 16, 8, 4, 2, 1][Math.max(0, Math.min(5, Math.round(v * 5)))];
+const zoeEveryW = (v) => { const n = zoeEvery(v); return !n ? "OFF" : n + (n > 1 ? " BARS" : " BAR"); };
 // FEVER DREAM's SCENE (SCOPE's SHAPE in that kind, docs/M0-AUDIT.md 166; the engine's FD_SCSCENE): AUTO, NEXT, the visualizer's own scenes
 const SC_SCENEW = ["AUTO", "NEXT", "THE AWAKENING", "THOUSAND EYES", "THE HUNGER", "A CHOIR OF TEETH", "DREAM PARASITE", "DEATH MASKS", "GEOMETRY IS A LIE", "THE BLACK CATHEDRAL", "THE SUNKEN DREAM", "THE DOOR BEYOND", "NON-EUCLIDEAN", "THE EVENT HORIZON", "THE BLOOM", "SIGNAL POSSESSION", "THE ORACLE", "WITNESS CROWN", "THE DROWNED", "HYPNAGOGIC SERMON", "THE FIVEFOLD GATE", "ORACLE BLOOM", "KALEIDO TRANCE", "NEURAL MELT", "THE WATCHING SWARM", "DIMENSION RIFT", "LIVING LATTICE", "MANDALA OF TEETH", "FIVEFOLD HYPNOSIS", "INFINITE WITNESS", "IMPOSSIBLE FOLD"];
 // A SCOPE's picture is of what plays, not of what is being set: while the song runs its values are the ones a step's
@@ -8939,7 +9112,7 @@ const scPlayP = (dv, P) => {
 };
 const SC_BAY = [0, 2, 3, 1];                             // the dithers' order in two by two: one dot, two across, three, all (as DITH's)
 const scOpen = (slot) => iblobOf(slot)(0) === 1;
-const scFeverDev = (m) => !!m && typeof m.get === "function" && !!m.get(15) && val(m.get(7)) === 7;     // FEVER DREAM has a second column of settings: its device is that much wider open
+const scFeverDev = (m) => !!m && typeof m.get === "function" && !!m.get(15) && val(m.get(7)) >= 7;     // FEVER DREAM, LIGHTHOUSE and ZOETROPE have a second column of settings: their device is that much wider open
 let scImg = null, scHalf = false, scSlow = 0;            // FRACTAL drawn at half size while a whole one takes too long for the frame (10.11)
 function scRaster(x, y, w, h, half, cell) {              // a picture of five levels, each dot lit as the screen's dithers have it
   const cw = half ? Math.ceil(w / 2) : w, ch = half ? Math.ceil(h / 2) : h;
@@ -9031,9 +9204,60 @@ function feverWell(x, y, w, h, dv, P, c) {
   hit(x, y, w, h, { tip: "FEVER DREAM, drawn " + SC_ARTW[val(P(14))] + " in " + SC_PALW[val(P(15))] + (st.state === "failed" ? ": it did not load" + (st.why ? " (" + st.why.toLowerCase() + ")" : "") : cvs && !feverReady() ? ": its paintings are still loading" : !cvs ? ": loading" : "")
     + (nowIn ? "\n- Now in " + nowIn : "") + (scn >= 2 ? "\n- SCENE " + SC_SCENEW[scn] + ": it stays there" : "\n- It wanders by itself: a new scene every eight bars") + "\n- A step's lock on any of its values plays here: SCENE NEXT on a step sends it elsewhere there\n- What it hears, " + (notes ? "the track's notes" : fol === 1 ? "the bass" : fol === 2 ? "the highs" : "the sound") + ", moves it by REACT " + P(9).text + "\n- MADNESS " + P(12).text + ", EVOLVE " + P(13).text + ", SPEED " + P(8).text + (val(P(6)) ? "\n- FROZEN" : "") });
 }
+// LIGHTHOUSE (docs/M0-AUDIT.md 169): the owner's film, travelled and lit (js/lighthouse.js), made at the size it is
+// shown and dithered there. What moves it comes from the engine's tap, as FEVER DREAM's does
+function lightWell(x, y, w, h, dv, P, c) {
+  well(x, y, w, h, c);
+  const v = fxWatch(dv, 1), ok = v && v[0] === SC_LIGHT && v.length >= 20, X = x + 1, Y = y + 1, W2 = w - 2, H2 = h - 2;
+  // It fills the room it is given, in the device and in the large view, the owner's word ("the image should fill up
+  // the space, it's fine if it gets cropped a bit"; "the image doesn't fill in the device"): made at that size, a dot of
+  // it a dot of the page, the film's middle kept (past some 400 000 dots, a whole multiple, to stay quick)
+  const k = Math.max(1, Math.ceil(Math.sqrt(W2 * H2 / 400000))), rw = Math.floor(W2 / k), rh = Math.floor(H2 / k);
+  const dw = rw * k, dh = rh * k, px = X + ((W2 - dw) >> 1), py = Y + ((H2 - dh) >> 1), fol = val(P(10)), lt = Math.min(2, val(P(11))), pal = Math.min(SC_PALWL.length - 1, val(P(15))), fm = Math.min(SC_FILMW.length - 1, val(P(14)));
+  const cvs = lightFrame(sel.t + ":" + dv, rw, rh, { film: fm, speed: P(8).v, react: P(9).v, mad: P(12).v, evolve: P(13).v * 2, light: lt, pal: Math.min(pal, 6), fadeBars: pal >= 6 ? SC_FADEBARS[pal - 6] : 0, bpm: ok ? v[17] : 120, frozen: val(P(6)) === 1, follows: fol,
+    level: ok ? v[8] : 0, bass: ok ? v[9] : 0, high: ok ? v[11] : 0, count: ok ? v[12] : 0, vel: ok ? v[14] : 0, held: ok ? v[15] > 0 : false, beats: ok ? v[16] : -1 });
+  const st = lightState();
+  if (cvs) g.drawImage(cvs, px, py, dw, dh);
+  else { const wd = st.state === "failed" ? "LIGHTHOUSE DID NOT LOAD" : "LOADING LIGHTHOUSE"; text(x + ((w - tw(wd)) >> 1), y + (h >> 1) - 3, wd, st.state === "failed" ? INK : c); if (st.why) text(x + ((w - tw(st.why)) >> 1), y + (h >> 1) + 8, st.why, DIM); }
+  hit(x, y, w, h, { tip: "LIGHTHOUSE, the film " + SC_FILMW[fm] + " in " + SC_PALWL[pal] + (st.state === "failed" ? ": it did not load" + (st.why ? " (" + st.why.toLowerCase() + ")" : "") : !cvs ? ": its film is loading" : "")
+    + "\n- A journey down a tunnel of pictures, in two tones: it goes forward by itself at SPEED " + P(8).text
+    + "\n- What it hears, " + (fol === 3 ? "the track's notes" : fol === 1 ? "the bass" : fol === 2 ? "the highs" : "the sound") + ", pushes it on by REACT " + P(9).text + "; a hit sends it forward in a rush"
+    + "\n- LIGHT " + SC_SHAPE[SC_LIGHT][lt] + ": " + (lt === 0 ? "two beams turn about the middle, once every two bars" : lt === 1 ? "each hit sends a ring of light out from the middle" : "dark, and each hit is lightning")
+    + "\n- MADNESS " + P(12).text + " bends it; PALETTE glides from one pair of tones to the next, EVOLVE " + P(13).text + (pal >= 6 ? "; FADE goes through them all by itself, from each pair to the next in " + (SC_FADEBARS[pal - 6] > 1 ? SC_FADEBARS[pal - 6] + " bars" : "a bar") : "")
+    + "\n- A step's lock on any of its values plays here" + (val(P(6)) ? "\n- FREEZE holds it" : "") });
+}
+// ZOETROPE (docs/M0-AUDIT.md 170): the owner's loops, one playing at a time (js/zoetrope.js), made at the size it is
+// shown and patterned there; it fills the room it is given, as LIGHTHOUSE does. What moves it comes from the engine's tap
+function zoeWell(x, y, w, h, dv, P, c) {
+  well(x, y, w, h, c);
+  const v = fxWatch(dv, 1), ok = v && v[0] === SC_ZOE && v.length >= 20, X = x + 1, Y = y + 1, W2 = w - 2, H2 = h - 2;
+  const fol = Math.min(4, val(P(10))), lp = Math.min(SC_LOOPW.length - 1, val(P(11))), pal = Math.min(SC_PALWZ.length - 1, val(P(15))), cut = Math.min(SC_CUTW.length - 1, val(P(14)));
+  const rate = zoeRate(P(8).v), every = zoeEvery(P(13).v), sync = val(P(1)) === 1, hw = Math.min(3, val(P(4))), morph = 1 << Math.min(5, val(P(3))), pix = 1 << zoePixel(P(2).v);
+  const cvs = zoeFrame(sel.t + ":" + dv, { loop: lp, cut, pal, rate, every, sync, hits: hw, morph, pixel: pix, react: P(9).v, mad: P(12).v, bpm: ok ? v[17] : 120, frozen: val(P(6)) === 1, follows: fol,
+    level: ok ? v[8] : 0, bass: ok ? v[9] : 0, high: ok ? v[11] : 0, count: ok ? v[12] : 0, vel: ok ? v[14] : 0, held: ok ? v[15] > 0 : false, beats: ok ? v[16] : -1, next: ok ? v[18] : 0 });
+  const st = zoeState(), zl = zoeLook();
+  if (cvs) {
+    // Its pixels are whole dots, hard-edged, the owner's word ("the video should use a nearest neighbor algo to keep it
+    // looking chunky pixeling"): each the fewest dots across that still fills the room, the picture's middle kept
+    // and what is over at the edges left out. In the device at PIXEL 1 a pixel of the loop is one dot
+    const cell = pix * Math.max(1, Math.ceil(Math.max(W2 / (cvs.width * pix), H2 / (cvs.height * pix)) - 1e-6)), ox = Math.floor((cvs.width * cell - W2) / 2), oy = Math.floor((cvs.height * cell - H2) / 2);
+    g.imageSmoothingEnabled = false; g.drawImage(cvs, ox / cell, oy / cell, W2 / cell, H2 / cell, X, Y, W2, H2);
+  } else { const wd = st.state === "failed" ? "ZOETROPE DID NOT LOAD" : "LOADING ZOETROPE"; text(x + ((w - tw(wd)) >> 1), y + (h >> 1) - 3, wd, st.state === "failed" ? INK : c); if (st.why) text(x + ((w - tw(st.why)) >> 1), y + (h >> 1) + 8, st.why, DIM); }
+  const heard = fol === 3 ? "the track's notes" : fol === 1 ? "the bass" : fol === 2 ? "the highs" : fol === 4 ? "the track's notes, the bass and the highs" : "the sound";
+  hit(x, y, w, h, { tip: "ZOETROPE" + (zl && cvs ? ", the loop " + zl.name : "") + " in " + SC_PALWZ[pal] + (st.state === "failed" ? ": it did not load" + (st.why ? " (" + st.why.toLowerCase() + ")" : "") : !cvs ? ": its loops are loading" : "")
+    + "\n- " + ZOE_LOOPS.length + " short loops, one playing at a time at SPEED " + SC_RATEW[rate] + (sync ? ", its bars the song's (SYNC)" : "") + ", PIXEL " + pix + "X"
+    + "\n- LOOP " + SC_LOOPW[lp] + ": " + (lp >= SC_ZFREE ? "this one stays" : (lp === 2 ? "each time it comes round another plays, by chance" : "it plays round and round") + (every ? "; another by itself every " + (every > 1 ? every + " bars" : "bar") + " (EVOLVE)" : ""))
+    + "\n- HITS " + SC_HITW[hw] + ": " + (hw === 3 ? "one note of the track's changes the colour, two or more together the loop" : "a hit of what it hears, " + heard + ", changes " + (hw === 0 ? "the colour" : hw === 1 ? "the loop for another, by chance" : "the loop and the colour")) + ", by REACT " + P(9).text
+    + "\n- CUT " + SC_CUTW[cut] + " is how one gives way to the next" + (cut === 4 ? ": one of the four, by chance" : "") + "; NEXT goes to the one after"
+    + "\n- MADNESS " + P(12).text + ": a hit pulls it nearer, tears it and pulls its colours apart; turned up, a hit may run it backward"
+    + "\n- PALETTE " + SC_PALWZ[pal] + (pal === 0 ? ": its own colours" : pal <= 6 ? ": two tones" : pal <= 9 ? ": a run of colours, dark to light" : pal === 10 ? "" : pal === 11 ? ": its colours turn round the wheel, once in " + morph * 2 + " bars" : pal === 12 ? ": through the six pairs of tones, " + SC_MORPHW[Math.min(5, val(P(3)))].toLowerCase() + " each (MORPH)" : ": through OWN, HEAT, ICE and NEON, " + SC_MORPHW[Math.min(5, val(P(3)))].toLowerCase() + " each (MORPH)")
+    + "\n- A step's lock on any of its values plays here" + (val(P(6)) ? "\n- FREEZE holds it" : "") });
+}
 function scopeWell(x, y, w, h, dv, P, c) {
   const kind = val(P(7));
+  if (kind === SC_ZOE && P(15)) return zoeWell(x, y, w, h, dv, P, c);
   if (kind === SC_FEVER && P(15)) return feverWell(x, y, w, h, dv, P, c);
+  if (kind === SC_LIGHT && P(15)) return lightWell(x, y, w, h, dv, P, c);
   if (kind >= 2) {
     well(x, y, w, h, c);
     const v = fxWatch(dv, 1), fol = SCOPE_FOL[val(P(10))] || "";
@@ -9077,19 +9301,53 @@ function scopeWell(x, y, w, h, dv, P, c) {
   }
 }
 const SCOPE_FOL = ["LEVEL", "BASS", "HIGHS", "NOTE"];
-function scopeTab(x, y, h, slot, open, c) {              // OPTIONS, written downward, an arrow at its foot: the column in or out
+// OPTIONS: three sliders, each with its knob somewhere else, and an arrow at its foot: the column in or out. (It was
+// the word written downward; the owner: "The options label should be an icon which would look more nice".)
+function scopeTab(x, y, h, slot, open, c) {
   const over = hit(x, y, 9, h, { tip: open ? "OPTIONS: click to fold the settings away; there is only the picture" : "OPTIONS: click to open the settings beside the picture", click: () => { iblobSet(slot, 0, open ? 0 : 1); say(open ? "OPTIONS FOLDED." : "OPTIONS OPEN."); } });
-  [..."OPTIONS"].forEach((ch, i) => text(x + 2, y + 6 + i * 9, ch, over ? INK : c));
+  [[1], [4], [2]].forEach(([k], i) => { const yy = y + 7 + i * 5; rect(x + 1, yy, 7, 1, over ? INK : c); fillr(x + 1 + k, yy - 1, 2, 3, over ? INK : c); });
   const ay = y + h - 8;                                  // the arrow: < folded (it opens out), > open
   for (let i = 0; i < 3; i++) rect(open ? x + 6 - i : x + 2 + i, ay - i, 1, 1 + 2 * i, over ? INK : c);
 }
 function scDim(x, y, w, word, tip) { hit(x, y, w, 10, { tip }); fillr(x, y, w, 10, OFF); text(x + 3, y + 2, fitw(word, w - 12), GREY); }
 function scopeCol(x, y, dv, P, c) {                      // the column, top to bottom: KIND, two knobs, two lists, two keys
   const kind = val(P(7)), art = kind >= 2, xy = kind === 1;
-  text(x + 2, y + 2, "KIND", DIM); fxList(dv, P(7), x + 2, y + 11, kind === SC_FEVER && P(15) ? 158 : 72, c, "KIND", SC_KINDS);     // (FEVER DREAM has two columns: its name has the room of both)
+  text(x + 2, y + 2, "KIND", DIM); fxList(dv, P(7), x + 2, y + 11, kind === SC_ZOE && P(15) ? 222 : kind >= SC_FEVER && P(15) ? 158 : 72, c, "KIND", SC_KINDS);     // (FEVER DREAM and LIGHTHOUSE have two columns, ZOETROPE three: the name has the room of them all)
+  if (kind === SC_ZOE && P(15)) {
+    // ZOETROPE's own (docs/M0-AUDIT.md 170): five knobs, then three columns: what is heard and what a hit does; the
+    // loops; the colours. SPEED is one of five rates, EVOLVE a number of bars, PIXEL one of four sizes; FOLLOWS has a fifth, ALL
+    knobCell(dv, { ...P(8), text: SC_RATEW[zoeRate(P(8).v)] }, x, y + 25, "SPEED", 42); knobCell(dv, P(9), x + 42, y + 25, "REACT", 42);
+    knobCell(dv, P(12), x + 84, y + 25, "MADNESS", 50); knobCell(dv, { ...P(13), text: zoeEveryW(P(13).v) }, x + 134, y + 25, "EVOLVE", 46);
+    knobCell(dv, { ...P(2), text: (1 << zoePixel(P(2).v)) + "X" }, x + 180, y + 25, "PIXEL", 44, "", 13, "PIXEL");
+    text(x + 2, y + 62, "FOLLOWS", DIM); fxList(dv, P(10), x + 2, y + 71, 58, c, "FOLLOWS", SC_FOLZ);
+    text(x + 2, y + 85, "HITS", DIM); fxList(dv, P(4), x + 2, y + 94, 58, c, "HITS", SC_HITW);
+    text(x + 64, y + 62, "LOOP", DIM); fxList(dv, P(11), x + 64, y + 71, 76, c, "LOOP", SC_LOOPW);
+    text(x + 64, y + 85, "CUT", DIM); fxList(dv, P(14), x + 64, y + 94, 76, c, "CUT", SC_CUTW);
+    text(x + 144, y + 62, "PALETTE", DIM); fxList(dv, P(15), x + 144, y + 71, 80, c, "PALETTE", SC_PALWZ);
+    text(x + 144, y + 85, "MORPH", DIM); fxList(dv, P(3), x + 144, y + 94, 80, c, "MORPH", SC_MORPHW);
+    fxKey(dv, P(6), x + 2, y + 110, 44, "FREEZE"); fxKey(dv, P(1), x + 48, y + 110, 36, "SYNC");
+    button(x + 88, y + 110, 52, 10, "NEXT", false, { tip: "NEXT: goes to the loop after this one now. With a step chosen it is locked there instead: the loop changes each time that step plays" + helpOf(P(11)),
+      click: () => { setInt(dv, P(11), 1); say(lockStep >= 0 ? "LOOP NEXT, LOCKED ON " + lockWords() + "." : "NEXT LOOP."); }, menu: pmenu(dv, P(11)) }, c);
+    { // the colours as they are now, under PALETTE and MORPH: its two tones, or nine colours from dark to light as the picture has them
+      const sw = zoeSwatch(), sx = x + 144, sy = y + 110, hex = (q) => "#" + q.map((n) => Math.round(n).toString(16).padStart(2, "0")).join("");
+      hit(sx, sy, 80, 10, { tip: "The colours now: what PALETTE makes of the picture" + (sw && sw.length === 2 ? ", two tones" : sw ? ", dark to light through the wheel" : "") });
+      fillr(sx, sy, 80, 10, OFF);
+      if (sw && sw.length === 2) { rect(sx + 1, sy + 1, 39, 8, hex(sw[0])); rect(sx + 40, sy + 1, 39, 8, hex(sw[1])); }
+      else if (sw) sw.forEach((q, i) => rect(sx + 4 + i * 8, sy + 1, 8, 8, hex(q)));
+    }
+    return;
+  }
   if (art) {
     knobCell(dv, P(8), x, y + 25, "SPEED", 38); knobCell(dv, P(9), x + 38, y + 25, "REACT", 38);
     text(x + 2, y + 62, "FOLLOWS", DIM); fxList(dv, P(10), x + 2, y + 71, 72, c, "FOLLOWS", SCOPE_FOL);
+    if (kind === SC_LIGHT && P(15)) {                      // LIGHTHOUSE's own (docs/M0-AUDIT.md 169): LIGHT (the engine's SHAPE), FILM (its ART); PALETTE has its FADEs
+      text(x + 2, y + 85, "LIGHT", DIM); fxList(dv, { ...P(11), v: Math.min(P(11).v, 2 / 30) }, x + 2, y + 94, 72, c, "LIGHT", SC_SHAPE[SC_LIGHT]);
+      knobCell(dv, P(12), x + 78, y + 25, "MADNESS", 46); knobCell(dv, P(13), x + 124, y + 25, "EVOLVE", 38);
+      text(x + 76, y + 62, "PALETTE", DIM); fxList(dv, P(15), x + 76, y + 71, 84, c, "PALETTE", SC_PALWL);
+      text(x + 76, y + 85, "FILM", DIM); fxList(dv, { ...P(14), v: Math.min(P(14).v, (SC_FILMW.length - 1) / 3) }, x + 76, y + 94, 84, c, "FILM", SC_FILMW);     // (the wider of the two: a film's name is a clip's)
+      fxKey(dv, P(6), x + 2, y + 110, 72, "FREEZE");     // (no SYNC: its beams keep the song's time by themselves)
+      return;
+    }
     if (kind === SC_FEVER && P(15)) {                      // FEVER DREAM's own (docs/M0-AUDIT.md 165): ART where SHAPE is, and a second column
       text(x + 2, y + 85, "ART", DIM); fxList(dv, P(14), x + 2, y + 94, 72, c, "ART", SC_ARTW);
       knobCell(dv, P(12), x + 78, y + 25, "MADNESS", 46); knobCell(dv, P(13), x + 124, y + 25, "EVOLVE", 38);
@@ -10356,7 +10614,7 @@ const BIGS = { choralroot: { draw: drawChoralRootBig, what: "the chord keys, the
   strum: { draw: drawStrumBig, what: "the neck with the chord's fingers on it, the right hand's strings, and the seven chords", open: "LARGE VIEW: STRUM'S NECK AND THE RIGHT HAND'S STRINGS. DRAG ACROSS THE STRINGS TO STRUM; DRAG A FINGER ALONG THE NECK; CLICK A CHORD BELOW TO FRET IT." },
   waves: { draw: drawWavesBig, what: "one oscillator's table at full size, the cycle it reads, every table to choose from and the place to drop a sound file", open: "LARGE VIEW: WAVES' TABLES. CLICK ONE TO PUT IT ON THE OSCILLATOR SHOWN, OR DROP A SOUND FILE TO MAKE ONE." },
   zones: { draw: drawZonesBig, what: "where an instrument is built: the zones' map, its groups, and the chosen zone's wave and numbers", open: "LARGE VIEW: THE ZONES' MAP. DROP SAMPLES ON THE MAP; DRAG A BLOCK'S EDGES FOR ITS RANGES." },
-  scope: { draw: (x, top, Wd, h) => { const i = +bigKey.slice(3), dv = i < 2 ? 4 + i : 8 + i, P = (k) => ins[i].get(k); if (!P(11)) return; const open = scOpen(i), pw = Wd - 6 - 11 - (open ? (val(P(7)) === SC_FEVER ? 166 : 80) : 0);
+  scope: { draw: (x, top, Wd, h) => { const i = +bigKey.slice(3), dv = i < 2 ? 4 + i : 8 + i, P = (k) => ins[i].get(k); if (!P(11)) return; const open = scOpen(i), pw = Wd - 6 - 11 - (open ? (val(P(7)) === SC_ZOE ? 230 : val(P(7)) >= SC_FEVER ? 166 : 80) : 0);
       scopeWell(x + 3, top + 3, pw, h - 8, dv, scPlayP(dv, P), FXC); scopeTab(x + 5 + pw, top + 3, h - 8, i, open, FXC); if (open) scopeCol(x + 16 + pw, top + 3, dv, P, FXC); },
     what: "the picture with the room the clips had, the same OPTIONS beside it", open: "LARGE VIEW: SCOPE. THE PICTURE AT SIZE; OPTIONS FOLDS ITS SETTINGS IN AND OUT." },
   spectrum: { draw: (x, top, Wd, h) => { const i = +bigKey.slice(3), dv = i < 2 ? 4 + i : 8 + i, P = (k) => ins[i].get(k); if (!P(11)) return; specSide(x, top, dv, P, FXC); specGraph(x + 134, top + 3, Wd - 140, h - 8, dv, P, fxWatch(dv, 256), FXC); },
@@ -13159,7 +13417,7 @@ function drawAll(ts) {
     if (!covered) drawBottom();
     drawKeys();
     fxWatchSend();                                      // the basics' panels drawn this frame: only they are asked for
-    feverTick();                                        // (and FEVER DREAM moves one step a frame, however many pictures of it there were)
+    feverTick(); lightTick(); zoeTick();                                        // (and FEVER DREAM moves one step a frame, however many pictures of it there were)
     drawEdit();                                         // a name being typed lies over whatever it names, the lower part too
     g.restore();
     OX = 0; W = FW;

@@ -1360,7 +1360,7 @@ const float *x_scope_art(int t, int s, int W, int H)
             }
         if (raster)
             v[7] = (float)(W * H);
-    } else if (kind == SC_FEVER) {
+    } else if (kind == SC_FEVER || kind == SC_LIGHT || kind == SC_ZOE) {      /* (LIGHTHOUSE is moved by the same: 169; and ZOETROPE: 170) */
         /* FEVER DREAM (docs/M0-AUDIT.md 165): the owner's visualizer. What it is moved by, for whoever draws it: the
          * sound at the tap in its three bands, the track's newest note, the song's place. The page gives these to
          * the visualizer itself; the Move draws its own from them (fever.c) when a picture is asked for */

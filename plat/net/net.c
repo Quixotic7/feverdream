@@ -146,6 +146,7 @@ static const char *type_of(const char *path)
     if (!strcmp(e, ".css")) return "text/css";
     if (!strcmp(e, ".png")) return "image/png";
     if (!strcmp(e, ".jpg")) return "image/jpeg";
+    if (!strcmp(e, ".mp4")) return "video/mp4";         /* LIGHTHOUSE's films (docs/M0-AUDIT.md 169) */
     return "application/octet-stream";
 }
 

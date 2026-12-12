@@ -1998,6 +1998,28 @@ static int dv_basics(gfx *s, int t, int dv, int idx)
                     if (L[j * 128 + i] > BAY4[(j & 3) * 4 + (i & 3)])
                         g_fill(s, i, Y0 + j, 1, 1, 1);
         }
+        if (k == SC_LIGHT) {                            /* LIGHTHOUSE: its film, travelled and lit (lhouse.c), dithered the same way (169) */
+            static const uint8_t BAY4[16] = { 0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5 };
+            const uint8_t *L = lhouse_levels(t * 8 + slot, 128, H, v, x_ins_now(t, slot));
+            if (!L)
+                g_textc(s, 64, Y0 + H / 2 - 4, "NO FILM", 1, 1);
+            for (j = 0; L && j < H; j++)
+                for (i = 0; i < 128; i++)
+                    if (L[j * 128 + i] > BAY4[(j & 3) * 4 + (i & 3)])
+                        g_fill(s, i, Y0 + j, 1, 1, 1);
+        }
+        if (k == SC_ZOE) {                              /* ZOETROPE: the loop that plays, in greys (zoe.c), dithered the same way (170) */
+            static const uint8_t BAY4[16] = { 0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5 };
+            const float *zp = x_ins_now(t, slot);
+            const uint8_t *L = zoe_levels(t * 8 + slot, 128, H, v, zp);
+            const int pm = 1 + fd_zoe_pixel(zp[SC_GAIN]);  /* PIXEL: a pixel is this many dots across, and the pattern is by pixel, so each is all lit or all dark */
+            if (!L)
+                g_textc(s, 64, Y0 + H / 2 - 4, "NO LOOPS", 1, 1);
+            for (j = 0; L && j < H; j++)
+                for (i = 0; i < 128; i++)
+                    if (L[j * 128 + i] > BAY4[((j / pm) & 3) * 4 + ((i / pm) & 3)])
+                        g_fill(s, i, Y0 + j, 1, 1, 1);
+        }
         if (k == 2 || k == 5)                           /* FRACTAL, PLASMA: each cell its dither level */
             for (j = 0; j < H; j++)
                 for (i = 0; i < 128; i++)

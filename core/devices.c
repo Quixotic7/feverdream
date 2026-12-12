@@ -945,20 +945,45 @@ static const fd_page WIDTH_PAGE[] = { { "MAIN", 5, { 0, 1, 2, 3, 4 } } };
 static const char *const SCCHANS[] = { "L", "R", "L+R", "L AND R", "MID", "SIDE" };
 static const char *const SCTRIGS[] = { "FREE", "RISING", "FALLING", "NOTE" };
 static const char *const SCLEVW[] = { "0" };
-static const char *const SCKINDS[] = { "WAVE", "XY", "FRACTAL", "TUNNEL", "STARFIELD", "PLASMA", "BARS", "FEVER DREAM" };
-static const char *const SCARTS[] = { "ONEIRIC", "HYBRID", "CINEMA", "PROCEDURAL" };     /* the visualizer's four ways of drawing, by its own names */
-static const char *const SCPALS[] = { "AMBER", "MONO", "GOLD", "GREEN", "BONE", "RED" };  /* and its six palettes */
-static const char *const SCFOLLOWS[] = { "LEVEL", "BASS", "HIGHS", "NOTE" };
+static const char *const SCKINDS[] = { "WAVE", "XY", "FRACTAL", "TUNNEL", "STARFIELD", "PLASMA", "BARS", "FEVER DREAM", "LIGHTHOUSE", "ZOETROPE" };
+static const char *const SCARTS[] = { "ONEIRIC", "HYBRID", "CINEMA", "PROCEDURAL", "-" };     /* the visualizer's four ways of drawing, by its own names (the fifth: ZOETROPE has five cuts of its own, FD_ZOECUT) */
+/* and its six palettes; the five after them are LIGHTHOUSE's alone (169): its two tones fade from each pair to the next, by themselves, in that many bars */
+static const char *const SCPALS[] = { "AMBER", "MONO", "GOLD", "GREEN", "BONE", "RED", "FADE 1 BAR", "FADE 2 BARS", "FADE 4 BARS", "FADE 8 BARS", "FADE 16 BARS", "-", "-", "-" };      /* (past the eleventh: ZOETROPE has fourteen of its own, FD_ZOEPAL) */
+/* ZOETROPE's own (170): its loops by name after AUTO and NEXT, how one gives way to the next, and what its colours are put to */
+const char *const FD_ZOELOOP[SC_ZOELOOP0 + ZOE_LOOPS] = { "AUTO", "NEXT", "RANDOM", ZOE_NAMES_LIST };
+const char *const FD_ZOEHIT[4] = { "COLOUR", "LOOP", "BOTH", "CHORD" };
+int fd_zoe_morph(float chan) { const int i = (int)lroundf(chan); return 1 << (i < 0 ? 0 : i > 5 ? 5 : i); }
+int fd_sc_follows(int kind) { return kind == SC_ZOE ? 5 : 4; }
+int fd_zoe_pixel(float gain) { const int i = (int)lroundf(gain * 3); return i < 0 ? 0 : i > 3 ? 3 : i; }
+const char *const FD_ZOECUT[SC_ZOECUTS] = { "CUT", "DISSOLVE", "BLINDS", "SCATTER", "RANDOM" };
+const char *const FD_ZOEPAL[SC_ZOEPALS] = { "OWN", "AMBER", "MONO", "GOLD", "GREEN", "BONE", "RED", "HEAT", "ICE", "NEON", "NEGATIVE", "HUE SPIN", "MORPH 1 BIT", "MORPH HUE" };
+int fd_zoe_rate(float speed) { const int i = (int)lroundf(speed * 4); return i < 0 ? 0 : i > 4 ? 4 : i; }
+int fd_zoe_every(float evolve) { static const int E[6] = { 0, 16, 8, 4, 2, 1 }; const int i = (int)lroundf(evolve * 5); return E[i < 0 ? 0 : i > 5 ? 5 : i]; }
+const char *fd_sc_pal(int kind, int i)
+{
+    i = i < 0 ? 0 : i >= fd_sc_pals(kind) ? fd_sc_pals(kind) - 1 : i;
+    return kind == SC_ZOE ? FD_ZOEPAL[i] : SCPALS[i];
+}
+const char *const FD_SCFILM[SC_FILMS] = { "TUNNEL WHITE" };             /* LIGHTHOUSE's films (169), by the names of the owner's clips */
+const char *const FD_SCFILMFILE[SC_FILMS] = { "tunnel-white" };
+int fd_sc_arts(int kind) { return kind == SC_LIGHT ? SC_FILMS : kind == SC_ZOE ? SC_ZOECUTS : 4; }
+int fd_sc_pals(int kind) { return kind == SC_LIGHT ? 11 : kind == SC_ZOE ? SC_ZOEPALS : 6; }
+static const char *const SCFOLLOWS[] = { "LEVEL", "BASS", "HIGHS", "NOTE", "ALL" };      /* (ALL is ZOETROPE's alone: fd_sc_follows) */
 const char *const FD_SCSHAPE[SC_KINDS][3] = { { "-", "-", "-" }, { "-", "-", "-" }, { "JULIA", "DRAGON", "DUST" }, { "SQUARE", "ROUND", "DIAMOND" },
-                                      { "OUT", "IN", "ACROSS" }, { "SOFT", "BANDS", "RINGS" }, { "BLOCKS", "SOLID", "MIRROR" }, { "-", "-", "-" } };
+                                      { "OUT", "IN", "ACROSS" }, { "SOFT", "BANDS", "RINGS" }, { "BLOCKS", "SOLID", "MIRROR" }, { "-", "-", "-" }, { "BEAM", "RINGS", "STORM" }, { "-", "-", "-" } };
 static const char *const SCSHAPES[] = { "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "17", "18", "19", "20", "21", "22", "23", "24", "25", "26", "27", "28", "29", "30", "31" };      /* (the words are the kind's: fd_sc_shape, c_ev_range) */
 const char *const FD_SCSCENE[2 + SC_SCENES] = { "AUTO", "NEXT", "THE AWAKENING", "THOUSAND EYES", "THE HUNGER", "A CHOIR OF TEETH", "DREAM PARASITE", "DEATH MASKS", "GEOMETRY IS A LIE", "THE BLACK CATHEDRAL", "THE SUNKEN DREAM", "THE DOOR BEYOND", "NON-EUCLIDEAN", "THE EVENT HORIZON", "THE BLOOM", "SIGNAL POSSESSION", "THE ORACLE", "WITNESS CROWN", "THE DROWNED", "HYPNAGOGIC SERMON", "THE FIVEFOLD GATE", "ORACLE BLOOM", "KALEIDO TRANCE", "NEURAL MELT", "THE WATCHING SWARM", "DIMENSION RIFT", "LIVING LATTICE", "MANDALA OF TEETH", "FIVEFOLD HYPNOSIS", "INFINITE WITNESS", "IMPOSSIBLE FOLD" };
-int fd_sc_shapes(int kind) { return kind == SC_FEVER ? 2 + SC_SCENES : 3; }
+int fd_sc_shapes(int kind) { return kind == SC_FEVER ? 2 + SC_SCENES : kind == SC_ZOE ? SC_ZOELOOP0 + ZOE_LOOPS : 3; }
 const char *fd_sc_shape(int kind, int i)
 {
     kind = kind < 0 ? 0 : kind >= SC_KINDS ? SC_KINDS - 1 : kind;
     i = i < 0 ? 0 : i >= fd_sc_shapes(kind) ? fd_sc_shapes(kind) - 1 : i;
-    return kind == SC_FEVER ? FD_SCSCENE[i] : FD_SCSHAPE[kind][i];
+    return kind == SC_FEVER ? FD_SCSCENE[i] : kind == SC_ZOE ? FD_ZOELOOP[i] : FD_SCSHAPE[kind][i];
+}
+const char *fd_sc_art(int kind, int i)
+{
+    i = i < 0 ? 0 : i >= fd_sc_arts(kind) ? fd_sc_arts(kind) - 1 : i;
+    return kind == SC_LIGHT ? FD_SCFILM[i] : kind == SC_ZOE ? FD_ZOECUT[i] : SCARTS[i];
 }
 static const fd_param SCOPE_PAR[SC_N] = {
     { SC_TIME, "Time", "TIME", K_CONT, 1, 1000, 0.33f, CV_EXP, U_MS, PIC_LENGTH, L, 0 },      /* (with SYNC on, a part of a beat: c_ev_range) */
@@ -971,12 +996,12 @@ static const fd_param SCOPE_PAR[SC_N] = {
     { SC_KIND, "Kind", "KIND", K_CHOICE, 0, SC_KINDS - 1, 0, 0, 0, PIC_MODE, L, SCKINDS },
     { SC_SPEED, "Speed", "SPEED", K_CONT, 0, 100, 0.4f, CV_LIN, U_PCT, PIC_SPEED, L, 0 },
     { SC_REACT, "React", "REACT", K_CONT, 0, 100, 0.7f, CV_LIN, U_PCT, PIC_LEVEL, L, 0 },
-    { SC_FOLLOWS, "Follows", "FOLLOWS", K_CHOICE, 0, 3, 0, 0, 0, PIC_MODE, L, SCFOLLOWS },
+    { SC_FOLLOWS, "Follows", "FOLLOWS", K_CHOICE, 0, 4, 0, 0, 0, PIC_MODE, L, SCFOLLOWS },
     { SC_SHAPE, "Shape", "SHAPE", K_CHOICE, 0, SC_SHAPEMAX, 0, 0, 0, PIC_MODE, L, SCSHAPES },      /* (three in every kind but FEVER DREAM, whose scenes they are: dev_set holds it) */
     { SC_MAD, "Madness", "MADNESS", K_CONT, 0, 100, 0.45f, CV_LIN, U_PCT, PIC_LEVEL, L, 0 },     /* (FEVER DREAM's four: the visualizer's own first values) */
     { SC_EVOLVE, "Evolve", "EVOLVE", K_CONT, 0, 200, 0.5f, CV_LIN, U_PCT, PIC_SPEED, L, 0 },
-    { SC_ART, "Art", "ART", K_CHOICE, 0, 3, 0, 0, 0, PIC_MODE, L, SCARTS },
-    { SC_PAL, "Palette", "PALETTE", K_CHOICE, 0, 5, 0, 0, 0, PIC_MODE, L, SCPALS },
+    { SC_ART, "Art", "ART", K_CHOICE, 0, 4, 0, 0, 0, PIC_MODE, L, SCARTS },
+    { SC_PAL, "Palette", "PALETTE", K_CHOICE, 0, 13, 0, 0, 0, PIC_MODE, L, SCPALS },      /* (six in FEVER DREAM, eleven in LIGHTHOUSE: dev_set holds it) */
 };
 static const fd_page SCOPE_PAGE[] = { { "SCOPE", 8, { SC_KIND, SC_TIME, SC_GAIN, SC_CHAN, SC_TRIG, SC_LEVEL, SC_FREEZE, SC_SYNC } },
                                       { "MOTION", 8, { SC_KIND, SC_SPEED, SC_REACT, SC_FOLLOWS, SC_SHAPE, SC_MAD, SC_EVOLVE, SC_ART } },
@@ -1745,8 +1770,18 @@ void dev_set(int track, int dv, int id, float v)
             if (top > 2 && (int)lroundf(v) == 1)        /* FEVER DREAM's SCENE put to NEXT: it leaves for another, each time it is put there */
                 x_scope_next(track, DV_INS_SLOT(dv));
         }
-        if (t->ins[DV_INS_SLOT(dv)] == IN_SCOPE && id == SC_KIND && fd_sc_shapes((int)lroundf(v)) == 3 && t->insp[DV_INS_SLOT(dv)][SC_SHAPE] > 2)
-            t->insp[DV_INS_SLOT(dv)][SC_SHAPE] = 0;     /* (out of FEVER DREAM with a scene chosen: the new kind's first shape) */
+        if (t->ins[DV_INS_SLOT(dv)] == IN_SCOPE && id == SC_KIND && (int)lroundf(v) != (int)lroundf(t->insp[DV_INS_SLOT(dv)][SC_KIND]) && t->insp[DV_INS_SLOT(dv)][SC_SHAPE] > 2)
+            t->insp[DV_INS_SLOT(dv)][SC_SHAPE] = 0;     /* (out of FEVER DREAM with a scene chosen, or ZOETROPE with a loop: the new kind's first shape, which in those two is AUTO) */
+        if (t->ins[DV_INS_SLOT(dv)] == IN_SCOPE && (id == SC_ART || id == SC_PAL || id == SC_FOLLOWS)) {       /* ART, PALETTE and FOLLOWS: as many as its KIND has (169, 170) */
+            const int kd = (int)lroundf(t->insp[DV_INS_SLOT(dv)][SC_KIND]), top = (id == SC_ART ? fd_sc_arts(kd) : id == SC_PAL ? fd_sc_pals(kd) : fd_sc_follows(kd)) - 1;
+            v = v > (float)top ? (float)top : v;
+        }
+        if (t->ins[DV_INS_SLOT(dv)] == IN_SCOPE && id == SC_KIND) {      /* (into a kind with fewer of them: its first) */
+            float *q = t->insp[DV_INS_SLOT(dv)];
+            if (q[SC_ART] > (float)(fd_sc_arts((int)lroundf(v)) - 1)) q[SC_ART] = 0;
+            if (q[SC_PAL] > (float)(fd_sc_pals((int)lroundf(v)) - 1)) q[SC_PAL] = 0;
+            if (q[SC_FOLLOWS] > (float)(fd_sc_follows((int)lroundf(v)) - 1)) q[SC_FOLLOWS] = 0;
+        }
         t->insp[DV_INS_SLOT(dv)][id & (FD_INSP - 1)] = v;
         break;
     case DV_RETA: case DV_RETB:

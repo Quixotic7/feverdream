@@ -5074,6 +5074,10 @@ const char *c_par_label(const fd_target *g)
     const int s = DV_INS_SLOT(g->dv);
     if (s >= 0 && g->track >= 0 && g->track < FD_NT && P.t[g->track].ins[s] == IN_SCOPE && g->p->id == SC_SHAPE && (int)lroundf(P.t[g->track].insp[s][SC_KIND]) == SC_FEVER)
         return "SCENE";
+    if (s >= 0 && g->track >= 0 && g->track < FD_NT && P.t[g->track].ins[s] == IN_SCOPE && (int)lroundf(P.t[g->track].insp[s][SC_KIND]) == SC_LIGHT && (g->p->id == SC_SHAPE || g->p->id == SC_ART))
+        return g->p->id == SC_SHAPE ? "LIGHT" : "FILM";         /* (LIGHTHOUSE's own names for them: 169) */
+    if (s >= 0 && g->track >= 0 && g->track < FD_NT && P.t[g->track].ins[s] == IN_SCOPE && (int)lroundf(P.t[g->track].insp[s][SC_KIND]) == SC_ZOE && (g->p->id == SC_SHAPE || g->p->id == SC_ART || g->p->id == SC_TRIG || g->p->id == SC_CHAN || g->p->id == SC_GAIN))
+        return g->p->id == SC_SHAPE ? "LOOP" : g->p->id == SC_ART ? "CUT" : g->p->id == SC_TRIG ? "HITS" : g->p->id == SC_CHAN ? "MORPH" : "PIXEL";       /* (and ZOETROPE's: 170; the last three are WAVE's TRIGGER, CHANNEL and GAIN, which it has no use for) */
     return g->p->label;
 }
 /* EVIL GENIUS: a chord on a pitch moves by whole octaves, so its DEPTH is worded as the RANGE it is ("UP 2", docs/DEVICES-PLAN.md 5.5) */
@@ -5092,8 +5096,50 @@ int c_ev_range(const fd_target *g, float v, char *num, char *sp)
     if (DV_INS_SLOT(g->dv) >= 0 && k->ins[DV_INS_SLOT(g->dv)] == IN_SCOPE && g->p->id == SC_SHAPE) {     /* SCOPE's SHAPE: the kind's own three words (10.11) */
         const int kind = (int)lroundf(k->insp[DV_INS_SLOT(g->dv)][SC_KIND]), i = (int)lroundf(v);
         const char *w = fd_sc_shape(kind, i);
-        snprintf(num, 16, "%s", w), snprintf(sp, 64, "%s: %s", kind == SC_FEVER ? "Scene" : "Shape", w);      /* (FEVER DREAM's SHAPE is its SCENE: docs/M0-AUDIT.md 166) */
+        snprintf(num, 16, "%s", w), snprintf(sp, 64, "%s: %s", kind == SC_FEVER ? "Scene" : kind == SC_LIGHT ? "Light" : kind == SC_ZOE ? "Loop" : "Shape", w);      /* (FEVER DREAM's SHAPE is its SCENE: docs/M0-AUDIT.md 166; LIGHTHOUSE's its LIGHT: 169) */
         return 1;
+    }
+    if (DV_INS_SLOT(g->dv) >= 0 && k->ins[DV_INS_SLOT(g->dv)] == IN_SCOPE && g->p->id == SC_ART && (int)lroundf(k->insp[DV_INS_SLOT(g->dv)][SC_KIND]) == SC_LIGHT) {
+        const char *w = fd_sc_art(SC_LIGHT, (int)lroundf(v));      /* LIGHTHOUSE's ART is its FILM (169) */
+        snprintf(num, 16, "%s", w), snprintf(sp, 64, "Film: %s", w);
+        return 1;
+    }
+    if (DV_INS_SLOT(g->dv) >= 0 && k->ins[DV_INS_SLOT(g->dv)] == IN_SCOPE && (int)lroundf(k->insp[DV_INS_SLOT(g->dv)][SC_KIND]) == SC_ZOE) {      /* ZOETROPE's own words (170) */
+        static const char *const RN[5] = { "1/4X", "1/2X", "1X", "2X", "4X" }, *const RS[5] = { "a quarter", "half", "normal", "double", "4 times" };
+        if (g->p->id == SC_ART) {
+            const char *w = fd_sc_art(SC_ZOE, (int)lroundf(v));
+            snprintf(num, 16, "%s", w), snprintf(sp, 64, "Cut: %s", w);
+            return 1;
+        }
+        if (g->p->id == SC_PAL) {
+            const char *w = fd_sc_pal(SC_ZOE, (int)lroundf(v));
+            snprintf(num, 16, "%s", w), snprintf(sp, 64, "Palette: %s", w);
+            return 1;
+        }
+        if (g->p->id == SC_TRIG) {
+            const int i = (int)lroundf(v);
+            snprintf(num, 16, "%s", FD_ZOEHIT[i < 0 ? 0 : i > 3 ? 3 : i]), snprintf(sp, 64, "Hits: %s", num);
+            return 1;
+        }
+        if (g->p->id == SC_GAIN) {
+            snprintf(num, 16, "%dX", 1 << fd_zoe_pixel(v)), snprintf(sp, 64, "Pixel: size %d", 1 << fd_zoe_pixel(v));
+            return 1;
+        }
+        if (g->p->id == SC_CHAN) {
+            const int n = fd_zoe_morph(v);
+            snprintf(num, 16, n > 1 ? "%d BARS" : "%d BAR", n), snprintf(sp, 64, n > 1 ? "Morph: %d bars" : "Morph: %d bar", n);
+            return 1;
+        }
+        if (g->p->id == SC_SPEED) {
+            snprintf(num, 16, "%s", RN[fd_zoe_rate(v)]), snprintf(sp, 64, "Speed: %s", RS[fd_zoe_rate(v)]);
+            return 1;
+        }
+        if (g->p->id == SC_EVOLVE) {
+            const int n = fd_zoe_every(v);
+            if (!n) snprintf(num, 16, "OFF"), snprintf(sp, 64, "Evolve: Off");
+            else snprintf(num, 16, n > 1 ? "%d BARS" : "%d BAR", n), snprintf(sp, 64, n > 1 ? "Evolve: every %d bars" : "Evolve: every bar", n);
+            return 1;
+        }
     }
     if (g->dv != DV_SOUND || k->type != TY_SYNTH || k->engine != EN_EVIL || g->p->id < EV_PAL0 || g->p->id >= EV_OSC0 || (g->p->id - EV_PAL0) % EVP_N != EVP_DEPTH)
         return 0;

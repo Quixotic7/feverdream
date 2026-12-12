@@ -42,6 +42,10 @@ fi
 [[ -d web/devices ]] && cp -R web/devices dist/feverdream/web/ || true
 # FEVER DREAM's visualizer, the owner's file as it is (docs/M0-AUDIT.md 165)
 [[ -d web/fever ]] && cp -R web/fever dist/feverdream/web/ || true
+# LIGHTHOUSE's films (docs/M0-AUDIT.md 169): the page's, and the Move's own small copy of each
+[[ -d web/film ]] && cp -R web/film dist/feverdream/web/ || true
+# ZOETROPE's loops (170): the page's film of them, and the Move's own small copy
+[[ -d web/loops ]] && cp -R web/loops dist/feverdream/web/ || true
 # COPYFILE_DISABLE: no macOS ._ files in the archive
 COPYFILE_DISABLE=1 tar -C dist -czf dist/feverdream-module.tar.gz feverdream
 ls -l dist/feverdream-module.tar.gz

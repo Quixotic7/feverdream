@@ -912,8 +912,51 @@ const float *x_scope_art(int t, int s, int w, int h);  /* SCOPE's five kinds for
 /* SCOPE's sixteen (10.11, 10.12; the last four are FEVER DREAM's own, docs/M0-AUDIT.md 165: how far the picture warps,
  * how fast one picture becomes the next, which of the visualizer's four ways of drawing, which of its six palettes) */
 enum { SC_TIME, SC_SYNC, SC_GAIN, SC_CHAN, SC_TRIG, SC_LEVEL, SC_FREEZE, SC_KIND, SC_SPEED, SC_REACT, SC_FOLLOWS, SC_SHAPE, SC_MAD, SC_EVOLVE, SC_ART, SC_PAL, SC_N };
-#define SC_KINDS 8              /* WAVE, XY, the five for looks, FEVER DREAM */
+#define SC_KINDS 10             /* WAVE, XY, the five for looks, FEVER DREAM, LIGHTHOUSE, ZOETROPE */
 #define SC_FEVER 7
+/* LIGHTHOUSE (docs/M0-AUDIT.md 169): a film of the owner's (made with his Dreamloop), travelled through and lit. Its
+ * SHAPE is its LIGHT (BEAM, RINGS, STORM), its ART its FILM (one of FD_SCFILM), and PALETTE has five more: FADE, in 1, 2, 4, 8 or 16 bars */
+#define SC_LIGHT 8
+#define SC_FILMS 1
+extern const char *const FD_SCFILM[SC_FILMS];                   /* the films' names; FD_SCFILMFILE their files in the page's film folder, without the ending */
+extern const char *const FD_SCFILMFILE[SC_FILMS];
+/* ZOETROPE (docs/M0-AUDIT.md 170): the owner's short loops (made with his Dreamloop, in full colour), one playing at
+ * a time; what FOLLOWS hears changes which, by chance. Its SHAPE is its LOOP (AUTO, NEXT, then each by name: zoe_tab.h,
+ * written by tools/loops_bake.py), its ART its CUT (how one loop gives way to the next), its PALETTE its own fourteen
+ * (the loops' OWN colours, then others put in their place, the last two morphing by themselves), SPEED one of five
+ * rates and EVOLVE how often it changes by itself, in bars (fd_zoe_rate, fd_zoe_every); SYNC keeps a loop's bars the
+ * song's. Two of the values only WAVE and XY use are its own here: TRIGGER is HITS (what a hit changes: FD_ZOEHIT) and
+ * CHANNEL is MORPH (the bars a morphing palette takes from one colouring to the next: fd_zoe_morph). FOLLOWS has a
+ * fifth in it, ALL: the track's notes and the sound's bass and highs together. And GAIN is PIXEL: how large its
+ * pixels are, 1, 2, 4 or 8 of the loops' own (fd_zoe_pixel) */
+#define SC_ZOE 9
+#include "zoe_tab.h"
+#define SC_ZOECUTS 5
+#define SC_ZOECUT_RND 4                                         /* RANDOM: one of the four, by chance, each time */
+#define SC_ZOEPALS 14
+#define SC_ZOELOOP0 3                                           /* LOOP's first loop by name, after AUTO, NEXT and RANDOM */
+enum { ZH_COLOUR, ZH_LOOP, ZH_BOTH, ZH_CHORD };                 /* HITS: a hit changes the colour; the loop (as first set); both; a note the colour and a chord the loop */
+#define SC_ZOEPAL_NEG 10                                        /* NEGATIVE: the one of them the Move's screen can show */
+extern const char *const FD_ZOELOOP[SC_ZOELOOP0 + ZOE_LOOPS];
+extern const char *const FD_ZOEHIT[4];
+int fd_zoe_pixel(float gain);                                   /* PIXEL (GAIN as it is kept, 0..1) -> which of the four: 1, 2, 4, 8 */
+int fd_zoe_morph(float chan);                                   /* MORPH (CHANNEL as it is kept, 0..5) -> bars: 1, 2, 4, 8, 16, 32 */
+int fd_sc_follows(int kind);                                    /* how many FOLLOWS has in that kind (ZOETROPE: five, the fifth ALL) */
+extern const char *const FD_ZOECUT[SC_ZOECUTS];
+extern const char *const FD_ZOEPAL[SC_ZOEPALS];
+int fd_zoe_rate(float speed);                                   /* SPEED as it is kept, 0..1 -> which of the five: 1/4, 1/2, 1, 2, 4 times */
+int fd_zoe_every(float evolve);                                 /* EVOLVE as it is kept -> bars between its own changes: 0 never, 16, 8, 4, 2, 1 */
+const char *fd_sc_pal(int kind, int i);                         /* PALETTE's word in that kind, i held to what the kind has */
+/* ZOETROPE on the Move's screen (zoe.c): sixteen greys, W by H, as lhouse_levels; 0: its loops are not there */
+const uint8_t *zoe_levels(int key, int W, int H, const float *v, const float *p);
+void zoe_dir(const char *dir);
+int fd_sc_arts(int kind);                                       /* how many ART has in that kind (LIGHTHOUSE: its films; ZOETROPE: its cuts) */
+int fd_sc_pals(int kind);                                       /* and PALETTE (LIGHTHOUSE: the six and the five FADEs; ZOETROPE: its twelve) */
+const char *fd_sc_art(int kind, int i);                         /* ART's word in that kind, i held to what the kind has */
+/* LIGHTHOUSE on the Move's screen (lhouse.c): sixteen greys, W by H (to 128 by 64), row after row, as fever_levels;
+ * 0: its film is not there. lhouse_dir: the folder its films are in */
+const uint8_t *lhouse_levels(int key, int W, int H, const float *v, const float *p);
+void lhouse_dir(const char *dir);
 extern const char *const FD_SCSHAPE[SC_KINDS][3];               /* SCOPE's SHAPE, the words for each KIND but FEVER DREAM */
 /* FEVER DREAM's SHAPE is its SCENE (docs/M0-AUDIT.md 166): AUTO (it wanders by itself), NEXT (it leaves for another
  * scene, once each time NEXT comes: set by hand, or a step's lock), then the visualizer's scenes by their own names */

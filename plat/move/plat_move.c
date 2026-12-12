@@ -513,6 +513,11 @@ int main(int argc, char **argv)
         static const serve_host H = { "move", host_load, host_idle, fd_leave_ask, fd_midi_page_take, fd_proj_page };
         char www[600];
         snprintf(www, sizeof www, "%s/web", g_dir);
+        {   /* LIGHTHOUSE's films are with the page's (docs/M0-AUDIT.md 169): the Move's own small copies beside them */
+            char films[700];
+            snprintf(films, sizeof films, "%s/film", www);
+            fd_film_dir(films);
+        }
         if (serve_start(&H, "0.0.0.0", FD_PORT, www)) {
             char host[64] = "move", addr[96];
             logf_("web: the page is served on port %d from %s", FD_PORT, www);

@@ -9176,3 +9176,233 @@ running page.
 
 **Seen.** `fdSelfTest.lockSigns()` on a fresh silent page: all of 167's readings, and the sign's dot both with step 5
 chosen and with no step chosen under seven tenths as bright as with step 3 chosen.
+
+## 169. LIGHTHOUSE: a film of the owner's as SCOPE's ninth kind
+
+The owner, of a film he made with his Dreamloop (a journey down a tunnel of pictures that become one another, in two
+tones): "I created this evolving morphing animation which I would like to turn into a visualizer for the scope device.
+It should react to audio or notes, and also be able to morph between colors. The whole animation is two tones." Asked
+how it should react: "I want you to get creative, takes this imagery and use it to create something new and dynamic."
+Colours: a palette that glides when changed by hand or by a step's lock, and one entry that goes through them all by
+itself. Its name: LIGHTHOUSE. "I will have more of these", this one film for now. "Pixel resolution should be 512×272".
+
+**Now** (docs/shots169/lighthouse-page.png: the large view, BEAM in MONO, RINGS in GREEN, STORM in RED, BEAM in AMBER;
+docs/shots169/lighthouse-move.png: the Move's screen, tests/lighthouse169.txt's five shots).
+SCOPE's KIND has a ninth, LIGHTHOUSE. The film is not played back: it is travelled and lit.
+- **The journey.** It goes forward by itself at SPEED. What FOLLOWS hears (the level, the bass, the highs, or the
+  track's notes) pushes it on, by REACT; a hit sends it forward in a rush. The film's end is joined to its start.
+- **LIGHT** (in SHAPE's place): BEAM, two beams turning about the middle, once every two bars while the song plays;
+  RINGS, a ring of light sent out from the middle by each hit; STORM, dark, each hit lightning, a hard one turning ink
+  and paper about for a moment. With nothing heard for two and a half seconds it makes a light of its own.
+- **MADNESS** bends it: a hit pulls the picture nearer, it breathes, past a fifth it ripples outward, and past two
+  thirds it folds into its own mirror every other two bars.
+- **PALETTE**: its two tones are a pair, AMBER, MONO (the film's own, from his look), GOLD, GREEN, BONE, RED. Changed,
+  by hand or by a step's lock (166), the picture glides from one pair to the next, EVOLVE setting how fast. A seventh,
+  CYCLE, goes through them all by itself, a pair every four bars. Only LIGHTHOUSE has CYCLE: put into FEVER DREAM the
+  palette is its first again.
+- **FILM** (in ART's place): TUNNEL WHITE, the one film; the list is there for the next.
+- It stays two tones whatever is done to it: the film is kept grey, with the look he chose in Dreamloop baked in, and
+  is dithered last, four by four, at the size it is shown.
+- **Its size.** It fills the room it is given, in the device's well and in the large view (below, "It fills").
+- **The Move** draws the same journey, lamp and bending from a small copy of its own (128 by 68, sixteen greys, six
+  pictures a second, crossfaded), lifted in brightness for a screen of few dots. PALETTE is said and kept, and shows
+  nothing on a screen of one colour. Without its film file the screen says NO FILM.
+- The Info box says what it is doing, and every change is spoken: "Light: RINGS", "Film: TUNNEL WHITE", "Palette:
+  CYCLE".
+
+**How a film is brought in.** `python3 tools/film_bake.py CLIP_FOLDER NAME` reads a Dreamloop clip folder (its grey
+frames, its look) and writes `web/film/NAME.mp4` for the page (every frame, grey, 512 by 272, shown by seeking, never
+played) and `web/film/NAME.fdm` for the Move. One line then in the engine's table (`FD_SCFILM`, `FD_SCFILMFILE`,
+`SC_FILMS`) and one in the page's (`SC_FILMW`, `LIGHT_FILMS`). This film: 768 frames at 12 a second, 9.2 MB and 1.7 MB.
+
+**Mine to say.** The owner left how it reacts to me: the journey, the three lights, what MADNESS does, a light of its
+own in silence, are mine, and his to change. So are: LIGHT in SHAPE's place and FILM in ART's; the name TUNNEL WHITE,
+from the file's; CYCLE's four bars a pair; the brightness lift on the Move (1.7 times). The film is his own work; what
+terms it goes out under is his to say, as FEVER DREAM's paintings are (165), and no licence text was written for it.
+The package grows by about 11 MB.
+
+**Seen.** `fdSelfTest.lighthouse()` on a fresh silent page: the film loads (768 frames); every dot of the picture is
+one of two colours, MONO's being his look's ink and paper to the number; it goes forward by itself and stands under
+FREEZE; with FOLLOWS at NOTE four notes are five hits and the journey 48 frames in the time it went 14 alone; each
+LIGHT draws and moves; the six pairs are six colours and a change is seen part way; CYCLE is PALETTE's seventh of
+seven; KIND has nine; the device is 479 wide open. `fdSelfTest.fever()` after it, on a fresh page: passes, six
+palettes. `tools/basicstest.c`: six lines on the kind, its words, its limits, what moves it, a lock.
+`tests/lighthouse169.txt` in the simulator: the kind reached and said, past the last it stays, the film drawn (the
+new `lit` check: 2048 dots; with the film taken away 845 and the check fails), each LIGHT said and shot, PALETTE to
+CYCLE, MADNESS, a lock of PALETTE on a step. Not seen: an iPhone or iPad (a film's frames are given to a picture
+there only once it has been started, which the page does, silent; untried), and Safari.
+`make check`: 1416 ok, all passed.
+
+**It fills** (docs/shots169/lighthouse-fill.png: the large view; the device's well, twice its size; the well under an
+open large view. lighthouse-page.png is of before this). First it was shown whole, in the film's own shape, 512 by
+272 in the large view, with dark at its sides. The owner: "When expanding, the image should fill up the space, it's
+fine if it gets cropped a bit", and: "the image doesn't fill in the device. Let me know if there's a better resolution
+I could render these at so it fills the device box." Now the film covers its place, in both: its middle is kept and
+what is over at the top and bottom is left out. Each place gets a picture of its own, made and dithered at that
+place's size, of the one journey (a dithered picture made smaller is no longer one: the well under an open large
+view was such, and is its own now).
+- What is left out of this film, 512 by 272 (1.88 to 1): in the device's well, 298 by 122 dots (2.44 to 1), 23
+  hundredths of its height; in the large view, 274 dots high and as wide as the window gives, 21 hundredths with
+  OPTIONS open and 37 with it folded, in a window 1100 dots wide.
+- The answer given him: a film made at 640 by 264 (2.42 to 1, both numbers whole eights) fills the device's well
+  with two of its rows left out, and nearly fills the Move's picture (128 by 51, 2.51 to 1). The large view is as
+  wide as the window, so no one size fills it at every width.
+- `tools/film_bake.py` took only a film that came down to 128 by 68 by whole dots. It takes any size now (the
+  Move's copy 128 across, brought down by area): a 640 by 264 clip of eight frames, made for the purpose, baked to a
+  640 by 264 film and a 128 by 53 one; both then removed.
+
+`fdSelfTest.lighthouse()` again on a fresh page, filled: passes, two colours and no more. `make check`: 1416 ok, all
+passed.
+
+**FADE, in place of CYCLE.** The owner: "Can you add an option where it will auto fade the pallete over some amount of
+bars?" CYCLE went from pair to pair every four bars, the number fixed, each change a glide at EVOLVE's speed. In its
+place PALETTE has five entries after the six: FADE 1 BAR, FADE 2 BARS, FADE 4 BARS, FADE 8 BARS, FADE 16 BARS. In
+one of them the two tones go through all six pairs by themselves, evenly from each pair to the next in that many
+bars: by the song's place while it plays, at its tempo while it stands. It is still two tones at every moment. Being
+PALETTE's values they are locked on a step as any is, and said ("Palette: FADE 4 BARS"). Wherever CYCLE is written
+above, read these. Mine to say: that the bars are entries of PALETTE and not a control of their own (SCOPE's sixteen
+values are all taken; `FD_INSP` is 16), the five lengths, a bar counted as four beats, and that it goes through all
+six in their order and not between two chosen ones.
+Seen: `fdSelfTest.lighthouse()` on a fresh page: in FADE 1 BAR, the song standing at 120, the ink a third of a
+second, a second and 1.6 seconds in is 248,183,96, then 241,205,151, then 233,226,214, on its way from AMBER to
+MONO, and every dot still one of two colours; PALETTE's list has eleven, the last FADE 16 BARS, which fits its
+button. `tests/lighthouse169.txt`: each of the five said in turn, FADE 8 BARS locked on a step.
+`tools/basicstest.c`: eleven in LIGHTHOUSE and six in FEVER DREAM, a FADE put into FEVER DREAM is its first palette.
+`make check`: 1416 ok, all passed.
+
+## 170. ZOETROPE: the owner's loops as SCOPE's tenth kind
+
+The owner, of nineteen clips he made with his Dreamloop: "I have a number of short 2 or 4 bar loops rendered at
+640×264 in the sega genesis palette using full colors with a pixel size of 2x. I'd like to add another scope mode that
+reacts to audio and notes, in which case it should change randomly change which loop is playing. Also maybe provide
+options to remap to other palettes. And also maybe options to change the speed of the loops. Please get creative with
+this and have fun."
+
+**Now** (docs/shots170/zoetrope-loops.png: the nineteen; zoetrope-page.png: the device; zoetrope-palettes.png: two
+loops in their own colours, then one in AMBER, HEAT, ICE, NEON, NEGATIVE and HUE SPIN; zoetrope-large.png: the large
+view; zoetrope-move.png: the Move's screen, tests/zoetrope170.txt's five shots).
+SCOPE's KIND has a tenth, ZOETROPE. One loop plays at a time, round and round, in colour, and fills its place as
+LIGHTHOUSE does (169).
+- **LOOP** (in SHAPE's place): AUTO, NEXT, then each loop by name. In AUTO a hit of what FOLLOWS hears (the level,
+  the bass, the highs, or the track's notes) changes the loop for another, by chance, none coming twice before all
+  have come. NEXT goes to the one after, each time NEXT comes: by hand (the list, or the NEXT button), or a step's
+  lock, which changes the loop each time that step plays (as FEVER DREAM's scene, 166). A loop named stays, whatever
+  is heard; a step's lock on a name shows that loop while the step holds.
+- **REACT** is how readily a hit changes it: at 100 % every hit, lower a hit only after the loop has played a while
+  (at 70 %, as first set, most of a beat; at 50 %, two beats), at 0 % never.
+- **EVOLVE** changes it by itself: OFF, or every 16, 8, 4 (as first set), 2 or 1 bars, by the song's place while it
+  plays and at its tempo while it stands.
+- **SPEED** is one of five rates: 1/4X, 1/2X, 1X (as first set: as he made it), 2X, 4X.
+- **SYNC** keeps a loop's bars the song's, at any tempo: where the song is says where the loop is. Off, a loop plays
+  at its own twelve frames a second. A loop's bars are its length at 120 beats a minute: 1, 2, 4 or 8.
+- **CUT** (in ART's place) is how one loop gives way to the next: CUT at once, DISSOLVE dot by dot, BLINDS in upright
+  strips, SCATTER in blocks; the three in a fifth of a second.
+- **MADNESS**: a hit pulls the picture nearer, tears rows of it sideways and pulls its red and blue apart; past 40 %
+  a hit may turn the loop to run backward (the next such turns it back); past two thirds a hard hit shows it in
+  negative for a moment.
+- **PALETTE**, its own twelve: OWN, the loops' colours as he made them; AMBER, MONO, GOLD, GREEN, BONE, RED, the six
+  pairs, in two tones by how light a dot is; HEAT, ICE, NEON, a run of colours from dark to light; NEGATIVE; HUE SPIN,
+  the colours turned round the wheel, once in eight bars, a hit pushing it on.
+- **FREEZE** holds it.
+- **The Move** plays the same loops from a small copy of its own (128 across, sixteen greys, six pictures a second,
+  crossfaded), each loop's greys spread over dark to light for a screen of one colour. The loop, the cut, the speed,
+  SYNC, the tearing, the run backward are the same; of PALETTE it shows NEGATIVE. Its own choice of loop is its own:
+  the page and the Move each take their chances. Without the loops' file the screen says NO LOOPS.
+- The Info box says which loop is playing and what each setting is doing. Every change is spoken: "Loop: SKULL",
+  "Cut: DISSOLVE", "Speed: double", "Evolve: every 4 bars", "Palette: HEAT".
+
+**His look, kept.** His export does three things to a picture: makes its pixels (size 2), changes its tone, and puts
+each channel to eight levels through a four by four pattern. The loops' film has the first two in it and is kept in
+smooth colour (one film of all nineteen, 320 by 132, 2016 frames); the page does the third itself, at the size it
+shows, after PALETTE has changed the colours. So every palette but the six pairs is in the machine's eight levels a
+channel, as his own is, and a picture is patterned in the page's own dots at any size. Compared with his export of
+the same frame, the page's OWN differs only in which of two neighbouring levels a dot near a threshold falls to (the
+film is compressed): seen side by side, not told apart.
+
+**How loops are brought in.** `tools/loops.json` lists the clips and their names, in order. `python3
+tools/loops_bake.py CLIPS_FOLDER` (it needs numpy and PIL) reads each clip's frames and look and writes
+`web/loops/loops.mp4` (the page's, 8.9 MB), `web/loops/loops.fdz` (the Move's, 3.3 MB), `web/js/zoetab.js` and
+`core/zoe_tab.h` (the loops' table for each). A loop is whole bars of 24 frames; a clip made at another pixel size
+keeps its larger blocks. To add or take away a loop: change the list, bake, build. Thirty-one names is the most
+(`SC_SHAPEMAX`); nineteen are in.
+
+**Mine to say.** He left the design to me ("get creative"), so all of this is his to change: the name ZOETROPE; the
+loops' names (from what each shows; his files are named by time and motion); LOOP in SHAPE's place and CUT in ART's;
+what REACT, EVOLVE and MADNESS mean here; the four cuts; the five rates and that SPEED is steps; SYNC; a loop's bars
+taken from its length at 120 and not from the bars written in the clip (some were made at 240, where two bars are
+two seconds); the twelve palettes and their order; that no machine's name is in the product (his own colours are
+OWN); the levelling of the Move's greys. The loops are his own work; what terms they go out under is his to say, as
+the film's (169), and no licence text was written for them. The package grows by about 12 MB.
+Not done: SPEED has no setting that runs backward by choice (MADNESS does it by chance); palettes do not fade from
+one to the next as LIGHTHOUSE's do.
+
+**Seen.** `fdSelfTest.zoetrope()` on a fresh silent page, all passing: the loops load (2016 frames); VINYL named is
+the loop in the picture; every dot of OWN is one of the eight levels in each channel; it plays at 12 frames a second,
+48 at 4X and 3 at 1/4X, and stands under FREEZE; each of the six pairs is two colours and no more, the other six in
+the eight levels, NEGATIVE as light as OWN is dark; a loop named stays under four notes (four hits); in AUTO with
+REACT at 100 % four notes are four changes to four other loops, and with REACT at 0 % none; NEXT goes to the one
+after; DISSOLVE is seen part way and ends on the new loop; EVOLVE at 1 BAR changes it by itself in two and a half
+seconds; SYNC on, it moves; the lists have 21, 12, 4 and 10; the device is 479 wide open. The pictures above were
+taken from that page and looked at. `tools/basicstest.c`: six lines on the kind, its words, its limits, the rates and
+bars, NEXT counted twice, a loop not carried into FEVER DREAM nor a scene into ZOETROPE. `tests/zoetrope170.txt` in
+the simulator: the kind reached and said, past the last it stays, a loop drawn (`lit`), a note changes it, LOOP to
+NEXT, STATION and SKULL, CUT, SPEED and EVOLVE said in their own words, PALETTE to NEGATIVE (shot) and HUE SPIN, a
+lock of PALETTE on a step. `tests/lighthouse169.txt` no longer turns KIND past LIGHTHOUSE: ZOETROPE is there.
+Not seen: on the Move's own screen (the simulator's only); an iPhone or iPad; Safari; a long session's memory.
+`make check`: 1423 ok, all passed.
+
+### 170b. More of it, the owner's asks the same night
+
+The owner, of the first build: "There should be an option to randomly select the cut mode and also some morphing
+palette modes, differentiating the 1-bit modes and the hue modes. Also options so like a note would cause color change
+and a chord would cause the loop to jump. There should also be a random loop mode so it plays them randomly instead of
+just cycling. There should also be a mode that both tracks notes and frequency." Then: "The options label should be an
+icon which would look more nice." And: "When using the own pallete, it looks like there may be some anti-aliasing,
+blurring on the video, the video should use a nearest neighbor algo to keep it looking chunky pixeling. And maybe offer
+option to make more chunky pixely."
+
+What was built. SCOPE has sixteen values and no room for more, so three of WAVE's, which ZOETROPE had no use for, are
+its own in this kind (their ranges were already right): TRIGGER is HITS, CHANNEL is MORPH, GAIN is PIXEL.
+
+- **CUT** has a fifth, RANDOM: each change takes one of the four by chance.
+- **LOOP** has a third, RANDOM (after AUTO and NEXT, before the names): as AUTO, and each time the loop has played its
+  length another plays by chance. A loop saved by name in the build of a few hours before is now the loop one before it
+  (the list grew by one in front of the names; no project of that build is known to exist but the owner's own tries).
+- **HITS** (COLOUR, LOOP, BOTH, CHORD; LOOP is as it was): what a hit changes. In CHORD the track's notes are heard
+  whatever FOLLOWS says and are waited on a twentieth of a second: one note changes the colour, two or more together
+  the loop; the sound's hits then change nothing (they still bend the picture).
+- A **change of colour**: a two-tone palette goes to the next pair, a colour palette is turned a sixth of the way round
+  the wheel, both glided. On the Move's one colour, light and dark turn about. Choosing a palette, or HITS put back to
+  LOOP, lets those changes go: OWN is his colours again.
+- **PALETTE** has two more: MORPH 1 BIT (through the six pairs) and MORPH HUE (through OWN, HEAT, ICE, NEON), each to
+  the next in **MORPH**'s bars (1 to 32, 4 as first set). HUE SPIN turns once in twice MORPH's bars (eight as before, at
+  4). A strip under the two lists shows the colours as they are now.
+- **FOLLOWS** has a fifth in this kind only, ALL: the notes are hits, and the bass and the highs are each watched for
+  hits by themselves; the bass pulls the picture nearer and the highs tear it and pull its colours apart.
+- **PIXEL** (1X, 2X, 4X, 8X; on the Move 1 to 4 dots): how large the pixels are. Each is one colour, hard-edged, and
+  the pattern is by pixel, so on the Move a pixel is all lit or all dark.
+- **Hard pixels.** The blur he saw was real and had two causes: the film was 320 by 132, where a film keeps colour at
+  half its size, and the page drew it at whatever size the box was, smoothed. Now the film is each of the loops'
+  pixels two by two (640 by 264; 18 MB where it was 9), the page reads it back to 320 by 132, does the palette and the
+  pattern pixel by pixel, and draws each pixel as a whole number of dots, never smoothed: one dot a pixel in the device
+  at 1X, the middle kept and the edges left out where the room is not a whole number of them.
+- **OPTIONS** is three small sliders and the fold arrow, in every SCOPE kind, where the word was written downward.
+- The settings are three columns under five knobs (what is heard and what a hit does; the loops; the colours); the
+  device is 543 wide open, which is what fits beside a sound's devices in the page as tested.
+
+A fault found by its own test and mended: with the loop running backward (MADNESS), RANDOM changed the loop every
+frame; a round is now the loop's length played, either way.
+
+Mine to say, not asked: HITS, MORPH and PIXEL sit on WAVE's values (a preset or lock of TRIGGER, CHANNEL or GAIN made
+in WAVE means something else if KIND is then turned to ZOETROPE); a chord is two or more notes within a twentieth of a
+second; a change of colour is let go when a palette is chosen; PIXEL on the Move counts dots (1 to 4), not the page's
+1, 2, 4, 8.
+
+Tests: `tools/basicstest.c` `scope_zoe` (seven lines: the new words and counts, HITS, MORPH, PIXEL, FOLLOWS's fifth
+here and nowhere else); `tests/zoetrope170.txt` hears HITS, MORPH, PIXEL (and shoots it large), FOLLOWS to ALL, LOOP
+RANDOM, CUT RANDOM, PALETTE to MORPH HUE; the page's `fdSelfTest.zoetrope()` adds: COLOUR changes the colour and not
+the loop, CHORD tells one note from three, ALL's menu and hits, RANDOM's rounds (a few, not one a frame), RANDOM cut's
+ways, both morphs moving, 8X's rows a third as busy and no run under eight dots, the lists and the strip. Pictures:
+`docs/shots170/zoetrope-options.png`, `zoetrope-move-pixel.png`.
+Not seen: the Move's own screen; an iPhone or iPad; Safari; how the 18 MB film loads over the Move's Wi-Fi.
+`make check`: 1424 ok, all passed.
