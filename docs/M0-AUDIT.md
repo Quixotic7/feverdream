@@ -9555,3 +9555,20 @@ Left as they are, being choices or another's code: EVIL GENIUS's chip read once 
 own), FM TONE's stray tones (FIZZ's voice, kept as FIZZ has it), JUNE's hiss, the sounds that ignore velocity at INIT.
 What the review asks for that is new (a grain size for LOOP's WARP, stereo and a ringing filter for SUB, velocity to
 brightness for PLUCK, a click and an upward sweep for DRUM, a carrier ratio for FM) waits for a design.
+
+## 174. Two faults a review of the MIDI effects found, mended
+
+Both measured by the review session and decided by the owner on 12 Dec 2026.
+
+- **RAKE, WIND and CHIMES: the pendulums never met.** A crossing knocked a pendulum by `0.6 * speed / markers`, about
+  0.03 of the ring at two turns a second, against 0.167 between neighbours: WIND gave no note under 16 turns a second,
+  and CHIMES only the pick's own. Now a knock swings a pendulum by the same share of its room whatever its pitch
+  (`RK_KNOCK`, times the pendulum's own speed, no harder than six turns a second's), and how hard two meet is told by
+  how far out they swing. Three keys, no friction, 5 s: WIND 0, 46, 94 and 150 notes at 1, 2, 4 and 8 turns a second
+  (was 0, 0, 0, 0); CHIMES 30, 106, 214, 390 (the pick alone: 30, 60, 120, 240). Under its LFO alone at full depth,
+  WIND gives 44 notes in 10 s (was 0). The start is steep: just under the knock chosen, two and four turns give none.
+- **RANDOM NOTE, DELAY: a key let go before its delay was up never sounded.** Eight sixteenth-long steps with DELAY at
+  1/16 gave nothing. Now the note begins when its delay is up and lasts as long as its key was down, times LENGTH
+  (state 4 in `rn_ent`). Eight short keys: eight notes, each ended.
+
+`tools/mfxtest.c` holds both (`make mfx-test`).

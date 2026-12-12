@@ -569,6 +569,23 @@ int main(void)
         run(2.2), PAD(0, 60, 0), run(0.05);
         snprintf(d, sizeof d, "%d at once; %s", i, seen(at));
         ok("RANDOM NOTE: DELAY holds the note back, and it still ends", count_ons(at, 60) == 1 && sounding(at) == 0, d);
+        {   /* a key shorter than its delay (docs/M0-AUDIT.md 174): the note still plays, as long as the key was down */
+            int early, n;
+            SETV(0, 0, 7, 7), SETV(0, 0, 8, 7);         /* DELAY 1/16 to 1/16: 0.125 s at 120 */
+            at = nev;
+            PAD(0, 60, 100), run(0.06), PAD(0, 60, 0), run(0.03);
+            early = count_ons(at, 60);
+            run(0.07), n = count_ons(at, 60), i = sounding(at);
+            run(0.12);
+            snprintf(d, sizeof d, "%d before its delay was up, %d after; sounding %d then, %d later", early, n, i, sounding(at));
+            ok("RANDOM NOTE: a key let go before its delay is up still plays, for as long as it was down", early == 0 && n == 1 && i == 1 && sounding(at) == 0, d);
+            at = nev;
+            for (i = 0; i < 8; i++)                     /* eight short keys a sixteenth apart */
+                PAD(0, 62, 100), run(0.06), PAD(0, 62, 0), run(0.065);
+            run(0.4);
+            snprintf(d, sizeof d, "%d of 8", count_ons(at, 62));
+            ok("RANDOM NOTE: eight short keys with DELAY at 1/16 are eight notes, each ended", count_ons(at, 62) == 8 && sounding(at) == 0, d);
+        }
     }
 
     /* ---- SELECT (2.5) */
@@ -767,6 +784,30 @@ int main(void)
         at = nev, run(1.5);
         snprintf(d, sizeof d, "%s", seen(at));
         ok("RAKE: stopped, nothing more sounds, and what sounded has ended", count_ons(at, -1) == 0 && sounding(0) == 0, d);
+    }
+    {   /* WIND and CHIMES (docs/M0-AUDIT.md 174): the pendulums meet at a hand's speeds */
+        static const int turns[4] = { 1, 2, 4, 8 };
+        int e, k, n[2][4], strum[4], lfo;
+        for (e = 0; e < 3; e++)
+            for (k = 0; k < 4; k++) {
+                int at;
+                fresh();
+                ADD(0, MZ_RAKE), SETV(0, 0, 0, e == 0 ? 3 : e == 1 ? 2 : 0), SETV(0, 0, 3, 0);      /* WIND, CHIMES, STRUM; no friction */
+                PAD(0, 60, 100), PAD(0, 64, 100), PAD(0, 67, 100), run(0.05);
+                PAD(0, 60, 0), PAD(0, 64, 0), PAD(0, 67, 0);
+                at = nev;
+                BLOB(0, 0, 1, turns[k] * 1000), BLOB(0, 0, 0, 1), run(5.0);
+                if (e < 2) n[e][k] = count_ons(at, -1); else strum[k] = count_ons(at, -1);
+            }
+        fresh();
+        ADD(0, MZ_RAKE), SETV(0, 0, 0, 3), SETV(0, 0, 8, 1.0f);
+        PAD(0, 60, 100), PAD(0, 64, 100), PAD(0, 67, 100), run(0.05);
+        PAD(0, 60, 0), PAD(0, 64, 0), PAD(0, 67, 0);
+        k = nev, run(10.0), lfo = count_ons(k, -1);
+        snprintf(d, sizeof d, "in 5 s at 1, 2, 4, 8 turns a second: WIND %d %d %d %d; CHIMES %d %d %d %d; STRUM %d %d %d %d; WIND under its LFO alone, 10 s: %d", n[0][0], n[0][1], n[0][2], n[0][3],
+                 n[1][0], n[1][1], n[1][2], n[1][3], strum[0], strum[1], strum[2], strum[3], lfo);
+        ok("RAKE WIND: its pendulums meet from two turns a second, and more the faster", n[0][1] >= 3 && n[0][2] > n[0][1] && n[0][3] >= n[0][2], d);
+        ok("RAKE CHIMES: more than the pick's own notes, from two turns a second", n[1][1] > strum[1] && n[1][2] > strum[2] && n[1][3] > strum[3], d);
     }
     fresh();
     {

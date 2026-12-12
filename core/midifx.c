@@ -1314,7 +1314,8 @@ static int cd_view(const void *st, uint8_t *o)          /* the last chord: how m
  * late and long; the note's end ends it. A note that fails CHANCE goes through as it came */
 enum { RN_NMIN, RN_NMAX, RN_OMIN, RN_OMAX, RN_VMIN, RN_VMAX, RN_LEN, RN_DMIN, RN_DMAX, RN_CHANCE };
 #define RNN 16
-typedef struct { uint8_t key, p, vel, state; int mult; int64_t at, start; } rn_ent;   /* state 1: waiting to start at `at`; 2 sounding; 3 ending at `at` */
+typedef struct { uint8_t key, p, vel, state; int mult; int64_t at, start; } rn_ent;   /* state 1: waiting to start at `at` (start: when its key went down); 2 sounding; 3 ending at `at`;
+                                                                                       * 4: waiting to start at `at`, its key already up (start: how long it was down) */
 typedef struct { rn_ent e[RNN]; } rn_st;
 _Static_assert(sizeof(rn_st) <= FD_ZST, "a random note's state fits its room");
 static const uint8_t RN_DEN[17] = { 0, 64, 48, 40, 32, 24, 20, 16, 12, 10, 8, 6, 5, 4, 3, 2, 1 };
@@ -1349,10 +1350,10 @@ static void rn_note(void *st, const float *v, const fd_znote *in, fd_zout *out)
     if (!in->vel) {
         for (i = 0; i < RNN; i++) {
             rn_ent *e = &r->e[i];
-            if (!e->state || e->key != in->pitch || e->state == 3)
+            if (!e->state || e->key != in->pitch || e->state >= 3)
                 continue;
-            if (e->state == 1)
-                e->state = 0;                           /* not begun yet: never begins */
+            if (e->state == 1)                          /* not begun yet: it still begins when its delay is up, and lasts as long as its key was down (docs/M0-AUDIT.md 174) */
+                e->state = 4, e->start = Q.tick - e->start < 1 ? 1 : Q.tick - e->start;
             else if (e->mult > 1)
                 e->state = 3, e->at = e->start + (Q.tick - e->start) * e->mult;
             else
@@ -1386,7 +1387,7 @@ static void rn_note(void *st, const float *v, const fd_znote *in, fd_zout *out)
         } else if (d1 > 0 || d2 > 0)                    /* one: up to that long */
             delay = (int64_t)((float)ARP_WHOLE / (float)RN_DEN[d1 > 0 ? d1 : d2] * rfl());
         if (delay > 0)
-            e->state = 1, e->at = Q.tick + delay;
+            e->state = 1, e->at = Q.tick + delay, e->start = Q.tick;
         else
             rn_start(e, out);
     }
@@ -1400,6 +1401,11 @@ static void rn_tick(void *st, const float *v, int64_t from, int64_t to, fd_zout 
         rn_ent *e = &r->e[i];
         if (e->state == 1 && e->at < to)
             rn_start(e, out);
+        else if (e->state == 4 && e->at < to) {         /* its key came up while it waited: for as long as the key was down, times LENGTH */
+            const int64_t held = e->start;
+            rn_start(e, out);
+            e->state = 3, e->at = e->start + held * (e->mult > 1 ? e->mult : 1);
+        }
         else if (e->state == 3 && e->at < to)
             rn_end(e, out);
     }
@@ -2039,6 +2045,14 @@ static float rk_shape(int sh, float ph)
     default: return sinf(6.2831853f * ph);
     }
 }
+/* a pendulum's own speed, by its note's pitch: 0.3 swings a second at the bottom to 3 at the top */
+static float rk_w(int pitch)
+{
+    const float f = 0.3f + (float)(pitch > 36 ? pitch - 36 : 0) / 30.0f;
+    return 6.2831853f * (f > 3 ? 3 : f);
+}
+#define RK_KNOCK 0.34f                  /* found by count: under it pendulums a hand's speed apart never meet; at it, WIND gives 9, 19 and 30 notes a second at 2, 4 and 8 turns a second */
+#define RK_SPMAX 6.0f                   /* .. and no knock is harder than six turns a second's */
 static void rk_tick(void *st, const float *v, int64_t from, int64_t to, fd_zout *out)
 {
     rk_st *r = st;
@@ -2107,13 +2121,13 @@ static void rk_tick(void *st, const float *v, int64_t from, int64_t to, fd_zout 
                 const int m = (k % nm + nm) % nm;
                 if (eng != RE_WIND)
                     rk_sound(r, v, m, vel);
-                if (eng >= RE_CHIMES)
-                    r->pw[m] += (delta > 0 ? 0.6f : -0.6f) * sp / (float)nm;
+                if (eng >= RE_CHIMES)                   /* the pick knocks it: as far out as RK_KNOCK of its room for each turn a second, whatever its pitch (docs/M0-AUDIT.md 174) */
+                    r->pw[m] += (delta > 0 ? RK_KNOCK : -RK_KNOCK) * (sp > RK_SPMAX ? RK_SPMAX : sp) * rk_w(r->mk[m][0]) / (float)nm;
             }
         }
         if (eng >= RE_CHIMES) {                         /* the pendulums swing, each by its pitch; two that meet both sound */
             for (k = 0; k < nm; k++) {
-                const float f = 0.3f + (float)(r->mk[k][0] > 36 ? r->mk[k][0] - 36 : 0) / 30.0f, w = 6.2831853f * (f > 3 ? 3 : f);
+                const float w = rk_w(r->mk[k][0]);
                 r->pw[k] += (-w * w * r->px[k] - 1.5f * r->pw[k]) * dt;
                 r->px[k] += r->pw[k] * dt;
                 if (r->cool[k] > 0)
@@ -2123,7 +2137,7 @@ static void rk_tick(void *st, const float *v, int64_t from, int64_t to, fd_zout 
                 const int j = (k + 1) % nm;
                 const float gap = ((float)(k + 1) / (float)nm + r->px[j]) - ((float)k / (float)nm + r->px[k]);
                 if (gap < 0.15f / (float)nm && r->cool[k] <= 0 && r->cool[j] <= 0) {
-                    const float hit = fabsf(r->pw[k] - r->pw[j]) * (float)nm, t2 = r->pw[k];
+                    const float hit = fabsf(r->pw[k] - r->pw[j]) * (float)nm * 2.0f / (rk_w(r->mk[k][0]) + rk_w(r->mk[j][0])), t2 = r->pw[k];     /* how hard: by how far out they swing, not by their pitch */
                     const int hv = (int)(30.0f + 60.0f * hit) > 127 ? 127 : (int)(30.0f + 60.0f * hit);
                     rk_sound(r, v, k, hv), rk_sound(r, v, j, hv);
                     r->pw[k] = r->pw[j], r->pw[j] = t2, r->cool[k] = r->cool[j] = 0.12f;
