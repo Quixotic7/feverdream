@@ -10,126 +10,123 @@
 <body>
 <header class="bar"><div class="wrap">
   <a class="logo" href="./">FEVER<b>DREAM</b></a>
-  <nav aria-label="Site">
-    <a class="btn c1" href="./">Home</a>
-    <a class="btn c3" href="install.html" aria-current="page">Install</a>
-    <a class="btn c4" href="manual.html">Manual</a>
-    <a class="btn c6" href="https://github.com/Quixotic7/feverdream">Source</a>
-  </nav>
-  <span class="chip" aria-hidden="true"><i class="l1"></i><i class="l1"></i><i class="l2"></i><i class="l3"></i><i></i><i></i></span>
+  <nav aria-label="Site"><span class="seg">
+    <a class="btn" href="./">Home</a>
+    <a class="btn" href="install.html" aria-current="page">Install</a>
+    <a class="btn" href="manual.html">Manual</a>
+  </span></nav>
+  <a class="out" href="https://github.com/Quixotic7/feverdream">Source</a>
 </div></header>
 
 <main class="wrap">
   <section>
-    <p class="kicker c3">Download and install</p>
-    <h1>Get the beta</h1>
-    <div class="panel c3 lit" style="margin-top:16px">
+    <h1>Download and install</h1>
+    <div class="panel mt24">
       <div class="name"><span>The newest beta</span><span class="tag" id="dlState">checking GitHub</span></div>
       <div class="rel">
-        <div><div class="num" id="dlNum">13</div><div class="dim" id="dlDay">12 DEC 2026</div></div>
+        <div><div class="num" id="dlNum">13</div><div class="mute mt8" id="dlDay">12 DEC 2026</div></div>
         <div>
           <p class="big" id="dlTitle">LIGHTHOUSE and ZOETROPE in SCOPE; releases built by GitHub</p>
-          <div class="row">
-            <a class="btn big c3 on" id="dlFile" href="https://github.com/Quixotic7/feverdream/releases/download/beta-13/feverdream-module.tar.gz">Download</a>
-            <a class="btn mid c2" id="dlNotes" href="https://github.com/Quixotic7/feverdream/releases/tag/beta-13">Release notes</a>
+          <div class="row mt16">
+            <a class="btn big go" id="dlFile" href="https://github.com/Quixotic7/feverdream/releases/download/beta-13/feverdream-module.tar.gz">Download</a>
+            <a class="btn big" id="dlNotes" href="https://github.com/Quixotic7/feverdream/releases/tag/beta-13">Release notes</a>
           </div>
-          <p class="dim" style="margin-top:10px"><code>feverdream-module.tar.gz</code> <span id="dlSize">about 45 MB</span>. Keep it as it is: do not unpack it. <a id="dlSha" href="https://github.com/Quixotic7/feverdream/releases/download/beta-13/feverdream-module.tar.gz.sha256">Its SHA-256</a>.</p>
+          <p class="mt16"><code>feverdream-module.tar.gz</code>, <span id="dlSize">about 45 MB</span>. Keep it packed. <a id="dlSha" href="https://github.com/Quixotic7/feverdream/releases/download/beta-13/feverdream-module.tar.gz.sha256">Its SHA-256</a></p>
+          <p>A beta can have faults, and a later one can change how things work. Keep copies of projects you care about.</p>
         </div>
       </div>
     </div>
-    <p class="note" style="margin-top:12px">This is a beta. It can have faults, and a later beta can change how things work. Keep copies of projects you care about.</p>
   </section>
 
   <section>
     <h2>What you need</h2>
-    <div class="grid g3">
-      <div class="panel c1"><div class="name">An Ableton Move</div><p>Fever Dream runs on the Move itself, in place of Move's own software while it is open. Move's software and sets are left as they are.</p></div>
-      <div class="panel c6"><div class="name">Schwung on it</div><p><a href="https://github.com/charlesvestal/schwung">Schwung</a> is the free host that lets a Move run added software. Fever Dream is installed and started through it.</p></div>
-      <div class="panel c4"><div class="name">A computer on the same network</div><p>To send the file to the Move, and later to open Fever Dream's page. The Move must be on your Wi-Fi.</p></div>
-    </div>
+    <dl class="ctl">
+      <dt>An Ableton Move</dt><dd>Fever Dream runs on the Move itself, in place of Move's own software while it is open. Move's software and sets are left as they are.</dd>
+      <dt>Schwung on it</dt><dd><a href="https://github.com/charlesvestal/schwung">Schwung</a> is the free host that lets a Move run added software. Fever Dream is installed and started through it.</dd>
+      <dt>A computer</dt><dd>On the same Wi-Fi as the Move, to send it the file and later to open Fever Dream's page.</dd>
+    </dl>
   </section>
 
   <section>
     <h2>Install it</h2>
     <p class="dim">Six steps, about ten minutes the first time. Tick each as you go; the page remembers.</p>
-    <ol class="todo" id="todo">
-      <li data-k="schwung"><button class="tick c6" aria-label="Step 1 done"></button>
-        <div class="panel c6"><div class="name">Put Schwung on the Move</div>
+    <ol class="todo mt16" id="todo">
+      <li data-k="schwung"><button class="tick" aria-label="Step 1 done"></button>
+        <div class="panel"><div class="name">Put Schwung on the Move</div>
           <p>Skip this if <a href="http://move.local:7700">move.local:7700</a> already opens Schwung Manager.</p>
           <p>Otherwise download the <a href="https://github.com/charlesvestal/schwung-installer/releases/latest">Schwung Installer</a> for your computer, run it and follow it. Schwung's own <a href="https://schwung.dev/manual.html">manual</a> covers it in full.</p></div></li>
-      <li data-k="file"><button class="tick c3" aria-label="Step 2 done"></button>
-        <div class="panel c3"><div class="name">Download Fever Dream</div>
-          <p>Press <a class="dlLink" href="https://github.com/Quixotic7/feverdream/releases/download/beta-13/feverdream-module.tar.gz">Download</a>. You get one file, <code>feverdream-module.tar.gz</code>. Leave it packed. If your browser unpacks downloads by itself (Safari does), turn that off or use the packed copy.</p></div></li>
-      <li data-k="manager"><button class="tick c4" aria-label="Step 3 done"></button>
-        <div class="panel c4"><div class="name">Send it with Schwung Manager</div>
+      <li data-k="file"><button class="tick" aria-label="Step 2 done"></button>
+        <div class="panel"><div class="name">Download Fever Dream</div>
+          <p><a class="dlLink" href="https://github.com/Quixotic7/feverdream/releases/download/beta-13/feverdream-module.tar.gz">Download</a> the one file, <code>feverdream-module.tar.gz</code>, and leave it packed. If your browser unpacks downloads by itself (Safari does), turn that off first.</p></div></li>
+      <li data-k="manager"><button class="tick" aria-label="Step 3 done"></button>
+        <div class="panel"><div class="name">Send it with Schwung Manager</div>
           <ol>
-            <li>Open <a href="http://move.local:7700">http://move.local:7700</a> in a browser.</li>
-            <li>Go to <strong>Modules</strong>.</li>
-            <li>Open <strong>Install Custom Module</strong>.</li>
-            <li>Under <strong>From Tarball</strong>, choose <code>feverdream-module.tar.gz</code>.</li>
+            <li>Open <a href="http://move.local:7700">http://move.local:7700</a> in a browser</li>
+            <li>Go to <strong>Modules</strong></li>
+            <li>Open <strong>Install Custom Module</strong></li>
+            <li>Under <strong>From Tarball</strong>, choose <code>feverdream-module.tar.gz</code></li>
             <li>Press <strong>Install from File</strong> and wait until it says it is done. The file is large; give it a minute or two.</li>
           </ol></div></li>
-      <li data-k="start"><button class="tick c1" aria-label="Step 4 done"></button>
-        <div class="panel c1"><div class="name">Start it on the Move</div>
+      <li data-k="start"><button class="tick" aria-label="Step 4 done"></button>
+        <div class="panel"><div class="name">Start it on the Move</div>
           <p>Open Schwung's <strong>Tools</strong> menu: hold <kbd>Shift</kbd>, touch the <kbd>Volume</kbd> knob and press <kbd>Step 13</kbd>. Turn the wheel to <strong>Fever Dream</strong> and press it.</p>
           <p>Move's own software stops, and Fever Dream starts.</p></div></li>
-      <li data-k="page"><button class="tick c5" aria-label="Step 5 done"></button>
-        <div class="panel c5"><div class="name">Open the page</div>
+      <li data-k="page"><button class="tick" aria-label="Step 5 done"></button>
+        <div class="panel"><div class="name">Open the page</div>
           <p>While Fever Dream runs, the Move serves its page. On a computer, tablet or phone on the same network, open <a href="http://move.local:7730">http://move.local:7730</a>.</p>
           <p>The page works the Fever Dream that is running on the Move. The sound comes from the Move.</p></div></li>
-      <li data-k="leave"><button class="tick c7" aria-label="Step 6 done"></button>
-        <div class="panel c7"><div class="name">Leave, and come back</div>
-          <p>Hold <kbd>Shift</kbd> and press <kbd>Step 2</kbd>, then choose <strong>Exit to Move</strong>. The power button opens the same list. In the page it is <strong>FILE &gt; EXIT TO MOVE</strong>.</p>
+      <li data-k="leave"><button class="tick" aria-label="Step 6 done"></button>
+        <div class="panel"><div class="name">Leave, and come back</div>
+          <p>Hold <kbd>Shift</kbd> and press <kbd>Step 2</kbd>, then choose <strong>Exit to Move</strong>. The power button opens the same list. In the page it is <strong>File &gt; Exit to Move</strong>.</p>
           <p>Move's own software comes back. Your project is kept on the Move, and is there the next time you start Fever Dream from Tools.</p></div></li>
     </ol>
-    <div class="row"><button class="btn c2" id="todoClear">Untick all</button><a class="btn c4" href="manual.html#first">What to do first</a></div>
+    <div class="row"><button class="btn" id="todoClear">Untick all</button><a class="btn" href="manual.html#first">What to do first</a></div>
   </section>
 
   <section>
     <h2>Updating</h2>
     <div class="grid g2">
-      <div class="panel c3"><div class="name">A newer beta</div>
+      <div class="panel"><div class="name">A newer beta</div>
         <ol>
-          <li>Exit to Move if Fever Dream is running.</li>
-          <li>Download the new file from this page.</li>
+          <li>Exit to Move if Fever Dream is running</li>
+          <li>Download the new file from this page</li>
           <li>Send it with Schwung Manager, as in step 3. It takes the old one's place.</li>
-          <li>Start Fever Dream from Tools.</li>
+          <li>Start Fever Dream from Tools</li>
         </ol></div>
-      <div class="panel c2"><div class="name">Your projects</div>
+      <div class="panel"><div class="name">Your projects</div>
         <p>What you make is kept on the Move in <code>/data/UserData/feverdream</code>, apart from the program.</p>
-        <p>For a copy on your computer, open the page and use <strong>FILE &gt; EXPORT WITH ITS SOUNDS</strong>: the project as one zip with every sound inside.</p></div>
+        <p>For a copy on your computer, open the page and use <strong>File &gt; Export with its sounds</strong>: the project as one zip with every sound inside.</p></div>
     </div>
-    <p class="dim" style="margin-top:12px">If something does not work: <a href="https://github.com/Quixotic7/feverdream/issues">tell us on GitHub</a>, with the beta's number.</p>
+    <p class="dim mt12">If something does not work, <a href="https://github.com/Quixotic7/feverdream/issues">tell us on GitHub</a>, with the beta's number.</p>
   </section>
 
   <section id="history">
     <h2>Every beta</h2>
     <p class="dim">Pick one to read what it brought. The newest is first.</p>
-    <div class="well c2"><div class="line" id="betaLine" role="tablist" aria-label="Betas"></div></div>
-    <div class="panel c2 lit" id="betaCard" style="margin-top:12px" role="tabpanel" aria-live="polite">
+    <div class="well"><div class="line" id="betaLine" role="tablist" aria-label="Betas"></div></div>
+    <div class="panel mt12" id="betaCard" role="tabpanel" aria-live="polite">
       <div class="name"><span id="bName">BETA</span><span class="tag" id="bDay"></span></div>
       <div class="rel">
         <div><div class="num" id="bNum">13</div></div>
         <div>
-          <ul id="bSummary"></ul>
-          <div id="bMore" class="hide"><h3>In short</h3><ul id="bPoints" class="dim"></ul></div>
-          <div class="row" style="margin-top:8px">
-            <a class="btn c2 on" id="bNotes" href="https://github.com/Quixotic7/feverdream/releases">Full release notes</a>
-            <a class="btn c3" id="bFile" href="#">Download this beta</a>
-            <button class="btn c4" id="bPrev">Older</button><button class="btn c4" id="bNext">Newer</button>
+          <ul id="bSummary" class="lead"></ul>
+          <div id="bMore" class="hide mt16"><h3>In short</h3><ul id="bPoints"></ul></div>
+          <div class="row mt16">
+            <a class="btn" id="bNotes" href="https://github.com/Quixotic7/feverdream/releases">Full release notes</a>
+            <a class="btn" id="bFile" href="#">Download this beta</a>
+            <button class="btn" id="bPrev">Older</button><button class="btn" id="bNext">Newer</button>
           </div>
-          <p class="dim hide" id="bNoFile" style="margin-top:8px">Betas before 13 were not built as files. Their notes say what changed.</p>
+          <p class="mute hide mt8" id="bNoFile">Betas before 13 were not built as files. Their notes say what changed.</p>
         </div>
       </div>
     </div>
-    <p class="dim" style="margin-top:12px">All of them are also on <a href="https://github.com/Quixotic7/feverdream/releases">GitHub's Releases page</a>.</p>
+    <p class="dim mt12">All of them are also on <a href="https://github.com/Quixotic7/feverdream/releases">GitHub's Releases page</a></p>
   </section>
 </main>
 
 <footer><div class="wrap">
   <p>Fever Dream is an independent, unofficial project. It is not made, endorsed or supported by Ableton. Ableton and Move are trademarks of Ableton AG. Software added to a Move is used at your own risk.</p>
   <p>Code under the <a href="https://github.com/Quixotic7/feverdream/blob/main/LICENSE">Mozilla Public License 2.0</a>. The capital face on this site is from Silkscreen, under the <a href="fonts/OFL.txt">SIL Open Font License</a>.</p>
-  <p><a href="https://github.com/Quixotic7/feverdream">github.com/Quixotic7/feverdream</a></p>
 </div></footer>
 <script type="module" src="js/install.js"></script>
 </body>

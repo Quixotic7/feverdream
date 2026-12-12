@@ -10,128 +10,124 @@
 <body>
 <header class="bar"><div class="wrap wide">
   <a class="logo" href="./">FEVER<b>DREAM</b></a>
-  <nav aria-label="Site">
-    <a class="btn c1" href="./">Home</a>
-    <a class="btn c3" href="install.html">Install</a>
-    <a class="btn c4" href="manual.html" aria-current="page">Manual</a>
-    <a class="btn c6" href="https://github.com/Quixotic7/feverdream">Source</a>
-  </nav>
-  <span class="chip" aria-hidden="true"><i class="l1"></i><i class="l1"></i><i class="l2"></i><i class="l3"></i><i></i><i></i></span>
+  <nav aria-label="Site"><span class="seg">
+    <a class="btn" href="./">Home</a>
+    <a class="btn" href="install.html">Install</a>
+    <a class="btn" href="manual.html" aria-current="page">Manual</a>
+  </span></nav>
+  <a class="out" href="https://github.com/Quixotic7/feverdream">Source</a>
 </div></header>
 
 <div class="wrap wide manual">
   <nav class="side" aria-label="Manual" id="side">
-    <a class="btn c2" href="#first">Start</a>
-    <a class="btn c1" href="#ideas">The ideas</a>
-    <a class="btn c4" href="#page">The page</a>
-    <a class="btn c7" href="#move">On the Move</a>
-    <a class="btn c3" href="#devices">Devices</a>
+    <a class="btn" href="#first">Start</a>
+    <a class="btn" href="#ideas">The ideas</a>
+    <a class="btn" href="#page">The page</a>
+    <a class="btn" href="#move">On the Move</a>
+    <a class="btn" href="#devices">Devices</a>
   </nav>
 
   <main>
-    <section id="first" style="padding-top:0">
-      <p class="kicker c2">The manual</p>
+    <section id="first">
       <h1>How it works</h1>
-      <p class="big" style="margin-top:16px">Fever Dream is one instrument with two faces. On the Move you play it with pads, steps, knobs and the wheel. In a browser it is a whole page of tracks, clips and devices. Both work the same project.</p>
+      <p class="big mt16">Fever Dream is one instrument with two faces. On the Move you play it with pads, steps, knobs and the wheel. In a browser it is a whole page of tracks, clips and devices. Both work the same project.</p>
       <p class="dim">It is a beta. This manual says what is built now; where the Move and the page differ, it says so.</p>
-      <div class="grid g2" style="margin-top:12px">
-        <div class="panel c7 lit"><div class="name">First minutes on the Move</div>
+      <div class="grid g2 mt12">
+        <div class="panel"><div class="name">First minutes on the Move</div>
           <ol>
-            <li>Start Fever Dream from Schwung's Tools menu (<a href="install.html">install</a>).</li>
+            <li>Start Fever Dream from Schwung's Tools menu (<a href="install.html">install</a>)</li>
             <li>Press <kbd>Play</kbd>. A project is playing.</li>
-            <li>Press a track button to choose a track, and play its pads.</li>
+            <li>Press a track button to choose a track, and play its pads</li>
             <li>Press pads, then a step: the notes are on that step.</li>
             <li>Hold a step and turn a knob: that value is locked on that step.</li>
-            <li><kbd>Shift</kbd> + <kbd>Step 2</kbd>, then Exit to Move, leaves.</li>
+            <li><kbd>Shift</kbd> + <kbd>Step 2</kbd>, then Exit to Move, leaves</li>
           </ol></div>
-        <div class="panel c4 lit"><div class="name">First minutes in the page</div>
+        <div class="panel"><div class="name">First minutes in the page</div>
           <ol>
-            <li>Open <a href="http://move.local:7730">move.local:7730</a> while Fever Dream runs on the Move.</li>
-            <li>Click the page once, then press <kbd>Space</kbd> to play.</li>
+            <li>Open <a href="http://move.local:7730">move.local:7730</a> while Fever Dream runs on the Move</li>
+            <li>Click the page once, then press <kbd>Space</kbd> to play</li>
             <li>Click a clip's triangle to launch it; a scene's to launch a row.</li>
             <li>Click a track's name. Its devices are along the bottom.</li>
             <li>Point at anything: the Info box at the lower left says what it is.</li>
-            <li>Play notes with the keys <kbd>A</kbd> to <kbd>K</kbd>.</li>
+            <li>Play notes with the keys <kbd>A</kbd> to <kbd>K</kbd></li>
           </ol></div>
       </div>
     </section>
 
     <section id="ideas">
-      <p class="kicker c1">The ideas</p>
       <h2>A track is a chain</h2>
       <p>A project has eight tracks. Each track is a row of separate devices, and the sound runs through them from left to right. Pick a link to read what it does.</p>
       <div class="chain" id="chain" role="tablist" aria-label="A track's chain"></div>
       <div class="panel lit" id="chainCard" role="tabpanel" aria-live="polite"><div class="name"><span id="chainName"></span><span class="tag" id="chainCount"></span></div><p id="chainText"></p><a class="btn" id="chainLink" href="#devices">See them</a></div>
 
-      <h2 style="margin-top:28px">Four kinds of track</h2>
+      <h2 class="sub">Four kinds of track</h2>
       <p>What a track is decides its instrument. On the Move it is <kbd>Shift</kbd> + <kbd>Step 4</kbd>; in the page, EDIT &gt; KIND OF TRACK. The track's clips and effects are kept; its sound is replaced.</p>
-      <div class="row" id="kinds" role="tablist" aria-label="Kinds of track" style="margin-bottom:12px"></div>
-      <div class="panel lit" id="kindCard" role="tabpanel" aria-live="polite"><div class="name" id="kindName"></div><p id="kindText"></p></div>
+      <div class="seg mb12" id="kinds" role="tablist" aria-label="Kinds of track"></div>
+      <div class="panel" id="kindCard" role="tabpanel" aria-live="polite"><div class="name" id="kindName"></div><p id="kindText"></p></div>
 
-      <h2 style="margin-top:28px">Clips and scenes</h2>
+      <h2 class="sub">Clips and scenes</h2>
       <div class="grid g2">
-        <div class="panel c3"><div class="name">A clip</div><p>A clip is a loop of steps that belongs to one track. A track plays one of its clips at a time. A clip on an audio track holds a sound instead of notes.</p><p>A clip can be many pages of sixteen steps long, and its length is its own: clips of different lengths turn against each other.</p></div>
-        <div class="panel c2"><div class="name">A scene</div><p>A scene is a row of clips across all eight tracks. Launching a scene launches its row together. A project shows up to sixteen scenes.</p><p>In the page, the Arrange view lays clips along a timeline of bars instead.</p></div>
+        <div class="panel"><div class="name">A clip</div><p>A clip is a loop of steps that belongs to one track. A track plays one of its clips at a time. A clip on an audio track holds a sound instead of notes.</p><p>A clip can be many pages of sixteen steps long, and its length is its own: clips of different lengths turn against each other.</p></div>
+        <div class="panel"><div class="name">A scene</div><p>A scene is a row of clips across all eight tracks. Launching a scene launches its row together. A project shows up to sixteen scenes.</p><p>In the page, the Arrange view lays clips along a timeline of bars instead.</p></div>
       </div>
 
-      <h2 style="margin-top:28px">Steps and locks</h2>
+      <h2 class="sub">Steps and locks</h2>
       <div class="grid g2">
-        <div class="panel c1"><div class="name">A step</div><p>A step holds notes, and things about them: velocity, length, chance, a condition, a ratchet, micro timing. The sixteen steps of the chosen clip's page are always in reach: the Move's sixteen step buttons, and the row under the devices in the page.</p></div>
-        <div class="panel c7"><div class="name">A lock</div><p>A lock is a control's value written on one step. While that step plays, the control has that value; after it, the control goes back. Hold a step and move the control. A locked control shows a lock sign, and a step with locks shows them as ghost values.</p></div>
+        <div class="panel"><div class="name">A step</div><p>A step holds notes, and things about them: velocity, length, chance, a condition, a ratchet, micro timing. The sixteen steps of the chosen clip's page are always in reach: the Move's sixteen step buttons, and the row under the devices in the page.</p></div>
+        <div class="panel"><div class="name">A lock</div><p>A lock is a control's value written on one step. While that step plays, the control has that value; after it, the control goes back. Hold a step and move the control. A locked control shows a lock sign, and a step with locks shows them as ghost values.</p></div>
       </div>
 
-      <h2 style="margin-top:28px">Projects and sounds</h2>
+      <h2 class="sub">Projects and sounds</h2>
       <div class="grid g2">
-        <div class="panel c4"><div class="name">A project is a folder</div><p>A project points at the sounds it plays where they are. It stores only what you recorded, resampled or changed. EXPORT WITH ITS SOUNDS makes one zip with everything inside, to move or to keep.</p></div>
-        <div class="panel c8"><div class="name">It says what it does</div><p>Every view and every change is words first. The Move's screen draws them and can speak them: Speech is Off, On, or Jog Wheel (<kbd>Shift</kbd> + <kbd>Step 2</kbd>). The page writes them in its status line and its Info box.</p></div>
+        <div class="panel"><div class="name">A project is a folder</div><p>A project points at the sounds it plays where they are. It stores only what you recorded, resampled or changed. EXPORT WITH ITS SOUNDS makes one zip with everything inside, to move or to keep.</p></div>
+        <div class="panel"><div class="name">It says what it does</div><p>Every view and every change is words first. The Move's screen draws them and can speak them: Speech is Off, On, or Jog Wheel (<kbd>Shift</kbd> + <kbd>Step 2</kbd>). The page writes them in its status line and its Info box.</p></div>
       </div>
     </section>
 
     <section id="page">
-      <p class="kicker c4">In a browser</p>
       <h2>The page</h2>
       <p>The Move serves the page at <a href="http://move.local:7730">http://move.local:7730</a> while Fever Dream runs. It is laid out like a desktop workstation. Pick a part of the picture, or a name under it.</p>
-      <div class="well c4"><div class="shot" id="shot"><img src="img/page.png" width="1100" height="550" alt="The Fever Dream page. The parts named under this picture are marked on it."></div></div>
-      <div class="row" id="spots" role="tablist" aria-label="Parts of the page" style="margin:12px 0"></div>
-      <div class="panel c4 lit" id="spotCard" role="tabpanel" aria-live="polite"><div class="name" id="spotName"></div><div id="spotText"></div></div>
+      <div class="well"><div class="shot" id="shot"><img src="img/page.png" width="1100" height="550" alt="The Fever Dream page. The parts named under this picture are marked on it."></div></div>
+      <div class="row mt12 mb12" id="spots" role="tablist" aria-label="Parts of the page"></div>
+      <div class="panel" id="spotCard" role="tabpanel" aria-live="polite"><div class="name" id="spotName"></div><div id="spotText"></div></div>
 
-      <h2 style="margin-top:28px">Working in it</h2>
+      <h2 class="sub">Working in it</h2>
       <div class="grid g2">
-        <div class="panel c1"><div class="name">Devices</div><ul>
-          <li>Each device has fold, swap and power in its header.</li>
-          <li>Change a device's kind by swapping it, or by dragging another in from the browser.</li>
-          <li>Drag an effect's header to move it along the chain.</li>
+        <div class="panel"><div class="name">Devices</div><ul>
+          <li>Each device has fold, swap and power in its header</li>
+          <li>Change a device's kind by swapping it, or by dragging another in from the browser</li>
+          <li>Drag an effect's header to move it along the chain</li>
           <li>Click a device's body to choose it. The Info box then shows its help.</li>
           <li>Drag on a device's picture: most have one, and it is the quick way to its main values.</li></ul></div>
-        <div class="panel c7"><div class="name">Step locks</div><ul>
-          <li>In the DEVICES tab the chosen clip's steps run under the devices.</li>
+        <div class="panel"><div class="name">Step locks</div><ul>
+          <li>In the DEVICES tab the chosen clip's steps run under the devices</li>
           <li>Choose a step there. Every control that can lock now writes its value on that step.</li>
-          <li>Choose no step, and controls set the device itself again.</li></ul></div>
-        <div class="panel c3"><div class="name">The clip editor</div><ul>
-          <li>The CLIP tab shows the chosen clip's notes on steps, with lanes under them for velocity, chance, condition, ratchet and function.</li>
+          <li>Choose no step, and controls set the device itself again</li></ul></div>
+        <div class="panel"><div class="name">The clip editor</div><ul>
+          <li>The CLIP tab shows the chosen clip's notes on steps, with lanes under them for velocity, chance, condition, ratchet and function</li>
           <li>A kit under LANES opens as lanes: a row a pad, each with its own length and rate.</li>
-          <li>An audio clip shows its sound large, with REC to record into it.</li></ul></div>
-        <div class="panel c2"><div class="name">Right-click</div><ul>
+          <li>An audio clip shows its sound large, with REC to record into it</li></ul></div>
+        <div class="panel"><div class="name">Right-click</div><ul>
           <li>On a track's header, a scene or a clip: a list that begins with RENAME.</li>
           <li>On a device's header: SAVE AS A PRESET, then your own presets that fit it.</li>
           <li>On a pad of the Drum Rack: bake it to one sound.</li></ul></div>
-        <div class="panel c5"><div class="name">FILE</div><ul>
+        <div class="panel"><div class="name">FILE</div><ul>
           <li>SAVE AS A FILE and OPEN A PROJECT FILE: the project on your computer.</li>
           <li>EXPORT WITH ITS SOUNDS: one zip with every sound inside.</li>
           <li>EXPORT AS A WAV FILE: the song as a sound file.</li>
-          <li>FIND MISSING SOUNDS and CLEAN OUT UNUSED SOUNDS look after a project's sounds.</li>
-          <li>EXIT TO MOVE closes Fever Dream on the Move.</li></ul></div>
-        <div class="panel c6"><div class="name">Your presets and kits</div><ul>
+          <li>FIND MISSING SOUNDS and CLEAN OUT UNUSED SOUNDS look after a project's sounds</li>
+          <li>EXIT TO MOVE closes Fever Dream on the Move</li></ul></div>
+        <div class="panel"><div class="name">Your presets and kits</div><ul>
           <li>A preset keeps one device's settings; a kit keeps a kit track's pads and effects.</li>
           <li>They are yours, not the project's: the browser lists them first in every project.</li>
-          <li>Double-click one, or drag it to a track.</li>
-          <li>FILE exports them all as one zip, and takes one in.</li></ul></div>
-        <div class="panel c8"><div class="name">Routes</div><ul>
-          <li>The ROUTES tab has a row for each track.</li>
+          <li>Double-click one, or drag it to a track</li>
+          <li>FILE exports them all as one zip, and takes one in</li></ul></div>
+        <div class="panel"><div class="name">Routes</div><ul>
+          <li>The ROUTES tab has a row for each track</li>
           <li>Where its sound goes: the master, or another track.</li>
-          <li>Which other tracks its notes also play.</li>
-          <li>MIDI OUT, KEYS from a keyboard outside, and INPUT for sound coming in.</li></ul></div>
-        <div class="panel c4"><div class="name">Keys, touch and phones</div><ul>
+          <li>Which other tracks its notes also play</li>
+          <li>MIDI OUT, KEYS from a keyboard outside, and INPUT for sound coming in</li></ul></div>
+        <div class="panel"><div class="name">Keys, touch and phones</div><ul>
           <li><kbd>Space</kbd> plays and stops. <kbd>Tab</kbd> changes between notes and devices. <kbd>A</kbd> to <kbd>K</kbd> play notes. <kbd>R</kbd> records.</li>
           <li>The page works by touch. A phone held upright gets its own layout with four pages: CLIPS, ARRANGE, SOUND and NOTES.</li>
           <li>For a MIDI keyboard the browser needs Web MIDI. On an iPhone or iPad that means a browser app made for it.</li></ul></div>
@@ -139,17 +135,16 @@
     </section>
 
     <section id="move">
-      <p class="kicker c7">On the Move</p>
       <h2>Playing it on the Move</h2>
       <p>The Move is held and played as you play it now. Fever Dream keeps to Move's own habits where it can, and adds to them.</p>
 
-      <div class="grid g3">
-        <div class="panel c2"><div class="name">Quick click</div><p>Pressed and let go at once. It acts as you let go.</p></div>
-        <div class="panel c1"><div class="name">Hold</div><p>Kept down past about a third of a second. The screen shows what the hold is for. A hold never clears a step.</p></div>
-        <div class="panel c7"><div class="name">Double click</div><p>Two quick clicks. On <kbd>Shift</kbd> it latches Shift until Shift is clicked again.</p></div>
-      </div>
+      <dl class="ctl">
+        <dt>Quick click</dt><dd>Pressed and let go at once. It acts as you let go.</dd>
+        <dt>Hold</dt><dd>Kept down past about a third of a second. The screen shows what the hold is for. A hold never clears a step.</dd>
+        <dt>Double click</dt><dd>Two quick clicks. On <kbd>Shift</kbd> it latches Shift until Shift is clicked again.</dd>
+      </dl>
 
-      <h2 style="margin-top:28px">Tracks and the two modes</h2>
+      <h2 class="sub">Tracks and the two modes</h2>
       <div class="scroll-x"><table>
         <tr><th>Press</th><th>Does</th></tr>
         <tr><td>A track button</td><td>Chooses that track. Eight tracks are in two banks of four.</td></tr>
@@ -160,14 +155,14 @@
         <tr><td>Shift + Undo</td><td>Redo.</td></tr>
       </table></div>
 
-      <h2 style="margin-top:28px">Steps</h2>
+      <h2 class="sub">Steps</h2>
       <div class="grid g2">
-        <div class="panel c1"><div class="name">Writing steps</div><ul>
+        <div class="panel"><div class="name">Writing steps</div><ul>
           <li>Hold pads, then press a step: those notes are on it.</li>
           <li>Quick click on an empty step: it gets the last notes.</li>
           <li>Quick click on a step with notes: it is cleared.</li>
-          <li>White is a note, dim colour an empty step, green the playhead.</li></ul></div>
-        <div class="panel c7"><div class="name">With a step held</div><ul>
+          <li>White is a note, dim colour an empty step, green the playhead</li></ul></div>
+        <div class="panel"><div class="name">With a step held</div><ul>
           <li><kbd>Volume</kbd>: its velocity.</li>
           <li>The wheel: its length. Wheel press: the TRIG page (chance, conditions, micro timing).</li>
           <li><kbd>Plus</kbd> / <kbd>Minus</kbd>: transpose. <kbd>Left</kbd> / <kbd>Right</kbd>: nudge.</li>
@@ -175,47 +170,46 @@
           <li>A knob: locks that value on the step.</li></ul></div>
       </div>
 
-      <h2 style="margin-top:28px">Session Mode</h2>
+      <h2 class="sub">Session Mode</h2>
       <p>The pads are the clips: each column a track, each row a scene. A pad launches its clip. A track button launches the scene beside it on all eight tracks. <kbd>Plus</kbd> and <kbd>Minus</kbd> move through the scenes; <kbd>Shift</kbd> + a pad chooses a clip without launching it.</p>
 
-      <h2 style="margin-top:28px">The Shift map</h2>
+      <h2 class="sub">The Shift map</h2>
       <p>Hold <kbd>Shift</kbd> and press a step. Each step has one job, the one its printed icon stands for. Pick a step.</p>
       <div class="shift" id="shift" role="tablist" aria-label="Shift and a step"></div>
-      <div class="panel c7 lit" id="shiftCard" role="tabpanel" aria-live="polite"><div class="name"><span id="shiftName"></span><span class="tag" id="shiftKind"></span></div><p id="shiftText"></p></div>
-      <p class="dim" style="margin-top:12px">A list is walked with the wheel and chosen with a press. A page puts its values on the eight knobs. Back, or the same shortcut again, leaves.</p>
+      <div class="panel" id="shiftCard" role="tabpanel" aria-live="polite"><div class="name"><span id="shiftName"></span><span class="tag" id="shiftKind"></span></div><p id="shiftText"></p></div>
+      <p class="dim mt12">A list is walked with the wheel and chosen with a press. A page puts its values on the eight knobs. Back, or the same shortcut again, leaves.</p>
 
-      <h2 style="margin-top:28px">The screen</h2>
+      <h2 class="sub">The screen</h2>
       <div class="grid gpic">
         <div>
           <p>At rest the screen is a picture of what is chosen. Touch a knob, and its name and value fill the screen, with its own moving icon. The knob's light shows the value too.</p>
           <p>Devices draw there as they do in the page: SCOPE's pictures play on the Move's screen in dots.</p>
         </div>
-        <div><div class="well c7"><img src="img/move-screen.png" width="512" height="256" alt="The Move's screen: SCOPE drawing a spiral in dots, under the device's name."></div>
-          <div class="well c7" style="margin-top:12px"><img src="img/move-card.png" width="512" height="256" alt="The Move's screen with a knob touched: the name PALETTE, the value NEGATIVE, a picture and a bar."></div></div>
+        <div><div class="well"><img src="img/move-screen.png" width="512" height="256" alt="The Move's screen: SCOPE drawing a spiral in dots, under the device's name."></div>
+          <div class="well mt12"><img src="img/move-card.png" width="512" height="256" alt="The Move's screen with a knob touched: the name PALETTE, the value NEGATIVE, a picture and a bar."></div></div>
       </div>
 
-      <h2 style="margin-top:28px">Leaving</h2>
+      <h2 class="sub">Leaving</h2>
       <p><kbd>Shift</kbd> + <kbd>Step 2</kbd>, then <strong>Exit to Move</strong>. The power button opens the same list. Move's own software comes back, and your project is kept.</p>
     </section>
 
     <section id="devices">
-      <p class="kicker c3">Every device</p>
       <h2>Devices</h2>
       <p>These are the words the page's own Info box has for each device and each of its controls, with the device as it is drawn. <span id="devTotal"></span></p>
       <noscript><p class="note red">This part of the manual is drawn by a script. Turn scripts on to read about the devices.</p></noscript>
-      <div class="row" id="groups" role="tablist" aria-label="Kinds of device" style="margin-bottom:8px"></div>
+      <div class="row mb12" id="groups" role="tablist" aria-label="Kinds of device"></div>
       <p class="dim" id="groupBlurb"></p>
-      <div class="row" style="margin-bottom:8px"><label class="silk dim" for="find">Find</label><input type="search" id="find" placeholder="a device or a control, in any kind" autocomplete="off"></div>
+      <div class="row mb12"><label class="silk dim" for="find">Find</label><input type="search" id="find" placeholder="A device or a control" autocomplete="off"></div>
       <div class="devlist" id="devlist"></div>
       <p class="dim hide" id="noDev">No device or control has those words.</p>
-      <div class="panel c3 lit" id="devCard" aria-live="polite">
+      <div class="panel" id="devCard" aria-live="polite">
         <div class="name"><span id="devName"></span><span class="tag" id="devGroup"></span></div>
         <p class="big" id="devSummary"></p>
         <div class="well hide" id="devPicWell"><img id="devPic" alt=""></div>
-        <div class="grid g3" id="devSections" style="margin-top:12px"></div>
-        <h3 style="margin-top:16px" id="ctlHead">Controls</h3>
+        <div class="grid g3 mt12" id="devSections"></div>
+        <h3 class="mt16" id="ctlHead">Controls</h3>
         <dl class="ctl" id="devCtl"></dl>
-        <div class="row" style="margin-top:8px"><button class="btn c4" id="devPrev">Before</button><button class="btn c4" id="devNext">Next</button><button class="btn c2" id="devLink">Copy a link to this</button></div>
+        <div class="row mt8"><button class="btn" id="devPrev">Before</button><button class="btn" id="devNext">Next</button><button class="btn" id="devLink">Copy a link to this</button></div>
       </div>
     </section>
   </main>
@@ -224,7 +218,6 @@
 <footer><div class="wrap wide">
   <p>Fever Dream is an independent, unofficial project. It is not made, endorsed or supported by Ableton. Ableton and Move are trademarks of Ableton AG.</p>
   <p>Code under the <a href="https://github.com/Quixotic7/feverdream/blob/main/LICENSE">Mozilla Public License 2.0</a>. The capital face on this site is from Silkscreen, under the <a href="fonts/OFL.txt">SIL Open Font License</a>.</p>
-  <p><a href="https://github.com/Quixotic7/feverdream">github.com/Quixotic7/feverdream</a></p>
 </div></footer>
 <script type="module" src="js/manual.js"></script>
 </body>

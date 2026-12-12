@@ -10,86 +10,89 @@
 <body>
 <header class="bar"><div class="wrap">
   <a class="logo" href="./">FEVER<b>DREAM</b></a>
-  <nav aria-label="Site">
-    <a class="btn c1" href="./" aria-current="page">Home</a>
-    <a class="btn c3" href="install.html">Install</a>
-    <a class="btn c4" href="manual.html">Manual</a>
-    <a class="btn c6" href="https://github.com/Quixotic7/feverdream">Source</a>
-  </nav>
-  <span class="chip" aria-hidden="true"><i class="l1"></i><i class="l1"></i><i class="l2"></i><i class="l3"></i><i></i><i></i></span>
+  <nav aria-label="Site"><span class="seg">
+    <a class="btn" href="./" aria-current="page">Home</a>
+    <a class="btn" href="install.html">Install</a>
+    <a class="btn" href="manual.html">Manual</a>
+  </span></nav>
+  <a class="out" href="https://github.com/Quixotic7/feverdream">Source</a>
 </div></header>
 
 <main class="wrap">
   <div class="hero">
     <div>
-      <p class="kicker c2">A groovebox for Ableton Move</p>
-      <h1>FEVER<b>DREAM</b></h1>
-      <p class="big" style="margin-top:16px">Eight tracks of synths, samplers, kits and audio loops, played the way Move is played. It runs in place of Move's own software, and it opens in a browser as a whole workstation on the same engine.</p>
-      <p class="dim">Free and open source. In beta: <span id="latest">beta 13</span> is the newest.</p>
-      <div class="row" style="margin-top:16px">
-        <a class="btn big c3 on" href="install.html">Get the beta</a>
-        <a class="btn big c4" href="manual.html">Read the manual</a>
+      <h1>A groovebox for Ableton Move</h1>
+      <p class="big mt16">Eight tracks of synths, samplers, kits and audio loops, played on the Move's own pads, steps and knobs. The Move serves a page too, so the same project opens in a browser as a whole workstation.</p>
+      <div class="row mt24">
+        <a class="btn big go" href="install.html">Get the beta</a>
+        <a class="btn big" href="manual.html">Read the manual</a>
       </div>
+      <p class="mute mt16">Free and open source. <span id="latest">Beta 13</span> is the newest</p>
     </div>
-    <div class="panel c1 lit" id="toy">
-      <div class="name"><span>SEQ &gt; LANES <span class="tag">try it</span></span>
-        <span class="row"><button class="btn c3" id="toyPlay" aria-pressed="true">Play</button><button class="btn c2" id="toySound" aria-pressed="false">Sound</button></span></div>
+    <div class="panel" id="toy">
+      <div class="name"><span>SEQ &gt; LANES</span>
+        <span class="seg"><button class="btn" id="toyPlay" aria-pressed="true">Play</button><button class="btn" id="toySound" aria-pressed="false">Sound</button></span></div>
       <div id="toyLanes"></div>
-      <p class="dim" style="margin-top:10px">Click a step to put a hit on it. Sound is off until you press SOUND.</p>
+      <p class="mt12">Click a step to add a hit. Sound stays off until you press Sound.</p>
     </div>
   </div>
 
   <section>
-    <div class="well c4 mid"><img src="img/page.png" width="1100" height="550" alt="Fever Dream in a browser: tracks and clips across the top, a mixer, the browser of sounds on the left, and the chosen track's devices and steps along the bottom."></div>
-    <p class="dim" style="margin-top:8px">The page the Move serves: a session of clips and scenes, a mixer, a browser of sounds, and the chosen track's devices with its sixteen steps underneath.</p>
+    <div class="well mid"><img src="img/page.png" width="1100" height="550" alt="Fever Dream in a browser: tracks and clips across the top, a mixer, the browser of sounds on the left, and the chosen track's devices and steps along the bottom."></div>
+    <p class="mute mt8">The page the Move serves: clips and scenes, a mixer, a browser of sounds, and the chosen track's devices over its sixteen steps</p>
   </section>
 
   <section>
     <h2>What is in it</h2>
-    <div class="grid g4">
-      <div class="panel c1 lit"><div class="name">Instruments</div><div class="num" data-count="instrument">15</div><p>Synths from subtractive to FM, wavetable, plucked and strummed strings, samplers, multisamples, a drum rack of 32 pads and an audio looper.</p></div>
-      <div class="panel c4 lit"><div class="name">Effects</div><div class="num" data-count="effect">33</div><p>Delays, reverbs, tape and cassette, filters, EQs, compressors, crushers, a pulse gate, and SCOPE, which turns the sound into pictures.</p></div>
-      <div class="panel c6 lit"><div class="name">MIDI effects</div><div class="num" data-count="midi">15</div><p>Arpeggios, chords, scales, harmonies, repeats, chance and strums, working on the notes before the instrument hears them.</p></div>
-      <div class="panel c3 lit"><div class="name">Sequencers</div><div class="num" data-count="sequencer">3</div><p>STEP for notes and locks, LANES for a kit whose every lane has its own length and speed, and TUMBLE, where notes bounce in a turning shape.</p></div>
-    </div>
-    <div class="grid g3" style="margin-top:12px">
-      <div class="panel c2"><div class="name">Eight tracks<span class="tag">2 banks</span></div><p>Each one a synth, a sampler, a kit or an audio track, with its own chain: a sequencer, MIDI effects, an instrument, effects and a mix. Sixteen scenes of clips to launch.</p></div>
-      <div class="panel c7"><div class="name">Every step can lock</div><p>Hold a step and turn anything: that value is kept on that step. Chance, conditions, ratchets and micro timing per step.</p></div>
-      <div class="panel c5"><div class="name">Move, and a browser</div><p>Played on the Move's pads, steps and knobs, and at the same time from a page the Move serves on your network, laid out like a desktop workstation.</p></div>
-      <div class="panel c8"><div class="name">It says what it does</div><p>Every view, value and change is written as words first. The screen draws them, a screen reader speaks them, and the page explains whatever the pointer is over.</p></div>
-      <div class="panel c4"><div class="name">A project is a folder</div><p>A project points at its sounds and stores only what you recorded or changed. Export it with every sound inside as one file.</p></div>
-      <div class="panel c6"><div class="name">Open</div><p>The code is under the Mozilla Public License 2.0. Devices can be added from outside the program without rebuilding it.</p></div>
+    <p class="dim">Eight tracks, each a synth, a sampler, a kit or an audio track with its own chain of devices, and sixteen scenes of clips to launch.</p>
+    <div class="grid gwide mt16">
+      <dl class="tally">
+        <div class="c4"><span class="num" data-count="instrument">15</span><dt>Instruments</dt><dd>Subtractive, FM and wavetable synths, plucked and strummed strings, samplers, a drum rack of 32 pads and an audio looper</dd></div>
+        <div class="c1"><span class="num" data-count="effect">33</span><dt>Effects</dt><dd>Delays, reverbs, tape and cassette, filters, EQs, compressors, crushers, a pulse gate, and SCOPE, which draws the sound</dd></div>
+        <div class="c7"><span class="num" data-count="midi">15</span><dt>MIDI effects</dt><dd>Arpeggios, chords, scales, harmonies, repeats, chance and strums, working on the notes before the instrument hears them</dd></div>
+        <div class="c2"><span class="num" data-count="sequencer">3</span><dt>Sequencers</dt><dd>STEP for notes and locks, LANES for a kit whose every lane has its own length and speed, and TUMBLE, where notes bounce in a turning shape</dd></div>
+      </dl>
+      <div class="panel plays">
+        <div class="name">How it plays</div>
+        <h3>Every step can lock</h3>
+        <p>Hold a step and turn anything: that value is kept on that step. Chance, conditions, ratchets and micro timing are per step too.</p>
+        <h3>On the Move and in a browser</h3>
+        <p>Pads, steps and knobs on the Move, and a page it serves on your network, laid out like a desktop workstation.</p>
+        <h3>It says what it does</h3>
+        <p>Every view and change is words first. The Move's screen draws them, a screen reader speaks them, and the page explains whatever the pointer is over.</p>
+        <h3>A project is a folder</h3>
+        <p>It points at its sounds and stores only what you recorded or changed. Export it with every sound inside as one file.</p>
+      </div>
     </div>
   </section>
 
   <section>
-    <h2>SCOPE: the sound as pictures</h2>
+    <h2>SCOPE draws the sound</h2>
     <div class="grid gpic">
       <div>
-        <p>SCOPE is an effect that changes nothing you hear. It shows the sound as a wave, or as one of ten kinds of picture that move with the music and its notes, on the page in colour and on the Move's own screen in dots.</p>
-        <p>ZOETROPE plays short loops and lets a hit change which, or its colours. LIGHTHOUSE travels a film in two tones. FEVER DREAM wanders by itself through painted scenes.</p>
-        <a class="btn c4" href="manual.html#dev-effect-scope">SCOPE in the manual</a>
+        <p class="dim">SCOPE is an effect that changes nothing you hear. It shows the sound as a wave, or as one of ten kinds of picture that move with the music and its notes: in colour on the page, in dots on the Move's own screen.</p>
+        <p class="dim">ZOETROPE plays short loops and lets a hit change which, or its colours. LIGHTHOUSE travels a film in two tones. FEVER DREAM wanders by itself through painted scenes.</p>
+        <p><a href="manual.html#dev-effect-scope">SCOPE in the manual</a></p>
       </div>
-      <div><div class="well c7"><img src="img/scope-zoetrope.png" width="642" height="324" alt="The SCOPE device showing ZOETROPE: a loop of a figure among mushrooms, in chunky pixels."></div>
-        <div class="well c2" style="margin-top:12px"><img src="img/scope-lighthouse.png" width="642" height="324" alt="The SCOPE device showing LIGHTHOUSE: a film in two tones."></div></div>
+      <div><div class="well"><img src="img/scope-zoetrope.png" width="642" height="324" alt="The SCOPE device showing ZOETROPE: a loop of a figure among mushrooms, in chunky pixels."></div>
+        <div class="well mt12"><img src="img/scope-lighthouse.png" width="642" height="324" alt="The SCOPE device showing LIGHTHOUSE: a film in two tones."></div></div>
     </div>
   </section>
 
   <section>
     <h2>The devices</h2>
     <p class="dim">Each has its own picture to drag on. Pick one to read about it.</p>
-    <div class="well c1"><div class="belt" id="belt"></div></div>
+    <div class="well"><div class="belt" id="belt"></div></div>
   </section>
 
   <section>
-    <div class="panel c3 lit">
+    <div class="panel">
       <div class="name">Start here</div>
-      <div class="row">
-        <a class="btn mid c3 on" href="install.html">Download and install</a>
-        <a class="btn mid c4" href="manual.html">The manual</a>
-        <a class="btn mid c2" href="install.html#history">What is new</a>
+      <p>You need an Ableton Move with <a href="https://github.com/charlesvestal/schwung">Schwung</a> on it. The install page goes through it step by step.</p>
+      <div class="row mt16">
+        <a class="btn mid go" href="install.html">Download and install</a>
+        <a class="btn mid" href="manual.html">The manual</a>
       </div>
-      <p style="margin-top:12px">You need an Ableton Move with <a href="https://github.com/charlesvestal/schwung">Schwung</a> on it. The install page takes you through it step by step.</p>
     </div>
   </section>
 </main>
@@ -97,7 +100,6 @@
 <footer><div class="wrap">
   <p>Fever Dream is an independent, unofficial project. It is not made, endorsed or supported by Ableton. Ableton and Move are trademarks of Ableton AG.</p>
   <p>Code under the <a href="https://github.com/Quixotic7/feverdream/blob/main/LICENSE">Mozilla Public License 2.0</a>. Sounds and presets under their own <a href="https://github.com/Quixotic7/feverdream/blob/main/CONTENT-LICENSE.md">terms</a>. The capital face on this site is from Silkscreen, under the <a href="fonts/OFL.txt">SIL Open Font License</a>.</p>
-  <p><a href="https://github.com/Quixotic7/feverdream">github.com/Quixotic7/feverdream</a></p>
 </div></footer>
 <script type="module" src="js/home.js"></script>
 </body>

@@ -69,4 +69,4 @@ getJSON("data/devices.json").then((d) => {
       el("img", { src: v.pic.src, width: v.pic.w * 2, height: v.pic.h * 2, alt: v.name + ", " + v.summary, loading: "lazy" })));
   }
 });
-newest().then((b) => { if (b) document.getElementById("latest").textContent = "beta " + b.n; });
+newest().then((b) => { if (b) document.getElementById("latest").textContent = "Beta " + b.n; });

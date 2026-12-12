@@ -50,7 +50,7 @@ betas().then((l) => {
   $("dlFile").textContent = "Download beta " + b.n;
   const line = $("betaLine");
   line.replaceChildren(...list.map((q, i) => {
-    const c = el("button", { class: "btn c2", role: "tab", "aria-selected": "false", title: day(q.day) }, "BETA " + q.n);
+    const c = el("button", { class: "btn", role: "tab", "aria-selected": "false", title: day(q.day) }, "BETA " + q.n);
     c.addEventListener("click", () => show(i));
     return c;
   }));
