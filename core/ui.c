@@ -1927,7 +1927,7 @@ static void icons_named(gfx *s, int y0, int pitch)
         if (!c_target(i, &g))
             continue;
         raw = c_target_get(&g), v = par_norm(g.p, raw);
-        lab_fit(lab, g.p->label);
+        lab_fit(lab, c_par_label(&g));
         g_tiny(s, cx + (32 - g_tinyw(lab, 1)) / 2, y, lab, 1, 1);
         env_said(&g);
         fd_icon(s, g.p->picto == PIC_MIXLEVEL ? PIC_LEVEL : g.p->picto, cx + 4, y + 8, 24, 12, picto_live(&g, i, v), raw, ph, g.track);
@@ -1983,7 +1983,7 @@ static int dv_basics(gfx *s, int t, int dv, int idx)
         }
         return 1;
     }
-    if (kind == IN_SCOPE && P.t[t].insp[slot][SC_KIND] >= 1.5f) {
+    if (kind == IN_SCOPE && x_ins_now(t, slot)[SC_KIND] >= 1.5f) {        /* (the kind as it plays now: a lock may hold another, 166) */
         static const uint8_t BAY[4] = { 0, 2, 3, 1 };   /* the dithers' order in a 2 by 2: one dot, two across, three, all */
         const int Y0 = 13, H = 51;
         int j, n, k;
@@ -1992,7 +1992,7 @@ static int dv_basics(gfx *s, int t, int dv, int idx)
         k = (int)v[0], n = (int)v[7];
         if (k == SC_FEVER) {                            /* FEVER DREAM: its paintings, walked (fever.c), dithered four by four as the visualizer does */
             static const uint8_t BAY4[16] = { 0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5 };
-            const uint8_t *L = fever_levels(t * 8 + slot, 128, H, v, P.t[t].insp[slot]);
+            const uint8_t *L = fever_levels(t * 8 + slot, 128, H, v, x_ins_now(t, slot));
             for (j = 0; j < H; j++)
                 for (i = 0; i < 128; i++)
                     if (L[j * 128 + i] > BAY4[(j & 3) * 4 + (i & 3)])
@@ -2183,7 +2183,7 @@ static int dv_focus(gfx *s)
     c_tone_pair(&g, num, sp);
     c_route_text(&g, num, sp);
     g_fill(s, 0, 0, GW, 9, 1);
-    i = g_tiny(s, 3, 2, g.p->label, 0, 1);
+    i = g_tiny(s, 3, 2, c_par_label(&g), 0, 1);
     if (C.pop_enc == ENC_OCT) kt[0] = 0;                /* (Plus and Minus moved it: no knob to name) */
     else snprintf(kt, sizeof kt, "K%d", (C.pop_enc & 7) + 1);
     g_tiny(s, GW - g_tinyw(kt, 1) - 3, 2, kt, 0, 1);
@@ -2891,7 +2891,7 @@ static void draw_map(gfx *s)
         char lab[9];
         if (!c_target(i, &g))
             continue;
-        lab_fit(lab, g.p->label);
+        lab_fit(lab, c_par_label(&g));
         g_tiny(s, cx + (32 - g_tinyw(lab, 1)) / 2, y, lab, 1, 1);
         if (!c_map_amount(i, &amt)) {
             dv_grey(s, cx + 1, y, 30, 8);

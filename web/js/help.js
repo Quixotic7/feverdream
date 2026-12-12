@@ -1062,7 +1062,7 @@ export default {
   "SCOPE/MADNESS": "Fever Dream only. Sets how far the sound bends the picture, from 0% (still) to 100%.",
   "SCOPE/PALETTE": "Fever Dream only. Chooses its colours: AMBER, MONO, GOLD, GREEN, BONE or RED. The Move's screen has one colour.",
   "SCOPE/REACT": "Sets how much what Follows hears moves the looks. At 0% they ignore the sound; at 100% they react strongly.",
-  "SCOPE/SHAPE": "Chooses one of three variants of the current look, such as JULIA, DRAGON or DUST for FRACTAL. Not used by WAVE and XY.",
+  "SCOPE/SHAPE": "Chooses one of three variants of the current look, such as JULIA, DRAGON or DUST for FRACTAL. Not used by WAVE and XY. In Fever Dream it is SCENE: AUTO wanders by itself, NEXT sends it to another scene, and a scene chosen by name is stayed in. Locked on a step, NEXT changes the scene each time that step plays.",
   "SCOPE/SPEED": "Sets how fast the looks move on their own. At 0% they drift slowly; at 100% they move quickly. Not used by WAVE and XY.",
   "SCOPE/SYNC": "When on, Time is a note length and each sweep starts on the beat. For the looks it makes them move one cycle a bar.",
   "SCOPE/TIME": "Sets how much time the picture shows, from 1 ms to 1 second. With Sync on it is a note length from a 1/32 note to a bar instead.",

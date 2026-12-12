@@ -1,0 +1,252 @@
+# SCOPE's values locked on steps, and FEVER DREAM's SCENE, on the Move (docs/M0-AUDIT.md 166; the owner: "a lockable
+# option for forcing a scene change, and also a dropdown option to select a scene. All these should be step lockable",
+# "All the scope parameters should be lockable so you could use them to help drive a visual sequence").
+# In FEVER DREAM knob 5 of MOTION is SCENE: AUTO, NEXT, then the visualizer's scenes by name. Page 3 (DREAM) holds
+# FEVER DREAM's own together, PALETTE with them, so each can be locked from the Move. Every change is said.
+speech 1
+tap 42                  # track 2, a synth
+wait 1200
+cc 14 1                 # the + after the sound
+expect dev=12
+tap 3
+expect ov=5
+cc 14 30                # SCOPE in the list
+tap 3
+expect fx=1
+said SCOPE ADDED
+wait 1300
+tap 3                   # into it
+expect in=1
+expect page=0
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+said Kind: FEVER DREAM
+cc 14 1                 # the wheel: page 2, MOTION
+expect page=1
+note 4 127              # knob 5: in this kind it is SCENE
+said Scene: AUTO
+note 4 0
+cc 75 1
+cc 75 1
+cc 75 1
+cc 75 1
+cc 75 1
+cc 75 1
+said Scene: NEXT
+cc 75 1
+cc 75 1
+cc 75 1
+cc 75 1
+cc 75 1
+cc 75 1
+said Scene: THE AWAKENING
+wait 2500
+shot scene-1-awakening
+cc 75 1
+cc 75 1
+cc 75 1
+cc 75 1
+cc 75 1
+cc 75 1
+cc 75 1
+cc 75 1
+cc 75 1
+cc 75 1
+cc 75 1
+cc 75 1
+cc 75 1
+cc 75 1
+cc 75 1
+cc 75 1
+cc 75 1
+cc 75 1
+cc 75 1
+cc 75 1
+cc 75 1
+cc 75 1
+cc 75 1
+cc 75 1
+cc 75 1
+cc 75 1
+cc 75 1
+cc 75 1
+cc 75 1
+cc 75 1
+cc 75 1
+cc 75 1
+cc 75 1
+cc 75 1
+cc 75 1
+cc 75 1
+cc 75 1
+cc 75 1
+cc 75 1
+cc 75 1
+cc 75 1
+cc 75 1
+said Scene: THE BLACK CATHEDRAL
+wait 3000
+shot scene-2-cathedral
+cc 14 1                 # page 3, DREAM: KIND, SCENE, ART, PALETTE, MADNESS, EVOLVE, FOLLOWS, FREEZE
+expect page=2
+note 1 127
+said Scene: THE BLACK CATHEDRAL
+note 1 0
+note 3 127
+said Palette: AMBER
+note 3 0
+note 6 127
+said Follows: LEVEL
+note 6 0
+wait 600
+shot scene-3-dream-page
+cc 72 127
+cc 72 127
+cc 72 127
+cc 72 127
+cc 72 127
+cc 72 127
+cc 72 127
+cc 72 127
+cc 72 127
+cc 72 127
+cc 72 127
+cc 72 127
+cc 72 127
+cc 72 127
+cc 72 127
+cc 72 127
+cc 72 127
+cc 72 127
+cc 72 127
+cc 72 127
+cc 72 127
+cc 72 127
+cc 72 127
+cc 72 127
+cc 72 127
+cc 72 127
+cc 72 127
+cc 72 127
+cc 72 127
+cc 72 127
+cc 72 127
+cc 72 127
+cc 72 127
+cc 72 127
+cc 72 127
+cc 72 127
+cc 72 127
+cc 72 127
+cc 72 127
+cc 72 127
+cc 72 127
+cc 72 127
+cc 72 127
+cc 72 127
+cc 72 127
+cc 72 127
+cc 72 127
+cc 72 127
+cc 72 127
+cc 72 127
+cc 72 127
+cc 72 127
+cc 72 127
+cc 72 127
+said Scene: AUTO
+hold 5 350              # step 5 held, PALETTE turned: locked there (the page shows the colour; the Move's screen has one)
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+cc 74 1
+said Lock, Palette: MONO
+note 20 0
+wait 300
+expect nl=1
+hold 9 350              # step 9 held, SCENE turned to NEXT: the dream leaves for another scene each time step 9 plays
+cc 72 1
+cc 72 1
+cc 72 1
+cc 72 1
+cc 72 1
+cc 72 1
+said Lock, Scene: NEXT
+note 24 0
+wait 300
+expect nl=2
+hold 13 350             # step 13: a scene by name
+cc 72 1
+cc 72 1
+cc 72 1
+cc 72 1
+cc 72 1
+cc 72 1
+cc 72 1
+cc 72 1
+cc 72 1
+cc 72 1
+cc 72 1
+cc 72 1
+cc 72 1
+cc 72 1
+cc 72 1
+cc 72 1
+cc 72 1
+cc 72 1
+said Lock, Scene: THOUSAND EYES
+note 28 0
+wait 300
+expect nl=3
+cc 85 127               # Play
+cc 85 0
+wait 700
+shot scene-4-playing-a
+wait 1000
+shot scene-5-after-next
+wait 700
+shot scene-6-thousand-eyes
+cc 85 127
+cc 85 0

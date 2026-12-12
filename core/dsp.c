@@ -569,9 +569,13 @@ int d_now_view(int t, uint32_t *out)
     const fd_track *tr = &P.t[t &= FD_NT - 1];
     int n = 0, i, k;
 #define NOW_W(id, par, val) do { const float f_ = (val); if (n < (FD_NOWV - 1) / 3) { out[1 + 3 * n] = (id), out[2 + 3 * n] = (uint32_t)(par); memcpy(&out[3 + 3 * n], &f_, 4); n++; } } while (0)
-    for (i = 0; i < NOW_N; i++)
-        for (k = 0; k < NOWT[t][i].n; k++)
+    for (i = 0; i < NOW_N; i++) {
+        int fx = 0;                                     /* (an effect's are told below, from what it holds this moment: a step's lock on one is let go at the next trig, 166) */
+        for (k = 0; k < FD_NINS && !fx; k++)
+            fx = tr->ins[k] != IN_NONE && tr->id_ins[k] == NOWT[t][i].inst;
+        for (k = 0; k < NOWT[t][i].n && !fx; k++)
             NOW_W(NOWT[t][i].inst, NOWT[t][i].par[k] | (NOWT[t][i].off[k] ? 256 : 0), NOWT[t][i].v[k]);
+    }
     for (i = 0; i < FD_NINS; i++) {                     /* what the last trig holds on its effects */
         const float *v;
         const int m = tr->ins[i] != IN_NONE ? x_lock_held(t, i, &v) : 0;

@@ -914,7 +914,19 @@ const float *x_scope_art(int t, int s, int w, int h);  /* SCOPE's five kinds for
 enum { SC_TIME, SC_SYNC, SC_GAIN, SC_CHAN, SC_TRIG, SC_LEVEL, SC_FREEZE, SC_KIND, SC_SPEED, SC_REACT, SC_FOLLOWS, SC_SHAPE, SC_MAD, SC_EVOLVE, SC_ART, SC_PAL, SC_N };
 #define SC_KINDS 8              /* WAVE, XY, the five for looks, FEVER DREAM */
 #define SC_FEVER 7
-extern const char *const FD_SCSHAPE[SC_KINDS][3];               /* SCOPE's SHAPE, the words for each KIND */
+extern const char *const FD_SCSHAPE[SC_KINDS][3];               /* SCOPE's SHAPE, the words for each KIND but FEVER DREAM */
+/* FEVER DREAM's SHAPE is its SCENE (docs/M0-AUDIT.md 166): AUTO (it wanders by itself), NEXT (it leaves for another
+ * scene, once each time NEXT comes: set by hand, or a step's lock), then the visualizer's scenes by their own names */
+#define SC_SCENES 29
+#define SC_SHAPEMAX (1 + SC_SCENES)
+extern const char *const FD_SCSCENE[2 + SC_SCENES];
+const char *fd_sc_shape(int kind, int i);                       /* SHAPE's word in that kind, i held to what the kind has */
+int fd_sc_shapes(int kind);                                     /* how many SHAPE has in that kind */
+/* an effect's values as they play now: where they stand, with what a step's lock or a lane holds put over that. For
+ * what draws an effect (a SCOPE's picture follows its locks). t: a track; s: its place in the chain */
+const float *x_ins_now(int t, int s);
+void x_scope_next(int t, int s);                                /* a SCOPE's SHAPE has been brought to NEXT by hand: counted, as a lock's is */
+#define SC_FNEXT 18                                             /* where FEVER DREAM's picture numbers carry that count (after x_scope_art's eight) */
 enum { SCB_OPEN, SCB_TIME2 };                           /* SCOPE's block: OPTIONS open; TIME's other setting, times 30000 */
 const float *x_spectrum_view(int t, int s, int npts);
 const float *x_fx_view(int t, int s, int n);              /* any of the four's live picture for its panel, its length first */

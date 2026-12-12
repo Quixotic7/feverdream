@@ -384,6 +384,63 @@ static void scope_fever(void)
     free(text);
     ok("SCOPE from before FEVER DREAM (twelve values): the new four at their first settings", got, d, 0);
 }
+/* SCOPE's values locked on steps (docs/M0-AUDIT.md 166): every one of them reaches the picture while its lock holds,
+ * KIND included; a lock is let go at the track's next trig; FEVER DREAM's SCENE is SHAPE's value there, and each NEXT
+ * that comes (by hand, or a step's lock, the next step's too) is counted for whoever draws it */
+static void scope_locks(void)
+{
+    char d[240];
+    fd_clip *c;
+    const float *v, *now;
+    uint32_t id;
+    uint32_t out[FD_NOWV];
+    int n0, n1, n2, n3, i, n, stale = 0, told = 0;
+    engine(IN_SCOPE);
+    c = &P.t[T].clip[0], id = P.t[T].id_ins[0];
+    w_set(T, DV_INS1, SC_KIND, SC_FEVER);
+    m_lock_set(c, 2, id, SC_PAL, 5), m_lock_set(c, 2, id, SC_FOLLOWS, 3), m_lock_set(c, 2, id, SC_MAD, 0.9f);
+    m_lock_set(c, 6, id, SC_KIND, 5), m_lock_set(c, 6, id, SC_SHAPE, 2);
+    now = x_ins_now(T, 0);
+    ok("SCOPE's locks: none held, its values are where they stand", now[SC_PAL] == 0 && now[SC_FOLLOWS] == 0 && now[SC_KIND] == SC_FEVER, 0, 0);
+    x_locks(T, c, 2), now = x_ins_now(T, 0), v = x_scope_art(T, 0, 0, 1);
+    snprintf(d, sizeof d, "PALETTE %.0f, FOLLOWS %.0f, MADNESS %.2f, KIND %.0f; stored PALETTE %.0f", now[SC_PAL], now[SC_FOLLOWS], now[SC_MAD], now[SC_KIND], P.t[T].insp[0][SC_PAL]);
+    ok("SCOPE's locks: PALETTE, FOLLOWS and MADNESS locked on a step are its values while that step holds", now[SC_PAL] == 5 && now[SC_FOLLOWS] == 3 && fabs(now[SC_MAD] - 0.9) < 1e-4 && P.t[T].insp[0][SC_PAL] == 0 && v && v[0] == SC_FEVER, d, 0);
+    n = d_now_view(T, out);
+    for (i = 0; i < n; i++)
+        told += out[1 + 3 * i] == id && (out[2 + 3 * i] & 255) == SC_PAL;
+    ok("SCOPE's locks: the page is told the PALETTE that plays, once", told == 1, "told %.0f times", told);
+    x_locks(T, c, 3), now = x_ins_now(T, 0);
+    n = d_now_view(T, out);
+    for (i = 0; i < n; i++)
+        stale += out[1 + 3 * i] == id;
+    snprintf(d, sizeof d, "PALETTE %.0f, FOLLOWS %.0f; the page told of %d of its values", now[SC_PAL], now[SC_FOLLOWS], stale);
+    ok("SCOPE's locks: let go at the next trig, in the picture and in what the page is told", now[SC_PAL] == 0 && now[SC_FOLLOWS] == 0 && stale == 0, d, 0);
+    x_locks(T, c, 6), v = x_scope_art(T, 0, 0, 1);
+    snprintf(d, sizeof d, "kind %.0f, shape %.0f", v ? v[0] : -1, v ? v[4] : -1);
+    ok("SCOPE's locks: KIND locked on a step draws that kind for as long as it holds (PLASMA, its third shape)", v && v[0] == 5 && v[4] == 2, d, 0);
+    x_locks(T, c, 7), v = x_scope_art(T, 0, 0, 1);
+    ok("SCOPE's locks: and the kind it stands at again after", v && v[0] == SC_FEVER, "kind %.0f", v ? v[0] : -1);
+    /* SCENE: SHAPE in FEVER DREAM */
+    w_set(T, DV_INS1, SC_SHAPE, 30);
+    ok("FEVER DREAM's SCENE: thirty-one to choose from (AUTO, NEXT, twenty-nine scenes)", P.t[T].insp[0][SC_SHAPE] == 30 && fd_sc_shapes(SC_FEVER) == 31 && !strcmp(fd_sc_shape(SC_FEVER, 30), "IMPOSSIBLE FOLD") && !strcmp(fd_sc_shape(SC_FEVER, 0), "AUTO") && !strcmp(fd_sc_shape(SC_FEVER, 1), "NEXT") && !strcmp(fd_sc_shape(SC_FEVER, 2), "THE AWAKENING"), "stored %.0f", P.t[T].insp[0][SC_SHAPE]);
+    w_set(T, DV_INS1, SC_KIND, 3);
+    ok("SCOPE's SHAPE out of FEVER DREAM: the new kind's first of three", P.t[T].insp[0][SC_SHAPE] == 0 && fd_sc_shapes(3) == 3, "stored %.0f", P.t[T].insp[0][SC_SHAPE]);
+    w_set(T, DV_INS1, SC_SHAPE, 9);
+    ok("SCOPE's SHAPE in another kind: no more than its three", P.t[T].insp[0][SC_SHAPE] == 2, "stored %.0f", P.t[T].insp[0][SC_SHAPE]);
+    w_set(T, DV_INS1, SC_KIND, SC_FEVER), w_set(T, DV_INS1, SC_SHAPE, 0);
+    v = x_scope_art(T, 0, 0, 1), n0 = (int)v[SC_FNEXT];
+    w_set(T, DV_INS1, SC_SHAPE, 1), v = x_scope_art(T, 0, 0, 1), n1 = (int)v[SC_FNEXT];
+    w_set(T, DV_INS1, SC_SHAPE, 1), v = x_scope_art(T, 0, 0, 1), n2 = (int)v[SC_FNEXT];
+    snprintf(d, sizeof d, "count %d, %d, %d", n0, n1, n2);
+    ok("FEVER DREAM's SCENE put to NEXT by hand: counted each time it is put there", n1 == n0 + 1 && n2 == n0 + 2, d, 0);
+    w_set(T, DV_INS1, SC_SHAPE, 0);
+    m_lock_set(c, 8, id, SC_SHAPE, 1), m_lock_set(c, 9, id, SC_SHAPE, 1), m_lock_set(c, 10, id, SC_SHAPE, 4);
+    x_locks(T, c, 8), v = x_scope_art(T, 0, 0, 1), n1 = (int)v[SC_FNEXT];
+    x_locks(T, c, 9), v = x_scope_art(T, 0, 0, 1), n3 = (int)v[SC_FNEXT];
+    x_locks(T, c, 10), now = x_ins_now(T, 0), v = x_scope_art(T, 0, 0, 1);
+    snprintf(d, sizeof d, "count %d, then %d, then %d; then SCENE %.0f (%s), count %d", n2, n1, n3, now[SC_SHAPE], fd_sc_shape(SC_FEVER, (int)now[SC_SHAPE]), (int)v[SC_FNEXT]);
+    ok("FEVER DREAM's SCENE locked: NEXT on two steps running counts twice; a scene by name is its value there, and no NEXT", n1 == n2 + 1 && n3 == n2 + 2 && now[SC_SHAPE] == 4 && (int)v[SC_FNEXT] == n3 && v[7] == 268, d, 0);
+}
 /* SCOPE's TIME with SYNC (10.12): one value, in ms with SYNC off and a part of a beat with it on, each keeping its own
  * last setting; the Move shows and says it as a part of a beat */
 static void scope_sync(void)
@@ -632,6 +689,7 @@ int main(void)
     scope();
     scope_kinds();
     scope_fever();
+    scope_locks();
     scope_sync();
     scope_old();
     scope_files();

@@ -237,6 +237,7 @@ const char *c_dev_say(int t);                  /* the device in front, aloud: a 
 const char *c_idle(const fd_target *g, const char **why);
 /* FM TONE's RATIO B, which is two values kept and one to the hand: 1 and its words, where g is it */
 int c_tone_pair(const fd_target *g, char *num16, char *spoken64);
+const char *c_par_label(const fd_target *g);                    /* a value's label on the screen (SCOPE's SHAPE is FEVER DREAM's SCENE) */
 int c_ev_range(const fd_target *g, float v, char *num16, char *spoken64);    /* EVIL GENIUS: a chord on a pitch, its DEPTH as RANGE */
 int c_route_text(const fd_target *g, char *num16, char *spoken64);     /* a route to several places: all of them, M+2+3 (docs/M0-AUDIT.md 137) */
 int c_scene_playing(int scene);

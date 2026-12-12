@@ -5068,6 +5068,14 @@ int c_tone_pair(const fd_target *g, char *num, char *sp)
     return 1;
 }
 
+/* a value's label on the screen: its own, but SCOPE's SHAPE in FEVER DREAM, which is its SCENE (docs/M0-AUDIT.md 166) */
+const char *c_par_label(const fd_target *g)
+{
+    const int s = DV_INS_SLOT(g->dv);
+    if (s >= 0 && g->track >= 0 && g->track < FD_NT && P.t[g->track].ins[s] == IN_SCOPE && g->p->id == SC_SHAPE && (int)lroundf(P.t[g->track].insp[s][SC_KIND]) == SC_FEVER)
+        return "SCENE";
+    return g->p->label;
+}
 /* EVIL GENIUS: a chord on a pitch moves by whole octaves, so its DEPTH is worded as the RANGE it is ("UP 2", docs/DEVICES-PLAN.md 5.5) */
 int c_ev_range(const fd_target *g, float v, char *num, char *sp)
 {
@@ -5083,8 +5091,8 @@ int c_ev_range(const fd_target *g, float v, char *num, char *sp)
     }
     if (DV_INS_SLOT(g->dv) >= 0 && k->ins[DV_INS_SLOT(g->dv)] == IN_SCOPE && g->p->id == SC_SHAPE) {     /* SCOPE's SHAPE: the kind's own three words (10.11) */
         const int kind = (int)lroundf(k->insp[DV_INS_SLOT(g->dv)][SC_KIND]), i = (int)lroundf(v);
-        const char *w = FD_SCSHAPE[kind < 0 ? 0 : kind >= SC_KINDS ? SC_KINDS - 1 : kind][i < 0 ? 0 : i > 2 ? 2 : i];
-        snprintf(num, 16, "%s", w), snprintf(sp, 64, "Shape: %s", w);
+        const char *w = fd_sc_shape(kind, i);
+        snprintf(num, 16, "%s", w), snprintf(sp, 64, "%s: %s", kind == SC_FEVER ? "Scene" : "Shape", w);      /* (FEVER DREAM's SHAPE is its SCENE: docs/M0-AUDIT.md 166) */
         return 1;
     }
     if (g->dv != DV_SOUND || k->type != TY_SYNTH || k->engine != EN_EVIL || g->p->id < EV_PAL0 || g->p->id >= EV_OSC0 || (g->p->id - EV_PAL0) % EVP_N != EVP_DEPTH)

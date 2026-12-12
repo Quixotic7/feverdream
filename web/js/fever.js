@@ -9,6 +9,8 @@
 //   - its own inputs (demo, microphone, file, MIDI port) are left alone; its analyser is one of ours, so its own code
 //     reads the track's sound in three bands and the wave itself, and the track's notes come as its MIDI
 //   - its controls are set from SCOPE's: SPEED, REACT (its SENSITIVITY), MADNESS, EVOLVE, ART (its STYLE), PALETTE
+//   - its scenes are chosen by SCOPE's SCENE (docs/M0-AUDIT.md 166), through its own three functions: AUTO is its
+//     AUTO, a scene by name is a click on that scene in its bank (which, as there, ends AUTO), NEXT is its own next
 //   - its picture is made at the size it is shown at, and copied from its canvas
 // It is loaded when a FEVER DREAM is first shown and let go a minute after the last one was.
 const SRC = "fever/dream.html", NEED = ["frame", "getLevels", "pulse", "readControls", "midiMessage"];
@@ -27,9 +29,11 @@ function adapter() {
     getByteFrequencyData(a) { for (let i = 0; i < a.length; i++) { const f = i * st; a[i] = 255 * (f <= 180 ? fd.b : f <= 2400 ? fd.m : fd.h); } },
     getFloatTimeDomainData(a) { if (!fd.w) { a.fill(0); return; } const n = fd.w.length; for (let i = 0; i < a.length; i++) a[i] = fd.w[Math.min(n - 1, (i * n / a.length) | 0)]; } };
   const set = (id, v) => { const e = document.getElementById(id); if (!e || String(e.value) === String(v)) return false; e.value = v; return true; };
-  let count = -1, held = -1;
+  let count = -1, held = -1, sc = -1, nx = -1;
+  const scenic = typeof nextScene === "function" && typeof manual === "function" && typeof toggleAuto === "function";
   return {
     canvas: screen,
+    scene: () => (typeof current === "number" && typeof scenes !== "undefined" && scenes[current] ? String(scenes[current][0]) : ""),
     ready: () => typeof oneiric === "undefined" || !oneiric || !!oneiric.ready,
     step(f) {
       if (displayW !== f.w || displayH !== f.h) {        // (as its own setResolution, at any size)
@@ -43,6 +47,10 @@ function adapter() {
       bpm = f.bpm;
       if (f.beats >= 0) { if (f.beats < beatPos - 1) { lastShiftBeat = f.beats; lastBeat = -1; } beatPos = f.beats; }     // the song's own place while it plays
       paused = !!f.frozen;
+      if (scenic) {                                      // SCENE: 0 AUTO, 1 NEXT, 2.. a scene of its bank; next: how often NEXT has been told (-1 not known)
+        if (f.next >= 0) { if (nx >= 0 && f.next !== nx) nextScene(); nx = f.next; }
+        if (f.scene !== sc) { if (f.scene >= 2) manual(f.scene - 2); else if (!auto) toggleAuto(true); sc = f.scene; }
+      }
       fd.b = f.bass; fd.m = f.mid; fd.h = f.high; fd.w = f.wave;
       if (f.notes) {                                     // the track's notes, as MIDI: the newest one, and its letting go
         if (count >= 0 && f.count !== count) { if (held >= 0) midiMessage({ data: [0x80, held, 0] }); midiMessage({ data: [0x90, f.pitch, f.vel] }); held = f.pitch; }
@@ -102,3 +110,5 @@ export function feverFrame(key, w, h, f) {
   return last;
 }
 export const feverReady = () => state === "ready" && api.ready();
+// the scene it is in now, by the file's own name ("" while there is none)
+export const feverScene = () => { try { return state === "ready" ? api.scene() : ""; } catch { return ""; } };

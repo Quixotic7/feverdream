@@ -9046,3 +9046,133 @@ an older project). The Move's simulator: tests/fever165.txt (KIND steps to FEVER
 said, a shot quiet, with a note, and in each ART).
 Not seen: on the Move itself, in a page opened from the Move, in a browser without WebGL 2 (the file has its own
 fallback), on a phone.
+
+## 166. SCOPE's values locked on steps, and FEVER DREAM's SCENE
+
+The owner: "Also on the scope can you add a lockable option for forcing a scene change, and also a dropdown option to
+select a scene. All these should be step lockable. Also I locked the pallete and Follows parameters and while playing
+back the colors never change." And: "All the scope parameters should be lockable so you could use them to help drive
+a visual sequence."
+
+**The fault, found by doing it.** A lock put on a step through the page (step chosen, PALETTE picked from its list)
+was written, and the engine played it. What did not follow was the picture, in two ways:
+- In the page a step stays chosen after a value is locked on it, and with a step chosen the page shows that step's
+  values on a device's controls. FEVER DREAM's picture read the same values, so for as long as a step was chosen it
+  stood at that step's PALETTE and FOLLOWS however the song played: 44 readings in 44 one colour. With Escape pressed
+  first the same locks did play.
+- In the engine SCOPE's picture numbers (the wave, the looks, what FEVER DREAM is given, the Move's own drawing) were
+  made from where the values stand, never from what a lock holds: a lock on KIND, SHAPE, SPEED, REACT, FOLLOWS, FREEZE,
+  TIME, GAIN, CHANNEL or TRIGGER changed no picture anywhere.
+
+**Now.** Every one of SCOPE's sixteen values, locked on a step, reaches the picture while the lock holds.
+- The engine: `x_ins_now(track, place)` gives an effect's values as they play (what a step's lock or a lane holds,
+  over where they stand). SCOPE's two picture makers, the choice between them (KIND), and the Move's FEVER DREAM read
+  that. A lock on KIND draws that kind for as long as it holds.
+- The page: SCOPE's picture reads what plays (locks, lanes, the track's modulators) while the song runs, a step chosen
+  or not. The song stopped, it reads the controls, so a chosen step shows what it will look like. Its KIND is the
+  engine's at every moment (the engine draws the other kinds).
+- A lock holds as every effect lock does: from its step to the track's next trig (a note, or another step with locks).
+  The page was told an effect's lock from a note-less step for as long as the song ran, after the engine had let it
+  go (a control stood at RED while the sound and picture were back at AMBER): it is told what holds now.
+
+**SCENE.** SCOPE has sixteen values, which is all an effect holds, and FEVER DREAM uses none for SHAPE. So in FEVER
+DREAM SHAPE's value is SCENE, one list for both things asked: AUTO, NEXT, then the visualizer's twenty-nine scenes by
+their own names, THE AWAKENING to IMPOSSIBLE FOLD.
+- AUTO: it wanders by itself, a new scene every eight bars (as before).
+- A scene by name: it goes there and stays (in the page this is a click on that scene in the visualizer's own bank,
+  which ends its AUTO there too).
+- NEXT: it leaves for another scene, once each time NEXT comes: picked from the list or pressed on the NEXT key, or a
+  step's lock playing. Two steps running locked to NEXT are two changes (the engine counts each, `SC_FNEXT`). At NEXT
+  it goes on wandering as AUTO does.
+- Locked on a step: NEXT changes the scene each time that step plays; a name goes to that scene there. When the lock
+  lets go the value is the stored one again (AUTO wanders on from where it is; a stored name is gone back to).
+- The page: SCENE's list under PALETTE, a NEXT key beside FREEZE (with a step chosen it locks NEXT there). The scene
+  it is in now is named in the picture's help.
+- The Move: knob 5 of MOTION is labelled and said SCENE in this kind ("Scene: THE HUNGER"). A third page, DREAM,
+  holds FEVER DREAM's own together: KIND, SCENE, ART, PALETTE, MADNESS, EVOLVE, FOLLOWS, FREEZE. PALETTE is there so
+  it can be locked from the Move (its own screen has one colour; a page shows it).
+- In the other kinds SHAPE has its three as before; out of FEVER DREAM with a scene chosen it is the new kind's first.
+
+**Mine to say.**
+- "A lockable option for forcing a scene change" and "a dropdown to select a scene" are one list here, not two
+  values: there is no seventeenth value to give (an effect's values are sixteen in the project file, the locks' mask
+  and the outside devices' ABI).
+- On the Move a scene by name begins at the painting the visualizer begins it at. Its first eleven have their own;
+  the other eighteen begin at the face there too, and what sets them apart in the file is drawn by code, which is not
+  on the Move. They look alike on its screen.
+- The scenes' names are written in the engine and the page (`FD_SCSCENE`, `SC_SCENEW`). A newer file of the owner's
+  with other scenes needs both lists changed with it.
+- NEXT in the page is the file's own next (it has SHUFFLE on, so the next is another at random); on the Move it is a
+  painting of another part of the dream.
+- Seen and left: a lane that plays by itself reaches an effect's picture and what the page is told, and does not
+  reach its sound (`x_insert_one` reads a trig's hold only). Not looked into here.
+
+**Seen.** The engine (tools/basicstest.c, eleven checks): PALETTE, FOLLOWS and MADNESS locked are the values while the
+step holds and are let go at the next trig; the page is told once, then not at all; KIND locked draws PLASMA and its
+third shape, then FEVER DREAM again; thirty-one scenes by name, three shapes in another kind; NEXT by hand counts
+each time, NEXT on two steps running counts twice, a name counts none. The page (`fdSelfTest.scopeLocks()`, a fresh
+silent page, every lock made by presses on the step row, the lists and the key): three PALETTE locks with the last
+step still chosen play as six colour readings, not one; stopped, the chosen step's BONE is shown; SCENE's list has
+thirty-one; THE HUNGER by name; NEXT twice gives two other scenes; NEXT locked on steps 1 and 9 gives six scenes in
+two bars; names locked on steps 3 and 11 give those two. The Move's simulator (tests/scopelock166.txt): "Scene:" said
+on MOTION, a scene by name shot, DREAM's eight, three locks made with a step held ("Lock, Palette: MONO", "Lock,
+Scene: NEXT", "Lock, Scene: THOUSAND EYES"), played.
+Not seen: on the Move itself, in a page opened from the Move, a lock made on the Move showing its colour in a page.
+
+## 167. A lock is shown on every kind of control, a step chosen or not
+
+The owner: "If I lock a button or enum it needs to visually communicate that it is locked, otherwise there's no way
+to tell to the end user." And: "knobs are good at presenting that they have a lock on a step, but if you have no
+steps selected, there's no visual communication to say that a knob has a lock on one of the steps in the current
+clip which would also be helpful."
+
+**Before.** A knob locked on the chosen step had a small square in the track's colour beside it and its value in
+that colour. A key (FREEZE) or a list (PALETTE) locked on the chosen step looked as it always does. With no step
+chosen nothing in a device said that any of its values was locked anywhere in the clip.
+
+**Now, one sign for all of them** (docs/shots167/lock-signs.png): a square four dots a side, in the track's colour.
+- FILLED: the value shown is a lock's: the chosen step's, or with no step chosen the one playing at this moment.
+- HOLLOW: the value is locked on some step of this clip, and what is shown is where it stands. So with no step
+  chosen every locked control has the hollow sign, and with a step chosen the ones locked elsewhere have it.
+- Where: beside a knob (as before), at a slider's top, in the top right corner of a key or a list. Of a row of keys
+  the lit one has it; a switch has it lit or not. On a lit key it has a corner of the paper's colour under it.
+- Said, in the control's help in the Info box: "Locked on step 3: Alt-click or REMOVE LOCK takes it off", "Set it to
+  lock it on step 5", "Locked in this clip on step 3", and with no step chosen "Locked on steps 3 and 11 of this
+  clip. Choose a step to see or change its lock". Knobs say the same.
+- Alt-click on a key or a list takes its lock off the chosen step, as it does on a knob (REMOVE LOCK in the
+  right-click list was there already).
+- How: a control's right-click list now says whose it is (`pmenu`), and the page's two shared drawers (`hit`,
+  `button`) show and say the lock from that: forty-three keys and lists across the devices in one place, with the
+  seven lists that draw themselves. `params` gives each value the steps that lock it (`at`).
+
+**Mine to say.**
+- A device's own drawn controls that are neither a knob, a slider, a key nor a list (a picture dragged on, EQ8's
+  bands, GRIII's XY) have no sign yet where they had none before.
+- The Move's screen marks a step that holds locks (a triangle, a tick, their count) and has no sign on a value.
+  Not changed here: what the Move's knob row should show is the owner's to say.
+
+**Seen.** The page's own check (`fdSelfTest.lockSigns()`, a fresh silent page, a SCOPE's PALETTE list, FREEZE key and
+MADNESS knob locked on step 3 by presses): none before; filled on all three with step 3 chosen; hollow on all three
+with step 5 chosen and with none chosen; the three helps say where; Alt-click on PALETTE takes its lock off and
+opens no list. KIND, not locked, has no sign throughout. `fdSelfTest.scopeLocks()`, `fever()` and `scope()` pass as
+before. Not seen: each of the forty-three sites by eye (they share the two drawers), a phone.
+
+## 168. The lock sign is faint, but for a lock on the chosen step
+
+The owner, of 167's signs: "can you make it a different color when I don't have a step selected, make it maybe 30 %
+transparent so it doesn't pop out and theres an obvious difference when I do have a step selected". And then: "when I
+have a step selected, the parameter lock icon should remain faint unless it has a lock on the selected step".
+
+**Now** (docs/shots168/lock-signs-faint.png: step 3 chosen, where the three are locked; step 5 chosen; none chosen).
+A lock sign has all of its colour in one case only: a step is chosen and this value is locked on it (the filled
+sign). In every other case, locked on other steps with a step chosen, or no step chosen, it is drawn with three
+tenths of its colour, the rest the panel showing through. Filled and hollow mean what they meant. One number
+(`LOCK_FAINT`).
+
+**Mine to say.** "30 % transparent" read to the letter is seven tenths of the colour left. Both were drawn and looked
+at: at seven tenths the sign is nearly as bright as the full one, which is not the "obvious difference" asked for, so
+three tenths was taken; the owner on seeing it: "That's good". `fdSelfTest.lockFaint(0.7)` shows the other on a
+running page.
+
+**Seen.** `fdSelfTest.lockSigns()` on a fresh silent page: all of 167's readings, and the sign's dot both with step 5
+chosen and with no step chosen under seven tenths as bright as with step 3 chosen.

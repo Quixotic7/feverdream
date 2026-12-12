@@ -899,6 +899,7 @@ void x_settle(void)
 /* values held by locks: which of an effect's values (a bit each) and what they are held at */
 static float LKV[FD_NT][FD_NINS][FD_INSP];
 static uint16_t LKM[FD_NT][FD_NINS];
+static uint16_t SCNX[FD_NT][FD_NINS];                   /* how often a lock has brought a SCOPE's SHAPE to NEXT (FEVER DREAM's scene, docs/M0-AUDIT.md 166) */
 static float g_bus[2][2][MAXN];                         /* return A's and return B's */
 static float g_env, g_gain = 1;
 static double g_beats;                                  /* the clock at this stretch's start, in quarter notes */
@@ -957,7 +958,9 @@ int x_mix_held(int t, const float **v)
 void x_lanes(int t, const fd_lock *k, const uint8_t *rel, int n)
 {
     const fd_track *tr = &P.t[t &= FD_NT - 1];
-    int i, s;
+    int i, s, nx_was = 0;
+    for (s = 0; s < FD_NINS; s++)
+        nx_was |= (tr->ins[s] == IN_SCOPE && ((LNM[t][s] >> SC_SHAPE) & 1u) && (int)lroundf(LKV[t][s][SC_SHAPE]) == 1) << s;
     memset(LNM[t], 0, sizeof LNM[t]), MLM[t] = 0;
     for (i = 0; i < n; i++, k++) {
         if (rel[i])
@@ -969,6 +972,11 @@ void x_lanes(int t, const fd_lock *k, const uint8_t *rel, int n)
         for (s = 0; s < FD_NINS && k->param < FD_INSP; s++)
             if (tr->ins[s] != IN_NONE && tr->id_ins[s] == k->inst)
                 LNM[t][s] |= (uint16_t)(1u << k->param), LKV[t][s][k->param] = k->v;
+    }
+    for (s = 0; s < FD_NINS; s++) {                     /* a lane has brought a SCOPE's SHAPE to NEXT: counted once, as it comes */
+        const int is = tr->ins[s] == IN_SCOPE && ((LNM[t][s] >> SC_SHAPE) & 1u) && (int)lroundf(LKV[t][s][SC_SHAPE]) == 1;
+        if (is && !((nx_was >> s) & 1))
+            SCNX[t][s]++;
     }
 }
 /* a trig on step `step` of clip c: what the last trig held is let go, and this step's locks on the track's effects
@@ -989,8 +997,11 @@ void x_locks(int t, const fd_clip *c, int step)
         if (k->param >= FD_INSP)
             continue;
         for (s = 0; s < FD_NINS; s++)
-            if (tr->ins[s] != IN_NONE && tr->id_ins[s] == k->inst)
+            if (tr->ins[s] != IN_NONE && tr->id_ins[s] == k->inst) {
                 LKM[t][s] |= (uint16_t)(1u << k->param), LKV[t][s][k->param] = k->v;
+                if (tr->ins[s] == IN_SCOPE && k->param == SC_SHAPE && (int)lroundf(k->v) == 1)     /* a step's lock on NEXT: each one counts, the next step's too */
+                    SCNX[t][s]++;
+            }
     }
 }
 /* what the effect in that place shows of itself: a compressor's grip, a gate's opening; 1 for one that shows nothing */
@@ -1001,11 +1012,26 @@ float x_insert_gain(int t, int slot)
 }
 
 /* ------------------------------------------------------------------ the basics' pictures (never the sound's thread) */
+/* an effect's values as they play now (core.h): what a step's lock or a lane holds, over where they stand. Kept a
+ * place each, so two who ask at once (the Move's screen and a page) write the same over the same */
+void x_scope_next(int t, int s) { if (t >= 0 && t < FD_NT && s >= 0 && s < FD_NINS) SCNX[t][s]++; }
+const float *x_ins_now(int t, int s)
+{
+    static float NOWV[FD_NT][FD_NINS][FD_INSP];
+    float *o;
+    uint16_t m;
+    int i;
+    t &= FD_NT - 1, s &= FD_NINS - 1;
+    o = NOWV[t][s], m = (uint16_t)(LKM[t][s] | LNM[t][s]);
+    for (i = 0; i < FD_INSP; i++)
+        o[i] = (m >> i) & 1u ? LKV[t][s][i] : P.t[t].insp[s][i];
+    return o;
+}
 static void *tap_at(int t, int s, const fd_fxclass *c, const float **p)
 {
     const fx_at *q;
     if (t >= 0 && t < FD_NT && s >= 0 && s < FD_NINS)
-        q = &PLI[t][s], *p = P.t[t].insp[s];
+        q = &PLI[t][s], *p = x_ins_now(t, s);           /* (a picture follows its effect's locks: 166) */
     else if (t == FD_NT || t == FD_NT + 1)
         q = &PLR[t - FD_NT], *p = P.retp[t - FD_NT];
     else
@@ -1347,6 +1373,7 @@ const float *x_scope_art(int t, int s, int W, int H)
             sc_fever_hear(k, v + 8);
         v[12] = (float)(nn & 0xFFFFu), v[13] = (float)pitch, v[14] = (float)vel, v[15] = (float)held;
         v[16] = tk >= 0 ? (float)((double)tk / (FD_BAR / 4.0)) : -1, v[17] = P.bpm > 20 ? P.bpm : 120;
+        v[SC_FNEXT] = t < FD_NT ? (float)SCNX[t][s & (FD_NINS - 1)] : 0, v[19] = 0;       /* (how often a lock has said NEXT) */
         for (i = 0; i < SC_FWAVE; i++)                  /* the newest of the sound itself, every fourth frame */
             v[SC_FHEAD + i] = tap_ch(k, 4, k->w - (uint32_t)(4 * SC_FWAVE) + (uint32_t)(4 * i));
         v[7] = SC_FHEAD - 8 + SC_FWAVE;
@@ -1548,7 +1575,7 @@ const float *x_fx_view(int t, int s, int n)
             v[2 + i] = z->tap[0][at], v[2 + FD_WDOTS + i] = z->tap[1][at];
         }
         v[0] = 1 + 2 * FD_WDOTS;
-    } else if (q->cls == &C_SCOPE && n >= 1 && t < FD_NT && P.t[t].insp[s][SC_KIND] >= 1.5f && (p = x_scope_art(t, s, n / 1000, n % 1000))) {
+    } else if (q->cls == &C_SCOPE && n >= 1 && t < FD_NT && x_ins_now(t, s)[SC_KIND] >= 1.5f && (p = x_scope_art(t, s, n / 1000, n % 1000))) {
         const int k = 8 + (int)p[7] * ((int)p[0] == 3 || (int)p[0] == 4 ? 3 : 1);     /* SCOPE's kinds for looks (10.11): n is W * 1000 + H, or 1 for what FRACTAL and PLASMA are made from */
         memcpy(v + 1, p, sizeof(float) * (size_t)k), v[0] = (float)k;
     } else if (q->cls == &C_SCOPE && (p = x_scope_view(t, s))) {

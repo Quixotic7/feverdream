@@ -135,7 +135,7 @@ shot fever-6-procedural
 note 3 127              # knob 4: FOLLOWS
 said Follows: LEVEL
 note 3 0
-note 4 127              # knob 5: SHAPE has no word in this kind
-said Shape: -
+note 4 127              # knob 5: in this kind SHAPE is SCENE (docs/M0-AUDIT.md 166)
+said Scene: AUTO
 note 4 0
 pad 20 0

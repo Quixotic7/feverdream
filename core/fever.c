@@ -30,6 +30,7 @@ static struct {
     float mo, ev;                       /* its two times: how it moves, how it changes */
     float pulse, ring, gaze, gz;        /* a note's ring: its strength and how far out; where it looks, and where it is looking yet */
     float bass0, beat, scene;           /* the bass a frame ago; the beat when the song stands; the beat it last left for elsewhere */
+    int sc, nx;                         /* SCENE as last seen (0 AUTO, 1 NEXT, 2.. a scene by name); how often it had been told NEXT */
     int rit, ritbar;                    /* its fit: 0 none, 1 third eye, 2 shake, 3 mirror; the eight beats it last had one in */
     float ritt;                         /* seconds into the fit */
     uint32_t notes, rng;
@@ -93,6 +94,16 @@ static int next_of(int a, int art, int leave)
     return n ? pick[(int)(rnd() >> 8) % n] : F.was < FV_N ? F.was : 0;
 }
 
+/* SCENE (SCOPE's SHAPE in this kind, docs/M0-AUDIT.md 166): the visualizer's twenty-nine scenes by name. Each begins
+ * at a painting, the one the visualizer itself begins it at (its baseFor): the first eleven at their own, the rest at
+ * the face, which is where the file has them too (what sets those apart there is drawn by code, which is not here) */
+static int scene_base(int i, int art)
+{
+    static const uint8_t BASE[11] = { 0, 4, 5, 6, 8, 7, 9, 10, 11, 12, 13 };     /* face, eyes, maw, choir, spiral, masks, geometry, cathedral, swamp, portal, grid */
+    const int b = i >= 0 && i < 11 ? BASE[i] : 0;
+    return art == 2 ? 14 + 12 * (b < 4 ? 0 : b < 10 ? 1 : 2) : b;      /* (CINEMA: the moving painting of that part) */
+}
+
 const uint8_t *fever_levels(int key, int W, int H, const float *v, const float *p)
 {
     static const float RITLEN = 4.2f;
@@ -101,7 +112,8 @@ const uint8_t *fever_levels(int key, int W, int H, const float *v, const float *
     const float sens0 = p[SC_REACT] * 1.71f, sens = sens0 < 0.25f ? 0.25f : sens0 > 2.5f ? 2.5f : sens0,       /* (REACT is the visualizer's SENSITIVITY, 25 to 250%, as the page sets it) */
                 speed = 2.5f * clamp01(p[SC_SPEED]), evolve = 2 * clamp01(p[SC_EVOLVE]), mad = clamp01(p[SC_MAD]);
     float dt, level, bass, mid, high, drive, z, env = 0, pan, zoom, cx, cy;
-    int i, j, leave = 0;
+    const int sc0 = (int)(p[SC_SHAPE] + 0.5f), sc = sc0 < 0 ? 0 : sc0 > 1 + SC_SCENES ? 1 + SC_SCENES : sc0, nx = (int)v[SC_FNEXT];
+    int i, j, leave = 0, go = -1;
     W = W < 8 ? 8 : W > FV_MAXW ? FV_MAXW : W, H = H < 8 ? 8 : H > FV_MAXH ? FV_MAXH : H;
     if (!SIN[64])
         for (i = 0; i < 256; i++)
@@ -110,6 +122,14 @@ const uint8_t *fever_levels(int key, int W, int H, const float *v, const float *
         memset(&F, 0, sizeof F);
         F.on = 1, F.key = key, F.rng = 0xFE7E4u + (uint32_t)key * 2654435761u, F.was = 255;
         F.a = art == 2 ? 14 : 0, F.b = (uint8_t)next_of(F.a, art, 0), F.dur = 1.9f, F.ritbar = -1, F.scene = -1;
+        F.sc = 0, F.nx = nx;
+        if (sc >= 2) F.a = (uint8_t)scene_base(sc - 2, art), F.b = (uint8_t)next_of(F.a, art, 0), F.sc = sc;      /* (begun in a scene chosen by name) */
+    }
+    if (nx != F.nx) F.nx = nx, leave = 1;               /* told NEXT, by hand or by a step's lock: elsewhere, now */
+    if (sc != F.sc) {                                   /* SCENE has changed: to a scene by name it goes there; back to AUTO its eight bars begin again */
+        if (sc >= 2) go = scene_base(sc - 2, art);
+        else F.scene = -1;
+        F.sc = sc;
     }
     if ((art == 1) != (F.a < 14 && F.b < 14) && art == 1) F.b = (uint8_t)next_of(F.a < 14 ? F.a : 0, 1, 1);     /* ART changed under it: it heads where that one lives */
     if (art == 2 && F.b < 14) F.b = (uint8_t)next_of(F.a, 2, 1);
@@ -136,7 +156,8 @@ const uint8_t *fever_levels(int key, int W, int H, const float *v, const float *
         F.mo += dt * speed, F.ev += dt * speed * evolve * drive;
         if (v[16] >= 0) beat = v[16]; else F.beat += dt * (v[17] > 20 ? v[17] : 120) / 60.0f * (speed > 0 ? 1 : 0), beat = F.beat;
         if (F.scene < 0 || beat < F.scene) F.scene = beat;
-        if (beat - F.scene >= 32 && speed > 0) F.scene = beat, leave = 1;            /* every eight bars: elsewhere */
+        if (leave) F.scene = beat;
+        if (beat - F.scene >= 32 && speed > 0 && sc < 2) F.scene = beat, leave = 1;  /* every eight bars: elsewhere (a scene chosen by name is stayed in) */
         bar8 = (int)floorf(beat / 8);
         if (bar8 != F.ritbar && beat - 8 * (float)bar8 >= 4 && speed > 0) {          /* a fit of its own, the fifth beat of every eight */
             F.ritbar = bar8;
@@ -144,7 +165,8 @@ const uint8_t *fever_levels(int key, int W, int H, const float *v, const float *
         }
         if (F.rit && (F.ritt += dt) > RITLEN) F.rit = 0;
         F.m += dt * speed * evolve * drive / (F.dur > 0.1f ? F.dur : 0.1f);
-        if (leave && art != 2) F.was = F.a, F.a = F.m > 0.5f ? F.b : F.a, F.b = (uint8_t)next_of(F.a, art, 1), F.m = 0, F.dur = 1.4f;
+        if (go >= 0) F.was = F.a, F.a = F.m > 0.5f ? F.b : F.a, F.b = (uint8_t)go, F.m = 0, F.dur = 1.0f, leave = 0;
+        else if (leave && art != 2) F.was = F.a, F.a = F.m > 0.5f ? F.b : F.a, F.b = (uint8_t)next_of(F.a, art, 1), F.m = 0, F.dur = 1.4f;
         else if (F.m >= 1 || (leave && art == 2)) {
             F.was = F.a, F.a = F.b, F.b = (uint8_t)next_of(F.a, art, leave), F.m = 0;
             F.dur = art == 2 ? 0.4f : art == 1 ? 1.4f : (frnd() < 0.5f ? 0.65f : 1.9f) + 0.85f * frnd();
