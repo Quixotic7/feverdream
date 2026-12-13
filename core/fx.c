@@ -37,9 +37,20 @@ static float expmap(float lo, float hi, float v) { return lo * powf(hi / lo, v <
 
 /* ------------------------------------------------------------------ the kinds of effect */
 typedef struct { float ic1[2], ic2[2], hold[2], ph, lp[2], env, gain, bq[3][2][2]; } ins_t;    /* what the small ones keep */
-typedef struct { float buf[2][CHN], ph; int w; } chor_t;
+typedef struct { float buf[2][CHN], ph, lp[2][2], fb[2], at[2][3]; int w, nv; } chor_t;     /* lp: TONE's, a side; fb: what FDBK puts back; at: each copy's delay now, for its picture */
 typedef struct { float dl[2][DLN], lp[2]; double time; int w; } delay_t;      /* time: in frames, a double: a float stopped short of a long time, as far as 39 frames */
-typedef struct { float comb[2][NCOMB][CMAX], clp[2][NCOMB], ap[2][2][600], pre[PREN], cl[2][NCOMB]; int cw, api[2][2], prew; } reverb_t;   /* cl: each comb's length now, on its way to the one SIZE asks for; cw: where the combs are written */
+/* The denser tail (docs/mockups/fx/NOTES.md, the owner listens before it stays): 1, four all-passes after the combs
+ * and two before them, so the tail fills sooner and is less grainy; 0, the tail it had (two after the combs), to the bit.
+ * (Built with -DRV_DENSE=0 for the checks that compare the two) */
+#ifndef RV_DENSE
+#define RV_DENSE 1
+#endif
+#define RV_NAP (RV_DENSE ? 4 : 2)
+typedef struct {
+    float comb[2][NCOMB][CMAX], clp[2][NCOMB], ap[2][4][600], pre[PREN], cl[2][NCOMB];
+    float din[2][160], hp[2], mc, ms;                   /* the two all-passes before the combs; LOCUT's state; MOD's turning pair */
+    int cw, api[2][4], prew, dini[2];
+} reverb_t;   /* cl: each comb's length now, on its way to the one SIZE asks for; cw: where the combs are written */
 /* LOFI's: buf is the sound as it came in, written only while nothing is frozen, so that a frozen piece stays as it was */
 #define LFN 65536               /* a second and a half a side: a quarter note, down to 41 beats a minute */
 typedef struct {
@@ -65,21 +76,95 @@ static void bq_peak(float f0, float db, float q, float *c)
 }
 
 
+/* DRIVE: DRIVE, TONE, MIX, LEVEL, then CURVE, AUTO, 2X (docs/mockups/fx/NOTES.md). CURVE is SOFT (the tanh it always
+ * had), HARD (cut flat at full level) or FOLD (folded back from full level, again and again). AUTO holds the level
+ * where DRIVE at nothing has it with the SOFT curve: a sine 12 dB under full level comes out as loud whatever DRIVE
+ * and CURVE are (worked out again only when they change). 2X runs the curve at twice the rate between two of EQ 8's
+ * half-band filters, so most of what the curve makes above half the rate is taken away before it can fold back down
+ * into the sound. It makes the sound 15 frames late (a third of a millisecond), and the dry sound MIX blends in
+ * waits as long. Off, the curve, MIX and LEVEL are what they always were, to the bit */
+#define HBN 31
+static float HB[HBN];
+static void hb_make(void);
+#define DRLATE 15
+typedef struct { float lp[2], x[2][32], y0[2][32], y1[2][32], kg, kc, comp; int at, os; } drive_t;    /* x: what came in; y0, y1: the curve's at twice the rate, the even and the odd */
+static inline float drive_curve(int cv, float t)
+{
+    if (cv == 1)
+        return t > 1 ? 1 : t < -1 ? -1 : t;
+    if (cv == 2) {                                      /* a triangle: up to 1, down to -1, up again .. */
+        float u = (t + 1) * 0.25f;
+        u -= floorf(u);
+        return 1 - 4 * fabsf(u - 0.5f);
+    }
+    return tanhf(t);
+}
+static float drive_rms(int cv, float g)                 /* how loud a sine 12 dB under full level comes out of the curve */
+{
+    const float nm = cv == 0 ? 1.0f / tanhf(g > 4 ? 4 : g) : 1.0f;
+    double sq = 0;
+    int i;
+    for (i = 0; i < 64; i++) {
+        const float y = drive_curve(cv, 0.25f * sinf(2 * PI * ((float)i + 0.5f) / 64) * g) * nm;
+        sq += (double)y * y;
+    }
+    return (float)sqrt(sq / 64);
+}
 static void drive_run(void *state, const float *p, const fd_fxctx *x, float *l, float *r, int n)
-{                                                       /* DRIVE, TONE, MIX, LEVEL */
-    ins_t *z = state;
+{
+    drive_t *z = state;
     float *ch[2];
-    const float g = 1.0f + p[0] * p[0] * 40.0f, norm = 1.0f / tanhf(g > 4 ? 4 : g);
+    const int cv = (int)(p[4] + 0.5f) < 0 ? 0 : (int)(p[4] + 0.5f) > 2 ? 2 : (int)(p[4] + 0.5f), aut = p[5] > 0.5f, os = p[6] > 0.5f;
+    const float g = 1.0f + p[0] * p[0] * 40.0f, norm = cv == 0 ? 1.0f / tanhf(g > 4 ? 4 : g) : 1.0f;
     const float tc = 1.0f - expf(-2 * PI * expmap(400, 20000, p[1]) / FD_SR), out = p[3] * p[3] * 1.5625f;
-    int i, c;
+    int i, c, j;
     (void)x;
     ch[0] = l, ch[1] = r;
-    for (c = 0; c < 2; c++)
+    if (aut && (z->kg != g || z->kc != (float)cv || z->comp == 0)) {
+        static float ref;
+        if (ref == 0)
+            ref = drive_rms(0, 1);
+        z->kg = g, z->kc = (float)cv, z->comp = ref / drive_rms(cv, g);
+    }
+    if (os != z->os) {                                  /* into or out of twice the rate: the filters start afresh */
+        memset(z->x, 0, sizeof z->x), memset(z->y0, 0, sizeof z->y0), memset(z->y1, 0, sizeof z->y1);
+        z->os = os;
+    }
+    if (os)
+        hb_make();
+    for (c = 0; c < 2; c++) {
+        int w = z->at;
         for (i = 0; i < n; i++) {
-            const float v = ch[c][i], y = tanhf(v * g) * norm;
+            float v = ch[c][i], y;
+            if (!os)
+                y = drive_curve(cv, v * g) * norm;
+            else {
+                /* Twice the rate, the sound put between noughts, through the half-band, the curve, the half-band, every
+                 * other frame kept. Half the half-band's taps are nought and so are half of what they meet, so it is
+                 * worked out from what is left: the even frame from the last 16 that came in, the odd one from the
+                 * middle tap alone; and what goes out from the last 16 even ones and one odd one */
+                float a = 0, o;
+                w = (w + 1) & 31, z->x[c][w] = v;
+                for (j = 0; j < 16; j++)
+                    a += HB[2 * j] * z->x[c][(w - j) & 31];
+                z->y0[c][w] = drive_curve(cv, 2 * a * g) * norm;
+                z->y1[c][w] = drive_curve(cv, 2 * HB[HBN / 2] * z->x[c][(w - 7) & 31] * g) * norm;
+                for (o = HB[HBN / 2] * z->y1[c][(w - 8) & 31], j = 0; j < 16; j++)
+                    o += HB[2 * j] * z->y0[c][(w - j) & 31];
+                y = o;
+                v = z->x[c][(w - DRLATE) & 31];          /* (the dry sound as late as the wet: 15 frames) */
+            }
+            if (aut)
+                y *= z->comp;
             z->lp[c] += (y - z->lp[c]) * tc;
             ch[c][i] = (v + (z->lp[c] - v) * p[2]) * out;
         }
+        if (c == 1)
+            z->at = w;
+    }
+    for (c = 0; c < 2; c++)
+        if (!(z->lp[c] == z->lp[c]))
+            memset(z, 0, sizeof *z);
 }
 static void crush_run(void *state, const float *p, const fd_fxctx *x, float *l, float *r, int n)
 {                                                       /* BITS, RATE, MIX */
@@ -101,46 +186,102 @@ static void crush_run(void *state, const float *p, const fd_fxctx *x, float *l, 
         l[i] += (z->hold[0] - l[i]) * p[2], r[i] += (z->hold[1] - r[i]) * p[2];
     }
 }
+/* FILTER: CUTOFF, RESONANCE, TYPE (LOW, BAND, HIGH, NOTCH), SLOPE (12, 24 dB an octave), DRIVE. 24 is two of the
+ * state-variable filters in a row, as a four-pole Butterworth at no RESONANCE (the first held there, the second
+ * taking RESONANCE). DRIVE bends the sound before the filter (tanh), at nothing untouched. The level is held as
+ * RESONANCE rises: what comes out is turned down by (k / k at no resonance) ^ 1/4, k the filter's damping, which takes
+ * back half the rise (in dB) of a broad sound's level through it; at full RESONANCE 6.3 dB */
+typedef struct { float ic[2][2][2]; } filt_t;          /* [stage][side]: the two integrators */
+static inline float svf(float *ic, float g, float k, int type, float v)
+{
+    const float a1 = 1.0f / (1.0f + g * (g + k)), a2 = g * a1, a3 = g * a2;
+    const float v3 = v - ic[1], v1 = a1 * ic[0] + a2 * v3, v2 = ic[1] + a2 * ic[0] + a3 * v3;
+    ic[0] = 2 * v1 - ic[0], ic[1] = 2 * v2 - ic[1];
+    return type == 0 ? v2 : type == 1 ? v1 : type == 2 ? v - k * v1 - v2 : v - k * v1;
+}
 static void filter_run(void *state, const float *p, const fd_fxctx *x, float *l, float *r, int n)
-{                                                       /* CUTOFF, RESONANCE, TYPE: low, band, high */
-    ins_t *z = state;
+{
+    filt_t *z = state;
     float *ch[2];
-    const float g = tanf(PI * expmap(30, 18000, p[0]) / FD_SR), kq = 2.0f - 1.94f * p[1];
-    const float a1 = 1.0f / (1.0f + g * (g + kq)), a2 = g * a1, a3 = g * a2;
-    const int type = (int)p[2];
-    int i, c;
+    const int type = (int)(p[2] + 0.5f) < 0 ? 0 : (int)(p[2] + 0.5f) > 3 ? 3 : (int)(p[2] + 0.5f), two = p[3] > 0.5f, drv = p[4] > 0.0005f;
+    const float g = tanf(PI * expmap(30, 18000, p[0]) / FD_SR), k0 = two ? 0.76536686f : 2.0f;
+    const float kq = two ? k0 - (k0 - 0.06f) * p[1] : 2.0f - 1.94f * p[1], hold = powf(kq / k0, 0.25f);
+    const float dg = 1.0f + 15.0f * p[4] * p[4], dn = 1.0f / sqrtf(dg);
+    int i, c, st;
     (void)x;
     ch[0] = l, ch[1] = r;
     for (c = 0; c < 2; c++) {
         for (i = 0; i < n; i++) {
-            const float v = ch[c][i], v3 = v - z->ic2[c], v1 = a1 * z->ic1[c] + a2 * v3, v2 = z->ic2[c] + a2 * z->ic1[c] + a3 * v3;
-            z->ic1[c] = 2 * v1 - z->ic1[c], z->ic2[c] = 2 * v2 - z->ic2[c];
-            ch[c][i] = type == 0 ? v2 : type == 1 ? v1 : v - kq * v1 - v2;
+            float v = ch[c][i];
+            if (drv)
+                v = tanhf(v * dg) * dn;
+            if (two)                                    /* (the first a band at unity at its top, so the two together are one band) */
+                v = type == 1 ? svf(z->ic[1][c], g, 1.84775907f, 1, v) * 1.84775907f : svf(z->ic[1][c], g, 1.84775907f, type, v);
+            ch[c][i] = svf(z->ic[0][c], g, kq, type, v) * hold;
         }
-        if (!(z->ic1[c] == z->ic1[c]) || fabsf(z->ic1[c]) > 100.0f)
-            z->ic1[c] = z->ic2[c] = 0;
+        for (st = 0; st < 2; st++)
+            if (!(z->ic[st][c][0] == z->ic[st][c][0]) || fabsf(z->ic[st][c][0]) > 100.0f)
+                z->ic[st][c][0] = z->ic[st][c][1] = 0;
     }
 }
+/* COMP: THRESH, RATIO, RELEASE, GAIN, then ATTACK, KNEE, MIX, LOOK (docs/mockups/fx/NOTES.md). Both sides held back
+ * together. KNEE: over that many dB about the threshold the ratio comes in by degrees (0: at once, as it always did).
+ * MIX blends the sound as it came back in. LOOK hears the sound 88 frames (2.0 ms) before it lets it out, so the hold
+ * is in place when a hit comes; the sound, and the dry sound MIX blends in, are 2.0 ms late while it is on */
+#define LKN 96
+#define LKA 88
+/* KEY (id 8): THIS, T1..T8, R1, R2. With another sound for its key, the hold is worked out from the key's level and put
+ * on the compressor's own sound (core/device.h, fd_fxctx's key). klev: the key's level, followed up in 2 ms and down
+ * in 100 ms, for the page to mark the key's hits by (x_fx_view) */
+typedef struct { float env, gain, dl[2][LKN]; int w; float klev; int lk; } comp_t;     /* lk: LOOK was on in the block before */
 static void comp_run(void *state, const float *p, const fd_fxctx *x, float *l, float *r, int n)
-{                                                       /* THRESH, RATIO, RELEASE, GAIN: both sides held back together */
-    ins_t *z = state;
+{
+    comp_t *z = state;
+    const int src = (int)(p[8] + 0.5f);
+    const float *kl = src > 0 && src != x->self && x->key ? x->key(src, 0) : 0, *kr = kl ? x->key(src, 1) : 0;
+    const float ka = expf(-1.0f / (0.002f * FD_SR)), kz = expf(-1.0f / (0.1f * FD_SR));
     const float thr = 0.004f * powf(250.0f, p[0]), slope = 1.0f / (p[1] < 1 ? 1 : p[1]) - 1.0f, makeup = powf(16.0f, p[3]);
-    const float att = expf(-1.0f / (0.004f * FD_SR)), rel = expf(-1.0f / (0.001f * expmap(20, 1000, p[2]) * FD_SR));
+    const float ams = expmap(0.1f, 100, p[4]), knee = p[5] * 24.0f, mix = p[6];
+    const float att = fabsf(ams - 4) < 0.001f ? expf(-1.0f / (0.004f * FD_SR)) : expf(-1.0f / (0.001f * ams * FD_SR));     /* (4 ms: the attack it always had, to the bit) */
+    const float rel = expf(-1.0f / (0.001f * expmap(20, 1000, p[2]) * FD_SR));
+    const int look = p[7] > 0.5f;
     int i;
-    (void)x;
+    if (look && !z->lk)                                 /* LOOK switched on: its line empty, not what it held when last on (as DRIVE's 2X) */
+        memset(z->dl, 0, sizeof z->dl), z->w = 0;
+    z->lk = look;
     for (i = 0; i < n; i++) {
-        const float a = fabsf(l[i]), b = fabsf(r[i]), pk = a > b ? a : b;
-        float gn = 1;
+        const float a = fabsf(kl && kr ? kl[i] : l[i]), b = fabsf(kl && kr ? kr[i] : r[i]), pk = a > b ? a : b;
+        float gn = 1, gm;
         z->env = pk + (z->env - pk) * (pk > z->env ? att : rel);
-        if (z->env > thr)
-            gn = powf(z->env / thr, slope);
+        z->klev = pk + (z->klev - pk) * (pk > z->klev ? ka : kz);
+        if (knee <= 0.001f) {
+            if (z->env > thr)
+                gn = powf(z->env / thr, slope);
+        } else if (z->env > 1e-9f) {                    /* the soft knee, in dB over the threshold */
+            const float o = 20.0f * log10f(z->env / thr);
+            if (2 * o >= knee)
+                gn = powf(10.0f, slope * o / 20.0f);
+            else if (2 * o > -knee)
+                gn = powf(10.0f, slope * (o + knee * 0.5f) * (o + knee * 0.5f) / (2 * knee) / 20.0f);
+        }
         z->gain = gn;
-        l[i] *= gn * makeup, r[i] *= gn * makeup;
+        if (look) {                                     /* what goes out is what came in 88 frames ago */
+            const int at = (z->w + LKN - LKA) % LKN;
+            z->dl[0][z->w] = l[i], z->dl[1][z->w] = r[i];
+            l[i] = z->dl[0][at], r[i] = z->dl[1][at];
+            z->w = (z->w + 1) % LKN;
+        }
+        gm = gn * makeup;
+        if (mix >= 1)
+            l[i] *= gm, r[i] *= gm;
+        else
+            l[i] *= (1 - mix) + mix * gm, r[i] *= (1 - mix) + mix * gm;
     }
     if (!(z->env == z->env))
         z->env = 0;
+    z->klev = !(z->klev == z->klev) ? 0 : z->klev > 4 ? 4 : z->klev;
 }
-static float comp_meter(const void *state) { return ((const ins_t *)state)->gain; }
+static float comp_meter(const void *state) { return ((const comp_t *)state)->gain; }
 static void eq_run(void *state, const float *p, const fd_fxctx *x, float *l, float *r, int n)
 {                                                       /* LOW, MID, FREQ, HIGH */
     ins_t *z = state;
@@ -178,21 +319,47 @@ static void trem_run(void *state, const float *p, const fd_fxctx *x, float *l, f
             z->ph -= 1;
     }
 }
+/* PULSE GATE: RATE, DEPTH, WIDTH, SMOOTH, SWING, SHIFT, PATTERN: open for WIDTH of every pulse, by the clock. The
+ * pulses are counted from where play began, so step k of PATTERN is pulse k, 16 + k, 32 + k ..; SWING moves every
+ * second pulse later (50 % straight, 75 % half a pulse late: the first of each pair is that share of the two), SHIFT
+ * all of them by up to half a pulse either way. Straight and unshifted it runs as it always did, to the bit */
+static const float PER[9] = { 2.0f / 3, 1, 4.0f / 3, 2, 8.0f / 3, 3, 4, 6, 8 };    /* pulses a quarter note: 1/4D .. 1/32 (devices.c GRATES) */
+/* the step of PATTERN the PULSE GATE at that place is on now, 0..15, by the clock (as gate_run counts, without its
+ * SWING and SHIFT): for the Move's step buttons (core/leds.c) */
+int x_gate_step(int t, int s)
+{
+    const int ri = (int)(P.t[t & (FD_NT - 1)].insp[s & (FD_NINS - 1)][0] + 0.5f);
+    return (int)((int64_t)floor(x_beats() * PER[ri < 0 ? 0 : ri > 8 ? 8 : ri]) & 15);
+}
 static void gate_run(void *state, const float *p, const fd_fxctx *x, float *l, float *r, int n)
-{                                                       /* RATE, DEPTH, WIDTH, SMOOTH: open for WIDTH of every pulse, by the clock */
-    static const float PER[6] = { 1, 2, 3, 4, 6, 8 };   /* pulses a quarter note */
+{
     ins_t *z = state;
-    const float per = PER[(int)(p[0] + 0.5f) % 6], depth = p[1], width = 0.05f + 0.9f * p[2];
+    const int ri = (int)(p[0] + 0.5f), pat = (int)(p[6] + 0.5f) & 0xFFFF;
+    const float per = PER[ri < 0 ? 0 : ri > 8 ? 8 : ri], depth = p[1], width = 0.05f + 0.9f * p[2];
     const float co = 1.0f - expf(-1.0f / (FD_SR * (0.0003f + 0.03f * p[3] * p[3])));
     const double inc = (double)x->bpm / 60.0 / FD_SR * per;
     double ph = x->beats * per;
     int i;
-    ph -= floor(ph);
-    for (i = 0; i < n; i++) {
-        z->env += ((ph < width ? 1.0f : 1.0f - depth) - z->env) * co;
-        l[i] *= z->env, r[i] *= z->env;
-        if ((ph += inc) >= 1)
-            ph -= 1;
+    if (p[4] == 0.5f && p[5] == 0.5f) {
+        const double f = floor(ph);
+        int64_t k = (int64_t)f;
+        ph -= f;
+        for (i = 0; i < n; i++) {
+            z->env += ((ph < width && ((pat >> (int)(k & 15)) & 1) ? 1.0f : 1.0f - depth) - z->env) * co;
+            l[i] *= z->env, r[i] *= z->env;
+            if ((ph += inc) >= 1)
+                ph -= 1, k++;
+        }
+    } else {
+        const double s2 = 2.0 * (p[4] < 0.001f ? 0.001f : p[4] > 0.999f ? 0.999f : p[4]);     /* the first of a pair's share of the two pulses */
+        ph -= (double)(p[5] - 0.5f);
+        for (i = 0; i < n; i++) {
+            const double pos = ph + (double)i * inc, pair = floor(pos * 0.5), u = pos - 2 * pair;
+            const int64_t k = (int64_t)pair * 2 + (u >= s2);
+            const double f = u < s2 ? u / s2 : (u - s2) / (2 - s2);
+            z->env += ((f < width && ((pat >> (int)(k & 15)) & 1) ? 1.0f : 1.0f - depth) - z->env) * co;
+            l[i] *= z->env, r[i] *= z->env;
+        }
     }
 }
 static float gate_meter(const void *state) { return ((const ins_t *)state)->env; }
@@ -277,36 +444,79 @@ static float lofi_meter(const void *state)
     const lofi_t *z = state;
     return z->shut > 0.5f && z->drop_left > 0 ? 0.0f : z->fz_left > 0 ? 0.5f : 1.0f;
 }
-/* The chorus: two taps a side that drift against each other, beside the sound itself. RATE, DEPTH, and how much of
- * them: on a track that is MIX, on a return its level, which has the returns' law */
+/* The chorus (CAT CHOR retired into it after the review of the effects: docs/mockups/fx/NOTES.md). The sound goes into
+ * a line a side, and VOICE copies a side are read from it, each at a delay that swings with a sine between 400 and
+ * 400 + 600 DEPTH frames (9 to 23 ms); the copies of a side are a 1/VOICE of a turn apart, and the right side's run
+ * behind the left's by WIDTH of half the way to the next (with one copy, WIDTH 100 % is half a turn, and 50 % a
+ * quarter, where it always had them; at 100 % the right's copies fall halfway between the left's). Each is read by a
+ * smooth curve through four frames (Hermite), where it was a straight line between two, which dulled the copy. The copies
+ * together, over the root of their number, pass TONE (a two-pole low-pass, nothing at its top) and are added to the
+ * sound: on a track by MIX, on a return alone at its level, which has the returns' law. FDBK puts their mean back
+ * into the line, up to 0.85 of it. With VOICE 1, FDBK 0, TONE open and WIDTH 50 % it is the chorus it was, read
+ * smoothly. Values: RATE, DEPTH, MIX (or the return's level), VOICE, FDBK, TONE, WIDTH */
+static void bq_lp(float f0, float *c);
+static inline float bq_tick(const float *c, float *s, float v);
+static void bq_sane(float *s);
+static inline float hermite(float f, float xm1, float x0, float x1, float x2)
+{
+    const float c1 = 0.5f * (x1 - xm1), c2 = xm1 - 2.5f * x0 + 2 * x1 - 0.5f * x2, c3 = 0.5f * (x2 - xm1) + 1.5f * (x0 - x1);
+    return ((c3 * f + c2) * f + c1) * f + x0;
+}
 static void chorus_run(void *state, const float *p, const fd_fxctx *x, float *l, float *r, int n)
 {
     chor_t *z = state;
     const float rate = expmap(0.05f, 6, p[0]), depth = p[1] * 300.0f, gain = x->wet_only ? p[2] * p[2] * 1.5625f : p[2] * p[2];
-    int i, c;
+    const int nv = (int)(p[3] + 0.5f) < 1 ? 1 : (int)(p[3] + 0.5f) > 3 ? 3 : (int)(p[3] + 0.5f);
+    const float fbg = (p[4] < 0 ? 0 : p[4] > 1 ? 1 : p[4]) * 0.85f, wofs = (p[6] < 0 ? 0 : p[6] > 1 ? 1 : p[6]) * 0.5f / (float)nv;
+    const float norm = nv == 1 ? 1.0f : 1.0f / sqrtf((float)nv), tone = p[5] < 0.999f;
+    float cf[5], d = 0;
+    int i, c, k;
+    if (tone)
+        bq_lp(expmap(400, 18000, p[5]), cf);
     for (i = 0; i < n; i++) {
         const float in[2] = { l[i], r[i] };
         z->ph += rate / FD_SR;
         if (z->ph >= 1) z->ph -= 1;
-        z->buf[0][z->w] = in[0], z->buf[1][z->w] = in[1];
         for (c = 0; c < 2; c++) {
-            const float d = 400.0f + depth * (1 + sinf(2 * PI * (z->ph + (float)c * 0.25f))), rp = (float)z->w - d + CHN;
-            const int i0 = (int)rp;
-            const float fr = rp - (float)i0, y = z->buf[c][i0 & (CHN - 1)] + (z->buf[c][(i0 + 1) & (CHN - 1)] - z->buf[c][i0 & (CHN - 1)]) * fr;
+            float y = 0;
+            z->buf[c][z->w] = fbg > 0 ? in[c] + fbg * z->fb[c] : in[c];
+            for (k = 0; k < nv; k++) {
+                const float *b = z->buf[c];
+                float rp;
+                int i0;
+                d = 400.0f + depth * (1 + sinf(2 * PI * (z->ph + (float)c * wofs + (float)k / (float)nv)));
+                rp = (float)z->w - d + CHN, i0 = (int)rp;
+                y += hermite(rp - (float)i0, b[(i0 - 1) & (CHN - 1)], b[i0 & (CHN - 1)], b[(i0 + 1) & (CHN - 1)], b[(i0 + 2) & (CHN - 1)]);
+                if (i == n - 1)
+                    z->at[c][k] = (d - 400.0f) / 600.0f;
+            }
+            y *= norm;
+            if (tone)
+                y = bq_tick(cf, z->lp[c], y);
+            z->fb[c] = y * norm;                        /* (the copies' mean: their sum over the root, over the root again) */
             (c ? r : l)[i] = x->wet_only ? y * gain : in[c] + y * gain;
         }
         z->w = (z->w + 1) & (CHN - 1);
     }
+    for (c = 0; c < 2; c++) {
+        bq_sane(z->lp[c]);
+        if (!(z->fb[c] == z->fb[c]) || fabsf(z->fb[c]) > 1e4f)
+            z->fb[c] = 0;
+        for (k = nv; k < 3; k++)
+            z->at[c][k] = -1;                           /* (a copy not playing) */
+    }
+    z->nv = nv;
+    (void)d;
 }
-static const float DL_STEPS[9] = { 0.5f, 2.0f / 3.0f, 1, 4.0f / 3.0f, 2, 3, 4, 6, 8 };       /* in 16th notes */
-static const int COMB[NCOMB] = { 1116, 1188, 1277, 1356, 1422, 1491, 1557, 1617 }, AP[2] = { 556, 441 };
+static const float DL_STEPS[11] = { 0.5f, 2.0f / 3.0f, 1, 4.0f / 3.0f, 2, 3, 4, 6, 8, 16, 32 };       /* in 16th notes; a time past the line's six seconds (two bars under 80 a minute) is read at its end */
+static const int COMB[NCOMB] = { 1116, 1188, 1277, 1356, 1422, 1491, 1557, 1617 }, AP[4] = { 556, 441, 341, 225 }, DIN[2] = { 142, 107 };
 /* The delay, in time with the tempo: one side feeds the other as WIDTH opens. TIME, FEEDBACK, TONE, WIDTH, and how
  * much of the echoes */
 static void delay_run(void *state, const float *f, const fd_fxctx *x, float *l, float *r, int n)
 {
     delay_t *z = state;
     const int ti = (int)f[0];
-    const float want = floorf(DL_STEPS[ti < 0 ? 0 : ti > 8 ? 8 : ti] * 15.0f / x->bpm * FD_SR);       /* whole frames, as it always read them */
+    const float want = floorf(DL_STEPS[ti < 0 ? 0 : ti > 10 ? 10 : ti] * 15.0f / x->bpm * FD_SR);       /* whole frames, as it always read them */
     const float fb = f[1] * 0.95f, tc = 1.0f - expf(-2 * PI * expmap(300, 18000, f[2]) / FD_SR);
     const float w = f[3], lvl = f[4] * f[4] * 1.5625f;
     int i;
@@ -337,22 +547,50 @@ static void delay_run(void *state, const float *f, const fd_fxctx *x, float *l, 
             l[i] = in0 + a * lvl, r[i] = in1 + b * lvl;
     }
 }
-/* The reverb: eight combs a side into two all-passes. SIZE, DECAY, DAMP, PREDELAY, and how much of it */
+/* The reverb: eight combs a side into all-passes (two, or four with the denser tail, which also passes what goes in
+ * through two more). SIZE, DECAY, DAMP, PREDELAY, how much of it, and in a track's chain LOCUT and MOD: LOCUT takes
+ * the lows off what goes in (12 dB an octave; at 20 Hz nothing, not even the filter), MOD sways the combs' lengths
+ * by up to 8 frames, slowly (0.6 Hz), each its own way round, so the tail moves. On a return the two are not there */
+static void bq_hp(float f0, float *c);
+static inline float bq_tick(const float *c, float *s, float v);
+static void bq_sane(float *s);
 static void reverb_run(void *state, const float *f, const fd_fxctx *x, float *l, float *r, int n)
 {
     reverb_t *z = state;
     const float size = 0.6f + 0.9f * f[0], fb = 0.72f + 0.265f * f[1], damp = 0.05f + 0.8f * f[2];
-    const int pre = 1 + (int)(f[3] * (PREN - 2));
-    const float lvl = f[4] * f[4] * 1.5625f * 0.12f;
+    const int pre = 1 + (int)(f[3] * (PREN - 2)), locut = f[5] > 0.0005f;
+    const float lvl = f[4] * f[4] * 1.5625f * 0.12f, mod = f[6] * 8.0f;
+    const float mw = 2 * PI * 0.6f / FD_SR, mcr = cosf(mw), msr = sinf(mw);
+    float hc[5];
     int i, c, k;
+    if (locut)
+        bq_hp(expmap(20, 1000, f[5]), hc);
+    if (z->mc == 0 && z->ms == 0)
+        z->mc = 1;
     /* A comb is a ring written at one place and read its length behind. With SIZE at rest the length is whole frames
      * and this is the reverb it always was. Turned, each length goes to its new one over a fifth of a second at the
      * most and the line is read between frames on the way: the tail bends, where the lengths used to jump at once
      * and click (docs/M0-AUDIT.md 172) */
     for (i = 0; i < n; i++) {
-        const float in = z->pre[(z->prew - pre + PREN) % PREN], dry[2] = { l[i], r[i] };
+        float in = z->pre[(z->prew - pre + PREN) % PREN];
+        const float dry[2] = { l[i], r[i] };
         z->pre[z->prew] = (dry[0] + dry[1]) * 0.5f;
         z->prew = (z->prew + 1) % PREN;
+        if (locut)
+            in = bq_tick(hc, z->hp, in);
+        if (mod > 0) {                                  /* MOD's pair turns: a cosine and a sine */
+            const float a = z->mc * mcr - z->ms * msr;
+            z->ms = z->ms * mcr + z->mc * msr, z->mc = a;
+        }
+#if RV_DENSE
+        for (k = 0; k < 2; k++) {                       /* what goes in, spread before the combs: the tail is full from its start */
+            float *b = z->din[k];
+            const float y = b[z->dini[k]];
+            b[z->dini[k]] = in + y * 0.5f;
+            z->dini[k] = (z->dini[k] + 1) % DIN[k];
+            in = y - in;
+        }
+#endif
         for (c = 0; c < 2; c++) {
             float out = 0;
             for (k = 0; k < NCOMB; k++) {
@@ -362,6 +600,12 @@ static void reverb_run(void *state, const float *f, const fd_fxctx *x, float *l,
                 int len, at;
                 if (lf != (float)to)
                     lf = z->cl[c][k] = lf < 1 ? (float)to : (float)to > lf + step ? lf + step : (float)to < lf - step ? lf - step : (float)to;
+                if (mod > 0) {                          /* each comb at its own place round MOD's turn (an eighth apart), the right side a quarter on */
+                    static const float CS[8] = { 1, 0.70710678f, 0, -0.70710678f, -1, -0.70710678f, 0, 0.70710678f };
+                    const float ca = CS[(k + 2 * c) & 7], sa = CS[(k + 2 * c + 6) & 7];     /* cos and sin of (k / 8 + c / 4) of a turn */
+                    lf += mod * (1 + z->mc * ca + z->ms * sa) * 0.5f;
+                    lf = lf > CMAX - 3 ? CMAX - 3 : lf;
+                }
                 len = (int)lf, at = (z->cw - len + CMAX) % CMAX;
                 y = b[at];
                 if (lf != (float)len)
@@ -370,7 +614,7 @@ static void reverb_run(void *state, const float *f, const fd_fxctx *x, float *l,
                 b[z->cw] = in + z->clp[c][k] * fb;
                 out += y;
             }
-            for (k = 0; k < 2; k++) {
+            for (k = 0; k < RV_NAP; k++) {
                 float *b = z->ap[c][k];
                 const int len = AP[k] + c * 23;
                 const float y = b[z->api[c][k]];
@@ -382,6 +626,11 @@ static void reverb_run(void *state, const float *f, const fd_fxctx *x, float *l,
         }
         z->cw = (z->cw + 1) % CMAX;
     }
+    if (mod > 0) {                                      /* (the pair kept on its circle) */
+        const float m = 1.5f - 0.5f * (z->mc * z->mc + z->ms * z->ms);
+        z->mc *= m, z->ms *= m;
+    }
+    bq_sane(z->hp);
 }
 
 /* ------------------------------------------------------------------ the basics (docs/DEVICES-PLAN.md 10) */
@@ -408,8 +657,13 @@ static void bq_sane(float *s)
         s[0] = s[1] = 0;
 }
 
-/* UTILITY: PHASE L, PHASE R, CHANNEL, WIDTH, MONO, BASS MONO, BASS FREQ, AUDITION, GAIN, BALANCE, MUTE, DC */
-typedef struct { float g[2], side[2][2], mid[2][2], dcx[2], dcy[2], pin, pout, pk[4]; int on; } util_t;    /* pk: the peaks in and out, a side each, since a view last looked */
+/* UTILITY: PHASE L, PHASE R, CHANNEL, WIDTH, MONO, BASS MONO, BASS FREQ, AUDITION, GAIN, BALANCE, MUTE, DC, PAN MODE,
+ * DELAY. PAN MODE BAL is the balance it always had (a side turned down, the other left); PAN a constant-power pan:
+ * the sides by the cosine and the sine of the knob's place, times the root of two, so the middle is as it was and a
+ * sound in the middle keeps its power (left squared and right squared) wherever it is put. DELAY makes both sides
+ * late by whole frames, the last thing done; at 0 nothing is */
+#define UDN 4096                /* DELAY's line: 50 ms is 2205 frames */
+typedef struct { float g[2], side[2][2], mid[2][2], dcx[2], dcy[2], pin, pout, pk[4], dl[2][UDN]; int on, dw; } util_t;    /* pk: the peaks in and out, a side each, since a view last looked */
 static void util_run(void *state, const float *p, const fd_fxctx *x, float *l, float *r, int n)
 {
     util_t *z = state;
@@ -417,7 +671,9 @@ static void util_run(void *state, const float *p, const fd_fxctx *x, float *l, f
     const float pl = p[0] > 0.5f ? -1.0f : 1.0f, pr = p[1] > 0.5f ? -1.0f : 1.0f;
     const float w = p[4] > 0.5f ? 0 : p[3] * 2.0f;
     const float db = -36.0f + p[8] * 71.0f, gain = p[10] > 0.5f || p[8] <= 0.001f ? 0 : powf(10.0f, db / 20.0f);
-    const float b = p[9] * 2 - 1, tg[2] = { gain * (b > 0 ? 1 - b : 1), gain * (b < 0 ? 1 + b : 1) };
+    const float b = p[9] * 2 - 1, th = (b + 1) * PI * 0.25f, pan = p[12] > 0.5f;
+    const float tg[2] = { gain * (pan ? 1.41421356f * cosf(th) : b > 0 ? 1 - b : 1), gain * (pan ? 1.41421356f * sinf(th) : b < 0 ? 1 + b : 1) };
+    const int late = (int)lroundf(p[13] * 50.0f * FD_SR / 1000.0f);
     const float sm = 1.0f - expf(-1.0f / (FD_SR * 0.02f)), R = 1.0f - 2 * PI * 5.0f / FD_SR;
     float c[5], h[5], pin = z->pin * 0.999f, pout = z->pout * 0.999f;
     int i, k;
@@ -448,9 +704,13 @@ static void util_run(void *state, const float *p, const fd_fxctx *x, float *l, f
                 z->dcx[k] = v[k], z->dcy[k] = y, v[k] = y;
             } else
                 z->dcx[k] = v[k], z->dcy[k] = 0;
+            z->dl[k][z->dw] = v[k];
+            if (late > 0)                               /* DELAY: what went in `late` frames ago */
+                v[k] = z->dl[k][(z->dw - late + UDN) & (UDN - 1)];
             if (fabsf(v[k]) > pout) pout = fabsf(v[k]);
             if (fabsf(v[k]) > z->pk[2 + k]) z->pk[2 + k] = fabsf(v[k]);
         }
+        z->dw = (z->dw + 1) & (UDN - 1);
         l[i] = v[0], r[i] = v[1];
     }
     bq_sane(z->side[0]), bq_sane(z->side[1]), bq_sane(z->mid[0]), bq_sane(z->mid[1]);
@@ -463,7 +723,10 @@ static float util_meter(const void *state) { const float v = ((const util_t *)st
 #define WAPN 4
 static const int WAPD[WAPN] = { 53, 131, 197, 271 };    /* the all-pass chain's delays, frames: 1.2 to 6.1 ms, none a multiple of another */
 #define WTAP 2048
-typedef struct { float ap[WAPN][288], lo[2][2], sh[2], g, tap[2][WTAP]; int at[WAPN], on; volatile int32_t seen; volatile uint32_t tw; } width_t;   /* tap: what leaves, kept only while its picture is asked for */
+#define WFALL 0.99997733f       /* a peak falls by e in a second: exp(-1 / 44100) */
+/* PEAK (docs/mockups/fx/NOTES.md): how much louder each side is than the input. The input's peak (its louder side) and
+ * each side's out are followed, up at once and down over a second, so the reading is held long enough to read */
+typedef struct { float ap[WAPN][288], lo[2][2], sh[2], g, tap[2][WTAP], pin, pout[2]; int at[WAPN], on; volatile int32_t seen; volatile uint32_t tw; } width_t;   /* tap: what leaves, kept only while its picture is asked for */
 static void width_run(void *state, const float *p, const fd_fxctx *x, float *l, float *r, int n)
 {
     width_t *z = state;
@@ -478,8 +741,9 @@ static void width_run(void *state, const float *p, const fd_fxctx *x, float *l, 
     bq_hp(expmap(40, 400, p[1]), c);
     bq_shelf(2000.0f, -12.0f + p[3] * 24.0f, 1, t);
     for (i = 0; i < n; i++) {
-        const float m = (l[i] + r[i]) * 0.5f;
+        const float m = (l[i] + r[i]) * 0.5f, al = fabsf(l[i]), ar = fabsf(r[i]), ain = al > ar ? al : ar;
         float s = (l[i] - r[i]) * 0.5f * w, a = m;
+        z->pin = ain > z->pin * WFALL ? ain : z->pin * WFALL;
         for (k = 0; k < WAPN; k++) {                        /* Schroeder all-passes: the same frequencies, their phases scattered */
             const int d = WAPD[k], j = z->at[k];
             const float dl = z->ap[k][j], y = -0.6f * a + dl;
@@ -492,7 +756,11 @@ static void width_run(void *state, const float *p, const fd_fxctx *x, float *l, 
             s = bq_tick(c, z->lo[1], bq_tick(c, z->lo[0], s));
         z->g += (lv - z->g) * sm;
         l[i] = (m + s) * z->g, r[i] = (m - s) * z->g;
+        z->pout[0] = fabsf(l[i]) > z->pout[0] * WFALL ? fabsf(l[i]) : z->pout[0] * WFALL;
+        z->pout[1] = fabsf(r[i]) > z->pout[1] * WFALL ? fabsf(r[i]) : z->pout[1] * WFALL;
     }
+    if (!(z->pin == z->pin) || !(z->pout[0] == z->pout[0]) || !(z->pout[1] == z->pout[1]))
+        z->pin = z->pout[0] = z->pout[1] = 0;
     if (z->seen > 0) {
         uint32_t w = z->tw;
         for (i = 0; i < n; i++)
@@ -575,17 +843,33 @@ typedef struct {
         float ph, tun, fol, jump, star[60][3], bar[24];
         uint64_t note, clk;
         uint32_t rng;
+        uint64_t armed;                                 /* 1 SHOT: the frame it was pressed at (frames kept, tap.total), from which a sweep may be caught */
+        int shot;                                       /* 0 off, 1 waiting for its sweep, 2 holding it */
     } a[2];
 } scope_t;
-typedef struct { tap_t tap; struct { float pw[SPN], mx[SPN], view[FD_SPECV]; uint64_t last; int key; } a[2]; } spect_t;
+/* COMPARE PRE: beside the tap, the sound of the place before its chain (core/device.h, fd_fxctx's pre), kept in step
+ * with the tap frame for frame, as far back as the largest block SPECTRUM reads */
+#define PRN 16384
+typedef struct { tap_t tap; float pre[2][PRN]; struct { float pw[SPN], mx[SPN], pw2[SPN], view[FD_SPECV]; uint64_t last; int key; } a[2]; } spect_t;      /* pw2: COMPARE's second trace's */
 static void scope_run(void *state, const float *p, const fd_fxctx *x, float *l, float *r, int n) { (void)x; tap_put(&((scope_t *)state)->tap, l, r, n, p[SC_FREEZE] > 0.5f); }
-static void spect_run(void *state, const float *p, const fd_fxctx *x, float *l, float *r, int n) { (void)x; tap_put(&((spect_t *)state)->tap, l, r, n, p[11] > 0.5f); }
+static void spect_run(void *state, const float *p, const fd_fxctx *x, float *l, float *r, int n)
+{
+    spect_t *z = state;
+    if (p[12] > 1.5f && z->tap.seen > 0 && !(p[11] > 0.5f)) {     /* (COMPARE PRE, while the picture is asked for and not frozen: as the tap is kept) */
+        const float *a = x->pre[0] && x->pre[1] ? x->pre[0] : l, *b = x->pre[0] && x->pre[1] ? x->pre[1] : r;
+        uint32_t w = z->tap.w;
+        int i;
+        for (i = 0; i < n; i++, w++)
+            z->pre[0][w & (PRN - 1)] = a[i], z->pre[1][w & (PRN - 1)] = b[i];
+    }
+    tap_put(&z->tap, l, r, n, p[11] > 0.5f);
+}
 
 /* EQ 8 (10.5): eight bands, or two sets of eight (L/R, M/S), each band up to four biquads (the 48 dB cuts). Bands move
  * smoothly: what they are set to is followed in 20 ms, the filters made again every 16 frames, so a band swept under a
  * held note does not zip. OVERSAMPLE runs the bands at twice the rate between two half-band filters. A flat EQ 8 (no
  * band that changes anything, OUT at 0 dB, no oversampling) passes the sound through untouched, sample for sample */
-const char *const FD_E8_TYPE[E8T_N] = { "LOW CUT 12", "LOW CUT 48", "LOW SHELF", "BELL", "NOTCH", "HIGH SHELF", "HIGH CUT 12", "HIGH CUT 48" };
+const char *const FD_E8_TYPE[E8T_N] = { "LOW CUT 12", "LOW CUT 24", "LOW CUT 48", "LOW SHELF", "BELL", "NOTCH", "HIGH SHELF", "HIGH CUT 12", "HIGH CUT 24", "HIGH CUT 48" };
 static const int16_t E8_DEFT[8] = { E8T_LC12, E8T_LSH, E8T_BELL, E8T_BELL, E8T_BELL, E8T_BELL, E8T_HSH, E8T_HC12 };
 static const float E8_DEFF[8] = { 30, 100, 250, 600, 1500, 3500, 8000, 16000 };
 void x_blob_init(int kind, int16_t *b)
@@ -605,7 +889,6 @@ void x_blob_init(int kind, int16_t *b)
     b[E8_SCALE] = 100, b[E8_OUT] = 0, b[E8_MODE] = 0, b[E8_EDIT] = 0, b[E8_ADQ] = 0, b[E8_OS] = 0, b[E8_SPEC] = 2, b[E8_BAND] = 0;
 }
 #define E8_ST 4
-#define HBN 31
 typedef struct { float c[E8_ST][5]; int n; } e8filt;
 typedef struct {
     tap_t tap;                                          /* the spectrum drawn behind the curve: PRE or POST */
@@ -617,7 +900,6 @@ typedef struct {
     int mode, os, on, live[16], init;
     struct { float pw[SPN]; uint64_t last; int key; } a[2];     /* the view's, one for each who asks (VA): the spectrum's averages */
 } eq8_t;
-static float HB[HBN];
 static void hb_make(void)                               /* a 31-tap half-band low-pass, windowed sinc (Blackman), gain 1 */
 {
     int i;
@@ -632,11 +914,11 @@ static void hb_make(void)                               /* a 31-tap half-band lo
     for (i = 0; i < HBN; i++)
         HB[i] /= sum;
 }
-/* one band's filters, by its type (Robert Bristow-Johnson's forms; the 48 dB cuts four Butterworth sections, the last
- * one's Q scaled by Q against 0.71). 0: it changes nothing (a bell or a shelf at 0 dB) */
+/* one band's filters, by its type (Robert Bristow-Johnson's forms; the 48 dB cuts four Butterworth sections and the
+ * 24 dB cuts two, the last one's Q scaled by Q against 0.71). 0: it changes nothing (a bell or a shelf at 0 dB) */
 static int e8_make(int ty, float f, float g, float q, float sr, int adq, e8filt *o)
 {
-    static const float BQ[4] = { 0.50979558f, 0.60134489f, 0.89997622f, 2.5629154f };
+    static const float BQ[4] = { 0.50979558f, 0.60134489f, 0.89997622f, 2.5629154f }, BQ2[2] = { 0.54119610f, 1.3065630f };
     const float fl = f > sr * 0.49f ? sr * 0.49f : f < 10 ? 10 : f, w = 2 * PI * fl / sr, cs = cosf(w), sn = sinf(w), A = powf(10.0f, g / 40.0f);
     int k;
     q = q < 0.1f ? 0.1f : q > 18 ? 18 : q;
@@ -644,13 +926,13 @@ static int e8_make(int ty, float f, float g, float q, float sr, int adq, e8filt 
         return o->n = 0;
     if (ty == E8T_BELL && adq)
         q *= 1.0f + fabsf(g) / 12.0f;                   /* ADAPT Q: a bell narrows as it is raised or cut */
-    o->n = ty == E8T_LC48 || ty == E8T_HC48 ? 4 : 1;
+    o->n = ty == E8T_LC48 || ty == E8T_HC48 ? 4 : ty == E8T_LC24 || ty == E8T_HC24 ? 2 : 1;
     for (k = 0; k < o->n; k++) {
-        const float qq = o->n == 4 ? (k == 3 ? BQ[3] * q / 0.7071f : BQ[k]) : q, al = sn / (2 * qq);
+        const float qq = o->n == 4 ? (k == 3 ? BQ[3] * q / 0.7071f : BQ[k]) : o->n == 2 ? (k == 1 ? BQ2[1] * q / 0.7071f : BQ2[0]) : q, al = sn / (2 * qq);
         float b0, b1, b2, a0, a1, a2;
-        if (ty == E8T_LC12 || ty == E8T_LC48)
+        if (ty == E8T_LC12 || ty == E8T_LC24 || ty == E8T_LC48)
             b0 = (1 + cs) / 2, b1 = -(1 + cs), b2 = b0, a0 = 1 + al, a1 = -2 * cs, a2 = 1 - al;
-        else if (ty == E8T_HC12 || ty == E8T_HC48)
+        else if (ty == E8T_HC12 || ty == E8T_HC24 || ty == E8T_HC48)
             b0 = (1 - cs) / 2, b1 = 1 - cs, b2 = b0, a0 = 1 + al, a1 = -2 * cs, a2 = 1 - al;
         else if (ty == E8T_NOTCH)
             b0 = 1, b1 = -2 * cs, b2 = 1, a0 = 1 + al, a1 = -2 * cs, a2 = 1 - al;
@@ -782,8 +1064,382 @@ static void eq8_run(void *state, const float *p, const fd_fxctx *x, float *l, fl
         tap_put(&z->tap, l, r, n, 0);
 }
 
-static const fd_fxclass C_DRIVE = { DT_DRIVE, sizeof(ins_t), drive_run, 0 }, C_CRUSH = { DT_CRUSH, sizeof(ins_t), crush_run, 0 };
-static const fd_fxclass C_FILTER = { DT_FILTER, sizeof(ins_t), filter_run, 0 }, C_COMP = { DT_COMP, sizeof(ins_t), comp_run, comp_meter };
+/* ------------------------------------------------------------------ the four the review asked for (docs/mockups/fx/NOTES.md, New effects) */
+/* GATE: a gate by level. THR, HOLD, REL, FLOOR (devices.c). The level it listens to is the louder side's, held for
+ * 10 ms at its peak (so a low note's slow wave does not seem to fall under between its tops) and then let fall fast.
+ * Over THR it opens, in 1 ms, so that opening does not click; under it, it stays open HOLD (counted from the sound's
+ * last top over THR), then shuts in a straight line over REL down to FLOOR: at FLOOR's bottom, -INF, to silence.
+ * Its meter: how far it is open, 1 open, 0 shut to FLOOR. Its picture (x_fx_view): the last two seconds in 64
+ * places, each the loudest of its 31 ms on a scale of -80 dB (0) to 0 dB (1), and whether it was open for most of it */
+#define LGV 64
+#define LGSLOT 1378             /* frames a place of the picture: 31 ms, 64 of them two seconds */
+#define LGPEAK 441              /* the level is held at its peak this long: 10 ms */
+#define LGATK 44                /* frames it takes to open: 1 ms */
+typedef struct { float env, g, fl, pk, lv[LGV]; int since, left, n, nopen, at, on; uint8_t op[LGV]; } lgate_t;
+static void lgate_run(void *state, const float *p, const fd_fxctx *x, float *l, float *r, int n)
+{
+    lgate_t *z = state;
+    const float thr = powf(10.0f, (-80.0f + 80.0f * p[0]) / 20.0f);
+    const int hold = (int)(p[1] * 0.5f * FD_SR) > LGPEAK ? (int)(p[1] * 0.5f * FD_SR) - LGPEAK : 0;     /* (the peak's own 10 ms are part of it) */
+    const float rel = expmap(5, 2000, p[2]) * 0.001f * FD_SR, fl = p[3] <= 0.001f ? 0 : powf(10.0f, (-80.0f + 80.0f * p[3]) / 20.0f);
+    const float down = (1.0f - fl) / rel, up = 1.0f / LGATK, fall = expf(-1.0f / (0.001f * FD_SR));
+    int i;
+    (void)x;
+    if (!z->on)                                         /* a fresh one starts shut */
+        z->g = fl, z->on = 1;
+    for (i = 0; i < n; i++) {
+        const float a = fabsf(l[i]), b = fabsf(r[i]), pk = a > b ? a : b;
+        int open = 0;
+        if (pk >= z->env)
+            z->env = pk, z->since = 0;
+        else if (++z->since > LGPEAK)
+            z->env *= fall;
+        if (z->env > thr)
+            z->left = hold, open = 1;
+        else if (z->left > 0)
+            z->left--, open = 1;
+        if (open)
+            z->g = z->g + up > 1 ? 1 : z->g + up;
+        else if (z->g < fl)                             /* (FLOOR turned up while shut: up to it, as it opens) */
+            z->g = z->g + up > fl ? fl : z->g + up;
+        else
+            z->g = z->g - down < fl ? fl : z->g - down;
+        l[i] *= z->g, r[i] *= z->g;
+        if (pk > z->pk)
+            z->pk = pk;
+        z->nopen += open;
+        if (++z->n >= LGSLOT) {                         /* a place of the picture filled */
+            const float d = z->pk > 1e-4f ? (20.0f * log10f(z->pk) + 80.0f) / 80.0f : 0;
+            z->lv[z->at] = d > 1 ? 1 : d, z->op[z->at] = (uint8_t)(2 * z->nopen > LGSLOT);
+            z->at = (z->at + 1) % LGV, z->n = 0, z->pk = 0, z->nopen = 0;
+        }
+    }
+    z->fl = fl;
+    if (!(z->env == z->env) || !(z->g == z->g))
+        z->env = 0, z->g = fl;
+}
+static float lgate_meter(const void *state)
+{
+    const lgate_t *z = state;
+    const float o = z->fl >= 0.9999f ? 1 : (z->g - z->fl) / (1 - z->fl);
+    return o < 0 ? 0 : o > 1 ? 1 : o;
+}
+
+/* STUTTER: a beat repeat. HOLD, LATCH, LENGTH, CHANCE, DECAY, PITCH, MIX (devices.c). The sound is kept as it comes,
+ * as LOFI keeps it, and the song's grid is read from the clock, as PULSE GATE reads it (stopped, it runs on at the
+ * tempo by itself). With HOLD on, at the next LENGTH of the grid the LENGTH that has just come in is caught (to the
+ * frame: round(LENGTH at the tempo)) and played from that moment on, a repeat starting on every LENGTH of the grid:
+ * each DECAY quieter than the one before, and read PITCH semitones higher or lower than the one before (so it plays
+ * at once faster or slower; at most four octaves either way). HOLD off: the sound comes back at once. CHANCE: on
+ * each LENGTH, while nothing is caught, it catches by itself at that chance, and lets go at the next quarter note
+ * (at least one repeat). LATCH is the page's and the Move's (a press keeps HOLD on); the sound does not read it.
+ * No clicks: going in and out of the repeats is a crossfade of 3 ms; the end of the slice is crossfaded into what
+ * came just before its start, so the loop runs on as the sound itself ran into the slice; a repeat read at another
+ * pitch fades in and out at its ends. What came in is kept only while nothing is caught, so the slice stays as it
+ * was. Its picture (x_fx_view): the last 16 LENGTHs that came in, each its loudest on a scale of -60 dB (0) to 0 dB
+ * (1), oldest first; which of them is the slice caught (-1 none; it moves back by one at each repeat, down to 0);
+ * whether the repeats are playing (1) */
+#define STN 65536               /* a second and a half a side: a quarter note, down to 41 beats a minute (as LOFI's) */
+#define STF 128                 /* the crossfades: 3 ms */
+typedef struct {
+    float buf[2][STN], lv[16], spk, clv, wet, gain, rate;
+    double bt, lastb;
+    int64_t lastk;
+    uint32_t rng;
+    int w, on, play, len, start, j, nrep, at, autol, ready, tail;
+} stut_t;
+static inline float st_read(const float *b, int at, float f)
+{
+    return hermite(f, b[(at - 1) & (STN - 1)], b[at & (STN - 1)], b[(at + 1) & (STN - 1)], b[(at + 2) & (STN - 1)]);
+}
+static void stut_run(void *state, const float *p, const fd_fxctx *x, float *l, float *r, int n)
+{
+    stut_t *z = state;
+    const int hold = p[0] > 0.5f, li = (int)(p[2] + 0.5f) < 0 ? 0 : (int)(p[2] + 0.5f) > 4 ? 4 : (int)(p[2] + 0.5f);
+    const double lb = 1.0 / (double)(1 << li), bpm = x->bpm > 20 ? x->bpm : 120, inc = bpm / 60.0 / FD_SR;
+    const float chance = p[3], keep = 1.0f - p[4], mix = p[6];
+    const int pst = (int)lroundf(p[5]);
+    int len = (int)lround(lb * 60.0 / bpm * FD_SR), i, c;
+    len = len < 4 * STF ? 4 * STF : len > STN - 2 * STF - 8 ? STN - 2 * STF - 8 : len;
+    if (!z->rng)
+        z->rng = 0x9E3779B9u;
+    if (x->beats != z->lastb || !z->ready)              /* the song's clock; where it stands still, its own */
+        z->bt = x->beats;
+    z->lastb = x->beats;
+    if (!z->ready)
+        z->lastk = (int64_t)floor(z->bt / lb), z->ready = 1;
+    if (z->on && hold)
+        z->autol = 0;                                   /* (caught by chance, then held: it is held) */
+    for (i = 0; i < n; i++) {
+        const int64_t k = (int64_t)floor((z->bt + (double)i * inc) / lb);
+        const float in[2] = { l[i], r[i] }, pk = fabsf(in[0]) > fabsf(in[1]) ? fabsf(in[0]) : fabsf(in[1]);
+        if (k != z->lastk) {                            /* a LENGTH of the grid begins */
+            const float d = z->spk > 0.001f ? (20.0f * log10f(z->spk) + 60.0f) / 60.0f : 0;
+            memmove(z->lv, z->lv + 1, sizeof(float) * 15);
+            z->lv[15] = d > 1 ? 1 : d, z->spk = 0;
+            if (z->play && z->at > 0)
+                z->at--;
+            if (z->on && z->autol > 0 && --z->autol == 0)
+                z->on = 0;                              /* a catch by chance: let go at the quarter note */
+            else if (z->on) {                           /* the next repeat */
+                const int st = z->nrep + 1 > 48 ? 48 * pst : (z->nrep + 1) * pst;
+                z->nrep++, z->j = 0, z->gain *= keep;
+                z->rate = powf(2.0f, (float)(st < -48 ? -48 : st > 48 ? 48 : st) / 12.0f);
+            } else if (!z->play) {
+                int by = 0;
+                if (!hold && chance > 0) {
+                    z->rng ^= z->rng << 13, z->rng ^= z->rng >> 17, z->rng ^= z->rng << 5;
+                    by = (float)(z->rng >> 8) * (1.0f / 16777216.0f) < chance;
+                }
+                if (hold || by) {                       /* caught: the LENGTH that has just come in */
+                    const int per = (int)lround(1.0 / lb), into = (int)(((k % per) + per) % per);
+                    z->start = (z->w - len) & (STN - 1), z->len = len, z->j = 0, z->nrep = 0, z->gain = 1, z->rate = 1;
+                    z->on = z->play = 1, z->at = 15, z->clv = z->lv[15], z->tail = 4;
+                    z->autol = hold ? 0 : per <= 1 ? 1 : per - into;
+                }
+            }
+            z->lastk = k;
+        }
+        if (z->on && !hold && !z->autol)
+            z->on = 0;                                  /* HOLD let go: the sound comes back now */
+        if (pk > z->spk)
+            z->spk = pk;
+        if (!z->on || z->tail > 0) {                    /* (and four frames past the slice's end, which its last frames are read beside) */
+            z->buf[0][z->w] = in[0], z->buf[1][z->w] = in[1];
+            z->w = (z->w + 1) & (STN - 1);
+            z->tail -= z->on;
+        }
+        if (z->play) {
+            /* left: frames to the next LENGTH of the grid, where the next repeat begins (5512 or 5513 for a 1/16 at
+             * 120 a minute: the slice is the one length, the grid gives both) */
+            const double pp0 = (double)z->j * z->rate, pp = pp0 >= z->len ? fmod(pp0, (double)z->len) : pp0;
+            const int i0 = (int)pp;
+            const float f = (float)(pp - i0);
+            float g = z->gain, y[2], a = 0;
+            int back = 0, left = (int)ceil(((double)(k + 1) * lb - (z->bt + (double)i * inc)) / inc - 1e-6);
+            left = left < 1 ? 1 : left;                 /* (counted as the grid is found above, to the frame, where the clock falls on it exactly) */
+            if (left > 1 && (int64_t)floor((z->bt + (double)(i + left - 1) * inc) / lb) > k)
+                left--;
+            else if ((int64_t)floor((z->bt + (double)(i + left) * inc) / lb) == k)
+                left++;
+            if (!pst) {                                 /* the repeat's end into what ran into the slice's start, so it ends where the next begins */
+                if (left < STF)
+                    a = (float)(STF - left) / STF, back = -left - i0;
+            } else {
+                const int e = z->j < left ? z->j : left;     /* with PITCH: each repeat fades in and out at its ends .. */
+                g *= e >= STF ? 1 : (float)e / STF;
+                if (pp > z->len - STF)                  /* .. and where it runs past the slice's end, into its start again */
+                    a = (float)(pp - (z->len - STF)) / STF, back = -z->len;
+            }
+            z->wet = z->on ? (z->wet + 1.0f / STF > 1 ? 1 : z->wet + 1.0f / STF) : (z->wet - 1.0f / STF < 0 ? 0 : z->wet - 1.0f / STF);
+            for (c = 0; c < 2; c++) {
+                y[c] = st_read(z->buf[c], z->start + i0, f);
+                if (a > 0)
+                    y[c] += (st_read(z->buf[c], z->start + i0 + back, f) - y[c]) * a;
+                y[c] *= g;
+            }
+            l[i] = in[0] + (y[0] - in[0]) * z->wet * mix, r[i] = in[1] + (y[1] - in[1]) * z->wet * mix;
+            z->j++;
+            if (!z->on && z->wet <= 0)
+                z->play = 0;
+        }
+    }
+    z->bt += (double)n * inc;
+}
+
+/* RESONATOR: KEYS, CHORD, TUNE, DECAY, TONE, MIX (devices.c). A comb for each note of CHORD: a line as long as one
+ * period of the note, fed back into itself, so that what goes in rings at the note and its harmonics. The note: with
+ * KEYS on, the track's newest note (fd_fxctx's keynote); with KEYS off, before any note, or on a kit (which gives
+ * none), C3 (48); TUNE moves it either way. CHORD: ONE the note, OCTAVE and FIFTH the note and that over it, MAJOR
+ * and MINOR the note with its third and fifth. DECAY: how long it rings, 50 ms to 10 s to fall by 60 dB; TONE: in the
+ * loop, a three-frame smoothing that takes the highs off each time round (0 dark, 100 % bright), always exactly one
+ * frame late, so the comb stays in tune (its line is one frame shorter). It cannot run away: each time round it is
+ * multiplied by at most 0.9995 and the smoothing never makes anything louder. What goes in is scaled so that noise
+ * rings about as loud as it came (reso_in); what rings is rounded off softly above full level. A change of note
+ * slides over about 7 ms. Its picture (x_fx_view): [1] the note it follows (the played note, before TUNE; -1 none: KEYS off, no
+ * note yet, a kit), [2] the note it rings at now (TUNE's included) */
+#define RSN 4096
+static const int8_t RSCH[5][3] = { { 0, 0, 0 }, { 0, 12, 0 }, { 0, 7, 0 }, { 0, 4, 7 }, { 0, 3, 7 } }, RSNV[5] = { 1, 2, 2, 3, 3 };
+typedef struct { float dl[3][2][RSN], h[3][2][2], d[3]; int w, heard, note; } reso_t;
+static inline float soft3(float v)                      /* a soft round-off above full level: tanh, near enough, and cheap */
+{
+    v = v > 3 ? 3 : v < -3 ? -3 : v;
+    return v * (27 + v * v) / (27 + 9 * v * v);
+}
+/* how much of what comes in goes into a comb: noise in comes out as loud. A comb multiplied each time round by g and
+ * by the smoothing's h(w) = cc + (1 - cc) cos w makes noise louder, at each frequency, by 1 / (1 - (g h(w))^2) in
+ * power; this is the mean of that over the frequencies, taken at 24 places crowded towards the lowest, where it
+ * peaks (w = pi u^2), and what goes in is scaled by its root. With no smoothing it is the root of 1 - g^2 */
+static float reso_in(float g, float cc)
+{
+    float m = 0;
+    int j;
+    for (j = 0; j < 24; j++) {
+        const float u = ((float)j + 0.5f) / 24, h = g * (cc + (1 - cc) * cosf(PI * u * u));
+        m += 2 * u / 24 / (1 - h * h);
+    }
+    return 1.0f / sqrtf(m);
+}
+static void reso_run(void *state, const float *p, const fd_fxctx *x, float *l, float *r, int n)
+{
+    reso_t *z = state;
+    const int ch = (int)(p[1] + 0.5f) < 0 ? 0 : (int)(p[1] + 0.5f) > 4 ? 4 : (int)(p[1] + 0.5f), keys = p[0] > 0.5f && x->keynote > 0;
+    const int nv = RSNV[ch], base = keys ? x->keynote - 1 : 48, tune = (int)lroundf(p[2]);
+    const float t60 = 0.05f * powf(200.0f, p[3] < 0 ? 0 : p[3] > 1 ? 1 : p[3]), cc = 0.5f + 0.49f * (p[4] < 0 ? 0 : p[4] > 1 ? 1 : p[4]), ce = (1 - cc) * 0.5f;
+    const float mix = p[5], norm = 1.0f / sqrtf((float)nv);
+    float dt[3], g[3], k[3];
+    int i, v, c;
+    z->heard = keys ? base : -1, z->note = base + tune;
+    for (v = 0; v < nv; v++) {
+        float hz = 440.0f * powf(2.0f, (float)(base + tune + RSCH[ch][v] - 69) / 12.0f);
+        hz = hz < 20 ? 20 : hz > 5000 ? 5000 : hz;
+        dt[v] = FD_SR / hz - 1;                         /* (the smoothing is the other frame of the period) */
+        g[v] = powf(10.0f, -3.0f * (dt[v] + 1) / (t60 * FD_SR));
+        g[v] = g[v] > 0.9995f ? 0.9995f : g[v];
+        k[v] = reso_in(g[v], cc);
+        if (z->d[v] < 1) {                              /* a note coming into use (a CHORD lock that adds one): its line empty, not what
+                                                         * it rang last time, at another length */
+            z->d[v] = dt[v];
+            memset(z->dl[v], 0, sizeof z->dl[v]), memset(z->h[v], 0, sizeof z->h[v]);
+        }
+    }
+    for (i = 0; i < n; i++) {
+        const float in[2] = { l[i], r[i] };
+        float acc[2] = { 0, 0 };
+        for (v = 0; v < nv; v++) {
+            float rp, f;
+            int i0;
+            z->d[v] += (dt[v] - z->d[v]) * 0.003f;
+            rp = (float)z->w - z->d[v] + RSN, i0 = (int)rp, f = rp - (float)i0;
+            for (c = 0; c < 2; c++) {
+                float *b = z->dl[v][c], *h = z->h[v][c];
+                const float y = hermite(f, b[(i0 - 1) & (RSN - 1)], b[i0 & (RSN - 1)], b[(i0 + 1) & (RSN - 1)], b[(i0 + 2) & (RSN - 1)]);
+                const float o = cc * h[0] + ce * (y + h[1]);
+                h[1] = h[0], h[0] = y;
+                b[z->w] = in[c] * k[v] + g[v] * o;
+                acc[c] += o;
+            }
+        }
+        z->w = (z->w + 1) & (RSN - 1);
+        for (c = 0; c < 2; c++) {
+            const float y = soft3(acc[c] * norm);
+            (c ? r : l)[i] = x->wet_only ? y * mix : in[c] + (y - in[c]) * mix;
+        }
+    }
+    for (v = 0; v < 3; v++) {
+        if (v >= nv)
+            z->d[v] = 0;                                /* (a note not ringing: its line starts in tune when it next does) */
+        for (c = 0; c < 2; c++)
+            if (!(z->h[v][c][0] == z->h[v][c][0]) || fabsf(z->h[v][c][0]) > 1e3f)
+                memset(z->dl[v][c], 0, sizeof z->dl[v][c]), z->h[v][c][0] = z->h[v][c][1] = 0;
+    }
+}
+
+/* PITCH: FOR, PITCH, FINE, FDBK, TONE, MIX (devices.c). Two readers go along a line of what came in, each at the
+ * moved pitch's speed, half a window apart in their sweep; as one comes to the end of its sweep it fades out and
+ * starts again at the other end, while the other, at its middle, is heard whole (two raised-cosine windows, which add
+ * to one). Where a reader starts again it is put where the sound is most like what the other is reading (the best
+ * match of the two over the last few milliseconds, as far as a few milliseconds further back): the two then add in
+ * step, so a held note neither beats nor drifts off its pitch (without it a 440 Hz sine an octave up came out at
+ * 890 Hz). FOR is the window: DRUMS 768 frames (17 ms; a match up to 128 frames back), so a hit is not smeared far;
+ * TONES 2940 (67 ms; up to 480 back), smooth for a held chord. What comes out is late by a few frames up to the
+ * window and its match together, half that on the average. TONE: a low-pass on the moved sound, 300 Hz to 18 kHz,
+ * at 100 % none. FDBK puts the moved sound back into the line, up to 0.9 of it, rounded off softly, so it climbs or
+ * falls in a spiral and never runs away. Elasticat's own pitch shifter (third_party/elasticat/ec_warp3.c, after
+ * SuperCollider's PitchShift) is four triangular grains on its track's own line, put down by chance, made for its
+ * warps; this is the same kind of thing, with two smooth windows and the match, and alone */
+#define PSN 8192
+#define PSTAB 1024
+static const int PSWIN[2] = { 768, 2940 }, PSFIT[2] = { 128, 480 }, PSLEN[2] = { 128, 384 };     /* the window; how far back a match may go; how long a stretch it matches */
+typedef struct { float dl[2][PSN], lp[2][2], ph, off[2]; int w; } pshift_t;
+static float PSW[PSTAB + 1];                            /* the window, 0.5 - 0.5 cos(2 pi u), at PSTAB places and one over */
+static void ps_make(void)
+{
+    int i;
+    if (PSW[PSTAB / 2] > 0.5f)
+        return;
+    for (i = 0; i <= PSTAB; i++)
+        PSW[i] = 0.5f - 0.5f * cosf(2 * PI * (float)i / PSTAB);
+}
+/* how much more than `base` frames back a reader starting again should read (0..fit), so that what it reads is most
+ * like what the other reader, `other` frames back, is reading: the two sides together, over the last `len` frames,
+ * their likeness over the root of the new one's strength. Coarse (every eighth place, every eighth frame), then finer
+ * about the best (every second), then to the frame: about 13 thousand multiplications in all, once a sweep */
+static inline float ps_at(const pshift_t *z, int back) { const int k = (z->w - back) & (PSN - 1); return z->dl[0][k] + z->dl[1][k]; }
+static int ps_fit(const pshift_t *z, int base, int other, int fit, int len)
+{
+    static const int STEP[3] = { 8, 2, 1 }, REACH[3] = { 0, 8, 2 };
+    float best = -1e30f;
+    int pass, o, m, at = 0;
+    for (pass = 0; pass < 3; pass++) {
+        const int st = STEP[pass], lo = pass ? at - REACH[pass] : 0, hi = pass ? at + REACH[pass] : fit;
+        best = -1e30f;
+        for (o = lo < 0 ? 0 : lo; o <= (hi > fit ? fit : hi); o += st) {
+            float dot = 0, en = 1e-9f;
+            for (m = 0; m < len; m += st) {
+                const float a = ps_at(z, base + o + m), b = ps_at(z, other + m);
+                dot += a * b, en += a * a;
+            }
+            dot /= sqrtf(en);
+            if (dot > best)
+                best = dot, at = o;
+        }
+    }
+    return at;
+}
+static void pshift_run(void *state, const float *p, const fd_fxctx *x, float *l, float *r, int n)
+{
+    pshift_t *z = state;
+    const int kind = p[0] > 0.5f, win = PSWIN[kind], tone = p[4] < 0.999f;
+    const float ratio = powf(2.0f, ((float)lroundf(p[1]) + (float)lroundf(p[2]) * 0.01f) / 12.0f), dph = (1 - ratio) / (float)win;
+    const float fbg = (p[3] < 0 ? 0 : p[3] > 1 ? 1 : p[3]) * 0.9f, mix = p[5];
+    float cf[5];
+    int i, c;
+    ps_make();
+    if (tone)
+        bq_lp(expmap(300, 18000, p[4]), cf);
+    for (i = 0; i < n; i++) {
+        const float was = z->ph;
+        float ph = was + dph, pb, u, wa, d[2];
+        int k;
+        ph = ph >= 1 ? ph - 1 : ph < 0 ? ph + 1 : ph;
+        z->ph = ph, pb = ph + 0.5f >= 1 ? ph - 0.5f : ph + 0.5f;
+        /* a reader starting again (its window at nothing): put where it matches the other. A wraps where ph does, B
+         * where ph passes a half */
+        for (k = 0; k < 2; k++) {
+            const float a0 = k ? (was + 0.5f >= 1 ? was - 0.5f : was + 0.5f) : was, a1 = k ? pb : ph;
+            if (dph != 0 && (dph < 0 ? a1 > a0 : a1 < a0)) {
+                const float other = 3 + (float)win * (k ? ph : pb) + z->off[k ^ 1];
+                z->off[k] = (float)ps_fit(z, 3 + (int)((float)win * a1), (int)other, PSFIT[kind], PSLEN[kind]);
+            }
+        }
+        u = ph * PSTAB;
+        {
+            const int t = (int)u < PSTAB ? (int)u : PSTAB - 1;
+            wa = PSW[t] + (PSW[t + 1] - PSW[t]) * (u - (float)t);
+        }
+        d[0] = 3 + (float)win * ph + z->off[0], d[1] = 3 + (float)win * pb + z->off[1];
+        for (c = 0; c < 2; c++) {
+            const float *b = z->dl[c], in = (c ? r : l)[i];
+            const float ra = (float)z->w - d[0] + PSN, rb = (float)z->w - d[1] + PSN;
+            const int ia = (int)ra, ib = (int)rb;
+            float y = wa * hermite(ra - (float)ia, b[(ia - 1) & (PSN - 1)], b[ia & (PSN - 1)], b[(ia + 1) & (PSN - 1)], b[(ia + 2) & (PSN - 1)])
+                + (1 - wa) * hermite(rb - (float)ib, b[(ib - 1) & (PSN - 1)], b[ib & (PSN - 1)], b[(ib + 1) & (PSN - 1)], b[(ib + 2) & (PSN - 1)]);
+            if (tone)
+                y = bq_tick(cf, z->lp[c], y);
+            z->dl[c][z->w] = fbg > 0 ? in + fbg * soft3(y) : in;
+            (c ? r : l)[i] = x->wet_only ? y * mix : in + (y - in) * mix;
+        }
+        z->w = (z->w + 1) & (PSN - 1);
+    }
+    for (c = 0; c < 2; c++)
+        bq_sane(z->lp[c]);
+    if (!(z->ph == z->ph))
+        z->ph = 0;
+}
+
+static const fd_fxclass C_DRIVE = { DT_DRIVE, sizeof(drive_t), drive_run, 0 }, C_CRUSH = { DT_CRUSH, sizeof(ins_t), crush_run, 0 };
+static const fd_fxclass C_FILTER = { DT_FILTER, sizeof(filt_t), filter_run, 0 }, C_COMP = { DT_COMP, sizeof(comp_t), comp_run, comp_meter };
 static const fd_fxclass C_EQ = { DT_EQ, sizeof(ins_t), eq_run, 0 }, C_TREM = { DT_TREM, sizeof(ins_t), trem_run, 0 };
 static const fd_fxclass C_GATE = { DT_GATE, sizeof(ins_t), gate_run, gate_meter }, C_LOFI = { DT_LOFI, sizeof(lofi_t), lofi_run, lofi_meter };
 /* the three large ones: each is one kind of effect whether it sits in a track's chain or on a return */
@@ -792,9 +1448,11 @@ static const fd_fxclass C_REVERB = { DT_REVERB, sizeof(reverb_t), reverb_run, 0 
 static const fd_fxclass C_UTIL = { DT_UTIL, sizeof(util_t), util_run, util_meter }, C_WIDTH = { DT_WIDTH, sizeof(width_t), width_run, 0 };
 static const fd_fxclass C_SCOPE = { DT_SCOPE, sizeof(scope_t), scope_run, 0 }, C_SPECT = { DT_SPECTRUM, sizeof(spect_t), spect_run, 0 };
 static const fd_fxclass C_EQ8 = { DT_EQ8, sizeof(eq8_t), eq8_run, 0 };
+static const fd_fxclass C_LGATE = { DT_LGATE, sizeof(lgate_t), lgate_run, lgate_meter }, C_STUT = { DT_STUTTER, sizeof(stut_t), stut_run, 0 };
+static const fd_fxclass C_RESON = { DT_RESON, sizeof(reso_t), reso_run, 0 }, C_PSHIFT = { DT_PITCH, sizeof(pshift_t), pshift_run, 0 };
 static const fd_fxclass *const BY_INS[IN_N] = { 0, &C_DRIVE, &C_CRUSH, &C_FILTER, &C_COMP, &C_EQ, &C_TREM, &C_CHORUS, &C_GATE, &C_DELAY, &C_REVERB, &C_LOFI,
     &ECF_CLASS[0], &ECF_CLASS[1], &ECF_CLASS[2], &ECF_CLASS[3], &ECF_CLASS[4], &ECF_CLASS[5], &ECF_CLASS[6], &ECF_CLASS[7], &ECF_CLASS[8], &ECF_CLASS[9], &ECF_CLASS[10], &ECF_CLASS[11], &ECF_CLASS[12], &ECF_CLASS[13], &ECF_CLASS[14], &ECF_CLASS[15], &ECF_CLASS[16],
-    &C_UTIL, &C_WIDTH, &C_SCOPE, &C_SPECT, &C_EQ8 };
+    &C_UTIL, &C_WIDTH, &C_SCOPE, &C_SPECT, &C_EQ8, &C_LGATE, &C_STUT, &C_RESON, &C_PSHIFT };
 /* the engine's own kind of effect, as a chain holds it: for the checks, which run one alone (tools/basicstest.c) */
 const fd_fxclass *fx_class(int kind) { return kind > 0 && kind < IN_N ? BY_INS[kind] : 0; }
 static const fd_fxclass *const BY_RET[3] = { &C_DELAY, &C_REVERB, &C_CHORUS };
@@ -802,7 +1460,7 @@ static const int RET_BASE[3] = { FX_DL_TIME, FX_RV_SIZE, FX_CH_RATE };       /* 
 
 /* ------------------------------------------------------------------ whose state is where */
 #define NPLACE (FD_NT * FD_NINS + 2)                    /* every place an effect can sit: the tracks' chains and the two returns */
-#define SMALL 128                                       /* a state this size or less is kept here, one for every place */
+#define SMALL 1024                                      /* a state this size or less is kept here, one for every place (DRIVE's and COMP's since the review of the effects) */
 #define NSPARE 4
 typedef struct { uint32_t id; const fd_fxclass *cls; void *st; } fx_at;
 static fx_at INST[NPLACE];                              /* the devices that have state: id 0 is a free row */
@@ -811,7 +1469,7 @@ typedef union { uint8_t b[SMALL]; double align; } slab_t;
 static slab_t SLAB[NPLACE];
 static uint8_t g_slab[NPLACE];
 static int g_waiting;
-_Static_assert(sizeof(ins_t) <= SMALL, "a small effect's state does not fit its place");
+_Static_assert(sizeof(ins_t) <= SMALL && sizeof(drive_t) <= SMALL && sizeof(comp_t) <= SMALL && sizeof(filt_t) <= SMALL && sizeof(lgate_t) <= SMALL, "a small effect's state does not fit its place");
 
 static int large(const fd_fxclass *c) { return c->state_size > SMALL; }
 static void *state_take(const fd_fxclass *c)
@@ -921,12 +1579,60 @@ void x_settle(void)
 
 /* values held by locks: which of an effect's values (a bit each) and what they are held at */
 static float LKV[FD_NT][FD_NINS][FD_INSP];
-static uint16_t LKM[FD_NT][FD_NINS];
+static uint32_t LKM[FD_NT][FD_NINS];
 static uint16_t SCNX[FD_NT][FD_NINS];                   /* how often a lock has brought a SCOPE's SHAPE to NEXT (FEVER DREAM's scene, docs/M0-AUDIT.md 166) */
 static float g_bus[2][2][MAXN];                         /* return A's and return B's */
+/* The keys (DUCK's and COMP's KEY, docs/mockups/fx/NOTES.md): each track's sound after its chain and before its
+ * fader, put here as it is played (x_key_put), and each return's after its effect (x_mix). The tracks are played in
+ * an order (core/dsp.c: one that feeds another first); a key from a track already played in this stretch is this
+ * stretch's, one from a track played after it, or from a return, is read KLATE frames (1.5 ms) back, always the same
+ * way back so that it runs on without a seam whatever the stretches' lengths. A place keyed to itself listens to its
+ * own sound (THIS), so no key is ever waited for. Each key is a ring of KR frames written twice over (at i and i +
+ * KR), so that any KLATE + MAXN of them lie in one piece. KAT: the frame (counted from the start) the next stretch
+ * begins at; KW: up to where each key is written. PREB: each place's sound before its chain (SPECTRUM's COMPARE PRE).
+ * Only the thread that makes the sound reads or writes them */
+#define KR 256
+#define KLATE 64
+_Static_assert(KLATE >= MAXN && KR >= KLATE + MAXN, "a key read late lies in its ring");
+static float KEYB[FD_NT + 2][2][2 * KR], PREB[FD_NT + 2][2][MAXN];
+static uint64_t KW[FD_NT + 2], g_kat = KR, g_kn;
+static const float *key_of(int which, int ch)
+{
+    uint64_t from;
+    if (which < 1 || which > FD_NT + 2 || ch < 0 || ch > 1)
+        return 0;
+    from = KW[which - 1] >= g_kat + g_kn ? g_kat : g_kat - KLATE;     /* this stretch's, or KLATE back */
+    return KEYB[which - 1][ch] + (from & (KR - 1));
+}
+static void key_write(int k, const float *l, const float *r, int n)
+{
+    const int at = (int)(g_kat & (KR - 1));
+    int i;
+    for (i = 0; i < n; i++) {
+        const int j = (at + i) & (KR - 1);
+        KEYB[k][0][j] = KEYB[k][0][j + KR] = l ? l[i] : 0, KEYB[k][1][j] = KEYB[k][1][j + KR] = r ? r[i] : 0;
+    }
+    KW[k] = g_kat + (uint64_t)n;
+}
+void x_key_put(int t, const float *l, const float *r, int n)
+{
+    if (t >= 0 && t < FD_NT && n <= MAXN)
+        key_write(t, l, r, n);
+}
+void x_pre_put(int t, const float *l, const float *r, int n, int add)
+{
+    int i;
+    if (t < 0 || t >= FD_NT || n > MAXN)
+        return;
+    if (!add)
+        memcpy(PREB[t][0], l, sizeof(float) * (size_t)n), memcpy(PREB[t][1], r, sizeof(float) * (size_t)n);
+    else
+        for (i = 0; i < n; i++)
+            PREB[t][0][i] += l[i], PREB[t][1][i] += r[i];
+}
 static float g_env, g_gain = 1;
 static double g_beats;                                  /* the clock at this stretch's start, in quarter notes */
-_Static_assert(FD_INSP == FD_NVAL, "a place holds as many values as a device may have");
+_Static_assert(FD_INSP >= FD_NVAL && FD_INSP <= 32, "a place holds as many values as a device may have, and a lock's bit each");
 
 void x_init(void)
 {
@@ -937,8 +1643,10 @@ void x_init(void)
     memset(INST, 0, sizeof INST), memset(PLI, 0, sizeof PLI), memset(PLR, 0, sizeof PLR);
     memset(SLAB, 0, sizeof SLAB), memset(g_slab, 0, sizeof g_slab);
     memset(LKM, 0, sizeof LKM);
+    memset(KEYB, 0, sizeof KEYB), memset(PREB, 0, sizeof PREB), memset(KW, 0, sizeof KW), g_kat = KR, g_kn = 0;
     g_env = 0;
-    pool_of(sizeof(delay_t)), pool_of(sizeof(reverb_t)), pool_of(sizeof(chor_t)), pool_of(sizeof(lofi_t)), pool_of(ECF_CLASS[0].state_size);
+    pool_of(sizeof(delay_t)), pool_of(sizeof(reverb_t)), pool_of(sizeof(chor_t)), pool_of(sizeof(lofi_t)), pool_of(ECF_CLASS[0].state_size), pool_of(sizeof(util_t));
+    pool_of(sizeof(stut_t)), pool_of(sizeof(reso_t)), pool_of(sizeof(pshift_t));     /* (the new four's large ones: GATE's is small) */
     pool_provide();
 }
 
@@ -956,7 +1664,7 @@ double x_beats(void) { return g_beats; }
 /* what the lanes that play by themselves hold (core.h, LANE_*): on an effect a bit beside the last trig's, the value
  * in the same place (a value is one lane's or the trigs', never both); and what is held on the track's mixer, by
  * the last trig (MKM) or by a lane (MLM) */
-static uint16_t LNM[FD_NT][FD_NINS];
+static uint32_t LNM[FD_NT][FD_NINS];
 static uint8_t MKM[FD_NT], MLM[FD_NT], MAM[FD_NT];      /* (MAM: what its lanes on the timeline hold, under the other two) */
 static float MXV[FD_NT][8], MAV[FD_NT][8], MXO[FD_NT][8];
 void x_insert_reset(int t) { memset(LKM[t], 0, sizeof LKM[t]), memset(LNM[t], 0, sizeof LNM[t]); }       /* after the chain is changed: no step's hold is left on a place that now holds another effect */
@@ -994,7 +1702,7 @@ void x_lanes(int t, const fd_lock *k, const uint8_t *rel, int n)
         }
         for (s = 0; s < FD_NINS && k->param < FD_INSP; s++)
             if (tr->ins[s] != IN_NONE && tr->id_ins[s] == k->inst)
-                LNM[t][s] |= (uint16_t)(1u << k->param), LKV[t][s][k->param] = k->v;
+                LNM[t][s] |= 1u << k->param, LKV[t][s][k->param] = k->v;
     }
     for (s = 0; s < FD_NINS; s++) {                     /* a lane has brought a SCOPE's SHAPE to NEXT: counted once, as it comes */
         const int is = tr->ins[s] == IN_SCOPE && ((LNM[t][s] >> SC_SHAPE) & 1u) && (int)lroundf(LKV[t][s][SC_SHAPE]) == 1;
@@ -1021,7 +1729,7 @@ void x_locks(int t, const fd_clip *c, int step)
             continue;
         for (s = 0; s < FD_NINS; s++)
             if (tr->ins[s] != IN_NONE && tr->id_ins[s] == k->inst) {
-                LKM[t][s] |= (uint16_t)(1u << k->param), LKV[t][s][k->param] = k->v;
+                LKM[t][s] |= 1u << k->param, LKV[t][s][k->param] = k->v;
                 if (tr->ins[s] == IN_SCOPE && k->param == SC_SHAPE && (int)lroundf(k->v) == 1)     /* a step's lock on NEXT: each one counts, the next step's too */
                     SCNX[t][s]++;
             }
@@ -1042,10 +1750,10 @@ const float *x_ins_now(int t, int s)
 {
     static float NOWV[FD_NT][FD_NINS][FD_INSP];
     float *o;
-    uint16_t m;
+    uint32_t m;
     int i;
     t &= FD_NT - 1, s &= FD_NINS - 1;
-    o = NOWV[t][s], m = (uint16_t)(LKM[t][s] | LNM[t][s]);
+    o = NOWV[t][s], m = LKM[t][s] | LNM[t][s];
     for (i = 0; i < FD_INSP; i++)
         o[i] = (m >> i) & 1u ? LKV[t][s][i] : P.t[t].insp[s][i];
     return o;
@@ -1080,12 +1788,18 @@ const float *x_scope_view(int t, int s)
     tap_t *k;
     float *v, g, pk = 0;
     double sq = 0;
-    int len, ch, trig, mode, sync, i, c;
+    int len, ch, trig, mode, sync, i, c, found;
     uint32_t w, from;
     if (!z)
         return 0;
     k = &z->tap, v = z->a[VA].view;
     k->seen = FD_SR * 2;                                /* keep recording for two seconds more */
+    if (p[SC_ONESHOT] < 0.5f)
+        z->a[VA].shot = 0;
+    else if (!z->a[VA].shot)                            /* 1 SHOT pressed: a sweep that begins from now on is caught */
+        z->a[VA].shot = 1, z->a[VA].armed = k->total;
+    if (z->a[VA].shot == 2)                             /* .. and held, until it is pressed again */
+        return v;
     if (FROZEN) {                                       /* (the one last worked out; this one is, before the next screen) */
         want(0, t, s, 0);
         return v;
@@ -1100,13 +1814,14 @@ const float *x_scope_view(int t, int s)
     mode = (int)(p[SC_KIND] + 0.5f) == 1 ? 2 : ch == 3 ? 1 : 0;      /* (KIND: 1 XY; the kinds for looks ask x_scope_art) */
     from = w - (uint32_t)len;
     v[3] = 1;
+    found = trig == 0;
     if (trig == 1 || trig == 2) {                       /* the newest crossing of LEVEL that leaves a whole picture after it */
         const float lv = p[SC_LEVEL] <= 0.001f ? 0 : powf(10.0f, (-60.0f + p[SC_LEVEL] * 60.0f) / 20.0f), sg = trig == 1 ? 1.0f : -1.0f;
         const int back = len < FD_SR / 2 ? FD_SR / 2 : len;
         for (i = 1; i < back && (uint32_t)(len + i + 1) < TAPN; i++) {
             const uint32_t at = w - (uint32_t)len - (uint32_t)i;
             if (sg * (tap_ch(k, ch, at - 1) - lv) < 0 && sg * (tap_ch(k, ch, at) - lv) >= 0) {
-                from = at;
+                from = at, found = 1;
                 break;
             }
         }
@@ -1117,14 +1832,14 @@ const float *x_scope_view(int t, int s)
         const double at = tk >= 0 ? (double)tk / FD_BAR * 4 * 60.0 / (P.bpm > 20 ? P.bpm : 120) * FD_SR : (double)k->clk;
         const int ago = (int)fmod(at, per);
         if (ago >= len)
-            from = w - (uint32_t)ago;
+            from = w - (uint32_t)ago, found = 1;
         else if (ago + per < TAPN - 1 && (uint64_t)(ago + per) <= k->total)
-            from = w - (uint32_t)(ago + (int)per);
+            from = w - (uint32_t)(ago + (int)per), found = 1;
     } else if (trig == 3 && t < FD_NT) {                /* the track's newest note: the picture starts there, and stands still while it is held */
         const uint64_t nf = d_note_frame(t), clk = k->clk;
         if (nf && nf <= clk && clk - nf < TAPN - 1) {
             const int ago = (int)(clk - nf);
-            from = w - (uint32_t)ago;
+            from = w - (uint32_t)ago, found = 1;
             if (ago < len)
                 v[3] = (float)ago / (float)len;
         }
@@ -1161,12 +1876,20 @@ const float *x_scope_view(int t, int s)
             sq += (double)y * y;
         }
     v[1] = todb(pk), v[2] = todb((float)sqrt(sq / (double)(len * (mode == 1 ? 2 : 1))));
+    /* 1 SHOT: a whole sweep that began at or after the press is the one caught. (How far back it began: w - from frames) */
+    if (z->a[VA].shot == 1 && found && v[3] >= 1 && k->total >= (uint64_t)(uint32_t)(w - from) && k->total - (uint64_t)(uint32_t)(w - from) >= z->a[VA].armed)
+        z->a[VA].shot = 2;
     return v;
 }
 
-/* SPECTRUM: BLOCK, CHANNEL, REFRESH, AVERAGE, GRAPH, MAX, SCALE, RANGE, (8 and 9 unused), SLOPE, FREEZE. What comes back:
- * [0] npts, [1] the top and [2] the bottom of the picture (dB), [3] the loudest place's frequency and [4] its level,
- * [5] 0; then npts frequencies (Hz, where each place is), npts levels (dB, averaged and sloped), npts held peaks */
+/* SPECTRUM: BLOCK, CHANNEL, REFRESH, AVERAGE, GRAPH, MAX, SCALE, RANGE, (8 and 9 unused), SLOPE, FREEZE, COMPARE. What
+ * comes back: [0] npts, [1] the top and [2] the bottom of the picture (dB), [3] the loudest place's frequency and [4]
+ * its level, [5] how many second traces follow (0, or 1 with COMPARE L R or PRE); then npts frequencies (Hz, where each
+ * place is), npts levels (dB, averaged and sloped), npts held peaks, and with COMPARE L R or PRE npts more: the second
+ * trace, at [6 + 3 npts], averaged and sloped as the first. L R: the right side's levels, the first then the left
+ * side, whatever CHANNEL says. PRE: the levels of the place's sound before its chain (a track's: what its instrument,
+ * its inputs and its pads make, before any effect; a return's: what is sent to it), on CHANNEL as the first is; the
+ * first stays the sound at SPECTRUM's place. The top, the loudest place and the held peaks are the first's */
 static float FRa[2][16384], FIa[2][16384];        /* (each asker's own: VA) */
 #define FR FRa[VA]
 #define FI FIa[VA]
@@ -1470,14 +2193,21 @@ static float sp_freq(int scale, int i, int n)           /* where place i of n is
 }
 /* the newest n frames of a tap, as channel ch has them, into SPN places by SCALE, each place's power moved toward the
  * reading by its share a (1: the reading alone) */
-static void sp_read(const tap_t *k, int n, int ch, int scale, float *pw, float a)
+static float pre_ch(const float (*b)[PRN], int ch, uint32_t i)     /* the same, from COMPARE PRE's sound */
+{
+    const float x = b[0][i & (PRN - 1)], y = b[1][i & (PRN - 1)];
+    return ch == 0 || ch == 3 ? x : ch == 1 ? y : ch == 2 ? x + y : ch == 4 ? (x + y) * 0.5f : (x - y) * 0.5f;
+}
+/* (pre: 0, or the sound before the chain, read where the tap is) */
+static void sp_read(const tap_t *k, const float (*pre)[PRN], int n, int ch, int scale, float *pw, float a)
 {
     const uint32_t w = k->w;
     const float norm = 16.0f / ((float)n * (float)n); /* a sine peaking at 1 reads 0 dB (Hann's half, the one side); between two bins up to 1.4 dB less */
     int i;
     for (i = 0; i < n; i++) {
         const float h = 0.5f - 0.5f * cosf(2 * PI * (float)i / (float)n);
-        FR[i] = tap_ch(k, ch, w - (uint32_t)n + (uint32_t)i) * h, FI[i] = 0;
+        const uint32_t at = w - (uint32_t)n + (uint32_t)i;
+        FR[i] = (pre ? pre_ch(pre, ch, at) : tap_ch(k, ch, at)) * h, FI[i] = 0;
     }
     fft(FR, FI, n);
     for (i = 0; i < SPN; i++) {                         /* each place: the loudest bin from it to the next */
@@ -1507,19 +2237,21 @@ const float *x_spectrum_view(int t, int s, int npts)
     spect_t *z = tap_at(t, s, &C_SPECT, &p);
     tap_t *k;
     float *v;
-    int i, n, ch, scale, key;
+    int i, n, ch, scale, key, two, pre;
     if (!z)
         return 0;
     k = &z->tap, v = z->a[VA].view;
     k->seen = FD_SR * 2;
     npts = npts < 2 ? 2 : npts > FD_SPECW ? FD_SPECW : npts;
-    n = BLK[(int)(p[0] + 0.5f) % 5], ch = (int)(p[1] + 0.5f) % 5, scale = (int)(p[6] + 0.5f) % 3;
+    n = BLK[(int)(p[0] + 0.5f) % 5], ch = (int)(p[1] + 0.5f) % 5, scale = (int)(p[6] + 0.5f) % 3, two = p[12] > 0.5f, pre = p[12] > 1.5f;
     if (ch == 3) ch = 4; else if (ch == 4) ch = 5;    /* (its list has no "L and R": MID and SIDE are tap_ch's 4 and 5) */
-    key = n * 16 + ch * 4 + scale;
+    if (two && !pre)
+        ch = 0;                                         /* COMPARE L R: the left, and the right beside it */
+    key = ((n * 16 + ch * 4 + scale) * 2 + two) * 2 + pre;
     if (key != z->a[VA].key || p[5] < 0.5f) {                 /* the max is let go when MAX is off, and all starts again when what is read changes */
         if (key != z->a[VA].key)
             for (i = 0; i < SPN; i++)
-                z->a[VA].pw[i] = 0;
+                z->a[VA].pw[i] = z->a[VA].pw2[i] = 0;
         for (i = 0; i < SPN; i++)
             z->a[VA].mx[i] = -200;
     }
@@ -1528,7 +2260,9 @@ const float *x_spectrum_view(int t, int s, int npts)
             want(1, t, s, npts);
         else {
             z->a[VA].key = key, z->a[VA].last = k->total;
-            sp_read(k, n, ch, scale, z->a[VA].pw, 1.0f / (p[3] < 1 ? 1 : p[3]));      /* AVERAGE: each new reading's share */
+            sp_read(k, 0, n, ch, scale, z->a[VA].pw, 1.0f / (p[3] < 1 ? 1 : p[3]));      /* AVERAGE: each new reading's share */
+            if (two)                                    /* (L R: the right; PRE: the sound before the chain, as CHANNEL has it) */
+                sp_read(k, pre ? (const float (*)[PRN])z->pre : 0, n, pre ? ch : 1, scale, z->a[VA].pw2, 1.0f / (p[3] < 1 ? 1 : p[3]));
         }
     }
     {
@@ -1548,6 +2282,11 @@ const float *x_spectrum_view(int t, int s, int npts)
                 if (d > z->a[VA].mx[j]) z->a[VA].mx[j] = d;
             v[6 + 2 * npts + i] = z->a[VA].mx[a];
             if (d > top) top = d, pkf = f;
+            if (two) {
+                for (m = 0, j = a; j < (b > a ? b : a + 1); j++)
+                    m = z->a[VA].pw2[j] > m ? z->a[VA].pw2[j] : m;
+                v[6 + 3 * npts + i] = (m > 1e-14f ? 10.0f * log10f(m) : -140.0f) + (f > 1 ? sl * log2f(f / 1000.0f) : 0);
+            }
         }
         v[3] = pkf, v[4] = top;
         const int rg = (int)(p[7] + 0.5f);
@@ -1555,15 +2294,22 @@ const float *x_spectrum_view(int t, int s, int npts)
             v[1] = 6.0f * ceilf((top + 3) / 6.0f), v[1] = v[1] < -30 ? -30 : v[1], v[2] = v[1] - 90;    /* (never under -30: silence is not drawn as a wall) */
         else                                            /* 48, 72, 96 or 120 dB: the top at 0 dB, the bottom that far under (10.9) */
             v[1] = 0, v[2] = -24.0f - 24.0f * (float)(rg > 4 ? 4 : rg);
-        v[5] = 0;
+        v[5] = (float)two;
     }
     return v;
 }
 
 /* the panels' live pictures for the basics, one call for any of them (core/view.c w_fxview): [0] how many numbers
- * follow, then UTILITY: the peaks in, left and right, and out, since the last look; WIDTH: how well it folds to
- * mono (0 it cancels, 0.5 two sounds unrelated, 1 mono), then FD_WDOTS lefts and as many rights of what leaves;
- * SCOPE: x_scope_view's; SPECTRUM: x_spectrum_view's at n places */
+ * follow, then CHORUS (7): [1] how many copies a side it plays (VOICE), [2..4] the left side's three copies' delays
+ * now and [5..7] the right's, each 0 at its shortest (400 frames) to 1 at the longest DEPTH reaches (1000), -1 for a
+ * copy not playing; UTILITY: the peaks in, left and right, and out, since the last look; WIDTH: how well it folds to
+ * mono (0 it cancels, 0.5 two sounds unrelated, 1 mono), then FD_WDOTS lefts and as many rights of what leaves, then
+ * PEAK: how much louder the left and the right are than the input, in dB, at [2 + 2 FD_WDOTS] and [3 + 2 FD_WDOTS] of
+ * what follows [0] (v[322] and v[323]; 0 with no sound coming in);
+ * SCOPE: x_scope_view's; SPECTRUM: x_spectrum_view's at n places; COMP and DUCK: [1] the level of what it listens to,
+ * its key (its own sound with KEY THIS), 0..1, followed up in 2 ms and down in 100 ms, and [2] how much it lets
+ * through now, 0..1 (as x_insert_gain); GATE: 64 levels then 64 open flags, STUTTER: 16 levels, the slice caught,
+ * repeats playing, RESONATOR: the note followed and the note rung (each as its run's comment above says) */
 #define FD_WDOTS 160
 const float *x_fx_view(int t, int s, int n)
 {
@@ -1583,6 +2329,36 @@ const float *x_fx_view(int t, int s, int n)
         for (i = 0; i < 4; i++)
             v[1 + i] = z->pk[i], z->pk[i] = 0;
         v[0] = 4;
+    } else if (q->cls == &C_COMP || q->cls == &ECF_CLASS[11]) {     /* COMP and DUCK: the key's level (0..1, a slow envelope), and how much is let through */
+        const float k = q->cls == &C_COMP ? ((const comp_t *)q->st)->klev : ecf_key_level(q->st);
+        v[1] = k > 1 ? 1 : k < 0 ? 0 : k;
+        v[2] = q->cls->meter(q->st);
+        v[0] = 2;
+    } else if (q->cls == &C_LGATE) {                    /* GATE: 64 levels (0..1: -80..0 dB), oldest first, then whether it was open at each */
+        const lgate_t *z = q->st;
+        for (i = 0; i < LGV; i++)
+            v[1 + i] = z->lv[(z->at + i) % LGV], v[1 + LGV + i] = z->op[(z->at + i) % LGV];
+        v[0] = 2 * LGV;
+    } else if (q->cls == &C_STUT) {                     /* STUTTER: the last 16 LENGTHs' levels (0..1: -60..0 dB), oldest first; the slice caught among them (-1 none); repeats playing */
+        const stut_t *z = q->st;
+        for (i = 0; i < 16; i++)
+            v[1 + i] = z->lv[i];
+        if (z->play && z->at >= 0 && z->at < 16)
+            v[1 + z->at] = z->clv;                      /* (the slice caught, whatever has come in since) */
+        v[17] = z->play ? (float)z->at : -1, v[18] = (float)z->play;
+        v[0] = 18;
+    } else if (q->cls == &C_RESON) {                    /* RESONATOR: the note it follows (the played note, before TUNE; -1 none), and the note it rings at */
+        const reso_t *z = q->st;
+        v[1] = (float)z->heard, v[2] = (float)z->note;
+        v[0] = 2;
+    } else if (q->cls == &C_CHORUS) {                   /* CHORUS: how many copies a side, then each one's delay now (0..1 of its swing's reach), left then right */
+        const chor_t *z = q->st;
+        int c, k;
+        v[1] = (float)(z->nv < 1 ? 1 : z->nv);
+        for (c = 0; c < 2; c++)
+            for (k = 0; k < 3; k++)
+                v[2 + 3 * c + k] = k < z->nv ? z->at[c][k] : -1;
+        v[0] = 7;
     } else if (q->cls == &C_WIDTH) {
         width_t *z = q->st;
         const uint32_t w = z->tw;
@@ -1597,7 +2373,9 @@ const float *x_fx_view(int t, int s, int n)
             const uint32_t at = (w - (uint32_t)WTAP + (uint32_t)(i * WTAP / FD_WDOTS)) & (WTAP - 1);
             v[2 + i] = z->tap[0][at], v[2 + FD_WDOTS + i] = z->tap[1][at];
         }
-        v[0] = 1 + 2 * FD_WDOTS;
+        for (i = 0; i < 2; i++)
+            v[2 + 2 * FD_WDOTS + i] = z->pin > 1e-5f && z->pout[i] > 1e-9f ? 20.0f * log10f(z->pout[i] / z->pin) : 0;
+        v[0] = 3 + 2 * FD_WDOTS;
     } else if (q->cls == &C_SCOPE && n >= 1 && t < FD_NT && x_ins_now(t, s)[SC_KIND] >= 1.5f && (p = x_scope_art(t, s, n / 1000, n % 1000))) {
         const int k = 8 + (int)p[7] * ((int)p[0] == 3 || (int)p[0] == 4 ? 3 : 1);     /* SCOPE's kinds for looks (10.11): n is W * 1000 + H, or 1 for what FRACTAL and PLASMA are made from */
         memcpy(v + 1, p, sizeof(float) * (size_t)k), v[0] = (float)k;
@@ -1607,7 +2385,7 @@ const float *x_fx_view(int t, int s, int n)
         const int k = 4 + 4 * (int)p[0];
         memcpy(v + 1, p, sizeof(float) * (size_t)k), v[0] = (float)k;
     } else if (q->cls == &C_SPECT && (p = x_spectrum_view(t, s, n))) {
-        const int k = 6 + 3 * (n < 2 ? 2 : n > FD_SPECW ? FD_SPECW : n);
+        const int k = 6 + (3 + (p[5] > 0.5f)) * (n < 2 ? 2 : n > FD_SPECW ? FD_SPECW : n);      /* (and COMPARE's second trace) */
         memcpy(v + 1, p, sizeof(float) * (size_t)k), v[0] = (float)k;
     }
     return v;
@@ -1668,7 +2446,7 @@ const float *x_eq8_view(int t, int s, int npts)
                 want(2, t, s, npts);
             else {
                 z->a[VA].last = z->tap.total;
-                sp_read(&z->tap, 4096, ch, 1, z->a[VA].pw, 0.5f);
+                sp_read(&z->tap, 0, 4096, ch, 1, z->a[VA].pw, 0.5f);
             }
         }
         for (i = 0; i < npts; i++) {
@@ -1684,7 +2462,7 @@ const float *x_eq8_view(int t, int s, int npts)
     return v;
 }
 
-void x_begin(int n) { memset(g_bus, 0, sizeof g_bus); plan(); (void)n; }
+void x_begin(int n) { memset(g_bus, 0, sizeof g_bus); plan(); g_kat += g_kn, g_kn = (uint64_t)n; }     /* (the keys: this stretch begins where the last ended) */
 
 void x_send_gain(int bus, const float *l, const float *r, float gain, int n)
 {
@@ -1716,9 +2494,11 @@ void x_insert_one(int t, int s, float *l, float *r, int n)
     const fd_track *tr = &P.t[t];
     const fx_at *q = &PLI[t][s];
     const float *p = tr->insp[s];
-    const fd_fxctx x = { FD_SR, P.bpm, g_beats, 0, tr->iblob[s] };
+    fd_fxctx x = { FD_SR, P.bpm, g_beats, 0, tr->iblob[s], 0, t + 1, key_of, { PREB[t][0], PREB[t][1] } };
     float held[FD_INSP];
-    int i;
+    int i, pitch, vel, hd;
+    if (tr->type != TY_KIT && d_note_last(t, &pitch, &vel, &hd))
+        x.keynote = pitch + 1;                          /* the track's newest note, for an effect that follows it (RINGS' KEYS); a kit's pads have none */
     if (!q->st || (tr->off & (OFF_INS << s)))           /* none there, switched off, or its state not yet come: the sound passes */
         return;
     memcpy(held, p, sizeof held);
@@ -1736,13 +2516,27 @@ void x_insert_one(int t, int s, float *l, float *r, int n)
 void x_mix(float *l, float *r, int n)
 {
     const float *f = P.fx;
-    const fd_fxctx x = { FD_SR, P.bpm, g_beats, 1, 0 };
     int i, bus;
     for (bus = 0; bus < 2; bus++) {                     /* return A, then return B: whichever effect each holds, given its bus, adds what it makes of it */
         const fx_at *q = &PLR[bus];
-        if (!q->st)
+        const fd_fxctx x = { FD_SR, P.bpm, g_beats, 1, 0, 0, FD_NT + 1 + bus, key_of, { PREB[FD_NT + bus][0], PREB[FD_NT + bus][1] } };
+        float row[FD_INSP];
+        if (!q->st) {                                   /* (nothing heard from it: a silent key) */
+            if (n <= MAXN)
+                key_write(FD_NT + bus, 0, 0, n);
             continue;
-        q->cls->process(q->st, P.ret_ins[bus] ? P.retp[bus] : f + RET_BASE[P.ret[bus] % 3], &x, g_bus[bus][0], g_bus[bus][1], n);    /* (a chain's kind of effect has its own row of values) */
+        }
+        if (n <= MAXN)
+            memcpy(PREB[FD_NT + bus][0], g_bus[bus][0], sizeof(float) * (size_t)n), memcpy(PREB[FD_NT + bus][1], g_bus[bus][1], sizeof(float) * (size_t)n);
+        if (!P.ret_ins[bus]) {                          /* the project's row: the kind's own five (or three), nothing after them (REVERB's LOCUT and MOD are a chain's) */
+            memset(row, 0, sizeof row);
+            memcpy(row, f + RET_BASE[P.ret[bus] % 3], sizeof(float) * (P.ret[bus] % 3 == 2 ? 3 : 5));
+            if (P.ret[bus] % 3 == 2)                    /* the chorus's four added after the review, where the project keeps them */
+                row[3] = f[FX_CH_VOICE], row[4] = f[FX_CH_FDBK], row[5] = f[FX_CH_TONE], row[6] = f[FX_CH_WIDTH];
+        }
+        q->cls->process(q->st, P.ret_ins[bus] ? P.retp[bus] : row, &x, g_bus[bus][0], g_bus[bus][1], n);    /* (a chain's kind of effect has its own row of values) */
+        if (n <= MAXN)
+            key_write(FD_NT + bus, g_bus[bus][0], g_bus[bus][1], n);
         for (i = 0; i < n; i++)
             l[i] += g_bus[bus][0][i], r[i] += g_bus[bus][1][i];
     }

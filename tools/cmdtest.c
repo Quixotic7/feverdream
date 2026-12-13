@@ -97,7 +97,7 @@ static void session(void)
     cmd(FC_PARAM_SET, 0, 0, -1, -1, SM_TUNE, 3, (int)P.t[0].slot[5].id, 0.6f, 0, 0, 0);     /* a lock on one pad of a kit */
     cmd(FC_PARAM_SET, 2, -1, -1, -1, MX_PAN, -1, (int)P.t[2].id_mix, 0.3f, 0, 0, 0);        /* a value, its device named by id */
     C(FC_PARAM_UNLOCK, 1, 0, 1, 9, (int)P.t[1].id_ins[1], 0);
-    C(FC_INSERT_SET, 6, -1, 0, IN_TREM, 0, 0);          /* another kind of effect in a place: another device */
+    C(FC_INSERT_SET, 6, -1, 0, IN_EQ, 0, 0);            /* another kind of effect in a place: another device (TREMOLO until it was retired: an old project opens it as MOTION) */
     C(FC_INSERT_MOVE, 6, -1, 0, 2, 0, 0);
     cmd(FC_PARAM_SET, 0, -1, -1, -1, PS_ENTRY, -1, (int)P.t[0].slot[2].sid, 2, 0, 0, 0);     /* a kit pad's routing: where it enters the effects, */
     cmd(FC_PARAM_SET, 0, -1, -1, -1, PS_CHOKE, -1, (int)P.t[0].slot[3].sid, 1, 0, 0, 0);     /* its choke group, */

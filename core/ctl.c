@@ -2354,7 +2354,9 @@ static void ov_say(void)
     else if (C.ov == OV_LIB && C.lib_kit == 2 && C.ov_sel >= C.lib_mine)
         say("%s, a %s's rack. This track is %s", C.browse[C.ov_sel % NBROWSE], T()->type == TY_SYNTH ? "kit" : "synth", T()->type == TY_SYNTH ? "a synth" : "a kit");
     else if (C.ov == OV_LIB && !C.lib_kit && C.lib_tone && C.ov_sel >= C.lib_mine)
-        say("%s, a factory sound", b);                       /* one of the Move's own, after the person's */
+        say("%s, a factory sound", b);
+    else if (C.ov == OV_LIB && !C.lib_kit && C.lib_fxk && C.ov_sel >= C.lib_mine)
+        say("%s, a factory preset", b);                       /* one of the Move's own, after the person's */
     else if (C.ov == OV_PMENU && C.ov_sel == 0)
         say("Project %s", b);
     else if (C.ov == OV_PROJ && C.ov_sel < C.nbrowse && !strcmp(C.browse[C.ov_sel % NBROWSE], st_project_name()))
@@ -2763,7 +2765,7 @@ static void ov_open(int ov)
     case OV_FX: {                                       /* every kind of effect there is, the engine's own and those from outside */
         int k;
         for (C.ov_n = 0, k = 1; k < 128 && C.ov_n < 48; k++)
-            if (r_type_ins(k)) {
+            if (r_type_ins(k) && !r_retired(k)) {       /* (not one retired after the review of the effects) */
                 if (C.fx_at >= 0 && T()->ins[C.fx_at] == k)
                     C.ov_sel = C.ov_n;                  /* replacing: the list opens on the one that is there */
                 C.fx_kind[C.ov_n++] = (uint8_t)k;
@@ -2830,7 +2832,7 @@ static void ov_open(int ov)
         int k, n = 0;
         C.ov_sel = P.ret[bus] % 3;
         for (k = 1; k < 128 && n < 48; k++)
-            if (r_type_ins(k)) {
+            if (r_type_ins(k) && !r_retired(k)) {
                 if (P.ret_ins[bus] == k)
                     C.ov_sel = 3 + n;
                 C.fx_kind[n++] = (uint8_t)k;
@@ -3207,6 +3209,13 @@ static void lib_open(int kit, int place)
         int i;
         for (i = 0; i < m_preset_n(T()->engine) && C.nbrowse < NBROWSE; i++)
             snprintf(C.browse[C.nbrowse++], 160, "%s", m_preset_name(T()->engine, i));
+    }
+    C.lib_fxk = 0;
+    if (!kit && place >= 0 && place < FD_PLACE_MFX && dev_fx_preset_n(T()->ins[place & (FD_NINS - 1)])) {    /* an effect's factory presets, after the person's own (ECHO's CAT DELAY) */
+        int i;
+        C.lib_fxk = T()->ins[place & (FD_NINS - 1)];
+        for (i = 0; i < dev_fx_preset_n(C.lib_fxk) && C.nbrowse < NBROWSE; i++)
+            snprintf(C.browse[C.nbrowse++], 160, "%s", dev_fx_preset_name(C.lib_fxk, i));
     }
     if (!C.nbrowse) {
         toast(kit == 2 ? "NO RACKS" : kit ? "NO KITS" : "NO PRESETS", "SAVE ONE");
@@ -4033,6 +4042,24 @@ static void ov_press(void)
                 msg("LOADED", shown);
                 say("Loaded %s on track %d", shown, C.trk + 1);
             }
+            return;
+        }
+        if (!C.lib_kit && C.lib_fxk && C.ov_sel >= C.lib_mine) {      /* an effect's factory preset: in the engine, not in a file; loaded as a file's is */
+            size_t n = 0;
+            char *text;
+            if (forget) {
+                toast("FACTORY", "IT STAYS");
+                say("%s is a factory preset. It cannot be forgotten", shown);
+                return;
+            }
+            C.ov = OV_NONE;
+            text = st_fx_preset_text(C.lib_fxk, C.ov_sel - C.lib_mine, &n);
+            if (text && cmdq(FC_PRESET_LOAD, C.trk, -1, -1, C.lib_place, 0, 0, 0, text, (int)n)) {
+                msg("LOADED", shown);
+                say("Loaded %s on track %d", shown, C.trk + 1);
+            } else
+                refused();
+            free(text);
             return;
         }
         if (forget && moves) {                          /* one of the Move's own: nothing of the Move's is taken away */
@@ -5062,16 +5089,14 @@ int c_tone_pair(const fd_target *g, char *num, char *sp)
     return 1;
 }
 
-/* a value's label on the screen: its own, but SCOPE's SHAPE in FEVER DREAM, which is its SCENE (docs/M0-AUDIT.md 166) */
+/* a value's label on the screen: its own, but SCOPE's in a kind that gives it a meaning of its own: its SHAPE in FEVER
+ * DREAM is its SCENE (docs/M0-AUDIT.md 166), and so on, by the engine's table (devices.c fd_sc_label: docs/mockups/fx/NOTES.md) */
 const char *c_par_label(const fd_target *g)
 {
     const int s = DV_INS_SLOT(g->dv);
-    if (s >= 0 && g->track >= 0 && g->track < FD_NT && P.t[g->track].ins[s] == IN_SCOPE && g->p->id == SC_SHAPE && (int)lroundf(P.t[g->track].insp[s][SC_KIND]) == SC_FEVER)
-        return "SCENE";
-    if (s >= 0 && g->track >= 0 && g->track < FD_NT && P.t[g->track].ins[s] == IN_SCOPE && (int)lroundf(P.t[g->track].insp[s][SC_KIND]) == SC_LIGHT && (g->p->id == SC_SHAPE || g->p->id == SC_ART))
-        return g->p->id == SC_SHAPE ? "LIGHT" : "FILM";         /* (LIGHTHOUSE's own names for them: 169) */
-    if (s >= 0 && g->track >= 0 && g->track < FD_NT && P.t[g->track].ins[s] == IN_SCOPE && (int)lroundf(P.t[g->track].insp[s][SC_KIND]) == SC_ZOE && (g->p->id == SC_SHAPE || g->p->id == SC_ART || g->p->id == SC_TRIG || g->p->id == SC_CHAN || g->p->id == SC_GAIN))
-        return g->p->id == SC_SHAPE ? "LOOP" : g->p->id == SC_ART ? "CUT" : g->p->id == SC_TRIG ? "HITS" : g->p->id == SC_CHAN ? "MORPH" : "PIXEL";       /* (and ZOETROPE's: 170; the last three are WAVE's TRIGGER, CHANNEL and GAIN, which it has no use for) */
+    const char *w;
+    if (s >= 0 && g->track >= 0 && g->track < FD_NT && P.t[g->track].ins[s] == IN_SCOPE && (w = fd_sc_label((int)lroundf(P.t[g->track].insp[s][SC_KIND]), g->p->id)))
+        return w;
     return g->p->label;
 }
 /* EVIL GENIUS: a chord on a pitch moves by whole octaves, so its DEPTH is worded as the RANGE it is ("UP 2", docs/DEVICES-PLAN.md 5.5) */
@@ -5172,6 +5197,101 @@ int c_e8(int t)                                         /* the effect's slot whe
     if (C.ov || !C.indev[t] || sl < 0 || P.t[t].ins[sl] != IN_EQ8 || C.mode != MODE_NOTE || C.mixer || C.tset || C.trig_view || C.pads_view)
         return -1;
     return C.page[t][C.dev[t]] == 0 ? sl : -1;
+}
+/* PULSE GATE's page (docs/mockups/fx/NOTES.md): its PATTERN is on the step buttons, lit where a step lets the sound
+ * through. A quick click opens or shuts that step, at its release; a hold is the clip's step, as anywhere (its locks
+ * by the knobs), and Shift, Copy, Delete and pads held do what they do elsewhere */
+int c_pgate(int t)
+{
+    const int sl = DV_INS_SLOT(C.dev[t]);
+    if (C.ov || !C.indev[t] || sl < 0 || P.t[t].ins[sl] != IN_GATE || C.mode != MODE_NOTE || C.mixer || C.tset || C.trig_view || C.pads_view || c_loop_mode())
+        return -1;
+    return sl;
+}
+/* STUTTER's page (docs/mockups/fx/NOTES.md, the owner's answer): a pad held catches the sound and loops it, letting go
+ * lets the sound back; with LATCH on, a press turns HOLD on or off and letting go does nothing. Any of the 32 pads,
+ * and while the page is in front they play no notes; elsewhere the pads are as they always are. A pad's release is
+ * STUTTER's if its press was, wherever the Move has gone since */
+int c_stut(int t)
+{
+    const int sl = DV_INS_SLOT(C.dev[t]);
+    if (C.ov || !C.indev[t] || sl < 0 || P.t[t].ins[sl] != IN_STUTTER || C.mode != MODE_NOTE || C.mixer || C.tset || C.trig_view || C.pads_view || c_loop_mode() || C.grab || C.sampling)
+        return -1;
+    return sl;
+}
+static uint32_t g_stut_pads;                            /* the pads held down on STUTTER's page */
+static struct { int8_t t; uint32_t id; } g_stut_of[32];     /* .. and whose each is: a track and the STUTTER's own id, so that it is
+                                                         * found where it is when the pad is let go (moved; another pad on another
+                                                         * STUTTER meanwhile), and nothing is when it is gone */
+static void stut_set(int t, int sl, int on)
+{
+    param(t, DV_OF_SLOT(sl), 0, on ? 1.0f : 0.0f, -1);
+    toast("STUTTER", on ? "ON" : "OFF");
+    say("Stutter %s", on ? "on" : "off");
+}
+static void stut_pad(int t, int sl, int pad)
+{
+    const int on = P.t[t].insp[sl][0] > 0.5f, latch = P.t[t].insp[sl][1] > 0.5f;
+    g_stut_pads |= 1u << (pad & 31);
+    g_stut_of[pad & 31].t = (int8_t)t, g_stut_of[pad & 31].id = P.t[t].id_ins[sl];
+    if (latch)
+        stut_set(t, sl, !on);
+    else if (!on)
+        stut_set(t, sl, 1);
+}
+static int stut_pad_up(int pad)                         /* 1: the pad was STUTTER's */
+{
+    const uint32_t b = 1u << (pad & 31);
+    const int t = g_stut_of[pad & 31].t;
+    const uint32_t id = g_stut_of[pad & 31].id;
+    int i, sl;
+    if (!(g_stut_pads & b))
+        return 0;
+    g_stut_pads &= ~b;
+    for (i = 0; i < 32; i++)
+        if ((g_stut_pads >> i & 1u) && g_stut_of[i].t == t && g_stut_of[i].id == id)
+            return 1;                                   /* another pad still holds the same one */
+    for (sl = 0; sl < FD_NINS && id; sl++)
+        if (P.t[t].id_ins[sl] == id && P.t[t].ins[sl] == IN_STUTTER) {
+            if (P.t[t].insp[sl][1] <= 0.5f && P.t[t].insp[sl][0] > 0.5f)
+                stut_set(t, sl, 0);                    /* the last pad on it let go, without LATCH: the sound comes back */
+            break;
+        }
+    return 1;
+}
+int c_stut_held(int pad) { return (g_stut_pads >> (pad & 31)) & 1u; }
+static void note_step_down(int i);
+/* a step pressed on PULSE GATE's page where no clip's step is under it (an audio track, a dead step): only the
+ * pattern's, so it is kept here and not as C.step's press, which c_held_steps would count as a held clip step (a
+ * knob turned during it would go to a lock nobody can have). When it went down; 0: not down */
+static uint32_t g_pg_dn[16];
+static void pg_step_down(int i)
+{
+    const int t = C.trk;
+    if (P.t[t].type == TY_AUDIO || c_step_dead(t, c_clip(), C.spage[t] * 16 + i)) {     /* (no clip's step under it: only the pattern's) */
+        if (!C.copy.down && !C.del.down)
+            g_pg_dn[i] = C.now ? C.now : 1;
+        return;
+    }
+    note_step_down(i);
+}
+static void pg_step_up(int i)
+{
+    const int t = C.trk, sl = c_pgate(t);
+    btn *b = &C.step[i];
+    const int own = g_pg_dn[i] && C.now - g_pg_dn[i] < FD_HOLD_MS;     /* the pattern's own press, let go inside the window */
+    g_pg_dn[i] = 0;
+    if (((b->down && !b->used && !b->held) || own) && sl >= 0) {   /* a quick click: that step opened or shut */
+        const int pat = ((int)lroundf(P.t[t].insp[sl][6]) & 0xFFFF) ^ (1 << i), open = pat >> i & 1;
+        char w[12];
+        keep("PATTERN");
+        param(t, DV_OF_SLOT(sl), 6, (float)pat, -1);
+        g_keep = 0;
+        snprintf(w, sizeof w, "STEP %d", i + 1);
+        toast(w, open ? "OPEN" : "SHUT");
+        say("Step %d %s", i + 1, open ? "open" : "shut");
+    }
+    b->down = b->held = b->used = 0;
 }
 static const char *const E8_KNOB[8] = { "BAND", "ON", "TYPE", "FREQ", "GAIN", "Q", "SCALE", "OUT" };
 static void e8_band_of(int t, int sl, int *b, float *f, float *g)
@@ -6627,6 +6747,10 @@ static void pad_down(int pad, int vel)
         loop_pad(pad);
         return;
     }
+    if (c_stut(t) >= 0) {                               /* STUTTER's page: a pad holds it (stut_pad) */
+        stut_pad(t, c_stut(t), pad);
+        return;
+    }
     if (c_strum_pad(t, pad) != -1) {                    /* STRUM's chords and capo (docs/DEVICES-PLAN.md 5.4) */
         strum_pad(t, pad);
         return;
@@ -6804,6 +6928,8 @@ static void pad_press(int pad, int v)
 }
 static void pad_up(int pad)
 {
+    if (stut_pad_up(pad))
+        return;
     if (C.padpitch[pad] >= 0 && g_press[pad])
         pad_press(pad, 0);
     if (C.padlay[pad]) {                                /* a layer played alone is let go */
@@ -7146,6 +7272,11 @@ static void on_note(int n, int vel)
             return;
         if (C.ov)
             return;
+        if (c_pgate(C.trk) >= 0) {                      /* PULSE GATE's page: the steps are its PATTERN */
+            if (vel) pg_step_down(i);
+            else pg_step_up(i);
+            return;
+        }
         if (C.mode == MODE_SESSION) {
             if (vel) session_step_down(i);
             else C.step[i].down = 0;

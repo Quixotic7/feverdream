@@ -7,7 +7,7 @@ cc 14 1                 # the wheel, from the sound: the + after it
 expect dev=12
 tap 3                   # a press: the effects there are
 expect ov=5
-cc 14 15                # down the list, past the engine's own eleven and Elasticat's first four: DESTROY
+cc 14 11                # down the list, past the engine's own ten and Elasticat's first one (CAT VERB; the rest before it retired): DESTROY
 tap 3
 expect ov=0
 expect fx=1
@@ -33,7 +33,7 @@ cc 14 1                 # on to the + again
 expect dev=12
 tap 3
 expect ov=5
-cc 14 23                # TAPE ECHO
+cc 14 18                # TAPE ECHO
 tap 3
 expect ov=0
 expect fx=2

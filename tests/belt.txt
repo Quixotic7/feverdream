@@ -17,7 +17,7 @@ tap 3                   # a press: the effects there are
 expect ov=5
 said EFFECT
 shot 42-effect-list
-cc 14 9                 # down the list: REVERB
+cc 14 8                 # down the list: REVERB
 tap 3
 expect ov=0
 expect fx=1
@@ -79,7 +79,7 @@ said FILTER
 shot 47-effect-options
 tap 3                   # REPLACE: the list, opened on the one that is there
 expect ov=5
-cc 14 8                 # from FILTER down to LOFI
+cc 14 7                 # from FILTER down to LOFI
 tap 3
 expect ov=0
 expect fx=2

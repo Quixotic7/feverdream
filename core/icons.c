@@ -778,9 +778,9 @@ void fd_icon(gfx *s, int kind, int x, int y, int w, int h, float v, float raw, f
         const int ps = ds >= 11 ? 2 : 1;
         char pc[8];
         int gx, k;
-        snprintf(pc, sizeof pc, "%d%%", ri < 1 ? 1 : ri);
+        snprintf(pc, sizeof pc, "%d%%", ri < 0 ? 0 : ri);       /* (a step's chance is 1 at least; STUTTER's, MIDI CHANCE's and a grain's can be 0, and say so) */
         if (ds + 3 + g_textw(pc, 1) > w)                /* 100% beside the die is wider than a page's icon */
-            snprintf(pc, sizeof pc, "%d", ri < 1 ? 1 : ri);
+            snprintf(pc, sizeof pc, "%d", ri < 0 ? 0 : ri);
         gx = x + (w - (ds + 3 + g_textw(pc, 1))) / 2;
         g_rect(s, gx, dy, ds, ds, 1);
         for (k = 1; k <= PIP[face][0]; k++) {

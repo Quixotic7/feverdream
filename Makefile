@@ -35,7 +35,7 @@ vpath %.c core plat/move plat/sim plat/net plat/fm1
 griii-maps-test:
 	@python3 tools/griii_maps.py | cmp -s - core/griii_maps.h && echo "ok   GRIII's maps are what tools/griii_maps.py makes" || (echo "FAIL core/griii_maps.h is not what tools/griii_maps.py makes"; exit 1)
 
-.PHONY: fm1-wire-test fm1-test fm1-link-test griii-maps-test lock-test FORCE sim test move package clean web serve serve-lan web-test golden golden-update golden-wav bench bench-devices bench-move strum-test evil-test cmd-test seq-test audio-test rec-test route-test res-test lofi-test basics-test fxfix-test fxfix-move inst-test inst-move voice-test power-test dev-test sounds-test lib-test multi-test tone-test elasti-test june-test quartet-test waves-test mfx-test mod-test live-test report-test notice-test same-test check host host-test move-check
+.PHONY: fm1-wire-test fm1-test fm1-link-test griii-maps-test lock-test FORCE sim test move package clean web serve serve-lan web-test golden golden-update golden-wav bench bench-devices bench-move strum-test evil-test cmd-test seq-test audio-test rec-test route-test res-test lofi-test basics-test fxfix-test fxfix-move ecfx-test fxctl-test newfx-test inst-test inst-move voice-test power-test dev-test sounds-test lib-test multi-test tone-test elasti-test june-test quartet-test waves-test mfx-test mod-test live-test report-test notice-test same-test check host host-test move-check
 sim:
 	$(MAKE) TARGET=sim build/sim/fd-sim
 
@@ -296,6 +296,26 @@ build/tools/fd-fxfixtest: tools/fxfixtest.c $(ENGINE_SRC) $(wildcard core/*.h) $
 	$(TOOL_CC) -o $@ tools/fxfixtest.c $(ENGINE_SRC) -lm
 fxfix-test: build/tools/fd-fxfixtest
 	@build/tools/fd-fxfixtest
+# the Elasticat effects' controls added after the review of the effects (docs/mockups/fx/NOTES.md), measured, and an
+# old project's effects read back to sound as they did
+build/tools/fd-ecfxtest: tools/ecfxtest.c tools/scenes.h $(ENGINE_SRC) $(wildcard core/*.h) $(wildcard core/third_party/elasticat/*.[ch]) core/cmd.def
+	@mkdir -p build/tools
+	$(TOOL_CC) -o $@ tools/ecfxtest.c $(ENGINE_SRC) -lm
+ecfx-test: build/tools/fd-ecfxtest
+	@build/tools/fd-ecfxtest
+# the engine's own effects' controls added after the review of the effects (docs/mockups/fx/NOTES.md), and the Elasticat
+# ones' second round, measured; an old project's read back and played against the code that played it. With "cost": what they cost
+build/tools/fd-fxctltest: tools/fxctltest.c tools/scenes.h $(ENGINE_SRC) $(wildcard core/*.h) $(wildcard core/third_party/elasticat/*.[ch]) core/cmd.def
+	@mkdir -p build/tools
+	$(TOOL_CC) -o $@ tools/fxctltest.c $(ENGINE_SRC) -lm
+fxctl-test: build/tools/fd-fxctltest
+	@build/tools/fd-fxctltest
+# the four new effects (docs/mockups/fx/NOTES.md, New effects): GATE, STUTTER, RESONATOR, PITCH, measured, and what each costs
+build/tools/fd-newfxtest: tools/newfxtest.c tools/scenes.h $(ENGINE_SRC) $(wildcard core/*.h) core/cmd.def
+	@mkdir -p build/tools
+	$(TOOL_CC) -o $@ tools/newfxtest.c $(ENGINE_SRC) -lm
+newfx-test: build/tools/fd-newfxtest
+	@build/tools/fd-newfxtest
 # the instruments' faults a review found (docs/M0-AUDIT.md 173): the sampler's reading, the string's tuning, the drum
 # synth's edges and its pad struck again, FM's stray tones, STRUM's level
 build/tools/fd-insttest: tools/insttest.c tools/scenes.h $(ENGINE_SRC) $(wildcard core/*.h) core/cmd.def
@@ -412,4 +432,4 @@ build/tools/fd-libtest: tools/libtest.c $(CORE_SRC) $(wildcard core/*.h) core/cm
 	$(CC) -O2 -std=gnu11 -Wall -Wextra -Icore -Itools -o $@ tools/libtest.c $(CORE_SRC) -lm -lpthread
 lib-test: build/tools/fd-libtest
 	@FD_SAMPLES=tests/lib/mine FD_CORELIB=tests/lib/core FD_COREKITS=tests/lib/kits build/tools/fd-libtest
-check: test web-test golden cmd-test seq-test audio-test smp-test multi-test tone-test elasti-test june-test quartet-test waves-test strum-test evil-test lay-test rec-test route-test mfx-test clean-test held-test live-test report-test notice-test same-test mod-test res-test lofi-test basics-test fxfix-test inst-test voice-test power-test lock-test dev-test host-test sounds-test lib-test griii-maps-test fm1-wire-test fm1-test fm1-link-test check-test
+check: test web-test golden cmd-test seq-test audio-test smp-test multi-test tone-test elasti-test june-test quartet-test waves-test strum-test evil-test lay-test rec-test route-test mfx-test clean-test held-test live-test report-test notice-test same-test mod-test res-test lofi-test basics-test fxfix-test ecfx-test fxctl-test newfx-test inst-test voice-test power-test lock-test dev-test host-test sounds-test lib-test griii-maps-test fm1-wire-test fm1-test fm1-link-test check-test

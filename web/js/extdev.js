@@ -130,7 +130,7 @@ export function startEngine(wasmModule, devices = [], log = () => {}) {
       return h;
     },
     fd_ext_free: (dev, h) => { const d = devs[dev]; if (d && h) { d.ex.free(h); live--; } },
-    // an effect's stretch of sound: its values, its context (fd_fxctx: rate, bpm, beats, wet_only, blob) and the sound copied in, run, copied back
+    // an effect's stretch of sound: its values, its context (fd_fxctx: rate, bpm, beats, wet_only, blob, keynote) and the sound copied in, run, copied back
     fd_ext_fx: (dev, h, vP, xP, lP, rP, n) => {
       const d = devs[dev];
       if (!d || n > 64) return;
@@ -138,7 +138,7 @@ export function startEngine(wasmModule, devices = [], log = () => {}) {
       const F = d.F, el = lP >> 2, er = rP >> 2, evv = vP >> 2, dl = d.l >> 2, dr = d.r >> 2, dvv = d.v >> 2, c = d.ctx >> 2, e = xP >> 2;
       for (let i = 0; i < n; i++) { F[dl + i] = EF[el + i]; F[dr + i] = EF[er + i]; }
       for (let i = 0; i < 16; i++) F[dvv + i] = EF[evv + i];
-      F[c] = EF[e]; F[c + 1] = EF[e + 1]; d.D[(d.ctx + 8) >> 3] = ED[(xP + 8) >> 3]; d.I[c + 4] = EI[e + 4]; d.I[c + 5] = 0;
+      F[c] = EF[e]; F[c + 1] = EF[e + 1]; d.D[(d.ctx + 8) >> 3] = ED[(xP + 8) >> 3]; d.I[c + 4] = EI[e + 4]; d.I[c + 5] = 0; d.I[c + 6] = EI[e + 6];
       d.process(h, d.v, d.ctx, d.l, d.r, n);
       dv(d); ev();
       const G = d.F;

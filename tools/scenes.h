@@ -100,6 +100,9 @@ static void scene_everything(void)
     for (t = 0; t < FD_NT; t++) {
         for (k = 0; k < FD_NINS; k++)                   /* a full chain of effects, every kind somewhere */
             w_insadd(t, k, 1 + (t + k) % 5);            /* the five kinds there were when this was recorded */
+        for (k = 0; k < FD_NINS; k++)                   /* (DRIVE's AUTO off, as the DRIVE it was recorded with: docs/mockups/fx/NOTES.md) */
+            if (P.t[t].ins[k] == IN_DRIVE)
+                w_set(t, DV_OF_SLOT(k), 5, 0);
         for (k = 0; k < 2; k++)                         /* both sends: to return A (the delay) and return B (the reverb) */
             w_set(t, DV_MIX, MX_S1 + k, 0.25f);
     }

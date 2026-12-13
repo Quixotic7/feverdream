@@ -45,7 +45,7 @@ static void defaults(int kind)
 }
 static void run(int from, int to)                       /* the input from..to through it, in blocks of 64 */
 {
-    const fd_fxctx x = { 44100, 120, 0, 0, BL };
+    const fd_fxctx x = { 44100, 120, 0, 0, BL, 0 };
     int i;
     for (i = from; i < to; i += 64) {
         const int n = to - i < 64 ? to - i : 64;
@@ -715,7 +715,7 @@ static void eq8(void)
     e8_one(E8T_BELL, 12, 2);
     waves(220, 0.25, 220, 0.25), memset(ST_, 0, sizeof ST_);
     {
-        const fd_fxctx x = { 44100, 120, 0, 0, BL };
+        const fd_fxctx x = { 44100, 120, 0, 0, BL, 0 };
         double worst = 0, still = 0;
         for (i = 0; i < N; i += 64) {
             const int m = N - i < 64 ? N - i : 64;

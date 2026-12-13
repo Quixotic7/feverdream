@@ -38,6 +38,7 @@
 #define FX_QUIET   1e-6f                 /* -120 dBFS: sleep threshold */
 #define FX_LOG2_001  (-9.96578428f)      /* log2(0.001) (Lag, Decay, AllpassC) */
 #define FX_LOG2_01   (-3.32192809f)      /* log2(0.1)   (Amplitude, Compander) */
+#define FLANGER_CTR_06 0.38907561f       /* Feverdream: flanger_centre for 0.6 ms, where its sweep always sat */
 
 /* ------------------------------------------------------------ fast math */
 
@@ -319,6 +320,10 @@ static const int16_t FV_LEN[24] = {
     248, 364, 464, 579, 1640, 1580, 1514, 1445, 1300, 1139, 1211, 1379
 };
 static const float BH_T[4] = {0.013f, 0.021f, 0.031f, 0.043f};
+/* Feverdream: BLACKHOLE's short end. At bh_short 1 (GRAVITY at 0) the loop gives back this much and each of its
+ * all-passes rings this part of its time: about a second of tail. bh_short 0 is the black hole as it was */
+#define BH_SHORT_FB    0.2f
+#define BH_SHORT_DECAY 0.06f
 
 /* ------------------------------------------------------------ API: params */
 
@@ -346,6 +351,7 @@ void ec_fx_params_default(ec_fx_params_t *p)
     p->motion_width = 0.f; p->motion_beats = 1.f; p->motion_trem = 0.f; p->motion_pan = 0.f; p->motion_shape = 0;
     p->rings_mode = 0; p->rings_freq = 0.5f; p->rings_fine = 0.f; p->rings_feedback = 0.f;
     p->limit_gain = 0.f; p->limit_ceil = 124 * k; p->limit_release = 38 * k;
+    p->flanger_centre = FLANGER_CTR_06;
 }
 
 int ec_fx_has_mix(int m) { return m >= 1 && m <= EC_FX_COUNT && FX_HAS_MIX[m]; }
@@ -363,6 +369,26 @@ static int32_t limit_size(const ec_fx_t *fx)
 {
     int32_t s = (int32_t)ceilf(0.0015f * fx->fs);
     return s < 1 ? 1 : s > 250 ? 250 : s;
+}
+
+/* Feverdream (docs/mockups/fx/NOTES.md): DESTROY's AUTO. A fixed gain from the settings, not a compressor: a sine
+ * at -10 dBFS is put through the stages that change the level (DRIVE, FOLD, SAT, CRUSH) as they are set, and the
+ * gain is what brings it back to the level it went in at. With every stage at nothing it is 1 */
+static float destroy_auto(const ec_fxm_destroy_t *d)
+{
+    const float bias = d->driv > 0.f ? ec_tanh(d->dofs) : 0.f;
+    float si = 0.f, so = 0.f;
+    for (int i = 0; i < 64; ++i) {
+        float x = 0.3162f * fx_sin2pi(((float)i + 0.5f) * (1.f / 64.f));
+        si += x * x;
+        if (d->driv > 0.f) x = d->dga * x + d->dgb * (ec_tanh(x * d->dk + d->dofs) - bias);
+        if (d->fgb > 0.f) x = d->fga * x + d->fgb * sc_fold1(x * d->fk);
+        if (d->sgb > 0.f) x = d->sga * x + d->sgb * ec_tanh(x * d->sk);
+        if (d->cgb > 0.f) x = d->cga * x + d->cgb * (floorf(x * d->cinv + 0.5f) * d->cstep);
+        so += x * x;
+    }
+    if (si == so) return 1.f;
+    return so > 1e-9f ? fx_clip(sqrtf(si / so), 0.1f, 4.f) : 1.f;
 }
 
 static void derive(ec_fx_t *fx)
@@ -389,6 +415,13 @@ static void derive(ec_fx_t *fx)
         u->rv.fb = 0.7f + 0.28f * room;
         u->rv.d1 = 0.4f * damp;
         u->rv.d2 = 1.f - u->rv.d1;
+        /* Feverdream (docs/mockups/fx/NOTES.md): PRE holds the room's input back up to 100 ms; LOCUT takes 20 to
+         * 1000 Hz off what goes in (at 20 nothing is done, and the room is as it was) */
+        int32_t pres = (int32_t)(fx_clip(p->reverb_pre, 0.f, 1.f) * 0.1f * fs + 0.5f);
+        u->rv.pres = pres > u->rv.pre.len - 4 ? u->rv.pre.len - 4 : pres;
+        if (u->rv.pres < 0) u->rv.pres = 0;
+        u->rv.hpon = p->reverb_locut > 0.0001f;
+        if (u->rv.hpon) hpf_coef(&u->rv.hp, 20.f * fx_exp2(5.64385619f * fx_clip(p->reverb_locut, 0.f, 1.f)), fs);
     } break;
     case EC_FX_LOFI: {
         u->lf.inc = fx_clip(p->lofi_rate, 500.f, 24000.f) / fs;
@@ -426,11 +459,15 @@ static void derive(ec_fx_t *fx)
         fx_xfade(sr, &d->sga2, &d->sgb2);
         lpf_coef(&d->lp, fx_linexp(fx_clip(p->destroy_tone, 0.f, 1.f), 0.f, 1.f, 400.f, 18000.f), fs);
         d->lvl = fx_linlin(p->destroy_level, 0.f, 1.f, 0.2f, 2.f);
+        if (p->destroy_auto >= 1) d->lvl *= destroy_auto(d);
     } break;
     case EC_FX_ECHO: {
         ec_fxm_echo_t *e = &u->ec;
         e->offt = fx_linexp(fx_clip(p->echo_offset, -1.f, 1.f), -1.f, 1.f, 0.5f, 2.f);
-        lpf_coef(&e->lp, fx_linexp(fx_clip(p->echo_tone, 0.f, 1.f), 0.f, 1.f, 300.f, 18000.f), fs);
+        /* Feverdream (docs/mockups/fx/NOTES.md): TONE reaches 220 Hz, as DELAY's does (it stopped at 300), so that
+         * DELAY is ECHO with OFFSET 0, STEREO, WOBBLE 0. An older project's TONE is moved to keep its Hz (core/store.c).
+         * TAPE ECHO's TONE is its own (300 Hz to 14 kHz, below) and is as it was */
+        lpf_coef(&e->lp, fx_linexp(fx_clip(p->echo_tone, 0.f, 1.f), 0.001f, 1.f, 220.f, 18000.f), fs);
         e->wob = fx_clip(p->echo_wobble, 0.f, 1.f);
         e->fbg = fx_clip(p->delay_feedback, 0.f, 0.95f);
         e->mode = p->echo_mode >= 1 ? 1 : 0;
@@ -441,11 +478,17 @@ static void derive(ec_fx_t *fx)
         b->pres = pres > fx->pre_len - 1 ? fx->pre_len - 1 : pres;
         b->size = fx_linlin(p->reverb_size, 0.f, 1.f, 0.5f, 1.6f);
         float g = fx_linlin(p->bh_gravity, 0.f, 1.f, 0.7f, 1.f);
+        /* Feverdream: the short end under the old least (bh_short, 1 at GRAVITY 0): the loop gives back less, and
+         * the all-passes ring for less of their time (below) */
+        const float sh = fx_clip(p->bh_short, 0.f, 1.f);
+        if (sh > 0.f) g = BH_SHORT_FB + (0.7f - BH_SHORT_FB) * (1.f - sh);
         b->fbg = g > 0.9995f ? 0.9995f : g;
         lpf_coef(&b->lp, fx_linexp(fx_clip(p->reverb_damp, 0.f, 1.f), 0.f, 1.f, 16000.f, 700.f), fs);
         hpf_coef(&b->hp, fx_linexp(fx_clip(p->bh_low, 0.f, 1.f), 0.f, 1.f, 20.f, 600.f), fs);
         b->mod = fx_clip(p->bh_mod, 0.f, 1.f);
         b->decay = 3.5f * b->size;
+        if (sh > 0.f) b->decay *= BH_SHORT_DECAY + (1.f - BH_SHORT_DECAY) * (1.f - sh);
+        b->cross = fx_clip(p->bh_cross, 0.f, 1.f) * 0.5f;      /* at 100 %: each side goes round as much on the other as on itself */
     } break;
     case EC_FX_CHORUS: {
         ec_fxm_mod_t *m = &u->md;
@@ -457,9 +500,14 @@ static void derive(ec_fx_t *fx)
     case EC_FX_FLANGER: {
         ec_fxm_mod_t *m = &u->md;
         m->rate = fx_linexp(fx_clip(p->modfx_rate, 0.f, 1.f), 0.001f, 1.f, 0.02f, 4.f);
+        if (p->flanger_sync_hz > 0.f) m->rate = p->flanger_sync_hz;    /* Feverdream: SYNC, a cycle a note length */
         m->depth = fx_linlin(p->modfx_depth, 0.f, 1.f, 0.0002f, 0.006f);
         m->fbamt = fx_clip(p->flanger_feedback, -1.f, 1.f) * 0.9f;
         lpf_coef(&m->lp, fx_linexp(fx_clip(p->modfx_tone, 0.f, 1.f), 0.f, 1.f, 400.f, 18000.f), fs);
+        /* Feverdream: CNTR, the shortest the sweep goes, 0.1 to 10 ms (0.6 ms as it was; a hair from it is it) */
+        float ms = 0.1f * fx_exp2(6.64385619f * fx_clip(p->flanger_centre, 0.f, 1.f));
+        m->ctr = fabsf(ms - 0.6f) < 0.001f ? 0.0006f : ms * 0.001f;
+        m->spr = fx_clip(p->modfx_spread, 0.f, 1.f);
     } break;
     case EC_FX_PHASER: {
         ec_fxm_phaser_t *h = &u->ph;
@@ -471,6 +519,7 @@ static void derive(ec_fx_t *fx)
         h->lo = lo < 40.f ? 40.f : lo;
         h->hi = hi > 12000.f ? 12000.f : hi;
         h->sel = ec_clampi(p->phaser_stages, 0, 7);
+        h->spr = fx_clip(p->modfx_spread, 0.f, 1.f);
     } break;
     case EC_FX_DJ_EQ: {
         ec_fxm_eq_t *q = &u->eq;
@@ -510,6 +559,7 @@ static void derive(ec_fx_t *fx)
         c->noise = fx_clip(p->cass_noise, 0.f, 1.f) * 0.02f;
         c->dens = fx_clip(p->cass_crackle, 0.f, 1.f) * 40.f / fs;   /* Dust2 threshold */
         lpf_coef(&c->lp, fx_linexp(fx_clip(p->cass_tone, 0.f, 1.f), 0.f, 1.f, 1200.f, 16000.f), fs);
+        c->gated = p->cass_gate >= 1;
     } break;
     case EC_FX_MOTION: {
         ec_fxm_motion_t *m = &u->mo;
@@ -517,11 +567,15 @@ static void derive(ec_fx_t *fx)
         m->trem = fx_clip(p->motion_trem, 0.f, 1.f);
         m->pan = fx_clip(p->motion_pan, 0.f, 1.f);
         m->shape = ec_clampi(p->motion_shape, 0, 2);
+        m->spr = fx_clip(p->motion_spread, 0.f, 1.f) * 0.5f;
+        m->free = p->motion_free >= 1;
+        m->hz = fx_clip(p->motion_hz, 0.01f, 40.f);
     } break;
     case EC_FX_RINGS: {
         ec_fxm_rings_t *r = &u->rg;
         float mag = fx_clip(p->rings_freq, -1.f, 1.f);
-        float hz = mag == 0.f ? 0.f : fx_linexp(fabsf(mag), 0.001f, 1.f, 1.f, 2000.f) * (mag > 0.f ? 1.f : -1.f);
+        float hz = mag == 0.f ? 0.f : fx_linexp(fabsf(mag), 0.001f, 1.f, 1.f, 8000.f) * (mag > 0.f ? 1.f : -1.f);
+        if (p->rings_hz > 0.f) hz = p->rings_hz;       /* Feverdream: KEYS, the tone on the track's newest note (the caller works it out) */
         float f = hz + fx_clip(p->rings_fine, -1.f, 1.f) * 20.f;
         r->mode = p->rings_mode >= 1 ? 1 : 0;
         if (!r->mode) { f = fabsf(f); if (f < 0.1f) f = 0.1f; }
@@ -563,6 +617,7 @@ static void m_start(ec_fx_t *fx)
             u->rv.v[i].buf = mem + off; u->rv.v[i].len = FV_LEN[i];
             off += (uint32_t)FV_LEN[i];
         }
+        line_carve(&u->rv.pre, mem, &off, (int32_t)(0.1f * fx->fs) + 8);
         break;
     case EC_FX_LOFI:
         u->lf.ph = 1.f;                     /* Impulse fires on the first sample */
@@ -638,7 +693,7 @@ static void m_start(ec_fx_t *fx)
     switch (fx->running) {
     case EC_FX_DESTROY:   fx->prime = (int32_t)(0.011f * fx->fs) + 4; break;
     case EC_FX_CHORUS:    fx->prime = (int32_t)((0.015f + u->md.depth) * fx->fs) + 4; break;
-    case EC_FX_FLANGER:   fx->prime = (int32_t)((0.0006f + u->md.depth) * fx->fs) + 4; break;
+    case EC_FX_FLANGER:   fx->prime = (int32_t)((u->md.ctr + u->md.depth) * fx->fs) + 4; break;
     case EC_FX_CASSETTE:  fx->prime = (int32_t)((0.012f + 0.004f * u->cs.wow + 0.002f * u->cs.flut) * fx->fs) + 4; break;
     case EC_FX_BLACKHOLE: fx->prime += u->bh.pres + 4; break;
     default: break;
@@ -707,15 +762,23 @@ static inline float fv_tick(ec_fxm_reverb_t *r, ec_fxfv_t *v, float in, int cold
 static void m_reverb(ec_fx_t *fx, const float *in[2], float *wet[2], int n)
 {
     ec_fxm_reverb_t *r = &fx->u.rv;
+    float xs[EC_FX_KR];
+    for (int i = 0; i < n; ++i) {           /* Feverdream: what goes into the room, through LOCUT and PRE */
+        float x = 0.015f * (in[0][i] + in[1][i]);
+        if (r->hpon) x = hpf_tick(&r->hp, &r->hps, x);
+        line_write(&r->pre, x);
+        xs[i] = r->pres ? line_age(&r->pre, r->pres) : x;
+    }
+    bq_flush(&r->hps);
     if (r->n >= 1640) {
         for (int i = 0; i < n; ++i) {
-            float x = 0.015f * (in[0][i] + in[1][i]);
+            float x = xs[i];
             wet[0][i] = fv_tick(r, &r->v[0], x, 0, 0);
             wet[1][i] = fv_tick(r, &r->v[12], x, 0, 0);
         }
     } else {
         for (int i = 0; i < n; ++i) {
-            float x = 0.015f * (in[0][i] + in[1][i]);
+            float x = xs[i];
             wet[0][i] = fv_tick(r, &r->v[0], x, 1, r->n);
             wet[1][i] = fv_tick(r, &r->v[12], x, 1, r->n);
             r->n++;
@@ -779,7 +842,10 @@ static void m_destroy(ec_fx_t *fx, const float *in[2], float *wet[2], int n)
         d1[ch] = fx_clip(0.006f + nz * d->warb * 0.005f, 0.0003f, 0.03f) * fx->fs;
         if (!d->init) d->ds[ch] = d1[ch];
     }
+    if (!d->init) d->lv = d->lvl;
     d->init = 1;
+    /* Feverdream: the level (LEVEL, and AUTO's gain) goes to a new setting over a block, not in a step */
+    const float lv0 = d->lv, lvi = (d->lvl - lv0) / (float)n;
     /* shared Impulse for the stereo Latch */
     float ph = d->ph, trig = d->trig;
     float tr[EC_FX_KR];
@@ -809,10 +875,11 @@ static void m_destroy(ec_fx_t *fx, const float *in[2], float *wet[2], int n)
             if (tr[i] > 0.f) held = x;
             if (d->sgb2 > 0.f) x = d->sga2 * x + d->sgb2 * held;
             x = lpf_tick(&d->lp, &d->lps[ch], x);
-            wet[ch][i] = sc_softclip(x * d->lvl);
+            wet[ch][i] = sc_softclip(x * (lvi == 0.f ? lv0 : lv0 + lvi * (float)(i + 1)));
         }
         d->ds[ch] = d1[ch];
         d->held[ch] = held;
+        d->lv = d->lvl;
         bq_flush(&d->lps[ch]);
     }
 }
@@ -821,23 +888,50 @@ static void m_echo(ec_fx_t *fx, float bpm, const float *in[2], float *wet[2], in
 {
     ec_fxm_echo_t *e = &fx->u.ec;
     const float fs = fx->fs, maxd = line_maxd(&e->ln[0]);
-    float tgt = fx_clip((fmaxf(fx->pc.echo_beats, 0.03125f) * 60.f) / bpm, 0.001f, EC_FX_MAX_DELAY_S);
-    if (!e->init) { e->lt = tgt; e->off = e->offt; }
-    else { float b = fx->lag15[n]; e->lt = tgt + b * (e->lt - tgt); e->off = e->offt + b * (e->off - e->offt); }
-    float rt = fx_clip(e->lt * e->off, 0.001f, EC_FX_MAX_DELAY_S);
-    float dt = (float)n / fs;
-    e->ph[0] += 0.7f * dt; if (e->ph[0] >= 1.f) e->ph[0] -= 1.f;
-    e->ph[1] += 0.73f * dt; if (e->ph[1] >= 1.f) e->ph[1] -= 1.f;
-    float nl = n2_tick(&e->n2[0], 9.f * dt, &fx->rng), nr = n2_tick(&e->n2[1], 9.3f * dt, &fx->rng);
-    float w = e->wob;
-    float lm = fx_clip(e->lt * (1.f + fx_sin2pi(e->ph[0]) * w * 0.03f + nl * w * 0.01f), 0.001f, EC_FX_MAX_DELAY_S);
-    float rm = fx_clip(rt * (1.f + fx_sin2pi(e->ph[1]) * w * 0.03f + nr * w * 0.01f), 0.001f, EC_FX_MAX_DELAY_S);
-    float d1[2] = { fx_clip(lm * fs, 1.f, maxd), fx_clip(rm * fs, 1.f, maxd) };
+    /* Feverdream (docs/mockups/fx/NOTES.md): FREEZE. While it is on, the times stand where they are, on a whole
+     * sample (so each time round reads the line as it was written, and nothing dulls), the input is shut and the
+     * echoes go round at full, past the tone and the soft clip. It comes and goes over 20 ms (frz), with no click */
+    const int hold = fx->pc.echo_freeze >= 1 && e->init;
+    float d1[2];
+    if (hold) {
+        d1[0] = floorf(e->ds[0] + 0.5f); d1[1] = floorf(e->ds[1] + 0.5f);
+    } else {
+        float tgt = fx_clip((fmaxf(fx->pc.echo_beats, 0.03125f) * 60.f) / bpm, 0.001f, EC_FX_MAX_DELAY_S);
+        if (!e->init) { e->lt = tgt; e->off = e->offt; }
+        else { float b = fx->lag15[n]; e->lt = tgt + b * (e->lt - tgt); e->off = e->offt + b * (e->off - e->offt); }
+        float rt = fx_clip(e->lt * e->off, 0.001f, EC_FX_MAX_DELAY_S);
+        float dt = (float)n / fs;
+        e->ph[0] += 0.7f * dt; if (e->ph[0] >= 1.f) e->ph[0] -= 1.f;
+        e->ph[1] += 0.73f * dt; if (e->ph[1] >= 1.f) e->ph[1] -= 1.f;
+        float nl = n2_tick(&e->n2[0], 9.f * dt, &fx->rng), nr = n2_tick(&e->n2[1], 9.3f * dt, &fx->rng);
+        float w = e->wob;
+        float lm = fx_clip(e->lt * (1.f + fx_sin2pi(e->ph[0]) * w * 0.03f + nl * w * 0.01f), 0.001f, EC_FX_MAX_DELAY_S);
+        float rm = fx_clip(rt * (1.f + fx_sin2pi(e->ph[1]) * w * 0.03f + nr * w * 0.01f), 0.001f, EC_FX_MAX_DELAY_S);
+        d1[0] = fx_clip(lm * fs, 1.f, maxd); d1[1] = fx_clip(rm * fs, 1.f, maxd);
+    }
     if (!e->init) { e->ds[0] = d1[0]; e->ds[1] = d1[1]; e->init = 1; }
     float di0 = (d1[0] - e->ds[0]) / (float)n, di1 = (d1[1] - e->ds[1]) / (float)n;
     float ds0 = e->ds[0], ds1 = e->ds[1];
     float f0 = e->fb[0], f1 = e->fb[1];
-    for (int i = 0; i < n; ++i) {
+    if (hold || e->frz > 0.f) {
+        const float fstep = (hold ? 1.f : -1.f) / (0.02f * fs);
+        float frz = e->frz;
+        for (int i = 0; i < n; ++i) {
+            ds0 += di0; ds1 += di1;
+            frz = fx_clip(frz + fstep, 0.f, 1.f);
+            const float gi = 1.f - frz, g = e->fbg + (1.f - e->fbg) * frz;
+            float fl = e->mode ? f1 : f0, fr = e->mode ? f0 : f1;
+            float il = e->mode ? (in[0][i] + in[1][i]) * 0.70710678f : in[0][i], ir = e->mode ? 0.f : in[1][i];
+            line_write(&e->ln[0], fz(il * gi + fl * g));
+            line_write(&e->ln[1], fz(ir * gi + fr * g));
+            float r0 = line_cubic(&e->ln[0], ds0), r1 = line_cubic(&e->ln[1], ds1);
+            float v0 = sc_softclip(lpf_tick(&e->lp, &e->lps[0], r0)), v1 = sc_softclip(lpf_tick(&e->lp, &e->lps[1], r1));
+            f0 = v0 + (fx_clip(r0, -4.f, 4.f) - v0) * frz;
+            f1 = v1 + (fx_clip(r1, -4.f, 4.f) - v1) * frz;
+            wet[0][i] = f0; wet[1][i] = f1;
+        }
+        e->frz = frz;
+    } else for (int i = 0; i < n; ++i) {
         ds0 += di0; ds1 += di1;
         float fl = e->mode ? f1 : f0, fr = e->mode ? f0 : f1;
         /* Feverdream (docs/M0-AUDIT.md 172): in PING both sides' sound goes into the left line and crosses from
@@ -870,32 +964,43 @@ static void m_blackhole(ec_fx_t *fx, const float *in[2], float *wet[2], int n)
             if (!b->init) b->ds[j] = d1[j];
         }
     }
+    if (!b->init) b->crt = b->cross;
     b->init = 1;
+    /* Feverdream (docs/mockups/fx/NOTES.md): CROSS. What goes round each side is partly the other side's tail, so
+     * a sound on the left rings on both. The two sides now run a frame at a time, together; at CROSS 0 each is
+     * what it was. A turn of CROSS moves at most 0.01 a block (about 20 ms across the knob) */
+    float ds[2][4], di[2][4], loop[2], dcx[2], dcy[2];
     for (int ch = 0; ch < 2; ++ch) {
-        float ds[4], di[4];
-        for (int k = 0; k < 4; ++k) { ds[k] = b->ds[k * 2 + ch]; di[k] = (d1[k * 2 + ch] - ds[k]) / (float)n; }
-        float loop = b->loop[ch], dcx = b->dcx[ch], dcy = b->dcy[ch];
-        ec_fxlim_t *lim = &b->lim[ch];
-        for (int i = 0; i < n; ++i) {
+        for (int k = 0; k < 4; ++k) { ds[ch][k] = b->ds[k * 2 + ch]; di[ch][k] = (d1[k * 2 + ch] - ds[ch][k]) / (float)n; }
+        loop[ch] = b->loop[ch]; dcx[ch] = b->dcx[ch]; dcy[ch] = b->dcy[ch];
+    }
+    float cr = b->crt, ct = fx_clip(b->cross, cr - 0.01f, cr + 0.01f), ci = (ct - cr) / (float)n;
+    for (int i = 0; i < n; ++i) {
+        if (ci != 0.f) cr += ci;
+        const float back[2] = { loop[0] + cr * (loop[1] - loop[0]), loop[1] + cr * (loop[0] - loop[1]) };
+        for (int ch = 0; ch < 2; ++ch) {
             line_write(&b->pre[ch], in[ch][i]);
-            float v = line_age(&b->pre[ch], b->pres) + loop * b->fbg;
+            float v = line_age(&b->pre[ch], b->pres) + back[ch] * b->fbg;
             for (int k = 0; k < 4; ++k) {
                 ec_fxline_t *ln = &b->ap[k * 2 + ch];
                 float gk = g[k * 2 + ch];
-                ds[k] += di[k];
-                float val = line_cubic(ln, ds[k]);
+                ds[ch][k] += di[ch][k];
+                float val = line_cubic(ln, ds[ch][k]);
                 float dwr = fz(v + gk * val);
                 line_write(ln, dwr);
                 v = val - gk * dwr;
             }
             v = lpf_tick(&b->lp, &b->lps[ch], v);
             v = hpf_tick(&b->hp, &b->hps[ch], v);
-            float y = v - dcx + 0.995f * dcy;
-            dcx = v; dcy = y;
-            loop = lim_tick(lim, y, 0.9f);
-            wet[ch][i] = loop;
+            float y = v - dcx[ch] + 0.995f * dcy[ch];
+            dcx[ch] = v; dcy[ch] = y;
+            loop[ch] = lim_tick(&b->lim[ch], y, 0.9f);
+            wet[ch][i] = loop[ch];
         }
-        b->loop[ch] = fz(loop); b->dcx[ch] = fz(dcx); b->dcy[ch] = fz(dcy);
+    }
+    b->crt = ct;
+    for (int ch = 0; ch < 2; ++ch) {
+        b->loop[ch] = fz(loop[ch]); b->dcx[ch] = fz(dcx[ch]); b->dcy[ch] = fz(dcy[ch]);
         bq_flush(&b->lps[ch]); bq_flush(&b->hps[ch]);
     }
     for (int j = 0; j < 8; ++j) b->ds[j] = d1[j];
@@ -929,12 +1034,18 @@ static void m_flanger(ec_fx_t *fx, const float *in[2], float *wet[2], int n)
     const float fs = fx->fs;
     m->ph += m->rate * (float)n / fs;
     if (m->ph >= 1.f) m->ph -= 1.f;
-    float lfo = 0.5f * (fx_sin2pi(m->ph) + 1.f);
-    float d1 = fx_clip(fx_clip(0.0006f + m->depth * lfo, 0.0002f, 0.02f) * fs, 1.f, line_maxd(&m->ln[0]));
-    if (!m->init) { m->ds[0] = d1; m->init = 1; }
-    float di = (d1 - m->ds[0]) / (float)n;
+    /* Feverdream (docs/mockups/fx/NOTES.md): CNTR (ctr) is the shortest the sweep goes, 0.6 ms as it was; SPREAD
+     * puts the right side's sweep behind the left's, moving to a new SPREAD at most 0.0005 of a turn a block */
+    if (!m->init) m->sofs = m->spr;
+    else m->sofs = fx_clip(m->spr, m->sofs - 0.0005f, m->sofs + 0.0005f);
+    float d1[2];
     for (int ch = 0; ch < 2; ++ch) {
-        float ds = m->ds[0], fb = m->fb[ch];
+        float lfo = 0.5f * (fx_sin2pi(m->ph + (ch ? m->sofs : 0.f)) + 1.f);
+        d1[ch] = fx_clip(fx_clip(m->ctr + m->depth * lfo, 0.0002f, 0.02f) * fs, 1.f, line_maxd(&m->ln[0]));
+    }
+    if (!m->init) { m->ds[0] = d1[0]; m->ds[1] = d1[1]; m->init = 1; }
+    for (int ch = 0; ch < 2; ++ch) {
+        float ds = m->ds[ch], fb = m->fb[ch], di = (d1[ch] - ds) / (float)n;
         for (int i = 0; i < n; ++i) {
             ds += di;
             line_write(&m->ln[ch], fz(in[ch][i] + fb * m->fbamt));
@@ -944,7 +1055,7 @@ static void m_flanger(ec_fx_t *fx, const float *in[2], float *wet[2], int n)
         m->fb[ch] = fz(fb);
         bq_flush(&m->lps[ch]);
     }
-    m->ds[0] = d1;
+    m->ds[0] = d1[0]; m->ds[1] = d1[1];
 }
 
 static void m_phaser(ec_fx_t *fx, const float *in[2], float *wet[2], int n)
@@ -953,10 +1064,19 @@ static void m_phaser(ec_fx_t *fx, const float *in[2], float *wet[2], int n)
     const float fs = fx->fs;
     h->ph += h->rate * (float)n / fs;
     if (h->ph >= 1.f) h->ph -= 1.f;
-    float fc = h->lo + (h->hi - h->lo) * 0.5f * (fx_sin2pi(h->ph) + 1.f);
-    fc = fx_clip(fc, 40.f, fx_clip(12000.f, 40.f, 0.45f * fs));
-    float t = fx_tan(FX_PI * fc / fs);
-    float c = (t - 1.f) / (t + 1.f);
+    /* Feverdream (docs/mockups/fx/NOTES.md): SPREAD puts the right side's sweep behind the left's (cs[1]), moving to
+     * a new SPREAD at most 0.0005 of a turn a block */
+    if (!h->init) { h->sofs = h->spr; h->init = 1; }
+    else h->sofs = fx_clip(h->spr, h->sofs - 0.0005f, h->sofs + 0.0005f);
+    float cs[2];
+    for (int ch = 0; ch < 2; ++ch) {
+        if (ch && h->sofs == 0.f) { cs[1] = cs[0]; break; }
+        float fc = h->lo + (h->hi - h->lo) * 0.5f * (fx_sin2pi(h->ph + (ch ? h->sofs : 0.f)) + 1.f);
+        fc = fx_clip(fc, 40.f, fx_clip(12000.f, 40.f, 0.45f * fs));
+        float t = fx_tan(FX_PI * fc / fs);
+        cs[ch] = (t - 1.f) / (t + 1.f);
+    }
+    const float c = cs[0];
     int ns = h->sel + 1;
     if (ns > h->nst) {                       /* stages that sat idle start clean */
         for (int ch = 0; ch < 2; ++ch)
@@ -966,6 +1086,7 @@ static void m_phaser(ec_fx_t *fx, const float *in[2], float *wet[2], int n)
     for (int ch = 0; ch < 2; ++ch) {
         float *x1 = h->x1[ch], *y1 = h->y1[ch];
         float fb = h->fb[ch];
+        const float c = cs[ch];
         for (int i = 0; i < n; ++i) {
             float x = in[ch][i] + fb * h->fbamt;
             for (int k = 0; k < ns; ++k) {
@@ -1082,13 +1203,28 @@ static void m_cassette(ec_fx_t *fx, const float *in[2], float *wet[2], int n)
     float tw = fx_clip(0.012f + fx_sin2pi(c->ph) * c->wow * 0.004f + nz * c->flut * 0.002f, 0.001f, 0.03f);
     float d1 = fx_clip(tw * fs, 1.f, line_maxd(&c->ln[0]));
     float u = 0.5f * (n1_tick(&c->n1, 3.f * dt, &fx->rng) + 1.f);
-    float dm1 = fx_clip(1.f - c->drop * u * u * u, 0.f, 1.f);
+    /* Feverdream (docs/mockups/fx/NOTES.md): DROP goes twice as deep at full (1 + DROP times what it was), so at full
+     * the sound drops to nothing now and then (it seldom went under half) */
+    float dm1 = fx_clip(1.f - c->drop * (1.f + c->drop) * u * u * u, 0.f, 1.f);
     if (!c->init) { c->ds = d1; c->dm = dm1; c->init = 1; }
     float di = (d1 - c->ds) / (float)n, dmi = (dm1 - c->dm) / (float)n;
     int hiss = c->noise > 0.f || c->h800s[0].y1 != 0.f || c->h800s[1].y1 != 0.f;
     int crack = c->dens > 0.f || c->dec[0] != 0.f || c->dec[1] != 0.f ||
                 c->bps[0].y1 != 0.f || c->bps[1].y1 != 0.f;
     float scale = c->dens > 0.f ? 2.f / c->dens : 0.f;
+    /* Feverdream (docs/mockups/fx/NOTES.md): HISS GATE. The hiss only while sound passes: the gate opens in 5 ms on
+     * anything over -66 dBFS coming in, stays open 150 ms after the last of it, and shuts over 80 ms */
+    float gs[EC_FX_KR];
+    if (c->gated && hiss) {
+        float pk = 0.f, g = c->gate;
+        for (int i = 0; i < n; ++i) pk = fmaxf(pk, fmaxf(fabsf(in[0][i]), fabsf(in[1][i])));
+        if (pk > 0.0005f) c->hold = (int32_t)(0.15f * fs);
+        else c->hold -= n;
+        const float st = c->hold > 0 ? 1.f / (0.005f * fs) : -1.f / (0.08f * fs);
+        for (int i = 0; i < n; ++i) { g = fx_clip(g + st, 0.f, 1.f); gs[i] = g * c->noise; }
+        c->gate = g;
+        if (c->hold < 0) c->hold = 0;
+    } else for (int i = 0; i < n; ++i) gs[i] = c->noise;
     for (int ch = 0; ch < 2; ++ch) {
         float ds = c->ds, dm = c->dm, dec = c->dec[ch];
         for (int i = 0; i < n; ++i) {
@@ -1096,7 +1232,7 @@ static void m_cassette(ec_fx_t *fx, const float *in[2], float *wet[2], int n)
             line_write(&c->ln[ch], in[ch][i]);
             float w = line_cubic(&c->ln[ch], ds) * dm;
             float y = lpf_tick(&c->lp, &c->lps[ch], hpf_tick(&c->hp60, &c->h60s[ch], w));
-            if (hiss) y += hpf_tick(&c->hp800, &c->h800s[ch], pink_tick(&c->pink[ch], &fx->rng) * c->noise);
+            if (hiss) y += hpf_tick(&c->hp800, &c->h800s[ch], pink_tick(&c->pink[ch], &fx->rng) * gs[i]);
             if (crack) {
                 /* Dust2 -> Decay(2 ms) -> BPF(2500, rq 1.5) * 0.4 */
                 float z = (float)(ec_xorshift(&fx->rng) & 0xFFFFFFu) * (1.f / 16777216.f);
@@ -1111,34 +1247,46 @@ static void m_cassette(ec_fx_t *fx, const float *in[2], float *wet[2], int n)
     c->ds = d1; c->dm = dm1;
 }
 
+static inline float motion_shape(int shape, float p)
+{
+    if (shape == 0) return 0.5f * (fx_sin2pi(p) + 1.f);
+    if (shape == 1) return 0.5f * ((p < 0.25f ? 4.f * p : (p < 0.75f ? 2.f - 4.f * p : 4.f * p - 4.f)) + 1.f);
+    return p < 0.5f ? 1.f : 0.f;
+}
+
 static void m_motion(ec_fx_t *fx, float bpm, const float *in[2], float *wet[2], int n)
 {
     ec_fxm_motion_t *m = &fx->u.mo;
-    float hz = fx_clip((bpm / 60.f) / fmaxf(fx->pc.motion_beats, 0.0625f), 0.01f, 40.f);
+    /* Feverdream (docs/mockups/fx/NOTES.md): FREE runs it at its own rate in Hz, off the clock; SPREAD puts the right
+     * side's cycle up to half of one behind the left's (ur), moving to a new SPREAD at most 0.0005 of a cycle a block */
+    float hz = m->free ? m->hz : fx_clip((bpm / 60.f) / fmaxf(fx->pc.motion_beats, 0.0625f), 0.01f, 40.f);
+    /* FREE begins at the top of its cycle, all of the sound let through, as TREMOLO did (an old TREMOLO opens as MOTION
+     * with FREE on, core/store.c) */
+    if (!m->init && m->free) m->ph = 0.75f;
     m->ph += hz * (float)n / fx->fs;
     while (m->ph >= 1.f) m->ph -= 1.f;
-    float p = m->ph, u1;
-    if (m->shape == 0) u1 = 0.5f * (fx_sin2pi(p) + 1.f);
-    else if (m->shape == 1) u1 = 0.5f * ((p < 0.25f ? 4.f * p : (p < 0.75f ? 2.f - 4.f * p : 4.f * p - 4.f)) + 1.f);
-    else u1 = p < 0.5f ? 1.f : 0.f;
-    if (!m->init) { m->u = u1; m->init = 1; }
-    float u = m->u, ui = (u1 - u) / (float)n;
-    m->u = u1;
+    if (!m->init) m->sofs = m->spr;
+    else m->sofs = fx_clip(m->spr, m->sofs - 0.0005f, m->sofs + 0.0005f);
+    float p = m->ph, u1 = motion_shape(m->shape, p), ur1 = u1;
+    if (m->sofs != 0.f) { float q = p + m->sofs; ur1 = motion_shape(m->shape, q >= 1.f ? q - 1.f : q); }
+    if (!m->init) { m->u = u1; m->ur = ur1; m->init = 1; }
+    float u = m->u, ui = (u1 - u) / (float)n, ur = m->ur, uri = (ur1 - ur) / (float)n;
+    m->u = u1; m->ur = ur1;
     if (m->trem == 0.f && m->pan == 0.f && m->sg == 1.f) {
         memcpy(wet[0], in[0], (size_t)n * sizeof(float));
         memcpy(wet[1], in[1], (size_t)n * sizeof(float));
         return;
     }
     for (int i = 0; i < n; ++i) {
-        u += ui;
+        u += ui; ur += uri;
         float l = in[0][i], r = in[1][i];
         if (m->sg != 1.f) {
             float mid = (l + r) * 0.5f, side = (l - r) * 0.5f * m->sg;
             l = mid + side; r = mid - side;
         }
-        float tr = 1.f - m->trem * u;
+        float tr = 1.f - m->trem * u, trr = 1.f - m->trem * ur;
         wet[0][i] = l * tr * (1.f - m->pan * u);
-        wet[1][i] = r * tr * (1.f - m->pan * (1.f - u));
+        wet[1][i] = r * trr * (1.f - m->pan * (1.f - ur));
     }
 }
 
@@ -1167,6 +1315,12 @@ static void m_rings(ec_fx_t *fx, const float *in[2], float *wet[2], int n)
                 y = a * c + b * s;           /* FreqShift: outcos*cos + outsin*sin */
             }
             y = lpf_tick(&r->lp, &r->lps[ch], y);
+            /* Feverdream (docs/mockups/fx/NOTES.md): with FDBK up, what comes out is held under full level: as it
+             * was to 0.75, then bent softly toward 0.98, never past it */
+            if (r->fbamt > 0.f && (y > 0.75f || y < -0.75f)) {
+                const float a = fabsf(y);
+                y = (0.75f + 0.23f * ec_tanh((a - 0.75f) * (1.f / 0.23f))) * (y < 0.f ? -1.f : 1.f);
+            }
             r->fb[ch] = sc_softclip(y);
             wet[ch][i] = y;
         }
@@ -1290,6 +1444,8 @@ static int32_t sleep_window(const ec_fx_t *fx)
         return fx->mod_len + 2048;
     case EC_FX_MOTION:
         return 64;
+    case EC_FX_REVERB:                               /* Feverdream: what PRE still holds is not yet heard */
+        return fx->u.rv.pres ? 4096 + fx->u.rv.pres + 64 : 4096;
     default:
         return 4096;
     }
@@ -1467,6 +1623,12 @@ void ec_fx_process(ec_fx_t *fx, const ec_fx_params_t *p, float bpm,
 void ec_fx_motion_phase(ec_fx_t *fx, float ph)
 {
     if (fx->running == EC_FX_MOTION && ph == ph) fx->u.mo.ph = ph - floorf(ph);
+}
+
+/* Feverdream (docs/mockups/fx/NOTES.md): FLANGER's sweep with SYNC, where its cycle stands from the song's place */
+void ec_fx_sweep_phase(ec_fx_t *fx, float ph)
+{
+    if (fx->running == EC_FX_FLANGER && ph == ph) fx->u.md.ph = ph - floorf(ph);
 }
 
 void ec_fx_clear(ec_fx_t *fx)

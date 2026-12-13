@@ -35,6 +35,17 @@ typedef struct {
     double beats;               /* the clock at this stretch's first frame, in quarter notes since play began */
     int wet_only;               /* it sits on a return: give back only what it makes of the sound, not the sound it was given */
     const int16_t *blob;        /* the engine's own effects only: the numbers it keeps beside its values (EQ 8's bands); 0 none */
+    /* Added to draft 1 at its end (docs/mockups/fx/NOTES.md, RINGS' KEYS): a device made before it never reads it. 0
+     * means none, so a context made with only the five above has none */
+    int keynote;                /* the track's newest note plus one (61: middle C), on a track that plays notes on its own instrument; 0: none yet, a kit, a return */
+    /* Added after RINGS' KEYS, for an effect that listens to another sound (DUCK's and COMP's KEY, SPECTRUM's PRE).
+     * All 0 in a context made without them: the effect then listens to its own sound, as before */
+    int self;                   /* where it sits, as a key is chosen: 1..8 a track, 9 and 10 the returns; 0 not said */
+    /* the sound of key `which` (1..8 a track after its chain, before its fader; 9, 10 a return after its effect),
+     * side ch (0 left, 1 right), n frames as this stretch's; 0: none (0, the place itself, or out of range). A track
+     * played later in this stretch, or a return, gives the stretch before's: a key may be one stretch late */
+    const float *(*key)(int which, int ch);
+    const float *pre[2];        /* the place's sound before its chain, left and right; 0 none */
 } fd_fxctx;
 
 typedef struct fd_fxclass {

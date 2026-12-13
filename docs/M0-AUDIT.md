@@ -9572,3 +9572,66 @@ Both measured by the review session and decided by the owner on 12 Dec 2026.
   (state 4 in `rn_ent`). Eight short keys: eight notes, each ended.
 
 `tools/mfxtest.c` holds both (`make mfx-test`).
+
+## 175. The audio effects built to the mock-ups, and the review of that build
+
+`docs/mockups/fx/NOTES.md` and its pictures (`<name>-after.png`, `new-*.png`) are the owner's design for every audio
+effect after the review of 172. Approved 12 Dec 2026 and built to it: no design decision made here; the gaps were
+asked, and the owner's answers are below. The lime bars in the pictures are mark-up and are not built. Every device
+is 156 dots tall, no panel wider than its picture; each panel was put beside its picture by screenshot and matched.
+
+**The page.** Every effect's panel laid out as its picture (`web/js/main.js`: `fxGrid`, `fxCell`, `fxSide`,
+`fxSwitch`, `gateSteps`; the Elasticat panels by `ECF_LAY`; ECHO, TAPE ECHO, CASSETTE and DESTROY by bodies of their
+own). FLANGER and PHASER draw the right side's sweep, BLACKHOLE a cloud, MOTION its beat ticks, DUCK its key's hits,
+SPECTRUM a second trace for COMPARE, WIDTH its PEAK. Every new control has its line in the Info box (`web/js/help.js`).
+
+**New controls, in the engine and on the Move** (ids in `core/devices.c`):
+
+- DRIVE: CURVE (SOFT, HARD, FOLD), AUTO (the level held as DRIVE rises), 2X. FILTER: NOTCH, SLOPE 12/24, DRIVE; its
+  level held as RESONANCE rises. COMP: ATTACK, KNEE, MIX, LOOK (2 ms), KEY. PULSE GATE (GATE until now): the dotted
+  rates, SWING, SHIFT, a 16-step PATTERN, on the Move's step buttons while its page is shown. REVERB (insert): LOCUT,
+  MOD, a denser tail (`RV_DENSE 0` in `core/fx.c` brings the old one back). UTILITY: PAN MODE, DELAY. DELAY: TIME on
+  to 1 BAR and 2 BAR.
+- The Elasticat effects: ECHO FREEZE and TONE down to 220 Hz; CAT VERB PRE and LOCUT; BLACKHOLE CROSS and a 1 s short
+  end to GRAVITY; FLANGER CNTR, SPREAD and SYNC (note lengths); PHASER stages 2/4/6/8 and SPREAD; CASSETTE HISS
+  (ALWAYS, GATE); MOTION SPREAD and FREE; RINGS to 8 kHz and KEYS (FREQ an offset from the played note, ±2 octaves);
+  DESTROY AUTO.
+- KEY: DUCK and COMP listen to another track or a return (THIS, T1..T8, R1, R2), taken before that track's fader;
+  DUCK's HEAR plays its key alone; SPECTRUM can COMPARE with the sound before the track's effects (PRE).
+- CHORUS: seven knobs (VOICE, FDBK, TONE, WIDTH added), the returns' chorus the same.
+
+**New effects:** GATE (a level gate), STUTTER (on the Move a pad held on its page catches and loops; LATCH keeps it),
+RESONATOR (a comb per note of CHORD, following the played note; on a kit TUNE alone sets it), PITCH (two windowed
+readers, DRUMS or TONES; its worst block estimated at 5.7 % of the Move's processor, not timed there).
+
+**Retired:** CAT DELAY opens as ECHO (to the bit; also ECHO's factory preset, PRESETS on its panel), CAT COMP as
+COMP, CAT LOFI as LOFI (its MIX has nowhere to go and is dropped), CAT CHOR as CHORUS, TREMOLO as MOTION
+(`retired_into` in `core/store.c`); a lock, a lane or a mapping on their values follows to its equal.
+
+**Old projects** sound as they did: a device of version 1 has what changed its meaning moved as it is read
+(`moved_val`), and AUTO and the hiss gate off; a new device comes with them on. `tools/fxctltest.c` measures each
+against the code that was (kept there for it), `tools/newfxtest.c` the four new effects, `tools/ecfxtest.c` the
+Elasticat ones; `tests/pgate.txt` and `tests/newfx.txt` the Move.
+
+The owner's answers (12 Dec 2026): KEY built now; AUTO and HISS GATE off in old projects; the denser tail built, to
+be listened to; ECHO TONE to 220 Hz; CHORUS seven knobs, the returns' too; FLANGER SYNC by note lengths; RINGS FREQ an
+offset; GATE + PULSE GATE; STUTTER held by a pad; RESONATOR on a kit by TUNE; PITCH's cost measured first; HISS
+ALWAYS / GATE.
+
+### 175b. Five faults the review of the build found, mended
+
+A code review of the build, before it was committed. Each was measured first: the test written for it fails on the
+code as it stood and passes now.
+
+| Fault | What happened | The test, and what it measures |
+| --- | --- | --- |
+| Locks on values whose meaning moved | Only a device's own values were moved on reading a version 1 file. In an old project a lock on PULSE GATE's RATE 3 (1/16) played 1/8, 5 (1/32) played 1/8T; ECHO TONE, BLACKHOLE GRAVITY, RINGS FREQ and PHASER STAGES locks the same. | `fxctltest`: an old project's locks, a lane and a macro's ends: RATE 3 and 5 read as 6 and 8, TONE 0.5 as 0.5357 (the same Hz), GRAVITY 0.2 as 0.40; a random source's amount (a distance) stays; the same project saved now reads back unmoved. |
+| PULSE GATE page, a step with no clip's step under it | On an audio track or a dead step the press was kept as a clip step's: held past 300 ms it counted as a held step, and a knob turned then wrote a lock into the clip. | `tests/pgatehold.txt`: on an audio track, a step held 400 ms and knob 1 turned six clicks: the gate's RATE moves (said "Gate Rate: 1/16T"), no lock (nl 0, it was 1), and the step let go leaves the pattern as it was. |
+| STUTTER HOLD left on | A pad on another track's STUTTER forgot the first pad, so letting go of it never let the first STUTTER go. | `tests/stutter2.txt`: track 2's STUTTER caught by pad 1, track 3's by pad 2; pad 1 let go: track 2's off; pad 2: track 3's off; back on track 2 a pad catches and lets go again. Each pad now remembers its STUTTER by track and id, so a moved one is found and a removed one is left alone. |
+| RESONATOR, a note of the chord coming back | A note left out by the chord kept its line; when a CHORD lock brought it back it replayed old sound at a new length. | `newfxtest`: MAJOR, ONE, MAJOR again with silence in, against ONE then MAJOR: the same to the bit (on the old code 0.344 off, the third 8 times louder). |
+| COMP LOOK switched on | The 2 ms line was written only while LOOK was on: switched on again it played what it held from before. | `fxctltest`: a sine with LOOK on, off, then silence in with it on: nothing out (on the old code a peak of 0.758). |
+
+Open, for the owner: CAT LOFI's MIX dropped, or a hidden MIX; CHORUS MIX as a crossfade; returns shown R1/R2, said
+"return A/B"; the key taken before the fader; all 32 pads holding STUTTER on its page; where the four new effects sit
+in the Move's add list; COMP's RATIO whole numbers; the denser tail, GRAVITY's short end and the hiss gate's -66 dBFS
+by ear.

@@ -261,7 +261,7 @@ int main(void)
             run(0.1), nout = 0, run(0.1);
             for (a = 0, i = 0; i < nout; i++) a = fabsf(PRE[i]) > a ? fabsf(PRE[i]) : a;
             C(FC_TRACK_MUTE, T, -1, 0, 0, 0, 0);
-            w_insadd(T, -1, IN_DRIVE);
+            w_insadd(T, -1, IN_DRIVE), w_set(T, DV_INS1, 5, 0);     /* (AUTO off: the drive as loud as it makes it, to tell it worked) */
             run(0.1), nout = 0, run(0.1);
             for (b = 0, i = 0; i < nout; i++) b = fabsf(PRE[i]) > b ? fabsf(PRE[i]) : b;
             HEAR(T, 0, 0);

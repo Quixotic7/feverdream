@@ -143,15 +143,17 @@ char *r_catalog(size_t *n)
     static const char *const CATS[CAT_N] = { "sequencer", "instrument", "pad", "effect", "return", "mix", "strip", "midi", "modulator" };
     char *b = 0;
     FILE *f = open_memstream(&b, n);
-    int i, j, k;
+    int i, j, k, nt = 0;
     if (!f)
         return 0;
     fprintf(f, "{\"catalog\":1,\"types\":[");
     for (i = 0; i < r_type_n(); i++) {
         const fd_devtype *y = r_type_at(i);
         const fd_dev *d = y->dev;
+        if (y->category == CAT_FX && y->kind < IN_N && r_retired(y->kind))
+            continue;                                   /* retired after the review of the effects: an old project opens it as what replaced it (core/store.c) */
         fprintf(f, "%s\n{\"type\":%d,\"ver\":%d,\"cat\":\"%s\",\"name\":\"%s\",\"say\":\"%s\",\"panel\":\"%s\",\"lock\":%d,\"cost\":%d,\"voices\":%d,\"kind\":%d,",
-                i ? "," : "", y->type, y->version, CATS[y->category % CAT_N], d->name, d->say, y->panel, y->lock, y->cost, y->voices, y->kind);
+                nt++ ? "," : "", y->type, y->version, CATS[y->category % CAT_N], d->name, d->say, y->panel, y->lock, y->cost, y->voices, y->kind);
         if (r_uid(y))                                   /* it came from outside the engine: what it is called, its own version, and whether it may be a kit pad's sound */
             fprintf(f, "\"uid\":\"%s\",\"dver\":%u,\"pad\":%d,", r_uid(y), (unsigned)r_ver(y), y->category == CAT_INSTRUMENT && r_padable(y->kind));
         fprintf(f, "\"ports\":[%d,%d,%d,%d],\"params\":[", y->ev_in, y->ev_out, y->audio_in, y->audio_out);
@@ -198,6 +200,18 @@ char *r_catalog(size_t *n)
             fprintf(f, "%s\"%s\"", j ? "," : "", m_preset_name(i, j));
         fprintf(f, "]");
     }
+    fprintf(f, "],\n\"fxpresets\":[");                  /* the effects' factory presets (ECHO's CAT DELAY): each one's kind, name and values by id */
+    for (i = 1, k = 0; i < IN_N; i++)
+        for (j = 0; j < dev_fx_preset_n(i); j++) {
+            float v[FD_INSP];
+            const fd_dev *d = dev_insert(i);
+            int m;
+            dev_fx_preset(i, j, v, FD_INSP);
+            fprintf(f, "%s\n{\"kind\":%d,\"name\":\"%s\",\"p\":{", k++ ? "," : "", i, dev_fx_preset_name(i, j));
+            for (m = 0; m < d->npar; m++)
+                fprintf(f, "%s\"%d\":%g", m ? "," : "", d->par[m].id, (double)v[d->par[m].id]);
+            fprintf(f, "}}");
+        }
     fprintf(f, "],\n\"ptags\":[");                      /* FM TONE's sounds, each one's kind ("" where it has none): docs/M0-AUDIT.md 107 */
     for (i = 0; i < tn_preset_n(); i++)
         fprintf(f, "%s\"%s\"", i ? "," : "", tn_preset_tag(i));

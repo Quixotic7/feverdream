@@ -10,9 +10,14 @@
 #include "device.h"
 
 #define ECF_N 17
+#define ECF_GRAV_SHORT 0.25f    /* BLACKHOLE's GRAVITY: its lowest quarter is the short end (elasti_fx.c; an old project's, core/store.c) */
 /* in the order of Elasticat's machines: DELAY, REVERB, LOFI, COMP, DESTROY, ECHO, BLACKHOLE, CHORUS, FLANGER, PHASER,
  * DJ EQ, DUCK, TAPE ECHO, CASSETTE, MOTION, RINGS, LIMIT */
 extern const fd_dev ECF_DEV[ECF_N];
 extern const fd_fxclass ECF_CLASS[ECF_N];
+/* TAPE ECHO's loop gain at FEEDBACK and SAT (0..1 as kept): over 1 its echoes grow each time round (elasti_fx.c) */
+float ecf_tape_loop(float fdbk, float sat);
+/* DUCK's key's level now, 0..1 (a slow envelope: up in 2 ms, down in 100 ms), from its state (core/fx.c x_fx_view) */
+float ecf_key_level(const void *state);
 
 #endif
