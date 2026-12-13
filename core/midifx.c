@@ -474,7 +474,8 @@ static void tr_note(void *st, const float *v, const fd_znote *in, fd_zout *out)
     }
     z_put(out, &n);
 }
-/* SCALE: a note not in the scale goes down to the nearest that is. FROM TRACK: the track's own scale, as its pads have
+/* SCALE: a note not in the scale goes to the nearest note that is, up or down; a tie goes down. PULL DOWN: always down
+ * to the nearest under it (version 1's, kept by an older project, core/store.c). FROM TRACK: the track's own scale, as its pads have
  * it (none: every note is in it); OWN: its ROOT and SCALE */
 static void sc_note(void *st, const float *v, const fd_znote *in, fd_zout *out)
 {
@@ -486,7 +487,7 @@ static void sc_note(void *st, const float *v, const fd_znote *in, fd_zout *out)
     if (roll(v[3])) {
         const int own = v[0] >= 0.5f, root = own ? ((int)lroundf(v[1]) % 12 + 12) % 12 : m_t_root(k), scale = own ? (int)lroundf(v[2]) : m_t_scale(k);
         if (scale >= 0) {
-            const int pc = ((in->pitch - root) % 12 + 12) % 12, p = in->pitch - pc + m_scale_deg(scale, pc);
+            const int pc = ((in->pitch - root) % 12 + 12) % 12, p = in->pitch - pc + (v[4] >= 0.5f ? m_scale_deg(scale, pc) : m_scale_near(scale, pc));
             if (p < 0 || p > 127)
                 return;
             n.pitch = (uint8_t)p;
@@ -501,14 +502,38 @@ static void ch_note(void *st, const float *v, const fd_znote *in, fd_zout *out)
     if (in->vel && roll(v[0]))
         z_put(out, in);
 }
-/* MONO: a new note ends the one before. No note comes back when the newer one ends (OMX-27's MAKE MONO) */
-typedef struct { int cur; } mono_st;
+/* MONO: a new note ends the one before. When the newest ends and a key it took over is still held, that key sounds
+ * again (the newest of them, as a mono synth does). Each key held keeps its velocity, clip and step for that */
+#define MO_HELD 16
+typedef struct { int8_t clip; uint8_t pitch, vel; int16_t step; } mo_key;
+typedef struct { int cur, n; mo_key k[MO_HELD]; } mono_st;
+_Static_assert(sizeof(mono_st) <= FD_ZST, "MONO's held keys fit its room");
+static void mo_drop(mono_st *m, int pitch)
+{
+    int i;
+    for (i = 0; i < m->n; i++)
+        if (m->k[i].pitch == pitch) {
+            memmove(&m->k[i], &m->k[i + 1], (size_t)(m->n - 1 - i) * sizeof m->k[0]);
+            m->n--, i--;
+        }
+}
 static void mo_note(void *st, const float *v, const fd_znote *in, fd_zout *out)
 {
     mono_st *m = st;
     if (!in->vel) {
-        if (m->cur == in->pitch + 1)
+        mo_drop(m, in->pitch);
+        if (m->cur == in->pitch + 1) {
             m->cur = 0;
+            if (m->n) {                                 /* the newest key still held sounds again, after this one ends */
+                const mo_key *h = &m->k[m->n - 1];
+                fd_znote off = *in, back = *in;
+                z_put(out, &off);
+                back.pitch = h->pitch, back.vel = h->vel, back.clip = h->clip, back.step = h->step, back.slide = 0;
+                z_as_key(out, h->pitch);
+                m->cur = h->pitch + 1;
+                z_put(out, &back);
+            }
+        }
         return;
     }
     if (!roll(v[0])) {
@@ -520,10 +545,14 @@ static void mo_note(void *st, const float *v, const fd_znote *in, fd_zout *out)
         off.pitch = (uint8_t)(m->cur - 1), off.vel = 0, off.clip = -1;
         z_put(out, &off);
     }
+    mo_drop(m, in->pitch);
+    if (m->n == MO_HELD)
+        memmove(&m->k[0], &m->k[1], (MO_HELD - 1) * sizeof m->k[0]), m->n--;
+    m->k[m->n].pitch = in->pitch, m->k[m->n].vel = in->vel, m->k[m->n].clip = in->clip, m->k[m->n].step = in->step, m->n++;
     m->cur = in->pitch + 1;
     z_put(out, in);
 }
-static void mo_reset(void *st) { ((mono_st *)st)->cur = 0; }
+static void mo_reset(void *st) { ((mono_st *)st)->cur = ((mono_st *)st)->n = 0; }
 /* HARMONIZE: the note, if ORIGINAL, and up to seven more at fixed intervals (0: none). One that fails the roll: the note alone */
 static void ha_note(void *st, const float *v, const fd_znote *in, fd_zout *out)
 {

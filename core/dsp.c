@@ -1159,18 +1159,21 @@ typedef struct { int on, slot, rev, wait, hold, seam; double s, e, pos, inc, lef
  * the time is the clock's and the pitch is the reading's. What makes it sound whole rather than grainy is where
  * each grain starts: near the clock's place, the spot whose wave is most like what the grain before would have
  * gone on to play (waveform similarity overlap-add). At the sound's own speed and pitch that spot is the very
- * next frame, and the sound comes out as it went in. */
-#define WG 1536                                         /* a grain, in frames out: 35 ms */
+ * next frame, and the sound comes out as it went in. FOR sets the grain: TONES 1536 frames (35 ms, all WARP had
+ * before it), DRUMS half that (17 ms), so a hit is not smeared across a long grain. Each grain keeps the length it
+ * began with, so FOR turned while it plays changes the next grain, not one sounding. */
+#define WG 1536                                         /* a grain, in frames out: 35 ms (TONES) */
+#define WG_DRUMS (WG / 2)                               /* .. DRUMS: 17 ms */
 #define WH (WG / 2)
 #define WD 256                                          /* how far either side of the clock's place a grain may start: 6 ms */
 #define WL 384                                          /* how much wave is compared */
-typedef struct { int on, age; double pos; } wp_grain;
+typedef struct { int on, age, len; double pos; } wp_grain;
 typedef struct {
     lp_head h[2];
     int clip, slot, armed, c, n;
     double end, tpf, last;
     wp_grain w[2];                                      /* WARP's two grains */
-    int won, wfresh, wnext, wk, wslot, wrev;
+    int won, wfresh, wnext, wk, wslot, wrev, wg;          /* wg: the length the next grain is given (FOR) */
     int wpre;                                           /* a search done early for the next grain (wp_ahead): 1 while it holds */
     double wpre_want, wpre_off, wpre_rate, wpre_ws, wpre_wlen;
     int fmode;                                          /* the mode the block before played in, or -1: FREE takes over where another left off */
@@ -1259,7 +1262,7 @@ static void wp_ahead(const sample_t *q, lp_t *z, int n)
     const wp_grain *o = &z->w[z->wk];
     const int due = z->wnext > 0 ? z->wnext : 0;
     double want;
-    if (z->wpre || !z->won || z->wfresh || !o->on || due < n || o->age + due >= WG || g_wpleft <= 0)
+    if (z->wpre || !z->won || z->wfresh || !o->on || due < n || o->age + due >= o->len || g_wpleft <= 0)
         return;
     g_wpleft--, g_wpdone++;
     want = fmod(z->wt0 + due * z->tpf, z->wloop) / z->wloop * z->wlen;
@@ -1335,6 +1338,7 @@ static void lp_render(int t, float *l, float *r, int n)
     int i, k;
     if (sm && sm->d && sm->n > 16 && c->len > 0) {
         const int mode = (int)(v[LP_MODE] + 0.5f) % LM_N, rev = v[LP_REV] > 0.5f;
+        z->wg = v[LP_FOR] < 0.5f ? WG_DRUMS : WG;
         const double a = c->as < 0 ? 0 : c->as > 0.999f ? 0.999f : c->as, b = c->ae <= a ? 1 : c->ae > 1 ? 1 : c->ae;
         const double s = a * sm->n, e = b * sm->n, len = e - s > 8 ? e - s : 8;
         const double loop = (double)c->len * FD_SPEED_TICKS[c->speed & 7];
@@ -1412,17 +1416,17 @@ static void lp_render(int t, float *l, float *r, int n)
                     const double want = fmod(z->wt0 + i * z->tpf, z->wloop) / z->wloop * z->wlen;
                     /* a first grain starts whole, so the sound's first moment is not faded in; any other where its wave fits */
                     g->pos = z->wfresh || !o->on ? want : wp_next(q, z, o->pos, want);
-                    g->age = z->wfresh ? WH : 0, g->on = 1;
-                    z->wfresh = 0, z->wnext = WH;
+                    g->len = z->wg ? z->wg : WG, g->age = z->wfresh ? g->len / 2 : 0, g->on = 1;
+                    z->wfresh = 0, z->wnext = g->len / 2;
                 }
                 z->wnext--;
                 for (k = 0; k < 2; k++) {
                     wp_grain *g = &z->w[k];
                     if (!g->on)
                         continue;
-                    y += WHANN[g->age] * wp_rd(q, z, g->pos);
+                    y += WHANN[g->len == WG ? g->age : g->age * (WG / WG_DRUMS)] * wp_rd(q, z, g->pos);
                     g->pos += z->wrate;
-                    if (++g->age >= WG)
+                    if (++g->age >= g->len)
                         g->on = 0;
                 }
                 y *= level;

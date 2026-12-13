@@ -931,7 +931,11 @@ typedef struct { const char *name; qset s[24]; qcab c[6]; int bp; } qt_pre;
 #define END { -1, 0 }
 #define BP(cut, space, res, res2) { QT_FMODE, QT_SERIES }, { QT_CUT, cut }, { QT_SPACE, space }, { QT_RES, res }, { QT_RES2, res2 }
 static const qt_pre PRE[] = {
-    { "INIT", { BP(1300, -2.5f, 0.15f, 0.15f), END }, { { 0, 0, 0 } }, 1 },
+    /* INIT answers how hard a key is played, a little (docs/reviews/DECISIONS.md): the amp envelope times the key's velocity,
+     * by ATTEN 1, added to both amplifiers' CVs, so a hard key is 2 dB over one at 40; LEVEL down as much as the hardest
+     * key adds, so a hard key is as loud as INIT was. Four cables, there to be seen and taken out */
+    { "INIT", { BP(1300, -2.5f, 0.15f, 0.15f), { QT_AT1, 100 }, { QT_LEVEL, -3.2f }, END },
+        { { QO_AENV, QI_A1IN, 1 }, { QO_VEL, QI_A1CV, 1 }, { QO_ATT1, QI_CV1, 0.45f }, { QO_ATT1, QI_CV2, 0.45f }, { 0, 0, 0 } }, 1 },
     { "BIG UNISON", { { QT_W1, QW_SAW }, { QT_W2, QW_SAW }, { QT_W3, QW_SAW }, { QT_W4, QW_SAW }, { QT_O1, 1 }, { QT_F2, 0.07f }, { QT_F3, -0.06f }, { QT_O4, 3 },
         { QT_M1, 0.75f }, { QT_M2, 0.7f }, { QT_M3, 0.7f }, { QT_M4, 0.55f }, BP(1100, -2.5f, 0.25f, 0.2f), { QT_FENV, 0.45f }, { QT_LEVEL, 1.5f }, END }, { { 0, 0, 0 } }, 1 },
     { "PARA STRINGS", { { QT_MODE, QT_PARA }, { QT_W1, QW_SAW }, { QT_W2, QW_SAW }, { QT_W3, QW_SAW }, { QT_W4, QW_SAW }, { QT_M1, 0.6f }, { QT_M2, 0.6f }, { QT_M3, 0.6f }, { QT_M4, 0.6f },

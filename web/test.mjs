@@ -496,7 +496,7 @@ const KICK = [0, 8], SNARE = [4, 12], HAT = [2, 6, 10, 14];
   ok("it sounds, and the page is told where it reads, how long the sound is and what it looks like", r.peak > 0.05 && r.nan === 0 && live[0] >= 0.25 && live[0] <= 1 && Math.abs(live[1] - 2) < 0.01 && live[2] === 0
     && (wave[0] | wave[1] << 8 | wave[2] << 16) === 88200 && wave[40] > 50, "peak " + r.peak.toFixed(3) + ", reading at " + live[0].toFixed(3) + " of " + live[1].toFixed(2) + " s");
   const p = params(x.cat, src);
-  ok("LOOP's values are worded from the catalog", p.get(0).text.trim() === "REPITCH" && p.get(2).label === "PITCH" && p.size === 6, [...p.values()].map((v) => v.label + " " + v.text.trim()).join(", "));
+  ok("LOOP's values are worded from the catalog (WARP's FOR the seventh, docs/M0-AUDIT.md 177)", p.get(0).text.trim() === "REPITCH" && p.get(2).label === "PITCH" && p.size === 7 && p.get(6).text.trim() === "TONES", [...p.values()].map((v) => v.label + " " + v.text.trim()).join(", "));
   x.w_seqtype(3, 2);
   ok("an audio track refuses a sequencer, in words", !x.last.ok && /no sequencer/.test(x.last.err), x.last.err);
   const z = engine(); z.load(x.text());

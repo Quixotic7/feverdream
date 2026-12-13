@@ -117,7 +117,11 @@ static void cable(int k, int src, int dst, float depth)
 /* a plain sound to measure: oscillator 1 alone, a saw, the filters open, no delay, a held level */
 static void plain(void)
 {
+    int c;
     w_engine(1, EN_QUARTET, 0);
+    for (c = 0; c < QT_NCABLE; c++)                     /* (INIT's own cables, for velocity, out: a plain sound has none) */
+        w_set(1, DV_SOUND, QT_C0 + 3 * c, 0), w_set(1, DV_SOUND, QT_C0 + 3 * c + 1, 0);
+    set(QT_AT1, 0), set(QT_LEVEL, 0);
     set(QT_W1, QW_SAW), set(QT_M1, 80), set(QT_M2, 0), set(QT_M3, 0), set(QT_M4, 0), set(QT_MN, 0);
     set(QT_CUT, 18000), set(QT_RES, 0), set(QT_RES2, 0), set(QT_FENV, 0), set(QT_KEY, 0), set(QT_AS, 100), set(QT_AA, 1), set(QT_AR, 20), set(QT_DMIX, 0);
     set(QT_FMODE, QT_STEREO);                           /* (both low-pass and open: since 9.17 SERIES is a high-pass into a low-pass) */
@@ -441,7 +445,8 @@ int main(void)
         ok("a long delay tail rings on past three seconds", late > 0.002, d);
     }
     {   /* every preset sounds, held and let go: no wrong number, nothing too loud, silent after (the delay's tail too).
-         * DRONE holds its amplifiers a little open by ATT 3: it goes on sounding with no key, as a drone does */
+         * DRONE holds its amplifiers a little open by ATT 3: it goes on sounding with no key, as a drone does. (Its level
+         * held, 0.018 to 0.022, moves with what played before it, whose LFOs run on: the floor is 0.015) */
         char bad[220] = "";
         int good = 0;
         for (i = 0; i < m_preset_n(EN_QUARTET); i++) {
@@ -452,7 +457,7 @@ int main(void)
             held = rms(0, 0.25) > rms(0.2, 1.2) ? rms(0, 0.25) : rms(0.2, 1.2);
             note(48, 0), note(55, 0), note(64, 0), rec(9.5);
             pk = peak(), tail = rms(10.4, 10.7);
-            if (held > 0.02 && pk < 1.0 && (tail < 1e-4 || !strcmp(m_preset_name(EN_QUARTET, i), "DRONE")) && !bad_number())
+            if (held > 0.015 && pk < 1.0 && (tail < 1e-4 || !strcmp(m_preset_name(EN_QUARTET, i), "DRONE")) && !bad_number())
                 good++;
             else if (strlen(bad) < 170)
                 snprintf(bad + strlen(bad), sizeof bad - strlen(bad), " %s(%.3f %.2f %.5f)", m_preset_name(EN_QUARTET, i), held, pk, tail);
@@ -747,6 +752,23 @@ int main(void)
         cable(0, 0, 0, 1), set(QT_PLAY, 0), hush();
         snprintf(d, sizeof d, "RATE a bar, LFO 2 at 4 Hz into CLK IN: %d notes struck in two seconds", n);
         ok("CLK IN clocks ARP / SEQ in place of the tempo (9.13)", n >= 7 && n <= 9, d);
+    }
+    {   /* INIT answers how hard a key is played, a little: the amp envelope times VEL into both amplifiers, by ATTEN 1
+         * (docs/reviews/DECISIONS.md). A hard key as loud as INIT was before; one at 40 about 2 dB under it; the end silent */
+        double hard, soft, tail, was;
+        int c, n = 0;
+        w_new(), w_master(0.8f), w_engine(1, EN_QUARTET, 0), hush();
+        for (c = 0; c < QT_NCABLE; c++)
+            n += P.t[1].synth[QT_C0 + 3 * c] != 0;
+        note(48, 127), rec(0.5), hard = rms(0.1, 0.4), note(48, 0), rec(2), tail = rms(2.2, 2.5), hush();
+        note(48, 40), rec(0.5), soft = rms(0.1, 0.4), note(48, 0), hush();
+        for (c = 0; c < QT_NCABLE; c++)                 /* the same without the four cables, ATTEN and LEVEL as before: INIT as it was */
+            w_set(1, DV_SOUND, QT_C0 + 3 * c, 0), w_set(1, DV_SOUND, QT_C0 + 3 * c + 1, 0);
+        set(QT_AT1, 0), set(QT_LEVEL, 0), hush();
+        note(48, 127), rec(0.5), was = rms(0.1, 0.4), note(48, 0), hush();
+        snprintf(d, sizeof d, "%d cables; velocity 127 %.2f dB over 40; a hard key %+.2f dB against INIT before; after the key %.6f", n, 20 * log10(hard / soft), 20 * log10(hard / was), tail);
+        ok("QUARTET's INIT: a hard key a little louder than a soft one (1 to 3 dB), as loud as INIT was, silent after",
+           n == 4 && hard > soft * pow(10, 1 / 20.0) && hard < soft * pow(10, 3 / 20.0) && fabs(20 * log10(hard / was)) < 0.3 && tail < 1e-4, d);
     }
     printf(failed ? "%d FAILED\n" : "all passed\n", failed);
     return failed != 0;

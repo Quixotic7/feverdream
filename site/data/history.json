@@ -2,6 +2,42 @@
  "repo": "Quixotic7/feverdream",
  "betas": [
   {
+   "n": 15,
+   "tag": "beta-15",
+   "day": "2026-12-12",
+   "title": "Five instrument faults are fixed: - SAMPLER and DRUM SAMPLER: a sound played off its pitch no longer grows tones of its own (-26 dB to -66) or loses its top. - PLUCK: in tune to C8. - DRUM: SQUARE and METAL have smoothed edges; a pad struck again no longer ticks. - FM: no stray tones at a high INDEX up the keyboard. - STRUM: as loud as the other instruments (9.9 dB up; projects that use it play it louder).",
+   "summary": [
+    "Five instrument faults are fixed: - SAMPLER and DRUM SAMPLER: a sound played off its pitch no longer grows tones of its own (-26 dB to -66) or loses its top. - PLUCK: in tune to C8. - DRUM: SQUARE and METAL have smoothed edges",
+    "a pad struck again no longer ticks. - FM: no stray tones at a high INDEX up the keyboard. - STRUM: as loud as the other instruments (9.9 dB up; projects that use it play it louder)."
+   ],
+   "points": [
+    "RAKE: WIND and CHIMES now play at a hand's speeds (WIND was silent under 16 turns a second).",
+    "RANDOM NOTE: a note shorter than its DELAY still plays."
+   ],
+   "download": true
+  },
+  {
+   "n": 14,
+   "tag": "beta-14",
+   "day": "2026-12-12",
+   "title": "A step clicked off now loses its values and locks, in the page and on the Move.",
+   "summary": [
+    "A step clicked off now loses its values and locks",
+    "in the page and on the Move."
+   ],
+   "points": [
+    "DELAY: a right-only sound echoes; turning TIME under a note no longer makes hash.",
+    "ECHO: PING sends a centred sound left, then right.",
+    "LIMIT: 1.5 ms late at any RELEASE, both sides limited together, no dip when RELEASE is turned.",
+    "CRUSH: quiet sound is kept at full BITS.",
+    "DESTROY: silence in gives silence out.",
+    "CASSETTE: no comb at MIX under 100%.",
+    "MOTION: locked to the song's place.",
+    "TAPE ECHO: its help says where the echoes feed themselves."
+   ],
+   "download": true
+  },
+  {
    "n": 13,
    "tag": "beta-13",
    "day": "2026-12-12",

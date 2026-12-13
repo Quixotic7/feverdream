@@ -218,6 +218,43 @@ int main(void)
         ok("SCALE from the track: D minor takes C# down to C", !strcmp(key(0, 61), "+60 -60"), seen(nev - 2));
         P.t[0].ssrc = SS_NONE;
         ok("SCALE from a track with no scale: every note is in it", !strcmp(key(0, 61), "+61 -61"), seen(nev - 2));
+        SETV(0, 0, 0, 1), SETV(0, 0, 2, 9);             /* its own: C major pentatonic (C D E G A) */
+        snprintf(d, sizeof d, "%s, ", key(0, 71)), strcat(d, key(0, 65)), strcat(d, ", "), strcat(d, key(0, 66)), strcat(d, ", "), strcat(d, key(0, 70));
+        ok("SCALE takes a note to the nearest in the scale, up or down: in C major pentatonic B goes up to C, F down to E, F# up to G, A# down to A",
+           !strcmp(d, "+72 -72, +64 -64, +67 -67, +69 -69"), d);
+        SETV(0, 0, 2, 0);                               /* C major: D# is as near D as E */
+        ok("SCALE: a note as near one below as one above goes down (D# to D in C major)", !strcmp(key(0, 63), "+62 -62"), seen(nev - 2));
+        SETV(0, 0, 2, 9), SETV(0, 0, 4, 1);
+        ok("SCALE PULL DOWN: always down, as before (B to A in C major pentatonic)", !strcmp(key(0, 71), "+69 -69"), seen(nev - 2));
+        {                                               /* an old project's SCALE, version 1 with no PULL: it keeps pulling down */
+            char *txt, *at, *cp;
+            const fd_cmd kk = { FC_PROJECT_LOAD, 0, 0, -1, -1, -1, -1, 0, 0, 0, 0 };
+            fd_reply r;
+            SETV(0, 0, 4, 0);
+            {
+                size_t tn = 0;
+                txt = st_to_text(&P, &tn), cp = txt;
+            }
+            at = cp ? strstr(cp, "\"type\":114,\"ver\":2") : 0;
+            if (at) {
+                char *pp = strstr(at, ",\"4\":");
+                at[strlen("\"type\":114,\"ver\":")] = '1';
+                if (pp) {                               /* (no PULL in a version 1 SCALE) */
+                    char *e = pp + 1;
+                    while (*e && *e != ',' && *e != '}')
+                        e++;
+                    memmove(pp, e, strlen(e) + 1);
+                }
+                fd_cmd_apply(&kk, (const uint8_t *)cp, (int)strlen(cp), &r);
+                run(0.05);
+            }
+            snprintf(d, sizeof d, "found %d, PULL %g, B gives %s", at != 0, P.t[0].mfxp[0][4], key(0, 71));
+            ok("SCALE in an old project keeps pulling down (B to A); a new one goes to the nearest", at && P.t[0].mfxp[0][4] == 1 && strstr(d, "+69 -69"), d);
+            free(cp);
+            fresh(), ADD(0, MZ_SCALE), SETV(0, 0, 0, 1), SETV(0, 0, 2, 9);
+            snprintf(d, sizeof d, "PULL %g, B gives %s", P.t[0].mfxp[0][4], key(0, 71));
+            ok("SCALE added now: PULL NEAREST", P.t[0].mfxp[0][4] == 0 && strstr(d, "+72 -72"), d);
+        }
     }
 
     /* ---- CHANCE, MONO */
@@ -242,6 +279,18 @@ int main(void)
         at = nev;
         PAD(0, 60, 100), run(0.02), PAD(0, 64, 100), run(0.02), PAD(0, 60, 0), run(0.02), PAD(0, 64, 0), run(0.02);
         ok("MONO: a new note ends the one before; letting the first go then does nothing", !strcmp(seen(at), "+60 -60 +64 -64"), seen(at));
+        at = nev;                                       /* C held, a trill of E and G over it: each end brings C back */
+        PAD(0, 60, 90), run(0.02), PAD(0, 64, 100), run(0.02), PAD(0, 64, 0), run(0.02);
+        PAD(0, 67, 100), run(0.02), PAD(0, 67, 0), run(0.02);
+        snprintf(d, sizeof d, "%s (C back at %d)", seen(at), nev >= at + 5 ? EV[at + 4].d2 : -1);
+        ok("MONO: when the newest note ends, the note still held sounds again, as hard as it was played", !strcmp(seen(at), "+60 -60 +64 -64 +60 -60 +67 -67 +60") && EV[at + 4].d2 == 90, d);
+        at = nev;
+        PAD(0, 60, 0), run(0.02);
+        ok("MONO: .. and ends with its own key", !strcmp(seen(at), "-60") && !tally[0][60], seen(at));
+        at = nev;                                       /* three held: the newest still held comes back, then the one under it */
+        PAD(0, 60, 100), run(0.02), PAD(0, 62, 100), run(0.02), PAD(0, 64, 100), run(0.02);
+        PAD(0, 64, 0), run(0.02), PAD(0, 62, 0), run(0.02), PAD(0, 60, 0), run(0.02);
+        ok("MONO: three held, let go from the top: each one under sounds again in turn", !strcmp(seen(at), "+60 -60 +62 -62 +64 -64 +62 -62 +60 -60"), seen(at));
     }
 
     /* ---- the order of the zone */

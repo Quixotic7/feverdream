@@ -9322,6 +9322,7 @@ function drawLoop(x, y, dv, m) {
   }
   if (mode !== 0) knobCell(dv, P(2), x + 40, y + 92, "PITCH");
   if (mode === 1) knobCell(dv, P(3), x + 80, y + 92, "LENGTH");
+  if (mode === 3 && P(6)) text(x + 84, y + 92, "FOR", DIM), choice(x + 84, y + 104, 84, dv, P(6), ["DRUMS", "TONES"]);      // WARP's grain: short for hits, long for held sounds
   knobCell(dv, P(5), x + 200, y + 92, "LEVEL");
 }
 // The pulse gate: one quarter note of its pulses. A block is as wide as the gate stays open and the gap after it as
@@ -10031,6 +10032,7 @@ function drawScale(x, y, dv, m) {
   numCell(dv, P(1), x, y + 74, 38, "ROOT", MIDIC, own ? "" : "it follows the track");
   numCell(dv, P(2), x + 40, y + 74, 60, "SCALE", MIDIC, own ? "" : "it follows the track");
   knobCell(dv, P(3), x, y + 98, "CHANCE");
+  if (P(4)) text(x, y + 98, "PULL", DIM), choice(x, y + 106, 64, dv, P(4), ["NEAR", "DOWN"], MIDIC);      // (CHANCE lives in its side tab: the room under ROOT is PULL's)
 }
 function drawChanceMfx(x, y, dv, m) {
   const P = (i) => m.get(i);
@@ -10047,7 +10049,7 @@ function drawMono(x, y, dv, m) {
   well(x, y, 88, 52, MIDIC);
   const cut = P(0).v;
   rect(x + 8, y + 14, 34, 8, MIDIC); rect(x + 42, y + 14, 20, 8, fade(MIDIC, 0.3 + 0.7 * (1 - cut))); rect(x + 42, y + 30, 36, 8, MIDIC); rect(x + 42, y + 10, 1, 32, INK);
-  hit(x, y, 88, 52, { tip: "MONO: a new note ends the one before it" });
+  hit(x, y, 88, 52, { tip: "MONO: a new note ends the one before it; when it ends, a key still held sounds again" });
   knobCell(dv, P(0), x, y + 58, "CHANCE");
 }
 function drawHarmonize(x, y, dv, m) {
@@ -11071,6 +11073,7 @@ function drawTumble(x, y) {
   const kx = x + 122;
   [[0, "SIDES"], [1, "SPIN"], [2, "GRAV"], [3, "BOUNCE"]].forEach(([id, l], i) => knobCell(1, P(id), kx + (i % 2) * 38, y + (i >> 1) * 40, l, 38));
   tknob(kx + 76, y, "SEED", seed / 99, String(seed), (v) => send("w_tumble", t, sel.c, 3, 0, Math.round(v * 99)));
+  if (P(4)) knobCell(1, P(4), kx + 76, y + 40, "GRID", 38);
   button(kx + 4, y + 84, 68, 13, "CLEAR " + notes.length, false, { tip: "Take every note out of this clip's polygon", click: () => { send("w_tumble", t, sel.c, 2, 0, 0); say("THE POLYGON OF CLIP " + (sel.c + 1) + " IS EMPTY."); } });
   button(kx + 76, y + 84, 34, 13, "BACK", false, { tip: "Take the newest note out of the polygon", click: () => send("w_tumble", t, sel.c, 1, -1, 0) });
   text(kx + 4, y + 104, live ? "TURNING" : T.clip === sel.c && S.state[0] > 0 ? "EMPTY" : "LAUNCH THE CLIP", live ? c : INK);

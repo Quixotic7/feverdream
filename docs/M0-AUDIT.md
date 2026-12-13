@@ -9635,3 +9635,29 @@ Open, for the owner: CAT LOFI's MIX dropped, or a hidden MIX; CHORUS MIX as a cr
 "return A/B"; the key taken before the fader; all 32 pads holding STUTTER on its page; where the four new effects sit
 in the Move's add list; COMP's RATIO whole numbers; the denser tail, GRAVITY's short end and the hiss gate's -66 dBFS
 by ear.
+
+## 177. Five engine changes from the owner's decisions on the reviews
+
+The "Build now" table of `docs/reviews/DECISIONS.md` (12 December 2026), built. Everything under "Mock-up first"
+waits for its mock-up. (176 is the FM-1 surface, on its own branch.) Each change has a test with a measured number,
+words for the screen reader (each new value is spoken as its name and value, as every value is), help in the Info
+box (`web/js/help.js`), a place on the Move's page for its device, and its place on the page's panel.
+
+| What | Built | The test, and what it measures |
+| --- | --- | --- |
+| MONO | When the newest note ends and a key it took over is still held, that key sounds again, as hard as it was played; the newest still held first. No new control. MONO keeps up to 16 keys held (`core/midifx.c`). | `mfxtest`: C held, E then G played over it: `+60 -60 +64 -64 +60 -60 +67 -67 +60`, C back at velocity 90 as played; C let go ends it; three held and let go from the top, each one under sounds again in turn. Before: E let go with C held, nothing. |
+| SCALE | A note outside the scale goes to the nearest note in it, up or down; a tie goes down (`m_scale_near`). A new value PULL: NEAREST (new) or DOWN (as before). A SCALE of version 1 is read with PULL DOWN, so an old project plays as it did; the device is version 2. | `mfxtest`: in C major pentatonic B goes up to C, F down to E, F# up to G, A# down to A; D# in C major (a tie) to D; PULL DOWN B to A; an old project's SCALE (version 1, no PULL) reads PULL DOWN and plays B as A; one added now is NEAREST and plays B as C. |
+| TUMBLE | GRID (OFF, then 1/32 to 1 BAR with triplets and dotted values, as answered below): a strike waits for the next line of that note value. Strikes from 12 (the softest that sounds) to 127, where they were 61 to 127; the hardest is as hard as before. When nothing has struck for two seconds, every note is given a push of 0.6 toward the middle, turned by the seed, so the same clip, shape and seed still play the same run (`core/tumble.c`). | `seqtest`, five notes: two minutes at its first settings, 691 notes, strengths 12 to 127. Each GRID, 30 s: 152 to 164 notes, none off its lines. The three settings that fell silent, two minutes each: SPIN 0, 644 notes and 55 in the last ten seconds (without the push: 205 and 0); GRAVITY 0, 237 and 19 (86 and 0); SPIN -30, 2123 and 169 (288 and 0); no silent ten seconds in the second minute. A bake of TUMBLE still the same each time. |
+| LOOP | WARP's FOR, DRUMS or TONES, as PITCH has: DRUMS grains of 768 frames (17 ms), TONES 1536 (35 ms, the grain WARP always had, and FOR's default, so a project's LOOP sounds as it did). Each grain keeps the length it began with. On the page FOR shows in WARP only; on the Move it is the 7th value of MAIN (`core/dsp.c`). | `audiotest`: the bursts at 90 bpm (recorded at 120), what is heard of each hit later than 14 ms after it starts: -43.3 dB of the hit with DRUMS, -35.8 dB with TONES. WARP's other tests unchanged, TONES to the bit. |
+| JUNE, QUARTET | INIT answers how hard a key is played, a little. JUNE: VELOCITY 30% in INIT and as its default (it was 0). QUARTET: four cables in INIT, the amp envelope times VEL by ATTEN 1 (100%) into both amplifiers' CVs at 0.45, LEVEL -3.2 dB, so the hardest key is as loud as INIT was. Every saved sound keeps the values it was saved with: a JUNE saved with VEL 0 reads back 0. | `junetest`: INIT, chorus off, velocity 127 2.01 dB over 40; VEL 0 -0.01 dB; a JUNE saved with VEL 0 reads back 0 while a new one is 30%. `quartettest`: INIT has 4 cables, velocity 127 2.08 dB over 40, the hardest key +0.03 dB against INIT before, silent after the key. |
+
+Two tests changed with it: QUARTET's plain test sound takes INIT's cables out first, and the check that every preset
+sounds holds DRONE to 0.015 (its level held moves from 0.018 to 0.022 with what played before it, whose LFOs run on).
+`tests/seqs.txt` turns TUMBLE's GRID on the Move (said "Grid: 1/32").
+
+The owner's answers to the open questions: SCALE's PULL stays a fifth value on the panel and the Move's page; the
+softer strikes reach old projects too; the push stays 0.6 after two seconds; LOOP's TONES stays 35 ms; "a little" is
+2 dB; QUARTET's INIT answers by level through its four cables. One change came of them: TUMBLE's GRID is OFF, then
+1/32, 1/16T, 1/16, 1/8T, 1/16D, 1/8, 1/4T, 1/8D, 1/4, 1/2T, 1/4D, 1/2, 1/2D and 1 BAR, shortest first (T a triplet, D
+a dotted note). `seqtest`, 30 s each: 152 to 164 notes, none off its lines. The Move's first GRID click now says
+"Grid: 1/32".

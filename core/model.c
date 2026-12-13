@@ -83,6 +83,19 @@ int m_scale_deg(int scale, int pc)
     return best;
 }
 
+int m_scale_near(int scale, int pc)
+{
+    const int8_t *q = SCALE[((scale % FD_NSCALE) + FD_NSCALE) % FD_NSCALE];
+    int i, dn = 0, up = 12;
+    for (i = 0; i < 8 && q[i] >= 0; i++) {
+        if (q[i] <= pc)
+            dn = q[i];
+        if (q[i] >= pc && q[i] < up)
+            up = q[i];
+    }
+    return pc - dn <= up - pc ? dn : up;
+}
+
 int m_t_root(const fd_track *t) { return t->ssrc == SS_TRACK ? t->sroot % 12 : P.root; }
 int m_t_scale(const fd_track *t) { return t->ssrc == SS_NONE ? -1 : t->ssrc == SS_TRACK ? t->sscale % FD_NSCALE : P.scale % FD_NSCALE; }
 int m_t_scale_pitch(const fd_track *t, int degree)

@@ -995,6 +995,8 @@ static void read_values(const jn *d, const fd_devtype *ty, float *out, int cap)
     g_sc_ms = -1;
     if (scold)
         sc_old(out);
+    if (ty->type == DT_SCALE && cap > 4 && jnum(d, "ver", 1) < 2)
+        out[4] = 1;                                     /* a SCALE from before the nearest note: PULL DOWN, so it plays as it did (docs/reviews/DECISIONS.md) */
     if (ty->type == DT_GRIII && cap > 10 && jnum(d, "ver", 1) < 2)
         out[10] = 1;                                    /* a GRIII from before MAPS: EUCLID, so it plays as it did (docs/DEVICES-PLAN.md 11.15) */
     if ((ty->type == DT_SAMPLER || ty->type == DT_PADSMP) && cap >= SM_NP && jnum(d, "ver", 1) < 4)

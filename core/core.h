@@ -235,7 +235,7 @@ enum { TY_SYNTH, TY_SAMPLER, TY_KIT, TY_AUDIO, TY_EMPTY, TY_N };
 /* LOOP's values (kept where a synth's would be, fd_track.synth). MODE: 0 REPITCH, the stretch is played at whatever
  * speed makes it last the clip's length, so its pitch follows the tempo; 1 SLICE, it is cut on a grid and each piece
  * starts on its beat at its own pitch; 2 FREE, it starts with the clip and runs at its own speed */
-enum { LP_MODE, LP_GRID, LP_PITCH, LP_GATE, LP_REV, LP_LEVEL, LP_NP };
+enum { LP_MODE, LP_GRID, LP_PITCH, LP_GATE, LP_REV, LP_LEVEL, LP_FOR, LP_NP };     /* LP_FOR: WARP's grain, DRUMS short or TONES long (dsp.c) */
 enum { LM_REPITCH, LM_SLICE, LM_FREE, LM_WARP, LM_N };      /* (WARP: as long as the clip and at its own pitch, docs/M0-AUDIT.md 123) */
 /* a row an octave of the scale, four octaves up the pads: LY_OCT4 (docs/M0-AUDIT.md 89) */
 /* STRUM's own (docs/DEVICES-PLAN.md 5.4): the bottom row its strings, the three above its chords: LY_STRUM */
@@ -279,7 +279,7 @@ typedef struct { uint8_t len, speed, dir; } fd_lane;    /* len 1..FD_LANE_MAX; s
 enum { SQ_STEP, SQ_LANES, SQ_TUMBLE, SQ_AUDIO, SQ_N };     /* SQ_AUDIO: an audio track's, which is the host itself driving LOOP; not a device */
 /* TUMBLE: a clip's notes dropped into a turning polygon, each sounding when it strikes a wall. Its shape is the
  * sequencer's own four values (a track's seqp); which notes are in it is the clip's (tn, tp). */
-enum { TB_SIDES, TB_SPIN, TB_GRAV, TB_BOUNCE, TB_NP };
+enum { TB_SIDES, TB_SPIN, TB_GRAV, TB_BOUNCE, TB_GRID, TB_NP };      /* TB_GRID: OFF, or the note value each strike waits for (tumble.c) */
 #define FD_NBALL 12
 #define FD_EVCAP 96             /* the most notes a track's sequencer may start in one block: the rest are dropped and counted */
 /* A clip's live functions: a chain that changes its notes as they are played, in order, each by an amount. The notes
@@ -655,6 +655,7 @@ int m_t_scale(const fd_track *t);                       /* the scale it uses; -1
 int m_t_scale_pitch(const fd_track *t, int degree);
 int m_t_in_scale(const fd_track *t, int pitch);
 int m_scale_iv(int scale, int8_t *out);                 /* a scale's notes as semitones from its root, low to high (eight at most): how many */
+int m_scale_near(int scale, int pc);                    /* that scale's nearest note to pc, up or down (a tie goes down; 12: its root an octave up) */
 int m_scale_deg(int scale, int pc);                     /* that scale's nearest note at or under pc (0..11 from its root), as semitones from its root */
 void m_note_name(int pitch, char out[8]);
 

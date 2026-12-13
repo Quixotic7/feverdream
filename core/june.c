@@ -638,7 +638,7 @@ typedef struct {
 } ju_pre;
 static const ju_pre PRE[] = {
     /*            rate  dly  rng dlfo pwm  by  pu sa sub  noi hpf freq   res   fenv  flfo key  vca lvl a     d     s     r     ch hiss as porta bnd bf  mod  vel */
-    { "INIT",      4,    0,  1,  0,   0.5f, 0, 1, 1, 0,   0,  1,  2400, 0,    0,    0,   1,   0,  0,  5,    1000, 0.7f, 300,  1, 0.2f, 0, 0,   2, 0,   0.3f, 0 },
+    { "INIT",      4,    0,  1,  0,   0.5f, 0, 1, 1, 0,   0,  1,  2400, 0,    0,    0,   1,   0,  0,  5,    1000, 0.7f, 300,  1, 0.2f, 0, 0,   2, 0,   0.3f, 0.3f },     /* (VEL 30%: a hard key a little louder than a soft one, docs/reviews/DECISIONS.md) */
     { "JUNE PAD",  0.6f, 0,  1,  0,   0.4f, 0, 0, 1, 0.3f, 0, 1,  2200, 0.1f, 0.15f, 0.08f, 0.6f, 0, 0, 450, 2500, 0.8f, 1600, 2, 0.2f, 0, 0,   2, 0,   0.3f, 0.2f },
     { "BRASS",     5,    0,  1,  0,   0.5f, 0, 0, 1, 0.2f, 0, 1,  420,  0.15f, 0.55f, 0, 0.7f, 0, 0,  70,   650,  0.6f, 260,  1, 0.2f, 0, 0,   2, 0,   0.3f, 0.4f },
     { "HOOVER",    5.5f, 0,  0,  0,   0.65f, 0, 1, 1, 0.4f, 0, 1, 3200, 0.2f, 0.1f, 0,   0.6f, 0, -3, 5,   1500, 0.8f, 400,  3, 0.2f, 2, 130, 12, 0,  0.4f, 0 },

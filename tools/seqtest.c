@@ -32,15 +32,14 @@ static int set(int t, int c, int dv, int id, float v)
 
 /* every note that starts, as the host delivers it */
 #define NON 400000
-static struct { int64_t tick; uint8_t t, pitch; } ON[NON];
+static struct { int64_t tick; uint8_t t, pitch, vel; } ON[NON];
 static int non;
 static long cnt[FD_NT][128];
 static void tap(int t, int pitch, int vel, int64_t tick)
 {
-    (void)vel;
     cnt[t][pitch & 127]++;
     if (non < NON)
-        ON[non].tick = tick, ON[non].t = (uint8_t)t, ON[non].pitch = (uint8_t)pitch, non++;
+        ON[non].tick = tick, ON[non].t = (uint8_t)t, ON[non].pitch = (uint8_t)pitch, ON[non].vel = (uint8_t)vel, non++;
 }
 static void fresh(void)
 {
@@ -541,6 +540,66 @@ static void test_tumble(void)
     }
 }
 
+/* TUMBLE's GRID, its soft strikes, and its push when everything has come to rest (docs/reviews/DECISIONS.md) */
+static void tumble_start(int seed)
+{
+    static const int BALLS[5] = { 48, 55, 60, 63, 67 };
+    int i;
+    fresh();
+    C(FC_SEQ_TYPE, 1, -1, SQ_TUMBLE, 0, 0, 0);
+    for (i = 0; i < 5; i++)
+        C(FC_TUMBLE, 1, 0, 0, BALLS[i], 0, 0);
+    C(FC_TUMBLE, 1, 0, 3, 0, seed, 0);
+}
+static void tumble_set(int id, float v)
+{
+    const fd_cmd k = { FC_PARAM_SET, 0, 0, 1, -1, -1, -1, id, -1, (int32_t)P.t[1].id_seq, v };
+    fd_cmd_apply(&k, 0, 0, 0);
+}
+static void tumble_go(void)
+{
+    C(FC_LAUNCH, 1, 0, 0, 0, 0, 0);
+    C(FC_PLAY, -1, -1, 1, 0, 0, 0);
+}
+static void test_tumble2(void)
+{
+    char why[300];
+    int i, lo = 127, hi = 0, off = 0, k;
+    long n;
+    tumble_start(7), tumble_go(), play(120, 0);         /* its first settings, two minutes */
+    for (i = 0; i < non; i++)
+        lo = ON[i].vel < lo ? ON[i].vel : lo, hi = ON[i].vel > hi ? ON[i].vel : hi, off += ON[i].tick % FD_STEP != 0;
+    n = non;
+    snprintf(why, sizeof why, "%ld notes, strengths %d to %d, %d off the 1/16 grid", n, lo, hi, off);
+    ok("TUMBLE's strikes reach down to soft (under 40) and up to hard, GRID OFF plays them as they strike", n > 300 && lo < 40 && hi > 110 && off > n / 2, why);
+    for (k = 1; k <= 14; k++) {                         /* each GRID: every note on a line of it */
+        static const int G[15] = { 0, FD_STEP / 2, FD_STEP * 2 / 3, FD_STEP, FD_STEP * 4 / 3, FD_STEP * 3 / 2, FD_STEP * 2, FD_STEP * 8 / 3,
+                                   FD_STEP * 3, FD_STEP * 4, FD_STEP * 16 / 3, FD_STEP * 6, FD_STEP * 8, FD_STEP * 12, FD_STEP * 16 };
+        static const char *const NM[15] = { "OFF", "1/32", "1/16T", "1/16", "1/8T", "1/16D", "1/8", "1/4T", "1/8D", "1/4", "1/2T", "1/4D", "1/2", "1/2D", "1 BAR" };
+        tumble_start(7), tumble_set(TB_GRID, (float)k), tumble_go(), play(30, 0);
+        for (off = 0, i = 0; i < non; i++)
+            off += ON[i].tick % G[k] != 0;
+        snprintf(why, sizeof why, "GRID %s: %d notes, %d off its lines", NM[k], non, off);
+        ok("TUMBLE's GRID: every strike sounds on the next line of the note value", non > (G[k] > FD_STEP * 8 ? 10 : 30) && off == 0, why);
+    }
+    {                                                   /* the settings at which it went silent for good: SPIN 0, GRAVITY 0, SPIN -30 */
+        static const struct { int id; float v; const char *nm; } R[3] = { { TB_SPIN, 0.5f, "SPIN 0" }, { TB_GRAV, 0, "GRAVITY 0" }, { TB_SPIN, 0, "SPIN -30" } };
+        for (k = 0; k < 3; k++) {
+            int quiet = 0, w;
+            long last = 0;
+            tumble_start(7), tumble_set(R[k].id, R[k].v), tumble_go();
+            for (w = 0; w < 12; w++) {                  /* two minutes, ten seconds at a time */
+                const long before = non;
+                play(10, 0);
+                quiet += non == before && w >= 6;
+                last = non - before;
+            }
+            snprintf(why, sizeof why, "%s: %d notes in two minutes, %ld in the last ten seconds; %d silent ten-second stretches in the second minute", R[k].nm, non, last, quiet);
+            ok("TUMBLE never falls silent for good: a small push when every note has come to rest", quiet == 0 && last > 0, why);
+        }
+    }
+}
+
 /* ------------------------------------------------------------------ the step tools */
 static void steps_of(int t, int c, int pitch, char *out)       /* which of the first sixteen steps hold that pitch: "x..x" */
 {
@@ -963,6 +1022,7 @@ int main(void)
     test_storm();
     test_silence();
     test_tumble();
+    test_tumble2();
     test_tools();
     test_routes();
     test_returns();
