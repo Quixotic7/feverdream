@@ -16,7 +16,8 @@ project, with its licence and where it is used. It is packed in every build, bes
 - **Silkscreen** (https://github.com/googlefonts/silkscreen, Copyright 2001 The Silkscreen Project Authors, SIL
   Open Font License 1.1, no reserved font name): the page's face for the words on a device. `web/js/silk.js` is
   its 8 px size read out as a table of dots, a Modified Version under that licence; the licence is in that file in
-  full, and that file alone is under it.
+  full. `core/fm1_silk.h` is the same table for C (the FM-1 control surface's screen), made from it by
+  `tools/fm1_silk.py` with the licence again in full. Those two files alone are under it.
 - **Schwung** (https://github.com/charlesvestal/schwung, MIT, Copyright (c) Charles Vestal): the SPI page layout
   and the standalone launch contract used in `plat/move/plat_move.c` and `module/standalone`; and its contract with
   its speech program, restated in `plat/move/tts_shm.h` from its `src/host/tts_shm.h` and kept in

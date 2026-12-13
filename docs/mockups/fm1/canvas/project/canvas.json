@@ -1,0 +1,227 @@
+{
+ "v": 3,
+ "attachments": {},
+ "boards": {
+  "Main.dc.html": {
+   "h": 1080,
+   "title": "Overview: link, optional, what to add",
+   "w": 1720,
+   "x": 0,
+   "y": 0
+  },
+  "Questions.dc.html": {
+   "h": 1080,
+   "title": "Decisions (were the open questions)",
+   "w": 1120,
+   "x": 1800,
+   "y": 0
+  },
+  "S01-track-device.dc.html": {
+   "h": 720,
+   "title": "TRACK: a device",
+   "w": 1120,
+   "x": 0,
+   "y": 1440
+  },
+  "S02-track-step-held.dc.html": {
+   "h": 720,
+   "title": "TRACK: a step held",
+   "w": 1120,
+   "x": 1200,
+   "y": 1440
+  },
+  "S03-steps.dc.html": {
+   "h": 720,
+   "title": "STEPS: the clip",
+   "w": 1279,
+   "x": 2241,
+   "y": 1440
+  },
+  "S04-keys.dc.html": {
+   "h": 720,
+   "title": "KEYS: play the track",
+   "w": 1120,
+   "x": 54,
+   "y": 2039
+  },
+  "S05-mix.dc.html": {
+   "h": 720,
+   "title": "MIX",
+   "w": 1120,
+   "x": 1200,
+   "y": 2280
+  },
+  "S06-session.dc.html": {
+   "h": 720,
+   "title": "SESSION: clips and scenes",
+   "w": 1120,
+   "x": 2400,
+   "y": 2280
+  },
+  "S07-browse.dc.html": {
+   "h": 720,
+   "title": "BROWSE: add or swap",
+   "w": 1120,
+   "x": 0,
+   "y": 3120
+  },
+  "S08-transport.dc.html": {
+   "h": 720,
+   "title": "TRANSPORT and status",
+   "w": 1120,
+   "x": 1200,
+   "y": 3120
+  },
+  "S09-shift-map.dc.html": {
+   "h": 720,
+   "title": "SHIFT held: the map",
+   "w": 1120,
+   "x": 2400,
+   "y": 3120
+  },
+  "R2-Map.dc.html": {
+   "x": 0,
+   "y": 4080,
+   "w": 1720,
+   "h": 1080,
+   "title": "Round 2: the new map"
+  },
+  "R2-Questions.dc.html": {
+   "x": 1800,
+   "y": 4080,
+   "w": 1120,
+   "h": 1080,
+   "title": "Round 2: decisions"
+  },
+  "R2-A-track-device-keys.dc.html": {
+   "x": 0,
+   "y": 5320,
+   "w": 1120,
+   "h": 720,
+   "title": "TRACK: devices on the black keys"
+  },
+  "R2-I-page-turned.dc.html": {
+   "x": 1200,
+   "y": 5320,
+   "w": 1120,
+   "h": 720,
+   "title": "A page turned"
+  },
+  "R2-B-track-keyboard.dc.html": {
+   "x": 2400,
+   "y": 5320,
+   "w": 1120,
+   "h": 720,
+   "title": "Play and edit: B11 clicked"
+  },
+  "R2-C-drum-b11-pads.dc.html": {
+   "x": 0,
+   "y": 6120,
+   "w": 1120,
+   "h": 720,
+   "title": "A drum track: B11 held"
+  },
+  "R2-D-b11-map.dc.html": {
+   "x": 1200,
+   "y": 6120,
+   "w": 1120,
+   "h": 720,
+   "title": "B11 held: the step view and the pages"
+  },
+  "R2-E-f1-map.dc.html": {
+   "x": 2400,
+   "y": 6120,
+   "w": 1120,
+   "h": 720,
+   "title": "F1 (OCT-) held: copy"
+  },
+  "R2-F-f2-map.dc.html": {
+   "x": 0,
+   "y": 6920,
+   "w": 1120,
+   "h": 720,
+   "title": "F2 (OCT+) held: move"
+  },
+  "R2-G-shift-map.dc.html": {
+   "x": 1200,
+   "y": 6920,
+   "w": 1120,
+   "h": 720,
+   "title": "SHIFT (GLO) held: the map"
+  },
+  "R2-H-keys-choralroot.dc.html": {
+   "x": 0,
+   "y": 7720,
+   "w": 1120,
+   "h": 720,
+   "title": "The CHORAL ROOT layout"
+  },
+  "R2-Contrast.dc.html": {
+   "x": 0,
+   "y": 8520,
+   "w": 1720,
+   "h": 560,
+   "title": "Contrast: now, and more"
+  },
+  "R2-J-sel-layouts.dc.html": {
+   "x": 2400,
+   "y": 6920,
+   "w": 1120,
+   "h": 720,
+   "title": "SEL held: the track's layout"
+  }
+ },
+ "createdOnFiles": {
+  "at": "2026-12-12T21:30:00Z",
+  "v": 1
+ },
+ "designSystems": [],
+ "launch": {
+  "view": "canvas"
+ },
+ "notes": {
+  "views": {
+   "kind": "title1",
+   "maxW": 3520,
+   "text": "The views on the FM-1 (240 x 240, at 2x)",
+   "w": 240,
+   "x": 0,
+   "y": 1180
+  },
+  "round2": {
+   "x": 0,
+   "y": 3960,
+   "text": "Round 2: after the first test on a real FM-1 (12 December 2026)",
+   "kind": "title1",
+   "maxW": 3520
+  }
+ },
+ "order": [
+  "Main.dc.html",
+  "Questions.dc.html",
+  "S01-track-device.dc.html",
+  "S02-track-step-held.dc.html",
+  "S03-steps.dc.html",
+  "S04-keys.dc.html",
+  "S05-mix.dc.html",
+  "S06-session.dc.html",
+  "S07-browse.dc.html",
+  "S08-transport.dc.html",
+  "S09-shift-map.dc.html",
+  "R2-Map.dc.html",
+  "R2-Questions.dc.html",
+  "R2-A-track-device-keys.dc.html",
+  "R2-I-page-turned.dc.html",
+  "R2-B-track-keyboard.dc.html",
+  "R2-C-drum-b11-pads.dc.html",
+  "R2-D-b11-map.dc.html",
+  "R2-E-f1-map.dc.html",
+  "R2-F-f2-map.dc.html",
+  "R2-G-shift-map.dc.html",
+  "R2-H-keys-choralroot.dc.html",
+  "R2-Contrast.dc.html",
+  "R2-J-sel-layouts.dc.html"
+ ],
+ "pages": [],
+ "title": "Fever Dream on the FM-1 (RemoteFM1 Wi-Fi)"
+}

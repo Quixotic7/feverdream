@@ -79,7 +79,8 @@ static void steps_row_at(gfx *s, int y, int ph)
     int i;
     for (i = 0; i < 16; i++) {
         const int st = page * 16 + i, x = i * 8;
-        const fd_trig *g = &c->t[st];
+        fd_trig tg;
+        const fd_trig *g = m_trig_eff(&P.t[t], c, st, &tg);      /* (a kit under LANES: the chosen pad's) */
         const int on = c_step_on(t, c, st), locks = m_step_locks(c, st);
         if (i % 4 == 0)
             g_hl(s, x + 1, y + 9, 5, 1);
@@ -494,6 +495,37 @@ static void ic_limit(gfx *s, int x, int y)              /* a wave whose top is c
     poly(s, p, 4);
     g_dots(s, x + 1, y + 3, 16, 2);
 }
+static void ic_lgate(gfx *s, int x, int y)              /* GATE: the sound's level, bar by bar, a dotted line across; over it the bars pass (filled), under it they are shut (outlined) */
+{
+    static const int H[5] = { 13, 11, 4, 3, 12 };
+    int i;
+    for (i = 0; i < 5; i++) {
+        if (H[i] > 7) g_fill(s, x + 1 + i * 4, y + 17 - H[i], 3, H[i], 1);
+        else g_rect(s, x + 1 + i * 4, y + 17 - H[i], 3, H[i], 1);
+    }
+    g_dots(s, x, y + 9, 19, 2);
+}
+static void ic_stutter(gfx *s, int x, int y)            /* STUTTER: a slice caught, outlined, and its repeats after it, each fainter and smaller */
+{
+    g_rect(s, x, y + 4, 5, 12, 1), g_fill(s, x + 1, y + 6, 3, 9, 1);
+    g_fill(s, x + 7, y + 8, 3, 7, 1), g_fill(s, x + 11, y + 10, 3, 5, 1), g_fill(s, x + 15, y + 12, 3, 3, 1);
+}
+static void ic_reson(gfx *s, int x, int y)              /* RESONATOR: a hit, and the note it rings on after it, dying away */
+{
+    int i;
+    g_vl(s, x + 1, y + 1, 16, 1);
+    for (i = 0; i < 4; i++) {
+        const int a = 7 - i * 2;
+        g_line(s, x + 3 + i * 4, y + 9 - a, x + 5 + i * 4, y + 9 + a, 1), g_line(s, x + 5 + i * 4, y + 9 + a, x + 7 + i * 4, y + 9 - (a > 1 ? a - 1 : 1), 1);
+    }
+}
+static void ic_pshift(gfx *s, int x, int y)             /* PITCH: a slow wave, and above it a faster one, an arrow up between */
+{
+    const int lo[] = { x, y + 15, x + 4, y + 11, x + 8, y + 15, x + 12, y + 11, x + 16, y + 15 };
+    const int hi[] = { x + 6, y + 6, x + 8, y + 3, x + 10, y + 6, x + 12, y + 3, x + 14, y + 6, x + 16, y + 3, x + 18, y + 6 };
+    poly(s, lo, 5), poly(s, hi, 7);
+    g_vl(s, x + 2, y + 2, 7, 1), g_line(s, x, y + 4, x + 2, y + 2, 1), g_line(s, x + 4, y + 4, x + 2, y + 2, 1);
+}
 static void ic_plug(gfx *s, int x, int y)               /* a device made outside the engine: a plug */
 {
     g_rect(s, x + 5, y + 6, 8, 8, 1);
@@ -653,7 +685,8 @@ static icon_fn mfx_icon(int kind)
 static icon_fn fx_icon(int kind)                        /* a kind of effect's picture; a plug for one made outside the engine */
 {
     static const icon_fn FX[IN_N] = { ic_plug, ic_drive, ic_crush, ic_filter, ic_comp, ic_eq, ic_trem, ic_chorus, ic_gate, ic_delay, ic_reverb, ic_lofi,
-        ic_delay, ic_reverb, ic_lofi, ic_comp, ic_destroy, ic_echo, ic_bhole, ic_chorus, ic_flanger, ic_phaser, ic_djeq, ic_duck, ic_tape, ic_cass, ic_motion, ic_rings, ic_limit };
+        ic_delay, ic_reverb, ic_lofi, ic_comp, ic_destroy, ic_echo, ic_bhole, ic_chorus, ic_flanger, ic_phaser, ic_djeq, ic_duck, ic_tape, ic_cass, ic_motion, ic_rings, ic_limit,
+        [IN_LGATE] = ic_lgate, [IN_STUTTER] = ic_stutter, [IN_RESON] = ic_reson, [IN_PITCH] = ic_pshift };
     return kind >= 0 && kind < IN_N && FX[kind] ? FX[kind] : ic_plug;
 }
 static icon_fn chain_icon(int t, int dv)
@@ -1945,6 +1978,179 @@ static void dv_icons(gfx *s) { icons_named(s, 11, 27); }
 /* SCOPE and SPECTRUM at rest (docs/DEVICES-PLAN.md 10.1, 10.2): the wave, big; or 32 bars. Asking for them is what
  * makes the engine keep the frames, so this is the only place they are asked for on the Move */
 static float bclamp(float v, float lo, float hi) { return v < lo ? lo : v > hi ? hi : v; }
+/* SCOPE's and SPECTRUM's picture, at any size (docs/M0-AUDIT.md 186): onto the Move's screen (cv.g, as it always was:
+ * 128 by 51 from row 13), or the FM-1's VIEW (cv.b: bw by bh dots of 0 and 1, the columns c0 .. c0 + bw - 1 of a W by H
+ * picture; the art drawn finer by fd_artfine). At 128 by 51 every place below is what it was before it took sizes */
+typedef struct { gfx *g; uint8_t *b; int bw, bh, c0; } sc_cv;
+static void cv_fill(sc_cv *c, int x, int y, int w, int h)
+{
+    if (c->g) {
+        g_fill(c->g, x, y, w, h, 1);
+        return;
+    }
+    x -= c->c0;
+    for (int j = y < 0 ? 0 : y; j < y + h && j < c->bh; j++)
+        for (int i = x < 0 ? 0 : x; i < x + w && i < c->bw; i++)
+            c->b[j * c->bw + i] = 1;
+}
+static void cv_line(sc_cv *c, int x0, int y0, int x1, int y1)
+{
+    if (c->g) {
+        g_line(c->g, x0, y0, x1, y1, 1);
+        return;
+    }
+    const int dx = abs(x1 - x0), dy = -abs(y1 - y0), sx = x0 < x1 ? 1 : -1, sy = y0 < y1 ? 1 : -1;
+    int e = dx + dy;
+    for (;;) {
+        cv_fill(c, x0, y0, 1, 1);
+        if (x0 == x1 && y0 == y1)
+            break;
+        const int e2 = 2 * e;
+        if (e2 >= dy)
+            e += dy, x0 += sx;
+        if (e2 <= dx)
+            e += dx, y0 += sy;
+    }
+}
+static int sc_paint(sc_cv *cv, int t, int slot, int kind, int W, int H, int Y0)
+{
+    const float *v;
+    int i;
+    const int i0 = cv->g ? 0 : cv->c0, i1 = cv->g ? W : (cv->c0 + cv->bw < W ? cv->c0 + cv->bw : W);
+    if (kind == IN_SCOPE && x_ins_now(t, slot)[SC_KIND] >= 1.5f) {        /* (the kind as it plays now: a lock may hold another, 166) */
+        static const uint8_t BAY[4] = { 0, 2, 3, 1 };   /* the dithers' order in a 2 by 2: one dot, two across, three, all */
+        static const uint8_t BAY4[16] = { 0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5 };
+        int j, n, k;
+        if (!(v = x_scope_art(t, slot, W, H)))
+            return 0;
+        k = (int)v[0], n = (int)v[7];
+        if (k == SC_FEVER) {                            /* FEVER DREAM: its paintings, walked (fever.c), dithered four by four as the visualizer does */
+            const uint8_t *L = fever_levels(t * 8 + slot, W, H, v, x_ins_now(t, slot));
+            for (j = 0; j < H; j++)
+                for (i = i0; i < i1; i++)
+                    if (L[j * W + i] > BAY4[(j & 3) * 4 + (i & 3)])
+                        cv_fill(cv, i, Y0 + j, 1, 1);
+        }
+        if (k == SC_LIGHT) {                            /* LIGHTHOUSE: its film, travelled and lit (lhouse.c), dithered the same way (169) */
+            const uint8_t *L = lhouse_levels(t * 8 + slot, W, H, v, x_ins_now(t, slot));
+            if (!L && cv->g)
+                g_textc(cv->g, 64, Y0 + H / 2 - 4, "NO FILM", 1, 1);
+            for (j = 0; L && j < H; j++)
+                for (i = i0; i < i1; i++)
+                    if (L[j * W + i] > BAY4[(j & 3) * 4 + (i & 3)])
+                        cv_fill(cv, i, Y0 + j, 1, 1);
+        }
+        if (k == SC_ZOE) {                              /* ZOETROPE: the loop that plays, in greys (zoe.c), dithered the same way (170) */
+            const float *zp = x_ins_now(t, slot);
+            const uint8_t *L = zoe_levels(t * 8 + slot, W, H, v, zp);
+            const int pm = 1 + fd_zoe_pixel(zp[SC_GAIN]);  /* PIXEL: a pixel is this many dots across, and the pattern is by pixel, so each is all lit or all dark */
+            if (!L && cv->g)
+                g_textc(cv->g, 64, Y0 + H / 2 - 4, "NO LOOPS", 1, 1);
+            for (j = 0; L && j < H; j++)
+                for (i = i0; i < i1; i++) {
+                    const int bi = pm > 1 ? i * 128 / W / pm : i, bj = pm > 1 ? j * 51 / H / pm : j;     /* (finer: the pattern by the Move's pixel) */
+                    if (L[j * W + i] > BAY4[(bj & 3) * 4 + (bi & 3)])
+                        cv_fill(cv, i, Y0 + j, 1, 1);
+                }
+        }
+        if (k == 2 || k == 5)                           /* FRACTAL, PLASMA: each cell its dither level */
+            for (j = 0; j < H; j++)
+                for (i = i0; i < i1; i++)
+                    if ((int)v[8 + j * W + i] > BAY[(i & 1) + 2 * (j & 1)])
+                        cv_fill(cv, i, Y0 + j, 1, 1);
+        if (k == 3)                                     /* TUNNEL: the rectangles, SQUARE, ROUND (corners cut) or DIAMOND */
+            for (j = 0; j < n; j++) {
+                const float sz = v[8 + 3 * j], hw = sz * (W / 2 - 1), hh = sz * (H / 2.0f), cx = W / 2 + v[9 + 3 * j] * (W / 2 - 1), cy = Y0 + H / 2.0f + v[10 + 3 * j] * (H / 2.0f);
+                const int shape = (int)v[4];
+                if (hw < 1)
+                    continue;
+                if (shape == 2) {
+                    cv_line(cv, (int)(cx - hw), (int)cy, (int)cx, (int)(cy - hh)), cv_line(cv, (int)cx, (int)(cy - hh), (int)(cx + hw), (int)cy);
+                    cv_line(cv, (int)(cx + hw), (int)cy, (int)cx, (int)(cy + hh)), cv_line(cv, (int)cx, (int)(cy + hh), (int)(cx - hw), (int)cy);
+                } else {
+                    const int c = shape == 1 ? (int)(hh * 0.4f) : 0, x0 = (int)(cx - hw), x1 = (int)(cx + hw), y0 = (int)(cy - hh), y1 = (int)(cy + hh);
+                    cv_line(cv, x0 + c, y0, x1 - c, y0), cv_line(cv, x0 + c, y1, x1 - c, y1), cv_line(cv, x0, y0 + c, x0, y1 - c), cv_line(cv, x1, y0 + c, x1, y1 - c);
+                    if (c) cv_line(cv, x0, y0 + c, x0 + c, y0), cv_line(cv, x1 - c, y0, x1, y0 + c), cv_line(cv, x0, y1 - c, x0 + c, y1), cv_line(cv, x1 - c, y1, x1, y1 - c);
+                }
+            }
+        if (k == 4)                                     /* STARFIELD: the stars */
+            for (j = 0; j < n; j++) {
+                const int x = W / 2 + (int)lroundf(v[8 + 3 * j] * (W / 2 - 1)), y = Y0 + H / 2 + (int)lroundf(v[9 + 3 * j] * (H / 2)), z0 = (int)v[10 + 3 * j], z = W == 128 ? z0 : (z0 * W + 64) / 128;
+                if (x >= 0 && x < W && y >= Y0 && y < Y0 + H)
+                    cv_fill(cv, x, y, z, z);
+            }
+        if (k == 6)                                     /* BARS: 24 of 5 dots, BLOCKS in threes with a gap, SOLID, or MIRROR from the middle */
+            for (j = 0; j < n; j++) {
+                const int shape = (int)v[4], x = (2 + j * 5 + (j * 4) / 24) * W / 128, bw = 4 * W / 128, full = shape == 2 ? H / 2 : H, h = (int)lroundf(bclamp(v[8 + j], 0, 1) * full);
+                int y;
+                for (y = 0; y < h; y++)
+                    if (shape == 1 || (y * 51 / H) % 5 < 3) {
+                        if (shape == 2)
+                            cv_fill(cv, x, Y0 + H / 2 - 1 - y, bw, 1), cv_fill(cv, x, Y0 + H / 2 + y, bw, 1);
+                        else
+                            cv_fill(cv, x, Y0 + H - 1 - y, bw, 1);
+                    }
+            }
+        return 1;
+    }
+    if (kind == IN_SCOPE) {
+        if (!(v = x_scope_view(t, slot)))
+            return 0;
+        if (v[0] == 2) {                                /* XY: left against right, turned so a mono sound is a line straight up */
+            const int r = H / 2, pt = W >= 256 ? 2 : 1;
+            for (i = 0; i < 2 * FD_SCOPEW; i++) {
+                const float a = v[4 + i], b = v[4 + 2 * FD_SCOPEW + i];
+                const int x = W / 2 + (int)lroundf(bclamp((b - a) * 0.7071f, -1, 1) * r), y = Y0 + H / 2 - (int)lroundf(bclamp((a + b) * 0.7071f, -1, 1) * r);
+                cv_fill(cv, x, y, pt, pt);
+            }
+        } else {
+            const int two = v[0] == 1, half = two ? H / 4 : H / 2;
+            int c;
+            for (c = 0; c < (two ? 2 : 1); c++) {
+                const int mid = two ? (c ? Y0 + 3 * H / 4 : Y0 + H / 4) : Y0 + H / 2;
+                for (i = i0; i < i1; i++) {
+                    const float *lo = v + 4 + c * 2 * FD_SCOPEW, *hi = lo + FD_SCOPEW;
+                    const int s0 = i * FD_SCOPEW / W, s1e = (i + 1) * FD_SCOPEW / W, s1 = s1e > s0 ? s1e : s0 + 1;
+                    float a = lo[s0], b = hi[s0];
+                    for (int q = s0 + 1; q < s1 && q < FD_SCOPEW; q++)
+                        a = fminf(a, lo[q]), b = fmaxf(b, hi[q]);
+                    cv_line(cv, i, mid - (int)lroundf(bclamp(b, -1, 1) * half), i, mid - (int)lroundf(bclamp(a, -1, 1) * half));
+                }
+            }
+        }
+        return 1;
+    }
+    if (!(v = x_spectrum_view(t, slot, 32)))
+        return 0;
+    {
+        const float top = v[1], bot = v[2], span = top - bot > 1 ? top - bot : 1;
+        const int held = P.t[t].insp[slot][5] > 0.5f, bw = 3 * W / 128;
+        for (i = 0; i < 32; i++) {
+            const int x = i * 4 * W / 128, h = (int)lroundf(bclamp((v[6 + 32 + i] - bot) / span, 0, 1) * H), m = (int)lroundf(bclamp((v[6 + 64 + i] - bot) / span, 0, 1) * H);
+            if (h > 0)
+                cv_fill(cv, x, Y0 + H - h, bw, h);
+            if (held && m > h)                          /* MAX: the peak held, a line over its bar */
+                cv_fill(cv, x, Y0 + H - m, bw, W == 128 ? 1 : 2);
+        }
+        if (c_spm() >= 0) {                             /* the marker (10.8): its bar marked, its frequency and level large, on the other side */
+            const int b = c_spm(), mx = (b * 4 + 1) * W / 128, right = b < 16;
+            cv_fill(cv, mx, Y0, W == 128 ? 1 : 2, H);
+            if (cv->g) {
+                const float f = v[6 + b], db = v[6 + 32 + b];
+                gfx *s = cv->g;
+                char a[16], c[16];
+                int bwm;
+                if (f >= 1000) snprintf(a, sizeof a, "%.1fK", (double)(f / 1000)); else snprintf(a, sizeof a, "%.0fHZ", (double)f);
+                snprintf(c, sizeof c, "%.0fDB", (double)db);
+                bwm = (g_textw(a, 2) > g_textw(c, 2) ? g_textw(a, 2) : g_textw(c, 2)) + 4;
+                g_fill(s, right ? 127 - bwm : 0, 13, bwm, 34, 0);
+                g_text(s, right ? 127 - bwm + 2 : 2, 15, a, 1, 2);
+                g_text(s, right ? 127 - bwm + 2 : 2, 31, c, 1, 2);
+            }
+        }
+    }
+    return 1;
+}
 static int dv_basics(gfx *s, int t, int dv, int idx)
 {
     const int slot = DV_INS_SLOT(dv), kind = slot >= 0 ? P.t[t].ins[slot] : -1;
@@ -1983,133 +2189,32 @@ static int dv_basics(gfx *s, int t, int dv, int idx)
         }
         return 1;
     }
-    if (kind == IN_SCOPE && x_ins_now(t, slot)[SC_KIND] >= 1.5f) {        /* (the kind as it plays now: a lock may hold another, 166) */
-        static const uint8_t BAY[4] = { 0, 2, 3, 1 };   /* the dithers' order in a 2 by 2: one dot, two across, three, all */
-        const int Y0 = 13, H = 51;
-        int j, n, k;
-        if (!(v = x_scope_art(t, slot, 128, H)))
-            return 0;
-        k = (int)v[0], n = (int)v[7];
-        if (k == SC_FEVER) {                            /* FEVER DREAM: its paintings, walked (fever.c), dithered four by four as the visualizer does */
-            static const uint8_t BAY4[16] = { 0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5 };
-            const uint8_t *L = fever_levels(t * 8 + slot, 128, H, v, x_ins_now(t, slot));
-            for (j = 0; j < H; j++)
-                for (i = 0; i < 128; i++)
-                    if (L[j * 128 + i] > BAY4[(j & 3) * 4 + (i & 3)])
-                        g_fill(s, i, Y0 + j, 1, 1, 1);
-        }
-        if (k == SC_LIGHT) {                            /* LIGHTHOUSE: its film, travelled and lit (lhouse.c), dithered the same way (169) */
-            static const uint8_t BAY4[16] = { 0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5 };
-            const uint8_t *L = lhouse_levels(t * 8 + slot, 128, H, v, x_ins_now(t, slot));
-            if (!L)
-                g_textc(s, 64, Y0 + H / 2 - 4, "NO FILM", 1, 1);
-            for (j = 0; L && j < H; j++)
-                for (i = 0; i < 128; i++)
-                    if (L[j * 128 + i] > BAY4[(j & 3) * 4 + (i & 3)])
-                        g_fill(s, i, Y0 + j, 1, 1, 1);
-        }
-        if (k == SC_ZOE) {                              /* ZOETROPE: the loop that plays, in greys (zoe.c), dithered the same way (170) */
-            static const uint8_t BAY4[16] = { 0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5 };
-            const float *zp = x_ins_now(t, slot);
-            const uint8_t *L = zoe_levels(t * 8 + slot, 128, H, v, zp);
-            const int pm = 1 + fd_zoe_pixel(zp[SC_GAIN]);  /* PIXEL: a pixel is this many dots across, and the pattern is by pixel, so each is all lit or all dark */
-            if (!L)
-                g_textc(s, 64, Y0 + H / 2 - 4, "NO LOOPS", 1, 1);
-            for (j = 0; L && j < H; j++)
-                for (i = 0; i < 128; i++)
-                    if (L[j * 128 + i] > BAY4[((j / pm) & 3) * 4 + ((i / pm) & 3)])
-                        g_fill(s, i, Y0 + j, 1, 1, 1);
-        }
-        if (k == 2 || k == 5)                           /* FRACTAL, PLASMA: each cell its dither level */
-            for (j = 0; j < H; j++)
-                for (i = 0; i < 128; i++)
-                    if ((int)v[8 + j * 128 + i] > BAY[(i & 1) + 2 * (j & 1)])
-                        g_fill(s, i, Y0 + j, 1, 1, 1);
-        if (k == 3)                                     /* TUNNEL: the rectangles, SQUARE, ROUND (corners cut) or DIAMOND */
-            for (j = 0; j < n; j++) {
-                const float sz = v[8 + 3 * j], hw = sz * 63, hh = sz * (H / 2.0f), cx = 64 + v[9 + 3 * j] * 63, cy = Y0 + H / 2.0f + v[10 + 3 * j] * (H / 2.0f);
-                const int shape = (int)v[4];
-                if (hw < 1)
-                    continue;
-                if (shape == 2) {
-                    g_line(s, (int)(cx - hw), (int)cy, (int)cx, (int)(cy - hh), 1), g_line(s, (int)cx, (int)(cy - hh), (int)(cx + hw), (int)cy, 1);
-                    g_line(s, (int)(cx + hw), (int)cy, (int)cx, (int)(cy + hh), 1), g_line(s, (int)cx, (int)(cy + hh), (int)(cx - hw), (int)cy, 1);
-                } else {
-                    const int c = shape == 1 ? (int)(hh * 0.4f) : 0, x0 = (int)(cx - hw), x1 = (int)(cx + hw), y0 = (int)(cy - hh), y1 = (int)(cy + hh);
-                    g_line(s, x0 + c, y0, x1 - c, y0, 1), g_line(s, x0 + c, y1, x1 - c, y1, 1), g_line(s, x0, y0 + c, x0, y1 - c, 1), g_line(s, x1, y0 + c, x1, y1 - c, 1);
-                    if (c) g_line(s, x0, y0 + c, x0 + c, y0, 1), g_line(s, x1 - c, y0, x1, y0 + c, 1), g_line(s, x0, y1 - c, x0 + c, y1, 1), g_line(s, x1 - c, y1, x1, y1 - c, 1);
-                }
-            }
-        if (k == 4)                                     /* STARFIELD: the stars */
-            for (j = 0; j < n; j++) {
-                const int x = 64 + (int)lroundf(v[8 + 3 * j] * 63), y = Y0 + H / 2 + (int)lroundf(v[9 + 3 * j] * (H / 2)), z = (int)v[10 + 3 * j];
-                if (x >= 0 && x < 128 && y >= Y0 && y < Y0 + H)
-                    g_fill(s, x, y, z, z, 1);
-            }
-        if (k == 6)                                     /* BARS: 24 of 5 dots, BLOCKS in threes with a gap, SOLID, or MIRROR from the middle */
-            for (j = 0; j < n; j++) {
-                const int shape = (int)v[4], x = 2 + j * 5 + (j * 4) / 24, full = shape == 2 ? H / 2 : H, h = (int)lroundf(bclamp(v[8 + j], 0, 1) * full);
-                int y;
-                for (y = 0; y < h; y++)
-                    if (shape == 1 || y % 5 < 3) {
-                        if (shape == 2)
-                            g_fill(s, x, Y0 + H / 2 - 1 - y, 4, 1, 1), g_fill(s, x, Y0 + H / 2 + y, 4, 1, 1);
-                        else
-                            g_fill(s, x, Y0 + H - 1 - y, 4, 1, 1);
-                    }
-            }
-        return 1;
-    }
-    if (kind == IN_SCOPE) {
-        if (!(v = x_scope_view(t, slot)))
-            return 0;
-        if (v[0] == 2)                                  /* XY: left against right, turned so a mono sound is a line straight up */
-            for (i = 0; i < 2 * FD_SCOPEW; i++) {
-                const float a = v[4 + i], b = v[4 + 2 * FD_SCOPEW + i];
-                const int x = 64 + (int)lroundf(bclamp((b - a) * 0.7071f, -1, 1) * 25), y = 38 - (int)lroundf(bclamp((a + b) * 0.7071f, -1, 1) * 25);
-                g_fill(s, x, y, 1, 1, 1);
-            }
-        else {
-            const int two = v[0] == 1, half = two ? 12 : 25;
-            int c;
-            for (c = 0; c < (two ? 2 : 1); c++) {
-                const int mid = two ? (c ? 51 : 25) : 38;
-                for (i = 0; i < 128; i++) {
-                    const float *lo = v + 4 + c * 2 * FD_SCOPEW, *hi = lo + FD_SCOPEW;
-                    const float a = fminf(lo[2 * i], lo[2 * i + 1]), b = fmaxf(hi[2 * i], hi[2 * i + 1]);
-                    g_line(s, i, mid - (int)lroundf(bclamp(b, -1, 1) * half), i, mid - (int)lroundf(bclamp(a, -1, 1) * half), 1);
-                }
-            }
-        }
-        return 1;
-    }
-    if (!(v = x_spectrum_view(t, slot, 32)))
-        return 0;
     {
-        const float top = v[1], bot = v[2], span = top - bot > 1 ? top - bot : 1;
-        const int held = P.t[t].insp[slot][5] > 0.5f;
-        for (i = 0; i < 32; i++) {
-            const int h = (int)lroundf(bclamp((v[6 + 32 + i] - bot) / span, 0, 1) * 51), m = (int)lroundf(bclamp((v[6 + 64 + i] - bot) / span, 0, 1) * 51);
-            if (h > 0)
-                g_fill(s, i * 4, 64 - h, 3, h, 1);
-            if (held && m > h)                          /* MAX: the peak held, a line over its bar */
-                g_fill(s, i * 4, 64 - m, 3, 1, 1);
-        }
-        if (c_spm() >= 0) {                             /* the marker (10.8): its bar marked, its frequency and level large, on the other side */
-            const int b = c_spm(), mx = b * 4 + 1, right = b < 16;
-            const float f = v[6 + b], db = v[6 + 32 + b];
-            char a[16], c[16];
-            int bw;
-            g_fill(s, mx, 13, 1, 51, 1);
-            if (f >= 1000) snprintf(a, sizeof a, "%.1fK", (double)(f / 1000)); else snprintf(a, sizeof a, "%.0fHZ", (double)f);
-            snprintf(c, sizeof c, "%.0fDB", (double)db);
-            bw = (g_textw(a, 2) > g_textw(c, 2) ? g_textw(a, 2) : g_textw(c, 2)) + 4;
-            g_fill(s, right ? 127 - bw : 0, 13, bw, 34, 0);
-            g_text(s, right ? 127 - bw + 2 : 2, 15, a, 1, 2);
-            g_text(s, right ? 127 - bw + 2 : 2, 31, c, 1, 2);
-        }
+        sc_cv cv = { s, 0, 0, 0, 0 };
+        return sc_paint(&cv, t, slot, kind, 128, 51, 13);
     }
-    return 1;
+}
+/* the same picture for the FM-1's well (core/fm1.c), on every page of the device: EQ 8's whole curve, SCOPE's and
+ * SPECTRUM's art (the owner, 13 December 2026: the whole EQ while its values are turned). 0: the device has none */
+/* the FM-1's VIEW (docs/M0-AUDIT.md 186): SCOPE's or SPECTRUM's picture drawn at the FM-1's own size, the Move's shape
+ * kept (its full height; the middle of it across), into n by n dots of 0 and 1. 0: no picture */
+int c_fm1_view_pic(uint8_t *bits, int n, int t, int dv)
+{
+    const int slot = DV_INS_SLOT(dv), kind = slot >= 0 ? P.t[t].ins[slot] : -1;
+    if (kind != IN_SCOPE && kind != IN_SPECTRUM)
+        return 0;
+    const int W = (n * 128 + 25) / 51, c0 = (W - n) / 2;
+    sc_cv cv = { 0, bits, n, n, c0 };
+    memset(bits, 0, (size_t)n * n);
+    fd_artfine.wv = 128, fd_artfine.hv = 51, fd_artfine.c0 = c0, fd_artfine.c1 = c0 + n;
+    const int ok = sc_paint(&cv, t, slot, kind, W, n, 0);
+    memset(&fd_artfine, 0, sizeof fd_artfine);
+    return ok;
+}
+int c_fm1_dev_pic(gfx *s, int t, int dv)
+{
+    g_clear(s);
+    return dv_basics(s, t, dv, 0);
 }
 static void steps_row(gfx *s, int y);
 /* The page whole. steps: the sequencer's page has the steps along the bottom where another device has its knobs */

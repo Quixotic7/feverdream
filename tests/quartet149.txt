@@ -47,8 +47,10 @@ shot qt8-patch
 tap 3                   # a press: the sixteen cables as a list
 expect ov=30
 said Patch. 16 cables
-tap 3                   # cable 1, not plugged in: its FROM
-said Cable 1, from. Pull the cable out
+cc 14 4                 # past INIT's own four, for velocity (docs/M0-AUDIT.md 177): cable 5, the first not plugged in
+said Cable 5, not plugged in
+tap 3                   # its FROM
+said Cable 5, from. Pull the cable out
 cc 14 15                # to the filter envelope
 said filter envelope
 tap 3                   # its TO
@@ -56,17 +58,17 @@ said To. L F O 1 rate
 cc 14 37                # to attenuator 1's IN
 said attenuator 1 in
 tap 3
-said Cable 1, filter envelope to attenuator 1 in, 100 percent
+said Cable 5, filter envelope to attenuator 1 in, 100 percent
 shot qt-cable
 cc 71 127               # knob 1: its depth, down a little
-said Cable 1, 99 percent
-cc 14 1                 # cable 2: not plugged in
-said Cable 2, not plugged in
-cc 14 127               # back to cable 1
+said Cable 5, 99 percent
+cc 14 1                 # cable 6: not plugged in
+said Cable 6, not plugged in
+cc 14 127               # back to cable 5
 cc 119 127              # Delete + a press: pulled out
 tap 3
 cc 119 0
-said Cable 1 pulled out
+said Cable 5 pulled out
 tap 51                  # Back: the list closes
 expect ov=0
 tap 51                  # Back: out to the chain

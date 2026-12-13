@@ -11,7 +11,7 @@ cc 14 1                 # the + after the sound
 expect dev=12
 tap 3
 expect ov=5
-cc 14 30                # SCOPE in the list
+cc 14 25                # SCOPE in the list
 tap 3
 expect fx=1
 said SCOPE ADDED

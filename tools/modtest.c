@@ -311,7 +311,7 @@ int main(void)
     MAP(2, P.t[2].id_mix, MX_PAN, 1, -0.6f);
     {
         size_t tn = 0, pn = 0;
-        fd_project q;
+        static fd_project q;                            /* (a project is megabytes: not on the stack) */
         char *text = st_to_text(&P, &tn), *pre;
         const int okread = text && st_from_text(&q, text, tn);
         int i, m = -1;

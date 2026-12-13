@@ -1,0 +1,37 @@
+# A step taken off goes whole (docs/M0-AUDIT.md 171). On a kit a click on a step that is on takes the chosen pad's
+# note and the pad's own locks with it; another pad's note on the step stays. The last pad off leaves nothing.
+speech 1
+expect type=2
+cc 49 127               # PITCHES: the right sixteen are the chosen pad at sixteen pitches
+step 8
+cc 49 0
+cc 14 127
+tap 3
+expect lay=3
+wait 1200
+pad 21 100              # the first pad, eight semitones over
+said KICK, up 8
+pad 21 0
+step 7                  # a step put in takes that pitch: a lock of the pad's own
+expect nn=1
+expect nl=1
+pad 2 100               # the second pad chosen, and put on the same step at its own pitch
+pad 2 0
+step 7
+expect nn=2
+expect nl=1
+pad 1 100               # the first pad again: its step is on, and a click takes it off, its lock with it
+pad 1 0
+step 7
+said Step 7 off
+expect nn=1
+expect nl=0
+pad 2 100               # the second pad off: the step is empty
+pad 2 0
+step 7
+said Step 7 off
+expect nn=0
+expect nl=0
+step 7                  # and on again it is a new step
+expect nn=1
+expect nl=0

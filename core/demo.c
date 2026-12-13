@@ -26,19 +26,19 @@ void m_demo(void)
     snprintf(P.t[4].name, sizeof P.t[4].name, "SYN KIT");
     P.t[2].send[1] = 0.45f, P.t[1].send[0] = 0.0f, P.t[0].send[1] = 0.12f;
     i = m_insert_add(&P.t[2], -1, IN_CHORUS);           /* the keys' chorus: what their send to the third return was, as the track's own effect */
-    if (i >= 0)
-        P.t[2].insp[i][2] = 0.3f;
+    if (i >= 0)                                         /* (the chorus that send had: one copy a side, no TONE, as before the review of the effects) */
+        P.t[2].insp[i][2] = 0.3f, P.t[2].insp[i][3] = 1, P.t[2].insp[i][5] = 1;
     snprintf(P.t[2].name, sizeof P.t[2].name, "KEYS");
     snprintf(P.t[3].name, sizeof P.t[3].name, "SAMPLE");
     snprintf(P.t[4].name, sizeof P.t[4].name, "PERC");
     for (c = 0; c < 3; c++) {                           /* an arrangement to start from: the three scenes in turn, the parts entering one by one */
-        m_arr_put(&P.t[0], c * 4, 4, c);
+        m_arr_put(&P.t[0], c * 64, 64, c);
         if (c)
-            m_arr_put(&P.t[1], c * 4, 4, c);
-        m_arr_put(&P.t[2], c * 4 + (c ? 0 : 2), c ? 4 : 2, c);
+            m_arr_put(&P.t[1], c * 64, 64, c);
+        m_arr_put(&P.t[2], (c * 4 + (c ? 0 : 2)) * 16, (c ? 4 : 2) * 16, c);
     }
-    m_arr_put(&P.t[1], 2, 2, 0);
-    P.loop_a = 4, P.loop_n = 4;
+    m_arr_put(&P.t[1], 32, 32, 0);
+    P.loop_a = 64, P.loop_n = 64;
     {                                                   /* names, so the first thing seen reads as a song */
         static const char *const CN[3][3] = { { "BEAT A", "BEAT B", "BEAT FILL" }, { "SUB 1", "SUB 2", "SUB 3" }, { "CHORDS", "CHORDS 2", "STABS" } };
         static const char *const SN[3] = { "INTRO", "VERSE", "CHORUS" };

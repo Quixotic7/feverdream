@@ -1,0 +1,31 @@
+What each round-2 screen says (Speech On; in Jog mode on request).
+
+A-track-device-keys
+  Track 3, Brass Pad. June, VCF, page 1 of 4. (B2: "June". PRESETS: "Track 4, Lead".)
+
+B-track-keyboard
+  Keyboard on: the white keys play C minor, octave 3. (Each knob turn as before: "Frequency: 1.6 kilohertz".)
+
+D-b11-map
+  B11. Page 2 of 4, playing page 1. Steps 1, 7, 9, 12 and 15 trigs; 5 and 13 with locks; 3 and 11 ghost steps. B1 to B8: page. Click: the white keys play or are steps.
+
+E-f1-map
+  F1, copy. Page 2 of 4. Steps 5 to 8 copied. White keys: copy, then paste. Black keys: copy a device.
+
+F-f2-map
+  F2, move. Page 2 of 4. Steps 9 and 12 in the hand. White keys: pick up, then drop. Black keys: delete a device.
+
+C-drum-b11-pads
+  B11. Pad 2, Snare, page 2 of 4: steps 5 and 13, 8 with locks, 15 ghost. White keys pick the pad.
+
+G-shift-map
+  Shift. F1, F2: undo, redo. Save: save project. Home: settings. Select: tempo. Algorithm: scale. Presets: root. A knob: fine steps. A white key: ghost step. Rec: capture.
+
+I-page-turned
+  Page 2 of 4, Envelope. (Then each turn: "Attack: 14 milliseconds".)
+
+J-sel-layouts
+  Layout for track 3: Choral Root. (Drum 16 is for a kit: not on this track.)
+
+H-keys-choralroot
+  Choral Root, key of C. C minor 7: C, E flat, G, B flat. (Each chord change says its name.)

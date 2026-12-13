@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>TRANSPORT and status</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Silkscreen&amp;family=Inter:wght@400;600&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#f07a28}a:hover{color:#FFB08A}
+img.px{image-rendering:pixelated;image-rendering:crisp-edges}
+</style>
+</helmet>
+<div style="width: 1120px; min-height: 720px; box-sizing: border-box; background: #0f1219; color: #eae6d4; font-family: Inter, system-ui, sans-serif; font-size: 14px; line-height: 1.45; padding: 40px; display: flex; gap: 40px">
+<figure style="margin: 0; display: flex; flex-direction: column; gap: 10px; flex: none"><img class="px" src="/_blob/7d9813092ef9a3cb858d1a8c1eb6953c" width="480" height="480" alt="TRANSPORT and status on the FM-1 screen, drawn at 2x: Playing, 120 beats a minute, bar 12, beat 3. Recording. Click off. FM-1 on Wi-Fi, signal good." style="display: block; width: 480px; height: 480px; outline: 2px solid #3a4256"><figcaption style="color: #9aa1b5; font-size: 12px">240 x 240 LCD shown at 2x: 120 x 120 of the page's dots, each dot 4 x 4 here</figcaption></figure><div style="display: flex; flex-direction: column; gap: 14px; min-width: 0; flex: 1"><h1 style="margin: 0; font-family: Silkscreen, monospace; font-weight: 400; font-size: 28px; color: #eae6d4">TRANSPORT and status</h1><p style="margin: 0; color: #9aa1b5"><b style="color: #eae6d4; font-weight: 600">ARP</b>. Tempo, position, record, the link.</p><section style="display: flex; flex-direction: column"><h2 style="margin: 0 0 8px; font-family: Silkscreen, monospace; font-weight: 400; font-size: 18px; letter-spacing: 0.5px; color: #f07a28">The controls here</h2><ul style="margin: 0; padding-left: 18px"><li style="margin: 0 0 4px"><b style="color: #eae6d4; font-weight: 600">PLAY</b>: play / stop everywhere (its green LED while playing). <b style="color: #eae6d4; font-weight: 600">REC</b>: record.</li><li style="margin: 0 0 4px"><b style="color: #eae6d4; font-weight: 600">K1</b> tempo, <b style="color: #eae6d4; font-weight: 600">K2</b> swing, <b style="color: #eae6d4; font-weight: 600">K3</b> click, <b style="color: #eae6d4; font-weight: 600">K4</b> record quantize.</li><li style="margin: 0 0 4px">PLAY, REC and CLICK are the page's buttons: a block of colour when on.</li><li style="margin: 0 0 4px">The Wi-Fi bars are the FM-1's own signal (RemoteFM1's WIFI GET).</li><li style="margin: 0 0 4px">The tempo in a well at 3x the face: the one number that matters here.</li></ul></section><section><h2 style="margin: 0 0 8px; font-family: Silkscreen, monospace; font-weight: 400; font-size: 18px; letter-spacing: 0.5px; color: #6FC3DF">Says</h2><p style="margin: 0">&#8220;Playing, 120 beats a minute, bar 12, beat 3. Recording. Click off. FM-1 on Wi-Fi, signal good.&#8221;</p></section><section><h2 style="margin: 0 0 8px; font-family: Silkscreen, monospace; font-weight: 400; font-size: 18px; letter-spacing: 0.5px; color: #FFD23F">Lights</h2><p style="margin: 0; color: #9aa1b5">PLAY green while playing, REC lit while recording.</p></section></div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1120,"height":720}}'>
+class Component extends DCLogic {
+renderVals() {
+return {};
+}
+}
+</script>
+</body>
+</html>

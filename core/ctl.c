@@ -1124,22 +1124,22 @@ static void step_fill(int s, const uint8_t *pitch, const uint8_t *vel, int n)
     grow(s);
 }
 
-static void step_unfill(int s)                          /* a click on a step with notes: cleared */
+/* a click on a step with notes: cleared, its values and its locks with it. A kit's step is its chosen pad's: the pad's
+ * note and the pad's own locks, by the command the page's click sends (cmd.c, FC_NOTE_TOGGLE; docs/M0-AUDIT.md 171) */
+static void step_unfill(int s)
 {
-    if (T()->type != TY_KIT) {
+    if (T()->type != TY_KIT)
         clip(FC_STEP_CLEAR, s, 0, 0, 0);
-        return;
-    }
-    clip(FC_NOTE_DEL, s, kit_pitch(), 0, 0);
-    if (!m_step_notes(c_clip(), s, 0))
-        clip(FC_STEP_CLEAR, s, 0, 0, 0);
+    else if (c_step_on(C.trk, c_clip(), s))
+        clip(FC_NOTE_TOGGLE, s, kit_pitch(), 0, 0);
 }
 
 static float trig_get(const fd_clip *c, int s, int id)
 {
     int idx[FD_CHORD];
     const int n = m_step_notes(c, s, idx);
-    const fd_trig *g = &c->t[s];
+    fd_trig tg;
+    const fd_trig *g = m_trig_eff(T(), c, s, &tg);      /* (a kit under LANES: the chosen pad's) */
     switch (id) {
     case TG_MICRO: return n ? c->n[idx[0]].micro : 0;
     case TG_RATCH: return g->ratch;
@@ -1375,15 +1375,7 @@ int c_strum_pad(int t, int pad)
  * pad_owns: that device is the pad's own: what it holds, its routing, one of its layers */
 static int pad_owns(const fd_track *k, int pad, uint32_t inst)
 {
-    int i;
-    if (!inst)
-        return 0;
-    if (k->slot[pad].id == inst || k->slot[pad].sid == inst)
-        return 1;
-    for (i = FD_NPAD; i < FD_NSLOT; i++)
-        if (k->slot[i].of == pad + 1 && k->slot[i].id == inst)
-            return 1;
-    return 0;
+    return m_inst_pad(k, inst) == pad;
 }
 
 static int pad_others(const fd_clip *c, int s, int pitch)   /* another pad has a note on that step */
@@ -1797,20 +1789,20 @@ const uint8_t FD_PROJ_RGB[16][3] = { { 40, 40, 40 }, { 255, 0, 0 }, { 255, 70, 0
                                      { 0, 255, 255 }, { 0, 140, 255 }, { 0, 0, 255 }, { 90, 0, 255 }, { 170, 0, 255 }, { 255, 0, 200 }, { 255, 60, 110 }, { 255, 255, 255 } };
 const char *const FD_PROJ_COL[16] = { "NONE", "RED", "ORANGE", "AMBER", "YELLOW", "LIME", "GREEN", "MINT", "CYAN", "SKY", "BLUE", "INDIGO", "PURPLE", "PINK", "ROSE", "WHITE" };
 static const char *const GRAB_NAME[4] = { "1 BAR", "2 BARS", "4 BARS", "8 BARS" }, *const METRO_NAME[3] = { "QUIET", "NORMAL", "LOUD" };
-enum { ST_SPEECH, ST_METRO, ST_RECQ, ST_GRAB, ST_COUNT, ST_CLOCK, ST_PAGE, ST_REPORT, ST_ABOUT, ST_BETA, ST_SOUND, ST_EXIT, ST_N };
+enum { ST_SPEECH, ST_METRO, ST_RECQ, ST_GRAB, ST_COUNT, ST_CLOCK, ST_FM1, ST_PAGE, ST_REPORT, ST_ABOUT, ST_BETA, ST_SOUND, ST_EXIT, ST_N };
 static int setup_do(int row) { return row >= ST_PAGE; }  /* a row a press does something on, not a choice: the page, SAVE REPORT, the version, EXIT */
 static const char *const COUNT_NAME[3] = { "OFF", "1", "2" };
 void fd_page_addr(const char *s) { snprintf(C.page_addr, sizeof C.page_addr, "%s", s ? s : ""); }
-int c_more_pack(void) { return (C.set_grab & 3) | (C.set_recq & 1) << 2 | (C.set_metro & 3) << 3 | (C.set_count & 3) << 5 | (C.set_clock & 1) << 7 | 1 << 8; }
+int c_more_pack(void) { return (C.set_grab & 3) | (C.set_recq & 1) << 2 | (C.set_metro & 3) << 3 | (C.set_count & 3) << 5 | (C.set_clock & 1) << 7 | 1 << 8 | (C.set_fm1 & 1) << 9; }
 void c_more_set(int v)
 {
     if (v < 0 || !(v >> 8 & 1))
         v = 2 | 1 << 3 | 1 << 8;                        /* four bars, notes as played, the metronome as it was */
-    C.set_grab = v & 3, C.set_recq = v >> 2 & 1, C.set_metro = (v >> 3 & 3) % 3, C.set_count = (v >> 5 & 3) % 3, C.set_clock = v >> 7 & 1;
-    q_rec_quant(C.set_recq), d_click_level(C.set_metro), q_count_in(C.set_count), q_clock_out(C.set_clock);
+    C.set_grab = v & 3, C.set_recq = v >> 2 & 1, C.set_metro = (v >> 3 & 3) % 3, C.set_count = (v >> 5 & 3) % 3, C.set_clock = v >> 7 & 1, C.set_fm1 = v >> 9 & 1;
+    q_rec_quant(C.set_recq), d_click_level(C.set_metro), q_count_in(C.set_count), q_clock_out(C.set_clock), fd_host_fm1 = C.set_fm1;
 }
-static int setup_n(int row) { return row == ST_SPEECH || row == ST_METRO || row == ST_COUNT ? 3 : row == ST_RECQ || row == ST_CLOCK ? 2 : row == ST_GRAB ? 4 : 0; }
-static int setup_get(int row) { return row == ST_SPEECH ? P.speech % 3 : row == ST_METRO ? C.set_metro : row == ST_RECQ ? C.set_recq : row == ST_GRAB ? C.set_grab : row == ST_COUNT ? C.set_count : row == ST_CLOCK ? C.set_clock : 0; }
+static int setup_n(int row) { return row == ST_SPEECH || row == ST_METRO || row == ST_COUNT ? 3 : row == ST_RECQ || row == ST_CLOCK || row == ST_FM1 ? 2 : row == ST_GRAB ? 4 : 0; }
+static int setup_get(int row) { return row == ST_SPEECH ? P.speech % 3 : row == ST_METRO ? C.set_metro : row == ST_RECQ ? C.set_recq : row == ST_GRAB ? C.set_grab : row == ST_COUNT ? C.set_count : row == ST_CLOCK ? C.set_clock : row == ST_FM1 ? C.set_fm1 : 0; }
 static void setup_say2(int row, int changed);
 static void setup_say(int row) { setup_say2(row, 0); }
 /* changed: the value was just turned. Only the Speech setting's own change is said with speech off (core/say.c '!'):
@@ -1823,6 +1815,7 @@ static void setup_say2(int row, int changed)
     else if (row == ST_GRAB) say("Grab takes the last %s", C.set_grab == 0 ? "bar" : C.set_grab == 1 ? "2 bars" : C.set_grab == 2 ? "4 bars" : "8 bars");
     else if (row == ST_COUNT) say(C.set_count ? "Count in: %d bar%s. With Record on, Play is counted in" : "Count in: off", C.set_count, C.set_count == 1 ? "" : "s");
     else if (row == ST_CLOCK) say(C.set_clock ? "Clock out: on. The clock is sent as MIDI" : "Clock out: off");
+    else if (row == ST_FM1) say(C.set_fm1 ? "FM-1: on. Fever Dream looks for an FM-1 on Wi-Fi to play it from" : "FM-1: off");
     else if (row == ST_PAGE) say(C.page_addr[0] ? "Page: the page in a browser is at %s, while the Move is on Wi-Fi" : "Page: this one serves no page", C.page_addr);
     else if (row == ST_REPORT) say("Save report: one file of this project and the log, to attach to a report of a fault. Press to save it");
     else if (row == ST_ABOUT) {                         /* the version, and the commit a letter at a time, as it is read out to someone */
@@ -1853,6 +1846,7 @@ static void setup_put(int row, int v)
     else if (row == ST_RECQ) C.set_recq = v, cmd(FC_HOST_SET, -1, -1, 0, v, 0, 0);
     else if (row == ST_COUNT) C.set_count = v, cmd(FC_HOST_SET, -1, -1, 2, v, 0, 0);
     else if (row == ST_CLOCK) C.set_clock = v, cmd(FC_HOST_SET, -1, -1, 3, v, 0, 0);
+    else if (row == ST_FM1) C.set_fm1 = v, cmd(FC_HOST_SET, -1, -1, 4, v, 0, 0);
     else C.set_grab = v;
     setup_say2(row, 1);
 }
@@ -2063,6 +2057,7 @@ void c_ov_item(int i, char *out, int cap)
         else if (i == ST_GRAB) snprintf(out, (size_t)cap, "GRAB %s", GRAB_NAME[C.set_grab & 3]);
         else if (i == ST_COUNT) snprintf(out, (size_t)cap, "COUNT IN %s", COUNT_NAME[C.set_count % 3]);
         else if (i == ST_CLOCK) snprintf(out, (size_t)cap, "CLOCK OUT %s", C.set_clock ? "ON" : "OFF");
+        else if (i == ST_FM1) snprintf(out, (size_t)cap, "FM-1 %s", C.set_fm1 ? "ON" : "OFF");
         else if (i == ST_PAGE) snprintf(out, (size_t)cap, "PAGE");
         else if (i == ST_REPORT) snprintf(out, (size_t)cap, "SAVE REPORT");
         else if (i == ST_ABOUT) snprintf(out, (size_t)cap, "VERSION %s", fd_version());
@@ -2170,9 +2165,9 @@ int c_ov_split(int i, char *lab, int lcap, char *val, int vcap)
         return 1;
     }
     if (C.ov == OV_SETUP && !setup_do(i)) {
-        static const char *const L[8] = { "SPEECH", "METRO", "REC QUANT", "GRAB", "COUNT IN", "CLOCK OUT", "", "" };
+        static const char *const L[8] = { "SPEECH", "METRO", "REC QUANT", "GRAB", "COUNT IN", "CLOCK OUT", "FM-1", "" };
         snprintf(lab, (size_t)lcap, "%s", L[i & 7]);
-        snprintf(val, (size_t)vcap, "%s", i == ST_COUNT ? COUNT_NAME[C.set_count % 3] : i == ST_CLOCK ? (C.set_clock ? "ON" : "OFF") : i == ST_SPEECH ? SPEECH_NAME[P.speech % 3] : i == ST_METRO ? METRO_NAME[C.set_metro % 3] : i == ST_RECQ ? (C.set_recq ? "ON" : "OFF") : GRAB_NAME[C.set_grab & 3]);
+        snprintf(val, (size_t)vcap, "%s", i == ST_COUNT ? COUNT_NAME[C.set_count % 3] : i == ST_CLOCK ? (C.set_clock ? "ON" : "OFF") : i == ST_FM1 ? (C.set_fm1 ? "ON" : "OFF") : i == ST_SPEECH ? SPEECH_NAME[P.speech % 3] : i == ST_METRO ? METRO_NAME[C.set_metro % 3] : i == ST_RECQ ? (C.set_recq ? "ON" : "OFF") : GRAB_NAME[C.set_grab & 3]);
         return 1;
     }
     if (C.ov == OV_MACRO && i == 1) {
@@ -2360,7 +2355,9 @@ static void ov_say(void)
     else if (C.ov == OV_LIB && C.lib_kit == 2 && C.ov_sel >= C.lib_mine)
         say("%s, a %s's rack. This track is %s", C.browse[C.ov_sel % NBROWSE], T()->type == TY_SYNTH ? "kit" : "synth", T()->type == TY_SYNTH ? "a synth" : "a kit");
     else if (C.ov == OV_LIB && !C.lib_kit && C.lib_tone && C.ov_sel >= C.lib_mine)
-        say("%s, a factory sound", b);                       /* one of the Move's own, after the person's */
+        say("%s, a factory sound", b);
+    else if (C.ov == OV_LIB && !C.lib_kit && C.lib_fxk && C.ov_sel >= C.lib_mine)
+        say("%s, a factory preset", b);                       /* one of the Move's own, after the person's */
     else if (C.ov == OV_PMENU && C.ov_sel == 0)
         say("Project %s", b);
     else if (C.ov == OV_PROJ && C.ov_sel < C.nbrowse && !strcmp(C.browse[C.ov_sel % NBROWSE], st_project_name()))
@@ -2769,7 +2766,7 @@ static void ov_open(int ov)
     case OV_FX: {                                       /* every kind of effect there is, the engine's own and those from outside */
         int k;
         for (C.ov_n = 0, k = 1; k < 128 && C.ov_n < 48; k++)
-            if (r_type_ins(k)) {
+            if (r_type_ins(k) && !r_retired(k)) {       /* (not one retired after the review of the effects) */
                 if (C.fx_at >= 0 && T()->ins[C.fx_at] == k)
                     C.ov_sel = C.ov_n;                  /* replacing: the list opens on the one that is there */
                 C.fx_kind[C.ov_n++] = (uint8_t)k;
@@ -2836,7 +2833,7 @@ static void ov_open(int ov)
         int k, n = 0;
         C.ov_sel = P.ret[bus] % 3;
         for (k = 1; k < 128 && n < 48; k++)
-            if (r_type_ins(k)) {
+            if (r_type_ins(k) && !r_retired(k)) {
                 if (P.ret_ins[bus] == k)
                     C.ov_sel = 3 + n;
                 C.fx_kind[n++] = (uint8_t)k;
@@ -3213,6 +3210,13 @@ static void lib_open(int kit, int place)
         int i;
         for (i = 0; i < m_preset_n(T()->engine) && C.nbrowse < NBROWSE; i++)
             snprintf(C.browse[C.nbrowse++], 160, "%s", m_preset_name(T()->engine, i));
+    }
+    C.lib_fxk = 0;
+    if (!kit && place >= 0 && place < FD_PLACE_MFX && dev_fx_preset_n(T()->ins[place & (FD_NINS - 1)])) {    /* an effect's factory presets, after the person's own (ECHO's CAT DELAY) */
+        int i;
+        C.lib_fxk = T()->ins[place & (FD_NINS - 1)];
+        for (i = 0; i < dev_fx_preset_n(C.lib_fxk) && C.nbrowse < NBROWSE; i++)
+            snprintf(C.browse[C.nbrowse++], 160, "%s", dev_fx_preset_name(C.lib_fxk, i));
     }
     if (!C.nbrowse) {
         toast(kit == 2 ? "NO RACKS" : kit ? "NO KITS" : "NO PRESETS", "SAVE ONE");
@@ -4041,6 +4045,24 @@ static void ov_press(void)
             }
             return;
         }
+        if (!C.lib_kit && C.lib_fxk && C.ov_sel >= C.lib_mine) {      /* an effect's factory preset: in the engine, not in a file; loaded as a file's is */
+            size_t n = 0;
+            char *text;
+            if (forget) {
+                toast("FACTORY", "IT STAYS");
+                say("%s is a factory preset. It cannot be forgotten", shown);
+                return;
+            }
+            C.ov = OV_NONE;
+            text = st_fx_preset_text(C.lib_fxk, C.ov_sel - C.lib_mine, &n);
+            if (text && cmdq(FC_PRESET_LOAD, C.trk, -1, -1, C.lib_place, 0, 0, 0, text, (int)n)) {
+                msg("LOADED", shown);
+                say("Loaded %s on track %d", shown, C.trk + 1);
+            } else
+                refused();
+            free(text);
+            return;
+        }
         if (forget && moves) {                          /* one of the Move's own: nothing of the Move's is taken away */
             toast("THE MOVE'S", "IT STAYS");
             say("%s is one of the Move's own kits. It cannot be forgotten", shown);
@@ -4619,6 +4641,7 @@ static void scene_launch(int sc)
     say(any ? "Scene %d queued" : "Scene %d: all clips stop", sc + 1);
 }
 
+static int16_t g_sess_held[32];                         /* a session pad held on a clip it launched: one more than its track * 16 + clip; its release is the clip's (a GATE's stops it) */
 static void session_pad(int pad, int vel)
 {
     const int t = pad % 8, sc = C.scene_top + 3 - pad / 8;
@@ -4656,13 +4679,28 @@ static void session_pad(int pad, int vel)
         say("Track %d stops", t + 1);
         return;
     }
-    if (dbl(&C.last_pad_click, &C.t_pad_click, pad)) {  /* the same thing sooner: launched now */
-        cmd(FC_LAUNCH, t, sc, 3, 0, 0, 0);
-        say("Clip %d now", sc + 1);
-    } else {
-        cmd(FC_LAUNCH, t, sc, 2, 0, 0, 0);
-        say(Q.playing ? "Clip %d queued" : "Clip %d", sc + 1);
+    {                                                   /* a press of the clip: what it does is its MODE (docs/mockups/session/NOTES.md 2) */
+        const int was = Q.tr[t].clip == sc && Q.tr[t].queued == -1 && Q.playing;
+        if (pad >= 0 && pad < 32)
+            g_sess_held[pad] = (int16_t)(t * 16 + sc + 1);
+        if (dbl(&C.last_pad_click, &C.t_pad_click, pad)) {      /* the same thing sooner: launched now */
+            cmd(FC_LAUNCH, t, sc, 3 | 8, 0, 0, 0);
+            say(Q.tr[t].queued == -2 ? "Track %d stops" : "Clip %d now", Q.tr[t].queued == -2 ? t + 1 : sc + 1);
+        } else {
+            cmd(FC_LAUNCH, t, sc, 2 | 8, 0, 0, 0);
+            if (was && Q.tr[t].queued == -2)
+                say("Track %d stops", t + 1);
+            else
+                say(Q.playing ? "Clip %d queued" : "Clip %d", sc + 1);
+        }
     }
+}
+static void session_pad_up(int pad)
+{
+    if (pad < 0 || pad >= 32 || !g_sess_held[pad])
+        return;
+    cmd(FC_LAUNCH, (g_sess_held[pad] - 1) / 16, (g_sess_held[pad] - 1) % 16, 2 | 16, 0, 0, 0);
+    g_sess_held[pad] = 0;
 }
 
 static void session_step_down(int i)
@@ -5068,16 +5106,14 @@ int c_tone_pair(const fd_target *g, char *num, char *sp)
     return 1;
 }
 
-/* a value's label on the screen: its own, but SCOPE's SHAPE in FEVER DREAM, which is its SCENE (docs/M0-AUDIT.md 166) */
+/* a value's label on the screen: its own, but SCOPE's in a kind that gives it a meaning of its own: its SHAPE in FEVER
+ * DREAM is its SCENE (docs/M0-AUDIT.md 166), and so on, by the engine's table (devices.c fd_sc_label: docs/mockups/fx/NOTES.md) */
 const char *c_par_label(const fd_target *g)
 {
     const int s = DV_INS_SLOT(g->dv);
-    if (s >= 0 && g->track >= 0 && g->track < FD_NT && P.t[g->track].ins[s] == IN_SCOPE && g->p->id == SC_SHAPE && (int)lroundf(P.t[g->track].insp[s][SC_KIND]) == SC_FEVER)
-        return "SCENE";
-    if (s >= 0 && g->track >= 0 && g->track < FD_NT && P.t[g->track].ins[s] == IN_SCOPE && (int)lroundf(P.t[g->track].insp[s][SC_KIND]) == SC_LIGHT && (g->p->id == SC_SHAPE || g->p->id == SC_ART))
-        return g->p->id == SC_SHAPE ? "LIGHT" : "FILM";         /* (LIGHTHOUSE's own names for them: 169) */
-    if (s >= 0 && g->track >= 0 && g->track < FD_NT && P.t[g->track].ins[s] == IN_SCOPE && (int)lroundf(P.t[g->track].insp[s][SC_KIND]) == SC_ZOE && (g->p->id == SC_SHAPE || g->p->id == SC_ART || g->p->id == SC_TRIG || g->p->id == SC_CHAN || g->p->id == SC_GAIN))
-        return g->p->id == SC_SHAPE ? "LOOP" : g->p->id == SC_ART ? "CUT" : g->p->id == SC_TRIG ? "HITS" : g->p->id == SC_CHAN ? "MORPH" : "PIXEL";       /* (and ZOETROPE's: 170; the last three are WAVE's TRIGGER, CHANNEL and GAIN, which it has no use for) */
+    const char *w;
+    if (s >= 0 && g->track >= 0 && g->track < FD_NT && P.t[g->track].ins[s] == IN_SCOPE && (w = fd_sc_label((int)lroundf(P.t[g->track].insp[s][SC_KIND]), g->p->id)))
+        return w;
     return g->p->label;
 }
 /* EVIL GENIUS: a chord on a pitch moves by whole octaves, so its DEPTH is worded as the RANGE it is ("UP 2", docs/DEVICES-PLAN.md 5.5) */
@@ -5178,6 +5214,101 @@ int c_e8(int t)                                         /* the effect's slot whe
     if (C.ov || !C.indev[t] || sl < 0 || P.t[t].ins[sl] != IN_EQ8 || C.mode != MODE_NOTE || C.mixer || C.tset || C.trig_view || C.pads_view)
         return -1;
     return C.page[t][C.dev[t]] == 0 ? sl : -1;
+}
+/* PULSE GATE's page (docs/mockups/fx/NOTES.md): its PATTERN is on the step buttons, lit where a step lets the sound
+ * through. A quick click opens or shuts that step, at its release; a hold is the clip's step, as anywhere (its locks
+ * by the knobs), and Shift, Copy, Delete and pads held do what they do elsewhere */
+int c_pgate(int t)
+{
+    const int sl = DV_INS_SLOT(C.dev[t]);
+    if (C.ov || !C.indev[t] || sl < 0 || P.t[t].ins[sl] != IN_GATE || C.mode != MODE_NOTE || C.mixer || C.tset || C.trig_view || C.pads_view || c_loop_mode())
+        return -1;
+    return sl;
+}
+/* STUTTER's page (docs/mockups/fx/NOTES.md, the owner's answer): a pad held catches the sound and loops it, letting go
+ * lets the sound back; with LATCH on, a press turns HOLD on or off and letting go does nothing. Any of the 32 pads,
+ * and while the page is in front they play no notes; elsewhere the pads are as they always are. A pad's release is
+ * STUTTER's if its press was, wherever the Move has gone since */
+int c_stut(int t)
+{
+    const int sl = DV_INS_SLOT(C.dev[t]);
+    if (C.ov || !C.indev[t] || sl < 0 || P.t[t].ins[sl] != IN_STUTTER || C.mode != MODE_NOTE || C.mixer || C.tset || C.trig_view || C.pads_view || c_loop_mode() || C.grab || C.sampling)
+        return -1;
+    return sl;
+}
+static uint32_t g_stut_pads;                            /* the pads held down on STUTTER's page */
+static struct { int8_t t; uint32_t id; } g_stut_of[32];     /* .. and whose each is: a track and the STUTTER's own id, so that it is
+                                                         * found where it is when the pad is let go (moved; another pad on another
+                                                         * STUTTER meanwhile), and nothing is when it is gone */
+static void stut_set(int t, int sl, int on)
+{
+    param(t, DV_OF_SLOT(sl), 0, on ? 1.0f : 0.0f, -1);
+    toast("STUTTER", on ? "ON" : "OFF");
+    say("Stutter %s", on ? "on" : "off");
+}
+static void stut_pad(int t, int sl, int pad)
+{
+    const int on = P.t[t].insp[sl][0] > 0.5f, latch = P.t[t].insp[sl][1] > 0.5f;
+    g_stut_pads |= 1u << (pad & 31);
+    g_stut_of[pad & 31].t = (int8_t)t, g_stut_of[pad & 31].id = P.t[t].id_ins[sl];
+    if (latch)
+        stut_set(t, sl, !on);
+    else if (!on)
+        stut_set(t, sl, 1);
+}
+static int stut_pad_up(int pad)                         /* 1: the pad was STUTTER's */
+{
+    const uint32_t b = 1u << (pad & 31);
+    const int t = g_stut_of[pad & 31].t;
+    const uint32_t id = g_stut_of[pad & 31].id;
+    int i, sl;
+    if (!(g_stut_pads & b))
+        return 0;
+    g_stut_pads &= ~b;
+    for (i = 0; i < 32; i++)
+        if ((g_stut_pads >> i & 1u) && g_stut_of[i].t == t && g_stut_of[i].id == id)
+            return 1;                                   /* another pad still holds the same one */
+    for (sl = 0; sl < FD_NINS && id; sl++)
+        if (P.t[t].id_ins[sl] == id && P.t[t].ins[sl] == IN_STUTTER) {
+            if (P.t[t].insp[sl][1] <= 0.5f && P.t[t].insp[sl][0] > 0.5f)
+                stut_set(t, sl, 0);                    /* the last pad on it let go, without LATCH: the sound comes back */
+            break;
+        }
+    return 1;
+}
+int c_stut_held(int pad) { return (g_stut_pads >> (pad & 31)) & 1u; }
+static void note_step_down(int i);
+/* a step pressed on PULSE GATE's page where no clip's step is under it (an audio track, a dead step): only the
+ * pattern's, so it is kept here and not as C.step's press, which c_held_steps would count as a held clip step (a
+ * knob turned during it would go to a lock nobody can have). When it went down; 0: not down */
+static uint32_t g_pg_dn[16];
+static void pg_step_down(int i)
+{
+    const int t = C.trk;
+    if (P.t[t].type == TY_AUDIO || c_step_dead(t, c_clip(), C.spage[t] * 16 + i)) {     /* (no clip's step under it: only the pattern's) */
+        if (!C.copy.down && !C.del.down)
+            g_pg_dn[i] = C.now ? C.now : 1;
+        return;
+    }
+    note_step_down(i);
+}
+static void pg_step_up(int i)
+{
+    const int t = C.trk, sl = c_pgate(t);
+    btn *b = &C.step[i];
+    const int own = g_pg_dn[i] && C.now - g_pg_dn[i] < FD_HOLD_MS;     /* the pattern's own press, let go inside the window */
+    g_pg_dn[i] = 0;
+    if (((b->down && !b->used && !b->held) || own) && sl >= 0) {   /* a quick click: that step opened or shut */
+        const int pat = ((int)lroundf(P.t[t].insp[sl][6]) & 0xFFFF) ^ (1 << i), open = pat >> i & 1;
+        char w[12];
+        keep("PATTERN");
+        param(t, DV_OF_SLOT(sl), 6, (float)pat, -1);
+        g_keep = 0;
+        snprintf(w, sizeof w, "STEP %d", i + 1);
+        toast(w, open ? "OPEN" : "SHUT");
+        say("Step %d %s", i + 1, open ? "open" : "shut");
+    }
+    b->down = b->held = b->used = 0;
 }
 static const char *const E8_KNOB[8] = { "BAND", "ON", "TYPE", "FREQ", "GAIN", "Q", "SCALE", "OUT" };
 static void e8_band_of(int t, int sl, int *b, float *f, float *g)
@@ -6633,6 +6764,10 @@ static void pad_down(int pad, int vel)
         loop_pad(pad);
         return;
     }
+    if (c_stut(t) >= 0) {                               /* STUTTER's page: a pad holds it (stut_pad) */
+        stut_pad(t, c_stut(t), pad);
+        return;
+    }
     if (c_strum_pad(t, pad) != -1) {                    /* STRUM's chords and capo (docs/DEVICES-PLAN.md 5.4) */
         strum_pad(t, pad);
         return;
@@ -6810,6 +6945,9 @@ static void pad_press(int pad, int v)
 }
 static void pad_up(int pad)
 {
+    session_pad_up(pad);
+    if (stut_pad_up(pad))
+        return;
     if (C.padpitch[pad] >= 0 && g_press[pad])
         pad_press(pad, 0);
     if (C.padlay[pad]) {                                /* a layer played alone is let go */
@@ -7152,6 +7290,11 @@ static void on_note(int n, int vel)
             return;
         if (C.ov)
             return;
+        if (c_pgate(C.trk) >= 0) {                      /* PULSE GATE's page: the steps are its PATTERN */
+            if (vel) pg_step_down(i);
+            else pg_step_up(i);
+            return;
+        }
         if (C.mode == MODE_SESSION) {
             if (vel) session_step_down(i);
             else C.step[i].down = 0;
@@ -7475,4 +7618,65 @@ void c_describe(char *out, int cap)
              T()->mod[0], T()->mod[1], T()->mod[2], T()->mod[3], T()->mod[4], T()->mod[5], T()->mod[6], T()->mod[7], T()->modoff, T()->nmap, C.mapv,
              T()->nzone, T()->zsel, (int)T()->zone[T()->zsel % FD_NZONE][ZF_LO], (int)T()->zone[T()->zsel % FD_NZONE][ZF_HI], (int)T()->zone[T()->zsel % FD_NZONE][ZF_ROOT],     /* ZONES: how many, the chosen one, its keys */
              (int)lroundf(md_expr(C.trk, XS_PRESS) * 127));      /* the hand's pressure on the chosen track (JUNE, docs/DEVICES-PLAN.md 5.1) */
+}
+
+/* ------------------------------------------------------------------ the FM-1 control surface (core/fm1.c) */
+/* What the FM-1's views ask of the controls that the Move's own buttons have no number for: a command as the controls
+ * give one (a refusal shown and said as theirs is), a device's value, and the track's macros */
+int c_fm1_cmd(int op, int t, int c, int a, int b, int d, float v) { return cmd(op, t, c, a, b, d, v); }
+int c_fm1_param(int t, int dv, int id, float v) { return param(t, dv, id, v, -1); }
+void c_fm1_macros(void) { mac_enter(); }
+/* the FM-1's map, round 2 (docs/mockups/fm1, 13 December 2026): F1 + a second black key puts the device copied there;
+ * F3 (OCT- and OCT+ together) ends every note now; CHORALROOT's chord keys from its layout on the keys */
+void c_fm1_dev_paste(int dv)
+{
+    const int ins = DV_INS_SLOT(dv), mfx = DV_MFX_SLOT(dv), mod = DV_MOD_SLOT(dv);
+    dev_paste(ins >= 0 ? ins : mfx >= 0 ? FD_PLACE_MFX + mfx : mod >= 0 ? FD_PLACE_MOD + mod : -1);
+}
+void c_fm1_panic(void)
+{
+    for (int t = 0; t < FD_NT; t++)
+        q_hush(t);
+    say("All notes off");
+}
+void c_fm1_cr_key(int t, int sl, int i, int down) { cr_key(t, sl, i, down); }
+void c_fm1_dev_power(int dv) { device_power(dv); }
+int c_fm1_browse(int tab)
+{
+    /* the FM-1's BROWSE, its tabs (the mock-up's): 0 SYNTHS, what the track's instrument can be; 1 KITS; 2 FX, one
+     * more effect at the end of the chain; 3 MIDI FX, one more MIDI effect; 4 PRESETS, the instrument's (the Move's
+     * own lists) */
+    const int ty = T()->type;
+    if (C.ov)
+        C.ov = OV_NONE;
+    switch (tab) {
+    case 0: if (ty == TY_SYNTH) ov_open(OV_ENGINE); else ov_open(OV_TYPE); break;
+    case 1: lib_open(1, -1); break;
+    case 2: C.fx_at = -1, ov_open(OV_FX); break;
+    case 3: C.fx_at = -1, ov_open(OV_MFX); break;
+    default: lib_open(0, -1); break;
+    }
+    return C.ov != OV_NONE;
+}
+int c_fm1_dev_list(int dv, int presets)
+{
+    /* a device's key held on the FM-1: ALGORITHM opens what can take its place, PRESETS its presets; the Move's own
+     * lists, as its options' REPLACE and LOAD PRESET open them. 0: that device has no such list */
+    const int t = C.trk, ins = DV_INS_SLOT(dv), mfx = DV_MFX_SLOT(dv), mod = DV_MOD_SLOT(dv), ty = T()->type;
+    C.dev[t] = dv, C.indev[t] = 0;
+    if (presets) {
+        if (ins >= 0) lib_open(0, ins);
+        else if (mfx >= 0) lib_open(0, FD_PLACE_MFX + mfx);
+        else if (dv == DV_SOUND && (ty == TY_SYNTH || ty == TY_SAMPLER)) lib_open(0, -1);
+        else if (dv == DV_SOUND && ty == TY_KIT) lib_open(1, -1);
+        else return 0;
+        return C.ov != OV_NONE;
+    }
+    if (ins >= 0) C.fx_at = ins, ov_open(OV_FX);
+    else if (mfx >= 0) C.fx_at = mfx, ov_open(OV_MFX);
+    else if (mod >= 0) C.fx_at = mod, ov_open(OV_MOD);
+    else if (dv == DV_SOUND && ty == TY_SYNTH) ov_open(OV_ENGINE);
+    else if (dv == DV_SOUND) ov_open(OV_TYPE);
+    else return 0;
+    return C.ov != OV_NONE;
 }

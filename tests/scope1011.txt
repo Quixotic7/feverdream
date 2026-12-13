@@ -9,7 +9,7 @@ cc 14 1                 # the + after the sound
 expect dev=12
 tap 3
 expect ov=5
-cc 14 30                # past the engine's own eleven, Elasticat's seventeen, UTILITY and WIDTH: SCOPE
+cc 14 25                # past the engine's own ten, Elasticat's thirteen, UTILITY and WIDTH: SCOPE
 tap 3
 expect fx=1
 said SCOPE ADDED

@@ -97,7 +97,7 @@ static void session(void)
     cmd(FC_PARAM_SET, 0, 0, -1, -1, SM_TUNE, 3, (int)P.t[0].slot[5].id, 0.6f, 0, 0, 0);     /* a lock on one pad of a kit */
     cmd(FC_PARAM_SET, 2, -1, -1, -1, MX_PAN, -1, (int)P.t[2].id_mix, 0.3f, 0, 0, 0);        /* a value, its device named by id */
     C(FC_PARAM_UNLOCK, 1, 0, 1, 9, (int)P.t[1].id_ins[1], 0);
-    C(FC_INSERT_SET, 6, -1, 0, IN_TREM, 0, 0);          /* another kind of effect in a place: another device */
+    C(FC_INSERT_SET, 6, -1, 0, IN_EQ, 0, 0);            /* another kind of effect in a place: another device (TREMOLO until it was retired: an old project opens it as MOTION) */
     C(FC_INSERT_MOVE, 6, -1, 0, 2, 0, 0);
     cmd(FC_PARAM_SET, 0, -1, -1, -1, PS_ENTRY, -1, (int)P.t[0].slot[2].sid, 2, 0, 0, 0);     /* a kit pad's routing: where it enters the effects, */
     cmd(FC_PARAM_SET, 0, -1, -1, -1, PS_CHOKE, -1, (int)P.t[0].slot[3].sid, 1, 0, 0, 0);     /* its choke group, */
@@ -169,6 +169,14 @@ static void session(void)
     C(FC_CLIP_OP, 6, 5, 2, 0, 0, 0);
     C(FC_CLIP_COPY, 7, 2, 6, 6, 0, 0);
     C(FC_CLIP_OP, 6, 6, 3, 0, 0, 0);
+    C(FC_LAUNCH_AT, -1, -1, LAT_BEAT, 0, 0, 0);         /* how clips launch (docs/mockups/session/NOTES.md) .. */
+    C(FC_CLIP_LAUNCH, 7, 2, 0, CM_GATE, 0, 0);
+    C(FC_CLIP_LAUNCH, 7, 2, 2, CF_NEXT, 0, 0);
+    C(FC_CLIP_LAUNCH, 7, 2, 3, 4, 0, 0);
+    C(FC_SCENE_OP, -1, -1, 2, 0, 0, 0);                 /* .. and a scene's row copied, pasted, put in and taken out (rows the later commands leave alone) */
+    C(FC_SCENE_OP, -1, -1, 12, 1, 0, 0);
+    C(FC_SCENE_OP, -1, -1, 12, 2, 0, 0);
+    C(FC_SCENE_OP, -1, -1, 13, 3, 0, 0);
     cmd(FC_PAD_FILE, 3, -1, -1, -1, 2, 0, 0, 0, "builtin:7", 9, 0);
     C(FC_SPEECH, -1, -1, 2, 0, 0, 0);
     C(FC_LANE_SET, 4, 0, 2, 0, 7, 0);
@@ -248,6 +256,22 @@ static void session(void)
     C(FC_ARR_PUT, 0, -1, 4, 2, 5, 0);
     C(FC_ARR_MOVE, 1, -1, 3, 8, 3, 0);
     C(FC_ARR_DEL, 0, -1, 7, 0, 0, 0);
+    C(FC_ARR_LAY, 2, -1, 200, 24, 1, 4);                /* the timeline by sixteenths (docs/mockups/arranger/NOTES.md): an item half a bar in, a bar and a half long, a quarter into its clip */
+    C(FC_ARR_EDIT, 2, -1, 210, 3, 216, 0);              /* .. split, its left edge moved, duplicated, made longer, moved */
+    C(FC_ARR_EDIT, 2, -1, 220, 2, 218, 0);
+    C(FC_ARR_EDIT, 2, -1, 200, 4, 0, 0);
+    C(FC_ARR_EDIT, 2, -1, 200, 1, 12, 0);
+    C(FC_ARR_EDIT, 2, -1, 300, 0, 320, 0);
+    C(FC_ARR_LAY, 2, -1, 400, 16, 1, 0);                /* .. an item made its own, its own clip changed, duplicated (a clip of its own too), and that one linked again */
+    C(FC_ARR_EDIT, 2, -1, 400, 6, 0, 0);
+    C(FC_NOTE_TOGGLE, 2, FD_NC, 3, 70, 0, 0);
+    C(FC_ARR_EDIT, 2, -1, 400, 4, 0, 0);
+    C(FC_ARR_EDIT, 2, -1, 416, 7, 0, 0);
+    C(FC_ARR_GRID, -1, -1, 2, 3, 0, 0);                 /* .. the arrange view's GRID and zoom (audit 183) */
+    C(FC_TRACK_ARM, 2, -1, 1, 0, 0, 0);                 /* .. a track armed as well (docs/mockups/arm/NOTES.md) */
+    C(FC_ARR_VIEW, 1, -1, 0, 0, 0, 0);                  /* .. and how a track's lanes show: shown, PAN too, LEVEL taller */
+    C(FC_ARR_VIEW, 1, -1, 1, 1, 1, 0);
+    C(FC_ARR_VIEW, 1, -1, 2, 0, 36, 0);
     C(FC_ARR_LANE, 1, -1, 0, MX_LEVEL, 16, 0.5f);         /* a point of a lane on the timeline, and how a clip's lane of the mixer plays (docs/M0-AUDIT.md 154) */
     C(FC_ARR_LANE, 1, -1, 0, MX_LMUTE, 24, 1.0f);
     C(FC_LANE_MODE, 1, 0, MX_LEVEL, LANE_GLIDE, (int)P.t[1].id_mix, 0);
@@ -391,10 +415,10 @@ int main(void)
         C(FC_ARR_PUT, 6, -1, 0, 2, 0, 0);
         bad += fd_rev() != rev + 4;
         fd_dirty_take(&dirt);
-        snprintf(why, sizeof why, "clip %x track %x project %d arrangement %x all %d", dirt.clip[2], dirt.track, dirt.project, dirt.arr, dirt.all);
-        ok("the revision counts changes, and what changed is named", !bad && dirt.clip[2] == 1u << 3 && dirt.track == 1u << 5 && dirt.project == 1 && dirt.arr == 1u << 6 && !dirt.all, why);
+        snprintf(why, sizeof why, "clip %x track %x project %d arrangement %x all %d", (unsigned)dirt.clip[2][0], dirt.track, dirt.project, dirt.arr, dirt.all);
+        ok("the revision counts changes, and what changed is named", !bad && dirt.clip[2][0] == 1u << 3 && !dirt.clip[2][1] && dirt.track == 1u << 5 && dirt.project == 1 && dirt.arr == 1u << 6 && !dirt.all, why);
         fd_dirty_take(&dirt);
-        ok("asking what changed clears it", !dirt.track && !dirt.project && !dirt.clip[2] && !dirt.arr, "");
+        ok("asking what changed clears it", !dirt.track && !dirt.project && !FD_DIRTY_ANY(dirt, 2) && !dirt.arr, "");
     }
 
     /* undo still works through commands, and tells the client to take everything again */

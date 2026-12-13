@@ -972,7 +972,9 @@ As Move [9.5], with RemoteFM1's refinements, which the owner judges right (secti
 - **Quick click on an empty step**: it gets *the last notes*: the last step entered or edited, else the last pad
   chord, else the root. No pad needs holding. The pads show the last notes in the track colour, so what a click will
   enter is visible before it is made.
-- **Quick click on a step with notes**: cleared [M]. Both act at the release (section 1.1).
+- **Quick click on a step with notes**: cleared [M], whole: its notes, its values and its locks. It is not a switch
+  that keeps them for the next click. On a kit the step is the chosen pad's: its note and the pad's own locks go, and
+  another pad's note there stays with the step's values. The page does the same. Both act at the release (section 1.1).
 - **A hold never clears a step.** With the transport stopped it plays the step, so a step can be auditioned.
 - Only Play starts and stops the transport. (Move starts it on the first note in an empty clip; this is RemoteFM1's
   rule and a small departure.)

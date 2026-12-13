@@ -1,0 +1,38 @@
+# PULSE GATE's page on an audio track, or over a dead step (review of the FX build, fault 2): a step pressed there is
+# only the pattern's. Held past the window it is not a held clip step: a knob turned meanwhile turns the gate's own
+# value and writes no lock, and the step let go after the hold leaves the pattern as it is.
+speech 1
+tap 42                  # track 2, a synth ..
+wait 1200
+cc 49 127               # .. made an audio track (Shift + Step 4, down to AUDIO)
+step 4
+cc 49 0
+cc 14 3
+tap 3
+expect type=3
+wait 1300
+cc 14 1                 # the + after the sound
+tap 3
+cc 14 6                 # PULSE GATE
+tap 3
+expect fx=1
+wait 1300
+tap 3                   # into it: its page
+expect in=1
+expect page=0
+step 5                  # a quick click still shuts a step
+said Step 5 shut
+led note 20 79
+hold 3 400              # a hold past the window ..
+cc 71 1                 # .. and knob 1 turned meanwhile (a stepped knob: six clicks a step): the gate's RATE, no lock
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+said Gate Rate: 1/16T
+expect nl=0
+note 18 0               # let go: the pattern as it was
+led note 18 120
+nosaid
+expect nl=0

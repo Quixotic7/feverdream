@@ -21,8 +21,8 @@
 #include <math.h>
 #include <string.h>
 
-#define FV_MAXW 128
-#define FV_MAXH 64
+#define FV_MAXW 320                     /* (the FM-1's VIEW asks 301 by 120: fd_artfine) */
+#define FV_MAXH 128
 static struct {
     int key, on;
     uint8_t a, b, was;                  /* the painting it is, the one it is becoming, the one before */
@@ -115,6 +115,9 @@ const uint8_t *fever_levels(int key, int W, int H, const float *v, const float *
     const int sc0 = (int)(p[SC_SHAPE] + 0.5f), sc = sc0 < 0 ? 0 : sc0 > 1 + SC_SCENES ? 1 + SC_SCENES : sc0, nx = (int)v[SC_FNEXT];
     int i, j, leave = 0, go = -1;
     W = W < 8 ? 8 : W > FV_MAXW ? FV_MAXW : W, H = H < 8 ? 8 : H > FV_MAXH ? FV_MAXH : H;
+    /* finer (fd_artfine): the same picture as the Move's WV by HV, its dots at fractions of the Move's */
+    const int fine = fd_artfine.wv > 0, c0 = fine && fd_artfine.c0 > 0 ? fd_artfine.c0 : 0, c1 = fine && fd_artfine.c1 < W ? fd_artfine.c1 : W;
+    const float WV = fine ? fd_artfine.wv : (float)W, HV = fine ? fd_artfine.hv : (float)H, kx = WV / (float)W, ky = HV / (float)H;
     if (!SIN[64])
         for (i = 0; i < 256; i++)
             SIN[i] = sinf((float)i * (6.2831853f / 256.0f));
@@ -174,18 +177,18 @@ const uint8_t *fever_levels(int key, int W, int H, const float *v, const float *
     }
     if (F.rit) env = fsin(3.14159265f * clamp01(F.ritt / RITLEN));
     z = smooth(F.m);
-    pan = (float)(FV_H - H > 0 ? FV_H - H : 0) * (0.5f + 0.5f * fsin(F.mo * 0.21f));       /* the painting is taller than the screen: it drifts up and down it */
+    pan = (FV_H - HV > 0 ? (float)FV_H - HV : 0) * (0.5f + 0.5f * fsin(F.mo * 0.21f));       /* the painting is taller than the screen: it drifts up and down it */
     zoom = 1 - 0.05f * level - 0.09f * F.pulse;
-    cx = (float)W * 0.5f, cy = (float)H * 0.5f;
+    cx = WV * 0.5f, cy = HV * 0.5f;
     {
-        const float e = F.ev, c = mad * 0.95f * (1 + (F.rit == 3 ? 2 * env : 0)), sx0 = (float)FV_W / (float)W, t = F.mo;
-        const float rr = F.ring * (float)W * 0.6f, shake = F.rit == 2 ? 2.5f * env * fsin(t * 38) : 0;
-        const float eo = F.rit == 1 ? env : 0, ex = cx, ey = (float)H * 0.3f, ew = (float)W * 0.13f, eh = (float)H * 0.2f * eo;
+        const float e = F.ev, c = mad * 0.95f * (1 + (F.rit == 3 ? 2 * env : 0)), sx0 = (float)FV_W / WV, t = F.mo;
+        const float rr = F.ring * WV * 0.6f, shake = F.rit == 2 ? 2.5f * env * fsin(t * 38) : 0;
+        const float eo = F.rit == 1 ? env : 0, ex = cx, ey = HV * 0.3f, ew = WV * 0.13f, eh = HV * 0.2f * eo;
         for (j = 0; j < H; j++) {
-            const float y2 = 2 * (float)j, rowx = fsin(y2 * 0.087f + e * 0.72f) * 1.8f + mid * fsin(y2 * 0.16f + e * 2) * 2;
-            for (i = 0; i < W; i++) {
-                const float x2 = 2 * (float)i;
-                float x = (float)i, y = (float)j, dx, dy, a, b, o, w, d;
+            const float fj = fine ? ((float)j + 0.5f) * ky - 0.5f : (float)j, y2 = 2 * fj, rowx = fsin(y2 * 0.087f + e * 0.72f) * 1.8f + mid * fsin(y2 * 0.16f + e * 2) * 2;
+            for (i = c0; i < c1; i++) {
+                const float fi = fine ? ((float)i + 0.5f) * kx - 0.5f : (float)i, x2 = 2 * fi;
+                float x = fi, y = fj, dx, dy, a, b, o, w, d;
                 if (F.rit == 3 && x > cx) x = cx - (x - cx) * env + (x - cx) * (1 - env) * (1 - env);      /* the fold into its mirror */
                 dx = c * 0.5f * (rowx + fsin(x2 * 0.047f - y2 * 0.058f + e * 0.39f) * 2.3f);
                 dy = c * 0.5f * (fsin(x2 * 0.065f + e * 0.51f + 1.5708f) * 1.8f + fsin(x2 * 0.037f + y2 * 0.065f - e * 0.55f) * 1.6f + bass * fsin(x2 * 0.09f + e) * 2);
@@ -198,15 +201,15 @@ const uint8_t *fever_levels(int key, int W, int H, const float *v, const float *
                 }
                 o = (a - 0.1f) * (1.7f + 0.5f * level) + 0.22f * F.pulse + 0.1f * high * fsin(x2 * 0.9f + y2 * 1.3f + t * 9);
                 if (F.pulse > 0.05f) {                  /* the ring going out */
-                    const float ddx = ((float)i - cx), ddy = ((float)j - cy) * 1.4f;
+                    const float ddx = (fi - cx), ddy = (fj - cy) * 1.4f;
                     d = sqrtf(ddx * ddx + ddy * ddy) - rr;
                     if (d > -2.5f && d < 2.5f) o += 0.7f * F.pulse * (1 - fabsf(d) / 2.5f);
                 }
                 if (eo > 0.02f) {                       /* the third eye: an almond, its edge lit, a pupil that looks where it looks */
-                    const float u = ((float)i - ex) / ew, q = eh > 0.5f ? ((float)j - ey) / eh : 9;
+                    const float u = (fi - ex) / ew, q = eh > 0.5f ? (fj - ey) / eh : 9;
                     const float in = u * u + q * q * (1 + 1.5f * u * u);
                     if (in < 1) {
-                        const float pu = ((float)i - ex - F.gz * ew * 0.4f) / (eh * 0.75f + 0.01f), pv = ((float)j - ey) / (eh * 0.75f + 0.01f);
+                        const float pu = (fi - ex - F.gz * ew * 0.4f) / (eh * 0.75f + 0.01f), pv = (fj - ey) / (eh * 0.75f + 0.01f);
                         o = in > 0.72f ? 1 : pu * pu + pv * pv < 0.5f ? 0 : 0.85f;
                     }
                 }

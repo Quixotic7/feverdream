@@ -331,6 +331,34 @@ int main(void)
         snprintf(d, sizeof d, "%d bursts, the furthest %ld frames from its beat (a beat at 90 is 29400; a grain may start 256 either side)", n, worst);
         ok("WARP keeps each beat of the sound on the clip's beat", n >= 11 && worst <= 700, d);
     }
+    {                                                   /* FOR: DRUMS' short grain smears a hit less far than TONES' long one (docs/reviews/DECISIONS.md) */
+        double late[2];
+        int f;
+        for (f = 0; f < 2; f++) {                       /* of each burst's sound, how much comes more than 600 frames (14 ms) after it starts: the burst itself is gone by then */
+            double sum = 0;
+            int cnt = 0;
+            long j;
+            fresh(90);
+            C(FC_AUDIO_CLIP, AT, 0, 0, 1, 0, 0);
+            set(AT, src(), LP_MODE, LM_WARP), set(AT, src(), LP_FOR, f ? 1 : 0);
+            go();
+            rec(8);
+            n = onsets(0, nout, peak(0, nout) * 0.2f, 2000, on, 64);
+            for (i = 0; i < n && on[i] + 6000 < nout; i++) {
+                double all = 0, after = 0;
+                for (j = on[i] - 200; j < on[i] + 6000; j++)
+                    all += (double)OUT[j] * OUT[j], after += j > on[i] + 600 ? (double)OUT[j] * OUT[j] : 0;
+                sum += after / all, cnt++;
+            }
+            late[f] = cnt ? 10 * log10(sum / cnt + 1e-12) : 0;
+        }
+        snprintf(d, sizeof d, "at 90 (the sound is 120): the sound of a hit later than 14 ms after it starts, %.1f dB of the hit with DRUMS, %.1f dB with TONES", late[0], late[1]);
+        ok("WARP FOR DRUMS smears a hit less far than TONES does", late[0] < late[1] - 3, d);
+    }
+    {                                                   /* TONES is the grain WARP always had: a project's LOOP sounds as it did */
+        fresh(120);
+        ok("LOOP's FOR comes as TONES, the grain WARP had before", P.t[AT].synth[LP_FOR] == 1, "");
+    }
 
     /* the searches of eight WARP clips spread over blocks, and the sound the same as when each searches when due
      * (docs/M0-AUDIT.md 129) */
@@ -503,7 +531,7 @@ int main(void)
         int k, edges = 0;
         long first = -1, lastedge = 0, worst = 0;
         K(FC_INSERT_ADD, AT, -1, -1, -1, IN_GATE, 0, 0);
-        set(AT, P.t[AT].id_ins[0], 0, 3);               /* 1/16 */
+        set(AT, P.t[AT].id_ins[0], 0, 6);               /* 1/16 (the sixth since the dotted lengths came into its list) */
         set(AT, P.t[AT].id_ins[0], 1, 1);
         set(AT, P.t[AT].id_ins[0], 2, 0.5f);
         set(AT, P.t[AT].id_ins[0], 3, 0);

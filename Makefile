@@ -23,19 +23,19 @@ FD_COMMIT ?= $(shell git rev-parse --short=7 HEAD 2>/dev/null || echo unknown)$(
 # .. and the beta it is: the newest beta-N tag at or before this commit, "N" built from the tag itself, "N+" with
 # changes after it (or not committed), empty before any beta. Shown under the version in the Move's settings
 FD_BETA ?= $(shell sh scripts/beta.sh)
-PLAT_SRC := $(if $(filter move,$(TARGET)),plat/move/plat_move.c plat/move/voice.c plat/net/net.c plat/net/serve.c,plat/sim/plat_sim.c)
+PLAT_SRC := $(if $(filter move,$(TARGET)),plat/move/plat_move.c plat/move/voice.c plat/net/net.c plat/net/serve.c plat/fm1/fm1link.c plat/fm1/fm1pipe.c plat/fm1/rfm_wire.c,plat/sim/plat_sim.c)
 BIN := $(if $(filter move,$(TARGET)),feverdream-host,fd-sim)
 # The Move's program is linked the ordinary way, not as one self-contained file: it loads devices from outside as
 # libraries while it runs, and that is only safe against the Move's own C library (docs/M0-AUDIT.md 24, 25)
 LIBS := -lm -lpthread $(if $(filter move,$(TARGET)),-lrt -ldl,)
 OBJ := $(addprefix $(B)/,$(notdir $(CORE_SRC:.c=.o) $(PLAT_SRC:.c=.o)))
-vpath %.c core plat/move plat/sim plat/net
+vpath %.c core plat/move plat/sim plat/net plat/fm1
 
 # GRIII's maps (docs/DEVICES-PLAN.md 11.6): the table is exactly what tools/griii_maps.py makes
 griii-maps-test:
 	@python3 tools/griii_maps.py | cmp -s - core/griii_maps.h && echo "ok   GRIII's maps are what tools/griii_maps.py makes" || (echo "FAIL core/griii_maps.h is not what tools/griii_maps.py makes"; exit 1)
 
-.PHONY: griii-maps-test lock-test FORCE sim test move package clean web serve serve-lan web-test golden golden-update golden-wav bench bench-devices bench-move strum-test evil-test cmd-test seq-test audio-test rec-test route-test res-test lofi-test basics-test voice-test power-test dev-test sounds-test lib-test multi-test tone-test elasti-test june-test quartet-test waves-test mfx-test mod-test live-test report-test notice-test same-test check host host-test move-check
+.PHONY: fm1-wire-test fm1-test fm1-link-test fm1-relay-test griii-maps-test lock-test FORCE sim test move package clean web serve serve-lan web-test golden golden-update golden-wav bench bench-devices bench-move strum-test evil-test cmd-test seq-test audio-test rec-test route-test res-test lofi-test basics-test fxfix-test fxfix-move ecfx-test fxctl-test newfx-test inst-test inst-move voice-test power-test dev-test sounds-test lib-test multi-test tone-test elasti-test june-test quartet-test waves-test mfx-test mod-test live-test report-test notice-test same-test check host host-test move-check
 sim:
 	$(MAKE) TARGET=sim build/sim/fd-sim
 
@@ -64,7 +64,7 @@ build/move/feverdream-heal: plat/move/heal.c | $(B)
 $(B):
 	mkdir -p $@
 $(B)/%.o: %.c $(wildcard core/*.h) $(wildcard plat/net/*.h) core/cmd.def Makefile | $(B)
-	$(CC) $(OPT) -std=gnu11 -Wall -Wextra -Icore -Iplat/net -c $< -o $@
+	$(CC) $(OPT) -std=gnu11 -Wall -Wextra -Icore -Iplat/net -Iplat/fm1 -c $< -o $@
 
 # the version and the commit, in one small file made again only when the commit changes
 $(B)/commit.txt: FORCE | $(B)
@@ -96,6 +96,31 @@ ENGINE_SRC := plat/web/web.c core/cmd.c core/view.c core/demo.c core/model.c cor
 # -ffp-contract=off: no fused multiply-adds, so the same arithmetic gives the same numbers however the compiler
 # arranges the code round it. Without it a change that only moved code could shift a recorded render by a hair.
 TOOL_CC = $(CC) -O2 -ffp-contract=off -std=gnu11 -Wall -Wextra -DFD_NO_FS -Icore -Itools
+
+# The FM-1 control surface (core/fm1.c) as a host drives it: its views, lights and words against the engine
+build/tools/fd-fm1test: tools/fm1test.c $(CORE_SRC) $(wildcard core/*.h) core/cmd.def
+	@mkdir -p build/tools
+	$(CC) -O2 -std=gnu11 -Wall -Wextra -Icore -Itools -o $@ tools/fm1test.c $(CORE_SRC) -lm -lpthread -lz
+fm1-test: build/tools/fd-fm1test
+	./build/tools/fd-fm1test
+
+# The FM-1 link (plat/fm1/fm1link.c) against a stand-in FM-1 on this computer: found, linked, played, dropped, back
+build/tools/fd-fm1linktest: tools/fm1linktest.c plat/fm1/fm1link.c plat/fm1/fm1pipe.c plat/fm1/rfm_wire.c $(CORE_SRC) $(wildcard core/*.h) $(wildcard plat/fm1/*.h) core/cmd.def
+	@mkdir -p build/tools
+	$(CC) -O2 -std=gnu11 -Wall -Wextra -Icore -Itools -o $@ tools/fm1linktest.c plat/fm1/fm1link.c plat/fm1/fm1pipe.c plat/fm1/rfm_wire.c $(CORE_SRC) -lm -lpthread
+# The page's side of an FM-1 on its computer (web/js/fm1relay.js): stand-in MIDI ports, no browser
+fm1-relay-test:
+	node web/fm1relay-test.mjs
+
+fm1-link-test: build/tools/fd-fm1linktest
+	./build/tools/fd-fm1linktest 2>/dev/null
+
+# The FM-1 control surface's wire layer (plat/fm1/rfm_wire.c, RemoteFM1 protocol 2): no engine, no sockets.
+build/tools/fd-fm1wiretest: tools/fm1wiretest.c plat/fm1/rfm_wire.c plat/fm1/rfm_wire.h
+	@mkdir -p build/tools
+	$(TOOL_CC) -o $@ tools/fm1wiretest.c plat/fm1/rfm_wire.c
+fm1-wire-test: build/tools/fd-fm1wiretest
+	./build/tools/fd-fm1wiretest
 
 build/tools/fd-golden: tools/golden.c tools/scenes.h $(ENGINE_SRC) $(wildcard core/*.h)
 	@mkdir -p build/tools
@@ -269,6 +294,59 @@ build/tools/fd-basicstest: tools/basicstest.c $(ENGINE_SRC) $(wildcard core/*.h)
 basics-test: build/tools/fd-basicstest
 	@build/tools/fd-basicstest
 
+# the effects' faults a review found, and their mending: each effect run alone on waves (docs/M0-AUDIT.md 172)
+build/tools/fd-fxfixtest: tools/fxfixtest.c $(ENGINE_SRC) $(wildcard core/*.h) $(wildcard core/third_party/elasticat/*.[ch]) core/cmd.def
+	@mkdir -p build/tools
+	$(TOOL_CC) -o $@ tools/fxfixtest.c $(ENGINE_SRC) -lm
+fxfix-test: build/tools/fd-fxfixtest
+	@build/tools/fd-fxfixtest
+# the Elasticat effects' controls added after the review of the effects (docs/mockups/fx/NOTES.md), measured, and an
+# old project's effects read back to sound as they did
+build/tools/fd-ecfxtest: tools/ecfxtest.c tools/scenes.h $(ENGINE_SRC) $(wildcard core/*.h) $(wildcard core/third_party/elasticat/*.[ch]) core/cmd.def
+	@mkdir -p build/tools
+	$(TOOL_CC) -o $@ tools/ecfxtest.c $(ENGINE_SRC) -lm
+ecfx-test: build/tools/fd-ecfxtest
+	@build/tools/fd-ecfxtest
+# the engine's own effects' controls added after the review of the effects (docs/mockups/fx/NOTES.md), and the Elasticat
+# ones' second round, measured; an old project's read back and played against the code that played it. With "cost": what they cost
+build/tools/fd-fxctltest: tools/fxctltest.c tools/scenes.h $(ENGINE_SRC) $(wildcard core/*.h) $(wildcard core/third_party/elasticat/*.[ch]) core/cmd.def
+	@mkdir -p build/tools
+	$(TOOL_CC) -o $@ tools/fxctltest.c $(ENGINE_SRC) -lm
+fxctl-test: build/tools/fd-fxctltest
+	@build/tools/fd-fxctltest
+# the four new effects (docs/mockups/fx/NOTES.md, New effects): GATE, STUTTER, RESONATOR, PITCH, measured, and what each costs
+build/tools/fd-newfxtest: tools/newfxtest.c tools/scenes.h $(ENGINE_SRC) $(wildcard core/*.h) core/cmd.def
+	@mkdir -p build/tools
+	$(TOOL_CC) -o $@ tools/newfxtest.c $(ENGINE_SRC) -lm
+newfx-test: build/tools/fd-newfxtest
+	@build/tools/fd-newfxtest
+# the instruments' faults a review found (docs/M0-AUDIT.md 173): the sampler's reading, the string's tuning, the drum
+# synth's edges and its pad struck again, FM's stray tones, STRUM's level
+build/tools/fd-insttest: tools/insttest.c tools/scenes.h $(ENGINE_SRC) $(wildcard core/*.h) core/cmd.def
+	@mkdir -p build/tools
+	$(TOOL_CC) -o $@ tools/insttest.c $(ENGINE_SRC) -lm
+inst-test: build/tools/fd-insttest
+	@build/tools/fd-insttest
+# can FM TONE play FM's five sounds the same? each converted to the nearest FM TONE sound, both measured (not in check)
+build/tools/fd-fmtonetest: tools/fmtonetest.c $(ENGINE_SRC) $(wildcard core/*.h) core/cmd.def
+	@mkdir -p build/tools
+	$(TOOL_CC) -o $@ tools/fmtonetest.c $(ENGINE_SRC) -lm
+fmtone-test: build/tools/fd-fmtonetest
+	@build/tools/fd-fmtonetest
+build/move/fd-insttest: tools/insttest.c tools/scenes.h $(ENGINE_SRC) $(wildcard core/*.h) core/cmd.def
+	@mkdir -p build/move
+	$(TOOL_CC) -static -o $@ tools/insttest.c $(ENGINE_SRC) -lm
+inst-move:
+	docker build -q -t $(DOCKER_IMAGE) docker
+	docker run --rm -v "$(abspath .)":/w -w /w $(DOCKER_IMAGE) make CC=aarch64-linux-gnu-gcc build/move/fd-insttest
+# the same for the Move (aarch64, static): copy build/move/fd-fxfixtest to the unit and run it there; it makes no sound
+build/move/fd-fxfixtest: tools/fxfixtest.c $(ENGINE_SRC) $(wildcard core/*.h) $(wildcard core/third_party/elasticat/*.[ch]) core/cmd.def
+	@mkdir -p build/move
+	$(TOOL_CC) -static -o $@ tools/fxfixtest.c $(ENGINE_SRC) -lm
+fxfix-move:
+	docker build -q -t $(DOCKER_IMAGE) docker
+	docker run --rm -v "$(abspath .)":/w -w /w $(DOCKER_IMAGE) make CC=aarch64-linux-gnu-gcc build/move/fd-fxfixtest
+
 # the Move host's voice, against a stand-in for Schwung's speech program (docs/M0-AUDIT.md 34)
 build/tools/fd-faketts: tools/faketts.c plat/move/tts_shm.h
 	@mkdir -p build/tools
@@ -364,4 +442,4 @@ build/tools/fd-libtest: tools/libtest.c $(CORE_SRC) $(wildcard core/*.h) core/cm
 	$(CC) -O2 -std=gnu11 -Wall -Wextra -Icore -Itools -o $@ tools/libtest.c $(CORE_SRC) -lm -lpthread
 lib-test: build/tools/fd-libtest
 	@FD_SAMPLES=tests/lib/mine FD_CORELIB=tests/lib/core FD_COREKITS=tests/lib/kits build/tools/fd-libtest
-check: test web-test golden cmd-test seq-test audio-test smp-test multi-test tone-test elasti-test june-test quartet-test waves-test strum-test evil-test lay-test rec-test route-test mfx-test clean-test held-test live-test report-test notice-test same-test mod-test res-test lofi-test basics-test voice-test power-test lock-test dev-test host-test sounds-test lib-test griii-maps-test check-test
+check: test web-test golden cmd-test seq-test audio-test smp-test multi-test tone-test elasti-test june-test quartet-test waves-test strum-test evil-test lay-test rec-test route-test mfx-test clean-test held-test live-test report-test notice-test same-test mod-test res-test lofi-test basics-test fxfix-test ecfx-test fxctl-test newfx-test inst-test voice-test power-test lock-test dev-test host-test sounds-test lib-test griii-maps-test fm1-wire-test fm1-test fm1-link-test fm1-relay-test check-test

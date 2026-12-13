@@ -19,7 +19,9 @@ const char *fd_version(void);                           /* version.c: FD_VERSION
 const char *fd_commit(void);
 const char *fd_beta(void);                              /* the beta it is: "4", "4+" (changes after beta 4), or "" (none) */
 #define FD_NT 8                 /* tracks */
-#define FD_NC 16                /* clips a track, which is also the scenes */
+#define FD_NC 16                /* clips a track in the session, which is also the scenes */
+#define FD_NCO 64               /* clips a track of their own: an item's on the timeline, in no session slot (docs/mockups/arranger/NOTES.md 1) */
+#define FD_NCA (FD_NC + FD_NCO) /* every clip a track has: the session's, then the own ones */
 #define FD_NPAGE 16             /* pages a clip, of 16 steps */
 #define FD_NS 256
 #define FD_NN 768               /* notes a clip */
@@ -120,7 +122,7 @@ enum { MO_NONE, MO_LFO, MO_RANDOM, MO_ENV, MO_N };
 /* the temporary synth's parameters */
 enum { SY_WAVE1, SY_WAVE2, SY_OCT2, SY_DETUNE, SY_MIX, SY_SUB, SY_NOISE, SY_GLIDE, SY_CUT, SY_RES, SY_ENV, SY_KEY,
        SY_FA, SY_FD, SY_FS, SY_FR, SY_AA, SY_AD, SY_AS, SY_AR, SY_VEL, SY_LEVEL, SY_LRATE, SY_LWAVE, SY_LPITCH,
-       SY_LCUT, SY_PW, SY_NP };
+       SY_LCUT, SY_PW, SY_SPREAD, SY_EACH, SY_NP };    /* (SY_SPREAD: the two oscillators apart across the sides; SY_EACH: an LFO a key, begun as it goes down. docs/mockups/instruments/NOTES.md) */
 /* The sampler's, a set for each of a kit's pads (docs/M0-AUDIT.md 69). Where it starts and where it ends are each a
  * place in the sound, 0..1; the loop's two ends are places between those two. Its mode: 0 plays the sound out
  * (1-SHOT), 1 sounds while the note is held (CLASSIC), with a sustain and a release and, switched on, the loop.
@@ -166,16 +168,21 @@ extern const char *const FD_ZT_NAME[ZT_N];
 extern const char *const FD_ZF_NAME[ZF_N];
 enum { FM_RATIO, FM_FINE, FM_INDEX, FM_FB, FM_IENV, FM_IDEC, FM_ISUS, FM_RATIO2, FM_INDEX2, FM_VELIDX, FM_AA, FM_AD, FM_AS,
        FM_AR, FM_VEL, FM_LEVEL, FM_LRATE, FM_LPITCH, FM_NP };
-enum { PL_TONE, PL_DAMP, PL_DECAY, PL_POS, PL_UNISON, PL_DETUNE, PL_RELEASE, PL_DRIVE, PL_VEL, PL_LEVEL, PL_NP };
+/* (PL_WIDTH: how far the second string sits from the first across the two sides; PL_VTONE: how much a hard key
+ * brightens the pick. docs/mockups/instruments/NOTES.md) */
+enum { PL_TONE, PL_DAMP, PL_DECAY, PL_POS, PL_UNISON, PL_DETUNE, PL_RELEASE, PL_DRIVE, PL_VEL, PL_LEVEL, PL_WIDTH, PL_VTONE, PL_NP };
 /* a kit pad holds a sample or a drum synth; the drum synth's pitch is its own, whatever pad it is on. Or an instrument
  * from outside that says it may be a pad's sound (device.h, FD_DEV_PAD): its engine's number in fd_slot.eng, its
  * values in fd_slot.x */
 enum { SRC_SAMPLE, SRC_DRUM, SRC_EXT };
-enum { DR_WAVE, DR_PITCH, DR_SWEEP, DR_SWEEPT, DR_DECAY, DR_NOISE, DR_NDECAY, DR_NTONE, DR_DRIVE, DR_PAN, DR_LEVEL, DR_NP };
+/* (DR_SDIR: the sweep falls to the note, DOWN 0, or rises to it, UP 1; DR_CLICK: a click at the very start of the hit,
+ * 0 none. docs/mockups/instruments/NOTES.md) */
+enum { DR_WAVE, DR_PITCH, DR_SWEEP, DR_SWEEPT, DR_DECAY, DR_NOISE, DR_NDECAY, DR_NTONE, DR_DRIVE, DR_PAN, DR_LEVEL, DR_SDIR, DR_CLICK, DR_NP };
 /* effects: two inserts a track, each of a kind with up to four values; three returns and the master for the project */
 enum { IN_NONE, IN_DRIVE, IN_CRUSH, IN_FILTER, IN_COMP, IN_EQ, IN_TREM, IN_CHORUS, IN_GATE, IN_DELAY, IN_REVERB, IN_LOFI,
        IN_ECF,                  /* seventeen from here: Elasticat's effect machines (elasti_fx.h) */
        IN_UTIL = IN_ECF + 17, IN_WIDTH, IN_SCOPE, IN_SPECTRUM, IN_EQ8,     /* docs/DEVICES-PLAN.md 10: the basics */
+       IN_LGATE, IN_STUTTER, IN_RESON, IN_PITCH,        /* the four the review of the effects asked for (docs/mockups/fx/NOTES.md, New effects) */
        IN_N };
 enum { OFF_SEQ = 1, OFF_SOUND = 2, OFF_INS = 4 };
 /* the MIDI effects there are (docs/DEVICES-PLAN.md 2): a track's zone holds up to FD_NMFX, each of one of these */
@@ -183,7 +190,8 @@ enum { MZ_NONE, MZ_MONITOR, MZ_TRANSPOSE, MZ_SCALE, MZ_CHANCE, MZ_MONO, MZ_HARMO
        MZ_CROOT, MZ_RAKE, MZ_GRIII, MZ_HSCOPE, MZ_N };     /* (HARMONOSCOPE: docs/HARMONOSCOPE.md) */     /* (the last three: devices group 5, docs/DEVICES-PLAN.md 2.4, 2.7, 2.8) */
 extern const char *const FD_MFX_NAME[MZ_N];
 #define FD_NINS 4
-#define FD_INSP 16              /* values an effect has room for: device.h, FD_NVAL */
+#define FD_INSP 32              /* values an effect has room for: device.h's FD_NVAL for one made outside, more for the
+                                   engine's own (SCOPE's 1 SHOT is its seventeenth). A power of two: an id is masked by it */
 /* EQ 8 (docs/DEVICES-PLAN.md 10.5, 10.7): its values are the first set's eight FREQs (0..7) and eight GAINs (8..15), the
  * sixteen a macro or a modulator can reach. The rest is in its block (fd_track iblob): each of sixteen bands (0..7 the
  * first set, 8..15 the second) as ON, TYPE, FREQ (cents over 20 Hz), GAIN (hundredths of a dB), Q (hundredths); a first
@@ -191,14 +199,19 @@ extern const char *const FD_MFX_NAME[MZ_N];
 enum { E8_ON, E8_TYPE, E8_FREQ, E8_GAIN, E8_Q, E8_NF };
 #define E8_B(b, f) ((b) * E8_NF + (f))
 enum { E8_MODE = 80, E8_EDIT, E8_SCALE, E8_OUT, E8_ADQ, E8_OS, E8_SPEC, E8_BAND, E8_N };     /* MODE 0 STEREO 1 L/R 2 M/S; EDIT 0 L or M, 1 R or S; SCALE %; OUT hundredths of a dB; SPECTRUM 0 OFF 1 PRE 2 POST; BAND the chosen, 0..7 */
-enum { E8T_LC12, E8T_LC48, E8T_LSH, E8T_BELL, E8T_NOTCH, E8T_HSH, E8T_HC12, E8T_HC48, E8T_N };
+enum { E8T_LC12, E8T_LC24, E8T_LC48, E8T_LSH, E8T_BELL, E8T_NOTCH, E8T_HSH, E8T_HC12, E8T_HC24, E8T_HC48, E8T_N };     /* (the 24s since version 2: an older file's kinds are moved, core/store.c) */
 extern const char *const FD_E8_TYPE[E8T_N];
 void x_blob_init(int kind, int16_t *blob);              /* an effect's block as a new one has it (core/fx.c) */
 const float *x_eq8_view(int t, int s, int npts);        /* EQ 8's picture: the curves and the spectrum behind (core/fx.c) */
 enum { FX_DL_TIME, FX_DL_FB, FX_DL_TONE, FX_DL_WIDTH, FX_DL_LEVEL, FX_RV_SIZE, FX_RV_DECAY, FX_RV_DAMP, FX_RV_PRE,
-       FX_RV_LEVEL, FX_CH_RATE, FX_CH_DEPTH, FX_CH_LEVEL, FX_MS_DRIVE, FX_MS_GLUE, FX_NP };
+       FX_RV_LEVEL, FX_CH_RATE, FX_CH_DEPTH, FX_CH_LEVEL, FX_MS_DRIVE, FX_MS_GLUE,
+       FX_CH_VOICE, FX_CH_FDBK, FX_CH_TONE, FX_CH_WIDTH,   /* the chorus's four added after the review of the effects (docs/mockups/fx/NOTES.md) */
+       FX_NP };
 extern const char *const FD_ENGINE_NAME[EN_N];
 extern const char *const FD_INSERT_NAME[IN_N];
+/* what DUCK's and COMP's KEY listens to (core/fx.c, the keys): THIS (its own sound), a track T1..T8, a return R1 R2 */
+#define FD_KEY_N 11
+extern const char *const FD_KEY_NAME[FD_KEY_N];
 #define FD_NCUT 31              /* the lines between an ELASTICAT's slices: one fewer than the most slices */
 #define FD_NSYNV 128            /* the room a track has for its instrument's values: FM TONE has 115 (docs/M0-AUDIT.md 102) */
 #define FD_NPAR 32              /* the most parameters a sound has (the size of a voice's own copy) */
@@ -228,7 +241,7 @@ enum { TY_SYNTH, TY_SAMPLER, TY_KIT, TY_AUDIO, TY_EMPTY, TY_N };
 /* LOOP's values (kept where a synth's would be, fd_track.synth). MODE: 0 REPITCH, the stretch is played at whatever
  * speed makes it last the clip's length, so its pitch follows the tempo; 1 SLICE, it is cut on a grid and each piece
  * starts on its beat at its own pitch; 2 FREE, it starts with the clip and runs at its own speed */
-enum { LP_MODE, LP_GRID, LP_PITCH, LP_GATE, LP_REV, LP_LEVEL, LP_NP };
+enum { LP_MODE, LP_GRID, LP_PITCH, LP_GATE, LP_REV, LP_LEVEL, LP_FOR, LP_NP };     /* LP_FOR: WARP's grain, DRUMS short or TONES long (dsp.c) */
 enum { LM_REPITCH, LM_SLICE, LM_FREE, LM_WARP, LM_N };      /* (WARP: as long as the clip and at its own pitch, docs/M0-AUDIT.md 123) */
 /* a row an octave of the scale, four octaves up the pads: LY_OCT4 (docs/M0-AUDIT.md 89) */
 /* STRUM's own (docs/DEVICES-PLAN.md 5.4): the bottom row its strings, the three above its chords: LY_STRUM */
@@ -246,7 +259,12 @@ extern const char *const FD_LAYOUT_NAME[LY_N];
 
 #define FD_MIDI_DEV 24                                  /* a MIDI device's name, as a track keeps it (mfrom, mto) */
 #define FD_MIDI_MOVE "MOVE"                             /* the name that means the Move's own USB socket */
-typedef struct { uint8_t step; int8_t micro; uint8_t pitch, vel; uint16_t len; } fd_note;
+#define FD_MIDI_FM1 "FM-1 MIDI IN"                      /* the FM-1 control surface's MIDI jack (core/fm1.h): heard only by a track that names it (the owner's decision 9) */
+/* nch, cond, nrt: a kit's pad's own chance (100 less it), condition and ratchet (less one) on its step, which a kit
+ * under LANES plays by (docs/mockups/lanes/NOTES.md); all 0 is a plain step. A note takes its step's when put */
+typedef struct { uint8_t step; int8_t micro; uint8_t pitch, vel; uint16_t len; uint8_t nch, cond, nrt; } fd_note;
+#define NOTE_CHANCE(n) (100 - (n)->nch)
+#define NOTE_RATCH(n) (1 + (n)->nrt)
 enum { TF_SLIDE = 1, TF_MUTE = 2 };
 /* (gvel, gmicro, glen: a ghost step's own velocity, offset and length: drawn on a step with no note, they play nothing,
  * and a note put on the step takes them. 0: none. Not a new step's: deftrig's are always 0. docs/M0-AUDIT.md 156) */
@@ -272,7 +290,7 @@ typedef struct { uint8_t len, speed, dir; } fd_lane;    /* len 1..FD_LANE_MAX; s
 enum { SQ_STEP, SQ_LANES, SQ_TUMBLE, SQ_AUDIO, SQ_N };     /* SQ_AUDIO: an audio track's, which is the host itself driving LOOP; not a device */
 /* TUMBLE: a clip's notes dropped into a turning polygon, each sounding when it strikes a wall. Its shape is the
  * sequencer's own four values (a track's seqp); which notes are in it is the clip's (tn, tp). */
-enum { TB_SIDES, TB_SPIN, TB_GRAV, TB_BOUNCE, TB_NP };
+enum { TB_SIDES, TB_SPIN, TB_GRAV, TB_BOUNCE, TB_GRID, TB_NP };      /* TB_GRID: OFF, or the note value each strike waits for (tumble.c) */
 #define FD_NBALL 12
 #define FD_EVCAP 96             /* the most notes a track's sequencer may start in one block: the rest are dropped and counted */
 /* A clip's live functions: a chain that changes its notes as they are played, in order, each by an amount. The notes
@@ -307,7 +325,15 @@ typedef struct {
      * stretch lasts */
     uint8_t au;
     float as, ae;
+    /* how it launches (docs/mockups/session/NOTES.md 2): mode CM_*; lat when, CL_* (CL_PROJ: as the project's
+     * launch); fol what follows it, CF_*, once it has gone round `after` times (1..64) since it was launched */
+    uint8_t mode, lat, fol, after;
+    uint8_t src;                /* an own clip: the session clip it was made from, which LINK IT TO ITS CLIP AGAIN goes back to */
 } fd_clip;
+enum { CM_TRIGGER, CM_GATE, CM_TOGGLE, CM_N };
+enum { CL_PROJ, CL_ONCE, CL_BEAT, CL_BAR, CL_N };       /* (the project's own: LAT_*, CL_* less one) */
+enum { LAT_ONCE, LAT_BEAT, LAT_BAR, LAT_N };
+enum { CF_NONE, CF_STOP, CF_AGAIN, CF_NEXT, CF_PREV, CF_FIRST, CF_LAST, CF_ANY, CF_OTHER, CF_N };
 
 /* A kit's pad as the rack routes it (docs/M0-AUDIT.md 16): its choke group (0: none; a pad that sounds silences the
  * others of its group), where its sound enters the track's effects (0: before them all; 1: after the first; a place
@@ -346,11 +372,14 @@ extern const char *const FD_PM_NAME[PM_N];
 typedef struct { char path[160]; float p[SM_NP]; uint8_t src; float d[DR_NP]; uint32_t id; float strip[PS_NP]; uint32_t sid; float lay[LA_NP]; uint8_t of;
                  uint8_t eng; float x[FD_NSYNV]; } fd_slot;
 
-/* the arrangement: a track's clips laid along a timeline counted in bars. An item is one of the track's clips, from
- * a bar, for a number of bars; the clip loops inside it. A track's items never overlap. */
+/* the arrangement: a track's clips laid along a timeline counted in sixteenths, sixteen to a bar
+ * (docs/mockups/arranger/NOTES.md 3). An item is one of the track's clips, from a sixteenth, for a number of them; the
+ * clip loops inside it, counted from the item's start, and `off` sixteenths into it there (a left edge moved keeps
+ * what is heard). A track's items never overlap. */
 #define FD_NARR 64
 #define FD_ATTIC 4096
-typedef struct { uint16_t bar, len; uint8_t clip; } fd_arr;
+#define FD_ARR_END (9999 * 16)  /* the timeline's last sixteenth */
+typedef struct { uint32_t at; uint16_t len, off; uint8_t clip; } fd_arr;
 /* A track's lanes on the timeline (docs/mockups/33-seq-record-buttons.png): its mixer's moves, written while the
  * session is recorded into the arrangement, and played when the arrangement plays. A point is a value of one of the
  * mixer's (MX_LEVEL, MX_PAN, MX_S1, MX_S2, or MX_LMUTE) at a sixteenth of the timeline, sixteen to a bar. A value
@@ -437,10 +466,12 @@ typedef struct {
     uint8_t lay_sel;            /* which of the chosen pad's layers is shown and edited: 0 its first */
     fd_trig deftrig;            /* what a new step gets */
     uint16_t deflen;
-    fd_clip clip[FD_NC];
+    fd_clip clip[FD_NCA];
     uint8_t na;                 /* items in its arrangement */
     fd_arr arr[FD_NARR];
     uint16_t napt;              /* the points of its lanes on the timeline */
+    uint8_t alshow, alfold;     /* which of its five lanes show under it on the timeline (a bit each, MX_*), and whether they are folded away */
+    uint8_t alh[MX_LMUTE + 1];  /* each lane's height there, in dots: 18 to 72 (docs/mockups/arranger/NOTES.md 5) */
     fd_apt apt[FD_NAPT];
     /* its devices' instance ids: the sequencer, the sound (a kit's is its rack; each pad's device has its own, in
      * its slot), each effect, the mix. 0: not given yet (m_ids_fix), or no device there */
@@ -473,11 +504,14 @@ typedef struct fd_project {
     char name[24];
     float bpm, master;
     uint8_t root, scale, metro, speech;
+    uint8_t arm;                /* tracks armed as well, a bit a track (docs/mockups/arm/NOTES.md): the chosen track is always armed besides */
+    uint8_t agrid, azoom;       /* the arrange view's GRID (0 BAR, 1 HALF BAR, 2 BEAT, 3 1/8, 4 1/16) and zoom (0 to 3, 1 the first): the project's (the owner, audit 183) */
+    uint8_t launch;             /* when a clip, a scene, a track's stop and STOP ALL take effect: LAT_* (docs/mockups/session/NOTES.md 1) */
     uint8_t ctlch;              /* the control channel, 1..16: MIDI from outside on it plays the chosen track, whatever the tracks' MIDI From says */
     uint8_t col;                /* its colour, 0 to 15 (FD_PROJ_RGB), for a host that shows projects in colours (docs/M0-AUDIT.md 99) */
     uint8_t trk;                /* the chosen track: the one every client and the Move's own controls show (docs/M0-AUDIT.md 49) */
     float fx[FX_NP];            /* the returns and the master, 0..1 or a choice's number */
-    uint16_t loop_a, loop_n;    /* the arrangement's loop: its first bar and how many; 0 bars: no loop */
+    uint32_t loop_a, loop_n;    /* the arrangement's loop: its first sixteenth and how many; 0: no loop */
     char scene[FD_NC][12];      /* the scenes' names; empty: a scene goes by its number */
     uint32_t next_id;           /* the next instance id: given once in a project, never again */
     uint8_t ret[2];             /* what return A and return B hold: 0 the delay, 1 the reverb, 2 the chorus. Never the same twice */
@@ -567,18 +601,29 @@ void m_return_set(fd_project *p, int bus, int kind);
 int m_return_holds(const fd_project *p, int kind);      /* 1: one of the returns holds that one of the three */
 int m_return_dv(const fd_project *p, int bus);          /* the DV_* that answers for what that return holds */
 const fd_dev *m_return_dev(const fd_project *p, int bus);       /* its name, values and pages */
-int m_arr_at(const fd_track *t, int bar);               /* the item that covers a bar, or -1 */
+int m_arr_at(const fd_track *t, int pos);               /* the item that covers a sixteenth, or -1 */
 int m_apt_set(fd_track *t, int pos, int param, float v);        /* a point of a timeline lane; 0: no room, or no such value */
 void m_apt_clear(fd_track *t, int param, int from, int to);     /* its points from `from` up to (not at) `to`; param -1: of every lane */
 int m_apt_all(const fd_track *t, float pos, float *v);          /* what its lanes hold at pos: a bit a value (MX_*), and each in v, MX_LMUTE + 1 of them */
-int m_arr_put(fd_track *t, int bar, int len, int clip); /* lays an item down, trimming what it covers. -1: full */
+int m_arr_put(fd_track *t, int at, int len, int clip);  /* lays an item down (sixteenths), trimming what it covers. -1: full */
+int m_arr_lay(fd_track *t, int at, int len, int clip, int off);     /* .. and `off` sixteenths into its clip */
+int m_own_slot(const fd_track *t);                      /* a slot for a clip of its own: an empty one, else one no item plays; -1 none */
+int m_own_refs(const fd_track *t, int c);               /* how many items play clip c */
+int m_own_copy(fd_track *t, int from);                  /* a clip of its own, a copy of clip `from`: its slot, or -1 */
+void m_own_drop(fd_track *t);                           /* own clips no item plays are let go (a project read or written) */
 void m_arr_del(fd_track *t, int idx);
-void m_arr_clear(fd_track *t, int bar);                 /* nothing lies on that bar: an item over it is cut round it */
+void m_arr_clear(fd_track *t, int at, int len);         /* nothing lies on those sixteenths: an item over them is cut round them, keeping what is heard */
 int m_step_notes(const fd_clip *c, int step, int idx[FD_CHORD]);
 int m_step_locks(const fd_clip *c, int step);
 int m_step_any(const fd_clip *c, int step);             /* notes, locks or a function on it */
 void m_step_clear(fd_clip *c, int step);
-int m_note_add(fd_clip *c, int step, int pitch, int vel, int len, int micro);   /* -1: full */
+int m_inst_pad(const fd_track *k, uint32_t inst);   /* the pad of a kit that device is the own of (what it holds, its routing, a layer of it), or -1 */
+int m_note_add(fd_clip *c, int step, int pitch, int vel, int len, int micro);
+int m_lanes_own(const fd_track *k);                     /* a kit under LANES: each pad's step has its own ratchet, chance and condition */
+int m_pad_note(const fd_clip *c, int s, int pad);       /* pad's note on step s, or -1 */
+const fd_trig *m_trig_eff(const fd_track *k, const fd_clip *c, int s, fd_trig *tmp);      /* a step's values as shown and edited: the chosen pad's under LANES */
+void m_trig_to_notes(fd_clip *c);                       /* STEP to LANES: every pad on a step takes the step's values */
+void m_notes_to_trig(fd_clip *c);                       /* LANES to STEP: each step takes the values of the lowest pad with a note there */   /* -1: full */
 void m_note_del(fd_clip *c, int idx);
 const fd_lock *m_lock_get(const fd_clip *c, int step, uint32_t inst, int param);
 int m_lmode_get(const fd_clip *c, uint32_t inst, int param);          /* LANE_* */
@@ -647,6 +692,7 @@ int m_t_scale(const fd_track *t);                       /* the scale it uses; -1
 int m_t_scale_pitch(const fd_track *t, int degree);
 int m_t_in_scale(const fd_track *t, int pitch);
 int m_scale_iv(int scale, int8_t *out);                 /* a scale's notes as semitones from its root, low to high (eight at most): how many */
+int m_scale_near(int scale, int pc);                    /* that scale's nearest note to pc, up or down (a tie goes down; 12: its root an octave up) */
 int m_scale_deg(int scale, int pc);                     /* that scale's nearest note at or under pc (0..11 from its root), as semitones from its root */
 void m_note_name(int pitch, char out[8]);
 
@@ -654,8 +700,14 @@ void m_note_name(int pitch, char out[8]);
  * of devices (its sequencer's kind, its instrument, its effects, their ids) as it was before one was added, taken
  * out, swapped or moved */
 void u_push(const char *what, int t, int c);
+void u_push_rec(int t, int c, int pass);              /* a Record pass's clip as it was: the pass's clips are one step of undo (docs/mockups/arm/NOTES.md) */
 void u_push_chain(const char *what, int t);
+void u_join_kit_values(void);                           /* a kit's STEP/LANES swap: its values join the chain's step just kept (audit 183) */
+void u_push_chain_clip(const char *what, int t, int c); /* .. and clip c with it, one step */
 void u_push_tempo(const char *what);                    /* the tempo kept, as one step of undo */
+void u_push_launch(const char *what);                   /* the project's LAUNCH AT kept, as one step of undo */
+void u_push_row(const char *what, int rs);              /* a scene's row as cmd.c keeps it (rs), as one step of undo */
+void u_push_arr(const char *what, int t);               /* track t's timeline, its items and its lanes' points, as one step of undo */
 /* .. and of a kit's pad as it was (docs/M0-AUDIT.md 85): what it held is kept by cmd.c under a number, ps, and the
  * journal asks cmd.c to put it back (u_pad_swap) or to let it go when the step is given up (u_pad_drop) */
 void u_push_pad(const char *what, int t, int ps);
@@ -688,7 +740,7 @@ const char *u_redo(void);
  * project file says a device is. */
 enum { CAT_SEQ, CAT_INSTRUMENT, CAT_PAD, CAT_FX, CAT_RETURN, CAT_MIX, CAT_STRIP, CAT_MIDI, CAT_MOD, CAT_N };
 enum { DT_STEP = 1, DT_LANES = 2, DT_TUMBLE = 3, DT_SUB = 16, DT_FM = 17, DT_PLUCK = 18, DT_SAMPLER = 19, DT_KIT = 20, DT_PADSMP = 21,
-       DT_DRUM = 22, DT_PADSTRIP = 23, DT_LOOP = 24, DT_MULTI = 25, DT_TONE = 26, DT_ELASTI = 27, DT_ZONES = 28, DT_JUNE = 29, DT_QUARTET = 30, DT_WAVES = 31, DT_DRIVE = 32, DT_CRUSH = 33, DT_FILTER = 34, DT_COMP = 35, DT_EQ = 36, DT_TREM = 37, DT_CHORUS_INS = 38, DT_GATE = 39, DT_DELAY_INS = 40, DT_REVERB_INS = 41, DT_LOFI = 42, DT_STRUM = 43, DT_EVIL = 44, DT_UTIL = 52, DT_WIDTH = 53, DT_SCOPE = 54, DT_SPECTRUM = 55, DT_EQ8 = 56, DT_DELAY = 48,
+       DT_DRUM = 22, DT_PADSTRIP = 23, DT_LOOP = 24, DT_MULTI = 25, DT_TONE = 26, DT_ELASTI = 27, DT_ZONES = 28, DT_JUNE = 29, DT_QUARTET = 30, DT_WAVES = 31, DT_DRIVE = 32, DT_CRUSH = 33, DT_FILTER = 34, DT_COMP = 35, DT_EQ = 36, DT_TREM = 37, DT_CHORUS_INS = 38, DT_GATE = 39, DT_DELAY_INS = 40, DT_REVERB_INS = 41, DT_LOFI = 42, DT_STRUM = 43, DT_EVIL = 44, DT_UTIL = 52, DT_WIDTH = 53, DT_SCOPE = 54, DT_SPECTRUM = 55, DT_EQ8 = 56, DT_LGATE = 57, DT_STUTTER = 58, DT_RESON = 59, DT_PITCH = 60, DT_DELAY = 48,
        DT_REVERB = 49, DT_CHORUS = 50, DT_MASTER = 51, DT_MIX = 64,
        DT_ECF = 80,             /* 80..96: Elasticat's effects, in its machines' order */
        DT_MONITOR = 112, DT_TRANSPOSE = 113, DT_SCALE = 114, DT_CHANCE = 115, DT_MONO = 116, DT_HARMONIZE = 117,
@@ -761,6 +813,7 @@ int z_monitor(int t, int slot, uint8_t *out);           /* 0: no MONITOR there *
 void z_monitor_clear(int t, int slot);
 void z_blob_init(int kind, int16_t *b);                 /* a new MIDI effect's numbers beside its values (FD_MBLOB) */
 void z_tick(int64_t from, int64_t to);
+void z_tick_one(int t, int64_t from, int64_t to);       /* .. of one track alone (a bake after the MIDI effects) */
 void q_route(int t, int *own, unsigned *fars, int *out);      /* where what a track's MIDI effects play by themselves goes (seq.c) */
 int64_t q_grid0(void);                                  /* the tick the clock's lines count from: where Play began, or 0 stopped */                  /* each stretch of the clock: the MIDI effects that play by themselves (seq.c) */
 /* what a MIDI effect that plays by itself is doing, for a page or the Move (FD_ZVIEW bytes): an arp's step, its keys
@@ -808,12 +861,23 @@ void mods_hush(int t);                                    /* its notes all ended
  * The playing is left exactly as it was. The audio thread's, like everything of the sequencer's. */
 typedef struct { int64_t tick; int32_t len; uint8_t pitch, vel; } fd_bk;
 int q_bake(int t, int c, int bars, fd_bk *out, int cap);
+int q_bake_fx(int t, int ci, int bars, fd_bk *out, int cap);      /* .. after the MIDI effects that are switched on */
 void q_tumble_keep(int t, int put);                     /* tumble.c: track t's polygon put aside (0) and brought back (1) */
 const fd_devtype *r_type_seq(int kind);                 /* a sequencer's (SQ_*) */
 int r_type_n(void);
 const fd_devtype *r_type_at(int i);
 const fd_devtype *r_type(int type);                     /* 0: this version does not know it */
 const fd_devtype *r_type_ins(int kind);                 /* an effect's (IN_*) */
+/* An effect retired after the review of the effects (docs/mockups/fx/NOTES.md): CAT DELAY, CAT LOFI, CAT COMP, CAT
+ * CHOR, TREMOLO. It is in no list a person adds from, and an old project opens it as what replaced it (core/store.c);
+ * its code is kept, so that the two can be played against each other. 0: not retired */
+int r_retired(int kind);
+/* An effect's factory presets (ECHO's CAT DELAY): how many, each one's name, its values by id into out (cap of
+ * them), and as a preset's text, for FC_PRESET_LOAD (core/store.c; 0: none, else from malloc) */
+int dev_fx_preset_n(int kind);
+const char *dev_fx_preset_name(int kind, int i);
+int dev_fx_preset(int kind, int i, float *out, int cap);
+char *st_fx_preset_text(int kind, int i, size_t *n);
 const fd_devtype *r_type_engine(int engine);
 /* Devices from outside (docs/M0-AUDIT.md 25). A library's device is registered once, before any sound, and is then a
  * kind like any other: listed, drawn, saved. Its number is given when it is registered and is good only for this run:
@@ -906,12 +970,21 @@ uint64_t d_note_frame(int t);                           /* the frame a synth tra
 #define FD_SCOPEW 256
 #define FD_SCOPEV (4 + 4 * FD_SCOPEW)
 #define FD_SPECW 256
-#define FD_SPECV (6 + 3 * FD_SPECW)
+#define FD_SPECV (6 + 4 * FD_SPECW)        /* (the fourth row: COMPARE's second trace, x_spectrum_view) */
 const float *x_scope_view(int t, int s);
 const float *x_scope_art(int t, int s, int w, int h);  /* SCOPE's five kinds for looks (10.11), at w by h (fx.c says what comes back) */
+/* SCOPE's art drawn finer than the Move's screen (the FM-1's VIEW, docs/M0-AUDIT.md 186): while wv > 0, x_scope_art,
+ * fever_levels, lhouse_levels and zoe_levels draw their W by H dots as the Move's wv by hv seen finer (the same
+ * picture, more dots), and work out only columns c0 .. c1 - 1. Set it, draw, and set it back to all 0 */
+typedef struct { float wv, hv; int c0, c1; } fd_artfine_t;
+extern fd_artfine_t fd_artfine;
 /* SCOPE's sixteen (10.11, 10.12; the last four are FEVER DREAM's own, docs/M0-AUDIT.md 165: how far the picture warps,
  * how fast one picture becomes the next, which of the visualizer's four ways of drawing, which of its six palettes) */
-enum { SC_TIME, SC_SYNC, SC_GAIN, SC_CHAN, SC_TRIG, SC_LEVEL, SC_FREEZE, SC_KIND, SC_SPEED, SC_REACT, SC_FOLLOWS, SC_SHAPE, SC_MAD, SC_EVOLVE, SC_ART, SC_PAL, SC_N };
+enum { SC_TIME, SC_SYNC, SC_GAIN, SC_CHAN, SC_TRIG, SC_LEVEL, SC_FREEZE, SC_KIND, SC_SPEED, SC_REACT, SC_FOLLOWS, SC_SHAPE, SC_MAD, SC_EVOLVE, SC_ART, SC_PAL,
+       SC_ONESHOT,              /* 1 SHOT (docs/mockups/fx/NOTES.md): the next trigger draws one sweep, and the picture holds it until pressed again */
+       SC_N };
+/* what a kind calls a value whose meaning it changes (SPEED, REACT, SHAPE ..): its own label there, or 0 for the value's own */
+const char *fd_sc_label(int kind, int id);
 #define SC_KINDS 10             /* WAVE, XY, the five for looks, FEVER DREAM, LIGHTHOUSE, ZOETROPE */
 #define SC_FEVER 7
 /* LIGHTHOUSE (docs/M0-AUDIT.md 169): a film of the owner's (made with his Dreamloop), travelled through and lit. Its
@@ -1139,6 +1212,10 @@ void x_init(void);
 void x_begin(int n);
 void x_insert(int t, float *l, float *r, int n);
 void x_insert_one(int t, int s, float *l, float *r, int n);     /* the effect at one place of the chain */
+/* a track's sound for the effects that listen to it: after its chain, before its fader (its key: DUCK's and COMP's
+ * KEY), and before its chain (SPECTRUM's COMPARE PRE; add 1: more of it, a kit's pads that come in further on) */
+void x_key_put(int t, const float *l, const float *r, int n);
+void x_pre_put(int t, const float *l, const float *r, int n, int add);
 void x_send_gain(int bus, const float *l, const float *r, float gain, int n);
 /* a kit pad's voice, made: into the track's chain at the pad's entry point, and to the returns by the pad's own sends */
 void d_pad_out(int t, int slot, const float *l, const float *r, int n);
@@ -1188,6 +1265,7 @@ int x_states(void);
  * in the sound to be, so it cannot drift from the clock. c -1: nothing plays, and what sounds is let down. */
 void d_loop_drive(int t, int c, double end_ticks, double ticks_per_frame, int n);
 float d_loop_pos(int t);                                /* where it is reading, 0..1 of the sound; -1: silent */
+int x_gate_step(int t, int s);                           /* the step of PATTERN a PULSE GATE is on now, 0..15 */
 double x_beats(void);                                   /* .. and that clock, read */
 void fd_touch_track(int t);                             /* track t changed by the engine itself (a QUARTET recording a sequence): sent again to clients */
 void x_clock(double beats);                             /* the clock at the block's start, in quarter notes, for effects that keep time */
@@ -1217,11 +1295,13 @@ typedef struct {
     int64_t next;               /* when its next step begins */
     uint32_t cycle;
     uint8_t passed;             /* the last step's condition passed */
+    int64_t t0;                 /* when the clip it plays was launched: its FOLLOW counts from here */
+    int64_t qoff;               /* the queued clip begins this many ticks into itself (an item entered part way) */
 } fd_play;
 
 typedef struct {
     int playing, rec, fill;
-    int arr, abar;              /* the arrangement plays (not the session's launches); the bar it is on */
+    int arr, apos;              /* the arrangement plays (not the session's launches); the sixteenth it is on */
     int arec;                   /* what the session plays is being written into the arrangement, bar by bar */
     uint8_t touched_arr;        /* a bit a track: the sequencer itself changed its arrangement (cmd.c reports it) */
     uint32_t dropped;           /* notes a sequencer asked for past the cap, or past the queue: never started */
@@ -1239,10 +1319,16 @@ void q_play(int on);
 void q_count_in(int bars);                              /* with Record on, Play is counted in by so many bars (0, 1 or 2) of the metronome */
 int q_counting(void);                                   /* the beats still to come of a count-in; 0: none runs */
 void q_clock_out(int on);                               /* the clock goes out as MIDI: 24 to the quarter note, with Start and Stop */
+extern volatile int fd_fm1_link;                        /* the host's link to it: 0 none, 1 looking, 2 connecting, 3 connected (plat/fm1/fm1link.c), for the page */
+extern volatile int fd_host_fm1;                        /* the host looks for an FM-1 control surface (Setup's FM-1 row, HOST_SET a 4; core/fm1.h) */
 void q_retrigger(void);
 void q_launch(int t, int c, int now);                   /* c -1: stop the track */
+void q_launch_at(int t, int c, int when);               /* .. at LAT_ONCE, LAT_BEAT or LAT_BAR */
+int q_when(int t, int c);                               /* when a launch of clip c of track t alone takes effect (c -1: a stop): LAT_* */
+int64_t q_loop_ticks(const fd_clip *c);                 /* how long the clip takes to go round once */
 void q_arr_mode(int on);                                /* the arrangement drives the tracks, or the session does */
 void q_arr_seek(int bar);
+void q_arr_seek16(int pos);                             /* the timeline's playhead to that sixteenth */
 float q_arr_frac(void);
 void q_arr_rec(int on);                                 /* write what the session plays into the arrangement from the bar it is on */                                 /* how far through its bar the arrangement is, 0..1 */
 void q_process(float *l, float *r, int frames);
@@ -1255,6 +1341,8 @@ int q_capture_take(int t, int c, uint8_t *out, int max);   /* the notes played b
 int q_capture_write(int t, int c, const uint8_t *in, int n);    /* such records written into the clip; how many notes */
 int q_capture_n(int t);                                 /* how many are kept for it */
 void q_capture_clear(void);                             /* all of them forgotten */
+int q_armed(int t);                                     /* track t is armed: the chosen one, or one armed as well (docs/mockups/arm/NOTES.md) */
+void q_rec_pass(void);                                  /* Record goes on: a new pass, one step of undo for every clip it writes into */
 void q_rec_quant(int on);                               /* notes recorded and captured are put on their steps exactly */
 void q_pad(int t, int pitch, int vel);                  /* a pad: sounds, and is recorded while Record is on */
 /* a sequencer's way to start a note: at that tick, for len ticks. clip and step say whose locks it takes (-1: none) */

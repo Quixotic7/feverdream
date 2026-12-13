@@ -70,7 +70,7 @@ typedef struct ec_fx_params {
     float modfx_rate, modfx_depth, modfx_tone, chorus_width;
     float flanger_feedback;              /* -1..1 */
     float phaser_center;
-    int   phaser_stages;                 /* 0..7 = 1..8 stages */
+    int   phaser_stages;                 /* 0..7 = 1..8 stages (Feverdream asks only for 2, 4, 6, 8) */
     float phaser_feedback;
     /* dj eq */
     float eq_low, eq_mid, eq_high;       /* -1..1 (0 unity, -1 kill) */
@@ -91,6 +91,22 @@ typedef struct ec_fx_params {
     float rings_feedback;
     /* limit */
     float limit_gain, limit_ceil, limit_release;
+    /* Feverdream (docs/mockups/fx/NOTES.md): the controls added after the review of the effects. Each at 0 is the
+     * effect as it was, but flanger_centre, whose 0.389 is the 0.6 ms the sweep always sat at */
+    int   echo_freeze;                   /* 1: the echoes go round as they are and nothing new comes in */
+    float reverb_pre;                    /* REVERB: 0..1 = 0..100 ms before the room */
+    float reverb_locut;                  /* REVERB: 0..1 = 20..1000 Hz taken off what goes in (20: nothing taken) */
+    float bh_cross;                      /* BLACKHOLE: 0..1, how much each side's tail goes round on the other */
+    float bh_short;                      /* BLACKHOLE: 0..1, how far under bh_gravity's least (1: about a second) */
+    float flanger_centre;                /* 0..1 = 0.1..10 ms: the shortest the sweep goes */
+    float modfx_spread;                  /* FLANGER / PHASER: 0..1 = 0..360 degrees, the right side's sweep behind the left's */
+    int   cass_gate;                     /* CASSETTE: 1, the hiss only while sound passes */
+    float motion_spread;                 /* MOTION: 0..1 = the right side up to half a cycle behind */
+    int   motion_free;                   /* MOTION: 1, RATE in Hz (motion_hz), off the clock */
+    float motion_hz;
+    int   destroy_auto;                  /* DESTROY: 1, its level held as the stages are turned up */
+    float flanger_sync_hz;               /* FLANGER: over 0, SYNC: the sweep's rate in Hz (a note length a cycle), modfx_rate unused */
+    float rings_hz;                      /* RINGS: over 0, KEYS: the tone in Hz (the note's, FREQ's offset in it), rings_freq unused */
 } ec_fx_params_t;
 
 void ec_fx_params_default(ec_fx_params_t *p);
@@ -119,7 +135,9 @@ void ec_fx_init(ec_fx_t *fx, float *mem, float fs, int is_send, uint32_t seed);
 void ec_fx_process(ec_fx_t *fx, const ec_fx_params_t *p, float bpm,
                    const float *keyL, const float *keyR, float *L, float *R, int n);
 
-void ec_fx_clear(ec_fx_t *fx);           /* drop every tail now (panic / double stop) */
+void ec_fx_clear(ec_fx_t *fx);                      /* drop every tail now (panic / double stop) */
+void ec_fx_motion_phase(ec_fx_t *fx, float ph);     /* Feverdream: MOTION's cycle set from the song's place (0..1) */
+void ec_fx_sweep_phase(ec_fx_t *fx, float ph);      /* Feverdream: FLANGER's sweep set from the song's place (0..1), with SYNC */
 /* 0.6.1: 1 when the slot is an empty insert at rest (machine NONE asked for and running, no swap fading): its
  * ec_fx_process would pass the signal through untouched, so the caller may skip the call (no state touched) */
 int  ec_fx_bypassed(const ec_fx_t *fx, const ec_fx_params_t *p);

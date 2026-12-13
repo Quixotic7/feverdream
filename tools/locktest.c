@@ -312,7 +312,7 @@ int main(int argc, char **argv)
         midi(0xB0, 41, 127), ui(30), midi(0xB0, 41, 0), ui(1200);       /* track 3, a synth */
         midi(0xB0, 14, 1), ui(50);                                      /* the wheel: the + after the sound */
         midi(0xB0, 3, 127), ui(30), midi(0xB0, 3, 0), ui(50);           /* a press: the effects there are */
-        midi(0xB0, 14, 31), ui(50);                                     /* SPECTRUM */
+        midi(0xB0, 14, 26), ui(50);                                     /* SPECTRUM (five kinds retired after the review of the effects) */
         midi(0xB0, 3, 127), ui(30), midi(0xB0, 3, 0), ui(1300);
         midi(0xB0, 3, 127), ui(30), midi(0xB0, 3, 0), ui(600);          /* into it */
         midi(0xB0, 14, 1), ui(50);                                      /* its second page: BLOCK to 16384, REFRESH to 10 ms */

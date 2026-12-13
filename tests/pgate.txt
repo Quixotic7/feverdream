@@ -1,0 +1,48 @@
+# PULSE GATE's PATTERN on the Move (docs/mockups/fx/NOTES.md): sixteen steps, a bit each, no use as a knob. While the
+# gate's page is shown the step buttons are its pattern, lit where a step lets the sound through (white, as a step
+# with a note), dim where it is shut (the track's dim colour). A quick click opens or shuts that step, at its release,
+# and says so; a hold is the clip's step as anywhere, and changes no step of the pattern; Shift and a step is still
+# its shortcut. Out of the page the steps are the clip's again. PATTERN is on no knob page.
+speech 1
+tap 42                  # track 2, a synth
+wait 1200
+cc 14 1                 # the + after the sound
+expect dev=12
+tap 3
+expect ov=5
+cc 14 6                 # PULSE GATE
+tap 3
+expect fx=1
+said PULSE GATE ADDED
+wait 1300
+tap 3                   # into it: its page
+expect in=1
+expect page=0
+led note 20 120         # every step open, as it comes
+led note 31 120
+step 5                  # a quick click: step 5 shut
+said Step 5 shut
+led note 20 79
+led note 21 120
+step 5                  # .. and open again
+said Step 5 open
+led note 20 120
+step 16
+said Step 16 shut
+led note 31 79
+hold 3 400              # a hold: the clip's step, as anywhere ..
+said Step 3: EMPTY
+note 18 0               # .. and let go, the pattern left as it is
+nosaid
+led note 18 120
+cc 14 1                 # the wheel: no second page, PATTERN is on no knob
+expect page=0
+tap 51                  # out to the chain: the steps are the clip's again
+expect in=0
+led note 20 79
+step 5                  # .. a step into the clip
+said Step 5 on
+tap 3                   # back in: the pattern as it was left
+expect in=1
+led note 31 79
+led note 20 120

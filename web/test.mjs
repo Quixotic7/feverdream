@@ -61,6 +61,31 @@ function engine() {
   const takes = WebAssembly.Module.imports(wasm).map((i) => i.module + "." + i.name).sort().join(" ");
   ok("the module takes nothing from outside but the six calls for devices from outside", takes === "env.fd_ext_free env.fd_ext_fx env.fd_ext_meter env.fd_ext_new env.fd_ext_note env.fd_ext_render", takes);
 }
+{ // the arrange view's GRID and zoom are the project's (the owner, audit 183): the page reads them from the state's eighth number
+  const x = engine(), bits = () => { const v = x.state()[8] | 0; return [(v >> 15) & 7, (v >> 18) & 3]; }, b0 = bits();
+  x.w_arrgrid(3, 2);
+  const ok1 = x.last.ok, b1 = bits();
+  ok("GRID and zoom: kept by the engine and shown to the page", b0[0] === 0 && b0[1] === 1 && ok1 && b1[0] === 3 && b1[1] === 2, `new: grid ${b0[0]}, zoom ${b0[1]}; set to 1/8 and the third: ${ok1 ? "" : "refused (" + x.last.err + "), "}grid ${b1[0]}, zoom ${b1[1]}`);
+}
+{ // record arm for each track (docs/mockups/arm/NOTES.md): a track armed as well rides on its mute number, as the page reads it (tr: mute & 1, arm >> 1)
+  const x = engine(), num = (t) => x.state()[16 + t * 20 + 6] | 0;
+  x.w_mute(2, 1); x.w_arm(2, 1);
+  const on = num(2), ok1 = x.last.ok;
+  x.w_mute(2, 0); x.w_arm(2, 0);
+  const off = num(2);
+  x.w_tracktype(5, 3); x.w_arm(5, 1);
+  const aud = x.last.ok, why = x.last.err || "";
+  ok("ARM: a track armed as well is shown to the page beside its mute; an audio track is refused", ok1 && on === 3 && off === 0 && !aud && /audio track/i.test(why), `muted and armed: ${on} (3), both off: ${off} (0); an audio track: ${aud ? "armed" : "refused, " + why.toLowerCase()}`);
+}
+{ // Shift and a click on an arm button (main.js armAsWell, owner's answer to audit 185): on the chosen track it changes nothing and says it is always armed
+  const src = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "js/main.js"), "utf8");
+  const body = (/function armAsWell\(t\) \{[\s\S]*?\n\}/.exec(src) || [""])[0];
+  const run = (t, T) => { const sent = [], said = []; new Function("tr", "trackName", "sel", "send", "say", body + "; armAsWell(" + t + ");")(() => T, () => "KIT", { t: 1 }, (...a) => sent.push(a), (w) => said.push(w)); return { sent, said: said.join("") }; };
+  const own = run(1, { arm: 0, type: 0 }), own2 = run(1, { arm: 1, type: 0 }), other = run(2, { arm: 0, type: 0 }), aud = run(2, { arm: 0, type: 3 });
+  ok("ARM: Shift on the chosen track's own arm changes nothing and says it is always armed; on another track it arms it as well",
+    !!body && !own.sent.length && !own2.sent.length && /ALWAYS ARMED/.test(own.said) && other.sent.length === 1 && other.sent[0][0] === "w_arm" && other.sent[0][2] === 1 && !aud.sent.length && /AUDIO TRACK/.test(aud.said),
+    `chosen: ${own.sent.length} sent, "${own.said}"; another: ${JSON.stringify(other.sent)}; audio: ${aud.sent.length} sent`);
+}
 { // the demo plays, stays in range and leaves headroom
   const x = engine();
   x.w_scene(1);
@@ -168,7 +193,7 @@ function engine() {
   ok("the whole arrangement renders and its tail dies away", song.peak > 0.3 && song.nan === 0 && tail < 1e-3, "peak " + song.peak.toFixed(3) + ", " + (song.hot * 100).toFixed(2) + " percent at the ceiling, tail " + tail.toFixed(5));
 }
 { // the session written into the arrangement as it plays
-  const x = engine(), items = (t) => { const a = x.view(0, 0).arr; let o = 0, out = []; for (let k = 0; k < 8; k++) { const n = a[o++]; for (let i = 0; i < n; i++, o += 5) if (k === t) out.push((a[o] | a[o + 1] << 8) + "+" + (a[o + 2] | a[o + 3] << 8) + ":" + a[o + 4]); } return out.sort((p, q) => parseInt(p) - parseInt(q)).join(" "); };
+  const x = engine(), items = (t) => { const a = x.view(0, 0).arr; let o = 0, out = []; for (let k = 0; k < 8; k++) { const n = a[o++]; for (let i = 0; i < n; i++, o += 9) if (k === t) out.push((a[o] | a[o + 1] << 8 | a[o + 2] << 16) + "+" + (a[o + 3] | a[o + 4] << 8) + ":" + a[o + 5]); } return out.sort((p, q) => parseInt(p) - parseInt(q)).join(" "); };
   x.w_new(); x.w_toggle(0, 0, 0, 36); x.w_toggle(0, 1, 0, 38);
   x.w_arrrec(1); x.w_launch(0, 0);
   x.play(BAR * 2 + 200);                                // two bars and a little of clip 1
@@ -176,7 +201,7 @@ function engine() {
   x.play(BAR * 2);
   x.w_launch(0, -1);
   x.play(BAR * 2);
-  ok("the session is written into the arrangement", items(0) === "0+3:0 3+2:1", items(0));
+  ok("the session is written into the arrangement, by sixteenths", items(0) === "0+48:0 48+32:1", items(0));
 }
 { // the command layer as a client meets it
   const x = engine(), rev = () => x.w_rev();
@@ -242,7 +267,7 @@ function engine() {
   x.w_new(); x.w_toggle(0, 0, 0, 36); x.w_toggle(0, 1, 0, 38); delta(); model = fromSnapshot(x.text());
   x.w_arrrec(1); x.w_launch(0, 0); x.play(BAR * 2 + 200); x.w_launch(0, 1); x.play(BAR * 2); x.w_arrrec(0);
   const d = delta(), had = d && applyDelta(model, d);
-  ok("what the sequencer writes by itself reaches the copy too", had && canon(model) === canon(JSON.parse(x.text())) && model.tracks[0].arr.length >= 6, "arrangement of track 1: " + (model.tracks[0].arr || []).join(","));
+  ok("what the sequencer writes by itself reaches the copy too", had && canon(model) === canon(JSON.parse(x.text())) && model.tracks[0].items.length >= 8, "arrangement of track 1: " + (model.tracks[0].items || []).join(","));
 }
 
 // ---------------------------------------------------------------- devices as instances (docs/M0-AUDIT.md, M2b)
@@ -329,8 +354,10 @@ const DT_DRUM = 22, DT_FILTER = 34, DR_PITCH = 1, DV_INS1 = 4, DV_INS2 = 5;
   tx("PARAM_SET", K(padId, DR_PITCH, 50));
   ok("a kit pad's value goes to the pad that was named, not the one last chosen", pad().p[DR_PITCH] === 50 && find(x.model().tracks[0].devices, "pad", 9).p[DR_PITCH] !== 50);
 }
-{ // a kind of device the page has no code for: listed by the catalog, worded by it, sounding
-  const x = engine(), trem = x.cat.effects.find((y) => y.name === "TREMOLO");
+{ // a kind of effect worded from the catalog alone, sounding when added while it plays. (TREMOLO, the one effect with no
+  // picture of its own, is retired into MOTION: docs/mockups/fx/NOTES.md. Every built-in effect has a picture now; CRUSH
+  // stands in, as a small effect the catalog words)
+  const x = engine(), trem = x.cat.effects.find((y) => y.name === "CRUSH");
   x.w_new(); x.w_toggle(1, 0, 0, 48); x.w_note(1, 0, 0, 48, 100, 16);
   const before = hear(x, 1);
   const mem0 = x.memory.buffer.byteLength;
@@ -339,8 +366,9 @@ const DT_DRUM = 22, DT_FILTER = 34, DR_PITCH = 1, DV_INS1 = 4, DV_INS2 = 5;
   const grew = x.memory.buffer.byteLength - mem0, d = find(x.model().tracks[1].devices, "ins", 0), m = params(x.cat, d);
   x.byId = true; x.w_set(1, DV_INS1, 1, 1); x.w_set(1, DV_INS1, 0, 0.9);
   const withIt = hear(x, 1);
-  ok("a new kind of effect is in the catalog with no picture of its own", !!trem && trem.panel === "" && trem.params.length === 3 && trem.cat === "effect", trem ? trem.name + ", parameters " + trem.params.map((q) => q.label).join(" ") : "not there");
-  ok("its values are worded from the catalog alone, and it sounds", !!d && d.type === trem.type && m.size === 3 && /HZ$/.test(m.get(0).text) && /%$/.test(m.get(1).text) && m.get(0).lock === 1 && !near(before, withIt),
+  ok("every built-in effect has a picture of its own, and the retired ones are not listed", !!trem && trem.cat === "effect" && x.cat.effects.every((y) => y.panel !== "" || y.uid) && !x.cat.effects.some((y) => ["TREMOLO", "CAT DELAY", "CAT COMP", "CAT LOFI", "CAT CHOR"].includes(y.name)),
+    x.cat.effects.filter((y) => y.panel === "" && !y.uid).map((y) => y.name).join(", ") || "all have one");
+  ok("its values are worded from the catalog alone, and it sounds", !!d && d.type === trem.type && m.size === 3 && /%$/.test(m.get(0).text) && /%$/.test(m.get(1).text) && m.get(0).lock === 1 && !near(before, withIt),
     [...m.values()].map((p) => p.label + " " + p.text).join(", ") + "; level " + before.rms.toFixed(4) + " to " + withIt.rms.toFixed(4));
   ok("adding a device while playing takes no new memory", grew === 0, grew + " bytes");
   const st = stateOf(new Float32Array(180), x.model(), x.cat);
@@ -493,7 +521,7 @@ const KICK = [0, 8], SNARE = [4, 12], HAT = [2, 6, 10, 14];
   ok("it sounds, and the page is told where it reads, how long the sound is and what it looks like", r.peak > 0.05 && r.nan === 0 && live[0] >= 0.25 && live[0] <= 1 && Math.abs(live[1] - 2) < 0.01 && live[2] === 0
     && (wave[0] | wave[1] << 8 | wave[2] << 16) === 88200 && wave[40] > 50, "peak " + r.peak.toFixed(3) + ", reading at " + live[0].toFixed(3) + " of " + live[1].toFixed(2) + " s");
   const p = params(x.cat, src);
-  ok("LOOP's values are worded from the catalog", p.get(0).text.trim() === "REPITCH" && p.get(2).label === "PITCH" && p.size === 6, [...p.values()].map((v) => v.label + " " + v.text.trim()).join(", "));
+  ok("LOOP's values are worded from the catalog (WARP's FOR the seventh, docs/M0-AUDIT.md 177)", p.get(0).text.trim() === "REPITCH" && p.get(2).label === "PITCH" && p.size === 7 && p.get(6).text.trim() === "TONES", [...p.values()].map((v) => v.label + " " + v.text.trim()).join(", "));
   x.w_seqtype(3, 2);
   ok("an audio track refuses a sequencer, in words", !x.last.ok && /no sequencer/.test(x.last.err), x.last.err);
   const z = engine(); z.load(x.text());
@@ -504,7 +532,7 @@ const KICK = [0, 8], SNARE = [4, 12], HAT = [2, 6, 10, 14];
   x.w_new(); x.w_master(0.5);
   for (let s = 0; s < 16; s += 4) x.w_toggle(1, 0, s, 48);
   x.w_set(1, 2, 18, 1);                                 // the sub synth's sustain: a held note
-  const y = x.cat.effects.find((e) => e.name === "GATE");
+  const y = x.cat.effects.find((e) => e.name === "PULSE GATE");
   x.w_launch(1, 0); x.w_play(1);
   const dry = x.play(BAR).rms;
   x.w_insadd(1, -1, y.kind);
@@ -767,6 +795,7 @@ const KICK = [0, 8], SNARE = [4, 12], HAT = [2, 6, 10, 14];
   x.w_pad(t, 41, 100); x.play(60); const key = view();
   x.w_pad(t, 44, 100); x.play(60); const span = view();
   x.w_pad(t, 44, 0); x.w_pad(t, 41, 0); x.w_pad(t, 60, 0); x.play(30);
+  x.w_tracksel(t);                                    // (only an armed track writes, and the chosen one is: docs/mockups/arm/NOTES.md)
   x.w_rec(1); x.w_pad(t, 43, 100); x.play(20); x.w_pad(t, 43, 0); x.w_rec(0);
   const recd = JSON.stringify(clipOf(M(), t, bare).notes);
   ok("a loop key played with Record on is written into the playing clip as its note", clipOf(M(), t, bare).notes.length === 1 && recd.includes("43"), "the clip's notes: " + recd.slice(0, 120));
@@ -1909,7 +1938,7 @@ const KICK = [0, 8], SNARE = [4, 12], HAT = [2, 6, 10, 14];
   x.w_stepclear(1, 0, 2);
   ok("a step cleared has no note, no value and no lock left", at(2) === "[[],[],[],[]]", at(2));
   { // a kit: cut, copied and pasted for one pad alone (the owner's). Track 1 of a new project is a kit
-    const y = engine(); y.w_new(); y.byId = true;
+    const y = engine(); y.w_new(); y.byId = true; y.w_seqtype(0, 0);      // (STEP: the step's values are every pad's; under LANES each pad's are its own, below)
     const L = y.model().tracks[0].devices, ctx = (pad) => ({ pitch: 36 + pad, ids: [L.find((d) => d.role === "pad" && d.at === pad), ...L.filter((d) => d.role === "layer" && d.pad === pad), L.find((d) => d.role === "strip" && d.at === pad)].filter(Boolean).map((d) => d.id) });
     const kq = () => clipOf(y.model(), 0, 1), run = (list) => { for (const m of list) y[m[0]](...m.slice(1)); };
     const ns = (st) => kq().notes.filter((n) => n[0] === st).map((n) => n[2] + ":" + n[3]).sort().join(" "), tg = (st) => (kq().trigs.find((g) => g[0] === st) || []).slice(1, 4).join(","), lk = (st) => kq().locks.filter((l) => l[0] === st).map((l) => l[1] + "/" + l[2]).sort().join(" ");
@@ -1932,9 +1961,49 @@ const KICK = [0, 8], SNARE = [4, 12], HAT = [2, 6, 10, 14];
     ok("a kit's step is taken, pasted and cut for one pad alone: the other pads' notes and locks stay, the step's values go and come only where no other pad plays, a lock is pasted only onto its own pad",
       l1 && l2 && took && beside && alone && other && cut && last, JSON.stringify({ l1, l2, took, beside, alone, other, cut, last, s7: ns(6) + " | " + tg(6) + " | " + lk(6), s11: ns(10) + " | " + tg(10), s13: ns(12) + " | " + lk(12), s3: ns(2) + " | " + tg(2) + " | " + lk(2) }));
   }
+  { // a kit under LANES: a pad's step taken and pasted carries its own chance, condition and ratchet (docs/mockups/lanes/NOTES.md)
+    const y = engine(); y.w_new(); y.byId = true;
+    const L = y.model().tracks[0].devices, ctx = (pad) => ({ pitch: 36 + pad, ids: [L.find((d) => d.role === "pad" && d.at === pad)].filter(Boolean).map((d) => d.id) });
+    const kq = () => clipOf(y.model(), 0, 1), run = (list) => { for (const m of list) y[m[0]](...m.slice(1)); }, own = (st, p) => (kq().notes.find((n) => n[0] === st && n[2] === p) || []).slice(5, 8).join(",");
+    y.w_noteput(0, 1, 2, 36, 111, 24); y.w_noteput(0, 1, 2, 37, 90, 24); y.w_trig(0, 1, 2, 0, 40, 0); y.w_trig(0, 1, 2, 2, 3, 0);      // step 3: the kick's own chance 40, ratchet 3; the snare's plain
+    run(stepsPut(stepsTake(kq(), [2], ctx(0)), 0, 1, 10, 16, true, { ...ctx(0), q: kq(), lanes: true }));
+    ok("LANES: a pad's step pasted carries its own chance and ratchet; the other pad's are its own", own(2, 36) === "40,0,3" && own(2, 37) === "" && own(10, 36) === "40,0,3", "kick on step 3: " + own(2, 36) + "; snare: " + (own(2, 37) || "the step's") + "; kick pasted on step 11: " + own(10, 36));
+  }
   const g = gesture(), k = { t: 1, c: 0 };                // (seen in the page: Delete after a paste was undone with the paste, the two one step)
   ok("a step cleared and a value let go are edits of a clip: the first of a press or a key is a step for undo, the next goes on with it",
     g.flags("STEP_CLEAR", k) === 0 && g.flags("STEP_UNSET", k) === 1 && (g.begin(), g.flags("STEP_UNSET", k)) === 0);
+}
+{ // a step taken off goes whole: its values and its locks with it, not kept for the next press (docs/M0-AUDIT.md 171)
+  const x = engine(); x.w_new(); x.byId = true;
+  const q = (t) => clipOf(x.model(), t, 0), at = (t, s) => { const k = q(t); return JSON.stringify([k.notes.filter((n) => n[0] === s).map((n) => n[2]).sort(), (k.trigs.find((g) => g[0] === s) || []).slice(1), ((k.ghosts || []).find((g) => g[0] === s) || []).slice(1), k.locks.filter((l) => l[0] === s).map((l) => l[1]).sort()]); };
+  const src = x.model().tracks[1].devices.find((d) => d.role === "src"), EMPTY = at(1, 15);
+  x.w_toggle(1, 0, 2, 60); x.w_trig(1, 0, 2, 0, 40); x.w_trig(1, 0, 2, 2, 3); x.w_noteedit(1, 0, 2, 60, 0, 77); x.w_lockput(1, 0, 2, src.id, 0, 0.25);
+  const full = at(1, 2), had = q(1).locks.some((l) => l[0] === 2);
+  x.w_mark(1, 0); x.w_toggle(1, 0, 2, 60); const off = at(1, 2);
+  x.w_undo(0); const back = at(1, 2);
+  x.w_mark(1, 0); x.w_toggle(1, 0, 2, 60); x.w_mark(1, 0); x.w_toggle(1, 0, 2, 60); const again = q(1).notes.find((n) => n[0] === 2), againAt = at(1, 2);
+  ok("a synth's step toggled off is empty: no note, no value of its own, no lock; toggled on again it is a new step; undo puts the old one back",
+    had && off === EMPTY && again && again[3] === 100 && !q(1).locks.some((l) => l[0] === 2) && back === full, "full " + full + "; off " + off + "; on again " + againAt + "; undone " + back);
+  x.w_noteput(1, 0, 5, 60, 100, 0); x.w_noteput(1, 0, 5, 64, 100, 0); x.w_trig(1, 0, 5, 0, 55); x.w_lockput(1, 0, 5, src.id, 0, 0.5);
+  x.w_toggle(1, 0, 5, 64); const chord = at(1, 5);
+  x.w_toggle(1, 0, 5, 60); const chordOff = at(1, 5);
+  ok("one note of a chord toggled off leaves the step its values and its lock; the last note takes them with it",
+    JSON.parse(chord)[0].length === 1 && JSON.parse(chord)[1][0] === 55 && JSON.parse(chord)[3].length === 1 && chordOff === EMPTY, "one note left " + chord + "; none " + chordOff);
+  x.w_lockput(1, 0, 9, src.id, 0, 0.7); x.w_noteput(1, 0, 9, 60, 100, 0); x.w_notedel(1, 0, 9, -1);
+  ok("a step's notes cleared by themselves leave its lock: that is still a ghost step, and asked for by name", q(1).locks.some((l) => l[0] === 9) && !q(1).notes.some((n) => n[0] === 9), at(1, 9));
+  // a kit: the pad's note and the pad's own locks; the step's values go with the last thing on it
+  x.w_seqtype(0, 0);                                    // (the kit under STEP: one set of values a step)
+  const D = x.model().tracks[0].devices, padDev = (p) => D.find((d) => d.role === "pad" && d.at === p);
+  const A = padDev(0), B = padDev(2);
+  x.w_toggle(0, 0, 3, 36); x.w_toggle(0, 0, 3, 38); x.w_trig(0, 0, 3, 0, 60);
+  x.w_lockput(0, 0, 3, A.id, 0, 0.3); const okA = x.last.ok; x.w_lockput(0, 0, 3, B.id, 0, 0.6); const okB = x.last.ok;
+  x.w_toggle(0, 0, 3, 36); const one = JSON.parse(at(0, 3));
+  x.w_toggle(0, 0, 3, 38); const none = at(0, 3);
+  ok("a kit's pad toggled off a step takes its own locks with it and leaves the other pad's note, its locks and the step's values; the last pad off empties the step",
+    okA && okB && JSON.stringify(one[0]) === "[38]" && one[1][0] === 60 && JSON.stringify(one[3]) === JSON.stringify([B.id]) && none === at(0, 15), "pad 1 off " + JSON.stringify(one) + "; pad 3 off " + none);
+  x.w_toggle(0, 0, 7, 36); x.w_trig(0, 0, 7, 0, 70); x.w_lockput(0, 0, 7, B.id, 0, 0.6);      // pad 3 has no note there: a lock of its own, a ghost step of that pad's
+  x.w_toggle(0, 0, 7, 36); const kept = JSON.parse(at(0, 7));
+  ok("another pad's lock on the step is not taken by a pad toggled off: that pad's ghost step stays, with the step's values", !kept[0].length && kept[1][0] === 70 && JSON.stringify(kept[3]) === JSON.stringify([B.id]), JSON.stringify(kept));
 }
 console.log(failed ? failed + " FAILED" : "all passed");
 process.exit(failed ? 1 : 0);

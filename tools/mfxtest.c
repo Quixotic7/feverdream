@@ -218,6 +218,43 @@ int main(void)
         ok("SCALE from the track: D minor takes C# down to C", !strcmp(key(0, 61), "+60 -60"), seen(nev - 2));
         P.t[0].ssrc = SS_NONE;
         ok("SCALE from a track with no scale: every note is in it", !strcmp(key(0, 61), "+61 -61"), seen(nev - 2));
+        SETV(0, 0, 0, 1), SETV(0, 0, 2, 9);             /* its own: C major pentatonic (C D E G A) */
+        snprintf(d, sizeof d, "%s, ", key(0, 71)), strcat(d, key(0, 65)), strcat(d, ", "), strcat(d, key(0, 66)), strcat(d, ", "), strcat(d, key(0, 70));
+        ok("SCALE takes a note to the nearest in the scale, up or down: in C major pentatonic B goes up to C, F down to E, F# up to G, A# down to A",
+           !strcmp(d, "+72 -72, +64 -64, +67 -67, +69 -69"), d);
+        SETV(0, 0, 2, 0);                               /* C major: D# is as near D as E */
+        ok("SCALE: a note as near one below as one above goes down (D# to D in C major)", !strcmp(key(0, 63), "+62 -62"), seen(nev - 2));
+        SETV(0, 0, 2, 9), SETV(0, 0, 4, 1);
+        ok("SCALE PULL DOWN: always down, as before (B to A in C major pentatonic)", !strcmp(key(0, 71), "+69 -69"), seen(nev - 2));
+        {                                               /* an old project's SCALE, version 1 with no PULL: it keeps pulling down */
+            char *txt, *at, *cp;
+            const fd_cmd kk = { FC_PROJECT_LOAD, 0, 0, -1, -1, -1, -1, 0, 0, 0, 0 };
+            fd_reply r;
+            SETV(0, 0, 4, 0);
+            {
+                size_t tn = 0;
+                txt = st_to_text(&P, &tn), cp = txt;
+            }
+            at = cp ? strstr(cp, "\"type\":114,\"ver\":2") : 0;
+            if (at) {
+                char *pp = strstr(at, ",\"4\":");
+                at[strlen("\"type\":114,\"ver\":")] = '1';
+                if (pp) {                               /* (no PULL in a version 1 SCALE) */
+                    char *e = pp + 1;
+                    while (*e && *e != ',' && *e != '}')
+                        e++;
+                    memmove(pp, e, strlen(e) + 1);
+                }
+                fd_cmd_apply(&kk, (const uint8_t *)cp, (int)strlen(cp), &r);
+                run(0.05);
+            }
+            snprintf(d, sizeof d, "found %d, PULL %g, B gives %s", at != 0, P.t[0].mfxp[0][4], key(0, 71));
+            ok("SCALE in an old project keeps pulling down (B to A); a new one goes to the nearest", at && P.t[0].mfxp[0][4] == 1 && strstr(d, "+69 -69"), d);
+            free(cp);
+            fresh(), ADD(0, MZ_SCALE), SETV(0, 0, 0, 1), SETV(0, 0, 2, 9);
+            snprintf(d, sizeof d, "PULL %g, B gives %s", P.t[0].mfxp[0][4], key(0, 71));
+            ok("SCALE added now: PULL NEAREST", P.t[0].mfxp[0][4] == 0 && strstr(d, "+72 -72"), d);
+        }
     }
 
     /* ---- CHANCE, MONO */
@@ -242,6 +279,18 @@ int main(void)
         at = nev;
         PAD(0, 60, 100), run(0.02), PAD(0, 64, 100), run(0.02), PAD(0, 60, 0), run(0.02), PAD(0, 64, 0), run(0.02);
         ok("MONO: a new note ends the one before; letting the first go then does nothing", !strcmp(seen(at), "+60 -60 +64 -64"), seen(at));
+        at = nev;                                       /* C held, a trill of E and G over it: each end brings C back */
+        PAD(0, 60, 90), run(0.02), PAD(0, 64, 100), run(0.02), PAD(0, 64, 0), run(0.02);
+        PAD(0, 67, 100), run(0.02), PAD(0, 67, 0), run(0.02);
+        snprintf(d, sizeof d, "%s (C back at %d)", seen(at), nev >= at + 5 ? EV[at + 4].d2 : -1);
+        ok("MONO: when the newest note ends, the note still held sounds again, as hard as it was played", !strcmp(seen(at), "+60 -60 +64 -64 +60 -60 +67 -67 +60") && EV[at + 4].d2 == 90, d);
+        at = nev;
+        PAD(0, 60, 0), run(0.02);
+        ok("MONO: .. and ends with its own key", !strcmp(seen(at), "-60") && !tally[0][60], seen(at));
+        at = nev;                                       /* three held: the newest still held comes back, then the one under it */
+        PAD(0, 60, 100), run(0.02), PAD(0, 62, 100), run(0.02), PAD(0, 64, 100), run(0.02);
+        PAD(0, 64, 0), run(0.02), PAD(0, 62, 0), run(0.02), PAD(0, 60, 0), run(0.02);
+        ok("MONO: three held, let go from the top: each one under sounds again in turn", !strcmp(seen(at), "+60 -60 +62 -62 +64 -64 +62 -62 +60 -60"), seen(at));
     }
 
     /* ---- the order of the zone */
@@ -473,7 +522,7 @@ int main(void)
     /* its patterns go with the project and with a preset */
     fresh();
     {
-        fd_project q;
+        static fd_project q;                            /* (a project is megabytes: not on the stack) */
         size_t tn = 0, pn = 0;
         char *text, *pre;
         ADD(0, MZ_ARP), BLOB(0, 0, 4, 7), BLOB(0, 0, 16 + 4, -12);
@@ -569,6 +618,23 @@ int main(void)
         run(2.2), PAD(0, 60, 0), run(0.05);
         snprintf(d, sizeof d, "%d at once; %s", i, seen(at));
         ok("RANDOM NOTE: DELAY holds the note back, and it still ends", count_ons(at, 60) == 1 && sounding(at) == 0, d);
+        {   /* a key shorter than its delay (docs/M0-AUDIT.md 174): the note still plays, as long as the key was down */
+            int early, n;
+            SETV(0, 0, 7, 7), SETV(0, 0, 8, 7);         /* DELAY 1/16 to 1/16: 0.125 s at 120 */
+            at = nev;
+            PAD(0, 60, 100), run(0.06), PAD(0, 60, 0), run(0.03);
+            early = count_ons(at, 60);
+            run(0.07), n = count_ons(at, 60), i = sounding(at);
+            run(0.12);
+            snprintf(d, sizeof d, "%d before its delay was up, %d after; sounding %d then, %d later", early, n, i, sounding(at));
+            ok("RANDOM NOTE: a key let go before its delay is up still plays, for as long as it was down", early == 0 && n == 1 && i == 1 && sounding(at) == 0, d);
+            at = nev;
+            for (i = 0; i < 8; i++)                     /* eight short keys a sixteenth apart */
+                PAD(0, 62, 100), run(0.06), PAD(0, 62, 0), run(0.065);
+            run(0.4);
+            snprintf(d, sizeof d, "%d of 8", count_ons(at, 62));
+            ok("RANDOM NOTE: eight short keys with DELAY at 1/16 are eight notes, each ended", count_ons(at, 62) == 8 && sounding(at) == 0, d);
+        }
     }
 
     /* ---- SELECT (2.5) */
@@ -767,6 +833,66 @@ int main(void)
         at = nev, run(1.5);
         snprintf(d, sizeof d, "%s", seen(at));
         ok("RAKE: stopped, nothing more sounds, and what sounded has ended", count_ons(at, -1) == 0 && sounding(0) == 0, d);
+    }
+    {   /* WIND and CHIMES (docs/M0-AUDIT.md 174): the pendulums meet at a hand's speeds */
+        static const int turns[4] = { 1, 2, 4, 8 };
+        int e, k, n[2][4], strum[4], lfo;
+        for (e = 0; e < 3; e++)
+            for (k = 0; k < 4; k++) {
+                int at;
+                fresh();
+                ADD(0, MZ_RAKE), SETV(0, 0, 0, e == 0 ? 3 : e == 1 ? 2 : 0), SETV(0, 0, 3, 0);      /* WIND, CHIMES, STRUM; no friction */
+                PAD(0, 60, 100), PAD(0, 64, 100), PAD(0, 67, 100), run(0.05);
+                PAD(0, 60, 0), PAD(0, 64, 0), PAD(0, 67, 0);
+                at = nev;
+                BLOB(0, 0, 1, turns[k] * 1000), BLOB(0, 0, 0, 1), run(5.0);
+                if (e < 2) n[e][k] = count_ons(at, -1); else strum[k] = count_ons(at, -1);
+            }
+        fresh();
+        ADD(0, MZ_RAKE), SETV(0, 0, 0, 3), SETV(0, 0, 8, 1.0f);
+        PAD(0, 60, 100), PAD(0, 64, 100), PAD(0, 67, 100), run(0.05);
+        PAD(0, 60, 0), PAD(0, 64, 0), PAD(0, 67, 0);
+        k = nev, run(10.0), lfo = count_ons(k, -1);
+        snprintf(d, sizeof d, "in 5 s at 1, 2, 4, 8 turns a second: CHIMES %d %d %d %d; STRUM %d %d %d %d",
+                 n[1][0], n[1][1], n[1][2], n[1][3], strum[0], strum[1], strum[2], strum[3]);
+        (void)lfo;
+
+        ok("RAKE CHIMES: more than the pick's own notes, from two turns a second", n[1][1] > strum[1] && n[1][2] > strum[2] && n[1][3] > strum[3], d);
+    }
+
+    {   /* WIND (docs/mockups/midifx/NOTES.md 3): a pendulum sounds by itself each time it swings through its place of rest,
+         * as hard as it swings; measured against the five aims, by the count of docs/M0-AUDIT.md 174 */
+        static const int milli[3] = { 500, 2000, 8000 };
+        int k, i, at, cnt[3], top[3], early, late, lfo, ltop;
+        for (k = 0; k < 3; k++) {
+            fresh();
+            ADD(0, MZ_RAKE), SETV(0, 0, 0, 3), SETV(0, 0, 3, 0);      /* WIND, no friction */
+            PAD(0, 60, 100), PAD(0, 64, 100), PAD(0, 67, 100), run(0.05);
+            PAD(0, 60, 0), PAD(0, 64, 0), PAD(0, 67, 0);
+            at = nev;
+            BLOB(0, 0, 1, milli[k]), BLOB(0, 0, 0, 1), run(5.0), cnt[k] = count_ons(at, -1), top[k] = 0;
+            for (i = at; i < nev; i++)
+                if ((EV[i].st & 0xF0) == 0x90 && EV[i].d2 > top[k])
+                    top[k] = EV[i].d2;
+        }
+        BLOB(0, 0, 2, 1), run(0.02);                    /* (8 turns a second) stopped dead */
+        at = nev, run(4.0), early = count_ons(at, -1);
+        at = nev, run(4.0), late = count_ons(at, -1);
+        fresh();
+        ADD(0, MZ_RAKE), SETV(0, 0, 0, 3), SETV(0, 0, 8, 1.0f);       /* the LFO alone, at full depth */
+        PAD(0, 60, 100), PAD(0, 64, 100), PAD(0, 67, 100), run(0.05);
+        PAD(0, 60, 0), PAD(0, 64, 0), PAD(0, 67, 0);
+        at = nev, run(10.0), lfo = count_ons(at, -1), ltop = 0;
+        for (i = at; i < nev; i++)
+            if ((EV[i].st & 0xF0) == 0x90 && EV[i].d2 > ltop)
+                ltop = EV[i].d2;
+        snprintf(d, sizeof d, "notes a second at half a turn %.1f (strongest %d), at 2 turns %.1f (%d), at 8 turns %.1f (%d); stopped: %d in the first 4 s, %d after; the LFO alone: %.1f a second (%d)",
+                 cnt[0] / 5.0, top[0], cnt[1] / 5.0, top[1], cnt[2] / 5.0, top[2], early, late, lfo / 10.0, ltop);
+        ok("RAKE WIND: half a turn a second, 1 to 3 notes a second, none stronger than 45", cnt[0] >= 5 && cnt[0] <= 15 && top[0] <= 45, d);
+        ok("RAKE WIND: 2 turns a second, 7 to 11 notes a second", cnt[1] >= 35 && cnt[1] <= 55, d);
+        ok("RAKE WIND: 8 turns a second, 25 to 35 a second, the strongest 127", cnt[2] >= 125 && cnt[2] <= 175 && top[2] == 127, d);
+        ok("RAKE WIND: the pick stopped, the notes thin out and end within 4 seconds", early > 0 && late == 0, d);
+        ok("RAKE WIND: the LFO alone at full depth, at least a note a second", lfo >= 10, d);
     }
     fresh();
     {

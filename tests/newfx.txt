@@ -1,0 +1,47 @@
+# STUTTER on the Move (docs/mockups/fx/NOTES.md, New effects; the owner's answer): while its page is in front a pad
+# held catches and loops, letting go lets the sound back; with LATCH a press turns it on and the next press off.
+# Elsewhere the pads are pads.
+speech 1
+tap 42                  # track 2, a synth
+wait 1200
+cc 14 1                 # the + after the sound
+expect dev=12
+tap 3
+expect ov=5
+cc 14 29                # the list: the engine's own ten, Elasticat's thirteen, the five basics, then GATE, STUTTER
+said STUTTER
+tap 3
+expect fx=1
+said STUTTER ADDED
+wait 1300
+tap 3                   # into it
+expect in=1
+wait 300
+shot newfx-stutter
+pad 1 100
+said Stutter on
+wait 200
+pad 1 0
+said Stutter off
+pad 9 100               # two pads: the sound comes back when the last is let go
+pad 10 100
+said Stutter on
+pad 9 0
+nosaid
+pad 10 0
+said Stutter off
+cc 72 1                 # LATCH on (six clicks a step)
+cc 72 1
+cc 72 1
+cc 72 1
+cc 72 1
+cc 72 1
+said ON
+pad 1 100
+said Stutter on
+pad 1 0
+nosaid
+pad 1 100
+said Stutter off
+pad 1 0
+nosaid

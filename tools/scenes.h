@@ -41,6 +41,19 @@ static inline int K(int op, int t, int c, int dv, int a, int b, int d, float v)
 #define w_set(t, dv, id, v) K(FC_PARAM_SET, t, -1, dv, id, -1, 0, v)
 #define w_lock(t, c, step, id, v) K(FC_PARAM_SET, t, c, DV_SOUND, id, step, 0, v)
 #define w_trig(t, c, step, field, v) K(FC_TRIG_SET, t, c, -1, step, field, v, 0)
+/* .. on a kit, every pad with a note on the step: under LANES each pad's ratchet, chance and condition are its own
+ * (docs/mockups/lanes/NOTES.md), and this scene was made when the step's were every pad's */
+static inline void w_trig_pads(int t, int c, int step, int field, int v)
+{
+    int pd;
+    for (pd = 0; pd < FD_NPAD; pd++)
+        if (m_pad_note(&P.t[t].clip[c], step, pd) >= 0) {
+            const fd_cmd k = { FC_TRIG_SET, FD_CF_CONT, 0, (int16_t)t, (int16_t)c, -1, (int16_t)pd, step, field, v, 0 };
+            fd_reply r;
+            fd_cmd_apply(&k, 0, 0, &r);
+        }
+    K(FC_TRIG_SET, t, c, -1, step, field, v, 0);
+}
 #define w_padsrc(t, pad, src, preset) K(FC_PAD_SOURCE, t, -1, -1, pad, src, preset, 0)
 #define w_arrmode(on) K(FC_ARR_MODE, -1, -1, -1, on, 0, 0, 0)
 #define w_arrseek(bar) K(FC_ARR_SEEK, -1, -1, -1, bar, 0, 0, 0)
@@ -92,14 +105,17 @@ static void scene_everything(void)
     }
     for (k = 0; k < 4; k++)
         w_toggle(7, 0, BELL[k], 72 + CHORD[k]);         /* the bell */
-    w_trig(0, 0, 3, 2, 4);                              /* ratchets */
-    w_trig(0, 0, 11, 2, 3);
-    w_trig(4, 0, 7, 2, 2);
+    w_trig_pads(0, 0, 3, 2, 4);                         /* ratchets */
+    w_trig_pads(0, 0, 11, 2, 3);
+    w_trig_pads(4, 0, 7, 2, 2);
     w_lock(1, 0, 4, SY_CUT, 0.9f);                      /* two locks on the sub synth's filter */
     w_lock(1, 0, 12, SY_CUT, 0.2f);
     for (t = 0; t < FD_NT; t++) {
         for (k = 0; k < FD_NINS; k++)                   /* a full chain of effects, every kind somewhere */
             w_insadd(t, k, 1 + (t + k) % 5);            /* the five kinds there were when this was recorded */
+        for (k = 0; k < FD_NINS; k++)                   /* (DRIVE's AUTO off, as the DRIVE it was recorded with: docs/mockups/fx/NOTES.md) */
+            if (P.t[t].ins[k] == IN_DRIVE)
+                w_set(t, DV_OF_SLOT(k), 5, 0);
         for (k = 0; k < 2; k++)                         /* both sends: to return A (the delay) and return B (the reverb) */
             w_set(t, DV_MIX, MX_S1 + k, 0.25f);
     }

@@ -96,7 +96,7 @@ static void vals(int t, int s, const fd_znote *n, float *v)
     const fd_track *k = &P.t[t];
     memcpy(v, k->mfxp[s], sizeof k->mfxp[s]);
     md_mod(t, k->id_mfx[s], v, FD_INSP);                /* where the track's modulators have them now (docs/DEVICES-PLAN.md 1.2); a lock over that */
-    if (n->clip >= 0 && n->clip < FD_NC && k->id_mfx[s]) {
+    if (n->clip >= 0 && n->clip < FD_NCA && k->id_mfx[s]) {
         const fd_clip *c = &k->clip[n->clip];
         fd_lock ek[FD_NL];
         const int en = c->nl ? m_locks_at(c, n->step, ek, 1) : 0;
@@ -357,12 +357,18 @@ void z_reset(void)
  * the transport is stopped too, at the project's tempo, so the pads still play an arp (1.1) */
 void z_tick(int64_t from, int64_t to)
 {
-    int t, s;
-    for (t = 0; t < FD_NT; t++) {
+    int t;
+    for (t = 0; t < FD_NT; t++)
+        z_tick_one(t, from, to);
+}
+void z_tick_one(int t, int64_t from, int64_t to)
+{
+    int s;
+    {
         const fd_track *k = &P.t[t];
         fd_zout o;
         if (!z_active(t))
-            continue;
+            return;
         memset(&o, 0, sizeof o);
         o.t = t, o.in = ZIN_SELF, o.lane = -1, o.jat = 255;
         q_route(t, &o.own, &o.fars, &o.out);
@@ -474,7 +480,8 @@ static void tr_note(void *st, const float *v, const fd_znote *in, fd_zout *out)
     }
     z_put(out, &n);
 }
-/* SCALE: a note not in the scale goes down to the nearest that is. FROM TRACK: the track's own scale, as its pads have
+/* SCALE: a note not in the scale goes to the nearest note that is, up or down; a tie goes down. PULL DOWN: always down
+ * to the nearest under it (version 1's, kept by an older project, core/store.c). FROM TRACK: the track's own scale, as its pads have
  * it (none: every note is in it); OWN: its ROOT and SCALE */
 static void sc_note(void *st, const float *v, const fd_znote *in, fd_zout *out)
 {
@@ -486,7 +493,7 @@ static void sc_note(void *st, const float *v, const fd_znote *in, fd_zout *out)
     if (roll(v[3])) {
         const int own = v[0] >= 0.5f, root = own ? ((int)lroundf(v[1]) % 12 + 12) % 12 : m_t_root(k), scale = own ? (int)lroundf(v[2]) : m_t_scale(k);
         if (scale >= 0) {
-            const int pc = ((in->pitch - root) % 12 + 12) % 12, p = in->pitch - pc + m_scale_deg(scale, pc);
+            const int pc = ((in->pitch - root) % 12 + 12) % 12, p = in->pitch - pc + (v[4] >= 0.5f ? m_scale_deg(scale, pc) : m_scale_near(scale, pc));
             if (p < 0 || p > 127)
                 return;
             n.pitch = (uint8_t)p;
@@ -501,14 +508,38 @@ static void ch_note(void *st, const float *v, const fd_znote *in, fd_zout *out)
     if (in->vel && roll(v[0]))
         z_put(out, in);
 }
-/* MONO: a new note ends the one before. No note comes back when the newer one ends (OMX-27's MAKE MONO) */
-typedef struct { int cur; } mono_st;
+/* MONO: a new note ends the one before. When the newest ends and a key it took over is still held, that key sounds
+ * again (the newest of them, as a mono synth does). Each key held keeps its velocity, clip and step for that */
+#define MO_HELD 16
+typedef struct { int8_t clip; uint8_t pitch, vel; int16_t step; } mo_key;
+typedef struct { int cur, n; mo_key k[MO_HELD]; } mono_st;
+_Static_assert(sizeof(mono_st) <= FD_ZST, "MONO's held keys fit its room");
+static void mo_drop(mono_st *m, int pitch)
+{
+    int i;
+    for (i = 0; i < m->n; i++)
+        if (m->k[i].pitch == pitch) {
+            memmove(&m->k[i], &m->k[i + 1], (size_t)(m->n - 1 - i) * sizeof m->k[0]);
+            m->n--, i--;
+        }
+}
 static void mo_note(void *st, const float *v, const fd_znote *in, fd_zout *out)
 {
     mono_st *m = st;
     if (!in->vel) {
-        if (m->cur == in->pitch + 1)
+        mo_drop(m, in->pitch);
+        if (m->cur == in->pitch + 1) {
             m->cur = 0;
+            if (m->n) {                                 /* the newest key still held sounds again, after this one ends */
+                const mo_key *h = &m->k[m->n - 1];
+                fd_znote off = *in, back = *in;
+                z_put(out, &off);
+                back.pitch = h->pitch, back.vel = h->vel, back.clip = h->clip, back.step = h->step, back.slide = 0;
+                z_as_key(out, h->pitch);
+                m->cur = h->pitch + 1;
+                z_put(out, &back);
+            }
+        }
         return;
     }
     if (!roll(v[0])) {
@@ -520,10 +551,14 @@ static void mo_note(void *st, const float *v, const fd_znote *in, fd_zout *out)
         off.pitch = (uint8_t)(m->cur - 1), off.vel = 0, off.clip = -1;
         z_put(out, &off);
     }
+    mo_drop(m, in->pitch);
+    if (m->n == MO_HELD)
+        memmove(&m->k[0], &m->k[1], (MO_HELD - 1) * sizeof m->k[0]), m->n--;
+    m->k[m->n].pitch = in->pitch, m->k[m->n].vel = in->vel, m->k[m->n].clip = in->clip, m->k[m->n].step = in->step, m->n++;
     m->cur = in->pitch + 1;
     z_put(out, in);
 }
-static void mo_reset(void *st) { ((mono_st *)st)->cur = 0; }
+static void mo_reset(void *st) { ((mono_st *)st)->cur = ((mono_st *)st)->n = 0; }
 /* HARMONIZE: the note, if ORIGINAL, and up to seven more at fixed intervals (0: none). One that fails the roll: the note alone */
 static void ha_note(void *st, const float *v, const fd_znote *in, fd_zout *out)
 {
@@ -1314,7 +1349,8 @@ static int cd_view(const void *st, uint8_t *o)          /* the last chord: how m
  * late and long; the note's end ends it. A note that fails CHANCE goes through as it came */
 enum { RN_NMIN, RN_NMAX, RN_OMIN, RN_OMAX, RN_VMIN, RN_VMAX, RN_LEN, RN_DMIN, RN_DMAX, RN_CHANCE };
 #define RNN 16
-typedef struct { uint8_t key, p, vel, state; int mult; int64_t at, start; } rn_ent;   /* state 1: waiting to start at `at`; 2 sounding; 3 ending at `at` */
+typedef struct { uint8_t key, p, vel, state; int mult; int64_t at, start; } rn_ent;   /* state 1: waiting to start at `at` (start: when its key went down); 2 sounding; 3 ending at `at`;
+                                                                                       * 4: waiting to start at `at`, its key already up (start: how long it was down) */
 typedef struct { rn_ent e[RNN]; } rn_st;
 _Static_assert(sizeof(rn_st) <= FD_ZST, "a random note's state fits its room");
 static const uint8_t RN_DEN[17] = { 0, 64, 48, 40, 32, 24, 20, 16, 12, 10, 8, 6, 5, 4, 3, 2, 1 };
@@ -1349,10 +1385,10 @@ static void rn_note(void *st, const float *v, const fd_znote *in, fd_zout *out)
     if (!in->vel) {
         for (i = 0; i < RNN; i++) {
             rn_ent *e = &r->e[i];
-            if (!e->state || e->key != in->pitch || e->state == 3)
+            if (!e->state || e->key != in->pitch || e->state >= 3)
                 continue;
-            if (e->state == 1)
-                e->state = 0;                           /* not begun yet: never begins */
+            if (e->state == 1)                          /* not begun yet: it still begins when its delay is up, and lasts as long as its key was down (docs/M0-AUDIT.md 174) */
+                e->state = 4, e->start = Q.tick - e->start < 1 ? 1 : Q.tick - e->start;
             else if (e->mult > 1)
                 e->state = 3, e->at = e->start + (Q.tick - e->start) * e->mult;
             else
@@ -1386,7 +1422,7 @@ static void rn_note(void *st, const float *v, const fd_znote *in, fd_zout *out)
         } else if (d1 > 0 || d2 > 0)                    /* one: up to that long */
             delay = (int64_t)((float)ARP_WHOLE / (float)RN_DEN[d1 > 0 ? d1 : d2] * rfl());
         if (delay > 0)
-            e->state = 1, e->at = Q.tick + delay;
+            e->state = 1, e->at = Q.tick + delay, e->start = Q.tick;
         else
             rn_start(e, out);
     }
@@ -1400,6 +1436,11 @@ static void rn_tick(void *st, const float *v, int64_t from, int64_t to, fd_zout 
         rn_ent *e = &r->e[i];
         if (e->state == 1 && e->at < to)
             rn_start(e, out);
+        else if (e->state == 4 && e->at < to) {         /* its key came up while it waited: for as long as the key was down, times LENGTH */
+            const int64_t held = e->start;
+            rn_start(e, out);
+            e->state = 3, e->at = e->start + held * (e->mult > 1 ? e->mult : 1);
+        }
         else if (e->state == 3 && e->at < to)
             rn_end(e, out);
     }
@@ -2039,6 +2080,24 @@ static float rk_shape(int sh, float ph)
     default: return sinf(6.2831853f * ph);
     }
 }
+/* a pendulum's own speed, by its note's pitch: 0.3 swings a second at the bottom to 3 at the top */
+static float rk_w(int pitch)
+{
+    const float f = 0.3f + (float)(pitch > 36 ? pitch - 36 : 0) / 30.0f;
+    return 6.2831853f * (f > 3 ? 3 : f);
+}
+#define RK_KNOCK 0.34f                  /* found by count: under it pendulums a hand's speed apart never meet; at it, WIND gives 9, 19 and 30 notes a second at 2, 4 and 8 turns a second */
+#define RK_SPMAX 6.0f                   /* .. and no knock is harder than six turns a second's */
+/* WIND (docs/mockups/midifx/NOTES.md 3): a pendulum sounds by itself each time it swings through its place of rest, as
+ * hard as it swings: how far out, against its share of the ring. Under RK_WMIN of that it is silent, so WIND falls
+ * quiet; from RK_WFULL it is as hard as can be. Its pick knocks RK_WKNOCK times as hard as CHIMES's, its pendulums
+ * are damped RK_WDAMP (CHIMES's 1.5), and one sounds again no sooner than RK_WCOOL seconds. Found by count against the
+ * five aims (docs/M0-AUDIT.md 181) */
+#define RK_WMIN 0.13f
+#define RK_WFULL 0.75f
+#define RK_WKNOCK 1.4f
+#define RK_WDAMP 3.5f
+#define RK_WCOOL 0.3f
 static void rk_tick(void *st, const float *v, int64_t from, int64_t to, fd_zout *out)
 {
     rk_st *r = st;
@@ -2107,23 +2166,31 @@ static void rk_tick(void *st, const float *v, int64_t from, int64_t to, fd_zout 
                 const int m = (k % nm + nm) % nm;
                 if (eng != RE_WIND)
                     rk_sound(r, v, m, vel);
-                if (eng >= RE_CHIMES)
-                    r->pw[m] += (delta > 0 ? 0.6f : -0.6f) * sp / (float)nm;
+                if (eng >= RE_CHIMES)                   /* the pick knocks it: as far out as RK_KNOCK of its room for each turn a second, whatever its pitch (docs/M0-AUDIT.md 174) */
+                    r->pw[m] += (delta > 0 ? RK_KNOCK : -RK_KNOCK) * (eng == RE_WIND ? RK_WKNOCK : 1.0f) * (sp > RK_SPMAX ? RK_SPMAX : sp) * rk_w(r->mk[m][0]) / (float)nm;
             }
         }
         if (eng >= RE_CHIMES) {                         /* the pendulums swing, each by its pitch; two that meet both sound */
             for (k = 0; k < nm; k++) {
-                const float f = 0.3f + (float)(r->mk[k][0] > 36 ? r->mk[k][0] - 36 : 0) / 30.0f, w = 6.2831853f * (f > 3 ? 3 : f);
-                r->pw[k] += (-w * w * r->px[k] - 1.5f * r->pw[k]) * dt;
+                const float w = rk_w(r->mk[k][0]), was = r->px[k];
+                r->pw[k] += (-w * w * r->px[k] - (eng == RE_WIND ? RK_WDAMP : 1.5f) * r->pw[k]) * dt;
                 r->px[k] += r->pw[k] * dt;
                 if (r->cool[k] > 0)
                     r->cool[k] -= dt;
+                if (eng == RE_WIND && (was < 0) != (r->px[k] < 0) && r->cool[k] <= 0) {      /* through its place of rest: it sounds, as hard as it swings */
+                    const float a = sqrtf(r->px[k] * r->px[k] + r->pw[k] * r->pw[k] / (w * w)) * (float)nm;
+                    if (a >= RK_WMIN) {
+                        const float f = (a - RK_WMIN) / (RK_WFULL - RK_WMIN);
+                        rk_sound(r, v, k, (int)(20.0f + 107.0f * (f > 1 ? 1 : f)));
+                        r->cool[k] = RK_WCOOL;
+                    }
+                }
             }
             for (k = 0; k < nm && nm > 1; k++) {
                 const int j = (k + 1) % nm;
                 const float gap = ((float)(k + 1) / (float)nm + r->px[j]) - ((float)k / (float)nm + r->px[k]);
                 if (gap < 0.15f / (float)nm && r->cool[k] <= 0 && r->cool[j] <= 0) {
-                    const float hit = fabsf(r->pw[k] - r->pw[j]) * (float)nm, t2 = r->pw[k];
+                    const float hit = fabsf(r->pw[k] - r->pw[j]) * (float)nm * 2.0f / (rk_w(r->mk[k][0]) + rk_w(r->mk[j][0])), t2 = r->pw[k];     /* how hard: by how far out they swing, not by their pitch */
                     const int hv = (int)(30.0f + 60.0f * hit) > 127 ? 127 : (int)(30.0f + 60.0f * hit);
                     rk_sound(r, v, k, hv), rk_sound(r, v, j, hv);
                     r->pw[k] = r->pw[j], r->pw[j] = t2, r->cool[k] = r->cool[j] = 0.12f;

@@ -33,19 +33,20 @@ static const char *const KITLAY[LK_N] = { "VELOCITY", "32 PADS", "LAYERS", "PITC
 static const char *const FEELS[] = { "STRAIGHT", "TRIPLET" };
 static const char *const RATIOS[] = { "0.5", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "12", "14" };
 static const char *const DWAVES[] = { "SINE", "TRI", "SQUARE", "METAL" };
-static const char *const FTYPES[] = { "LOW", "BAND", "HIGH" };
-static const char *const DTIMES[] = { "1/32", "1/16T", "1/16", "1/8T", "1/8", "1/8D", "1/4", "1/4D", "1/2" };
+static const char *const FTYPES[] = { "LOW", "BAND", "HIGH", "NOTCH" };
+static const char *const DTIMES[] = { "1/32", "1/16T", "1/16", "1/8T", "1/8", "1/8D", "1/4", "1/4D", "1/2", "1 BAR", "2 BAR" };      /* (on to two bars, as the other delays go: docs/mockups/fx/NOTES.md) */
 const char *const FD_ENGINE_NAME[EN_N] = { "SUB", "FM", "PLUCK", "MULTI", "FM TONE", "ELASTICAT", "ZONES", "JUNE", "QUARTET", "WAVES", "STRUM", "EVIL GENIUS" };
 const char *const FD_ZT_NAME[ZT_N] = { "STACK", "VELOCITY", "ROUND ROBIN", "RANDOM", "CYCLE" };
 const char *const FD_ZF_NAME[ZF_N] = { "LOW", "HIGH", "ROOT", "VEL LOW", "VEL HIGH", "GROUP", "WHEN", "LOOP", "TUNE", "LEVEL", "PAN", "START", "END", "LOOP START", "LOOP END" };
-const char *const FD_INSERT_NAME[IN_N] = { "NONE", "DRIVE", "CRUSH", "FILTER", "COMP", "EQ", "TREMOLO", "CHORUS", "GATE", "DELAY", "REVERB", "LOFI",
+const char *const FD_INSERT_NAME[IN_N] = { "NONE", "DRIVE", "CRUSH", "FILTER", "COMP", "EQ", "TREMOLO", "CHORUS", "PULSE GATE", "DELAY", "REVERB", "LOFI",
     "CAT DELAY", "CAT VERB", "CAT LOFI", "CAT COMP", "DESTROY", "ECHO", "BLACKHOLE", "CAT CHOR", "FLANGER", "PHASER", "DJ EQ", "DUCK", "TAPE ECHO", "CASSETTE", "MOTION", "RINGS", "LIMIT",
-    "UTILITY", "WIDTH", "SCOPE", "SPECTRUM", "EQ 8" };
+    "UTILITY", "WIDTH", "SCOPE", "SPECTRUM", "EQ 8", "GATE", "STUTTER", "RESONATOR", "PITCH" };
 static const char *const LMODES[] = { "REPITCH", "SLICE", "FREE", "WARP" };
 static const char *const LGRIDS[] = { "1/4", "1/8", "1/16", "1/32" };
-static const char *const GRATES[] = { "1/4", "1/8", "1/8T", "1/16", "1/16T", "1/32" };
+static const char *const GRATES[] = { "1/4D", "1/4", "1/8D", "1/8", "1/16D", "1/8T", "1/16", "1/16T", "1/32" };      /* (longest first; the dotted ones since version 2: core/store.c moves an older RATE) */
 #define L PF_LOCK
 
+static const char *const SY_EACHW[] = { "OFF", "ON" };       /* SUB's EACH KEY: one LFO for all, or one a key */
 static const fd_param SYN_PAR[SY_NP] = {
     { SY_WAVE1, "Oscillator 1 Wave", "WAVE 1", K_CHOICE, 0, 3, 0, 0, 0, PIC_WAVE1, L, WAVES },
     { SY_WAVE2, "Oscillator 2 Wave", "WAVE 2", K_CHOICE, 0, 3, 0, 0, 0, PIC_WAVE2, L, WAVES },
@@ -74,13 +75,15 @@ static const fd_param SYN_PAR[SY_NP] = {
     { SY_LPITCH, "LFO to Pitch", "LFO PITCH", K_CONT, 0, 100, 0, CV_LIN, U_PCT, PIC_LPITCH, L, 0 },
     { SY_LCUT, "LFO to Filter", "LFO CUTOFF", K_CONT, 0, 100, 0, CV_LIN, U_PCT, PIC_LCUT, L, 0 },
     { SY_PW, "Pulse Width", "PULSE W", K_CONT, 5, 95, 0.5f, CV_LIN, U_PCT, PIC_PW, L, 0 },
+    { SY_SPREAD, "Oscillator Spread", "SPREAD", K_CONT, 0, 100, 0, CV_LIN, U_PCT, PIC_PAN, L, 0 },
+    { SY_EACH, "LFO Each Key", "EACH KEY", K_CHOICE, 0, 1, 0, 0, 0, PIC_LRATE, L, SY_EACHW },
 };
 static const fd_page SYN_PAGE[] = {
     { "MAIN", 8, { SY_CUT, SY_RES, SY_ENV, SY_FD, SY_WAVE1, SY_DETUNE, SY_AR, SY_LEVEL } },
     { "OSC", 8, { SY_WAVE1, SY_WAVE2, SY_OCT2, SY_DETUNE, SY_MIX, SY_SUB, SY_NOISE, SY_GLIDE } },
     { "FILTER", 8, { SY_CUT, SY_RES, SY_ENV, SY_KEY, SY_FA, SY_FD, SY_FS, SY_FR } },
-    { "AMP", 6, { SY_AA, SY_AD, SY_AS, SY_AR, SY_VEL, SY_LEVEL } },
-    { "LFO", 5, { SY_LRATE, SY_LWAVE, SY_LPITCH, SY_LCUT, SY_PW } },
+    { "AMP", 7, { SY_AA, SY_AD, SY_AS, SY_AR, SY_VEL, SY_LEVEL, SY_SPREAD } },
+    { "LFO", 6, { SY_LRATE, SY_LWAVE, SY_LPITCH, SY_LCUT, SY_PW, SY_EACH } },
 };
 static const fd_dev SYN_DEV = { "SUB", "Sub synth", SYN_PAR, SY_NP, SYN_PAGE, 5, 0 };
 
@@ -123,10 +126,12 @@ static const fd_param PL_PAR[PL_NP] = {
     { PL_DRIVE, "Drive", "DRIVE", K_CONT, 0, 100, 0, CV_LIN, U_PCT, PIC_BAR, L, 0 },
     { PL_VEL, "Velocity Amount", "VELOCITY", K_CONT, 0, 100, 0.7f, CV_LIN, U_PCT, PIC_VEL, L, 0 },
     { PL_LEVEL, "Level", "LEVEL", K_CONT, 0, 100, 0.75f, CV_LIN, U_PCT, PIC_LEVEL, L, 0 },
+    { PL_WIDTH, "Second String Width", "WIDTH", K_CONT, 0, 100, 0.5f, CV_LIN, U_PCT, PIC_PAN, L, 0 },
+    { PL_VTONE, "Velocity to Tone", "V>TONE", K_CONT, 0, 100, 0.5f, CV_LIN, U_PCT, PIC_VEL, L, 0 },
 };
 static const fd_page PL_PAGE[] = {
     { "MAIN", 8, { PL_TONE, PL_DAMP, PL_DECAY, PL_POS, PL_UNISON, PL_DETUNE, PL_RELEASE, PL_LEVEL } },
-    { "PLAY", 2, { PL_DRIVE, PL_VEL } },
+    { "PLAY", 4, { PL_DRIVE, PL_VEL, PL_VTONE, PL_WIDTH } },
 };
 static const fd_dev PL_DEV = { "PLUCK", "Plucked string", PL_PAR, PL_NP, PL_PAGE, 2, 0 };
 /* MULTI, the multisample player (multi.c, docs/M0-AUDIT.md 101): eight values, one page, a knob each. Which instrument
@@ -267,7 +272,7 @@ static const fd_param JU_PAR[JU_NP] = {
     { JU_BEND, "Bend Range", "BEND", K_INT, 0, 12, 2, 0, U_SEMI, PIC_TUNE, L, 0 },
     { JU_BENDF, "Bend Filter", "BEND VCF", K_CONT, 0, 100, 0, CV_LIN, U_PCT, PIC_CUTOFF, L, 0 },
     { JU_MODLFO, "Mod Wheel Vibrato", "MOD LFO", K_CONT, 0, 100, 0.3f, CV_LIN, U_PCT, PIC_LPITCH, L, 0 },
-    { JU_VEL, "Velocity", "VEL", K_CONT, 0, 100, 0, CV_LIN, U_PCT, PIC_VEL, L, 0 },
+    { JU_VEL, "Velocity", "VEL", K_CONT, 0, 100, 0.3f, CV_LIN, U_PCT, PIC_VEL, L, 0 },        /* (30% as INIT: a little, docs/reviews/DECISIONS.md; every saved JUNE has its own) */
     { JU_FSTEP, "Filter Steps", "STEPS", K_TOGGLE, 0, 1, 0, 0, 0, PIC_CUTOFF, L, 0 },     /* (9.11: the cutoff and resonance in 128 places, heard as steps) */
 };
 static const fd_page JU_PAGE[] = {
@@ -656,6 +661,7 @@ static const fd_page EV_PAGE[] = {
 #undef EVPP
 #undef EVOP
 static const fd_dev EVIL_DEV = { "EVIL GENIUS", "Evil Genius", EV_PAR, EV_NP, EV_PAGE, 12, 1 };     /* (its front item: the brain in its jar) */
+static const char *const DR_SDIRW[] = { "DOWN", "UP" };      /* DRUM's sweep: falling to the note, or rising to it */
 static const fd_param DR_PAR[DR_NP] = {
     { DR_WAVE, "Tone Wave", "WAVE", K_CHOICE, 0, 3, 0, 0, 0, PIC_WAVE1, L, DWAVES },
     { DR_PITCH, "Pitch", "PITCH", K_INT, 24, 108, 36, 0, U_NONE, PIC_TUNE, L, 0 },
@@ -668,10 +674,12 @@ static const fd_param DR_PAR[DR_NP] = {
     { DR_DRIVE, "Drive", "DRIVE", K_CONT, 0, 100, 0, CV_LIN, U_PCT, PIC_BAR, L, 0 },
     { DR_PAN, "Pan", "PAN", K_CONT, -100, 100, 0.5f, CV_BI, U_PAN, PIC_PAN, L, 0 },
     { DR_LEVEL, "Level", "LEVEL", K_CONT, 0, 100, 0.8f, CV_LIN, U_PCT, PIC_LEVEL, L, 0 },
+    { DR_SDIR, "Sweep Direction", "SWEEP DIR", K_CHOICE, 0, 1, 0, 0, 0, PIC_BAR, L, DR_SDIRW },
+    { DR_CLICK, "Click", "CLICK", K_CONT, 0, 100, 0, CV_LIN, U_PCT, PIC_LEVEL, L, 0 },
 };
 static const fd_page DR_PAGE[] = {
     { "MAIN", 8, { DR_PITCH, DR_SWEEP, DR_SWEEPT, DR_DECAY, DR_NOISE, DR_NDECAY, DR_NTONE, DR_LEVEL } },
-    { "MORE", 3, { DR_WAVE, DR_DRIVE, DR_PAN } },
+    { "MORE", 5, { DR_WAVE, DR_SDIR, DR_DRIVE, DR_PAN, DR_CLICK } },      /* (SWEEP DIR after WAVE, CLICK after PAN, as on the panel) */
 };
 static const fd_dev DR_DEV = { "DRUM", "Drum synth", DR_PAR, DR_NP, DR_PAGE, 2, 0 };
 
@@ -755,14 +763,16 @@ static const fd_page SEQ_PAGE[] = {
     { "CLIP", 4, { CL_SPEED, CL_FEEL, CL_LEN, CL_DIR } },
 };
 static const fd_dev SEQ_DEV = { "SEQ", "Sequencer", SEQ_PAR, SQ_NP, SEQ_PAGE, 2, 0 };
+static const char *const TB_GRIDW[] = { "OFF", "1/32", "1/16T", "1/16", "1/8T", "1/16D", "1/8", "1/4T", "1/8D", "1/4", "1/2T", "1/4D", "1/2", "1/2D", "1 BAR" };      /* TUMBLE's GRID: a strike sounds at once, or on the next line of that note value */
 /* TUMBLE's shape: how many walls, how fast it turns and which way, how hard things fall, how much a wall gives back */
 static const fd_param TUM_PAR[TB_NP] = {
     { TB_SIDES, "Sides", "SIDES", K_INT, 3, 8, 5, 0, U_NONE, PIC_BAR, 0, 0 },
     { TB_SPIN, "Spin", "SPIN", K_CONT, -30, 30, 0.62f, CV_BI, U_RPM, PIC_BAR, 0, 0 },
     { TB_GRAV, "Gravity", "GRAVITY", K_CONT, 0, 4, 0.4f, CV_LIN, U_NUM, PIC_BAR, 0, 0 },
     { TB_BOUNCE, "Bounce", "BOUNCE", K_CONT, 50, 100, 0.84f, CV_LIN, U_PCT, PIC_BAR, 0, 0 },
+    { TB_GRID, "Grid", "GRID", K_CHOICE, 0, 14, 0, 0, 0, PIC_BAR, 0, TB_GRIDW },
 };
-static const fd_page TUM_PAGE[] = { { "SHAPE", 4, { TB_SIDES, TB_SPIN, TB_GRAV, TB_BOUNCE } } };
+static const fd_page TUM_PAGE[] = { { "SHAPE", 5, { TB_SIDES, TB_SPIN, TB_GRAV, TB_BOUNCE, TB_GRID } } };
 static const fd_dev TUM_DEV = { "TUMBLE", "Tumble sequencer", TUM_PAR, TB_NP, TUM_PAGE, 1, 0 };
 
 /* a kit pad's routing: its choke group, where it enters the track's effects, its own sends */
@@ -797,29 +807,55 @@ static const fd_page MIX_PAGE[] = { { "MIX", 4, { MX_LEVEL, MX_PAN, MX_S1, MX_S2
 static const fd_dev MIX_DEV = { "MIX", "Mix", MIX_PAR, MX_NP, MIX_PAGE, 1, 0 };
 
 /* the effects: an insert's values are numbered from 0; the returns' and the master's are the project's (FX_*) */
-static const fd_param DRIVE_PAR[4] = {
+/* DRIVE (after the review of the effects, docs/mockups/fx/NOTES.md): CURVE chooses the shape (SOFT the one it always
+ * had), AUTO holds the level where DRIVE at nothing has it as DRIVE is turned up (version 2: an older one has it off,
+ * core/store.c), 2X runs the curve at twice the rate */
+static const char *const OFFON[] = { "OFF", "ON" };
+/* KEY (DUCK's, COMP's): shown as the page shows it, said in words */
+const char *const FD_KEY_NAME[FD_KEY_N] = { "THIS", "T1", "T2", "T3", "T4", "T5", "T6", "T7", "T8", "R1", "R2" };
+static const char *const KEY_SAY[FD_KEY_N] = { "this track", "track 1", "track 2", "track 3", "track 4", "track 5", "track 6", "track 7", "track 8",
+    "return A", "return B" };
+static const char *const DCURVES[] = { "SOFT", "HARD", "FOLD" };
+static const fd_param DRIVE_PAR[7] = {
     { 0, "Drive", "DRIVE", K_CONT, 0, 100, 0.4f, CV_LIN, U_PCT, PIC_DRIVE, L, 0 },
     { 1, "Tone", "TONE", K_CONT, 400, 20000, 0.8f, CV_EXP, U_HZ, PIC_CUTOFF, L, 0 },
     { 2, "Mix", "MIX", K_CONT, 0, 100, 1, CV_LIN, U_PCT, PIC_OSCMIX, L, 0 },
     { 3, "Output Level", "LEVEL", K_CONT, 0, 100, 0.7f, CV_LIN, U_PCT, PIC_LEVEL, L, 0 },
+    { 4, "Curve", "CURVE", K_CHOICE, 0, 2, 0, 0, 0, PIC_MODE, L, DCURVES },
+    { 5, "Auto Level", "AUTO", K_CHOICE, 0, 1, 1, 0, 0, PIC_LEVEL, 0, OFFON },
+    { 6, "Oversampling", "2X", K_CHOICE, 0, 1, 0, 0, 0, PIC_REDUX, 0, OFFON },
 };
+static const fd_page DRIVE_PAGE[] = { { "MAIN", 7, { 0, 1, 2, 3, 4, 5, 6 } } };
 static const fd_param CRUSH_PAR[3] = {
     { 0, "Bit Reduction", "BITS", K_CONT, 0, 100, 0.5f, CV_LIN, U_PCT, PIC_BITS, L, 0 },
     { 1, "Rate Reduction", "RATE", K_CONT, 0, 100, 0.4f, CV_LIN, U_PCT, PIC_REDUX, L, 0 },
     { 2, "Mix", "MIX", K_CONT, 0, 100, 1, CV_LIN, U_PCT, PIC_OSCMIX, L, 0 },
 };
-static const fd_param FILT_PAR[3] = {
+/* the filter: TYPE (NOTCH added after the review of the effects), SLOPE 12 or 24 dB an octave, DRIVE before it. Its
+ * level is held as RESONANCE rises (core/fx.c) */
+static const char *const FSLOPES[] = { "12", "24" };
+static const fd_param FILT_PAR[5] = {
     { 0, "Filter Frequency", "CUTOFF", K_CONT, 30, 18000, 0.6f, CV_EXP, U_HZ, PIC_CUTOFF, L, 0 },
     { 1, "Filter Resonance", "RESONANCE", K_CONT, 0, 100, 0.2f, CV_LIN, U_PCT, PIC_RES, L, 0 },
-    { 2, "Filter Type", "TYPE", K_CHOICE, 0, 2, 0, 0, 0, PIC_BAR, L, FTYPES },
+    { 2, "Filter Type", "TYPE", K_CHOICE, 0, 3, 0, 0, 0, PIC_BAR, L, FTYPES },
+    { 3, "Slope", "SLOPE", K_CHOICE, 0, 1, 0, 0, 0, PIC_WSLOPE, L, FSLOPES },
+    { 4, "Drive", "DRIVE", K_CONT, 0, 100, 0, CV_LIN, U_PCT, PIC_DRIVE, L, 0 },
 };
 /* the compressor: above the threshold the sound is held back by the ratio; GAIN makes up what that costs */
-static const fd_param COMP_PAR[4] = {
+/* .. ATTACK (4 ms as it comes, where it was fixed), KNEE (0 dB: the hard knee it had), MIX, and LOOK, which hears the
+ * sound 2 ms before it is let out (core/fx.c). KEY: what it listens to, its own sound (THIS), a track's or a return's */
+static const fd_param COMP_PAR[9] = {
     { 0, "Threshold", "THRESH", K_CONT, 0.004f, 1, 0.6f, CV_EXP, U_DB, PIC_BAR, L, 0 },
     { 1, "Ratio", "RATIO", K_INT, 1, 20, 4, 0, U_X, PIC_BAR, L, 0 },
     { 2, "Release", "RELEASE", K_CONT, 20, 1000, 0.4f, CV_EXP, U_MS, PIC_AR, L, 0 },
     { 3, "Makeup Gain", "GAIN", K_CONT, 1, 16, 0.15f, CV_EXP, U_DB, PIC_LEVEL, L, 0 },
+    { 4, "Attack", "ATTACK", K_CONT, 0.1f, 100, 0.53402f, CV_EXP, U_MS, PIC_AA, L, 0 },     /* (0.534: 4 ms) */
+    { 5, "Knee", "KNEE", K_CONT, 0, 24, 0, CV_LIN, U_DBV, PIC_BAR, L, 0 },
+    { 6, "Mix", "MIX", K_CONT, 0, 100, 1, CV_LIN, U_PCT, PIC_OSCMIX, L, 0 },
+    { 7, "Look-ahead", "LOOK", K_CHOICE, 0, 1, 0, 0, 0, PIC_AA, 0, OFFON },
+    { 8, "Key", "KEY", K_CHOICE, 0, FD_KEY_N - 1, 0, 0, 0, PIC_RT_IN, 0, FD_KEY_NAME },
 };
+static const fd_page COMP_PAGE[] = { { "MAIN", 8, { 0, 1, 2, 3, 4, 5, 6, 7 } }, { "KEY", 1, { 8 } } };
 /* the equaliser: a shelf at each end and a bell between them that can be moved; each from 15 dB down to 15 up */
 static const fd_param EQ_PAR[4] = {
     { 0, "Low Gain", "LOW", K_CONT, 0.1778f, 5.623f, 0.5f, CV_EXP, U_DB, PIC_BAR, L, 0 },
@@ -833,20 +869,37 @@ static const fd_param TREM_PAR[3] = {
     { 1, "Tremolo Depth", "DEPTH", K_CONT, 0, 100, 0.6f, CV_LIN, U_PCT, PIC_BAR, L, 0 },
     { 2, "Stereo Spread", "SPREAD", K_CONT, 0, 100, 0, CV_LIN, U_PCT, PIC_PAN, L, 0 },
 };
-/* the chorus as a track's own effect: two copies drifting against the sound, mixed in beside it */
-static const fd_param CHOI_PAR[3] = {
+/* the chorus as a track's own effect: copies drifting against the sound, mixed in beside it. After the review of the
+ * effects (docs/mockups/fx/NOTES.md, CAT CHOR retired into it) four more: VOICE, how many copies a side (1 to 3);
+ * FDBK, how much of them goes round again; TONE, a low-pass on them (none at its top); WIDTH, how far the right
+ * side's copies run behind the left's (50 %: a quarter of a turn, where it always had them). A new one comes as the
+ * mock-up has it (two voices, 8 kHz); an older project's is VOICE 1, FDBK 0, TONE open, WIDTH 50 % (core/store.c) */
+#define CH_TONE_8K 0.78699f                             /* (8 kHz, between 400 Hz and 18 kHz) */
+static const fd_param CHOI_PAR[7] = {
     { 0, "Chorus Rate", "RATE", K_CONT, 0.05f, 6, 0.3f, CV_EXP, U_HZ, PIC_LRATE, L, 0 },
     { 1, "Chorus Depth", "DEPTH", K_CONT, 0, 100, 0.5f, CV_LIN, U_PCT, PIC_BAR, L, 0 },
     { 2, "Chorus Mix", "MIX", K_CONT, 0, 100, 0.5f, CV_LIN, U_PCT, PIC_OSCMIX, L, 0 },
+    { 3, "Voices", "VOICE", K_INT, 1, 3, 2, 0, U_NONE, PIC_OSCMIX, L, 0 },
+    { 4, "Feedback", "FDBK", K_CONT, 0, 100, 0, CV_LIN, U_PCT, PIC_REPEAT, L, 0 },
+    { 5, "Tone", "TONE", K_CONT, 400, 18000, CH_TONE_8K, CV_EXP, U_HZ, PIC_CUTOFF, L, 0 },
+    { 6, "Width", "WIDTH", K_CONT, 0, 100, 0.5f, CV_LIN, U_PCT, PIC_PAN, L, 0 },
 };
-/* the pulse gate: the sound is let through in pulses in time with the clock. WIDTH is how much of each pulse is
- * open, DEPTH how far it is shut between them, SMOOTH how soft the edges are */
-static const fd_param GATE_PAR[4] = {
-    { 0, "Gate Rate", "RATE", K_CHOICE, 0, 5, 3, 0, 0, PIC_LRATE, L, GRATES },
+static const fd_page CHOI_PAGE[] = { { "MAIN", 7, { 0, 1, 2, 3, 4, 5, 6 } } };     /* (the three it always had where they were) */
+/* PULSE GATE (GATE until the review of the effects): the sound is let through in pulses in time with the clock. WIDTH
+ * is how much of each pulse is open, DEPTH how far it is shut between them, SMOOTH how soft the edges are. SWING moves
+ * every second pulse (50 % straight), SHIFT all of them off the beat by a part of a pulse, and PATTERN is sixteen
+ * steps, a pulse each, bit k step k (bit 0 the first): a step whose bit is 0 stays shut. The sixteen go round with the
+ * song's place */
+static const fd_param GATE_PAR[7] = {
+    { 0, "Gate Rate", "RATE", K_CHOICE, 0, 8, 6, 0, 0, PIC_LRATE, L, GRATES },
     { 1, "Gate Depth", "DEPTH", K_CONT, 0, 100, 1.0f, CV_LIN, U_PCT, PIC_BAR, L, 0 },
     { 2, "Gate Width", "WIDTH", K_CONT, 5, 95, 0.5f, CV_LIN, U_PCT, PIC_PW, L, 0 },
     { 3, "Gate Smoothing", "SMOOTH", K_CONT, 0, 100, 0.15f, CV_LIN, U_PCT, PIC_AA, L, 0 },
+    { 4, "Swing", "SWING", K_CONT, 0, 100, 0.5f, CV_LIN, U_PCT, PIC_FEEL, L, 0 },
+    { 5, "Shift", "SHIFT", K_CONT, -50, 50, 0.5f, CV_BI, U_PCT, PIC_START, L, 0 },
+    { 6, "Pattern", "PATTERN", K_INT, 0, 65535, 65535, 0, 0, PIC_RATCH, L, 0 },
 };
+static const fd_page GATE_PAGE[] = { { "MAIN", 6, { 0, 1, 2, 3, 4, 5 } } };     /* (PATTERN: the step buttons, core/ctl.c) */
 /* LOFI: eight ways to spoil a sound, in the order it passes them. FREEZE repeats a piece of what just went by, now
  * and then, FRZ TIME long by the clock; DRIVE overdrives; REDUX keeps fewer samples and BITS fewer levels; MOD RATE
  * and MOD DEPTH multiply it by a sine; DROP cuts holes in it, more and longer as it is turned up. With all but BITS
@@ -867,21 +920,26 @@ static const fd_page LOFI_PAGE[] = { { "MAIN", 8, { 0, 1, 2, 3, 4, 5, 6, 7 } } }
 /* the delay and the reverb in a track's own chain: the same two effects the returns hold, each with its own values
  * and its own sound. MIX is how much of the echoes, or of the room, is added to the sound itself */
 static const fd_param DELAYI_PAR[5] = {
-    { 0, "Delay Time", "TIME", K_CHOICE, 0, 8, 5, 0, 0, PIC_BAR, L, DTIMES },
+    { 0, "Delay Time", "TIME", K_CHOICE, 0, 10, 5, 0, 0, PIC_BAR, L, DTIMES },
     { 1, "Delay Feedback", "FEEDBACK", K_CONT, 0, 100, 0.45f, CV_LIN, U_PCT, PIC_BAR, L, 0 },
     { 2, "Delay Tone", "TONE", K_CONT, 300, 18000, 0.6f, CV_EXP, U_HZ, PIC_CUTOFF, L, 0 },
     { 3, "Delay Width", "WIDTH", K_CONT, 0, 100, 0.7f, CV_LIN, U_PCT, PIC_PAN, L, 0 },
     { 4, "Delay Mix", "MIX", K_CONT, 0, 100, 0.5f, CV_LIN, U_PCT, PIC_OSCMIX, L, 0 },
 };
-static const fd_param REVERBI_PAR[5] = {
+/* (the insert's own two after the review of the effects: LOCUT takes the lows off what goes into the room, nothing at
+ * 20 Hz; MOD moves the tail slowly) */
+static const fd_param REVERBI_PAR[7] = {
     { 0, "Reverb Size", "SIZE", K_CONT, 0, 100, 0.5f, CV_LIN, U_PCT, PIC_BAR, L, 0 },
     { 1, "Reverb Decay", "DECAY", K_CONT, 0, 100, 0.6f, CV_LIN, U_PCT, PIC_AD, L, 0 },
     { 2, "Reverb Damping", "DAMP", K_CONT, 0, 100, 0.5f, CV_LIN, U_PCT, PIC_CUTOFF, L, 0 },
     { 3, "Reverb Predelay", "PREDELAY", K_CONT, 0, 200, 0.1f, CV_LIN, U_MS, PIC_BAR, L, 0 },
     { 4, "Reverb Mix", "MIX", K_CONT, 0, 100, 0.5f, CV_LIN, U_PCT, PIC_OSCMIX, L, 0 },
+    { 5, "Low Cut", "LOCUT", K_CONT, 20, 1000, 0, CV_EXP, U_HZ, PIC_CUTOFF, L, 0 },
+    { 6, "Modulation", "MOD", K_CONT, 0, 100, 0, CV_LIN, U_PCT, PIC_LRATE, L, 0 },
 };
+static const fd_page REVERBI_PAGE[] = { { "MAIN", 7, { 0, 1, 2, 3, 4, 5, 6 } } };
 static const fd_param DELAY_PAR[5] = {
-    { FX_DL_TIME, "Delay Time", "TIME", K_CHOICE, 0, 8, 5, 0, 0, PIC_BAR, 0, DTIMES },
+    { FX_DL_TIME, "Delay Time", "TIME", K_CHOICE, 0, 10, 5, 0, 0, PIC_BAR, 0, DTIMES },
     { FX_DL_FB, "Delay Feedback", "FEEDBACK", K_CONT, 0, 100, 0.45f, CV_LIN, U_PCT, PIC_BAR, 0, 0 },
     { FX_DL_TONE, "Delay Tone", "TONE", K_CONT, 300, 18000, 0.6f, CV_EXP, U_HZ, PIC_CUTOFF, 0, 0 },
     { FX_DL_WIDTH, "Delay Width", "WIDTH", K_CONT, 0, 100, 0.7f, CV_LIN, U_PCT, PIC_PAN, 0, 0 },
@@ -894,11 +952,18 @@ static const fd_param REVERB_PAR[5] = {
     { FX_RV_PRE, "Reverb Predelay", "PREDELAY", K_CONT, 0, 200, 0.1f, CV_LIN, U_MS, PIC_BAR, 0, 0 },
     { FX_RV_LEVEL, "Reverb Return", "RETURN", K_CONT, 0, 100, 0.8f, CV_LIN, U_PCT, PIC_LEVEL, 0, 0 },
 };
-static const fd_param CHORUS_PAR[3] = {
+/* (the return's chorus is the same one: its four new values, as the insert's, have ids of the project's after the
+ * master's, FX_CH_VOICE on) */
+static const fd_param CHORUS_PAR[7] = {
     { FX_CH_RATE, "Chorus Rate", "RATE", K_CONT, 0.05f, 6, 0.3f, CV_EXP, U_HZ, PIC_LRATE, 0, 0 },
     { FX_CH_DEPTH, "Chorus Depth", "DEPTH", K_CONT, 0, 100, 0.5f, CV_LIN, U_PCT, PIC_BAR, 0, 0 },
     { FX_CH_LEVEL, "Chorus Return", "RETURN", K_CONT, 0, 100, 0.8f, CV_LIN, U_PCT, PIC_LEVEL, 0, 0 },
+    { FX_CH_VOICE, "Voices", "VOICE", K_INT, 1, 3, 2, 0, U_NONE, PIC_OSCMIX, 0, 0 },
+    { FX_CH_FDBK, "Feedback", "FDBK", K_CONT, 0, 100, 0, CV_LIN, U_PCT, PIC_REPEAT, 0, 0 },
+    { FX_CH_TONE, "Tone", "TONE", K_CONT, 400, 18000, CH_TONE_8K, CV_EXP, U_HZ, PIC_CUTOFF, 0, 0 },
+    { FX_CH_WIDTH, "Width", "WIDTH", K_CONT, 0, 100, 0.5f, CV_LIN, U_PCT, PIC_PAN, 0, 0 },
 };
+static const fd_page CHORUS_PAGE[] = { { "MAIN", 7, { FX_CH_RATE, FX_CH_DEPTH, FX_CH_LEVEL, FX_CH_VOICE, FX_CH_FDBK, FX_CH_TONE, FX_CH_WIDTH } } };
 static const fd_param MASTER_PAR[2] = {
     { FX_MS_DRIVE, "Master Drive", "DRIVE", K_CONT, 0, 100, 0, CV_LIN, U_PCT, PIC_BAR, 0, 0 },
     { FX_MS_GLUE, "Master Glue", "GLUE", K_CONT, 0, 100, 0, CV_LIN, U_PCT, PIC_BAR, 0, 0 },
@@ -908,7 +973,8 @@ static const fd_param MASTER_PAR[2] = {
  * lows heard), then the output side (GAIN, smoothed, from nothing up; BALANCE; MUTE; a 5 Hz high-pass) */
 static const char *const UTCHANS[] = { "STEREO", "LEFT", "RIGHT", "SWAP" };
 static const char *const UTGAINW[] = { "-INF" };
-static const fd_param UTIL_PAR[12] = {
+static const char *const UTPANM[] = { "BAL", "PAN" };
+static const fd_param UTIL_PAR[14] = {
     { 0, "Invert Left Phase", "PHASE L", K_TOGGLE, 0, 1, 0, 0, 0, PIC_WAVE1, L, 0 },
     { 1, "Invert Right Phase", "PHASE R", K_TOGGLE, 0, 1, 0, 0, 0, PIC_WAVE1, L, 0 },
     { 2, "Channel Mode", "CHANNEL", K_CHOICE, 0, 3, 0, 0, 0, PIC_MODE, L, UTCHANS },
@@ -921,8 +987,10 @@ static const fd_param UTIL_PAR[12] = {
     { 9, "Balance", "BALANCE", K_CONT, -100, 100, 0.5f, CV_BI, U_PAN, PIC_PAN, L, 0 },
     { 10, "Mute", "MUTE", K_TOGGLE, 0, 1, 0, 0, 0, PIC_LEVEL, L, 0 },
     { 11, "DC Filter", "DC", K_TOGGLE, 0, 1, 0, 0, 0, PIC_CUTOFF, L, 0 },
+    { 12, "Pan Mode", "PAN MODE", K_CHOICE, 0, 1, 0, 0, 0, PIC_MODE, L, UTPANM },        /* BAL: BALANCE turns one side down, as it always did; PAN: a constant-power pan */
+    { 13, "Delay", "DELAY", K_CONT, 0, 50, 0, CV_LIN, U_MS, PIC_LENGTH, L, 0 },          /* both sides late by this, for lining tracks up */
 };
-static const fd_page UTIL_PAGE[] = { { "INPUT", 8, { 0, 1, 2, 3, 4, 5, 6, 7 } }, { "OUTPUT", 4, { 8, 9, 10, 11 } } };
+static const fd_page UTIL_PAGE[] = { { "INPUT", 8, { 0, 1, 2, 3, 4, 5, 6, 7 } }, { "OUTPUT", 6, { 8, 9, 10, 11, 12, 13 } } };
 /* WIDTH (10.3), the fuller widener, safe in mono: whatever it does, left plus right is what came in (but for LEVEL).
  * WIDTH is the side against the mid; SPREAD adds a side made from the mid by a short all-pass chain, which cancels
  * in the sum; SIDE TONE tilts the side's highs; BASS MONO takes the side away below its frequency */
@@ -985,6 +1053,33 @@ const char *fd_sc_art(int kind, int i)
     i = i < 0 ? 0 : i >= fd_sc_arts(kind) ? fd_sc_arts(kind) - 1 : i;
     return kind == SC_LIGHT ? FD_SCFILM[i] : kind == SC_ZOE ? FD_ZOECUT[i] : SCARTS[i];
 }
+/* What a value is called in each kind that gives it a meaning of its own (docs/mockups/fx/NOTES.md, SCOPE: "a knob's
+ * name follows the kind"), by kind and then SPEED, REACT, SHAPE, TRIGGER, CHANNEL, GAIN, ART; 0 where it keeps its own
+ * label. The Move shows these (ctl.c c_par_label) and the page mirrors fd_sc_label */
+static const char *const SCNAMES[SC_KINDS][7] = {
+    /*               SPEED     REACT     SHAPE        TRIGGER  CHANNEL  GAIN     ART */
+    /* WAVE */      { 0,        0,        0,           0,       0,       0,       0 },
+    /* XY */        { 0,        0,        0,           0,       0,       0,       0 },
+    /* FRACTAL */   { "DRIFT",  "WARP",   "SET",       0,       0,       0,       0 },
+    /* TUNNEL */    { "FLIGHT", "PUSH",   "FORM",      0,       0,       0,       0 },
+    /* STARFIELD */ { "FLIGHT", "BOOST",  "DIRECTION", 0,       0,       0,       0 },
+    /* PLASMA */    { "FLOW",   "SWIRL",  "PATTERN",   0,       0,       0,       0 },
+    /* BARS */      { "FALL",   "HEIGHT", "STYLE",     0,       0,       0,       0 },
+    /* FEVER */     { 0,        0,        "SCENE",     0,       0,       0,       0 },
+    /* LIGHTHOUSE */{ 0,        0,        "LIGHT",     0,       0,       0,       "FILM" },
+    /* ZOETROPE */  { "RATE",   0,        "LOOP",      "HITS",  "MORPH", "PIXEL", "CUT" },
+};
+const char *fd_sc_label(int kind, int id)
+{
+    static const uint8_t AT[7] = { SC_SPEED, SC_REACT, SC_SHAPE, SC_TRIG, SC_CHAN, SC_GAIN, SC_ART };
+    int i;
+    if (kind < 0 || kind >= SC_KINDS)
+        return 0;
+    for (i = 0; i < 7; i++)
+        if (AT[i] == id)
+            return SCNAMES[kind][i];
+    return 0;
+}
 static const fd_param SCOPE_PAR[SC_N] = {
     { SC_TIME, "Time", "TIME", K_CONT, 1, 1000, 0.33f, CV_EXP, U_MS, PIC_LENGTH, L, 0 },      /* (with SYNC on, a part of a beat: c_ev_range) */
     { SC_SYNC, "Sync", "SYNC", K_TOGGLE, 0, 1, 0, 0, 0, PIC_SPEED, L, 0 },
@@ -1002,10 +1097,12 @@ static const fd_param SCOPE_PAR[SC_N] = {
     { SC_EVOLVE, "Evolve", "EVOLVE", K_CONT, 0, 200, 0.5f, CV_LIN, U_PCT, PIC_SPEED, L, 0 },
     { SC_ART, "Art", "ART", K_CHOICE, 0, 4, 0, 0, 0, PIC_MODE, L, SCARTS },
     { SC_PAL, "Palette", "PALETTE", K_CHOICE, 0, 13, 0, 0, 0, PIC_MODE, L, SCPALS },      /* (six in FEVER DREAM, eleven in LIGHTHOUSE: dev_set holds it) */
+    { SC_ONESHOT, "One Shot", "1 SHOT", K_TOGGLE, 0, 1, 0, 0, 0, PIC_REPEAT, 0, 0 },     /* (on: the next trigger's sweep is caught and held, x_scope_view) */
 };
 static const fd_page SCOPE_PAGE[] = { { "SCOPE", 8, { SC_KIND, SC_TIME, SC_GAIN, SC_CHAN, SC_TRIG, SC_LEVEL, SC_FREEZE, SC_SYNC } },
                                       { "MOTION", 8, { SC_KIND, SC_SPEED, SC_REACT, SC_FOLLOWS, SC_SHAPE, SC_MAD, SC_EVOLVE, SC_ART } },
-                                      { "DREAM", 8, { SC_KIND, SC_SHAPE, SC_ART, SC_PAL, SC_MAD, SC_EVOLVE, SC_FOLLOWS, SC_FREEZE } } };     /* FEVER DREAM's own, together: its SCENE and its PALETTE can be locked from the Move too (166) */
+                                      { "DREAM", 8, { SC_KIND, SC_SHAPE, SC_ART, SC_PAL, SC_MAD, SC_EVOLVE, SC_FOLLOWS, SC_FREEZE } },      /* FEVER DREAM's own, together: its SCENE and its PALETTE can be locked from the Move too (166) */
+                                      { "1 SHOT", 4, { SC_KIND, SC_ONESHOT, SC_TRIG, SC_LEVEL } } };      /* (catch one sweep and hold it: docs/mockups/fx/NOTES.md) */
 /* SPECTRUM (10.2): the frequencies, drawn; the sound passes untouched */
 static const char *const SPBLOCKS[] = { "1024", "2048", "4096", "8192", "16384" };
 static const char *const SPCHANS[] = { "L", "R", "L+R", "MID", "SIDE" };
@@ -1013,7 +1110,8 @@ static const char *const SPGRAPHS[] = { "LINE", "BARS" };
 static const char *const SPSCALES[] = { "LIN", "LOG", "SEMITONES" };
 static const char *const SPSLOPES[] = { "0", "3 DB", "4.5 DB" };
 static const char *const SPRANGES[] = { "AUTO", "48 DB", "72 DB", "96 DB", "120 DB" };
-static const fd_param SPECT_PAR[10] = {
+static const char *const SPCOMP[] = { "OFF", "L R", "PRE" };
+static const fd_param SPECT_PAR[11] = {
     { 0, "Block Size", "BLOCK", K_CHOICE, 0, 4, 2, 0, 0, PIC_LENGTH, L, SPBLOCKS },
     { 1, "Channel", "CHANNEL", K_CHOICE, 0, 4, 2, 0, 0, PIC_PAN, L, SPCHANS },
     { 2, "Refresh", "REFRESH", K_CONT, 10, 500, 0.4f, CV_EXP, U_MS, PIC_SPEED, L, 0 },
@@ -1024,8 +1122,9 @@ static const fd_param SPECT_PAR[10] = {
     { 7, "Range", "RANGE", K_CHOICE, 0, 4, 0, 0, 0, PIC_BAR, L, SPRANGES },     /* (10.9: one list; the graph's height under 0 dB, or AUTO) */
     { 10, "Slope", "SLOPE", K_CHOICE, 0, 2, 0, 0, 0, PIC_CUTOFF, L, SPSLOPES },
     { 11, "Freeze", "FREEZE", K_TOGGLE, 0, 1, 0, 0, 0, PIC_REPEAT, L, 0 },
+    { 12, "Compare", "COMPARE", K_CHOICE, 0, 2, 0, 0, 0, PIC_PAN, L, SPCOMP },      /* L R: the left drawn, and the right as a second trace; PRE: the sound before the chain as the second (x_spectrum_view) */
 };
-static const fd_page SPECT_PAGE[] = { { "SPECTRUM", 5, { 1, 3, 5, 10, 11 } }, { "GRAPH", 5, { 0, 2, 4, 6, 7 } } };
+static const fd_page SPECT_PAGE[] = { { "SPECTRUM", 6, { 1, 3, 5, 10, 11, 12 } }, { "GRAPH", 5, { 0, 2, 4, 6, 7 } } };
 /* EQ 8 (10.5, 10.7): its sixteen values are the first set's eight FREQs and eight GAINs; the rest is in its block
  * (core.h E8_*). The Move: page 1 the chosen band (BAND, ON, TYPE, FREQ, GAIN, Q, SCALE, OUT: ctl.c), 2 the GAINs, 3 the FREQs */
 #define E8F(k, f) { k - 1, "Band " #k " Frequency", "FREQ " #k, K_CONT, 20, 20000, f, CV_EXP, U_HZ, PIC_CUTOFF, L, 0 }
@@ -1037,30 +1136,85 @@ static const fd_param EQ8_PAR[16] = {
 #undef E8F
 #undef E8G
 static const fd_page EQ8_PAGE[] = { { "BAND", 8, { 0, 1, 2, 3, 4, 5, 6, 7 } }, { "GAINS", 8, { 8, 9, 10, 11, 12, 13, 14, 15 } }, { "FREQS", 8, { 0, 1, 2, 3, 4, 5, 6, 7 } } };
+/* The four the review of the effects asked for (docs/mockups/fx/NOTES.md, New effects; core/fx.c has how each works).
+ * GATE: a gate by level. It opens when the sound is louder than THRESHOLD, stays open HOLD after it falls under, then
+ * shuts over RELEASE down to FLOOR (at its bottom, -INF: silence) */
+static const char *const LGFLOORW[] = { "-INF" };
+static const fd_param LGATE_PAR[4] = {
+    { 0, "Threshold", "THR", K_CONT, -80, 0, 0.625f, CV_LIN, U_DBV, PIC_BAR, L, 0 },           /* (0.625: -30 dB) */
+    { 1, "Hold", "HOLD", K_CONT, 0, 500, 0.04f, CV_LIN, U_MS, PIC_LENGTH, L, 0 },               /* (20 ms) */
+    { 2, "Release", "REL", K_CONT, 5, 2000, 0.46275f, CV_EXP, U_MS, PIC_AR, L, 0 },            /* (80 ms) */
+    { 3, "Floor", "FLOOR", K_CONT, -80, 0, 0, CV_LIN, U_DBV, PIC_LEVEL, L | PF_BOT, LGFLOORW },  /* (its bottom: shut is silence) */
+};
+static const fd_page LGATE_PAGE[] = { { "MAIN", 4, { 0, 1, 2, 3 } } };
+/* STUTTER: a beat repeat. While HOLD is on, the last LENGTH of sound, caught on the song's grid, is played again and
+ * again, each repeat DECAY quieter and PITCH semitones from the one before; off, the sound comes back. LATCH keeps
+ * HOLD on after one press (the page's button, the Move's pads). CHANCE: it catches by itself, at that chance, on a
+ * LENGTH of the grid; MIX: how much of the repeats over the sound */
+static const char *const STLENS[] = { "1/4", "1/8", "1/16", "1/32", "1/64" };
+static const fd_param STUT_PAR[7] = {
+    { 0, "Hold", "HOLD", K_CHOICE, 0, 1, 0, 0, 0, PIC_REPEAT, L, OFFON },
+    { 1, "Latch", "LATCH", K_CHOICE, 0, 1, 0, 0, 0, PIC_LOOPON, 0, OFFON },
+    { 2, "Length", "LENGTH", K_CHOICE, 0, 4, 2, 0, 0, PIC_LENGTH, L, STLENS },
+    { 3, "Chance", "CHANCE", K_CONT, 0, 100, 0, CV_LIN, U_PCT, PIC_CHANCE, L, 0 },
+    { 4, "Decay", "DECAY", K_CONT, 0, 100, 0.2f, CV_LIN, U_PCT, PIC_AD, L, 0 },
+    { 5, "Pitch", "PITCH", K_INT, -12, 12, 0, 0, U_SEMI, PIC_TUNE, L, 0 },
+    { 6, "Mix", "MIX", K_CONT, 0, 100, 1, CV_LIN, U_PCT, PIC_OSCMIX, L, 0 },
+};
+static const fd_page STUT_PAGE[] = { { "MAIN", 7, { 0, 1, 2, 3, 4, 5, 6 } } };
+/* RESONATOR: ringing filters tuned to a note. KEYS on: the track's newest note (a kit has none: then, as with KEYS
+ * off, C3); TUNE moves it. CHORD: what rings over the note. DECAY: how long it rings; TONE: how bright */
+static const char *const RSCHORDS[] = { "ONE", "OCTAVE", "FIFTH", "MAJOR", "MINOR" };
+static const fd_param RESO_PAR[6] = {
+    { 0, "Keys", "KEYS", K_CHOICE, 0, 1, 1, 0, 0, PIC_KEY, L, OFFON },
+    { 1, "Chord", "CHORD", K_CHOICE, 0, 4, 2, 0, 0, PIC_MODE, L, RSCHORDS },
+    { 2, "Tune", "TUNE", K_INT, -24, 24, 0, 0, U_SEMI, PIC_TUNE, L, 0 },
+    { 3, "Decay", "DECAY", K_CONT, 0, 100, 0.6f, CV_LIN, U_PCT, PIC_AD, L, 0 },
+    { 4, "Tone", "TONE", K_CONT, 0, 100, 0.7f, CV_LIN, U_PCT, PIC_CUTOFF, L, 0 },
+    { 5, "Mix", "MIX", K_CONT, 0, 100, 0.5f, CV_LIN, U_PCT, PIC_OSCMIX, L, 0 },
+};
+static const fd_page RESO_PAGE[] = { { "MAIN", 6, { 0, 1, 2, 3, 4, 5 } } };
+/* PITCH: the sound moved by PITCH semitones and FINE cents. FOR: the window it is cut in, DRUMS short (a hit stays
+ * sharp), TONES long (a chord stays smooth). FDBK feeds the moved sound back in, for spirals; TONE dulls it */
+static const char *const PSFOR[] = { "DRUMS", "TONES" };
+static const fd_param PSHIFT_PAR[6] = {
+    { 0, "For", "FOR", K_CHOICE, 0, 1, 1, 0, 0, PIC_MODE, L, PSFOR },
+    { 1, "Pitch", "PITCH", K_INT, -12, 12, 7, 0, U_SEMI, PIC_TUNE, L, 0 },
+    { 2, "Fine", "FINE", K_INT, -50, 50, 0, 0, U_CENT, PIC_DETUNE, L, 0 },
+    { 3, "Feedback", "FDBK", K_CONT, 0, 100, 0, CV_LIN, U_PCT, PIC_REPEAT, L, 0 },
+    { 4, "Tone", "TONE", K_CONT, 0, 100, 1, CV_LIN, U_PCT, PIC_CUTOFF, L, 0 },
+    { 5, "Mix", "MIX", K_CONT, 0, 100, 1, CV_LIN, U_PCT, PIC_OSCMIX, L, 0 },
+};
+static const fd_page PSHIFT_PAGE[] = { { "MAIN", 6, { 0, 1, 2, 3, 4, 5 } } };
 static const fd_page FX_PAGE[] = { { "MAIN", 5, { 0, 1, 2, 3, 4 } } };
 static const fd_dev NONE_DEV = { "NONE", "No effect", 0, 0, FX_PAGE, 0, 0 };
 static const fd_dev INS_DEV[IN_N] = {
     { "NONE", "No effect", 0, 0, FX_PAGE, 0, 0 },
-    { "DRIVE", "Drive", DRIVE_PAR, 4, FX_PAGE, 1, 0 },
+    { "DRIVE", "Drive", DRIVE_PAR, 7, DRIVE_PAGE, 1, 0 },
     { "CRUSH", "Crush", CRUSH_PAR, 3, FX_PAGE, 1, 0 },
-    { "FILTER", "Filter", FILT_PAR, 3, FX_PAGE, 1, 0 },
-    { "COMP", "Compressor", COMP_PAR, 4, FX_PAGE, 1, 0 },
+    { "FILTER", "Filter", FILT_PAR, 5, FX_PAGE, 1, 0 },
+    { "COMP", "Compressor", COMP_PAR, 9, COMP_PAGE, 2, 0 },
     { "EQ", "Equaliser", EQ_PAR, 4, FX_PAGE, 1, 0 },
     { "TREMOLO", "Tremolo", TREM_PAR, 3, FX_PAGE, 1, 0 },
-    { "CHORUS", "Chorus", CHOI_PAR, 3, FX_PAGE, 1, 0 },
-    { "GATE", "Pulse gate", GATE_PAR, 4, FX_PAGE, 1, 0 },
+    { "CHORUS", "Chorus", CHOI_PAR, 7, CHOI_PAGE, 1, 0 },
+    { "PULSE GATE", "Pulse gate", GATE_PAR, 7, GATE_PAGE, 1, 0 },
     { "DELAY", "Delay", DELAYI_PAR, 5, FX_PAGE, 1, 0 },
-    { "REVERB", "Reverb", REVERBI_PAR, 5, FX_PAGE, 1, 0 },
+    { "REVERB", "Reverb", REVERBI_PAR, 7, REVERBI_PAGE, 1, 0 },
     { "LOFI", "Lo-fi", LOFI_PAR, 8, LOFI_PAGE, 1, 0 },
-    [IN_UTIL] = { "UTILITY", "Utility", UTIL_PAR, 12, UTIL_PAGE, 2, 0 },
+    [IN_UTIL] = { "UTILITY", "Utility", UTIL_PAR, 14, UTIL_PAGE, 2, 0 },
     [IN_WIDTH] = { "WIDTH", "Width", WIDTH_PAR, 5, WIDTH_PAGE, 1, 0 },
-    [IN_SCOPE] = { "SCOPE", "Scope", SCOPE_PAR, SC_N, SCOPE_PAGE, 3, 0 },
-    [IN_SPECTRUM] = { "SPECTRUM", "Spectrum", SPECT_PAR, 10, SPECT_PAGE, 2, 0 },
+    [IN_SCOPE] = { "SCOPE", "Scope", SCOPE_PAR, SC_N, SCOPE_PAGE, 4, 0 },
+    [IN_SPECTRUM] = { "SPECTRUM", "Spectrum", SPECT_PAR, 11, SPECT_PAGE, 2, 0 },
     [IN_EQ8] = { "EQ 8", "EQ Eight", EQ8_PAR, 16, EQ8_PAGE, 3, 0 },
+    [IN_LGATE] = { "GATE", "Gate", LGATE_PAR, 4, LGATE_PAGE, 1, 0 },
+    [IN_STUTTER] = { "STUTTER", "Stutter", STUT_PAR, 7, STUT_PAGE, 1, 0 },
+    [IN_RESON] = { "RESONATOR", "Resonator", RESO_PAR, 6, RESO_PAGE, 1, 0 },
+    [IN_PITCH] = { "PITCH", "Pitch shifter", PSHIFT_PAR, 6, PSHIFT_PAGE, 1, 0 },
 };
 #undef L
 #define L 0
 /* LOOP, an audio track's player. Which sound and which stretch of it is the clip's; how it is played is the track's */
+static const char *const LPFOR[] = { "DRUMS", "TONES" };      /* WARP's grain: DRUMS 17 ms, so a hit is not smeared; TONES 35 ms (all WARP had before), smooth for a held sound */
 static const fd_param LOOP_PAR[LP_NP] = {
     { LP_MODE, "Stretch Mode", "MODE", K_CHOICE, 0, LM_N - 1, 0, 0, 0, PIC_MODE, L, LMODES },
     { LP_GRID, "Slice Grid", "GRID", K_CHOICE, 0, 3, 2, 0, 0, PIC_SPEED, L, LGRIDS },
@@ -1068,12 +1222,13 @@ static const fd_param LOOP_PAR[LP_NP] = {
     { LP_GATE, "Slice Length", "LENGTH", K_CONT, 5, 100, 1.0f, CV_LIN, U_PCT, PIC_SLEN, L, 0 },
     { LP_REV, "Reverse", "REVERSE", K_TOGGLE, 0, 1, 0, 0, 0, PIC_REV, L, 0 },
     { LP_LEVEL, "Level", "LEVEL", K_CONT, 0, 100, 0.8f, CV_LIN, U_PCT, PIC_LEVEL, L, 0 },
+    { LP_FOR, "Warp For", "FOR", K_CHOICE, 0, 1, 1, 0, 0, PIC_MODE, L, LPFOR },
 };
-static const fd_page LOOP_PAGE[] = { { "MAIN", 6, { LP_MODE, LP_GRID, LP_PITCH, LP_GATE, LP_REV, LP_LEVEL } } };
+static const fd_page LOOP_PAGE[] = { { "MAIN", 7, { LP_MODE, LP_GRID, LP_PITCH, LP_GATE, LP_REV, LP_LEVEL, LP_FOR } } };
 static const fd_dev LOOP_DEV = { "LOOP", "Loop player", LOOP_PAR, LP_NP, LOOP_PAGE, 1, 0 };
 static const fd_dev DELAY_DEV = { "DELAY", "Delay", DELAY_PAR, 5, FX_PAGE, 1, 0 };
 static const fd_dev REVERB_DEV = { "REVERB", "Reverb", REVERB_PAR, 5, FX_PAGE, 1, 0 };
-static const fd_dev CHORUS_DEV = { "CHORUS", "Chorus", CHORUS_PAR, 3, FX_PAGE, 1, 0 };
+static const fd_dev CHORUS_DEV = { "CHORUS", "Chorus", CHORUS_PAR, 7, CHORUS_PAGE, 1, 0 };
 static const fd_dev MASTER_DEV = { "MASTER", "Master", MASTER_PAR, 2, FX_PAGE, 1, 0 };
 #undef L
 
@@ -1095,6 +1250,7 @@ static const fd_dev PADSMP_DEV = { "DRUM SAMPLER", "Drum sampler", SMP_PAR, SM_N
 const char *const FD_MFX_NAME[MZ_N] = { "", "MONITOR", "TRANSPOSE", "SCALE", "CHANCE", "MONO", "HARMONIZE", "ARP", "REPEAT", "CHORD", "RANDOM NOTE", "SELECT", "CHORALROOT", "RAKE", "GRIII", "HARMONOSCOPE" };
 static const char *const MZSHOW[] = { "NOTES", "ALL" };
 static const char *const MZFROM[] = { "TRACK", "OWN" };
+static const char *const MZPULL[] = { "NEAREST", "DOWN" };       /* SCALE's way to the scale: the nearest note (a tie goes down), or always down (version 1's, which an older project keeps) */
 static const char *const MZOFF[49] = { [24] = "OFF" };     /* a harmony's interval: 0 is none */
 #define MZ_CH(id) { id, "Chance", "CHANCE", K_CONT, 0, 100, 1.0f, CV_LIN, U_PCT, PIC_CHANCE, PF_LOCK, 0 }
 static const fd_param MZ_MON_PAR[] = {
@@ -1111,6 +1267,7 @@ static const fd_param MZ_SC_PAR[] = {
     { 1, "Root", "ROOT", K_CHOICE, 0, 11, 0, 0, 0, PIC_KEY, PF_LOCK, FD_NOTE_NAME },
     { 2, "Scale", "SCALE", K_CHOICE, 0, FD_NSCALE - 1, 1, 0, 0, PIC_SCALE, PF_LOCK, FD_SCALE_NAME },
     MZ_CH(3),
+    { 4, "Pull", "PULL", K_CHOICE, 0, 1, 0, 0, 0, PIC_SCALE, PF_LOCK, MZPULL },
 };
 static const fd_param MZ_CH_PAR[] = { MZ_CH(0) };
 static const fd_param MZ_MO_PAR[] = { MZ_CH(0) };
@@ -1123,7 +1280,7 @@ static const fd_param MZ_HA_PAR[] = {
 };
 static const fd_page MZ_MON_PAGE[] = { { "MONITOR", 2, { 0, 1 } } };
 static const fd_page MZ_TR_PAGE[] = { { "TRANSPOSE", 3, { 0, 1, 2 } } };
-static const fd_page MZ_SC_PAGE[] = { { "SCALE", 4, { 0, 1, 2, 3 } } };
+static const fd_page MZ_SC_PAGE[] = { { "SCALE", 5, { 0, 1, 2, 4, 3 } } };
 static const fd_page MZ_CH_PAGE[] = { { "CHANCE", 1, { 0 } } };
 static const fd_page MZ_MO_PAGE[] = { { "MONO", 1, { 0 } } };
 static const fd_page MZ_HA_PAGE[] = { { "NOTES", 8, { 0, 1, 2, 3, 4, 5, 6, 7 } }, { "CHANCE", 1, { 8 } } };
@@ -1304,7 +1461,7 @@ static const fd_dev MFX_DEV[MZ_N] = {
     { "", "", 0, 0, 0, 0, 0 },
     { "MONITOR", "Monitor", MZ_MON_PAR, 2, MZ_MON_PAGE, 1, 1 },
     { "TRANSPOSE", "Transpose", MZ_TR_PAR, 3, MZ_TR_PAGE, 1, 0 },
-    { "SCALE", "Scale", MZ_SC_PAR, 4, MZ_SC_PAGE, 1, 0 },
+    { "SCALE", "Scale", MZ_SC_PAR, 5, MZ_SC_PAGE, 1, 0 },
     { "CHANCE", "Chance", MZ_CH_PAR, 1, MZ_CH_PAGE, 1, 0 },
     { "MONO", "Mono", MZ_MO_PAR, 1, MZ_MO_PAGE, 1, 0 },
     { "HARMONIZE", "Harmonize", MZ_HA_PAR, 9, MZ_HA_PAGE, 2, 0 },
@@ -1389,7 +1546,7 @@ static const fd_devtype TYPES[] = {
     { DT_TUMBLE, 1, CAT_SEQ, &TUM_DEV, 0, 1, 0, 0, 1, 0, 0, SQ_TUMBLE, "tumble", &Q_TUMBLE, 0, 0 },
     { DT_SUB, 1, CAT_INSTRUMENT, &SYN_DEV, 1, 0, 0, 1, 1, 8, 1, EN_SUB, "sub", 0, 0, 0 },
     { DT_FM, 1, CAT_INSTRUMENT, &FM_DEV, 1, 0, 0, 1, 1, 8, 1, EN_FM, "fm", 0, 0, 0 },
-    { DT_PLUCK, 1, CAT_INSTRUMENT, &PL_DEV, 1, 0, 0, 1, 1, 8, 1, EN_PLUCK, "pluck", 0, 0, 0 },
+    { DT_PLUCK, 2, CAT_INSTRUMENT, &PL_DEV, 1, 0, 0, 1, 1, 8, 1, EN_PLUCK, "pluck", 0, 0, 0 },
     { DT_MULTI, 1, CAT_INSTRUMENT, &MULTI_DEV, 1, 0, 0, 1, 2, 16, 1, EN_MULTI, "multi", 0, 0, 0 },
     { DT_ZONES, 1, CAT_INSTRUMENT, &ZONES_DEV, 1, 0, 0, 1, 2, 16, 1, EN_ZONES, "zones", 0, 0, 0 },     /* (its cost: MULTI's, until fd-bench says) */
     { DT_JUNE, 1, CAT_INSTRUMENT, &JUNE_DEV, 1, 0, 0, 1, 1, 6, 1, EN_JUNE, "june", 0, 0, 0 },           /* fd-bench on the Move: 11.5 us a note, about 92 us (3 % of a block) with all six sounding */
@@ -1405,14 +1562,14 @@ static const fd_devtype TYPES[] = {
     { DT_DRUM, 1, CAT_PAD, &DR_DEV, 1, 0, 0, 1, 2, 1, 1, SRC_DRUM, "drum", 0, 0, 0 },
     { DT_PADSTRIP, 1, CAT_STRIP, &STRIP_DEV, 0, 0, 1, 1, 0, 0, 1, -1, "strip", 0, 0, 0 },
     { DT_LOOP, 1, CAT_INSTRUMENT, &LOOP_DEV, 0, 0, 0, 1, 1, 1, 0, -2, "loop", 0, 0, 0 },
-    { DT_DRIVE, 1, CAT_FX, &INS_DEV[IN_DRIVE], 0, 0, 1, 1, 2, 0, 1, IN_DRIVE, "drive", 0, 0, 0 },
+    { DT_DRIVE, 2, CAT_FX, &INS_DEV[IN_DRIVE], 0, 0, 1, 1, 2, 0, 1, IN_DRIVE, "drive", 0, 0, 0 },
     { DT_CRUSH, 1, CAT_FX, &INS_DEV[IN_CRUSH], 0, 0, 1, 1, 1, 0, 1, IN_CRUSH, "crush", 0, 0, 0 },
     { DT_FILTER, 1, CAT_FX, &INS_DEV[IN_FILTER], 0, 0, 1, 1, 1, 0, 1, IN_FILTER, "filter", 0, 0, 0 },
     { DT_COMP, 1, CAT_FX, &INS_DEV[IN_COMP], 0, 0, 1, 1, 1, 0, 1, IN_COMP, "comp", 0, 0, 0 },
     { DT_EQ, 1, CAT_FX, &INS_DEV[IN_EQ], 0, 0, 1, 1, 1, 0, 1, IN_EQ, "eq", 0, 0, 0 },
     { DT_TREM, 1, CAT_FX, &INS_DEV[IN_TREM], 0, 0, 1, 1, 1, 0, 1, IN_TREM, "", 0, 0, 0 },
-    { DT_CHORUS_INS, 1, CAT_FX, &INS_DEV[IN_CHORUS], 0, 0, 1, 1, 2, 0, 1, IN_CHORUS, "chorusfx", 0, 0, 0 },
-    { DT_GATE, 1, CAT_FX, &INS_DEV[IN_GATE], 0, 0, 1, 1, 1, 0, 1, IN_GATE, "gate", 0, 0, 0 },
+    { DT_CHORUS_INS, 2, CAT_FX, &INS_DEV[IN_CHORUS], 0, 0, 1, 1, 2, 0, 1, IN_CHORUS, "chorusfx", 0, 0, 0 },
+    { DT_GATE, 2, CAT_FX, &INS_DEV[IN_GATE], 0, 0, 1, 1, 1, 0, 1, IN_GATE, "gate", 0, 0, 0 },
     { DT_DELAY_INS, 1, CAT_FX, &INS_DEV[IN_DELAY], 0, 0, 1, 1, 1, 0, 1, IN_DELAY, "delayfx", 0, 0, 0 },
     { DT_REVERB_INS, 1, CAT_FX, &INS_DEV[IN_REVERB], 0, 0, 1, 1, 2, 0, 1, IN_REVERB, "reverbfx", 0, 0, 0 },
     { DT_LOFI, 1, CAT_FX, &INS_DEV[IN_LOFI], 0, 0, 1, 1, 2, 0, 1, IN_LOFI, "lofi", 0, 0, 0 },
@@ -1420,34 +1577,39 @@ static const fd_devtype TYPES[] = {
     { DT_WIDTH, 1, CAT_FX, &INS_DEV[IN_WIDTH], 0, 0, 1, 1, 1, 0, 1, IN_WIDTH, "widthfx", 0, 0, 0 },
     { DT_SCOPE, 2, CAT_FX, &INS_DEV[IN_SCOPE], 0, 0, 1, 1, 1, 0, 1, IN_SCOPE, "scope", 0, 0, 2 },        /* (its block: whether the OPTIONS tab is open, TIME's other setting: 10.11, 10.12) */
     { DT_SPECTRUM, 1, CAT_FX, &INS_DEV[IN_SPECTRUM], 0, 0, 1, 1, 1, 0, 1, IN_SPECTRUM, "spectrum", 0, 0, 0 },
-    { DT_EQ8, 1, CAT_FX, &INS_DEV[IN_EQ8], 0, 0, 1, 1, 2, 0, 1, IN_EQ8, "eq8", 0, 0, E8_N },      /* (its bands' and switches' numbers beside its values) */      /* (0.58% of a block on the Move with everything in it at work: docs/M0-AUDIT.md 37) */
+    { DT_EQ8, 2, CAT_FX, &INS_DEV[IN_EQ8], 0, 0, 1, 1, 2, 0, 1, IN_EQ8, "eq8", 0, 0, E8_N },      /* (its bands' and switches' numbers beside its values) */      /* (0.58% of a block on the Move with everything in it at work: docs/M0-AUDIT.md 37) */
+    /* the four the review asked for (docs/mockups/fx/NOTES.md, New effects). Costs measured here and scaled by 15 for the Move: tools/newfxtest.c */
+    { DT_LGATE, 1, CAT_FX, &INS_DEV[IN_LGATE], 0, 0, 1, 1, 1, 0, 1, IN_LGATE, "levelgate", 0, 0, 0 },
+    { DT_STUTTER, 1, CAT_FX, &INS_DEV[IN_STUTTER], 0, 0, 1, 1, 1, 0, 1, IN_STUTTER, "stutter", 0, 0, 0 },
+    { DT_RESON, 1, CAT_FX, &INS_DEV[IN_RESON], 0, 0, 1, 1, 2, 0, 1, IN_RESON, "resonator", 0, 0, 0 },     /* (fd-bench --devices: 1.9 us here, 28 us on the Move by its factor) */
+    { DT_PITCH, 1, CAT_FX, &INS_DEV[IN_PITCH], 0, 0, 1, 1, 2, 0, 1, IN_PITCH, "pitch", 0, 0, 0 },         /* (1.2 us here, 17 us on the Move; its worst block, a match: tools/newfxtest.c) */
     /* Elasticat's effect machines (elasti_fx.c). Their cost is a guess: not yet measured on the Move */
     { DT_ECF + 0, 1, CAT_FX, &ECF_DEV[0], 0, 0, 1, 1, 2, 0, 1, IN_ECF + 0, "ecdelay", 0, 0, 0 },
     { DT_ECF + 1, 1, CAT_FX, &ECF_DEV[1], 0, 0, 1, 1, 2, 0, 1, IN_ECF + 1, "ecverb", 0, 0, 0 },
     { DT_ECF + 2, 1, CAT_FX, &ECF_DEV[2], 0, 0, 1, 1, 2, 0, 1, IN_ECF + 2, "eclofi", 0, 0, 0 },
     { DT_ECF + 3, 1, CAT_FX, &ECF_DEV[3], 0, 0, 1, 1, 2, 0, 1, IN_ECF + 3, "eccomp", 0, 0, 0 },
-    { DT_ECF + 4, 1, CAT_FX, &ECF_DEV[4], 0, 0, 1, 1, 2, 0, 1, IN_ECF + 4, "ecdestroy", 0, 0, 0 },
-    { DT_ECF + 5, 1, CAT_FX, &ECF_DEV[5], 0, 0, 1, 1, 2, 0, 1, IN_ECF + 5, "ececho", 0, 0, 0 },
-    { DT_ECF + 6, 1, CAT_FX, &ECF_DEV[6], 0, 0, 1, 1, 2, 0, 1, IN_ECF + 6, "ecbhole", 0, 0, 0 },
+    { DT_ECF + 4, 2, CAT_FX, &ECF_DEV[4], 0, 0, 1, 1, 2, 0, 1, IN_ECF + 4, "ecdestroy", 0, 0, 0 },
+    { DT_ECF + 5, 2, CAT_FX, &ECF_DEV[5], 0, 0, 1, 1, 2, 0, 1, IN_ECF + 5, "ececho", 0, 0, 0 },
+    { DT_ECF + 6, 2, CAT_FX, &ECF_DEV[6], 0, 0, 1, 1, 2, 0, 1, IN_ECF + 6, "ecbhole", 0, 0, 0 },
     { DT_ECF + 7, 1, CAT_FX, &ECF_DEV[7], 0, 0, 1, 1, 2, 0, 1, IN_ECF + 7, "ecchorus", 0, 0, 0 },
     { DT_ECF + 8, 1, CAT_FX, &ECF_DEV[8], 0, 0, 1, 1, 2, 0, 1, IN_ECF + 8, "ecflanger", 0, 0, 0 },
-    { DT_ECF + 9, 1, CAT_FX, &ECF_DEV[9], 0, 0, 1, 1, 2, 0, 1, IN_ECF + 9, "ecphaser", 0, 0, 0 },
+    { DT_ECF + 9, 2, CAT_FX, &ECF_DEV[9], 0, 0, 1, 1, 2, 0, 1, IN_ECF + 9, "ecphaser", 0, 0, 0 },
     { DT_ECF + 10, 1, CAT_FX, &ECF_DEV[10], 0, 0, 1, 1, 2, 0, 1, IN_ECF + 10, "ecdjeq", 0, 0, 0 },
     { DT_ECF + 11, 1, CAT_FX, &ECF_DEV[11], 0, 0, 1, 1, 2, 0, 1, IN_ECF + 11, "ecduck", 0, 0, 0 },
     { DT_ECF + 12, 1, CAT_FX, &ECF_DEV[12], 0, 0, 1, 1, 2, 0, 1, IN_ECF + 12, "ectape", 0, 0, 0 },
-    { DT_ECF + 13, 1, CAT_FX, &ECF_DEV[13], 0, 0, 1, 1, 2, 0, 1, IN_ECF + 13, "eccass", 0, 0, 0 },
+    { DT_ECF + 13, 2, CAT_FX, &ECF_DEV[13], 0, 0, 1, 1, 2, 0, 1, IN_ECF + 13, "eccass", 0, 0, 0 },
     { DT_ECF + 14, 1, CAT_FX, &ECF_DEV[14], 0, 0, 1, 1, 2, 0, 1, IN_ECF + 14, "ecmotion", 0, 0, 0 },
-    { DT_ECF + 15, 1, CAT_FX, &ECF_DEV[15], 0, 0, 1, 1, 2, 0, 1, IN_ECF + 15, "ecrings", 0, 0, 0 },
+    { DT_ECF + 15, 2, CAT_FX, &ECF_DEV[15], 0, 0, 1, 1, 2, 0, 1, IN_ECF + 15, "ecrings", 0, 0, 0 },
     { DT_ECF + 16, 1, CAT_FX, &ECF_DEV[16], 0, 0, 1, 1, 2, 0, 1, IN_ECF + 16, "eclimit", 0, 0, 0 },
     { DT_DELAY, 1, CAT_RETURN, &DELAY_DEV, 0, 0, 1, 1, 1, 0, 0, 0, "delay", 0, 0, 0 },
     { DT_REVERB, 1, CAT_RETURN, &REVERB_DEV, 0, 0, 1, 1, 2, 0, 0, 1, "reverb", 0, 0, 0 },
-    { DT_CHORUS, 1, CAT_RETURN, &CHORUS_DEV, 0, 0, 1, 1, 1, 0, 0, 2, "chorus", 0, 0, 0 },
+    { DT_CHORUS, 2, CAT_RETURN, &CHORUS_DEV, 0, 0, 1, 1, 1, 0, 0, 2, "chorus", 0, 0, 0 },
     { DT_MASTER, 1, CAT_RETURN, &MASTER_DEV, 0, 0, 1, 1, 1, 0, 0, 3, "master", 0, 0, 0 },
     { DT_MIX, 1, CAT_MIX, &MIX_DEV, 0, 0, 1, 1, 0, 0, 1, -1, "mix", 0, 0, 0 },      /* (a step can lock its level, pan and sends: core.h, LANE_*) */
     /* the MIDI effects: notes in, notes out, no sound. Cost class 0: nothing of theirs is per sample, and fd-bench finds none (docs/M0-AUDIT.md 140) */
     { DT_MONITOR, 1, CAT_MIDI, &MFX_DEV[MZ_MONITOR], 1, 1, 0, 0, 0, 0, 0, MZ_MONITOR, "monitor", 0, &Z_OPS[MZ_MONITOR], 0 },
     { DT_TRANSPOSE, 1, CAT_MIDI, &MFX_DEV[MZ_TRANSPOSE], 1, 1, 0, 0, 0, 0, 1, MZ_TRANSPOSE, "transpose", 0, &Z_OPS[MZ_TRANSPOSE], 0 },
-    { DT_SCALE, 1, CAT_MIDI, &MFX_DEV[MZ_SCALE], 1, 1, 0, 0, 0, 0, 1, MZ_SCALE, "scale", 0, &Z_OPS[MZ_SCALE], 0 },
+    { DT_SCALE, 2, CAT_MIDI, &MFX_DEV[MZ_SCALE], 1, 1, 0, 0, 0, 0, 1, MZ_SCALE, "scale", 0, &Z_OPS[MZ_SCALE], 0 },
     { DT_CHANCE, 1, CAT_MIDI, &MFX_DEV[MZ_CHANCE], 1, 1, 0, 0, 0, 0, 1, MZ_CHANCE, "chance", 0, &Z_OPS[MZ_CHANCE], 0 },
     { DT_MONO, 1, CAT_MIDI, &MFX_DEV[MZ_MONO], 1, 1, 0, 0, 0, 0, 1, MZ_MONO, "mono", 0, &Z_OPS[MZ_MONO], 0 },
     { DT_HARMONIZE, 1, CAT_MIDI, &MFX_DEV[MZ_HARMONIZE], 1, 1, 0, 0, 0, 0, 1, MZ_HARMONIZE, "harmonize", 0, &Z_OPS[MZ_HARMONIZE], 0 },
@@ -1511,13 +1673,13 @@ int r_register(const fd_devdesc *d, char *why, int cap)
         return refuse(why, cap, "an effect needs a process call and a state of 1 byte to 32 megabytes");
     if (d->in && (!d->in->note_on || !d->in->note_off || !d->in->all_off || !d->in->render || d->in->state_size < 1 || d->in->state_size > 32u * 1024 * 1024))
         return refuse(why, cap, "an instrument needs its four calls (note on, note off, all off, render) and a state of 1 byte to 32 megabytes");
-    if (d->nval > (d->in ? FD_NINSTV : FD_INSP) || (d->nval && !d->val))
+    if (d->nval > (d->in ? FD_NINSTV : FD_NVAL) || (d->nval && !d->val))
         return refuse(why, cap, d->in ? "an instrument has at most 128 values" : "an effect has at most sixteen values");
     if ((d->flags & ~(uint32_t)FD_DEV_PAD) || ((d->flags & FD_DEV_PAD) && !d->in))
         return refuse(why, cap, "it asks for something this draft does not know, or an effect asks to be a pad's sound");
     for (i = 0; i < d->nval; i++) {
         const fd_valdesc *q = &d->val[i];
-        if (q->id >= (d->in ? FD_NINSTV : FD_INSP) || !q->name || !q->label || !q->label[0] || strlen(q->label) > 10 || q->kind > FD_V_TOGGLE || q->curve > FD_C_GAIN || q->unit > FD_U_SEMI)
+        if (q->id >= (d->in ? FD_NINSTV : FD_NVAL) || !q->name || !q->label || !q->label[0] || strlen(q->label) > 10 || q->kind > FD_V_TOGGLE || q->curve > FD_C_GAIN || q->unit > FD_U_SEMI)
             return refuse(why, cap, "a value needs an id inside the row, a name, a label of at most ten, and a kind, curve and unit the engine knows");
         if (!(q->max > q->min) || (q->kind == FD_V_CONT && (q->def < 0 || q->def > 1)) || (q->kind != FD_V_CONT && (q->def < q->min || q->def > q->max)))
             return refuse(why, cap, "a value's max must be above its min, and what it starts at must lie inside");
@@ -1591,6 +1753,44 @@ const fd_devtype *r_type_ins(int kind)
             return r_type_at(i);
     return 0;
 }
+int r_retired(int kind) { return kind == IN_TREM || kind == IN_ECF + 0 || kind == IN_ECF + 2 || kind == IN_ECF + 3 || kind == IN_ECF + 7; }
+
+/* The effects' factory presets: ECHO's CAT DELAY (docs/mockups/fx/NOTES.md), the retired CAT DELAY as it came, which
+ * is ECHO at OFFSET 0, STEREO, WOBBLE 0 to the bit: TIME 1/4, FEEDBACK 30 %, TONE 100 % (18 kHz), MIX 50 %, FREEZE off.
+ * Values by id, as the device keeps them */
+static const struct { int kind; const char *name; int n; struct { uint8_t id; float v; } v[10]; } FXPRE[] = {
+    { IN_ECF + 5, "CAT DELAY", 8, { { 0, 8 }, { 1, 0.5f }, { 2, 38 / 127.0f }, { 3, 0 }, { 4, 1 }, { 5, 0 }, { 6, 0.5f }, { 7, 0 } } },
+};
+#define NFXPRE ((int)(sizeof FXPRE / sizeof FXPRE[0]))
+static int fxpre_at(int kind, int i)                    /* the i'th of the kind's, in the table; -1: none */
+{
+    int j;
+    for (j = 0; j < NFXPRE; j++)
+        if (FXPRE[j].kind == kind && i-- == 0)
+            return j;
+    return -1;
+}
+int dev_fx_preset_n(int kind)
+{
+    int j, n = 0;
+    for (j = 0; j < NFXPRE; j++)
+        n += FXPRE[j].kind == kind;
+    return n;
+}
+const char *dev_fx_preset_name(int kind, int i) { const int j = fxpre_at(kind, i); return j < 0 ? "" : FXPRE[j].name; }
+int dev_fx_preset(int kind, int i, float *out, int cap)
+{
+    const int j = fxpre_at(kind, i);
+    int k;
+    if (j < 0)
+        return 0;
+    dev_defaults(dev_insert(kind), out, cap);           /* (what it does not say: as a new one has it) */
+    for (k = 0; k < FXPRE[j].n; k++)
+        if (FXPRE[j].v[k].id < cap)
+            out[FXPRE[j].v[k].id] = FXPRE[j].v[k].v;
+    return 1;
+}
+
 const fd_devtype *r_type_mfx(int kind)
 {
     int i;
@@ -1873,6 +2073,8 @@ void par_text(const fd_param *p, float v, char *num, char *unit, char *spoken)
         snprintf(num, 16, "%s", p->choices[i < 0 ? 0 : i > (int)p->max ? (int)p->max : i]);
         if (p->choices == SPRANGES)                     /* "Range auto", "Range 72 dB" (10.9) */
             snprintf(spoken, 64, i <= 0 ? "Range auto" : "Range %d dB", 24 + 24 * (i > 4 ? 4 : i));
+        else if (p->choices == FD_KEY_NAME)             /* "Key: track 2", "Key: return A" */
+            snprintf(spoken, 64, "%s: %s", p->name, KEY_SAY[i < 0 ? 0 : i >= FD_KEY_N ? FD_KEY_N - 1 : i]);
         else if (p->id == CL_SPEED && p->choices == FD_SPEED_NAME)
             snprintf(spoken, 64, "%s: %s", p->name, FD_SPEED_SAY[i & 7]);
         else if (i >= 0 && i <= (int)p->max && ev_say(p, i))
@@ -1920,9 +2122,9 @@ void par_text(const fd_param *p, float v, char *num, char *unit, char *spoken)
         if (r >= 999.5f) {                              /* what would round to "1000 MS" is "1.00 S" */
             snprintf(num, 16, "%.2f", r / 1000), strcpy(unit, "S");
             snprintf(spoken, 64, "%s: %.2f seconds", p->name, r / 1000);
-        } else {
-            snprintf(num, 16, "%.0f", r), strcpy(unit, "MS");
-            snprintf(spoken, 64, "%s: %.0f milliseconds", p->name, r);
+        } else {                                        /* under 10 ms one place after the point ("0.6 MS"): FLANGER's CNTR, a short attack */
+            snprintf(num, 16, r < 9.95f ? "%.1f" : "%.0f", r), strcpy(unit, "MS");
+            snprintf(spoken, 64, r < 9.95f ? "%s: %.1f milliseconds" : "%s: %.0f milliseconds", p->name, r);
         }
         break;
     case U_DB:

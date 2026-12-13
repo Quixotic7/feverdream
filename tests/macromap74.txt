@@ -5,7 +5,7 @@ tap 42                  # track 2, a synth
 expect type=0
 cc 14 1                 # the wheel, from the sound: the + after it
 tap 3                   # an effect: DELAY
-cc 14 8
+cc 14 7
 tap 3
 expect fx=1
 said DELAY ADDED

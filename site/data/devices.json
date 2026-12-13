@@ -2,7 +2,7 @@
  "counts": {
   "instrument": 15,
   "pad": 2,
-  "effect": 33,
+  "effect": 32,
   "midi": 15,
   "sequencer": 3,
   "modulator": 3,
@@ -1321,7 +1321,7 @@
       },
       {
        "label": "VEL",
-       "text": "Sets how much velocity changes the level. At 0% every note plays at the same level, as on the original; at 100% soft notes are much quieter."
+       "text": "Sets how much velocity changes the level. At 0% every note plays at the same level, as on the original; at 100% soft notes are much quieter. INIT starts at 30%: a hard key a little louder."
       },
       {
        "label": "STEPS",
@@ -1352,7 +1352,8 @@
         "REPITCH: pitch follows the tempo",
         "SLICE: restarts on each grid beat",
         "FREE: own speed, from clip start",
-        "WARP: clip's length, own pitch"
+        "WARP: clip's length, own pitch",
+        "WARP FOR: DRUMS or TONES"
        ]
       },
       {
@@ -1386,6 +1387,10 @@
       {
        "label": "LEVEL",
        "text": "Sets the output level. 80% plays the sound at its own level; the control follows a squared curve, and 0% is silent."
+      },
+      {
+       "label": "FOR",
+       "text": "Sets WARP's grain. DRUMS: short grains of 17 ms, so a hit stays sharp and is not smeared. TONES: long grains of 35 ms, smooth for a held note or a pad. Used only in WARP mode."
       }
      ],
      "pic": {
@@ -1553,6 +1558,13 @@
         "FLIP: the back with its points",
         "Drag output to input: a cable",
         "Drag a cable's middle: its depth"
+       ]
+      },
+      {
+       "title": "TIPS",
+       "points": [
+        "INIT: 4 cables for velocity",
+        "Take them out: every key alike"
        ]
       }
      ],
@@ -3210,7 +3222,7 @@
       },
       {
        "label": "GRAVITY",
-       "text": "Sets how much of the tail is fed back. At 0% the tail fades fairly quickly; at 100% it rings on almost forever, held in check by a limiter."
+       "text": "Sets how long the tail lasts: about 1 s at 0%, ringing for minutes near 100%."
       },
       {
        "label": "MOD",
@@ -3231,6 +3243,10 @@
       {
        "label": "MIX",
        "text": "Crossfades the dry sound with the effect at equal power. At 0% only the dry sound is heard, at 100% only the effect; on a return it is always 100%."
+      },
+      {
+       "label": "CROSS",
+       "text": "Lets each side's tail feed the other. At 0% a sound on the left rings only on the left; at 100% it rings on both."
       }
      ],
      "pic": {
@@ -3280,7 +3296,7 @@
       },
       {
        "label": "DROP",
-       "text": "Makes the level sag now and then at random, as worn tape does. At 0% there are none; at 100% the sound can drop out completely."
+       "text": "Makes the level sag now and then at random, as worn tape does. At 100% a drop-out reaches silence."
       },
       {
        "label": "TONE",
@@ -3288,217 +3304,16 @@
       },
       {
        "label": "MIX",
-       "text": "Crossfades the dry sound with the effect at equal power. At 0% only the dry sound is heard, at 100% only the effect; on a return it is always 100%."
+       "text": "Crossfades the dry sound with the effect at equal power. At 0% only the dry sound is heard, at 100% only the effect; on a return it is always 100%. The tape runs 12 ms late, and under 100% the dry sound is held back as long, so the two stay in step."
+      },
+      {
+       "label": "HISS",
+       "text": "GATE: hiss only while sound passes, so a quiet track stays quiet. ALWAYS: hiss all the time, as a real tape."
       }
      ],
      "pic": {
       "src": "img/dev/effect-cassette.png",
       "w": 248,
-      "h": 162
-     }
-    },
-    {
-     "name": "CAT CHOR",
-     "key": "fx:ecchorus",
-     "summary": "Elasticat's chorus: a drifting copy thickens the sound",
-     "sections": [
-      {
-       "title": "WIDGET",
-       "points": [
-        "Horizontal drag: Rate",
-        "Vertical drag: Depth"
-       ]
-      },
-      {
-       "title": "PARAMS",
-       "points": [
-        "Width: the sides drift apart",
-        "Tone: darker copy when lower",
-        "Mix: 100% is the copy alone"
-       ]
-      }
-     ],
-     "controls": [
-      {
-       "label": "RATE",
-       "text": "Sets how fast the copy drifts, from 0.05 to 8 Hz. Slow rates give a gentle shimmer; fast rates a warbling vibrato."
-      },
-      {
-       "label": "DEPTH",
-       "text": "Sets how far the copy's delay sweeps, up to 12 ms either side of 15 ms. At 0% the copy sits still and only colours the sound."
-      },
-      {
-       "label": "WIDTH",
-       "text": "Sets how far apart the two sides drift, up to half a cycle. At 0% both sides move together; at 100% they move in opposite ways for a wide sound."
-      },
-      {
-       "label": "TONE",
-       "text": "Sets a low-pass filter on the copy, from 400 Hz to 18 kHz. Lower values make the chorus darker and softer."
-      },
-      {
-       "label": "MIX",
-       "text": "Crossfades the dry sound with the effect at equal power. At 0% only the dry sound is heard, at 100% only the effect; on a return it is always 100%. 50% gives the classic chorus."
-      }
-     ],
-     "pic": {
-      "src": "img/dev/effect-cat-chor.png",
-      "w": 177,
-      "h": 162
-     }
-    },
-    {
-     "name": "CAT COMP",
-     "key": "fx:eccomp",
-     "summary": "Elasticat's compressor: turns the loud parts down",
-     "sections": [
-      {
-       "title": "WIDGET",
-       "points": [
-        "Horizontal drag: Thresh",
-        "Vertical drag: Ratio"
-       ]
-      },
-      {
-       "title": "PARAMS",
-       "points": [
-        "Attack: 0.5 to 100 ms",
-        "Release: 20 to 800 ms",
-        "Makeup: up to +12 dB back"
-       ]
-      },
-      {
-       "title": "TIPS",
-       "points": [
-        "The bar beside it: dB taken away"
-       ]
-      }
-     ],
-     "controls": [
-      {
-       "label": "THRESH",
-       "text": "Sets the level above which compression starts, from about -34 dB to 0 dB, read from both sides summed. Lower settings compress more of the sound."
-      },
-      {
-       "label": "RATIO",
-       "text": "Sets how strongly level above the threshold is reduced, from 1:1 to 20:1. At 0% nothing changes; at 100% it acts almost like a limiter."
-      },
-      {
-       "label": "ATTACK",
-       "text": "Sets how quickly the compressor grabs a peak, from 0.5 to 100 ms. Short times catch transients; longer times let the start of each hit through."
-      },
-      {
-       "label": "RELEASE",
-       "text": "Sets how quickly the compressor lets go after the level drops, from 20 to 800 ms. Short times can pump; long times sound smoother."
-      },
-      {
-       "label": "MAKEUP",
-       "text": "Adds gain after compression, from 0 dB to +12 dB, to bring back the level the compressor takes away."
-      },
-      {
-       "label": "MIX",
-       "text": "Crossfades the dry sound with the effect at equal power. At 0% only the dry sound is heard, at 100% only the effect; on a return it is always 100%. Low values give parallel compression."
-      }
-     ],
-     "pic": {
-      "src": "img/dev/effect-cat-comp.png",
-      "w": 224,
-      "h": 162
-     }
-    },
-    {
-     "name": "CAT DELAY",
-     "key": "fx:ecdelay",
-     "summary": "Elasticat's tempo-synced delay with darkening repeats",
-     "sections": [
-      {
-       "title": "WIDGET",
-       "points": [
-        "Horizontal drag: Time",
-        "Vertical drag: Feedback"
-       ]
-      },
-      {
-       "title": "PARAMS",
-       "points": [
-        "Time: 1/32 note to 2 bars",
-        "Tone: darker repeats when lower"
-       ]
-      },
-      {
-       "title": "TIPS",
-       "points": [
-        "Each bar in the picture is a repeat",
-        "Changing Time bends the repeats"
-       ]
-      }
-     ],
-     "controls": [
-      {
-       "label": "TIME",
-       "text": "Sets the delay time, synced to the tempo, from a 1/32 note to 2 bars, with triplet and dotted values. Times longer than 4 seconds are cut to 4 seconds; changing it glides the pitch."
-      },
-      {
-       "label": "FEEDBACK",
-       "text": "Sets how much of each repeat is fed back to make the next, up to 95%. At 0% there is a single repeat; high values give long, slowly fading trails."
-      },
-      {
-       "label": "TONE",
-       "text": "Sets a low-pass filter inside the repeats, from 220 Hz to 18 kHz. Each repeat passes it again, so lower values make later repeats ever darker."
-      },
-      {
-       "label": "MIX",
-       "text": "Crossfades the dry sound with the effect at equal power. At 0% only the dry sound is heard, at 100% only the effect; on a return it is always 100%."
-      }
-     ],
-     "pic": {
-      "src": "img/dev/effect-cat-delay.png",
-      "w": 163,
-      "h": 162
-     }
-    },
-    {
-     "name": "CAT LOFI",
-     "key": "fx:eclofi",
-     "summary": "Elasticat's lo-fi: fewer bits and a lower sample rate",
-     "sections": [
-      {
-       "title": "WIDGET",
-       "points": [
-        "Horizontal drag: Rate",
-        "Vertical drag: Bits"
-       ]
-      },
-      {
-       "title": "PARAMS",
-       "points": [
-        "Bits: 24 clean, 1 rough",
-        "Rate: 1 to 48 kHz"
-       ]
-      },
-      {
-       "title": "TIPS",
-       "points": [
-        "Above 24 kHz Rate changes nothing"
-       ]
-      }
-     ],
-     "controls": [
-      {
-       "label": "BITS",
-       "text": "Sets the bit depth, from 24 down to 1. At 24 the sound is clean; fewer bits add grainy noise, and at 1 bit only three levels remain."
-      },
-      {
-       "label": "RATE",
-       "text": "Sets the sample rate the sound is held at, from 1 kHz to 48 kHz. Lower rates add metallic aliasing; settings above 24 kHz all sound the same as 24 kHz."
-      },
-      {
-       "label": "MIX",
-       "text": "Crossfades the dry sound with the effect at equal power. At 0% only the dry sound is heard, at 100% only the effect; on a return it is always 100%."
-      }
-     ],
-     "pic": {
-      "src": "img/dev/effect-cat-lofi.png",
-      "w": 163,
       "h": 162
      }
     },
@@ -3525,8 +3340,8 @@
      ],
      "controls": [
       {
-       "label": "SIZE",
-       "text": "Sets the size of the room, and with it how long the tail lasts. Low values give a short, small room; high values a long, washy hall."
+       "label": "DECAY",
+       "text": "Sets how long the tail lasts, by how much of it is fed back. Low values give a short room; high values ring on."
       },
       {
        "label": "DAMP",
@@ -3535,6 +3350,14 @@
       {
        "label": "MIX",
        "text": "Crossfades the dry sound with the effect at equal power. At 0% only the dry sound is heard, at 100% only the effect; on a return it is always 100%."
+      },
+      {
+       "label": "PRE",
+       "text": "Delays the room after the sound, from 0 to 100 ms. A little keeps the sound clear in front of its room."
+      },
+      {
+       "label": "LOCUT",
+       "text": "Cuts the room's lows below this, from 20 Hz (off) to 1 kHz. Keeps a bass or kick from muddying the tail."
       }
      ],
      "pic": {
@@ -3574,6 +3397,22 @@
       {
        "label": "MIX",
        "text": "Sets how loud the delayed copies are next to the dry sound, which always stays at full level. At 0% only the dry sound is heard; at 100% the copies are as loud as it."
+      },
+      {
+       "label": "VOICE",
+       "text": ""
+      },
+      {
+       "label": "FDBK",
+       "text": ""
+      },
+      {
+       "label": "TONE",
+       "text": ""
+      },
+      {
+       "label": "WIDTH",
+       "text": ""
       }
      ],
      "pic": {
@@ -3613,11 +3452,31 @@
       },
       {
        "label": "RELEASE",
-       "text": "Sets how quickly the compressor lets go after the level drops, from 20 to 1000 ms. Short times can pump; long times sound smoother. Attack is fixed at 4 ms."
+       "text": "Sets how quickly the compressor lets go after the level drops, from 20 to 1000 ms. Short times can pump; long times sound smoother."
       },
       {
        "label": "GAIN",
        "text": "Makeup gain applied after compression, from 0 dB to +24 dB. Use it to bring back the level the compressor takes away."
+      },
+      {
+       "label": "ATTACK",
+       "text": "Sets how quickly it grabs a loud sound, from 0.1 to 100 ms. Longer lets a drum's hit through before it holds back."
+      },
+      {
+       "label": "KNEE",
+       "text": "Softens the bend at the threshold, up to 24 dB. At 0 it is sharp; higher eases into compression."
+      },
+      {
+       "label": "MIX",
+       "text": "Blends the dry sound back in. Under 100% the hits keep their punch while the body is held (parallel compression)."
+      },
+      {
+       "label": "LOOK",
+       "text": "Looks 2 ms ahead so even the first edge of a hit is held. The sound comes out 2 ms late."
+      },
+      {
+       "label": "KEY",
+       "text": "What it listens to: THIS track, another track or a return. Keyed, it holds this track back by the other's level."
       }
      ],
      "pic": {
@@ -3701,7 +3560,7 @@
       },
       {
        "label": "WIDTH",
-       "text": "Sets how much the echoes cross between left and right. At 0% each side echoes itself; at 100% the echoes ping-pong from side to side."
+       "text": "Sets how much the echoes cross between left and right. At 0% each side echoes itself; at 100% both sides' sound goes in on the left and the echoes ping-pong from side to side."
       },
       {
        "label": "MIX",
@@ -3778,6 +3637,10 @@
       {
        "label": "MIX",
        "text": "Crossfades the dry sound with the destroyed one at equal power. The destroyed sound runs about 6 ms late, so values under 100% can comb."
+      },
+      {
+       "label": "AUTO",
+       "text": "Holds the output level as the stages are turned up, so adding DESTROY does not make it louder."
       }
      ],
      "pic": {
@@ -3880,6 +3743,18 @@
       {
        "label": "LEVEL",
        "text": "Sets the output level after the drive. 80% leaves the level unchanged, 100% adds about 4 dB, and 0% is silent."
+      },
+      {
+       "label": "CURVE",
+       "text": "SOFT rounds the peaks, HARD cuts them flat, FOLD folds them back down for a hollow, buzzy edge."
+      },
+      {
+       "label": "AUTO",
+       "text": "Holds the output level as DRIVE rises, so more drive is more dirt, not more loudness."
+      },
+      {
+       "label": "2X",
+       "text": "Runs the curve at twice the rate, so hard drive on high notes stays clean of rough, out-of-tune tones. Costs a little more."
       }
      ],
      "pic": {
@@ -3935,6 +3810,14 @@
       {
        "label": "MIX",
        "text": "Crossfades the dry sound with the effect at equal power. At 0% only the dry sound is heard, at 100% only the effect; on a return it is always 100%."
+      },
+      {
+       "label": "KEY",
+       "text": "What it listens to: THIS track, another track (T1 to T8) or a return. Key it to the kick to dip the bass under each hit."
+      },
+      {
+       "label": "HEAR",
+       "text": "Plays the key alone, to set AMOUNT and SENS by ear. Switch it off again to hear the track."
       }
      ],
      "pic": {
@@ -3985,11 +3868,11 @@
       },
       {
        "label": "MODE",
-       "text": "Chooses how the echoes travel. STEREO keeps each side's echoes on that side; PING sends each echo back on the other side, so they bounce left and right."
+       "text": "Chooses how the echoes travel. STEREO keeps each side's echoes on that side; PING puts both sides' sound in on the left and sends each echo back on the other side, so they bounce left and right, a sound in the middle too."
       },
       {
        "label": "TONE",
-       "text": "Sets a low-pass filter inside the echoes, from 300 Hz to 18 kHz. Each echo passes it again, so lower values make later echoes ever darker."
+       "text": "Sets a low-pass filter inside the echoes, from 220 Hz to 18 kHz. Each echo passes it again, so they darken as they fade."
       },
       {
        "label": "WOBBLE",
@@ -3998,6 +3881,10 @@
       {
        "label": "MIX",
        "text": "Crossfades the dry sound with the effect at equal power. At 0% only the dry sound is heard, at 100% only the effect; on a return it is always 100%."
+      },
+      {
+       "label": "FREEZE",
+       "text": "Holds the echoes going round and shuts the input. Switch it off and they fade as usual."
       }
      ],
      "pic": {
@@ -4176,7 +4063,15 @@
       },
       {
        "label": "TYPE",
-       "text": "Chooses the filter's shape, each 12 dB per octave. Low keeps what is below the cutoff, Band keeps what is near it, High keeps what is above it."
+       "text": "LOW keeps what is below the cutoff, BAND what is around it, HIGH what is above it, NOTCH all but a narrow band at it."
+      },
+      {
+       "label": "SLOPE",
+       "text": "How steeply it cuts: 12 dB an octave is gentle, 24 is steep."
+      },
+      {
+       "label": "DRIVE",
+       "text": "Pushes the sound into the filter for grit. At 0% it is clean."
       }
      ],
      "pic": {
@@ -4231,6 +4126,18 @@
       {
        "label": "MIX",
        "text": "Crossfades the dry sound with the effect at equal power. At 0% only the dry sound is heard, at 100% only the effect; on a return it is always 100%. 50% gives the deepest notches."
+      },
+      {
+       "label": "CNTR",
+       "text": "Sets where the sweep sits, from 0.1 to 10 ms of delay. Short is bright and metallic; long sounds more like a chorus."
+      },
+      {
+       "label": "SPREAD",
+       "text": "Puts the right side's sweep behind the left's, in degrees. At 0 both move together; at 180 they move opposite."
+      },
+      {
+       "label": "SYNC",
+       "text": "Ties the sweep to the tempo: RATE becomes a note length, from 1/32 to 4 bars."
       }
      ],
      "pic": {
@@ -4241,46 +4148,46 @@
     },
     {
      "name": "GATE",
-     "key": "fx:gate",
-     "summary": "Pulse gate that chops the sound in time with the tempo",
+     "key": "fx:levelgate",
+     "summary": "Gate: lets the sound through only while it is loud",
      "sections": [
       {
        "title": "WIDGET",
        "points": [
-        "Horizontal drag: Width",
-        "Vertical drag: Depth"
+        "The dotted line: THR, dragged up and down",
+        "Bright: what passes"
        ]
       },
       {
        "title": "PARAMS",
        "points": [
-        "Rate: pulses from 1/4 to 1/32",
-        "Smooth: softens the edges"
+        "Hold and Rel: how long it stays open, how fast it shuts",
+        "Floor: how far it shuts"
        ]
       },
       {
        "title": "TIPS",
        "points": [
-        "The bar under it: what passes now"
+        "The meter: what is held back"
        ]
       }
      ],
      "controls": [
       {
-       "label": "RATE",
-       "text": "Sets the pulse length, synced to the tempo: 1/4, 1/8, 1/8 triplet, 1/16, 1/16 triplet or 1/32 notes. The pulses line up with the song's beats."
+       "label": "THR",
+       "text": "The level that opens it, from -80 to 0 dB. Drag the dotted line in the picture."
       },
       {
-       "label": "DEPTH",
-       "text": "Sets how far the sound is turned down between pulses. At 0% nothing changes; at 100% the gaps are silent."
+       "label": "HOLD",
+       "text": "How long it stays open after the sound falls under THR, up to 500 ms."
       },
       {
-       "label": "WIDTH",
-       "text": "Sets how much of each pulse the gate stays open, from 5% to 95%. Low values give short stabs; high values give only brief gaps."
+       "label": "REL",
+       "text": "How fast it shuts once HOLD is over, from 5 ms to 2 s."
       },
       {
-       "label": "SMOOTH",
-       "text": "Softens the gate's edges, from very sharp, clicky cuts at 0% to rounded fades of around 30 ms at 100%."
+       "label": "FLOOR",
+       "text": "How far it shuts: -INF is silence; higher lets some through."
       }
      ],
      "pic": {
@@ -4326,11 +4233,11 @@
       },
       {
        "label": "RELEASE",
-       "text": "Sets how quickly the limiter lets go, from 2 to 100 ms; it is also how far it looks ahead. Short times are louder but can distort."
+       "text": "Sets how quickly the limiter lets go, from 2 to 100 ms. Short times are louder but can distort. It looks 1.5 ms ahead at any setting, and holds both sides together."
       },
       {
        "label": "MIX",
-       "text": "Crossfades the dry sound with the effect at equal power. At 0% only the dry sound is heard, at 100% only the effect; on a return it is always 100%. The limited sound runs a little late, so values under 100% can comb."
+       "text": "Crossfades the dry sound with the effect at equal power. At 0% only the dry sound is heard, at 100% only the effect; on a return it is always 100%. The limited sound runs 1.5 ms late, so values under 100% can comb."
       }
      ],
      "pic": {
@@ -4447,6 +4354,14 @@
       {
        "label": "MIX",
        "text": "Crossfades the dry sound with the effect at equal power. At 0% only the dry sound is heard, at 100% only the effect; on a return it is always 100%."
+      },
+      {
+       "label": "SPREAD",
+       "text": "Puts the right side's cycle behind the left's, up to half a cycle, so the sides move against each other."
+      },
+      {
+       "label": "FREE",
+       "text": "Lets the movement run in Hz, off the clock, as a tremolo does. Off: it follows the tempo."
       }
      ],
      "pic": {
@@ -4491,7 +4406,7 @@
       },
       {
        "label": "STAGES",
-       "text": "Sets the number of all-pass stages, from 1 to 8. More stages give more notches and a stronger effect."
+       "text": "Sets how many notches it cuts: 2, 4, 6 or 8 stages. More stages, a stronger sweep."
       },
       {
        "label": "FEEDBACK",
@@ -4500,6 +4415,10 @@
       {
        "label": "MIX",
        "text": "Crossfades the dry sound with the effect at equal power. At 0% only the dry sound is heard, at 100% only the effect; on a return it is always 100%."
+      },
+      {
+       "label": "SPREAD",
+       "text": "Puts the right side's sweep behind the left's, in degrees. At 0 both move together; at 180 they move opposite."
       }
      ],
      "pic": {
@@ -4507,6 +4426,172 @@
       "w": 223,
       "h": 162
      }
+    },
+    {
+     "name": "PITCH",
+     "key": "fx:pitch",
+     "summary": "Pitch shifter: the sound moved by an interval",
+     "sections": [
+      {
+       "title": "WIDGET",
+       "points": [
+        "Grey: the sound; bright: moved"
+       ]
+      },
+      {
+       "title": "PARAMS",
+       "points": [
+        "For: Drums keeps hits sharp, Tones keeps chords smooth",
+        "Pitch and Fine: semitones and cents",
+        "Fdbk: spirals that climb or fall"
+       ]
+      },
+      {
+       "title": "TIPS",
+       "points": [
+        "It comes out a little late, about its window"
+       ]
+      }
+     ],
+     "controls": [
+      {
+       "label": "FOR",
+       "text": "DRUMS: a short window, hits stay sharp. TONES: a long one, chords stay smooth."
+      },
+      {
+       "label": "PITCH",
+       "text": "Moves the sound by up to an octave either way, in semitones."
+      },
+      {
+       "label": "FINE",
+       "text": "Moves it in cents, for a slight detune."
+      },
+      {
+       "label": "FDBK",
+       "text": "Feeds the moved sound back in: spirals that climb or fall."
+      },
+      {
+       "label": "TONE",
+       "text": "Darkens the moved sound."
+      },
+      {
+       "label": "MIX",
+       "text": "How much of the moved sound against the sound."
+      }
+     ],
+     "pic": null
+    },
+    {
+     "name": "PULSE GATE",
+     "key": "fx:gate",
+     "summary": "Pulse gate that chops the sound in time with the tempo, in sixteen steps",
+     "sections": [
+      {
+       "title": "WIDGET",
+       "points": [
+        "Click a step: open or shut it"
+       ]
+      },
+      {
+       "title": "PARAMS",
+       "points": [
+        "Rate: each step's length, 1/4 dotted to 1/32",
+        "Swing and Shift: the pulses off the straight beat",
+        "Smooth: softens the edges"
+       ]
+      },
+      {
+       "title": "TIPS",
+       "points": [
+        "On the Move the step buttons are the pattern"
+       ]
+      }
+     ],
+     "controls": [
+      {
+       "label": "RATE",
+       "text": "Sets the pulse length, synced to the tempo: from 1/4 dotted down to 1/32, dotted and triplet lengths among them."
+      },
+      {
+       "label": "DEPTH",
+       "text": "Sets how far the sound is turned down between pulses. At 0% nothing changes; at 100% the gaps are silent."
+      },
+      {
+       "label": "WIDTH",
+       "text": "Sets how much of each pulse the gate stays open, from 5% to 95%. Low values give short stabs; high values give only brief gaps."
+      },
+      {
+       "label": "SMOOTH",
+       "text": "Softens the gate's edges, from very sharp, clicky cuts at 0% to rounded fades of around 30 ms at 100%."
+      },
+      {
+       "label": "SWING",
+       "text": "Pushes every second pulse later. 50% is straight; 75% is a strong shuffle."
+      },
+      {
+       "label": "SHIFT",
+       "text": "Moves all the pulses off the beat, up to half a pulse early or late."
+      },
+      {
+       "label": "PATTERN",
+       "text": "Which of the sixteen steps let the sound through. Click a step in the picture; on the Move, press the step buttons."
+      }
+     ],
+     "pic": null
+    },
+    {
+     "name": "RESONATOR",
+     "key": "fx:resonator",
+     "summary": "Resonator: the sound rings at a note and the chord over it",
+     "sections": [
+      {
+       "title": "WIDGET",
+       "points": [
+        "The peaks: what rings"
+       ]
+      },
+      {
+       "title": "PARAMS",
+       "points": [
+        "Keys: follow the notes played",
+        "Chord: one, octave, fifth, major, minor",
+        "Tune: semitones; the note itself without Keys"
+       ]
+      },
+      {
+       "title": "TIPS",
+       "points": [
+        "On a kit, Tune sets the note"
+       ]
+      }
+     ],
+     "controls": [
+      {
+       "label": "KEYS",
+       "text": "Rings at the track's newest note. Off: TUNE sets the note."
+      },
+      {
+       "label": "CHORD",
+       "text": "What rings over the note: ONE, an OCTAVE, a FIFTH, a MAJOR or MINOR chord."
+      },
+      {
+       "label": "TUNE",
+       "text": "Moves the ringing by semitones. Without KEYS, the note is C3 plus TUNE."
+      },
+      {
+       "label": "DECAY",
+       "text": "How long it rings."
+      },
+      {
+       "label": "TONE",
+       "text": "How bright the ringing is."
+      },
+      {
+       "label": "MIX",
+       "text": "How much of the ringing against the sound."
+      }
+     ],
+     "pic": null
     },
     {
      "name": "REVERB",
@@ -4549,6 +4634,14 @@
       {
        "label": "MIX",
        "text": "Sets how loud the reverb is next to the dry sound, which always stays at full level. At 0% no reverb is heard."
+      },
+      {
+       "label": "LOCUT",
+       "text": "Cuts the room's lows below this, from 20 Hz (off) to 1 kHz. Keeps bass and kick from muddying the tail."
+      },
+      {
+       "label": "MOD",
+       "text": "Moves the tail slowly, so a long room shimmers instead of ringing metallic."
       }
      ],
      "pic": {
@@ -4591,7 +4684,7 @@
       },
       {
        "label": "FREQ",
-       "text": "Sets the tone's frequency, from 0 at the middle out to 2 kHz either way. In SHIFT negative values shift down; in RING the sign is ignored."
+       "text": "Sets the tone's frequency, from 0 at the middle out to 8 kHz either way."
       },
       {
        "label": "FINE",
@@ -4599,7 +4692,7 @@
       },
       {
        "label": "FEEDBACK",
-       "text": "Feeds the output back into the effect, up to 85%. In SHIFT this gives rising or falling spirals; in RING a denser, harsher tone."
+       "text": "Feeds the output back into the effect. At full it is held just under full level."
       },
       {
        "label": "TONE",
@@ -4608,6 +4701,10 @@
       {
        "label": "MIX",
        "text": "Crossfades the dry sound with the effect at equal power. At 0% only the dry sound is heard, at 100% only the effect; on a return it is always 100%."
+      },
+      {
+       "label": "KEYS",
+       "text": "The tone sits on the note played; FREQ then moves it up or down from there, two octaves either way."
       }
      ],
      "pic": {
@@ -4717,6 +4814,10 @@
       {
        "label": "PALETTE",
        "text": "Fever Dream and Lighthouse. Chooses the colours: AMBER, MONO, GOLD, GREEN, BONE or RED. Lighthouse is two tones: it glides from one pair to the next when this is changed or locked on a step, and the five FADE entries fade it through them all by itself, from each pair to the next in 1, 2, 4, 8 or 16 bars. Zoetrope has its own fourteen: OWN is the loops' colours as they were made, AMBER to RED are two tones, HEAT, ICE and NEON are a run of colours from dark to light, NEGATIVE turns light and dark about, and HUE SPIN turns the colours round the wheel. MORPH 1 BIT glides through the six pairs of tones by itself, and MORPH HUE through OWN, HEAT, ICE and NEON, each to the next in MORPH's bars. A hit that changes the colour steps a two-tone palette to the next pair and turns a colour palette a sixth of the way round the wheel. The strip under the list shows the colours now. The Move's screen has one colour: of Zoetrope's it shows NEGATIVE, and a change of colour turns light and dark about."
+      },
+      {
+       "label": "1 SHOT",
+       "text": "Catches one sweep and holds it. Switch it off and on to catch the next."
       }
      ],
      "pic": {
@@ -4792,6 +4893,10 @@
       {
        "label": "FREEZE",
        "text": "When on, holds the spectrum still so it can be studied. The sound keeps passing untouched."
+      },
+      {
+       "label": "COMPARE",
+       "text": "Draws a second trace: L R shows the left and right sides, PRE the track's sound before its effects."
       }
      ],
      "pic": {
@@ -4799,6 +4904,64 @@
       "w": 414,
       "h": 162
      }
+    },
+    {
+     "name": "STUTTER",
+     "key": "fx:stutter",
+     "summary": "Stutter: catches the last slice on the grid and repeats it",
+     "sections": [
+      {
+       "title": "WIDGET",
+       "points": [
+        "Grey: what came in; outlined: the slice caught"
+       ]
+      },
+      {
+       "title": "PARAMS",
+       "points": [
+        "Hold: held, it loops; Latch keeps it",
+        "Length: 1/4 to 1/64",
+        "Decay and Pitch: each repeat quieter, lower or higher"
+       ]
+      },
+      {
+       "title": "TIPS",
+       "points": [
+        "On the Move, hold a pad"
+       ]
+      }
+     ],
+     "controls": [
+      {
+       "label": "HOLD",
+       "text": "Held, it catches the last LENGTH of sound on the grid and repeats it. Let go and the sound comes back."
+      },
+      {
+       "label": "LATCH",
+       "text": "HOLD stays on after one press; press again to let go."
+      },
+      {
+       "label": "LENGTH",
+       "text": "How much it catches: 1/4 down to 1/64 of a bar's beat."
+      },
+      {
+       "label": "CHANCE",
+       "text": "How often it catches by itself, on the grid. 0% only by hand."
+      },
+      {
+       "label": "DECAY",
+       "text": "Each repeat quieter than the last."
+      },
+      {
+       "label": "PITCH",
+       "text": "Each repeat moved down or up by this many semitones from the one before."
+      },
+      {
+       "label": "MIX",
+       "text": "How much of the repeats against the sound."
+      }
+     ],
+     "pic": null
     },
     {
      "name": "TAPE ECHO",
@@ -4829,7 +4992,7 @@
       },
       {
        "label": "FEEDBACK",
-       "text": "Sets how much of each echo is fed back to make the next, up to 95%. High values give long trails that wear down as they repeat."
+       "text": "Sets how much of each echo is fed back to make the next, up to 95%. High values give long trails that wear down as they repeat; in the top quarter, with Sat up, the echoes feed themselves and go on at a steady level until it is turned down."
       },
       {
        "label": "WOW",
@@ -4855,46 +5018,6 @@
      "pic": {
       "src": "img/dev/effect-tape-echo.png",
       "w": 257,
-      "h": 162
-     }
-    },
-    {
-     "name": "TREMOLO",
-     "key": "fx:tremolo",
-     "summary": "Tremolo: the level rises and falls at a steady rate",
-     "sections": [
-      {
-       "title": "PARAMS",
-       "points": [
-        "Rate: 0.2 to 24 Hz, free running",
-        "Depth: how far the level dips",
-        "Spread: right side lags the left"
-       ]
-      },
-      {
-       "title": "TIPS",
-       "points": [
-        "Full Spread: the sides take turns"
-       ]
-      }
-     ],
-     "controls": [
-      {
-       "label": "RATE",
-       "text": "Sets how fast the level rises and falls, from 0.2 to 24 Hz. It runs freely and is not synced to the tempo; high rates turn into a buzzy flutter."
-      },
-      {
-       "label": "DEPTH",
-       "text": "Sets how far the level dips on each cycle. At 0% nothing changes; at 100% the sound falls to silence at the bottom of every cycle."
-      },
-      {
-       "label": "SPREAD",
-       "text": "Delays the right side's cycle behind the left, up to half a cycle. At 0% both sides move together; at 100% they alternate, like an auto-pan."
-      }
-     ],
-     "pic": {
-      "src": "img/dev/effect-tremolo.png",
-      "w": 106,
       "h": 162
      }
     },
@@ -4967,6 +5090,14 @@
       {
        "label": "DC",
        "text": "When on, a 5 Hz high-pass filter removes DC offset from the output, which can free up headroom after heavy processing."
+      },
+      {
+       "label": "PAN MODE",
+       "text": "BAL turns one side down to favour the other. PAN moves the sound across, keeping both sides."
+      },
+      {
+       "label": "DELAY",
+       "text": "Delays the sound by up to 50 ms, to line a track up with another."
       }
      ],
      "pic": {
@@ -5607,7 +5738,7 @@
       {
        "title": "TIPS",
        "points": [
-        "The ended note does not come back",
+        "Newest let go: a held key comes back",
         "Missed notes sound beside the rest"
        ]
       }
@@ -5615,7 +5746,7 @@
      "controls": [
       {
        "label": "CHANCE",
-       "text": "Sets the share of notes made mono. A note that wins ends the note sounding before it; one that misses sounds alongside the others."
+       "text": "Sets the share of notes made mono. A note that wins ends the note sounding before it, which sounds again when it ends if its key is still held; one that misses sounds alongside the others."
       }
      ],
      "pic": {
@@ -5877,7 +6008,7 @@
     {
      "name": "SCALE",
      "key": "mfx:scale",
-     "summary": "Moves notes outside a scale down to the nearest note in it",
+     "summary": "Moves notes outside a scale to the nearest note in it",
      "sections": [
       {
        "title": "WIDGET",
@@ -5890,6 +6021,8 @@
        "points": [
         "From Track: the track's own scale",
         "From Own: Root and Scale set here",
+        "Pull Nearest: up or down, a tie down",
+        "Pull Down: always down, as before",
         "Chance: share of notes moved"
        ]
       },
@@ -5912,11 +6045,15 @@
       },
       {
        "label": "SCALE",
-       "text": "Chooses the device's own scale, from Major to Blues. A note outside it moves down to the nearest note in it. Used only while From is Own."
+       "text": "Chooses the device's own scale, from Major to Blues. A note outside it moves to the nearest note in it, as Pull says. Used only while From is Own."
       },
       {
        "label": "CHANCE",
        "text": "Sets the share of notes that are fitted to the scale. At 100% every note is; lower values let the rest through as played."
+      },
+      {
+       "label": "PULL",
+       "text": "Chooses where a note outside the scale goes. NEAREST: to the nearest note in it, up or down; one as near both ways goes down. DOWN: always down to the note under it, as SCALE did before. An older project's SCALE opens on DOWN."
       }
      ],
      "pic": {
@@ -6027,6 +6164,7 @@
        "title": "WIDGET",
        "points": [
         "Click a block: pad on or off there",
+        "Off: the pad's locks go too",
         "Click a pad name: hear, choose it",
         "Hold a block, or Shift-click: lock"
        ]
@@ -6106,6 +6244,7 @@
        "points": [
         "The bar above: what columns show",
         "Notes: click a step, fill or clear",
+        "Cleared: values, locks go too",
         "A value: drag in a column to set",
         "Drag across columns: paints",
         "A step's number chooses it",
@@ -6219,14 +6358,16 @@
         "Sides: walls, 3 to 8",
         "Spin: turns, either way",
         "Gravity: how hard notes fall",
-        "Bounce: how much a strike gives back"
+        "Bounce: how much a strike gives back",
+        "Grid: strikes wait for a note value"
        ]
       },
       {
        "title": "TIPS",
        "points": [
         "Play a key to drop a note in",
-        "Harder strike: louder note",
+        "Harder strike: louder, soft to hard",
+        "All at rest: a small push",
         "Same notes, shape, seed: same run"
        ]
       }
@@ -6247,6 +6388,10 @@
       {
        "label": "BOUNCE",
        "text": "Sets how much speed a note keeps when it strikes a wall, from 50% to 100%. Low values settle quickly; 100% keeps them bouncing."
+      },
+      {
+       "label": "GRID",
+       "text": "Sets the grid a strike waits for. OFF: a note sounds the moment it strikes. 1/4 to 1/32: it sounds on the next line of that note value, so what the polygon plays falls in time with the song."
       }
      ],
      "pic": null
@@ -6507,6 +6652,22 @@
       {
        "label": "RETURN",
        "text": "Sets how loud the return's chorus comes back into the master. A return gives back only the effect, never the dry sound: at 0% it is silent."
+      },
+      {
+       "label": "VOICE",
+       "text": ""
+      },
+      {
+       "label": "FDBK",
+       "text": ""
+      },
+      {
+       "label": "TONE",
+       "text": ""
+      },
+      {
+       "label": "WIDTH",
+       "text": ""
       }
      ],
      "pic": null
@@ -6553,7 +6714,7 @@
       },
       {
        "label": "WIDTH",
-       "text": "Sets how much the echoes cross between left and right. At 0% each side echoes itself; at 100% the echoes ping-pong from side to side."
+       "text": "Sets how much the echoes cross between left and right. At 0% each side echoes itself; at 100% both sides' sound goes in on the left and the echoes ping-pong from side to side."
       },
       {
        "label": "RETURN",
