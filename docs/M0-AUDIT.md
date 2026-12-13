@@ -9968,3 +9968,5 @@ Later the same day, from the owner's test of SCOPE on the FM-1:
   (`fm1pipe_refused`); a link that stopped reading is still dropped for its silence. `make fm1-link-test` fills the
   pipe with 600 PANEL_R and checks that only whole ones are in it. (This entry was 183; renumbered 186 to follow
   engine-rework's 183 to 185.)
+- Every device, not only SCOPE (the owner, 13 December): the knob's name and value over the well show for 1.5 s after a
+  turn, and not at rest, so they no longer cover the device's picture.

@@ -1808,7 +1808,7 @@ static void draw_track(uint32_t now)
         const int pic = dev_pic(4, 25, 112, 30, t, C.dev[t], hue);     /* EQ 8's whole curve, SCOPE's and SPECTRUM's picture */
         if (!pic)
             well_icon(4, 25, 112, 30, &focus, hue, now);
-        if (!pic || now < F.val_t) {                    /* over a picture, the knob's name and value only a moment after it turned (the owner, 13 December) */
+        if (now < F.val_t) {                            /* the knob's name and value over the well only a moment after it turned, on every device (the owner, 13 December) */
             par_text(focus.p, c_target_get(&focus), num, unit, sp);
             snprintf(s, sizeof s, "%s %s%s%s", c_par_label(&focus), num, unit[0] ? " " : "", unit);
             fit(s, 106, F_SANS);
