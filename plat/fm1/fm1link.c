@@ -45,6 +45,7 @@ static struct {
     char ip[40], name[24];
     int port, body_max, in_flight, max_flight, master_hi;
     uint32_t t_sent[4], t_stats, rtt_sum, rtt_max, rtt_n, n_ev_frame;
+    uint32_t t_poll, gap_max, n_same;   /* the longest wait between two polls; draws that changed nothing */
     char avoid_ip[40];
     uint32_t avoid_until;
     uint32_t seq;
@@ -394,7 +395,8 @@ static void linked(void)
         if (rfm_screen_frame(&L.scr, L.want, (size_t)L.body_max, RFM_FRAME_TILES_MAX, emit_tiles, 0)) {
             L.t_sent[L.in_flight++] = L.now;
             L.st.frames++, L.n_ev_frame++;
-        }
+        } else
+            L.n_same++;
     }
     if (lights && (!L.leds_ever || memcmp(L.leds, L.leds_sent, sizeof L.leds) || L.green != L.green_sent || L.now - L.t_leds >= LEDS_MS)) {
         uint8_t b[45];
@@ -404,16 +406,20 @@ static void linked(void)
     if (L.now - L.t_stats >= STATS_MS) {
         if (L.rtt_n) {
             char m[120];
-            snprintf(m, sizeof m, "frames %u in %u s, acknowledged in %u ms on average, %u ms at most (%d in flight)",
-                     (unsigned)L.n_ev_frame, (unsigned)((L.now - L.t_stats) / 1000), (unsigned)(L.rtt_sum / L.rtt_n), (unsigned)L.rtt_max, L.max_flight);
+            snprintf(m, sizeof m, "frames %u in %u s, acknowledged in %u ms on average, %u ms at most (%d in flight); polls %u ms apart at most, %u draws unchanged",
+                     (unsigned)L.n_ev_frame, (unsigned)((L.now - L.t_stats) / 1000), (unsigned)(L.rtt_sum / L.rtt_n), (unsigned)L.rtt_max, L.max_flight,
+                     (unsigned)L.gap_max, (unsigned)L.n_same);
             note(m);
         }
-        L.t_stats = L.now, L.rtt_sum = L.rtt_max = L.rtt_n = L.n_ev_frame = 0;
+        L.t_stats = L.now, L.rtt_sum = L.rtt_max = L.rtt_n = L.n_ev_frame = 0, L.gap_max = L.n_same = 0;
     }
 }
 
 void fm1link_poll(uint32_t now_ms)
 {
+    if (L.t_poll && now_ms - L.t_poll > L.gap_max)
+        L.gap_max = now_ms - L.t_poll;
+    L.t_poll = now_ms;
     L.now = now_ms;
     fd_fm1_link = L.state;                              /* (for the page: core.h) */
     if (!fd_fm1_wanted()) {                             /* Setup's FM-1 row Off: nothing open */
