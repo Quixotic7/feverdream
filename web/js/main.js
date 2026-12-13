@@ -2769,7 +2769,12 @@ async function fm1Auto() {
 async function fm1Start(ask) {
   if (!fm1here) fm1here = new Fm1Relay((b) => node && node.port.postMessage({ fm1: Uint8Array.from(b) }), say);
   const ok = await fm1here.start(ask);
-  if (!ok) { fm1here = null; if (ask) say("THE BROWSER DID NOT LET THIS PAGE USE MIDI WITH SYSEX, SO IT CANNOT TALK TO AN FM-1."); return false; }
+  if (!ok) {
+    fm1here = null;
+    if (ask) say(!navigator.requestMIDIAccess ? (!window.isSecureContext ? "THE BROWSER KEEPS MIDI FROM A PAGE THAT IS NOT ON HTTPS. IN CHROME OR BRAVE, LET " + location.origin.toUpperCase() + " IN AT CHROME://FLAGS, \"INSECURE ORIGINS TREATED AS SECURE\", THEN RELOAD." : "THIS BROWSER HAS NO WEB MIDI. CHROME AND EDGE DO.")
+      : "THE BROWSER DID NOT LET THIS PAGE USE MIDI WITH SYSEX, SO IT CANNOT TALK TO AN FM-1.");
+    return false;
+  }
   localStorage.setItem(FM1_HERE_KEY, "1");
   if (S && !(S.state[16 + 8 * 20 + 1] & 1)) send("w_fm1", 1);      // the Move's own FM-1 row on, or it takes no FM-1 at all
   return true;
