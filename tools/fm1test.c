@@ -388,6 +388,34 @@ int main(void)
     step(100);
     ok("PLAY again stops", !Q.playing && !green);
 
+    /* TRANSPORT: K2 the clip's swing, K4 record quantize */
+    button(FM1_B_ARP);
+    turn(FM1_E_K2, 5);
+    ok("TRANSPORT: K2 swing, the clip's SWING function", said("Swing"));
+    turn(FM1_E_K4, 1);
+    ok("TRANSPORT: K4 record quantize on", C.set_recq == 1 && said("Record quantize on"));
+    turn(FM1_E_K4, -1);
+    shot("22-transport");
+
+    /* FX: the buses */
+    button(FM1_B_FX);
+    ok("FX: the buses view, the Move's mixer on return A", fm1_view() == FM1_V_FX && C.mixer && C.spg == SP_RA);
+    {
+        fd_target g;
+        if (c_target(0, &g)) {
+            const float v0 = c_target_get(&g);
+            turn(FM1_E_K1, 6);
+            ok("FX: K1 turns return A's first value", fabsf(c_target_get(&g) - v0) > 1e-6f);
+        } else
+            ok("FX: return A has a first value", 0);
+    }
+    shot("23-fx");
+    key_tap(BLACK[2]);
+    ok("FX: B3 the master", C.spg == SP_MASTER && said("master"));
+    button(FM1_B_HOME);
+    ok("out of FX: the Move's mixer closed", !C.mixer);
+    button(FM1_B_HOME);
+
     /* KEYS: the keys play the track */
     button(FM1_B_HOME);
     button(FM1_B_HOME);
@@ -401,8 +429,12 @@ int main(void)
 
     /* BROWSE */
     button(FM1_B_SAVE);
-    ok("SAVE: BROWSE", fm1_view() == FM1_V_BROWSE);
+    ok("SAVE: BROWSE, its first tab's list open", fm1_view() == FM1_V_BROWSE && C.ov);
     shot("09-browse");
+    turn(FM1_E_PRESETS, 1);
+    ok("BROWSE: PRESETS, the KITS tab", said("Kits"));
+    turn(FM1_E_PRESETS, -1);
+    button(FM1_B_OCTDN);
 
     /* Shift held: its map */
     button(FM1_B_HOME);

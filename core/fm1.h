@@ -39,7 +39,7 @@ typedef struct {
 } fm1_ev;
 
 /* the views, in the owner's map (HOME: TRACK, KEYS; SEQ: STEPS, SESSION; EDIT: MIX; SAVE: BROWSE; ARP: TRANSPORT) */
-enum { FM1_V_TRACK, FM1_V_KEYS, FM1_V_STEPS, FM1_V_SESSION, FM1_V_MIX, FM1_V_BROWSE, FM1_V_TRANSPORT, FM1_NV };
+enum { FM1_V_TRACK, FM1_V_KEYS, FM1_V_STEPS, FM1_V_SESSION, FM1_V_MIX, FM1_V_BROWSE, FM1_V_TRANSPORT, FM1_V_FX, FM1_NV };
 
 /* the core's side: under the engine's lock */
 void fm1_linked(int on);                                /* an FM-1 came (1) or went (0): it says so; going lets go of everything held */

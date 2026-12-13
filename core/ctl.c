@@ -7623,6 +7623,23 @@ void c_fm1_panic(void)
 }
 void c_fm1_cr_key(int t, int sl, int i, int down) { cr_key(t, sl, i, down); }
 void c_fm1_dev_power(int dv) { device_power(dv); }
+int c_fm1_browse(int tab)
+{
+    /* the FM-1's BROWSE, its tabs (the mock-up's): 0 SYNTHS, what the track's instrument can be; 1 KITS; 2 FX, one
+     * more effect at the end of the chain; 3 MIDI FX, one more MIDI effect; 4 PRESETS, the instrument's (the Move's
+     * own lists) */
+    const int ty = T()->type;
+    if (C.ov)
+        C.ov = OV_NONE;
+    switch (tab) {
+    case 0: if (ty == TY_SYNTH) ov_open(OV_ENGINE); else ov_open(OV_TYPE); break;
+    case 1: lib_open(1, -1); break;
+    case 2: C.fx_at = -1, ov_open(OV_FX); break;
+    case 3: C.fx_at = -1, ov_open(OV_MFX); break;
+    default: lib_open(0, -1); break;
+    }
+    return C.ov != OV_NONE;
+}
 int c_fm1_dev_list(int dv, int presets)
 {
     /* a device's key held on the FM-1: ALGORITHM opens what can take its place, PRESETS its presets; the Move's own

@@ -9696,3 +9696,7 @@ Elasticat, Evil Genius). Built to it:
   length, rate, direction and the LANES sequencer), the bars are the last knob's; on a kit the black keys are its pads,
   eight at a time, B9 / B10 the bank. B11 + B1-B8 reaches any of the eight pages, a new one past the clip's end. EQ 8's
   whole curve in the well on every page. Not reproduced: a lock-up on SCOPE's KIND (the simulator walks all ten).
+- The open items: FX is the buses (return A, return B, the master over B1-B3 or SELECT; their knobs four at a time,
+  ALGORITHM the second four; the Move's own mixer pages underneath). TRANSPORT's SWING is the chosen clip's SWING
+  function (added on the first turn up: the engine's swing is a clip's) and QUANT the record quantize setting.
+  BROWSE has its tabs on PRESETS: SYN (what the instrument can be), KIT, FX and MFX (one more at the end), PRE.

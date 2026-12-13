@@ -284,6 +284,7 @@ void c_fm1_macros(void);
 int c_fm1_dev_pic(gfx *s, int t, int dv);       /* a device's whole picture as the Move draws it at rest (EQ 8, SCOPE, SPECTRUM; ui.c); 0: none */
 void c_fm1_dev_paste(int dv);                   /* the device copied, pasted at device dv (core/fm1.c: F1 + a black key) */
 void c_fm1_panic(void);
+int c_fm1_browse(int tab);                      /* the FM-1's BROWSE tab: 0 SYNTHS, 1 KITS, 2 FX, 3 MIDI FX, 4 PRESETS, the Move's own list opened */
 int c_fm1_dev_list(int dv, int presets);        /* the Move's list of what can replace device dv (0), or its presets (1), opened; 0: none */
 void c_fm1_dev_power(int dv);                   /* the chosen track's device dv switched off, or on again (the FM-1: its black key held, K4) */                         /* every track's notes end now (the FM-1's F3) */
 void c_fm1_cr_key(int t, int sl, int i, int down);  /* CHORALROOT's chord key i (0 DIM .. 3 SUS, 4 6 .. 7 9) on track t's MIDI effect sl */

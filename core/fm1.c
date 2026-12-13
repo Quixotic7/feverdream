@@ -255,6 +255,8 @@ static struct {
     int cr_root;                        /* the root played last, for the chord's name */
     uint32_t banner_t;                  /* a page turned: said big in the well until then */
     char banner[24];
+    int bus, fxhalf;                    /* FX: the bus shown (0 return A, 1 return B, 2 the master), its knobs 1-4 or 5-8 */
+    int btab;                           /* BROWSE: its tab (c_fm1_browse) */
 } F = {.view = FM1_V_TRACK, .oct = 3, .tab = 1, .cr_root = 60};
 
 static const uint8_t WHITE[16] = {0, 2, 4, 6, 7, 9, 11, 12, 14, 16, 18, 19, 21, 23, 24, 26};
@@ -273,7 +275,7 @@ static int black_of(int k)              /* the black key a key is, 0..10, or -1 
     return white_of(k) < 0 ? n : -1;
 }
 
-static const char *const VNAME[FM1_NV] = {"TRACK", "KEYS", "STEPS", "SESSION", "MIX", "BROWSE", "TRANSPORT"};
+static const char *const VNAME[FM1_NV] = {"TRACK", "KEYS", "STEPS", "SESSION", "MIX", "BROWSE", "TRANSPORT", "FX"};
 int fm1_view(void) { return F.view; }
 const char *fm1_view_name(int v) { return v >= 0 && v < FM1_NV ? VNAME[v] : ""; }
 
@@ -321,14 +323,25 @@ static void fm1_say_view(void)
     case FM1_V_STEPS: say("FM-1, steps, track %d, clip %d, steps %d to %d", t + 1, P.t[t].clip_sel + 1, C.spage[t] * 16 + 1, C.spage[t] * 16 + 16); break;
     case FM1_V_SESSION: say("FM-1, session, scenes %d to %d", F.scene_top + 1, F.scene_top + 4); break;
     case FM1_V_MIX: say("FM-1, mix, track %d", t + 1); break;
+    case FM1_V_FX: say("FM-1, FX, %s", F.bus == 2 ? "master" : F.bus ? "return B" : "return A"); break;
     case FM1_V_BROWSE: say("FM-1, %s", C.ov ? c_ov_title() : "browse: nothing open"); break;
     default: say("FM-1, transport, %s, %.1f beats a minute", Q.playing ? "playing" : "stopped", (double)P.bpm); break;
     }
 }
+static void bus_show(void)              /* FX: the Move's mixer, on the bus shown (its returns' and master's pages) */
+{
+    C.mixer = 1, C.tset = 0, C.spg = SP_RA + F.bus;
+}
 static void go(int v)
 {
     if (v != F.view) {
+        if (F.view == FM1_V_FX)                         /* out of FX: the Move's mixer closed again */
+            C.mixer = 0, C.spg = SP_LEVEL;
         F.view = v;
+        if (v == FM1_V_FX)
+            bus_show(), F.fxhalf = 0;
+        if (v == FM1_V_BROWSE && !C.ov)                 /* BROWSE: its tab's list */
+            c_fm1_browse(F.btab);
         if (v == FM1_V_TRACK || v == FM1_V_STEPS || v == FM1_V_KEYS)
             note_mode();
     }
@@ -832,8 +845,11 @@ void fm1_linked(int on)
     faces_init();
     if (on == F.linked)
         return;
-    if (!on)
+    if (!on) {
         release_all();
+        if (F.view == FM1_V_FX)                         /* (the Move's mixer, opened for FX, closed with it) */
+            C.mixer = 0, C.spg = SP_LEVEL;
+    }
     F.linked = on;
     memset(F.key_pitch, -1, sizeof F.key_pitch);
     say(on ? "FM-1 connected" : "FM-1 lost");
@@ -1075,6 +1091,13 @@ static void key_event(int k, int down, int vel)
                 F.held_trk = 0;
             return;
         case FM1_V_BROWSE: return;
+        case FM1_V_FX:                                  /* B1-B3: return A, return B, the master */
+            if (down && b < 3) {
+                F.bus = b, F.fxhalf = 0;
+                bus_show();
+                fm1_say_view();
+            }
+            return;
         case FM1_V_STEPS:
             if (P.t[t].type != TY_KIT) {                /* a melodic track: B1-B10 notes of the scale; a step held: that note in or out of it */
                 const int k = BLACK_K[b];
@@ -1254,13 +1277,19 @@ static void button_event(int b, int down)
         go(FM1_V_TRACK);
         break;
     }
-    case FM1_B_FX:
-        say("FX: the buses are not on the FM-1 yet");   /* (the owner's map: the buses; still to be built) */
-        break;
+    case FM1_B_FX: go(FM1_V_FX); break;                /* the buses: return A, return B, the master */
     default: break;
     }
 }
 
+static int swing_at(void)               /* the chosen clip's SWING function: its place, -1 none */
+{
+    const fd_clip *c = c_clip();
+    for (int i = 0; i < c->nf; i++)
+        if (c->fn[i].kind == LF_SWING)
+            return i;
+    return -1;
+}
 static void track_by(int d)                             /* PRESETS: the track (round 2) */
 {
     const int to = C.trk + (d > 0 ? 1 : -1);
@@ -1341,6 +1370,15 @@ static void encoder_event(int e, int d)
             }
             break;
         case FM1_V_MIX: track_by(d); break;
+        case FM1_V_FX: {
+            const int to = F.bus + (d > 0 ? 1 : -1);
+            if (to >= 0 && to < 3) {
+                F.bus = to, F.fxhalf = 0;
+                bus_show();
+                fm1_say_view();
+            }
+            break;
+        }
         case FM1_V_SESSION: {
             const int to = F.scene_top + (d > 0 ? 4 : -4);
             if (to >= 0 && to <= FD_NC - 4) {
@@ -1353,6 +1391,15 @@ static void encoder_event(int e, int d)
         }
         return;
     }
+    if (e == FM1_E_ALGO && F.view == FM1_V_FX) {        /* FX: the bus's knobs 1-4, or 5-8 */
+        fd_target g;
+        const int to = d > 0 ? 1 : 0;
+        if (to != F.fxhalf && (to == 0 || c_target(4, &g))) {
+            F.fxhalf = to;
+            say("Knobs %d to %d", to * 4 + 1, to * 4 + 4);
+        }
+        return;
+    }
     if (e == FM1_E_ALGO) {
         if (F.view == FM1_V_TRACK) {                    /* ALGORITHM walks the chain, as the wheel does at the chain */
             if (!C.ov && !c_held_steps(0))
@@ -1362,9 +1409,15 @@ static void encoder_event(int e, int d)
         }
         return;
     }
-    if (e == FM1_E_PRESETS) {                           /* the track, everywhere but a list */
+    if (e == FM1_E_PRESETS) {                           /* the track, everywhere but a list; in BROWSE its tab */
         if (F.view != FM1_V_BROWSE)
             track_by(d);
+        else {
+            static const char *const TABS[5] = {"Synths", "Kits", "Effects", "MIDI effects", "Presets"};
+            F.btab = (F.btab + (d > 0 ? 1 : 4)) % 5;
+            c_fm1_browse(F.btab);
+            say("%s", TABS[F.btab]);
+        }
         return;
     }
     const int k = e - FM1_E_K1;                         /* K1-K4 */
@@ -1385,6 +1438,15 @@ static void encoder_event(int e, int d)
     }
     case FM1_V_STEPS: step_turn(k, d); break;
     case FM1_V_MIX: mix_turn(k, d); break;
+    case FM1_V_FX: {
+        fd_target g;
+        bus_show();
+        if (c_target(F.fxhalf * 4 + k, &g)) {
+            move_turn(CC_KNOB1 + F.fxhalf * 4 + k, d);
+            F.last_knob = k;
+        }
+        break;
+    }
     case FM1_V_KEYS:
         if (k == 0)
             octave(d > 0 ? 1 : -1);
@@ -1405,6 +1467,21 @@ static void encoder_event(int e, int d)
         } else if (k == 2) {
             c_fm1_cmd(FC_METRONOME, -1, -1, d > 0, 0, 0, 0);
             say(P.metro ? "Click on" : "Click off");
+        } else if (k == 1) {                            /* SWING: the chosen clip's SWING function (the engine's swing is a clip's) */
+            const int t = C.trk, cl = P.t[t].clip_sel;
+            int at = swing_at();
+            if (at < 0 && d > 0)
+                c_fm1_cmd(FC_FN, t, cl, 0, 0, LF_SWING, 0), at = swing_at();
+            if (at < 0)
+                break;
+            const fd_fninfo *fi = &FD_LF[LF_SWING];
+            const int v = c_clip()->fn[at].amt + d, to = v < fi->min ? fi->min : v > fi->max ? fi->max : v;
+            c_fm1_cmd(FC_FN, t, cl, 3, at, to, 0);
+            say("Swing: %d%%", to);
+        } else {                                        /* QUANT: recorded notes on their steps exactly, or as played */
+            C.set_recq = d > 0;
+            c_fm1_cmd(FC_HOST_SET, -1, -1, 0, C.set_recq, 0, 0);
+            say(C.set_recq ? "Record quantize on" : "Record quantize off");
         }
         break;
     default: break;
@@ -1881,13 +1958,23 @@ static void draw_browse(void)
     char s[64], lab[40], val[24];
     top(C.trk, C.ov ? c_ov_title() : "BROWSE", 0);
     panel(0, 13, G, 107, CYAN);
+    if (F.view == FM1_V_BROWSE) {                       /* its tabs, PRESETS's (the mock-up's) */
+        static const char *const TAB[5] = {"SYN", "KIT", "FX", "MFX", "PRE"};
+        int x = 3;
+        for (int i = 0; i < 5; i++) {
+            const int w = tw(TAB[i], F_SILK, 1) + 6;
+            button(x, 15, w, 9, TAB[i], i == F.btab, CYAN);
+            x += w + 2;
+        }
+    }
     if (!C.ov) {
         text(6, 30, "NOTHING OPEN", DIM, F_SANS, 1);
         return;
     }
-    const int rows = 7, first = C.ov_sel < 3 ? 0 : C.ov_sel - 3 + rows > C.ov_n ? (C.ov_n - rows < 0 ? 0 : C.ov_n - rows) : C.ov_sel - 3;
+    const int tabs = F.view == FM1_V_BROWSE, rows = tabs ? 6 : 7, y0 = tabs ? 29 : 17;
+    const int first = C.ov_sel < 3 ? 0 : C.ov_sel - 3 + rows > C.ov_n ? (C.ov_n - rows < 0 ? 0 : C.ov_n - rows) : C.ov_sel - 3;
     for (int i = 0; i < rows && first + i < C.ov_n; i++) {
-        const int row = first + i, y = 17 + i * 14, on = row == C.ov_sel;
+        const int row = first + i, y = y0 + i * 14, on = row == C.ov_sel;
         if (on)
             fillr(3, y - 2, 114, 13, CYAN);
         if (c_ov_split(row, lab, sizeof lab, val, sizeof val)) {
@@ -1902,6 +1989,49 @@ static void draw_browse(void)
     }
     if (C.ov_n > rows)
         rect(117, 15 + (C.ov_n > 1 ? C.ov_sel * 88 / (C.ov_n - 1) : 0), 1, 12, CYAN);
+}
+
+static void draw_fx(uint32_t now)
+{
+    /* the buses (the owner's map: FX): return A, return B and the master as three blocks over B1-B3, the one shown
+     * lit; its knobs, four at a time, as the Move's mixer pages have them */
+    const int t = C.trk;
+    char s[40];
+    bus_show();
+    top(t, "FX", d_meter(FD_NT));
+    panel(0, 13, G, 94, CYAN);
+    for (int b = 0; b < 3; b++) {
+        const fd_dev *d = b == 2 ? dev_of(t, DV_MASTER) : m_return_dev(&P, b);
+        snprintf(s, sizeof s, "%s", b == 2 ? "MASTER" : d ? d->name : "");
+        fit(s, 36, F_SILK);
+        const int x = 2 + b * 39;
+        fillr(x, 16, 38, 9, b == F.bus ? CYAN : OFF);
+        text_c(x + 19, 17, s, b == F.bus ? PAPER : DIM, F_SILK);
+    }
+    well(4, 28, 112, 30, CYAN);
+    cell c[4];
+    fd_target g, focus;
+    int have = 0;
+    for (int k = 0; k < 4; k++) {
+        memset(&c[k], 0, sizeof c[k]);
+        if (c_target(F.fxhalf * 4 + k, &g)) {
+            cell_of(&c[k], &g);
+            if (!have || k == F.last_knob)
+                focus = g, have = 1;
+        }
+    }
+    if (have) {
+        char num[16], unit[8], sp[64];
+        well_icon(4, 28, 112, 30, &focus, CYAN, now);
+        par_text(focus.p, c_target_get(&focus), num, unit, sp);
+        snprintf(s, sizeof s, "%s %s%s%s", c_par_label(&focus), num, unit[0] ? " " : "", unit);
+        fit(s, 106, F_SANS);
+        fillr(6, 30, tw(s, F_SANS, 1) + 4, 9, WELL);
+        text(8, 31, s, INK, F_SANS, 1);
+    }
+    knob_row(62, c, 4, CYAN);
+    snprintf(s, sizeof s, "KNOBS %d-%d", F.fxhalf * 4 + 1, F.fxhalf * 4 + 4);
+    text(4, 110, s, DIM, F_SILK, 1);
 }
 
 static void draw_transport(void)
@@ -1925,6 +2055,14 @@ static void draw_transport(void)
     memset(c, 0, sizeof c);
     snprintf(c[0].label, 12, "BPM"), snprintf(c[0].value, 12, "%.0f", (double)P.bpm), c[0].v = (P.bpm - 40) / 200, c[0].on = 1;
     snprintf(c[2].label, 12, "CLICK"), snprintf(c[2].value, 12, P.metro ? "ON" : "OFF"), c[2].v = P.metro, c[2].on = 1;
+    {
+        const int at = swing_at();
+        const int sw = at >= 0 ? c_clip()->fn[at].amt : 0;
+        snprintf(c[1].label, 12, "SWING");
+        at >= 0 ? snprintf(c[1].value, 12, "%d%%", sw) : snprintf(c[1].value, 12, "OFF");
+        c[1].v = (float)sw / 100.0f, c[1].on = 1;
+    }
+    snprintf(c[3].label, 12, "QUANT"), snprintf(c[3].value, 12, C.set_recq ? "ON" : "OFF"), c[3].v = C.set_recq, c[3].on = 1;
     knob_row(82, c, 4, ORANGE);
 }
 
@@ -2194,6 +2332,7 @@ void fm1_draw(uint16_t *out, uint32_t now)
         case FM1_V_SESSION: draw_session(); break;
         case FM1_V_MIX: draw_mix(); break;
         case FM1_V_BROWSE: draw_browse(); break;
+        case FM1_V_FX: draw_fx(now); break;
         default: draw_transport(); break;
         }
     for (int y = 0; y < FM1_H; y++)
@@ -2210,7 +2349,8 @@ void fm1_leds(uint8_t lv[FM1_NLED], int *green)
     for (unsigned i = 0; i < sizeof MODE_B / sizeof MODE_B[0]; i++)
         lv[MODE_B[i]] = FM1_LED_DIM;
     const int v = F.view, lay = lay_active();
-    lv[v == FM1_V_TRACK || v == FM1_V_KEYS ? FM1_B_HOME : v == FM1_V_STEPS || v == FM1_V_SESSION ? FM1_B_SEQ : v == FM1_V_MIX ? FM1_B_EDIT : v == FM1_V_BROWSE ? FM1_B_SAVE : FM1_B_ARP] = FM1_LED_LIT;
+    lv[FM1_B_FX] = FM1_LED_DIM;
+    lv[v == FM1_V_TRACK || v == FM1_V_KEYS ? FM1_B_HOME : v == FM1_V_STEPS || v == FM1_V_SESSION ? FM1_B_SEQ : v == FM1_V_MIX ? FM1_B_EDIT : v == FM1_V_BROWSE ? FM1_B_SAVE : v == FM1_V_FX ? FM1_B_FX : FM1_B_ARP] = FM1_LED_LIT;
     lv[FM1_B_GLO] = F.btn[FM1_B_GLO] ? FM1_LED_LIT : FM1_LED_DIM;
     lv[FM1_B_OCTDN] = F.btn[FM1_B_OCTDN] ? FM1_LED_LIT : FM1_LED_DIM;
     lv[FM1_B_OCTUP] = F.btn[FM1_B_OCTUP] ? FM1_LED_LIT : FM1_LED_DIM;
@@ -2244,6 +2384,8 @@ void fm1_leds(uint8_t lv[FM1_NLED], int *green)
         } else if (b >= 0) {
             if (b11 && b < 8)                           /* B11 held: B1-B8 the clip's pages */
                 l = b == C.spage[t] ? FM1_LED_LIT : b < np ? FM1_LED_DIM : FM1_LED_OFF;
+            else if (v == FM1_V_FX)
+                l = b < 3 ? (b == F.bus ? FM1_LED_LIT : FM1_LED_DIM) : FM1_LED_OFF;
             else if (v == FM1_V_MIX || v == FM1_V_SESSION) {
                 if (b < 8) {
                     int has = 0;
