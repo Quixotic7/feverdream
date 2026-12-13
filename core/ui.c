@@ -2143,6 +2143,13 @@ static int dv_basics(gfx *s, int t, int dv, int idx)
     }
     return 1;
 }
+/* the same picture for the FM-1's well (core/fm1.c), on every page of the device: EQ 8's whole curve, SCOPE's and
+ * SPECTRUM's art (the owner, 13 December 2026: the whole EQ while its values are turned). 0: the device has none */
+int c_fm1_dev_pic(gfx *s, int t, int dv)
+{
+    g_clear(s);
+    return dv_basics(s, t, dv, 0);
+}
 static void steps_row(gfx *s, int y);
 /* The page whole. steps: the sequencer's page has the steps along the bottom where another device has its knobs */
 static void dv_page(gfx *s, int t, const fd_dev *d, int steps)

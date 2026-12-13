@@ -9689,3 +9689,10 @@ Elasticat, Evil Genius). Built to it:
 - More contrast on the FM-1's screen only (`fm1.h` FM1_LO, FM1_HI); scale names, not numbers; the keys' lights sent as
   they change, not with the screen; two frames in flight when the unit takes two (the owner's Wi-Fi: 75-140 ms a
   frame).
+- After trying it (13 Dec): SELECT turns the device's pages and runs on into the device before or after, ALGORITHM
+  walks the chain; a device's key held: K4 its power, ALGORITHM the list of what can replace it and PRESETS its
+  presets (loaded when the key is let go), SELECT moves it; its key clicked again turns the page on the release. STEPS:
+  the knobs named always, SELECT turns banks of four (NOTE, TRIG, FUNC, and LANE on a kit: the chosen pad's lane
+  length, rate, direction and the LANES sequencer), the bars are the last knob's; on a kit the black keys are its pads,
+  eight at a time, B9 / B10 the bank. B11 + B1-B8 reaches any of the eight pages, a new one past the clip's end. EQ 8's
+  whole curve in the well on every page. Not reproduced: a lock-up on SCOPE's KIND (the simulator walks all ten).

@@ -7622,3 +7622,26 @@ void c_fm1_panic(void)
     say("All notes off");
 }
 void c_fm1_cr_key(int t, int sl, int i, int down) { cr_key(t, sl, i, down); }
+void c_fm1_dev_power(int dv) { device_power(dv); }
+int c_fm1_dev_list(int dv, int presets)
+{
+    /* a device's key held on the FM-1: ALGORITHM opens what can take its place, PRESETS its presets; the Move's own
+     * lists, as its options' REPLACE and LOAD PRESET open them. 0: that device has no such list */
+    const int t = C.trk, ins = DV_INS_SLOT(dv), mfx = DV_MFX_SLOT(dv), mod = DV_MOD_SLOT(dv), ty = T()->type;
+    C.dev[t] = dv, C.indev[t] = 0;
+    if (presets) {
+        if (ins >= 0) lib_open(0, ins);
+        else if (mfx >= 0) lib_open(0, FD_PLACE_MFX + mfx);
+        else if (dv == DV_SOUND && (ty == TY_SYNTH || ty == TY_SAMPLER)) lib_open(0, -1);
+        else if (dv == DV_SOUND && ty == TY_KIT) lib_open(1, -1);
+        else return 0;
+        return C.ov != OV_NONE;
+    }
+    if (ins >= 0) C.fx_at = ins, ov_open(OV_FX);
+    else if (mfx >= 0) C.fx_at = mfx, ov_open(OV_MFX);
+    else if (mod >= 0) C.fx_at = mod, ov_open(OV_MOD);
+    else if (dv == DV_SOUND && ty == TY_SYNTH) ov_open(OV_ENGINE);
+    else if (dv == DV_SOUND) ov_open(OV_TYPE);
+    else return 0;
+    return C.ov != OV_NONE;
+}

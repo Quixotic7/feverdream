@@ -134,12 +134,41 @@ int main(void)
         ok("another black key chooses its device", C.dev[C.trk] != dv0 && led[FM1_NB + BLACK[other]] == FM1_LED_LIT);
         ev(FM1_EV_KEY, BLACK[lit], 1, 100), step(20), ev(FM1_EV_KEY, BLACK[lit], 0, 0), step(20);
         ok("back to the first device", C.dev[C.trk] == dv0);
+        /* a device's key held: K4 its power; ALGORITHM what can replace it, loaded on the release; PRESETS its presets */
+        {
+            int ins = -1;
+            for (int b = 0; b < 10; b++)
+                if (led[FM1_NB + BLACK[b]] == FM1_LED_DIM) { ins = b; break; }
+            ev(FM1_EV_KEY, BLACK[ins], 1, 100), step(20);
+            const int dvi = C.dev[C.trk], off0 = c_dev_off(C.trk, dvi);
+            turn(FM1_E_K4, 1);
+            ok("device key held + K4: it off", c_dev_off(C.trk, dvi) != off0);
+            turn(FM1_E_K4, 1);
+            ok("..again: on", c_dev_off(C.trk, dvi) == off0);
+            turn(FM1_E_ALGO, 1);
+            ok("device key held + ALGORITHM: the list of what can replace it", C.ov != 0);
+            shot("20-swap-list");
+            turn(FM1_E_ALGO, 1);
+            const int kind0 = P.t[C.trk].ins[DV_INS_SLOT(dvi)];
+            ev(FM1_EV_KEY, BLACK[ins], 0, 0), step(40);
+            ok("..let go: the one pointed at takes its place", P.t[C.trk].ins[DV_INS_SLOT(dvi)] != kind0 && !C.ov);
+            ev(FM1_EV_KEY, BLACK[lit], 1, 100), step(20), ev(FM1_EV_KEY, BLACK[lit], 0, 0), step(20);
+        }
         said("");
         ev(FM1_EV_KEY, BLACK[lit], 1, 100), step(20), ev(FM1_EV_KEY, BLACK[lit], 0, 0), step(20);
         ok("its key again: the next page, said", said("Page 2"));
         shot("11-page-turned");
         ok("the page said big in the well", at(60, 34) != at(60, 52));
-        turn(FM1_E_ALGO, -8);
+        turn(FM1_E_SELECT, -1);
+        ok("SELECT back: page 1 of the same device", said("Page 1") && C.dev[C.trk] == dv0);
+        for (int i = 0; i < 20 && C.dev[C.trk] == dv0; i++)
+            turn(FM1_E_SELECT, 1);
+        ok("SELECT past the last page: the next device, page 1", C.dev[C.trk] != dv0 && said("Page 1"));
+        turn(FM1_E_SELECT, -1);
+        ok("..and back: the last page of the one before", C.dev[C.trk] == dv0);
+        for (int i = 0; i < 20; i++)
+            turn(FM1_E_SELECT, -1);
+        ok("SELECT before the first device's first page: it stays", C.dev[C.trk] == dv0);
     }
 
     /* a step on the white keys, as the Move's step button */
@@ -162,9 +191,9 @@ int main(void)
 
     /* SELECT walks the chain */
     const int dv0 = C.dev[C.trk];
-    turn(FM1_E_SELECT, 1);
-    ok("SELECT walks the chain", C.dev[C.trk] != dv0);
-    turn(FM1_E_SELECT, -1);
+    turn(FM1_E_ALGO, 1);
+    ok("ALGORITHM walks the chain", C.dev[C.trk] != dv0);
+    turn(FM1_E_ALGO, -1);
 
     /* B11 clicked: the white keys play the scale, the steps stay as they were; clicked again, steps */
     said("");
@@ -239,6 +268,64 @@ int main(void)
     button(FM1_B_SEQ);
     ok("SEQ: STEPS", fm1_view() == FM1_V_STEPS);
     shot("04-steps");
+    /* STEPS: SELECT the bank; a knob with no step held is the track's own for new steps, with one held the step's */
+    turn(FM1_E_SELECT, 1);
+    ok("STEPS: SELECT, the TRIG bank said", said("TRIG: Chance, Condition"));
+    {
+        const int ch0 = P.t[C.trk].deftrig.chance ? P.t[C.trk].deftrig.chance : 100;
+        turn(FM1_E_K1, -10);
+        ok("STEPS: K1, no step held: the track's chance for new steps", P.t[C.trk].deftrig.chance && P.t[C.trk].deftrig.chance < ch0);
+        ev(FM1_EV_KEY, WHITE[4], 1, 100), step(400);
+        const int cond0 = c_clip()->t[C.spage[C.trk] * 16 + 4].cond;
+        turn(FM1_E_K2, 2);
+        ok("STEPS: K2 with step 5 held: its condition", c_clip()->t[C.spage[C.trk] * 16 + 4].cond != cond0 && said("Condition"));
+        shot("17-steps-trig");
+        ev(FM1_EV_KEY, WHITE[4], 0, 0), step(400);
+    }
+    turn(FM1_E_SELECT, 1), turn(FM1_E_SELECT, 1);
+    /* B11 + B3: page 3, a new one past the clip's end */
+    ev(FM1_EV_KEY, BLACK[10], 1, 100), step(20);
+    ev(FM1_EV_KEY, BLACK[2], 1, 100), step(20), ev(FM1_EV_KEY, BLACK[2], 0, 0), step(20);
+    ok("B11 + B3: page 3, new", C.spage[C.trk] == 2 && said("Page 3, new"));
+    ev(FM1_EV_KEY, BLACK[10], 0, 0), step(20);
+    ev(FM1_EV_KEY, BLACK[10], 1, 100), step(20), ev(FM1_EV_KEY, BLACK[0], 1, 100), step(20), ev(FM1_EV_KEY, BLACK[0], 0, 0), step(20);
+    ev(FM1_EV_KEY, BLACK[10], 0, 0), step(20);
+    /* a kit in STEPS: the black keys its pads in eights, B9 / B10 the bank; the LANE bank */
+    turn(FM1_E_PRESETS, -1), turn(FM1_E_PRESETS, -1);
+    ok("track 1, the kit", C.trk == 0 && P.t[0].type == TY_KIT);
+    key_tap(BLACK[1]);
+    ok("STEPS, a kit: B2 picks pad 2", (P.t[0].pad_sel & 31) == 1 && led[FM1_NB + BLACK[1]] == FM1_LED_LIT);
+    key_tap(BLACK[9]);
+    ok("B10: the next eight, pad 10", (P.t[0].pad_sel & 31) == 9);
+    key_tap(BLACK[8]);
+    ok("B9: back, pad 2", (P.t[0].pad_sel & 31) == 1);
+    turn(FM1_E_SELECT, 1), turn(FM1_E_SELECT, 1), turn(FM1_E_SELECT, 1);
+    ok("SELECT: the LANE bank on a kit", said("LANE, pad 2"));
+    turn(FM1_E_K4, 1);
+    ok("LANE: K4 the LANES sequencer", P.t[0].seq == SQ_LANES);
+    turn(FM1_E_K1, 1), turn(FM1_E_K1, 1), turn(FM1_E_K1, 1);
+    turn(FM1_E_K2, 2);
+    ok("LANE: K1 the pad's lane length, K2 its rate", c_clip()->lane[1].len == 3 && c_clip()->lane[1].speed != 0);
+    shot("18-steps-lane");
+    turn(FM1_E_SELECT, 1);
+    turn(FM1_E_PRESETS, 1), turn(FM1_E_PRESETS, 1);
+    /* EQ 8: the whole curve in the well */
+    {
+        fd_test_cmd(FC_INSERT_ADD, 2, -1, -1, IN_EQ8), step(20);
+        button(FM1_B_HOME);
+        int ch[NCHAIN];
+        const int n = c_chain(2, ch);
+        for (int i = 0; i < n; i++)
+            if (DV_INS_SLOT(ch[i]) >= 0 && P.t[2].ins[DV_INS_SLOT(ch[i])] == IN_EQ8)
+                C.dev[2] = ch[i], C.indev[2] = 0;
+        step(40);
+        shot("19-eq8");
+        int lit = 0;
+        for (int x = 6; x < 114; x++)
+            lit += at(x, 40) == RGB(0x4bd26b) || at(x, 41) == RGB(0x4bd26b) || at(x, 42) == RGB(0x4bd26b);
+        ok("EQ 8: its curve across the well", lit > 50);
+        button(FM1_B_SEQ);
+    }
 
     /* SESSION, scenes on the white keys */
     button(FM1_B_SEQ);
