@@ -19,6 +19,7 @@
 #include <unistd.h>
 
 #include "../plat/fm1/fm1link.h"
+#include "../plat/fm1/fm1pipe.h"
 #include "../plat/fm1/rfm_wire.h"
 #include "cmd.h"
 #include "core.h"
@@ -170,6 +171,105 @@ static void unit_ev(const uint8_t *b, int n)
     pthread_mutex_unlock(&U.mu);
 }
 
+/* ------------------------------------------------------------------ an FM-1 on a page's computer (fm1pipe.h) */
+/* The page's side, as web/js/fm1relay.js does it, with the unit behind it: the link's bytes taken from the pipe as the
+ * server would send them (message 140), the unit's answers put back as the page would (message 11). A USB unit, or a
+ * Bluetooth one (HELLO_R: transports bit4, 128 packets free; HOLD in caps) */
+#define PAGE_CL 3
+static struct {
+    int on, ble, session, frames, hellos, max_body, max_frame, held, in_flight, max_in_flight, cur_frame, gone;
+    uint32_t seq, t_panel;
+    rfm_reader_t rd;
+    uint16_t screen[RFM_W * RFM_H];
+    uint8_t evq[64];
+    int nev;
+} G;
+static void pg_send(uint8_t cmd, const uint8_t *b, size_t n)
+{
+    uint8_t m[1 + RFM_HDR + 512];
+    m[0] = 2;
+    const size_t k = rfm_frame(m + 1, sizeof m - 1, cmd, G.seq++, b, n);
+    if (k)
+        fm1pipe_page_in(PAGE_CL, m, (int)k + 1);
+}
+static void pg_offer(const char *name)
+{
+    uint8_t m[40];
+    const int n = (int)strlen(name);
+    m[0] = 1, m[1] = (uint8_t)G.ble, memcpy(m + 2, name, (size_t)n);
+    fm1pipe_page_in(PAGE_CL, m, n + 2);
+}
+static void pg_got(uint8_t cmd, const uint8_t *b, size_t n)
+{
+    switch (cmd) {
+    case RFM_HELLO: {
+        uint8_t h[67] = {0};
+        memcpy(h, "RemoteFM1", 9), h[16] = 2, memcpy(h + 17, "0.3.6", 5);
+        h[25] = G.ble ? 0x31 : 0x05;                    /* USB configured; Bluetooth connected and its SysEx heard */
+        h[29] = G.ble ? 128 : 0xC0, h[30] = G.ble ? 0 : 3;              /* sxq: 128 over Bluetooth, 960 over USB */
+        h[39] = 0x00, h[40] = 0x04, h[41] = 0x00, h[42] = 0x40;          /* SysEx 1024, bulk 16384 */
+        memcpy(h + 43, "FM-1_720", 8);
+        h[51] = 240, h[53] = 240, h[55] = 0xAF, h[56] = 0x0E, h[57] = 2;  /* no PANEL_EV: the USB build */
+        G.hellos++;
+        pg_send(RFM_HELLO_R, h, sizeof h);
+        break;
+    }
+    case RFM_SESSION:
+        if (n >= 3 && b[0]) {
+            G.session = 1, G.in_flight = 0;
+            memset(G.screen, 0, sizeof G.screen);
+            pg_send(RFM_ACK, 0, 0);
+        } else if (n >= 1) {
+            G.session = 0;
+            pg_send(RFM_ACK, 0, 0);
+        }
+        break;
+    case RFM_TILES:
+        if (rfm_tiles_apply(G.screen, b, n) != 0)
+            printf("page's unit: a malformed TILES body\n");
+        if ((int)n > G.max_body)
+            G.max_body = (int)n;
+        G.cur_frame += (int)n;
+        if (n >= 3 && (b[2] & 1)) {
+            uint8_t a[12] = {b[0], b[1], 0};
+            if (G.cur_frame > G.max_frame)
+                G.max_frame = G.cur_frame;
+            G.cur_frame = 0, G.frames++, G.held += (b[2] & 2) != 0;
+            pg_send(RFM_FRAME_ACK, a, 12);
+        }
+        break;
+    default: break;
+    }
+}
+static void pg_step(void)
+{
+    uint8_t buf[16384];
+    int cl, k;
+    if (!G.on)
+        return;
+    while ((k = fm1pipe_page_out(&cl, buf, (int)sizeof buf)) > 0) {
+        size_t at = 0;
+        while (at < (size_t)k) {
+            at += rfm_reader_feed(&G.rd, buf + at, (size_t)k - at);
+            uint8_t cmd;
+            const uint8_t *b;
+            size_t n;
+            while (rfm_reader_next(&G.rd, &cmd, &b, &n))
+                pg_got(cmd, b, n);
+        }
+    }
+    if (G.session && ms() - G.t_panel >= 500) {
+        uint8_t pr[25] = {0};
+        pr[24] = 1, G.t_panel = ms();
+        pg_send(RFM_PANEL_R, pr, 25);
+        pg_offer(G.ble ? "FM-1 7938" : "FM-1");          /* (the page says so every two seconds) */
+    }
+    if (G.nev) {
+        pg_send(RFM_PANEL_EV, G.evq, (size_t)G.nev);    /* the panel's plain MIDI, put in PANEL_EV by the page */
+        G.nev = 0;
+    }
+}
+
 /* ------------------------------------------------------------------ the host */
 static fm1link_status S;
 static void run(uint32_t for_ms)                /* the control thread's loop, as plat/move runs it */
@@ -179,6 +279,7 @@ static void run(uint32_t for_ms)                /* the control thread's loop, as
         const uint32_t t = ms();
         fd_ui_step(t);
         fm1link_poll(t);
+        pg_step();
         usleep(2000);
     }
     fm1link_status_get(&S);
@@ -282,6 +383,50 @@ int main(void)
         run(7000);
         ok("back: linked again", S.state == FM1L_LINKED && S.links == 2);
         ok("back: the whole screen sent again", U.screen[2 * 240 + 4] != 0);
+    }
+
+    /* an FM-1 on the page's computer, over USB: taken ahead of the one on Wi-Fi */
+    {
+        G.on = 1;
+        rfm_reader_init(&G.rd);
+        pg_offer("FM-1");
+        run(1500);
+        ok("page's FM-1: the Wi-Fi one let go, this one linked", S.state == FM1L_LINKED && !strcmp(S.name, "FM-1") && !strcmp(S.addr, "USB, page"));
+        ok("page's FM-1: HELLO and a session", G.hellos == 1 && G.session);
+        ok("page's FM-1: the screen sent", G.screen[2 * 240 + 4] != 0 && G.frames >= 1);
+        ok("page's FM-1: TILES bodies within SysEx's 1024 bytes", G.max_body > 0 && G.max_body <= 1024);
+        const uint8_t ev[] = {0x9E, RFM_B_EDIT, 127, 0x8E, RFM_B_EDIT, 0};
+        const int v0 = fm1_view();
+        memcpy(G.evq, ev, sizeof ev), G.nev = sizeof ev;
+        run(400);
+        ok("page's FM-1: EDIT plays Fever Dream", fm1_view() != v0);
+        ok("Wi-Fi's stand-in: its session ended", !U.session);
+        /* the page lets it go: searching again, Wi-Fi's found */
+        const uint8_t none[] = {0};
+        fm1pipe_page_in(PAGE_CL, none, 1);
+        G.on = 0, G.session = 0;
+        run(300);
+        ok("page's FM-1 withdrawn: dropped", S.state != FM1L_LINKED || strcmp(S.addr, "USB, page"));
+        run(7000);
+        ok("then the Wi-Fi one again", S.state == FM1L_LINKED && strcmp(S.addr, "USB, page"));
+    }
+    /* over Bluetooth MIDI: one frame in flight, small frames, a big change held and shown whole */
+    {
+        memset(&G, 0, sizeof G);
+        G.on = 1, G.ble = 1;
+        rfm_reader_init(&G.rd);
+        pg_offer("FM-1 7938");
+        run(4000);
+        ok("Bluetooth: linked", S.state == FM1L_LINKED && !strcmp(S.addr, "Bluetooth, page"));
+        ok("Bluetooth: frames of at most 1,500 bytes of tiles (+ headers)", G.max_frame > 0 && G.max_frame <= 1500 + 3 * 40);
+        ok("Bluetooth: the first screen sent in held frames", G.held >= 1);
+        ok("Bluetooth: the whole screen there in the end", G.screen[2 * 240 + 4] != 0);
+        fm1pipe_page_in(PAGE_CL, 0, -1);                /* the page closed */
+        G.on = 0;
+        run(300);
+        ok("the page closed: its FM-1 dropped", strcmp(S.addr, "Bluetooth, page"));
+        run(7000);
+        ok("and the Wi-Fi one linked again", S.state == FM1L_LINKED);
     }
 
     /* the row Off: the session ended and the connection closed */

@@ -9901,3 +9901,44 @@ Asked of the owner, and answered:
 - FM: answered 13 December 2026, keep FM. FM and FM TONE both stay; `make fmtone-test` keeps the measurement.
 
 `make check`: all passed.
+
+## 183. An FM-1 on the page's computer
+
+The owner, 13 December 2026: an FM-1 running RemoteFM1's own build (USB, or Bluetooth MIDI) can play Feverdream on
+the Move through the computer whose browser has the page open, since that computer's Wi-Fi is better than the FM-1's.
+
+How it goes:
+- The page (`web/js/fm1relay.js`, with MIDI and SysEx) looks for the FM-1 as RemoteFM1's own page does. It sends HELLO
+  to each port whose name holds "FM-1" or "RemoteFM1" (and not "update"), and only an answer from RemoteFM1, protocol
+  2, counts. No other port is sent a byte. Once it has one, it offers it to the Move every two seconds (socket message
+  11).
+- The page only carries bytes. The FM-1's SysEx is unpacked and framed as the Wi-Fi build's TCP is. Its panel's plain
+  MIDI goes as PANEL_EV, each event at once. What the Move sends back (message 140) goes to the FM-1 as SysEx, 7-in-8
+  packed. The page's own MIDI input does not hear that port.
+- On the Move, `plat/fm1/fm1pipe.c` is two byte rings under one lock: the server's thread fills and empties them, the
+  control thread's link reads and writes them. One page owns the pipe at a time; it is free again when that page
+  withdraws, closes, or has not been heard from for six seconds.
+- `plat/fm1/fm1link.c` speaks to it as to a Wi-Fi FM-1. A page's FM-1 is taken ahead of one on Wi-Fi, and a Wi-Fi link
+  is dropped for it. TILES bodies are kept to SysEx's 1,024 bytes.
+- Over Bluetooth (HELLO_R: transports bit4 and at most 256 packets free, as PROTOCOL.md section 1 tells a host):
+  - one frame in flight, of at most 1,500 bytes of tiles, ten a second;
+  - the lights at most twenty times a second;
+  - a change that takes several frames ends each but its last with END + HOLD (caps bit7), so the FM-1 shows it whole.
+- The Move's Setup row FM-1 must be On. The page's row FM-1 ON THIS COMPUTER (menu MIDI, and the phone's menu) turns it
+  on too. The page's row comes on by itself where the browser already allows MIDI with SysEx, unless it was switched
+  off on that page.
+
+The browser only lets a secure page use MIDI. The Move serves plain http, so in Chrome its address goes in
+chrome://flags, "Insecure origins treated as secure", as for the page's other MIDI.
+
+Tests:
+- `make fm1-link-test` now also covers the page's pipe:
+  - a USB unit (no PANEL_EV in its caps) is linked ahead of the Wi-Fi one;
+  - its TILES bodies are at most 1,024 bytes, and EDIT plays;
+  - withdrawn, the Wi-Fi one comes back;
+  - a Bluetooth unit gets frames of at most 1,500 bytes, the first screen held;
+  - the page closing drops it.
+- `make fm1-relay-test` (new, in `make check`): the page's side against stand-in ports. HELLO goes only to FM-1-named
+  ports; a stale name that does not answer is passed over, and the keyboard gets nothing. Messages are cut across
+  socket messages, SysEx is packed and unpacked, the panel goes as PANEL_EV in order, and unplugging is told to the
+  Move.

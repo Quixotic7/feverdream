@@ -113,6 +113,8 @@ int rfm_parse_hello(const uint8_t *b, size_t n, rfm_hello_t *h)
     h->proto = b[16];
     str_at(h->ver, sizeof h->ver, b + 17, 8);
     h->transports = b[25];
+    h->sxq = (uint16_t)get16(b + 29);
+    h->sx_max = (uint16_t)get16(b + 39);
     h->body_max = (uint16_t)get16(b + 41);
     str_at(h->identity, sizeof h->identity, b + 43, 8);
     if (n >= 67) {
@@ -329,15 +331,17 @@ size_t rfm_screen_frame(rfm_screen_t *s, const uint16_t *want, size_t body_max, 
     if (body_max > sizeof body)
         body_max = sizeof body;
     size_t n = 4, total = 0;
-    int nrects = 0, any = 0;
+    int nrects = 0, any = 0, cut = 0;
     uint16_t fr = s->frame;
     for (int ty = 0; ty < NT; ty++)
         for (int tx = 0; tx < NT; tx++) {
             if (!tile_differs(s, want, tx, ty))
                 continue;
             size_t k = encode_rect(rect, want, tx * T, ty * T, T, T);
-            if (any && total + k > tiles_max)
+            if (any && total + k > tiles_max) {
+                cut = 1;
                 goto done;                         /* the rest goes in the next frame */
+            }
             if (n + k > body_max || nrects == 255) {
                 put16(body, fr), body[2] = 0, body[3] = (uint8_t)nrects;
                 emit(ctx, body, n);
@@ -350,7 +354,7 @@ size_t rfm_screen_frame(rfm_screen_t *s, const uint16_t *want, size_t body_max, 
 done:
     if (!any)
         return 0;
-    put16(body, fr), body[2] = 1, body[3] = (uint8_t)nrects;       /* END */
+    put16(body, fr), body[2] = (uint8_t)(cut && s->hold ? 3 : 1), body[3] = (uint8_t)nrects;       /* END; and HOLD while tiles wait */
     emit(ctx, body, n);
     s->frame++;
     return total;

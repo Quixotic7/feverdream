@@ -36,7 +36,7 @@ enum {                                   /* unit -> host */
     RFM_PANEL_EV = 0x56, RFM_WIFI_R = 0x57,
 };
 enum {                                   /* HELLO_R caps */
-    RFM_CAP_SHADOW = 1u << 0, RFM_CAP_PAL = 1u << 3, RFM_CAP_RLE = 1u << 2, RFM_CAP_PLAY_GREEN = 1u << 5,
+    RFM_CAP_SHADOW = 1u << 0, RFM_CAP_HOLD = 1u << 7, RFM_CAP_PAL = 1u << 3, RFM_CAP_RLE = 1u << 2, RFM_CAP_PLAY_GREEN = 1u << 5,
     RFM_CAP_LED5 = 1u << 6, RFM_CAP_MIDI_IN = 1u << 9, RFM_CAP_TOUCH = 1u << 10, RFM_CAP_WIFI = 1u << 12,
     RFM_CAP_PANEL_EV = 1u << 13, RFM_CAP_NET_FRAMES = 1u << 14,
 };
@@ -78,6 +78,7 @@ typedef struct {
     char name[17], ver[9], identity[9], fw_ver[9];
     uint8_t proto, transports, session, max_in_flight;
     uint16_t screen_w, screen_h, caps, body_max;
+    uint16_t sxq, sx_max;                /* SysEx packets free on the transport asked (<= 256 with transports bit4: Bluetooth); SysEx's longest body */
 } rfm_hello_t;
 int rfm_parse_hello(const uint8_t *b, size_t n, rfm_hello_t *h);                  /* 1 if it is RemoteFM1's */
 
@@ -125,6 +126,8 @@ size_t rfm_body_leds(uint8_t *b, const uint8_t level[RFM_NBTN + RFM_NKEYS], int 
 typedef struct {
     uint16_t shown[RFM_W * RFM_H];       /* what the unit shows (all black after a session start) */
     uint16_t frame;                      /* the next frame number */
+    uint8_t hold;                        /* the unit takes TILES' HOLD (caps bit7): a frame that leaves tiles for the next ends END + HOLD,
+                                          * so a change is shown whole (a Bluetooth link: PROTOCOL.md section 1) */
 } rfm_screen_t;
 void rfm_screen_reset(rfm_screen_t *s);  /* the unit's screen is black: send everything that is not */
 

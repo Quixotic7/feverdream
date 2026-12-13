@@ -19,6 +19,7 @@
 
 #include "../../core/core.h"
 #include "../../core/fm1.h"
+#include "fm1pipe.h"
 #include "rfm_wire.h"
 
 #define SEARCH_MS 2000u
@@ -33,12 +34,22 @@
 #define KEEPALIVE 10000u
 #define AVOID_MS 30000u                 /* an address that failed is left alone this long (the remembered one: 4 s) */
 #define AVOID_LAST_MS 4000u
+/* an FM-1 on a page's computer over Bluetooth MIDI (fm1pipe.h; PROTOCOL.md section 1): about 6 KB/s, and its input
+ * loses whole messages past ~4 KB unacknowledged. One frame in flight, of at most 1,500 bytes of tiles, ten a second;
+ * a change that takes several frames is held (TILES' HOLD) and shown whole; the lights at most twenty times a second */
+#define BLE_TILES 1500u
+#define BLE_FRAME_MS 100u
+#define BLE_LEDS_MS 50u
 
 static struct {
     int state;
     char dir[400];
     uint16_t udp_port;
     int udp, tcp, hello_ok;
+    uint32_t pgen, pavoid;              /* through a page's computer (fm1pipe.h): its generation, 0 not; one that failed, left 4 s */
+    uint32_t pavoid_until;
+    int hold;                           /* and takes TILES' HOLD */
+    int ble;                            /* that page's FM-1 is on Bluetooth MIDI: paced as BLE_* says */
     uint32_t t_search, t_conn, t_panel, t_ack, t_frame, t_leds, now;
     char last_ip[40];
     int last_port;
@@ -108,8 +119,17 @@ void fm1link_init(const char *data_dir, uint16_t udp_port)
 }
 
 /* ------------------------------------------------------------------ out */
+static int up(void) { return L.tcp >= 0 || L.pgen; }
 static int flush(void)
 {
+    if (L.pgen) {                                       /* a page's FM-1: as much as the pipe takes now, the rest later */
+        const int k = L.out_n ? fm1pipe_write(L.pgen, L.out, (int)L.out_n) : 0;
+        if (k < 0)
+            return 0;
+        memmove(L.out, L.out + k, L.out_n - (size_t)k);
+        L.out_n -= (size_t)k;
+        return 1;
+    }
     while (L.out_n) {
         const ssize_t k = send(L.tcp, L.out, L.out_n, 0);
         if (k > 0) {
@@ -143,6 +163,7 @@ static void close_tcp(void)
     if (L.tcp >= 0)
         close(L.tcp);
     L.tcp = -1, L.out_n = 0, L.in_flight = 0, L.hello_ok = 0;
+    L.pgen = 0, L.ble = 0, L.hold = 0, L.scr.hold = 0;
     rfm_reader_init(&L.rd);
 }
 static void drop(const char *why, uint32_t avoid_ms)
@@ -154,16 +175,20 @@ static void drop(const char *why, uint32_t avoid_ms)
         fd_fm1_linked(0);                               /* every key and button let go, "FM-1 lost" said */
         L.st.drops++;
     }
+    if (L.pgen)                                         /* a page's FM-1 that failed: tried again in 4 s, or when another page offers one */
+        L.pavoid = L.pgen, L.pavoid_until = L.now + AVOID_LAST_MS;
+    else {
+        snprintf(L.avoid_ip, sizeof L.avoid_ip, "%s", L.ip);
+        L.avoid_until = L.now + avoid_ms;
+    }
     close_tcp();
-    snprintf(L.avoid_ip, sizeof L.avoid_ip, "%s", L.ip);
-    L.avoid_until = L.now + avoid_ms;
     L.state = FM1L_SEARCHING;
     L.t_search = L.now - SEARCH_MS;                     /* search again at once */
     L.nev = 0;
 }
 static void go_off(void)
 {
-    if (L.tcp >= 0 && L.state == FM1L_LINKED) {
+    if (up() && L.state == FM1L_LINKED) {
         uint8_t b[3];
         send_msg(RFM_SESSION, b, rfm_body_session(b, 0, 0));      /* the session ended: the FM-1 back to its own screens */
         fd_fm1_linked(0);
@@ -175,9 +200,33 @@ static void go_off(void)
 }
 void fm1link_stop(void) { go_off(); }
 
+/* an FM-1 a page offers (fm1pipe.h): linked through it at once, ahead of any on Wi-Fi. 1 if it is being linked */
+static int page_fm1(void)
+{
+    char name[32];
+    int tr = 0;
+    const uint32_t g = fm1pipe_offered(name, sizeof name, &tr);
+    if (!g || (g == L.pavoid && (int32_t)(L.pavoid_until - L.now) > 0))
+        return 0;
+    close_tcp();
+    L.pgen = g;
+    snprintf(L.ip, sizeof L.ip, "%s", tr == FM1P_BLE ? "Bluetooth, page" : "USB, page");
+    snprintf(L.name, sizeof L.name, "%s", name);
+    {
+        char m[100];
+        snprintf(m, sizeof m, "linking to %s through the page's computer (%s)", L.name, tr == FM1P_BLE ? "Bluetooth MIDI" : "USB MIDI");
+        note(m);
+    }
+    L.state = FM1L_LINKING, L.t_conn = L.now, L.seq = 0;
+    rfm_reader_init(&L.rd);
+    return 1;
+}
+
 static void search(void)
 {
     struct sockaddr_in a;
+    if (page_fm1())
+        return;
     if (L.udp < 0) {
         const int on = 1;
         L.udp = socket(AF_INET, SOCK_DGRAM, 0);
@@ -249,12 +298,19 @@ static void got(uint8_t cmd, const uint8_t *b, size_t n)
     case RFM_HELLO_R: {
         rfm_hello_t h;
         uint8_t s[3];
-        if (!rfm_parse_hello(b, n, &h) || !(h.caps & RFM_CAP_PANEL_EV)) {
-            drop("not RemoteFM1's Wi-Fi build", AVOID_MS);
+        if (!rfm_parse_hello(b, n, &h) || (!L.pgen && !(h.caps & RFM_CAP_PANEL_EV))) {
+            drop(L.pgen ? "not RemoteFM1" : "not RemoteFM1's Wi-Fi build", AVOID_MS);
             return;
         }
         L.body_max = h.body_max && h.body_max < RFM_BODY_MAX_TCP ? h.body_max : RFM_BODY_MAX_TCP;
         L.max_flight = h.max_in_flight >= 2 ? 2 : 1;    /* two frames in flight when it takes them: one decodes while the next travels */
+        if (L.pgen) {                                   /* a page's FM-1 speaks SysEx: its bodies are SysEx's, and Bluetooth is slow */
+            L.body_max = h.sx_max && h.sx_max < 1024 ? h.sx_max : 1024;
+            L.ble = (h.transports & 0x10) && h.sxq <= 256;
+            if (L.ble)
+                L.max_flight = 1;
+            L.hold = L.ble && (h.caps & RFM_CAP_HOLD);
+        }
         L.hello_ok = 1;
         send_msg(RFM_SESSION, s, rfm_body_session(s, 1, KEEPALIVE));
         break;
@@ -265,8 +321,10 @@ static void got(uint8_t cmd, const uint8_t *b, size_t n)
             send_msg(RFM_TOUCH, t, rfm_body_touch(t, 1, 1));          /* the keys' velocity and pressure */
             L.state = FM1L_LINKED, L.t_panel = L.now, L.in_flight = 0, L.leds_ever = 0, L.master_hi = -1, L.t_stats = L.now;
             rfm_screen_reset(&L.scr);
+            L.scr.hold = (uint8_t)L.hold;
             L.st.links++;
-            remember_save();
+            if (!L.pgen)
+                remember_save();
             note("linked");
             fd_fm1_linked(1);
         }
@@ -318,6 +376,25 @@ static void read_tcp(void)
 {
     for (;;) {
         uint8_t buf[4096];
+        if (L.pgen) {
+            const int g = fm1pipe_read(L.pgen, buf, (int)sizeof buf);
+            if (g < 0)
+                drop("the page let it go", AVOID_LAST_MS);
+            if (g <= 0)
+                return;
+            size_t at = 0;
+            while (at < (size_t)g) {
+                at += rfm_reader_feed(&L.rd, buf + at, (size_t)g - at);
+                uint8_t cmd;
+                const uint8_t *b;
+                size_t n;
+                while (up() && rfm_reader_next(&L.rd, &cmd, &b, &n))
+                    got(cmd, b, n);
+                if (!up())
+                    return;
+            }
+            continue;
+        }
         const ssize_t k = recv(L.tcp, buf, sizeof buf, 0);
         if (k == 0) {
             drop("the connection ended", AVOID_LAST_MS);
@@ -334,9 +411,9 @@ static void read_tcp(void)
             uint8_t cmd;
             const uint8_t *b;
             size_t n;
-            while (L.tcp >= 0 && rfm_reader_next(&L.rd, &cmd, &b, &n))
+            while (up() && rfm_reader_next(&L.rd, &cmd, &b, &n))
                 got(cmd, b, n);
-            if (L.tcp < 0)
+            if (!up())
                 return;
         }
     }
@@ -345,7 +422,10 @@ static void read_tcp(void)
 static void linking(void)
 {
     struct pollfd p = {L.tcp, POLLOUT, 0};
-    if (!L.hello_ok && L.seq == 0) {                    /* the connection under way: HELLO once it is made */
+    if (L.pgen && L.seq == 0) {                         /* a page's FM-1: there already */
+        uint8_t b[16];
+        send_msg(RFM_HELLO, b, rfm_body_hello(b, "FEVER DREAM"));
+    } else if (!L.hello_ok && L.seq == 0) {                    /* the connection under way: HELLO once it is made */
         if (poll(&p, 1, 0) == 1 && (p.revents & (POLLOUT | POLLERR | POLLHUP))) {
             int err = 0;
             socklen_t el = sizeof err;
@@ -361,16 +441,20 @@ static void linking(void)
             return;
         }
     }
-    if (L.tcp >= 0 && L.seq)
+    if (up() && L.seq)
         read_tcp();
-    if (L.tcp >= 0 && L.state == FM1L_LINKING && L.now - L.t_conn > LINK_MS)
+    if (up() && L.state == FM1L_LINKING && L.now - L.t_conn > LINK_MS)
         drop("no session", AVOID_MS);
 }
 
 static void linked(void)
 {
+    if (!L.pgen && fm1pipe_offered(0, 0, 0)) {         /* a page offers its FM-1: it is nearer than one on Wi-Fi */
+        drop("an FM-1 on the page's computer is taken instead", AVOID_LAST_MS);
+        return;
+    }
     read_tcp();
-    if (L.tcp < 0)
+    if (!up())
         return;
     if (!flush()) {
         drop("the connection failed", AVOID_LAST_MS);
@@ -384,15 +468,15 @@ static void linked(void)
         drop("a frame not acknowledged for 5 s", AVOID_LAST_MS);
         return;
     }
-    const int draw = L.in_flight < (L.max_flight ? L.max_flight : 1) && L.now - L.t_frame >= FRAME_MS;
-    const int lights = L.now - L.t_leds >= LEDS_MIN_MS;
+    const int draw = L.in_flight < (L.max_flight ? L.max_flight : 1) && L.now - L.t_frame >= (L.ble ? BLE_FRAME_MS : FRAME_MS);
+    const int lights = L.now - L.t_leds >= (L.ble ? BLE_LEDS_MS : LEDS_MIN_MS);
     if (L.nev || draw || lights) {
         fd_fm1(L.evq, L.nev, draw ? L.want : 0, L.leds, &L.green, L.now);
         L.nev = 0;
     }
     if (draw) {
         L.t_frame = L.now;
-        if (rfm_screen_frame(&L.scr, L.want, (size_t)L.body_max, RFM_FRAME_TILES_MAX, emit_tiles, 0)) {
+        if (rfm_screen_frame(&L.scr, L.want, (size_t)L.body_max, L.ble ? BLE_TILES : RFM_FRAME_TILES_MAX, emit_tiles, 0)) {
             L.t_sent[L.in_flight++] = L.now;
             L.st.frames++, L.n_ev_frame++;
         } else

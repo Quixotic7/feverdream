@@ -56,6 +56,7 @@ export class RemotePort {
     else if (m.projDo) this.raw(join([10, m.projDo.what & 255], ascii(String(m.projDo.name || "").slice(0, 60))));     // do this to one (core/ctl.h PROJ_OPEN .. PROJ_RENAME)
     else if (m.want === "snapshot") this.raw(new Uint8Array([3]));
     else if (m.save) this.raw(join([4], ascii(String(m.save))));
+    else if (m.fm1) { if (this.ws.readyState === 1 && this.ops) this.ws.send(join([11], m.fm1)); }      // the FM-1 on this computer (js/fm1relay.js): not kept while the engine is out of reach
     else if (m.leave) this.raw(new Uint8Array([7]));     // leave: Feverdream closes on the Move, and Move comes back
     else if (m.listen) { if (this.ws.readyState === 1 && this.ops) this.ws.send(new Uint8Array([6, m.listen.on ? 1 : 0, m.listen.spk ? 1 : 0])); }      // let me hear what the host plays (said again each second while listening)
     else if (m.load) { const why = ascii(String(m.why || "").slice(0, 60)), name = ascii(String(m.name || "").slice(0, 200)); this.raw(join([5, why.length], why, [name.length], name, new Uint8Array(m.load))); }
@@ -82,6 +83,7 @@ export class RemotePort {
       case 134: { const n = body[0]; this.give({ project: body.slice(1 + n), why: str(body.subarray(1, 1 + n)) }); break; }
       case 135: { const wn = body[1], nn = body[2 + wn]; this.give({ loaded: body[0] >= 1, notes: body[0], why: str(body.subarray(2, 2 + wn)), name: str(body.subarray(3 + wn, 3 + wn + nn)) }); break; }
       case 136: this.give({ catalog: str(body) }); break;
+      case 140: this.give({ fm1: body.slice() }); break;       // bytes for the FM-1 on this computer (js/fm1relay.js)
       case 138: this.give({ midiPage: body.slice() }); break;   // a track's notes for a device of this computer (MIDI To): its track, then three bytes, each       // every kind of device there is: once, after hello
       case 137: {                                       // sound: a piece's number, its frames, its rate, then two 16-bit channels
         const v = new DataView(b.buffer, b.byteOffset + 1, 10), frames = v.getUint16(4, true), at = b.byteOffset + 11;

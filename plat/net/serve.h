@@ -19,6 +19,8 @@ typedef struct {
                                            its three bytes; pages: whether a page is there to take them. Sent to every page (message 138) */
     int (*proj)(int what, const char *name, char *out, int cap);    /* 0, or: the projects kept on the host (messages 9, 10): what 0 lists them as JSON
                                            into out, its length returned; 1 to 8 asks for one thing done to one (core/app.c fd_proj_page) */
+    void (*fm1_in)(int client, const uint8_t *d, int n);    /* 0, or: a page's FM-1 (message 11, its first byte left off; n < 0: that page has gone) */
+    int (*fm1_out)(int *client, uint8_t *out, int cap);     /* 0, or: bytes for that FM-1 and the page they go to (message 140); 0 none */
 } serve_host;
 
 /* addr "127.0.0.1": this machine only; "0.0.0.0": the local network. 0: could not listen. Starts its own thread. */

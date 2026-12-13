@@ -15,6 +15,7 @@ import { zoeFrame, zoeLook, zoeState, zoeSwatch, zoeTick } from "./zoetrope.js";
 import { ZOE_LOOPS } from "./zoetab.js";
 import { catalogFrom, chordName, find, locksOf, params, soundName, words as wordsOf } from "./devices.js";
 import { RemotePort, findEngine } from "./remote.js";
+import { Fm1Relay } from "./fm1relay.js";
 import { prebuiltWhy, startEngine } from "./extdev.js";
 import { hsName, IVNAME } from "./harmon.js";
 import { pickPoint, Rope, seated } from "./qtpatch.js";
@@ -1807,6 +1808,8 @@ async function run() {
         if (e.data.multi) { const f = muAsks.get(e.data.multi.ask); muAsks.delete(e.data.multi.ask); if (f) f(e.data.multi); }     // the engine's answer about an instrument handed to it
         if (e.data.midi) midiSend(e.data.midi, e.data.at);  // notes on their way out as MIDI
         if (e.data.midiPage) midiPage(e.data.midiPage);   // notes the Move's engine sends to a device of this computer
+        if (e.data.fm1 && fm1here) fm1here.fromMove(e.data.fm1);       // for the FM-1 on this computer
+        if (e.data.link === "up" && engine && engine.host === "move") fm1Auto();
         if (e.data.sound && e.data.sound.ask) { const f = soundAsks.get(e.data.sound.ask); soundAsks.delete(e.data.sound.ask); if (f) f(e.data.sound); }
         else if (e.data.sound) gotSound(e.data.sound);           // a place's sound out of the engine: what was just recorded, for this page to keep
         if (e.data.names) names = e.data.names;
@@ -2664,6 +2667,7 @@ const midiIns = () => (midi ? [...midi.inputs.values()].map(portName) : []);
 const midiOutNames = () => (midi ? [...midi.outputs.values()].map(portName) : []);
 const devWord = (name) => name === MIDI_MOVE ? "MOVE'S USB PORT" : String(name).toUpperCase();
 function onMidi(e) {
+  if (fm1here && fm1here.owns(e.target)) return;       // the FM-1 that plays the Move from this computer: its panel is not notes
   const st = e.data[0] & 0xf0, d1 = e.data[1], d2 = e.data[2], src = portName(e.target);
   if (!S || view !== "main" || edit) return;
   // The engine decides which tracks play it. Under TUMBLE the chosen track takes a key as a note thrown in, not
@@ -2750,8 +2754,35 @@ async function midiDevMenu(t, which, x, y) {
 function fm1Item(s) {
   const v = s[16 + 8 * 20 + 1] | 0, on = (v & 1) > 0, st = v >> 1, word = !on ? "OFF" : st === 3 ? "ON" : st === 2 ? "CONNECTING" : "LOOKING";
   return { label: "FM-1 " + word, on, tip: !on ? "FM-1: off. Click to have the Move look for an FM-1 running RemoteFM1's Wi-Fi build, on the same network, and play Feverdream from it"
-    : st === 3 ? "FM-1: connected. Its keys, buttons and knobs play Feverdream, and its screen shows Feverdream's views. Click to let it go" : "FM-1: on, looking for one on Wi-Fi. Click to stop looking",
+    : st === 3 ? "FM-1: connected. Its keys, buttons and knobs play Feverdream, and its screen shows Feverdream's views. Click to let it go" : "FM-1: on, looking for one on Wi-Fi, or one a page's computer has (FM-1 ON THIS COMPUTER). Click to stop looking",
     pick: () => { send("w_fm1", on ? 0 : 1); say(on ? "FM-1 OFF." : "FM-1 ON. THE MOVE LOOKS FOR AN FM-1 ON WI-FI."); } };
+}
+// An FM-1 on this computer (js/fm1relay.js): RemoteFM1's own USB or Bluetooth build, plugged into or paired with this
+// computer, plays Feverdream on the Move through this page, as one on Wi-Fi does. On by itself where the browser already
+// lets the page use MIDI with SysEx, unless it was switched off here; the row asks the browser once
+let fm1here = null;
+const FM1_HERE_KEY = "fd-fm1-here";
+async function fm1Auto() {
+  if (fm1here || localStorage.getItem(FM1_HERE_KEY) === "0" || !(await Fm1Relay.allowed())) return;
+  fm1Start(false);
+}
+async function fm1Start(ask) {
+  if (!fm1here) fm1here = new Fm1Relay((b) => node && node.port.postMessage({ fm1: Uint8Array.from(b) }), say);
+  const ok = await fm1here.start(ask);
+  if (!ok) { fm1here = null; if (ask) say("THE BROWSER DID NOT LET THIS PAGE USE MIDI WITH SYSEX, SO IT CANNOT TALK TO AN FM-1."); return false; }
+  localStorage.setItem(FM1_HERE_KEY, "1");
+  if (S && !(S.state[16 + 8 * 20 + 1] & 1)) send("w_fm1", 1);      // the Move's own FM-1 row on, or it takes no FM-1 at all
+  return true;
+}
+function fm1HereItem() {
+  const on = !!fm1here, name = on && fm1here.name;
+  return { label: "FM-1 ON THIS COMPUTER" + (on ? (name ? ": " + dots(name.toUpperCase(), 80) : ": LOOKING") : ""), on,
+    tip: !on ? "Off. Click to let an FM-1 plugged into this computer by USB, or paired over Bluetooth MIDI, play Feverdream on the Move through this page. It runs RemoteFM1's own build, not the Wi-Fi one. The browser asks once to let the page use MIDI with SysEx"
+      : name ? "Connected: " + name + " plays Feverdream on the Move through this page. Keep this page open. Click to let it go" : "On: looking for an FM-1 running RemoteFM1 on this computer's MIDI ports. Click to stop looking",
+    pick: async () => {
+      if (on) { fm1here.stop(); fm1here = null; localStorage.setItem(FM1_HERE_KEY, "0"); say("FM-1 ON THIS COMPUTER: OFF."); }
+      else if (await fm1Start(true)) say("FM-1 ON THIS COMPUTER: ON. LOOKING FOR ONE ON USB OR BLUETOOTH MIDI.");
+    } };
 }
 function midiChMenu(t, which, x, y) {
   const name = trackName(t), k = model.tracks[t], cur = which ? k.mo | 0 : k.mi | 0;
@@ -2767,7 +2798,8 @@ function midiChMenu(t, which, x, y) {
 function midiMenu(x, y) {
   const ch = (model && model.ctlch) || 16;
   openMenu(x, y, "MIDI", [{ label: "USE THIS COMPUTER'S MIDI", on: !!midi, tip: "Let MIDI devices plugged into this computer play and be played. Each track's MIDI From and MIDI To (ROUTES) say which", pick: () => midiOn() },
-    { label: "CONTROL CHANNEL " + ch, tip: "MIDI on channel " + ch + " plays the chosen track, from any device. Click to choose another", pick: () => setTimeout(() => ctlChMenu(x, y), 0) }]);
+    { label: "CONTROL CHANNEL " + ch, tip: "MIDI on channel " + ch + " plays the chosen track, from any device. Click to choose another", pick: () => setTimeout(() => ctlChMenu(x, y), 0) },
+    ...(engine && engine.host === "move" && S ? [{ sep: true }, fm1Item(S.state), fm1HereItem()] : [])]);
 }
 function ctlChMenu(x, y) {
   const cur = (model && model.ctlch) || 16;
@@ -13985,7 +14017,7 @@ function drawPhone() {
   button(W - 26, 2, 24, 16, (cc) => { for (let i = 0; i < 3; i++) rect(W - 20, 6 + i * 4, 12, 1, cc); }, false, { tip: "Menu: file, edit, metronome, MIDI, help",
     click: () => openMenu(W - 132, 20, "MENU", [{ label: "FILE", pick: () => fileMenu(W - 150) }, { label: "EDIT", pick: () => editMenu(W - 150) },
       { label: "METRONOME", on: metro, pick: () => send("w_metro", metro ? 0 : 1) }, { label: "MIDI", on: midiN > 0, pick: () => setTimeout(() => midiMenu(W - 150, 20), 0) },
-      ...(engine && engine.host === "move" ? [fm1Item(s)] : []),
+      ...(engine && engine.host === "move" ? [fm1Item(s), fm1HereItem()] : []),
       { label: "MASTER DEVICES", on: showMaster, pick: () => { showMaster = !showMaster; ui.ptab = 2; scrollX = 0; if (arrange) setArrange(false); } },
       { label: "HELP", pick: () => helpMenu(W - 150) }]) });
   rect(0, 19, W, 1, LINE);
