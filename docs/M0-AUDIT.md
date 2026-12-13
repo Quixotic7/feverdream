@@ -9942,3 +9942,10 @@ Tests:
   ports; a stale name that does not answer is passed over, and the keyboard gets nothing. Messages are cut across
   socket messages, SysEx is packed and unpacked, the panel goes as PANEL_EV in order, and unplugging is told to the
   Move.
+
+Later the same day, from the owner's test of SCOPE on the FM-1:
+- The VIEW is SCOPE's and SPECTRUM's first page, not its last. A SCOPE chosen by its black key, or walked into with
+  SELECT, opens on it.
+- The VIEW uses the whole screen, with no top bar. The Move's picture keeps its shape: it fills the height, and its
+  middle 51 of 128 dots across are shown, the sides cut off (the owner's choice: "fits to screen and crops").
+- On a page with knobs, the knob's name and value ("KIND FRACTAL") show over the picture only for 1.5 s after a turn.

@@ -49,6 +49,14 @@ static const int WHITE[16] = {0, 2, 4, 6, 7, 9, 11, 12, 14, 16, 18, 19, 21, 23, 
 #define RGB(h) FM1_RGB(h)               /* a page colour as the FM-1 shows it (its contrast: fm1.h) */
 static uint16_t at(int x, int y) { return scr[(2 * y) * FM1_W + 2 * x]; }       /* a dot of the page's 120 x 120 */
 
+static int inks(int x0, int y0, int w, int h)   /* the page's ink (its words' colour) in a box: how many dots */
+{
+    int n = 0;
+    for (int y = y0; y < y0 + h; y++)
+        for (int x = x0; x < x0 + w; x++)
+            n += at(x, y) == RGB(0xeae6d4);
+    return n;
+}
 static int said(const char *what)               /* the words since last asked hold this */
 {
     char w[512];
@@ -339,7 +347,7 @@ int main(void)
     shot("18-steps-lane");
     turn(FM1_E_SELECT, 1);
     turn(FM1_E_PRESETS, 1), turn(FM1_E_PRESETS, 1);
-    /* SCOPE: a detent is a step of KIND; its VIEW page past the last, the picture over the screen, K1 still KIND */
+    /* SCOPE: a detent is a step of KIND; its VIEW the first page, the picture over the whole screen, K1 still KIND */
     {
         fd_test_cmd(FC_INSERT_ADD, 2, -1, -1, IN_SCOPE), step(20);
         button(FM1_B_HOME);
@@ -348,20 +356,39 @@ int main(void)
         for (int i = 0; i < n; i++)
             if (DV_INS_SLOT(ch[i]) >= 0 && P.t[2].ins[DV_INS_SLOT(ch[i])] == IN_SCOPE)
                 dvs = ch[i];
-        C.dev[2] = dvs, C.indev[2] = 0, step(40);
+        C.dev[2] = dvs, C.indev[2] = 0, C.page[2][dvs] = 0, step(40);
         const int sl = DV_INS_SLOT(dvs);
         const float k0 = P.t[2].insp[sl][SC_KIND];
+        step(1600);                                     /* (no knob turned lately) */
+        said("");
+        ok("SCOPE's page with knobs: no knob name over the picture at rest", inks(6, 27, 60, 9) == 0);
         turn(FM1_E_K1, 1);
         ok("SCOPE: one detent of K1, one step of KIND", lroundf(P.t[2].insp[sl][SC_KIND] - k0) == 1);
-        for (int i = 0; i < 12 && !said("the view"); i++)
-            turn(FM1_E_SELECT, 1);
+        ok("SCOPE: KIND turned, its name over the picture for a moment", inks(6, 27, 60, 9) > 20);
+        turn(FM1_E_SELECT, -1);
         step(40);
-        ok("SCOPE: SELECT past its pages, the VIEW (no knobs: the panel's rim gone)", C.dev[2] == dvs && at(60, 60) != RGB(0x4bd26b) && at(1, 60) != RGB(0x4bd26b));
+        ok("SCOPE: SELECT back from the first page with knobs, the VIEW, said page 1", said("Page 1 of"));
+        ok("SCOPE's VIEW: the whole screen, no top bar (no words along the top)", inks(0, 0, 120, 12) == 0);
         turn(FM1_E_K1, 1);
         ok("SCOPE's VIEW: K1 is still KIND", lroundf(P.t[2].insp[sl][SC_KIND] - k0) == 2);
         shot("24-scope-view");
-        turn(FM1_E_SELECT, -1);
-        ok("SCOPE: SELECT back from the VIEW, a page with knobs", said("Page"));
+        turn(FM1_E_SELECT, 1);
+        ok("SCOPE: SELECT on from the VIEW, page 2, with knobs", said("Page 2 of"));
+        /* chosen again by its black key, from another device: its first page, the VIEW */
+        turn(FM1_E_SELECT, -1), turn(FM1_E_SELECT, -1);
+        said("");
+        int dk[10], kb = -1;
+        for (int i = 0; i < 10; i++) dk[i] = -1;
+        for (int i = 0, m = 0; i < n && m < 10; i++)
+            if (ch[i] != DV_SEQ && ch[i] != DV_MIX && ch[i] != DV_ADD && ch[i] != DV_MADD && ch[i] != DV_MODADD)
+                dk[m] = ch[i], kb = ch[i] == dvs ? m : kb, m++;
+        C.page[2][dvs] = 0;
+        ok("SCOPE: walked off it", C.dev[2] != dvs);
+        if (kb >= 0) {
+            ev(FM1_EV_KEY, BLACK[kb], 1, 100), step(20), ev(FM1_EV_KEY, BLACK[kb], 0, 0), step(20);
+            turn(FM1_E_K1, 1);
+            ok("SCOPE chosen by its key: the VIEW (K1 KIND, said over the picture)", C.dev[2] == dvs && lroundf(P.t[2].insp[sl][SC_KIND] - k0) == 3);
+        }
         button(FM1_B_SEQ);
     }
     /* EQ 8: the whole curve in the well */
