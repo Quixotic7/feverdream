@@ -9661,3 +9661,178 @@ softer strikes reach old projects too; the push stays 0.6 after two seconds; LOO
 1/32, 1/16T, 1/16, 1/8T, 1/16D, 1/8, 1/4T, 1/8D, 1/4, 1/2T, 1/4D, 1/2, 1/2D and 1 BAR, shortest first (T a triplet, D
 a dotted note). `seqtest`, 30 s each: 152 to 164 notes, none off its lines. The Move's first GRID click now says
 "Grid: 1/32".
+
+## 178. The session after the review: launching, FILL, and a scene's row
+
+`docs/mockups/session/` (approved 12 December 2026), built. Every new value is said when it changes and has its help
+in the Info box (the tip under the pointer); the Move's side is the engine's only (answer 4).
+
+| What | Built | The test, and what it measures |
+| --- | --- | --- |
+| LAUNCH AT, the project's | A button after the metronome: NOW, BEAT or BAR, its list AT ONCE, NEXT BEAT, NEXT BAR. Saved with the project (`launch`; a file without it is NEXT BAR, what the page did), a step of undo (`FD_CMD(LAUNCH_AT)`). It sets when a launched clip, a scene, a track's stop and STOP ALL take effect. NEXT BEAT is new in the engine (`q_launch_at`). | `seqtest`: launched 6447 ticks into the song at NEXT BEAT, the clip's first note at 9216, the next beat (a beat is 4608); at AT ONCE, launched at tick 21426 and its note at 21426; one undo gives NEXT BEAT back. |
+| FILL | A button after the position: held, a lit block with a white edge, and `FD_CMD(FILL)` on; let go, off. It lights while fill is held on the Move too (the state's 4096). Said "FILL ON." / "FILL OFF.". | `seqtest`: held, the page's state reads it on; let go, off. |
+| A clip's launch | The CLIP tab's column has one bar, CLIP or LAUNCH. LAUNCH: MODE (TRIGGER, GATE, TOGGLE), LAUNCH AT (AS THE PROJECT, AT ONCE, NEXT BEAT, NEXT BAR), FOLLOW (nine), AFTER 1 to 64 times round while FOLLOW does something. The clip's own, saved (`mode`, `lat`, `fol`, `after`, always written), copied with it, a step of undo (`FD_CMD(CLIP_LAUNCH)`). A clip from before reads TOGGLE; a new one is TRIGGER (answer 1). A press is `FD_CMD(LAUNCH)` with 8, a release with 16, and the engine answers by the clip's MODE whichever side pressed: the page's clip buttons and the Move's session pads both send them (the Move's release a GATE's stop). FOLLOW counts from the launch, AFTER times the clip's loop, and starts what follows on that same tick; a launch by hand, a scene or a stop already waiting ends the count; not while the arrangement plays. A scene launches its row at the project's LAUNCH AT. The session's clip carries the follow sign at its right end, its name ten dots shorter. | `seqtest`: FOLLOW NEXT CLIP after 2: clip 1 twice, clip 2 36864 ticks after clip 1's first note, two bars exactly; ANY OTHER CLIP, a minute: 29 clips, none the same as the one before; a clip's own AT ONCE over the project's NEXT BAR waits 0 ticks; a scene then waits 11076 ticks, to its bar line; a press of a playing TOGGLE clip queues a stop, of a TRIGGER clip queues itself again, a GATE plays while held and its release queues a stop; mode, launch at, follow and after read back as written; a file without them opens TOGGLE and NEXT BAR, and a clip made after it TRIGGER. |
+| A scene's row | Its right-click: RENAME, LAUNCH, COPY, PASTE OVER IT, INSERT A SCENE, DELETE, then TAKE EMPTY ROWS AWAY where it showed. `FD_CMD(SCENE_OP)`: COPY keeps the row in the engine (its name and every track's slot); the other three are each a step of undo, kept as the row they took away (`u_push_row`, `u_row_swap`). A clip that moves with its row plays on, the arrangement's items, the chosen clip and what waits to play follow it. DELETE stops a clip of the row that plays and takes the arrangement's items of its clips out with it; undo puts both back. INSERT is refused, with words, while row 16 holds a clip, a name or an item. | `seqtest`: row 1 pasted over row 7 (60 there, the kit's slot as copied); an empty row put under row 1: 62 and 64 move down one, the playing clip 64 plays on as clip 4, its item follows to clip 4; row 4 deleted: stopped, its item gone; one undo: both back at bar 5; two more: the insert and the paste undone; with a clip in row 16 the insert is refused and nothing moves. |
+
+Checked on the page (800 and 640 dots): the top bar as drawn; the clip's LAUNCH column, the FOLLOW list, AFTER and the
+follow sign; the scene's list, and INSERT A SCENE then undo. At 640 dots with no host the narrow form (FILL as its
+square, the key and the scale one button) fits whole.
+
+To build them, the CLIP column's own rows (PLAY, the rate, the direction, LENGTH, TOOLS, FUNCTIONS) are drawn 15 dots
+lower, under the new bar; the picture shows only the LAUNCH side.
+
+Open, for the owner:
+- Answer 3 measured: at 640 dots with a host attached (the Move, or the desk host), the narrow form does not fit:
+  the key-and-scale button starts at 442 and LISTEN at 449 (423 while it listens), so it overlaps by about 15 dots
+  (41 while listening).
+- FOLLOW while the arrangement plays: the arrangement chooses the clips there, so FOLLOW is not obeyed (as in Live).
+- PASTE OVER IT over a playing clip whose copied slot was empty: that track stops.
+- Found on the way, not changed: `FD_CMD(LAUNCH)` with 4 (a clip only chosen) on an empty slot leaves the track's
+  chosen clip on a slot that is not a clip, which a project read again makes one. `cmdtest` now moves its rows
+  where its later commands do not choose such a slot.
+
+`make check`: all passed.
+
+## 179. The arranger after the review: linked and own clips, sixteenths, edits, lanes by hand, watching it written
+
+`docs/mockups/arranger/` (approved 12 December 2026), built. Every new value is said when it changes and has its help
+in the Info box (the tip under the pointer). Nothing of it is on the Move (answer 5): the engine obeys it.
+
+What an own clip costs (answer 1), reported before it was built: a clip is 10,548 bytes, so 64 a track is 5.4 MB more
+in the project (2.1 MB to 7.5 MB; a project read holds two for a moment), and the four tracks kept for undo grow from
+1.0 to 3.8 MB. The Move has 1.6 GB free and the page's engine 192 MB: 64 a track, no limit brought back. A file
+holds only the own clips an item plays.
+
+| What | Built | The test, and what it measures |
+| --- | --- | --- |
+| The timeline by sixteenths | An item is a sixteenth, a length in sixteenths, its clip and where in its clip it starts (`fd_arr`: at, len, off). The file writes `items` in fours and the loop as `loop` in sixteenths; a file before them (`arr`, `loopa`, `loopn` in bars) reads as the same sixteenths. `FD_CMD(ARR_LAY)` and `FD_CMD(ARR_EDIT)` are new; ARR_PUT, ARR_DEL, ARR_MOVE keep their bars; ARR_SEEK and ARR_LOOP take sixteenths with d 1. Every change to an item or a lane point is a step of undo (a track's timeline kept whole, `u_push_arr`). | `seqtest`: a project's items of bar 2 for 2 bars read as sixteenth 16 for 32. `cmdtest`: every new command replayed and from the saved project alone. |
+| Played from where the song is | An item entered part way (Play, a seek, the loop) plays its clip counted from the item's start: the steps before are wound on unheard (`start_at`). A clip of a sequencer of its own (TUMBLE, an arp's) starts afresh; an audio clip reads from there. | `seqtest`: sixteen steps, step s playing 60 + s: from sixteenth 22 the first note is 65 (step 6); from the start 60. |
+| Copy, duplicate, split, the left edge | The item's right-click: ITS NOTES, COPY, DUPLICATE, SPLIT HERE, MAKE IT ITS OWN or LINK IT TO ITS CLIP AGAIN, DELETE. COPY and the copy key remember it; PASTE HERE (an empty place's right-click) and the paste key at the playhead lay it. The left edge is a handle, white under the pointer, and keeps what is heard. Each lands on the grid. | `seqtest`: the left edge moved to sixteenth 7: the item 6 into its clip, heard at 7 still 66, at 41 still 68; split at 25: two items, heard at 31 still 74, one undo one item; duplicate: the copy at 64, 6 into its clip. |
+| GRID and zoom | Over the ruler's right end: GRID (BAR, HALF BAR, BEAT, 1/8, 1/16; a new project at BAR) and − + for a bar of 12, 24, 48 or 96 dots; the ruler numbers what it has room for and marks the beats from 48. Laying, moving, both edges, a split, the loop, the playhead's click and a lane's points land on it. | Checked on the page. |
+| The session written by sixteenths | Each sixteenth, what every track plays is laid; a launch goes where it happened, to the nearest sixteenth; the same clip carrying on joins its item. | `seqtest`: launched AT ONCE a bar and ten sixteenths and a little in: its item from sixteenth 26. `web-test`: three bars of clip 1 and two of clip 2 read `0+48:0 48+32:1`. |
+| Linked and own clips | An item is linked (the chain sign before its name) until made its own: by MAKE IT ITS OWN, or by the first change to its notes opened from the timeline, which the page sends as one step of undo with the change and says "… ON THE TIMELINE IS NOW ITS OWN CLIP.". An own clip lives in slots 17 to 80 of its track (`FD_NCA`), keeps the name it had, is in no session slot, and is in use exactly while an item plays it: deleting the item lets it go and undo brings both back. A copy, a duplicate or the second half of a split of an own item gets one of its own. The lower panel's corner reads the item, its bars, LINKED or OWN. | `seqtest`: two items of clip 1; the second made its own (slot 17) and a note put in it: heard there; clip 1 and the first item as they were; saved and read: its notes, made from clip 1, named CLIP 1; duplicated: slot 18; that deleted: let go; undone: back with its notes; linked again: clip 1, its own let go. |
+| Lanes folded, resized, drawn by hand | The track list is 122 dots, the lanes button after S: down while they show, right while folded, a block of the track's colour while it has a lane point; its right-click lists the five, each marked when shown; unfolding with none shows LEVEL. A lane's lower edge sets its height, 18 to 72 (a double click 18). Which show, folded and the heights are kept with the project (`aview`; a file before: each lane with points shows, 18 dots), by `FD_CMD(ARR_VIEW)`, no step of undo. A click puts a point on the grid at the pointer's height; a drag moves it between its neighbours and in value; a double click, Delete or DELETE THE POINT takes it out; the point under the pointer is boxed and the Info box reads it. A lane the session writes to shows. | `seqtest`: a point put by hand, one undo, gone. Checked on the page: LEVEL shown, two points, "LEVEL 100% AT BAR 11.". |
+| In the lower view | With an item chosen and the CLIP tab open, a lane's list adds TL LEVEL to TL MUTE; chosen, the lane shows the timeline's lane over the item's bars with their numbers, worked as in the arrange view; the notes show the item's whole length, the first round as before and the later rounds dim (answer 6). A lower lane's lower edge sets its height, 22 to 72 (answer 7). | Checked on the page: SUB 2 on bars 5-8, its four bars, TL LEVEL numbered 5 to 8, the CHANCE lane made taller. |
+| Watching it written | With the session being written, ARRANGE opens and the writing goes on (the session drives the tracks); the corner reads WRITING with a red square, the playhead is red and the timeline follows it; items and lanes cannot be changed there and a click says why. Ending the writing there hands the tracks to the timeline. | Checked on the page. |
+
+Open, for the owner:
+- PASTE HERE on another track than the item's: refused with words, since a link cannot cross tracks. Should it lay an
+  own copy of the clip there?
+- The lower lanes stand on the panel's foot, so a lane's lower edge grows it when dragged up (the edge stays put).
+- An item that starts part way into its clip (a left edge moved): the dim later rounds in the lower view are drawn
+  from the clip's start, not shifted by that part.
+- GRID and the zoom are the page's (kept with it, a new project back at BAR), not the project's.
+- An item of a clip played by TUMBLE or an arp's sequencer starts it afresh when entered part way.
+- Two checks changed with it: `web/test.mjs` reads the items by sixteenths (three bars of clip 1 and two of clip 2:
+  `0+48:0 48+32:1`), and `tests/check-test.sh` writes its file from before as a file then did (no `items`); the file
+  checker counts an old file's items, read in sixteenths.
+
+`make check`: all passed.
+
+## 180. LANES: a pad's step has its own ratchet, chance and condition
+
+`docs/mockups/lanes/` (approved 12 December 2026), built. STEP keeps one set a step; FUNCTION and its amount stay the
+step's under both.
+
+| What | Built | The test, and what it measures |
+| --- | --- | --- |
+| A pad's own | Under LANES a pad's RATCHET, CHANCE and CONDITION on a step are kept with its note there (`fd_note`: nch, cond, nrt; a note put takes its step's). Each note asks its own chance and condition and plays its own ratchet (`sched`); a step's MUTE still mutes the step. `FD_CMD(TRIG_SET)` and STEP_UNSET act on the chosen pad's note on that step (the Move's edits too, through the same command; its step page shows the chosen pad's, `m_trig_eff`). Where the chosen pad has no note on the step, the value is the step's, which a note put there takes (as a ghost step's, docs/M0-AUDIT.md 156). | `seqtest`, a kit with pad 1 and pad 2 on step 13: pad 2's RATCHET 3, four times round: pad 1 4 notes, pad 2 12, the step's own ratchet left at 1. Pad 1 CHANCE 50 and pad 2 1:2, a hundred times round: pad 1 51, pad 2 50. |
+| A lane set free | Keeps its pad's ratchet, chance and condition on its own steps, its condition counted round its own length (it borrowed the clip's step's chance and ratchet and followed no condition); no micro timing of its own (answer 1). | `seqtest`: pad 2's lane 13 steps long with 1:2, eight of its rounds: 4 notes. |
+| The file | A note writes its own three where they are not its step's; a note read without them takes its step's, so an old project plays as it did. | `seqtest`: a project from before, its step 13 at RATCHET 2 and CHANCE 70: both pads read it as their own. |
+| STEP and LANES | LANES to STEP: each step keeps the values of the lowest pad with a note there; STEP to LANES: every pad on a step takes the step's. The page says which. | `seqtest`: pad 2 at RATCHET 4, to STEP: the step takes pad 1's 2; the step set to 3, back to LANES: both pads 3. |
+| The page | The lanes under the grid show the chosen pad's RATCHET, CHANCE and CONDITION and say whose ("OF SNARE"); in the grid a step shows what is its own: CHANCE under 100 dithered, a RATCHET cut into that many slices (four at most), a CONDITION a notch from its upper right corner (answer 2). | Checked on the page: SNARE chosen, its step 5's chance lowered and its step 13 at 1:2: the lanes read OF SNARE, the grid's step 5 dithered and step 13 notched. |
+
+`cmdtest` needed one rule to keep every command from the saved project alone: a note writes its three where they
+differ from its step's, not from a plain step's. And for an old project to sound exactly as it did, a pad whose three
+are still its step's falls with the step: one draw of the step's chance for all of them, as before; a pad with values
+of its own draws its own. The golden renders of the old project files are as recorded; the "everything" scene, which
+sets ratchets on kit steps by command, now gives them to every pad on the step (`w_trig_pads`) and is as recorded.
+Three web checks of a kit step's copy, cut and toggle were written for the step's one set of values: they now run
+their kit under STEP; a new one checks that under LANES a pad's step pasted carries its own (`FD_CMD(TRIG_SET)` takes
+a pad; the page's paste gives each pad's own to its note).
+
+What it costs: a note is 10 bytes (was 6), a clip 13,628 (was 10,548), and with the own clips of 179 the project is
+9.5 MB (2.1 MB before 179).
+With the project larger, the host's sound-file checks read its report of missing
+sounds a moment too soon after a project opened: `web/sounds-test.mjs` now waits for it, as its other checks do.
+Two tests that kept a whole project on the stack keep it static (`mfxtest`, `modtest`).
+
+Open, for the owner:
+- A swap between STEP and LANES is one step of undo for the sequencer, but the values it copies (the step's to the
+  pads, or the lowest pad's to the step) stay copied when it is undone.
+- Pads with chances of their own each draw their own; pads still on the step's chance share the step's one draw.
+  Should two pads that both have, say, CHANCE 50 of their own fall together or apart? (Apart, as built.)
+
+`make check`: all passed.
+
+## 181. MIDI effects after the review: a bake after them, a track's notes recorded by another, RAKE's WIND
+
+`docs/mockups/midifx/` (approved 13 December 2026), built. Every new value is said when it changes and has its help
+in the Info box (the tip under the pointer, and RAKE's ENGINE in `web/js/help.js`).
+
+Reported, as asked: a track's notes that also play another track leave after its MIDI effects, and so did before
+this: the far end of a track's MIDI effects (`fin`, `q_deliver`) hands each note to its instrument, to the tracks its
+notes also play and out as MIDI. They arrive at the other track before its own MIDI effects (`z_on`, from the track).
+
+| What | Built | The test, and what it measures |
+| --- | --- | --- |
+| Bake after the MIDI effects | The bake's list (BAKE TO STEPS) has one bar of two parts over its rows: WHAT STEP PLAYS and AFTER THE MIDI EFFECTS, the part last used lit. After them, the clip is played without sound for the bars chosen, through the sequencer and every MIDI effect switched on (`q_bake_fx`: the track's events kept aside, its effects begun afresh, what leaves them caught where it would go to the instrument), and what comes out becomes the clip's notes on the nearest sixteenth (`FD_CMD(BAKE)` with b 1). The effects are then switched off, kept (answer 1); one step of undo takes back both (`u_push_chain_clip`). Into this clip only (answer 2). Refused, with words, with none switched on. An effect that needs held keys hears the clip's notes as held keys, as when it plays; one with chance in it is baked as it fell. The page says "BAKED 1 BAR AFTER THE MIDI EFFECTS INTO CLIP 1 OF SYNTH: 2 NOTES. TRANSPOSE IS SWITCHED OFF.". | `seqtest`: with no effect on: refused; TRANSPOSE +7 on C and E: two notes, G and B, TRANSPOSE off; one undo: C and E and TRANSPOSE on. A C major chord held a bar through an ARP: 8 notes, 60 to 79, each on every other step. |
+| A track's notes recorded by another | The track that records (the chosen one, with Record on and its clip playing) writes the notes that arrive from another track into its clip as it writes notes played on it, with their lengths (`rec_take`, `rec_let`: the recording that played notes had, now shared). Nothing new is drawn. | `seqtest`: track 2's C, D and E through TRANSPOSE +7 also play track 3, which records into its fourth slot: 3 notes, every one a fifth up, each with its length. |
+| RAKE's WIND | A pendulum sounds by itself each time it swings through its place of rest, as hard as it swings (how far out, against its share of the ring); one swinging less than RK_WMIN of that is silent; two that meet still both sound; the pick sounds nothing (answer 3). CHIMES is not changed. Its pick knocks 1.4 times as hard as CHIMES's, its pendulums are damped 3.5 (CHIMES's 1.5) and one sounds again no sooner than 0.3 s; silent under 0.13 of its share of the ring, as hard as can be from 0.75 (`RK_W*`), found by count against the five aims. An old project's WIND sounds different, which is the point. | `mfxtest`, by the count of audit 174: half a turn a second: 2.0 notes a second, the strongest 39 (aim 1 to 3, none over 45); 2 turns: 10.8 a second (7 to 11; 9 before); 8 turns: 33.0 a second, the strongest 127 (25 to 35; 30 before); stopped dead from 8 turns: 118 notes in the next 4 s and none after; the LFO alone at full depth: 5.9 a second (at least 1; none before). CHIMES as it was. |
+
+Checked on the page: the bake's list with its bar (the parts sized to their words), and AFTER THE MIDI EFFECTS on a
+track with none switched on: "NO MIDI EFFECT IS SWITCHED ON: THERE IS NOTHING AFTER TO BAKE.". A list's row of parts is
+new to the page's lists (`seg`: a click on a part leaves the list open).
+
+Tests changed with it: `mfxtest`'s WIND check of audit 174 (the pendulums meet, more the faster) gives way to the
+five aims; its CHIMES check stays.
+
+Open, for the owner:
+- "The track that records" is taken as the chosen track with Record on and its clip playing, as for notes played on
+  it. Should any other track that is recording take routed notes too?
+- WIND at 8 turns a second is 33 a second and at 2 turns 10.8, both near the top of their aims.
+
+`make check`: all passed.
+
+## 182. FM, PLUCK, SUB and DRUM after the review
+
+`docs/mockups/instruments/` (approved 13 December 2026), built but for FM's retirement, which waits on the owner (see
+FM below). Every new value is said as its name and value when it changes, has its help in the Info box
+(`web/js/help.js`) and its place on the Move's page for the device; the devices stay 156 dots tall.
+
+| What | Built | The test, and what it measures |
+| --- | --- | --- |
+| PLUCK | WIDTH after DETUNE (the first string to one side, the second to the other; nothing while UNISON is 0, and drawn dim then) and V>TONE after VEL (a hard key's pick brighter). The device is version 2: one from before reads both 0, and its five sounds keep both 0; a new value's own default is 50 %. The panel is 92 dots wider (388), the string's picture taking the width, its knobs 46 dots apart (answer 1). On the Move's page PLAY: DRIVE, VEL, V>TONE, WIDTH. | `insttest`: the sides apart, WIDTH 0 -226 dB, WIDTH 100 % -0.8 dB, WIDTH 100 % with UNISON 0 -226 dB; the share over 3 kHz at velocity 127 against 40, eight plucks each: V>TONE 0 -0.62 dB, V>TONE 100 % +4.74 dB; a project's PLUCK read as version 1: WIDTH and V>TONE 0. |
+| SUB | SPREAD after LEVEL in OSC (the two oscillators apart across the sides, the right through a filter of its own; the sub and the noise in the middle; 0 as before). RESO's last tenth red on its arc: past 90 % the filter's damping falls below nothing and grows with how far it swings, so it rings by itself at its cutoff at a level of its own; at 90 % and under, as before. EACH KEY under the LFO's knobs: on, each key its own LFO begun when it goes down (answer 2); off, one for all. On the Move's page SPREAD on AMP, EACH KEY on LFO. Reported, as asked: none of the four sounds has RESO over 90 % (BASS 25, LEAD 30, PAD 15, PLUCK 35), so none changes. | `insttest`: the sides apart, SPREAD 0 -224 dB, SPREAD 100 % -0.0 dB; the tone at the cutoff (735 Hz), RESO 90 % -40.4 dB, RESO 100 % -25.1 dB; a key struck 0.3 s after the LFO began, its first 30 ms off its note: one LFO -165 cents, EACH KEY -26. The golden renders are as recorded. |
+| DRUM | SWEEP DIR, one bar of two parts under WAVE: DOWN as before, UP starts under the note and rises to it over the sweep's time, as far as SWEEP; the picture's pitch line rises. CLICK, a fourth knob after PAN: a pulse of a few milliseconds at the very start of the hit, no tone of its own (answer 3); a thin white bar at SHAPE's left, as tall as it is loud. Both 0 in old projects and the eight sounds. On the Move's page MORE: WAVE, SWEEP DIR, DRIVE, PAN, CLICK. | `insttest`: the first 20 ms, DOWN 600 Hz, UP 75; from 0.5 s both 220 (the note); CLICK at full, the first 3 ms 11.6 dB over CLICK at 0. |
+
+`held-test` excuses three of them, each for its reason: V>TONE and EACH KEY act only when a key goes down, and WIDTH
+is heard only with UNISON up, which a new PLUCK has at nothing.
+
+Checked on the page: SUB's SPREAD, RESO's red tenth and EACH KEY; PLUCK's wider panel with NYLON loaded (WIDTH dim,
+both 0); DRUM's SWEEP bar and CLICK with SYN KICK on a pad, UP lit and the pitch line rising. The DRUM panel knew a
+sampler's values from a drum's by an 11th value; with DRUM's 13 it asks for a 14th.
+
+FM: not retired; it comes back as a question, as the mock-up asks. `make fmtone-test` (new, `tools/fmtonetest.c`, not in
+`make check`) converts each of FM's five sounds to FM TONE (algorithm 1: A as FM's first modulator with its feedback,
+B1 the second, B2 silent, index as level, two velocity slots, LFO 1 on PITCH), searches 18 values each, and measures
+the worst of six renders (C2, C4, C6 at velocities 100 and 40). The test asks -40 dB; none comes near:
+
+| Sound | Difference in time | Difference in spectrum |
+| --- | --- | --- |
+| E PIANO | -12.4 dB | -21.3 dB |
+| BELL | -0.8 dB | -1.9 dB |
+| FM BASS | -15.9 dB | -26.4 dB |
+| ORGAN | +2.6 dB | -25.4 dB |
+| BRASS | +2.8 dB | -27.5 dB |
+
+Why: FM TONE's DC blocker (about 7 degrees at C2, about -18 dB at best even for a sine), its carrier a sample late
+(about -16 dB at C6), vibrato drifting apart (ORGAN, BRASS), FM's index cap at high notes which FM TONE has not (BELL),
+and envelopes stepped per block against FM's per sample. FM and its sounds are as they were.
+
+Asked of the owner, and answered:
+- PLUCK's INIT: answered 13 December 2026, as built is fine (no INIT sound; the new values' own default 50 %, its
+  five sounds 0).
+- FM: answered 13 December 2026, keep FM. FM and FM TONE both stay; `make fmtone-test` keeps the measurement.
+
+`make check`: all passed.

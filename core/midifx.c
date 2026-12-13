@@ -96,7 +96,7 @@ static void vals(int t, int s, const fd_znote *n, float *v)
     const fd_track *k = &P.t[t];
     memcpy(v, k->mfxp[s], sizeof k->mfxp[s]);
     md_mod(t, k->id_mfx[s], v, FD_INSP);                /* where the track's modulators have them now (docs/DEVICES-PLAN.md 1.2); a lock over that */
-    if (n->clip >= 0 && n->clip < FD_NC && k->id_mfx[s]) {
+    if (n->clip >= 0 && n->clip < FD_NCA && k->id_mfx[s]) {
         const fd_clip *c = &k->clip[n->clip];
         fd_lock ek[FD_NL];
         const int en = c->nl ? m_locks_at(c, n->step, ek, 1) : 0;
@@ -357,12 +357,18 @@ void z_reset(void)
  * the transport is stopped too, at the project's tempo, so the pads still play an arp (1.1) */
 void z_tick(int64_t from, int64_t to)
 {
-    int t, s;
-    for (t = 0; t < FD_NT; t++) {
+    int t;
+    for (t = 0; t < FD_NT; t++)
+        z_tick_one(t, from, to);
+}
+void z_tick_one(int t, int64_t from, int64_t to)
+{
+    int s;
+    {
         const fd_track *k = &P.t[t];
         fd_zout o;
         if (!z_active(t))
-            continue;
+            return;
         memset(&o, 0, sizeof o);
         o.t = t, o.in = ZIN_SELF, o.lane = -1, o.jat = 255;
         q_route(t, &o.own, &o.fars, &o.out);
@@ -2082,6 +2088,16 @@ static float rk_w(int pitch)
 }
 #define RK_KNOCK 0.34f                  /* found by count: under it pendulums a hand's speed apart never meet; at it, WIND gives 9, 19 and 30 notes a second at 2, 4 and 8 turns a second */
 #define RK_SPMAX 6.0f                   /* .. and no knock is harder than six turns a second's */
+/* WIND (docs/mockups/midifx/NOTES.md 3): a pendulum sounds by itself each time it swings through its place of rest, as
+ * hard as it swings: how far out, against its share of the ring. Under RK_WMIN of that it is silent, so WIND falls
+ * quiet; from RK_WFULL it is as hard as can be. Its pick knocks RK_WKNOCK times as hard as CHIMES's, its pendulums
+ * are damped RK_WDAMP (CHIMES's 1.5), and one sounds again no sooner than RK_WCOOL seconds. Found by count against the
+ * five aims (docs/M0-AUDIT.md 181) */
+#define RK_WMIN 0.13f
+#define RK_WFULL 0.75f
+#define RK_WKNOCK 1.4f
+#define RK_WDAMP 3.5f
+#define RK_WCOOL 0.3f
 static void rk_tick(void *st, const float *v, int64_t from, int64_t to, fd_zout *out)
 {
     rk_st *r = st;
@@ -2151,16 +2167,24 @@ static void rk_tick(void *st, const float *v, int64_t from, int64_t to, fd_zout 
                 if (eng != RE_WIND)
                     rk_sound(r, v, m, vel);
                 if (eng >= RE_CHIMES)                   /* the pick knocks it: as far out as RK_KNOCK of its room for each turn a second, whatever its pitch (docs/M0-AUDIT.md 174) */
-                    r->pw[m] += (delta > 0 ? RK_KNOCK : -RK_KNOCK) * (sp > RK_SPMAX ? RK_SPMAX : sp) * rk_w(r->mk[m][0]) / (float)nm;
+                    r->pw[m] += (delta > 0 ? RK_KNOCK : -RK_KNOCK) * (eng == RE_WIND ? RK_WKNOCK : 1.0f) * (sp > RK_SPMAX ? RK_SPMAX : sp) * rk_w(r->mk[m][0]) / (float)nm;
             }
         }
         if (eng >= RE_CHIMES) {                         /* the pendulums swing, each by its pitch; two that meet both sound */
             for (k = 0; k < nm; k++) {
-                const float w = rk_w(r->mk[k][0]);
-                r->pw[k] += (-w * w * r->px[k] - 1.5f * r->pw[k]) * dt;
+                const float w = rk_w(r->mk[k][0]), was = r->px[k];
+                r->pw[k] += (-w * w * r->px[k] - (eng == RE_WIND ? RK_WDAMP : 1.5f) * r->pw[k]) * dt;
                 r->px[k] += r->pw[k] * dt;
                 if (r->cool[k] > 0)
                     r->cool[k] -= dt;
+                if (eng == RE_WIND && (was < 0) != (r->px[k] < 0) && r->cool[k] <= 0) {      /* through its place of rest: it sounds, as hard as it swings */
+                    const float a = sqrtf(r->px[k] * r->px[k] + r->pw[k] * r->pw[k] / (w * w)) * (float)nm;
+                    if (a >= RK_WMIN) {
+                        const float f = (a - RK_WMIN) / (RK_WFULL - RK_WMIN);
+                        rk_sound(r, v, k, (int)(20.0f + 107.0f * (f > 1 ? 1 : f)));
+                        r->cool[k] = RK_WCOOL;
+                    }
+                }
             }
             for (k = 0; k < nm && nm > 1; k++) {
                 const int j = (k + 1) % nm;

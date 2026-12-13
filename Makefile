@@ -302,6 +302,12 @@ build/tools/fd-insttest: tools/insttest.c tools/scenes.h $(ENGINE_SRC) $(wildcar
 	$(TOOL_CC) -o $@ tools/insttest.c $(ENGINE_SRC) -lm
 inst-test: build/tools/fd-insttest
 	@build/tools/fd-insttest
+# can FM TONE play FM's five sounds the same? each converted to the nearest FM TONE sound, both measured (not in check)
+build/tools/fd-fmtonetest: tools/fmtonetest.c $(ENGINE_SRC) $(wildcard core/*.h) core/cmd.def
+	@mkdir -p build/tools
+	$(TOOL_CC) -o $@ tools/fmtonetest.c $(ENGINE_SRC) -lm
+fmtone-test: build/tools/fd-fmtonetest
+	@build/tools/fd-fmtonetest
 build/move/fd-insttest: tools/insttest.c tools/scenes.h $(ENGINE_SRC) $(wildcard core/*.h) core/cmd.def
 	@mkdir -p build/move
 	$(TOOL_CC) -static -o $@ tools/insttest.c $(ENGINE_SRC) -lm

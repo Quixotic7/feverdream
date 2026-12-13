@@ -37,6 +37,7 @@ typedef struct {
     int on, gate, pitch, fstage, astage;
     uint32_t age, mask;
     float vel, ph1, ph2, phs, freq, target, fenv, aenv, ic1, ic2, cut_live;
+    float ic3, ic4, lph, lsh;                           /* SPREAD's right side through a filter of its own; EACH KEY's LFO, from the key going down */
     float lv[SY_NP];
     int fade;                                           /* a voice taken for a new note: the frames left of its fade, 0 none (DEVICES-PLAN 7.5) */
 } syn_voice;
@@ -162,7 +163,7 @@ static int syn_run(void *state, const fd_inctx *x, float *l, float *r, int n)
     s->lfo = lfo;
     for (k = 0; k <= NSV; k++) {                        /* (and the one fading out) */
         syn_voice *v = &s->v[k];
-        float fa, fd, fs, fr, aa, ad, as, ar, cut, res, g, kq, a1, a2, a3, amp, mix, sub, noise, det, pw, glide, pitchmod;
+        float fa, fd, fs, fr, aa, ad, as, ar, cut, res, g, kq, a1, a2, a3, amp, mix, sub, noise, det, pw, glide, pitchmod, spread, gl1 = 1, gr1 = 1, gl2 = 1, gr2 = 1;
         int w1, w2, oct2;
         if (!v->on)
             continue;
@@ -176,6 +177,13 @@ static int syn_run(void *state, const fd_inctx *x, float *l, float *r, int n)
         aa = env_coef(expmap(1, 8000, SP(SY_AA))), ad = env_coef(expmap(1, 8000, SP(SY_AD)));
         as = SP(SY_AS), ar = env_coef(expmap(1, 8000, SP(SY_AR)));
         glide = SP(SY_GLIDE) > 0.001f ? env_coef(expmap(1, 1000, SP(SY_GLIDE))) : 1.0f;
+        if (SP(SY_EACH) >= 0.5f) {                      /* EACH KEY: this key's own LFO, begun when it went down */
+            v->lph += lrate * (float)n / FD_SR;
+            if (v->lph >= 1)
+                v->lph -= 1, v->lsh = frand();
+            lfo = lwave == 0 ? sinf(2 * PI * v->lph) : lwave == 1 ? 4 * fabsf(v->lph - 0.5f) - 1 : lwave == 2 ? (v->lph < 0.5f ? 1.0f : -1.0f) : v->lsh;
+        } else
+            lfo = s->lfo;
         pitchmod = powf(2.0f, lfo * SP(SY_LPITCH) * SP(SY_LPITCH) * 1.0f);
         {
             const float oct = (SP(SY_ENV) * 2 - 1) * v->fenv * 7.0f + SP(SY_KEY) * (float)(v->pitch - 60) / 12.0f
@@ -186,23 +194,29 @@ static int syn_run(void *state, const fd_inctx *x, float *l, float *r, int n)
         }
         res = SP(SY_RES);
         g = tanf(PI * cut / FD_SR);
-        kq = 2.0f - 1.94f * res;
+        kq = res <= 0.9f ? 2.0f - 1.94f * res : 0.254f - (res - 0.9f) * 2.9f;     /* RESO's last tenth: past the mark the filter rings by itself at its cutoff (held at a level of its own below) */
+        spread = SP(SY_SPREAD);
         a1 = 1.0f / (1.0f + g * (g + kq)), a2 = g * a1, a3 = g * a2;
         amp = SP(SY_LEVEL) * SP(SY_LEVEL) * (1 - SP(SY_VEL) + SP(SY_VEL) * v->vel) * 0.5f;
+        if (spread > 0.001f) {                          /* SPREAD: the first oscillator to the left, the second to the right; the sub and the noise in the middle */
+            gl1 = cosf((0.5f - spread * 0.5f) * PI * 0.5f) * 1.41421356f, gr1 = sinf((0.5f - spread * 0.5f) * PI * 0.5f) * 1.41421356f;
+            gl2 = gr1, gr2 = gl1;
+        }
         for (i = 0; i < n; i++) {
-            float f, dt, x, v1, v2, v3;
+            float f, dt, x, v1, v2, v3, o1, o2, xr = 0;
             v->freq += (v->target - v->freq) * glide;
             f = v->freq * pitchmod;
             dt = f / FD_SR;
             v->ph1 += dt;
             if (v->ph1 >= 1) v->ph1 -= 1;
-            x = osc(w1, v->ph1, dt, pw) * (1 - mix);
+            o1 = osc(w1, v->ph1, dt, pw) * (1 - mix);
             {
                 const float dt2 = dt * det * (oct2 >= 0 ? (float)(1 << oct2) : 1.0f / (float)(1 << -oct2));
                 v->ph2 += dt2;
                 if (v->ph2 >= 1) v->ph2 -= 1;
-                x += osc(w2, v->ph2, dt2, pw) * mix;
+                o2 = osc(w2, v->ph2, dt2, pw) * mix;
             }
+            x = o1 + o2;
             if (sub > 0) {
                 v->phs += dt * 0.5f;
                 if (v->phs >= 1) v->phs -= 1;
@@ -210,6 +224,8 @@ static int syn_run(void *state, const fd_inctx *x, float *l, float *r, int n)
             }
             if (noise > 0)
                 x += frand() * noise;
+            if (spread > 0.001f)                        /* (the two sides: the middle as it is, each oscillator to its side) */
+                xr = x + o1 * (gr1 - 1) + o2 * (gr2 - 1), x += o1 * (gl1 - 1) + o2 * (gl2 - 1);
             /* the envelopes */
             if (v->fstage == 0) { v->fenv += (1.2f - v->fenv) * fa; if (v->fenv >= 1) v->fenv = 1, v->fstage = 1; }
             else if (v->fstage == 1) v->fenv += (fs - v->fenv) * fd;
@@ -223,11 +239,29 @@ static int syn_run(void *state, const fd_inctx *x, float *l, float *r, int n)
             v2 = v->ic2 + a2 * v->ic1 + a3 * v3;
             v->ic1 = 2 * v1 - v->ic1;
             v->ic2 = 2 * v2 - v->ic2;
+            if (spread > 0.001f) {                      /* the right side through its own filter */
+                float b1 = a1, b2 = a2, b3 = a3, w3, w1, w2;
+                if (res > 0.9f) {
+                    const float kr = kq + 0.05f * v->ic3 * v->ic3;
+                    b1 = 1.0f / (1.0f + g * (g + kr)), b2 = g * b1, b3 = g * b2;
+                }
+                w3 = xr - v->ic4, w1 = b1 * v->ic3 + b2 * w3, w2 = v->ic4 + b2 * v->ic3 + b3 * w3;
+                v->ic3 = 2 * w1 - v->ic3, v->ic4 = 2 * w2 - v->ic4;
+                xr = w2 * v->aenv * amp;
+            }
+            if (res > 0.9f) {                           /* ringing: the more it swings the more it is damped, so it rings on at a level of its own */
+                const float kr = kq + 0.05f * v->ic1 * v->ic1;
+                a1 = 1.0f / (1.0f + g * (g + kr)), a2 = g * a1, a3 = g * a2;
+            }
             x = v2 * v->aenv * amp;
-            if (v->fade)                                /* taken: down to nothing over TAKE_FADE, then silent */
-                x *= v->fade > 0 ? (float)v->fade-- / TAKE_FADE : 0.0f, v->fade = v->fade ? v->fade : -1;
+            if (spread <= 0.001f)
+                xr = x;
+            if (v->fade) {                              /* taken: down to nothing over TAKE_FADE, then silent */
+                const float fg = v->fade > 0 ? (float)v->fade-- / TAKE_FADE : 0.0f;
+                x *= fg, xr *= fg, v->fade = v->fade ? v->fade : -1;
+            }
             l[i] += x;
-            r[i] += x;
+            r[i] += xr;
         }
         if (v->fade < 0)
             v->on = 0, v->fade = 0;

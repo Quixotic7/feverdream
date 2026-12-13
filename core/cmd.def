@@ -11,7 +11,7 @@
 /* ---- what plays: these change the performance, not the project */
 FD_CMD(NOP,          0,  N0,  "nothing")
 FD_CMD(PLAY,         1,  N0,  "a: 1 play, 0 stop. Play picks up the clips that were playing when it stopped, and no others: a track that was silent stays silent. a 2: every playing clip begins again from its first step")
-FD_CMD(LAUNCH,       2,  NT,  "launch clip c of track t at the next bar; c -1 stops the track. Makes c the track's chosen clip. a: add 1 for at once and not at the bar; 2 for leaving the clock as it is, so that with the clock stopped the clip waits for Play; 4 for only choosing the clip, launching nothing")
+FD_CMD(LAUNCH,       2,  NT,  "launch clip c of track t at its LAUNCH AT (the project's, or the clip's own); c -1 stops the track, at the project's. Makes c the track's chosen clip. a: add 1 for at once; 2 for leaving the clock as it is, so that with the clock stopped the clip waits for Play; 4 for only choosing the clip, launching nothing; 8 for a press of the clip's button or pad, and 16 for its release: what each does is the clip's MODE (TRIGGER starts it, again from its first step while it plays; GATE starts it at the press and stops it at the release; TOGGLE starts it, or stops it while it plays)")
 FD_CMD(SCENE,        3,  N0,  "a: launch that scene on every track; a track with nothing there stops")
 FD_CMD(STOP_ALL,     4,  N0,  "every track stops at the next bar")
 FD_CMD(MIDI_IN,      10, N0,  "a note from outside the engine, as a host's MIDI input gives it. a: its first byte (0x90 on, 0x80 off, with its channel), b: pitch, d: velocity. t: the track the host's player has chosen, or -1. Played by every track that listens for its channel, and by the chosen track if that listens for nothing in particular. Recorded while Record is on")
@@ -20,7 +20,7 @@ FD_CMD(FILL,         11, N0,  "a: 1 while it is on, the steps whose condition is
 FD_CMD(AUDITION,     12, NTC, "step a of the clip sounds once, as it would when played. b: on a kit, that note of the step alone (0: all of them). Nothing is changed")
 FD_CMD(RECORD,       6,  N0,  "a: 1 notes played are written into the playing clips")
 FD_CMD(ARR_MODE,     7,  N0,  "a: 1 the arrangement drives the tracks, 0 the session does")
-FD_CMD(ARR_SEEK,     8,  N0,  "a: the arrangement's playhead to that bar")
+FD_CMD(ARR_SEEK,     8,  N0,  "a: the arrangement's playhead to that bar (d 1: to that sixteenth)")
 FD_CMD(ARR_REC,      9,  N0,  "a: 1 what the session plays is written into the arrangement, bar by bar")
 
 /* ---- the project */
@@ -28,7 +28,7 @@ FD_CMD(TEMPO,        16, N0,  "v: beats a minute, 20 to 300. b 1: the tempo is k
 FD_CMD(MASTER,       17, N0,  "v: the master volume, 0 to 1")
 FD_CMD(KEY,          18, N0,  "a: root note 0 to 11, b: scale")
 FD_CMD(METRONOME,    19, N0,  "a: 1 on")
-FD_CMD(ARR_LOOP,     20, N0,  "a: the loop's first bar, b: how many bars; 0 bars is no loop")
+FD_CMD(ARR_LOOP,     20, N0,  "a: the loop's first bar, b: how many bars; 0 bars is no loop (d 1: both in sixteenths)")
 FD_CMD(SCENE_NAME,   21, N0,  "a: scene; the blob is its name, at most eleven characters")
 FD_CMD(PROJECT_NEW,  22, N0,  "a new project. a: 1 every track empty, 0 the starter tracks")
 FD_CMD(PROJECT_DEMO, 23, N0,  "the demo project")
@@ -62,7 +62,7 @@ FD_CMD(TRACK_TYPE,   47, NT,  "the track becomes a: 0 a synth, 1 a sampler, 2 a 
 /* ---- a clip */
 FD_CMD(NOTE_TOGGLE,  48, NTC, "a: step, b: pitch. A note there is taken out; none there, one is put in")
 FD_CMD(NOTE_SET,     49, NTC, "the note at step a, pitch b (b -1: every note on the step). d: velocity, v: length in steps; under 0 leaves either as it is")
-FD_CMD(TRIG_SET,     50, NTC, "step a's trig. b: 0 chance, 1 condition, 2 ratchet, 3 function, 4 amount, 5 slide (1 on), 6 muted (1: the step is passed over, keeping what is on it). d: the value")
+FD_CMD(TRIG_SET,     50, NTC, "step a's trig (a kit under LANES: chance, condition and ratchet are the chosen pad's, or pad's when given, on its note there; with no note of it there, the step's). b: 0 chance, 1 condition, 2 ratchet, 3 function, 4 amount, 5 slide (1 on), 6 muted (1: the step is passed over, keeping what is on it). d: the value")
 FD_CMD(CLIP_LEN,     51, NTC, "a: the clip's length in steps")
 FD_CMD(CLIP_OP,      52, NTC, "a: 0 emptied, and no longer one of the track's clips; 1 doubled; 2 every note put on its step exactly; 3 emptied, and kept as a clip. Kept for undo first")
 FD_CMD(CLIP_NAME,    53, NTC, "the blob is the clip's name, at most eleven characters; empty takes it away")
@@ -99,7 +99,7 @@ FD_CMD(PAD_SWAP,     76, NT,  "kit pads a and b change places: what each holds, 
 FD_CMD(PAD_COPY,     77, NT,  "kit pad b becomes a copy of pad a: its device, values, routing and sound, as devices of its own. What b held is let go; undo brings it back")
 
 /* ---- a sequencer's playing written out as plain steps (docs/M0-AUDIT.md 52) */
-FD_CMD(BAKE,         78, NTC, "what track t's sequencer plays of clip c over a bars (1 to 16) becomes the clip's own notes: sixteenth steps, forward, that long, with no chance, ratchet, condition, function or live function left to play twice. A kit's lanes follow the clip again; under TUMBLE the track's sequencer becomes STEP and the polygon is kept. Refused when it plays nothing. Result: the notes written")
+FD_CMD(BAKE,         78, NTC, "what track t's sequencer plays of clip c over a bars (1 to 16) becomes the clip's own notes (b 1: what leaves its MIDI effects that are switched on, which are then switched off, the notes and that one step of undo; refused when none is on): sixteenth steps, forward, that long, with no chance, ratchet, condition, function or live function left to play twice. A kit's lanes follow the clip again; under TUMBLE the track's sequencer becomes STEP and the polygon is kept. Refused when it plays nothing. Result: the notes written")
 
 /* ---- a note taken hold of in an editor (docs/M0-AUDIT.md 56) */
 FD_CMD(NOTE_MOVE,    79, NTC, "the note at step a, pitch b goes elsewhere, with its velocity and length. d: where it starts, in parts of a step from the clip's first step, twenty-four to a step (it belongs to the step it starts in, or to the next one when it starts within a quarter of a step before it). v: its pitch. Refused where a note of that pitch is on that step already, or the step holds all it can. A step with nothing on it takes the trig values of the step the note left")
@@ -153,5 +153,13 @@ FD_CMD(MIDI_CTL,    107, N0,  "the control channel, a: 1 to 16. MIDI from outsid
 FD_CMD(LANE_MODE,    108, NTC, "how the locks of parameter a of device d play in clip c, its lane. b: 0 TRIG, as ever: a lock is taken by its step's notes and held to the next trig; 1 STEP: it plays by itself, for its own step only, then the device's own value again; 2 HOLD: by itself, until the next lock; 3 GLIDE: by itself, in a line from each lock to the next and from the loop's last round to its first. Sixteen lanes a clip may play by themselves. Kept for undo first. A value turned while Record is on and its clip plays (PARAM_SET) sets its lane to GLIDE, or HOLD for one that moves in steps, when it was TRIG")
 FD_CMD(ARR_LANE,     109, NT,  "track t's lanes on the timeline: its mixer's moves, played when the arrangement plays. A point is a value of parameter b (0 level, 1 pan, 2 send A, 3 send B, 4 mute: v 1 muted) at d sixteenths from the timeline's start, sixteen to a bar. a: 0 a point put there at v, or moved to v; 1 the point there taken out; 2 every point of parameter b taken out (b -1: of every lane). A value moves in a line from point to point; the mute jumps. Points are also written by the engine: while the session is recorded into the arrangement (ARR_REC), a move of the track's mixer (PARAM_SET with b -1) or of its mute (TRACK_MUTE) puts a point where the timeline's clock is, and takes out the older points it passes over. Result: how many points the track has")
 
-/* ---- a step's value let go (docs/M0-AUDIT.md 164). The newest command */
+/* ---- a step's value let go (docs/M0-AUDIT.md 164) */
 FD_CMD(STEP_UNSET,   110, NTC, "value b of step a of clip c back to the track's own, as a step never set has it. b: 0 chance, 1 condition, 2 ratchet, 3 function and its amount, 4 amount, 5 slide, 6 mute; 7 velocity, 8 length, 9 offset: those three of the step's notes (d: of that pitch alone; -1: every note of the step), and the step's own of them, kept where it has no note, gone")
+
+/* ---- how clips launch, and a scene's row moved about (docs/mockups/session/NOTES.md). The newest commands */
+FD_CMD(SCENE_OP,     111, N0,  "scene a's row. b: 0 remembered, its name and its clip on every track; 1 made the row remembered, a track whose remembered slot was empty emptied here; 2 an empty row put under it, the rows below moving down one (refused when the sixteenth holds a clip or a name); 3 taken out, its clips with it, the rows below moving up one (a clip of it that plays stopped first). A clip that moves with its row plays on; the arrangement's items follow their clips. 1 to 3 each a step of undo")
+FD_CMD(LAUNCH_AT,    112, N0,  "the project's LAUNCH AT, a: 0 at once, 1 the next beat, 2 the next bar. When a clip, a scene, a track's stop and STOP ALL take effect. A step of undo")
+FD_CMD(CLIP_LAUNCH,  113, NTC, "how clip c launches. a: 0 MODE (b: 0 TRIGGER, 1 GATE, 2 TOGGLE); 1 LAUNCH AT (b: 0 as the project, 1 at once, 2 the next beat, 3 the next bar); 2 FOLLOW (b: 0 nothing, 1 stop, 2 play again, 3 the next clip, 4 the clip before, 5 the first, 6 the last, 7 any clip, 8 any other clip); 3 AFTER, b times round, 1 to 64. Kept for undo first")
+FD_CMD(ARR_LAY,      114, NT,  "clip d on the timeline from sixteenth a for b sixteenths, v sixteenths into the clip (0: from its start), trimming what it covers. A step of undo. Result: its place, or -1")
+FD_CMD(ARR_EDIT,     115, NT,  "the item that covers sixteenth a. b: 0 moved to start at d; 1 made d sixteenths long; 2 its left edge moved to d, what is heard at every sixteenth kept; 3 split in two at d; 4 a copy laid straight after it; 5 taken out; 6 made its own, playing a copy of its clip that is its alone; 7 linked to its session clip again, its own clip let go. A split or a copy of an item with a clip of its own has one too. A step of undo. Result: its place (6: its own clip's slot)")
+FD_CMD(ARR_VIEW,     116, NT,  "how track t's lanes show on the timeline. a: 0 folded away (b 1) or shown (b 0; a track that shows none then shows LEVEL); 1 lane b (0 level, 1 pan, 2 send A, 3 send B, 4 mute) shown (d 1) or not (d 0); 2 lane b's height, d dots, 18 to 72. Kept with the project; no step of undo")

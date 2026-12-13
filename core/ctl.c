@@ -1138,7 +1138,8 @@ static float trig_get(const fd_clip *c, int s, int id)
 {
     int idx[FD_CHORD];
     const int n = m_step_notes(c, s, idx);
-    const fd_trig *g = &c->t[s];
+    fd_trig tg;
+    const fd_trig *g = m_trig_eff(T(), c, s, &tg);      /* (a kit under LANES: the chosen pad's) */
     switch (id) {
     case TG_MICRO: return n ? c->n[idx[0]].micro : 0;
     case TG_RATCH: return g->ratch;
@@ -4637,6 +4638,7 @@ static void scene_launch(int sc)
     say(any ? "Scene %d queued" : "Scene %d: all clips stop", sc + 1);
 }
 
+static int16_t g_sess_held[32];                         /* a session pad held on a clip it launched: one more than its track * 16 + clip; its release is the clip's (a GATE's stops it) */
 static void session_pad(int pad, int vel)
 {
     const int t = pad % 8, sc = C.scene_top + 3 - pad / 8;
@@ -4674,13 +4676,28 @@ static void session_pad(int pad, int vel)
         say("Track %d stops", t + 1);
         return;
     }
-    if (dbl(&C.last_pad_click, &C.t_pad_click, pad)) {  /* the same thing sooner: launched now */
-        cmd(FC_LAUNCH, t, sc, 3, 0, 0, 0);
-        say("Clip %d now", sc + 1);
-    } else {
-        cmd(FC_LAUNCH, t, sc, 2, 0, 0, 0);
-        say(Q.playing ? "Clip %d queued" : "Clip %d", sc + 1);
+    {                                                   /* a press of the clip: what it does is its MODE (docs/mockups/session/NOTES.md 2) */
+        const int was = Q.tr[t].clip == sc && Q.tr[t].queued == -1 && Q.playing;
+        if (pad >= 0 && pad < 32)
+            g_sess_held[pad] = (int16_t)(t * 16 + sc + 1);
+        if (dbl(&C.last_pad_click, &C.t_pad_click, pad)) {      /* the same thing sooner: launched now */
+            cmd(FC_LAUNCH, t, sc, 3 | 8, 0, 0, 0);
+            say(Q.tr[t].queued == -2 ? "Track %d stops" : "Clip %d now", Q.tr[t].queued == -2 ? t + 1 : sc + 1);
+        } else {
+            cmd(FC_LAUNCH, t, sc, 2 | 8, 0, 0, 0);
+            if (was && Q.tr[t].queued == -2)
+                say("Track %d stops", t + 1);
+            else
+                say(Q.playing ? "Clip %d queued" : "Clip %d", sc + 1);
+        }
     }
+}
+static void session_pad_up(int pad)
+{
+    if (pad < 0 || pad >= 32 || !g_sess_held[pad])
+        return;
+    cmd(FC_LAUNCH, (g_sess_held[pad] - 1) / 16, (g_sess_held[pad] - 1) % 16, 2 | 16, 0, 0, 0);
+    g_sess_held[pad] = 0;
 }
 
 static void session_step_down(int i)
@@ -6925,6 +6942,7 @@ static void pad_press(int pad, int v)
 }
 static void pad_up(int pad)
 {
+    session_pad_up(pad);
     if (stut_pad_up(pad))
         return;
     if (C.padpitch[pad] >= 0 && g_press[pad])

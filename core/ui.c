@@ -79,7 +79,8 @@ static void steps_row_at(gfx *s, int y, int ph)
     int i;
     for (i = 0; i < 16; i++) {
         const int st = page * 16 + i, x = i * 8;
-        const fd_trig *g = &c->t[st];
+        fd_trig tg;
+        const fd_trig *g = m_trig_eff(&P.t[t], c, st, &tg);      /* (a kit under LANES: the chosen pad's) */
         const int on = c_step_on(t, c, st), locks = m_step_locks(c, st);
         if (i % 4 == 0)
             g_hl(s, x + 1, y + 9, 5, 1);

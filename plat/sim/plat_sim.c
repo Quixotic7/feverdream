@@ -204,7 +204,7 @@ int main(int argc, char **argv)
                 if (q.arr >> t & 1) n += snprintf(got + n, sizeof got - (size_t)n, "arr:%d,", t + 1);
             for (t = 0; t < 8; t++)
                 for (k = 0; k < 16 && n < 380; k++)
-                    if (q.clip[t] >> k & 1) n += snprintf(got + n, sizeof got - (size_t)n, "clip:%d.%d,", t + 1, k + 1);
+                    if (FD_DIRTY_HAS(q, t, k)) n += snprintf(got + n, sizeof got - (size_t)n, "clip:%d.%d,", t + 1, k + 1);
             if (n) got[n - 1] = 0;
             else strcpy(got, "-");
             if (strcmp(a, "?") && strcmp(a, got)) {

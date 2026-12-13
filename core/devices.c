@@ -46,6 +46,7 @@ static const char *const LGRIDS[] = { "1/4", "1/8", "1/16", "1/32" };
 static const char *const GRATES[] = { "1/4D", "1/4", "1/8D", "1/8", "1/16D", "1/8T", "1/16", "1/16T", "1/32" };      /* (longest first; the dotted ones since version 2: core/store.c moves an older RATE) */
 #define L PF_LOCK
 
+static const char *const SY_EACHW[] = { "OFF", "ON" };       /* SUB's EACH KEY: one LFO for all, or one a key */
 static const fd_param SYN_PAR[SY_NP] = {
     { SY_WAVE1, "Oscillator 1 Wave", "WAVE 1", K_CHOICE, 0, 3, 0, 0, 0, PIC_WAVE1, L, WAVES },
     { SY_WAVE2, "Oscillator 2 Wave", "WAVE 2", K_CHOICE, 0, 3, 0, 0, 0, PIC_WAVE2, L, WAVES },
@@ -74,13 +75,15 @@ static const fd_param SYN_PAR[SY_NP] = {
     { SY_LPITCH, "LFO to Pitch", "LFO PITCH", K_CONT, 0, 100, 0, CV_LIN, U_PCT, PIC_LPITCH, L, 0 },
     { SY_LCUT, "LFO to Filter", "LFO CUTOFF", K_CONT, 0, 100, 0, CV_LIN, U_PCT, PIC_LCUT, L, 0 },
     { SY_PW, "Pulse Width", "PULSE W", K_CONT, 5, 95, 0.5f, CV_LIN, U_PCT, PIC_PW, L, 0 },
+    { SY_SPREAD, "Oscillator Spread", "SPREAD", K_CONT, 0, 100, 0, CV_LIN, U_PCT, PIC_PAN, L, 0 },
+    { SY_EACH, "LFO Each Key", "EACH KEY", K_CHOICE, 0, 1, 0, 0, 0, PIC_LRATE, L, SY_EACHW },
 };
 static const fd_page SYN_PAGE[] = {
     { "MAIN", 8, { SY_CUT, SY_RES, SY_ENV, SY_FD, SY_WAVE1, SY_DETUNE, SY_AR, SY_LEVEL } },
     { "OSC", 8, { SY_WAVE1, SY_WAVE2, SY_OCT2, SY_DETUNE, SY_MIX, SY_SUB, SY_NOISE, SY_GLIDE } },
     { "FILTER", 8, { SY_CUT, SY_RES, SY_ENV, SY_KEY, SY_FA, SY_FD, SY_FS, SY_FR } },
-    { "AMP", 6, { SY_AA, SY_AD, SY_AS, SY_AR, SY_VEL, SY_LEVEL } },
-    { "LFO", 5, { SY_LRATE, SY_LWAVE, SY_LPITCH, SY_LCUT, SY_PW } },
+    { "AMP", 7, { SY_AA, SY_AD, SY_AS, SY_AR, SY_VEL, SY_LEVEL, SY_SPREAD } },
+    { "LFO", 6, { SY_LRATE, SY_LWAVE, SY_LPITCH, SY_LCUT, SY_PW, SY_EACH } },
 };
 static const fd_dev SYN_DEV = { "SUB", "Sub synth", SYN_PAR, SY_NP, SYN_PAGE, 5, 0 };
 
@@ -123,10 +126,12 @@ static const fd_param PL_PAR[PL_NP] = {
     { PL_DRIVE, "Drive", "DRIVE", K_CONT, 0, 100, 0, CV_LIN, U_PCT, PIC_BAR, L, 0 },
     { PL_VEL, "Velocity Amount", "VELOCITY", K_CONT, 0, 100, 0.7f, CV_LIN, U_PCT, PIC_VEL, L, 0 },
     { PL_LEVEL, "Level", "LEVEL", K_CONT, 0, 100, 0.75f, CV_LIN, U_PCT, PIC_LEVEL, L, 0 },
+    { PL_WIDTH, "Second String Width", "WIDTH", K_CONT, 0, 100, 0.5f, CV_LIN, U_PCT, PIC_PAN, L, 0 },
+    { PL_VTONE, "Velocity to Tone", "V>TONE", K_CONT, 0, 100, 0.5f, CV_LIN, U_PCT, PIC_VEL, L, 0 },
 };
 static const fd_page PL_PAGE[] = {
     { "MAIN", 8, { PL_TONE, PL_DAMP, PL_DECAY, PL_POS, PL_UNISON, PL_DETUNE, PL_RELEASE, PL_LEVEL } },
-    { "PLAY", 2, { PL_DRIVE, PL_VEL } },
+    { "PLAY", 4, { PL_DRIVE, PL_VEL, PL_VTONE, PL_WIDTH } },
 };
 static const fd_dev PL_DEV = { "PLUCK", "Plucked string", PL_PAR, PL_NP, PL_PAGE, 2, 0 };
 /* MULTI, the multisample player (multi.c, docs/M0-AUDIT.md 101): eight values, one page, a knob each. Which instrument
@@ -656,6 +661,7 @@ static const fd_page EV_PAGE[] = {
 #undef EVPP
 #undef EVOP
 static const fd_dev EVIL_DEV = { "EVIL GENIUS", "Evil Genius", EV_PAR, EV_NP, EV_PAGE, 12, 1 };     /* (its front item: the brain in its jar) */
+static const char *const DR_SDIRW[] = { "DOWN", "UP" };      /* DRUM's sweep: falling to the note, or rising to it */
 static const fd_param DR_PAR[DR_NP] = {
     { DR_WAVE, "Tone Wave", "WAVE", K_CHOICE, 0, 3, 0, 0, 0, PIC_WAVE1, L, DWAVES },
     { DR_PITCH, "Pitch", "PITCH", K_INT, 24, 108, 36, 0, U_NONE, PIC_TUNE, L, 0 },
@@ -668,10 +674,12 @@ static const fd_param DR_PAR[DR_NP] = {
     { DR_DRIVE, "Drive", "DRIVE", K_CONT, 0, 100, 0, CV_LIN, U_PCT, PIC_BAR, L, 0 },
     { DR_PAN, "Pan", "PAN", K_CONT, -100, 100, 0.5f, CV_BI, U_PAN, PIC_PAN, L, 0 },
     { DR_LEVEL, "Level", "LEVEL", K_CONT, 0, 100, 0.8f, CV_LIN, U_PCT, PIC_LEVEL, L, 0 },
+    { DR_SDIR, "Sweep Direction", "SWEEP DIR", K_CHOICE, 0, 1, 0, 0, 0, PIC_BAR, L, DR_SDIRW },
+    { DR_CLICK, "Click", "CLICK", K_CONT, 0, 100, 0, CV_LIN, U_PCT, PIC_LEVEL, L, 0 },
 };
 static const fd_page DR_PAGE[] = {
     { "MAIN", 8, { DR_PITCH, DR_SWEEP, DR_SWEEPT, DR_DECAY, DR_NOISE, DR_NDECAY, DR_NTONE, DR_LEVEL } },
-    { "MORE", 3, { DR_WAVE, DR_DRIVE, DR_PAN } },
+    { "MORE", 5, { DR_WAVE, DR_SDIR, DR_DRIVE, DR_PAN, DR_CLICK } },      /* (SWEEP DIR after WAVE, CLICK after PAN, as on the panel) */
 };
 static const fd_dev DR_DEV = { "DRUM", "Drum synth", DR_PAR, DR_NP, DR_PAGE, 2, 0 };
 
@@ -1538,7 +1546,7 @@ static const fd_devtype TYPES[] = {
     { DT_TUMBLE, 1, CAT_SEQ, &TUM_DEV, 0, 1, 0, 0, 1, 0, 0, SQ_TUMBLE, "tumble", &Q_TUMBLE, 0, 0 },
     { DT_SUB, 1, CAT_INSTRUMENT, &SYN_DEV, 1, 0, 0, 1, 1, 8, 1, EN_SUB, "sub", 0, 0, 0 },
     { DT_FM, 1, CAT_INSTRUMENT, &FM_DEV, 1, 0, 0, 1, 1, 8, 1, EN_FM, "fm", 0, 0, 0 },
-    { DT_PLUCK, 1, CAT_INSTRUMENT, &PL_DEV, 1, 0, 0, 1, 1, 8, 1, EN_PLUCK, "pluck", 0, 0, 0 },
+    { DT_PLUCK, 2, CAT_INSTRUMENT, &PL_DEV, 1, 0, 0, 1, 1, 8, 1, EN_PLUCK, "pluck", 0, 0, 0 },
     { DT_MULTI, 1, CAT_INSTRUMENT, &MULTI_DEV, 1, 0, 0, 1, 2, 16, 1, EN_MULTI, "multi", 0, 0, 0 },
     { DT_ZONES, 1, CAT_INSTRUMENT, &ZONES_DEV, 1, 0, 0, 1, 2, 16, 1, EN_ZONES, "zones", 0, 0, 0 },     /* (its cost: MULTI's, until fd-bench says) */
     { DT_JUNE, 1, CAT_INSTRUMENT, &JUNE_DEV, 1, 0, 0, 1, 1, 6, 1, EN_JUNE, "june", 0, 0, 0 },           /* fd-bench on the Move: 11.5 us a note, about 92 us (3 % of a block) with all six sounding */

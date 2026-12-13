@@ -65,7 +65,7 @@ static void sync_begin(fd_job *j)
         j->dirty.all = 1;
     j->any = j->dirty.all || j->dirty.project || j->dirty.track || j->dirty.arr;
     for (t = 0; t < FD_NT; t++)
-        j->any |= j->dirty.clip[t] != 0;
+        j->any |= FD_DIRTY_ANY(j->dirty, t) != 0;
     if (j->dirty.all) {
         range(j, 0, sizeof(fd_project));
         return;
@@ -78,8 +78,8 @@ static void sync_begin(fd_job *j)
             range(j, at, upto);
         if ((j->dirty.track | j->dirty.arr) & (1u << t))        /* .. and after: its arrangement, its devices' ids */
             range(j, at + tail, sizeof(fd_track) - tail);
-        for (c = 0; c < FD_NC; c++)
-            if (j->dirty.clip[t] & (1u << c))
+        for (c = 0; c < FD_NCA; c++)
+            if (FD_DIRTY_HAS(j->dirty, t, c))
                 range(j, at + upto + (size_t)c * sizeof(fd_clip), sizeof(fd_clip));
     }
 }

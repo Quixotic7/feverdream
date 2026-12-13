@@ -181,6 +181,40 @@ static const char *name_of(int key)
     return b[at];
 }
 
+static double zc_hz(long a, long b)                     /* how fast it crosses zero there, as a frequency */
+{
+    long i, n = 0;
+    for (i = a + 1; i < b && i < nout; i++)
+        n += (OUT[i - 1] < 0) != (OUT[i] < 0);
+    return n * SR / (2.0 * (double)(b - a));
+}
+static double peak_of(const float *x, long a, long b)
+{
+    double p = 0;
+    long i;
+    for (i = a; i < b && i < nout; i++)
+        p = fabs(x[i]) > p ? fabs(x[i]) : p;
+    return p;
+}
+static double side_db(long a, long b)                   /* how far apart the two sides are: their difference against their sum, in dB */
+{
+    double d = 0, m = 0;
+    long i;
+    for (i = a; i < b && i < nout; i++)
+        d += (OUT[i] - OUTR[i]) * (OUT[i] - OUTR[i]), m += (OUT[i] + OUTR[i]) * (OUT[i] + OUTR[i]);
+    return 10 * log10((d + 1e-20) / (m + 1e-20));
+}
+static double top_db(long from)                         /* the share of the sound over 3 kHz, in dB */
+{
+    double hi = 0, all = 0;
+    int k;
+    spectrum(from);
+    for (k = 1; k < NF / 2; k++) {
+        const double pw = FRE[k] * FRE[k] + FIM[k] * FIM[k];
+        all += pw, hi += k * SR / NF > 3000 ? pw : 0;
+    }
+    return 10 * log10((hi + 1e-30) / (all + 1e-30));
+}
 int main(void)
 {
     char d[240];
@@ -299,6 +333,104 @@ int main(void)
         ok("DRUM: a pad struck again while it rings makes no tick", jump < usual * 2.5, "the biggest step from one sample to the next: %.4f at the second hit, %.4f in the sound itself", jump, usual);
     }
 
+
+    {   /* DRUM (docs/mockups/instruments/NOTES.md): SWEEP DOWN falls to the note, UP rises to it; CLICK at the very start */
+        double dn[2], up[2], c0, c1, after;
+        float *q;
+        w_new();
+        K(FC_TRACK_TYPE, 1, -1, -1, TY_KIT, 0, 0, 0);
+        w_padsrc(1, 0, SRC_DRUM, 0);
+        q = P.t[1].slot[0].d;
+        q[DR_WAVE] = 0, q[DR_PITCH] = 57, q[DR_SWEEP] = 0.5f, q[DR_SWEEPT] = 0.5f, q[DR_NOISE] = 0, q[DR_DECAY] = 1, q[DR_DRIVE] = 0, q[DR_LEVEL] = 0.8f, q[DR_PAN] = 0.5f, q[DR_CLICK] = 0;
+        for (k = 0; k < 2; k++) {
+            q[DR_SDIR] = (float)k;
+            nout = 0, K(FC_PAD, 1, -1, -1, 36, 100, 0, 0), rec(0.7);
+            (k ? up : dn)[0] = zc_hz(0, 882), (k ? up : dn)[1] = zc_hz(22050, 30870);
+            K(FC_PAD, 1, -1, -1, 36, 0, 0, 0), nout = 0, rec(3.0);
+        }
+        ok("DRUM: SWEEP DOWN falls to its note, UP starts under it and rises to it", dn[0] > dn[1] * 1.5 && up[0] < up[1] / 1.5 && fabs(up[1] / 220 - 1) < 0.03 && fabs(dn[1] / 220 - 1) < 0.03,
+           "the first 20 ms: DOWN %.0f Hz, UP %.0f; from 0.5 s: %.0f and %.0f (the note: 220)", dn[0], up[0], dn[1], up[1]);
+        q[DR_SDIR] = 0, q[DR_SWEEP] = 0, q[DR_PITCH] = 45;
+        for (k = 0; k < 2; k++) {
+            q[DR_CLICK] = k ? 1.0f : 0.0f;
+            nout = 0, K(FC_PAD, 1, -1, -1, 36, 100, 0, 0), rec(0.3);
+            if (k) c1 = peak_of(OUT, 0, 132), after = peak_of(OUT, 441, 13230); else c0 = peak_of(OUT, 0, 132);
+            K(FC_PAD, 1, -1, -1, 36, 0, 0, 0), nout = 0, rec(3.0);
+        }
+        ok("DRUM: CLICK at full is a click at the hit's start, and gone by 10 ms", 20 * log10(c1 / (c0 + 1e-9)) > 10, "the first 3 ms peak %.1f dB over CLICK at 0; the body from 10 ms peaks at %.3f",
+           20 * log10(c1 / (c0 + 1e-9)), after);
+    }
+
+    {   /* PLUCK (docs/mockups/instruments/NOTES.md): WIDTH sets the second string apart across the sides; V>TONE a hard key brighter */
+        static const int id[4] = { PL_UNISON, PL_WIDTH, PL_VTONE, PL_DECAY };
+        static const float w0[4] = { 0.6f, 0, 0, 0.6f }, w1[4] = { 0.6f, 1, 0, 0.6f }, solo[4] = { 0, 1, 0, 0.6f }, v0[4] = { 0, 0, 0, 0.6f }, v1[4] = { 0, 0, 1, 0.6f };
+        double a, b, c, t0[2], t1[2];
+        own(&E_PLUCK, DT_PLUCK, 57, 100, id, w0, 4, 1.0), a = side_db(0, nout);
+        own(&E_PLUCK, DT_PLUCK, 57, 100, id, w1, 4, 1.0), b = side_db(0, nout);
+        own(&E_PLUCK, DT_PLUCK, 57, 100, id, solo, 4, 1.0), c = side_db(0, nout);
+        ok("PLUCK: WIDTH sets the second string apart; at 0, or with no second string, both sides are one", a < -100 && b > -12 && c < -100,
+           "the sides apart: WIDTH 0 %.0f dB, WIDTH 100%% %.1f dB, WIDTH 100%% with UNISON 0 %.0f dB", a, b, c);
+        t0[0] = t0[1] = t1[0] = t1[1] = 0;
+        for (k = 0; k < 8; k++) {                       /* (each pluck a burst of noise of its own: eight of each, the mean) */
+            own(&E_PLUCK, DT_PLUCK, 57, 40, id, v0, 4, 1.0), t0[0] += top_db(0) / 8;
+            own(&E_PLUCK, DT_PLUCK, 57, 127, id, v0, 4, 1.0), t0[1] += top_db(0) / 8;
+            own(&E_PLUCK, DT_PLUCK, 57, 40, id, v1, 4, 1.0), t1[0] += top_db(0) / 8;
+            own(&E_PLUCK, DT_PLUCK, 57, 127, id, v1, 4, 1.0), t1[1] += top_db(0) / 8;
+        }
+        ok("PLUCK: V>TONE at full, a hard key's pick is brighter; at 0 only louder", fabs(t0[1] - t0[0]) < 1.5 && t1[1] - t1[0] > t0[1] - t0[0] + 3,
+           "the share over 3 kHz, velocity 127 against 40: V>TONE 0 %+.2f dB, V>TONE 100%% %+.2f dB", t0[1] - t0[0], t1[1] - t1[0]);
+    }
+
+    {   /* SUB (docs/mockups/instruments/NOTES.md): SPREAD, RESO's last tenth ringing, EACH KEY */
+        double sp0, sp1, r9, r10, off, each;
+        w_new();
+        w_engine(1, EN_SUB, 0);
+        w_set(1, DV_SOUND, SY_MIX, 0.5f), w_set(1, DV_SOUND, SY_SUB, 0), w_set(1, DV_SOUND, SY_NOISE, 0), w_set(1, DV_SOUND, SY_DETUNE, 0.4f);
+        w_set(1, DV_SOUND, SY_LPITCH, 0), w_set(1, DV_SOUND, SY_LCUT, 0), w_set(1, DV_SOUND, SY_AS, 1), w_set(1, DV_SOUND, SY_CUT, 0.9f), w_set(1, DV_SOUND, SY_RES, 0.2f);
+        for (k = 0; k < 2; k++) {
+            w_set(1, DV_SOUND, SY_SPREAD, k ? 1.0f : 0.0f);
+            nout = 0, K(FC_PAD, 1, -1, -1, 48, 100, 0, 0), rec(0.6);
+            *(k ? &sp1 : &sp0) = side_db(8820, nout);
+            K(FC_PAD, 1, -1, -1, 48, 0, 0, 0), nout = 0, rec(2.0);
+        }
+        ok("SUB: SPREAD sets the two oscillators apart across the sides; at 0 the sides are one", sp0 < -100 && sp1 > -12, "the sides apart: SPREAD 0 %.0f dB, SPREAD 100%% %.1f dB", sp0, sp1);
+        w_set(1, DV_SOUND, SY_SPREAD, 0), w_set(1, DV_SOUND, SY_CUT, 0.5f), w_set(1, DV_SOUND, SY_ENV, 0.5f), w_set(1, DV_SOUND, SY_KEY, 0);
+        for (k = 0; k < 2; k++) {                       /* (the cutoff: 30 Hz x 600 to the half, 735 Hz) */
+            w_set(1, DV_SOUND, SY_RES, k ? 1.0f : 0.9f);
+            nout = 0, K(FC_PAD, 1, -1, -1, 36, 100, 0, 0), rec(0.6);
+            *(k ? &r10 : &r9) = level_at(8820, tone_hz(8820, 735));
+            K(FC_PAD, 1, -1, -1, 36, 0, 0, 0), nout = 0, rec(2.0);
+        }
+        ok("SUB: RESO past 90% rings by itself at its cutoff", r10 - r9 > 12, "the tone at the cutoff: RESO 90%% %.1f dB, RESO 100%% %.1f dB", r9, r10);
+        w_set(1, DV_SOUND, SY_RES, 0.2f), w_set(1, DV_SOUND, SY_CUT, 0.9f), w_set(1, DV_SOUND, SY_MIX, 0), w_set(1, DV_SOUND, SY_LRATE, 0.3f), w_set(1, DV_SOUND, SY_LPITCH, 0.3f);
+        for (k = 0; k < 2; k++) {                       /* a key struck 0.3 s after the LFO began: off, it starts part way through the swing; on, at its start */
+            w_set(1, DV_SOUND, SY_EACH, (float)k);
+            w_set(1, DV_SOUND, SY_LWAVE, 0);
+            nout = 0, rec(0.3), nout = 0;
+            K(FC_PAD, 1, -1, -1, 57, 100, 0, 0), rec(0.05);
+            *(k ? &each : &off) = 1200 * log2(zc_hz(0, 1323) / 220);
+            K(FC_PAD, 1, -1, -1, 57, 0, 0, 0), nout = 0, rec(2.0);
+        }
+        ok("SUB: EACH KEY, a key's LFO begins when it goes down", fabs(each) < fabs(off) / 3, "a key's first 30 ms off its note: one LFO %+.0f cents, EACH KEY %+.0f", off, each);
+    }
+
+    {   /* an old project's PLUCK (version 1): WIDTH and V>TONE 0, as it sounded; and a drum's SWEEP DIR and CLICK 0 */
+        size_t tn = 0;
+        char *txt, *at, key[32];
+        const fd_cmd kk = { FC_PROJECT_LOAD, 0, 0, -1, -1, -1, -1, 0, 0, 0, 0 };
+        fd_reply r;
+        w_new();
+        w_engine(1, EN_PLUCK, 0);
+        w_set(1, DV_SOUND, PL_WIDTH, 0.7f), w_set(1, DV_SOUND, PL_VTONE, 0.6f);
+        txt = st_to_text(&P, &tn);
+        snprintf(key, sizeof key, "\"type\":%d,\"ver\":2", DT_PLUCK);
+        if ((at = strstr(txt, key)))
+            at[strlen(key) - 1] = '1';
+        fd_cmd_apply(&kk, (const uint8_t *)txt, (int)strlen(txt), &r);
+        free(txt);
+        ok("PLUCK: an old project's opens with WIDTH and V>TONE at 0, as it sounded", at && P.t[1].synth[PL_WIDTH] == 0 && P.t[1].synth[PL_VTONE] == 0,
+           "read as version 1: WIDTH %.2f, V>TONE %.2f", (double)P.t[1].synth[PL_WIDTH], (double)P.t[1].synth[PL_VTONE]);
+    }
     {   /* STRUM: as loud as the others (docs/DEVICES-PLAN.md 7.5: six keys at 127 peak near -6.5 dB) */
         static const int keys[6] = { 40, 47, 52, 56, 59, 64 };
         double p = 0;

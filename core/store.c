@@ -246,8 +246,8 @@ static void write_head(FILE *f, const fd_project *p)
     if (p->col)
         fprintf(f, ",\"col\":%d", p->col & 15);
     fprintf(f, ",\"midi\":2,\"ctlch\":%d", p->ctlch ? p->ctlch : 16);     /* (MIDI From and Monitor for notes, as Live's: a file without it is read as before) */
-    fprintf(f, ",\"bpm\":%.2f,\"master\":%.4f,\"root\":%d,\"scale\":%d,\"metro\":%d,\"speech\":%d,\"trk\":%d,\"loopa\":%d,\"loopn\":%d,\"nextid\":%u,\n\"devices\":[", (double)p->bpm,
-            (double)p->master, p->root, p->scale, p->metro, p->speech, p->trk, p->loop_a, p->loop_n, (unsigned)p->next_id);
+    fprintf(f, ",\"bpm\":%.2f,\"master\":%.4f,\"root\":%d,\"scale\":%d,\"metro\":%d,\"launch\":%d,\"speech\":%d,\"trk\":%d,\"loop\":[%u,%u],\"nextid\":%u,\n\"devices\":[", (double)p->bpm,
+            (double)p->master, p->root, p->scale, p->metro, p->launch, p->speech, p->trk, (unsigned)p->loop_a, (unsigned)p->loop_n, (unsigned)p->next_id);
     for (i = 0; i < n; i++) {
         fprintf(f, "%s\n", i ? "," : "");
         write_dev(f, &in[i], 0, -1, 0);
@@ -354,10 +354,11 @@ static void write_track(FILE *f, const fd_project *p, int t)
             }
         }
     }
-    fprintf(f, "\"arr\":[");                           /* the arrangement: bar, bars, clip for each item */
+    fprintf(f, "\"items\":[");                         /* the arrangement: sixteenth, sixteenths, clip, sixteenths into the clip, for each item */
     for (i = 0; i < k->na; i++)
-        fprintf(f, "%s%d,%d,%d", i ? "," : "", k->arr[i].bar, k->arr[i].len, k->arr[i].clip);
+        fprintf(f, "%s%u,%d,%d,%d", i ? "," : "", (unsigned)k->arr[i].at, k->arr[i].len, k->arr[i].clip, k->arr[i].off);
     fprintf(f, "],");
+    fprintf(f, "\"aview\":[%d,%d,%d,%d,%d,%d,%d],", k->alshow, k->alfold, k->alh[0], k->alh[1], k->alh[2], k->alh[3], k->alh[4]);      /* how its lanes show: which, folded, their heights */
     if (k->napt) {                                      /* its lanes on the timeline: sixteenth, which of the mixer's, value for each point */
         fprintf(f, "\"alane\":[");
         for (i = 0; i < k->napt; i++)
@@ -388,6 +389,9 @@ static void write_clip(FILE *f, const fd_clip *q, int c)
                 wstr(f, q->name);
                 fprintf(f, "%s\"i\":%d,\"speed\":%d,\"feel\":%d,\"dir\":%d,\"pages\":%d,\"la\":%d,\"len\":%d,", ",",
                         c, q->speed, q->feel, q->dir, q->pages, q->la, q->len);
+                fprintf(f, "\"mode\":%d,\"lat\":%d,\"fol\":%d,\"after\":%d,", q->mode, q->lat, q->fol, q->after);
+                if (c >= FD_NC)                         /* an own clip: the session clip it was made from */
+                    fprintf(f, "\"src\":%d,", q->src);      /* how it launches: always written, since a file without it is read as TOGGLE */
                 for (i = 0; i < FD_NLANE; i++)
                     if (q->lane[i].len || q->lane[i].speed || q->lane[i].dir)
                         break;
@@ -412,8 +416,12 @@ static void write_clip(FILE *f, const fd_clip *q, int c)
                     fprintf(f, "],");
                 }
                 fprintf(f, "\"notes\":[");
-                for (i = 0; i < q->nn; i++)
-                    fprintf(f, "%s[%d,%d,%d,%d,%d]", i ? "," : "", q->n[i].step, q->n[i].micro, q->n[i].pitch, q->n[i].vel, q->n[i].len);
+                for (i = 0; i < q->nn; i++) {
+                    fprintf(f, "%s[%d,%d,%d,%d,%d", i ? "," : "", q->n[i].step, q->n[i].micro, q->n[i].pitch, q->n[i].vel, q->n[i].len);
+                    if (q->n[i].nch != 100 - q->t[q->n[i].step].chance || q->n[i].cond != q->t[q->n[i].step].cond || q->n[i].nrt != q->t[q->n[i].step].ratch - 1)      /* its own chance, condition and ratchet (a kit's pad's under LANES), where they are not its step's: a note read without them takes its step's */
+                        fprintf(f, ",%d,%d,%d", NOTE_CHANCE(&q->n[i]), q->n[i].cond, NOTE_RATCH(&q->n[i]));
+                    fprintf(f, "]");
+                }
                 fprintf(f, "],\"trigs\":[");
                 for (s = 0; s < FD_NS; s++) {
                     const fd_trig *g = &q->t[s];
@@ -453,7 +461,7 @@ static void write_json(FILE *f, const fd_project *p)
         fprintf(f, "%s\n{", t ? "," : "");
         write_track(f, p, t);
         fprintf(f, ",\n\"clips\":[");
-        for (c = 0; c < FD_NC; c++)
+        for (c = 0; c < FD_NCA; c++)
             if (p->t[t].clip[c].used) {
                 fprintf(f, "%s\n", first ? "" : ",");
                 write_clip(f, &p->t[t].clip[c], c);
@@ -494,9 +502,9 @@ char *st_delta_text(const fd_project *p, const fd_dirty *d, uint32_t rev, size_t
         for (t = 0, any = 0; t < FD_NT; t++)
             if ((d->arr & (1u << t)) && !(d->track & (1u << t))) {
                 int i;
-                fprintf(f, "%s{\"t\":%d,\"arr\":[", any++ ? "," : ",\n\"arrs\":[", t);
+                fprintf(f, "%s{\"t\":%d,\"items\":[", any++ ? "," : ",\n\"arrs\":[", t);
                 for (i = 0; i < p->t[t].na; i++)
-                    fprintf(f, "%s%d,%d,%d", i ? "," : "", p->t[t].arr[i].bar, p->t[t].arr[i].len, p->t[t].arr[i].clip);
+                    fprintf(f, "%s%u,%d,%d,%d", i ? "," : "", (unsigned)p->t[t].arr[i].at, p->t[t].arr[i].len, p->t[t].arr[i].clip, p->t[t].arr[i].off);
                 fprintf(f, "],\"alane\":[");
                 for (i = 0; i < p->t[t].napt; i++)
                     fprintf(f, "%s%d,%d,%.4f", i ? "," : "", p->t[t].apt[i].pos, p->t[t].apt[i].param, (double)p->t[t].apt[i].v);
@@ -505,8 +513,8 @@ char *st_delta_text(const fd_project *p, const fd_dirty *d, uint32_t rev, size_t
         if (any)
             fprintf(f, "]");
         for (t = 0, any = 0; t < FD_NT; t++)
-            for (c = 0; c < FD_NC; c++)
-                if (d->clip[t] & (1u << c)) {
+            for (c = 0; c < FD_NCA; c++)
+                if (FD_DIRTY_HAS(*d, t, c)) {
                     fprintf(f, "%s\n{\"t\":%d,\"clip\":", any++ ? "," : ",\n\"clips\":[", t);
                     if (p->t[t].clip[c].used)
                         write_clip(f, &p->t[t].clip[c], c);
@@ -995,6 +1003,8 @@ static void read_values(const jn *d, const fd_devtype *ty, float *out, int cap)
     g_sc_ms = -1;
     if (scold)
         sc_old(out);
+    if (ty->type == DT_PLUCK && cap > PL_VTONE && jnum(d, "ver", 1) < 2)
+        out[PL_WIDTH] = 0, out[PL_VTONE] = 0;           /* a PLUCK from before WIDTH and V>TONE: both strings in the middle, a hard key only louder, as it was */
     if (ty->type == DT_SCALE && cap > 4 && jnum(d, "ver", 1) < 2)
         out[4] = 1;                                     /* a SCALE from before the nearest note: PULL DOWN, so it plays as it did (docs/reviews/DECISIONS.md) */
     if (ty->type == DT_GRIII && cap > 10 && jnum(d, "ver", 1) < 2)
@@ -1156,7 +1166,7 @@ static void moved_refs(fd_project *p, int kit, int e)
         fd_track *k = &p->t[t];
         if (g_ret[e].t >= 0 && g_ret[e].t != t)
             continue;
-        for (c = 0; c < FD_NC && !kit; c++) {
+        for (c = 0; c < FD_NCA && !kit; c++) {
             fd_clip *q = &k->clip[c];
             for (i = 0; i < q->nl && i < FD_NL; i++)
                 if (q->l[i].inst == g_ret[e].id && g_ret[e].id)
@@ -1187,7 +1197,7 @@ static void retire_refs(fd_project *p, int kit)
             fd_track *k = &p->t[t];
             if (g_ret[e].t >= 0 && g_ret[e].t != t)
                 continue;
-            for (c = 0; c < FD_NC && !kit; c++) {
+            for (c = 0; c < FD_NCA && !kit; c++) {
                 fd_clip *q = &k->clip[c];
                 for (i = 0, n = 0; i < q->nl && i < FD_NL; i++) {
                     fd_lock l = q->l[i];
@@ -1384,7 +1394,7 @@ static void migrate_v1(fd_project *p)
     int t, c, i, j, n;
     for (t = 0; t < FD_NT; t++) {
         fd_track *k = &p->t[t];
-        for (c = 0; c < FD_NC; c++) {
+        for (c = 0; c < FD_NCA; c++) {
             fd_clip *q = &k->clip[c];
             if (!q->used || !q->nl)
                 continue;
@@ -1449,7 +1459,7 @@ static void locks_fix(fd_project *p)
 {
     int t, c, i;
     for (t = 0; t < FD_NT; t++)
-        for (c = 0; c < FD_NC; c++) {
+        for (c = 0; c < FD_NCA; c++) {
             fd_clip *q = &p->t[t].clip[c];
             for (i = 0; i < q->nl && i < FD_NL; i++) {
                 fd_lock *l = &q->l[i];
@@ -1512,7 +1522,7 @@ static void mod_ids_fix(fd_project *p)
             for (i = 0; i < k->nmap; i++)
                 if (k->map[i].inst == id)
                     k->map[i].inst = k->id_mod[s];
-            for (c = 0; c < FD_NC; c++)
+            for (c = 0; c < FD_NCA; c++)
                 for (i = 0; i < k->clip[c].nl; i++)
                     if (k->clip[c].l[i].inst == id)
                         k->clip[c].l[i].inst = k->id_mod[s];
@@ -1543,12 +1553,19 @@ static int parse(fd_project *p, char *text, long sz)
     jstr(root, "name", p->name, sizeof p->name);
     p->bpm = (float)jnum(root, "bpm", 120), p->master = (float)jnum(root, "master", 0.8);
     p->root = (uint8_t)jnum(root, "root", 0) % 12, p->scale = (uint8_t)jnum(root, "scale", 1) % FD_NSCALE;
+    i = (int)jnum(root, "launch", LAT_BAR), p->launch = (uint8_t)(i >= 0 && i < LAT_N ? i : LAT_BAR);       /* (a file before it: NEXT BAR, as the page launched then) */
     p->metro = (uint8_t)jnum(root, "metro", 0), p->speech = (uint8_t)jnum(root, "speech", 0) % 3;
     g_midi_old = jnum(root, "midi", 0) < 2;
     i = (int)jnum(root, "ctlch", 16), p->ctlch = (uint8_t)(i >= 1 && i <= 16 ? i : 16);
     p->trk = (uint8_t)jnum(root, "trk", 0) % FD_NT;
     p->col = (uint8_t)jnum(root, "col", 0) & 15;
-    p->loop_a = (uint16_t)jnum(root, "loopa", 0), p->loop_n = (uint16_t)jnum(root, "loopn", 0);
+    {                                                   /* the loop, in sixteenths; a file before, in bars */
+        double lv[2] = { 0, 0 };
+        if (jarr(jget(root, "loop"), lv, 2) == 2)
+            p->loop_a = (uint32_t)(lv[0] < 0 ? 0 : lv[0]), p->loop_n = (uint32_t)(lv[1] < 0 ? 0 : lv[1]);
+        else
+            p->loop_a = (uint32_t)jnum(root, "loopa", 0) * 16, p->loop_n = (uint32_t)jnum(root, "loopn", 0) * 16;
+    }
     for (x = jget(root, "scenes") ? jget(root, "scenes")->child : 0, i = 0; x && i < FD_NC; x = x->next, i++)
         if (x->type == 's') {
             int k;
@@ -1569,7 +1586,7 @@ static int parse(fd_project *p, char *text, long sz)
     for (tk = jget(root, "tracks") ? jget(root, "tracks")->child : 0; tk && t < FD_NT; tk = tk->next, t++) {
         fd_track *k = &p->t[t];
         m_track_init(k, t, (int)jnum(tk, "type", k->type) % TY_N);
-        for (i = 0; i < FD_NC; i++)
+        for (i = 0; i < FD_NCA; i++)
             k->clip[i].used = 0;
         jstr(tk, "name", k->name, sizeof k->name);
         jstr(tk, "dname", k->dname, sizeof k->dname);
@@ -1649,13 +1666,16 @@ static int parse(fd_project *p, char *text, long sz)
         } else
             read_devices(p, t, jget(tk, "devices")), m_lay_fix(k);
         m_insert_pack(k), m_mfx_pack(k), m_mod_pack(k);
-        {
-            double av[FD_NARR * 3];
-            const int an = jarr(jget(tk, "arr"), av, FD_NARR * 3);
-            int ai;
+        {                                               /* the arrangement: in sixteenths; a file before, in bars */
+            double av[FD_NARR * 4];
+            int ai, an;
             k->na = 0;
-            for (ai = 0; ai + 2 < an; ai += 3)
-                m_arr_put(k, (int)av[ai], (int)av[ai + 1], (int)av[ai + 2]);
+            if (jget(tk, "items"))
+                for (an = jarr(jget(tk, "items"), av, FD_NARR * 4), ai = 0; ai + 3 < an; ai += 4)
+                    m_arr_lay(k, (int)av[ai], (int)av[ai + 1], (int)av[ai + 2], (int)av[ai + 3]);
+            else
+                for (an = jarr(jget(tk, "arr"), av, FD_NARR * 3), ai = 0; ai + 2 < an; ai += 3)
+                    m_arr_put(k, (int)av[ai] * 16, (int)av[ai + 1] * 16, (int)av[ai + 2]);
         }
         {                                               /* its lanes on the timeline */
             static double pv[FD_NAPT * 3];
@@ -1664,6 +1684,21 @@ static int parse(fd_project *p, char *text, long sz)
             k->napt = 0;
             for (pi = 0; pi + 2 < pn; pi += 3)
                 m_apt_set(k, (int)pv[pi], (int)pv[pi + 1], (float)pv[pi + 2]);
+        }
+        {                                               /* how they show; a file before: each lane with points shows, at 18 dots */
+            double vv[7];
+            int vi;
+            if (jarr(jget(tk, "aview"), vv, 7) == 7) {
+                k->alshow = (uint8_t)((int)vv[0] & 31), k->alfold = (uint8_t)(vv[1] != 0);
+                for (vi = 0; vi <= MX_LMUTE; vi++)
+                    k->alh[vi] = (uint8_t)(vv[2 + vi] < 18 ? 18 : vv[2 + vi] > 72 ? 72 : vv[2 + vi]);
+            } else {
+                k->alshow = 0, k->alfold = 0;
+                for (vi = 0; vi < k->napt; vi++)
+                    k->alshow |= (uint8_t)(1u << (k->apt[vi].param % (MX_LMUTE + 1)));
+                for (vi = 0; vi <= MX_LMUTE; vi++)
+                    k->alh[vi] = 18;
+            }
         }
         n = fmt == 1 ? jarr(jget(tk, "synth"), v, SY_NP) : 0;
         for (i = 0; i < n; i++)
@@ -1683,7 +1718,7 @@ static int parse(fd_project *p, char *text, long sz)
         for (x = jget(tk, "clips") ? jget(tk, "clips")->child : 0; x; x = x->next) {
             const int ci = (int)jnum(x, "i", -1);
             fd_clip *c;
-            if (ci < 0 || ci >= FD_NC)
+            if (ci < 0 || ci >= FD_NCA)
                 continue;
             c = &k->clip[ci];
             m_clip_init(c);
@@ -1691,6 +1726,12 @@ static int parse(fd_project *p, char *text, long sz)
             c->used = 1;
             c->speed = (uint8_t)jnum(x, "speed", 5) & 7, c->feel = (uint8_t)jnum(x, "feel", 0) & 1;
             c->dir = (uint8_t)jnum(x, "dir", 0) % DIR_N;
+            {                                           /* how it launches; a clip from before it: TOGGLE, what a press did then (docs/mockups/session/NOTES.md, answer 1) */
+                const int mo = (int)jnum(x, "mode", CM_TOGGLE), la = (int)jnum(x, "lat", CL_PROJ), fo = (int)jnum(x, "fol", CF_NONE), af = (int)jnum(x, "after", 1);
+                c->mode = (uint8_t)(mo >= 0 && mo < CM_N ? mo : CM_TOGGLE), c->lat = (uint8_t)(la >= 0 && la < CL_N ? la : CL_PROJ);
+                c->fol = (uint8_t)(fo >= 0 && fo < CF_N ? fo : CF_NONE), c->after = (uint8_t)(af < 1 ? 1 : af > 64 ? 64 : af);
+                c->src = (uint8_t)((int)jnum(x, "src", 0) % FD_NC);
+            }
             c->pages = (uint16_t)jnum(x, "pages", 1), c->la = (uint16_t)jnum(x, "la", 0), c->len = (uint16_t)jnum(x, "len", 16);
             if (c->la >= FD_NPAGE) c->la = 0;
             if (c->len < 1 || c->len > (FD_NPAGE - c->la) * 16) c->len = 16;
@@ -1737,14 +1778,28 @@ static int parse(fd_project *p, char *text, long sz)
             for (y = jget(x, "notes") ? jget(x, "notes")->child : 0; y; y = y->next)
                 if (jarr(y, v, 5) == 5 && c->nn < FD_NN && v[0] >= 0 && v[0] < FD_NS) {
                     fd_note *q = &c->n[c->nn++];
+                    double w[8];
                     q->step = (uint8_t)v[0], q->micro = (int8_t)v[1], q->pitch = (uint8_t)v[2] & 127;
                     q->vel = (uint8_t)v[3], q->len = (uint16_t)(v[4] < 1 ? 1 : v[4]);
+                    if (jarr(y, w, 8) == 8) {               /* its own chance, condition and ratchet */
+                        const int ch = (int)w[5], rt = (int)w[7];
+                        q->nch = (uint8_t)(100 - (ch < 1 ? 1 : ch > 100 ? 100 : ch)), q->cond = (uint8_t)((int)w[6] % FD_NCOND), q->nrt = (uint8_t)((rt < 1 ? 1 : rt > 8 ? 8 : rt) - 1);
+                    } else
+                        q->nrt = 255;                       /* (none written: its step's, once the steps are read) */
                 }
             for (y = jget(x, "trigs") ? jget(x, "trigs")->child : 0; y; y = y->next)
                 if (jarr(y, v, 7) == 7 && v[0] >= 0 && v[0] < FD_NS) {
                     fd_trig *g = &c->t[(int)v[0]];
                     g->chance = (uint8_t)v[1], g->cond = (uint8_t)v[2] % FD_NCOND, g->ratch = (uint8_t)(v[3] < 1 ? 1 : v[3]);
                     g->func = (uint8_t)v[4] % FN_N, g->amt = (int8_t)v[5], g->flags = (uint8_t)v[6];
+                }
+            {                                           /* a note with no values of its own written takes its step's: an old project plays as it did */
+                int ni;
+                for (ni = 0; ni < c->nn; ni++)
+                    if (c->n[ni].nrt == 255) {
+                        const fd_trig *g = &c->t[c->n[ni].step];
+                        c->n[ni].nch = (uint8_t)(100 - g->chance), c->n[ni].cond = g->cond, c->n[ni].nrt = (uint8_t)(g->ratch - 1);
+                    }
                 }
             for (y = jget(x, "ghosts") ? jget(x, "ghosts")->child : 0; y; y = y->next)
                 if (jarr(y, v, 4) == 4 && v[0] >= 0 && v[0] < FD_NS) {
@@ -1766,6 +1821,7 @@ static int parse(fd_project *p, char *text, long sz)
         }
         if (!k->clip[k->clip_sel].used)
             k->clip[k->clip_sel].used = 1;
+        m_own_drop(k);                                  /* an own clip no item plays is let go */
     }
     {                                                   /* no id is ever given twice: the next one is past every one the file holds */
         fd_inst in[FD_NINST];
@@ -2169,7 +2225,7 @@ int st_missing(const fd_project *p, int t, const char *role, int at, char *out, 
  * written: what is not there was left out (past a limit, or a place that does not exist), what differs was clamped or
  * changed on the way in. A key the file has and the writer leaves out is only a loss when its value is not nothing (0,
  * "", []: the writer leaves those out). Items of a list are found by what they are: a clip by "i", a device by its
- * role, place and kind; a list of lists (notes, trigs, locks, maps) as a bag, each found once; "arr" in threes. A
+ * role, place and kind; a list of lists (notes, trigs, locks, maps) as a bag, each found once; "items" in fours. A
  * trig as the engine's default is never written, so is never missing. */
 typedef struct { char *buf; int len, cap, lines, lost, changed, unread; } ck_out;
 static void ck_line(ck_out *o, const char *fmt, ...) __attribute__((format(printf, 2, 3)));
@@ -2245,7 +2301,7 @@ static void ck_walk(ck_out *o, const jn *a, const jn *b, char *path, int plen, i
 static void ck_list(ck_out *o, const jn *a, const jn *b, char *path, int plen)
 {
     const jn *x, *y, *first = a->child;
-    const int arr = plen >= 4 && !strcmp(path + plen - 4, ".arr"), trigs = plen >= 6 && !strcmp(path + plen - 6, ".trigs");
+    const int arr = plen >= 6 && !strcmp(path + plen - 6, ".items"), trigs = plen >= 6 && !strcmp(path + plen - 6, ".trigs");
     char raw[96];
     int nb = 0, i;
     for (y = b->child; y; y = y->next)
@@ -2289,22 +2345,23 @@ static void ck_list(ck_out *o, const jn *a, const jn *b, char *path, int plen)
         int missed = 0, total = 0;
         const jn *ex = 0;
         uint8_t *used = calloc((size_t)nb + 1, 1);
-        if (arr) {                                      /* (arr is flat: bar, bars, clip; each three found in the three written) */
+        if (arr) {                                      /* (items is flat: sixteenth, sixteenths, clip, start in it; each four found in the four written) */
             int k;
             for (x = a->child; x; x = x->next)
                 total++;
-            total /= 3;
-            for (x = a->child; x && x->next && x->next->next; x = x->next->next->next) {
+            total /= 4;
+            for (x = a->child; x && x->next && x->next->next && x->next->next->next; x = x->next->next->next->next) {
                 int found = 0;
-                for (y = b->child, k = 0; y && y->next && y->next->next && !found; y = y->next->next->next, k++)
-                    if (!(used && used[k]) && ck_num_same(x->num, y->num) && ck_num_same(x->next->num, y->next->num) && ck_num_same(x->next->next->num, y->next->next->num))
+                for (y = b->child, k = 0; y && y->next && y->next->next && y->next->next->next && !found; y = y->next->next->next->next, k++)
+                    if (!(used && used[k]) && ck_num_same(x->num, y->num) && ck_num_same(x->next->num, y->next->num) && ck_num_same(x->next->next->num, y->next->next->num)
+                        && ck_num_same(x->next->next->next->num, y->next->next->next->num))
                         found = 1, used ? used[k] = 1 : 0;
                 if (!found && !missed++)
                     ex = x;
             }
             if (missed) {
                 o->lost += missed;
-                ck_line(o, "left out: %s: %d of %d items as written, the first at bar %g (%g bars, clip %g)", path, missed, total, ex->num, ex->next->num, ex->next->next->num);
+                ck_line(o, "left out: %s: %d of %d items as written, the first at sixteenth %g (%g sixteenths, clip %g)", path, missed, total, ex->num, ex->next->num, ex->next->next->num);
             }
             free(used);
             return;
@@ -2354,6 +2411,20 @@ static void ck_walk(ck_out *o, const jn *a, const jn *b, char *path, int plen, i
                 continue;
             y = jget(b, key);
             n = snprintf(path + plen, (size_t)(255 - plen), "%s%s", plen ? "." : "", key);
+            if (!y && (!strcmp(key, "arr") || !strcmp(key, "loopa") || !strcmp(key, "loopn")) && jget(b, !strcmp(key, "arr") ? "items" : "loop")) {
+                if (!strcmp(key, "arr")) {               /* a file from before the timeline went by sixteenths: its items in bars, read as sixteenths */
+                    const jn *it = jget(b, "items"), *z;
+                    int na = 0, nb = 0;
+                    for (z = x->child; z; z = z->next)
+                        na++;
+                    for (z = it->child; z; z = z->next)
+                        nb++;
+                    if (nb / 4 < na / 3)
+                        o->lost += na / 3 - nb / 4, ck_line(o, "left out: %s: %d of %d items as written (read in sixteenths)", path, na / 3 - nb / 4, na / 3);
+                }
+                path[plen] = 0;
+                continue;
+            }
             if (!y) {
                 if (!ck_nothing(x))
                     o->unread++, ck_line(o, "not read: %s  %s", path, ck_raw(x, ra, 80));

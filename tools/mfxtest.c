@@ -522,7 +522,7 @@ int main(void)
     /* its patterns go with the project and with a preset */
     fresh();
     {
-        fd_project q;
+        static fd_project q;                            /* (a project is megabytes: not on the stack) */
         size_t tn = 0, pn = 0;
         char *text, *pre;
         ADD(0, MZ_ARP), BLOB(0, 0, 4, 7), BLOB(0, 0, 16 + 4, -12);
@@ -853,10 +853,46 @@ int main(void)
         PAD(0, 60, 100), PAD(0, 64, 100), PAD(0, 67, 100), run(0.05);
         PAD(0, 60, 0), PAD(0, 64, 0), PAD(0, 67, 0);
         k = nev, run(10.0), lfo = count_ons(k, -1);
-        snprintf(d, sizeof d, "in 5 s at 1, 2, 4, 8 turns a second: WIND %d %d %d %d; CHIMES %d %d %d %d; STRUM %d %d %d %d; WIND under its LFO alone, 10 s: %d", n[0][0], n[0][1], n[0][2], n[0][3],
-                 n[1][0], n[1][1], n[1][2], n[1][3], strum[0], strum[1], strum[2], strum[3], lfo);
-        ok("RAKE WIND: its pendulums meet from two turns a second, and more the faster", n[0][1] >= 3 && n[0][2] > n[0][1] && n[0][3] >= n[0][2], d);
+        snprintf(d, sizeof d, "in 5 s at 1, 2, 4, 8 turns a second: CHIMES %d %d %d %d; STRUM %d %d %d %d",
+                 n[1][0], n[1][1], n[1][2], n[1][3], strum[0], strum[1], strum[2], strum[3]);
+        (void)lfo;
+
         ok("RAKE CHIMES: more than the pick's own notes, from two turns a second", n[1][1] > strum[1] && n[1][2] > strum[2] && n[1][3] > strum[3], d);
+    }
+
+    {   /* WIND (docs/mockups/midifx/NOTES.md 3): a pendulum sounds by itself each time it swings through its place of rest,
+         * as hard as it swings; measured against the five aims, by the count of docs/M0-AUDIT.md 174 */
+        static const int milli[3] = { 500, 2000, 8000 };
+        int k, i, at, cnt[3], top[3], early, late, lfo, ltop;
+        for (k = 0; k < 3; k++) {
+            fresh();
+            ADD(0, MZ_RAKE), SETV(0, 0, 0, 3), SETV(0, 0, 3, 0);      /* WIND, no friction */
+            PAD(0, 60, 100), PAD(0, 64, 100), PAD(0, 67, 100), run(0.05);
+            PAD(0, 60, 0), PAD(0, 64, 0), PAD(0, 67, 0);
+            at = nev;
+            BLOB(0, 0, 1, milli[k]), BLOB(0, 0, 0, 1), run(5.0), cnt[k] = count_ons(at, -1), top[k] = 0;
+            for (i = at; i < nev; i++)
+                if ((EV[i].st & 0xF0) == 0x90 && EV[i].d2 > top[k])
+                    top[k] = EV[i].d2;
+        }
+        BLOB(0, 0, 2, 1), run(0.02);                    /* (8 turns a second) stopped dead */
+        at = nev, run(4.0), early = count_ons(at, -1);
+        at = nev, run(4.0), late = count_ons(at, -1);
+        fresh();
+        ADD(0, MZ_RAKE), SETV(0, 0, 0, 3), SETV(0, 0, 8, 1.0f);       /* the LFO alone, at full depth */
+        PAD(0, 60, 100), PAD(0, 64, 100), PAD(0, 67, 100), run(0.05);
+        PAD(0, 60, 0), PAD(0, 64, 0), PAD(0, 67, 0);
+        at = nev, run(10.0), lfo = count_ons(at, -1), ltop = 0;
+        for (i = at; i < nev; i++)
+            if ((EV[i].st & 0xF0) == 0x90 && EV[i].d2 > ltop)
+                ltop = EV[i].d2;
+        snprintf(d, sizeof d, "notes a second at half a turn %.1f (strongest %d), at 2 turns %.1f (%d), at 8 turns %.1f (%d); stopped: %d in the first 4 s, %d after; the LFO alone: %.1f a second (%d)",
+                 cnt[0] / 5.0, top[0], cnt[1] / 5.0, top[1], cnt[2] / 5.0, top[2], early, late, lfo / 10.0, ltop);
+        ok("RAKE WIND: half a turn a second, 1 to 3 notes a second, none stronger than 45", cnt[0] >= 5 && cnt[0] <= 15 && top[0] <= 45, d);
+        ok("RAKE WIND: 2 turns a second, 7 to 11 notes a second", cnt[1] >= 35 && cnt[1] <= 55, d);
+        ok("RAKE WIND: 8 turns a second, 25 to 35 a second, the strongest 127", cnt[2] >= 125 && cnt[2] <= 175 && top[2] == 127, d);
+        ok("RAKE WIND: the pick stopped, the notes thin out and end within 4 seconds", early > 0 && late == 0, d);
+        ok("RAKE WIND: the LFO alone at full depth, at least a note a second", lfo >= 10, d);
     }
     fresh();
     {

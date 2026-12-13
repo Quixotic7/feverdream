@@ -46,7 +46,7 @@ EXPORT float *w_state(void)
         s[15] += (float)(m_in_scale(60 + c) ? 1 << c : 0);
     /* (256 times the project's colour, 0 to 15, rides on the same number: docs/M0-AUDIT.md 100) */
     /* .. and what the host knows of its jacks: 16 it knows its way out, 32 that is its own speaker; 64 it knows its way in, 128 that is its own microphone */
-    s[8] = (float)(Q.arr + 2 * Q.rec + 4 * (P.metro ? 1 : 0) + 8 * Q.arec + (rc_jack(0) >= 0 ? 16 : 0) + (rc_jack(0) == 0 ? 32 : 0) + (rc_jack(1) >= 0 ? 64 : 0) + (rc_jack(1) == 0 ? 128 : 0) + 256 * (P.col & 15)), s[9] = (float)Q.abar, s[10] = P.loop_a, s[11] = P.loop_n, s[12] = q_arr_frac();
+    s[8] = (float)(Q.arr + 2 * Q.rec + 4 * (P.metro ? 1 : 0) + 8 * Q.arec + (rc_jack(0) >= 0 ? 16 : 0) + (rc_jack(0) == 0 ? 32 : 0) + (rc_jack(1) >= 0 ? 64 : 0) + (rc_jack(1) == 0 ? 128 : 0) + 256 * (P.col & 15) + (Q.fill ? 4096 : 0) + 8192 * (P.launch % LAT_N)), s[9] = (float)(Q.apos / 16), s[10] = (float)P.loop_a, s[11] = (float)P.loop_n, s[12] = q_arr_frac();      /* (the loop in sixteenths) */
     for (t = 0; t < FD_NT; t++) {
         float *o = s + 16 + t * TS;
         int used = 0;
@@ -123,7 +123,7 @@ EXPORT float *w_live(int t, int c)
     if (P.t[t].type == TY_KIT || P.t[t].type == TY_SAMPLER)     /* a sampler's first is where its newest note is reading the sound (the chosen pad's): 0..1, -1 none */
         g_live[0] = d_smp_pos(t, m_cur_slot(&P.t[t]));
     if (P.t[t].type == TY_AUDIO) {
-        const int au = P.t[t].clip[c & (FD_NC - 1)].au;
+        const int au = P.t[t].clip[(c >= 0 && c < FD_NCA ? c : 0)].au;
         g_live[0] = d_loop_pos(t), g_live[1] = au ? (float)d_sample_secs(t, au - 1) : 0, g_live[2] = (float)Q.tr[t].clip;
     }
     {   /* the recorder, whatever is chosen: its state (rec.c: 0 nothing, 1 waiting for its bar, 2 recording, 3 ending at the bar, 4 and 5 being put away),
@@ -204,7 +204,7 @@ EXPORT uint8_t *w_wave_in(int t, int c, int from, int to)
 }
 EXPORT uint8_t *w_wave(int t, int c)
 {
-    const int au = P.t[t].type == TY_AUDIO ? P.t[t].clip[c & (FD_NC - 1)].au : 1;
+    const int au = P.t[t].type == TY_AUDIO ? P.t[t].clip[(c >= 0 && c < FD_NCA ? c : 0)].au : 1;
     const int slot = P.t[t].type == TY_KIT ? m_cur_slot(&P.t[t]) : P.t[t].type == TY_AUDIO ? (au ? au - 1 : 0) : P.t[t].type == TY_SYNTH && P.t[t].engine == EN_ELASTI ? (g_wplace >= 0 ? g_wplace : el_place(P.t[t].synth)) : 0, n = au ? d_sample_frames(t, slot) : 0;     /* (a kit: the chosen pad's chosen layer. An ELASTICAT: the one of its sounds its SAMPLE value names) */
     int i;
     if (!au) {
@@ -239,7 +239,7 @@ int w_tele(int t, int c, int from, int to, float load, uint8_t *out, int cap)
     int at = 4;
     g_wplace = c < 0 ? -1 : ((c >> 8) & 31) - 1;        /* above the clip's number: the place of an ELASTICAT's sixteen whose outline is wanted, and one; none: the one it reads */
     c = c < 0 ? 0 : c & 0xff;
-    t = t < 0 ? 0 : t >= FD_NT ? FD_NT - 1 : t, c = c >= FD_NC ? FD_NC - 1 : c;
+    t = t < 0 ? 0 : t >= FD_NT ? FD_NT - 1 : t, c = c >= FD_NCA ? FD_NCA - 1 : c;
     if (cap < 4 + (int)sizeof(float) * (188 + FD_NINS + 1 + 36 + 12 + 2 * FD_SCOPE + 2 + FD_NBALL * 4) + FD_NLANE * 8 + 132 + 96 + (int)sizeof(float) * EL_VIEW + 4 * FD_NOWV + 4 + FD_NMFX * FD_ZMON + FD_NMFX * FD_ZVIEW + FD_NMOD * FD_MOVIEW + 4 + (int)sizeof(float) * TELE_DEV_MAX)
         return 0;
     out[0] = 132, out[1] = out[2] = out[3] = 0;
@@ -346,7 +346,7 @@ static uint8_t g_lanes[FD_NLANE * 8];
 EXPORT uint8_t *w_lanes(int t, int c)
 {
     const fd_track *k = &P.t[t & (FD_NT - 1)];
-    const fd_clip *cl = &k->clip[c & (FD_NC - 1)];
+    const fd_clip *cl = &k->clip[(c >= 0 && c < FD_NCA ? c : 0)];
     int l;
     for (l = 0; l < FD_NLANE; l++) {
         uint8_t *o = g_lanes + l * 8;
