@@ -269,12 +269,40 @@ int main(void)
     ok("SEQ: STEPS", fm1_view() == FM1_V_STEPS);
     shot("04-steps");
     /* STEPS: SELECT the bank; a knob with no step held is the track's own for new steps, with one held the step's */
-    turn(FM1_E_SELECT, 1);
+    /* NOTES (first on a melodic track): a step held, K2 adds a note over the lowest, turned back it goes */
+    {
+        const int s5 = C.spage[C.trk] * 16 + 5;
+        ev(FM1_EV_KEY, WHITE[5], 1, 100), step(400);
+        int idx[FD_CHORD];
+        if (!m_step_notes(c_clip(), s5, idx))
+            ev(FM1_EV_KEY, BLACK[0], 1, 100), step(20), ev(FM1_EV_KEY, BLACK[0], 0, 0), step(20);
+        const int n0 = m_step_notes(c_clip(), s5, idx);
+        turn(FM1_E_K2, 4);
+        ok("NOTES: K2 adds a note over the lowest", m_step_notes(c_clip(), s5, idx) == n0 + 1 && said("Note 2"));
+        shot("21-steps-notes");
+        turn(FM1_E_K2, -10);
+        ok("NOTES: K2 turned back, it is out", m_step_notes(c_clip(), s5, idx) == n0 && said("Note 2 out"));
+        ev(FM1_EV_KEY, BLACK[2], 1, 100), step(20);
+        ok("STEPS, a melodic track: a black key with a step held toggles a scale note", m_step_notes(c_clip(), s5, idx) != n0);
+        ev(FM1_EV_KEY, BLACK[2], 0, 0), step(20);
+        ev(FM1_EV_KEY, WHITE[5], 0, 0), step(400);
+    }
+    turn(FM1_E_SELECT, 1), turn(FM1_E_SELECT, 1);
     ok("STEPS: SELECT, the TRIG bank said", said("TRIG: Chance, Condition"));
     {
         const int ch0 = P.t[C.trk].deftrig.chance ? P.t[C.trk].deftrig.chance : 100;
         turn(FM1_E_K1, -10);
         ok("STEPS: K1, no step held: the track's chance for new steps", P.t[C.trk].deftrig.chance && P.t[C.trk].deftrig.chance < ch0);
+        {                                               /* an empty step held, a knob turned: the step put in, the value on it */
+            const int s9 = C.spage[C.trk] * 16 + 9;
+            int idx[FD_CHORD];
+            fd_test_cmd(FC_STEP_CLEAR, C.trk, P.t[C.trk].clip_sel, s9, 0);
+            ev(FM1_EV_KEY, WHITE[9], 1, 100), step(400);
+            turn(FM1_E_K2, 3);
+            ok("an empty step held, K2 turned: the step put in, its condition set",
+               m_step_notes(c_clip(), s9, idx) > 0 && c_clip()->t[s9].cond != 0);
+            ev(FM1_EV_KEY, WHITE[9], 0, 0), step(400);
+        }
         ev(FM1_EV_KEY, WHITE[4], 1, 100), step(400);
         const int cond0 = c_clip()->t[C.spage[C.trk] * 16 + 4].cond;
         turn(FM1_E_K2, 2);
