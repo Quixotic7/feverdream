@@ -255,6 +255,7 @@ static struct {
     int cr_root;                        /* the root played last, for the chord's name */
     uint32_t banner_t;                  /* a page turned: said big in the well until then */
     char banner[24];
+    int viewdv, viewtrk;                /* SCOPE / SPECTRUM: its VIEW page shown (one more than the device; 0 not) */
     int bus, fxhalf;                    /* FX: the bus shown (0 return A, 1 return B, 2 the master), its knobs 1-4 or 5-8 */
     int btab;                           /* BROWSE: its tab (c_fm1_browse) */
 } F = {.view = FM1_V_TRACK, .oct = 3, .tab = 1, .cr_root = 60};
@@ -350,6 +351,14 @@ static void go(int v)
 
 /* ------------------------------------------------------------------ what the FM-1's knobs are */
 static int track_knob(int k, fd_target *g) { return c_target(F.half * 4 + k, g); }
+static int clicks(const fd_param *p, int d)    /* the Move's clicks for one FM-1 detent: its knob moves a choice one step in 6, a small whole number in 4 */
+{
+    if (!p || p->kind == K_CONT)
+        return d;
+    if (p->kind == K_INT)
+        return p->max - p->min > 16 ? d : d * 4;
+    return d * 6;
+}
 static int half_count(void)             /* the FM-1's pages of four in the Move's page shown: its knobs 1-4, and 5-8 where it has them */
 {
     int n = 0;
@@ -357,10 +366,24 @@ static int half_count(void)             /* the FM-1's pages of four in the Move'
     return pg && pg->n > 4 ? 2 : 1;
 }
 /* the FM-1's pages of the chosen device: how many, and which is shown (round 2: dots first in the panel's top line) */
+static int has_view(int t, int dv)       /* SCOPE and SPECTRUM: a page of their own, the picture over the whole screen */
+{
+    const int sl = DV_INS_SLOT(dv);
+    return sl >= 0 && (P.t[t].ins[sl] == IN_SCOPE || P.t[t].ins[sl] == IN_SPECTRUM);
+}
+static int on_view(void) { return F.viewdv && F.viewdv == C.dev[C.trk] + 1 && F.viewtrk == C.trk && has_view(C.trk, C.dev[C.trk]); }
+static void view_set(int on)
+{
+    const int t = C.trk, dv = C.dev[t];
+    F.viewdv = on ? dv + 1 : 0, F.viewtrk = t;
+    if (on && dv >= 0 && dv < DV_NBELT)                 /* its knobs are the first page's */
+        C.page[t][dv] = 0, F.half = 0;
+}
 static int fm1_pages(int *at)
 {
     const int t = C.trk, dv = C.dev[t];
     const fd_dev *dev = c_dev(t);
+    const int view = has_view(t, dv);
     if (!dev || !dev->npage || dv < 0 || dv >= DV_NBELT) {
         *at = F.half;
         return half_count();
@@ -373,16 +396,19 @@ static int fm1_pages(int *at)
             *at = n + F.half;
         n += dev->page[p].n > 4 ? 2 : 1;
     }
-    return n;
+    if (view && on_view())
+        *at = n;
+    return n + view;
 }
 static void page_banner(void)           /* a page turned: said big in the well for a second, and aloud */
 {
     int at, n = 0;
     const int np = fm1_pages(&at);
     const fd_page *pg = c_page(&n);
-    snprintf(F.banner, sizeof F.banner, "PAGE %d  %s", at + 1, pg ? pg->name : "");
-    F.banner_t = F.now + 1000;
-    say("Page %d of %d, %s", at + 1, np, pg ? pg->name : "");
+    const char *nm = on_view() ? "VIEW" : pg ? pg->name : "";
+    snprintf(F.banner, sizeof F.banner, "PAGE %d  %s", at + 1, nm);
+    F.banner_t = F.now + 1500;
+    say("Page %d of %d, %s", at + 1, np, on_view() ? "the view" : nm);
 }
 static void algo_turn(int d)            /* ALGORITHM: the FM-1's pages of four (decision 6: halves of the Move's pages) */
 {
@@ -393,15 +419,28 @@ static void algo_turn(int d)            /* ALGORITHM: the FM-1's pages of four (
     while (d) {
         const int step = d > 0 ? 1 : -1;
         int h = F.half + step;
-        if (h >= 0 && h < half_count())
+        if (on_view()) {                                /* the VIEW page: back from it to the last page */
+            if (step > 0)
+                break;
+            view_set(0);
+            if (dev && dv >= 0 && dv < DV_NBELT && dev->npage)
+                C.page[t][dv] = dev->npage - 1, C.indev[t] = 1;
+            F.half = half_count() - 1;
+        } else if (h >= 0 && h < half_count())
             F.half = h;
         else if (dev && dev->npage > 1 && dv >= 0 && dv < DV_NBELT) {
             const int pg = C.page[t][dv] < 0 ? 0 : C.page[t][dv], to = pg + step;
-            if (to < 0 || to >= dev->npage)
+            if (to >= dev->npage && has_view(t, dv))  /* past the last page: the VIEW */
+                view_set(1);
+            else if (to < 0 || to >= dev->npage)
                 break;
-            C.page[t][dv] = to, C.indev[t] = 1;
-            F.half = step > 0 ? 0 : half_count() - 1;
-        } else
+            else {
+                C.page[t][dv] = to, C.indev[t] = 1;
+                F.half = step > 0 ? 0 : half_count() - 1;
+            }
+        } else if (step > 0 && has_view(t, dv))
+            view_set(1);                                /* a device of one page: its VIEW next */
+        else
             break;
         d -= step;
     }
@@ -420,6 +459,7 @@ static void page_next(void)             /* the chosen device's black key again: 
     if (at + 1 < n)
         algo_turn(1);
     else {
+        view_set(0);
         if (dv >= 0 && dv < DV_NBELT)
             C.page[t][dv] = 0;
         F.half = 0;
@@ -454,6 +494,7 @@ static void page_walk(int d)            /* SELECT: the pages of the chosen devic
             if (dv < DV_NBELT)
                 C.page[t][dv] = step > 0 || !dev || !dev->npage ? 0 : dev->npage - 1;
             F.half = step > 0 ? 0 : half_count() - 1;
+            view_set(step < 0 && has_view(t, dv));      /* back into a SCOPE: its last page, the VIEW */
             page_banner();
         }
         d -= step;
@@ -1431,8 +1472,13 @@ static void encoder_event(int e, int d)
         fd_target g;
         if (track_knob(k, &g)) {
             note_mode();
-            move_turn(CC_KNOB1 + F.half * 4 + k, d);
-            F.last_knob = k, F.banner_t = 0;
+            move_turn(CC_KNOB1 + F.half * 4 + k, clicks(g.p, d));
+            F.last_knob = k, F.banner_t = on_view() ? F.now + 1200 : 0;
+            if (on_view()) {                            /* the VIEW: the value said over the picture for a moment */
+                char num[16], unit[8], sp[64];
+                par_text(g.p, c_target_get(&g), num, unit, sp);
+                snprintf(F.banner, sizeof F.banner, "%s %s%s%s", c_par_label(&g), num, unit[0] ? " " : "", unit);
+            }
         }
         break;
     }
@@ -1442,7 +1488,7 @@ static void encoder_event(int e, int d)
         fd_target g;
         bus_show();
         if (c_target(F.fxhalf * 4 + k, &g)) {
-            move_turn(CC_KNOB1 + F.fxhalf * 4 + k, d);
+            move_turn(CC_KNOB1 + F.fxhalf * 4 + k, clicks(g.p, d));
             F.last_knob = k;
         }
         break;
@@ -1613,18 +1659,21 @@ static int dev_pic(int x, int y, int w, int h, int t, int dv, uint16_t hue)
 {
     /* the Move's picture (128 x 64, its lines at rows 13 to 63) shrunk into the well: a dot lit where any of the
      * dots it covers is, so a one-dot line survives */
-    const int sl = DV_INS_SLOT(dv);
-    if (sl < 0 || P.t[t].ins[sl] != IN_EQ8 || !c_fm1_dev_pic(&icon_g, t, dv))    /* (EQ 8 only: SCOPE's art is heavy under the lock) */
+    const int sl = DV_INS_SLOT(dv), k = sl >= 0 ? P.t[t].ins[sl] : -1;
+    if ((k != IN_EQ8 && k != IN_SCOPE && k != IN_SPECTRUM) || !c_fm1_dev_pic(&icon_g, t, dv))
         return 0;
     const int iw = w - 2, ih = h - 2;
     for (int j = 0; j < ih; j++) {
-        const int y0 = 13 + j * 51 / ih, y1 = 13 + (j + 1) * 51 / ih;
+        const int y0 = 13 + j * 51 / ih, y1e = 13 + (j + 1) * 51 / ih, y1 = y1e > y0 ? y1e : y0 + 1;   /* (larger than the picture: each dot its nearest) */
         for (int i = 0; i < iw; i++) {
-            const int x0 = i * 128 / iw, x1 = (i + 1) * 128 / iw;
+            const int x0 = i * 128 / iw, x1e = (i + 1) * 128 / iw, x1 = x1e > x0 ? x1e : x0 + 1;
             int on = 0;
-            for (int yy = y0; yy < y1 && !on; yy++)
-                for (int xx = x0; xx < x1 && !on; xx++)
-                    on = g_get(&icon_g, xx, yy);
+            if (ih > 51)                                /* enlarged (the VIEW): the nearest dot, so a dither stays a dither */
+                on = g_get(&icon_g, x0, y0);
+            else
+                for (int yy = y0; yy < y1 && !on; yy++)
+                    for (int xx = x0; xx < x1 && !on; xx++)
+                        on = g_get(&icon_g, xx, yy);
             if (on)
                 px(x + 1 + i, y + 1 + j, hue);
         }
@@ -1636,17 +1685,22 @@ static void keybelt(int y, int t)       /* the chain as the black keys: each box
 {
     int dk[10];
     const int n = dev_keys(t, dk, 0);
-    int x = 2;
+    int x = 2, want = 0;
+    for (int i = 0; i < n; i++) {                       /* the names as they are, if they all fit; else each its share */
+        const fd_dev *d = dev_of(t, dk[i]);
+        const int w = tw(d ? d->name : "?", F_SILK, 1) + 4;
+        want += (w < 11 ? 11 : w) + 1;
+    }
+    const int share = n ? (G - 3) / n - 1 : 0;
     for (int i = 0; i < n && x < G; i++) {
         const int dv = dk[i], on = dv == C.dev[t];
         const fd_dev *d = dev_of(t, dv);
         char nm[12], kb[4];
         snprintf(nm, sizeof nm, "%s", d ? d->name : "?");
-        fit(nm, 30, F_SILK);
-        int w = tw(nm, F_SILK, 1) + 4;
+        if (want > G - 3)
+            fit(nm, share - 4, F_SILK);
+        int w = want > G - 3 ? share : tw(nm, F_SILK, 1) + 4;
         w = w < 11 ? 11 : w;
-        if (x + w > G - 1)
-            break;
         const uint16_t hue = dev_hue(dv);
         snprintf(kb, sizeof kb, "B%d", i + 1);
         text_c(x + w / 2, y - 8, kb, on ? INK : DIM, F_SANS);
@@ -1658,8 +1712,33 @@ static void keybelt(int y, int t)       /* the chain as the black keys: each box
     }
 }
 
+static void draw_view(uint32_t now)
+{
+    const int t = C.trk;
+    const uint16_t hue = trk_col(t);
+    const fd_dev *d = c_dev(t);
+    char s[32];
+    snprintf(s, sizeof s, "%s", d ? d->name : "VIEW");
+    top(t, s, d_meter(t));
+    rect(0, 12, G, G - 12, WELL);
+    if (!dev_pic(-1, 11, G + 2, G - 10, t, C.dev[t], hue))
+        text_c(60, 60, "NO PICTURE", DIM, F_SANS);
+    if (now < F.banner_t && F.banner[0]) {              /* a knob turned, or the page reached: said for a moment */
+        snprintf(s, sizeof s, "%s", F.banner);
+        fit(s, 100, F_SANS);
+        const int w = tw(s, F_SANS, 1) + 10;
+        fillr(60 - w / 2, 104, w, 13, PANEL);
+        box(60 - w / 2, 104, w, 13, hue);
+        text_c(60, 107, s, INK, F_SANS);
+    }
+}
+
 static void draw_track(uint32_t now)
 {
+    if (on_view()) {
+        draw_view(now);
+        return;
+    }
     const int t = C.trk;
     const uint16_t hue = trk_col(t);
     const fd_dev *d = c_dev(t);
@@ -1681,17 +1760,21 @@ static void draw_track(uint32_t now)
         }
     }
     panel(0, 13, G, 82, hue);
-    /* Fizz's top line: the page dots first, always in the same place, then the page's name; the device's name right */
-    int at;
-    const int np = fm1_pages(&at), nd = np > 10 ? 10 : np;
-    for (int i = 0; i < nd; i++)
-        fillr(4 + i * 6, 16, 5, 5, i == (at < nd ? at : nd - 1) ? hue : OFF);
-    snprintf(s, sizeof s, "%s", pg ? pg->name : d ? d->name : "");
-    fit(s, 50, F_SILK);
-    text(6 + nd * 6, 15, s, hue, F_SILK, 1);
-    snprintf(s, sizeof s, "%s", d ? d->name : "");
-    fit(s, 40, F_SILK);
-    text_r(115, 15, s, DIM, F_SILK);
+    /* the top line (the owner, 13 December): the device's name; a page turned, for a moment, the page dots and the page's
+     * name in its place (Fizz's dots first), so the two never draw over each other */
+    if (now < F.banner_t) {
+        int at;
+        const int np = fm1_pages(&at), nd = np > 12 ? 12 : np;
+        for (int i = 0; i < nd; i++)
+            fillr(4 + i * 6, 16, 5, 5, i == (at < nd ? at : nd - 1) ? hue : OFF);
+        snprintf(s, sizeof s, "%s", pg ? pg->name : "");
+        fit(s, 112 - nd * 6, F_SILK);
+        text(6 + nd * 6, 15, s, hue, F_SILK, 1);
+    } else {
+        snprintf(s, sizeof s, "%s", d ? d->name : "");
+        fit(s, 108, F_SILK);
+        text(4, 15, s, hue, F_SILK, 1);
+    }
     well(4, 25, 112, 30, hue);
     cell c[4];
     fd_target g, focus;
@@ -1706,7 +1789,7 @@ static void draw_track(uint32_t now)
     }
     if (have) {
         char num[16], unit[8], sp[64];
-        if (!dev_pic(4, 25, 112, 30, t, C.dev[t], hue))     /* EQ 8: the whole curve, its bands' dots */
+        if (!dev_pic(4, 25, 112, 30, t, C.dev[t], hue))     /* EQ 8's whole curve, SCOPE's and SPECTRUM's picture */
             well_icon(4, 25, 112, 30, &focus, hue, now);
         par_text(focus.p, c_target_get(&focus), num, unit, sp);
         snprintf(s, sizeof s, "%s %s%s%s", c_par_label(&focus), num, unit[0] ? " " : "", unit);
@@ -1727,14 +1810,6 @@ static void draw_track(uint32_t now)
             fit(s, 100, F_SANS);
             text_r(114, 46, s, GREEN, F_SANS);
         }
-    }
-    if (now < F.banner_t && F.banner[0]) {              /* a page turned: said big for a moment */
-        snprintf(s, sizeof s, "%s", F.banner);
-        fit(s, 96, F_SANS);
-        const int w = tw(s, F_SANS, 1) + 12;
-        fillr(60 - w / 2, 33, w, 13, PANEL);
-        box(60 - w / 2, 33, w, 13, hue);
-        text_c(60, 36, s, INK, F_SANS);
     }
     knob_row(60, c, 4, hue);
     keybelt(108, t);

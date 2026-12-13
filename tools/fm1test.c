@@ -158,7 +158,9 @@ int main(void)
         ev(FM1_EV_KEY, BLACK[lit], 1, 100), step(20), ev(FM1_EV_KEY, BLACK[lit], 0, 0), step(20);
         ok("its key again: the next page, said", said("Page 2"));
         shot("11-page-turned");
-        ok("the page said big in the well", at(60, 34) != at(60, 52));
+        ok("a page turned: the page dots in the top line for a moment", at(6, 18) == RGB(0x4bd26b) || at(12, 18) == RGB(0x4bd26b));
+        step(1600);
+        ok("..then the device's name again, no dots", at(6, 18) != at(12, 18) || at(6, 18) != RGB(0x2c3242));
         turn(FM1_E_SELECT, -1);
         ok("SELECT back: page 1 of the same device", said("Page 1") && C.dev[C.trk] == dv0);
         for (int i = 0; i < 20 && C.dev[C.trk] == dv0; i++)
@@ -337,6 +339,31 @@ int main(void)
     shot("18-steps-lane");
     turn(FM1_E_SELECT, 1);
     turn(FM1_E_PRESETS, 1), turn(FM1_E_PRESETS, 1);
+    /* SCOPE: a detent is a step of KIND; its VIEW page past the last, the picture over the screen, K1 still KIND */
+    {
+        fd_test_cmd(FC_INSERT_ADD, 2, -1, -1, IN_SCOPE), step(20);
+        button(FM1_B_HOME);
+        int ch[NCHAIN], dvs = -1;
+        const int n = c_chain(2, ch);
+        for (int i = 0; i < n; i++)
+            if (DV_INS_SLOT(ch[i]) >= 0 && P.t[2].ins[DV_INS_SLOT(ch[i])] == IN_SCOPE)
+                dvs = ch[i];
+        C.dev[2] = dvs, C.indev[2] = 0, step(40);
+        const int sl = DV_INS_SLOT(dvs);
+        const float k0 = P.t[2].insp[sl][SC_KIND];
+        turn(FM1_E_K1, 1);
+        ok("SCOPE: one detent of K1, one step of KIND", lroundf(P.t[2].insp[sl][SC_KIND] - k0) == 1);
+        for (int i = 0; i < 12 && !said("the view"); i++)
+            turn(FM1_E_SELECT, 1);
+        step(40);
+        ok("SCOPE: SELECT past its pages, the VIEW (no knobs: the panel's rim gone)", C.dev[2] == dvs && at(60, 60) != RGB(0x4bd26b) && at(1, 60) != RGB(0x4bd26b));
+        turn(FM1_E_K1, 1);
+        ok("SCOPE's VIEW: K1 is still KIND", lroundf(P.t[2].insp[sl][SC_KIND] - k0) == 2);
+        shot("24-scope-view");
+        turn(FM1_E_SELECT, -1);
+        ok("SCOPE: SELECT back from the VIEW, a page with knobs", said("Page"));
+        button(FM1_B_SEQ);
+    }
     /* EQ 8: the whole curve in the well */
     {
         fd_test_cmd(FC_INSERT_ADD, 2, -1, -1, IN_EQ8), step(20);
