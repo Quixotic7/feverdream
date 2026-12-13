@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MPL-2.0
+# This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not
+# distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/.
 """Writes core/fm1_silk.h: the page's Silkscreen (web/js/silk.js, a Modified Version of the Silkscreen font under the
 SIL Open Font License 1.1) as C, for the FM-1 surface (core/fm1.c). Run from the repo root."""
 import json, re
