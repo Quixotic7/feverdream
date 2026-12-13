@@ -35,7 +35,7 @@ vpath %.c core plat/move plat/sim plat/net
 griii-maps-test:
 	@python3 tools/griii_maps.py | cmp -s - core/griii_maps.h && echo "ok   GRIII's maps are what tools/griii_maps.py makes" || (echo "FAIL core/griii_maps.h is not what tools/griii_maps.py makes"; exit 1)
 
-.PHONY: griii-maps-test lock-test FORCE sim test move package clean web serve serve-lan web-test golden golden-update golden-wav bench bench-devices bench-move strum-test evil-test cmd-test seq-test audio-test rec-test route-test res-test lofi-test basics-test fxfix-test fxfix-move inst-test inst-move voice-test power-test dev-test sounds-test lib-test multi-test tone-test elasti-test june-test quartet-test waves-test mfx-test mod-test live-test report-test notice-test same-test check host host-test move-check
+.PHONY: fm1-wire-test griii-maps-test lock-test FORCE sim test move package clean web serve serve-lan web-test golden golden-update golden-wav bench bench-devices bench-move strum-test evil-test cmd-test seq-test audio-test rec-test route-test res-test lofi-test basics-test fxfix-test fxfix-move inst-test inst-move voice-test power-test dev-test sounds-test lib-test multi-test tone-test elasti-test june-test quartet-test waves-test mfx-test mod-test live-test report-test notice-test same-test check host host-test move-check
 sim:
 	$(MAKE) TARGET=sim build/sim/fd-sim
 
@@ -96,6 +96,13 @@ ENGINE_SRC := plat/web/web.c core/cmd.c core/view.c core/demo.c core/model.c cor
 # -ffp-contract=off: no fused multiply-adds, so the same arithmetic gives the same numbers however the compiler
 # arranges the code round it. Without it a change that only moved code could shift a recorded render by a hair.
 TOOL_CC = $(CC) -O2 -ffp-contract=off -std=gnu11 -Wall -Wextra -DFD_NO_FS -Icore -Itools
+
+# The FM-1 control surface's wire layer (plat/fm1/rfm_wire.c, RemoteFM1 protocol 2): no engine, no sockets.
+build/tools/fd-fm1wiretest: tools/fm1wiretest.c plat/fm1/rfm_wire.c plat/fm1/rfm_wire.h
+	@mkdir -p build/tools
+	$(TOOL_CC) -o $@ tools/fm1wiretest.c plat/fm1/rfm_wire.c
+fm1-wire-test: build/tools/fd-fm1wiretest
+	./build/tools/fd-fm1wiretest
 
 build/tools/fd-golden: tools/golden.c tools/scenes.h $(ENGINE_SRC) $(wildcard core/*.h)
 	@mkdir -p build/tools
@@ -391,4 +398,4 @@ build/tools/fd-libtest: tools/libtest.c $(CORE_SRC) $(wildcard core/*.h) core/cm
 	$(CC) -O2 -std=gnu11 -Wall -Wextra -Icore -Itools -o $@ tools/libtest.c $(CORE_SRC) -lm -lpthread
 lib-test: build/tools/fd-libtest
 	@FD_SAMPLES=tests/lib/mine FD_CORELIB=tests/lib/core FD_COREKITS=tests/lib/kits build/tools/fd-libtest
-check: test web-test golden cmd-test seq-test audio-test smp-test multi-test tone-test elasti-test june-test quartet-test waves-test strum-test evil-test lay-test rec-test route-test mfx-test clean-test held-test live-test report-test notice-test same-test mod-test res-test lofi-test basics-test fxfix-test inst-test voice-test power-test lock-test dev-test host-test sounds-test lib-test griii-maps-test check-test
+check: test web-test golden cmd-test seq-test audio-test smp-test multi-test tone-test elasti-test june-test quartet-test waves-test strum-test evil-test lay-test rec-test route-test mfx-test clean-test held-test live-test report-test notice-test same-test mod-test res-test lofi-test basics-test fxfix-test inst-test voice-test power-test lock-test dev-test host-test sounds-test lib-test griii-maps-test fm1-wire-test check-test
