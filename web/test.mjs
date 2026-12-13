@@ -168,7 +168,7 @@ function engine() {
   ok("the whole arrangement renders and its tail dies away", song.peak > 0.3 && song.nan === 0 && tail < 1e-3, "peak " + song.peak.toFixed(3) + ", " + (song.hot * 100).toFixed(2) + " percent at the ceiling, tail " + tail.toFixed(5));
 }
 { // the session written into the arrangement as it plays
-  const x = engine(), items = (t) => { const a = x.view(0, 0).arr; let o = 0, out = []; for (let k = 0; k < 8; k++) { const n = a[o++]; for (let i = 0; i < n; i++, o += 5) if (k === t) out.push((a[o] | a[o + 1] << 8) + "+" + (a[o + 2] | a[o + 3] << 8) + ":" + a[o + 4]); } return out.sort((p, q) => parseInt(p) - parseInt(q)).join(" "); };
+  const x = engine(), items = (t) => { const a = x.view(0, 0).arr; let o = 0, out = []; for (let k = 0; k < 8; k++) { const n = a[o++]; for (let i = 0; i < n; i++, o += 9) if (k === t) out.push((a[o] | a[o + 1] << 8 | a[o + 2] << 16) + "+" + (a[o + 3] | a[o + 4] << 8) + ":" + a[o + 5]); } return out.sort((p, q) => parseInt(p) - parseInt(q)).join(" "); };
   x.w_new(); x.w_toggle(0, 0, 0, 36); x.w_toggle(0, 1, 0, 38);
   x.w_arrrec(1); x.w_launch(0, 0);
   x.play(BAR * 2 + 200);                                // two bars and a little of clip 1
@@ -176,7 +176,7 @@ function engine() {
   x.play(BAR * 2);
   x.w_launch(0, -1);
   x.play(BAR * 2);
-  ok("the session is written into the arrangement", items(0) === "0+3:0 3+2:1", items(0));
+  ok("the session is written into the arrangement, by sixteenths", items(0) === "0+48:0 48+32:1", items(0));
 }
 { // the command layer as a client meets it
   const x = engine(), rev = () => x.w_rev();
@@ -242,7 +242,7 @@ function engine() {
   x.w_new(); x.w_toggle(0, 0, 0, 36); x.w_toggle(0, 1, 0, 38); delta(); model = fromSnapshot(x.text());
   x.w_arrrec(1); x.w_launch(0, 0); x.play(BAR * 2 + 200); x.w_launch(0, 1); x.play(BAR * 2); x.w_arrrec(0);
   const d = delta(), had = d && applyDelta(model, d);
-  ok("what the sequencer writes by itself reaches the copy too", had && canon(model) === canon(JSON.parse(x.text())) && model.tracks[0].arr.length >= 6, "arrangement of track 1: " + (model.tracks[0].arr || []).join(","));
+  ok("what the sequencer writes by itself reaches the copy too", had && canon(model) === canon(JSON.parse(x.text())) && model.tracks[0].items.length >= 8, "arrangement of track 1: " + (model.tracks[0].items || []).join(","));
 }
 
 // ---------------------------------------------------------------- devices as instances (docs/M0-AUDIT.md, M2b)
@@ -496,7 +496,7 @@ const KICK = [0, 8], SNARE = [4, 12], HAT = [2, 6, 10, 14];
   ok("it sounds, and the page is told where it reads, how long the sound is and what it looks like", r.peak > 0.05 && r.nan === 0 && live[0] >= 0.25 && live[0] <= 1 && Math.abs(live[1] - 2) < 0.01 && live[2] === 0
     && (wave[0] | wave[1] << 8 | wave[2] << 16) === 88200 && wave[40] > 50, "peak " + r.peak.toFixed(3) + ", reading at " + live[0].toFixed(3) + " of " + live[1].toFixed(2) + " s");
   const p = params(x.cat, src);
-  ok("LOOP's values are worded from the catalog", p.get(0).text.trim() === "REPITCH" && p.get(2).label === "PITCH" && p.size === 6, [...p.values()].map((v) => v.label + " " + v.text.trim()).join(", "));
+  ok("LOOP's values are worded from the catalog (WARP's FOR the seventh, docs/M0-AUDIT.md 177)", p.get(0).text.trim() === "REPITCH" && p.get(2).label === "PITCH" && p.size === 7 && p.get(6).text.trim() === "TONES", [...p.values()].map((v) => v.label + " " + v.text.trim()).join(", "));
   x.w_seqtype(3, 2);
   ok("an audio track refuses a sequencer, in words", !x.last.ok && /no sequencer/.test(x.last.err), x.last.err);
   const z = engine(); z.load(x.text());
@@ -1912,7 +1912,7 @@ const KICK = [0, 8], SNARE = [4, 12], HAT = [2, 6, 10, 14];
   x.w_stepclear(1, 0, 2);
   ok("a step cleared has no note, no value and no lock left", at(2) === "[[],[],[],[]]", at(2));
   { // a kit: cut, copied and pasted for one pad alone (the owner's). Track 1 of a new project is a kit
-    const y = engine(); y.w_new(); y.byId = true;
+    const y = engine(); y.w_new(); y.byId = true; y.w_seqtype(0, 0);      // (STEP: the step's values are every pad's; under LANES each pad's are its own, below)
     const L = y.model().tracks[0].devices, ctx = (pad) => ({ pitch: 36 + pad, ids: [L.find((d) => d.role === "pad" && d.at === pad), ...L.filter((d) => d.role === "layer" && d.pad === pad), L.find((d) => d.role === "strip" && d.at === pad)].filter(Boolean).map((d) => d.id) });
     const kq = () => clipOf(y.model(), 0, 1), run = (list) => { for (const m of list) y[m[0]](...m.slice(1)); };
     const ns = (st) => kq().notes.filter((n) => n[0] === st).map((n) => n[2] + ":" + n[3]).sort().join(" "), tg = (st) => (kq().trigs.find((g) => g[0] === st) || []).slice(1, 4).join(","), lk = (st) => kq().locks.filter((l) => l[0] === st).map((l) => l[1] + "/" + l[2]).sort().join(" ");
@@ -1934,6 +1934,14 @@ const KICK = [0, 8], SNARE = [4, 12], HAT = [2, 6, 10, 14];
     const last = ns(10) === "" && tg(10) === "" && lk(10) === "";
     ok("a kit's step is taken, pasted and cut for one pad alone: the other pads' notes and locks stay, the step's values go and come only where no other pad plays, a lock is pasted only onto its own pad",
       l1 && l2 && took && beside && alone && other && cut && last, JSON.stringify({ l1, l2, took, beside, alone, other, cut, last, s7: ns(6) + " | " + tg(6) + " | " + lk(6), s11: ns(10) + " | " + tg(10), s13: ns(12) + " | " + lk(12), s3: ns(2) + " | " + tg(2) + " | " + lk(2) }));
+  }
+  { // a kit under LANES: a pad's step taken and pasted carries its own chance, condition and ratchet (docs/mockups/lanes/NOTES.md)
+    const y = engine(); y.w_new(); y.byId = true;
+    const L = y.model().tracks[0].devices, ctx = (pad) => ({ pitch: 36 + pad, ids: [L.find((d) => d.role === "pad" && d.at === pad)].filter(Boolean).map((d) => d.id) });
+    const kq = () => clipOf(y.model(), 0, 1), run = (list) => { for (const m of list) y[m[0]](...m.slice(1)); }, own = (st, p) => (kq().notes.find((n) => n[0] === st && n[2] === p) || []).slice(5, 8).join(",");
+    y.w_noteput(0, 1, 2, 36, 111, 24); y.w_noteput(0, 1, 2, 37, 90, 24); y.w_trig(0, 1, 2, 0, 40, 0); y.w_trig(0, 1, 2, 2, 3, 0);      // step 3: the kick's own chance 40, ratchet 3; the snare's plain
+    run(stepsPut(stepsTake(kq(), [2], ctx(0)), 0, 1, 10, 16, true, { ...ctx(0), q: kq(), lanes: true }));
+    ok("LANES: a pad's step pasted carries its own chance and ratchet; the other pad's are its own", own(2, 36) === "40,0,3" && own(2, 37) === "" && own(10, 36) === "40,0,3", "kick on step 3: " + own(2, 36) + "; snare: " + (own(2, 37) || "the step's") + "; kick pasted on step 11: " + own(10, 36));
   }
   const g = gesture(), k = { t: 1, c: 0 };                // (seen in the page: Delete after a paste was undone with the paste, the two one step)
   ok("a step cleared and a value let go are edits of a clip: the first of a press or a key is a step for undo, the next goes on with it",
@@ -1958,6 +1966,7 @@ const KICK = [0, 8], SNARE = [4, 12], HAT = [2, 6, 10, 14];
   x.w_lockput(1, 0, 9, src.id, 0, 0.7); x.w_noteput(1, 0, 9, 60, 100, 0); x.w_notedel(1, 0, 9, -1);
   ok("a step's notes cleared by themselves leave its lock: that is still a ghost step, and asked for by name", q(1).locks.some((l) => l[0] === 9) && !q(1).notes.some((n) => n[0] === 9), at(1, 9));
   // a kit: the pad's note and the pad's own locks; the step's values go with the last thing on it
+  x.w_seqtype(0, 0);                                    // (the kit under STEP: one set of values a step)
   const D = x.model().tracks[0].devices, padDev = (p) => D.find((d) => d.role === "pad" && d.at === p);
   const A = padDev(0), B = padDev(2);
   x.w_toggle(0, 0, 3, 36); x.w_toggle(0, 0, 3, 38); x.w_trig(0, 0, 3, 0, 60);

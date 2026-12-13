@@ -70,13 +70,14 @@ export function derive(model, t, c, lanePlay) {
     lanes[o + 6] = !pad ? 64 : drum ? Math.floor(pad.p[DR_PITCH] + 0.5) : 64 + Math.floor((pad.p[SM_TUNE] - 0.5) * 48 + 0.5);
   }
 
-  let total = 8;                                        // every track's arrangement: how many items, then bar, bars (two bytes each) and clip
-  for (const k of model.tracks) total += (k.arr.length / 3) * 5;
+  let total = 8;                                        // every track's arrangement, by sixteenths: how many items, then its sixteenth (three bytes), its length (two), its clip, its start in the clip (two), and 1 when the clip is its own
+  for (const k of model.tracks) total += ((k.items || []).length / 4) * 9;
   const arr = new Uint8Array(total);
   let at = 0;
   for (const k of model.tracks) {
-    arr[at++] = k.arr.length / 3;
-    for (let i = 0; i < k.arr.length; i += 3) { arr[at++] = k.arr[i] & 255; arr[at++] = k.arr[i] >> 8; arr[at++] = k.arr[i + 1] & 255; arr[at++] = k.arr[i + 1] >> 8; arr[at++] = k.arr[i + 2]; }
+    const it = k.items || [];
+    arr[at++] = it.length / 4;
+    for (let i = 0; i < it.length; i += 4) { arr[at++] = it[i] & 255; arr[at++] = it[i] >> 8 & 255; arr[at++] = it[i] >> 16 & 255; arr[at++] = it[i + 1] & 255; arr[at++] = it[i + 1] >> 8; arr[at++] = it[i + 2]; arr[at++] = it[i + 3] & 255; arr[at++] = it[i + 3] >> 8; arr[at++] = it[i + 2] >= 16 ? 1 : 0; }
   }
 
   let cnames = "";                                      // the first eight clips' names of each track, then the first eight scenes'
@@ -84,7 +85,7 @@ export function derive(model, t, c, lanePlay) {
   for (let i = 0; i < 8; i++) cnames += model.scenes[i] + "|";
   cnames += "\n";
 
-  return { steps, unres, rows, grid, roll, trigs, ghost, fns, lanes, arr, cnames, names: model.tracks.map((k) => k.name + "\n").join(""), at: t * 16 + c };
+  return { steps, unres, rows, grid, roll, trigs, ghost, fns, lanes, arr, cnames, names: model.tracks.map((k) => k.name + "\n").join(""), at: t * 128 + c };      // (128 a track: its session clips and its own)
 }
 
 // The numbers the page reads the transport and the tracks from. What moves (the clock, playheads, meters) is the
@@ -118,6 +119,7 @@ export function stepsTake(q, steps, pad) {
   return ss.map((s) => ({ off: s - ss[0], ...(pad ? { pad: pad.pitch } : {}),
     notes: (q.notes || []).filter((n) => n[0] === s && (!pad || n[2] === pad.pitch)).map((n) => [n[2], n[3], n[4], n[1]]),      // pitch, velocity, length, offset
     trig: ((q.trigs || []).find((g) => g[0] === s) || [s, 100, 0, 1, 0, 1, 0]).slice(1, 7),       // chance, condition, ratchet, function, amount, flags
+    own: pad ? (((q.notes || []).find((n) => n[0] === s && n[2] === pad.pitch && n.length > 7) || []).slice(5, 8)) : [],      // a kit under LANES: the pad's own chance, condition, ratchet where not the step's (docs/mockups/lanes/NOTES.md)
     ghost: pad ? [0, 0, 0] : ((q.ghosts || []).find((g) => g[0] === s) || [s, 0, 0, 0]).slice(1, 4),               // a step with no note: its own velocity, length, offset
     locks: (q.locks || []).filter((l) => l[0] === s && mine(l)).map((l) => [l[1], l[2], l[3]]) }));          // device, parameter, value
 }
@@ -150,6 +152,7 @@ export function stepsPut(cb, t, c, at, top, locks, kit) {
       const others = padOff(kit.q, t, c, s, kit, out);
       for (const [, v, l, m] of o.notes) { out.push(["w_noteput", t, c, s, kit.pitch, v, l]); if (m) out.push(["w_noteedit", t, c, s, kit.pitch, 3, m]); }
       if (!others && o.notes.length) trig(true);
+      if (kit.lanes && o.own && o.own.length === 3 && o.notes.length) o.own.forEach((v, f) => out.push(["w_trig", t, c, s, f, v, kit.pitch - 36]));      // its own, onto its note there
       if (locks && o.pad === kit.pitch) for (const [inst, param, v] of o.locks) out.push(["w_lockput", t, c, s, inst, param, v]);
       continue;
     }

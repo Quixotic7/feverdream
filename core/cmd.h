@@ -92,8 +92,10 @@ typedef struct {
     uint8_t project;            /* tempo, key, master, the returns' and master's values, loop, scene names */
     uint8_t track;              /* a bit a track: its name, mix, devices and pads */
     uint8_t arr;                /* a bit a track: its arrangement */
-    uint16_t clip[8];           /* a bit a clip, for each track */
+    uint64_t clip[8][2];        /* a bit a clip, for each track: the session's sixteen and the own ones (FD_NCA) */
 } fd_dirty;
+#define FD_DIRTY_HAS(d, t, c) (((d).clip[t][(c) >> 6] >> ((c) & 63)) & 1u)
+#define FD_DIRTY_ANY(d, t) ((d).clip[t][0] | (d).clip[t][1])
 void fd_dirty_take(fd_dirty *out);
 
 /* What changed since it was last asked, as text a client applies to its copy (store.c): 0 when nothing did. From

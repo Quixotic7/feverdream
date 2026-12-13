@@ -46,6 +46,7 @@ static const char *const LGRIDS[] = { "1/4", "1/8", "1/16", "1/32" };
 static const char *const GRATES[] = { "1/4D", "1/4", "1/8D", "1/8", "1/16D", "1/8T", "1/16", "1/16T", "1/32" };      /* (longest first; the dotted ones since version 2: core/store.c moves an older RATE) */
 #define L PF_LOCK
 
+static const char *const SY_EACHW[] = { "OFF", "ON" };       /* SUB's EACH KEY: one LFO for all, or one a key */
 static const fd_param SYN_PAR[SY_NP] = {
     { SY_WAVE1, "Oscillator 1 Wave", "WAVE 1", K_CHOICE, 0, 3, 0, 0, 0, PIC_WAVE1, L, WAVES },
     { SY_WAVE2, "Oscillator 2 Wave", "WAVE 2", K_CHOICE, 0, 3, 0, 0, 0, PIC_WAVE2, L, WAVES },
@@ -74,13 +75,15 @@ static const fd_param SYN_PAR[SY_NP] = {
     { SY_LPITCH, "LFO to Pitch", "LFO PITCH", K_CONT, 0, 100, 0, CV_LIN, U_PCT, PIC_LPITCH, L, 0 },
     { SY_LCUT, "LFO to Filter", "LFO CUTOFF", K_CONT, 0, 100, 0, CV_LIN, U_PCT, PIC_LCUT, L, 0 },
     { SY_PW, "Pulse Width", "PULSE W", K_CONT, 5, 95, 0.5f, CV_LIN, U_PCT, PIC_PW, L, 0 },
+    { SY_SPREAD, "Oscillator Spread", "SPREAD", K_CONT, 0, 100, 0, CV_LIN, U_PCT, PIC_PAN, L, 0 },
+    { SY_EACH, "LFO Each Key", "EACH KEY", K_CHOICE, 0, 1, 0, 0, 0, PIC_LRATE, L, SY_EACHW },
 };
 static const fd_page SYN_PAGE[] = {
     { "MAIN", 8, { SY_CUT, SY_RES, SY_ENV, SY_FD, SY_WAVE1, SY_DETUNE, SY_AR, SY_LEVEL } },
     { "OSC", 8, { SY_WAVE1, SY_WAVE2, SY_OCT2, SY_DETUNE, SY_MIX, SY_SUB, SY_NOISE, SY_GLIDE } },
     { "FILTER", 8, { SY_CUT, SY_RES, SY_ENV, SY_KEY, SY_FA, SY_FD, SY_FS, SY_FR } },
-    { "AMP", 6, { SY_AA, SY_AD, SY_AS, SY_AR, SY_VEL, SY_LEVEL } },
-    { "LFO", 5, { SY_LRATE, SY_LWAVE, SY_LPITCH, SY_LCUT, SY_PW } },
+    { "AMP", 7, { SY_AA, SY_AD, SY_AS, SY_AR, SY_VEL, SY_LEVEL, SY_SPREAD } },
+    { "LFO", 6, { SY_LRATE, SY_LWAVE, SY_LPITCH, SY_LCUT, SY_PW, SY_EACH } },
 };
 static const fd_dev SYN_DEV = { "SUB", "Sub synth", SYN_PAR, SY_NP, SYN_PAGE, 5, 0 };
 
@@ -123,10 +126,12 @@ static const fd_param PL_PAR[PL_NP] = {
     { PL_DRIVE, "Drive", "DRIVE", K_CONT, 0, 100, 0, CV_LIN, U_PCT, PIC_BAR, L, 0 },
     { PL_VEL, "Velocity Amount", "VELOCITY", K_CONT, 0, 100, 0.7f, CV_LIN, U_PCT, PIC_VEL, L, 0 },
     { PL_LEVEL, "Level", "LEVEL", K_CONT, 0, 100, 0.75f, CV_LIN, U_PCT, PIC_LEVEL, L, 0 },
+    { PL_WIDTH, "Second String Width", "WIDTH", K_CONT, 0, 100, 0.5f, CV_LIN, U_PCT, PIC_PAN, L, 0 },
+    { PL_VTONE, "Velocity to Tone", "V>TONE", K_CONT, 0, 100, 0.5f, CV_LIN, U_PCT, PIC_VEL, L, 0 },
 };
 static const fd_page PL_PAGE[] = {
     { "MAIN", 8, { PL_TONE, PL_DAMP, PL_DECAY, PL_POS, PL_UNISON, PL_DETUNE, PL_RELEASE, PL_LEVEL } },
-    { "PLAY", 2, { PL_DRIVE, PL_VEL } },
+    { "PLAY", 4, { PL_DRIVE, PL_VEL, PL_VTONE, PL_WIDTH } },
 };
 static const fd_dev PL_DEV = { "PLUCK", "Plucked string", PL_PAR, PL_NP, PL_PAGE, 2, 0 };
 /* MULTI, the multisample player (multi.c, docs/M0-AUDIT.md 101): eight values, one page, a knob each. Which instrument
@@ -267,7 +272,7 @@ static const fd_param JU_PAR[JU_NP] = {
     { JU_BEND, "Bend Range", "BEND", K_INT, 0, 12, 2, 0, U_SEMI, PIC_TUNE, L, 0 },
     { JU_BENDF, "Bend Filter", "BEND VCF", K_CONT, 0, 100, 0, CV_LIN, U_PCT, PIC_CUTOFF, L, 0 },
     { JU_MODLFO, "Mod Wheel Vibrato", "MOD LFO", K_CONT, 0, 100, 0.3f, CV_LIN, U_PCT, PIC_LPITCH, L, 0 },
-    { JU_VEL, "Velocity", "VEL", K_CONT, 0, 100, 0, CV_LIN, U_PCT, PIC_VEL, L, 0 },
+    { JU_VEL, "Velocity", "VEL", K_CONT, 0, 100, 0.3f, CV_LIN, U_PCT, PIC_VEL, L, 0 },        /* (30% as INIT: a little, docs/reviews/DECISIONS.md; every saved JUNE has its own) */
     { JU_FSTEP, "Filter Steps", "STEPS", K_TOGGLE, 0, 1, 0, 0, 0, PIC_CUTOFF, L, 0 },     /* (9.11: the cutoff and resonance in 128 places, heard as steps) */
 };
 static const fd_page JU_PAGE[] = {
@@ -656,6 +661,7 @@ static const fd_page EV_PAGE[] = {
 #undef EVPP
 #undef EVOP
 static const fd_dev EVIL_DEV = { "EVIL GENIUS", "Evil Genius", EV_PAR, EV_NP, EV_PAGE, 12, 1 };     /* (its front item: the brain in its jar) */
+static const char *const DR_SDIRW[] = { "DOWN", "UP" };      /* DRUM's sweep: falling to the note, or rising to it */
 static const fd_param DR_PAR[DR_NP] = {
     { DR_WAVE, "Tone Wave", "WAVE", K_CHOICE, 0, 3, 0, 0, 0, PIC_WAVE1, L, DWAVES },
     { DR_PITCH, "Pitch", "PITCH", K_INT, 24, 108, 36, 0, U_NONE, PIC_TUNE, L, 0 },
@@ -668,10 +674,12 @@ static const fd_param DR_PAR[DR_NP] = {
     { DR_DRIVE, "Drive", "DRIVE", K_CONT, 0, 100, 0, CV_LIN, U_PCT, PIC_BAR, L, 0 },
     { DR_PAN, "Pan", "PAN", K_CONT, -100, 100, 0.5f, CV_BI, U_PAN, PIC_PAN, L, 0 },
     { DR_LEVEL, "Level", "LEVEL", K_CONT, 0, 100, 0.8f, CV_LIN, U_PCT, PIC_LEVEL, L, 0 },
+    { DR_SDIR, "Sweep Direction", "SWEEP DIR", K_CHOICE, 0, 1, 0, 0, 0, PIC_BAR, L, DR_SDIRW },
+    { DR_CLICK, "Click", "CLICK", K_CONT, 0, 100, 0, CV_LIN, U_PCT, PIC_LEVEL, L, 0 },
 };
 static const fd_page DR_PAGE[] = {
     { "MAIN", 8, { DR_PITCH, DR_SWEEP, DR_SWEEPT, DR_DECAY, DR_NOISE, DR_NDECAY, DR_NTONE, DR_LEVEL } },
-    { "MORE", 3, { DR_WAVE, DR_DRIVE, DR_PAN } },
+    { "MORE", 5, { DR_WAVE, DR_SDIR, DR_DRIVE, DR_PAN, DR_CLICK } },      /* (SWEEP DIR after WAVE, CLICK after PAN, as on the panel) */
 };
 static const fd_dev DR_DEV = { "DRUM", "Drum synth", DR_PAR, DR_NP, DR_PAGE, 2, 0 };
 
@@ -755,14 +763,16 @@ static const fd_page SEQ_PAGE[] = {
     { "CLIP", 4, { CL_SPEED, CL_FEEL, CL_LEN, CL_DIR } },
 };
 static const fd_dev SEQ_DEV = { "SEQ", "Sequencer", SEQ_PAR, SQ_NP, SEQ_PAGE, 2, 0 };
+static const char *const TB_GRIDW[] = { "OFF", "1/32", "1/16T", "1/16", "1/8T", "1/16D", "1/8", "1/4T", "1/8D", "1/4", "1/2T", "1/4D", "1/2", "1/2D", "1 BAR" };      /* TUMBLE's GRID: a strike sounds at once, or on the next line of that note value */
 /* TUMBLE's shape: how many walls, how fast it turns and which way, how hard things fall, how much a wall gives back */
 static const fd_param TUM_PAR[TB_NP] = {
     { TB_SIDES, "Sides", "SIDES", K_INT, 3, 8, 5, 0, U_NONE, PIC_BAR, 0, 0 },
     { TB_SPIN, "Spin", "SPIN", K_CONT, -30, 30, 0.62f, CV_BI, U_RPM, PIC_BAR, 0, 0 },
     { TB_GRAV, "Gravity", "GRAVITY", K_CONT, 0, 4, 0.4f, CV_LIN, U_NUM, PIC_BAR, 0, 0 },
     { TB_BOUNCE, "Bounce", "BOUNCE", K_CONT, 50, 100, 0.84f, CV_LIN, U_PCT, PIC_BAR, 0, 0 },
+    { TB_GRID, "Grid", "GRID", K_CHOICE, 0, 14, 0, 0, 0, PIC_BAR, 0, TB_GRIDW },
 };
-static const fd_page TUM_PAGE[] = { { "SHAPE", 4, { TB_SIDES, TB_SPIN, TB_GRAV, TB_BOUNCE } } };
+static const fd_page TUM_PAGE[] = { { "SHAPE", 5, { TB_SIDES, TB_SPIN, TB_GRAV, TB_BOUNCE, TB_GRID } } };
 static const fd_dev TUM_DEV = { "TUMBLE", "Tumble sequencer", TUM_PAR, TB_NP, TUM_PAGE, 1, 0 };
 
 /* a kit pad's routing: its choke group, where it enters the track's effects, its own sends */
@@ -1204,6 +1214,7 @@ static const fd_dev INS_DEV[IN_N] = {
 #undef L
 #define L 0
 /* LOOP, an audio track's player. Which sound and which stretch of it is the clip's; how it is played is the track's */
+static const char *const LPFOR[] = { "DRUMS", "TONES" };      /* WARP's grain: DRUMS 17 ms, so a hit is not smeared; TONES 35 ms (all WARP had before), smooth for a held sound */
 static const fd_param LOOP_PAR[LP_NP] = {
     { LP_MODE, "Stretch Mode", "MODE", K_CHOICE, 0, LM_N - 1, 0, 0, 0, PIC_MODE, L, LMODES },
     { LP_GRID, "Slice Grid", "GRID", K_CHOICE, 0, 3, 2, 0, 0, PIC_SPEED, L, LGRIDS },
@@ -1211,8 +1222,9 @@ static const fd_param LOOP_PAR[LP_NP] = {
     { LP_GATE, "Slice Length", "LENGTH", K_CONT, 5, 100, 1.0f, CV_LIN, U_PCT, PIC_SLEN, L, 0 },
     { LP_REV, "Reverse", "REVERSE", K_TOGGLE, 0, 1, 0, 0, 0, PIC_REV, L, 0 },
     { LP_LEVEL, "Level", "LEVEL", K_CONT, 0, 100, 0.8f, CV_LIN, U_PCT, PIC_LEVEL, L, 0 },
+    { LP_FOR, "Warp For", "FOR", K_CHOICE, 0, 1, 1, 0, 0, PIC_MODE, L, LPFOR },
 };
-static const fd_page LOOP_PAGE[] = { { "MAIN", 6, { LP_MODE, LP_GRID, LP_PITCH, LP_GATE, LP_REV, LP_LEVEL } } };
+static const fd_page LOOP_PAGE[] = { { "MAIN", 7, { LP_MODE, LP_GRID, LP_PITCH, LP_GATE, LP_REV, LP_LEVEL, LP_FOR } } };
 static const fd_dev LOOP_DEV = { "LOOP", "Loop player", LOOP_PAR, LP_NP, LOOP_PAGE, 1, 0 };
 static const fd_dev DELAY_DEV = { "DELAY", "Delay", DELAY_PAR, 5, FX_PAGE, 1, 0 };
 static const fd_dev REVERB_DEV = { "REVERB", "Reverb", REVERB_PAR, 5, FX_PAGE, 1, 0 };
@@ -1238,6 +1250,7 @@ static const fd_dev PADSMP_DEV = { "DRUM SAMPLER", "Drum sampler", SMP_PAR, SM_N
 const char *const FD_MFX_NAME[MZ_N] = { "", "MONITOR", "TRANSPOSE", "SCALE", "CHANCE", "MONO", "HARMONIZE", "ARP", "REPEAT", "CHORD", "RANDOM NOTE", "SELECT", "CHORALROOT", "RAKE", "GRIII", "HARMONOSCOPE" };
 static const char *const MZSHOW[] = { "NOTES", "ALL" };
 static const char *const MZFROM[] = { "TRACK", "OWN" };
+static const char *const MZPULL[] = { "NEAREST", "DOWN" };       /* SCALE's way to the scale: the nearest note (a tie goes down), or always down (version 1's, which an older project keeps) */
 static const char *const MZOFF[49] = { [24] = "OFF" };     /* a harmony's interval: 0 is none */
 #define MZ_CH(id) { id, "Chance", "CHANCE", K_CONT, 0, 100, 1.0f, CV_LIN, U_PCT, PIC_CHANCE, PF_LOCK, 0 }
 static const fd_param MZ_MON_PAR[] = {
@@ -1254,6 +1267,7 @@ static const fd_param MZ_SC_PAR[] = {
     { 1, "Root", "ROOT", K_CHOICE, 0, 11, 0, 0, 0, PIC_KEY, PF_LOCK, FD_NOTE_NAME },
     { 2, "Scale", "SCALE", K_CHOICE, 0, FD_NSCALE - 1, 1, 0, 0, PIC_SCALE, PF_LOCK, FD_SCALE_NAME },
     MZ_CH(3),
+    { 4, "Pull", "PULL", K_CHOICE, 0, 1, 0, 0, 0, PIC_SCALE, PF_LOCK, MZPULL },
 };
 static const fd_param MZ_CH_PAR[] = { MZ_CH(0) };
 static const fd_param MZ_MO_PAR[] = { MZ_CH(0) };
@@ -1266,7 +1280,7 @@ static const fd_param MZ_HA_PAR[] = {
 };
 static const fd_page MZ_MON_PAGE[] = { { "MONITOR", 2, { 0, 1 } } };
 static const fd_page MZ_TR_PAGE[] = { { "TRANSPOSE", 3, { 0, 1, 2 } } };
-static const fd_page MZ_SC_PAGE[] = { { "SCALE", 4, { 0, 1, 2, 3 } } };
+static const fd_page MZ_SC_PAGE[] = { { "SCALE", 5, { 0, 1, 2, 4, 3 } } };
 static const fd_page MZ_CH_PAGE[] = { { "CHANCE", 1, { 0 } } };
 static const fd_page MZ_MO_PAGE[] = { { "MONO", 1, { 0 } } };
 static const fd_page MZ_HA_PAGE[] = { { "NOTES", 8, { 0, 1, 2, 3, 4, 5, 6, 7 } }, { "CHANCE", 1, { 8 } } };
@@ -1447,7 +1461,7 @@ static const fd_dev MFX_DEV[MZ_N] = {
     { "", "", 0, 0, 0, 0, 0 },
     { "MONITOR", "Monitor", MZ_MON_PAR, 2, MZ_MON_PAGE, 1, 1 },
     { "TRANSPOSE", "Transpose", MZ_TR_PAR, 3, MZ_TR_PAGE, 1, 0 },
-    { "SCALE", "Scale", MZ_SC_PAR, 4, MZ_SC_PAGE, 1, 0 },
+    { "SCALE", "Scale", MZ_SC_PAR, 5, MZ_SC_PAGE, 1, 0 },
     { "CHANCE", "Chance", MZ_CH_PAR, 1, MZ_CH_PAGE, 1, 0 },
     { "MONO", "Mono", MZ_MO_PAR, 1, MZ_MO_PAGE, 1, 0 },
     { "HARMONIZE", "Harmonize", MZ_HA_PAR, 9, MZ_HA_PAGE, 2, 0 },
@@ -1532,7 +1546,7 @@ static const fd_devtype TYPES[] = {
     { DT_TUMBLE, 1, CAT_SEQ, &TUM_DEV, 0, 1, 0, 0, 1, 0, 0, SQ_TUMBLE, "tumble", &Q_TUMBLE, 0, 0 },
     { DT_SUB, 1, CAT_INSTRUMENT, &SYN_DEV, 1, 0, 0, 1, 1, 8, 1, EN_SUB, "sub", 0, 0, 0 },
     { DT_FM, 1, CAT_INSTRUMENT, &FM_DEV, 1, 0, 0, 1, 1, 8, 1, EN_FM, "fm", 0, 0, 0 },
-    { DT_PLUCK, 1, CAT_INSTRUMENT, &PL_DEV, 1, 0, 0, 1, 1, 8, 1, EN_PLUCK, "pluck", 0, 0, 0 },
+    { DT_PLUCK, 2, CAT_INSTRUMENT, &PL_DEV, 1, 0, 0, 1, 1, 8, 1, EN_PLUCK, "pluck", 0, 0, 0 },
     { DT_MULTI, 1, CAT_INSTRUMENT, &MULTI_DEV, 1, 0, 0, 1, 2, 16, 1, EN_MULTI, "multi", 0, 0, 0 },
     { DT_ZONES, 1, CAT_INSTRUMENT, &ZONES_DEV, 1, 0, 0, 1, 2, 16, 1, EN_ZONES, "zones", 0, 0, 0 },     /* (its cost: MULTI's, until fd-bench says) */
     { DT_JUNE, 1, CAT_INSTRUMENT, &JUNE_DEV, 1, 0, 0, 1, 1, 6, 1, EN_JUNE, "june", 0, 0, 0 },           /* fd-bench on the Move: 11.5 us a note, about 92 us (3 % of a block) with all six sounding */
@@ -1595,7 +1609,7 @@ static const fd_devtype TYPES[] = {
     /* the MIDI effects: notes in, notes out, no sound. Cost class 0: nothing of theirs is per sample, and fd-bench finds none (docs/M0-AUDIT.md 140) */
     { DT_MONITOR, 1, CAT_MIDI, &MFX_DEV[MZ_MONITOR], 1, 1, 0, 0, 0, 0, 0, MZ_MONITOR, "monitor", 0, &Z_OPS[MZ_MONITOR], 0 },
     { DT_TRANSPOSE, 1, CAT_MIDI, &MFX_DEV[MZ_TRANSPOSE], 1, 1, 0, 0, 0, 0, 1, MZ_TRANSPOSE, "transpose", 0, &Z_OPS[MZ_TRANSPOSE], 0 },
-    { DT_SCALE, 1, CAT_MIDI, &MFX_DEV[MZ_SCALE], 1, 1, 0, 0, 0, 0, 1, MZ_SCALE, "scale", 0, &Z_OPS[MZ_SCALE], 0 },
+    { DT_SCALE, 2, CAT_MIDI, &MFX_DEV[MZ_SCALE], 1, 1, 0, 0, 0, 0, 1, MZ_SCALE, "scale", 0, &Z_OPS[MZ_SCALE], 0 },
     { DT_CHANCE, 1, CAT_MIDI, &MFX_DEV[MZ_CHANCE], 1, 1, 0, 0, 0, 0, 1, MZ_CHANCE, "chance", 0, &Z_OPS[MZ_CHANCE], 0 },
     { DT_MONO, 1, CAT_MIDI, &MFX_DEV[MZ_MONO], 1, 1, 0, 0, 0, 0, 1, MZ_MONO, "mono", 0, &Z_OPS[MZ_MONO], 0 },
     { DT_HARMONIZE, 1, CAT_MIDI, &MFX_DEV[MZ_HARMONIZE], 1, 1, 0, 0, 0, 0, 1, MZ_HARMONIZE, "harmonize", 0, &Z_OPS[MZ_HARMONIZE], 0 },

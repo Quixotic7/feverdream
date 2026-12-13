@@ -11,6 +11,7 @@
 #include <time.h>
 
 #include "scenes.h"
+#include "view.h"
 
 static int failed;
 static void ok(const char *name, int pass, const char *detail)
@@ -32,15 +33,14 @@ static int set(int t, int c, int dv, int id, float v)
 
 /* every note that starts, as the host delivers it */
 #define NON 400000
-static struct { int64_t tick; uint8_t t, pitch; } ON[NON];
+static struct { int64_t tick; uint8_t t, pitch, vel; } ON[NON];
 static int non;
 static long cnt[FD_NT][128];
 static void tap(int t, int pitch, int vel, int64_t tick)
 {
-    (void)vel;
     cnt[t][pitch & 127]++;
     if (non < NON)
-        ON[non].tick = tick, ON[non].t = (uint8_t)t, ON[non].pitch = (uint8_t)pitch, non++;
+        ON[non].tick = tick, ON[non].t = (uint8_t)t, ON[non].pitch = (uint8_t)pitch, ON[non].vel = (uint8_t)vel, non++;
 }
 static void fresh(void)
 {
@@ -541,6 +541,66 @@ static void test_tumble(void)
     }
 }
 
+/* TUMBLE's GRID, its soft strikes, and its push when everything has come to rest (docs/reviews/DECISIONS.md) */
+static void tumble_start(int seed)
+{
+    static const int BALLS[5] = { 48, 55, 60, 63, 67 };
+    int i;
+    fresh();
+    C(FC_SEQ_TYPE, 1, -1, SQ_TUMBLE, 0, 0, 0);
+    for (i = 0; i < 5; i++)
+        C(FC_TUMBLE, 1, 0, 0, BALLS[i], 0, 0);
+    C(FC_TUMBLE, 1, 0, 3, 0, seed, 0);
+}
+static void tumble_set(int id, float v)
+{
+    const fd_cmd k = { FC_PARAM_SET, 0, 0, 1, -1, -1, -1, id, -1, (int32_t)P.t[1].id_seq, v };
+    fd_cmd_apply(&k, 0, 0, 0);
+}
+static void tumble_go(void)
+{
+    C(FC_LAUNCH, 1, 0, 0, 0, 0, 0);
+    C(FC_PLAY, -1, -1, 1, 0, 0, 0);
+}
+static void test_tumble2(void)
+{
+    char why[300];
+    int i, lo = 127, hi = 0, off = 0, k;
+    long n;
+    tumble_start(7), tumble_go(), play(120, 0);         /* its first settings, two minutes */
+    for (i = 0; i < non; i++)
+        lo = ON[i].vel < lo ? ON[i].vel : lo, hi = ON[i].vel > hi ? ON[i].vel : hi, off += ON[i].tick % FD_STEP != 0;
+    n = non;
+    snprintf(why, sizeof why, "%ld notes, strengths %d to %d, %d off the 1/16 grid", n, lo, hi, off);
+    ok("TUMBLE's strikes reach down to soft (under 40) and up to hard, GRID OFF plays them as they strike", n > 300 && lo < 40 && hi > 110 && off > n / 2, why);
+    for (k = 1; k <= 14; k++) {                         /* each GRID: every note on a line of it */
+        static const int G[15] = { 0, FD_STEP / 2, FD_STEP * 2 / 3, FD_STEP, FD_STEP * 4 / 3, FD_STEP * 3 / 2, FD_STEP * 2, FD_STEP * 8 / 3,
+                                   FD_STEP * 3, FD_STEP * 4, FD_STEP * 16 / 3, FD_STEP * 6, FD_STEP * 8, FD_STEP * 12, FD_STEP * 16 };
+        static const char *const NM[15] = { "OFF", "1/32", "1/16T", "1/16", "1/8T", "1/16D", "1/8", "1/4T", "1/8D", "1/4", "1/2T", "1/4D", "1/2", "1/2D", "1 BAR" };
+        tumble_start(7), tumble_set(TB_GRID, (float)k), tumble_go(), play(30, 0);
+        for (off = 0, i = 0; i < non; i++)
+            off += ON[i].tick % G[k] != 0;
+        snprintf(why, sizeof why, "GRID %s: %d notes, %d off its lines", NM[k], non, off);
+        ok("TUMBLE's GRID: every strike sounds on the next line of the note value", non > (G[k] > FD_STEP * 8 ? 10 : 30) && off == 0, why);
+    }
+    {                                                   /* the settings at which it went silent for good: SPIN 0, GRAVITY 0, SPIN -30 */
+        static const struct { int id; float v; const char *nm; } R[3] = { { TB_SPIN, 0.5f, "SPIN 0" }, { TB_GRAV, 0, "GRAVITY 0" }, { TB_SPIN, 0, "SPIN -30" } };
+        for (k = 0; k < 3; k++) {
+            int quiet = 0, w;
+            long last = 0;
+            tumble_start(7), tumble_set(R[k].id, R[k].v), tumble_go();
+            for (w = 0; w < 12; w++) {                  /* two minutes, ten seconds at a time */
+                const long before = non;
+                play(10, 0);
+                quiet += non == before && w >= 6;
+                last = non - before;
+            }
+            snprintf(why, sizeof why, "%s: %d notes in two minutes, %ld in the last ten seconds; %d silent ten-second stretches in the second minute", R[k].nm, non, last, quiet);
+            ok("TUMBLE never falls silent for good: a small push when every note has come to rest", quiet == 0 && last > 0, why);
+        }
+    }
+}
+
 /* ------------------------------------------------------------------ the step tools */
 static void steps_of(int t, int c, int pitch, char *out)       /* which of the first sixteen steps hold that pitch: "x..x" */
 {
@@ -951,6 +1011,446 @@ static void test_hand(void)
     ok("a note can be a thirty-second long, and a little early of its step", n && n->len == 12 && n->micro == -4, why);
 }
 
+
+/* ------------------------------------------------------------------ how clips launch, and a scene's row
+ * (docs/mockups/session/NOTES.md): the project's LAUNCH AT, a clip's MODE, LAUNCH AT and FOLLOW, FILL, and a scene's
+ * row copied, pasted, put in and taken out. Track 2 (a synth), one note on step 1 of each clip: 60, 62, 64 */
+static int first_of(int pitch, int from)                 /* the first note of that pitch from ON[from], or -1 */
+{
+    int i;
+    for (i = from; i < non; i++)
+        if (ON[i].t == 1 && ON[i].pitch == pitch)
+            return i;
+    return -1;
+}
+static void three_clips(void)
+{
+    int k;
+    fresh();
+    for (k = 0; k < 3; k++)
+        C(FC_NOTE_TOGGLE, 1, k, 0, 60 + 2 * k, 0, 0);
+    settle();
+}
+static void test_session(void)
+{
+    char why[300];
+    int i, a, b, same = 0, n = 0;
+    /* FOLLOW: NEXT CLIP after two times round; the next begins on that same tick */
+    three_clips();
+    C(FC_CLIP_LAUNCH, 1, 0, 2, CF_NEXT, 0, 0), C(FC_CLIP_LAUNCH, 1, 0, 3, 2, 0, 0);
+    C(FC_LAUNCH, 1, 0, 0, 0, 0, 0);
+    play(10, 0);
+    a = first_of(60, 0), b = first_of(62, 0);
+    for (i = 0; i < non; i++)
+        n += ON[i].t == 1 && ON[i].pitch == 60;
+    snprintf(why, sizeof why, "clip 1 played %d times, clip 2 began %lld ticks after clip 1's first note (two bars: %d)", n, a >= 0 && b >= 0 ? (long long)(ON[b].tick - ON[a].tick) : -1LL, 2 * FD_BAR);
+    ok("FOLLOW NEXT CLIP after 2: the next clip begins on the tick the second time round ends", n == 2 && a >= 0 && b >= 0 && ON[b].tick - ON[a].tick == 2 * FD_BAR, why);
+    /* ANY OTHER CLIP never chooses the clip itself */
+    three_clips();
+    for (i = 0; i < 3; i++)
+        C(FC_CLIP_LAUNCH, 1, i, 2, CF_OTHER, 0, 0);
+    C(FC_LAUNCH, 1, 0, 0, 0, 0, 0);
+    play(60, 0);
+    for (i = 1, n = 0, a = -1; i < non; i++)
+        if (ON[i].t == 1) {
+            if (a >= 0 && ON[a].pitch == ON[i].pitch) same++;
+            a = i, n++;
+        }
+    snprintf(why, sizeof why, "%d clips in a row, %d the same as the one before", n, same);
+    ok("FOLLOW ANY OTHER CLIP: never the clip itself", n >= 25 && same == 0, why);
+    /* the project's LAUNCH AT: NEXT BEAT and AT ONCE */
+    three_clips();
+    C(FC_LAUNCH, 1, 0, 0, 0, 0, 0);
+    play(0.7, 0);                                       /* (a beat is half a second at 120: between beats two and three) */
+    C(FC_LAUNCH_AT, -1, -1, LAT_BEAT, 0, 0, 0);
+    {
+        const int64_t at = Q.tick;
+        C(FC_LAUNCH, 1, 1, 0, 0, 0, 0);
+        play(1, 0);
+        b = first_of(62, 0);
+        snprintf(why, sizeof why, "launched %lld ticks into the song; clip 2's note %lld (a beat is %d)", (long long)(at - q_grid0()), b >= 0 ? (long long)(ON[b].tick - q_grid0()) : -1LL, FD_STEP * 4);
+        ok("LAUNCH AT NEXT BEAT: the clip begins on the next beat", b >= 0 && (ON[b].tick - q_grid0()) % (FD_STEP * 4) == 0 && ON[b].tick > at && ON[b].tick - at <= FD_STEP * 4, why);
+        C(FC_LAUNCH_AT, -1, -1, LAT_ONCE, 0, 0, 0);
+        play(0.13, 0);
+        a = non;
+        {
+            const int64_t at2 = Q.tick;
+            C(FC_LAUNCH, 1, 2, 0, 0, 0, 0);
+            play(0.2, 0);
+            b = first_of(64, a);
+            snprintf(why, sizeof why, "launched at tick %lld, its note at %lld", (long long)at2, b >= 0 ? (long long)ON[b].tick : -1LL);
+            ok("LAUNCH AT AT ONCE: the clip begins at once", b >= 0 && ON[b].tick - at2 <= 27, why);
+        }
+        C(FC_UNDO, -1, -1, 0, 0, 0, 0);
+        snprintf(why, sizeof why, "after one undo it is %d (NEXT BEAT is 1)", P.launch);
+        ok("the project's LAUNCH AT is a step of undo", P.launch == LAT_BEAT, why);
+    }
+    /* a clip's own LAUNCH AT, and a scene still at the project's */
+    three_clips();
+    C(FC_LAUNCH_AT, -1, -1, LAT_BAR, 0, 0, 0);
+    C(FC_CLIP_LAUNCH, 1, 1, 1, CL_ONCE, 0, 0);
+    C(FC_LAUNCH, 1, 0, 0, 0, 0, 0);
+    play(0.7, 0);
+    C(FC_LAUNCH, 1, 1, 0, 0, 0, 0);
+    snprintf(why, sizeof why, "waits %lld ticks", (long long)(Q.tr[1].qtick - Q.tick));
+    ok("a clip's own LAUNCH AT (AT ONCE) over the project's NEXT BAR", Q.tr[1].queued == 1 && Q.tr[1].qtick == Q.tick, why);
+    play(0.1, 0);
+    C(FC_SCENE, -1, -1, 1, 0, 0, 0);
+    snprintf(why, sizeof why, "the scene waits %lld ticks, to %lld into its bar", (long long)(Q.tr[1].qtick - Q.tick), (long long)((Q.tr[1].qtick - q_grid0()) % FD_BAR));
+    ok("a scene launches its row at the project's LAUNCH AT, whatever its clips' own", Q.tr[1].qtick > Q.tick && (Q.tr[1].qtick - q_grid0()) % FD_BAR == 0, why);
+    /* MODE: TOGGLE, TRIGGER, GATE, through a press (and a release) */
+    three_clips();
+    C(FC_LAUNCH, 1, 0, 0, 0, 0, 0);
+    play(0.3, 0);
+    C(FC_CLIP_LAUNCH, 1, 0, 0, CM_TOGGLE, 0, 0);
+    C(FC_LAUNCH, 1, 0, 8, 0, 0, 0);
+    a = Q.tr[1].queued;
+    C(FC_CLIP_LAUNCH, 1, 0, 0, CM_TRIGGER, 0, 0);
+    C(FC_LAUNCH, 1, 0, 8, 0, 0, 0);
+    b = Q.tr[1].queued;
+    C(FC_CLIP_LAUNCH, 1, 1, 0, CM_GATE, 0, 0);
+    C(FC_LAUNCH, 1, 1, 8 | 1, 0, 0, 0);
+    play(0.1, 0);
+    n = Q.tr[1].clip;
+    C(FC_LAUNCH, 1, 1, 16 | 1, 0, 0, 0);
+    snprintf(why, sizeof why, "TOGGLE's press: waits for %d (-2 a stop); TRIGGER's: %d (itself, from its start); GATE: %d while held, then waits for %d", a, b, n, Q.tr[1].queued);
+    ok("MODE: TOGGLE stops it, TRIGGER starts it again, GATE plays while held", a == -2 && b == 0 && n == 1 && Q.tr[1].queued == -2, why);
+    /* the clip's settings in the file; a clip from before them opens as TOGGLE */
+    {
+        char *txt, *at;
+        size_t tn = 0;
+        const fd_cmd kk = { FC_PROJECT_LOAD, 0, 0, -1, -1, -1, -1, 0, 0, 0, 0 };
+        fd_reply r;
+        C(FC_CLIP_LAUNCH, 1, 2, 1, CL_BEAT, 0, 0), C(FC_CLIP_LAUNCH, 1, 2, 2, CF_LAST, 0, 0), C(FC_CLIP_LAUNCH, 1, 2, 3, 7, 0, 0);
+        txt = st_to_text(&P, &tn);
+        fd_cmd_apply(&kk, (const uint8_t *)txt, (int)strlen(txt), &r);
+        snprintf(why, sizeof why, "clip 3 read back: mode %d, launch at %d, follow %d, after %d", P.t[1].clip[2].mode, P.t[1].clip[2].lat, P.t[1].clip[2].fol, P.t[1].clip[2].after);
+        ok("a clip's launch settings are saved and read back", P.t[1].clip[2].mode == CM_TRIGGER && P.t[1].clip[2].lat == CL_BEAT && P.t[1].clip[2].fol == CF_LAST && P.t[1].clip[2].after == 7, why);
+        while ((at = strstr(txt, "\"mode\":")))         /* a file from before them */
+            memmove(at, strchr(at, ',') + 1, strlen(strchr(at, ',') + 1) + 1);
+        while ((at = strstr(txt, "\"launch\":")))
+            memmove(at, strchr(at, ',') + 1, strlen(strchr(at, ',') + 1) + 1);
+        fd_cmd_apply(&kk, (const uint8_t *)txt, (int)strlen(txt), &r);
+        C(FC_CLIP_OP, 1, 5, 3, 0, 0, 0);                /* (a clip made now) */
+        snprintf(why, sizeof why, "an old clip opens as %d, the project at %d; a new clip is %d", P.t[1].clip[0].mode, P.launch, P.t[1].clip[5].mode);
+        ok("an old project: its clips TOGGLE, its launch NEXT BAR; a new clip TRIGGER", P.t[1].clip[0].mode == CM_TOGGLE && P.launch == LAT_BAR && P.t[1].clip[5].mode == CM_TRIGGER, why);
+        free(txt);
+    }
+    /* FILL: held, the steps whose condition is FILL play; the page sees it */
+    three_clips();
+    C(FC_FILL, -1, -1, 1, 0, 0, 0);
+    a = ((int)w_state()[8] & 4096) != 0;
+    C(FC_FILL, -1, -1, 0, 0, 0, 0);
+    snprintf(why, sizeof why, "held: %d, let go: %d", a, ((int)w_state()[8] & 4096) != 0);
+    ok("FILL held lights on every client, let go it is off", a && !((int)w_state()[8] & 4096), why);
+    /* a scene's row: COPY, PASTE OVER IT, INSERT A SCENE, DELETE */
+    three_clips();
+    C(FC_NOTE_TOGGLE, 0, 1, 0, 36, 0, 0);               /* (the kit has a clip in row 2 as well) */
+    m_arr_put(&P.t[1], 64, 32, 2);                      /* the arrangement: clip 3 of track 2 at bar 5 */
+    C(FC_LAUNCH, 1, 2, 0, 0, 0, 0);
+    play(0.3, 0);
+    C(FC_SCENE_OP, -1, -1, 0, 0, 0, 0);                 /* row 1 copied, pasted over row 7 */
+    C(FC_SCENE_OP, -1, -1, 6, 1, 0, 0);
+    a = P.t[1].clip[6].used && P.t[1].clip[6].nn == 1 && P.t[1].clip[6].n[0].pitch == 60 && P.t[0].clip[6].used == P.t[0].clip[0].used;
+    C(FC_SCENE_OP, -1, -1, 0, 2, 0, 0);                 /* an empty row under row 1 */
+    b = !P.t[1].clip[1].used && P.t[1].clip[2].n[0].pitch == 62 && P.t[1].clip[3].n[0].pitch == 64 && P.t[0].clip[2].used && P.t[1].arr[0].clip == 3 && Q.tr[1].clip == 3;
+    snprintf(why, sizeof why, "pasted: %d; inserted: %d (clip 3 now 4 and still playing: %d, its item follows: %d)", a, b, Q.tr[1].clip, P.t[1].arr[0].clip);
+    ok("PASTE OVER IT copies a row; INSERT A SCENE moves the rows below down, playing on, the arrangement following", a && b, why);
+    C(FC_SCENE_OP, -1, -1, 3, 3, 0, 0);                 /* row 4 (the playing clip 64) deleted */
+    a = Q.tr[1].clip == -1 && P.t[1].na == 0 && P.t[1].clip[3].n[0].pitch != 64;
+    C(FC_UNDO, -1, -1, 0, 0, 0, 0);
+    b = P.t[1].clip[3].nn == 1 && P.t[1].clip[3].n[0].pitch == 64 && P.t[1].na == 1 && P.t[1].arr[0].clip == 3 && P.t[1].arr[0].at == 64;
+    C(FC_UNDO, -1, -1, 0, 0, 0, 0), C(FC_UNDO, -1, -1, 0, 0, 0, 0);
+    i = P.t[1].clip[1].nn == 1 && P.t[1].clip[1].n[0].pitch == 62 && !P.t[1].clip[6].used && P.t[1].arr[0].clip == 2;
+    snprintf(why, sizeof why, "deleted, stopped and its item gone: %d; one undo brings both back: %d; two more: the row out and the paste undone: %d", a, b, i);
+    ok("DELETE takes the row out, its playing clip stopped; each is a step of undo", a && b && i, why);
+    C(FC_NOTE_TOGGLE, 3, 15, 0, 50, 0, 0);
+    a = C(FC_SCENE_OP, -1, -1, 0, 2, 0, 0);
+    snprintf(why, sizeof why, "with a clip in row 16: %s; row 2 still clip 62: %d", a == -1000 ? "refused" : "done", P.t[1].clip[1].n[0].pitch);
+    ok("INSERT A SCENE is refused while the sixteenth row holds a clip", a == -1000 && P.t[1].clip[1].n[0].pitch == 62 && P.t[3].clip[15].used, why);
+}
+
+/* ------------------------------------------------------------------ the timeline by sixteenths (docs/mockups/arranger/NOTES.md 2-4)
+ * Track 2, clip 1: sixteen steps, step s playing 60 + s, so a note says where in its clip it was */
+static int first_pitch_after(int64_t from)
+{
+    int i;
+    for (i = 0; i < non; i++)
+        if (ON[i].t == 1 && ON[i].tick >= from)
+            return ON[i].pitch;
+    return -1;
+}
+static int ladder(int at16)                             /* the arrangement played from sixteenth at16: the first note heard */
+{
+    int64_t from;
+    C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    play(0.05, 0);
+    non = 0;
+    C(FC_ARR_MODE, -1, -1, 1, 0, 0, 0);
+    C(FC_ARR_SEEK, -1, -1, at16, 0, 1, 0);
+    from = Q.tick;
+    C(FC_PLAY, -1, -1, 1, 0, 0, 0);
+    play(0.3, 0);
+    return first_pitch_after(from);
+}
+static void test_arranger(void)
+{
+    char why[300];
+    int s, a, b, c, d, ok1 = 1;
+    fresh();
+    for (s = 0; s < 16; s++)
+        C(FC_NOTE_TOGGLE, 1, 0, s, 60 + s, 0, 0);
+    settle();
+    P.t[1].na = 0;
+    C(FC_ARR_LAY, 1, -1, 0, 64, 0, 0);                  /* four bars of it from the start */
+    a = ladder(21), b = ladder(0);
+    snprintf(why, sizeof why, "from sixteenth 22: %d (step 6 is 65); from the start: %d", a, b);
+    ok("an item entered part way plays its clip from where the song is", a == 65 && b == 60, why);
+    C(FC_ARR_EDIT, 1, -1, 0, 2, 6, 0);                  /* its left edge to sixteenth 7 */
+    c = ladder(6), d = ladder(40);
+    snprintf(why, sizeof why, "item now at %u, %u into its clip; heard at sixteenth 7: %d (was 66), at 41: %d (was 68)", (unsigned)P.t[1].arr[0].at, P.t[1].arr[0].off, c, d);
+    ok("the left edge moved keeps what is heard at every sixteenth", c == 66 && d == 68 && P.t[1].arr[0].off == 6, why);
+    C(FC_ARR_EDIT, 1, -1, 30, 3, 24, 0);                /* split at sixteenth 25 */
+    a = P.t[1].na, b = ladder(30);
+    C(FC_UNDO, -1, -1, 0, 0, 0, 0);
+    snprintf(why, sizeof why, "split: %d items, heard at sixteenth 31: %d (74); one undo: %d item", a, b, P.t[1].na);
+    ok("SPLIT changes nothing heard; it is a step of undo", a == 2 && b == 74 && P.t[1].na == 1, why);
+    C(FC_ARR_EDIT, 1, -1, 6, 4, 0, 0);                  /* duplicated after itself */
+    snprintf(why, sizeof why, "%d items, the second at %u, %u into its clip", P.t[1].na, P.t[1].na > 1 ? (unsigned)P.t[1].arr[1].at : 0, P.t[1].na > 1 ? P.t[1].arr[1].off : 0);
+    ok("DUPLICATE lays a copy straight after the item", P.t[1].na == 2 && P.t[1].arr[1].at == 64 && P.t[1].arr[1].off == 6, why);
+    {                                                   /* a file from before: bars */
+        char *txt, *at;
+        size_t tn = 0;
+        const fd_cmd kk = { FC_PROJECT_LOAD, 0, 0, -1, -1, -1, -1, 0, 0, 0, 0 };
+        fd_reply r;
+        C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+        txt = st_to_text(&P, &tn);
+        at = strstr(txt, "\"items\":[");
+        while (at) {                                    /* every track's items become the old way: bar, bars, clip */
+            char *e = strchr(at, ']');
+            const char *rep = strstr(at, "\"items\":[6,58,0,6") == at ? "\"arr\":[1,2,0" : "\"arr\":[";
+            memmove(at + strlen(rep), e, strlen(e) + 1);
+            memcpy(at, rep, strlen(rep));
+            at = strstr(at + 1, "\"items\":[");
+        }
+        while ((at = strstr(txt, "\"loop\":[")))
+            memmove(at, strchr(at, ']') + 2, strlen(strchr(at, ']') + 2) + 1);
+        fd_cmd_apply(&kk, (const uint8_t *)txt, (int)strlen(txt), &r);
+        snprintf(why, sizeof why, "bar 2 for 2 bars reads as sixteenth %u for %u", P.t[1].na ? (unsigned)P.t[1].arr[0].at : 0, P.t[1].na ? P.t[1].arr[0].len : 0);
+        ok("a project from before: its items in bars read as the same sixteenths", P.t[1].na == 1 && P.t[1].arr[0].at == 16 && P.t[1].arr[0].len == 32, why);
+        free(txt);
+    }
+    /* the session written to the timeline keeps a launch where it happened, to the sixteenth */
+    fresh();
+    for (s = 0; s < 16; s++)
+        C(FC_NOTE_TOGGLE, 1, 0, s, 60, 0, 0), C(FC_NOTE_TOGGLE, 1, 1, s, 62, 0, 0);
+    settle();
+    P.t[1].na = 0;
+    C(FC_LAUNCH_AT, -1, -1, LAT_ONCE, 0, 0, 0);
+    C(FC_ARR_SEEK, -1, -1, 0, 0, 1, 0);
+    C(FC_ARR_REC, -1, -1, 1, 0, 0, 0);
+    C(FC_LAUNCH, 1, 0, 0, 0, 0, 0);
+    play(2.0 + 10 * 0.125 + 0.03, 0);                    /* a bar and ten sixteenths and a little (a sixteenth is 0.125 s) */
+    C(FC_LAUNCH, 1, 1, 0, 0, 0, 0);
+    play(1.0, 0);
+    C(FC_ARR_REC, -1, -1, 0, 0, 0, 0);
+    for (s = 0; s < P.t[1].na; s++)
+        if (P.t[1].arr[s].clip == 1)
+            a = (int)P.t[1].arr[s].at, ok1 = 0;
+    snprintf(why, sizeof why, "%d items; clip 2 laid from sixteenth %d (launched in the 27th: 26)", P.t[1].na, ok1 ? -1 : a);
+    ok("the session written to the timeline: a launch where it happened, to the sixteenth", !ok1 && a == 26, why);
+    /* a lane's point by hand: a step of undo each gesture */
+    a = P.t[1].napt;
+    C(FC_ARR_LANE, 1, -1, 0, MX_LEVEL, 40, 0.5f);
+    b = P.t[1].napt;
+    C(FC_UNDO, -1, -1, 0, 0, 0, 0);
+    snprintf(why, sizeof why, "points: %d, one put: %d, undone: %d", a, b, P.t[1].napt);
+    ok("a lane's point put by hand is a step of undo", b == a + 1 && P.t[1].napt == a, why);
+}
+
+/* ------------------------------------------------------------------ own clips (docs/mockups/arranger/NOTES.md 1) */
+static void test_own(void)
+{
+    char why[300];
+    int a, b, c, d, own, n0;
+    char *txt;
+    size_t tn = 0;
+    const fd_cmd kk = { FC_PROJECT_LOAD, 0, 0, -1, -1, -1, -1, 0, 0, 0, 0 };
+    fd_reply r;
+    fresh();
+    C(FC_NOTE_TOGGLE, 1, 0, 0, 60, 0, 0);
+    settle();
+    P.t[1].na = 0;
+    C(FC_ARR_LAY, 1, -1, 0, 16, 0, 0), C(FC_ARR_LAY, 1, -1, 16, 16, 0, 0);       /* two items of clip 1, linked */
+    n0 = P.t[1].clip[0].nn;
+    own = C(FC_ARR_EDIT, 1, -1, 16, 6, 0, 0);           /* the second made its own, and changed */
+    C(FC_NOTE_TOGGLE, 1, own, 8, 67, 0, 0);
+    a = ladder(16 + 8) == 67, b = P.t[1].clip[0].nn == n0, c = P.t[1].arr[m_arr_at(&P.t[1], 0)].clip == 0;
+    snprintf(why, sizeof why, "own clip in slot %d (17th: the first after the session's sixteen), its note heard: %d; the session clip's notes: %d (were %d); the other item still clip 1: %d", own + 1, a, P.t[1].clip[0].nn, n0, c);
+    ok("an item made its own plays a copy that is its alone: the session clip and the other items are as they were", own == FD_NC && a && b && c, why);
+    C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    txt = st_to_text(&P, &tn);
+    fd_cmd_apply(&kk, (const uint8_t *)txt, (int)strlen(txt), &r);
+    free(txt);
+    snprintf(why, sizeof why, "read back: slot 17 used %d, %d notes, made from clip %d, named %s", P.t[1].clip[FD_NC].used, P.t[1].clip[FD_NC].nn, P.t[1].clip[FD_NC].src + 1, P.t[1].clip[FD_NC].name);
+    ok("an own clip is saved with its item, keeping the name it had", P.t[1].clip[FD_NC].used && P.t[1].clip[FD_NC].nn == n0 + 1 && P.t[1].clip[FD_NC].src == 0 && !strcmp(P.t[1].clip[FD_NC].name, "CLIP 1"), why);
+    C(FC_ARR_EDIT, 1, -1, 16, 4, 0, 0);                 /* duplicated: the copy has a clip of its own too */
+    a = P.t[1].arr[m_arr_at(&P.t[1], 32)].clip;
+    C(FC_ARR_EDIT, 1, -1, 32, 5, 0, 0);                 /* that copy deleted: its own clip let go; undo: back */
+    b = P.t[1].clip[a].used;
+    C(FC_UNDO, -1, -1, 0, 0, 0, 0);
+    c = P.t[1].clip[a].used && P.t[1].clip[a].nn == n0 + 1;
+    C(FC_ARR_EDIT, 1, -1, 16, 7, 0, 0);                 /* linked to its clip again */
+    d = P.t[1].arr[m_arr_at(&P.t[1], 16)].clip == 0 && !P.t[1].clip[FD_NC].used;
+    snprintf(why, sizeof why, "the copy plays slot %d; deleted, its clip in use: %d; undone: back with its notes %d; linked again: plays clip 1, its own let go %d", a + 1, b, c, d);
+    ok("a copy of an own item has its own clip; deleting it lets the clip go and undo brings both back; LINK IT TO ITS CLIP AGAIN", a == FD_NC + 1 && !b && c && d, why);
+}
+
+/* ------------------------------------------------------------------ LANES: a pad's step has its own ratchet, chance and condition
+ * (docs/mockups/lanes/NOTES.md). Track 1, a kit under LANES: pad 1 (36) and pad 2 (37) both on step 13 */
+static int count_pitch(int pitch)
+{
+    int i, n = 0;
+    for (i = 0; i < non; i++)
+        n += ON[i].t == 0 && ON[i].pitch == pitch;
+    return n;
+}
+static void kit13(void)
+{
+    fresh();
+    C(FC_SEQ_TYPE, 0, -1, SQ_LANES, 0, 0, 0);
+    P.t[0].clip[0].nn = 0;
+    C(FC_NOTE_TOGGLE, 0, 0, 12, 36, 0, 0), C(FC_NOTE_TOGGLE, 0, 0, 12, 37, 0, 0);
+    settle();
+}
+static void test_lanes_own(void)
+{
+    char why[300];
+    int a, b, c, d;
+    kit13();
+    C(FC_PAD_SELECT, 0, -1, 1, 0, 0, 0);                /* pad 2 chosen: its step 13 RATCHET 3 */
+    a = C(FC_TRIG_SET, 0, 0, 12, 2, 3, 0);
+    C(FC_LAUNCH, 0, 0, 0, 0, 0, 0);
+    play(8.0, 0);                                       /* four times round */
+    snprintf(why, sizeof why, "four times round: pad 1 %d notes, pad 2 %d; the step's own ratchet %d", count_pitch(36), count_pitch(37), P.t[0].clip[0].t[12].ratch);
+    ok("LANES: RATCHET 3 on pad 2's step 13 leaves pad 1 on step 13 as it was", a != -1000 && count_pitch(36) == 4 && count_pitch(37) == 12, why);
+    kit13();
+    C(FC_PAD_SELECT, 0, -1, 1, 0, 0, 0);
+    C(FC_TRIG_SET, 0, 0, 12, 1, 1, 0);                  /* pad 2: condition 1:2, the first of every two */
+    C(FC_PAD_SELECT, 0, -1, 0, 0, 0, 0);
+    C(FC_TRIG_SET, 0, 0, 12, 0, 50, 0);                 /* pad 1: chance 50 */
+    C(FC_LAUNCH, 0, 0, 0, 0, 0, 0);
+    play(200.0, 0);                                     /* a hundred times round */
+    snprintf(why, sizeof why, "a hundred times round: pad 1 (chance 50) %d, pad 2 (1:2) %d", count_pitch(36), count_pitch(37));
+    ok("LANES: each pad's step its own chance and condition", count_pitch(36) > 35 && count_pitch(36) < 65 && count_pitch(37) == 50, why);
+    C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    /* a lane set free: its own condition, counted round its own length */
+    kit13();
+    C(FC_LANE_SET, 0, 0, 1, 0, 13, 0);                  /* pad 2's lane 13 steps long */
+    C(FC_PAD_SELECT, 0, -1, 1, 0, 0, 0);
+    C(FC_TRIG_SET, 0, 0, 12, 1, 1, 0);                  /* 1:2 on its own rounds */
+    C(FC_LAUNCH, 0, 0, 0, 0, 0, 0);
+    play(2.0 * 13 * 8 / 16 + 0.1, 0);                   /* eight of its rounds */
+    snprintf(why, sizeof why, "eight rounds of a 13-step lane: pad 2 (1:2) %d", count_pitch(37));
+    ok("LANES: a lane set free keeps its pad's condition on its own rounds", count_pitch(37) == 4, why);
+    C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+    /* an old project: each pad with a note on a step takes the step's values; STEP and LANES swapped */
+    {
+        char *txt;
+        size_t tn = 0;
+        const fd_cmd kk = { FC_PROJECT_LOAD, 0, 0, -1, -1, -1, -1, 0, 0, 0, 0 };
+        fd_reply r;
+        kit13();
+        P.t[0].clip[0].t[12].ratch = 2, P.t[0].clip[0].t[12].chance = 70;      /* the step's, as a project before had them */
+        txt = st_to_text(&P, &tn);
+        {                                               /* a file from before: its notes with no values of their own */
+            char *at;
+            while ((at = strstr(txt, ",100,0,1]")))
+                memmove(at, at + 8, strlen(at + 8) + 1);
+        }
+        fd_cmd_apply(&kk, (const uint8_t *)txt, (int)strlen(txt), &r);
+        free(txt);
+        a = 0;
+        for (b = 0; b < P.t[0].clip[0].nn; b++)
+            a += NOTE_RATCH(&P.t[0].clip[0].n[b]) == 2 && NOTE_CHANCE(&P.t[0].clip[0].n[b]) == 70;
+        C(FC_PAD_SELECT, 0, -1, 1, 0, 0, 0);
+        C(FC_TRIG_SET, 0, 0, 12, 2, 4, 0);              /* pad 2 (37) ratchet 4 */
+        C(FC_SEQ_TYPE, 0, -1, SQ_STEP, 0, 0, 0);
+        c = P.t[0].clip[0].t[12].ratch;                 /* the lowest pad's: pad 1's 2 */
+        P.t[0].clip[0].t[12].ratch = 3;
+        C(FC_SEQ_TYPE, 0, -1, SQ_LANES, 0, 0, 0);
+        d = 0;
+        for (b = 0; b < P.t[0].clip[0].nn; b++)
+            d += NOTE_RATCH(&P.t[0].clip[0].n[b]) == 3;
+        snprintf(why, sizeof why, "an old project: %d of 2 pads took the step's ratchet 2 and chance 70; to STEP the step takes the lowest pad's ratchet: %d; back to LANES %d of 2 take the step's 3", a, c, d);
+        ok("an old project plays as it did; STEP keeps the lowest pad's values; LANES gives every pad the step's", a == 2 && c == 2 && d == 2, why);
+    }
+}
+
+/* ------------------------------------------------------------------ MIDI effects (docs/mockups/midifx/NOTES.md): a bake after
+ * them, and one track's notes recorded by another */
+static int mfx_add(int t, int kind) { return C(FC_MIDI_FX, t, -1, 1, -1, kind, 0); }
+static void mfx_set(int t, int place, int id, float v)
+{
+    const fd_cmd k = { FC_PARAM_SET, 0, 0, (int16_t)t, -1, -1, -1, id, -1, (int)P.t[t].id_mfx[place], v };
+    fd_cmd_apply(&k, 0, 0, 0);
+}
+static void test_bake_fx(void)
+{
+    char why[400];
+    int i, a, n, b, c, d, lo = 127, hi = 0;
+    /* refused with words when no MIDI effect is switched on */
+    fresh();
+    C(FC_NOTE_TOGGLE, 1, 0, 0, 60, 0, 0), C(FC_NOTE_TOGGLE, 1, 0, 8, 64, 0, 0);
+    a = C(FC_BAKE, 1, 0, 1, 1, 0, 0);
+    /* TRANSPOSE +7: the clip's two notes come out a fifth up, the effect switched off; one undo: both back */
+    mfx_add(1, MZ_TRANSPOSE), mfx_set(1, 0, 0, 7);
+    n = C(FC_BAKE, 1, 0, 1, 1, 0, 0);
+    b = P.t[1].clip[0].nn == 2 && P.t[1].clip[0].n[0].pitch == 67 && P.t[1].clip[0].n[1].pitch == 71 && (P.t[1].moff & 1);
+    C(FC_UNDO, -1, -1, 0, 0, 0, 0);
+    c = P.t[1].clip[0].nn == 2 && P.t[1].clip[0].n[0].pitch == 60 && !(P.t[1].moff & 1) && P.t[1].clip[0].len == 16;
+    snprintf(why, sizeof why, "with none on: %s; TRANSPOSE +7, a bar: %d notes, %d and %d, the effect off %d; one undo: the notes back %d, the effect on %d",
+             a == -1000 ? "refused" : "baked", n, P.t[1].clip[0].nn ? P.t[1].clip[0].n[0].pitch : -1, P.t[1].clip[0].nn > 1 ? P.t[1].clip[0].n[1].pitch : -1, b, c, c);
+    ok("BAKE AFTER THE MIDI EFFECTS: what leaves them becomes the clip's notes, the effects switched off; one undo takes both back", a == -1000 && n == 2 && b && c, why);
+    /* an ARP on a clip of one long chord: it hears the chord as held keys, as when the clip plays */
+    fresh();
+    C(FC_NOTE_TOGGLE, 1, 0, 0, 60, 0, 0), C(FC_NOTE_TOGGLE, 1, 0, 0, 64, 0, 0), C(FC_NOTE_TOGGLE, 1, 0, 0, 67, 0, 0);
+    for (i = 0; i < P.t[1].clip[0].nn; i++)
+        P.t[1].clip[0].n[i].len = 16 * FD_SUB;            /* (held the whole bar) */
+    mfx_add(1, MZ_ARP);
+    n = C(FC_BAKE, 1, 0, 1, 1, 0, 0);
+    for (i = 0; i < P.t[1].clip[0].nn; i++)
+        lo = P.t[1].clip[0].n[i].pitch < lo ? P.t[1].clip[0].n[i].pitch : lo, hi = P.t[1].clip[0].n[i].pitch > hi ? P.t[1].clip[0].n[i].pitch : hi;
+    d = 0;
+    for (i = 0; i < P.t[1].clip[0].nn; i++)
+        d += P.t[1].clip[0].n[i].step % 2 == 0;
+    snprintf(why, sizeof why, "a C major chord held a bar through ARP: %d notes baked, from %d to %d, %d of them on every other step", n, lo, hi, d);
+    ok("BAKE AFTER THE MIDI EFFECTS: an ARP is fed the clip's notes as held keys", n >= 6 && lo == 60 && hi >= 67 && d == n, why);
+}
+static void test_route_rec(void)
+{
+    char why[300];
+    int i, n = 0, ok7 = 1, mine = 0;
+    fresh();
+    C(FC_NOTE_TOGGLE, 1, 0, 0, 60, 0, 0), C(FC_NOTE_TOGGLE, 1, 0, 4, 62, 0, 0), C(FC_NOTE_TOGGLE, 1, 0, 8, 64, 0, 0);
+    mfx_add(1, MZ_TRANSPOSE), mfx_set(1, 0, 0, 7);      /* track 2's notes a fifth up, out of its MIDI effects */
+    C(FC_ROUTE, -1, -1, 1 * 4 + 1, 2 * 4 + 0, 2, 0);    /* .. also play track 3 */
+    P.t[2].clip[3].nn = 0;
+    settle();
+    C(FC_TRACK_CHOOSE, -1, -1, 2, 0, 0, 0);             /* track 3 chosen, recording into its fourth slot */
+    C(FC_LAUNCH, 1, 0, 0, 0, 0, 0), C(FC_LAUNCH, 2, 3, 0, 0, 0, 0);
+    C(FC_RECORD, -1, -1, 1, 0, 0, 0);
+    play(2.1, 0);
+    C(FC_RECORD, -1, -1, 0, 0, 0, 0);
+    for (i = 0; i < P.t[2].clip[3].nn; i++, n++) {
+        const fd_note *q = &P.t[2].clip[3].n[i];
+        ok7 &= q->pitch == 67 || q->pitch == 69 || q->pitch == 71;
+        mine += q->len > 0;
+    }
+    snprintf(why, sizeof why, "track 3's fourth clip holds %d notes, every one a fifth up (after track 2's TRANSPOSE): %d, each with its length: %d", n, ok7, mine == n);
+    ok("one track's notes recorded by another: what leaves its MIDI effects, written as played notes", n >= 3 && ok7 && mine == n, why);
+}
+
 int main(void)
 {
     test_hand();
@@ -963,9 +1463,16 @@ int main(void)
     test_storm();
     test_silence();
     test_tumble();
+    test_tumble2();
     test_tools();
     test_routes();
     test_returns();
+    test_session();
+    test_arranger();
+    test_own();
+    test_lanes_own();
+    test_bake_fx();
+    test_route_rec();
     printf(failed ? "%d FAILED\n" : "all passed\n", failed);
     return failed ? 1 : 0;
 }

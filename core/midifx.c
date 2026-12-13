@@ -96,7 +96,7 @@ static void vals(int t, int s, const fd_znote *n, float *v)
     const fd_track *k = &P.t[t];
     memcpy(v, k->mfxp[s], sizeof k->mfxp[s]);
     md_mod(t, k->id_mfx[s], v, FD_INSP);                /* where the track's modulators have them now (docs/DEVICES-PLAN.md 1.2); a lock over that */
-    if (n->clip >= 0 && n->clip < FD_NC && k->id_mfx[s]) {
+    if (n->clip >= 0 && n->clip < FD_NCA && k->id_mfx[s]) {
         const fd_clip *c = &k->clip[n->clip];
         fd_lock ek[FD_NL];
         const int en = c->nl ? m_locks_at(c, n->step, ek, 1) : 0;
@@ -357,12 +357,18 @@ void z_reset(void)
  * the transport is stopped too, at the project's tempo, so the pads still play an arp (1.1) */
 void z_tick(int64_t from, int64_t to)
 {
-    int t, s;
-    for (t = 0; t < FD_NT; t++) {
+    int t;
+    for (t = 0; t < FD_NT; t++)
+        z_tick_one(t, from, to);
+}
+void z_tick_one(int t, int64_t from, int64_t to)
+{
+    int s;
+    {
         const fd_track *k = &P.t[t];
         fd_zout o;
         if (!z_active(t))
-            continue;
+            return;
         memset(&o, 0, sizeof o);
         o.t = t, o.in = ZIN_SELF, o.lane = -1, o.jat = 255;
         q_route(t, &o.own, &o.fars, &o.out);
@@ -474,7 +480,8 @@ static void tr_note(void *st, const float *v, const fd_znote *in, fd_zout *out)
     }
     z_put(out, &n);
 }
-/* SCALE: a note not in the scale goes down to the nearest that is. FROM TRACK: the track's own scale, as its pads have
+/* SCALE: a note not in the scale goes to the nearest note that is, up or down; a tie goes down. PULL DOWN: always down
+ * to the nearest under it (version 1's, kept by an older project, core/store.c). FROM TRACK: the track's own scale, as its pads have
  * it (none: every note is in it); OWN: its ROOT and SCALE */
 static void sc_note(void *st, const float *v, const fd_znote *in, fd_zout *out)
 {
@@ -486,7 +493,7 @@ static void sc_note(void *st, const float *v, const fd_znote *in, fd_zout *out)
     if (roll(v[3])) {
         const int own = v[0] >= 0.5f, root = own ? ((int)lroundf(v[1]) % 12 + 12) % 12 : m_t_root(k), scale = own ? (int)lroundf(v[2]) : m_t_scale(k);
         if (scale >= 0) {
-            const int pc = ((in->pitch - root) % 12 + 12) % 12, p = in->pitch - pc + m_scale_deg(scale, pc);
+            const int pc = ((in->pitch - root) % 12 + 12) % 12, p = in->pitch - pc + (v[4] >= 0.5f ? m_scale_deg(scale, pc) : m_scale_near(scale, pc));
             if (p < 0 || p > 127)
                 return;
             n.pitch = (uint8_t)p;
@@ -501,14 +508,38 @@ static void ch_note(void *st, const float *v, const fd_znote *in, fd_zout *out)
     if (in->vel && roll(v[0]))
         z_put(out, in);
 }
-/* MONO: a new note ends the one before. No note comes back when the newer one ends (OMX-27's MAKE MONO) */
-typedef struct { int cur; } mono_st;
+/* MONO: a new note ends the one before. When the newest ends and a key it took over is still held, that key sounds
+ * again (the newest of them, as a mono synth does). Each key held keeps its velocity, clip and step for that */
+#define MO_HELD 16
+typedef struct { int8_t clip; uint8_t pitch, vel; int16_t step; } mo_key;
+typedef struct { int cur, n; mo_key k[MO_HELD]; } mono_st;
+_Static_assert(sizeof(mono_st) <= FD_ZST, "MONO's held keys fit its room");
+static void mo_drop(mono_st *m, int pitch)
+{
+    int i;
+    for (i = 0; i < m->n; i++)
+        if (m->k[i].pitch == pitch) {
+            memmove(&m->k[i], &m->k[i + 1], (size_t)(m->n - 1 - i) * sizeof m->k[0]);
+            m->n--, i--;
+        }
+}
 static void mo_note(void *st, const float *v, const fd_znote *in, fd_zout *out)
 {
     mono_st *m = st;
     if (!in->vel) {
-        if (m->cur == in->pitch + 1)
+        mo_drop(m, in->pitch);
+        if (m->cur == in->pitch + 1) {
             m->cur = 0;
+            if (m->n) {                                 /* the newest key still held sounds again, after this one ends */
+                const mo_key *h = &m->k[m->n - 1];
+                fd_znote off = *in, back = *in;
+                z_put(out, &off);
+                back.pitch = h->pitch, back.vel = h->vel, back.clip = h->clip, back.step = h->step, back.slide = 0;
+                z_as_key(out, h->pitch);
+                m->cur = h->pitch + 1;
+                z_put(out, &back);
+            }
+        }
         return;
     }
     if (!roll(v[0])) {
@@ -520,10 +551,14 @@ static void mo_note(void *st, const float *v, const fd_znote *in, fd_zout *out)
         off.pitch = (uint8_t)(m->cur - 1), off.vel = 0, off.clip = -1;
         z_put(out, &off);
     }
+    mo_drop(m, in->pitch);
+    if (m->n == MO_HELD)
+        memmove(&m->k[0], &m->k[1], (MO_HELD - 1) * sizeof m->k[0]), m->n--;
+    m->k[m->n].pitch = in->pitch, m->k[m->n].vel = in->vel, m->k[m->n].clip = in->clip, m->k[m->n].step = in->step, m->n++;
     m->cur = in->pitch + 1;
     z_put(out, in);
 }
-static void mo_reset(void *st) { ((mono_st *)st)->cur = 0; }
+static void mo_reset(void *st) { ((mono_st *)st)->cur = ((mono_st *)st)->n = 0; }
 /* HARMONIZE: the note, if ORIGINAL, and up to seven more at fixed intervals (0: none). One that fails the roll: the note alone */
 static void ha_note(void *st, const float *v, const fd_znote *in, fd_zout *out)
 {
@@ -2053,6 +2088,16 @@ static float rk_w(int pitch)
 }
 #define RK_KNOCK 0.34f                  /* found by count: under it pendulums a hand's speed apart never meet; at it, WIND gives 9, 19 and 30 notes a second at 2, 4 and 8 turns a second */
 #define RK_SPMAX 6.0f                   /* .. and no knock is harder than six turns a second's */
+/* WIND (docs/mockups/midifx/NOTES.md 3): a pendulum sounds by itself each time it swings through its place of rest, as
+ * hard as it swings: how far out, against its share of the ring. Under RK_WMIN of that it is silent, so WIND falls
+ * quiet; from RK_WFULL it is as hard as can be. Its pick knocks RK_WKNOCK times as hard as CHIMES's, its pendulums
+ * are damped RK_WDAMP (CHIMES's 1.5), and one sounds again no sooner than RK_WCOOL seconds. Found by count against the
+ * five aims (docs/M0-AUDIT.md 181) */
+#define RK_WMIN 0.13f
+#define RK_WFULL 0.75f
+#define RK_WKNOCK 1.4f
+#define RK_WDAMP 3.5f
+#define RK_WCOOL 0.3f
 static void rk_tick(void *st, const float *v, int64_t from, int64_t to, fd_zout *out)
 {
     rk_st *r = st;
@@ -2122,16 +2167,24 @@ static void rk_tick(void *st, const float *v, int64_t from, int64_t to, fd_zout 
                 if (eng != RE_WIND)
                     rk_sound(r, v, m, vel);
                 if (eng >= RE_CHIMES)                   /* the pick knocks it: as far out as RK_KNOCK of its room for each turn a second, whatever its pitch (docs/M0-AUDIT.md 174) */
-                    r->pw[m] += (delta > 0 ? RK_KNOCK : -RK_KNOCK) * (sp > RK_SPMAX ? RK_SPMAX : sp) * rk_w(r->mk[m][0]) / (float)nm;
+                    r->pw[m] += (delta > 0 ? RK_KNOCK : -RK_KNOCK) * (eng == RE_WIND ? RK_WKNOCK : 1.0f) * (sp > RK_SPMAX ? RK_SPMAX : sp) * rk_w(r->mk[m][0]) / (float)nm;
             }
         }
         if (eng >= RE_CHIMES) {                         /* the pendulums swing, each by its pitch; two that meet both sound */
             for (k = 0; k < nm; k++) {
-                const float w = rk_w(r->mk[k][0]);
-                r->pw[k] += (-w * w * r->px[k] - 1.5f * r->pw[k]) * dt;
+                const float w = rk_w(r->mk[k][0]), was = r->px[k];
+                r->pw[k] += (-w * w * r->px[k] - (eng == RE_WIND ? RK_WDAMP : 1.5f) * r->pw[k]) * dt;
                 r->px[k] += r->pw[k] * dt;
                 if (r->cool[k] > 0)
                     r->cool[k] -= dt;
+                if (eng == RE_WIND && (was < 0) != (r->px[k] < 0) && r->cool[k] <= 0) {      /* through its place of rest: it sounds, as hard as it swings */
+                    const float a = sqrtf(r->px[k] * r->px[k] + r->pw[k] * r->pw[k] / (w * w)) * (float)nm;
+                    if (a >= RK_WMIN) {
+                        const float f = (a - RK_WMIN) / (RK_WFULL - RK_WMIN);
+                        rk_sound(r, v, k, (int)(20.0f + 107.0f * (f > 1 ? 1 : f)));
+                        r->cool[k] = RK_WCOOL;
+                    }
+                }
             }
             for (k = 0; k < nm && nm > 1; k++) {
                 const int j = (k + 1) % nm;

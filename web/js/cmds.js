@@ -21,6 +21,11 @@ export const CALLS = {
   w_launch: ["LAUNCH", (t, c) => F(t, c)],
   w_clipsel: ["LAUNCH", (t, c) => F(t, c, 4)],      // the chosen clip, nothing launched: every client and the Move follow it
   w_scene: ["SCENE", (c) => F(-1, -1, c)],
+  w_press: ["LAUNCH", (t, c, up = 0) => F(t, c, up ? 16 : 8)],      // a press (or with up, the release) of a clip's button: its MODE says what it does (docs/mockups/session/NOTES.md 2)
+  w_fill: ["FILL", (on) => F(-1, -1, on ? 1 : 0)],     // FILL held: the steps whose condition is FILL play, NOT FILL's do not
+  w_launchat: ["LAUNCH_AT", (a) => F(-1, -1, a)],      // the project's LAUNCH AT: 0 at once, 1 the next beat, 2 the next bar
+  w_cliplaunch: ["CLIP_LAUNCH", (t, c, what, v) => F(t, c, what, v)],      // a clip's MODE (0), LAUNCH AT (1), FOLLOW (2) or AFTER (3)
+  w_sceneop: ["SCENE_OP", (k, op) => F(-1, -1, k, op)],      // scene k's row: 0 copied, 1 pasted over, 2 an empty row put under it, 3 deleted
   w_stopall: ["STOP_ALL", () => F()],
   w_pad: ["PAD", (t, pitch, vel, at = 0) => F(t, -1, pitch, vel, at)],       // at: STRUM, where a clicked string is picked, 1..100 (0: its PLACE)
   w_rec: ["RECORD", (on) => F(-1, -1, on)],
@@ -120,7 +125,7 @@ export const CALLS = {
   // a step heard once, as it would play, and nothing changed: the page's Step Preview, as a step held on the Move. note: on a kit, that note of the step alone
   w_audition: ["AUDITION", (t, c, step, note = 0) => F(t, c, step, note)],
   w_note: ["NOTE_SET", (t, c, step, pitch, vel, len) => F(t, c, step, pitch, vel, len)],
-  w_trig: ["TRIG_SET", (t, c, step, field, v) => F(t, c, step, field, v)],
+  w_trig: ["TRIG_SET", (t, c, step, field, v, pad = -1) => F(t, c, step, field, v, 0, { pad })],      // pad: a kit under LANES, that pad's own chance, condition or ratchet (else the chosen pad's)
   w_stepclear: ["STEP_CLEAR", (t, c, step) => F(t, c, step)],      // a step emptied: its notes, its locks, its values
   w_stepunset: ["STEP_UNSET", (t, c, step, field, pitch = -1) => F(t, c, step, field, pitch)],     // one value of a step back to the track's own. field: 0 chance .. 6 mute, as TRIG_SET; 7 velocity, 8 length, 9 offset (pitch: of that note alone)
   w_cliplen: ["CLIP_LEN", (t, c, len) => F(t, c, len)],
@@ -140,7 +145,7 @@ export const CALLS = {
   w_tumble: ["TUMBLE", (t, c, op, pitch, seed) => F(t, c, op, pitch, seed)],
   // a step tool over a clip: 0 euclid, 1 rotate, 2 shift, 3 reverse, 4 invert, 5 density; pitch -1 is every note
   w_tool: ["STEP_TOOL", (t, c, tool, pitch, amt, page = 0) => F(t, c, tool, pitch, amt, page)],     // page: 0 the clip's loop; 1 and up: that page alone
-  w_bake: ["BAKE", (t, c, bars) => F(t, c, bars)],       // what the track's sequencer plays of the clip over that many bars, as plain steps
+  w_bake: ["BAKE", (t, c, bars, fx = 0) => F(t, c, bars, fx)],      // fx 1: what leaves its MIDI effects that are switched on, which are then switched off (docs/mockups/midifx/NOTES.md 1)       // what the track's sequencer plays of the clip over that many bars, as plain steps
   // what a return holds: bus 0 is A, 1 is B; kind 0 the delay, 1 the reverb, 2 the chorus
   w_return: ["RETURN_SET", (bus, kind) => F(-1, -1, bus, kind)],
   // a route from one port to another, made or taken away. A track's ports: 4 * track + 0 notes in, 1 notes out, 2 sound in, 3 sound out; 32 the master
@@ -173,25 +178,32 @@ export const CALLS = {
   w_macclear: ["MACRO", (t, i) => F(t, -1, i, 3)],                       // CLEAR: the macro lets go of all it holds
   w_setinst: ["PARAM_SET", (t, inst, id, v) => F(t, -1, id, -1, inst, v)],     // a value of a device named by its id alone, wherever it sits
   w_arrput: ["ARR_PUT", (t, bar, len, clip) => F(t, -1, bar, len, clip)],
+  w_arrlay: ["ARR_LAY", (t, at, len, clip, off = 0) => F(t, -1, at, len, clip, off)],     // the timeline by sixteenths (docs/mockups/arranger/NOTES.md): an item, off sixteenths into its clip
+  w_arredit: ["ARR_EDIT", (t, at, op, d) => F(t, -1, at, op, d)],     // the item over sixteenth at: 0 moved to d, 1 d long, 2 its left edge to d, 3 split at d, 4 duplicated, 5 deleted
+  w_arrview: ["ARR_VIEW", (t, a, b, d = 0) => F(t, -1, a, b, d)],     // how a track's lanes show: 0 folded (b 1), 1 lane b shown (d 1), 2 lane b's height d
+  w_arrseek16: ["ARR_SEEK", (pos) => F(-1, -1, pos, 0, 1)],
+  w_arrloop16: ["ARR_LOOP", (a, n) => F(-1, -1, a, n, 1)],
   w_arrdel: ["ARR_DEL", (t, bar) => F(t, -1, bar)],
   w_arrset: ["ARR_MOVE", (t, at, bar, len) => F(t, -1, at, bar, len)],
 };
 
 // the commands that change a clip's own content: the first of a gesture is a step for undo, the rest go on with it
-const EDITS = new Set(["NOTE_PUT", "NOTE_EDIT", "NOTE_MOVE", "NOTE_DEL", "BAKE", "NOTE_TOGGLE", "NOTE_SET", "TRIG_SET", "STEP_CLEAR", "STEP_UNSET", "CLIP_LEN", "CLIP_SPAN", "CLIP_NAME", "LANE_SET", "LANE_MODE", "FN", "PARAM_UNLOCK", "TUMBLE", "STEP_TOOL", "AUDIO_CLIP", "DEV_BLOB", "ZONE"]);
+const EDITS = new Set(["ARR_LANE", "NOTE_PUT", "NOTE_EDIT", "NOTE_MOVE", "NOTE_DEL", "BAKE", "NOTE_TOGGLE", "NOTE_SET", "TRIG_SET", "STEP_CLEAR", "STEP_UNSET", "CLIP_LEN", "CLIP_SPAN", "CLIP_NAME", "LANE_SET", "LANE_MODE", "FN", "PARAM_UNLOCK", "TUMBLE", "STEP_TOOL", "AUDIO_CLIP", "DEV_BLOB", "ZONE"]);
 export const FLAG_CONT = 1;
 export const FLAG_BACK = 2;                           // a sound put back where it was: no step of undo (core/cmd.h, FD_CF_BACK)
 
 // A sender's memory of the gesture in hand: which clips it has already changed. begin() at a press or a key.
+export const isClipEdit = (name, k) => (EDITS.has(name) && name !== "ARR_LANE" && !(name === "ZONE" && k.a === 5)) || (name === "PARAM_SET" && (k.lock || (k.dv === DV_SEQ && k.c >= 0)));
 export function gesture() {
   const seen = new Set();
   return {
     begin: () => seen.clear(),
+    see: (t, c) => seen.add(t + ":" + c),          // (a clip this gesture has already changed by another way: an item made its own for it)
     // the flags for a record: it goes on with the gesture if this clip was already changed in it
     flags: (name, k) => {
       const clipEdit = (EDITS.has(name) && !(name === "ZONE" && k.a === 5)) || (name === "PARAM_SET" && (k.lock || (k.dv === DV_SEQ && k.c >= 0)));     // (a zone chosen is no edit: it leaves the gesture's step of undo alone)
       if (!clipEdit) return FLAG_CONT;
-      const key = k.t + ":" + k.c;
+      const key = k.t + ":" + (name === "ARR_LANE" ? "timeline" : k.c);
       if (seen.has(key)) return FLAG_CONT;
       seen.add(key);
       return 0;

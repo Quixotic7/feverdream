@@ -172,6 +172,7 @@ try {
   pj = JSON.parse(text); find(pj.tracks[0].devices, "pad", 3).path = "/etc/hosts"; find(pj.tracks[0].devices, "pad", 4).path = "proj:../../../etc/hosts"; find(pj.tracks[0].devices, "pad", 5).path = join(web, "index.html");
   find(pj.tracks[0].devices, "pad", 2).path = ext;
   await C.open(new TextEncoder().encode(JSON.stringify(pj)));
+  await until(() => (C.miss(0) & (1 << 3 | 1 << 4 | 1 << 5)) === (1 << 3 | 1 << 4 | 1 << 5), 3000);      // (the report of what is missing follows the project: wait for it)
   const bad = [(await fetch(base + "/sound/0/3")).status, (await fetch(base + "/sound/0/4")).status, (await fetch(base + "/sound/0/5")).status, (await fetch(base + "/sound/9/0")).status];
   ok("the host hands out the file behind a sound the project names, and no other kind of file", r7.status === 200 && b7.length === 44 + 4 * TONE.length && r2.status === 200 && r0.status === 404 && bad.every((s) => s === 404),
     "a stored sound " + r7.status + ", a pointed-at one " + r2.status + ", a starter sound " + r0.status + "; /etc/hosts, a way out of the folder, a page file, no such track: " + bad.join(" "));
@@ -198,6 +199,7 @@ try {
   // its file taken away: missing, and found again by sending it
   unlinkSync(join(folder, "sounds", want));
   await C.open(good);
+  await until(() => (C.miss(0) & (1 << 7 | 1 << 8)) === (1 << 7 | 1 << 8), 3000);      // (the host's report of what is missing follows the project's own: wait for it)
   const gone = C.miss(0);
   C.send("w_sample", 0, 7, TONE, "TONE");
   await until(() => (C.miss(0) & 1 << 7) === 0);

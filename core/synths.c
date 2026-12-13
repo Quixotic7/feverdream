@@ -97,7 +97,8 @@ static void pluck_on(void *state, const fd_inctx *x, const fd_noteon *q)
     int i;
     {                                                   /* the pluck: a burst of noise, as bright as TONE, picked at POS */
         const int k = (int)(v - z->e.v);
-        const float tone = 0.04f + 0.96f * SP(PL_TONE) * SP(PL_TONE), amp = 0.25f + 0.75f * v->vel * SP(PL_VEL) + 0.75f * (1 - SP(PL_VEL));
+        const float tb = SP(PL_TONE) + SP(PL_VTONE) * v->vel * v->vel * (1 - SP(PL_TONE));      /* V>TONE: a hard key's pick brighter; at 0, as bright as TONE */
+        const float tone = 0.04f + 0.96f * tb * tb, amp = 0.25f + 0.75f * v->vel * SP(PL_VEL) + 0.75f * (1 - SP(PL_VEL));
         int s;
         for (s = 0; s < 2; s++) {
             const float f = v->freq * (s ? powf(2.0f, SP(PL_DETUNE) * 40.0f / 1200.0f) : 1.0f);
@@ -265,13 +266,17 @@ static void pluck_render(pluck_t *z, const float *base, e_voice *v, float *l, fl
          * pitch, not at the lowest (they part up high, and the top octave was sharp or flat by it: docs/M0-AUDIT.md 173).
          * And the reading between two places of the line holds a high note back by less than the place says: the place is
          * moved to where the note is held back by just what is wanted */
-        float d, *b = z->line[k][s];
+        float d, *b = z->line[k][s], gl, gr;
         if (v->dlc[s] != c || v->dlf[s] != f) {             /* (worked out when the damping or the pitch moves, not every stretch) */
             const float om = 2 * PI * f / FD_SR, held = atan2f((1 - c) * sinf(om), 1 - (1 - c) * cosf(om)) / om, want = FD_SR / f - held;
             const float whole = ceilf(want), te = tanf((whole - want) * om), part = te / (sinf(om) + te * (1 - cosf(om)));
             v->dl[s] = om < 1.2f ? whole - part : want, v->dlc[s] = c, v->dlf[s] = f;
         }
         d = v->dl[s];
+        {                                               /* WIDTH: the first string to one side, the second to the other; with no second string, both in the middle */
+            const float wd = SP(PL_WIDTH) * (uni * 8 > 1 ? 1 : uni * 8), pan = 0.5f + (s ? 0.5f : -0.5f) * wd;
+            gl = wd > 0 ? cosf(pan * PI * 0.5f) * 1.41421356f : 1, gr = wd > 0 ? sinf(pan * PI * 0.5f) * 1.41421356f : 1;
+        }
         /* (the second string rings at no level too, so that turned up it is heard where the first is: plucked with it) */
         if (d > PLN - 4) d = PLN - 4;
         if (d < 2) d = 2;
@@ -288,7 +293,7 @@ static void pluck_render(pluck_t *z, const float *base, e_voice *v, float *l, fl
             if (fabsf(x) > pk) pk = fabsf(x);
             y = drive > 1.01f ? tanhf(x * drive) : x;
             y *= m0 + dm * (float)(i + 1);
-            l[i] += y, r[i] += y;
+            l[i] += y * gl, r[i] += y * gr;
         }
     }
     v->amp0 = amp, v->uni0 = uni;
@@ -319,7 +324,8 @@ static void drum_render(e_voice *v, float *l, float *r, int n)
     const float *p = v->dp;
     const int wave = (int)p[DR_WAVE];
     const float ts = expmap(0.003f, 0.4f, p[DR_SWEEPT]), ta = expmap(0.015f, 3.0f, p[DR_DECAY]), tn = expmap(0.004f, 1.5f, p[DR_NDECAY]);
-    const float sweep = p[DR_SWEEP] * 4.0f, nz = p[DR_NOISE], ntone = p[DR_NTONE];
+    const float sweep = p[DR_SWEEP] * 4.0f * (p[DR_SDIR] >= 0.5f ? -1.0f : 1.0f), nz = p[DR_NOISE], ntone = p[DR_NTONE];      /* UP: it starts under the note and rises to it */
+    const float click = p[DR_CLICK] * p[DR_CLICK] * 3.0f;     /* CLICK: a pulse of a few milliseconds at the very start, no tone of its own */
     const float nc = 1.0f - expf(-2 * PI * expmap(150, 14000, ntone) / FD_SR), drive = 1.0f + p[DR_DRIVE] * p[DR_DRIVE] * 14.0f;
     const float amp = p[DR_LEVEL] * p[DR_LEVEL] * v->vel * 1.1f;
     float ea = 0, en = 0;
@@ -345,6 +351,8 @@ static void drum_render(e_voice *v, float *l, float *r, int n)
         v->nlp += (w - v->nlp) * nc;
         w = v->nlp + (w - v->nlp - v->nlp) * ntone;     /* dark at one end, only the top at the other */
         x = x * ea * (1 - nz * 0.8f) + w * en * nz * 1.3f;
+        if (click > 0 && v->t < 0.004f)
+            x += click * expf(-v->t / 0.0005f);
         if (drive > 1.01f)
             x = tanhf(x * drive) / tanhf(drive > 3 ? 3 : drive);
         x *= amp;

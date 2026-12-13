@@ -32,6 +32,7 @@ c["notes"] = [[i % 256, 0, 60, 100, 1] for i in range(800)] + [[300, 0, 60, 100,
 c["locks"] = [[0, src["id"], 1, 99.0]] + [[i, src["id"], 0, 0.5] if i < 256 else [i - 255, src["id"], 1, 0.5] for i in range(259)]
 src["p"]["0"] = 99.0
 t["arr"] = sum(([b * 4, 4, 0] for b in range(70)), [])
+t.pop("items", None)                                    # (the way a file before the timeline went by sixteenths writes its items: bars)
 t["comment"] = "made by hand"
 json.dump(p, open(d + "/over.json", "w"))
 # devices not loaded: an outside instrument on track 3 and on the kit's pad 3, a later version's own kind on track 4

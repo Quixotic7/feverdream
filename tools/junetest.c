@@ -1034,6 +1034,35 @@ int main(void)
         snprintf(d, sizeof d, "two notes held: the largest jump %.4f untouched, %.4f with HIGH PASS stepped 0, 1, 2, 3 and round again (x%.2f)", held, moved, moved / held);
         ok("HIGH PASS stepped under a held note: no click (9.11)", moved < 1.4 * held, d);
     }
+    {   /* INIT answers how hard a key is played, a little; a saved sound keeps its own VELOCITY (docs/reviews/DECISIONS.md) */
+        double hard, soft, flat_h, flat_s;
+        w_new(), w_master(0.8f);                        /* (a project of its own: what checks before mapped onto VELOCITY goes) */
+        w_engine(1, EN_JUNE, 0), set(JU_CHORUS, JU_CH_OFF), hush();      /* (the chorus off: its sweep moves the level more than a key's strength does) */
+        note(60, 127), rec(0.6), hard = rms(0.2, 0.5), note(60, 0), hush();
+        note(60, 40), rec(0.6), soft = rms(0.2, 0.5), note(60, 0), hush();
+        set(JU_VEL, 0), hush();                         /* a sound saved with VELOCITY at 0, as INIT had it */
+        note(60, 127), rec(0.6), flat_h = rms(0.2, 0.5), note(60, 0), hush();
+        note(60, 40), rec(0.6), flat_s = rms(0.2, 0.5), note(60, 0), hush();
+        snprintf(d, sizeof d, "INIT: velocity 127 is %.2f dB over velocity 40 (VEL %.0f%%); at VEL 0, as before, %.2f dB", 20 * log10(hard / soft), 100 * par(JU_VEL)->def, 20 * log10(flat_h / flat_s));
+        ok("JUNE's INIT: a hard key a little louder than a soft one (between 1 and 3 dB), and VEL 0 still the same level", hard > soft * pow(10, 1 / 20.0) && hard < soft * pow(10, 3 / 20.0)
+           && fabs(20 * log10(flat_h / flat_s)) < 0.05, d);
+    }
+    {   /* a JUNE saved before: its VELOCITY as it was saved, 0, not the new INIT's */
+        size_t n;
+        char *txt, *at;
+        const fd_cmd kk = { FC_PROJECT_LOAD, 0, 0, -1, -1, -1, -1, 0, 0, 0, 0 };
+        fd_reply r;
+        w_new(), w_engine(1, EN_JUNE, 0), set(JU_VEL, 0);
+        txt = st_to_text(&P, &n);
+        w_new();
+        at = txt ? strstr(txt, "\"type\":29,") : 0;
+        if (txt)
+            fd_cmd_apply(&kk, (const uint8_t *)txt, (int)strlen(txt), &r);
+        snprintf(d, sizeof d, "VEL read back %.2f; a new JUNE %.2f", P.t[1].synth[JU_VEL], par(JU_VEL)->def);
+        ok("a saved JUNE keeps the VELOCITY it was saved with", at && P.t[1].synth[JU_VEL] == 0 && par(JU_VEL)->def > 0.29f, d);
+        free(txt);
+        w_new(), w_master(0.8f);
+    }
     printf(failed ? "%d FAILED\n" : "all passed\n", failed);
     return failed != 0;
 }

@@ -94,6 +94,13 @@ wait 400
 shot 77-tumble-three
 cc 71 8                 # its first knob: how many sides
 said Sides: 7
+cc 75 1                 # its fifth: GRID, a stepped knob, six clicks a step (docs/reviews/DECISIONS.md)
+cc 75 1
+cc 75 1
+cc 75 1
+cc 75 1
+cc 75 1
+said Grid: 1/32
 wait 1200
 tap 85                  # Play: it turns
 wait 900
