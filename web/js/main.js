@@ -2767,7 +2767,10 @@ async function fm1Auto() {
   fm1Start(false);
 }
 async function fm1Start(ask) {
-  if (!fm1here) fm1here = new Fm1Relay((b) => node && node.port.postMessage({ fm1: Uint8Array.from(b) }), say);
+  if (!fm1here) {
+    fm1here = new Fm1Relay((b) => node && node.port.postMessage({ fm1: Uint8Array.from(b) }), say);
+    addEventListener("pagehide", () => { if (fm1here) fm1here.stop(); });        // the page closing: the FM-1's own screens back at once
+  }
   const ok = await fm1here.start(ask);
   if (!ok) {
     fm1here = null;

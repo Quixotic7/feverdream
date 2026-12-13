@@ -12,7 +12,7 @@
 // is sent a byte. It needs MIDI with SysEx, which the browser asks for once.
 
 const ID = [0xf0, 0x7d, 0x52, 0x46];
-const HELLO = 0x01, HELLO_R = 0x41, PANEL_EV = 0x56;
+const HELLO = 0x01, SESSION = 0x10, HELLO_R = 0x41, PANEL_EV = 0x56;
 const OFFER_MS = 2000, PROBE_MS = 2000;
 
 const named = (p) => { const n = String((p && p.name) || ""); return /FM-1|RemoteFM1/i.test(n) && !/update/i.test(n); };
@@ -69,7 +69,10 @@ export class Fm1Relay {
   }
   stop() {
     if (!this.on) return;
-    if (this.unit) this.post([0]);                      // no FM-1 here any more: the Move lets it go (and ends its session)
+    if (this.unit) {                                    // no FM-1 here any more: the Move lets it go, and the FM-1 is told the session is over
+      this.post([0]);                                   // (the Move can no longer reach it to say so: its own screens come back at once, not after the keepalive)
+      try { this.unit.out.send(sysex(SESSION, [0, 0, 0])); } catch {}
+    }
     this.on = false; clearInterval(this.timer); this.timer = 0;
     this.forget();
     for (const i of this.midi.inputs.values()) i.removeEventListener("midimessage", this.listen);

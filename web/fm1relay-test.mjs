@@ -73,8 +73,14 @@ fmIn.state = "disconnected";
 access.dispatchEvent(new Event("statechange"));
 ok("unplugged: the Move told", posted.length === 1 && posted[0][0] === 0 && !r.name);
 ok("unplugged: said", said.some((w) => /HAS GONE/.test(w)));
+// found again, then switched off: the FM-1's session ended by the page itself
+fmIn.state = "connected"; fmOut.sent.length = 0;
+fmOut.onsend = (d) => { if (d[0] === 0xf0 && d[4] === 0x01) fmIn.emit([0xf0, 0x7d, 0x52, 0x46, 0x41, ...pack7(helloR), 0xf7]); };
+r.probeAt.clear(); r.tick();
+ok("plugged in again: found", r.name === "FM-1");
+fmOut.sent.length = 0; posted.length = 0;
 r.stop();
-ok("stopped", !r.on);
+ok("stopped: the Move told, the FM-1's session ended", !r.on && posted.length === 1 && posted[0][0] === 0 && fmOut.sent.some((d) => d[4] === 0x10 && d[5] === 0 && d[6] === 0));
 
 console.log(failed ? "fm1relay-test: " + failed + " FAILED" : "fm1relay-test: all passed");
 process.exit(failed ? 1 : 0);
