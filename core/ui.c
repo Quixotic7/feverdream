@@ -494,6 +494,37 @@ static void ic_limit(gfx *s, int x, int y)              /* a wave whose top is c
     poly(s, p, 4);
     g_dots(s, x + 1, y + 3, 16, 2);
 }
+static void ic_lgate(gfx *s, int x, int y)              /* GATE: the sound's level, bar by bar, a dotted line across; over it the bars pass (filled), under it they are shut (outlined) */
+{
+    static const int H[5] = { 13, 11, 4, 3, 12 };
+    int i;
+    for (i = 0; i < 5; i++) {
+        if (H[i] > 7) g_fill(s, x + 1 + i * 4, y + 17 - H[i], 3, H[i], 1);
+        else g_rect(s, x + 1 + i * 4, y + 17 - H[i], 3, H[i], 1);
+    }
+    g_dots(s, x, y + 9, 19, 2);
+}
+static void ic_stutter(gfx *s, int x, int y)            /* STUTTER: a slice caught, outlined, and its repeats after it, each fainter and smaller */
+{
+    g_rect(s, x, y + 4, 5, 12, 1), g_fill(s, x + 1, y + 6, 3, 9, 1);
+    g_fill(s, x + 7, y + 8, 3, 7, 1), g_fill(s, x + 11, y + 10, 3, 5, 1), g_fill(s, x + 15, y + 12, 3, 3, 1);
+}
+static void ic_reson(gfx *s, int x, int y)              /* RESONATOR: a hit, and the note it rings on after it, dying away */
+{
+    int i;
+    g_vl(s, x + 1, y + 1, 16, 1);
+    for (i = 0; i < 4; i++) {
+        const int a = 7 - i * 2;
+        g_line(s, x + 3 + i * 4, y + 9 - a, x + 5 + i * 4, y + 9 + a, 1), g_line(s, x + 5 + i * 4, y + 9 + a, x + 7 + i * 4, y + 9 - (a > 1 ? a - 1 : 1), 1);
+    }
+}
+static void ic_pshift(gfx *s, int x, int y)             /* PITCH: a slow wave, and above it a faster one, an arrow up between */
+{
+    const int lo[] = { x, y + 15, x + 4, y + 11, x + 8, y + 15, x + 12, y + 11, x + 16, y + 15 };
+    const int hi[] = { x + 6, y + 6, x + 8, y + 3, x + 10, y + 6, x + 12, y + 3, x + 14, y + 6, x + 16, y + 3, x + 18, y + 6 };
+    poly(s, lo, 5), poly(s, hi, 7);
+    g_vl(s, x + 2, y + 2, 7, 1), g_line(s, x, y + 4, x + 2, y + 2, 1), g_line(s, x + 4, y + 4, x + 2, y + 2, 1);
+}
 static void ic_plug(gfx *s, int x, int y)               /* a device made outside the engine: a plug */
 {
     g_rect(s, x + 5, y + 6, 8, 8, 1);
@@ -653,7 +684,8 @@ static icon_fn mfx_icon(int kind)
 static icon_fn fx_icon(int kind)                        /* a kind of effect's picture; a plug for one made outside the engine */
 {
     static const icon_fn FX[IN_N] = { ic_plug, ic_drive, ic_crush, ic_filter, ic_comp, ic_eq, ic_trem, ic_chorus, ic_gate, ic_delay, ic_reverb, ic_lofi,
-        ic_delay, ic_reverb, ic_lofi, ic_comp, ic_destroy, ic_echo, ic_bhole, ic_chorus, ic_flanger, ic_phaser, ic_djeq, ic_duck, ic_tape, ic_cass, ic_motion, ic_rings, ic_limit };
+        ic_delay, ic_reverb, ic_lofi, ic_comp, ic_destroy, ic_echo, ic_bhole, ic_chorus, ic_flanger, ic_phaser, ic_djeq, ic_duck, ic_tape, ic_cass, ic_motion, ic_rings, ic_limit,
+        [IN_LGATE] = ic_lgate, [IN_STUTTER] = ic_stutter, [IN_RESON] = ic_reson, [IN_PITCH] = ic_pshift };
     return kind >= 0 && kind < IN_N && FX[kind] ? FX[kind] : ic_plug;
 }
 static icon_fn chain_icon(int t, int dv)

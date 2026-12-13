@@ -176,6 +176,7 @@ enum { DR_WAVE, DR_PITCH, DR_SWEEP, DR_SWEEPT, DR_DECAY, DR_NOISE, DR_NDECAY, DR
 enum { IN_NONE, IN_DRIVE, IN_CRUSH, IN_FILTER, IN_COMP, IN_EQ, IN_TREM, IN_CHORUS, IN_GATE, IN_DELAY, IN_REVERB, IN_LOFI,
        IN_ECF,                  /* seventeen from here: Elasticat's effect machines (elasti_fx.h) */
        IN_UTIL = IN_ECF + 17, IN_WIDTH, IN_SCOPE, IN_SPECTRUM, IN_EQ8,     /* docs/DEVICES-PLAN.md 10: the basics */
+       IN_LGATE, IN_STUTTER, IN_RESON, IN_PITCH,        /* the four the review of the effects asked for (docs/mockups/fx/NOTES.md, New effects) */
        IN_N };
 enum { OFF_SEQ = 1, OFF_SOUND = 2, OFF_INS = 4 };
 /* the MIDI effects there are (docs/DEVICES-PLAN.md 2): a track's zone holds up to FD_NMFX, each of one of these */
@@ -183,7 +184,8 @@ enum { MZ_NONE, MZ_MONITOR, MZ_TRANSPOSE, MZ_SCALE, MZ_CHANCE, MZ_MONO, MZ_HARMO
        MZ_CROOT, MZ_RAKE, MZ_GRIII, MZ_HSCOPE, MZ_N };     /* (HARMONOSCOPE: docs/HARMONOSCOPE.md) */     /* (the last three: devices group 5, docs/DEVICES-PLAN.md 2.4, 2.7, 2.8) */
 extern const char *const FD_MFX_NAME[MZ_N];
 #define FD_NINS 4
-#define FD_INSP 16              /* values an effect has room for: device.h, FD_NVAL */
+#define FD_INSP 32              /* values an effect has room for: device.h's FD_NVAL for one made outside, more for the
+                                   engine's own (SCOPE's 1 SHOT is its seventeenth). A power of two: an id is masked by it */
 /* EQ 8 (docs/DEVICES-PLAN.md 10.5, 10.7): its values are the first set's eight FREQs (0..7) and eight GAINs (8..15), the
  * sixteen a macro or a modulator can reach. The rest is in its block (fd_track iblob): each of sixteen bands (0..7 the
  * first set, 8..15 the second) as ON, TYPE, FREQ (cents over 20 Hz), GAIN (hundredths of a dB), Q (hundredths); a first
@@ -191,14 +193,19 @@ extern const char *const FD_MFX_NAME[MZ_N];
 enum { E8_ON, E8_TYPE, E8_FREQ, E8_GAIN, E8_Q, E8_NF };
 #define E8_B(b, f) ((b) * E8_NF + (f))
 enum { E8_MODE = 80, E8_EDIT, E8_SCALE, E8_OUT, E8_ADQ, E8_OS, E8_SPEC, E8_BAND, E8_N };     /* MODE 0 STEREO 1 L/R 2 M/S; EDIT 0 L or M, 1 R or S; SCALE %; OUT hundredths of a dB; SPECTRUM 0 OFF 1 PRE 2 POST; BAND the chosen, 0..7 */
-enum { E8T_LC12, E8T_LC48, E8T_LSH, E8T_BELL, E8T_NOTCH, E8T_HSH, E8T_HC12, E8T_HC48, E8T_N };
+enum { E8T_LC12, E8T_LC24, E8T_LC48, E8T_LSH, E8T_BELL, E8T_NOTCH, E8T_HSH, E8T_HC12, E8T_HC24, E8T_HC48, E8T_N };     /* (the 24s since version 2: an older file's kinds are moved, core/store.c) */
 extern const char *const FD_E8_TYPE[E8T_N];
 void x_blob_init(int kind, int16_t *blob);              /* an effect's block as a new one has it (core/fx.c) */
 const float *x_eq8_view(int t, int s, int npts);        /* EQ 8's picture: the curves and the spectrum behind (core/fx.c) */
 enum { FX_DL_TIME, FX_DL_FB, FX_DL_TONE, FX_DL_WIDTH, FX_DL_LEVEL, FX_RV_SIZE, FX_RV_DECAY, FX_RV_DAMP, FX_RV_PRE,
-       FX_RV_LEVEL, FX_CH_RATE, FX_CH_DEPTH, FX_CH_LEVEL, FX_MS_DRIVE, FX_MS_GLUE, FX_NP };
+       FX_RV_LEVEL, FX_CH_RATE, FX_CH_DEPTH, FX_CH_LEVEL, FX_MS_DRIVE, FX_MS_GLUE,
+       FX_CH_VOICE, FX_CH_FDBK, FX_CH_TONE, FX_CH_WIDTH,   /* the chorus's four added after the review of the effects (docs/mockups/fx/NOTES.md) */
+       FX_NP };
 extern const char *const FD_ENGINE_NAME[EN_N];
 extern const char *const FD_INSERT_NAME[IN_N];
+/* what DUCK's and COMP's KEY listens to (core/fx.c, the keys): THIS (its own sound), a track T1..T8, a return R1 R2 */
+#define FD_KEY_N 11
+extern const char *const FD_KEY_NAME[FD_KEY_N];
 #define FD_NCUT 31              /* the lines between an ELASTICAT's slices: one fewer than the most slices */
 #define FD_NSYNV 128            /* the room a track has for its instrument's values: FM TONE has 115 (docs/M0-AUDIT.md 102) */
 #define FD_NPAR 32              /* the most parameters a sound has (the size of a voice's own copy) */
@@ -689,7 +696,7 @@ const char *u_redo(void);
  * project file says a device is. */
 enum { CAT_SEQ, CAT_INSTRUMENT, CAT_PAD, CAT_FX, CAT_RETURN, CAT_MIX, CAT_STRIP, CAT_MIDI, CAT_MOD, CAT_N };
 enum { DT_STEP = 1, DT_LANES = 2, DT_TUMBLE = 3, DT_SUB = 16, DT_FM = 17, DT_PLUCK = 18, DT_SAMPLER = 19, DT_KIT = 20, DT_PADSMP = 21,
-       DT_DRUM = 22, DT_PADSTRIP = 23, DT_LOOP = 24, DT_MULTI = 25, DT_TONE = 26, DT_ELASTI = 27, DT_ZONES = 28, DT_JUNE = 29, DT_QUARTET = 30, DT_WAVES = 31, DT_DRIVE = 32, DT_CRUSH = 33, DT_FILTER = 34, DT_COMP = 35, DT_EQ = 36, DT_TREM = 37, DT_CHORUS_INS = 38, DT_GATE = 39, DT_DELAY_INS = 40, DT_REVERB_INS = 41, DT_LOFI = 42, DT_STRUM = 43, DT_EVIL = 44, DT_UTIL = 52, DT_WIDTH = 53, DT_SCOPE = 54, DT_SPECTRUM = 55, DT_EQ8 = 56, DT_DELAY = 48,
+       DT_DRUM = 22, DT_PADSTRIP = 23, DT_LOOP = 24, DT_MULTI = 25, DT_TONE = 26, DT_ELASTI = 27, DT_ZONES = 28, DT_JUNE = 29, DT_QUARTET = 30, DT_WAVES = 31, DT_DRIVE = 32, DT_CRUSH = 33, DT_FILTER = 34, DT_COMP = 35, DT_EQ = 36, DT_TREM = 37, DT_CHORUS_INS = 38, DT_GATE = 39, DT_DELAY_INS = 40, DT_REVERB_INS = 41, DT_LOFI = 42, DT_STRUM = 43, DT_EVIL = 44, DT_UTIL = 52, DT_WIDTH = 53, DT_SCOPE = 54, DT_SPECTRUM = 55, DT_EQ8 = 56, DT_LGATE = 57, DT_STUTTER = 58, DT_RESON = 59, DT_PITCH = 60, DT_DELAY = 48,
        DT_REVERB = 49, DT_CHORUS = 50, DT_MASTER = 51, DT_MIX = 64,
        DT_ECF = 80,             /* 80..96: Elasticat's effects, in its machines' order */
        DT_MONITOR = 112, DT_TRANSPOSE = 113, DT_SCALE = 114, DT_CHANCE = 115, DT_MONO = 116, DT_HARMONIZE = 117,
@@ -815,6 +822,16 @@ int r_type_n(void);
 const fd_devtype *r_type_at(int i);
 const fd_devtype *r_type(int type);                     /* 0: this version does not know it */
 const fd_devtype *r_type_ins(int kind);                 /* an effect's (IN_*) */
+/* An effect retired after the review of the effects (docs/mockups/fx/NOTES.md): CAT DELAY, CAT LOFI, CAT COMP, CAT
+ * CHOR, TREMOLO. It is in no list a person adds from, and an old project opens it as what replaced it (core/store.c);
+ * its code is kept, so that the two can be played against each other. 0: not retired */
+int r_retired(int kind);
+/* An effect's factory presets (ECHO's CAT DELAY): how many, each one's name, its values by id into out (cap of
+ * them), and as a preset's text, for FC_PRESET_LOAD (core/store.c; 0: none, else from malloc) */
+int dev_fx_preset_n(int kind);
+const char *dev_fx_preset_name(int kind, int i);
+int dev_fx_preset(int kind, int i, float *out, int cap);
+char *st_fx_preset_text(int kind, int i, size_t *n);
 const fd_devtype *r_type_engine(int engine);
 /* Devices from outside (docs/M0-AUDIT.md 25). A library's device is registered once, before any sound, and is then a
  * kind like any other: listed, drawn, saved. Its number is given when it is registered and is good only for this run:
@@ -907,12 +924,16 @@ uint64_t d_note_frame(int t);                           /* the frame a synth tra
 #define FD_SCOPEW 256
 #define FD_SCOPEV (4 + 4 * FD_SCOPEW)
 #define FD_SPECW 256
-#define FD_SPECV (6 + 3 * FD_SPECW)
+#define FD_SPECV (6 + 4 * FD_SPECW)        /* (the fourth row: COMPARE's second trace, x_spectrum_view) */
 const float *x_scope_view(int t, int s);
 const float *x_scope_art(int t, int s, int w, int h);  /* SCOPE's five kinds for looks (10.11), at w by h (fx.c says what comes back) */
 /* SCOPE's sixteen (10.11, 10.12; the last four are FEVER DREAM's own, docs/M0-AUDIT.md 165: how far the picture warps,
  * how fast one picture becomes the next, which of the visualizer's four ways of drawing, which of its six palettes) */
-enum { SC_TIME, SC_SYNC, SC_GAIN, SC_CHAN, SC_TRIG, SC_LEVEL, SC_FREEZE, SC_KIND, SC_SPEED, SC_REACT, SC_FOLLOWS, SC_SHAPE, SC_MAD, SC_EVOLVE, SC_ART, SC_PAL, SC_N };
+enum { SC_TIME, SC_SYNC, SC_GAIN, SC_CHAN, SC_TRIG, SC_LEVEL, SC_FREEZE, SC_KIND, SC_SPEED, SC_REACT, SC_FOLLOWS, SC_SHAPE, SC_MAD, SC_EVOLVE, SC_ART, SC_PAL,
+       SC_ONESHOT,              /* 1 SHOT (docs/mockups/fx/NOTES.md): the next trigger draws one sweep, and the picture holds it until pressed again */
+       SC_N };
+/* what a kind calls a value whose meaning it changes (SPEED, REACT, SHAPE ..): its own label there, or 0 for the value's own */
+const char *fd_sc_label(int kind, int id);
 #define SC_KINDS 10             /* WAVE, XY, the five for looks, FEVER DREAM, LIGHTHOUSE, ZOETROPE */
 #define SC_FEVER 7
 /* LIGHTHOUSE (docs/M0-AUDIT.md 169): a film of the owner's (made with his Dreamloop), travelled through and lit. Its
@@ -1140,6 +1161,10 @@ void x_init(void);
 void x_begin(int n);
 void x_insert(int t, float *l, float *r, int n);
 void x_insert_one(int t, int s, float *l, float *r, int n);     /* the effect at one place of the chain */
+/* a track's sound for the effects that listen to it: after its chain, before its fader (its key: DUCK's and COMP's
+ * KEY), and before its chain (SPECTRUM's COMPARE PRE; add 1: more of it, a kit's pads that come in further on) */
+void x_key_put(int t, const float *l, const float *r, int n);
+void x_pre_put(int t, const float *l, const float *r, int n, int add);
 void x_send_gain(int bus, const float *l, const float *r, float gain, int n);
 /* a kit pad's voice, made: into the track's chain at the pad's entry point, and to the returns by the pad's own sends */
 void d_pad_out(int t, int slot, const float *l, const float *r, int n);
@@ -1189,6 +1214,7 @@ int x_states(void);
  * in the sound to be, so it cannot drift from the clock. c -1: nothing plays, and what sounds is let down. */
 void d_loop_drive(int t, int c, double end_ticks, double ticks_per_frame, int n);
 float d_loop_pos(int t);                                /* where it is reading, 0..1 of the sound; -1: silent */
+int x_gate_step(int t, int s);                           /* the step of PATTERN a PULSE GATE is on now, 0..15 */
 double x_beats(void);                                   /* .. and that clock, read */
 void fd_touch_track(int t);                             /* track t changed by the engine itself (a QUARTET recording a sequence): sent again to clients */
 void x_clock(double beats);                             /* the clock at the block's start, in quarter notes, for effects that keep time */

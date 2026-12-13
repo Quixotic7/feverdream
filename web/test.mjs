@@ -329,8 +329,10 @@ const DT_DRUM = 22, DT_FILTER = 34, DR_PITCH = 1, DV_INS1 = 4, DV_INS2 = 5;
   tx("PARAM_SET", K(padId, DR_PITCH, 50));
   ok("a kit pad's value goes to the pad that was named, not the one last chosen", pad().p[DR_PITCH] === 50 && find(x.model().tracks[0].devices, "pad", 9).p[DR_PITCH] !== 50);
 }
-{ // a kind of device the page has no code for: listed by the catalog, worded by it, sounding
-  const x = engine(), trem = x.cat.effects.find((y) => y.name === "TREMOLO");
+{ // a kind of effect worded from the catalog alone, sounding when added while it plays. (TREMOLO, the one effect with no
+  // picture of its own, is retired into MOTION: docs/mockups/fx/NOTES.md. Every built-in effect has a picture now; CRUSH
+  // stands in, as a small effect the catalog words)
+  const x = engine(), trem = x.cat.effects.find((y) => y.name === "CRUSH");
   x.w_new(); x.w_toggle(1, 0, 0, 48); x.w_note(1, 0, 0, 48, 100, 16);
   const before = hear(x, 1);
   const mem0 = x.memory.buffer.byteLength;
@@ -339,8 +341,9 @@ const DT_DRUM = 22, DT_FILTER = 34, DR_PITCH = 1, DV_INS1 = 4, DV_INS2 = 5;
   const grew = x.memory.buffer.byteLength - mem0, d = find(x.model().tracks[1].devices, "ins", 0), m = params(x.cat, d);
   x.byId = true; x.w_set(1, DV_INS1, 1, 1); x.w_set(1, DV_INS1, 0, 0.9);
   const withIt = hear(x, 1);
-  ok("a new kind of effect is in the catalog with no picture of its own", !!trem && trem.panel === "" && trem.params.length === 3 && trem.cat === "effect", trem ? trem.name + ", parameters " + trem.params.map((q) => q.label).join(" ") : "not there");
-  ok("its values are worded from the catalog alone, and it sounds", !!d && d.type === trem.type && m.size === 3 && /HZ$/.test(m.get(0).text) && /%$/.test(m.get(1).text) && m.get(0).lock === 1 && !near(before, withIt),
+  ok("every built-in effect has a picture of its own, and the retired ones are not listed", !!trem && trem.cat === "effect" && x.cat.effects.every((y) => y.panel !== "" || y.uid) && !x.cat.effects.some((y) => ["TREMOLO", "CAT DELAY", "CAT COMP", "CAT LOFI", "CAT CHOR"].includes(y.name)),
+    x.cat.effects.filter((y) => y.panel === "" && !y.uid).map((y) => y.name).join(", ") || "all have one");
+  ok("its values are worded from the catalog alone, and it sounds", !!d && d.type === trem.type && m.size === 3 && /%$/.test(m.get(0).text) && /%$/.test(m.get(1).text) && m.get(0).lock === 1 && !near(before, withIt),
     [...m.values()].map((p) => p.label + " " + p.text).join(", ") + "; level " + before.rms.toFixed(4) + " to " + withIt.rms.toFixed(4));
   ok("adding a device while playing takes no new memory", grew === 0, grew + " bytes");
   const st = stateOf(new Float32Array(180), x.model(), x.cat);
@@ -504,7 +507,7 @@ const KICK = [0, 8], SNARE = [4, 12], HAT = [2, 6, 10, 14];
   x.w_new(); x.w_master(0.5);
   for (let s = 0; s < 16; s += 4) x.w_toggle(1, 0, s, 48);
   x.w_set(1, 2, 18, 1);                                 // the sub synth's sustain: a held note
-  const y = x.cat.effects.find((e) => e.name === "GATE");
+  const y = x.cat.effects.find((e) => e.name === "PULSE GATE");
   x.w_launch(1, 0); x.w_play(1);
   const dry = x.play(BAR).rms;
   x.w_insadd(1, -1, y.kind);

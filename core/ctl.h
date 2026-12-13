@@ -147,6 +147,7 @@ typedef struct {
     uint8_t sheet[16];                   /* what a device's sheet lists, SH_* */
     int lib_kit, lib_place;             /* the list shown: kits, or presets; and the place a preset goes to: under 0 the instrument, else the effect there */
     int lib_tone;                       /* .. the presets listed are FM TONE's: after the person's own (lib_mine of them) come FIZZ's factory sounds (docs/M0-AUDIT.md 102) */
+    int lib_fxk;                        /* .. an effect's, which has factory presets after the person's own (ECHO's CAT DELAY): its kind; 0 none */
     int lib_mine;                       /* .. of the kits listed, how many are the person's own: the rows after them are the Move's (docs/M0-AUDIT.md 64) */
     char lib_osub[48];                  /* .. racks: the other kind's folder, its racks listed after the track's own kind's, from lib_mine on (docs/DEVICES-PLAN.md 7.4) */
     int lib_conv;                       /* .. one of those asked for: 1 + its row, until a press converts the track or Back says no */
@@ -214,7 +215,10 @@ int c_mfx_front(int t, int kind);               /* 1: the chosen device is a MID
 int c_arp_held(void);                           /* the ARP's step held there, or -1 */
 int c_qt_rec(int t);                            /* 1: QUARTET's ARP SEQ page showing with MODE at REC: steps 14 to 16 are REST, TIE and RATCHET (docs/DEVICES-PLAN.md 9.17) */
 int c_spm(void);
+int c_pgate(int t);                     /* PULSE GATE's page in front: its slot (its PATTERN on the step buttons), else -1 */
 int c_e8(int t);                        /* EQ 8's first page in front: its slot, else -1 */
+int c_stut(int t);                      /* STUTTER's page in front: its slot (the pads hold it), else -1 */
+int c_stut_held(int pad);               /* 1: that pad is down on STUTTER's page */
 void c_e8_text(int t, int sl, int i, char *num, int nn, char *unit, int nu, char *sp, int ns);                        /* SPECTRUM's marker: its bar, or -1 (docs/DEVICES-PLAN.md 10.8) */
 int c_qt_seqi(int t);                           /* QUARTET's chosen sequence, 0..11, by its OCT / BANK and SEQUENCE */
 int c_ev_own(int t);                            /* EVIL GENIUS on a PAL page whose WAVE is OWN: that modulator (0..2), its steps on the step buttons; else -1 */

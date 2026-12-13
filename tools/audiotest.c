@@ -503,7 +503,7 @@ int main(void)
         int k, edges = 0;
         long first = -1, lastedge = 0, worst = 0;
         K(FC_INSERT_ADD, AT, -1, -1, -1, IN_GATE, 0, 0);
-        set(AT, P.t[AT].id_ins[0], 0, 3);               /* 1/16 */
+        set(AT, P.t[AT].id_ins[0], 0, 6);               /* 1/16 (the sixth since the dotted lengths came into its list) */
         set(AT, P.t[AT].id_ins[0], 1, 1);
         set(AT, P.t[AT].id_ins[0], 2, 0.5f);
         set(AT, P.t[AT].id_ins[0], 3, 0);

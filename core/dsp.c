@@ -2448,13 +2448,19 @@ void d_render(float *l, float *r, int n)
             int s;
             for (i = 0; i < n; i++)
                 tl[i] += KB[0][0][i], tr[i] += KB[0][1][i];
+            x_pre_put(t, tl, tr, n, 0);                 /* (its sound before any effect, every pad's: SPECTRUM's COMPARE PRE) */
+            for (s = 0; s < FD_NINS; s++)
+                x_pre_put(t, KB[s + 1][0], KB[s + 1][1], n, 1);
             for (s = 0; s < FD_NINS; s++) {
                 x_insert_one(t, s, tl, tr, n);
                 for (i = 0; i < n; i++)
                     tl[i] += KB[s + 1][0][i], tr[i] += KB[s + 1][1][i];
             }
-        } else
+        } else {
+            x_pre_put(t, tl, tr, n, 0);
             x_insert(t, tl, tr, n);
+        }
+        x_key_put(t, tl, tr, n);                        /* its sound after its chain, before its fader: a key for another's DUCK or COMP */
         for (i = 0; i < n; i++) {
             const float a = tl[i] * (g_gl[t] += dl), b = tr[i] * (g_gr[t] += dr);
             const float m = quiet ? (fabsf(tl[i] * ml) > fabsf(tr[i] * mr) ? fabsf(tl[i] * ml) : fabsf(tr[i] * mr)) : fabsf(a) > fabsf(b) ? fabsf(a) : fabsf(b);

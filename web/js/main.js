@@ -2398,6 +2398,15 @@ async function feedSounds(f) {
   if (n || bad) say("LOADED " + (f.whose || "YOUR") + " " + f.what + " " + f.name + " ON " + trackName(t) + " WITH " + (n === 1 && f.what === "PRESET" ? "ITS SOUND." : n + (n === 1 ? " SOUND" : " SOUNDS") + " OF ITS OWN.") + (bad ? " " + bad + " COULD NOT BE READ." : ""));
 }
 // Your presets and kits that could stand in a device's place: a list's rows. key: the device's place in the chain
+// an effect's factory presets (the catalog's "fxpresets", core/devices.c FXPRE: ECHO's CAT DELAY), each value set as kept
+function fxFactory(t, slot) {
+  const T = tr(t), kind = T.ins ? T.ins[slot] : 0, dv = slot < 2 ? 4 + slot : 8 + slot, list = (CAT && CAT.fxpresets) || [];
+  return list.filter((q) => q.kind === kind).map((q) => ({ label: q.name, tip: q.name + ": the effect set as it comes. Undo puts it back", pick: () => {
+    const m = ins[slot] || new Map();
+    for (const [id, v] of Object.entries(q.p)) { const p = m.get(+id); if (p) { if (p.kind === 0) setPar(dv, p, v); else setInt(dv, p, v); } }
+    say(q.name + " LOADED.");
+  } }));
+}
 function presetsFor(key) {
   const t = sel.t, T = tr(t);
   if (!model || !CAT) return [];
@@ -2405,8 +2414,9 @@ function presetsFor(key) {
     ...library.kits.filter((k) => kitKind(k.text).chain || kitKind(k.text).fx).map((k) => ({ label: "YOUR RACK  " + k.name, tip: "Your rack " + k.name + ": its pads, effects, MIDI effects, modulators and macros in place of these and the track's. Undo brings these back", pick: () => setTimeout(() => loadKit(k, t, true), 0) }))];
   const want = key.startsWith("ins") ? "effect" : key.startsWith("mfx") ? "midi" : key !== "sound" ? "" : T.type === 2 ? "pad" : T.type === 1 ? "sampler" : T.type === 0 ? "instrument" : "";
   if (!want) return [];
+  const fact = want === "effect" ? fxFactory(t, +key.slice(3)) : [];      // the effect's own factory presets (core/devices.c FXPRE), first
   const here = want === "effect" ? find(model.tracks[t].devices, "ins", +key.slice(3)) : want === "midi" ? find(model.tracks[t].devices, "midi", +key.slice(3)) : null, dev = here && CAT.byType.get(here.type) ? CAT.byType.get(here.type).name : "";
-  return [...library.presets.map((p) => [p, presetFor(p)]).filter(([, f]) => f.here && f.kind === want && ((want !== "effect" && want !== "midi") || f.device === dev))
+  return [...fact, ...library.presets.map((p) => [p, presetFor(p)]).filter(([, f]) => f.here && f.kind === want && ((want !== "effect" && want !== "midi") || f.device === dev))
     .map(([p, f]) => ({ label: "YOURS  " + p.name, tip: "Your preset " + p.name + ", for " + f.device + (want === "pad" ? ": onto " + slotWords(t, curSlot(t)).toLowerCase() : want === "effect" || want === "midi" ? ": into this one" : ""), pick: () => { seldev = key; loadPreset(p, t); } })),
     ...(want === "instrument" ? library.presets.map((p) => [p, presetFor(p)]).filter(([, f]) => f.here && f.kind === "chain")      // a synth's chains (docs/M0-AUDIT.md 139)
       .map(([p, f]) => ({ label: "YOUR RACK  " + p.name, tip: "Your rack " + p.name + ": " + f.device + " and its devices and macros in place of this instrument and the track's. Undo brings these back", pick: () => { seldev = key; loadChain(p, t, f); } })) : [])];
@@ -3771,7 +3781,7 @@ function presetTag(q) {
 }
 const SOUND_TAG = { BASS: "BASS", "FM BASS": "BASS", LEAD: "LEAD", PAD: "PAD", PLUCK: "PLUCK", NYLON: "PLUCK", STEEL: "PLUCK", HARP: "PLUCK", MUTED: "PLUCK", KOTO: "PLUCK", "E PIANO": "KEYS", ORGAN: "KEYS", BELL: "BELL", BRASS: "BRASS",
   EP: "KEYS", CLAV: "KEYS", "GLASS PAD": "PAD", HOLLOW: "PAD", STRINGS: "PAD", DRONE: "PAD", "SQUARE LEAD": "LEAD", METAL: "BELL", MARIMBA: "PLUCK", WOBBLE: "BASS", FEEDBACK: "FX", "NOISE-ISH": "FX" };     // (FM TONE's, by FIZZ's kinds)
-const FX_TAG = { DRIVE: "DIRT", CRUSH: "DIRT", LOFI: "DIRT", FILTER: "TONE", EQ: "TONE", COMP: "DYNAMICS", GATE: "DYNAMICS", TREMOLO: "MOVEMENT", CHORUS: "MOVEMENT", WOBBLE: "MOVEMENT", DELAY: "SPACE", REVERB: "SPACE",
+const FX_TAG = { DRIVE: "DIRT", CRUSH: "DIRT", LOFI: "DIRT", FILTER: "TONE", EQ: "TONE", COMP: "DYNAMICS", GATE: "DYNAMICS", "PULSE GATE": "DYNAMICS", STUTTER: "MOVEMENT", RESONATOR: "TONE", PITCH: "TONE", TREMOLO: "MOVEMENT", CHORUS: "MOVEMENT", WOBBLE: "MOVEMENT", DELAY: "SPACE", REVERB: "SPACE",
   "CAT DELAY": "SPACE", "CAT VERB": "SPACE", ECHO: "SPACE", BLACKHOLE: "SPACE", "TAPE ECHO": "SPACE", "CAT LOFI": "DIRT", DESTROY: "DIRT", CASSETTE: "DIRT", RINGS: "DIRT",
   "CAT COMP": "DYNAMICS", DUCK: "DYNAMICS", LIMIT: "DYNAMICS", "CAT CHOR": "MOVEMENT", FLANGER: "MOVEMENT", PHASER: "MOVEMENT", MOTION: "MOVEMENT", "DJ EQ": "TONE" };
 const drumTag = (n) => /KICK/.test(n) ? "KICK" : /SNARE|RIM/.test(n) ? "SNARE" : /CLAP|SNAP/.test(n) ? "CLAP" : /HAT|OPEN/.test(n) ? "HAT" : /TOM/.test(n) ? "TOM" : /CRASH|RIDE/.test(n) ? "CYMBAL" : "PERC";
@@ -5487,6 +5497,21 @@ const ECF_WORD = { 0: [0], 5: [0, 3], 9: [3], 12: [0], 14: [1, 4], 15: [0] };   
 // the machines laid out as the review's mock-ups have them (docs/mockups/fx): the panel's width, a meter beside the picture,
 // a column of settings beside it (its width), and the rows of controls under it
 const ECF_LAY = {
+  1: { pw: 157, rows: (P) => [[FXK(P(0), "DECAY"), FXK(P(1), "DAMP"), FXK(P(3), "PRE")], [FXK(P(4), "LOCUT"), FXK(P(2), "MIX")]] },
+  6: { pw: 214, rows: (P) => [[FXK(P(0), "SIZE"), FXK(P(1), "GRAV"), FXK(P(2), "MOD"), FXK(P(3), "LOW")], [FXK(P(4), "HIGH"), FXK(P(5), "PRE"), FXK(P(7), "CROSS"), FXK(P(6), "MIX")]] },
+  8: { pw: 171, rows: (P) => [[P(7) && val(P(7)) && P(8) ? FXV(P(8), "RATE") : FXK(P(0), "RATE"), P(7) ? FXB(P(7), "SYNC", "") : null, FXK(P(1), "DEPTH"), FXK(P(2), "FDBK")], [FXK(P(3), "TONE"), FXK(P(5), "CNTR"), FXK(P(6), "SPREAD"), FXK(P(4), "MIX")]] },
+  9: { pw: 214, rows: (P) => [[FXK(P(0), "RATE"), FXK(P(1), "DEPTH"), FXK(P(2), "CNTR"), FXK(P(4), "FDBK")], [P(3) && P(3).max === 3 ? FXBAR(P(3), "STAGES", ["2", "4", "6", "8"], 11) : FXK(P(3), "STAGES"), FXK(P(6), "SPREAD"), FXK(P(5), "MIX")]] },
+  11: { pw: 184, meter: 1, rows: (P) => [[FXK(P(0), "AMT"), FXK(P(1), "SENS"), FXK(P(2), "ATK"), FXK(P(3), "REL")], [FXK(P(4), "MIX"), P(5) ? FXL(P(5), "KEY") : null, P(6) ? FXB(P(6), "HEAR", "", ACC.top) : null]] },
+  13: { pw: 242, rows: (P) => [[FXK(P(0), "WOW", 29), FXK(P(1), "FLUT", 29), FXK(P(2), "NOISE", 29), P(7) ? FXV(P(7), "HISS", null, 34) : { fw: 34 }, FXK(P(3), "CRKL", 29), FXK(P(4), "DROP", 29), FXK(P(5), "TONE", 29), FXK(P(6), "MIX", 28)]] },
+  14: { pw: 232, side: 76, items: (P) => [P(7) && val(P(7)) && P(8) ? ["num", P(8), "RATE"] : ["list", P(1), "RATE"], ["btn", P(7), "FREE"], ["list", P(4), "SHAPE"]],
+    rows: (P) => [[FXK(P(0), "WIDTH"), FXK(P(2), "TREM"), FXK(P(3), "PAN"), FXK(P(6), "SPREAD"), FXK(P(5), "MIX")]] },
+  15: { pw: 217, side: 64, items: (P) => [["list", P(0), "MODE"], ["btn", P(6), "KEYS"]], rows: (P) => [[FXK(P(1), "FREQ"), FXK(P(2), "FINE"), FXK(P(3), "FDBK"), FXK(P(4), "TONE"), FXK(P(5), "MIX")]] },
+  4: { pw: 258, body: (x, y, dv, P, c, t) => ecfDestroy(x, y, dv, P, c, t), rows: () => [] },
+  5: { pw: 263, body: (x, y, dv, P, c, t) => ecfEcho(x, y, dv, P, c, t),
+    rows: (P) => [[FXV(P(0), "TIME", FX_SKY, 30, false), FXK(P(1), "OFFS", 30), FXK(P(2), "FDBK", 30), FXV(P(3), "MODE", null, 36), FXK(P(4), "TONE", 30), FXK(P(5), "WOBL", 30), FXK(P(6), "MIX", 30),
+      P(7) ? FXB(P(7), "FREEZE", "", null, 41) : { fw: 41 }]] },
+  12: { pw: 251, body: (x, y, dv, P, c, t) => ecfTape(x, y, dv, P, c, t),
+    rows: (P) => [[FXK(P(1), "FDBK", 0, ecfTapeRed(P)), FXK(P(2), "WOW"), FXK(P(3), "FLUT"), FXK(P(4), "SAT"), FXK(P(5), "TONE"), FXK(P(6), "MIX")]] },
   10: { pw: 208, rows: (P) => [[FXK(P(0), "LOW"), FXK(P(1), "MID"), FXK(P(2), "HIGH"), FXK(P(3), "X LOW"), FXK(P(4), "X HI"), FXK(P(5), "MIX")]] },
   16: { pw: 169, meter: 1, rows: (P) => [[FXK(P(0), "GAIN"), FXK(P(1), "CEIL"), FXK(P(2), "REL"), FXK(P(3), "MIX")]] },
 };
@@ -5762,6 +5787,7 @@ let devCheck = new URLSearchParams(location.search).has("selftest") ? { found: n
 if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
   cmd: (...a) => send(...a),                            // (a command from the console, as the page sends it)
   peek: () => ({ model, mfxp }),                        // (what the page holds, for a check from the console)
+  log: (n = 8) => PAGE_LOG.slice(-n),                   // (the page's own log: its last lines)
   // every device in turn on track 2, each one's picture posted to to (a local receiver: name, then a PNG data URL), for a
   // person to look over
   shots: async (to = "http://127.0.0.1:7799/") => {
@@ -5789,6 +5815,23 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
     send("w_mfx", 1, 1, 0, mfxKinds()[0].kind); await wait(300);
     for (const k of mfxKinds()) { send("w_mfx", 1, 0, 0, k.kind); await shoot("mfx", 0, "mfx_" + k.name); }
     await shoot("seq", 0, "seq"); await shoot("mix", 0, "mix");
+    return "done";
+  },
+  // the effects named (all, with none) on track 2, each one's picture posted as shots does: for setting them beside the
+  // review's mock-ups (docs/mockups/fx)
+  fxshots: async (names = null, to = "http://127.0.0.1:7799/") => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+    select(1, 0); bigKey = ""; send("w_tracktype", 1, 0, 1); await wait(400);
+    for (const [nm, k] of effectKinds()) {
+      if (names && !names.includes(nm)) continue;
+      send("w_insert", 1, 0, k); await wait(500); scrollX = 0; draw(performance.now());
+      let r = devRects.find((d) => d.kind === "ins" && d.slot === 0);
+      if (!r) continue;
+      if (r.x < OX || r.x + r.w > FW) { scrollX = Math.max(0, r.x - OX + scrollX - 6); draw(performance.now()); draw(performance.now()); r = devRects.find((d) => d.kind === "ins" && d.slot === 0); }
+      const X = Math.max(0, r.x - 3) * SS, Y = (r.y - 3) * SS, Wd = Math.min(FW * SS - X, (r.w + 6) * SS), Hd = (r.h + 6) * SS, c = document.createElement("canvas");
+      c.width = Wd; c.height = Hd; c.getContext("2d").drawImage(cv, X, Y, Wd, Hd, 0, 0, Wd, Hd);
+      await fetch(to + "fx_" + nm.replace(/[^A-Z0-9]+/gi, "_") + ".png", { method: "POST", body: c.toDataURL("image/png") }).catch(() => {});
+    }
     return "done";
   },
   // every device in turn on track 2, drawn: which paint past their frames (devCheck)
@@ -7621,9 +7664,9 @@ const PANELS = {
   sub: { w: 706, draw: (x, y) => drawSub(x, y) }, fm: { w: 482, draw: (x, y) => drawFM(x, y) }, pluck: { w: 296, draw: (x, y) => drawPluck(x, y) },
   sampler: { w: 466, draw: (x, y) => drawSampler(x, y) }, drum: { w: 262, draw: (x, y) => drawDrum(x, y) },
   drive: { w: 112, draw: (x, y, dv, m) => drawDrive(x, y, dv, m) }, crush: { w: 112, draw: (x, y, dv, m) => drawCrush(x, y, dv, m) },
-  filter: { w: 122, draw: (x, y, dv, m) => drawFilterIns(x, y, dv, m) }, comp: { w: 132, draw: (x, y, dv, m) => drawComp(x, y, dv, m) },
+  filter: { w: 168, draw: (x, y, dv, m) => drawFilterIns(x, y, dv, m) }, comp: { w: 132, draw: (x, y, dv, m) => drawComp(x, y, dv, m) },
   eq: { w: 150, draw: (x, y, dv, m) => drawEq(x, y, dv, m) }, strip: { w: 142, draw: (x, y, dv, m) => drawPadStrip(x, y, dv, m) },
-  chorusfx: { w: 124, draw: (x, y, dv, m) => drawChorusFx(x, y, dv, m) },
+  chorusfx: { w: (dev, m) => (m && m.get(6) ? 150 : 124), draw: (x, y, dv, m) => drawChorusFx(x, y, dv, m) },
   delayfx: { w: 198, draw: (x, y, dv, m) => drawDelay(x, y, dv, m, "MIX") }, reverbfx: { w: 198, draw: (x, y, dv, m) => drawReverb(x, y, dv, m, 0, "MIX") },
   loop: { w: 250, draw: (x, y, dv, m) => drawLoop(x, y, dv, m) }, gate: { w: 160, draw: (x, y, dv, m) => drawGate(x, y, dv, m) },
   lofi: { w: 284, draw: (x, y, dv, m) => drawLofi(x, y, dv, m) }, multi: { w: 376, draw: (x, y) => drawMulti(x, y) }, zones: { w: 608, draw: (x, y) => drawZones(x, y) },
@@ -7646,6 +7689,8 @@ const PANELS = {
   scope: { w: (dev, m) => (dev && dev.blob && dev.blob[0] ? (scFeverDev(m) ? (val(m.get(7)) === SC_ZOE ? 543 : 479) : 393) : 315), draw: (x, y, dv, m) => drawScopeFx(x, y, dv, m) },      // (315 folded, 393 with OPTIONS open: 10.11)
   spectrum: { w: 408, draw: (x, y, dv, m) => drawSpectrumFx(x, y, dv, m) },
   eq8: { w: 520, draw: (x, y, dv, m) => drawEq8(x, y, dv, m) },
+  levelgate: { w: 166, draw: (x, y, dv, m) => drawLevelGate(x, y, dv, m) }, stutter: { w: 260, draw: (x, y, dv, m) => drawStutter(x, y, dv, m) },      // the four the review asked for (docs/mockups/fx/new-*.png)
+  resonator: { w: 223, draw: (x, y, dv, m) => drawResonator(x, y, dv, m) }, pitch: { w: 267, draw: (x, y, dv, m) => drawPitchFx(x, y, dv, m) },
 };
 function panelOf(dev, m) {                             // { w, draw, name, plain } for a device of the project
   const y = dev && CAT.byType.get(dev.type), own = y && PANELS[y.panel];
@@ -8219,7 +8264,10 @@ function drawElasti(x, y) {
 // The page's x is the mock-up's less 8, its y the mock-up's less 20. A cell is { t, p, l, fw }: "k" a knob, "v" a list
 // (its word in a box, a click for the list), "b" a switch (txt its word), "bar" a pick-one bar (words, bw a segment's
 // width); fw a width of its own. null leaves its place empty.
-const FXK = (p, l, fw) => ({ t: "k", p, l, fw }), FXV = (p, l, c, fw) => ({ t: "v", p, l, c, fw }), FXB = (p, txt, l, c, fw) => ({ t: "b", p, txt, l, c, fw }), FXBAR = (p, l, words, bw, fw) => ({ t: "bar", p, l, words, bw, fw });
+const FXK = (p, l, fw, bd) => ({ t: "k", p, l, fw, bd }), FXV = (p, l, c, fw, arrow = true) => ({ t: "v", p, l, c, fw, arrow }), FXB = (p, txt, l, c, fw) => ({ t: "b", p, txt, l, c, fw }), FXBAR = (p, l, words, bw, fw) => ({ t: "bar", p, l, words, bw, fw });
+const FXL = (p, l, fw) => ({ t: "l", p, l, fw });       // a list as its word under its name, no box (the KEY of DUCK and COMP)
+// a key's word: a track's is its number and name (T1 KIT), a return's R1, its own THIS
+const keyWord = (w) => { const m = /^T(\d)$/.exec(w); return m && model && model.tracks[+m[1] - 1] ? w + " " + trackName(+m[1] - 1) : w; };
 const fxPicH = (rows) => rows.length === 2 ? 58 : 92;
 function fxGrid(x, y, dv, pw, rows, col = PAL[sel.t]) {
   const A = pw - 6, n = Math.max(...rows.map((r) => r.length)), kys = rows.length === 2 ? [64, 101] : [99];
@@ -8230,16 +8278,20 @@ function fxGrid(x, y, dv, pw, rows, col = PAL[sel.t]) {
 }
 function fxCell(x, y, w, dv, s, col) {
   const p = s.p;
-  if (s.t === "k") return knobCell(dv, p, x, y, s.l, w);
+  if (s.t === "k") { knobCell(dv, p, x, y, s.l, w); if (s.bd) band(x + ((w - 13) >> 1), y + 10, 13, s.bd); return; }
   const lab = s.l || "", ctr = (str) => x + ((w - tw(str)) >> 1);
   if (lab) text(ctr(lab), y, lab, DIM);
   if (s.t === "v") {                                    // a list: its word in a box, an arrow, the list under a click
-    const words = p.choices || [], cur = val(p) - p.min, word = words[cur] || p.text, bw = tw(word) + 16, bx = x + ((w - bw) >> 1), c = s.c || col, oxd = OX;
+    const words = fxWords(p), cur = val(p) - p.min, word = words[cur] || p.text, bw = tw(word) + (s.arrow ? 16 : 9), bx = x + ((w - bw) >> 1), c = s.c || col, oxd = OX;
     const over = hit(bx, y + 10, bw, 13, { tip: (lab || p.label) + ": " + word + ". Click for the list" + helpOf(p), click: () => openMenu(bx + oxd, y + 24, lab || p.label, words.map((wd, i) => ({ label: wd, on: i === cur, pick: () => { setInt(dv, p, p.min + i); say((lab || p.label) + " " + wd + "."); } }))), menu: pmenu(dv, p) });
     fillr(bx, y + 10, bw, 13, c); if (over) box(bx, y + 10, bw, 13, INK);
     text(bx + 4, y + 13, word, PAPER);
-    for (let i = 0; i < 3; i++) rect(bx + bw - 9 + i, y + 15 + i, 5 - 2 * i, 1, PAPER);
+    if (s.arrow) for (let i = 0; i < 3; i++) rect(bx + bw - 9 + i, y + 15 + i, 5 - 2 * i, 1, PAPER);
     lockSign(p, bx + bw - 4, y + 10);
+  } else if (s.t === "l") {                             // a list as its word, a click for the list
+    const words = fxWords(p), cur = val(p) - p.min, word = fitw(keyWord(words[cur] || p.text), w - 2), oxd = OX, lb = lab || p.label;
+    const over = hit(x + 1, y + 8, w - 2, 12, { tip: lb + ": " + keyWord(words[cur] || p.text) + ". Click for the list" + helpOf(p), click: () => openMenu(x + 1 + oxd, y + 20, lb, words.map((wd, i) => ({ label: keyWord(wd), on: i === cur, pick: () => { setInt(dv, p, p.min + i); say(lb + " " + keyWord(wd) + "."); } }))), menu: pmenu(dv, p) });
+    text(ctr(word), y + 10, word, over ? INK : ACC.warn);
   } else if (s.t === "b") {                             // a switch, lit when on
     const on = val(p) === p.max, bw = tw(s.txt) + 12;
     button(x + ((w - bw) >> 1), y + 10, bw, 13, s.txt, on, { tip: (lab || s.txt) + (on ? " is on. Click to switch it off" : " is off. Click to switch it on") + helpOf(p), click: () => { setInt(dv, p, on ? p.min : p.max); say(s.txt + (on ? " OFF." : " ON.")); }, menu: pmenu(dv, p) }, s.c || col);
@@ -8247,6 +8299,240 @@ function fxCell(x, y, w, dv, s, col) {
     const n = s.words.length, tot = n * s.bw + n - 1, cur = val(p) - p.min;
     segBar(x + ((w - tot) >> 1), y + 11, s.words.map((_, i) => s.bw + (i ? 1 : 0)), s.words, cur, s.words.map((wd) => (lab || p.label) + " " + wd + helpOf(p)), (i) => { setInt(dv, p, p.min + i); say((lab || p.label) + " " + s.words[i] + "."); }, col);
   }
+}
+const duckHist = new Map();                             // DUCK's key: when it last hit, per track and place
+const FX_SKY = "#22b4f0", FX_STEEL = "#7aa5d8";          // the blues of the pictures the owner sent for TAPE ECHO, ECHO and CASSETTE (docs/mockups/fx)
+function disc(cx, cy, r, c) { for (let dy = -r; dy <= r; dy++) { const hw = Math.floor(Math.sqrt((r + 0.5) ** 2 - dy * dy)); rect(cx - hw, cy + dy, 2 * hw + 1, 1, c); } }
+// ECHO (docs/mockups/fx/echo-after.png): a lane for each side with its tag, the sound at the left and each repeat after it,
+// left then right with PING; FREEZE holds them all up
+function ecfEcho(x, y, dv, P, c, t) {
+  const lw = 253, lh = 44, b = ECF_BEATS[val(P(0))], ping = val(P(3)) === 1, fb = Math.min(0.97, P(2).v), frz = !!P(7) && val(P(7)) > 0, wob = P(5).v * 2;
+  const sp = Math.max(6, Math.min(lw - 24, Math.round(b / 4 * (lw - 20) * 0.9))), off = Math.round((P(1).v * 2 - 1) * sp * 0.45);
+  for (let i = 0; i < 2; i++) {
+    const ly = y + i * 48, base = ly + lh - 5;
+    well(x, ly, lw, lh, FX_SKY); fillr(x + lw - 11, ly, 11, 10, FX_SKY); text(x + lw - 8, ly + 1, "LR"[i], PAPER);
+    for (let px = x + 8; px < x + lw - 14; px += 4) rect(px, base, 1, 1, GREY);
+    rect(x + 3, ly + 4, 4, lh - 8, INK);
+    for (let k = 1, a = fb; k < 40 && a > 0.04; k++, a = frz ? a : a * fb) {
+      if (ping && (k - 1) % 2 !== i) continue;
+      const bx = x + 3 + k * sp + (i ? Math.max(0, off) : Math.max(0, -off)) + Math.round(Math.sin(t * 2.2 + k) * wob);
+      if (bx > x + lw - 16) break;
+      const hh = Math.max(2, Math.round((lh - 12) * a));
+      rect(bx, base + 1 - hh, 3, hh, frz ? c : fade(c, 0.35 + 0.65 * a));
+    }
+  }
+  pad2(x, y, lw, 92, dv, P(0), P(2), "Echo: the left side's repeats above, the right's below" + (ping ? ", going from side to side" : "") + (frz ? ". Frozen: they go round and round" : "") + ". Drag across for the time, " + P(0).text + ", up and down for feedback, " + P(2).text);
+  rect(x + 28, y + 101, 1, 32, FX_STEEL); rect(x + 214, y + 101, 1, 32, FX_STEEL);      // the row parted by rules: TIME, and FREEZE, set off
+}
+// TAPE ECHO's loop: its gain at FDBK and SAT, 1 where the repeats begin to feed themselves (core/elasti_fx.c, ecf_tape_loop)
+function ecfTapeLoop(fb, sat) { const h = Math.PI / 2 * sat; return Math.min(fb, 0.95) * (Math.cos(h) + Math.sin(h) * 0.9 * (1 + 5 * sat) / (1 + 1.2 * sat)); }      // (the engine's ecf_tape_loop, core/elasti_fx.c)
+function ecfTapeRed(P) {                                // FDBK's arc: red from where the repeats feed themselves
+  const sat = P(4) ? P(4).v : 0; let lo = 1;
+  for (let f = 0; f <= 1.0001; f += 0.01) if (ecfTapeLoop(f, sat) >= 1) { lo = f; break; }
+  return lo < 1 ? { lo, hi: 1, c: REC } : null;
+}
+function spool(cx, cy, r, turn, c) {                    // a full spool: three tapered windows, turning, round a post
+  disc(cx, cy, r, c);
+  for (let w = 0; w < 3; w++) {
+    const a = turn + w * TAU / 3, ux = Math.cos(a), uy = Math.sin(a);
+    for (let u = 6.5; u <= r - 3.5; u += 0.5) { const hw = 1.8 + (r - 3.5 - u) * 0.3; for (let v = -hw; v <= hw; v += 0.7) rect(Math.round(cx + u * ux - v * uy), Math.round(cy + u * uy + v * ux), 1, 1, WELL); }
+  }
+  disc(cx, cy, 4, WELL); disc(cx, cy, 3, FX_STEEL); disc(cx, cy, 2, WELL); rect(cx, cy, 1, 1, FX_STEEL);
+}
+// TAPE ECHO (tape-echo-after.png): a deck with full spools over the echoes; LOOP and TIME in a column beside it
+function ecfTape(x, y, dv, P, c, t) {
+  const W = 153, ix = x + 2, iy = y + 2, w = 149, h = 88, dh = h - 32, r = 20, c1 = ix + 33, c2 = ix + w - 34, cy = iy + 23, mid = ix + (w >> 1), wow = P(2).v;
+  fillr(x, y, W, 92, WELL); box(x, y, W, 92, FX_STEEL);
+  for (const [sx, sy] of [[ix + 5, iy + 4], [ix + w - 9, iy + 4], [ix + 5, iy + dh - 10], [ix + w - 9, iy + dh - 10]]) box(sx, sy, 4, 4, FX_STEEL);
+  const t0 = c1 + 13, t1 = c2 - 13;
+  for (let o = 0; o < 2; o++) plot(t0, cy - 16 + o, t1 - t0 + 1, 21, (u) => 1 - 2 * (1 - (u * 2 - 1) ** 2), INK);       // the tape, slack between the spools
+  const turn = t * (1.5 + Math.sin(t * 0.8) * wow);
+  spool(c1, cy, r, -turn, INK); spool(c2, cy, r, -turn * 1.05, INK);
+  const ty = iy + dh - 7;                               // the tray, and the heads between the spools
+  box(mid - 12, ty - 11, 25, 13, FX_STEEL); box(mid - 7, ty - 6, 3, 3, FX_STEEL); box(mid + 5, ty - 6, 3, 3, FX_STEEL);
+  for (const [sg, cc] of [[-1, c1], [1, c2]]) { const e = cc + sg * 12, st = mid + sg * 24, nb = mid + sg * 12;
+    rect(Math.min(e, e + sg), ty - 5, 2, 7, FX_STEEL); rect(Math.min(e, st), ty, Math.abs(st - e) + 1, 2, FX_STEEL);
+    rect(Math.min(st, st + sg), ty - 4, 2, 6, FX_STEEL); rect(Math.min(st, nb), ty - 4, Math.abs(nb - st) + 1, 2, FX_STEEL); }
+  rect(ix - 1, iy + dh, w + 2, 1, FX_STEEL);
+  const base = iy + h - 1, sp = Math.max(6, Math.min(w - 10, Math.round(ECF_BEATS[val(P(0))] / 4 * w * 0.9))), g = Math.min(1.2, ecfTapeLoop(P(1).v, P(4).v));
+  rect(ix + 3, base - 26, 4, 26, INK);                  // the sound, then its repeats off the tape
+  for (let k = 1, a = g; k < 40 && a > 0.04; k++, a *= g) { const bx = ix + 3 + k * sp + Math.round(Math.sin(t * 2.2 + k) * wow * 2); if (bx > ix + w - 5) break; const hh = Math.max(1, Math.round(Math.min(1, a) * 26)); rect(bx, base - hh, 4, hh, FX_SKY); }
+  pad2(x, y, W, 92, dv, P(0), P(1), "Tape echo: repeats off a tape that does not run true. Drag across for the time, " + P(0).text + ", up and down for feedback, " + P(1).text);
+  const sx = x + W + 6, cx = sx + 6, cw = 76, lg = ecfTapeLoop(P(1).v, P(4).v);       // the column: the loop's gain against one, and TIME
+  rect(sx, y + 2, 1, 88, GREY);
+  text(cx, y + 9, "LOOP", DIM); text(cx + cw - tw("X1"), y + 9, "X1", FX_SKY);
+  box(cx, y + 21, cw, 11, FX_STEEL); rect(cx + 2, y + 23, Math.round((cw - 4) * Math.min(1, lg * 0.72)), 7, lg >= 1 ? REC : FX_SKY); rect(cx + Math.round(cw * 0.72), y + 19, 1, 15, FX_SKY);
+  hit(cx, y + 19, cw, 15, { tip: "The loop's gain: " + lg.toFixed(2) + " times. Past the line at X1 each repeat comes back louder than the last. FDBK and SAT set it" });
+  text(cx, y + 60, "TIME", DIM); { const word = fxWords(P(0))[val(P(0))] || P(0).text, bw = tw(word) + 12; fxListBox(cx + cw - bw, y + 56, bw, dv, P(0), "TIME", FX_SKY); }
+}
+// CASSETTE (cassette-after.png): one cassette, its hubs turning with WOW, over the hiss; a crackle and a drop-out shown as they come
+function ecfCassette(x, y, w, h, dv, P, c, t) {
+  box(x - 2, y - 2, w + 4, h + 4, FX_STEEL); box(x + 3, y + 3, 4, 4, FX_STEEL); box(x + w - 7, y + 3, 4, 4, FX_STEEL);
+  const cw = 130, ch = 76, cx = x + ((w - cw) >> 1), cy = y + 2, turn = t * (1.2 + Math.sin(t * 0.7) * P(0).v * 1.2);
+  const hiss = P(2).v, gate = P(7) && val(P(7)) === 1, quiet = gate && level() < 0.02, drop = P(4).v > 0.01 && scene.hash(Math.floor(t * 4), 4, 3) < P(4).v * 0.7;
+  box(cx, cy, cw, ch, INK);
+  for (const [sx, sy] of [[cx + 5, cy + 5], [cx + cw - 9, cy + 5], [cx + 5, cy + ch - 11], [cx + cw - 9, cy + ch - 11]]) box(sx, sy, 4, 4, FX_STEEL);
+  rect(cx + 14, cy + 6, cw - 28, 11, FX_STEEL);
+  for (let i = 0; i < 4; i++) rect(cx + 14, cy + 6 + i, 4 - i, 1, WELL);
+  for (let k = 0; k < 3; k++) for (let i = 0; i < 11; i++) rect(cx + cw - 50 + 10 * k + (10 - i), cy + 6 + i, 4, 1, WELL);
+  box(cx + 10, cy + 22, cw - 20, 33, INK);
+  for (const [hx, sgn] of [[cx + 34, 1], [cx + cw - 35, 1.3]]) {
+    const hy = cy + 38; disc(hx, hy, 12, INK); disc(hx, hy, 5, WELL);
+    for (let n = 0; n < 6; n++) { const a = turn * sgn + n * TAU / 6; rect(Math.round(hx + Math.cos(a) * 7) - 1, Math.round(hy + Math.sin(a) * 7) - 1, 3, 3, WELL); }
+  }
+  box(cx + 52, cy + 31, cw - 104, 15, INK); rect(cx + 57, cy + 35, 2, 7, INK); rect(cx + cw - 59, cy + 35, 2, 7, INK);
+  plot(cx + 24, cy + 61, 6, ch - 60, (u) => 1 - 2 * u, INK); plot(cx + cw - 30, cy + 61, 6, ch - 60, (u) => 2 * u - 1, INK);       // the foot
+  rect(cx + 29, cy + 61, cw - 58, 1, INK); rect(cx + 24, cy + ch + 1, cw - 48, 1, INK);
+  box(cx + 38, cy + 66, 4, 4, FX_STEEL); box(cx + cw - 42, cy + 66, 4, 4, FX_STEEL);
+  if (!quiet) for (let i = 0; i < Math.round(hiss * 400); i++) {       // the hiss, thickest at the floor, round the cassette; none with GATE and nothing passing
+    const f1 = scene.hash(i, Math.floor(t * 12), 5), f2 = scene.hash(i, Math.floor(t * 12), 9), f3 = scene.hash(i, 3, 7), hx = x + 3 + Math.floor(f1 * (w - 6)), hy = y + h - 2 - Math.floor(f2 * f2 * 22);
+    if (!(hx >= cx - 3 && hx <= cx + cw + 2 && hy <= cy + ch + 3)) rect(hx, hy, 1, 1, f3 < 0.6 ? FX_STEEL : FX_SKY);
+  }
+  if (P(3).v > 0.01 && scene.hash(Math.floor(t * 9), 1, 3) < P(3).v) rect(x + 6 + Math.floor(scene.hash(Math.floor(t * 9), 2, 3) * (w - 12)), y + h - 12, 2, 10, INK);       // a crackle
+  if (drop) dith(x, y, w, h, "vl", GREY);               // a drop-out
+  pad2(x - 2, y - 2, w + 4, h + 4, dv, P(0), P(2), "Cassette: wow and flutter, hiss, crackle and drop-outs. Drag across for wow, " + P(0).text + ", up and down for hiss, " + P(2).text + (gate ? ". HISS GATE: hiss only while sound passes" : ""));
+}
+// DESTROY (destroy-after.png): the picture nearer square at the left, its knobs in a grid at its right
+function ecfDestroy(x, y, dv, P, c, t) {
+  well(x, y, 108, 130);
+  const ix = x + 2, iy = y + 2, iw = 104, ih = 126, dr = 1 + P(3).v * 8, fold = P(4).v, sat = P(5).v, cr = P(0).v, srr = P(1).v, wb = P(2).v, q = cr > 0.01 ? Math.pow(2, 1 + 6 * (1 - cr)) : 0, n = Math.round(110 - 100 * srr);
+  plot(ix, iy, iw, ih, (u) => { const uu = srr > 0.01 ? Math.floor(u * n) / n : u; let v = Math.sin(TAU * (uu * 2 + t * 0.4 + wb * 0.15 * Math.sin(t * 3 + uu * 5))) * 0.6 * dr;
+    if (fold > 0.01) { const lim = 1 - fold * 0.7; while (Math.abs(v) > lim) v = v > 0 ? 2 * lim - v : -2 * lim - v; } else v = Math.max(-1, Math.min(1, v));
+    v = v + (Math.tanh(v * (1 + sat * 6)) - v) * sat; return (q ? Math.round(v * q) / q : v) * 0.9; }, c);
+  pad2(x, y, 108, 130, dv, P(3), P(4), "Destroy: the wave as it leaves. Drag across for drive, " + P(3).text + ", up and down for fold, " + P(4).text);
+  const grid = [[[0, "CRUSH"], [1, "SRR"], [2, "WARB"], [3, "DRIVE"]], [[4, "FOLD"], [5, "SAT"], [6, "TONE"], [7, "LEVEL"]], [[9, "AUTO", 1], [8, "MIX"]]];
+  grid.forEach((row, r) => { const cw = Math.floor(132 / row.length); row.forEach(([id, l, sw], i) => { const cx = x + 114 + i * cw, cy = y + 6 + 44 * r;
+    if (sw) { if (P(id)) fxCell(cx, cy, cw, dv, FXB(P(id), l, "", ACC.top), c); } else knobCell(dv, P(id), cx, cy, l, cw); }); });
+}
+// GATE's sixteen steps (gate-after.png): each a pulse at RATE, clicked on and off; the one playing now is marked under it
+function gateSteps(x, y, w, h, dv, P, c) {
+  const pat = val(P(6)) & 0xffff, sw = (w - 4) / 16, base = y + h - 5, n = [1, 2, 3, 4, 6, 8][val(P(0))] || 4, playing = S.state[0] > 0;
+  const now16 = playing ? Math.floor(((S.state[2] * 16 + S.state[3] * 4 + S.state[4]) * n / 4)) % 16 : -1;
+  for (let k = 0; k < 16; k++) {
+    const sx = x + 2 + Math.round(k * sw) + 1, bw = Math.round(sw) - 3, on = (pat >> k) & 1;
+    const over = hit(sx - 1, y + 1, bw + 2, h - 2, { tip: "Step " + (k + 1) + (on ? " lets the sound through. Click to shut it" : " is shut. Click to let the sound through"), click: () => { setInt(dv, P(6), pat ^ (1 << k)); say("STEP " + (k + 1) + (on ? " SHUT." : " OPEN.")); } });
+    if (on) { rect(sx, y + 3, bw, base - y - 3, k === now16 ? INK : c); rect(sx + bw, y + 9, 1, base - y - 9, fade(c, 0.5)); }
+    else rect(sx, base - 6, bw, 6, over ? GREY : OFF);
+    if (over) box(sx - 1, y + 2, bw + 2, base - y - 1, INK);
+    if (k % 4 === 0) rect(sx, base + 1, 1, 3, INK);
+  }
+  rect(x + 2, base, w - 4, 1, GREY);
+}
+function fxSwitch(x, y, w, h, dv, p, lab, c) {          // a switch, lit when on
+  const on = val(p) === p.max;
+  button(x, y, w, h, lab, on, { tip: p.label + (on ? " is on. Click to switch it off" : " is off. Click to switch it on") + helpOf(p), click: () => { setInt(dv, p, on ? p.min : p.max); say(lab + (on ? " OFF." : " ON.")); }, menu: pmenu(dv, p) }, c);
+}
+const fxWords = (p) => p.choices || (p.q && p.q.choices) || [];      // a list's words
+// ---- the four effects the review asked for (docs/mockups/fx/new-*.png): a picture across the top, one row of controls
+// under it, each control as wide as the mock-ups make it (render/fill.py build). Their views come from the engine's x_fx_view
+function nfxRow(x, y, dv, cells, c) {                   // the row: a cell is [kind, p, label, width, extra]
+  let cx = x - 2;
+  for (const [kind, p, lab, w, ex] of cells) {
+    if (p) {
+      const ky = y + 99;
+      if (kind === "k") knobCell(dv, p, cx, ky, lab, w);
+      else if (kind === "l") {                          // its name and its word, a click for the list
+        const words = fxWords(p), cur = val(p) - p.min, word = words[cur] || p.text, oxd = OX, x0 = cx;
+        text(cx + 4, ky, lab, DIM);
+        const over = hit(cx + 2, ky + 8, w - 4, 12, { tip: lab + ": " + word + ". Click for the list" + helpOf(p), click: () => openMenu(x0 + 4 + oxd, ky + 20, lab, words.map((wd, i) => ({ label: wd, on: i === cur, pick: () => { setInt(dv, p, p.min + i); say(lab + " " + wd + "."); } }))), menu: pmenu(dv, p) });
+        text(cx + 4, ky + 10, word, over ? INK : c);
+      } else if (kind === "b") fxSwitch(cx + 3, ky + 10, w - 6, 13, dv, p, lab, c);
+      else if (kind === "bar") { const W2 = fxWords(p), ws = W2.map((l) => tw(l) + 8); text(cx + ((w - tw(lab)) >> 1), ky, lab, DIM); segBar(cx + 4, ky + 11, ws, W2, val(p) - p.min, W2.map((l) => lab + " " + l + helpOf(p)), (i) => { setInt(dv, p, p.min + i); say(lab + " " + W2[i] + "."); }, c); }
+      else if (kind === "hold") {                       // HOLD: held down, it catches and loops; LATCH keeps it going after one press
+        const on = val(p) > 0, lp = ex;
+        button(cx + 4, ky - 1, 56, 21, "HOLD", on, { tip: "HOLD: hold it down to catch the last " + lab + " and loop it. Let go and the sound comes back" + helpOf(p),
+          start: () => { setInt(dv, p, 1); say("HOLD."); return 0; }, drag: () => {}, end: () => { if (!(lp && val(lp) > 0)) setInt(dv, p, 0); }, menu: pmenu(dv, p) }, c);
+        if (lp) fxSwitch(cx + 4, ky + 22, 56, 11, dv, lp, "LATCH", ACC.top);
+      }
+    }
+    cx += w;
+  }
+}
+// GATE (new-noise-gate.png): the sound's level, bright where it passes; THR the dotted line, dragged; the meter what is held back
+function drawLevelGate(x, y, dv, m) {
+  const P = (i) => m.get(i), c = PAL[sel.t];
+  if (!P(3)) return;
+  const v = fxWatch(dv, 64), W = 144, H = 92, ix = x + 2, iy = y + 2, iw = W - 4, ih = H - 4, base = iy + ih - 6, span = ih - 10, thr = P(0).v;
+  well(x, y, W, H);
+  if (v && v.length >= 128) {
+    for (let i = 0; i < iw; i++) {
+      const j = Math.min(63, Math.floor(i / iw * 64)), e = v[j], op = v[64 + j] > 0.5, yy = base - Math.round(e * span);
+      rect(ix + i, yy, 1, base - yy, op ? fade(c, 0.3) : mix(GREY, WELL, 0.6)); rect(ix + i, yy, 1, 1, op ? c : GREY);
+      if (op) rect(ix + i, base + 1, 1, 3, c);
+    }
+  }
+  const ty = base - Math.round(thr * span);
+  for (let px = ix; px < ix + iw; px += 3) rect(px, ty, 1, 1, INK);
+  grab(ix + iw - 8, ty, dv, null, P(0), iw, span, "THR: the level that opens it, " + P(0).text + ". Drag up or down");
+  const gr = S.insgr ? S.insgr[{ 4: 0, 5: 1, 10: 2, 11: 3 }[dv]] : 1;
+  const lvNow = v && v.length >= 64 ? v[63] : 0;       // (what is held back: nothing while nothing comes in)
+  meter(x + W + 3, y, 9, H, (1 - Math.max(0, Math.min(1, gr === undefined ? 1 : gr))) * Math.min(1, lvNow * 2));
+  nfxRow(x, y, dv, [["k", P(0), "THR", 40], ["k", P(1), "HOLD", 40], ["k", P(2), "REL", 40], ["k", P(3), "FLOOR", 40]], c);
+}
+// STUTTER (new-stutter.png): what came in, slice by slice; the slice caught, outlined, and its repeats after it, fading by DECAY
+function drawStutter(x, y, dv, m) {
+  const P = (i) => m.get(i), c = PAL[sel.t];
+  if (!P(6)) return;
+  const v = fxWatch(dv, 16), W = 250, H = 92, ix = x + 2, iy = y + 2, iw = W - 4, ih = H - 4, sw = iw / 16, base = iy + ih - 5, at = v && v.length >= 18 ? Math.round(v[16]) : -1, dec = P(4).v;
+  well(x, y, W, H);
+  for (let k = 0; k < 16; k++) {
+    const sx = ix + Math.round(k * sw) + 1, bw = Math.round(sw) - 3, lv = v ? Math.max(0, Math.min(1, v[k])) : 0;
+    if (at >= 0 && k > at) { const hh = Math.max(2, Math.round((v ? v[at] : 0.6) * (ih - 12) * Math.pow(1 - dec * 0.5, k - at))); rect(sx, base - hh, bw, hh, fade(c, 0.85 - 0.06 * (k - at))); }
+    else { const hh = Math.max(1, Math.round(lv * (ih - 12))); rect(sx, base - hh, bw, hh, k === at ? c : GREY); }
+    if (k === at) box(sx - 2, iy + 1, bw + 4, base - iy + 2, INK);
+    if (k % 4 === 0) rect(sx, base + 2, 1, 3, INK);
+  }
+  rect(ix, base, iw, 1, GREY);
+  nfxRow(x, y, dv, [["hold", P(0), fxWords(P(2))[val(P(2))] || "", 64, P(1)], ["l", P(2), "LENGTH", 42], ["k", P(3), "CHANCE", 40], ["k", P(4), "DECAY", 36], ["k", P(5), "PITCH", 36], ["k", P(6), "MIX", 36]], c);
+}
+// RESONATOR (new-resonator.png): the note it rings at and what rings over it, as peaks across the range; the note's name in the corner
+const RES_CHORD = [[1], [1, 2], [1, 1.5], [1, 1.2599, 1.4983], [1, 1.1892, 1.4983]];
+function drawResonator(x, y, dv, m) {
+  const P = (i) => m.get(i), c = PAL[sel.t];
+  if (!P(5)) return;
+  const v = fxWatch(dv, 1), W = 217, H = 92, ix = x + 2, iy = y + 2, iw = W - 4, ih = H - 4, base = iy + ih - 2, keys = val(P(0)) > 0;
+  const heard = keys && v && v.length && v[0] >= 0 ? v[0] : -1, note = (heard >= 0 ? heard : 48) + (parseFloat(P(2).text) || 0), f0 = 440 * Math.pow(2, (note - 69) / 12);
+  const lo = f0 / 1.6, U = (f) => Math.log(f / lo) / Math.log(24), ratios = RES_CHORD[val(P(1))] || [1], q = 1 + (1 - P(3).v) * 4;      // (longer DECAY, narrower peaks)
+  well(x, y, W, H);
+  const peaks = [];
+  ratios.forEach((r, ri) => { for (let h = 1; h <= (ri ? 1 : 7); h++) { const f = f0 * r * h; if (f < lo * 24) peaks.push([U(f), Math.pow(0.6 + 0.25 * P(4).v, h - 1) * (ri ? 0.75 : 1)]); } });
+  area(ix, iy, iw, ih, (u) => Math.min(0.94, peaks.reduce((s2, [pu, a]) => s2 + a * 0.9 / (1 + ((u - pu) * iw / q) ** 2), 0.02)), c);
+  text(ix + 2, iy + 1, noteName(Math.max(0, Math.min(127, Math.round(note)))), INK);
+  nfxRow(x, y, dv, [["b", P(0), "KEYS", 42], ["l", P(1), "CHORD", 49], ["k", P(2), "TUNE", 36], ["k", P(3), "DECAY", 36], ["k", P(4), "TONE", 36], ["k", P(5), "MIX", 36]], c);
+}
+// PITCH (new-pitch.png): the sound, and the sound moved by PITCH and FINE; how far, in the corner
+function drawPitchFx(x, y, dv, m) {
+  const P = (i) => m.get(i), c = PAL[sel.t];
+  if (!P(5)) return;
+  const W = 257, H = 92, ix = x + 2, iy = y + 2, iw = W - 4, ih = H - 4, st = (parseFloat(P(1).text) || 0) + (parseFloat(P(2).text) || 0) / 100, ratio = Math.pow(2, st / 12), ph = now / 3000;
+  well(x, y, W, H);
+  rect(ix, iy + (ih >> 1), iw, 1, GREY);
+  plot(ix, iy, iw, ih, (u) => Math.sin(TAU * (u * 4.7 + ph)) * 0.72, fade(INK, 0.45));
+  plot(ix, iy, iw, ih, (u) => Math.sin(TAU * (u * 4.7 * ratio + ph)) * 0.72, c);
+  text(ix + 2, iy + 1, P(1).text, INK);
+  pad2(x, y, W, H, dv, P(1), P(3), "The sound, grey, and the sound moved " + P(1).text + ". Drag across for PITCH, up and down for feedback, " + P(3).text);
+  nfxRow(x, y, dv, [["bar", P(0), "FOR", 81], ["k", P(1), "PITCH", 36], ["k", P(2), "FINE", 36], ["k", P(3), "FDBK", 36], ["k", P(4), "TONE", 36], ["k", P(5), "MIX", 36]], c);
+}
+// a list as a box holding its word (a click for the list), bw wide at bx
+function fxListBox(bx, by, bw, dv, p, lab, c) {
+  const words = fxWords(p), cur = val(p) - p.min, word = words[cur] || p.text, oxd = OX;
+  const over = hit(bx, by, bw, 13, { tip: lab + ": " + word + ". Click for the list" + helpOf(p), click: () => openMenu(bx + oxd, by + 14, lab, words.map((wd, i) => ({ label: wd, on: i === cur, pick: () => { setInt(dv, p, p.min + i); say(lab + " " + wd + "."); } }))), menu: pmenu(dv, p) });
+  fillr(bx, by, bw, 13, c); if (over) box(bx, by, bw, 13, INK);
+  text(bx + ((bw - tw(word)) >> 1), by + 3, word, PAPER); lockSign(p, bx + bw - 4, by);
+}
+// a column of settings beside the picture, behind a rule (render/fill.py s_col): ["list", p, label] its word in a box at
+// the right, ["btn", p, label] a switch the column's width, ["num", p, label] a number dragged up and down
+function fxSide(sx, y, w, h, dv, items, c) {
+  rect(sx, y + 2, 1, h - 4, GREY);
+  const x = sx + 6, n = items.length, gap = (h - 13 * n) / (n + 1);
+  items.forEach(([kind, p, lab], i) => {
+    if (!p) return;
+    const iy = Math.round(y + gap * (i + 1) + 13 * i);
+    if (kind === "btn") { const on = val(p) === p.max; button(x, iy, w, 13, lab, on, { tip: p.label + (on ? " is on. Click to switch it off" : " is off. Click to switch it on") + helpOf(p), click: () => { setInt(dv, p, on ? p.min : p.max); say(lab + (on ? " OFF." : " ON.")); }, menu: pmenu(dv, p) }, c); return; }
+    text(x, iy + 3, lab, DIM);
+    if (kind === "list") { const word = fxWords(p)[val(p) - p.min] || p.text, bw = tw(word) + 12; fxListBox(x + w - bw, iy, bw, dv, p, lab, c); }
+    else { const v = p.text, bw = Math.max(tw(v) + 12, 30); turn(dv, p, x + w - bw, iy, bw, 13, p.label, ""); fillr(x + w - bw, iy, bw, 13, c); text(x + w - bw + ((bw - tw(v)) >> 1), iy + 3, v, PAPER); }
+  });
 }
 function drawEcf(k, x, y, dv, m) {
   const P = (i) => m.get(i), c = PAL[sel.t], lab = ECF_LAB[k];
@@ -8267,6 +8553,7 @@ function drawEcf(k, x, y, dv, m) {
       if (fb < 0.02) break;
     }
   };
+  if (L && L.body) { L.body(x, y, dv, P, c, t); return fxGrid(x, y, dv, L.pw, L.rows(P), c); }      // (one drawn its own way: ECHO, TAPE ECHO, DESTROY)
   well(x, y, W, H);
   switch (k) {
   case 0: taps(ECF_BEATS[val(P(0))], P(1).v, 0, 0, 0);
@@ -8293,7 +8580,16 @@ function drawEcf(k, x, y, dv, m) {
     taps(ping ? b * 2 : b, ping ? P(2).v * P(2).v : P(2).v, 1, 0, P(5).v * 2); taps(ping ? b * 2 : b, ping ? P(2).v * P(2).v : P(2).v, 2, (ping ? sp : 0) + Math.max(0, off), P(5).v * 2);
     text(ix + iw - 6, iy + 1, "L", DIM); text(ix + iw - 6, mid + 3, "R", DIM);
     pad2(x, y, W, H, dv, P(0), P(2), "Echo: the left side's repeats above, the right's below" + (ping ? ", going from side to side" : "") + ". Drag across for the time, " + P(0).text + ", up and down for feedback, " + P(2).text); break; }
-  case 6: { const cx = ix + (iw >> 1), cy = mid, size = 10 + P(0).v * 18, g = (P(1).v - 0.5) * 2;
+  case 6: if (L) {                                     // (blackhole-after.png: a cloud falling in, or swelling out, with gravity)
+      const cx = ix + (iw >> 1), cy = mid, g = (P(1).v - 0.5) * 2, size = 0.45 + 0.55 * P(0).v;
+      for (let i = 0; i < 560; i++) {
+        const a0 = scene.hash(i, 1, 11) * TAU, r0 = 0.12 + 0.88 * Math.pow(scene.hash(i, 2, 11), 0.9), u = fr(r0 - t * 0.05 * g), a = a0 + t * (0.15 + P(2).v * 0.6) * (1 - u);
+        const rr = (0.12 + 0.88 * u) * size, px = cx + rr * (iw / 2 - 6) * Math.cos(a), py = cy + rr * (ih / 2 - 4) * Math.sin(a);
+        rect(Math.round(px), Math.round(py), 1, 1, fade(c, 1 - 0.78 * u));
+      }
+      for (let a = 0; a < 20; a++) rect(Math.round(cx + 11 * Math.cos(a / 20 * TAU)), Math.round(cy + 5 * Math.sin(a / 20 * TAU)), 1, 1, INK);
+      pad2(x, y, W, H, dv, P(0), P(1), "Black hole: a reverb that never quite lands. The cloud falls in or swells out with gravity. Drag across for size, " + P(0).text + ", up and down for gravity, " + P(1).text); break;
+    } { const cx = ix + (iw >> 1), cy = mid, size = 10 + P(0).v * 18, g = (P(1).v - 0.5) * 2;
     for (let r = 0; r < 5; r++) { const u = fr(r / 5 - t * 0.12 * (g >= 0 ? 1 : -1) * (0.3 + Math.abs(g))), rad = 4 + u * size, n = 14 + r * 4;
       for (let a = 0; a < n; a++) { const an = a / n * TAU + u * 3 + P(2).v * Math.sin(t + a); rect(Math.round(cx + Math.cos(an) * rad * 2.2), Math.round(cy + Math.sin(an) * rad), 1, 1, fade(c, 0.25 + 0.75 * (1 - u))); } }
     for (let a = 0; a < 16; a++) rect(Math.round(cx + Math.cos(a / 16 * TAU) * 7), Math.round(cy + Math.sin(a / 16 * TAU) * 3.2), 1, 1, INK);
@@ -8301,11 +8597,14 @@ function drawEcf(k, x, y, dv, m) {
   case 7: case 8: case 9: { const hz = (k === 7 ? 0.05 : 0.02) * Math.pow(k === 7 ? 160 : 200, P(0).v), d = P(1).v, ph = t * hz * TAU;
     if (k === 7) { rect(ix, mid, iw, 1, GREY); const wd = P(2).v;
       plot(ix, iy, iw, ih, (u) => Math.sin(u * 9 + Math.sin(ph) * d * 3) * 0.6, fade(c, 0.5)); plot(ix, iy, iw, ih, (u) => Math.sin(u * 9 + Math.sin(ph + 1.57 + wd * 1.57) * d * 3 + wd) * 0.6, c);
-    } else if (k === 8) { const sw = 3 + (1 + Math.sin(ph)) * 0.5 * d * 9, fbk = Math.abs(P(2).v * 2 - 1);
-      area(ix, iy, iw, ih, (u) => Math.pow(Math.abs(Math.cos(u * sw * Math.PI * 0.5 + 0.2)), 1 / (1 + fbk * 5)) * 0.92, c);
-    } else { const st = val(P(3)) + 1, notches = Math.max(1, st >> 1), ctr = 0.15 + 0.7 * P(2).v + Math.sin(ph) * d * 0.14, fbk = P(4).v;
-      area(ix, iy, iw, ih, (u) => { let v = 1; for (let i = 0; i < notches; i++) { const at = ctr + (i - (notches - 1) / 2) * 0.16, dd = Math.abs(u - at) / (0.05 - 0.03 * fbk); v = Math.min(v, Math.min(1, dd)); } return 0.12 + v * 0.8; }, c); }
-    pad2(x, y, W, H, dv, P(0), k === 9 ? P(2) : P(1), (k === 7 ? "Chorus: the sound and a copy of it that drifts" : k === 8 ? "Flanger: the notches it cuts in the sound, sweeping" : "Phaser: " + (val(P(3)) + 1) + " stages cut their notches around the centre, sweeping")
+    } else if (k === 8) { const fbk = Math.abs(P(2).v * 2 - 1), sw = (q) => 3 + (1 + Math.sin(q)) * 0.5 * d * 9, at = (q) => (u) => Math.pow(Math.abs(Math.cos(u * sw(q) * Math.PI * 0.5 + 0.2)), 1 / (1 + fbk * 5)) * 0.92;
+      area(ix, iy, iw, ih, at(ph), c);
+      if (P(6) && P(6).v > 0.005) plot(ix, iy, iw, ih, (u) => at(ph - P(6).v * TAU)(u) * 2 - 1, fade(INK, 0.55));      // the right side, SPREAD behind the left
+    } else { const st = P(3).max === 3 ? (val(P(3)) + 1) * 2 : val(P(3)) + 1, notches = Math.max(1, st >> 1), fbk = P(4).v;
+      const at = (q) => (u) => { const ctr = 0.15 + 0.7 * P(2).v + Math.sin(q) * d * 0.14; let v = 1; for (let i = 0; i < notches; i++) { const a = ctr + (i - (notches - 1) / 2) * 0.16, dd = Math.abs(u - a) / (0.05 - 0.03 * fbk); v = Math.min(v, Math.min(1, dd)); } return 0.12 + v * 0.8; };
+      area(ix, iy, iw, ih, at(ph), c);
+      if (P(6) && P(6).v > 0.005) plot(ix, iy, iw, ih, (u) => at(ph - P(6).v * TAU)(u) * 2 - 1, fade(INK, 0.55)); }      // the right side, SPREAD behind the left
+    pad2(x, y, W, H, dv, P(0), k === 9 ? P(2) : P(1), (k === 7 ? "Chorus: the sound and a copy of it that drifts" : k === 8 ? "Flanger: the notches it cuts in the sound, sweeping" : "Phaser: " + (P(3).max === 3 ? (val(P(3)) + 1) * 2 : val(P(3)) + 1) + " stages cut their notches around the centre, sweeping")
       + ". Drag across for the rate, " + P(0).text + ", up and down for " + (k === 9 ? "the centre, " + P(2).text : "the depth, " + P(1).text)); break; }
   case 10: { const xl = ix + Math.round((0.12 + 0.28 * P(3).v) * iw), xh = ix + Math.round((0.55 + 0.35 * P(4).v) * iw), edges = [ix, xl, xh, ix + iw];
     rect(ix, mid, iw, 1, GREY);
@@ -8315,8 +8614,14 @@ function drawEcf(k, x, y, dv, m) {
       grab(edges[b] + (bw >> 1), mid - Math.round(g * (ih / 2 - 3)), dv, null, P(b), 1, ih - 6, ["Low", "Mid", "High"][b] + " band, " + P(b).text + ". Drag up for more, down for less; all the way down kills it"); });
     rect(xl, iy, 1, ih, INK); rect(xh, iy, 1, ih, INK);
     break; }
-  case 11: { const amt = P(0).v, rel = 0.1 + P(3).v * 0.6, atk = 0.02 + P(2).v * 0.15, ph = (u) => fr(u * 2 - t * bpm / 240);
+  case 11: if (L) {                                    // (duck-after.png) the key's hits, the last two seconds of them, along the foot: each a mark under the dip it makes
+      const kv = fxWatch(dv, 2), key = sel.t + ":" + dv, hst = duckHist.get(key) || { a: [], up: false };
+      duckHist.set(key, hst);
+      const lv = kv && kv.length ? kv[0] : 0, hitNow = lv > 0.3 && !hst.up; hst.up = lv > 0.3 ? true : lv < 0.15 ? false : hst.up;
+      hst.a.push({ t: now, hit: hitNow }); while (hst.a.length && now - hst.a[0].t > 2000) hst.a.shift();
+    } { const amt = P(0).v, rel = 0.1 + P(3).v * 0.6, atk = 0.02 + P(2).v * 0.15, ph = (u) => fr(u * 2 - t * bpm / 240);
     area(ix, iy, iw, ih, (u) => { const q = ph(u); return 0.95 - amt * 0.85 * (q < atk ? q / atk : Math.max(0, 1 - (q - atk) / rel)); }, c);
+    if (L) { const hst = duckHist.get(sel.t + ":" + dv); if (hst) for (const h of hst.a) if (h.hit) rect(ix + iw - 3 - Math.round((now - h.t) / 2000 * (iw - 4)), base - 6, 3, 6, INK); }
     meter(x + W + (L ? 3 : 4), y, L ? 9 : 8, H, (1 - gr) * 2);
     pad2(x, y, W, H, dv, P(3), P(0), "Duck: the sound dips when it is loud and comes back. Drag across for how slowly it comes back, " + P(3).text + ", up and down for how far it dips, " + P(0).text + ". The bar beside it is how far it is down now"); break; }
   case 12: { const wow = P(2).v, turn = t * (1.5 + Math.sin(t * 0.8) * wow);
@@ -8325,7 +8630,7 @@ function drawEcf(k, x, y, dv, m) {
     { const sp = Math.max(5, Math.min(iw - 8, Math.round(ECF_BEATS[val(P(0))] / 4 * iw * 0.9))), fb = P(1).v;
       for (let i = 0, a = 1; a > 0.04 && i < 40; i++, a *= Math.min(0.97, fb)) { const bx = ix + i * sp + Math.round(Math.sin(t * 2.2 + i) * wow * 2), bh = Math.max(1, Math.round(a * 30)); if (bx > ix + iw - 4) break; rect(bx, base - bh, 3 + Math.round(P(4).v * 2), bh, i ? fade(c, 0.35 + 0.65 * a) : INK); if (fb < 0.02) break; } }
     pad2(x, y, W, H, dv, P(0), P(1), "Tape echo: repeats off a tape that does not run true. Drag across for the time, " + P(0).text + ", up and down for feedback, " + P(1).text); break; }
-  case 13: { const wow = P(0).v, turn = t * (1.2 + Math.sin(t * 0.7) * wow * 1.2);
+  case 13: if (L) { ecfCassette(ix, iy, iw, ih, dv, P, c, t); break; } { const wow = P(0).v, turn = t * (1.2 + Math.sin(t * 0.7) * wow * 1.2);
     box(ix + 8, iy + 4, iw - 16, ih - 10, c); box(ix + 30, iy + 12, iw - 60, 26, GREY);
     reel(ix + 46, iy + 25, 9, turn); reel(ix + iw - 47, iy + 25, 9, turn * 1.3);
     for (let i = 0; i < Math.round(P(2).v * 40); i++) rect(ix + 10 + Math.floor(scene.hash(i, Math.floor(t * 12), 5) * (iw - 20)), iy + 42 + Math.floor(scene.hash(i, Math.floor(t * 12), 9) * 8), 1, 1, DIM);
@@ -8337,6 +8642,7 @@ function drawEcf(k, x, y, dv, m) {
     rect(ix + (iw >> 1), iy, 1, ih, GREY); text(ix + 2, iy + 1, "L", DIM); text(ix + iw - 7, iy + 1, "R", DIM);
     plot(ix, iy + ih - 14, iw, 12, (u) => { const qq = fr(u * 2); return (sh === 0 ? Math.sin(qq * TAU) : sh === 1 ? 1 - 4 * Math.abs(qq - 0.5) : qq < 0.5 ? 1 : -1) * 0.8; }, fade(c, 0.5));
     fillr(cx - r - Math.round(Math.abs(wd) * 8), mid - 6 - (r >> 1), 2 * r + Math.round(Math.abs(wd) * 16), r, c);
+    if (L) for (let b = 0; b < 5; b++) rect(ix + Math.round(b * (iw - 1) / 4), iy + ih - 6, 1, 6, INK);      // the beats: the cycle begins where a bar does
     pad2(x, y, W, H, dv, P(3), P(2), "Motion: the sound moved from side to side and up and down in level, in time. Drag across for how far it pans, " + P(3).text + ", up and down for tremolo, " + P(2).text + ". It turns once every " + P(1).text); break; }
   case 15: { const fq = P(1).v * 2 - 1, car = 2 + Math.abs(fq) * 22, shift = val(P(0)) === 1;
     rect(ix, mid, iw, 1, GREY);
@@ -8350,6 +8656,7 @@ function drawEcf(k, x, y, dv, m) {
     meter(x + W + (L ? 3 : 4), y, L ? 9 : 8, H, (1 - gr) * 2);
     pad2(x, y, W, H, dv, P(0), P(1), "Limiter: nothing passes the two lines. Drag across for the gain into it, " + P(0).text + ", up and down for the ceiling, " + P(1).text + ". The bar beside it is how much it is holding back"); }
   }
+  if (L && L.side) fxSide(x + W + 6, y, L.side, H, dv, L.items(P), c);
   if (L) return fxGrid(x, y, dv, L.pw, L.rows(P), c);     // laid out as the review's mock-ups have it
   let kx = x;
   // a value in words (a time, a mode) as a number under its name, its name on the knobs' row and kept clear of the knob before it
@@ -8848,27 +9155,38 @@ function drawDrive(x, y, dv, m) {                     // what comes out for what
   const P = (i) => m.get(i), c = PAL[sel.t];
   if (!P(3)) return;
   const g = 1 + P(0).v * P(0).v * 12, f = (v) => Math.tanh(v * g) / Math.tanh(g), a = Math.sin(now / 70) * level();
-  dith(x + 30, y, 1, 60, "hl", GREY); dith(x, y + 30, 60, 1, "vl", GREY);
-  plot(x, y, 60, 60, (u) => f(u * 2 - 1));
-  rect(x + 29 + Math.round(a * 29), y + 29 - Math.round(f(a) * 29), 3, 3, c);
-  pad2(x, y, 60, 60, dv, P(1), P(0), "Drive " + P(0).text + ". Drag up and down for drive, across for tone " + P(1).text);
-  knobCell(dv, P(2), x + 66, y + 6, "MIX", 38, "", 27);
-  [[0, "DRIVE"], [1, "TONE"], [3, "LEVEL"]].forEach(([id, l], i) => knobCell(dv, P(id), x + i * 34, y + 72, l, 34));
+  const x0 = x, y0 = y;                                 // (laid out as docs/mockups/fx/drive-after.png: the curve in a well, MIX beside it; the curve's kind, AUTO and 2X in the band under the knobs)
+  well(x, y, 64, 58); x += 2; y += 2;
+  dith(x + 30, y, 1, 54, "hl", GREY); dith(x, y + 27, 60, 1, "vl", GREY);
+  plot(x, y, 60, 54, (u) => f(u * 2 - 1));
+  rect(x + 29 + Math.round(a * 29), y + 26 - Math.round(f(a) * 26), 3, 3, c);
+  pad2(x0, y0, 64, 58, dv, P(1), P(0), "Drive " + P(0).text + ". Drag up and down for drive, across for tone " + P(1).text);
+  knobCell(dv, P(2), x0 + 66, y0 + 9, "MIX", 38, "", 17);
+  fxGrid(x0, y0, dv, 112, [[FXK(P(0), "DRIVE"), FXK(P(1), "TONE"), FXK(P(3), "LEVEL")], []], c);
+  if (P(4)) { const cw = 34, cur = val(P(4)), W3 = ["SOFT", "HARD", "FOLD"]; segBar(x0 - 1, y0 + 104, [cw, cw + 1, cw + 1], W3, cur, W3.map((w2) => "The curve: " + w2 + helpOf(P(4))), (i) => { setInt(dv, P(4), i); say("CURVE " + W3[i] + "."); }, c); }
+  if (P(5)) fxSwitch(x0 - 1, y0 + 119, 51, 11, dv, P(5), "AUTO", ACC.top);
+  if (P(6)) fxSwitch(x0 + 52, y0 + 119, 51, 11, dv, P(6), "2X", ACC.top);
 }
 function drawCrush(x, y, dv, m) {                     // a sine as the effect leaves it: fewer bits, fewer samples
   const P = (i) => m.get(i), c = PAL[sel.t];
   if (!P(2)) return;
   const q = Math.pow(2, 1 + 6 * (1 - P(0).v)), n = Math.round(6 + 58 * Math.pow(1 - P(1).v, 2)), ph = now / 2400;
-  plot(x, y, 104, 60, (u) => Math.sin(2 * Math.PI * (u * 1.5 + ph)) * 0.9, GREY);
-  plot(x, y, 104, 60, (u) => Math.round(Math.sin(2 * Math.PI * (Math.floor(u * n) / n * 1.5 + ph)) * q) / q * 0.9, c);
-  pad2(x, y, 104, 60, dv, P(1), P(0), "Crush. Drag across for fewer samples " + P(1).text + ", up and down for fewer bits " + P(0).text);
-  [[0, "BITS"], [1, "RATE"], [2, "MIX"]].forEach(([id, l], i) => knobCell(dv, P(id), x + i * 34, y + 72, l, 34));
+  well(x, y, 102, 92);                                  // (laid out as docs/mockups/fx/crush-after.png)
+  plot(x + 2, y + 2, 98, 88, (u) => Math.sin(2 * Math.PI * (u * 1.5 + ph)) * 0.72, GREY);
+  plot(x + 2, y + 2, 98, 88, (u) => Math.round(Math.sin(2 * Math.PI * (Math.floor(u * n) / n * 1.5 + ph)) * q) / q * 0.84, c);
+  pad2(x, y, 102, 92, dv, P(1), P(0), "Crush. Drag across for fewer samples " + P(1).text + ", up and down for fewer bits " + P(0).text);
+  fxGrid(x, y, dv, 112, [[FXK(P(0), "BITS"), FXK(P(1), "RATE"), FXK(P(2), "MIX")]], c);
 }
 function drawFilterIns(x, y, dv, m) {
   const P = (i) => m.get(i);
   if (!P(2)) return;
-  filterPic(x, y, 114, 60, dv, P(0), P(1), val(P(2)), -1);
-  choice(x, y + 68, 114, dv, P(2), ["LOW", "BAND", "HIGH"]);
+  filterPic(x, y, 114, 60, dv, P(0), P(1), Math.min(2, val(P(2))), -1);
+  if (P(3)) {                                           // (filter-after.png: NOTCH among the kinds, the 12 / 24 slope beside them, DRIVE beside RES)
+    const W4 = fxWords(P(2)), ws = W4.map((w2) => tw(w2) + 8), x2 = x - 1 + ws.reduce((a, b) => a + b, 0) + 4;
+    segBar(x - 1, y + 67, ws, W4, val(P(2)), W4.map((w2) => "Filter type " + w2 + helpOf(P(2))), (i) => { setInt(dv, P(2), i); say("FILTER " + W4[i] + "."); }, PAL[sel.t]);
+    segBar(x2, y + 67, [16, 16], ["12", "24"], val(P(3)), ["12 dB an octave: gentle", "24 dB an octave: steep"], (i) => { setInt(dv, P(3), i); say(["12", "24"][i] + " DB SLOPE."); }, ACC.top);
+    knobCell(dv, P(4), x + 101, y + 86, "DRIVE", 44, "", 19);
+  } else choice(x, y + 68, 114, dv, P(2), ["LOW", "BAND", "HIGH"]);
   knobCell(dv, P(0), x + 13, y + 86, "FREQ", 44, "", 19); knobCell(dv, P(1), x + 57, y + 86, "RES", 44, "", 19);
 }
 
@@ -8877,21 +9195,26 @@ function drawComp(x, y, dv, m) {                      // what comes out for what
   if (!P(3)) return;
   const thr = P(0).v * 48 - 48, ratio = Math.max(1, val(P(1))), f = (db) => db < thr ? db : thr + (db - thr) / ratio, slot = dv < 6 ? dv - 4 : dv - 8;
   const gr = S.insgr ? S.insgr[slot] : 1, lv = Math.max(-48, 20 * Math.log10(Math.max(0.004, tr(sel.t).meter)));
-  dith(x, y, 60, 60, "d12");
-  line(x, y + 59, x + 59, y, GREY);
-  plot(x, y, 60, 60, (u) => f(u * 48 - 48) / 24 + 1);
-  const tx = x + Math.round((thr + 48) / 48 * 59);
-  dith(tx, y, 1, 60, "hl", INK);
-  rect(x + Math.round((lv + 48) / 48 * 59) - 1, y + 59 - Math.round((f(lv) + 48) / 48 * 59) - 1, 3, 3, INK);
-  pad2(x, y, 60, 60, dv, P(0), P(1), "Compressor. Drag across for the threshold " + P(0).text + ", up and down for the ratio " + P(1).text);
-  meter(x + 66, y, 8, 60, (1 - gr) * 2.5);
-  text(x + 78, y + 2, "HOLDS", DIM); text(x + 78, y + 12, "BACK", DIM);
-  text(x + 78, y + 26, (gr < 0.999 ? (20 * Math.log10(gr)).toFixed(1) : "0.0"), gr < 0.999 ? c : DIM); text(x + 78, y + 36, "DB", DIM);
-  [[0, "THR"], [1, "RATIO"], [2, "REL"], [3, "GAIN"]].forEach(([id, l], i) => knobCell(dv, P(id), x + i * 31, y + 72, l, 31));
+  const x0 = x, y0 = y, N = 54;                         // (laid out as docs/mockups/fx/comp-after.png: the curve and the meter as before, LOOK under what it holds back, two rows)
+  well(x, y, 58, 58); x += 2; y += 2;
+  dith(x, y, N, N, "d12");
+  line(x, y + N - 1, x + N - 1, y, GREY);
+  plot(x, y, N, N, (u) => f(u * 48 - 48) / 24 + 1);
+  const tx = x + Math.round((thr + 48) / 48 * (N - 1));
+  dith(tx, y, 1, N, "hl", INK);
+  rect(x + Math.round((lv + 48) / 48 * (N - 1)) - 1, y + N - 1 - Math.round((f(lv) + 48) / 48 * (N - 1)) - 1, 3, 3, INK);
+  pad2(x0, y0, 58, 58, dv, P(0), P(1), "Compressor. Drag across for the threshold " + P(0).text + ", up and down for the ratio " + P(1).text);
+  meter(x0 + 61, y0, 9, 58, (1 - gr) * 2.5);
+  const cx = x0 + 74;
+  text(cx, y0 + 1, "HOLDS", DIM); text(cx, y0 + 9, "BACK", DIM);
+  text(cx, y0 + 20, (gr < 0.999 ? (20 * Math.log10(gr)).toFixed(1) : "0.0") + " DB", gr < 0.999 ? c : INK);
+  if (P(7)) fxSwitch(cx, y0 + 41, 50, 13, dv, P(7), "LOOK", ACC.top);
+  fxGrid(x0, y0, dv, 132, [[FXK(P(0), "THR"), FXK(P(1), "RATIO"), FXK(P(4), "ATK"), FXK(P(2), "REL")], [FXK(P(5), "KNEE"), FXK(P(3), "GAIN"), FXK(P(6), "MIX"), P(8) ? FXL(P(8), "KEY") : null]], c);
 }
 function drawEq(x, y, dv, m) {                        // what the three bands do across the range: a handle each, dragged up and down, the middle one across too
-  const P = (i) => m.get(i), w = 142, h = 60;
+  const P = (i) => m.get(i), w = 136, h = 88, x0 = x;      // (laid out as docs/mockups/fx/eq-after.png: the picture in a well, the knobs under it)
   if (!P(3)) return;
+  well(x, y, 140, 92); x += 2; y += 2;
   const gl = (P(0).v - 0.5) * 30, gm = (P(1).v - 0.5) * 30, gh = (P(3).v - 0.5) * 30, fm = 200 * Math.pow(30, P(2).v), F = (u) => 30 * Math.pow(600, u), U = (f) => Math.log(f / 30) / Math.log(600);
   const at = (u) => { const f = F(u), q = Math.log2(f / fm); return gl / (1 + (f / 150) ** 2) + gm * Math.exp(-q * q / 1.3) + gh * (f / 5000) ** 2 / (1 + (f / 5000) ** 2); };
   const Y = (db) => y + (h >> 1) - Math.round(Math.max(-15, Math.min(15, db)) / 15 * ((h >> 1) - 1));
@@ -8903,7 +9226,7 @@ function drawEq(x, y, dv, m) {                        // what the three bands do
   grab(x + Math.round(U(150) * (w - 1)), Y(gl), dv, null, P(0), w, h, "Low band " + P(0).text + ". Drag up and down");
   grab(x + Math.round(U(fm) * (w - 1)), Y(gm), dv, P(2), P(1), w * 0.62, h, "Middle band " + P(1).text + " at " + P(2).text + ". Drag across for where, up and down for how much");
   grab(x + Math.round(U(5000) * (w - 1)), Y(gh), dv, null, P(3), w, h, "High band " + P(3).text + ". Drag up and down");
-  [[0, "LOW"], [1, "MID"], [2, "FREQ"], [3, "HIGH"]].forEach(([id, l], i) => knobCell(dv, P(id), x + i * 35, y + 72, l, 35));
+  fxGrid(x0, y - 2, dv, 150, [[FXK(P(0), "LOW"), FXK(P(1), "MID"), FXK(P(2), "FREQ"), FXK(P(3), "HIGH")]]);
 }
 // ---- the returns and the master
 // The delay's picture is the same whether the delay is a return's or sits in a track's chain: it is drawn from whichever
@@ -8911,29 +9234,35 @@ function drawEq(x, y, dv, m) {                        // what the three bands do
 function drawDelay(x, y, dv = 6, m = fx[0], last = "RETURN") {       // the echoes: how far apart, how fast they fade, which side; the one sounding now is lit
   const P = (i) => m.get(i), c = PAL[sel.t];
   if (!P(4)) return;
-  const steps = [0.5, 2 / 3, 1, 4 / 3, 2, 3, 4, 6, 8][val(P(0))], gap = 8 + Math.round(steps * 5), fb = P(1).v * 0.95, wdt = P(3).v, tone = P(2).v;
-  const beat = S.state[0] > 0 ? Math.floor(now / (steps * 15000 / S.state[1])) : -1, n = Math.floor(186 / gap);
-  rect(x, y + 32, 190, 1, GREY);
+  const steps = [0.5, 2 / 3, 1, 4 / 3, 2, 3, 4, 6, 8, 16, 32][val(P(0))], ins = last === "MIX", PW = ins ? 184 : 190, PH = ins ? 88 : 64, x0 = x, y0 = y;
+  if (ins) { well(x, y, 188, 92); x += 2; y += 2; }      // (the insert laid out as docs/mockups/fx/delay-after.png)
+  const gap = Math.max(5, 8 + Math.round(Math.min(steps, 8) * 5 * (steps > 8 ? 1 + Math.log2(steps / 8) * 0.5 : 1))), fb = P(1).v * 0.95, wdt = P(3).v, tone = P(2).v, mid = PH >> 1, tall = mid - 2;
+  const beat = S.state[0] > 0 ? Math.floor(now / (steps * 15000 / S.state[1])) : -1, n = Math.floor((PW - 4) / gap);
+  rect(x, y + mid, PW, 1, GREY);
   for (let k = 0; k <= n; k++) {
-    const hgt = Math.max(1, Math.round(Math.pow(fb, k) * 30)), up = wdt < 0.3 || k % 2 === 0, lit = beat >= 0 && beat % (n + 1) === k, dull = Math.pow(tone, k * 0.5);
-    const bx = x + k * gap, by = up ? y + 32 - hgt : y + 33;
+    const hgt = Math.max(1, Math.round(Math.pow(fb, k) * tall)), up = wdt < 0.3 || k % 2 === 0, lit = beat >= 0 && beat % (n + 1) === k, dull = Math.pow(tone, k * 0.5);
+    const bx = x + k * gap, by = up ? y + mid - hgt : y + mid + 1;
     if (lit) rect(bx, by, 4, hgt, c); else if (dull > 0.6) rect(bx, by, 4, hgt); else dith(bx, by, 4, hgt, dull > 0.3 ? "d75" : "d50");
   }
-  pad2(x, y, 190, 64, dv, P(0), P(1), "Delay. Drag across for the time " + P(0).text + ", up and down for feedback " + P(1).text);
+  pad2(x0, y0, ins ? 188 : 190, ins ? 92 : 64, dv, P(0), P(1), "Delay. Drag across for the time " + P(0).text + ", up and down for feedback " + P(1).text);
+  if (ins) return fxGrid(x0, y0, dv, 198, [[FXK(P(0), "TIME"), FXK(P(1), "FEEDBK"), FXK(P(2), "TONE"), FXK(P(3), "WIDTH"), FXK(P(4), "MIX")]], c);
   [[0, "TIME"], [1, "FEEDBK"], [2, "TONE"], [3, "WIDTH"], [4, last]].forEach(([id, l], i) => knobCell(dv, P(id), x + i * 38, y + 76, l));
 }
 function drawReverb(x, y, dv = 7, m = fx[1], o = 5, last = "RETURN") {      // the room: more dots for a longer tail, wider for a bigger room, thinner at the top when damped
   const P = (i) => m.get(i - 5 + o), c = PAL[sel.t];
   if (!P(9)) return;
+  const ins = last === "MIX", x0 = x, y0 = y, PH = ins ? 54 : 64, sy = PH / 64;      // (the insert laid out as docs/mockups/fx/reverb-after.png: the room in a well over two rows)
+  if (ins) { well(x, y, 188, 58); x += 2; y += 2; }
   const size = P(5).v, dec = P(6).v, damp = P(7).v, pre = Math.round(P(8).v * 30), n = 50 + Math.round(dec * 170), tick = Math.floor(now / 130), loud = Math.min(1, (dv === 7 ? S.state[5] : tr(sel.t).meter) * 2);
   const rnd = (i) => fr(Math.sin(i * 127.1) * 43758.5453);
-  rect(x + pre, y, 1, 64, GREY);
+  rect(x + pre, y, 1, PH, GREY);
   for (let i = 0; i < n; i++) {
-    const u = Math.pow(rnd(i), 1.6 - dec), px = pre + u * (60 + size * 126), spread = 31 * (1 - u * damp * 0.8), py = 32 + (rnd(i + 500) * 2 - 1) * spread;
-    if (px > 188 || fr(rnd(i + tick) * 7) < 0.25) continue;                   // a quarter of them out at any moment: it shimmers
+    const u = Math.pow(rnd(i), 1.6 - dec), px = pre + u * (60 + size * 126), spread = 31 * sy * (1 - u * damp * 0.8), py = (PH >> 1) + (rnd(i + 500) * 2 - 1) * spread;
+    if (px > (ins ? 182 : 188) || fr(rnd(i + tick) * 7) < 0.25) continue;                   // a quarter of them out at any moment: it shimmers
     rect(x + Math.round(px), y + Math.round(py), u < 0.25 ? 2 : 1, u < 0.25 ? 2 : 1, u < 0.1 + loud * 0.5 ? c : u > 0.7 ? GREY : INK);
   }
-  pad2(x, y, 190, 64, dv, P(6), P(5), "Reverb. Drag across for decay " + P(6).text + ", up and down for size " + P(5).text);
+  pad2(x0, y0, ins ? 188 : 190, ins ? 58 : 64, dv, P(6), P(5), "Reverb. Drag across for decay " + P(6).text + ", up and down for size " + P(5).text);
+  if (ins) return fxGrid(x0, y0, dv, 198, [[FXK(P(5), "SIZE"), FXK(P(6), "DECAY"), FXK(P(7), "DAMP"), FXK(P(8), "PREDLY")], [FXK(P(10), "LOCUT"), FXK(P(11), "MOD"), FXK(P(9), "MIX")]], c);
   [[5, "SIZE"], [6, "DECAY"], [7, "DAMP"], [8, "PREDLY"], [9, last]].forEach(([id, l], i) => knobCell(dv, P(id), x + i * 38, y + 76, l));
 }
 function drawChorus(x, y) {                           // two copies drifting against the straight line of the sound
@@ -9001,8 +9330,9 @@ function drawGate(x, y, dv, m) {
   const P = (i) => m.get(i), c = PAL[sel.t];
   if (!P(3)) return;
   const n = [1, 2, 3, 4, 6, 8][val(P(0))] || 4, depth = P(1).v, width = 0.05 + 0.9 * P(2).v, sm = P(3).v, slot = { 4: 0, 5: 1, 10: 2, 11: 3 }[dv], open = S.insgr ? Math.max(0, Math.min(1, S.insgr[slot])) : 1;
-  const w = 152, h = 58, pw = (w - 4) / n, low = Math.round((h - 6) * (1 - depth));
+  const w = 150, h = 52, pw = (w - 4) / n, low = Math.round((h - 6) * (1 - depth));      // (laid out as docs/mockups/fx/gate-after.png: the picture over two rows)
   well(x, y, w, h + 6);
+  if (P(6)) { gateSteps(x, y, w, h + 6, dv, P, c); return fxGrid(x, y, dv, 160, [[FXK(P(0), "RATE"), FXK(P(1), "DEPTH"), FXK(P(2), "WIDTH")], [FXK(P(3), "SMOOTH"), FXK(P(4), "SWING"), FXK(P(5), "SHIFT")]], c); }
   for (let k = 0; k < n; k++) {
     const bx = x + 2 + Math.round(k * pw), ow = Math.max(1, Math.round(pw * width)), gw = Math.round((k + 1) * pw) - Math.round(k * pw) - ow, lean = Math.min(gw, Math.round(sm * gw * 0.8));
     rect(bx, y + 3, ow, h - 6, c);
@@ -9010,7 +9340,7 @@ function drawGate(x, y, dv, m) {
   }
   rect(x + 2, y + h, Math.round((w - 4) * open), 3, INK);
   pad2(x, y, w, h + 6, dv, P(2), P(1), "Pulse gate, " + P(0).text + " notes. Drag across for how much of each pulse is open, " + P(2).text + ", up and down for how far it shuts between them, " + P(1).text);
-  [[0, "RATE"], [1, "DEPTH"], [2, "WIDTH"], [3, "SMOOTH"]].forEach(([id, l], i) => knobCell(dv, P(id), x + i * 38, y + 76, l));
+  fxGrid(x, y, dv, 160, [[FXK(P(0), "RATE"), FXK(P(1), "DEPTH"), FXK(P(2), "WIDTH")], [FXK(P(3), "SMOOTH"), FXK(P(4), "SWING"), FXK(P(5), "SHIFT")]], c);
 }
 // LOFI, three pictures to drag on: the wave as it leaves (driven, with fewer samples and fewer levels); the sine it is
 // multiplied by; and a tape of what the device has just done, a block every tenth of a second: the sound passing, a
@@ -9022,32 +9352,32 @@ function drawLofi(x, y, dv, m) {
   const slot = { 4: 0, 5: 1, 10: 2, 11: 3 }[dv], st = S.insgr && S.insgr[slot] !== undefined ? S.insgr[slot] : 1;
   const bits = 16 - val(P(0)), q = bits >= 16 ? 0 : Math.pow(2, bits - 1), n = Math.round(4 + 92 * Math.pow(1 - P(2).v, 2)), d = P(1).v, gn = 1 + d * d * 40, wet = Math.min(1, d * 8), ph = now / 2400;
   const drive = (v) => v + (Math.tanh(v * gn) / Math.tanh(Math.min(gn, 4)) - v) * wet, crush = (v) => q <= 0 ? v : Math.abs(v) < 0.002 ? 0 : (Math.floor(v * q) + 0.5) / q;
-  well(x, y, 104, 60);
-  plot(x + 2, y + 2, 100, 56, (u) => Math.sin(TAU * (u * 1.5 + ph)) * 0.6, GREY);
-  plot(x + 2, y + 2, 100, 56, (u) => crush(drive(Math.sin(TAU * (Math.floor(u * n) / n * 1.5 + ph)) * 0.6)) * 0.95, c);
-  pad2(x, y, 104, 60, dv, P(2), P(0), "The wave as it leaves. Drag across to keep fewer samples, " + P(2).text + ", up and down for fewer bits, " + P(0).text + ". Drive " + P(1).text + " flattens its tops");
+  well(x, y, 101, 92);                                  // (laid out as docs/mockups/fx/lofi-after.png: the three pictures the full height)
+  plot(x + 2, y + 2, 97, 88, (u) => Math.sin(TAU * (u * 1.5 + ph)) * 0.6, GREY);
+  plot(x + 2, y + 2, 97, 88, (u) => crush(drive(Math.sin(TAU * (Math.floor(u * n) / n * 1.5 + ph)) * 0.6)) * 0.95, c);
+  pad2(x, y, 101, 92, dv, P(2), P(0), "The wave as it leaves. Drag across to keep fewer samples, " + P(2).text + ", up and down for fewer bits, " + P(0).text + ". Drive " + P(1).text + " flattens its tops");
   const dep = P(5).v, cyc = 1 + 5 * P(4).v, mp = now / 1000 * (0.4 + 3 * P(4).v), mod = (u) => 1 - dep + dep * Math.sin(TAU * (u * cyc + mp));
-  well(x + 108, y, 60, 60);
-  rect(x + 110, y + 30, 56, 1, GREY);
-  plot(x + 110, y + 2, 56, 56, (u) => -Math.abs(mod(u)) * 0.9, fade(c, 0.5));
-  plot(x + 110, y + 2, 56, 56, (u) => Math.abs(mod(u)) * 0.9, c);
-  pad2(x + 108, y, 60, 60, dv, P(4), P(5), "The sine the sound is multiplied by. Drag across for how fast, " + P(4).text + ", up and down for how much, " + P(5).text);
+  well(x + 105, y, 59, 92);
+  rect(x + 107, y + 46, 55, 1, GREY);
+  plot(x + 107, y + 2, 55, 88, (u) => -Math.abs(mod(u)) * 0.9, fade(c, 0.5));
+  plot(x + 107, y + 2, 55, 88, (u) => Math.abs(mod(u)) * 0.9, c);
+  pad2(x + 105, y, 59, 92, dv, P(4), P(5), "The sine the sound is multiplied by. Drag across for how fast, " + P(4).text + ", up and down for how much, " + P(5).text);
   const key = sel.t + ":" + dv;
   let h = lofiTape.get(key);
   if (!h) lofiTape.set(key, h = { t: now, a: new Array(19).fill(1), low: 1 });
   h.low = Math.min(h.low, st);                          // the least it was since the last block: a short hole is not missed
   if (now - h.t >= 100) { h.a.push(h.low); h.a.shift(); h.t = now; h.low = 1; }
-  well(x + 172, y, 104, 60);
+  well(x + 168, y, 106, 92);
   h.a.forEach((v, i) => {
-    const bx = x + 175 + i * 5, last = i === h.a.length - 1;
-    if (v < 0.25) rect(bx, y + 44, 4, 2, GREY);         // a hole: nothing there
-    else if (v < 0.75) { rect(bx, y + 18, 4, 28, fade(c, 0.5)); rect(bx, y + 18, 4, 2, INK); }      // a piece played again
-    else rect(bx, y + 18, 4, 28, c);
-    if (last) rect(bx, y + 50, 4, 2, INK);              // now
+    const bx = x + 172 + i * 5, last = i === h.a.length - 1;
+    if (v < 0.25) rect(bx, y + 74, 4, 2, GREY);         // a hole: nothing there
+    else if (v < 0.75) { rect(bx, y + 8, 4, 72, fade(c, 0.5)); rect(bx, y + 8, 4, 2, INK); }      // a piece played again
+    else rect(bx, y + 8, 4, 72, c);
+    if (last) rect(bx, y + 85, 4, 2, INK);              // now
   });
-  text(x + 176, y + 4, st < 0.25 ? "HOLE" : st < 0.75 ? "FROZEN" : "", INK);
-  pad2(x + 172, y, 104, 60, dv, P(6), P(3), "What it has just done: the sound passing, a hole, or a piece played again. Drag across for more freezes, " + P(6).text + ", up and down for more holes, " + P(3).text + ". A frozen piece is " + P(7).text + " long");
-  [[0, "BITS"], [1, "DRIVE"], [2, "REDUX"], [3, "DROP"], [4, "RATE"], [5, "DEPTH"], [6, "FRZ"], [7, "TIME"]].forEach(([id, l], i) => knobCell(dv, P(id), x + i * 34 + 2, y + 72, l, 34));
+  text(x + 172, y + 2, st < 0.25 ? "HOLE" : st < 0.75 ? "FROZEN" : "", INK);
+  pad2(x + 168, y, 106, 92, dv, P(6), P(3), "What it has just done: the sound passing, a hole, or a piece played again. Drag across for more freezes, " + P(6).text + ", up and down for more holes, " + P(3).text + ". A frozen piece is " + P(7).text + " long");
+  fxGrid(x, y, dv, 284, [[FXK(P(0), "BITS"), FXK(P(1), "DRIVE"), FXK(P(2), "REDUX"), FXK(P(3), "DROP"), FXK(P(4), "RATE"), FXK(P(5), "DEPTH"), FXK(P(6), "FRZ"), FXK(P(7), "TIME")]], c);
 }
 // ---- the basics (docs/DEVICES-PLAN.md 10, pictures 24 and 25; 10.7 describes them control by control). Their live
 // pictures are the engine's, asked for only while a panel is drawn (fxWatch: the worklet asks for no others)
@@ -9089,7 +9419,10 @@ function drawUtility(x, y, dv, m) {                      // 10.4: INPUT and OUTP
   fxKey(dv, P(5), x + 13, y + 95, 57, "BASS MONO"); fxKey(dv, P(7), x + 73, y + 95, 31, "HEAR");
   numCell(dv, P(6), x + 13, y + 110, 60, "BELOW", c);
   section(x + 115, y + 2, 92, "OUTPUT", c, 129);
-  knobCell(dv, P(8), x + 115, y + 17, "GAIN", 42, "", 19); knobCell(dv, P(9), x + 161, y + 17, "BALANCE", 42, "", 19);
+  const pan = P(12) && val(P(12)) === 1;               // (utility-after.png: BAL / PAN chooses what the knob does; DELAY lines tracks up)
+  knobCell(dv, P(8), x + 115, y + 17, "GAIN", 42, "", 19); knobCell(dv, P(9), x + 161, y + 17, pan ? "PAN" : "BALANCE", 42, "", 19);
+  if (P(13)) knobCell(dv, P(13), x + 115, y + 87, "DELAY", 34);
+  if (P(12)) segBar(x + 159, y + 102, [21, 21], ["BAL", "PAN"], pan ? 1 : 0, ["BALANCE: each side turned down to favour the other", "PAN: the sound moved across, both sides kept"], (i) => { setInt(dv, P(12), i); say(i ? "PAN." : "BALANCE."); }, c);
   fxKey(dv, P(10), x + 114, y + 73, 45, "MUTE", c, 11); fxKey(dv, P(11), x + 162, y + 73, 45, "DC", c, 11);
 }
 function drawWidthFx(x, y, dv, m) {                      // 10.3: the stereo picture, dragged, and how it folds to mono
@@ -9101,7 +9434,7 @@ function drawWidthFx(x, y, dv, m) {                      // 10.3: the stereo pic
   rect(cx, wy + 4, 1, ww - 8, GREY); rect(wx + 4, cy, ww - 8, 1, GREY);
   text(wx + 3, wy + 3, "L", DIM); text(wx + ww - 8, wy + 3, "R", DIM);
   if (v && v.length > 2) {                               // left against right, turned so a mono sound is a line straight up
-    const n = (v.length - 1) >> 1;
+    const n = (v.length - 1 - (v.length >= 323 ? 2 : 0)) >> 1;      // (after the points, PEAK's two numbers)
     for (let i = 0; i < n; i++) {
       const a = v[1 + i], b = v[1 + n + i], px = Math.round(cx + Math.max(-1, Math.min(1, (b - a) * 0.7071)) * R), py = Math.round(cy - Math.max(-1, Math.min(1, (a + b) * 0.7071)) * R);
       rect(px, py, 1, 1, c);
@@ -9116,6 +9449,11 @@ function drawWidthFx(x, y, dv, m) {                      // 10.3: the stereo pic
   knobCell(dv, P(0), x + 100, y + 17, "WIDTH", 56); knobCell(dv, P(2), x + 158, y + 17, "SPREAD", 56);
   knobCell(dv, P(1), x + 100, y + 55, "BASS MONO", 56); knobCell(dv, P(3), x + 158, y + 55, "SIDE TONE", 56);
   knobCell(dv, P(4), x + 137, y + 93, "LEVEL", 40);
+  if (v && v.length >= 323) {                           // (width-after.png) PEAK: how much louder the louder side comes out than the input
+    const pk = fxEase(sel.t + ":" + dv + ":peak", Math.max(v[321], v[322]), 0.95), word = (pk >= 0 ? "+" : "") + pk.toFixed(1);
+    text(x + 180, y + 92, "PEAK", DIM); text(x + 180, y + 101, word, pk > 3 ? ACC.warn : INK);
+    hit(x + 178, y + 90, 32, 20, { tip: "PEAK: the louder side comes out " + word + " dB against the input. Wide settings raise each side's peaks while the sum stays: watch the level after it" });
+  }
 }
 // SCOPE (10.11, pictures 26 and 27): the picture is the device. KIND chooses it: WAVE and XY look at the sound; FRACTAL,
 // TUNNEL, STARFIELD, PLASMA and BARS are for looks and move with it. Each is worked out from the engine's tap (core/fx.c
@@ -9351,13 +9689,15 @@ function scopeTab(x, y, h, slot, open, c) {
   for (let i = 0; i < 3; i++) rect(open ? x + 6 - i : x + 2 + i, ay - i, 1, 1 + 2 * i, over ? INK : c);
 }
 function scDim(x, y, w, word, tip) { hit(x, y, w, 10, { tip }); fillr(x, y, w, 10, OFF); text(x + 3, y + 2, fitw(word, w - 12), GREY); }
+// what SPEED, REACT and SHAPE are called in each kind of picture that gives them a meaning of their own (core/devices.c fd_sc_label)
+const SC_NAMES = { 2: ["DRIFT", "WARP", "SET"], 3: ["FLIGHT", "PUSH", "FORM"], 4: ["FLIGHT", "BOOST", "DIRECTION"], 5: ["FLOW", "SWIRL", "PATTERN"], 6: ["FALL", "HEIGHT", "STYLE"] };
 function scopeCol(x, y, dv, P, c) {                      // the column, top to bottom: KIND, two knobs, two lists, two keys
   const kind = val(P(7)), art = kind >= 2, xy = kind === 1;
   text(x + 2, y + 2, "KIND", DIM); fxList(dv, P(7), x + 2, y + 11, kind === SC_ZOE && P(15) ? 222 : kind >= SC_FEVER && P(15) ? 158 : 72, c, "KIND", SC_KINDS);     // (FEVER DREAM and LIGHTHOUSE have two columns, ZOETROPE three: the name has the room of them all)
   if (kind === SC_ZOE && P(15)) {
     // ZOETROPE's own (docs/M0-AUDIT.md 170): five knobs, then three columns: what is heard and what a hit does; the
     // loops; the colours. SPEED is one of five rates, EVOLVE a number of bars, PIXEL one of four sizes; FOLLOWS has a fifth, ALL
-    knobCell(dv, { ...P(8), text: SC_RATEW[zoeRate(P(8).v)] }, x, y + 25, "SPEED", 42); knobCell(dv, P(9), x + 42, y + 25, "REACT", 42);
+    knobCell(dv, { ...P(8), text: SC_RATEW[zoeRate(P(8).v)] }, x, y + 25, "RATE", 42); knobCell(dv, P(9), x + 42, y + 25, "REACT", 42);
     knobCell(dv, P(12), x + 84, y + 25, "MADNESS", 50); knobCell(dv, { ...P(13), text: zoeEveryW(P(13).v) }, x + 134, y + 25, "EVOLVE", 46);
     knobCell(dv, { ...P(2), text: (1 << zoePixel(P(2).v)) + "X" }, x + 180, y + 25, "PIXEL", 44, "", 13, "PIXEL");
     text(x + 2, y + 62, "FOLLOWS", DIM); fxList(dv, P(10), x + 2, y + 71, 58, c, "FOLLOWS", SC_FOLZ);
@@ -9379,7 +9719,8 @@ function scopeCol(x, y, dv, P, c) {                      // the column, top to b
     return;
   }
   if (art) {
-    knobCell(dv, P(8), x, y + 25, "SPEED", 38); knobCell(dv, P(9), x + 38, y + 25, "REACT", 38);
+    const nm = SC_NAMES[kind] || ["SPEED", "REACT", "SHAPE"];      // (a knob's name follows the kind: docs/mockups/fx/NOTES.md, SCOPE)
+    knobCell(dv, P(8), x, y + 25, nm[0], 38); knobCell(dv, P(9), x + 38, y + 25, nm[1], 38);
     text(x + 2, y + 62, "FOLLOWS", DIM); fxList(dv, P(10), x + 2, y + 71, 72, c, "FOLLOWS", SCOPE_FOL);
     if (kind === SC_LIGHT && P(15)) {                      // LIGHTHOUSE's own (docs/M0-AUDIT.md 169): LIGHT (the engine's SHAPE), FILM (its ART); PALETTE has its FADEs
       text(x + 2, y + 85, "LIGHT", DIM); fxList(dv, { ...P(11), v: Math.min(P(11).v, 2 / 30) }, x + 2, y + 94, 72, c, "LIGHT", SC_SHAPE[SC_LIGHT]);
@@ -9399,7 +9740,7 @@ function scopeCol(x, y, dv, P, c) {                      // the column, top to b
         click: () => { setInt(dv, P(11), 1); say(lockStep >= 0 ? "SCENE NEXT, LOCKED ON " + lockWords() + "." : "NEXT SCENE."); }, menu: pmenu(dv, P(11)) }, c);
       return;
     }
-    text(x + 2, y + 85, "SHAPE", DIM); fxList(dv, { ...P(11), v: Math.min(P(11).v, 2 / 30) }, x + 2, y + 94, 72, c, "SHAPE", SC_SHAPE[kind]);     // (three in every kind but FEVER DREAM)
+    text(x + 2, y + 85, nm[2], DIM); fxList(dv, { ...P(11), v: Math.min(P(11).v, 2 / 30) }, x + 2, y + 94, 72, c, nm[2], SC_SHAPE[kind]);     // (three in every kind but FEVER DREAM)
   } else {
     knobCell(dv, val(P(1)) ? { ...P(0), text: qtDiv(P(0).v) } : P(0), x, y + 25, "TIME", 38); knobCell(dv, P(2), x + 38, y + 25, "GAIN", 38);      // (TIME with SYNC: a part of a beat, 10.12)
     text(x + 2, y + 62, "CHANNEL", xy ? GREY : DIM); text(x + 2, y + 85, "TRIGGER", xy ? GREY : DIM);
@@ -9414,6 +9755,7 @@ function drawScopeFx(x, y, dv, m) {                      // 10.11: the picture f
   const open = scOpen(slot);
   scopeWell(x, y, 300, 124, dv, scPlayP(dv, P), c);     // (the body starts 4 in from the frame: 4 + 300 + the tab's 9 is the 315 folded)
   scopeTab(x + 300, y, 124, slot, open, c);
+  if (P(16) && val(P(7)) < 2) fxKey(dv, P(16), x + 3, y + 110, 40, "1 SHOT", ACC.top, 11);      // (scope-after.png: catch one sweep and hold it)
   if (open) scopeCol(x + 311, y, dv, P, c);
 }
 // SPECTRUM's graph (core/fx.c x_spectrum_view): the spectrum filled in the accent, the held peak a thin grey line,
@@ -9439,6 +9781,11 @@ function specGraph(x, y, w, h, dv, P, v, c) {
     prev = yy;
     if (held) rect(x + 1 + i, Y(v[6 + 2 * n + j]), 1, 1, GREY);
   }
+  if (v[5] > 0.5) {                                    // COMPARE (spectrum-after.png): the second trace, the right side, a line over the first
+    let pv = null;
+    for (let i = 0; i < w - 2; i++) { const j = Math.min(n - 1, Math.round(i / (w - 3) * (n - 1))), yy = Y(v[6 + 3 * n + j]), a = pv === null ? yy : Math.min(yy, pv), b = pv === null ? yy : Math.max(yy, pv); rect(x + 1 + i, a, 1, b - a + 1, INK); pv = yy; }
+    text(x + 8, y + 4, "L", c); text(x + 16, y + 4, "R", INK);
+  }
   labels();
   const over = hit(x, y, w, h, { tip: "The frequencies. The pointer gives the frequency, the note and the level under it" });
   if (over) {
@@ -9457,6 +9804,7 @@ function specSide(x, y, dv, P, c) {                      // SPECTRUM's controls 
   text(x + 67, y + 5, "GRAPH", DIM);
   ["LINE", "BARS"].forEach((wd, i) => button(x + 67 + i * 31, y + 12, 29, 10, wd, val(P(4)) === i, { tip: "GRAPH " + wd, click: () => { setInt(dv, P(4), i); say("GRAPH " + wd + "."); }, menu: pmenu(dv, P(4)) }, c));
   knobCell(dv, P(2), x + 75, y + 31, "REFRESH", 44); knobCell(dv, P(3), x + 75, y + 73, "AVERAGE", 44);
+  if (P(12)) { text(x + 76, y + 111, "COMPARE", DIM); fxList(dv, P(12), x + 76, y + 120, 50, c, "COMPARE", fxWords(P(12))); }      // (spectrum-after.png: a second trace)
 }
 function drawSpectrumFx(x, y, dv, m) {                   // 10.2
   const P = (i) => m.get(i), c = FXC;
@@ -9469,7 +9817,7 @@ function drawSpectrumFx(x, y, dv, m) {                   // 10.2
 // double click on the empty graph makes one of a band that is off. Its bands' numbers are in its block (core.h E8_*):
 // the first set's FREQ and GAIN are its values, the sixteen a macro can reach
 const E8 = { ON: 0, TYPE: 1, FREQ: 2, GAIN: 3, Q: 4, B: (b, f) => b * 5 + f, MODE: 80, EDIT: 81, SCALE: 82, OUT: 83, ADQ: 84, OS: 85, SPEC: 86, BAND: 87 };
-const E8_TYPES = ["LOW CUT 12", "LOW CUT 48", "LOW SHELF", "BELL", "NOTCH", "HIGH SHELF", "HIGH CUT 12", "HIGH CUT 48"], E8_RANGE = 18;
+const E8_TYPES = ["LOW CUT 12", "LOW CUT 24", "LOW CUT 48", "LOW SHELF", "BELL", "NOTCH", "HIGH SHELF", "HIGH CUT 12", "HIGH CUT 24", "HIGH CUT 48"], E8_RANGE = 18;      // (as core/fx.c FD_E8_TYPE: the 24 dB cuts between 12 and 48)
 const insDv = (slot) => slot < 2 ? 4 + slot : 8 + slot;
 const iblobDev = (slot) => model && find(model.tracks[sel.t].devices, "ins", slot);
 const iblobOf = (slot) => { const d = iblobDev(slot); return (i) => d && d.blob ? d.blob[i] | 0 : 0; };
@@ -9521,11 +9869,11 @@ function e8Graph(x, y, w, h, slot, P, c) {
   }
   // the empty graph: a double click makes a band of one that is off, there
   hit(x, y, w, h, { tip: "EQ 8's graph. Drag a band's square for its frequency and gain; the wheel or Shift and drag for its Q; double-click a square to reset it, the empty graph to make one; right-click a square for its type",
-    dbl: () => { for (let k = 0; k < 8; k++) { const q = e8Band(slot, P, set, k); if (!q.on) { iblobSet(slot, E8.B(q.b, E8.ON), 1); if (q.ty !== 3) iblobSet(slot, E8.B(q.b, E8.TYPE), 3); e8Set(slot, P, set, k, fAt(mouse.x - OX), gAt(mouse.y)); iblobSet(slot, E8.BAND, k); say("BAND " + (k + 1) + " MADE: BELL."); return; } } say("ALL EIGHT BANDS ARE IN USE."); } });
+    dbl: () => { for (let k = 0; k < 8; k++) { const q = e8Band(slot, P, set, k); if (!q.on) { iblobSet(slot, E8.B(q.b, E8.ON), 1); if (q.ty !== 4) iblobSet(slot, E8.B(q.b, E8.TYPE), 4); e8Set(slot, P, set, k, fAt(mouse.x - OX), gAt(mouse.y)); iblobSet(slot, E8.BAND, k); say("BAND " + (k + 1) + " MADE: BELL."); return; } } say("ALL EIGHT BANDS ARE IN USE."); } });
   for (let k = 0; k < 8; k++) {
     const q = e8Band(slot, P, set, k);
     if (!q.on) continue;                                 // (a band that is off is not drawn)
-    const cut = q.ty <= 1 || q.ty >= 6 || q.ty === 4, px = Math.round(fx(q.f)), py = Math.round(gy(cut ? 0 : q.g * q.sc)), me = k === chosen;
+    const cut = q.ty <= 2 || q.ty >= 7 || q.ty === 5, px = Math.round(fx(q.f)), py = Math.round(gy(cut ? 0 : q.g * q.sc)), me = k === chosen;
     const over = hit(px - 5, py - 5, 11, 11, { tip: "Band " + (k + 1) + ": " + E8_TYPES[q.ty] + ", " + fxHz(q.f) + (cut ? "" : ", " + (q.g >= 0 ? "+" : "") + q.g.toFixed(1) + " DB") + ", Q " + q.q.toFixed(2),
       start: () => { iblobSet(slot, E8.BAND, k); return [q.f, q.g, q.q]; },
       drag: (d, v0) => { if (mods.shift) iblobSet(slot, E8.B(q.b, E8.Q), Math.max(10, Math.min(1800, v0[2] * 100 * Math.pow(2, -d.dy / 40)))); else e8Set(slot, P, set, k, v0[0] * Math.pow(1000, d.dx / (w - 2)), cut ? v0[1] : v0[1] - d.dy / (h - 3) * 2 * E8_RANGE); },
@@ -9573,6 +9921,17 @@ function drawChorusFx(x, y, dv, m) {                  // the chorus on a track: 
   const P = (i) => m.get(i), c = PAL[sel.t];
   if (!P(2)) return;
   const hz = 0.05 * Math.pow(120, P(0).v), d = P(1).v, ph = now / 1000 * hz * 2 * Math.PI, amt = 0.2 + P(2).v * 0.6;
+  if (P(6)) {                                           // (chorus-after.png) the voices drifting against the sound, over two rows of controls
+    const n = Math.max(1, Math.min(3, val(P(3)))), v = fxWatch(dv), ix = x + 2, iy = y + 2, iw = 136, ih = 54;      // (its view: the voices, then each left copy's delay 0..1, then the right's; -1 not playing)
+    well(x, y, 140, 58); rect(ix, iy + (ih >> 1), iw, 1, GREY);
+    const cols = [fade(INK, 0.6), fade(c, 0.55), c];
+    for (let k = 0; k < n; k++) {
+      const dl = v && v.length >= 7 && v[1 + k] >= 0 ? v[1 + k] : 0.5 + 0.5 * Math.sin(ph + k * TAU / 3), a = (0.8 - 0.12 * k) * (0.5 + 0.5 * P(2).v);
+      plot(ix, iy, iw, ih, (u) => Math.sin(u * 13 + (dl - 0.5) * d * 6 + k * 2.1) * a, cols[3 - n + k]);
+    }
+    pad2(x, y, 140, 58, dv, P(0), P(1), "Chorus: " + n + (n === 1 ? " voice" : " voices") + " drifting against the sound. Drag across for rate " + P(0).text + ", up and down for depth " + P(1).text);
+    return fxGrid(x, y, dv, 150, [[FXK(P(0), "RATE"), FXK(P(1), "DEPTH"), FXK(P(3), "VOICE"), FXK(P(4), "FDBK")], [FXK(P(5), "TONE"), FXK(P(6), "WIDTH"), FXK(P(2), "MIX")]], c);
+  }
   rect(x, y + 32, 116, 1, GREY);
   plot(x, y, 116, 64, (u) => Math.sin(u * 9 + Math.sin(ph) * d * 3) * amt);
   plot(x, y, 116, 64, (u) => Math.sin(u * 9 + Math.sin(ph + 1.57) * d * 3 + 1) * amt, c);
@@ -12373,7 +12732,7 @@ function drawBarIn() {
       const kind = T.ins[i], m = ins[i] || new Map(), dv = i < 2 ? 4 + i : 8 + i;
       const ip = panelOf(devAt(t, dv), m);
       fits(ip.w);
-      const y3 = CAT.byType.get((devAt(t, dv) || {}).type), basic = y3 && ["utility", "widthfx", "scope", "spectrum", "eq8"].includes(y3.panel);
+      const y3 = CAT.byType.get((devAt(t, dv) || {}).type), basic = y3 && ["utility", "widthfx", "scope", "spectrum", "eq8", "ececho"].includes(y3.panel);      // (ECHO: its factory CAT DELAY, docs/mockups/fx/echo-after.png)
       const itools = basic ? (xr, ty) => hbtn(xr - 46, ty, 46, "PRESETS", { tip: "Your presets for " + ip.name, click: () => { const L2 = presetsFor("ins" + i); if (!L2.length) return say("YOU HAVE NO PRESETS FOR " + ip.name + " YET. RIGHT-CLICK ITS HEADER TO SAVE ONE."); openMenu(mouse.x, mouse.y, ip.name + " PRESETS", L2); } }) : null;      // (10.7: PRESETS in the header)
       add("ins", i, device(x, y, ip.w, h, "ins" + i, ip.name, (bx, by) => ip.draw(bx, by, dv, m), { acc: i % 2 ? ACC.mix : ACC.fx, slot: i, power: power(2 + i, 4 << i), tools: itools, help: helpText("fx:" + catPanel(devAt(t, dv))),
         big: y3 && BIGS[y3.panel] ? { open: bigKey === "ins" + i, what: BIGS[y3.panel].what, toggle: () => bigToggle("ins" + i) } : null,

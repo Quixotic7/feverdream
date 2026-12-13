@@ -97,7 +97,7 @@ try {
     A.port.postMessage({ sel: { t: 5, c: 0 } }); A.port.postMessage({ fxw: [[ws, 0], [ss, 0]] });
     const got = await until(() => A.tele.fxv && A.tele.fxv[ws] && A.tele.fxv[ss], 3000), w = got ? A.tele.fxv[ws] : [], sc = got ? A.tele.fxv[ss] : [];
     const none = await until(() => B.tele && B.tele.fxv && Object.keys(B.tele.fxv).length === 0, 1000);
-    ok("a page is sent the pictures of the effects it has on its screen, and one that asks for none is sent none", got && w.length === 321 && sc.length > 100 && none,
+    ok("a page is sent the pictures of the effects it has on its screen, and one that asks for none is sent none", got && w.length === 323 && sc.length > 100 && none,
       "WIDTH at place " + (ws + 1) + ": " + w.length + " numbers, folds " + (w[0] !== undefined ? w[0].toFixed(2) : "-") + "; SCOPE at " + (ss + 1) + ": " + sc.length);
     A.port.postMessage({ fxw: [] }); A.port.postMessage({ sel: was });      // (the track it had in view before)
   }

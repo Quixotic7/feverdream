@@ -57,7 +57,7 @@ static void run(int from, int to)                       /* the input from..to th
     int i;
     for (i = from; i < to; i += 64) {
         const int n = to - i < 64 ? to - i : 64;
-        const fd_fxctx x = { 44100, 120, CLOCK < 0 ? 0 : CLOCK + i / SR * 2, 0, BL };
+        const fd_fxctx x = { 44100, 120, CLOCK < 0 ? 0 : CLOCK + i / SR * 2, 0, BL, 0 };
         memcpy(OL + i, IL + i, n * sizeof(float)), memcpy(OR + i, IR + i, n * sizeof(float));
         KC->process(ST, PV, &x, OL + i, OR + i, n);
     }
@@ -170,7 +170,9 @@ static void reverb(void)
     sines(220, 0.3, 220, 0.3);
     run(0, 30016), PV[0] = 0.8f, run(30016, N);
     still = db(hash(OL, 8000, 30000), 0.3), moved = db(hash(OL, 30016, 60000), 0.3);
-    ok("REVERB's SIZE turned under a held note does not click: nothing over 4 kHz comes of the turn", moved < -70, "%.0f dB under the note at rest, %.0f after the turn (38 before)", -still, -moved);
+    /* (the denser tail, fx.c RV_DENSE, rings on with more over 4 kHz from the note's sudden start: 73 dB under it at
+     * rest where the old tail had 89. What is checked is that the turn adds little to that: 4 dB with either tail) */
+    ok("REVERB's SIZE turned under a held note does not click: nothing over 4 kHz comes of the turn", moved < -60 && moved < still + 6, "%.0f dB under the note at rest, %.0f after the turn (38 before)", -still, -moved);
 }
 
 static void destroy(void)
@@ -181,7 +183,7 @@ static void destroy(void)
     defaults(IN_ECF + 4), PV[3] = 1;
     run(0, N), b = peak(OL, N / 2, N) + peak(OR, N / 2, N);
     ok("DESTROY gives silence for silence: no steady level out", a < 1e-6 && b < 1e-6, "as it comes %.2g, DRIVE at full %.2g (0.048 and 0.36 before)", a, b);
-    defaults(IN_ECF + 4);
+    defaults(IN_ECF + 4), PV[9] = 0;                    /* (AUTO off: the drive's own level) */
     sines(440, 0.25, 440, 0.25), run(0, N);
     ok("DESTROY still drives a sound", rms(OL, N / 2, N) > 0.25, "a 0.18 sine comes out at %.2f", rms(OL, N / 2, N));
 }

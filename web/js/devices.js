@@ -47,7 +47,7 @@ export function words(cat, q, v) {
   if (q.texts && q.texts[i] !== undefined) return q.texts[i];      // a whole number with a word of its own there (FM TONE's INF, NOTE, a ratio: docs/M0-AUDIT.md 102)
   switch (q.unit) {
     case U_HZ: return r >= 999.5 ? fixed(r / 1000, 2) + " KHZ" : fixed(r, r < 10 ? 2 : 0) + " HZ";
-    case U_MS: return r >= 999.5 ? fixed(r / 1000, 2) + " S" : fixed(r) + " MS";      /* 999.7 is "1.00 S", not "1000 MS" */
+    case U_MS: return r >= 999.5 ? fixed(r / 1000, 2) + " S" : r < 9.95 ? fixed(r, 1) + " MS" : fixed(r) + " MS";      /* 999.7 is "1.00 S", not "1000 MS"; a short one keeps a decimal, "0.6 MS" */
     case U_FADE: { const a = Math.abs(r); return a < 5 ? "OFF" : (r < 0 ? "IN " : "OUT ") + (a >= 999.5 ? fixed(a / 1000, 1) + " S" : fixed(a) + " MS"); }     // EVIL's FADE: in or out over a time
     case U_DB: return r < 0.0001 ? "-INF DB" : signed(20 * Math.log10(r), 1) + " DB";
     case U_PAN: { const pv = Math.round(r); return pv === 0 ? "C" : (pv < 0 ? "L" : "R") + Math.abs(pv); }

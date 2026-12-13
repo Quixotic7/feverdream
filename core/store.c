@@ -33,6 +33,7 @@
 
 #include "cmd.h"
 #include "core.h"
+#include "elasti_fx.h"
 #include "quartet.h"
 #include "tone.h"
 
@@ -619,6 +620,30 @@ char *st_preset_text(const fd_project *p, int t, int place, int pad, const char 
     }
     return b;
 }
+/* An effect's factory preset (devices.c, ECHO's CAT DELAY) as a preset's text, the same as one saved: FC_PRESET_LOAD
+ * reads it as it reads a file */
+char *st_fx_preset_text(int kind, int i, size_t *n)
+{
+    const fd_devtype *ty = r_type_ins(kind);
+    float v[FD_INSP];
+    fd_inst in;
+    char *b = 0;
+    FILE *f;
+    if (!ty || !dev_fx_preset(kind, i, v, FD_INSP) || !(f = open_memstream(&b, n)))
+        return 0;
+    memset(&in, 0, sizeof in);
+    in.ty = ty, in.role = RL_INS, in.on = 1, in.p = v, in.np = FD_INSP;
+    fprintf(f, "{\"feverdream-preset\":1,\"name\":");
+    wstr(f, dev_fx_preset_name(kind, i));
+    fprintf(f, ",\"device\":");
+    write_dev(f, &in, 0, -1, 0);
+    fprintf(f, "}");
+    if (fclose(f) != 0) {
+        free(b);
+        return 0;
+    }
+    return b;
+}
 /* A synth's chain (docs/M0-AUDIT.md 139): its instrument's preset, with the track's effects after it and what reaches
  * either, marked "chain". An engine that knows no chains reads it as the instrument's preset. 0: nothing to save */
 static char *synth_chain_text(const fd_project *p, int t, const char *name, size_t *n)
@@ -894,9 +919,50 @@ static void sc_old(float *out)
     g_sc_ms = o[1] > 0.5f ? o[0] : -1;
     out[SC_TIME] = o[1] > 0.5f ? ((float)DIV[(int)(o[2] + 0.5f) % 9] + 0.5f) / 7.99f : o[0];
 }
+/* an Elasticat effect from before the controls the review of the effects added (docs/mockups/fx/NOTES.md), version
+ * 1: what changed its meaning is moved so that it sounds as it did. BLACKHOLE's GRAVITY went up into the range above
+ * its new short end; PHASER's STAGES, 1 to 8 then, are 2, 4, 6, 8 now (1, 2 are 2; 3, 4 are 4; ..); RINGS' FREQ runs
+ * out to 8 kHz now where it stopped at 2, and keeps its Hz */
+static float ecf_old(int k, int id, float v)
+{
+    if (k == 6 && id == 1)
+        return ECF_GRAV_SHORT + (1 - ECF_GRAV_SHORT) * (v < 0 ? 0 : v > 1 ? 1 : v);
+    if (k == 9 && id == 3)
+        return (float)(int)((v < 0 ? 0 : v + 0.5f) * 0.5f);
+    if (k == 5 && id == 4) {                            /* ECHO's TONE: 300 Hz to 18 kHz then, 220 Hz (from 0.001) to 18 kHz now, as CAT DELAY's: the same Hz */
+        const float hz = 300.0f * __builtin_powf(60.0f, v < 0 ? 0 : v > 1 ? 1 : v);      /* (math.h is not here: its jn is this file's) */
+        return v >= 1 ? 1 : 0.001f + 0.999f * __builtin_logf(hz / 220.0f) / __builtin_logf(18000.0f / 220.0f);
+    }
+    if (k == 15 && id == 1) {                           /* FREQ: -1..1 around the middle, 1 Hz to the top along a curve */
+        const float m = (v < 0 ? 0 : v > 1 ? 1 : v) * 2 - 1, a = m < 0 ? -m : m;
+        if (a <= 0.001f)
+            return v;
+        return ((0.001f + (a - 0.001f) * 0.84574786f) * (m < 0 ? -1 : 1) + 1) * 0.5f;      /* (log 2000 / log 8000) */
+    }
+    return v;
+}
+/* a value of a version 1 device of type `type` whose meaning moved since, as it is read now: the same setting. The
+ * device's own values are moved by this as they are read, and so are a step's lock, a lane's and a macro's ends on
+ * them (moved_refs), so that an old project plays what it played */
+static float moved_val(int type, int id, float v)
+{
+    static const uint8_t GRATE1[6] = { 1, 3, 5, 6, 7, 8 };     /* PULSE GATE's RATE as version 1 had it (1/4, 1/8, 1/8T, 1/16, 1/16T, 1/32), in the list with the dotted ones */
+    if (type == DT_GATE && id == 0)                     /* an old PULSE GATE's RATE: the same length, where it is in the longer list */
+        return GRATE1[(int)(v + 0.5f) < 0 ? 0 : (int)(v + 0.5f) > 5 ? 5 : (int)(v + 0.5f)];
+    if (type >= DT_ECF && type < DT_ECF + ECF_N)
+        return ecf_old(type - DT_ECF, id, v);
+    return v;
+}
+static int moved_any(int type)                          /* a version 1 device of this type has a value whose meaning moved */
+{
+    return type == DT_GATE || type == DT_ECF + 5 || type == DT_ECF + 6 || type == DT_ECF + 9 || type == DT_ECF + 15;
+}
 static void read_values(const jn *d, const fd_devtype *ty, float *out, int cap)
 {
     const int scold = ty->type == DT_SCOPE && cap >= SC_N && jnum(d, "ver", 1) < 2;
+    const int v1 = jnum(d, "ver", 1) < 2;
+    const int ecf = ty->type >= DT_ECF && ty->type < DT_ECF + ECF_N && jnum(d, "ver", 1) < 2 ? ty->type - DT_ECF : -1;
+    int mixed = 0;
     const jn *c;
     for (c = jget(d, "p") ? jget(d, "p")->child : 0; c; c = c->next) {
         const int id = c->klen > 0 && c->klen < 4 ? atoi(c->key) : -1;
@@ -914,6 +980,8 @@ static void read_values(const jn *d, const fd_devtype *ty, float *out, int cap)
             out[id] = v;
             continue;
         }
+        if (v1)
+            v = moved_val(ty->type, id, v), mixed |= ecf == 9 && id == 5;
         if (q->kind == K_CONT)
             v = v < 0 ? 0 : v > 1 ? 1 : v;
         else
@@ -931,6 +999,235 @@ static void read_values(const jn *d, const fd_devtype *ty, float *out, int cap)
         out[10] = 1;                                    /* a GRIII from before MAPS: EUCLID, so it plays as it did (docs/DEVICES-PLAN.md 11.15) */
     if ((ty->type == DT_SAMPLER || ty->type == DT_PADSMP) && cap >= SM_NP && jnum(d, "ver", 1) < 4)
         m_sampler_old(out, (int)jnum(d, "ver", 1));     /* a sampler as an earlier version wrote it (docs/M0-AUDIT.md 69, 70, 72): it sounds as it did */
+    if (ecf == 4 && cap > 9)
+        out[9] = 0;                                     /* an old DESTROY: AUTO off, as loud as it was (a new one comes with it on) */
+    if (ty->type == DT_DRIVE && v1 && cap > 5)
+        out[5] = 0;                                     /* an old DRIVE: AUTO off, as loud as it was (a new one comes with it on: docs/mockups/fx/NOTES.md) */
+    if (ecf == 13 && cap > 7)
+        out[7] = 0;                                     /* an old CASSETTE: its hiss ALWAYS, as it was (a new one: GATE) */
+    if (ecf == 9 && cap > 5 && !mixed)
+        out[5] = 0.5f;                                  /* an old PHASER that kept no MIX: the 50 % it came with then (100 % now) */
+    if (ty->type == DT_CHORUS_INS && v1 && cap > 6)     /* an old CHORUS: one copy a side, nothing fed back, no TONE, a quarter turn between the sides, as it was */
+        out[3] = 1, out[4] = 0, out[5] = 1, out[6] = 0.5f;
+    if (ty->type == DT_CHORUS && v1 && cap >= FX_NP)    /* .. and the return's */
+        out[FX_CH_VOICE] = 1, out[FX_CH_FDBK] = 0, out[FX_CH_TONE] = 1, out[FX_CH_WIDTH] = 0.5f;
+}
+
+/* ------------------------------------------------------------------ the effects retired after the review
+ * (docs/mockups/fx/NOTES.md). An old project's CAT DELAY opens as ECHO, CAT COMP as COMP, CAT LOFI as LOFI, CAT CHOR
+ * as CHORUS and TREMOLO as MOTION, each set to sound as it did, or as near as the two allow (tools/fxctltest.c measures
+ * how near). Its id stays, so that a step's lock, a lane and a mapping on one of its values follow to the value that is
+ * its equal; one with none (CAT LOFI's MIX) is let go */
+static int retired_into(int kind)
+{
+    return kind == IN_ECF + 0 ? IN_ECF + 5 : kind == IN_ECF + 3 ? IN_COMP : kind == IN_ECF + 2 ? IN_LOFI : kind == IN_ECF + 7 ? IN_CHORUS : kind == IN_TREM ? IN_ECF + 14 : 0;
+}
+static float u01(float v) { return v < 0 || !(v == v) ? 0 : v > 1 ? 1 : v; }
+static float ec_linexp(float x, float lo, float hi)    /* Elasticat's curve from 0.001 to 1, as its effects read their values */
+{
+    return !(x > 0.001f) ? lo : x >= 1 ? hi : lo * __builtin_powf(hi / lo, (x - 0.001f) / 0.999f);
+}
+/* one of the old kind's values (by id, as kept) as the new kind's: its id there into *to (-1: none), and the value.
+ * ret: it is on a return, where an Elasticat effect gave only what it made of the sound */
+static float retire_val(int kind, int id, float v, int ret, int *to)
+{
+    const float u = u01(v), hp = 1.5707963f;
+    *to = -1;
+    if (kind == IN_ECF + 0) {                           /* CAT DELAY: TIME, FEEDBACK, TONE, MIX are ECHO's 0, 2, 4, 6, read the same way */
+        static const int8_t T[4] = { 0, 2, 4, 6 };
+        *to = id >= 0 && id < 4 ? T[id] : -1;
+        return v;
+    }
+    if (kind == IN_ECF + 3) {                           /* CAT COMP into COMP */
+        switch (id) {
+        case 0: *to = 0; return __builtin_logf((0.02f + 0.98f * u) / 0.004f) / __builtin_logf(250.0f);      /* the same threshold */
+        case 1: {                                       /* the same ratio, to the nearest whole one */
+            const float r = 1.0f / ec_linexp(u, 1.0f, 0.05f);
+            *to = 1;
+            return r < 1 ? 1 : r > 20 ? 20 : (float)(int)(r + 0.5f);
+        }
+        case 2: case 3: {                               /* ATTACK and RELEASE: Elasticat's time is to 1 % (40 dB), COMP's its time constant, 4.6 times less */
+            const float sec = id == 2 ? ec_linexp(u, 0.0005f, 0.1f) : ec_linexp(u, 0.02f, 0.8f), ms = 1000.0f * sec / 4.6051702f;
+            *to = id == 2 ? 4 : 2;
+            return id == 2 ? u01(__builtin_logf(ms / 0.1f) / __builtin_logf(1000.0f)) : u01(__builtin_logf(ms / 20.0f) / __builtin_logf(50.0f));
+        }
+        case 4: *to = 3; return __builtin_logf(1 + 3 * u) / __builtin_logf(16.0f);     /* MAKEUP: 0 to 12 dB, the same gain */
+        case 5: {                                       /* MIX: Elasticat's crossfade at equal power, COMP's a straight blend: the same share of each */
+            const float gw = __builtin_sinf(hp * u), gd = __builtin_sinf(hp * (1 - u));
+            *to = 6;
+            return ret ? 1 : gw + gd > 0 ? gw / (gw + gd) : 0;
+        }
+        }
+        return v;
+    }
+    if (kind == IN_ECF + 2) {                           /* CAT LOFI into LOFI: BITS to the nearest, RATE the same Hz; its MIX has nowhere to go (LOFI has none) */
+        if (id == 0) {
+            const int b = (int)(1 + 23 * u + 0.5f);
+            *to = 0;
+            return (float)(16 - b < 0 ? 0 : 16 - b > 15 ? 15 : 16 - b);
+        }
+        if (id == 1) {
+            float hz = 1000.0f * __builtin_powf(48.0f, u);
+            hz = hz < 500 ? 500 : hz > 24000 ? 24000 : hz;
+            *to = 2;
+            return u01(__builtin_logf(hz / FD_SR) / __builtin_logf(0.01f));
+        }
+        return v;
+    }
+    if (kind == IN_ECF + 7) {                           /* CAT CHOR into CHORUS */
+        switch (id) {
+        case 0: *to = 0; return u01(__builtin_logf(ec_linexp(u, 0.05f, 8) / 0.05f) / __builtin_logf(120.0f));     /* the same Hz, up to CHORUS's 6 */
+        case 1: *to = 1; return u01(u * 0.012f * FD_SR / 300.0f);         /* the same swing (12 ms at the top), up to CHORUS's 6.8 ms */
+        case 2: *to = 6; return u;                      /* WIDTH and TONE: read the same way */
+        case 3: *to = 5; return u;
+        case 4: {                                       /* MIX: the copies as loud against the sound (the sound itself stays whole, as CHORUS has it) */
+            const float gw = __builtin_sinf(hp * u), gd = __builtin_sinf(hp * (1 - u));
+            *to = 2;
+            return ret ? 0.8f : gd <= 0 || gw >= gd ? 1 : __builtin_sqrtf(gw / gd);
+        }
+        }
+        return v;
+    }
+    if (kind == IN_TREM) {                              /* TREMOLO into MOTION: RATE its FREE rate, DEPTH its TREMOLO, SPREAD its SPREAD, read the same way */
+        static const int8_t T[3] = { 8, 2, 6 };
+        *to = id >= 0 && id < 3 ? T[id] : -1;
+        return v;
+    }
+    return v;
+}
+/* the old kind's values (out of a file) as the new kind's whole row, cap of them: the values it has no equal for set
+ * so that they change nothing. Returns the new kind */
+static int retire_row(int kind, const float *old, float *out, int cap, int ret)
+{
+    const fd_dev *od = dev_insert(kind);
+    const int nk = retired_into(kind);
+    int i, to;
+    memset(out, 0, sizeof(float) * (size_t)cap);
+    dev_defaults(dev_insert(nk), out, cap);
+    if (kind == IN_ECF + 0 && cap > 7)                  /* ECHO: OFFSET 0, STEREO, WOBBLE 0, FREEZE off */
+        out[1] = 0.5f, out[3] = 0, out[5] = 0, out[7] = 0;
+    if (kind == IN_ECF + 3 && cap > 8)                  /* COMP: a hard knee, no look-ahead, its own sound its key */
+        out[5] = 0, out[7] = 0, out[8] = 0;
+    if (kind == IN_ECF + 2 && cap > 7)                  /* LOFI: no DRIVE, no DROP, no MOD, no FREEZE */
+        out[1] = 0, out[3] = 0, out[5] = 0, out[6] = 0;
+    if (kind == IN_ECF + 7 && cap > 6)                  /* CHORUS: one copy a side, nothing fed back */
+        out[3] = 1, out[4] = 0;
+    if (kind == IN_TREM && cap > 8)                     /* MOTION: FREE, PAN 0, WIDTH as it is, SINE, all of it wet */
+        out[0] = 0.5f, out[3] = 0, out[4] = 0, out[5] = 1, out[7] = 1;
+    for (i = 0; i < od->npar; i++) {
+        const int id = od->par[i].id;
+        const float v = id < FD_INSP ? retire_val(kind, id, old[id], ret, &to) : 0;
+        if (id < FD_INSP && to >= 0 && to < cap)
+            out[to] = v;
+    }
+    return nk;
+}
+static int retire_read(const jn *d, const fd_devtype *ty, float *out, int cap, int ret)
+{
+    float old[FD_INSP];
+    memset(old, 0, sizeof old);
+    dev_defaults(ty->dev, old, FD_INSP);
+    read_values(d, ty, old, FD_INSP);
+    return retire_row(ty->kind, old, out, cap, ret);
+}
+/* the devices of retired kinds the file being read had: their ids, old kinds, and places, for retire_refs */
+static struct { uint32_t id; uint8_t kind, at, ret; int8_t t; int16_t moved; } g_ret[FD_NT * FD_NINS + 2];     /* moved: not retired, a version 1 device of this type (moved_val) */
+static int g_nret;
+static void retire_note(uint32_t id, int kind, int t, int at, int ret)
+{
+    if (g_nret < (int)(sizeof g_ret / sizeof g_ret[0]))
+        g_ret[g_nret].id = id, g_ret[g_nret].kind = (uint8_t)kind, g_ret[g_nret].at = (uint8_t)at, g_ret[g_nret].ret = (uint8_t)ret, g_ret[g_nret].moved = 0, g_ret[g_nret++].t = (int8_t)t;
+}
+static void moved_note(uint32_t id, const fd_devtype *ty, const jn *d, int t, int at)
+{
+    if (jnum(d, "ver", 1) < 2 && moved_any(ty->type) && g_nret < (int)(sizeof g_ret / sizeof g_ret[0]))
+        g_ret[g_nret].id = id, g_ret[g_nret].kind = (uint8_t)ty->kind, g_ret[g_nret].at = (uint8_t)at, g_ret[g_nret].ret = 0, g_ret[g_nret].moved = (int16_t)ty->type, g_ret[g_nret++].t = (int8_t)t;
+}
+/* a version 1 device's locks and macro ends on a value whose meaning moved: as its own value is moved (moved_val).
+ * A lane is its locks; a random, expression or modulator source's amount is a distance, and stays */
+static void moved_refs(fd_project *p, int kit, int e)
+{
+    const int type = g_ret[e].moved;
+    const fd_dev *dv = dev_insert(g_ret[e].kind);
+    int t, c, i;
+    for (t = 0; t < FD_NT; t++) {
+        fd_track *k = &p->t[t];
+        if (g_ret[e].t >= 0 && g_ret[e].t != t)
+            continue;
+        for (c = 0; c < FD_NC && !kit; c++) {
+            fd_clip *q = &k->clip[c];
+            for (i = 0; i < q->nl && i < FD_NL; i++)
+                if (q->l[i].inst == g_ret[e].id && g_ret[e].id)
+                    q->l[i].v = moved_val(type, q->l[i].param, q->l[i].v);
+        }
+        for (i = 0; i < k->nmap; i++) {
+            fd_map *m = &k->map[i];
+            const int mine = kit ? (m->inst & FD_MAP_PLACE) && FD_MAP_WHAT(m->inst) == 2 && (int)(m->inst & 255u) == g_ret[e].at && t == 0 && g_ret[e].t >= 0
+                                 : m->inst == g_ret[e].id && g_ret[e].id;
+            const fd_param *q = mine && dv ? dev_param(dv, m->param) : 0;
+            if (q && q->kind == K_CONT && m->layer == ML_MAC)
+                m->a = moved_val(type, m->param, m->a), m->b = moved_val(type, m->param, m->b);
+        }
+    }
+}
+/* a lock, a lane or a mapping on one of their values follows to its equal, the lock's value as the device's is; what
+ * has none is let go. kit: a kit's or a chain's own text, whose mappings name an effect by its place */
+static void retire_refs(fd_project *p, int kit)
+{
+    int e, t, c, i, n, to;
+    for (e = 0; e < g_nret; e++) {
+        const int kind = g_ret[e].kind, nk = retired_into(kind);
+        if (g_ret[e].moved) {
+            moved_refs(p, kit, e);
+            continue;
+        }
+        for (t = 0; t < FD_NT; t++) {
+            fd_track *k = &p->t[t];
+            if (g_ret[e].t >= 0 && g_ret[e].t != t)
+                continue;
+            for (c = 0; c < FD_NC && !kit; c++) {
+                fd_clip *q = &k->clip[c];
+                for (i = 0, n = 0; i < q->nl && i < FD_NL; i++) {
+                    fd_lock l = q->l[i];
+                    if (l.inst == g_ret[e].id && g_ret[e].id) {
+                        l.v = retire_val(kind, l.param, l.v, g_ret[e].ret, &to);
+                        if (to < 0)
+                            continue;
+                        l.param = (uint8_t)to;
+                    }
+                    q->l[n++] = l;
+                }
+                q->nl = (uint16_t)n;
+                for (i = 0, n = 0; i < q->nlm && i < FD_NLM; i++) {
+                    fd_lmode m = q->lm[i];
+                    if (m.inst == g_ret[e].id && g_ret[e].id) {
+                        (void)retire_val(kind, m.param, 0, 0, &to);
+                        if (to < 0)
+                            continue;
+                        m.param = (uint8_t)to;
+                    }
+                    q->lm[n++] = m;
+                }
+                q->nlm = (uint8_t)n;
+            }
+            for (i = 0, n = 0; i < k->nmap; i++) {      /* (only a smoothly turning value can be mapped: COMP's RATIO, a whole number now, cannot) */
+                fd_map m = k->map[i];
+                const int mine = kit ? (m.inst & FD_MAP_PLACE) && FD_MAP_WHAT(m.inst) == 2 && (int)(m.inst & 255u) == g_ret[e].at && t == 0 && g_ret[e].t >= 0
+                                     : m.inst == g_ret[e].id && g_ret[e].id;
+                if (mine) {
+                    const fd_param *q;
+                    (void)retire_val(kind, m.param, 0, 0, &to);
+                    q = to >= 0 ? dev_param(dev_insert(nk), to) : 0;
+                    if (!q || q->kind != K_CONT)
+                        continue;
+                    m.param = (uint8_t)to;
+                }
+                k->map[n++] = m;
+            }
+            k->nmap = (uint8_t)n;
+        }
+    }
+    g_nret = 0;
 }
 
 /* a list of devices into track t (or, with t under 0, into the project: its returns and master) */
@@ -959,8 +1256,14 @@ static void read_devices(fd_project *p, int t, const jn *list)
                 /* a chain's kind of effect on a return (core.h, ret_ins): its own device, with its own row of values */
                 p->ret_ins[at] = (uint8_t)ty->kind, p->id_fx[at] = id;
                 memset(p->retp[at], 0, sizeof p->retp[at]);
-                dev_defaults(ty->dev, p->retp[at], FD_INSP);
+                if (r_retired(ty->kind)) {              /* a kind retired after the review: as what replaced it */
+                    p->ret_ins[at] = (uint8_t)retire_read(d, ty, p->retp[at], FD_INSP, 1);
+                    retire_note(id, ty->kind, -1, at, 1);
+                    continue;
+                }
+                dev_defaults(ty->dev, p->retp[at], FD_INSP);   /* (a value the file does not have, as a new one has it: one added since, at its neutral) */
                 read_values(d, ty, p->retp[at], FD_INSP);
+                moved_note(id, ty, d, -1, at);
                 continue;
             }
             if (strcmp(role, "fx") || ty->category != CAT_RETURN)
@@ -1032,8 +1335,17 @@ static void read_devices(fd_project *p, int t, const jn *list)
             k->slot[at].sid = id;
             read_values(d, ty, k->slot[at].strip, PS_NP);
         } else if (!strcmp(role, "ins") && ty->category == CAT_FX && at >= 0 && at < FD_NINS) {
-            m_insert_set(k, at, ty->kind);              /* its kind's first values, then the file's over them */
-            read_values(d, ty, k->insp[at], FD_INSP);
+            if (r_retired(ty->kind)) {                  /* a kind retired after the review: as what replaced it, set to sound as it did */
+                float row[FD_INSP];
+                const int nk = retire_read(d, ty, row, FD_INSP, 0);
+                m_insert_set(k, at, nk);
+                memcpy(k->insp[at], row, sizeof row);
+                retire_note(id, ty->kind, t, at, 0);
+            } else {
+                m_insert_set(k, at, ty->kind);          /* its kind's first values, then the file's over them */
+                read_values(d, ty, k->insp[at], FD_INSP);
+                moved_note(id, ty, d, t, at);           /* (its locks and macros on a value whose meaning moved: as it is) */
+            }
             read_blob(d, ty, k->iblob[at]);              /* (EQ 8's bands) */
             if (ty->type == DT_SCOPE && g_sc_ms >= 0)   /* an old SCOPE's TIME in ms, kept as its other setting (sc_old) */
                 k->iblob[at][SCB_TIME2] = (int16_t)(g_sc_ms * 30000.0f + 0.5f);
@@ -1113,7 +1425,8 @@ static void migrate_returns(fd_project *p)
             if (at < 0)
                 g_notes |= 8;
             else
-                k->insp[at][0] = p->fx[FX_CH_RATE], k->insp[at][1] = p->fx[FX_CH_DEPTH], k->insp[at][2] = mix > 1 ? 1 : mix;
+                k->insp[at][0] = p->fx[FX_CH_RATE], k->insp[at][1] = p->fx[FX_CH_DEPTH], k->insp[at][2] = mix > 1 ? 1 : mix,
+                k->insp[at][3] = 1, k->insp[at][4] = 0, k->insp[at][5] = 1, k->insp[at][6] = 0.5f;     /* (the chorus it was: one copy a side, no TONE) */
         }
         m_route_fix(k, t);
         for (i = 0; i < FD_NT; i++)                     /* a route that would close a loop is dropped */
@@ -1220,7 +1533,7 @@ static int parse(fd_project *p, char *text, long sz)
         free(g_pool), free(text);
         return 0;
     }
-    g_lost = 0, g_top = 0, g_fmt = fmt, g_notes = 0;
+    g_lost = 0, g_top = 0, g_fmt = fmt, g_notes = 0, g_nret = 0;
     memset(g_s3, 0, sizeof g_s3);
     m_project_init(p);
     memset(p->id_fx, 0, sizeof p->id_fx);                /* the file's own ids, or new ones when all is read */
@@ -1320,8 +1633,12 @@ static int parse(fd_project *p, char *text, long sz)
         if (fmt == 1) {
         k->engine = (uint8_t)jnum(tk, "engine", EN_SUB) % EN_N, k->preset = (uint8_t)jnum(tk, "preset", k->preset);
         n = jarr(jget(tk, "ins"), v, FD_NINS);          /* two in an older project */
-        for (i = 0; i < n && i < FD_NINS; i++)
+        for (i = 0; i < n && i < FD_NINS; i++) {
             k->ins[i] = (uint8_t)v[i] % 6;              /* the six kinds format 1 knew */
+            dev_defaults(dev_insert(k->ins[i]), k->insp[i], FD_INSP);     /* (the values after its four as a new one has them: COMP's MIX 100 % ..) */
+            if (k->ins[i] == IN_DRIVE)
+                k->insp[i][5] = 0;                      /* (.. but DRIVE's AUTO off, as it was: docs/mockups/fx/NOTES.md) */
+        }
         n = jarr(jget(tk, "insp"), v, FD_NINS * 4);     /* four values an effect, as format 1 wrote them */
         for (i = 0; i < n; i++)
             k->insp[i / 4][i % 4] = (float)v[i];
@@ -1457,6 +1774,7 @@ static int parse(fd_project *p, char *text, long sz)
         if (p->next_id <= top)
             p->next_id = top + 1;
     }
+    retire_refs(p, 0);                                  /* (a lock or a lane on a retired kind's value: on its equal now) */
     if (fmt < 3)
         migrate_returns(p);
     else {                                              /* a hand-made file: no loops, and the returns hold different things */
@@ -1545,6 +1863,11 @@ static int read_blob(const jn *d, const fd_devtype *ty, int16_t *b)
     memset(b, 0, sizeof(int16_t) * FD_MBLOB);
     for (j = 0; j < n; j++)
         b[j] = (int16_t)(!(v[j] == v[j]) ? 0 : v[j] < -32768 ? -32768 : v[j] > 32767 ? 32767 : v[j]);
+    if (ty->type == DT_EQ8 && jnum(d, "ver", 1) < 2) {  /* an EQ 8 from before the 24 dB cuts: each band's kind where it is in the longer list */
+        static const int16_t KIND1[8] = { E8T_LC12, E8T_LC48, E8T_LSH, E8T_BELL, E8T_NOTCH, E8T_HSH, E8T_HC12, E8T_HC48 };
+        for (j = 0; j < 16 && E8_B(j, E8_TYPE) < n; j++)
+            b[E8_B(j, E8_TYPE)] = b[E8_B(j, E8_TYPE)] >= 0 && b[E8_B(j, E8_TYPE)] < 8 ? KIND1[b[E8_B(j, E8_TYPE)]] : E8T_BELL;
+    }
     return 1;
 }
 int st_preset_blob(const char *text, size_t n, int16_t *b)
@@ -1581,8 +1904,12 @@ int st_preset_parse(const char *text, size_t n, const void **type, float *vals, 
         snprintf(why, (size_t)cap, "Presets are for synths, pads and effects: not for %.14s", ty->dev->name);
     else {
         memset(vals, 0, sizeof(float) * FD_NSYNV);
-        dev_defaults(ty->dev, vals, FD_NSYNV);                /* what the preset does not say stays as a new one has it */
-        read_values(d, ty, vals, FD_NSYNV);
+        if (ty->category == CAT_FX && r_retired(ty->kind)) {      /* a retired kind's preset: what replaced it, set to sound as it did */
+            ty = r_type_ins(retire_read(d, ty, vals, FD_INSP, 0));
+        } else {
+            dev_defaults(ty->dev, vals, FD_NSYNV);                /* what the preset does not say stays as a new one has it */
+            read_values(d, ty, vals, FD_NSYNV);
+        }
         if (path && pathcap > 0) {                      /* a pad's or a sampler's names the sound it plays */
             path[0] = 0;
             jstr(d, "path", path, (size_t)pathcap);
@@ -1728,9 +2055,10 @@ int st_kit_parse(const char *text, size_t n, fd_project *p, int *left_out)
     m_track_init(&p->t[0], 0, TY_KIT);
     for (d = list->child; d; d = d->next)               /* its devices of kinds this engine has not: counted, and left out */
         left += d->type == '{' && !type_named(d, uid, sizeof uid);
-    g_lost = 0, g_top = 0, g_fmt = 3, g_notes = 0;
+    g_lost = 0, g_top = 0, g_fmt = 3, g_notes = 0, g_nret = 0;
     read_devices(p, 0, list), m_lay_fix(&p->t[0]);
     read_maps(root, &p->t[0], 1);
+    retire_refs(p, 1);
     p->nattic = 0;
     place_pack(&p->t[0]);
     *left_out = left;
@@ -1754,9 +2082,10 @@ int st_chain_parse(const char *text, size_t n, fd_project *p, int *left_out)
     memset(p->t[0].ins, 0, sizeof p->t[0].ins);         /* (only what the chain holds) */
     for (d = list->child; d; d = d->next)
         left += d->type == '{' && !type_named(d, uid, sizeof uid);
-    g_lost = 0, g_top = 0, g_fmt = 3, g_notes = 0;
+    g_lost = 0, g_top = 0, g_fmt = 3, g_notes = 0, g_nret = 0;
     read_devices(p, 0, list);
     read_maps(root, &p->t[0], 1);
+    retire_refs(p, 1);
     p->nattic = 0;
     place_pack(&p->t[0]);
     *left_out = left;

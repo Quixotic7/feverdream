@@ -1,0 +1,47 @@
+# STUTTER's HOLD let go by its own pad (review of the FX build, fault 3): a pad held on one track's STUTTER, then a pad
+# on another track's STUTTER: letting go of the first lets the first track's sound back, the second's when its own
+# pad is let go. Neither stays on.
+speech 1
+tap 41                  # track 3, a STUTTER after its sound
+wait 1200
+cc 14 1
+tap 3
+cc 14 29
+said STUTTER
+tap 3
+said STUTTER ADDED
+wait 1300
+tap 3
+expect in=1
+tap 42                  # track 2, the same
+wait 1200
+cc 14 1
+tap 3
+cc 14 29
+tap 3
+said STUTTER ADDED
+wait 1300
+tap 3
+expect in=1
+wait 300
+pad 1 100               # track 2's caught ..
+said Stutter on
+tap 41                  # .. over to track 3's page, the pad still down
+wait 1200
+expect trk=3
+tap 3                   # into its STUTTER
+expect in=1
+pad 2 100               # track 3's caught
+said Stutter on
+pad 1 0                 # the first let go: track 2's sound back
+said Stutter off
+pad 2 0                 # .. and track 3's
+said Stutter off
+tap 42                  # track 2's STUTTER: off, a pad catches it again and lets it go
+wait 1200
+tap 3
+expect in=1
+pad 1 100
+said Stutter on
+pad 1 0
+said Stutter off

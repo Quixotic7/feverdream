@@ -8,7 +8,7 @@ said Return A, Delay
 wait 1300
 tap 3                   # what the return can hold
 expect ov=7
-cc 14 18                # past its own three and fifteen more: DESTROY
+cc 14 14                # past its own three and eleven more: DESTROY
 said DESTROY
 tap 3
 expect ov=0

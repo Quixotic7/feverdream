@@ -471,7 +471,9 @@ int main(void)
             if (zero > 0 || wet < dry * 0.02) quiet++, snprintf(who + strlen(who), sizeof who - strlen(who), " %s(%.3f)", y->dev->name, wet);
             else if (diff < dry * 0.02) same++, snprintf(who + strlen(who), sizeof who - strlen(who), " %s=dry", y->dev->name);
             note(48, 0);
-            w_set(1, DV_INS1, y->dev->npar - 1, 0);             /* MIX at nothing: the sound as it came */
+            for (i = 0; i < y->dev->npar && strcmp(y->dev->par[i].label, "MIX"); i++)
+                ;
+            w_set(1, DV_INS1, y->dev->par[i < y->dev->npar ? i : y->dev->npar - 1].id, 0);     /* MIX at nothing: the sound as it came */
             rec(0.6);
             note(48, 100);
             nout = 0;

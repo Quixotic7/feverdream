@@ -14,9 +14,9 @@ expect osel=0
 said DELAY, in use
 cc 14 3                 # past its own three: the first of a chain's kinds
 said DRIVE
-cc 14 12                # .. the engine's own eleven, then Elasticat's: CAT DELAY, CAT VERB
+cc 14 10                # .. the engine's own ten, then Elasticat's first: CAT VERB (CAT DELAY retired)
 said CAT VERB
-expect osel=15
+expect osel=13
 shot ret-1-list
 tap 3
 expect ov=0
@@ -28,7 +28,7 @@ note 9 127              # the wheel touched: where we are, said
 said Return A, Elasticat reverb
 note 9 0
 cc 71 20                # its first knob: the effect's own value, the project's
-said Size
+said Decay                  # (CAT VERB's SIZE is called what it does since the review of the effects)
 changed project
 note 2 127              # its third knob touched: MIX, which came in full
 wait 80
@@ -37,7 +37,7 @@ note 2 0
 wait 1200
 tap 3                   # the list again: it opens on what the return holds now
 expect ov=7
-expect osel=15
+expect osel=13
 said CAT VERB, in use
 tap 51                  # Back: left as it is
 expect ov=0
@@ -47,7 +47,7 @@ said Return B, Reverb
 wait 1300
 tap 3
 expect osel=1
-cc 14 14                # the same kind as return A holds: two of a chain's kind may be held, one a return
+cc 14 12                # the same kind as return A holds: two of a chain's kind may be held, one a return
 said CAT VERB
 tap 3
 expect ret=29/29

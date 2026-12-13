@@ -315,6 +315,14 @@ static uint8_t step_led(int i, int blink, int fast, int shift)
             return C_WHITE;
         return P.t[tt].solo ? C_BLUE : tt == t ? C_WHITE : P.t[tt].mute ? FD_TRACK_DIM[tt] : FD_TRACK_COL[tt];
     }
+    if (c_pgate(t) >= 0) {                              /* PULSE GATE's page: its PATTERN, an open step lit as a step with a note, a shut one dim; the step it is on green */
+        const int sl = c_pgate(t), pat = (int)lroundf(P.t[t].insp[sl][6]) & 0xFFFF;
+        if (C.step[i].down)
+            return C.step[i].held ? FD_TRACK_COL[t] : C_WHITE;
+        if (Q.playing && x_gate_step(t, sl) == i)
+            return C_GREEN;
+        return pat >> i & 1 ? C_WHITE : FD_TRACK_DIM[t];
+    }
     if (c_mfx_front(t, MZ_CROOT)) {                     /* CHORALROOT's front: its chord keys, types blue, extensions amber, lit when down (2.4) */
         const int sl = DV_MFX_SLOT(C.dev[t]), k = P.t[t].mblob[sl][0];
         if (i >= 8)
@@ -406,6 +414,11 @@ void leds_update(uint32_t now)
         if ((C.ov == OV_PMENU && C.ov_sel == 8) || (C.ov == OV_PROJ && C.ov_col)) {       /* a project's colour, on every pad: its own while it is chosen, the one's under the wheel in the projects' list */
             const uint8_t *q = FD_PROJ_RGB[(C.ov == OV_PMENU ? P.col : C.ov_col) & 15];
             led_rgb(0, N_PAD0 + i, q[0] / 2, q[1] / 2, q[2] / 2);
+            continue;
+        }
+        if (c_stut(C.trk) >= 0) {                       /* STUTTER's page: every pad holds it; its track's colour, dim, bright while it repeats, a pad held white */
+            const int on = P.t[C.trk].insp[c_stut(C.trk)][0] > 0.5f;
+            led_send(0, N_PAD0 + i, c_stut_held(i) ? C_WHITE : on ? FD_TRACK_COL[C.trk] : FD_TRACK_DIM[C.trk]);
             continue;
         }
         if (kit_pad_rgb(i, now, rgb)) led_rgb(0, N_PAD0 + i, rgb[0], rgb[1], rgb[2]);
