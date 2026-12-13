@@ -1913,7 +1913,7 @@ async function run() {
 }
 
 // ---------------------------------------------------------------- the top bar
-const tr = (t) => { const o = 16 + t * 20, s = S.state; return { type: s[o], clip: s[o + 1], queued: s[o + 2], step: s[o + 3], meter: s[o + 4], used: s[o + 5], mute: s[o + 6], level: s[o + 7], engine: s[o + 8], preset: s[o + 9],
+const tr = (t) => { const o = 16 + t * 20, s = S.state; return { type: s[o], clip: s[o + 1], queued: s[o + 2], step: s[o + 3], meter: s[o + 4], used: s[o + 5], mute: s[o + 6] & 1, arm: (s[o + 6] >> 1) & 1, level: s[o + 7], engine: s[o + 8], preset: s[o + 9],
   ins: [s[o + 10], s[o + 11], s[o + 12], s[o + 13]], off: s[o + 14], solo: s[o + 15] & 1, pan: s[o + 16], sends: [s[o + 17], s[o + 18]], miss: ((s[o + 19] | 0) | ((s[o + 15] >> 1) << 16)) >>> 0 }; };     // (a missing sound: a bit a place, the second sixteen above the solo flag)
 // ---------------------------------------------------------------- the project's sounds (docs/M0-AUDIT.md 21)
 // A project points at its sounds. The engine says which it could not find (a bit a place); a starter sound plays
@@ -2042,9 +2042,36 @@ const recWords = (t) => {                               // what a recording into
 const recNeedsMic = (t) => afOf(t) <= 2 && !(sentTo(t).length && monOf(t) === 0);
 const recTip = () => recState() === 1 ? "Waiting for the next bar to record. Click to call it off" : recOn() ? "Recording sound into clip " + ((S.live[8] | 0) + 1) + " of " + trackName(S.live[7] | 0) + ". Click to end it" + (S.state[0] > 0 ? " at the coming bar" : "")
   : "Record " + recWords(sel.t).toLowerCase() + " into clip " + (sel.c + 1) + " of " + trackName(sel.t) + (S.state[0] > 0 ? ", from the next bar" : ", from now") + ". R";
+// Record arm for each track (docs/mockups/arm/NOTES.md). The chosen track is always armed; Shift and a click on another
+// track's arm button arms it as well, or takes the arm off again, without choosing it. While Record is on every armed
+// track writes into its own playing clip what is played on it and what reaches it from another track (ROUTES). The
+// keys still play the chosen track only. An audio track is not armed as well yet. Kept with the project
+const isArmed = (t) => t === sel.t || (tr(t).arm > 0 && tr(t).type !== 3);
+const armTip = (t, name) => (isArmed(t) ? name + (t === sel.t ? " is chosen, so it is armed" : " is armed as well") + ": record writes to it" : name + " is not armed: record does not write to it")
+  + ". Click to choose and arm it; Shift and click to arm it as well" + (t === sel.t || tr(t).arm ? ", or take that off" : "") + (tr(t).type === 3 ? ". An audio track is not armed as well yet" : "");
+function armAsWell(t) {
+  const T = tr(t), name = trackName(t);
+  if (T.type === 3) return say(name + " IS AN AUDIO TRACK: IT IS NOT ARMED AS WELL YET. IT RECORDS SOUND WHILE IT IS THE CHOSEN TRACK.");
+  const on = !T.arm;
+  send("w_arm", t, on ? 1 : 0);
+  if (t === sel.t) say(on ? name + " STAYS ARMED WHEN ANOTHER TRACK IS CHOSEN." : name + " IS ARMED WHILE IT IS THE CHOSEN TRACK ONLY.");
+  else say(on ? name + " IS ARMED AS WELL: RECORD WRITES TO IT." : name + " IS NO LONGER ARMED.");
+}
+// the armed tracks that play no clip: Record writes nothing into them, said once as Record goes on
+function recNoClip() {
+  const none = [0, 1, 2, 3, 4, 5, 6, 7].filter((t) => isArmed(t) && tr(t).type !== 3 && tr(t).clip < 0 && tr(t).queued < 0).map(trackName);
+  if (!none.length) return "";
+  const list = none.length === 1 ? none[0] : none.slice(0, -1).join(", ") + " AND " + none[none.length - 1];
+  return "RECORD IS ON. " + list + (none.length === 1 ? " PLAYS NO CLIP, SO IT WRITES NOTHING." : " PLAY NO CLIP, SO THEY WRITE NOTHING.");
+}
 function recPress() {                                   // the record button: sound on an audio track, the keys' notes on any other
   if (S && tr(sel.t).type === 3 || recOn()) audioRec();
-  else send("w_rec", (S.state[8] & 2) > 0 ? 0 : 1);
+  else {
+    const on = !((S.state[8] & 2) > 0);
+    send("w_rec", on ? 1 : 0);
+    const w = on ? recNoClip() : "";
+    if (w) say(w);
+  }
 }
 // this computer's input, opened when a recording of it begins and let go when it ends: the browser asks the first time
 async function micOpen() {
@@ -2797,7 +2824,7 @@ let NOTEN = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"], S
 function fileMenu(x) {
   openMenu(x, 22, "FILE", [
     { label: "NEW PROJECT", tip: "An empty project. This one is thrown away unless you saved it", pick: () => openMenu(x, 22, "THROW THIS PROJECT AWAY?", [
-      { label: "YES, START A NEW ONE", pick: () => { ui.agrid = 0; send("w_newempty"); node.port.postMessage({ fresh: true }); dropSamples(); select(0, 0); fixPitch = true; say("A NEW PROJECT"); } }, { label: "NO, KEEP IT", pick: () => {} }]) },
+      { label: "YES, START A NEW ONE", pick: () => { send("w_newempty"); node.port.postMessage({ fresh: true }); dropSamples(); select(0, 0); fixPitch = true; say("A NEW PROJECT"); } }, { label: "NO, KEEP IT", pick: () => {} }]) },
     { label: "THE DEMO PROJECT", tip: "The project this started with. This one is thrown away unless you saved it", pick: () => openMenu(x, 22, "THROW THIS PROJECT AWAY?", [
       { label: "YES, THE DEMO", pick: () => { send("w_demo"); node.port.postMessage({ fresh: true }); dropSamples(); select(0, 0); fixPitch = true; say("THE DEMO PROJECT"); } }, { label: "NO, KEEP IT", pick: () => {} }]) },
     { label: "OPEN A PROJECT FILE", tip: "Open a project saved from here, or one exported with its sounds (a zip). It replaces this one", pick: () => projPicker.click() },
@@ -2868,6 +2895,15 @@ function helpMenu(x) {
     { label: "SAVE REPORT", tip: "One file to attach to a report of a fault: this project whole, and what the page said and what went wrong", pick: () => { if (node) node.port.postMessage({ save: "report" }); } },
     ...(engine && engine.host === "move" ? [{ label: "THE MOVE'S NEWEST REPORT", tip: "The report made on the Move last (Shift + Step 2, SAVE REPORT), saved on this computer", pick: moveReport }] : [])]);
 }
+// The key and the scale from the EDIT menu: the same lists as the top bar's buttons, which leave the bar where
+// they would reach LISTEN (the owner, audit 184)
+function keyScaleItem(x) {
+  const root = S.state[13] | 0, scale = S.state[14] | 0, rn = NOTEN[root] || "C", sn = SCALEN[scale] || "";
+  return { label: "KEY AND SCALE: " + rn + " " + sn, tip: "The key is " + rn + " " + sn + ". Choose its note, then its scale. The clip editor marks the notes outside the key",
+    pick: () => openMenu(x, 22, "THE KEY", [
+      { label: "NOTE: " + rn, pick: () => setTimeout(() => openMenu(x, 22, "THE KEY'S NOTE", NOTEN.map((nm, i) => ({ label: nm, on: i === root, pick: () => { send("w_key", i, scale); say("THE KEY'S NOTE: " + nm + "."); } }))), 0) },
+      { label: "SCALE: " + sn, pick: () => setTimeout(() => openMenu(x, 22, "THE SCALE", SCALEN.map((nm, i) => ({ label: nm, on: i === scale, pick: () => { send("w_key", root, i); say("THE SCALE: " + nm + "."); } }))), 0) }]) };
+}
 function editMenu(x) {
   openMenu(x, 22, "EDIT", [
     { label: "UNDO", tip: "Take back the last change to a clip. Command Z", pick: () => { send("w_undo", 0); resyncAt = performance.now() + 300; say("UNDO"); } },
@@ -2875,6 +2911,8 @@ function editMenu(x) {
     { sep: true },
     { label: "RECORD SESSION TO ARRANGE", on: (S.state[8] & 8) > 0, tip: "While this is on and the session plays, what each track plays is written onto the arrangement's timeline, bar by bar, from where its playhead is",
       pick: () => { const on = (S.state[8] & 8) > 0; if (!on && arrange) setArrange(false); send("w_arrrec", on ? 0 : 1); say(on ? "THE SESSION IS NO LONGER WRITTEN TO THE ARRANGEMENT." : "WHAT THE SESSION PLAYS IS NOW WRITTEN TO THE ARRANGEMENT, FROM BAR " + (S.state[9] + 1) + "."); } },
+    { sep: true },
+    keyScaleItem(x),
     { sep: true },
     { label: "NAME THE CLIP", tip: "Give the chosen clip a name of up to eleven letters", pick: nameClip },
     { label: "NAME A SCENE", tip: "Give a scene a name", pick: () => openMenu(x, 22, "WHICH SCENE?", Array.from({ length: ROWS }, (_, k) => ({ label: "SCENE " + (k + 1) + (snames[k] ? "  " + snames[k] : ""),
@@ -2986,7 +3024,7 @@ function drawTop() {
   button(192, 5, 18, 13, (cc) => rect(198, 9, 5, 5, cc), false, { tip: arrange && !playing ? "Back to bar 1" : "Stop. Space", click: () => { if (arrange && !playing) send("w_arrseek", 0); else send("w_play", 0); } });
   const ar = tr(sel.t).type === 3, lit = ar ? recOn() && (recState() !== 2 || Math.floor(now / 300) % 2 === 0) : rec;       // on an audio track it records sound
   button(212, 5, 18, 13, (cc) => { rect(219, 9, 3, 5, lit ? PAPER : REC); rect(218, 10, 5, 3, lit ? PAPER : REC); }, lit,
-    { tip: ar ? recTip() : (rec ? "Recording: what you play on the keys is written into the chosen track's playing clip" : "Record: write what you play on the keys into the chosen track's playing clip") + (ui.arm !== false ? ", and a knob turned while its clip plays is written there too, a lock on every step it passes" : ". Knob moves are not written") + (rec ? ". Click to stop recording" : ""), click: recPress }, REC);
+    { tip: ar ? recTip() : (rec ? "Recording: what you play on the keys is written into the chosen track's playing clip, and what reaches a track armed as well from another track into its playing clip" : "Record: write what you play on the keys into the chosen track's playing clip, and what reaches a track armed as well from another track (ROUTES) into its playing clip") + (ui.arm !== false ? ", and a knob turned while its clip plays is written there too, a lock on every step it passes" : ". Knob moves are not written") + (rec ? ". Click to stop recording" : ""), click: recPress }, REC);
   {   // The record buttons (docs/mockups/33-seq-record-buttons.png): beside Record, recording the session to the
       // arrangement (what the Edit menu's row does, which stays), and whether knob moves are written as well as notes
     const arw = (s[8] & 8) > 0, arm = ui.arm !== false, a1 = arw ? PAPER : REC, a2 = arw ? PAPER : INK;
@@ -3027,8 +3065,9 @@ function drawTop() {
   const keyMenu = () => openMenu(kx0, 22, "THE KEY'S NOTE", NOTEN.map((nm, i) => ({ label: nm, on: i === root, pick: () => send("w_key", i, scale) })));
   const scaleMenu = () => openMenu(kx0, 22, "THE SCALE", SCALEN.map((nm, i) => ({ label: nm, on: i === scale, pick: () => send("w_key", root, i) })));
   if (small) {                                          // the key and the scale, one button: a click gives the key's note, then the scale
-    const kw = Math.max(22, rightStart - 6 - kx0), ks = fitw(rn + " " + sn0, kw - 7);
-    button(kx0, 5, Math.min(kw, tw(rn + " " + sn0) + 8), 13, ks, false, { tip: "The key is " + rn + " " + sn0 + ". Click to choose its note, then its scale",
+    // (narrow: the key's note alone; and where even that would reach LISTEN or the views, none: the key and the scale
+    // are then in the EDIT menu. The owner, audits 183 and 184)
+    if (kx0 + 22 + 2 <= rightStart) button(kx0, 5, 22, 13, rn, false, { tip: "The key is " + rn + " " + sn0 + ". Click to choose its note, then its scale",
       click: () => openMenu(kx0, 22, "THE KEY", [{ label: "NOTE: " + rn, pick: () => setTimeout(keyMenu, 0) }, { label: "SCALE: " + sn0, pick: () => setTimeout(scaleMenu, 0) }]) });
   } else {
     const sn = tw(sn0) + 8 > rightStart - 6 - 498 ? fitw(sn0, rightStart - 6 - 498 - 7) : sn0;
@@ -3221,11 +3260,11 @@ function drawSession() {
     } else {
       mixMeter(x + 3, MIXY + 5, CW - 7, 7, t, T.meter, name, unheard(t));
     }
-    const nb = 3, bq = Math.min(18, Math.floor((CW - 6 - (nb - 1) * 2) / nb)), bx2 = (i) => x + 3 + i * (bq + 2), armed = t === sel.t, recOn = (S.state[8] & 2) > 0;
+    const nb = 3, bq = Math.min(18, Math.floor((CW - 6 - (nb - 1) * 2) / nb)), bx2 = (i) => x + 3 + i * (bq + 2), armed = isArmed(t), recOn = (S.state[8] & 2) > 0;
     button(bx2(0), by, bq, 13, String(t + 1), !T.mute, { tip: name + (T.mute ? " is muted. Click to unmute" : " is on. Click to mute"), click: () => send("w_mute", t, T.mute ? 0 : 1) }, c);
     button(bx2(1), by, bq, 13, "S", !!T.solo, { tip: name + (T.solo ? " is soloed. Click to let the others back in" : ". Click to hear it alone"), click: () => send("w_solo", t, T.solo ? 0 : 1) }, c);
     button(bx2(2), by, bq, 13, (cc) => { rect(bx2(2) + ((bq - 3) >> 1), by + 4, 3, 5, cc); rect(bx2(2) + ((bq - 5) >> 1), by + 5, 5, 3, cc); }, armed,
-      { tip: armed ? name + " is armed: the keys play it, and record writes to it" : "Arm " + name + ": the keys play it, and record writes to it", click: () => select(t, T.clip >= 0 ? T.clip : sel.t === t ? sel.c : 0) }, armed && recOn ? REC : c);
+      { tip: armTip(t, name), click: () => { if (mods.shift) armAsWell(t); else select(t, T.clip >= 0 ? T.clip : sel.t === t ? sel.c : 0); } }, armed && recOn ? REC : c);
   }
   const x = 8 * CW, wide = W - x >= 90;
   button(x + 2, SY + 1, 20, 11, "IO", !!ui.io, { tip: ui.io ? "The In/Out section is shown under the clips: where each track's input comes from, whether it is heard, and where its sound goes. Click to hide it" : "Show the In/Out section under the clips: where each track's input comes from (the input, the mix or another track), whether it is heard, and where its sound goes",
@@ -3476,10 +3515,12 @@ nameIn.addEventListener("blur", () => renameEnd(true));
 // The timeline counts in sixteenths, sixteen to a bar (docs/mockups/arranger/NOTES.md 3). GRID: what laying, moving,
 // trimming, splitting, the loop, the playhead's click and a lane's points land on. BWD: a bar's width in dots, 12 to
 // 96 by the zoom. The track list is 14 dots wider than it was, for each track's lanes button (5).
-const TLW = 122, APAT = ["d25", "d50", "d75", "hl", "vl", "d12", "d25", "d50"], HEADC = ACC.clip;
+const TLW = 135, APAT = ["d25", "d50", "d75", "hl", "vl", "d12", "d25", "d50"], HEADC = ACC.clip;
 const AGRID = [16, 8, 4, 2, 1], AGRIDW = ["BAR", "HALF BAR", "BEAT", "1/8", "1/16"], AZOOM = [12, 24, 48, 96];
 let BWD = 24;
-const agrid = () => AGRID[Math.max(0, Math.min(4, ui.agrid | 0))];
+// GRID and zoom are the project's (the owner, audit 183): the engine keeps them, read here from its state
+const gridI = () => S ? Math.min(4, (S.state[8] >> 15) & 7) : 0, zoomI = () => S ? (S.state[8] >> 18) & 3 : 1;
+const agrid = () => AGRID[gridI()];
 const asnap = (p) => Math.max(0, Math.round(p / agrid()) * agrid());       // the grid line nearest
 const afloor = (p) => Math.max(0, Math.floor(p / agrid()) * agrid());      // the grid line at or before
 const posWords = (p) => "bar " + (Math.floor(p / 16) + 1) + (p % 16 ? ", sixteenth " + (p % 16 + 1) : "");
@@ -3612,14 +3653,20 @@ function arrCopyItem(t, it) { arrCopy = { t, len: it.len, clip: it.clip, off: it
 function arrPaste(t, at) {                              // the copied item laid there, trimming what it covers
   if (!arrCopy) return say("NO ITEM IS COPIED YET.");
   if (arrWriting()) return say(WRITING_WHY.toUpperCase() + ".");
-  if (arrCopy.t !== t) return say("AN ITEM IS PASTED ON ITS OWN TRACK: " + (names[arrCopy.t] || "TRACK " + (arrCopy.t + 1)) + ".");
+  if (arrCopy.t !== t) {                                // another track's (the owner, audit 183): an own copy of its clip, notes and all
+    const au = (q) => tr(q).type === 3, from = names[arrCopy.t] || "TRACK " + (arrCopy.t + 1);
+    if (au(t) || au(arrCopy.t)) return say("AN AUDIO TRACK'S ITEM IS PASTED ON ITS OWN TRACK: " + from + ".");
+    if (ownSlot(t) < 0) return say("NO ROOM FOR ANOTHER CLIP OF ITS OWN: A TRACK HAS 64.");
+    send("w_arrlay", t, at, arrCopy.len, arrCopy.clip, arrCopy.off, arrCopy.t); selArr = { t, at };
+    return say(clipName(arrCopy.t, arrCopy.clip) + " OF " + from + " IS PASTED AT " + posWords(at).toUpperCase() + ", ITS OWN COPY ON " + (names[t] || "TRACK " + (t + 1)) + ".");
+  }
   send("w_arrlay", t, at, arrCopy.len, arrCopy.clip, arrCopy.off); selArr = { t, at }; say(clipName(t, arrCopy.clip) + " IS PASTED AT " + posWords(at).toUpperCase() + ".");
 }
 function chainSign(x, y, c) { box(x, y + 1, 5, 5, c); box(x + 3, y + 1, 5, 5, c); }      // the chain: an item that plays its session clip
 function laneSign(x, y, c, open) { for (let i = 0; i < 3; i++) { if (open) rect(x + 1 + i, y + 2 + i, 6 - 2 * i, 1, c); else rect(x + 3 + i, y + i, 1, 7 - 2 * i, c); } }
 function drawArrange() {
   const s = S.state, items = arrParse(), top = SY + HEAD, ox = OX, gx = TLW, gw = W - gx, playing = s[0] > 0, abar = s[9], frac = s[12], la = s[10], ln = s[11], writing = arrWriting();
-  BWD = AZOOM[Math.max(0, Math.min(3, ui.azoom == null ? 1 : ui.azoom | 0))];
+  BWD = AZOOM[zoomI()];
   const pw = BWD / 16, lanes = [0, 1, 2, 3, 4, 5, 6, 7].map(arrLanes), lh = lanes.map((l) => l.reduce((n, q) => n + q.h, 0));
   ARH = Math.max(14, Math.min(30, Math.floor((TABY - top - lh.reduce((a, b) => a + b, 0)) / 8)));
   { let y = top; ARY = lanes.map((l, t) => { const at = y; y += ARH + lh[t]; return at; }); }
@@ -3662,12 +3709,17 @@ function drawArrange() {
       click: () => openMenu(ox + 56, by + 12, "LAY DOWN", Array.from({ length: ROWS }, (_, k) => ({ label: "CLIP " + (k + 1) + (T.used >> k & 1 ? "" : "  EMPTY"), on: k === bc, pick: () => { arrClip[t] = k; } }))) });
     put(80, 12, "M", !!T.mute, { tip: name + (T.mute ? " is muted. Click to unmute" : ". Click to mute"), click: () => send("w_mute", t, T.mute ? 0 : 1) });
     put(93, 12, "S", !!T.solo, { tip: name + (T.solo ? " is soloed. Click to let the others back in" : ". Click to hear it alone"), click: () => send("w_solo", t, T.solo ? 0 : 1) });
+    {                                                   // its arm, after S (docs/mockups/arm/NOTES.md 3): lit in its colour while armed, red while Record is on
+      const armed = isArmed(t), dot = (cc) => { rect(106 + 4, by + 3, 3, 5, cc); rect(106 + 3, by + 4, 5, 3, cc); };
+      rect(106, by, 12, 11, PAPER);
+      button(106, by, 12, 11, dot, armed, { tip: armTip(t, name), click: () => { if (mods.shift) armAsWell(t); else { selArr = null; select(t, t === sel.t ? sel.c : bc); } } }, armed && (s[8] & 2) > 0 ? REC : c);
+    }
     {                                                   // its lanes: shown or folded away. A block of its colour while it has any point, so a folded lane is not forgotten
-      const lo = hit(106, by, 12, 11, { tip: (shown ? name + "'s lanes show" : name + "'s lanes are folded away") + (pts ? "; it has lane points" : "") + ". Click to " + (shown ? "fold them away: they still play" : "show them" + (v.show ? "" : ", LEVEL first")) + ". Right-click: which lanes show",
+      const lo = hit(119, by, 12, 11, { tip: (shown ? name + "'s lanes show" : name + "'s lanes are folded away") + (pts ? "; it has lane points" : "") + ". Click to " + (shown ? "fold them away: they still play" : "show them" + (v.show ? "" : ", LEVEL first")) + ". Right-click: which lanes show",
         click: () => { send("w_arrview", t, 0, shown ? 1 : 0); say(shown ? name.toUpperCase() + "'S LANES ARE FOLDED AWAY. THEY STILL PLAY." : name.toUpperCase() + "'S LANES ARE SHOWN" + (v.show ? "." : ": LEVEL.")); },
-        menu: () => arrLanesList(t, ox + 106, by + 12) });
+        menu: () => arrLanesList(t, ox + 119, by + 12) });
       const bg = pts ? (isSel ? PAPER : c) : OFF, fg = pts ? (isSel ? c : PAPER) : c;
-      rect(106, by, 12, 11, PAPER); fillr(106, by, 12, 11, bg); if (lo) box(106, by, 12, 11, INK); laneSign(108, by + 2, fg, shown);
+      rect(119, by, 12, 11, PAPER); fillr(119, by, 12, 11, bg); if (lo) box(119, by, 12, 11, INK); laneSign(121, by + 2, fg, shown);
     }
     rect(0, y + AR - 1, W, 1, t === 7 && !shown ? INK : GREY);
   }
@@ -3697,7 +3749,7 @@ function drawArrange() {
       drop: () => { if (ghost && !writing) { send("w_arrlay", t, ghost.at, ghost.len, ghost.clip, 0); selArr = { t, at: ghost.at }; } },
       click: () => { if (writing) return say(WRITING_WHY.toUpperCase() + "."); selArr = null; if (t !== sel.t) select(t, bc); },
       dbl: (p) => { if (writing) return; const b = afloor(posAt(p)), nx = Math.min(...items[t].filter((i) => i.at > b).map((i) => i.at), b + 64); send("w_arrlay", t, b, nx - b, bc, 0); selArr = { t, at: b }; },
-      menu: () => { const at = afloor(mp); openMenu(mouse.x, mouse.y, (name + ", " + posWords(at)).toUpperCase(), [{ label: "PASTE HERE", tip: arrCopy ? "Lay the copied item here, trimming what it covers" : "No item is copied yet", pick: () => arrPaste(t, at) }]); } });
+      menu: () => { const at = afloor(mp); openMenu(mouse.x, mouse.y, (name + ", " + posWords(at)).toUpperCase(), [{ label: "PASTE HERE", tip: arrCopy ? "Lay the copied item here, trimming what it covers" + (arrCopy.t !== t ? ". It is another track's: this track gets its own copy of the clip, notes and all" : "") : "No item is copied yet", pick: () => arrPaste(t, at) }]); } });
     for (const it of items[t]) {
       const x = x16(it.at), w = Math.max(2, Math.round(it.len * pw) - 1);
       if (x + w < gx || x > W) continue;
@@ -3739,13 +3791,13 @@ function drawArrange() {
   rect(px, SY, 1, gridH + HEAD, pc); rect(px - 3, SY, 7, 4, pc);
   g.restore(); clip = null;
   { // GRID and the zoom, over the ruler's right end (answer 3)
-    const x = W - 86, gi = Math.max(0, Math.min(4, ui.agrid | 0)), zi = Math.max(0, Math.min(3, ui.azoom == null ? 1 : ui.azoom | 0));
+    const x = W - 86, gi = gridI(), zi = zoomI();
     rect(x - 2, SY, 88, HEAD - 1, PAPER);
-    const go = hit(x, SY + 1, 58, 11, { tip: "Grid: " + AGRIDW[gi].toLowerCase() + ". Laying, moving, trimming, splitting, the loop, the playhead's click and a lane's points land on it. Click to choose",
-      click: () => openMenu(ox + x, SY + 13, "GRID", AGRIDW.map((w, i) => ({ label: w, on: i === gi, pick: () => { ui.agrid = i; keep(); say("THE TIMELINE'S GRID: " + w + "."); } }))) });
+    const go = hit(x, SY + 1, 58, 11, { tip: "Grid: " + AGRIDW[gi].toLowerCase() + ". Laying, moving, trimming, splitting, the loop, the playhead's click and a lane's points land on it. Kept with the project, as the zoom is. Click to choose",
+      click: () => openMenu(ox + x, SY + 13, "GRID", AGRIDW.map((w, i) => ({ label: w, on: i === gi, pick: () => { send("w_arrgrid", i, -1); say("THE TIMELINE'S GRID: " + w + "."); } }))) });
     fillr(x, SY + 1, 58, 11, OFF); if (go) box(x, SY + 1, 58, 11, INK);
     text(x + 4, SY + 3, "GRID", DIM); text(x + 30, SY + 3, fitw(AGRIDW[gi], 27), INK);
-    const zoom = (dz) => { const z = Math.max(0, Math.min(3, zi + dz)); if (z === zi) return; const mid = (arrX + gw / 2) / BWD; ui.azoom = z; keep(); arrX = Math.max(0, mid * AZOOM[z] - gw / 2); say("A BAR IS " + AZOOM[z] + " DOTS WIDE."); };
+    const zoom = (dz) => { const z = Math.max(0, Math.min(3, zi + dz)); if (z === zi) return; const mid = (arrX + gw / 2) / BWD; send("w_arrgrid", -1, z); BWD = AZOOM[z]; arrX = Math.max(0, mid * AZOOM[z] - gw / 2); say("A BAR IS " + AZOOM[z] + " DOTS WIDE."); };
     button(x + 60, SY + 1, 12, 11, "-", false, { tip: "Zoom out: a bar " + AZOOM[Math.max(0, zi - 1)] + " dots wide (now " + BWD + ")", click: () => zoom(-1) });
     button(x + 73, SY + 1, 12, 11, "+", false, { tip: "Zoom in: a bar " + AZOOM[Math.min(3, zi + 1)] + " dots wide (now " + BWD + ")", click: () => zoom(1) });
   }
@@ -12169,7 +12221,7 @@ function seqCard(x, y, w, h, G) {
   { // chance: ten blocks, as many lit as tens in a hundred
     const [px, py] = cell(3, "CHANCE", ch + "%"), bw = Math.floor(pw / 10), x0 = px + ((pw - 10 * bw) >> 1), T = told(4);
     for (let i = 0; i < 10; i++) rect(x0 + i * bw, py + 4, bw - 1, ph - 8, !dim && i < Math.round(ch / 10) ? ink : OFF);
-    if (!dim) hit(px, py, pw, ph, { tip: "Chance of " + who().toLowerCase() + ": " + ch + " %" + HOW + ": how often it plays\n- Double-click: 100 %", ...asKnob(4, T, ch, 110 / 99, 1, 100, 100) });
+    if (!dim) hit(px, py, pw, ph, { tip: "Chance of " + who().toLowerCase() + ": " + ch + " %" + HOW + ": how often it plays" + (tr(G.t).type === 2 && S.seq[G.t] === 1 ? ". Pads on a step whose own chances add to exactly 100 share one draw: one of them plays each time" : "") + "\n- Double-click: 100 %", ...asKnob(4, T, ch, 110 / 99, 1, 100, 100) });
   }
   { // ratchet: the step cut into its hits
     const [px, py] = cell(4, "RATCH", "X" + ra), T = told(6);
@@ -13328,7 +13380,7 @@ function drawLaunch(t, c, y0, bottom, col, ox, name) {
   });
   row(87, 22, () => {
     text(3, y0 + 87, "FOLLOW", DIM);
-    dropBtn(3, y0 + 96, 82, FOLW[fol], col, { tip: "Follow: " + (fol ? "after it has gone round " + after + (after === 1 ? " time" : " times") + ", " + FOLT[fol] : FOLT[0]) + ". Click to choose",
+    dropBtn(3, y0 + 96, 82, FOLW[fol], col, { tip: "Follow: " + (fol ? "after it has gone round " + after + (after === 1 ? " time" : " times") + ", " + FOLT[fol] : FOLT[0]) + ". In the session only: while the arrangement plays the clip, FOLLOW does nothing. Click to choose",
       click: () => openMenu(ox + 3, y0 + 110, "FOLLOW", FOLW.map((w, k) => ({ label: w, on: k === fol, tip: FOLT[k], pick: () => { send("w_cliplaunch", t, c, 2, k); say(cn + " OF " + name + ": FOLLOW " + w + (k ? ", AFTER " + after + (after === 1 ? " TIME" : " TIMES") + " ROUND" : "") + "."); } }))) });
   });
   if (fol) row(112, 19, () => {                         // AFTER and its two buttons, only while FOLLOW does something
@@ -13487,11 +13539,16 @@ function drawClip() {
     if (n.v < 80 && w > 5 && !held) dith(xa + 2, y + 1, w - 3, RH - 3, "d50", PAPER);      // a soft note is lighter
     if (chosen && chosen.s === n.s && chosen.p === n.p && !held) box(xa, y - 1, w + 1, RH + 1, INK);      // the chosen one
   }
-  for (let k = 1; k * len < vlen; k++) {                 // the item's later rounds: dim, for looking
-    rect(gx + (k * len - sx) * cw, gy, 1, ghei, fade(col, 0.5));
+  // the item's later rounds: dim, for looking, drawn where they are heard. An item that starts part way into its
+  // clip (off steps in) comes round again off steps sooner, so each later round sits off steps to the left of a
+  // whole round; what would fall over the first round is not drawn (the owner, audit 183)
+  const offS = itemC ? Math.round((itemC.off | 0) / stepLen16(S.steps[2] & 7)) % len : 0;
+  for (let k = 1; k * len - offS < vlen; k++) {
+    const sh = k * len - offS;
+    if (sh >= len) rect(gx + (sh - sx) * cw, gy, 1, ghei, fade(col, 0.5));
     for (const n of notes) {
-      const r = rowOf(n.p) - top, xa = Math.round(xOf(posOf(n) + k * len * 24)), xb = Math.min(Math.round(xOf(vlen * 24)), Math.max(xa + 3, Math.round(xOf(posOf(n) + n.lu + k * len * 24))));
-      if (r < 0 || r >= vis || xb <= gx || xa >= gx + gwid || n.s + k * len >= vlen) continue;
+      const r = rowOf(n.p) - top, xa = Math.round(xOf(posOf(n) + sh * 24)), xb = Math.min(Math.round(xOf(vlen * 24)), Math.max(xa + 3, Math.round(xOf(posOf(n) + n.lu + sh * 24))));
+      if (r < 0 || r >= vis || xb <= gx || xa >= gx + gwid || n.s + sh >= vlen || n.s + sh < len) continue;
       rect(xa + 1, gy + r * RH, xb - xa - 1, RH - 1, fade(col, 0.35));
     }
   }
@@ -13561,7 +13618,7 @@ function drawClip() {
 // the steps are: n of them, each cw wide from x0 (nothing is drawn left of G.left), the i-th being the clip's step
 // G.step(i). G.vel(i) is the velocity of what sounds there (0: nothing) and G.pitch the pitch a velocity is written
 // to (-1: every note of the step).
-// A lower lane's height (the arranger's notes, answer 7): its lower edge is a handle, 22 dots to 72; the page's own
+// A lower lane's height (the arranger's notes, answer 7): its upper edge is a handle (audit 183), 22 dots to 72; the page's own
 const laneH = (li) => Math.max(22, Math.min(72, (ui.llh && ui.llh[li]) | 0 || 22));
 // With an item chosen on the timeline and the CLIP tab open, a lane can show one of the track's timeline lanes (TL
 // LEVEL ..): the same lane as in the arrange view, over the item's bars (docs/mockups/arranger/NOTES.md 5)
@@ -13578,8 +13635,8 @@ function drawStepLanes(G) {
       click: () => openMenu(ox + 3, ly - 60, "LANE " + (li + 1) + " SHOWS", [...LANES, ...(item ? TLN : [])].map((nm, k) => ({ label: nm, on: k === (tl >= 0 ? raw : kind), pick: () => { ui.lanes[li] = k; keep(); say("LANE " + (li + 1) + " SHOWS " + nm + "."); } }))) });
     box(3, ly + 5, IW - 8, 13, ob ? col : INK); text(6, ly + 8, name2.slice(0, 10), ob ? col : INK);
     rect(IW - 14, ly + 10, 5, 1, ob ? col : INK); rect(IW - 13, ly + 11, 3, 1, ob ? col : INK); rect(IW - 12, ly + 12, 1, 1, ob ? col : INK);
-    {                                                   // its lower edge: the lane's height
-      const hy = ly + LH - 1, hov = grip(IW, hy - 1, W - IW, 3, { tip: "Lane " + (li + 1) + " is " + LH + " dots tall. Drag its lower edge up for more height, down for less, 22 to 72 (the lanes stand on the panel's foot, so it grows upward); double-click for 22", cursor: "ns-resize",
+    {                                                   // its upper edge: the lane's height. The lanes stand on the panel's foot and grow upward, so the edge dragged is the edge that moves (the owner, audit 183)
+      const hy = ly, hov = grip(IW, hy - 1, W - IW, 3, { tip: "Lane " + (li + 1) + " is " + LH + " dots tall. Drag its upper edge up for more height, down for less, 22 to 72; double-click for 22", cursor: "ns-resize",
         start: () => LH, drag: (d, h0) => { ui.llh = ui.llh || []; ui.llh[li] = Math.max(22, Math.min(72, Math.round(h0 - d.dy))); }, end: () => keep(), dbl: () => { ui.llh = ui.llh || []; ui.llh[li] = 22; keep(); } });
       if (hov) rect(IW, hy, W - IW, 1, INK);
     }

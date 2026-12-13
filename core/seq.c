@@ -25,7 +25,7 @@ static int ne;
 static int64_t g_origin, g_anext;          /* .. and when the arrangement comes to its next sixteenth */
 static int g_ff;                                /* a clip is being wound on to where the song is: its notes are not played */
 /* what the playheads show and the recorder needs: the step sounding now, when it began, how long it lasts */
-static struct { int cur, dur, pre_valid, pre_plays, cdir, skip, step_plays; int64_t cur_t; } X[FD_NT];
+static struct { int cur, dur, pre_valid, pre_plays, cdir, skip, step_plays, pr_s, pr_pick, pr_n; int16_t pr_set[FD_CHORD]; int64_t cur_t; } X[FD_NT];      /* (pr_set: the places of the pr_n notes that share the step's draw) */
 static struct { int on, t, c, step; uint8_t pitch; int64_t tick; } R[8];
 /* a kit lane's own playhead (m_lane_own): where it is, which way it runs, when its next step begins, the step last played */
 static struct { int pos, dir, last; int64_t next; uint32_t cyc; } LN[FD_NT][FD_NLANE];      /* (cyc: times round, for a condition of its own) */
@@ -251,7 +251,7 @@ void q_deliver(int t, int pitch, int vel, int clip, int step, int slide, int own
         for (u = 0; u < FD_NT; u++)
             if ((fars >> u & 1) && q_plays(u)) {
                 z_on(u, pitch, vel, -1, 0, 0, ZF_TRACK + t, 1, 0, 0);
-                if (u == P.trk && rec_ok(u))            /* the track that records writes them as notes played (docs/mockups/midifx/NOTES.md 2) */
+                if (rec_ok(u))                          /* an armed track writes them as notes played (docs/mockups/midifx/NOTES.md 2, docs/mockups/arm/NOTES.md) */
                     rec_take(u, pitch, vel);
             }
         if (out)
@@ -716,6 +716,65 @@ static void fn_apply(int t, const fd_clip *c, int s, int rank, int n, int dur, f
     o->len = o->len < 12 ? 12 : o->len;
 }
 
+/* A kit under LANES (the owner, audits 183 and 184, as the Deluge does it): pads on one step whose own chances add to
+ * exactly 100 share one draw, and exactly one of them plays, as often as its chance; every other pad has its own luck.
+ * Only where one set of them adds to 100: where more than one could (two pairs, or a pad that could be in either of
+ * two), each has its own luck, which the owner has not yet answered. A pad on the step's values, on a lane of its own
+ * playhead, or at a chance of 0 or 100 (never, or always, whatever the draw) is in no set. Drawn once a visit of the
+ * step: pr_pick, the note that plays, or -1 */
+static int own_vals(const fd_track *k, const fd_clip *c, const fd_note *n)
+{
+    const fd_trig *g = &c->t[n->step];
+    if (n->pitch >= 36 && n->pitch < 36 + FD_NLANE && m_lane_own(k, c, n->pitch - 36))
+        return 0;
+    return !(NOTE_CHANCE(n) == g->chance && n->cond == g->cond && NOTE_RATCH(n) == g->ratch);
+}
+static int seq_share_set(const fd_track *k, const fd_clip *c, int s, int16_t *set, int *nset)      /* how many sets add to 100 (0, 1, or 2 for more); set, nset: the one */
+{
+    int i, m = 0, w[FD_CHORD], found = 0, j;
+    uint32_t sub, one = 0;
+    for (i = 0; i < c->nn && m < FD_CHORD; i++)
+        if (c->n[i].step == s && own_vals(k, c, &c->n[i]) && NOTE_CHANCE(&c->n[i]) > 0 && NOTE_CHANCE(&c->n[i]) < 100)
+            w[m++] = i;
+    for (sub = 1; sub < 1u << m && found < 2; sub++) {
+        int sum = 0, n = 0;
+        for (j = 0; j < m; j++)
+            if (sub >> j & 1)
+                sum += NOTE_CHANCE(&c->n[w[j]]), n++;
+        if (n >= 2 && sum == 100)
+            found++, one = sub;
+    }
+    if (set && nset) {
+        *nset = 0;
+        for (j = 0; found == 1 && j < m; j++)
+            if (one >> j & 1)
+                set[(*nset)++] = (int16_t)w[j];
+    }
+    return found;
+}
+static void pair_draw(int t, const fd_clip *c, int s)
+{
+    int j, r, acc = 0;
+    X[t].pr_s = -1;
+    if (!m_lanes_own(&P.t[t]) || seq_share_set(&P.t[t], c, s, X[t].pr_set, &X[t].pr_n) != 1)
+        return;
+    X[t].pr_s = s, X[t].pr_pick = -1;
+    r = (int)(rnd() % 100u);
+    for (j = 0; j < X[t].pr_n && X[t].pr_pick < 0; j++)       /* the set's notes in order, each its chance's share of the hundred */
+        if (r < (acc += NOTE_CHANCE(&c->n[X[t].pr_set[j]])))
+            X[t].pr_pick = X[t].pr_set[j];
+}
+static int in_share(int t, int s, int i)
+{
+    int j;
+    if (X[t].pr_s != s)
+        return 0;
+    for (j = 0; j < X[t].pr_n; j++)
+        if (X[t].pr_set[j] == i)
+            return 1;
+    return 0;
+}
+
 /* the notes of step s that belong to this visit: early ones (micro < 0) when early, the rest when not */
 static void sched(int t, int ci, const fd_clip *c, int s, int64_t at, int early, int both)
 {
@@ -748,8 +807,9 @@ static void sched(int t, int ci, const fd_clip *c, int s, int64_t at, int early,
                     continue;
             } else {
                 fd_trig nt = *g;
-                nt.chance = (uint8_t)NOTE_CHANCE(n), nt.cond = n->cond;
-                if (!passes(t, &nt))
+                const int pair = in_share(t, s, i);
+                nt.chance = (uint8_t)(pair ? 100 : NOTE_CHANCE(n)), nt.cond = n->cond;
+                if ((pair && i != X[t].pr_pick) || !passes(t, &nt))     /* one of a pair: the one drawn, by its condition */
                     continue;
                 ratch = NOTE_RATCH(n);
             }
@@ -861,6 +921,8 @@ static void do_step(int t)
     dur = q_step_ticks(c, s);
     plays = X[t].pre_valid ? X[t].pre_plays : passes(t, g);
     X[t].step_plays = plays;
+    if (!X[t].pre_valid)
+        pair_draw(t, c, s);
     if (!plays && m_lanes_own(&P.t[t]))                 /* a kit under LANES: a pad with values of its own asks them itself (sched) */
         sched(t, p->clip, c, s, at, 0, !X[t].pre_valid);
     if (plays) {
@@ -930,6 +992,7 @@ static void do_step(int t)
             X[t].pre_valid = 1;
             X[t].pre_plays = passes(t, &c->t[ns]);
             X[t].step_plays = X[t].pre_plays;
+            pair_draw(t, c, ns);
             if (X[t].pre_plays || m_lanes_own(&P.t[t]))
                 sched(t, p->clip, c, ns, p->next, 1, 0);
         }
@@ -1394,15 +1457,34 @@ void q_pad(int t, int pitch, int vel)
 }
 /* Recording: a note played on track t, or come to it from another track (docs/mockups/midifx/NOTES.md 2), written into
  * the clip it plays where it was played; its length when it is let go */
+/* Armed (docs/mockups/arm/NOTES.md): the chosen track always; another as well while its bit is on. An audio track is
+ * never armed as well. Only an armed track writes */
+int q_armed(int t)
+{
+    return t == P.trk || ((P.arm >> t & 1) && P.t[t].type != TY_AUDIO);
+}
+/* One Record pass, from Record on to Record off: the clips it writes into are kept for undo, each before its first
+ * note, as one step together */
+static int g_rpass;
+static uint64_t g_rkept[FD_NT][(FD_NCA + 63) / 64];
+void q_rec_pass(void)
+{
+    g_rpass = g_rpass % 65535 + 1;
+    memset(g_rkept, 0, sizeof g_rkept);
+}
 static int rec_ok(int t)
 {
     const fd_play *p = &Q.tr[t];
-    return Q.rec && Q.playing && p->clip >= 0 && p->started && P.t[t].seq != SQ_TUMBLE && P.t[t].type != TY_AUDIO;
+    return Q.rec && Q.playing && p->clip >= 0 && p->started && P.t[t].seq != SQ_TUMBLE && P.t[t].type != TY_AUDIO && q_armed(t);
 }
 static void rec_take(int t, int pitch, int vel)
 {
     fd_play *p = &Q.tr[t];
     int k;
+    if (p->clip >= 0 && p->clip < FD_NCA && !(g_rkept[t][p->clip >> 6] >> (p->clip & 63) & 1)) {
+        g_rkept[t][p->clip >> 6] |= 1ull << (p->clip & 63);
+        u_push_rec(t, p->clip, g_rpass);
+    }
     {
             fd_clip *c = &P.t[t].clip[p->clip];
             const int a = c->la * 16;

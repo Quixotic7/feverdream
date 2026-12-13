@@ -46,14 +46,14 @@ EXPORT float *w_state(void)
         s[15] += (float)(m_in_scale(60 + c) ? 1 << c : 0);
     /* (256 times the project's colour, 0 to 15, rides on the same number: docs/M0-AUDIT.md 100) */
     /* .. and what the host knows of its jacks: 16 it knows its way out, 32 that is its own speaker; 64 it knows its way in, 128 that is its own microphone */
-    s[8] = (float)(Q.arr + 2 * Q.rec + 4 * (P.metro ? 1 : 0) + 8 * Q.arec + (rc_jack(0) >= 0 ? 16 : 0) + (rc_jack(0) == 0 ? 32 : 0) + (rc_jack(1) >= 0 ? 64 : 0) + (rc_jack(1) == 0 ? 128 : 0) + 256 * (P.col & 15) + (Q.fill ? 4096 : 0) + 8192 * (P.launch % LAT_N)), s[9] = (float)(Q.apos / 16), s[10] = (float)P.loop_a, s[11] = (float)P.loop_n, s[12] = q_arr_frac();      /* (the loop in sixteenths) */
+    s[8] = (float)(Q.arr + 2 * Q.rec + 4 * (P.metro ? 1 : 0) + 8 * Q.arec + (rc_jack(0) >= 0 ? 16 : 0) + (rc_jack(0) == 0 ? 32 : 0) + (rc_jack(1) >= 0 ? 64 : 0) + (rc_jack(1) == 0 ? 128 : 0) + 256 * (P.col & 15) + (Q.fill ? 4096 : 0) + 8192 * (P.launch % LAT_N) + 32768 * (P.agrid % 5) + 262144 * (P.azoom & 3)), s[9] = (float)(Q.apos / 16), s[10] = (float)P.loop_a, s[11] = (float)P.loop_n, s[12] = q_arr_frac();      /* (the loop in sixteenths) */
     for (t = 0; t < FD_NT; t++) {
         float *o = s + 16 + t * TS;
         int used = 0;
         for (c = 0; c < FD_NC; c++)
             used |= (P.t[t].clip[c].used && !m_clip_empty(&P.t[t].clip[c])) << c;
         o[0] = P.t[t].type, o[1] = Q.tr[t].clip, o[2] = Q.tr[t].queued, o[3] = (float)q_step(t), o[4] = d_meter(t),
-        o[5] = (float)used, o[6] = P.t[t].mute, o[7] = P.t[t].level, o[8] = P.t[t].engine, o[9] = P.t[t].preset,
+        o[5] = (float)used, o[6] = (float)(P.t[t].mute + 2 * (P.arm >> t & 1)), o[7] = P.t[t].level, o[8] = P.t[t].engine, o[9] = P.t[t].preset,
         o[10] = P.t[t].ins[0], o[11] = P.t[t].ins[1], o[12] = P.t[t].ins[2], o[13] = P.t[t].ins[3], o[14] = P.t[t].off, o[15] = (float)(P.t[t].solo + 2 * (int)(d_missing(t) >> 16)),
         o[16] = P.t[t].pan, o[17] = P.t[t].send[0], o[18] = P.t[t].send[1], o[19] = (float)(d_missing(t) & 0xFFFF);       /* a bit a place: its sound is missing */
     }

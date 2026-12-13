@@ -1304,6 +1304,36 @@ static void test_own(void)
     d = P.t[1].arr[m_arr_at(&P.t[1], 16)].clip == 0 && !P.t[1].clip[FD_NC].used;
     snprintf(why, sizeof why, "the copy plays slot %d; deleted, its clip in use: %d; undone: back with its notes %d; linked again: plays clip 1, its own let go %d", a + 1, b, c, d);
     ok("a copy of an own item has its own clip; deleting it lets the clip go and undo brings both back; LINK IT TO ITS CLIP AGAIN", a == FD_NC + 1 && !b && c && d, why);
+
+    {   /* PASTE HERE on another track (the owner, audit 183): track 2's clip 1 laid on track 3, an own copy there, notes and all */
+        fd_cmd k = { FC_ARR_LAY, 0, 0, 2, -1, -1, 1, 0, 16, 0, 0 };
+        int nn1 = P.t[1].clip[0].nn, cl, same, kept, gone, nt2 = P.t[2].na;
+        P.t[2].na = 0, nt2 = 0;
+        fd_cmd_apply(&k, NULL, 0, &r);
+        cl = P.t[2].na ? P.t[2].arr[0].clip : -1;
+        same = cl >= FD_NC && P.t[2].clip[cl].used && P.t[2].clip[cl].nn == nn1 && !memcmp(P.t[2].clip[cl].n, P.t[1].clip[0].n, sizeof(fd_note) * (size_t)nn1);
+        kept = P.t[1].clip[0].nn == nn1;
+        C(FC_UNDO, -1, -1, 0, 0, 0, 0);
+        gone = P.t[2].na == nt2 && cl >= FD_NC && !P.t[2].clip[cl].used;
+        snprintf(why, sizeof why, "track 3's item plays slot %d; its notes those of track 2's clip 1 (%d of them): %d; track 2's clip as it was: %d; undone, item and copy gone: %d", cl + 1, nn1, same, kept, gone);
+        ok("PASTE HERE on another track lays an own copy of the clip there, notes and all; one undo takes both back", same && kept && gone && nn1 > 0, why);
+    }
+    {   /* GRID and zoom kept by the project (the owner, audit 183); a file from before opens at BAR and the first zoom */
+        char *at;
+        int g1, z1, g0, z0;
+        C(FC_ARR_GRID, -1, -1, 3, 2, 0, 0);
+        txt = st_to_text(&P, &tn);
+        P.agrid = 0, P.azoom = 0;
+        fd_cmd_apply(&kk, (const uint8_t *)txt, (int)strlen(txt), &r);
+        g1 = P.agrid, z1 = P.azoom;
+        if ((at = strstr(txt, "\"agrid\":[3,2],")))
+            memmove(at, at + 14, strlen(at + 14) + 1);
+        fd_cmd_apply(&kk, (const uint8_t *)txt, (int)strlen(txt), &r);
+        g0 = P.agrid, z0 = P.azoom;
+        free(txt);
+        snprintf(why, sizeof why, "saved at 1/8 and the third zoom, read back: grid %d, zoom %d; a file without them: grid %d (BAR 0), zoom %d (the first 1)", g1, z1, g0, z0);
+        ok("GRID and zoom are kept with the project; an old project opens at BAR and the first zoom", at && g1 == 3 && z1 == 2 && g0 == 0 && z0 == 1, why);
+    }
 }
 
 /* ------------------------------------------------------------------ LANES: a pad's step has its own ratchet, chance and condition
@@ -1327,6 +1357,83 @@ static void test_lanes_own(void)
 {
     char why[300];
     int a, b, c, d;
+    {   /* three or more pads whose own chances add to 100 share one draw (the owner, audit 184); where two sets could, own luck */
+        static const int CH[3][4] = { { 20, 30, 50, 0 }, { 30, 70, 50, 0 }, { 30, 70, 40, 60 } };
+        int v, p, i, rounds = 200, cnt[3][4], one[3], many[3], none[3];
+        for (v = 0; v < 3; v++) {
+            const int np = CH[v][3] ? 4 : 3;
+            int64_t tk[256];
+            int ntk = 0;
+            kit13();
+            for (p = 2; p < np; p++)
+                C(FC_NOTE_TOGGLE, 0, 0, 12, 36 + p, 0, 0);
+            for (p = 0; p < np; p++)
+                C(FC_PAD_SELECT, 0, -1, p, 0, 0, 0), C(FC_TRIG_SET, 0, 0, 12, 0, CH[v][p], 0);
+            C(FC_LAUNCH, 0, 0, 0, 0, 0, 0);
+            play(2.0 * rounds, 0);
+            for (p = 0; p < 4; p++)
+                cnt[v][p] = p < np ? count_pitch(36 + p) : 0;
+            for (i = 0; i < non; i++)                   /* the rounds by their step's time, and how many of the set played in each */
+                if (ON[i].t == 0 && ON[i].pitch >= 36 && ON[i].pitch < 36 + np) {
+                    int k;
+                    for (k = 0; k < ntk && tk[k] != ON[i].tick; k++)
+                        ;
+                    if (k == ntk && ntk < 256)
+                        tk[ntk++] = ON[i].tick;
+                }
+            one[v] = many[v] = 0;
+            for (i = 0; i < ntk; i++) {
+                int k, n = 0, lim = v == 1 ? 2 : np;    /* (30, 70 and 50: the set is the first two) */
+                for (k = 0; k < non; k++)
+                    n += ON[k].t == 0 && ON[k].tick == tk[i] && ON[k].pitch >= 36 && ON[k].pitch < 36 + lim;
+                one[v] += n == 1, many[v] += n > 1;
+            }
+            none[v] = rounds - ntk;
+        }
+        snprintf(why, sizeof why, "%d rounds. 20/30/50: %d, %d, %d; rounds with exactly one %d, more %d. 30/70 with 50: %d, %d (set), %d; one of the set %d, both %d. 30/70/40/60, two sets: %d %d %d %d, more than one %d",
+                 rounds, cnt[0][0], cnt[0][1], cnt[0][2], one[0], many[0], cnt[1][0], cnt[1][1], cnt[1][2], one[1], many[1], cnt[2][0], cnt[2][1], cnt[2][2], cnt[2][3], many[2]);
+        ok("LANES: pads whose own chances add to 100 share one draw, exactly one plays by its chance; a pad outside has its own luck; two sets that could: each its own luck",
+           one[0] >= rounds && many[0] == 0 && cnt[0][0] > 20 && cnt[0][0] < 60 && cnt[0][2] > 80 && cnt[0][2] < 120 && many[1] == 0 && cnt[1][2] > 70 && cnt[1][2] < 130 && many[2] > 20, why);
+    }
+    {   /* two pads whose own chances add to 100: one of them plays each time, as on the Deluge (the owner, audit 183) */
+        int ch[2][2] = { { 30, 70 }, { 30, 60 } }, both[2], none[2], n36[2], n37[2], rounds = 200, v, i, j;
+        for (v = 0; v < 2; v++) {
+            kit13();
+            C(FC_PAD_SELECT, 0, -1, 0, 0, 0, 0), C(FC_TRIG_SET, 0, 0, 12, 0, ch[v][0], 0);
+            C(FC_PAD_SELECT, 0, -1, 1, 0, 0, 0), C(FC_TRIG_SET, 0, 0, 12, 0, ch[v][1], 0);
+            C(FC_LAUNCH, 0, 0, 0, 0, 0, 0);
+            play(2.0 * rounds, 0);
+            n36[v] = count_pitch(36), n37[v] = count_pitch(37), both[v] = 0;
+            for (i = 0; i < non; i++)
+                if (ON[i].t == 0 && ON[i].pitch == 36)
+                    for (j = 0; j < non; j++)
+                        if (ON[j].t == 0 && ON[j].pitch == 37 && ON[j].tick == ON[i].tick)
+                            both[v]++;
+            none[v] = rounds - (n36[v] + n37[v] - both[v]);
+        }
+        snprintf(why, sizeof why, "%d times round. Chances 30 and 70: pad 1 %d, pad 2 %d, both %d, neither %d. 30 and 60, each its own luck: pad 1 %d, pad 2 %d, both %d, neither %d",
+                 rounds, n36[0], n37[0], both[0], none[0], n36[1], n37[1], both[1], none[1]);
+        ok("LANES: two pads whose own chances add to 100 on a step: one of them plays, never both or neither; otherwise each on its own luck",
+           both[0] == 0 && none[0] == 0 && n36[0] > 40 && n37[0] > 110 && both[1] > 15 && none[1] > 30, why);
+    }
+    {   /* one undo takes back a STEP/LANES swap and every value it copied (the owner, audit 183) */
+        int i, rt0 = -1, rt1 = -1, rt2 = -1, sq2, st2 = -1;
+        fresh();
+        C(FC_SEQ_TYPE, 0, -1, SQ_STEP, 0, 0, 0);
+        P.t[0].clip[0].nn = 0;
+        C(FC_NOTE_TOGGLE, 0, 0, 12, 36, 0, 0);
+        C(FC_TRIG_SET, 0, 0, 12, 2, 3, 0);              /* under STEP: step 13 RATCHET 3, the note still a plain one */
+        for (i = 0; i < P.t[0].clip[0].nn; i++) if (P.t[0].clip[0].n[i].step == 12) rt0 = P.t[0].clip[0].n[i].nrt;
+        C(FC_SEQ_TYPE, 0, -1, SQ_LANES, 0, 0, 0);       /* to LANES: the note takes the step's */
+        for (i = 0; i < P.t[0].clip[0].nn; i++) if (P.t[0].clip[0].n[i].step == 12) rt1 = P.t[0].clip[0].n[i].nrt;
+        C(FC_UNDO, -1, -1, 0, 0, 0, 0);
+        sq2 = P.t[0].seq;
+        for (i = 0; i < P.t[0].clip[0].nn; i++) if (P.t[0].clip[0].n[i].step == 12) rt2 = P.t[0].clip[0].n[i].nrt;
+        C(FC_UNDO, -1, -1, 1, 0, 0, 0);
+        for (i = 0; i < P.t[0].clip[0].nn; i++) if (P.t[0].clip[0].n[i].step == 12) st2 = P.t[0].clip[0].n[i].nrt;
+        snprintf(why, sizeof why, "the note's own ratchet less one: under STEP %d, swapped to LANES %d, one undo %d (sequencer %s), redone %d", rt0, rt1, rt2, sq2 == SQ_LANES ? "LANES" : "STEP", st2);
+        ok("one undo takes back a STEP/LANES swap with every value it copied; redo puts them back", rt0 == 0 && rt1 == 2 && rt2 == 0 && sq2 != SQ_LANES && st2 == 2, why);
+    }
     kit13();
     C(FC_PAD_SELECT, 0, -1, 1, 0, 0, 0);                /* pad 2 chosen: its step 13 RATCHET 3 */
     a = C(FC_TRIG_SET, 0, 0, 12, 2, 3, 0);
@@ -1451,8 +1558,82 @@ static void test_route_rec(void)
     ok("one track's notes recorded by another: what leaves its MIDI effects, written as played notes", n >= 3 && ok7 && mine == n, why);
 }
 
+/* ------------------------------------------------------------------ record arm for each track (docs/mockups/arm/NOTES.md).
+ * Track 2 plays a clip of three notes, routed to tracks 3 and 4; track 1 is chosen. Each is recorded into slot 4 */
+static int arm_pass(void)
+{
+    fresh();
+    C(FC_NOTE_TOGGLE, 1, 0, 0, 60, 0, 0), C(FC_NOTE_TOGGLE, 1, 0, 4, 62, 0, 0), C(FC_NOTE_TOGGLE, 1, 0, 8, 64, 0, 0);
+    C(FC_ROUTE, -1, -1, 1 * 4 + 1, 2 * 4 + 0, 2, 0), C(FC_ROUTE, -1, -1, 1 * 4 + 1, 3 * 4 + 0, 2, 0);
+    P.t[2].clip[3].nn = 0, P.t[3].clip[3].nn = 0;
+    settle();
+    return C(FC_TRACK_CHOOSE, -1, -1, 0, 0, 0, 0);
+}
+static void arm_run(void)
+{
+    C(FC_LAUNCH, 1, 0, 0, 0, 0, 0), C(FC_LAUNCH, 2, 3, 0, 0, 0, 0), C(FC_LAUNCH, 3, 3, 0, 0, 0, 0);
+    C(FC_RECORD, -1, -1, 1, 0, 0, 0);
+    play(2.1, 0);
+    C(FC_RECORD, -1, -1, 0, 0, 0, 0);
+    C(FC_PLAY, -1, -1, 0, 0, 0, 0);
+}
+static void test_arm(void)
+{
+    char why[600];
+    int none3, none4, one3, one4, both3, both4, u3, u4, r3, r4, aud, res, keep1, old1, chosen1, two;
+    char *txt, *at;
+    size_t tn = 0;
+    const fd_cmd kk = { FC_PROJECT_LOAD, 0, 0, -1, -1, -1, -1, 0, 0, 0, 0 };
+    fd_reply r;
+    /* no arm but the chosen track's: tracks 3 and 4 write nothing (as before) */
+    arm_pass();
+    arm_run();
+    none3 = P.t[2].clip[3].nn, none4 = P.t[3].clip[3].nn;
+    /* track 3 armed as well: it writes what reaches it, track 4 still nothing */
+    arm_pass();
+    res = C(FC_TRACK_ARM, 2, -1, 1, 0, 0, 0);
+    arm_run();
+    one3 = P.t[2].clip[3].nn, one4 = P.t[3].clip[3].nn;
+    /* tracks 3 and 4 armed: both write; one undo takes both back, one redo brings both */
+    arm_pass();
+    C(FC_TRACK_ARM, 2, -1, 1, 0, 0, 0), C(FC_TRACK_ARM, 3, -1, 1, 0, 0, 0);
+    arm_run();
+    both3 = P.t[2].clip[3].nn, both4 = P.t[3].clip[3].nn;
+    C(FC_UNDO, -1, -1, 0, 0, 0, 0);
+    u3 = P.t[2].clip[3].nn, u4 = P.t[3].clip[3].nn;
+    two = !strcmp(u_was_what, "RECORD");
+    C(FC_UNDO, -1, -1, 1, 0, 0, 0);
+    r3 = P.t[2].clip[3].nn, r4 = P.t[3].clip[3].nn;
+    /* the arm stays when another track is chosen; taken off with a 0 */
+    C(FC_TRACK_CHOOSE, -1, -1, 5, 0, 0, 0);
+    chosen1 = q_armed(2) && q_armed(3) && q_armed(5) && !q_armed(0);
+    C(FC_TRACK_ARM, 3, -1, 0, 0, 0, 0);
+    chosen1 &= !q_armed(3) && q_armed(2);
+    /* an audio track is not armed as well */
+    C(FC_TRACK_TYPE, 6, -1, TY_AUDIO, 0, 0, 0);
+    aud = C(FC_TRACK_ARM, 6, -1, 1, 0, 0, 0);
+    /* kept with the project; a file without it opens with none but the chosen track */
+    txt = st_to_text(&P, &tn);
+    P.arm = 0;
+    fd_cmd_apply(&kk, (const uint8_t *)txt, (int)strlen(txt), &r);
+    keep1 = P.arm;
+    if ((at = strstr(txt, "\"arm\":4,")))
+        memmove(at, at + 8, strlen(at + 8) + 1);
+    fd_cmd_apply(&kk, (const uint8_t *)txt, (int)strlen(txt), &r);
+    old1 = P.arm;
+    free(txt);
+    snprintf(why, sizeof why, "notes written into tracks 3 and 4, chosen track only: %d and %d; track 3 armed as well (result %d): %d and %d; both armed: %d and %d, "
+             "one undo (named %s): %d and %d, one redo: %d and %d; arms kept when track 6 is chosen and one taken off: %d; an audio track: %s; "
+             "saved and read back: %d; a file without it: %d",
+             none3, none4, res, one3, one4, both3, both4, u_was_what, u3, u4, r3, r4, chosen1, aud == -1000 ? "refused" : "armed", keep1, old1);
+    ok("RECORD ARM: every armed track writes what reaches it; the rest nothing; one pass, one undo; kept with the project",
+       none3 == 0 && none4 == 0 && res == 4 && one3 >= 3 && one4 == 0 && both3 >= 3 && both4 >= 3 && u3 == 0 && u4 == 0 && two && r3 == both3 && r4 == both4
+       && chosen1 && aud == -1000 && at && keep1 == 4 && old1 == 0, why);
+}
+
 int main(void)
 {
+    test_arm();
     test_hand();
     test_bake();
     test_swap();

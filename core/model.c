@@ -1260,6 +1260,7 @@ void m_project_init(fd_project *p)
     snprintf(p->name, sizeof p->name, "FEVERDREAM");
     p->bpm = 120, p->master = 0.8f, p->root = 0, p->scale = 1, p->speech = SP_OFF, p->ctlch = 16;
     p->launch = LAT_BAR;
+    p->agrid = 0, p->azoom = 1, p->arm = 0;
     p->ret[0] = 0, p->ret[1] = 1;                       /* return A the delay, return B the reverb */
     m_fx_init(p);
     for (i = 0; i < FD_NT; i++)
@@ -1833,7 +1834,7 @@ typedef struct { uint8_t engine, preset, off, seq, ins[FD_NINS]; float insp[FD_N
                  uint8_t mod[FD_NMOD], modoff, nmap; float modp[FD_NMOD][FD_INSP]; uint32_t id_mod[FD_NMOD]; fd_map map[FD_NMAP];
                  uint8_t nzone, zsel; float zone[FD_NZONE][ZF_N], zgrp[FD_NZGRP][ZG_N]; char zpath[FD_NZONE][160]; } fd_chain;      /* (and ZONES's zones with their sounds' names: docs/DEVICES-PLAN.md 4) */      /* (its modulators, and its mappings, which follow their slots: 1.2) */      /* (and its MIDI effects: docs/DEVICES-PLAN.md 1.1) */     /* path, dname: the instrument a MULTI plays, and what it is called; of any other instrument, nothing */
 typedef struct { uint8_t na; fd_arr arr[FD_NARR]; uint16_t napt; fd_apt apt[FD_NAPT]; } fd_tl;      /* a track's timeline, kept for undo */
-static struct { char what[24]; int8_t t, c, ps, pb, qs; float bpm; fd_clip snap; fd_chain chain; fd_tl tl; } U[NUNDO];       /* (c -7: the tempo, as bpm: a TAP's, docs/DEVICES-PLAN.md 9.17 #13) */       /* c -1: the chain, not a clip; -2: a kit's pad, kept by cmd.c as its ps; -3: a pad's step given up, which does nothing; -4: pads ps and pb changed places; -6: a place's sound kept as ps, and clip pb given it (docs/M0-AUDIT.md 132) */
+static struct { char what[24]; int8_t t, c, ps, pb, qs, kv; uint8_t j; uint16_t rp; float bpm; fd_clip snap; fd_chain chain; fd_tl tl; } U[NUNDO];       /* (c -7: the tempo, as bpm: a TAP's, docs/DEVICES-PLAN.md 9.17 #13) */       /* c -1: the chain, not a clip; -2: a kit's pad, kept by cmd.c as its ps; -3: a pad's step given up, which does nothing; -4: pads ps and pb changed places; -6: a place's sound kept as ps, and clip pb given it (docs/M0-AUDIT.md 132) */
 __attribute__((weak)) void u_pads_swap(int t, int a, int b) { (void)t, (void)a, (void)b; }
 __attribute__((weak)) void u_pad_swap(int ps) { (void)ps; }
 __attribute__((weak)) void u_pad_drop(int ps) { (void)ps; }
@@ -1941,12 +1942,22 @@ static int u_room(const char *what, int t, int c)
         u_n--;
     }
     snprintf(U[u_n].what, sizeof U[u_n].what, "%s", what);
-    U[u_n].t = (int8_t)t, U[u_n].c = (int8_t)c;
+    U[u_n].t = (int8_t)t, U[u_n].c = (int8_t)c, U[u_n].j = 0, U[u_n].rp = 0;
     return u_n;
 }
 void u_push(const char *what, int t, int c)
 {
     U[u_room(what, t, c)].snap = P.t[t].clip[c];
+    u_n++, u_r = 0;
+}
+/* A Record pass (docs/mockups/arm/NOTES.md): clip c of track t as it was before the pass first wrote into it. Every
+ * clip one pass writes into is one step of undo with the others: a step joined to the one before it if that one is
+ * this pass's too (j), so undo and redo take them all at once */
+void u_push_rec(int t, int c, int pass)
+{
+    const int join = u_n > 0 && !u_r && U[u_n - 1].rp == (uint16_t)pass && pass;
+    const int i = u_room("RECORD", t, c);
+    U[i].snap = P.t[t].clip[c], U[i].rp = (uint16_t)pass, U[i].j = (uint8_t)(join && i > 0);
     u_n++, u_r = 0;
 }
 void u_clear(void)
@@ -2110,6 +2121,60 @@ static void qs_swap(int i)                              /* the track's sequences
     QSN[q] = qs_tmp;
 }
 
+/* A kit's swap between STEP and LANES (the owner, audit 183): one undo takes back the sequencer and every value the
+ * swap copied, its clips' steps' and notes' chance, condition and ratchet. Kept in a few places shared by the
+ * journal's steps, as QUARTET's sequences are; a step whose place a newer one needed takes back the sequencer alone.
+ * U[].kv: -1 none; else the place */
+#define NKV 4
+static struct { uint8_t nv[FD_NCA][FD_NN][3], tv[FD_NCA][FD_NS][3]; } KVN[NKV];
+static void kv_xchg(uint8_t *a, uint8_t *b) { const uint8_t x = *a; *a = *b, *b = x; }
+static void kv_swap(int i)                              /* the track's values and the place's change places */
+{
+    fd_track *k = &P.t[U[i].t];
+    const int q = U[i].kv;
+    int c, j;
+    if (q < 0)
+        return;
+    for (c = 0; c < FD_NCA; c++) {
+        for (j = 0; j < FD_NN; j++)
+            kv_xchg(&k->clip[c].n[j].nch, &KVN[q].nv[c][j][0]), kv_xchg(&k->clip[c].n[j].cond, &KVN[q].nv[c][j][1]), kv_xchg(&k->clip[c].n[j].nrt, &KVN[q].nv[c][j][2]);
+        for (j = 0; j < FD_NS; j++)
+            kv_xchg(&k->clip[c].t[j].chance, &KVN[q].tv[c][j][0]), kv_xchg(&k->clip[c].t[j].cond, &KVN[q].tv[c][j][1]), kv_xchg(&k->clip[c].t[j].ratch, &KVN[q].tv[c][j][2]);
+    }
+}
+void u_join_kit_values(void)                            /* the newest step, a chain's: the kit's values as they are join it */
+{
+    int i, q, used = 0;
+    fd_track *k;
+    if (!u_n || u_r || U[u_n - 1].c != -1)
+        return;
+    for (i = 0; i < u_n - 1; i++)
+        if (U[i].c == -1 && U[i].kv >= 0)
+            used |= 1 << U[i].kv;
+    for (q = 0; q < NKV && used >> q & 1; q++)
+        ;
+    if (q == NKV) {                                     /* every place is held: the oldest step that holds one lets it go */
+        for (i = 0; i < u_n - 1; i++)
+            if (U[i].c == -1 && U[i].kv >= 0) {
+                q = U[i].kv, U[i].kv = -1;
+                break;
+            }
+        if (q == NKV)
+            return;
+    }
+    k = &P.t[U[u_n - 1].t];
+    {
+        int c, j;
+        for (c = 0; c < FD_NCA; c++) {
+            for (j = 0; j < FD_NN; j++)
+                KVN[q].nv[c][j][0] = k->clip[c].n[j].nch, KVN[q].nv[c][j][1] = k->clip[c].n[j].cond, KVN[q].nv[c][j][2] = k->clip[c].n[j].nrt;
+            for (j = 0; j < FD_NS; j++)
+                KVN[q].tv[c][j][0] = k->clip[c].t[j].chance, KVN[q].tv[c][j][1] = k->clip[c].t[j].cond, KVN[q].tv[c][j][2] = k->clip[c].t[j].ratch;
+        }
+    }
+    U[u_n - 1].kv = (int8_t)q;
+}
+
 void u_push_chain_clip(const char *what, int t, int c)
 {
     u_push_chain(what, t);
@@ -2119,7 +2184,7 @@ void u_push_chain(const char *what, int t)
 {
     const int i = u_room(what, t, -1);
     chain_take(&P.t[t], &U[i].chain);
-    U[i].qs = -1, U[i].ps = 0;                          /* (ps: one more than a clip kept with the chain, or 0) */
+    U[i].qs = -1, U[i].ps = 0, U[i].kv = -1;            /* (ps: one more than a clip kept with the chain, or 0) */
     if (P.t[t].type == TY_SYNTH && (P.t[t].engine == EN_QUARTET || qs_any(&P.t[t]))) {    /* QUARTET's sequences go with the step (Phase 1 ruling) */
         const int q = qs_any(&P.t[t]) ? qs_slot() : -2;
         if (q >= 0)
@@ -2166,6 +2231,7 @@ static const char *u_swap(int i)
         chain_put(&P.t[U[i].t], &U[i].chain);
         U[i].chain = now;
         qs_swap(i);
+        kv_swap(i);
         if (U[i].ps > 0) {                              /* a clip changed with the chain: a bake after the MIDI effects (docs/mockups/midifx/NOTES.md 1) */
             fd_clip *live = &P.t[U[i].t].clip[U[i].ps - 1];
             u_tmp = *live, *live = U[i].snap, U[i].snap = u_tmp;
@@ -2181,16 +2247,22 @@ static const char *u_swap(int i)
 
 const char *u_undo(void)
 {
+    const char *w;
     if (!u_n)
         return 0;
-    u_n--, u_r++;
-    return u_swap(u_n);
+    do                                                  /* (a step joined to the one before it goes with it) */
+        u_n--, u_r++, w = u_swap(u_n);
+    while (u_n && U[u_n].j);
+    return w;
 }
 
 const char *u_redo(void)
 {
+    const char *w;
     if (!u_r)
         return 0;
-    u_r--;
-    return u_swap(u_n++);
+    do
+        u_r--, w = u_swap(u_n++);
+    while (u_r && U[u_n].j);
+    return w;
 }

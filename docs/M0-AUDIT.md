@@ -9836,3 +9836,106 @@ Asked of the owner, and answered:
 - FM: answered 13 December 2026, keep FM. FM and FM TONE both stay; `make fmtone-test` keeps the measurement.
 
 `make check`: all passed.
+
+## 183. The owner's answers to audits 178 to 181
+
+Ten questions from 178 to 181, answered 13 December 2026 and passed on by the lead. Three are kept as built, six
+changed, one comes back. On engine-rework from 39678d1 (beta-16); nothing committed.
+
+| Answer | Built | The test, and what it measures |
+| --- | --- | --- |
+| 1. The narrow top bar (178) | Where the key and the scale do not fit as two buttons, the one button shows the key's note alone, 22 dots wide, so it no longer reaches LISTEN; the scale stays in its list, in the tip and in the words said. | On the page at 480 dots (960 wide): FILL its sign, the key "C" alone. Measured by the layout's own numbers, at 640 dots with the Move attached the button (442 to 464) still reaches LISTEN (from 449) by 15 dots, as the 22-dot key and scale button did: key alone does not make the room. Back as a question (below). |
+| 2. FOLLOW while the arrangement plays (178) | Kept as built. FOLLOW's tip now says so: "In the session only: while the arrangement plays the clip, FOLLOW does nothing." | Read on the page. |
+| 3. PASTE OVER IT of an empty slot (178) | Kept as built. | |
+| 4. PASTE HERE on another track (179) | Laid as an own copy of the clip on that track, notes and all: ARR_LAY's pad names the track the clip is of. An audio track's item is still pasted on its own track only (its clip is a sound of that track), said so. Its tip and words say "its own copy". | `seqtest`: track 2's clip 1 laid on track 3 plays slot 17 there, its notes those of track 2's clip (1 of 1), track 2's clip as it was, and one undo takes item and copy back. On the page: SUB 3 of BASS pasted on LEAD at bar 10, said "SUB 3 OF BASS IS PASTED AT BAR 10, ITS OWN COPY ON LEAD." |
+| 5. The lower lanes' height (179) | The handle is the lane's upper edge, the edge that moves as the lane grows upward from the panel's foot. | On the page: lane 1's tip says "Drag its upper edge up for more height"; dragged 20 dots up from its upper edge, that edge followed and the lane is 42 dots tall (was 22). |
+| 6. Dim later rounds of an item that starts part way in (179) | Each later round is drawn where it is heard: `off` steps to the left of a whole round, and what would fall over the first round (drawn as ever) is not drawn. | On the page: SUB 1's item split at bar 3 and a half, so its second part starts 8 steps into the one-bar clip and is 24 steps long. Its notes of steps 9 to 16 come round again at columns 17 to 24, each 8 to the right of where the first round draws it (step 9's at column 17); nothing falls over the first round. |
+| 7. GRID and zoom (179) | Kept by the project: ARR_GRID (117), a file key `agrid` [grid, zoom], no step of undo; the page reads them from the engine. A project from before opens at BAR and the first zoom (a bar 24 dots wide). GRID's tip says it is kept with the project. | `seqtest`: saved at 1/8 and the third zoom, read back 3 and 2; a file without the key, 0 (BAR) and 1. `web/test.mjs`: a new project gives the page grid 0 and zoom 1; ARR_GRID 1/8 and the third, 3 and 2. On the page: GRID 1/8 and the zoom in hold, said as "THE TIMELINE'S GRID: 1/8." and "A BAR IS 48 DOTS WIDE." |
+| 8. TUMBLE / arp items entered part way (179) | Kept as built. | |
+| 9. A STEP/LANES swap's undo (180) | One undo takes back the sequencer and every value the swap copied; redo puts them back. The values (each clip's notes' and steps' chance, condition and ratchet, 245 KB a kit) are kept in four places shared by the journal's steps, as QUARTET's sequences are: a fifth swap takes the oldest step's place, and that step then takes back the sequencer alone. | `seqtest`: a note's own ratchet less one under STEP 0, swapped to LANES 2, one undo 0 with the sequencer STEP again, redone 2. |
+| 10. Pads with chances of their own (180) | As the owner put it from the Deluge: when exactly two pads on a step have chances of their own that add to 100, one draw chooses which of the two plays, each as often as its chance, and each still by its condition; otherwise each has its own luck. A pad on the step's values, which falls with the step's one draw as before, or on a lane with its own playhead, is not one of the two. Old projects are as they were: no pad had a chance of its own before 180. Said in CHANCE's tip and help under LANES. | `seqtest`, 200 times round: 30 and 70, pad 1 55 and pad 2 145, never both, never neither; 30 and 60, each its own luck, both 34 and neither 51 (expected 36 and 56). The golden renders are as recorded. |
+| 11. Which track records routed notes (181) | Not built: it comes back (below). | |
+
+Found while checking it on the page: ARR_GRID's line was put in `core/cmd.def` above ARR_VIEW's, and the commands'
+end is one past the file's last line, so the page's list of commands stopped at 116 and its GRID and zoom did
+nothing (the C tests, which name the command, passed). It is the file's last line now, and `web/test.mjs` checks it
+through the page's own calls.
+
+Back for the owner:
+- Answer 1 does not make the room it asks for. At 640 dots with the Move attached, LISTEN starts at dot 449 and the
+  key's button, even as one note, runs from 442 to 464: 15 dots over it, as the key and scale button did (it was
+  already cut to 22 dots there). Without the Move there is no LISTEN and nothing overlaps; with it nothing overlaps
+  from 657 dots (683 while LISTEN is on). What should give way under 657: the key button hidden (the key then only
+  in the clip editor), the views' words shorter still, or FILL's sign moved?
+- Answer 11 asks for "any track with record armed on the track", as in Live. Feverdream has no record arm on a
+  track. Today there is one Record for the project (RECORD, the top bar's button and the Move's): while it is on and
+  the clock runs, what is played is written into the chosen track's playing clip, and routed notes are recorded by the
+  chosen track only; an audio track records sound into a clip it is told to (AUDIO_REC), which is not an arm. The
+  answer needs: an arm on each track (a button in its header and on the mixer, a key on the Move, kept with the
+  project or not), what Record does when no track is armed (the chosen one, as now, or nothing), whether arming one
+  track lets the others go (Live's arm is exclusive unless several are chosen), and whether MIDI from outside and the
+  Move's pads then play the armed tracks or the chosen one. Which of these?
+- Answer 10 for more than two pads: the plain reading built pairs exactly two. Three pads whose own chances add to
+  100 (as 20, 30 and 50) each have their own luck as built; so do two pairs on one step (as 30 and 70, 40 and 60) and
+  two of three that add to 100 (as 30, 70 and 50). Should three or more that add to 100 share one draw (one of them
+  plays), and should two pairs each choose one?
+
+`make check`: all passed.
+
+## 184. The owner's answers to audit 183
+
+Three questions from 183, answered 13 December 2026 and passed on by the lead: two built, and the record arm waits
+for its mock-up (routed notes stay on the chosen track until then; nothing built for it). Nothing committed.
+
+| Answer | Built | The test, and what it measures |
+| --- | --- | --- |
+| 1. The narrow top bar | The key's button leaves the bar wherever it would come within 2 dots of what is right of it: LISTEN with the Move attached, under 657 dots (683 while LISTEN is on), or the views without it, under 603 (the page is never narrower than 640, so there it stays). The key and the scale are always in the EDIT menu too: KEY AND SCALE, with the key and scale in its name, opens the same two lists, its tip says what it is, and a choice is said ("THE KEY'S NOTE: C#."). | By the layout's own numbers: with the Move, LISTEN starts at the width less 191 (less 217 while on) and the button ends at 464, so it shows from 657 (683) and not under. On the page at 640 dots: the button "C" in the bar; EDIT, KEY AND SCALE: C MINOR, NOTE, C#: the bar shows C# and it is said. |
+| 2. Three or more pads | Any set of pads on one step whose own chances add to exactly 100 shares one draw: exactly one of them plays, as often as its chance; every other pad has its own luck. Where more than one set could add to 100, all have their own luck (not answered; below). A pad on the step's values, on a lane of its own playhead, or at a chance of 0 or 100 is in no set: 0 never plays and 100 always does, whatever the draw. Help and CHANCE's tip say so. | `seqtest`, 200 times round (201 visits): 20, 30 and 50: 39, 63 and 99 plays, exactly one each visit; 30 and 70 with a third at 50: 54 and 146, never both, the third 103 on its own luck; 30, 70, 40 and 60 (two sets): 60, 149, 71, 118, more than one in 142 visits, each its own luck. The two-pad test of 183 is as it was. |
+| 3. Record arm | Not built: the lead is drawing a mock-up. | |
+
+A timing test of `seqtest` (eightfold ratchets) once found a block of 7.9 ms while the machine was loaded (load 4.5);
+run again, 260 us, as before. Nothing of it changed.
+
+Back for the owner, the case answer 2 leaves:
+- Where more than one set of pads on a step could add to 100, which share a draw? As built, none: each has its own
+  luck. The cases: two sets apart (30 and 70, 40 and 60: all four add to 200); sets that share a pad (20, 30, 50 and
+  50: 20 + 30 + 50 either fifty); and one set inside another (10, 20, 30, 40 and 60: 40 + 60, or 10 + 20 + 30 + 40,
+  others too). A rule to ask: "each pad goes with the first set that adds to 100, in the order the pads are numbered,
+  and a pad left over has its own luck", or "sets apart each share their own draw; where sets share a pad, own luck".
+  Which, or another?
+
+`make check`: all passed.
+
+## 185. Record arm for each track (docs/mockups/arm/NOTES.md)
+
+The mock-up drawn after audit 183's answer on routed notes, approved by the owner on 13 December 2026 ("Record arm
+mockup looks good. Approved"), with its four open points decided as recommended: the keys, pads and an outside
+keyboard play the chosen track only; an audio track takes no Shift-arm yet, and Shift on its button says why; a track
+with no clip playing writes nothing, said once as Record goes on; the Move is not designed, the engine obeys the arms a
+project carries and the Move arms the chosen track only. Built in the engine and the page. Nothing committed.
+
+| The mock-up | Built | The test, and what it measures |
+| --- | --- | --- |
+| The chosen track is always armed; Shift and a click on another track's arm button arms it as well, or takes it off, and chooses nothing; a plain click chooses, as before; an arm stays when another track is chosen | A new command, TRACK_ARM (118): a bit a track in the project (`arm`), no step of undo. The page: the session strip's arm button and the arrangement's (below) take Shift and a click; a plain click chooses the track. The engine tells the page each arm beside the track's mute (its sixth number, 2). | `seqtest`: with track 3 armed as well and track 6 then chosen, tracks 3, 4 and 6 are armed and track 1 (chosen before) is not; track 4 taken off with a 0, it is not. On the page: Shift and a click on KEYS: lit in its green (75,210,107 across the button), "KEYS IS ARMED AS WELL: RECORD WRITES TO IT."; again: "KEYS IS NO LONGER ARMED." |
+| While Record is on every armed track writes into its own playing clip the notes played on it and those routed to it; a track not armed writes nothing | The engine's recorder asks whether the track is armed (`q_armed`), for a note played on it and for one that reaches it through ROUTES. Before, a routed note was written by the chosen track only, and a note played on any track with a clip playing was written. | `seqtest`, track 2 playing three notes routed to tracks 3 and 4, track 1 chosen, two bars recorded: chosen only, 0 and 0 notes written; track 3 armed as well, 3 and 0; both armed, 3 and 3. |
+| One Record pass is one step of undo, for every track it wrote on | Each clip a pass writes into is kept for undo before its first note (`u_push_rec`), named RECORD; the clips of one pass are joined, so undo and redo take them together. Before, recorded notes were no step of undo of their own. | `seqtest`: both armed, one undo (named RECORD): 0 and 0; one redo: 3 and 3. |
+| Armed buttons lit in their track's colour, red while Record is on | The session strip's arm button: lit for the chosen track and every track armed as well, red while Record is on. | On the page, Record on: KIT and KEYS 239,75,63 (red), BASS unlit. |
+| The arrangement's track list gets the button after S; the list 13 dots wider (135), the timeline 13 later; GRID and zoom stay right | As drawn: the arm button 12 by 11 after S, the lanes' fold button moved 13 right, the list 135 wide. | On the page, ARRANGE with Record on: KIT and KEYS red after S, the other six their dots, the timeline from 135. |
+| Kept with the project; an old project opens with no arm but the chosen track's | Saved as `"arm":n`; a file without it reads 0. | `seqtest`: saved with track 3 armed and read back, 4; the same file without `"arm"`, 0. |
+| Words: "KEYS IS ARMED AS WELL: RECORD WRITES TO IT." and "KEYS IS NO LONGER ARMED."; the Info box's help: click to choose and arm, Shift and click to arm as well | As written. The button's tip, shown in the Info box: whether it is armed, then "Click to choose and arm it; Shift and click to arm it as well". Record's tip says a track armed as well writes what reaches it. | On the page, as above. |
+| Open 2: an audio track takes no Shift-arm; Shift on its button says why | Refused by the engine ("An audio track is not armed as well yet: it records sound while it is the chosen track"); the page sends nothing and says, with the track's name, "… IS AN AUDIO TRACK: IT IS NOT ARMED AS WELL YET. IT RECORDS SOUND WHILE IT IS THE CHOSEN TRACK." | `seqtest`: refused. `web/test.mjs`: refused, with those words. |
+| Open 3: no clip playing, nothing written, said once as Record goes on | Record put on from the page names the armed tracks that play no clip and have none waiting to start. | On the page, the clock stopped, KEYS armed: "RECORD IS ON. KIT AND KEYS PLAY NO CLIP, SO THEY WRITE NOTHING." |
+| Open 4: the Move | Nothing on the Move changed: it arms the chosen track only, and the engine there obeys the arms a project carries. | |
+
+`web/test.mjs` has a new test: a track muted and armed reads 3 on its sixth number, both off 0. One older test played
+a loop key on a track it had not chosen and expected it recorded: under the rule above only an armed track writes, so
+the test now chooses the track first; it passes as before. The page's own copy of a track's sixth number (js/view.js)
+now keeps the engine's arm beside its mute. `cmdtest`'s session sends TRACK_ARM, so it still reaches every command.
+
+Back for the owner, one case the mock-up does not draw:
+- Shift and a click on the chosen track's own arm button. As built it puts on, or takes off, the same "armed as well"
+  as on any other track: the button looks the same either way (the chosen track is armed), and the words say what
+  changed: "KIT STAYS ARMED WHEN ANOTHER TRACK IS CHOSEN." or "KIT IS ARMED WHILE IT IS THE CHOSEN TRACK ONLY." The
+  alternative: it does nothing there and says the chosen track is always armed. Which?
+
+`make check`: all passed.

@@ -696,7 +696,7 @@ export default {
   "JUNE/VEL": "Sets how much velocity changes the level. At 0% every note plays at the same level, as on the original; at 100% soft notes are much quieter. INIT starts at 30%: a hard key a little louder.",
   "JUNE/Vibrato": "Sets how far the LFO moves the pitch of all six voices, up to an octave either way at 100%. The control is squared, so low values give a gentle vibrato; it waits for the LFO's DELAY.",
   "LANES/AMOUNT": "Sets the Function's number, from -32 to 32: steps to leap (negative goes back), the step or bar to jump to, or how many times to play the step.",
-  "LANES/CHANCE": "Sets the chance the step plays each time it comes round, from 1% to 100%. It is drawn after the step's Condition.",
+  "LANES/CHANCE": "Sets the chance the step plays each time it comes round, from 1% to 100%. It is drawn after the step's Condition. When pads on a step have chances of their own that add to exactly 100, as 30 and 70, or 20, 30 and 50, they share one draw: exactly one of them plays each time, as often as its chance. Every other pad has its own luck, and so do all of them where more than one set could add to 100 (as 30, 70, 40 and 60).",
   "LANES/CONDITION": "Sets when the step plays: A:B on pass A of every B, Fill in fill mode, Pre and Nei after a step played, 1st on the first pass. A lane with its own length, rate or direction ignores it.",
   "LANES/DIRECTION": "Chooses how the playhead moves: forward, reverse, back and forth, or random. A lane given its own direction in the Clip tab keeps that.",
   "LANES/FEEL": "Chooses straight or triplet steps. Triplet makes each step a third longer, three to a beat, and skips every fourth step.",

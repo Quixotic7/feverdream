@@ -679,7 +679,7 @@ int fd_cmd_plays(const fd_cmd *k)
     switch (k->op) {
     case FC_PAD: case FC_PLAY: case FC_LAUNCH: case FC_SCENE: case FC_STOP_ALL: case FC_FILL: case FC_AUDITION: case FC_PARAM_SET:
     case FC_TEMPO: case FC_TRACK_MUTE: case FC_TRACK_SOLO: case FC_PAD_SELECT: case FC_TRACK_CHOOSE: case FC_DEVICE_CHOOSE:
-    case FC_PAD_MUTE: case FC_PAD_SOLO:
+    case FC_PAD_MUTE: case FC_PAD_SOLO: case FC_TRACK_ARM:
         return 1;
     default:
         return 0;
@@ -1271,6 +1271,8 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
     case FC_RECORD:
         if (!k->a)
             rl_end();
+        else if (!Q.rec)
+            q_rec_pass();
         Q.rec = k->a != 0;
         break;
     case FC_FILL:
@@ -2965,6 +2967,7 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
             q_hush(t);                                  /* nothing of the old one rings on */
             if (P.t[t].type == TY_KIT && (seq == SQ_LANES) != (P.t[t].seq == SQ_LANES)) {     /* a kit between STEP and LANES: one set a step, or a pad's own (docs/mockups/lanes/NOTES.md) */
                 int c2;
+                u_join_kit_values();                    /* one undo takes back the values copied too (the owner, audit 183) */
                 for (c2 = 0; c2 < FD_NCA; c2++)
                     if (P.t[t].clip[c2].used) {
                         if (seq == SQ_LANES)
@@ -3820,10 +3823,22 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
     }
     case FC_ARR_LAY: {                                  /* (an own clip's item pasted: a clip of its own too) */
         int cl = k->d;
-        if (k->d < 0 || k->d >= FD_NCA || k->b < 1 || k->a < 0 || (k->d >= FD_NC && !P.t[t].clip[k->d].used))
+        const int from = k->pad >= 0 && k->pad < FD_NT && k->pad != t ? k->pad : t;     /* pad: the track the clip is of, pasted onto another (the owner, audit 183) */
+        if (k->d < 0 || k->d >= FD_NCA || k->b < 1 || k->a < 0 || ((k->d >= FD_NC || from != t) && !P.t[from].clip[k->d].used))
             return refuse(r, "No such clip, or no length");
+        if (from != t && (P.t[from].type == TY_AUDIO || P.t[t].type == TY_AUDIO))
+            return refuse(r, "An audio track's item is pasted on its own track");
+        if (from != t && m_own_slot(&P.t[t]) < 0)
+            return refuse(r, "No room for another clip of its own: a track has 64");
         u_push_arr("LAY ITEM", t);
-        if (cl >= FD_NC && (cl = m_own_copy(&P.t[t], cl)) < 0)
+        if (from != t) {                                /* another track's: an own copy here, notes and all */
+            cl = m_own_slot(&P.t[t]);
+            P.t[t].clip[cl] = P.t[from].clip[k->d];
+            P.t[t].clip[cl].used = 1;
+            P.t[t].clip[cl].src = (uint8_t)(k->d < FD_NC ? k->d : P.t[from].clip[k->d].src);
+            if (!P.t[t].clip[cl].name[0])
+                snprintf(P.t[t].clip[cl].name, sizeof P.t[t].clip[cl].name, "CLIP %d", P.t[t].clip[cl].src + 1);
+        } else if (cl >= FD_NC && (cl = m_own_copy(&P.t[t], cl)) < 0)
             return refuse(r, "No room for another clip of its own: a track has 64");
         if (cl != k->d)
             touch_clip(t, cl);
@@ -3833,6 +3848,21 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
     }
     case FC_ARR_EDIT:
         return arr_edit(t, k->a, k->b, k->d, r);
+    case FC_ARR_GRID:                                   /* the arrange view's GRID and zoom: kept with the project, no step of undo (the owner, audit 183) */
+        if (k->a < -1 || k->a > 4 || k->b < -1 || k->b > 3)
+            return refuse(r, "No such grid or zoom");
+        if (k->a >= 0) P.agrid = (uint8_t)k->a;
+        if (k->b >= 0) P.azoom = (uint8_t)k->b;
+        touch_project();
+        break;
+    case FC_TRACK_ARM:                                  /* armed as well, or not: kept with the project, no step of undo (docs/mockups/arm/NOTES.md) */
+        if (k->a && P.t[t].type == TY_AUDIO)
+            return refuse(r, "An audio track is not armed as well yet: it records sound while it is the chosen track");
+        if (k->a) P.arm |= (uint8_t)(1u << t);
+        else P.arm &= (uint8_t)~(1u << t);
+        r->result = P.arm;
+        touch_project();
+        break;
     case FC_ARR_VIEW: {                                 /* how a track's lanes show on the timeline: kept with the project, no step of undo */
         fd_track *tr = &P.t[t];
         if (k->a == 0) {                                /* folded away, or shown: a track that shows none shows LEVEL */

@@ -503,6 +503,8 @@ typedef struct fd_project {
     char name[24];
     float bpm, master;
     uint8_t root, scale, metro, speech;
+    uint8_t arm;                /* tracks armed as well, a bit a track (docs/mockups/arm/NOTES.md): the chosen track is always armed besides */
+    uint8_t agrid, azoom;       /* the arrange view's GRID (0 BAR, 1 HALF BAR, 2 BEAT, 3 1/8, 4 1/16) and zoom (0 to 3, 1 the first): the project's (the owner, audit 183) */
     uint8_t launch;             /* when a clip, a scene, a track's stop and STOP ALL take effect: LAT_* (docs/mockups/session/NOTES.md 1) */
     uint8_t ctlch;              /* the control channel, 1..16: MIDI from outside on it plays the chosen track, whatever the tracks' MIDI From says */
     uint8_t col;                /* its colour, 0 to 15 (FD_PROJ_RGB), for a host that shows projects in colours (docs/M0-AUDIT.md 99) */
@@ -697,7 +699,9 @@ void m_note_name(int pitch, char out[8]);
  * of devices (its sequencer's kind, its instrument, its effects, their ids) as it was before one was added, taken
  * out, swapped or moved */
 void u_push(const char *what, int t, int c);
+void u_push_rec(int t, int c, int pass);              /* a Record pass's clip as it was: the pass's clips are one step of undo (docs/mockups/arm/NOTES.md) */
 void u_push_chain(const char *what, int t);
+void u_join_kit_values(void);                           /* a kit's STEP/LANES swap: its values join the chain's step just kept (audit 183) */
 void u_push_chain_clip(const char *what, int t, int c); /* .. and clip c with it, one step */
 void u_push_tempo(const char *what);                    /* the tempo kept, as one step of undo */
 void u_push_launch(const char *what);                   /* the project's LAUNCH AT kept, as one step of undo */
@@ -1329,6 +1333,8 @@ int q_capture_take(int t, int c, uint8_t *out, int max);   /* the notes played b
 int q_capture_write(int t, int c, const uint8_t *in, int n);    /* such records written into the clip; how many notes */
 int q_capture_n(int t);                                 /* how many are kept for it */
 void q_capture_clear(void);                             /* all of them forgotten */
+int q_armed(int t);                                     /* track t is armed: the chosen one, or one armed as well (docs/mockups/arm/NOTES.md) */
+void q_rec_pass(void);                                  /* Record goes on: a new pass, one step of undo for every clip it writes into */
 void q_rec_quant(int on);                               /* notes recorded and captured are put on their steps exactly */
 void q_pad(int t, int pitch, int vel);                  /* a pad: sounds, and is recorded while Record is on */
 /* a sequencer's way to start a note: at that tick, for len ticks. clip and step say whose locks it takes (-1: none) */

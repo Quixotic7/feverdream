@@ -61,6 +61,22 @@ function engine() {
   const takes = WebAssembly.Module.imports(wasm).map((i) => i.module + "." + i.name).sort().join(" ");
   ok("the module takes nothing from outside but the six calls for devices from outside", takes === "env.fd_ext_free env.fd_ext_fx env.fd_ext_meter env.fd_ext_new env.fd_ext_note env.fd_ext_render", takes);
 }
+{ // the arrange view's GRID and zoom are the project's (the owner, audit 183): the page reads them from the state's eighth number
+  const x = engine(), bits = () => { const v = x.state()[8] | 0; return [(v >> 15) & 7, (v >> 18) & 3]; }, b0 = bits();
+  x.w_arrgrid(3, 2);
+  const ok1 = x.last.ok, b1 = bits();
+  ok("GRID and zoom: kept by the engine and shown to the page", b0[0] === 0 && b0[1] === 1 && ok1 && b1[0] === 3 && b1[1] === 2, `new: grid ${b0[0]}, zoom ${b0[1]}; set to 1/8 and the third: ${ok1 ? "" : "refused (" + x.last.err + "), "}grid ${b1[0]}, zoom ${b1[1]}`);
+}
+{ // record arm for each track (docs/mockups/arm/NOTES.md): a track armed as well rides on its mute number, as the page reads it (tr: mute & 1, arm >> 1)
+  const x = engine(), num = (t) => x.state()[16 + t * 20 + 6] | 0;
+  x.w_mute(2, 1); x.w_arm(2, 1);
+  const on = num(2), ok1 = x.last.ok;
+  x.w_mute(2, 0); x.w_arm(2, 0);
+  const off = num(2);
+  x.w_tracktype(5, 3); x.w_arm(5, 1);
+  const aud = x.last.ok, why = x.last.err || "";
+  ok("ARM: a track armed as well is shown to the page beside its mute; an audio track is refused", ok1 && on === 3 && off === 0 && !aud && /audio track/i.test(why), `muted and armed: ${on} (3), both off: ${off} (0); an audio track: ${aud ? "armed" : "refused, " + why.toLowerCase()}`);
+}
 { // the demo plays, stays in range and leaves headroom
   const x = engine();
   x.w_scene(1);
@@ -770,6 +786,7 @@ const KICK = [0, 8], SNARE = [4, 12], HAT = [2, 6, 10, 14];
   x.w_pad(t, 41, 100); x.play(60); const key = view();
   x.w_pad(t, 44, 100); x.play(60); const span = view();
   x.w_pad(t, 44, 0); x.w_pad(t, 41, 0); x.w_pad(t, 60, 0); x.play(30);
+  x.w_tracksel(t);                                    // (only an armed track writes, and the chosen one is: docs/mockups/arm/NOTES.md)
   x.w_rec(1); x.w_pad(t, 43, 100); x.play(20); x.w_pad(t, 43, 0); x.w_rec(0);
   const recd = JSON.stringify(clipOf(M(), t, bare).notes);
   ok("a loop key played with Record on is written into the playing clip as its note", clipOf(M(), t, bare).notes.length === 1 && recd.includes("43"), "the clip's notes: " + recd.slice(0, 120));

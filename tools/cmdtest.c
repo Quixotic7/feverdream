@@ -267,6 +267,8 @@ static void session(void)
     C(FC_NOTE_TOGGLE, 2, FD_NC, 3, 70, 0, 0);
     C(FC_ARR_EDIT, 2, -1, 400, 4, 0, 0);
     C(FC_ARR_EDIT, 2, -1, 416, 7, 0, 0);
+    C(FC_ARR_GRID, -1, -1, 2, 3, 0, 0);                 /* .. the arrange view's GRID and zoom (audit 183) */
+    C(FC_TRACK_ARM, 2, -1, 1, 0, 0, 0);                 /* .. a track armed as well (docs/mockups/arm/NOTES.md) */
     C(FC_ARR_VIEW, 1, -1, 0, 0, 0, 0);                  /* .. and how a track's lanes show: shown, PAN too, LEVEL taller */
     C(FC_ARR_VIEW, 1, -1, 1, 1, 1, 0);
     C(FC_ARR_VIEW, 1, -1, 2, 0, 36, 0);

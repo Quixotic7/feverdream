@@ -246,8 +246,8 @@ static void write_head(FILE *f, const fd_project *p)
     if (p->col)
         fprintf(f, ",\"col\":%d", p->col & 15);
     fprintf(f, ",\"midi\":2,\"ctlch\":%d", p->ctlch ? p->ctlch : 16);     /* (MIDI From and Monitor for notes, as Live's: a file without it is read as before) */
-    fprintf(f, ",\"bpm\":%.2f,\"master\":%.4f,\"root\":%d,\"scale\":%d,\"metro\":%d,\"launch\":%d,\"speech\":%d,\"trk\":%d,\"loop\":[%u,%u],\"nextid\":%u,\n\"devices\":[", (double)p->bpm,
-            (double)p->master, p->root, p->scale, p->metro, p->launch, p->speech, p->trk, (unsigned)p->loop_a, (unsigned)p->loop_n, (unsigned)p->next_id);
+    fprintf(f, ",\"bpm\":%.2f,\"master\":%.4f,\"root\":%d,\"scale\":%d,\"metro\":%d,\"launch\":%d,\"agrid\":[%d,%d],\"arm\":%d,\"speech\":%d,\"trk\":%d,\"loop\":[%u,%u],\"nextid\":%u,\n\"devices\":[", (double)p->bpm,
+            (double)p->master, p->root, p->scale, p->metro, p->launch, p->agrid, p->azoom, p->arm, p->speech, p->trk, (unsigned)p->loop_a, (unsigned)p->loop_n, (unsigned)p->next_id);
     for (i = 0; i < n; i++) {
         fprintf(f, "%s\n", i ? "," : "");
         write_dev(f, &in[i], 0, -1, 0);
@@ -1554,6 +1554,12 @@ static int parse(fd_project *p, char *text, long sz)
     p->bpm = (float)jnum(root, "bpm", 120), p->master = (float)jnum(root, "master", 0.8);
     p->root = (uint8_t)jnum(root, "root", 0) % 12, p->scale = (uint8_t)jnum(root, "scale", 1) % FD_NSCALE;
     i = (int)jnum(root, "launch", LAT_BAR), p->launch = (uint8_t)(i >= 0 && i < LAT_N ? i : LAT_BAR);       /* (a file before it: NEXT BAR, as the page launched then) */
+    {                                                   /* the arrange view's GRID and zoom; a file before them: BAR and the first zoom */
+        double gz[2] = { 0, 1 };
+        jarr(jget(root, "agrid"), gz, 2);
+        p->agrid = (uint8_t)(gz[0] >= 0 && gz[0] <= 4 ? gz[0] : 0), p->azoom = (uint8_t)(gz[1] >= 0 && gz[1] <= 3 ? gz[1] : 1);
+    }
+    p->arm = (uint8_t)jnum(root, "arm", 0);           /* tracks armed as well; a file before them: none but the chosen track */
     p->metro = (uint8_t)jnum(root, "metro", 0), p->speech = (uint8_t)jnum(root, "speech", 0) % 3;
     g_midi_old = jnum(root, "midi", 0) < 2;
     i = (int)jnum(root, "ctlch", 16), p->ctlch = (uint8_t)(i >= 1 && i <= 16 ? i : 16);
