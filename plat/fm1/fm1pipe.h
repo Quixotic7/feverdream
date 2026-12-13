@@ -27,5 +27,6 @@ int fm1pipe_page_out(int *cl, uint8_t *out, int cap);
 uint32_t fm1pipe_offered(char *name, int cap, int *transport);
 int fm1pipe_read(uint32_t gen, uint8_t *buf, int cap);          /* bytes from the FM-1; -1 that page's FM-1 is gone */
 int fm1pipe_write(uint32_t gen, const uint8_t *p, int n);       /* bytes taken (fewer when the page is behind); -1 gone */
+uint32_t fm1pipe_refused(void);         /* the FM-1's messages refused whole, the link not reading them fast enough (never a part of one) */
 
 #endif

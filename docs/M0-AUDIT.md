@@ -9902,7 +9902,7 @@ Asked of the owner, and answered:
 
 `make check`: all passed.
 
-## 183. An FM-1 on the page's computer
+## 186. An FM-1 on the page's computer
 
 The owner, 13 December 2026: an FM-1 running RemoteFM1's own build (USB, or Bluetooth MIDI) can play Feverdream on
 the Move through the computer whose browser has the page open, since that computer's Wi-Fi is better than the FM-1's.
@@ -9963,3 +9963,8 @@ Later the same day, from the owner's test of SCOPE on the FM-1:
   next is drawn, its last frame END alone, as RemoteFM1's host does. Frames go as soon as the one before is
   acknowledged (20 ms apart at least), with 3,000 bytes of tiles where the unit has the fast radio (caps bit8).
 - The link's line every 10 s now says how long the screen took to draw.
+- From a review of the branch: the pipe stored part of a page's message when its 16 KB were nearly full, so the link
+  read a stream broken mid-message. Now a message that does not fit whole is refused and counted
+  (`fm1pipe_refused`); a link that stopped reading is still dropped for its silence. `make fm1-link-test` fills the
+  pipe with 600 PANEL_R and checks that only whole ones are in it. (This entry was 183; renumbered 186 to follow
+  engine-rework's 183 to 185.)

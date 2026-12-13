@@ -969,7 +969,7 @@ uint64_t d_note_frame(int t);                           /* the frame a synth tra
 #define FD_SPECV (6 + 4 * FD_SPECW)        /* (the fourth row: COMPARE's second trace, x_spectrum_view) */
 const float *x_scope_view(int t, int s);
 const float *x_scope_art(int t, int s, int w, int h);  /* SCOPE's five kinds for looks (10.11), at w by h (fx.c says what comes back) */
-/* SCOPE's art drawn finer than the Move's screen (the FM-1's VIEW, docs/M0-AUDIT.md 183): while wv > 0, x_scope_art,
+/* SCOPE's art drawn finer than the Move's screen (the FM-1's VIEW, docs/M0-AUDIT.md 186): while wv > 0, x_scope_art,
  * fever_levels, lhouse_levels and zoe_levels draw their W by H dots as the Move's wv by hv seen finer (the same
  * picture, more dots), and work out only columns c0 .. c1 - 1. Set it, draw, and set it back to all 0 */
 typedef struct { float wv, hv; int c0, c1; } fd_artfine_t;

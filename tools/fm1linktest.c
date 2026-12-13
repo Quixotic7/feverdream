@@ -438,6 +438,36 @@ int main(void)
         ok("and the Wi-Fi one linked again", S.state == FM1L_LINKED);
     }
 
+    /* the pipe full (the link not reading): a message that does not fit is refused whole, never stored in part */
+    {
+        memset(&G, 0, sizeof G);
+        pg_offer("FM-1");                               /* (no run(): the link does not read meanwhile) */
+        const uint32_t r0 = fm1pipe_refused();
+        uint8_t pr[25] = {0};
+        pr[24] = 1;
+        for (int i = 0; i < 600; i++)                   /* 600 PANEL_R of 35 bytes: 21,000, past the 16 KB the pipe holds */
+            pg_send(RFM_PANEL_R, pr, 25);
+        char nm[32];
+        const uint32_t g = fm1pipe_offered(nm, sizeof nm, 0);
+        uint8_t buf[20000];
+        const int k = fm1pipe_read(g, buf, (int)sizeof buf);
+        rfm_reader_t rd;
+        rfm_reader_init(&rd);
+        int whole = 0;
+        for (int at = 0; at < k;) {
+            at += (int)rfm_reader_feed(&rd, buf + at, (size_t)(k - at));
+            uint8_t cmd;
+            const uint8_t *b;
+            size_t n;
+            while (rfm_reader_next(&rd, &cmd, &b, &n))
+                whole += cmd == RFM_PANEL_R && n == 25;
+        }
+        ok("pipe full: only whole messages in it", k > 0 && k % 35 == 0 && whole == k / 35 && rd.bad == 0 && rd.n == 0);
+        ok("pipe full: the rest refused whole, and counted", fm1pipe_refused() - r0 == (uint32_t)(600 - whole));
+        const uint8_t none[] = {0};
+        fm1pipe_page_in(PAGE_CL, none, 1);
+    }
+
     /* the row Off: the session ended and the connection closed */
     fd_test_cmd(FC_HOST_SET, -1, -1, 4, 0);
     run(400);

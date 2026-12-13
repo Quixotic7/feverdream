@@ -1978,7 +1978,7 @@ static void dv_icons(gfx *s) { icons_named(s, 11, 27); }
 /* SCOPE and SPECTRUM at rest (docs/DEVICES-PLAN.md 10.1, 10.2): the wave, big; or 32 bars. Asking for them is what
  * makes the engine keep the frames, so this is the only place they are asked for on the Move */
 static float bclamp(float v, float lo, float hi) { return v < lo ? lo : v > hi ? hi : v; }
-/* SCOPE's and SPECTRUM's picture, at any size (docs/M0-AUDIT.md 183): onto the Move's screen (cv.g, as it always was:
+/* SCOPE's and SPECTRUM's picture, at any size (docs/M0-AUDIT.md 186): onto the Move's screen (cv.g, as it always was:
  * 128 by 51 from row 13), or the FM-1's VIEW (cv.b: bw by bh dots of 0 and 1, the columns c0 .. c0 + bw - 1 of a W by H
  * picture; the art drawn finer by fd_artfine). At 128 by 51 every place below is what it was before it took sizes */
 typedef struct { gfx *g; uint8_t *b; int bw, bh, c0; } sc_cv;
@@ -2196,7 +2196,7 @@ static int dv_basics(gfx *s, int t, int dv, int idx)
 }
 /* the same picture for the FM-1's well (core/fm1.c), on every page of the device: EQ 8's whole curve, SCOPE's and
  * SPECTRUM's art (the owner, 13 December 2026: the whole EQ while its values are turned). 0: the device has none */
-/* the FM-1's VIEW (docs/M0-AUDIT.md 183): SCOPE's or SPECTRUM's picture drawn at the FM-1's own size, the Move's shape
+/* the FM-1's VIEW (docs/M0-AUDIT.md 186): SCOPE's or SPECTRUM's picture drawn at the FM-1's own size, the Move's shape
  * kept (its full height; the middle of it across), into n by n dots of 0 and 1. 0: no picture */
 int c_fm1_view_pic(uint8_t *bits, int n, int t, int dv)
 {

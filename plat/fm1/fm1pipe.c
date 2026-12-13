@@ -20,6 +20,7 @@ static struct {
     char name[32];
     uint8_t in[IN_CAP], out[OUT_CAP];
     int in_n, out_n;
+    uint32_t refused;                   /* the FM-1's messages refused for want of room (fm1pipe_refused) */
 } P = {.owner = -1};
 
 static uint32_t ms(void)                /* its own clock: the two threads' own may not agree */
@@ -52,11 +53,14 @@ void fm1pipe_page_in(int cl, const uint8_t *d, int n)
         if (cl == P.owner)
             P.heard = now_ms;
     } else if (n >= 1 && d[0] == 2 && cl == P.owner) { /* its bytes */
-        int k = n - 1;
-        if (k > IN_CAP - P.in_n)
-            k = IN_CAP - P.in_n;                       /* (a link that stopped reading: dropped later for silence) */
-        memcpy(P.in + P.in_n, d + 1, (size_t)k);
-        P.in_n += k, P.heard = now_ms;
+        const int k = n - 1;                           /* one whole message of the FM-1's (the page sends each alone) */
+        if (k <= IN_CAP - P.in_n) {
+            memcpy(P.in + P.in_n, d + 1, (size_t)k);
+            P.in_n += k;
+        } else
+            P.refused++;                               /* never a part of one: the stream would break mid-message. (A link that stopped
+                                                        * reading is dropped for its silence: fm1link.c, 6 s without PANEL_R) */
+        P.heard = now_ms;
     }
     pthread_mutex_unlock(&g_mu);
 }
@@ -120,4 +124,12 @@ int fm1pipe_write(uint32_t gen, const uint8_t *p, int n)
     }
     pthread_mutex_unlock(&g_mu);
     return k;
+}
+
+uint32_t fm1pipe_refused(void)
+{
+    pthread_mutex_lock(&g_mu);
+    const uint32_t r = P.refused;
+    pthread_mutex_unlock(&g_mu);
+    return r;
 }
