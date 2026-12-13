@@ -57,15 +57,17 @@ ok("every SysEx byte under 128 inside", fmOut.sent.every((s) => s.slice(1, -1).e
 // the FM-1's answers and its panel to the Move
 posted.length = 0;
 fmIn.emit([0xf0, 0x7d, 0x52, 0x46, 0x53, ...pack7(Array.from({ length: 25 }, (_, i) => i * 9)), 0xf7]);    // PANEL_R
+fmIn.emit([0xf0, 0x7d, 0x52, 0x46, 0x46, 0xf7]);                                                           // ACK: no body at all
 fmIn.emit([0x9e, 6, 127]);                                                                                  // EDIT down
 fmIn.emit([0xbe, 18, 60]);                                                                                  // K1, 4 back
 staleIn.emit([0x9e, 6, 127]);                                                                               // not the one carried
 const msg = (m) => ({ type: m[0], cmd: m[3], n: m[5] | (m[6] << 8), seq: m[7], body: [...m.subarray(11)] });
-ok("three messages to the Move, in order", posted.length === 3 && posted.every((m) => m[0] === 2 && m[1] === 0x52 && m[2] === 0x46));
-const [a, b, c] = posted.map(msg);
+ok("four messages to the Move, in order", posted.length === 4 && posted.every((m) => m[0] === 2 && m[1] === 0x52 && m[2] === 0x46));
+const [a, ack, b, c] = posted.map(msg);
+ok("the ACK with no body passed on", ack.cmd === 0x46 && ack.n === 0);
 ok("PANEL_R unpacked", a.cmd === 0x53 && a.n === 25 && a.body[24] === 216);
 ok("the panel's MIDI as PANEL_EV", b.cmd === 0x56 && JSON.stringify(b.body) === "[158,6,127]" && c.cmd === 0x56 && JSON.stringify(c.body) === "[190,18,60]");
-ok("numbered on", b.seq === a.seq + 1 && c.seq === b.seq + 1);
+ok("numbered on", ack.seq === a.seq + 1 && b.seq === ack.seq + 1 && c.seq === b.seq + 1);
 
 // unplugged: said, withdrawn from the Move, looking again
 posted.length = 0;

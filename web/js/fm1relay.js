@@ -113,7 +113,7 @@ export class Fm1Relay {
   listen = (e) => {
     const d = e.data, port = e.target;
     if (d[0] === 0xf0) {
-      if (d.length < 7 || d[1] !== ID[1] || d[2] !== ID[2] || d[3] !== ID[3] || d[d.length - 1] !== 0xf7) return;
+      if (d.length < 6 || d[1] !== ID[1] || d[2] !== ID[2] || d[3] !== ID[3] || d[d.length - 1] !== 0xf7) return;
       const cmd = d[4], body = unpack7(d.subarray(5, d.length - 1));
       if (!this.unit) {
         if (cmd === HELLO_R && this.found(port, body)) return;
