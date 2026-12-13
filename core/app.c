@@ -1146,6 +1146,28 @@ void fd_fm1_linked(int on)
     pthread_mutex_unlock(&g_mu);
 }
 int fd_fm1_wanted(void) { return fd_host_fm1; }
+/* what came into the FM-1's MIDI jack (RemoteFM1's MIDI_IN: whole messages, each with its status byte): the notes and
+ * controls as MIDI from outside, named FD_MIDI_FM1, so only a track that chose it hears them */
+void fd_fm1_midi_in(const uint8_t *b, int n)
+{
+    int i = 0;
+    pthread_mutex_lock(&g_mu);
+    g_in_step = 1;
+    while (i < n) {
+        const int st = b[i], hi = st & 0xF0, len = st >= 0xF0 ? 1 : hi == 0xC0 || hi == 0xD0 ? 2 : 3;
+        if (!(st & 0x80) || i + len > n) {
+            i++;
+            continue;
+        }
+        if (st < 0xF0) {
+            fd_cmd k = { FC_MIDI_IN, 0, 0, (int16_t)C.trk, -1, -1, -1, st, len > 1 ? b[i + 1] : 0, len > 2 ? b[i + 2] : 0, 0 };
+            fd_ctl_cmd(&k, FD_MIDI_FM1, (int)strlen(FD_MIDI_FM1), 0);
+        }
+        i += len;
+    }
+    g_in_step = 0;
+    pthread_mutex_unlock(&g_mu);
+}
 
 /* The page's EXIT TO MOVE (plat/net/serve.c, message 7). The server's thread never touches the engine or the control
  * state: it only raises this, and the control thread's next step leaves as Setup's EXIT does (the project kept as

@@ -1234,6 +1234,8 @@ static int hears(int t, int chosen, const char *src, int ch)
     const fd_track *k = &P.t[t];
     if (k->type == TY_AUDIO)
         return 0;
+    if (!strcmp(src, FD_MIDI_FM1))                      /* the FM-1's jack: off unless a track chose it */
+        return !strcmp(k->mfrom, src) && (!k->mi || k->mi == ch) && (k->mon == MON_IN || (k->mon == MON_AUTO && t == chosen));
     if (t == chosen && ch == (P.ctlch ? P.ctlch : 16))
         return 1;
     return (!k->mfrom[0] || !strcmp(k->mfrom, src)) && (!k->mi || k->mi == ch) && (k->mon == MON_IN || (k->mon == MON_AUTO && t == chosen));

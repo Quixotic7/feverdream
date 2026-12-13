@@ -31,6 +31,7 @@ static uint32_t g_rev;
 static fd_dirty g_dirty;
 static int g_touched;
 volatile int fd_host_fm1;                       /* (core.h) */
+volatile int fd_fm1_link;                       /* (core.h) */
 static uint32_t g_markh[FD_NT][FD_NC];          /* each clip as it was when last kept for undo: its hash */
 
 __attribute__((weak)) void fd_host_sounds(void) {}

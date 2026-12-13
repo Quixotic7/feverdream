@@ -45,5 +45,6 @@ const char *fm1_view_name(int v);
 int fd_fm1(const fm1_ev *ev, int n, uint16_t *rgb565, uint8_t leds[FM1_NLED], int *play_green, uint32_t now_ms);
 void fd_fm1_linked(int on);
 int fd_fm1_wanted(void);                                /* the Settings row FM-1: 1 On, 0 Off (the default) */
+void fd_fm1_midi_in(const uint8_t *b, int n);           /* the FM-1's MIDI jack: "FM-1 MIDI IN", heard only by a track that chose it */
 
 #endif

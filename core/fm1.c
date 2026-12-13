@@ -950,7 +950,7 @@ static void draw_keys(void)
 static void draw_mix(void)
 {
     const int t = C.trk;
-    char s[32], num[16], unit[8], sp[64];
+    char s[48], num[16], unit[8], sp[64];
     top(t, "MIX", d_meter(FD_NT));
     panel(0, 13, G, 107, GREEN);
     text(4, 15, "MIX", GREEN, F_SILK, 1);

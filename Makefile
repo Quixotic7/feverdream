@@ -23,19 +23,19 @@ FD_COMMIT ?= $(shell git rev-parse --short=7 HEAD 2>/dev/null || echo unknown)$(
 # .. and the beta it is: the newest beta-N tag at or before this commit, "N" built from the tag itself, "N+" with
 # changes after it (or not committed), empty before any beta. Shown under the version in the Move's settings
 FD_BETA ?= $(shell sh scripts/beta.sh)
-PLAT_SRC := $(if $(filter move,$(TARGET)),plat/move/plat_move.c plat/move/voice.c plat/net/net.c plat/net/serve.c,plat/sim/plat_sim.c)
+PLAT_SRC := $(if $(filter move,$(TARGET)),plat/move/plat_move.c plat/move/voice.c plat/net/net.c plat/net/serve.c plat/fm1/fm1link.c plat/fm1/rfm_wire.c,plat/sim/plat_sim.c)
 BIN := $(if $(filter move,$(TARGET)),feverdream-host,fd-sim)
 # The Move's program is linked the ordinary way, not as one self-contained file: it loads devices from outside as
 # libraries while it runs, and that is only safe against the Move's own C library (docs/M0-AUDIT.md 24, 25)
 LIBS := -lm -lpthread $(if $(filter move,$(TARGET)),-lrt -ldl,)
 OBJ := $(addprefix $(B)/,$(notdir $(CORE_SRC:.c=.o) $(PLAT_SRC:.c=.o)))
-vpath %.c core plat/move plat/sim plat/net
+vpath %.c core plat/move plat/sim plat/net plat/fm1
 
 # GRIII's maps (docs/DEVICES-PLAN.md 11.6): the table is exactly what tools/griii_maps.py makes
 griii-maps-test:
 	@python3 tools/griii_maps.py | cmp -s - core/griii_maps.h && echo "ok   GRIII's maps are what tools/griii_maps.py makes" || (echo "FAIL core/griii_maps.h is not what tools/griii_maps.py makes"; exit 1)
 
-.PHONY: fm1-wire-test fm1-test griii-maps-test lock-test FORCE sim test move package clean web serve serve-lan web-test golden golden-update golden-wav bench bench-devices bench-move strum-test evil-test cmd-test seq-test audio-test rec-test route-test res-test lofi-test basics-test fxfix-test fxfix-move inst-test inst-move voice-test power-test dev-test sounds-test lib-test multi-test tone-test elasti-test june-test quartet-test waves-test mfx-test mod-test live-test report-test notice-test same-test check host host-test move-check
+.PHONY: fm1-wire-test fm1-test fm1-link-test griii-maps-test lock-test FORCE sim test move package clean web serve serve-lan web-test golden golden-update golden-wav bench bench-devices bench-move strum-test evil-test cmd-test seq-test audio-test rec-test route-test res-test lofi-test basics-test fxfix-test fxfix-move inst-test inst-move voice-test power-test dev-test sounds-test lib-test multi-test tone-test elasti-test june-test quartet-test waves-test mfx-test mod-test live-test report-test notice-test same-test check host host-test move-check
 sim:
 	$(MAKE) TARGET=sim build/sim/fd-sim
 
@@ -64,7 +64,7 @@ build/move/feverdream-heal: plat/move/heal.c | $(B)
 $(B):
 	mkdir -p $@
 $(B)/%.o: %.c $(wildcard core/*.h) $(wildcard plat/net/*.h) core/cmd.def Makefile | $(B)
-	$(CC) $(OPT) -std=gnu11 -Wall -Wextra -Icore -Iplat/net -c $< -o $@
+	$(CC) $(OPT) -std=gnu11 -Wall -Wextra -Icore -Iplat/net -Iplat/fm1 -c $< -o $@
 
 # the version and the commit, in one small file made again only when the commit changes
 $(B)/commit.txt: FORCE | $(B)
@@ -103,6 +103,13 @@ build/tools/fd-fm1test: tools/fm1test.c $(CORE_SRC) $(wildcard core/*.h) core/cm
 	$(CC) -O2 -std=gnu11 -Wall -Wextra -Icore -Itools -o $@ tools/fm1test.c $(CORE_SRC) -lm -lpthread -lz
 fm1-test: build/tools/fd-fm1test
 	./build/tools/fd-fm1test
+
+# The FM-1 link (plat/fm1/fm1link.c) against a stand-in FM-1 on this computer: found, linked, played, dropped, back
+build/tools/fd-fm1linktest: tools/fm1linktest.c plat/fm1/fm1link.c plat/fm1/rfm_wire.c $(CORE_SRC) $(wildcard core/*.h) $(wildcard plat/fm1/*.h) core/cmd.def
+	@mkdir -p build/tools
+	$(CC) -O2 -std=gnu11 -Wall -Wextra -Icore -Itools -o $@ tools/fm1linktest.c plat/fm1/fm1link.c plat/fm1/rfm_wire.c $(CORE_SRC) -lm -lpthread
+fm1-link-test: build/tools/fd-fm1linktest
+	./build/tools/fd-fm1linktest 2>/dev/null
 
 # The FM-1 control surface's wire layer (plat/fm1/rfm_wire.c, RemoteFM1 protocol 2): no engine, no sockets.
 build/tools/fd-fm1wiretest: tools/fm1wiretest.c plat/fm1/rfm_wire.c plat/fm1/rfm_wire.h
@@ -405,4 +412,4 @@ build/tools/fd-libtest: tools/libtest.c $(CORE_SRC) $(wildcard core/*.h) core/cm
 	$(CC) -O2 -std=gnu11 -Wall -Wextra -Icore -Itools -o $@ tools/libtest.c $(CORE_SRC) -lm -lpthread
 lib-test: build/tools/fd-libtest
 	@FD_SAMPLES=tests/lib/mine FD_CORELIB=tests/lib/core FD_COREKITS=tests/lib/kits build/tools/fd-libtest
-check: test web-test golden cmd-test seq-test audio-test smp-test multi-test tone-test elasti-test june-test quartet-test waves-test strum-test evil-test lay-test rec-test route-test mfx-test clean-test held-test live-test report-test notice-test same-test mod-test res-test lofi-test basics-test fxfix-test inst-test voice-test power-test lock-test dev-test host-test sounds-test lib-test griii-maps-test fm1-wire-test fm1-test check-test
+check: test web-test golden cmd-test seq-test audio-test smp-test multi-test tone-test elasti-test june-test quartet-test waves-test strum-test evil-test lay-test rec-test route-test mfx-test clean-test held-test live-test report-test notice-test same-test mod-test res-test lofi-test basics-test fxfix-test inst-test voice-test power-test lock-test dev-test host-test sounds-test lib-test griii-maps-test fm1-wire-test fm1-test fm1-link-test check-test

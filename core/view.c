@@ -23,7 +23,7 @@
 
 #define EXPORT FD_EXPORT
 #define TS 20                   /* numbers a track in w_state */
-static float g_state[16 + FD_NT * TS + 4 + FD_NT];   /* (after the tracks: the master's limiter, 1 when idle: docs/DEVICES-PLAN.md 7.5; three spare; then a count a track of the MIDI it has heard from outside) */
+static float g_state[16 + FD_NT * TS + 4 + FD_NT];   /* (after the tracks: the master's limiter, 1 when idle: docs/DEVICES-PLAN.md 7.5; the FM-1's row and link (core/fm1.h); two spare; then a count a track of the MIDI it has heard from outside) */
 static char w_txt[2048];
 
 EXPORT float w_get(int t, int dv, int id) { return dev_get(t, dv, id); }
@@ -40,6 +40,7 @@ EXPORT float *w_state(void)
     s[4] = (float)(tk % (4 * FD_STEP) / FD_STEP), s[5] = d_meter(FD_NT), s[6] = (float)d_voices(), s[7] = P.master;
     s[13] = P.root, s[14] = P.scale, s[15] = 0;
     s[16 + FD_NT * TS] = d_limit();
+    s[16 + FD_NT * TS + 1] = (float)((fd_host_fm1 ? 1 : 0) + 2 * (fd_fm1_link & 3));   /* the FM-1 control surface: its Setup row, and the host's link to it */
     for (t = 0; t < FD_NT; t++)
         s[16 + FD_NT * TS + 4 + t] = (float)Q.heard[t];
     for (c = 0; c < 12; c++)                            /* which of the twelve notes the key holds */

@@ -2633,6 +2633,7 @@ async function exportWav(bytes) {
 // channel, which plays the chosen track). What a track sends out (its MIDI To) goes to its device, or to every one
 let midi = null, midiN = 0;
 const MIDI_MOVE = "MOVE";                               // (core/core.h FD_MIDI_MOVE: the Move's own USB socket)
+const MIDI_FM1 = "FM-1 MIDI IN";                        // (core/core.h FD_MIDI_FM1: the FM-1 control surface's MIDI jack, heard only by a track that chose it)
 const portName = (p) => String((p && p.name) || "MIDI").replace(/[^ -~]/g, "").trim().slice(0, 23) || "MIDI";     // a device as a track keeps it: 23 plain letters at most
 const midiIns = () => (midi ? [...midi.inputs.values()].map(portName) : []);
 const midiOutNames = () => (midi ? [...midi.outputs.values()].map(portName) : []);
@@ -2703,6 +2704,7 @@ async function midiDevMenu(t, which, x, y) {
   const here = which ? midiOutNames() : midiIns(), seen = new Set(here);
   const pick = (dev, words) => () => { send("w_mididev", t, which, dev); say(name + (which ? "'S NOTES GO TO " : " HEARS ") + words + "."); setTimeout(() => midiChMenu(t, which, x, y), 0); };
   const items = [{ label: which ? "EVERY OUTPUT" : "ALL INS", on: !cur, tip: which ? "Every MIDI output there is: the Move's socket and this computer's devices" : "Every device: the Move's socket and this computer's", pick: pick("", which ? "EVERY OUTPUT" : "EVERY DEVICE") }, { sep: true }];
+  if (engine && engine.host === "move" && !which) items.push({ label: "FM-1 MIDI IN", on: cur === MIDI_FM1, tip: "The MIDI jack of the FM-1 that plays Feverdream (MENU, FM-1). Only a track that chooses it hears it", pick: pick(MIDI_FM1, "THE FM-1'S MIDI IN") });
   if (engine) items.push({ label: "MOVE'S USB PORT", on: cur === MIDI_MOVE, tip: which ? "The USB socket on the Move: a synth plugged in there. Exact timing" : "A keyboard plugged into the Move itself", pick: pick(MIDI_MOVE, "THE MOVE'S USB PORT") });
   for (const d of here) items.push({ label: dots(d.toUpperCase(), 150), on: cur === d, tip: d + (engine ? ", plugged into this computer" + (which ? ". Its notes arrive about 30 ms after the Move sounds" : "") : ""), pick: pick(d, d.toUpperCase()) });
   if (cur && cur !== MIDI_MOVE && !seen.has(cur)) items.push({ label: dots(cur.toUpperCase(), 110) + "  NOT HERE", on: true, tip: cur + " was chosen and is not connected now. It is kept: the track carries on when it comes back", pick: () => {} });
@@ -2717,6 +2719,14 @@ async function midiDevMenu(t, which, x, y) {
     }
   }
   openMenu(x, y, name + (which ? "'S MIDI TO" : "'S MIDI FROM"), items);
+}
+// The FM-1 control surface (core/fm1.h): an FM-1 running RemoteFM1's Wi-Fi build plays Feverdream on the Move, and the
+// Move draws on its screen. The menu's row is the Move's Setup row FM-1; its word is the link as the Move has it
+function fm1Item(s) {
+  const v = s[16 + 8 * 20 + 1] | 0, on = (v & 1) > 0, st = v >> 1, word = !on ? "OFF" : st === 3 ? "ON" : st === 2 ? "CONNECTING" : "LOOKING";
+  return { label: "FM-1 " + word, on, tip: !on ? "FM-1: off. Click to have the Move look for an FM-1 running RemoteFM1's Wi-Fi build, on the same network, and play Feverdream from it"
+    : st === 3 ? "FM-1: connected. Its keys, buttons and knobs play Feverdream, and its screen shows Feverdream's views. Click to let it go" : "FM-1: on, looking for one on Wi-Fi. Click to stop looking",
+    pick: () => { send("w_fm1", on ? 0 : 1); say(on ? "FM-1 OFF." : "FM-1 ON. THE MOVE LOOKS FOR AN FM-1 ON WI-FI."); } };
 }
 function midiChMenu(t, which, x, y) {
   const name = trackName(t), k = model.tracks[t], cur = which ? k.mo | 0 : k.mi | 0;
@@ -13305,6 +13315,7 @@ function drawPhone() {
   button(W - 26, 2, 24, 16, (cc) => { for (let i = 0; i < 3; i++) rect(W - 20, 6 + i * 4, 12, 1, cc); }, false, { tip: "Menu: file, edit, metronome, MIDI, help",
     click: () => openMenu(W - 132, 20, "MENU", [{ label: "FILE", pick: () => fileMenu(W - 150) }, { label: "EDIT", pick: () => editMenu(W - 150) },
       { label: "METRONOME", on: metro, pick: () => send("w_metro", metro ? 0 : 1) }, { label: "MIDI", on: midiN > 0, pick: () => setTimeout(() => midiMenu(W - 150, 20), 0) },
+      ...(engine && engine.host === "move" ? [fm1Item(s)] : []),
       { label: "MASTER DEVICES", on: showMaster, pick: () => { showMaster = !showMaster; ui.ptab = 2; scrollX = 0; if (arrange) setArrange(false); } },
       { label: "HELP", pick: () => helpMenu(W - 150) }]) });
   rect(0, 19, W, 1, LINE);
