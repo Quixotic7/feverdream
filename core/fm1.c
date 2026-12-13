@@ -714,9 +714,16 @@ typedef struct { char label[12], value[12]; float v; int on, lock; } cell;
 static void knob_row(int y, cell *c, int n, uint16_t hue)
 {
     int ws[4], sum = 0;
-    const int share = (G - 4) / n - 4;              /* a label longer than its quarter of the row is cut to it */
-    for (int i = 0; i < n; i++)
-        fit(c[i].label, share - (c[i].lock ? 6 : 0), F_SILK), fit(c[i].value, share + 2, F_SANS);
+    int need = 3 * (n + 1);                         /* the labels and values as they are, with room between */
+    for (int i = 0; i < n; i++) {
+        const int lw = tw(c[i].label, F_SILK, 1) + (c[i].lock ? 6 : 0), vw = tw(c[i].value, F_SANS, 1);
+        need += lw > vw ? (lw > 15 ? lw : 15) : (vw > 15 ? vw : 15);
+    }
+    if (need > G - 4) {                             /* too many for one row: each cut to its quarter */
+        const int share = (G - 4) / n - 4;
+        for (int i = 0; i < n; i++)
+            fit(c[i].label, share - (c[i].lock ? 6 : 0), F_SILK), fit(c[i].value, share + 2, F_SANS);
+    }
     for (int i = 0; i < n; i++) {
         int w = tw(c[i].label, F_SILK, 1) + (c[i].lock ? 6 : 0);
         const int vw = tw(c[i].value, F_SANS, 1);
