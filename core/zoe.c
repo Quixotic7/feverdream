@@ -31,8 +31,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define ZO_MAXW 128
-#define ZO_MAXH 64
+#define ZO_MAXW 320                     /* (the FM-1's VIEW asks 301 by 120: fd_artfine) */
+#define ZO_MAXH 128
 static struct { uint8_t *d; int w, h, n, loops, tried; float fps; int start[ZOE_LOOPS], frames[ZOE_LOOPS], bars[ZOE_LOOPS]; } F;
 static struct {
     int key, on;
@@ -250,18 +250,23 @@ const uint8_t *zoe_levels(int key, int W, int H, const float *v, const float *p)
     }
     zoom = 1 + Z.punch * 0.25f * (0.3f + mad) + (follows == 4 ? bass * react * 0.12f : 0);
     tear = Z.punch * mad + (follows == 4 ? high * react * 0.2f : 0);
-    y0 = (F.h - H) / 2;                                  /* as wide as the screen; its middle rows where the screen is less tall */
+    /* finer (fd_artfine): the same picture as the Move's WV by HV, each dot the Move's dot it falls in */
+    const int fine = fd_artfine.wv > 0, c0 = fine && fd_artfine.c0 > 0 ? fd_artfine.c0 : 0, c1 = fine && fd_artfine.c1 < W ? fd_artfine.c1 : W;
+    const int WV = fine ? (int)lroundf(fd_artfine.wv) : W, HV = fine ? (int)lroundf(fd_artfine.hv) : H;
+    y0 = (F.h - HV) / 2;                                 /* as wide as the screen; its middle rows where the screen is less tall */
     for (j = 0; j < H; j++) {
-        const uint32_t th = mix((uint32_t)(j / 5), Z.tear, 7u);
+        const int vj = fine ? (int)(((float)j + 0.5f) * (float)HV / (float)H) : j;
+        const uint32_t th = mix((uint32_t)(vj / 5), Z.tear, 7u);
         const int shift = tear > 0.06f && !(th & 3u) ? (int)lroundf(((float)((th >> 4) % 17u) - 8.0f) * tear * 1.6f) : 0;
-        for (i = 0; i < W; i++) {
-            const int ci = i / pm * pm + pm / 2, cj = j / pm * pm + pm / 2;       /* (the middle of the pixel this dot is in) */
-            const int px = (int)lroundf(((float)ci - (float)(W - 1) * 0.5f) / zoom * (float)F.w / (float)W + (float)(F.w - 1) * 0.5f) + shift;
-            const int py = (int)lroundf(((float)cj - (float)(H - 1) * 0.5f) / zoom + (float)(H - 1) * 0.5f) + y0;
+        for (i = c0; i < c1; i++) {
+            const int vi = fine ? (int)(((float)i + 0.5f) * (float)WV / (float)W) : i;
+            const int ci = vi / pm * pm + pm / 2, cj = vj / pm * pm + pm / 2;     /* (the middle of the pixel this dot is in) */
+            const int px = (int)lroundf(((float)ci - (float)(WV - 1) * 0.5f) / zoom * (float)F.w / (float)WV + (float)(F.w - 1) * 0.5f) + shift;
+            const int py = (int)lroundf(((float)cj - (float)(HV - 1) * 0.5f) / zoom + (float)(HV - 1) * 0.5f) + y0;
             int old = 0;
             float g;
             if (Z.trans < 1)                            /* the one before is still in part of the picture */
-                old = Z.way == 1 ? (float)BAY4[(j & 3) * 4 + (i & 3)] >= Z.trans * 16 : Z.way == 2 ? (float)(i & 15) >= Z.trans * 16 : (float)(mix((uint32_t)(i / 8), (uint32_t)(j / 8), Z.cut) & 255u) >= Z.trans * 256;
+                old = Z.way == 1 ? (float)BAY4[(j & 3) * 4 + (i & 3)] >= Z.trans * 16 : Z.way == 2 ? (float)(i & 15) >= Z.trans * 16 : (float)(mix((uint32_t)(vi / 8), (uint32_t)(vj / 8), Z.cut) & 255u) >= Z.trans * 256;
             g = old ? dot(Z.prev, Z.ppos, px, py) : dot(Z.cur, Z.pos, px, py);
             if ((neg != (Z.inv > 0)) != (Z.flip != 0))
                 g = 15 - g;

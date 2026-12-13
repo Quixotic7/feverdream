@@ -15,6 +15,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <sys/socket.h>
+#include <time.h>
 #include <unistd.h>
 
 #include "../../core/core.h"
@@ -34,11 +35,15 @@
 #define KEEPALIVE 10000u
 #define AVOID_MS 30000u                 /* an address that failed is left alone this long (the remembered one: 4 s) */
 #define AVOID_LAST_MS 4000u
-/* an FM-1 on a page's computer over Bluetooth MIDI (fm1pipe.h; PROTOCOL.md section 1): about 6 KB/s, and its input
- * loses whole messages past ~4 KB unacknowledged. One frame in flight, of at most 1,500 bytes of tiles, ten a second;
- * a change that takes several frames is held (TILES' HOLD) and shown whole; the lights at most twenty times a second */
+/* an FM-1 on a page's computer over Bluetooth MIDI (fm1pipe.h; PROTOCOL.md section 1): a few KB/s (more with its fast
+ * radio, caps bit8), and its input loses whole messages past ~4 KB unacknowledged. One frame in flight, of at most
+ * 1,500 bytes of tiles (3,000 with the fast radio), as soon as the one before is acknowledged. A screen that takes
+ * several frames is latched and sent whole before the next is drawn, each frame of it held (TILES' HOLD) but its last,
+ * so the FM-1 shows whole screens as fast as the link carries them (a screen that never stops changing would
+ * otherwise be held for ever, and shown only by the FM-1's own 1.5 s timeout). The lights at most twenty times a second */
 #define BLE_TILES 1500u
-#define BLE_FRAME_MS 100u
+#define BLE_TILES_FAST 3000u
+#define BLE_FRAME_MS 20u
 #define BLE_LEDS_MS 50u
 
 static struct {
@@ -50,13 +55,17 @@ static struct {
     uint32_t pavoid_until;
     int hold;                           /* and takes TILES' HOLD */
     int ble;                            /* that page's FM-1 is on Bluetooth MIDI: paced as BLE_* says */
+    int ble_fast;                       /* with its fast radio (caps bit8) */
+    int snapping;                       /* a latched screen part sent (snap): the rest goes before another is drawn */
+    uint16_t snap[RFM_W * RFM_H];
     uint32_t t_search, t_conn, t_panel, t_ack, t_frame, t_leds, now;
     char last_ip[40];
     int last_port;
     char ip[40], name[24];
     int port, body_max, in_flight, max_flight, master_hi;
     uint32_t t_sent[4], t_stats, rtt_sum, rtt_max, rtt_n, n_ev_frame;
-    uint32_t t_poll, gap_max, n_same;   /* the longest wait between two polls; draws that changed nothing */
+    uint32_t t_poll, gap_max, n_same;
+    uint32_t draw_us, draw_max, draw_n;  /* how long the screen took to draw (fd_fm1, the engine locked for most of it) */   /* the longest wait between two polls; draws that changed nothing */
     char avoid_ip[40];
     uint32_t avoid_until;
     uint32_t seq;
@@ -163,7 +172,7 @@ static void close_tcp(void)
     if (L.tcp >= 0)
         close(L.tcp);
     L.tcp = -1, L.out_n = 0, L.in_flight = 0, L.hello_ok = 0;
-    L.pgen = 0, L.ble = 0, L.hold = 0, L.scr.hold = 0;
+    L.pgen = 0, L.ble = 0, L.ble_fast = 0, L.hold = 0, L.scr.hold = 0, L.snapping = 0;
     rfm_reader_init(&L.rd);
 }
 static void drop(const char *why, uint32_t avoid_ms)
@@ -310,6 +319,7 @@ static void got(uint8_t cmd, const uint8_t *b, size_t n)
             if (L.ble)
                 L.max_flight = 1;
             L.hold = L.ble && (h.caps & RFM_CAP_HOLD);
+            L.ble_fast = L.ble && (h.caps & (1u << 8));
         }
         L.hello_ok = 1;
         send_msg(RFM_SESSION, s, rfm_body_session(s, 1, KEEPALIVE));
@@ -321,7 +331,7 @@ static void got(uint8_t cmd, const uint8_t *b, size_t n)
             send_msg(RFM_TOUCH, t, rfm_body_touch(t, 1, 1));          /* the keys' velocity and pressure */
             L.state = FM1L_LINKED, L.t_panel = L.now, L.in_flight = 0, L.leds_ever = 0, L.master_hi = -1, L.t_stats = L.now;
             rfm_screen_reset(&L.scr);
-            L.scr.hold = (uint8_t)L.hold;
+            L.scr.hold = (uint8_t)L.hold, L.snapping = 0;
             L.st.links++;
             if (!L.pgen)
                 remember_save();
@@ -349,7 +359,7 @@ static void got(uint8_t cmd, const uint8_t *b, size_t n)
             }
             L.t_ack = L.now;
             if (a.status & RFM_ACK_RESET)
-                rfm_screen_reset(&L.scr);               /* its screen is black again: everything sent anew */
+                rfm_screen_reset(&L.scr), L.snapping = 0;     /* its screen is black again: everything sent anew */
         }
         break;
     }
@@ -471,12 +481,25 @@ static void linked(void)
     const int draw = L.in_flight < (L.max_flight ? L.max_flight : 1) && L.now - L.t_frame >= (L.ble ? BLE_FRAME_MS : FRAME_MS);
     const int lights = L.now - L.t_leds >= (L.ble ? BLE_LEDS_MS : LEDS_MIN_MS);
     if (L.nev || draw || lights) {
-        fd_fm1(L.evq, L.nev, draw ? L.want : 0, L.leds, &L.green, L.now);
+        struct timespec a, b;
+        uint16_t *into = draw && !L.snapping ? L.want : 0;
+        clock_gettime(CLOCK_MONOTONIC, &a);
+        fd_fm1(L.evq, L.nev, into, L.leds, &L.green, L.now);
+        clock_gettime(CLOCK_MONOTONIC, &b);
+        if (into) {
+            const uint32_t us = (uint32_t)((b.tv_sec - a.tv_sec) * 1000000 + (b.tv_nsec - a.tv_nsec) / 1000);
+            L.draw_us += us, L.draw_n++, L.draw_max = us > L.draw_max ? us : L.draw_max;
+        }
         L.nev = 0;
     }
     if (draw) {
         L.t_frame = L.now;
-        if (rfm_screen_frame(&L.scr, L.want, (size_t)L.body_max, L.ble ? BLE_TILES : RFM_FRAME_TILES_MAX, emit_tiles, 0)) {
+        if (L.ble && !L.snapping)
+            memcpy(L.snap, L.want, sizeof L.snap);      /* Bluetooth: this screen latched until all of it has gone */
+        const size_t n = rfm_screen_frame(&L.scr, L.ble ? L.snap : L.want, (size_t)L.body_max,
+                                          L.ble ? (L.ble_fast ? BLE_TILES_FAST : BLE_TILES) : RFM_FRAME_TILES_MAX, emit_tiles, 0);
+        L.snapping = L.ble && n && L.scr.cut;
+        if (n) {
             L.t_sent[L.in_flight++] = L.now;
             L.st.frames++, L.n_ev_frame++;
         } else
@@ -489,13 +512,13 @@ static void linked(void)
     }
     if (L.now - L.t_stats >= STATS_MS) {
         if (L.rtt_n) {
-            char m[120];
-            snprintf(m, sizeof m, "frames %u in %u s, acknowledged in %u ms on average, %u ms at most (%d in flight); polls %u ms apart at most, %u draws unchanged",
+            char m[220];
+            snprintf(m, sizeof m, "frames %u in %u s, acknowledged in %u ms on average, %u ms at most (%d in flight); drawn in %.1f ms, %.1f at most; polls %u ms apart at most, %u draws unchanged",
                      (unsigned)L.n_ev_frame, (unsigned)((L.now - L.t_stats) / 1000), (unsigned)(L.rtt_sum / L.rtt_n), (unsigned)L.rtt_max, L.max_flight,
-                     (unsigned)L.gap_max, (unsigned)L.n_same);
+                     L.draw_n ? L.draw_us / 1000.0 / L.draw_n : 0.0, L.draw_max / 1000.0, (unsigned)L.gap_max, (unsigned)L.n_same);
             note(m);
         }
-        L.t_stats = L.now, L.rtt_sum = L.rtt_max = L.rtt_n = L.n_ev_frame = 0, L.gap_max = L.n_same = 0;
+        L.t_stats = L.now, L.rtt_sum = L.rtt_max = L.rtt_n = L.n_ev_frame = 0, L.gap_max = L.n_same = 0, L.draw_us = L.draw_max = L.draw_n = 0;
     }
 }
 

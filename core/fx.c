@@ -1939,6 +1939,7 @@ static void fft(float *re, float *im, int n)            /* in place, radix 2 */
 #define SC_FWAVE 256
 #define SC_ARTMAX (8 + 320 * 200)
 static float SCARTa[2][SC_ARTMAX];
+fd_artfine_t fd_artfine;                /* (core.h) */
 #define SCART SCARTa[VA]
 static float sc_rand(uint32_t *r) { *r = *r * 1664525u + 1013904223u; return (float)(*r >> 8) / 16777216.0f; }
 static void sc_star(scope_t *z, int i, int shape, int fresh)       /* a star (re)born: OUT far away, IN near, ACROSS at the right */
@@ -2073,7 +2074,7 @@ const float *x_scope_art(int t, int s, int W, int H)
         const float cr = JC[shape][0] + r * cosf(an), ci = JC[shape][1] + r * sinf(an), sy = 1.9f / (float)H, sx = sy;
         v[8] = cr, v[9] = ci, v[7] = 2;
         for (j = 0; j < H && raster; j++)
-            for (i = 0; i < W; i++) {
+            for (i = fd_artfine.wv > 0 ? fd_artfine.c0 : 0; i < (fd_artfine.wv > 0 && fd_artfine.c1 < W ? fd_artfine.c1 : W); i++) {
                 float zr = ((float)i + 0.5f - W * 0.5f) * sx, zi = ((float)j + 0.5f - H * 0.5f) * sy;
                 int n;
                 for (n = 0; n < 40 && zr * zr + zi * zi < 4; n++) {
@@ -2089,7 +2090,7 @@ const float *x_scope_art(int t, int s, int W, int H)
         const float cu = 0.5f + 0.45f * react * fol * cosf(tt * 2), cx = asp * cu, cy = 0.5f + 0.45f * react * fol * sinf(tt * 3);
         v[8] = tt, v[9] = cu, v[10] = cy, v[7] = 3;
         for (j = 0; j < H && raster; j++)
-            for (i = 0; i < W; i++) {
+            for (i = fd_artfine.wv > 0 ? fd_artfine.c0 : 0; i < (fd_artfine.wv > 0 && fd_artfine.c1 < W ? fd_artfine.c1 : W); i++) {
                 const float x = asp * ((float)i + 0.5f) / (float)W, y = ((float)j + 0.5f) / (float)H;
                 const float d = sqrtf((x - cx) * (x - cx) + (y - cy) * (y - cy));
                 float f, u;

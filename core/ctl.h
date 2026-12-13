@@ -281,7 +281,8 @@ void fd_icon_env(int part, float v);            /* before an envelope's icon is 
 int c_fm1_cmd(int op, int t, int c, int a, int b, int d, float v);
 int c_fm1_param(int t, int dv, int id, float v);
 void c_fm1_macros(void);
-int c_fm1_dev_pic(gfx *s, int t, int dv);       /* a device's whole picture as the Move draws it at rest (EQ 8, SCOPE, SPECTRUM; ui.c); 0: none */
+int c_fm1_dev_pic(gfx *s, int t, int dv);
+int c_fm1_view_pic(uint8_t *bits, int n, int t, int dv);   /* SCOPE's, SPECTRUM's picture at the FM-1's size, n by n dots of 0 and 1 (the VIEW; ui.c); 0: none */       /* a device's whole picture as the Move draws it at rest (EQ 8, SCOPE, SPECTRUM; ui.c); 0: none */
 void c_fm1_dev_paste(int dv);                   /* the device copied, pasted at device dv (core/fm1.c: F1 + a black key) */
 void c_fm1_panic(void);
 int c_fm1_browse(int tab);                      /* the FM-1's BROWSE tab: 0 SYNTHS, 1 KITS, 2 FX, 3 MIDI FX, 4 PRESETS, the Move's own list opened */

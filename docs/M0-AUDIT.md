@@ -9949,3 +9949,17 @@ Later the same day, from the owner's test of SCOPE on the FM-1:
 - The VIEW uses the whole screen, with no top bar. The Move's picture keeps its shape: it fills the height, and its
   middle 51 of 128 dots across are shown, the sides cut off (the owner's choice: "fits to screen and crops").
 - On a page with knobs, the knob's name and value ("KIND FRACTAL") show over the picture only for 1.5 s after a turn.
+- The VIEW is drawn at the FM-1's own size, not as the Move's 128 by 51 enlarged (the owner, 13 December). SCOPE's and
+  SPECTRUM's drawing (`core/ui.c` sc_paint) takes a size, and paints onto the Move's screen or into the FM-1's dots.
+  At 128 by 51 every place it draws is what it was: the Move's picture of all ten kinds was checked byte for byte
+  against the build before. For the FM-1 it draws a 301 by 120 picture (the Move's shape at its height) and only its
+  middle 120 columns. `fd_artfine` asks FEVER DREAM, LIGHTHOUSE, ZOETROPE and FRACTAL / PLASMA for the same picture
+  as the Move's, in finer dots and only those columns. Their caps went to 320 by 128, and LIGHTHOUSE keeps its table
+  of angles for two sizes, so the Move and the FM-1 drawing in turn do not rebuild it each time. FEVER DREAM's
+  paintings, the film and the loops are 128 dots wide themselves: those come out smoother, not sharper.
+- Bluetooth, from the owner's test ("about one frame every 2 seconds"). Frames were acknowledged in about 57 ms, but
+  while the screen kept changing every frame left tiles for the next, so every frame went HOLD, and the FM-1 showed only
+  what its own 1.5 s timeout let through. Now a screen that takes several frames is latched and sent whole before the
+  next is drawn, its last frame END alone, as RemoteFM1's host does. Frames go as soon as the one before is
+  acknowledged (20 ms apart at least), with 3,000 bytes of tiles where the unit has the fast radio (caps bit8).
+- The link's line every 10 s now says how long the screen took to draw.

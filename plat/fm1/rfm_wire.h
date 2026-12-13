@@ -128,6 +128,7 @@ typedef struct {
     uint16_t frame;                      /* the next frame number */
     uint8_t hold;                        /* the unit takes TILES' HOLD (caps bit7): a frame that leaves tiles for the next ends END + HOLD,
                                           * so a change is shown whole (a Bluetooth link: PROTOCOL.md section 1) */
+    uint8_t cut;                         /* out: the last frame left tiles for the next */
 } rfm_screen_t;
 void rfm_screen_reset(rfm_screen_t *s);  /* the unit's screen is black: send everything that is not */
 

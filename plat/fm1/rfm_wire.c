@@ -352,6 +352,7 @@ size_t rfm_screen_frame(rfm_screen_t *s, const uint16_t *want, size_t body_max, 
             tile_take(s, want, tx, ty);
         }
 done:
+    s->cut = (uint8_t)cut;
     if (!any)
         return 0;
     put16(body, fr), body[2] = (uint8_t)(cut && s->hold ? 3 : 1), body[3] = (uint8_t)nrects;       /* END; and HOLD while tiles wait */

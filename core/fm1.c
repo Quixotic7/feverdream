@@ -1683,17 +1683,16 @@ static int dev_pic(int x, int y, int w, int h, int t, int dv, uint16_t hue)
     return 1;
 }
 
-/* the VIEW (the owner, 13 December): the Move's picture over the FM-1's whole screen, as it is shaped: its full height,
- * its middle across, the sides cut off. Each of the FM-1's dots the nearest of the picture's */
+/* the VIEW (the owner, 13 December): SCOPE's or SPECTRUM's picture over the FM-1's whole screen, drawn at its own size
+ * and shaped as the Move's: its full height, its middle across, the sides cut off (ui.c c_fm1_view_pic) */
 static int dev_pic_cover(int t, int dv, uint16_t hue)
 {
-    const int sl = DV_INS_SLOT(dv), k = sl >= 0 ? P.t[t].ins[sl] : -1;
-    if ((k != IN_EQ8 && k != IN_SCOPE && k != IN_SPECTRUM) || !c_fm1_dev_pic(&icon_g, t, dv))
+    static uint8_t bits[G * G];                         /* drawn at the FM-1's own size (the owner, 13 December), not the Move's enlarged */
+    if (!c_fm1_view_pic(bits, G, t, dv))
         return 0;
-    const int sh = 51, sw = sh, sx0 = (128 - sw) / 2;         /* (the screen square: as wide a stretch of the picture as it is tall) */
     for (int j = 0; j < G; j++)
         for (int i = 0; i < G; i++)
-            if (g_get(&icon_g, sx0 + i * sw / G, 13 + j * sh / G))
+            if (bits[j * G + i])
                 px(i, j, hue);
     return 1;
 }

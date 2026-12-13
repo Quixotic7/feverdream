@@ -177,7 +177,7 @@ static void unit_ev(const uint8_t *b, int n)
  * Bluetooth one (HELLO_R: transports bit4, 128 packets free; HOLD in caps) */
 #define PAGE_CL 3
 static struct {
-    int on, ble, session, frames, hellos, max_body, max_frame, held, in_flight, max_in_flight, cur_frame, gone;
+    int on, ble, session, frames, hellos, max_body, max_frame, held, shown, in_flight, max_in_flight, cur_frame, gone;
     uint32_t seq, t_panel;
     rfm_reader_t rd;
     uint16_t screen[RFM_W * RFM_H];
@@ -234,7 +234,7 @@ static void pg_got(uint8_t cmd, const uint8_t *b, size_t n)
             uint8_t a[12] = {b[0], b[1], 0};
             if (G.cur_frame > G.max_frame)
                 G.max_frame = G.cur_frame;
-            G.cur_frame = 0, G.frames++, G.held += (b[2] & 2) != 0;
+            G.cur_frame = 0, G.frames++, G.held += (b[2] & 2) != 0, G.shown += !(b[2] & 2);
             pg_send(RFM_FRAME_ACK, a, 12);
         }
         break;
@@ -421,6 +421,15 @@ int main(void)
         ok("Bluetooth: frames of at most 1,500 bytes of tiles (+ headers)", G.max_frame > 0 && G.max_frame <= 1500 + 3 * 40);
         ok("Bluetooth: the first screen sent in held frames", G.held >= 1);
         ok("Bluetooth: the whole screen there in the end", G.screen[2 * 240 + 4] != 0);
+        {   /* a screen that keeps changing (a knob turning on and on): whole screens still shown, not held for ever */
+            const int s0 = G.shown;
+            for (int i = 0; i < 30; i++) {
+                const uint8_t ev[] = {0xBE, 16 + RFM_E_K1, i & 1 ? 63 : 65};
+                memcpy(G.evq, ev, 3), G.nev = 3;
+                run(100);
+            }
+            ok("Bluetooth: changing all the time, a whole screen shown again and again", G.shown - s0 >= 8);
+        }
         fm1pipe_page_in(PAGE_CL, 0, -1);                /* the page closed */
         G.on = 0;
         run(300);
