@@ -9635,3 +9635,33 @@ Open, for the owner: CAT LOFI's MIX dropped, or a hidden MIX; CHORUS MIX as a cr
 "return A/B"; the key taken before the fader; all 32 pads holding STUTTER on its page; where the four new effects sit
 in the Move's add list; COMP's RATIO whole numbers; the denser tail, GRAVITY's short end and the hiss gate's -66 dBFS
 by ear.
+
+## 176. The FM-1 as a control surface
+
+The owner's design (the canvas "Fever Dream on the FM-1 (RemoteFM1 Wi-Fi)", its sources in `docs/mockups/fm1/` on
+the main checkout, and the ten decisions of 12 Dec 2026) built to it: an M-VAVE FM-1 running RemoteFM1's Wi-Fi build
+plays Fever Dream on the Move, and the Move draws Fever Dream's views on its 240 x 240 screen in the page's look. It
+is optional: Setup's FM-1 row is Off by default, and Off opens nothing. Fever Dream runs no FM-1 firmware.
+
+- **The wire** (`plat/fm1/rfm_wire.c`): RemoteFM1's protocol 2 written from its `docs/PROTOCOL.md` (section 10, the
+  Wi-Fi build), not from its host library; the keys' lights by felucca-bsp's FM1_KEYMAP (MPL-2.0).
+- **The surface** (`core/fm1.c`): TRACK, KEYS, STEPS, SESSION, MIX (eight strips, the owner), BROWSE, TRANSPORT and
+  the Shift map, from the engine as it is; its lights and its words. A control the Move also has (the step keys, the
+  knobs, the wheel, Play, Rec, Shift, Copy, Delete) is fed to the Move's own handler, so a held step, a lock and undo
+  are the Move's; the rest are commands. Pages of four are halves of the Move's pages for now (the owner); a device
+  may carry its own later. The two faces are the page's own tables (`core/fm1_silk.h`, OFL, from `web/js/silk.js`).
+- **The link** (`plat/fm1/fm1link.c`, in `plat/move`'s control loop): "RFM1?" every 2 s, the address last linked
+  first; an FM-1 busy with another tool is left to it (decision 2); a session with a 10 s keepalive; the changed 16 x
+  16 tiles, one frame in flight; the lights at least once a second. A drop lets go of everything held and says "FM-1
+  lost"; back, the whole screen.
+- **The page**: MENU's FM-1 row when it is served by the Move (`w_fm1`, HOST_SET a 4; the state's spare slot carries
+  the link), and FM-1 MIDI IN in a track's MIDI From. The FM-1's jack is heard only by a track that chose it
+  (decision 9, `seq.c` hears).
+
+Tested: `make fm1-wire-test`, `fm1-test`, `fm1-link-test` (a stand-in FM-1 found, linked, played, dropped with a step
+held, back); on the owner's Move over Wi-Fi against `tools/fm1_standin.py` on a computer: linked, real screens, EDIT,
+K1, HOME and a step key played, a drop with the key held let go, linked again 4 s later. Not yet with a real FM-1.
+
+Open: the FX button (the buses' view) says it is not built; TRANSPORT's SWING and QUANT knobs are dark (the engine has
+no global swing); BROWSE shows the Move's own list open, not the mock-up's category tabs; long labels are cut to fit
+four knobs in a row.
