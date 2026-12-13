@@ -572,10 +572,13 @@ int main(int argc, char **argv)
                 frame_publish(packed);
         }
         next += 2000u;
-        if (next > now_us())
-            usleep((useconds_t)(next - now_us()));
-        else
-            next = now_us();                            /* behind (a frame took long): no burst to catch up */
+        {   /* the clock read once: read twice, it could pass next between the two, and the sleep wrap round to 71 minutes */
+            const uint64_t at = now_us();
+            if (next > at)
+                usleep((useconds_t)(next - at));
+            else
+                next = at;                              /* behind (a frame took long): no burst to catch up */
+        }
     }
     logf_("feverdream-host: closing (%s)", g_stop ? "stopped" : how == 2 ? "power off" : "the player left");
     fm1link_stop();
