@@ -27,6 +27,8 @@
 #define PANEL_MS 6000u
 #define ACK_MS 5000u
 #define FRAME_MS 33u
+#define LEDS_MIN_MS 10u                 /* the key lights go out as they change, not with the screen's frames */
+#define STATS_MS 10000u                 /* the frames' round trips logged this often while linked */
 #define LEDS_MS 1000u
 #define KEEPALIVE 10000u
 #define AVOID_MS 30000u                 /* an address that failed is left alone this long (the remembered one: 4 s) */
@@ -41,7 +43,8 @@ static struct {
     char last_ip[40];
     int last_port;
     char ip[40], name[24];
-    int port, body_max, in_flight, master_hi;
+    int port, body_max, in_flight, max_flight, master_hi;
+    uint32_t t_sent[4], t_stats, rtt_sum, rtt_max, rtt_n, n_ev_frame;
     char avoid_ip[40];
     uint32_t avoid_until;
     uint32_t seq;
@@ -250,6 +253,7 @@ static void got(uint8_t cmd, const uint8_t *b, size_t n)
             return;
         }
         L.body_max = h.body_max && h.body_max < RFM_BODY_MAX_TCP ? h.body_max : RFM_BODY_MAX_TCP;
+        L.max_flight = h.max_in_flight >= 2 ? 2 : 1;    /* two frames in flight when it takes them: one decodes while the next travels */
         L.hello_ok = 1;
         send_msg(RFM_SESSION, s, rfm_body_session(s, 1, KEEPALIVE));
         break;
@@ -258,7 +262,7 @@ static void got(uint8_t cmd, const uint8_t *b, size_t n)
         if (L.state == FM1L_LINKING && L.hello_ok) {
             uint8_t t[1];
             send_msg(RFM_TOUCH, t, rfm_body_touch(t, 1, 1));          /* the keys' velocity and pressure */
-            L.state = FM1L_LINKED, L.t_panel = L.now, L.in_flight = 0, L.leds_ever = 0, L.master_hi = -1;
+            L.state = FM1L_LINKED, L.t_panel = L.now, L.in_flight = 0, L.leds_ever = 0, L.master_hi = -1, L.t_stats = L.now;
             rfm_screen_reset(&L.scr);
             L.st.links++;
             remember_save();
@@ -278,7 +282,13 @@ static void got(uint8_t cmd, const uint8_t *b, size_t n)
     case RFM_FRAME_ACK: {
         rfm_frame_ack_t a;
         if (rfm_parse_frame_ack(b, n, &a)) {
-            L.in_flight = 0;
+            if (L.in_flight > 0) {
+                const uint32_t rtt = L.now - L.t_sent[0];
+                L.rtt_sum += rtt, L.rtt_n++, L.rtt_max = rtt > L.rtt_max ? rtt : L.rtt_max;
+                memmove(L.t_sent, L.t_sent + 1, sizeof L.t_sent - sizeof L.t_sent[0]);
+                L.in_flight--;
+            }
+            L.t_ack = L.now;
             if (a.status & RFM_ACK_RESET)
                 rfm_screen_reset(&L.scr);               /* its screen is black again: everything sent anew */
         }
@@ -369,26 +379,36 @@ static void linked(void)
         drop("no word from it for 6 s", AVOID_LAST_MS);
         return;
     }
-    if (L.in_flight && L.now - L.t_ack > ACK_MS) {
+    if (L.in_flight && L.now - L.t_sent[0] > ACK_MS) {
         drop("a frame not acknowledged for 5 s", AVOID_LAST_MS);
         return;
     }
-    const int draw = !L.in_flight && L.now - L.t_frame >= FRAME_MS;
-    if (L.nev || draw) {
+    const int draw = L.in_flight < (L.max_flight ? L.max_flight : 1) && L.now - L.t_frame >= FRAME_MS;
+    const int lights = L.now - L.t_leds >= LEDS_MIN_MS;
+    if (L.nev || draw || lights) {
         fd_fm1(L.evq, L.nev, draw ? L.want : 0, L.leds, &L.green, L.now);
         L.nev = 0;
     }
     if (draw) {
         L.t_frame = L.now;
         if (rfm_screen_frame(&L.scr, L.want, (size_t)L.body_max, RFM_FRAME_TILES_MAX, emit_tiles, 0)) {
-            L.in_flight = 1, L.t_ack = L.now;
-            L.st.frames++;
+            L.t_sent[L.in_flight++] = L.now;
+            L.st.frames++, L.n_ev_frame++;
         }
-        if (!L.leds_ever || memcmp(L.leds, L.leds_sent, sizeof L.leds) || L.green != L.green_sent || L.now - L.t_leds >= LEDS_MS) {
-            uint8_t b[45];
-            send_msg(RFM_LEDS, b, rfm_body_leds(b, L.leds, L.green));       /* (also the keepalive: at least once a second) */
-            memcpy(L.leds_sent, L.leds, sizeof L.leds), L.green_sent = L.green, L.t_leds = L.now, L.leds_ever = 1;
+    }
+    if (lights && (!L.leds_ever || memcmp(L.leds, L.leds_sent, sizeof L.leds) || L.green != L.green_sent || L.now - L.t_leds >= LEDS_MS)) {
+        uint8_t b[45];
+        send_msg(RFM_LEDS, b, rfm_body_leds(b, L.leds, L.green));           /* (also the keepalive: at least once a second) */
+        memcpy(L.leds_sent, L.leds, sizeof L.leds), L.green_sent = L.green, L.t_leds = L.now, L.leds_ever = 1;
+    }
+    if (L.now - L.t_stats >= STATS_MS) {
+        if (L.rtt_n) {
+            char m[120];
+            snprintf(m, sizeof m, "frames %u in %u s, acknowledged in %u ms on average, %u ms at most (%d in flight)",
+                     (unsigned)L.n_ev_frame, (unsigned)((L.now - L.t_stats) / 1000), (unsigned)(L.rtt_sum / L.rtt_n), (unsigned)L.rtt_max, L.max_flight);
+            note(m);
         }
+        L.t_stats = L.now, L.rtt_sum = L.rtt_max = L.rtt_n = L.n_ev_frame = 0;
     }
 }
 

@@ -281,5 +281,8 @@ void fd_icon_env(int part, float v);            /* before an envelope's icon is 
 int c_fm1_cmd(int op, int t, int c, int a, int b, int d, float v);
 int c_fm1_param(int t, int dv, int id, float v);
 void c_fm1_macros(void);
+void c_fm1_dev_paste(int dv);                   /* the device copied, pasted at device dv (core/fm1.c: F1 + a black key) */
+void c_fm1_panic(void);                         /* every track's notes end now (the FM-1's F3) */
+void c_fm1_cr_key(int t, int sl, int i, int down);  /* CHORALROOT's chord key i (0 DIM .. 3 SUS, 4 6 .. 7 9) on track t's MIDI effect sl */
 
 #endif

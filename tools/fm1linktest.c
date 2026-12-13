@@ -192,7 +192,7 @@ static int said(const char *what)
             hit = 1;
     return hit;
 }
-#define RGB(h) ((uint16_t)((((h) >> 19) & 0x1F) << 11 | (((h) >> 10) & 0x3F) << 5 | (((h) >> 3) & 0x1F)))
+#define RGB(h) FM1_RGB(h)               /* a page colour as the FM-1 shows it (fm1.h) */
 
 int main(void)
 {

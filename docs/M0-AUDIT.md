@@ -9665,3 +9665,27 @@ K1, HOME and a step key played, a drop with the key held let go, linked again 4 
 Open: the FX button (the buses' view) says it is not built; TRANSPORT's SWING and QUANT knobs are dark (the engine has
 no global swing); BROWSE shows the Move's own list open, not the mock-up's category tabs; long labels are cut to fit
 four knobs in a row.
+
+**Round 2** (the owner's first test on a real FM-1, 12 Dec 2026, and the canvas's round-2 boards and answers of
+13 Dec): it linked over Wi-Fi and played; the owner asked for a map closer to their own FM-1 firmwares (Fizz,
+Elasticat, Evil Genius). Built to it:
+
+- PRESETS picks the track; the black keys are the chain's devices (ten at a time, scrolled with the chosen one;
+  without the sequencer, the mixer and the + boxes); a device's key again turns its next page, round; a device's key
+  held and SELECT moves it. The panel's top line has the page dots first, then the page's name; a page turned is said
+  big in the well for a second. In MIX and SESSION the black keys stay the tracks (MIX: tap selects, a second tap
+  solos, held mutes: mute and solo are in MIX only).
+- B11 clicked flips the white keys between steps and an in-scale keyboard in every view; held, the step view: the
+  clip's pages as a 4 x 2 grid of step boxes, the page's steps at the foot (trigs, locks, ghost steps dithered), B1-B8
+  the page; on a kit the white keys pick the pad. No step selection (the owner): a step is edited by holding it. A
+  step held, then B11: its locks gone.
+- OCT- / OCT+ are F1 / F2: a tap the octave, held the step view with the Move's Copy / Delete on the white keys (copy
+  and paste, cut and drop), F1 + black keys copies a device and puts it at another, F2 + a black key pressed twice
+  deletes one; both together end every note. Shift + F1 / F2 undo, redo; Shift + SELECT the tempo, + ALGORITHM the
+  scale, + PRESETS the root.
+- SEL is the layout key: held, a track's layout is chosen (CHROMATIC, DRUM 16 on a kit, CHORAL ROOT where the track has
+  that MIDI effect: its chord keys F#3 G#3 A#3, G#3 and A#3 together SUS, extensions F3-B3, roots from C4); clicked, it
+  is on or off; each track keeps its own.
+- More contrast on the FM-1's screen only (`fm1.h` FM1_LO, FM1_HI); scale names, not numbers; the keys' lights sent as
+  they change, not with the screen; two frames in flight when the unit takes two (the owner's Wi-Fi: 75-140 ms a
+  frame).

@@ -7608,3 +7608,17 @@ void c_describe(char *out, int cap)
 int c_fm1_cmd(int op, int t, int c, int a, int b, int d, float v) { return cmd(op, t, c, a, b, d, v); }
 int c_fm1_param(int t, int dv, int id, float v) { return param(t, dv, id, v, -1); }
 void c_fm1_macros(void) { mac_enter(); }
+/* the FM-1's map, round 2 (docs/mockups/fm1, 13 December 2026): F1 + a second black key puts the device copied there;
+ * F3 (OCT- and OCT+ together) ends every note now; CHORALROOT's chord keys from its layout on the keys */
+void c_fm1_dev_paste(int dv)
+{
+    const int ins = DV_INS_SLOT(dv), mfx = DV_MFX_SLOT(dv), mod = DV_MOD_SLOT(dv);
+    dev_paste(ins >= 0 ? ins : mfx >= 0 ? FD_PLACE_MFX + mfx : mod >= 0 ? FD_PLACE_MOD + mod : -1);
+}
+void c_fm1_panic(void)
+{
+    for (int t = 0; t < FD_NT; t++)
+        q_hush(t);
+    say("All notes off");
+}
+void c_fm1_cr_key(int t, int sl, int i, int down) { cr_key(t, sl, i, down); }

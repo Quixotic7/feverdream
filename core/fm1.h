@@ -16,6 +16,14 @@
 #define FM1_H 240
 #define FM1_NLED 41                     /* buttons 0..13, then keys 0..26 (the panel's matrix ids) */
 
+/* The FM-1's screen gets more contrast than the page (the owner, 13 December 2026: its LCD lifts the darks): each of
+ * red, green and blue under FM1_LO goes black, over FM1_HI white, a straight line between. The two numbers are the
+ * ones to tune on the unit. FM1_RGB is a page colour (0xRRGGBB) as the FM-1 shows it, in RGB565 */
+#define FM1_LO 20
+#define FM1_HI 232
+#define FM1_CV(v) ((v) <= FM1_LO ? 0 : (v) >= FM1_HI ? 255 : ((v) - FM1_LO) * 255 / (FM1_HI - FM1_LO))
+#define FM1_RGB(h) ((uint16_t)((FM1_CV(((h) >> 16) & 255) >> 3) << 11 | (FM1_CV(((h) >> 8) & 255) >> 2) << 5 | (FM1_CV((h) & 255) >> 3)))
+
 /* the FM-1's buttons, by the panel's numbers (RemoteFM1 docs/PROTOCOL.md section 4) */
 enum { FM1_B_OCTDN, FM1_B_OCTUP, FM1_B_FX, FM1_B_SEL, FM1_B_ENV, FM1_B_LFO, FM1_B_EDIT, FM1_B_GLO, FM1_B_HOME,
        FM1_B_SAVE, FM1_B_ARP, FM1_B_SEQ, FM1_B_PLAY, FM1_B_REC, FM1_NB };

@@ -46,7 +46,7 @@ static void key_tap(int k) { ev(FM1_EV_KEY, k, 1, 100), step(40), ev(FM1_EV_KEY,
 static void turn(int e, int d) { ev(FM1_EV_ENCODER, e, 0, d), step(20); }
 static const int WHITE[16] = {0, 2, 4, 6, 7, 9, 11, 12, 14, 16, 18, 19, 21, 23, 24, 26}, BLACK[11] = {1, 3, 5, 8, 10, 13, 15, 17, 20, 22, 25};
 
-#define RGB(h) ((uint16_t)((((h) >> 19) & 0x1F) << 11 | (((h) >> 10) & 0x3F) << 5 | (((h) >> 3) & 0x1F)))
+#define RGB(h) FM1_RGB(h)               /* a page colour as the FM-1 shows it (its contrast: fm1.h) */
 static uint16_t at(int x, int y) { return scr[(2 * y) * FM1_W + 2 * x]; }       /* a dot of the page's 120 x 120 */
 
 static int said(const char *what)               /* the words since last asked hold this */
@@ -116,11 +116,31 @@ int main(void)
     ok("TRACK: the panel on the navy ground", at(60, 60) != RGB(0x0f1219) && at(119, 119) == RGB(0x0f1219));
     shot("01-track");
 
-    /* tracks on the black keys */
-    ev(FM1_EV_KEY, BLACK[2], 1, 100), step(20), ev(FM1_EV_KEY, BLACK[2], 0, 0), step(20);
-    ok("B3 chooses track 3", P.trk == 2 && C.trk == 2);
-    ok("B3 lit, the others not lit", led[FM1_NB + BLACK[2]] == FM1_LED_LIT && led[FM1_NB + BLACK[0]] != FM1_LED_LIT);
+    /* round 2: PRESETS the track; the black keys the devices */
+    turn(FM1_E_PRESETS, 1), turn(FM1_E_PRESETS, 1);
+    ok("PRESETS turns to track 3", P.trk == 2 && C.trk == 2 && said("Track 3"));
+    fd_test_cmd(FC_INSERT_ADD, 2, -1, -1, 1), fd_test_cmd(FC_INSERT_ADD, 2, -1, -1, 2), step(20);   /* two effects: three devices */
     ok("the top bar in track 3's colour", at(2, 5) == RGB(0x4bd26b));
+    {
+        int lit = -1, dim = 0;
+        for (int b = 0; b < 10; b++)
+            if (led[FM1_NB + BLACK[b]] == FM1_LED_LIT)
+                lit = b;
+            else if (led[FM1_NB + BLACK[b]] == FM1_LED_DIM)
+                dim++;
+        ok("a black key lit for the chosen device, others there dim", lit >= 0 && dim >= 1);
+        const int other = lit == 0 ? 1 : 0, dv0 = C.dev[C.trk];
+        ev(FM1_EV_KEY, BLACK[other], 1, 100), step(20), ev(FM1_EV_KEY, BLACK[other], 0, 0), step(20);
+        ok("another black key chooses its device", C.dev[C.trk] != dv0 && led[FM1_NB + BLACK[other]] == FM1_LED_LIT);
+        ev(FM1_EV_KEY, BLACK[lit], 1, 100), step(20), ev(FM1_EV_KEY, BLACK[lit], 0, 0), step(20);
+        ok("back to the first device", C.dev[C.trk] == dv0);
+        said("");
+        ev(FM1_EV_KEY, BLACK[lit], 1, 100), step(20), ev(FM1_EV_KEY, BLACK[lit], 0, 0), step(20);
+        ok("its key again: the next page, said", said("Page 2"));
+        shot("11-page-turned");
+        ok("the page said big in the well", at(60, 34) != at(60, 52));
+        turn(FM1_E_ALGO, -8);
+    }
 
     /* a step on the white keys, as the Move's step button */
     const fd_clip *c = c_clip();
@@ -146,6 +166,69 @@ int main(void)
     ok("SELECT walks the chain", C.dev[C.trk] != dv0);
     turn(FM1_E_SELECT, -1);
 
+    /* B11 clicked: the white keys play the scale, the steps stay as they were; clicked again, steps */
+    said("");
+    key_tap(BLACK[10]);
+    ok("B11 click: the keys play", said("Keys play"));
+    {
+        const int was2 = c_step_on(C.trk, c_clip(), 6);
+        ev(FM1_EV_KEY, WHITE[6], 1, 100), step(20);
+        ok("a white key lit while it plays", led[FM1_NB + WHITE[6]] == FM1_LED_LIT);
+        shot("12-keys-play");
+        ev(FM1_EV_KEY, WHITE[6], 0, 0), step(20);
+        ok("..and no step changed", c_step_on(C.trk, c_clip(), 6) == was2);
+    }
+    key_tap(BLACK[10]);
+    ok("B11 again: steps", said("Keys are steps"));
+
+    /* B11 held: the step view, yellow */
+    ev(FM1_EV_KEY, BLACK[10], 1, 100), step(400);
+    ok("B11 held: the step view", at(100, 1) == RGB(0xf2d22e));
+    shot("13-b11-steps");
+    ev(FM1_EV_KEY, BLACK[10], 0, 0), step(20);
+    ok("B11 let go after a hold: no click", !said("Keys play"));
+
+    /* F1 held: the same view, copy; a tap is the octave; F1 and F2 together, every note off */
+    ev(FM1_EV_BUTTON, FM1_B_OCTDN, 1, 0), step(400);
+    ok("F1 held: the step view", at(100, 1) == RGB(0xf2d22e));
+    key_tap(WHITE[4]);
+    ok("F1 + a white key: the step copied", said("copied"));
+    shot("14-f1-copy");
+    ev(FM1_EV_BUTTON, FM1_B_OCTDN, 0, 0), step(20);
+    ok("F1 let go: Copy let go", !C.copy.down);
+    button(FM1_B_OCTUP);
+    ok("F2 tapped: the octave up", said("Octave 4"));
+    ev(FM1_EV_BUTTON, FM1_B_OCTDN, 1, 0), step(20), ev(FM1_EV_BUTTON, FM1_B_OCTUP, 1, 0), step(20);
+    ok("F1 and F2 together: all notes off", said("All notes off"));
+    ev(FM1_EV_BUTTON, FM1_B_OCTUP, 0, 0), step(20), ev(FM1_EV_BUTTON, FM1_B_OCTDN, 0, 0), step(20);
+    ok("..and no octave after it", !said("Octave"));
+
+    /* Shift + SELECT: the tempo */
+    {
+        const float b0 = P.bpm;
+        ev(FM1_EV_BUTTON, FM1_B_GLO, 1, 0), step(20);
+        turn(FM1_E_SELECT, 2);
+        ev(FM1_EV_BUTTON, FM1_B_GLO, 0, 0), step(20);
+        ok("Shift + SELECT: the tempo", fabsf(P.bpm - b0 - 2) < 0.01f);
+    }
+
+    /* SEL held: the track's layout; CHROMATIC on, the keys play; SEL clicked, off */
+    ev(FM1_EV_BUTTON, FM1_B_SEL, 1, 0), step(400);
+    turn(FM1_E_SELECT, 1);
+    ok("SEL held, SELECT: CHROMATIC", said("Chromatic"));
+    shot("15-layouts");
+    ev(FM1_EV_BUTTON, FM1_B_SEL, 0, 0), step(20);
+    ok("SEL let go: the layout on", said("Layout for track 3: Chromatic") && led[FM1_B_SEL] == FM1_LED_LIT);
+    ev(FM1_EV_KEY, BLACK[3], 1, 100), step(20);
+    ok("CHROMATIC: a black key plays, lit", led[FM1_NB + BLACK[3]] == FM1_LED_LIT);
+    shot("16-chromatic");
+    ev(FM1_EV_KEY, BLACK[3], 0, 0), step(20);
+    button(FM1_B_SEL);
+    ok("SEL clicked: off, its light dim", said("Chromatic off") && led[FM1_B_SEL] == FM1_LED_DIM);
+    button(FM1_B_SEL);
+    ok("SEL clicked again: on", said("Chromatic on"));
+    button(FM1_B_SEL);
+
     /* a step held: the top bar says so */
     ev(FM1_EV_KEY, WHITE[2], 1, 100), step(400);
     ok("a held step: green top bar", at(100, 1) == RGB(0x4bd26b) && c_held_steps(0) == 1);
@@ -169,6 +252,11 @@ int main(void)
     turn(FM1_E_K1, -10);
     ok("MIX: K1 lowers track 3's level", P.t[C.trk].level < lv);
     ok("MIX: the level said", said("evel"));
+    ev(FM1_EV_KEY, BLACK[1], 1, 100), step(400), ev(FM1_EV_KEY, BLACK[1], 0, 0), step(20);
+    ok("MIX: B2 held mutes track 2", P.t[1].mute && said("Track 2 muted"));
+    ev(FM1_EV_KEY, BLACK[1], 1, 100), step(400), ev(FM1_EV_KEY, BLACK[1], 0, 0), step(20);
+    ok("MIX: held again unmutes it", !P.t[1].mute);
+    ev(FM1_EV_KEY, BLACK[2], 1, 100), step(20), ev(FM1_EV_KEY, BLACK[2], 0, 0), step(20);
     shot("06-mix");
 
     /* TRANSPORT: K1 the tempo; PLAY plays */
@@ -194,7 +282,7 @@ int main(void)
     shot("08-keys");
     ev(FM1_EV_KEY, 9, 0, 0), step(20);
     button(FM1_B_OCTUP);
-    ok("KEYS: OCT+ the octave", said("Octave 4"));
+    ok("KEYS: OCT+ the octave", said("Octave 5"));
 
     /* BROWSE */
     button(FM1_B_SAVE);
