@@ -8,8 +8,8 @@ cc 49 127               # Shift + Step 2: the settings
 step 2
 cc 49 0
 said SETTINGS
-expect ovn=12
-cc 14 7
+expect ovn=13
+cc 14 8
 said Save report: one file of this project and the log
 tap 3
 wait 300
@@ -27,6 +27,6 @@ cc 14 1
 said Sound: on. Nothing keeps the Move quiet
 tap 3
 said Sound: on. Nothing was keeping the Move quiet
-expect ovn=12
+expect ovn=13
 cc 14 1
 said EXIT TO MOVE

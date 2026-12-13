@@ -259,6 +259,7 @@ extern const char *const FD_LAYOUT_NAME[LY_N];
 
 #define FD_MIDI_DEV 24                                  /* a MIDI device's name, as a track keeps it (mfrom, mto) */
 #define FD_MIDI_MOVE "MOVE"                             /* the name that means the Move's own USB socket */
+#define FD_MIDI_FM1 "FM-1 MIDI IN"                      /* the FM-1 control surface's MIDI jack (core/fm1.h): heard only by a track that names it (the owner's decision 9) */
 /* nch, cond, nrt: a kit's pad's own chance (100 less it), condition and ratchet (less one) on its step, which a kit
  * under LANES plays by (docs/mockups/lanes/NOTES.md); all 0 is a plain step. A note takes its step's when put */
 typedef struct { uint8_t step; int8_t micro; uint8_t pitch, vel; uint16_t len; uint8_t nch, cond, nrt; } fd_note;
@@ -972,6 +973,11 @@ uint64_t d_note_frame(int t);                           /* the frame a synth tra
 #define FD_SPECV (6 + 4 * FD_SPECW)        /* (the fourth row: COMPARE's second trace, x_spectrum_view) */
 const float *x_scope_view(int t, int s);
 const float *x_scope_art(int t, int s, int w, int h);  /* SCOPE's five kinds for looks (10.11), at w by h (fx.c says what comes back) */
+/* SCOPE's art drawn finer than the Move's screen (the FM-1's VIEW, docs/M0-AUDIT.md 186): while wv > 0, x_scope_art,
+ * fever_levels, lhouse_levels and zoe_levels draw their W by H dots as the Move's wv by hv seen finer (the same
+ * picture, more dots), and work out only columns c0 .. c1 - 1. Set it, draw, and set it back to all 0 */
+typedef struct { float wv, hv; int c0, c1; } fd_artfine_t;
+extern fd_artfine_t fd_artfine;
 /* SCOPE's sixteen (10.11, 10.12; the last four are FEVER DREAM's own, docs/M0-AUDIT.md 165: how far the picture warps,
  * how fast one picture becomes the next, which of the visualizer's four ways of drawing, which of its six palettes) */
 enum { SC_TIME, SC_SYNC, SC_GAIN, SC_CHAN, SC_TRIG, SC_LEVEL, SC_FREEZE, SC_KIND, SC_SPEED, SC_REACT, SC_FOLLOWS, SC_SHAPE, SC_MAD, SC_EVOLVE, SC_ART, SC_PAL,
@@ -1313,6 +1319,8 @@ void q_play(int on);
 void q_count_in(int bars);                              /* with Record on, Play is counted in by so many bars (0, 1 or 2) of the metronome */
 int q_counting(void);                                   /* the beats still to come of a count-in; 0: none runs */
 void q_clock_out(int on);                               /* the clock goes out as MIDI: 24 to the quarter note, with Start and Stop */
+extern volatile int fd_fm1_link;                        /* the host's link to it: 0 none, 1 looking, 2 connecting, 3 connected (plat/fm1/fm1link.c), for the page */
+extern volatile int fd_host_fm1;                        /* the host looks for an FM-1 control surface (Setup's FM-1 row, HOST_SET a 4; core/fm1.h) */
 void q_retrigger(void);
 void q_launch(int t, int c, int now);                   /* c -1: stop the track */
 void q_launch_at(int t, int c, int when);               /* .. at LAT_ONCE, LAT_BEAT or LAT_BAR */

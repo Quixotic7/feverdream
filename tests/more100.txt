@@ -55,7 +55,7 @@ cc 71 6
 said Clock out: on
 wait 300
 shot m4-settings
-cc 14 1
+cc 14 2
 said Page: this one serves no page
 tap 3
 expect toast=NO PAGE/HERE

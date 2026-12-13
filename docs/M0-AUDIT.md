@@ -9636,6 +9636,71 @@ Open, for the owner: CAT LOFI's MIX dropped, or a hidden MIX; CHORUS MIX as a cr
 in the Move's add list; COMP's RATIO whole numbers; the denser tail, GRAVITY's short end and the hiss gate's -66 dBFS
 by ear.
 
+## 176. The FM-1 as a control surface
+
+The owner's design (the canvas "Fever Dream on the FM-1 (RemoteFM1 Wi-Fi)", its sources in `docs/mockups/fm1/` on
+the main checkout, and the ten decisions of 12 Dec 2026) built to it: an M-VAVE FM-1 running RemoteFM1's Wi-Fi build
+plays Fever Dream on the Move, and the Move draws Fever Dream's views on its 240 x 240 screen in the page's look. It
+is optional: Setup's FM-1 row is Off by default, and Off opens nothing. Fever Dream runs no FM-1 firmware.
+
+- **The wire** (`plat/fm1/rfm_wire.c`): RemoteFM1's protocol 2 written from its `docs/PROTOCOL.md` (section 10, the
+  Wi-Fi build), not from its host library; the keys' lights by felucca-bsp's FM1_KEYMAP (MPL-2.0).
+- **The surface** (`core/fm1.c`): TRACK, KEYS, STEPS, SESSION, MIX (eight strips, the owner), BROWSE, TRANSPORT and
+  the Shift map, from the engine as it is; its lights and its words. A control the Move also has (the step keys, the
+  knobs, the wheel, Play, Rec, Shift, Copy, Delete) is fed to the Move's own handler, so a held step, a lock and undo
+  are the Move's; the rest are commands. Pages of four are halves of the Move's pages for now (the owner); a device
+  may carry its own later. The two faces are the page's own tables (`core/fm1_silk.h`, OFL, from `web/js/silk.js`).
+- **The link** (`plat/fm1/fm1link.c`, in `plat/move`'s control loop): "RFM1?" every 2 s, the address last linked
+  first; an FM-1 busy with another tool is left to it (decision 2); a session with a 10 s keepalive; the changed 16 x
+  16 tiles, one frame in flight; the lights at least once a second. A drop lets go of everything held and says "FM-1
+  lost"; back, the whole screen.
+- **The page**: MENU's FM-1 row when it is served by the Move (`w_fm1`, HOST_SET a 4; the state's spare slot carries
+  the link), and FM-1 MIDI IN in a track's MIDI From. The FM-1's jack is heard only by a track that chose it
+  (decision 9, `seq.c` hears).
+
+Tested: `make fm1-wire-test`, `fm1-test`, `fm1-link-test` (a stand-in FM-1 found, linked, played, dropped with a step
+held, back); on the owner's Move over Wi-Fi against `tools/fm1_standin.py` on a computer: linked, real screens, EDIT,
+K1, HOME and a step key played, a drop with the key held let go, linked again 4 s later. Not yet with a real FM-1.
+
+Open: the FX button (the buses' view) says it is not built; TRANSPORT's SWING and QUANT knobs are dark (the engine has
+no global swing); BROWSE shows the Move's own list open, not the mock-up's category tabs; long labels are cut to fit
+four knobs in a row.
+
+**Round 2** (the owner's first test on a real FM-1, 12 Dec 2026, and the canvas's round-2 boards and answers of
+13 Dec): it linked over Wi-Fi and played; the owner asked for a map closer to their own FM-1 firmwares (Fizz,
+Elasticat, Evil Genius). Built to it:
+
+- PRESETS picks the track; the black keys are the chain's devices (ten at a time, scrolled with the chosen one;
+  without the sequencer, the mixer and the + boxes); a device's key again turns its next page, round; a device's key
+  held and SELECT moves it. The panel's top line has the page dots first, then the page's name; a page turned is said
+  big in the well for a second. In MIX and SESSION the black keys stay the tracks (MIX: tap selects, a second tap
+  solos, held mutes: mute and solo are in MIX only).
+- B11 clicked flips the white keys between steps and an in-scale keyboard in every view; held, the step view: the
+  clip's pages as a 4 x 2 grid of step boxes, the page's steps at the foot (trigs, locks, ghost steps dithered), B1-B8
+  the page; on a kit the white keys pick the pad. No step selection (the owner): a step is edited by holding it. A
+  step held, then B11: its locks gone.
+- OCT- / OCT+ are F1 / F2: a tap the octave, held the step view with the Move's Copy / Delete on the white keys (copy
+  and paste, cut and drop), F1 + black keys copies a device and puts it at another, F2 + a black key pressed twice
+  deletes one; both together end every note. Shift + F1 / F2 undo, redo; Shift + SELECT the tempo, + ALGORITHM the
+  scale, + PRESETS the root.
+- SEL is the layout key: held, a track's layout is chosen (CHROMATIC, DRUM 16 on a kit, CHORAL ROOT where the track has
+  that MIDI effect: its chord keys F#3 G#3 A#3, G#3 and A#3 together SUS, extensions F3-B3, roots from C4); clicked, it
+  is on or off; each track keeps its own.
+- More contrast on the FM-1's screen only (`fm1.h` FM1_LO, FM1_HI); scale names, not numbers; the keys' lights sent as
+  they change, not with the screen; two frames in flight when the unit takes two (the owner's Wi-Fi: 75-140 ms a
+  frame).
+- After trying it (13 Dec): SELECT turns the device's pages and runs on into the device before or after, ALGORITHM
+  walks the chain; a device's key held: K4 its power, ALGORITHM the list of what can replace it and PRESETS its
+  presets (loaded when the key is let go), SELECT moves it; its key clicked again turns the page on the release. STEPS:
+  the knobs named always, SELECT turns banks of four (NOTE, TRIG, FUNC, and LANE on a kit: the chosen pad's lane
+  length, rate, direction and the LANES sequencer), the bars are the last knob's; on a kit the black keys are its pads,
+  eight at a time, B9 / B10 the bank. B11 + B1-B8 reaches any of the eight pages, a new one past the clip's end. EQ 8's
+  whole curve in the well on every page. Not reproduced: a lock-up on SCOPE's KIND (the simulator walks all ten).
+- The open items: FX is the buses (return A, return B, the master over B1-B3 or SELECT; their knobs four at a time,
+  ALGORITHM the second four; the Move's own mixer pages underneath). TRANSPORT's SWING is the chosen clip's SWING
+  function (added on the first turn up: the engine's swing is a clip's) and QUANT the record quantize setting.
+  BROWSE has its tabs on PRESETS: SYN (what the instrument can be), KIT, FX and MFX (one more at the end), PRE.
+
 ## 177. Five engine changes from the owner's decisions on the reviews
 
 The "Build now" table of `docs/reviews/DECISIONS.md` (12 December 2026), built. Everything under "Mock-up first"
@@ -9941,3 +10006,72 @@ a new test that runs the page's own Shift code: on the chosen track, armed as we
 words are as above; on another track TRACK_ARM is sent with 1; on an audio track nothing is sent.
 
 `make check`: all passed.
+
+## 186. An FM-1 on the page's computer
+
+The owner, 13 December 2026: an FM-1 running RemoteFM1's own build (USB, or Bluetooth MIDI) can play Feverdream on
+the Move through the computer whose browser has the page open, since that computer's Wi-Fi is better than the FM-1's.
+
+How it goes:
+- The page (`web/js/fm1relay.js`, with MIDI and SysEx) looks for the FM-1 as RemoteFM1's own page does. It sends HELLO
+  to each port whose name holds "FM-1" or "RemoteFM1" (and not "update"), and only an answer from RemoteFM1, protocol
+  2, counts. No other port is sent a byte. Once it has one, it offers it to the Move every two seconds (socket message
+  11).
+- The page only carries bytes. The FM-1's SysEx is unpacked and framed as the Wi-Fi build's TCP is. Its panel's plain
+  MIDI goes as PANEL_EV, each event at once. What the Move sends back (message 140) goes to the FM-1 as SysEx, 7-in-8
+  packed. The page's own MIDI input does not hear that port.
+- On the Move, `plat/fm1/fm1pipe.c` is two byte rings under one lock: the server's thread fills and empties them, the
+  control thread's link reads and writes them. One page owns the pipe at a time; it is free again when that page
+  withdraws, closes, or has not been heard from for six seconds.
+- `plat/fm1/fm1link.c` speaks to it as to a Wi-Fi FM-1. A page's FM-1 is taken ahead of one on Wi-Fi, and a Wi-Fi link
+  is dropped for it. TILES bodies are kept to SysEx's 1,024 bytes.
+- Over Bluetooth (HELLO_R: transports bit4 and at most 256 packets free, as PROTOCOL.md section 1 tells a host):
+  - one frame in flight, of at most 1,500 bytes of tiles, ten a second;
+  - the lights at most twenty times a second;
+  - a change that takes several frames ends each but its last with END + HOLD (caps bit7), so the FM-1 shows it whole.
+- The Move's Setup row FM-1 must be On. The page's row FM-1 ON THIS COMPUTER (menu MIDI, and the phone's menu) turns it
+  on too. The page's row comes on by itself where the browser already allows MIDI with SysEx, unless it was switched
+  off on that page.
+
+The browser only lets a secure page use MIDI. The Move serves plain http, so in Chrome its address goes in
+chrome://flags, "Insecure origins treated as secure", as for the page's other MIDI.
+
+Tests:
+- `make fm1-link-test` now also covers the page's pipe:
+  - a USB unit (no PANEL_EV in its caps) is linked ahead of the Wi-Fi one;
+  - its TILES bodies are at most 1,024 bytes, and EDIT plays;
+  - withdrawn, the Wi-Fi one comes back;
+  - a Bluetooth unit gets frames of at most 1,500 bytes, the first screen held;
+  - the page closing drops it.
+- `make fm1-relay-test` (new, in `make check`): the page's side against stand-in ports. HELLO goes only to FM-1-named
+  ports; a stale name that does not answer is passed over, and the keyboard gets nothing. Messages are cut across
+  socket messages, SysEx is packed and unpacked, the panel goes as PANEL_EV in order, and unplugging is told to the
+  Move.
+
+Later the same day, from the owner's test of SCOPE on the FM-1:
+- The VIEW is SCOPE's and SPECTRUM's first page, not its last. A SCOPE chosen by its black key, or walked into with
+  SELECT, opens on it.
+- The VIEW uses the whole screen, with no top bar. The Move's picture keeps its shape: it fills the height, and its
+  middle 51 of 128 dots across are shown, the sides cut off (the owner's choice: "fits to screen and crops").
+- On a page with knobs, the knob's name and value ("KIND FRACTAL") show over the picture only for 1.5 s after a turn.
+- The VIEW is drawn at the FM-1's own size, not as the Move's 128 by 51 enlarged (the owner, 13 December). SCOPE's and
+  SPECTRUM's drawing (`core/ui.c` sc_paint) takes a size, and paints onto the Move's screen or into the FM-1's dots.
+  At 128 by 51 every place it draws is what it was: the Move's picture of all ten kinds was checked byte for byte
+  against the build before. For the FM-1 it draws a 301 by 120 picture (the Move's shape at its height) and only its
+  middle 120 columns. `fd_artfine` asks FEVER DREAM, LIGHTHOUSE, ZOETROPE and FRACTAL / PLASMA for the same picture
+  as the Move's, in finer dots and only those columns. Their caps went to 320 by 128, and LIGHTHOUSE keeps its table
+  of angles for two sizes, so the Move and the FM-1 drawing in turn do not rebuild it each time. FEVER DREAM's
+  paintings, the film and the loops are 128 dots wide themselves: those come out smoother, not sharper.
+- Bluetooth, from the owner's test ("about one frame every 2 seconds"). Frames were acknowledged in about 57 ms, but
+  while the screen kept changing every frame left tiles for the next, so every frame went HOLD, and the FM-1 showed only
+  what its own 1.5 s timeout let through. Now a screen that takes several frames is latched and sent whole before the
+  next is drawn, its last frame END alone, as RemoteFM1's host does. Frames go as soon as the one before is
+  acknowledged (20 ms apart at least), with 3,000 bytes of tiles where the unit has the fast radio (caps bit8).
+- The link's line every 10 s now says how long the screen took to draw.
+- From a review of the branch: the pipe stored part of a page's message when its 16 KB were nearly full, so the link
+  read a stream broken mid-message. Now a message that does not fit whole is refused and counted
+  (`fm1pipe_refused`); a link that stopped reading is still dropped for its silence. `make fm1-link-test` fills the
+  pipe with 600 PANEL_R and checks that only whole ones are in it. (This entry was 183; renumbered 186 to follow
+  engine-rework's 183 to 185.)
+- Every device, not only SCOPE (the owner, 13 December): the knob's name and value over the well show for 1.5 s after a
+  turn, and not at rest, so they no longer cover the device's picture.

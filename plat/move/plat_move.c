@@ -35,6 +35,8 @@
 #include "fd.h"
 #include "cross.h"
 #include "serve.h"
+#include "fm1link.h"
+#include "fm1pipe.h"
 
 void app_lock(void);
 void app_unlock(void);
@@ -445,6 +447,8 @@ static void power_off(void)
         sleep(1);
 }
 
+static void fm1_log(const char *line) { logf_("fm1: %s", line); }
+
 int main(int argc, char **argv)
 {
     char *slash;
@@ -510,7 +514,7 @@ int main(int argc, char **argv)
 
     {   /* the page and its socket, to the local network: a thread of its own, kept off the sound's core (serve.c).
          * There is no password yet: anyone on the network who finds the port can change the project */
-        static const serve_host H = { "move", host_load, host_idle, fd_leave_ask, fd_midi_page_take, fd_proj_page };
+        static const serve_host H = { "move", host_load, host_idle, fd_leave_ask, fd_midi_page_take, fd_proj_page, fm1pipe_page_in, fm1pipe_page_out };
         char www[600];
         snprintf(www, sizeof www, "%s/web", g_dir);
         {   /* LIGHTHOUSE's films are with the page's (docs/M0-AUDIT.md 169): the Move's own small copies beside them */
@@ -536,6 +540,8 @@ int main(int argc, char **argv)
         if (access("/dev/shm/fd-test", F_OK) != 0 && (n = fd_intro_file(intro)))
             logf_("intro: %d frames from %s", n, intro);
     }
+    fm1link_log = fm1_log;
+    fm1link_init(FD_DATA_DIR, 0);                       /* the FM-1 over Wi-Fi (plat/fm1): nothing opened until Setup's FM-1 row is On */
     test_open();
     fd_host_test_vol = test_vol, fd_host_test_off = test_off;      /* the settings' SOUND row can see and end the test mode */
     {   /* the voice: Schwung's own, a program started here (voice.h). Without it the words are only logged */
@@ -549,6 +555,7 @@ int main(int argc, char **argv)
         const uint32_t ms = (uint32_t)((t - t0) / 1000u);
         if ((how = fd_ui_step(ms)))
             break;
+        fm1link_poll(ms);                               /* (never blocks: its sockets are non-blocking) */
         test_poll(ms, g_late);
         {   /* the voice (voice.h): the words go to Schwung's screen reader, and to the log */
             int k;
@@ -565,12 +572,16 @@ int main(int argc, char **argv)
                 frame_publish(packed);
         }
         next += 2000u;
-        if (next > now_us())
-            usleep((useconds_t)(next - now_us()));
-        else
-            next = now_us();                            /* behind (a frame took long): no burst to catch up */
+        {   /* the clock read once: read twice, it could pass next between the two, and the sleep wrap round to 71 minutes */
+            const uint64_t at = now_us();
+            if (next > at)
+                usleep((useconds_t)(next - at));
+            else
+                next = at;                              /* behind (a frame took long): no burst to catch up */
+        }
     }
     logf_("feverdream-host: closing (%s)", g_stop ? "stopped" : how == 2 ? "power off" : "the player left");
+    fm1link_stop();
     serve_stop();
     g_audio_stop = 1;
     pthread_join(audio, NULL);

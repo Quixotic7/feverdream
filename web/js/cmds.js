@@ -37,6 +37,7 @@ export const CALLS = {
   w_master: ["MASTER", (v) => F(-1, -1, 0, 0, 0, v)],
   w_key: ["KEY", (root, scale) => F(-1, -1, root, scale)],
   w_metro: ["METRONOME", (on) => F(-1, -1, on)],
+  w_fm1: ["HOST_SET", (on) => F(-1, -1, 4, on ? 1 : 0)],     // the FM-1 control surface on the Move: 1 it looks for one on Wi-Fi, 0 it opens nothing for it
   w_speech: ["SPEECH", (mode) => F(-1, -1, mode)],      // what a host with a voice says: 0 nothing, 1 everything, 2 only while its wheel is touched
   w_arrloop: ["ARR_LOOP", (a, n) => F(-1, -1, a, n)],
   w_scenename: ["SCENE_NAME", (c, name) => F(-1, -1, c, 0, 0, 0, { blob: ascii(name, 11) })],

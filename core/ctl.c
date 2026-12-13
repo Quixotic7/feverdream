@@ -1789,20 +1789,20 @@ const uint8_t FD_PROJ_RGB[16][3] = { { 40, 40, 40 }, { 255, 0, 0 }, { 255, 70, 0
                                      { 0, 255, 255 }, { 0, 140, 255 }, { 0, 0, 255 }, { 90, 0, 255 }, { 170, 0, 255 }, { 255, 0, 200 }, { 255, 60, 110 }, { 255, 255, 255 } };
 const char *const FD_PROJ_COL[16] = { "NONE", "RED", "ORANGE", "AMBER", "YELLOW", "LIME", "GREEN", "MINT", "CYAN", "SKY", "BLUE", "INDIGO", "PURPLE", "PINK", "ROSE", "WHITE" };
 static const char *const GRAB_NAME[4] = { "1 BAR", "2 BARS", "4 BARS", "8 BARS" }, *const METRO_NAME[3] = { "QUIET", "NORMAL", "LOUD" };
-enum { ST_SPEECH, ST_METRO, ST_RECQ, ST_GRAB, ST_COUNT, ST_CLOCK, ST_PAGE, ST_REPORT, ST_ABOUT, ST_BETA, ST_SOUND, ST_EXIT, ST_N };
+enum { ST_SPEECH, ST_METRO, ST_RECQ, ST_GRAB, ST_COUNT, ST_CLOCK, ST_FM1, ST_PAGE, ST_REPORT, ST_ABOUT, ST_BETA, ST_SOUND, ST_EXIT, ST_N };
 static int setup_do(int row) { return row >= ST_PAGE; }  /* a row a press does something on, not a choice: the page, SAVE REPORT, the version, EXIT */
 static const char *const COUNT_NAME[3] = { "OFF", "1", "2" };
 void fd_page_addr(const char *s) { snprintf(C.page_addr, sizeof C.page_addr, "%s", s ? s : ""); }
-int c_more_pack(void) { return (C.set_grab & 3) | (C.set_recq & 1) << 2 | (C.set_metro & 3) << 3 | (C.set_count & 3) << 5 | (C.set_clock & 1) << 7 | 1 << 8; }
+int c_more_pack(void) { return (C.set_grab & 3) | (C.set_recq & 1) << 2 | (C.set_metro & 3) << 3 | (C.set_count & 3) << 5 | (C.set_clock & 1) << 7 | 1 << 8 | (C.set_fm1 & 1) << 9; }
 void c_more_set(int v)
 {
     if (v < 0 || !(v >> 8 & 1))
         v = 2 | 1 << 3 | 1 << 8;                        /* four bars, notes as played, the metronome as it was */
-    C.set_grab = v & 3, C.set_recq = v >> 2 & 1, C.set_metro = (v >> 3 & 3) % 3, C.set_count = (v >> 5 & 3) % 3, C.set_clock = v >> 7 & 1;
-    q_rec_quant(C.set_recq), d_click_level(C.set_metro), q_count_in(C.set_count), q_clock_out(C.set_clock);
+    C.set_grab = v & 3, C.set_recq = v >> 2 & 1, C.set_metro = (v >> 3 & 3) % 3, C.set_count = (v >> 5 & 3) % 3, C.set_clock = v >> 7 & 1, C.set_fm1 = v >> 9 & 1;
+    q_rec_quant(C.set_recq), d_click_level(C.set_metro), q_count_in(C.set_count), q_clock_out(C.set_clock), fd_host_fm1 = C.set_fm1;
 }
-static int setup_n(int row) { return row == ST_SPEECH || row == ST_METRO || row == ST_COUNT ? 3 : row == ST_RECQ || row == ST_CLOCK ? 2 : row == ST_GRAB ? 4 : 0; }
-static int setup_get(int row) { return row == ST_SPEECH ? P.speech % 3 : row == ST_METRO ? C.set_metro : row == ST_RECQ ? C.set_recq : row == ST_GRAB ? C.set_grab : row == ST_COUNT ? C.set_count : row == ST_CLOCK ? C.set_clock : 0; }
+static int setup_n(int row) { return row == ST_SPEECH || row == ST_METRO || row == ST_COUNT ? 3 : row == ST_RECQ || row == ST_CLOCK || row == ST_FM1 ? 2 : row == ST_GRAB ? 4 : 0; }
+static int setup_get(int row) { return row == ST_SPEECH ? P.speech % 3 : row == ST_METRO ? C.set_metro : row == ST_RECQ ? C.set_recq : row == ST_GRAB ? C.set_grab : row == ST_COUNT ? C.set_count : row == ST_CLOCK ? C.set_clock : row == ST_FM1 ? C.set_fm1 : 0; }
 static void setup_say2(int row, int changed);
 static void setup_say(int row) { setup_say2(row, 0); }
 /* changed: the value was just turned. Only the Speech setting's own change is said with speech off (core/say.c '!'):
@@ -1815,6 +1815,7 @@ static void setup_say2(int row, int changed)
     else if (row == ST_GRAB) say("Grab takes the last %s", C.set_grab == 0 ? "bar" : C.set_grab == 1 ? "2 bars" : C.set_grab == 2 ? "4 bars" : "8 bars");
     else if (row == ST_COUNT) say(C.set_count ? "Count in: %d bar%s. With Record on, Play is counted in" : "Count in: off", C.set_count, C.set_count == 1 ? "" : "s");
     else if (row == ST_CLOCK) say(C.set_clock ? "Clock out: on. The clock is sent as MIDI" : "Clock out: off");
+    else if (row == ST_FM1) say(C.set_fm1 ? "FM-1: on. Fever Dream looks for an FM-1 on Wi-Fi to play it from" : "FM-1: off");
     else if (row == ST_PAGE) say(C.page_addr[0] ? "Page: the page in a browser is at %s, while the Move is on Wi-Fi" : "Page: this one serves no page", C.page_addr);
     else if (row == ST_REPORT) say("Save report: one file of this project and the log, to attach to a report of a fault. Press to save it");
     else if (row == ST_ABOUT) {                         /* the version, and the commit a letter at a time, as it is read out to someone */
@@ -1845,6 +1846,7 @@ static void setup_put(int row, int v)
     else if (row == ST_RECQ) C.set_recq = v, cmd(FC_HOST_SET, -1, -1, 0, v, 0, 0);
     else if (row == ST_COUNT) C.set_count = v, cmd(FC_HOST_SET, -1, -1, 2, v, 0, 0);
     else if (row == ST_CLOCK) C.set_clock = v, cmd(FC_HOST_SET, -1, -1, 3, v, 0, 0);
+    else if (row == ST_FM1) C.set_fm1 = v, cmd(FC_HOST_SET, -1, -1, 4, v, 0, 0);
     else C.set_grab = v;
     setup_say2(row, 1);
 }
@@ -2055,6 +2057,7 @@ void c_ov_item(int i, char *out, int cap)
         else if (i == ST_GRAB) snprintf(out, (size_t)cap, "GRAB %s", GRAB_NAME[C.set_grab & 3]);
         else if (i == ST_COUNT) snprintf(out, (size_t)cap, "COUNT IN %s", COUNT_NAME[C.set_count % 3]);
         else if (i == ST_CLOCK) snprintf(out, (size_t)cap, "CLOCK OUT %s", C.set_clock ? "ON" : "OFF");
+        else if (i == ST_FM1) snprintf(out, (size_t)cap, "FM-1 %s", C.set_fm1 ? "ON" : "OFF");
         else if (i == ST_PAGE) snprintf(out, (size_t)cap, "PAGE");
         else if (i == ST_REPORT) snprintf(out, (size_t)cap, "SAVE REPORT");
         else if (i == ST_ABOUT) snprintf(out, (size_t)cap, "VERSION %s", fd_version());
@@ -2162,9 +2165,9 @@ int c_ov_split(int i, char *lab, int lcap, char *val, int vcap)
         return 1;
     }
     if (C.ov == OV_SETUP && !setup_do(i)) {
-        static const char *const L[8] = { "SPEECH", "METRO", "REC QUANT", "GRAB", "COUNT IN", "CLOCK OUT", "", "" };
+        static const char *const L[8] = { "SPEECH", "METRO", "REC QUANT", "GRAB", "COUNT IN", "CLOCK OUT", "FM-1", "" };
         snprintf(lab, (size_t)lcap, "%s", L[i & 7]);
-        snprintf(val, (size_t)vcap, "%s", i == ST_COUNT ? COUNT_NAME[C.set_count % 3] : i == ST_CLOCK ? (C.set_clock ? "ON" : "OFF") : i == ST_SPEECH ? SPEECH_NAME[P.speech % 3] : i == ST_METRO ? METRO_NAME[C.set_metro % 3] : i == ST_RECQ ? (C.set_recq ? "ON" : "OFF") : GRAB_NAME[C.set_grab & 3]);
+        snprintf(val, (size_t)vcap, "%s", i == ST_COUNT ? COUNT_NAME[C.set_count % 3] : i == ST_CLOCK ? (C.set_clock ? "ON" : "OFF") : i == ST_FM1 ? (C.set_fm1 ? "ON" : "OFF") : i == ST_SPEECH ? SPEECH_NAME[P.speech % 3] : i == ST_METRO ? METRO_NAME[C.set_metro % 3] : i == ST_RECQ ? (C.set_recq ? "ON" : "OFF") : GRAB_NAME[C.set_grab & 3]);
         return 1;
     }
     if (C.ov == OV_MACRO && i == 1) {
@@ -7615,4 +7618,65 @@ void c_describe(char *out, int cap)
              T()->mod[0], T()->mod[1], T()->mod[2], T()->mod[3], T()->mod[4], T()->mod[5], T()->mod[6], T()->mod[7], T()->modoff, T()->nmap, C.mapv,
              T()->nzone, T()->zsel, (int)T()->zone[T()->zsel % FD_NZONE][ZF_LO], (int)T()->zone[T()->zsel % FD_NZONE][ZF_HI], (int)T()->zone[T()->zsel % FD_NZONE][ZF_ROOT],     /* ZONES: how many, the chosen one, its keys */
              (int)lroundf(md_expr(C.trk, XS_PRESS) * 127));      /* the hand's pressure on the chosen track (JUNE, docs/DEVICES-PLAN.md 5.1) */
+}
+
+/* ------------------------------------------------------------------ the FM-1 control surface (core/fm1.c) */
+/* What the FM-1's views ask of the controls that the Move's own buttons have no number for: a command as the controls
+ * give one (a refusal shown and said as theirs is), a device's value, and the track's macros */
+int c_fm1_cmd(int op, int t, int c, int a, int b, int d, float v) { return cmd(op, t, c, a, b, d, v); }
+int c_fm1_param(int t, int dv, int id, float v) { return param(t, dv, id, v, -1); }
+void c_fm1_macros(void) { mac_enter(); }
+/* the FM-1's map, round 2 (docs/mockups/fm1, 13 December 2026): F1 + a second black key puts the device copied there;
+ * F3 (OCT- and OCT+ together) ends every note now; CHORALROOT's chord keys from its layout on the keys */
+void c_fm1_dev_paste(int dv)
+{
+    const int ins = DV_INS_SLOT(dv), mfx = DV_MFX_SLOT(dv), mod = DV_MOD_SLOT(dv);
+    dev_paste(ins >= 0 ? ins : mfx >= 0 ? FD_PLACE_MFX + mfx : mod >= 0 ? FD_PLACE_MOD + mod : -1);
+}
+void c_fm1_panic(void)
+{
+    for (int t = 0; t < FD_NT; t++)
+        q_hush(t);
+    say("All notes off");
+}
+void c_fm1_cr_key(int t, int sl, int i, int down) { cr_key(t, sl, i, down); }
+void c_fm1_dev_power(int dv) { device_power(dv); }
+int c_fm1_browse(int tab)
+{
+    /* the FM-1's BROWSE, its tabs (the mock-up's): 0 SYNTHS, what the track's instrument can be; 1 KITS; 2 FX, one
+     * more effect at the end of the chain; 3 MIDI FX, one more MIDI effect; 4 PRESETS, the instrument's (the Move's
+     * own lists) */
+    const int ty = T()->type;
+    if (C.ov)
+        C.ov = OV_NONE;
+    switch (tab) {
+    case 0: if (ty == TY_SYNTH) ov_open(OV_ENGINE); else ov_open(OV_TYPE); break;
+    case 1: lib_open(1, -1); break;
+    case 2: C.fx_at = -1, ov_open(OV_FX); break;
+    case 3: C.fx_at = -1, ov_open(OV_MFX); break;
+    default: lib_open(0, -1); break;
+    }
+    return C.ov != OV_NONE;
+}
+int c_fm1_dev_list(int dv, int presets)
+{
+    /* a device's key held on the FM-1: ALGORITHM opens what can take its place, PRESETS its presets; the Move's own
+     * lists, as its options' REPLACE and LOAD PRESET open them. 0: that device has no such list */
+    const int t = C.trk, ins = DV_INS_SLOT(dv), mfx = DV_MFX_SLOT(dv), mod = DV_MOD_SLOT(dv), ty = T()->type;
+    C.dev[t] = dv, C.indev[t] = 0;
+    if (presets) {
+        if (ins >= 0) lib_open(0, ins);
+        else if (mfx >= 0) lib_open(0, FD_PLACE_MFX + mfx);
+        else if (dv == DV_SOUND && (ty == TY_SYNTH || ty == TY_SAMPLER)) lib_open(0, -1);
+        else if (dv == DV_SOUND && ty == TY_KIT) lib_open(1, -1);
+        else return 0;
+        return C.ov != OV_NONE;
+    }
+    if (ins >= 0) C.fx_at = ins, ov_open(OV_FX);
+    else if (mfx >= 0) C.fx_at = mfx, ov_open(OV_MFX);
+    else if (mod >= 0) C.fx_at = mod, ov_open(OV_MOD);
+    else if (dv == DV_SOUND && ty == TY_SYNTH) ov_open(OV_ENGINE);
+    else if (dv == DV_SOUND) ov_open(OV_TYPE);
+    else return 0;
+    return C.ov != OV_NONE;
 }

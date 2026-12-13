@@ -17,6 +17,9 @@
  *     9  the projects kept on the host, please (where the host keeps any: the Move): answered with 139
  *    10  do this to a project: a byte (core/ctl.h PROJ_OPEN .. PROJ_RENAME), then the project's name, or the new name for
  *        SAVE AS and RENAME. Answered with 139: the list, saying whether it was taken
+ *    11  its FM-1 (plat/fm1/fm1pipe.h): a byte, 0 none here any more, 1 one here (said every two seconds: then a byte, 0 USB
+ *        or 1 Bluetooth, and its port's name), 2 its bytes, in the Wi-Fi build's framing. Only where the host gives
+ *        serve_host.fm1_in (the Move)
  *     7  leave: Feverdream closes and Move comes back, as Setup's EXIT does (the page's FILE > EXIT TO MOVE). Only
  *        where the host gives serve_host.leave (the Move); a desk host does nothing with it
  *
@@ -31,6 +34,7 @@
  *     136  the catalog: every kind of device there is, as JSON (core/registry.c). Sent once, after hello
  *     139  the projects kept on the host, as a line of JSON (core/app.c fd_proj_page): the open one, every one, and how the
  *          last thing asked of them went
+ *     140  bytes for the page's FM-1 (11), in the Wi-Fi build's framing: to the page whose FM-1 plays the host
  *     137  sound: the number of this piece (four bytes), its frames (two), 44100 (four), then that many frames of two
  *          16-bit channels, least significant byte first. Twenty milliseconds a piece, to those that asked (6)
  *
@@ -284,6 +288,8 @@ static void on_close(int cl)
     if (cl >= 0 && cl < MAXC && K[cl].on) {
         const int was = K[cl].listen;
         K[cl].on = 0, K[cl].listen = 0, g_nclients--;
+        if (H.fm1_in)
+            H.fm1_in(cl, 0, -1);                        /* (its FM-1, if it had the host's, has gone with it) */
         if (was)
             listen_count();
     }
@@ -346,6 +352,10 @@ static void on_message(int cl, const uint8_t *d, int n)
     case 7:
         if (H.leave)
             H.leave();
+        break;
+    case 11:
+        if (H.fm1_in)
+            H.fm1_in(cl, d + 1, n - 1);
         break;
     case 6:
         if (n >= 3) {
@@ -509,6 +519,13 @@ static void *run(void *arg)
         }
         net_poll((int)(next - now_ms() > 0 ? (next - now_ms() > 5 ? 5 : next - now_ms()) : 0));       /* never long asleep: refusals go back promptly */
         reap(0);
+        if (H.fm1_out) {                                /* what the host has for a page's FM-1: on its way at once, not with the tick */
+            static uint8_t fb[16384];
+            int cl, k;
+            while ((k = H.fm1_out(&cl, fb, (int)sizeof fb)) > 0)
+                if (cl >= 0 && cl < MAXC && K[cl].on)
+                    put(cl, 140, fb, k);
+        }
         listen_pump();
         x_provide();                                    /* a large effect's memory, made ready here for the audio thread to take: never made there */
         rec_settle();

@@ -14,6 +14,7 @@
 #include "cross.h"
 #include "ctl.h"
 #include "fd.h"
+#include "fm1.h"
 #include "multi.h"
 
 #define RING 1024u
@@ -1117,6 +1118,59 @@ int fd_ui_step(uint32_t now_ms)
     }
     return c_leave() ? c_leave() : g_leave_ask;
 }
+/* The FM-1 control surface (core/fm1.h): its events, then its screen and lights, all in one hold of the lock, as
+ * fd_ui_step holds it. The host's link calls it from the control thread */
+int fd_fm1(const fm1_ev *ev, int n, uint16_t *rgb565, uint8_t leds[FM1_NLED], int *play_green, uint32_t now_ms)
+{
+    int i;
+    pthread_mutex_lock(&g_mu);
+    g_in_step = 1;
+    C.now = now_ms;
+    for (i = 0; i < n; i++)
+        fm1_event(&ev[i]);
+    if (rgb565) {
+        x_view_freeze(1);
+        fm1_draw(0, now_ms);
+        x_view_freeze(0);
+    }
+    if (leds)
+        fm1_leds(leds, play_green);
+    g_in_step = 0;
+    pthread_mutex_unlock(&g_mu);
+    if (rgb565)                                         /* (the 240 x 240 copy outside the lock: the audio thread takes it each block) */
+        fm1_expand(rgb565);
+    return rgb565 != 0;
+}
+void fd_fm1_linked(int on)
+{
+    pthread_mutex_lock(&g_mu);
+    fm1_linked(on);
+    pthread_mutex_unlock(&g_mu);
+}
+int fd_fm1_wanted(void) { return fd_host_fm1; }
+/* what came into the FM-1's MIDI jack (RemoteFM1's MIDI_IN: whole messages, each with its status byte): the notes and
+ * controls as MIDI from outside, named FD_MIDI_FM1, so only a track that chose it hears them */
+void fd_fm1_midi_in(const uint8_t *b, int n)
+{
+    int i = 0;
+    pthread_mutex_lock(&g_mu);
+    g_in_step = 1;
+    while (i < n) {
+        const int st = b[i], hi = st & 0xF0, len = st >= 0xF0 ? 1 : hi == 0xC0 || hi == 0xD0 ? 2 : 3;
+        if (!(st & 0x80) || i + len > n) {
+            i++;
+            continue;
+        }
+        if (st < 0xF0) {
+            fd_cmd k = { FC_MIDI_IN, 0, 0, (int16_t)C.trk, -1, -1, -1, st, len > 1 ? b[i + 1] : 0, len > 2 ? b[i + 2] : 0, 0 };
+            fd_ctl_cmd(&k, FD_MIDI_FM1, (int)strlen(FD_MIDI_FM1), 0);
+        }
+        i += len;
+    }
+    g_in_step = 0;
+    pthread_mutex_unlock(&g_mu);
+}
+
 /* The page's EXIT TO MOVE (plat/net/serve.c, message 7). The server's thread never touches the engine or the control
  * state: it only raises this, and the control thread's next step leaves as Setup's EXIT does (the project kept as
  * every leaving keeps it). */

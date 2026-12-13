@@ -30,6 +30,8 @@ static const struct { uint16_t op; uint8_t needs; const char *name, *doc; } DEF[
 static uint32_t g_rev;
 static fd_dirty g_dirty;
 static int g_touched;
+volatile int fd_host_fm1;                       /* (core.h) */
+volatile int fd_fm1_link;                       /* (core.h) */
 static uint32_t g_markh[FD_NT][FD_NCA];          /* each clip as it was when last kept for undo: its hash */
 
 __attribute__((weak)) void fd_host_sounds(void) {}
@@ -1339,6 +1341,7 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         else if (k->a == 1) d_click_level(k->b);
         else if (k->a == 2) q_count_in(k->b);
         else if (k->a == 3) q_clock_out(k->b);
+        else if (k->a == 4) fd_host_fm1 = k->b != 0;
         else return refuse(r, "No such setting");
         break;
     case FC_CAPTURE: {

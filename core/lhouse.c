@@ -22,8 +22,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define LH_MAXW 128
-#define LH_MAXH 64
+#define LH_MAXW 320                     /* (the FM-1's VIEW asks 301 by 120: fd_artfine) */
+#define LH_MAXH 128
 #define LH_RINGS 4
 #define LH_GAIN 1.7f            /* the film is dark, made for a screen of many dots: on this one of few it is lifted, or little of it is seen */
 static struct {
@@ -40,8 +40,8 @@ static struct {
 static struct { uint8_t *d; int w, h, n, film; float fps; } FILM = { 0, 0, 0, 0, -1, 0 };
 static char DIR[600] = "web/film";
 static uint8_t OUT[LH_MAXW * LH_MAXH];
-static float ANG[LH_MAXW * LH_MAXH], RAD[LH_MAXW * LH_MAXH];
-static int TW, TH;
+static float ANGa[2][LH_MAXW * LH_MAXH], RADa[2][LH_MAXW * LH_MAXH];     /* two sizes kept: the Move's screen and the FM-1's VIEW draw in turn */
+static int TW[2], TH[2], TF[2], TN;
 
 void lhouse_dir(const char *dir) { snprintf(DIR, sizeof DIR, "%s", dir); FILM.film = -1; }
 void fd_film_dir(const char *dir) { char z[700]; lhouse_dir(dir); snprintf(z, sizeof z, "%s/../loops", dir); zoe_dir(z); }      /* (ZOETROPE's loops are beside the films: web/loops) */
@@ -110,13 +110,22 @@ const uint8_t *lhouse_levels(int key, int W, int H, const float *v, const float 
     W = W < 8 ? 8 : W > LH_MAXW ? LH_MAXW : W, H = H < 8 ? 8 : H > LH_MAXH ? LH_MAXH : H;
     if (!film((int)(p[SC_ART] + 0.5f)))
         return 0;
-    if (TW != W || TH != H) {                           /* each dot's angle about the middle, and how far out it is (1: a corner) */
-        const float hx = (float)(W - 1) * 0.5f, hy = (float)(H - 1) * 0.5f, hd = sqrtf(hx * hx + hy * hy);
+    /* finer (fd_artfine): the same picture as the Move's WV by HV, its dots at fractions of the Move's */
+    const int fine = fd_artfine.wv > 0, c0 = fine && fd_artfine.c0 > 0 ? fd_artfine.c0 : 0, c1 = fine && fd_artfine.c1 < W ? fd_artfine.c1 : W;
+    const float WV = fine ? fd_artfine.wv : (float)W, HV = fine ? fd_artfine.hv : (float)H, kx = WV / (float)W, ky = HV / (float)H;
+    const int tf = fine ? (int)(WV * 16 + HV) : 0;
+    int ts = TW[0] == W && TH[0] == H && TF[0] == tf ? 0 : TW[1] == W && TH[1] == H && TF[1] == tf ? 1 : -1;
+    if (ts < 0) {                                       /* each dot's angle about the middle, and how far out it is (1: a corner) */
+        const float hx = (WV - 1) * 0.5f, hy = (HV - 1) * 0.5f, hd = sqrtf(hx * hx + hy * hy);
+        ts = TN, TN ^= 1;
         for (j = 0; j < H; j++)
-            for (i = 0; i < W; i++)
-                ANG[j * W + i] = atan2f((float)j - hy, (float)i - hx), RAD[j * W + i] = sqrtf(((float)i - hx) * ((float)i - hx) + ((float)j - hy) * ((float)j - hy)) / hd;
-        TW = W, TH = H;
+            for (i = 0; i < W; i++) {
+                const float fi = fine ? ((float)i + 0.5f) * kx - 0.5f : (float)i, fj = fine ? ((float)j + 0.5f) * ky - 0.5f : (float)j;
+                ANGa[ts][j * W + i] = atan2f(fj - hy, fi - hx), RADa[ts][j * W + i] = sqrtf((fi - hx) * (fi - hx) + (fj - hy) * (fj - hy)) / hd;
+            }
+        TW[ts] = W, TH[ts] = H, TF[ts] = tf;
     }
+    const float *ANG = ANGa[ts], *RAD = RADa[ts];
     if (!L.on || L.key != key) {
         memset(&L, 0, sizeof L);
         L.on = 1, L.key = key, L.rng = 0x11687u + (uint32_t)key * 2654435761u, L.notes = nn, L.own = 1.5f;
@@ -161,11 +170,11 @@ const uint8_t *lhouse_levels(int key, int W, int H, const float *v, const float 
     fold = mad > 0.66f && ((beat >= 0 ? (int)floorf(beat / 8) : (int)floorf(L.t / 6)) & 1) ? 1.0f : 0.0f;
     a = (int)floorf(L.pos) % FILM.n, b = (a + 1) % FILM.n, f = L.pos - floorf(L.pos);
     fa = FILM.d + (size_t)a * FILM.w * FILM.h / 2, fb = FILM.d + (size_t)b * FILM.w * FILM.h / 2;
-    sx = (float)FILM.w / (float)W, cx = (float)(W - 1) * 0.5f, cy = (float)(H - 1) * 0.5f;       /* as wide as the screen; its middle rows where the screen is less tall */
+    sx = (float)FILM.w / WV, cx = (WV - 1) * 0.5f, cy = (HV - 1) * 0.5f;       /* as wide as the screen; its middle rows where the screen is less tall */
     for (j = 0; j < H; j++)
-        for (i = 0; i < W; i++) {
+        for (i = c0; i < c1; i++) {
             const float r = RAD[j * W + i];
-            float q = 1.0f / zoom, x = (float)i - cx, y = (float)j - cy, g, m;
+            float q = 1.0f / zoom, x = (fine ? ((float)i + 0.5f) * kx - 0.5f : (float)i) - cx, y = (fine ? ((float)j + 0.5f) * ky - 0.5f : (float)j) - cy, g, m;
             int px, py;
             if (mad > 0.2f)                             /* the ripple, outward */
                 q *= 1 + (mad - 0.2f) * 0.09f * sinf(r * 14 - L.t * 3);
