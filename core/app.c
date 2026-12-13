@@ -14,6 +14,7 @@
 #include "cross.h"
 #include "ctl.h"
 #include "fd.h"
+#include "fm1.h"
 #include "multi.h"
 
 #define RING 1024u
@@ -1117,6 +1118,35 @@ int fd_ui_step(uint32_t now_ms)
     }
     return c_leave() ? c_leave() : g_leave_ask;
 }
+/* The FM-1 control surface (core/fm1.h): its events, then its screen and lights, all in one hold of the lock, as
+ * fd_ui_step holds it. The host's link calls it from the control thread */
+int fd_fm1(const fm1_ev *ev, int n, uint16_t *rgb565, uint8_t leds[FM1_NLED], int *play_green, uint32_t now_ms)
+{
+    int i;
+    pthread_mutex_lock(&g_mu);
+    g_in_step = 1;
+    C.now = now_ms;
+    for (i = 0; i < n; i++)
+        fm1_event(&ev[i]);
+    if (rgb565) {
+        x_view_freeze(1);
+        fm1_draw(rgb565, now_ms);
+        x_view_freeze(0);
+    }
+    if (leds)
+        fm1_leds(leds, play_green);
+    g_in_step = 0;
+    pthread_mutex_unlock(&g_mu);
+    return rgb565 != 0;
+}
+void fd_fm1_linked(int on)
+{
+    pthread_mutex_lock(&g_mu);
+    fm1_linked(on);
+    pthread_mutex_unlock(&g_mu);
+}
+int fd_fm1_wanted(void) { return fd_host_fm1; }
+
 /* The page's EXIT TO MOVE (plat/net/serve.c, message 7). The server's thread never touches the engine or the control
  * state: it only raises this, and the control thread's next step leaves as Setup's EXIT does (the project kept as
  * every leaving keeps it). */

@@ -1,0 +1,1173 @@
+/* SPDX-License-Identifier: MPL-2.0 */
+/* This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not
+ * distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+/* The FM-1 control surface (core/fm1.h). The look is the page's (docs/DESIGN-LOOK.md): flat blocks of colour on dark
+ * rounded panels, a panel's name top left in Silkscreen, pictures in darker wells, knobs as a cap and a coloured arc,
+ * off a dark block and on a block of colour, white for now. The screen is 120 x 120 of the page's dots, each 2 x 2 of
+ * the FM-1's pixels. docs/mockups/fm1/gen_fm1_screens.py is the drawing this follows dot for dot.
+ *
+ * What the controls do (the owner's map): where the FM-1 has a control the Move has, it is that control, fed to the
+ * Move's own handler (c_midi), so a step held, a lock, a knob's card and its words are the Move's. What the Move has no
+ * control for (eight track keys, scenes on keys, the mixer's knobs) is the command the page would send. */
+#include "fm1.h"
+
+#include <math.h>
+#include <stdio.h>
+#include <string.h>
+
+#include "cmd.h"
+#include "core.h"
+#include "ctl.h"
+#include "font5.h"
+#include "fm1_silk.h"
+#include "gfx.h"
+
+#define G 120                           /* the page's dots across and down */
+
+/* ------------------------------------------------------------------ the page's colours (web/js/main.js) */
+#define RGB(h) ((uint16_t)((((h) >> 19) & 0x1F) << 11 | (((h) >> 10) & 0x3F) << 5 | (((h) >> 3) & 0x1F)))
+static const uint16_t INK = RGB(0xeae6d4), PAPER = RGB(0x0f1219), PANEL = RGB(0x1a1e2a), WELL = RGB(0x0b0d13),
+                      OFF = RGB(0x2c3242), REC = RGB(0xef4b3f), GREY = RGB(0x3a4256), DIM = RGB(0x9aa1b5);
+static const uint32_t TRK_HEX[8] = {0xf07a28, 0xf2d22e, 0x4bd26b, 0x2cc6d2, 0x4c8df6, 0x9b7bff, 0xf25fa7, 0xa8d24b};
+#define ORANGE RGB(0xf07a28)
+#define YELLOW RGB(0xf2d22e)
+#define GREEN RGB(0x4bd26b)
+#define CYAN RGB(0x2cc6d2)
+
+static uint16_t trk_col(int t) { return RGB(TRK_HEX[t & 7]); }
+static uint16_t mix565(uint32_t a, uint32_t b, float f)   /* a toward b by f */
+{
+    uint32_t r = (uint32_t)lroundf((float)((a >> 16) & 255) * (1 - f) + (float)((b >> 16) & 255) * f);
+    uint32_t g = (uint32_t)lroundf((float)((a >> 8) & 255) * (1 - f) + (float)((b >> 8) & 255) * f);
+    uint32_t bl = (uint32_t)lroundf((float)(a & 255) * (1 - f) + (float)(b & 255) * f);
+    return RGB(r << 16 | g << 8 | bl);
+}
+
+/* ------------------------------------------------------------------ the canvas and the page's shapes (main.js) */
+static uint16_t S[G][G];
+
+static void rect(int x, int y, int w, int h, uint16_t c)
+{
+    for (int j = y < 0 ? 0 : y; j < y + h && j < G; j++)
+        for (int i = x < 0 ? 0 : x; i < x + w && i < G; i++)
+            S[j][i] = c;
+}
+static void px(int x, int y, uint16_t c)
+{
+    if (x >= 0 && x < G && y >= 0 && y < G)
+        S[y][x] = c;
+}
+static void box(int x, int y, int w, int h, uint16_t c)
+{
+    const int r = w >= 5 && h >= 5;
+    rect(x + r, y, w - 2 * r, 1, c), rect(x + r, y + h - 1, w - 2 * r, 1, c);
+    rect(x, y + r, 1, h - 2 * r, c), rect(x + w - 1, y + r, 1, h - 2 * r, c);
+}
+static void fillr(int x, int y, int w, int h, uint16_t c)
+{
+    if (w < 5 || h < 5) {
+        rect(x, y, w, h, c);
+        return;
+    }
+    rect(x + 1, y, w - 2, h, c), rect(x, y + 1, w, h - 2, c);
+}
+static void slab(int x, int y, int w, int h, uint16_t c)
+{
+    if (w < 7 || h < 7) {
+        fillr(x, y, w, h, c);
+        return;
+    }
+    rect(x + 2, y, w - 4, 1, c), rect(x + 1, y + 1, w - 2, 1, c), rect(x, y + 2, w, h - 4, c);
+    rect(x + 1, y + h - 2, w - 2, 1, c), rect(x + 2, y + h - 1, w - 4, 1, c);
+}
+static void rim(int x, int y, int w, int h, uint16_t c)
+{
+    if (w < 7 || h < 7) {
+        box(x, y, w, h, c);
+        return;
+    }
+    rect(x + 2, y, w - 4, 1, c), rect(x + 2, y + h - 1, w - 4, 1, c), rect(x, y + 2, 1, h - 4, c), rect(x + w - 1, y + 2, 1, h - 4, c);
+    px(x + 1, y + 1, c), px(x + w - 2, y + 1, c), px(x + 1, y + h - 2, c), px(x + w - 2, y + h - 2, c);
+}
+static void panel(int x, int y, int w, int h, uint16_t edge) { slab(x, y, w, h, PANEL), rim(x, y, w, h, edge); }
+static void well(int x, int y, int w, int h, uint16_t edge) { fillr(x, y, w, h, WELL), box(x, y, w, h, edge); }
+static void chip(int x, int y, float v)                 /* the six segments: how loud the sound passing is */
+{
+    const int lit = (int)lroundf(fmaxf(0, fminf(1, v)) * 6);
+    const uint16_t seg[6] = {ORANGE, ORANGE, YELLOW, YELLOW, CYAN, CYAN};
+    fillr(x, y, 21, 9, WELL), box(x, y, 21, 9, GREY);
+    for (int i = 0; i < 6; i++)
+        rect(x + 2 + i * 3, y + 2, 2, 5, i < lit ? seg[i] : OFF);
+}
+static void knob(int x, int y, float v, uint16_t hue)  /* main.js knob(), 13 dots: a cap and its arc */
+{
+    const int n = 13, q = (int)lroundf(fmaxf(0, fminf(1, v)) * 54);
+    const float r = (n - 1) / 2.0f, out = r + 0.6f, inn = r - 0.9f, capR = inn - 1.3f;
+    for (int py = 0; py < n; py++)
+        for (int pxx = 0; pxx < n; pxx++) {
+            const float dx = (float)pxx - r, dy = (float)py - r, d = hypotf(dx, dy);
+            const float deg = atan2f(dx, -dy) * 180.0f / 3.14159265f;
+            if (d > out)
+                continue;
+            if (d <= capR)
+                px(x + pxx, y + py, d > capR - 1.1f ? GREY : OFF);
+            else if (d >= inn && deg >= -140 && deg <= 140)
+                px(x + pxx, y + py, (deg + 135) / 270 <= (float)q / 54 + 0.02f && q > 0 ? hue : GREY);
+        }
+    const float ang = (-135.0f + 270.0f * (float)q / 54) * 3.14159265f / 180.0f;
+    for (float t = 0.5f; t <= capR - 0.9f; t += 0.5f)
+        px(x + (int)lroundf(r + t * sinf(ang)), y + (int)lroundf(r - t * cosf(ang)), hue);
+}
+static void meter(int x, int y, int w, int h, float v)
+{
+    const int n = (h - 2) / 3 < 1 ? 1 : (h - 2) / 3, lit = (int)lroundf(fmaxf(0, fminf(1, v)) * (float)n);
+    rect(x, y, w, h, WELL);
+    for (int i = 0; i < n; i++) {
+        const float f = (float)i / (float)n;
+        rect(x + 1, y + h - 3 - i * 3, w - 2, 2, i >= lit ? OFF : f > 0.86f ? REC : f > 0.62f ? YELLOW : GREEN);
+    }
+}
+
+/* ------------------------------------------------------------------ the page's two faces */
+/* SANS: the 5 x 7 as the page has it, each letter as wide as it is, the figures all one width; SILK: Silkscreen */
+static const char *const SANS5[4][2] = {{"I", "..#.. ..#.. ..#.. ..#.. ..#.. ..#.. ..#.."},
+                                        {"J", "....# ....# ....# ....# ....# #...# .###."},
+                                        {"T", "##### ..#.. ..#.. ..#.. ..#.. ..#.. ..#.."},
+                                        {"1", "..#.. .##.. ..#.. ..#.. ..#.. ..#.. ..#.."}};
+static uint8_t sans_col[95][5], sans_w[95];
+static void faces_init(void)
+{
+    static int done;
+    if (done)
+        return;
+    done = 1;
+    for (int i = 0; i < 95; i++) {
+        uint8_t g[5];
+        memcpy(g, FD_FONT5[i], 5);
+        for (int k = 0; k < 4; k++)
+            if (SANS5[k][0][0] == (char)(i + 32))
+                for (int cx = 0; cx < 5; cx++) {
+                    g[cx] = 0;
+                    for (int y = 0; y < 7; y++)
+                        if (SANS5[k][1][y * 6 + cx] == '#')
+                            g[cx] |= (uint8_t)(1 << y);
+                }
+        if (i == 0) {
+            sans_w[i] = 3, memset(sans_col[i], 0, 5);
+            continue;
+        }
+        if (i >= 16 && i <= 25) {
+            sans_w[i] = 5, memcpy(sans_col[i], g, 5);
+            continue;
+        }
+        int a = 0, e = 4;
+        while (a < 4 && !g[a])
+            a++;
+        while (e > a && !g[e])
+            e--;
+        sans_w[i] = (uint8_t)(e - a + 1);
+        memcpy(sans_col[i], g + a, (size_t)(e - a + 1));
+    }
+}
+enum { F_SANS, F_SILK };
+static int up(int ch) { return ch >= 'a' && ch <= 'z' ? ch - 32 : ch; }
+static int glyph(int face, int ch, const uint8_t **cols)
+{
+    const int i = up(ch) - 32;
+    if (i < 0 || i >= 95) {
+        *cols = sans_col[0];
+        return 3;
+    }
+    if (face == F_SILK) {
+        *cols = FM1_SILK + FM1_SILK_AT[i];
+        return FM1_SILK_AT[i + 1] - FM1_SILK_AT[i];
+    }
+    *cols = sans_col[i];
+    return sans_w[i];
+}
+static int text(int x, int y, const char *s, uint16_t c, int face, int k)
+{
+    for (; *s; s++) {
+        const uint8_t *cols;
+        const int n = glyph(face, (unsigned char)*s, &cols);
+        for (int cx = 0; cx < n; cx++)
+            for (int by = 0; by < 8; by++)
+                if (cols[cx] >> by & 1)
+                    rect(x + cx * k, y + by * k, k, k, c);
+        x += (n + 1) * k;
+    }
+    return x;
+}
+static int tw(const char *s, int face, int k)
+{
+    int w = 0;
+    if (!*s)
+        return 0;
+    for (; *s; s++) {
+        const uint8_t *cols;
+        w += glyph(face, (unsigned char)*s, &cols) + 1;
+    }
+    return (w - (face == F_SILK ? 2 : 1)) * k;
+}
+static void text_r(int xr, int y, const char *s, uint16_t c, int face) { text(xr - tw(s, face, 1), y, s, c, face, 1); }
+static void text_c(int xc, int y, const char *s, uint16_t c, int face) { text(xc - tw(s, face, 1) / 2, y, s, c, face, 1); }
+/* words cut to a width */
+static void fit(char *s, int w, int face)
+{
+    while (*s && tw(s, face, 1) > w)
+        s[strlen(s) - 1] = 0;
+}
+static void button(int x, int y, int w, int h, const char *label, int on, uint16_t hue)
+{
+    fillr(x, y, w, h, on ? hue : OFF);
+    text_c(x + w / 2, y + (h - 7) / 2, label, on ? PAPER : hue, F_SILK);
+}
+
+/* ------------------------------------------------------------------ the surface's own state */
+static struct {
+    int linked, view, half, scene_top, oct, vel_fixed, tab, last_knob;
+    int shift_down, shift_map;
+    uint32_t shift_t, now;
+    uint8_t btn[FM1_NB], key[27];
+    int8_t key_pitch[27];
+    int held_trk;                       /* a track key held: one more than the track; 0 none */
+} F = {0, FM1_V_TRACK, 0, 0, 3, 0, 1, 0, 0, 0, 0, 0, {0}, {0}, {0}, 0};
+
+static const uint8_t WHITE[16] = {0, 2, 4, 6, 7, 9, 11, 12, 14, 16, 18, 19, 21, 23, 24, 26};
+static int white_of(int k)              /* the white key a key is, 0..15, or -1 */
+{
+    for (int i = 0; i < 16; i++)
+        if (WHITE[i] == k)
+            return i;
+    return -1;
+}
+static int black_of(int k)              /* the black key a key is, 0..10, or -1 */
+{
+    int n = 0;
+    for (int i = 0; i < k; i++)
+        n += white_of(i) < 0;
+    return white_of(k) < 0 ? n : -1;
+}
+
+static const char *const VNAME[FM1_NV] = {"TRACK", "KEYS", "STEPS", "SESSION", "MIX", "BROWSE", "TRANSPORT"};
+int fm1_view(void) { return F.view; }
+const char *fm1_view_name(int v) { return v >= 0 && v < FM1_NV ? VNAME[v] : ""; }
+
+/* ------------------------------------------------------------------ the Move's own controls, fed as the Move sends them */
+static void move_note(int n, int vel)
+{
+    const uint8_t p[4] = {0x09, (uint8_t)(vel ? 0x90 : 0x80), (uint8_t)n, (uint8_t)vel};
+    c_midi(p);
+}
+static void move_cc(int cc, int v)
+{
+    const uint8_t p[4] = {0x0B, 0xB0, (uint8_t)cc, (uint8_t)v};
+    c_midi(p);
+}
+static void move_turn(int cc, int d)    /* a relative turn: 1..63 one way, 65..127 the other */
+{
+    while (d) {
+        const int k = d > 63 ? 63 : d < -63 ? -63 : d;
+        move_cc(cc, k > 0 ? k : 128 + k);
+        d -= k;
+    }
+}
+static void move_click(int cc) { move_cc(cc, 127), move_cc(cc, 0); }
+
+static void note_mode(void)             /* the step keys are steps only in Note Mode: there, as a quick click on Note/Session puts it */
+{
+    if (C.mode != MODE_NOTE)
+        move_click(CC_MODE);
+}
+
+/* ------------------------------------------------------------------ the views' words */
+static void fm1_say_view(void)
+{
+    const int t = C.trk;
+    switch (F.view) {
+    case FM1_V_TRACK: {
+        const fd_dev *d = c_dev(t);
+        int n = 0;
+        const fd_page *pg = c_page(&n);
+        say("FM-1, track %d, %s%s%s, knobs %d to %d", t + 1, d ? d->say : "", pg ? ", " : "", pg ? pg->name : "",
+            F.half * 4 + 1, F.half * 4 + 4);
+        break;
+    }
+    case FM1_V_KEYS: say("FM-1, keys, track %d, octave %d", t + 1, F.oct); break;
+    case FM1_V_STEPS: say("FM-1, steps, track %d, clip %d, steps %d to %d", t + 1, P.t[t].clip_sel + 1, C.spage[t] * 16 + 1, C.spage[t] * 16 + 16); break;
+    case FM1_V_SESSION: say("FM-1, session, scenes %d to %d", F.scene_top + 1, F.scene_top + 4); break;
+    case FM1_V_MIX: say("FM-1, mix, track %d", t + 1); break;
+    case FM1_V_BROWSE: say("FM-1, %s", C.ov ? c_ov_title() : "browse: nothing open"); break;
+    default: say("FM-1, transport, %s, %.1f beats a minute", Q.playing ? "playing" : "stopped", (double)P.bpm); break;
+    }
+}
+static void go(int v)
+{
+    if (v != F.view) {
+        F.view = v;
+        if (v == FM1_V_TRACK || v == FM1_V_STEPS || v == FM1_V_KEYS)
+            note_mode();
+    }
+    fm1_say_view();
+}
+
+/* ------------------------------------------------------------------ what the FM-1's knobs are */
+static int track_knob(int k, fd_target *g) { return c_target(F.half * 4 + k, g); }
+static int half_count(void)             /* the FM-1's pages of four in the Move's page shown: its knobs 1-4, and 5-8 where it has them */
+{
+    int n = 0;
+    const fd_page *pg = c_page(&n);
+    return pg && pg->n > 4 ? 2 : 1;
+}
+static void algo_turn(int d)            /* ALGORITHM: the FM-1's pages of four (decision 6: halves of the Move's pages) */
+{
+    const int t = C.trk, dv = C.dev[t];
+    const fd_dev *dev = c_dev(t);
+    while (d) {
+        const int step = d > 0 ? 1 : -1;
+        int h = F.half + step;
+        if (h >= 0 && h < half_count())
+            F.half = h;
+        else if (dev && dev->npage > 1 && dv >= 0 && dv < DV_NBELT) {
+            const int pg = C.page[t][dv] < 0 ? 0 : C.page[t][dv], to = pg + step;
+            if (to < 0 || to >= dev->npage)
+                break;
+            C.page[t][dv] = to, C.indev[t] = 1;
+            F.half = step > 0 ? 0 : half_count() - 1;
+        } else
+            break;
+        d -= step;
+    }
+    F.last_knob = 0;
+    fm1_say_view();
+}
+
+static void value_say(const fd_target *g)
+{
+    char num[16], unit[8], sp[64];
+    par_text(g->p, c_target_get(g), num, unit, sp);
+    say("%s: %s", g->p->name, sp);
+}
+
+static void mix_turn(int k, int d)
+{
+    static const int ID[4] = {MX_LEVEL, MX_PAN, MX_S1, MX_S2};
+    const int t = C.trk, id = ID[k];
+    const fd_dev *dev = dev_of(t, DV_MIX);
+    const float was = dev_get(t, DV_MIX, id), v = fmaxf(0, fminf(1, was + (float)d * 0.01f));
+    c_fm1_param(t, DV_MIX, id, v);
+    fd_target g = {t, DV_MIX, dev, &dev->par[id], 0};
+    value_say(&g);
+}
+
+/* a held step's own values (STEPS): its note's pitch, velocity and length, its chance */
+static int held_step(int *s)
+{
+    int hs[16];
+    const int n = c_held_steps(hs);
+    if (n)
+        *s = hs[0];
+    return n;
+}
+static const fd_note *note_at(const fd_clip *c, int s)
+{
+    for (int i = 0; i < c->nn; i++)
+        if (c->n[i].step == s)
+            return &c->n[i];
+    return 0;
+}
+static void step_turn(int k, int d)
+{
+    int s;
+    if (!held_step(&s))
+        return;
+    const int t = C.trk, cl = P.t[t].clip_sel;
+    const fd_clip *c = c_clip();
+    const fd_note *n = note_at(c, s);
+    if (k == 3) {
+        const int ch = (int)c->t[s].chance + d * 5;
+        c_fm1_cmd(FC_TRIG_SET, t, cl, s, 0, ch < 0 ? 0 : ch > 100 ? 100 : ch, 0);
+        say("Chance: %d%%", (int)c_clip()->t[s].chance);
+        return;
+    }
+    if (!n)
+        return;
+    if (k == 0)
+        c_fm1_cmd(FC_NOTE_EDIT, t, cl, s, n->pitch, 2, (float)(n->pitch + d));
+    else if (k == 1)
+        c_fm1_cmd(FC_NOTE_EDIT, t, cl, s, n->pitch, 0, fmaxf(1, fminf(127, (float)(n->vel + d))));
+    else
+        c_fm1_cmd(FC_NOTE_EDIT, t, cl, s, n->pitch, 1, fmaxf(1, (float)(n->len + d * FD_SUB / 4)));
+    n = note_at(c_clip(), s);
+    if (n)
+        say("Step %d: pitch %d, velocity %d", s + 1, n->pitch, n->vel);
+}
+
+/* ------------------------------------------------------------------ the events */
+static void release_all(void)
+{
+    for (int k = 0; k < 27; k++)
+        if (F.key[k]) {
+            const int w = white_of(k);
+            if (F.key_pitch[k] >= 0)
+                c_fm1_cmd(FC_PAD, C.trk, -1, F.key_pitch[k], 0, 0, 0);
+            else if (w >= 0)
+                move_note(N_STEP0 + w, 0);
+            F.key[k] = 0, F.key_pitch[k] = -1;
+        }
+    static const int MOD_CC[FM1_NB] = {[FM1_B_GLO] = CC_SHIFT, [FM1_B_PLAY] = CC_PLAY, [FM1_B_REC] = CC_REC};
+    for (int b = 0; b < FM1_NB; b++)
+        if (F.btn[b] && MOD_CC[b])
+            move_cc(MOD_CC[b], 0);
+    if (C.copy.down)
+        move_cc(CC_COPY, 0);
+    if (C.del.down)
+        move_cc(CC_DELETE, 0);
+    memset(F.btn, 0, sizeof F.btn);
+    F.shift_down = F.shift_map = 0, F.held_trk = 0;
+}
+
+void fm1_linked(int on)
+{
+    faces_init();
+    if (on == F.linked)
+        return;
+    if (!on)
+        release_all();
+    F.linked = on;
+    memset(F.key_pitch, -1, sizeof F.key_pitch);
+    say(on ? "FM-1 connected" : "FM-1 lost");
+    if (on)
+        fm1_say_view();
+}
+
+static int scale_root(void) { return P.root; }
+
+static void key_event(int k, int down, int vel)
+{
+    const int w = white_of(k), b = black_of(k);
+    if (down == F.key[k])
+        return;
+    F.key[k] = (uint8_t)down;
+    if (F.view == FM1_V_KEYS) {                         /* all 27 keys play the chosen track, F3 at octave 3 */
+        if (down) {
+            const int p = 53 + k + (F.oct - 3) * 12;
+            if (p < 0 || p > 127)
+                return;
+            F.key_pitch[k] = (int8_t)p;
+            c_fm1_cmd(FC_PAD, C.trk, -1, p, F.vel_fixed ? 100 : vel, 0, 0);
+        } else if (F.key_pitch[k] >= 0) {
+            c_fm1_cmd(FC_PAD, C.trk, -1, F.key_pitch[k], 0, 0, 0);
+            F.key_pitch[k] = -1;
+        }
+        return;
+    }
+    if (b >= 0) {                                       /* the black keys: tracks 1-8, then Copy, Delete, Mute */
+        if (b < 8) {
+            if (down) {
+                F.held_trk = b + 1;
+                if (F.btn[FM1_B_GLO] && F.view == FM1_V_SESSION)
+                    c_fm1_cmd(FC_LAUNCH, b, -1, 0, 0, 0, 0);          /* Shift + a track key: that track stops */
+                else if (F.key[25]) {                              /* B11 (key 25, Mute) held: the track muted, or soloed with Shift */
+                    if (F.btn[FM1_B_GLO])
+                        c_fm1_cmd(FC_TRACK_SOLO, b, -1, !P.t[b].solo, 0, 0, 0);
+                    else
+                        c_fm1_cmd(FC_TRACK_MUTE, b, -1, !P.t[b].mute, 0, 0, 0);
+                    say("Track %d %s", b + 1, F.btn[FM1_B_GLO] ? (P.t[b].solo ? "soloed" : "not soloed") : (P.t[b].mute ? "muted" : "unmuted"));
+                } else if (b != C.trk) {
+                    c_fm1_cmd(FC_TRACK_CHOOSE, -1, -1, b, 0, 0, 0);
+                    fm1_say_view();
+                }
+            } else if (F.held_trk == b + 1)
+                F.held_trk = 0;
+            return;
+        }
+        if (b == 8)
+            move_cc(CC_COPY, down ? 127 : 0);
+        else if (b == 9)
+            move_cc(CC_DELETE, down ? 127 : 0);
+        else if (down)
+            say("Mute: a track key mutes it, with Shift solos it");
+        return;
+    }
+    if (F.view == FM1_V_SESSION) {                      /* the white keys: scenes 1-16; with a track key held, that track's clip */
+        if (!down)
+            return;
+        if (F.held_trk)
+            c_fm1_cmd(FC_LAUNCH, F.held_trk - 1, w, 0, 0, 0, 0);
+        else
+            c_fm1_cmd(FC_SCENE, -1, -1, w, 0, 0, 0);
+        say(F.held_trk ? "Track %d, clip %d" : "Scene %d", F.held_trk ? F.held_trk : w + 1, w + 1);
+        return;
+    }
+    if (F.view == FM1_V_BROWSE)
+        return;
+    note_mode();                                        /* TRACK, STEPS, MIX, TRANSPORT: the Move's step buttons */
+    move_note(N_STEP0 + w, down ? (vel ? vel : 100) : 0);
+}
+
+static void button_event(int b, int down)
+{
+    const int was = F.btn[b];
+    F.btn[b] = (uint8_t)down;
+    if (b == FM1_B_GLO) {                               /* GLO is Shift: the Move's own, and its map shown once held */
+        move_cc(CC_SHIFT, down ? 127 : 0);
+        F.shift_down = down, F.shift_t = F.now;
+        if (!down)
+            F.shift_map = 0;
+        return;
+    }
+    if (b == FM1_B_PLAY) {
+        move_cc(CC_PLAY, down ? 127 : 0);
+        return;
+    }
+    if (b == FM1_B_REC) {
+        move_cc(F.btn[FM1_B_GLO] ? CC_CAPTURE : CC_REC, down ? 127 : 0);
+        return;
+    }
+    if (!down || was)
+        return;
+    const int shift = F.btn[FM1_B_GLO];
+    switch (b) {
+    case FM1_B_HOME: go(F.view == FM1_V_TRACK ? FM1_V_KEYS : FM1_V_TRACK); break;
+    case FM1_B_SEQ: go(F.view == FM1_V_STEPS ? FM1_V_SESSION : FM1_V_STEPS); break;
+    case FM1_B_EDIT: go(FM1_V_MIX); break;
+    case FM1_B_ARP: go(FM1_V_TRANSPORT); break;
+    case FM1_B_SAVE:
+        if (shift) {
+            C.proj_ask = PROJ_SAVE;
+            say("Saving the project");
+        } else
+            go(FM1_V_BROWSE);
+        break;
+    case FM1_B_ENV:                                     /* the track's macros */
+        go(FM1_V_TRACK);
+        c_fm1_macros();
+        break;
+    case FM1_B_LFO: {                                   /* its modulators: the first, or their + */
+        int ch[NCHAIN];
+        const int n = c_chain(C.trk, ch);
+        for (int i = 0; i < n; i++)
+            if (DV_MOD_SLOT(ch[i]) >= 0 || ch[i] == DV_MODADD) {
+                C.dev[C.trk] = ch[i], C.indev[C.trk] = 0, F.half = 0;
+                break;
+            }
+        go(FM1_V_TRACK);
+        break;
+    }
+    case FM1_B_OCTDN:
+    case FM1_B_OCTUP: {
+        const int up1 = b == FM1_B_OCTUP;
+        if (shift) {                                    /* Shift + F1 undo, Shift + F2 redo */
+            c_fm1_cmd(FC_UNDO, -1, -1, up1, 0, 0, 0);
+            say(up1 ? "Redo" : "Undo");
+        } else if (F.view == FM1_V_KEYS) {              /* KEYS: the octave, as printed */
+            F.oct = F.oct + (up1 ? 1 : -1) < 0 ? 0 : F.oct + (up1 ? 1 : -1) > 7 ? 7 : F.oct + (up1 ? 1 : -1);
+            say("Octave %d", F.oct);
+        } else
+            move_click(up1 ? CC_JOG_CLICK : CC_BACK);   /* F2 OK, F1 back */
+        break;
+    }
+    case FM1_B_FX:
+        say("FX: the buses are not on the FM-1 yet");   /* (the owner's map: the buses; still to be built) */
+        break;
+    default:                                            /* SEL: no job yet (decision 5) */
+        break;
+    }
+}
+
+static void encoder_event(int e, int d)
+{
+    const int t = C.trk;
+    if (e == FM1_E_SELECT) {
+        switch (F.view) {
+        case FM1_V_TRACK:
+            if (!C.ov && !c_held_steps(0))
+                C.indev[t] = 0;                         /* SELECT walks the chain, as the wheel does at the chain */
+            move_turn(CC_JOG, d);
+            F.half = 0;
+            break;
+        case FM1_V_BROWSE: move_turn(CC_JOG, d); break;
+        case FM1_V_STEPS:
+            F.tab = (F.tab + (d > 0 ? 1 : 3)) & 3;
+            say("%s", (const char *[]){"Note", "Velocity", "Length", "Chance"}[F.tab]);
+            break;
+        case FM1_V_MIX:
+        case FM1_V_SESSION: {
+            const int to = t + (d > 0 ? 1 : -1);
+            if (to >= 0 && to < FD_NT) {
+                c_fm1_cmd(FC_TRACK_CHOOSE, -1, -1, to, 0, 0, 0);
+                say("Track %d", to + 1);
+            }
+            break;
+        }
+        default: break;
+        }
+        return;
+    }
+    if (e == FM1_E_ALGO) {
+        if (F.view == FM1_V_TRACK)
+            algo_turn(d);
+        return;
+    }
+    if (e == FM1_E_PRESETS) {
+        if (F.view == FM1_V_TRACK || F.view == FM1_V_STEPS) {  /* the step page */
+            const fd_clip *c = c_clip();
+            const int np = c->pages < 1 ? 1 : c->pages, to = C.spage[t] + (d > 0 ? 1 : -1);
+            if (to >= 0 && to < np) {
+                C.spage[t] = to;
+                say("Steps %d to %d", to * 16 + 1, to * 16 + 16);
+            }
+        } else if (F.view == FM1_V_SESSION) {
+            const int to = F.scene_top + (d > 0 ? 4 : -4);
+            if (to >= 0 && to <= FD_NC - 4) {
+                F.scene_top = to;
+                say("Scenes %d to %d", to + 1, to + 4);
+            }
+        }
+        return;
+    }
+    const int k = e - FM1_E_K1;                         /* K1-K4 */
+    switch (F.view) {
+    case FM1_V_TRACK: {
+        fd_target g;
+        if (track_knob(k, &g)) {
+            note_mode();
+            move_turn(CC_KNOB1 + F.half * 4 + k, d);
+            F.last_knob = k;
+        }
+        break;
+    }
+    case FM1_V_STEPS: step_turn(k, d); break;
+    case FM1_V_MIX: mix_turn(k, d); break;
+    case FM1_V_KEYS:
+        if (k == 0) {
+            F.oct = F.oct + (d > 0 ? 1 : -1) < 0 ? 0 : F.oct + (d > 0 ? 1 : -1) > 7 ? 7 : F.oct + (d > 0 ? 1 : -1);
+            say("Octave %d", F.oct);
+        } else if (k == 1 || k == 2) {
+            const int sc = k == 1 ? (int)P.scale + (d > 0 ? 1 : -1) : P.scale, rt = k == 2 ? (scale_root() + (d > 0 ? 1 : 11)) % 12 : scale_root();
+            if (sc >= 0)
+                c_fm1_cmd(FC_KEY, -1, -1, rt, sc, 0, 0);
+            say("Key: root %d, scale %d", P.root, P.scale);
+        } else {
+            F.vel_fixed = d < 0;
+            say(F.vel_fixed ? "Velocity fixed" : "Velocity by touch");
+        }
+        break;
+    case FM1_V_TRANSPORT:
+        if (k == 0) {
+            c_fm1_cmd(FC_TEMPO, -1, -1, 0, 0, 0, fmaxf(40, fminf(240, P.bpm + (float)d * (F.btn[FM1_B_GLO] ? 0.1f : 1.0f))));
+            say("Tempo: %.1f", (double)P.bpm);
+        } else if (k == 2) {
+            c_fm1_cmd(FC_METRONOME, -1, -1, d > 0, 0, 0, 0);
+            say(P.metro ? "Click on" : "Click off");
+        }
+        break;
+    default: break;
+    }
+}
+
+void fm1_event(const fm1_ev *e)
+{
+    faces_init();
+    switch (e->kind) {
+    case FM1_EV_KEY:
+        if (e->id < 27)
+            key_event(e->id, e->down, e->value);
+        break;
+    case FM1_EV_BUTTON:
+        if (e->id < FM1_NB)
+            button_event(e->id, e->down);
+        break;
+    case FM1_EV_ENCODER:
+        if (e->id < FM1_NE && e->value)
+            encoder_event(e->id, e->value);
+        break;
+    case FM1_EV_MASTER:
+        c_fm1_cmd(FC_MASTER, -1, -1, 0, 0, 0, (float)e->value / 1023.0f);
+        break;
+    default: break;
+    }
+}
+
+/* ------------------------------------------------------------------ drawing */
+static void top(int t, const char *title, float level)
+{
+    char s[32];
+    fillr(0, 0, 13, 11, trk_col(t));
+    snprintf(s, sizeof s, "%d", t + 1);
+    text_c(6, 2, s, PAPER, F_SANS);
+    snprintf(s, sizeof s, "%s", title);
+    fit(s, 80, F_SANS);
+    text(16, 2, s, INK, F_SANS, 1);
+    chip(99, 1, level);
+}
+static void top_bar(const char *title, const char *right, uint16_t bar)
+{
+    fillr(0, 0, G, 11, bar);
+    text(4, 2, title, PAPER, F_SANS, 1);
+    if (right && *right)
+        text_r(116, 2, right, PAPER, F_SANS);
+}
+
+typedef struct { char label[12], value[12]; float v; int on, lock; } cell;
+static void knob_row(int y, cell *c, int n, uint16_t hue)
+{
+    int ws[4], sum = 0;
+    const int share = (G - 4) / n - 4;              /* a label longer than its quarter of the row is cut to it */
+    for (int i = 0; i < n; i++)
+        fit(c[i].label, share - (c[i].lock ? 6 : 0), F_SILK), fit(c[i].value, share + 2, F_SANS);
+    for (int i = 0; i < n; i++) {
+        int w = tw(c[i].label, F_SILK, 1) + (c[i].lock ? 6 : 0);
+        const int vw = tw(c[i].value, F_SANS, 1);
+        ws[i] = w > 15 ? w : 15;
+        if (vw > ws[i])
+            ws[i] = vw;
+        sum += ws[i];
+    }
+    const float gap = (float)(G - 4 - sum) / (float)(n + 1);
+    float x = 2 + gap;
+    for (int i = 0; i < n; i++) {
+        const int cx = (int)lroundf(x) + ws[i] / 2;
+        if (c[i].on) {
+            text_c(cx, y - 1, c[i].label, DIM, F_SILK);
+            if (c[i].lock) {
+                const int lx = cx + tw(c[i].label, F_SILK, 1) / 2 + 3;
+                rect(lx + 1, y + 1, 1, 1, INK), rect(lx, y + 2, 3, 1, INK), rect(lx + 1, y + 3, 1, 1, INK);
+            }
+            knob(cx - 6, y + 7, c[i].v, c[i].lock ? INK : hue);
+            text_c(cx, y + 22, c[i].value, INK, F_SANS);
+        } else
+            knob(cx - 6, y + 7, 0, GREY);                /* a knob with no job here: dark */
+        x += (float)ws[i] + gap;
+    }
+}
+static void cell_of(cell *c, const fd_target *g)
+{
+    char num[16], unit[8], sp[64];
+    const float raw = c_target_get(g);
+    par_text(g->p, raw, num, unit, sp);
+    snprintf(c->label, sizeof c->label, "%s", c_par_label(g));
+    snprintf(c->value, sizeof c->value, unit[0] ? "%s %s" : "%s", num, unit);
+    fit(c->label, 30, F_SILK), fit(c->value, 30, F_SANS);
+    c->v = par_norm(g->p, raw), c->on = 1;
+}
+
+static gfx icon_g;
+static void well_icon(int x, int y, int w, int h, const fd_target *g, uint16_t hue, uint32_t now)
+{
+    /* the parameter's own picture, the one the Move's knob card draws (core/icons.c), in the panel's colour */
+    const float raw = c_target_get(g);
+    const int iw = w - 2 > GW ? GW : w - 2, ih = h - 2 > GH ? GH : h - 2;
+    g_clear(&icon_g);
+    fd_icon(&icon_g, g->p->picto, 0, 0, iw, ih, par_norm(g->p, raw), raw, (float)(now % 4000) / 4000.0f, C.trk);
+    for (int j = 0; j < ih; j++)
+        for (int i = 0; i < iw; i++)
+            if (g_get(&icon_g, i, j))
+                px(x + 1 + i, y + 1 + j, hue);
+}
+
+static void belt(int y, int t)
+{
+    int ch[NCHAIN];
+    const int n = c_chain(t, ch);
+    int at = 0, x = 2;
+    for (int i = 0; i < n; i++)
+        if (ch[i] == C.dev[t])
+            at = i;
+    /* start so the chosen box is in sight */
+    int first = 0, width = 0;
+    for (int i = at; i >= 0; i--) {
+        const fd_dev *d = ch[i] == DV_ADD || ch[i] == DV_MADD || ch[i] == DV_MODADD ? 0 : dev_of(t, ch[i]);
+        width += tw(d ? d->name : "+", F_SILK, 1) + 5;
+        if (width > 112)
+            break;
+        first = i;
+    }
+    for (int i = first; i < n && x < G; i++) {
+        const fd_dev *d = ch[i] == DV_ADD || ch[i] == DV_MADD || ch[i] == DV_MODADD ? 0 : dev_of(t, ch[i]);
+        char nm[12];
+        snprintf(nm, sizeof nm, "%s", d ? d->name : "+");
+        const int w = tw(nm, F_SILK, 1) + 4, on = i == at;
+        fillr(x, y, w, 9, on ? CYAN : OFF);
+        text(x + 2, y + 1, nm, on ? PAPER : DIM, F_SILK, 1);
+        x += w + 1;
+    }
+}
+
+static void draw_track(uint32_t now)
+{
+    const int t = C.trk;
+    const uint16_t hue = trk_col(t);
+    const fd_dev *d = c_dev(t);
+    int npg = 0, hs[16];
+    const fd_page *pg = c_page(&npg);
+    const int held = c_held_steps(hs);
+    char s[48];
+    if (held) {
+        snprintf(s, sizeof s, "STEP %d HELD", hs[0] + 1);
+        char n[8];
+        snprintf(n, sizeof n, "%d", held);
+        top_bar(s, n, GREEN);
+    } else {
+        snprintf(s, sizeof s, "%s", P.t[t].dname[0] ? P.t[t].dname : P.t[t].name[0] ? P.t[t].name : d ? d->name : "");
+        top(t, s, d_meter(t));
+    }
+    panel(0, 13, G, 94, hue);
+    snprintf(s, sizeof s, "%s", pg ? pg->name : d ? d->name : "");
+    fit(s, 70, F_SILK);
+    text(4, 15, s, hue, F_SILK, 1);
+    /* the FM-1's pages of four: a mark each, the one shown lit */
+    const int dv = C.dev[t], pgi = dv >= 0 && dv < DV_NBELT && C.page[t][dv] > 0 ? C.page[t][dv] : 0;
+    const int marks = d && d->npage ? d->npage * 2 : 1, at = pgi * 2 + F.half;
+    for (int i = 0; i < marks && i < 8; i++)
+        rect(116 - (marks < 8 ? marks : 8) * 6 + i * 6, 17, 4, 2, i == at ? hue : OFF);
+    well(4, 25, 112, 36, hue);
+    cell c[4];
+    fd_target g, focus;
+    int have = 0;
+    for (int k = 0; k < 4; k++) {
+        memset(&c[k], 0, sizeof c[k]);
+        if (track_knob(k, &g)) {
+            cell_of(&c[k], &g);
+            if (!have || k == F.last_knob)
+                focus = g, have = 1;
+        }
+    }
+    if (have) {
+        char num[16], unit[8], sp[64];
+        well_icon(4, 25, 112, 36, &focus, hue, now);
+        par_text(focus.p, c_target_get(&focus), num, unit, sp);
+        snprintf(s, sizeof s, "%s %s%s%s", c_par_label(&focus), num, unit[0] ? " " : "", unit);
+        fit(s, 106, F_SANS);
+        fillr(6, 27, tw(s, F_SANS, 1) + 4, 9, WELL);
+        text(8, 28, s, INK, F_SANS, 1);
+    }
+    knob_row(66, c, 4, hue);
+    belt(110, t);
+}
+
+static void draw_steps(void)
+{
+    const int t = C.trk;
+    const fd_clip *c = c_clip();
+    int hs[16];
+    const int held = c_held_steps(hs), base = C.spage[t] * 16, play = q_step(t);
+    char s[32], r[16];
+    snprintf(r, sizeof r, "CLIP %d", P.t[t].clip_sel + 1);
+    if (held) {
+        snprintf(s, sizeof s, "STEP %d HELD", hs[0] + 1);
+        top_bar(s, r, GREEN);
+    } else {
+        top(t, "STEPS", d_meter(t));
+    }
+    panel(0, 13, G, 107, GREY);
+    text(4, 15, "SEQ > STEP", DIM, F_SILK, 1);
+    static const char *const TAB[4] = {"NOTE", "VEL", "LEN", "CHANCE"};
+    int x = 4;
+    for (int i = 0; i < 4; i++) {
+        const int w = tw(TAB[i], F_SILK, 1) + 6;
+        button(x, 24, w, 9, TAB[i], i == F.tab, GREEN);
+        x += w + 2;
+    }
+    for (int i = 0; i < 16; i++) {
+        const int cx = 4 + i * 7, topy = 36, bot = 76, s2 = base + i;
+        rect(cx, topy, 6, bot - topy, i % 4 ? WELL : OFF);
+        if (c_step_on(t, c, s2)) {
+            const fd_note *n = note_at(c, s2);
+            float f = 1;
+            if (F.tab == 0 && n) f = (float)(n->pitch % 24 + 1) / 24.0f;
+            if (F.tab == 1 && n) f = (float)n->vel / 127.0f;
+            if (F.tab == 2 && n) f = fminf(1, (float)n->len / (float)(4 * FD_SUB));
+            if (F.tab == 3) f = (float)c->t[s2].chance / 100.0f;
+            const int h = (int)((float)(bot - topy) * fmaxf(0.05f, f));
+            rect(cx, bot - h, 6, h, s2 == play ? INK : GREEN);
+        } else if (s2 == play)
+            rect(cx, bot - 2, 6, 2, INK);
+        for (int k = 0; k < held; k++)
+            if (hs[k] == s2)
+                box(cx - 1, topy - 1, 8, bot - topy + 2, INK);
+    }
+    const int np = c->pages < 1 ? 1 : c->pages;
+    for (int i = 0; i < np && i < 16; i++)
+        rect(4 + i * 10, 79, 8, 2, i == C.spage[t] ? GREEN : OFF);
+    cell cl[4];
+    memset(cl, 0, sizeof cl);
+    if (held) {
+        const fd_note *n = note_at(c, hs[0]);
+        static const char *const NN[12] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
+        if (n) {
+            snprintf(cl[0].label, 12, "NOTE"), snprintf(cl[0].value, 12, "%s%d", NN[n->pitch % 12], n->pitch / 12 - 2), cl[0].v = n->pitch / 127.0f, cl[0].on = 1;
+            snprintf(cl[1].label, 12, "VEL"), snprintf(cl[1].value, 12, "%d", n->vel), cl[1].v = n->vel / 127.0f, cl[1].on = 1;
+            snprintf(cl[2].label, 12, "LEN"), snprintf(cl[2].value, 12, "%.2g ST", (double)n->len / FD_SUB), cl[2].v = fminf(1, n->len / (4.0f * FD_SUB)), cl[2].on = 1;
+        }
+        snprintf(cl[3].label, 12, "CHANCE"), snprintf(cl[3].value, 12, "%d %%", c->t[hs[0]].chance), cl[3].v = c->t[hs[0]].chance / 100.0f, cl[3].on = 1;
+    }
+    knob_row(86, cl, 4, GREEN);
+}
+
+static void draw_keys(void)
+{
+    const int t = C.trk;
+    char s[40];
+    top(t, "KEYS", d_meter(t));
+    panel(0, 13, G, 107, GREEN);
+    text(4, 15, "KEYS", GREEN, F_SILK, 1);
+    /* the notes held, by name */
+    static const char *const NN[12] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
+    s[0] = 0;
+    for (int k = 0; k < 27; k++)
+        if (F.key[k] && F.key_pitch[k] >= 0 && strlen(s) < 30) {
+            char n[8];
+            snprintf(n, sizeof n, "%s%s%d", s[0] ? " " : "", NN[F.key_pitch[k] % 12], F.key_pitch[k] / 12 - 2);
+            strcat(s, n);
+        }
+    fit(s, 80, F_SANS);
+    text_r(115, 15, s, INK, F_SANS);
+    well(4, 25, 112, 40, GREEN);
+    const int kx = 5 + (110 - (16 * 6 - 1)) / 2;
+    for (int i = 0; i < 16; i++) {
+        const int k = WHITE[i], p = 53 + k + (F.oct - 3) * 12;
+        rect(kx + 6 * i, 27, 5, 36, F.key[k] ? GREEN : m_in_scale(p) ? INK : GREY);
+    }
+    for (int i = 0; i < 16; i++) {
+        const int k = WHITE[i] + 1;
+        if (i == 15 || white_of(k) >= 0)
+            continue;
+        const int x = kx + 6 * i + 4, p = 53 + k + (F.oct - 3) * 12;
+        rect(x - 1, 27, 5, 22, WELL);
+        rect(x, 27, 3, 21, F.key[k] ? GREEN : m_in_scale(p) ? DIM : OFF);
+    }
+    cell c[4];
+    memset(c, 0, sizeof c);
+    snprintf(c[0].label, 12, "OCT"), snprintf(c[0].value, 12, "%d", F.oct), c[0].v = F.oct / 7.0f, c[0].on = 1;
+    snprintf(c[1].label, 12, "SCALE"), snprintf(c[1].value, 12, "%d", P.scale), c[1].v = P.scale / 20.0f, c[1].on = 1;
+    snprintf(c[2].label, 12, "ROOT"), snprintf(c[2].value, 12, "%s", NN[P.root % 12]), c[2].v = P.root / 11.0f, c[2].on = 1;
+    snprintf(c[3].label, 12, "VEL"), snprintf(c[3].value, 12, F.vel_fixed ? "FIXED" : "TOUCH"), c[3].v = F.vel_fixed ? 0 : 1, c[3].on = 1;
+    knob_row(72, c, 4, GREEN);
+}
+
+static void draw_mix(void)
+{
+    const int t = C.trk;
+    char s[32], num[16], unit[8], sp[64];
+    top(t, "MIX", d_meter(FD_NT));
+    panel(0, 13, G, 107, GREEN);
+    text(4, 15, "MIX", GREEN, F_SILK, 1);
+    const fd_dev *mx = dev_of(t, DV_MIX);
+    par_text(&mx->par[MX_LEVEL], P.t[t].level, num, unit, sp);
+    snprintf(s, sizeof s, "TRACK %d  %s %s", t + 1, num, unit);
+    text_r(115, 15, s, DIM, F_SILK);
+    for (int i = 0; i < FD_NT; i++) {               /* the eight tracks: at most eight strips (the owner) */
+        const int x = 4 + i * 14, topy = 25, bot = 64;
+        meter(x, topy, 6, bot - topy, d_meter(i));
+        rect(x + 8, topy, 2, bot - topy, WELL);
+        const int fy = bot - (int)(P.t[i].level * (float)(bot - topy)) - 2;
+        rect(x + 6, fy < topy ? topy : fy, 6, 3, INK);
+        const int on = !P.t[i].mute;
+        fillr(x, 67, 12, 10, on ? trk_col(i) : OFF);
+        snprintf(s, sizeof s, "%d", i + 1);
+        text_c(x + 6, 69, s, on ? PAPER : DIM, F_SANS);
+        if (i == t)
+            box(x - 1, 66, 14, 12, INK);
+    }
+    static const int ID[4] = {MX_LEVEL, MX_PAN, MX_S1, MX_S2};
+    static const char *const LAB[4] = {"LEVEL", "PAN", "SEND1", "SEND2"};
+    cell c[4];
+    for (int k = 0; k < 4; k++) {
+        const float v = dev_get(t, DV_MIX, ID[k]);
+        par_text(&mx->par[ID[k]], v, num, unit, sp);
+        snprintf(c[k].label, 12, "%s", LAB[k]);
+        snprintf(c[k].value, 12, unit[0] && strcmp(unit, "DB") ? "%s %s" : "%s", num, unit);
+        fit(c[k].value, 30, F_SANS);
+        c[k].v = par_norm(&mx->par[ID[k]], v), c[k].on = 1, c[k].lock = 0;
+    }
+    knob_row(82, c, 4, GREEN);
+}
+
+static void draw_session(void)
+{
+    const int t = C.trk;
+    char s[32];
+    top(t, "SESSION", d_meter(FD_NT));
+    panel(0, 13, G, 107, YELLOW);
+    text(4, 15, "CLIPS", YELLOW, F_SILK, 1);
+    snprintf(s, sizeof s, "SCENES %d-%d", F.scene_top + 1, F.scene_top + 4);
+    text_r(115, 15, s, DIM, F_SILK);
+    for (int r = 0; r < 4; r++)
+        for (int k = 0; k < FD_NT; k++) {
+            const int cl = F.scene_top + r, x = 5 + k * 14, y = 27 + r * 14;
+            if (!c_clip_has(k, cl)) {
+                fillr(x, y, 12, 12, OFF);
+                continue;
+            }
+            const int playing = Q.playing && Q.tr[k].clip == cl, queued = Q.tr[k].queued == cl,
+                      stopping = Q.tr[k].queued == -2 && Q.tr[k].clip == cl;
+            if (playing && !stopping) {
+                fillr(x, y, 12, 12, trk_col(k));
+                for (int dd = 0; dd < 4; dd++)
+                    rect(x + 4 + dd, y + 2 + dd, 1, 8 - 2 * dd, INK);
+            } else if (queued) {
+                fillr(x, y, 12, 12, mix565(TRK_HEX[k], 0x0b0d13, 0.4f)), box(x, y, 12, 12, INK);
+            } else
+                fillr(x, y, 12, 12, mix565(TRK_HEX[k], 0x0b0d13, stopping ? 0.55f : 0.25f));
+        }
+    for (int k = 0; k < FD_NT; k++)
+        rect(5 + k * 14, 24, 12, 2, k == t ? INK : PANEL);
+    int playing_scene = -1;
+    for (int i = 0; i < FD_NC; i++) {
+        int has = 0;
+        for (int k = 0; k < FD_NT; k++)
+            has |= c_clip_has(k, i);
+        if (Q.playing && c_scene_playing(i))
+            playing_scene = i;
+        fillr(4 + i * 7, 86, 6, 6, i == playing_scene ? INK : has ? DIM : OFF);
+        if (i >= F.scene_top && i < F.scene_top + 4)
+            rect(4 + i * 7, 93, 6, 1, YELLOW);
+    }
+    const int sc = playing_scene >= 0 ? playing_scene : F.scene_top;
+    snprintf(s, sizeof s, "SCENE %d  %s", sc + 1, P.scene[sc]);
+    fit(s, 112, F_SANS);
+    text(4, 99, s, INK, F_SANS, 1);
+}
+
+static void draw_browse(void)
+{
+    char s[64], lab[40], val[24];
+    top(C.trk, C.ov ? c_ov_title() : "BROWSE", 0);
+    panel(0, 13, G, 107, CYAN);
+    if (!C.ov) {
+        text(6, 30, "NOTHING OPEN", DIM, F_SANS, 1);
+        return;
+    }
+    const int rows = 7, first = C.ov_sel < 3 ? 0 : C.ov_sel - 3 + rows > C.ov_n ? (C.ov_n - rows < 0 ? 0 : C.ov_n - rows) : C.ov_sel - 3;
+    for (int i = 0; i < rows && first + i < C.ov_n; i++) {
+        const int row = first + i, y = 17 + i * 14, on = row == C.ov_sel;
+        if (on)
+            fillr(3, y - 2, 114, 13, CYAN);
+        if (c_ov_split(row, lab, sizeof lab, val, sizeof val)) {
+            fit(lab, 70, F_SANS), fit(val, 40, F_SILK);
+            text(6, y + 1, lab, on ? PAPER : INK, F_SANS, 1);
+            text_r(114, y + 1, val, on ? PAPER : DIM, F_SILK);
+        } else {
+            c_ov_item(row, s, sizeof s);
+            fit(s, 108, F_SANS);
+            text(6, y + 1, s, on ? PAPER : INK, F_SANS, 1);
+        }
+    }
+    if (C.ov_n > rows)
+        rect(117, 15 + (C.ov_n > 1 ? C.ov_sel * 88 / (C.ov_n - 1) : 0), 1, 12, CYAN);
+}
+
+static void draw_transport(void)
+{
+    char s[32];
+    const int64_t tk = Q.tick < 0 ? 0 : Q.tick;
+    top(C.trk, "TRANSPORT", d_meter(FD_NT));
+    panel(0, 13, G, 107, GREY);
+    well(4, 17, 112, 33, GREY);
+    snprintf(s, sizeof s, "%.1f", (double)P.bpm);
+    text(8, 21, s, INK, F_SANS, 3);
+    text_r(112, 37, "BPM", DIM, F_SILK);
+    snprintf(s, sizeof s, "BAR %d.%d.%d", (int)(tk / FD_BAR) + 1, (int)(tk % FD_BAR / (4 * FD_STEP)) + 1, (int)(tk % (4 * FD_STEP) / FD_STEP) + 1);
+    text(8, 54, s, INK, F_SANS, 1);
+    button(4, 64, 26, 11, "PLAY", Q.playing, GREEN);
+    button(32, 64, 22, 11, "REC", Q.rec, REC);
+    button(56, 64, 28, 11, "CLICK", P.metro, YELLOW);
+    for (int b = 0; b < 4; b++)                         /* the link: up while drawn */
+        rect(98 + b * 4, 72 - b * 2, 3, 3 + b * 2, CYAN);
+    cell c[4];
+    memset(c, 0, sizeof c);
+    snprintf(c[0].label, 12, "BPM"), snprintf(c[0].value, 12, "%.0f", (double)P.bpm), c[0].v = (P.bpm - 40) / 200, c[0].on = 1;
+    snprintf(c[2].label, 12, "CLICK"), snprintf(c[2].value, 12, P.metro ? "ON" : "OFF"), c[2].v = P.metro, c[2].on = 1;
+    knob_row(82, c, 4, ORANGE);
+}
+
+static void draw_shift(void)
+{
+    static const char *const R[9][2] = {{"SAVE", "SAVE PROJECT"}, {"HOME", "SETTINGS"}, {"PLAY", "RETRIGGER"},
+                                         {"REC", "CAPTURE"}, {"F1", "UNDO"}, {"F2", "REDO"}, {"B11+B", "SOLO TRACK"},
+                                         {"SELECT", "MOVE DEVICE"}, {"KEY", "GHOST STEP"}};
+    top_bar("SHIFT", "", YELLOW);
+    panel(0, 13, G, 107, YELLOW);
+    for (int i = 0; i < 9; i++) {
+        const int y = 16 + i * 11;
+        button(4, y, 34, 9, R[i][0], 0, YELLOW);
+        text(43, y + 1, R[i][1], INK, F_SANS, 1);
+    }
+}
+
+void fm1_draw(uint16_t *out, uint32_t now)
+{
+    faces_init();
+    F.now = now;
+    if (F.shift_down && !F.shift_map && now - F.shift_t >= FD_HOLD_MS)
+        F.shift_map = 1;
+    rect(0, 0, G, G, PAPER);
+    if (F.shift_map)
+        draw_shift();
+    else
+        switch (F.view) {
+        case FM1_V_TRACK: draw_track(now); break;
+        case FM1_V_KEYS: draw_keys(); break;
+        case FM1_V_STEPS: draw_steps(); break;
+        case FM1_V_SESSION: draw_session(); break;
+        case FM1_V_MIX: draw_mix(); break;
+        case FM1_V_BROWSE: draw_browse(); break;
+        default: draw_transport(); break;
+        }
+    for (int y = 0; y < FM1_H; y++)
+        for (int x = 0; x < FM1_W; x++)
+            out[y * FM1_W + x] = S[y >> 1][x >> 1];
+}
+
+/* ------------------------------------------------------------------ the lights */
+void fm1_leds(uint8_t lv[FM1_NLED], int *green)
+{
+    const int t = C.trk;
+    memset(lv, FM1_LED_OFF, FM1_NLED);
+    static const int MODE_B[] = {FM1_B_HOME, FM1_B_SEQ, FM1_B_EDIT, FM1_B_SAVE, FM1_B_ARP, FM1_B_ENV, FM1_B_LFO};
+    for (unsigned i = 0; i < sizeof MODE_B / sizeof MODE_B[0]; i++)
+        lv[MODE_B[i]] = FM1_LED_DIM;
+    const int v = F.view;
+    lv[v == FM1_V_TRACK || v == FM1_V_KEYS ? FM1_B_HOME : v == FM1_V_STEPS || v == FM1_V_SESSION ? FM1_B_SEQ : v == FM1_V_MIX ? FM1_B_EDIT : v == FM1_V_BROWSE ? FM1_B_SAVE : FM1_B_ARP] = FM1_LED_LIT;
+    lv[FM1_B_GLO] = F.btn[FM1_B_GLO] ? FM1_LED_LIT : FM1_LED_DIM;
+    lv[FM1_B_OCTDN] = lv[FM1_B_OCTUP] = v == FM1_V_KEYS || v == FM1_V_BROWSE ? FM1_LED_LIT : FM1_LED_DIM;
+    lv[FM1_B_PLAY] = Q.playing ? FM1_LED_LIT : FM1_LED_DIM;
+    lv[FM1_B_REC] = Q.rec ? FM1_LED_LIT : FM1_LED_DIM;
+    *green = Q.playing;
+    for (int k = 0; k < 27; k++) {
+        const int w = white_of(k), b = black_of(k), id = FM1_NB + k;
+        uint8_t l = FM1_LED_OFF;
+        if (v == FM1_V_KEYS) {
+            const int p = 53 + k + (F.oct - 3) * 12;
+            l = F.key[k] ? FM1_LED_LIT : p % 12 == P.root % 12 ? FM1_LED_MID : m_in_scale(p) ? FM1_LED_DIM : FM1_LED_OFF;
+        } else if (b >= 0) {
+            if (b < 8) {
+                int has = 0;
+                for (int c = 0; c < FD_NC; c++)
+                    has |= c_clip_has(b, c);
+                l = b == t ? FM1_LED_LIT : P.t[b].mute ? FM1_LED_OFF : has ? FM1_LED_DIM : FM1_LED_FAINT;
+            } else
+                l = F.key[k] ? FM1_LED_LIT : FM1_LED_DIM;
+        } else if (v == FM1_V_SESSION) {
+            int has = 0;
+            for (int c = 0; c < FD_NT; c++)
+                has |= c_clip_has(c, w);
+            l = Q.playing && c_scene_playing(w) ? FM1_LED_LIT : has ? FM1_LED_DIM : FM1_LED_OFF;
+        } else if (v != FM1_V_BROWSE) {
+            const fd_clip *c = c_clip();
+            const int s = C.spage[t] * 16 + w;
+            int locked = 0;
+            for (int i = 0; i < c->nl; i++)
+                locked |= c->l[i].step == s;
+            if (F.key[k])
+                l = FM1_LED_LIT;
+            else if (c_step_on(t, c, s))
+                l = locked ? FM1_LED_MID : FM1_LED_LIT;      /* a trig with locks dimmer (decision 8) */
+            else if (s == q_step(t))
+                l = FM1_LED_DIM;
+        }
+        lv[id] = l;
+    }
+}

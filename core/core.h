@@ -1240,6 +1240,7 @@ void q_play(int on);
 void q_count_in(int bars);                              /* with Record on, Play is counted in by so many bars (0, 1 or 2) of the metronome */
 int q_counting(void);                                   /* the beats still to come of a count-in; 0: none runs */
 void q_clock_out(int on);                               /* the clock goes out as MIDI: 24 to the quarter note, with Start and Stop */
+extern volatile int fd_host_fm1;                        /* the host looks for an FM-1 control surface (Setup's FM-1 row, HOST_SET a 4; core/fm1.h) */
 void q_retrigger(void);
 void q_launch(int t, int c, int now);                   /* c -1: stop the track */
 void q_arr_mode(int on);                                /* the arrangement drives the tracks, or the session does */

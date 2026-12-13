@@ -126,7 +126,8 @@ typedef struct {
     /* keeping (docs/DESIGN.md 6.8, docs/M0-AUDIT.md 44) */
     /* What the Move's controls were missing (docs/M0-AUDIT.md 99) */
     int grab, grab_ask, grab_t, grab_bars, grab_place;  /* Grab is armed; asked of app.c: one more than the place; its track; how many bars */
-    int set_grab, set_count, set_clock, set_recq, set_metro;  /* the host's own settings: how many bars Grab takes (0 to 3: 1, 2, 4, 8); notes recorded put on their steps; the metronome's level, 0 to 2 */
+    int set_grab, set_count, set_clock, set_recq, set_metro;
+    int set_fm1;                        /* the FM-1 control surface (core/fm1.c): 1 the host looks for one; 0 it opens nothing for it (the default) */  /* the host's own settings: how many bars Grab takes (0 to 3: 1, 2, 4, 8); notes recorded put on their steps; the metronome's level, 0 to 2 */
     int tcb;                            /* a track copied with Copy and its button: one more than it; 0 none */
     int spm, spm_t, spm_dv;             /* SPECTRUM's marker (docs/DEVICES-PLAN.md 10.8): its bar, 0..31, or -1 off; on which track and device */
     int rt_notes;                       /* the list of places a track's sound goes (0) or its notes go (1), opened from ROUTES (docs/M0-AUDIT.md 137) */
@@ -271,5 +272,10 @@ void c_padfn_set(int packed);                          /* the pad layouts' list:
 void fd_icon(gfx *s, int kind, int x, int y, int w, int h, float v, float raw, float ph, int track);
 void fd_icon_big(gfx *s, int kind, float v, float raw, float ph, int track);
 void fd_icon_env(int part, float v);            /* before an envelope's icon is drawn: one of its four parts as the device has it, 0..1; part under 0: none said */
+
+/* core/fm1.c, the FM-1 control surface: a command and a device's value as the controls give them, and the macros */
+int c_fm1_cmd(int op, int t, int c, int a, int b, int d, float v);
+int c_fm1_param(int t, int dv, int id, float v);
+void c_fm1_macros(void);
 
 #endif
