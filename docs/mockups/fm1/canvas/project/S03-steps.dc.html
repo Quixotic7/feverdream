@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>STEPS: the clip</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Silkscreen&amp;family=Inter:wght@400;600&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#f07a28}a:hover{color:#FFB08A}
+img.px{image-rendering:pixelated;image-rendering:crisp-edges}
+</style>
+</helmet>
+<div style="width: 1120px; min-height: 720px; box-sizing: border-box; background: #0f1219; color: #eae6d4; font-family: Inter, system-ui, sans-serif; font-size: 14px; line-height: 1.45; padding: 40px; display: flex; gap: 40px">
+<figure style="margin: 0; display: flex; flex-direction: column; gap: 10px; flex: none"><img class="px" src="/_blob/673c6c7bb255dbd29cc9b508d3a57fe5" width="480" height="480" alt="STEPS: the clip on the FM-1 screen, drawn at 2x: Track 3, clip 2, steps 1 to 16. Step 7 held: A sharp 2, velocity 100, length 2 steps, chance 75%." style="display: block; width: 480px; height: 480px; outline: 2px solid #3a4256"><figcaption style="color: #9aa1b5; font-size: 12px">240 x 240 LCD shown at 2x: 120 x 120 of the page's dots, each dot 4 x 4 here</figcaption></figure><div style="display: flex; flex-direction: column; gap: 14px; min-width: 0; flex: 1"><h1 style="margin: 0; font-family: Silkscreen, monospace; font-weight: 400; font-size: 28px; color: #eae6d4">STEPS: the clip</h1><p style="margin: 0; color: #9aa1b5"><b style="color: #eae6d4; font-weight: 600">SEQ</b>. The page as a piano roll with the steps under it.</p><section style="display: flex; flex-direction: column"><h2 style="margin: 0 0 8px; font-family: Silkscreen, monospace; font-weight: 400; font-size: 18px; letter-spacing: 0.5px; color: #f07a28">The controls here</h2><ul style="margin: 0; padding-left: 18px"><li style="margin: 0 0 4px">The page's SEQ > STEP: a column a step, the row chosen by the tabs (VEL here), white is the playing step, the held one outlined.</li><li style="margin: 0 0 4px"><b style="color: #eae6d4; font-weight: 600">ALGORITHM</b> is the step cursor: one step selected without holding (full left: none), as Elasticat's ALGO.</li><li style="margin: 0 0 4px"><b style="color: #eae6d4; font-weight: 600">PRESETS</b>: the page (1-16, 17-32 ...). Pages and length: Fever Dream's rules (DESIGN.md 7.4).</li><li style="margin: 0 0 4px">With a step held or selected: <b style="color: #eae6d4; font-weight: 600">K1</b> note, <b style="color: #eae6d4; font-weight: 600">K2</b> velocity, <b style="color: #eae6d4; font-weight: 600">K3</b> length, <b style="color: #eae6d4; font-weight: 600">K4</b> chance. <b style="color: #eae6d4; font-weight: 600">SELECT</b> turns to the TRIG page (micro, ratchet, condition).</li><li style="margin: 0 0 4px">With none: <b style="color: #eae6d4; font-weight: 600">K1-K4</b> are the clip's speed, length, swing and groove.</li></ul></section><section><h2 style="margin: 0 0 8px; font-family: Silkscreen, monospace; font-weight: 400; font-size: 18px; letter-spacing: 0.5px; color: #6FC3DF">Says</h2><p style="margin: 0">&#8220;Track 3, clip 2, steps 1 to 16. Step 7 held: A sharp 2, velocity 100, length 2 steps, chance 75%.&#8221;</p></section><section><h2 style="margin: 0 0 8px; font-family: Silkscreen, monospace; font-weight: 400; font-size: 18px; letter-spacing: 0.5px; color: #FFD23F">Lights</h2><p style="margin: 0; color: #9aa1b5">Steps as on TRACK; the held step lit.</p></section></div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1120,"height":720}}'>
+class Component extends DCLogic {
+renderVals() {
+return {};
+}
+}
+</script>
+</body>
+</html>

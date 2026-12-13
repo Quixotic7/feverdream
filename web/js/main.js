@@ -2048,14 +2048,14 @@ const recTip = () => recState() === 1 ? "Waiting for the next bar to record. Cli
 // keys still play the chosen track only. An audio track is not armed as well yet. Kept with the project
 const isArmed = (t) => t === sel.t || (tr(t).arm > 0 && tr(t).type !== 3);
 const armTip = (t, name) => (isArmed(t) ? name + (t === sel.t ? " is chosen, so it is armed" : " is armed as well") + ": record writes to it" : name + " is not armed: record does not write to it")
-  + ". Click to choose and arm it; Shift and click to arm it as well" + (t === sel.t || tr(t).arm ? ", or take that off" : "") + (tr(t).type === 3 ? ". An audio track is not armed as well yet" : "");
+  + (t === sel.t ? ". The chosen track is always armed" : ". Click to choose and arm it; Shift and click to arm it as well" + (tr(t).arm ? ", or take that off" : "") + (tr(t).type === 3 ? ". An audio track is not armed as well yet" : ""));
 function armAsWell(t) {
   const T = tr(t), name = trackName(t);
+  if (t === sel.t) return say(name + " IS THE CHOSEN TRACK, SO IT IS ALWAYS ARMED.");
   if (T.type === 3) return say(name + " IS AN AUDIO TRACK: IT IS NOT ARMED AS WELL YET. IT RECORDS SOUND WHILE IT IS THE CHOSEN TRACK.");
   const on = !T.arm;
   send("w_arm", t, on ? 1 : 0);
-  if (t === sel.t) say(on ? name + " STAYS ARMED WHEN ANOTHER TRACK IS CHOSEN." : name + " IS ARMED WHILE IT IS THE CHOSEN TRACK ONLY.");
-  else say(on ? name + " IS ARMED AS WELL: RECORD WRITES TO IT." : name + " IS NO LONGER ARMED.");
+  say(on ? name + " IS ARMED AS WELL: RECORD WRITES TO IT." : name + " IS NO LONGER ARMED.");
 }
 // the armed tracks that play no clip: Record writes nothing into them, said once as Record goes on
 function recNoClip() {

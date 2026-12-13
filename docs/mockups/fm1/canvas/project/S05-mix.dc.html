@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>MIX</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Silkscreen&amp;family=Inter:wght@400;600&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#f07a28}a:hover{color:#FFB08A}
+img.px{image-rendering:pixelated;image-rendering:crisp-edges}
+</style>
+</helmet>
+<div style="width: 1120px; min-height: 720px; box-sizing: border-box; background: #0f1219; color: #eae6d4; font-family: Inter, system-ui, sans-serif; font-size: 14px; line-height: 1.45; padding: 40px; display: flex; gap: 40px">
+<figure style="margin: 0; display: flex; flex-direction: column; gap: 10px; flex: none"><img class="px" src="/_blob/e21f052789eaeb5012492204b97b6827" width="480" height="480" alt="MIX on the FM-1 screen, drawn at 2x: Mix. Track 3: level minus 3 decibels, pan centre, send 1 20%, send 2 0%. Track 5 muted." style="display: block; width: 480px; height: 480px; outline: 2px solid #3a4256"><figcaption style="color: #9aa1b5; font-size: 12px">240 x 240 LCD shown at 2x: 120 x 120 of the page's dots, each dot 4 x 4 here</figcaption></figure><div style="display: flex; flex-direction: column; gap: 14px; min-width: 0; flex: 1"><h1 style="margin: 0; font-family: Silkscreen, monospace; font-weight: 400; font-size: 28px; color: #eae6d4">MIX</h1><p style="margin: 0; color: #9aa1b5"><b style="color: #eae6d4; font-weight: 600">EDIT</b>. The eight tracks, one strip each (at most eight on this screen). Returns and master: <b style="color: #eae6d4; font-weight: 600">FX</b>.</p><section style="display: flex; flex-direction: column"><h2 style="margin: 0 0 8px; font-family: Silkscreen, monospace; font-weight: 400; font-size: 18px; letter-spacing: 0.5px; color: #f07a28">The controls here</h2><ul style="margin: 0; padding-left: 18px"><li style="margin: 0 0 4px"><b style="color: #eae6d4; font-weight: 600">B1-B8</b> select a track (also <b style="color: #eae6d4; font-weight: 600">SELECT</b>); its number block is outlined in white.</li><li style="margin: 0 0 4px"><b style="color: #eae6d4; font-weight: 600">K1</b> level, <b style="color: #eae6d4; font-weight: 600">K2</b> pan, <b style="color: #eae6d4; font-weight: 600">K3</b> send 1, <b style="color: #eae6d4; font-weight: 600">K4</b> send 2; <b style="color: #eae6d4; font-weight: 600">ALGORITHM</b> turns to send 3.</li><li style="margin: 0 0 4px"><b style="color: #eae6d4; font-weight: 600">B11</b> (Mute) + a track key: mute. <b style="color: #eae6d4; font-weight: 600">SHIFT</b> + <b style="color: #eae6d4; font-weight: 600">B11</b> + a track key: solo.</li><li style="margin: 0 0 4px"><b style="color: #eae6d4; font-weight: 600">MASTER</b> is the master level, everywhere.</li><li style="margin: 0 0 4px">The meters move with the sound; a muted track is dim.</li></ul></section><section><h2 style="margin: 0 0 8px; font-family: Silkscreen, monospace; font-weight: 400; font-size: 18px; letter-spacing: 0.5px; color: #6FC3DF">Says</h2><p style="margin: 0">&#8220;Mix. Track 3: level minus 3 decibels, pan centre, send 1 20%, send 2 0%. Track 5 muted.&#8221;</p></section><section><h2 style="margin: 0 0 8px; font-family: Silkscreen, monospace; font-weight: 400; font-size: 18px; letter-spacing: 0.5px; color: #FFD23F">Lights</h2><p style="margin: 0; color: #9aa1b5">B1-B8: lit selected, dim others, off muted. White keys: the steps, as everywhere.</p></section></div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1120,"height":720}}'>
+class Component extends DCLogic {
+renderVals() {
+return {};
+}
+}
+</script>
+</body>
+</html>

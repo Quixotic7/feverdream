@@ -77,6 +77,15 @@ function engine() {
   const aud = x.last.ok, why = x.last.err || "";
   ok("ARM: a track armed as well is shown to the page beside its mute; an audio track is refused", ok1 && on === 3 && off === 0 && !aud && /audio track/i.test(why), `muted and armed: ${on} (3), both off: ${off} (0); an audio track: ${aud ? "armed" : "refused, " + why.toLowerCase()}`);
 }
+{ // Shift and a click on an arm button (main.js armAsWell, owner's answer to audit 185): on the chosen track it changes nothing and says it is always armed
+  const src = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "js/main.js"), "utf8");
+  const body = (/function armAsWell\(t\) \{[\s\S]*?\n\}/.exec(src) || [""])[0];
+  const run = (t, T) => { const sent = [], said = []; new Function("tr", "trackName", "sel", "send", "say", body + "; armAsWell(" + t + ");")(() => T, () => "KIT", { t: 1 }, (...a) => sent.push(a), (w) => said.push(w)); return { sent, said: said.join("") }; };
+  const own = run(1, { arm: 0, type: 0 }), own2 = run(1, { arm: 1, type: 0 }), other = run(2, { arm: 0, type: 0 }), aud = run(2, { arm: 0, type: 3 });
+  ok("ARM: Shift on the chosen track's own arm changes nothing and says it is always armed; on another track it arms it as well",
+    !!body && !own.sent.length && !own2.sent.length && /ALWAYS ARMED/.test(own.said) && other.sent.length === 1 && other.sent[0][0] === "w_arm" && other.sent[0][2] === 1 && !aud.sent.length && /AUDIO TRACK/.test(aud.said),
+    `chosen: ${own.sent.length} sent, "${own.said}"; another: ${JSON.stringify(other.sent)}; audio: ${aud.sent.length} sent`);
+}
 { // the demo plays, stays in range and leaves headroom
   const x = engine();
   x.w_scene(1);

@@ -1,0 +1,28 @@
+What each screen says (Speech On; in Jog mode on request).
+
+01 TRACK
+  Track 3, Brass Pad, June. VCF, page 1 of 4, knobs 1 to 4. Frequency: 1.2 kilohertz. (A turn says only "Frequency: 1.31 kilohertz".)
+
+02 STEP HELD
+  Step 5 held. Frequency locked: 2.8 kilohertz.
+
+03 STEPS
+  Track 3, clip 2, steps 1 to 16, velocity. Step 7 held: A sharp 2, velocity 72, length 2 steps, chance 75%.
+
+04 KEYS
+  Keys, track 3, C minor, octave 3. (Notes are not named while playing; held notes on request.)
+
+05 MIX
+  Mix. Track 3: level minus 3 decibels, pan centre, send 1 20%, send 2 0%. Track 5 muted.
+
+06 SESSION
+  Session, scenes 1 to 4. Track 3 selected. Scene 1, Verse. Track 1 clip 1 playing, track 2 clip 2 queued, track 6 clip 2 stopping. Launch at 1 bar.
+
+07 BROWSE
+  Add to track 3: Synths, 6. June, poly synth. (Each turn says the name it lands on.)
+
+08 TRANSPORT
+  Playing, 120 beats a minute, bar 12, beat 3. Recording. Click off. FM-1 on Wi-Fi, signal good.
+
+09 SHIFT
+  Shift. Save: save project. Home: settings. Play: retrigger clips. Rec: capture. F1: undo. F2: redo. B11 and a track key: solo. Select: move device. A white key: ghost step.

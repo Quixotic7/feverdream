@@ -9932,10 +9932,12 @@ a loop key on a track it had not chosen and expected it recorded: under the rule
 the test now chooses the track first; it passes as before. The page's own copy of a track's sixth number (js/view.js)
 now keeps the engine's arm beside its mute. `cmdtest`'s session sends TRACK_ARM, so it still reaches every command.
 
-Back for the owner, one case the mock-up does not draw:
-- Shift and a click on the chosen track's own arm button. As built it puts on, or takes off, the same "armed as well"
-  as on any other track: the button looks the same either way (the chosen track is armed), and the words say what
-  changed: "KIT STAYS ARMED WHEN ANOTHER TRACK IS CHOSEN." or "KIT IS ARMED WHILE IT IS THE CHOSEN TRACK ONLY." The
-  alternative: it does nothing there and says the chosen track is always armed. Which?
+The owner's answer (13 Dec 2026), on Shift and a click on the chosen track's own arm button: "Do nothing". Built: it
+sends nothing and changes nothing, and says, with the track's name, "KIT IS THE CHOSEN TRACK, SO IT IS ALWAYS ARMED."
+Its tip in the Info box says "The chosen track is always armed" in place of the Shift help. On another track Shift
+and a click arms it as well or takes that off, as before; on an audio track it says why, as before. An arm a track
+carries from before it was chosen stays, and is taken off with Shift once another track is chosen. `web/test.mjs` has
+a new test that runs the page's own Shift code: on the chosen track, armed as well or not, nothing is sent and the
+words are as above; on another track TRACK_ARM is sent with 1; on an audio track nothing is sent.
 
 `make check`: all passed.

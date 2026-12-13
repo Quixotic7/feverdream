@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Decisions</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Silkscreen&amp;family=Inter:wght@400;600&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#f07a28}a:hover{color:#FFB08A}
+img.px{image-rendering:pixelated;image-rendering:crisp-edges}
+</style>
+</helmet>
+<div style="width: 1120px; min-height: 1080px; box-sizing: border-box; background: #0f1219; color: #eae6d4; font-family: Inter, system-ui, sans-serif; font-size: 14px; line-height: 1.45; padding: 40px; display: flex; gap: 40px">
+<div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 22px"><h1 style="margin: 0; font-family: Silkscreen, monospace; font-weight: 400; font-size: 30px">Decisions</h1><p style="margin: 0; color: #9aa1b5">The open questions, answered by the owner on 12 December 2026.</p><section style="display: flex; flex-direction: column"><h2 style="margin: 0 0 8px; font-family: Silkscreen, monospace; font-weight: 400; font-size: 18px; letter-spacing: 0.5px; color: #4bd26b">Before anything is built</h2><ul style="margin: 0; padding-left: 18px"><li style="margin: 0 0 4px"><b style="color: #eae6d4; font-weight: 600">1. Who connects the FM-1:</b> Fever Dream on the Move, over Wi-Fi. A page served by the Move gets the FM-1 through it; a page running its own engine has none.</li><li style="margin: 0 0 4px"><b style="color: #eae6d4; font-weight: 600">2. RemoteFM14Move:</b> whichever tool is running holds the FM-1. They never run at once; Fever Dream never starts on top of a RemoteFM1 tool.</li><li style="margin: 0 0 4px"><b style="color: #eae6d4; font-weight: 600">3. Licence:</b> the client part of libremotefm1 is relicensed MPL-2.0 too, and Fever Dream uses it as is.</li></ul></section><section style="display: flex; flex-direction: column"><h2 style="margin: 0 0 8px; font-family: Silkscreen, monospace; font-weight: 400; font-size: 18px; letter-spacing: 0.5px; color: #4bd26b">The design</h2><ul style="margin: 0; padding-left: 18px"><li style="margin: 0 0 4px"><b style="color: #eae6d4; font-weight: 600">4. Text size:</b> the page's own size, four knobs on screen, as drawn; the turned value also large in the picture's readout.</li><li style="margin: 0 0 4px"><b style="color: #eae6d4; font-weight: 600">5. Buttons:</b> as drawn. SEL stays dark; ENV = MACROS, LFO = modulators, ARP = TRANSPORT; B9-B11 = Copy, Delete, Mute.</li><li style="margin: 0 0 4px"><b style="color: #eae6d4; font-weight: 600">6. Eight knobs on four:</b> the FM-1 gets its own pages of four knobs, set per device; ALGORITHM turns them.</li><li style="margin: 0 0 4px"><b style="color: #eae6d4; font-weight: 600">7. No touch:</b> told on turn. The first click names the knob on screen and in speech; the value follows each click.</li><li style="margin: 0 0 4px"><b style="color: #eae6d4; font-weight: 600">8. Steps with locks:</b> a trig with locks is lit dimmer than a plain trig.</li></ul></section><section style="display: flex; flex-direction: column"><h2 style="margin: 0 0 8px; font-family: Silkscreen, monospace; font-weight: 400; font-size: 18px; letter-spacing: 0.5px; color: #4bd26b">Extras</h2><ul style="margin: 0; padding-left: 18px"><li style="margin: 0 0 4px"><b style="color: #eae6d4; font-weight: 600">9. The FM-1&#x27;s MIDI in:</b> yes, one more MIDI input, "FM-1 MIDI in", off unless chosen.</li><li style="margin: 0 0 4px"><b style="color: #eae6d4; font-weight: 600">10. Speech:</b> the Move or the page speaks, with the same Speech setting; with no wheel on the FM-1, Jog speaks while SELECT turns.</li></ul></section><section style="display: flex; flex-direction: column"><h2 style="margin: 0 0 8px; font-family: Silkscreen, monospace; font-weight: 400; font-size: 18px; letter-spacing: 0.5px; color: #f2d22e">Follows from 6</h2><ul style="margin: 0; padding-left: 18px"><li style="margin: 0 0 4px">Each device needs an FM-1 page layout (its knobs in fours). Who writes them, and a default for a device without one (its 8-knob pages cut in halves), is for the build plan.</li></ul></section></div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1120,"height":1080}}'>
+class Component extends DCLogic {
+renderVals() {
+return {};
+}
+}
+</script>
+</body>
+</html>
