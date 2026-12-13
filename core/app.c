@@ -1130,13 +1130,15 @@ int fd_fm1(const fm1_ev *ev, int n, uint16_t *rgb565, uint8_t leds[FM1_NLED], in
         fm1_event(&ev[i]);
     if (rgb565) {
         x_view_freeze(1);
-        fm1_draw(rgb565, now_ms);
+        fm1_draw(0, now_ms);
         x_view_freeze(0);
     }
     if (leds)
         fm1_leds(leds, play_green);
     g_in_step = 0;
     pthread_mutex_unlock(&g_mu);
+    if (rgb565)                                         /* (the 240 x 240 copy outside the lock: the audio thread takes it each block) */
+        fm1_expand(rgb565);
     return rgb565 != 0;
 }
 void fd_fm1_linked(int on)

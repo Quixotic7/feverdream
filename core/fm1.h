@@ -44,7 +44,8 @@ enum { FM1_V_TRACK, FM1_V_KEYS, FM1_V_STEPS, FM1_V_SESSION, FM1_V_MIX, FM1_V_BRO
 /* the core's side: under the engine's lock */
 void fm1_linked(int on);                                /* an FM-1 came (1) or went (0): it says so; going lets go of everything held */
 void fm1_event(const fm1_ev *e);
-void fm1_draw(uint16_t *rgb565, uint32_t now);          /* the screen, FM1_W x FM1_H */
+void fm1_draw(uint16_t *rgb565, uint32_t now);          /* the screen, FM1_W x FM1_H (0: drawn, to be had by fm1_expand) */
+void fm1_expand(uint16_t *rgb565);                      /* the screen last drawn, FM1_W x FM1_H: outside the lock */
 void fm1_leds(uint8_t level[FM1_NLED], int *play_green);
 int fm1_view(void);
 const char *fm1_view_name(int v);

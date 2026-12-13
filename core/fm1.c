@@ -1586,24 +1586,24 @@ static void knob_row(int y, cell *c, int n, uint16_t hue)
         const int lw = tw(c[i].label, F_SILK, 1) + (c[i].lock ? 6 : 0), vw = tw(c[i].value, F_SANS, 1);
         need += lw > vw ? (lw > 15 ? lw : 15) : (vw > 15 ? vw : 15);
     }
-    while (need > G - 4) {                          /* too much for one row: the widest cell loses a letter at a time */
-        int wi = -1, ww = 0;
+    if (need > G - 4) {                             /* too much for one row: four equal places, each label and value cut to its
+                                                       own with room either side, so no two run together */
+        const int slot = (G - 4) / n;
         for (int i = 0; i < n; i++) {
-            const int lw = tw(c[i].label, F_SILK, 1) + (c[i].lock ? 6 : 0), vw = tw(c[i].value, F_SANS, 1);
-            const int w = lw > vw ? lw : vw;
-            if (w > ww && strlen(lw >= vw ? c[i].label : c[i].value) > 2)
-                ww = w, wi = i;
+            fit(c[i].label, slot - 5 - (c[i].lock ? 6 : 0), F_SILK), fit(c[i].value, slot - 4, F_SANS);
+            const int cx = 2 + slot * i + slot / 2;
+            if (c[i].on) {
+                text_c(cx, y - 1, c[i].label, DIM, F_SILK);
+                if (c[i].lock) {
+                    const int lx = cx + tw(c[i].label, F_SILK, 1) / 2 + 3;
+                    rect(lx + 1, y + 1, 1, 1, INK), rect(lx, y + 2, 3, 1, INK), rect(lx + 1, y + 3, 1, 1, INK);
+                }
+                knob(cx - 6, y + 7, c[i].v, c[i].lock ? INK : hue);
+                text_c(cx, y + 22, c[i].value, INK, F_SANS);
+            } else
+                knob(cx - 6, y + 7, 0, GREY);
         }
-        if (wi < 0)
-            break;
-        const int lw = tw(c[wi].label, F_SILK, 1) + (c[wi].lock ? 6 : 0), vw = tw(c[wi].value, F_SANS, 1);
-        char *str = lw >= vw ? c[wi].label : c[wi].value;
-        str[strlen(str) - 1] = 0;
-        need = 3 * (n + 1);
-        for (int i = 0; i < n; i++) {
-            const int a = tw(c[i].label, F_SILK, 1) + (c[i].lock ? 6 : 0), b = tw(c[i].value, F_SANS, 1);
-            need += a > b ? (a > 15 ? a : 15) : (b > 15 ? b : 15);
-        }
+        return;
     }
     for (int i = 0; i < n; i++) {
         int w = tw(c[i].label, F_SILK, 1) + (c[i].lock ? 6 : 0);
@@ -2410,6 +2410,11 @@ void fm1_draw(uint16_t *out, uint32_t now)
         case FM1_V_FX: draw_fx(now); break;
         default: draw_transport(); break;
         }
+    if (out)
+        fm1_expand(out);
+}
+void fm1_expand(uint16_t *out)          /* the page's 120 x 120 dots, each 2 x 2 of the FM-1's pixels: needs no lock (S is the FM-1's own) */
+{
     for (int y = 0; y < FM1_H; y++)
         for (int x = 0; x < FM1_W; x++)
             out[y * FM1_W + x] = S[y >> 1][x >> 1];
