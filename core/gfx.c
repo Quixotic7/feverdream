@@ -114,8 +114,14 @@ void g_disc(gfx *s, int cx, int cy, int r, int v)
                 g_set(s, cx + i, cy + j, v);
 }
 
+char g_drawnbig[1024];                                  /* the large face's words while g_drawn_on, for the simulator's "drewbig" (273) */
 int g_text(gfx *s, int x, int y, const char *t, int v, int k)
 {
+    extern int g_drawn_on;
+    if (g_drawn_on && t) {
+        const size_t n = strlen(g_drawnbig);
+        snprintf(g_drawnbig + n, sizeof g_drawnbig - n, "%s|", t);
+    }
     for (; t && *t; t++) {
         int ch = (unsigned char)*t, c, r;
         if (ch >= 'a' && ch <= 'z')

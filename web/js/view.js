@@ -12,7 +12,8 @@ const NS = 256, CHORD = 8, NLANE = 32, LANE_MAX = 64, DR_PITCH = 1, SM_TUNE = 2,
 // a clip nothing has been put in: what the engine's own empty clip holds
 const EMPTY = { i: -1, name: "", speed: 5, feel: 0, dir: 0, pages: 1, la: 0, len: 16, notes: [], trigs: [], locks: [] };
 
-export const clipOf = (model, t, c) => model.tracks[t].clips.find((q) => q.i === c) || EMPTY;
+// (t below 0: a strip's clip, -1 - t the strip: part 37, docs/M0-AUDIT.md 244)
+export const clipOf = (model, t, c) => (t < 0 ? ((model.sclips && model.sclips[-1 - t]) || []).find((q) => q.i === c) : model.tracks[t].clips.find((q) => q.i === c)) || EMPTY;
 
 // Everything about clip c of track t, and the project's lists. lanePlay: the engine's thirty-two lanes of eight bytes,
 // of which only each lane's playhead (the fifth byte) is taken; without it no lane is shown as playing.
@@ -142,9 +143,12 @@ export function stepsCut(q, t, c, steps, pad) {
   return out;
 }
 // -> the commands that put them from step `at` on, each over what was there, as [name, ...arguments]. top: the clip's
-// steps; one past them is left. locks: false on another track, whose devices are not the ones the locks name.
+// steps; one past them is left. locks: false on another track or strip, whose devices are not the ones the locks name: each
+// lock is then carried to the same kind of device there by the engine (w_lockcarry, from `from`, the engine's address of
+// where they were copied), or dropped (docs/M0-AUDIT.md 261, 266).
 // kit: { pitch, ids, q } on a kit: what was taken for a pad goes onto that pad of clip q; its locks only onto the pad they were taken from
-export function stepsPut(cb, t, c, at, top, locks, kit) {
+export function stepsPut(cb, t, c, at, top, locks, kit, from = -1) {
+  const lk = (s, inst, param, v) => (locks ? ["w_lockput", t, c, s, inst, param, v] : ["w_lockcarry", t, c, s, inst, param, v, from]);
   const out = [];
   for (const o of cb) {
     const s = at + o.off, g = o.trig, trig = (always) => [g[0], g[1], g[2], g[3], g[4], g[5] & 1, g[5] >> 1 & 1].forEach((v, f) => { if (always || v !== [100, 0, 1, 0, 1, 0, 0][f]) out.push(["w_trig", t, c, s, f, v]); });
@@ -154,14 +158,14 @@ export function stepsPut(cb, t, c, at, top, locks, kit) {
       for (const [, v, l, m] of o.notes) { out.push(["w_noteput", t, c, s, kit.pitch, v, l]); if (m) out.push(["w_noteedit", t, c, s, kit.pitch, 3, m]); }
       if (!others && o.notes.length) trig(true);
       if (kit.lanes && o.own && o.own.length === 3 && o.notes.length) o.own.forEach((v, f) => out.push(["w_trig", t, c, s, f, v, kit.pitch - 36]));      // its own, onto its note there
-      if (locks && o.pad === kit.pitch) for (const [inst, param, v] of o.locks) out.push(["w_lockput", t, c, s, inst, param, v]);
+      if ((locks || from >= 0) && o.pad === kit.pitch) for (const [inst, param, v] of o.locks) out.push(lk(s, inst, param, v));
       continue;
     }
     out.push(["w_stepclear", t, c, s]);
     for (const [p, v, l, m] of o.notes) { out.push(["w_noteput", t, c, s, p, v, l]); if (m) out.push(["w_noteedit", t, c, s, p, 3, m]); }
     trig(o.notes.length > 0);       // (after the notes: the first of them gave the step the track's own. A step with no note: only what is not a new step's)
     if (!o.notes.length) [[0, o.ghost[0]], [1, o.ghost[1]], [3, o.ghost[2]]].forEach(([f, v]) => { if (v) out.push(["w_noteedit", t, c, s, -1, f, v]); });
-    if (locks) for (const [inst, param, v] of o.locks) out.push(["w_lockput", t, c, s, inst, param, v]);
+    if (locks || from >= 0) for (const [inst, param, v] of o.locks) out.push(lk(s, inst, param, v));
   }
   return out;
 }

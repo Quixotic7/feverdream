@@ -11,9 +11,9 @@
 typedef struct { uint8_t down, held, used; uint32_t t; } btn;
 
 enum { MODE_NOTE, MODE_SESSION };
-enum { OV_NONE, OV_SETUP, OV_TEMPO, OV_BROWSE, OV_TYPE, OV_FX, OV_FXOPT, OV_RET, OV_SEQ, OV_TOOLS, OV_SRC, OV_SHEET, OV_LIB, OV_PROJ, OV_LAYOUT, OV_ENGINE, OV_PTOOLS, OV_PADFN, OV_PMENU, OV_NAME, OV_ADDI, OV_TRACK, OV_TRKTO, OV_MACRO, OV_ROUTE, OV_MFX, OV_MFXOPT, OV_MOD, OV_MODOPT, OV_MODMAP, OV_PATCH, OV_WTAB };
+enum { OV_NONE, OV_SETUP, OV_TEMPO, OV_BROWSE, OV_TYPE, OV_FX, OV_FXOPT, OV_RET, OV_SEQ, OV_TOOLS, OV_SRC, OV_SHEET, OV_LIB, OV_PROJ, OV_LAYOUT, OV_ENGINE, OV_PTOOLS, OV_PADFN, OV_PMENU, OV_NAME, OV_ADDI, OV_TRACK, OV_TRKTO, OV_MACRO, OV_ROUTE, OV_MFX, OV_MFXOPT, OV_MOD, OV_MODOPT, OV_MODMAP, OV_PATCH, OV_WTAB, OV_PAGES };
 /* what a click on a list's row does, which the cursor at its left shows (docs/M0-AUDIT.md 89) */
-enum { CUR_BACK, CUR_OPEN, CUR_NEW, CUR_USE, CUR_DO, CUR_CHOICE, CUR_VALUE, CUR_SOUND };
+enum { CUR_BACK, CUR_OPEN, CUR_NEW, CUR_USE, CUR_DO, CUR_CHOICE, CUR_VALUE, CUR_SOUND, CUR_PRESS, CUR_READ };
 /* what the controls ask of app.c about the person's own presets and kits, which are files (docs/M0-AUDIT.md 44) */
 enum { DC_NONE, DC_SYNTH, DC_PAD, DC_SAMPLER, DC_FX, DC_MFX, DC_MOD };
 enum { LIB_NONE, LIB_SAVE_PRESET, LIB_LOAD_PRESET, LIB_SAVE_KIT, LIB_LOAD_KIT, LIB_FORGET_PRESET, LIB_FORGET_KIT };
@@ -35,8 +35,9 @@ enum { LN_LEN = SQ_NP, LN_SPEED, LN_DIR, LN_NP };
 #define DV_STRIP (DV_ALL + 1)           /* a knob's target only: the chosen kit pad's routing (its sends, its way in, its choke group) */
 #define DV_MADD (DV_MFX4 + 1)           /* the + after a track's MIDI effects, before its sound, where one more can go (docs/DEVICES-PLAN.md 1.1.1) */
 #define DV_MODADD (DV_MOD8 + 1)         /* the + after a track's modulators, past MIX (docs/DEVICES-PLAN.md 1.2.2) */
-#define DV_NBELT (DV_MODADD + 1)        /* past every number a box of the belt has */
-#define NCHAIN (FD_NINS + FD_NMFX + FD_NMOD + 6)  /* the most boxes a track's belt has: SEQ, its MIDI effects, their +, the sound, its effects, the +, MIX, its modulators, their + */
+#define DV_MACS (DV_MODADD + 1)         /* the track's macros, the first box of the belt (docs/mockups/move-screen 15) */
+#define DV_NBELT (DV_MACS + 1)        /* past every number a box of the belt has */
+#define NCHAIN (FD_NINS + FD_NMFX + FD_NMOD + 7)  /* the most boxes a track's belt has: its macros, SEQ, its MIDI effects, their +, the sound, its effects, the +, MIX, its modulators, their + */
 enum { POP_NONE, POP_ENC, POP_TEXT, POP_LOOP, POP_LAYER, POP_CLIP };    /* POP_CLIP: the track's clips, for a moment after one is chosen in Note Mode (docs/M0-AUDIT.md 98) */
     /* POP_LAYER: the chosen pad's layers, for a moment after a press among them (docs/M0-AUDIT.md 82) */
 /* Session Mode's belt, and the mixer's: the clips, the chosen track's strip, a value of every track (its level, its pan,
@@ -51,14 +52,35 @@ typedef struct { uint8_t n, nl, has; fd_note note[FD_CHORD]; fd_trig trig; fd_lo
 typedef struct {
     uint32_t now;
     int mode, trk, bank;
-    int dev[FD_NT], indev[FD_NT], page[FD_NT][DV_NBELT], spage[FD_NT];
+    int dev[FD_NT], indev[FD_NT], page[FD_NT][DV_NBELT], spage[FD_NT + 3];     /* spage: the page shown of each lane owner's clip, a track's or at FD_NT + s a strip's (255) */
     int ghost;                          /* the page shown was reached with Right, past the clip's end */
     btn shift, toggle, copy, del, mute, loop, back, undo, play, plus, minus, left, right, jogc, rec;
     btn trkb[4], step[16];
+    /* Capture held: the list of the track's devices and their pages on the pads (docs/mockups/move-screen 22 to 26). capb:
+     * the button, down with a hold to wait for; pl_*: the track it opened on, the device and the page marked, whether the
+     * mark was moved, whether it is pinned, when the mark last moved */
+    btn capb;
+    int pl_t, pl_dv, pl_pg, pl_moved, pl_pin;
+    int pl_mix;
+    int tpar;
+    int mix_from;
+    int mixbank, strk;
+    int sview;
+    /* the mixer's pages 6, 7 and 8, the strips (docs/mockups/move-screen 34 B): at the page (0), in its chain (1), in the marked
+     * effect's pages (2); the box marked in the chain (0 MIX, 1.. an effect, then the +); each place's page */
+    int sxin[3], sxsel[3];
+    uint8_t sxpg[3][4];
+    uint8_t sxqpg[3];                   /* a strip's SEQ: its page shown, TRIG or CLIP (243) */
+    uint8_t sxmpg[3][FD_NMOD], sxmacpg[3];      /* .. its modulators' pages shown, its macros' (248) */
+    int8_t mod_sx;                      /* the modulator list was opened on strip mod_sx - 1; 0: on the chosen track (248) */
+    int8_t fx_sx;                       /* an effect's options list (OV_FXOPT) opened on strip fx_sx - 1's effect at fx_at; 0: the chosen track's (264) */
+    int pl_sx;                          /* the mixer's page list on a strip: the box of its chain marked (0 MIX) */                       /* the pad mixer was opened from Session Mode: leaving it goes back there (docs/mockups/move-screen 31) */                           /* the mixer's TRACK page: the value it shows, on the screen and the pads, the last knob touched (MX_*; docs/M0-AUDIT.md 223) */                         /* the mixer's pages (Session Mode, the mixer): pl_dv a page of SP_*, pl_pg a marked return's own page or -1 (29) */
+    uint32_t pl_at;
     int8_t padpitch[32];                /* what each pad is sounding, -1: nothing */
     uint8_t padtrk[32];
     int8_t padlay[32];                  /* a pad that is playing a layer alone: that layer's kit pad + 1, 0: none */
     int shift_latch, loop_latch, mixer;
+    int stopm;                          /* Session Mode: Loop's stop mode is on (docs/mockups/move-screen 20) */
     uint32_t shift_up, plus_rep, minus_rep;
     int trig_view, trig_ret_dev, trig_ret_in;
     int arp_began;                                      /* an ARP's held step: its undo step named, this hold */
@@ -87,6 +109,8 @@ typedef struct {
     char page_addr[40];         /* where the page is served, as the host said it; empty: this host serves none */
     uint32_t toast_until, belt_until, sbelt_until, pname_until;
     uint32_t pad_at;                                    /* when a pad was last pressed by hand (ZONES follows what the hand plays) */
+    uint32_t pstrip_until, rstrip_until, schead_until;  /* the pages' strip along the bottom, of a device and of a return; SCOPE's header and strip over its picture (docs/mockups/move-screen 2, 9) */
+    int scb;                                            /* Session: the scene Copy remembered while it is held, one more than its number; 0 none */
     uint32_t pflash_until, tpop_until;                  /* the page flash under a touched knob; the track popup */
     int tpop_trk;
     float belt_off, sbelt_off;
@@ -119,14 +143,15 @@ typedef struct {
     uint8_t lane_all;           /* Loop held on a kit under LANES: 1 the pads set every lane, 0 the chosen pad's alone */
     int8_t lastsemi[FD_NT];     /* a kit: how far off its pitch the last pad was struck (PITCHES). A step put in takes it */
     int acc[10];
-    int last_page_click, last_pad_click, last_trk_click, last_step_click;
-    uint32_t t_page_click, t_pad_click, t_trk_click, t_step_click;
+    int last_page_click, last_pad_click, last_trk_click, last_shpad_click;
+    uint32_t t_page_click, t_pad_click, t_trk_click, t_shpad_click;
     int leave, edit_open;
     int load_all;                       /* asked of app.c, which may touch files: a track's sounds read again; one more than the track */
     /* keeping (docs/DESIGN.md 6.8, docs/M0-AUDIT.md 44) */
     /* What the Move's controls were missing (docs/M0-AUDIT.md 99) */
     int grab, grab_ask, grab_t, grab_bars, grab_place;  /* Grab is armed; asked of app.c: one more than the place; its track; how many bars */
     int set_grab, set_count, set_clock, set_recq, set_metro;
+    int set_wheel;                      /* settings, WHEEL: 0 ONE DEVICE, 1 ALL DEVICES, inside a device's pages the wheel goes on to the next device's (docs/mockups/move-screen 33) */
     int set_fm1;                        /* the FM-1 control surface (core/fm1.c): 1 the host looks for one; 0 it opens nothing for it (the default) */  /* the host's own settings: how many bars Grab takes (0 to 3: 1, 2, 4, 8); notes recorded put on their steps; the metronome's level, 0 to 2 */
     int tcb;                            /* a track copied with Copy and its button: one more than it; 0 none */
     int spm, spm_t, spm_dv;             /* SPECTRUM's marker (docs/DEVICES-PLAN.md 10.8): its bar, 0..31, or -1 off; on which track and device */
@@ -141,7 +166,6 @@ typedef struct {
     uint8_t trow[8];                    /* the track's list: what each row is, TR_* */
     uint8_t mm_row[FD_NMAP];            /* MAPPINGS (a modulator's): each row's mapping, its place in the track's */
     int mapv, map_src[ML_N];            /* the knobs set how far the page's values follow a source: 1 a random one, 2 the hand, 3 a macro, 4 a modulator; and the source chosen of each */
-    int macv, mac_bank;                 /* the knobs are a kit's macros; which eight of them */
     int kit_prev, kit_row, lib_prev;    /* the kits' list: the kit under the wheel is on the pads, to be played before it is kept (its row); the load asked for is such a one */
     uint32_t lib_land;                  /* .. and when the wheel has rested long enough for it */
     int ov_col;                         /* the colour of the project under the wheel in the projects' list */
@@ -191,6 +215,12 @@ int c_ret_page(int bus);                        /* the page of its values a retu
 int c_target(int enc, fd_target *o);            /* what encoder enc does now; 0: nothing, it is dark */
 int c_held_steps(int out[16]);                  /* the steps held down, as steps of the clip */
 int c_loop_mode(void);
+int c_fad(void);                                /* the mixer of Shift + Step 12 on LEVEL, PAN or a send: the pads are its faders and the steps its mutes and arms; else 0 */
+int c_fad_level(int t);
+int c_fad_pg(void);
+int c_mixbank(void);                            /* a mixer's second bank is up: the returns and the master (34 C) */
+int c_mcol(int col, int pg, int *dv, int *id);  /* a mixer column's value on page pg: its device and value; 0 empty */                             /* the page the mixer's pad faders are for: TRACK's, its last touched knob's (223) */                         /* .. on LEVEL: that track's pads show its level, not its meter */
+int c_mix_steps(void);                          /* the steps are S1 and S2 under each track's column: there, and in Session Mode */
 const char *c_rec_name(int src);                /* what a recording is made from, for the name line, and in words */
 const char *c_rec_say(int src);
 int c_samp_clip(int pad);                       /* Sampling Mode: the clip a pad records into; -1: a pad with no job */
@@ -207,6 +237,39 @@ const char *c_needs(int t, int pad, int brief);  /* the device the project names
 void c_pad_say(int t, int pad, char *out, int cap);    /* a pad said: what it holds and, when it has several layers, how many and its mode */
 int c_lay_page(int t);                          /* is the page shown the chosen kit pad's LAYERS? */
 int c_chain(int t, int out[NCHAIN]);            /* the belt's boxes in the order the sound passes them: DV_*, and DV_ADD; how many */
+/* the page list (docs/mockups/move-screen 22 to 26): the device a top pad stands for now (-1: none), one marked there
+ * among those it goes through; how many pages a device has; a pad's device and page when it is one of the lower three rows */
+int c_pl_place(int i);
+int c_pl_npage(int t, int dv);
+int c_pl_row(void);
+int c_sx_strip(void);
+int c_sview(void);
+#define SXB_SEQ 9                              /* a strip's chain: its SEQ's box (243) */
+#define SXB_MOD0 10                            /* .. its modulators, 10 + slot (248) */
+#define SXB_MODADD 19                          /* .. the + after them */
+#define SXB_MACS 20                            /* .. its macros, first, as a track's belt begins with its macros */
+int c_sx_first(int s);
+int c_sx_pl_n(int s);                          /* the columns of a strip's chain in the page list (248) */
+int sxb_mod(int s, int box);                   /* a strip's box that is a modulator: its slot, else -1 (248) */                         /* the position of a strip's first effect (or its + when it has none): where going in lands */
+int c_sx_count(int s, int box, int *at);       /* the boxes of its chain that are devices (no +), and box's place among them, 1 on */
+int c_mm_owner(void);                          /* whose macros and modulators the Capture list maps: the chosen track, or FD_NT + s on a strip's page (248) */
+int c_sx_box_at(int s, int p);
+int sxb_ok(int s, int box);                    /* a box with pages: an effect, or SEQ */
+const fd_dev *sxb_dev(int s, int box);
+uint8_t *sxb_pg(int s, int box);
+int sxb_dv(int s, int box);                 /* a strip's chain: the box at a place, MIX last (241) */
+int c_sx_pos_of(int s, int box);
+int c_sx_pl_box(int s, int col);               /* .. in the page list, which has no + */
+int c_sx_pl_col(int s, int box);
+int c_ssview(void);                            /* Session Mode among the returns: their clips on the first three columns (34 E) */
+int c_sv_npage(void);                          /* the strip view's page list: the marked box's pages (MIX has one) */                             /* the returns and the master in place of the tracks, outside a mixer (34 D) */                          /* the strip whose mixer page is up: 0 return A, 1 return B, 2 the master; -1 none (227) */
+int c_sx_boxes(int s);                         /* its chain's boxes: MIX, the effects, a + while a place is free */
+int c_pl_pinned(void);
+int c_mx_rpages(int bus);
+int c_mx_strip(void);                          /* the strip marked in the mixer's list, or -1 (227) */
+int c_mx_npage(void);                          /* .. its marked effect's pages; 0 on MIX */                      /* the pages a return's effect has that the page list shows: Shift and the wheel's (29) */                         /* the list pinned: the knobs are the page's in front */                             /* which of the eight places the marked device is in */
+const char *c_pl_name(int t, int dv, int pg);   /* a page's name as the screen has it (ui.c) */
+const fd_dev *c_dev_at(int t, int dv);          /* c_dev, of any device of the track */
 const fd_dev *c_dev(int t);                     /* what the wheel stands on in track t's chain (the +: a device with no values) */
 int c_dev_off(int t, int dv);                   /* 1: that device of the track is switched off */
 int c_tumbling(int t);
@@ -216,6 +279,11 @@ int c_mfx_front(int t, int kind);               /* 1: the chosen device is a MID
 int c_arp_held(void);                           /* the ARP's step held there, or -1 */
 int c_qt_rec(int t);                            /* 1: QUARTET's ARP SEQ page showing with MODE at REC: steps 14 to 16 are REST, TIE and RATCHET (docs/DEVICES-PLAN.md 9.17) */
 int c_spm(void);
+int c_macs(void);                       /* 1: the wheel is on the chosen track's MACROS, and they are in front */
+int c_mac_page(int t, int *n);          /* the page of them shown, 0 or 1; n: how many pages */
+int c_mac_holds(int t, int m);          /* 1: macro m holds a value; m -1: any of them does */
+int c_steps_own(int t);                 /* 1: the screen in front has the steps in the clip's place */
+int c_mac_held(const fd_target *g);     /* the macro that holds a knob's value, or -1 */
 int c_pgate(int t);                     /* PULSE GATE's page in front: its slot (its PATTERN on the step buttons), else -1 */
 int c_e8(int t);                        /* EQ 8's first page in front: its slot, else -1 */
 int c_stut(int t);                      /* STUTTER's page in front: its slot (the pads hold it), else -1 */
@@ -233,7 +301,11 @@ enum { SPAD_OPEN = -2, SPAD_DOWN = -3, SPAD_UP = -4 };
 int c_strum_pad(int t, int pad);                /* STRUM's chord pads: a CHORD value, or SPAD_*; -1 none */
 int c_browse_kind(int row);                     /* a row of the sound browser: 0 Back, 1 a folder, 2 a sound; -1 none */
 int c_step_on(int t, const fd_clip *c, int s);
-fd_clip *c_clip(void);
+fd_clip *c_clip(void);                          /* the lane owner's chosen clip: the chosen track's, or among the strips the strip's (255) */
+fd_clip *c_trk_clip(void);                      /* the chosen track's chosen clip, whatever is shown (the FM-1's) */
+int c_sx_trig(void);                            /* a strip's Trig page: its SEQ's TRIG (256) */
+int c_lo(void);                                 /* the lane owner: the chosen track, or FD_NT + s while a strip's steps are shown (255) */
+int c_lo_sel(int lo);                           /* .. its chosen clip */
 float c_target_get(const fd_target *g);
 float c_target_live(const fd_target *g);
 const char *c_dev_say(int t);                  /* the device in front, aloud: a modulator with its slot, "LFO 2" */         /* .. as it is heard now, a modulator's movement in it */

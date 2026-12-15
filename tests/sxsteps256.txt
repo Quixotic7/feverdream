@@ -1,0 +1,55 @@
+# A strip's steps by the track's own step code (docs/M0-AUDIT.md 256): a click puts a step on and takes it off; a step
+# held and a later one sets the held one's length by span; Copy and a step copies, Copy and an empty step pastes, Copy
+# let go and a step pastes once, Delete and a step cuts, Delete and an empty step pastes. Track 1's clip, behind the
+# strips, is never touched: "bh" is the chosen track's own clip (notes/locks/length/pages/playing)
+speech 1
+expect bh=0/0/16/1/0
+cc 49 127               # among the returns: return A
+tap 50
+cc 49 0
+said Return A
+step 3                  # a click: on
+said Step 3 on
+expect nn=1
+expect bh=0/0/16/1/0
+expect sxp=0/0/0
+step 3                  # again: off
+said Step 3 off
+expect nn=0
+step 3
+note 18 100             # step 3 held, step 6 pressed: the held step 4 steps long, by span
+wait 400
+note 21 100
+note 21 0
+note 18 0
+said Length: 4 steps
+expect nn=1
+cc 60 127               # Copy and step 3: copied; Copy and step 5, empty: pasted there
+step 3
+said Step 3 copied
+step 5
+said Step 5 pasted
+cc 60 0
+expect nn=2
+step 7                  # Copy let go: the next step pressed takes it once, Move's way
+said Step 7 pasted
+expect nn=3
+step 9                  # .. and only once: a click puts a step on
+said Step 9 on
+expect nn=4
+cc 119 127              # Delete and step 9: cut
+step 9
+said Step 9 cut
+cc 119 0
+expect nn=3
+cc 119 127              # Delete and an empty step: what was cut, pasted there
+step 11
+said Step 11 pasted
+cc 119 0
+expect nn=4
+expect bh=0/0/16/1/0   # the track behind: untouched
+cc 49 127               # back to the tracks: track 1's clip as it was
+tap 50
+cc 49 0
+expect nn=0
+expect bh=0/0/16/1/0

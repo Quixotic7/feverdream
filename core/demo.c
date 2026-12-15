@@ -27,7 +27,7 @@ void m_demo(void)
     P.t[2].send[1] = 0.45f, P.t[1].send[0] = 0.0f, P.t[0].send[1] = 0.12f;
     i = m_insert_add(&P.t[2], -1, IN_CHORUS);           /* the keys' chorus: what their send to the third return was, as the track's own effect */
     if (i >= 0)                                         /* (the chorus that send had: one copy a side, no TONE, as before the review of the effects) */
-        P.t[2].insp[i][2] = 0.3f, P.t[2].insp[i][3] = 1, P.t[2].insp[i][5] = 1;
+        P.t[2].insp[i][2] = m_dw_of_mix(IN_CHORUS, 0.3f), P.t[2].insp[i][3] = 1, P.t[2].insp[i][5] = 1;     /* (its old MIX 30 as DRY/WET, as loud and in the same balance: docs/M0-AUDIT.md 233) */
     snprintf(P.t[2].name, sizeof P.t[2].name, "KEYS");
     snprintf(P.t[3].name, sizeof P.t[3].name, "SAMPLE");
     snprintf(P.t[4].name, sizeof P.t[4].name, "PERC");

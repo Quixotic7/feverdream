@@ -1,0 +1,53 @@
+# Pasted locks carry (the owner's rule, docs/M0-AUDIT.md 261): a step pasted onto another return or the master keeps each
+# lock whose device the target has in the same kind, and a MIX lock lands on the target's MIX for a value both have; the
+# rest are dropped and counted. Return A's step 3: a lock on its DELAY's feedback and one on its level. Return B (a REVERB,
+# no DELAY): the level carried, the DELAY's dropped. The master: its level carried. Track 1 is untouched
+speech 1
+cc 49 127               # among the returns: return A, into its DELAY's page
+tap 50
+cc 49 0
+tap 3
+tap 3
+said Delay, MAIN
+hold 3 400              # step 3: the DELAY's FEEDBACK locked
+cc 72 5
+note 18 0
+tap 51                  # out to its MIX: its level locked on step 3 too
+tap 51
+cc 14 2
+said Mix
+hold 3 400
+cc 71 65
+note 18 0
+said Lock, Return Level: 33%
+expect nl=2
+cc 60 127               # copied
+step 3
+cc 60 0
+said Step 3 copied
+tap 42                  # return B: pasted once; its level lock carried, the DELAY's dropped
+step 5
+said Step 5 pasted, 1 lock dropped
+expect toast=STEP 5 PASTED/1 LOCK DROPPED
+expect nl=1
+cc 14 1                 # (at its MIX: the lock is its level's, 33%)
+cc 14 1
+said Mix
+hold 5 400
+note 0 127
+wait 100
+drew 33%
+note 0 0
+note 20 0
+tap 41                  # the master: Copy and an empty step pastes; its level carried
+cc 60 127
+step 5
+cc 60 0
+said Step 5 pasted, 1 lock dropped
+expect nl=1
+expect bh=0/0/16/1/0    # track 1 behind: untouched
+cc 49 127
+tap 50
+cc 49 0
+expect nn=0
+expect nl=0

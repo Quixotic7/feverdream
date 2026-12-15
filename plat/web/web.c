@@ -107,6 +107,7 @@ void fd_host_sounds(void)
         fd_host_track_sounds(t);
         Q.tr[t].clip = -1, Q.tr[t].queued = -1;
     }
+    q_sx_home();                                        /* (the strips: the project's chosen clips, review 7) */
 }
 /* ------------------------------------------------------------------ devices from outside, in the page's engine
  * (docs/M0-AUDIT.md 26). In a browser a device from outside is a WebAssembly module of its own, with its own memory:

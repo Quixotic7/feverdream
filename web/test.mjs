@@ -86,6 +86,21 @@ function engine() {
     !!body && !own.sent.length && !own2.sent.length && /ALWAYS ARMED/.test(own.said) && other.sent.length === 1 && other.sent[0][0] === "w_arm" && other.sent[0][2] === 1 && !aud.sent.length && /AUDIO TRACK/.test(aud.said),
     `chosen: ${own.sent.length} sent, "${own.said}"; another: ${JSON.stringify(other.sent)}; audio: ${aud.sent.length} sent`);
 }
+{ // the Move's wheel on a box the page has none of (its MACROS, 19; a modulator, 11 on): the page sends no choice of its own back (docs/M0-AUDIT.md 203)
+  const src = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "js/main.js"), "utf8");
+  const body = (/const devCode = [\s\S]*?\nfunction selSync\(\) \{[\s\S]*?\n\}/.exec(src) || [""])[0];
+  const sent = [], model = { trk: 0, tracks: [{ type: 0, clip: 0, dev: 1, devices: [{ role: "ins", at: 0 }] }] };
+  const sync = new Function("model", "S", "send", "performance", "let seldev = 'sound', syn = null, sel = { t: 0, c: 0 }, showMaster = false, layFor = { slot: -1 }; const select = () => {}, curPad = () => 0;" + body + "; return { run: selSync, pick: (k) => { seldev = k; }, at: () => seldev };");
+  let now = 0;
+  const p = sync(model, {}, (...a) => sent.push(a), { now: () => (now += 100) }), T = model.tracks[0], dev = () => sent.filter((a) => a[0] === "w_devsel").map((a) => a[2]);
+  p.run(); p.run();
+  const first = dev().length;
+  for (const d of [19, 12]) { T.dev = d; for (let i = 0; i < 30; i++) p.run(); }
+  const none = dev().length === first && p.at() === "sound";
+  p.pick("ins0"); p.run(); const mine = dev().at(-1); T.dev = 2; p.run();
+  T.dev = 1; for (let i = 0; i < 30; i++) p.run();
+  ok("the Move's wheel on MACROS or a modulator is left there by an open page; a device chosen in the page is still sent, and the Move's choice still taken up", !!body && none && mine === 2 && p.at() === "sound", `sent back while on 19 and 12: ${dev().length - first - 1}; chosen here: ${mine}; after the Move's 1: ${p.at()}`);
+}
 { // the demo plays, stays in range and leaves headroom
   const x = engine();
   x.w_scene(1);
@@ -377,7 +392,7 @@ const DT_DRUM = 22, DT_FILTER = 34, DR_PITCH = 1, DV_INS1 = 4, DV_INS2 = 5;
 { // a project as the build before instance ids saved it (format 1) opens as format 2
   const x = engine();
   const okLoad = x.load(fixture("everything.v1.json")), m = x.model(), src1 = find(m.tracks[1].devices, "src"), L = m.tracks[1].clips[0].locks;
-  ok("a format 1 project opens, and its locks name their track's sound", okLoad === 1 && m.feverdream === 3 && L.length === 2 && L.every((l) => l[1] === src1.id && l[2] === 8) && m.tracks.every((k) => k.devices.filter((d) => d.role === "ins").length === 4),
+  ok("a format 1 project opens, and its locks name their track's sound", okLoad === 1 && m.feverdream === 4 && L.length === 2 && L.every((l) => l[1] === src1.id && l[2] === 8) && m.tracks.every((k) => k.devices.filter((d) => d.role === "ins").length === 4),
     "locks of track 2: " + JSON.stringify(L) + ", its sound is device " + src1.id);
   const y = engine();
   y.load(fixture("kitlocks.v1.json"));
@@ -385,7 +400,7 @@ const DT_DRUM = 22, DT_FILTER = 34, DR_PITCH = 1, DV_INS1 = 4, DV_INS2 = 5;
   const l0 = k0.clips[0].locks.filter((l) => l[0] === 2).map((l) => l[1]).sort(), l4 = k4.clips[0].locks.filter((l) => l[0] === 5).map((l) => l[1]).sort();
   ok("a kit's format 1 lock becomes one for each pad that sounded on its step", l0.length === 2 && JSON.stringify(l0) === JSON.stringify(on(k0, 2)) && JSON.stringify(l4) === JSON.stringify(on(k4, 5)), "pads' devices " + l0.join(",") + " and " + l4.join(","));
   const t1 = y.text(), z = engine(); z.load(t1);
-  ok("the format written now comes back exactly", z.text() === t1 && /"feverdream":3/.test(t1));
+  ok("the format written now comes back exactly", z.text() === t1 && /"feverdream":4/.test(t1));
 }
 { // a device of a kind this version does not know is kept as it was written, and saved again
   const x = engine();
@@ -465,24 +480,134 @@ const KICK = [0, 8], SNARE = [4, 12], HAT = [2, 6, 10, 14];
   x.load(fixture("chorus.v2.json"));
   const res = x.last.result, m = x.model(), cho = (t) => m.tracks[t].devices.find((d) => d.role === "ins" && x.cat.byType.get(d.type).name === "CHORUS");
   const rets = m.devices.filter((d) => d.role === "fx").map((d) => x.cat.byType.get(d.type).name).join(" ");
-  ok("a send to the old third return becomes a chorus on that track, as loud as it was", res === 5 && m.feverdream === 3 && rets === "DELAY REVERB MASTER" && !!cho(1) && Math.abs(cho(1).p[2] - 0.45) < 1e-3
-    && Math.abs(cho(1).p[1] - 0.7) < 1e-3 && !!cho(2) && cho(2).at === 1 && Math.abs(cho(2).p[2] - 0.2625) < 1e-3 && Object.keys(find(m.tracks[1].devices, "mix").p).length === 4,
+  ok("a send to the old third return becomes a chorus on that track, as loud as it was, its MIX then as DRY/WET, as loud and in the same balance (docs/M0-AUDIT.md 233)", res === 5 && m.feverdream === 4 && rets === "DELAY REVERB MASTER" && !!cho(1) && Math.abs(cho(1).p[2] - 0.45 * 0.45 / 2) < 1e-3
+    && Math.abs(cho(1).p[1] - 0.7) < 1e-3 && !!cho(2) && cho(2).at === 1 && Math.abs(cho(2).p[2] - 0.2625 * 0.2625 / 2) < 1e-3 && Object.keys(find(m.tracks[1].devices, "mix").p).length === 4,
     "result " + res + "; the returns are " + rets + "; the bass's chorus mixes " + (cho(1) ? cho(1).p[2] : "nothing") + ", the keys' sits at place " + (cho(2) ? cho(2).at + 1 : 0));
   const y = engine();
   y.w_new(); for (let i = 0; i < 4; i++) y.w_insadd(1, -1, 1);
-  const full = y.text().replace('"feverdream":3', '"feverdream":2').replace(/("role":"mix","at":0,"type":64,"ver":1,"on":1,"p":\{[^}]*)\}/g, '$1,"4":0.5000}');
+  const full = y.text().replace('"feverdream":4', '"feverdream":2').replace(/("role":"mix","at":0,"type":64,"ver":1,"on":1,"p":\{[^}]*)\}/g, '$1,"4":0.5000}');
   y.load(full);
   ok("a track with no room for the chorus loses it, and the opener is told", y.last.ok && (y.last.result & 12) === 12 && y.model().tracks[1].devices.filter((d) => d.role === "ins").length === 4, "result " + y.last.result);
+}
+{ // the strips in the page (docs/mockups/move-screen 36; docs/M0-AUDIT.md 237): an effect put in, a lock on a strip's clip put and taken off, a clip named,
+  // copied and deleted, and each reaches a client's copy
+  const x = engine();
+  x.w_new();
+  const drive = x.cat.effects.find((z) => z.name === "DRIVE").kind;
+  x.w_stripfx(0, 0, drive);
+  const sfx = () => (x.model().devices || []).filter((d) => d.role === "sfx");
+  const put = sfx().length === 1 && sfx()[0].at === 1 && x.cat.byType.get(sfx()[0].type).name === "DRIVE";
+  x.w_slock(0, 2, 16, 1, 0.7);                         // return A's DELAY (its first place, dv 16): FEEDBACK on step 3
+  const sc = () => ((x.model().sclips || [])[0] || []).find((q) => q.i === 0) || { locks: [] };
+  const locked = sc().locks.length === 1 && sc().locks[0][0] === 2 && Math.abs(sc().locks[0][3] - 0.7) < 1e-4;
+  x.w_slock(0, 4, 52, 0, 0.3);                         // its MIX's LEVEL on step 5
+  const mixLock = sc().locks.length === 2;
+  x.w_sunlock(0, 2, 16, 1);
+  const off = sc().locks.length === 1;
+  x.w_sclip(0, 11, 0, -1, "THROW");
+  const named = sc().name === "THROW";
+  x.w_sclip(0, 10, 3);
+  const copied = (((x.model().sclips || [])[0] || []).find((q) => q.i === 3) || {}).name === "THROW";
+  x.w_sclip(0, 12, 3);
+  const deleted = !((((x.model().sclips || [])[0] || []).find((q) => q.i === 3) || {}).locks || []).length;
+  ok("a strip's effect, its clip's locks, its clip's name, a copy and a delete reach a client's copy", put && locked && mixLock && off && named && copied && deleted,
+    [put, locked, mixLock, off, named, copied, deleted].join(","));
+}
+{ // the page's own step calls on a strip's address, 8 + s, as the engine takes them since 255 (docs/M0-AUDIT.md 266): a step on and off,
+  // a value back to its own, a lock taken off by its device; a step pasted from a track carries its MIX lock onto the return's MIX
+  // and drops one whose kind the return has not; an effect's preset onto a return
+  const x = engine();
+  x.w_new();
+  const sc = () => ((x.model().sclips || [])[0] || []).find((q) => q.i === 0) || { notes: [], locks: [], trigs: [] };
+  x.w_toggle(8, 0, 3, 60);                             // return A's step 4 on, by the track's NOTE_TOGGLE
+  const on = sc().notes.some((n) => n[0] === 3);
+  x.w_trig(8, 0, 3, 0, 40); x.w_stepunset(8, 0, 3, 0);  // its chance to 40, then back to its own
+  const tg = (sc().trigs || []).find((g) => g[0] === 3), back = !tg || tg[1] === 100;
+  x.w_lockput(8, 0, 5, 0xFFFFFF00, 0, 0.3);            // a lock on its MIX's level on step 6, by the track's PARAM_SET; then off by PARAM_UNLOCK
+  const lk = sc().locks.length === 1;
+  x.w_lockdel(8, 0, 5, 0xFFFFFF00, 0);
+  const unl = sc().locks.length === 0;
+  x.w_toggle(8, 0, 3, 60);
+  const offd = !sc().notes.some((n) => n[0] === 3);
+  const tk = x.model().tracks[1], mix = find(tk.devices, "mix");
+  x.w_insadd(1, -1, x.cat.effects.find((z) => z.name === "CHORUS").kind);
+  const ch = (x.model().tracks[1].devices || []).find((d) => d.role === "ins");
+  x.w_lockcarry(8, 0, 7, mix.id, 0, 0.4, 1);          // track 2's level lock pasted onto return A: onto A's level
+  x.w_lockcarry(8, 0, 7, ch.id, 0, 0.6, 1);           // its CHORUS's lock: return A has no CHORUS, dropped
+  const car = sc().locks.filter((l) => l[0] === 7), carried = car.length === 1 && (car[0][1] >>> 0) === 0xFFFFFF00 && car[0][2] === 0;
+  const pre = JSON.stringify({ "feverdream-preset": 1, dw: 1, name: "CH", device: { type: ch.type, p: ch.p } }), n0 = (x.model().devices || []).filter((d) => d.role === "sfx" && d.at < 4).length;
+  x.w_presetload(8, -1, pre);                           // the CHORUS's preset onto return A: one more effect, at the end of its chain
+  const added = (x.model().devices || []).filter((d) => d.role === "sfx" && d.at < 4).length === n0 + 1;
+  ok("the page's step calls reach a strip by its address: on, off, a value back, a lock on and off; a pasted lock carried or dropped; an effect's preset onto a return",
+    on && back && lk && unl && offd && carried && added, [on, back, lk, unl, offd, carried, added].join(","));
+}
+{ // a strip's effect swapped in its place, one command and one step of undo, as a track's swap; refused, the old one stays (review 13)
+  const x = engine();
+  x.w_new(); x.fl = 0;                                 // (each command a step of its own, as a page's first edit of a gesture)
+  const kd = (nm) => x.cat.effects.find((z) => z.name === nm).kind, names = () => ((x.model().devices || []).filter((d) => d.role === "sfx" && d.at >= 8).sort((p, q) => p.at - q.at)).map((d) => x.cat.byType.get(d.type).name).join(",");
+  x.w_stripfx(2, 0, kd("DRIVE")); x.w_stripfx(2, 0, kd("LOFI"));
+  const before = names();
+  x.w_stripfx(2, 5, 0, kd("CHORUS"));
+  const swapped = names(), why = x.last.err || "";
+  x.w_stripfx(2, 5, 1, 4000);
+  const refused = !x.last.ok && names() === swapped;
+  x.w_undo();
+  const back = names() === before;
+  ok("a strip's effect swapped in its place, refused whole, undone in one step", before === "DRIVE,LOFI" && swapped === "CHORUS,LOFI" && refused && back, [before, swapped, refused, back, why].join(" / "));
+}
+{ // a strip's macros, mappings and modulators from the page, as a track's (part 37; docs/M0-AUDIT.md 248): commands at FD_NT + s;
+  // a macro on return A's MIX LEVEL and its DELAY's FEEDBACK, a modulator added; each in a client's copy
+  const x = engine();
+  x.w_new(); x.fl = 0;
+  x.w_map(8, 0xFFFFFF00, 0, 2, 0, 0, -0.3);            // macro 1 on return A's LEVEL, 0.3 down
+  const r1 = x.last;
+  const fb = x.model().devices.find((d) => d.role === "fx" && d.at === 0);
+  x.w_map(8, fb.id, 1, 2, 0, 0, 0.3);                   // .. and on its DELAY's FEEDBACK
+  x.w_macro(8, 0, 1);
+  const mm = (x.model().smm || [])[0] || {}, maps = mm.maps || [];
+  x.w_mod(8, 1, -1, 1);                                 // an LFO on return A
+  const mod = (x.model().devices || []).some((d) => d.role === "smod" && d.at === 0);
+  ok("a strip's macro reaches its MIX and its effect, and a modulator goes on it, from the page", r1.ok && maps.length === 2 && Math.abs((mm.mac || [])[0] - 1) < 1e-4 && mod,
+    [r1.ok ? "level mapped" : "level refused: " + r1.err, maps.length + " maps", "macro " + ((mm.mac || [])[0]), mod ? "LFO there" : "no LFO"].join(", "));
+}
+{ // the last of a strip's clips that held anything deleted: a client's copy holds none, as the file does (review 10)
+  const x = engine();
+  x.w_new();
+  x.w_slock(0, 2, 16, 1, 0.7);
+  const had = ((x.model().sclips || [])[0] || []).length === 1;
+  x.w_sclip(0, 12, 0);
+  const none = !((x.model().sclips || [])[0] || []).length;
+  ok("the last strip clip that held anything deleted is gone from a client's copy too", had && none, [had, none].join(","));
+}
+{ // a strip sequences as a track does (part 37; docs/M0-AUDIT.md 242, 244): a step on, its LENGTH, NUDGE, CHANCE, CONDITION, FUNCTION, a SEQ tool, off;
+  // each reaches a client's copy, and the clip comes back from its file
+  const x = engine();
+  x.w_new();
+  const sc = () => ((x.model().sclips || [])[1] || []).find((q) => q.i === 0) || { notes: [], trigs: [] };
+  x.w_sstep(1, 2, 0, -1);                              // return B's step 3 on
+  const on = sc().notes.length === 1 && sc().notes[0][0] === 2;
+  x.w_sstep(1, 2, 1, 48); x.w_sstep(1, 2, 2, 6); x.w_sstep(1, 2, 3, 40); x.w_sstep(1, 2, 4, 3); x.w_sstep(1, 2, 5, 2);
+  const n = sc().notes[0] || [], g = (sc().trigs || []).find((q) => q[0] === 2) || [];
+  const vals = n[4] === 48 && n[1] === 6 && g[1] === 40 && g[2] === 3 && g[4] === 2;
+  const y = engine(); y.load(x.text());
+  const back = JSON.stringify(((y.model().sclips || [])[1] || [])[0].notes) === JSON.stringify(sc().notes);
+  x.w_sstep(1, 3 + 16 * 0, 7, 0);                      // REVERSE over its loop: step 3 to step 14
+  const rev = sc().notes.length === 1 && sc().notes[0][0] === 13;
+  x.w_sstep(1, 13, 0, 0);
+  const off = sc().notes.length === 0;
+  x.w_sstep(1, 5, 1, 30);
+  const refused = !x.last.ok;                           // (an off step has no length to set)
+  ok("a strip's step goes on, takes its values and a SEQ tool, comes back from its file and goes off", on && vals && back && rev && off && refused, [on, vals, back, rev, off, refused].join(","));
 }
 { // routes and what the returns hold are the project's: saved, opened, and in a client's copy
   const x = engine();
   x.w_new(); x.w_route(1 * 4 + 3, 2 * 4 + 2, 1); x.w_route(5 * 4 + 1, 6 * 4 + 0, 1); x.w_return(1, 2);
-  const m = x.model(), y = engine(); y.load(x.text());
+  const m = x.model(), y = engine(), xt = x.text(); y.load(xt);
   x.w_route(2 * 4 + 3, 1 * 4 + 2, 1);
   const loop = x.last;
   x.w_return(0, 2);
-  ok("routes and the returns are saved and come back", m.tracks[1].out === 3 && m.tracks[5].evto === 7 && x.cat.byType.get(find(m.devices, "fx", 1).type).name === "CHORUS" && y.text() === x.text()
-    && !loop.ok && /loop/.test(loop.err) && !x.last.ok && /other return/.test(x.last.err), loop.err + " / " + x.last.err);
+  ok("routes and the returns are saved and come back", m.tracks[1].out === 3 && m.tracks[5].evto === 7 && x.cat.byType.get(find(m.devices, "fx", 1).type).name === "CHORUS" && y.text() === xt
+    && !loop.ok && /loop/.test(loop.err) && x.last.ok && x.cat.byType.get(find(x.model().devices, "fx", 0).type).name === "CHORUS", loop.err + " / " + x.last.err);     // (both may hold the same since part 35: 233)
 }
 { // one track's sound into all the others, and its notes to several: saved and opened; a file from before keeps its one route (docs/M0-AUDIT.md 136)
   const x = engine();
@@ -892,7 +1017,18 @@ const KICK = [0, 8], SNARE = [4, 12], HAT = [2, 6, 10, 14];
   x.w_return(0, 0);
   const back = fxr(), byType = back.length === 1 && cat.byType.get(back[0].type);
   ok("a return holds any effect a chain can: the project lists it with its own type, a value of it is set by its id, and the delay comes back when asked",
-    okPut && Math.abs(setv - 0.3125) < 1e-6 && byType && byType.cat !== "effect" && byType.kind === 0, "return A held type " + (r1[0] || {}).type + " (DRIVE is " + dk.type + "), its " + dk.params[0].label + " " + setv + "; then " + (byType ? byType.name : "nothing"));
+    okPut && Math.abs(setv - 0.3125) < 1e-6 && byType && byType.name === "DELAY" && back[0].p[4] === 1, "return A held type " + (r1[0] || {}).type + " (DRIVE is " + dk.type + "), its " + dk.params[0].label + " " + setv + "; then " + (byType ? byType.name : "nothing"));
+  { // a project that uses the strips' places (docs/M0-AUDIT.md 227): the page draws none of it yet, but opens it, plays it and keeps it
+    const j = JSON.parse(x.text()), drv = cat.effects.find((z) => z.name === "DRIVE");
+    j.devices.push({ id: 90001, role: "sfx", at: 8, type: drv.type, ver: 1, on: 1, p: { [drv.params[0].id]: 0.9 } });     // the master's first place: DRIVE
+    j.strips = [0.6, 0.8, 0.5, 0.3, 0, 0];
+    const okLoad = x.load(JSON.stringify(j)), back = JSON.parse(x.text());
+    let pk = 0;
+    for (let b = 0; b < 200; b++) { const f = new Float32Array(x.memory.buffer, x.w_render(128), 256); for (let i = 0; i < 256; i++) if (!(f[i] === f[i])) pk = NaN; else pk = Math.max(pk, Math.abs(f[i])); }
+    const kept = (back.devices || []).some((d) => d.role === "sfx" && d.at === 8 && d.type === drv.type) && JSON.stringify(back.strips) === JSON.stringify([0.6, 0.8, 0.5, 0.3, 0, 0]);
+    ok("the page opens a project with the strips' places, plays it, and writes them back", okLoad && kept && pk === pk && fxr().length === 1,
+      "opened: " + okLoad + "; written back with them: " + kept + "; the sound's peak in the first 200 blocks " + pk + "; return A still listed as before: " + fxr().length);
+  }
 }
 { // ELASTICAT's sound trimmed to its range, and brought back (docs/M0-AUDIT.md 115)
   const x = engine(), cat = x.cat, M = () => x.model(), t = M().tracks.findIndex((T) => T.type === 0), kind = cat.engines.findIndex((z) => z.name === "ELASTICAT");
@@ -1823,20 +1959,63 @@ const KICK = [0, 8], SNARE = [4, 12], HAT = [2, 6, 10, 14];
     bad.join("; ") || "all " + want.length + " named as the board has them; in G major with FIXED DO, Dm7♭5 is " + g.solf.join(" "));
 }
 { // lanes that play by themselves (core.h, LANE_*), by the page's own commands: a lock on the mixer's level at each end of
-  // the loop, the lane set to GLIDE, and the track is heard rising; its mute locked on a step, the lane set to STEP
+  // the loop, the lane set to GLIDE, and the track is heard rising. A mute is no step lock (the owner: "Mutes should only be
+  // available as an arranger lane", docs/M0-AUDIT.md 265): the lock is refused and the step is heard
   const x = engine();
   x.w_new();
   const mix = find(x.model().tracks[1].devices, "mix"), q = x.cat.byType.get(mix.type).par.get(0);
   for (let s = 0; s < 16; s += 4) x.w_toggle(1, 0, s, 48);
   x.w_lockput(1, 0, 0, mix.id, 0, 0.05); x.w_lockput(1, 0, 15, mix.id, 0, 0.9);
   const n = x.w_lanemode(1, 0, mix.id, 0, 3);
-  x.w_lockput(1, 0, 8, mix.id, 4, 1); x.w_lanemode(1, 0, mix.id, 4, 1);
-  const clip = clipOf(x.model(), 1, 0), lanes = JSON.stringify(clip.lmodes);
+  x.w_lockput(1, 0, 8, mix.id, 4, 1);
+  const clip = clipOf(x.model(), 1, 0), lanes = JSON.stringify(clip.lmodes), nl = clip.locks.length;
   x.solo(1); x.w_launch(1, 0); x.w_play(1);
   const q1 = x.play(Math.round(BAR / 4)).rms, q2 = (x.play(Math.round(BAR / 4)), x.play(Math.round(BAR / 16)).rms), q4 = (x.play(Math.round(BAR * 3 / 16)), x.play(Math.round(BAR / 4)).rms);
-  ok("a lane plays by itself from the page's commands: the mixer's level glides up through the bar, its mute holds for its step only, and the project says how each lane plays",
-    q && q.lock === 1 && n === 1 && lanes === "[[" + mix.id + ",0,3],[" + mix.id + ",4,1]]" && q4 > q1 * 3 && q2 < q4 / 100,
-    "the first quarter " + q1.toFixed(4) + ", the muted step " + q2.toFixed(5) + ", the last quarter " + q4.toFixed(4) + "; lanes " + lanes);
+  ok("a lane plays by itself from the page's commands: the mixer's level glides up through the bar; a mute lock is refused and its step is heard",
+    q && q.lock === 1 && n === 1 && nl === 2 && lanes === "[[" + mix.id + ",0,3]]" && q4 > q1 * 3 && q2 > q1,
+    "the first quarter " + q1.toFixed(4) + ", step 9 " + q2.toFixed(5) + ", the last quarter " + q4.toFixed(4) + "; " + nl + " locks, the mute's refused; lanes " + lanes);
+}
+{ // a strip's lanes play by themselves as a track's (docs/M0-AUDIT.md 271): the master's level locked at each end of its clip's loop,
+  // its lane set to GLIDE on the master's address (8 + 2) by the track's own LANE_MODE, and the project is heard rising
+  const x = engine();
+  x.w_new();
+  for (let s = 0; s < 16; s += 4) x.w_toggle(1, 0, s, 48);
+  const MI = 0xFFFFFF02;
+  x.w_lockput(10, 0, 0, MI, 0, 0.05); x.w_lockput(10, 0, 15, MI, 0, 0.9);
+  const n = x.w_lanemode(10, 0, MI, 0, 3);
+  const sc = ((x.model().sclips || [])[2] || []).find((q) => q.i === 0) || {}, lanes = JSON.stringify(sc.lmodes || []);
+  x.solo(1); x.w_launch(1, 0); x.w_play(1);
+  const q1 = x.play(Math.round(BAR / 4)).rms, q4 = (x.play(Math.round(BAR / 2)), x.play(Math.round(BAR / 4)).rms);
+  ok("a strip's lane plays by itself: the master's level glides up through the bar, set by the track's own LANE_MODE on its address",
+    lanes === "[[" + (MI >>> 0) + ",0,3]]" && q4 > q1 * 3, "the first quarter " + q1.toFixed(4) + ", the last quarter " + q4.toFixed(4) + "; lanes " + lanes + ", result " + JSON.stringify(n));
+}
+{ // a return's clips launch, follow and are copied by the track's own commands on its address (docs/M0-AUDIT.md 274): a TOGGLE clip
+  // pressed twice plays and stops; a clip whose FOLLOW is NEXT gives way to the next after one time round; a clip copied from
+  // return A to return B carries its MIX lock and drops its DELAY lock (B has none: 261); a return's clip is never pasted onto a
+  // track, nor a track's onto a return; the tracks' clips are untouched
+  const x = engine();
+  x.w_new();
+  const st = (s) => { const z = new Float32Array(x.memory.buffer, x.w_state(), 200); return { clip: z[188 + s * 8] | 0, queued: z[189 + s * 8] | 0 }; };
+  const was = JSON.stringify(x.model().tracks.map((T) => T.clips)), A = 8, MA = 0xFFFFFF00, dl = (x.model().devices || []).find((d) => d.role === "fx" && d.at === 0);
+  x.w_toggle(A, 0, 0, 60); x.w_toggle(A, 1, 4, 60);
+  x.w_lockput(A, 0, 0, MA, 0, 0.3); x.w_lockput(A, 0, 0, dl.id, 1, 0.4);
+  x.w_cliplaunch(A, 0, 0, 2);                           // TOGGLE
+  x.w_launch(A, -1);                                    // (a new project's return plays its chosen clip: stopped first)
+  x.w_play(1); x.w_press(A, 0); x.play(BAR + 64);
+  const on1 = st(0).clip;
+  x.w_press(A, 0); x.play(BAR + 64);
+  const off1 = st(0).clip;
+  x.w_cliplaunch(A, 0, 0, 0); x.w_cliplaunch(A, 0, 2, 3); x.w_cliplaunch(A, 0, 3, 1);       // TRIGGER, FOLLOW NEXT, AFTER 1
+  x.w_press(A, 0); x.play(BAR + 64);
+  const f0 = st(0).clip; x.play(BAR);
+  const f1 = st(0).clip;
+  x.w_play(0);
+  const dropped = x.w_clipcopy(A, 0, 9, 3), sb = ((x.model().sclips || [])[1] || []).find((q) => q.i === 3) || {}, lk = JSON.stringify(sb.locks || []);
+  x.w_clipcopy(A, 0, 0, 5); const no1 = x.last && !x.last.ok; x.w_clipcopy(0, 0, A, 5); const no2 = x.last && !x.last.ok;
+  const same = JSON.stringify(x.model().tracks.map((T) => T.clips)) === was;
+  ok("a return's clip launches by the track's LAUNCH (TOGGLE: on, then off), follows NEXT after one time round, and is copied to return B with its MIX lock, its DELAY lock dropped; never onto a track; the tracks untouched",
+    on1 === 0 && off1 === -1 && f0 === 0 && f1 === 1 && dropped === 1 && lk === "[[0," + ((MA + 1) >>> 0) + ",0,0.3]]" && no1 && no2 && same,
+    "toggle " + on1 + "/" + off1 + ", follow " + f0 + " then " + f1 + ", dropped " + dropped + ", B's locks " + lk + ", refused " + no1 + "/" + no2 + ", tracks the same " + same);
 }
 { // a track's lanes on the timeline (core.h, fd_apt), by the page's own commands: two points of the level, and the
   // arrangement plays the track rising; the points come to the page with the project, and a lane is cleared
@@ -1972,6 +2151,15 @@ const KICK = [0, 8], SNARE = [4, 12], HAT = [2, 6, 10, 14];
   const g = gesture(), k = { t: 1, c: 0 };                // (seen in the page: Delete after a paste was undone with the paste, the two one step)
   ok("a step cleared and a value let go are edits of a clip: the first of a press or a key is a step for undo, the next goes on with it",
     g.flags("STEP_CLEAR", k) === 0 && g.flags("STEP_UNSET", k) === 1 && (g.begin(), g.flags("STEP_UNSET", k)) === 0);
+  { // a strip's edits are steps of undo as a track's clip's are: the first of a gesture a step, the rest with it; launching,
+    // stopping and choosing a clip no step (review 6)
+    const h = gesture(), sa = { a: 0, b: 0 }, sb = { a: 1, b: 0 };
+    const fx1 = h.flags("STRIP_FX", sa), fx2 = h.flags("STRIP_FX", { a: 0, b: 1 }), lk = h.flags("SLOCK", sb), st2 = h.flags("SSTEP", sb);
+    h.begin();
+    const launch = h.flags("SCLIP", { a: 0, b: 0 }), stop = h.flags("SCLIP", { a: 0, b: 1 }), len = h.flags("SCLIP", { a: 0, b: 3 });
+    ok("a strip's edits are steps of undo in the page, as a track's clip's: launching and choosing are not", fx1 === 0 && fx2 === 1 && lk === 0 && st2 === 1 && launch === 1 && stop === 1 && len === 0,
+      [fx1, fx2, lk, st2, launch, stop, len].join(","));
+  }
 }
 { // a step taken off goes whole: its values and its locks with it, not kept for the next press (docs/M0-AUDIT.md 171)
   const x = engine(); x.w_new(); x.byId = true;

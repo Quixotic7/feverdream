@@ -1,0 +1,23 @@
+# A lock on a strip's effect from the mixer's pages 6 to 8: the steps are the strip's clip there, as among the returns (docs/M0-AUDIT.md 236)
+speech 1
+tap 50                  # Session Mode, the mixer's page 6: return A, into its chain, into its DELAY's page
+cc 14 6
+said Return A
+tap 3
+said Delay, 3 of 4
+tap 3
+said Delay, MAIN
+rgb note 17 0C1015      # its steps: the strip's clip, the loop dim in its colour (A's)
+hold 2 100              # step 2 held, knob 2 turned: a lock on its FEEDBACK
+cc 72 5
+note 17 0
+said Lock, Delay Feedback
+rgb note 17 3D526C      # a lock on an off step: a ghost step, off, in A's colour, as a track's (258)
+step 2                  # a click puts it on, its lock kept, as a track's ghost step clicked
+said Step 2 on
+led note 17 120
+hold 2 100              # locked again
+cc 72 5
+note 17 0
+tap 51                  # out to the chain: the steps still the strip's clip
+led note 17 120

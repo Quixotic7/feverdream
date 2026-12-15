@@ -211,6 +211,29 @@ static void session(int t, int n, int base)
     w_master(0.3f);
     g_t = t, g_n = n, g_base = base;
 }
+/* what the strips' places cost (docs/M0-AUDIT.md 227): a synth holding four notes with both sends up, then three more
+ * effects on each return and four on the master, every one of the dearer kinds, against the Move's budget of 70% */
+static int strips(double scale)
+{
+    static const int MORE[10] = { IN_REVERB, IN_ECF + 12, IN_ECF + 9, IN_ECF + 6, IN_ECF + 15, IN_ECF + 9, IN_COMP, IN_EQ, IN_REVERB, IN_ECF + 16 };     /* REVERB, TAPE ECHO, PHASER; BLACK HOLE, RINGS, PHASER; COMP, EQ, REVERB, LIMIT */
+    const long blocks = 6000;
+    double before, after, p99a, p99b;
+    int k, put = 0;
+    session(1, 4, 48);
+    w_set(1, DV_MIX, MX_S1, 0.8f), w_set(1, DV_MIX, MX_S2, 0.8f);
+    before = block_us(blocks, strike), p99b = g_p99;
+    session(1, 4, 48);
+    w_set(1, DV_MIX, MX_S1, 0.8f), w_set(1, DV_MIX, MX_S2, 0.8f);
+    for (k = 0; k < 10; k++)
+        put += K(FC_STRIP_FX, -1, -1, -1, k < 3 ? 0 : k < 6 ? 1 : 2, 0, MORE[k], 0) >= 0;
+    after = block_us(blocks, strike), p99a = g_p99;
+    printf("the strips: %d effects put on (three on each return, four on the master)\n", put);
+    printf("block, mean of the quicker four fifths: %.1f us before, %.1f us after: %.1f us more, %.2f%% of a block%s\n", before, after, after - before,
+           100 * (after - before) * scale / BLOCK_US, scale != 1 ? " (scaled)" : "");
+    printf("99th percentile: %.1f us before (%.1f%%), %.1f us after (%.1f%%)%s; the Move's budget is 70%%\n", p99b, 100 * p99b * scale / BLOCK_US, p99a, 100 * p99a * scale / BLOCK_US,
+           scale != 1 ? ", scaled" : "");
+    return put != 10;
+}
 static int devices(double scale)
 {
     static const char *const CLASS[4] = { "none", "light", "medium", "heavy" };
@@ -448,6 +471,8 @@ int main(int argc, char **argv)
             devs = 2;
         else if (!strcmp(argv[i], "--devices"))
             devs = 1;
+        else if (!strcmp(argv[i], "--strips"))
+            devs = 4;
         else if (!strcmp(argv[i], "--instruments"))
             devs = 3;
         else if (!strcmp(argv[i], "--spread") && i + 1 < argc)
@@ -466,7 +491,7 @@ int main(int argc, char **argv)
     if (devs) {
         if (ftz)
             flush_to_zero();
-        return devs == 3 ? instruments(seconds < 2 ? 2 : seconds > 60 ? 60 : seconds) : devs == 2 ? stretch(scale) : devices(scale);
+        return devs == 4 ? strips(scale) : devs == 3 ? instruments(seconds < 2 ? 2 : seconds > 60 ? 60 : seconds) : devs == 2 ? stretch(scale) : devices(scale);
     }
     if (seconds < 2)
         seconds = 2;

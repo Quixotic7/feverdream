@@ -1277,18 +1277,18 @@ static void chorus(void)
         t = old_now(DT_CHORUS_INS, (const float[]){ 0.3f, 0.5f, 0.5f }, 3);
         load(t ? t : "");
         memcpy(keep, P.t[1].insp[0], sizeof keep);
-        w_new(), m_return_set(&P, 0, 2);
+        w_new(), P.ret_ins[0] = 0, P.ret[0] = 2;      /* (the return's own chorus, as a project from before had it: a new one holds the chain's since part 35, 233) */
         t = old_now(DT_CHORUS, (const float[]){ -1 }, 0);
         load(t ? t : "");
         w_new(), w_insadd(1, -1, IN_CHORUS);
         ok("an old CHORUS (insert and return) has VOICE 1, FDBK 0, TONE open, WIDTH 50 %; a new one the mock-up's VOICE 2, TONE 8 kHz, WIDTH 50 %",
            t && keep[3] == 1 && keep[4] == 0 && keep[5] == 1 && keep[6] == 0.5f && P.fx[FX_CH_VOICE] == 2 && P.t[1].insp[0][3] == 2 && fabs(expmap(400, 18000, P.t[1].insp[0][5]) - 8000) < 5,
-           "new TONE %.0f Hz", expmap(400, 18000, P.t[1].insp[0][5]));
+           "new TONE %.0f Hz; old: VOICE %g FDBK %g TONE %g WIDTH %g; the project's VOICE %g, the new one's %g", expmap(400, 18000, P.t[1].insp[0][5]), keep[3], keep[4], keep[5], keep[6], P.fx[FX_CH_VOICE], P.t[1].insp[0][3]);
     }
     {   /* the smoother read is the only change: the old (straight-line) chorus against the new as an old one has it */
-        defaults(IN_CHORUS), PV[3] = 1, PV[4] = 0, PV[5] = 1, PV[6] = 0.5f, memcpy(keep, PV, sizeof keep);
+        defaults(IN_CHORUS), PV[2] = 0.5f, PV[3] = 1, PV[4] = 0, PV[5] = 1, PV[6] = 0.5f, memcpy(keep, PV, sizeof keep);     /* (MIX 50 in the old one's law) */
         music(), memset(&OCH, 0, sizeof OCH), run_with(old_chorus, 0, S(2), 64), memcpy(KL, OL, sizeof(float) * S(2)), memcpy(KR, OR, sizeof(float) * S(2));
-        defaults(IN_CHORUS), memcpy(PV, keep, sizeof PV), run(0, S(2));
+        defaults(IN_CHORUS), memcpy(PV, keep, sizeof PV), PV[2] = m_dw_of_mix(IN_CHORUS, 0.5f), run(0, S(2));     /* .. as DRY/WET, as loud and in the same balance as the old (233) */
         d = fmax(maxdiff(OL, KL, 0, S(2)), maxdiff(OR, KR, 0, S(2)));
         for (i = 0; i < S(2); i++)
             s += (double)KL[i] * KL[i], e += ((double)OL[i] - KL[i]) * (OL[i] - KL[i]);

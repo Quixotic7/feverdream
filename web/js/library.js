@@ -27,6 +27,13 @@ const part = (d, keys) => { const o = {}; for (const k of keys) if (d[k] !== und
 // cat: the catalog. place: -1 the instrument, 0 to 3 an effect, 64 to 67 a MIDI effect. Returns { name, kind: "instrument", "sampler", "pad", "effect" or "midi", device: the kind's name, text,
 // slot and ref: the place and the name of the sound it plays, when that is not one of the engine's own } or null
 // where there is nothing to save. The sound itself is the caller's to gather.
+// an effect of a return or the master (model.devices, role fx or sfx) as a preset's text: the same as a track's effect's (docs/M0-AUDIT.md 264, 266)
+export function presetOfFx(d, cat, name) {
+  const y = d && cat.byType.get(d.type);
+  if (!y) return null;
+  const nm = tidy(name) || y.name;
+  return { name: nm, kind: "effect", device: y.name, slot: 0, ref: "", refs: [], text: JSON.stringify({ "feverdream-preset": 1, dw: 1, name: nm, device: part(d, ["type", "uid", "ver", "preset", "path", "p"]) }) };
+}
 export function presetOf(model, t, place, cat, name, pad = 0) {
   const T = model.tracks[t], src = () => T.type === 2 ? T.devices.find((x) => (x.role === "pad" || x.role === "layer") && x.at === pad) : T.type === 3 ? null : T.devices.find((x) => x.role === "src");      // (pad: a pad, or the place of one of a pad's further layers, 32 to 63)
   const d = place < 0 ? src() : place >= 96 ? T.devices.find((x) => x.role === "mod" && x.at === place - 96) : place >= 64 ? T.devices.find((x) => x.role === "midi" && x.at === place - 64) : T.devices.find((x) => x.role === "ins" && x.at === place), y = d && cat.byType.get(d.type);      // (96 on: a modulator, by its slot; docs/DEVICES-PLAN.md 9.3)      // (64 on: a MIDI effect, by its place, as the engine counts presets' places)
@@ -35,7 +42,7 @@ export function presetOf(model, t, place, cat, name, pad = 0) {
   const ref = kind !== "effect" && kind !== "midi" && kind !== "mod" && (kind !== "instrument" || d.type === 27) && d.path && !/^(builtin|drum):/.test(d.path) ? d.path : "";
   const pool = kind === "instrument" && d.type === 27 ? poolOf(T) : null;      // an ELASTICAT's: all sixteen of its sounds, by place (docs/M0-AUDIT.md 111)
   const refs = pool ? pool.map((r, slot) => ({ slot, ref: r })).filter((q) => q.slot > 0 && q.ref && !/^(builtin|drum):/.test(q.ref)) : [];
-  return { name: nm, kind, device: y.name, slot: T.type === 2 ? pad : 0, ref, refs, text: JSON.stringify({ "feverdream-preset": 1, name: nm, device: part(d, ["type", "uid", "ver", "preset", "path", "p"]), ...(pool ? { pool: pool.map((r, k) => r || (k ? "builtin:16" : "")) } : {}) }) };
+  return { name: nm, kind, device: y.name, slot: T.type === 2 ? pad : 0, ref, refs, text: JSON.stringify({ "feverdream-preset": 1, dw: 1, name: nm, device: part(d, ["type", "uid", "ver", "preset", "path", "p"]), ...(pool ? { pool: pool.map((r, k) => r || (k ? "builtin:16" : "")) } : {}) }) };
 }
 // what a preset's text says it is, without loading it: { name, type, uid, path: the sound it names, if it names one } or null
 export function presetInfo(text) {
@@ -65,7 +72,7 @@ export function kitOf(model, t, name, chain = false) {
   // device by its place in the kit (0 a pad, 1 its routing, 2 an effect, 3 a pad's further layer; in a rack, 4 a MIDI effect, 5 a modulator, 6 the mix; then which), as the engine writes a kit (core/store.c)
   const maps = (T.maps || []).map((m) => { const d = T.devices.find((q) => q.id === m[0]), what = d ? PLACES.indexOf(d.role) : -1; return what < 0 || (!chain && (what === 2 || what > 3 || m[2] === ML_MOD)) ? null : [what, d.role === "mix" ? 0 : d.at, ...m.slice(1)]; }).filter(Boolean);
   const more = { ...(T.nmac ? { nmac: T.nmac, mac: T.mac || [] } : {}), ...(T.macn ? { macn: T.macn } : {}), ...(maps.length ? { maps } : {}) };
-  return { name: nm, text: JSON.stringify({ "feverdream-kit": 1, ...(chain ? { chain: 1, rack: 1 } : {}), name: nm, devices, ...more }), refs };
+  return { name: nm, text: JSON.stringify({ "feverdream-kit": 1, dw: 1, ...(chain ? { chain: 1, rack: 1 } : {}), name: nm, devices, ...more }), refs };
 }
 // The chain of synth track t (docs/M0-AUDIT.md 139): its instrument's preset, with the track's effects after it and the
 // mappings that reach either (a mapping names its device by place: 0 the instrument, 2 an effect, as the engine writes

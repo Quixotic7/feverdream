@@ -1,0 +1,25 @@
+# A strip's step copied and pasted onto another strip, by the track's clipboard (256, 258): a ghost step whose only lock is return A's
+# level; it lands on return B's level (the owner's rule: a MIX lock goes to the target's MIX, 261); a release with no press does nothing
+speech 1
+cc 49 127
+tap 50
+cc 49 0
+said Return A. Delay, Mix
+cc 14 1
+cc 14 1
+said Mix, 4 of 4
+hold 3 100
+cc 71 120
+note 18 0
+said Lock, Return Level
+cc 60 127
+step 3
+said Step 3 copied
+tap 42
+step 5
+cc 60 0
+said Step 5 pasted
+rgb note 20 594E7A      # (a ghost step on return B: B's colour)
+note 22 0               # step 7 let go, never pressed: nothing
+nosaid
+rgb note 22 110F18         # (return B's loop dim: still off)

@@ -1,0 +1,104 @@
+# A strip's effect has the track's own list (docs/M0-AUDIT.md 264): Shift and a press of the wheel on it opens what can be
+# done with an effect, the same rows: REPLACE, TURN OFF, REMOVE, LOAD, SAVE AS, RANDOM, HAND MAP, MACRO MAP, MACROS, COPY,
+# PASTE. Copy and a press copies a strip's effect as a track's; PASTE puts it on another strip; an instrument copied is
+# refused there in words; HAND MAP says why a return has none; REPLACE swaps it in its place
+speech 1
+expect sxn=1/1/0
+cc 49 127               # among the returns: return A, on its DELAY; Copy and a press: copied
+tap 50
+cc 49 0
+said Return A. Delay, Mix
+cc 60 127
+tap 3
+cc 60 0
+said DELAY copied
+tap 42                  # return B, on its REVERB: Shift and a press, its list; PASTE (the eleventh row): the DELAY added after it
+said Return B
+cc 49 127
+wait 50
+tap 3
+wait 50
+cc 49 0
+said REVERB
+cc 14 1
+cc 14 1
+cc 14 1
+cc 14 1
+cc 14 1
+cc 14 1
+cc 14 1
+cc 14 1
+cc 14 1
+cc 14 1
+said Paste: 
+tap 3
+said DELAY pasted on Return B, at the end of its effects
+expect sxn=1/2/0
+cc 49 127               # its list again: TURN OFF (the second row)
+wait 50
+tap 3
+wait 50
+cc 49 0
+cc 14 1
+said TURN OFF
+tap 3
+said REVERB OFF
+expect sxn=1/2/0
+cc 49 127               # .. HAND MAP (the seventh): a return has none, and says why
+wait 50
+tap 3
+wait 50
+cc 49 0
+cc 14 1
+cc 14 1
+cc 14 1
+cc 14 1
+cc 14 1
+cc 14 1
+said HAND MAP
+tap 3
+said has no expression
+tap 51
+tap 51
+cc 49 127               # .. REPLACE: the list of effects, opened on the REVERB; the next one, in its place
+wait 50
+tap 3
+wait 50
+cc 49 0
+tap 3
+said REVERB
+cc 14 1
+tap 3
+said IN ITS PLACE
+expect sxn=1/2/0
+cc 49 127               # track 3 (a synth): its instrument copied; PASTE on return A is refused, in words
+tap 50
+cc 49 0
+tap 41
+cc 60 127
+tap 3
+cc 60 0
+said copied
+cc 49 127
+tap 50
+cc 49 0
+tap 43
+cc 49 127
+wait 50
+tap 3
+wait 50
+cc 49 0
+cc 14 1
+cc 14 1
+cc 14 1
+cc 14 1
+cc 14 1
+cc 14 1
+cc 14 1
+cc 14 1
+cc 14 1
+cc 14 1
+said Paste: 
+tap 3
+said Return A holds effects only
+expect sxn=1/2/0

@@ -1,0 +1,91 @@
+# The mixer's page number on the belt (docs/mockups/move-screen/NOTES.md, part 21; docs/M0-AUDIT.md 210)
+speech 1
+tap 50                  # Session Mode, on CLIP
+wait 300
+cc 14 1
+said TRACK
+wait 400
+drew 1
+shot bn1
+cc 14 1
+said LEVEL
+wait 400
+drew 2
+shot bn2
+cc 14 1
+said PAN
+wait 400
+drew 3
+shot bn3
+cc 14 1
+said SEND A
+wait 400
+drew 4
+shot bn4
+cc 14 1
+said SEND B
+wait 400
+drew 5
+shot bn5
+cc 14 1
+said Return A
+wait 400
+drew 6
+shot bn6
+cc 14 1
+said Return B
+wait 400
+drew 7
+shot bn7
+cc 14 1
+said Master. Mix
+wait 400
+drew 8
+shot bn8
+wait 1200               # at rest a strip's page shows its number on its bar, as pictures 56 to 58 (docs/M0-AUDIT.md 227)
+drew 8
+shot bn-rest
+cc 14 127
+cc 14 127
+cc 14 127
+cc 14 127
+cc 14 127
+cc 14 127
+cc 14 127
+cc 14 127
+wait 400                # CLIP, the belt still up: no number
+nodrew 1
+nodrew 2
+nodrew 3
+nodrew 4
+nodrew 5
+nodrew 6
+nodrew 7
+nodrew 8
+shot bn0
+wait 1200
+tap 50
+cc 49 127               # the mixer of Shift + Step 12, which opens on LEVEL
+step 12
+cc 49 0
+cc 14 1
+wait 400
+drew 3
+shot bn-shift
+wait 1200
+drew MIXER: PAN
+drew 3
+cc 14 127
+cc 14 127
+wait 400
+drew 1
+cc 14 127
+wait 400
+nodrew 1
+nodrew 2
+nodrew 3
+nodrew 4
+nodrew 5
+nodrew 6
+nodrew 7
+nodrew 8

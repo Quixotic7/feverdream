@@ -89,6 +89,8 @@ export const CALLS = {
   // are drawn on (docs/mockups/32-seq-automation.png). It is the lock a chosen step and a turned knob make
   w_lockdel: ["PARAM_UNLOCK", (t, c, step, inst, id = -1) => F(t, c, id, step, inst)],      // a lock off a step that need not be the chosen one. id -1: every lock that device has there
   w_lockput: ["PARAM_SET", (t, c, step, inst, id, v) => F(t, c, id, step, inst, v, { dv: DV_SOUND, lock: true })],
+  // a lock pasted from another track or strip (`from`: the engine's address, a track or 8 + s): onto the same kind of device here, or dropped (docs/M0-AUDIT.md 261, 266)
+  w_lockcarry: ["LOCK_CARRY", (t, c, step, inst, id, v, from) => F(t, c, id, step, inst, v, { pad: from })],
   w_lockdel: ["PARAM_UNLOCK", (t, c, step, inst, id) => F(t, c, id, step, inst)],
   w_lanemode: ["LANE_MODE", (t, c, inst, id, mode) => F(t, c, id, mode, inst)],     // how that value's locks play in the clip: 0 TRIG, 1 STEP, 2 HOLD, 3 GLIDE
   w_lockrecend: ["LOCK_REC_END", () => F()],             // the hand has let go of what it turned while Record was on (docs/M0-AUDIT.md 110)
@@ -149,6 +151,18 @@ export const CALLS = {
   w_bake: ["BAKE", (t, c, bars, fx = 0) => F(t, c, bars, fx)],      // fx 1: what leaves its MIDI effects that are switched on, which are then switched off (docs/mockups/midifx/NOTES.md 1)       // what the track's sequencer plays of the clip over that many bars, as plain steps
   // what a return holds: bus 0 is A, 1 is B; kind 0 the delay, 1 the reverb, 2 the chorus
   w_return: ["RETURN_SET", (bus, kind) => F(-1, -1, bus, kind)],
+  // the strips, return A (0), return B (1) and the master (2) (docs/mockups/move-screen 34, 36; docs/M0-AUDIT.md 237).
+  // Their effects: op 0 kind put in at the end, 1 the effect at place p taken out, 2 the one at p moved to place v, 3 switched on (v 1) or off, 4 a return muted (v 1), 5 the one at p swapped for kind v in its place
+  w_stripfx: ["STRIP_FX", (s, op, p = 0, v = 0) => F(-1, -1, s, op, p, v)],
+  // their clips: op 0 clip c launched (v: LAT_*, -1 the project's), 1 stopped, 2 chosen; of the chosen: 3 its length c steps, 4 its speed, 5 its first page,
+  // 6 its direction, 7 its locks cleared, 8 step c's locks cleared, 9 its loop doubled, 10 copied to clip c, 11 named (name), 12 clip c deleted
+  w_sclip: ["SCLIP", (s, op, c = 0, v = -1, name = "") => F(-1, -1, s, op, c, v, name ? { blob: new TextEncoder().encode(name) } : {})],
+  // a lock on step `step` of the strip's chosen clip: dv its device (16 + s a return's first place, 40 + 4 s + place its others, 52 + s its MIX), id the value
+  w_slock: ["SLOCK", (s, step, dv, id, v) => F(-1, -1, s, step, id, v, { dv })],
+  // a step of the strip's chosen clip, as a track's (part 37): op 0 on (v 1), off (0) or the other (-1); 1 its LENGTH, 2 its NUDGE, 3 CHANCE, 4 CONDITION,
+  // 5 FUNCTION, 6 its amount; 7 a SEQ tool on the clip, step = the tool + 16 x the page (0 its loop), v its amount
+  w_sstep: ["SSTEP", (s, step, op, v = 0) => F(-1, -1, s, step, op, v)],
+  w_sunlock: ["SLOCK", (s, step, dv, id = -1) => F(-1, -1, s, step, id, 0, { dv, pad: 1 })],
   // a route from one port to another, made or taken away. A track's ports: 4 * track + 0 notes in, 1 notes out, 2 sound in, 3 sound out; 32 the master
   // Three more ports lie outside the engine: 35 notes out as MIDI (n: the channel), 36 notes in (n: the channel listened for, 0 all), 37 sound in (n: 0 both sides, 1 left, 2 right)
   w_audiofrom: ["AUDIO_FROM", (t, from, mon) => F(t, -1, from, mon)],
@@ -195,7 +209,10 @@ export const FLAG_CONT = 1;
 export const FLAG_BACK = 2;                           // a sound put back where it was: no step of undo (core/cmd.h, FD_CF_BACK)
 
 // A sender's memory of the gesture in hand: which clips it has already changed. begin() at a press or a key.
-export const isClipEdit = (name, k) => (EDITS.has(name) && name !== "ARR_LANE" && !(name === "ZONE" && k.a === 5)) || (name === "PARAM_SET" && (k.lock || (k.dv === DV_SEQ && k.c >= 0)));
+// a strip's edits, a step of undo each gesture as a track's (review 6): its effects, its locks, its steps, its clips but for
+// launching, stopping and choosing one (SCLIP ops 0 to 2)
+const SEDIT = (name, k) => name === "STRIP_FX" || name === "SLOCK" || name === "SSTEP" || (name === "SCLIP" && k.b > 2);
+export const isClipEdit = (name, k) => SEDIT(name, k) || (EDITS.has(name) && name !== "ARR_LANE" && !(name === "ZONE" && k.a === 5)) || (name === "PARAM_SET" && (k.lock || (k.dv === DV_SEQ && k.c >= 0)));
 export function gesture() {
   const seen = new Set();
   return {
@@ -203,6 +220,7 @@ export function gesture() {
     see: (t, c) => seen.add(t + ":" + c),          // (a clip this gesture has already changed by another way: an item made its own for it)
     // the flags for a record: it goes on with the gesture if this clip was already changed in it
     flags: (name, k) => {
+      if (SEDIT(name, k)) { const key2 = "strip:" + k.a; if (seen.has(key2)) return FLAG_CONT; seen.add(key2); return 0; }
       const clipEdit = (EDITS.has(name) && !(name === "ZONE" && k.a === 5)) || (name === "PARAM_SET" && (k.lock || (k.dv === DV_SEQ && k.c >= 0)));     // (a zone chosen is no edit: it leaves the gesture's step of undo alone)
       if (!clipEdit) return FLAG_CONT;
       const key = k.t + ":" + (name === "ARR_LANE" ? "timeline" : k.c);

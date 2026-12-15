@@ -13,6 +13,7 @@ export const fromSnapshot = (text) => JSON.parse(text);
 export function applyDelta(model, d) {
   if (d.all) return false;
   if (d.project) for (const k of Object.keys(d.project)) model[k] = d.project[k];         // the project's own values; its tracks are not among them
+  if (d.project) for (const k of ["sclips", "ssel"]) if (!(k in d.project)) delete model[k];     // (written only while a strip's clip holds something: gone from the head, they are none, review 10)
   for (const tr of d.tracks || []) {                    // a track comes without its clips: they stay as they are
     const { t, ...rest } = tr;
     model.tracks[t] = { ...rest, clips: model.tracks[t].clips };

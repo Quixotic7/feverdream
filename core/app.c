@@ -205,6 +205,7 @@ void fd_host_sounds(void)
     int t;
     for (t = 0; t < FD_NT; t++)
         Q.tr[t].clip = -1, Q.tr[t].queued = -1;
+    q_sx_home();                                        /* (the strips: the project's chosen clips, review 7) */
     g_reload = 1;
 }
 
@@ -286,6 +287,7 @@ void fd_init(const char *data_dir)
         Q.tr[t].clip = (int8_t)(P.t[t].clip[P.t[t].clip_sel].used ? P.t[t].clip_sel : -1);
         load_track(t);
     }
+    q_sx_home();                                        /* (each strip its saved chosen clip, review 7) */
     C.load_all = 0;
     x_settle();                                         /* before the sound starts: every effect of the saved project has its state */
 }
@@ -718,7 +720,7 @@ static void report_step(void)
  * back into whatever project it is loaded in (docs/M0-AUDIT.md 44). */
 static void lib_step(void)
 {
-    const int what = C.lib_ask, t = C.lib_t & (FD_NT - 1), place = C.lib_place;
+    const int what = C.lib_ask, t = C.lib_t >= FD_NT && C.lib_t < FD_NT + 3 ? C.lib_t : C.lib_t & (FD_NT - 1), place = C.lib_place;     /* (FD_NT + s: a strip's effect, 264) */
     const int kit = what == LIB_SAVE_KIT || what == LIB_LOAD_KIT || what == LIB_FORGET_KIT;
     char sub[64], ksub[96], name[32], sdir[520], why[96] = "", refs[FD_NSLOT][64];
     char *text = 0;
@@ -745,7 +747,7 @@ static void lib_step(void)
         if (!ok)
             break;
         pthread_mutex_lock(&g_mu);
-        text = kit ? st_kit_text(&P, t, name, &n, chain) : st_preset_text(&P, t, place, m_cur_slot(&P.t[t]), name, &n);
+        text = kit ? st_kit_text(&P, t, name, &n, chain) : st_preset_text(&P, t, place, t < FD_NT ? m_cur_slot(&P.t[t]) : 0, name, &n);
         for (i = 0; i < FD_NSLOT && kit; i++)           /* the sounds the project stores for this kit's pads and their layers */
             if (P.t[t].slot[i].src == SRC_SAMPLE && !strncmp(P.t[t].slot[i].path, "proj:", 5) && strlen(P.t[t].slot[i].path) < 64)
                 snprintf(refs[nrefs++], 64, "%s", P.t[t].slot[i].path);

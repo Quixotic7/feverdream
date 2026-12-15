@@ -1,0 +1,83 @@
+# The returns' and the master's clips of locks (docs/mockups/move-screen 34 E; docs/M0-AUDIT.md 230)
+speech 1
+cc 49 127               # among the returns: return A, on MIX
+tap 50
+cc 49 0
+said Return A. Delay, Mix
+cc 14 2                 # (along its chain to MIX, the last box: 241)
+said Mix, 4 of 4
+rgb note 16 0C1015         # its steps: the loop dim
+step 1                  # a click puts the step on, white, and another takes it off (part 37; 243)
+said Step 1 on
+led note 16 120
+step 1
+said Step 1 off
+rgb note 16 0C1015
+hold 1 100              # held, and knob 1 (its level) turned: a lock on step 1
+cc 71 120
+note 16 0
+said Lock, Return Level
+rgb note 16 3D526C         # a lock on an off step: a ghost step, off, as a track's (257)
+tap 56                  # a step of undo
+expect toast=UNDO/LOCK
+rgb note 16 0C1015
+cc 49 127
+tap 56
+cc 49 0
+rgb note 16 3D526C
+cc 119 127              # Delete and a step: cut, as a track's (the track's step code, 256)
+step 1
+cc 119 0
+said Step 1 cut
+rgb note 16 0C1015
+hold 3 100              # step 3 locked again; Copy and step 3, Copy and step 5: pasted
+cc 71 100
+note 18 0
+cc 60 127
+step 3
+step 5
+cc 60 0
+said Step 5 pasted
+rgb note 20 3D526C
+cc 58 127               # Loop held: the wheel its length, the pads its speed
+cc 14 126
+said Loop: 14 STEPS     # (the track's words: Loop is the track's code, 255)
+pad 19 100              # (the third row's third pad)
+pad 19 0
+said Speed: one quarter
+cc 58 0
+led note 30 124         # step 15, past the loop: grey, as a track's (236)
+tap 85                  # Play: the strip's clip plays with the tracks
+wait 1500
+expect play=1
+tap 85
+cc 49 127               # Shift + steps among the returns: 3 has no job, and says so; 15 doubles the loop
+step 3
+cc 49 0
+said no track settings
+cc 49 127
+step 15
+cc 49 0
+said Loop doubled, 28 steps
+tap 50                  # Session Mode: Note/Session alone; still among the returns, their clips on the first three columns
+expect mode=session
+led note 92 118         # (return A's clip 1, in the top row: it holds locks)
+pad 25 100              # launched
+pad 25 0
+said Clip 1                # (the track's words: the track's press code, 275)
+pad 28 100              # the fourth column: nothing
+pad 28 0
+nosaid
+pad 1 100               # an empty slot (scene 4): chosen, and the strip stops, as a track does (review 1)
+pad 1 0
+said Return A stops
+led note 92 118         # (clip 1 no longer playing)
+cc 49 127               # Shift + Note/Session there: back to the tracks, still in Session Mode
+tap 50
+cc 49 0
+pad 1 100               # the same press on a track: it stops
+pad 1 0
+said Track 1 stops
+expect mode=session
+tap 50
+expect mode=note

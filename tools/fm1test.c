@@ -380,7 +380,7 @@ int main(void)
         int dk[10], kb = -1;
         for (int i = 0; i < 10; i++) dk[i] = -1;
         for (int i = 0, m = 0; i < n && m < 10; i++)
-            if (ch[i] != DV_SEQ && ch[i] != DV_MIX && ch[i] != DV_ADD && ch[i] != DV_MADD && ch[i] != DV_MODADD)
+            if (ch[i] != DV_MACS && ch[i] != DV_SEQ && ch[i] != DV_MIX && ch[i] != DV_ADD && ch[i] != DV_MADD && ch[i] != DV_MODADD)
                 dk[m] = ch[i], kb = ch[i] == dvs ? m : kb, m++;
         C.page[2][dvs] = 0;
         ok("SCOPE: walked off it", C.dev[2] != dvs);
@@ -390,6 +390,17 @@ int main(void)
             ok("SCOPE chosen by its key: the VIEW (K1 KIND, said over the picture)", C.dev[2] == dvs && lroundf(P.t[2].insp[sl][SC_KIND] - k0) == 3);
         }
         button(FM1_B_SEQ);
+    }
+    /* ENV: the track's macros, the belt's MACROS (docs/M0-AUDIT.md 203) */
+    {
+        const int dwas = C.dev[C.trk];
+        button(FM1_B_ENV);
+        const float m0 = P.t[C.trk].mac[0];
+        turn(FM1_E_K1, 8);
+        ok("ENV: the track's MACROS, K1 its first", C.dev[C.trk] == DV_MACS && P.t[C.trk].mac[0] != m0);
+        shot("25-macros");
+        C.dev[C.trk] = dwas;
+        button(FM1_B_HOME);
     }
     /* EQ 8: the whole curve in the well */
     {

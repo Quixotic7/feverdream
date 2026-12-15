@@ -120,7 +120,26 @@ static void touch_arr(int t)                           /* (and its own clips: in
         if ((P.t[t].clip[c].used != 0) != (m_own_refs(&P.t[t], c) > 0))
             P.t[t].clip[c].used = (uint8_t)!P.t[t].clip[c].used, g_dirty.clip[t][c >> 6] |= 1ull << (c & 63);
 }
-static void touch_clip(int t, int c) { if (c >= 0 && c < FD_NCA) g_dirty.clip[t][c >> 6] |= 1ull << (c & 63), g_touched = 1; }
+/* A strip's clip is reached by the track's own clip commands at t = FD_NT + s (its lane owner's address, 255): the
+ * same handlers, its clip from SXCL and, where a handler asks the track for a default, a plain synth track's (SXTR) */
+#define SXT(t) ((t) >= FD_NT && (t) < FD_NT + 3)
+static fd_clip *SXCL(int t, int c) { return SXT(t) ? &P.sclip[t - FD_NT][c & (FD_NC - 1)] : &P.t[t].clip[c]; }
+static fd_track *SXTR(int t)
+{
+    static fd_track none;
+    static int ready;
+    if (!SXT(t))
+        return &P.t[t];
+    if (!ready)
+        m_track_init(&none, 0, TY_SYNTH), ready = 1;
+    return &none;
+}
+static void touch_project(void);
+static void touch_clip(int t, int c)
+{
+    if (SXT(t)) touch_project();                       /* (a strip's clips are saved with the project's head) */
+    else if (c >= 0 && c < FD_NCA) g_dirty.clip[t][c >> 6] |= 1ull << (c & 63), g_touched = 1;
+}
 /* A move of a track's mixer while the session is written into the arrangement (core.h, fd_apt): a point where the
  * timeline's clock is, and the lane's older points between the last one this take wrote and this one taken out, so a
  * second take over a stretch replaces the first */
@@ -165,9 +184,15 @@ static uint32_t clip_hash(const fd_clip *c)
  * undo undid). It is the sender's own, not the command's: it does not cross a wire, and it lasts one command */
 static const char *g_what, *g_name;
 void fd_cmd_undo_name(const char *what) { g_what = what; }
+static uint32_t g_markhs[3][FD_NC];
 static void mark(int t, int c)
 {
-    const uint32_t h = clip_hash(&P.t[t].clip[c]);
+    const uint32_t h = clip_hash(SXCL(t, c));
+    if (SXT(t)) {                                       /* a strip's: its own step of undo (255) */
+        if (h != g_markhs[t - FD_NT][c & (FD_NC - 1)])
+            u_push_sclip(g_name ? g_name : "EDIT", t - FD_NT, c & (FD_NC - 1)), g_markhs[t - FD_NT][c & (FD_NC - 1)] = h;
+        return;
+    }
     if (h != g_markh[t][c])
         u_push(g_name ? g_name : "EDIT", t, c), g_markh[t][c] = h;
     else if (g_name)
@@ -265,12 +290,15 @@ static void halt(void)
 
 static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r);
 /* a macro lets a value go (docs/M0-AUDIT.md 80): it is back at its MIN, and the hand's to turn again */
-static void m_mac_let(fd_track *tr, int at)
+static void m_mac_let(int t, int at)                    /* a macro's mapping let go: the value back at its MIN (t: a track, or FD_NT + s a strip) */
 {
-    const fd_map *m = &tr->map[at];
+    const fd_map *m = &m_mm(&P, t)->map[at];
     fd_inst in;
-    if (r_find(&P, (int)(tr - P.t), m->inst, &in) && in.p && m->param < in.np)
-        in.p[m->param] = m_par_stored(dev_param(in.ty->dev, m->param), m->a);
+    if (r_find(&P, t, m->inst, &in) && m->param < in.np) {
+        const float v = m_par_stored(dev_param(in.ty->dev, m->param), m->a);
+        if (in.p) in.p[m->param] = v;
+        else if (in.role == RL_SMIX) dev_set(0, DV_SMIX0 + in.at, m->param, v);
+    }
 }
 static fd_prep *g_prep;                                 /* what was made ready for the command being applied */
 
@@ -367,7 +395,10 @@ static int rec_land(void)
 
 static void launch_at(int t, int c, int when)
 {
-    if (c >= 0 && (P.t[t].clip_sel != c || !P.t[t].clip[c].used)) {
+    if (c >= 0 && SXT(t)) {                             /* a strip's clip: its chosen one, as a track's (274) */
+        if (P.ssel[t - FD_NT] != c || !SXCL(t, c)->used)
+            P.ssel[t - FD_NT] = (uint8_t)c, SXCL(t, c)->used = 1, touch_project();
+    } else if (c >= 0 && (P.t[t].clip_sel != c || !P.t[t].clip[c].used)) {
         P.t[t].clip_sel = (uint8_t)c;
         P.t[t].clip[c].used = 1;
         touch_track(t), touch_clip(t, c);
@@ -545,7 +576,7 @@ static void rack_take(int t, const fd_track *rk)
     memset(tr->id_mfx, 0, sizeof tr->id_mfx);
     memcpy(tr->mod, rk->mod, sizeof tr->mod), memcpy(tr->modp, rk->modp, sizeof tr->modp), tr->modoff = rk->modoff;
     memset(tr->id_mod, 0, sizeof tr->id_mod);
-    mods_slots(tr, none);
+    mods_slots(&tr->mm, none);
     tr->nmac = rk->nmac, memcpy(tr->mac, rk->mac, sizeof tr->mac), memcpy(tr->macname, rk->macname, sizeof tr->macname);
 }
 /* The track as it is, kept aside for a step of undo (u_push_type with what this returns), with the sounds of the places
@@ -894,6 +925,20 @@ int fd_cmd_apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
     return i;
 }
 
+/* the track commands a strip's clip takes at t = FD_NT + s (255): what the track's Loop and steps send */
+static int sx_clip_op(const fd_cmd *k)
+{
+    switch (k->op) {
+    case FC_CLIP_SPAN: case FC_STEP_CLEAR: case FC_NOTE_PUT: case FC_CLIP_OP: case FC_TRIG_SET: case FC_NOTE_EDIT: case FC_NOTE_DEL:
+    case FC_NOTE_TOGGLE: case FC_STEP_UNSET: case FC_PARAM_UNLOCK: case FC_UNDO_MARK: case FC_LOCK_CARRY: case FC_LANE_MODE:     /* (the page's steps on a strip, 266; its lanes' play modes, 271) */
+    case FC_LAUNCH: case FC_CLIP_LAUNCH: case FC_CLIP_COPY: case FC_CLIP_NAME: case FC_CLIP_LEN:     /* (its clips launched, set, copied, named and made, as a track's: 274) */
+        return 1;
+    case FC_PARAM_SET:                                  /* a clip's own values (its speed, feel, length, direction), or a lock on a step by its device's id */
+        return (k->dv == DV_SEQ && k->a >= CL_SPEED && k->d <= 0) || (k->b >= 0 && k->d != 0);
+    default:
+        return 0;
+    }
+}
 int fd_cmd_apply2(const fd_cmd *k, const void *blob, int nblob, fd_prep *prep, fd_reply *r)
 {
     fd_reply none;
@@ -905,12 +950,24 @@ int fd_cmd_apply2(const fd_cmd *k, const void *blob, int nblob, fd_prep *prep, f
         r = &none;
     memset(r, 0, sizeof *r);
     r->seq = k->seq, r->rev = g_rev;
+    if (k->op == FC_LOCK_CARRY) {                       /* a lock pasted from another lane owner: carried by the shared rule, then set as any lock is (266). Done
+                                                           first, so that what is kept and replayed is the PARAM_SET it becomes */
+        fd_cmd k2 = *k;
+        uint32_t in;
+        int pa;
+        if (!r_lock_carry(&P, k->pad, t, (uint32_t)k->d, k->a, &in, &pa))
+            return refuse(r, "That track has no device of that kind: the lock is dropped");
+        k2.op = FC_PARAM_SET, k2.dv = -1, k2.pad = -1, k2.a = pa, k2.d = (int)in;
+        return fd_cmd_apply2(&k2, blob, nblob, prep, r);
+    }
     if (fd_cmd_tap && !(k->op == FC_CAPTURE && k->a == 0 && nblob < 8))      /* a capture is told with its notes, below */
         fd_cmd_tap(k, blob, nblob);
     if (di < 0)
         return refuse(r, "No such command");
-    if (DEF[di].needs >= NT && (t < 0 || t >= FD_NT))
-        return refuse(r, "No such track");
+    if (DEF[di].needs >= NT && (t < 0 || t >= FD_NT) && !((k->op == FC_MAP || k->op == FC_MACRO || k->op == FC_MOD || sx_clip_op(k)) && SXT(t)))
+        return refuse(r, "No such track");             /* (MAP, MACRO and MOD take a strip too, at FD_NT + s: part 37, 248; and its clip's commands, 255) */
+    if (DEF[di].needs == NTC && SXT(t) && (c < 0 || c >= FD_NC))
+        return refuse(r, "No such clip");
     if (DEF[di].needs == NTC && (c < 0 || c >= FD_NCA))
         return refuse(r, "No such clip");
     g_touched = 0;
@@ -1193,8 +1250,8 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         if (c >= FD_NC)
             return refuse(r, "No such clip");
         if (k->a & 24) {                                /* a press or a release of the clip: its MODE says what it does (docs/mockups/session/NOTES.md 2) */
-            const fd_play *p = &Q.tr[t];
-            const int mode = cc >= 0 ? P.t[t].clip[cc].mode : CM_TRIGGER, has = cc >= 0 && (p->clip == cc || p->queued == cc);
+            const fd_play *p = SXT(t) ? &Q.sx[t - FD_NT] : &Q.tr[t];     /* (a strip's, 274) */
+            const int mode = cc >= 0 ? SXCL(t, cc)->mode : CM_TRIGGER, has = cc >= 0 && (p->clip == cc || p->queued == cc);
             if (cc < 0 || (k->a & 4))
                 ;
             else if (k->a & 16) {                       /* a release: only a GATE's stops it, at the clip's own LAUNCH AT */
@@ -1209,7 +1266,9 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         }
         when = k->a & 1 ? LAT_ONCE : q_when(t, cc);
         if (k->a & 6) {                                 /* the clock left as it is, or the clip only chosen: nothing is made a clip by it */
-            if (cc >= 0 && P.t[t].clip_sel != cc)
+            if (cc >= 0 && SXT(t) && P.ssel[t - FD_NT] != cc)
+                P.ssel[t - FD_NT] = (uint8_t)cc, touch_project();
+            else if (cc >= 0 && !SXT(t) && P.t[t].clip_sel != cc)
                 P.t[t].clip_sel = (uint8_t)cc, touch_track(t);
             if (!(k->a & 4))
                 q_launch_at(t, cc, when);
@@ -1223,10 +1282,14 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
             return refuse(r, "No such scene");
         for (i = 0; i < FD_NT; i++)
             launch_at(i, P.t[i].clip[k->a].used && !m_clip_empty(&P.t[i].clip[k->a]) ? k->a : -1, P.launch % LAT_N);
+        for (i = 0; i < 3; i++)                         /* the strips' clips in that row too, with the tracks' (230) */
+            q_slaunch(i, P.sclip[i][k->a].used && !m_clip_empty(&P.sclip[i][k->a]) ? k->a : -1, P.launch % LAT_N);
         break;
     case FC_STOP_ALL:
         for (i = 0; i < FD_NT; i++)
             q_launch_at(i, -1, P.launch % LAT_N);
+        for (i = 0; i < 3; i++)                         /* and the strips' clips (230) */
+            q_slaunch(i, -1, P.launch % LAT_N);
         break;
     case FC_LAUNCH_AT:
         if (k->a < 0 || k->a >= LAT_N)
@@ -1238,7 +1301,7 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         }
         break;
     case FC_CLIP_LAUNCH: {
-        fd_clip *cl = &P.t[t].clip[c];
+        fd_clip *cl = SXCL(t, c);                       /* (a strip's too, 274) */
         static const int TOP[4] = { CM_N - 1, CL_N - 1, CF_N - 1, 64 };
         if (k->a < 0 || k->a > 3 || k->b < (k->a == 3 ? 1 : 0) || k->b > TOP[k->a])
             return refuse(r, "No such launch setting");
@@ -1342,6 +1405,7 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         else if (k->a == 2) q_count_in(k->b);
         else if (k->a == 3) q_clock_out(k->b);
         else if (k->a == 4) fd_host_fm1 = k->b != 0;
+        else if (k->a == 5) ;                          /* WHEEL (docs/mockups/move-screen 33): the controls' alone; here it is only kept */
         else return refuse(r, "No such setting");
         break;
     case FC_CAPTURE: {
@@ -1574,13 +1638,58 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
             return refuse(r, g_prep && g_prep->why[0] ? g_prep->why : "That is not a Feverdream preset");
         par = ty->dev->par;
         if (ty->category == CAT_RETURN) {               /* a return's or the master's: into whichever is of that kind */
-            if (ty->kind < 3 && !m_return_holds(&P, ty->kind))
-                return refuse(r, "No return holds that effect: put it on a return first");
+            if (ty->kind < 3) {                         /* the returns' own delay, reverb or chorus are no longer devices (part 35): into the return that holds the
+                                                           chain's of that kind, each value at its place in its row; its RETURN level left as it is (docs/M0-AUDIT.md 233) */
+                static const int CLS[3] = { IN_DELAY, IN_REVERB, IN_CHORUS }, BASE[3] = { FX_DL_TIME, FX_RV_SIZE, FX_CH_RATE }, LVL[3] = { FX_DL_LEVEL, FX_RV_LEVEL, FX_CH_LEVEL };
+                const int kd = ty->kind, bus = P.ret_ins[0] == CLS[kd] ? 0 : P.ret_ins[1] == CLS[kd] ? 1 : -1;
+                if (bus < 0)
+                    return refuse(r, "No return holds that effect: put it on a return first");
+                u_push_strips("PRESET", bus);                /* (a step of undo, as a track's preset: 234) */
+                for (i = 0; i < ty->dev->npar; i++) {
+                    const int id = par[i].id, at = kd == 2 && id >= FX_CH_VOICE ? 3 + id - FX_CH_VOICE : id - BASE[kd];
+                    if (id < FX_NP && id != LVL[kd] && at >= 0 && at < FD_INSP)
+                        P.retp[bus][at] = g_prep->pvals[id];
+                }
+                touch_project();
+                r->result = kd;
+                break;
+            }
             for (i = 0; i < ty->dev->npar; i++)
                 if (par[i].id < FX_NP)
                     P.fx[par[i].id] = g_prep->pvals[par[i].id];
             touch_project();
             r->result = ty->kind;
+            break;
+        }
+        if (SXT(t)) {                                   /* a return's or the master's place (264): an effect only, as a track's effect goes in */
+            const int s = t - FD_NT, n0 = m_sx_n(&P, s);
+            float *v;
+            int16_t *bl;
+            if (ty->category != CAT_FX)
+                return refuse(r, ty->category == CAT_INSTRUMENT ? "A return or the master has no instrument: its chain is effects"
+                                 : ty->category == CAT_MIDI ? "A return or the master takes no notes, so no MIDI effect"
+                                 : ty->category == CAT_MOD ? "Its modulators are added from its own list" : "A return or the master holds effects only");
+            if ((a < 0 || a >= n0) && n0 >= FD_NINS)
+                return refuse(r, "Four effects already: take one out first");
+            if (!room(cls(ty) - (a >= 0 && a < n0 ? cls(r_type_ins(m_sx_kind(&P, s, a))) : 0)))
+                return refuse(r, NO_ROOM);
+            u_strips_hold();
+            if (a < 0 || a >= n0)                       /* past the last effect: one more, of the preset's kind */
+                m_sx_add(&P, s, ty->kind), a = m_sx_n(&P, s) - 1;
+            else if (m_sx_kind(&P, s, a) != ty->kind)   /* another kind there: swapped in its place */
+                m_sx_del(&P, s, a), m_sx_add(&P, s, ty->kind), m_sx_move(&P, s, n0 - 1, a);
+            v = s < 2 && a == 0 ? P.retp[s] : P.xp[s][a];
+            bl = P.xblob[s][a];
+            for (i = 0; i < ty->dev->npar; i++)
+                if (par[i].id < FD_INSP)
+                    v[par[i].id] = g_prep->pvals[par[i].id];
+            if (ty->blob && g_prep->has_blob)           /* its numbers beside its values (EQ 8's bands): the preset's, or a new one's, as a track's */
+                memcpy(bl, g_prep->pblob, sizeof P.xblob[s][a]);
+            else if (ty->blob)
+                x_blob_init(ty->kind, bl);
+            u_strips_keep(g_name ? g_name : "PRESET", s);
+            touch_project();
+            r->result = a;
             break;
         }
         if (t < 0 || t >= FD_NT)
@@ -1893,7 +2002,223 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         r->result = n;
         break;
     }
-    case FC_RETURN_SET: {                               /* (no step of undo: it is the project's, as a return's values are) */
+    case FC_SCLIP: {                                    /* a strip's clips (docs/M0-AUDIT.md 230) */
+        const int s = k->a, op = k->b, dd = k->d;
+        fd_clip *cl;
+        if (s < 0 || s > 2)
+            return refuse(r, "No such strip");
+        cl = &P.sclip[s][P.ssel[s] & (FD_NC - 1)];
+        if (op == 0 || op == 2) {
+            if (dd < 0 || dd >= FD_NC)
+                return refuse(r, "No such clip");
+            if (op == 0)
+                q_slaunch(s, dd, Q.playing ? ((int)k->v >= 0 && (int)k->v < LAT_N ? (int)k->v : P.launch % LAT_N) : LAT_ONCE);
+            else
+                P.ssel[s] = (uint8_t)dd, touch_project();
+            break;
+        }
+        if (op == 1) {
+            q_slaunch(s, -1, (int)k->v >= 0 && (int)k->v < LAT_N ? (int)k->v : P.launch % LAT_N);
+            break;
+        }
+        if (op == 10 || op == 12) {                     /* 10: the chosen clip copied to clip d; 12: clip d deleted, nothing in it (the page's, 237) */
+            if (dd < 0 || dd >= FD_NC)
+                return refuse(r, "No such clip");
+            if (op == 10 && dd == P.ssel[s])
+                break;
+            u_push_sclip(g_name ? g_name : op == 10 ? "COPY CLIP" : "DELETE CLIP", s, dd);
+            if (op == 10) P.sclip[s][dd] = *cl;
+            else {
+                if (Q.sx[s].clip == dd)
+                    q_slaunch(s, -1, LAT_ONCE);
+                m_clip_init(&P.sclip[s][dd]);
+            }
+            touch_project();
+            break;
+        }
+        if (op == 11) {                                 /* 11: the chosen clip named, its name the blob (237) */
+            char nm[sizeof cl->name];
+            const int nb = nblob < (int)sizeof nm - 1 ? nblob : (int)sizeof nm - 1;
+            if (nb > 0) memcpy(nm, blob, (size_t)nb);
+            nm[nb > 0 ? nb : 0] = 0;
+            u_push_sclip(g_name ? g_name : "NAME", s, P.ssel[s]);
+            snprintf(cl->name, sizeof cl->name, "%s", nm), cl->used = 1;
+            touch_project();
+            break;
+        }
+        if (op < 3 || op > 9)
+            return refuse(r, "No such thing to do to that clip");
+        if (!(k->flags & FD_CF_CONT))                   /* a step of undo, as a track's clip's edit is */
+            u_push_sclip(g_name ? g_name : "EDIT", s, P.ssel[s]);
+        if (op == 3) cl->len = (uint16_t)(dd < 1 ? 1 : dd > (FD_NPAGE - cl->la) * 16 ? (FD_NPAGE - cl->la) * 16 : dd);
+        else if (op == 4) cl->speed = (uint8_t)(dd < 0 ? 0 : dd > 7 ? 7 : dd);
+        else if (op == 5) cl->la = (uint16_t)(dd < 0 ? 0 : dd >= FD_NPAGE ? FD_NPAGE - 1 : dd);
+        else if (op == 6) cl->dir = (uint8_t)((dd < 0 ? 0 : dd) % DIR_N);
+        else if (op == 7) cl->nl = 0;
+        else if (op == 8) {
+            int j2;
+            for (j2 = cl->nl - 1; j2 >= 0; j2--)
+                if (cl->l[j2].step == dd)
+                    memmove(&cl->l[j2], &cl->l[j2 + 1], (size_t)(cl->nl - j2 - 1) * sizeof cl->l[0]), cl->nl--;
+        } else if (op == 9)
+            m_clip_double(cl);
+        cl->used = 1;
+        if (cl->len > (FD_NPAGE - cl->la) * 16)
+            cl->len = (uint16_t)((FD_NPAGE - cl->la) * 16);
+        m_clip_fit(cl);
+        touch_project();
+        break;
+    }
+    case FC_SLOCK: {                                    /* a lock on a strip's step (230) */
+        const int s = k->a, ci = P.ssel[s < 0 || s > 2 ? 0 : s] & (FD_NC - 1);
+        int dv = k->dv, id = k->d, step = k->b;
+        uint32_t inst = 0;
+        fd_clip *cl;
+        if (s < 0 || s > 2)
+            return refuse(r, "No such strip");
+        cl = &P.sclip[s][ci];
+        if (step < 0) {                                 /* with Record on: the step its clip plays now */
+            if (!Q.rec || !Q.playing || Q.sx[s].clip != ci || Q.sxcur[s] < 0)
+                return refuse(r, "Hold a step to lock a value on it");
+            step = Q.sxcur[s];
+        }
+        if (step >= FD_NS || !(k->v == k->v))
+            return refuse(r, "No such step");
+        if (dv >= DV_DELAY && dv <= DV_CHORUS && s < 2 && !P.ret_ins[s]) {      /* a return's own delay, reverb or chorus: the chain's kind of it, its values kept, so a lock has a row to hold */
+            static const int BASE[3] = { FX_DL_TIME, FX_RV_SIZE, FX_CH_RATE };
+            const int kd = dv - DV_DELAY;
+            id = kd == 2 && id >= FX_CH_VOICE ? 3 + id - FX_CH_VOICE : id - BASE[kd];
+            m_sx_chainify(&P, s);
+            dv = m_return_dv(&P, s);
+        }
+        if (DV_SMIX_S(dv) == s) inst = SX_MIX_INST(s);
+        else if (DV_RET_BUS(dv) == s) inst = P.id_fx[s];
+        else if (DV_SFX_S(dv) == s) inst = P.xid[s][DV_SFX_I(dv)];
+        if (!inst || id < (k->pad == 1 ? -1 : 0) || id >= (DV_SMIX_S(dv) >= 0 ? 3 : FD_INSP) || (id >= 0 && !m_sx_param(&P, s, inst, id)))     /* (a return's mute is no lock: 265) */
+            return refuse(r, "No such value on that return or the master");     /* (a value its device has, review 11) */
+        if (!(k->flags & FD_CF_CONT))
+            u_push_sclip(g_name ? g_name : k->pad == 1 ? "UNLOCK" : "LOCK", s, ci);
+        if (k->pad == 1) {                              /* pad 1: that lock taken off the step; id -1, every one of that device's there (the page's lanes, 237) */
+            int j;
+            for (j = cl->nl - 1; j >= 0; j--)
+                if (cl->l[j].step == step && cl->l[j].inst == inst && (id < 0 || cl->l[j].param == id))
+                    memmove(&cl->l[j], &cl->l[j + 1], (size_t)(cl->nl - j - 1) * sizeof cl->l[0]), cl->nl--;
+            touch_project();
+            break;
+        }
+        if (!m_lock_set(cl, step, inst, id, m_lock_clamp(m_sx_param(&P, s, inst, id), k->v)))     /* (held to what the value may be, as a track's: review 11) */
+            return refuse(r, "That clip has no room for another lock");
+        if (!m_step_notes(cl, step, 0))                 /* a lock puts the step on, as a hold and a knob do on a track's (part 37; 242) */
+            m_note_add(cl, step, 60, 100, FD_SUB, 0);
+        cl->used = 1;
+        touch_project();
+        break;
+    }
+    case FC_SSTEP: {                                    /* a step of a strip's clip, as a track's (part 37; docs/M0-AUDIT.md 242) */
+        const int s = k->a, step = k->b, op = k->d;
+        const int v = (int)lroundf(k->v);
+        fd_clip *cl;
+        int j2;
+        if (s < 0 || s > 2)
+            return refuse(r, "No such strip");
+        cl = &P.sclip[s][P.ssel[s] & (FD_NC - 1)];
+        if (op == 7) {                                  /* 7: a track's SEQ tool on the clip (STEP_TOOL's): b the tool + 16 x the page (0 its loop), v the amount (244) */
+            static const fd_track none;                 /* (a strip's steps are one row, of no pitch it sounds: the tools take it as a synth's) */
+            const int tool = step & 15, pg = step >> 4;
+            int a0 = -1, n0 = 0;
+            if (tool >= TL_N)
+                return refuse(r, "No such tool");
+            if (pg >= 1) {
+                const int end = cl->la * 16 + cl->len, full = cl->pages * 16, reach = end > full - 16 ? end : full;
+                a0 = (pg - 1) * 16;
+                if (a0 >= reach || a0 >= FD_NS)
+                    return refuse(r, "No such page");
+                n0 = reach - a0 < 16 ? reach - a0 : 16;
+            }
+            if (!(k->flags & FD_CF_CONT))
+                u_push_sclip(g_name ? g_name : "STEP TOOL", s, P.ssel[s]);
+            r->result = m_tool_span(&none, cl, tool, tool == TL_EUCLID || tool == TL_INVERT || tool == TL_DENSITY ? 60 : -1, v, 100, FD_SUB, a0, n0);
+            cl->used = 1;
+            m_clip_fit(cl);
+            touch_project();
+            break;
+        }
+        if (step < 0 || step >= FD_NS || op < 0 || op > 6)
+            return refuse(r, "No such step");
+        if ((op == 1 || op == 2) && !m_step_notes(cl, step, 0))       /* (its length and nudge are its note's; its trig's values an off step keeps, as a track's) */
+            return refuse(r, "That step is off: put it on first");
+        if (!(k->flags & FD_CF_CONT))
+            u_push_sclip(g_name ? g_name : op == 0 ? "STEP" : "STEP VALUE", s, P.ssel[s]);
+        if (op == 0) {
+            const int on = v < 0 ? !m_step_notes(cl, step, 0) : v != 0;
+            if (on && !m_step_notes(cl, step, 0))
+                m_note_add(cl, step, 60, 100, FD_SUB, 0);
+            else if (!on)
+                m_step_clear(cl, step);          /* off: its locks and its values go with it, as a track's step's */
+            r->result = on;
+        } else
+            for (j2 = 0; j2 < cl->nn; j2++)
+                if (cl->n[j2].step == step) {
+                    if (op == 1) cl->n[j2].len = (uint16_t)(v < 1 ? 1 : v > 65535 ? 65535 : v);
+                    else if (op == 2) cl->n[j2].micro = (int8_t)(v < -23 ? -23 : v > 23 ? 23 : v);
+                }
+        if (op == 3) cl->t[step].chance = (uint8_t)(v < 0 ? 0 : v > 100 ? 100 : v);
+        else if (op == 4) cl->t[step].cond = (uint8_t)(v < 0 ? 0 : v > 255 ? 255 : v);
+        else if (op == 5) cl->t[step].func = (uint8_t)(v < 0 ? 0 : v > 255 ? 255 : v);
+        else if (op == 6) cl->t[step].amt = (int8_t)(v < -127 ? -127 : v > 127 ? 127 : v);
+        cl->used = 1;
+        m_clip_fit(cl);
+        touch_project();
+        break;
+    }
+    case FC_STRIP_FX: {                                 /* a step of undo, as a track's effects put in, taken out, moved and switched (docs/M0-AUDIT.md 234) */
+        const int s = k->a, op = k->b, pl = k->d, to = (int)k->v;
+        if (s < 0 || s > 2)
+            return refuse(r, "No such strip");
+        u_strips_hold();
+        if (op == 0) {
+            const fd_devtype *ty = pl > IN_NONE && pl <= 255 ? r_type_ins(pl) : 0;
+            if (!ty)
+                return refuse(r, "No such effect to put there");
+            if (m_sx_n(&P, s) >= FD_NINS)
+                return refuse(r, "Four effects already: take one out first");
+            if (!room(cls(ty)))
+                return refuse(r, NO_ROOM);
+            m_sx_add(&P, s, pl);
+            r->result = m_sx_n(&P, s) - 1;
+        } else if (op == 1) {
+            if (!m_sx_del(&P, s, pl))
+                return refuse(r, "No effect there");
+        } else if (op == 2) {
+            if (!m_sx_move(&P, s, pl, to))
+                return refuse(r, "No effect there to move");
+        } else if (op == 3) {
+            if (pl < 0 || pl >= m_sx_n(&P, s))
+                return refuse(r, "No effect there");
+            P.xoff = (uint16_t)(to ? P.xoff & ~(1u << (s * 4 + pl)) : P.xoff | 1u << (s * 4 + pl));
+        } else if (op == 5) {                           /* 5: the effect at pl swapped for kind v, in its place: one command, refused whole (review 13) */
+            const fd_devtype *ty = to > IN_NONE && to <= 255 ? r_type_ins(to) : 0;
+            const int n5 = m_sx_n(&P, s);
+            if (!ty)
+                return refuse(r, "No such effect to put there");
+            if (pl < 0 || pl >= n5)
+                return refuse(r, "No effect there");
+            if (!room(cls(ty) - cls(r_type_ins(m_sx_kind(&P, s, pl)))))
+                return refuse(r, NO_ROOM);
+            m_sx_del(&P, s, pl), m_sx_add(&P, s, to), m_sx_move(&P, s, n5 - 1, pl);
+            r->result = pl;
+        } else if (op == 4) {
+            if (s > 1)
+                return refuse(r, "The master has no mute");
+            P.rmute = (uint8_t)(to ? P.rmute | 1u << s : P.rmute & ~(1u << s));
+        } else
+            return refuse(r, "No such thing to do to that return or the master");
+        if (op != 4 && !(k->flags & FD_CF_CONT))        /* (a mute is the mixer's, as a track's is: no step) */
+            u_strips_keep(g_name ? g_name : op == 2 ? "EFFECT ORDER" : "EFFECT", s);
+        touch_project();
+        break;
+    }
+    case FC_RETURN_SET: {                               /* a step of undo, as a track's effect put in (docs/M0-AUDIT.md 234) */
         const int bus = k->a, kind = k->b;
         const char *why = 0;
         const int can = m_return_can(&P, bus, kind, &why);
@@ -1904,6 +2229,8 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
             break;
         if (!room(cls(kind >= FD_RET_INS ? r_type_ins(kind - FD_RET_INS) : r_type(DT_DELAY + kind)) - (r_find(&P, -1, P.id_fx[bus], &was) ? cls(was.ty) : 0)))
             return refuse(r, NO_ROOM);
+        if (!(k->flags & FD_CF_CONT))
+            u_push_strips(g_name ? g_name : "EFFECT", bus);
         m_return_set(&P, bus, kind);
         touch_project();
         break;
@@ -2320,11 +2647,11 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         md_expr_set(t, k->a, k->v);
         break;
     case FC_MAP: {
-        fd_track *tr = &P.t[t];
+        fd_mm *tr = m_mm(&P, t);                        /* (a track's, or a strip's: 248) */
         const int layer = k->b & 15, src = (k->b >> 4) & 63, what = k->b >> 10;
-        const uint32_t inst = k->d > 0 ? (uint32_t)k->d : 0;
+        const uint32_t inst = k->d > 0 || (t >= FD_NT && k->d != 0) ? (uint32_t)k->d : 0;     /* (a strip's MIX is named by SX_MIX_INST, past what is positive: 248) */
         const float v = k->v;
-        int at = layer == ML_MOD ? m_map_find_mod(tr, inst, k->a, src) : m_map_find(tr, inst, k->a, layer);
+        int at = layer == ML_MOD ? mm_map_find_mod(tr, inst, k->a, src) : mm_map_find(tr, inst, k->a, layer);
         fd_inst in;
         if (what < 0 || what > 5 || k->b < 0)
             return refuse(r, "No such change to a mapping");
@@ -2336,7 +2663,7 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
             for (i = 0; i < tr->nmap; i++)
                 if (tr->map[i].inst == inst && tr->map[i].layer == ML_RND && tr->map[i].src == src)
                     tr->map[i].flags = (uint8_t)(v > 0.5f ? tr->map[i].flags | MF_BI : tr->map[i].flags & ~MF_BI);
-            touch_track(t);
+            t < FD_NT ? touch_track(t) : touch_project();
             break;
         }
         if (what == 0 && !(v > -0.01f && v < 0.01f)) {  /* how far: made if it was not there */
@@ -2345,13 +2672,14 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
             if (why)
                 return refuse(r, why);
             if (layer == ML_MAC && at >= 0 && !(tr->map[at].flags & MF_OFF))
-                m_mac_let(tr, at);                      /* (it may be going to another macro: it starts again from its MIN) */
+                m_mac_let(t, at);                      /* (it may be going to another macro: it starts again from its MIN) */
             if ((at = m_map_put(&P, t, inst, k->a, layer, src)) < 0)
                 return refuse(r, "This track has no room for another mapping");
             if (layer != ML_MAC)
                 tr->map[at].a = a;
             else if (r_find(&P, t, inst, &in)) {        /* a macro: from where the value stands to that much further */
-                const float lo = tr->map[at].flags & MF_OFF || tr->map[at].b == tr->map[at].a ? m_par_norm(dev_param(in.ty->dev, k->a), in.p[k->a]) : tr->map[at].a, hi = lo + a;
+                const float now = in.p ? in.p[k->a] : dev_get(0, r_dv(&in), k->a);     /* (a strip's MIX: no row, 248) */
+                const float lo = tr->map[at].flags & MF_OFF || tr->map[at].b == tr->map[at].a ? m_par_norm(dev_param(in.ty->dev, k->a), now) : tr->map[at].a, hi = lo + a;
                 tr->map[at].a = lo, tr->map[at].b = hi < 0 ? 0 : hi > 1 ? 1 : hi;
             }
             tr->map[at].flags &= (uint8_t)~MF_OFF;
@@ -2363,11 +2691,11 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
             }
             if (what == 0 || what == 4) {
                 if (layer == ML_MAC && !(tr->map[at].flags & MF_OFF))
-                    m_mac_let(tr, at);
-                m_map_del(tr, at);
+                    m_mac_let(t, at);
+                mm_map_del(tr, at);
             } else if (what == 3) {
                 if (layer == ML_MAC && v <= 0.5f && !(tr->map[at].flags & MF_OFF))
-                    m_mac_let(tr, at);
+                    m_mac_let(t, at);
                 tr->map[at].flags = (uint8_t)(v > 0.5f ? tr->map[at].flags & ~MF_OFF : tr->map[at].flags | MF_OFF);
             } else if (layer != ML_MAC)
                 return refuse(r, "Only a macro's mapping has a MIN and a MAX");
@@ -2378,12 +2706,12 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         }
         if (layer == ML_MAC)
             m_mac_apply(&P, t, -1);
-        touch_track(t);
+        t < FD_NT ? touch_track(t) : touch_project();
         break;
     }
     case FC_MACRO: {
-        fd_track *tr = &P.t[t];
-        if (tr->type == TY_EMPTY)
+        fd_mm *tr = m_mm(&P, t);                        /* (a track's, or a strip's: 248) */
+        if (t < FD_NT && P.t[t].type == TY_EMPTY)
             return refuse(r, "An empty track has no macros");
         if (k->a < 0 || k->a >= FD_NMAC)
             return refuse(r, "No such macro");
@@ -2400,8 +2728,8 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
             for (i = tr->nmap - 1; i >= 0; i--)         /* one no longer shown lets go of what it held */
                 if (tr->map[i].layer == ML_MAC && tr->map[i].src >= k->d) {
                     if (!(tr->map[i].flags & MF_OFF))
-                        m_mac_let(tr, i);
-                    m_map_del(tr, i);
+                        m_mac_let(t, i);
+                    mm_map_del(tr, i);
                 }
             tr->nmac = (uint8_t)k->d;
         } else if (k->b == 2)
@@ -2410,12 +2738,12 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
             for (i = tr->nmap - 1; i >= 0; i--)
                 if (tr->map[i].layer == ML_MAC && tr->map[i].src == k->a) {
                     if (!(tr->map[i].flags & MF_OFF))
-                        m_mac_let(tr, i);
-                    m_map_del(tr, i);
+                        m_mac_let(t, i);
+                    mm_map_del(tr, i);
                 }
         } else
             return refuse(r, "No such change to a macro");
-        touch_track(t);
+        t < FD_NT ? touch_track(t) : touch_project();
         break;
     }
     case FC_PAD_CLEAR:
@@ -2482,14 +2810,37 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         touch_project();
         break;
     case FC_DEVICE_CHOOSE:
-        if (k->a < 0 || k->a > 6 + FD_NMFX + FD_NMOD || (k->a > 6 && k->a < 7 + FD_NMFX && k->a - 7 >= m_mfx_n(&P.t[t]))
-            || (k->a >= 7 + FD_NMFX && k->a - 7 - FD_NMFX >= m_mod_n(&P.t[t])))      /* a modulator, by its slot */
+        if (k->a < 0 || k->a > FD_DEV_MACROS || (k->a == FD_DEV_MACROS && P.t[t].type == TY_EMPTY) || (k->a > 6 && k->a < 7 + FD_NMFX && k->a - 7 >= m_mfx_n(&P.t[t]))
+            || (k->a >= 7 + FD_NMFX && k->a < FD_DEV_MACROS && k->a - 7 - FD_NMFX >= m_mod_n(&P.t[t])))      /* a modulator, by its slot */
             return refuse(r, "No such device");
         P.t[t].dev_sel = (uint8_t)k->a;
         touch_track(t);
         break;
     case FC_PARAM_SET: {
         fd_track *tr = &P.t[t];
+        if (SXT(t)) {                                   /* a strip's clip's own value, as a track's chosen clip's (255) */
+            const int s = t - FD_NT, ci = c >= 0 && c < FD_NC ? c : P.ssel[s] & (FD_NC - 1);
+            fd_clip *cl = SXCL(t, ci);
+            const int iv = (int)lroundf(k->v);
+            if (k->b >= 0 && k->d != 0) {               /* a lock on a step, by its device's id, as a track's (a step's locks pasted: 255) */
+                const uint32_t in2 = (uint32_t)k->d;
+                if (k->b >= FD_NS || !(k->v == k->v) || !m_sx_param(&P, s, in2, k->a))
+                    return refuse(r, "No such value on that return or the master");
+                edit(k, t, ci);
+                if (!m_lock_set(cl, k->b, in2, k->a, m_lock_clamp(m_sx_param(&P, s, in2, k->a), k->v)))
+                    return refuse(r, "That clip has no room for another lock");
+                cl->used = 1;
+                break;
+            }
+            edit(k, t, ci);
+            if (k->a == CL_SPEED) cl->speed = (uint8_t)(iv < 0 ? 0 : iv > FD_NSPEED - 1 ? FD_NSPEED - 1 : iv);
+            else if (k->a == CL_FEEL) cl->feel = (uint8_t)(iv != 0);
+            else if (k->a == CL_DIR) cl->dir = (uint8_t)((iv < 0 ? 0 : iv) % DIR_N);
+            else if (k->a == CL_LEN) cl->len = (uint16_t)(iv < 1 ? 1 : iv > (FD_NPAGE - cl->la) * 16 ? (FD_NPAGE - cl->la) * 16 : iv);
+            cl->used = 1;
+            m_clip_fit(cl);
+            break;
+        }
         const uint8_t pad0 = tr->pad_sel, clip0 = tr->clip_sel, lay0 = tr->lay_sel;
         const fd_dev *dev;
         const fd_param *p;
@@ -2504,6 +2855,15 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
                 : DV_INS_SLOT(dv) >= 0 ? tr->id_ins[DV_INS_SLOT(dv)] : DV_MFX_SLOT(dv) >= 0 ? tr->id_mfx[DV_MFX_SLOT(dv)] : DV_MOD_SLOT(dv) >= 0 ? tr->id_mod[DV_MOD_SLOT(dv)] : dv == DV_MIX ? tr->id_mix : 0;
             if (hid && m_map_held(tr, hid, k->a))
                 return refuse(r, "A macro holds that value: turn the macro");
+        }
+        {                                               /* .. and one a strip's macros hold, the strip's (248) */
+            const int ss = DV_RET_BUS(dv) >= 0 ? DV_RET_BUS(dv) : DV_SFX_S(dv) >= 0 ? DV_SFX_S(dv) : DV_SMIX_S(dv) >= 0 ? DV_SMIX_S(dv) : DV_SMOD_S(dv);
+            const uint32_t sid = inst ? inst : DV_RET_BUS(dv) >= 0 ? P.id_fx[ss] : DV_SFX_S(dv) >= 0 ? P.xid[ss][DV_SFX_I(dv)] : DV_SMIX_S(dv) >= 0 ? SX_MIX_INST(ss)
+                : DV_SMOD_S(dv) >= 0 ? P.sxm[ss].id_mod[DV_SMOD_I(dv)] : 0;
+            int s3;
+            for (s3 = 0; s3 < 3 && sid; s3++)
+                if ((ss < 0 || ss == s3) && mm_map_held(&P.sxm[s3], sid, k->a))
+                    return refuse(r, "A macro holds that value: turn the macro");
         }
         if (inst) {                                     /* the device named by its id: found wherever it now sits */
             fd_inst in;
@@ -2544,16 +2904,9 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
             tr->pad_sel = (uint8_t)(pad & (FD_NPAD - 1)), tr->lay_sel = (uint8_t)(lay < 0 ? 0 : lay);
         dev = dev_of(t, dv);
         p = dev ? dev_param(dev, k->a) : 0;
-        if (dv == DV_MIX && k->a == MX_LMUTE) {         /* the mixer's mute on a step: only ever a lock (core.h) */
-            if (!(c >= 0 && c < FD_NCA && k->b >= 0 && k->b < FD_NS))
-                ok = refuse(r, "A mute is locked on a step: name the clip and the step");
-            else {
-                edit(k, t, c);
-                tr->clip[c].used = 1;
-                if (!m_lock_set(&tr->clip[c], k->b, tr->id_mix, MX_LMUTE, v > 0.5f ? 1.0f : 0.0f))
-                    ok = refuse(r, "That clip has no room for another lock");
-            }
-        } else if (!p)
+        if (dv == DV_MIX && k->a == MX_LMUTE)           /* the mixer's mute is no step lock (the owner: "Mutes should only be available as an arranger lane", 265) */
+            ok = refuse(r, "No such value on that device");
+        else if (!p)
             ok = refuse(r, "No such value on that device");
         else if (!(v == v))
             ok = refuse(r, "That is not a number");
@@ -2581,11 +2934,13 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
             } else {
                 if (c >= 0 && c < FD_NC)                /* which clip it means */
                     tr->clip_sel = (uint8_t)c;
+                if (dv == DV_MIX && g_name && !(k->flags & FD_CF_CONT))     /* a pad held as a fader: its hold is a step of undo. A knob's turn, which names none, is not */
+                    u_push_mix(g_name, t, k->a);
                 if (dv == DV_MIX && k->b == -1 && c < 0)        /* a move of its mixer, while the session is written into the arrangement: a point on the timeline */
                     arr_write(t, k->a, v);
                 if (dv == DV_SEQ && k->a >= CL_SPEED)
                     edit(k, t, tr->clip_sel), tr->clip[tr->clip_sel].used = 1;      /* the clip's own speed, feel, length, direction */
-                else if ((dv >= DV_DELAY && dv <= DV_MASTER) || DV_RET_BUS(dv) >= 0)
+                else if ((dv >= DV_DELAY && dv <= DV_MASTER) || DV_RET_BUS(dv) >= 0 || DV_SFX_S(dv) >= 0 || DV_SMIX_S(dv) >= 0)
                     touch_project();                    /* the returns and the master are the project's */
                 else
                     touch_track(t);
@@ -2626,10 +2981,10 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         break;
     }
     case FC_LANE_MODE: {
-        fd_clip *cl = &P.t[t].clip[c];
+        fd_clip *cl = SXCL(t, c);                       /* (a strip's too, 266) */
         if (k->b < 0 || k->b >= LANE_NWAY)
             return refuse(r, "No such way for a lane to play");
-        if (k->d <= 0 || k->a < 0 || k->a > 255)
+        if ((SXT(t) ? k->d == 0 : k->d <= 0) || k->a < 0 || k->a > 255)     /* (a strip's MIX is named 0xFFFFFF00 + s, a number below 0: 271) */
             return refuse(r, "Name the lane's device and its value");
         edit(k, t, c);
         if (!m_lmode_set(cl, (uint32_t)k->d, k->a, k->b))
@@ -2638,15 +2993,18 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         break;
     }
     case FC_PARAM_UNLOCK: {
-        fd_clip *cl = &P.t[t].clip[c];
+        fd_clip *cl = SXCL(t, c);                       /* (a strip's too: its device always named, 266) */
         if (k->b < 0 || k->b >= FD_NS)
             return refuse(r, "No such step");
+        const int named = SXT(t) ? k->d != 0 : k->d > 0;     /* (a strip's MIX is named 0xFFFFFF00 + s, which comes as a number below 0) */
+        if (SXT(t) && k->a >= 0 && !named)
+            return refuse(r, "Name the device whose lock goes");
         edit(k, t, c);
         if (k->a >= 0)                                  /* one lock: its device named, or else the track's sound */
-            m_lock_del(cl, k->b, k->d > 0 ? (uint32_t)k->d : m_src_inst(&P.t[t], k->pad >= 0 ? k->pad & (FD_NPAD - 1) : m_cur_slot(&P.t[t])), k->a);
+            m_lock_del(cl, k->b, named ? (uint32_t)k->d : m_src_inst(&P.t[t], k->pad >= 0 ? k->pad & (FD_NPAD - 1) : m_cur_slot(&P.t[t])), k->a);
         else
             for (i = cl->nl - 1; i >= 0; i--)
-                if (cl->l[i].step == k->b && (k->d <= 0 || cl->l[i].inst == (uint32_t)k->d))
+                if (cl->l[i].step == k->b && (!named || cl->l[i].inst == (uint32_t)k->d))
                     m_lock_del(cl, k->b, cl->l[i].inst, cl->l[i].param);
         break;
     }
@@ -2706,15 +3064,15 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         default:
             return refuse(r, "No such change");
         }
-        if (tr->dev_sel > 6 && tr->dev_sel - 7 >= m_mfx_n(tr))
+        if (tr->dev_sel > 6 && tr->dev_sel != FD_DEV_MACROS && tr->dev_sel - 7 >= m_mfx_n(tr))
             tr->dev_sel = (uint8_t)(m_mod_n(tr) ? 7 + FD_NMFX + m_mod_n(tr) - 1 : 6);     /* the chosen one is gone: the last modulator, or MIX before them */
         q_hush(t);                                      /* what the zone put out ends, and it begins again */
         touch_track(t);
         break;
     }
     case FC_MOD: {                                      /* a track's modulators (docs/DEVICES-PLAN.md 1.2) */
-        fd_track *tr = &P.t[t];
-        const int n = m_mod_n(tr), b = k->b, d = k->d;
+        fd_mm *tr = m_mm(&P, t);                        /* (a track's, or a strip's: 248) */
+        const int n = mm_mod_n(tr), b = k->b, d = k->d;
         if ((k->a == 0 && d > 0) || k->a == 1) {
             if (d <= MO_NONE || d >= MO_N)
                 return refuse(r, "No such modulator");
@@ -2725,23 +3083,23 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
             return refuse(r, "No modulator there");
         switch (k->a) {
         case 0:
-            u_push_chain("MODULATOR", t);
-            if (d <= 0) m_mod_del(tr, b);
-            else if (b < 0 || b >= n) r->result = m_mod_add(tr, -1, d);
+            t < FD_NT ? u_push_chain("MODULATOR", t) : u_push_strips("MODULATOR", t - FD_NT);
+            if (d <= 0) mm_mod_del(tr, b);
+            else if (b < 0 || b >= n) r->result = mm_mod_add(tr, -1, d);
             else if (tr->mod[b] != d) {
                 const int was = b;
-                m_mod_del(tr, b), r->result = m_mod_add(tr, was, d);   /* another kind is another device: what followed the old one goes */
+                mm_mod_del(tr, b), r->result = mm_mod_add(tr, was, d);   /* another kind is another device: what followed the old one goes */
             }
             break;
         case 1:
-            u_push_chain("MODULATOR", t);
-            r->result = m_mod_add(tr, b, d);
+            t < FD_NT ? u_push_chain("MODULATOR", t) : u_push_strips("MODULATOR", t - FD_NT);
+            r->result = mm_mod_add(tr, b, d);
             break;
         case 2:
             if (d < 0 || d >= n)
                 return refuse(r, "No slot there");
-            u_push_chain("MODULATOR ORDER", t);
-            m_mod_move(tr, b, d);
+            t < FD_NT ? u_push_chain("MODULATOR ORDER", t) : u_push_strips("MODULATOR ORDER", t - FD_NT);
+            mm_mod_move(tr, b, d);
             break;
         case 3:
             tr->modoff = (uint8_t)(d ? tr->modoff & ~(1u << b) : tr->modoff | (1u << b));
@@ -2750,9 +3108,9 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
             return refuse(r, "No such change");
         }
         m_ids_fix(&P);
-        if (tr->dev_sel >= 7 + FD_NMFX && tr->dev_sel - 7 - FD_NMFX >= m_mod_n(tr))
-            tr->dev_sel = (uint8_t)(m_mod_n(tr) ? 7 + FD_NMFX + m_mod_n(tr) - 1 : 6);     /* the chosen one is gone: the last modulator, or MIX before them */
-        touch_track(t);
+        if (t < FD_NT && P.t[t].dev_sel >= 7 + FD_NMFX && P.t[t].dev_sel != FD_DEV_MACROS && P.t[t].dev_sel - 7 - FD_NMFX >= mm_mod_n(tr))
+            P.t[t].dev_sel = (uint8_t)(mm_mod_n(tr) ? 7 + FD_NMFX + mm_mod_n(tr) - 1 : 6);     /* the chosen one is gone: the last modulator, or MIX before them */
+        t < FD_NT ? touch_track(t) : touch_project();
         break;
     }
     case FC_QT_SEQ: {                                   /* QUARTET's REST, TIE and RATCHET (docs/DEVICES-PLAN.md 9.12) */
@@ -2885,6 +3243,20 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
     }
     case FC_DEV_BLOB: {                                 /* (cmd.h's room for a preset's is FD_MBLOB) */
         _Static_assert(sizeof g_prep->pblob == sizeof(int16_t) * FD_MBLOB, "a preset's data has a MIDI effect's room");                                 /* a MIDI effect's data beside its values (docs/DEVICES-PLAN.md 1.1.2) */
+        if (DV_SFX_S(k->dv) >= 0 || DV_RET_BUS(k->dv) >= 0) {      /* a strip's place (EQ 8's bands on a return or the master: docs/M0-AUDIT.md 232) */
+            const int st = DV_SFX_S(k->dv) >= 0 ? DV_SFX_S(k->dv) : DV_RET_BUS(k->dv), pl = DV_SFX_S(k->dv) >= 0 ? DV_SFX_I(k->dv) : 0;
+            const fd_devtype *y = pl < m_sx_n(&P, st) ? r_type_ins(m_sx_kind(&P, st, pl)) : 0;
+            if (!y || !y->blob)
+                return refuse(r, "That device keeps no data beside its values");
+            if (k->a < 0 || k->a >= y->blob)
+                return refuse(r, "No such number in its data");
+            if (!(k->flags & FD_CF_CONT) && m_sx_kind(&P, st, pl) != IN_SCOPE)     /* the first of a gesture a step of undo, as a track's (SCOPE's OPTIONS folded is how it is looked at: no step); 234 */
+                u_push_strips(g_name ? g_name : "EQ", st);
+            m_sx_blob(&P, st, pl)[k->a] = (int16_t)(k->b < -32768 ? -32768 : k->b > 32767 ? 32767 : k->b);
+            r->result = m_sx_blob(&P, st, pl)[k->a];
+            touch_project();
+            break;
+        }
         fd_track *tr = &P.t[t];
         const int s = DV_MFX_SLOT(k->dv), is = DV_INS_SLOT(k->dv);
         const fd_devtype *y = k->dv == DV_SOUND ? (tr->type == TY_SYNTH ? r_type_engine(tr->engine) : 0) : is >= 0 ? (tr->ins[is] != IN_NONE ? r_type_ins(tr->ins[is]) : 0)
@@ -3143,7 +3515,8 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
 
     /* ---------------------------------------------------------------- a clip */
     case FC_NOTE_TOGGLE: {
-        fd_clip *cl = &P.t[t].clip[c];
+        fd_clip *cl = SXCL(t, c);                       /* (a strip's too, as the page sends it: 266) */
+        const fd_track *tk = SXTR(t);
         int idx[FD_CHORD], n, gone = 0;
         if (k->a < 0 || k->a >= FD_NS)
             return refuse(r, "No such step");
@@ -3158,7 +3531,7 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
              * pad's own locks go with its note; the step's values, which are every pad's there, go with the last
              * thing on it: another pad's note, or another pad's lock, keeps them */
             int left = m_step_notes(cl, k->a, 0);
-            if (P.t[t].type == TY_KIT) {
+            if (tk->type == TY_KIT) {
                 const int pad = k->b >= 36 && k->b < 36 + FD_NPAD ? k->b - 36 : -2;
                 for (i = cl->nl - 1; i >= 0; i--) {
                     int of;
@@ -3179,10 +3552,10 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         cl->used = 1;
         {                                               /* the step's own values, drawn while it had no note (core.h, fd_trig): on a kit, of a step with nothing on it */
             const fd_trig *g = &cl->t[k->a];
-            const int own = P.t[t].type != TY_KIT || !n;
-            m_note_add(cl, k->a, k->b, own && g->gvel ? g->gvel : 100, own && g->glen ? g->glen : P.t[t].deflen, own ? g->gmicro : 0);
+            const int own = tk->type != TY_KIT || !n;
+            m_note_add(cl, k->a, k->b, own && g->gvel ? g->gvel : 100, own && g->glen ? g->glen : tk->deflen, own ? g->gmicro : 0);
         }
-        if (!Q.playing)
+        if (!Q.playing && !SXT(t))                      /* (a strip's step plays no note to hear) */
             q_audition(t, cl, k->a, P.t[t].type == TY_KIT ? k->b : -1);     /* on a kit the note put there, not its step's other pads */
         break;
     }
@@ -3204,12 +3577,12 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         break;
     }
     case FC_TRIG_SET: {
-        fd_clip *cl = &P.t[t].clip[c];
+        fd_clip *cl = SXCL(t, c);                       /* (a strip's too: 255) */
         fd_trig *g = &cl->t[k->a & (FD_NS - 1)];
         const int v = k->d;
         if (k->a < 0 || k->a >= FD_NS || k->b < 0 || k->b > 6)
             return refuse(r, "No such step or trig value");
-        if (k->b <= 2 && m_lanes_own(&P.t[t]) && m_pad_note(cl, k->a, k->pad >= 0 ? k->pad & (FD_NPAD - 1) : P.t[t].pad_sel) >= 0) {     /* a kit under LANES: the chosen pad's own, on its note there (docs/mockups/lanes/NOTES.md); no note of the pad there: the step's own, which a note put there takes (docs/M0-AUDIT.md 156) */
+        if (k->b <= 2 && m_lanes_own(SXTR(t)) && m_pad_note(cl, k->a, k->pad >= 0 ? k->pad & (FD_NPAD - 1) : P.t[t].pad_sel) >= 0) {     /* a kit under LANES: the chosen pad's own, on its note there (docs/mockups/lanes/NOTES.md); no note of the pad there: the step's own, which a note put there takes (docs/M0-AUDIT.md 156) */
             edit(k, t, c);
             const int pd = k->pad >= 0 ? k->pad & (FD_NPAD - 1) : P.t[t].pad_sel;      /* (pad: that pad's, else the chosen pad's) */
             for (i = 0; i < cl->nn; i++) {
@@ -3237,7 +3610,8 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         break;
     }
     case FC_NOTE_PUT: {
-        fd_clip *cl = &P.t[t].clip[c];
+        fd_clip *cl = SXCL(t, c);
+        fd_track *const tk = SXTR(t);                   /* (a strip's: a plain synth track's defaults, 255) */
         const int len = (int)k->v, there = k->a >= 0 && k->a < FD_NS ? m_step_notes(cl, k->a, 0) : 0;
         int has = 0;
         if (k->a < 0 || k->a >= FD_NS || k->b < 0 || k->b > 127)
@@ -3249,21 +3623,21 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         edit(k, t, c);
         {
             fd_trig *g = &cl->t[k->a], was = *g, fresh;
-            const int own = P.t[t].type != TY_KIT || !there;
+            const int own = tk->type != TY_KIT || !there;
             m_trig_default(&fresh);
             if (!there && !m_step_locks(cl, k->a) && was.chance == fresh.chance && was.cond == fresh.cond && was.ratch == fresh.ratch
                 && was.func == fresh.func && was.amt == fresh.amt && was.flags == fresh.flags) {     /* (a trig value set on the empty step is the step's: kept) */
-                *g = P.t[t].deftrig;
+                *g = tk->deftrig;
                 g->gvel = was.gvel, g->gmicro = was.gmicro, g->glen = was.glen;
             }
             m_note_add(cl, k->a, k->b, own && g->gvel ? g->gvel : k->d < 1 ? 1 : k->d > 127 ? 127 : k->d,
-                       own && g->glen ? g->glen : len > 0 ? len : P.t[t].deflen, own ? g->gmicro : 0);
+                       own && g->glen ? g->glen : len > 0 ? len : tk->deflen, own ? g->gmicro : 0);
         }
         cl->used = 1;
         break;
     }
     case FC_NOTE_DEL: {
-        fd_clip *cl = &P.t[t].clip[c];
+        fd_clip *cl = SXCL(t, c);                       /* (a strip's too: 255) */
         if (k->a >= FD_NS)
             return refuse(r, "No such step");
         edit(k, t, c);
@@ -3273,7 +3647,7 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         break;
     }
     case FC_NOTE_EDIT: {
-        fd_clip *cl = &P.t[t].clip[c];
+        fd_clip *cl = SXCL(t, c);                       /* (a strip's too: 255) */
         const int v = (int)(k->v < 0 ? k->v - 0.5f : k->v + 0.5f);
         fd_note *n = 0;
         if (!(k->v == k->v))
@@ -3356,20 +3730,21 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         if (k->a < 0 || k->a >= FD_NS)
             return refuse(r, "No such step");
         edit(k, t, c);
-        m_step_clear(&P.t[t].clip[c], k->a);
+        m_step_clear(SXCL(t, c), k->a);
         break;
     case FC_STEP_UNSET: {                               /* one value of a step, back to the track's own (docs/M0-AUDIT.md 164) */
-        fd_clip *cl = &P.t[t].clip[c];
-        const fd_trig *def = &P.t[t].deftrig;
+        fd_clip *cl = SXCL(t, c);                       /* (a strip's too: its defaults a plain synth's, 266) */
+        const fd_track *tk = SXTR(t);
+        const fd_trig *def = &tk->deftrig;
         fd_trig *g;
         if (k->a < 0 || k->a >= FD_NS || k->b < 0 || k->b > 9)
             return refuse(r, "No such step, or no such value of a step");
         edit(k, t, c);
         g = &cl->t[k->a];
-        if (k->b <= 2 && m_lanes_own(&P.t[t])) {         /* a kit under LANES: the chosen pad's own, back to the track's */
+        if (k->b <= 2 && m_lanes_own(tk)) {             /* a kit under LANES: the chosen pad's own, back to the track's */
             for (i = 0; i < cl->nn; i++) {
                 fd_note *n = &cl->n[i];
-                if (n->step != k->a || n->pitch != 36 + P.t[t].pad_sel)
+                if (n->step != k->a || n->pitch != 36 + tk->pad_sel)
                     continue;
                 if (k->b == 0) n->nch = (uint8_t)(100 - def->chance);
                 else if (k->b == 1) n->cond = def->cond;
@@ -3394,7 +3769,7 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
                 if (n->step != k->a || (k->d >= 0 && n->pitch != k->d))
                     continue;
                 if (k->b == 7) n->vel = 100;
-                else if (k->b == 8) n->len = P.t[t].deflen;
+                else if (k->b == 8) n->len = tk->deflen;
                 else n->micro = 0;
             }
             break;
@@ -3402,7 +3777,7 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         break;
     }
     case FC_CLIP_SPAN: {
-        fd_clip *cl = &P.t[t].clip[c];
+        fd_clip *cl = SXCL(t, c);                       /* (a strip's too, 255) */
         int top;
         edit(k, t, c);
         if (k->a >= 0)
@@ -3480,7 +3855,7 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         break;
     }
     case FC_CLIP_LEN: {
-        fd_clip *cl = &P.t[t].clip[c];
+        fd_clip *cl = SXCL(t, c);                       /* (a strip's too, 274) */
         edit(k, t, c);
         cl->len = (uint16_t)(k->a < 1 ? 1 : k->a > FD_NS ? FD_NS : k->a);
         cl->used = 1;
@@ -3578,36 +3953,55 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
             return refuse(r, "No such thing to do with a recording");
         break;
     }
-    case FC_CLIP_OP:
+    case FC_CLIP_OP: {
+        fd_clip *const cl = SXCL(t, c);                 /* (a strip's too, 255) */
         mark(t, c);                                     /* always its own step for undo */
         touch_clip(t, c);
         if (k->a == 0)
-            m_clip_init(&P.t[t].clip[c]);
+            m_clip_init(cl);
         else if (k->a == 1)
-            m_clip_double(&P.t[t].clip[c]), P.t[t].clip[c].used = 1;    /* a changed clip is the project's: it is saved */
+            m_clip_double(cl), cl->used = 1;            /* a changed clip is the project's: it is saved */
         else if (k->a == 2)
-            for (i = 0; i < P.t[t].clip[c].nn; i++)
-                P.t[t].clip[c].n[i].micro = 0;
+            for (i = 0; i < cl->nn; i++)
+                cl->n[i].micro = 0;
         else if (k->a == 3) {
-            const uint8_t used = P.t[t].clip[c].used;
-            m_clip_init(&P.t[t].clip[c]);
-            P.t[t].clip[c].used = used;
+            const uint8_t used = cl->used;
+            m_clip_init(cl);
+            cl->used = used;
         }
         break;
+    }
     case FC_CLIP_NAME:
         edit(k, t, c);
-        name_from(P.t[t].clip[c].name, sizeof P.t[t].clip[c].name, blob, nblob);
-        P.t[t].clip[c].used = 1;
+        name_from(SXCL(t, c)->name, sizeof SXCL(t, c)->name, blob, nblob);     /* (a strip's too, 274) */
+        SXCL(t, c)->used = 1;
         break;
-    case FC_CLIP_COPY:
-        if (k->a < 0 || k->a >= FD_NT || k->b < 0 || k->b >= FD_NC)
+    case FC_CLIP_COPY:                                  /* (from and to a track or a strip, FD_NT + s: 274) */
+        if (k->a < 0 || k->a >= FD_NT + 3 || k->b < 0 || k->b >= FD_NC || (SXT(t) && (c < 0 || c >= FD_NC)))
             return refuse(r, "No such place to copy to");
+        if (!SXT(t) != !SXT(k->a))                      /* (a return's clip holds locks only: between the returns and the master, a track's between tracks) */
+            return refuse(r, "A clip of a return or the master is pasted onto a return or the master, a track's onto a track");
         if (k->a == t && k->b == c)
             break;
         mark(k->a, k->b);
         touch_clip(k->a, k->b);
-        P.t[k->a].clip[k->b] = P.t[t].clip[c];
-        P.t[k->a].clip[k->b].used = 1;
+        *SXCL(k->a, k->b) = *SXCL(t, c);
+        SXCL(k->a, k->b)->used = 1;
+        if (k->a != t) {                                /* onto another track: each lock onto the same kind of device there, or dropped (261) */
+            fd_clip *cl = SXCL(k->a, k->b);
+            int n2 = 0;
+            for (i = 0; i < cl->nl; i++) {
+                uint32_t in;
+                int pa;
+                if (r_lock_carry(&P, t, k->a, cl->l[i].inst, cl->l[i].param, &in, &pa)) {
+                    cl->l[n2] = cl->l[i];
+                    cl->l[n2].inst = in, cl->l[n2].param = (uint8_t)pa;
+                    n2++;
+                }
+            }
+            r->result = cl->nl - n2;                    /* (how many were dropped) */
+            cl->nl = (uint16_t)n2;
+        }
         break;
     case FC_LANE_SET: {
         fd_track *tr = &P.t[t];

@@ -2553,7 +2553,7 @@ void d_render(float *l, float *r, int n)
             l[i] += s, r[i] += s;
         }                                    /* the recorder: the mix as it stands before the master's level, and the input */
     {
-        const float mg = (P.master * 1.25f) * (P.master * 1.25f);
+        const float mg = (x_master_now() * 1.25f) * (x_master_now() * 1.25f);     /* (the master's clip may lock its level, docs/M0-AUDIT.md 230) */
         float pk = 0, lo = 1.0f;
         for (i = 0; i < n; i++) {
             float a = l[i] * mg, b = r[i] * mg;

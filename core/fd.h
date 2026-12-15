@@ -39,6 +39,7 @@ int fd_say_take(char *out, int cap);                    /* the next words to spe
 int fd_speech_open(void);                               /* may words be spoken now: the Speech setting, and in its Jog mode the wheel touched */
 void fd_describe(char *out, int cap);                   /* the state as a line of name=value words, for the checks */
 int fd_test_cmd(int op, int t, int c, int a, int b);     /* for the checks: a command as another client would give it */
+int ui_test_loop_fit(void);                              /* for the checks: lengths whose Loop-screen text meets the corner's mark (254) */
 void fd_test_speech(int mode);                          /* for the checks: 0 off, 1 on, 2 jog */
 int fd_led(int is_cc, int n);                           /* the colour last sent to a control, for the checks */
 

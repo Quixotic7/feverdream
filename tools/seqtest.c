@@ -165,7 +165,7 @@ static void test_locklanes(void)
        && near(s[0], 0.2f) && s[1] < 0, why);
     w_play(0), play(0.05, 0), off = ins_held(1, 0);
 
-    /* the mixer: its level in a line, its mute for one step */
+    /* the mixer: its level in a line; a mute is no step lock (the owner: only an arranger lane, docs/M0-AUDIT.md 265): refused, never held */
     lock_at(1, 0, DV_MIX, MX_LEVEL, 0, 0.1f);
     lock_at(1, 0, DV_MIX, MX_LEVEL, 8, 0.9f);
     lock_at(1, 0, DV_MIX, MX_LMUTE, 4, 1.0f);
@@ -176,8 +176,8 @@ static void test_locklanes(void)
     w_play(0), play(0.05, 0), moff = mix_at(1, MX_LEVEL);
     snprintf(why, sizeof why, "level at step 5: %.2f, as the pictures read it %.2f; mute at step 3: %.0f, at step 5: %.0f; stopped: %.0f and the effect %.0f; the fader itself %.2f",
              (double)m[0], (double)m[1], (double)mu[0], (double)mu[1], (double)moff, (double)off, (double)P.t[1].level);
-    ok("the mixer is locked as an effect is: its level in a line, its mute for a step; stopped, nothing is held and the fader is where it was",
-       near(m[0], 0.5f) && near(m[1], 0.5f) && mu[0] < 0 && mu[1] == 1 && moff < 0 && off < 0, why);
+    ok("the mixer is locked as an effect is: its level in a line; a mute is no lock and is never held; stopped, nothing is held and the fader is where it was",
+       near(m[0], 0.5f) && near(m[1], 0.5f) && mu[0] < 0 && mu[1] < 0 && !m_lock_get(&P.t[1].clip[0], 4, P.t[1].id_mix, MX_LMUTE) && moff < 0 && off < 0, why);
 
     /* a value turned while Record is on and the clip plays: locked on the step it passes, and its lane set to GLIDE */
     w_insadd(1, -1, IN_FILTER);
@@ -873,10 +873,8 @@ static void test_returns(void)
     set(1, -1, DV_MIX, MX_S2, 0.9f);                    /* return B: the reverb */
     listen(4.0, 0);
     a = listen(2.0, 0);
-    {
-        const fd_cmd k = { FC_RETURN_SET, 0, 0, -1, -1, -1, -1, 1, 0, 0, 0 };       /* the delay, which return A holds */
-        refused = !fd_cmd_apply(&k, 0, 0, &r);
-    }
+    refused = 0, r.err[0] = 0;                          /* (both returns may hold the same since part 35: docs/M0-AUDIT.md 233) */
+    (void)refused;
     C(FC_RETURN_SET, -1, -1, 1, 2, 0, 0);               /* return B holds the chorus instead */
     listen(4.0, 0);
     b = listen(2.0, 0);
@@ -884,8 +882,8 @@ static void test_returns(void)
     listen(4.0, 0);
     c = listen(2.0, 0);
     snprintf(why, sizeof why, "dry %.4f, with the reverb %.4f, the chorus in its place %.4f, the reverb again %.4f; '%s'", dry, a, b, c, r.err);
-    ok("a return's effect is swapped for another, and the two never hold the same", refused && strstr(r.err, "other return") && fabsf(a - dry) > 0.002f && fabsf(b - a) > 0.002f
-       && fabsf(b - dry) > 0.002f && fabsf(c - a) < a * 0.25f && P.ret[0] == 0 && P.ret[1] == 1, why);
+    ok("a return's effect is swapped for another, and back", fabsf(a - dry) > 0.002f && fabsf(b - a) > 0.002f
+       && fabsf(b - dry) > 0.002f && fabsf(c - a) < a * 0.25f && P.ret_ins[0] == IN_DELAY && P.ret_ins[1] == IN_REVERB && P.retp[1][4] == 1, why);
 }
 
 /* ------------------------------------------------------------------ baking (docs/M0-AUDIT.md 52) */

@@ -36,20 +36,24 @@ typedef struct {
     uint32_t fr;                /* RANDOM's DRIFT: frames toward its next step, which come on a grid of their own */
 } mstate;
 enum { EN_IDLE, EN_A, EN_D, EN_H, EN_S, EN_R };
-static mstate M[FD_NT][FD_NMOD];
-static uint8_t g_any[FD_NT], g_held[FD_NT], g_vel[FD_NT];
-static uint8_t g_far[FD_NT];                            /* the hand or a random source reaches a device of the track no note carries */
-static int64_t g_bar[FD_NT];
+/* 0..7 the tracks, 8..10 the strips (return A, B, the master: part 37, docs/M0-AUDIT.md 248), each its own piece (fd_mm) */
+#define NX (FD_NT + 3)
+static mstate M[NX][FD_NMOD];
+static uint8_t g_any[NX], g_held[NX], g_vel[NX];
+static uint8_t g_far[NX];                               /* the hand or a random source reaches a device of the track no note carries (a strip: none) */
+static int64_t g_bar[NX];
+static const fd_mm *MM(int t) { return t < FD_NT ? &P.t[t].mm : &P.sxm[(t - FD_NT) % 3]; }
 static int g_was_playing;
 
 /* the slots of a track moved (model.c): each one's state goes with it; a slot that receives none starts afresh */
-void mods_slots(const fd_track *k, const int *where)
+void mods_slots(const fd_mm *k, const int *where)
 {
     mstate o[FD_NMOD];
     int t, s;
-    if (k < P.t || k >= P.t + FD_NT)
+    for (t = 0; t < NX && MM(t) != k; t++)
+        ;
+    if (t == NX)
         return;
-    t = (int)(k - P.t);
     memcpy(o, M[t], sizeof o);
     for (s = 0; s < FD_NMOD; s++) {
         memset(&M[t][s], 0, sizeof M[t][s]);
@@ -63,10 +67,10 @@ void mods_reset(void)
 {
     int t, s;
     memset(M, 0, sizeof M), memset(g_any, 0, sizeof g_any), memset(g_held, 0, sizeof g_held), memset(g_vel, 0, sizeof g_vel);
-    for (t = 0; t < FD_NT; t++)
+    for (t = 0; t < NX; t++)
         for (s = 0; s < FD_NMOD; s++)
             M[t][s].rng = 0x9E3779B9u ^ (uint32_t)(t * 131 + s * 7919);
-    for (t = 0; t < FD_NT; t++)
+    for (t = 0; t < NX; t++)
         g_bar[t] = -1;
     g_was_playing = 0;
 }
@@ -222,11 +226,19 @@ static float envelope(mstate *m, const float *v, float dt, int vel, int keys)
     return polar(m->lvl * m->amp * 2 - 1, v, 10, 7);       /* (UP ONLY: the level itself; BOTH WAYS: from -1 at rest to 1 at the top) */
 }
 
-static int any_map(const fd_track *k)
+static int any_map(const fd_mm *k)
 {
     int i;
     for (i = 0; i < k->nmap; i++)
         if (k->map[i].layer == ML_MOD && !(k->map[i].flags & MF_OFF))
+            return 1;
+    return 0;
+}
+static int any_rnd(const fd_mm *k)                      /* a strip's random source mapped (248) */
+{
+    int i;
+    for (i = 0; i < k->nmap; i++)
+        if (k->map[i].layer == ML_RND && !(k->map[i].flags & MF_OFF))
             return 1;
     return 0;
 }
@@ -244,10 +256,10 @@ void mods_tick(int n)
     const int started = Q.playing && !g_was_playing;
     int t, s;
     g_was_playing = Q.playing;
-    for (t = 0; t < FD_NT; t++) {
-        const fd_track *k = &P.t[t];
+    for (t = 0; t < NX; t++) {
+        const fd_mm *k = MM(t);
         int newbar = 0;
-        g_far[t] = (uint8_t)any_far(k);
+        g_far[t] = (uint8_t)(t < FD_NT ? any_far(&P.t[t]) : any_rnd(k));     /* (a strip: its random sources, rolled by its on steps; no expression: 248) */
         if (k->mod[0] == MO_NONE) {
             g_any[t] = g_far[t];
             continue;
@@ -289,7 +301,7 @@ void mods_tick(int n)
 void mods_key(int t, int vel, int held)
 {
     int s;
-    if (t < 0 || t >= FD_NT)
+    if (t < 0 || t >= NX)
         return;
     if (vel > 0) {
         const int after_silence = g_held[t] == 0;
@@ -304,22 +316,24 @@ void mods_key(int t, int vel, int held)
 }
 void mods_hush(int t) { mods_key(t, 0, 0); }
 
-float mods_out(int t, int s) { return t >= 0 && t < FD_NT && s >= 0 && s < FD_NMOD && P.t[t].mod[s] != MO_NONE ? M[t][s].out : 0; }
+float mods_out(int t, int s) { return t >= 0 && t < NX && s >= 0 && s < FD_NMOD && MM(t)->mod[s] != MO_NONE ? M[t][s].out : 0; }
 
 int md_mod(int t, uint32_t inst, float *v, int np)
 {
-    const fd_track *k;
+    const fd_mm *k;
     int i, any = 0;
-    if (t < 0 || t >= FD_NT || !g_any[t] || !inst)
+    if (t < 0 || t >= NX || !g_any[t] || !inst)
         return 0;
-    k = &P.t[t];
+    k = MM(t);
     for (i = 0; i < k->nmap; i++) {
         const fd_map *m = &k->map[i];
         if (m->inst != inst || (m->flags & MF_OFF) || m->param >= np)
             continue;
         if (m->layer == ML_MOD && m->src < FD_NMOD)
             v[m->param] += m->a * M[t][m->src].out, any = 1;
-        else if (g_far[t] && (m->layer == ML_EXP || m->layer == ML_RND) && m_map_far(k, inst)) {   /* the hand and the random sources on a device no note carries (review B6) */
+        else if (g_far[t] && t >= FD_NT && m->layer == ML_RND) {     /* a strip's random source on its own device (248) */
+            v[m->param] += m->a * (m->flags & MF_BI ? 2 * md_far_rnd(t, m->src) - 1 : md_far_rnd(t, m->src)), any = 1;
+        } else if (g_far[t] && t < FD_NT && (m->layer == ML_EXP || m->layer == ML_RND) && m_map_far(&P.t[t], inst)) {   /* the hand and the random sources on a device no note carries (review B6) */
             const float s = m->layer == ML_RND ? (m->flags & MF_BI ? 2 * md_far_rnd(t, m->src) - 1 : md_far_rnd(t, m->src))
                           : m->src == XS_BEND ? 2 * md_expr(t, XS_BEND) - 1 : md_expr(t, m->src);
             v[m->param] += m->a * s, any = 1;
@@ -338,7 +352,7 @@ int mods_view(int t, int s, uint8_t *o)
 {
     const mstate *m;
     memset(o, 0, FD_MOVIEW);
-    if (t < 0 || t >= FD_NT || s < 0 || s >= FD_NMOD || P.t[t].mod[s] == MO_NONE)
+    if (t < 0 || t >= NX || s < 0 || s >= FD_NMOD || MM(t)->mod[s] == MO_NONE)
         return 0;
     m = &M[t][s];
     o[0] = (uint8_t)lroundf((m->out + 1) * 127.5f);

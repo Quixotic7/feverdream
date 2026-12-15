@@ -1,0 +1,40 @@
+# A strip's held step by the track's own code (docs/M0-AUDIT.md 257): the wheel its length, Left/Right its micro
+# timing, Mute mutes it; Plus/Minus and Volume have nothing to change (no note, no velocity) and say so; a press of the
+# wheel opens the Trig page, its SEQ's TRIG, and Back closes it. Track 1's clip behind the strips is never touched
+speech 1
+cc 49 127               # among the returns: return A
+tap 50
+cc 49 0
+said Return A
+step 3                  # step 3 on
+said Step 3 on
+note 18 100             # step 3 held: the wheel a 12th of a step longer, as a track's
+wait 400
+cc 14 1
+said Length: 1.08 steps
+cc 63 127               # Right: micro timing
+cc 63 0
+said Micro timing: +1
+cc 55 127               # Plus: a strip's step has no note
+cc 55 0
+said NO NOTE ON A RETURN
+cc 79 1                 # Volume: no velocity
+said NO VELOCITY ON A RETURN
+cc 88 127               # Mute: the step muted
+cc 88 0
+said Step 3 muted
+tap 3                   # a press of the wheel: the Trig page, its SEQ's TRIG
+said Trig page
+note 18 0
+drew TRIG
+cc 51 127               # Back: closed
+cc 51 0
+nodrew TRIG
+expect trig=0
+expect nn=1
+expect bh=0/0/16/1/0    # the track behind: untouched
+cc 49 127               # on track 1: its clip as it was
+tap 50
+cc 49 0
+expect nn=0
+expect bh=0/0/16/1/0

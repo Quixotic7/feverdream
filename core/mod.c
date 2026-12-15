@@ -14,7 +14,7 @@
 
 static float g_x[FD_NT][XS_N];                          /* what the hand is doing on each track, 0..1; the pitch wheel rests at a half */
 static float g_roll[FD_NT][FD_NSLOT][FD_NRND];           /* each device's random sources as its newest note found them */
-static float g_froll[FD_NT][FD_NRND];                   /* the track's random sources as its newest note found them, for the devices no note carries (review B6) */
+static float g_froll[FD_NT + 3][FD_NRND];               /* the track's random sources as its newest note found them, for the devices no note carries (review B6); FD_NT + s a strip's, by its newest on step (248) */
 static uint8_t g_pre[FD_NT][FD_NSLOT];                   /* its sources were given numbers for a note that has yet to sound (md_late) */
 static uint32_t g_rng;
 static struct { int t; uint32_t inst; const float *roll; float vel; } g_cur;     /* the note md_note was last told of */
@@ -45,7 +45,16 @@ void md_expr_set(int t, int src, float v)
         g_x[t][src] = v < 0 ? 0 : v > 1 ? 1 : v;
 }
 float md_expr(int t, int src) { return t >= 0 && t < FD_NT && src >= 0 && src < XS_N ? g_x[t][src] : 0; }
-float md_far_rnd(int t, int src) { return t >= 0 && t < FD_NT && src >= 0 && src < FD_NRND ? g_froll[t][src] : 0; }
+float md_far_rnd(int t, int src) { return t >= 0 && t < FD_NT + 3 && src >= 0 && src < FD_NRND ? g_froll[t][src] : 0; }
+void md_strip_roll(int s)                               /* a strip's on step: its random sources given new numbers, where any is mapped (part 37; 248) */
+{
+    const fd_mm *k = &P.sxm[s % 3];
+    int i, any = 0;
+    for (i = 0; i < k->nmap && !any; i++)
+        any = k->map[i].layer == ML_RND && !(k->map[i].flags & MF_OFF);
+    for (i = 0; i < FD_NRND && any; i++)
+        g_froll[FD_NT + s % 3][i] = rnd01();
+}
 const float *md_rolled(int t, int slot) { return g_roll[t & (FD_NT - 1)][slot & (FD_NSLOT - 1)]; }
 
 /* a random source as a mapping reads it: 0..1, or both ways about nothing */

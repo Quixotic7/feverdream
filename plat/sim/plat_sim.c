@@ -28,9 +28,11 @@
 #include <string.h>
 
 #include "cmd.h"
+#include "core.h"
 #include "fd.h"
 extern char g_drawn[2048];             /* (core/gfx.c: the small face's words, while g_drawn_on) */
 extern int g_drawn_on;
+extern char g_drawnbig[1024];          /* (core/gfx.c: the large face's words, while g_drawn_on: "drewbig", 273) */
 
 static uint32_t now;
 static uint64_t frames_done;
@@ -45,7 +47,7 @@ static void run(uint32_t n)
 {
     while (n--) {
         uint8_t leds[20][4];
-        char w[160];
+        char w[200];
         now++;
         fd_ui_step(now);
         while (fd_say_take(w, sizeof w)) {
@@ -125,6 +127,12 @@ int main(int argc, char **argv)
         else if (!strcmp(cmd, "press")) { midi(0xA0, 67 + atoi(a), atoi(b)); run(2); }     /* a pad's pressure: press PAD VALUE */
         else if (!strcmp(cmd, "pad")) { midi(atoi(b) ? 0x90 : 0x80, 67 + atoi(a), atoi(b)); run(2); }
         else if (!strcmp(cmd, "speech")) fd_test_speech(atoi(a));
+        else if (!strcmp(cmd, "loopfit")) { const int n = ui_test_loop_fit(); if (n) { printf("FAIL line %d: %d loop lengths meet the corner mark\n", ln, n); fails++; } }     /* (254) */
+        else if (!strcmp(cmd, "listen")) {              /* listen N [click]: N pages hear the host and want it quiet; click: LISTEN was clicked in one just now */
+            extern void fd_listen_set(int listeners, int mute), fd_listen_click(void);
+            fd_listen_set(atoi(a), 1);
+            if (!strcmp(b, "click")) fd_listen_click();
+        }
         else if (!strcmp(cmd, "intro")) {               /* the picture at launch, from its file, starting now; "intro on|off": is it showing? */
             if (!strcmp(a, "on") || !strcmp(a, "off")) { if ((fd_intro_showing() != 0) != !strcmp(a, "on")) { printf("FAIL line %d: the picture at launch is %sshowing\n", ln, fd_intro_showing() ? "" : "not "); fails++; } }
             else if (!fd_intro_file(a)) { printf("FAIL line %d: no picture in %s\n", ln, a); fails++; }
@@ -137,6 +145,23 @@ int main(int argc, char **argv)
                 n += (screen[(i / 128 / 8) * 128 + i % 128] >> ((i / 128) & 7)) & 1;
             if (n < atoi(a)) {
                 printf("FAIL line %d: %d dots lit, fewer than %s\n", ln, n, a);
+                fails++;
+            }
+        } else if (!strcmp(cmd, "drewbig") || !strcmp(cmd, "nodrewbig")) {     /* drewbig WORDS: the screen now shows them, whole, in the large face (273) */
+            const char *want = strstr(line, "drewbig") + 8;
+            char w[120];
+            int had;
+            snprintf(w, sizeof w, "|%s", want);
+            w[strcspn(w, "\r\n#")] = 0;
+            for (char *e = w + strlen(w); e > w && e[-1] == ' '; )
+                *--e = 0;
+            strcat(w, "|");
+            snprintf(g_drawnbig, sizeof g_drawnbig, "|"), snprintf(g_drawn, sizeof g_drawn, "|"), g_drawn_on = 1;
+            fd_frame(screen, now);
+            g_drawn_on = 0;
+            had = strstr(g_drawnbig, w) != 0;
+            if (had != !strcmp(cmd, "drewbig")) {
+                printf("FAIL line %d: %s %s in: %.600s\n", ln, cmd, w, g_drawnbig);
                 fails++;
             }
         } else if (!strcmp(cmd, "drew") || !strcmp(cmd, "nodrew")) {    /* drew WORDS: the screen now shows them, whole, in the small face (nodrew: it does not) */
@@ -225,6 +250,8 @@ int main(int argc, char **argv)
             else if (!strcmp(a, "device")) fd_test_cmd(74, atoi(b) - 1, -1, atoi(c), 0);
             else if (!strcmp(a, "pad")) fd_test_cmd(35, atoi(b) - 1, -1, atoi(c) - 1, 0);
             else if (!strcmp(a, "key")) fd_test_cmd(FC_PAD, atoi(b) - 1, -1, atoi(c), 100);
+            else if (!strcmp(a, "trigger") || !strcmp(a, "gate") || !strcmp(a, "toggle"))      /* page gate T C: clip C of T (from 1; 9 to 11 return A, B, the master) set to that MODE, as the page's MODE list sets it (275) */
+                fd_test_cmd(FC_CLIP_LAUNCH, atoi(b) - 1, atoi(c) - 1, 0, a[0] == 't' && a[1] == 'r' ? CM_TRIGGER : a[0] == 'g' ? CM_GATE : CM_TOGGLE);
             else if (!strcmp(a, "mfxdel")) fd_test_cmd(FC_MIDI_FX, atoi(b) - 1, -1, 0, atoi(c) - 1);      /* page mfxdel T PLACE: the page takes the MIDI effect at that place out (from 1) */      /* page key T NOTE: a key played on the page's keyboard into track T */
             run(40);
         } else if (!strcmp(cmd, "rgb")) {               /* a light given an exact colour: rgb note 68 RRGGBB (in sixteens) */

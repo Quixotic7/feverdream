@@ -1,0 +1,44 @@
+# A strip's random sources on the Move (part 37; docs/M0-AUDIT.md 248): Shift and a press of an effect opens its list, as a
+# track's (264); MACRO MAP maps it to the macros, RANDOM to the random sources, which its on steps give new numbers
+speech 1
+cc 49 127               # among the returns: return A, on DELAY
+tap 50
+cc 49 0
+said Return A. Delay, Mix
+cc 49 127               # Shift and a press: the effect's list, as a track's (264); MACRO MAP
+wait 50
+tap 3
+wait 50
+cc 49 0
+said DELAY
+cc 14 1
+cc 14 1
+cc 14 1
+cc 14 1
+cc 14 1
+cc 14 1
+cc 14 1
+tap 3
+said Mapping MACRO 1, on Delay
+tap 51                  # Back: mapping ends; Back again: out to the chain; the list again, RANDOM
+tap 51
+cc 49 127               # Shift and a press: the effect's list, as a track's (264); RANDOM
+wait 50
+tap 3
+wait 50
+cc 49 0
+said DELAY
+cc 14 1
+cc 14 1
+cc 14 1
+cc 14 1
+cc 14 1
+tap 3
+said Mapping, Delay. Each knob sets how far its value follows RANDOM 1
+drew FOLLOW: RANDOM 1    # the mapping screen shows the random source (251)
+note 1 127              # FEEDBACK follows RANDOM 1 by 20 percent
+cc 72 10
+note 1 0
+said Delay Feedback follows RANDOM 1 by 20 percent
+tap 51
+expect mapv=0

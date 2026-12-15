@@ -9,7 +9,9 @@
  *     3  send me the whole project again
  *     4  the project as a file, please: the rest is a word saying why, given back with it
  *     5  open this project: a length byte and a word saying why, a length byte and the file's name, then its text
- *     6  let me hear what the host plays: a byte, 1 yes or 0 no; a byte, 1 the host plays on too. Said again every second
+ *     6  let me hear what the host plays: a byte, 1 yes or 0 no; a byte, 1 the host plays on too; a byte, 1 its LISTEN was
+ *        clicked just now (without it the host is not quiet, if it was launched or given its own sound back since the last
+ *        click: docs/M0-AUDIT.md 213). Said again every second
  *        while it listens: a listener not heard from for six seconds is let go (docs/M0-AUDIT.md 59). A page says it
  *        from its player's report, which a hidden page still gets on time, so six seconds is five beats missed
  *     8  the effects' pictures on my screen: a count byte, then each one's slot (two bytes) and size (four), as the
@@ -24,7 +26,7 @@
  *        where the host gives serve_host.leave (the Move); a desk host does nothing with it
  *
  *   to a client
- *     129  hello: a line of JSON (the host's name, the protocol's number, the lists of names the page needs)
+ *     129  hello: a line of JSON (the host's name, the protocol's number, which launch of the host this is, the lists of names the page needs)
  *     130  the whole project: its revision (four bytes), then its file's text
  *     131  what changed: a delta's text (core/store.c)
  *     132  what moves, about thirty times a second: see w_tele in core/view.c
@@ -34,6 +36,8 @@
  *     136  the catalog: every kind of device there is, as JSON (core/registry.c). Sent once, after hello
  *     139  the projects kept on the host, as a line of JSON (core/app.c fd_proj_page): the open one, every one, and how the
  *          last thing asked of them went
+ *     141  stop listening: the player gave the host its own sound back (settings, SOUND OUT). Nothing more is sent until
+ *          LISTEN is clicked again
  *     140  bytes for the page's FM-1 (11), in the Wi-Fi build's framing: to the page whose FM-1 plays the host
  *     137  sound: the number of this piece (four bytes), its frames (two), 44100 (four), then that many frames of two
  *          16-bit channels, least significant byte first. Twenty milliseconds a piece, to those that asked (6)
@@ -53,6 +57,7 @@
 #include <strings.h>
 #include <sys/stat.h>
 #include <time.h>
+#include <unistd.h>
 
 #include "cmd.h"
 #include "core.h"
@@ -69,7 +74,7 @@ void d_trash_release(void);
 #define TICK_MS 33
 #define SLOW (512 * 1024)       /* a client this far behind is sent no telemetry until it catches up */
 
-typedef struct { int on, fresh; int16_t t, c, wa, wb; int listen, spk; long heard; uint32_t lseq; int nfx, fxs[FD_TELE_FX], fxn[FD_TELE_FX]; } client;     /* nfx..: the effects' pictures on its screen (8) */     /* listen: it hears the host's output; spk: and wants the host to go on playing; heard: when it last said so */
+typedef struct { int on, fresh; int16_t t, c, wa, wb; int listen, spk; long heard; uint32_t lseq; int nfx, fxs[FD_TELE_FX], fxn[FD_TELE_FX], fxt; } client;     /* fxt: a strip the page has chosen, FD_PT_STRIP, or -1 (240) */     /* nfx..: the effects' pictures on its screen (8) */     /* listen: it hears the host's output; spk: and wants the host to go on playing; heard: when it last said so */
 static client K[MAXC];
 static serve_host H;
 static pthread_t g_thread;
@@ -119,11 +124,12 @@ static int addstr(char *out, int at, int cap, const char *s)
     }
     return at;
 }
+static unsigned g_launch;                               /* which launch of the host this is: a page that was listening knows a relaunch from a link lost for a moment */
 static void hello(int cl)
 {
     static char j[8192];
     int at;
-    at = snprintf(j, sizeof j, "{\"feverdream\":1,\"proto\":%d,\"host\":\"%s\",\"rev\":%u,\"trignames\":\"", PROTO, H.name, (unsigned)g_copyrev);      /* the lists below are fixed tables: nothing of the engine's is read */
+    at = snprintf(j, sizeof j, "{\"feverdream\":1,\"proto\":%d,\"host\":\"%s\",\"rev\":%u,\"run\":%u,\"trignames\":\"", PROTO, H.name, (unsigned)g_copyrev, g_launch);      /* the lists below are fixed tables: nothing of the engine's is read */
     at = addstr(j, at, sizeof j, w_trignames());
     at += snprintf(j + at, sizeof j - (size_t)at, "\",\"fninfo\":\"");
     at = addstr(j, at, sizeof j, w_fninfo());
@@ -261,7 +267,14 @@ static void listen_pump(void)
 {
     static uint8_t msg[10 + LISTEN_FRAMES * 4];
     const long now = now_ms();
+    static int drops;
     int i, any = 0, gone = 0;
+    if (fd_listen_drops() != drops) {                   /* MOVE chosen on the Move: every page stops (docs/M0-AUDIT.md 215) */
+        drops = fd_listen_drops();
+        for (i = 0; i < MAXC; i++)
+            if (K[i].on && K[i].listen)
+                K[i].listen = 0, gone = 1, put(i, 141, "", 0);
+    }
     for (i = 0; i < MAXC; i++)
         if (K[i].on && K[i].listen) {
             if (now - K[i].heard > 6000)
@@ -347,6 +360,7 @@ static void on_message(int cl, const uint8_t *d, int n)
             K[cl].fxs[i] = s, K[cl].fxn[i] = z;
         }
         K[cl].nfx = i;
+        K[cl].fxt = 2 + m * 6 < n ? (int8_t)d[2 + m * 6] : -1;      /* (after them, a strip chosen in the page: its pictures and its locked values are its, 240) */
         break;
     }
     case 7:
@@ -363,6 +377,8 @@ static void on_message(int cl, const uint8_t *d, int n)
             if (on && !K[cl].listen)
                 K[cl].lseq = 0;
             K[cl].listen = on, K[cl].spk = spk, K[cl].heard = now_ms();
+            if (on && n >= 4 && d[3])
+                fd_listen_click();
             if (changed)
                 listen_count();
         }
@@ -466,7 +482,7 @@ static void tick(void)
         if (K[i].on && !K[i].fresh && net_backlog(i) < SLOW && (tj[i].done || !tj[i].out)) {
             memset(&tj[i], 0, sizeof tj[i]);
             tj[i].kind = XJ_TELE, tj[i].t = K[i].t, tj[i].c = K[i].c, tj[i].wa = K[i].wa, tj[i].wb = K[i].wb, tj[i].load = H.load ? H.load() : -1, tj[i].out = buf[i], tj[i].cap = (int)sizeof buf[i];
-            tj[i].nfx = K[i].nfx, memcpy(tj[i].fxs, K[i].fxs, sizeof tj[i].fxs), memcpy(tj[i].fxn, K[i].fxn, sizeof tj[i].fxn);
+            tj[i].fxt = K[i].fxt, tj[i].nfx = K[i].nfx, memcpy(tj[i].fxs, K[i].fxs, sizeof tj[i].fxs), memcpy(tj[i].fxn, K[i].fxn, sizeof tj[i].fxn);
             if (fd_post(&tj[i]))
                 last = i;
             else
@@ -478,7 +494,7 @@ static void tick(void)
                 x_view_asker(1);
                 if (K[i].on && tj[i].n > 0) {
                     const int safe = d_trash_hold();    /* (and nothing put by is freed meanwhile, whatever else goes wrong; not to be had: no pictures this time) */
-                    tj[i].n += w_tele_fx(tj[i].t, safe ? tj[i].nfx : 0, tj[i].fxs, tj[i].fxn, tj[i].out + tj[i].n, tj[i].cap - tj[i].n);
+                    tj[i].n += w_tele_fx(K[i].fxt >= FD_PT_STRIP(0) ? K[i].fxt : tj[i].t, safe ? tj[i].nfx : 0, tj[i].fxs, tj[i].fxn, tj[i].out + tj[i].n, tj[i].cap - tj[i].n);
                     if (safe)
                         d_trash_release();
                 }
@@ -640,6 +656,7 @@ int serve_start(const serve_host *h, const char *addr, int port, const char *www
 {
     static const net_cb cb = { on_open, on_message, on_close, on_about, on_file, on_made, on_post };
     H = *h;
+    g_launch = (unsigned)time(0) * 1000u + (unsigned)getpid() % 1000u;
     if (!net_start(addr, port, www, &cb))
         return 0;
     g_run = 1;

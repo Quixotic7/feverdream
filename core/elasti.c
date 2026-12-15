@@ -188,7 +188,7 @@ void el_setup(void)
         fd_param *p = &EL_PAR[EL_MOD0 + i];
         const int k = i % 3, slot = i / 3 + 1;
         snprintf(EL_LABEL[i], sizeof EL_LABEL[i], "%s %d", LAB[k], slot), snprintf(EL_NAME[i], sizeof EL_NAME[i], "Mod %d %s", slot, SAY[k]);
-        p->id = (uint8_t)(EL_MOD0 + i), p->name = EL_NAME[i], p->label = EL_LABEL[i], p->picto = PIC_BAR, p->flags = 0;
+        p->id = (uint8_t)(EL_MOD0 + i), p->name = EL_NAME[i], p->label = EL_LABEL[i], p->picto = k == 0 ? PIC_RT_OUT : PIC_RT_IN, p->flags = 0;      /* (the signs WAVES draws for its matrix) */
         if (k == 0)
             p->kind = K_INT, p->min = 0, p->max = 11, p->def = 0, p->choices = W_MSRC;
         else if (k == 1)

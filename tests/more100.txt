@@ -45,7 +45,7 @@ wait 1200
 cc 49 127               # the settings: a count-in, the clock out, and where the page is
 step 2
 cc 49 0
-cc 14 4
+cc 14 5
 said Count in: off
 tap 3
 said Count in: 1 bar
@@ -55,7 +55,7 @@ cc 71 6
 said Clock out: on
 wait 300
 shot m4-settings
-cc 14 2
+cc 14 3
 said Page: this one serves no page
 tap 3
 expect toast=NO PAGE/HERE

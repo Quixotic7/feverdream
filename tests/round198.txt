@@ -1,0 +1,101 @@
+# Round 2 of the Move's screen (docs/mockups/move-screen parts 10 to 12; docs/M0-AUDIT.md 198 to 200): EVIL GENIUS's
+# front and its OWN page clear of the header; a return's page icon, number and strip in place of its row of boxes.
+speech 1
+tap 42                  # track 2, a synth: EVIL GENIUS
+cc 49 127
+step 7
+cc 49 0
+cc 14 11
+tap 3
+said EVIL GENIUS IN ITS PLACE
+wait 1300
+tap 3
+cc 14 127               # its front item
+said Evil Genius, sound, INIT
+wait 800
+drew EVIL GENIUS
+shot ra0-evil-front
+pad 8 110               # it laughs; the new note's bolt comes from under the computer, where that stands now
+wait 120
+shot ra1-evil-laugh
+wait 300
+tap 85                  # with Play: the beat's light under the screens
+wait 700
+shot ra2-evil-play
+tap 85
+pad 8 0
+cc 14 1                 # PAL 1: WAVE to OWN, the eighth of its list, then its steps
+wait 700
+cc 72 42
+wait 100
+said own shape
+cc 14 1
+cc 14 127
+wait 100
+shot ra3-own-strip      # the strip over the foot of the large name
+wait 1500
+hold 3 200
+cc 72 3                 # step 3 held, knob 2: LOOP from step 2, the flag
+said Loop: from step 2
+wait 1500
+drew EVIL GENIUS
+drew PAL 1
+shot ra4-own
+step 3
+tap 51
+wait 1200
+tap 50                  # Session Mode, return A: a strip now (docs/M0-AUDIT.md 227); in its chain COMP is added, two pages
+cc 14 6
+said Return A. Delay, Mix
+wait 1300
+shot rb0-delay
+tap 3
+cc 14 1
+said Add an effect
+tap 3
+cc 14 3
+said COMP
+tap 3
+said COMP ADDED
+wait 1300
+tap 3                   # into COMP's pages: the page's icon and its number
+said page 1 of 2
+wait 300
+drew 1
+shot rb1-comp
+cc 14 1                 # the wheel: its second page, and the strip
+said page 2 of 2
+wait 100
+drew 2
+shot rb2-strip
+wait 700                # .. which goes after 600 ms
+shot rb3-after
+cc 14 1                 # past the last page: it stays, and the strip says so
+wait 100
+shot rb4-end
+wait 700
+tap 51                  # out of its pages, and of the chain
+tap 51
+wait 300
+cc 14 127               # SEND B, the mixer's fifth page: the icon and its number in the mixer's bar (docs/M0-AUDIT.md 207)
+said SEND B
+wait 1300
+drew MIXER: SEND B
+drew 5
+shot rb6-mixer
+cc 14 127
+cc 14 127
+cc 14 127
+wait 1300
+drew MIXER: LEVEL
+drew 2
+shot rb7-level
+cc 14 127
+wait 1300
+nodrew MIXER: TRACK 2    # TRACK draws its own line now, with no lit bar (docs/mockups/move-screen 30; docs/M0-AUDIT.md 226)
+shot rb8-track
+cc 14 127               # CLIP, the page before them: no number
+wait 1300
+nodrew MIXER: TRACK 2
+shot rb9-clip
+tap 50

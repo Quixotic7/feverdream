@@ -1,0 +1,60 @@
+# A strip sequences as a track does: its steps on and off, its SEQ first in its chain, a held step's LENGTH, NUDGE and CHANCE (docs/mockups/move-screen part 37; docs/M0-AUDIT.md 243)
+speech 1
+cc 49 127               # among the returns: return A, on its first effect
+tap 50
+cc 49 0
+said Return A. Delay, Mix
+cc 14 127               # a turn left: its SEQ, first in the chain
+said Sequencer, 2 of 4
+tap 3                   # into it: its TRIG page, as a track's SEQ
+said Sequencer, TRIG, page 1 of 2
+wait 1300
+drew LENGTH
+drew CHANCE
+step 3                  # a click: the step on, white
+said Step 3 on
+led note 18 120
+note 0 127              # knob 1 with no step held: says to hold one
+cc 71 1
+cc 71 1
+note 0 0
+said Hold a step to set its Note Length
+hold 3 100              # step 3 held: knob 3 its CHANCE, down a step
+note 2 127
+cc 73 127
+cc 73 127
+said Chance: 98%
+note 2 0
+note 0 127               # knob 1 touched: its LENGTH card, whole, still with two decimals and STEPS under it (253)
+wait 50
+drew 1.00
+drew STEPS
+nodrew 1STEPS
+note 0 0
+cc 14 1                 # the wheel: its LENGTH, a twelfth of a step, as a track's (the track's code, 257)
+said Length: 1.08 steps
+note 0 127               # knob 1 touched: 1.08, STEPS under it (253)
+wait 50
+drew 1.08
+drew STEPS
+note 0 0
+cc 63 127               # Right: its NUDGE
+cc 63 0
+said Micro timing: +1
+note 18 0
+led note 18 120         # a held step let go stays on
+hold 5 100              # an off step held and the wheel turned: nothing to lengthen, as a track's (257)
+cc 14 1
+nosaid Length
+note 20 0
+cc 14 1                 # its CLIP page: SPEED, LOOP LEN, DIRECTION
+said Sequencer, CLIP, page 2 of 2
+note 1 127              # LOOP LEN down a step
+cc 72 127
+cc 72 127
+note 1 0
+said Loop Length: 15 steps
+tap 51                  # Back: the chain
+said Sequencer, 2 of 4
+tap 51
+tap 50

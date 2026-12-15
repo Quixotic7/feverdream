@@ -269,6 +269,12 @@ static void session(void)
     C(FC_ARR_EDIT, 2, -1, 416, 7, 0, 0);
     C(FC_ARR_GRID, -1, -1, 2, 3, 0, 0);                 /* .. the arrange view's GRID and zoom (audit 183) */
     C(FC_TRACK_ARM, 2, -1, 1, 0, 0, 0);                 /* .. a track armed as well (docs/mockups/arm/NOTES.md) */
+    C(FC_STRIP_FX, -1, -1, 0, 0, IN_LOFI, 0);           /* .. an effect in return A's second place, and DRIVE on the master (docs/M0-AUDIT.md 227) */
+    C(FC_STRIP_FX, -1, -1, 2, 0, IN_DRIVE, 0);
+    C(FC_SCLIP, -1, -1, 1, 3, 24, 0);                   /* .. return B's clip 1 made 24 steps, a lock of its level on step 3 (docs/M0-AUDIT.md 230) */
+    cmd(FC_SLOCK, -1, -1, DV_SMIX0 + 1, -1, 1, 2, 0, 0.25f, 0, 0, 0);
+    C(FC_SSTEP, -1, -1, 1, 5, 0, 1);                    /* .. its step 6 put on, and its chance 50 (docs/M0-AUDIT.md 242) */
+    C(FC_SSTEP, -1, -1, 1, 5, 3, 50);
     C(FC_ARR_VIEW, 1, -1, 0, 0, 0, 0);                  /* .. and how a track's lanes show: shown, PAN too, LEVEL taller */
     C(FC_ARR_VIEW, 1, -1, 1, 1, 1, 0);
     C(FC_ARR_VIEW, 1, -1, 2, 0, 36, 0);
@@ -331,7 +337,7 @@ int main(void)
         seen[L[i].k.op] = 1;
     why[0] = 0;
     for (i = 0; i < FC_END; i++)
-        if (fd_cmd_name(i) && !seen[i] && i != FC_NOP && i != FC_PROJECT_DEMO && i != FC_PROJECT_LOAD && i != FC_UNDO && i != FC_ARR_SEEK && i != FC_ARR_REC)
+        if (fd_cmd_name(i) && !seen[i] && i != FC_NOP && i != FC_PROJECT_DEMO && i != FC_PROJECT_LOAD && i != FC_UNDO && i != FC_ARR_SEEK && i != FC_ARR_REC && i != FC_LOCK_CARRY)     /* (LOCK_CARRY is kept as the PARAM_SET it becomes: 266) */
             missing++, snprintf(why + strlen(why), sizeof why - strlen(why), "%s ", fd_cmd_name(i));
     snprintf(why + strlen(why), sizeof why - strlen(why), "%d commands, project %zu bytes, revision %u", nl, na, rev_a);
     ok("the session reaches every command that changes the project", !missing && nl > 200, why);
@@ -391,7 +397,7 @@ int main(void)
         fd_dirty dirt;
         w_init();
         t0 = text(&n0), rev = fd_rev();
-        bad += cmd(FC_NOTE_TOGGLE, 9, 0, -1, -1, 0, 60, 0, 0, 0, 0, &r) || !r.err[0];
+        bad += cmd(FC_NOTE_TOGGLE, FD_NT + 3, 0, -1, -1, 0, 60, 0, 0, 0, 0, &r) || !r.err[0];     /* (past the strips: 8 + s is a strip's address since 266) */
         bad += cmd(FC_NOTE_TOGGLE, 0, 99, -1, -1, 0, 60, 0, 0, 0, 0, &r) || !r.err[0];
         bad += cmd(FC_NOTE_TOGGLE, 0, 0, -1, -1, 4000, 60, 0, 0, 0, 0, &r) || !r.err[0];
         bad += cmd(FC_ENGINE, 0, -1, -1, -1, EN_FM, 0, 0, 0, 0, 0, &r) || !r.err[0];          /* track 1 is a kit */
@@ -549,11 +555,11 @@ int main(void)
         C(FC_PROJECT_NEW, -1, -1, 0, 0, 0, 0);
         r1 = cmd(FC_RETURN_SET, -1, -1, -1, -1, 0, FD_RET_INS + IN_ECF + 1, 0, 0, 0, 0, &r);     /* return A: CAT VERB */
         n = r_list(&P, -1, in, 4), ida = P.id_fx[0];
-        listed = n == 3 && in[0].ty == verb && in[0].role == RL_FX && in[0].at == 0 && in[0].id == ida && ida && in[0].p == P.retp[0] && in[0].np == FD_INSP && in[1].ty == r_type(DT_REVERB) && in[2].ty == r_type(DT_MASTER);
+        listed = n == 3 && in[0].ty == verb && in[0].role == RL_FX && in[0].at == 0 && in[0].id == ida && ida && in[0].p == P.retp[0] && in[0].np == FD_INSP && in[1].ty == r_type_ins(IN_REVERB) && in[2].ty == r_type(DT_MASTER);     /* (return B the chain's REVERB since part 35: 233) */
         bad += !(P.retp[0][2] == 1.0f && P.retp[0][0] == verb->dev->par[0].def);       /* its MIX came in full; the rest as a new one has them */
         rev = fd_rev();
         r2 = cmd(FC_RETURN_SET, -1, -1, -1, -1, 0, FD_RET_INS + 200, 0, 0, 0, 0, &r), snprintf(w1, sizeof w1, "%s", r.err);
-        r3 = cmd(FC_RETURN_SET, -1, -1, -1, -1, 0, 1, 0, 0, 0, 0, &r), snprintf(w2, sizeof w2, "%s", r.err);       /* the reverb is return B's */
+        r3 = cmd(FC_RETURN_SET, -1, -1, -1, -1, 0, -1, 0, 0, 0, 0, &r), snprintf(w2, sizeof w2, "%s", r.err);      /* no such one */
         r4 = cmd(FC_RETURN_SET, -1, -1, -1, -1, 0, FD_RET_INS, 0, 0, 0, 0, &r), snprintf(w3, sizeof w3, "%s", r.err);      /* 16 + IN_NONE: no effect at all */
         bad += fd_rev() != rev || P.id_fx[0] != ida;
         snprintf(d, sizeof d, "CAT VERB on return A: %d devices listed for the project, the first of type %d at %d with %d values of its own; refused: \"%s\", \"%s\", \"%s\"",
@@ -589,14 +595,14 @@ int main(void)
 
         r1 = cmd(FC_RETURN_SET, -1, -1, -1, -1, 0, FD_RET_INS + IN_DRIVE, 0, 0, 0, 0, &r);      /* one of the engine's own, with a MIX: full */
         bad = !(r1 && P.ret_ins[0] == IN_DRIVE && P.retp[0][2] == 1.0f && P.id_fx[0] != ida);
-        r1 = cmd(FC_RETURN_SET, -1, -1, -1, -1, 0, FD_RET_INS + IN_DELAY, 0, 0, 0, 0, &r);      /* the engine's delay as a chain has it: only its echoes here, at no gain */
-        bad += !(r1 && P.retp[0][4] == 0.8f);
-        r1 = cmd(FC_RETURN_SET, -1, -1, -1, -1, 1, 0, 0, 0, 0, 0, &r);                           /* return B back to the delay of the three: nobody holds it */
-        r2 = cmd(FC_RETURN_SET, -1, -1, -1, -1, 0, 0, 0, 0, 0, 0, &r), snprintf(w4, sizeof w4, "%s", r.err);     /* .. and now return A may not */
-        r3 = cmd(FC_RETURN_SET, -1, -1, -1, -1, 0, 1, 0, 0, 0, 0, &r);                           /* the reverb it may */
+        r1 = cmd(FC_RETURN_SET, -1, -1, -1, -1, 0, FD_RET_INS + IN_DELAY, 0, 0, 0, 0, &r);      /* the chain's delay: fully wet, as on every return since part 35 (233) */
+        bad += !(r1 && P.retp[0][4] == 1.0f);
+        r1 = cmd(FC_RETURN_SET, -1, -1, -1, -1, 1, 0, 0, 0, 0, 0, &r);                           /* the page's old list's delay, on B: the chain's, fully wet */
+        r2 = cmd(FC_RETURN_SET, -1, -1, -1, -1, 0, 0, 0, 0, 0, 0, &r), snprintf(w4, sizeof w4, "%s", r.err);     /* .. and on A too: both may hold the same */
+        r3 = cmd(FC_RETURN_SET, -1, -1, -1, -1, 0, 1, 0, 0, 0, 0, &r);                           /* the reverb of that list */
         n = r_list(&P, -1, in, 4);
-        snprintf(d, sizeof d, "after DRIVE and the chain's DELAY on A: B takes the delay of the three; A is refused it (\"%s\") and takes the reverb: the returns hold %d and %d of the three, and no chain's kind (%d, %d)", w4, P.ret[0], P.ret[1], P.ret_ins[0], P.ret_ins[1]);
-        ok("the three of a return's own come back as before, one of each", !bad && r1 && !r2 && r3 && n == 3 && in[0].ty == r_type(DT_REVERB) && in[1].ty == r_type(DT_DELAY) && in[0].p == P.fx && !P.ret_ins[0] && !P.ret_ins[1] && P.ret[0] == 1 && P.ret[1] == 0, d);
+        snprintf(d, sizeof d, "the old list's delay on B, then on A (%s), then its reverb on A: the returns hold the chain's %d and %d, %s fully wet", r2 ? "taken" : w4, P.ret_ins[0], P.ret_ins[1], P.retp[0][4] == 1 && P.retp[1][4] == 1 ? "both" : "NOT");
+        ok("the page's old three are the chain's DELAY, REVERB and CHORUS on a return, fully wet; both returns may hold the same", !bad && r1 && r2 && r3 && n == 3 && in[0].ty == r_type_ins(IN_REVERB) && in[1].ty == r_type_ins(IN_DELAY) && P.ret_ins[0] == IN_REVERB && P.ret_ins[1] == IN_DELAY && P.retp[0][4] == 1 && P.retp[1][4] == 1, d);
 
         for (i = 0; i < r_type_n(); i++)                /* the budget: a kind that costs more than the delay it would take the place of on return B */
             if (r_type_at(i)->category == CAT_FX && r_type_at(i)->cost > r_type(DT_DELAY)->cost && heavy < 0)
@@ -607,6 +613,86 @@ int main(void)
         rm_budget(0);
         snprintf(d, sizeof d, "with no room left, %s on return B: \"%s\"; CRUSH, which costs what the delay there did: %s", dev_insert(heavy)->name, w1, r2 ? "taken" : "refused");
         ok("a return's effect is counted in what the project costs, and refused when there is no room", heavy > 0 && !r1 && !strncmp(w1, "More than", 9) && r2 && P.ret_ins[1] == IN_CRUSH, d);
+    }
+
+    {   /* a clip copied onto another track: each lock onto the same kind of device there, or dropped (docs/M0-AUDIT.md 261) */
+        char d[200];
+        uint32_t dl4, ch4, dl5, rv5;
+        const fd_lock *l;
+        int r1;
+        m_project_blank(&P);
+        C(FC_TRACK_TYPE, 4, -1, 0, 0, 0, 0);
+        C(FC_TRACK_TYPE, 5, -1, 0, 0, 0, 0);
+        C(FC_INSERT_ADD, 4, -1, -1, IN_DELAY, 0, 0);      /* track 5: DELAY, CHORUS */
+        C(FC_INSERT_ADD, 4, -1, -1, IN_CHORUS, 0, 0);
+        C(FC_INSERT_ADD, 5, -1, -1, IN_REVERB, 0, 0);     /* track 6: REVERB, DELAY: its first DELAY, no CHORUS */
+        C(FC_INSERT_ADD, 5, -1, -1, IN_DELAY, 0, 0);
+        dl4 = P.t[4].id_ins[0], ch4 = P.t[4].id_ins[1], rv5 = P.t[5].id_ins[0], dl5 = P.t[5].id_ins[1];
+        cmd(FC_PARAM_SET, 4, 0, -1, -1, 1, 2, (int)dl4, 0.25f, 0, 0, &r);      /* step 3: the DELAY's value 1, the CHORUS's value 0 */
+        cmd(FC_PARAM_SET, 4, 0, -1, -1, 0, 2, (int)ch4, 0.75f, 0, 0, &r);
+        r1 = cmd(FC_CLIP_COPY, 4, 0, -1, -1, 5, 3, 0, 0, 0, 0, &r);
+        l = m_lock_get(&P.t[5].clip[3], 2, dl5, 1);
+        snprintf(d, sizeof d, "source %d locks; copied: %d, %d dropped, the DELAY's on track 6's DELAY at %.2f, none on its REVERB", P.t[4].clip[0].nl, P.t[5].clip[3].nl, r.result, l ? (double)l->v : -1.0);
+        ok("a clip copied to another track carries each lock to the same kind of device there, and drops the rest", r1 && P.t[4].clip[0].nl == 2 && P.t[5].clip[3].nl == 1 && r.result == 1 && l && l->v == 0.25f && !m_lock_get(&P.t[5].clip[3], 2, rv5, 1), d);
+        r1 = cmd(FC_CLIP_COPY, 4, 0, -1, -1, 4, 5, 0, 0, 0, 0, &r);      /* onto the same track: as it is */
+        ok("a clip copied on its own track keeps its locks as they are", r1 && P.t[4].clip[5].nl == 2 && m_lock_get(&P.t[4].clip[5], 2, ch4, 0), "");
+    }
+
+    {   /* an effect copied and pasted between tracks and the returns and the master: one path, the track's (docs/M0-AUDIT.md 264) */
+        char d[240], *txt;
+        size_t tn = 0;
+        int r1, r2, r3, k0, nb, nm;
+        m_project_blank(&P);
+        C(FC_TRACK_TYPE, 2, -1, 0, 0, 0, 0);
+        k0 = m_sx_kind(&P, 0, 0);                       /* return A's first effect, a value changed */
+        P.retp[0][1] = 0.33f;
+        txt = st_preset_text(&P, FD_NT + 0, 0, 0, "A FX", &tn);
+        nb = m_sx_n(&P, 1);
+        r1 = txt && cmd(FC_PRESET_LOAD, FD_NT + 1, -1, -1, -1, -1, 0, 0, 0, txt, (int)tn, &r);       /* onto return B: one more effect, of that kind, that value */
+        snprintf(d, sizeof d, "return A's %s onto return B: %s, B has %d effects (was %d), the last %s at %.2f", dev_insert(k0)->name, r1 ? "taken" : r.err, m_sx_n(&P, 1), nb,
+                 m_sx_n(&P, 1) > nb ? dev_insert(m_sx_kind(&P, 1, m_sx_n(&P, 1) - 1))->name : "-", m_sx_n(&P, 1) > nb ? (double)P.xp[1][m_sx_n(&P, 1) - 1][1] : -1.0);
+        ok("a return's effect copied pastes onto another return as the same effect, with its values", r1 && m_sx_n(&P, 1) == nb + 1 && m_sx_kind(&P, 1, nb) == k0 && P.xp[1][nb][1] == 0.33f, d);
+        r2 = txt && cmd(FC_PRESET_LOAD, 2, -1, -1, -1, -1, 0, 0, 0, txt, (int)tn, &r);               /* onto track 3: the same effect, at the end of its chain */
+        ok("a return's effect pastes onto a track as the same effect", r2 && m_insert_n(&P.t[2]) == 1 && P.t[2].ins[0] == k0 && P.t[2].insp[0][1] == 0.33f, "");
+        free(txt);
+        C(FC_INSERT_ADD, 2, -1, -1, IN_CHORUS, 0, 0);    /* a track's CHORUS, onto the master */
+        P.t[2].insp[1][0] = 0.6f;
+        txt = st_preset_text(&P, 2, 1, 0, "CH", &tn);
+        nm = m_sx_n(&P, 2);
+        r3 = txt && cmd(FC_PRESET_LOAD, FD_NT + 2, -1, -1, -1, -1, 0, 0, 0, txt, (int)tn, &r);
+        ok("a track's effect pastes onto the master as the same effect", r3 && m_sx_n(&P, 2) == nm + 1 && m_sx_kind(&P, 2, nm) == IN_CHORUS && P.xp[2][nm][0] == 0.6f, r3 ? "" : r.err);
+        free(txt);
+        txt = st_preset_text(&P, 2, -1, 0, "SYN", &tn);   /* a track's instrument, offered to return A: refused in words */
+        r1 = txt && cmd(FC_PRESET_LOAD, FD_NT + 0, -1, -1, -1, -1, 0, 0, 0, txt, (int)tn, &r);
+        snprintf(d, sizeof d, "\"%s\"", r.err);
+        ok("an instrument offered to a return is refused, and says why", txt && !r1 && strstr(r.err, "no instrument"), d);
+        free(txt);
+    }
+
+    {   /* a mute is no step lock (the owner: "Mutes should only be available as an arranger lane", docs/M0-AUDIT.md 265) */
+        static fd_project back;
+        char d[200], *t2;
+        size_t n2 = 0;
+        int r1, r2, r3, kept = 0;
+        m_project_blank(&P);
+        C(FC_TRACK_TYPE, 1, -1, 0, 0, 0, 0);
+        m_lock_set(&P.t[1].clip[0], 3, P.t[1].id_mix, MX_LMUTE, 1.0f);      /* an old file's: a track's mute lock and a return's */
+        m_lock_set(&P.t[1].clip[0], 4, P.t[1].id_mix, MX_LEVEL, 0.5f);
+        m_lock_set(&P.sclip[0][0], 5, SX_MIX_INST(0), 3, 1.0f);
+        m_lock_set(&P.sclip[0][0], 6, SX_MIX_INST(0), 0, 0.5f);
+        P.sclip[0][0].used = 1;
+        t2 = st_to_text(&P, &n2);
+        memset(&back, 0, sizeof back);
+        r1 = t2 && st_from_text(&back, t2, n2);
+        kept = !!m_lock_get(&back.t[1].clip[0], 3, back.t[1].id_mix, MX_LMUTE) + !!m_lock_get(&back.sclip[0][0], 5, SX_MIX_INST(0), 3);
+        snprintf(d, sizeof d, "read back: track 2 %d locks, return A %d locks, %d mute locks kept", back.t[1].clip[0].nl, back.sclip[0][0].nl, kept);
+        ok("an old file's mute locks, a track's and a return's, are dropped as it is read; its other locks stay", r1 && !kept && back.t[1].clip[0].nl == 1 && back.sclip[0][0].nl == 1, d);
+        free(t2);
+        r1 = cmd(FC_PARAM_SET, 1, 0, DV_MIX, -1, MX_LMUTE, 7, 0, 1.0f, 0, 0, &r);
+        r2 = cmd(FC_SLOCK, -1, -1, DV_SMIX0, -1, 0, 7, 3, 1.0f, 0, 0, &r);
+        r3 = cmd(FC_PARAM_SET, FD_NT, 0, -1, -1, 3, 7, (int)SX_MIX_INST(0), 1.0f, 0, 0, &r);
+        snprintf(d, sizeof d, "a track's mute on a step %s, a return's by SLOCK %s, by its id %s", r1 ? "TAKEN" : "refused", r2 ? "TAKEN" : "refused", r3 ? "TAKEN" : "refused");
+        ok("a mute lock is refused, a track's and a return's, however it is asked for", !r1 && !r2 && !r3, d);
     }
 
     free(a);

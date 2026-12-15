@@ -121,7 +121,7 @@ try {
   C.port.postMessage({ save: "file" });
   await until(() => C.got.length === 1);
   const file = C.got[0] && C.got[0].project ? utf8.decode(C.got[0].project) : "";
-  ok("the project comes back as a file when asked for", C.got[0] && C.got[0].why === "file" && JSON.parse(file || "{}").feverdream === 3 && canon(JSON.parse(file)) === canon(C.model), file.length + " bytes");
+  ok("the project comes back as a file when asked for", C.got[0] && C.got[0].why === "file" && JSON.parse(file || "{}").feverdream === 4 && canon(JSON.parse(file)) === canon(C.model), file.length + " bytes");
 
   const changed = new TextEncoder().encode(file.replace('"SHARED"', '"OPENED"'));
   C.port.postMessage({ load: changed, name: "song.json", why: "file" });
@@ -217,8 +217,12 @@ try {
     C.send("w_new");                                    // a project whose first track is a kit with its starter sounds
     await sleep(400);
     const before = await engineSays();
-    C.port.postMessage({ listen: { on: true, spk: false } });
-    await sleep(500);
+    C.port.postMessage({ listen: { on: true, spk: false } });       // no click of LISTEN (a page that was listening before a relaunch): it is sent the sound, and the host keeps its own (213)
+    await sleep(250);
+    const unclicked = await engineSays();
+    ok("the host keeps its own sound from its launch until LISTEN is clicked", unclicked.listen === 1 && unclicked.quiet === 0, "listening " + unclicked.listen + ", quiet " + unclicked.quiet);
+    C.port.postMessage({ listen: { on: true, spk: false, click: true } });
+    await sleep(250);
     C.send("w_master", 0.8); C.send("w_pad", 0, 36, 120);
     await sleep(500); C.port.postMessage({ listen: { on: true, spk: false } });
     await sleep(1000);
@@ -239,6 +243,20 @@ try {
     ok("a listener that wants the host to play on leaves it playing; one not heard from for three seconds is kept, for six is let go, and the sending stops",
       spk.listen === 1 && spk.quiet === 0 && held.listen === 1 && gone.listen === 0 && gone.quiet === 0 && got.length === n2, "playing on too: quiet " + spk.quiet + "; after three seconds of silence from the page: " + held.listen + " listening; after six: " + gone.listen + " listening, " + (got.length - n2) + " pieces more");
     C.port.onmessage = was;
+  }
+  {   // each launch of the host says which it is: a page that was listening knows a relaunch from a link lost for a moment (213)
+    const runOf = async () => {
+      const h = spawn(join(web, "../build/tools/fd-host"), ["--port", String(PORT + 1), "--www", web, "--seconds", "10"], { stdio: "ignore" });
+      const hello = () => new Promise((r) => { const ws = new WebSocket("ws://127.0.0.1:" + (PORT + 1) + "/ws"); ws.binaryType = "arraybuffer";
+        ws.onerror = () => r(0); ws.onmessage = (e) => { const b = new Uint8Array(e.data); if (b[0] === 129) { r(JSON.parse(new TextDecoder().decode(b.subarray(1))).run); ws.close(); } }; });
+      let one = 0;
+      for (let i = 0; i < 40 && !one; i++) { await sleep(100); one = await hello(); }
+      const two = await hello();
+      h.kill("SIGTERM"); await new Promise((r) => h.on("exit", r));
+      return [one, two];
+    };
+    const a = await runOf(), b = await runOf();
+    ok("a link lost and found again finds the same launch, and a relaunch another", a[0] > 0 && a[0] === a[1] && b[0] > 0 && b[0] === b[1] && a[0] !== b[0], a + " then " + b);
   }
   // ---- a sample's outline, the whole of it or a stretch a page has drawn in close (docs/M0-AUDIT.md 69)
   {

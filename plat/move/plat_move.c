@@ -452,7 +452,7 @@ static void fm1_log(const char *line) { logf_("fm1: %s", line); }
 int main(int argc, char **argv)
 {
     char *slash;
-    char words[160];
+    char words[200];
     pthread_t audio;
     struct sigaction sa;
     sigset_t ss;

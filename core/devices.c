@@ -763,6 +763,11 @@ static const fd_page SEQ_PAGE[] = {
     { "CLIP", 4, { CL_SPEED, CL_FEEL, CL_LEN, CL_DIR } },
 };
 static const fd_dev SEQ_DEV = { "SEQ", "Sequencer", SEQ_PAR, SQ_NP, SEQ_PAGE, 2, 0 };
+static const fd_page SXSEQ_PAGE[] = {                  /* a strip's SEQ (243): its step's values, as a track's TRIG page has them less the note's own; its clip's */
+    { "TRIG", 6, { TG_LENGTH, TG_MICRO, TG_CHANCE, TG_COND, TG_FUNC, TG_AMOUNT } },
+    { "CLIP", 3, { CL_SPEED, CL_LEN, CL_DIR } },
+};
+static const fd_dev SXSEQ_DEV = { "SEQ", "Sequencer", SEQ_PAR, SQ_NP, SXSEQ_PAGE, 2, 0 };
 static const char *const TB_GRIDW[] = { "OFF", "1/32", "1/16T", "1/16", "1/8T", "1/16D", "1/8", "1/4T", "1/8D", "1/4", "1/2T", "1/4D", "1/2", "1/2D", "1 BAR" };      /* TUMBLE's GRID: a strike sounds at once, or on the next line of that note value */
 /* TUMBLE's shape: how many walls, how fast it turns and which way, how hard things fall, how much a wall gives back */
 static const fd_param TUM_PAR[TB_NP] = {
@@ -878,7 +883,7 @@ static const fd_param TREM_PAR[3] = {
 static const fd_param CHOI_PAR[7] = {
     { 0, "Chorus Rate", "RATE", K_CONT, 0.05f, 6, 0.3f, CV_EXP, U_HZ, PIC_LRATE, L, 0 },
     { 1, "Chorus Depth", "DEPTH", K_CONT, 0, 100, 0.5f, CV_LIN, U_PCT, PIC_BAR, L, 0 },
-    { 2, "Chorus Mix", "MIX", K_CONT, 0, 100, 0.5f, CV_LIN, U_PCT, PIC_OSCMIX, L, 0 },
+    { 2, "Chorus Dry Wet", "DRY/WET", K_CONT, 0, 100, 0.125f, CV_LIN, U_PCT, PIC_OSCMIX, L, 0 },
     { 3, "Voices", "VOICE", K_INT, 1, 3, 2, 0, U_NONE, PIC_OSCMIX, L, 0 },
     { 4, "Feedback", "FDBK", K_CONT, 0, 100, 0, CV_LIN, U_PCT, PIC_REPEAT, L, 0 },
     { 5, "Tone", "TONE", K_CONT, 400, 18000, CH_TONE_8K, CV_EXP, U_HZ, PIC_CUTOFF, L, 0 },
@@ -924,7 +929,7 @@ static const fd_param DELAYI_PAR[5] = {
     { 1, "Delay Feedback", "FEEDBACK", K_CONT, 0, 100, 0.45f, CV_LIN, U_PCT, PIC_BAR, L, 0 },
     { 2, "Delay Tone", "TONE", K_CONT, 300, 18000, 0.6f, CV_EXP, U_HZ, PIC_CUTOFF, L, 0 },
     { 3, "Delay Width", "WIDTH", K_CONT, 0, 100, 0.7f, CV_LIN, U_PCT, PIC_PAN, L, 0 },
-    { 4, "Delay Mix", "MIX", K_CONT, 0, 100, 0.5f, CV_LIN, U_PCT, PIC_OSCMIX, L, 0 },
+    { 4, "Delay Dry Wet", "DRY/WET", K_CONT, 0, 100, 0.125f, CV_LIN, U_PCT, PIC_OSCMIX, L, 0 },      /* DRY/WET (233): 12.5 is the old MIX 50, its level and balance */
 };
 /* (the insert's own two after the review of the effects: LOCUT takes the lows off what goes into the room, nothing at
  * 20 Hz; MOD moves the tail slowly) */
@@ -933,7 +938,7 @@ static const fd_param REVERBI_PAR[7] = {
     { 1, "Reverb Decay", "DECAY", K_CONT, 0, 100, 0.6f, CV_LIN, U_PCT, PIC_AD, L, 0 },
     { 2, "Reverb Damping", "DAMP", K_CONT, 0, 100, 0.5f, CV_LIN, U_PCT, PIC_CUTOFF, L, 0 },
     { 3, "Reverb Predelay", "PREDELAY", K_CONT, 0, 200, 0.1f, CV_LIN, U_MS, PIC_BAR, L, 0 },
-    { 4, "Reverb Mix", "MIX", K_CONT, 0, 100, 0.5f, CV_LIN, U_PCT, PIC_OSCMIX, L, 0 },
+    { 4, "Reverb Dry Wet", "DRY/WET", K_CONT, 0, 100, 0.125f, CV_LIN, U_PCT, PIC_OSCMIX, L, 0 },
     { 5, "Low Cut", "LOCUT", K_CONT, 20, 1000, 0, CV_EXP, U_HZ, PIC_CUTOFF, L, 0 },
     { 6, "Modulation", "MOD", K_CONT, 0, 100, 0, CV_LIN, U_PCT, PIC_LRATE, L, 0 },
 };
@@ -1230,6 +1235,21 @@ static const fd_dev DELAY_DEV = { "DELAY", "Delay", DELAY_PAR, 5, FX_PAGE, 1, 0 
 static const fd_dev REVERB_DEV = { "REVERB", "Reverb", REVERB_PAR, 5, FX_PAGE, 1, 0 };
 static const fd_dev CHORUS_DEV = { "CHORUS", "Chorus", CHORUS_PAR, 7, CHORUS_PAGE, 1, 0 };
 static const fd_dev MASTER_DEV = { "MASTER", "Master", MASTER_PAR, 2, FX_PAGE, 1, 0 };
+/* a strip's MIX (docs/mockups/move-screen 34): a return's level and pan, the master's level, DRIVE and GLUE. Their ids are
+ * their own: 0 the level, 1 a return's pan or the master's DRIVE, 2 the master's GLUE */
+static const fd_param RMIX_PAR[2] = {
+    { 0, "Return Level", "LEVEL", K_CONT, 0, 100, 0.8f, CV_LIN, U_PCT, PIC_MIXLEVEL, 0, 0 },
+    { 1, "Return Pan", "PAN", K_CONT, -100, 100, 0.5f, CV_BI, U_PAN, PIC_PAN, 0, 0 },
+};
+static const fd_param MMIX_PAR[3] = {
+    { 0, "Master Level", "LEVEL", K_CONT, 0, 100, 0.8f, CV_LIN, U_PCT, PIC_MIXLEVEL, 0, 0 },
+    { 1, "Master Drive", "DRIVE", K_CONT, 0, 100, 0, CV_LIN, U_PCT, PIC_BAR, 0, 0 },
+    { 2, "Master Glue", "GLUE", K_CONT, 0, 100, 0, CV_LIN, U_PCT, PIC_BAR, 0, 0 },
+};
+static const fd_page RMIX_PAGE[] = { { "MIX", 2, { 0, 1 } } };
+static const fd_page MMIX_PAGE[] = { { "MIX", 3, { 0, 1, 2 } } };
+static const fd_dev RMIX_DEV = { "MIX", "Mix", RMIX_PAR, 2, RMIX_PAGE, 1, 0 };
+static const fd_dev MMIX_DEV = { "MIX", "Mix", MMIX_PAR, 3, MMIX_PAGE, 1, 0 };
 #undef L
 
 /* ------------------------------------------------------------------ the registry (core.h)
@@ -1786,8 +1806,8 @@ int dev_fx_preset(int kind, int i, float *out, int cap)
         return 0;
     dev_defaults(dev_insert(kind), out, cap);           /* (what it does not say: as a new one has it) */
     for (k = 0; k < FXPRE[j].n; k++)
-        if (FXPRE[j].v[k].id < cap)
-            out[FXPRE[j].v[k].id] = FXPRE[j].v[k].v;
+        if (FXPRE[j].v[k].id < cap)                     /* (a MIX written before DRY/WET: as DRY/WET, its balance kept: docs/M0-AUDIT.md 233) */
+            out[FXPRE[j].v[k].id] = FXPRE[j].v[k].id == m_dw_param(kind) ? m_dw_of_mix(kind, FXPRE[j].v[k].v) : FXPRE[j].v[k].v;
     return 1;
 }
 
@@ -1855,7 +1875,10 @@ const fd_dev *dev_of(int track, int dv)
     case DV_MIX: return &MIX_DEV;
     case DV_INS1: case DV_INS2: case DV_INS3: case DV_INS4: return dev_insert(P.t[track].ins[DV_INS_SLOT(dv)]);
     case DV_RETA: case DV_RETB: return dev_insert(P.ret_ins[DV_RET_BUS(dv)]);      /* a chain's kind of effect on a return: the project's, whatever the track */
-    default: return DV_MFX_SLOT(dv) >= 0 ? dev_mfx(P.t[track].mfx[DV_MFX_SLOT(dv)]) : DV_MOD_SLOT(dv) >= 0 ? dev_mod(P.t[track].mod[DV_MOD_SLOT(dv)]) : dev_fx(dv);
+    case DV_SMIX0: case DV_SMIX0 + 1: return &RMIX_DEV;                     /* a return's MIX, the master's (docs/M0-AUDIT.md 227) */
+    case DV_SMIX0 + 2: return &MMIX_DEV;
+    case DV_SSEQ0: case DV_SSEQ0 + 1: case DV_SSEQ0 + 2: return &SXSEQ_DEV;     /* a strip's SEQ (243) */
+    default: return DV_SFX_S(dv) >= 0 ? dev_insert(P.xk[DV_SFX_S(dv)][DV_SFX_I(dv)]) : DV_MFX_SLOT(dv) >= 0 ? dev_mfx(P.t[track].mfx[DV_MFX_SLOT(dv)]) : DV_MOD_SLOT(dv) >= 0 ? dev_mod(P.t[track].mod[DV_MOD_SLOT(dv)]) : DV_SMOD_S(dv) >= 0 ? dev_mod(P.sxm[DV_SMOD_S(dv)].mod[DV_SMOD_I(dv)]) : dev_fx(dv);
     }
 }
 
@@ -1904,15 +1927,50 @@ float dev_get(int track, int dv, int id)
         return t->insp[DV_INS_SLOT(dv)][id & (FD_INSP - 1)];
     case DV_RETA: case DV_RETB:
         return P.retp[DV_RET_BUS(dv)][id & (FD_INSP - 1)];
+    case DV_SMIX0: case DV_SMIX0 + 1:
+        return id == 0 ? P.rlv[dv - DV_SMIX0] : P.rpn[dv - DV_SMIX0];
+    case DV_SMIX0 + 2:
+        return id == 0 ? P.master : id == 1 ? P.fx[FX_MS_DRIVE] : P.fx[FX_MS_GLUE];
+    case DV_SSEQ0: case DV_SSEQ0 + 1: case DV_SSEQ0 + 2: {       /* a strip's SEQ (243): its chosen clip's; a step's values as a new step has them (a held step's: ctl.c) */
+        const fd_clip *sc = &P.sclip[dv - DV_SSEQ0][P.ssel[dv - DV_SSEQ0] & (FD_NC - 1)];
+        return id == CL_SPEED ? sc->speed : id == CL_LEN ? sc->len : id == CL_DIR ? sc->dir : id == TG_LENGTH ? FD_SUB : id == TG_CHANCE ? 100 : id == TG_AMOUNT ? 1 : 0;
+    }
     default:
+        if (DV_SFX_S(dv) >= 0)
+            return P.xp[DV_SFX_S(dv)][DV_SFX_I(dv)][id & (FD_INSP - 1)];
         if (DV_MFX_SLOT(dv) >= 0)
             return t->mfxp[DV_MFX_SLOT(dv)][id & (FD_INSP - 1)];
         if (DV_MOD_SLOT(dv) >= 0)
             return t->modp[DV_MOD_SLOT(dv)][id & (FD_INSP - 1)];
+        if (DV_SMOD_S(dv) >= 0)                         /* a strip's modulator (248) */
+            return P.sxm[DV_SMOD_S(dv)].modp[DV_SMOD_I(dv)][id & (FD_INSP - 1)];
         return P.fx[id % FX_NP];
     }
 }
 
+/* SCOPE's values as they are set, a track's or a strip's (q its row; t a track, or FD_PT_STRIP and s the place: 234):
+ * SHAPE, ART, PALETTE and FOLLOWS as many as its KIND has; FEVER DREAM's SCENE put to NEXT counted */
+static float scope_set(float *q, int id, float v, int t, int s)
+{
+    if (id == SC_SHAPE) {                               /* SCOPE's SHAPE: as many as its KIND has */
+        const int top = fd_sc_shapes((int)lroundf(q[SC_KIND])) - 1;
+        v = v > (float)top ? (float)top : v;
+        if (top > 2 && (int)lroundf(v) == 1)            /* FEVER DREAM's SCENE put to NEXT: it leaves for another, each time it is put there */
+            x_scope_next(t, s);
+    }
+    if (id == SC_KIND && (int)lroundf(v) != (int)lroundf(q[SC_KIND]) && q[SC_SHAPE] > 2)
+        q[SC_SHAPE] = 0;                                /* (out of FEVER DREAM with a scene chosen, or ZOETROPE with a loop: the new kind's first shape, which in those two is AUTO) */
+    if (id == SC_ART || id == SC_PAL || id == SC_FOLLOWS) {     /* ART, PALETTE and FOLLOWS: as many as its KIND has (169, 170) */
+        const int kd = (int)lroundf(q[SC_KIND]), top = (id == SC_ART ? fd_sc_arts(kd) : id == SC_PAL ? fd_sc_pals(kd) : fd_sc_follows(kd)) - 1;
+        v = v > (float)top ? (float)top : v;
+    }
+    if (id == SC_KIND) {                                /* (into a kind with fewer of them: its first) */
+        if (q[SC_ART] > (float)(fd_sc_arts((int)lroundf(v)) - 1)) q[SC_ART] = 0;
+        if (q[SC_PAL] > (float)(fd_sc_pals((int)lroundf(v)) - 1)) q[SC_PAL] = 0;
+        if (q[SC_FOLLOWS] > (float)(fd_sc_follows((int)lroundf(v)) - 1)) q[SC_FOLLOWS] = 0;
+    }
+    return v;
+}
 void dev_set(int track, int dv, int id, float v)
 {
     fd_track *t = &P.t[track];
@@ -1964,32 +2022,36 @@ void dev_set(int track, int dv, int id, float v)
         else t->send[(id - MX_S1) & 1] = v;
         break;
     case DV_INS1: case DV_INS2: case DV_INS3: case DV_INS4:
-        if (t->ins[DV_INS_SLOT(dv)] == IN_SCOPE && id == SC_SHAPE) {      /* SCOPE's SHAPE: as many as its KIND has */
-            const int top = fd_sc_shapes((int)lroundf(t->insp[DV_INS_SLOT(dv)][SC_KIND])) - 1;
-            v = v > (float)top ? (float)top : v;
-            if (top > 2 && (int)lroundf(v) == 1)        /* FEVER DREAM's SCENE put to NEXT: it leaves for another, each time it is put there */
-                x_scope_next(track, DV_INS_SLOT(dv));
-        }
-        if (t->ins[DV_INS_SLOT(dv)] == IN_SCOPE && id == SC_KIND && (int)lroundf(v) != (int)lroundf(t->insp[DV_INS_SLOT(dv)][SC_KIND]) && t->insp[DV_INS_SLOT(dv)][SC_SHAPE] > 2)
-            t->insp[DV_INS_SLOT(dv)][SC_SHAPE] = 0;     /* (out of FEVER DREAM with a scene chosen, or ZOETROPE with a loop: the new kind's first shape, which in those two is AUTO) */
-        if (t->ins[DV_INS_SLOT(dv)] == IN_SCOPE && (id == SC_ART || id == SC_PAL || id == SC_FOLLOWS)) {       /* ART, PALETTE and FOLLOWS: as many as its KIND has (169, 170) */
-            const int kd = (int)lroundf(t->insp[DV_INS_SLOT(dv)][SC_KIND]), top = (id == SC_ART ? fd_sc_arts(kd) : id == SC_PAL ? fd_sc_pals(kd) : fd_sc_follows(kd)) - 1;
-            v = v > (float)top ? (float)top : v;
-        }
-        if (t->ins[DV_INS_SLOT(dv)] == IN_SCOPE && id == SC_KIND) {      /* (into a kind with fewer of them: its first) */
-            float *q = t->insp[DV_INS_SLOT(dv)];
-            if (q[SC_ART] > (float)(fd_sc_arts((int)lroundf(v)) - 1)) q[SC_ART] = 0;
-            if (q[SC_PAL] > (float)(fd_sc_pals((int)lroundf(v)) - 1)) q[SC_PAL] = 0;
-            if (q[SC_FOLLOWS] > (float)(fd_sc_follows((int)lroundf(v)) - 1)) q[SC_FOLLOWS] = 0;
-        }
+        if (t->ins[DV_INS_SLOT(dv)] == IN_SCOPE)
+            v = scope_set(t->insp[DV_INS_SLOT(dv)], id, v, track, DV_INS_SLOT(dv));
         t->insp[DV_INS_SLOT(dv)][id & (FD_INSP - 1)] = v;
         break;
     case DV_RETA: case DV_RETB:
+        if (P.ret_ins[DV_RET_BUS(dv)] == IN_SCOPE)      /* (a strip's SCOPE as a track's: 234) */
+            v = scope_set(P.retp[DV_RET_BUS(dv)], id, v, FD_PT_STRIP(DV_RET_BUS(dv)), 0);
         P.retp[DV_RET_BUS(dv)][id & (FD_INSP - 1)] = v;
         break;
+    case DV_SMIX0: case DV_SMIX0 + 1:
+        if (id == 0) P.rlv[dv - DV_SMIX0] = v;
+        else P.rpn[dv - DV_SMIX0] = v;
+        break;
+    case DV_SMIX0 + 2:
+        if (id == 0) P.master = v;
+        else if (id == 1) P.fx[FX_MS_DRIVE] = v;
+        else P.fx[FX_MS_GLUE] = v;
+        break;
+    case DV_SSEQ0: case DV_SSEQ0 + 1: case DV_SSEQ0 + 2:     /* (a strip's SEQ is set by its commands, SSTEP and SCLIP: a step of undo each) */
+        break;
     default:
+        if (DV_SFX_S(dv) >= 0) {
+            if (P.xk[DV_SFX_S(dv)][DV_SFX_I(dv)] == IN_SCOPE)
+                v = scope_set(P.xp[DV_SFX_S(dv)][DV_SFX_I(dv)], id, v, FD_PT_STRIP(DV_SFX_S(dv)), DV_SFX_I(dv));
+            P.xp[DV_SFX_S(dv)][DV_SFX_I(dv)][id & (FD_INSP - 1)] = v;
+            break;
+        }
         if (DV_MFX_SLOT(dv) >= 0) t->mfxp[DV_MFX_SLOT(dv)][id & (FD_INSP - 1)] = v;
         else if (DV_MOD_SLOT(dv) >= 0) t->modp[DV_MOD_SLOT(dv)][id & (FD_INSP - 1)] = v;
+        else if (DV_SMOD_S(dv) >= 0) P.sxm[DV_SMOD_S(dv)].modp[DV_SMOD_I(dv)][id & (FD_INSP - 1)] = v;
         else P.fx[id % FX_NP] = v;
         break;
     }

@@ -1,0 +1,238 @@
+# SCOPE fills the screen (docs/mockups/move-screen part 9; docs/M0-AUDIT.md 196): inside it, at rest, its picture on all
+# 64 rows with no header, in every kind; the header and the pages' strip over it for 1.5 s after a page change or a
+# touch of the wheel; a knob's card as before. The first page's header names the kind (docs/M0-AUDIT.md 197).
+speech 1
+tap 42                  # track 2, a synth
+wait 1200
+cc 14 1                 # the + after the sound
+tap 3
+cc 14 25                # SCOPE in the list
+tap 3
+said SCOPE ADDED
+wait 1300
+tap 3                   # into it
+expect page=0
+pad 20 100              # a note held under it all
+wait 2000
+nodrew SCOPE
+shot sf0-wave
+note 9 127              # the wheel touched: the header, with the kind for the page's name
+wait 100
+drew SCOPE
+drew WAVE
+said Scope, WAVE, page 1 of 4     # (the page goes by its kind in words too: docs/M0-AUDIT.md 208)
+note 9 0
+wait 1600
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+said Kind: XY
+wait 2200
+nodrew SCOPE
+shot sf1-xy
+note 9 127
+wait 100
+drew SCOPE
+drew XY
+note 9 0
+wait 1600
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+said Kind: FRACTAL
+wait 2200
+nodrew SCOPE
+shot sf2-fractal
+note 9 127
+wait 100
+drew SCOPE
+drew FRACTAL
+note 9 0
+wait 1600
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+said Kind: TUNNEL
+wait 2200
+nodrew SCOPE
+shot sf3-tunnel
+note 9 127
+wait 100
+drew SCOPE
+drew TUNNEL
+note 9 0
+wait 1600
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+said Kind: STARFIELD
+wait 2200
+nodrew SCOPE
+shot sf4-starfield
+note 9 127
+wait 100
+drew SCOPE
+drew STARFIELD
+note 9 0
+wait 1600
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+said Kind: PLASMA
+wait 2200
+nodrew SCOPE
+shot sf5-plasma
+note 9 127
+wait 100
+drew SCOPE
+drew PLASMA
+note 9 0
+wait 1600
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+said Kind: BARS
+wait 2200
+nodrew SCOPE
+shot sf6-bars
+note 9 127
+wait 100
+drew SCOPE
+drew BARS
+note 9 0
+wait 1600
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+said Kind: FEVER DREAM
+wait 2200
+nodrew SCOPE
+shot sf7-fever-dream
+note 9 127
+wait 100
+drew SCOPE
+drew FEVER DREAM
+shot sfc-kind
+note 9 0
+wait 1600
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+said Kind: LIGHTHOUSE
+wait 2200
+nodrew SCOPE
+shot sf8-lighthouse
+note 9 127
+wait 100
+drew SCOPE
+drew LIGHTHOUSE
+note 9 0
+wait 1600
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+said Kind: ZOETROPE
+wait 2200
+nodrew SCOPE
+shot sf9-zoetrope
+note 9 127
+wait 100
+drew SCOPE
+drew ZOETROPE
+note 9 0
+wait 1600
+cc 14 1                 # the next page: the header and the strip
+wait 100
+drew SCOPE
+drew MOTION
+nodrew ZOETROPE         # (the other pages keep their names)
+drew 2
+shot sfa-page
+wait 1200               # still there after the 600 ms another device's strip has
+drew SCOPE
+wait 300                # .. and gone after 1.5 s
+nodrew SCOPE
+note 9 127              # the wheel touched: the same
+wait 100
+drew SCOPE
+note 9 0
+wait 1500
+nodrew SCOPE
+note 0 127              # a knob touched: its card
+wait 100
+drew K1
+shot sfb-card
+note 0 0
+pad 20 0
+wait 1500
+# the page turned with a knob under the hand (docs/M0-AUDIT.md 208): the large name is the kind's on the first page, its
+# page's own on the others; a kind of eleven letters is shortened to ten by the labels' rule, and spoken whole
+note 0 127
+wait 100
+cc 14 127               # back to the first page: ZOETROPE
+said Scope, ZOETROPE, page 1 of 4
+wait 100
+drew ZOETROPE
+shot sg0-zoetrope
+wait 900
+cc 71 127
+cc 71 127
+cc 71 127
+cc 71 127
+cc 71 127
+cc 71 127
+said Kind: LIGHTHOUSE
+cc 14 1
+said Scope, MOTION, page 2 of 4
+wait 100
+drew MOTION
+shot sg1-motion
+cc 14 127
+said Scope, LIGHTHOUSE, page 1 of 4
+wait 100
+drew LIGHTHOUSE
+shot sg2-lighthouse
+wait 900
+cc 71 127
+cc 71 127
+cc 71 127
+cc 71 127
+cc 71 127
+cc 71 127
+said Kind: FEVER DREAM
+cc 14 1
+wait 700
+cc 14 127
+said Scope, FEVER DREAM, page 1 of 4
+wait 100
+drew FEVER DREAM        # (whole in the header; the large name, FEVR DREAM, is in the shot: drew reads the small face alone)
+shot sg3-fever
+note 0 0
+wait 1600

@@ -1,0 +1,38 @@
+# A project saved with a track soloed: at launch, as the logo closes, one message and its words (docs/mockups/move-screen,
+# round 7, picture 48; docs/M0-AUDIT.md 217). The solo is kept
+speech 1
+nosaid soloed           # (a launch with nothing soloed adds nothing)
+cc 49 127               # Shift + Step 12: the mixer. Track 5 soloed, by a double click on its S1
+step 12
+cc 49 0
+step 9
+step 9
+said Track 5 solo
+tap 51
+wait 1200
+intro module/intro.fdl  # launched again: the logo, and a press closes it
+wait 1500
+cc 85 127
+cc 85 0
+said Fever Dream
+wait 900                # the logo has dissolved: the message, for a second, and its words
+said Track 5 is soloed
+expect toast=TRACK 5/SOLO
+wait 400
+shot so48-message
+wait 700
+expect toast=-/-
+cc 49 127               # three soloed: one message for them all, the tracks not named
+step 12
+cc 49 0
+step 1
+step 1
+step 3
+step 3
+tap 51
+wait 1200
+intro module/intro.fdl  # .. and the logo run out by itself
+wait 11700
+said 3 tracks are soloed
+expect toast=3 TRACKS/SOLO
+nosaid Track

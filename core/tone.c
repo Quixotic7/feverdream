@@ -116,6 +116,8 @@ static uint8_t pic_of(int i)
     }
     if (i >= QD_QP_LFO0 && i < QD_QP_RB2)
         return (i - QD_QP_LFO0) % 8 == QD_QL_SPEED ? PIC_LRATE : (i - QD_QP_LFO0) % 8 == QD_QL_WAVE ? PIC_LWAVE : PIC_BAR;
+    if (i >= QD_QP_MOD0 && i < QD_QP_VMODE)             /* the matrix: SRC and DEST as WAVES draws its own (docs/mockups/move-screen 8) */
+        return (i - QD_QP_MOD0) % 3 == 0 ? PIC_RT_OUT : (i - QD_QP_MOD0) % 3 == 1 ? PIC_RT_IN : PIC_BAR;
     return PIC_BAR;
 }
 

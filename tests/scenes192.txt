@@ -1,0 +1,70 @@
+# The Session grid's clip states, and a scene copied, pasted and deleted from the Move (docs/mockups/move-screen parts 3
+# and 5; docs/DESIGN.md 11; docs/M0-AUDIT.md 190, 192).
+speech 1
+step 1                  # track 1, clip 1: two notes
+step 5
+tap 42                  # track 2, clip 1: one
+step 3
+tap 43                  # back to track 1
+wait 1300
+tap 50                  # Session Mode: track 1's clip 1 is the chosen one, in brackets
+expect mode=session
+wait 300
+shot se0-selected
+cc 60 127               # Copy held, the first track button: scene 1 remembered
+tap 43
+said SCENE 1 COPIED
+tap 41                  # .. and the third: put there
+said SCENE 1 PASTED TO SCENE 3
+tap 40                  # .. and the fourth, Copy still held
+said SCENE 1 PASTED TO SCENE 4
+cc 60 0
+wait 1300
+shot se1-pasted
+cc 60 127               # let go and held again: what is pressed first is copied, not pasted onto
+tap 42
+said SCENE 2 COPIED
+cc 60 0
+wait 1300
+cc 119 127              # Delete held: scene 3 out, and the one below moves up
+tap 41
+said SCENE 3 DELETED
+cc 119 0
+wait 1300
+shot se2-deleted
+tap 56                  # one Undo brings it back
+said UNDO DELETE SCENE
+wait 1300
+shot se3-undone
+tap 85                  # Play, and scene 1 launched
+tap 43
+said Scene 1 queued
+wait 2600
+shot se4-playing
+step 4                  # track 2's clip stops at the bar: filled with a dark square, then its outline, at the blink
+said Track 2
+step 1                  # (track 1 the chosen track again)
+wait 60
+shot se5-stopping
+wait 250
+shot se6-stopping-b
+wait 2400
+pad 10 100              # track 2, clip 3: getting ready, a play mark in its outline, then the outline alone
+pad 10 0
+said Clip 3 queued
+step 1
+wait 60
+shot se7-ready
+wait 250
+shot se8-ready-b
+wait 2400
+pad 9 100               # track 1, clip 3, the chosen one: its brackets, a frame and a lit play mark
+pad 9 0
+wait 100
+shot se9-ready-selected
+wait 2400
+step 2                  # .. and stopping: filled, with a dark square
+wait 100
+shot sea-stopping-selected
+wait 2400
+tap 85

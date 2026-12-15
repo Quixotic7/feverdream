@@ -1,0 +1,65 @@
+# One header for every device, the pages' strip, the knob card without its eight marks, the short forms and the matrix's
+# signs (docs/mockups/move-screen parts 1, 2, 7 and 8; docs/M0-AUDIT.md 188, 189, 194, 195), on FM TONE and others.
+speech 1
+tap 42                  # track 2, a synth: FM TONE from the list of instruments
+cc 49 127
+step 7
+cc 49 0
+cc 14 4
+tap 3
+said FM TONE IN ITS PLACE
+wait 1300
+tap 3                   # into it: page 1, its header at rest, and no strip (no page was turned)
+said F M Tone, RATIO, page 1 of 17
+wait 300
+drew FM TONE
+drew RATIO
+drew 1
+drew FDBK               # (the short form: FEEDBCK before)
+nodrew FEEDBCK
+shot hd0-tone-rest
+cc 14 1                 # page 2: the strip along the bottom, for 600 ms
+wait 100
+drew 2
+shot hd1-tone-strip
+wait 700
+shot hd2-tone-after
+cc 14 5
+said F M Tone, FILTER, page 7 of 17
+wait 700
+drew FM TONE
+drew FILTER
+drew 7
+cc 14 7                 # the matrix: SRC and DEST as WAVES draws its own
+said F M Tone, MOD 1-2, page 14 of 17
+wait 700
+drew 14
+shot hd3-tone-mod
+cc 14 3                 # the last page; the wheel once more: it stays, and the strip says so
+wait 700
+shot hd4-tone-last
+cc 14 1
+wait 100
+shot hd5-tone-end
+wait 700
+cc 14 110               # back past page 1: the front item, the icon and no number
+wait 700
+said F M Tone, sound
+drew FM TONE
+nodrew 1
+shot hd6-tone-front
+cc 14 1
+wait 700
+note 0 127              # a knob touched: its card, and no row of marks under it
+wait 100
+drew K1
+shot hd7-card
+cc 14 1                 # the page turned under it: the header, its name and the strip
+wait 100
+drew FM TONE
+shot hd8-under-hand
+note 0 0
+wait 1500
+tap 51
+cc 14 3                 # MIX, with one page: no icon and no number
+wait 1300

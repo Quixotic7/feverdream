@@ -66,7 +66,7 @@ const s0 = state();
   }
 }
 const A = client();
-ok("the Move's engine says hello and sends its whole project and its catalog", await until(() => A.model && A.tele && A.cat) && A.host === "move" && A.model.feverdream === 3 && A.cat.types.length > 20,
+ok("the Move's engine says hello and sends its whole project and its catalog", await until(() => A.model && A.tele && A.cat) && A.host === "move" && A.model.feverdream === 4 && A.cat.types.length > 20,
   "host " + A.host + ", format " + (A.model && A.model.feverdream) + ", " + (A.cat ? A.cat.types.length : 0) + " kinds of device, " + (A.model ? A.model.tracks.length : 0) + " tracks");
 const before = canon(A.model);
 A.send("w_toggle", 3, 5, 9, 61);

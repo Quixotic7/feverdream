@@ -465,7 +465,7 @@ static inline float hermite(float f, float xm1, float x0, float x1, float x2)
 static void chorus_run(void *state, const float *p, const fd_fxctx *x, float *l, float *r, int n)
 {
     chor_t *z = state;
-    const float rate = expmap(0.05f, 6, p[0]), depth = p[1] * 300.0f, gain = x->wet_only ? p[2] * p[2] * 1.5625f : p[2] * p[2];
+    const float rate = expmap(0.05f, 6, p[0]), depth = p[1] * 300.0f, cw = p[2] < 0 ? 0 : p[2] > 1 ? 1 : p[2], gain = x->wet_only ? p[2] * p[2] * 1.5625f : (cw < 0.5f ? 2 * cw : 1), dry = x->wet_only ? 0 : (cw > 0.5f ? 2 - 2 * cw : 1);     /* DRY/WET (233): the sound at full to 50, then fading out by 100; the effect rising to full by 50. Wet only: the old return law */
     const int nv = (int)(p[3] + 0.5f) < 1 ? 1 : (int)(p[3] + 0.5f) > 3 ? 3 : (int)(p[3] + 0.5f);
     const float fbg = (p[4] < 0 ? 0 : p[4] > 1 ? 1 : p[4]) * 0.85f, wofs = (p[6] < 0 ? 0 : p[6] > 1 ? 1 : p[6]) * 0.5f / (float)nv;
     const float norm = nv == 1 ? 1.0f : 1.0f / sqrtf((float)nv), tone = p[5] < 0.999f;
@@ -494,7 +494,7 @@ static void chorus_run(void *state, const float *p, const fd_fxctx *x, float *l,
             if (tone)
                 y = bq_tick(cf, z->lp[c], y);
             z->fb[c] = y * norm;                        /* (the copies' mean: their sum over the root, over the root again) */
-            (c ? r : l)[i] = x->wet_only ? y * gain : in[c] + y * gain;
+            (c ? r : l)[i] = in[c] * dry + y * gain;
         }
         z->w = (z->w + 1) & (CHN - 1);
     }
@@ -518,7 +518,7 @@ static void delay_run(void *state, const float *f, const fd_fxctx *x, float *l, 
     const int ti = (int)f[0];
     const float want = floorf(DL_STEPS[ti < 0 ? 0 : ti > 10 ? 10 : ti] * 15.0f / x->bpm * FD_SR);       /* whole frames, as it always read them */
     const float fb = f[1] * 0.95f, tc = 1.0f - expf(-2 * PI * expmap(300, 18000, f[2]) / FD_SR);
-    const float w = f[3], lvl = f[4] * f[4] * 1.5625f;
+    const float w = f[3], dw = f[4] < 0 ? 0 : f[4] > 1 ? 1 : f[4], lvl = x->wet_only ? f[4] * f[4] * 1.5625f : 1.5625f * (dw < 0.5f ? 2 * dw : 1), dry = x->wet_only ? 0 : (dw > 0.5f ? 2 - 2 * dw : 1);     /* DRY/WET (233): the sound at full to 50, fading out by 100; the echoes rising to full (the old MIX 100's) by 50 */
     int i;
     if (z->time < 1)
         z->time = want;
@@ -541,10 +541,7 @@ static void delay_run(void *state, const float *f, const fd_fxctx *x, float *l, 
         z->dl[0][z->w] = in0 * (1 - 0.5f * w) + in1 * 0.5f * w + (z->lp[0] * (1 - w) + z->lp[1] * w) * fb;
         z->dl[1][z->w] = in1 * (1 - w) + (z->lp[1] * (1 - w) + z->lp[0] * w) * fb;
         z->w = (z->w + 1) & (DLN - 1);
-        if (x->wet_only)
-            l[i] = a * lvl, r[i] = b * lvl;
-        else
-            l[i] = in0 + a * lvl, r[i] = in1 + b * lvl;
+        l[i] = in0 * dry + a * lvl, r[i] = in1 * dry + b * lvl;
     }
 }
 /* The reverb: eight combs a side into all-passes (two, or four with the denser tail, which also passes what goes in
@@ -559,7 +556,7 @@ static void reverb_run(void *state, const float *f, const fd_fxctx *x, float *l,
     reverb_t *z = state;
     const float size = 0.6f + 0.9f * f[0], fb = 0.72f + 0.265f * f[1], damp = 0.05f + 0.8f * f[2];
     const int pre = 1 + (int)(f[3] * (PREN - 2)), locut = f[5] > 0.0005f;
-    const float lvl = f[4] * f[4] * 1.5625f * 0.12f, mod = f[6] * 8.0f;
+    const float dw = f[4] < 0 ? 0 : f[4] > 1 ? 1 : f[4], lvl = (x->wet_only ? f[4] * f[4] * 1.5625f : 1.5625f * (dw < 0.5f ? 2 * dw : 1)) * 0.12f, dryg = x->wet_only ? 0 : (dw > 0.5f ? 2 - 2 * dw : 1), mod = f[6] * 8.0f;     /* DRY/WET (233), as the delay's */
     const float mw = 2 * PI * 0.6f / FD_SR, mcr = cosf(mw), msr = sinf(mw);
     float hc[5];
     int i, c, k;
@@ -622,7 +619,7 @@ static void reverb_run(void *state, const float *f, const fd_fxctx *x, float *l,
                 z->api[c][k] = (z->api[c][k] + 1) % len;
                 out = y - out;
             }
-            (c ? r : l)[i] = x->wet_only ? out * lvl : dry[c] + out * lvl;
+            (c ? r : l)[i] = dry[c] * dryg + out * lvl;
         }
         z->cw = (z->cw + 1) % CMAX;
     }
@@ -1455,16 +1452,17 @@ static const fd_fxclass *const BY_INS[IN_N] = { 0, &C_DRIVE, &C_CRUSH, &C_FILTER
     &C_UTIL, &C_WIDTH, &C_SCOPE, &C_SPECT, &C_EQ8, &C_LGATE, &C_STUT, &C_RESON, &C_PSHIFT };
 /* the engine's own kind of effect, as a chain holds it: for the checks, which run one alone (tools/basicstest.c) */
 const fd_fxclass *fx_class(int kind) { return kind > 0 && kind < IN_N ? BY_INS[kind] : 0; }
+int x_wet_full(int kind) { return kind > 0 && kind < IN_N && BY_INS[kind] >= &ECF_CLASS[0] && BY_INS[kind] <= &ECF_CLASS[16]; }     /* an Elasticat effect: on a return it played at full MIX (233) */
 static const fd_fxclass *const BY_RET[3] = { &C_DELAY, &C_REVERB, &C_CHORUS };
 static const int RET_BASE[3] = { FX_DL_TIME, FX_RV_SIZE, FX_CH_RATE };       /* where each kind's values begin in the returns' row */
 
 /* ------------------------------------------------------------------ whose state is where */
-#define NPLACE (FD_NT * FD_NINS + 2)                    /* every place an effect can sit: the tracks' chains and the two returns */
+#define NPLACE (FD_NT * FD_NINS + 2 + 10)               /* every place an effect can sit: the tracks' chains, the two returns' first places, and the strips' others (227) */
 #define SMALL 1024                                      /* a state this size or less is kept here, one for every place (DRIVE's and COMP's since the review of the effects) */
 #define NSPARE 4
 typedef struct { uint32_t id; const fd_fxclass *cls; void *st; } fx_at;
 static fx_at INST[NPLACE];                              /* the devices that have state: id 0 is a free row */
-static fx_at PLI[FD_NT][FD_NINS], PLR[2];               /* the plan: what the thread that makes the sound reads */
+static fx_at PLI[FD_NT][FD_NINS], PLR[2], PLX[3][FD_NINS];     /* PLX: the strips' further places (docs/M0-AUDIT.md 227) */               /* the plan: what the thread that makes the sound reads */
 typedef union { uint8_t b[SMALL]; double align; } slab_t;
 static slab_t SLAB[NPLACE];
 static uint8_t g_slab[NPLACE];
@@ -1543,6 +1541,8 @@ static void plan(void)
             changed |= place(&PLI[t][s], P.t[t].id_ins[s], P.t[t].ins[s] < IN_N ? BY_INS[P.t[t].ins[s]] : r_fxclass(P.t[t].ins[s]));    /* one of the engine's own, or one from outside */
     for (s = 0; s < 2; s++)
         changed |= place(&PLR[s], P.id_fx[s], !P.ret_ins[s] ? BY_RET[P.ret[s] % 3] : P.ret_ins[s] < IN_N ? BY_INS[P.ret_ins[s]] : r_fxclass(P.ret_ins[s]));    /* one of its own three, or any kind a chain can hold */
+    for (s = 0; s < 12; s++)                            /* the strips' further places: a return's second to fourth, the master's four */
+        changed |= place(&PLX[s / 4][s % 4], P.xk[s / 4][s % 4] ? P.xid[s / 4][s % 4] : 0, !P.xk[s / 4][s % 4] ? 0 : P.xk[s / 4][s % 4] < IN_N ? BY_INS[P.xk[s / 4][s % 4]] : r_fxclass(P.xk[s / 4][s % 4]));
     if (!changed)
         return;
     for (i = 0; i < NPLACE; i++) {
@@ -1553,6 +1553,8 @@ static void plan(void)
             for (s = 0; s < FD_NINS; s++)
                 used |= PLI[t][s].id == INST[i].id;
         used |= PLR[0].id == INST[i].id || PLR[1].id == INST[i].id;
+        for (s = 0; s < 12; s++)
+            used |= PLX[s / 4][s % 4].id == INST[i].id;
         if (!used) {
             state_drop(&INST[i]);
             INST[i].id = 0, INST[i].cls = 0, INST[i].st = 0;
@@ -1580,7 +1582,7 @@ void x_settle(void)
 /* values held by locks: which of an effect's values (a bit each) and what they are held at */
 static float LKV[FD_NT][FD_NINS][FD_INSP];
 static uint32_t LKM[FD_NT][FD_NINS];
-static uint16_t SCNX[FD_NT][FD_NINS];                   /* how often a lock has brought a SCOPE's SHAPE to NEXT (FEVER DREAM's scene, docs/M0-AUDIT.md 166) */
+static uint16_t SCNX[FD_PT_STRIP(3)][FD_NINS];        /* (a strip's SCOPE too, at FD_PT_STRIP: 234) */                   /* how often a lock has brought a SCOPE's SHAPE to NEXT (FEVER DREAM's scene, docs/M0-AUDIT.md 166) */
 static float g_bus[2][2][MAXN];                         /* return A's and return B's */
 /* The keys (DUCK's and COMP's KEY, docs/mockups/fx/NOTES.md): each track's sound after its chain and before its
  * fader, put here as it is played (x_key_put), and each return's after its effect (x_mix). The tracks are played in
@@ -1696,7 +1698,7 @@ void x_lanes(int t, const fd_lock *k, const uint8_t *rel, int n)
     for (i = 0; i < n; i++, k++) {
         if (rel[i])
             continue;
-        if (k->inst == tr->id_mix && k->param <= MX_LMUTE) {
+        if (k->inst == tr->id_mix && k->param < MX_LMUTE) {     /* (a mute is no lock: one left in a clip plays nothing, 265) */
             MLM[t] |= (uint8_t)(1u << k->param), MXV[t][k->param] = k->v;
             continue;
         }
@@ -1721,7 +1723,7 @@ void x_locks(int t, const fd_clip *c, int step)
     memset(LKM[t], 0, sizeof LKM[t]), MKM[t] = 0;
     for (i = 0; i < en; i++) {
         const fd_lock *k = &ek[i];
-        if (k->inst == tr->id_mix && k->param <= MX_LMUTE) {     /* a lock on its mixer: level, pan, a send, or its mute */
+        if (k->inst == tr->id_mix && k->param < MX_LMUTE) {     /* a lock on its mixer: level, pan, a send (a mute is no lock: 265) */
             MKM[t] |= (uint8_t)(1u << k->param), MXV[t][k->param] = k->v;
             continue;
         }
@@ -1745,29 +1747,53 @@ float x_insert_gain(int t, int slot)
 /* ------------------------------------------------------------------ the basics' pictures (never the sound's thread) */
 /* an effect's values as they play now (core.h): what a step's lock or a lane holds, over where they stand. Kept a
  * place each, so two who ask at once (the Move's screen and a page) write the same over the same */
-void x_scope_next(int t, int s) { if (t >= 0 && t < FD_NT && s >= 0 && s < FD_NINS) SCNX[t][s]++; }
+void x_scope_next(int t, int s) { if (((t >= 0 && t < FD_NT) || (t >= FD_PT_STRIP(0) && t <= FD_PT_STRIP(2))) && s >= 0 && s < FD_NINS) SCNX[t][s]++; }
+static const float *sl_vals(int s, int pl, const float *base, float *tmp);
 const float *x_ins_now(int t, int s)
 {
-    static float NOWV[FD_NT][FD_NINS][FD_INSP];
+    static float NOWV[FD_NT][FD_NINS][FD_INSP], NOWS[3][FD_NINS][FD_INSP];
     float *o;
     uint32_t m;
     int i;
+    if (t >= FD_PT_STRIP(0) && t <= FD_PT_STRIP(2)) {   /* a strip's place: its values, its step's locks over them (232) */
+        const int st = t - FD_PT_STRIP(0);
+        s &= FD_NINS - 1;
+        return sl_vals(st, s, m_sx_vals(&P, st, s), NOWS[st][s]);
+    }
     t &= FD_NT - 1, s &= FD_NINS - 1;
     o = NOWV[t][s], m = LKM[t][s] | LNM[t][s];
     for (i = 0; i < FD_INSP; i++)
         o[i] = (m >> i) & 1u ? LKV[t][s][i] : P.t[t].insp[s][i];
     return o;
 }
+/* a place, for its picture: a track's (t 0..7), a return's first (FD_NT, FD_NT + 1), or a strip's (FD_PT_STRIP(0..2),
+ * s its place: docs/M0-AUDIT.md 232), with its values as they play now and its data beside them */
+static const fx_at *pic_at(int t, int s, const float **p, const int16_t **b)
+{
+    if (s < 0 || s >= FD_NINS)
+        return 0;
+    if (t >= 0 && t < FD_NT) {
+        if (p) *p = x_ins_now(t, s);                    /* (a picture follows its effect's locks: 166) */
+        if (b) *b = P.t[t].iblob[s];
+        return &PLI[t][s];
+    }
+    if (t == FD_NT || t == FD_NT + 1) {
+        if (p) *p = P.retp[t - FD_NT];
+        if (b) *b = P.xblob[t - FD_NT][0];
+        return &PLR[t - FD_NT];
+    }
+    if (t >= FD_PT_STRIP(0) && t <= FD_PT_STRIP(2)) {
+        const int st = t - FD_PT_STRIP(0);
+        if (p) *p = x_ins_now(t, s);
+        if (b) *b = P.xblob[st][s];
+        return st < 2 && s == 0 ? &PLR[st] : &PLX[st][s];
+    }
+    return 0;
+}
 static void *tap_at(int t, int s, const fd_fxclass *c, const float **p)
 {
-    const fx_at *q;
-    if (t >= 0 && t < FD_NT && s >= 0 && s < FD_NINS)
-        q = &PLI[t][s], *p = x_ins_now(t, s);           /* (a picture follows its effect's locks: 166) */
-    else if (t == FD_NT || t == FD_NT + 1)
-        q = &PLR[t - FD_NT], *p = P.retp[t - FD_NT];
-    else
-        return 0;
-    return q->cls == c && q->st ? q->st : 0;
+    const fx_at *q = pic_at(t, s, p, 0);
+    return q && q->cls == c && q->st ? q->st : 0;
 }
 static float tap_ch(const tap_t *z, int ch, uint32_t i)  /* one frame as CHANNEL has it: L, R, L+R, (L and R), MID, SIDE */
 {
@@ -2120,7 +2146,7 @@ const float *x_scope_art(int t, int s, int W, int H)
             sc_fever_hear(k, v + 8);
         v[12] = (float)(nn & 0xFFFFu), v[13] = (float)pitch, v[14] = (float)vel, v[15] = (float)held;
         v[16] = tk >= 0 ? (float)((double)tk / (FD_BAR / 4.0)) : -1, v[17] = P.bpm > 20 ? P.bpm : 120;
-        v[SC_FNEXT] = t < FD_NT ? (float)SCNX[t][s & (FD_NINS - 1)] : 0, v[19] = 0;       /* (how often a lock has said NEXT) */
+        v[SC_FNEXT] = t < FD_NT || (t >= FD_PT_STRIP(0) && t <= FD_PT_STRIP(2)) ? (float)SCNX[t][s & (FD_NINS - 1)] : 0, v[19] = 0;       /* (how often a lock has said NEXT) */
         for (i = 0; i < SC_FWAVE; i++)                  /* the newest of the sound itself, every fourth frame */
             v[SC_FHEAD + i] = tap_ch(k, 4, k->w - (uint32_t)(4 * SC_FWAVE) + (uint32_t)(4 * i));
         v[7] = SC_FHEAD - 8 + SC_FWAVE;
@@ -2319,9 +2345,8 @@ const float *x_fx_view(int t, int s, int n)
     const fx_at *q;
     const float *p;
     int i;
-    if (t >= 0 && t < FD_NT && s >= 0 && s < FD_NINS) q = &PLI[t][s];
-    else if (t == FD_NT || t == FD_NT + 1) q = &PLR[t - FD_NT];
-    else return 0;
+    if (!(q = pic_at(t, s, 0, 0)))
+        return 0;
     v[0] = 0;
     if (!q->st || !q->cls)
         return v;
@@ -2417,12 +2442,11 @@ const float *x_eq8_view(int t, int s, int npts)
     eq8_t *z;
     int i, k, mode, edit, spec;
     float sr;
-    if (t < 0 || t >= FD_NT || s < 0 || s >= FD_NINS)
+    if (!(q = pic_at(t, s, 0, &b)))                     /* (a track's, or a strip's place: 232) */
         return 0;
-    q = &PLI[t][s];
     if (q->cls != &C_EQ8 || !q->st)
         return 0;
-    z = q->st, b = P.t[t].iblob[s];
+    z = q->st;
     npts = npts < 2 ? 2 : npts > 512 ? 512 : npts;
     mode = b[E8_MODE] < 0 || b[E8_MODE] > 2 ? 0 : b[E8_MODE], edit = mode && b[E8_EDIT] ? 1 : 0, spec = b[E8_SPEC];
     sr = z->os ? 2.0f * FD_SR : (float)FD_SR;
@@ -2514,15 +2538,129 @@ void x_insert_one(int t, int s, float *l, float *r, int n)
 }
 
 /* ------------------------------------------------------------------ the returns and the master */
+/* the strips' locks (docs/M0-AUDIT.md 230): what a step of a strip's clip holds on its places and its MIX, until the next
+ * step that holds any. Written by the sound's thread alone (the sequencer), read by it here */
+static uint32_t SLKM[3][FD_NINS];
+static float SLKV[3][FD_NINS][FD_INSP];
+static uint8_t SMKM[3];
+static float SMXV[3][4];
+static uint32_t SLNM[3][FD_NINS];                       /* what a strip's lanes that play by themselves hold now (LANE_*), as a track's LNM: its places, */
+static float SLNV[3][FD_NINS][FD_INSP];
+static uint8_t SMLM[3];                                 /* .. and its MIX (271) */
+static float SMLV[3][4];
+void x_slanes(int s, const fd_lock *k, const uint8_t *rel, int n)     /* a strip's lanes, every stretch, as x_lanes keeps a track's (271) */
+{
+    int i, pl;
+    s %= 3;
+    memset(SLNM[s], 0, sizeof SLNM[s]), SMLM[s] = 0;
+    for (i = 0; i < n; i++, k++) {
+        if (rel[i])
+            continue;
+        if (k->inst == SX_MIX_INST(s)) {
+            if (k->param < 3)
+                SMLM[s] |= (uint8_t)(1u << k->param), SMLV[s][k->param] = k->v;
+            continue;
+        }
+        for (pl = 0; pl < FD_NINS && k->param < FD_INSP; pl++)
+            if ((s < 2 && pl == 0 ? P.id_fx[s] : P.xid[s][pl]) == k->inst)
+                SLNM[s][pl] |= 1u << k->param, SLNV[s][pl][k->param] = k->v;
+    }
+}
+void x_snow(int s, uint32_t *m, int cap)                /* a strip's effects' values its clip's step locks now, as d_now_view gives a track's: [0] how many, then
+                                                           each its device's id, the value's id (a lock: no flags) and the value (239) */
+{
+    int pl, i, n = 0;
+    s %= 3;
+    for (pl = 0; pl < m_sx_n(&P, s); pl++) {           /* each value as it plays: a step's lock, or its modulators on it (248) */
+        const uint32_t id = s < 2 && pl == 0 ? P.id_fx[s] : P.xid[s][pl];
+        const float *base = s < 2 && pl == 0 ? P.retp[s] : P.xp[s][pl];
+        float tmp[FD_INSP];
+        if (!id)
+            continue;
+        memcpy(tmp, base, sizeof tmp);
+        md_mod(FD_NT + s, id, tmp, FD_INSP);
+        for (i = 0; i < FD_INSP && 1 + 3 * (n + 1) <= cap; i++)
+            if ((SLKM[s][pl] | SLNM[s][pl]) >> i & 1u || tmp[i] != base[i]) {
+                const int lk = (SLKM[s][pl] | SLNM[s][pl]) >> i & 1u;
+                float v = SLKM[s][pl] >> i & 1u ? SLKV[s][pl][i] : SLNM[s][pl] >> i & 1u ? SLNV[s][pl][i] : tmp[i];
+                m[1 + 3 * n] = id, m[2 + 3 * n] = (uint32_t)i | (lk ? 0u : 1024u), memcpy(&m[3 + 3 * n], &v, sizeof v), n++;     /* (1024: a modulator's, not a step's lock or a lane's) */
+            }
+    }
+    for (i = 0; i < (s < 2 ? 2 : 3) && 1 + 3 * (n + 1) <= cap; i++) {     /* its MIX's, by its id, as a track's mixer's: the page's MIX follows them (review 9; 248) */
+        const float v = x_smix_now(s, i);
+        if ((SMKM[s] | SMLM[s]) >> i & 1u || v != dev_get(0, DV_SMIX0 + s, i))
+            m[1 + 3 * n] = SX_MIX_INST(s), m[2 + 3 * n] = (uint32_t)i | ((SMKM[s] | SMLM[s]) >> i & 1u ? 0u : 1024u), memcpy(&m[3 + 3 * n], &v, sizeof v), n++;
+    }
+    m[0] = (uint32_t)n;
+}
+float x_smix_now(int s, int id)                        /* a strip's MIX value as it plays now: its modulators on it, its step's lock over that (239; 248) */
+{
+    float mx[4];
+    int i;
+    s %= 3, id &= 3;
+    if (SMKM[s] >> id & 1)
+        return SMXV[s][id];
+    if (SMLM[s] >> id & 1)                              /* (a lane that plays by itself, under a step's lock: 271) */
+        return SMLV[s][id];
+    for (i = 0; i < (s < 2 ? 4 : 3); i++)
+        mx[i] = dev_get(0, DV_SMIX0 + s, i);
+    md_mod(FD_NT + s, SX_MIX_INST(s), mx, s < 2 ? 4 : 3);
+    return mx[id];
+}
+void x_slock_clear(int s) { memset(SLKM[s % 3], 0, sizeof SLKM[0]), SMKM[s % 3] = 0; }
+void x_slocks(int s, const fd_clip *c, int step)
+{
+    fd_lock ek[FD_NL];
+    const int en = m_locks_at(c, step, ek, 0);
+    int i, pl;
+    s %= 3;
+    x_slock_clear(s);
+    for (i = 0; i < en; i++) {
+        const fd_lock *k = &ek[i];
+        if (k->inst == SX_MIX_INST(s)) {
+            if (k->param < 3)                           /* (a return's mute, param 3, is no lock: 265) */
+                SMKM[s] |= (uint8_t)(1u << k->param), SMXV[s][k->param] = k->v;
+            continue;
+        }
+        if (k->param >= FD_INSP)
+            continue;
+        for (pl = 0; pl < FD_NINS; pl++)
+            if ((s < 2 && pl == 0 ? P.id_fx[s] : P.xid[s][pl]) == k->inst) {
+                SLKM[s][pl] |= 1u << k->param, SLKV[s][pl][k->param] = k->v;
+                if (k->param == SC_SHAPE && (int)lroundf(k->v) == 1 && pl < m_sx_n(&P, s) && m_sx_kind(&P, s, pl) == IN_SCOPE)
+                    SCNX[FD_PT_STRIP(s)][pl]++;         /* a step's lock on NEXT: each one counts, as on a track (234) */
+            }
+    }
+}
+static const float *sl_vals(int s, int pl, const float *base, float *tmp)       /* a place's values: the strip's modulators on them, its step's locks over that, as a track's (248) */
+{
+    const uint32_t id = s < 2 && pl == 0 ? P.id_fx[s] : P.xid[s][pl];
+    int i, any;
+    memcpy(tmp, base, sizeof(float) * FD_INSP);
+    any = md_mod(FD_NT + s, id, tmp, FD_INSP);
+    if (!SLKM[s][pl] && !SLNM[s][pl])
+        return any ? tmp : base;
+    for (i = 0; i < FD_INSP; i++)
+        if ((SLKM[s][pl] >> i) & 1u)
+            tmp[i] = SLKV[s][pl][i];
+        else if ((SLNM[s][pl] >> i) & 1u)               /* (a lane that plays by itself: 271) */
+            tmp[i] = SLNV[s][pl][i];
+    return tmp;
+}
+float x_master_now(void) { return x_smix_now(2, 0); }
+static float g_rmeter[2];                               /* each return's output after its level, peak with a fall, as a track's meter (docs/M0-AUDIT.md 228) */
+float x_ret_meter(int b) { return g_rmeter[b & 1]; }
 void x_mix(float *l, float *r, int n)
 {
     const float *f = P.fx;
     int i, bus;
     for (bus = 0; bus < 2; bus++) {                     /* return A, then return B: whichever effect each holds, given its bus, adds what it makes of it */
         const fx_at *q = &PLR[bus];
-        const fd_fxctx x = { FD_SR, P.bpm, g_beats, 1, 0, 0, FD_NT + 1 + bus, key_of, { PREB[FD_NT + bus][0], PREB[FD_NT + bus][1] } };
+        const fd_fxctx x = { FD_SR, P.bpm, g_beats, !P.ret_ins[bus], P.ret_ins[bus] ? P.xblob[bus][0] : 0, 0, FD_NT + 1 + bus, key_of, { PREB[FD_NT + bus][0], PREB[FD_NT + bus][1] } };     /* (a chain's effect in its first place plays as a track's, as its others do: 233; its data beside its values, 232) */     /* (its data beside its values: EQ 8's bands, 232) */
         float row[FD_INSP];
-        if (!q->st) {                                   /* (nothing heard from it: a silent key) */
+        const int first = !(P.rnone >> bus & 1) && !(P.xoff >> (bus * 4) & 1);    /* its first place holds something, switched on */
+        int pl;
+        if (!q->st && !P.xk[bus][1]) {                  /* (nothing heard from it: a silent key) */
             if (n <= MAXN)
                 key_write(FD_NT + bus, 0, 0, n);
             continue;
@@ -2535,14 +2673,40 @@ void x_mix(float *l, float *r, int n)
             if (P.ret[bus] % 3 == 2)                    /* the chorus's four added after the review, where the project keeps them */
                 row[3] = f[FX_CH_VOICE], row[4] = f[FX_CH_FDBK], row[5] = f[FX_CH_TONE], row[6] = f[FX_CH_WIDTH];
         }
-        q->cls->process(q->st, P.ret_ins[bus] ? P.retp[bus] : row, &x, g_bus[bus][0], g_bus[bus][1], n);    /* (a chain's kind of effect has its own row of values) */
+        if (q->st && first) {
+            float tv[FD_INSP];
+            q->cls->process(q->st, P.ret_ins[bus] ? sl_vals(bus, 0, P.retp[bus], tv) : row, &x, g_bus[bus][0], g_bus[bus][1], n);    /* (a chain's kind of effect has its own row of values; a strip's lock over it, 230) */
+        }
+        else if (P.rnone >> bus & 1)                    /* (switched off, it passes what it is given, as its other places and a track's effects do: review 2) */
+            memset(g_bus[bus][0], 0, sizeof(float) * (size_t)n), memset(g_bus[bus][1], 0, sizeof(float) * (size_t)n);     /* (an empty first place gives nothing: a return is its effects' output) */
+        for (pl = 1; pl < FD_NINS && P.xk[bus][pl]; pl++) {     /* its further places, each on what the one before gave, as a track's effects are: what
+                                                                     they are given passes, and their MIX is theirs (docs/M0-AUDIT.md 227) */
+            const fx_at *u = &PLX[bus][pl];
+            fd_fxctx x2 = x;
+            x2.wet_only = 0, x2.blob = P.xblob[bus][pl];       /* (the return's sound before its chain, to each place, as a track's: 233) */
+            float tv[FD_INSP];
+            if (u->st && u->cls && !(P.xoff >> (bus * 4 + pl) & 1))
+                u->cls->process(u->st, sl_vals(bus, pl, P.xp[bus][pl], tv), &x2, g_bus[bus][0], g_bus[bus][1], n);
+        }
         if (n <= MAXN)
             key_write(FD_NT + bus, g_bus[bus][0], g_bus[bus][1], n);
-        for (i = 0; i < n; i++)
-            l[i] += g_bus[bus][0][i], r[i] += g_bus[bus][1][i];
+        {   /* its level and pan, the tracks' laws; muted, its output alone is silent and its effects run on */
+            const float lv = x_smix_now(bus, 0), pn = x_smix_now(bus, 1);     /* (its modulators on them, a step's locks over that: 230, 248) */
+            const int mu = SMKM[bus] & 8 ? SMXV[bus][3] > 0.5f : (P.rmute >> bus & 1);
+            const float g = mu ? 0 : (lv * 1.25f) * (lv * 1.25f);
+            const float gl = g * cosf(pn * 3.14159265f * 0.5f) * 1.41421356f, gr = g * sinf(pn * 3.14159265f * 0.5f) * 1.41421356f;     /* (exactly unity in the middle: a return from before sounds as it did) */
+            float pk = 0;
+            for (i = 0; i < n; i++) {
+                const float a = g_bus[bus][0][i] * gl, b = g_bus[bus][1][i] * gr;
+                l[i] += a, r[i] += b;
+                pk = fabsf(a) > pk ? fabsf(a) : fabsf(b) > pk ? fabsf(b) : pk;
+            }
+            g_rmeter[bus] = pk > g_rmeter[bus] ? pk : g_rmeter[bus] * 0.985f;
+        }
     }
     {                                                   /* the master: DRIVE into the ceiling, GLUE holding the peaks */
-        const float drive = 1.0f + f[FX_MS_DRIVE] * f[FX_MS_DRIVE] * 8.0f, glue = f[FX_MS_GLUE];
+        const float dr = x_smix_now(2, 1), glue = x_smix_now(2, 2);     /* (the master's modulators and its clip's locks, 230, 248) */
+        const float drive = 1.0f + dr * dr * 8.0f;
         const float thr = 1.0f - 0.8f * glue, makeup = 1.0f + glue * 1.2f;
         for (i = 0; i < n; i++) {
             float a = l[i] * drive, b = r[i] * drive, pk, gain = 1;
@@ -2554,6 +2718,17 @@ void x_mix(float *l, float *r, int n)
                 gain = powf(thr / g_env, 0.75f);        /* four to one above the line */
             l[i] = a * gain * makeup, r[i] = b * gain * makeup;
             g_gain = gain;
+        }
+    }
+    {   /* the master's four places, after DRIVE and GLUE, before its level and the limiter (docs/M0-AUDIT.md 227) */
+        fd_fxctx x = { FD_SR, P.bpm, g_beats, 0, 0, 0, 0, key_of, { 0, 0 } };
+        int pl;
+        for (pl = 0; pl < FD_NINS && P.xk[2][pl]; pl++) {
+            const fx_at *u = &PLX[2][pl];
+            float tv[FD_INSP];
+            x.blob = P.xblob[2][pl];
+            if (u->st && u->cls && !(P.xoff >> (8 + pl) & 1))
+                u->cls->process(u->st, sl_vals(2, pl, P.xp[2][pl], tv), &x, l, r, n);
         }
     }
 }

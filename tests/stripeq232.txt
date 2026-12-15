@@ -1,0 +1,52 @@
+# SCOPE, SPECTRUM and EQ 8 on a return or the master as on a track: live pictures, EQ 8's bands (docs/mockups/move-screen 35; docs/M0-AUDIT.md 232)
+speech 1
+cc 49 127               # among the returns: return A, its chain, the +: EQ 8 added
+tap 50
+cc 49 0
+cc 14 1
+tap 3
+cc 14 27
+tap 3
+said EQ 8 ADDED
+wait 1300
+tap 3                   # its first page: the bands, said as on a track
+said EQ Eight, BAND, page 1 of 3
+note 0 127              # knob 1 touched: the band's card
+wait 20
+note 0 0
+said Band 1
+cc 71 1                 # knob 1 turned, six clicks: band 2
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+cc 71 1
+said Band 2
+cc 72 127               # knob 2 down six clicks: band 2 off
+cc 72 127
+cc 72 127
+cc 72 127
+cc 72 127
+cc 72 127
+said Band 2, low shelf, off
+cc 14 1                 # the wheel: its next page, its values as knobs
+said EQ Eight
+tap 51                  # Back to the chain; the +: SCOPE, then SPECTRUM, each said by what it shows
+tap 51
+cc 14 1
+tap 3
+cc 14 25
+tap 3
+said SCOPE ADDED
+wait 1300
+tap 3
+said Scope, WAVE, page 1 of 4
+tap 51
+cc 14 1
+tap 3
+cc 14 26
+tap 3
+said SPECTRUM ADDED
+wait 1300
+tap 3
+said Spectrum, SPECTRUM, page 1 of 2

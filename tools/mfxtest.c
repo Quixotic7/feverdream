@@ -406,6 +406,25 @@ int main(void)
         ok("a MIDI effect can be the track's chosen device", r3 != -1000 && P.t[0].dev_sel == 9, d);
         r3 = C(FC_DEVICE_CHOOSE, 0, -1, 7 + 3, 0, 0, 0);
         ok(".. but not a place the zone does not fill", r3 == -1000, "");
+        r3 = C(FC_DEVICE_CHOOSE, 0, -1, FD_DEV_MACROS, 0, 0, 0);      /* its macros (docs/M0-AUDIT.md 203): chosen, kept when its devices go, saved, read back */
+        {
+            static fd_project q;
+            size_t n = 0;
+            int was = P.t[0].dev_sel, kept, back;
+            char *text;
+            C(FC_MIDI_FX, 0, -1, 1, 0, 0, 0);
+            kept = P.t[0].dev_sel;
+            text = st_to_text(&P, &n);
+            memset(&q, 0, sizeof q);
+            back = text && st_from_text(&q, text, n) ? q.t[0].dev_sel : -1;
+            free(text);
+            snprintf(d, sizeof d, "%d, chosen %d, a MIDI effect taken out %d, read back %d", r3, was, kept, back);
+            ok("a track's MACROS can be its chosen device, saved with the project", r3 != -1000 && was == FD_DEV_MACROS && kept == was && back == was, d);
+            C(FC_UNDO, -1, -1, 0, 0, 0, 0);
+            C(FC_TRACK_TYPE, 6, -1, TY_EMPTY, 0, 0, 0);
+            r3 = C(FC_DEVICE_CHOOSE, 6, -1, FD_DEV_MACROS, 0, 0, 0);
+            ok(".. but an empty track has none", P.t[6].type == TY_EMPTY && r3 == -1000, g_why);
+        }
     }
 
 

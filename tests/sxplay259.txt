@@ -1,0 +1,82 @@
+# Play, Delete + Play, Record and the arrows among the strips, by the track's own code on the lane owner (docs/M0-AUDIT.md
+# 259). First what a track does: a step put on a track whose clip is stopped starts its clip, at the bar; a strip does
+# the same. Then on the master: Record starts its stopped clip, not the track's; Delete + Play clears its clip, not the
+# track's; Right turns its page, Shift + Right its clip, Back + Left its first page. Track 1's clip and page are untouched
+speech 1
+step 1                  # track 1: a step
+tap 85                  # playing
+tap 50                  # Session Mode, the stop mode on: track 1's clip stopped
+tap 58
+pad 25 100
+pad 25 0
+wait 2100
+tap 58
+tap 50                  # Note Mode: track 1's clip stopped
+expect pclip=-1
+step 3                  # a step put on: its clip starts, at the bar (the track's own behaviour)
+wait 2100
+expect pclip=0
+expect nn=2
+cc 49 127               # among the returns: the master; its clip stopped from Session Mode
+tap 50
+cc 49 0
+tap 41
+tap 50
+pad 27 100
+pad 27 0
+said Master stops
+wait 2100
+tap 50
+expect sxp=0/0/-1
+step 3                  # a step put on the master's stopped clip: it starts, at the bar, as a track's
+wait 2100
+expect sxp=0/0/0
+expect bh=2/0/16/1/0    # the track behind: as it was, still playing
+tap 85                  # stopped
+cc 119 127              # Delete + Play: the master's clip cleared, the track's kept
+tap 85
+cc 119 0
+expect nn=0
+expect bh=2/0/16/1/0
+tap 50                  # Session: the master's clip and track 1's stopped, the transport playing
+tap 85
+tap 58
+pad 27 100
+pad 27 0
+cc 49 127
+tap 50
+cc 49 0
+pad 25 100
+pad 25 0
+wait 2100
+tap 58
+expect bh=2/0/16/1/-1
+cc 49 127
+tap 50
+cc 49 0
+tap 50                  # Note Mode, among the returns, on the master
+said Master
+expect sxp=0/0/-1
+tap 86                  # Record on: the master's clip starts, the track's stays stopped
+said Record on. Clip 1 from the next bar
+wait 2100
+expect sxp=0/0/0
+expect bh=2/0/16/1/-1
+tap 86
+tap 85
+tap 63                  # Right: the master's page 2, new; the track's page stays
+said Page 2, new
+expect spage=0
+cc 49 127               # Shift + Right: the master's next clip (it has none)
+tap 63
+cc 49 0
+said Clip 1, the last
+cc 51 127               # Back + Left: the first page
+tap 62
+cc 51 0
+said Page 1
+cc 49 127               # back to track 1: its clip as it was
+tap 50
+cc 49 0
+expect nn=2
+expect bh=2/0/16/1/-1

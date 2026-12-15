@@ -1,0 +1,46 @@
+# SOUND OUT, the second row of the Move's settings (docs/M0-AUDIT.md 213): always MOVE or BROWSER. The Move has its own
+# sound at a launch and once MOVE is chosen, whatever page listens, until LISTEN is clicked in a page
+speech 1
+listen 1                # a page that was listening finds the Move launched again and says so once more: no click
+cc 49 127
+step 2
+cc 49 0
+said SETTINGS
+expect ovn=14
+cc 14 1
+said Sound out: Move
+expect cur=9            # nothing to change here: a reading
+wait 300
+shot so0-move
+tap 3                   # a press only says it
+said Sound out: Move
+cc 71 6                 # and BROWSER cannot be chosen from here: only LISTEN does it
+said Sound out: Move
+listen 1 click          # LISTEN is clicked: the Move is quiet for it
+wait 300
+expect cur=5            # a switch
+shot so1-browser
+cc 14 1
+cc 14 127
+said Sound out: browser
+listen 0                # the link is lost for a moment and found again: as it was
+listen 1
+tap 3                   # a press: the Move's own sound
+said Sound out: Move
+listen 0                # the page asks afresh, or goes and comes back: it does not take it
+listen 1
+cc 14 1
+cc 14 127
+said Sound out: Move
+listen 1 click          # until LISTEN is clicked again
+cc 14 1
+cc 14 127
+said Sound out: browser
+cc 71 122               # knob 1 does it too
+said Sound out: Move
+listen 1 click          # every page gone: the Move plays
+listen 0
+cc 14 1
+cc 14 127
+said Sound out: Move
+tap 51

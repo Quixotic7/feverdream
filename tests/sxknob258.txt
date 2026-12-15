@@ -1,0 +1,76 @@
+# A strip's knobs with a step held, by the track's own knob code (docs/M0-AUDIT.md 258). A held empty step and a knob
+# write a ghost step: a lock with no note, the step left off, as a track's. The ghost lock is heard: the master's level
+# locked to nothing on step 2 silences the project from step 2 on, once the loop has come round to it. A strip's SEQ:
+# its step values on the Trig page; its clip's values with no step held. With Record on and the strip's clip stopped,
+# a strip's knob records nothing, into the strip's clip or the track's. Track 1's clip is left as it was
+speech 1
+step 1                  # track 1 (a kit): four kicks, heard
+step 5
+step 9
+step 13
+expect bh=4/0/16/1/0
+tap 85
+wait 2000
+peak 1000
+cc 49 127               # among the returns: the master, at its MIX
+tap 50
+cc 49 0
+tap 41
+said Master
+cc 14 1
+said Mix, 3 of 3
+hold 2 400              # step 2 held, empty: knob 1 (the master's level) down to nothing
+cc 71 65
+cc 71 65
+cc 71 65
+cc 71 65
+cc 71 65
+note 17 0
+said Lock, Master Level: 0%
+expect nn=0             # a ghost step: a lock, no note
+expect nl=1
+wait 2500               # the loop comes round to step 2: silent from there on
+peak 1
+wait 1500
+peak 0
+tap 85                  # stopped
+expect bh=4/0/16/1/0    # the track behind: untouched
+tap 56                  # undo: the ghost lock gone
+expect nl=0
+cc 51 127               # out of the chain, to its SEQ: no step held, a step's value wants a step
+cc 51 0
+cc 14 127
+cc 14 127
+said Sequencer
+tap 3
+note 2 127
+cc 73 127
+note 2 0
+said Hold a step to set its Chance
+tap 85                  # playing, Record on; then the master's playing clip stopped from Session Mode, among the returns
+tap 86
+tap 50
+pad 27 100
+pad 27 0
+said Master stops
+wait 2100
+tap 50                  # back to Note Mode, among the returns: the master, its clip stopped; a knob records nothing anywhere
+expect sxp=0/0/-1
+cc 51 127
+cc 51 0
+cc 14 1
+cc 14 1
+said Mix
+cc 71 1
+cc 71 1
+nosaid Recording         # (set, not locked: the master's clip is stopped)
+wait 500
+tap 85
+tap 86
+expect nl=0
+expect bh=4/0/16/1/0    # nothing recorded into track 1's clip
+cc 49 127               # on track 1: its clip as it was
+tap 50
+cc 49 0
+expect nn=4
+expect nl=0

@@ -1,0 +1,63 @@
+# A mixer's second bank: the returns and the master (docs/mockups/move-screen 34 C, picture 59; docs/M0-AUDIT.md 228)
+speech 1
+cc 49 127               # the pad mixer, LEVEL
+step 12
+cc 49 0
+expect mixer=1
+tap 50                  # Note/Session: the second bank, not Session Mode
+expect mode=note
+said Returns and master
+led cc 50 120
+wait 300
+shot bk59-level
+rgb note 71 000000      # (the fourth column's bottom pad: empty and dark)
+note 0 127              # knob 1: return A's level
+wait 20
+note 0 0
+said Return A level, 64 percent
+pad 9 100               # return A's column: half way, as a track's fader
+press 9 127
+wait 600
+pad 9 0
+said Return A Return Level
+pad 12 100              # an empty column: nothing
+pad 12 0
+nosaid
+step 1                  # S1 under return A: muted
+said Return A muted
+rgb note 16 780000
+wait 300
+shot bk-muted
+step 1
+said Return A unmuted
+step 5                  # S1 under the master: nothing
+nosaid
+cc 14 1                 # PAN: the two returns, the master's column empty
+wait 1300
+shot bk-pan
+note 2 127              # knob 3: the master has no pan
+wait 20
+note 2 0
+nosaid Master
+cc 14 1                 # SEND A: all empty
+wait 1300
+rgb note 68 000000
+cc 14 125               # TRACK: the chosen strip
+wait 1300
+shot bk-track
+pad 2 100               # return B's column: the target
+pad 2 0
+said Return B, level
+tap 50                  # back to the tracks
+said Tracks
+led cc 50 16             # (Note Mode, the first bank: dim)
+tap 50
+said Returns and master
+tap 51                  # Back closes the mixer, and the bank with it: the button is itself again
+expect mixer=0
+led cc 50 16
+tap 50
+expect mode=session
+cc 14 120               # (Session Mode's CLIP page, where the button is the mode's)
+tap 50
+expect mode=note

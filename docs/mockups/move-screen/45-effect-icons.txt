@@ -1,0 +1,300 @@
+Effect icons for the chain of the Capture page list (NOTES.md, part 28).
+Each is 9 dots wide and 7 high; # is a lit dot. It stands 2 dots in and 2 down inside its 13 by 11 box.
+The name after 'for' is the kind as FD_INSERT_NAME spells it.
+
+DRIVE: a wave with its tops flattened. For DRIVE.
+.###.....
+#...#....
+#...#....
+....#...#
+....#...#
+....#...#
+.....###.
+
+CRUSH: a slope made of steps. For CRUSH.
+......###
+......#..
+......#..
+...####..
+...#.....
+...#.....
+####.....
+
+FILTER: level, a hump, the fall. For FILTER.
+.....#...
+....#.#..
+####..#..
+......#..
+.......#.
+.......#.
+........#
+
+COMPRESSOR: bent over at the threshold. For COMP, CAT COMP.
+.........
+.....####
+....#....
+...#.....
+..#......
+.#.......
+#........
+
+EQUALISER: three bands from the middle. For EQ.
+....#....
+....#....
+.#..#....
+#########
+.......#.
+.......#.
+.........
+
+PULSE GATE: open, shut, open, shut. For PULSE GATE.
+###...###
+#.#...#.#
+#.#...#.#
+#.#...#.#
+#.#...#.#
+#.#...#.#
+#.#####.#
+
+TREMOLO: a level that rises and falls. For TREMOLO.
+....#....
+....#....
+..#.#.#..
+..#.#.#..
+..#.#.#..
+#.#.#.#.#
+#.#.#.#.#
+
+CHORUS: two waves a little apart. For CHORUS, CAT CHOR.
+.##......
+#..#....#
+....#..#.
+.##..##..
+#..#....#
+....#..#.
+.....##..
+
+DELAY: a sound and its echoes. For DELAY, CAT DELAY.
+#........
+#........
+#..#.....
+#..#.....
+#..#..#..
+#..#..#..
+#..#..#.#
+
+REVERB: a sound and the room dying. For REVERB, CAT VERB.
+#........
+#.#......
+#.##.....
+#.###....
+#.####...
+#.#####..
+#.######.
+
+LO-FI: steps, a piece missing. For LOFI, CAT LOFI.
+......###
+......#..
+.........
+...###...
+...#.....
+...#.....
+####.....
+
+DESTROY: a wave broken into teeth. For DESTROY.
+.........
+#...#...#
+##..##..#
+#.#.#.#.#
+#..##..##
+#...#...#
+.........
+
+ECHO: echoes on two sides. For ECHO.
+##.......
+##.......
+.......##
+.......##
+.#.......
+.........
+.......#.
+
+BLACK HOLE: a ring, and what falls in. For BLACKHOLE.
+..###...#
+.#...#.#.
+#.....#..
+#.....#..
+#.....#..
+.#...#...
+..###....
+
+FLANGER: a comb, teeth close. For FLANGER.
+#.#.#.#.#
+#.#.#.#.#
+#.#.#.#.#
+#.#.#.#.#
+#.#.#.#.#
+#########
+.........
+
+PHASER: two notches cut in a level. For PHASER.
+#..###..#
+#..#.#..#
+.#.#.#.#.
+.#.#.#.#.
+.#.#.#.#.
+..#...#..
+..#...#..
+
+DJ EQ: one up, one killed, one down. For DJ EQ.
+##.......
+##.......
+##.......
+##.#.#.##
+.......##
+.......##
+.........
+
+DUCK: a level that dips and returns. For DUCK.
+##.....##
+..#...#..
+..#...#..
+...#.#...
+...#.#...
+....#....
+.........
+
+TAPE ECHO: two reels and the tape. For TAPE ECHO.
+.##...##.
+#..#.#..#
+#..#.#..#
+.##...##.
+#.......#
+.#.....#.
+..#####..
+
+CASSETTE: its shell, its two hubs. For CASSETTE.
+#########
+#.......#
+#.##.##.#
+#.##.##.#
+#.......#
+#.#####.#
+#########
+
+MOTION: going from side to side. For MOTION.
+.........
+..#...#..
+.#.....#.
+###.#.###
+.#.....#.
+..#...#..
+.........
+
+RINGS: a ring with a cross in it. For RINGS.
+..#####..
+.##...##.
+#..#.#..#
+#...#...#
+#..#.#..#
+.##...##.
+..#####..
+
+LIMITER: a wave cut off at a line. For LIMIT.
+#########
+.###.....
+#...#....
+#...#...#
+....#...#
+....#...#
+.....###.
+
+GATE: bars over and under a line. For GATE.
+##.......
+##...##..
+#########
+##...##..
+##.#.##.#
+##.#.##.#
+##.#.##.#
+
+STUTTER: a slice and its repeats. For STUTTER.
+####.....
+#..#.....
+#..#.##..
+#..#.##..
+#..#.##.#
+#..#.##.#
+####.##.#
+
+RESONATOR: a hit, and the ringing after. For RESONATOR.
+#........
+#.#......
+#.#.#....
+#.#.#.#.#
+#.#.#....
+#.#......
+#........
+
+PITCH: an arrow up over a wave. For PITCH.
+....#....
+...###...
+..#.#.#..
+....#....
+.........
+#..##..##
+.##..##..
+
+made outside: a plug. For a device made outside the engine (the plug).
+..#...#..
+..#...#..
+.#######.
+.#######.
+..#####..
+....#....
+....#....
+
+UTILITY: plus and minus. For UTILITY.
+....#....
+....#....
+..#####..
+....#....
+....#....
+.........
+..#####..
+
+WIDTH: out from the middle. For WIDTH.
+....#....
+..#.#.#..
+.#..#..#.
+###.#.###
+.#..#..#.
+..#.#.#..
+....#....
+
+SCOPE: a screen with a wave. For SCOPE.
+#########
+#.......#
+#.##....#
+#...#...#
+#....##.#
+#.......#
+#########
+
+SPECTRUM: bars, tall to short. For SPECTRUM.
+#........
+#.#......
+#.#.#....
+#.#.#....
+#.#.#.#..
+#.#.#.#..
+#.#.#.#.#
+
+EQ EIGHT: a curve over its bands. For EQ 8.
+.........
+..##.....
+.#..#...#
+#....#.#.
+......#..
+.........
+#.#.#.#.#

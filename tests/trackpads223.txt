@@ -1,0 +1,34 @@
+# The mixer's TRACK page: the pads are the pad faders of the value its last touched knob turns (the owner's notes on the
+# mixer, docs/mockups/move-screen round 9; docs/M0-AUDIT.md 223)
+speech 1
+cc 49 127               # Shift + Step 12: the mixer, then TRACK
+step 12
+cc 49 0
+cc 14 127
+wait 1300
+expect mixer=1
+rgb note 87 96EB28      # level first, stopped: every column its level (track 4's colour on its third pad)
+pad 4 100               # its bottom pad, as hard as it goes: track 4's level down
+press 4 127
+wait 600
+pad 4 0
+said Track 4 Track Level
+rgb note 71 000000
+note 1 127              # the pan knob touched: the pads are PAN's
+wait 20
+note 1 0
+wait 1200
+rgb note 76 FF6E14      # pan in the middle: two pads lit about it
+rgb note 84 FF6E14
+rgb note 68 000000
+pad 25 100              # full right
+press 25 127
+wait 600
+pad 25 0
+said Pan
+rgb note 92 FF6E14
+note 2 127              # send A's knob: its amounts
+wait 20
+note 2 0
+wait 1200
+rgb note 93 000000

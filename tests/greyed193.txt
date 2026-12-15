@@ -1,0 +1,107 @@
+# Slots that do nothing at the moment, greyed in their pictures and never in their names (docs/mockups/move-screen part
+# 6; docs/M0-AUDIT.md 193); and the one header on the front items and the deep pages of the other instruments (part 2,
+# 189; part 8 on ELASTICAT, 195).
+speech 1
+tap 42                  # track 2, a synth
+cc 49 127
+step 7
+cc 49 0
+wait 100
+cc 14 6
+tap 3
+said ZONES IN ITS PLACE
+wait 1300
+tap 3
+wait 700
+cc 14 3                 # ZONE, in a new project: no zone, so its knobs do nothing. Their names are whole
+wait 700
+drew ZONES
+drew ZONE
+drew LOW KEY
+shot gr0-zones-grey
+cc 14 100
+cc 14 100
+wait 700
+cc 14 110               # back past page 1
+wait 700
+shot gr1-zones-front
+tap 51
+wait 1200
+cc 49 127
+step 7
+cc 49 0
+wait 100
+cc 14 3
+tap 3
+said WAVES IN ITS PLACE
+wait 1300
+tap 3
+wait 700
+cc 14 12                # the last page, of its matrix: the device's name whole, where it gave way before
+wait 700
+drew WAVES
+drew 13
+shot gr2-waves-last
+tap 51
+wait 1200
+cc 49 127
+step 7
+cc 49 0
+wait 100
+cc 14 1
+tap 3
+said STRUM IN ITS PLACE
+wait 1300
+tap 3
+wait 700
+cc 14 127
+wait 700
+drew STRUM
+shot gr3-strum-front
+tap 51
+wait 1200
+cc 49 127
+step 7
+cc 49 0
+wait 100
+cc 14 1
+tap 3
+said EVIL GENIUS IN ITS PLACE
+wait 1300
+tap 3
+wait 700
+cc 14 1
+wait 700
+drew EVIL GENIUS
+shot gr4-evil-2
+cc 14 120
+wait 700
+drew EVIL GENIUS
+shot gr5-evil-front
+tap 51
+wait 1200
+cc 49 127
+step 7
+cc 49 0
+wait 100
+cc 14 122
+tap 3
+said ELASTICAT IN ITS PLACE
+wait 1300
+tap 3
+wait 700
+cc 14 14
+wait 700
+drew ELASTICAT
+drew 15
+shot gr6-elasti-mod
+cc 14 3
+wait 700
+drew 18
+shot gr7-elasti-last
+cc 14 100
+wait 700
+drew ELASTICAT
+shot gr8-elasti-front
+tap 51
+wait 1200

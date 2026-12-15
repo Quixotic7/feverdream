@@ -1265,16 +1265,22 @@ below, its meter on the screen.
 | Delete + track button | delete a scene; one Undo brings it back | [M, from 18.8] |
 | Plus / Minus | the scenes shown, by one; Shift: by four | [M, from 18.7] |
 | Left / Right | select the previous or next track | [M+] |
-| **Odd step under a column** (1, 3 ... 15) | quick click: select that track; double click: open it in Note Mode | [M, from 18.7] |
-| **Even step under a column** (2, 4 ... 16) | stop that track's clip at the launch quantize | [M, from 18.7] |
-| Odd step held + Volume | that track's level | [M, from 18.1] |
-| Mute + odd step | mute the track; Shift + Mute: solo | [M+] |
+| Shift + pad, double click | open that track in Note Mode: the first click selects the clip, the second opens | [New, docs/mockups/move-screen 20] |
+| **S1, the odd step under a column** (1, 3 ... 15) | quick click: mute or unmute that track; double click: solo it or not (the first click mutes at once, the second takes that back; a muted track is unmuted and soloed) | [New, 20] |
+| **S2, the even step under a column** (2, 4 ... 16) | quick click: arm that track for recording, or not; with the stop mode on, stop it at the launch quantize | [New, 20] |
+| Loop | quick click: the stop mode, on until the next click or until Session Mode is left. A press on a playing clip stops its track, and a track button stops its scene's playing clips | [New, 20] |
+| S1 held + Volume | that track's level | [M, from 18.1] |
+| Mute + S1 | mute the track | [M+] |
+| A knob touched on CLIP, LEVEL, PAN or a send | select its track | [New, 20] |
 | Note/Session | Note Mode on the selected track | [M] |
 
 Pad colours are Move's: track colour for a clip, pulsing white for the clip a track has selected and is playing,
 pulsing green for queued, pulsing track colour for about to stop. A track button is dim white for a scene with clips
-and green for the scene that is playing. A track's odd step is its colour (white when selected, dim when muted, blue
-when soloed); its even step is lit while the track has something to stop.
+and green for the scene that is playing. A track's S1 is blue, dark red while it is muted or yellow while it is soloed, and
+the selected track's flashes, 1 s a cycle; its S2 is red while the track is armed, and the selected track always is.
+
+On LEVEL, PAN, SEND A and SEND B of the mixer that Shift + Step 12 opens in Note Mode, the steps are the same S1 and S2 and
+the pads are faders, a column a track: a held pad is a target and its pressure the speed (docs/mockups/move-screen 19).
 
 The track buttons therefore mean two things: tracks in Note Mode, scenes in Session Mode. The picture on the screen and their
 colours (track colours in Note Mode, white and green in Session Mode) say which.
@@ -1367,7 +1373,7 @@ down; a list or a page stays until Back, or the same shortcut again, and its ico
 | Step | Shift + step | Kind | Built |
 |---|---|---|---|
 | 1 | The project: its name, then SAVE, SAVE INCREMENTAL, SAVE AS, RENAME, NEW, LOAD (the projects). A name is written with the wheel: turn for the letter, press to add it, Back takes one away | list | yes; the pads as projects are not |
-| 2 | Global Settings: Speech, Exit to Move; then brightness, Wi-Fi, MIDI, workflow | list | Speech and Exit |
+| 2 | Global Settings: Speech, Sound Out (Move or browser: the Move has its own sound at every launch and once Move is chosen, until LISTEN is clicked in a page), Exit to Move; then brightness, Wi-Fi, MIDI, workflow | list | Speech and Exit |
 | 3 | Track Settings: output, input, MIDI out and in, notes to, level, pan; then name, colour, voices | page | the seven named |
 | 4 | Track Type: SYNTH, SAMPLER, KIT, AUDIO, EMPTY (no instrument). A step of undo, so nothing is asked | list | yes |
 | 5 | Tempo and Groove: the wheel sets the tempo, Shift for tenths; further presses of the step tap it | page | the tempo; no groove |
@@ -1393,6 +1399,9 @@ Other Shift combinations:
 | Shift + Undo | redo | [M] |
 | Shift + Play | retrigger | [M] |
 | Shift + Capture | clear what Capture is holding | [M] |
+| Capture, Note Mode | quick click: what was just played into the clip, as it is let go. Held: the page list, the track's devices on the top row of pads and the marked one's pages on the other three; a pad or the wheel moves the mark, letting go goes there, Back closes it, a press of the wheel pins it: then each pad press goes there at once, the knobs are that page's, and a second press of the wheel, Back or Capture closes it. On a kit, pad 3 is the chosen pad's sound (docs/mockups/move-screen 22 to 27) | [New] |
+| Capture, Session Mode and the mixer | quick click: captures as it is let go. Held: the mixer's nine pages, TRACK 1 to MASTER 8 on the top row, CLIP on the second row's first pad, a marked return's own pages on the third; the mark, going and the pin as in Note Mode (docs/mockups/move-screen 29) | [New] |
+| Mixer pages 6, 7, 8 (RETURN A, RETURN B, MASTER) | strips: MIX then up to four effects. At the page the knobs are MIX (a return's level and pan; the master's level, DRIVE and GLUE); a press goes into the chain, the wheel walks it, a press on an effect goes into its pages, on the + opens the effects; Delete or Mute held with a press takes one out or switches it; Shift and the wheel move one; Back comes out a level (docs/mockups/move-screen 34 A, B) | [New] |
 | Shift + encoder | fine steps; on some parameters, the second value | [M] |
 | Shift + Plus / Minus | shift the pads by a scale degree; in Session Mode, four scenes | [M, from 18.4, 18.7] |
 | Shift + Left / Right | first page, last page | [M+] |

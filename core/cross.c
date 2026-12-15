@@ -143,7 +143,7 @@ void fd_cross_run(void)
             if (j->n > 0 && j->nfx > 0 && !g_hold && x_plan_current())      /* (not in a block where a device may be about to be given back: the next) */
                 j->held = 1, __atomic_add_fetch(&g_pics, 1, __ATOMIC_ACQ_REL);
             else if (j->n > 0)                          /* (none asked for, or none handed over just now: the count alone, and the page's panels stand as they were) */
-                j->n += w_tele_fx(j->t, 0, j->fxs, j->fxn, j->out + j->n, j->cap - j->n);
+                j->n += w_tele_fx(j->fxt >= FD_PT_STRIP(0) ? j->fxt : j->t, 0, j->fxs, j->fxn, j->out + j->n, j->cap - j->n);      /* (a strip chosen: its locked values even with no picture asked for, review 9) */
         } else if (!sync_step(j, &left))
             break;                                      /* the rest of the copy next block; what is behind it waits */
         __atomic_store_n(&j->done, 1, __ATOMIC_RELEASE);

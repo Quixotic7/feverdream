@@ -481,7 +481,7 @@ static void page_walk(int d)            /* SELECT: the pages of the chosen devic
             int ch[NCHAIN], all[NCHAIN], na = 0, i;
             const int nc = c_chain(t, ch);
             for (i = 0; i < nc; i++)
-                if (ch[i] != DV_SEQ && ch[i] != DV_MIX && ch[i] != DV_ADD && ch[i] != DV_MADD && ch[i] != DV_MODADD)
+                if (ch[i] != DV_MACS && ch[i] != DV_SEQ && ch[i] != DV_MIX && ch[i] != DV_ADD && ch[i] != DV_MADD && ch[i] != DV_MODADD)
                     all[na++] = ch[i];
             for (i = 0; i < na && all[i] != C.dev[t]; i++)
                 ;
@@ -509,7 +509,7 @@ static int dev_keys(int t, int out[10], int *first_out)
     const int nc = c_chain(t, ch);
     for (int i = 0; i < nc; i++) {
         const int dv = ch[i];
-        if (dv == DV_SEQ || dv == DV_MIX || dv == DV_ADD || dv == DV_MADD || dv == DV_MODADD)
+        if (dv == DV_MACS || dv == DV_SEQ || dv == DV_MIX || dv == DV_ADD || dv == DV_MADD || dv == DV_MODADD)
             continue;
         if (dv == C.dev[t])
             at = n;
@@ -595,7 +595,7 @@ static int nbank(void) { return NBANK; }
 static void lane_text(int l, char *out, int cap)       /* the chosen pad's lane: its value, or the clip's ("CLIP") */
 {
     const int t = C.trk, pad = P.t[t].pad_sel & (FD_NLANE - 1);
-    const fd_lane *q = &c_clip()->lane[pad];
+    const fd_lane *q = &c_trk_clip()->lane[pad];
     if (l == SL_LLEN)
         q->len ? snprintf(out, (size_t)cap, "%d", q->len) : snprintf(out, (size_t)cap, "CLIP");
     else if (l == SL_LSPEED)
@@ -608,7 +608,7 @@ static void lane_text(int l, char *out, int cap)       /* the chosen pad's lane:
 static void lane_turn(int l, int d)
 {
     const int t = C.trk, cl = P.t[t].clip_sel, pad = P.t[t].pad_sel & (FD_NLANE - 1);
-    const fd_lane *q = &c_clip()->lane[pad];
+    const fd_lane *q = &c_trk_clip()->lane[pad];
     const int dd = d > 0 ? 1 : -1;
     char b[16];
     if (l == SL_SEQ) {
@@ -656,7 +656,7 @@ static int held_step(int *s)
 static void step_fill(int s)            /* a step held with no note: one put on it first (the owner: a knob turned on an empty step adds it) */
 {
     const int t = C.trk;
-    const fd_clip *c = c_clip();
+    const fd_clip *c = c_trk_clip();
     int idx[FD_CHORD];
     if (m_step_notes(c, s, idx) && (P.t[t].type != TY_KIT || c_step_on(t, c, s)))
         return;
@@ -701,7 +701,7 @@ static void chord_turn(int j, int d)                    /* NOTES: j 0 the lowest
         return;
     }
     step_fill(s);
-    const int n = chord_of(c_clip(), s, p, &vel, &len);
+    const int n = chord_of(c_trk_clip(), s, p, &vel, &len);
     if (!n)
         return;
     if (j == 0) {                                       /* the whole chord up or down */
@@ -826,7 +826,7 @@ static void step_turn(int k, int d)
     int s = -1;
     if (held_step(&s))
         step_fill(s);
-    const fd_clip *c = c_clip();
+    const fd_clip *c = c_trk_clip();
     float v;
     if (!ln_raw(l, c, s, &v)) {                         /* no note here (or no value of the track's own): the lane shown, named */
         ln_say(l, 0, 0);
@@ -848,7 +848,7 @@ static void step_turn(int k, int d)
         c_fm1_cmd(FC_NOTE_EDIT, t, cl, s, n->pitch, NE[l], to);
     } else
         c_fm1_cmd(FC_TRIG_SET, t, cl, s, SL_TRIG[l], (int)lroundf(l == SL_SLIDE ? (d > 0) : to), 0);
-    ln_raw(l, c_clip(), s, &v);
+    ln_raw(l, c_trk_clip(), s, &v);
     ln_say(l, v, 1);
 }
 
@@ -1111,7 +1111,7 @@ static void key_event(int k, int down, int vel)
         if (b11_down() && b < 8 && F.view != FM1_V_BROWSE) {    /* B11 + B1-B8: the page (Fizz) */
             F.kused[25] = 1;
             if (down) {
-                const fd_clip *c = c_clip();
+                const fd_clip *c = c_trk_clip();
                 C.spage[t] = b;                         /* past the clip's end: a new page, as the Move's arrows show one */
                 say(b >= c->pages ? "Page %d, new" : "Page %d", b + 1);
             }
@@ -1327,7 +1327,7 @@ static void button_event(int b, int down)
 
 static int swing_at(void)               /* the chosen clip's SWING function: its place, -1 none */
 {
-    const fd_clip *c = c_clip();
+    const fd_clip *c = c_trk_clip();
     for (int i = 0; i < c->nf; i++)
         if (c->fn[i].kind == LF_SWING)
             return i;
@@ -1523,7 +1523,7 @@ static void encoder_event(int e, int d)
             if (at < 0)
                 break;
             const fd_fninfo *fi = &FD_LF[LF_SWING];
-            const int v = c_clip()->fn[at].amt + d, to = v < fi->min ? fi->min : v > fi->max ? fi->max : v;
+            const int v = c_trk_clip()->fn[at].amt + d, to = v < fi->min ? fi->min : v > fi->max ? fi->max : v;
             c_fm1_cmd(FC_FN, t, cl, 3, at, to, 0);
             say("Swing: %d%%", to);
         } else {                                        /* QUANT: recorded notes on their steps exactly, or as played */
@@ -1837,7 +1837,7 @@ static void draw_track(uint32_t now)
 static void draw_steps(void)
 {
     const int t = C.trk;
-    const fd_clip *c = c_clip();
+    const fd_clip *c = c_trk_clip();
     int hs[16];
     const int held = c_held_steps(hs), base = C.spage[t] * 16, play = Q.playing ? q_step(t) : -1;
     char s[32], r[16];
@@ -2071,7 +2071,7 @@ static void draw_browse(void)
         const int row = first + i, y = y0 + i * 14, on = row == C.ov_sel;
         if (on)
             fillr(3, y - 2, 114, 13, CYAN);
-        if (c_ov_split(row, lab, sizeof lab, val, sizeof val)) {
+        if (c_ov_split(row, lab, sizeof lab, val, sizeof val) && val[0]) {
             fit(lab, 70, F_SANS), fit(val, 40, F_SILK);
             text(6, y + 1, lab, on ? PAPER : INK, F_SANS, 1);
             text_r(114, y + 1, val, on ? PAPER : DIM, F_SILK);
@@ -2151,7 +2151,7 @@ static void draw_transport(void)
     snprintf(c[2].label, 12, "CLICK"), snprintf(c[2].value, 12, P.metro ? "ON" : "OFF"), c[2].v = P.metro, c[2].on = 1;
     {
         const int at = swing_at();
-        const int sw = at >= 0 ? c_clip()->fn[at].amt : 0;
+        const int sw = at >= 0 ? c_trk_clip()->fn[at].amt : 0;
         snprintf(c[1].label, 12, "SWING");
         at >= 0 ? snprintf(c[1].value, 12, "%d%%", sw) : snprintf(c[1].value, 12, "OFF");
         c[1].v = (float)sw / 100.0f, c[1].on = 1;
@@ -2248,7 +2248,7 @@ static void steps_row(int y, int h, int t, const fd_clip *c, uint16_t hue, int m
 static void draw_stepview(int which)    /* 0 B11, 1 F1, 2 F2 */
 {
     const int t = C.trk;
-    const fd_clip *c = c_clip();
+    const fd_clip *c = c_trk_clip();
     const uint16_t hue = trk_col(t);
     const int np = c->pages < 1 ? 1 : c->pages;
     char title[32], right[16];
@@ -2457,7 +2457,7 @@ void fm1_leds(uint8_t lv[FM1_NLED], int *green)
     lv[FM1_B_PLAY] = Q.playing ? FM1_LED_LIT : FM1_LED_DIM;
     lv[FM1_B_REC] = Q.rec ? FM1_LED_LIT : FM1_LED_DIM;
     *green = Q.playing;
-    const fd_clip *c = c_clip();
+    const fd_clip *c = c_trk_clip();
     const int np = c->pages < 1 ? 1 : c->pages, b11 = b11_down() && v != FM1_V_KEYS && v != FM1_V_BROWSE && lay == LAY_NONE;
     int dk[10];
     const int ndk = dev_keys(t, dk, 0);

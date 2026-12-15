@@ -1,0 +1,56 @@
+# A held step's screen among the returns, as a track's (docs/M0-AUDIT.md 273). The Move showed the chain while a step of
+# return A was held, from the chain (the case here): the screen is the track's held step, "STEP 3" large where a track's
+# notes are named, no velocity, the length bar and its tags under it; the wheel, Right and Mute change it and it stays.
+# Inside an effect's pages the effect stays, as on a track. The master the same
+speech 1
+cc 49 127               # among the returns: return A, on its DELAY in the chain
+tap 50
+cc 49 0
+said Return A
+drewbig DELAY
+step 3                  # step 3 on, then held: the step's screen
+said Step 3 on
+note 18 100
+wait 400
+drewbig STEP 3
+nodrewbig DELAY
+nodrewbig 100           # (no velocity)
+cc 14 1                 # the wheel: its length, the step's screen stays
+said Length: 1.08 steps
+drewbig STEP 3
+cc 63 127               # Right: its nudge
+cc 63 0
+said Micro timing: +1
+drewbig STEP 3
+cc 88 127               # Mute: the step muted, its tag
+cc 88 0
+said Step 3 muted
+drewbig STEP 3
+drewbig MUTE
+note 18 0               # let go: the chain again, once the nudge's card has gone
+wait 2500
+drewbig DELAY
+nodrewbig STEP 3
+step 5                  # an empty step held: the same screen, greyed
+note 20 100
+wait 400
+drewbig STEP 5
+note 20 0
+wait 100
+tap 3                   # into DELAY's pages: a held step keeps the effect on the screen, as a track's device does
+wait 200
+note 18 100
+wait 400
+nodrewbig STEP 3
+note 18 0
+cc 51 127               # Back: the chain
+cc 51 0
+tap 41                  # the master: the same
+said Master
+step 2
+note 17 100
+wait 400
+drewbig STEP 2
+nodrewbig 100
+note 17 0
+expect bh=0/0/16/1/0    # the track behind: untouched

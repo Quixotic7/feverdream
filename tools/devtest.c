@@ -118,7 +118,7 @@ static void go(void)
 static void delay_at(int t, int time, float fb, float mix)
 {
     const int at = C(FC_INSERT_ADD, t, -1, -1, IN_DELAY, 0, 0);
-    val(t, at, 0, (float)time, -1), val(t, at, 1, fb, -1), val(t, at, 3, 0, -1), val(t, at, 4, mix, -1);
+    val(t, at, 0, (float)time, -1), val(t, at, 1, fb, -1), val(t, at, 3, 0, -1), val(t, at, 4, m_dw_of_mix(IN_DELAY, mix), -1);     /* (mix as the old MIX: its DRY/WET with the same balance, 233) */
 }
 
 /* a device described inside this program, to try what the engine says to descriptions that will not do, and a large one */
@@ -219,8 +219,8 @@ int main(void)
 
     /* ---- two of a kind are two */
     fresh();
-    delay_at(0, 4, 0, 1);                               /* an eighth: 11025 */
-    delay_at(0, 6, 0, 1);                               /* a quarter: 22050 */
+    delay_at(0, 4, 0, 0.8f);                            /* an eighth: 11025 (MIX 80: DRY/WET 50, the strike and each echo alike: 233) */
+    delay_at(0, 6, 0, 0.8f);                            /* a quarter: 22050 */
     go();
     rec(1.9);
     n = onsets(0, nout, pk * 0.2f, 3000, on, 16);
@@ -306,7 +306,7 @@ int main(void)
         snprintf(d, sizeof d, "track 3 holds %s and %s; the delay's TIME %g, FEEDBACK %.2f, MIX %.2f; the reverb's PREDELAY %.2f", FD_INSERT_NAME[b.t[2].ins[0]], FD_INSERT_NAME[b.t[2].ins[1]],
                  (double)b.t[2].insp[0][0], (double)b.t[2].insp[0][1], (double)b.t[2].insp[0][4], (double)b.t[2].insp[1][3]);
         ok("a delay and a reverb in a chain are saved and opened with all five of their values", i && na == nb && !memcmp(ta, tb, na) && b.t[2].ins[0] == IN_DELAY && b.t[2].ins[1] == IN_REVERB
-           && b.t[2].insp[0][0] == 3 && fabsf(b.t[2].insp[0][4] - 0.42f) < 1e-4f && fabsf(b.t[2].insp[1][3] - 0.77f) < 1e-4f && b.t[2].id_ins[0] == a.t[2].id_ins[0], d);
+           && b.t[2].insp[0][0] == 3 && fabsf(b.t[2].insp[0][4] - m_dw_of_mix(IN_DELAY, 0.42f)) < 1e-4f && fabsf(b.t[2].insp[1][3] - 0.77f) < 1e-4f && b.t[2].id_ins[0] == a.t[2].id_ins[0], d);
         free(ta), free(tb);
     }
 
@@ -725,10 +725,10 @@ int main(void)
         ok("a preset for a device that is not installed is refused, and says which", r4 == -1000 && strstr(g_why, "nobody.elsewhere") && P.t[1].engine == r_type_uid("feverdream.ping")->kind, d);
         r5 = T(FC_PRESET_LOAD, 2, -1, DELP);
         r6 = T(FC_PRESET_LOAD, 2, 0, REVP);
-        snprintf(d, sizeof d, "an effect's preset was added at place %d (DELAY, TIME %g, MIX %.2f); a return's went into the reverb the project's return holds (SIZE %.2f, DECAY %.2f): %d", r5 + 1, (double)P.t[2].insp[0][0],
-                 (double)P.t[2].insp[0][4], (double)P.fx[FX_RV_SIZE], (double)P.fx[FX_RV_DECAY], r6);
-        ok("an effect's preset is added to a chain, and a return's goes into the return that holds it", r5 == 0 && P.t[2].ins[0] == IN_DELAY && P.t[2].insp[0][0] == 2 && fabsf(P.t[2].insp[0][4] - 0.9f) < 1e-4f && r6 == 1
-           && fabsf(P.fx[FX_RV_SIZE] - 0.91f) < 1e-4f && m_insert_n(&P.t[2]) == 1, d);
+        snprintf(d, sizeof d, "an effect's preset was added at place %d (DELAY, TIME %g, MIX %.2f); a return's went into the chain's reverb return B holds (SIZE %.2f, DECAY %.2f): %d", r5 + 1, (double)P.t[2].insp[0][0],
+                 (double)P.t[2].insp[0][4], (double)P.retp[1][0], (double)P.retp[1][1], r6);
+        ok("an effect's preset is added to a chain, and a return's goes into the return that holds it", r5 == 0 && P.t[2].ins[0] == IN_DELAY && P.t[2].insp[0][0] == 2 && fabsf(P.t[2].insp[0][4] - m_dw_of_mix(IN_DELAY, 0.9f)) < 1e-4f && r6 == 1     /* (a preset from before DRY/WET: its MIX 90 as DRY/WET, 233) */
+           && fabsf(P.retp[1][0] - 0.91f) < 1e-4f && fabsf(P.retp[1][1] - 0.88f) < 1e-4f && P.retp[1][4] == 1 && m_insert_n(&P.t[2]) == 1, d);
         r7 = T(FC_PRESET_LOAD, 0, -1, SUBP);
         snprintf(d, sizeof d, "%s", g_why);
         r1 = T(FC_PRESET_LOAD, 1, -1, "{\"feverdream-kit\":1}");

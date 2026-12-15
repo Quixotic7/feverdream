@@ -1,0 +1,70 @@
+# A strip's macros and modulators on the Move, as a track's (part 37; docs/M0-AUDIT.md 248): its chain begins with MACROS
+# and ends with its modulators and their +; Shift and a press of an effect maps its values to the macros; the macros turn
+# what they hold; a modulator added from the + and mapped with Shift and a press moves a value
+speech 1
+cc 49 127               # among the returns: return A, on its first effect
+tap 50
+cc 49 0
+said Return A. Delay, Mix
+cc 14 127               # its SEQ, then its MACROS, first
+said Sequencer, 2 of 4
+cc 14 127
+said Macros, 1 of 4
+cc 14 1                 # back to DELAY: Shift and a press, mapping to macro 1
+cc 14 1
+said Delay, 3 of 4
+cc 49 127               # Shift and a press: the effect's list, as a track's (264); MACRO MAP
+wait 50
+tap 3
+wait 50
+cc 49 0
+said DELAY
+cc 14 1
+cc 14 1
+cc 14 1
+cc 14 1
+cc 14 1
+cc 14 1
+cc 14 1
+tap 3
+said Mapping MACRO 1, on Delay
+drew FOLLOW: MACRO 1     # the mapping screen, as a track's (251)
+shot smm251-map
+note 1 127              # knob 2, FEEDBACK: 20 percent further with the macro
+cc 72 10
+note 1 0
+said Delay Feedback follows MACRO 1 by 20 percent
+tap 51                  # Back: mapping ends; Back again: the chain
+expect mapv=0
+tap 51
+cc 14 127               # MACROS: into it, knob 1 up
+cc 14 127
+said Macros, 1 of 4
+tap 3
+said Return A, macros 1 to 8 of 8
+drew RETURN A           # its header readable, on dark as a track's (251)
+shot smm251-macros
+note 0 127
+cc 71 40
+note 0 0
+said Macro 1
+tap 51
+cc 14 1                 # along to the + after MIX: an LFO
+cc 14 1
+cc 14 1
+cc 14 1
+cc 14 1
+said Add a modulator
+tap 3
+expect ov=27
+tap 3
+said LFO 1 added to Return A
+cc 49 127               # Shift and a press on it: mapping LFO 1
+wait 50
+tap 3
+wait 50
+cc 49 0
+said Mapping LFO 1
+tap 51
+tap 51
+tap 50

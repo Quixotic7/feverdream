@@ -25,7 +25,15 @@ static int ne;
 static int64_t g_origin, g_anext;          /* .. and when the arrangement comes to its next sixteenth */
 static int g_ff;                                /* a clip is being wound on to where the song is: its notes are not played */
 /* what the playheads show and the recorder needs: the step sounding now, when it began, how long it lasts */
-static struct { int cur, dur, pre_valid, pre_plays, cdir, skip, step_plays, pr_s, pr_pick, pr_n; int16_t pr_set[FD_CHORD]; int64_t cur_t; } X[FD_NT];      /* (pr_set: the places of the pr_n notes that share the step's draw) */
+static struct { int cur, dur, pre_valid, pre_plays, cdir, skip, step_plays, pr_s, pr_pick, pr_n; int16_t pr_set[FD_CHORD]; int64_t cur_t; } X[FD_NT + 3];      /* (FD_NT + s: strip s's, 242) */
+/* A play head: a track's (0 .. FD_NT - 1), or a strip's (FD_NT + s: return A, return B, the master). A strip's steps are
+ * played by the track's own step code (do_step, passes, the functions), on its own clip (part 37; docs/M0-AUDIT.md 242) */
+static fd_play *QP(int h) { return h < FD_NT ? &Q.tr[h] : &Q.sx[(h - FD_NT) % 3]; }
+static fd_clip *QC(int h, int c) { return h < FD_NT ? &P.t[h].clip[c] : &P.sclip[(h - FD_NT) % 3][c & (FD_NC - 1)]; }
+/* a strip's step that is on holds its locks for its length, from its start moved by its nudge; then the strip's own values
+ * come back. A step with locks and no note (a ghost step, as on a track) holds them till the next step that locks */
+static struct { int64_t on, off; int16_t step; int8_t clip, used; } SE[3][8];
+static struct { int64_t until; int on; } SH[3];      /* (pr_set: the places of the pr_n notes that share the step's draw) */
 static struct { int on, t, c, step; uint8_t pitch; int64_t tick; } R[8];
 /* a kit lane's own playhead (m_lane_own): where it is, which way it runs, when its next step begins, the step last played */
 static struct { int pos, dir, last; int64_t next; uint32_t cyc; } LN[FD_NT][FD_NLANE];      /* (cyc: times round, for a condition of its own) */
@@ -76,9 +84,9 @@ int64_t q_loop_ticks(const fd_clip *c)
         n += !m_dead(c, a + s);
     return (int64_t)(n ? n : 1) * q_step_ticks(c, 0);
 }
-int q_when(int t, int c)
+int q_when(int t, int c)                                /* (a strip's clip's own LAUNCH AT too, at FD_NT + s: 274) */
 {
-    const int lat = c >= 0 && c < FD_NC ? P.t[t].clip[c].lat : CL_PROJ;
+    const int lat = c >= 0 && c < FD_NC ? (t < FD_NT ? P.t[t].clip[c].lat : P.sclip[(t - FD_NT) % 3][c].lat) : CL_PROJ;
     return lat == CL_PROJ || lat >= CL_N ? P.launch % LAT_N : lat - 1;
 }
 
@@ -145,6 +153,7 @@ static int gate(int t, int carry)
     return 0;
 }
 int q_open(int t) { return gate(t, 1); }
+int q_shut(int t) { return !gate(t, 0); }
 int q_heard(int t) { return !(P.t[t].off & OFF_SOUND) && gate(t, 0); }
 /* its instrument plays its notes: muted, or not soloed, it plays on and is let down at its fader (core/dsp.c), so its
  * meter still shows what it would sound, greyed (docs/M0-AUDIT.md 135). Switched off, it plays nothing */
@@ -389,6 +398,9 @@ void q_init(void)
         Q.tr[t].clip = 0, Q.tr[t].queued = -1;
         start_head(t, 0);
     }
+    for (t = 0; t < 3; t++)                             /* the strips' clips: the first playing, as a track's is, so a lock made on it is heard at once
+                                                           (none until one was launched before: the owner's locks went unheard, docs/M0-AUDIT.md 236) */
+        Q.sx[t].clip = 0, Q.sx[t].queued = -1, Q.sxcur[t] = -1;
 }
 
 static void silence(void)
@@ -493,6 +505,7 @@ int q_counting(void)                                    /* the beats still to co
 {
     return g_cin_end ? (int)((g_cin_end - Q.tick + FD_STEP * 4 - 1) / (FD_STEP * 4)) : 0;
 }
+static void sx_start(int s, int64_t at);
 void q_play(int on)
 {
     int t;
@@ -525,6 +538,12 @@ void q_play(int on)
             start_at(t, Q.tick, Q.arr ? Q.tr[t].qoff : 0);
             Q.tr[t].qoff = 0;
         }
+        for (t = 0; t < 3; t++) {                       /* the strips' clips from their first step too (230) */
+            if (Q.sx[t].queued >= 0)
+                Q.sx[t].clip = Q.sx[t].queued;
+            Q.sx[t].queued = -1;
+            sx_start(t, Q.tick);
+        }
         if (Q.arec && !Q.arr)                           /* the session, written down from its first sixteenth */
             arr_rec(Q.tick), g_anext = Q.tick + FD_STEP;
         Q.playing = 1;
@@ -538,6 +557,14 @@ void q_play(int on)
                 Q.tr[t].clip = -1;
             Q.tr[t].queued = -1;
             X[t].cur = -1;
+        }
+        for (t = 0; t < 3; t++) {                       /* (the strips' locks let go: their values as they stand) */
+            if (Q.sx[t].queued >= 0)
+                Q.sx[t].clip = Q.sx[t].queued;
+            else if (Q.sx[t].queued == -2)
+                Q.sx[t].clip = -1;
+            Q.sx[t].queued = -1, Q.sxcur[t] = -1;
+            x_slock_clear(t);
         }
     }
 }
@@ -553,17 +580,89 @@ void q_retrigger(void)
     g_origin = Q.tick;
     for (t = 0; t < FD_NT; t++)
         start_head(t, Q.tick);
+    for (t = 0; t < 3; t++)                             /* the strips' clips with them, as a track's (review 4) */
+        if (Q.sx[t].clip >= 0)
+            sx_start(t, Q.tick);
 }
 
-void q_launch_at(int t, int c, int when)
+void q_launch_at(int t, int c, int when)                /* a track's play head, or a strip's at FD_NT + s (274) */
 {
-    fd_play *p = &Q.tr[t];
+    fd_play *p = QP(t);
     if (!Q.playing) {
         p->clip = (int8_t)c, p->queued = -1;
+        if (t >= FD_NT && c < 0)                        /* (a strip stopped: its locks let go) */
+            x_slock_clear(t - FD_NT);
         return;
     }
     p->queued = (int8_t)(c < 0 ? -2 : c), p->qoff = 0;
     p->qtick = when == LAT_ONCE ? Q.tick : when == LAT_BEAT ? quant_beat() : q_quant();
+}
+/* The strips' clips (docs/mockups/move-screen 34 E, docs/M0-AUDIT.md 230): locks only, played as a track's step clip is,
+ * on the same clock and launched on the same ticks; a step that holds locks puts them on its strip until the next one */
+static void sx_start(int s, int64_t at)
+{
+    fd_play *p = &Q.sx[s];
+    const fd_clip *c = p->clip >= 0 ? &P.sclip[s][p->clip] : 0;
+    p->dir = c && c->dir == DIR_REV ? -1 : 1;
+    p->pos = p->dir < 0 && c ? c->len - 1 : 0;
+    p->next = at, p->t0 = at, p->started = 0;
+    p->rep = p->reps = 0, p->cycle = 0, p->passed = 1;  /* (as a track's start_head: its steps are the track's code's, 242) */
+    X[FD_NT + s].cur = -1, X[FD_NT + s].pre_valid = 0, X[FD_NT + s].cdir = c ? c->dir : 0, X[FD_NT + s].skip = -1;
+    memset(SE[s], 0, sizeof SE[s]), SH[s].on = 0;
+    Q.sxcur[s] = -1;
+    x_slock_clear(s);
+}
+/* a project opened or made (review 7): each strip plays its chosen clip, the project's own (ssel, saved), from its start,
+ * and nothing of the last project's steps or locks is left on it */
+void q_sx_home(void)
+{
+    int s;
+    for (s = 0; s < 3; s++) {
+        Q.sx[s].clip = (int8_t)(P.ssel[s] & (FD_NC - 1)), Q.sx[s].queued = -1;
+        sx_start(s, Q.tick);
+    }
+}
+void q_slaunch(int s, int c, int when) { q_launch_at(FD_NT + s % 3, c, when); }      /* (the track's, 274) */
+static void move(fd_play *p, const fd_clip *c, int by);
+static void do_step(int t);
+static void sx_advance(int s, int64_t until)            /* a strip's steps, by the track's step code (242) */
+{
+    int guard = 64;
+    while (Q.sx[s].clip >= 0 && Q.sx[s].next < until && guard--)
+        do_step(FD_NT + s);
+}
+/* a strip's on step: when its locks begin (its nudge) and end (its length), as sched times a track's note */
+static void ssched(int h, int ci, const fd_clip *c, int s, int64_t at, int early, int both)
+{
+    const int st = (h - FD_NT) % 3, unit = FD_SPEED_TICKS[c->speed & 7] / FD_SUB;
+    int i, k;
+    for (i = 0; i < c->nn; i++) {
+        const fd_note *n = &c->n[i];
+        int64_t on;
+        if (n->step != s || (!both && (n->micro < 0) != early))
+            continue;
+        on = at + (int64_t)n->micro * FD_MICRO;
+        if (on < Q.tick)
+            on = Q.tick;
+        for (k = 0; k < 8 && SE[st][k].used; k++)
+            ;
+        if (k < 8)
+            SE[st][k].on = on, SE[st][k].off = on + (n->len * unit < 12 ? 12 : n->len * unit), SE[st][k].step = (int16_t)s, SE[st][k].clip = (int8_t)ci, SE[st][k].used = 1;
+        break;                                          /* (one hold a step: a strip's note has no pitch to tell two apart) */
+    }
+}
+static void sx_holds(int s, int64_t until)              /* a strip's holds that begin or end before until */
+{
+    int k;
+    for (k = 0; k < 8; k++)
+        if (SE[s][k].used && SE[s][k].on < until) {
+            x_slocks(s, &P.sclip[s][SE[s][k].clip & (FD_NC - 1)], SE[s][k].step);
+            SH[s].until = SE[s][k].off, SH[s].on = 1, SE[s][k].used = 0;
+            mods_key(FD_NT + s, 100, 1);                /* (an on step is the strip's note to its modulators: an ENVELOPE runs, an LFO begins again, 248) */
+            md_strip_roll(s);                           /* .. and to its random sources: a new number each (248) */
+        }
+    if (SH[s].on && SH[s].until < until)               /* (ending on this chunk's edge: the next step, there, may take over first) */
+        x_slock_clear(s), SH[s].on = 0, mods_key(FD_NT + s, 0, 0);
 }
 void q_launch(int t, int c, int now) { q_launch_at(t, c, now ? LAT_ONCE : LAT_BAR); }
 
@@ -571,16 +670,16 @@ void q_launch(int t, int c, int now) { q_launch_at(t, c, now ? LAT_ONCE : LAT_BA
  * follows it begins on that same tick. Among the track's slots that hold a clip, top to bottom; NEXT past the last is
  * the first. ANY may choose the clip itself, ANY OTHER may not. A launch by hand, a scene or a stop already waiting
  * ends the count. Not while the arrangement plays: the timeline chooses its clips */
-static int holds(int t, int c) { return P.t[t].clip[c].used && !m_clip_empty(&P.t[t].clip[c]); }
-static void follow(int t, int64_t until)
+static int holds(int t, int c) { return QC(t, c)->used && !m_clip_empty(QC(t, c)); }
+static void follow(int t, int64_t until)                /* (a strip's too, at FD_NT + s: its clips among its own, 274) */
 {
-    fd_play *p = &Q.tr[t];
+    fd_play *p = QP(t);
     const fd_clip *c;
     int64_t at;
     int k, n = 0, list[FD_NC], me = -1, to = -2;
     if (Q.arr || p->clip < 0 || p->clip >= FD_NC || p->queued != -1)
         return;
-    c = &P.t[t].clip[p->clip];
+    c = QC(t, p->clip);
     if (c->fol == CF_NONE || c->fol >= CF_N)
         return;
     at = p->t0 + (int64_t)(c->after < 1 ? 1 : c->after) * q_loop_ticks(c);
@@ -610,7 +709,9 @@ static void follow(int t, int64_t until)
 
 int q_step(int t)
 {
-    const fd_play *p = &Q.tr[t];
+    const fd_play *p = &Q.tr[t < FD_NT ? t : 0];
+    if (t >= FD_NT)                                     /* a strip's, as its lane owner's address (255) */
+        return t < FD_NT + 3 && Q.playing && Q.sx[t - FD_NT].clip >= 0 ? Q.sxcur[t - FD_NT] : -1;
     if (!Q.playing || p->clip < 0 || !p->started)
         return -1;
     return seq_of(t)->step ? seq_of(t)->step(t) : -1;
@@ -626,7 +727,7 @@ int q_page(int t)
 /* ------------------------------------------------------------------ a step */
 static int passes(int t, const fd_trig *g)
 {
-    const fd_play *p = &Q.tr[t];
+    const fd_play *p = QP(t);
     int ok = 1;
     if (g->flags & TF_MUTE)
         return 0;
@@ -636,8 +737,8 @@ static int passes(int t, const fd_trig *g)
         case CD_NFILL: ok = !Q.fill; break;
         case CD_PRE: ok = p->passed; break;
         case CD_NPRE: ok = !p->passed; break;
-        case CD_NEI: ok = t > 0 ? Q.tr[t - 1].passed : 1; break;
-        case CD_NNEI: ok = t > 0 ? !Q.tr[t - 1].passed : 0; break;
+        case CD_NEI: ok = t > 0 ? QP(t - 1)->passed : 1; break;      /* (a strip's neighbour: the play head before it, the last track for return A) */
+        case CD_NNEI: ok = t > 0 ? !QP(t - 1)->passed : 0; break;
         case CD_1ST: ok = (g_cyc >= 0 ? (uint32_t)g_cyc : p->cycle) == 0; break;
         default: ok = (g_cyc >= 0 ? (uint32_t)g_cyc : p->cycle) != 0; break;
         }
@@ -898,10 +999,12 @@ static void lanes_run(int t, int64_t until)
     }
 }
 
+static void ssched(int h, int ci, const fd_clip *c, int s, int64_t at, int early, int both);
 static void do_step(int t)
 {
-    fd_play *p = &Q.tr[t];
-    fd_clip *c = &P.t[t].clip[p->clip];
+    fd_play *p = QP(t);
+    fd_clip *c = QC(t, p->clip);
+    const int tk = t < FD_NT;                           /* a track's play head, or a strip's (242) */
     const int a = c->la * 16, n = c->len;
     const int64_t at = p->next;
     const fd_trig *g;
@@ -914,18 +1017,25 @@ static void do_step(int t)
         p->pos = 0, X[t].pre_valid = 0;
     while (guard-- && m_dead(c, a + p->pos))
         p->pos = (p->pos + 1) % n, X[t].pre_valid = 0;
-    if (!p->pos && P.t[t].type == TY_SYNTH && P.t[t].engine == EN_STRUM)
+    if (tk && !p->pos && P.t[t].type == TY_SYNTH && P.t[t].engine == EN_STRUM)
         st_top(t);                                      /* STRUM: a step's chord held to here ends with the pass (strum.c) */
     s = a + p->pos;
     g = &c->t[s];
     dur = q_step_ticks(c, s);
     plays = X[t].pre_valid ? X[t].pre_plays : passes(t, g);
     X[t].step_plays = plays;
-    if (!X[t].pre_valid)
+    if (tk && !X[t].pre_valid)
         pair_draw(t, c, s);
-    if (!plays && m_lanes_own(&P.t[t]))                 /* a kit under LANES: a pad with values of its own asks them itself (sched) */
+    if (tk && !plays && m_lanes_own(&P.t[t]))           /* a kit under LANES: a pad with values of its own asks them itself (sched) */
         sched(t, p->clip, c, s, at, 0, !X[t].pre_valid);
-    if (plays) {
+    if (!tk) {                                          /* a strip: its step's locks held for its length, or a ghost step's for its step (242) */
+        Q.sxcur[t - FD_NT] = s;
+        if (plays) {
+            ssched(t, p->clip, c, s, at, 0, !X[t].pre_valid);
+            if (m_step_locks(c, s) && !m_step_notes(c, s, 0))
+                x_slocks(t - FD_NT, c, s), SH[t - FD_NT].on = 0;     /* (held till the next step that locks, as a track's ghost step) */
+        }
+    } else if (plays) {
         sched(t, p->clip, c, s, at, 0, !X[t].pre_valid);
         if (m_step_locks(c, s) && !BAKING(t)) {         /* locks and no note: a ghost step. On a kit each pad is asked by itself: a step may hold another pad's note */
             if (!m_step_notes(c, s, 0))
@@ -992,9 +1102,14 @@ static void do_step(int t)
             X[t].pre_valid = 1;
             X[t].pre_plays = passes(t, &c->t[ns]);
             X[t].step_plays = X[t].pre_plays;
-            pair_draw(t, c, ns);
-            if (X[t].pre_plays || m_lanes_own(&P.t[t]))
-                sched(t, p->clip, c, ns, p->next, 1, 0);
+            if (!tk) {                                  /* (a strip's early step: its hold, ahead) */
+                if (X[t].pre_plays)
+                    ssched(t, p->clip, c, ns, p->next, 1, 0);
+            } else {
+                pair_draw(t, c, ns);
+                if (X[t].pre_plays || m_lanes_own(&P.t[t]))
+                    sched(t, p->clip, c, ns, p->next, 1, 0);
+            }
         }
     }
 }
@@ -1159,6 +1274,21 @@ void q_process(float *l, float *r, int frames)
                 if (p->clip >= 0)
                     seq_of(t)->advance(t, t1, n);
             }
+            {
+                int s2;
+                for (s2 = 0; s2 < 3; s2++) {            /* the strips' clips (230) */
+                    fd_play *p = &Q.sx[s2];
+                    follow(FD_NT + s2, t1);             /* (its clip's FOLLOW, as a track's: 274) */
+                    if (p->queued != -1 && p->qtick < t1) {
+                        p->clip = (int8_t)(p->queued == -2 ? -1 : p->queued);
+                        p->queued = -1;
+                        sx_start(s2, p->qtick);
+                    }
+                    if (p->clip >= 0)
+                        sx_advance(s2, t1);
+                    sx_holds(s2, t1);
+                }
+            }
             if (recbar)                                 /* after the launches that fell on this bar have happened */
                 Q.apos++, arr_rec(g_anext), g_anext += FD_STEP;
         }
@@ -1172,6 +1302,16 @@ void q_process(float *l, float *r, int frames)
                 d_lanes(t, c, X[t].cur, f);
             } else
                 d_lanes(t, 0, 0, 0);
+        }
+        for (t = 0; t < 3; t++) {                       /* .. and a strip's, as a track's (271) */
+            const fd_play *p = &Q.sx[t];
+            const int h = FD_NT + t;
+            const fd_clip *c = Q.playing && p->clip >= 0 && p->clip < FD_NC && p->started && X[h].cur >= 0 ? &P.sclip[t][p->clip] : 0;
+            fd_lock ek[FD_NLM];
+            uint8_t rel[FD_NLM];
+            const float f = c && c->dir == DIR_FWD && p->dir > 0 && X[h].dur > 0 ? (float)(t1 - X[h].cur_t) / (float)X[h].dur : 0;
+            const int n = c && c->nlm ? m_lanes_at(c, X[h].cur, f, ek, rel) : 0;
+            x_slanes(t, ek, rel, n);
         }
         {                                               /* and a track's lanes on the timeline, while the arrangement plays (core.h, fd_apt) */
             float ap = 0, av[MX_LMUTE + 1];

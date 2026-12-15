@@ -95,6 +95,24 @@ enum { DV_INS1 = DV_N, DV_INS2, DV_DELAY, DV_REVERB, DV_CHORUS, DV_MASTER, DV_IN
  * client already sends means anything else than it did */
 enum { DV_RETA = DV_ALL + 4, DV_RETB };
 #define DV_RET_BUS(dv) ((dv) == DV_RETA ? 0 : (dv) == DV_RETB ? 1 : -1)
+/* the strips' places past a return's first (which is DV_RETA / DV_DELAY .. as before), and their MIX (docs/M0-AUDIT.md 227):
+ * past every number the Move's controls give a device or a knob's target */
+#define DV_SFX0 40
+#define DV_SFX(s, i) (DV_SFX0 + (s) * 4 + (i))
+#define DV_SFX_S(dv) ((dv) >= DV_SFX0 && (dv) < DV_SFX0 + 12 ? ((dv) - DV_SFX0) / 4 : -1)
+#define DV_SFX_I(dv) (((dv) - DV_SFX0) % 4)
+#define DV_SMIX0 (DV_SFX0 + 12)
+#define SX_MIX_INST(s) (0xFFFFFF00u + (uint32_t)(s))
+#define DV_SMIX_S(dv) ((dv) >= DV_SMIX0 && (dv) < DV_SMIX0 + 3 ? (dv) - DV_SMIX0 : -1)
+/* a strip's SEQ (part 37, docs/M0-AUDIT.md 243): the track SEQ's own values a strip's step has (TRIG: LENGTH, MICRO, CHANCE,
+ * CONDITION, FUNCTION, AMOUNT; CLIP: SPEED, LOOP LEN, DIRECTION), no note, velocity, ratchet or slide */
+#define DV_SSEQ0 56
+/* a strip's modulators (part 37; docs/M0-AUDIT.md 248): 64 + 8 s + slot, as a track's DV_MOD1 + slot */
+#define DV_SMOD0 64
+#define DV_SMOD(s, i) (DV_SMOD0 + 8 * (s) + (i))
+#define DV_SMOD_S(dv) ((dv) >= DV_SMOD0 && (dv) < DV_SMOD0 + 24 ? ((dv) - DV_SMOD0) / 8 : -1)
+#define DV_SMOD_I(dv) (((dv) - DV_SMOD0) % 8)
+#define DV_SSEQ_S(dv) ((dv) >= DV_SSEQ0 && (dv) < DV_SSEQ0 + 3 ? (dv) - DV_SSEQ0 : -1)
 /* a track's MIDI effects, the zone between its sequencer and its instrument (docs/DEVICES-PLAN.md 1.1): past the
  * returns, so no number a client already sends means anything else */
 #define FD_NMFX 4
@@ -202,6 +220,7 @@ enum { E8_MODE = 80, E8_EDIT, E8_SCALE, E8_OUT, E8_ADQ, E8_OS, E8_SPEC, E8_BAND,
 enum { E8T_LC12, E8T_LC24, E8T_LC48, E8T_LSH, E8T_BELL, E8T_NOTCH, E8T_HSH, E8T_HC12, E8T_HC24, E8T_HC48, E8T_N };     /* (the 24s since version 2: an older file's kinds are moved, core/store.c) */
 extern const char *const FD_E8_TYPE[E8T_N];
 void x_blob_init(int kind, int16_t *blob);              /* an effect's block as a new one has it (core/fx.c) */
+float x_ret_meter(int b);                               /* a return's output, for its meter (docs/M0-AUDIT.md 228) */
 const float *x_eq8_view(int t, int s, int npts);        /* EQ 8's picture: the curves and the spectrum behind (core/fx.c) */
 enum { FX_DL_TIME, FX_DL_FB, FX_DL_TONE, FX_DL_WIDTH, FX_DL_LEVEL, FX_RV_SIZE, FX_RV_DECAY, FX_RV_DAMP, FX_RV_PRE,
        FX_RV_LEVEL, FX_CH_RATE, FX_CH_DEPTH, FX_CH_LEVEL, FX_MS_DRIVE, FX_MS_GLUE,
@@ -412,10 +431,22 @@ enum { MF_OFF = 1, MF_BI = 2 };                        /* it is switched off; it
 #define FD_LATE_MS 40.0f        /* a note thrown all the way late */
 typedef struct { uint32_t inst; uint8_t param, layer, src, flags; float a, b; } fd_map;
 extern const char *const FD_XS_NAME[XS_N];
+/* A track's mappings, macros and modulators (docs/DEVICES-PLAN.md 1.2, 1.3), as one piece a strip has too (part 37;
+ * docs/M0-AUDIT.md 245): a track has them as its own fields and as `mm`, the same memory */
+#define FD_MM_FIELDS \
+    uint8_t nmap, nmac;                         /* its mappings, and its macros: how many it shows */ \
+    fd_map map[FD_NMAP]; \
+    float mac[FD_NMAC];                         /* where each macro stands */ \
+    char macname[FD_NMAC][13];                  /* what each is called, empty: MACRO n (twelve capitals: docs/DEVICES-PLAN.md 1.3, review B6) */ \
+    uint8_t mod[FD_NMOD], modoff;               /* its modulators, packed from the front: each one's kind (MO_*); modoff a bit a slot switched off */ \
+    float modp[FD_NMOD][FD_INSP];               /* their values */ \
+    uint32_t id_mod[FD_NMOD];                   /* their ids */
+typedef struct { FD_MM_FIELDS } fd_mm;
 
 typedef struct {
     uint8_t type, layout, mute, solo, pad_sel, clip_sel;
-    uint8_t dev_sel;            /* its chosen device: 0 the sequencer, 1 the sound, 2..5 the effect in that place, 6 MIX */
+    uint8_t dev_sel;            /* its chosen device: 0 the sequencer, 1 the sound, 2..5 the effect in that place, 6 MIX, then its MIDI effects and its modulators; last FD_DEV_MACROS, the macros */
+#define FD_DEV_MACROS (7 + FD_NMFX + FD_NMOD)
     uint8_t engine, preset;     /* a synth track's engine (EN_*) and the preset last loaded into it */
     uint8_t ins[FD_NINS];       /* its insert effects (IN_*) */
     uint8_t off;                /* devices switched off: OFF_SEQ, OFF_SOUND, and OFF_INS << the effect's place */
@@ -454,11 +485,8 @@ typedef struct {
      * with any pad soloed, only the soloed ones play. The notes stay written, and a pad's lights and lane are as
      * they were: this is the mixer's, as a track's own mute and solo are */
     uint32_t pmute, psolo;
-    /* its mappings, and a kit's macros: how many it shows, where each stands, and what each is called (empty: MACRO n) */
-    uint8_t nmap, nmac;
-    fd_map map[FD_NMAP];
-    float mac[FD_NMAC];
-    char macname[FD_NMAC][13];                  /* (twelve capitals: docs/DEVICES-PLAN.md 1.3, review B6) */
+    /* its mappings, macros and modulators (FD_MM_FIELDS) */
+    union { fd_mm mm; struct { FD_MM_FIELDS }; };
     float synth[FD_NSYNV];
     float cut[FD_NCUT];         /* an ELASTICAT's slices moved by hand (docs/M0-AUDIT.md 116): where the line after slice i + 1 lies, 0..1 along the loop; 0: where the count puts it */
     fd_slot slot[FD_NSLOT];     /* a kit's pads, and past them its pads' further layers; a sampler's one sound; an audio track's sixteen sounds */
@@ -484,11 +512,7 @@ typedef struct {
     int16_t mblob[FD_NMFX][FD_MBLOB];   /* each one's data beside its values (docs/DEVICES-PLAN.md 1.1.2): the arp's patterns, a chord of its own */
     int16_t iblob[FD_NINS][FD_MBLOB];   /* each effect's data beside its values, where its kind keeps some: EQ 8's bands (docs/DEVICES-PLAN.md 10.7) */
     int16_t sblob[FD_MBLOB];    /* its instrument's data beside its values, where its kind keeps some (1.1.2): STRUM's edited shapes */
-    /* its modulators (docs/DEVICES-PLAN.md 1.2), packed from the front: each one's kind (MO_*), values and id; modoff
-     * a bit a slot switched off (its number is then nothing) */
-    uint8_t mod[FD_NMOD], modoff;
-    float modp[FD_NMOD][FD_INSP];
-    uint32_t id_mod[FD_NMOD];
+    /* (its modulators are with its mappings above, in `mm`) */
     /* ZONES's zones and their groups (above): nzone in use, packed from the front; zsel the chosen one (the last that
      * sounded, or the one the hand chose) */
     uint8_t nzone, zsel;
@@ -522,6 +546,24 @@ typedef struct fd_project {
      * number kept different from the other return's: it holds none of the three */
     uint8_t ret_ins[2];
     float retp[2][FD_INSP];
+    /* The two returns and the master as strips (docs/mockups/move-screen 34; docs/M0-AUDIT.md 227): strip s 0 return A,
+     * 1 return B, 2 the master; each up to FD_NINS effects, packed from the front. A return's first place is what it held
+     * before (ret, ret_ins, retp, id_fx above, so a file or a page from before reads it as it did), and its other three
+     * are xk[s][1..3]; the master's four are xk[2][0..3]. xoff: a place switched off, a bit s * 4 + place. A return's
+     * level (the tracks' law, 0.8 unity) and pan, and whether it is muted; rnone: a return whose first place is empty */
+    uint8_t xk[3][FD_NINS];
+    float xp[3][FD_NINS][FD_INSP];
+    int16_t xblob[3][FD_NINS][FD_MBLOB];  /* each strip place's data beside its values, a return's first place too: EQ 8's bands, SCOPE's (docs/M0-AUDIT.md 232) */
+    uint32_t xid[3][FD_NINS];
+    uint16_t xoff;
+    float rlv[2], rpn[2];
+    uint8_t rmute, rnone;
+    /* the strips' clips (docs/mockups/move-screen 34 E; docs/M0-AUDIT.md 230): sixteen each, of locks only, and the one
+     * each has chosen. A lock on a strip's MIX names the strip by SX_MIX_INST; its params 0 the level, 1 a return's pan or
+     * the master's DRIVE, 2 the master's GLUE, 3 a return's mute */
+    fd_clip sclip[3][FD_NC];
+    uint8_t ssel[3];
+    fd_mm sxm[3];               /* the strips' own mappings, macros and modulators, as a track's (part 37; docs/M0-AUDIT.md 248) */
     uint16_t nattic;            /* devices of kinds this version does not know, kept as they were read so that */
     char attic[FD_ATTIC];       /* saving does not lose them: each a byte of track, two of length, then its text */
     fd_track t[FD_NT];
@@ -584,6 +626,16 @@ void m_mfx_pack(fd_track *t);
 /* and its modulators (docs/DEVICES-PLAN.md 1.2). Their mappings name a slot: a slot removed or moved moves them with
  * it, and one that would then be moved by a modulator below its own is let go */
 extern const char *const FD_MOD_NAME[MO_N];
+/* the same on a track's or a strip's piece (fd_mm; part 37, docs/M0-AUDIT.md 248) */
+void mm_mod_set(fd_mm *t, int slot, int kind);
+int mm_mod_n(const fd_mm *t);
+int mm_mod_add(fd_mm *t, int at, int kind);
+void mm_mod_del(fd_mm *t, int at);
+void mm_mod_move(fd_mm *t, int from, int to);
+void mm_mod_pack(fd_mm *t);
+int mm_map_find(const fd_mm *t, uint32_t inst, int param, int layer);
+int mm_map_find_mod(const fd_mm *t, uint32_t inst, int param, int src);
+void mm_map_del(fd_mm *t, int i);
 void m_mod_set(fd_track *t, int slot, int kind);
 int m_mod_n(const fd_track *t);
 int m_mod_add(fd_track *t, int at, int kind);
@@ -599,6 +651,25 @@ void m_fx_init(fd_project *p);
 int m_return_can(const fd_project *p, int bus, int kind, const char **why);
 void m_return_set(fd_project *p, int bus, int kind);
 int m_return_holds(const fd_project *p, int kind);      /* 1: one of the returns holds that one of the three */
+/* a strip's places (docs/M0-AUDIT.md 227): how many hold an effect; the kind in place i (IN_*, a return's own three as
+ * IN_DELAY, IN_REVERB, IN_CHORUS); the DV_* that answers for it; its device; switched off. Adding, taking out and moving
+ * keep them packed; 0: not done */
+int m_sx_n(const fd_project *p, int s);
+int m_sx_kind(const fd_project *p, int s, int i);
+int m_sx_dv(const fd_project *p, int s, int i);
+const fd_dev *m_sx_dev(const fd_project *p, int s, int i);
+int m_sx_off(const fd_project *p, int s, int i);
+int m_sx_add(fd_project *p, int s, int kind);
+int m_sx_del(fd_project *p, int s, int i);
+int m_sx_move(fd_project *p, int s, int from, int to);
+int m_dw_param(int kind);                                /* DELAY's, REVERB's, CHORUS's DRY/WET value, else -1 (233) */
+float m_dw_of_mix(int kind, float m);                   /* an old MIX on a track as DRY/WET, its balance kept */
+void m_dw_convert(fd_project *p);
+extern int g_dw_gone;                                   /* locks and maps the last bringing over took away (233) */                       /* a project from before DRY/WET brought over, once (233) */
+int x_wet_full(int kind);
+int16_t *m_sx_blob(fd_project *p, int s, int i);         /* a strip place's data beside its values (232) */
+float *m_sx_vals(fd_project *p, int s, int i);           /* .. and its values */
+void m_sx_chainify(fd_project *p, int s);               /* a return's own delay, reverb or chorus made the chain's kind, its values kept (sounds the same) */
 int m_return_dv(const fd_project *p, int bus);          /* the DV_* that answers for what that return holds */
 const fd_dev *m_return_dev(const fd_project *p, int bus);       /* its name, values and pages */
 int m_arr_at(const fd_track *t, int pos);               /* the item that covers a sixteenth, or -1 */
@@ -649,6 +720,9 @@ void m_map_prune(fd_project *p, int t);                 /* the ones whose device
 const fd_map *m_map_held(const fd_track *t, uint32_t inst, int param);      /* the macro's mapping that holds that value, or 0 */
 void m_mac_apply(fd_project *p, int t, int macro);      /* every value that macro holds (-1: any macro) is written from where it stands */
 const char *m_mac_name(const fd_track *t, int i, char buf[12]);
+const char *mm_mac_name(const fd_mm *t, int i, char buf[12]);
+const fd_map *mm_map_held(const fd_mm *t, uint32_t inst, int param);
+fd_mm *m_mm(fd_project *p, int t);                     /* a track's (0..7) or a strip's (FD_NT + s) mappings, macros and modulators (248) */
 void m_map_copy(fd_project *p, int t, uint32_t from, uint32_t to);          /* a device copied: the copy follows what the first follows */
 uint32_t m_src_inst(const fd_track *t, int pad);        /* the device a note sounds: a kit's pad, else the track's sound */
 int m_clip_end(const fd_clip *c);                       /* the loop's last page */
@@ -705,6 +779,16 @@ void u_push_chain(const char *what, int t);
 void u_join_kit_values(void);                           /* a kit's STEP/LANES swap: its values join the chain's step just kept (audit 183) */
 void u_push_chain_clip(const char *what, int t, int c); /* .. and clip c with it, one step */
 void u_push_tempo(const char *what);                    /* the tempo kept, as one step of undo */
+void q_slaunch(int s, int c, int when);                  /* a strip's clip launched (c >= 0) or stopped (-1), at LAT_* (230) */
+void x_slocks(int s, const fd_clip *c, int step);       /* a strip's step: its locks hold from here (230) */
+void x_slock_clear(int s);
+void x_slanes(int s, const fd_lock *k, const uint8_t *rel, int n);     /* a strip's lanes that play by themselves, every stretch (271) */
+float x_master_now(void);                               /* the master's level as it plays: a lock over P.master (230) */
+void u_push_strips(const char *what, int s);                  /* the strips' effects, a step of undo (234) */
+void u_strips_hold(void);                              /* .. as they are now, kept by if the command goes through */
+void u_strips_keep(const char *what, int s);
+void u_push_sclip(const char *what, int s, int ci);     /* a strip's clip, as it was: a step of undo (230) */
+void u_push_mix(const char *what, int t, int id);      /* one value of track t's mixer (MX_LEVEL ..), as one step of undo */
 void u_push_launch(const char *what);                   /* the project's LAUNCH AT kept, as one step of undo */
 void u_push_row(const char *what, int rs);              /* a scene's row as cmd.c keeps it (rs), as one step of undo */
 void u_push_arr(const char *what, int t);               /* track t's timeline, its items and its lanes' points, as one step of undo */
@@ -853,8 +937,9 @@ void mods_tick(int n);
 void mods_key(int t, int vel, int held);                  /* (held: how many pitches the track sounds after it) */
 float mods_out(int t, int s);
 int md_mod(int t, uint32_t inst, float *v, int np);
+void md_strip_roll(int s);                             /* a strip's on step: its random sources rolled (248) */
 int mods_view(int t, int s, uint8_t *out);
-void mods_slots(const fd_track *k, const int *where);    /* slots moved: old s is now where[s] (-1 gone); each one's state follows */
+void mods_slots(const fd_mm *k, const int *where);    /* slots moved: old s is now where[s] (-1 gone); each one's state follows */
 void mods_hush(int t);                                    /* its notes all ended (the zone hushed): no key is held */
 /* Baking (docs/M0-AUDIT.md 52): a track's sequencer run over clip c for that many bars with no sound and no clock,
  * and every note it would have started given back: when, counted in ticks from the clip's launch, and for how long.
@@ -903,10 +988,11 @@ int fd_devices_load(const char *dir, void (*log)(const char *line));
 /* An instance: one device in a project. This is a view of it, made on asking: where it sits and where its values
  * are kept. p is its values by parameter id, or 0 when they are not plain numbers (the sequencer's). */
 /* (RL_LAY: a pad's layer past its first, a device as a pad's is; at: its place, FD_NPAD or more) */
-enum { RL_SEQ, RL_SRC, RL_PAD, RL_INS, RL_MIX, RL_FX, RL_STRIP, RL_LAY, RL_MFX, RL_MOD };      /* RL_MFX: a MIDI effect, at its place in the zone */
+enum { RL_SEQ, RL_SRC, RL_PAD, RL_INS, RL_MIX, RL_FX, RL_STRIP, RL_LAY, RL_MFX, RL_MOD, RL_SFX, RL_SMIX, RL_SMOD };     /* RL_SMIX, RL_SMOD: a strip's MIX (at the strip; its values are not one row: p is 0, dev_get/dev_set reach them) and its modulators (at 8 s + slot): listed as a strip's own, r_list(p, FD_NT + s) (248) */      /* RL_SFX: a strip's further place, at s * 4 + place (docs/M0-AUDIT.md 227) */      /* RL_MFX: a MIDI effect, at its place in the zone */
 typedef struct { uint32_t id; const fd_devtype *ty; uint8_t role, at, on; float *p; int np; int16_t *blob; } fd_inst;      /* blob: its numbers beside its values, ty->blob of them; 0: none */
-#define FD_NINST (4 + 2 * FD_NPAD + FD_NXL + FD_NINS + FD_NMFX + FD_NMOD)
+#define FD_NINST (16 + 2 * FD_NPAD + FD_NXL + FD_NINS + FD_NMFX + FD_NMOD)
 int r_list(fd_project *p, int t, fd_inst *out, int max);        /* a track's, in the order the sound passes them; t -1: the returns and the master */
+int r_lock_carry(fd_project *p, int from, int to, uint32_t inst, int param, uint32_t *oi, int *op);    /* a lock carried to another track or strip: the same kind's nth, the MIX's same value; 0 dropped (261) */
 int r_find(fd_project *p, int t, uint32_t id, fd_inst *out);    /* 1: found on that track (t -1: among the project's) */
 int r_dv(const fd_inst *in);                                    /* the DV_* that answers for it */
 char *r_catalog(size_t *n);                                     /* every type, as JSON text from malloc: what a client is sent once */
@@ -1040,7 +1126,10 @@ const char *fd_sc_shape(int kind, int i);                       /* SHAPE's word 
 int fd_sc_shapes(int kind);                                     /* how many SHAPE has in that kind */
 /* an effect's values as they play now: where they stand, with what a step's lock or a lane holds put over that. For
  * what draws an effect (a SCOPE's picture follows its locks). t: a track; s: its place in the chain */
+#define FD_PT_STRIP(s) (FD_NT + 2 + (s))     /* a strip's places, for their pictures: x_ins_now, x_scope_view, x_spectrum_view, x_eq8_view, x_fx_view, x_scope_art (232) */
 const float *x_ins_now(int t, int s);
+float x_smix_now(int s, int id);
+void x_snow(int s, uint32_t *m, int cap);               /* a strip's locked values now, for a page (239) */                        /* a strip's MIX value as it plays now (239) */
 void x_scope_next(int t, int s);                                /* a SCOPE's SHAPE has been brought to NEXT by hand: counted, as a lock's is */
 #define SC_FNEXT 18                                             /* where FEVER DREAM's picture numbers carry that count (after x_scope_art's eight) */
 enum { SCB_OPEN, SCB_TIME2 };                           /* SCOPE's block: OPTIONS open; TIME's other setting, times 30000 */
@@ -1309,6 +1398,8 @@ typedef struct {
     int64_t tick;
     double frac;
     fd_play tr[FD_NT];
+    fd_play sx[3];              /* the strips' clips playing (docs/M0-AUDIT.md 230) */
+    int sxcur[3];               /* .. the step each is on, -1 none */
     uint32_t rng;
     uint16_t heard[FD_NT];      /* a count a track, moved each time MIDI from outside comes in for it: the page's light */
 } fd_seq;
@@ -1322,6 +1413,9 @@ void q_clock_out(int on);                               /* the clock goes out as
 extern volatile int fd_fm1_link;                        /* the host's link to it: 0 none, 1 looking, 2 connecting, 3 connected (plat/fm1/fm1link.c), for the page */
 extern volatile int fd_host_fm1;                        /* the host looks for an FM-1 control surface (Setup's FM-1 row, HOST_SET a 4; core/fm1.h) */
 void q_retrigger(void);
+void q_sx_home(void);
+const fd_param *m_sx_param(const fd_project *p, int s, uint32_t inst, int param);     /* the value a lock on a strip names, or 0 (review 11) */
+float m_lock_clamp(const fd_param *pr, float v);                                  /* a project opened or made: each strip plays its chosen clip from its start (review 7) */
 void q_launch(int t, int c, int now);                   /* c -1: stop the track */
 void q_launch_at(int t, int c, int when);               /* .. at LAT_ONCE, LAT_BEAT or LAT_BAR */
 int q_when(int t, int c);                               /* when a launch of clip c of track t alone takes effect (c -1: a stop): LAT_* */
@@ -1350,6 +1444,7 @@ void q_emit(int t, int64_t tick, int clip, int step, int pitch, int vel, int len
 extern void (*q_tap)(int t, int pitch, int vel, int64_t tick);     /* for the checks: called as each sequenced note starts */
 void q_hush(int t);                                     /* the track's notes end now and none waits: after a mute, a swap, a switch off */
 void q_restart(int t);                                  /* its sequencer begins its clip again from now */
+int q_shut(int t);                                      /* muted, or left out by another track's solo (docs/M0-AUDIT.md 219) */
 int q_heard(int t);                                     /* its notes are to sound: not muted, not out-soloed, its instrument on */
 int q_plays(int t);                                     /* its instrument plays its notes, heard or not: on (docs/M0-AUDIT.md 135) */
 int q_open(int t);                                      /* its sound passes: it and every track its sound goes through are unmuted, and solo lets it by */
@@ -1395,10 +1490,13 @@ int st_list_samples(char names[][160], int max);
 /* listen.c: the host's whole output, for pages that ask to hear it (docs/M0-AUDIT.md 59) */
 void fd_listen_tap(int16_t *stereo, int frames);        /* the audio thread: the block as it goes out; silenced for the host while a listener asks */
 void fd_listen_set(int listeners, int mute);            /* the server's thread */
+void fd_listen_drop(void);                              /* MOVE chosen in SOUND OUT: every page stops listening, and is told (docs/M0-AUDIT.md 215) */
+int fd_listen_drops(void);                               /* .. how many times, for the server's thread */
+void fd_listen_click(void);                             /* .. LISTEN was clicked in a page: the host may be quiet for it (docs/M0-AUDIT.md 213) */
 extern int (*fd_host_test_vol)(void);                   /* the host's test mode, if it has one: its output in percent (100: off) */
 extern void (*fd_host_test_off)(void);                  /* .. and turning it off: full output, the hook closed (the control thread) */
 int fd_sound_held(void);                                /* what keeps the host's own sound quiet: 0 nothing, 1 its test mode, 2 a page that listens */
-void fd_sound_free(void);                               /* let both go (the settings' SOUND row) */
+void fd_sound_free(void);                               /* let both go (the settings' SOUND OUT row) */
 int fd_listen_read(int16_t *dst, int frames);           /* .. that many frames of it, or 0 when fewer wait */
 void fd_listen_stats(uint32_t *tapped, uint32_t *dropped, int *on, int *mute);
 /* sounds.c, on a host with files: the two sample libraries (docs/M0-AUDIT.md 58), read only */

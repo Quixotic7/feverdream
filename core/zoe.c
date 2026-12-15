@@ -254,6 +254,8 @@ const uint8_t *zoe_levels(int key, int W, int H, const float *v, const float *p)
     const int fine = fd_artfine.wv > 0, c0 = fine && fd_artfine.c0 > 0 ? fd_artfine.c0 : 0, c1 = fine && fd_artfine.c1 < W ? fd_artfine.c1 : W;
     const int WV = fine ? (int)lroundf(fd_artfine.wv) : W, HV = fine ? (int)lroundf(fd_artfine.hv) : H;
     y0 = (F.h - HV) / 2;                                 /* as wide as the screen; its middle rows where the screen is less tall */
+    if (HV > F.h)                                       /* taller than a loop (the Move's whole screen, docs/M0-AUDIT.md 196): nearer, so that it covers the screen, its sides cut */
+        zoom *= (float)HV / (float)F.h;
     for (j = 0; j < H; j++) {
         const int vj = fine ? (int)(((float)j + 0.5f) * (float)HV / (float)H) : j;
         const uint32_t th = mix((uint32_t)(vj / 5), Z.tear, 7u);
