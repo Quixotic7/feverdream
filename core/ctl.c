@@ -8545,6 +8545,22 @@ static void track_btn(int row, int down)
                 say("%s %s", sx_name(row), (P.rmute >> row & 1) ? "muted" : "unmuted");
             return;
         }
+        if (down && row < 3 && C.copy.down) {           /* Copy + a return's button: copied; Copy + the other's: put there, as a track's (276) */
+            C.copy.used = 1;
+            if (row == 2) {
+                toast("NOT DONE", "");
+                say("A return is copied over the other return only");
+            } else if (!C.tcb || C.tcb == FD_NT + row + 1) {
+                C.tcb = FD_NT + row + 1, cb_unarm();
+                toast(row ? "RETURN B" : "RETURN A", "COPIED");
+                say("%s copied. Keep Copy held and press the other return's button to put it there", sx_name(row));
+            } else if (cmd(FC_TRACK_COPY, FD_NT + row, -1, C.tcb - 1, 0, 0, 0)) {
+                C.sxsel[row] = (uint8_t)c_sx_box_at(row, c_sx_first(row));
+                toast("COPIED TO", row ? "RETURN B" : "RETURN A");
+                say("%s copied to %s. Undo brings back what %s held", sx_name((C.tcb - 1 - FD_NT) % 3), sx_name(row), sx_name(row));
+            }
+            return;
+        }
         if (down && row < 3) {
             C.strk = row; if (!C.sxin[row]) C.sxin[row] = 1, C.sxsel[row] = (uint8_t)c_sx_box_at(row, c_sx_first(row));     /* (first in, on its first box: MIX is last, 241) */
             sx_page_say(row);

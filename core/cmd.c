@@ -932,6 +932,7 @@ static int sx_clip_op(const fd_cmd *k)
     case FC_CLIP_SPAN: case FC_STEP_CLEAR: case FC_NOTE_PUT: case FC_CLIP_OP: case FC_TRIG_SET: case FC_NOTE_EDIT: case FC_NOTE_DEL:
     case FC_NOTE_TOGGLE: case FC_STEP_UNSET: case FC_PARAM_UNLOCK: case FC_UNDO_MARK: case FC_LOCK_CARRY: case FC_LANE_MODE:     /* (the page's steps on a strip, 266; its lanes' play modes, 271) */
     case FC_LAUNCH: case FC_CLIP_LAUNCH: case FC_CLIP_COPY: case FC_CLIP_NAME: case FC_CLIP_LEN:     /* (its clips launched, set, copied, named and made, as a track's: 274) */
+    case FC_TRACK_COPY:                                 /* (a return made a copy of the other whole: 276) */
         return 1;
     case FC_PARAM_SET:                                  /* a clip's own values (its speed, feel, length, direction), or a lock on a step by its device's id */
         return (k->dv == DV_SEQ && k->a >= CL_SPEED && k->d <= 0) || (k->b >= 0 && k->d != 0);
@@ -1463,6 +1464,24 @@ static int apply(const fd_cmd *k, const void *blob, int nblob, fd_reply *r)
         uint32_t was[8 + FD_NMFX + FD_NMOD + 2 * FD_NSLOT], now[8 + FD_NMFX + FD_NMOD + 2 * FD_NSLOT];
         fd_track *d = &P.t[t];
         int ts, n = 0, j, c2;
+        if (SXT(t) || SXT(a)) {                         /* a return over the other return, whole, as a track over another (276); the master and a track neither give nor take one */
+            const int before = rm_cost(&P);
+            const fd_res *q = rm_peek();
+            if (!SXT(t) || !SXT(a) || t - FD_NT > 1 || a - FD_NT > 1)
+                return refuse(r, "A return is copied over the other return only");
+            if (a == t)
+                break;
+            u_push_strip_whole("COPY TRACK", t - FD_NT);
+            m_sx_copy(&P, a - FD_NT, t - FD_NT);
+            if (q->budget > 0 && rm_cost(&P) > q->budget && rm_cost(&P) > before) {     /* more than the host can play at once: put back as it was, refused as one more device is */
+                u_undo_drop();
+                return refuse(r, NO_ROOM);
+            }
+            touch_project();
+            for (c2 = 0; c2 < FD_NC; c2++)
+                touch_clip(t, c2);
+            break;
+        }
         if (a < 0 || a >= FD_NT)
             return refuse(r, "No such track to copy");
         if (a == t)

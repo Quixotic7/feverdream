@@ -421,10 +421,10 @@ function sendBack(f, ...a) {
   node.port.postMessage({ name: m.name, k: { t, c, dv, pad, a: ka, b, d, v }, blob: m.blob, flags: FLAG_CONT | FLAG_BACK }, m.blob ? [m.blob.buffer] : []);
 }
 let ownTo = null;                                       // an item just made its own: the edits still aimed at its session clip go to its own (until the page's copy shows it)
-const SXE = new Set(["w_toggle", "w_noteput", "w_notedel", "w_stepclear", "w_noteedit", "w_trig", "w_stepunset", "w_lockput", "w_lockdel", "w_lockcarry", "w_clipspan", "w_mark", "w_lanemode", "w_launch", "w_press", "w_cliplaunch", "w_cliplen", "w_clipname", "w_clipop", "w_clipcopy"]);     // a strip's step by the track's own commands, on the strip's address 8 + s, as the engine takes them (255, 266)
+const SXE = new Set(["w_toggle", "w_noteput", "w_notedel", "w_stepclear", "w_noteedit", "w_trig", "w_stepunset", "w_lockput", "w_lockdel", "w_lockcarry", "w_clipspan", "w_mark", "w_lanemode", "w_launch", "w_press", "w_cliplaunch", "w_cliplen", "w_clipname", "w_clipop", "w_clipcopy", "w_trackcopy"]);     // a strip's step by the track's own commands, on the strip's address 8 + s, as the engine takes them (255, 266)
 const send1 = (f, ...a) => {
   if (SQS >= 0 && SXMM.has(f) && a[0] === sel.t) a = [8 + SQS, ...a.slice(1)];     // a strip's macros, mappings and modulators (248)
-  else if (SXE.has(f) && typeof a[0] === "number" && a[0] < 0 && a[0] >= -3) { a = [8 + (-1 - a[0]), ...a.slice(1)]; if (f === "w_clipcopy" && a[2] < 0 && a[2] >= -3) a[2] = 8 + (-1 - a[2]); }     // (no translation into the strip's own commands: the track's, 266)
+  else if (SXE.has(f) && typeof a[0] === "number" && a[0] < 0 && a[0] >= -3) { a = [8 + (-1 - a[0]), ...a.slice(1)]; if (f === "w_clipcopy" && a[2] < 0 && a[2] >= -3) a[2] = 8 + (-1 - a[2]); if (f === "w_trackcopy" && a[1] < 0 && a[1] >= -3) a[1] = 8 + (-1 - a[1]); }     // (no translation into the strip's own commands: the track's, 266)
   else if (f !== "w_sstep" && f !== "w_sclip" && f !== "w_slock" && f !== "w_sunlock" && typeof a[0] === "number" && a[0] < 0 && SXF.has(f) && sxSend(f, a)) return;     // a strip's step (244)
   if (f === "w_set" && SQS >= 0 && lockStep >= 0 && sxDv(SQS, a[1])) { send1("w_slock", SQS, lockStep, a[1], a[2], a[3]); return; }     // a strip's step chosen and its knob turned: a lock there (244)
   let noRec = false;
@@ -2599,16 +2599,18 @@ function deviceMenu(key, title) {
 let focusKind = "clip", gridFocus = false;               // gridFocus: the session's slots were what was last pressed, so Delete means the chosen clip
 function copyClip(t, c) { clipboard = { kind: "clip", t, c }; say("COPIED " + clipName(t, c) + " OF " + trackName(t) + ". CHOOSE A SLOT, THEN PASTE."); }
 function copyTrack(t) {
+  if (t < 0) { clipboard = { kind: "track", t }; return say("COPIED " + trackName(t) + ". CHOOSE THE OTHER RETURN, THEN PASTE: IT BECOMES A COPY."); }     // (a return whole: 276)
   if (tr(t).type === 4) return say(trackName(t) + " IS EMPTY: THERE IS NOTHING ON IT TO COPY.");
   clipboard = { kind: "track", t }; say("COPIED TRACK " + trackName(t) + ". CHOOSE ANOTHER TRACK, THEN PASTE: IT BECOMES A COPY.");
 }
 function pasteTrack(to) {
   const from = clipboard.t;
   if (from === to) return say("THAT IS THE TRACK THAT WAS COPIED. CHOOSE ANOTHER TRACK TO PASTE IT OVER.");
-  if (tr(from).type === 4) return say("THE TRACK THAT WAS COPIED IS EMPTY NOW.");
+  if ((from < 0) !== (to < 0) || from === -3 || to === -3) return say(from < 0 ? "A RETURN IS COPIED OVER THE OTHER RETURN ONLY." : "A TRACK IS COPIED OVER ANOTHER TRACK ONLY.");     // (276)
+  if (from >= 0 && tr(from).type === 4) return say("THE TRACK THAT WAS COPIED IS EMPTY NOW.");
   const was = trackName(to), nm = trackName(from);
   send("w_trackcopy", to, from); seldev = ""; lockNone();
-  say(was + " IS NOW A COPY OF " + nm + ": ITS INSTRUMENT, SOUNDS, EFFECTS, MIX AND CLIPS. UNDO BRINGS BACK WHAT IT WAS.");
+  say(was + " IS NOW A COPY OF " + nm + (to < 0 ? ": ITS EFFECTS, MIX, MACROS, MODULATORS AND CLIPS." : ": ITS INSTRUMENT, SOUNDS, EFFECTS, MIX AND CLIPS.") + " UNDO BRINGS BACK WHAT IT WAS.");
 }
 async function copyDevice(place = seldev === "rack" ? "kit" : chosenMfx() >= 0 ? 64 + chosenMfx() : chosenEffect()) {
   const t = sel.t, T = tr(t);
@@ -3421,7 +3423,7 @@ const folMark = (x, y, ink) => { const fx = x + CW - 11, fy = y + ((ROW - 7) >> 
 // A strip's column in SESS and MIX: drawn as a track's is, in its own colour
 function drawStripCol(s, x, k0) {
   const { blink, tall, by, ty, fy, fh } = k0, st = stripSt(s), c = SCOL[s], me = showMaster && strip === s, name = stripName(s), who = SNAME[s].toLowerCase();
-  hit(x, SY, CW, HEAD, { tip: SNAME[s] + ": " + name + ". Click for its devices and its clips below" + (s < 2 ? ". What the tracks send to " + "AB"[s] + " comes here" : ": every track and both returns come here"), click: () => { selectStrip(s); say(SNAME[s] + ". ITS DEVICES AND ITS CLIPS ARE BELOW."); } });
+  hit(x, SY, CW, HEAD, { tip: SNAME[s] + ": " + name + ". Click for its devices and its clips below" + (s < 2 ? ". What the tracks send to " + "AB"[s] + " comes here" : ": every track and both returns come here"), click: () => { selectStrip(s); say(SNAME[s] + ". ITS DEVICES AND ITS CLIPS ARE BELOW."); }, menu: () => trackMenu(sxT(s)) });     // (the track's column menu, its rows that have a meaning there: 276)
   fillr(x + 1, SY + 1, CW - 3, HEAD - 2, me ? c : OFF);
   ntext(x + 4, SY + 3, name, me ? PAPER : c, CW - 8);
   rect(x + CW - 1, SY + HEAD, 1, TABY - SY - HEAD, LINE);
@@ -3718,7 +3720,21 @@ function drawSession() {
   if (overM || (drag && drag.r.cursor === "ns-resize" && drag.p.y < TABY)) rect(0, MIXY, W, 1, PAL[sel.t]);
 }
 // What a right-click opens: on a track's header, a scene, a clip. Each begins with its name
+// A return's and the master's column (t below 0) have the track's rows that mean something there (the design session, 276):
+// MUTE on a return, STOP ITS CLIP on all three, COPY THE TRACK and PASTE OVER IT between the two returns. A copied
+// return is offered to the other return only: its paste row is not on a track's or the master's menu, nor a copied
+// track's on a return's
+function stripTrackMenu(t) {
+  const s = -1 - t, T = tr(t), name = trackName(t), x = mouse.x, y = mouse.y, cb = clipboard && clipboard.kind === "track" ? clipboard : null;
+  openMenu(x, y, s < 2 ? name + " " + stripName(s).slice(2) : name, [     // ("RETURN A DELAY", as "TRACK 1 KIT")
+    ...(s < 2 ? [{ label: T.mute ? "UNMUTE" : "MUTE", tip: T.mute ? "Let " + name + " be heard again" : "Silence " + name, pick: () => { send("w_stripfx", s, 4, 0, T.mute ? 0 : 1); say(name + (T.mute ? " ON." : " MUTED.")); } }] : []),
+    { label: "STOP ITS CLIP", tip: "Stop " + name, pick: () => send("w_launch", t, -1) },
+    ...(s < 2 ? [{ label: "COPY THE TRACK", tip: "Remember " + name + " whole, to paste it over the other return: its effects, its mix, its macros and modulators and every clip", pick: () => copyTrack(t) }] : []),
+    ...(s < 2 && !(cb && cb.t >= 0) ? [{ label: "PASTE OVER IT", tip: cb ? name + " becomes a copy of " + trackName(cb.t) + ". Undo brings back what it was" : clipboard && clipboard.kind === "device" ? "Put the copied " + clipboard.entry.device + " on " + name : "No return or device is copied yet",
+      pick: () => { if (!clipboard || clipboard.kind === "clip") return say("NO RETURN OR DEVICE IS COPIED YET."); if (clipboard.kind === "track") pasteTrack(t); else { selectStrip(s); pasteChosen(); } } }] : [])]);
+}
 function trackMenu(t) {
+  if (t < 0) return stripTrackMenu(t);
   const T = tr(t), name = trackName(t), x = mouse.x, y = mouse.y;
   openMenu(x, y, "TRACK " + (t + 1) + " " + name, [
     { label: "RENAME", tip: "Give " + name + " a name of up to eleven letters", pick: () => { if (arrange) setArrange(false); rename(t, Math.min(t * CW, W - 88), SY); } },
@@ -3727,8 +3743,8 @@ function trackMenu(t) {
     { label: T.solo ? "END THE SOLO" : "SOLO", tip: T.solo ? "Let the other tracks back in" : "Hear " + name + " alone", pick: () => send("w_solo", t, T.solo ? 0 : 1) },
     { label: "STOP ITS CLIP", tip: "Stop " + name, pick: () => send("w_launch", t, -1) },
     { label: "COPY THE TRACK", tip: "Remember " + name + " whole, to paste it over another track: its instrument, its sounds, its effects, its mix and every clip. " + CMDKEY + "+C does the same with a track's header chosen", pick: () => copyTrack(t) },
-    { label: "PASTE OVER IT", tip: clipboard && clipboard.kind === "track" ? name + " becomes a copy of " + trackName(clipboard.t) + ". Undo brings back what it was" : clipboard && clipboard.kind === "device" ? "Put the copied " + clipboard.entry.device + " on " + name : "No track or device is copied yet",
-      pick: () => { if (!clipboard || clipboard.kind === "clip") return say("NO TRACK OR DEVICE IS COPIED YET."); if (clipboard.kind === "track") pasteTrack(t); else { if (t !== sel.t) select(t, tr(t).clip >= 0 ? tr(t).clip : 0); pasteChosen(); } } },
+    ...(clipboard && clipboard.kind === "track" && clipboard.t < 0 ? [] : [{ label: "PASTE OVER IT", tip: clipboard && clipboard.kind === "track" ? name + " becomes a copy of " + trackName(clipboard.t) + ". Undo brings back what it was" : clipboard && clipboard.kind === "device" ? "Put the copied " + clipboard.entry.device + " on " + name : "No track or device is copied yet",
+      pick: () => { if (!clipboard || clipboard.kind === "clip") return say("NO TRACK OR DEVICE IS COPIED YET."); if (clipboard.kind === "track") pasteTrack(t); else { if (t !== sel.t) select(t, tr(t).clip >= 0 ? tr(t).clip : 0); pasteChosen(); } } }]),
     ...(T.type === 0 || T.type === 2 ? [{ label: "SAVE AS A RACK", tip: name + "'s " + (T.type === 2 ? "kit" : "instrument") + " with its effects, MIDI effects, modulators and macros, kept under a name as yours: the track is the rack (docs/DEVICES-PLAN.md 1.3)", pick: () => { if (t !== sel.t) select(t, tr(t).clip >= 0 ? tr(t).clip : 0); saveKitAsk(true); } }] : []),
     ...(T.type === 0 || T.type === 2 || T.type === 4 ? [{ label: "LOAD A RACK", tip: "One of your racks in place of " + name + "'s instrument and devices. Undo brings back what it had", pick: () => setTimeout(() => rackMenu(t, x - BWID, y), 0) }] : []),
     { label: "ROUTES: IN AND OUT", tip: "Where " + name + "'s sound and notes go, whether its notes go out as MIDI, which keys from outside it plays, and whether it hears the input", pick: () => { select(t, tr(t).clip >= 0 ? tr(t).clip : 0); ui.tab = 2; keep(); } }]);
@@ -6498,6 +6514,14 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
       clipMenu(t0, 7); const p2 = menu && menu.items.find((r) => r.label === "PASTE HERE"); if (p2) p2.pick(); menu = null; out.noTrackPaste = heard();
       selectStrip(0); send("w_cliplaunch", A, k0, 0, 2); await wait(400); out.modeToggle = (sclipOf(0, k0).mode | 0) === 2; send("w_cliplaunch", A, k0, 0, 0);
       out.trackUnchanged = JSON.stringify(model.tracks[t0].clips) === was;
+      // the column's menu (276): a return's rows, the master's; return A copied whole and pasted over return B by the track's rows;
+      // a copied return is not offered on a track's menu; one undo brings B back
+      const colRows = () => { const r = menu ? menu.items.map((q) => q.label).join("|") : ""; menu = null; return r; }, sxKinds = (s) => stripPlaces(s).map((q) => q.dev.type).join(",");
+      trackMenu(A); out.colRowsA = colRows(); trackMenu(sxT(2)); out.colRowsM = colRows();
+      const bWas = sxKinds(1); copyTrack(A); trackMenu(t0); out.colTrackNoPaste = !/PASTE OVER IT/.test(colRows());
+      trackMenu(sxT(1)); const pb = menu && menu.items.find((q) => q.label === "PASTE OVER IT"); if (pb) pb.pick(); menu = null;
+      await wait(500); out.colPasted = sxKinds(1) === sxKinds(0) && /IS NOW A COPY OF RETURN A/.test(heard());
+      send("w_undo", 0); await wait(500); out.colUndone = sxKinds(1) === bWas; clipboard = null;
       out.folNamesReturn = folT(3, A) === "the next clip down on Return A starts; after the last, the first" && folT(5, sxT(2)) === "the master's first clip starts" && folT(5, t0) === FOLT[5];     // (FOLLOW's tips name the return: 275)
       ui.tab = 0;
     }
@@ -6505,7 +6529,8 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
       && /KEEPS ITS OWN NAME/.test(out.cmdR) && out.trackName && out.locked && out.unlocked
       && out.clipRate && out.clipLen && out.clipDir && out.clipGlide && out.clipAddMix && out.trackUnchanged
       && out.toolRot && /BAKE WRITES NOTES/.test(out.bake) && out.lowerLanes === "CHANCE|CONDITION|FUNCTION|FN AMOUNT"
-      && /^RENAME\|(PLAY|STOP)\|COPY\|PASTE HERE\|(DELETE|NEW CLIP)$/.test(out.slotRows) && out.pastedOnB && /HOLDS LOCKS ONLY/.test(out.noTrackPaste) && out.modeToggle && out.folNamesReturn;
+      && /^RENAME\|(PLAY|STOP)\|COPY\|PASTE HERE\|(DELETE|NEW CLIP)$/.test(out.slotRows) && out.pastedOnB && /HOLDS LOCKS ONLY/.test(out.noTrackPaste) && out.modeToggle && out.folNamesReturn
+      && out.colRowsA === "MUTE|STOP ITS CLIP|COPY THE TRACK|PASTE OVER IT" && out.colRowsM === "STOP ITS CLIP" && out.colTrackNoPaste && out.colPasted && out.colUndone;
     console.log("STRIPS page check", JSON.stringify(out));
     return out;
   },

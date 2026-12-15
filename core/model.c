@@ -1144,6 +1144,59 @@ static void sx_put(fd_project *p, int s, const sx_place *L, int n)
         if (L[i].off)
             p->xoff = (uint16_t)(p->xoff | 1u << (s * 4 + i));
 }
+/* a return made a copy of the other whole, as a track is of another (FC_TRACK_COPY, docs/M0-AUDIT.md 276): its effects with
+ * their values, data and switches, its MIX (level, pan, mute), its macros, mappings and modulators, and its clips. Its
+ * devices are its own: each is given a new id, and the clips' locks, their lanes' ways of playing and the mappings follow
+ * them. Returns how many ids were followed */
+int m_sx_copy(fd_project *p, int from, int to)
+{
+    sx_place L[FD_NINS];
+    uint32_t was[FD_NINS + FD_NMOD + 1], now[FD_NINS + FD_NMOD + 1];
+    int n, i, j, c, nw = 0;
+    if (from < 0 || from > 1 || to < 0 || to > 1 || from == to)
+        return -1;
+    n = sx_get(p, from, L);
+    for (i = 0; i < n; i++)
+        was[nw++] = L[i].id, L[i].id = 0;
+    sx_put(p, to, L, n);
+    p->sxm[to] = p->sxm[from];
+    for (j = 0; j < FD_NMOD; j++)
+        was[nw++] = p->sxm[to].id_mod[j], p->sxm[to].id_mod[j] = 0;
+    was[nw++] = SX_MIX_INST(from);
+    m_ids_fix(p);
+    n = sx_get(p, to, L), nw = 0;
+    for (i = 0; i < n; i++)
+        now[nw++] = L[i].id;
+    for (j = 0; j < FD_NMOD; j++)
+        now[nw++] = p->sxm[to].id_mod[j];
+    now[nw++] = SX_MIX_INST(to);
+    p->rlv[to] = p->rlv[from], p->rpn[to] = p->rpn[from];
+    p->rmute = (uint8_t)((p->rmute & ~(1u << to)) | ((p->rmute >> from & 1u) << to));
+    for (c = 0; c < FD_NC; c++) {
+        fd_clip *cl = &p->sclip[to][c];
+        *cl = p->sclip[from][c];
+        for (i = 0; i < cl->nl; i++)
+            for (j = 0; j < nw; j++)
+                if (was[j] && cl->l[i].inst == was[j]) {
+                    cl->l[i].inst = now[j];
+                    break;
+                }
+        for (i = 0; i < cl->nlm; i++)
+            for (j = 0; j < nw; j++)
+                if (was[j] && cl->lm[i].inst == was[j]) {
+                    cl->lm[i].inst = now[j];
+                    break;
+                }
+    }
+    p->ssel[to] = p->ssel[from];
+    for (i = 0; i < p->sxm[to].nmap; i++)
+        for (j = 0; j < nw; j++)
+            if (was[j] && p->sxm[to].map[i].inst == was[j]) {
+                p->sxm[to].map[i].inst = now[j];
+                break;
+            }
+    return nw;
+}
 /* a new effect's first values; on a return all of it wet, as m_return_set gives one */
 static void sx_fresh(int s, int kind, float *v)
 {
@@ -2221,11 +2274,13 @@ __attribute__((weak)) void u_type_swap(int ts) { (void)ts; }
 __attribute__((weak)) void u_type_drop(int ts) { (void)ts; }
 __attribute__((weak)) void u_row_swap(int rs) { (void)rs; }
 __attribute__((weak)) void u_row_drop(int rs) { (void)rs; }
+static void sxn_free(int k);
 static void u_gone(int i)
 {
     if (U[i].c == -2 || U[i].c == -6) u_pad_drop(U[i].ps), U[i].c = -3;
     else if (U[i].c == -5) u_type_drop(U[i].ps), U[i].c = -3;
-    else if (U[i].c == -9) u_row_drop(U[i].ps), U[i].c = -3;    /* (-9: a scene's row copied, put in or taken out, kept by cmd.c as its ps) */   /* (-5: a track as it was before it became another kind, kept by cmd.c as its ps: a few at a time) */
+    else if (U[i].c == -9) u_row_drop(U[i].ps), U[i].c = -3;
+    else if (U[i].c == -14) sxn_free(U[i].ps), U[i].c = -3;     /* (-14: a strip whole, its clips in one of a few places: 276) */    /* (-9: a scene's row copied, put in or taken out, kept by cmd.c as its ps) */   /* (-5: a track as it was before it became another kind, kept by cmd.c as its ps: a few at a time) */
 }      /* a step leaves the journal: what a pad's step kept is let go */
 static int u_n, u_r;
 static fd_clip u_tmp;
@@ -2403,6 +2458,59 @@ void u_strips_hold(void) { st_take(&P, &g_sthold); }   /* as they are before a c
 void u_strips_keep(const char *what, int s)             /* .. and kept as a step of undo once it was not: strip s's */
 {
     U[u_room(what, s % 3, -13)].st = g_sthold;
+    u_n++, u_r = 0;
+}
+/* -14: strip s whole, as it was before it became a copy of the other (276): its effects, macros and modulators as -13's,
+ * and in one of a few places its clips, the one it has chosen, its level, pan and mute. Two at a time: a third drops the
+ * oldest such step, which then does nothing, as a track's whole copy does (NTSN) */
+#define NSXN 2
+static struct { uint8_t used; fd_clip c[FD_NC]; uint8_t ssel, mute; float lv, pn; } SXN[NSXN];
+static void sxn_swap(int k, int s)
+{
+    static fd_clip tmp;
+    int c;
+    uint8_t m;
+    float f;
+    s %= 3;
+    for (c = 0; c < FD_NC; c++)
+        tmp = P.sclip[s][c], P.sclip[s][c] = SXN[k].c[c], SXN[k].c[c] = tmp;
+    m = P.ssel[s], P.ssel[s] = SXN[k].ssel, SXN[k].ssel = m;
+    if (s < 2) {
+        f = P.rlv[s], P.rlv[s] = SXN[k].lv, SXN[k].lv = f;
+        f = P.rpn[s], P.rpn[s] = SXN[k].pn, SXN[k].pn = f;
+        m = (uint8_t)(P.rmute >> s & 1u), P.rmute = (uint8_t)((P.rmute & ~(1u << s)) | (SXN[k].mute & 1u) << s), SXN[k].mute = m;
+    }
+}
+static void sxn_free(int k) { SXN[k % NSXN].used = 0; }
+static const char *u_swap(int i);
+void u_undo_drop(void)                                  /* the newest step put back and forgotten: a command refused after keeping it (276) */
+{
+    if (u_n <= 0)
+        return;
+    u_swap(u_n - 1);
+    u_gone(u_n - 1);
+    u_n--, u_r = 0;
+}
+void u_push_strip_whole(const char *what, int s)
+{
+    int k, i, c;
+    for (k = 0; k < NSXN && SXN[k].used; k++)
+        ;
+    for (i = 0; k == NSXN && i < u_n + u_r && i < NUNDO; i++)      /* the oldest such step lets its place go */
+        if (U[i].c == -14) {
+            k = U[i].ps, SXN[k].used = 0, U[i].c = -3;
+            break;
+        }
+    if (k >= NSXN)
+        k = 0;
+    s %= 3;
+    SXN[k].used = 1;
+    for (c = 0; c < FD_NC; c++)
+        SXN[k].c[c] = P.sclip[s][c];
+    SXN[k].ssel = P.ssel[s], SXN[k].mute = s < 2 ? (uint8_t)(P.rmute >> s & 1u) : 0;
+    SXN[k].lv = s < 2 ? P.rlv[s] : 0, SXN[k].pn = s < 2 ? P.rpn[s] : 0;
+    i = u_room(what, s, -14);
+    st_take(&P, &U[i].st), U[i].ps = (int8_t)k;
     u_n++, u_r = 0;
 }
 void u_push_sclip(const char *what, int s, int ci)     /* -12: strip s's clip ci, as it was (docs/M0-AUDIT.md 230) */
@@ -2622,7 +2730,7 @@ void u_push_chain(const char *what, int t)
 
 static const char *u_swap(int i)
 {
-    u_was_chain = U[i].c < 0 && U[i].c != -7 && U[i].c != -8 && U[i].c != -9 && U[i].c != -10 && U[i].c != -11 && U[i].c != -12 && U[i].c != -13, u_was_track = U[i].t;
+    u_was_chain = U[i].c < 0 && U[i].c != -7 && U[i].c != -8 && U[i].c != -9 && U[i].c != -10 && U[i].c != -11 && U[i].c != -12 && U[i].c != -13 && U[i].c != -14, u_was_track = U[i].t;
     u_was_what = U[i].what;
     if (U[i].c == -3)
         ;
@@ -2643,6 +2751,11 @@ static const char *u_swap(int i)
     else if (U[i].c == -13) {                           /* the strips' effects (234) */
         static fd_strips now;
         st_take(&P, &now), st_put_one(&P, &U[i].st, U[i].t), U[i].st = now;     /* (that strip's alone) */
+    }
+    else if (U[i].c == -14) {                           /* a strip whole (276): its effects as -13, its clips, level, pan and mute */
+        static fd_strips now;
+        st_take(&P, &now), st_put_one(&P, &U[i].st, U[i].t), U[i].st = now;
+        sxn_swap(U[i].ps % NSXN, U[i].t);
     }
     else if (U[i].c == -12) {                           /* a strip's clip (230) */
         fd_clip *live = &P.sclip[U[i].t % 3][U[i].ps & (FD_NC - 1)];

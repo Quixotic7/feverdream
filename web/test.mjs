@@ -2017,6 +2017,43 @@ const KICK = [0, 8], SNARE = [4, 12], HAT = [2, 6, 10, 14];
     on1 === 0 && off1 === -1 && f0 === 0 && f1 === 1 && dropped === 1 && lk === "[[0," + ((MA + 1) >>> 0) + ",0,0.3]]" && no1 && no2 && same,
     "toggle " + on1 + "/" + off1 + ", follow " + f0 + " then " + f1 + ", dropped " + dropped + ", B's locks " + lk + ", refused " + no1 + "/" + no2 + ", tracks the same " + same);
 }
+{ // a return copied whole over the other by the track's COPY THE TRACK / PASTE OVER IT (docs/M0-AUDIT.md 276): return B becomes
+  // return A's effects with their values, its MIX (level, mute), its clips with their locks on B's own devices now; one step of
+  // undo brings B back; the master, a track and a return never take one another's place; the tracks and return A untouched
+  const x = engine();
+  x.w_new();
+  const M = () => x.model(), D = () => M().devices || [], cat = x.cat, drv = cat.effects.find((z) => z.name === "DRIVE"), pid = drv.params[0].id;
+  const chain = (s) => [...D().filter((d) => d.role === "fx" && d.at === s), ...D().filter((d) => d.role === "sfx" && d.at >= s * 4 && d.at < s * 4 + 4).sort((a, b) => a.at - b.at)];
+  const kinds = (s) => chain(s).map((d) => cat.byType.get(d.type).name + ":" + JSON.stringify(d.p)).join(" ");
+  const A = 8, B = 9, MA = 0xFFFFFF00, trk = JSON.stringify(M().tracks);
+  x.w_stripfx(0, 0, drv.kind);
+  const dA = chain(0)[1];
+  x.w_setinst(0, dA.id, pid, 0.3125);
+  x.w_set(0, 52, 0, 0.55); x.w_stripfx(0, 4, 0, 1);
+  x.w_toggle(A, 0, 0, 60); x.w_lockput(A, 0, 0, MA, 0, 0.3); x.w_lockput(A, 0, 0, dA.id, pid, 0.4);
+  x.w_map(A, dA.id, pid, 2, 0, 0, 0.3); x.w_macro(A, 0, 1); x.w_mod(A, 1, -1, 1);       // macro 1 on A's DRIVE, an LFO on A
+  const mmOf = (s) => { const m = (M().smm || [])[s] || {}; return { n: (m.maps || []).length, mac: (m.mac || [])[0], inst: ((m.maps || [])[0] || [])[0] }; };
+  const smods = (s) => D().filter((d) => d.role === "smod" && d.at >= s * 8 && d.at < s * 8 + 8);
+  const aWas = kinds(0), aClips = JSON.stringify((M().sclips || [])[0]), bWas = kinds(1), stWas = JSON.stringify(M().strips), bClips = JSON.stringify((M().sclips || [])[1]);
+  x.w_trackcopy(B, A);
+  const okCopy = x.last && x.last.ok, cB = chain(1), bNow = kinds(1), stNow = JSON.stringify(M().strips);
+  const b0 = ((M().sclips || [])[1] || []).find((q) => q.i === 0) || {}, lk = JSON.stringify(b0.locks || []);
+  const want = JSON.stringify([[0, (MA + 1) >>> 0, 0, 0.3], [0, cB[1] ? cB[1].id : -1, pid, 0.4]].sort());
+  const idsOwn = cB.length === 2 && cB.every((d, i) => d.id !== chain(0)[i].id);
+  const mB = mmOf(1), mA = mmOf(0), modB = smods(1), modA = smods(0);
+  const mmOk = mB.n === 1 && Math.abs(mB.mac - 1) < 1e-4 && JSON.stringify(mB.inst) !== JSON.stringify(mA.inst) && modB.length === 1 && modA.length === 1 && modB[0].id !== modA[0].id && modB[0].type === modA[0].type;
+  const aSame = kinds(0) === aWas && JSON.stringify((M().sclips || [])[0]) === aClips;
+  x.w_undo(0);
+  const bBack = kinds(1) === bWas && JSON.stringify((M().sclips || [])[1]) === bClips && JSON.stringify(M().strips) === stWas;
+  x.w_undo(1);
+  const bRedo = kinds(1) === bNow;
+  x.w_trackcopy(10, A); const no1 = x.last && !x.last.ok; x.w_trackcopy(A, 10); const no2 = x.last && !x.last.ok;
+  x.w_trackcopy(1, A); const no3 = x.last && !x.last.ok; x.w_trackcopy(A, 1); const no4 = x.last && !x.last.ok;
+  const same = JSON.stringify(M().tracks) === trk;
+  ok("return B becomes a copy of return A whole: its effects and values, its MIX, its clips with their locks on B's own devices; one undo brings B back and redo the copy; the master and the tracks never take part; the tracks and return A untouched",
+    okCopy && bNow === aWas && idsOwn && mmOk && JSON.stringify(JSON.parse(lk).sort()) === want && aSame && bBack && bRedo && no1 && no2 && no3 && no4 && same,
+    "B " + bNow + " (A " + aWas + "); B's locks " + lk + " want " + want + "; strips " + stWas + " -> " + stNow + "; own ids " + idsOwn + "; macros, maps and modulators " + JSON.stringify([mA, mB, modA.length, modB.length]) + " " + mmOk + ", A the same " + aSame + ", undo " + bBack + ", redo " + bRedo + ", refused " + [no1, no2, no3, no4] + ", tracks the same " + same);
+}
 { // a track's lanes on the timeline (core.h, fd_apt), by the page's own commands: two points of the level, and the
   // arrangement plays the track rising; the points come to the page with the project, and a lane is cleared
   const x = engine();

@@ -1,0 +1,47 @@
+# A return copied whole over the other by the track's Copy + button (docs/M0-AUDIT.md 276): return B becomes return A's
+# chain, one Undo brings it back; the master and a track neither give nor take a return
+speech 1
+cc 49 127               # among the returns: return A holds DELAY, return B REVERB
+tap 50
+cc 49 0
+said Return A. Delay
+step 1                  # return A's clip holds step 1
+tap 42
+said Return B. Reverb
+rgb note 16 110F18         # (its step 1 empty)
+cc 60 127               # Copy + return A's button: copied; Copy + return B's: return B is a copy
+tap 43
+said Return A copied
+expect toast=RETURN A/COPIED
+tap 42
+cc 60 0
+said Return A copied to Return B. Undo brings back what Return B held
+expect toast=COPIED TO/RETURN B
+tap 42                  # return B now holds DELAY, and return A's step
+said Return B. Delay
+led note 16 120
+tap 56                  # one step of undo: return B as it was
+expect toast=UNDO/COPY TRACK
+tap 42
+said Return B. Reverb
+rgb note 16 110F18         # (its step 1 empty again)
+cc 60 127               # the master: refused in words
+tap 41
+cc 60 0
+said A return is copied over the other return only
+expect toast=NOT DONE/-
+expect bh=0/0/16/1/0    # the track behind untouched
+cc 49 127               # to the tracks: track 1 copied, then a return's button among the returns: refused
+tap 50
+cc 49 0
+cc 60 127
+tap 43
+said Track 1 copied
+cc 49 127
+tap 50
+cc 49 0
+tap 42
+cc 60 0
+said A return is copied over the other return only
+tap 42
+said Return B. Reverb

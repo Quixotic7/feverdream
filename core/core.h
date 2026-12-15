@@ -662,6 +662,7 @@ int m_sx_off(const fd_project *p, int s, int i);
 int m_sx_add(fd_project *p, int s, int kind);
 int m_sx_del(fd_project *p, int s, int i);
 int m_sx_move(fd_project *p, int s, int from, int to);
+int m_sx_copy(fd_project *p, int from, int to);          /* return `to` made a copy of return `from` whole (276) */
 int m_dw_param(int kind);                                /* DELAY's, REVERB's, CHORUS's DRY/WET value, else -1 (233) */
 float m_dw_of_mix(int kind, float m);                   /* an old MIX on a track as DRY/WET, its balance kept */
 void m_dw_convert(fd_project *p);
@@ -787,7 +788,9 @@ float x_master_now(void);                               /* the master's level as
 void u_push_strips(const char *what, int s);                  /* the strips' effects, a step of undo (234) */
 void u_strips_hold(void);                              /* .. as they are now, kept by if the command goes through */
 void u_strips_keep(const char *what, int s);
-void u_push_sclip(const char *what, int s, int ci);     /* a strip's clip, as it was: a step of undo (230) */
+void u_push_sclip(const char *what, int s, int ci);
+void u_push_strip_whole(const char *what, int s);       /* a strip whole, as it was: a step of undo (276) */
+void u_undo_drop(void);                                 /* the newest step put back and forgotten (276) */     /* a strip's clip, as it was: a step of undo (230) */
 void u_push_mix(const char *what, int t, int id);      /* one value of track t's mixer (MX_LEVEL ..), as one step of undo */
 void u_push_launch(const char *what);                   /* the project's LAUNCH AT kept, as one step of undo */
 void u_push_row(const char *what, int rs);              /* a scene's row as cmd.c keeps it (rs), as one step of undo */

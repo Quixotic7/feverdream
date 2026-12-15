@@ -12049,3 +12049,47 @@ Tests:
 
 Not verified: the Move itself (no install asked for). Seen in passing, not changed: the Info box over a return's CLIP
 tab says "The chosen clip is shown: its notes, or on an audio track its sound" (for the closing lists, item 7).
+
+## 276. The column's menu on a return and the master; a return copied whole over the other (item 2)
+
+The design session's answers: MUTE/UNMUTE on A and B, absent on the master; STOP ITS CLIP on all three; SOLO, KIND OF TRACK,
+ROUTES absent; COPY THE TRACK / PASTE OVER IT between the two returns only, a return copied whole, with the track's undo.
+
+- **Page:** a right-click on a return's or the master's header opens the track's `trackMenu` (`stripTrackMenu` for an
+  address below 0): "RETURN A DELAY" (as "TRACK 1 KIT") with MUTE, STOP ITS CLIP, COPY THE TRACK, PASTE OVER IT; the
+  master's "MASTER" with STOP ITS CLIP. `copyTrack` and `pasteTrack` are the track's, worded for a return ("RETURN B IS NOW
+  A COPY OF RETURN A: ITS EFFECTS, MIX, MACROS, MODULATORS AND CLIPS. UNDO BRINGS BACK WHAT IT WAS."). A copied return is
+  not offered on a track's menu (its PASTE OVER IT row is left out while a return is what was copied), nor a copied track
+  on a return's. PASTE OVER IT with a device copied puts the device on the return, as on a track. `w_trackcopy` goes on
+  both strip addresses (`SXE`). The track's paste-over asks nothing, so neither does a return's.
+- **Engine:** FC_TRACK_COPY takes a return's address (`sx_clip_op`): return `to` becomes a copy of return `from`
+  (`m_sx_copy`, `core/model.c`): its effects with their values, data (`xblob`) and switches, its level, pan and mute, its
+  macros, mappings and modulators (`P.sxm`), its sixteen clips and the one chosen. Its devices are its own: each effect and
+  modulator gets a new id and the clips' locks, their lanes' ways of playing and the mappings follow (the MIX by
+  `SX_MIX_INST`). The master and a track neither give nor take one: "A return is copied over the other return only".
+  More than the host can play is refused as one more device is (`NO_ROOM`), the return put back as it was (`u_undo_drop`).
+- **Undo:** one step, "COPY TRACK", as a track's: `u_push_strip_whole` (undo kind -14) keeps the return's effects, macros
+  and modulators (as -13) and, in one of two places, its clips, chosen clip, level, pan and mute (218 KB a place). A third
+  such step lets the oldest one's place go, which then does nothing, as a track's whole copy does (`NTSN`).
+- **The Move** (the design session's answer (1), the track's way): among the returns, Copy + a return's button copies it
+  whole, Copy + the other return's puts it there, with the track's words ("Return A copied to Return B. Undo brings back
+  what Return B held") and undo; the master's button with Copy held is refused in words, and a track copied is never put
+  on a return. This was in the "differs by design" list (34 D: "Copy + a strip's button does nothing"): it is no longer.
+  **A gesture changed:** a step was pasted across the returns by keeping Copy held and pressing the other return's
+  button; that press now copies the return. A step goes across as it does across tracks: copy it, let Copy go, choose
+  the other return, press a step (the waiting paste). `tests/sxpaste.txt` follows the new path.
+
+Tests:
+- `web/test.mjs`: return A with DRIVE added, a value set, its level and mute, two locks (MIX, DRIVE), a macro mapped on
+  DRIVE and an LFO, copied over return B: B's chain and values are A's with ids of its own, B's locks on B's MIX and B's
+  DRIVE, its macro and map (on B's DRIVE) and LFO; return A unchanged; undo brings B back whole (chain, clips, level, pan,
+  mute), redo the copy; the master and a track refused both ways; every track untouched.
+- `tests/sxcopy276.txt`: the Move's Copy + buttons among the returns: B becomes A's DELAY with A's step, Undo brings its
+  REVERB and empty step back; the master refused; track 1 copied and pressed onto a return refused; the track behind
+  untouched.
+- `fdSelfTest.strips()`: the rows of return A's and the master's menus; a copied return absent on a track's menu; return A
+  pasted over B by its menu row and taken back by undo.
+- Checked silently in the page (`?fresh&vol=0`, widened): return A's header right-clicked, COPY THE TRACK; return B's,
+  PASTE OVER IT: B's header reads "B DELA..", the words above; the master's menu holds STOP ITS CLIP only. No error.
+
+SAVE/LOAD A RACK on a return: with item 3.
