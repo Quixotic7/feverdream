@@ -3523,7 +3523,9 @@ function drawStripBar(cx) {
   L.forEach((P0, i) => {
     const pm = now.get(P0.dev.id), m = params(CAT, P0.dev, sxLockAt(s, P0.dev.id), pm && !drag ? (id) => pm.get(id) : null), ip = panelOf(P0.dev, m), y3 = CAT.byType.get(P0.dev.type), kind = y3 ? y3.kind : 0;
     fits(ip.w);
+    const bk = "sfx" + s + ":" + i, bg = y3 && BIGS[y3.panel];     // (its large view, as a track's effect has: 277)
     add("sfx", i, device(cx.x(), y(), ip.w, h, "sfx" + s + ":" + i, ip.name, (bx, by) => ip.draw(bx, by, P0.dv, m), { acc: c, sslot: i, help: helpText("fx:" + catPanel(P0.dev)),
+      big: bg ? { open: bigKey === bk, what: bg.what, toggle: () => bigToggle(bk) } : null,
       power: { on: P0.dev.on !== false && P0.dev.on !== 0, set: (on) => { send("w_stripfx", s, 3, i, on ? 1 : 0); say(ip.name + " OF " + who + (on ? " ON." : " OFF.")); } },
       swap: () => [...effectKinds().map(([nm, k]) => ({ label: nm, on: kind === k, pick: () => { send("w_stripfx", s, 5, i, k); say(who + ": " + ip.name + " SWAPPED FOR " + nm + ", IN ITS PLACE."); }     /* (one command: refused, the old one stays: review 13) */ })),
         { label: "NOTHING: TAKE IT OUT", pick: () => { send("w_stripfx", s, 1, i); seldev = ""; say(ip.name + " TAKEN OUT OF " + who + ". UNDO BRINGS IT BACK."); } }] }));
@@ -6522,6 +6524,15 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
       trackMenu(sxT(1)); const pb = menu && menu.items.find((q) => q.label === "PASTE OVER IT"); if (pb) pb.pick(); menu = null;
       await wait(500); out.colPasted = sxKinds(1) === sxKinds(0) && /IS NOW A COPY OF RETURN A/.test(heard());
       send("w_undo", 0); await wait(500); out.colUndone = sxKinds(1) === bWas; clipboard = null;
+      // EXPAND on the master's effect (277): an EQ 8 put on the master opens large, drawn from the master's own place (its dv and data
+      // slot, the panel's), and closes; the chosen track's devices have no large view open meanwhile
+      { const e8 = effectKinds().find(([nm]) => nm === "EQ 8"); if (e8) { send("w_stripfx", 2, 0, e8[1]); await wait(500); }
+        selectStrip(2); ui.tab = 0; frame1(); const at = stripPlaces(2).findIndex((q) => CAT.byType.get(q.dev.type).panel === "eq8");
+        const btn = hits.find((h) => h.tip && /^Open the large view: the graph/.test(h.tip));
+        out.bigBtn = !!btn; if (btn) btn.click(); else if (at >= 0) bigToggle("sfx2:" + at); frame1();
+        const F = bigFx(); out.bigEq = at >= 0 && bigKey === "sfx2:" + at && !!bigDev() && !!F && F.slot >= 1000 && hits.some((h) => /^EQ 8's graph/.test(h.tip || ""));
+        bigToggle(bigKey); frame1(); out.bigClosed = bigKey === "" && !bigDev();
+        if (at >= 0) send("w_stripfx", 2, 1, at); await wait(300); }
       out.folNamesReturn = folT(3, A) === "the next clip down on Return A starts; after the last, the first" && folT(5, sxT(2)) === "the master's first clip starts" && folT(5, t0) === FOLT[5];     // (FOLLOW's tips name the return: 275)
       ui.tab = 0;
     }
@@ -6530,7 +6541,7 @@ if (new URLSearchParams(location.search).has("selftest")) window.fdSelfTest = {
       && out.clipRate && out.clipLen && out.clipDir && out.clipGlide && out.clipAddMix && out.trackUnchanged
       && out.toolRot && /BAKE WRITES NOTES/.test(out.bake) && out.lowerLanes === "CHANCE|CONDITION|FUNCTION|FN AMOUNT"
       && /^RENAME\|(PLAY|STOP)\|COPY\|PASTE HERE\|(DELETE|NEW CLIP)$/.test(out.slotRows) && out.pastedOnB && /HOLDS LOCKS ONLY/.test(out.noTrackPaste) && out.modeToggle && out.folNamesReturn
-      && out.colRowsA === "MUTE|STOP ITS CLIP|COPY THE TRACK|PASTE OVER IT" && out.colRowsM === "STOP ITS CLIP" && out.colTrackNoPaste && out.colPasted && out.colUndone;
+      && out.colRowsA === "MUTE|STOP ITS CLIP|COPY THE TRACK|PASTE OVER IT" && out.colRowsM === "STOP ITS CLIP" && out.colTrackNoPaste && out.colPasted && out.colUndone && out.bigEq && out.bigClosed;
     console.log("STRIPS page check", JSON.stringify(out));
     return out;
   },
@@ -11765,18 +11776,25 @@ const BIGS = { choralroot: { draw: drawChoralRootBig, what: "the chord keys, the
   strum: { draw: drawStrumBig, what: "the neck with the chord's fingers on it, the right hand's strings, and the seven chords", open: "LARGE VIEW: STRUM'S NECK AND THE RIGHT HAND'S STRINGS. DRAG ACROSS THE STRINGS TO STRUM; DRAG A FINGER ALONG THE NECK; CLICK A CHORD BELOW TO FRET IT." },
   waves: { draw: drawWavesBig, what: "one oscillator's table at full size, the cycle it reads, every table to choose from and the place to drop a sound file", open: "LARGE VIEW: WAVES' TABLES. CLICK ONE TO PUT IT ON THE OSCILLATOR SHOWN, OR DROP A SOUND FILE TO MAKE ONE." },
   zones: { draw: drawZonesBig, what: "where an instrument is built: the zones' map, its groups, and the chosen zone's wave and numbers", open: "LARGE VIEW: THE ZONES' MAP. DROP SAMPLES ON THE MAP; DRAG A BLOCK'S EDGES FOR ITS RANGES." },
-  scope: { draw: (x, top, Wd, h) => { const i = +bigKey.slice(3), dv = i < 2 ? 4 + i : 8 + i, P = (k) => ins[i].get(k); if (!P(11)) return; const open = scOpen(i), pw = Wd - 6 - 11 - (open ? (val(P(7)) === SC_ZOE ? 230 : val(P(7)) >= SC_FEVER ? 166 : 80) : 0);
+  scope: { draw: (x, top, Wd, h) => { const F = bigFx(); if (!F) return; const { dv, P, slot: i } = F; if (!P(11)) return; const open = scOpen(i), pw = Wd - 6 - 11 - (open ? (val(P(7)) === SC_ZOE ? 230 : val(P(7)) >= SC_FEVER ? 166 : 80) : 0);
       scopeWell(x + 3, top + 3, pw, h - 8, dv, scPlayP(dv, P), FXC); scopeTab(x + 5 + pw, top + 3, h - 8, i, open, FXC); if (open) scopeCol(x + 16 + pw, top + 3, dv, P, FXC); },
     what: "the picture with the room the clips had, the same OPTIONS beside it", open: "LARGE VIEW: SCOPE. THE PICTURE AT SIZE; OPTIONS FOLDS ITS SETTINGS IN AND OUT." },
-  spectrum: { draw: (x, top, Wd, h) => { const i = +bigKey.slice(3), dv = i < 2 ? 4 + i : 8 + i, P = (k) => ins[i].get(k); if (!P(11)) return; specSide(x, top, dv, P, FXC); specGraph(x + 134, top + 3, Wd - 140, h - 8, dv, P, fxWatch(dv, 256), FXC); },
+  spectrum: { draw: (x, top, Wd, h) => { const F = bigFx(); if (!F) return; const { dv, P } = F; if (!P(11)) return; specSide(x, top, dv, P, FXC); specGraph(x + 134, top + 3, Wd - 140, h - 8, dv, P, fxWatch(dv, 256), FXC); },
     what: "the frequencies with the room the clips had", open: "LARGE VIEW: SPECTRUM. THE POINTER GIVES FREQUENCY, NOTE AND LEVEL." },
-  eq8: { draw: (x, top, Wd, h) => { const i = +bigKey.slice(3), P = (k) => ins[i].get(k); if (!P(15)) return; e8Graph(x + 2, top + 3, Wd - 4, h - 50, i, P, FXC); e8Row(x, top + h - 40, i, P, FXC); },
+  eq8: { draw: (x, top, Wd, h) => { const F = bigFx(); if (!F) return; const { P, slot: i } = F; if (!P(15)) return; e8Graph(x + 2, top + 3, Wd - 4, h - 50, i, P, FXC); e8Row(x, top + h - 40, i, P, FXC); },
     what: "the graph with the room the clips had, the same row under it", open: "LARGE VIEW: EQ 8. DRAG A BAND'S SQUARE FOR FREQUENCY AND GAIN; THE WHEEL FOR ITS Q." },
   step: { draw: drawSeqBig, tall: () => seqBigTall(), what: "every row of the steps at once, and the chosen step's values as eight pictures", open: "EXPANDED: THE SEQUENCER. EVERY ROW OF ITS STEPS AT ONCE, AND THE CHOSEN STEP'S CARD.",
     tools: () => (SQS >= 0 ? (L) => L.filter((q) => q[0] !== "SCALE LOCK" && q[0] !== "SCALE LOCKED" && q[0] !== "PREVIEW" && q[0] !== "PREVIEWING") : (L) => L)([["ROLL", "The dice: every row of this page's steps but FN, rolled\n- FN: its own dice\n- Only steps with notes\n- Undo puts them back", () => seqRollAll(seqG(), false)], [ui.seqScale ? "SCALE LOCKED" : "SCALE LOCK", "Scale Lock is " + (ui.seqScale ? "on: a step dragged up or down in the NOTE row moves through the track's scale" : "off: a step dragged up or down in the NOTE row moves by semitones"), seqScaleFlip], [ui.stepHear ? "PREVIEWING" : "PREVIEW", "Step Preview is " + (ui.stepHear ? "on: a step chosen is heard once, as it would play" : "off: a step chosen is not heard"), stepHearFlip], [pgFollow ? "FOLLOWING" : "FOLLOW", "Follow is " + (pgFollow ? "on: the steps turn the page with the playhead" : "off: the page shown stays"), () => { pgFollow = !pgFollow; say(pgFollow ? "FOLLOW ON: THE STEPS TURN THE PAGE WITH THE PLAYHEAD." : "FOLLOW OFF: THE PAGE SHOWN STAYS."); }]]) },
   monitor: { draw: drawMonitorBig, what: "the last 64 notes, with their time, and the keys sounding now", open: "LARGE VIEW: THE LAST 64 NOTES, WITH THEIR TIME, AND THE KEYS SOUNDING NOW.", tools: (d) => [["CLEAR", "Forget the notes listed", () => { send("w_mfx", sel.t, 4, d.at); say("MONITOR CLEARED."); }]] } };
+// the effect whose large view is open, as its panel reads it: its device number, its values and its place's data (a return's
+// or the master's place, "sfx<s>:<i>", by the same dv and slot its panel uses: 277)
+const bigFx = () => {
+  if (bigKey.startsWith("sfx")) { const [s, i] = bigKey.slice(3).split(":").map(Number), P0 = showMaster && strip === s ? stripPlaces(s)[i] : null; if (!P0) return null; const m = params(CAT, P0.dev, sxLockAt(s, P0.dev.id)); return { dv: P0.dv, P: (k) => m.get(k), slot: ibSlot(P0.dv) }; }
+  const i = +bigKey.slice(3); return ins[i] ? { dv: i < 2 ? 4 + i : 8 + i, P: (k) => ins[i].get(k), slot: i } : null;
+};
 let bigKey = "";                                         // the device whose large view is open ("mfx0".."mfx3"), on the chosen track
 const bigDev = () => { if (bigKey === "sseq" && model && showMaster && strip >= 0) { const y = [...CAT.byType.values()].find((k) => k.panel === "step"); return y ? { d: null, y, big: BIGS.step } : null; }     // a strip's SEQ (244)
+  if (bigKey.startsWith("sfx") && model && showMaster) { const [s, i] = bigKey.slice(3).split(":").map(Number), P0 = strip === s ? stripPlaces(s)[i] : null, y = P0 && CAT.byType.get(P0.dev.type); return y && BIGS[y.panel] ? { d: P0.dev, y, big: BIGS[y.panel] } : null; }     // a return's or the master's effect, as a track's (277)
   if (!bigKey || !model || showMaster) return null; const d = bigKey.startsWith("mfx") ? find(model.tracks[sel.t].devices, "midi", +bigKey.slice(3)) : bigKey.startsWith("ins") ? find(model.tracks[sel.t].devices, "ins", +bigKey.slice(3)) : bigKey === "src" ? find(model.tracks[sel.t].devices, "src") : bigKey === "seq" ? devAt(sel.t, 1) : null, y = d && CAT.byType.get(d.type); return y && BIGS[y.panel] ? { d, y, big: BIGS[y.panel] } : null; };
 function bigToggle(key) {
   if (elBig) elClose();
@@ -11785,7 +11803,7 @@ function bigToggle(key) {
   say(b ? b.big.open : "LARGE VIEW CLOSED.");
 }
 function drawBig() {
-  const b = bigDev(), top = SY, h = TABY - top, x = 8, Wd = W - 16, c = bigKey.startsWith("ins") ? FXC : bigKey === "seq" ? ACC.clip : bigKey === "sseq" ? SCOL[strip] || ACC.clip : MIDIC;
+  const b = bigDev(), top = SY, h = TABY - top, x = 8, Wd = W - 16, c = bigKey.startsWith("ins") || bigKey.startsWith("sfx") ? FXC : bigKey === "seq" ? ACC.clip : bigKey === "sseq" ? SCOL[strip] || ACC.clip : MIDIC;
   rect(0, top, W, h, PAPER);
   hit(0, top, W, h, {});                                // (nothing under it is reached)
   if (!b) return;

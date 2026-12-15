@@ -12093,3 +12093,23 @@ Tests:
   PASTE OVER IT: B's header reads "B DELA..", the words above; the master's menu holds STOP ITS CLIP only. No error.
 
 SAVE/LOAD A RACK on a return: with item 3.
+
+## 277. EXPAND on a return's and the master's effects (item 3)
+
+- **EXPAND** is on a return's and the master's SCOPE, SPECTRUM and EQ 8, as on a track's: the frame's button opens the
+  track's large view (`BIGS.scope`, `.spectrum`, `.eq8`) in the clips' room. Those views read the effect through
+  `bigFx()`: a track's insert by its place, or a strip's place (`bigKey` "sfx<s>:<i>") by the same device number and data
+  slot its panel uses (`ibSlot`, 232), so a band dragged in the large view moves the strip's own EQ 8 and the panel under
+  it follows. `bigDev()` answers for a strip's effect only while that strip is shown; the view then goes with it, as a
+  track's does when another track is chosen.
+- **Racks:** a rack is always a kit's or an instrument's file (`"chain":1,"rack":1` on a kit's text or a synth preset's:
+  docs/DEVICES-PLAN.md 1.3). No rack holds effects alone, so SAVE AS A RACK and LOAD A RACK are not offered on a return
+  or the master (the handoff's rule); the design session is told.
+
+Tests:
+- `fdSelfTest.strips()`: an EQ 8 put on the master and opened large: the view is the master's (its data slot a strip's),
+  its graph's square controls are there, CLOSE shuts it; all passing. (In the preview's narrow pane the EQ 8 is past the
+  lane's right edge, so the check opens it by its key when the button is not on screen: `bigBtn`.)
+- Checked silently in the page (`?fresh&vol=0`, widened): MASTER chosen, + > EQ 8 ("ADDED EQ 8 TO MASTER."), the lane
+  scrolled to it, EXPAND: "LARGE VIEW: EQ 8. ..."; band 3 dragged up in the large view to +12 dB, the panel under it shows
+  the same curve; CLOSE. No error in the console.
