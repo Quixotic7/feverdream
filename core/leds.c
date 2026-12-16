@@ -559,7 +559,7 @@ void leds_update(uint32_t now)
             led_send(1, CC_KNOB1 + i, C_OFF);
             continue;
         }
-        if (C.mapv && C.mode == MODE_NOTE && !C.mixer && C.indev[t]) {      /* the mapping view: a knob is as bright as its value follows the source; one that cannot is dark */
+        if (c_map_here() && (c_sx_strip() >= 0 || C.indev[t])) {     /* the mapping view: a knob is as bright as its value follows the source; one that cannot is dark (a return's: its own, never the hidden track's C.indev, BETA-18-REVIEW B5, C6, 293) */
             float amt;
             if (!c_map_amount(i, &amt)) {
                 led_send(1, CC_KNOB1 + i, C_OFF);

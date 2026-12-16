@@ -12539,3 +12539,41 @@ B3: holding a return's step drew "STEP n" (273) and said nothing: the hold's wor
 
 Tests: `tests/sxheld291.txt`: track 1's step held: "Step 2: KICK"; return A's step 3 on and held: "Step 3: ON"; an empty step held:
 "Step 5: EMPTY"; a lock put on step 3 while held, held again: "Step 3: ON, 1 LOCK". Before: nothing said for a return's step.
+
+## 292. The returns' and the master's clips move with the scene rows (BETA-18-REVIEW B2)
+
+B2: a scene's row ops (`core/cmd.c`: COPY, PASTE OVER IT, INSERT A SCENE, DELETE, each a step of undo kept in `rowsnap`) moved and kept
+the tracks' clips only; the returns' and the master's (`P.sclip`), their chosen clip (`P.ssel`) and what they play or wait to play
+(`Q.sx`) stayed where they were. Insert a scene above row 3: the tracks' clips moved down, the returns' did not.
+
+- **The fix:** the returns' and the master's clips are in the row as the tracks' are (the design session's answer): a row's snapshot
+  and the copied row hold them (`sclip[3]`); `row_open` and `row_close` move them with their chosen clip and their play heads
+  (`row_sindex`, as `row_index` does a track's); `row_swap_in` swaps them and stops one left empty under a clip that played; `row_take`
+  keeps and stops them, `row_give` puts them back; a row holding a return's clip counts as holding something (INSERT's refusal when the
+  sixteenth row is not empty).
+- **Same pattern searched:** the Move's scene gestures (Copy + a scene's button and a second, Delete + a scene's button) and the page's
+  scene menu use the same `SCENE_OP` (there is no separate duplicate or move); a scene launched (`FC_SCENE`) already took the returns'
+  clips in its row (230).
+
+Tests (`tools/cmdtest.c`): track 1's clip and return A's (a lock) in row 3, return A's chosen clip row 3; INSERT under row 2: both
+in row 4, return A's chosen clip row 4; undo: both in row 3; DELETE row 1: both in row 2; undo; COPY row 3 and PASTE OVER row 7: both
+there, the original stays; undo: row 7 empty again. Before: "insert LEFT THE RETURN … delete LEFT THE RETURN … NOT THE RETURN".
+
+## 293. Mapping from a return's page in the mixer works there (BETA-18-REVIEW B5, C6)
+
+B5: on a return's or the master's page in the mixer (Session Mode or the Note Mode mixer), an effect's MACRO MAP, RANDOM or a
+modulator's MAP entered the mapping view: the voice said "Mapping", but the knob's turn, its touch and the wheel's press asked for
+Note Mode outside the mixer, so the knob moved the effect's own value, and `ui_draw` drew the session before the map. C6: the mapping
+view's knob lights read the hidden track's `C.indev[t]` on a return.
+
+- **The fix (the design session's first choice: it works there, by the track's code):** `c_map_here()` is the mapping view where it
+  can be worked: Note Mode outside the mixer as before, or a return's or the master's page (`c_sx_strip() >= 0`). The knob's turn
+  (`map_turn`), the wheel's press (the next source), the knob's touch (Delete + a touch lets a value go) and the knob lights go by it;
+  the map is drawn on that page before the session's screen; Back ends it as among the returns. The lights read a return's own mapping
+  (`c_map_amount`), never the hidden track's `C.indev` (C6).
+- **Same pattern searched:** every `C.mapv` test in `core/ctl.c`, `core/ui.c` and `core/leds.c`: the four that asked `MODE_NOTE &&
+  !C.mixer` now ask `c_map_here()`; the screen reader's "Mapping, …" words for a track (`ui_words`) are a track's only and stay.
+
+Tests: `tests/map293.txt`: Session Mode, the mixer's RETURN A page, its DELAY's list, MACRO MAP: "Mapping MACRO 1, on Delay", the
+map drawn ("FOLLOW: MACRO 1"), two knob turns "Delay Time follows MACRO 1 from …", Back ends it; the same from the Note Mode mixer's
+RETURN A page. Before: the screen stayed "MIXER: RETURN A" and the knob turned the DELAY's time (3 failures).

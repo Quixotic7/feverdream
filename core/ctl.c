@@ -6886,7 +6886,7 @@ static void enc_turned(int i, int d)
         }
         return;
     }
-    if (C.mapv && !C.ov && !c_held_steps(0) && C.mode == MODE_NOTE && !C.mixer) {     /* the mapping view: the knob is how far its value follows the source */
+    if (c_map_here() && !C.ov && !c_held_steps(0)) {   /* the mapping view: the knob is how far its value follows the source (a return's mixer page too, 293) */
         map_turn(i, d);
         return;
     }
@@ -7338,6 +7338,7 @@ static int basics_press(int t);
  * docs/M0-AUDIT.md 227). At the page the knobs are its MIX; a click goes into its chain, where the wheel walks MIX, the
  * effects and the +; a click on an effect goes into its pages, on the + opens the list of effects; Back comes out a level */
 int c_sview(void) { return C.sview && C.mode == MODE_NOTE && !C.mixer && !C.sampling && !C.grab; }     /* the returns and the master, edited as a track (34 D) */
+int c_map_here(void) { return C.mapv && ((C.mode == MODE_NOTE && !C.mixer) || c_sx_strip() >= 0); }     /* (a return's mixer page too, as among the returns: BETA-18-REVIEW B5, 293) */
 int c_sx_strip(void) { return (C.mode == MODE_SESSION || C.mixer) && C.spg >= SP_RA && C.spg <= SP_MASTER ? C.spg - SP_RA : c_sview() ? C.strk : -1; }
 /* A strip's chain as a track's belt (part 37; 243, 248): its MACROS, its SEQ, its effects, a + while a place is free, MIX,
  * its modulators, a + while a slot is free. A box keeps its number: 0 MIX, 1.. the effects, n + 1 their +, SXB_SEQ,
@@ -7892,7 +7893,7 @@ static void wheel_press(void)
         map_enter(C.mapv == ML_MAC + 1 ? ML_RND : ML_MAC);
         return;
     }
-    if (C.mapv && !c_held_steps(0) && C.mode == MODE_NOTE && !C.mixer) {       /* the mapping view: the next source; with Shift the one before */
+    if (c_map_here() && !c_held_steps(0)) {             /* the mapping view: the next source; with Shift the one before (293) */
         map_next(c_shift() ? -1 : 1);
         return;
     }
@@ -9139,7 +9140,7 @@ static void on_note(int n, int vel)
                 }
             } else if (C.mode == MODE_SESSION && n < FD_NT && n != C.trk)   /* CLIP: a knob touched selects its track */
                 track_select(n);
-        } else if (n < 8 && vel && C.mapv && !C.ov && C.mode == MODE_NOTE && !C.mixer && !c_held_steps(0)) {
+        } else if (n < 8 && vel && c_map_here() && !C.ov && !c_held_steps(0)) {
             float amt;                                  /* the mapping view: how far the knob's value follows the source; with Delete, no further */
             fd_target g;
             if (C.del.down)

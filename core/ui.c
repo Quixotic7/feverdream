@@ -4327,6 +4327,10 @@ void ui_draw(gfx *s, uint32_t now)
             track_pop(s, C.bank * 4 + i);
             return;
         }
+    if (C.mapv && c_sx_strip() >= 0 && (C.mode == MODE_SESSION || C.mixer) && !c_held_steps(0)) {     /* a return's mapping from its mixer page: drawn there as among the returns (BETA-18-REVIEW B5, 293) */
+        draw_map(s);
+        return;
+    }
     if (C.mode == MODE_SESSION || C.mixer) {
         if (C.now < C.sbelt_until) {
             static const icon_fn RET[3] = { ic_delay, ic_reverb, ic_chorus };       /* a return's box is the effect it holds */

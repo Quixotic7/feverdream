@@ -767,6 +767,37 @@ int main(void)
         #undef SXLOCK
     }
 
+    {   /* the returns' and the master's clips move with the scene rows as the tracks' do: insert, delete, paste, and their undo
+         * (BETA-18-REVIEW B2, docs/M0-AUDIT.md 292) */
+        char d[300];
+        int r1, ok1, ok2, ok3, ok4, ok5;
+        uint32_t fb;
+        m_project_blank(&P), u_clear();
+        fb = P.id_fx[0];
+        C(FC_NOTE_PUT, 0, 2, 0, 60, 100, 0);                /* track 1's clip in row 3 */
+        cmd(FC_PARAM_SET, FD_NT, 2, -1, -1, 1, 0, (int)fb, 0.3f, 0, 0, 0);     /* return A's clip in row 3: a lock */
+        P.sclip[0][2].used = 1, P.ssel[0] = 2;
+        #define T1(k) (P.t[0].clip[k].nn > 0)
+        #define RA(k) (!!m_lock_get(&P.sclip[0][k], 0, fb, 1))
+        r1 = C(FC_SCENE_OP, -1, -1, 1, 2, 0, 0);             /* INSERT under row 2: row 3 moves down to row 4 */
+        ok1 = r1 && T1(3) && !T1(2) && RA(3) && !RA(2) && P.ssel[0] == 3;
+        C(FC_UNDO, -1, -1, 0, 0, 0, 0);
+        ok2 = T1(2) && RA(2) && !RA(3) && P.ssel[0] == 2;
+        C(FC_SCENE_OP, -1, -1, 0, 3, 0, 0);                 /* DELETE row 1: row 3 moves up to row 2 */
+        ok3 = T1(1) && RA(1) && !RA(2);
+        C(FC_UNDO, -1, -1, 0, 0, 0, 0);
+        ok4 = T1(2) && RA(2) && !RA(1);
+        C(FC_SCENE_OP, -1, -1, 2, 0, 0, 0), C(FC_SCENE_OP, -1, -1, 6, 1, 0, 0);     /* COPY row 3, PASTE OVER row 7 */
+        ok5 = T1(6) && RA(6) && T1(2) && RA(2);
+        C(FC_UNDO, -1, -1, 0, 0, 0, 0);
+        ok5 = ok5 && !T1(6) && !RA(6);
+        snprintf(d, sizeof d, "insert %s, its undo %s; delete %s, its undo %s; copy and paste with its undo %s", ok1 ? "moved both" : "LEFT THE RETURN", ok2 ? "back" : "NOT BACK",
+                 ok3 ? "moved both" : "LEFT THE RETURN", ok4 ? "back" : "NOT BACK", ok5 ? "both" : "NOT THE RETURN");
+        ok("the returns' clips move with the scene rows as the tracks' do, and back with undo", ok1 && ok2 && ok3 && ok4 && ok5, d);
+        #undef T1
+        #undef RA
+    }
+
     free(a);
     printf(failed ? "%d FAILED\n" : "all passed\n", failed);
     return failed ? 1 : 0;

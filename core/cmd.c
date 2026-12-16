@@ -1089,15 +1089,18 @@ static void rl_end(void)
  * clip that moves with its row plays on; the arrangement's items, the clip a track has chosen and what it plays or
  * waits to play follow their clips */
 typedef struct { uint8_t t; fd_arr a; } rowitem;
-typedef struct { int used, op, k; fd_clip clip[FD_NT]; char name[12]; int ni; rowitem item[FD_NT * FD_NARR]; } rowsnap;
+typedef struct { int used, op, k; fd_clip clip[FD_NT], sclip[3]; char name[12]; int ni; rowitem item[FD_NT * FD_NARR]; } rowsnap;     /* (sclip: the returns' and the master's clips in the row, as the tracks': BETA-18-REVIEW B2, 292) */
 #define NRSN 13                                         /* (one more than the journal holds: a slot is free whenever one is wanted) */
 static rowsnap RSN[NRSN];
-static struct { int has; fd_clip clip[FD_NT]; char name[12]; } g_rowcb;
+static struct { int has; fd_clip clip[FD_NT], sclip[3]; char name[12]; } g_rowcb;
 static int row_holds(int k)                             /* a clip, a name, or an item of the arrangement in row k */
 {
     int t, i;
     if (P.scene[k][0])
         return 1;
+    for (t = 0; t < 3; t++)                             /* (a return's or the master's clip there: 292) */
+        if (P.sclip[t][k].used)
+            return 1;
     for (t = 0; t < FD_NT; t++) {
         if (P.t[t].clip[k].used)
             return 1;
@@ -1121,6 +1124,16 @@ static void row_index(int t, int from, int by)          /* every reference to a 
     if (P.t[t].clip_sel >= from && P.t[t].clip_sel + by >= 0 && P.t[t].clip_sel + by < FD_NC)
         P.t[t].clip_sel = (uint8_t)(P.t[t].clip_sel + by);
 }
+static void row_sindex(int s, int from, int by)        /* a strip's references to its clips from row `from` on move by `by`, as a track's (292) */
+{
+    fd_play *p = &Q.sx[s];
+    if (p->clip >= from)
+        p->clip = (int8_t)(p->clip + by);
+    if (p->queued >= from)
+        p->queued = (int8_t)(p->queued + by);
+    if (P.ssel[s] >= from && P.ssel[s] + by >= 0 && P.ssel[s] + by < FD_NC)
+        P.ssel[s] = (uint8_t)(P.ssel[s] + by);
+}
 static void row_open(int k)                             /* an empty row at k; the rows from k move down one (the last is empty) */
 {
     int t;
@@ -1128,6 +1141,11 @@ static void row_open(int k)                             /* an empty row at k; th
         memmove(&P.t[t].clip[k + 1], &P.t[t].clip[k], sizeof(fd_clip) * (size_t)(FD_NC - 1 - k));
         m_clip_init(&P.t[t].clip[k]);
         row_index(t, k, 1);
+    }
+    for (t = 0; t < 3; t++) {                           /* the returns' and the master's with them (292) */
+        memmove(&P.sclip[t][k + 1], &P.sclip[t][k], sizeof(fd_clip) * (size_t)(FD_NC - 1 - k));
+        m_clip_init(&P.sclip[t][k]);
+        row_sindex(t, k, 1);
     }
     memmove(P.scene[k + 1], P.scene[k], sizeof P.scene[0] * (size_t)(FD_NC - 1 - k));
     P.scene[k][0] = 0;
@@ -1139,6 +1157,11 @@ static void row_close(int k)                            /* row k out (it holds n
         memmove(&P.t[t].clip[k], &P.t[t].clip[k + 1], sizeof(fd_clip) * (size_t)(FD_NC - 1 - k));
         m_clip_init(&P.t[t].clip[FD_NC - 1]);
         row_index(t, k + 1, -1);
+    }
+    for (t = 0; t < 3; t++) {                           /* (292) */
+        memmove(&P.sclip[t][k], &P.sclip[t][k + 1], sizeof(fd_clip) * (size_t)(FD_NC - 1 - k));
+        m_clip_init(&P.sclip[t][FD_NC - 1]);
+        row_sindex(t, k + 1, -1);
     }
     memmove(P.scene[k], P.scene[k + 1], sizeof P.scene[0] * (size_t)(FD_NC - 1 - k));
     P.scene[FD_NC - 1][0] = 0;
@@ -1153,6 +1176,11 @@ static void row_swap_in(rowsnap *q)                     /* what is kept and row 
         if (Q.tr[t].clip == q->k && !(P.t[t].clip[q->k].used && !m_clip_empty(&P.t[t].clip[q->k])))
             q_launch(t, -1, 1);                         /* (a slot left empty under a clip that played: the track stops) */
     }
+    for (t = 0; t < 3; t++) {                           /* (the returns' and the master's too, 292) */
+        tmp = P.sclip[t][q->k], P.sclip[t][q->k] = q->sclip[t], q->sclip[t] = tmp;
+        if (Q.sx[t].clip == q->k && !(P.sclip[t][q->k].used && !m_clip_empty(&P.sclip[t][q->k])))
+            q_slaunch(t, -1, LAT_ONCE);
+    }
     memcpy(nm, P.scene[q->k], sizeof nm), memcpy(P.scene[q->k], q->name, sizeof nm), memcpy(q->name, nm, sizeof nm);
 }
 static void row_take(rowsnap *q)                        /* DELETE: the row and its items kept, the row taken out */
@@ -1164,6 +1192,12 @@ static void row_take(rowsnap *q)                        /* DELETE: the row and i
             q_hush(t), Q.tr[t].clip = -1, Q.tr[t].queued = -1;
         q->clip[t] = P.t[t].clip[q->k];
         m_clip_init(&P.t[t].clip[q->k]);
+        if (t < 3) {                                    /* (a return's or the master's: kept and stopped as a track's, 292) */
+            if (Q.sx[t].clip == q->k || Q.sx[t].queued == q->k)
+                q_slaunch(t, -1, LAT_ONCE), Q.sx[t].queued = -1;
+            q->sclip[t] = P.sclip[t][q->k];
+            m_clip_init(&P.sclip[t][q->k]);
+        }
         for (i = P.t[t].na - 1; i >= 0; i--)
             if (P.t[t].arr[i].clip == q->k) {
                 q->item[q->ni].t = (uint8_t)t, q->item[q->ni++].a = P.t[t].arr[i];
@@ -1181,6 +1215,8 @@ static void row_give(rowsnap *q)                        /* DELETE undone: the ro
     row_open(q->k);
     for (t = 0; t < FD_NT; t++)
         P.t[t].clip[q->k] = q->clip[t];
+    for (t = 0; t < 3; t++)                             /* (292) */
+        P.sclip[t][q->k] = q->sclip[t];
     memcpy(P.scene[q->k], q->name, sizeof q->name);
     for (i = q->ni - 1; i >= 0; i--)
         m_arr_lay(&P.t[q->item[i].t], (int)q->item[i].a.at, q->item[i].a.len, q->k, q->item[i].a.off);
@@ -1276,6 +1312,8 @@ static int scene_op(int k, int op, fd_reply *r)
     if (op == 0) {                                      /* COPY */
         for (t = 0; t < FD_NT; t++)
             g_rowcb.clip[t] = P.t[t].clip[k];
+        for (t = 0; t < 3; t++)                         /* (292) */
+            g_rowcb.sclip[t] = P.sclip[t][k];
         memcpy(g_rowcb.name, P.scene[k], sizeof g_rowcb.name);
         g_rowcb.has = 1;
         return 1;
@@ -1291,6 +1329,8 @@ static int scene_op(int k, int op, fd_reply *r)
     if (op == 1) {                                      /* PASTE OVER IT: the copied row and this one change places; undo changes them back */
         for (t = 0; t < FD_NT; t++)
             q->clip[t] = g_rowcb.clip[t];
+        for (t = 0; t < 3; t++)                         /* (292) */
+            q->sclip[t] = g_rowcb.sclip[t];
         memcpy(q->name, g_rowcb.name, sizeof q->name);
         row_swap_in(q);
     } else if (op == 2)

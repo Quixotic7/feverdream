@@ -247,6 +247,7 @@ int c_pl_npage(int t, int dv);
 int c_pl_row(void);
 int c_sx_strip(void);
 int c_sview(void);
+int c_map_here(void);                    /* the mapping view is up where it can be worked: Note Mode outside the mixer, or a return's or the master's page (293) */
 #define SXB_SEQ 9                              /* a strip's chain: its SEQ's box (243) */
 #define SXB_MOD0 10                            /* .. its modulators, 10 + slot (248) */
 #define SXB_MODADD 19                          /* .. the + after them */
