@@ -2628,11 +2628,16 @@ void u_rename(const char *what, int t, int c)
 /* A track is about to become another kind (docs/M0-AUDIT.md 89): the steps that are of its devices (its chain, its
  * pads) do nothing from now on, since the devices are others; its clips' steps stay. An earlier such change stays
  * too (docs/M0-AUDIT.md 93): a few tracks are kept aside, so an instrument taken out and another added are two steps */
+/* step i is of track t's devices: its chain (-1), a pad (-2), pads swapped (-4), a place's sound (-6). Not its clips (c 0 and up), its
+ * timeline (-10), its mixer's values (-11), an earlier change of its kind (-5: undone in order, each finds the track it left); nor a strip's
+ * steps (-12 to -14, t its strip) or the project's (-7 tempo, -8 LAUNCH AT, -9 scene rows, t 0), whose t is no track's (BETA-18-REVIEW-2
+ * R5, docs/M0-AUDIT.md 308) */
+static int u_of_devices(int i, int t) { return U[i].t == t && (U[i].c == -1 || U[i].c == -2 || U[i].c == -4 || U[i].c == -6); }
 void u_track_devices_gone(int t)
 {
     int i;
     for (i = 0; i < u_n + u_r && i < NUNDO; i++)
-        if (U[i].t == t && U[i].c < 0 && U[i].c != -5) {       /* (an earlier change of its kind stays: undone in order, each finds the track it left) */
+        if (u_of_devices(i, t)) {
             const int c = U[i].c == -6 ? U[i].pb : -3;          /* (a clip given a place's sound: the clip's part stays) */
             u_gone(i);
             U[i].c = (int8_t)c;

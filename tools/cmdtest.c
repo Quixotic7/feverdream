@@ -837,6 +837,29 @@ int main(void)
         ok("a clip copied to another return keeps its lanes' play modes, on that return's own device", ok1 && ok2 && ok3, d);
     }
 
+    {   /* a track's change of kind voids only the steps of undo of its own devices: a return's clip, the tempo, LAUNCH AT and a scene row
+         * kept before it are still undone after it (BETA-18-REVIEW-2 R5, docs/M0-AUDIT.md 308) */
+        char d[300];
+        uint32_t fb;
+        int u1, u2, u3, u4, u5;
+        m_project_blank(&P), u_clear();
+        fb = P.id_fx[0];
+        C(FC_NOTE_PUT, 1, 4, 0, 60, 100, 0);                /* track 2's clip in row 5 (its own step, first), later a row put in above it */
+        C(FC_UNDO_MARK, FD_NT, 0, 0, 0, 0, 0), cmd(FC_PARAM_SET, FD_NT, 0, -1, -1, 1, 2, (int)fb, 0.4f, 0, 0, 0);     /* return A: a lock on step 3 */
+        C(FC_TEMPO, -1, -1, 0, 1, 0, 133);                  /* the tempo, kept for undo */
+        C(FC_LAUNCH_AT, -1, -1, 1, 0, 0, 0);                /* LAUNCH AT: the next beat */
+        C(FC_SCENE_OP, -1, -1, 1, 2, 0, 0);
+        C(FC_TRACK_TYPE, 0, -1, TY_KIT, 0, 0, 0);           /* track 1 becomes a kit (its t is 0, as these steps') */
+        u1 = C(FC_UNDO, -1, -1, 0, 0, 0, 0) && P.t[0].type != TY_KIT;
+        u2 = C(FC_UNDO, -1, -1, 0, 0, 0, 0) && P.t[1].clip[4].nn > 0 && P.t[1].clip[5].nn == 0;
+        u3 = C(FC_UNDO, -1, -1, 0, 0, 0, 0) && P.launch != 1;
+        u4 = C(FC_UNDO, -1, -1, 0, 0, 0, 0) && fabsf(P.bpm - 133) > 0.5f;
+        u5 = C(FC_UNDO, -1, -1, 0, 0, 0, 0) && !m_lock_get(&P.sclip[0][0], 2, fb, 1);
+        snprintf(d, sizeof d, "after the kind's undo: the row %s, LAUNCH AT %s, the tempo %s (%.1f), return A's lock %s", u2 ? "back" : "LEFT", u3 ? "back" : "LEFT",
+                 u4 ? "back" : "LEFT", (double)P.bpm, u5 ? "off" : "LEFT ON");
+        ok("a track's change of kind leaves a return's, the tempo's, LAUNCH AT's and a scene row's steps of undo whole", u1 && u2 && u3 && u4 && u5, d);
+    }
+
     free(a);
     printf(failed ? "%d FAILED\n" : "all passed\n", failed);
     return failed ? 1 : 0;

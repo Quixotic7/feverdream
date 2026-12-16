@@ -12875,3 +12875,24 @@ after 2.5 s return A plays no clip; return A and track 1 each play row 1 with ro
 row 1, nothing waits, and after 2.5 s both still play row 1.
 On the tree before: both failed ("after 2.5 s return A plays clip 3"; "track 1 plays 0": stopped). After: all pass. Not tested on the
 unit by its buttons (the test hook has no scene-row delete in a script yet); the engine is the same there.
+
+## 308. A track's change of kind leaves the returns' and the project's steps of undo (BETA-18-REVIEW-2 R5)
+
+R5 (CHECKED, reproduced): `u_track_devices_gone` (`core/model.c`) voided every step whose `t` was the track's and whose kind was below 0
+(but -5). A return's steps keep the strip's number in `t` (-12 its clip, -13 its effects, -14 it whole) and the project's keep 0 (-7 the
+tempo, -8 LAUNCH AT, -9 a scene row). So track 1's change of kind, or a rack loaded on it, voided return A's steps and every tempo, LAUNCH
+AT and scene-row step. Track 2's voided return B's, track 3's the master's.
+
+- **The shared cause:** the rule asked "below 0", not "of this track's devices". One function says which steps are a track's devices'
+  (`u_of_devices`: its chain -1, a pad -2, pads swapped -4, a place's sound -6), and only those are voided. Kept now besides the strips'
+  and the project's: the track's timeline (-10) and its mixer's values (-11), which a change of kind leaves in place, as it leaves its
+  clips.
+- **Same pattern searched** (`U[…].t == t` in `core/model.c`): `u_newest_is` (by the step's name, used by a kit's trial: T6),
+  `u_last_place` (-2 and -6 only), `u_rename` (a clip's number, never below 0). `u_swap`'s `u_was_chain` lists the kinds that are not a
+  track's chain one by one; it names no track and is left.
+
+Tests: `tools/cmdtest.c`: return A's lock on step 3, the tempo 133, LAUNCH AT the next beat, a scene row put in, then track 1 made a kit; five
+undos: the kind, the row, LAUNCH AT, the tempo and return A's lock each come back.
+On the tree before (the old rule put back in `u_of_devices` for the run): it failed, "the row LEFT, LAUNCH AT LEFT, the tempo LEFT (133.0),
+return A's lock LEFT ON". After: it passes, and the earlier kind tests (a track's devices' steps do nothing after its kind changes) pass.
+The test's first form counted one undo short (the note put in is a step of its own) and is corrected.
