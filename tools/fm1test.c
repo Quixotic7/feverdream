@@ -653,6 +653,160 @@ int main(void)
         said("");
     }
 
+    /* BETA-18-REVIEW-4 Y1 (docs/M0-AUDIT.md 340): the Move in Session Mode, its knob page on RETURN A, the FM-1 in STEPS: what it shows is
+     * return A's steps, and a white key puts return A's step there; the Move stays in Session Mode on that page and the track's clip is as
+     * it was. The same key with the Move on the tracks' clips (CLIP): Note Mode, the track's step, as before */
+    {
+        const int t = C.trk, ts = C.spage[t] * 16;
+        static fd_clip tw;
+        int idx[FD_CHORD];
+        if (C.sview)
+            mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(30);     /* (the tracks) */
+        while (fm1_view() != FM1_V_STEPS)
+            button(FM1_B_SEQ);
+        fd_test_cmd(FC_STEP_CLEAR, t, P.t[t].clip_sel, ts + 2, 0), step(20);
+        tw = *c_trk_clip();
+        mv(50, 127), step(30), mv(50, 0), step(30);                                         /* the Move's mode: Session */
+        for (int i = 0; i < 12 && C.spg != SP_RA; i++)
+            mv(14, C.spg < SP_RA ? 1 : 127), step(30);                                      /* its wheel: the knob page RETURN A */
+        ok("Y1: the Move in Session Mode on RETURN A's page; the view return A's", C.mode == MODE_SESSION && C.spg == SP_RA && c_lo() == FD_NT);
+        const int k0 = c_lo_sel(FD_NT), b0 = C.spage[FD_NT] * 16;
+        fd_clip *rc = &P.sclip[0][k0];
+        fd_test_cmd(FC_STEP_CLEAR, FD_NT, k0, b0 + 2, 0), step(20);
+        said("");
+        key_tap(WHITE[2]);
+        ok("Y1: a white key puts return A's step 3, as the picture shows; the track's clip as it was",
+           c_step_on(FD_NT, rc, b0 + 2) && !memcmp(&tw, c_trk_clip(), sizeof tw));
+        ok("Y1: .. and the Move stays in Session Mode on RETURN A's page", C.mode == MODE_SESSION && C.spg == SP_RA && !C.mixer);
+        fd_test_cmd(FC_STEP_CLEAR, FD_NT, k0, b0 + 2, 0), step(20);
+        for (int i = 0; i < 12 && C.spg != SP_CLIP; i++)
+            mv(14, C.spg < SP_CLIP ? 1 : 127), step(30);                                    /* the tracks' clips: CLIP */
+        ok("Y1: on CLIP the view is the track's", C.mode == MODE_SESSION && C.spg == SP_CLIP && c_lo() == t);
+        key_tap(WHITE[2]);
+        ok("Y1: the tracks' clips: the key goes to Note Mode and puts the track's step 3, as before",
+           C.mode == MODE_NOTE && m_step_notes(c_trk_clip(), ts + 2, idx) >= 1);
+        fd_test_cmd(FC_STEP_CLEAR, t, P.t[t].clip_sel, ts + 2, 0), step(20);
+        said("");
+    }
+
+    /* Y3 (340): B11 held + a white key, a kit behind return A: the picture shows no pads, and the press is refused in the Move's words,
+     * the kit's pad as it was. A kit shown: B11 + a white key picks its pad, as before */
+    {
+        const int was = C.trk;
+        int kt = -1;
+        for (int i = 0; i < FD_NT && kt < 0; i++)
+            if (P.t[i].type == TY_KIT)
+                kt = i;
+        ok("Y3: a kit track to test with", kt >= 0);
+        if (kt >= 0) {
+            c_fm1_cmd(FC_TRACK_CHOOSE, -1, -1, kt, 0, 0, 0), step(20);
+            while (fm1_view() != FM1_V_STEPS)
+                button(FM1_B_SEQ);
+            const int ps = P.t[kt].pad_sel, w = (ps & 15) == 5 ? 6 : 5;
+            mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(30);     /* Shift + Note: the returns */
+            ok("Y3: among the returns, the kit behind", c_lo() == FD_NT && C.trk == kt);
+            said("");
+            ev(FM1_EV_KEY, BLACK[10], 1, 100), step(20);                                    /* B11 held */
+            key_tap(WHITE[w]);
+            ev(FM1_EV_KEY, BLACK[10], 0, 0), step(40);
+            ok("Y3: B11 + a white key among the returns: refused, NO PADS; the kit's pad as it was", P.t[kt].pad_sel == ps && said("NO PADS"));
+            mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(30);     /* the tracks */
+            ev(FM1_EV_KEY, BLACK[10], 1, 100), step(20);
+            key_tap(WHITE[w]);
+            ev(FM1_EV_KEY, BLACK[10], 0, 0), step(40);
+            ok("Y3: the kit shown: B11 + a white key picks its pad, as before", (P.t[kt].pad_sel & (FD_NPAD - 1)) == (ps & 16) + w);
+            c_fm1_cmd(FC_PAD_SELECT, kt, -1, ps & (FD_NPAD - 1), 0, 0, 0);
+            c_fm1_cmd(FC_TRACK_CHOOSE, -1, -1, was, 0, 0, 0), step(20);
+            said("");
+        }
+    }
+
+    /* Y4 (340): a black key held in STEPS plays the track's note; the view goes to the returns while it is held; let go, the note ends
+     * on the track it began on (its meter falls silent). The same with no switch, as before */
+    {
+        static int16_t au[2 * 512];
+        const int was = C.trk;
+        int st = -1;
+        for (int i = 0; i < FD_NT && st < 0; i++)
+            if (P.t[i].type == TY_SYNTH)
+                st = i;
+        ok("Y4: a synth track to test with", st >= 0);
+        if (st >= 0) {
+            c_fm1_cmd(FC_TRACK_CHOOSE, -1, -1, st, 0, 0, 0), step(20);
+            while (fm1_view() != FM1_V_STEPS)
+                button(FM1_B_SEQ);
+            for (int side = 0; side < 2; side++) {
+                ev(FM1_EV_KEY, BLACK[0], 1, 100), step(20);                                 /* B1: a note of the scale, held */
+                for (int i = 0; i < 40; i++)
+                    fd_audio(au, 512);
+                const float on = d_meter(st);
+                if (side == 0)
+                    mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(30);     /* the returns, the key still held */
+                const int there = c_lo();
+                ev(FM1_EV_KEY, BLACK[0], 0, 0), step(40);
+                for (int i = 0; i < 600; i++)
+                    fd_audio(au, 512);
+                if (side == 0) {
+                    ok("Y4: held across the switch to the returns: it sounded, and let go there it ends", on > 0.01f && there == FD_NT && d_meter(st) < 0.001f);
+                    mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(30);     /* the tracks */
+                } else
+                    ok("Y4: the track shown throughout: let go, it ends, as before", on > 0.01f && there == st && d_meter(st) < 0.001f);
+            }
+            c_fm1_cmd(FC_TRACK_CHOOSE, -1, -1, was, 0, 0, 0), step(20);
+            said("");
+        }
+    }
+
+    /* Y2 (341): TRACK among the returns names and acts on return A's own effects, never the hidden track's device: its colour in the top
+     * bar, its effects as the black keys, said by their names; K1 turns return A's effect's value; F2 + a key asks for and takes out
+     * return A's effect named; F1 + a key copies it. A track shown: its own device, as before */
+    {
+        const int t = C.trk, ne0 = m_sx_n(&P, 0);
+        while (fm1_view() != FM1_V_TRACK)
+            button(FM1_B_HOME);
+        c_fm1_cmd(FC_STRIP_FX, -1, -1, 0, 0, IN_LOFI, 0), c_fm1_cmd(FC_STRIP_FX, -1, -1, 0, 0, IN_DRIVE, 0), step(20);     /* two effects on return A */
+        const int ne = m_sx_n(&P, 0), pa = ne - 2, pb = ne - 1;
+        ok("Y2: return A holds the two effects put on it", ne == ne0 + 2 && m_sx_kind(&P, 0, pa) == IN_LOFI && m_sx_kind(&P, 0, pb) == IN_DRIVE);
+        mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(30);     /* Shift + Note: the returns */
+        ok("Y2: among the returns, TRACK is return A's", c_lo() == FD_NT && fm1_view() == FM1_V_TRACK);
+        said("");
+        ev(FM1_EV_KEY, BLACK[pb], 1, 100), step(20), ev(FM1_EV_KEY, BLACK[pb], 0, 0), step(40);
+        ok("Y2: its black key chooses return A's DRIVE, said by its name", C.sxsel[0] == pb + 1 && said(m_sx_dev(&P, 0, pb)->say));
+        step(20);
+        ok("Y2: the top bar's square in return A's colour", at(2, 5) == RGB(0x7aa5d8));
+        ok("Y2: the keys are return A's effects: DRIVE's lit, LOFI's dim",
+           led[FM1_NB + BLACK[pb]] == FM1_LED_LIT && led[FM1_NB + BLACK[pa]] == FM1_LED_DIM);
+        shot("24-track-return");
+        {
+            fd_target g;
+            const int got = c_target(0, &g);
+            const float v0 = got ? c_target_get(&g) : 0;
+            turn(FM1_E_K1, 6), turn(FM1_E_K1, -2), step(20);
+            ok("Y2: K1 turns return A's DRIVE's first value", got && g.dv == m_sx_dv(&P, 0, pb) && c_target_get(&g) != v0);
+        }
+        said("");
+        ev(FM1_EV_BUTTON, FM1_B_OCTUP, 1, 0), step(20);                                    /* F2 held: LOFI's key, twice */
+        ev(FM1_EV_KEY, BLACK[pa], 1, 100), step(20), ev(FM1_EV_KEY, BLACK[pa], 0, 0), step(20);
+        ok("Y2: F2 + a key: asks for return A's LOFI by its name, nothing gone yet", said(m_sx_dev(&P, 0, pa)->say) && m_sx_n(&P, 0) == ne);
+        ev(FM1_EV_KEY, BLACK[pa], 1, 100), step(20), ev(FM1_EV_KEY, BLACK[pa], 0, 0), step(20);
+        ev(FM1_EV_BUTTON, FM1_B_OCTUP, 0, 0), step(40);
+        ok("Y2: .. again: return A's LOFI taken out, its DRIVE kept", m_sx_n(&P, 0) == ne - 1 && m_sx_kind(&P, 0, ne - 2) == IN_DRIVE);
+        said("");
+        ev(FM1_EV_BUTTON, FM1_B_OCTDN, 1, 0), step(20);                                    /* F1 held: DRIVE's key */
+        ev(FM1_EV_KEY, BLACK[ne - 2], 1, 100), step(20), ev(FM1_EV_KEY, BLACK[ne - 2], 0, 0), step(20);
+        ev(FM1_EV_BUTTON, FM1_B_OCTDN, 0, 0), step(40);
+        ok("Y2: F1 + a key: return A's DRIVE copied", said("copied") && C.dcb && C.dcb_what == IN_DRIVE);
+        mv(49, 127), mv(50, 127), step(30), mv(50, 0), step(30), mv(49, 0), step(30);     /* the tracks */
+        said("");
+        ev(FM1_EV_KEY, BLACK[0], 1, 100), step(20), ev(FM1_EV_KEY, BLACK[0], 0, 0), step(40);
+        step(20);
+        ok("Y2: a track shown: its first key its own device, said by its name, in its colour",
+           c_lo() == t && said(dev_of(t, C.dev[t])->say) && at(2, 5) != RGB(0x7aa5d8));
+        while (m_sx_n(&P, 0) > ne0)
+            c_fm1_cmd(FC_STRIP_FX, -1, -1, 0, 1, m_sx_n(&P, 0) - 1, 0), step(10);
+        said("");
+    }
+
     /* the link drops with a key held: everything let go, said */
     ev(FM1_EV_KEY, WHITE[6], 1, 100), step(50);
     fd_fm1_linked(0);

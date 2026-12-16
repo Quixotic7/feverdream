@@ -9594,6 +9594,30 @@ void c_fm1_panic(void)
 }
 void c_fm1_cr_key(int t, int sl, int i, int down) { cr_key(t, sl, i, down); }
 void c_fm1_dev_power(int dv) { device_power(dv); }
+/* the FM-1's TRACK among the returns (BETA-18-REVIEW-4 Y2, docs/M0-AUDIT.md 341): a return's or the master's box, as a track's device:
+ * the Move's own code for a strip's effect or modulator, the same as its press with Mute held, its options' PASTE, REPLACE and LOAD */
+void c_fm1_sx_paste(int s, int box) { sx_dev_paste(s, box >= 1 && box <= m_sx_n(&P, s) ? box - 1 : -1); }
+void c_fm1_sx_power(int s, int box)
+{
+    const int ms = sxb_mod(s, box);
+    if (ms >= 0) {
+        if (cmd(FC_MOD, FD_NT + s, -1, 3, ms, P.sxm[s].modoff >> ms & 1, 0))
+            say("%s %d %s", FD_MOD_NAME[P.sxm[s].mod[ms] % MO_N], ms + 1, P.sxm[s].modoff >> ms & 1 ? "off" : "on");
+    } else if (box >= 1 && box <= m_sx_n(&P, s) && sx_fx(s, 3, box - 1, m_sx_off(&P, s, box - 1) ? 1.0f : 0.0f))
+        say("%s %s", m_sx_dev(&P, s, box - 1)->say, m_sx_off(&P, s, box - 1) ? "off" : "on");
+}
+int c_fm1_sx_list(int s, int box, int presets)
+{
+    if (box < 1 || box > m_sx_n(&P, s))                 /* a modulator: a return's has no list to replace it with (a new one goes after the others, 248) */
+        return 0;
+    C.sxsel[s] = (uint8_t)box, C.sxin[s] = 1;
+    C.fx_at = box - 1, C.fx_sx = (int8_t)(s + 1);
+    if (presets) lib_open(0, box - 1);
+    else ov_open(OV_FX);
+    if (!C.ov)
+        C.fx_sx = 0;
+    return C.ov != OV_NONE;
+}
 int c_fm1_browse(int tab)
 {
     /* the FM-1's BROWSE, its tabs (the mock-up's): 0 SYNTHS, what the track's instrument can be; 1 KITS; 2 FX, one

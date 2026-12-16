@@ -13439,3 +13439,73 @@ view, step 3 by its number, Delete: "STEP 3 CLEARED: NOTES, VALUES AND LOCKS.", 
 Delete: "CLIP 4 OF BASS DELETED.". The test then chooses again what was chosen before. On the tree before: "CLIP 1 OF RETURN A DELETED." and
 "CLIP 4 OF BASS DELETED." at the large view's Delete (the effect's case masked by the clip already gone). After: all pass (1600x1200 preview).
 Not installed (the owner is at the Move). Not checked on the unit: the page's clicks against the Move's engine (the self-test refuses it, 323).
+
+## 340. The FM-1 among the returns: whose the view is, asked by every press; a key's note ends where it began (BETA-18-REVIEW-4 Y1, Y3, Y4)
+
+Y1 (CHECKED; new with 328): the Move in Session Mode, its knob page on RETURN A; the FM-1 in STEPS said "RETURN A STEPS" and lit return
+A's steps, but a white key first clicked the mode button (`note_mode`), which put the Move in Note Mode with no mixer: the lane owner became
+the chosen track, its step was toggled, and the Move was thrown out of Session Mode. The same from FX (`bus_show`, `C.mixer`), first press.
+Y3 (CHECKED; new with 328): B11 held and a white key asked the chosen track's type (`P.t[C.trk].type == TY_KIT`), while the lights and the
+picture ask the lane owner's: with a kit behind return A, the hidden kit's pad was chosen. Y4 (CHECKED; new with 328): a black key held in
+STEPS on a melodic track played its note; the view went to the returns while it was held; at the release the returns' branch returned
+before `pad_off`, and the note sounded on.
+
+- **The shared cause:** the FM-1's views DRAW by the lane owner since 328, but several presses still acted by the chosen track, or left
+  the returns before they acted. One function in `core/fm1.c` answers "whose is this view now": `fm1_lo()` (the Move's own `c_lo()`), with
+  `fm1_sx()` for a return or the master. Every `c_lo()` in the file is now `fm1_lo()`, so the drawing and the presses ask the same.
+- **Y1:** `note_mode()` clicks only where the click keeps whose the view is: `fm1_lo()` the same after the click (`C.sview ? FD_NT + C.strk
+  : C.trk`), and, among the returns, only from Session Mode among them (`c_ssview()`, where the steps are the columns' buttons: Note Mode,
+  still among them). On a return's mixer page (Session Mode or FX) the Move's own step code already works the return's clip (`ctl.c`
+  9169), so the key goes there and the Move stays where it is.
+- **Y3:** B11 + a white key asks the view's owner: a kit shown, its pad picked as before; among the returns, which have no pads, refused in
+  the Move's words: "NO PADS ON A RETURN. It has no pads to choose" (`c_lo_refuse`).
+- **Y4:** each key keeps the track its note began on (`F.key_trk`); a key let go with a note ends it on that track before any view is asked
+  (`key_event`, first thing on a release); `pad_off` and `release_all` use it. The white keys' own guard (a note begun before the keys were
+  flipped back) is now this one.
+- **Same pattern searched** (`core/fm1.c`: a press acting by `C.trk` in a view that can be a return's; `note_mode` before a press):
+  `steps_key` (fixed), `device_key` and the TRACK knobs (341), `go()` (asks `note_mode`, fixed with it), the STEPS black keys (guarded since
+  338), B11 + B1-B8 (asked the owner already). Not changed, asked of the design session: (1) a track's layout (`lay_active`: keyboard, drum
+  pads, CHORALROOT) and B11's scale keyboard (`F.keys_on`) still play the chosen track's notes among the returns in TRACK, STEPS and
+  TRANSPORT; (2) on the Move's mixer pages of the tracks (TRACK, LEVEL, PAN, SEND A, SEND B) in Session Mode, `note_mode`'s click flips the
+  mixer's bank (tracks, returns) instead of the mode, and the white key is then the mixer's S1 or S2: there before this review, found by
+  the test. KEYS, MIX, SESSION and BROWSE are the tracks' views by design (their pictures name the track). TRANSPORT's SWING is Y5.
+
+Tests: `tools/fm1test.c` Y1: the Move's mode clicked to Session, its wheel to RETURN A's page; a white key puts return A's step 3, the
+track's clip as it was, the Move still in Session Mode on that page; then on CLIP (the tracks' clips) the same key goes to Note Mode and
+puts the track's step 3, as before. Y3: a kit track chosen, the returns shown (Shift + Note); B11 held + a white key: "NO PADS", the kit's
+pad as it was; the tracks shown: B11 + the key picks the pad, as before. Y4: a synth track, STEPS, B1 held (it sounds); the returns shown;
+B1 let go there: the track's meter falls silent; the same with no switch. On the tree before (the tests built against `HEAD`'s `fm1.c`,
+`ctl.c`, `ctl.h`): Y1's return step and Session Mode, Y3's refusal and Y4's release FAIL (and the checks after them that the stuck note
+and the changed mode upset). After: all pass. FM-1 behaviour is proven by `tools/fm1test.c` only: no FM-1 is linked to the unit. Not
+installed (the owner is at the Move).
+
+## 341. TRACK among the returns is the return's: its name, its effects as the keys, and every press on them (BETA-18-REVIEW-4 Y2)
+
+Y2 (CHECKED; there before 328): among the returns the FM-1's TRACK view drew and said the hidden track's device, its black keys were the
+track's chain, and K1-K4 named it; but the Move's own controls, which the FM-1 drives, were on the return: F2 + a key took out the return's
+marked effect while asking "Delete <the track's device>?"; F1 + a key copied the return's; ALGORITHM and a held key + SELECT walked the
+return's chain; K1-K4 turned the return's values under the track's device's name.
+
+- **The shared cause:** the same as 340: TRACK asked `C.trk`. It asks `fm1_sx()` now (340's function), and among the returns works the
+  return's own chain as the Move marks it (`C.sxsel`, `C.sxin`, its pages `sxb_pg`): `sx_keys` (its effects, then its modulators, ten at a
+  time), `sx_box_dev`, `sx_pages`, `view_page`.
+- **What is the return's now:** the top bar (RETURN A, B or MASTER, its letter and colour, its meter); the device line, the page dots and the
+  page's banner; the keys' belt and their lights; the words ("FM-1, Return A, Drive, ..., knobs 1 to 4"); a black key chooses the effect
+  (into its pages, so the Move's knobs are its own on a mixer page too) and says its name; the same key again its next page; SELECT its
+  pages and on into the next effect; ALGORITHM the return's chain at the Move's wheel; F1 + a key copies it (the Move's Copy and a press),
+  another pastes the copy there (`c_fm1_sx_paste`, the Move's PASTE row); F2 + a key twice takes it out (the Move's Delete and a press),
+  asking by its name; a key held + ALGORITHM its REPLACE list, + PRESETS its presets (`c_fm1_sx_list`, the Move's own options rows; a
+  return's modulator has none: "Nothing can replace this device here"), + SELECT moves an effect along the chain (the Move's Shift and
+  wheel; a modulator keeps its place), + K4 switches it off or on (`c_fm1_sx_power`, as the Move's Mute and a press). K1-K4 were already
+  the Move's knobs (`c_target`), and now are drawn under the return's names. A track's TRACK is as it was.
+- **Same pattern searched:** `on_view` (a track's SCOPE or SPECTRUM only: false among the returns), `half_count`, `fm1_pages`,
+  `page_banner`, `algo_turn`, `page_next`, `page_walk`, `keybelt`, `fm1_leds` (the devices' lights) and `fm1_say_view` (all asked now);
+  `dev_pic` (a track's EQ 8, SCOPE, SPECTRUM picture: a return's EQ 8 draws its knobs' icon, not its curve: not built, a look question for
+  Y5); TRANSPORT's black keys are `device_key` too (asked with it).
+
+Tests: `tools/fm1test.c` Y2: LOFI and DRIVE put on return A; the returns shown; TRACK: DRIVE's key chooses it, said by its name; the top
+bar's square in return A's colour; DRIVE's key lit, LOFI's dim; K1 turns DRIVE's first value; F2 + LOFI's key asks for it by its name,
+again takes it out, DRIVE kept; F1 + DRIVE's key copies it; the tracks shown: the first key the track's own device, said by its name, not in
+return A's colour. Picture: `build/fm1shots/24-track-return.png` (RETURN A, DRIVE, its four knobs, B1-B3 DELAY LOFI DRIVE). On the tree
+before: the choice, the colour, K1's name, F2's question and F1's copy FAIL. After: all pass. FM-1 behaviour is proven by `tools/fm1test.c`
+only. Not installed.
